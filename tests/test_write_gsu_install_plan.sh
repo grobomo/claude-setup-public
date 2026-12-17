@@ -10,7 +10,7 @@
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 W=$D/tools/write-gsu-install-plan
-M=modules/claude/sudo-window
+M=modules/claude/gsu-run
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 pass=0 fail=0

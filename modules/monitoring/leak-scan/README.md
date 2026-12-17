@@ -19,6 +19,13 @@ Output is locations and rule names, never the found values.
 - Clean: silent ("clean" in the journal).
 - Findings: one P1 board card ("Leak scan findings (P1)").
   The same findings the next day do not open a second card.
+- New card: Haiku gives each finding a first look
+  (likely-real, likely-false or unsure, and a short reason)
+  and posts it as ONE comment "[L4 leak-scan]" on that card
+  (#1109). Haiku sees only the report lines, has no tools,
+  one turn, max $0.20; at most 100 findings are sent. No
+  comment when the call fails, the answer does not parse,
+  or STOP-ALL is set. A guess to sort by, not a verdict.
 
 Old repos (not Claude's) are not scanned: they are
 fingerprinted by `../repo-fingerprints` instead (#205).

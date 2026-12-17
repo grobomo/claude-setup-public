@@ -405,5 +405,8 @@ rm -rf "$T/state/STOP-ONE"
 . "$(dirname "$0")/lib/route-parts/part4.sh"
 # shellcheck source=/dev/null  # CI runs shellcheck without -x
 . "$(dirname "$0")/lib/route-parts/part5.sh"
+# #1114: the real default planner command (no stub) must run; CI
+# runs this file, so the check rides here (workers cannot edit CI).
+chk "PL9 default planner cmd runs (no ROUTE_PLANNER_CMD stub)" 'bash "$(dirname "$0")/test_route_planner_default_cmd.sh" >/dev/null 2>&1'
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]

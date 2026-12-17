@@ -1,9 +1,11 @@
 #!/usr/bin/python3 -I
 """Planner role agent: top up the backlog from plans (#999, phase 5 of #976).
 
-Usage: refill-backlog-from-plans.py [--apply]
+Usage: refill-backlog-from-plans.py [--apply] [--starved]
   (no flag)  dry run: print the entries it would write
   --apply    write them to PLANNER_BACKLOG and stamp the run
+  --starved  skip the cooldown (the router calls it when a worker is idle,
+             decision 0099); STOP-ALL is still honoured, the stamp is written
 
 Runs only when the backlog has fewer open entries than 2x the worker
 count (open = not filed: wiki/plans/backlog.md plus PLANNER_BACKLOG,
@@ -21,7 +23,7 @@ order: if that entry exists already, or an open card names
 
 No LLM: the rules above are exact, so a script is cheaper and has no
 prompt-injection surface. It still uses the runner's caps (title 100,
-body 4000, at most 3 entries per run, @mentions and control chars
+body 4000, at most one entry per worker per run (decision 0099), @mentions and control chars
 stripped) and the trigger's 30 min cooldown minus 5 min slack (stamp in
 STATE_DIR/roles/planner/last-run), and skips while STOP-ALL exists.
 
@@ -156,6 +158,7 @@ COOLDOWN = TRIG.COOLDOWN - COOLDOWN_SLACK
 
 def main(argv):
     apply = "--apply" in argv
+    starved = "--starved" in argv
     if os.path.exists(os.path.join(STATE_DIR, "STOP-ALL")):
         print("STOP-ALL set; skipping")
         return 0
@@ -165,14 +168,14 @@ def main(argv):
         last = float(read(stamp).strip())
     except ValueError:
         last = None
-    if apply and last is not None and now - last < COOLDOWN:  # dry runs always look
+    if apply and not starved and last is not None and now - last < COOLDOWN:  # dry runs always look
         print(f"cooldown: last run {int((now - last) / 60)} min ago; skipping")
         return 0
     mine = env("PLANNER_BACKLOG", FSC.PLANNER)
     tracked, own = read(env("BACKLOG_LIST", FSC.BACKLOG)), read(mine)
     filed = FSC.load_state()
     open_n = len(FSC.parse_backlog(tracked, filed)) + len(FSC.parse_backlog(own, filed))
-    room = min(2 * workers() - open_n, RUN.MAX_CARDS)
+    room = min(2 * workers() - open_n, workers())
     if room <= 0:
         print(f"backlog has {open_n} open entries (target {2 * workers()}); nothing to do")
         return 0

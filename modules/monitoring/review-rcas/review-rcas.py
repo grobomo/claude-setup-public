@@ -19,6 +19,8 @@ import datetime, glob, importlib.util, json, os, re, shutil, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..", "..")
 RCA = os.path.join(ROOT, "wiki", "rca")
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+from atomic_write import write_atomic  # noqa: E402  (#1102)
 BOARD = os.path.join(ROOT, "tools", "board")
 SECRETARY = os.path.join(ROOT, "tools", "secretary")
 STATE = os.path.expanduser("~/.local/state/claude-setup/review-rcas")
@@ -144,8 +146,7 @@ def main(argv, runner=run, now=None):
                                        + r.stderr.strip()[-200:])
                 seen[name] = rcas
                 os.makedirs(STATE, exist_ok=True)
-                with open(seen_path, "w") as f:
-                    json.dump(seen, f)
+                write_atomic(seen_path, json.dumps(seen))
                 lines.append(f"- {name}: {len(rcas)} RCAs, card made")
         single = len(classes) - len(repeated(classes))
         summary = (f"# Weekly RCA review {now:%F}\n\n{len(pages)} RCA "
@@ -154,7 +155,7 @@ def main(argv, runner=run, now=None):
                       f"{THRESHOLD}+ times.")
                    + f"\n\n{single} class(es) seen once.\n"
                    f"Cost: sonnet ${cost:.2f}\n")
-        with open(os.path.join(out, "summary.md"), "w") as f:
+        with open(os.path.join(out, "summary.md"), "w") as f:  # plain-write: one-shot report
             f.write(summary)
         os.makedirs(STATE, exist_ok=True)
         with open(os.path.join(STATE, "costs.log"), "a") as f:

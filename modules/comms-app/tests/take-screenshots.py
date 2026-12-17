@@ -831,6 +831,63 @@ def shots(page, mode):
         fail("#228 tap again: card not back")
     if page.get_attribute(GB, "aria-expanded") != "true":
         fail("#228 tap again: aria-expanded")
+    # #1110: every load starts with Verify
+    # folded, even after a tap opened it;
+    # other groups keep their fold; search
+    # still shows Verify hits.
+    VT = {}
+
+    def vf1(r):
+        # A reload cancels an in-flight poll; its
+        # fetch then fails ("Response has been
+        # disposed"). Skip it, never raise.
+        try:
+            d = r.fetch().json()
+        except Exception:
+            try:
+                r.abort()
+            except Exception:
+                pass
+            return
+        VT.update((i["n"], i["title"]) for i in d)
+        # grp too: #4 has an open ask, so the
+        # server sends grp "Needs decision" and
+        # the app groups by grp before status.
+        r.fulfill(json=[dict(i, status="Verify",
+                             grp="")
+                        if i["n"] == 4 else i
+                        for i in d])
+    page.route("**/api/list*", vf1)
+    VB = '#list li.grp[data-g="Verify"]>button'
+    VC = "#list li:not(.grp)[data-n='4']"
+    for when in ("fold=[]", "after unfold"):
+        if when == "fold=[]":
+            page.evaluate('localStorage.setItem("fold","[]")')
+        with page.expect_response(
+                lambda x: "/api/list" in x.url):
+            page.reload()
+        try:
+            page.wait_for_selector(VB)
+        except Exception:
+            print("#1110 #list groups:", page.eval_on_selector_all(
+                "#list li.grp", "e=>e.map(x=>x.dataset.g)"))
+            raise
+        page.wait_for_timeout(500)
+        if page.get_attribute(VB, "aria-expanded") != "false":
+            fail(f"#1110 {when}: Verify not folded")
+        if page.is_visible(VC):
+            fail(f"#1110 {when}: Verify row shown")
+        if page.get_attribute(GB, "aria-expanded") != "true":
+            fail(f"#1110 {when}: Queued fold changed")
+        if when == "fold=[]":
+            snap("4e2-verify-folded")
+            page.click(VB)
+            if not page.is_visible(VC):
+                fail("#1110 tap: Verify row not shown")
+    page.fill("#sq", VT[4])
+    if not page.is_visible(VC):
+        fail("#1110 search hit hidden in folded Verify")
+    page.fill("#sq", ""); page.unroute("**/api/list*", vf1)
     # #186: a Now card shows above the pinned block,
     # and its list copy stays hidden until a search.
     def now1(r):
@@ -2421,13 +2478,13 @@ def file_attach(browser):
     ctx.close()
 
 
-def chat_pictures(browser):
+def chat_pictures(browser, w=PHONE_W, tag=""):
     """#509 (step 3 of #243): pictures on /chat. /api/chat is held
     (page.route keeps the request open), so the busy state can be
     seen; then it is answered with 413, 400, 500 and 200. On every
     error the text and the pictures stay. History shows the count."""
     import json as J
-    ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
+    ctx = browser.new_context(viewport={"width": w, "height": PHONE_H},
                               locale="en-US")
     page = ctx.new_page()
     page.on("pageerror", lambda e: errors.append(f"chatpics: {e}"))
@@ -2465,7 +2522,7 @@ def chat_pictures(browser):
                        "parseFloat(document.body.style.getPropertyValue('--fh'))]")
     if abs(fh[0] - fh[1]) > 1:
         fail("#509 --fh does not follow #cfoot: %r" % fh)
-    snap_page(page, "6c-chat-pictures")
+    snap_page(page, "6c-chat-pictures" + tag)
     page.click("#qsend")
     until(page, "document.getElementById('msg').textContent")
     busy = page.evaluate("[document.getElementById('msg').textContent,"
@@ -2474,7 +2531,7 @@ def chat_pictures(browser):
         fail("#509 busy state: %r held=%d" % (busy, len(held)))
     if posts and (len(posts[0]["pngs"]) != 2 or posts[0]["text"] != "what is this?"):
         fail("#509 request body: %d pngs, text %r" % (len(posts[0]["pngs"]), posts[0]["text"]))
-    snap_page(page, "6d-chat-sending")
+    snap_page(page, "6d-chat-sending" + tag)
     def answer(status, body):
         held.pop().fulfill(status=status, json=body)
         until(page, "!document.getElementById('qsend').disabled")
@@ -2489,13 +2546,19 @@ def chat_pictures(browser):
         if want not in got[0] or got[1] != "what is this?" or got[2] != 2:
             fail("#509 error %d: %r" % (status, got))
         if status == 413:
-            snap_page(page, "6e-chat-too-big")
+            snap_page(page, "6e-chat-too-big" + tag)
         page.click("#qsend")
         until(page, "document.getElementById('qsend').disabled")
     sid = "50950950-9509-4509-8509-509509509509"
     got = answer(200, {"answer": "A picture of red.", "sid": sid, "routed": ""})
     if got[1] != "" or got[2] != 0:
         fail("#509 after success text/pictures not cleared: %r" % got)
+    # #1120: one question, three failed sends, one good send: one
+    # "you" bubble with the picture count (a failed send left one each)
+    ub = page.evaluate("[...document.querySelectorAll('#chatlog .c.user')].map(d=>d.textContent)")
+    if len(ub) != 1 or "[2 pictures]" not in ub[0]:
+        fail("#1120 user bubbles after 3 errors + 1 send%s: %r" % (tag, ub))
+    snap_page(page, "6e2-chat-answered" + tag)
     # more than 5: the page says so and keeps 5
     page.set_input_files("#cpicf", pics[:5])
     until(page, "document.querySelectorAll('#cpics img').length==5")
@@ -2506,7 +2569,7 @@ def chat_pictures(browser):
         fail("#509 %d thumbnails after 6 files, want 5" % n)
     ctx.close()
     # history shows the count (pics: N) after a reload
-    ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
+    ctx = browser.new_context(viewport={"width": w, "height": PHONE_H},
                               locale="en-US")
     page = ctx.new_page()
     page.on("pageerror", lambda e: errors.append(f"chatpics: {e}"))
@@ -2526,7 +2589,7 @@ def chat_pictures(browser):
       getComputedStyle(b).fontSize==getComputedStyle(document.body).fontSize])""")
     if not rb or any(r[0] < 44 or not r[1] for r in rb):
         fail("#514 reply buttons [height, body font]: %r" % rb)
-    snap_page(page, "6f-chat-history-pictures")
+    snap_page(page, "6f-chat-history-pictures" + tag)
     ctx.close()
 
 def claude_card(browser):
@@ -3548,6 +3611,10 @@ with sync_playwright() as p:
         chat_pictures(browser)
     except Exception as e:
         fail(f"#509: stopped: {str(e)[:400]}")
+    try:  # #1120 (#243 phase 5): the plan's 390 px phone
+        chat_pictures(browser, 390, "-390")
+    except Exception as e:
+        fail(f"#1120: stopped: {str(e)[:400]}")
     try:
         search_hides_sched(browser)
     except Exception as e:

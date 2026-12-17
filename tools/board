@@ -132,6 +132,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from link_paths import linkify  # #418: same links as secretary comments
+from atomic_write import write_atomic  # noqa: E402  (#1102)
 import gh_limit  # #669: call log + secondary-rate-limit backoff
 
 CONFIG = os.environ.get("BOARD_CONFIG", os.path.expanduser("~/.config/claude-setup/board.env"))
@@ -1122,7 +1123,7 @@ class Board:
             p = subprocess.Popen([sys.executable, "-I", os.path.realpath(__file__), "cards-json"],
                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                  stderr=subprocess.DEVNULL, start_new_session=True)
-            with open(lock, "w") as f:
+            with open(lock, "w") as f:  # plain-write: pid lock; a bad one is ignored above
                 f.write(str(p.pid))
             p.wait(timeout=STALE_WAIT)
         except (OSError, subprocess.TimeoutExpired):
@@ -1802,8 +1803,7 @@ def news(b):
     seen.pop("inbox", None)
     seen["since"] = now  # taken before the API call: no gap; ids stop repeats
     os.makedirs(os.path.dirname(SEEN), exist_ok=True)
-    with open(SEEN, "w", encoding="utf-8") as f:
-        json.dump(seen, f)
+    write_atomic(SEEN, json.dumps(seen))
     for line in out:
         print(line)
 
@@ -1828,7 +1828,8 @@ def lint(b, days=None, now=None):
     for LINT_DAYS (3) days, pairs of open cards with near-equal titles, and
     cards whose issue state does not match the column (closed outside Done,
     open in Done: e.g. closed or reopened in the GitHub app), and open cards
-    in Verify with no QA watch row (#593: qa-close never closes them)."""
+    in Verify with no QA watch row (#593: qa-close never closes them), and
+    open cards with wiki/queue/N.steps on main outside Pending approval (#1099)."""
     import datetime
     import difflib
     days = days if days is not None else int(os.environ.get("LINT_DAYS", "3"))
@@ -1843,6 +1844,21 @@ def lint(b, days=None, now=None):
         done, st = i.get("status") == "Done", i.get("state")
         if st in ("OPEN", "CLOSED") and (st == "CLOSED") != done:
             out.append(f"#{i['content']['number']} {st.lower()} but in [{i.get('status')}]: {i['title']}")
+    # #1099: wiki/queue/N.steps on main but the card is not in Pending
+    # approval: approval-queue never shows those steps (tools/steps-to-pending)
+    try:
+        ls = subprocess.run(["git", "ls-tree", "--name-only", "origin/main", "wiki/queue/"],
+                            capture_output=True, text=True, timeout=30,
+                            cwd=os.path.dirname(os.path.dirname(os.path.realpath(__file__)))).stdout
+    except (OSError, subprocess.SubprocessError):
+        ls = ""
+    with_steps = set(re.findall(r"wiki/queue/(\d+)\.steps", ls))
+    for i in cards:
+        n = i["content"]["number"]
+        if str(n) in with_steps and i.get("state") == "OPEN" \
+                and i.get("status") != "Pending approval":
+            out.append(f"#{n} has wiki/queue/{n}.steps on main but is in [{i.get('status')}], "
+                       f"not Pending approval: board move {n} \"Pending approval\"")
     # #598: a fresh task line names a card that is not in Now (Verify and
     # Parked are kept out by sync-now, #380) and it has sat untouched for
     # 2 minutes: the status line says one card, Now shows another (#583).
@@ -1937,6 +1953,20 @@ def stale_copy():
         pass
 
 
+
+def duty(tool, ref=""):
+    """#1134: one row in the manager duty ledger (tools/duty-ledger
+    decides whether it counts), then mark children as nested so one
+    action is one row. Never fails the caller."""
+    try:
+        subprocess.run([os.path.join(os.path.dirname(os.path.realpath(__file__)), "duty-ledger"), "record", tool,
+                        str(ref)], timeout=10, check=False,
+                       capture_output=True)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    os.environ["MANAGER_DUTY_NESTED"] = "1"
+
+
 def main(a):
     if not a or a[0] in ("-h", "--help"):
         print(__doc__)
@@ -1984,6 +2014,7 @@ def main(a):
         b.now(a[1])
     elif cmd == "add" and len(a) >= 3 and add_args(a[1:]):
         pos, labels = add_args(a[1:])
+        duty("board-add")  # #1134
         b.add(pos[0], pos[1], pos[2] if len(pos) == 3 else "", labels)
     elif cmd == "ensure" and len(a) == 2 and a[1].strip():
         b.ensure(a[1])
@@ -2000,6 +2031,7 @@ def main(a):
     elif cmd == "adopt" and len(a) == 2 and a[1].lstrip("#").isdigit():
         b.adopt(a[1].lstrip("#"))
     elif cmd == "move" and len(a) in (3, 4) and a[3:] in ([], ["--user-asked"]):
+        duty("board-move", a[1].lstrip("#"))  # #1134
         b.move(a[1].lstrip("#"), a[2], user_asked=len(a) == 4)
         if a[2].lower() == "verify":  # #678: move posts no test steps
             print(f"board: warning: use 'board verify {a[1].lstrip('#')} --test FILE' "

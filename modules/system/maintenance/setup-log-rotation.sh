@@ -1,6 +1,12 @@
 #!/bin/sh
-# setup-log-rotation.sh v1 (#721, steps 2-4 and 7 of
+# setup-log-rotation.sh v2 (#721, steps 2-4 and 7 of
 # wiki/plans/disk-under-70.md, part of #719)
+# v2 (#1088): both stanzas set "dateformat -%Y%m%d-%s". The system
+# logrotate.conf has "dateext" (suffix -YYYYMMDD); with the hourly
+# timer a 2nd rotation on the same day then fails ("destination
+# ...-20261217.gz already exists", rc=1), logrotate.service goes red
+# and sudo.log grows uncapped. The epoch seconds make each suffix
+# unique. A re-run of apply rewrites old drop-ins (put is atomic).
 # Root caps the logs that filled the root disk: sudo.log (no rotation
 # rule before) and /var/log/secure (weekly only, grew 1G in 2 days).
 # Installed by the approval queue as a fixed root-owned script,
@@ -12,7 +18,7 @@
 #
 # What apply changes (rollback undoes each):
 #  1. /etc/logrotate.d/claude-setup-sudo: /var/log/sudo.log,
-#     size 200M, rotate 7, compress, create 0600 root root
+#     size 200M, rotate 7, compress, dateformat, create 0600 root root
 #  2. /etc/logrotate.d/claude-setup-secure: /var/log/secure with the
 #     same options and a rsyslog reload; the line "/var/log/secure"
 #     is removed from /etc/logrotate.d/rsyslog (a second stanza for
@@ -58,7 +64,7 @@ put() {
 }
 opts() {
   printf '%s\n' '    size 200M' '    rotate 7' '    compress' \
-    '    missingok' '    notifempty' \
+    '    dateformat -%Y%m%d-%s' '    missingok' '    notifempty' \
     '    create 0600 root root'
 }
 check() {

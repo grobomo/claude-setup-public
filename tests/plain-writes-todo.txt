@@ -1,0 +1,38 @@
+# Plain open(PATH, "w") writes not swept yet (#1102). Read by
+# tests/test_no_plain_state_writes.sh: PATH COUNT [# note].
+# A file may have at most COUNT plain writes. Sweep PRs (part of
+# #1102): turn state writes into write_atomic(), mark logs and
+# one-shot outputs `# plain-write: REASON`, then lower or drop the
+# line. Never raise a number to make the test pass.
+modules/backup/config-snapshot/restore-personal-configs.py 1
+modules/backup/config-snapshot/save-personal-configs.py 1
+modules/browsing/control-browser.py 1
+modules/claude/continuous-work/remind-secretary-midturn.py 1
+modules/claude/continuous-work/write-session-state.py 1
+modules/claude/daily-reflection/post-daily-reflection.py 2
+modules/claude/daily-reflection/run-daily-reflection.py 1
+modules/claude/research/web 4
+modules/claude/role-agents/ux-walker/facts.py 1
+modules/claude/role-agents/ux-walker/run-ux-walker-agent.py 1
+modules/comms-app/serve-comms-app.py 3
+modules/monitoring/health-checks/checks/capture-pages-over-cdp.py 1
+modules/monitoring/health-checks/run-health-checks.py 1
+modules/monitoring/ssh-login-alert/copy-sshd-accepted.py 1
+modules/monitoring/ssh-login-alert/post-ssh-logins.py 6
+modules/monitoring/vpn-login-alert/post-vpn-logins.py 2
+modules/remote-workers/worker-launch 2
+modules/vps-builder/apply-approval-requests.py 1
+modules/wiki-viewer/render-wiki-as-html.py 3
+tools/accept-merged-decisions 1
+tools/dispatch-queued-cards 1
+tools/grade-worker-pr 1
+tools/log-server-change 1
+tools/propose-add-worker 1
+tools/review-worker-pr 1
+tools/route-cards-to-workers 10
+tools/route-start 4
+tools/run-capped 1
+tools/secretary 2
+tools/snap-live-app 1
+tools/stop-all-claude 2
+tools/write-qa-notes 1

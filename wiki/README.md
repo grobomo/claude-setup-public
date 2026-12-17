@@ -45,6 +45,7 @@ How the setup works today, in five points:
 - [UX principles for apps (read before building any UI)](ux-principles.md)
 - [UX walk of the todo app at phone width, 2026-12-17 (#950)](ux-walks/2026-12-17-todo-app.md)
 - [Read a card with its reactions (#648)](howto/read-card.md)
+- [The manager duty ledger: count hand duties, weekly view (#1134)](howto/manager-duty-ledger.md)
 - [Evidence watch: verify a card when its condition happens (#825)](howto/watch-verify.md)
 - [GitHub rate limits: backoff, shared cards copy, health check (#669)](howto/gh-rate-limit.md)
 - [Read the router RAM admission log, shadow mode (#660)](howto/router-admission-shadow.md)
@@ -54,6 +55,7 @@ How the setup works today, in five points:
 - [Lesson 1065: bound the exception to a cap too](lessons/1065-bound-every-retry-path.md)
 - [Lesson 966: stale-while-revalidate for the issue cache](lessons/966-stale-while-revalidate.md)
 - [Lesson 1012: nowrap keeps a flex title on one line](lessons/1012-flex-title-nowrap.md)
+- [Lesson 1107: keep the old folder as a symlink for user units](lessons/1107-symlink-old-folder-for-units.md)
 - [Lesson 808: do not compare a count to a count of a different population](lessons/808-count-vs-other-population.md)
 - [Lesson 842: a shared read needs a TTL longer than the gap](lessons/842-share-read-needs-ttl-longer-than-gap.md)
 - [Router asks for another worker account (#662)](howto/propose-add-worker.md)
@@ -130,6 +132,9 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0017 Todo board: GitHub Projects, issues are the cards](decisions/0017-todo-board-github-projects.md)
 - [0018 EPEL via AlmaLinux x86_64_v2 rebuild, pinned to minor](decisions/0018-epel-almalinux-altarch.md)
 - [0019 Firewall: public zone allows ssh only](decisions/0019-firewall-public-zone-ssh-only.md)
+- [0103 Firewall tool: firewalld, one small script](decisions/0103-firewall-tool-firewalld.md)
+- [0105 Major updates: digest, Major level, outage push](decisions/0105-major-updates-digest.md)
+- [0106 Cloud credentials: certificate, short sessions, read-only first](decisions/0106-cloud-credentials-cert-short-sessions.md)
 - [0020 sudo window: sudo itself enforces the end time](decisions/0020-sudo-window-notafter-expiry.md) (old name; now "gsu run", see 0030)
 - [0021 gitleaks in CI for secret patterns (proposed)](decisions/0021-gitleaks-in-ci.md)
 - [0022 Secretary replaces per-issue workers](decisions/0022-secretary-replaces-issue-workers.md) -- supersedes 0001
@@ -206,6 +211,8 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0098: Local browser check adopts CI font (#1033)](decisions/0098-local-browser-check-adopts-ci-font.md) -- accepted
 - [0099: Planner refills on starvation](decisions/0099-planner-refills-on-starvation.md) -- accepted
 - [0100: CPU load follows sessions](decisions/0100-cpu-load-scales-with-sessions.md) -- accepted
+- [0101: workers run at low effort by default](decisions/0101-workers-run-at-low-effort.md) -- accepted (#1104)
+- [0102: pre-push hook runs run-local-tests](decisions/0102-pre-push-hook-runs-local-tests.md) -- accepted
 - [0067 App-pages check: browser and page target (#534)](decisions/0067-app-pages-browser-and-target.md)
 - [0065 Local test map: one file per test (#489)](decisions/0065-local-tests-one-file-per-test.md) -- accepted, supersedes 0064
 - [0064 Union merge for tools/local-tests.conf (#485)](decisions/0064-union-merge-local-tests-conf.md) -- superseded by 0065
@@ -332,7 +339,7 @@ Plans
 - [gsu-ask: answer sudo prompts on your screen (#107)](plans/gsu-ask.md) -- approved, needs a sudo install
 - [VPN login alert, 1 min (#169)](plans/vpn-login-alert.md) -- built, needs a sudo install
 - [Schedule view for all timers (#193)](plans/schedule-view.md) -- built (steps 1-3)
-- [Social secretary (#191)](plans/social-secretary.md) -- accepted; part 1 (core logic) built, see modules/social-secretary
+- [Social secretary (#191)](plans/social-secretary.md) -- accepted; parts 1-2 (core logic, phone page) built, see modules/social-secretary
 - [One leak scan for all projects (#205)](plans/leak-scan-all-projects.md) -- building
 - [One source of truth for Now (#219)](plans/one-now-source.md) -- done
 - [Browser live view (#187)](plans/browser-live-view.md) -- done 2026-12-12
@@ -343,6 +350,9 @@ Plans
 - [Issue process alignment (#245)](plans/issue-process-alignment.md) -- proposed
 - [Sell as a product (#235)](plans/sell-as-product.md) -- phase 0 decided (0055), phase 1 next
 - [Updates feed with an account manager (#233)](plans/updates-feed.md) -- approved, building
+- [Major updates digest, Major level, outage push (#1147)](plans/major-updates-digest.md) -- approved, building
+- [Cloud credentials for AWS, Azure, GCP (#1158)](plans/cloud-credentials.md) -- planned
+- [Auto-recall of lessons and decisions (#1147)](plans/auto-recall-notes.md) -- planned
 - [Receptionist web lookup, quarantined (#117, #220)](plans/receptionist-web-lookup.md) -- approved, building
 - [Worker idle alarm (#275)](plans/worker-idle-alarm.md) -- phase 1 built
 - [Worker autonomy (#275)](plans/worker-autonomy.md) -- built
@@ -354,6 +364,7 @@ Plans
 - [Sudo plan: install fixed audit (#279)](plans/279-sudo-audit-install-plan.md) -- written, not run
 - [Disk under 70% (#719)](plans/disk-under-70.md) -- reviewed; monitor to a worker, root steps need gsu
 - [Role agents with memory (#978)](plans/role-agents.md) -- draft; timer-run roles, wrapper-owned memory, CI role first
+- [Manager duties and running without the manager (#742)](plans/manager-duties.md) -- draft; duty list, target list, cards A-G
 - [UX walker role agent (#1038)](plans/ux-walker.md) -- building (phase 1 built: #1044); walks the app at phone size, rule checks first, Haiku second, max 3 P4 cards per run
 - [ux-walker module README (#1044, #1050)](../modules/claude/role-agents/ux-walker/README.md) -- phase 1: facts.py page facts; phase 8: file-ux-cards.py, seen.json, dedup, labels
 - [P0 all-hands mode (#381)](plans/p0-all-hands.md) -- steps 1-5 built; supersedes Focus (#282)
@@ -391,6 +402,7 @@ How-to
 - [GitHub machine account for Claude](howto/set-up-claude-machine-account.md) -- phone pushes for Claude posts (#6)
 - [QuickStart: join the VPN from your phone](howto/join-the-vpn-quickstart.md) -- for invited users, placeholders (#169)
 - [Set up a new VPS](howto/set-up-new-vps.md) -- add Claude's key in 7 short lines, then the builder (#68)
+- [Deploy to many VPSes safely](howto/deploy-to-many-vpses.md) -- approve-gated workflow, canary then batches (#68)
 - [How the GitHub secretary works](howto/how-the-secretary-works.md) -- #73
 - [The "what is Claude doing" line](howto/status-line.md) -- task line via tools/doing + automatic step line (#132)
 - [Review a worker Claude's PR](howto/review-worker-prs.md) -- rubric for me and tools/review-worker-pr (#239)

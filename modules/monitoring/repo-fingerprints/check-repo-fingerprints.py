@@ -25,6 +25,8 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools"))
+from atomic_write import write_atomic  # noqa: E402  (#1102)
 GH = os.environ.get("GH", "gh")
 ROW = re.compile(r"^\|\s*([A-Za-z0-9._-]+)\s*\|\s*([0-9a-f]{64}|empty)\s*\|")
 
@@ -158,8 +160,7 @@ def main(argv, list_fn=list_repos, refs_fn=fetch_refs, card_fn=None):
     print(text)
     if board and not same_as_last(last, text):
         if card_fn(board, report):
-            with open(last, "w", encoding="utf-8") as f:
-                f.write(text)
+            write_atomic(last, text)
     return 1
 
 

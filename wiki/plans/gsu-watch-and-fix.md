@@ -9,7 +9,7 @@ at once, not hours later (round 2 of #8 failed at step 5, exit
 
 ## Already done
 1. Live read: gsu v6 gives run logs to Claude's group, read-only
-   (wiki/plans/gsu-v6.md, modules/claude/sudo-window/README.md).
+   (wiki/plans/gsu-v6.md, modules/claude/gsu-run/README.md).
 2. Failure alert: `watch-gsu-runs.py` (user timer, every minute)
    queues a failed or STOPPED run to the secretary, once per run.
 
@@ -23,7 +23,7 @@ at once, not hours later (round 2 of #8 failed at step 5, exit
    Claude to write the next round's sudo plan, post it on the
    issue, ask for a new yes, and never run it. Only a new "yes"
    lets the user start gsu with it (#97: "Never auto"). Named in
-   modules/claude/sudo-window/README.md. Done 2026-12-09.
+   modules/claude/gsu-run/README.md. Done 2026-12-09.
 
 ## Not doing (and why)
 - gsu waiting for a fix before it closes: the window would stay

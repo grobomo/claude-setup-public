@@ -20,6 +20,11 @@ if "-n" in a and a[a.index("-n") + 1] == "0":
     sys.exit(0)
 if "-n" in a:
     print(lines[-1] if lines else ""); sys.exit(0)
+if "--since" in a:
+    import json
+    t = int(a[a.index("--since") + 1].lstrip("@"))
+    lines = [l for l in lines if int(json.loads(l)["__REALTIME_TIMESTAMP"]) / 1e6 >= t]
+    print("\n".join(lines)); sys.exit(0)
 cur = [x.split("=", 1)[1] for x in a if x.startswith("--after-cursor=")]
 if cur:
     import json
@@ -70,6 +75,29 @@ rm -f "$FGHFAIL"; out=$($P); rc=$?
 check "9 GitHub back: the missed login is posted" '[ $rc -eq 0 ] && tail -n 1 "$POSTS" | grep -q "port 5003\|198.51.100.7" && [ "$(cat "$STATE")" = c8 ]'
 out=$(ALERT_ISSUE='' $P 2>&1); rc=$?
 check "10 no config: clear error, exit 2" '[ $rc -eq 2 ] && [[ "$out" == *ALERT_ISSUE* ]]'
+
+# --- #1095: cut-off cursor file / disk full ---
+cp "$POSTS" "$T/posts.keep"; : > "$POSTS"
+: > "$STATE"; touch -d "@$((1796700000+4*60+30))" "$STATE"
+out=$($P 2>&1); rc=$?
+check "10a empty cursor: exit 0, re-reads journal since its mtime, posts those logins" '[ $rc -eq 0 ] && [[ "$out" == *unreadable* ]] && grep -q "4 SSH logins" "$POSTS" && [ "$(cat "$STATE")" = c8 ]'
+printf 'abc' > "$T/x"; : > "$POSTS"
+add "Accepted publickey for alice from 198.51.100.7 port 5004 ssh2: ED25519 SHA256:abcdefghijk"
+cp "$STATE" "$T/state.before"
+out=$(python3 -I -c 'import importlib.util as u, os, errno, sys
+f = u.spec_from_file_location("m", sys.argv[1]); m = u.module_from_spec(f); f.loader.exec_module(m)
+def full(fd): raise OSError(errno.ENOSPC, "No space left on device")
+os.fsync = full
+sys.exit(m.main())' "$D/post-ssh-logins.py" 2>&1); rc=$?
+check "10b disk full on cursor save: non-zero exit, old cursor byte-identical, no .tmp" '[ $rc -ne 0 ] && cmp -s "$STATE" "$T/state.before" && [ ! -e "$STATE.tmp" ]'
+out=$($P 2>&1); rc=$?
+check "10c next run: cursor moves on, login not lost" '[ $rc -eq 0 ] && [ "$(cat "$STATE")" = c9 ]'
+: > "$STATE.file"; touch -d "@$((1796700000+60))" "$STATE.file"
+check "10d empty .file bookmark is read as its mtime, not 0 (no flood)" 'python3 -I -c "
+import importlib.util as u, sys
+f = u.spec_from_file_location(\"m\", sys.argv[1]); m = u.module_from_spec(f); f.loader.exec_module(m)
+sys.exit(0 if m.read_epoch(sys.argv[2], 7) == 1796700060 else 1)" "$D/post-ssh-logins.py" "$STATE.file" 2>/dev/null'
+rm -f "$STATE.file"; cp "$T/posts.keep" "$POSTS"
 
 # --- #369: no journal access -> loud warning + wtmp fallback ---
 # Journal entries now carry a real-style cursor with t=<hex usec>.

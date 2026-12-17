@@ -9,7 +9,8 @@
 D=${D:-$(cd "$(dirname "$0")/.." && pwd)}
 cd "$D" || exit 2
 files=$(ls wiki/queue/*.steps 2>/dev/null)
-[ -n "$files" ] || { echo "FAIL no .steps files"; exit 1; }
+# An empty queue is valid (all steps retired).
+[ -n "$files" ] || { echo "ok no .steps files (nothing to check)"; exit 0; }
 known=$( { git ls-files | awk -F/ '{for(i=1;i<=NF;i++){n=$i; sub(/\.[a-z]+$/,"",n); print n}}'
   # shellcheck disable=SC2086
   grep -h '^gsu-file ' $files | awk '{n=split($3,a,"/"); print a[n]}'; } | sort -u)

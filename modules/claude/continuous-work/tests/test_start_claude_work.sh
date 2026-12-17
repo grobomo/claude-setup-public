@@ -287,6 +287,12 @@ out=$(env -u TZ CLAUDE_LIMIT_NOW="$N" CL_CMD="$T/cl2" sh "$S")
 check "18l no zone, TZ unset: local time, not UTC" 'grep -q ",100,,$(env -u TZ date -d "2099-01-01 19:00" +%s)$" $CLAUDE_USAGE_CSV'
 unset CLAUDE_USAGE_CSV
 
+# #1087 asleep: the watchdog leaves a slept session alone; a hand start wakes it
+reset_tm; : > "$STATE_DIR/asleep"
+out=$(sh "$S"); rc=$?
+check "AS1 asleep file: no start, logged, exit 0" '[ $rc -eq 0 ] && [[ "$out" == *"asleep"* && "$out" != *STARTED* ]] && ! tm has-session -t work 2>/dev/null && [ -e "$STATE_DIR/asleep" ]'
+out=$(sh "$S" --by-hand </dev/null)
+check "AS2 hand start: removes asleep, starts" '[[ "$out" == *STARTED* ]] && [ ! -e "$STATE_DIR/asleep" ]'
 # 17 (#107): the scope gets the soft memory cap, and systemd accepts it.
 out=$(grep -c 'MemoryHigh="${MEMORY_HIGH:-700M}"' "$HERE/start-claude-work.sh")
 check "17a scope start sets MemoryHigh" '[ "$out" = 1 ]'

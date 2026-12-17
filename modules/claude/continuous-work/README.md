@@ -19,6 +19,10 @@ Ideas taken from hook-runner and context-reset (user's earlier projects); clutte
 
 The todo app's Wake button writes `~/.local/state/claude-setup/wake-request` and starts `claude-wake.service`. `wake-idle-claude.sh` reads and removes the file on every run; if it is under 10 minutes old and Claude is idle, it types "Wake button (automated wake-up): ..." even with an empty secretary queue. The usual guards still apply (STOP-ALL, idle file, user typing in the last 90 s). A request that finds Claude busy is dropped, not kept for later.
 
+## Idle = asleep (#1087, off unless `ASLEEP_ENABLED=1` in `claude-wake.env`)
+
+An idle Claude re-reads its whole context on every wake-up. When the idle flag is older than `ASLEEP_AFTER_MIN` (30) and nothing waits (no user item, no worker PR to review, no Wake request), `wake-idle-claude.sh` types `/exit` once and writes `STATE_DIR/asleep`. `start-claude-work.sh` does not restart a slept session. Each timer tick (no AI) checks the same wake conditions; when one holds it removes `asleep`, writes `handoff.md` (counts only) and starts a fresh Claude. `start-work` by hand also wakes it. Compare usage before and after on `wiki/usage.md`.
+
 ## Handoff
 
 Before a planned restart or reboot, Claude writes `~/.local/state/claude-setup/handoff.md`
@@ -79,6 +83,10 @@ touch $S/PAUSE
 ## Needs-you sweep (#575)
 
 `sweep-needs-you.timer` (hourly) runs `sweep-needs-you.py`. It lists the cards in the app's "Needs approval" and "Needs decision" groups (it imports `modules/comms-app/serve-comms-app.py` and uses its `open_asks` and `card_group`, so the rule is never copied) and writes one row (kind `needs-you`) to `worker-flags.jsonl`, which the manager's stop hook shows, when: more than 3 cards wait, a card waits more than 24 h, or 2+ approval cards ask for gsu (fold them into one approval-queue run, #559). The row lists each card with its ask (question line and options), oldest first, so the manager decides what decision 0069 allows and merges the rest. A flag is written only if it holds a card not flagged in the last 24 h (state: `needs-you-sweep.json`). The wait clock starts when the sweep first sees a card. Try it without writing: `python3 -I sweep-needs-you.py --dry-run`. Test: `tests/test_sweep_needs_you.py` (fake GitHub and board, real app rule).
+
+Auto-queue (#1111): the same sweep moves a "Waiting on user" card with no open ask (the app's `ask_kind` over all its comments and body) to Queued with `tools/board answered N`, once it saw no ask on 2 runs at least 15 min apart, and logs `sweep-needs-you: #N Waiting -> Queued (no open ask)`. Pending approval cards are handled by the next rule.
+
+Pending approval check (#1115): a card in "Pending approval" must have a pending item a script can see: (a) `wiki/queue/N.steps` on main, (b) a workflow run waiting for approval that names #N (title or head commit), or whose card N is in `wiki/queue/deploy-requests.json`, (c) an open ask of kind approval (a user action). None of them on 2 runs at least 15 min apart (state key `nopend`): `tools/board answered N` plus one secretary say "No pending approval found (no steps, no waiting run, no open ask); back to Queued". If GitHub cannot be read, nothing is moved. `--dry-run` prints only. Repo: `PUBLIC_REPO` (env, then board.env).
 
 ## Secretary timer: retry, skip, reason line (#835)
 

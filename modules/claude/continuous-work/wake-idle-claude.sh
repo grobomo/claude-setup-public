@@ -216,6 +216,64 @@ if [ "${QUEUE_CHECK_ENABLED:-}" = 1 ]; then
   QC=${QUEUE_CMD-$P/tools/check-queued-cards}
   timeout -k 10 300 "$QC" >> "$LOG" 2>&1 || log "queue check failed (rc $?)"
 fi
+# compute_line: sets M and line (empty = nothing to wake for).
+compute_line() {
+  # Watchdog for the secretary (wiki/plans/github-secretary.md): items
+  # reach a working Claude through the Stop hook; an idle one only here
+  # (no Monitor watch since #72). If an item has waited GRACE min,
+  # type a nudge. Only counts are typed, never GitHub text.
+  M="Secretary (automated wake-up)"
+  if [ -n "$REQ" ]; then
+    M="Wake button (automated wake-up)"
+    line="the user tapped Wake in the todo app; check the board and continue"
+  else
+    SEC=${SECRETARY_CMD-$P/tools/secretary}
+    GRACE=${SECRETARY_GRACE_MIN:-5}   # cap: wake once the OLDEST item is this old
+    QUIET=${SECRETARY_QUIET_MIN:-2}   # #78: or once the NEWEST is this old (burst over)
+    st=""
+    [ -z "$SEC" ] || st=$(timeout -k 10 20 "$SEC" status 2>/dev/null) || st=""
+    w=$(echo "$st" | sed -n 's/^waiting \([0-9]*\),.*/\1/p')
+    g=$(echo "$st" | sed -n 's/.* given \([0-9]*\),.*/\1/p')
+    age=$(echo "$st" | sed -n 's/.*oldest \([0-9]*\) min.*/\1/p')
+    new=$(echo "$st" | sed -n 's/.*newest \([0-9]*\) min.*/\1/p')   # empty on old secretary: cap only
+    urg=$(echo "$st" | sed -n 's/.*urgent \([0-9]*\),.*/\1/p')  # #430: a deploy/gsu run ended
+    case "$st" in
+      *"failing yes"*) line="the GitHub relay is failing; run tools/secretary next" ;;
+      *) if [ $(( ${w:-0} + ${g:-0} )) -gt 0 ] \
+           && { [ "${age:-0}" -ge "$GRACE" ] || [ "${urg:-0}" -gt 0 ] \
+                || { [ -n "$new" ] && [ "$new" -ge "$QUIET" ]; }; }; then
+           line="$(( ${w:-0} + ${g:-0} )) item(s) from the user, oldest ${age} min; run tools/secretary next"
+         fi ;;
+    esac
+    # #312: nothing from the user, but worker PRs wait for my review
+    # (router heartbeat): wake once the oldest waited GRACE min, or at
+    # once when a worker is idle at its review cap.
+    if [ -z "$line" ]; then
+      line=$(review_wait "$GRACE")
+      [ -n "$line" ] || return 0
+      M="Review queue (automated wake-up)"
+    fi
+  fi
+}
+# Idle = asleep (#1087, wiki/plans/claude-usage.md step 2). Off unless
+# ASLEEP_ENABLED=1. An idle session is re-read on every wake-up; when
+# nothing waits for it, end the session instead (no AI here, only counts).
+# STATE_DIR/asleep = the session was ended; start-claude-work.sh then does
+# not restart it. Here, a user item, a review wait or the Wake button
+# removes the file, writes a handoff and starts a fresh Claude.
+ASLEEP=$ST/asleep
+if [ "${ASLEEP_ENABLED:-}" = 1 ] && [ -e "$ASLEEP" ]; then
+  compute_line
+  [ -n "$line" ] || exit 0
+  rm -f "$ASLEEP"
+  HF=$ST/handoff.md
+  [ -e "$HF" ] || printf '%s\n' "Woken from sleep at $(date '+%F %H:%M'): $line." \
+    "I ended the idle session because every card waited on the user. Start with that." > "$HF"
+  log "waking from sleep: $(printf '%s' "$line" | cut -c1-120)"
+  timeout -k 10 60 "${START_CMD:-$P/modules/claude/continuous-work/start-claude-work.sh}" >> "$LOG" 2>&1 \
+    || log "start after sleep failed (rc $?)"
+  exit 0
+fi
 [ -f "$IDLE" ] || exit 0
 tm has-session -t "$S" 2>/dev/null || exit 0
 
@@ -225,41 +283,17 @@ if [ -n "$last" ] && [ $((now - last)) -lt "$Q" ]; then
   log "user active in the last ${Q}s: not waking this round"; exit 0
 fi
 
-# Watchdog for the secretary (wiki/plans/github-secretary.md): items
-# reach a working Claude through the Stop hook; an idle one only here
-# (no Monitor watch since #72). If an item has waited GRACE min,
-# type a nudge. Only counts are typed, never GitHub text.
-M="Secretary (automated wake-up)"
-if [ -n "$REQ" ]; then
-  M="Wake button (automated wake-up)"
-  line="the user tapped Wake in the todo app; check the board and continue"
-else
-  SEC=${SECRETARY_CMD-$P/tools/secretary}
-  GRACE=${SECRETARY_GRACE_MIN:-5}   # cap: wake once the OLDEST item is this old
-  QUIET=${SECRETARY_QUIET_MIN:-2}   # #78: or once the NEWEST is this old (burst over)
-  st=""
-  [ -z "$SEC" ] || st=$(timeout -k 10 20 "$SEC" status 2>/dev/null) || st=""
-  w=$(echo "$st" | sed -n 's/^waiting \([0-9]*\),.*/\1/p')
-  g=$(echo "$st" | sed -n 's/.* given \([0-9]*\),.*/\1/p')
-  age=$(echo "$st" | sed -n 's/.*oldest \([0-9]*\) min.*/\1/p')
-  new=$(echo "$st" | sed -n 's/.*newest \([0-9]*\) min.*/\1/p')   # empty on old secretary: cap only
-  urg=$(echo "$st" | sed -n 's/.*urgent \([0-9]*\),.*/\1/p')  # #430: a deploy/gsu run ended
-  case "$st" in
-    *"failing yes"*) line="the GitHub relay is failing; run tools/secretary next" ;;
-    *) if [ $(( ${w:-0} + ${g:-0} )) -gt 0 ] \
-         && { [ "${age:-0}" -ge "$GRACE" ] || [ "${urg:-0}" -gt 0 ] \
-              || { [ -n "$new" ] && [ "$new" -ge "$QUIET" ]; }; }; then
-         line="$(( ${w:-0} + ${g:-0} )) item(s) from the user, oldest ${age} min; run tools/secretary next"
-       fi ;;
-  esac
-  # #312: nothing from the user, but worker PRs wait for my review
-  # (router heartbeat): wake once the oldest waited GRACE min, or at
-  # once when a worker is idle at its review cap.
-  if [ -z "$line" ]; then
-    line=$(review_wait "$GRACE")
-    [ -n "$line" ] || exit 0
-    M="Review queue (automated wake-up)"
+compute_line
+if [ -z "$line" ]; then
+  # Nothing to wake for. Idle long enough: end the session (once).
+  if [ "${ASLEEP_ENABLED:-}" = 1 ] &&
+     [ -z "$(find "$IDLE" -mmin "-${ASLEEP_AFTER_MIN:-30}" 2>/dev/null)" ]; then
+    tm send-keys -t "$S" -l "/exit" || exit 0
+    sleep "${WAKE_ENTER_DELAY:-1}"; tm send-keys -t "$S" Enter
+    touch "$ASLEEP"; rm -f "$IDLE"
+    log "asleep: idle over ${ASLEEP_AFTER_MIN:-30} min, nothing waits; sent /exit"
   fi
+  exit 0
 fi
 # Enter right after a burst of typed text can be swallowed (seen
 # 2026-12-07 00:05: text sat unsent in the box). So: pause, Enter,

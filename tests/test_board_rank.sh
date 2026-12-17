@@ -67,7 +67,10 @@ out = io.StringIO()
 with redirect_stdout(out):
     B().list(["Queued"])
 ls = out.getvalue().splitlines()
-snap = os.path.join(tempfile.mkdtemp(), "snap.txt")
+snapdir = tempfile.mkdtemp()
+import atexit, shutil
+atexit.register(shutil.rmtree, snapdir, True)  # #1097: no leak
+snap = os.path.join(snapdir, "snap.txt")
 os.environ["BOARD_SNAPSHOT"] = snap
 open(snap, "w").write("#1 [Queued] t1 {worker-ok}\n")
 b.snapshot_set(1, "Now")

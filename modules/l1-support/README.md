@@ -23,6 +23,8 @@ for the main Claude right away.
 Issues opened by Claude (tag or `by-claude` label, last 24 h, no `[L2` comment yet) are triaged too: `triage-issue-with-l1 pending` lists them, `run-secretary.sh` runs each (#421).
 Every agent comment starts `[Ln service]`: `[L2 support]`, `[L2 dispatch]`, `[L4 router]`, `[L1 secretary]`. `tools/board tag L2 support` prints one.
 
+Allowed actions (#1108, #245 phase 5): L2 may only reply (`say`), remind the main Claude (urgent), label (`worker-ok`) and set the priority. Each goes through `act()` in the script, which refuses any other kind and appends one JSON line (`at`, `action`, `issue`, `ok`, `detail`, `error`) to `l1-actions.log` in the state dir (mode 600), whether it worked or not. `gh_json` refuses anything but reads. Spot-check: `tail l1-actions.log`.
+
 Limits: 30 runs a day (`L1_DAILY_MAX`); skips while the weekly
 usage pause is on. `triage-issue-with-l1 capped` exits 0 (and prints why) while either limit holds; `run-secretary.sh` asks it once per tick, skips L2, and logs "L2 skipped today" at most once a day (marker `l2-capped-day` in the state dir). Exit 3 skips are not logged per issue (#461). The backlog of Claude-opened issues is fed at most 2 per tick (`L1_PENDING_PER_RUN`), so a burst of 30 new issues spreads over 15 ticks instead of 4 minutes (#704). A failed or refused post is tried twice, then dropped; the log's `error` keeps the secretary's exit code and the first 300 chars of its stderr (the refusal text), not the command line (#704). Log: `~/.local/state/claude-setup/l1.log`
 (JSON lines, mode 600).

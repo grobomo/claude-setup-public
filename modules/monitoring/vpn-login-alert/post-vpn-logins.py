@@ -19,10 +19,66 @@ Config (env, from ~/.config/claude-setup/vpn-login-alert.env):
   SAY          secretary path: post through its outbox (`say`), so
                the todo app's Updates bell shows it (#169). Empty:
                post directly with `gh api` (no bell).
+State (#1095): saved atomically (tmp + fsync + rename). An empty or
+unparsable state file is kept as STATE.bad, every peer counts as last
+seen at the file's mtime, and the post says "VPN state was unreadable;
+rebuilt". A failed save (disk full) keeps the old state, exit 1.
 Exit: 0 ok, 1 post failed, 2 config error, 3 snapshot missing/stale.
 """
 import json, os, re, subprocess, sys, time
 TAG = "[L4 vpn-login-alert]"  # #434: own speaker tag (board tag L4 vpn-login-alert)
+
+
+def write_atomic(path, text):
+    """#1095: write NAME.tmp in the same dir, fsync, rename over NAME.
+    A full disk makes the write fail BEFORE the rename, so the old file
+    stays whole (open(path, "w") truncated it first)."""
+    tmp = path + ".tmp"
+    try:
+        with open(tmp, "w") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def load_state(path):
+    """(state dict, note). Unreadable state (empty, bad JSON, not an
+    object): treat every peer as last seen at the file's mtime, so only
+    logins after the last good write post (#1095). main() moves the file
+    to PATH.bad only after the post worked, so a failed post retries."""
+    try:
+        old = json.load(open(path))
+        if isinstance(old, dict):
+            return old, None
+        raise ValueError("not a JSON object")
+    except (ValueError, OSError) as e:
+        print(f"post-vpn-logins: state unreadable ({e}); will keep it as {path}.bad "
+              "and rebuild", file=sys.stderr)
+        try:
+            mtime = int(os.stat(path).st_mtime)
+        except OSError:
+            mtime = int(time.time())
+        return {"__rebuilt_at": mtime}, "VPN state was unreadable; rebuilt"
+
+
+def keep_bad_copy(path):
+    """Hard-link PATH to PATH.bad; PATH itself stays in place, so if the
+    write that follows fails, the next run still sees the bad file and
+    rebuilds from its mtime instead of silently baselining (#1095)."""
+    tmp = path + ".bad.tmp"
+    try:
+        os.remove(tmp)
+    except OSError:
+        pass
+    os.link(path, tmp)
+    os.replace(tmp, path + ".bad")  # replaces an older .bad too
 
 
 def read_snapshot(path):
@@ -77,26 +133,33 @@ def main():
 
     os.makedirs(os.path.dirname(state), exist_ok=True)
     if not os.path.exists(state):
-        json.dump(peers, open(state, "w"))
+        write_atomic(state, json.dumps(peers))
         print("post-vpn-logins: first run, baseline saved (older logins not posted)")
         return 0
-    old = json.load(open(state))
+    old, note = load_state(state)
+    rebuilt = note is not None  # every peer's last time = file mtime (cap)
+    cap = old.pop("__rebuilt_at", 0)
 
     logins = []
     for key, t in sorted(peers.items(), key=lambda kv: kv[1]):
-        prev = old.get(key, 0)
+        prev = cap if rebuilt else old.get(key, 0)
         if t == 0 or t <= prev:
             continue
         name = names.get(key, key[:8] + "...")
-        if prev == 0:
+        if rebuilt:  # after the last good write: always post
+            logins.append(f"- {when(t)}: **{name}** connected (state was rebuilt)")
+        elif prev == 0:
             logins.append(f"- {when(t)}: **{name}** connected (first handshake seen)")
         elif t - prev > away:
             h = (t - prev) / 3600
             logins.append(f"- {when(t)}: **{name}** connected (back after {h:.1f} h)")
-    if logins:
+    if logins or note:
         n = len(logins)
-        body = (f"{TAG} @{repo.split('/')[0]} {n} VPN login{'s' if n > 1 else ''}. "
-                "Not you or yours? Remove that key now.\n\n" + "\n".join(logins))
+        head = f"{note}. " if note else ""
+        if logins:
+            head += (f"@{repo.split('/')[0]} {n} VPN login{'s' if n > 1 else ''}. "
+                     "Not you or yours? Remove that key now.\n\n")
+        body = f"{TAG} {head}" + "\n".join(logins)
         say = os.environ.get("SAY", "")
         if say:  # outbox -> Updates bell (#169)
             r = subprocess.run([say, "say", "--as", TAG[1:-1], f"{repo}#{issue}", body],
@@ -108,10 +171,16 @@ def main():
             print(f"post-vpn-logins: post failed, will retry: {r.stderr.strip()[:200]}",
                   file=sys.stderr)
             return 1
-        print(f"post-vpn-logins: posted {n} login(s)")
+        print(f"post-vpn-logins: posted {n} login(s)" + (" and the rebuild note" if note else ""))
     # keep peers that vanished from the snapshot (removed keys)
     old.update(peers)
-    json.dump(old, open(state, "w"))
+    try:
+        if rebuilt:  # only now: a failed post above retries from the same bad file
+            keep_bad_copy(state)
+        write_atomic(state, json.dumps(old))
+    except OSError as e:  # e.g. ENOSPC: old state stays whole, retry next run
+        print(f"post-vpn-logins: cannot save state ({e}); old state kept", file=sys.stderr)
+        return 1
     return 0
 
 

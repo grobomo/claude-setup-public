@@ -20,7 +20,10 @@ wiki/plans/subagent-model-rules.md.
   model, no subagent.
 - Do not use Explore: on subscription accounts it runs on Opus.
 
-Add these lines to the worker's ~/.claude/CLAUDE.md.
+The same list, shortened, is `worker-rules.md`. `tools/sync-worker-rules
+--fix USER` appends it to the worker's ~/.claude/CLAUDE.md (mine plus
+this block); `tools/setup-worker-account` step 6 runs it, and
+deploy-main re-runs that when the block changes. Nothing to add by hand.
 
 ## First-time steps
 

@@ -45,6 +45,6 @@ The user, #243 (from the receptionist chat): "paste images into the receptionist
 2. Shared picture JS kit in `help.js` (built: #503).
 3. Chat page: thumbnails, busy state, error mapping, history count (built: #509).
 4. Hand-over: `commit_raw` and links in the queued item (built: #505).
-5. Phone screenshots (390 px) of the picture flow in the CI screenshot job: attach, busy, error, bubble count. Fix what they show; no other code change planned.
+5. Phone screenshots (390 px) of the picture flow in the CI screenshot job: attach, busy, error, bubble count. Fix what they show; no other code change planned. (built: #1120)
 
 Not in the list: asking the user to try it. The PR's "How to test" does that.

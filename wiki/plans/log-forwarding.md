@@ -91,6 +91,6 @@ the run log. Use a name you accept to publish.
 
 1. Roles `vps_log_receiver` and `vps_log_sender`, the container end-to-end test and its refusal checks (built: #68).
 2. `make-log-request.sh` and `sign-log-cert.sh` with the sign-log-cert workflow and tests (built: #68).
-3. The sender role accepts a pre-signed cert: a role variable (cert path already on the host) skips the signing in `vps_log_cert`. Tests in `modules/vps-builder/tests/` for both paths (signing as before, pre-signed used as given, key and cert mismatch refused). Mutant: ignore the variable.
+3. The sender role accepts a pre-signed cert: a role variable (cert path already on the host) skips the signing in `vps_log_cert`. Tests in `modules/vps-builder/tests/` for both paths (signing as before, pre-signed used as given, key and cert mismatch refused). Mutant: ignore the variable (built: #1112).
 
 Not in the list (need gsu, a deploy tap or the user): running the request script here, the "fleet" approval for the signing run, the VPS2 receiver deploy, installing the cert and rsyslog on this server, and the marker test.

@@ -30,6 +30,8 @@ import hashlib, json, os, re, stat, subprocess, sys, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "agent-firewall"))
 import agent_firewall  # noqa: E402  shared #80 screen (decision 0033)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools"))
+from atomic_write import write_atomic  # noqa: E402  (#1102)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SECRET = re.compile(
@@ -453,8 +455,7 @@ def cmd_check(anchor, report, chats=None):
     for k, n, d in findings:
         log_append(k, n, d)
     hb = os.path.join(state_dir(), "last-run")
-    with open(hb, "w") as f:
-        f.write("%d %d\n" % (time.time(), len(findings)))
+    write_atomic(hb, "%d %d\n" % (time.time(), len(findings)))
     rc, msg = verify_log()
     if rc:
         findings.append(("log-broken", "*", msg))
@@ -480,8 +481,7 @@ def post_summary(findings, report):
     say = os.environ.get("GUARD_SAY") or os.path.join(HERE, "../../../tools/secretary")
     r = subprocess.run([say, "say", report, "\n".join(lines)], capture_output=True)
     if r.returncode == 0:
-        with open(last, "w") as f:
-            f.write(key + "\n")
+        write_atomic(last, key + "\n")
 
 
 def main(a):

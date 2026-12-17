@@ -36,19 +36,19 @@ issues = [card(1, "worker-ok"), card(2, "manager"), card(3, "blocked"), card(4),
           card(5), card(6), dict(card(7), pull_request={})]
 cols = {1: "Queued", 2: "Queued", 3: "Backlog", 4: "", 5: "Now", 6: "Queued", 7: "Queued"}
 app.board = lambda full=False, raw=False: cols
-app.github_lists = lambda fresh=False: ({6: ("decision", 1)}, issues)
+app.github_lists = lambda fresh=False, cached_only=False: ({6: ("decision", 1)}, issues)
 check("count: 3 not-worker-ok Queued cards", app.queued_not_worker_ok() == 3)
 check("text n=3", app.idle_no_cards_text(3) == "no worker cards; 3 queued: manager/blocked")
 check("text n=0 keeps the plain text", app.idle_no_cards_text(0) == "no cards queued")
 
 
-def boom(fresh=False):
+def boom(fresh=False, cached_only=False):
     raise OSError("gh down")
 
 
 app.github_lists = boom
 check("error -> 0", app.queued_not_worker_ok() == 0)
-app.github_lists = lambda fresh=False: ({6: ("decision", 1)}, issues)
+app.github_lists = lambda fresh=False, cached_only=False: ({6: ("decision", 1)}, issues)
 
 app.STATE = st = _tmp()
 os.makedirs(os.path.join(st, "status"))

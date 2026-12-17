@@ -13,8 +13,8 @@ no() { echo "FAIL $1"; fail=$((fail+1)); }
 r() { "$CK" "$@" </dev/null >"$T/o" 2>"$T/e"; rc=$?; }
 
 # ---- protected: one per CODEOWNERS group (real list) ----
-for f in modules/claude/sudo-window/claude-sudo-window.sh \
-  modules/claude/sudo-window/tests/new.sh \
+for f in modules/claude/gsu-run/claude-sudo-window.sh \
+  modules/claude/gsu-run/tests/new.sh \
   modules/claude/claude-user/create-claude-user.sh \
   modules/vps-builder/roles/vps_deploy_user/tasks/main.yml \
   tools/setup-worker-account tools/worker_card.py \

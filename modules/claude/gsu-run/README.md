@@ -1,0 +1,238 @@
+# claude/gsu-run
+
+Time-limited passwordless sudo for Claude, with a plan and an audit.
+Decision: wiki/decisions/0013 (B + D, user-approved 2026-12-06).
+
+How a window works:
+1. Claude writes ~/.local/state/claude-setup/sudo-plan.md: why, files,
+   and every command as a `$ sudo ...` line.
+2. User runs `sudo claude-sudo-window grant` (default 5 min): reads
+   the plan, types yes. A visudo-checked rule goes in
+   /etc/sudoers.d/90-claude-sudo-window.
+   v4: gsu can also run commands itself, right after your yes, on your
+   screen (user request, claude-comms#7). Plan line types:
+       $ sudo CMD             Claude runs it in the window (audited)
+       $ gsu-run CMD          gsu runs it as root; output shown + saved
+       $ gsu-run-private CMD  same, output shown ONLY (secret keys)
+       $ gsu-ask CMD          like gsu-run, but CMD may ask you
+                              questions; you type the answers
+                              (only output is saved, v11, #107)
+       $ gsu-pause TEXT       show TEXT, wait for Enter ("copy it now")
+   In order; the first failure stops the rest and no window opens. A
+   plan with only gsu-run lines opens no window at all. Reboots: use
+   `shutdown -r +1` so the audit finishes first. The plan is read as
+   you, cleaned of control codes, and that one copy is shown and run.
+   v5: a plan runs once. Its hash is recorded at your "yes"; gsu
+   refuses the same plan again (Claude writes a new one).
+   v6 (#70, plan wiki/plans/gsu-v6.md):
+       $ gsu-check CMD        run CMD; its result picks the lines
+       $ gsu-if-ok CMD        ...run only if the check passed
+       $ gsu-if-fail CMD      ...run only if it failed
+       $ gsu-limit N          next step's time limit, N min
+                              (1-120; default 10,
+                              gsu-ask 5: #231)
+   A failing check is not a failure. One level, no nesting. Over its
+   limit a step is killed and the rest skipped (exit 4).
+   Watch: Claude's group can READ the run log live
+   (/var/log/claude-sudo-window/<time>/run.log), never write it.
+   Stop: Claude runs `touch ~/.local/state/claude-setup/gsu-stop`;
+   gsu kills the running step, skips the rest, exit 5. Claude can
+   only stop, never start or change a step. A stop file left from
+   before is removed at your "yes".
+   v7 (#77): plans stack. Besides sudo-plan.md, every
+   ~/.local/state/claude-setup/sudo-plans/*.md is read (name order) and
+   joined into the one copy shown: one "yes" runs them all, in order;
+   the first failure stops the rest. Claude removes plans that ran.
+   v8 (#8): `$ gsu-important TEXT` is not run. Its lines are shown
+   in a "!! IMPORTANT" box before "Type yes" and again after the run
+   (or when the window opens). Claude must add one to every plan
+   that breaks something for you: what changes, why, what you do.
+       $ gsu-important After gsu: set VPN DNS to 203.0.113.1
+       $ gsu-important because the todo and wiki move there.
+   v10 (#99): the audit names the command behind a change to
+   /etc/group, gshadow, passwd or shadow ("changed (planned:
+   groupadd)"). Only changes no planned command explains say
+   CHANGED and raise the alert. sudoers/authorized_keys always
+   alert; "sh -c ..." never explains. Tests: test_audit_explain.sh
+   v10 (#119): gsu-important is for awareness only ("IMPORTANT").
+   Things you must do yourself go in `$ gsu-user-action TEXT`
+   lines, one exact command each (not run): shown before "Type
+   yes" ("AFTER THE RUN, YOU WILL DO") and after a run that
+   worked ("YOUR TURN (do this now)"). The leftover "No window
+   (none planned)" line is gone.
+       $ gsu-user-action sudo -iu claude2
+   v11 (#279): a sudoers.d file whose sha256 equals a plan
+   `gsu-file` line (copy re-checked, a step used it) shows
+   "changed (planned: gsu-file, sha OK)", no alert; any other
+   change still alerts. The setuid scan lists files only.
+   Test: test_audit_gsu_file.sh
+   v14 (#464, audit G1): every line a step prints is saved to
+   run.log with a "| " in front, so only gsu writes "== "
+   markers (a printed fake header can no longer make an
+   /etc/passwd change look planned). Test:
+   test_gsu_output_prefix.sh
+   v15 (#558): on a terminal the plan opens in less, at the
+   top, so you page down instead of scrolling up. The tip
+   shows before it and as the less prompt:
+       G=end space=page q=done then type yes
+   After q, "Type yes:" is asked as before. Pipes and dumb
+   terminals get plain text. less runs locked down (env -i,
+   LESSSECURE=1, no history; man less, SECURITY:
+   https://man7.org/linux/man-pages/man1/less.1.html).
+   Test: test_gsu_pager.sh
+   v9 (#106): a step never runs a file Claude can still edit. Pin it:
+       $ gsu-file NAME SHA256 /abs/path
+       $ gsu-run sh $GSU_FILES/NAME
+   Before the plan is shown, gsu copies PATH (read as you, max
+   10 MB) to a root-owned folder and refuses the plan if the hash
+   differs. Steps run the copy. Steps also start in `/` with a clean
+   env (PATH, HOME=/root, LANG, GSU_FILES only).
+   Audit record (post-sudo-audits-to-github.sh v2): posts root's
+   copy of audit.md and flags it if Claude's copy differs.
+3. Expiry: transient timer removes the rule; at boot a cleanup unit
+   removes any leftover.
+4. Audit: sudo's journal lines vs the plan; files changed in /etc;
+   passwd/shadow/sudoers/authorized_keys; new setuid files. Copy in
+   ~/.local/state/claude-setup/sudo-audit-latest.md; anything
+   unplanned -> ALERT-sudo-window (shown by the start hook).
+Full logs: /var/log/claude-sudo-window/<time>/ (root-owned; v6:
+Claude's group may read new ones; used-plans stays root only).
+
+Workers (v13, #292, decision 0057, plan gsu-per-worker): root's
+config may list worker accounts (`sudo claude-sudo-window install
+PLANUSER WORKER...`). `claude-sudo-window grant ACCOUNT [MIN]` runs
+that account's plan (ACCOUNT = PLANUSER or a listed worker; a number
+is minutes, never an account). A worker plan may have gsu-run steps
+only: `$ sudo` lines are refused, so no worker window or sudoers rule
+exists. One `flock` lock = one run at a time. Run dir has an `account`
+file; used-plans rows are `HASH TS ACCOUNT`; the log root is root 711 plus one ACL (`u:PLANUSER:rx`) so the manager can list runs, workers cannot
+(only each run dir carries its account's group); a worker run is also
+copied to PLANUSER's sudo-audits/TS-ACCOUNT.md (and its ALERT), with
+an ACL on the run dir. Not yet (5b part 2): `pending` list, the gsu
+shell wrapper taking an account, watcher/retire per account. Tests:
+tests/test_gsu_per_worker.sh (no root, user namespace).
+
+Listing the workers (#293 stage 2, #603): one gsu run does it all, no
+hand-made root file. The queue step runs the fixed script
+add-gsu-workers.sh (installed as /usr/local/sbin/claude-add-gsu-workers,
+no arguments). With no config it derives the accounts from what root
+already trusts: PLANUSER = the `PLANUSER=` already in gsu's conf (stage
+1); workers = local accounts (uid >= 1000) named `claude<digits>`,
+minus PLANUSER and the human. Only root creates accounts, so the
+caller chooses nothing, and the repo holds a naming pattern, not
+names. It then calls `claude-sudo-window install PLANUSER WORKER...`
+with the human kept from the current gsu conf. Other naming scheme:
+root may create /etc/claude-gsu-workers.conf (lines `PLANUSER=NAME`,
+`WORKER=NAME`; comments with #; not group/other writable); if it
+exists it wins. Test: tests/test_add_gsu_workers.sh.
+
+Asking for gsu on GitHub (claude-comms#8, 2026-12-08): the ask
+marker's first button means "done", so the user runs gsu, then taps
+once: `<!-- ask: gsu done|wait|problem -->`. Not "ok, gsu now": that
+needs a second typed "done" afterwards.
+
+Claude's own account (#8, step 2): `sudo claude-sudo-window install
+CLAUDE_USER` records it. Then gsu reads that user's plan, writes its
+audit there, watches its stop file, and refuses `$ sudo` lines
+(decision 0030: no window for Claude). Without it: one user, as before.
+
+Install once (read claude-sudo-window.sh first):
+    cd ~/claude-setup/modules/claude
+    sh sudo-window/install-claude-sudo-window.sh
+Re-run it after updates; `... undo` removes everything.
+
+Short commands (from shell/claude-sudo-window-commands.sh, root-owned
+copy linked into ~/.bashrc.d; "gs" is Ghostscript, so gsu):
+    gsu          grant 5 min (gsu 15: 15 min)
+    gsu plan     read Claude's plan
+    gsu status   is a window open
+    gsu expire   close early (audit runs)
+    gsu audit    read the last audit
+(The older gsu-plan, gsu-status, gsu-close, gsu-audit still work.)
+Your other shortcuts (#177): shell/user-shortcuts.sh, installed
+as a root-owned copy next to commands.sh, which sources it.
+    cmds         list them all
+    claude2      = sudo -iu claude2 (exit = back)
+Every command Claude asks you to run gets a "#: NAME TEXT" line
+there (test_gsu_commands.sh checks each function has one).
+
+GitHub record (optional, no root): one closed issue per window
+(label sudo-window): plan as granted + audit as the closing comment.
+    sh install-sudo-audit-github-record.sh OWNER/REPO   (PRIVATE repo)
+A user path unit posts each new audit from
+~/.local/state/claude-setup/sudo-audits/ (post-sudo-audits-to-github.sh).
+Before posting, the same unit runs retire-ran-sudo-plans.sh (#107):
+a plan in sudo-plans/ whose every gsu step exited 0 in one run newer
+than the plan moves to sudo-plans-done/, so the next "yes" does not
+run it again. Test: tests/test_retire_ran_sudo_plans.sh.
+
+Integrate (files are the interface; any tool can use them):
+- plan in:   ~/.local/state/claude-setup/sudo-plan.md
+             (`$ sudo CMD ARGS` lines = the allowed list)
+- open?:     /run/claude-sudo-window exists (TS, START, END, USER)
+- audit out: ~/.local/state/claude-setup/sudo-audit-latest.md
+             and sudo-audits/<TS>.md (one per window, ends with the plan)
+- alert out: ~/.local/state/claude-setup/ALERT-sudo-window
+- CLI:       claude-sudo-window grant|expire|status|install
+- journal:   journalctl -t claude-sudo-window
+
+Limits: you type your sudo password into gsu. Claude now runs as its
+own Unix user (done 2026-12-09, see
+wiki/plans/claude-user-migration.md), so it cannot edit your ~/.bashrc
+to fake gsu.
+During a window Claude is root, so it COULD tamper with the
+audit. The audit catches mistakes and honest drift, not a hostile
+root. Independent records: auditd `rootcmd` rules (hardening/logging),
+and later off-box forwarding (decision 0015).
+Test: tests/test_claude_sudo_window.sh, CI only (makes a user, needs
+root + systemd). CSW_PART=window|steps|more runs one part; CI runs
+the three in parallel once the workflow has the part axis (#346).
+
+## Failed runs reach Claude at once (#97)
+`watch-gsu-runs.py` reads the run logs every minute (user timer,
+no root) and queues a failed run as a secretary item: a run step
+that exits non-zero, or a STOPPED run (a failed gsu-check is a
+normal gate). Claude then writes a fix plan and asks you for a
+new yes. It never runs anything itself.
+
+Runs that end without a step result count as failed too (#231):
+a step killed or cancelled mid-way (its `Script done` line has a
+non-zero code and no `== step N exit` follows), or a run with no
+audit whose log has not changed for 5 min (`GSU_STALE_SECS`) while
+no gsu process runs (a gsu-ask may wait on you longer).
+
+    sh install-watch-gsu-runs.sh        install or update
+    sh install-watch-gsu-runs.sh undo   remove
+
+Check: `systemctl --user list-timers claude-watch-gsu-runs.timer`.
+The item names every plan title and #N in a stacked plan.md.
+Test: tests/test_watch_gsu_runs.sh (fake logs + fake secretary).
+
+## Covers: cards a gsu plan applies (#703)
+A plan names the cards it applies on a line of its own:
+
+    Covers: #41 #42
+
+After the run, `watch-gsu-runs.py` handles each covered card:
+- every step passed: the card moves to Queued (back to its
+  worker) with one note;
+- a step failed, or the run stopped at a check: one comment,
+  the card stays in Pending approval;
+- no Covers line: nothing happens.
+
+It never withdraws an open ask; a note refused for one is
+skipped (#541) and the card still moves. A "Needs gsu plan:
+SHA" card is covered the same way: put its number in Covers.
+`BOARD_CMD` (default tools/board; empty = no moves) is the
+board command.
+
+`tools/deploy-main` feeds this: if a commit subject of the
+root-installed files names #N, it comments on card N (with the
+file list and the Covers hint) instead of opening a "Needs gsu
+plan" twin card. No #N in any subject: the old card.
+Tests: tests/test_watch_gsu_runs.sh (V1-V6) and
+tests/test_deploy_main.sh.
+
+A run still in progress (no audit.md, log changed in the last 6 h)
+shows at session start in show-session-facts.sh, so a new session
+follows it: `tail -f <run>/run.log`.

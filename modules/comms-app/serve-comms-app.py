@@ -1116,6 +1116,7 @@ LOGIN = login_gate.LoginGate(
     os.environ.get("TOTP_VERIFY") or os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "..", "security", "totp", "totp-verify.py"),
     int(os.environ.get("LOGIN_IDLE_SECS", 30 * 86400)), int(os.environ.get("LOGIN_MAX_SECS", 90 * 86400)))
+LOGOUT_BTN = '<button id="logout" type="button">Log out</button>'  # #1127
 LOGIN_SECURE = os.environ.get("LOGIN_COOKIE_SECURE", "1") != "0"  # http needs 0
 
 
@@ -1451,7 +1452,7 @@ ACTION_WORDS = {
     "feedread": "Read an update", "pin": "Pinned", "unpin": "Unpinned",
     "p0": "Made P0", "p0 end": "Ended P0", "queue-order": "Changed the queue order",
     "picture": "Added a picture", "lookup": "Looked up a link",
-    "login ok": "Signed in", "stop-all": "Stopped all Claudes",
+    "login ok": "Signed in", "logout": "Signed out", "stop-all": "Stopped all Claudes",
     "resume": "Resumed all Claudes", "gsu-plan-ok": "Approved the admin plan",
     "browser tap": "Tapped in the browser view", "browser keys": "Typed in the browser view"}
 ACTION_PREFIX = (("login ", "Sign-in failed: "), ("prio ", "Set priority "),
@@ -1967,24 +1968,75 @@ def stats_page():
 SCHED = os.environ.get("SCHED_CMD") or os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "..", "monitoring",
     "scheduled-jobs", "list-scheduled-jobs.py")
-_SCHED = {}  # {"t": time, "d": data}: 30 s cache
-_SCHED_LOCK = threading.Lock()  # one refresh at a time (#237)
+_SCHED = {}  # {"t": time, "d": data}
+_SCHED_LOCK = threading.Lock()  # guards _SCHED_BUSY and the first fetch
+_SCHED_BUSY = []  # non-empty while one refresh runs (#1122)
+SCHED_TTL = 120  # #1122: the script takes ~20 s; a copy this old is refreshed
+_SCHED_NEXT = [0]  # #1130: no refresh starts before this time (after a failure)
+_SCHED_ERR = []  # #1130: last error while there is no copy yet
+
+
+class slow_step:
+    """#1122: with slow_step("name"): log a line when the block takes
+    over 2 s, so journalctl names the slow step of a slow request."""
+    def __init__(self, name):
+        self.name = name
+
+    def __enter__(self):
+        self.t0 = time.time()
+
+    def __exit__(self, *a):
+        dt = time.time() - self.t0
+        if dt > 2:
+            sys.stderr.write("comms-app: SLOW step %s %.1fs\n" % (self.name, dt))
+        return False
+
+
+def _run_sched():
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+    with slow_step("list-scheduled-jobs"):
+        r = subprocess.run([sys.executable, "-I", SCHED, "--json", "--check-repo", root],
+                           capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+    if r.returncode not in (0, 1):
+        raise RuntimeError(r.stderr.strip()[-200:] or f"rc {r.returncode}")
+    _SCHED.update(t=time.time(), d=json.loads(r.stdout))
+
+
+def _sched_refresh_bg():
+    """One background refresh at a time; an error keeps the old copy."""
+    with _SCHED_LOCK:
+        if _SCHED_BUSY or time.time() < _SCHED_NEXT[0]:
+            return
+        _SCHED_BUSY.append(1)
+
+    def run():
+        try:
+            _run_sched()
+            _SCHED_ERR.clear()
+        except Exception as e:  # noqa: BLE001 - keep serving the old copy
+            print(f"comms-app: schedule refresh failed: {e}", file=sys.stderr, flush=True)
+            _SCHED_NEXT[0] = time.time() + 15  # retry in 15 s, not at once
+            _SCHED_ERR[:] = [str(e)]
+        finally:
+            _SCHED_BUSY.clear()
+    threading.Thread(target=run, daemon=True).start()
 
 
 def schedule_data():
     """#193: jobs from list-scheduled-jobs.py --json (with expanded
-    run times, #237), cached 30 s. The lock keeps parallel requests
-    from each starting the (slow) script."""
-    with _SCHED_LOCK:
-        if _SCHED and time.time() - _SCHED["t"] < 30:
-            return _SCHED["d"]
-        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
-        r = subprocess.run([sys.executable, "-I", SCHED, "--json", "--check-repo", root],
-                           capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
-        if r.returncode not in (0, 1):
-            raise RuntimeError(r.stderr.strip()[-200:] or f"rc {r.returncode}")
-        _SCHED.update(t=time.time(), d=json.loads(r.stdout))
-        return _SCHED["d"]
+    run times, #237). #1122: stale-while-revalidate: a copy older than
+    SCHED_TTL is returned at once and refreshed in ONE background
+    thread. #1130: with no copy yet nobody waits: the startup thread
+    (warm_caches) fills it; until then {"jobs": [], "warming": True}
+    (or RuntimeError when the first read failed)."""
+    if not _SCHED:
+        _sched_refresh_bg()
+        if _SCHED_ERR and not _SCHED_BUSY:
+            raise RuntimeError(_SCHED_ERR[0][:200])
+        return {"jobs": [], "missing": [], "warming": True}
+    if time.time() - _SCHED["t"] > SCHED_TTL:
+        _sched_refresh_bg()
+    return _SCHED["d"]
 
 
 SCHED_TRIG_MAX = 10  # #832: rows shown in the top-of-list section
@@ -2013,7 +2065,10 @@ def sched_triggers(d, limit=SCHED_TRIG_MAX):
             h = bad
         rows += [{"job": j["job"], "at": r["at"], "ok": r.get("ok")} for r in h]
     rows.sort(key=lambda x: (-x["at"], x["job"]))
-    return {"runs": rows[:limit], "frequent": freq, "failed": failed, "last": last}
+    out = {"runs": rows[:limit], "frequent": freq, "failed": failed, "last": last}
+    if d.get("warming"):  # #1130: the first read is still running
+        out["warming"] = True
+    return out
 
 
 def sched_when(us):
@@ -2362,6 +2417,8 @@ def schedule_page(query="", now=None):
         err = ""
     except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as x:
         d, err = {"jobs": [], "missing": []}, f'<p class="serr">Could not list jobs: {e(str(x))}</p>'
+    if d.get("warming"):  # #1130
+        err = '<p class="serr">Loading jobs (the app just started). Reload in a minute.</p>'
     tabs = " ".join(f'<a href="schedule?view={k}"' + (' aria-current="page"' if k == view else "") + f">{k}</a>"
                     for k in ["list", *SCHED_VIEWS])
     body = (sched_list(d) if view == "list" else sched_grid(d, view, frm, now) if view in SCHED_GRIDS
@@ -2551,7 +2608,7 @@ def queued_not_worker_ok():
     label. 0 on any error, so the row keeps the plain text."""
     try:
         st = board(full=True)
-        asks, issues = github_lists()
+        asks, issues = github_lists(cached_only=True)  # #1122
         n = 0
         for i in issues:
             if "pull_request" in i:
@@ -3317,7 +3374,8 @@ def _fetch_lists():
     out = {}
     def get(k, f, *a):
         try:
-            out[k] = f(*a)
+            with slow_step("github " + k):  # #1122
+                out[k] = f(*a)
         except RuntimeError as e:
             out[k] = e
     ts = [threading.Thread(target=get, args=("asks", newest_comments)),
@@ -3358,7 +3416,10 @@ def warm_lists():
     _refresh_in_background()
 
 
-def github_lists(fresh=False):
+LIST_COLD_WAIT_S = 1  # #1130: a request waits at most this long for a cold read
+
+
+def github_lists(fresh=False, cached_only=False):
     """(open_asks(), open issues): two GitHub reads (newest comments,
     open issues), run in parallel and kept LIST_TTL s, so reopening the
     list does not wait ~2 s each time. #920: a copy older than LIST_TTL
@@ -3366,9 +3427,19 @@ def github_lists(fresh=False):
     the background (the 6 page read took ~7 s on the phone). fresh=1
     and an empty or very old cache still wait."""
     c = LIST_CACHE.copy()
+    if cached_only:  # #1122: never a cold fetch; no copy -> empty lists
+        return (c["asks"], c["issues"]) if c else ({}, [])
     age = time.time() - c["t"] if c else None
     if not fresh and c and age > LIST_TTL and age <= LIST_STALE:
         _refresh_in_background()
+    elif not c and not fresh:  # #1130: cold: wait a little, then show "warming"
+        _refresh_in_background()
+        end = time.time() + LIST_COLD_WAIT_S
+        while LIST_BUSY and time.time() < end:
+            time.sleep(0.05)
+        c = LIST_CACHE.copy()
+        if not c:
+            return {}, []
     elif fresh or not c or age > LIST_TTL:
         c = _fetch_lists()
     return c["asks"], c["issues"]
@@ -3378,13 +3449,11 @@ APPROVALS_TTL = 20  # seconds (#126: the app polls every 20 s)
 APPROVALS_CACHE = {}
 
 
-def approvals():
-    """Waiting Actions runs in APPROVE_REPOS: [{name, url}]. A repo that
-    cannot be read is left out (the list must still load). Kept
-    APPROVALS_TTL s, so polling tabs do not multiply GitHub calls."""
-    c = APPROVALS_CACHE.copy()
-    if c and time.time() - c["t"] <= APPROVALS_TTL:
-        return c["out"]
+APPROVALS_BUSY = []  # #1130: non-empty while one refresh runs
+APPROVALS_LOCK = threading.Lock()
+
+
+def _fetch_approvals():
     out = []
     for r in APPROVE_REPOS:
         try:
@@ -3395,7 +3464,49 @@ def approvals():
                 for w in (d or {}).get("workflow_runs", [])
                 if str(w.get("html_url", "")).startswith("https://github.com/")]
     APPROVALS_CACHE.update(t=time.time(), out=out)
-    return out
+
+
+def _approvals_refresh_bg():
+    """One background refresh at a time; an error keeps the old copy."""
+    with APPROVALS_LOCK:
+        if APPROVALS_BUSY:
+            return
+        APPROVALS_BUSY.append(1)
+
+    def run():
+        try:
+            _fetch_approvals()
+        except Exception as e:  # noqa: BLE001 - keep serving the old copy
+            print(f"comms-app: approvals refresh failed: {e}", file=sys.stderr, flush=True)
+        finally:
+            APPROVALS_BUSY.clear()
+    threading.Thread(target=run, daemon=True).start()
+
+
+def approvals():
+    """Waiting Actions runs in APPROVE_REPOS: [{name, url}]. A repo that
+    cannot be read is left out (the list must still load). #1130:
+    stale-while-revalidate: a copy older than APPROVALS_TTL is returned
+    at once and refreshed in ONE background thread; with no copy yet
+    the answer is [] (the startup thread fills it)."""
+    c = APPROVALS_CACHE.copy()
+    if not c or time.time() - c["t"] > APPROVALS_TTL:
+        _approvals_refresh_bg()
+    return c["out"] if c else []
+
+
+def warm_caches():
+    """#1130: after the server binds, fill the slow caches in ONE
+    background thread (schedule, GitHub lists, approvals), so the first
+    page after a deploy has no cold wait. Errors are logged, never fatal."""
+    def run():
+        for name, f in (("schedule", _sched_refresh_bg), ("lists", warm_lists),
+                        ("approvals", _approvals_refresh_bg)):
+            try:
+                f()
+            except Exception as e:  # noqa: BLE001
+                print(f"comms-app: warm {name} failed: {e}", file=sys.stderr, flush=True)
+    threading.Thread(target=run, daemon=True).start()
 
 
 CLOSED_CACHE = {}
@@ -4272,7 +4383,7 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Claude todo</title><link rel="stylesheet" href="app.css"></head>
 <body data-token="{token}" data-sum="{sum}" class="dark list"><h1><a id="home" href="./" title="Back to the todo list">Claude todo</a><span id="hicons"><button id="refresh" title="Refresh"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="8.4,4.1 11.9,4.1 11.9,0.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="new" title="New issue">+</button><button id="gear" title="Settings" hidden><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></span><div id="p0bar" role="status" hidden></div></h1><nav id="links"><a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a></nav>
-<div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label><input type="checkbox" id="shide"> Hide search bar while scrolling down</label><label><input type="checkbox" id="cexp"> Expand status rows</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button><label><input type="checkbox" id="searchdone"> Search finds done issues</label><label><input type="checkbox" id="showdone"> Show done issues at the end of the list</label><a id="actlink" href="activity">Activity log (who did what)</a><a id="alertlink" href="alerts">Alerts (SSH logins etc.)</a><a id="livelink" href="live">Browser live view</a></div></div><div id="approve"></div><button id="usage" type="button" aria-expanded="false" aria-controls="sdet"></button><div id="sdet"><a id="ustats" href="stats">Usage stats</a><div id="vstat"></div><div id="stopslot"></div></div><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><div id="ubar"><button id="recent" type="button" aria-pressed="false" aria-label="Recent issues" title="Recent issues"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.2V8l2.6 1.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span class="ulb">Recent</span></button><button id="upd" type="button" aria-pressed="false" aria-label="Updates" title="Updates"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1.3 1.3H2.7z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6.5 14.3a1.6 1.6 0 0 0 3 0" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span class="ulb">Updates</span><span id="updn"></span></button><button id="unread" role="switch" aria-checked="false">Unread only</button></div><p id="unone" hidden>Nothing unread</p><div id="recv" hidden><ul id="recl"></ul><p id="rend"></p></div><div id="updv" hidden><button id="gsubtn" type="button" hidden>Review gsu plan</button><button id="vfbtn" type="button" hidden>Review Verify cards</button><div id="updl"></div><p id="uend"></p></div><div id="utoast" role="status" hidden><span id="utxt"></span><button id="uundo" type="button">Undo</button></div><section id="schedsec" aria-label="Scheduled tasks"><h2>Scheduled tasks</h2><ul id="schedl"></ul><p id="schede">No scheduled task has run yet</p></section><ul id="nowl" hidden></ul><ul id="pins" hidden></ul><ul id="list"></ul>
+<div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label><input type="checkbox" id="shide"> Hide search bar while scrolling down</label><label><input type="checkbox" id="cexp"> Expand status rows</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button><label><input type="checkbox" id="searchdone"> Search finds done issues</label><label><input type="checkbox" id="showdone"> Show done issues at the end of the list</label><a id="actlink" href="activity">Activity log (who did what)</a><a id="alertlink" href="alerts">Alerts (SSH logins etc.)</a><a id="livelink" href="live">Browser live view</a>@LOGOUT@</div></div><div id="approve"></div><button id="usage" type="button" aria-expanded="false" aria-controls="sdet"></button><div id="sdet"><a id="ustats" href="stats">Usage stats</a><div id="vstat"></div><div id="stopslot"></div></div><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><div id="ubar"><button id="recent" type="button" aria-pressed="false" aria-label="Recent issues" title="Recent issues"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.2V8l2.6 1.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span class="ulb">Recent</span></button><button id="upd" type="button" aria-pressed="false" aria-label="Updates" title="Updates"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1.3 1.3H2.7z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6.5 14.3a1.6 1.6 0 0 0 3 0" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span class="ulb">Updates</span><span id="updn"></span></button><button id="unread" role="switch" aria-checked="false">Unread only</button></div><p id="unone" hidden>Nothing unread</p><div id="recv" hidden><ul id="recl"></ul><p id="rend"></p></div><div id="updv" hidden><button id="gsubtn" type="button" hidden>Review gsu plan</button><button id="vfbtn" type="button" hidden>Review Verify cards</button><div id="updl"></div><p id="uend"></p></div><div id="utoast" role="status" hidden><span id="utxt"></span><button id="uundo" type="button">Undo</button></div><section id="schedsec" aria-label="Scheduled tasks"><h2>Scheduled tasks</h2><ul id="schedl"></ul><p id="schede">No scheduled task has run yet</p></section><ul id="nowl" hidden></ul><ul id="pins" hidden></ul><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><div id="mrow"><div id="meta"><select id="mp" aria-label="Priority" hidden><option value="0" disabled>P0</option><option value="1">P1</option><option value="2">P2</option><option value="3">P3</option><option value="4">P4</option></select><span id="ms"></span></div><span id="mpin"></span><a id="gh" target="_blank" rel="noopener">view in GitHub</a></div></div><div id="comments"></div><div id="ask"></div>
 <div id="foot"><div id="picprev" hidden></div><textarea id="text" rows="2" placeholder="Type an answer"></textarea>
@@ -4485,7 +4596,7 @@ function lq(f){var a=[];if(f)a.push("fresh=1");if(DONE)a.push("done=1");return "
 // cache, no throw (client-errors would POST it). 5xx retries like a network drop.
 function cl(){var c=localStorage.getItem("list");if(c===null)return null;try{if(Array.isArray(JSON.parse(c)))return c}catch(e){}localStorage.removeItem("list");return null}
 function load(fresh){usage();approve();var c=cl(),t=performance.now();if(c&&(!fresh||!$("list").children.length))show(JSON.parse(c));if(fresh)drop(t);
- fetch(lq(fresh)).then(function(r){if(!r.ok){if(r.status>=500){LRF=1;cretry()}return null}return r.json()}).catch(netfail).then(function(d){if(!Array.isArray(d))return;if(LRF){LRF=0;var h=$("cstat").querySelector(".retry");if(h)h.remove()}var j=JSON.stringify(d);
+ fetch(lq(fresh)).then(function(r){if(!r.ok){if(r.status>=500){LRF=1;cretry()}return null}if(r.headers.get("X-Warming")){setTimeout(function(){load(fresh)},3000);return null}return r.json()}).catch(netfail).then(function(d){if(!Array.isArray(d))return;if(LRF){LRF=0;var h=$("cstat").querySelector(".retry");if(h)h.remove()}var j=JSON.stringify(d);
  localStorage.setItem("list",j);if(!fresh||j!=c)show(d);if(fresh)drop(t)})}
 // #133: fresh list drops in from above, bottom card first.
 // Only what is on screen falls; rows off screen stay put. v2: the
@@ -4519,6 +4630,9 @@ function grp(h){var li=el("li","grp"),b=el("button","gb");li.dataset.g=h;b.type=
  b.appendChild(el("span","gm")).setAttribute("aria-hidden","true");b.appendChild(el("span","",h));b.appendChild(el("span","gc"));
  b.onclick=function(){var F=folds(),k=F.indexOf(h);if(k<0)F.push(h);else F.splice(k,1);localStorage.setItem("fold",JSON.stringify(F));filter()};li.appendChild(b);return li}
 function folds(){try{var F=JSON.parse(localStorage.getItem("fold")||"[]");return Array.isArray(F)?F:[]}catch(e){return []}}
+// #1110: every page load starts with Verify folded (a tap still
+// opens it for this visit); search hits in Verify show anyway.
+(function(){var F=folds();if(F.indexOf("Verify")<0){F.push("Verify");localStorage.setItem("fold",JSON.stringify(F))}})();
 // sets header g: hidden when nothing matches, count, fold marker
 function ghd(g,n,f){g.hidden=!n;g.querySelector(".gc").textContent="("+n+")";g.firstChild.setAttribute("aria-expanded",f?"false":"true");if(f)g.dataset.f="1";else delete g.dataset.f}
 function show(d){if(!Array.isArray(d))return;d=ansfix(d);NOWR=d;p0ui();
@@ -4593,7 +4707,7 @@ function p0ui(){var n=p0n(),R=$("p0bar"),k=$("p0b");document.body.classList.togg
  if(PICK){R.appendChild(el("span","","Tap the card to make P0"));var c=el("button","","Cancel");c.onclick=function(){PICK=false;p0ui()};R.appendChild(c)}else if(n)R.appendChild(el("span","","All hands: #"+n+(P0&&P0.pending&&P0.card==n?" (waiting for plan)":"")+(WK.length?" - "+p0cnt()+" of "+WK.length+" workers on P0":"")));
  if(k){k.textContent=PICK?"Pick a card":n?"P0: #"+n:"P0";k.classList.toggle("on",!!n);k.setAttribute("aria-pressed",!!(n||PICK));k.classList.toggle("busy",!!P0W)}}
 // #832: "Scheduled tasks" at the top: one row per run, frequent jobs as one summary line (GET api/sched-runs).
-function schedget(){fetch("api/sched-runs").then(function(r){return r.json()}).then(function(d){var ul=$("schedl"),rs=d.runs||[];ul.textContent="";rs.forEach(function(x){var li=el("li"),t=new Date(x.at*1000);li.textContent=x.job+" "+t.toLocaleString([],{weekday:"short",hour:"2-digit",minute:"2-digit"})+(x.ok===false?" FAILED":x.ok===null?" running":"");if(x.ok===false)li.className="bad";ul.appendChild(li)});if(d.frequent){var f=el("li");f.textContent=d.frequent+" frequent job"+(d.frequent==1?"":"s")+": "+(d.failed?d.failed+" failed":"all ok")+", last "+new Date(d.last*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",hour12:false});ul.appendChild(f)}$("schede").textContent=d.error?"Could not load scheduled tasks":"No scheduled task has run yet";$("schede").hidden=rs.length>0||!!d.frequent}).catch(function(){})}
+function schedget(){fetch("api/sched-runs").then(function(r){return r.json()}).then(function(d){var ul=$("schedl"),rs=d.runs||[];ul.textContent="";rs.forEach(function(x){var li=el("li"),t=new Date(x.at*1000);li.textContent=x.job+" "+t.toLocaleString([],{weekday:"short",hour:"2-digit",minute:"2-digit"})+(x.ok===false?" FAILED":x.ok===null?" running":"");if(x.ok===false)li.className="bad";ul.appendChild(li)});if(d.frequent){var f=el("li");f.textContent=d.frequent+" frequent job"+(d.frequent==1?"":"s")+": "+(d.failed?d.failed+" failed":"all ok")+", last "+new Date(d.last*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",hour12:false});ul.appendChild(f)}$("schede").textContent=d.warming?"loading...":d.error?"Could not load scheduled tasks":"No scheduled task has run yet";if(d.warming)setTimeout(schedget,3000);$("schede").hidden=rs.length>0||!!d.frequent}).catch(function(){})}
 schedget();
 function p0get(){fetch("api/p0").then(function(r){return r.json()}).then(function(d){P0=d;p0ui()}).catch(function(){})}
 function p0post(b,n){P0W={n:n,t:Date.now()};p0ui();b.token=T;
@@ -4603,7 +4717,7 @@ function p0btn(){var k=el("button","","P0");k.id="p0b";k.title="All hands on one
 function p0pick(n,li){PICK=false;li.classList.add("p0dark");setTimeout(function(){li.classList.remove("p0dark")},1000);p0post({n:n},n)}
 function filter(){$("sclr").hidden=!$("sq").value;document.body.classList.toggle("srch",!!$("sq").value.trim());// #908: search shows only results
 var U=localStorage.getItem("unread")=="1",tot=0;var q=$("sq").value.trim().toLowerCase(),L=$("list").children,g=null,n=0,F=folds(),f=false;
- for(var k=0;k<L.length;k++){var li=L[k];if(li.classList.contains("grp")){if(g)ghd(g,n,f);g=li;n=0;f=F.indexOf(li.dataset.g)>=0}
+ for(var k=0;k<L.length;k++){var li=L[k];if(li.classList.contains("grp")){if(g)ghd(g,n,f);g=li;n=0;f=F.indexOf(li.dataset.g)>=0&&!(q&&li.dataset.g=="Verify")}
  else{var v=q?(!li.dataset.d||SDONE)&&(li.textContent+" "+(li.dataset.b||"")).toLowerCase().indexOf(q)>=0:!li.dataset.pc&&(!li.dataset.d||SHOWD);if(U&&!li.querySelector(".dot"))v=false;li.hidden=!v||f;if(v){n++;tot++}}}if(g)ghd(g,n,f);// #209: unread only, in the Now and pinned blocks too
  ["nowl","pins"].forEach(function(id){var c=$(id).children,m=0,f=!!c[0]&&F.indexOf(c[0].dataset.g)>=0;// #643: count card rows only (li, not the header); drop() adds "drop" to blocks and headers, so match classList, not className
  for(var k=0;k<c.length;k++){if(c[k].tagName!="LI"||c[k].classList.contains("grp"))continue;var w=!U||!!c[k].querySelector(".dot");c[k].hidden=!w||f;if(w){m++;tot++}}for(var k=0;k<c.length;k++)if(c[k].classList.contains("cb"))c[k].hidden=!c[k+1]||c[k+1].hidden;if(c[0])ghd(c[0],m,f);$(id).dataset.m=m});$("unone").hidden=!U||!!tot;var ub=$("unread");ub.setAttribute("aria-checked",U?"true":"false");ub.classList.toggle("on",U);
@@ -4686,7 +4800,7 @@ var LASTJ="";
 var ACT=Date.now();["pointerdown","keydown","scroll"].forEach(function(e){document.addEventListener(e,function(){ACT=Date.now()},{capture:true,passive:true})});
 function active(){if(document.hidden||Date.now()-ACT>300000)return;window.PTRY=Date.now();fetch("api/active",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:T})}).then(function(r){if(r.ok){window.POK=Date.now();window.flushFails&&window.flushFails()}}).catch(function(){})}
 function live(){if(document.hidden)return;active();usage();approve();
-fetch(lq()).then(function(r){if(!r.ok)throw new Error("list HTTP "+r.status);return r.json()}).then(function(d){if(!Array.isArray(d))return;var j=JSON.stringify(d);
+fetch(lq()).then(function(r){if(!r.ok)throw new Error("list HTTP "+r.status);if(r.headers.get("X-Warming"))return null;return r.json()}).then(function(d){if(!Array.isArray(d))return;var j=JSON.stringify(d);
  if(j!=cl()){localStorage.setItem("list",j);show(d)}}).catch(function(){});liveIssue()}
 function liveIssue(){if(document.hidden)return;
  var n=cur,B=$("box");if($("modal").hidden||!n||LOADING||$("comments").querySelector(".menu"))return;
@@ -4973,6 +5087,7 @@ function hh(){if(h)B.style.setProperty("--hh",h.offsetHeight+"px");if(lk)B.style
 var z=localStorage.getItem("textsize"),r=document.getElementById("textsize"),x=document.getElementById("tsreset");if(z)B.style.fontSize=z+"px";
 function cur(){if(r)r.value=Math.round(parseFloat(getComputedStyle(B).fontSize))}cur();
 if(r)r.oninput=function(){B.style.fontSize=this.value+"px";localStorage.setItem("textsize",this.value);hh()};
+var lo=document.getElementById("logout");if(lo)lo.onclick=function(){lo.disabled=true;fetch("api/logout",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:document.body.dataset.token})}).then(function(r){if(!r.ok)throw r.status;location.href="login"}).catch(function(e){lo.disabled=false;lo.textContent="Failed ("+e+"), tap to retry"})};
 if(x)x.onclick=function(){localStorage.removeItem("textsize");B.style.fontSize="";cur();hh()};
 // #214: search bar floats by default; this setting brings back #175
 var sh=document.getElementById("shide");B.classList.toggle("shide",localStorage.getItem("shide")=="on");
@@ -5374,7 +5489,7 @@ function add(who,t,at){var d=document.createElement("div");d.className="c "+who;
  var s=document.createElement("small");s.textContent=who=="claude"?"receptionist":who=="update"?"update "+(at||""):"you";d.appendChild(s);
  d.appendChild(links(t));
  if(who!="user"){var b=document.createElement("button");b.className="quote";b.textContent="reply";b.onclick=function(){quote(t)};d.appendChild(document.createElement("br"));d.appendChild(b)}// #144: below
-$("chatlog").appendChild(d);d.scrollIntoView()}
+$("chatlog").appendChild(d);d.scrollIntoView();return d}
 // #243: pictures: paste or Picture button; shrunk to under 950 KB; max 5
 var PICS=[],PMAX=5,DOCS=[];// #774: DOCS = PDF/text files {name,size,data}, sent inline
 function showpics(){var b=$("cpics");b.textContent="";b.hidden=!PICS.length&&!DOCS.length;DOCS.forEach(function(e){b.appendChild(window.fileKit.chip(e.name,e.size,"",function(){DOCS.splice(DOCS.indexOf(e),1);showpics()}))});PICS.forEach(function(d,i){var w=document.createElement("span"),im=new Image(),x=document.createElement("button");
@@ -5390,12 +5505,12 @@ $("cpicf").onchange=function(){for(var i=0;i<this.files.length;i++)setpic(this.f
 $("q").addEventListener("paste",function(e){var it=(e.clipboardData||{}).items||[],got=0;
  for(var i=0;i<it.length;i++)if(it[i].type.indexOf("image/")==0&&it[i].getAsFile()){setpic(it[i].getAsFile());got=1}
  if(got)e.preventDefault();else if(!/text/.test([].map.call(it,function(x){return x.type}).join()))$("msg").textContent="no picture in that paste: use Picture"});// a paste is never silent (#203)
-function ask(){var q=$("q").value.trim(),P=PICS.slice(),D=DOCS.slice();if(!q&&!P.length&&!D.length||$("qsend").disabled)return;add("user",(q||"(picture)")+(P.length?" ["+P.length+" picture"+(P.length>1?"s":"")+"]":"")+(D.length?" ["+D.length+" file"+(D.length>1?"s":"")+"]":""));$("q").value="";PICS=[];DOCS=[];showpics();
+function ask(){var q=$("q").value.trim(),P=PICS.slice(),D=DOCS.slice();if(!q&&!P.length&&!D.length||$("qsend").disabled)return;var ub=add("user",(q||"(picture)")+(P.length?" ["+P.length+" picture"+(P.length>1?"s":"")+"]":"")+(D.length?" ["+D.length+" file"+(D.length>1?"s":"")+"]":""));$("q").value="";PICS=[];DOCS=[];showpics();
  $("qsend").disabled=true;$("msg").textContent=P.length+D.length?"sending "+(P.length+D.length)+" attachment"+(P.length+D.length>1?"s":"")+"...":"thinking...";
  fetch("api/chat",{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify({text:q,pngs:P,docs:D.length?D.map(function(e){return{name:e.name,data:e.data}}):undefined,sid:sid,token:T})}).then(function(r){return r.json().then(function(d){
  $("qsend").disabled=false;if(r.ok){if(d.fresh)shown=0;sid=d.sid;localStorage.setItem("sid",sid);$("msg").textContent=(d.fresh?"new conversation after "+d.fresh+" turns (keeps the chat short; I remember notes, not every word). ":"")+(d.routed?"passed to the secretary ("+d.routed+")":"");add("claude",d.answer);passed(d.routed,new Date().toTimeString().slice(0,5));if(d.routed)setTimeout(poll,3000)}
- else{$("q").value=q;PICS=P;DOCS=D;showpics();$("msg").textContent=r.status==413?"picture too big: remove one (x) and send again":r.status==400&&/^max /.test(d.error||"")?"max "+PMAX+": remove one (x) and send again":"failed: "+(d.error||r.status)+(P.length?" (text and pictures kept, send again)":" (question kept, send again)")}})}).catch(function(){$("qsend").disabled=false;$("q").value=q;PICS=P;DOCS=D;showpics();$("msg").textContent="not sent (app restarting?): question kept, send again"})}
+ else{ub.remove();$("q").value=q;PICS=P;DOCS=D;showpics();$("msg").textContent=r.status==413?"picture too big: remove one (x) and send again":r.status==400&&/^max /.test(d.error||"")?"max "+PMAX+": remove one (x) and send again":"failed: "+(d.error||r.status)+(P.length?" (text and pictures kept, send again)":" (question kept, send again)")}})}).catch(function(){ub.remove();$("qsend").disabled=false;$("q").value=q;PICS=P;DOCS=D;showpics();$("msg").textContent="not sent (app restarting?): question kept, send again"})}
 // #80 relay: the secretary's progress on this chat (server text, no AI)
 function poll(){if(!sid||document.hidden)return;fetch("api/chat/updates/"+sid).then(function(r){return r.json()}).then(function(d){
  d.events.slice(shown).forEach(function(e){add("update",e.text,e.at)});shown=Math.max(shown,d.events.length)}).catch(function(){})}
@@ -5495,7 +5610,7 @@ CHAT_JS = CHAT_JS[:CHAT_JS.rindex("})();")] + ";\n" + LINK_JS + CHAT_JS[CHAT_JS.
 class H(http.server.BaseHTTPRequestHandler):
     server_version = "comms-app"
 
-    def out(self, code, body, ctype="application/json", csp=None, download=None):
+    def out(self, code, body, ctype="application/json", csp=None, download=None, cookie=None, warming=False):
         b = body.encode() if isinstance(body, str) else body
         self.send_response(code)
         self.send_header("Content-Type", ctype if ctype.startswith(("image/", "application/pdf")) else ctype + "; charset=utf-8")
@@ -5503,6 +5618,10 @@ class H(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Disposition", 'attachment; filename="%s"' % download)
         self.send_header("Content-Security-Policy", (csp or CSP) + "; frame-ancestors 'self'")
         self.send_header("X-Content-Type-Options", "nosniff")
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
+        if warming:  # #1130: empty because the cache is still filling
+            self.send_header("X-Warming", "1")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(b)))
         self.end_headers()
@@ -5561,7 +5680,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 return
         try:
             if p == "/":
-                return self.out(200, PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN), sum=SUM), "text/html", csp=PAGE_CSP)
+                return self.out(200, PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN), sum=SUM).replace("@LOGOUT@", LOGOUT_BTN if LOGIN.enabled else ""), "text/html", csp=PAGE_CSP)
             if p == "/app.js":
                 return self.out(200, JS, "text/javascript")
             if p == "/sketch":
@@ -5640,6 +5759,8 @@ class H(http.server.BaseHTTPRequestHandler):
             if p == "/api/list":
                 q = self.path.partition("?")[2].split("&")
                 rows = issue_list("fresh=1" in q, "done=1" in q)
+                if not LIST_CACHE:  # #1130: cold read still running
+                    return self.out(200, "[]", warming=True)
                 prefetch_issues(rows)  # #966
                 return self.out(200, list_json(rows))  # #925
             if p == "/api/chat-unread":  # #794
@@ -5712,7 +5833,7 @@ class H(http.server.BaseHTTPRequestHandler):
                              "/api/upload", "/api/unupload", "/api/feedread", "/api/feedsum", "/api/p0",
                              "/api/gsu-sum", "/api/gsu-decide", "/api/gsu-plan-ok", "/api/chat-seen",
                              "/api/stop-all", "/api/resume", "/api/stop-one", "/api/resume-one", "/api/browser-tap",
-                             "/api/browser-keys", "/api/lookup", "/api/wake", "/api/client-error"):
+                             "/api/browser-keys", "/api/lookup", "/api/wake", "/api/client-error", "/api/logout"):
             return self.out(404, '{"error":"not found"}')
         origin, host = self.headers.get("Origin", ""), self.headers.get("Host", "")
         if origin and origin.split("://")[-1] != host:
@@ -5739,6 +5860,12 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.out(400, '{"error":"bad json"}')
         if not secrets.compare_digest(str(d.get("token", "")), TOKEN):
             return self.out(403, '{"error":"token"}')
+        if self.path == "/api/logout":  # #1127: end this session, clear the cookie
+            if not LOGIN.enabled:
+                return self.out(404, '{"error":"not found"}')
+            LOGIN.logout(self.headers.get("Cookie"))
+            self.audit("logout")
+            return self.out(200, '{"ok":true}', cookie=LOGIN.clear_cookie(LOGIN_SECURE))
         if self.path in ("/api/browser-tap", "/api/browser-keys"):  # #187
             kind = self.path.rsplit("-", 1)[1]
             code, msg = browser_input(kind, d, self.client_address[0])
@@ -6041,6 +6168,8 @@ class H(http.server.BaseHTTPRequestHandler):
         # status code + ms to the response (#103: find slow or failed calls)
         code = a[1] if fmt.startswith('"%s"') and len(a) > 1 else "-"
         ms = int((time.time() - getattr(self, "t0", time.time())) * 1000)
+        if ms > 2000:  # #1122: greppable marker for slow requests
+            sys.stderr.write("comms-app: SLOW request %s %dms\n" % (getattr(self, "path", "-").split("?")[0], ms))
         sys.stderr.write("comms-app: %s %s %s %dms\n" % (getattr(self, "command", "-"),
                          getattr(self, "path", "-").split("?")[0], code, ms))
 
@@ -6094,7 +6223,7 @@ def main():
     except OSError as e:  # #238: logging must not stop the app
         print(f"serve-comms-app: names log: {e}", file=sys.stderr)
     print(f"serve-comms-app: http://{BIND}:{PORT}/", flush=True)
-    warm_lists()
+    warm_caches()  # #1130
     tls = tls_server()
     if tls:
         threading.Thread(target=tls.serve_forever, daemon=True).start()

@@ -40,6 +40,21 @@ import sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 
 
+
+
+def duty(tool, ref=""):
+    """#1134: one row in the manager duty ledger (tools/duty-ledger
+    decides whether it counts), then mark children as nested so one
+    action is one row. Never fails the caller."""
+    try:
+        subprocess.run([os.path.join(HERE, "duty-ledger"), "record", tool,
+                        str(ref)], timeout=10, check=False,
+                       capture_output=True)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    os.environ["MANAGER_DUTY_NESTED"] = "1"
+
+
 def public_repo():
     p = os.environ.get("BOARD_CONFIG") or os.path.expanduser(
         "~/.config/claude-setup/board.env")
@@ -139,6 +154,7 @@ def main(a):
         print(f"not approved: cannot write the approval file: {e.strerror}")
         return 2
     print(f"approved: PR {n} head {head[:7]} ({path})")
+    duty("approve-pr", n)
     sec = os.environ.get("SECRETARY") or os.path.join(HERE, "secretary")
     r = subprocess.run([sec, "say", f"{repo}#{n}", "--as", "L4 claude",
                         f"Manager: OK over auto-review changes: {over}"

@@ -1,6 +1,6 @@
 # Plan: one leak scan for all projects (#205)
 
-Status: building: reusable workflow `scan-for-leaks.yml` and `tools/check-file-modes` built (#205, 2026-12-12); daily local run built as `modules/monitoring/leak-scan/scan-all-repos-for-leaks.py` + timer (#205 ship 1; the name `tools/scan-all-repos` was never used, checked #1026); it files one P1 board card on findings instead of the Haiku review + Health comment in step 5 (Haiku step not built); rollout to other repos and trufflehog (parked) unverified.
+Status: building: reusable workflow `scan-for-leaks.yml` and `tools/check-file-modes` built (#205, 2026-12-12); daily local run built as `modules/monitoring/leak-scan/scan-all-repos-for-leaks.py` + timer (#205 ship 1; the name `tools/scan-all-repos` was never used, checked #1026); it files one P1 board card on findings, and Haiku's first look at them goes on that card as one comment (#1109; on the card, not a Health comment, so review and findings stay together); rollout to other repos and trufflehog (parked) unverified.
 
 Ask (user, #166 -> #205): "Build a CI scan (using agents for relevant tasks) for leaks that we can use in all projects and make sure this one doesn't leak any sensitive data to public GitHub repo or unintended users on filesystem."
 
@@ -61,4 +61,4 @@ Left out: rollout to ssh-key-login-setup (needs a repo secret set by the user's 
 2. tools/check-file-modes (built: #205)
 3. Daily local scan of all repos (built: #1026)
 4. scan-private-data.yml calls the reusable workflow (built: #205)
-5. Haiku review of the daily scan findings (step 5 above); posts one comment only when there are findings
+5. Haiku review of the daily scan findings (step 5 above); posts one comment only when there are findings (built: #1109)

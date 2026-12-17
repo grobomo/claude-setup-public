@@ -1,6 +1,6 @@
 # Plan: subagent model rules per worker (#246)
 
-Status: building: step 2 left (rules text is only in the module README as lines to add by hand; not in any deployed worker CLAUDE.md). Steps 1, 3, 4 built (modules/claude/subagent-models, tools/report-subagent-models, #246). Audited 2026-12-16. Was: draft 2026-12-12. Split from #245. The user: each Claude worker should use Sonnet and Haiku subagents where they do the job well enough, to save tokens; needs a task-to-model list and a check that it is followed.
+Status: built (step 2 in #1090: `tools/sync-worker-rules` appends `modules/claude/subagent-models/worker-rules.md` to each worker CLAUDE.md; live homes get it on the next setup/deploy-main run). Steps 1, 3, 4 built (modules/claude/subagent-models, tools/report-subagent-models, #246). Audited 2026-12-16. Was: draft 2026-12-12. Split from #245. The user: each Claude worker should use Sonnet and Haiku subagents where they do the job well enough, to save tokens; needs a task-to-model list and a check that it is followed.
 
 ## What is true today (checked 2026-12-12)
 - My `~/.claude/settings.json` sets `CLAUDE_CODE_SUBAGENT_MODEL=sonnet` (#116, changelog row 2026-12-10). It was set by hand: no module deploys it, so claude2 (and later workers) do not get it.

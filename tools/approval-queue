@@ -42,6 +42,12 @@ Trust rules (review findings of the plan):
   -D (create the folder) only when DEST's folder is the prefix itself;
   under /etc/sudoers.d/ visudo -cf runs first. See
   wiki/howto/approval-queue.md.
+- Swipe review (#563 (c)): a step the user denied or questioned in the
+  app (STATE_DIR/gsu-review.json, id N:K:SHA8 of the step) is left out
+  of the plan, with a line "Not run (denied in the app): step K". The
+  file can only REMOVE steps. A card with every step denied is skipped.
+  `after` moves an ok card with such a line to Queued but keeps its
+  N.steps. The app's "approve all" stays all-or-nothing.
 - At most MAX_CARDS (5) cards per plan, lowest number first; the rest
   wait for the next batch. A card named on the command line with no
   steps file is refused (exit 1) and nothing is written.
@@ -294,8 +300,11 @@ def file_step(n, k, s, prefixes):
     return pin, cmd
 
 
-def read_steps(n, allowed, prefixes):
-    """(title, [pin lines], [check cmds], limit minutes or None) for card n."""
+def read_steps(n, allowed, prefixes, skip=frozenset()):
+    """(title, [pin lines], [check cmds], limit minutes or None, [K left
+    out]) for card n. Every step is checked; a step whose swipe-deck id
+    is in SKIP (denied or questioned in the app, #563 (c)) is then left
+    out of the pins and cmds."""
     t = from_ref(f"wiki/queue/{n}.steps")
     if t is None:
         die(f"card #{n} has no wiki/queue/{n}.steps on {REF}: refused")
@@ -316,21 +325,56 @@ def read_steps(n, allowed, prefixes):
             limit = int(v)
     if not steps:
         die(f"card #{n} has no steps: refused")
-    pins, cmds = [], []
-    for s in steps:
+    pins, cmds, left = [], [], []
+    for k, s in enumerate(steps, 1):
         words = s.split(" ")
         if any(not PLAIN.fullmatch(w) for w in words):
             die(f"#{n}: only plain words in a step: {s}")
         if words[0] == "gsu-file":
             pin, cmd = file_step(n, len(pins) + 1, s, prefixes)
-            pins.append(pin)
-            cmds.append(cmd)
         elif words[0] in allowed:
-            cmds.append(s)
+            pin, cmd = None, s
         else:
             die(f"#{n}: step not on the allowlist: {s}")
+        if review_mod().step_id(n, k, s) in skip:
+            left.append(k)
+            continue
+        if pin:
+            pins.append(pin)
+        cmds.append(cmd)
     return (re.sub(r"[^A-Za-z0-9 ._,:-]", "", title) or "(no title)",
-            pins, cmds, limit)
+            pins, cmds, limit, left)
+
+
+NOT_RUN = "Not run (denied in the app): step "
+
+
+def review_mod():
+    sys.path.insert(0, os.path.join(HERE, "..", "modules", "comms-app"))
+    import gsu_review
+    return gsu_review
+
+
+def review_skips():
+    """Step ids the user denied or questioned in the app's swipe deck
+    (STATE_DIR/gsu-review.json, the app's own file). Only ever removes
+    steps; a missing or bad file skips none (#563 (c))."""
+    g = review_mod()
+    state = os.environ.get("STATE_DIR") or os.path.expanduser(
+        "~/.local/state/claude-setup")
+    return g.not_run(g.load(os.path.join(state, "gsu-review.json")))
+
+
+def not_run_in(plan):
+    """{card: "K, K"} for each section with a NOT_RUN line."""
+    out, n = {}, None
+    for x in plan.splitlines():
+        m = re.match(r"## #(\d+) ", x)
+        if m:
+            n = int(m.group(1))
+        elif n is not None and x.startswith(NOT_RUN):
+            out[n] = x[len(NOT_RUN):]
+    return out
 
 
 def card_numbers(args):
@@ -411,6 +455,7 @@ def build_plan(cards, explicit=True, own=None, empty_ok=False, passed=None):
         if not cards:
             die("no gsu cards: no plan")
     allowed, prefixes = allowlist()
+    skip = review_skips()
     cards = cards[:MAX_CARDS]
     out = [f"# Approval queue: {len(cards)} card(s) (#450)",
            "Why: one gsu run for every card waiting on a root step.",
@@ -418,8 +463,14 @@ def build_plan(cards, explicit=True, own=None, empty_ok=False, passed=None):
            "is one gate: a failing card does not stop the others.", ""]
     sections = []
     for n in cards:
-        title, pins, steps, limit = read_steps(n, allowed, prefixes)
+        title, pins, steps, limit, left = read_steps(n, allowed, prefixes, skip)
+        if not steps:
+            print(f"#{n} skipped: every step denied in the app",
+                  file=sys.stderr)
+            continue
         sec = [f"## #{n} {title}"]
+        if left:  # shown on the gsu screen; `after` keeps the card open
+            sec.append(NOT_RUN + ", ".join(map(str, left)))
         if limit:
             sec.append(f"$ gsu-limit {limit}")
         sec += [*pins,
@@ -438,7 +489,7 @@ def build_plan(cards, explicit=True, own=None, empty_ok=False, passed=None):
     if not sections:
         if empty_ok:
             return None
-        die("every card already passed: no plan")
+        die("every card already passed or denied: no plan")
     out[0] = f"# Approval queue: {len(sections)} card(s) (#450)"
     return "\n".join(out + sections)
 
@@ -765,8 +816,7 @@ def list_steps(cards):
     """Print "ID COMMAND" per step of each gsu card, steps read from REF.
     The ids come from gsu_review (the app's swipe deck), so both show the
     same steps (#563 (b)). Display only: `plan` stays the trust gate."""
-    sys.path.insert(0, os.path.join(HERE, "..", "modules", "comms-app"))
-    import gsu_review
+    gsu_review = review_mod()
     for n in cards[:MAX_CARDS]:
         t = from_ref(f"wiki/queue/{n}.steps")
         if t is None or not t.isascii():
@@ -835,8 +885,14 @@ def main(a):
         plan = read(pp)
         blocks = check_blocks(plan, log)
         res = results(plan, log)
+        part = not_run_in(plan)
         for n, r in res.items():
-            if r == "ok":
+            if r == "ok" and n in part:  # #563 (c): keep N.steps
+                run(BOARD, "move", str(n), "Queued")
+                note(n, "gsu batch: your approved steps passed. Step "
+                     f"{part[n]} was denied in the app and not run. "
+                     "Back to you.")
+            elif r == "ok":
                 run(BOARD, "move", str(n), "Queued")
                 note(n, "gsu batch: your steps passed. Back to you.")
             elif r == "FAILED":
@@ -849,7 +905,8 @@ def main(a):
                     f"gsu batch: {r} (the run was stopped). Check the "
                     "audit before trying again. Still in Pending approval.")
             print(f"#{n} {r}")
-        retire_steps([n for n, r in res.items() if r == "ok"])
+        retire_steps([n for n, r in res.items()
+                      if r == "ok" and n not in part])
     else:
         die("usage: approval-queue plan|hash|verify|ask|post|audit|after|count|queue-ask", 2)
     return 0

@@ -1,11 +1,11 @@
 # Plan: swipe review of gsu steps (#563)
 
-Status: building: (c) step-level filtering left; (b) built (#1078); parts 1-4 and (a) built (#794).
+Status: built: (c) (#1085); (b) built (#1078); parts 1-4 and (a) built (#794).
 
 User (#559, #563): in the app bell menu, one card per gsu step, one at a time; swipe to pick. Correction agreed on #563: swipe up approves the step and moves on, swipe down goes back.
 
 ## Boundary
-The app only PICKS steps. It never runs one and it is not read by `approval-queue plan` or `gsu`. The sudo run still needs `gsu` and a typed "yes" in the terminal. A step in the app is display text read from wiki/queue/N.steps; the pinned, allowlisted copy that gsu runs is unchanged.
+The app only PICKS steps. It never runs one and `gsu` never reads it. Since (c) (#1085) `approval-queue plan` reads its answers only to LEAVE OUT a denied or questioned step (it names them on the gsu screen); an answer can never add a step. The sudo run still needs `gsu` and a typed "yes" in the terminal. A step in the app is display text read from wiki/queue/N.steps; the pinned, allowlisted copy that gsu runs is unchanged.
 
 ## Gestures (every one also has a 44 px button)
 - Up: approve this step, next card.
@@ -30,4 +30,4 @@ Plan agreed with the user on #563 (gestures). No separate subagent review was ru
 ## Phases
 Parts 1-4 and (a) are built (#794). Left, in order:
 1. (b) built: #1078. `approval-queue steps [N ...]` prints the step ids from the same code as the deck. `approval-queue` reads the plan record, so the swipe deck and the queue show the same steps (today the record is a state file plus one comment per card). Test: a plan with 2 cards shows the same step ids in both.
-2. (c) Step-level filtering of the batch: an approved step runs even when another step is denied; the plan approval stays all-or-nothing for the "approve all" card. Test: 1 denied of 3 steps leaves 2 runnable; a mutation that ignores the denial is caught.
+2. (c) built: #1085. Step-level filtering of the batch: an approved step runs even when another step is denied; the plan approval stays all-or-nothing for the "approve all" card. Test: 1 denied of 3 steps leaves 2 runnable; a mutation that ignores the denial is caught.

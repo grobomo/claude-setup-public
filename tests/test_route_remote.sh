@@ -281,7 +281,7 @@ chk "J1 dry-run: no ssh start, no row" '[ "$(starts)" = 0 ] && [ -z "$(rows)" ]'
 
 # K: #554 a P0 stop writes no notice to a remote worker (no verb for it)
 reset; rm -f "$T/aw.log"; cards "$(card 5 Queued)"; r
-cards "$(card 5 Now)" "$(card 9 Queued)"; printf '{"card":9,"when":1}' >"$T/state/P0"; r
+cards "$(card 5 Now)" "$(card 9 Queued | sed "s/\"worker-ok\"/\"worker-ok\",\"security-alert\"/")"; printf '{"card":9,"when":1}' >"$T/state/P0"; r
 chk "K1 remote worker stopped for P0, no notice, no as-worker call" '[[ $OUT == *"p0 -> save, stop"* ]] && [[ $SSH == *"vps2 stop claude5 5"* ]] && [ ! -e "$T/aw.log" ]'
 rm -f "$T/state/P0"
 

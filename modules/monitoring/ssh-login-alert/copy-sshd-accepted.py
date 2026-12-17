@@ -25,6 +25,23 @@ MAXBYTES = 1 << 20
 KEEP = 2000
 
 
+def write_atomic(path, text):
+    """#1095: PATH.tmp, fsync, rename: a full disk leaves PATH whole."""
+    tmp = path + ".tmp"
+    try:
+        with open(tmp, "w") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def trim(path):
     if os.path.getsize(path) <= MAXBYTES:
         return
@@ -67,7 +84,7 @@ def main():
             f.write("\n".join(keep) + "\n")
         trim(out)
     if last:
-        open(cfile, "w").write(last)
+        write_atomic(cfile, last)
     elif not os.path.exists(out):  # first run, nothing yet: file exists = "unit works"
         os.close(os.open(out, os.O_WRONLY | os.O_CREAT, 0o640))
     return 0

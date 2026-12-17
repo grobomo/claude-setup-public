@@ -1,0 +1,336 @@
+#!/usr/bin/env python3
+"""Watch gsu (claude-sudo-window) runs and queue a failed one for
+Claude at once (#97). Read-only on the log; never runs anything.
+
+A run fails when a step that is not a gsu-check exits non-zero, or
+when the run was STOPPED. A gsu-check exiting 1 is a normal gate.
+A run killed mid-step writes no step result (#231): it fails when
+a gsu-ask's "Script done" line has a non-zero code and no step exit
+follows, or when it has no audit.md, its log has not changed for
+GSU_STALE_SECS (300, user's choice on #231), and no gsu process is
+running (GSU_PROC, matched with pgrep -f). While gsu runs, a quiet
+log is normal (a gsu-ask waits for typing); its step limit kills a
+hung step.
+A plan with a "Covers: #N #M" line (#703) names the cards the run
+applies: after an ok run each moves to Queued with a note; after a
+failed or stopped run each gets a comment and stays. No line: none.
+Each run folder is reported at most once (state file). A run that
+finished with no failure gets one "finished" note on each issue
+its plan titles name (#231).
+
+Env: GSU_LOGROOT (default: gsu-path log), SECRETARY
+(default: tools/secretary next to this repo), STATE_DIR, BOARD_CMD
+(tools/board; empty: no card moves).
+Exit: 0 ok (queued or nothing to do), 1 queueing failed.
+"""
+import os
+import re
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "tools"))
+from board_repo import full_ref  # noqa: E402  (#768)
+
+
+def log_root():
+    """Log dir: new name if present, else old (gsu-path, #1094)."""
+    r = subprocess.run([os.path.join(HERE, "gsu-path"), "log"],
+                       capture_output=True, text=True)
+    return r.stdout.strip() or "/var/log/claude-sudo-window"
+
+
+ROOT = os.environ.get("GSU_LOGROOT") or log_root()
+SEC = os.environ.get("SECRETARY", os.path.join(HERE, "../../../tools/secretary"))
+STATE = os.path.join(os.environ.get("STATE_DIR", os.path.expanduser(
+    "~/.local/state/claude-setup")), "gsu-watch-seen")
+STEP = re.compile(r"^== step (\d+) \(([\w-]+)[^)]*\): ")
+EXIT = re.compile(r"^== step (\d+) exit (\d+)")
+SKIP = re.compile(r"^== step \d+ skipped")
+DONE = re.compile(r'^Script done .*COMMAND_EXIT_CODE="(\d+)"')
+STALE = int(os.environ.get("GSU_STALE_SECS", "300"))
+PROC = os.environ.get("GSU_PROC", "claude-sudo-window grant")
+TAIL = 30
+AFTER = os.environ.get("APPROVAL_QUEUE_CMD",
+                       os.path.join(HERE, "../../../tools/approval-queue"))
+AFTER_STATE = os.path.join(os.path.dirname(STATE), "gsu-after-seen")
+BOARD = os.environ.get("BOARD_CMD",
+                       os.path.join(HERE, "../../../tools/board"))
+COVERS = re.compile(r"^Covers:[ \t]*(.*)$", re.M)
+
+
+def failure(lines):
+    """-> text naming the failed step, or None."""
+    kind, step, aborted = {}, None, None
+    for l in lines:
+        m = STEP.match(l)
+        if m:
+            kind[m.group(1)] = m.group(2)
+            step = m.group(1)
+            continue
+        m = EXIT.match(l)
+        if m:
+            aborted = None  # the step reported its result
+            if m.group(2) != "0" and kind.get(m.group(1)) != "gsu-check":
+                return f"step {m.group(1)} exit {m.group(2)}"
+            continue
+        m = DONE.match(l)
+        if m and m.group(1) != "0":
+            aborted = f"run ended during step {step} (exit {m.group(1)}, no step result: aborted?)"
+        if l.startswith("== STOPPED"):
+            return l[3:].strip()
+    return aborted
+
+
+def gsu_running():
+    try:
+        return subprocess.run(["pgrep", "-f", PROC],
+                              capture_output=True).returncode == 0
+    except OSError:
+        return True  # cannot tell: do not raise a false alarm
+
+
+def plan_info(path):
+    """-> (title, "#1 #2"). A stacked plan.md starts with a blank line
+    and "=== stacked plan: X.md ===", so use the "# " title lines."""
+    try:
+        heads = [l[2:].strip() for l in open(path, encoding="utf-8")
+                 if l.startswith("# ")]
+    except OSError:
+        return "(plan not readable)", ""
+    nums = []
+    for h in heads:
+        for n in re.findall(r"#(\d+)", h):
+            if "#" + n not in nums:
+                nums.append("#" + n)
+    return " | ".join(heads) or "(no title)", " ".join(nums)
+
+
+SEC_TIMEOUT = int(os.environ.get("SEC_TIMEOUT", "60"))
+
+
+def run_sec(*args):
+    """Run the secretary with a time limit: a hung one (DB lock) must not
+    stall this watcher, or the FAILED alerts stop too. A timeout gives a
+    result with returncode 124 and a short reason in stderr."""
+    try:
+        return subprocess.run([SEC, *args], capture_output=True, text=True,
+                              timeout=SEC_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(
+            [SEC, *args], 124, "", f"secretary timed out after {SEC_TIMEOUT}s")
+
+
+def sec(*args):
+    """#430: tell the secretary (pending step list, wake). Never raises:
+    the log watch must work without it."""
+    try:
+        return run_sec(*args).returncode == 0
+    except OSError:
+        return False
+
+
+# #541: what `secretary say` prints when it will not bury a question.
+REFUSED = "would hide the open question"
+
+
+def post_ok(run, d, lines, seen):
+    """#231: a finished run with no failure -> one short note on each
+    issue its plan names. A per-issue mark ("RUN#N") in the seen file
+    stops repeats; a failed post is retried next pass. -> all posted?"""
+    title, issues = plan_info(os.path.join(d, "plan.md"))
+    when = f"{run[:4]}-{run[4:6]}-{run[6:8]} {run[9:11]}:{run[11:13]}"
+    sk = sum(1 for l in lines if SKIP.match(l))
+    res = (f"stopped at a check: {sk} step(s) skipped, nothing failed" if sk
+           else "every step passed")
+    ok = True
+    for n in issues.split():
+        if run + n in seen:
+            continue
+        ref = full_ref(n)  # #768: OWNER/NAME#N, never a bare #N (#761)
+        if not ref:
+            print("watch-gsu-runs: post failed:", n, "no board repo (REPO=)",
+                  file=sys.stderr)
+            ok = False
+            continue
+        r = run_sec("say", ref,
+                    f"gsu run {when} finished ({title}): {res}. "
+                    "The audit record follows.")
+        if r.returncode == 2 and REFUSED in r.stderr:
+            # #541: a permanent refusal, not a glitch: retrying every
+            # minute never helps. Count it as posted; gsu-done and the
+            # audit record still reach the user.
+            print(f"watch-gsu-runs: note skipped: {n} has an open question",
+                  file=sys.stderr)
+            seen.add(run + n)
+            continue
+        if r.returncode != 0:
+            print("watch-gsu-runs: post failed:", n, r.stderr.strip(), file=sys.stderr)
+            ok = False
+            continue
+        seen.add(run + n)
+    return ok
+
+
+def covers(path):
+    """#703: card numbers named on "Covers: #N #M" lines of plan.md ->
+    ["#N", ...]. No such line: none (the run touches no other card)."""
+    try:
+        text = open(path, encoding="utf-8").read()
+    except OSError:
+        return []
+    out = []
+    for line in COVERS.findall(text):
+        for n in re.findall(r"#(\d+)", line):
+            if "#" + n not in out:
+                out.append("#" + n)
+    return out
+
+
+def close_covered(run, d, lines, bad, seen, issues):
+    """#703: after the run, tell every card the plan Covers. An ok run
+    (every step passed) moves the card to Queued, back to its worker,
+    with one note. A failed run or one stopped at a check only comments:
+    the card stays in Pending approval. Never withdraws an open ask: a
+    note refused for one (#541) is skipped, the card still moves.
+    Marks (RUN+covers#N, RUN+moved#N) stop repeats. -> all done?"""
+    when = f"{run[:4]}-{run[4:6]}-{run[6:8]} {run[9:11]}:{run[11:13]}"
+    sk = sum(1 for l in lines if SKIP.match(l))
+    good = not bad and sk == 0
+    ok = True
+    for n in covers(os.path.join(d, "plan.md")):
+        if run + "covers" + n in seen:
+            continue
+        if good and run + "moved" + n not in seen and BOARD:
+            r = subprocess.run([BOARD, "move", n.lstrip("#"), "Queued"],
+                               capture_output=True, text=True)
+            if r.returncode != 0:
+                print("watch-gsu-runs: move failed:", n, r.stderr.strip(),
+                      file=sys.stderr)
+                ok = False
+                continue
+            seen.add(run + "moved" + n)
+        if good:
+            text = (f"gsu run {when} finished: every step passed. "
+                    "Back to you.")
+        elif bad:
+            text = (f"gsu run {when} FAILED: {bad}. Still in Pending "
+                    "approval; the fix plan follows.")
+        else:
+            text = (f"gsu run {when} stopped at a check: {sk} step(s) "
+                    "skipped, nothing failed. Still in Pending approval.")
+        if good and n in issues.split():
+            seen.add(run + "covers" + n)  # post_ok already noted it
+            continue
+        ref = full_ref(n)  # #768: OWNER/NAME#N, never a bare #N (#761)
+        if not ref:
+            print("watch-gsu-runs: note failed:", n, "no board repo (REPO=)",
+                  file=sys.stderr)
+            ok = False
+            continue
+        r = run_sec("say", "--no-ask", ref, text)
+        if r.returncode == 2 and REFUSED in r.stderr:
+            print(f"watch-gsu-runs: note skipped: {n} has an open question",
+                  file=sys.stderr)
+        elif r.returncode != 0:
+            print("watch-gsu-runs: note failed:", n, r.stderr.strip(),
+                  file=sys.stderr)
+            ok = False
+            continue
+        seen.add(run + "covers" + n)
+    return ok
+
+
+def is_queue_plan(title):
+    """#645: an approval-queue plan: title "Approval queue: ..." (the
+    plan file name is not in the log folder, only plan.md)."""
+    return title.startswith("Approval queue:")
+
+
+def run_after(run, title):
+    """#645: `approval-queue after RUN` once per run (state file): ok
+    cards leave Pending approval without the manager. Output goes to
+    stderr (the timer's log). Marked even on failure: the run is "seen"
+    right after, so no retry would come; the manager can rerun by hand."""
+    if not is_queue_plan(title):
+        return
+    done = set(open(AFTER_STATE).read().split()) if os.path.exists(AFTER_STATE) else set()
+    if run in done:
+        return
+    try:
+        p = subprocess.run([AFTER, "after", run], capture_output=True, text=True,
+                           timeout=300, env={**os.environ, "SUDO_LOG_DIR": ROOT})
+        out, rc = (p.stdout + p.stderr).strip(), p.returncode
+    except (OSError, subprocess.TimeoutExpired) as e:
+        out, rc = str(e), 1
+    print(f"watch-gsu-runs: after {run} exit {rc}: {out}", file=sys.stderr)
+    os.makedirs(os.path.dirname(AFTER_STATE), exist_ok=True)
+    with open(AFTER_STATE, "a") as f:
+        f.write(run + "\n")
+
+
+def main():
+    try:
+        runs = sorted(d for d in os.listdir(ROOT) if re.fullmatch(r"\d{8}-\d{6}", d))
+    except OSError:
+        return 0
+    seen = set(open(STATE).read().split()) if os.path.exists(STATE) else set()
+    rc = 0
+    for run in runs[-3:]:  # only recent runs; older ones were seen or unreadable
+        if run in seen:
+            continue
+        d = os.path.join(ROOT, run)
+        try:
+            lines = open(os.path.join(d, "run.log"), encoding="utf-8",
+                         errors="replace").read().splitlines()
+        except OSError:
+            continue
+        done = os.path.exists(os.path.join(d, "audit.md"))
+        bad = failure(lines)
+        if not bad and not done:
+            try:
+                age = time.time() - os.path.getmtime(os.path.join(d, "run.log"))
+            except OSError:
+                age = 0
+            if age > STALE and not gsu_running():
+                bad = f"no result: no audit and the log unchanged for {int(age // 60)} min (killed or closed?)"
+        title, issues = plan_info(os.path.join(d, "plan.md"))
+        if not bad:
+            if not done:  # #430: still running: one pending step
+                sec("gsu-run", run, *issues.split())
+                continue
+            if not post_ok(run, d, lines, seen):
+                rc = 1
+                continue
+            if not close_covered(run, d, lines, None, seen, issues):
+                rc = 1
+                continue
+            sec("gsu-done", run, "ok", *issues.split())
+            run_after(run, title)
+            seen.add(run)
+            continue
+        body = (f"A gsu run FAILED: {bad}.\nRun: {d}\nPlan: {title}\n"
+                f"Issue: {issues or 'unknown: ask the user'}\n"
+                "Write the next round's sudo plan (fix + check), post it on the issue "
+                "and ask for a new yes. Never run it yourself.\n\nLast log lines:\n"
+                + "\n".join(lines[-TAIL:]))
+        r = run_sec("add-local", "gsu-fail", f"gsu run {run} failed: {bad}", body)
+        if r.returncode != 0:
+            print("watch-gsu-runs: queue failed:", r.stderr.strip(), file=sys.stderr)
+            rc = 1
+            continue
+        print(r.stdout.strip())
+        close_covered(run, d, lines, bad, seen, issues)  # comment only
+        sec("gsu-done", run, "failed", *issues.split())
+        run_after(run, title)
+        seen.add(run)
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    with open(STATE + ".tmp", "w") as f:
+        f.write("\n".join(sorted(seen)) + "\n")
+    os.replace(STATE + ".tmp", STATE)
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())
