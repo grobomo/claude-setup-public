@@ -6,7 +6,12 @@
 # fail for every file in a UNIT.d drop-in dir. A unit that is not
 # installed is not drift. The installer's %h/claude-setup -> repo
 # root rewrite is not drift. One output line per problem.
-# Test hooks: HOME (user dir root), DRIFT_MODULES (dir of units).
+# Also (#897): two installers write their units from a heredoc, so
+# no module copy exists. Render each into a temp dir (UNIT_DIR,
+# NO_SYSTEMCTL=1: no config, state or systemctl touched) and compare
+# with the installed unit of the same name. Not installed = fine.
+# Test hooks: HOME (user dir root), DRIFT_MODULES (dir of units),
+# DRIFT_INSTALLERS (dir of the two installers).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 mods=${DRIFT_MODULES:-$here/../../..}
@@ -15,6 +20,7 @@ udir=${HOME:?}/.config/systemd/user
 # (the dir above modules/) on purpose; undo that before comparing.
 root=$(cd "$mods/.." && pwd)
 rootre=$(printf %s "$root" | sed 's/[][\.*^$|]/\\&/g')
+inst=${DRIFT_INSTALLERS:-$mods/claude/sudo-window}
 bad=0 n=0
 names=$(find "$mods" -type f \( -name '*.service' -o -name '*.timer' \
   -o -name '*.path' -o -name '*.socket' -o -name '*.target' \) \
@@ -34,6 +40,21 @@ for u in $names; do
       echo "$u drop-in: ${f#"$udir/$u.d/"}"; bad=1
     done
   fi
+done
+rt=$(mktemp -d)
+trap 'rm -rf "$rt"' EXIT INT TERM
+for i in install-watch-gsu-runs.sh install-sudo-audit-github-record.sh; do
+  [ -f "$inst/$i" ] || continue
+  mkdir "$rt/$i"
+  if ! UNIT_DIR="$rt/$i" NO_SYSTEMCTL=1 sh "$inst/$i" >/dev/null 2>&1; then
+    echo "$i: could not render units"; bad=1; continue
+  fi
+  for f in "$rt/$i"/*; do
+    u=$(basename "$f")
+    [ -f "$udir/$u" ] || continue
+    n=$((n+1))
+    cmp -s "$f" "$udir/$u" || { echo "$u differs from $i"; bad=1; }
+  done
 done
 [ $bad = 0 ] && echo "unit drift: $n installed module units match, no drop-ins"
 exit $bad

@@ -41,4 +41,30 @@ printf '[Service]\nExecStart=%s/x\n' "$T" > "$U/x.service"
 t "7 installer path rewrite -> no drift" 0 "match"
 printf '[Service]\nExecStart=%s/y\n' "$T" > "$U/x.service"
 t "8 rewrite plus real change -> drift" 1 "^x.service differs\$"
+# --- heredoc-generated units (#897): real installers, temp HOME
+S2=$D/../../claude/sudo-window
+mkdir -p "$T/inst" "$T/inst.orig" "$T/bin"
+cp "$S2/install-watch-gsu-runs.sh" "$S2/install-sudo-audit-github-record.sh" "$T/inst/"
+cp "$T/inst/"*.sh "$T/inst.orig/"
+printf '#!/bin/sh\n' > "$T/bin/gh"; chmod +x "$T/bin/gh"
+export DRIFT_INSTALLERS="$T/inst" PATH="$T/bin:$PATH"
+fresh() {
+  reset; rm -f "$U"/x.*
+  UNIT_DIR=$U NO_SYSTEMCTL=1 sh "$T/inst/install-watch-gsu-runs.sh" >/dev/null
+  UNIT_DIR=$U NO_SYSTEMCTL=1 sh "$T/inst/install-sudo-audit-github-record.sh" >/dev/null
+}
+fresh
+t "9 fresh install -> ok" 0 "5 installed"
+sed 's/Check gsu run logs every minute/Check gsu run logs often/' "$T/inst.orig/install-watch-gsu-runs.sh" > "$T/inst/install-watch-gsu-runs.sh"
+t "10 installer text changed -> alert" 1 "^claude-watch-gsu-runs.timer differs from install-watch-gsu-runs.sh\$"
+cp "$T/inst.orig/install-watch-gsu-runs.sh" "$T/inst/"
+echo "# comment" >> "$T/inst/install-watch-gsu-runs.sh"
+t "11 unrelated installer change -> nothing" 0 "5 installed"
+cp "$T/inst.orig/install-watch-gsu-runs.sh" "$T/inst/"
+echo "# edit" >> "$U/claude-sudo-audit-post.path"
+t "12 installed copy edited -> alert" 1 "^claude-sudo-audit-post.path differs"
+fresh; rm "$U"/claude-sudo-audit-post.*
+t "13 not installed -> ok" 0 "2 installed"
+[ ! -e "$T/home/.local/state" ] && [ ! -e "$T/home/.config/claude-setup" ] \
+  && echo "ok   14 renderer touched no state/config" || { echo "FAIL 14"; fails=$((fails+1)); }
 [ "$fails" = 0 ] && echo "all ok" || { echo "$fails failed"; exit 1; }

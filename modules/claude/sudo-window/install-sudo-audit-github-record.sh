@@ -8,13 +8,16 @@
 #   sh install-sudo-audit-github-record.sh              install, config kept
 #   sh install-sudo-audit-github-record.sh undo         remove the units
 # Use a PRIVATE repo: audits name paths, users and commands.
-# Env (tests): UNIT_DIR, CONFIG, STATE_DIR.
+# Env (tests, check-unit-drift.sh): UNIT_DIR, CONFIG, STATE_DIR,
+# NO_SYSTEMCTL=1 (write the unit files only: no config needed, no
+# state dir, no systemctl).
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 UD=${UNIT_DIR:-$HOME/.config/systemd/user}
 CONFIG=${CONFIG:-$HOME/.config/claude-setup/sudo-window.env}
 ST=${STATE_DIR:-$HOME/.local/state/claude-setup}
 N=claude-sudo-audit-post
+sc() { [ -n "${NO_SYSTEMCTL:-}" ] || systemctl --user "$@"; }
 [ "$(id -u)" != 0 ] || { echo "Run as your normal user, not root."; exit 1; }
 
 if [ "${1:-}" = undo ]; then
@@ -29,9 +32,10 @@ if [ -n "${1:-}" ]; then
   mkdir -p "$(dirname "$CONFIG")"
   echo "REPO=$1" > "$CONFIG"; chmod 600 "$CONFIG"
 fi
-[ -s "$CONFIG" ] || { echo "No config yet. Usage: sh $0 OWNER/REPO"; exit 2; }
+[ -n "${NO_SYSTEMCTL:-}" ] || [ -s "$CONFIG" ] || { echo "No config yet. Usage: sh $0 OWNER/REPO"; exit 2; }
 GH=$(command -v gh) || { echo "gh (GitHub CLI) not found"; exit 1; }
-mkdir -p "$UD" "$ST/sudo-audits"
+mkdir -p "$UD"
+[ -n "${NO_SYSTEMCTL:-}" ] || mkdir -p "$ST/sudo-audits"
 
 cat > "$UD/$N.service" <<EOF
 [Unit]
@@ -68,8 +72,8 @@ RandomizedDelaySec=5min
 [Install]
 WantedBy=timers.target
 EOF
-systemctl --user daemon-reload
-systemctl --user enable --now "$N.path"
-systemctl --user enable --now "$N.timer"
-systemctl --user start "$N.service" || echo "first run failed: journalctl --user -u $N"
+sc daemon-reload
+sc enable --now "$N.path"
+sc enable --now "$N.timer"
+sc start "$N.service" || echo "first run failed: journalctl --user -u $N"
 echo "installed: $N.path watches $ST/sudo-audits"
