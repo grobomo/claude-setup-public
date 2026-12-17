@@ -126,6 +126,29 @@ post gsu-decide "{\"token\":\"$TOK\",\"id\":\"$S2\",\"d\":\"question\",\"text\":
 for _ in $(seq 40); do [ "$(unr | jq_ "d[\"n\"]")" = 1 ] && break; sleep .25; done
 check "GS21 a second question on the same card continues its session (--resume), unread again" '[ "$(unr | jq_ "d[\"n\"]")" = 1 ] && python3 -I -c "import json,sys; a=json.load(open(sys.argv[1])); assert a[a.index(\"--resume\")+1]==sys.argv[2]" $T/cl_args $SID'
 check "GS22 page: unread poll, badge, ?sid= handoff and chat-seen call are in the served JS" 'curl -s $U/help.js | grep -q "api/chat-unread" && curl -s $U/chat.js | grep -q "api/chat-seen" && curl -s $U/chat.js | grep -q "window.history.replaceState"'
+# --- #563 (c): step-level filter; the plan approval stays all-or-nothing
+out=$(python3 -I - "$D/.." <<'PY' 2>&1
+import sys
+sys.path.insert(0, sys.argv[1])
+import gsu_review as g
+st = g.parse_steps(5, "# Three\n/usr/bin/a 1\n/usr/bin/b 2\n/usr/bin/c 3\n")
+d = {"steps": {}, "plan": None}
+for s in st: g.decide(d, st, s["id"], "approve")
+g.decide(d, st, st[1]["id"], "deny")
+r = g.runnable(d, st)
+assert [s["k"] for s in r] == [1, 3], r
+try: g.approve_plan(d, st); raise SystemExit("approve all with a denial")
+except ValueError: pass
+g.decide(d, st, st[1]["id"], "question")
+assert [s["k"] for s in g.runnable(d, st)] == [1, 3]
+d["steps"]["5:2:00000000"] = {"d": "deny"}  # an edited step: other id
+g.decide(d, st, st[1]["id"], "approve")
+assert len(g.runnable(d, st)) == 3
+assert all(s["id"] == g.step_id(5, s["k"], s["cmd"]) for s in st)
+print("ok")
+PY
+)
+check "GS23 1 denied of 3 steps leaves 2 runnable; questioned too; approve all still refused" '[ "$out" = ok ]'
 [ -n "$DEBUG_LOG" ] && cat "$T/log"
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

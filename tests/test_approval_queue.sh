@@ -314,4 +314,29 @@ t "53 step ids are N:K:SHA8" 'echo "$out" | grep -qE "^10:1:[0-9a-f]{8} " && ech
 out=$($Q steps 99 2>&1); rc=$?
 t "54 steps: a card without steps is refused" '[ $rc -ne 0 ]'
 
+
+# #563 (c): a step denied in the app's swipe deck is left out of the
+# batch; the approved steps of the same card still run
+printf '#!/bin/sh\necho "$0 ran $*"\n' > "$T/bin/good"
+printf '# Three\n%s s1\n%s s2\n%s s3\n' "$T/bin/good" "$T/bin/good" "$T/bin/good" > "$R/wiki/queue/40.steps"
+printf '# Two\n%s t1\n%s t2\n' "$T/bin/good" "$T/bin/good" > "$R/wiki/queue/41.steps"
+g add -A && g commit -qm deny && g push -q origin HEAD:main
+sid() { $Q steps "$1" | sed -n "$2p" | cut -d" " -f1; }
+rv() { mkdir -p "$STATE_DIR"; python3 -I -c 'import json,sys; a=sys.argv[2:]; json.dump({"steps": {a[i]: {"d": a[i+1]} for i in range(0, len(a), 2)}, "plan": None}, open(sys.argv[1], "w"))' "$STATE_DIR/gsu-review.json" "$@"; }
+rv "$(sid 40 2)" deny "$(sid 40 1)" approve
+out=$($Q plan 40 2>&1); rc=$?; printf '%s\n' "$out" > "$T/plan40.md"
+t "55 1 denied of 3: 2 steps run, the denied one is named" '[ $rc -eq 0 ] && grep -qx "\$ gsu-check $T/bin/good s1 && $T/bin/good s3" "$T/plan40.md" && grep -qx "Not run (denied in the app): step 2" "$T/plan40.md" && ! grep -q " s2" "$T/plan40.md"'
+rv "$(sid 40 2)" deny "$(sid 40 3)" question
+out=$($Q plan 40 2>&1); t "56 a questioned step is left out too" 'echo "$out" | grep -qx "\$ gsu-check $T/bin/good s1" && [[ $out == *"step 2, 3"* ]]'
+rv "40:2:00000000" deny
+out=$($Q plan 40 2>&1); t "57 an answer for an edited step (other SHA8) skips nothing" '[[ $out == *"s1 && $T/bin/good s2 && $T/bin/good s3"* ]] && [[ $out != *"Not run"* ]]'
+rv "$(sid 41 1)" deny "$(sid 41 2)" deny
+out=$($Q plan 40 41 2>&1); t "58 every step denied: card skipped, the other card still planned" '[[ $out == *"#41 skipped: every step denied"* ]] && [[ $out != *"## #41"* ]] && [[ $out == *"## #40"* ]]'
+out=$($Q plan 41 2>&1); t "59 only a fully denied card: no plan" '[ $? -eq 1 ] && [[ $out == *"already passed or denied"* ]]'
+# run the filtered plan with the real gsu run_steps, then `after`
+rm -rf "$T/run3"; mkdir -p "$T/run3"; : > "$T/run3/run.log"; cp "$T/plan40.md" "$T/run3/plan.md"
+( . "$T/lib.sh"; run_steps "$T/run3" ) > /dev/null 2>&1
+: > "$T/calls"; $Q after "$T/plan40.md" "$T/run3/run.log" >/dev/null
+t "60 after: s1 and s3 ran, s2 not; card to Queued, note names step 2, N.steps kept" 'grep -q "good ran s1" "$T/run3/run.log" && grep -q "good ran s3" "$T/run3/run.log" && ! grep -q "ran s2" "$T/run3/run.log" && grep -q "board move 40 Queued" "$T/calls" && grep -q "Step 2 was denied" "$T/calls" && ! grep -q "^gh pr create" "$T/calls"'
+rm -f "$STATE_DIR/gsu-review.json"
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

@@ -4,10 +4,18 @@ The app only PICKS steps: this module reads wiki/queue/N.steps for
 display and keeps the user's answers. It never runs or validates a
 step; the real gate is still `approval-queue plan` + `gsu` + a typed
 "yes" in the terminal (plan wiki/plans/563-swipe-review.md).
+`approval-queue plan` reads the answers only to LEAVE OUT steps the
+user denied or questioned (#563 (c)); an answer never adds a step.
 """
 import hashlib, json, os, re, tempfile, time
 
 DECISIONS = ("approve", "deny", "question")
+NOT_RUN = ("deny", "question")  # #563 (c): left out of the gsu batch
+
+
+def step_id(n, k, cmd):
+    """N:K:SHA8 of the stripped command (the deck and approval-queue)."""
+    return f"{n}:{k}:{hashlib.sha256(cmd.strip().encode()).hexdigest()[:8]}"
 ID = re.compile(r"[0-9]{1,9}:[0-9]{1,3}:[0-9a-f]{8}")
 
 
@@ -27,8 +35,7 @@ def parse_steps(n, text):
         if not x or x.startswith("#"):
             continue
         k += 1
-        sha = hashlib.sha256(x.encode()).hexdigest()[:8]
-        out.append({"id": f"{n}:{k}:{sha}", "n": n, "k": k,
+        out.append({"id": step_id(n, k, x), "n": n, "k": k,
                     "title": title or "(no title)", "cmd": x})
     return out
 
@@ -102,3 +109,18 @@ def approve_plan(d, steps, now=None):
         raise ValueError("a step is not approved")
     d["plan"] = {"hash": plan_hash(steps), "at": int(now or time.time())}
     return d["plan"]
+
+
+def not_run(d):
+    """Ids the user denied or questioned (#563 (c)): `approval-queue
+    plan` leaves these steps out; every other step still runs. Only an
+    exact id matches, so an edited step (new SHA8) is not skipped."""
+    return {k for k, v in d["steps"].items()
+            if isinstance(v, dict) and v.get("d") in NOT_RUN}
+
+
+def runnable(d, steps):
+    """The steps a batch runs: all but the denied or questioned ones.
+    approve_plan stays all-or-nothing; this is the step-level filter."""
+    skip = not_run(d)
+    return [s for s in steps if s["id"] not in skip]
