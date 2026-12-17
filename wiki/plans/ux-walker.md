@@ -1,6 +1,6 @@
 # Plan: UX walker role agent (#1038, from #914)
 
-Status: planned. Named as the next role in [role-agents.md](role-agents.md) "Open". Replaces the manual "UX walk due" card (#961) once it has run for two weeks.
+Status: building (phase 1 built: #1044). Named as the next role in [role-agents.md](role-agents.md) "Open". Replaces the manual "UX walk due" card (#961) once it has run for two weeks.
 
 ## Goal
 
@@ -44,7 +44,7 @@ Done when, over a 4-week trial:
 
 ## Phases (each a worker card, Plan: spec)
 
-1. Page facts: `modules/claude/role-agents/ux-walker/facts.py` collects boxes, overflow, contrast and console errors on one page. It reuses from `tools/check-comms-app-browser` the image, venv and lock (call it with a new `--run SCRIPT` mode, or the same env hooks) and starts the sample-data copy like `take-app-page-shots.py`. Unit test on a static HTML fixture (a 30 px button is flagged; a 48 px one is not).
+1. Page facts (built: #1044; runs via `tools/check-comms-app-browser --run SCRIPT DIR`): `modules/claude/role-agents/ux-walker/facts.py` collects boxes, overflow, contrast and console errors on one page. It reuses from `tools/check-comms-app-browser` the image, venv and lock (call it with a new `--run SCRIPT` mode, or the same env hooks) and starts the sample-data copy like `take-app-page-shots.py`. Unit test on a static HTML fixture (a 30 px button is flagged; a 48 px one is not).
 2. Layout checks (built: #1055): `checks_layout.py`, keyed by principle: 44 px tap, 48/8 px gaps, first card top <= 300, overflow, clipped words. Mutation: shrink a button in the fixture and the check fails.
 3. Look checks: `checks_look.py`: contrast 4.5:1, raw tokens, reduced motion, tap feedback within 100 ms (held route), console errors, "undefined" text. Where `take-screenshots.py` already checks the same thing, move the logic to a shared module `modules/comms-app/tests/lib/` and import it from both; CI stays green.
 4. Flows, harness: `flows.py` with the runner (390 and 375 px, light and dark, PNG and facts per step, state dir) and two flows: list and open a card. A missing element is a finding. Skips with exit 3 on low RAM.

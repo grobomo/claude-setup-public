@@ -4,6 +4,7 @@
 # Chromium, then runs take-screenshots.py (Playwright, from the
 # read-only /pw site-packages) against it over the DevTools port.
 # This is the SHOTS_CMD of take-screenshots.sh. Exit = its exit.
+# SHOTS_PY (#1044, --run): another script, same args.
 set -u
 H=$(cd "$(dirname "$0")" && pwd)
 cd /tmp || exit 2
@@ -18,4 +19,4 @@ for _ in $(seq 40); do
   sleep 0.5
 done
 PW_CDP_URL=http://127.0.0.1:9222 PYTHONPATH=${PW_SITE:-/pw} \
-  python3 -B "$H/take-screenshots.py" "$1" "$2"
+  python3 -B "${SHOTS_PY:-$H/take-screenshots.py}" "$1" "$2"

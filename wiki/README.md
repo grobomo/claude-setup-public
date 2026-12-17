@@ -350,8 +350,8 @@ Plans
 - [Sudo plan: install fixed audit (#279)](plans/279-sudo-audit-install-plan.md) -- written, not run
 - [Disk under 70% (#719)](plans/disk-under-70.md) -- reviewed; monitor to a worker, root steps need gsu
 - [Role agents with memory (#978)](plans/role-agents.md) -- draft; timer-run roles, wrapper-owned memory, CI role first
-- [UX walker role agent (#1038)](plans/ux-walker.md) -- planned; walks the app at phone size, rule checks first, Haiku second, max 3 P4 cards per run
-- [ux-walker module README (#1050)](../modules/claude/role-agents/ux-walker/README.md) -- phase 8: file-ux-cards.py, seen.json, dedup, labels
+- [UX walker role agent (#1038)](plans/ux-walker.md) -- building (phase 1 built: #1044); walks the app at phone size, rule checks first, Haiku second, max 3 P4 cards per run
+- [ux-walker module README (#1044, #1050)](../modules/claude/role-agents/ux-walker/README.md) -- phase 1: facts.py page facts; phase 8: file-ux-cards.py, seen.json, dedup, labels
 - [P0 all-hands mode (#381)](plans/p0-all-hands.md) -- steps 1-5 built; supersedes Focus (#282)
 
 Research
