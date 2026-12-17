@@ -97,20 +97,22 @@ check "R15 author tag (#190) stripped" \
 RA=$($R --file "$T/n.json" --days 0 --summary)
 check "N1 summary is 5 lines" '[ "$(wc -l <<<"$RA")" = 5 ]'
 check "N2 repeats: same marker on 4 different issues = 0 (#594)" \
-  '[[ "$RA" == *"repeats (24h): 0"* ]]'
+  '[[ "$RA" == *"repeats: 0"* ]]'
 {
   echo "["
   q 31 2026-12-02T10:00:00Z 'ok|problem'; echo ","
   q 32 2026-12-02T10:00:00Z 'ok|problem'; echo ","
   q 33 2026-12-02T10:00:00Z 'ok|problem'; echo ","
+  a 33 2026-12-02T11:00:00Z 'ok'; echo ","
   q 33 2026-12-02T20:00:00Z 'ok|problem'; echo ","
   q 34 2026-12-02T10:00:00Z 'ok|problem'; echo ","
+  a 34 2026-12-02T11:00:00Z 'ok'; echo ","
   q 34 2026-12-04T10:00:00Z 'ok|problem'
   echo "]"
 } > "$T/r.json"
 RB=$($R --file "$T/r.json" --days 0 --summary)
 check "N2b same issue within 24h = 1 repeat; other issue / >24h = 0" \
-  '[[ "$RB" == *"Asks: 6; repeats (24h): 1"* ]]'
+  '[[ "$RB" == *"Asks: 6; repeats: 1"* ]]'
 check "N3 typed with buttons 3, other button 1" \
   '[[ "$RA" == *"other 1"* && "$RA" == *"typed+btn 3"* ]]'
 check "N4 why/can you counted" '[[ "$RA" == *"why/can you: 3"* ]]'
@@ -118,6 +120,33 @@ check "N5 commands: rn, ls and curl, not gsu (#440)" \
   '[[ "$RA" == *"non-gsu cmds: 3"* ]]'
 check "N6 summary fits 38 columns" \
   '[ -z "$(awk "length>38" <<<"$RA")" ]'
+# --- #981: carried asks (QA notes re-post the marker) ---
+{
+  echo "["
+  q 41 2026-12-02T10:00:00Z 'ok|problem'; echo ","
+  for d in 03 04 05; do
+    q 41 2026-12-${d}T10:00:00Z 'ok|problem'; echo ","
+  done
+  q 42 2026-12-02T10:00:00Z 'ok|problem'; echo ","
+  a 42 2026-12-02T11:00:00Z 'ok'; echo ","
+  q 42 2026-12-04T10:00:00Z 'ok|problem'
+  echo "]"
+} > "$T/k.json"
+RK=$($R --file "$T/k.json" --days 0 --summary)
+check "K1 chain of 4 = 1 ask + 3 carried; user reply splits"   '[[ "$RK" == *"Asks: 3; repeats: 0; carried: 3"* ]]'
+check "K2 two chains: #41 open, #42 one answered, one open"   '[[ "$RK" == *"no answer 2"* && "$RK" == *"button 1,"* ]]'
+RK=$($R --file "$T/k.json" --days 0)
+check "K3 report: 3 questions, 2 open"   '[[ "$RK" == *"(all time): 3"* && "$RK" == *"no answer yet: 2 "* ]]'
+{
+  echo "["
+  for d in 02 03 04; do
+    q 51 2026-12-${d}T10:00:00Z 'ok|problem'; echo ","
+  done
+  a 51 2026-12-05T10:00:00Z 'ok'
+  echo "]"
+} > "$T/k2.json"
+RK=$($R --file "$T/k2.json" --days 0 --summary)
+check "K4 chain then user ok: 1 ask, answered first"   '[[ "$RK" == *"Asks: 1; repeats: 0; carried: 2"* && "$RK" == *"button 1,"* ]]'
 mkdir "$T/bin"
 cat > "$T/bin/board" <<'EOS'
 #!/bin/bash
