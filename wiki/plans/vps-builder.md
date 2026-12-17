@@ -95,6 +95,14 @@ mode are exactly that, from distro packages only.
 - Next: same role here via gsu (#5, plan ready); CI syntax check;
   then Claude on vps2.
 
+## Phases (each one worker-ok card, in this order)
+
+1. Sixteen roles under `modules/vps-builder/roles/` and fleet deploy (built: #5).
+2. Monitoring role: a role that installs the monitoring agent we already use on the first server (see `modules/monitoring/`), with a syntax check and a role test. Vet the software first (rule 6).
+3. CI twice-run check: a job that applies the playbook twice in a container and fails if the second run reports changes (idempotence). The workflow file itself goes under "## Needs the manager" (worker tokens cannot push workflows).
+
+Not in this list: applying roles to a real server (deploy-fleet needs one approval and gsu).
+
 ## Decided 2026-12-08 (Claude: easy to undo)
 - Engine: A, Ansible ([0029](../decisions/0029-ansible-for-vps-builder.md)).
 - Admin user: same name as this server, the user's phone + backup keys.

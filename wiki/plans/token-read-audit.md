@@ -41,6 +41,13 @@ NOT logged: too noisy, and they say nothing new.
   because the kernel watches the parent dir by name. Verify
   with the Claude login file after a token refresh.
 
+## Phases (each one worker-ok card, in this order)
+
+1. Rules script and audit rules (built: #99, 2026-12-09, run by gsu).
+2. Digest line "token reads by others" with tests 16-20 (built: #99, 2026-12-09).
+
+Not in this list: the last step (a reader group so account `claude` can read /var/log/audit) needs a gsu window and a decision, so it is not a worker card.
+
 ## Needs
 One gsu window (no new sudo rights). Undo: remove the rules
 file, `augenrules --load`.
