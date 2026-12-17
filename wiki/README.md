@@ -44,6 +44,7 @@ How the setup works today, in five points:
 - [Worker notes: corrections from review (#275)](worker-notes.md) -- workers read it first
 - [UX principles for apps (read before building any UI)](ux-principles.md)
 - [UX walk of the todo app at phone width, 2026-12-17 (#950)](ux-walks/2026-12-17-todo-app.md)
+- [Alarm runbook: owner and first action per alarm (#1172)](howto/alarm-runbook.md)
 - [Read a card with its reactions (#648)](howto/read-card.md)
 - [The manager duty ledger: count hand duties, weekly view (#1134)](howto/manager-duty-ledger.md)
 - [Evidence watch: verify a card when its condition happens (#825)](howto/watch-verify.md)
@@ -368,7 +369,7 @@ Plans
 - [Manager duties and running without the manager (#742)](plans/manager-duties.md) -- draft; duty list, target list, cards A-G
 - [UX walker role agent (#1038)](plans/ux-walker.md) -- building (phase 1 built: #1044); walks the app at phone size, rule checks first, Haiku second, max 3 P4 cards per run
 - [ux-walker module README (#1044, #1050)](../modules/claude/role-agents/ux-walker/README.md) -- phase 1: facts.py page facts; phase 8: file-ux-cards.py, seen.json, dedup, labels
-- [Alarms get resolved (#1172)](plans/alarm-resolution.md) -- step 0 done (0107), steps 1-3 planned
+- [Alarms get resolved (#1172)](plans/alarm-resolution.md) -- step 0 done (0107), step 3 done (runbook), steps 1-2 planned
 - [P0 all-hands mode (#381)](plans/p0-all-hands.md) -- steps 1-5 built; supersedes Focus (#282)
 
 Research
