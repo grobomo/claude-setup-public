@@ -1,0 +1,11 @@
+# Every 10 minutes: triage new CI failures if the cooldown allows.
+[Unit]
+Description=Role agents: CI role trigger every 10 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=10min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

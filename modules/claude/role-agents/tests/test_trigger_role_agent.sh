@@ -1,0 +1,171 @@
+#!/bin/sh
+# Tests for trigger-role-agent.py (#989): fake runner, filer and
+# usage-pace, no model, no network.
+set -eu
+D=$(cd "$(dirname "$0")/.." && pwd)
+S=${S:-$D/trigger-role-agent.py}
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+cat > "$T/runner" <<'SH'
+#!/bin/sh
+cat > "$FAKE/runner-in"
+[ -e "$FAKE/append" ] && echo '{"run_id": 77, "triaged": false}' >> "$STATE_DIR/roles/ci/inbox.jsonl"
+[ -e "$FAKE/runner-fail" ] && { echo boom >&2; exit 3; }
+echo '{"cards": [], "summary_chars": 1}'
+SH
+cat > "$T/filer" <<'SH'
+#!/bin/sh
+cat > "$FAKE/filer-in"
+[ -e "$FAKE/filer-fail" ] && exit 4
+exit 0
+SH
+cat > "$T/pace" <<'SH'
+#!/bin/sh
+echo "${FAKE_PACE:-ok} weekly=1% elapsed=1%"
+SH
+chmod +x "$T/runner" "$T/filer" "$T/pace"
+exec python3 -I - "$S" "$T" <<'EOF2'
+import json, os, subprocess, sys
+s, t = sys.argv[1], sys.argv[2]
+fails = 0
+NOW = 1800000000            # 2027-01-15
+def check(name, cond):
+    global fails
+    print(("ok   " if cond else "FAIL ") + name)
+    fails += not cond
+def iso(x):
+    import datetime
+    return datetime.datetime.fromtimestamp(
+        x, datetime.timezone.utc).strftime("%FT%TZ")
+n = [0]
+def setup(entries, **extra):
+    """Fresh state dir; returns env."""
+    n[0] += 1
+    st = f"{t}/st{n[0]}"
+    fk = f"{t}/fk{n[0]}"
+    os.makedirs(f"{st}/roles/ci"); os.makedirs(fk)
+    with open(f"{st}/roles/ci/inbox.jsonl", "w") as f:
+        for e in entries:
+            f.write((e if isinstance(e, str) else json.dumps(e)) + "\n")
+    env = dict(os.environ, STATE_DIR=st, FAKE=fk, TRIGGER_NOW=str(NOW),
+               ROLE_RUNNER=t + "/runner", ROLE_FILER=t + "/filer",
+               PACE_CMD=t + "/pace")
+    env.update(extra)
+    return env, st, fk
+def run(env):
+    r = subprocess.run([sys.executable, "-I", s, "ci"], env=env,
+                       capture_output=True, text=True)
+    return r.returncode, r.stdout + r.stderr
+def inbox(st):
+    return [json.loads(x) for x in open(
+        f"{st}/roles/ci/inbox.jsonl") if x.startswith("{")]
+def new(i): return {"run_id": i, "triaged": False}
+
+# no new entries
+env, st, fk = setup([{"run_id": 1, "triaged": iso(NOW - 60)}])
+rc, out = run(env)
+check("no new entries: exit 0, quiet, no run",
+      rc == 0 and out == "" and not os.path.exists(fk + "/runner-in"))
+env, st, fk = setup([])
+os.remove(f"{st}/roles/ci/inbox.jsonl")
+rc, out = run(env)
+check("no inbox file: exit 0, quiet", rc == 0 and out == "")
+
+# cooldown
+env, st, fk = setup([new(1)])
+open(f"{st}/roles/ci/last-run", "w").write(str(NOW - 10 * 60))
+rc, out = run(env)
+check("cooldown 10 min: no run",
+      rc == 0 and "cooldown" in out
+      and not os.path.exists(fk + "/runner-in"))
+open(f"{st}/roles/ci/last-run", "w").write(str(NOW - 31 * 60))
+rc, out = run(env)
+check("cooldown over (31 min): runs",
+      os.path.exists(fk + "/runner-in"))
+
+# pace
+for mode in ("lean", "triage"):
+    env, st, fk = setup([new(1)], FAKE_PACE=mode)
+    rc, out = run(env)
+    check(f"pace {mode}: no run, logged",
+          rc == 0 and f"pace {mode}; skipping" in out
+          and not os.path.exists(fk + "/runner-in")
+          and not os.path.exists(f"{st}/roles/ci/last-run"))
+env, st, fk = setup([new(1)], PACE_CMD=t + "/missing")
+rc, out = run(env)
+check("pace tool missing: fails open, runs",
+      os.path.exists(fk + "/runner-in"))
+
+# STOP-ALL
+env, st, fk = setup([new(1)])
+open(st + "/STOP-ALL", "w").close()
+rc, out = run(env)
+check("STOP-ALL: no run",
+      rc == 0 and not os.path.exists(fk + "/runner-in"))
+
+# success: marked, old triaged dropped, input is only the new ones
+old = {"run_id": 9, "triaged": iso(NOW - 8 * 86400)}
+recent = {"run_id": 8, "triaged": iso(NOW - 2 * 86400)}
+env, st, fk = setup([old, recent, new(1), "not json", new(2)])
+rc, out = run(env)
+rows = inbox(st) if rc == 0 else []
+ids = [r.get("run_id") for r in rows]
+check("success: exit 0, runner got only new entries as JSON lines",
+      rc == 0 and [json.loads(x)["run_id"] for x in
+                   open(fk + "/runner-in")] == [1, 2])
+check("success: new entries marked with a time",
+      all(r["triaged"] for r in rows if r["run_id"] in (1, 2)))
+check("success: >7 day old triaged dropped, recent kept",
+      9 not in ids and 8 in ids)
+check("success: junk line kept as it was",
+      "not json\n" in open(f"{st}/roles/ci/inbox.jsonl").read())
+check("success: stamp written, filer got the output",
+      open(f"{st}/roles/ci/last-run").read().strip() == str(NOW)
+      and os.path.exists(fk + "/filer-in")
+      and not os.path.exists(f"{st}/roles/ci/last-output.json.tmp"))
+
+# watcher appends while the runner works: kept, still untriaged
+env, st, fk = setup([new(1)])
+open(fk + "/append", "w").close()
+rc, out = run(env)
+rows = {r["run_id"]: r for r in inbox(st)}
+check("append during run: kept untriaged, handled one marked",
+      rows[77]["triaged"] is False and rows[1]["triaged"])
+
+# runner failure
+env, st, fk = setup([new(1)])
+open(fk + "/runner-fail", "w").close()
+rc, out = run(env)
+check("runner fail: exit 0, nothing marked, logged",
+      rc == 0 and not inbox(st)[0]["triaged"] and "runner failed" in out
+      and not os.path.exists(fk + "/filer-in"))
+env2 = dict(env, TRIGGER_NOW=str(NOW + 60))
+rc, out = run(env2)
+check("runner fail: next run inside cooldown waits", "cooldown" in out)
+os.remove(fk + "/runner-fail")
+rc, out = run(dict(env, TRIGGER_NOW=str(NOW + 31 * 60)))
+check("runner fail: retry after cooldown marks",
+      inbox(st)[0]["triaged"])
+
+# filer fails: stay untriaged (the filer dedups, so a retry is safe)
+env, st, fk = setup([new(1)])
+open(fk + "/filer-fail", "w").close()
+rc, out = run(env)
+check("filer fail: nothing marked", rc == 0
+      and not inbox(st)[0]["triaged"] and "filer failed" in out)
+
+# filer missing
+env, st, fk = setup([new(1)], ROLE_FILER=t + "/nofiler")
+rc, out = run(env)
+lo = f"{st}/roles/ci/last-output.json"
+check("filer missing: logged, last-output.json written, marked",
+      "no filer yet" in out and os.path.exists(lo)
+      and json.load(open(lo))["summary_chars"] == 1
+      and inbox(st)[0]["triaged"])
+
+# bad name
+r = subprocess.run([sys.executable, "-I", s, "../x"], capture_output=True)
+check("bad name: exit 2", r.returncode == 2)
+print("FAILED %d" % fails if fails else "all passed")
+sys.exit(1 if fails else 0)
+EOF2

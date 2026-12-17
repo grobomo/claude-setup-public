@@ -56,3 +56,29 @@ Env: `CI_REPO` (OWNER/NAME; default the checkout's repo via gh, like `tools/repo
 The `.service` and `.timer` here are NOT installed or enabled yet; phase 6 of #978 adds the install script. To look by hand: `CI_REPO=OWNER/NAME python3 -I watch-ci-failures.py` (writes the state files).
 
 Test: `bash tests/test_watch_ci_failures.sh` (fake `GH`, offline).
+
+## Trigger (`trigger-role-agent.py`, no LLM itself)
+
+Runs a role agent when its inbox has news (#989, phase 4).
+
+```
+python3 -I trigger-role-agent.py ci
+```
+
+Every 10 min (`role-agent-ci.timer`). Steps, in order:
+
+1. Entries in `STATE_DIR/roles/NAME/inbox.jsonl` with no `triaged` mark are new. None: exit 0, no output.
+2. `STATE_DIR/STOP-ALL` exists: skip.
+3. Cooldown: the stamp `last-run` is under 30 min old: skip. The stamp is written when a run starts, so a failed run also waits 30 min.
+4. `tools/usage-pace` says `lean` or `triage`: log `pace MODE; skipping`. Missing or failing tool: run (fail open).
+5. Run `run-role-agent.py NAME` with the new entries on stdin. Its stdout goes to `last-output.json` and to `file-role-cards.py NAME`. No filer yet (phase 5): log `no filer yet`, keep the file.
+
+Only when the runner (and the filer, if present) exits 0 are the entries marked `"triaged": TIME`. inbox.jsonl is re-read and rewritten atomically, so entries the watcher added meanwhile stay (a rewrite in the same instant as an append can still lose it; the watcher would not re-add it, which is rare and acceptable). Triaged entries older than 7 days are dropped. Any failure: entries stay untriaged, retry after the cooldown. A filer failure also leaves them untriaged; the filer dedups (plan decision 6), so a retry is safe.
+
+Env (tests): `ROLE_RUNNER`, `ROLE_FILER`, `PACE_CMD` (empty = no pace check), `TRIGGER_NOW`, `STATE_DIR`.
+
+The `role-agent-ci.service` and `.timer` are NOT installed or enabled yet (phase 6).
+
+The role itself is `roles/ci.md` (decisions 4 and 5 of the plan).
+
+Test: `sh tests/test_trigger_role_agent.sh` (fake runner, filer and pace).
