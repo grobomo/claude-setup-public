@@ -78,4 +78,18 @@ printf 'Live check: bash tests/t_slow.sh\n' >"$T/b/101"
 chk "timeout: counted as failure" 'grep -q "^SAY o/board#11 :: Live check FAILED" $T/log && grep -q "no result after 1 s" $T/log'
 : >"$T/log"; OUT=$(REPO=bad BOARD_CONFIG=/nonexistent "$S" "$OLD" "$NEW" 2>&1); RC=$?
 chk "no board repo: no bare #N said, exit 1" '! grep -q "^SAY" $T/log && [ $RC = 1 ] && echo "$OUT" | grep -q "not reported"'
+# Real gh path (#1139 review): fake gh logs argv; no LABEL_CMD,
+# PR_BODY_CMD or CARD_REPO -> both calls carry an explicit -R.
+mkdir "$T/fg"; cat >"$T/fg/gh" <<G
+#!/bin/bash
+echo "GH \$*" >>"$T/log"
+[ "\$2" = view ] && printf 'Live check: bash tests/t_bad.sh\n'
+exit 0
+G
+chmod +x "$T/fg/gh"
+: >"$T/log"; env -u LABEL_CMD -u PR_BODY_CMD -u CARD_REPO PATH="$T/fg:$PATH" "$S" "$OLD" "$NEW" >/dev/null 2>&1
+chk "gh label: -R board repo, not cwd" 'grep -q "^GH issue edit 12 --add-label manager -R o/board$" $T/log'
+chk "gh body read: -R PR repo" 'grep -q "^GH pr view -R o/code --json body -q .body 102$" $T/log'
+: >"$T/log"; OUT=$(env -u LABEL_CMD -u CARD_REPO PATH="$T/fg:$PATH" "$S" "$OLD" "$NEW" 2>&1)
+chk "label path never runs gh without -R" '! grep "^GH issue" $T/log | grep -qv -- "-R o/board"'
 echo "passed $P, failed $F"; [ $F = 0 ]
