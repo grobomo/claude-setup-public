@@ -11,7 +11,10 @@ numbers. It allows ONE more start only if all hold:
   2. learned ceiling: after an OOM, running-1 for 30 min, then +1 per
      quiet hour (learn() keeps the state)
   3. settle: SETTLE_S since the last start
-  4. PSI memory "full" avg60 < psi_max and pswpin delta < swapin_max
+  4. PSI memory "full" avg60 < psi_max and swap-in RATE (pages per
+     minute, #941) < swapin_max; the rate is the pswpin delta divided
+     by the minutes since the last sample (at least 1), so a long gap
+     between ticks does not inflate it
   5. MemAvailable - reserve - ramp-up charge >= estimate; each worker
      younger than YOUNG_S is charged (estimate - its RSS), because it
      has not grown to its peak yet
@@ -41,7 +44,7 @@ STATIC = 2          # workers at once without admission control
 RESERVE_MB = 300    # kept free for the OS and the manager
 ESTIMATE_MB = 450   # per worker: slice MemoryHigh (more-workers.md)
 PSI_MAX = 10.0      # full avg60, percent; the health check alerts at 25
-SWAPIN_MAX = 200    # pswpin pages since the last tick
+SWAPIN_MAX = 200    # pswpin pages per minute (#941: was per tick)
 SETTLE_S = 180      # between two starts
 YOUNG_S = 180       # a worker this young is still growing
 OOM_HOLD_S = 1800   # running-1 for this long after an OOM
@@ -103,8 +106,9 @@ def admit(meminfo, psi, oom_deltas, workers, now, cfg):
         return False, f"settle: {int(now - last)}s since last start"
     if psi["full_avg60"] >= g("psi_max", PSI_MAX):
         return False, f"psi full avg60 {psi['full_avg60']:g} >= {g('psi_max', PSI_MAX):g}"
-    if psi["pswpin_delta"] >= g("swapin_max", SWAPIN_MAX):
-        return False, f"swap-in {psi['pswpin_delta']} pages >= {g('swapin_max', SWAPIN_MAX)}"
+    swin = psi.get("pswpin_per_min", psi["pswpin_delta"])
+    if swin >= g("swapin_max", SWAPIN_MAX):
+        return False, f"swap-in {swin} pages/min >= {g('swapin_max', SWAPIN_MAX)}"
     est = max(g("estimate_mb", ESTIMATE_MB), g("p95_mb") or 0)
     if g("worker_max_mb"):  # #702: a worker cannot use more than its MemoryMax
         est = min(est, g("worker_max_mb"))
@@ -154,7 +158,18 @@ def _read_int(path):
         return None
 
 
-def gather(state, warn, root=None):
+def swapin_rate(delta, prev_at, now):
+    """#941: pswpin pages per minute. The delta counts since the LAST
+    sample, however long ago: after a long gap (router stopped, slow
+    tick) it holds hours of normal swapping, so it must be divided by
+    the gap. Gaps under a minute count as a minute (5 pages in 1 s is
+    not 300 per minute). No earlier time: the delta is taken as is."""
+    if prev_at is None or now is None:
+        return int(delta)
+    return int(round(delta * 60 / max(60, now - prev_at)))
+
+
+def gather(state, warn, root=None, now=None):
     """(meminfo, psi, oom_deltas, new_state, extra) from the real files
     through the #638 reader. None for a part that could not be read
     (the caller then fails safe). extra: {"peaks": {slice: MB},
@@ -166,7 +181,8 @@ def gather(state, warn, root=None):
     v2 = os.path.exists(os.path.join(root, "cgroup.controllers"))
     ps = None
     if "psi" in rec and "pswpin_delta" in rec and v2:
-        ps = {"full_avg60": rec["psi"]["full"]["avg60"], "pswpin_delta": rec["pswpin_delta"]}
+        ps = {"full_avg60": rec["psi"]["full"]["avg60"], "pswpin_delta": rec["pswpin_delta"],
+              "pswpin_per_min": swapin_rate(rec["pswpin_delta"], state.get("swapin_at"), now)}
     deltas = {n: s.get("oom_kill", 0) + s.get("oom_group_kill", 0)
               for n, s in rec.get("slices", {}).items()}
     peaks = {n: s["peak_mb"] for n, s in rec.get("slices", {}).items() if "peak_mb" in s}
@@ -176,6 +192,8 @@ def gather(state, warn, root=None):
     if mx is not None and cur is not None:
         head = mx - cur
     state = dict(state, hc=new)
+    if now is not None and "pswpin_delta" in rec:  # the sample the next delta starts from
+        state["swapin_at"] = now
     return mi, ps, deltas, state, {"peaks": peaks, "headroom": head}
 
 
@@ -272,7 +290,7 @@ def shadow_tick(now, running, queued, env, root=None):
     mode = parse_max(env.get("ROUTE_MAX_RUNNING"))
     cap = count_cap(env)
     try:
-        mi, ps, deltas, state, extra = gather(state, warn, root)
+        mi, ps, deltas, state, extra = gather(state, warn, root, now)
     except Exception as e:  # noqa: BLE001 - any file shape: fail safe
         mi = ps = extra = None
         deltas = {}
