@@ -3132,10 +3132,34 @@ def pending_ask(bodies):
     return (p.buttons, p.k, p.total) if p else ([], 0, 0)
 
 
-def project_labels():
-    """The repo's project:NAME labels (#79: the new-issue form offers these)."""
-    return sorted(l["name"] for l in gh(f"repos/{REPO}/labels?per_page=100")
-                  if l.get("name", "").startswith("project:"))
+LABELS_TTL = 600  # #954: project labels change rarely; kept 10 min
+LABELS_CACHE = {}  # {"t": time, "v": [names]}
+
+
+def project_labels(fresh=False):
+    """The repo's project:NAME labels (#79: the new-issue form offers these).
+    #954: kept LABELS_TTL s; each new issue paid one more gh call for
+    this before. fresh=True reads GitHub (a name not in the copy)."""
+    c = LABELS_CACHE.copy()
+    if fresh or not c or time.time() - c["t"] > LABELS_TTL:
+        v = sorted(l["name"] for l in gh(f"repos/{REPO}/labels?per_page=100")
+                   if l.get("name", "").startswith("project:"))
+        LABELS_CACHE.update(t=time.time(), v=v)
+        return v
+    return c["v"]
+
+
+def list_add_new_issue(old, issue):
+    """#954: a write empties LIST_CACHE (#86), so the list reload after
+    Create waited for the full ~7 s read. Put back the copy from before
+    the write with the new issue first (GitHub lists newest first), and
+    refresh it in the background. old: LIST_CACHE.copy() taken before."""
+    global LIST_CACHE
+    if not old or not isinstance(issue, dict) or "number" not in issue:
+        return
+    LIST_CACHE = {**old, "issues": [issue] + [i for i in old["issues"]
+                                              if i.get("number") != issue["number"]]}
+    _refresh_in_background()
 
 
 LIST_CACHE = {}  # #86: {"t": time, "asks": ..., "issues": ...}
@@ -5661,8 +5685,8 @@ class H(http.server.BaseHTTPRequestHandler):
             body, pval, proj = str(d.get("body", "")), d.get("prio"), d.get("project")
             if len(body) > REPLY_MAX:
                 return self.out(413, '{"error":"too long"}')
-            try:
-                ok_proj = proj in project_labels()
+            try:  # #954: the cached names; a miss reads GitHub once
+                ok_proj = proj in project_labels() or proj in project_labels(fresh=True)
             except RuntimeError as e:
                 return self.out(502, json.dumps({"error": str(e)}))
             if not title or pval not in ("Auto", "P0", "P1", "P2", "P3", "P4") or not ok_proj:
@@ -5691,6 +5715,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 body = (body + "\n\n" if body.strip() else "") + pics_md(urls)
             try:
                 body = tagged(self.client_address[0], body)  # #190
+                before = LIST_CACHE.copy()  # #954: the POST empties it
                 r = gh("-X", "POST", f"repos/{REPO}/issues",
                        data={"title": title, "body": body, "labels": [proj]})
             except RuntimeError as e:
@@ -5706,6 +5731,8 @@ class H(http.server.BaseHTTPRequestHandler):
                     set_priority(n, pval)
             except RuntimeError as e:
                 return self.out(502, json.dumps({"error": f"#{n} made, priority not set: {e}"}))
+            finally:  # after the last write: each one empties the list
+                list_add_new_issue(before, r)
             return self.out(200, json.dumps({"ok": True, "n": n}))
         if self.path in ("/api/edit", "/api/delete"):  # #102: ... menu
             code, res = edit_or_delete(self.path == "/api/delete", d, self.client_address[0])
