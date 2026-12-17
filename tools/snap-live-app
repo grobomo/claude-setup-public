@@ -151,6 +151,37 @@ CHECKS = {
 }
 
 
+# Checks that are not DOM scripts: they listen while the page loads.
+EVENT_CHECKS = ("page-errors",)
+MAX_ERRS = 10
+
+
+def watch_page(page):
+    """Listen for failures while the page loads (#848): script errors,
+    console errors, GET responses of 400 or more, GET requests that
+    died. Returns the list that fills up; call before page.goto.
+    Non-GET requests are aborted on purpose (read-only viewer) and
+    are not failures."""
+    errs = []
+
+    def add(msg):
+        msg = msg[:200]
+        if msg not in errs and len(errs) < MAX_ERRS:
+            errs.append(msg)
+
+    def bare(url):
+        return url.split("?")[0]
+
+    page.on("pageerror", lambda e: add("script error: " + str(e)))
+    page.on("console", lambda m: m.type == "error"
+            and add("console error: " + m.text))
+    page.on("response", lambda r: r.request.method == "GET" and r.status >= 400
+            and add("HTTP %d: %s" % (r.status, bare(r.url))))
+    page.on("requestfailed", lambda q: q.method == "GET"
+            and add("request failed: " + bare(q.url)))
+    return errs
+
+
 def state_dir():
     return os.environ.get("STATE_DIR") or os.path.expanduser(
         "~/.local/share/claude-setup/ux-snaps")
@@ -287,11 +318,14 @@ def snap_local(url, png):
             k, _, v = open(cf).read().strip().partition("=")
             ctx.add_cookies([{"name": k, "value": v, "url": url}])
         page = ctx.new_page()
+        errs = watch_page(page)
         page.route("**/*", lambda r: r.continue_() if r.request.method == "GET"
                    else r.abort())
         page.goto(url)
         page.wait_for_timeout(2500)  # status blocks and rows load by fetch
         bad = run_checks(page)
+        if errs:
+            bad["page-errors"] = errs
         page.screenshot(path=png)
         b.close()
     return bad

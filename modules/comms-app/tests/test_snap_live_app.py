@@ -59,8 +59,33 @@ def calls(d):
 # 1. the wiki list equals the tool's checks
 inv = open(os.path.join(ROOT, "wiki", "ux-check-inventory.md")).read()
 names = set(re.findall(r"^\| `([a-z0-9-]+)` \|", inv, re.M))
-check("T1 inventory page lists exactly the tool's checks", names == set(snap.CHECKS))
+check("T1 inventory page lists exactly the tool's checks", names == set(snap.CHECKS) | set(snap.EVENT_CHECKS))
 check("T1b inventory has 'every Claude block' card rule", "every Claude block" in inv)
+
+# 1c. page-errors (#848): fake page, fake events
+class Ev:
+    def __init__(s, **k): s.__dict__.update(k)
+class FakePage:
+    def __init__(s): s.h = {}
+    def on(s, n, f): s.h[n] = f
+fp = FakePage()
+errs = snap.watch_page(fp)
+fp.h["pageerror"](Exception("boom"))
+fp.h["console"](Ev(type="log", text="fine"))
+fp.h["console"](Ev(type="error", text="bad thing"))
+fp.h["response"](Ev(status=200, url="http://x/ok", request=Ev(method="GET")))
+fp.h["response"](Ev(status=500, url="http://x/api?t=1", request=Ev(method="GET")))
+fp.h["response"](Ev(status=404, url="http://x/gone", request=Ev(method="GET")))
+fp.h["response"](Ev(status=403, url="http://x/post", request=Ev(method="POST")))
+fp.h["requestfailed"](Ev(method="POST", url="http://x/aborted"))
+fp.h["requestfailed"](Ev(method="GET", url="http://x/dead?a=b"))
+fp.h["requestfailed"](Ev(method="GET", url="http://x/dead?a=c"))
+check("T1c page-errors: errors kept, noise and aborted POSTs not",
+      errs == ["script error: boom", "console error: bad thing",
+               "HTTP 500: http://x/api", "HTTP 404: http://x/gone", "request failed: http://x/dead"])
+fp2 = FakePage(); e2 = snap.watch_page(fp2)
+for i in range(30): fp2.h["pageerror"](Exception("e%d" % i))
+check("T1d page-errors: capped", len(e2) == snap.MAX_ERRS)
 
 # 2. due rule
 now = 1_000_000
