@@ -24,6 +24,10 @@ at the first slot after its last run, so 15m checks spread over the
 next call instead of waiting a whole period. Never run before: wait
 for the slot (no burst on install).
 
+Retry (#1025): a check whose status is fail is also due 60 min after
+its last run (its period if shorter) until it passes, so a fix clears
+the alert within the hour, not at the next 24 h slot.
+
 Each check: timeout (its TIMEOUT= token, else HEALTH_TIMEOUT, else
 20 s; the whole process group is killed), one run at a time (lock file; an overlapping run
 is skipped and says so). State (HEALTH_STATE, default
@@ -85,12 +89,16 @@ CHECK-YYYYMMDD-HHMM (UTC), saved in health.json under the check
 rca-missing fails when an id is over 24 h old with no wiki/rca page
 carrying the line "Auto-fix: ID".
 
-Usage: run-health-checks.py          run what is due now
-       run-health-checks.py --list   each check, period and slot
+Usage: run-health-checks.py             run what is due now
+       run-health-checks.py --list      each check, period and slot
+       run-health-checks.py --run NAME  run NAME now (same lock: waits
+                                        for a timer pass); only its
+                                        entry in health.json changes
 Env for tests: HEALTH_NOW (epoch seconds), HEALTH_CONF,
 HEALTH_SYSTEMCTL, HEALTH_QUEUE_CMD, HEALTH_UNITS_DIR, HEALTH_RECHECK, SHIP_PROC_ROOT,
 HEALTH_FIND_CMD, HEALTH_ADD_TIMEOUT (#865).
-Exit: 0 ok, 2 manifest errors (the valid lines still ran).
+Exit: 0 ok, 2 manifest errors (the valid lines still ran) or an
+unknown --run NAME. --run NAME: 0 passed, 1 failed.
 """
 import fcntl, json, os, re, shlex, signal, subprocess, sys, time, zlib
 # #434: own speaker tag; board add writes it as the body prefix
@@ -242,9 +250,16 @@ def next_slot(c, after):
     return after + 1 + (c["slot"] - (after + 1)) % c["period"]
 
 
-def due(c, now_min, last_min):
+RETRY_MIN = 60  # a failed check is re-run this often (#1025)
+
+
+def due(c, now_min, last_min, failed=False):
+    """#1025: a failed check is also due RETRY_MIN after its last run
+    (capped at its own period), so a fix clears it within the hour."""
     if last_min is None:
         return now_min % c["period"] == c["slot"]
+    if failed and now_min - last_min >= min(RETRY_MIN, c["period"]):
+        return True
     return next_slot(c, last_min) <= now_min
 
 
@@ -650,6 +665,41 @@ def verify_card(c, st):
               file=sys.stderr)
 
 
+def run_check(c, st, path, state, now, now_min):
+    """Run check c now and update its entry st: repair, card, verify.
+    Used by the timer pass and by --run NAME (#1025). True = passed."""
+    ok, text = run(c["argv"], check_timeout(c))
+    was = st.get("status")
+    st.update(last_min=now_min, status="ok" if ok else "fail", text=text)
+    print(f"{c['name']}: {'ok' if ok else 'FAIL'}: {text}")
+    note = ""
+    if not ok and c["fix"] != "-":
+        # Save first: if the state cannot be written, the hourly
+        # cap would silently reset, so no repair (#224 plan).
+        save(path, state)
+        fixed, note = repair(c, st, now)
+        print(f"{c['name']}: {note}")
+        fid = st.pop("new_fix", None)
+        save(path, state)
+        if fid:
+            queue_rca(c, fid, fixed, note)
+        if fixed:
+            open_card(c, text, note, fixed=True)
+            ok = True
+            st.update(status="ok", text=note)
+        else:
+            text = st["text"]
+    st["note"] = note
+    if ok:
+        if was == "fail":
+            print(f"{c['name']}: recovered")
+        st["carded"] = False
+        verify_card(c, st)
+    elif c["on_fail"] == "card" and not st.get("carded"):
+        st["carded"] = open_p1(c, st, text, note)
+    return ok
+
+
 def main(argv):
     env = os.environ.get
     conf = env("HEALTH_CONF") or os.path.join(HERE, "checks.conf")
@@ -662,8 +712,14 @@ def main(argv):
                   f"  {c['on_fail']}  fix {c['fix']}"
                   f"  timeout {check_timeout(c):g} s")
         return 2 if errors else 0
-    if argv[1:]:
-        print(__doc__.split("\n\n")[-2], file=sys.stderr)
+    one = []
+    if len(argv) == 3 and argv[1] == "--run":
+        one = [c for c in checks if c["name"] == argv[2]]
+        if not one:
+            print(f"unknown check: {argv[2]} (see --list)", file=sys.stderr)
+            return 2
+    elif argv[1:]:
+        print(__doc__.split("\n\n")[-1].strip(), file=sys.stderr)
         return 2
     path = env("HEALTH_STATE") or os.path.expanduser(
         "~/.local/state/claude-setup/health.json")
@@ -672,52 +728,35 @@ def main(argv):
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
-        print("previous run still going: skipped this minute")
-        return 0
+        if not one:
+            print("previous run still going: skipped this minute")
+            return 0
+        # --run is by hand: wait for the timer pass, then run (#1025)
+        print("a timer run is going: waiting for it", file=sys.stderr)
+        fcntl.flock(lock, fcntl.LOCK_EX)
     try:
         state = json.load(open(path))
     except (OSError, ValueError):
         state = {}
     now = float(env("HEALTH_NOW") or time.time())
     now_min = int(now // 60)
+    if one:
+        # #1025: only this check's entry changes; no cleanup of removed
+        # checks and no heartbeat stamp (this is not a timer pass).
+        c = one[0]
+        ok = run_check(c, state.setdefault(c["name"], {}), path, state, now, now_min)
+        save(path, state)
+        return 0 if ok else 1
     for c in checks:
         st = state.setdefault(c["name"], {})
-        if not due(c, now_min, st.get("last_min")):
+        if not due(c, now_min, st.get("last_min"), st.get("status") == "fail"):
             # A card that failed to open is retried every run.
             if st.get("status") == "fail" and c["on_fail"] == "card" and not st.get("carded"):
                 st["carded"] = open_p1(c, st, st.get("text", ""), st.get("note", ""))
             elif st.get("status") == "ok":
                 verify_card(c, st)  # a failed move is retried
             continue
-        ok, text = run(c["argv"], check_timeout(c))
-        was = st.get("status")
-        st.update(last_min=now_min, status="ok" if ok else "fail", text=text)
-        print(f"{c['name']}: {'ok' if ok else 'FAIL'}: {text}")
-        note = ""
-        if not ok and c["fix"] != "-":
-            # Save first: if the state cannot be written, the hourly
-            # cap would silently reset, so no repair (#224 plan).
-            save(path, state)
-            fixed, note = repair(c, st, now)
-            print(f"{c['name']}: {note}")
-            fid = st.pop("new_fix", None)
-            save(path, state)
-            if fid:
-                queue_rca(c, fid, fixed, note)
-            if fixed:
-                open_card(c, text, note, fixed=True)
-                ok = True
-                st.update(status="ok", text=note)
-            else:
-                text = st["text"]
-        st["note"] = note
-        if ok:
-            if was == "fail":
-                print(f"{c['name']}: recovered")
-            st["carded"] = False
-            verify_card(c, st)
-        elif c["on_fail"] == "card" and not st.get("carded"):
-            st["carded"] = open_p1(c, st, text, note)
+        run_check(c, st, path, state, now, now_min)
     # Drop state of checks removed from the manifest.
     for name in set(state) - {c["name"] for c in checks}:
         del state[name]

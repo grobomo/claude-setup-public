@@ -772,6 +772,43 @@ os.remove(t + "/findrc"); trun(331, card="/card2 Queued")
 check("29h lookup back: the retry adds one card",
       cardn() == 1 and json.load(open(STATE))["tw"].get("card_n") == "77", lines(cards))
 
+# 30 #1025: a failed check is re-run hourly (cap: its period), not only
+#   in its slot; --run NAME runs one check now.
+for f in ("found", "findrc", "cardfail"):
+    if os.path.exists(t + "/" + f): os.remove(t + "/" + f)
+if os.path.exists(STATE): os.remove(STATE)
+conf("flaky 24h card - flaky.sh\nokay 24h log - okay.sh\n")
+sd = slot("flaky", 1440); b = 1440 * 100 + sd
+open(t + "/res", "w").write("bad"); run(b)
+rc, out = run(b + 59)
+check("30a failed 24h check: not re-run after 59 min", "flaky:" not in out, out)
+open(t + "/res", "w").write("ok")
+rc, out = run(b + 60)
+st = json.load(open(STATE))["flaky"]
+check("30b failed 24h check: re-run after 60 min, fix clears it",
+      "flaky: ok" in out and "recovered" in out and st["status"] == "ok", out)
+rc, out = run(b + 120)
+check("30c passing 24h check: no hourly re-run", "flaky:" not in out, out)
+# 30d --run NAME: only that entry changes, result printed, rc 0/1
+st0 = {"okay": {"status": "ok", "last_min": 5, "text": "old"},
+       "flaky": {"status": "fail", "last_min": 5, "text": "x", "carded": True},
+       "gone": {"status": "ok"}}
+json.dump(st0, open(STATE, "w"))
+open(t + "/res", "w").write("bad")
+rc, out = run(b + 200, "--run", "flaky")
+st = json.load(open(STATE))
+check("30d --run NAME: runs it now, prints, rc 1 on fail, only its entry changes",
+      rc == 1 and "flaky: FAIL: flaky says bad" in out and st["okay"] == st0["okay"]
+      and st["gone"] == st0["gone"] and st["flaky"]["last_min"] == b + 200, (rc, out, st))
+open(t + "/res", "w").write("ok")
+rc, out = run(b + 201, "--run", "flaky")
+check("30e --run NAME passing: rc 0, status ok", rc == 0
+      and json.load(open(STATE))["flaky"]["status"] == "ok", (rc, out))
+rc, out = run(b + 202, "--run", "nosuch")
+check("30f --run unknown NAME: exit 2, says so, state untouched",
+      rc == 2 and "unknown check: nosuch" in out
+      and json.load(open(STATE))["flaky"]["last_min"] == b + 201, (rc, out))
+
 print("---"); print("failed", fails)
 sys.exit(1 if fails else 0)
 PY
