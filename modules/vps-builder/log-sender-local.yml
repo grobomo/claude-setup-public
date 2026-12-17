@@ -1,0 +1,34 @@
+# Make THIS host a log sender with a cert signed elsewhere (#68).
+# For a host CI cannot ssh to. Run it through install-log-sender-local.sh
+# (it checks the inputs), as root (a gsu run). Extra vars (all required):
+#   log_key_in, log_cert_in   files the user made / downloaded
+#   vps_log_name, vps_log_server, vps_log_server_name
+- name: This host sends its logs over TLS (pre-signed cert)
+  hosts: localhost
+  connection: local
+  become: true
+  vars:
+    vps_log_ca_cert_src: "{{ playbook_dir }}/files/fleet-log-ca.crt"
+    vps_log_presigned_cert: "{{ vps_log_cert }}"
+  pre_tasks:
+    - name: Key directory
+      ansible.builtin.file:
+        path: "{{ vps_log_key | dirname }}"
+        state: directory
+        mode: "0700"
+    - name: Host key in place (root only)
+      ansible.builtin.copy:
+        src: "{{ log_key_in }}"
+        dest: "{{ vps_log_key }}"
+        remote_src: true
+        mode: "0600"
+        owner: root
+        group: root
+    - name: Host cert in place
+      ansible.builtin.copy:
+        src: "{{ log_cert_in }}"
+        dest: "{{ vps_log_cert }}"
+        remote_src: true
+        mode: "0644"
+  roles:
+    - { role: vps_log_sender, tags: [log_forward, logging] }

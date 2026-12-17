@@ -81,6 +81,10 @@ Three roles; rsyslog over TLS (port 6514), set up with the
   `make-log-request.sh NAME KEY_FILE` on the host, paste its
   one line into the `sign-log-cert` workflow (approval needed),
   and take the cert from the run (log or artifact).
+- A host CI cannot ssh to (this server): after the signing run,
+  `install-log-sender-local.sh [--check] NAME KEY CERT SERVER
+  SERVER_NAME` (as root) puts key + cert in place and runs
+  `vps_log_sender` locally with the pre-signed cert.
 - `vps_log_receiver`: the log host. Accepts only certs from the
   fleet CA whose name is in `vps_log_permitted_clients`
   (x509/name). Firewall: only `vps_log_sender_addrs` may connect.
