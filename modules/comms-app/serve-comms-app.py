@@ -168,11 +168,11 @@ SKETCH_REPO = os.environ.get("SKETCH_REPO", "")
 # per waiting run that opens its GitHub page ("Review deployments").
 APPROVE_REPOS = [r for r in os.environ.get("APPROVE_REPOS", "").split(",")
                  if re.fullmatch(r"[\w.-]+/[\w.-]+", r)]
-# #402: private repo whose OPEN issues are alerts (SSH login etc.);
-# name from untracked config (comms-app.env). Unset = empty list.
-ALERTS_REPO = os.environ.get("ALERTS_REPO", "")
-if not re.fullmatch(r"[\w.-]+/[\w.-]+", ALERTS_REPO):
-    ALERTS_REPO = ""
+# #1047: alerts are COMMENTS on fixed issues (SSH/VPN login alerts),
+# not new issues. ALERTS_ISSUES=OWNER/REPO#N,OWNER/REPO#N from untracked
+# config (comms-app.env). Unset = empty list. (#402 had ALERTS_REPO.)
+ALERTS_ISSUES = [t for t in os.environ.get("ALERTS_ISSUES", "").split(",")
+                 if re.fullmatch(r"[\w.-]+/[\w.-]+#\d+", t)]
 SECRETARY = os.environ.get("SECRETARY", os.path.expanduser("~/claude-setup/tools/secretary"))
 # GitHub's contents API returns the base64 "content" only for files up
 # to 1 MB (docs.github.com/en/rest/repos/contents), so Claude can fetch it.
@@ -3406,39 +3406,57 @@ def closed_issues(fresh=False):
 ALERTS_CACHE = {}
 
 
+def alert_comments(target):
+    """Newest comments (up to 50) of one REPO#N: GitHub lists comments
+    oldest first with no sort option, so read the last page (and the one
+    before it when the last is short)."""
+    repo, n = target.split("#")
+    meta = gh(f"repos/{repo}/issues/{n}") or {}
+    pages = max(1, -(-int(meta.get("comments") or 0) // 50))
+    got = []
+    for pg in (pages, pages - 1):
+        if pg < 1 or len(got) >= 50:
+            break
+        got += gh(f"repos/{repo}/issues/{n}/comments?per_page=50&page={pg}") or []
+    return [{"target": target, "body": str(c.get("body") or ""),
+             "url": c.get("html_url") or "", "at": str(c.get("created_at") or "")}
+            for c in got]
+
+
 def alerts():
-    """#402: open issues of ALERTS_REPO, newest first: [{n, title, url,
-    at}]. Read-only. state=open is asked of GitHub; a closed issue or
-    a PR is dropped here too. Kept LIST_TTL s like the issue list."""
-    if not ALERTS_REPO:
+    """#1047: newest comments of the ALERTS_ISSUES targets, newest
+    first, up to 50: [{target, body, url, at}]. Read-only. Kept
+    LIST_TTL s like the issue list."""
+    if not ALERTS_ISSUES:
         return []
     c = ALERTS_CACHE.copy()
     if c and time.time() - c["t"] <= LIST_TTL:
         return c["out"]
-    d = gh(f"repos/{ALERTS_REPO}/issues?state=open&sort=created"
-           "&direction=desc&per_page=50") or []
-    out = [{"n": i["number"], "title": str(i.get("title") or ""),
-            "url": i.get("html_url") or "", "at": str(i.get("created_at") or "")}
-           for i in d if i.get("state", "open") == "open" and "pull_request" not in i]
+    out = []
+    for t in ALERTS_ISSUES:
+        out += alert_comments(t)
     out.sort(key=lambda a: a["at"], reverse=True)
+    out = out[:50]
     ALERTS_CACHE.update(t=time.time(), out=out)
     return out
 
 
 def alerts_page():
-    """#402: server-rendered list, no script. Each row opens the issue
-    on GitHub (https://github.com/ links only)."""
+    """#1047: server-rendered list, no script. Each row shows the first
+    line of the comment and opens it on GitHub (https://github.com/
+    links only)."""
     try:
         items, err = alerts(), ""
     except RuntimeError as e:
         items, err = [], "Could not read alerts: " + str(e)
     rows = "".join(
-        '<li><a href="{}">{}</a> <small>{}</small></li>'.format(
+        '<li><a href="{}">{}</a> <small>{} {}</small></li>'.format(
             html.escape(a["url"], quote=True) if a["url"].startswith("https://github.com/") else "#",
-            html.escape(a["title"]), html.escape(a["at"][:16].replace("T", " ")))
+            html.escape((a["body"].strip().split("\n") or [""])[0][:200] or "(empty)"),
+            html.escape(a["at"][:16].replace("T", " ")), html.escape(a["target"]))
         for a in items)
     note = html.escape(err) if err else "" if items else (
-        "No open alerts." if ALERTS_REPO else "Alerts repo not set (ALERTS_REPO).")
+        "No alerts yet." if ALERTS_ISSUES else "Alerts not set (ALERTS_ISSUES).")
     return ALERTS_PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN), rows=rows, note=note)
 
 
@@ -5266,7 +5284,7 @@ ALERTS_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Alerts</title><link rel="stylesheet" href="app.css"></head>
 <body data-token="{token}" class="dark stats"><h1>Alerts</h1><a href="./">&lt; todos</a>
-<p>Open alert issues, newest first. Tap one to open it on GitHub.</p>
+<p>Latest login alerts, newest first. Tap one to open it on GitHub.</p>
 <ul id="alerts">{rows}</ul><p id="anote">{note}</p>
 <script src="help.js"></script></body></html>"""
 ACTIVITY_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
