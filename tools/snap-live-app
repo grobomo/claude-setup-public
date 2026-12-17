@@ -167,7 +167,7 @@ def watch_page(page):
     console errors, GET responses of 400 or more, GET requests that
     died. Returns the list that fills up; call before page.goto.
     Non-GET requests are aborted on purpose (read-only viewer) and
-    are not failures."""
+    are not failures, nor is the console line Chromium logs for them."""
     errs = []
 
     def add(msg):
@@ -179,7 +179,11 @@ def watch_page(page):
         return url.split("?")[0]
 
     page.on("pageerror", lambda e: add("script error: " + str(e)))
+    # "Failed to load resource" is Chromium's echo of a failed request,
+    # also of our own aborted POSTs (#931). It has no URL; the response
+    # and requestfailed handlers below report real GET failures.
     page.on("console", lambda m: m.type == "error"
+            and not m.text.startswith("Failed to load resource")
             and add("console error: " + m.text))
     page.on("response", lambda r: r.request.method == "GET" and r.status >= 400
             and add("HTTP %d: %s" % (r.status, bare(r.url))))
