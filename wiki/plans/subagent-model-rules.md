@@ -24,6 +24,13 @@ Explore is not used: on this account it runs on Opus. The new `scan-files` agent
 3. Check: `tools/report-subagent-models` tallies agent type x model from the `.meta.json` files for the last day, per worker. It flags any subagent on Opus and any agent type whose model is not the one in the list. It runs in the existing claude-usage-report timer (no new timer); flags go into the daily usage report.
 4. Tests: fixtures with good and bad meta files; mutation check (drop the Opus flag -> a test fails). Unknown meta format -> loud error, not a silent zero.
 
+## Phases (each one worker-ok card, in this order)
+
+1. Module `modules/claude/subagent-models/`: `scan-files` agent, settings snippet, install script (built: #246).
+2. Rules text in the worker CLAUDE.md template: the short task-to-model list from "Rules", placed where the worker account setup (`setup-worker-account`) installs it, plus a test that the installed file has the list. Today it is only in the module README.
+3. Check `tools/report-subagent-models` and the daily usage report line (built: #246).
+4. Tests with good and bad meta fixtures and the Opus-flag mutation (built: #246).
+
 ## Not chosen
 - A PreToolUse hook that blocks Agent calls asking for Opus: it sees only the requested model, not the one that ran, and it adds a hook to every call. The report catches both cases, at no per-call cost.
 - `_FORCE=1`: would also force Sonnet onto web-fetch (now Haiku) and block per-call Haiku.

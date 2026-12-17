@@ -46,6 +46,15 @@ ssh tunnel ... keep our system simple and self reliant".
 2. Delivery per the user's choice (vet the software first).
 3. Rebuild on every wiki change (tools/ship hook or a timer).
 
+## Phases (each one worker-ok card, in this order)
+
+1. Renderer and tests (built: #69).
+2. Option C, GitHub Pages workflow, noindex (built: #69).
+3. Topic pages: a map file (lesson/decision number -> topics), a script that builds `wiki/topics/TOPIC.md`, and a CI-style check that fails when a new lesson or decision has no topic. Records stay unchanged.
+4. Nightly wiki review: a script that lists pages changed that day (all pages weekly) and checks facts, clarity and secrets, for a role agent to run.
+
+Not in this list (deploy, the user or a decision): the private copy of the site over WireGuard or an SSH tunnel, moving pages about open gaps to the private repo, and the timer install.
+
 ## Decided 2026-12-08 (user, #69): try all three
 Order: C (GitHub Pages, no server change), then B (iSH tunnel: the
 user tests on the phone), then A (WireGuard: vet the app first).

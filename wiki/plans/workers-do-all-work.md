@@ -54,6 +54,19 @@ Each step is one worker card (label worker-ok) with one command whose output pro
 8. G6, direct talk: a worker asks the user on the issue with an ask marker. The secretary routes the answer to the worker the router assigned to that card (the router's card-to-worker map, never a tag in the comment text). Test: a spoofed tag does not reroute it. FLAGs stay for "stuck, need L4".
 9. Acceptance and switch: one card runs Queued -> live, including a gsu run, with no L4 step. Then the router stops giving cards to L4. Kill-switch: `ROUTE_L4=1` in board.env puts L4 back on cards if the workers fail.
 
+## Phases (each one worker-ok card, in this order)
+
+1. Identity (built: #276).
+2. Protected paths, CODEOWNERS (built: #275).
+3. Self-merge (built: #275).
+4. Retire tools/ship and the deploy-main timer (built: #275).
+5. gsu per worker, code and tests (built: #292).
+6. Deny list as a routing hint (built: #290, #408).
+7. Changelog repo (built: #294).
+8. Direct talk: a worker asks the user on its card with an ask marker; the secretary routes the answer by the router's card-to-worker map, never by a tag in the comment text. Test: a spoofed tag does not reroute it.
+
+Not in this list (the user or gsu): 5c, the gsu install plan the user taps, and step 9 (acceptance and the switch), which needs a gsu run.
+
 ## Stays with L4 (review finding 6)
 
 No worker equivalent yet, so these keep running as claude and L4 owns them: the secretary, github-review, QA watch, claude-work and claude-wake timers, health checks, backups (private wiki), tools/stop-all-claude, adding accounts claude5+ (more-workers.md). Each one can move to a worker card later, one at a time, only where it is safe.

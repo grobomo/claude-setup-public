@@ -49,6 +49,15 @@ Leaning: 2, if the needs stay small (log, remind, summarize). 1 if a full contac
 4. Notes: typed and dictated.
 5. Over 50 friends: search plus the "Today" list.
 
+## Phases (each one worker-ok card, in this order)
+
+1. Core logic: `modules/social-secretary/friends.py` + tests (built: #176).
+2. Phone page and login: a small page over friends.py (Today list, search, add note, typed or dictated) behind the login gate pattern of the todo app. Tests: no login = 401 on every route; Today list; search over 50 friends.
+3. Daily timer: unit files and a script that builds the Today list and posts it on the page only (no push messages, answer 2). Tests on the script and a lint of the unit files.
+4. Claude summary call: one `claude -p --model haiku --tools ""` call per friend from the one-file summary input, cached, with a daily budget (the Updates feed pattern, #233). Tests: cache hit makes no call; budget stop.
+
+Not in this list (the user or a gsu window): creating the new user or container, the private repo, installing the timer, adding the test to the CI workflow file.
+
 ## Build status
 - Part 1 done: `modules/social-secretary/friends.py` + tests (file format, due list, dates, search, add note + commit, one-file summary input).
 - CI: the test runs locally via tools/local-tests.conf. Adding it to .github/workflows/test-modules.yml (path + one run step) needs the workflow token scope; a human does that.
