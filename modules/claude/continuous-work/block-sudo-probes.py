@@ -47,12 +47,13 @@ SUDO_CMD = re.compile(
 AS_CLAUDE2 = re.compile(
     r"(?:^|\s)(?:-[A-Za-z]*u\s*|--user(?:=|\s+))claude[2-9](?![\w.-])")
 
-# -u $w, -u ${w}, --user=$w: a shell variable may hold a worker name.
+# -u $w, -u ${w}, --user=$w, -u claude$n: a shell variable anywhere in
+# the user token may hold a worker name.
 # shell_text blanks "..." so -u "$w" shows as -u " (quote, then end of
 # line): treat any double-quoted user value like a variable (-u "x" is
 # rare, and the quotes could hide a worker name too).
 VAR_USER = re.compile(
-    r"(?:^|\s)(?:-[A-Za-z]*u\s*|--user(?:=|\s+))(?:\$|\"$)")
+    r"(?:^|\s)(?:-[A-Za-z]*u\s*|--user(?:=|\s+))(?:[^\s\"]*\$|\"$)")
 
 MSG2 = ("BLOCKED: bare sudo -u to a worker. Run it as "
         "tools/as-worker USER STEP CMD... so the step is logged and "
