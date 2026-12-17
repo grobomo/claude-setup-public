@@ -14,7 +14,8 @@ numbers. It allows ONE more start only if all hold:
   4. PSI memory "full" avg60 < psi_max and swap-in RATE (pages per
      minute, #941) < swapin_max; the rate is the pswpin delta divided
      by the minutes since the last sample (at least 1), so a long gap
-     between ticks does not inflate it
+     between ticks does not inflate it. The swap-in rule holds only
+     if PSI "some" avg60 >= swapin_psi_min too (#945)
   5. MemAvailable - reserve - ramp-up charge >= estimate; each worker
      younger than YOUNG_S is charged (estimate - its RSS), because it
      has not grown to its peak yet
@@ -45,6 +46,10 @@ RESERVE_MB = 300    # kept free for the OS and the manager
 ESTIMATE_MB = 450   # per worker: slice MemoryHigh (more-workers.md)
 PSI_MAX = 10.0      # full avg60, percent; the health check alerts at 25
 SWAPIN_MAX = 200    # pswpin pages per minute (#941: was per tick)
+# #945: swap-in alone is not pressure (median 1541/min, 226 of 250 trips
+# had 1 GB+ free). It holds only with a PSI "some" avg60 stall at least
+# this many percent; systemd-oomd also acts on PSI (man systemd-oomd.service).
+SWAPIN_PSI_MIN = 1.0
 SETTLE_S = 180      # between two starts
 YOUNG_S = 180       # a worker this young is still growing
 OOM_HOLD_S = 1800   # running-1 for this long after an OOM
@@ -107,8 +112,11 @@ def admit(meminfo, psi, oom_deltas, workers, now, cfg):
     if psi["full_avg60"] >= g("psi_max", PSI_MAX):
         return False, f"psi full avg60 {psi['full_avg60']:g} >= {g('psi_max', PSI_MAX):g}"
     swin = psi.get("pswpin_per_min", psi["pswpin_delta"])
-    if swin >= g("swapin_max", SWAPIN_MAX):
-        return False, f"swap-in {swin} pages/min >= {g('swapin_max', SWAPIN_MAX)}"
+    # #945: a missing "some" number counts as a stall (the old, safe rule)
+    some = psi.get("some_avg60", float("inf"))
+    if swin >= g("swapin_max", SWAPIN_MAX) and some >= g("swapin_psi_min", SWAPIN_PSI_MIN):
+        return False, (f"swap-in {swin} pages/min >= {g('swapin_max', SWAPIN_MAX)}"
+                       f" with psi some avg60 {some:g} >= {g('swapin_psi_min', SWAPIN_PSI_MIN):g}")
     est = max(g("estimate_mb", ESTIMATE_MB), g("p95_mb") or 0)
     if g("worker_max_mb"):  # #702: a worker cannot use more than its MemoryMax
         est = min(est, g("worker_max_mb"))
@@ -181,7 +189,8 @@ def gather(state, warn, root=None, now=None):
     v2 = os.path.exists(os.path.join(root, "cgroup.controllers"))
     ps = None
     if "psi" in rec and "pswpin_delta" in rec and v2:
-        ps = {"full_avg60": rec["psi"]["full"]["avg60"], "pswpin_delta": rec["pswpin_delta"],
+        ps = {"full_avg60": rec["psi"]["full"]["avg60"],
+              "some_avg60": rec["psi"].get("some", {}).get("avg60", float("inf")), "pswpin_delta": rec["pswpin_delta"],
               "pswpin_per_min": swapin_rate(rec["pswpin_delta"], state.get("swapin_at"), now)}
     deltas = {n: s.get("oom_kill", 0) + s.get("oom_group_kill", 0)
               for n, s in rec.get("slices", {}).items()}

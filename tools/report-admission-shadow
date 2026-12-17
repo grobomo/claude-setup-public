@@ -93,21 +93,28 @@ def parse_hold(reason):
     return short(r), None, None
 
 
+def swapin_some(reason):
+    """PSI some avg60 logged with a swap-in hold (#945), else None
+    (rows from before #945 logged no stall number). Pure."""
+    m = re.search(r"psi some avg60 ([\d.]+)", reason or "")
+    return float(m.group(1)) if m else None
+
+
 def parse_what_if(text):
     """'settle=60,psi_max=15' -> {"settle": 60.0, "psi_max": 15.0}.
-    Keys: settle (s), psi_max, swapin_max, reserve (MB), estimate (MB)."""
+    Keys: settle (s), psi_max, swapin_max, swapin_psi_min, reserve (MB), estimate (MB)."""
     out = {}
     for part in (text or "").split(","):
         if not part.strip():
             continue
         k, _, v = part.partition("=")
-        if k.strip() not in ("settle", "psi_max", "swapin_max", "reserve", "estimate"):
+        if k.strip() not in ("settle", "psi_max", "swapin_max", "swapin_psi_min", "reserve", "estimate"):
             raise ValueError(f"unknown rule {k.strip()!r}")
         out[k.strip()] = float(v)
     return out
 
 
-def still_held(reason, wi):
+def still_held(reason, wi, some=None):
     """Would the rule that held this start still hold it under the
     what-if numbers? A rule with no logged number stays held. The later
     rules were never evaluated (first failure is logged), so a start
@@ -121,10 +128,22 @@ def still_held(reason, wi):
     if rule == "psi":
         return val >= wi.get("psi_max", lim)
     if rule == "swapin":
-        return val >= wi.get("swapin_max", lim)
+        # #945: a row with no logged stall number (older log) stays held
+        some = swapin_some(reason) if swapin_some(reason) is not None else some
+        return (val >= wi.get("swapin_max", lim)
+                and (some is None or some >= wi.get("swapin_psi_min", some)))
     # ram: free = avail - reserve - charge; a new reserve shifts it
     free = val + RESERVE_MB - wi.get("reserve", RESERVE_MB)
     return free < wi.get("estimate", lim)
+
+
+def some_before(mem, t):
+    """PSI some avg60 of the newest memory row at or before t (same
+    lookback as avail_before), else None. For holds logged before #945."""
+    before = [r for r in mem if r["time"] <= t]
+    if before and t - before[-1]["time"] <= MEM_LOOKBACK_S:
+        return before[-1].get("psi", {}).get("some", {}).get("avg60")
+    return None
 
 
 def by_reason(blocked, free):
@@ -159,7 +178,8 @@ def analyse(shadow, oom, mem=()):
         "reasons": collections.Counter(short(r.get("reason")) for r in holds),
         "failsafe": sum(1 for r in shadow if str(r.get("reason", "")).startswith("failsafe")),
         "starts": len(starts), "blocked": blocked,
-        "blocked_free": [avail_before(mem, r["time"]) for r in blocked], "ooms": ooms,
+        "blocked_free": [avail_before(mem, r["time"]) for r in blocked],
+        "blocked_some": [some_before(mem, r["time"]) for r in blocked], "ooms": ooms,
     }
 
 
@@ -193,7 +213,12 @@ def render_by_reason(a, wi=None):
         out.append(f"  {rule[:14]:14s}{n:3d}{'?' if lo is None else lo:>6}"
                    f"{'?' if med is None else med:>6}")
     if wi is not None:
-        keep = sum(1 for r in a["blocked"] if still_held(r.get("reason"), wi))
+        kept = [r for r, sm in zip(a["blocked"], a["blocked_some"])
+                if still_held(r.get("reason"), wi, sm)]
+        keep = len(kept)
+        after = collections.Counter(parse_hold(r.get("reason"))[0] for r in kept)
+        out += ["", "Held after what-if"]
+        out += [f"  {k[:14]:14s}{n:3d}" for k, n in after.most_common()]
         out += ["", "What-if"] + [f"  {k}={v:g}" for k, v in sorted(wi.items())]
         out += [f"  held {keep}/{a['starts']} starts",
                 f"  (at least; {len(a['blocked']) - keep} freed",
@@ -228,7 +253,7 @@ def main(argv=None):
     ap.add_argument("--by-reason", action="store_true",
                     help="table of held starts per rule with free MB")
     ap.add_argument("--what-if", default=None, metavar="RULE=N,...",
-                    help="replay holds with other numbers: settle, psi_max, swapin_max, reserve, estimate")
+                    help="replay holds with other numbers: settle, psi_max, swapin_max, swapin_psi_min, reserve, estimate")
     ap.add_argument("--now", type=float, default=None, help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
     if args.hours <= 0:

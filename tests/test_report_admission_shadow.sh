@@ -122,5 +122,27 @@ out=$(run --what-if settle=60,psi_max=15,estimate=90); has W7 "$out" "held 2/5 s
 [[ -z $(printf '%s\n' "$out" | awk 'length>38') ]] && ok W8 || no "W8: line too wide"
 out=$(run --what-if bogus=1 2>&1); has W9 "$out" "unknown rule"
 
+# #945: swap-in holds with and without a logged PSI some number.
+# 3 swap-in holds: logged some 3.0, logged some 0.5, old row without
+# a number but a memory row with psi some 2.0 (and one with none -> kept).
+: > "$H"
+t=1999000
+for r in "swap-in 900 pages/min >= 200 with psi some avg60 3 >= 1" \
+         "swap-in 900 pages/min >= 200 with psi some avg60 0.5 >= 0.4" \
+         "swap-in 900 pages/min >= 200" \
+         "swap-in 900 pages/min >= 200"; do
+  mem $((t-5)) 1660
+  [ $t -eq 1999080 ] && \
+    printf '{"kind":"memory-pressure","time":%s,"avail_mb":1600,"psi":{"some":{"avg60":2.0}}}\n' $((t-4)) >> "$H"
+  row $t false 0 "$r"; row $((t+10)) true 1 "ok"; t=$((t+20))
+  row $t true 0 "ok"; t=$((t+20))
+done
+out=$(run --by-reason)
+has P1 "$out" "swapin"
+out=$(run --what-if swapin_psi_min=1); has P2 "$out" "held 3/4 starts"
+out=$(run --what-if swapin_psi_min=5); has P3 "$out" "held 1/4 starts"
+has P4 "$out" "Held after what-if"
+[[ -z $(printf '%s\n' "$out" | awk 'length>38') ]] && ok P5 || no "P5: line too wide"
+
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

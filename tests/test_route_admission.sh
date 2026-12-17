@@ -54,7 +54,7 @@ chk("A9 PSI at the threshold holds (must be below)", not a and "psi" in why, why
 a, why = ra.admit(MI, {"full_avg60": 9.9, "pswpin_delta": 0}, {}, [old()], NOW, cfg())
 chk("A10 PSI just below allows", a, why)
 a, why = ra.admit(MI, {"full_avg60": 0, "pswpin_delta": 200}, {}, [old()], NOW, cfg())
-chk("A11 swap-in at the limit holds", not a and "swap" in why, why)
+chk("A11 swap-in at the limit, no PSI number: holds (safe)", not a and "swap" in why, why)
 # flapping PSI trace: each tick decides alone, no start while high
 trace = [1, 12, 2, 15, 3, 11, 0.5]
 res = [ra.admit(MI, {"full_avg60": v, "pswpin_delta": 0}, {}, [old()], NOW + i, cfg())[0]
@@ -236,5 +236,22 @@ chk("F6 +2000 pages in 1 min: held, rate in the reason",
     not r["allow"] and "swap-in 2000 pages/min >= 200" in r["reason"], r)
 a, why = ra.admit(MI, {"full_avg60": 0, "pswpin_delta": 900, "pswpin_per_min": 5}, {}, [old()], NOW, cfg())
 chk("F7 admit judges the rate, not the raw delta", a, why)
+# #945: swap-in holds only together with a PSI "some" stall
+def sw(rate, some): return {"full_avg60": 0, "some_avg60": some, "pswpin_delta": 0, "pswpin_per_min": rate}
+a, why = ra.admit(MI, sw(5000, 0), {}, [old()], NOW, cfg())
+chk("G1 swap-in high + PSI some 0: allowed", a, why)
+a, why = ra.admit(MI, sw(5000, 2), {}, [old()], NOW, cfg())
+chk("G2 swap-in high + PSI some 2: held", not a and "swap-in 5000" in why and "some avg60 2" in why, why)
+a, why = ra.admit(MI, sw(5000, 0.99), {}, [old()], NOW, cfg())
+chk("G3 PSI some just below 1.0: allowed", a, why)
+a, why = ra.admit(MI, sw(5000, 1.0), {}, [old()], NOW, cfg())
+chk("G4 PSI some at 1.0: held", not a, why)
+a, why = ra.admit(MI, sw(199, 50), {}, [old()], NOW, cfg())
+chk("G5 swap-in low + PSI high: allowed (full rule alone judges)", a, why)
+a, why = ra.admit(MI, sw(5000, 2), {}, [old()], NOW, cfg(swapin_psi_min=3))
+chk("G6 cfg swapin_psi_min=3: some 2 allowed", a, why)
+fake(swin=1000, full=0.0); ra.shadow_tick(NOW + 9000, [("nobody-x", NOW - 999)], 3, dict(env5, state_path=T + "/s6.json"), cg)
+fake(swin=9000, full=0.0); r = ra.shadow_tick(NOW + 9060, [("nobody-x", NOW - 999)], 3, dict(env5, state_path=T + "/s6.json"), cg)
+chk("G7 gather: real files, some avg60=2 -> held", not r["allow"] and "some avg60 2" in r["reason"], r)
 print(f"passed {P}, failed {F}"); sys.exit(1 if F else 0)
 PY
