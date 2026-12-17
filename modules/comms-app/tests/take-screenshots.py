@@ -118,6 +118,18 @@ def shots(page, mode):
             fail(f"#215 ? not level on {where}: {hb} {cb}")
         if vis and hb["x"] - (cb["x"] + cb["width"]) < 6:
             fail(f"#215 ? overlaps chat on {where}: {hb} {cb}")
+    def no_help_over(where):
+        # #972: a form dialog owns the screen: "?" is hidden or does
+        # not touch the dialog box (the x sits in its top-right).
+        h = page.locator("#help")
+        if not h.is_visible():
+            return
+        hb, bb = h.bounding_box(), page.locator(
+            "#newbox:visible, #setbox:visible").first.bounding_box()
+        if (hb["x"] < bb["x"] + bb["width"] and hb["x"] + hb["width"] > bb["x"]
+                and hb["y"] < bb["y"] + bb["height"]
+                and hb["y"] + hb["height"] > bb["y"]):
+            fail(f"#972 ? over the {where} dialog: {hb} {bb}")
     def chat_by_help(where):
         # #217: the last title icon (chat; + on the chat page) sits
         # just left of "?" on every page: not mid-row (sub-pages
@@ -244,7 +256,7 @@ def shots(page, mode):
     if not page.evaluate("document.getElementById('usage')"
                          ".classList.contains('drop')"):
         fail("reload: status lines did not drop")
-    page.click("#new"); snap("2-new-issue");     # #176: on a short phone screen (browser bars take ~240 px
+    page.click("#new"); no_help_over("New issue"); snap("2-new-issue");     # #176: on a short phone screen (browser bars take ~240 px
     # of 844) Create shows without scrolling.
     page.set_viewport_size({"width": PHONE_W, "height": 600})
     page.wait_for_timeout(200)
@@ -2069,8 +2081,9 @@ def shots(page, mode):
     page.click("#setclose")
     if not page.is_visible("#chattab"):
         fail("#215 setting did not bring the button back")
-    page.click("#help"); page.click("#hset"); page.click("#help", timeout=5000)
-    page.click("#help"); page.click("#setclose")
+    page.click("#help"); page.click("#hset")
+    no_help_over("Settings")  # #972
+    page.click("#setclose")
     for p in ("chat", "sketch", "stats", "schedule", "activity", "live"):
         page.goto(base + "/" + p)
         page.click("#help", timeout=5000)
