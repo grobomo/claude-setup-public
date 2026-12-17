@@ -12,9 +12,12 @@ the parts built so far. Phase 8 (#1050) is the filing and memory step.
 ## Input
 
 ```
-{"findings": [{"key": "ux:PAGE:RULE:ELEMENT", "title": "...", "body": "...",
-               "kind": "rule" | "judgment" | "flow",
-               "fix_file": "one/file.css", "test": "named test"}]}
+{"findings": [{
+  "key": "ux:PAGE:RULE:ELEMENT",
+  "title": "...", "body": "...",
+  "kind": "rule|judgment|flow",
+  "fix_file": "one/file.css",
+  "test": "named test"}]}
 ```
 
 `kind`: `rule` is a rule violation, `flow` a flow that could not run,
