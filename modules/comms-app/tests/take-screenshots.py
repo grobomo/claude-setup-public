@@ -850,15 +850,15 @@ def shots(page, mode):
       '#list li:not([data-w])'].map(q=>{var e=document.querySelector(q),
       c=getComputedStyle(e);return [c.backgroundColor,c.boxShadow,
       e.textContent.slice(0,12)]})""")
-    red, purple, sh = (("rgb(253, 228, 228)", "rgb(238, 228, 251)",
-                        "rgb(183, 28, 28) 3px 3px 0px 0px")
+    red, purple, sh = (("rgb(251, 240, 196)", "rgb(238, 228, 251)",
+                        "rgb(122, 92, 0) 3px 3px 0px 0px")
                        if mode == "light" else
-                       ("rgb(61, 30, 33)", "rgb(46, 35, 66)",
-                        "rgb(217, 83, 79) 3px 3px 0px 0px"))
+                       ("rgb(58, 48, 16)", "rgb(46, 35, 66)",
+                        "rgb(217, 180, 58) 3px 3px 0px 0px"))
     if g[0][0] != red or g[0][1] != sh:
-        fail("#265 claude2 card not red + shadow: %r" % g[0])
+        fail("#265 claude2 card not gold + shadow: %r" % g[0])
     if g[1][0] != red or g[1][1] != sh:
-        fail("#265 claude2 status block not red + shadow: %r" % g[1])
+        fail("#265 claude2 status block not gold + shadow: %r" % g[1])
     if g[2][0] != purple or not g[2][2].startswith("Manager:"):
         fail("#265 manager block not purple/Manager: %r" % g[2])
     if g[3][0] != "rgba(0, 0, 0, 0)" or g[3][1] != "none":

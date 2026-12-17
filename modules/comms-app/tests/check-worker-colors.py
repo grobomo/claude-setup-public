@@ -4,13 +4,13 @@
 Usage: check-worker-colors.py        (reads the CSS from ../serve-comms-app.py, where it lives)
        check-worker-colors.py -      (reads the CSS from stdin, for mutant tests)
 
-Each worker color (--w-red, --w-blue, --w-green, --w-purple, --w-black) is a card
+Each worker color (--w-gold, --w-blue, --w-green, --w-purple, --w-black) is a card
 and status-block background, in light (body{}) and dark (body.dark{}).
 Checks, per color and mode (WCAG 2.2 contrast ratio):
   --fg and --muted text on the background   >= 4.5 (SC 1.4.3)
   the shadow (--w-COLOR-sh) on the page --bg >= 3   (SC 1.4.11)
 and that each worker name maps to its color:
-  claude2 red, claude3 blue, claude4 green, claude (manager) purple,
+  claude2 gold, claude3 blue, claude4 green, claude (manager) purple,
   claude5 black (#647: a chosen color, not a missing style).
 Exit 0 ok, 1 findings (one line each).
 Formula: https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html
@@ -31,12 +31,12 @@ def app_css():
     return m.CSS
 
 
-COLORS = ("red", "blue", "green", "purple", "black",
-          "teal", "orange", "pink", "olive")
-WORKERS = {"claude2": "red", "claude3": "blue", "claude4": "green",
+COLORS = ("gold", "blue", "green", "purple", "black",
+          "teal", "magenta", "lime")
+WORKERS = {"claude2": "gold", "claude3": "blue", "claude4": "green",
            "claude": "purple", "claude5": "black",
-           "claude6": "teal", "claude7": "orange", "claude8": "pink",
-           "claude9": "olive"}  # #940: claude6.. get the next color
+           "claude6": "teal", "claude7": "magenta", "claude8": "lime",
+           "claude9": "teal"}  # #940: claude6.. get the next color
 
 
 def lum(h):
@@ -50,6 +50,22 @@ def lum(h):
 def ratio(a, b):
     hi, lo = sorted((lum(a), lum(b)), reverse=True)
     return (hi + 0.05) / (lo + 0.05)
+
+
+def hue(h):
+    """Hue in degrees (0-360) of #rrggbb, or None for a gray."""
+    r, g, b = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    hi, lo = max(r, g, b), min(r, g, b)
+    if hi - lo < 0.05:
+        return None
+    d = hi - lo
+    x = ((g - b) / d) % 6 if hi == r else (b - r) / d + 2 if hi == g else (r - g) / d + 4
+    return x * 60
+
+
+def hue_gap(a, b):
+    g = abs(a - b) % 360
+    return min(g, 360 - g)
 
 
 def tokens(css, sel):
@@ -81,6 +97,19 @@ def main():
             if r < 3:
                 bad.append("%s %s: shadow %s on page is %.2f < 3"
                            % (mode, c, sh, r))
+    # #969: red means danger only. Every worker/manager color (card
+    # background and edge, both themes) keeps 40 degrees of hue from
+    # the Stop all red (--stop) and the danger reds.
+    for mode, t in (("light", light), ("dark", dark)):
+        reds = [t[k] for k in ("--stop", "--danger", "--danger-fg") if k in t]
+        for c in COLORS:
+            for tok in ("--w-" + c, "--w-%s-sh" % c):
+                hx = t.get(tok)
+                hh = hue(hx) if hx else None
+                for r in reds:
+                    if hh is not None and hue_gap(hh, hue(r)) < 40:
+                        bad.append("%s %s: %s %s is within 40 degrees of hue of danger red %s"
+                                   % (mode, c, tok, hx, r))
     for w, c in WORKERS.items():
         want = "[data-w=%s]{--wbg:var(--w-%s);--wsh:var(--w-%s-sh)}" % (w, c, c)
         if want not in css:

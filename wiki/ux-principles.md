@@ -106,11 +106,17 @@ Test: OU1 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_com
 
 ## One worker, one color (#265)
 
-Each worker has one color everywhere it shows up: claude2 red, claude3 blue, claude4 green, the manager (`claude`, titled "Manager") purple. Its status block and every card it works on now (the Now rule, #219) get that background plus a solid offset shadow bottom-right (a hand-drawn, sketch look). Unassigned cards stay plain. This extends "One speaker, one color": the same color always means the same worker. The map lives once in app.css (`[data-w=NAME]` sets `--wbg`/`--wsh`; the hex values are tokens on `body` and `body.dark`).
+Each worker has one color everywhere it shows up: claude2 gold (was red, #969), claude3 blue, claude4 green, the manager (`claude`, titled "Manager") purple. Its status block and every card it works on now (the Now rule, #219) get that background plus a solid offset shadow bottom-right (a hand-drawn, sketch look). Unassigned cards stay plain. This extends "One speaker, one color": the same color always means the same worker. The map lives once in app.css (`[data-w=NAME]` sets `--wbg`/`--wsh`; the hex values are tokens on `body` and `body.dark`).
 
 Contrast: card text (`--fg`, `--muted`) on each background is at least 4.5:1 (WCAG 2.2 SC 1.4.3, [w3.org](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)); the shadow against the page is at least 3:1 (SC 1.4.11 Non-text Contrast, [w3.org](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html)). In dark mode a shade darker than a dark card would vanish, so the dark shadow is the strong tone of the hue instead (still at least 3:1 on the page).
 
 Test: WC1-WC6 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh) with [check-worker-colors.py](../modules/comms-app/tests/check-worker-colors.py) (ratios, map, hex once); the browser test checks the claude2 card and block computed colors and shadow, the purple Manager block, and a plain card, in light and dark ([take-screenshots.py](../modules/comms-app/tests/take-screenshots.py)).
+
+## Red means danger only (#969)
+
+Red and near-red hues are reserved for danger: Stop all, P0, alarms, failed checks. No worker or manager color (card background or edge, light or dark) may be within 40 degrees of hue of the Stop all red (`--stop`, `--danger`, `--danger-fg`). Otherwise a normal status looks like an alarm (UX walk finding 14, #950). Grays have no hue and are exempt. Decision: [0093](decisions/0093-red-means-danger-only.md).
+
+Test: WC10 and WC11 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh) (mutants: a worker edge recolored to orange or pink must fail) with the hue check in [check-worker-colors.py](../modules/comms-app/tests/check-worker-colors.py); the browser test checks the gold claude2 block and the purple Manager block in light and dark.
 
 ## Tokens only (#217)
 
