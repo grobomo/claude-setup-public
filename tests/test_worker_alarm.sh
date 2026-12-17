@@ -96,6 +96,13 @@ chk "I6 any other reason (error): ALL IDLE" 'has "ALL IDLE"'
 reset; hbq p0-standby "5"; run; NOW=$((T0+900)); hbq p0-standby "5"; run
 chk "I7 p0-standby is on purpose: quiet" '[ -z "$OUT" ]'
 
+echo "== blocked (#927)"
+reset; hb exam-failed; run show; NOW=$((T0+900)); hb exam-failed; run
+chk "B1 exam-failed: alarm names state and fix" 'has "claude2 EXAM FAILED" && has "run-worker-exam"'
+reset; hbq login-missing "5"; run show; NOW=$((T0+900)); hbq login-missing "5"; run
+chk "B2 login-missing: alarm names state and fix" 'has "claude2 NOT LOGGED IN" && has "gsu"'
+chk "B3 blocked is not ALL IDLE" '! has "ALL IDLE"'
+
 echo "== no cards: threshold, repeat, episode"
 reset; hb no-cards; run show; NOW=$((T0+300)); hb no-cards; run
 chk "N0 show records first sight (#707): check 5 min on fires" 'has "NO CARDS"'
