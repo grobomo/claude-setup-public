@@ -176,9 +176,10 @@ Integrate (files are the interface; any tool can use them):
 - CLI:       claude-sudo-window grant|expire|status|install
 - journal:   journalctl -t claude-sudo-window
 
-Limits: you type your sudo password into gsu, and Claude runs as your
-user, so it could edit ~/.bashrc to fake gsu. The root-owned copy only
-raises the bar; the fix is Claude as its own user (todo).
+Limits: you type your sudo password into gsu. Claude now runs as its
+own Unix user (done 2026-12-09, see
+wiki/plans/claude-user-migration.md), so it cannot edit your ~/.bashrc
+to fake gsu.
 During a window Claude is root, so it COULD tamper with the
 audit. The audit catches mistakes and honest drift, not a hostile
 root. Independent records: auditd `rootcmd` rules (hardening/logging),
