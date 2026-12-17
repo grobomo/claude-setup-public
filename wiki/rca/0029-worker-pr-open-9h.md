@@ -1,7 +1,7 @@
 # 0029: worker PR 674 open 9.6 h (limit 4 h); no scorecard bug
 
 Found: 2026-12-17, card #1063 (reflection scorecard, #325).
-Fix: this PR is the analysis only; the code change is proposed below.
+Fix: analysis in #1063; option A below done in #1065 (decision 0096): extra fix runs are bounded at 3.
 
 ## Symptom
 The daily scorecard said: oldest open worker PR #674 waits 9.6 h;

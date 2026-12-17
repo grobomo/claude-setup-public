@@ -285,6 +285,7 @@ def for_workers(x):
 BLOCKED = "blocked"  # #445: a blocked card is not started
 MAX_FAILS = 2
 MAX_FIXES = 2  # fix runs per PR (step 3a)
+MAX_EXTRA = 3  # #1065: extra runs past MAX_FIXES for new manager asks (RCA 0029)
 MAX_REBASES = 3  # #547, #667: extra conflict runs per PR, any card (not in MAX_FIXES)
 FIX_GAP = 600  # same head: wait this long before another fix run
 WAKE_GAP = 600  # #437: a wake run for the same card: at most one per this long
@@ -2004,6 +2005,9 @@ class Router:
         # Red CI does not matter (#706): the manager's ask still counts.
         if (n >= MAX_FIXES and p.get("changes") and (p.get("ask_at") or 0) > last):
             extra = True
+        # #1065: the extra runs are bounded too. PR 674 got about 12
+        # runs because each new review started one more (RCA 0029).
+        extra = bool(extra) and n < MAX_FIXES + MAX_EXTRA
         # #547, #667: a merge conflict past the cap, on any card, is a
         # rebase: it does not use up MAX_FIXES; MAX_REBASES bounds it.
         # A new manager ask (extra) on a conflicting PR counts too (#667).
@@ -2111,7 +2115,7 @@ class Router:
         if pr:  # fix run: back to its review row; hand the run back
             n, = self.c.execute("SELECT n FROM fixes WHERE pr=?", (pr,)).fetchone() or (0,)
             rb = (self.c.execute("SELECT n FROM rebases WHERE pr=?", (pr,)).fetchone() or [0])[0]
-            if n == MAX_FIXES and rb:  # it was a rebase run (n did not grow)
+            if n >= MAX_FIXES and rb:  # it was a rebase run (n did not grow)
                 self.c.execute("UPDATE rebases SET n=n-1 WHERE pr=?", (pr,))
             else:
                 self.c.execute("UPDATE fixes SET n=max(n-1,0) WHERE pr=?", (pr,))
@@ -2133,13 +2137,22 @@ class Router:
         """#547: fix runs used up: one secretary item for the manager
         (the caller runs this once, when it sets noted=1)."""
         n = url.rstrip("/").rsplit("/", 1)[-1]
+        used = (self.c.execute("SELECT n FROM fixes WHERE pr=?", (url,)).fetchone() or [0])[0]
         sec = env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary"))
+        if used >= MAX_FIXES + MAX_EXTRA:  # #1065: the hard bound
+            title = f"#{card} PR {n}: fix cap hit, take over or split"
+            body = (f"PR {n} (card #{card}) had {used} fix runs and the router will not"
+                    " start another, even for a new changes review. Take it over (do the"
+                    " change by hand, with a browser if it is layout) or split the card.")
+        else:
+            title = f"#{card} PR {n}: fix cap hit, needs a hand"
+            body = (f"The router used all {MAX_FIXES} fix runs on PR {n} (card #{card}) and"
+                    " will not start another by itself (a conflict gets up to"
+                    f" {MAX_REBASES} rebase runs first). Review it, fix it, or post a new"
+                    f" changes review (that starts one more run, up to {MAX_EXTRA}"
+                    " extra; after that: take over or split the card, #1065).")
         try:
-            run(sec, "add-local", "alert", f"#{card} PR {n}: fix cap hit, needs a hand",
-                f"The router used all {MAX_FIXES} fix runs on PR {n} (card #{card}) and"
-                " will not start another by itself (a conflict gets up to"
-                f" {MAX_REBASES} rebase runs first). Review it, fix it, or post a new"
-                " changes review (that starts one more run).")
+            run(sec, "add-local", "alert", title, body)
         except (RuntimeError, subprocess.SubprocessError, OSError) as e:
             print(f"#{card}: cap secretary item not queued ({e})")
 

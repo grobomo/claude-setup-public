@@ -51,6 +51,7 @@ How the setup works today, in five points:
 - [Backlog of one-time worker jobs (#995)](plans/backlog.md) -- `tools/file-standing-card` files the top unfiled entry (P4) when no standing job is due
 - [Standing work for idle workers (#953)](plans/standing-work.md) -- the list `tools/file-standing-card` files from
 - [Refill the worker queue automatically (#976)](plans/auto-refill-queue.md) -- standing gate fix, backlog, alarm, planner agent, idle metric
+- [Lesson 1065: bound the exception to a cap too](lessons/1065-bound-every-retry-path.md)
 - [Lesson 966: stale-while-revalidate for the issue cache](lessons/966-stale-while-revalidate.md)
 - [Lesson 808: do not compare a count to a count of a different population](lessons/808-count-vs-other-population.md)
 - [Lesson 842: a shared read needs a TTL longer than the gap](lessons/842-share-read-needs-ttl-longer-than-gap.md)
@@ -199,6 +200,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0091: Worker PRs merge on green CI (#948)](decisions/0091-merge-on-green-ci.md) -- accepted
 - [0094: Now cards leave after a 30-minute grace period (#968)](decisions/0094-now-grace-period.md) -- proposed
 - [0095: Remove tools that nothing calls (#1023)](decisions/0095-remove-dead-tools.md) -- proposed
+- [0096: Bound the extra fix runs past MAX_FIXES (#1065)](decisions/0096-bound-extra-fix-runs.md) -- accepted
 - [0067 App-pages check: browser and page target (#534)](decisions/0067-app-pages-browser-and-target.md)
 - [0065 Local test map: one file per test (#489)](decisions/0065-local-tests-one-file-per-test.md) -- accepted, supersedes 0064
 - [0064 Union merge for tools/local-tests.conf (#485)](decisions/0064-union-merge-local-tests-conf.md) -- superseded by 0065
