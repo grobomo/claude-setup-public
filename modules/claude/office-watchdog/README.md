@@ -77,3 +77,7 @@ Caps: one comment per key per 6 h, 3 per day. A clear logs
 
 The dry day, the daily score, the CI job line (see the PR for
 #476).
+
+## Deploy alarms and the urgent tier (#1178)
+
+Lines of `deploy-alarm.txt` (written by `tools/deploy-main`) from the last 24 h become keys `deploy:MESSAGE`, so the ladder above handles them. A key seen `WATCHDOG_URGENT_RUNS` (48) runs in a row sends one more secretary alert item "watchdog urgent: KEY", once per key per day. `tools/secretary` counts these as urgent. Close one with `secretary done`.

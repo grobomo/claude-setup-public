@@ -311,6 +311,35 @@ fakesec 'exit 0'; : >"$T/sec.log"; run
 chk "  not counted: next run sends" '[ "$(says)" = 1 ]'
 unset WATCHDOG_ESCALATE
 
+# deploy alarms and the urgent tier (#1178)
+dl() { printf '%s deploy-main: %s\n' "$(stamp "$1")" "$2" >>"$STATE_DIR/deploy-alarm.txt"; }
+DM="health check failed"
+esetup; dl $((NOW-23*3600)) "$DM"; dl $((NOW-23*3600+60)) "$DM"; dl $((NOW-25*3600)) "old one"
+echo "garbage" >>"$STATE_DIR/deploy-alarm.txt"; run
+chk "deploy line 23 h old -> key deploy:MSG" 'has "deploy:$DM"'
+chk "same message twice -> one key" '[ "$(grep -c "deploy:$DM" <<<"$OUT")" = 1 ]'
+chk "deploy line 25 h old -> ignored" '! has "old one"'
+esetup; run
+chk "no deploy-alarm.txt -> no problem" 'has "0 problem(s)"'
+presets() { printf '{"streaks": {"%s": {"n": %s, "first": 1}}}' "$1" "$2" >"$STATE_DIR/watchdog-state.json"; }
+uitems() { grep -c '^add-local|alert|watchdog urgent: ' "$T/sec.log"; }
+export WATCHDOG_ESCALATE=1
+K="worker:claude2 NO CARDS: none"
+esetup; alarm "echo '$NC'"; presets "$K" 46; run
+chk "streak 47 -> no urgent item" '[ "$(uitems)" = 0 ]'
+run
+chk "streak 48 -> one urgent item for the key" '[ "$(uitems)" = 1 ] && grep -q "watchdog urgent: $K|" "$T/sec.log"'
+run
+chk "streak 49 -> still one" '[ "$(uitems)" = 1 ]'
+OLDNOW=$NOW; NOW=$((NOW+26*3600)); run
+chk "next day -> one more" '[ "$(uitems)" = 2 ]'
+NOW=$OLDNOW
+esetup; fakesec 'exit 1'; alarm "echo '$NC'"; presets "$K" 47; run; fakesec 'exit 0'; run
+chk "failed urgent send is retried (2 calls, 1 escalated)" '[ "$(uitems)" = 2 ] && [ "$(grep -c "\"action\": \"urgent\".*\"event\": \"escalated\"\|\"event\": \"escalated\".*\"action\": \"urgent\"" "$STATE_DIR/watchdog.log")" = 1 ]'
+unset WATCHDOG_ESCALATE
+esetup; alarm "echo '$NC'"; presets "$K" 47; run
+chk "OFF: urgent only logged" '[ ! -s "$T/sec.log" ] && grep -q "\"action\": \"urgent\"" "$STATE_DIR/watchdog.log"'
+
 # overlap
 reset
 exec 8>"$STATE_DIR/watchdog.lock"; flock -n 8
