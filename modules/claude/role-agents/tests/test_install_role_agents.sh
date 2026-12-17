@@ -34,6 +34,14 @@ if cmp -s "$LOG" "$T/want"; then r=0; else r=1; fi; ck "install order" $r
 if [ "$(ls "$UNIT_DIR" | wc -l)" -eq 4 ]; then r=0; else r=1; fi; ck "4 unit files" $r
 if grep -q "ExecStart=.*$D/watch-ci-failures.py" "$UNIT_DIR/watch-ci-failures.service"; then r=0; else r=1; fi; ck "path rewritten" $r
 if ! grep -q '%h/claude-setup/' "$UNIT_DIR"/*.service; then r=0; else r=1; fi; ck "no old path left" $r
+# #1006: no WorkingDirectory = cwd is $HOME, gh finds no repo
+for u in "$D"/*.service; do
+  n=$(basename "$u")
+  if grep -q '^WorkingDirectory=%h/claude-setup/modules/claude/role-agents$' "$u"; then r=0; else r=1; fi
+  ck "$n ships WorkingDirectory" $r
+  if grep -q "^WorkingDirectory=$D\$" "$UNIT_DIR/$n"; then r=0; else r=1; fi
+  ck "$n WorkingDirectory rewritten" $r
+done
 
 # second install: files unchanged, no daemon-reload
 : > "$LOG"
