@@ -41,9 +41,11 @@ cat > "$T/bin/podman" <<'EOS'
 if [ "$1" = image ]; then exit "${STUB_IMAGE_RC:-0}"; fi
 echo "$@" > "$STUB_OUT/podman-args"
 for a; do last=$a; done
-exec bash -c "$last"
+# Run in empty dirs: A17 checks nothing was unpacked into them.
+cd "$STUB_OUT/cwd" && TMPDIR=$STUB_OUT/tmpd exec bash -c "$last"
 EOS
 chmod +x "$T/bin/restic" "$T/bin/podman"
+mkdir -p "$T/cwd" "$T/tmpd"
 export STUB_OUT=$T STUB_TAR=$T/snap.tar
 
 snap() { tar -cf "$STUB_TAR" -C / "${1#/}/.claude"; }  # "backup" of home $1
@@ -61,7 +63,7 @@ run "$H"
 [ $rc = 0 ] && ok "A1 clean restore passes" || no "A1 clean rc $rc: $o"
 case $o in *"compared=3 mismatch=0"*) ok "A2 3 files compared" ;; *) no "A2 summary: $o" ;; esac
 [ "$(cat "$T/restic-args")" = "dump --tag claude-state latest /" ] && ok "A3 restic dump args" || no "A3 args: $(cat "$T/restic-args")"
-case $(cat "$T/podman-args") in "run --rm -i --network=none --pull=never $IMG bash -c "*) ok "A4 container: no network, no pull" ;; *) no "A4 podman args: $(cat "$T/podman-args")" ;; esac
+case $(cat "$T/podman-args") in "run --rm -i --network=none --pull=never --read-only --read-only-tmpfs=false $IMG bash -c "*) ok "A4 container: no network, no pull, read-only" ;; *) no "A4 podman args: $(cat "$T/podman-args")" ;; esac
 grep -q 'restore-test exit=0 compared=3' "$LOG" && ok "A5 run logged" || no "A5 log"
 
 # The point of the card: a changed file makes it fail and is named.
@@ -95,6 +97,9 @@ o=$(HOME=$H PODMAN=/nonexistent/podman bash "$S" 2>&1); rc=$?
 [ $rc = 127 ] && ok "A15 missing podman -> 127" || no "A15 rc $rc"
 o=$(HOME=$H bash "$S" extra 2>&1); rc=$?
 [ $rc = 2 ] && ok "A16 argument refused -> 2" || no "A16 rc $rc"
+# Manager review (#749 disk full): hash in the stream, unpack nothing.
+left=$(find "$T/cwd" "$T/tmpd" -mindepth 1)
+[ -z "$left" ] && ok "A17 nothing unpacked to disk" || no "A17 files left: $left"
 
 # ---- Part B: real podman, cached image, stub restic
 unset PODMAN

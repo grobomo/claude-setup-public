@@ -3,7 +3,8 @@
 # wiki/plans/backup-and-recovery.md phase 3).
 #
 # Restores the latest claude-state snapshot into a fresh podman container
-# (no network, no host mounts: the archive arrives on stdin) and compares
+# (no network, no host mounts, read-only root fs: the archive arrives
+# on stdin and is hashed in the stream, never unpacked) and compares
 # each restored file's sha256 with the live file on this machine.
 #
 # Per file:
@@ -59,21 +60,22 @@ LOG=${CFG[BACKUP_LOG]:-$HOME_DIR/.local/state/claude-setup/backup.log}
 mkdir -p "$(dirname "$LOG")"
 out=$(mktemp); trap 'rm -f "$out"' EXIT
 
-# Inside the container: unpack the tar from stdin, print one NUL-ended
-# record per regular file: "MTIME SHA256 /path".
+# Inside the container: hash each file straight from the tar stream on
+# stdin (GNU tar --to-command runs HASH1 per regular file, with the file
+# on stdin and TAR_FILENAME/TAR_MTIME set). Nothing is unpacked, so the
+# test writes no disk (the root fs is mounted read-only, no tmpfs), however
+# large the snapshot (#749: the root disk was full). One NUL-ended record
+# per regular file: "MTIME SHA256 /path". TAR_MTIME may carry a fraction.
 # shellcheck disable=SC2016  # expanded inside the container, not here
-inner='set -eu
-R=$(mktemp -d)
-tar -x --no-same-owner -f - -C "$R"
-cd "$R"
-find . -type f -print0 | while IFS= read -r -d "" f; do
-  s=$(sha256sum < "$f"); printf "%s %s %s\0" "$(stat -c %Y -- "$f")" "${s%% *}" "${f#.}"
-done'
+hash1='s=$(sha256sum); f=${TAR_FILENAME#./}; printf "%s %s /%s\0" "${TAR_MTIME%%.*}" "${s%% *}" "${f#/}"'
+# shellcheck disable=SC2016
+inner=$(printf 'set -eu\nexport HASH1=%q\nexec tar -x -f - --to-command=%q\n' "$hash1" 'bash -c "$HASH1"')
 
 rc=0
 set +e
 "$RESTIC" dump --tag claude-state latest / |
-  "$PODMAN" run --rm -i --network=none --pull=never "$IMAGE" bash -c "$inner" > "$out"
+  "$PODMAN" run --rm -i --network=none --pull=never --read-only \
+    --read-only-tmpfs=false "$IMAGE" bash -c "$inner" > "$out"
 st=("${PIPESTATUS[@]}")
 set -e
 [ "${st[0]}" = 0 ] || { echo "verify-backup-restore: restic dump failed (exit ${st[0]})" >&2; rc=1; }
