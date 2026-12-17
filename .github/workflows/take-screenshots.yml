@@ -29,7 +29,7 @@ jobs:
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
       - run: google-chrome --version
       - run: tools/install-shellcheck "$RUNNER_TEMP/sc" && echo "$RUNNER_TEMP/sc" >> "$GITHUB_PATH"  # #329 pin
-      - run: shellcheck modules/comms-app/tests/take-screenshots.sh
+      - run: tools/shellcheck-ci modules/comms-app/tests/take-screenshots.sh
       - run: bash modules/comms-app/tests/take-screenshots.sh "$RUNNER_TEMP/shots"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
