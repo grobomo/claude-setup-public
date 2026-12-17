@@ -1,0 +1,11 @@
+# Every 5 minutes: look for new failed CI runs (no LLM).
+[Unit]
+Description=Role agents: CI failure watcher every 5 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target
