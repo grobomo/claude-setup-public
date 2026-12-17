@@ -1513,6 +1513,7 @@ exrow() { printf '%s\t231\t%s\tpass=%s\t9s\tx\n' "$1" "$2" "$3" >>"$EXAM/results
 hbexam() { python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["exam_running"])' "$STATE_DIR/router-heartbeat.json"; }
 export ROUTE_HEARTBEAT=$STATE_DIR/router-heartbeat.json
 now_stamp() { date -d "$1" +%Y%m%d-%H%M%S; }
+hbst() { python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["workers"][sys.argv[2]]["state"])' "$STATE_DIR/router-heartbeat.json" "$1"; }
 
 reset; ex; cards "$(card 5 Queued 3 "$W")"; EXAM_FAKE_SLEEP=3 exr
 chk "EX1 no row: exam starts for the first unexamined worker" '[[ $LOG == *"exam claude5 231-aborted-run"* ]] && [[ $OUT == *"claude5: no exam pass; exam 231-aborted-run starts"* ]]'
@@ -1525,14 +1526,42 @@ reset; ex; for w in claude5 claude6; do exrow s "$w" yes; done; cards "$(card 5 
 chk "EX5 pass rows: no exam" '[[ $LOG != *"exam claude"* ]] && [ "$(hbexam)" = "" ]'
 reset; ex; exrow "$(now_stamp '1 hour ago')" claude5 no; exrow s claude6 yes; cards "$(card 5 Queued 3 "$W")"; exr
 chk "EX6 fail row 1 h old: no retry" '[[ $LOG != *"exam claude"* ]]'
-chk "EX7 fail row: one alert, card still routes" '[ "$(grep -c "alert Worker claude5 failed the exam" "$T/sec.log")" = 1 ]'
+chk "EX7 fail row: one alert, claude5 exam-failed (#924)" '[ "$(grep -c "alert Worker claude5 failed the exam" "$T/sec.log")" = 1 ] && [ "$(hbst claude5)" = exam-failed ]'
 exr
 chk "EX8 alert is not repeated next tick" '[ "$(grep -c "failed the exam" "$T/sec.log")" = 1 ]'
 reset; ex; exrow "$(now_stamp '7 hours ago')" claude5 no; exrow s claude6 yes; cards "$(card 5 Queued 3 "$W")"; exr
 chk "EX9 fail row 7 h old: exam retried" '[[ $LOG == *"exam claude5"* ]]'
 reset; ex; exrow s claude6 yes; cards "$(card 5 Queued 3 "$W")"; exr --dry-run
 chk "EX10 dry run shows the exam, starts nothing" '[[ $OUT == *"claude5: no exam pass; exam 231-aborted-run would start"* ]] && [[ $LOG != *"exam claude"* ]]'
-rm -f "$T/sec.log"; ROUTE_EXAM_AUTO=off
+# #924: a failed exam blocks every card; the alert names the reason
+reset; ex; exrow "$(now_stamp '1 hour ago')" claude5 no; cards "$(card 5 Queued 3 "$W")"
+mkdir -p "$STATE_DIR/exam-auto"; echo claude5 >"$STATE_DIR/exam-auto/who"
+echo "Not logged in - Please run /login" >"$STATE_DIR/exam-auto/last.log"; rm -f "$T/sec.log"
+ROUTE_WORKERS=claude5 exr
+chk "EX11 last exam failed: no start, state exam-failed" '[[ $LOG != *"start claude5"* && $OUT == *"claude5: last exam failed"* ]] && [ "$(hbst claude5)" = exam-failed ]'
+chk "EX12 alert names the reason (Not logged in)" 'grep -q "failed the exam: Not logged in" "$T/sec.log"'
+reset; ex; exrow "$(now_stamp '1 hour ago')" claude5 no; exrow "$(now_stamp '10 minutes ago')" claude5 yes; cards "$(card 5 Queued 3 "$W")"
+ROUTE_WORKERS=claude5 exr
+chk "EX13 a later pass row: the card starts" '[[ $LOG == *"start claude5 5"* ]]'
+rm -f "$T/sec.log"; ROUTE_EXAM_AUTO=off; export ROUTE_WORKERS=claude2
+
+# #924: a run that ends "Not logged in" marks the worker, card not blamed
+LM=$STATE_DIR/LOGIN-MISSING/claude2
+lg() { reset; rm -rf "$STATE_DIR/LOGIN-MISSING"; cards "$(card 5 Queued 3 "$W")"; r
+  cards "$(card 5 Now 3 "$W")"; printf '{"result":"%s"}' "$1" >"$T/out/5.out"
+  rm -rf "$T/proc/45"; : >"$T/log"; rm -f "$T/sec.log"; r; }
+lg "Not logged in $(printf '\xc2\xb7') Please run /login"
+chk "LG1 marked login-missing, card to Queued, no failure" '[ -e "$LM" ] && [[ $OUT == *"Not logged in -> worker marked"* && $LOG == *"move 5 Queued"* && $LOG == *"is not logged in; card back to Queued"* && $LOG != *"failure 1"* ]] && [ "$(nfail)" = 0 ]'
+chk "LG2 one alert names the worker" '[ "$(grep -c "alert Worker claude2 is not logged in" "$T/sec.log")" = 1 ]'
+cards "$(card 5 Queued 3 "$W")"; : >"$T/log"; r
+chk "LG3 next tick: no start, state login-missing" '[[ $LOG != *start* ]] && [ "$(hbst claude2)" = login-missing ]'
+touch -d "1 hour ago" "$LM"; exrow "$(now_stamp '10 minutes ago')" claude2 yes; : >"$T/log"; r
+chk "LG4 pass row newer than the mark: cleared, card starts" '[ ! -e "$LM" ] && [[ $LOG == *"start claude2 5"* ]]'
+lg "Done. Fixed the Not logged in message"
+chk "LG5 the words mid-message: normal failure, no mark" '[ ! -e "$LM" ] && [[ $LOG == *"failure 1"* ]]'
+lg "Not logged in"; ex; cards "$(card 5 Queued 3 "$W")"; ROUTE_WORKERS=claude2 exr
+chk "LG6 exam auto on: the marked worker sits the exam despite its old pass" '[[ $LOG == *"exam claude2 231-aborted-run"* && $LOG != *"start claude2"* ]]'
+sleep 0.5; rm -rf "$STATE_DIR/LOGIN-MISSING" "$STATE_DIR/exam-auto"; ROUTE_EXAM_AUTO=off; export ROUTE_WORKERS=claude2
 
 # #877: hold a Queued card whose plan files overlap a card in Now
 reset; cards "$(card 5 Queued 1 "$W")" "$(card 6 Now 1 "$W")"

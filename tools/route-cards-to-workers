@@ -147,6 +147,16 @@ exits quietly, flock):
    "exam_running" names it). Due: no pass, and no row or start mark in
    the last ROUTE_EXAM_RETRY_S (6 h). A failed row queues ONE alert.
    ROUTE_EXAM_AUTO=off turns it off; ROUTE_EXAM_CMD replaces the tool.
+   #924: a worker whose LAST exam row is a fail gets no card at all
+   (state "exam-failed") until a pass row; the alert names the reason
+   ("Not logged in" in exam-auto/last.log of its own exam).
+9. #924: a run that ends with no 0 exit code (unknown counts) and a
+   last message starting "Not logged in" -> the worker is marked
+   STATE_DIR/LOGIN-MISSING/NAME (state "login-missing", no start, one
+   alert). The card goes back to Queued, no failure (a fix run is
+   given back, as for a usage limit). Cleared by deleting the file or
+   by an exam pass row newer than it; with ROUTE_EXAM_AUTO on, the
+   marked worker sits the exam (one try per ROUTE_EXAM_RETRY_S).
 --dry-run: print what would happen, change nothing.
 --stop-one NAME (#330): the same for one worker. While STATE/STOP-ONE/NAME
 exists, that worker gets no start, fix run or review.
@@ -526,8 +536,35 @@ def worker_limited(w, now=None):
 
 def worker_stopped(w):
     """#330: STOP-ONE/W exists: start nothing for worker W. #676: also
-    while its own usage limit lasts."""
-    return os.path.exists(os.path.join(env("STATE_DIR", STATE), "STOP-ONE", w)) or worker_limited(w)
+    while its own usage limit lasts. #924: also while it is not logged in."""
+    return (os.path.exists(os.path.join(env("STATE_DIR", STATE), "STOP-ONE", w))
+            or worker_limited(w) or login_missing(w))
+
+
+LOGIN_RX = re.compile(r"\s*not logged in\b", re.I)  # #924: claude's own text, at the start
+
+
+def login_file(w):
+    return os.path.join(env("STATE_DIR", STATE), "LOGIN-MISSING", w)
+
+
+def login_missing(w):
+    """#924: worker w is marked "not logged in" (LOGIN-MISSING/W). An exam
+    pass row newer than the mark clears it (file removed)."""
+    try:
+        t = os.path.getmtime(login_file(w))
+    except OSError:
+        return False
+    last = exam_last(w)
+    if last and last[1] == "pass=yes":
+        try:
+            if time.mktime(time.strptime(last[0], "%Y%m%d-%H%M%S")) > t:
+                os.remove(login_file(w))
+                print(f"{w}: exam passed after the login mark -> cleared")
+                return False
+        except (ValueError, OSError):
+            pass
+    return True
 
 
 def p0_dir():
@@ -1066,13 +1103,26 @@ def exam_running():
     return ""
 
 
-def exam_due(w, now):
+def exam_due(w, now, login=False):
     """#756: True when w has no pass and no try (row or start mark) in
-    the last EXAM_RETRY_S (6 h). A new worker has neither: due now."""
+    the last EXAM_RETRY_S (6 h). A new worker has neither: due now.
+    #924 login=True (marked not logged in): an old pass does not count;
+    due when no try since the mark, else after EXAM_RETRY_S."""
     last = exam_last(w)
-    if last and last[1] == "pass=yes":
+    if last and last[1] == "pass=yes" and not login:
         return False
     t = 0.0
+    if login:
+        try:
+            tried = os.path.getmtime(os.path.join(exam_auto_dir(), "tried-" + w))
+        except OSError:
+            tried = 0.0
+        try:
+            if tried < os.path.getmtime(login_file(w)):
+                return True
+        except OSError:
+            pass
+        last = None  # an old pass row is no try since the mark
     try:
         t = os.path.getmtime(os.path.join(exam_auto_dir(), "tried-" + w))
     except OSError:
@@ -1111,6 +1161,21 @@ def exam_start(w, dry):
     return True
 
 
+def exam_fail_why(w):
+    """#924: why w's last automatic exam failed, for the alert: "Not logged
+    in" when exam-auto/last.log (of w's own exam: exam-auto/who) says so,
+    else ""."""
+    d = exam_auto_dir()
+    try:
+        with open(os.path.join(d, "who")) as f:
+            if f.read().strip() != w:
+                return ""
+        with open(os.path.join(d, "last.log"), errors="replace") as f:
+            return "Not logged in" if re.search(r"not logged in", f.read(), re.I) else ""
+    except OSError:
+        return ""
+
+
 def exam_fail_card(w, dry):
     """#756: a failed exam posts ONE alert per result row (marker holds
     the stamp), so the manager looks; no repeat on the 6 h retry unless
@@ -1125,14 +1190,17 @@ def exam_fail_card(w, dry):
                 return
     except OSError:
         pass
-    print(f"{w}: exam failed ({last[0]}) -> alert")
+    why = exam_fail_why(w)
+    print(f"{w}: exam failed ({last[0]}{', ' + why if why else ''}) -> alert")
     if dry:
         return
     try:
         run(env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary")), "add-local", "alert",
-            f"Worker {w} failed the exam",
-            f"{w} has no exam pass ({last[1]}, {last[0]}). It gets no card with a hint word "
-            f"until it passes. The router retries after 6 h. Look at results.tsv and the diff (#756).")
+            f"Worker {w} failed the exam" + (f": {why}" if why else ""),
+            f"{w} has no exam pass ({last[1]}, {last[0]}"
+            + (f"; reason: {why}" if why else "") + "). It gets no card "
+            f"until it passes (#924). The router retries after 6 h. Look at results.tsv, "
+            f"exam-auto/last.log and the diff (#756).")
     except (RuntimeError, subprocess.SubprocessError, OSError) as e:
         print(f"{w}: exam alert not queued ({e}); retry next tick")
         return
@@ -1619,6 +1687,9 @@ class Router:
                 if reset:  # #676: the usage limit killed the run, not the card
                     self.limit_hit(card, worker, pr, reset)
                     continue
+                if self.rcs.get(card) != 0 and LOGIN_RX.match(last_message(card) or ""):
+                    self.login_lost(card, worker, pr)  # #924: the login, not the card
+                    continue
                 open_prs = self.prs(worker, card, since=started)
                 if open_prs is None:
                     continue
@@ -1907,6 +1978,33 @@ class Router:
         with open(limit_file(worker), "w") as f:
             f.write(str(reset))
         journal(f"limit: #{card} {worker} hit its usage limit, paused until {reset}")
+        self.not_counted(card, worker, pr, "hit its usage limit")
+
+    def login_lost(self, card, worker, pr):
+        """#924: a run ended "Not logged in" (claude6, #920: 1 s, rc 1). Mark
+        the worker (LOGIN-MISSING/W), one alert, and give the run back as
+        for a usage limit: the card is not to blame."""
+        print(f"#{card} {worker}: Not logged in -> worker marked login-missing; run not counted")
+        if self.dry:
+            return
+        os.makedirs(os.path.dirname(login_file(worker)), exist_ok=True)
+        with open(login_file(worker), "w") as f:
+            f.write(f"{int(time.time())} #{card}\n")
+        journal(f"login: #{card} {worker} ended 'Not logged in'; no cards until cleared")
+        try:
+            run(env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary")), "add-local", "alert",
+                f"Worker {worker} is not logged in",
+                f"{worker}'s run on #{card} ended with 'Not logged in'. It gets no card until "
+                f"it is logged in again and passes the exam, or LOGIN-MISSING/{worker} is "
+                f"removed from the router state dir (#924).")
+        except (RuntimeError, subprocess.SubprocessError, OSError) as e:
+            print(f"{worker}: login alert not queued ({e})")
+        self.not_counted(card, worker, pr, "is not logged in")
+
+    def not_counted(self, card, worker, pr, why):
+        """#676, #924: the run ended for a reason that is not the card's: a
+        fix run is given back (n-1, or one rebase), a card run is no
+        failure: the card goes back to Queued."""
         if pr:  # fix run: back to its review row; hand the run back
             n, = self.c.execute("SELECT n FROM fixes WHERE pr=?", (pr,)).fetchone() or (0,)
             rb = (self.c.execute("SELECT n FROM rebases WHERE pr=?", (pr,)).fetchone() or [0])[0]
@@ -1918,7 +2016,7 @@ class Router:
             self.c.execute("UPDATE fixes SET last=0 WHERE pr=?", (pr,))
             self.c.execute("UPDATE routes SET state='review' WHERE card=?", (card,))
         else:
-            self.act("note", card, f"{worker} hit its usage limit; card back to Queued,"
+            self.act("note", card, f"{worker} {why}; card back to Queued,"
                                    " not counted as a failure")
             self.act("move", card, "Queued")
             self.free(card, worker)
@@ -2567,7 +2665,8 @@ class Router:
                 if self.c.execute("SELECT 1 FROM routes WHERE worker=? AND state='running'",
                                   (w,)).fetchone():
                     continue
-            if worker_stopped(w):  # #330: Stop on its row
+            login = login_missing(w)  # #924
+            if worker_stopped(w) and not login:  # #330: Stop on its row
                 print(f"{w}: stopped (STOP-ONE), no new card")
                 v["state"] = "stopped"
                 continue
@@ -2584,16 +2683,25 @@ class Router:
                 print(f"{w}: {waiting[w]} PRs wait for my review (cap {cap}); no new card")
                 v["state"] = "cap"
                 continue
-            if env("ROUTE_EXAM_AUTO") != "off" and not exam_passed(w):  # #756: an unexamined worker sits the exam
+            if env("ROUTE_EXAM_AUTO") != "off" and (login or not exam_passed(w)):  # #756: an unexamined worker sits the exam
                 step_who = self.exam_now or exam_running()
                 if step_who == w:
                     print(f"{w}: exam running")
                     v["state"] = "exam"
                     continue
-                if not step_who and exam_due(w, now) and exam_start(w, self.dry):
+                if not step_who and exam_due(w, now, login) and exam_start(w, self.dry):
                     self.exam_now = w
                     v["state"] = "exam"
                     continue
+            if login:  # #924: its last run said "Not logged in"
+                print(f"{w}: not logged in (LOGIN-MISSING/{w}); no card until it is cleared or passes the exam")
+                v["state"] = "login-missing"
+                continue
+            last = exam_last(w)
+            if last and last[1] != "pass=yes":  # #924: a failed exam blocks every card
+                print(f"{w}: last exam failed ({last[0]}); no card until it passes")
+                v["state"] = "exam-failed"
+                continue
             if not any(self.may(w, x, p0) for x in pool):
                 print(f"{w}: idle, " + ("no P0 card to start (P0 #%d): p0-standby" % p0["card"]
                                         if p0 else "no worker-ok card in Queued")
