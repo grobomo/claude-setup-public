@@ -35,7 +35,7 @@ C label blocked    idle_why "blocked"
 D parent of open   stdout only; NOT in
   sub-cards          idle_why
 E hint, no exam    "hinted" line
-F file overlap     "held: file overlap"
+F file overlap     "held: overlap"
 G P0 standby       state p0-standby
 H taken/freed      nothing
 I only adopted PR  nothing
