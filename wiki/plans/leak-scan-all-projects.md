@@ -1,6 +1,6 @@
 # Plan: one leak scan for all projects (#205)
 
-Status: building: reusable workflow `scan-for-leaks.yml` and `tools/check-file-modes` built (#205, 2026-12-12); `tools/scan-all-repos` (daily local run + Haiku review) not found; rollout to other repos and trufflehog (parked) unverified.
+Status: building: reusable workflow `scan-for-leaks.yml` and `tools/check-file-modes` built (#205, 2026-12-12); daily local run built as `modules/monitoring/leak-scan/scan-all-repos-for-leaks.py` + timer (#205 ship 1; the name `tools/scan-all-repos` was never used, checked #1026); it files one P1 board card on findings instead of the Haiku review + Health comment in step 5 (Haiku step not built); rollout to other repos and trufflehog (parked) unverified.
 
 Ask (user, #166 -> #205): "Build a CI scan (using agents for relevant tasks) for leaks that we can use in all projects and make sure this one doesn't leak any sensitive data to public GitHub repo or unintended users on filesystem."
 
@@ -34,7 +34,7 @@ Existing projects (web search "+github"): [oss-security-scan](https://awesome.ec
 2. It runs three steps: our deny-list scanner (fetched from the same pinned SHA), gitleaks on files, and gitleaks on full history (`fetch-depth: 0`, `gitleaks git`) so an old commit with a leak is found too.
 3. This repo's `scan-private-data.yml` becomes a caller of it (same scan, one copy of the logic).
 4. **trufflehog**: not now. Weekly verified-only history sweep is a later step after a rule-6 review; noted in Open.
-5. **Agents**: the Haiku privacy review stays local in `tools/ship --plan` (no API credits for CI, decision in pii-scan-ci.md). New: `tools/scan-all-repos` runs the reusable checks locally over every repo in inventory/projects.md once a day, and the Haiku review reads only its findings (cheap) and posts one Health comment if any.
+5. **Agents**: the Haiku privacy review stays local in `tools/ship --plan` (no API credits for CI, decision in pii-scan-ci.md). New: `tools/scan-all-repos` (built as `modules/monitoring/leak-scan/scan-all-repos-for-leaks.py`, #1026) runs the reusable checks locally over every repo in inventory/projects.md once a day, and the Haiku review reads only its findings (cheap) and posts one Health comment if any.
 6. **Filesystem check** `tools/check-file-modes`: home 700; `~/.config/claude-setup` 700; every `*.env`, token and deny-list file 600; nothing world-writable under the repo. Runs in the daily job and in the #166 health checks (5m list). Fix mode: prints the `chmod` lines, does not run them unless `--fix`.
 7. Rollout (#205): ssh-key-login-setup first (public, most exposed), then this repo; private repos (claude-setup-private, claude-comms) get the token scan only (gitleaks), no deny-list, since they hold real names by design. ssh-key-login-setup needs its own `PII_DENYLIST` secret, set by me with `gh secret set` from the local deny-list file; value never printed.
 
