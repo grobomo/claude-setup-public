@@ -2350,7 +2350,7 @@ def sched_box_scroll(browser):
         page.screenshot(path=os.path.join(out, f"{mode}-1119-sched-box.png"))
         page.evaluate("document.querySelector('#schedl').scrollTop=0")
         page.wait_for_timeout(100)
-        page.evaluate("schedget()")
+        page.click("#refresh")  # load() -> usage() -> schedget(); app JS is in a closure
         page.wait_for_timeout(500)
         v = page.evaluate(js)
         if v["top"] != 0:
