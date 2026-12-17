@@ -47,7 +47,7 @@ export SCHED_CMD=$T/sched.py SCHED_CALLS=$T/sched_calls
 . "$(dirname "$0")/lib/free_port.sh"
 TP=${TEST_PORT:-$(free_port)}  # #271: OS picks; TEST_PORT overrides
 case $TP in ""|*[!0-9]*) echo "TEST_PORT must be a number" >&2; exit 2;; esac
-export GH_NEW=$T/gh_new GH_MANY=$T/gh_many COMMS_LIVE_DIR=$T/live COMMS_INPUT_CMD=$T/fake-input GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r ALERTS_REPO=o/alerts APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=$TP POSTED=$T/posted COMMS_PEOPLE='127.0.0.1=user1' WG_PEOPLE_FILE=$T/no-wg-people CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu PROC_DIR=$T/proc
+export GH_NEW=$T/gh_new GH_MANY=$T/gh_many COMMS_LIVE_DIR=$T/live COMMS_INPUT_CMD=$T/fake-input GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r ALERTS_ISSUES=o/alerts#1,o/alerts#2 APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=$TP POSTED=$T/posted COMMS_PEOPLE='127.0.0.1=user1' WG_PEOPLE_FILE=$T/no-wg-people CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu PROC_DIR=$T/proc
 export PREFETCH_ISSUES=0  # #966: background issue reads would change the read counts (SR7, LV3)
 export WORKER_ALARM_ENV=$T/claude-wake.env WORKER_ALARM_TTL=0  # #504
 # #250: the Stop all tool is a fake that logs its argv
@@ -1445,11 +1445,11 @@ out="$pgall"; check "AL10 /api/activity pages 50 at a time, newest first, to the
 n1=$(curl -s "$U/activity" | grep -o "data-next=\"[0-9]*\"")
 check "AL11 /activity: 50 rows, cursor for the rest, loads activity.js (#283)" '[ "$n1" = "data-next=\"$((n0+130-50))\"" ] && curl -s $U/activity | grep -q "<script src=\"activity.js\">" && curl -s $U/activity.js | grep -q "api/activity?before="'
 check "AL12 bad cursor: 0 or past the end gives an empty page / newest, no error (#283)" '[ "$(curl -s "$U/api/activity?before=0")" = "{\"rows\": [], \"next\": null}" ] && curl -s "$U/api/activity?before=999999" | grep -q "\"next\": $((n0+130-50))" && [ "$(curl -s -o /dev/null -w %{http_code} "$U/api/activity?before=x")" = 200 ]'
-# #402: Alerts list from the private alerts repo
+# #1047: Alerts = newest comments of fixed issues
 out=$(curl -s $U/api/alerts)
-check "AA1 /api/alerts: open issues only (no closed, no PR), newest first" '[ "$(echo "$out" | python3 -c "import json,sys;print([a[\"n\"] for a in json.load(sys.stdin)])")" = "[5, 3]" ]'
+check "AA1 /api/alerts: 50 newest of 61 comments, newest first, both issues" '[ "$(echo "$out" | python3 -c "import json,sys;d=json.load(sys.stdin);print(len(d),d[0][\"target\"],d[1][\"body\"][:9],d[-1][\"at\"])")" = "50 o/alerts#2 SSH login 2026-12-01T10:11:00Z" ]'
 pg=$(curl -s $U/alerts)
-check "AA2 /alerts: links to GitHub, newest first, title escaped, no closed one" '[[ "$pg" == *"<a href=\"https://github.com/o/alerts/issues/5\">VPN login</a>"* && "$pg" == *"SSH login &lt;b&gt;x&lt;/b&gt;"* && "$pg" != *"old closed"* && "$pg" != *"a PR"* && "${pg%%issues/3*}" == *"issues/5"* ]]'
+check "AA2 /alerts: first line only, escaped, links to the comment, target shown" '[[ "$pg" == *"<a href=\"https://github.com/o/alerts/issues/2#issuecomment-900\">VPN login</a>"* && "$pg" == *"SSH login &lt;b&gt;x&lt;/b&gt; 59</a>"* && "$pg" != *"second line"* && "$pg" == *"o/alerts#1"* && "$pg" != *"issuecomment-110\""* ]]'
 check "AA3 settings links Alerts (#402)" 'curl -s $U/ | grep -q "<a id=\"alertlink\" href=\"alerts\">"'
 cp "$T/audit.pre" "$A"
 mv "$A" "$T/audit.bak"; mkdir "$A"; r4=$(apost reply "{\"n\":5,\"text\":\"x\",\"token\":\"$TOK\"}"); rmdir "$A"; mv "$T/audit.bak" "$A"
