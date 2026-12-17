@@ -4,6 +4,12 @@ can check (#107, #239, wiki/plans/claude-oversight.md layer 2).
 
   tools/grade-worker-pr N             # PR N on the public repo
   tools/grade-worker-pr --diff F --body F --files F   # offline (tests)
+  tools/grade-worker-pr --preflight BODYFILE [BASE]   # before gh pr create (#923)
+
+Preflight (#923): grades the draft body in BODYFILE against the diff of
+HEAD vs BASE (default origin/main), prints every FAIL with its fix, and
+exits 1 if the lesson or source check fails (the two workers missed
+four times). Other FAILs are advice and keep exit 0.
 
 Checks: stat and counts (#886: the body's diff stat lists every PR
 file; a "passed N" claim is not below the test file's added check
@@ -44,6 +50,7 @@ def public_repo():
 
 REPO = os.environ.get("REPO") or public_repo()
 MAX_LINES, MAX_FILES = 400, 15
+MUST_PASS = ("lesson", "source")  # #923: preflight refuses without these
 # #635: an explicit waiver line in the PR body ("Lesson/source: none
 # because REASON") passes the lesson and/or source check, so the machine
 # check and the reviewer agree. A reason is required.
@@ -158,7 +165,8 @@ def grade(diff, body, files):
              or re.match(r"(.*/)?(check|scan)-[^/]*$", f)]
     if guard:
         out.append("needs main review (CI or checks changed): " + ", ".join(guard[:5]))
-    return ok == len(checks), "\n".join(out)
+    must = [n for n, p, _ in checks if not p and n in MUST_PASS]
+    return ok == len(checks), "\n".join(out), must
 
 
 def main(a):
@@ -169,13 +177,30 @@ def main(a):
         diff = gh("pr", "diff", n, "-R", REPO)
         body = gh("pr", "view", n, "-R", REPO, "--json", "body", "--jq", ".body")
         files = gh("pr", "diff", n, "-R", REPO, "--name-only").split()
+    elif len(a) in (2, 3) and a[0] == "--preflight":
+        base = a[2] if len(a) == 3 else "origin/main"
+        rd = lambda p: open(p, encoding="utf-8").read()
+        try:
+            body = rd(a[1])
+        except OSError as e:
+            die(f"cannot read body: {e}")
+        git = lambda *x: subprocess.run(["git", *x], capture_output=True, text=True)
+        d, f = git("diff", base + "...HEAD"), git("diff", "--name-only", base + "...HEAD")
+        if d.returncode or f.returncode:
+            die("git diff failed: " + d.stderr.strip())
+        good, text, must = grade(d.stdout, body, f.stdout.split())
+        print(text)
+        if must:
+            print("REFUSED: fix " + " and ".join(must) + " in the body, then run preflight again")
+            return 1
+        return 0
     elif len(a) == 6 and a[0::2] == ["--diff", "--body", "--files"]:
         rd = lambda p: open(p, encoding="utf-8").read()
         diff, body, files = rd(a[1]), rd(a[3]), rd(a[5]).split()
     else:
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
-    good, text = grade(diff, body, files)
+    good, text, _ = grade(diff, body, files)
     print(text)
     return 0 if good else 1
 
