@@ -1830,6 +1830,84 @@ def stats_days(days=14, now=None):
     return out
 
 
+FLOW_TOOL = os.environ.get("FLOW_TOOL") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools", "report-card-flow")
+FLOW_TTL = 600  # #936: recompute at most every 10 min
+FLOW_DAYS = 7
+FLOW_RETRY = 60  # after a failed refresh, try again in a minute
+_FLOW = {"t": 0.0, "d": None, "busy": False}
+_FLOW_LOCK = threading.Lock()
+
+
+def flow_compute(now):
+    """#936: the numbers of tools/report-card-flow (its flow_data, the
+    only copy of the math). Cards come from gh, or from the JSON file
+    FLOW_CARDS_FILE (tests, screenshots). Slow: runs in a thread."""
+    import importlib.machinery, importlib.util
+    ld = importlib.machinery.SourceFileLoader("report_card_flow", FLOW_TOOL)
+    m = importlib.util.module_from_spec(importlib.util.spec_from_loader(ld.name, ld))
+    ld.exec_module(m)
+    f = os.environ.get("FLOW_CARDS_FILE")
+    if f:
+        with open(f, encoding="utf-8") as fh:
+            cards = json.load(fh)
+    else:
+        cards = m.fetch(REPO, now - FLOW_DAYS * 86400)
+    return m.flow_data(cards, FLOW_DAYS, int(now),
+                       os.environ.get("ROUTER_HISTORY") or os.path.join(STATE, "router-history.jsonl"))
+
+
+def flow_refresh(now):
+    d = None
+    try:
+        d = flow_compute(now)
+    except BaseException as e:  # the tool may sys.exit(3) on a gh failure
+        sys.stderr.write(f"flow: refresh failed: {e!r}\n")
+    with _FLOW_LOCK:
+        if d is not None:
+            _FLOW.update(t=now, d=d)
+        else:  # keep the old numbers, retry soon
+            _FLOW["t"] = now - FLOW_TTL + FLOW_RETRY
+        _FLOW["busy"] = False
+
+
+def flow_cached(now=None, wait=False):
+    """#936: cached flow numbers (None until the first refresh ends).
+    Never blocks the caller (wait=True is for tests): a stale cache
+    starts one background refresh and the old numbers are returned."""
+    now = time.time() if now is None else now
+    with _FLOW_LOCK:
+        go = not _FLOW["busy"] and now - _FLOW["t"] >= FLOW_TTL
+        if go:
+            _FLOW["busy"] = True
+    if go:
+        if wait:
+            flow_refresh(now)
+        else:
+            threading.Thread(target=flow_refresh, args=(now,), daemon=True).start()
+    with _FLOW_LOCK:
+        return _FLOW["d"]
+
+
+def flow_html(d):
+    """#936: the Flow panel; phone width, no script. d is flow_data or None."""
+    if not d:
+        return '<p id="flow">Flow: loading. Reload in a minute.</p>'
+    h = lambda x: "-" if x is None else f"{x / 3600:.1f} h"
+    li = []
+    for k in ("worker", "manager"):
+        c = d["cycle"][k]
+        li.append(f"<li>Cycle, {k} cards: median {h(c['median'])}, p90 {h(c['p90'])}"
+                  f" (n={c['n']})</li>" if c["n"] else f"<li>Cycle, {k} cards: no data</li>")
+    r = d["rework_pct"]
+    li.append(f"<li>Rework: {'no data' if r is None else str(r) + ' %'}"
+              f" ({d['rework']} of {d['verified']} cards)</li>")
+    w = d["workers"]
+    li.append("<li>Workers: busy %s %%, no cards %s %%</li>" % (w.get("busy", 0), w.get("no-cards", 0))
+              if w else "<li>Workers: no data</li>")
+    return (f'<div id="flow"><h2>Flow, last {d["days"]} days</h2><ul>' + "".join(li) + "</ul></div>")
+
+
 def stats_page():
     """#139 step 4: 14-day chart (SVG bars: app solid, gsu faded) and
     table. No script, no inline style (CSP)."""
@@ -1846,7 +1924,7 @@ def stats_page():
     trs = "".join(f"<tr><td>{d[5:]}</td><td>{a + g}</td><td>{a}</td><td>{g}</td><td>{r}</td><td>{n}</td></tr>"
                   for d, a, g, r, n in reversed(rows))
     today = html.escape(you_text() or "nothing yet")
-    return STATS_PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN), today=today, w=w, vh=h + 18, top=top, bars="".join(bars), rows=trs)
+    return STATS_PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN), today=today, w=w, vh=h + 18, top=top, bars="".join(bars), rows=trs, flow=flow_html(flow_cached()))
 
 
 SCHED = os.environ.get("SCHED_CMD") or os.path.join(
@@ -4169,7 +4247,7 @@ h1{font-size:var(--fs-xl);display:flex;align-items:center}#hicons{flex:1;display
 #vstat{font-size:var(--fs-s);color:var(--muted);margin:0 0 .3em}
 body.list #usage{position:sticky;top:calc(var(--hh,2.6em) + var(--lh,0px));z-index:4;background:var(--bg);margin:0 -.5em;padding:0 .5em;opacity:1;color:var(--muted)}body.list #usage:empty{padding:0}
 #cstat{font-size:var(--fs-m);color:var(--muted);margin:.2em 0;white-space:pre-line;overflow-wrap:anywhere;max-height:30vh;overflow-y:auto;cursor:pointer}#cstat.open{max-height:60vh}#cstat .cb+.cb{border-top:1px solid var(--line)}#stopbar .alarm{flex:1 1 12em;min-width:0;font-size:var(--fs-m);color:var(--muted);cursor:pointer}#stopbar .alarm.on{color:var(--fg);font-weight:bold}#stopbar .alarm .cr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#stopbar .alarm.open .cr{white-space:normal;overflow-wrap:break-word}#stopbar.on .alarm{flex-basis:100%}#stopbar span:empty{display:none}#stopbar>button:first-of-type{margin-left:auto}#cstat .cr,#nowl .cr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#cstat.open .cr,#nowl.open .cr{white-space:normal}#stopslot:empty{display:none}#stopbar{display:flex;flex-wrap:wrap;align-items:center;gap:.5em;padding:.2em 0}#stopbar span{flex:1;white-space:normal}#stopbar .hl{display:block;width:fit-content;font-weight:normal}#stopbar .hl.bad{padding:0 .3em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-weight:bold}#nowl .rsb,#cstat .rsb{float:right;margin:-.3em 0 -.3em .1em;min-width:44px;min-height:44px;padding:0;border:0;border-radius:var(--r-s);background:none;color:var(--on-accent);font-size:1em;font-weight:bold}#nowl .rsb:not(.res)::before,#cstat .rsb:not(.res)::before{content:"";display:block;width:1.7em;height:1.7em;margin:auto;border-radius:var(--r-s);background:linear-gradient(90deg,transparent 25%,var(--on-accent) 25% 41.7%,transparent 41.7% 58.3%,var(--on-accent) 58.3% 75%,transparent 75%) center/100% 58.3% no-repeat var(--stop)}#nowl .rsb.res,#cstat .rsb.res{background:var(--yes);padding:0 1em;margin:0 0 0 .5em}#nowl .rsb.res.busy,#cstat .rsb.res.busy,#nowl .rsb.busy:not(.res)::before,#cstat .rsb.busy:not(.res)::before{animation:pinb .6s ease-in-out infinite alternate}#nowl .wkb,#cstat .wkr{float:right;margin-left:.5em;color:var(--fg)}#cstat .wkb{float:right;margin-left:.5em;min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--yes);color:var(--on-accent);font-size:1em}#nowl .wkb.busy,#cstat .wkb.busy{animation:pinb .6s ease-in-out infinite alternate}#nowl .wkb:disabled:not(.busy),#cstat .wkb:disabled:not(.busy){background:transparent;color:var(--fg);border:1px solid var(--line)}#stopbar button{min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:1em}#stopbar button.res{background:var(--yes)}#stopbar button.busy{opacity:.7;animation:pinb .6s ease-in-out infinite alternate}#stopbar.on span{color:var(--fg);font-weight:bold}#stopbar #p0b{background:none;border:2px solid var(--stop);color:var(--fg)}#stopbar #p0b.on{background:var(--stop);color:var(--on-accent)}h1:has(#p0bar:not([hidden])){flex-wrap:wrap}#p0bar{flex:1 0 100%;display:flex;align-items:center;gap:.5em;margin-top:.3em;padding:.1em .5em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:var(--fs-xs);font-weight:bold}#p0bar[hidden]{display:none}#p0bar button{min-height:44px;margin-left:auto;padding:0 1em;background:none;border:1px solid var(--on-accent);border-radius:var(--r-s);color:inherit;font:inherit}body.p0pick #nowl li,body.p0pick #pins li,body.p0pick #list li{cursor:crosshair}#nowl li.p0dark,#pins li.p0dark,#list li.p0dark{filter:brightness(.55);transition:none}
-#schart{width:100%;max-width:40em;display:block}.sj{list-style:none;padding:0;margin:0 0 .8em}.sj li{padding:.35em 0;border-bottom:1px solid var(--line)}.sj small,.sj .why{opacity:.7}.sj li.bad b{color:var(--danger-fg)}.serr{color:var(--danger-fg)}.sv a,.snav a{display:inline-block;min-height:44px;line-height:44px;padding:0 .5em}.sv a[aria-current]{font-weight:bold;text-decoration:none}.sched .none{opacity:.6;margin:.4em 0}.grid{width:100%;border-collapse:collapse;table-layout:fixed;text-align:center}.grid th{font-size:var(--fs-xs);font-weight:normal;opacity:.7}.grid td{padding:0;border:1px solid var(--line)}.grid td a{display:block;min-height:44px;line-height:1.2;padding:.2em 0;text-decoration:none}.grid td.z a{opacity:.5}.grid td.bad a{color:var(--danger-fg);font-weight:bold}.grid.yr td a{min-height:64px}.sj.rep{position:sticky;top:0;background:var(--bg)}.sj .more a{display:inline-block;min-height:44px;line-height:44px}.sched h2{font-size:1em;margin:1em 0 .2em}#stab{border-collapse:collapse}#stab td,#stab th{padding:.1em .5em;text-align:right}
+#schart{width:100%;max-width:40em;display:block}.sj{list-style:none;padding:0;margin:0 0 .8em}.sj li{padding:.35em 0;border-bottom:1px solid var(--line)}.sj small,.sj .why{opacity:.7}.sj li.bad b{color:var(--danger-fg)}.serr{color:var(--danger-fg)}.sv a,.snav a{display:inline-block;min-height:44px;line-height:44px;padding:0 .5em}.sv a[aria-current]{font-weight:bold;text-decoration:none}.sched .none{opacity:.6;margin:.4em 0}.grid{width:100%;border-collapse:collapse;table-layout:fixed;text-align:center}.grid th{font-size:var(--fs-xs);font-weight:normal;opacity:.7}.grid td{padding:0;border:1px solid var(--line)}.grid td a{display:block;min-height:44px;line-height:1.2;padding:.2em 0;text-decoration:none}.grid td.z a{opacity:.5}.grid td.bad a{color:var(--danger-fg);font-weight:bold}.grid.yr td a{min-height:64px}.sj.rep{position:sticky;top:0;background:var(--bg)}.sj .more a{display:inline-block;min-height:44px;line-height:44px}.sched h2{font-size:1em;margin:1em 0 .2em}#flow ul{padding-left:1.2em;margin:.2em 0 1em}#flow h2{font-size:1em;margin:.8em 0 .2em}#stab{border-collapse:collapse}#stab td,#stab th{padding:.1em .5em;text-align:right}
 [data-w=claude2]{--wbg:var(--w-gold);--wsh:var(--w-gold-sh)}[data-w=claude3]{--wbg:var(--w-blue);--wsh:var(--w-blue-sh)}[data-w=claude4]{--wbg:var(--w-green);--wsh:var(--w-green-sh)}[data-w=claude]{--wbg:var(--w-purple);--wsh:var(--w-purple-sh)}[data-w=claude5]{--wbg:var(--w-black);--wsh:var(--w-black-sh)}li[data-w],.cb[data-w]{background:var(--wbg,transparent);border:1px solid var(--wsh,transparent);box-shadow:3px 3px 0 var(--wsh,transparent);border-radius:var(--r-s);margin:0 4px 6px 0}#cstat .cb[data-w]{padding:.1em .4em}#nowl .cb[data-w]{padding:.1em .4em;font-size:var(--fs-m);color:var(--muted);overflow-wrap:anywhere;margin-bottom:0;border-bottom:0;border-radius:var(--r-s) var(--r-s) 0 0}#nowl .cb[data-w]+li[data-w]{border-top-left-radius:0;border-top-right-radius:0}#nowl .wy[data-w]{background:var(--wbg,transparent);border:1px solid var(--wsh,transparent);border-bottom:0;box-shadow:3px 0 0 var(--wsh,transparent);padding:.1em .4em;font-size:var(--fs-m);color:var(--muted);overflow-wrap:anywhere;margin:0 4px 0 0;border-radius:var(--r-s) var(--r-s) 0 0}#nowl .wy[data-w]+li[data-w]{border-top-left-radius:0;border-top-right-radius:0}#nowl .wl{color:var(--link)}#cstat .cb+.cb[data-w]{border-top:1px solid var(--wsh,transparent)}/* #543: tighter Now view; rows keep a 44 px tap height */#nowl li{padding:.35em .4em;min-height:44px;box-sizing:border-box}#nowl li[data-w]{margin-bottom:3px}#nowl .cb .cr{line-height:1.2}#cstat .cb.nocard{background:var(--stop);color:var(--on-accent);border-color:var(--stop);box-shadow:none}#cstat .cb.retry{font-style:italic}
 #schedsec{margin:.3em 0;padding:.2em .6em;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card)}#schedsec h2{font-size:var(--fs-s);margin:.2em 0;color:var(--muted)}#schedl{list-style:none;margin:0;padding:0;font-size:var(--fs-s)}#schedl li.bad{color:var(--danger-fg)}#schede{margin:.2em 0;color:var(--muted)}#schedsec p[hidden]{display:none}#gear[hidden]{display:none}#new,#refresh,#gear,#chattab{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#chattab{width:auto;gap:.25em}#chattab[hidden]{display:none}#chattab svg{width:1em;height:1em}#chattab span{font-size:var(--fs-2xs)}#chattab:not([hidden]){position:relative}#chattab #chatbadge{position:absolute;top:-.3em;right:-.5em;min-width:1.4em;height:1.4em;line-height:1.4em;border-radius:var(--r-pill);background:var(--stop);color:var(--on-accent);font-size:var(--fs-2xs);text-align:center}#chattab #chatbadge[hidden]{display:none}/* #215: text at title size (1/1.6) */#sclr{position:absolute;right:1em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:var(--gray);color:var(--on-accent);font-size:var(--fs-s);line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:var(--fs-input);padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card);color:inherit}#list li[hidden],#pins li[hidden]{display:none}.pinm{flex:none;align-self:center;margin-left:auto;font-size:var(--fs-xs);color:var(--muted)}.pinm+.pin{margin-left:0}
 .hasram{flex-wrap:wrap}.ramw{flex:1 0 100%;white-space:pre-line;font-size:var(--fs-xs);color:var(--muted)}#nowl{margin:0}
@@ -5080,6 +5158,7 @@ STATS_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <p id="stoday">Today: {today}</p>
 <p>Last 14 days, minutes. Solid: app. Faded: gsu. Top = {top} min.</p>
 <svg id="schart" viewBox="0 0 {w} {vh}" role="img" aria-label="Minutes per day">{bars}</svg>
+{flow}
 <table id="stab"><tr><th>day</th><th>min</th><th>app</th><th>gsu</th><th>runs</th><th>acts</th></tr>{rows}</table>
 <script src="help.js"></script></body></html>"""
 LIVE_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">

@@ -64,6 +64,15 @@ has flaps "board flaps (a move undone within 30 min): 1"  # #6 is outside
 has states "worker time: busy 70 %, no-cards 30 %"
 OUT=$(ROUTER_HISTORY=$T/none "$S" --from-json "$T/cards.json")
 has no-history "worker time: no data"
+# --json (#936): the same numbers as data, for the comms app
+OUT=$("$S" --from-json "$T/cards.json" --days 7 --json)
+J() { python3 -I -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if ('"$1"') else 1)' <<<"$OUT"; }
+J 'd["cycle"]["worker"]=={"n":1,"median":7200,"p90":7200}' && ok || bad "json worker: $OUT"
+J 'd["cycle"]["manager"]["n"]==2 and d["cycle"]["manager"]["p90"]==14400' && ok || bad "json manager"
+J 'd["verified"]==3 and d["rework"]==1 and d["rework_pct"]==33 and d["rework_cards"]==[2]' && ok || bad "json rework"
+J 'd["workers"]=={"busy":70,"no-cards":30} and d["flaps"]==1' && ok || bad "json workers"
+OUT=$(ROUTER_HISTORY=$T/none "$S" --from-json "$T/cards.json" --json)
+J 'd["workers"]=={}' && ok || bad "json no history"
 "$S" --days 0 >/dev/null 2>&1; rc=$?
 [ "$rc" = 2 ] && ok || bad "days 0 rc $rc"
 "$S" --bogus >/dev/null 2>&1; rc=$?

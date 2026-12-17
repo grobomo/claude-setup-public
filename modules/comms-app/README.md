@@ -188,6 +188,13 @@ sketches; not reminders) are counted from the secretary DB
 (read-only, local day): "..., 12 actions".
 Tap the usage line for /stats: the last 14 days as bars (app solid,
 gsu faded) and a table (min, app, gsu, runs, actions). No script.
+Above the table, a Flow panel (#936): cycle median/p90 for worker and
+manager cards, rework %, worker time busy / no cards, for the last 7
+days. The numbers come from `tools/report-card-flow --json` logic
+(flow_data, one copy of the math). Cached 10 min and refreshed in a
+background thread, so /stats never waits on GitHub (first load shows
+"loading"). A failed refresh keeps the old numbers and retries in 1
+min. Env FLOW_CARDS_FILE (a cards JSON) replaces the gh read in tests.
 
 Private wiki copy (#69 c): /wiki/ serves static HTML from WIKI_HTML
 (default ~/.local/share/claude-setup/wiki-html), built by

@@ -77,6 +77,16 @@ print(json.dumps({"missing": [], "jobs": [
     j("report", None, F + 30 * 3600)]}))
 X
 export SCHED_CMD=$T/sched.py
+# #936: fake cards and router history for the Flow panel on /stats
+D1=$(date -u -d '-1 day' +%Y-%m-%dT%H:%M:%SZ)
+D2=$(date -u -d '-23 hours' +%Y-%m-%dT%H:%M:%SZ)
+D3=$(date -u -d '-22 hours' +%Y-%m-%dT%H:%M:%SZ)
+cat > "$T/flow-cards.json" <<J
+[{"number":1,"title":"w","created":"$D1","closed":null,
+ "labels":["worker-ok"],"moves":[["$D2","Queued","Now"],["$D3","Now","Verify"]]}]
+J
+printf '{"time":%s,"workers":{"a":{"state":"busy"}}}\n' "$(date +%s)" > "$T/st/router-history.jsonl"
+export FLOW_CARDS_FILE=$T/flow-cards.json
 # #187 login view: a live frame and a fake input-browser.py that
 # saves the request (take-screenshots.py checks it)
 mkdir -p "$T/live"; export COMMS_LIVE_DIR=$T/live INPUT_REQ=$T/input.req

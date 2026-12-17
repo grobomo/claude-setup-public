@@ -3,6 +3,7 @@
 
 Usage: tools/report-card-flow [--days N] [--repo OWNER/NAME]
        tools/report-card-flow --from-json FILE [--days N]
+       --json: print the numbers as one JSON object (#936)
 
 Read-only. Reads every card (issue) updated in the last N days (7)
 with its Project status history (GitHub timeline events
@@ -81,13 +82,11 @@ def hours(sec):
     return f"{sec / 3600:.1f} h"
 
 
-def spread(vals):
-    """'median X, p90 Y (n=N)' or 'no data'."""
-    if not vals:
+def spread(d):
+    """'median X, p90 Y (n=N)' or 'no data', from flow_data's dict."""
+    if not d["n"]:
         return "no data"
-    v = sorted(vals)
-    p90 = v[min(len(v) - 1, int(round(0.9 * (len(v) - 1))))]
-    return f"median {hours(statistics.median(v))}, p90 {hours(p90)} (n={len(v)})"
+    return f"median {hours(d['median'])}, p90 {hours(d['p90'])} (n={d['n']})"
 
 
 def card_stats(cards, since):
@@ -131,14 +130,45 @@ def card_stats(cards, since):
     return cyc, wait, verified, rework, back, into_q, out_q, flaps
 
 
+def flow_data(cards, days, now, history=None):
+    """All numbers as plain data (one copy of the math, #936). Times
+    are seconds; spreads are {"n","median","p90"} (None when n=0).
+    workers: {state: whole %} biggest first, {} without history."""
+    since = now - days * 86400
+    cyc, wait, ver, rew, back, iq, oq, fl = card_stats(cards, since)
+
+    def sp(vals):
+        if not vals:
+            return {"n": 0, "median": None, "p90": None}
+        v = sorted(vals)
+        return {"n": len(v), "median": statistics.median(v),
+                "p90": v[min(len(v) - 1, int(round(0.9 * (len(v) - 1))))]}
+    p = history or os.path.join(STATE, "router-history.jsonl")
+    try:
+        with open(p, encoding="utf-8") as f:
+            st = worker_states(f, since, now)
+    except OSError:
+        st = {}
+    total = sum(st.values())
+    shares = {k: round(100 * v / total) for k, v in
+              sorted(st.items(), key=lambda x: -x[1])} if total else {}
+    return {"days": days, "cycle": {k: sp(v) for k, v in cyc.items()},
+            "wait": sp(wait), "verified": ver, "rework": rew,
+            "rework_pct": 100 * rew // ver if ver else None,
+            "rework_cards": back, "new": iq, "out": oq, "flaps": fl,
+            "workers": shares}
+
+
 def main(argv):
-    days, repo, src = 7, None, None
+    days, repo, src, as_json = 7, None, None, False
     it = iter(argv)
     for a in it:
         if a == "--days":
             days = int(next(it, "0") or 0)
         elif a == "--repo":
             repo = next(it, None)
+        elif a == "--json":
+            as_json = True
         elif a == "--from-json":
             src = next(it, None)
         else:
@@ -159,28 +189,27 @@ def main(argv):
             from board_repo import board_repo  # noqa: E402
             repo = board_repo()
         cards = fetch(repo, since)
-    cyc, wait, ver, rew, back, iq, oq, fl = card_stats(cards, since)
+    data = flow_data(cards, days, now, os.environ.get("ROUTER_HISTORY"))
+    if as_json:
+        print(json.dumps(data))
+        return 0
+    cyc, wait = data["cycle"], data["wait"]
     print(f"## Card flow, last {days} days")
     print()
     print(f"- cycle (created -> Verify), worker cards: {spread(cyc['worker'])}")
     print(f"- cycle, manager cards: {spread(cyc['manager'])}")
     print(f"- queue wait (Queued -> Now): {spread(wait)}")
-    pct = f"{100 * rew // ver} %" if ver else "no data"
+    ver, rew, back = data["verified"], data["rework"], data["rework_cards"]
+    pct = f"{data['rework_pct']} %" if ver else "no data"
     tail = (": " + " ".join(f"#{n}" for n in back[:10])) if back else ""
     print(f"- rework: {rew} of {ver} verified cards went back from Verify ({pct}){tail}")
+    iq, oq = data["new"], data["out"]
     print(f"- flow: {iq} new cards, {oq} first reached Verify/Done"
           f" ({iq / days:.1f} vs {oq / days:.1f} per day)")
-    print(f"- board flaps (a move undone within 30 min): {fl}")
-    p = os.environ.get("ROUTER_HISTORY") or os.path.join(STATE, "router-history.jsonl")
-    try:
-        with open(p, encoding="utf-8") as f:
-            st = worker_states(f, since, now)
-    except OSError:
-        st = {}
-    total = sum(st.values())
-    if total:
-        parts = ", ".join(f"{k} {100 * v / total:.0f} %"
-                          for k, v in sorted(st.items(), key=lambda x: -x[1]))
+    print(f"- board flaps (a move undone within 30 min): {data['flaps']}")
+    st = data["workers"]
+    if st:
+        parts = ", ".join(f"{k} {v} %" for k, v in st.items())
         print(f"- worker time: {parts}")
     else:
         print("- worker time: no data (no router history)")
