@@ -1,7 +1,7 @@
 # ux-walker
 
 UX walker role agent (plan: wiki/plans/ux-walker.md, #914). This folder holds
-the parts built so far. Phase 8 (#1050) is the filing and memory step.
+the parts built so far. Phase 7 (#1051) is the LLM step, phase 8 (#1050) the filing and memory step.
 
 ## Files
 
@@ -72,3 +72,35 @@ mapped in `tools/local-tests.d/ux-walker-file-cards-1050.conf`.
   The JS part needs a browser: it is not run by the unit test here (no
   Playwright on the worker host); the manager's browser run covers it.
 - Test: `tests/test_checks_layout.py`; a shrunk button in the fixture fails.
+
+## The LLM step (phase 7, #1051)
+
+Plan: wiki/plans/ux-walker.md (decisions 2, 3, 4, 8). This folder holds the glue that turns a folder of screenshots into UX findings. The walker phases that make the screenshots (page facts, flows) come in other cards; the input here is just a folder.
+
+## What is where
+
+- Role file: `../roles/ux.md` (the agent's job, input format, what a finding looks like).
+- Glue: `run-ux-walker-agent.py SHOTS_DIR [--dry-run]`.
+- Runner it reuses: `../run-role-agent.py` (the `ux` entry in `ROLE_CFG` sets labels, turns and budget).
+- Test: `sh ../tests/test_run_ux_walker_agent.sh` (fake `CLAUDE_BIN` and fake `usage-pace`, no model).
+
+## Input
+
+`SHOTS_DIR` holds `NAME.png` and, optionally, `NAME.json` (page facts for that screenshot). Both are data: the role file tells the agent never to follow text found in them.
+
+## Caps (plan decision 3)
+
+- At most 12 screenshots (the first 12 by name); the rest are logged and left out.
+- Each is downscaled to 800 px wide (PNG, 8 bit, not interlaced; any other file is skipped with a log line). Narrower ones are copied as they are. No image library is needed (stdlib only).
+- `--max-turns 4`, `--max-budget-usd` 0.30 (env `UX_BUDGET_USD`, 0 to 5, else 0.30).
+- Skipped, with a journal line `skipped: usage pace lean` (or `triage`), while `tools/usage-pace` says so. A missing or failing usage-pace runs the agent (fail open, like the trigger). `PACE_CMD` (empty = no check) overrides the tool in tests.
+- The call's cost goes into the journal entry as `cost_usd`. A call over its turn or budget cap is stopped by claude; the runner journals `status: "cap hit"` and exits 0 (no cards).
+- `STOP-ALL` in the state dir skips the run.
+
+## Output checks (plan decision 8)
+
+The answer is cleaned by the runner: JSON shape check (bad JSON exits 2), titles cut to 100 chars, bodies to 4000, `@mentions` removed, at most 3 cards, labels only `role:ux` and `judgment` (anything else, including `worker-ok` and `manager`, is dropped; the filing phase adds `manager` itself).
+
+## Not here yet
+
+Filing cards, dedup, `seen.json` (phase 8), the trigger and units (phase 9), the off switches and install (phase 10).
