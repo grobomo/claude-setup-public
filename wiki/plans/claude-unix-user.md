@@ -65,4 +65,4 @@ run only what the user read" holds only with it):
 
 ## Phases
 Steps 1-5 are built. The changelog rows (step 6) go in the private wiki, which workers cannot write, so they stay with the manager. Left for a worker:
-1. Update the sudo-window README: the Limits text that says Claude as its own user is "(todo)" (modules/claude/sudo-window/README.md) now says it is done (2026-12-09, claude-user-migration.md). Test: no "(todo)" for that line; the README still passes the wiki checks.
+1. Update the sudo-window README: the Limits text that says Claude as its own user is "(todo)" (modules/claude/sudo-window/README.md) now says it is done (2026-12-09, claude-user-migration.md). Test: no "(todo)" for that line; the README still passes the wiki checks. (built: #1082)
