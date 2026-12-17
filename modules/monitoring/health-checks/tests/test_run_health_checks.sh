@@ -158,6 +158,10 @@ env = dict(os.environ); env.pop("HEALTH_CONF", None)
 p = subprocess.run([sys.executable, "-I", R, "--list"], capture_output=True, text=True)
 check("11 real checks.conf: no errors", p.returncode == 0 and p.stderr == ""
       and len(p.stdout.splitlines()) >= 3, p.stdout + p.stderr)
+# 11b #1037: app-pages is on, every 6 h, with TIMEOUT=90.
+ap = [l for l in p.stdout.splitlines() if l.split()[:1] == ["app-pages"]]
+check("11b app-pages listed: 6h, TIMEOUT=90",
+      len(ap) == 1 and "6h" in ap[0] and "90" in ap[0], p.stdout)
 
 # 12-14 the check scripts, with fake inputs.
 c = os.path.join(d, "checks")
