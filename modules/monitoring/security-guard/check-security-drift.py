@@ -105,7 +105,60 @@ def apply_filter(kind, raw):
             if not l.strip():
                 break  # end of headers
         return "(no x-oauth-scopes header)"
+    if kind == "rootscan":
+        return rootscan_value(json.loads(text))
     raise ValueError("unknown filter " + kind)
+
+
+# #258 phase 3: root-scan.json, written by the root timer
+# (claude-guard-root-scan.py). Its time, audit hits and errors change
+# every run, so they are not hashed; they are checked by rootscan_problems.
+ROOT_SCAN_MAX_AGE = 3600
+ROOT_SCAN_VOLATILE = ("time", "audit", "errors")
+
+
+def rootscan_value(d):
+    """Summary line (shown in drift details) + canonical stable part."""
+    rights = d.get("rights") or {}
+    # most telling first: the guard cuts detail lines at 80 chars
+    summ = "nopasswd %s all %s sudoers=%d visudo=%s wheel=%s" % (
+        ",".join("%s:%s" % (u, (r or {}).get("nopasswd", "?")) for u, r in sorted(rights.items())),
+        ",".join("%s:%s" % (u, (r or {}).get("all", "?")) for u, r in sorted(rights.items())),
+        len(d.get("sudoers") or {}), "ok" if d.get("visudo_ok") else "FAIL",
+        ",".join(d.get("wheel") or []))
+    keep = {k: v for k, v in d.items() if k not in ROOT_SCAN_VOLATILE}
+    return summ + "\n" + canon(keep)
+
+
+def rootscan_problems(e, now=None):
+    """Findings that hold even when the baseline has them: stale file,
+    visudo fail, a sudoers file sudo would skip, a symlink or other
+    non-regular entry in /usr/local/sbin, audit hits, scan errors."""
+    try:
+        with open(os.path.expanduser(e["path"])) as f:
+            d = json.load(f)
+    except Exception:
+        return []  # unreadable is reported by the drift loop
+    n, out = e["name"], []
+    age = (now or time.time()) - (d.get("time") or 0)
+    if age > ROOT_SCAN_MAX_AGE:
+        out.append(("root-scan-stale", n, "root-scan.json is %d min old (timer stopped?)" % (age // 60)))
+    if not d.get("visudo_ok"):
+        out.append(("root-scan", n, "visudo -c failed: sudoers syntax broken"))
+    for path, info in sorted((d.get("sudoers") or {}).items()):
+        if (info or {}).get("bad"):
+            out.append(("root-scan", n, "%s mode %s owner %s: %s" % (
+                path, info.get("mode"), info.get("owner"), info["bad"])))
+    for b in d.get("sbin_bad") or []:
+        out.append(("root-scan", n, "/usr/local/sbin/" + b))
+    a = d.get("audit") or {}
+    if a.get("count"):
+        who = ", ".join("%s via %s x%s" % (x.get("auid"), x.get("exe"), x.get("n"))
+                        for x in a.get("by") or [])
+        out.append(("root-change", n, "%d audited change(s): %s" % (a["count"], who)))
+    if d.get("errors"):
+        out.append(("root-scan", n, "scan errors: " + "; ".join(d["errors"])))
+    return out
 
 
 def read_entry(e):
@@ -233,6 +286,9 @@ def find_drift(anchor):
             if c.get("show"):
                 d += " now: " + c["show"]
             out.append(("drift", name, d))
+    for e in load_manifest():
+        if e.get("filter") == "rootscan":
+            out += rootscan_problems(e)
     return out
 
 
