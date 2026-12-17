@@ -17,6 +17,9 @@ export ROUTE_PROC=$T/proc WORKER_STATUS_DIR=$T/ws
 export ROUTE_ENABLED=1 ROUTE_WORKERS=claude2
 # never read the tester's real wake env file (#937)
 export ALARM_ENV_FILE=$T/no-wake.env
+# #1067: open PRs come from a file, never from the real gh
+export ALARM_PRS_CMD="cat $T/prs.json"
+echo '[]' >"$T/prs.json"
 mkdir -p "$STATE_DIR" "$ROUTE_PROC" "$WORKER_STATUS_DIR"
 T0=1000000; NOW=$T0
 run() { OUT=$(ALARM_NOW=$NOW python3 "$S" "$@" 2>&1); RC=$?; }
@@ -309,6 +312,35 @@ S0=$(date +%s%N); run show; S1=$(date +%s%N); wait "$LP"
 chk "K6 lock held by another caller: show waits" '[ $(( (S1-S0)/1000000 )) -ge 1000 ]'
 for i in 1 2 3 4 5 6; do ALARM_NOW=$NOW python3 "$S" show >/dev/null 2>&1 & done; wait
 chk "K7 6 shows at once: state is valid JSON" 'python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$STATE_DIR/worker-alarm.json"'
+
+echo "== OLD PR (#1067)"
+# prs N BRANCH AGE_H: one open PR created AGE_H h before NOW
+iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
+prs() { printf '[{"number":%s,"headRefName":"%s","createdAt":"%s","updatedAt":"%s"}]' \
+  "$1" "$2" "$(iso $((NOW-$3*3600)))" "$(iso $((NOW-60)))" >"$T/prs.json"; }
+reset; hb busy; prs 813 claude4/1067-x 5; run
+chk "O1 created 5 h ago, updated 1 min ago: OLD PR" 'has "OLD PR: #1067 PR 813 open 5 h (limit 4)"'
+reset; hb busy; prs 813 claude4/1067-x 3; run
+chk "O2 created 3 h ago: none" '! has "OLD PR"'
+reset; hb busy; prs 813 main-fix 9; run
+chk "O3 not a worker branch: none" '! has "OLD PR"'
+reset; hb busy; prs 813 claude4/1067-x 5; run
+FIRST=$OUT; NOW=$((T0+3600)); hb busy; prs 813 claude4/1067-x 6; run show
+chk "O4 hour later: text changed" '[ "$OUT" != "$FIRST" ] && has "open 6 h"'
+cat >"$T/key.py" <<'PY'
+import importlib.machinery, os, sys
+ld = importlib.machinery.SourceFileLoader("co", sys.argv[1])
+m = ld.load_module()
+print("\n".join(sorted(m.worker_checks())))
+PY
+CO=$D/modules/claude/office-watchdog/check-office.py
+reset; hb busy; prs 813 claude4/1067-x 5; K1=$(WORKER_ALARM_CMD="python3 $S show" ALARM_NOW=$NOW python3 -I "$T/key.py" "$CO")
+NOW=$((T0+3600)); hb busy; prs 813 claude4/1067-x 6
+K2=$(WORKER_ALARM_CMD="python3 $S show" ALARM_NOW=$NOW python3 -I "$T/key.py" "$CO")
+OUT="$K1 | $K2"
+chk "O5 two checks 1 h apart: same watchdog key" '[ -n "$K1" ] && grep -q "OLD PR" <<<"$K1" && [ "$K1" = "$K2" ]'
+reset; hb busy; ALARM_PRS_CMD=false run
+chk "O6 gh fails: quiet" '[ -z "$OUT" ]'
 
 run bogus
 chk "X1 unknown mode: usage, rc 2" '[ $RC = 2 ] && has "Usage"'
