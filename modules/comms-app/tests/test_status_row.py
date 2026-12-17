@@ -54,6 +54,9 @@ check("browser: banner not covered by the bar at the top",
 check("browser: search hides the status block", "if v != [False, False]:" in sr)
 check("#links a is a 44 px tap target (#1010)",
       re.search(r"#links a\{display:inline-block;min-height:44px;line-height:44px", src) is not None)
+check("title bar and #sbar have no top padding, 8 px back for #956 (#1010)",
+      "margin:0 -.5em;padding:0 .5em .4em}body.hashelp.list h1" in src
+      and "margin:0 -.5em;padding:0 .5em .2em}body.list.shide:not(.sup) #sbar" in src)
 
 print("failed %d" % fails)
 sys.exit(1 if fails else 0)
