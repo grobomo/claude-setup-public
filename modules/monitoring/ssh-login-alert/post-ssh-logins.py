@@ -59,6 +59,41 @@ WTMP = re.compile(r"^(\S+)\s+(\S+)\s+(\S+)\s+(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]
 SLACK = 10
 
 
+def write_atomic(path, text):
+    """#1095: write PATH.tmp in the same dir, fsync, rename over PATH. On
+    a full disk the write fails before the rename, so the old file stays
+    whole (open(path, "w") truncated it first, then failed)."""
+    tmp = path + ".tmp"
+    try:
+        with open(tmp, "w") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def read_epoch(path, default):
+    """Epoch seconds saved in PATH. Missing: `default`. Empty or
+    unparsable (a cut-off write): the file's mtime, so only logins after
+    the last write post and the alert does not stop (#1095)."""
+    if not os.path.exists(path):
+        return default
+    try:
+        return float(open(path).read().strip())
+    except (ValueError, OSError):
+        print(f"post-ssh-logins: {path} unreadable; using its mtime", file=sys.stderr)
+        try:
+            return os.stat(path).st_mtime
+        except OSError:
+            return default
+
+
 def journal(jctl, args):
     r = subprocess.run([jctl, "-u", "sshd", "-o", "json", "--no-pager"] + args,
                        capture_output=True, text=True, timeout=60)
@@ -139,10 +174,8 @@ def from_copy_file(gh, last, repo, issue, state, cursor):
     if the file cannot be used (caller falls back to wtmp)."""
     path = os.environ.get("ACCEPTED_FILE", "/var/lib/claude-sshd-accepted/accepted.jsonl")
     fstate = state + ".file"
-    if os.path.exists(fstate):
-        since = float(open(fstate).read().strip() or 0)
-    else:  # first time: start where the journal left off
-        since = cursor_time(cursor) or time.time()
+    # first time: start where the journal left off
+    since = read_epoch(fstate, cursor_time(cursor) or time.time())
     entries = file_entries(path, since)
     if entries is None:
         return None
@@ -150,7 +183,7 @@ def from_copy_file(gh, last, repo, issue, state, cursor):
         # wtmp has a login the file lacks: the copier is not running
         if wtmp_logins(last, since + SLACK):
             return None
-        open(fstate, "w").write(str(since))
+        write_atomic(fstate, str(since))
         return 0
     logins = [d for d in (describe(e) for e in entries) if d]
     if logins:
@@ -161,7 +194,7 @@ def from_copy_file(gh, last, repo, issue, state, cursor):
             return 1
         print(f"post-ssh-logins: posted {n} login(s) from the copy file")
     newest = max(int(e["__REALTIME_TIMESTAMP"]) for e in entries) / 1e6
-    open(fstate, "w").write(str(newest))
+    write_atomic(fstate, str(newest))
     return 0
 
 
@@ -175,17 +208,19 @@ def no_access(gh, last, repo, issue, state, cursor, why):
     print(f"post-ssh-logins: cannot read sshd's journal ({why})", file=sys.stderr)
     today = time.strftime("%Y-%m-%d")
     warned = state + ".warned"
-    if not (os.path.exists(warned) and open(warned).read().strip() == today):
+    try:
+        warned_today = open(warned).read().strip() == today
+    except OSError:
+        warned_today = False
+    if not warned_today:
         body = (f"@{owner} WARNING: the SSH-login alert cannot read sshd's "
                 f"journal ({why}). Logins are posted from wtmp for now (no key info). "
                 "Fix: put the alert's account in group systemd-journal (README, Needs).")
         if post(gh, repo, issue, body):
-            open(warned, "w").write(today)
+            write_atomic(warned, today)
     wstate = state + ".wtmp"
-    if os.path.exists(wstate):
-        since = float(open(wstate).read().strip() or 0)
-    else:  # first fallback run: start where the journal left off
-        since = cursor_time(cursor) or time.time()
+    # first fallback run: start where the journal left off
+    since = read_epoch(wstate, cursor_time(cursor) or time.time())
     logins = wtmp_logins(last, since)
     if logins:
         n = len(logins)
@@ -197,7 +232,7 @@ def no_access(gh, last, repo, issue, state, cursor, why):
         if post(gh, repo, issue, body):
             since = logins[-1][0]
             print(f"post-ssh-logins: posted {n} login(s) from wtmp")
-    open(wstate, "w").write(str(since))
+    write_atomic(wstate, str(since))
     return 1
 
 
@@ -233,17 +268,34 @@ def main():
     last = os.environ.get("LAST", "last")
     os.makedirs(os.path.dirname(state), exist_ok=True)
 
-    cursor = open(state).read().strip() if os.path.exists(state) else ""
+    cursor, broken = "", None
+    if os.path.exists(state):
+        try:
+            cursor = open(state).read().strip()
+        except (OSError, ValueError):
+            pass
+        if not cursor:  # empty or unreadable: a cut-off write (#1095)
+            try:
+                broken = os.stat(state).st_mtime
+            except OSError:
+                broken = time.time()
+            print("post-ssh-logins: cursor file unreadable; re-reading the journal "
+                  "since its mtime", file=sys.stderr)
+            # synthetic cursor, only for cursor_time() in the wtmp checks
+            cursor = f"t={int(broken * 1e6):x}"
     if journal_hint(jctl):
         return no_access(gh, last, repo, issue, state, cursor, "journalctl hint")
     if not cursor:
         newest = journal(jctl, ["-n", "1"])
         if newest:
-            open(state, "w").write(newest[-1]["__CURSOR"])
+            write_atomic(state, newest[-1]["__CURSOR"])
         print("post-ssh-logins: first run, baseline saved (older logins not posted)")
         return 0
 
-    entries = journal(jctl, ["--after-cursor=" + cursor])
+    if broken is not None:  # duplicates beat misses
+        entries = journal(jctl, ["--since", f"@{int(broken)}"])
+    else:
+        entries = journal(jctl, ["--after-cursor=" + cursor])
     if not entries:
         t = cursor_time(cursor)
         if t is not None and wtmp_logins(last, t + SLACK):
@@ -263,7 +315,7 @@ def main():
         if not post(gh, repo, issue, body):
             return 1
         print(f"post-ssh-logins: posted {n} login(s)")
-    open(state, "w").write(entries[-1]["__CURSOR"])
+    write_atomic(state, entries[-1]["__CURSOR"])
     return 0
 
 
