@@ -2,7 +2,7 @@
 
 Status: building: phase 1 and the heartbeat built (#258, check-security-drift.py,
 15-min timer, health check); phase 2 built for the receptionist chat log only;
-1b only partly (firewall); phase 3 (root scan, needs a user yes), phase 4 (2FA,
+1b built (#1030); phase 3 (root scan, needs a user yes), phase 4 (2FA,
 #249) and the comment feeds are not built. Audited 2026-12-16. Plan reviewed
 2026-12-13 by a fresh subagent (12 points folded in below).
 
@@ -68,6 +68,9 @@ chat that tries to move a security boundary without 2FA approval
    visibility` per repo in inventory), gh token scopes (header
    `x-oauth-scopes`, names only). Tests: planted public repo in a
    fake gh, extra scope, changed zone file.
+   built: #1030 (root-only files marked if_readable: skipped
+   while unreadable since baseline, a finding if they become
+   unreadable later).
 2. Intent hint digest (design point 5). BUILT for the receptionist chat log (#258 PR); comment feeds still open. Tests: phrase hit gives
    one digest line; same item twice = one line; cap holds; hit +
    drift raises severity.

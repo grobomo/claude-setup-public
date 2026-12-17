@@ -100,6 +100,71 @@
    "filter": "sorted"
   },
   {
+   "name": "firewall-zones",
+   "issue": 258,
+   "cmd": [
+    "firewall-cmd",
+    "--list-all-zones"
+   ],
+   "if_readable": true
+  },
+  {
+   "name": "firewall-zone-files",
+   "issue": 258,
+   "cmd": [
+    "sh",
+    "-c",
+    "cd /etc/firewalld/zones && sha256sum -- *.xml"
+   ],
+   "filter": "sorted",
+   "if_readable": true
+  },
+  {
+   "name": "wireguard-config",
+   "issue": 258,
+   "cmd": [
+    "sh",
+    "-c",
+    "cd /etc/wireguard && sha256sum -- *.conf"
+   ],
+   "filter": "sorted",
+   "if_readable": true
+  },
+  {
+   "name": "wireguard-peers",
+   "issue": 258,
+   "needs_root": true,
+   "cmd": [
+    "wg",
+    "show",
+    "all",
+    "peers"
+   ]
+  },
+  {
+   "name": "repo-visibility",
+   "issue": 258,
+   "cmd": [
+    "python3",
+    "-I",
+    "~/claude-setup/modules/monitoring/security-guard/read-repo-visibility.py",
+    "~/claude-setup/wiki/inventory/projects.md"
+   ],
+   "show": true
+  },
+  {
+   "name": "gh-token-scopes",
+   "issue": 258,
+   "cmd": [
+    "gh",
+    "api",
+    "-i",
+    "user"
+   ],
+   "filter": "scopes",
+   "show": true
+  },
+  {
    "name": "sudoers",
    "issue": 106,
    "needs_root": true,

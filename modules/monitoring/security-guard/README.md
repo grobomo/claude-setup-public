@@ -1,4 +1,4 @@
-# security-guard (#258), phases 1 and 2
+# security-guard (#258), phases 1, 1b and 2
 
 Flags drift of security boundaries (receptionist tool limits, Claude settings and hooks, listening ports, timers, token file modes) against a baseline the user approved. Flag only: it never reverts anything. Plan: [wiki/plans/security-guard.md](../../../wiki/plans/security-guard.md).
 
@@ -22,7 +22,15 @@ $P baseline --approved URL
 `check --chats FILE`: with drift, chat hits are re-reported as `intent-high` (exit 1, once per item), because a chat that asked for access plus a changed boundary is the pattern from #258. An unreadable chat log is a finding. A hint is not proof: phrases can be missed or quoted innocently. Real proof needs 2FA (#249).
 
 ## Manifest
-`manifest.json`: entries with `name`, `path` or `cmd`, a `filter` (raw, sorted, grep:REGEX, block:REGEX, settings, ports), `show`, `ok_rc`, `needs_root` (skipped until phase 3).
+`manifest.json`: entries with `name`, `path` or `cmd`, a `filter` (raw, sorted, grep:REGEX, block:REGEX, settings, ports, scopes), `show`, `ok_rc`, `needs_root` (skipped until phase 3), `if_readable` (see above).
+
+## Second pass entries (phase 1b, #1030)
+- `firewall-zones`: hash of `firewall-cmd --list-all-zones` (runtime rules). `firewall-zone-files`: sha256 of each `/etc/firewalld/zones/*.xml` (saved rules, also the ones not loaded yet).
+- `wireguard-config`: sha256 of each `/etc/wireguard/*.conf`. `wireguard-peers` (`wg show`) needs root: skipped until phase 3.
+- `repo-visibility`: `read-repo-visibility.py` reads the table in `wiki/inventory/projects.md` and runs `gh repo view OWNER/NAME --json visibility` per repo (OWNER is the logged-in account; the wiki only has the placeholder). One line per repo, `NAME listed=private actual=public`, so a repo made public is drift. A failed gh call is a finding.
+- `gh-token-scopes`: the `x-oauth-scopes` header of `gh api -i user`, scope names only, sorted (the body with account details is dropped). Fine-grained tokens send no header; that is recorded as its own value.
+
+`if_readable: true` (manifest): for root-only files this user may not read (`/etc/firewalld` is root 750, `/etc/wireguard` root 700, and polkit may refuse `firewall-cmd`). Unreadable at baseline AND now: no finding (`baseline` prints a warning so you know it is not checked; phase 3 reads it as root). Readable at baseline but not now: `unreadable` finding. Unreadable before, readable now: `drift`.
 
 ## Run it every 15 minutes
 `run-security-guard.{service,timer}` run `check --chats ...` every 15 min as a user timer. `install-security-guard.sh ANCHOR OWNER/REPO#N` writes `~/.config/claude-setup/security-guard.env` (mode 600: the anchor and the report target), copies the units and enables the timer. It refuses unless the saved baseline hashes to ANCHOR, so a baseline nobody approved cannot be installed by mistake. Run it only after the user approved the baseline (2FA, #249). Findings make the unit fail on purpose (exit 1): `systemctl --user --failed` shows it.
@@ -37,6 +45,6 @@ Undo: `systemctl --user disable --now run-security-guard.timer`, then delete the
 Every run writes `last-run` (time and finding count). The health check `security-guard` (`health-checks/checks/check-security-guard-heartbeat.sh`, every 15 min, P1 card on failure) fails when it is older than 1 h or missing, so a stopped guard is not silent. Before install (no env file) it passes.
 
 ## Tests
-`bash tests/test_check_security_drift.sh` (31 checks) and `bash tests/test_install_and_heartbeat.sh` (20 checks: installer, units, heartbeat). No network.
+`bash tests/test_check_security_drift.sh` (44 checks; 32-44 are phase 1b with a fake `gh` and `firewall-cmd` on PATH) and `bash tests/test_install_and_heartbeat.sh` (20 checks: installer, units, heartbeat). No network.
 
-Status: scripts, tests, timer units and heartbeat. Not installed yet: needs the user's baseline approval. Open: comment feeds (GitHub issue comments) are not scanned; phase 1b entries; phase 3 root scan.
+Status: scripts, tests, timer units and heartbeat. Not installed yet: needs the user's baseline approval. Open: comment feeds (GitHub issue comments) are not scanned; phase 3 root scan.
