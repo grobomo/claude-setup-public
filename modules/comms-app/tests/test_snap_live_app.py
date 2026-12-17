@@ -367,10 +367,29 @@ if sync_playwright:
         os.environ["SNAP_LOAD_SECS"] = "1.5"
         out = snap.snap_local(base + "/never", os.path.join(td, "b.png"))
         check("T9h snap_local: no rows -> 'no rows after 1.5 s'",
-              out.get("board-loaded") == ["no rows after 1.5 s"])
+              out.get("board-loaded", [""])[0] == "no rows after 1.5 s")
+        check("T9h2 ...the only card (#942) and it names the skipped checks",
+              list(out) == ["board-loaded"]
+              and "not run: board did not load: " in out["board-loaded"][1]
+              and "block-has-card" in out["board-loaded"][1]
+              and "counts-match" in out["board-loaded"][1])
         check("T9i ...and the PNG is still saved", os.path.getsize(os.path.join(td, "b.png")) > 0)
     sv.shutdown()
     os.environ.pop("SNAP_LOAD_SECS", None)
+
+# 9b. not loaded: one card, page errors folded in (#942)
+nl = snap.board_not_loaded(20, ["request failed: /api/list"])
+src_tool = open(os.path.join(ROOT, "tools", "snap-live-app")).read()
+check("T9w2 snap_local files board_not_loaded when not loaded, runs no checks",
+      "bad = board_not_loaded(secs, errs)" in src_tool
+      and src_tool.index("bad = run_checks(page)") < src_tool.index("else:  # #942"))
+check("T9x not loaded -> only board-loaded", list(nl) == ["board-loaded"])
+check("T9y ...page errors folded into it",
+      "page error: request failed: /api/list" in nl["board-loaded"])
+check("T9z ...no skipped-list entry for board-loaded itself",
+      "board-loaded" not in nl["board-loaded"][1].split(": ", 2)[2])
+check("T9z2 ...without errors, no page error line",
+      len(snap.board_not_loaded(20, [])["board-loaded"]) == 2)
 
 # 9. board wait with a stub page (#919): runs without a browser
 class StubPage:

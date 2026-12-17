@@ -332,6 +332,18 @@ def wait_for_board(page, secs):
         return False
 
 
+def board_not_loaded(secs, errs):
+    """The result when no board row showed (#942): only board-loaded.
+    The checks that need rows are listed as not run; the page errors
+    (usually the failed board fetch itself) are folded in, so one
+    cause files one card, not three."""
+    msgs = ["no rows after %g s" % secs,
+            "not run: board did not load: " + ", ".join(
+                sorted(n for n in CHECKS if n != "board-loaded"))]
+    msgs += ["page error: " + e for e in errs]
+    return {"board-loaded": msgs}
+
+
 def wait_for_blocks(page, secs=SETTLE_SECS):
     """Wait until the block-has-card check passes (#929). The app moves a
     block under its Now card only after both /api/status and /api/list
@@ -370,13 +382,14 @@ def snap_local(url, png):
         page.goto(url)
         secs = load_secs()
         loaded = wait_for_board(page, secs)
-        page.wait_for_timeout(500)  # status blocks load by their own fetch
-        wait_for_blocks(page)  # #929: blocks settle under their cards
-        bad = run_checks(page)
-        if not loaded:  # still save the PNG below
-            bad["board-loaded"] = ["no rows after %g s" % secs]
-        if errs:
-            bad["page-errors"] = errs
+        if loaded:
+            page.wait_for_timeout(500)  # status blocks load by their own fetch
+            wait_for_blocks(page)  # #929: blocks settle under their cards
+            bad = run_checks(page)
+            if errs:
+                bad["page-errors"] = errs
+        else:  # #942: one cause, one card; the page has no rows to check
+            bad = board_not_loaded(secs, errs)
         page.screenshot(path=png)
         b.close()
     return bad
