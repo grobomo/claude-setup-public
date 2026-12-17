@@ -130,6 +130,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0017 Todo board: GitHub Projects, issues are the cards](decisions/0017-todo-board-github-projects.md)
 - [0018 EPEL via AlmaLinux x86_64_v2 rebuild, pinned to minor](decisions/0018-epel-almalinux-altarch.md)
 - [0019 Firewall: public zone allows ssh only](decisions/0019-firewall-public-zone-ssh-only.md)
+- [0103 Firewall tool: firewalld, one small script](decisions/0103-firewall-tool-firewalld.md)
 - [0020 sudo window: sudo itself enforces the end time](decisions/0020-sudo-window-notafter-expiry.md) (old name; now "gsu run", see 0030)
 - [0021 gitleaks in CI for secret patterns (proposed)](decisions/0021-gitleaks-in-ci.md)
 - [0022 Secretary replaces per-issue workers](decisions/0022-secretary-replaces-issue-workers.md) -- supersedes 0001
