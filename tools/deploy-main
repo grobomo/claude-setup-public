@@ -265,7 +265,7 @@ rerender_units() {
     [ -f "$LIVE/$idir/$i" ] || continue
     for f in $1; do
       if [ "$f" = "$idir/$i" ] || grep -qF "${f##*/}" "$LIVE/$idir/$i"; then
-        rt=$(mktemp -d) || return 1
+        rt=$(mktemp -d) || return 1; trap 'rm -rf "$rt"' EXIT
         if PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin UNIT_DIR=$rt NO_SYSTEMCTL=1 \
             sh "$LIVE/$idir/$i" >/dev/null 2>&1; then
           for b in "$rt"/*; do
