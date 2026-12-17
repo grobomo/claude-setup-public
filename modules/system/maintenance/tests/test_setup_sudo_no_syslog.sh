@@ -64,8 +64,8 @@ rm -f "$F"
 # setting (cannot be turned off there) and rejects the line. The
 # script targets classic sudo ("visudo version ..."), as on AlmaLinux (#903).
 if ! command -v visudo > /dev/null; then echo "SKIP  real visudo not installed"
-elif ! visudo --version 2>&1 | grep -q '^visudo version'; then
-  echo "SKIP  visudo is not classic sudo (visudo-rs has no syslog setting)"
+elif vv=$(visudo --version 2>&1 | head -n 1); ! echo "$vv" | grep -q '^visudo version'; then
+  echo "SKIP  visudo --version: $vv | reason: not classic sudo (visudo-rs has no syslog setting)"
 else
   run apply > /dev/null
   out=$(visudo -cf "$F" 2>&1); check "real visudo -cf accepts the file" '[ $? -eq 0 ]'
