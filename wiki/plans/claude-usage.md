@@ -28,6 +28,15 @@ before and after change? Can we track stats in a graph?"
    file) only when the user writes. Compare on wiki/usage.md.
 3. Lower effort for routine work (per-session /effort; check how an
    unattended start can set it).
+   BUILT 2026-12-17 (#1089), off: `ROUTE_EFFORT=low` in
+   claude-wake.env makes tools/route-start start worker runs with
+   `claude -p --effort low` (code.claude.com/docs/en/cli-reference).
+   Unset = no flag = the model default (medium on Opus 5.5,
+   code.claude.com/docs/en/model-config). Manager session unchanged
+   (not routine). Remote workers (worker-launch) not yet: sudo drops
+   the env, so it needs its own setting (later card).
+   To compare: note worker read/reply and replies/day in the private
+   usage.md before switching on, then 1-2 days after.
 
 ## Experiment: smaller context (user, #72, 2026-12-08)
 Fact: read per reply = context size, avg 160-195k/day (wiki/usage.md).

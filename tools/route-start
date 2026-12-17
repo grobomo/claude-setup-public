@@ -226,11 +226,33 @@ def oom_adj():
     return ""
 
 
-def run_script(adj):
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
+
+def effort():
+    """#1089 (plan claude-usage.md step 3): ROUTE_EFFORT (claude-wake.env)
+    = the reasoning effort for worker runs, passed as `claude --effort
+    LEVEL` (code.claude.com/docs/en/cli-reference; `claude --help`:
+    low, medium, high, xhigh, max). Unset or "" = off: no flag, the
+    model's default. A flag, not an env var: the run goes through
+    sudo (as-worker), which drops the env (lesson 814). Returns "" or
+    a level; anything else is off, with a log line."""
+    v = os.environ.get("ROUTE_EFFORT", "").strip().lower()
+    if not v or v in EFFORTS:
+        return v
+    print(f"route-start: ROUTE_EFFORT={v!r} is not one of "
+          f"{', '.join(EFFORTS)}: no --effort", file=sys.stderr)
+    return ""
+
+
+def run_script(adj, eff=""):
     """The bash -lc script that starts claude. With adj it is run through
     `choom -n ADJ --` (util-linux). No choom on the worker's PATH: start
-    as before and write one line to the run's .err file (no failure)."""
+    as before and write one line to the run's .err file (no failure).
+    eff: a level from effort() adds `--effort LEVEL` (#1089)."""
     run = f"timeout -k 10 {LIMIT_S} claude -p --output-format json"
+    if eff:
+        run += f" --effort {eff}"
     # #820: the gh shim logs the worker's gh calls (its own state dir)
     head = ("cd ~/claude-setup-public && "
             "PATH=$HOME/claude-setup-public/tools/gh-shim:$PATH && ")
@@ -690,7 +712,7 @@ def launch(worker, key, text, held_ids=""):
                  f" --unit=route-{n}-{int(time.time())}")
     aw = os.environ.get("AS_WORKER") or os.path.join(HERE, "as-worker")
     cmd = shlex.split(scope) + [aw, worker, f"route-{n}",
-           "bash", "-lc", run_script(oom_adj())]
+           "bash", "-lc", run_script(oom_adj(), effort())]
     env = dict(os.environ)
     # #317: a router run from a shell without XDG_RUNTIME_DIR made
     # systemd-run --user fail at once ("user scope bus"), and the
