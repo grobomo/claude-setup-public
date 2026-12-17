@@ -41,6 +41,7 @@ The check `decisions-accepted` (every 24h, `checks/check-decisions-accepted.sh`)
 ## First checks
 - `disk-memory`, every 15m: / and home at most 90% full, RAM at most 90% used.
 - `cpu-load`, every 15m: 15-minute load at most 2 per CPU. Each run also appends one row to `~/.local/state/claude-setup/health-checks/cpu-load.csv` (#735): `time,load1,load5,load15,cpus,claude,tests` (Claude processes, running `tools/run-local-tests`). Data for a later decision on the limit or a CPU admission gate; a logging error never changes the check result, and an unreadable `/proc/loadavg` writes no row. The file keeps 30 days of rows (#793): each run drops older ones (temp file + rename), so it stays near 180 KB. Test: 13c-f in `tests/test_run_health_checks.sh`.
+- Read that CSV (#735): `tools/summarize-cpu-load [CSV]` prints rows, time span, and per Claude-session count and tests-running group the average 5-min load, average and max 15-min load, and the share of rows over the limit (`MAX_PER_CPU`, default 2). Test: `tests/test_summarize_cpu_load.sh`.
 - `vpn-snapshot`, every 1h: the WireGuard handshake snapshot (read by the VPN login alert) is under 10 min old.
 - `rca-missing`, every 1h (#523): see above.
 - `app-port`, every 5m (#530): see restart-app above.
