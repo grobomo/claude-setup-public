@@ -51,5 +51,29 @@ t "not found: no file" '[ -z "$(ls -A "$T/rv" 2>/dev/null)" ]'
 BOARD_CONFIG=/nonexistent REPO=o/cards go 479
 t "only REPO set: no repo, exit 1" '[ $rc = 1 ] && grep -q "no repo" <<<"$out" && [ ! -e "$T/gh.log" ]'
 
+# #907: never OK over a changes review
+mkdir -p "$T/rv"
+R=$T/rv/pr-479-${H:0:12}
+rv() { printf '[auto-review] %s (PR 479)\n\nFixes:\n1. fix the thing\n' "$1" >"$2"; }
+pre() { rm -rf "$T/rv"; mkdir -p "$T/rv"; rm -f "$T/gh.log" "$T/sec.log"; }
+go2() { out=$(python3 -I "$AP" "$@" 2>&1); rc=$?; }
+pre; rv changes "$R-aaaaaaaa.md"; go2 479
+t "changes review: exit 5" '[ $rc = 5 ] && grep -q "fix the thing" <<<"$out" && grep -q "aaaaaaaa.md" <<<"$out"'
+t "changes review: no .ok, no comment" '[ ! -e "$R.ok" ] && [ ! -e "$T/sec.log" ]'
+pre; rv no-blocking-findings "$R-aaaaaaaa.md"; go2 479
+t "ok review: approved" '[ $rc = 0 ] && [ -f "$R.ok" ]'
+pre; go2 479
+t "no review: approved" '[ $rc = 0 ] && [ -f "$R.ok" ]'
+pre; rv changes "$R-aaaaaaaa.md"; rv changes "$R-bbbbbbbb.md"; touch -d '2 hours ago' "$R-bbbbbbbb.md"; rv no-blocking-findings "$R-cccccccc.md"; go2 479
+t "newest review wins (ok)" '[ $rc = 0 ]'
+pre; rv changes "$R-aaaaaaaa.md"; go2 479 --over-changes "nit only"
+t "over-changes: approved, reason in trail" '[ $rc = 0 ] && [ -f "$R.ok" ] && grep -q "Manager: OK over auto-review changes: nit only" "$T/sec.log"'
+pre; rv changes "$R-aaaaaaaa.md"; go2 479 --over-changes ""
+t "over-changes empty: usage, exit 4" '[ $rc = 4 ] && [ ! -e "$R.ok" ]'
+go2 479 --over-changes
+t "over-changes no reason: exit 4" '[ $rc = 4 ]'
+pre; rv changes "/$T/rv/pr-479-ffffffffffff-aaaaaaaa.md"; go2 479
+t "other head's changes review ignored" '[ $rc = 0 ]'
+
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
