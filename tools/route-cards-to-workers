@@ -441,13 +441,21 @@ def starved(verdict, now, dry):
     return out
 
 
-def file_standing_card():
-    """#953: a starved worker and no worker-ok card Queued: file one due
-    standing job (wiki/plans/standing-work.md; at most one per run, the
-    tool keeps the cadence). Only ever a worker-ok card (decision 0087)."""
-    out = run(env("ROUTE_STANDING_CMD", os.path.join(HERE, "file-standing-card")), "--apply")
-    print(f"standing work: {out.strip()}")
-    journal(f"standing work: {out.strip()}")
+def file_standing_card(cards=()):
+    """#953: a starved worker: file one due standing job (wiki/plans/
+    standing-work.md; at most one per run, the tool keeps the cadence).
+    #994: no queued_ok test (blocked cards and parents made it never
+    run); a job whose last card is still open is skipped. One journal
+    line per call: "standing: filed #N" or "standing: skip (REASON)".
+    Only ever a worker-ok card (decision 0087)."""
+    opn = ",".join(str(x["number"]) for x in cards if x.get("state") == "OPEN")
+    out = run(env("ROUTE_STANDING_CMD", os.path.join(HERE, "file-standing-card")),
+              "--apply", extra_env={"STANDING_OPEN": opn}).strip()
+    m = re.match(r"filed \S+: .*?#(\d+)", out)
+    msg = f"standing: filed #{m.group(1)}" if m else (
+        f"standing: filed ({out[:80]})" if out.startswith("filed") else f"standing: skip ({out[:80]})")
+    print(msg)
+    journal(msg)
 
 
 def journal(msg):
@@ -2973,8 +2981,8 @@ def main(a):
     if assigned:  # verdicts are fresh only after a full assign
         ok_s, sv = step("starved", starved, r.verdict, int(time.time()), dry)
         star = sv if ok_s else []
-        if star and not dry and not queued_ok_cards(cards):  # #953
-            step("standing", file_standing_card)
+        if star and not dry and not p0:  # #953, #994: no queued_ok test
+            step("standing", file_standing_card, cards if ok else [])
     rc = 1 if errors else 0
     qok = queued_ok_cards(cards) if ok else []
     for e in errors:
