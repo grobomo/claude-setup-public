@@ -22,3 +22,7 @@ Format: `## YYYY-MM-DD #card: short title`, then two bullets: "- Wrong:" (what w
 ## 2026-12-15 #670: comms-app changes need the browser check before push
 - Wrong: workers pushed comms-app fixes blind and used up the 2 fix runs on CI round trips.
 - Rule: before pushing anything under `modules/comms-app/`, run `tools/check-comms-app-browser` and paste its FAIL lines (or the skip line) in the PR. See wiki/howto/check-comms-app-in-browser.md.
+
+## 2026-12-16 #911: a left-over manager step goes under "## Needs the manager"
+- Wrong: a workflow patch sat in a PR body with no owner; nobody applied it for a day (lesson 909).
+- Rule: any step only the manager can do (apply a workflow patch, a sudo command) goes under a heading `## Needs the manager` in the PR body. After the merge the sweep opens a manager card with that section. Put the whole step there, not a pointer.

@@ -40,6 +40,7 @@ cat >"$T/bin/board" <<EOF
 #!/bin/sh
 echo "\$*" >>"$T/board.log"
 [ "\$3" = --test ] && cp "\$4" "$T/steps.txt"
+[ "\$1" = add ] && [ "\$4" = -F ] && cp "\$5" "$T/mstep.txt"
 [ "\$1" = cards-json ] && cat "$T/cards.json"
 exit 0
 EOF
@@ -98,11 +99,35 @@ t "body section: no alert" '! grep -q add-local "$T/say.log" 2>/dev/null'
 reset; echo '{"body":"## How to test\n\n"}' >"$T/body.json"; go
 t "empty section counts as missing" 'grep -q "^verify 324 --no-test " "$T/board.log" && grep -q add-local "$T/say.log"'
 
+# #911: a body line "#909 ..." is text, not a heading
+reset
+echo '{"body":"## How to test\n\nfirst\n#909 must deploy first\nlast\n\n## Diff\nstat"}' >"$T/body.json"; go
+t "#911 test section keeps a #123 line" 'grep -q "^#909 must deploy first" "$T/steps.txt" && grep -q "^last" "$T/steps.txt" && ! grep -q "stat" "$T/steps.txt"'
+reset; echo '{"body":"## Needs the manager\n\nstep one\n#909 first\nstep two\n\n## Diff\nstat"}' >"$T/body.json"; echo '[]' >"$T/issues.json"; go
+t "#911 manager section keeps a #123 line" 'grep -q "^add Queued Manager step" "$T/board.log" && grep -q "^#909 first" "$T/mstep.txt" && grep -q "^step two" "$T/mstep.txt" && ! grep -q "stat" "$T/mstep.txt"'
+
 # #803: worker PR titled "(part of #N)": merged, card not verified
 reset; sed -i 's|"number":12,|"number":12,"title":"#324 Part one (part of #324)",|' "$T/list.json"; go
 t "#803 worker (part of #N): merged, no verify, note" 'merged && ! grep -q "^verify" "$T/board.log" 2>/dev/null && grep -q "PR 12 (#324, claude3): merged; no card verified (part of #324: the card stays open)" <<<"$out"'
 reset; sed -i 's|"number":12,|"number":12,"title":"#324 Whole card",|' "$T/list.json"; go
 t "#803 worker plain title: merged and verified" 'merged && grep -q "^verify 324 " "$T/board.log"'
+
+# #911: "Needs the manager" section -> one manager card after merge
+MB='{"body":"## Plan\nx\n\n## Needs the manager\n\nApply the patch below.\n\n### Patch\nYAML\n\n## How to test\n\nstep"}'
+reset; echo "$MB" >"$T/body.json"; echo '[]' >"$T/issues.json"; go
+t "#911 section: one card, manager label, -F body" 'grep -q "^add Queued Manager step from PR 12: " "$T/board.log" && grep -q -- "--label manager" "$T/board.log" && [ "$(grep -c "^add Queued" "$T/board.log")" = 1 ]'
+t "#911 section: merged, log line" 'merged && grep -q "manager step card opened" <<<"$out"'
+reset; echo "$MB" >"$T/body.json"
+echo '[{"title":"Manager step from PR 12: "}]' >"$T/issues.json"; go
+t "#911 card already open: none added" 'merged && ! grep -q "^add Queued" "$T/board.log" && grep -q "already open" <<<"$out"'
+reset; echo "$MB" >"$T/body.json"; echo '[{"title":"Manager step from PR 12: other"}]' >"$T/issues.json"; go
+t "#911 other title open: card added" 'grep -q "^add Queued" "$T/board.log"'
+reset; echo '{"body":"## Plan\nx\n\n## How to test\n\nstep"}' >"$T/body.json"; echo '[]' >"$T/issues.json"; go
+t "#911 no section: no card" 'merged && ! grep -q "^add " "$T/board.log"'
+reset; echo "$MB" >"$T/body.json"; echo '[]' >"$T/issues.json"; review changes; go
+t "#911 merge refused: no card" '! merged && ! grep -q "^add " "$T/board.log" 2>/dev/null'
+reset; echo '{"body":"# Needs the manager\nx"}' >"$T/body.json"; echo '[]' >"$T/issues.json"; go
+t "#911 one-hash heading: no card" '! grep -q "^add " "$T/board.log"'
 
 reset; go --dry-run
 t "dry run: no merge, no verify" '[ $rc = 0 ] && ! merged && [ ! -e "$T/board.log" ] && grep -q "would merge" <<<"$out"'

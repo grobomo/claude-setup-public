@@ -162,20 +162,30 @@ def reason(out):
     return text[:600].rstrip("?") or "a gate said no"
 
 
-def test_section(body):
-    """#451: the text under a 'How to test' heading of a PR body, up to
+def section_of(body, head_rx, min_level=1):
+    """The text under the first heading whose text matches head_rx, up to
     the next heading of the same or higher level; '' if none or empty."""
     got, level = [], None
     for line in (body or "").splitlines():
         h = re.match(r"\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$", line)
         if level is None:
-            if h and re.match(r"how to test\b", h.group(2), re.I):
+            if h and len(h.group(1)) >= min_level and re.match(head_rx, h.group(2), re.I):
                 level = len(h.group(1))
         elif h and len(h.group(1)) <= level:
             break
         else:
             got.append(line)
     return "\n".join(got).strip()
+
+
+def test_section(body):
+    """#451: the text under a 'How to test' heading of a PR body."""
+    return section_of(body, r"how to test\b")
+
+
+def manager_section(body):
+    """#911: the text under '## Needs the manager' (2+ hashes)."""
+    return section_of(body, r"needs the manager\b", 2)
 
 
 def part_of(title):
@@ -238,6 +248,45 @@ class Sweep:
                 log(f"{who}: could not queue the test-steps alert (rc {arc})")
         if vrc:
             log(f"{who}: merged, but board verify #{card} failed (rc {vrc})")
+
+    def manager_step(self, who, n, title):
+        """#911: a merged PR whose body has a 'Needs the manager'
+        section gets one manager card, so the step has an owner."""
+        rc, out = call(self.gh, "pr", "view", n, "-R", self.repo, "--json", "body")
+        try:
+            text = manager_section(json.loads(out).get("body")) if rc == 0 else ""
+        except (ValueError, AttributeError):
+            text = ""
+        if not text:
+            return
+        card_repo = board_conf("REPO")
+        if not card_repo:
+            log(f"{who}: has a manager step but no card repo is set; no card")
+            return
+        ctitle = f"Manager step from PR {n}: {title}"
+        rc, out = call(self.gh, "issue", "list", "-R", card_repo, "--state", "open",
+                       "-L", "100", "--search", f"Manager step from PR {n}: in:title",
+                       "--json", "title")
+        if rc:
+            log(f"{who}: cannot list cards, manager step card not opened")
+            return
+        try:
+            have = any(c.get("title") == ctitle for c in json.loads(out))
+        except (ValueError, AttributeError, TypeError):
+            have = False
+        if have:
+            log(f"{who}: manager step card already open")
+            return
+        fd, path = tempfile.mkstemp(prefix="merge-sweep-mstep-")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(f"{text}\n\nFrom https://github.com/{self.repo}/pull/{n}"
+                        f" (merged; section 'Needs the manager').\n")
+            arc, _ = call(self.board, "add", "Queued", ctitle, "-F", path,
+                          "--label", "manager")
+        finally:
+            os.unlink(path)
+        log(f"{who}: manager step card " + ("opened" if not arc else f"FAILED (rc {arc})"))
 
     def accept(self, who, n):
         """#765: flip decision records the PR added with 'manager
@@ -493,6 +542,7 @@ class Sweep:
                 return
             log(f"{who}: all gates passed, merged")
             self.accept(who, n)
+            self.manager_step(who, n, pr.get("title") or "")
             part = part_of(pr.get("title"))
             if part:
                 log(f"{who}: merged; no card verified (part of #{part}: the card stays open)")
@@ -542,6 +592,7 @@ class Sweep:
             log(f"{who}: manager OK, all gates passed, merged")
             self.accept(who, n)
             title = pr.get("title") or ""
+            self.manager_step(who, n, title)
             part = part_of(title)
             lead = re.match(r"#([0-9]+)\b", title)
             if part or not lead:
