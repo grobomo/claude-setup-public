@@ -139,6 +139,34 @@ def log(entry):
         f.write(json.dumps(entry) + "\n")
 
 
+ACTION_LOG = os.path.join(STATE, "l1-actions.log")
+# #1108 (#245 phase 5): L2 may only reply, label, set priority and move
+# cards (plus the urgent reminder, a reply to the main Claude). Every
+# write goes through act(), which refuses any other kind and logs each
+# attempt, ok or not, so a spot-check reads one file.
+ALLOWED_ACTIONS = ("reply", "remind", "label", "priority")
+
+
+def act(kind, ref, fn, detail=""):
+    """Run fn() as L2 action `kind` on `ref`; log it either way."""
+    if kind not in ALLOWED_ACTIONS:
+        raise PermissionError(f"L2 action not allowed: {kind}")
+    ok, err = True, ""
+    try:
+        return fn()
+    except BaseException as e:
+        ok, err = False, err_text(e)
+        raise
+    finally:
+        os.makedirs(STATE, exist_ok=True)
+        e = {"at": time.strftime("%Y-%m-%d %H:%M:%S %Z"), "action": kind,
+             "issue": ref, "ok": ok, "detail": detail[:100],
+             **({"error": err[:200]} if err else {})}
+        fd = os.open(ACTION_LOG, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as f:
+            f.write(json.dumps(e) + "\n")
+
+
 def runs_today(dispatch=False):
     """Model runs today; dispatch has its own budget (plan step 4)."""
     day = time.strftime("%Y-%m-%d")
@@ -198,6 +226,12 @@ def err_text(e):
 
 
 def gh_json(args):
+    """Read-only gh call: writes go through act() (#1108)."""
+    if args[:2] not in (["issue", "view"], ["issue", "list"]) \
+            and not (args[0] == "api" and not any(
+                a in ("-X", "--method", "-f", "-F", "--field", "--raw-field",
+                      "--input") for a in args)):
+        raise PermissionError(f"gh {' '.join(args[:2])}: read-only here")
     r = subprocess.run([GH, *args], capture_output=True, text=True, timeout=60)
     if r.returncode != 0:
         raise RuntimeError(f"gh {args[0]} {args[1]}: {r.stderr.strip()[:200]}")
@@ -345,8 +379,9 @@ def set_priority(rp, num, prio):
         return None
     use = "P1" if prio == "P0" else prio
     try:
-        r = subprocess.run([SET_PRIO, f"{rp}#{num}", use],
-                           capture_output=True, text=True, timeout=90)
+        r = act("priority", f"{rp}#{num}", lambda: subprocess.run(
+            [SET_PRIO, f"{rp}#{num}", use], capture_output=True, text=True,
+            timeout=90), use)
     except (OSError, subprocess.SubprocessError):
         return None
     out = r.stdout.strip()
@@ -499,15 +534,16 @@ def dispatch(rp, num, ref):
     # a Brief without the label (report-l1-dispatch lists those).
     errs = (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError)
     try:
-        sec_run(["say", "--as", TAG_DISPATCH, ref, "Brief: " + brief
-                 + "\n\n(L2 summary, not agreed by the user.)"])
+        act("reply", ref, lambda: sec_run(
+            ["say", "--as", TAG_DISPATCH, ref, "Brief: " + brief
+             + "\n\n(L2 summary, not agreed by the user.)"]), "brief")
     except errs as e:
         no(f"say: {err_text(e)}")
         return 5
     try:
-        subprocess.run([GH, "issue", "edit", str(num), "-R", rp,
-                        "--add-label", LABEL], check=True, timeout=60,
-                       capture_output=True)
+        act("label", ref, lambda: subprocess.run(
+            [GH, "issue", "edit", str(num), "-R", rp, "--add-label", LABEL],
+            check=True, timeout=60, capture_output=True), LABEL)
     except errs as e:
         no(f"label: {e}")
         return 5
@@ -585,12 +621,14 @@ def main(argv):
     if in_flags:
         lines.append("Input screen: " + ", ".join(in_flags))
     try:
-        sec_run(["say", "--as", TAG_SUPPORT, ref, "\n".join(lines)])
+        act("reply", ref, lambda: sec_run(
+            ["say", "--as", TAG_SUPPORT, ref, "\n".join(lines)]), mode)
         if v["urgent"]:
             # remind refuses past times; "now" cut to the minute is past
             when = (datetime.datetime.now() + datetime.timedelta(minutes=1)
                     ).strftime("%Y-%m-%dT%H:%M")
-            sec_run(["remind", ref, when, "L2: urgent, look now"])
+            act("remind", ref, lambda: sec_run(
+                ["remind", ref, when, "L2: urgent, look now"]), when)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as e:
         log({"issue": ref, "mode": mode, "posted": False,
              "error": f"secretary: {err_text(e)}"[:200 + STDERR_MAX]})
