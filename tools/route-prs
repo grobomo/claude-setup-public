@@ -230,10 +230,18 @@ if sys.argv[1] == "--open":  # #699
     print(json.dumps(out))
     sys.exit(0)
 p = sys.argv[1] + "/" + sys.argv[2] + "-"
-mine = [x for x in gh_list("pr", "list", "-R", R, "--state", "all",
-                           "-L", "100", "--json", "number,state,url,"
-                           "headRefName,headRefOid,mergedAt,body")
-        if x["headRefName"].startswith(p)]
+# #1091: "--state all -L 100" only sees the newest 100 PRs, so a
+# long-lived open PR (about 170 PRs old) dropped out and the router
+# called the card "ended without a PR". Open PRs never age out of
+# "--state open"; merge them in by number. (Merged/closed ones are
+# only needed since the run started: the window is fine for those.)
+_light = "number,state,url,headRefName,headRefOid,mergedAt,body"
+_by = {x["number"]: x for x in gh_list(
+    "pr", "list", "-R", R, "--state", "open", "-L", "100", "--json", _light)}
+for x in gh_list("pr", "list", "-R", R, "--state", "all", "-L", "100",
+                 "--json", _light):
+    _by.setdefault(x["number"], x)
+mine = [x for x in _by.values() if x["headRefName"].startswith(p)]
 if any(x["state"] == "OPEN" for x in mine):
     more = {y["number"]: y for y in gh_list(
         "pr", "list", "-R", R, "--state", "open", "-L", "100", "--json",
