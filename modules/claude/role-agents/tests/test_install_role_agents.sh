@@ -29,9 +29,10 @@ cat > "$T/want" <<'W'
 --user daemon-reload
 --user enable --now watch-ci-failures.timer
 --user enable --now role-agent-ci.timer
+--user enable --now role-agent-planner.timer
 W
 if cmp -s "$LOG" "$T/want"; then r=0; else r=1; fi; ck "install order" $r
-if [ "$(ls "$UNIT_DIR" | wc -l)" -eq 4 ]; then r=0; else r=1; fi; ck "4 unit files" $r
+if [ "$(ls "$UNIT_DIR" | wc -l)" -eq 6 ]; then r=0; else r=1; fi; ck "6 unit files" $r
 if grep -q "ExecStart=.*$D/watch-ci-failures.py" "$UNIT_DIR/watch-ci-failures.service"; then r=0; else r=1; fi; ck "path rewritten" $r
 if ! grep -q '%h/claude-setup/' "$UNIT_DIR"/*.service; then r=0; else r=1; fi; ck "no old path left" $r
 # #1006: no WorkingDirectory = cwd is $HOME, gh finds no repo
@@ -59,13 +60,14 @@ if [ ! -s "$LOG" ]; then r=0; else r=1; fi; ck "STOP-ALL: no calls" $r
 
 # uninstall dry run keeps files
 sh "$S" --uninstall --dry-run >/dev/null
-if [ "$(ls "$UNIT_DIR" | wc -l)" -eq 4 ] && [ ! -s "$LOG" ]; then r=0; else r=1; fi; ck "uninstall dry-run" $r
+if [ "$(ls "$UNIT_DIR" | wc -l)" -eq 6 ] && [ ! -s "$LOG" ]; then r=0; else r=1; fi; ck "uninstall dry-run" $r
 
 # uninstall: disable first, then remove, then reload
 sh "$S" --uninstall >/dev/null
 cat > "$T/want" <<'W'
 --user disable --now watch-ci-failures.timer
 --user disable --now role-agent-ci.timer
+--user disable --now role-agent-planner.timer
 --user daemon-reload
 W
 if cmp -s "$LOG" "$T/want"; then r=0; else r=1; fi; ck "uninstall order" $r

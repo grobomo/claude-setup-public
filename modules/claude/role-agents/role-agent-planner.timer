@@ -1,0 +1,11 @@
+# Every 30 minutes (the script's own cooldown is 30 min too).
+[Unit]
+Description=Role agents: planner every 30 minutes
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=30min
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

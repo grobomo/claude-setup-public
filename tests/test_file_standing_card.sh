@@ -33,6 +33,7 @@ Plan: x
 XEOF
 export RT=$T STANDING_LIST=$T/list.md STANDING_STATE=$T/st.json
 export ROUTE_BOARD_CMD=$T/board STANDING_NOW=1000000 BACKLOG_LIST=$T/none
+export PLANNER_BACKLOG=$T/none  # #999: never the real state dir
 r() { OUT=$(python3 -I "$S" "$@" 2>&1); RC=$?; LOG=$(cat "$T/log" 2>/dev/null); }
 : >"$T/log"
 r
@@ -103,4 +104,10 @@ rm -f "$T/st.json"; touch "$T/board-fails"; printf '## j9\n- title: T9\nPlan: p9
 BACKLOG_LIST=$T/b9.md STANDING_LIST=$T/empty.md r --apply
 chk "B9 board failure: rc 1, nothing recorded" '[ $RC = 1 ] && cmp -s "$T/b9.md" "$T/b9.orig" && [ ! -e "$T/st.json" ]'
 rm "$T/board-fails"
+# #999: the planner's backlog (state dir) is read after backlog.md.
+rm -f "$T/st.json"; printf '## pl1\n- title: Planner 1\nPlan: pp\n' >"$T/pb.md"
+PLANNER_BACKLOG=$T/pb.md BACKLOG_LIST=$T/b9.md STANDING_LIST=$T/empty.md r --apply
+chk "B10 backlog.md entry goes before a planner entry" '[[ $OUT == "filed j9"* ]]'
+PLANNER_BACKLOG=$T/pb.md BACKLOG_LIST=$T/b9.md STANDING_LIST=$T/empty.md r --apply
+chk "B11 then the planner entry is filed and recorded" '[[ $OUT == "filed pl1"* ]] && grep -q "\"backlog:pl1\"" "$T/st.json"'
 echo "passed $P failed $F"; [ "$F" = 0 ]

@@ -7,7 +7,8 @@ card at P4 (user cards at P3 go first), and records it in the state file
 as `backlog:<id>` (#1003; this file is never written by the tool). A
 hand-written `- filed: #N` line means skip this entry. Format as standing-work.md, but
 with no `cadence:`. Each entry names its source plan. Add jobs at the
-bottom; never put secrets or hostnames in them.
+bottom; never put secrets or hostnames in them. The planner role agent (#999) adds
+entries from plan phases to its own file in the state dir, not here.
 
 ## drift-alert
 - title: Health checks: unit-file drift alert

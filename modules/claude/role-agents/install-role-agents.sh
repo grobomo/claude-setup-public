@@ -12,7 +12,7 @@ D=$(cd "$(dirname "$0")" && pwd)
 UNIT_DIR=${UNIT_DIR:-$HOME/.config/systemd/user}
 STATE_DIR=${STATE_DIR:-$HOME/.local/state/claude-setup}
 SYSTEMCTL=${SYSTEMCTL:-systemctl}
-NAMES="watch-ci-failures role-agent-ci"
+NAMES="watch-ci-failures role-agent-ci role-agent-planner"
 # The shipped units point at ~/claude-setup; use this checkout instead.
 OLD='%h/claude-setup/modules/claude/role-agents'
 

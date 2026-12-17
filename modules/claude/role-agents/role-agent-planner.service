@@ -1,0 +1,10 @@
+# Planner role agent: top up the backlog from plans (#999, #976 phase 5).
+# Triggered by role-agent-planner.timer. No LLM; see the script docstring.
+# Installed by install-role-agents.sh.
+[Unit]
+Description=Role agents: planner tops up the worker backlog from plans
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/flock -n %h/.cache/role-agent-planner-run.lock /usr/bin/python3 -I %h/claude-setup/modules/claude/role-agents/refill-backlog-from-plans.py --apply
