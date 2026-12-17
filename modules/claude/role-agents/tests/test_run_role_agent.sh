@@ -17,7 +17,7 @@ else:
     print(json.dumps({"result": res, "total_cost_usd": 0.01}))
 PY
 chmod +x "$T/fake"
-exec python3 -I - "$D" "$T" <<'EOF'
+python3 -I - "$D" "$T" <<'EOF'
 import io, json, os, subprocess, sys
 d, t = sys.argv[1], sys.argv[2]
 fails = 0

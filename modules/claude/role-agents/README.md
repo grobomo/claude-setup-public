@@ -148,3 +148,5 @@ Env: `BOARD`, `SECRETARY`, `GH` (tool paths, tests), `CI_REPO`, `REPO`, `STATE_D
 ```
 bash tests/test_file_role_cards.sh
 ```
+
+Leak check: `sh tests/test_no_temp_leak.sh` runs `tests/test_run_role_agent.sh` with an empty `TMPDIR` and fails if anything is left in it (#1000).
