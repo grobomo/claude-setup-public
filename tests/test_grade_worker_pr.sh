@@ -84,6 +84,8 @@ cdiff; bodystat; sed -i '/ | /d' "$T/body"; echo "3 files changed" > "$T/b2"; ca
 echo "$out" | grep -q 'stat FAIL' && ok "'3 files changed' vs 2 files -> stat FAIL" || no "stat sum ($out)"
 cdiff; bodystat; sed -i 's#wiki/lessons.md#.../lessons.md#' "$T/body"; run
 echo "$out" | grep -q 'stat ok' && ok "git-abbreviated path ok" || no "abbrev ($out)"
+cdiff; bodystat; sed -i "s#tests/test_x.sh | 2 +-#tests/test_x.sh | Bin 0 -> 5 bytes#" "$T/body"; run
+echo "$out" | grep -q "stat ok" && ok "binary stat row (Bin) counts as a row (#950)" || no "bin row ($out)"
 cdiff; bodystat; echo "test_x.sh: 2 passed" >> "$T/body"; run
 echo "$out" | grep -q 'counts: test_x.sh: body claims 2, found 3' && ok "claim 2 < 3 checks -> counts FAIL" || no "counts ($out)"
 cdiff; bodystat; echo "4 checks pass" >> "$T/body"; run

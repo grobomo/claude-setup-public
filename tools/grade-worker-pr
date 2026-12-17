@@ -78,7 +78,7 @@ def gh(*a):
     return r.stdout
 
 
-STAT_ROW = re.compile(r"^[ \t]*(\S+)[ \t]+\|[ \t]+\d+", re.M)
+STAT_ROW = re.compile(r"^[ \t]*(\S+)[ \t]+\|[ \t]+(?:\d|Bin\b)", re.M)  # #950: binary rows too
 STAT_SUM = re.compile(r"\b(\d+) files? changed")
 # Only: "passed N", "N passed" (word-bounded: "bypass 2" is no claim), "N checks".
 # "check N" is not a claim ("check #886", "check 1 of the card").
