@@ -216,6 +216,16 @@ open(f"{st}/roles/ci/last-run", "w").write(str(NOW - 31 * 60))
 rc, out = run(env)
 check("ci keeps the 30 min cooldown", rc == 0 and os.path.exists(fk + "/runner-in"))
 
+# #1066: an ok ux run records the head as the last walk; a skip does not
+H1, H2 = "a" * 40, "b" * 40
+rc, out, ran, rows, st = ux([dict(wk(), head=H1), dict(dp(), head=H2)], last_ago=30 * DAY)
+check("ux ok: ux-walk-last = newest entry head",
+      open(f"{st}/ux-walk-last").read().strip() == H2)
+rc, out, ran, rows, st = ux([dict(wk(), head=H1)], last_ago=30 * DAY, rc=3)
+check("ux RAM skip: ux-walk-last not written", not os.path.exists(f"{st}/ux-walk-last"))
+rc, out, ran, rows, st = ux([dict(wk(), head="../x")], last_ago=30 * DAY)
+check("ux ok, bad head: ignored", not os.path.exists(f"{st}/ux-walk-last"))
+
 # bad name
 r = subprocess.run([sys.executable, "-I", s, "../x"], capture_output=True)
 check("bad name: exit 2", r.returncode == 2)
