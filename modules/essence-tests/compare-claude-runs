@@ -33,6 +33,7 @@ Files read: Read/Grep/Glob paths, plus path arguments of cat, sed,
 grep, head, ... in shell commands (heuristic).
 Exit: 0 ok, 1 a file has no tool calls, 2 bad usage or marker missing.
 """
+import gzip
 import json
 import os
 import re
@@ -121,7 +122,8 @@ def events(path, lines=None, task=None):
     """Return (list of (tool, input), final text). task: keep only what
     lies between the calls `: essence-mark TASK start` and `... end`."""
     seq, result = [], None
-    with open(path, encoding="utf-8", errors="replace") as f:
+    opener = gzip.open if path.endswith(".gz") else open  # #1045
+    with opener(path, "rt", encoding="utf-8", errors="replace") as f:
         rows = f.read().splitlines()
     if lines:
         rows = rows[lines[0] - 1:lines[1]]
