@@ -4,4 +4,5 @@ Description=File "Dry run over" cards for ended dry runs (#1197)
 [Service]
 Type=oneshot
 ExecStart=%h/claude-setup/tools/dry-run-reminder due
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 Nice=10

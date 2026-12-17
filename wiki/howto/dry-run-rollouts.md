@@ -11,7 +11,7 @@ Source: user ask on #1175: the manager must not read dry-run logs.
 
         Dry run until: 2026-12-20
         Pass rule: no ERROR line
-        Pass rule: 5+ "would do" lines/day
+        Pass rule: 5+ lines a day
         Dry run log: PATH
 
    One day is the usual length. `Pass rule:` is required
