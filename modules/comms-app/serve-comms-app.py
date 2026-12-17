@@ -813,45 +813,65 @@ def keep_old_list(old, new):
     return False
 
 
-def other_columns():
+BOARD_BUSY = threading.Lock()  # #947: one `board list` at a time
+
+
+def other_columns(wait=False):
     """Verify, Pending approval (#455), Parked and the last 20 Done
     cards (#96: a closed issue looked unknown). Cached BOARD_MAX_AGE s, one board call; on
     failure the old cache is used. #824: so is it when the new list is
     far shorter (a partial read); every build logs its column counts.
-    Never raises."""
+    #947: an old cache is returned at once and rebuilt in the
+    background (`board list` can take 20 s; opening an issue waited
+    for it); only no cache at all, or wait=True, waits. Never raises."""
     cache = os.path.join(STATE, "reception-board.txt")
     try:
         fresh = time.time() - os.path.getmtime(cache) < BOARD_MAX_AGE
+        have = True
     except OSError:
-        fresh = False
+        fresh = have = False
     if not fresh:
-        try:
-            r = subprocess.run([BOARD, "list", "Verify", "Pending approval", "Parked", "Done"],
-                               capture_output=True, text=True, timeout=20)
-            if r.returncode == 0:
-                try:
-                    old = open(cache, encoding="utf-8").read()
-                except OSError:
-                    old = ""
-                keep = keep_old_list(old, r.stdout)
-                cc = column_counts(r.stdout.splitlines())
-                if keep:  # <4> = journald warning level
-                    print(f"<4>comms-app: WARNING board list built: {cc} "
-                          "(far shorter than the cache: kept the old one)", file=sys.stderr)
-                else:
-                    print(f"comms-app: board list built: {cc}", file=sys.stderr)
-                if not keep:
-                    with open(cache + ".tmp", "w", encoding="utf-8") as f:
-                        f.write(r.stdout)
-                    os.replace(cache + ".tmp", cache)
-        except (OSError, subprocess.SubprocessError):
-            pass
+        if wait or not have:
+            build_other_columns(cache)
+        elif not BOARD_BUSY.locked():
+            threading.Thread(target=build_other_columns, args=(cache,), daemon=True).start()
     try:
         rows = open(cache, encoding="utf-8").read().splitlines()
     except OSError:
         return ["(not available)"]
     done = [l for l in rows if "[Done]" in l][-20:]
     return [l for l in rows if l.startswith("#") and "[Done]" not in l] + done
+
+
+def build_other_columns(cache):
+    """Run `board list` into cache (see other_columns). A build already
+    running is not repeated: a waiting caller gets its result."""
+    if not BOARD_BUSY.acquire(blocking=False):
+        with BOARD_BUSY:  # wait for the running build, then use it
+            return
+    try:
+        r = subprocess.run([BOARD, "list", "Verify", "Pending approval", "Parked", "Done"],
+                           capture_output=True, text=True, timeout=20)
+        if r.returncode == 0:
+            try:
+                old = open(cache, encoding="utf-8").read()
+            except OSError:
+                old = ""
+            keep = keep_old_list(old, r.stdout)
+            cc = column_counts(r.stdout.splitlines())
+            if keep:  # <4> = journald warning level
+                print(f"<4>comms-app: WARNING board list built: {cc} "
+                      "(far shorter than the cache: kept the old one)", file=sys.stderr)
+            else:
+                print(f"comms-app: board list built: {cc}", file=sys.stderr)
+            if not keep:
+                with open(cache + ".tmp", "w", encoding="utf-8") as f:
+                    f.write(r.stdout)
+                os.replace(cache + ".tmp", cache)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    finally:
+        BOARD_BUSY.release()
 
 
 CHAT_MAX_TURNS = int(os.environ.get("CHAT_MAX_TURNS", "30"))
@@ -3414,15 +3434,21 @@ ISSUE_CACHE_LOCK = threading.Lock()
 ISSUE_CACHE_MAX = 20                    # #336: was unbounded (one entry per card and page size)
 ISSUE_TTL, ISSUE_TTL_LOW, QUOTA_LOW = 5, 30, 1500
 QUOTA = {"t": 0, "left": 5000}
+ISSUE_SLOW_S = 5  # #947: log an issue load at least this slow
 
 
 def issue_ttl():
+    """#947: the quota is re-read in the background (once a minute);
+    the open issue never waits for that extra gh call."""
     if time.time() - QUOTA["t"] > 60:
         QUOTA["t"] = time.time()
-        try:
-            QUOTA["left"] = gh("rate_limit")["resources"]["core"]["remaining"]
-        except Exception:  # unknown: assume fine
-            QUOTA["left"] = 5000
+
+        def run():
+            try:
+                QUOTA["left"] = gh("rate_limit")["resources"]["core"]["remaining"]
+            except Exception:  # unknown: assume fine
+                QUOTA["left"] = 5000
+        threading.Thread(target=run, daemon=True).start()
     return ISSUE_TTL_LOW if QUOTA["left"] < QUOTA_LOW else ISSUE_TTL
 
 
@@ -3875,7 +3901,11 @@ def issue_cached(n, show=5):
     k = (n, show)
     c = ISSUE_CACHE.get(k)
     if not c or time.time() - c["t"] >= issue_ttl():
+        t0 = time.monotonic()
         c = {"t": time.time(), "d": issue(n, show)}
+        s = time.monotonic() - t0
+        if s >= ISSUE_SLOW_S:  # #947: a slow open names itself in the journal
+            print(f"<4>comms-app: WARNING issue #{n} took {s:.1f} s to load", file=sys.stderr)
         with ISSUE_CACHE_LOCK:  # threads: evict one at a time
             ISSUE_CACHE.pop(k, None)  # re-insert: dicts keep insertion order, oldest first
             ISSUE_CACHE[k] = c
@@ -3884,18 +3914,39 @@ def issue_cached(n, show=5):
     return c["d"]
 
 
-def issue(n, show=5):
-    """Last `show` messages of #n (5..500; #124: the app loads earlier
-    ones on scroll to the top). All comment pages are read."""
-    show = max(5, min(500, show))
-    i = gh(f"repos/{REPO}/issues/{n}")
+def issue_comments(n):
+    """Every comment of #n, 100 a page, at most 20 pages."""
     cs, page = [], 1
     while True:
         got = gh(f"repos/{REPO}/issues/{n}/comments?per_page=100&page={page}") or []
         cs += got
         if len(got) < 100 or page >= 20:
-            break
+            return cs
         page += 1
+
+
+def issue(n, show=5):
+    """Last `show` messages of #n (5..500; #124: the app loads earlier
+    ones on scroll to the top). All comment pages are read."""
+    show = max(5, min(500, show))
+    # #947: the issue and its first comment page are read at once
+    # (GH_SLOTS allows 2), not one after the other
+    got_i = {}
+
+    def read_issue():
+        try:
+            got_i["d"] = gh(f"repos/{REPO}/issues/{n}")
+        except Exception as e:  # noqa: BLE001 - re-raised below
+            got_i["e"] = e
+    ti = threading.Thread(target=read_issue, daemon=True)
+    ti.start()
+    try:
+        cs = issue_comments(n)
+    finally:
+        ti.join()
+    if "e" in got_i:
+        raise got_i["e"]
+    i = got_i["d"]
     re_ = lambda x: {k: (x.get("reactions") or {}).get(k, 0) for k in REACTIONS}
     # #387: an issue Claude opened (label by-claude, tools/board add)
     # speaks as Claude even with no [claude] tag in its body
