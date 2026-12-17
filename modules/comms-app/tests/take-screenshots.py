@@ -376,6 +376,16 @@ def shots(page, mode):
     page.mouse.up()
     if not page.is_hidden("#modal"):
         fail("#168 hold 1 s did not go to the list")
+    # #1012: at 375 px the title is one line (one client rect for its
+    # text) and the header buttons stay inside the screen.
+    g = page.evaluate("""(()=>{var h=document.getElementById('home'),
+      r=document.createRange();r.selectNodeContents(h.firstChild);
+      var b=document.getElementById('hicons').getBoundingClientRect();
+      return [r.getClientRects().length,
+        Math.max.apply(null,[].map.call(document.querySelectorAll('#hicons button:not([hidden])'),
+          e=>e.getBoundingClientRect().right)), innerWidth]})()""")
+    if g[0] != 1 or g[1] > g[2]:
+        fail("#1012 title not one line or buttons off screen: %r" % g)
     # #208: the "Claude todo" title shows dimmed above a sheet; a tap
     # on it goes to the list from an issue (stack cleared) and from
     # the new-issue form. Tap the strip between title top and sheet.
