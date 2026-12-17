@@ -6,6 +6,7 @@
 # so green / pending / DIRTY / protected / review cases go through
 # the same gates a worker's self-merge uses.
 set -u
+export REVIEW_GATE=block  # old cases; #948 block unsets it
 unset PUBLIC_REPO  # #777: the caller's PUBLIC_REPO beats board.env in the sweep
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
@@ -370,6 +371,14 @@ reset; RP_JSON='[{"number":12,"changes":true,"ask":"Please change X.\nlesson FAI
 t "manager's own comment (not auto-review): waits" '! merged && [ ! -e "$T/grade.log" ]'
 reset; ask "$BODYF"; GRADE_RC=0 go --dry-run
 t "body-only fix, dry run: would merge, no merge" '! merged && grep -q "would merge" <<<"$out"'
+
+# #948: by default an auto-review send-back is advisory
+unset REVIEW_GATE
+reset; ask "$P625" "$F625"; GRADE_RC=1 go
+t "#948 auto-review changes, grade fails: merged" 'merged && grep -q "advisory (#948)" <<<"$out"'
+reset; RP_JSON='[{"number":12,"changes":true,"ask":"Please change X."}]' go
+t "#948 manager's own send-back: still waits" '! merged && grep -q "waiting for a fix push" <<<"$out"'
+export REVIEW_GATE=block
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

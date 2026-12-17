@@ -6,6 +6,7 @@
 # Protected-path checker: the real one (+ real CODEOWNERS) when this
 # tree has it (#285), else a fake that knows two guard paths.
 set -u
+export REVIEW_GATE=block  # old gate-4 cases; #948 cases unset it
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
@@ -296,6 +297,23 @@ reset; echo 1 >"$T/merge.rc"; go 12
 t "merge refused (new push): exit 2" '[ $rc = 2 ] && grep -q "^not merged" <<<"$out"'
 reset; w2; rm -f "$RD"/*; printf 'secret @ in a fix\n' >"$RD/pr-12-${H:0:12}-e3b0c442.refused"; go --owner claude7 --saved-review 12
 t "#569 saved missing + .refused: reason named" '[ $rc = 2 ] && ! merged && grep -q "auto-review refused: secret @ in a fix" <<<"$out"'
+
+# #948 (decision 0090): default REVIEW_GATE=advisory: green CI and no
+# protected path merge without waiting for (or obeying) the review
+unset REVIEW_GATE
+reset; w2; rm -f "$RD"/*; saved changes; go --owner claude7 --saved-review 12
+t "#948 saved changes: merged anyway" '[ $rc = 0 ] && merged && grep -q "advisory (#948)" <<<"$out"'
+reset; w2; rm -f "$RD"/*; go --owner claude7 --saved-review 12
+t "#948 no saved review yet: merged" '[ $rc = 0 ] && merged'
+reset; printf 'verdict: changes\nfile: /r/x\n' >"$T/review.out"; go 12
+t "#948 own PR: no model review spent" '[ $rc = 0 ] && merged && ! reviewed'
+reset; echo '[{"name":"scan","bucket":"fail"}]' >"$T/checks.json"; echo 1 >"$T/checks.rc"; go 12
+t "#948 red CI still blocks" '[ $rc = 1 ] && ! merged'
+reset; echo '[[{"filename":"tools/review-worker-pr"}]]' >"$T/files.json"; go 12
+t "#948 protected path still blocks" '[ $rc = 1 ] && ! merged'
+reset; rm -f "$RD"/*; go --manager-pr 12
+t "#948 --manager-pr still needs the .ok" '[ $rc = 3 ] && ! merged'
+export REVIEW_GATE=block
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
