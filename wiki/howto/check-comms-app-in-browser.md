@@ -11,6 +11,7 @@ tools/check-comms-app-browser
 ```
 
 Paste its FAIL lines (or "passed") in the PR body under "## Browser check". Exit 3 = skipped (not enough RAM, or auto-setup could not work): write the skip line in the PR; do not force it, and never lower `CHECK_MIN_MB`. Exit 1 = a check FAILED: fix it and run again. It takes 1-3 minutes.
+
 ## What it does
 
 - Copies your worktree (uncommitted files too, no `.git`) read-only into a throwaway container of the #187 browser image ([0043](../decisions/0043-browser-packages.md), [0044](../decisions/0044-browser-container-built.md)): `--network=none`, 700 MB cap, all capabilities dropped. Same flags as the app-pages shots ([0067](../decisions/0067-app-pages-browser-and-target.md)).
