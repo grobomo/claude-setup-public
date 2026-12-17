@@ -28,6 +28,9 @@ for f in "$KEY" "$CERT"; do
     [ ! -L "$f" ] || die "symlinks are refused: $f"
     [ -f "$f" ] || die "not a regular file: $f"
     [ -s "$f" ] || die "missing or empty file: $f"
+    # No ".." and no symlinked parent dir: the path must be its own resolved form.
+    r=$(realpath -e -- "$f") || die "cannot resolve path: $f"
+    [ "$r" = "$f" ] || die "not a plain path: $f"
 done
 HERE=$(cd "$(dirname "$0")" && pwd)
 cd "$HERE"

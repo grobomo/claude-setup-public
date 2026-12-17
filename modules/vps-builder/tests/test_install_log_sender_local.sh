@@ -4,7 +4,7 @@
 # input checks, and what is handed to ansible (a fake ansible-playbook
 # records its arguments). No ansible or root needed.
 D=$(cd "$(dirname "$0")/.." && pwd)
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+T=$(realpath "$(mktemp -d)"); trap 'rm -rf "$T"' EXIT
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "$out" | tail -8; fail=$((fail+1)); fi; }
 mkdir "$T/bin"
@@ -43,4 +43,9 @@ run web1 "$T/key" "$T/lcrt" 203.0.113.10 log1.example.org
 check "15 symlink cert: refused, ansible not run" '[ $rc -eq 2 ] && [ ! -e "$T/args" ]'
 run web1 "$T" "$T/crt" 203.0.113.10 log1.example.org
 check "16 key is a directory: refused" '[ $rc -eq 2 ] && [ ! -e "$T/args" ]'
+mkdir "$T/sub"; echo k > "$T/sub/key"; ln -s "$T/sub" "$T/lnk"
+run web1 "$T/sub/../key" "$T/crt" 203.0.113.10 log1.example.org
+check "17 '..' in the path: refused, ansible not run" '[ $rc -eq 2 ] && [ ! -e "$T/args" ]'
+run web1 "$T/lnk/key" "$T/crt" 203.0.113.10 log1.example.org
+check "18 symlinked parent dir: refused, ansible not run" '[ $rc -eq 2 ] && [ ! -e "$T/args" ]'
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
