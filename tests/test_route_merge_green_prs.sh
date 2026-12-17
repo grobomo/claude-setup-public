@@ -43,7 +43,7 @@ echo "\$*" >>"$T/board.log"
 [ "\$3" = --test ] && cp "\$4" "$T/steps.txt"
 [ "\$1" = add ] && [ "\$4" = -F ] && cp "\$5" "$T/mstep.txt"
 [ "\$1" = cards-json ] && cat "$T/cards.json"
-exit 0
+exit "\${BOARD_RC:-0}"
 EOF
 chmod +x "$T/bin/"* "$T/tools/"*
 export PATH=$T/bin:$PATH PR_REPO=o/p REVIEW_DIR=$T/rv STATE_DIR=$T/st
@@ -379,6 +379,28 @@ t "#948 auto-review changes, grade fails: merged" 'merged && grep -q "advisory (
 reset; RP_JSON='[{"number":12,"changes":true,"ask":"Please change X."}]' go
 t "#948 manager's own send-back: still waits" '! merged && grep -q "waiting for a fix push" <<<"$out"'
 export REVIEW_GATE=block
+
+# #949: merged PR with a "changes" review -> one follow-up card.
+# The review gate is advisory by default (#948), so the real
+# self-merge-pr merges a "changes" PR and the card follows.
+unset REVIEW_GATE
+fixes() { printf '[auto-review] changes (PR 12, head %s)\n\nMachine checks (grade-worker-pr):\n    grade 7/7\n\nFixes:\n%b' "${HD:0:7}" "$1" >"$T/rv/pr-12-${HD:0:12}-e3b0c442.md"; }
+FX='1. Fix the `git diff --stat` block in the PR body. It must list x.\n2. Add a test for the empty case in tools/foo.\n3. Confirm the cause on the runner. The PR body says it was not reproduced.\n'
+reset; fixes "$FX"; go
+t "#949 changes review: one worker-ok card" '[ "$(grep -c "^add Queued Review follow-up: PR 12 (part of #324) -F " "$T/board.log")" = 1 ] && grep -q -- "--label worker-ok" "$T/board.log"'
+t "#949 card body: code fixes and PR link, body fix dropped" 'grep -q "^1. Add a test for the empty case" "$T/mstep.txt" && grep -q "^2. Confirm the cause" "$T/mstep.txt" && ! grep -q "diff --stat" "$T/mstep.txt" && grep -q "o/p/pull/12" "$T/mstep.txt"'
+t "#949 log line" 'grep -q "PR 12 (#324, claude3): review follow-up card opened (2 fixes)" <<<"$out"'
+rm -f "$T/board.log"; go
+t "#949 second run: no second card" '! grep -q "Review follow-up" "$T/board.log"'
+reset; go
+t "#949 ok review: no card" '! grep -q "Review follow-up" "$T/board.log"'
+reset; fixes '1. In the PR body, replace the stat line.\n2. Add a line to the PR body naming the lesson.\n'; go
+t "#949 body-only fixes: no card, log says why" '! grep -q "Review follow-up" "$T/board.log" && grep -q "PR body fixes only; no follow-up card" <<<"$out"'
+reset; fixes "$FX"; BOARD_RC=1 go
+t "#949 board add fails: logged, alert, merge still counted" '[ $rc = 0 ] && grep -q "review follow-up card FAILED (rc 1)" <<<"$out" && grep -q "^add-local alert PR 12: follow-up card failed" "$T/say.log" && grep -q "all gates passed, merged" <<<"$out"'
+export REVIEW_GATE=block
+reset; fixes "$FX"; echo '[]' >"$T/issues.json"; go
+t "#949 REVIEW_GATE=block refuses changes: no merge, no card" '! merged && ! grep -q "Review follow-up" "$T/board.log" 2>/dev/null'
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
