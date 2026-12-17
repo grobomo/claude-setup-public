@@ -2786,17 +2786,24 @@ def scrolled_refresh_new_data(browser):
         # the fresh list first (lq(true) = api/list?fresh=1) and
         # hand that reply over at tap + 250 ms. The 5 s live poll
         # (plain api/list) is held meanwhile: it would redraw early.
-        page.evaluate("""(async f=>{window.fetch=u=>!/api\\/list/
-          .test(u)?f(u):/fresh=1/.test(u)?new Promise(s=>setTimeout(
-          ()=>s(__R.clone()),Math.max(0,__t+250-performance.now()))):
-          new Promise(()=>{});window.__R=await f('api/list?fresh=1');
+        # __R and __t are set BEFORE fetch is swapped, and read as
+        # window.X: a fresh fetch before the tap must not hit an
+        # undefined __R or a ReferenceError on __t (review, #867).
+        page.evaluate("""(async f=>{
+          window.__R=await f('api/list?fresh=1');
+          window.__t=performance.now();
+          window.fetch=u=>!/api\\/list/.test(u)?f(u):
+            /fresh=1/.test(u)?new Promise(s=>setTimeout(
+              ()=>s(window.__R.clone()),
+              Math.max(0,window.__t+250-performance.now()))):
+            new Promise(()=>{});
           return 1})(window.fetch)""")
         page.evaluate("""(()=>{
           document.getElementById('refresh').addEventListener('click',
           ()=>window.__t=performance.now(),true);
           let m=new MutationObserver(()=>{m.disconnect();
           document.getAnimations().forEach(a=>a.pause());
-          window.__g=Math.round(performance.now()-__t)});
+          window.__g=Math.round(performance.now()-window.__t)});
           m.observe(document.getElementById('list'),{childList:true})
           })()""")
         page.click("#refresh")

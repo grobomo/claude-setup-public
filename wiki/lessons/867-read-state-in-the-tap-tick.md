@@ -12,14 +12,15 @@ Fix pattern:
 - Raising a timeout would only hide this: the wait was not too short, it measured the wrong thing.
 
 ```
-const w = tap + N
-  - performance.now();
-setTimeout(give, Math.max(0, w));
+// reply r lands N ms after the tap
+const wait = Math.max(0,
+  tapAt + N - performance.now());
+setTimeout(() => give(r), wait);
 ```
 
 Same trap in a route: the #643 Now-count fixture answered the tap's `api/list?fresh=1` with `route.fetch()`, so the reply waited on the server. Loaded, it landed after 400 ms; the 2nd `drop()` cleared every `drop` class and skipped all rows, and "#643 fixture missed the drop path" failed. Fix: fetch the data once before `page.route`, answer every request from that copy (`tests/lib/now_route.py`, pinned by `test_now_route.py`). A route handler that fetches is a server-speed wait too.
 
-Status: "refresh drop" and #196b pass on a loaded host (manager's run on PR #635); the #643 fixture fix is pinned by a unit test, its browser run is the manager's next one.
+Status: not yet run in a browser by the worker: the local check cannot start in this account (#694). The reasoning was checked against app.js (`load(1)` calls `drop(t)` synchronously in the Refresh click), the #643 fixture is pinned by `test_now_route.py` (2 mutants caught), and the loaded browser run is still open.
 
 Check (expect no "refresh drop" or "#196b rows in view" FAIL line):
 
