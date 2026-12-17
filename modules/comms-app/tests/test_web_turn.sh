@@ -29,7 +29,7 @@ export WEB_TURN=1 WEB_FETCH_STUB_FILE=$T/page.txt LOOKUP_DAILY_MAX=2 PREFETCH_IS
 export BOARD=/bin/true GH=/bin/true COMMS_REPO=o/r SKETCH_REPO=p/q COMMS_PEOPLE='127.0.0.1=user1' WG_PEOPLE_FILE=$T/none
 python3 -I "$S" > "$T/log" 2>&1 & PID=$!
 U=http://127.0.0.1:$TP
-for i in $(seq 1 30); do curl -s -o /dev/null $U/ && break; sleep 0.3; done
+for _ in $(seq 1 30); do curl -s -o /dev/null $U/ && break; sleep 0.3; done
 TOK=$(curl -s $U/ | sed -n 's/.*data-token="\([^"]*\)".*/\1/p')
 SID=aaaaaaaa-0000-0000-0000-000000000001
 ch() { curl -s -w '\n%{http_code}' -H 'Content-Type: application/json' -d "{\"text\":\"$1\",\"sid\":\"$SID\",\"token\":\"$TOK\"}" $U/api/chat; }
@@ -48,14 +48,14 @@ check "W8 lookups log 600, 2 rows" '[ "$(stat -c %a "$T/st/receptionist-lookups.
 kill $PID; wait $PID 2>/dev/null; rm -f "$T/runs" "$T/st/receptionist-lookups.jsonl"
 unset WEB_TURN
 python3 -I "$S" > "$T/log2" 2>&1 & PID=$!
-for i in $(seq 1 30); do curl -s -o /dev/null $U/ && break; sleep 0.3; done
+for _ in $(seq 1 30); do curl -s -o /dev/null $U/ && break; sleep 0.3; done
 TOK=$(curl -s $U/ | sed -n 's/.*data-token="\([^"]*\)".*/\1/p')
 out=$(ch "off http://x.test/y")
 check "W9 switch off: link runs the normal turn (--resume), no lookups row" '[ "${out##*$'"'"'\n'"'"'}" = 200 ] && python3 -c "import json; a=json.loads(open(\"$T/runs\").readline()); assert \"--resume\" in a" && [ ! -e "$T/st/receptionist-lookups.jsonl" ]'
 # Switch on, no fetcher: 501 and the cap is not used.
 kill $PID; wait $PID 2>/dev/null
-WEB_TURN=1 WEB_FETCH_STUB_FILE= python3 -I "$S" > "$T/log3" 2>&1 & PID=$!
-for i in $(seq 1 30); do curl -s -o /dev/null $U/ && break; sleep 0.3; done
+WEB_TURN=1 WEB_FETCH_STUB_FILE="" python3 -I "$S" > "$T/log3" 2>&1 & PID=$!
+for _ in $(seq 1 30); do curl -s -o /dev/null $U/ && break; sleep 0.3; done
 TOK=$(curl -s $U/ | sed -n 's/.*data-token="\([^"]*\)".*/\1/p')
 out=$(ch "on http://x.test/y")
 check "W10 switch on, no fetcher: 501, no lookups row" '[ "${out##*$'"'"'\n'"'"'}" = 501 ] && [ ! -e "$T/st/receptionist-lookups.jsonl" ]'
