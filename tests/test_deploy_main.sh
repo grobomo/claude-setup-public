@@ -112,6 +112,17 @@ echo x >"$W/dev/modules/claude/gsu-run/install-sudo-audit-github-record.sh"
 echo x >"$W/dev/modules/claude/gsu-run/claude-sudo-window.sh"
 push audit2; run
 chk "audit installer + claude-sudo-window.sh: card names the root one only" 'grep -q "^CARD Needs gsu plan" $W/log && grep -q -- "- modules/claude/gsu-run/claude-sudo-window.sh" $W/log && ! grep -q -- "install-sudo-audit" $W/log'
+# #1202: worker user units and the unit-installers list: no card
+mk; mkdir -p "$W/dev/modules/system/maintenance" "$W/dev/modules/claude/gsu-run"
+for e in sh service timer; do echo x >"$W/dev/modules/system/maintenance/clean-own-tmp.$e"; done
+echo x >"$W/dev/modules/claude/gsu-run/unit-installers.list"
+push userunits; run
+chk "clean-own-tmp units + unit-installers.list: no card" '! grep -q "^CARD" $W/log'
+mk; mkdir -p "$W/dev/modules/system/maintenance"
+echo x >"$W/dev/modules/system/maintenance/clean-own-tmp.timer"
+echo x >"$W/dev/modules/system/maintenance/setup-earlyoom.sh"
+push userunits2; run
+chk "clean-own-tmp + setup-earlyoom: card names earlyoom only" 'grep -q "^CARD Needs gsu plan" $W/log && grep -q -- "- modules/system/maintenance/setup-earlyoom.sh" $W/log && ! grep -q -- "clean-own-tmp" $W/log'
 # #1107: a 100% rename of a root file is no change: no card
 mk; mkdir -p "$W/seed/modules/claude/old-dir"
 printf 'line1\nline2\nline3\nline4\nline5\n' >"$W/seed/modules/claude/old-dir/r.sh"

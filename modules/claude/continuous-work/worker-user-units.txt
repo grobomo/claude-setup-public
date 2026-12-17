@@ -1,0 +1,5 @@
+# #1202: systemd USER units every worker installs for itself at each
+# run start (install-worker-user-units.sh). One base name per line;
+# the .service (and .timer, if any) live in a module dir below.
+# Format: BASENAME MODULE_DIR (repo-relative).
+clean-own-tmp modules/system/maintenance

@@ -1,0 +1,37 @@
+#!/bin/bash
+# Tests install-worker-user-units.sh (#1202) with a temp HOME and a
+# fake systemctl: first run copies + reloads + enables; second run is
+# a no-op; a changed unit file is copied again; a bad line is a FAIL
+# line, never a non-zero exit.
+set -u
+H=$(cd "$(dirname "$0")/.." && pwd)
+S=$H/install-worker-user-units.sh
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/repo/modules/claude/continuous-work" "$T/repo/m/x" "$T/bin" "$T/home"
+cp "$H/worker-user-units.txt" "$T/repo/modules/claude/continuous-work/"
+mkdir -p "$T/repo/modules/system/maintenance"
+for e in service timer; do echo "$e v1" >"$T/repo/modules/system/maintenance/clean-own-tmp.$e"; done
+cat >"$T/bin/systemctl" <<G
+#!/bin/sh
+echo "\$*" >>"$T/sc.log"
+case "\$*" in *is-enabled*) [ -f "$T/enabled" ] ;; *enable*) touch "$T/enabled" ;; esac
+G
+chmod +x "$T/bin/systemctl"
+fails=0
+chk() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fails=$((fails+1)); fi; }
+run() { : >"$T/sc.log"; HOME=$T/home XDG_CONFIG_HOME= REPO=$T/repo SYSTEMCTL=$T/bin/systemctl sh "$S" >"$T/out"; echo $? >"$T/rc"; }
+U=$T/home/.config/systemd/user
+run
+chk "real list names clean-own-tmp" 'grep -q "^clean-own-tmp " "$H/worker-user-units.txt"'
+chk "first run: both files copied" 'cmp -s "$U/clean-own-tmp.timer" "$T/repo/modules/system/maintenance/clean-own-tmp.timer" && test -f "$U/clean-own-tmp.service"'
+chk "first run: reload + enable --now timer" 'grep -q "daemon-reload" "$T/sc.log" && grep -q "enable --now clean-own-tmp.timer" "$T/sc.log"'
+chk "first run: one log line" '[ "$(cat "$T/out")" = "user-units: clean-own-tmp enabled clean-own-tmp.timer (copied clean-own-tmp.service,clean-own-tmp.timer)" ]'
+run
+chk "second run: no reload, no enable, ok line" '! grep -q "daemon-reload\|enable --now" "$T/sc.log" && [ "$(cat "$T/out")" = "user-units: clean-own-tmp ok" ]'
+echo "service v2" >"$T/repo/modules/system/maintenance/clean-own-tmp.service"
+run
+chk "changed service: copied + reload" 'grep -q "service v2" "$U/clean-own-tmp.service" && grep -q daemon-reload "$T/sc.log" && grep -q "ok (copied clean-own-tmp.service)" "$T/out"'
+printf 'nope m/x\nevil ../../etc\n' >>"$T/repo/modules/claude/continuous-work/worker-user-units.txt"
+run
+chk "missing unit and bad path: FAIL lines, exit 0" 'grep -q "FAIL nope" "$T/out" && grep -q "FAIL bad line evil" "$T/out" && [ "$(cat "$T/rc")" = 0 ]'
+[ "$fails" = 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

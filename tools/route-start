@@ -251,6 +251,9 @@ def effort():
     return ""
 
 
+UNITS = "modules/claude/continuous-work/install-worker-user-units.sh"
+
+
 def run_script(adj, eff=""):
     """The bash -lc script that starts claude. With adj it is run through
     `choom -n ADJ --` (util-linux). No choom on the worker's PATH: start
@@ -261,7 +264,9 @@ def run_script(adj, eff=""):
         run += f" --effort {eff}"
     # #820: the gh shim logs the worker's gh calls (its own state dir)
     head = ("cd ~/claude-setup-public && "
-            "PATH=$HOME/claude-setup-public/tools/gh-shim:$PATH && ")
+            "PATH=$HOME/claude-setup-public/tools/gh-shim:$PATH && "
+            # #1202: the worker installs its own user units (never fails)
+            f"{{ [ ! -f {UNITS} ] || sh {UNITS} </dev/null >&2; }}; ")
     if not adj:
         return f"{head}exec {run}"
     return (f"{head}if command -v choom >/dev/null 2>&1; "
