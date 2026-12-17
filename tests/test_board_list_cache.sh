@@ -128,6 +128,19 @@ printf '5 claude\n' > "$T/now.txt"; $B list Now >/dev/null; c0=$(cnt)
 out=$(BOARD_NOW="cat $T/now.txt" $B sync-now 2>&1); c1=$(cnt)
 check "LC15 sync-now with a move: live read, writes (#839)" '[ "$c1" -gt "$c0" ] && echo "$out" | grep -q "#5 -> Now (focus)"'
 unset FAKE_NO_DRAFT
+# #1186: stale only after a real write. verify on a card already in
+# Verify writes nothing: copy kept; verify that moves a card: stale
+export FAKE_NO_DRAFT=1
+$B list Now >/dev/null; v0=$(stat -c %Y "$T/state/cards-v2.json")
+out=$($B verify 2 --no-test "x" 2>&1); v1=$(stat -c %Y "$T/state/cards-v2.json")
+check "LC16 verify on a card already in Verify: copy kept (#1186)" '[ "$v1" = "$v0" ] && [ "$v0" != 0 ]'
+$B list Now >/dev/null
+out=$($B verify 1 --no-test "x" 2>&1); v2=$(stat -c %Y "$T/state/cards-v2.json")
+check "LC17 verify that moves a card: copy stale (#1186)" '[ "$v2" = 0 ]'
+$B list Now >/dev/null
+out=$($B move 1 Queued 2>&1); v3=$(stat -c %Y "$T/state/cards-v2.json")
+check "LC18 move: copy stale (#1186)" '[ "$v3" = 0 ]'
+unset FAKE_NO_DRAFT
 # LC13: is_write, the choke point sync-now relies on (#819)
 out=$(python3 -I - "$ROOT/tools" <<'PY'
 import sys, importlib.machinery as m, importlib.util as u
