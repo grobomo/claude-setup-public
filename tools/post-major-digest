@@ -14,6 +14,7 @@ once on the board repo if missing). Success writes STATE/major-digest-ok
 (the session-facts hook alarms when it is over 13 h old).
 Env (tests): STATE_DIR, DIGEST_NOW, DIGEST_GIT_DIR, DIGEST_REF,
 BOARD_CMD, GH_CMD, SECRETARY_CMD, GUARD_SCAN, PUBLIC_REPO, REPO.
+Under the header: one "deploy agent: ..." line, last 24 h (#1213).
 Plan: wiki/plans/major-updates-digest.md
 """
 import datetime as dt
@@ -120,6 +121,51 @@ def read_board():
     cmd = env("BOARD_CMD", os.path.join(HERE, "board"))
     rows = json.loads(run([cmd, "cards-json"], 180))
     return {r["number"]: r for r in rows if r.get("number")}
+
+
+def parse_iso(s):
+    try:
+        return dt.datetime.fromisoformat(
+            (s or "").replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def deploy_agent_counts(cards, prs, since):
+    """#1213: (verdicts, flips, fix cards, to L4) since `since`.
+    Cards labelled `deploy`, touched in the window: worker-ok = a fix
+    card, manager = handed to L4, else in Verify/Done = a verdict.
+    Flips = PRs labelled `flip-live` opened in the window."""
+    v = f = l4 = 0
+    for r in cards.values():
+        labels = r.get("labels") or []
+        t = parse_iso(r.get("updated"))
+        if "deploy" not in labels or t is None or t < since:
+            continue
+        if "worker-ok" in labels:
+            f += 1
+        elif "manager" in labels:
+            l4 += 1
+        elif r.get("status") in DONE_COLS:
+            v += 1
+    n = sum(1 for p in prs if (parse_iso(p.get("createdAt")) or 0) >= since)
+    return v, n, f, l4
+
+
+def deploy_agent_line(counts):
+    if not any(counts):
+        return "deploy agent: idle"
+    return ("deploy agent: %d verdicts, %d flips, %d fix cards, %d to L4"
+            % counts)
+
+
+def read_flip_prs():
+    repo = env("PUBLIC_REPO") or board_env("PUBLIC_REPO")
+    if not repo:
+        raise OSError("no PUBLIC_REPO")
+    return json.loads(run([env("GH_CMD", "gh"), "pr", "list", "-R", repo,
+                           "--label", "flip-live", "--state", "all", "-L",
+                           "50", "--json", "createdAt"]))
 
 
 def board_events(prev, cur):
@@ -231,9 +277,9 @@ def read_worker_alarm(since):
 
 # --- digest
 
-def collect(since, state):
+def collect(since, state, now):
     """-> (events, errors, new_board, new_p0). Errors are source names."""
-    events, errors = [], []
+    events, errors, cur = [], [], None
 
     def src(name, fn, *a):
         try:
@@ -262,12 +308,16 @@ def collect(since, state):
     except (OSError, ValueError, KeyError, TypeError,
             subprocess.SubprocessError) as e:
         errors.append("board (%s)" % e)
+    if cur is not None:
+        src("deploy agent", lambda: [ev("deploy_agent", deploy_agent_line(
+            deploy_agent_counts(cur, read_flip_prs(), now - 86400)))])
     return events, errors, new_board, new_p0
 
 
 def render(events, errors, since, now):
     major = [e for e in events if rules.is_major(e["kind"])]
     lines = ["Digest %s (since %s)" % (ct_label(now), ct_label(since))]
+    lines += [e["text"] for e in events if e["kind"] == "deploy_agent"]
     if not major:
         lines += ["", "Quiet: nothing major since " + ct_label(since)]
     for sec in rules.SECTIONS:
@@ -339,7 +389,7 @@ def main(argv):
     last = state.get("last")
     since = last if isinstance(last, int) and last < now else \
         now - FIRST_WINDOW_S
-    events, errors, new_board, new_p0 = collect(since, state)
+    events, errors, new_board, new_p0 = collect(since, state, now)
     text = render(events, errors, since, now)
     if dry:
         sys.stdout.write(text)
