@@ -84,7 +84,7 @@ route 8 review 830
 t "12 both state review -> ok, counted" 0 "2 waiting for review"
 route 8 running ""
 t "13 #8 running, no line -> fail" 1 "^status vs Now: #8 in Now[^;]*\$"
-route 8 done 830
+route 8 "done" 830
 t "14 pr set, not running -> skipped" 0 "2 waiting for review"
 route 8 review ""
 t "14b state review, empty pr -> skipped" 0 "2 waiting for review"
