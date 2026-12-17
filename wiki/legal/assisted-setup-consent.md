@@ -9,7 +9,7 @@ You let an automated browser, driven by Claude, work in your VPS provider's web 
 
 ## What you agree to
 - Claude may open your provider console pages for the one server you name, read them, and make the changes you approve one by one.
-- You accept the risks on this page and in the terms and risks page (`wiki/legal/terms-and-risks.md`, planned: phase 1.2). You keep your own backups; you own the server and the provider account.
+- You accept the risks on this page and in the [terms and risks](terms-and-risks.md) page. You keep your own backups; you own the server and the provider account.
 - To accept, comment on your private setup issue: `I consent to assisted setup v0.1`. The version and the file hash of this page are logged.
 
 ## What Claude will see
