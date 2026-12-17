@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2034  # rc is read in eval strings
 # Tests for modules/review-agent/brief-manager-pr (#1183): the review
 # agent runner reads the inbox the merge sweep writes. Card A: no model
 # call, log only. Gates: STOP-ALL, lock, usage-pace, daily cap.
