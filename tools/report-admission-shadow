@@ -3,6 +3,7 @@
 part of #636): is it safe to switch the gate from shadow to enforce?
 
   tools/report-admission-shadow [--hours N]   (default 24)
+      [--by-reason] [--what-if settle=60,psi_max=15,...]   (#912)
 
 Env: ROUTE_HISTORY (default STATE_DIR/router-history.jsonl).
 Reads rows kind "admission-shadow" (tools/route_admission.py) and
@@ -69,6 +70,77 @@ def avail_before(mem, t):
     return "?"
 
 
+# Default of tools/route_admission.py RESERVE_MB; --what-if shifts the
+# logged "free after reserve" number from it.
+RESERVE_MB = 300
+
+
+def parse_hold(reason):
+    """Logged hold reason -> (rule, value, limit). value is the number
+    the gate measured, limit the threshold it used. Rules the log has no
+    number for (count, learned ceiling, no work, user slice) -> value
+    None. Pure."""
+    r = reason or ""
+    for rule, pat in (
+            ("settle", r"settle: (\d+)s"),
+            ("psi", r"psi full avg60 ([\d.]+) >= ([\d.]+)"),
+            ("swapin", r"swap-in (\d+) pages >= (\d+)"),
+            ("ram", r"ram: (-?\d+) MB free after reserve and ramp-up < (\d+)")):
+        m = re.match(pat, r)
+        if m:
+            g = m.groups()
+            return rule, float(g[0]), float(g[1]) if len(g) > 1 else None
+    return short(r), None, None
+
+
+def parse_what_if(text):
+    """'settle=60,psi_max=15' -> {"settle": 60.0, "psi_max": 15.0}.
+    Keys: settle (s), psi_max, swapin_max, reserve (MB), estimate (MB)."""
+    out = {}
+    for part in (text or "").split(","):
+        if not part.strip():
+            continue
+        k, _, v = part.partition("=")
+        if k.strip() not in ("settle", "psi_max", "swapin_max", "reserve", "estimate"):
+            raise ValueError(f"unknown rule {k.strip()!r}")
+        out[k.strip()] = float(v)
+    return out
+
+
+def still_held(reason, wi):
+    """Would the rule that held this start still hold it under the
+    what-if numbers? A rule with no logged number stays held. The later
+    rules were never evaluated (first failure is logged), so a start
+    this frees may still be held by one of them: the freed count is an
+    upper bound. The ramp-up charge is kept as logged."""
+    rule, val, lim = parse_hold(reason)
+    if val is None:
+        return True
+    if rule == "settle":
+        return val < wi.get("settle", val + 1)
+    if rule == "psi":
+        return val >= wi.get("psi_max", lim)
+    if rule == "swapin":
+        return val >= wi.get("swapin_max", lim)
+    # ram: free = avail - reserve - charge; a new reserve shifts it
+    free = val + RESERVE_MB - wi.get("reserve", RESERVE_MB)
+    return free < wi.get("estimate", lim)
+
+
+def by_reason(blocked, free):
+    """[(rule, held starts, min free MB, median free MB)] most held
+    first; free = avail_before strings parallel to blocked ('?' skipped)."""
+    groups = collections.defaultdict(list)
+    for r, f in zip(blocked, free):
+        groups[parse_hold(r.get("reason"))[0]].append(int(f) if f.lstrip("-").isdigit() else None)
+    rows = []
+    for rule, fs in groups.items():
+        known = sorted(x for x in fs if x is not None)
+        rows.append((rule, len(fs), known[0] if known else None,
+                     known[len(known) // 2] if known else None))
+    return sorted(rows, key=lambda x: (-x[1], x[0]))
+
+
 def analyse(shadow, oom, mem=()):
     """Pure: the numbers of the report."""
     holds = [r for r in shadow if not r.get("allow")]
@@ -113,6 +185,22 @@ def fmt_time(t):
     return time.strftime("%m-%d %H:%M", time.localtime(t))
 
 
+def render_by_reason(a, wi=None):
+    """The --by-reason table, and with wi (--what-if) the held count
+    the new numbers would give (an upper bound on what is freed)."""
+    out = ["", "Held starts by reason", "  rule n minMB medMB"]
+    for rule, n, lo, med in by_reason(a["blocked"], a["blocked_free"]):
+        out.append(f"  {rule[:14]:14s}{n:3d}{'?' if lo is None else lo:>6}"
+                   f"{'?' if med is None else med:>6}")
+    if wi is not None:
+        keep = sum(1 for r in a["blocked"] if still_held(r.get("reason"), wi))
+        out += ["", "What-if"] + [f"  {k}={v:g}" for k, v in sorted(wi.items())]
+        out += [f"  held {keep}/{a['starts']} starts",
+                f"  (at least; {len(a['blocked']) - keep} freed",
+                "  may meet a later rule)"]
+    return "\n".join(out)
+
+
 def render(a, hours):
     out = [f"Admission shadow, last {hours} h", "=" * 34]
     out.append(f"rows {a['rows']}: allow {a['allow']}, hold {a['hold']}")
@@ -137,10 +225,18 @@ def render(a, hours):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Report the admission gate's shadow decisions.")
     ap.add_argument("--hours", type=float, default=24)
+    ap.add_argument("--by-reason", action="store_true",
+                    help="table of held starts per rule with free MB")
+    ap.add_argument("--what-if", default=None, metavar="RULE=N,...",
+                    help="replay holds with other numbers: settle, psi_max, swapin_max, reserve, estimate")
     ap.add_argument("--now", type=float, default=None, help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
     if args.hours <= 0:
         ap.error("--hours must be > 0")
+    try:
+        wi = parse_what_if(args.what_if) if args.what_if is not None else None
+    except ValueError as e:
+        ap.error(f"--what-if: {e}")
     now = args.now if args.now is not None else time.time()
     st = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
                       "claude-setup")
@@ -150,7 +246,10 @@ def main(argv=None):
         print("no history file")
         return 0
     shadow, oom, mem = load(path, now - args.hours * 3600, now)
-    print(render(analyse(shadow, oom, mem), f"{args.hours:g}"))
+    a = analyse(shadow, oom, mem)
+    print(render(a, f"{args.hours:g}"))
+    if args.by_reason or wi is not None:
+        print(render_by_reason(a, wi))
     return 0
 
 
