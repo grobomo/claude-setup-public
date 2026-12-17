@@ -1,0 +1,11 @@
+[Unit]
+Description=Major-updates digest: one comment on the Digest issue (claude-setup #1153)
+
+[Service]
+Type=oneshot
+# REPO (board repo), PUBLIC_REPO (for CI runs): optional, user-specific
+EnvironmentFile=-%h/.config/claude-setup/board.env
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/claude-setup/tools/post-major-digest
+Nice=10
+TimeoutStartSec=10min

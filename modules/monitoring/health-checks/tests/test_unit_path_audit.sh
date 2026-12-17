@@ -18,6 +18,7 @@ claude/continuous-work/queue-ask
 claude/continuous-work/archive-done-cards
 claude/continuous-work/log-memory-hogs claude/continuous-work/ci-health
 claude/daily-reflection/daily-reflection claude/daily-reflection/label-issue-types
+claude/major-digest/major-digest
 claude/office-watchdog/office-watchdog claude/role-agents/watch-ci-failures claude/role-agents/role-agent-ci
 claude/role-agents/role-agent-planner
 monitoring/review-rcas/review-rcas monitoring/health-checks/run-health-checks

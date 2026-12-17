@@ -1,0 +1,355 @@
+#!/usr/bin/python3 -I
+"""post-major-digest: twice-daily digest of major events (#1153).
+
+  post-major-digest             post one comment on the Digest issue
+  post-major-digest --dry-run   print it, change nothing
+
+Window: from the last successful run (STATE/major-digest.json) to now;
+a missed run is covered by the next one. First run: last 12 h. Events
+are classified by tools/major_digest_rules.py. A source that cannot
+be read is listed as "could not read X", never skipped. Sections:
+needs you, outages, decisions, shipped. Times are America/Chicago (CT).
+The Digest issue number lives in STATE/major-digest-issue (created
+once on the board repo if missing). Success writes STATE/major-digest-ok
+(the session-facts hook alarms when it is over 13 h old).
+Env (tests): STATE_DIR, DIGEST_NOW, DIGEST_GIT_DIR, DIGEST_REF,
+BOARD_CMD, GH_CMD, SECRETARY_CMD, GUARD_SCAN, PUBLIC_REPO, REPO.
+Plan: wiki/plans/major-updates-digest.md
+"""
+import datetime as dt
+import json
+import os
+import re
+import subprocess
+import sys
+from zoneinfo import ZoneInfo
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import board_repo  # noqa: E402
+import major_digest_rules as rules  # noqa: E402
+
+CT = ZoneInfo("America/Chicago")
+FIRST_WINDOW_S = 12 * 3600
+USER_COLS = ("Pending approval", "Waiting on user")
+DONE_COLS = ("Verify", "Done")
+MAX_ITEMS = 15  # per section; the rest is "and N more"
+
+
+def env(k, d=""):
+    return os.environ.get(k) or d
+
+
+def state_dir():
+    return env("STATE_DIR") or os.path.join(
+        env("XDG_STATE_HOME", os.path.expanduser("~/.local/state")),
+        "claude-setup")
+
+
+def run(cmd, timeout=120):
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    if r.returncode != 0:
+        raise OSError((r.stderr or r.stdout or "exit %d" % r.returncode)
+                      .strip()[:120])
+    return r.stdout
+
+
+def ct_label(epoch):
+    return dt.datetime.fromtimestamp(epoch, CT).strftime("%H:%M CT")
+
+
+def ev(kind, text, ref=""):
+    return {"kind": kind, "text": " ".join(text.split())[:100], "ref": ref}
+
+
+def board_ref(n):
+    return board_repo.full_ref(n) or "#%s" % n
+
+
+# --- readers: each returns a list of events, or raises OSError/ValueError
+
+def read_decisions(since):
+    d = env("DIGEST_GIT_DIR", os.path.join(HERE, ".."))
+    since_iso = dt.datetime.fromtimestamp(since, dt.timezone.utc).isoformat()
+    out = run(["git", "-C", d, "log", env("DIGEST_REF", "origin/main"),
+               "--since=" + since_iso, "--diff-filter=A", "--name-only",
+               "--format=", "--", "wiki/decisions/"])
+    res = []
+    for p in sorted(set(out.split())):
+        m = re.fullmatch(r"wiki/decisions/(\d{4})-(.+)\.md", p)
+        if m:
+            res.append(ev("decision", "%s %s" % (
+                m.group(1), m.group(2).replace("-", " ")), p))
+    return res
+
+
+def read_json_file(path, missing_ok):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        if missing_ok:
+            return None
+        raise OSError("missing")
+    except (OSError, ValueError) as e:
+        raise OSError(str(e)[:80])
+
+
+def read_p0():
+    """The card in STATE/P0, or None (no file)."""
+    d = read_json_file(os.path.join(state_dir(), "P0"), True)
+    if d is None:
+        return None
+    c = d.get("card") if isinstance(d, dict) else None
+    if isinstance(c, bool) or not isinstance(c, int):
+        raise OSError("P0 file has no card number")
+    return c
+
+
+def p0_events(prev, now_card):
+    out = []
+    if now_card is not None and now_card != prev:
+        out.append(ev("p0_open", "P0 opened", board_ref(now_card)))
+    if prev is not None and now_card != prev:
+        out.append(ev("p0_close", "P0 closed", board_ref(prev)))
+    return out
+
+
+def read_board():
+    """{number: {status, title, labels}} from `board cards-json`."""
+    cmd = env("BOARD_CMD", os.path.join(HERE, "board"))
+    rows = json.loads(run([cmd, "cards-json"], 180))
+    return {r["number"]: r for r in rows if r.get("number")}
+
+
+def board_events(prev, cur):
+    """prev: {n: status} from the last run, or None (first run)."""
+    out = []
+    for n in sorted(cur):
+        r, old = cur[n], (prev or {}).get(str(n))
+        if old == r.get("status"):
+            continue
+        t = r.get("title") or ""
+        if r.get("status") in USER_COLS:
+            out.append(ev("needs_you", t, board_ref(n)))
+        elif (r.get("status") in DONE_COLS and prev is not None
+              and "worker-ok" not in (r.get("labels") or [])):
+            out.append(ev("shipped", t, board_ref(n)))
+    return out
+
+
+def read_deploy_alarm(since):
+    p = os.path.join(state_dir(), "deploy-alarm.txt")
+    try:
+        if os.path.getmtime(p) < since:
+            return []
+        with open(p, encoding="utf-8", errors="replace") as f:
+            first = (f.read().strip().splitlines() or [""])[0]
+    except FileNotFoundError:
+        return []
+    return [ev("deploy_fail", "deploy alarm: " + first)] if first else []
+
+
+def read_gsu(since):
+    d = os.path.join(state_dir(), "sudo-audits")
+    if not os.path.isdir(d):
+        return []
+    out = []
+    for name in sorted(os.listdir(d)):
+        p = os.path.join(d, name)
+        if not name.endswith(".md") or os.path.getmtime(p) < since:
+            continue
+        with open(p, encoding="utf-8", errors="replace") as f:
+            hit = [x for x in f if "FAILED" in x]
+        if hit:
+            out.append(ev("gsu_fail", "gsu run failed: " + hit[0].strip(),
+                          name))
+    return out
+
+
+def read_ci(since):
+    repo = env("PUBLIC_REPO") or board_env("PUBLIC_REPO")
+    if not repo:
+        raise OSError("no PUBLIC_REPO")
+    out = run([env("GH_CMD", "gh"), "run", "list", "-R", repo, "-b", "main",
+               "-L", "30", "--json", "conclusion,createdAt,url,displayTitle"])
+    res = []
+    for r in json.loads(out):
+        t = dt.datetime.fromisoformat(r["createdAt"].replace("Z", "+00:00"))
+        if r.get("conclusion") == "failure" and t.timestamp() >= since:
+            res.append(ev("ci_red", "CI red on main: " + r.get(
+                "displayTitle", ""), r.get("url", "")))
+    return res
+
+
+def board_env(key):
+    cfg = env("BOARD_CONFIG", os.path.expanduser(
+        "~/.config/claude-setup/board.env"))
+    try:
+        for line in open(cfg, encoding="utf-8"):
+            if line.startswith(key + "="):
+                return line.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    return ""
+
+
+def read_guard(since):
+    d = read_json_file(env("GUARD_SCAN", "/var/lib/claude-guard/"
+                           "root-scan.json"), False)
+    if d.get("time", 0) < since:
+        return []
+    bad = []
+    if d.get("visudo_ok") is False:
+        bad.append("sudoers check failed")
+    if d.get("errors"):
+        bad.append("%d scan error(s)" % len(d["errors"]))
+    return [ev("guard_alert", "security guard: " + ", ".join(bad))] if bad \
+        else []
+
+
+def read_worker_alarm(since):
+    d = read_json_file(os.path.join(state_dir(), "worker-alarm.json"), True)
+    out = []
+    for k, e in sorted(((d or {}).get("seen") or {}).items()):
+        if isinstance(e, dict) and e.get("first", 0) >= since:
+            out.append(ev("worker_alarm", "worker alarm: " + k))
+    return out
+
+
+# --- digest
+
+def collect(since, state):
+    """-> (events, errors, new_board, new_p0). Errors are source names."""
+    events, errors = [], []
+
+    def src(name, fn, *a):
+        try:
+            events.extend(fn(*a))
+        except (OSError, ValueError, KeyError, TypeError,
+                subprocess.SubprocessError) as e:
+            errors.append("%s (%s)" % (name, e))
+
+    src("git log of main", read_decisions, since)
+    src("deploy alarm", read_deploy_alarm, since)
+    src("gsu audits", read_gsu, since)
+    src("CI runs", read_ci, since)
+    src("security guard scan", read_guard, since)
+    src("worker alarm", read_worker_alarm, since)
+    new_board, new_p0 = state.get("board"), state.get("p0")
+    try:
+        p = read_p0()
+        events.extend(p0_events(state.get("p0"), p))
+        new_p0 = p
+    except (OSError, ValueError) as e:
+        errors.append("P0 file (%s)" % e)
+    try:
+        cur = read_board()
+        events.extend(board_events(state.get("board"), cur))
+        new_board = {str(n): r.get("status") for n, r in cur.items()}
+    except (OSError, ValueError, KeyError, TypeError,
+            subprocess.SubprocessError) as e:
+        errors.append("board (%s)" % e)
+    return events, errors, new_board, new_p0
+
+
+def render(events, errors, since, now):
+    major = [e for e in events if rules.is_major(e["kind"])]
+    lines = ["Digest %s (since %s)" % (ct_label(now), ct_label(since))]
+    if not major:
+        lines += ["", "Quiet: nothing major since " + ct_label(since)]
+    for sec in rules.SECTIONS:
+        items = [e for e in major if rules.classify(e["kind"])[1] == sec]
+        if not items:
+            continue
+        lines += ["", "**%s** (%d)" % (sec.capitalize(), len(items))]
+        for e in items[:MAX_ITEMS]:
+            lines.append("- %s" % " ".join(x for x in (e["ref"], e["text"])
+                                           if x))
+        if len(items) > MAX_ITEMS:
+            lines.append("- and %d more" % (len(items) - MAX_ITEMS))
+    if errors:
+        lines.append("")
+        lines += ["- could not read %s" % x for x in errors]
+    return "\n".join(lines) + "\n"
+
+
+def load_state():
+    try:
+        with open(os.path.join(state_dir(), "major-digest.json")) as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_atomic(path, text):
+    tmp = "%s.%d" % (path, os.getpid())
+    with open(tmp, "w") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def digest_issue(repo):
+    p = os.path.join(state_dir(), "major-digest-issue")
+    try:
+        n = open(p).read().strip()
+        if n.isdigit():
+            return n
+    except OSError:
+        pass
+    gh = env("GH_CMD", "gh")
+    n = run([gh, "issue", "list", "-R", repo, "--state", "open", "--search",
+             'in:title "Digest"', "--json", "number,title", "--jq",
+             '[.[]|select(.title=="Digest")][0].number // empty']).strip()
+    if not n:
+        tag = ""
+        try:
+            tag = run([os.path.join(HERE, "board"), "tag"], 30).strip()
+        except (OSError, subprocess.SubprocessError):
+            pass
+        u = run([gh, "issue", "create", "-R", repo, "--title", "Digest",
+                 "--body", (tag + " " if tag else "") + "Twice a day (08:00"
+                 " and 18:00 CT): the major events. Plan: "
+                 "wiki/plans/major-updates-digest.md"]).strip()
+        n = u.rsplit("/", 1)[-1]
+    write_atomic(p, n + "\n")
+    return n
+
+
+def main(argv):
+    dry = argv == ["--dry-run"]
+    if argv and not dry:
+        print(__doc__, file=sys.stderr)
+        return 2
+    now = int(env("DIGEST_NOW") or 0) or int(dt.datetime.now().timestamp())
+    state = load_state()
+    last = state.get("last")
+    since = last if isinstance(last, int) and last < now else \
+        now - FIRST_WINDOW_S
+    events, errors, new_board, new_p0 = collect(since, state)
+    text = render(events, errors, since, now)
+    if dry:
+        sys.stdout.write(text)
+        return 0
+    repo = board_repo.board_repo()
+    if not repo:
+        print("post-major-digest: no board repo (REPO in board.env)",
+              file=sys.stderr)
+        return 2
+    try:
+        target = "%s#%s" % (repo, digest_issue(repo))
+        run([env("SECRETARY_CMD", os.path.join(HERE, "secretary")), "say",
+             "--no-ask", target, text])
+    except (OSError, subprocess.SubprocessError) as e:
+        print("post-major-digest: post failed: %s" % e, file=sys.stderr)
+        return 1
+    os.makedirs(state_dir(), exist_ok=True)
+    write_atomic(os.path.join(state_dir(), "major-digest.json"), json.dumps(
+        {"last": now, "board": new_board, "p0": new_p0}))
+    write_atomic(os.path.join(state_dir(), "major-digest-ok"), "%d\n" % now)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
