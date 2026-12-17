@@ -2292,6 +2292,10 @@ def status_blocks():
     routes = heartbeat_routes(now)  # #650
     why = idle_reasons(now)  # #812
     free = free_workers(now)  # #854
+    if IDLE_WHY["no-cards"] in list(why.values()) + list(free.values()):
+        nc = idle_no_cards_text(queued_not_worker_ok())  # #938
+        why = {w: nc if v == IDLE_WHY["no-cards"] else v for w, v in why.items()}
+        free = {w: nc if v == IDLE_WHY["no-cards"] else v for w, v in free.items()}
     gone = [w for w in known_workers() if w not in step]  # #614
     for name in order:
         t, text = step[name]
@@ -2381,6 +2385,36 @@ def free_workers(now):
                 if isinstance(v, dict) and v.get("state") in FREE_WHY and str(w) not in run}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return {}
+
+
+def idle_no_cards_text(n):
+    """#938: the idle reason for verdict no-cards. n = Queued cards the
+    list shows that lack worker-ok (manager or blocked ones, which a
+    worker may not take). 0 keeps the plain text: nothing is queued."""
+    if n < 1:
+        return IDLE_WHY["no-cards"]
+    return "no worker cards; %d queued: manager/blocked" % n
+
+
+def queued_not_worker_ok():
+    """#938: how many cards the list shows under Queued (the same rule as
+    issue_list: status Queued, not in a Needs group) have no worker-ok
+    label. 0 on any error, so the row keeps the plain text."""
+    try:
+        st = board(full=True)
+        asks, issues = github_lists()
+        n = 0
+        for i in issues:
+            if "pull_request" in i:
+                continue
+            ask = asks.get(i["number"], (False, 0))[0]
+            s = norm_status(st.get(i["number"], ""))
+            if s == "Queued" and not card_group(s, ask) and \
+                    "worker-ok" not in [l.get("name") for l in i.get("labels", [])]:
+                n += 1
+        return n
+    except Exception:  # the idle row must always render
+        return 0
 
 
 def idle_reasons(now=None):
