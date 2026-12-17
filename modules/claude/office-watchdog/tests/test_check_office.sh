@@ -98,6 +98,9 @@ run; run; run
 chk "streak grows; level caps at 3" 'grep -q "\"level\": 3" "$STATE_DIR/watchdog.json"'
 alarm 'echo "claude2 NO CARDS: none (22 min)"'; run
 chk "age change keeps the same key (streak 4)" 'grep -q "\"streak\": 4" "$STATE_DIR/watchdog.log"'
+alarm 'echo "router NO CARDS: none; free: claude2, claude3 (25 min)"'; run
+alarm 'echo "router NO CARDS: none; free: claude3 (26 min)"'; run
+chk "free-list change keeps one key: streak 2 (#1064)" 'grep -q "\"streak\": 2" "$STATE_DIR/watchdog.log" && ! grep -q "\"key\": \"[^\"]*free:" "$STATE_DIR/watchdog.log"'
 alarm 'exit 0'; run
 chk "cleared problem logs fixed" 'grep -q "\"event\": \"fixed\"" "$STATE_DIR/watchdog.log"'
 chk "after fixed, streak state is empty" 'grep -q "\"streaks\": {}" "$STATE_DIR/watchdog-state.json"'
