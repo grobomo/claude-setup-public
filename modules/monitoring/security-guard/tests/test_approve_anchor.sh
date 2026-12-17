@@ -29,24 +29,24 @@ export FAKE_AP=$T/ap
 echo '{"entries":{}}' > "$T/base.json"
 A=$(sha256sum "$T/base.json" | cut -d' ' -f1)
 X="python3 -I $D/claude-guard-approve-anchor.py"
-H="--approve-tool $T/approve.py --anchor-dir $T/adir"
+H=(--approve-tool "$T/approve.py" --anchor-dir "$T/adir")
 
 out=$($X text --baseline "$T/base.json"); rc=$?
 check "1 text prints the text with the baseline sha" '[ $rc -eq 0 ] && [ "$out" = "security-guard baseline anchor $A" ]'
-out=$($X accept --baseline "$T/base.json" --id r1 $H 2>&1); rc=$?
+out=$($X accept --baseline "$T/base.json" --id r1 "${H[@]}" 2>&1); rc=$?
 check "2 no approval record: refused, no anchor file" '[ $rc -eq 1 ] && [ ! -e "$T/adir/anchor.json" ]'
 printf 'security-guard baseline anchor %s' "$(printf 1%.0s $(seq 64))" > "$T/ap/r2.ok"
-out=$($X accept --baseline "$T/base.json" --id r2 $H 2>&1); rc=$?
+out=$($X accept --baseline "$T/base.json" --id r2 "${H[@]}" 2>&1); rc=$?
 check "3 approval for another anchor: refused" '[ $rc -eq 1 ] && [ ! -e "$T/adir/anchor.json" ]'
 printf 'security-guard baseline anchor %s' "$A" > "$T/ap/r3.ok"
-out=$($X accept --baseline "$T/base.json" --id r3 $H 2>&1); rc=$?
+out=$($X accept --baseline "$T/base.json" --id r3 "${H[@]}" 2>&1); rc=$?
 check "4 matching approval: anchor file written, mode 644" '[ $rc -eq 0 ] && grep -q "\"anchor\": \"$A\"" "$T/adir/anchor.json" && [ "$(stat -c %a "$T/adir/anchor.json")" = 644 ]'
-out=$($X accept --baseline "$T/base.json" --id r3 $H 2>&1); rc=$?
+out=$($X accept --baseline "$T/base.json" --id r3 "${H[@]}" 2>&1); rc=$?
 check "5 same approval cannot be used twice" '[ $rc -eq 1 ]'
 rm "$T/adir/anchor.json"
 echo '{"entries":{"x":1}}' > "$T/base2.json"
 printf 'security-guard baseline anchor %s' "$A" > "$T/ap/r4.ok"
-out=$($X accept --baseline "$T/base2.json" --id r4 $H 2>&1); rc=$?
+out=$($X accept --baseline "$T/base2.json" --id r4 "${H[@]}" 2>&1); rc=$?
 check "6 baseline changed after approval: refused" '[ $rc -eq 1 ] && [ ! -e "$T/adir/anchor.json" ]'
 ln -s "$T/base.json" "$T/link.json"
 out=$($X text --baseline "$T/link.json" 2>&1); rc=$?
@@ -60,7 +60,7 @@ print(m.main(['accept','--baseline','$T/base.json','--id','r6','--approve-tool',
 check "9 test hooks refused as root" '[ "${out##*$'"'"'\n'"'"'}" = 2 ] && grep -q "refused as root" <<<"$out"'
 chmod 777 "$T/adir"
 printf 'security-guard baseline anchor %s' "$A" > "$T/ap/r7.ok"
-out=$($X accept --baseline "$T/base.json" --id r7 $H 2>&1); rc=$?
+out=$($X accept --baseline "$T/base.json" --id r7 "${H[@]}" 2>&1); rc=$?
 check "10 group/other-writable anchor dir: refused" '[ $rc -eq 2 ] && [ ! -e "$T/adir/anchor.json" ]'
 chmod 755 "$T/adir"
 
@@ -96,7 +96,7 @@ chmod 666 "$T/af.json"
 out=$($P check 2>&1); rc=$?
 check "17 writable anchor file: finding" '[ $rc -eq 1 ] && grep -q "^anchor-2fa" <<<"$out"'
 chmod 644 "$T/af.json"
-out=$(python3 -I $H2 $T/af.json 0 check 2>&1); rc=$?
+out=$(python3 -I "$H2" "$T/af.json" 0 check 2>&1); rc=$?
 check "18 anchor file not owned by root: finding" '[ $(id -u) = 0 ] || { [ $rc -eq 1 ] && grep -q "^anchor-2fa" <<<"$out"; }'
 echo 'not json' > "$T/af.json"
 out=$($P check 2>&1); rc=$?
@@ -106,7 +106,7 @@ check "19 garbage anchor file: finding" '[ $rc -eq 1 ] && grep -q "^anchor-2fa" 
 printf '{"anchor": "%s"}' "$BB" > "$T/af.json"
 REAL=/var/lib/claude-guard-anchor/anchor.json
 out=$(GUARD_ANCHOR_FILE=$T/af.json GUARD_ANCHOR_OWNER_UID=$ME GUARD_REQUIRE_2FA=1 \
-  python3 -I $D/check-security-drift.py check --anchor "$BB" 2>&1)
+  python3 -I "$D/check-security-drift.py" check --anchor "$BB" 2>&1)
 check "22 env GUARD_ANCHOR_FILE/_OWNER_UID have no effect" '[ -e "$REAL" ] || grep -q "^anchor-2fa .*no approved anchor file" <<<"$out"'
 
 # --- installer ---
