@@ -46,7 +46,8 @@ def call(cmd, *args, cwd=None):
 
 def pr_numbers(gh, repo, n):
     """Card numbers of the steps files PR n touched; None: unreadable.
-    A removed steps file does not count (nothing to approve)."""
+    A removed steps file does not count (nothing to approve): gh api
+    says status "removed", gh pr view says changeType "DELETED" (PR 888)."""
     args = ["api", "--paginate", f"repos/{repo}/pulls/{n}/files"] if repo else \
         ["pr", "view", str(n), "--json", "files"]
     rc, out = call(gh, *args)
@@ -59,7 +60,8 @@ def pr_numbers(gh, repo, n):
         else:  # gh api --paginate: a list, or a list of pages
             files = [f for x in data for f in (x if isinstance(x, list) else [x])]
         return sorted({m.group(1) for f in files
-                       if f.get("status", "") != "removed"
+                       if f.get("status", "") != "removed"  # gh api
+                       and f.get("changeType", "") != "DELETED"  # gh pr view
                        for m in [RX.fullmatch(f.get("filename") or f.get("path") or "")] if m},
                       key=int)
     except (ValueError, TypeError, AttributeError):
