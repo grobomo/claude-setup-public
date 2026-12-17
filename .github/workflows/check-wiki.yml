@@ -25,3 +25,5 @@ jobs:
       - run: bash tests/test_no_orphan_tests.sh  # #561
       - run: bash tests/test_wiki_numbers.sh      # #674
       - run: bash tools/check-wiki-numbers        # #674: red on a duplicate number
+      - run: bash tests/test_check_plan_phases.sh  # #1075
+      - run: bash tools/check-plan-phases --strict # #1075
