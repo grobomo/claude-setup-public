@@ -1839,14 +1839,26 @@ _FLOW = {"t": 0.0, "d": None, "busy": False}
 _FLOW_LOCK = threading.Lock()
 
 
+_FLOW_MOD = None  # the loaded tools/report-card-flow, loaded once
+
+
+def _flow_module():
+    """Load tools/report-card-flow on first use, then reuse it."""
+    global _FLOW_MOD
+    if _FLOW_MOD is None:
+        import importlib.machinery, importlib.util
+        ld = importlib.machinery.SourceFileLoader("report_card_flow", FLOW_TOOL)
+        m = importlib.util.module_from_spec(importlib.util.spec_from_loader(ld.name, ld))
+        ld.exec_module(m)
+        _FLOW_MOD = m
+    return _FLOW_MOD
+
+
 def flow_compute(now):
     """#936: the numbers of tools/report-card-flow (its flow_data, the
     only copy of the math). Cards come from gh, or from the JSON file
     FLOW_CARDS_FILE (tests, screenshots). Slow: runs in a thread."""
-    import importlib.machinery, importlib.util
-    ld = importlib.machinery.SourceFileLoader("report_card_flow", FLOW_TOOL)
-    m = importlib.util.module_from_spec(importlib.util.spec_from_loader(ld.name, ld))
-    ld.exec_module(m)
+    m = _flow_module()
     f = os.environ.get("FLOW_CARDS_FILE")
     if f:
         with open(f, encoding="utf-8") as fh:
