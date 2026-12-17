@@ -1,0 +1,9 @@
+[Unit]
+Description=Save a disk snapshot when / is 90% full (claude-setup #1198)
+
+[Service]
+Type=oneshot
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=3min
+ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/monitoring/disk-monitor/snapshot-disk-fill.py

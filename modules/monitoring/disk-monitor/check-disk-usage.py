@@ -68,6 +68,7 @@ Exit: 0 ok (also when a card could not be posted: the line says so),
 2 usage or df error.
 """
 import argparse
+import glob
 import json
 import os
 import re
@@ -215,13 +216,25 @@ def full_text(hits, path):
             f"({len(hits)} errors, units: {shown})")
 
 
+def newest_snapshot():
+    """Newest file from snapshot-disk-fill.py (#1198), or None."""
+    d = os.environ.get("DISK_SNAP_DIR") or os.path.expanduser(
+        "~/.local/state/claude-setup/disk-snapshots")
+    files = sorted(glob.glob(os.path.join(d, "snapshot-*.txt")))
+    return mask(files[-1]) if files else None
+
+
 def post_full_card(text, args, trend):
+    snap = newest_snapshot()
+    snap = (f"Newest fill snapshot (#1198): {snap}" if snap else
+            "No fill snapshot saved (disk was never at 90% at a "
+            "1-min check).")
     body = (f"The journal has \"No space left on device\" (ENOSPC): "
             f"{text}.\nThe 15-min samples can miss a disk that filled "
             "and freed again between two runs.\n"
             f"Trend: {trend}.\n\nBiggest readable dirs:\n\n" +
             "".join(f"    {r}\n" for r in top_dirs(args.path)) +
-            "\nOpened by check-disk-usage.py (#1096); no new "
+            f"\n{snap}\n\nOpened by check-disk-usage.py (#1096); no new "
             "\"was full\" card for 6 h.")
     return run_card(f"Critical: {text.split(' (')[0]}", body, 3)
 
