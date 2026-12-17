@@ -19,7 +19,7 @@ cp "$D/modules/claude/continuous-work/guard-protected-merge.py" \
    "$D/modules/claude/continuous-work/block-sudo-probes.py" "$M/"
 cp "$D/tools/hand-merge-pr" "$D/tools/route-merge-green-prs" \
    "$D/tools/check-protected-paths" "$D/tools/gh_limit.py" \
-   "$D/tools/steps-to-pending" "$T/tools/"
+   "$D/tools/steps-to-pending" "$D/tools/duty-ledger" "$T/tools/"
 cp "$D/.github/CODEOWNERS" "$T/.github/"
 cat >"$T/bin/gh" <<GH
 #!/bin/bash
@@ -64,6 +64,8 @@ printf '#!/bin/sh\necho "$*" >>"%s/sec.log"\n' "$T" >"$T/bin/secretary"
 printf '#!/bin/sh\necho "accept $*" >>"%s/acc.log"\n' "$T" >"$T/bin/accept"
 chmod +x "$T/bin/"*
 fail=0
+# #1134: the duty ledger, as the manager in a Claude session
+export MANAGER_DUTIES_LOG=$T/duties.jsonl CLAUDECODE=1 CLAUDE_AGENT=claude
 t() { # name, expected rc, PR, [checks...]
   rm -f "$T/gh.log" "$T/board.log" "$T/sec.log" "$T/steps.log" "$T/acc.log"
   out=$(REPO=o/board PATH="$T/bin:$PATH" BOARD="$T/bin/board" SECRETARY="$T/bin/secretary" \
@@ -86,7 +88,10 @@ has "verify card 10 with steps" board.log "verify 10 --test"
 has "steps are the How to test text" steps.log "1. Look."
 has "#765 merged: decisions accepted" acc.log "^accept 1$"
 has "#1099 steps in PR: card 10 to Pending approval" board.log "move 10 Pending approval"
+has "#1134 ledger: merge of PR 1 is one hand-merge-pr row, duty 2" duties.jsonl '"hand-merge-pr", "duty": 2, "ref": "1"'
+[ "$(wc -l <"$MANAGER_DUTIES_LOG")" = 1 ] || { echo "FAIL #1134 ledger: want exactly 1 row"; fail=1; }
 t "no OK review" 1 2
+lacks "#1134 ledger: refused merge writes no row for PR 2" duties.jsonl '"ref": "2"'
 lacks "#765 not merged: no accept" acc.log "accept"
 lacks "no merge without OK" gh.log "pr merge"
 lacks "no verify without OK" board.log "verify"

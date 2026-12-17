@@ -21,6 +21,12 @@ Rules (wiki/plans/more-workers.md step 7):
      issue made with raw `gh issue create` is off the board, so board
      verify/move fail on it until `board adopt N`
 
+Weekly section (#1134, plan manager-duties.md card G): after the
+result, the manager's hand duties of the last 7 days from the ledger
+(tools/duty-ledger): total, top 3 duties, change vs the week before.
+Printed only when the ledger has rows in those 14 days. Report only:
+it never changes the exit code and never writes anywhere.
+
 Env: BOARD (command, default tools/board next to this file),
 FLAGS (flag log, default ~/.local/state/claude-setup/worker-flags.jsonl),
 ISSUES (command printing open issues as JSON [{"number": N}], default
@@ -28,6 +34,8 @@ ISSUES (command printing open issues as JSON [{"number": N}], default
 BOARD_CONFIG, default ~/.config/claude-setup/board.env).
 """
 import datetime
+import importlib.machinery
+import importlib.util
 import json
 import os
 import shlex
@@ -115,6 +123,20 @@ def audit(cards, flags, issues=()):
     return fails
 
 
+def duty_report():
+    """Weekly duty-ledger lines (#1134). Any trouble: no lines."""
+    try:
+        path = os.path.join(HERE, "duty-ledger")
+        ld = importlib.machinery.SourceFileLoader("duty_ledger", path)
+        mod = importlib.util.module_from_spec(
+            importlib.util.spec_from_loader("duty_ledger", ld))
+        ld.exec_module(mod)
+        now = int(datetime.datetime.now(datetime.timezone.utc).timestamp())
+        return mod.weekly(mod.rows(mod.log_path()), now)
+    except Exception:
+        return []
+
+
 def main():
     cmd = shlex.split(os.environ.get("BOARD") or os.path.join(HERE, "board"))
     try:
@@ -136,6 +158,9 @@ def main():
                        or os.path.join(STATE, "worker-flags.jsonl"))
     fails = audit(cards, flags, issues)
     print("\n".join(fails) if fails else f"ok: {len(cards)} cards checked")
+    report = duty_report()
+    if report:
+        print("\n".join(report))
     return 1 if fails else 0
 
 
