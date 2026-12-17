@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Check the worker colors in app.css pass contrast (#265).
+"""Check the worker colors in the app CSS pass contrast (#265, #952).
 
-Usage: check-worker-colors.py < app.css
+Usage: check-worker-colors.py        (reads the CSS from ../serve-comms-app.py, where it lives)
+       check-worker-colors.py -      (reads the CSS from stdin, for mutant tests)
 
 Each worker color (--w-red, --w-blue, --w-green, --w-purple, --w-black) is a card
 and status-block background, in light (body{}) and dark (body.dark{}).
@@ -14,8 +15,21 @@ and that each worker name maps to its color:
 Exit 0 ok, 1 findings (one line each).
 Formula: https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html
 """
+import importlib.util
+import os
 import re
 import sys
+
+
+def app_css():
+    """The CSS string of serve-comms-app.py (imported, not copied)."""
+    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
+                     "serve-comms-app.py")
+    spec = importlib.util.spec_from_file_location("serve_comms_app", p)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m.CSS
+
 
 COLORS = ("red", "blue", "green", "purple", "black",
           "teal", "orange", "pink", "olive")
@@ -48,7 +62,7 @@ def tokens(css, sel):
 
 
 def main():
-    css = sys.stdin.read()
+    css = sys.stdin.read() if sys.argv[1:] == ["-"] else app_css()
     light = tokens(css, "body")
     dark = dict(light, **tokens(css, "body.dark"))
     bad = []
