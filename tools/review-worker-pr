@@ -22,9 +22,13 @@ Exit: 0 written, 2 could not review (retry later), 3 the output
 failed validation (alert), 4 usage. #569: a too-long fix is asked
 again once with the cap stated; on exit 3 the reason is kept in
 REVIEW_DIR/pr-N-HEAD12.refused and shown by self-merge-pr --saved-review.
+#1137: each refusal also appends one row {t, time, pr, head, check, why}
+to REFUSALS_LOG (default STATE/refusals.jsonl); "check" is the failed
+rule (the text of the reason before any ":"). audit-manager-role
+reports the weekly top causes. A write failure never changes the exit.
 Env: REPO (PR repo; default PUBLIC_REPO= in board.env), REVIEW_DIR
 (default ~/.local/state/claude-setup/auto-reviews), REVIEW_MODEL
-(sonnet), CLAUDE_BIN, GRADE_CMD (tests).
+(sonnet), CLAUDE_BIN, GRADE_CMD (tests), REFUSALS_LOG.
 """
 import hashlib
 import importlib.machinery
@@ -36,6 +40,7 @@ import secrets
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -73,9 +78,30 @@ def die(msg, code=2):
 TOO_LONG = "empty or too long fix"
 
 
+def log_refusal(path, why):
+    """#1137: one JSON row per refusal, so the weekly audit can count
+    causes. PATH is pr-N-HEAD12-TAG.md. Never raises."""
+    try:
+        m = re.match(r"pr-([0-9]+)-([0-9a-f]+)-", os.path.basename(path))
+        now = int(time.time())
+        row = {"t": now, "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
+               "pr": int(m.group(1)) if m else 0, "head": m.group(2) if m else "",
+               "check": clean(why.split(":")[0].strip())[:60], "why": clean(why)[:200]}
+        p = os.environ.get("REFUSALS_LOG") or os.path.join(RS.STATE, "refusals.jsonl")
+        os.makedirs(os.path.dirname(p), mode=0o700, exist_ok=True)
+        fd = os.open(p, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        try:
+            os.write(fd, (json.dumps(row) + "\n").encode())
+        finally:
+            os.close(fd)
+    except Exception:
+        pass
+
+
 def refuse(path, why):
     """#569: keep the reason (one line, ASCII) next to where the review
     would be, so the merge sweep can name it; then exit 3."""
+    log_refusal(path, why)
     with open(path[:-3] + ".refused", "w", encoding="utf-8") as f:
         f.write(clean(why)[:200] + "\n")
     die(f"review refused: {why}", 3)
