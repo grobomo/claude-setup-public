@@ -31,6 +31,7 @@
 /tools/grade-worker-pr                                @REPO-OWNER
 /tools/route-*                                        @REPO-OWNER
 /wiki/howto/review-worker-prs.md                      @REPO-OWNER
+/modules/review-agent/                                @REPO-OWNER
 
 # Session guards: sudo-probe block and the stop rules
 /modules/claude/continuous-work/block-sudo-probes.py  @REPO-OWNER

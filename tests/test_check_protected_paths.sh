@@ -23,6 +23,7 @@ for f in modules/claude/gsu-run/claude-sudo-window.sh \
   wiki/howto/self-merge-worker-prs.md \
   tools/review-worker-pr tools/grade-worker-pr tools/route-prs \
   tools/route-new-thing wiki/howto/review-worker-prs.md \
+  modules/review-agent/brief-manager-pr modules/review-agent/prompt.md \
   modules/claude/continuous-work/block-sudo-probes.py \
   modules/claude/continuous-work/keep-working-on-stop.py \
   modules/claude/continuous-work/stop-rules/99-new.yaml \
