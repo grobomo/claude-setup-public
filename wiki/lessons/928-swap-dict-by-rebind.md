@@ -1,4 +1,4 @@
-# 928: swap a shared cache by rebinding, not clear()+update()
+# Lesson: 928: swap a shared cache by rebinding, not clear()+update()
 
 Source: #928, #920.
 
