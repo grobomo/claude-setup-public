@@ -42,7 +42,7 @@ Group headers (Now, Needs approval, Needs decision, Queued, Pinned, ...): tap on
 
 Done issues (#161): Settings has two boxes. "Search finds done issues" (on by default) lets the search show closed issues; "Show done issues at the end of the list" (off by default) shows them in a Done section at the bottom. Closed issues are fetched when either box is on.
 
-Alerts (#402): Settings -> "Alerts" opens `/alerts`: the open issues of the private alerts repo (SSH logins etc.), newest first, up to 50, tap = the issue on GitHub. Read-only, behind the same login gate (also `GET /api/alerts`). The repo name is `ALERTS_REPO=OWNER/REPO` in the untracked `~/.config/claude-setup/comms-app.env`; unset shows "Alerts repo not set". Closed issues and PRs never show. Tests: AA1-AA3.
+Alerts (#402, #1047): Settings -> "Alerts" opens `/alerts`: the newest comments (first line, time, `REPO#ISSUE`) of the fixed issues that the SSH and VPN login alerts post to, newest first, up to 50 in all, tap = the comment on GitHub. Read-only, behind the same login gate (also `GET /api/alerts`). The targets are `ALERTS_ISSUES=OWNER/REPO#N,OWNER/REPO#N` in the untracked `~/.config/claude-setup/comms-app.env` (the same `ALERT_REPO` + `ALERT_ISSUE` pairs as the login-alert env files); unset shows "Alerts not set". The old open-issues mode (`ALERTS_REPO`) is dropped: nothing posts alerts as issues. Per target it reads the issue (comment count), then the last page(s) of comments, since GitHub lists oldest first. Tests: AA1-AA3, screenshot `1047-alerts`.
 
 Reachable only over WireGuard (modules/network/wireguard): it listens
 on 10.20.30.1:8080 only (BIND), and refuses to listen on all addresses.

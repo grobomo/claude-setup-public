@@ -9,7 +9,7 @@ grep -q '^OnCalendar=hourly$' "$D/label-issue-types.timer" \
   && ok "timer hourly" || bad "timer not hourly"
 grep -q '^RandomizedDelaySec=300$' "$D/label-issue-types.timer" \
   && ok "timer jitter" || bad "timer jitter"
-grep -q 'label-issue-types.py ${REFLECTION_REPO} --max 50$' \
+grep -q 'label-issue-types.py ${REFLECTION_REPO} --max 300$' \
   "$D/label-issue-types.service" \
   && ok "service runs script" || bad "service ExecStart"
 grep -q 'enable --now label-issue-types.timer' "$D/install-daily-reflection.sh" \

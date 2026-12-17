@@ -17,7 +17,7 @@ be read (a real format change) it is an error, never a silent zero.
 Usage: report-subagent-models [PROJECTS_DIR ...]
 Env: DAYS. Exit: 0 clean, 1 flags, 2 error.
 """
-import glob, json, os, sys, time, collections
+import glob, gzip, json, os, sys, time, collections
 
 RULES = {"web-fetch": "haiku", "scan-files": "haiku",
          "general-purpose": "sonnet", "Plan": "sonnet"}
@@ -28,14 +28,18 @@ def model_of(meta, jsonl):
     if m:
         return m
     try:
-        for line in open(jsonl):
+        if not os.path.exists(jsonl) and os.path.exists(jsonl + ".gz"):
+            fh = gzip.open(jsonl + ".gz", "rt")  # #1045
+        else:
+            fh = open(jsonl)
+        for line in fh:
             try:
                 m = json.loads(line).get("message", {}).get("model")
             except (ValueError, AttributeError):
                 raise ValueError(f"{jsonl}: not JSON lines")
             if m and not m.startswith("<"):
                 return m
-    except OSError:
+    except (OSError, EOFError):
         pass
     raise ValueError(f"{jsonl}: no model found")
 

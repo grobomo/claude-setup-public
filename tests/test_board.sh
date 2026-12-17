@@ -752,6 +752,8 @@ $B qa-noted 92 >/dev/null; sed -i '/^92\t/d' "$BOARD_QA.notes"
 printf 'status\n<!-- ask: a|b -->\n' > "$T/note2.txt"
 out=$($B qa-note 92 -F "$T/note2.txt" 2>&1)
 check "QN7 file has a marker: not doubled" '[ "$(grep -c "<!-- ask:" "$T/say.body")" = 1 ]'
+# #1046: never read the live routes.db; the tests below name their own
+export ROUTE_DB=$T/no-routes.db
 # #613: is-open (tools/doing gate) with its own fake gh
 printf '#!/bin/sh\ncase "$3" in 5) echo OPEN;; 6) echo CLOSED;;\n 7) echo "Could not resolve to an issue" >&2; exit 1;;\n *) echo "HTTP 502" >&2; exit 1;; esac\n' > "$T/gh613"; chmod +x "$T/gh613"
 r=""; for n in 5 6 7 8; do GH=$T/gh613 $B is-open $n 2>/dev/null; r="$r$?"; done; out=$r
@@ -779,6 +781,19 @@ o20=$(BOARD_SNAPSHOT=$T/snap838 GH=$T/gh838 $B is-open 20 --manager 2>/dev/null)
 BOARD_SNAPSHOT=$T/snap838 GH=$T/gh838 $B is-open 20 >/dev/null 2>&1; r20p=$?
 out="$r $o20 $r20p"
 check "IO4 #838 --manager: Queued no label 4, manager label 0, Now 0, {claude} 0, label beats claudeN, blocked+label 0, unlisted 0" '[ "$out" = "4000000 worker-ok 0" ]'
+# #1046: a routes.db row (any state) refuses the manager's gate, even with label manager
+python3 -I -c "
+import sqlite3,sys
+c=sqlite3.connect(sys.argv[1])
+c.execute('CREATE TABLE routes(card INTEGER UNIQUE, worker TEXT, started INTEGER, pid INTEGER, state TEXT, pr TEXT)')
+c.execute(\"INSERT INTO routes VALUES(21,'claude4',0,0,'review',NULL)\")
+c.commit()" "$T/routes1046.db"
+o21=$(ROUTE_DB=$T/routes1046.db BOARD_SNAPSHOT=$T/snap838 GH=$T/gh838 $B is-open 21 --manager 2>/dev/null); r21=$?
+ROUTE_DB=$T/routes1046.db BOARD_SNAPSHOT=$T/snap838 GH=$T/gh838 $B is-open 21 >/dev/null 2>&1; r21p=$?
+BOARD_SNAPSHOT=$T/snap838 GH=$T/gh838 $B is-open 21 --manager >/dev/null 2>&1; r21n=$?
+ROUTE_DB=$T/routes1046.db BOARD_SNAPSHOT=$T/snap838 GH=$T/gh838 $B is-open 22 --manager >/dev/null 2>&1; r22=$?
+out="$r21/$o21 $r21p $r21n $r22"
+check "IO5 #1046 --manager with a route row: 4 routed to claude4; no --manager 0; no db 0; other card 0" '[ "$out" = "4/routed to claude4 0 0 0" ]'
 # #596: add -F FILE reads the body; a lone path is refused
 printf 'Body from a file\nline two\n' > "$T/body596.txt"
 out=$($B add Queued "T596 file" -F "$T/body596.txt" 2>&1); rc=$?

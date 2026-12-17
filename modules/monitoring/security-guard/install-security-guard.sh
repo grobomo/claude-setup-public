@@ -21,6 +21,10 @@ S=${GUARD_STATE:-$HOME/.local/state/claude-setup/security-guard}
 [ -r "$S/baseline.json" ] || fail "no baseline in $S: run baseline first"
 got=$(sha256sum "$S/baseline.json" | cut -d' ' -f1)
 [ "$got" = "$A" ] || fail "baseline hash $got is not the anchor"
+AF=${GUARD_ANCHOR_FILE:-/var/lib/claude-guard-anchor/anchor.json}
+if [ -e "$AF" ]; then  # #1053: a 2FA-approved anchor exists, ANCHOR must be it
+  grep -q "\"anchor\": \"$A\"" "$AF" || fail "ANCHOR is not the 2FA-approved one in $AF"
+fi
 mkdir -p "$HOME/.config/claude-setup" "$HOME/.config/systemd/user"
 umask 077
 printf 'GUARD_ANCHOR=%s\nGUARD_REPORT=%s\n' "$A" "$R" \

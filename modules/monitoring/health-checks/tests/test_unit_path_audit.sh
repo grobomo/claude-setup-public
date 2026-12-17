@@ -35,6 +35,7 @@ monitoring/leak-scan/scan-all-repos-for-leaks
 monitoring/repo-fingerprints/check-repo-fingerprints
 monitoring/security-digest/post-security-digest
 monitoring/security-guard/run-security-guard
+monitoring/security-guard/claude-guard-root-scan
 monitoring/ssh-login-alert/copy-sshd-accepted
 monitoring/ssh-login-alert/post-ssh-logins
 monitoring/vpn-login-alert/post-vpn-logins

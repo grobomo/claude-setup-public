@@ -23,3 +23,7 @@ file-prefix /etc/sudoers.d/ 0440
 # The root-owned maintenance job folder (#904): the runner and the
 # job scripts it runs as root. Pinned by sha256 like the others.
 file-prefix /usr/local/lib/claude-maint/ 0755
+# Security guard root scan (#1043, #1052): the installer, and the
+# folder it reads its 4 files from when run from /usr/local/sbin.
+/usr/local/sbin/claude-install-root-scan
+file-prefix /usr/local/share/claude-guard/ 0644

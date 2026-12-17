@@ -36,6 +36,12 @@ Claude Code keeps one scratch dir per session in `/tmp/claude-UID/PROJECT/SESSIO
 
 `--dry-run` lists what it would delete and deletes nothing. Last line: `scratch: N deleted, M MB`.
 
+Also, in the same daily run (#1045):
+- Transcripts: each `~/.claude/projects/**/*.jsonl` not modified for 2 days (`--days`) becomes `X.jsonl.gz` (same mtime) and `X.jsonl` is removed. Skipped: symlinks, files owned by someone else, files open by any process, and any file whose `.gz` already exists (never overwritten). The copy is written to `.gz.tmp` first and dropped if the original changed meanwhile. Line: `transcripts: N gzipped, A MB -> B MB`. Readers of these files take both forms: `report-claude-usage.py`, `write-session-state.py`, `tools/report-subagent-models`, `compare-claude-runs` (test: `tests/test_transcript_readers_gz.sh`). `write-task-line-from-transcript.py` only reads a live transcript (under 15 min old), which is never gzipped. Plain `gzip -dc X.jsonl.gz` reads one by hand.
+- Pip cache: `python3 -m pip cache purge` when `~/.cache/pip` is over 50 MB (`--pip-mb`; `--pip-cache`, `--pip-cmd` for tests). Line: `pip cache: N MB purged` (or `kept`, `would purge`, `purge failed`).
+- Tests for these: `tests/test_disk_monitor.sh` (old transcripts gzipped; fresh, symlinked, open and already-gz ones not; pip purge; cleanup start once per arming) and `tests/test_transcript_readers_gz.sh` (each reader gives the same result on plain and gzipped files).
+- At the critical level (90%) `check-disk-usage.py` also starts `clean-claude-scratch.service` (`systemctl --user start --no-block`), once per arming (state key `cleaned`, cleared at re-arm; a failed start is retried).
+
 ## Podman: prune-podman-images
 `podman image prune -f`: removes dangling (untagged) images of this account only; tagged images and containers stay (`man podman-image-prune`).
 

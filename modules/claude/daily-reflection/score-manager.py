@@ -58,7 +58,7 @@ def env_int(k, d):
 def idle_minutes(lines, since, now):
     """{worker: idle minutes} from heartbeat JSON lines, or None
     when no line falls in [since, now]."""
-    beats = {}
+    beats, empty = {}, {}
     for line in lines:
         try:
             h = json.loads(line)
@@ -67,6 +67,10 @@ def idle_minutes(lines, since, now):
             continue
         if since <= t <= now and isinstance(h.get("workers"), dict):
             beats[t] = h["workers"]  # same time twice: one beat
+            # #1061: "queued_ok" = open worker-ok cards (router). An
+            # empty list: nothing to take, so cap is not idle time.
+            # No key (old rows): count as before.
+            empty[t] = h.get("queued_ok") == []
     if not beats:
         return None
     ts = sorted(beats)
@@ -76,7 +80,8 @@ def idle_minutes(lines, since, now):
         gap = min(nxt - t, MAX_GAP)
         for w, v in beats[t].items():
             out.setdefault(w, 0)
-            if isinstance(v, dict) and v.get("state") in IDLE:
+            if (isinstance(v, dict) and v.get("state") in IDLE
+                    and not empty[t]):
                 out[w] += gap
     return {w: s // 60 for w, s in out.items()}
 

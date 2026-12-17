@@ -44,9 +44,12 @@ t0=$(date +%s)
 # read and delete them. HOME=/tmp: that user has no home inside.
 # No --init: bash is PID 1 and the scripts stop their own
 # children; --init failed here ("/run/podman-init: No such file").
+# --user (#864): the image's USER "browser" (uid 1000) beats keep-id,
+# so without it /out is not writable: "[Errno 13] Permission denied".
 $pm run --rm --network=none --memory=600m --shm-size=256m \
   --cap-drop=all --cap-add=SYS_CHROOT \
   --security-opt=no-new-privileges --userns=keep-id \
+  --user "$(id -u):$(id -g)" \
   -v "$src":/src:ro,Z -v "$out":/out:Z -e HOME=/tmp \
   -e SHOTS_CMD="python3 -I $cap" \
   "$img" bash /src/modules/comms-app/tests/take-screenshots.sh /out \

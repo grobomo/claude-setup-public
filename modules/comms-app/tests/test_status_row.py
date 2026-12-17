@@ -55,8 +55,14 @@ check("browser: search hides the status block", "if v != [False, False]:" in sr)
 check("#links a is a 44 px tap target (#1010)",
       re.search(r"#links a\{display:inline-block;min-height:44px;line-height:44px", src) is not None)
 check("title bar and #sbar have no top padding, 8 px back for #956 (#1010)",
-      "margin:0 -.5em;padding:0 .5em .4em}body.hashelp.list h1" in src
+      "margin:0 -.5em;padding:2px .5em .4em}/* #1042: the 2px"in src and "body.hashelp.list h1" in src
       and "margin:0 -.5em;padding:0 .5em .2em}body.list.shide:not(.sup) #sbar" in src)
+check("list page has no top body padding, the title is sticky anyway (#1042)",
+      "body.list{padding-top:0}body.list h1{position:sticky" in src)
+check("#usage has no vertical margin, the 44 px row is enough (#1042)",
+      "opacity:.65;margin:0;color:inherit" in src)
+check("title icons wrap and keep a 56 px gutter so ? never covers #new (#1042)",
+      "padding-right:max(3.4em,56px)}body.list #hicons{flex:1 1 auto;flex-wrap:wrap" in src)
 
 print("failed %d" % fails)
 sys.exit(1 if fails else 0)
