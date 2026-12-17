@@ -1,0 +1,11 @@
+# Once a day at 06:30 local time. Persistent: a missed day runs at boot.
+[Unit]
+Description=Daily CI health loop
+
+[Timer]
+OnCalendar=*-*-* 06:30:00
+Persistent=true
+AccuracySec=5min
+
+[Install]
+WantedBy=timers.target
