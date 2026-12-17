@@ -7,7 +7,7 @@ claude2 was idle 07:00-08:36 and nothing told the manager.
 Root cause: a review row stuck after MAX_FIXES fix runs was
 counted as "busy", so the router gave claude2 no new card.
 The router now counts only running rows as busy and caps
-open PRs per worker (ROUTE_MAX_OPEN_PRS, default 3).
+open PRs per worker (ROUTE_MAX_OPEN_PRS, default none since #1174).
 
 ## What the alarm detects
 

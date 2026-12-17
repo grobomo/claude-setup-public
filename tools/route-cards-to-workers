@@ -73,7 +73,8 @@ exits quietly, flock):
 2. If the 5-hour or weekly limit is at a cap, stop here (retry later).
    Caps are off by default (101, #612, decision 0072): use all quota.
 3. Each worker with no running row and fewer than
-   ROUTE_MAX_OPEN_PRS (3) PRs in review gets the top Queued card (board
+   ROUTE_MAX_OPEN_PRS PRs in review (unset or 0: no cap, #1174, decision
+   0108; a positive number caps) gets the top Queued card (board
    order: priority, pinned, number) that has no manager label (#830;
    worker-ok is accepted and ignored) and no route yet. The row (UNIQUE card) is written before the
    worker starts. A card with a merged PR not seen before is not
@@ -2889,7 +2890,7 @@ class Router:
             "SELECT worker FROM routes WHERE state='running'")}
         busy |= {w for (w,) in self.c.execute(  # #556: a split run keeps its worker
             "SELECT worker FROM splits WHERE state='running'")}
-        cap = int(env("ROUTE_MAX_OPEN_PRS", "3"))
+        cap = int(env("ROUTE_MAX_OPEN_PRS", "0") or 0)  # #1174: 0 = no cap
         by = {x["number"]: x for x in cards}
         waiting = {}
         for w, card in self.c.execute("SELECT worker, card FROM routes WHERE state='review'"):
@@ -2938,7 +2939,7 @@ class Router:
                 print(f"{w}: {self.where(w)} unreachable or at its limit; no new card")
                 v["state"] = "host-down" if self.rs.get(self.where(w), 1) is None else "cap"
                 continue
-            if waiting.get(w, 0) >= cap:
+            if cap > 0 and waiting.get(w, 0) >= cap:
                 print(f"{w}: {waiting[w]} PRs wait for my review (cap {cap}); no new card")
                 v["state"] = "cap"
                 continue

@@ -237,11 +237,20 @@ reset; cards "$(card 9 Queued 3 "$W")"; r; : >"$T/log"
 sql "update routes set state='review'"
 for n in 6 7 9; do echo '[{"number":1'$n',"state":"OPEN","url":"u1'$n'"}]' >"$T/prs/$n"; done
 for n in 6 7; do sql "insert into routes (card,worker,state,started) select $n,worker,'review',started from routes where card=9"; done
-cards "$(card 6 Verify 3 "$W")" "$(card 7 Verify 3 "$W")" "$(card 9 Verify 3 "$W")" "$(card 4 Queued 3 "$W")"; r
+cards "$(card 6 Verify 3 "$W")" "$(card 7 Verify 3 "$W")" "$(card 9 Verify 3 "$W")" "$(card 4 Queued 3 "$W")"; ROUTE_MAX_OPEN_PRS=3 r
 chk "C2b 3 PRs in review -> no new card" '[[ $OUT == *"3 PRs wait for my review"* ]] && [[ $LOG != *start* ]]'
 chk "C2d heartbeat says cap (#275 alarm)" 'grep -q '"'"'"state": "cap"'"'"' "$T/state/router-heartbeat.json"'
 cards "$(card 6 Verify 3 "$W")" "$(card 7 Verify 3 "$W")" "$(card 9 Verify 3 "$W")" "$(card 4 Queued 3 "$W")"; ROUTE_MAX_OPEN_PRS=4 r
 chk "C2c cap 4 -> new card starts" '[[ $LOG == *"start claude2 4"* ]]'
+# #1174: no default cap; 0 = unlimited; a cap of 2 holds with 3 PRs
+sql "delete from routes where card=4"
+cards "$(card 6 Verify 3 "$W")" "$(card 7 Verify 3 "$W")" "$(card 9 Verify 3 "$W")" "$(card 4 Queued 3 "$W")"; : >"$T/log"; ROUTE_MAX_OPEN_PRS=2 r
+chk "C2e cap 2, 3 PRs in review -> held" '[[ $OUT == *"cap 2"* && $LOG != *start* ]]'
+for n in 3 8; do echo '[{"number":2'$n',"state":"OPEN","url":"u2'$n'"}]' >"$T/prs/$n"; sql "insert into routes (card,worker,state,started) select $n,worker,'review',started from routes where card=9"; done
+cards "$(card 6 Verify 3 "$W")" "$(card 7 Verify 3 "$W")" "$(card 9 Verify 3 "$W")" "$(card 3 Verify 3 "$W")" "$(card 8 Verify 3 "$W")" "$(card 4 Queued 3 "$W")"; : >"$T/log"; unset ROUTE_MAX_OPEN_PRS; r
+chk "C2f unset, 5 PRs in review -> new card starts, no cap" '[[ $LOG == *"start claude2 4"* && $OUT != *"wait for my review"* ]]'
+sql "delete from routes where card=4"; : >"$T/log"; ROUTE_MAX_OPEN_PRS=0 r
+chk "C2g cap 0 = unlimited" '[[ $LOG == *"start claude2 4"* && $OUT != *"wait for my review"* ]]'
 
 reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
 rm -rf "$T/proc/45"; : >"$T/log"; r

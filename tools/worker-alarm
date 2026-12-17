@@ -14,6 +14,7 @@ what already exists and prints one actionable line per problem:
   EXAM FAILED  router verdict exam-failed: blocked, needs me (#927)
   NOT LOGGED IN  verdict login-missing: blocked, needs me (#927)
   PR CAP       worker has ROUTE_MAX_OPEN_PRS PRs in review
+               (only when a cap is set; default none, #1174)
   STUCK PR     review row, fix runs used up and the PR still needs
                a fix (fixes.noted=1; #684)
   HUNG         running, no status step for HUNG_MIN
