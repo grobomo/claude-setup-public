@@ -20,3 +20,6 @@ file-prefix /usr/local/sbin/ 0755
 file-prefix /usr/local/share/claude-sudo-window/ 0644
 file-prefix /etc/sudoers.d/ 0440
 /usr/local/sbin/claude-pin-browser-tar
+# The root-owned maintenance job folder (#904): the runner and the
+# job scripts it runs as root. Pinned by sha256 like the others.
+file-prefix /usr/local/lib/claude-maint/ 0755
