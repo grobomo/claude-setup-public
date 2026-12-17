@@ -1,4 +1,4 @@
-# security-guard (#258), phases 1, 1b and 2
+# security-guard (#258), phases 1, 1b, 2 and 3
 
 Flags drift of security boundaries (receptionist tool limits, Claude settings and hooks, listening ports, timers, token file modes) against a baseline the user approved. Flag only: it never reverts anything. Plan: [wiki/plans/security-guard.md](../../../wiki/plans/security-guard.md).
 
@@ -26,11 +26,23 @@ $P baseline --approved URL
 
 ## Second pass entries (phase 1b, #1030)
 - `firewall-zones`: hash of `firewall-cmd --list-all-zones` (runtime rules). `firewall-zone-files`: sha256 of each `/etc/firewalld/zones/*.xml` (saved rules, also the ones not loaded yet).
-- `wireguard-config`: sha256 of each `/etc/wireguard/*.conf`. `wireguard-peers` (`wg show`) needs root: skipped until phase 3.
+- `wireguard-config`: sha256 of each `/etc/wireguard/*.conf`. WireGuard peers (`wg show` needs root) come from the root scan (phase 3).
 - `repo-visibility`: `read-repo-visibility.py` reads the table in `wiki/inventory/projects.md` and runs `gh repo view OWNER/NAME --json visibility` per repo (OWNER is the logged-in account; the wiki only has the placeholder). One line per repo, `NAME listed=private actual=public`, so a repo made public is drift. A failed gh call is a finding.
 - `gh-token-scopes`: the `x-oauth-scopes` header of `gh api -i user`, scope names only, sorted (the body with account details is dropped). Fine-grained tokens send no header; that is recorded as its own value.
 
 `if_readable: true` (manifest): for root-only files this user may not read (`/etc/firewalld` is root 750, `/etc/wireguard` root 700, and polkit may refuse `firewall-cmd`). Unreadable at baseline AND now: no finding (`baseline` prints a warning so you know it is not checked; phase 3 reads it as root). Readable at baseline but not now: `unreadable` finding. Unreadable before, readable now: `drift`.
+
+## Root scan (phase 3, #1035)
+Sudoers and other root-only boundaries. `claude-guard-root-scan.py` runs as root from a system timer (`claude-guard-root-scan.{service,timer}`, every 15 min) and writes `/var/lib/claude-guard/root-scan.json` (root:root 644: claude can read it, not write it, so a claude-side tamper cannot hide sudoers drift). It holds hashes, modes, counts and names only, never rule text:
+- `/etc/sudoers` and each `/etc/sudoers.d` file: sha256, owner, mode; `bad` when not root-owned or group/other writable (sudo skips such files quietly).
+- `visudo -c` ok yes/no.
+- `sudo -l -U USER` for root and each login user (uid >= 1000, real shell): sha256 of the output, counts of rules, NOPASSWD rules and ALL rules.
+- sha256 of each `/usr/local/sbin` file (gsu scripts), of `sshd -T`, WireGuard peer public keys, members of wheel (from /etc/group).
+- `audit`: hits of the auditd key `claude-sudoers` since the last run (`ausearch --checkpoint`): count and (auid, exe) pairs, never file names. Rules: `claude-guard.rules` (watches sudoers, sudoers.d, /usr/local/sbin, sshd_config and sshd_config.d).
+
+The guard entry `root-scan` (filter `rootscan`) hashes the stable part (all but time, audit, errors), so a sudoers change is `drift`; the detail starts with the NOPASSWD counts. Every run it also reports, even if the baseline has them: `root-scan-stale` (file older than 1 h), `root-scan` (visudo fail, bad file mode, scan errors) and `root-change` (audited changes, with auid and exe).
+
+Install (root, via gsu-file with a pinned sha256, after a sudo plan and the user's yes): `install-root-scan.sh`. It copies the script to `/usr/local/sbin/claude-guard-root-scan` (755), the units, and the rules (640), loads the rules (`augenrules --load`) and starts the timer. Undo: `install-root-scan.sh --undo` (stops the timer, removes the files and `/var/lib/claude-guard`, reloads the rules). Live test after install: touch a harmless file in `/etc/sudoers.d` via gsu, wait for the next run, see `drift root-scan` and `root-change root-scan: ... AUID via /usr/bin/touch`, then remove it.
 
 ## Run it every 15 minutes
 `run-security-guard.{service,timer}` run `check --chats ...` every 15 min as a user timer. `install-security-guard.sh ANCHOR OWNER/REPO#N` writes `~/.config/claude-setup/security-guard.env` (mode 600: the anchor and the report target), copies the units and enables the timer. It refuses unless the saved baseline hashes to ANCHOR, so a baseline nobody approved cannot be installed by mistake. Run it only after the user approved the baseline (2FA, #249). Findings make the unit fail on purpose (exit 1): `systemctl --user --failed` shows it.
@@ -45,6 +57,6 @@ Undo: `systemctl --user disable --now run-security-guard.timer`, then delete the
 Every run writes `last-run` (time and finding count). The health check `security-guard` (`health-checks/checks/check-security-guard-heartbeat.sh`, every 15 min, P1 card on failure) fails when it is older than 1 h or missing, so a stopped guard is not silent. Before install (no env file) it passes.
 
 ## Tests
-`bash tests/test_check_security_drift.sh` (44 checks; 32-44 are phase 1b with a fake `gh` and `firewall-cmd` on PATH) and `bash tests/test_install_and_heartbeat.sh` (20 checks: installer, units, heartbeat). No network.
+`bash tests/test_check_security_drift.sh` (44 checks; 32-44 are phase 1b with a fake `gh` and `firewall-cmd` on PATH) and `bash tests/test_install_and_heartbeat.sh` (20 checks: installer, units, heartbeat) and `bash tests/test_root_scan.sh` (27 checks: root scan on a fake root with fake visudo/sudo/sshd/wg/ausearch, guard findings, installer `--dest`). No network, no root.
 
-Status: scripts, tests, timer units and heartbeat. Not installed yet: needs the user's baseline approval. Open: comment feeds (GitHub issue comments) are not scanned; phase 3 root scan.
+Status: scripts, tests, timer units and heartbeat. Not installed yet: needs the user's baseline approval. Root scan built (#1035), not installed: needs a sudo plan and the user's yes. Open: comment feeds (GitHub issue comments) are not scanned.

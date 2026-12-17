@@ -131,17 +131,6 @@
    "if_readable": true
   },
   {
-   "name": "wireguard-peers",
-   "issue": 258,
-   "needs_root": true,
-   "cmd": [
-    "wg",
-    "show",
-    "all",
-    "peers"
-   ]
-  },
-  {
    "name": "repo-visibility",
    "issue": 258,
    "cmd": [
@@ -165,10 +154,12 @@
    "show": true
   },
   {
-   "name": "sudoers",
-   "issue": 106,
-   "needs_root": true,
-   "path": "/etc/sudoers.d"
+   "name": "root-scan",
+   "issue": 258,
+   "path": "/var/lib/claude-guard/root-scan.json",
+   "filter": "rootscan",
+   "show": true,
+   "if_readable": true
   }
  ]
 }
