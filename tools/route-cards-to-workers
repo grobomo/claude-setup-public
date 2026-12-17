@@ -581,6 +581,8 @@ def stop_file():
 LIMIT_RX = re.compile(r"hit your (?:weekly |5-hour |usage |session )?limit", re.I)
 LIMIT_RESET_RX = re.compile(r"resets?\s+(?:at\s+)?(\d{1,2})(?::(\d\d))?\s*([ap]m)"
                             r"(?:\s*\(([A-Za-z_/]+)\))?", re.I)
+SHORT_LIMIT_RX = re.compile(r"hit your (?:5-hour|session) limit", re.I)
+SHORT_LIMIT_S = 5 * 3600  # #1168
 LIMIT_DEFAULT_S = 3600  # reset time not readable: pause this long
 LIMIT_MAX_S = 8 * 86400
 
@@ -605,6 +607,10 @@ def limit_reset(msg, now):
                                                                   microsecond=0)
             if t.timestamp() <= now:
                 t += datetime.timedelta(days=1)
+                # #1168: a 5-hour/session limit resets within 5 h of the
+                # message; a time that rolls further out already passed
+                if SHORT_LIMIT_RX.search(msg) and t.timestamp() > now + SHORT_LIMIT_S:
+                    return int(now)
             return int(min(t.timestamp(), now + LIMIT_MAX_S))
     return int(now + LIMIT_DEFAULT_S)
 
@@ -950,6 +956,15 @@ def last_message(card):
     except (OSError, ValueError, AttributeError):
         return None
     return res if isinstance(res, str) else None
+
+
+def out_mtime(card):
+    """#1168: when the run ended (CARD.out mtime), or None."""
+    p = os.path.join(env("ROUTE_OUT", os.path.join(STATE, "routes")), f"{card}.out")
+    try:
+        return os.path.getmtime(p)
+    except OSError:
+        return None
 
 
 MAX_REDDIT = 3  # #567: broker queries per PR
@@ -1822,7 +1837,7 @@ class Router:
                         self.move_ended(card, worker, where)
                     self.free(card, worker)
                     continue
-                reset = limit_reset(last_message(card), now)
+                reset = limit_reset(last_message(card), min(now, out_mtime(card) or now))
                 if reset:  # #676: the usage limit killed the run, not the card
                     self.limit_hit(card, worker, pr, reset)
                     continue
