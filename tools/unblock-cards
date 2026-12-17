@@ -7,8 +7,10 @@ Run by tools/route-cards-to-workers each tick. For every OPEN card
 with the label `blocked`: take its NEWEST comment that has a line
 starting "Blocked:" (as `board block` posts), collect every "#N" (a
 card, in REPO) and "PR N" / "PR #N" (a PR, in PUBLIC_REPO) named in
-the text after it. If there is at least one and ALL are closed or
-merged: remove the label and post one note naming them. Otherwise
+the text after it. If there is at least one and ALL are done (a PR
+merged or closed; a card closed, or in Verify or Done on the board,
+#915: QA watch keeps a card open in Verify up to 48 h): remove the
+label and post one note naming them. Otherwise
 the card is left alone (no Blocked: comment, no reference, one still
 open, or any lookup failing: fail closed).
 One line per action on stdout. Exit: 0 done, 1 board unreadable, 2 usage.
@@ -67,6 +69,7 @@ def blockers(comments):
 
 
 SEEN = {}  # (kind, n) -> bool: one lookup per blocker per run (#837)
+DONE_STATUS = ("Verify", "Done")  # #915: board columns that count as done
 
 
 def done(kind, n, repo, public):
@@ -102,6 +105,7 @@ def main(argv):
     except (RuntimeError, ValueError, OSError) as e:
         print(f"unblock-cards: board unreadable: {e}", file=sys.stderr)
         return 1
+    status = {x.get("number"): x.get("status") for x in cards}
     todo = [x for x in cards if x.get("state") == "OPEN" and LABEL in x.get("labels", [])]
     if not todo:
         return 0
@@ -118,16 +122,22 @@ def main(argv):
             iss, prs = blockers(comments[n])
             if not iss and not prs:
                 continue
-            if not all(done("issue", i, repo, public) for i in iss) \
+            # #915: a card in Verify/Done is done without a gh lookup
+            board = [i for i in iss if status.get(i) in DONE_STATUS]
+            if not all(done("issue", i, repo, public) for i in iss if i not in board) \
                     or not all(done("pr", p, repo, public) for p in prs):
                 continue
             names = ["#%d" % i for i in iss] + ["PR %d" % p for p in prs]
+            note = f"Unblocked: {', '.join(names)} closed or merged."
+            if board:
+                note = (f"Unblocked: {', '.join(names)} done; blockers in"
+                        f" Verify/Done: {' '.join('#%d' % i for i in board)}.")
             if dry:
                 print(f"#{n}: would unblock ({', '.join(names)} done)")
                 continue
             sh(GH + ["issue", "edit", str(n), "-R", repo, "--remove-label", LABEL])
             sh(SEC + ["say", "--as", "L4 router", f"{repo}#{n}",
-                      f"Unblocked: {', '.join(names)} closed or merged."])
+                      note])
             print(f"#{n}: unblocked ({', '.join(names)} done)")
         except (RuntimeError, ValueError, OSError, KeyError, subprocess.SubprocessError) as e:
             print(f"#{n}: left blocked ({e})")
