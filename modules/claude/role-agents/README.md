@@ -2,7 +2,7 @@
 
 Role agents with memory (#978). Plan: wiki/plans/role-agents.md (PR 739, not on main yet)
 
-Status: phase 1, the CI failure watcher (#983); phases 2 and 3, the runner with memory (#984, #986). No trigger yet (phase 4), no board filing yet (phase 5).
+Status: phase 1, the CI failure watcher (#983); phases 2 and 3, the runner with memory (#984, #986); phase 4, the trigger (#989); phase 5, board filing (#988, below).
 
 ## Runner
 
@@ -91,3 +91,25 @@ The `role-agent-ci.service` and `.timer` are NOT installed or enabled yet (phase
 The role itself is `roles/ci.md` (decisions 4 and 5 of the plan).
 
 Test: `sh tests/test_trigger_role_agent.sh` (fake runner, filer and pace).
+
+## Filing (`file-role-cards.py`, #988)
+
+```
+python3 -I run-role-agent.py ci \
+  | python3 -I file-role-cards.py ci
+```
+
+Phase 4 trigger must call exactly that pipe. Options: `--input FILE` (instead of stdin), `--dry-run` (print, call nothing).
+
+- Re-checks each card (plan decision 8): runner caps and labels (imported from `run-role-agent.py`), no `@mentions`, max 3 cards.
+- Empty or blank `key`: skipped, logged to stderr.
+- Dedup: skipped when the key (lowercased) is inside an open card title, as in `tools/report-ci-health`. So the card title must contain the key.
+- Files `board add Queued TITLE -F BODYFILE` with labels `role:ci`, `manager` and the allowed card labels, then queues one `role` item in `tools/secretary`.
+- One line per card in `STATE_DIR/roles/NAME/proposals.jsonl`: time, key, issue (or `"dup": true`).
+- Skips (exit 0) while `STOP-ALL` exists.
+
+Env: `BOARD`, `SECRETARY` (tool paths, tests), `STATE_DIR`.
+
+```
+bash tests/test_file_role_cards.sh
+```

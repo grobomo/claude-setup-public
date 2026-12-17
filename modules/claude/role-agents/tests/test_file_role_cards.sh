@@ -1,0 +1,103 @@
+#!/bin/sh
+# Tests for file-role-cards.py (#988): fake board and secretary.
+set -eu
+D=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+cat > "$T/board" <<'SH'
+#!/bin/sh
+echo "$@" >> "$FAKE/calls"
+case "$1" in
+list) cat "$FAKE/open" 2>/dev/null || true ;;
+add) n=$(wc -l < "$FAKE/open" 2>/dev/null || echo 0)
+  echo "[Queued] #$((100+n)) $3" >> "$FAKE/open"
+  cp "$5" "$FAKE/body"; echo "filed #$((100+n))" ;;
+esac
+SH
+cat > "$T/sec" <<'SH'
+#!/bin/sh
+echo "$@" >> "$FAKE/sec"
+SH
+chmod +x "$T/board" "$T/sec"
+mkdir "$T/fake"
+exec python3 -I - "$D" "$T" <<'PY'
+import json, os, subprocess, sys
+d, t = sys.argv[1], sys.argv[2]
+fails = 0
+def check(name, cond):
+    global fails
+    print(("ok   " if cond else "FAIL ") + name)
+    fails += not cond
+env = dict(os.environ, BOARD=t + "/board", SECRETARY=t + "/sec",
+           STATE_DIR=t + "/state", FAKE=t + "/fake")
+def reset():
+    for f in os.listdir(t + "/fake"):
+        os.unlink(t + "/fake/" + f)
+    subprocess.run(["rm", "-rf", t + "/state"])
+def run(cards, *extra):
+    r = subprocess.run(["python3", "-I", d + "/file-role-cards.py", "ci"]
+                       + list(extra), input=json.dumps({"cards": cards}),
+                       env=env, capture_output=True, text=True)
+    return r
+def card(**k):
+    c = {"key": "job-x", "title": "CI: job-x fails", "body": "b", "labels": ["ci"]}
+    c.update(k)
+    return c
+def calls():
+    p = t + "/fake/calls"
+    return open(p).read().splitlines() if os.path.exists(p) else []
+def adds():
+    return [c for c in calls() if c.startswith("add ")]
+def props():
+    p = t + "/state/roles/ci/proposals.jsonl"
+    return [json.loads(x) for x in open(p)] if os.path.exists(p) else []
+
+reset()
+r = run([card()]); r2 = run([card()])
+check("same input twice: filed once", r.returncode == 0 and len(adds()) == 1
+      and "dup: job-x" in r2.stdout)
+check("proposals: one filed line, one dup line",
+      [("issue" in p, p.get("dup", False)) for p in props()]
+      == [(True, False), (False, True)])
+check("secretary queued one role item",
+      len(open(t + "/fake/sec").read().splitlines()) == 1
+      and open(t + "/fake/sec").read().startswith("add-local role "))
+check("labels: role:ci, manager, allowed kept, unknown dropped",
+      "--label role:ci --label manager --label ci" in adds()[0]
+      and "bogus" not in adds()[0])
+
+reset()
+r = run([card(key=""), card(key="   ", title="Other"), card(key="ok")])
+check("empty and blank keys skipped, good one filed",
+      len(adds()) == 1 and "empty key" in r.stderr and len(props()) == 1)
+
+reset()
+run([card(key="k", title="@bob " + "x" * 300, body="hi @alice/team there")])
+a = adds()[0]
+check("@mention stripped, title cut to 100",
+      "@" not in a and len(a.split(" -F ")[0].split(" ", 2)[2]) <= 100)
+check("body in tempfile, mention stripped",
+      open(t + "/fake/body").read().strip() == "hi  there")
+
+reset()
+r = run([card(key="k%d" % i, title="t%d" % i) for i in range(5)])
+check("max 3 cards", len(adds()) == 3 and len(props()) == 3)
+
+reset()
+r = run([card()], "--dry-run")
+check("dry-run: no board call, no state, prints plan",
+      calls() == [] and props() == [] and "would file" in r.stdout
+      and r.returncode == 0)
+
+reset()
+os.makedirs(t + "/state"); open(t + "/state/STOP-ALL", "w").close()
+r = run([card()])
+check("STOP-ALL: skips, exit 0", r.returncode == 0 and calls() == []
+      and "STOP-ALL set; skipping" in r.stdout)
+
+reset()
+r = subprocess.run(["python3", "-I", d + "/file-role-cards.py", "ci"],
+                   input="nope", env=env, capture_output=True, text=True)
+check("bad JSON: exit 2", r.returncode == 2)
+sys.exit(1 if fails else 0)
+PY
