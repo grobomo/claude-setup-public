@@ -237,6 +237,8 @@ out=$(dg "m.digest(m.counts(None, None, {}), 0)")
 check "52 unreadable sources say unknown for every duty, never 0" '[ "$(grep -c "unknown (source unreadable)" <<<"$out")" = 5 ]'
 out=$(dg "m.digest({1: (2, 0), 3: (0, None), 2: (1, 0), 5: (0, None), 12: (0, None)}, 7500)")
 check "53 digest: duty numbers in order, count and age (2 h 5 min), no age for 0" '[[ "$out" == *"- 1. PRs the gates refused"*": 2, oldest 125 min"* ]] || [[ "$out" == *": 2, oldest 2 h 5 min"* ]]'
+out=$(TZ=America/Chicago dg 'm.epoch("2026-07-01T00:00:00Z")')
+check "53b epoch is UTC in a DST zone (TZ=America/Chicago, July): 1782864000" '[ "$out" = 1782864000 ]'
 # integration: a fresh outage with a secretary db, flags and a fake board
 reset; rm -rf "$MS"; mkdir -p "$MS"; T1=2000000
 python3 - "$MS/secretary.db" <<'PY'

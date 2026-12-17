@@ -34,7 +34,7 @@ CLAUDE_LOCK, STATE_DIR, DOWN_MAX_MIN, PAUSE_MINS, NOTIFY_LOGIN
 SECRETARY_DB, ROUTE_FLAGS, BOARD (command; default tools/board),
 DIGEST_MIN, NOW (tests), BOOT_TIME (tests; default btime from /proc/stat).
 """
-import fcntl, json, os, shlex, sqlite3, subprocess, sys, time
+import calendar, fcntl, json, os, shlex, sqlite3, subprocess, sys, time
 
 MARKER = "<!-- manager-session-alarm -->"
 TAG = "[L4 heartbeat]"  # #434: own speaker tag (board tag L4 heartbeat)
@@ -139,8 +139,7 @@ def close_alert(why):
 
 def epoch(iso):
     try:
-        return int(time.mktime(time.strptime(iso, "%Y-%m-%dT%H:%M:%SZ"))
-                   - time.timezone)
+        return calendar.timegm(time.strptime(iso, "%Y-%m-%dT%H:%M:%SZ"))
     except (TypeError, ValueError):
         return None
 
