@@ -6,7 +6,17 @@ Fake router heartbeat for each result: started #N, no card, held
 tap, the 30 s limit, the manager, and the remote idle time (starved).
 Run: python3 -I test_wake_result.py   Prints PASS/FAIL and "failed N".
 """
+import atexit, shutil
 import importlib.util, json, os, sys, tempfile, time
+
+
+def _tmp():
+    """A temp folder removed when the test ends (#1020)."""
+    d = tempfile.mkdtemp()
+    atexit.register(shutil.rmtree, d, True)
+    return d
+
+
 H = os.path.dirname(os.path.abspath(__file__))
 # #944: manager_name() is $CLAUDE_STATUS_NAME or the login name. Pin it,
 # so a worker login (claude2) is not taken for the manager row.
@@ -24,7 +34,7 @@ def check(name, ok):
     fails += 0 if ok else 1
 
 
-app.STATE = d = tempfile.mkdtemp()
+app.STATE = d = _tmp()
 HB = os.path.join(d, "router-heartbeat.json")
 T0 = 1_000_000.0  # the tap
 

@@ -8,7 +8,17 @@ text (no node here); the browser check in take-screenshots.py runs it.
 Run: python3 -I test_repeat_new_issue.py
 Prints PASS/FAIL lines and "failed N"; exit 1 on any failure.
 """
+import atexit, shutil
 import json, os, re, socket, subprocess, sys, tempfile, threading, time, urllib.request
+
+
+def _tmp():
+    """A temp folder removed when the test ends (#1020)."""
+    d = tempfile.mkdtemp()
+    atexit.register(shutil.rmtree, d, True)
+    return d
+
+
 H = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(H, ".."))
 import repeat_ids
@@ -58,7 +68,7 @@ check("the ping notes try and success times", "window.PTRY=Date.now()" in act an
 check("a working ping sends the kept failures", "window.flushFails" in act and "if(r.ok)" in act)
 
 # --- server
-d = tempfile.mkdtemp()
+d = _tmp()
 gh = os.path.join(d, "gh")
 cnt = os.path.join(d, "count")
 open(gh, "w").write('#!/bin/sh\ncase "$*" in *labels*) echo \'[{"name":"project:x"}]\';;\n'

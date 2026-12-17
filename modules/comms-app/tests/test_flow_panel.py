@@ -6,9 +6,19 @@ flow_cached never blocks, caches 10 min, keeps old numbers when a
 refresh fails. Fake cards via FLOW_CARDS_FILE; no network.
 Run: python3 -I test_flow_panel.py   Prints PASS/FAIL and "failed N".
 """
+import atexit, shutil
 import importlib.util, json, os, tempfile, time
+
+
+def _tmp():
+    """A temp folder removed when the test ends (#1020)."""
+    d = tempfile.mkdtemp()
+    atexit.register(shutil.rmtree, d, True)
+    return d
+
+
 H = os.path.dirname(os.path.abspath(__file__))
-T = tempfile.mkdtemp()
+T = _tmp()
 NOW = 1796860800  # 2026-12-10T00:00:00Z
 cards = [
     {"number": 1, "title": "w", "created": "2026-12-09T00:00:00Z", "closed": None,

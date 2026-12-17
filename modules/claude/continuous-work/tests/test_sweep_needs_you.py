@@ -7,9 +7,19 @@ cards count, the ask text, the three thresholds, the once-a-day dedupe,
 the gsu merge hint, and the files main() writes.
 Run: python3 -I test_sweep_needs_you.py ; exit 1 on any FAIL.
 """
+import atexit, shutil
 import importlib.util, json, os, sys, tempfile
+
+
+def _tmp():
+    """A temp folder removed when the test ends (#1020)."""
+    d = tempfile.mkdtemp()
+    atexit.register(shutil.rmtree, d, True)
+    return d
+
+
 H = os.path.dirname(os.path.abspath(__file__))
-T = tempfile.mkdtemp()
+T = _tmp()
 os.environ["STATE_DIR"] = T  # before the app loads: its token file goes here
 os.environ["ROUTE_FLAGS"] = os.path.join(T, "worker-flags.jsonl")
 sp = importlib.util.spec_from_file_location("sweep", os.path.join(H, "..", "sweep-needs-you.py"))

@@ -7,7 +7,17 @@ first comment page read at once), never the board read or the quota
 check (both run in the background). Run:
 python3 -I test_issue_load_speed.py   Prints PASS/FAIL and "failed N".
 """
+import atexit, shutil
 import importlib.util, os, stat, sys, tempfile, threading, time
+
+
+def _tmp():
+    """A temp folder removed when the test ends (#1020)."""
+    d = tempfile.mkdtemp()
+    atexit.register(shutil.rmtree, d, True)
+    return d
+
+
 H = os.path.dirname(os.path.abspath(__file__))
 sp = importlib.util.spec_from_file_location("app", os.path.join(H, "..", "serve-comms-app.py"))
 app = importlib.util.module_from_spec(sp)
@@ -25,7 +35,7 @@ def check(name, ok, detail=""):
     fails += 0 if ok else 1
 
 
-d = tempfile.mkdtemp()
+d = _tmp()
 app.STATE = d
 open(os.path.join(d, "board-snapshot.txt"), "w").write("#8 [Queued] other\n")
 B = os.path.join(d, "board")

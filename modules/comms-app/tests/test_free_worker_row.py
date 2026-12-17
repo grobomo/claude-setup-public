@@ -6,7 +6,17 @@ no-cards (its run ended, PR open) must render as idle + the reason, not the
 last step. A busy verdict or a running route keeps the task line.
 Run: python3 -I test_free_worker_row.py   Prints PASS/FAIL and "failed N".
 """
+import atexit, shutil
 import importlib.util, json, os, sys, tempfile, time
+
+
+def _tmp():
+    """A temp folder removed when the test ends (#1020)."""
+    d = tempfile.mkdtemp()
+    atexit.register(shutil.rmtree, d, True)
+    return d
+
+
 H = os.path.dirname(os.path.abspath(__file__))
 sp = importlib.util.spec_from_file_location("app", os.path.join(H, "..", "serve-comms-app.py"))
 app = importlib.util.module_from_spec(sp)
@@ -20,7 +30,7 @@ def check(name, ok):
     fails += 0 if ok else 1
 
 
-app.STATE = st = tempfile.mkdtemp()
+app.STATE = st = _tmp()
 os.makedirs(os.path.join(st, "status"))
 os.environ["CLAUDE_STATUS_DIRS"] = ""
 now = time.time()

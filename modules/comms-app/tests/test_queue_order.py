@@ -4,7 +4,17 @@
 Run: python3 -I test_queue_order.py
 Prints PASS/FAIL lines and "failed N"; exit 1 on any failure.
 """
+import atexit, shutil
 import os, sys, tempfile
+
+
+def _tmp():
+    """A temp folder removed when the test ends (#1020)."""
+    d = tempfile.mkdtemp()
+    atexit.register(shutil.rmtree, d, True)
+    return d
+
+
 H = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(H, ".."))
 import queue_order as q  # noqa: E402
@@ -28,7 +38,7 @@ check("last card dropped at end -> None", q.move(S, 4, 0) is None)
 check("non-queued card ignored", q.move(S, 9, 1) is None)
 check("drop above a non-queued card ignored", q.move(S, 1, 9) is None)
 
-d = tempfile.mkdtemp()
+d = _tmp()
 check("missing file -> []", q.load(d) == [])
 q.save(d, [3, 1, 2])
 check("save then load", q.load(d) == [3, 1, 2])

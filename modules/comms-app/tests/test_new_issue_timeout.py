@@ -9,7 +9,17 @@ write goes through tfetch, which aborts after NEW_TIMEOUT_MS).
 Run: python3 -I test_new_issue_timeout.py
 Prints PASS/FAIL lines and "failed N"; exit 1 on any failure.
 """
+import atexit, shutil
 import importlib.util, json, os, re, socket, subprocess, sys, tempfile, time, urllib.request
+
+
+def _tmp():
+    """A temp folder removed when the test ends (#1020)."""
+    d = tempfile.mkdtemp()
+    atexit.register(shutil.rmtree, d, True)
+    return d
+
+
 H = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(H, "..", "serve-comms-app.py")
 src = open(SRC).read()
@@ -43,7 +53,7 @@ bare = re.findall(r'(?<![A-Za-z.])fetch\("api/(?:new|upload)"', src)
 check("no bare fetch of api/new or api/upload left", not bare)
 
 # --- server: gh() budget, unit
-d = tempfile.mkdtemp()
+d = _tmp()
 slow = os.path.join(d, "gh")
 open(slow, "w").write('#!/bin/sh\ncase "$*" in *labels*) echo \'[{"name":"project:x"}]\';; *) sleep 30;; esac\n')
 os.chmod(slow, 0o755)
