@@ -1,0 +1,11 @@
+# Run the CI role agent when its inbox has news (#989).
+# Triggered by role-agent-ci.timer. Plan: wiki/plans/role-agents.md
+# Not installed or enabled yet: phase 6 of #978 adds the install script.
+[Unit]
+Description=Role agents: CI role trigger (cooldown, pace skip)
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# flock -n: a run that is still going makes the next one exit at once
+ExecStart=/usr/bin/flock -n %h/.cache/role-agent-ci-run.lock /usr/bin/python3 -I %h/claude-setup/modules/claude/role-agents/trigger-role-agent.py ci
