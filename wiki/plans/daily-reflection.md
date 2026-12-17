@@ -1,6 +1,6 @@
 # Plan: daily reflection on issues (#206)
 
-Status: building: step 5 half done (#1027): the cost report `tools/report-reflection-cost` is built; the numbers and any tuning wait on the manager, whose account holds costs.log (steps 1-4 built, #206). Approved on #206.
+Status: built (steps 1-5, #206, #1027). Cost check 2026-12-17 (#1034): 4 runs in 7 days (first run 2026-12-13), 0 failed, per run mean $0.42, max $0.53, under both caps; no tuning needed. Approved on #206.
 
 Ask (user, #206): "track how many issues are related to UX and
 how many are related to other requests" and "schedule some daily

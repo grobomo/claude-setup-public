@@ -318,7 +318,7 @@ Plans
 - [Now group above pinned (#186)](plans/now-above-pinned.md) -- live
 - [Author tags on issues and comments (#190)](plans/author-tags.md) -- live
 - [Ship attempt counter and self-review (#188)](plans/ship-status.md) -- shipped with this change
-- [Daily reflection on issues (#206)](plans/daily-reflection.md) -- planned
+- [Daily reflection on issues (#206)](plans/daily-reflection.md) -- built
 - [Browser with your logins (#187)](plans/online-browsing.md) -- built; login view next
 - [HTTPS via a private CA (#183)](plans/https-private-ca.md) -- agreed; root key on the phone (0046)
 - [gsu-ask: answer sudo prompts on your screen (#107)](plans/gsu-ask.md) -- approved, needs a sudo install
