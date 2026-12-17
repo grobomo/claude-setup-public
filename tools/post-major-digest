@@ -194,18 +194,30 @@ def board_env(key):
     return ""
 
 
+def guard_module():
+    """Load check-security-drift.py (hyphenated name, so no import)."""
+    import importlib.util
+    path = os.path.join(HERE, "..", "modules", "monitoring",
+                        "security-guard", "check-security-drift.py")
+    spec = importlib.util.spec_from_file_location("check_security_drift",
+                                                  path)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
 def read_guard(since):
-    d = read_json_file(env("GUARD_SCAN", "/var/lib/claude-guard/"
-                           "root-scan.json"), False)
-    if d.get("time", 0) < since:
-        return []
-    bad = []
-    if d.get("visudo_ok") is False:
-        bad.append("sudoers check failed")
-    if d.get("errors"):
-        bad.append("%d scan error(s)" % len(d["errors"]))
-    return [ev("guard_alert", "security guard: " + ", ".join(bad))] if bad \
-        else []
+    """One guard_alert per finding of rootscan_problems (#1192): stale
+    scan, visudo, bad sudoers entries, sbin, audit hits, scan errors."""
+    path = env("GUARD_SCAN", "/var/lib/claude-guard/root-scan.json")
+    read_json_file(path, False)  # missing or broken -> could not read
+    try:
+        found = guard_module().rootscan_problems(
+            {"path": path, "name": "root-scan"}, now=int(env("DIGEST_NOW") or 0) or None)
+    except (ImportError, AttributeError, SyntaxError) as e:
+        raise OSError("guard module: " + str(e)[:60])
+    return [ev("guard_alert", "security guard: %s: %s" % (k, msg))
+            for k, _name, msg in found]
 
 
 def read_worker_alarm(since):
