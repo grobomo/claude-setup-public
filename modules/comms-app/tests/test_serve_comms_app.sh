@@ -832,7 +832,7 @@ sq "insert into items(id,kind,created) values(95,'chat','$yc')"
 echo "{\"$(date -d yesterday +%F)\": [1, 2, 3]}" > "$AF"
 curl -s -D "$T/sh" $U/stats > "$T/stats"
 check "AC12 stats page: html, svg chart, 14 day rows (#139)" 'grep -q "<svg id=\"schart\"" "$T/stats" && [ "$(grep -o "<tr><td>" "$T/stats" | wc -l)" = 14 ]'
-check "AC13 stats today first: 4 min, app 0, gsu 4, 2 runs, 2 acts" 'grep -q "<table id=\"stab\"><tr><th>day</th>.*</tr><tr><td>$td</td><td>4</td><td>0</td><td>4</td><td>2</td><td>2</td></tr><tr><td>$yd</td><td>3</td><td>3</td><td>0</td><td>0</td><td>1</td></tr>" "$T/stats"'
+check "AC13 stats today first: 4 min, app 0, gsu 4, 2 runs, 2 acts" 'grep -q "<table id=\"stab\"><tr><th>Day</th>.*</tr><tr><td>$td</td><td>4</td><td>0</td><td>4</td><td>2</td><td>2</td></tr><tr><td>$yd</td><td>3</td><td>3</td><td>0</td><td>0</td><td>1</td></tr>" "$T/stats"'
 check "AC14 stats: strict CSP header, no inline script/style" 'grep -qi "^content-security-policy: default-src .none.; script-src .self.; style-src .self." "$T/sh" && ! grep -qi "<script>\|style=" "$T/stats"'
 check "AC15 usage stats link (in the folded status details) goes to /stats (#956)" 'curl -s $U/ | grep -q "<a id=\"ustats\" href=\"stats\">Usage stats</a>"'
 # #193 step 2: /schedule, every timer grouped, failed first
@@ -1425,7 +1425,7 @@ grep -qx '{"t": [0-9]*, "who": "user1", "ip": "127.0.0.1", "action": "react", "n
 grep -q '"action": "pin"' "$A"; rp_=$?
 check "AL4 earlier react and pin were logged (#177)" '[ $ra = 0 ] && [ $rp_ = 0 ]'
 pg=$(curl -s $U/activity)
-check "AL5 /activity: newest first, max 50, issue link; settings links it (#177)" '[[ "$pg" == *"<table id=\"atab\">"* && "$pg" == *"<td>comment</td><td><a href=\"./?open=5\">#5</a>"* ]] && [ "$(echo "$pg" | grep -o "<tr><td>" | wc -l)" -le 50 ] && [ "$(echo "$pg" | grep -o "<tr><td>[^<]*</td><td>[^<]*</td><td>[^<]*</td><td>[^<]*</td>" | head -1 | grep -c comment)" = 1 ] && curl -s $U/ | grep -q "<a id=\"actlink\" href=\"activity\">"'
+check "AL5 /activity: newest first, max 50, issue link; settings links it (#177)" '[[ "$pg" == *"<table id=\"atab\">"* && "$pg" == *"<td>Wrote a comment</td><td><a href=\"./?open=5\">#5</a>"* ]] && [ "$(echo "$pg" | grep -o "<tr><td>" | wc -l)" -le 50 ] && [ "$(echo "$pg" | grep -o "<tr><td>[^<]*</td><td>[^<]*</td><td class=\"ip\">[^<]*</td><td>[^<]*</td>" | head -1 | grep -c comment)" = 1 ] && curl -s $U/ | grep -q "<a id=\"actlink\" href=\"activity\">"'
 # #283: paging by cursor; 130 lines appended (issues 1000..1129)
 cp "$A" "$T/audit.pre"; n0=$(wc -l < "$A")
 python3 -c 'import json,time; t=int(time.time()); print("".join(json.dumps({"t": t+i, "who": "user1", "ip": "127.0.0.1", "action": "comment", "n": 1000+i})+"\n" for i in range(130)), end="")' >> "$A"
