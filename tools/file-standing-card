@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""file-standing-card: file the first due standing job as a card (#953).
+
+A worker starved of cards would sit idle until the manager reacts
+(#946). The list wiki/plans/standing-work.md holds recurring worker
+jobs (cadence + Plan template). This tool files at most ONE due job
+as a Queued worker-ok card per run, and remembers when, so a job is
+not filed again within its cadence.
+
+  file-standing-card            dry run: say what would be filed
+  file-standing-card --apply    file it (board add) and record it
+
+Env (tests fake these): STANDING_LIST (the list), STANDING_STATE
+(json: id -> epoch filed), STANDING_NOW (epoch), ROUTE_BOARD_CMD
+(default tools/board). Never uses the manager label (decision 0087).
+"""
+import json, os, re, shlex, subprocess, sys, tempfile, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+LIST = os.environ.get("STANDING_LIST") or os.path.join(HERE, "..", "wiki", "plans", "standing-work.md")
+STATE_DIR = os.environ.get("STATE_DIR") or os.path.join(
+    os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "claude-setup")
+STATE = os.environ.get("STANDING_STATE") or os.path.join(STATE_DIR, "standing-filed.json")
+LABEL = "worker-ok"
+
+
+def parse(text):
+    """[{id, cadence_s, title, plan}] from the list; bad items skipped."""
+    items = []
+    for sec in re.split(r"(?m)^## ", text)[1:]:
+        head, _, rest = sec.partition("\n")
+        cad = re.search(r"(?m)^- cadence:\s*(\d+)([dh])\s*$", rest)
+        title = re.search(r"(?m)^- title:\s*(.+?)\s*$", rest)
+        plan = re.search(r"(?ms)^Plan:\s*(.+)\Z", rest)
+        if not (cad and title and plan):
+            continue
+        secs = int(cad.group(1)) * (86400 if cad.group(2) == "d" else 3600)
+        items.append({"id": head.strip(), "cadence_s": secs, "title": title.group(1),
+                      "plan": "Plan: " + " ".join(plan.group(1).split())})
+    return items
+
+
+def load_state():
+    try:
+        with open(STATE, encoding="utf-8") as f:
+            return {str(k): int(v) for k, v in json.load(f).items()}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def due(items, state, now):
+    """The first item never filed or filed >= its cadence ago."""
+    for it in items:
+        if now - state.get(it["id"], -10**12) >= it["cadence_s"]:
+            return it
+    return None
+
+
+def save_state(state):
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(STATE))
+    with os.fdopen(fd, "w") as f:
+        json.dump(state, f)
+    os.replace(tmp, STATE)
+
+
+def main(argv):
+    apply = "--apply" in argv
+    now = int(os.environ.get("STANDING_NOW") or time.time())
+    try:
+        with open(LIST, encoding="utf-8") as f:
+            items = parse(f.read())
+    except OSError as e:
+        print(f"standing list unreadable: {e}")
+        return 1
+    state = load_state()
+    it = due(items, state, now)
+    if not it:
+        print("nothing due")
+        return 0
+    if not apply:
+        print(f"would file {it['id']}: {it['title']}")
+        return 0
+    cmd = shlex.split(os.environ.get("ROUTE_BOARD_CMD") or os.path.join(HERE, "board"))
+    r = subprocess.run(cmd + ["add", "Queued", it["title"], it["plan"], "--label", LABEL],
+                       capture_output=True, text=True, timeout=120)
+    if r.returncode:
+        print(f"board add failed: {r.stderr.strip()[:200]}")
+        return 1
+    state[it["id"]] = now
+    save_state(state)
+    print(f"filed {it['id']}: {r.stdout.strip()[:100]}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
