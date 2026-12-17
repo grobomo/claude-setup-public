@@ -1,0 +1,12 @@
+# Record who fills swap (#896). Triggered by log-memory-hogs.timer.
+# Installed by install-continuous-work.sh.
+[Unit]
+Description=Log the top memory users when swap is nearly full
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 -I %h/claude-setup/tools/log-memory-hogs
+Nice=10
+MemoryMax=100M
+TimeoutStartSec=1min

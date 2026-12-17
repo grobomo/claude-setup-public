@@ -26,6 +26,12 @@ if [ -n "$PC" ] && pl=$(timeout 5 "$PC" 2>/dev/null) && [ -n "$pl" ]; then
     *) echo "  Rule: normal work." ;;
   esac
 fi
+# Swap/RAM low in the last hour (#896): who used the memory.
+# Env (tests): MEMHOGS_CMD (empty = off).
+MH=${MEMHOGS_CMD-$P/tools/log-memory-hogs}
+if [ -n "$MH" ] && mf=$(timeout 5 python3 -I "$MH" --fact 2>/dev/null) && [ -n "$mf" ]; then
+  echo "- $mf"
+fi
 # Count context compactions in this session (card #37): the Stop hook
 # suggests a fresh restart at the next logical break once it is >= 1.
 # Hook input (stdin JSON) has "source": startup|resume|clear|compact.
