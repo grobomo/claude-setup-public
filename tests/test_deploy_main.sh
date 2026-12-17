@@ -102,7 +102,7 @@ push gsuw2; run
 chk "watcher + sudo-window/install.sh: card names install.sh only" 'grep -q "^CARD Needs gsu plan" $W/log && grep -q -- "- modules/claude/sudo-window/install.sh" $W/log && ! grep -q -- "- modules/claude/sudo-window/watch-gsu" $W/log'
 # #905: audit-record user files make no card; claude-sudo-window.sh does
 mk; mkdir -p "$W/dev/modules/claude/sudo-window"
-for f in install-sudo-audit-github-record.sh post-sudo-audits-to-github.sh retire-ran-sudo-plans.sh; do
+for f in install-sudo-audit-github-record.sh post-sudo-audits-to-github.sh retire-ran-sudo-plans.sh gsu-path; do
   echo x >"$W/dev/modules/claude/sudo-window/$f"
 done
 push audit; run
