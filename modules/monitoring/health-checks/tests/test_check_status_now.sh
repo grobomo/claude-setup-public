@@ -19,6 +19,7 @@ NOW=1000000
 export STATE_DIR="$T/st" STATUS_NOW_BOARD="$T/board"
 export STATUS_NOW_TIME=$NOW CLAUDE_STATUS_DIRS="$T/other"
 export BOARD_CONFIG="$T/none"
+export ROUTE_DB="$T/routes.db"  # absent unless a test makes it (#1080)
 fails=0
 # line DIR NAME AGE_S TASK: a task line whose step is AGE_S old
 line() {
@@ -69,5 +70,27 @@ cat > "$T/board" <<SH
 printf '(copy 5 min old)\n#5 [Now] five\n#7 [Now] seven\n'
 SH
 t "10 stale-copy label line: ok, BOARD_STALE_OK=1 passed" 0 "2 cards, 2 fresh"
+# #1080: Now card waiting for PR review is not a missing task line
+printf '#!/bin/sh\ncat "%s"\n' "$B" > "$T/board"
+printf '#5 [Now] five\n#7 [Now] seven\n#8 [Now] eight\n' > "$B"
+line "$T/other" bob 5000 "#7 Doing seven"
+line "$T/other" carl 5000 "#8 Doing eight"
+route() { # CARD STATE PR
+  python3 -I -c 'import sqlite3,sys;c=sqlite3.connect(sys.argv[1]);c.execute("CREATE TABLE IF NOT EXISTS routes(card INTEGER UNIQUE,worker TEXT,started INTEGER,pid INTEGER,state TEXT,pr TEXT)");c.execute("INSERT OR REPLACE INTO routes(card,state,pr) VALUES(?,?,?)",(int(sys.argv[2]),sys.argv[3],sys.argv[4]));c.commit()' "$ROUTE_DB" "$1" "$2" "$3"
+}
+t "11 no routes.db -> old behaviour (fail)" 1 "#7 in Now, no task line"
+route 7 review 827
+route 8 review 830
+t "12 both state review -> ok, counted" 0 "2 waiting for review"
+route 8 running ""
+t "13 #8 running, no line -> fail" 1 "^status vs Now: #8 in Now[^;]*\$"
+route 8 done 830
+t "14 pr set, not running -> skipped" 0 "2 waiting for review"
+route 8 review ""
+t "14b state review, empty pr -> skipped" 0 "2 waiting for review"
+route 8 running 830
+t "15 pr set but running -> fail" 1 "#8 in Now"
+printf 'junk' > "$ROUTE_DB"
+t "16 broken routes.db -> old behaviour" 1 "#7 in Now"
 if [ "$fails" != 0 ]; then echo "$fails failed"; exit 1; fi
 echo "all passed"
