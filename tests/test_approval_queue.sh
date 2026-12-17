@@ -207,6 +207,7 @@ out=$($Q plan 40 2>&1); t "28 malformed file-prefix line is refused" '[ $? -eq 1
 # the real steps files on this branch (HEAD): hashes match (6.steps was retired by #760)
 t "31 every real steps file calls only allowlisted paths" 'ok=1; for f in "$D"/wiki/queue/*.steps; do while read -r w _; do case $w in ""|"#"*|gsu-file) ;; *) grep -qxF "$w" "$D/wiki/queue/allowlist.txt" || ok=0;; esac; done < "$f"; done; [ $ok = 1 ]'
 t "31b every gsu-file pin = the script in the tree (#721)" 'ok=1; for f in "$D"/wiki/queue/*.steps; do while read -r w src _ h; do [ "$w" = gsu-file ] || continue; [ "$h" = "$(sha256sum < "$D/$src" | cut -d" " -f1)" ] || { ok=0; echo "bad pin: $f $src"; }; done < "$f"; done; [ $ok = 1 ]'
+t "31c every real gsu-file dest is under an allowlist file-prefix (#904)" 'ok=1; for f in "$D"/wiki/queue/*.steps; do while read -r w _ dest _; do [ "$w" = gsu-file ] || continue; grep -q "^file-prefix ${dest%/*}/ " "$D/wiki/queue/allowlist.txt" || { ok=0; echo "no prefix: $dest"; }; done < "$f"; done; [ $ok = 1 ]'
 
 # the export script itself (fake ausearch, ROOT dir; root ignores both)
 E=$D/modules/hardening/selinux/export-selinux-denials.sh
