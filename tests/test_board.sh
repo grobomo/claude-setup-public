@@ -843,6 +843,18 @@ ok=$(nof "$($B add Verify "T786 real card" 2>&1)")
 printf 'REFLECTION_REPO=OWNER/REPO\nREFLECTION_ISSUE=OWNER/REPO#%s\nSIGNALS_ISSUE=OWNER/REPO#%s\n' "$lg" "$lg2" > "$T/refl.env"
 out=$(REFLECT_ENV=$T/refl.env $B qa-backfill --dry-run 2>&1)
 check "LG1 backfill skips both log issues, keeps real card (#786)" '[[ "$out" != *"#$lg "* && "$out" != *"#$lg2 "* && "$out" == *"#$ok would"* ]]'
+# #1002: lint skips log issues; sibling-step titles are not duplicates
+out=$(REFLECT_ENV=$T/refl.env LINT_DAYS=100000 $B lint 2>&1)
+check "LI1 lint: log issue in Verify not flagged, real unwatched card is (#1002)" '[[ "$out" != *"#$lg in [Verify]"* && "$out" != *"#$lg2 in [Verify]"* && "$out" == *"#$ok in [Verify] with no QA watch"* ]]'
+$B add Queued "X1002 (step 2, part of #237)" >/dev/null; $B add Queued "Y1002 (step 4, part of #237)" >/dev/null
+$B add Queued "Zq1002 1/2: tt" >/dev/null; $B add Queued "Zq1002 2/2: tt" >/dev/null
+$B add Queued "UX check failed: aa1002 (live app)" >/dev/null; $B add Queued "UX check failed: bb1002 (live app)" >/dev/null
+$B add Queued "P1 health: status-now failing 1002" >/dev/null; $B add Queued "P1 health: status-now failing 1002" >/dev/null
+out=$(LINT_DAYS=100000 $B lint 2>&1)
+check "LI2 lint: same 'part of #N' steps are no pair (#1002)" '[[ "$out" != *"X1002"* ]]'
+check "LI3 lint: differing N/M counters are no pair (#1002)" '[[ "$out" != *"Zq1002"* ]]'
+check "LI4 lint: UX check pairs are no pair (#1002)" '[[ "$out" != *"aa1002"* ]]'
+check "LI5 lint: identical titles are still a pair (#1002)" '[[ "$out" == *"may be duplicates"*"failing 1002"*"failing 1002"* ]]'
 out=$(REFLECT_ENV=$T/refl.env $B qa-backfill 2>&1)
 check "LG2 backfill: no QA row for log issues (#786)" '! grep -q "^$lg	" "$BOARD_QA" && ! grep -q "^$lg2	" "$BOARD_QA" && grep -q "^$ok	" "$BOARD_QA"'
 printf '%s\t%s\tbackfill\n' "$lg" $(( $(date +%s) - 60 )) >> "$BOARD_QA"
