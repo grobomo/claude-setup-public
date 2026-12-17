@@ -198,12 +198,12 @@ os.environ.update(ROUTER_HISTORY=hist, SECRETARY_DB=db,
                   SCORE_NOW=str(NOW))
 txt = s.score("o/r", 24, NOW, gh(json.dumps(PRS)))
 lines = txt.splitlines()
-check("score: 7 lines; PR 6 h and item 90 min over defaults",
+check("score: 8 lines; PR 6 h and item 90 min over defaults",
       lines[0] == "## Manager scorecard (24 h)" and
       [x.split(":")[0] for x in lines[2:]] ==
-      ["- ok", "- ok", "- OVER", "- OVER", "- no data",
+      ["- ok", "- ok", "- info", "- OVER", "- OVER", "- no data",
        "- no data", "- no data"]
-      and "item 2 (#11); limit 60" in lines[5])
+      and "item 2 (#11); limit 60" in lines[6])
 check("score: gh gets the repo", calls[-1][-2:] == ["-R", "o/r"])
 os.environ.pop("PUBLIC_REPO", None)
 s.score("o/r", 24, NOW, gh("[]"), "p/pub")

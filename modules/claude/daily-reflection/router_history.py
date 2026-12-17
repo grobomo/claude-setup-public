@@ -54,3 +54,29 @@ def no_cards_causes(lines, since, now, max_gap=MAX_GAP):
             for c in (why if isinstance(why, dict) and why else {"?": 0}):
                 by[c] = by.get(c, 0) + gap
     return by, total
+
+
+IDLE_CAP = 10 * 60  # #996: a gap counts for at most 10 min
+
+
+def empty_queue_idle(lines, since, now, cap=IDLE_CAP):
+    """#996: {worker: seconds} a worker sat in "no-cards". For each pair of
+    back-to-back entries, a worker "no-cards" in the first gets the gap,
+    capped at cap. The last entry has no partner and adds nothing. The
+    same time twice is one entry. Bad lines are skipped."""
+    beats = {}
+    for line in lines:
+        try:
+            h = json.loads(line)
+            t = int(h["time"])
+        except (ValueError, KeyError, TypeError):
+            continue
+        if since <= t <= now and isinstance(h.get("workers"), dict):
+            beats[t] = h["workers"]
+    ks = sorted(beats)
+    out = {}
+    for a, b in zip(ks, ks[1:]):
+        for w, v in beats[a].items():
+            if isinstance(v, dict) and v.get("state") == "no-cards":
+                out[w] = out.get(w, 0) + min(b - a, cap)
+    return out
