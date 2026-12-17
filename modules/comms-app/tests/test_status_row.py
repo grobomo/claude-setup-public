@@ -40,5 +40,17 @@ check("tap toggles and saves sopen",
       '$("usage").onclick=function(){SOP=!SOP;localStorage.setItem("sopen"' in src)
 check("cstat() feeds the row",
       "ALR=A||null;STP=!!(d.stop&&d.stop.on);urow();" in src)
+# #971: the browser asserts cannot run where there is no browser (exit 3,
+# #694). These checks only keep each assert from being deleted or loosened;
+# the real result is the CI run of status_row.
+shots = open(os.path.join(H, "take-screenshots.py")).read()
+sr = shots[shots.index("def status_row("):shots.index("def file_attach(")]
+check("browser: first card top limit is 300 px", "if m[0] > 300:" in sr)
+check("browser: banner not covered after a jump",
+      sr.count("if c[0] < c[1] - 1:") == 2 and "scrollIntoView()" in sr
+      and 'fail("#956 sticky bars cover the status banner: %r" % c)' in sr)
+check("browser: banner not covered by the bar at the top",
+      "#971 search bar covers the status banner" in sr)
+check("browser: search hides the status block", "if v != [False, False]:" in sr)
 print("failed %d" % fails)
 sys.exit(1 if fails else 0)

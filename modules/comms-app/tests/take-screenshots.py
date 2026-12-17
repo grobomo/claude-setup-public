@@ -2215,6 +2215,12 @@ def status_row(browser):
     if c[0] < c[1] - 1:
         fail("#956 sticky bars cover the status banner: %r" % c)
     page.evaluate("scrollTo(0,0)")
+    # #971: at rest (top of the page, no jump) the banner sits below the search bar, not under it
+    page.wait_for_timeout(200)
+    c = page.evaluate("""[document.querySelector('#cstat').getBoundingClientRect().top,
+      document.querySelector('#sbar').getBoundingClientRect().bottom]""")
+    if c[0] < c[1] - 1:
+        fail("#971 search bar covers the status banner at the top of the page: %r" % c)
     if not page.is_visible("#schedsec"):
         fail("#956 Scheduled box not shown when the status row is open")
     # finding 13: search hides the status block, clearing brings it back
