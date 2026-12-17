@@ -106,3 +106,12 @@ Source: `tools/route-cards-to-workers` (assign, idle_why,
 open_parents, may, fits, file_overlap, beat),
 `tools/worker_card.py`, `tools/report-card-flow`,
 `modules/claude/daily-reflection/router_history.py`.
+
+## Update (#939)
+
+Fixes 1 and 2 are built. The router writes `why` into each
+no-cards / p0-standby worker row (causes A-H; I, the adopted
+PR, shows as H because the card is freed), and `idle_why`
+names D. Read it with `tools/report-no-cards-causes [--hours N]`
+(causes overlap: one beat can have several). Re-run this
+report one day after the router restarts.
