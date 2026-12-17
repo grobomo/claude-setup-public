@@ -2567,7 +2567,10 @@ def calendar_grids(browser):
             page.click("#sjfold summary")
             if not page.is_visible("ul.sj.rep li"):
                 fail(f"#1009 {tag}: tap on the row does not open the list")
-            page.wait_for_function("localStorage.getItem('sjopen') === '1'")
+            for _ in range(30):  # poll by evaluate: CSP blocks wait_for_function (#120)
+                if page.evaluate("localStorage.getItem('sjopen')") == '1':
+                    break
+                page.wait_for_timeout(100)
             page.reload()
             if not page.is_visible("ul.sj.rep li"):
                 fail(f"#1009 {tag}: open state not remembered")
@@ -2585,7 +2588,10 @@ def calendar_grids(browser):
                 if col == fg:
                     fail(f"{tag}: failed run is not red (color {col})")
             page.click("#sjfold summary")  # fold again for the snapshot
-            page.wait_for_function("localStorage.getItem('sjopen') === '0'")
+            for _ in range(30):  # poll by evaluate: CSP blocks wait_for_function (#120)
+                if page.evaluate("localStorage.getItem('sjopen')") == '0':
+                    break
+                page.wait_for_timeout(100)
             page.reload()
             if page.is_visible("ul.sj.rep li"):
                 fail(f"#1009 {tag}: fold not remembered")
