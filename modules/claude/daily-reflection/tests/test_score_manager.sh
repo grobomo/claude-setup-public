@@ -42,6 +42,16 @@ check("idle: gap capped at 5 min (router off)",
 check("idle: no beat in window -> None",
       s.idle_minutes(L[:1], NOW - 24 * H, NOW) is None)
 
+# #1061: cap with no worker-ok card queued is not idle time
+def_q = lambda ago, q, **w: json.dumps({"time": NOW - ago, "queued_ok": q,
+    "workers": {k: {"state": v} for k, v in w.items()}})
+check("idle: empty queued_ok -> not counted",
+      s.idle_minutes([def_q(240, [], w1="cap")], NOW - 24 * H, NOW)
+      == {"w1": 0})
+check("idle: queued_ok with cards -> counted",
+      s.idle_minutes([def_q(240, [7], w1="cap")], NOW - 24 * H, NOW)
+      == {"w1": 4})
+
 # #916 starved: no-cards share of worker time (15 min cap)
 SL = [beat(600, w1="no-cards", w2="busy"),   # 120 s each
       beat(480, w1="no-cards", w2="busy"),
