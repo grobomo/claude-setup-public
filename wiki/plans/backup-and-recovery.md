@@ -131,3 +131,10 @@ Answered 2026-12-06 (user, provider support): resets monthly.
   "append-only mode" section of the `forget` docs; not yet read).
 - Object-lock (immutability) support at the chosen storage provider.
 - `epel-release` availability in AlmaLinux's repositories.
+
+## Phases
+Steps that need the user (VPS 2 and object storage provider, password manager, EPEL OK, keys, the first real run) stay out of this list. These parts work against a local test repository, and their tests skip with a clear line when restic is not installed:
+1. `backup-claude-state.sh`: runs restic for the paths in "What is backed up", excludes the credentials, takes the repository and password file from a config file (never from the script), logs "Added to the repository" size. Test: backup, change a file, backup again, restore, compare checksums; a credential file is not in the snapshot.
+2. Retention and check wrapper: `forget` with 24 hourly, 14 daily, 8 weekly, 12 monthly, and the weekly `restic check --read-data-subset=5%`. Test: a repository with many fake snapshots keeps the right ones.
+3. Monthly restore test: restore the latest snapshot into a fresh podman container and compare checksums with the live files. Test: a changed file makes it fail.
+4. Daily traffic log from `/proc/net/dev` with a heartbeat line, alert at 50% of the monthly quota (see "Bandwidth budget"). Test: a fake counter file crossing 250 GB raises the alert.
