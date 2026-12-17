@@ -29,6 +29,8 @@ It still exits 3 ("skipped", say so in the PR) only when setup cannot work: no r
 
 `tools/check-comms-app-browser --setup` is optional: it does the same and always re-runs the pip install (use it after the pins in `playwright-req.txt` change).
 
+`tools/check-comms-app-browser --keep DIR` (#974) copies the screenshots to DIR after the run (pass or fail), so a UX walk can look at DIR/*.png. DIR must be new or empty and not a symlink; without `--keep` the screenshots are deleted on exit.
+
 ## Known limits
 
 - Chromium here is `headless_shell` from EPEL, not Google Chrome as in CI; a rare difference is possible. If CI and this disagree, trust CI and tell the manager.

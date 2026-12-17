@@ -1,0 +1,3 @@
+# Lesson: a script that deletes its temp dir on exit must copy out what the caller wants before its first exit, and validate the destination before the long run (#974)
+
+`tools/check-comms-app-browser` removes its work dir in an EXIT trap, and it has several exit paths (pass, fail, crash). The `--keep DIR` copy therefore sits right after `wait`, before any of them, so a failing run keeps its screenshots too. DIR is checked (not a symlink, new or empty) before the 1-3 minute run, so a bad path costs seconds, not a lost run. A trailing slash on a symlink hides it from `[ -L ]`, so strip trailing slashes first (test 1r2).

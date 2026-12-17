@@ -95,7 +95,7 @@ else
 fi
 body="$why
 
-Walk the todo app on the phone (390 px wide): every page, tap the main controls, look for what feels wrong. Principles: wiki/ux-principles.md. File a card per problem, then close this card. Closing it marks the walk done (next check)."
+Walk the todo app on the phone (390 px wide): every page, tap the main controls, look for what feels wrong. To look at the app's pages as screenshots: run tools/check-comms-app-browser --keep DIR (DIR new or empty), then look at DIR/*.png. Principles: wiki/ux-principles.md. File a card per problem, then close this card. Closing it marks the walk done (next check)."
 if [ $dry = 1 ]; then
   printf 'DRY RUN, would file: %s (label manager)\n%s\n' "$TITLE" "$body"; exit 0
 fi
