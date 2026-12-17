@@ -277,7 +277,7 @@ out=$(sh "$S" 2>&1)
 check "Z5 awake again: no second start" '[ "$(wc -l < "$T/starts")" = 1 ]'
 q 0 0 no 0; rm -f "$STATE_DIR/handoff.md" "$T/starts"
 echo "WAITING: x" > "$IDLE"; touch -d '40 minutes ago' "$IDLE"
-out=$(ASLEEP_ENABLED= sh "$S" 2>&1)
+out=$(ASLEEP_ENABLED='' sh "$S" 2>&1)
 check "Z6 switch off: never ends the session" '[ -f "$IDLE" ] && [ ! -e "$STATE_DIR/asleep" ]'
 unset ASLEEP_ENABLED START_CMD
 # Office watchdog age: #481 replaced #476's check; tests are in
