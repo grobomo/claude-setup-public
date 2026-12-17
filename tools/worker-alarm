@@ -20,9 +20,11 @@ what already exists and prints one actionable line per problem:
   CRASHED      running row, process gone
   LONG         running longer than LONG_MIN
 
-ROUTE_ENABLED is read from the environment, else from
-~/.config/claude-setup/claude-wake.env (ALARM_ENV_FILE), as the
-wake service does (#507). Router off: `check` stays quiet (on
+ROUTE_ENABLED, the roster settings and every other ROUTE_*,
+ALARM_*, STATE_DIR, WORKER_STATUS_DIR key are read from the
+environment, else from ~/.config/claude-setup/claude-wake.env
+(ALARM_ENV_FILE), as the wake service does (#507, #937): the
+office watchdog runs `show` without that env. Router off: `check` stays quiet (on
 purpose, must not loop the Stop hook), but `show` prints one
 "ROUTER OFF" line, so the office watchdog never reads silence as
 OK. Silent also while STOP-ALL is set or usage limits are high.
@@ -77,12 +79,17 @@ def env(k, d):
     return os.environ.get(k) or d
 
 
-def route_enabled():
-    """ROUTE_ENABLED from the environment, else the wake env file
-    (KEY=VALUE lines; the unit sets it only there). #507"""
-    v = os.environ.get("ROUTE_ENABLED")
-    if v is not None:
-        return v == "1"
+# #937: settings read from the wake env file when the process env
+# lacks them (the office watchdog runs `show` with no wake env)
+FILE_KEYS = ("ROUTE_", "ALARM_", "STATE_DIR", "WORKER_STATUS_DIR")
+NOT_FROM_FILE = ("ALARM_ENV_FILE", "ALARM_NOW")
+
+
+def load_env_file():
+    """Fill os.environ from ~/.config/claude-setup/claude-wake.env
+    (ALARM_ENV_FILE; KEY=VALUE lines, last assignment wins, as
+    systemd does) for keys in FILE_KEYS that the process env lacks.
+    Process env wins. Also feeds the router's roster() (#937)."""
     p = env("ALARM_ENV_FILE", os.path.join(
         os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
         "claude-setup", "claude-wake.env"))
@@ -90,13 +97,21 @@ def route_enabled():
         with open(p, encoding="utf-8") as f:
             lines = f.read().splitlines()
     except OSError:
-        return False
-    on = False
-    for ln in lines:  # last assignment wins, as systemd does
-        k, _, val = ln.strip().partition("=")
-        if k.strip() == "ROUTE_ENABLED":
-            on = val.strip().strip("\"'") == "1"
-    return on
+        return
+    got = {}
+    for ln in lines:
+        k, eq, val = ln.strip().partition("=")
+        k = k.strip()
+        if eq and k.startswith(FILE_KEYS) and k not in NOT_FROM_FILE:
+            got[k] = val.strip().strip("\"'")
+    for k, v in got.items():
+        os.environ.setdefault(k, v)
+
+
+def route_enabled():
+    """ROUTE_ENABLED from the environment, else the wake env file
+    (load_env_file; the unit sets it only there). #507"""
+    return os.environ.get("ROUTE_ENABLED") == "1"
 
 
 def st_dir():
@@ -312,6 +327,7 @@ def due(now, a, st, repeat):
 
 
 def main(a):
+    load_env_file()
     sp = env("ALARM_STATE", os.path.join(st_dir(), "worker-alarm.json"))
     # #707: watchdog and comms app run `show` at the same time as each
     # other and as `check`; one lock around load..save so no caller
