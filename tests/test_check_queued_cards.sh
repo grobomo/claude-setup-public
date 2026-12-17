@@ -60,6 +60,12 @@ reset; go; echo '[{"number":282,"status":"Queued","labels":["blocked"]}]' >"$T/c
 NOW=$((1000000+8000)) go
 t "blocked label: no alert" 'says 0'
 
+reset; echo '[{"number":1101,"status":"Queued","labels":["manager"]}]' >"$T/cards.json"; go
+NOW=$((1000000+8000)) go
+t "manager label (from first sight): no alert, no secretary call" 'says 0 && ! echo "$out" | grep -qi alert'
+NOW=$((1000000+9000)) go --dry-run
+t "manager label: dry run prints no would-alert line" '! echo "$out" | grep -qi "would alert"'
+
 reset; go; SAY_RC=1 NOW=$((1000000+8000)) go
 t "alert fails: retried next tick" 'says 1'
 NOW=$((1000000+8100)) go

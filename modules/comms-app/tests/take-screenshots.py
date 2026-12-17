@@ -831,6 +831,63 @@ def shots(page, mode):
         fail("#228 tap again: card not back")
     if page.get_attribute(GB, "aria-expanded") != "true":
         fail("#228 tap again: aria-expanded")
+    # #1110: every load starts with Verify
+    # folded, even after a tap opened it;
+    # other groups keep their fold; search
+    # still shows Verify hits.
+    VT = {}
+
+    def vf1(r):
+        # A reload cancels an in-flight poll; its
+        # fetch then fails ("Response has been
+        # disposed"). Skip it, never raise.
+        try:
+            d = r.fetch().json()
+        except Exception:
+            try:
+                r.abort()
+            except Exception:
+                pass
+            return
+        VT.update((i["n"], i["title"]) for i in d)
+        # grp too: #4 has an open ask, so the
+        # server sends grp "Needs decision" and
+        # the app groups by grp before status.
+        r.fulfill(json=[dict(i, status="Verify",
+                             grp="")
+                        if i["n"] == 4 else i
+                        for i in d])
+    page.route("**/api/list*", vf1)
+    VB = '#list li.grp[data-g="Verify"]>button'
+    VC = "#list li:not(.grp)[data-n='4']"
+    for when in ("fold=[]", "after unfold"):
+        if when == "fold=[]":
+            page.evaluate('localStorage.setItem("fold","[]")')
+        with page.expect_response(
+                lambda x: "/api/list" in x.url):
+            page.reload()
+        try:
+            page.wait_for_selector(VB)
+        except Exception:
+            print("#1110 #list groups:", page.eval_on_selector_all(
+                "#list li.grp", "e=>e.map(x=>x.dataset.g)"))
+            raise
+        page.wait_for_timeout(500)
+        if page.get_attribute(VB, "aria-expanded") != "false":
+            fail(f"#1110 {when}: Verify not folded")
+        if page.is_visible(VC):
+            fail(f"#1110 {when}: Verify row shown")
+        if page.get_attribute(GB, "aria-expanded") != "true":
+            fail(f"#1110 {when}: Queued fold changed")
+        if when == "fold=[]":
+            snap("4e2-verify-folded")
+            page.click(VB)
+            if not page.is_visible(VC):
+                fail("#1110 tap: Verify row not shown")
+    page.fill("#sq", VT[4])
+    if not page.is_visible(VC):
+        fail("#1110 search hit hidden in folded Verify")
+    page.fill("#sq", ""); page.unroute("**/api/list*", vf1)
     # #186: a Now card shows above the pinned block,
     # and its list copy stays hidden until a search.
     def now1(r):

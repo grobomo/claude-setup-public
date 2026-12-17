@@ -4630,6 +4630,9 @@ function grp(h){var li=el("li","grp"),b=el("button","gb");li.dataset.g=h;b.type=
  b.appendChild(el("span","gm")).setAttribute("aria-hidden","true");b.appendChild(el("span","",h));b.appendChild(el("span","gc"));
  b.onclick=function(){var F=folds(),k=F.indexOf(h);if(k<0)F.push(h);else F.splice(k,1);localStorage.setItem("fold",JSON.stringify(F));filter()};li.appendChild(b);return li}
 function folds(){try{var F=JSON.parse(localStorage.getItem("fold")||"[]");return Array.isArray(F)?F:[]}catch(e){return []}}
+// #1110: every page load starts with Verify folded (a tap still
+// opens it for this visit); search hits in Verify show anyway.
+(function(){var F=folds();if(F.indexOf("Verify")<0){F.push("Verify");localStorage.setItem("fold",JSON.stringify(F))}})();
 // sets header g: hidden when nothing matches, count, fold marker
 function ghd(g,n,f){g.hidden=!n;g.querySelector(".gc").textContent="("+n+")";g.firstChild.setAttribute("aria-expanded",f?"false":"true");if(f)g.dataset.f="1";else delete g.dataset.f}
 function show(d){if(!Array.isArray(d))return;d=ansfix(d);NOWR=d;p0ui();
@@ -4714,7 +4717,7 @@ function p0btn(){var k=el("button","","P0");k.id="p0b";k.title="All hands on one
 function p0pick(n,li){PICK=false;li.classList.add("p0dark");setTimeout(function(){li.classList.remove("p0dark")},1000);p0post({n:n},n)}
 function filter(){$("sclr").hidden=!$("sq").value;document.body.classList.toggle("srch",!!$("sq").value.trim());// #908: search shows only results
 var U=localStorage.getItem("unread")=="1",tot=0;var q=$("sq").value.trim().toLowerCase(),L=$("list").children,g=null,n=0,F=folds(),f=false;
- for(var k=0;k<L.length;k++){var li=L[k];if(li.classList.contains("grp")){if(g)ghd(g,n,f);g=li;n=0;f=F.indexOf(li.dataset.g)>=0}
+ for(var k=0;k<L.length;k++){var li=L[k];if(li.classList.contains("grp")){if(g)ghd(g,n,f);g=li;n=0;f=F.indexOf(li.dataset.g)>=0&&!(q&&li.dataset.g=="Verify")}
  else{var v=q?(!li.dataset.d||SDONE)&&(li.textContent+" "+(li.dataset.b||"")).toLowerCase().indexOf(q)>=0:!li.dataset.pc&&(!li.dataset.d||SHOWD);if(U&&!li.querySelector(".dot"))v=false;li.hidden=!v||f;if(v){n++;tot++}}}if(g)ghd(g,n,f);// #209: unread only, in the Now and pinned blocks too
  ["nowl","pins"].forEach(function(id){var c=$(id).children,m=0,f=!!c[0]&&F.indexOf(c[0].dataset.g)>=0;// #643: count card rows only (li, not the header); drop() adds "drop" to blocks and headers, so match classList, not className
  for(var k=0;k<c.length;k++){if(c[k].tagName!="LI"||c[k].classList.contains("grp"))continue;var w=!U||!!c[k].querySelector(".dot");c[k].hidden=!w||f;if(w){m++;tot++}}for(var k=0;k<c.length;k++)if(c[k].classList.contains("cb"))c[k].hidden=!c[k+1]||c[k+1].hidden;if(c[0])ghd(c[0],m,f);$(id).dataset.m=m});$("unone").hidden=!U||!!tot;var ub=$("unread");ub.setAttribute("aria-checked",U?"true":"false");ub.classList.toggle("on",U);

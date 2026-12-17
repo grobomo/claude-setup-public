@@ -75,6 +75,8 @@ app.gh = fake_gh
 app.board = lambda full=False, raw=False: {1: "Queued", 2: "Waiting on user",
                                            3: "Pending approval", 4: "Queued", 5: "Queued"}
 
+OLD = {1: ["[claude] Merge the two docs pages?\nmore\n<!-- ask: yes | no -->"]}
+app.issue_comments = lambda n: [{"body": x} for x in OLD.get(n, [])]
 cards = {c["n"]: c for c in sw.needs_you(app)}
 check("1 counts open ask, Waiting column, Pending approval", sorted(cards) == [1, 2, 3])
 check("2 answered ask, plain Queued and PRs are left out", not {4, 5, 6} & set(cards))
@@ -82,6 +84,13 @@ check("3 groups from the app rule", cards[1]["grp"] == app.NEEDS_DECISION
       and cards[3]["grp"] == app.NEEDS_APPROVAL)
 check("4 ask text = question line + options", cards[1]["ask"] == "Merge the two docs pages? [yes | no]")
 check("5 no marker: says the column", "Waiting on user" in cards[2]["ask"])
+
+# #1165: card 2's ask is not in the 100-comment window, only in its thread
+OLD[2] = ["[claude] Old question?\n<!-- ask: red | blue -->"]
+old_card = {c["n"]: c for c in sw.needs_you(app)}[2]
+check("5b ask older than the recent window still shows its options",
+      old_card["ask"] == "Old question? [red | blue]")
+del OLD[2]
 
 H1 = 3600
 
@@ -207,11 +216,13 @@ check("33 stops after the short page", not any("page=3" in p for p in pages))
 # Pending approval (#1115): a card there needs a real pending item.
 app.gh = fake_gh
 P = {31: "a steps file", 32: "a waiting run", 33: "a deploy-queue run",
-     34: "an approval ask", 35: "nothing", 36: "an ask that is only a decision"}
+     34: "an approval ask", 35: "nothing", 36: "an ask that is only a decision",
+     37: "only an ok|problem test ask"}
 FULL = {31: ["[claude] gsu"], 32: ["[claude] deploy"], 33: ["[claude] deploy"],
         34: ["[claude] Tap?\n<!-- ask: yes | no -->\n<!-- ask-kind: approval -->"],
         35: ["[claude] nothing here"],
-        36: ["[claude] Pick?\n<!-- ask: a | b -->"]}
+        36: ["[claude] Pick?\n<!-- ask: a | b -->"],
+        37: ["[claude] How to test\n<!-- ask: ok | problem -->"]}
 EV.update(steps=[31], runs=[("Deploy", "fix thing (#32)"), ("Deploy", "no number")],
           deploys=[33])
 ISSUES[:] = [iss(n, P[n]) for n in P]
@@ -219,15 +230,18 @@ app.board = lambda full=False, raw=False: {n: "Pending approval" for n in P}
 for f in (F, S):
     os.path.exists(f) and os.remove(f)
 moved, said = [], []
-mv = lambda n, dest="Queued": moved.append(n) or True
+mv = lambda n, dest="Queued": moved.append(n if dest == "Queued" else (n, dest)) or True
 sy = lambda ref: said.append(ref) or True
 sw.main([], app, 30000, mv, sy)
 check("34 1st run: nothing moved, nothing said", moved == [] and said == [])
 sw.main([], app, 30000 + 900, mv, sy)
-check("35 2nd run: only the empty and decision-only cards move",
-      sorted(moved) == [35, 36] and sorted(said) == [f"{app.REPO}#35", f"{app.REPO}#36"])
+check("35 2nd run: empty -> Queued (said), decision-only -> Waiting on user (#1165)",
+      moved == [35, (36, "Waiting on user"), (37, "Verify")]
+      and said == [f"{app.REPO}#35"])
 check("36 kept: steps (a), waiting run (b), deploy queue (b), approval ask (c)",
-      not {31, 32, 33, 34} & set(moved))
+      not {31, 32, 33, 34} & {m if isinstance(m, int) else m[0] for m in moved})
+check("36b test-ask-only Pending card -> Verify, no say (#1088)",
+      (37, "Verify") in moved and f"{app.REPO}#37" not in said)
 check("37 moved cards leave the state", json.load(open(S))["nopend"] == {})
 check("38 no-pending text is the card's", sw.NO_PENDING_SAY.startswith("No pending approval found")
       and sw.NO_PENDING_SAY.endswith("back to Queued"))
