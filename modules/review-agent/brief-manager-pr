@@ -83,6 +83,7 @@ def load(path, name):
 
 
 FW = load(os.path.join(ROOT, "modules", "agent-firewall", "agent_firewall.py"), "agent_firewall")
+AW = load(os.path.join(ROOT, "tools", "atomic_write.py"), "atomic_write")
 RW = load(os.path.join(ROOT, "tools", "review-worker-pr"), "review_worker_pr")
 GH = os.environ.get("GH") or "gh"
 GIT = os.environ.get("GIT") or "git"
@@ -158,10 +159,14 @@ def checkout(n, head, dest):
 
 
 def drop_checkout(dest):
-    subprocess.run([GIT, "-C", ROOT, "worktree", "remove", "--force", dest],
-                   capture_output=True, timeout=120)
-    shutil.rmtree(dest, ignore_errors=True)
-    subprocess.run([GIT, "-C", ROOT, "worktree", "prune"], capture_output=True, timeout=60)
+    """Never raises: the temp dir must go even when git is broken."""
+    try:
+        subprocess.run([GIT, "-C", ROOT, "worktree", "remove", "--force", dest],
+                       capture_output=True, timeout=120)
+        shutil.rmtree(dest, ignore_errors=True)
+        subprocess.run([GIT, "-C", ROOT, "worktree", "prune"], capture_output=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        shutil.rmtree(dest, ignore_errors=True)
 
 
 def diff_files(diff):
@@ -315,8 +320,7 @@ def mark_briefed(n, head, item_id):
             if old.isdigit():
                 sec("done", old)
             os.remove(os.path.join(d, f))
-    with open(os.path.join(d, f"pr-{n}-{head[:12]}"), "w", encoding="utf-8") as f:
-        f.write(str(item_id) + "\n")
+    AW.write_atomic(os.path.join(d, f"pr-{n}-{head[:12]}"), str(item_id) + "\n")
 
 
 def brief(e, live):
