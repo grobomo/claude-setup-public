@@ -188,6 +188,8 @@ reset; sdb "10 2 0"; run
 chk "relay: tried, 10 min -> not failing yet" '! has "relay:failing"'
 reset; sdb "20 1 0"; run; run
 chk "relay: streak grows like other keys" 'grep -q "\"key\": \"relay:unsent\", \"level\": 2" "$STATE_DIR/watchdog.log"'
+reset; sdb "30 3 0"; python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("update outbox set last_error=?", ("dead: gh: Not Found (HTTP 404)",)); c.commit()' "$STATE_DIR/secretary.db"; run
+chk "relay: dead row (404 x3, #910) -> not failing/unsent" 'has "0 problem(s)"'
 reset; echo "not a database" >"$STATE_DIR/secretary.db"; run
 chk "relay: malformed db -> watchdog:relay, no crash" 'has "watchdog:relay" && [ $RC = 0 ]'
 reset; python3 -c 'import sqlite3,sys; sqlite3.connect(sys.argv[1]).execute("create table t(x)")' "$STATE_DIR/secretary.db"; run
