@@ -27,6 +27,14 @@ is an ok|problem test prompt (ask_kind skips those, #551) goes to
 Verify instead (`tools/board move N Verify`), so the test is kept.
 Other columns (Pending approval) are never moved.
 
+Pending approval (#1115): a card in "Pending approval" must have
+something a script can check: (a) wiki/queue/N.steps on main (a gsu
+step), (b) a workflow run waiting for approval that names #N (its head
+commit or title, or the deploy queue entry wiki/queue/deploy-requests.json
+for N), (c) an open ask of kind approval (a user action). None of
+them on 2 runs AUTO_MIN_S apart: `tools/board answered N` (Queued) and
+one secretary say. A read that fails moves nothing.
+
 Usage: sweep-needs-you.py [--dry-run]  (dry run: print, write nothing)
 Env: STATE_DIR, ROUTE_FLAGS (flag file, as tools/route-cards-to-
 workers), COMMS_REPO and GH (as the app). Exit 0, or 1 when GitHub
@@ -47,6 +55,10 @@ DAY = 86400
 ASK_MAX = 100  # chars of each ask in the flag
 AUTO_MIN_S = 900  # 15 min between the two "no ask" sightings (#1111)
 WAITING = "Waiting on user"
+PENDING = "Pending approval"
+SECRETARY = os.path.join(HERE, "..", "..", "..", "tools", "secretary")
+NO_PENDING_SAY = ("No pending approval found (no steps, no waiting run, "
+                  "no open ask); back to Queued")
 BOARD = os.path.join(HERE, "..", "..", "..", "tools", "board")
 GSU = re.compile(r"\bgsu\b", re.I)
 
@@ -121,29 +133,97 @@ def waiting_no_ask(app, issues, st):
         n = i["number"]
         if "pull_request" in i or app.norm_status(st.get(n, "")) != WAITING:
             continue
-        bs = [c.get("body") or "" for c in reversed(app.issue_comments(n))]
-        b = i.get("body") or ""
-        if app.BY_CLAUDE in [lb.get("name") for lb in i.get("labels", [])]:
-            b = b if app.is_claude(b) else "[claude] " + b
-        if app.ask_kind(bs + [b]):
+        bs = thread_bodies(app, i)
+        if app.ask_kind(bs):
             continue
-        p = app.ask_rules.rule_question(bs + [b], False)
+        p = app.ask_rules.rule_question(bs, False)
         test = p is not None and app.ask_rules.is_test_prompt(p.buttons)
         out[n] = "Verify" if test else "Queued"
     return out
 
 
-def auto_queue(stale, state, now):
+def thread_bodies(app, i):
+    """Every comment of issue dict i (newest first) plus its body, as
+    open_asks reads a by-claude card."""
+    bs = [c.get("body") or "" for c in reversed(app.issue_comments(i["number"]))]
+    b = i.get("body") or ""
+    if app.BY_CLAUDE in [lb.get("name") for lb in i.get("labels", [])]:
+        b = b if app.is_claude(b) else "[claude] " + b
+    return bs + [b]
+
+
+def ask_kind_all(app, i):
+    """app.ask_kind over thread_bodies."""
+    return app.ask_kind(thread_bodies(app, i))
+
+
+def public_repo(app):
+    """Repo holding wiki/queue and the workflow runs: PUBLIC_REPO (env,
+    then board.env), else the app's repo."""
+    r = os.environ.get("PUBLIC_REPO", "")
+    p = os.environ.get("BOARD_CONFIG",
+                       os.path.expanduser("~/.config/claude-setup/board.env"))
+    try:
+        for line in open(p, encoding="utf-8"):
+            if not r and line.startswith("PUBLIC_REPO="):
+                r = line.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    return r or app.REPO
+
+
+def pending_evidence(app):
+    """(steps, runs, deploys) read once per sweep. steps: set of N with
+    wiki/queue/N.steps on main; runs: text of each run waiting for
+    approval (title + head commit message); deploys: set of card numbers
+    in the deploy queue. Raises RuntimeError/ValueError when GitHub
+    cannot be read: then nothing is moved."""
+    import base64
+    repo = public_repo(app)
+    files = app.gh(f"repos/{repo}/contents/wiki/queue?ref=main") or []
+    steps = {int(m.group(1)) for f in files
+             if (m := re.fullmatch(r"(\d+)\.steps", f.get("name", "")))}
+    got = app.gh(f"repos/{repo}/actions/runs?status=waiting&per_page=100") or {}
+    runs = [f"{r.get('display_title') or ''} "
+            f"{(r.get('head_commit') or {}).get('message') or ''}"
+            for r in got.get("workflow_runs", [])]
+    f = app.gh(f"repos/{repo}/contents/wiki/queue/deploy-requests.json?ref=main")
+    raw = base64.b64decode(f.get("content", "")) if isinstance(f, dict) else b"[]"
+    deploys = {int(e["card"]) for e in json.loads(raw or b"[]")
+               if isinstance(e, dict) and str(e.get("card", "")).isdigit()}
+    return steps, runs, deploys
+
+
+def pending_why(n, ask, ev):
+    """"steps", "run" or "ask" (the first thing that makes #n really
+    pending), "" if none. Pure."""
+    steps, runs, deploys = ev
+    if n in steps:
+        return "steps"
+    if any(re.search(rf"#{n}\b", t) for t in runs) or n in deploys:
+        return "run"
+    return "ask" if ask == "approval" else ""
+
+
+def pending_no_item(app, issues, st, ev):
+    """Numbers of open Pending approval cards with nothing pending."""
+    return [i["number"] for i in issues
+            if "pull_request" not in i
+            and app.norm_status(st.get(i["number"], "")) == PENDING
+            and not pending_why(i["number"], ask_kind_all(app, i), ev)]
+
+
+def auto_queue(stale, state, now, key="noask"):
     """(numbers to move, new state). state["noask"]: {"N": first time
     seen with no ask}. Move on a later run >= AUTO_MIN_S after the
     first sighting; a card that gets an ask or leaves is forgotten.
     Pure: the tests call it directly."""
-    old = state.get("noask", {})
+    old = state.get(key, {})
     seen = {str(n): old.get(str(n), now) for n in stale}
     move = [n for n in stale if now - seen[str(n)] >= AUTO_MIN_S]
     for n in move:
         del seen[str(n)]
-    return move, {**state, "noask": seen}
+    return move, {**state, key: seen}
 
 
 def board_move(n, dest):
@@ -152,6 +232,15 @@ def board_move(n, dest):
     import subprocess
     cmd = ["answered", str(n)] if dest == "Queued" else ["move", str(n), dest]
     r = subprocess.run([BOARD] + cmd, capture_output=True, text=True)
+    return r.returncode == 0
+
+
+def say_no_pending(ref):
+    """One secretary say on ref (OWNER/NAME#N, the full form: a bare #N
+    is refused, #766); False if it failed."""
+    import subprocess
+    r = subprocess.run([SECRETARY, "say", ref, NO_PENDING_SAY],
+                       capture_output=True, text=True)
     return r.returncode == 0
 
 
@@ -217,7 +306,7 @@ def save_flag(row):
     write_atomic(p, "\n".join((rows + [json.dumps(row)])[-200:]) + "\n")
 
 
-def main(argv, app=None, now=None, move=board_move):
+def main(argv, app=None, now=None, move=board_move, say=say_no_pending):
     dry = "--dry-run" in argv
     now = time.time() if now is None else now
     app = app or load_app()
@@ -240,13 +329,31 @@ def main(argv, app=None, now=None, move=board_move):
                 why = "open test prompt" if stale[n] == "Verify" else "no open ask"
                 print(f"sweep-needs-you: #{n} Waiting -> {stale[n]} ({why})"
                       + (" [dry run]" if dry else ""))
+        try:  # #1115: its own read; a failure moves nothing, keeps the state
+            ev = pending_evidence(app)
+            empty = pending_no_item(app, issues, app.board(full=True), ev)
+            pmoves, state = auto_queue(empty, state, now, "nopend")
+            for n in empty:
+                if n not in pmoves:
+                    print(f"sweep-needs-you: #{n} Pending approval, nothing pending"
+                          " (moves on the next run >= 15 min later)"
+                          + (" [dry run]" if dry else ""))
+                elif dry:
+                    print(f"sweep-needs-you: #{n} Pending approval -> Queued"
+                          " (no steps, no waiting run, no open ask) [dry run]")
+                elif move(n, "Queued"):
+                    say(f"{app.REPO}#{n}")
+                    print(f"sweep-needs-you: #{n} Pending approval -> Queued"
+                          " (no steps, no waiting run, no open ask)")
+        except (RuntimeError, OSError, ValueError, TypeError, AttributeError) as e:
+            print(f"sweep-needs-you: pending approval not checked: {e}", file=sys.stderr)
         cards = needs_you(app)
     except (RuntimeError, OSError, ValueError) as e:
         print(f"sweep-needs-you: cannot read the board: {e}", file=sys.stderr)
         return 1
-    noask = state.get("noask", {})
+    keep = {k: state[k] for k in ("noask", "nopend") if k in state}
     row, state = sweep(cards, state, now, app.NEEDS_APPROVAL)
-    state["noask"] = noask
+    state.update(keep)
     print(f"sweep-needs-you: {len(cards)} card(s), "
           + ("flag: " + row["text"] if row else "no flag"))
     if dry:
