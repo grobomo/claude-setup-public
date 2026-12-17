@@ -33,6 +33,12 @@ It still exits 3 ("skipped", say so in the PR) only when setup cannot work: no r
 
 `tools/check-comms-app-browser --run SCRIPT DIR` (#1044) runs another script in the same container against the same sample-data app, instead of the CI screenshot checks: SCRIPT is a repo path (no `..`), called as `python3 -B SCRIPT BASE_URL /out` with `PW_CDP_URL` set. It prints the script's whole output and copies every regular file it wrote to /out into DIR (same rules as `--keep`). The UX walker's page facts use it: `--run modules/claude/role-agents/ux-walker/facts.py DIR` gives DIR/list.json and DIR/list.png.
 
+## Same font as CI (#1033)
+
+Every CI layout check is calibrated to the font CI's Chrome draws the app in: Liberation Sans (an Arial-compatible face; a 17 px probe text is 435.7 px wide there). The browser image has Noto Sans (458.8 px), so text wrapped differently and some layout FAILs showed only in CI. `run-in-browser-image.sh` (local only; CI never runs it) now points fontconfig at the shipped Liberation Sans in `modules/comms-app/tests/fonts` (from the signed AlmaLinux RPM, hashes in `SHA256SUMS`). CI is unchanged: forcing a shipped font in CI moved its layout and broke checks (PR 787).
+
+The first log lines say what was drawn, e.g. `font: app sans-serif drawn in Liberation Sans, probe width 17px 435.7 (CI 435.7)`. Locally a different width is a FAIL (`#1033 font: local probe width ...`); in CI it is only a `WARN` (a runner font change must not block every merge): then update `CI_FONT_WIDTH` in `take-screenshots.py`. Offline test: `test_local_ci_font.py`.
+
 ## Known limits
 
 - Chromium here is `headless_shell` from EPEL, not Google Chrome as in CI; a rare difference is possible. If CI and this disagree, trust CI and tell the manager.
