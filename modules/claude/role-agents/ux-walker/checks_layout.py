@@ -34,7 +34,7 @@ FIRST_CARD_MAX = 300
 
 # Controls that must not sit next to another tap target (by label or selector).
 RISKY = re.compile(r"(?i)\b(delete|remove|deny|discard|clear|stop|back|close)\b"
-                   r"|^[x×]$|#(back|del)\w*")
+                   r"|^[x\u00d7]$|#(back|del)\w*")
 
 LAYOUT_JS = r"""() => {
   const q = s => document.querySelector(s);
