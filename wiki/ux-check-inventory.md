@@ -6,7 +6,7 @@ How often: every 6 h, and every 30 min while a card with the label `ux` sits in 
 
 | Check name | Rule | Tested by |
 |---|---|---|
-| `board-loaded` | the page shows at least one board row (Now, pinned or list) within `SNAP_LOAD_SECS` (default 20 s); the tool waits for it instead of a fixed pause, and on a timeout fails with "no rows after N s" and still saves the PNG (#919) | DOM |
+| `board-loaded` | the page shows at least one board row (Now, pinned or list) within `SNAP_LOAD_SECS` (default 20 s); the tool waits for it instead of a fixed pause, and on a timeout fails with "no rows after N s" and still saves the PNG (#919)  When it fails, only this card is filed: the other checks are listed in it as "not run: board did not load" and page errors are folded in (#942) | DOM |
 | `block-has-card` | every Claude block in Now (a worker that is working) has its card row directly under it, incl. the Manager (#626) | DOM |
 | `same-style` | same element = same style: every worker block and card row has a worker color (a missing style is transparent) and all workers share size, padding, border; local and remote workers alike (claude5 is black on purpose, #647) | DOM |
 | `now-why-line` | a Now card whose worker is not running it has a why-line directly above it, in the worker's color, saying exactly one of: "WORKER: PR N waiting for review" (or "the manager's OK"), "WORKER: waiting to start", "WORKER: idle since HH:MM", optionally followed by " (reason)" (#650, #658, #812, #933) | DOM |
