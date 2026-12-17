@@ -216,5 +216,58 @@ hbeat "queue-oldest-min: 1"; out=$(NOW=10060 chk)
 check "48 field missing (old sender): no alert" '[ "$(hdown)" = 0 ]'
 hbeat "health-last-run: none"; out=$(NOW=10060 chk)
 check "49 field none (runner not installed): no alert" '[ "$(hdown)" = 0 ]'
+# Manager-down digest (#1136, plan manager-duties.md card F): pure rules
+# first, then the hourly body edit through the fake gh.
+dg() { python3 -I - "$D/check-manager-session.py" "$@" <<'PY'
+import importlib.machinery, importlib.util, json, sys, os
+os.environ.setdefault("HEARTBEAT_REPO", "o/r")
+ld = importlib.machinery.SourceFileLoader("cms", sys.argv[1])
+m = importlib.util.module_from_spec(importlib.util.spec_from_loader("cms", ld)); ld.exec_module(m)
+print(eval(sys.argv[2]))
+PY
+}
+ITEMS='[("PR 5: auto-review refused", 100), ("PR 6: OK is a comment", 50), ("PR 7: approved but protected", 70), ("user comment", 10), ("another", 30)]'
+out=$(dg "m.counts($ITEMS, [], {})")
+check "50 duty 1/2/3 split: refused (2, oldest 50), protected (1), rest (2, oldest 10), no double count" '[[ "$out" == "{1: (2, 50), 2: (1, 70), 3: (2, 10), 5: (0, None), 12: (0, None)}" ]]'
+CARDS='[{"number":1,"state":"OPEN","status":"In progress","labels":["manager"],"updated":"2026-01-01T00:00:00Z"},{"number":2,"state":"OPEN","status":"Queued","labels":["manager"],"updated":"2026-01-01T01:00:00Z"},{"number":3,"state":"OPEN","status":"Queued","labels":["worker-ok"],"updated":"2026-01-01T00:00:00Z"},{"number":4,"state":"CLOSED","status":"Queued","labels":["manager"]},{"number":5,"state":"OPEN","status":"Queued","labels":["manager"],"updated":"2026-01-01T02:00:00Z"}]'
+FL='{1: {"kind": "flag", "t": 777}, 3: {"kind": "flag", "t": 5}, 4: {"kind": "flag", "t": 5}, 5: {"kind": "done", "t": 9}}'
+out=$(dg "m.counts([], json.loads('$CARDS'), $FL)")
+check "51 flagged = open, manager-labelled, kind not done (card 1 only); Queued+manager excludes flagged (cards 2, 5); worker-ok and closed cards ignored" '[[ "$out" == *"5: (1, 777)"* && "$out" == *"12: (2, 1767229200)"* ]]'
+out=$(dg "m.digest(m.counts(None, None, {}), 0)")
+check "52 unreadable sources say unknown for every duty, never 0" '[ "$(grep -c "unknown (source unreadable)" <<<"$out")" = 5 ]'
+out=$(dg "m.digest({1: (2, 0), 3: (0, None), 2: (1, 0), 5: (0, None), 12: (0, None)}, 7500)")
+check "53 digest: duty numbers in order, count and age (2 h 5 min), no age for 0" '[[ "$out" == *"- 1. PRs the gates refused"*": 2, oldest 125 min"* ]] || [[ "$out" == *": 2, oldest 2 h 5 min"* ]]'
+# integration: a fresh outage with a secretary db, flags and a fake board
+reset; rm -rf "$MS"; mkdir -p "$MS"; T1=2000000
+python3 - "$MS/secretary.db" <<'PY'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.execute("CREATE TABLE items(id INTEGER PRIMARY KEY, title TEXT, created TEXT, status TEXT DEFAULT 'waiting', due TEXT)")
+c.executemany("INSERT INTO items(title, created) VALUES (?,?)", [("PR 9: auto-review refused", "2026-01-01T00:00:00Z"), ("hello", "2026-01-01T00:00:00Z")])
+c.commit()
+PY
+printf '#!/bin/sh\necho '"'"'[{"number":8,"state":"OPEN","status":"Queued","labels":["manager"],"updated":"2026-01-01T00:00:00Z"}]'"'"'\n' > "$T/board"; chmod +x "$T/board"
+export BOARD=$T/board
+dbody() { python3 -c 'import json,sys; print([x for x in json.load(open(sys.argv[1]))["issues"] if "claude-stuck" in x["labels"]][0]["body"])' "$DB"; }
+comments() { grep -c "/comments" "$CALLS"; }
+NOW=$T1 mgr >/dev/null; NOW=$((T1+960)) mgr >/dev/null
+check "54 opening body already carries the digest (1 refused, 1 secretary, 1 Queued manager card)" '[[ "$(dbody)" == *"- 1. PRs the gates refused"*": 1, oldest"* && "$(dbody)" == *"- 12. manager-labelled"*": 1"* ]]'
+echo "marker-before-edit" > "$T/mark"; : > "$CALLS"
+out=$(NOW=$((T1+960+1800)) mgr)
+check "55 30 min after: no edit, no call" '[ ! -s "$CALLS" ] && [[ "$out" == *"already open"* ]]'
+sqlite3 "$MS/secretary.db" "INSERT INTO items(title, created) VALUES ('x', '2026-01-01T00:00:00Z')" 2>/dev/null || python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("INSERT INTO items(title, created) VALUES (?,?)", ("x","2026-01-01T00:00:00Z")); c.commit()' "$MS/secretary.db"
+out=$(NOW=$((T1+960+3700)) mgr)
+check "56 an hour after: body EDITED (PATCH, new count 2), no comment posted" '[[ "$out" == *"digest edited"* ]] && grep -q "issues/[0-9]* -X PATCH" "$CALLS" && [ "$(comments)" = 0 ] && [[ "$(dbody)" == *"- 3. secretary queue"*": 2, oldest"* ]]'
+check "57 no cap: body has no ALERT-claude-work line" '[[ "$(dbody)" != *ALERT-claude-work* ]]'
+touch "$MS/ALERT-claude-work"
+out=$(NOW=$((T1+960+7400)) mgr)
+check "58 cap hit later: first line says so, owner mentioned once" '[[ "$(dbody | sed -n 2p)" == "The watchdog stopped restarting"* ]] && [[ "$(dbody)" == *"cc @o"* ]]'
+out=$(NOW=$((T1+960+11100)) mgr)
+check "59 next hourly edit: still says so, no second mention" '[[ "$(dbody | sed -n 2p)" == "The watchdog stopped restarting"* ]] && [[ "$(dbody)" != *"cc @o"* ]]'
+rm -f "$MS/secretary.db"; out=$(NOW=$((T1+960+14800)) mgr)
+check "60 secretary db gone: edit still happens, duty 3 unknown" '[[ "$out" == *"digest edited"* ]] && [[ "$(dbody)" == *"3. secretary queue"*unknown* ]]'
+hold; NOW=$((T1+20000)) mgr >/dev/null; kill $HP 2>/dev/null; wait $HP 2>/dev/null
+check "61 session back: digest state cleared with the alert" '[ ! -e $MS/manager-down-digest ] && [ ! -e $MS/manager-down-cap-mentioned ]'
+unset BOARD
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
