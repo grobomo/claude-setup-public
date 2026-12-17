@@ -3289,7 +3289,9 @@ def p0_mode(browser):
                         text=True, timeout=30).stdout
     if not re.match(r"ITEM \d+ \(1 more waiting\): P0 \S+ p0 -- P0 \S*#2: all hands", nx):
         fail("#384 p0 item not first in the secretary queue: %r" % nx[:200])
-    hh = page.evaluate("[document.querySelector('body.list h1').offsetHeight,"
+    # #844: --hh is the title height plus the Approve bar (--ah) above it
+    hh = page.evaluate("[document.querySelector('body.list h1').offsetHeight"
+                       "+(parseFloat(document.documentElement.style.getPropertyValue('--ah'))||0),"
                        "getComputedStyle(document.body).getPropertyValue('--hh').trim()]")
     if hh[1] != "%dpx" % hh[0]:
         fail("#384 --hh %r is not the title height with the bar %r" % (hh[1], hh[0]))
