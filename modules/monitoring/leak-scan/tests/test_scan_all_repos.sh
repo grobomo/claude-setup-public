@@ -4,7 +4,7 @@
 set -eu
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-CACHE=$T/cache python3 -I - \
+CACHE=$T/cache STATE_DIR=$T/state python3 -I - \
   "$HERE/scan-all-repos-for-leaks.py" <<'PY'
 import contextlib, io, importlib.util as u, os, sys
 s = u.spec_from_file_location("m", sys.argv[1])
@@ -30,12 +30,17 @@ def fake_scan(hist, deny):
     return f
 cards = []
 modes = []
+reviews = []   # reports Haiku was asked about
+comments = []  # (card, text) posted
 def card(b, r):
-    cards.append(r); return True
+    cards.append(r); return 7
+def review(r):
+    reviews.append(r); return "note"
 def run(argv, sf):
     with contextlib.redirect_stdout(io.StringIO()), \
          contextlib.redirect_stderr(io.StringIO()):
-        return m.main(argv, sf, card, lambda: modes)
+        return m.main(argv, sf, card, lambda: modes, review,
+                      lambda c, x: comments.append((c, x)))
 t("clean -> 0", run(["O", "--card", "B"],
   fake_scan([], [])) == 0 and not cards)
 t("deny-list on public only", deny_calls == ["pub"])
@@ -70,6 +75,87 @@ with tempfile.NamedTemporaryFile("w", suffix=".md") as f:
 def boom(*a):
     raise RuntimeError("x")
 t("scan error -> 2", run(["O"], boom) == 2)
+# #1109: Haiku first look, one comment per new card only
+t("review once per new card", len(reviews) == len(cards) == 3
+  and comments == [(7, "note")] * 3)
+t("no --card: no review", run(["O"], sf) == 1
+  and len(reviews) == 3)
+cards_failed = []
+with contextlib.redirect_stdout(io.StringIO()), \
+     contextlib.redirect_stderr(io.StringIO()):
+    os.remove(os.path.join(os.environ["CACHE"], "last-report.txt"))
+    m.main(["O", "--card", "B"], sf, lambda b, r: None,
+           lambda: [], review, lambda c, x: cards_failed.append(c))
+t("card failed: no review, no comment", len(reviews) == 3
+  and not cards_failed)
+rep = ["pub: history: a.txt:1 rule c", "file-modes: chmod 600 'x'",
+       "pub: deny-list: d.md:3: name: n*"]
+ans = ("1 likely-false: test fixture in `tests` @someone\n"
+       "junk line\n2. likely-real - loose mode\n"
+       "9 likely-real: out of range\n1 likely-real: dup")
+def quiet(f, *a):
+    with contextlib.redirect_stdout(io.StringIO()), \
+         contextlib.redirect_stderr(io.StringIO()):
+        return f(*a)
+c = quiet(m.review_comment, rep, lambda r: (ans, 0.001))
+t("comment tagged [L4 leak-scan]",
+  c.startswith("[L4 leak-scan] "))
+t("parsed lines, missing -> unsure", "- 1. likely-false: test "
+  "fixture in tests (at)someone" in c and "- 2. likely-real: "
+  "loose mode" in c and "- 3. unsure: no answer" in c)
+t("out of range and dup ignored", "out of range" not in c
+  and "dup" not in c)
+t("parse keeps 1..count only", set(m.parse_review(ans, 3))
+  == {1, 2})
+none_posted = []
+with contextlib.redirect_stdout(io.StringIO()), \
+     contextlib.redirect_stderr(io.StringIO()):
+    m.main(["O", "--card", "B"], fake_scan(["n:1 r c"], []),
+           lambda b, r: 8, lambda: [], lambda r: None,
+           lambda c, x: none_posted.append(c))
+t("no review text: no comment", not none_posted)
+t("comment ASCII, no @", c.isascii() and "@" not in c)
+t("no usable answer -> None", quiet(m.review_comment, rep,
+  lambda r: ("I cannot help", 0)) is None)
+def fail(r):
+    raise RuntimeError("budget")
+t("Haiku error -> None", quiet(m.review_comment, rep, fail)
+  is None)
+os.makedirs(os.environ["STATE_DIR"])
+open(os.path.join(os.environ["STATE_DIR"], "STOP-ALL"), "w").close()
+asked = []
+t("STOP-ALL: no Haiku call", quiet(m.review_comment, rep,
+  lambda r: asked.append(r)) is None and not asked)
+os.remove(os.path.join(os.environ["STATE_DIR"], "STOP-ALL"))
+big = [f"r: history: f:{i} x c" for i in range(150)]
+sent = []
+cmds_big = []
+def ask_big(r):
+    sent.append(m.ask_haiku(r, lambda cmd, timeout: cmds_big.append(
+        cmd) or type("R", (), {
+        "returncode": 0, "stderr": "", "stdout": __import__("json")
+        .dumps({"result": "1 unsure: x", "total_cost_usd": 0.01})})()))
+    return sent[-1]
+c = quiet(m.review_comment, big, ask_big)
+t("cap: 100 sent, note says of 150", c.count("\n- ") == 100
+  and "\n100 r: history: f:99 " in cmds_big[0][cmds_big[0]
+  .index(m.CLAUDE) + 2] and "f:100 " not in cmds_big[0][cmds_big[0]
+  .index(m.CLAUDE) + 2]
+  and "(first 100 of 150 findings)" in c)
+cmds = []
+def fake_claude(cmd, timeout):
+    cmds.append(cmd)
+    return type("R", (), {"returncode": 0, "stderr": "",
+        "stdout": '{"is_error": true, "subtype": "error_max_budget"}'})()
+try:
+    m.ask_haiku(rep, fake_claude); t("is_error raises", False)
+except RuntimeError:
+    t("is_error raises", True)
+cmd = cmds[0]
+t("haiku, no tools, 1 turn, budget cap", "claude-haiku-5-5" in cmd
+  and cmd[cmd.index("--tools") + 1] == ""
+  and cmd[cmd.index("--max-turns") + 1] == "1"
+  and "--max-budget-usd" in cmd and "--restricted" in cmd)
 t("bad args -> 2", run([], sf) == 2
   and run(["O", "--card"], sf) == 2)
 print(f"passed {ok}, failed {bad}")
