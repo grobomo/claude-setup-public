@@ -60,8 +60,8 @@ check("chip taps fold/unfold, keyboard too",
 check("chip on = bold", rule("#stopbar .alarm.on")
       == "color:var(--fg);font-weight:bold")
 A = rule("#stopbar .alarm")
-check("chip has room (12em) but may shrink (#680)",
-      "min-width:0" in A and "flex:1 1 12em" in A)
+check("chip has room (10em, so Stop all and P0 stay on one row at 375 px: #975) but may shrink (#680)",
+      "min-width:0" in A and "flex:1 1 10em" in A)
 check("bar wraps; paused: chip takes the full row (#680)",
       "flex-wrap:wrap" in rule("#stopbar")
       and rule("#stopbar.on .alarm") == "flex-basis:100%")
