@@ -3122,7 +3122,8 @@ def _fetch_lists():
             raise v
     out["asks"] = open_asks(out["asks"], out["issues"])  # #398: needs the bodies
     c = {"t": time.time(), **out}
-    LIST_CACHE.update(c)  # #925: no clear() first: a reader never sees it empty
+    global LIST_CACHE
+    LIST_CACHE = c  # #928 (#925): one rebind, never empty or half-updated
     return c
 
 

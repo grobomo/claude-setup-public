@@ -63,5 +63,32 @@ old = app.LIST_CACHE["issues"]
 _, iss = app.github_lists()
 time.sleep(0.2)
 check("failed refresh keeps the old copy", iss is old and app.LIST_CACHE["issues"] is old and not app.LIST_BUSY)
+
+
+class SlowUpdate(dict):  # widens the gap a clear()+update() swap leaves
+    def update(self, *a, **k):
+        time.sleep(0.3)
+        super().update(*a, **k)
+
+
+# #928: a reader during a refresh never sees an empty cache
+app.open_issues = lambda: [{"number": 9}]
+app.LIST_CACHE = SlowUpdate(app.LIST_CACHE)
+seen, stop = [], []
+
+
+def reader():
+    while not stop:
+        seen.append(len(app.LIST_CACHE.copy()))
+        time.sleep(0.005)
+
+
+rt = threading.Thread(target=reader)
+rt.start()
+app._fetch_lists()
+stop.append(1)
+rt.join()
+check("reader during swap never sees empty", seen and min(seen) > 0)
+check("swap installed the new copy", app.LIST_CACHE["issues"] == [{"number": 9}])
 print(f"failed {fails}")
 raise SystemExit(1 if fails else 0)
