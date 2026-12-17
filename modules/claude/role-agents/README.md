@@ -157,7 +157,7 @@ Leak check: `sh tests/test_no_temp_leak.sh` runs `tests/test_run_role_agent.sh` 
 
 Keeps the worker backlog from running dry (phase 5 of wiki/plans/auto-refill-queue.md). Every 30 min (`role-agent-planner.timer`):
 
-1. Skips while `STOP-ALL` exists, or within 30 min of its last run (the trigger's cooldown; stamp `STATE_DIR/roles/planner/last-run`).
+1. Skips while `STOP-ALL` exists, or within 25 min of its last run (the trigger's 30 min cooldown minus 5 min slack, so the 30 min timer is not skipped every other tick, #1077; stamp `STATE_DIR/roles/planner/last-run`).
 2. Counts open backlog entries: wiki/plans/backlog.md plus `STATE_DIR/backlog-planner.md`, minus the `backlog:<id>` keys tools/file-standing-card recorded. At 2x the worker count (roster lines, else 1) or more: nothing to do.
 3. For each plan in wiki/plans/ whose Status paragraph starts `planned` or `building` and has a numbered list under `## Phases`: the first phase not marked built. Built = the item says built/done/merged then a #N (`(built: #996)`), or the Status paragraph says `phase N ... built` (not `not built`).
 4. Skips it when its entry (`## plan-STEM-N`) is already in either backlog, or an open card names `#PLAN phase N` (`board list`). Phases go in order, so a plan gives at most one entry.

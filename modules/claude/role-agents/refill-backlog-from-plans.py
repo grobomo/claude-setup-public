@@ -22,7 +22,7 @@ order: if that entry exists already, or an open card names
 No LLM: the rules above are exact, so a script is cheaper and has no
 prompt-injection surface. It still uses the runner's caps (title 100,
 body 4000, at most 3 entries per run, @mentions and control chars
-stripped) and the trigger's 30 min cooldown (stamp in
+stripped) and the trigger's 30 min cooldown minus 5 min slack (stamp in
 STATE_DIR/roles/planner/last-run), and skips while STOP-ALL exists.
 
 PLANNER_BACKLOG lives in the state dir, never in the tracked repo
@@ -147,6 +147,13 @@ def write_atomic(path, text):
     os.replace(tmp, path)
 
 
+# The timer fires every 30 min and the stamp is written seconds after the
+# tick, so a full 30 min cooldown skipped every other tick (#1077). Slack
+# keeps the real cadence at the timer period. Must stay below the period.
+COOLDOWN_SLACK = 300
+COOLDOWN = TRIG.COOLDOWN - COOLDOWN_SLACK
+
+
 def main(argv):
     apply = "--apply" in argv
     if os.path.exists(os.path.join(STATE_DIR, "STOP-ALL")):
@@ -158,7 +165,7 @@ def main(argv):
         last = float(read(stamp).strip())
     except ValueError:
         last = None
-    if apply and last is not None and now - last < TRIG.COOLDOWN:  # dry runs always look
+    if apply and last is not None and now - last < COOLDOWN:  # dry runs always look
         print(f"cooldown: last run {int((now - last) / 60)} min ago; skipping")
         return 0
     mine = env("PLANNER_BACKLOG", FSC.PLANNER)

@@ -52,7 +52,11 @@ chk "P5 file-standing-card picks the planner entry up" '[[ $OUT == "would file p
 cp "$T/st/pb.md" "$T/pb.before"
 r --apply
 chk "P6 cooldown: a run 0 min later does nothing" '[[ $OUT == cooldown* ]] && cmp -s "$T/st/pb.md" "$T/pb.before"'
-PLANNER_NOW=$((1000000 + 1801)) r --apply
+PLANNER_NOW=$((1000000 + 600)) r --apply
+chk "P6b stamp 10 min old: skipped" '[[ $OUT == cooldown* ]]'
+PLANNER_NOW=$((1000000 + 1790)) r --apply
+chk "P6c stamp 29 min 50 s old: runs (#1077)" '[[ $OUT != cooldown* ]]'
+PLANNER_NOW=$((1000000 + 3600)) r --apply
 chk "P7 entry already in the backlog -> none (no skip to phase 3)" '[[ $OUT == *"no unbuilt plan phase"* ]] && cmp -s "$T/st/pb.md" "$T/pb.before"'
 
 rm -rf "$T/st"; rm "$T/plans/fa.md"
