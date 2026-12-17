@@ -17,7 +17,7 @@ claude/continuous-work/task-line-writer claude/continuous-work/sweep-needs-you
 claude/continuous-work/queue-ask
 claude/continuous-work/archive-done-cards
 claude/continuous-work/log-memory-hogs claude/continuous-work/ci-health
-claude/daily-reflection/daily-reflection claude/daily-reflection/label-issue-types
+claude/daily-reflection/daily-reflection claude/daily-reflection/label-issue-types claude/audit-manager-day/audit-manager-day
 claude/major-digest/major-digest
 claude/office-watchdog/office-watchdog claude/role-agents/watch-ci-failures claude/role-agents/role-agent-ci
 claude/role-agents/role-agent-planner

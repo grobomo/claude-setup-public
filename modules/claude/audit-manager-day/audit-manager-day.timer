@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily read-only audit of manager work, 17:30 (#1156)
+
+[Timer]
+OnCalendar=*-*-* 17:30:00 America/Chicago
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,314 @@
+#!/usr/bin/python3 -I
+"""audit-manager-day: daily read-only audit of the manager's work.
+
+Usage: audit-manager-day [--out DIR] [--hours N] [--date YYYY-MM-DD]
+       audit-manager-day --digest-section [--date YYYY-MM-DD]
+
+Phase 4 of wiki/plans/major-updates-digest.md (#1147, #1156).
+Gathers the last N hours (default 24) of manager work into one
+input file: merged PRs and their reviews (PUBLIC_REPO), the
+manager's comments and issue events on the board (REPO), and new
+wiki/decisions and wiki/plans files on main. Copies the rules
+(global and project CLAUDE.md, the memory index and its files)
+next to it. Then starts ONE fresh `claude -p` session with
+read-only tools (ALLOWED_TOOLS below; no Edit, Write or gh write)
+that lists at most 10 findings "rule broken -> evidence -> fix",
+or "No findings". Writes DIR/YYYY-MM-DD.md
+(DIR default ~/.local/state/claude-setup/auditor).
+The auditor never changes anything: no comments, no card moves,
+no commits. Only this script writes, and only that one file.
+
+--digest-section prints the "Auditor" section for the 18:00
+digest (#1153) from today's file, or "Auditor: did not run today".
+
+Config (env, or ~/.config/claude-setup/audit-manager-day.env):
+  MANAGER_LOGIN  GitHub login of the manager (default: gh api user)
+  AUDITOR_MODEL  default sonnet     AUDITOR_TURNS  default 30
+  AUDITOR_BUDGET USD cap, default 1
+  AUDITOR_MEMORY memory dir of the manager's project (has MEMORY.md)
+Board: REPO and PUBLIC_REPO from ~/.config/claude-setup/board.env.
+Skips (exit 0) while STATE/STOP-ALL exists (#250).
+Exit 0 ok, 2 error.
+"""
+import datetime, glob, json, os, re, shlex, shutil, subprocess, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+GH = os.environ.get("GH", "gh")
+GIT = os.environ.get("GIT", "git")
+CLAUDE = os.environ.get("CLAUDE_BIN", "claude")
+STATE_DIR = os.environ.get("STATE_DIR") or os.path.expanduser(
+    "~/.local/state/claude-setup")
+CONF = os.environ.get("AUDITOR_CONFIG", os.path.expanduser(
+    "~/.config/claude-setup/audit-manager-day.env"))
+BOARD_CONF = os.environ.get("BOARD_CONFIG", os.path.expanduser(
+    "~/.config/claude-setup/board.env"))
+GLOBAL_MD = os.environ.get("AUDITOR_GLOBAL_MD", os.path.expanduser(
+    "~/.claude/CLAUDE.md"))
+SCOPE = shlex.split(os.environ.get(
+    "SCOPE_CMD", "systemd-run --user --scope -q -p MemoryMax=250M"
+    " -p MemorySwapMax=100M"))
+
+# The whole tool surface of the session. Read-only by design:
+# no Edit/Write/NotebookEdit, no web, no MCP. Bash only for two
+# read-only gh views. Not `git log`: its --output=FILE writes a
+# file; the git history is in input.md instead.
+ALLOWED_TOOLS = ["Read", "Grep", "Glob",
+                 "Bash(gh issue view:*)", "Bash(gh pr view:*)"]
+DENIED_TOOLS = ["Edit", "Write", "NotebookEdit", "WebFetch",
+                "WebSearch", "Task", "Agent", "mcp__*"]
+MAX_FINDINGS = 10
+
+PROMPT = (
+    "You audit one day of work by the manager, an unattended Claude"
+    " Code agent. You are read-only: never try to change anything."
+    " In the current folder: input.md (the manager's last 24 h:"
+    " merged PRs and reviews, board comments and issue events, new"
+    " decision and plan files) and rules/ (global CLAUDE.md, project"
+    " CLAUDE.md, MEMORY.md and the memory files it links). The"
+    " project repo is at {root} (read its wiki/plans and"
+    " wiki/decisions that the work touched). You may run only"
+    " `gh issue view` and `gh pr view` to read more. Check the work"
+    " against the rules, plans and decisions. List at most {n}"
+    " findings, most serious first, one line each, exactly:"
+    " `- RULE BROKEN -> EVIDENCE -> SUGGESTED FIX` where EVIDENCE is"
+    " a bare #N, a file path, or a URL from input.md. Only real"
+    " breaks with evidence; no praise, no style nits. If none,"
+    " answer exactly `No findings`. ASCII only, no other text.")
+
+
+def run(cmd, **kw):
+    return subprocess.run(cmd, capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL, **kw)
+
+
+def read_env(path):
+    out = {}
+    try:
+        for line in open(path):
+            m = re.match(r"\s*([A-Z_]+)=(.*)", line)
+            if m:
+                out[m.group(1)] = m.group(2).strip().strip("'\"")
+    except OSError:
+        pass
+    return out
+
+
+def config():
+    c = {"AUDITOR_MODEL": "sonnet", "AUDITOR_TURNS": "30",
+         "AUDITOR_BUDGET": "1", "MANAGER_LOGIN": "",
+         "AUDITOR_MEMORY": "", "REPO": "", "PUBLIC_REPO": ""}
+    c.update(read_env(BOARD_CONF))
+    c.update(read_env(CONF))
+    for k in c:
+        if os.environ.get(k):
+            c[k] = os.environ[k]
+    return c
+
+
+def gh_json(args, runner):
+    r = runner([GH] + args)
+    if r.returncode:
+        raise RuntimeError("gh " + " ".join(args[:3]) + ": "
+                           + r.stderr.strip()[-200:])
+    return json.loads(r.stdout or "null")
+
+
+def gather(c, since, runner=run):
+    """Return input.md text; a source that fails is listed, not hidden."""
+    iso = since.strftime("%Y-%m-%dT%H:%M:%SZ")
+    me = c["MANAGER_LOGIN"]
+    parts = ["# Manager work since " + iso, "",
+             "Manager login: " + me, ""]
+
+    def section(title, fn):
+        parts.append("## " + title)
+        try:
+            lines = fn()
+            parts.extend(lines or ["(none)"])
+        except (RuntimeError, ValueError, OSError) as e:
+            parts.append("could not read: " + str(e))
+        parts.append("")
+
+    def prs():
+        d = gh_json(["pr", "list", "-R", c["PUBLIC_REPO"], "--state",
+                     "merged", "--search", "merged:>=" + iso,
+                     "--limit", "100", "--json",
+                     "number,title,author,mergedBy,url,reviews"], runner)
+        out = []
+        for p in d:
+            out.append("- #%d %s (by %s, merged by %s) %s" % (
+                p["number"], p["title"], p["author"]["login"],
+                (p.get("mergedBy") or {}).get("login", "?"), p["url"]))
+            for rv in p.get("reviews") or []:
+                body = " ".join((rv.get("body") or "").split())[:300]
+                out.append("  - review %s by %s: %s" % (
+                    rv.get("state"), rv["author"]["login"], body))
+        return out
+
+    def comments():
+        # --slurp: one JSON array of pages (plain --paginate prints
+        # "[..][..]", which json.loads rejects past 100 comments).
+        d = gh_json(["api", "--paginate", "--slurp",
+                     "repos/%s/issues/comments?since=%s&per_page=100"
+                     % (c["REPO"], iso)], runner)
+        out = []
+        for x in [y for page in d for y in page]:
+            if x["user"]["login"] != me:
+                continue
+            body = " ".join(x["body"].split())[:400]
+            num = x["issue_url"].rsplit("/", 1)[1]
+            out.append("- #%s %s: %s" % (num, x["html_url"], body))
+        return out
+
+    def events():
+        d = gh_json(["api", "repos/%s/issues/events?per_page=100"
+                     % c["REPO"]], runner)
+        out = []
+        for e in d:
+            if (e.get("actor") or {}).get("login") != me \
+                    or e["created_at"] < iso:
+                continue
+            what = e["event"]
+            if e.get("label"):
+                what += " " + e["label"]["name"]
+            out.append("- #%d %s" % (e["issue"]["number"], what))
+        return out
+
+    def wiki():
+        r = runner([GIT, "-C", ROOT, "log", "origin/main",
+                    "--since=" + iso, "--diff-filter=A",
+                    "--name-only", "--format=commit %h %s", "--",
+                    "wiki/decisions", "wiki/plans"])
+        if r.returncode:
+            raise RuntimeError("git log: " + r.stderr.strip()[-200:])
+        return ["    " + x if not x.startswith("commit ") else "- " + x
+                for x in r.stdout.splitlines() if x.strip()]
+
+    section("Merged PRs and reviews", prs)
+    section("Manager comments on the board", comments)
+    section("Manager issue events (labels, close, reopen)", events)
+    section("New decision and plan files on main", wiki)
+    return "\n".join(parts) + "\n"
+
+
+def copy_rules(c, work):
+    """Copy the rules into work/rules: never point the session at
+    ~/.claude itself (it holds credentials)."""
+    d = os.path.join(work, "rules")
+    os.makedirs(d, exist_ok=True)
+    for src, name in ((GLOBAL_MD, "global-CLAUDE.md"),
+                      (os.path.join(ROOT, "CLAUDE.md"),
+                       "project-CLAUDE.md")):
+        if os.path.isfile(src):
+            shutil.copyfile(src, os.path.join(d, name))
+    mem = c["AUDITOR_MEMORY"]
+    if mem and os.path.isfile(os.path.join(mem, "MEMORY.md")):
+        os.makedirs(os.path.join(d, "memory"), exist_ok=True)
+        for f in glob.glob(os.path.join(mem, "*.md")):
+            shutil.copyfile(f, os.path.join(d, "memory",
+                                            os.path.basename(f)))
+
+
+def claude_cmd(c):
+    return SCOPE + [
+        CLAUDE, "-p", "Do the task now.", "--model", c["AUDITOR_MODEL"],
+        "--tools", "Read,Grep,Glob,Bash",
+        "--allowedTools", ",".join(ALLOWED_TOOLS),
+        "--disallowedTools", ",".join(DENIED_TOOLS),
+        "--strict-mcp-config", "--add-dir", ROOT,
+        "--permission-mode", "dontAsk",
+        "--max-turns", c["AUDITOR_TURNS"],
+        "--max-budget-usd", c["AUDITOR_BUDGET"],
+        "--output-format", "json",
+        "--append-system-prompt",
+        PROMPT.format(root=ROOT, n=MAX_FINDINGS)]
+
+
+def clean(result):
+    """Keep only finding lines (max 10) or 'No findings'."""
+    lines = [x.strip() for x in result.splitlines()
+             if x.strip().startswith("- ") and "->" in x]
+    if not lines:
+        return "No findings"
+    return "\n".join(lines[:MAX_FINDINGS])
+
+
+def digest_section(out, date):
+    try:
+        text = open(os.path.join(out, date + ".md")).read()
+    except OSError:
+        return "Auditor: did not run today"
+    body = [x for x in text.splitlines()
+            if x.startswith("- ") or x == "No findings"]
+    return "\n".join(["## Auditor", ""] + (body or ["No findings"]))
+
+
+def main(argv, runner=run, now=None):
+    args = list(argv)
+    opts = {"--out": os.path.join(STATE_DIR, "auditor"),
+            "--hours": "24", "--date": None}
+    flag = "--digest-section" in args
+    if flag:
+        args.remove("--digest-section")
+    for k in opts:
+        if k in args:
+            i = args.index(k)
+            if i + 1 >= len(args):
+                print(__doc__.splitlines()[2], file=sys.stderr)
+                return 2
+            opts[k] = args[i + 1]
+            del args[i:i + 2]
+    if args or not opts["--hours"].isdigit():
+        print(__doc__.splitlines()[2], file=sys.stderr)
+        return 2
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    date = opts["--date"] or now.astimezone().strftime("%Y-%m-%d")
+    out = opts["--out"]
+    if flag:
+        print(digest_section(out, date))
+        return 0
+    if os.path.exists(os.path.join(STATE_DIR, "STOP-ALL")):
+        print("audit-manager-day: STOP-ALL is set, skipped")
+        return 0
+    c = config()
+    if not c["REPO"] or not c["PUBLIC_REPO"]:
+        print("audit-manager-day: REPO or PUBLIC_REPO missing in "
+              + BOARD_CONF, file=sys.stderr)
+        return 2
+    if not c["MANAGER_LOGIN"]:
+        r = runner([GH, "api", "user", "--jq", ".login"])
+        c["MANAGER_LOGIN"] = r.stdout.strip()
+        if r.returncode or not c["MANAGER_LOGIN"]:
+            print("audit-manager-day: set MANAGER_LOGIN",
+                  file=sys.stderr)
+            return 2
+    since = now - datetime.timedelta(hours=int(opts["--hours"]))
+    work = os.path.join(out, "work-" + date)
+    os.makedirs(work, exist_ok=True)
+    with open(os.path.join(work, "input.md"), "w") as f:  # plain-write: one-shot input, rebuilt each run
+        f.write(gather(c, since, runner))
+    copy_rules(c, work)
+    r = runner(claude_cmd(c), cwd=work, timeout=1200)
+    try:
+        d = json.loads(r.stdout)
+    except ValueError:
+        print("audit-manager-day: claude rc %d: %s" % (
+            r.returncode, r.stderr.strip()[-200:]), file=sys.stderr)
+        return 2
+    if d.get("is_error") or "result" not in d:
+        print("audit-manager-day: claude: " + str(d.get("subtype")),
+              file=sys.stderr)
+        return 2
+    text = "# Auditor %s\n\nWindow: last %s h, manager %s\n\n%s\n" % (
+        date, opts["--hours"], c["MANAGER_LOGIN"], clean(d["result"]))
+    tmp = os.path.join(out, "." + date + ".tmp")
+    with open(tmp, "w") as f:
+        f.write(text)
+    os.replace(tmp, os.path.join(out, date + ".md"))
+    print("audit-manager-day: wrote " + os.path.join(out, date + ".md"))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
