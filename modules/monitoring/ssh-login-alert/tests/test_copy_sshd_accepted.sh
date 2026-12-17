@@ -60,5 +60,14 @@ out=$(ROOT=$R SYSTEMCTL=$T/bin/sc sh "$H/install-sshd-accepted-copy.sh" "$(id -u
 check "10 installer: dir 2750, script, units, timer enabled" '[ $rc -eq 0 ] && [ "$(stat -c %a "$R/var/lib/claude-sshd-accepted")" = 2750 ] && [ -x "$R/usr/local/lib/claude-setup/copy-sshd-accepted.py" ] && [ -f "$R/etc/systemd/system/copy-sshd-accepted.timer" ] && grep -q "enable --now copy-sshd-accepted.timer" "$T/sc"'
 out=$(sh "$H/install-sshd-accepted-copy.sh" nosuchuser 2>&1); rc=$?
 check "11 installer: unknown user refused" '[ $rc -eq 1 ]'
+# #1095: the cursor is saved atomically (disk full keeps the old one)
+j 99 "Accepted publickey for alice from 198.51.100.9 port 5009 ssh2: ED25519 SHA256:abc"
+cp "$DIR/cursor" "$T/cursor.before"
+out=$(python3 -I -c 'import importlib.util as u, os, errno, sys
+f = u.spec_from_file_location("m", sys.argv[1]); m = u.module_from_spec(f); f.loader.exec_module(m)
+def full(fd): raise OSError(errno.ENOSPC, "No space left on device")
+os.fsync = full
+sys.exit(m.main())' "$H/copy-sshd-accepted.py" 2>&1); rc=$?
+check "12 disk full on cursor save: non-zero exit, old cursor intact, no .tmp" '[ $rc -ne 0 ] && cmp -s "$DIR/cursor" "$T/cursor.before" && [ ! -e "$DIR/cursor.tmp" ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

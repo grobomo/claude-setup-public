@@ -66,3 +66,5 @@ Then remove the unit files and the script.
 
 ## Tests
     bash tests/test_vpn_login_alert.sh
+
+Unreadable state (#1095): an empty or broken state file no longer stops the alert. It is kept as `vpn-login-state.json.bad`, the state is rebuilt from the file's modification time, and one comment says "VPN state was unreadable; rebuilt". Logins after that time still post. Saves are atomic, so a full disk keeps the old file.

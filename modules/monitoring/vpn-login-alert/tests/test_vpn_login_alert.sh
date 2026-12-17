@@ -67,6 +67,46 @@ touch "$FSAYFAIL"; out=$(SAY=$T/say $P 2>&1); rc=$?
 check "16 outbox fails: exit 1, state not moved" '[ $rc -eq 1 ] && ! grep -q "$((now+60000))" "$STATE"'
 rm -f "$FSAYFAIL"
 
+# #1095: a cut-off state file must not stop the alert
+enospc() {  # run main() with fsync failing like a full disk
+  python3 -I -c 'import importlib.util as u, os, errno, sys
+f = u.spec_from_file_location("m", sys.argv[1]); m = u.module_from_spec(f); f.loader.exec_module(m)
+def full(fd): raise OSError(errno.ENOSPC, "No space left on device")
+os.fsync = full
+sys.exit(m.main())' "$D/post-vpn-logins.py"
+}
+X=$((now+90000))
+: > "$STATE"; touch -d "@$X" "$STATE"; rm -f "$STATE.bad"; : > "$POSTS"
+printf '%s\t%s\n%s\t%s\n' "$A" $((X-100)) "$B" $((X+100)) > "$SNAPSHOT"
+out=$($P 2>&1); rc=$?
+check "17 empty state: exit 0, kept as .bad, rebuilt note, only the login after the mtime posts" '[ $rc -eq 0 ] && [ -e "$STATE.bad" ] && [ "$(posts)" = 1 ] && grep -q "VPN state was unreadable; rebuilt" "$POSTS" && grep -q "BBBBBBBB" "$POSTS" && ! grep -q phone1 "$POSTS" && grep -q "$((X+100))" "$STATE"'
+out=$($P 2>&1); rc=$?
+check "18 next run: normal again, no second note" '[ $rc -eq 0 ] && [ "$(posts)" = 1 ]'
+echo "{bad" > "$STATE"; touch -d "@$X" "$STATE"; rm -f "$STATE.bad"; : > "$POSTS"
+printf '%s\t%s\n' "$A" $((X-100)) > "$SNAPSHOT"
+out=$($P 2>&1); rc=$?
+check "19 garbage state, no new login: exit 0, note only" '[ $rc -eq 0 ] && [ "$(posts)" = 1 ] && grep -q "unreadable; rebuilt" "$POSTS" && ! grep -q "VPN login" "$POSTS"'
+echo "" > "$STATE"; touch -d "@$X" "$STATE"; rm -f "$STATE.bad"; : > "$POSTS"; touch "$FGHFAIL"
+out=$($P 2>&1); rc=$?
+check "20 empty state + GitHub down: exit 1, file not moved (retry works)" '[ $rc -eq 1 ] && [ ! -e "$STATE.bad" ] && [ -e "$STATE" ]'
+rm -f "$FGHFAIL"; out=$($P 2>&1); rc=$?
+check "21 GitHub back: note posted, state rebuilt" '[ $rc -eq 0 ] && grep -q "unreadable; rebuilt" "$POSTS" && [ -e "$STATE.bad" ]'
+echo "{\"$A\": $((X-100))}" > "$STATE"; cp "$STATE" "$T/state.before"; : > "$POSTS"
+printf '%s\t%s\n' "$A" $((X+5000)) > "$SNAPSHOT"
+out=$(enospc 2>&1); rc=$?
+check "22 disk full on save: exit 1, old state byte-identical, no .tmp" '[ $rc -eq 1 ] && cmp -s "$STATE" "$T/state.before" && [ ! -e "$STATE.tmp" ] && [[ "$out" == *"No space"* ]]'
+echo "{bad" > "$STATE"; touch -d "@$X" "$STATE"; rm -f "$STATE.bad"; : > "$POSTS"
+printf '%s\t%s\n' "$A" $((X+5000)) > "$SNAPSHOT"
+out=$(enospc 2>&1); rc=$?
+check "22b rebuild + save fails: exit 1, bad state kept in place (#1095)" '[ $rc -eq 1 ] && [ "$(cat "$STATE")" = "{bad" ] && [ ! -e "$STATE.tmp" ] && [[ "$out" == *"cannot save state"* ]]'
+: > "$POSTS"; out=$($P 2>&1); rc=$?
+check "22c next run rebuilds again, not a silent baseline" '[ $rc -eq 0 ] && grep -q "unreadable; rebuilt" "$POSTS" && grep -q "$((X+5000))" "$STATE" && [ -e "$STATE.bad" ]'
+mkdir -p "$T/ro"; echo "{\"$A\": $((X-100))}" > "$T/ro/s.json"; chmod 500 "$T/ro"
+out=$(STATE=$T/ro/s.json $P 2>&1); rc=$?
+if [ "$(id -u)" = 0 ]; then echo "SKIP  23 read-only dir (root)"; else
+check "23 read-only state dir: exit 1, old state intact" '[ $rc -eq 1 ] && grep -q "$((X-100))" "$T/ro/s.json"'; fi
+chmod 700 "$T/ro"
+
 # snapshot script, fake wg
 mkdir -p "$T/run"
 cat > "$T/wg" <<'W'
