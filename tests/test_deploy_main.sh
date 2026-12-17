@@ -308,5 +308,17 @@ printf '#!/bin/bash\nexit 1\n' >"$T/uxw"
 mk; mkdir -p "$W/dev/modules/comms-app"; echo 1 >"$W/dev/modules/comms-app/x.js"; push ui2; run
 chk "failing ux-walk check: warns, deploy stays" '[ $RC = 0 ] && grep -q "WARN ux-walk" $W/state/deploy-main.log && [ "$(head_of)" = "$(G rev-parse HEAD)" ]'
 unset UX_WALK_CMD
+# #1131: vps-builder roles: fleet deploy text, never a gsu plan
+mk; mkdir -p "$W/dev/modules/vps-builder/roles/vps_log_cert/tasks"
+echo x >"$W/dev/modules/vps-builder/roles/vps_log_cert/tasks/main.yml"
+push "#1112 role"; run
+chk "fleet role only: fleet note on the card, no gsu text" 'grep -q "^NOTE 1112 :: .*next fleet deploy" $W/log && grep -q "Covers: #1112" $W/log && ! grep -qi "gsu plan" $W/log'
+mk; mkdir -p "$W/dev/modules/hardening"; echo x >"$W/dev/modules/hardening/x.sh"; push "#1113 hard"; run
+chk "hardening only: gsu text, no fleet text" 'grep -q "^NOTE 1113" $W/log && grep -q "gsu plan" $W/log && ! grep -q "fleet deploy" $W/log'
+mk; mkdir -p "$W/dev/modules/hardening" "$W/dev/modules/vps-builder/roles/r"
+echo x >"$W/dev/modules/hardening/x.sh"; echo x >"$W/dev/modules/vps-builder/roles/r/m.yml"; push "#1114 both"; run
+chk "both kinds: both lines, files in the right one" '[ $(grep -c "^NOTE 1114" $W/log) = 2 ] && grep -q "gsu plan" $W/log && grep -q "next fleet deploy" $W/log && ! grep -A2 "gsu plan" $W/log | grep -q "roles/r/m.yml"'
+mk; mkdir -p "$W/dev/modules/vps-builder/roles/r"; echo x >"$W/dev/modules/vps-builder/roles/r/m.yml"; push nosubject; run
+chk "fleet role, no #N: a Needs fleet deploy card" 'grep -q "^CARD Needs fleet deploy" $W/log && ! grep -q "Needs gsu" $W/log'
 unset SWA_CMD WORKERS_CMD
 echo "passed $P, failed $F"; [ $F = 0 ]
