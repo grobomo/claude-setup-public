@@ -164,6 +164,11 @@ Test: two issues with "merge|problem" and different questions: both post. Same q
 
 The manager walks the todo app on a phone-sized view at two times: once a week (Monday 09:00 Chicago, `ux-walk.timer`), and after big UI changes (a deploy where `modules/comms-app/` changed by 300 or more lines since the last walk). Both only file ONE manager card "UX walk due (part of #914)" with `tools/file-ux-walk-card`; none while one is open. Closing the card marks the walk done. Test: `tests/test_file_ux_walk_card.sh`.
 
+## A dialog owns the screen (#972)
+While a form dialog (New issue, Settings) is open, nothing floats over it: the "?" help button is hidden (one CSS rule on `body:has(#newmodal/#setmodal not hidden)`, not per dialog). It sat on the dialog's x at 390 px. The issue sheet keeps "?" (#142). The help menu is opened from the page, so it is never over a dialog.
+
+Test: [test_help_hidden_in_dialog.py](../modules/comms-app/tests/test_help_hidden_in_dialog.py) (CSS as text; mutated to display:block and FAILED); `no_help_over` in [take-screenshots.py](../modules/comms-app/tests/take-screenshots.py) opens New issue and Settings at 390 px and fails if "?" is visible and touches the dialog box.
+
 ## Further reading
 
 - [Nielsen's 10 usability heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/) -- "visibility of system status" is the first one.

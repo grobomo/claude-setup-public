@@ -4191,6 +4191,7 @@ input,textarea,select,#close,#newclose,#setclose{background:var(--card);color:va
 #newbox label{display:block;margin:.4em 0}#newbox label[hidden]{display:none}textarea{width:100%;font-size:1em;box-sizing:border-box}
 .pend{opacity:.6}.c{white-space:pre-wrap;overflow-wrap:anywhere;border-bottom:1px solid var(--line);padding:.5em 0}.claude{background:var(--chat)}/* #216: popup comments = chat bubbles (#137); conv keeps --claude */
 body.conv #modal{background:var(--bg)}#setmodal{z-index:11}/* #211: over the issue header (tie, later in page); #142: ? stays on top (added last) */#newmodal{z-index:11}/* #269: same for the new issue form (help.js adds it before ?) */
+body:has(#newmodal:not([hidden])) #help,body:has(#setmodal:not([hidden])) #help{display:none}/* #972: a form dialog owns the screen: no ? over its x */
 body.conv:has(#modal:not([hidden])) h1{position:fixed;top:0;left:0;right:0;margin:0;z-index:11}
 body.conv #box{inset:var(--hh,2.6em) 0 0 0;border-radius:0;animation:slidein .25s ease-out}
 @keyframes slidein{from{transform:translateX(100%)}to{transform:none}}
