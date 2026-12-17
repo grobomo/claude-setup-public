@@ -2995,8 +2995,23 @@ def newform_close_matrix(browser):
                 page = ctx.new_page()
                 page.on("pageerror", lambda e: errors.append(f"281: {e}"))
                 page.goto(base + "/")
+                def tap(sel, page=page, tag=tag):
+                    # #867: a covered or moving button made page.click
+                    # retry for 30 s and end the whole matrix with an
+                    # unreadable timeout. Short wait, then say WHICH
+                    # case and WHAT sits on top of the button.
+                    try:
+                        page.click(sel, timeout=5000)
+                    except Exception as e:
+                        top = page.evaluate("""(s)=>{var b=document.querySelector(s);
+                          if(!b)return 'missing';var r=b.getBoundingClientRect(),
+                          e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+                          return (e&&(e.id||e.tagName))+' over '+s+' '
+                            +[r.left,r.top,r.right,r.bottom].map(Math.round)}""", sel)
+                        snap_page(page, "24-newform-close-281")
+                        raise RuntimeError(f"#281 tap {sel} failed ({tag}): {top}; {str(e)[:120]}")
                 if way == "plus":
-                    page.click("#new")
+                    tap("#new")
                 else:
                     if way == "issueq":
                         # dispatch: on small screens a sticky bar can
@@ -3004,7 +3019,7 @@ def newform_close_matrix(browser):
                         page.locator("#list li:not(.grp):has-text("
                                      "'needs you')").dispatch_event("click")
                         page.wait_for_selector("#modal", state="visible")
-                    page.click("#help"); page.click("#hfeed")
+                    tap("#help"); tap("#hfeed")
                 page.wait_for_selector("#newmodal", state="visible")
                 page.wait_for_timeout(100)
                 res = page.evaluate("""()=>{var x=document.getElementById('newclose'),
