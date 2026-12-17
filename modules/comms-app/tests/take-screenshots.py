@@ -850,7 +850,11 @@ def shots(page, mode):
                 pass
             return
         VT.update((i["n"], i["title"]) for i in d)
-        r.fulfill(json=[dict(i, status="Verify")
+        # grp too: #4 has an open ask, so the
+        # server sends grp "Needs decision" and
+        # the app groups by grp before status.
+        r.fulfill(json=[dict(i, status="Verify",
+                             grp="")
                         if i["n"] == 4 else i
                         for i in d])
     page.route("**/api/list*", vf1)
@@ -862,7 +866,12 @@ def shots(page, mode):
         with page.expect_response(
                 lambda x: "/api/list" in x.url):
             page.reload()
-        page.wait_for_selector(VB)
+        try:
+            page.wait_for_selector(VB)
+        except Exception:
+            print("#1110 #list groups:", page.eval_on_selector_all(
+                "#list li.grp", "e=>e.map(x=>x.dataset.g)"))
+            raise
         page.wait_for_timeout(500)
         if page.get_attribute(VB, "aria-expanded") != "false":
             fail(f"#1110 {when}: Verify not folded")
