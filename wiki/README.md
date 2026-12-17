@@ -135,6 +135,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0103 Firewall tool: firewalld, one small script](decisions/0103-firewall-tool-firewalld.md)
 - [0105 Major updates: digest, Major level, outage push](decisions/0105-major-updates-digest.md)
 - [0106 Cloud credentials: certificate, short sessions, read-only first](decisions/0106-cloud-credentials-cert-short-sessions.md)
+- [0107 Office watchdog escalation on](decisions/0107-watchdog-escalation-on.md)
 - [0020 sudo window: sudo itself enforces the end time](decisions/0020-sudo-window-notafter-expiry.md) (old name; now "gsu run", see 0030)
 - [0021 gitleaks in CI for secret patterns (proposed)](decisions/0021-gitleaks-in-ci.md)
 - [0022 Secretary replaces per-issue workers](decisions/0022-secretary-replaces-issue-workers.md) -- supersedes 0001
@@ -367,6 +368,7 @@ Plans
 - [Manager duties and running without the manager (#742)](plans/manager-duties.md) -- draft; duty list, target list, cards A-G
 - [UX walker role agent (#1038)](plans/ux-walker.md) -- building (phase 1 built: #1044); walks the app at phone size, rule checks first, Haiku second, max 3 P4 cards per run
 - [ux-walker module README (#1044, #1050)](../modules/claude/role-agents/ux-walker/README.md) -- phase 1: facts.py page facts; phase 8: file-ux-cards.py, seen.json, dedup, labels
+- [Alarms get resolved (#1172)](plans/alarm-resolution.md) -- step 0 done (0107), steps 1-3 planned
 - [P0 all-hands mode (#381)](plans/p0-all-hands.md) -- steps 1-5 built; supersedes Focus (#282)
 
 Research

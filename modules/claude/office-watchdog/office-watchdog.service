@@ -2,10 +2,12 @@
 # Triggered by office-watchdog.timer. Plan: wiki/plans/office-watchdog.md
 # Installed by install-continuous-work.sh into ~/.config/systemd/user/.
 [Unit]
-Description=Office watchdog: check every Claude, log only
+Description=Office watchdog: check every Claude, log and escalate
 
 [Service]
 Type=oneshot
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# #1172, decision 0107: escalation on (dry day done)
+Environment=WATCHDOG_ESCALATE=1
 # flock -n: a run that is still going makes the next one exit at once
 ExecStart=/usr/bin/flock -n %h/.cache/office-watchdog-run.lock /usr/bin/python3 -I %h/claude-setup/modules/claude/office-watchdog/check-office.py
