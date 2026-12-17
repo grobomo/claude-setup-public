@@ -10,8 +10,11 @@
 # no module copy exists. Render each into a temp dir (UNIT_DIR,
 # NO_SYSTEMCTL=1: no config, state or systemctl touched) and compare
 # with the installed unit of the same name. Not installed = fine.
+# The installers bake `command -v gh/python3` into the units, so
+# render with the PATH the health service runs with (#902), not the
+# caller's: a gh shim first on a shell PATH is not drift.
 # Test hooks: HOME (user dir root), DRIFT_MODULES (dir of units),
-# DRIFT_INSTALLERS (dir of the two installers).
+# DRIFT_INSTALLERS (dir of the two installers), DRIFT_RENDER_PATH.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 mods=${DRIFT_MODULES:-$here/../../..}
@@ -21,6 +24,8 @@ udir=${HOME:?}/.config/systemd/user
 root=$(cd "$mods/.." && pwd)
 rootre=$(printf %s "$root" | sed 's/[][\.*^$|]/\\&/g')
 inst=${DRIFT_INSTALLERS:-$mods/claude/sudo-window}
+# Same as Environment=PATH in run-health-checks.service (%h=$HOME).
+rpath=${DRIFT_RENDER_PATH:-$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin}
 bad=0 n=0
 names=$(find "$mods" -type f \( -name '*.service' -o -name '*.timer' \
   -o -name '*.path' -o -name '*.socket' -o -name '*.target' \) \
@@ -46,7 +51,7 @@ trap 'rm -rf "$rt"' EXIT INT TERM
 for i in install-watch-gsu-runs.sh install-sudo-audit-github-record.sh; do
   [ -f "$inst/$i" ] || continue
   mkdir "$rt/$i"
-  if ! UNIT_DIR="$rt/$i" NO_SYSTEMCTL=1 sh "$inst/$i" >/dev/null 2>&1; then
+  if ! PATH=$rpath UNIT_DIR="$rt/$i" NO_SYSTEMCTL=1 sh "$inst/$i" >/dev/null 2>&1; then
     echo "$i: could not render units"; bad=1; continue
   fi
   for f in "$rt/$i"/*; do
