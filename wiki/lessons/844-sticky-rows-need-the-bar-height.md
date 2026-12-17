@@ -1,9 +1,9 @@
 # Lesson: 844: a bar that adds height or shifts the title breaks neighbours
 
 - A fixed bar at the very top needed page padding and moved the title, so the first card slid past 300 px (#956 check) and the ? button, which follows the title row's centre, moved down under the chat panel (CI: `<iframe id="chatframe">` intercepted the click). One cause, two failing checks.
-- First tried: overlay the usage row and raise `--uh` to the bar height. Wrong: the usage row is the pinned row the #446/#175 checks measure, and the bar then covers what #956 clicks. Do not cover a row other checks pin.
-- Working design: stack it. Title, links, usage row, bar (top = `--hh + --lh + --uh`), search row. Keep `--uh` the usage row height; add `--ah` in extra `body.list.hasap ...` rules, so the exact-string tests for the base rules stay unchanged.
-- `apbar()` sets `--ah` whenever the buttons change, so no extra observer is needed.
+- Tried and failed: (1) bar at the top with page padding: first card 344 px, ? covered. (2) stacked bar between usage row and search row: the usage row stays pinned but the search row moves down by the bar height, so #446 (search right under usage), #175 and #956 (357 px) fail.
+- Working design: overlay. The bar sits at `--hh + --lh` over the usage row, nothing else moves, `--uh` is untouched. A fixed bar must not change the layout of the rows other checks pin; it may cover them.
+- Reading the failure array helps: in #446 `sbar.top - usage.bottom` was 54 = the bar height, which named the cause at once.
 - Read the CI error before guessing: "which element intercepts" plus a look at what moves the clicked element (`al()` in help.js) beat two rounds of blind patches.
 - A fixed element has `offsetParent` null: do not use it to ask "is it shown".
 - After a rebase, word-diff against main: a "keep mine" resolution can undo a neighbour's change on the same long CSS line.

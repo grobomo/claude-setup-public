@@ -1479,8 +1479,8 @@ def shots(page, mode):
     page.evaluate("localStorage.removeItem('shide')")
     page.evaluate("scrollTo(0,0)"); page.wait_for_timeout(300)
     # (after #214/#175: the reloads below reset the page height)
-    # #844: waiting deploys float at the top, stacked: title, links,
-    # usage row, bar (top = usage row bottom), search row below it;
+    # #844: waiting deploys float at the top over the usage row (bar
+    # top = links bottom); search row stays right under the usage row;
     # reachable while scrolled, tall bar capped at 30%
     for n in (1, 3):
         runs = [{"name": "deploy %d" % i, "url": "https://example.test/run/%d" % i}
@@ -1493,14 +1493,14 @@ def shots(page, mode):
         page.evaluate("document.body.style.minHeight='3000px';scrollTo(0,800)"); page.wait_for_timeout(300)
         a = page.evaluate("""(() => {var A=document.querySelector('#approve').getBoundingClientRect(),
           bs=[...document.querySelectorAll('#approve button')].map(b=>b.getBoundingClientRect().height),
-          h=document.querySelector('#usage').getBoundingClientRect(),
-          sb=document.querySelector('#sbar').getBoundingClientRect(),
+          lk=document.querySelector('#links').getBoundingClientRect(),
+          sb=document.querySelector('#sbar').getBoundingClientRect(),h0=document.querySelector('#usage').getBoundingClientRect().bottom,
           hp=document.querySelector('#help').getBoundingClientRect(),
           e=document.elementFromPoint(hp.left+hp.width/2,hp.top+hp.height/2);
           return [getComputedStyle(document.querySelector('#approve')).position,
-            Math.abs(A.top - h.bottom) <= 2 && A.bottom < innerHeight,
+            Math.abs(A.top - lk.bottom) <= 2 && A.bottom < innerHeight,
             Math.min(...bs) >= 44, A.height <= innerHeight * .3 + 1,
-            sb.top >= A.bottom - 1, !!e && e.id == 'help']})()""")
+            Math.abs(sb.top - h0) < 1, !!e && e.id == 'help']})()""")
         snap("4f-approve-float-%d" % n)
         if a != ["fixed", True, True, True, True, True]:
             fail("#844 approve bar with %d run(s): %r" % (n, a))
