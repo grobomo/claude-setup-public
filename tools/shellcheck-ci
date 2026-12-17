@@ -1,0 +1,14 @@
+#!/bin/bash
+# Run shellcheck at the project severity: warning (#772, #773, #1155).
+#
+#   tools/shellcheck-ci [SHELLCHECK ARGS...] FILE...
+#
+# Why: local checks (run-local-tests, shellcheck-all-shell-files) use
+# -S warning, CI steps used the default (style), so info findings
+# (SC2086, SC2016) passed locally and failed CI (#1155). Every
+# CI shellcheck step calls this wrapper, so the flag lives in one place.
+# A .shellcheckrc cannot set severity (0.10.0 ignores the key).
+# Env: SHELLCHECK (binary, default shellcheck on PATH).
+# Exit: shellcheck's.
+set -euo pipefail
+exec "${SHELLCHECK:-shellcheck}" -S warning "$@"
