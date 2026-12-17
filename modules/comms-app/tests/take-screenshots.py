@@ -1959,6 +1959,11 @@ def shots(page, mode):
     # through while it waited, else "slow"; one retry with the same cid.
     def timeout_case(pings_ok, want):
         seen = []
+        sent = []  # a working ping flushes the kept failure to the log
+        on_req = lambda r: sent.append(r.post_data) if (
+            r.method == "POST" and "api/client-error" in r.url
+            and "fetch-fail" in (r.post_data or "")) else None
+        page.on("request", on_req)
         page.evaluate("window.NEW_TIMEOUT_MS=1200")
         page.evaluate("""ok=>{window.POK=0;window.PTRY=0;window.__pi=setInterval(
             ()=>{window.PTRY=Date.now();if(ok)window.POK=Date.now()},150)}""", pings_ok)
@@ -1978,7 +1983,9 @@ def shots(page, mode):
             page.unroute("**/api/active")
         if len(seen) != 2 or seen[0] != seen[1]:
             fail("#959 retry did not reuse the id: %r" % seen)
-        if not page.evaluate("JSON.parse(localStorage.getItem('fetchfail')||'[]').length"):
+        page.wait_for_timeout(300)
+        page.remove_listener("request", on_req)
+        if not sent and not page.evaluate("JSON.parse(localStorage.getItem('fetchfail')||'[]').length"):
             fail("#959 the failure was not kept for the log")
         page.evaluate("localStorage.removeItem('fetchfail')")
         page.click("#newclose")
