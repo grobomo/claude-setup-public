@@ -100,6 +100,18 @@ echo x >"$W/dev/modules/claude/sudo-window/watch-gsu-runs.py"
 echo x >"$W/dev/modules/claude/sudo-window/install.sh"
 push gsuw2; run
 chk "watcher + sudo-window/install.sh: card names install.sh only" 'grep -q "^CARD Needs gsu plan" $W/log && grep -q -- "- modules/claude/sudo-window/install.sh" $W/log && ! grep -q -- "- modules/claude/sudo-window/watch-gsu" $W/log'
+# #905: audit-record user files make no card; claude-sudo-window.sh does
+mk; mkdir -p "$W/dev/modules/claude/sudo-window"
+for f in install-sudo-audit-github-record.sh post-sudo-audits-to-github.sh retire-ran-sudo-plans.sh; do
+  echo x >"$W/dev/modules/claude/sudo-window/$f"
+done
+push audit; run
+chk "audit record user files only: no card" '! grep -q "^CARD" $W/log'
+mk; mkdir -p "$W/dev/modules/claude/sudo-window"
+echo x >"$W/dev/modules/claude/sudo-window/install-sudo-audit-github-record.sh"
+echo x >"$W/dev/modules/claude/sudo-window/claude-sudo-window.sh"
+push audit2; run
+chk "audit installer + claude-sudo-window.sh: card names the root one only" 'grep -q "^CARD Needs gsu plan" $W/log && grep -q -- "- modules/claude/sudo-window/claude-sudo-window.sh" $W/log && ! grep -q -- "install-sudo-audit" $W/log'
 # #469: no CARD_CMD/CARD_REPO -> REPO from BOARD_ENV, via gh
 mk; printf 'REPO=o/board\n' >"$W/benv"; mkdir -p "$W/bin"
 printf '#!/bin/bash\necho "GH $*" >>"$W/log"\n' >"$W/bin/gh"; chmod +x "$W/bin/gh"
