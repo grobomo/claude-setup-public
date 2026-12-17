@@ -1,0 +1,52 @@
+#!/usr/bin/python3 -I
+"""report-idle-minutes: empty-queue idle minutes per worker (#996, #976).
+
+Usage: tools/report-idle-minutes [--hours N]
+
+Read-only. For each pair of back-to-back entries in router-history.jsonl,
+a worker in state "no-cards" in the first gets the gap, at most 10 min.
+Prints one line per worker (minutes) and a total, over the last N hours
+(24). Target: 0 (wiki/plans/auto-refill-queue.md).
+Env: ROUTER_HISTORY (STATE_DIR/router-history.jsonl), NOW (epoch, tests).
+Exit 0, 2 usage.
+"""
+import os, sys, time
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(
+    _HERE, "..", "modules", "claude", "daily-reflection"))
+from router_history import empty_queue_idle  # noqa: E402
+
+STATE = os.environ.get("STATE_DIR") or os.path.expanduser(
+    "~/.local/state/claude-setup")
+
+
+def main(argv):
+    hours = 24
+    if argv:
+        try:
+            ok = len(argv) == 2 and argv[0] == "--hours"
+            hours = int(argv[1]) if ok else 0
+        except ValueError:
+            hours = 0
+        if hours <= 0:
+            sys.stderr.write(__doc__)
+            return 2
+    now = int(os.environ.get("NOW") or time.time())
+    p = os.environ.get("ROUTER_HISTORY") or os.path.join(
+        STATE, "router-history.jsonl")
+    try:
+        with open(p, encoding="utf-8") as f:
+            idle = empty_queue_idle(f, now - hours * 3600, now)
+    except OSError:
+        idle = {}
+    print(f"## Empty-queue idle minutes, last {hours} h")
+    print()
+    for w, s in sorted(idle.items()):
+        print(f"{w}: {s // 60} min")
+    print(f"total: {sum(idle.values()) // 60} min")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

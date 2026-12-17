@@ -39,7 +39,7 @@ Limits (env): SCORE_IDLE_MIN 30, SCORE_STARVE_PCT 20, SCORE_PR_HOURS 4,
 import csv, datetime, json, os, re, shlex, sqlite3, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I
-from router_history import worker_states  # noqa: E402
+from router_history import worker_states, empty_queue_idle  # noqa: E402
 
 STATE = os.environ.get("STATE_DIR") or os.path.expanduser(
     "~/.local/state/claude-setup")
@@ -292,6 +292,12 @@ def score(repo, hours, now, runner=subprocess.run, pr_repo=None):
                         + f"; limit {lim}"))
     out.append(starved_line(hist, since, now,
                             env_int("SCORE_STARVE_PCT", 20)))
+    if hist:
+        eq = empty_queue_idle(hist, since, now)
+        per = ", ".join(f"{w} {s // 60}" for w, s in sorted(eq.items())
+                        if s >= 60)
+        out.append(f"- info: empty-queue idle {sum(eq.values()) // 60} min"
+                   + (f" ({per})" if per else "") + "; target 0")
     lim = env_int("SCORE_PR_HOURS", 4)
     cmd = shlex.split(os.environ.get("SCORE_PRS_CMD") or
                       "gh pr list --state open --limit 100 --json "
