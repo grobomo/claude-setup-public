@@ -11,30 +11,38 @@ DECISIONS = ("approve", "deny", "question")
 ID = re.compile(r"[0-9]{1,9}:[0-9]{1,3}:[0-9a-f]{8}")
 
 
-def read_steps(queue_dir, cards):
-    """[{id, n, k, title, cmd}] for the cards, lowest number first.
+def parse_steps(n, text):
+    """[{id, n, k, title, cmd}] for card n from the text of N.steps.
     id = N:K:SHA8 of the command, so an edited step is a new step and
     an old answer never carries over to it. Comment lines, blank lines
-    and non-ASCII lines are left out."""
+    and non-ASCII characters in the title are left out. Shared with
+    `approval-queue steps` so the deck and the queue show the same ids."""
+    lines = text.splitlines()
+    title = ""
+    if lines and lines[0].startswith("# "):
+        title = re.sub(r"[^A-Za-z0-9 ._,:-]", "", lines[0][2:])[:80]
+    out, k = [], 0
+    for x in lines:
+        x = x.strip()
+        if not x or x.startswith("#"):
+            continue
+        k += 1
+        sha = hashlib.sha256(x.encode()).hexdigest()[:8]
+        out.append({"id": f"{n}:{k}:{sha}", "n": n, "k": k,
+                    "title": title or "(no title)", "cmd": x})
+    return out
+
+
+def read_steps(queue_dir, cards):
+    """parse_steps for each card's N.steps in QUEUE_DIR, lowest number
+    first. A missing or non-ASCII file is left out."""
     out = []
     for n in sorted(set(cards)):
         try:
             with open(os.path.join(queue_dir, f"{n}.steps"), encoding="ascii") as f:
-                lines = f.read().splitlines()
+                out += parse_steps(n, f.read())
         except (OSError, UnicodeError):
             continue
-        title = ""
-        if lines and lines[0].startswith("# "):
-            title = re.sub(r"[^A-Za-z0-9 ._,:-]", "", lines[0][2:])[:80]
-        k = 0
-        for x in lines:
-            x = x.strip()
-            if not x or x.startswith("#"):
-                continue
-            k += 1
-            sha = hashlib.sha256(x.encode()).hexdigest()[:8]
-            out.append({"id": f"{n}:{k}:{sha}", "n": n, "k": k,
-                        "title": title or "(no title)", "cmd": x})
     return out
 
 

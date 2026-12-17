@@ -16,6 +16,8 @@
                                        ok cards back to Queued and a PR
                                        retires their N.steps (#760); failed
                                        cards get the failing output
+  approval-queue steps [N ...]         one line per step: ID COMMAND, the same
+                                       ids as the app's swipe deck (#1078)
   approval-queue count [N ...]         how many cards the next plan would hold
   approval-queue queue-ask [--run URL] ONE ask on the "Approval queue" issue for
                                        every Pending-approval card (#495)
@@ -759,6 +761,20 @@ def queue_ask(run_url):
     return 0
 
 
+def list_steps(cards):
+    """Print "ID COMMAND" per step of each gsu card, steps read from REF.
+    The ids come from gsu_review (the app's swipe deck), so both show the
+    same steps (#563 (b)). Display only: `plan` stays the trust gate."""
+    sys.path.insert(0, os.path.join(HERE, "..", "modules", "comms-app"))
+    import gsu_review
+    for n in cards[:MAX_CARDS]:
+        t = from_ref(f"wiki/queue/{n}.steps")
+        if t is None or not t.isascii():
+            die(f"card #{n} has no ASCII wiki/queue/{n}.steps on {REF}")
+        for s in gsu_review.parse_steps(n, t):
+            print(f"{s['id']} {s['cmd']}")
+
+
 def main(a):
     if not a or a[0] in ("-h", "--help"):
         print(__doc__)
@@ -766,6 +782,9 @@ def main(a):
     cmd, rest = a[0], a[1:]
     if cmd == "plan":
         sys.stdout.write(build_plan(*card_numbers(rest)))
+    elif cmd == "steps":
+        cards, explicit = card_numbers(rest)
+        list_steps(cards if explicit else gsu_only(cards, quiet=True))
     elif cmd == "count":
         cards, explicit = card_numbers(rest)
         if not explicit:
