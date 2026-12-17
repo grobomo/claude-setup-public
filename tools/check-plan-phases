@@ -1,0 +1,4 @@
+#!/bin/bash
+# #1075: wrapper; the logic (and the planner's parser) is in
+# check-plan-phases.py. Usage: tools/check-plan-phases [--strict] [ROOT]
+exec python3 -I "$(dirname "$0")/check-plan-phases.py" "$@"
