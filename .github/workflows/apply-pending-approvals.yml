@@ -1,13 +1,14 @@
 # Apply every queued fleet request in one run (#453, plan #450
 # phase 4). Manual start only. The requests are the list in
 # wiki/queue/deploy-requests.json on main (put there by a reviewed
-# PR, never typed into the dispatch form). Step 1 validates them in
-# a job with NO environment, so a bad request fails before any
-# approval is asked. Steps 2 and 3 call the real workflows, whose
-# jobs use the "fleet" environment (required reviewer: the user).
-# How many taps that takes: see wiki/plans/450-pending-approval-queue.md
-# (spike result). "apply" in a request only counts if the dispatch
-# input below is also on; default is a dry run.
+# PR, never typed into the dispatch form). "validate" has NO
+# environment, so a bad request fails before any approval is asked.
+# "apply" is ONE job on the "fleet" environment (required reviewer:
+# the user) that loops over the requests: spike 2 showed a fleet
+# job starting after the tap asks again, so one job = one tap.
+# Logic: modules/vps-builder/apply-approval-requests.py (calls the
+# same scripts as deploy-fleet.yml and sign-log-cert.yml).
+# "apply" in a request only counts if allow_apply is also on.
 name: apply-pending-approvals
 on:
   workflow_dispatch:
@@ -35,31 +36,38 @@ jobs:
           persist-credentials: false
       - id: v
         run: python3 -I modules/vps-builder/validate-approval-requests.py wiki/queue/deploy-requests.json | tee -a "$GITHUB_OUTPUT"
-  deploy:
+  apply:
     needs: validate
-    if: needs.validate.outputs.deploy != '[]'
-    strategy:
-      max-parallel: 1
-      fail-fast: false
-      matrix:
-        req: ${{ fromJSON(needs.validate.outputs.deploy) }}
-    uses: ./.github/workflows/deploy-fleet.yml
-    secrets: inherit
-    with:
-      tags: ${{ matrix.req.tags }}
-      limit: ${{ matrix.req.limit }}
-      apply: ${{ matrix.req.apply && inputs.allow_apply }}
-  sign:
-    needs: [validate, deploy]
-    # Signing runs even if a deploy failed: they are independent.
-    if: ${{ !cancelled() && needs.validate.result == 'success' && needs.validate.outputs.sign != '[]' }}
-    strategy:
-      max-parallel: 1
-      fail-fast: false
-      matrix:
-        req: ${{ fromJSON(needs.validate.outputs.sign) }}
-    uses: ./.github/workflows/sign-log-cert.yml
-    secrets: inherit
-    with:
-      name: ${{ matrix.req.name }}
-      csr_b64: ${{ matrix.req.csr_b64 }}
+    if: github.ref == 'refs/heads/main' && (needs.validate.outputs.deploy != '[]' || needs.validate.outputs.sign != '[]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: fleet
+    container: quay.io/almalinuxorg/almalinux:10
+    # Same group as deploy-fleet.yml: a batch and a direct deploy
+    # never touch the hosts at once (groups are repo-wide).
+    concurrency:
+      group: deploy-fleet
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: dnf -y -q install ansible-core rhel-system-roles openssh-clients openssl >/dev/null
+      - name: Apply each request
+        # Inputs go in as env vars, never into the script text.
+        env:
+          FLEET_INVENTORY: ${{ secrets.FLEET_INVENTORY }}
+          FLEET_KNOWN_HOSTS: ${{ secrets.FLEET_KNOWN_HOSTS }}
+          FLEET_SSH_KEY: ${{ secrets.FLEET_SSH_KEY }}
+          FLEET_CLAUDE_RO_PUB: ${{ secrets.FLEET_CLAUDE_RO_PUB }}
+          FLEET_WORKER_CTL_PUB: ${{ secrets.FLEET_WORKER_CTL_PUB }}
+          FLEET_LOG_CA_CERT: ${{ secrets.FLEET_LOG_CA_CERT }}
+          FLEET_LOG_CA_KEY: ${{ secrets.FLEET_LOG_CA_KEY }}
+          ALLOW_APPLY: ${{ inputs.allow_apply }}
+        run: python3 -I modules/vps-builder/apply-approval-requests.py wiki/queue/deploy-requests.json out
+      - if: ${{ !cancelled() && hashFiles('out/*.crt') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: host-certs
+          path: out/*.crt
+          retention-days: 7

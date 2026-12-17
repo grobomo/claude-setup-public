@@ -17,4 +17,4 @@ Spike 2 (2026-12-15, job-b needs job-a, like the first batch's `max-parallel: 1`
 Docs: https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments
 
 ## Status of the workflow files
-The matrix version is on main since PR 253 (the manager applied it; worker tokens cannot push `.github/workflows`). The one-job version (#453 spike-2 PR) is in that PR's body; until the manager applies it, the test's workflow-shape check prints `skip: one-job apply-pending-approvals.yml not applied yet`.
+The one-job version is on main since #909 (the manager applied the patch from PR 299; worker tokens cannot push `.github/workflows`). It uses the same container image as deploy-fleet.yml. Before that, main still had the matrix version, so run 49933240175 (#831) asked for one tap per deploy job.

@@ -15,15 +15,6 @@ on:
       csr_b64:
         description: "Request from make-log-request.sh (one line)"
         required: true
-  # #453: apply-pending-approvals.yml calls this (same logic, no copy).
-  workflow_call:
-    inputs:
-      name:
-        type: string
-        required: true
-      csr_b64:
-        type: string
-        required: true
 permissions:
   contents: read
 concurrency:
