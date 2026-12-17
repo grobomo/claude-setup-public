@@ -25,10 +25,10 @@ BLIP='HTTP 5[0-9][0-9]|i/o timeout|TLS handshake timeout|connection reset by pee
 step() {
   _n=$1; shift; _t=0
   while :; do
-    out=$(timeout 60 "$@" 2>&1); _e=$?
+    out=$(timeout "${STEP_T:-60}" "$@" 2>&1); _e=$?
     [ $_e -eq 0 ] && return 0
     _w=$(printf '%s\n' "$out" | grep . | tail -n 1 | cut -c1-200)
-    [ $_e -eq 124 ] && _w="timed out after 60 s"
+    [ $_e -eq 124 ] && _w="timed out after ${STEP_T:-60} s"
     [ -n "$_w" ] || _w="exit $_e, no output"
     printf '%s\n%s\n' "$out" "$_w" | grep -qE "$BLIP" || break
     _t=$((_t+1)); [ $_t -ge 2 ] && break
@@ -50,6 +50,15 @@ BOARD=${BOARD-$HERE/../../../tools/board}
 if [ -n "$BOARD" ] && [ "$cok" = 1 ]; then
   step qa-close python3 -I "$BOARD" qa-close; q=$out
   [ -n "$q" ] && [ $rc -eq 0 ] && [ -z "$skipped" ] && log "qa-close: $(printf '%s\n' "$q" | paste -sd ';' -)"
+fi
+# #1076: the 24 h QA status notes (clean cards: note; anything new:
+# one alert). Runs itself at most once an hour (--hourly). Off: QANOTES=
+QANOTES=${QANOTES-$HERE/../../../tools/write-qa-notes}
+if [ -n "$QANOTES" ] && [ "$cok" = 1 ]; then
+  # ~27 due cards x 4 gh calls: more than the usual 60 s cap (#1076);
+  # a oneshot unit has no start timeout (man systemd.service)
+  STEP_T=600 step qa-notes python3 -I "$QANOTES" --hourly; q=$out; STEP_T=60
+  [ -n "$q" ] && [ $rc -eq 0 ] && log "qa-notes: $(printf '%s\n' "$q" | grep -v '^ ' | paste -sd ';' -)"
 fi
 step relay python3 -I "$SEC" relay && case "$out" in "relay: sent 0, failed 0") ;; *) [ $rc -eq 0 ] && log "$out" ;; esac
 # #172: L2 (quarantined Sonnet) triages each new user issue; its

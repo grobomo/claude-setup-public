@@ -57,3 +57,7 @@ Done), remove qa-watch.tsv and the facts line.
 ## Update (#167, 2026-12-11)
 
 The watch is now 48 h (`QA_HOURS`), with a status note every 24 h. Claude no longer closes a due card: `board qa-close` (run by run-secretary.sh after each collect) closes a card still in Verify with the comment "closed due to no response after 48 hours". If the user's comment came last, the card goes to Queued instead. `board move N Done` refuses an open issue unless `--user-asked`. Plan: [verify-before-close.md](verify-before-close.md).
+
+## Update (#1076, 2026-12-17)
+
+The 24 h status notes are now written by `tools/write-qa-notes`, run by run-secretary.sh at most once an hour. For each card due a note it checks, since the last note: comments that are not ours, newer cards whose body says "(from #N)" or "part of #N" (one `gh issue list` call for all cards), and the service the card names (else comms-app.service). All clean: it posts the standard note with `board qa-note` (CST time, what was checked). Anything found: no note, one secretary alert listing the findings (each finding alerted once); the manager looks and writes that note by hand. Tests: tests/test_write_qa_notes.py.
