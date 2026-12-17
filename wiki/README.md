@@ -189,6 +189,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0088: claude6 on VPS2, two workers and a crash-recovery test (#831)](decisions/0088-vps2-two-workers-crash-test.md) -- proposed
 - [0090: swap-in holds a start only with a PSI stall (#945)](decisions/0090-swapin-needs-psi-stall.md) -- proposed
 - [0092: standing work for starved workers (#953)](decisions/0092-standing-work-for-starved-workers.md) -- proposed
+- [0093: red means danger only (#969)](decisions/0093-red-means-danger-only.md) -- accepted
 - [0089: CI pulls base images from quay.io and ECR Public, not Docker Hub (#866)](decisions/0089-ci-images-off-docker-hub.md) -- proposed
 - [0091: Worker PRs merge on green CI (#948)](decisions/0091-merge-on-green-ci.md) -- accepted
 - [0067 App-pages check: browser and page target (#534)](decisions/0067-app-pages-browser-and-target.md)
