@@ -188,5 +188,27 @@ check "N9c board list fails: no add, error shown" \
 rm "$T/log"
 RA=$($R --file "$T/c.json" --days 0 --propose)
 check "N10 below 3: nothing queued" '! grep -q "^add " "$T/log" 2>/dev/null'
+# --- #1059: router / L2 / L4 notices are not the user's answer ---
+{
+  echo "["
+  q 61 2026-12-02T10:00:00Z 'ok|problem'; echo ","
+  a 61 2026-12-02T10:05:00Z '[router] Merged #5'; echo ","
+  q 62 2026-12-02T10:00:00Z 'ok|problem'; echo ","
+  a 62 2026-12-02T10:05:00Z '[L4 foo] note'; echo ","
+  a 62 2026-12-02T10:06:00Z '[L2 x] note'; echo ","
+  q 63 2026-12-02T10:00:00Z 'ok|problem'; echo ","
+  a 63 2026-12-02T10:05:00Z '[router] Merged #5'; echo ","
+  a 63 2026-12-02T10:09:00Z 'ok'; echo ","
+  q 64 2026-12-02T10:00:00Z 'ok|problem'; echo ","
+  a 64 2026-12-02T10:05:00Z '[L4 claude] hi'; echo ","
+  a 64 2026-12-02T10:06:00Z '[note] user text'
+  echo "]"
+} > "$T/t.json"
+RT=$($R --file "$T/t.json" --days 0)
+check "T1 bot notices only = no answer (61, 62)" \
+  '[[ "$RT" == *"no answer yet: 2 "* ]]'
+check "T2 plain user comment after a notice still answers (63, 64)" \
+  '[[ "$RT" == *"my 1st pick: 1 "* && "$RT" == *"typed, no buttons: 1 "* ]]'
+check "T3 notice text never listed as typed" '[[ "$RT" != *"[router]"* && "$RT" != *"[L4 foo]"* ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

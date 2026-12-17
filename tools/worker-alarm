@@ -36,7 +36,9 @@ Usage:
                         times only (no repeat stamp, no log), so
                         thresholds pass when only `show` runs (#707)
   worker-alarm ack WORKER MIN
-                        snooze WORKER's alarms (1-60 min, logged)
+                        snooze WORKER's alarms (1-60 min, logged);
+                        NO CARDS is one alarm for the fleet: ack
+                        "nocards", or every worker it lists (#1064)
                         so an alarm I cannot fix yet cannot loop
                         the Stop hook
 
@@ -258,13 +260,13 @@ def active(now):
     if any(isinstance(v, dict) and v.get("state") == "limits" for v in vs.values()):
         return a  # limits high: no starts on purpose (ALL IDLE still shown)
     other = mins("ALARM_MIN", 15)
+    nocards = []
     for w in workers:
         v = vs.get(w) if isinstance(vs.get(w), dict) else {}
         s = v.get("state")
         cards = " ".join(f"#{n}" for n in v.get("cards", []) if isinstance(n, int))
         if s == "no-cards":
-            a[f"{w}:nocards"] = (mins("ALARM_NOCARDS_MIN", 5),
-                                 f"{w} NO CARDS: no worker-ok card in Queued")
+            nocards.append(w)
         elif s == "start-fails":
             a[f"{w}:startfails"] = (other, f"{w} START FAILS: {cards or 'cards'} "
                                            "did not start; see the wake log")
@@ -273,6 +275,11 @@ def active(now):
             a[f"{w}:blocked"] = (other, f"{w} {tag}: {fix}")
         elif s == "cap":
             a[f"{w}:cap"] = (other, f"{w} PR CAP: its PRs wait for my review")
+    if nocards:
+        # #1064: one fleet condition (every worker-ok card is held), one alarm
+        a["router:nocards"] = (mins("ALARM_NOCARDS_MIN", 5),
+                               "router NO CARDS: no worker-ok card in Queued; "
+                               "free: " + ", ".join(nocards))
     for r in rs:
         if r[0] == "db":
             a["router:db"] = (0, f"router ROUTER DEAD: routes.db unreadable ({r[1][:80]})")
@@ -321,6 +328,11 @@ def due(now, a, st, repeat):
             continue
         if now < acks.get(k.split(":")[0], 0):
             continue
+        if k == "router:nocards":
+            # #1064: snoozed by "ack nocards", or when every free worker is
+            free = line.split("free: ")[-1].split(", ")
+            if now < acks.get(k.split(":")[1], 0) or all(now < acks.get(w, 0) for w in free):
+                continue
         m = (now - e["first"]) // 60
         out.append((k, e, f"{line} ({m} min)" if m else line))
     return out

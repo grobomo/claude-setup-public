@@ -77,8 +77,13 @@ def when(s):
         tzinfo=timezone.utc)
 
 
+# #1059: same tag set as tools/board TAG_RX and tools/secretary
+# SPEAKER_RX: every agent comment, not only [claude], is not the user.
+TAG = re.compile(r"^\[(?:claude|router|L2|L[1-4] [a-z][a-z0-9-]*)\]")
+
+
 def mine(c):
-    return (c.get("body") or "").startswith(("[claude]", "[L4 claude]"))
+    return bool(TAG.match(c.get("body") or ""))
 
 
 def classify(opts, answer):

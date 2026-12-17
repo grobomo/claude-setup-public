@@ -2153,6 +2153,11 @@ def shots(page, mode):
     if rows() != 50:
         fail(f"#283 first page has {rows()} rows, want 50")
     snap("20c-activity-first-page")
+    # #1047: Alerts = newest comments of fixed issues
+    page.goto(base + "/alerts")
+    if page.locator("#alerts li").count() != 50:
+        fail("#1047 /alerts does not list 50 comments")
+    snap("1047-alerts")
     # #1011: plain words, and both tables fit 375 px with no sideways
     # scroll; the address column is hidden on a phone
     page.set_viewport_size({"width": PHONE_W, "height": 700})

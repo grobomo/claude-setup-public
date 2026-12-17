@@ -307,6 +307,25 @@ def snapshot_agent(n):
     return ""
 
 
+def routed_worker(n):
+    """#1046: the worker routes.db holds #n for (any state), or "".
+    Read-only; a missing or unreadable db means no route."""
+    import sqlite3
+    path = os.environ.get("ROUTE_DB") or os.path.expanduser(
+        "~/.local/state/claude-setup/routes.db")
+    if not os.path.exists(path):
+        return ""
+    try:
+        c = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+        try:
+            row = c.execute("SELECT worker FROM routes WHERE card=?", (int(n),)).fetchone()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return ""
+    return str(row[0] or "worker") if row else ""
+
+
 def is_open(repo, n, manager=False):
     """#613: 0 open issue, 1 closed or no such issue, 3 gh failed.
     A task line must name a real open card: no work without one.
@@ -321,7 +340,10 @@ def is_open(repo, n, manager=False):
     #838 (opt-out routing, #830): the label manager (live) or the
     {claude} tag (snapshot) makes it the manager's card: 0, even
     when blocked. A Queued card without them is a worker card (the
-    router hands it to a worker): 4 "worker-ok"."""
+    router hands it to a worker): 4 "worker-ok".
+    #1046: --manager also gives 4 "routed to WORKER" when routes.db has
+    a row for the card, before the manager-label check: a held card the
+    manager took moved to Now, and the router later dropped the route."""
     try:
         r = gh_limit.run([GH, "issue", "view", n, "-R", repo, "--json",
                           "state,labels", "-q",
@@ -333,6 +355,10 @@ def is_open(repo, n, manager=False):
     if r.returncode == 0:
         st, *labels = r.stdout.split() or [""]
         if st == "OPEN":
+            w = routed_worker(n) if manager else ""
+            if w:  # #1046: a route holds it, even when labeled manager
+                print(f"routed to {w}")
+                return 4
             if manager and (MANAGER_LABEL in labels
                             or "{claude}" in snapshot_tags(n)):
                 return 0

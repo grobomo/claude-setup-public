@@ -78,7 +78,7 @@ printf 'local claude2 1\nlocal claude4 1\nvps2 claude5 1\n' >"$R"
 printf 'ROUTE_ENABLED=1\nROUTE_REMOTE=1\nROUTE_ROSTER=%s\n' "$R" >"$EF"
 printf '{"time": %s, "workers": {"claude4": {"state": "no-cards"}, "claude5": {"state": "no-cards"}}}' \
   "$NOW" >"$STATE_DIR/router-heartbeat.json"
-printf '{"seen": {"claude4:nocards": {"first": %s, "shown": 0}}}' \
+printf '{"seen": {"router:nocards": {"first": %s, "shown": 0}}}' \
   $((NOW-200)) >"$STATE_DIR/worker-alarm.json"
 # the manager's repro: state and heartbeat paths in env, no roster
 wd() { OUT=$(env -i HOME="$T/home" PATH=/usr/bin:/bin ALARM_ENV_FILE="$EF" \
@@ -86,9 +86,9 @@ wd() { OUT=$(env -i HOME="$T/home" PATH=/usr/bin:/bin ALARM_ENV_FILE="$EF" \
   python3 -I "$S" show 2>&1); }
 wd
 chk "A8 watchdog env -i: claude4 first-seen kept (#937)" \
-  'grep -q "\"claude4:nocards\": {\"first\": $((T0-200))" "$STATE_DIR/worker-alarm.json"'
+  'grep -q "\"router:nocards\": {\"first\": $((T0-200))" "$STATE_DIR/worker-alarm.json"'
 NOW=$((T0+400)); wd
-chk "A8b 400 s later: claude4 NO CARDS (10 min) (#937)" 'has "claude4 NO CARDS: no worker-ok card in Queued (10 min)"'
+chk "A8b 400 s later: claude4 NO CARDS (10 min) (#937)" 'has "NO CARDS: no worker-ok card in Queued; free: claude4 (10 min)"'
 chk "A8c remote claude5 not alarmed here (check-office) (#937)" '! has claude5'
 OUT=$(env -i HOME="$T/home" PATH=/usr/bin:/bin ALARM_ENV_FILE="$EF" \
   STATE_DIR="$STATE_DIR" ROUTE_WORKERS=claude9 ROUTE_REMOTE=0 \
@@ -137,7 +137,7 @@ chk "N1 first sight: quiet (5 min)" '[ -z "$OUT" ]'
 NOW=$((T0+240)); hb no-cards; run
 chk "N2 4 min: quiet" '[ -z "$OUT" ]'
 NOW=$((T0+300)); hb no-cards; run
-chk "N3 5 min: NO CARDS" 'has "claude2 NO CARDS: no worker-ok card in Queued (5 min)"'
+chk "N3 5 min: NO CARDS" 'has "router NO CARDS: no worker-ok card in Queued; free: claude2 (5 min)"'
 chk "N3b logged" 'grep -q "NO CARDS" "$STATE_DIR/worker-alarm.log"'
 NOW=$((T0+600)); hb no-cards; run
 chk "N4 shown 5 min ago: quiet" '[ -z "$OUT" ]'
@@ -146,7 +146,7 @@ chk "N5 show: still listed" 'has "NO CARDS"'
 run
 chk "N5b show did not set the repeat stamp" '[ -z "$OUT" ]'
 NOW=$((T0+2100)); hb no-cards; run
-chk "N6 30 min later: repeats" 'has "Queued (35 min)"'
+chk "N6 30 min later: repeats" 'has "free: claude2 (35 min)"'
 NOW=$((T0+3800)); hb busy; run
 chk "N7 busy: quiet" '[ -z "$OUT" ]'
 NOW=$((T0+3900)); hb no-cards; run
@@ -200,7 +200,7 @@ two() {
 }
 export ROUTE_WORKERS="claude2 claude3"
 two; run; NOW=$((T0+300)); two; run
-chk "W1 claude3 idle: its line only" 'has "claude3 NO CARDS" && ! has claude2'
+chk "W1 claude3 idle: its line only" 'has "NO CARDS" && has "free: claude3" && ! has claude2'
 sql "INSERT INTO routes VALUES(9,'claude9',$T0,0,'running',NULL,0,0)"
 NOW=$((T0+1200)); two; run; NOW=$((T0+2200)); two; run show
 chk "W2 unknown worker row: ignored" '! has claude9'
@@ -221,6 +221,27 @@ NOW=$((T0+360)); hb no-cards "" 420; run
 chk "K6 ack is per worker: router still alarms" 'has "ROUTER DEAD"'
 NOW=$((T0+601)); hb no-cards; run
 chk "K7 ack expired: alarms again" 'has "NO CARDS"'
+echo "== one alarm for the whole fleet (#1064)"
+reset; export ROUTE_WORKERS="claude2 claude3 claude4"
+three() { printf '{"time": %s, "workers": {"claude2": {"state": "%s"}, "claude3": {"state": "%s"}, "claude4": {"state": "%s"}}}' \
+    "$NOW" "$1" "$2" "$3" >"$STATE_DIR/router-heartbeat.json"; }
+three no-cards no-cards busy; run; NOW=$((T0+300)); three no-cards no-cards busy; run
+chk "F1 two workers: ONE line naming both" '[ "$(grep -c "NO CARDS" <<<"$OUT")" = 1 ] && has "free: claude2, claude3"'
+chk "F1b one first-seen key" '[ "$(grep -o "[a-z0-9]*:nocards" "$STATE_DIR/worker-alarm.json" | sort -u)" = "router:nocards" ]'
+reset; three no-cards busy busy; run; NOW=$((T0+300)); three no-cards busy busy; run
+chk "F2 one worker: same key" 'has "free: claude2 (" && grep -q "router:nocards" "$STATE_DIR/worker-alarm.json"'
+NOW=$((T0+310)); three no-cards no-cards busy; run show
+chk "F2b second worker joins: same streak, 5 min kept" 'has "free: claude2, claude3 (5 min)"'
+reset; three busy busy busy; run; NOW=$((T0+300)); three busy busy busy; run
+chk "F3 none: no key" '[ -z "$OUT" ] && ! grep -q nocards "$STATE_DIR/worker-alarm.json"'
+reset; three no-cards no-cards busy; run show; run ack claude2 10; NOW=$((T0+300)); three no-cards no-cards busy; run
+chk "F4 only one of two acked: still alarms" 'has "NO CARDS"'
+run ack claude3 10; run
+chk "F5 both acked: quiet" '[ -z "$OUT" ]'
+reset; three no-cards no-cards busy; run show; run ack nocards 10; NOW=$((T0+300)); three no-cards no-cards busy; run
+chk "F6 ack nocards: quiet" '[ -z "$OUT" ]'
+export ROUTE_WORKERS="claude2"
+
 echo "== router errors (#365)"
 hbe() { printf '{"time": %s, "workers": {"claude2": {"state": "busy"}}, "errors": ["%s"]}' \
     $((NOW-${2:-0})) "$1" >"$STATE_DIR/router-heartbeat.json"; }
@@ -255,13 +276,13 @@ hb3() {
 rr() { NOW=$T0; hb3; env "$@" ALARM_NOW=$NOW python3 "$S" >/dev/null 2>&1
   NOW=$((T0+400)); hb3; OUT=$(env "$@" ALARM_NOW=$NOW python3 "$S" show 2>&1); }
 reset; rr ROUTE_REMOTE=1 ROUTE_ROSTER="$T/roster"
-chk "R1 roster 2 local + 1 remote: local two alarmed" 'has "claude2 NO CARDS" && has "claude3 NO CARDS"'
+chk "R1 roster 2 local + 1 remote: local two alarmed" 'has "free: claude2, claude3"'
 chk "R2 remote row skipped (check-office covers it)" '! has "claude5"'
 reset; rr ROUTE_ROSTER="$T/roster"
-chk "R3 ROUTE_REMOTE off: ROUTE_WORKERS only" 'has "claude2 NO CARDS" && ! has "claude3" && ! has "claude5"'
+chk "R3 ROUTE_REMOTE off: ROUTE_WORKERS only" 'has "free: claude2 (" && ! has "claude3" && ! has "claude5"'
 printf 'def roster(:\n' >"$T/bad-router"
 reset; rr ROUTER_FILE="$T/bad-router" ROUTE_REMOTE=1 ROUTE_ROSTER="$T/roster"
-chk "R4 import fails: fallback to ROUTE_WORKERS" 'has "claude2 NO CARDS" && ! has "claude3"'
+chk "R4 import fails: fallback to ROUTE_WORKERS" 'has "free: claude2 (" && ! has "claude3"'
 chk "R5 import fails: log line" 'grep -q "roster not read (SyntaxError)" "$STATE_DIR/worker-alarm.log"'
 
 echo "== show alone keeps first-seen times (#707)"

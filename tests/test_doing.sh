@@ -9,7 +9,7 @@ trap 'rm -rf "$T"' EXIT INT TERM
 export STATE_DIR=$T/state CLAUDE_STATUS_NAME=tester
 export CLAUDE_AGENT=claude  # #818: the manager unless a test says
 export CALLS=$T/calls
-printf '#!/bin/sh\necho "$*" >> "$CALLS"\n[ "$1" = ensure ] && echo 77\n[ "$1" = is-open ] && [ "$2" = 404 ] && exit 1\n[ "$1" = is-open ] && [ "$2" = 503 ] && exit 3\n[ "$1 $2 $3" = "is-open 818 --manager" ] && echo worker-ok && exit 4\n[ "$1 $2 $3" = "is-open 703 --manager" ] && echo blocked && exit 4\nexit 0\n' > "$T/board"
+printf '#!/bin/sh\necho "$*" >> "$CALLS"\n[ "$1" = ensure ] && echo 77\n[ "$1" = is-open ] && [ "$2" = 404 ] && exit 1\n[ "$1" = is-open ] && [ "$2" = 503 ] && exit 3\n[ "$1 $2 $3" = "is-open 818 --manager" ] && echo worker-ok && exit 4\n[ "$1 $2 $3" = "is-open 1042 --manager" ] && echo "routed to claude4" && exit 4\n[ "$1 $2 $3" = "is-open 703 --manager" ] && echo blocked && exit 4\nexit 0\n' > "$T/board"
 chmod +x "$T/board"
 export BOARD_CMD=$T/board
 pass=0; fail=0
@@ -59,6 +59,8 @@ run "#703 Looking at it"
 check "20 #818 blocked card (is-open 4 blocked): refused with blocked text" '[ $rc -eq 1 ] && [[ "$out" == *"#703 is blocked; use --take"* ]] && [[ "$out" != *worker-ok* ]] && [ ! -e "$STATE_DIR" ] && ! grep -q sync-now "$CALLS"'
 run --take "#703 Unblocking it"
 check "21 #818 blocked card --take: line set" '[ $rc -eq 0 ] && grep -qx "is-open 703" "$CALLS" && grep -rq "#703 Unblocking" "$STATE_DIR"'
+run "#1042 held card"
+check "22 #1046 routed card: refused, no line" '[ $rc -eq 1 ] && [[ "$out" == *"routed to claude4"* ]] && ! grep -rq "#1042" "$STATE_DIR" 2>/dev/null'
 run ""
 check "7 empty clears" '[ $rc -eq 0 ]'
 echo "$pass passed, $fail failed"

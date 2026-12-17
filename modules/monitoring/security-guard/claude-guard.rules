@@ -1,0 +1,7 @@
+## Security guard (#258 phase 3): who changed a root boundary.
+## The root scan reads hits with `ausearch -k claude-sudoers`.
+-w /etc/sudoers -p wa -k claude-sudoers
+-w /etc/sudoers.d/ -p wa -k claude-sudoers
+-w /usr/local/sbin/ -p wa -k claude-sudoers
+-w /etc/ssh/sshd_config -p wa -k claude-sudoers
+-w /etc/ssh/sshd_config.d/ -p wa -k claude-sudoers

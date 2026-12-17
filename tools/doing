@@ -64,6 +64,7 @@ case $T in "#"[0-9]*)
       3) echo "doing: could not check #$N; going on" >&2 ;;
       4) case $WHY in
            blocked) echo "doing: #$N is blocked; use --take" >&2 ;;
+           routed*) echo "doing: #$N is $WHY (a route holds it); use --take" >&2 ;;
            *) echo "doing: #$N is queued for workers (worker-ok); use --take" >&2 ;;
          esac
          exit 1 ;;

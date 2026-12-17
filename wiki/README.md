@@ -92,6 +92,7 @@ How the setup works today, in five points:
 - [RCA 0026: daily reflection refused (bare code fence)](rca/0026-reflection-refused-bare-fence.md)
 - [RCA 0027: refused auto-review left a PR stuck](rca/0027-refused-review-stuck-pr.md)
 - [RCA 0028: stop-all did not save a remote worker's work](rca/0028-remote-work-not-saved-on-stop.md)
+- [RCA 0029: worker PR open 9.6 h, scorecard limit 4 h (#1063)](rca/0029-worker-pr-open-9h.md)
 - [Projects Claude owns](inventory/projects.md)
 - [Dependencies: trusted components, hashes, vulnerability checks](inventory/dependencies.md)
 - [Installed copies: repo files copied by installers, and how each re-syncs (#893)](inventory/installed-copies.md)
@@ -347,6 +348,7 @@ Plans
 - [Disk under 70% (#719)](plans/disk-under-70.md) -- reviewed; monitor to a worker, root steps need gsu
 - [Role agents with memory (#978)](plans/role-agents.md) -- draft; timer-run roles, wrapper-owned memory, CI role first
 - [UX walker role agent (#1038)](plans/ux-walker.md) -- planned; walks the app at phone size, rule checks first, Haiku second, max 3 P4 cards per run
+- [ux-walker module README (#1050)](../modules/claude/role-agents/ux-walker/README.md) -- phase 8: file-ux-cards.py, seen.json, dedup, labels
 - [P0 all-hands mode (#381)](plans/p0-all-hands.md) -- steps 1-5 built; supersedes Focus (#282)
 
 Research

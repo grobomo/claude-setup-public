@@ -16,6 +16,7 @@ Default transcript: newest *.jsonl in ~/.claude/projects/<project folder>/.
 """
 import argparse
 import glob
+import gzip
 import json
 import os
 import re
@@ -45,6 +46,13 @@ SECRETS = [
 
 def tail_lines(path, max_lines=500, chunk=65536):
     """Last max_lines non-empty lines, reading backwards (no full load)."""
+    if path.endswith(".gz"):  # gzipped by clean-claude-scratch (#1045)
+        try:
+            with gzip.open(path, "rb") as f:
+                rows = [r for r in f.read().split(b"\n") if r.strip()]
+        except (OSError, EOFError):
+            return []
+        return [r.decode("utf-8", "replace") for r in rows[-max_lines:]]
     lines, size = [], os.path.getsize(path)
     with open(path, "rb") as f:
         rest, off = b"", size
@@ -176,6 +184,7 @@ def newest_transcript():
     while True:
         folder = os.path.expanduser("~/.claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", d))
         files += glob.glob(os.path.join(folder, "*.jsonl"))
+        files += glob.glob(os.path.join(folder, "*.jsonl.gz"))
         if d in ("/", ""):
             break
         d = os.path.dirname(d)

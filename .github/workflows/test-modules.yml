@@ -522,6 +522,7 @@ jobs:
       - run: bash modules/monitoring/security-digest/tests/test_security_digest.sh
       - run: bash modules/monitoring/security-digest/tests/test_setup_audit_log_reader_group.sh
       - run: bash modules/monitoring/security-guard/tests/test_check_security_drift.sh
+      - run: bash modules/monitoring/security-guard/tests/test_root_scan.sh
       - run: shellcheck modules/monitoring/security-guard/tests/*.sh
       - run: shellcheck modules/monitoring/token-inventory/*.sh modules/monitoring/token-inventory/tests/*.sh
       - run: bash modules/monitoring/token-inventory/tests/test_check_token_inventory.sh
