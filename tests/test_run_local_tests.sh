@@ -125,7 +125,7 @@ check "T24 .py, no-shebang file, deleted .sh: not checked" '[ $rc = 0 ] && [ ! -
 : > "$SC_LOG"; RUN_LOCAL_TESTS_SHELLCHECK=0 PATH=$T/bin:$PATH LOCAL_TESTS_CONF=$T/conf r a/bad.sh
 check "T25 RUN_LOCAL_TESTS_SHELLCHECK=0: off" '[ $rc = 0 ] && [ ! -s "$SC_LOG" ]'
 sc a/bad.sh a/good.sh a/tool
-check "T26 one call, flags -f gcc -S warning, 2 findings" '[ $rc = 1 ] && [ "$(cat "$SC_LOG")" = "-f gcc -S warning -- a/bad.sh a/good.sh a/tool" ] && [ "$(grep -c "^FAIL shellcheck" "$T/o")" = 2 ]'
+check "T26 one call per file, flags -f gcc -S warning, 2 findings" '[ $rc = 1 ] && [ "$(cat "$SC_LOG")" = "$(printf -- "-f gcc -S warning -- a/bad.sh\n-f gcc -S warning -- a/good.sh\n-f gcc -S warning -- a/tool")" ] && [ "$(grep -c "^FAIL shellcheck" "$T/o")" = 2 ]'
 sc a/note.sh
 check "T27 note-level finding only: ok, exit 0 (#773)" '[ $rc = 0 ] && grep -q "^ok   shellcheck 1 file" "$T/o"'
 # T28: the same with the real shellcheck, if installed (SC2016 is
@@ -171,4 +171,25 @@ check "T39 a passing suite's skip line is shown" '[ $rc = 0 ] && grep -q "^     
 printf 'b/\techo a\0b\n' > "$T/confn"
 LOCAL_TESTS_CONF=$T/confn r b/f
 check "T40 runner error: FAIL line, exit 1, no crash" '[ $rc = 1 ] && grep -q "^FAIL echo" "$T/o" && grep -q "runner error: ValueError" "$T/o" && ! grep -q "crashed\|Unbound" "$T/o"'
+# T41-T44 (#887): per-file time and memory limit. Fakes: one sleeps,
+# one allocates 200 MB (as real shellcheck, it says "out of memory"
+# and exits 251 when the cap stops it).
+mkdir -p "$T/lim"
+printf '#!/bin/bash\nsleep 30\n' > "$T/lim/shellcheck"
+chmod +x "$T/lim/shellcheck"
+printf '#!/bin/sh\ntrue\n' > "$G/a/ok2.sh"
+t0=$SECONDS
+PATH=$T/lim:$PATH RUN_LOCAL_TESTS_SHELLCHECK_TIMEOUT=1 LOCAL_TESTS_CONF=$T/conf r a/good.sh
+check "T41 slow shellcheck: killed, skip line, exit 0, fast" '[ $rc = 0 ] && grep -q "^skip shellcheck a/good.sh: too big for this host" "$T/o" && [ $((SECONDS-t0)) -lt 15 ]'
+cat > "$T/lim/shellcheck" <<'SC'
+#!/bin/bash
+python3 -c 'x = bytearray(200 << 20)' 2>/dev/null || { echo "shellcheck: out of memory"; exit 251; }
+exit 0
+SC
+PATH=$T/lim:$PATH RUN_LOCAL_TESTS_SHELLCHECK_MEM_MB=150 LOCAL_TESTS_CONF=$T/conf r a/good.sh
+check "T42 memory over the cap: skip line, exit 0" '[ $rc = 0 ] && grep -q "^skip shellcheck a/good.sh: too big" "$T/o"'
+PATH=$T/lim:$PATH RUN_LOCAL_TESTS_SHELLCHECK_MEM_MB=0 LOCAL_TESTS_CONF=$T/conf r a/good.sh
+check "T43 MEM_MB=0: no cap, the allocation works" '[ $rc = 0 ] && grep -q "^ok   shellcheck 1 file" "$T/o"'
+sc a/bad.sh a/ok2.sh
+check "T44 finding stays FAIL, other file still checked" '[ $rc = 1 ] && grep -q "^FAIL shellcheck: a/bad.sh:2" "$T/o" && [ "$(wc -l < "$SC_LOG")" = 2 ]'
 echo "passed $pass, failed $fail"; [ "$fail" = 0 ]
