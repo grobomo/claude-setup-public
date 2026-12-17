@@ -24,6 +24,8 @@
 #    still gets its checks and restarts, minus the merge (#466)
 #  7c #961: a merge that touched modules/comms-app/ runs
 #    file-ux-walk-card --deploy-check (UX walk card at >= 300 lines)
+#  7d #1139: run-live-checks LAST NEW: each merged PR's "Live check:"
+#    lines; result on its card. Only warns, never rolls back.
 #  8 any failure: git reset --hard to the old commit, put the old
 #    units back, restart those services again, alarm
 # Alarm = a line in ALARM_FILE (read by the manager's tools) plus
@@ -347,6 +349,11 @@ sync_workers || true
 UXW=${UX_WALK_CMD:-$LIVE/tools/file-ux-walk-card}
 if [ -x "$UXW" ] && echo "$files" | grep -q '^modules/comms-app/'; then
   "$UXW" --deploy-check >>"$LOG" 2>&1 || log "WARN ux-walk check failed"
+fi
+# ---- 7d live checks from the PR bodies (#1139); warn only ----
+LCK=${LIVE_CHECK_CMD:-$LIVE/tools/run-live-checks}
+if [ -x "$LCK" ]; then
+  "$LCK" "$last" "$new" >>"$LOG" 2>&1 || log "WARN live check failed"
 fi
 echo "$new" >"$LAST"
 log "deployed $last -> $new"

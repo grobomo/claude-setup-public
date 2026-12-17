@@ -1,0 +1,64 @@
+#!/bin/bash
+# Offline tests for tools/run-live-checks (#1139). A temp git repo
+# is the live tree; PR body, say and label are fakes that log.
+# S=path overrides the script (mutation checks).
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
+D=$(cd "$(dirname "$0")/.." && pwd)
+S=${S:-"$D/tools/run-live-checks"}
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+P=0; F=0
+chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1))
+  else echo "FAIL  $1"; echo "      log: $(cat "$T/log")"; F=$((F+1)); fi; }
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.org
+export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.org
+L=$T/live; git init -q -b main "$L"; cd "$L" || exit 1
+mkdir tests; echo 'needle' >app.txt
+printf 'exit 0\n' >tests/t_ok.sh; printf 'echo boom; exit 3\n' >tests/t_bad.sh
+git add -A; git commit -qm base; OLD=$(git rev-parse HEAD)
+git commit -q --allow-empty -m "#11 pass card (#101)"
+git commit -q --allow-empty -m "#12 fail card (#102)"
+git commit -q --allow-empty -m "#13 none card (#103)"
+git commit -q --allow-empty -m "#14 evil card (#104)"
+git commit -q --allow-empty -m "no card subject"
+NEW=$(git rev-parse HEAD)
+mkdir "$T/b"
+cat >"$T/b/101" <<'B'
+## Plan
+x
+## Live check:
+- `grep -q needle app.txt`
+- `bash tests/t_ok.sh`
+- test -f app.txt
+
+## How to test
+1. y
+B
+printf 'Live check: bash tests/t_bad.sh\n' >"$T/b/102"
+printf '## Plan\nno checks here\n' >"$T/b/103"
+cat >"$T/b/104" <<'B'
+## Live check
+Live check:
+- rm -rf app.txt
+- grep root /etc/passwd
+- curl -s https://example.org/x
+- bash tests/t_ok.sh; rm app.txt
+- grep -f /etc/passwd app.txt
+B
+printf '#!/bin/bash\ncat "%s/b/$1"\n' "$T" >"$T/body"
+printf '#!/bin/bash\nprintf "SAY %%s :: %%s\\n" "$1" "$2" >>"%s/log"\n' "$T" >"$T/say"
+printf '#!/bin/bash\necho "LABEL $1" >>"%s/log"\n' "$T" >"$T/label"
+chmod +x "$T/body" "$T/say" "$T/label"
+export PR_BODY_CMD=$T/body SAY_CMD=$T/say LABEL_CMD=$T/label
+: >"$T/log"; OUT=$("$S" "$OLD" "$NEW" 2>&1); RC=$?
+chk "pass: one say line, 3 ok, no label" 'grep -q "^SAY #11 :: Live check passed.*#101.*3 check" $T/log && ! grep -q "LABEL 11" $T/log'
+chk "fail: say has output tail and exit" 'grep -q "^SAY #12 :: Live check FAILED" $T/log && grep -q "boom" $T/log && grep -q "exit 3" $T/log'
+chk "fail: card gets manager label" 'grep -q "^LABEL 12$" $T/log'
+chk "no section: skipped, logged, silent on card" '! grep -q "#13" $T/log && echo "$OUT" | grep -q "#103.*no Live check section, skipped"'
+chk "unsafe lines refused, nothing removed" '[ -f app.txt ] && [ $(grep -c "FAIL.*refused" $T/log) = 5 ] && grep -q "^LABEL 14$" $T/log'
+chk "subject without card: ignored" '[ $(grep -c "^live check:" <<<"$OUT") = 4 ]'
+chk "a failure: exit 0 (reports went out)" '[ $RC = 0 ]'
+printf '#!/bin/bash\nsleep 5\n' >tests/t_slow.sh
+printf 'Live check: bash tests/t_slow.sh\n' >"$T/b/101"
+: >"$T/log"; CHECK_TIMEOUT=1 "$S" "$OLD" "$NEW" >/dev/null 2>&1
+chk "timeout: counted as failure" 'grep -q "^SAY #11 :: Live check FAILED" $T/log && grep -q "no result after 1 s" $T/log'
+echo "passed $P, failed $F"; [ $F = 0 ]
