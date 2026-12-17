@@ -29,6 +29,10 @@ While STOP-ALL is set (the stop is on purpose) only one check runs:
   watchdog:stopall     tools/stop-all-claude could not be loaded
 Leaders come from stop-all-claude's own leaders() (env PROC).
 
+  deploy:MSG           a line of STATE_DIR/deploy-alarm.txt (written
+                       by tools/deploy-main) from the last 24 h,
+                       without its time (#1178, read only)
+
 Each key has a streak (consecutive runs seen); level 1 = first
 sighting, 2 = second in a row, 3 = third or more. A key that
 clears logs "fixed" only (no message).
@@ -45,6 +49,10 @@ off = one "would_escalate" log line per action, nothing sent:
                       card (#N in the key), else #262
   relay down (any relay:* key): "alert" instead of "comment":
                       STATE_DIR/ALERT-watchdog (session facts)
+Urgent tier (#1178): a key at streak WATCHDOG_URGENT_RUNS (48,
+4 h at the 5 min timer) or more sends one more "item": add-local
+alert "watchdog urgent: KEY", once per key per local day (it
+counts in tools/secretary urgent()). Close it with secretary done.
 Caps (watchdog-state.json): comment/alert once per key per 6 h;
 3 comments per day (local date) overall. A failed send is logged
 "escalate_failed" and not counted. SECRETARY_CMD (default
@@ -243,6 +251,32 @@ def worker_checks():
             key = "worker:" + re.sub(r"(; free: .*?)?\s*\(\d+ min\)$", "", key)[:120]
             p[key] = ln
     return p
+
+
+DEPLOY_RE = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) (.*\S)\s*$")
+
+
+def deploy_checks(now):
+    """#1178: deploy-main alarm lines of the last 24 h (local time) as
+    deploy:MESSAGE. Read only: deploy-main appends from its own process."""
+    out = {}
+    try:
+        with open(os.path.join(state_dir(), "deploy-alarm.txt"), errors="replace") as f:
+            lines = f.readlines()[-500:]
+    except OSError:
+        return out
+    for ln in lines:
+        m = DEPLOY_RE.match(ln)
+        if not m:
+            continue
+        try:
+            t = int(time.mktime(time.strptime(m.group(1), "%Y-%m-%d %H:%M:%S")))
+        except (ValueError, OverflowError):
+            continue
+        if 0 <= now - t < 86400:
+            msg = re.sub(r"^deploy-main:\s*", "", m.group(2))
+            out["deploy:" + msg[:120]] = "deploy alarm: " + msg
+    return out
 
 
 def tool_module(name):
@@ -479,7 +513,34 @@ def escalate(now, problems, streaks, caps):
             sent[k] = now
             if a == "comment":
                 day["n"] = int(day.get("n", 0)) + 1
-    return {"sent": sent, "day": day}
+    urg = urgent_tier(now, on, problems, streaks, caps, today)
+    return {"sent": sent, "day": day, "urgent": urg}
+
+
+def urgent_tier(now, on, problems, streaks, caps, today):
+    """#1178: one "watchdog urgent: KEY" alert item per key per day once
+    the streak reaches WATCHDOG_URGENT_RUNS. Returns {key: date sent}."""
+    try:
+        limit = int(env("WATCHDOG_URGENT_RUNS", "48"))
+    except ValueError:
+        limit = 48
+    old = caps.get("urgent", {})
+    old = old if isinstance(old, dict) else {}
+    urg = {k: d for k, d in old.items() if k in problems and d == today}  # a cleared key may start over
+    for k in sorted(problems):
+        if streaks[k]["n"] < limit or k in urg:
+            continue
+        if not on:
+            event(now, event="would_escalate", key=k, action="urgent")
+            continue
+        rc, out = send(["add-local", "alert", f"watchdog urgent: {k}"[:200],
+                        f"Office watchdog: {problems[k]} (key {k}, seen {streaks[k]['n']} runs "
+                        "in a row). See wiki/howto/alarm-runbook.md."])
+        event(now, event="escalated" if rc == 0 else "escalate_failed", key=k, action="urgent",
+              **({} if rc == 0 else {"rc": rc, "out": out}))
+        if rc == 0:
+            urg[k] = today
+    return urg
 
 
 def run(now):
@@ -488,7 +549,8 @@ def run(now):
         problems, down = stop_checks(), []
     else:
         rp, down = remote_checks(now)
-        problems = {**manager_checks(now), **worker_checks(), **rp, **relay_checks(now)}
+        problems = {**manager_checks(now), **worker_checks(), **rp, **relay_checks(now),
+                    **deploy_checks(now)}
     sp = os.path.join(sd, "watchdog-state.json")
     st0 = load(sp)
     old = st0.get("streaks", {})
