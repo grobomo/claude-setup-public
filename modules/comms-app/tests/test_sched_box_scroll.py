@@ -42,5 +42,14 @@ check("list scrolls to the newest run after each load",
 check("no auto-scroll after the user scrolled up",
       "if(!SCHUP)ul.scrollTop=ul.scrollHeight" in src
       and "SCHUP=ul.scrollHeight-ul.scrollTop-ul.clientHeight>2" in src)
+# #1187: the rebuild (ul.textContent="") resets scrollTop to 0, so the
+# place must be saved before it and put back after the rows are added.
+sv, clr = body.find("st=ul.scrollTop"), body.find('ul.textContent=""')
+rs = body.find("if(up){ul.scrollTop=st")
+add, end = body.find("ul.appendChild(li)"), body.find("schedend();")
+check("scroll place saved before the list is cleared",
+      -1 < sv < clr and "up=SCHUP" in body[:clr])
+check("scroll place restored after the rows, before schedend()",
+      -1 < add < rs < end)
 print("failed %d" % fails)
 sys.exit(1 if fails else 0)
