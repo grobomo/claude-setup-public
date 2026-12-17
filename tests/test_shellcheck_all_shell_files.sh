@@ -63,5 +63,36 @@ out=$(REPO=$R "$S" --bogus 2>&1); rc=$?
 check "F6 unknown option: exit 2 with usage" \
   '[ $rc -eq 2 ] && [[ "$out" == *--list* ]]'
 
+# F7-F9 (#1048): a fake shellcheck (right version) that goes over the
+# memory cap, one that hangs, and the peak line on a clean run.
+FK=$T/fake
+mkdir -p "$FK"
+cat > "$FK/hog" <<EOF
+#!/bin/bash
+[ "\$1" = --version ] && { echo "version: $pin"; exit 0; }
+python3 -c 'x = bytearray(200 << 20)' 2>/dev/null || { echo "shellcheck: out of memory"; exit 251; }
+exit 0
+EOF
+cat > "$FK/hang" <<EOF
+#!/bin/bash
+[ "\$1" = --version ] && { echo "version: $pin"; exit 0; }
+sleep 30
+EOF
+chmod +x "$FK/hog" "$FK/hang"
+printf '#!/bin/sh\necho a\n' > "$R/a.sh"
+printf 'f() { echo lib; }\n' > "$R/lib.sh"
+out=$(REPO=$R SHELLCHECK="$FK/hog" SHELLCHECK_MAX_MB=100 "$S" 2>&1); rc=$?
+check "F7 over the memory cap: FAIL line per file, exit 1" \
+  '[ $rc -eq 1 ] && [[ "$out" == *"FAIL shellcheck: a.sh over 100 MB"* ]] && [[ "$out" == *"FAIL shellcheck: lib.sh over 100 MB"* ]]'
+out=$(REPO=$R SHELLCHECK="$FK/hog" SHELLCHECK_MAX_MB=0 "$S" 2>&1); rc=$?
+check "F7b MAX_MB=0: no cap, clean" '[ $rc -eq 0 ]'
+t0=$SECONDS
+out=$(REPO=$R SHELLCHECK="$FK/hang" SHELLCHECK_MAX_SECS=1 "$S" 2>&1); rc=$?
+check "F8 hung shellcheck: killed, FAIL over s, exit 1, fast" \
+  '[ $rc -eq 1 ] && [[ "$out" == *"FAIL shellcheck: a.sh over 1 s"* ]] && [ $((SECONDS - t0)) -lt 15 ]'
+out=$(REPO=$R "$S" 2>&1); rc=$?
+check "F9 clean run prints the peak and the cap" \
+  '[ $rc -eq 0 ] && [[ "$out" =~ peak:\ [0-9]+\ MB\ \(.*\),\ cap\ 300\ MB ]]'
+
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

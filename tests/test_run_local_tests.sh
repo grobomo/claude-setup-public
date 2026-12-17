@@ -180,14 +180,14 @@ chmod +x "$T/lim/shellcheck"
 printf '#!/bin/sh\ntrue\n' > "$G/a/ok2.sh"
 t0=$SECONDS
 PATH=$T/lim:$PATH RUN_LOCAL_TESTS_SHELLCHECK_TIMEOUT=1 LOCAL_TESTS_CONF=$T/conf r a/good.sh
-check "T41 slow shellcheck: killed, skip line, exit 0, fast" '[ $rc = 0 ] && grep -q "^skip shellcheck a/good.sh: too big for this host" "$T/o" && [ $((SECONDS-t0)) -lt 15 ]'
+check "T41 slow shellcheck: killed, FAIL over s, exit 1, fast" '[ $rc = 1 ] && grep -q "^FAIL shellcheck: a/good.sh over 1 s" "$T/o" && [ $((SECONDS-t0)) -lt 15 ]'
 cat > "$T/lim/shellcheck" <<'SC'
 #!/bin/bash
 python3 -c 'x = bytearray(200 << 20)' 2>/dev/null || { echo "shellcheck: out of memory"; exit 251; }
 exit 0
 SC
 PATH=$T/lim:$PATH RUN_LOCAL_TESTS_SHELLCHECK_MEM_MB=150 LOCAL_TESTS_CONF=$T/conf r a/good.sh
-check "T42 memory over the cap: skip line, exit 0" '[ $rc = 0 ] && grep -q "^skip shellcheck a/good.sh: too big" "$T/o"'
+check "T42 memory over the cap: FAIL over 150 MB, exit 1" '[ $rc = 1 ] && grep -q "^FAIL shellcheck: a/good.sh over 150 MB" "$T/o"'
 PATH=$T/lim:$PATH RUN_LOCAL_TESTS_SHELLCHECK_MEM_MB=0 LOCAL_TESTS_CONF=$T/conf r a/good.sh
 check "T43 MEM_MB=0: no cap, the allocation works" '[ $rc = 0 ] && grep -q "^ok   shellcheck 1 file" "$T/o"'
 sc a/bad.sh a/ok2.sh

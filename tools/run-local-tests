@@ -32,10 +32,11 @@ a clean run prints "ok   shellcheck N file(s)". Not installed: one
 RUN_LOCAL_TESTS_SHELLCHECK=0 turns it off.
 Limits (#887): each file is linted on its own, with a timeout
 (RUN_LOCAL_TESTS_SHELLCHECK_TIMEOUT, default 120 s) and an address-space
-cap (RUN_LOCAL_TESTS_SHELLCHECK_MEM_MB, default 400; 0 = no limit). A
-file that hits one prints "skip shellcheck FILE: too big for this host
-(CI lints it)", not a FAIL; real findings still FAIL. (One run on a
-1900-line file once grew past 690 MB and filled the host swap.)
+cap (RUN_LOCAL_TESTS_SHELLCHECK_MEM_MB, default 300; 0 = no limit). A
+file that hits one is a FAIL line "shellcheck: FILE over N MB" (or
+"over N s") and exit 1 (#1048): split the file, as one run on a
+1900-line test once grew past 690 MB and filled the host swap. Real
+findings still FAIL as before.
 Hermetic (#776): each suite runs with HOME, XDG_CONFIG_HOME and
 XDG_STATE_HOME pointing into a fresh empty temp dir (deleted after),
 so no test reads ~/.config/claude-setup (CI has none) or writes the
@@ -148,9 +149,9 @@ def run_shellcheck(files):
         return 0
     try:
         tmo = float(os.environ.get("RUN_LOCAL_TESTS_SHELLCHECK_TIMEOUT", "120"))
-        cap = int(float(os.environ.get("RUN_LOCAL_TESTS_SHELLCHECK_MEM_MB", "400")) * 1048576)
+        cap = int(float(os.environ.get("RUN_LOCAL_TESTS_SHELLCHECK_MEM_MB", "300")) * 1048576)
     except ValueError:
-        tmo, cap = 120.0, 400 << 20
+        tmo, cap = 120.0, 300 << 20
     bad = 0
     for f in files:
         bad += shellcheck_one(f, tmo, cap)
@@ -166,7 +167,9 @@ def shellcheck_one(f, tmo, cap):
             import resource
             resource.setrlimit(resource.RLIMIT_AS, (cap, cap))
         os.setsid()
-    skip = f"skip shellcheck {f}: too big for this host (CI lints it)"
+    mb = cap >> 20
+    over_mem = f"FAIL shellcheck: {f} over {mb} MB (split the file, #1048)"
+    over_time = f"FAIL shellcheck: {f} over {int(tmo)} s (split the file, #1048)"
     try:
         p = subprocess.Popen(["shellcheck", "-f", "gcc", "-S", "warning", "--", f], cwd=ROOT,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -179,8 +182,8 @@ def shellcheck_one(f, tmo, cap):
             except OSError:
                 p.kill()
             p.communicate()
-            print(skip, flush=True)
-            return 0
+            print(over_time, flush=True)
+            return 1
         rc = p.returncode
     except Exception as e:
         rc, text = 1, f"runner error: {type(e).__name__}: {e}"
@@ -188,8 +191,8 @@ def shellcheck_one(f, tmo, cap):
         return 0
     found = [l for l in text.splitlines() if re.search(r":\d+:\d+: ", l)]
     if not found and (rc < 0 or re.search(r"out of memory|virtual memory|heap overflow", text)):
-        print(skip, flush=True)
-        return 0
+        print(over_mem, flush=True)
+        return 1
     for l in found or [f"exit {rc}"] + text.splitlines()[-5:]:
         print("FAIL shellcheck: " + l[:200], flush=True)
     return max(len(found), 1)
