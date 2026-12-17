@@ -6,7 +6,5 @@ modules/video-frames/tests/test_extract_video_frames.sh Needs podman and the loc
 modules/browsing/tests/test_forward_browser_log.sh Run by run-local-tests (tools/local-tests.d/forward-browser-log-892.conf), not by a test-modules job; workflow files cannot be edited by workers
 modules/system/maintenance/tests/test_check_copies.sh Run by run-local-tests (tools/local-tests.d/maint-copies-898.conf), not by a test-modules job; workflow files cannot be edited by workers
 modules/monitoring/security-guard/tests/test_approve_anchor.sh Run by run-local-tests (tools/local-tests.d/security-guard-2fa-anchor-1053.conf); workflow files cannot be edited by workers
-modules/hardening/firewall/tests/test_manage_firewall.sh Run by run-local-tests (tools/local-tests.d/firewall-module-1113.conf); workflow files cannot be edited by workers, container job proposed in the PR body
 modules/browsing/tests/test_click_real_container.sh Needs podman and the localhost/claude-browser image; run by run-local-tests (tools/local-tests.d/click-real-container-1118.conf); workflow files cannot be edited by workers
 modules/vps-builder/tests/test_vps_log_cert_presigned.sh Run by run-local-tests (tools/local-tests.d/vps-log-cert-presigned-1112.conf) and by test_vps_log_cert.sh; workflow files cannot be edited by workers
-modules/hardening/firewall/tests/test_manage_firewall_container.sh Run by run-local-tests (tools/local-tests.d/firewall-container-1129.conf), not by a CI job; workflow files cannot be edited by workers, container job proposed in the PR body
