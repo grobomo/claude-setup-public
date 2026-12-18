@@ -63,7 +63,9 @@ good = run({"SCOPE_CMD": m.group(1) if m else "x"})
 check("empty SCOPE_CMD: summary 200, line one", good.startswith("200") and "line one" in good)
 # default (unset) with a PATH that holds no systemd-run (PATH is just
 # the temp dir T, so the result never depends on the host)
-bad = run({"PATH": T})
+# #1289: a saved summary would answer 200, so use an empty state dir
+os.makedirs(T + "/s2", exist_ok=True)
+bad = run({"PATH": T, "STATE_DIR": T + "/s2"})
 check("default SCOPE_CMD without systemd-run: 502 (the bug)",
       bad.startswith("502"))
 print("failed %d" % fails)
