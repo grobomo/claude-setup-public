@@ -48,5 +48,22 @@ SWEEP_MAX_PRS=0 SWEEP_BUDGET=0 run 6
 t "time budget: stops, exit 0" '[ "$(cat "$T/rc6")" = 0 ] && grep -q "reached 0 of 30" "$T/out6"'
 SWEEP_MAX_PRS=0 run 7
 t "no budget hit: no reached line" '! grep -q "sweep: reached" "$T/out7"'
+# a call that hangs on PR 15 (non-draft): the outer timeout kills
+# the run; the next run must start after the last finished PR (14)
+python3 - "$T/list.json" <<'PY'
+import json, sys
+prs = json.load(open(sys.argv[1]))
+prs[14]["isDraft"] = False
+json.dump(prs, open(sys.argv[1], "w"))
+PY
+# route-prs is the first outside call a non-draft PR makes
+printf '#!/bin/sh\nsleep 60\n' >"$T/bin/route-hang"
+chmod +x "$T/bin/route-hang"
+cur() { python3 -I -c "import json,sys;print(json.load(open(sys.argv[1]))[\"cursor\"])" "$T/st/merge-sweep.json"; }
+python3 -I -c 'import json,sys;p=sys.argv[1];d=json.load(open(p));d["cursor"]=10;json.dump(d,open(p,"w"))' "$T/st/merge-sweep.json"
+SWEEP_MAX_PRS=0 ROUTE_PRS_CMD=$T/bin/route-hang timeout 5 "$SW" >"$T/out8" 2>&1
+t "hang on PR 15: cursor 14 saved before the kill" '[ "$(cur)" = 14 ]'
+SWEEP_MAX_PRS=2 run 9  # PR 30 (OK file) first
+t "next run starts at PR 15, not 11" '[ "$(seen 9 | sed -n 2p)" = 15 ]'
 echo "pass $pass fail $fail"
 [ "$fail" = 0 ]

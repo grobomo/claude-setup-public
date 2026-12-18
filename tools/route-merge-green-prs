@@ -961,6 +961,7 @@ class Sweep:
             done += 1
             if rotating:
                 self.seen["cursor"] = int(pr.get("number", 0))
+                self.save()  # a kill mid-run must not lose the cursor
         if done < len(order):
             log(f"sweep: reached {done} of {len(order)} PRs, cursor PR {self.seen.get('cursor', 0)}")
         open_now = {str(p.get("number")) for p in prs}
