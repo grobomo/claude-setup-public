@@ -351,7 +351,9 @@ def is_open(repo, n, manager=False):
     router hands it to a worker): 4 "worker-ok".
     #1046: --manager also gives 4 "routed to WORKER" when routes.db has
     a row for the card, before the manager-label check: a held card the
-    manager took moved to Now, and the router later dropped the route."""
+    manager took moved to Now, and the router later dropped the route.
+    #1292: the live worker-ok label beats the snapshot {claude} tag (a
+    handed-off card), but not the manager label (the explicit claim)."""
     try:
         r = gh_limit.run([GH, "issue", "view", n, "-R", repo, "--json",
                           "state,labels", "-q",
@@ -367,8 +369,15 @@ def is_open(repo, n, manager=False):
             if w:  # #1046: a route holds it, even when labeled manager
                 print(f"routed to {w}")
                 return 4
-            if manager and (MANAGER_LABEL in labels
-                            or "{claude}" in snapshot_tags(n)):
+            if manager and MANAGER_LABEL in labels:
+                return 0
+            if manager and WORKER_LABEL in labels:
+                # #1292: a handed-off card keeps its {claude} tag until
+                # sync-now clears it; the live label wins, or the timer
+                # re-takes it
+                print(WORKER_LABEL)
+                return 4
+            if manager and "{claude}" in snapshot_tags(n):
                 return 0
             if manager and (WORKER_LABEL in labels or snapshot_agent(n)
                             or snapshot_status(n) == QUEUED):
