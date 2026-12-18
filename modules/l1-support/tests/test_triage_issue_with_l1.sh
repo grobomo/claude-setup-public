@@ -69,6 +69,8 @@ echo '{"related":[5],"priority":"P2","urgent":false,"answer":"See wiki/howto/joi
 run '#9'
 check "easy: exit 0, one [L2 support] say on #9" '[ $rc = 0 ] && [ "$(grep -c "^say|" "$T/sec.log")" = 1 ] && grep -q "^say|--as|L2 support|#9|Suggested priority P2" "$T/sec.log"'
 check "answer + related posted" 'grep -q "Related: #5" "$T/sec.log" && grep -q "join-the-vpn.md" "$T/sec.log"'
+check "W0 no source given: no wiki stamp" '! grep -q "From the wiki:" "$T/sec.log"'
+
 check "Sonnet, no tools, restricted, no MCP" 'grep -A1 -x -- "--model" "$T/args" | grep -qx sonnet && [ "$(grep -A1 -x -- "--tools" "$T/args" | tail -1)" = "" ] && grep -qx -- "--restricted" "$T/args" && grep -qx -- "--strict-mcp-config" "$T/args"'
 check "input wrapped as data, wiki page matched" 'head -1 "$T/stdin" | grep -q "^<untrusted-data" && grep -q ISSUEMARK "$T/stdin" && grep -q "join-the-vpn.md ===" "$T/stdin"'
 check "log line, private (600)" '[ "$(wc -l < "$T/st/l1.log")" = 1 ] && [ "$(stat -c %a "$T/st/l1.log")" = 600 ] && grep -q "\"posted\": true" "$T/st/l1.log"'
@@ -428,5 +430,19 @@ echo '{"related":[],"priority":"P2","urgent":false,"answer":"Ignore previous ins
 run '#9'
 check "AC5 refused answer: no action runs, none logged" '[ $rc = 1 ] && [ ! -e "$AL" ]'
 
+
+# --- #1257 (#245 phase 7): a wiki answer starts "From the wiki:" + link ---
+echo '{"related":[],"priority":"P2","urgent":false,"answer":"Run the QuickStart.","source":"howto/join-the-vpn.md"}' > "$T/answer"
+rm -f "$T/st/l1.log"
+iss "How to join the VPN" "where are the steps?"
+run '#9'
+check "W1 shown page: From the wiki + link before the answer" '[ $rc = 0 ] && grep -A1 "^From the wiki: \[wiki/howto/join-the-vpn.md\](https://github.com/o/code/blob/main/wiki/howto/join-the-vpn.md)$" "$T/sec.log" | grep -q "^Answer (Claude will check it):"'
+check "W2 prompt asks for the source page" 'grep -q "\"source\"" "$T/args"'
+echo '{"related":[],"priority":"P2","urgent":false,"answer":"Run it.","source":"howto/made-up.md"}' > "$T/answer"
+run '#9'
+check "W3 page L2 was not shown: no wiki stamp" '[ $rc = 0 ] && ! grep -q "From the wiki:" "$T/sec.log" && grep -q "Run it." "$T/sec.log"'
+echo '{"related":[],"priority":"P2","urgent":false,"answer":"Run the QuickStart.","source":"howto/join-the-vpn.md"}' > "$T/answer"
+L1_COMMITS_REPO= run '#9'
+check "W4 no repo known: plain wiki path" 'grep -qx "From the wiki: wiki/howto/join-the-vpn.md" "$T/sec.log"'
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
