@@ -3,8 +3,9 @@
 # #1287: tools/hand-merge-pr with an approve-pr .ok file for an older
 # head. REAL guard, protected-path checker, carry-pr-ok and git; fake gh.
 # The PR touches a protected path and the .ok is for head H.
-# A head that only merged main into H: merged (the OK carries over).
-# An extra commit on top: refused.
+# #1432: no OK review on GitHub, so every case is refused: the local
+# .ok file is no stand-in for a "Manager: OK" review (decision 0068).
+# The guard alone carries a formal OK across a main merge (#1334).
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
@@ -72,7 +73,7 @@ mkok() { o=$(cat "$T/okhead"); rm -f "$T/rv/"*.ok; printf 'manager-ok #7 %s\n' "
 merged() { grep -q '^pr merge 7' "$T/gh.log"; }
 
 scen; newhead; mkok; hm
-t "OK file on the old head, main merged in: merged" '[ $rc = 0 ] && merged && grep -q "OK carries over" <<<"$out"'
+t "OK file on the old head, main merged in, no OK review: refused" '[ $rc = 1 ] && ! merged && grep -q "touches protected paths" <<<"$out"'
 scen; echo extra >>"$T/w/a.txt"; g add .; g commit -qm extra; newhead; mkok; hm
 t "extra commit after the merge: refused, no merge" '[ $rc = 1 ] && ! merged && grep -q "touches protected paths" <<<"$out"'
 scen; newhead; echo '1111111111111111111111111111111111111111' >"$T/okhead"; mkok; hm

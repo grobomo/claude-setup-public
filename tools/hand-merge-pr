@@ -15,10 +15,9 @@ worker-ok and a worker redid shipped work (PRs 499 and 491). This does:
    leaves it as a note on the card.
 1b. main has no commit the PR head lacks (#1281); else refused, and
    (#1287) this runs gh pr update-branch itself: re-run after the new
-   CI. The OK carries over (step 1c).
-1c. #1287: no OK on this head, but an approve-pr file for an older head
-   that this head only merged main into counts: tools/carry-pr-ok (#1317:
-   same patch, only main-merge commits, no newer send-back) decides.
+   CI. The guard carries a "Manager: OK" review across that update by
+   patch-id (#1334); a local approve-pr .ok file never stands in for
+   the review on a protected PR (#1432, decision 0068).
 2. gh pr merge --squash --delete-branch --match-head-commit HEAD.
 3. tools/accept-merged-decisions N (#765): decision records the PR
    added with "manager accepts on merge" become accepted on main.
@@ -119,26 +118,6 @@ def repo_args():
     return ["-R", r] if r else []
 
 
-def carried_ok(guard, n):
-    """#1287: True if the guard denied only for want of an OK on this
-    head and the manager's approve-pr file for an older head carries to
-    this one: tools/carry-pr-ok (#1317, the one trust check: old head an
-    ancestor, only main-merge commits after it, same patch, no send-back
-    after the OK) writes the new file. Anything unreadable: False."""
-    try:
-        pr = guard.gh(["pr", "view", n, "--json", "headRefOid,url"], None) or {}
-        head = pr["headRefOid"]
-        if not re.fullmatch(r"[0-9a-f]{40}", head):
-            return False
-        rc, out = run(env("CARRY_OK_CMD", os.path.join(HERE, "carry-pr-ok")),
-                      n, head, err=False)
-        if out:
-            print(out)
-        return rc == 0
-    except (guard.Deny, KeyError, AttributeError, TypeError, ValueError):
-        return False
-
-
 def ci_refusal(sweep, gh, n):
     """#1239: None if every check on the head is finished and green
     (the sweep's own tests: SKIPPED/NEUTRAL are green), else the
@@ -194,13 +173,10 @@ def main(argv):
         pr = guard.gh(["pr", "view", n, "--json",
                        "title,body,headRefOid,state"], None) or {}
     except guard.Deny as e:
-        if "touches protected paths" in str(e) and carried_ok(guard, n):
-            print("OK carries over: only main was merged in (#1287)")
-            pr = guard.gh(["pr", "view", n, "--json",
-                           "title,body,headRefOid,state"], None) or {}
-        else:
-            print(f"not merged: {e}", file=sys.stderr)
-            return 1
+        # #1432: no local .ok bypass; the guard carries a formal OK
+        # across update-branch by patch-id (#1334).
+        print(f"not merged: {e}", file=sys.stderr)
+        return 1
     if pr.get("state") != "OPEN":
         print(f"not merged: PR {n} is {pr.get('state')}", file=sys.stderr)
         return 1
