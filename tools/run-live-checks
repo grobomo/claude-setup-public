@@ -4,6 +4,11 @@ commands and report on its card (#1139, plan manager-duties.md
 card C, duty 6).
 
   tools/run-live-checks OLD NEW     # deploy-main step 7d, in LIVE
+  tools/run-live-checks --lint < BODY   # CI: refuse bad lines (#1306)
+
+--lint reads a PR body on stdin, runs allowed() on each Live check
+line, prints every refusal, exits 1 if any (also for a heading with
+no lines). Nothing is run. No section: exit 0. Run it in a checkout.
 
 For each squash commit in OLD..NEW whose subject is
 "#CARD text (#PR)": read PR body, take the lines under a heading or
@@ -251,7 +256,24 @@ def report(card, pr, ok, text, kind="Live check", ok_msg=None):
     return rc
 
 
+def lint(body):
+    """(ok, text): allowed() on each Live check line; nothing runs.
+    HTML comments (the template's hint) are not lines (#1306)."""
+    lines = section(re.sub(r"<!--.*?-->", "", body, flags=re.S))
+    if lines is None:
+        return True, "no Live check section"
+    if not lines:
+        return False, "FAIL Live check section is empty: add lines or delete it"
+    bad = [f"FAIL {ln}: {allowed(ln)[1]}" for ln in lines
+           if allowed(ln)[0] is None]
+    return not bad, "\n".join(bad) or f"{len(lines)} Live check line(s) ok"
+
+
 def main(argv):
+    if argv[1:] == ["--lint"]:
+        ok, text = lint(sys.stdin.read())
+        print(text)
+        return 0 if ok else 1
     if len(argv) != 3:
         print(__doc__, file=sys.stderr)
         return 2
