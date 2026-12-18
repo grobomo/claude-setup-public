@@ -398,6 +398,7 @@ Plans
 - [P0 all-hands mode (#381)](plans/p0-all-hands.md) -- steps 1-5 built; supersedes Focus (#282)
 - [New-customer deploy (#1201)](plans/new-customer-deploy.md) -- reviewed; track 1 customer docs + terms, track 2 assisted console with audit
 - [Live issue desk (#1320)](plans/live-issue-desk.md) -- planned; a Claude answers at once while the user has the issue open
+- [Live desk prompt and quick fixes (#1330)](plans/live-issue-desk.md) -- tools/live-desk-prompt.md and tools/desk-quickfix; phase 5 built
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)
