@@ -62,3 +62,17 @@
 /tests/test_self_merge_pr.sh                          @REPO-OWNER
 /wiki/howto/self-merge-worker-prs.md                  @REPO-OWNER
 /wiki/plans/workers-do-all-work.md                    @REPO-OWNER
+
+# Merge-control tools and their tests (#1466)
+/tools/hand-merge-pr                                  @REPO-OWNER
+/tools/approve-pr                                     @REPO-OWNER
+/tools/carry-pr-ok                                    @REPO-OWNER
+/tools/merge_lock.py                                  @REPO-OWNER
+/tools/build-merge-batch                              @REPO-OWNER
+/tools/deploy-main                                    @REPO-OWNER
+/tests/test_hand_merge_pr.sh                          @REPO-OWNER
+/tests/test_hand_merge_carry.sh                       @REPO-OWNER
+/tests/test_approve_pr.sh                             @REPO-OWNER
+/tests/test_carry_pr_ok.sh                            @REPO-OWNER
+/tests/test_build_merge_batch.sh                      @REPO-OWNER
+/tests/test_deploy_main.sh                            @REPO-OWNER

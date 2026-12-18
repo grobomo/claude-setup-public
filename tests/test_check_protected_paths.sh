@@ -31,6 +31,11 @@ for f in modules/claude/gsu-run/claude-sudo-window.sh \
   CODEOWNERS docs/CODEOWNERS tools/check-protected-paths \
   tests/test_check_protected_paths.sh \
   wiki/plans/workers-do-all-work.md \
+  tools/hand-merge-pr tools/approve-pr tools/carry-pr-ok \
+  tools/merge_lock.py tools/build-merge-batch tools/deploy-main \
+  tests/test_hand_merge_pr.sh tests/test_hand_merge_carry.sh \
+  tests/test_approve_pr.sh tests/test_carry_pr_ok.sh \
+  tests/test_build_merge_batch.sh tests/test_deploy_main.sh \
   ./tools/worker_card.py tools/../tools/route-act; do
   r "$f"
   if [ $rc = 1 ] && grep -q "^protected: " "$T/o"; then
@@ -38,7 +43,7 @@ for f in modules/claude/gsu-run/claude-sudo-window.sh \
 done
 
 # ---- not protected ----
-for f in README.md tools/ship wiki/lessons.md \
+for f in README.md tools/ship tools/board-copy wiki/lessons.md \
   modules/claude/continuous-work/claude-wake.timer \
   modules/claude/claude-user/README.md tools/route \
   wiki/plans/other.md xtools/worker_card.py \
