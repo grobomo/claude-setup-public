@@ -48,7 +48,7 @@ out=$(run v1.0.0-rc1 --max 5)
 [ "$(grep -c 'bug in modules/alpha' "$T/log")" = 1 ] && ok "no module reviewed twice" || no "dup"
 out=$(run v1.0.0-rc1); echo "$out" | grep -q 'reviewed 0 module' && [ "$(grep -c "^add Parked" "$T/log")" = 4 ] && ok "all done: nothing to do" || no "all done: $out"
 # default audit path: wiki/releases/vX.Y.Z-audit.md in the repo (card #1343)
-out=$(DEEP_REVIEW_AUDIT= DEEP_REVIEW_STATE=$T/state2 run v1.0.0-rc1 --max 1)
+out=$(DEEP_REVIEW_AUDIT='' DEEP_REVIEW_STATE=$T/state2 run v1.0.0-rc1 --max 1)
 D1=$R/wiki/releases/v1.0.0-audit.md
 grep -q 'modules/alpha: bug in modules/alpha (card #' "$D1" && echo "$out" | grep -q "audit file: $D1" && ok "default audit file is wiki/releases/vX.Y.Z-audit.md" || no "default path: $out"
 rm -f "$D1"
