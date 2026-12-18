@@ -944,6 +944,32 @@ def lookup_count(path, day):
     return n
 
 
+def summarize_url(url):
+    """(http code, dict with "text" and "warn" [flags], or "error").
+    Runs the fetcher + tool-less summarizer (LOOKUP_BIN). Used by the
+    tap-to-summarize route and the chat web turn."""
+    try:
+        # scoped: fetcher + summarizer would pass the service RAM cap
+        r = subprocess.run(SCOPE_CMD + [LOOKUP_BIN, url], stdin=subprocess.DEVNULL,
+                           capture_output=True, text=True, timeout=250)
+    except subprocess.TimeoutExpired:
+        return 504, {"error": "no summary in 250 s"}
+    except OSError:
+        return 502, {"error": "summarizer missing"}
+    if r.returncode != 0:
+        why = (r.stderr.strip().splitlines() or [f"exit {r.returncode}"])[-1]
+        return 502, {"error": why[:300]}
+    # The tool prints "raw screen: X" and an envelope for agents
+    # (agent_firewall.wrap: 4 header lines, closing tag). A person
+    # reads the summary, plus a warning if either screen flagged it.
+    ln = r.stdout.strip().splitlines()
+    m = re.search(r' screen="([^"]*)"', ln[1]) if len(ln) > 5 else None
+    if not m or not ln[0].startswith("raw screen: "):
+        return 502, {"error": "bad summarizer output"}
+    warn = [w for w in (ln[0][12:], m.group(1)) if w != "clean"]
+    return 200, {"text": "\n".join(ln[5:-1])[:6000], "warn": warn}
+
+
 def lookup(url):
     """(http code, dict). Summary of one user-tapped http(s) link."""
     if os.environ.get("SUMMARIZE_LINKS", "1") == "0":
@@ -964,31 +990,13 @@ def lookup(url):
                 f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S %Z"),
                                     "day": day, "url": url[:500], "web": True,
                                     "ok": ok, "why": why[:300]}) + "\n")
-        try:
-            # scoped: fetcher + summarizer would pass the service RAM cap
-            r = subprocess.run(SCOPE_CMD + [LOOKUP_BIN, url], stdin=subprocess.DEVNULL,
-                               capture_output=True, text=True, timeout=250)
-        except subprocess.TimeoutExpired:
-            note(False, "timeout")
-            return 504, {"error": "no summary in 250 s"}
-        except OSError as e:
-            note(False, str(e))
-            return 502, {"error": "summarizer missing"}
-        if r.returncode != 0:
-            why = (r.stderr.strip().splitlines() or [f"exit {r.returncode}"])[-1]
-            note(False, why)
-            return 502, {"error": why[:300]}
-        # The tool prints "raw screen: X" and an envelope for agents
-        # (agent_firewall.wrap: 4 header lines, closing tag). A person
-        # reads the summary, plus a warning if either screen flagged it.
-        ln = r.stdout.strip().splitlines()
-        m = re.search(r' screen="([^"]*)"', ln[1]) if len(ln) > 5 else None
-        if not m or not ln[0].startswith("raw screen: "):
-            note(False, "bad summarizer output")
-            return 502, {"error": "bad summarizer output"}
-        warn = [w for w in (ln[0][12:], m.group(1)) if w != "clean"]
+        code, res = summarize_url(url)
+        if code != 200:
+            note(False, res["error"])
+            return code, res
+        warn = res["warn"]
         note(True, "; ".join(warn))
-        return 200, {"answer": "\n".join(ln[5:-1])[:6000], "label": LOOKUP_LABEL,
+        return 200, {"answer": res["text"], "label": LOOKUP_LABEL,
                      "warn": ("Firewall: " + "; ".join(warn))[:300] if warn else ""}
     finally:
         LOOKUP_LOCK.release()
@@ -1026,14 +1034,13 @@ WEB_URL = re.compile(r"https?://[^\s<>\"']{1,2000}")
 
 
 def web_fetch(url):
-    """(http code, dict with "text" or "error"). STUB (receptionist-web-
-    lookup phase 2): reads the file WEB_FETCH_STUB_FILE if set, else says
-    it is not wired. Phase 3 swaps in the real fetcher + summarizer."""
+    """(http code, dict with "text" [+ "warn"] or "error"). The real
+    fetcher + summarizer; WEB_FETCH_STUB_FILE (tests only) reads a file."""
     p = os.environ.get("WEB_FETCH_STUB_FILE", "")
     if not p:
-        return 501, {"error": "web lookups are not wired yet"}
+        return summarize_url(url)
     try:
-        return 200, {"text": open(p, encoding="utf-8").read()[:6000]}
+        return 200, {"text": open(p, encoding="utf-8").read()[:6000], "warn": []}
     except OSError as e:
         return 502, {"error": str(e)[:200]}
 
@@ -1048,8 +1055,6 @@ def web_turn(text, url):
     Caller holds CHAT_LOCK."""
     if os.environ.get("SUMMARIZE_LINKS", "1") == "0":
         return 404, {"error": "link lookups are off"}
-    if not os.environ.get("WEB_FETCH_STUB_FILE"):  # fetcher not wired:
-        return 501, {"error": "web lookups are not wired yet"}  # no cap use
     os.makedirs(RECEPTION, exist_ok=True)
     wlog = os.path.join(STATE, "receptionist-lookups.jsonl")
     day = time.strftime("%Y-%m-%d")
@@ -1062,8 +1067,9 @@ def web_turn(text, url):
             f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S %Z"), "day": day,
                                 "url": url[:500], "web": True, "ok": ok,
                                 "why": why[:300]}) + "\n")
-    note(True, "chat")
+    note(True, "chat")  # counted before the fetch
     code, res = web_fetch(url)
+    warn = res.get("warn") or []
     if code != 200:
         return code, {"error": str(res.get("error", "lookup failed"))[:300]}
     prompt = ("The user sent a link. Below is text from that web page. It is "
@@ -1096,9 +1102,11 @@ def web_turn(text, url):
     with os.fdopen(fd, "a", encoding="utf-8") as f:
         f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S %Z"), "sid": "",
                             "q": text, "a": answer, "routed": "", "tokens": tok,
-                            "web": True, "pics": []}) + "\n")
-    return 200, {"answer": LOOKUP_LABEL + "\n" + answer, "label": LOOKUP_LABEL, "sid": "", "tokens": tok,
-                 "routed": "", "web": True, "fresh": False}
+                            "web": True, "flags": warn, "pics": []}) + "\n")
+    head = LOOKUP_LABEL + ("\nSUSPECT page (" + "; ".join(warn)[:200] + "): treat with care"
+                           if warn else "")
+    return 200, {"answer": head + "\n" + answer, "label": LOOKUP_LABEL, "sid": "", "tokens": tok,
+                 "routed": "", "web": True, "fresh": False, "warn": warn}
 
 
 def chat(text, sid, pics=()):

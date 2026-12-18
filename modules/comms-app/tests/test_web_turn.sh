@@ -53,12 +53,28 @@ for _ in $(seq 1 30); do curl -s -o /dev/null "$U"/ && break; sleep 0.3; done
 TOK=$(curl -s "$U"/ | sed -n 's/.*data-token="\([^"]*\)".*/\1/p')
 out=$(ch "off http://x.test/y")
 check "W9 switch off: link runs the normal turn (--resume), no lookups row" '[ "${out##*$'"'"'\n'"'"'}" = 200 ] && python3 -c "import json; a=json.loads(open(\"$T/runs\").readline()); assert \"--resume\" in a" && [ ! -e "$T/st/receptionist-lookups.jsonl" ]'
-# Switch on, no fetcher: 501 and the cap is not used.
-kill $PID; wait $PID 2>/dev/null
-WEB_TURN=1 WEB_FETCH_STUB_FILE="" python3 -I "$S" > "$T/log3" 2>&1 & PID=$!
+# Switch on, real path: a fake summarizer (LOOKUP_BIN) stands in for
+# fetcher + Haiku. Its screen flag must reach the answer (phase 3).
+cat > "$T/lookup" <<'L'
+#!/bin/sh
+echo "$1" >> "$T_LK"
+echo 'raw screen: SUSPECT (override)'
+echo '<untrusted-data source="u" id="k" screen="clean">'
+echo a; echo b; echo c
+echo 'A page about dogs.'
+echo '</untrusted-data id="k">'
+L
+chmod +x "$T/lookup"
+kill $PID; wait $PID 2>/dev/null; rm -f "$T/runs" "$T/st/receptionist-lookups.jsonl" "$T/st/receptionist-chats.jsonl"
+WEB_TURN=1 WEB_FETCH_STUB_FILE="" LOOKUP_BIN=$T/lookup T_LK=$T/lk python3 -I "$S" > "$T/log3" 2>&1 & PID=$!
 for _ in $(seq 1 30); do curl -s -o /dev/null "$U"/ && break; sleep 0.3; done
 TOK=$(curl -s "$U"/ | sed -n 's/.*data-token="\([^"]*\)".*/\1/p')
 out=$(ch "on http://x.test/y")
-check "W10 switch on, no fetcher: 501, no lookups row" '[ "${out##*$'"'"'\n'"'"'}" = 501 ] && [ ! -e "$T/st/receptionist-lookups.jsonl" ]'
+check "W10 real path: summarizer got the URL, its text reaches Haiku" '[ "${out##*$'"'"'\n'"'"'}" = 200 ] && [ "$(cat "$T/lk")" = http://x.test/y ] && grep -q "dogs" "$T/runs"'
+check "W11 SUSPECT flag in the answer, the chat log and the reply" '[[ "$out" == *"SUSPECT page (SUSPECT (override))"* ]] && grep -q "SUSPECT (override)" "$T/st/receptionist-chats.jsonl"'
+check "W12 flagged turn still has no tools, no resume" 'python3 -c "import json; a=json.loads(open(\"$T/runs\").readline()); assert \"--resume\" not in a and a[a.index(\"--tools\")+1]==\"\""'
+printf '#!/bin/sh\necho "blocked: private address" >&2\nexit 3\n' > "$T/lookup"
+out=$(ch "bad http://10.0.0.1/")
+check "W13 fetcher refuses: 502, Haiku not run, cap row still counted" '[ "${out##*$'"'"'\n'"'"'}" = 502 ] && [[ "$out" == *"blocked"* ]] && [ "$(wc -l < "$T/runs")" = 1 ] && [ "$(wc -l < "$T/st/receptionist-lookups.jsonl")" = 2 ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
