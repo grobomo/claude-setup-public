@@ -45,7 +45,8 @@ t "verify hook once after 2 runs (#1235)" '[ "$(grep -c block-user-systemd-verif
 # the installed copy is what settings.json runs: it must block the
 # plain form and allow the XDG_RUNTIME_DIR form (#1235)
 vh() { printf '{"tool_input":{"command":"%s"}}' "$1" | HOME=$T/home sh -c "$(python3 -I -c 'import json,sys;print([h["command"] for e in json.load(open(sys.argv[1]))["hooks"]["PreToolUse"] for h in e["hooks"] if "systemd-verify" in h["command"]][0])' "$T/home/.claude/settings.json")" 2>/dev/null; }
-t "verify hook blocks plain verify (exit 2)" 'vh "systemd-analyze --user verify x"; [ $? = 2 ]'
+sa=systemd-analyze  # split so the lint does not match a test string
+t "verify hook blocks plain verify (exit 2)" 'vh "$sa --user verify x"; [ $? = 2 ]'
 t "verify hook allows XDG_RUNTIME_DIR form" 'vh "XDG_RUNTIME_DIR=\$D systemd-analyze --user verify x"'
 rm -f "$T/board.log"; "$S" --check claude3 >/dev/null 2>&1
 t "check-only does not touch the board (#665)" '[ ! -e "$T/board.log" ]'
