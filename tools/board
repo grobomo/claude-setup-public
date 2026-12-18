@@ -747,6 +747,24 @@ class Board:
         self.unready_from(title)
         return n
 
+    def open_pr_for(self, p):
+        """#1234: number of an open PR (in PR_REPO, else PUBLIC_REPO, else
+        the board repo) whose title starts "#P " or says "(part of #P)";
+        "" if none. A parent being reworked keeps worker-ok so a worker
+        can take the send-back. Failure: "" (old behaviour)."""
+        repo = os.environ.get("PR_REPO") or os.environ.get("PUBLIC_REPO") \
+            or self.c.get("PUBLIC_REPO") or self.c["REPO"]
+        try:
+            prs = gh("pr", "list", "-R", repo, "--state", "open", "--limit", "100",
+                     "--json", "number,title", parse=True)
+        except SystemExit:
+            return ""
+        pat = re.compile(rf"^#{p}(?!\d)|\(part of #{p}\)")
+        for pr in prs:
+            if pat.search(pr.get("title", "")):
+                return str(pr["number"])
+        return ""
+
     def unready_from(self, title):
         """#1208: a card titled "(from #N)" is the sub-card of #N and owns
         the work: take worker-ok off #N so the router does not also give
@@ -760,6 +778,10 @@ class Board:
             have = gh("issue", "view", p, "-R", self.c["REPO"], "--json",
                       "labels", "-q", ".labels[].name").split()
             if WORKER_LABEL not in have:
+                return
+            pr = self.open_pr_for(p)
+            if pr:
+                print(f"parent #{p} kept: open PR {pr}")
                 return
             gh("issue", "edit", p, "-R", self.c["REPO"], "--remove-label", WORKER_LABEL)
             print(f"parent #{p}: worker-ok removed (sub-card owns the work)")
@@ -776,6 +798,10 @@ class Board:
                 have = gh("issue", "view", p, "-R", self.c["REPO"], "--json",
                           "labels", "-q", ".labels[].name").split()
                 if WORKER_LABEL not in have:
+                    continue
+                pr = self.open_pr_for(p)
+                if pr:
+                    print(f"parent #{p} kept: open PR {pr}")
                     continue
                 gh("issue", "edit", p, "-R", self.c["REPO"], "--remove-label", WORKER_LABEL)
                 secretary_say(p, f"worker-ok removed: #{n} was split off this card "
