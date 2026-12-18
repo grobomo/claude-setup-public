@@ -13,6 +13,15 @@ C="$D/tools/carry-pr-ok"
 export REVIEW_DIR=$T/rv CARRY_GIT_DIR=$T/w
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid
 export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+# fake gh: `pr view N --json comments` prints the JSON in $T/comments
+# (unset: no comments); "unreadable" in it makes gh fail
+mkdir -p "$T/bin"
+cat >"$T/bin/gh" <<EOF
+#!/bin/bash
+[ "\$(cat "$T/comments" 2>/dev/null)" = unreadable ] && exit 1
+cat "$T/comments" 2>/dev/null || echo '{"comments":[]}'
+EOF
+chmod +x "$T/bin/gh"; export GH=$T/bin/gh
 g() { git -C "$T/w" "$@" >/dev/null 2>&1; }
 # fresh repo: main has a.txt and m.txt, branch pr has its own p.txt
 setup() {
@@ -78,6 +87,16 @@ chmod 666 "$T/rv/pr-7-${OLD:0:12}.ok"
 if ! "$C" 7 "$HEAD" >/dev/null && ! carried; then ok "world-writable old file: no carry"; else no "world-writable old file"; fi
 chmod 600 "$T/rv/pr-7-${OLD:0:12}.ok"; printf 'manager-ok #8 %s\n' "$OLD" >"$T/rv/pr-7-${OLD:0:12}.ok"
 if ! "$C" 7 "$HEAD" >/dev/null && ! carried; then ok "file for another PR: no carry"; else no "file for another PR"; fi
+# (d) a send-back newer than the old .ok -> no carry; older one -> carries
+setup; main_moves m.txt; g merge --no-edit main; publish
+printf '{"comments":[{"body":"x <!-- manager: changes -->","createdAt":"2999-01-01T00:00:00Z"}]}' >"$T/comments"
+out=$("$C" 7 "$HEAD"); rc=$?
+if [ $rc = 1 ] && ! carried && [[ $out == *"send-back is newer"* ]]; then ok "newer send-back: no carry"; else no "newer send-back ($rc $out)"; fi
+printf '{"comments":[{"body":"x <!-- manager: changes -->","createdAt":"2000-01-01T00:00:00Z"}]}' >"$T/comments"
+if "$C" 7 "$HEAD" >/dev/null && carried; then ok "older send-back: carries"; else no "older send-back carries"; fi
+rm -f "$T/rv/pr-7-${HEAD:0:12}.ok"; echo unreadable >"$T/comments"
+if ! "$C" 7 "$HEAD" >/dev/null && ! carried; then ok "comments unreadable: no carry"; else no "comments unreadable"; fi
+rm -f "$T/comments"
 # no old file at all, and usage
 rm -f "$T/rv/"*.ok
 if ! "$C" 7 "$HEAD" >/dev/null; then ok "no old file: rc 1"; else no "no old file"; fi
