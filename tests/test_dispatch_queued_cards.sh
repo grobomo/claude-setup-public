@@ -155,5 +155,26 @@ sed -i 's/"labels":\["worker-ok"\]},\(\s*\)$/"labels":[]},/;s/"number":5,\([^}]*
 run
 check "A12 live worker-ok/blocked beat stale copy (#842)" '[ "$(sent)" = "dispatch #10 " ]'
 cp "$T/issues.keep" "$T/issues.json"; cp "$T/cards.keep" "$T/cards.json"
+# #1284: 40 open Queued cards (#101-#140), newest first; a "no" is not
+# asked again until the card changes (marks, same as Q3-Q7).
+rm -rf "$T/st/dispatch" "$T"/rc.* "$T/disp.log"
+python3 -I -c '
+import json
+c=[{"number":n,"status":"Queued","prio":3,"pin":False,"state":"OPEN","labels":[]} for n in range(101,141)]
+i=[{"number":n,"title":"T%d"%n,"body":"b","labels":[]} for n in range(101,141)]
+json.dump(c,open("'"$T"'/cards.json","w")); json.dump(i,open("'"$T"'/issues.json","w"))'
+run
+check "N1 40 cards: newest two first" '[ "$(sent)" = "dispatch #140 dispatch #139 " ]'
+run
+check "N2 'no' cards not re-asked: next two newest" '[ "$(sent)" = "dispatch #138 dispatch #137 " ]'
+for _ in $(seq 18); do run; done
+run
+check "N3 after 40 asks, all marked: nothing sent" '[ ! -e "$T/disp.log" ]'
+sed -i 's/"title": "T140", "body": "b"/"title": "T140", "body": "changed"/' "$T/issues.json"; run
+check "N4 only the changed card is asked again" '[ "$(sent)" = "dispatch #140 " ]'
+# a P1 card still goes before newer P3 cards
+rm -rf "$T/st/dispatch"
+sed -i 's/"number": 120, "status": "Queued", "prio": 3/"number": 120, "status": "Queued", "prio": 1/' "$T/cards.json"; run
+check "N5 priority still first, then newest" '[ "$(sent)" = "dispatch #120 dispatch #140 " ]'
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

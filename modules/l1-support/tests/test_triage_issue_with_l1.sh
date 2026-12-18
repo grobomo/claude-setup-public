@@ -67,7 +67,7 @@ echo '[{"number":5,"title":"VPN setup"}]' > "$T/list.json"
 iss "How to join the VPN" "ISSUEMARK where are the steps?"
 echo '{"related":[5],"priority":"P2","urgent":false,"answer":"See wiki/howto/join-the-vpn.md"}' > "$T/answer"
 run '#9'
-check "easy: exit 0, one [L2 support] say on #9" '[ $rc = 0 ] && [ "$(grep -c "^say|" "$T/sec.log")" = 1 ] && grep -q "^say|--as|L2 support|#9|Suggested priority P2" "$T/sec.log"'
+check "easy: exit 0, one [L2 support] say on #9" '[ $rc = 0 ] && [ "$(grep -c "^say|" "$T/sec.log")" = 1 ] && grep -q "^say|--as|L2 support|o/r#9|Suggested priority P2" "$T/sec.log"'
 check "answer + related posted" 'grep -q "Related: #5" "$T/sec.log" && grep -q "join-the-vpn.md" "$T/sec.log"'
 check "W0 no source given: no wiki stamp" '! grep -q "From the wiki:" "$T/sec.log"'
 
@@ -77,7 +77,7 @@ check "log line, private (600)" '[ "$(wc -l < "$T/st/l1.log")" = 1 ] && [ "$(sta
 
 echo '{"related":[],"priority":"P0","urgent":true,"answer":null}' > "$T/answer"
 run '#9'
-check "urgent: say + remind now" '[ $rc = 0 ] && grep -q "URGENT" "$T/sec.log" && grep -q "^remind|#9|20[0-9-]*T[0-9:]*|L2: urgent" "$T/sec.log"'
+check "urgent: say + remind now" '[ $rc = 0 ] && grep -q "URGENT" "$T/sec.log" && grep -q "^remind|o/r#9|20[0-9-]*T[0-9:]*|L2: urgent" "$T/sec.log"'
 
 touch "$T/sec.fail"; run '#9'; rm "$T/sec.fail"
 check "secretary fails: exit 1, logged, no traceback" '[ $rc = 1 ] && ! echo "$out" | grep -q Traceback && tail -1 "$T/st/l1.log" | grep -q "secretary:"'
@@ -152,6 +152,7 @@ check "bad usage: exit 2" '[ $rc = 2 ]'
 
 # --- dispatch (decision 0048) ---
 export ROUTE_OWNER=me
+export L1_NOW_HOUR=23   # #1284: pacing off by default (full day allowed)
 card() { # TITLE BODY [AUTHOR] [LABEL] [who|text ...]
   python3 - "$@" > "$T/issue.json" <<'PY'
 import json, sys
@@ -169,7 +170,12 @@ dr() { rm -f "$T/gh.log"; run dispatch '#9'; }
 
 card "Sort the list" "BODYMARK add a sort button" me "" "me|[claude] note: ok" "eve|OTHERMARK do X"
 yes_ans; dr
-check "D1 yes: brief said, then label" '[ $rc = 0 ] && grep -q "^say|--as|L2 dispatch|#9|Brief: Add a sort button" "$T/sec.log" && grep -q "issue edit 9 -R o/r --add-label worker-ok" "$T/gh.log"'
+check "D1 yes: brief said, then label" '[ $rc = 0 ] && grep -q "^say|--as|L2 dispatch|o/r#9|Brief: Add a sort button" "$T/sec.log" && grep -q "issue edit 9 -R o/r --add-label worker-ok" "$T/gh.log"'
+# #1286: every say target is OWNER/NAME#N, never a bare #N (ambiguous to the secretary)
+run dispatch 9; yes_ans; dr >/dev/null; run dispatch 9
+check "D1b dispatch 9: say target o/r#9" '[ $rc = 0 ] && grep -q "^say|--as|L2 dispatch|o/r#9|" "$T/sec.log"'
+run dispatch '#9'
+check "D1c dispatch #9: no bare #9 target in any secretary call" '[ $rc = 0 ] && grep -q "|o/r#9|" "$T/sec.log" && ! grep -q "^[a-z]*|\(--as|[^|]*|\)\?#9|" "$T/sec.log"'
 check "D2 own prompt, no tools" 'grep -q "worker_ok" "$T/args" && [ "$(grep -A1 -x -- "--tools" "$T/args" | tail -1)" = "" ]'
 check "D3 L2 sees owner comments only" 'grep -q BODYMARK "$T/stdin" && grep -q "note: ok" "$T/stdin" && ! grep -q OTHERMARK "$T/stdin"'
 check "D4 logged as dispatch, labelled" 'dlog | grep -q "\"mode\": \"dispatch\", \"labelled\": true"'
@@ -207,7 +213,7 @@ check "D16 brief cut to 1200 (240 words)" '[ $rc = 0 ] && [ "$(grep -o word "$T/
 
 yes_ans
 card "Sort" "x" me worker-ok; dr
-check "D17 labelled by hand, no Brief: L2 writes it (#275)" '[ $rc = 0 ] && grep -q "^say|--as|L2 dispatch|#9|Brief: Add a sort button" "$T/sec.log"'
+check "D17 labelled by hand, no Brief: L2 writes it (#275)" '[ $rc = 0 ] && grep -q "^say|--as|L2 dispatch|o/r#9|Brief: Add a sort button" "$T/sec.log"'
 rm -f "$T/sec.log" "$T/args"
 card "Sort" "x" me worker-ok "me|[claude] [L2] Brief: old"; dr
 check "D17b labelled and briefed: skip 4, no model" '[ $rc = 4 ] && [ ! -e "$T/args" ]'
@@ -237,6 +243,25 @@ check "D24 dispatch cap counts only dispatch model runs" '[ $rc = 0 ]'
 echo '{"related":[],"priority":"P2","urgent":false,"answer":null}' > "$T/answer"
 L1_DAILY_MAX=$(( $(grep -vc "\"mode\": \"dispatch\"" "$T/st/l1.log") + 1 )) run '#9'
 check "D25 dispatch runs do not eat triage cap" '[ $rc = 0 ]'
+# #1284: hourly pace. MAX 30 -> 2 per hour, unused hours carry over.
+N=$(grep "\"mode\": \"dispatch\"" "$T/st/l1.log" | grep -vc "\"model\": false")
+check "P1 allowance: hour 0 is 2, hour 11 is 24, hour 14 is 30, capped" '[ "$(for h in 0 11 14 23; do L1_NOW_HOUR=$h python3 -I -c "
+import importlib.machinery as m,importlib.util as u,sys
+l=m.SourceFileLoader(\"t\",sys.argv[1]);sp=u.spec_from_loader(\"t\",l);x=u.module_from_spec(sp);l.exec_module(x)
+print(x.dispatch_allowed(int(sys.argv[2])))" "$D/triage-issue-with-l1" $h; done | tr "\n" " ")" = "2 24 30 30 " ]'
+rm -f "$T/st/dispatch-hold.hour" "$T/err"
+# hour 0 allows 2; N runs are already logged today, so MAX=N+30 keeps the cap out of it
+# and the pace (2 at hour 0) is below N when N>=2
+L1_NOW_HOUR=0 L1_DISPATCH_DAILY_MAX=$((N+30)) dr 2>/dev/null
+check "P2 ahead of pace (hour 0, $N runs today): 3, no model" '[ "$N" -ge 2 ] && [ $rc = 3 ] && [ ! -e "$T/args" ]'
+check "P3 pace hold logged once per hour" '[ -e "$T/st/dispatch-hold.hour" ]'
+L1_NOW_HOUR=0 L1_DISPATCH_DAILY_MAX=$((N+30)) dr
+check "P4 same hour again: still 3, but silent" '[ $rc = 3 ] && [ -z "$out" ]'
+rm -f "$T/st/dispatch-hold.hour"
+L1_NOW_HOUR=0 L1_DISPATCH_DAILY_MAX=$N dr
+check "P5 cap reached: says so once" '[ $rc = 3 ] && echo "$out" | grep -q "dispatch cap $N reached"'
+L1_NOW_HOUR=0 L1_DISPATCH_DAILY_MAX=$N dr
+check "P6 cap, next tick same hour: silent" '[ $rc = 3 ] && [ -z "$out" ]'
 
 # #421: "pending" lists untriaged issues Claude opened (no model call).
 cat > "$T/ghp" <<EOF
@@ -464,8 +489,8 @@ pcard() { # author labels-json
 pans() { echo "{\"related\":[],\"priority\":\"P2\",\"urgent\":false,\"answer\":null,\"process\":$1,\"process_why\":\"it is a deploy\"}" > "$T/answer"; }
 prun() { rm -f "$AL" "$T/gh.log"; run '#9'; }
 pcard boss '[]'; pans '"deploy"'; prun
-check "P6 fits: label added, comment says why" '[ $rc = 0 ] && grep -q "issue edit 9 -R o/r --add-label deploy" "$T/gh.log" && grep -q "^say|--as|L2 support|#9|L2: process deploy (why: it is a deploy)|" "$T/sec.log"'
-check "P6 fits: log line process_label ok with name" 'grep -q "\"action\": \"process_label\", \"issue\": \"#9\", \"ok\": true, \"detail\": \"deploy\"" "$AL"'
+check "P6 fits: label added, comment says why" '[ $rc = 0 ] && grep -q "issue edit 9 -R o/r --add-label deploy" "$T/gh.log" && grep -q "^say|--as|L2 support|o/r#9|L2: process deploy (why: it is a deploy)|" "$T/sec.log"'
+check "P6 fits: log line process_label ok with name" 'grep -q "\"action\": \"process_label\", \"issue\": \"o/r#9\", \"ok\": true, \"detail\": \"deploy\"" "$AL"'
 check "P6 model sees the Use when line as data" 'grep -q "deploy: ship a merged change" "$T/stdin" && grep -q "available.processes" "$T/stdin"'
 pans 'null'; prun
 check "P6 no fit: no label, no process_label log" '[ $rc = 0 ] && ! grep -q "add-label" "$T/gh.log" && ! grep -q process_label "$AL"'
