@@ -379,8 +379,8 @@ Plans
 - [Review agent: briefs for PRs that wait on the manager (#1175)](plans/review-queue-agent.md) -- draft; inbox at the merge gate, read-only Sonnet brief, draft verdict, learns from manager verdicts
 - [Deployment agent (#1209)](plans/deploy-agent.md) -- draft; L3 worker for dry-run verdicts, live-check triage, deploy follow-ups
 - [Manager duties and running without the manager (#742)](plans/manager-duties.md) -- draft; duty list, target list, cards A-G
-- [UX walker role agent (#1038)](plans/ux-walker.md) -- building (phase 1 built: #1044); walks the app at phone size, rule checks first, Haiku second, max 3 P4 cards per run
-- [ux-walker module README (#1044, #1050)](../modules/claude/role-agents/ux-walker/README.md) -- phase 1: facts.py page facts; phase 8: file-ux-cards.py, seen.json, dedup, labels
+- [UX walker role agent (#1038)](plans/ux-walker.md) -- building (phases 1-4, 7, 9 built); walks the app at phone size, rule checks first, Haiku second, max 3 P4 cards per run
+- [ux-walker module README (#1044, #1050)](../modules/claude/role-agents/ux-walker/README.md) -- phase 1: facts.py page facts; phase 4: flows.py; phase 8: file-ux-cards.py, seen.json, dedup, labels
 - [Alarms get resolved (#1172)](plans/alarm-resolution.md) -- step 0 done (0107), step 3 done (runbook), steps 1-2 planned
 - [P0 all-hands mode (#381)](plans/p0-all-hands.md) -- steps 1-5 built; supersedes Focus (#282)
 - [New-customer deploy (#1201)](plans/new-customer-deploy.md) -- reviewed; track 1 customer docs + terms, track 2 assisted console with audit

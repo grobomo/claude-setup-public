@@ -151,3 +151,24 @@ ux` runs the walker: cooldown 7 days after a weekly entry, 1 day after a
 deploy entry, exit 0 and retry on the next tick after a RAM skip (runner exit
 3). `ux-walk-trigger.timer` ticks hourly and does nothing until
 `roles/ux.md` exists.
+
+## Flows (phase 4, #1132)
+
+`flows.py BASE_URL OUT_DIR` walks the flows of `FLOWS` at 390x844 and
+375x667, light and dark. Each step saves `VIEW-MODE-FLOW-STEP.png` and
+`.json` (facts.py + layout + look facts) and runs the rule checks;
+`OUT_DIR/findings.json` is the input of `file-ux-cards.py`. Finding keys
+use `ux:FLOW-STEP:RULE:ELEMENT` (no view or mode), so one problem seen at
+four views is one card.
+
+- A missing element (`need(page, SEL)` times out) is a finding
+  `ux:FLOW:missing:SEL` and ends that flow; its page is saved as
+  `...-missing.png`. A step that fails is retried once first.
+- Flows now: `list` (open, scroll) and `card` (tap the first card, back).
+  A new flow is one entry in `FLOWS`; phases 5 and 6 add the rest.
+- Run: `tools/check-comms-app-browser --run
+  modules/claude/role-agents/ux-walker/flows.py DIR` (sample-data app,
+  offline container). Exit 0 walked, 2 error, 3 skipped: MemAvailable
+  under `CHECK_MIN_MB` (800), checked by the tool and again by flows.py.
+- Test: `tests/test_flows.py` (stub page; the real walk needs the
+  browser container and was skipped here for RAM).

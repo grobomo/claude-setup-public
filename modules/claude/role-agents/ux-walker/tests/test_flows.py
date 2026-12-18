@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Tests for ux-walker/flows.py (#1132). Run: python3 -I THIS_FILE.
+
+A stub page stands in for the browser (no Playwright on the worker
+host); the real walk runs with
+  tools/check-comms-app-browser --run \\
+    modules/claude/role-agents/ux-walker/flows.py DIR
+"""
+import json
+import os
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, ".."))
+import flows as F  # noqa: E402
+
+fails = []
+
+
+def check(name, ok):
+    print(("ok   " if ok else "FAIL ") + name, flush=True)
+    if not ok:
+        fails.append(name)
+
+
+class StubPage:
+    """evaluate returns canned facts; `missing` lists selectors never visible."""
+
+    def __init__(self, small=False, missing=()):
+        self.small, self.missing, self.calls = small, set(missing), []
+
+    def evaluate(self, js, *a):
+        if js == F.facts_mod.FACTS_JS:
+            h = 30 if self.small else 48
+            return {"url": "/", "view_w": 390, "view_h": 844, "doc_w": 390,
+                    "boxes": [{"sel": "#b", "text": "b", "x": 0, "y": 0,
+                               "w": 48, "h": h}],
+                    "overflow": [], "contrast": []}
+        if js == F.layout.LAYOUT_JS:
+            return {"first_card_top": None, "clipped": []}
+        if js == F.look.TEXTS_JS:
+            return []
+        if js == F.look.ANIMATING_JS:
+            return []
+        return None
+
+    def emulate_media(self, reduced_motion):
+        pass
+
+    def wait_for_selector(self, sel, state=None, timeout=None):
+        if sel in self.missing:
+            raise TimeoutError(sel)
+
+    def click(self, sel):
+        self.calls.append("click:" + sel)
+
+    def goto(self, url, timeout=None):
+        self.calls.append("goto:" + url)
+
+    def wait_for_timeout(self, ms):
+        pass
+
+    def screenshot(self, path):
+        open(path, "wb").write(b"png")
+
+
+def step_ok(page, base):
+    page.goto(base + "/")
+
+
+def step_need(sel):
+    def f(page, base):
+        F.need(page, sel, ms=1)
+    return f
+
+
+def walk(page, flows, out):
+    return F.walk(page, "http://x", out, flows, 390, "light", [])
+
+
+# 1. a good walk: PNG and JSON per step, no findings
+with tempfile.TemporaryDirectory() as d:
+    r = walk(StubPage(), [("f", [("a", step_ok), ("b", step_ok)])], d)
+    files = sorted(os.listdir(d))
+    check("1 two steps -> 2 PNG + 2 JSON named VIEW-MODE-FLOW-STEP",
+          files == ["390-light-f-a.json", "390-light-f-a.png",
+                    "390-light-f-b.json", "390-light-f-b.png"])
+    check("1b no findings on a clean page", r == [])
+
+# 2. a missing element is a finding and ends the flow
+with tempfile.TemporaryDirectory() as d:
+    r = walk(StubPage(missing=["#nope"]),
+             [("f", [("a", step_ok), ("b", step_need("#nope")),
+                     ("c", step_ok)])], d)
+    check("2 one finding, key ux:FLOW:missing:SEL",
+          [x["key"] for x in r] == ["ux:f:missing:#nope"])
+    check("2b finding has the kind and a short title",
+          r[0]["kind"] == "rule" and len(r[0]["title"]) <= 100)
+    check("2c flow stopped: step c not walked",
+          not any(n.startswith("390-light-f-c") for n in os.listdir(d)))
+    check("2d screenshot of the page where it failed",
+          os.path.exists(os.path.join(d, "390-light-f-b-missing.png")))
+
+# 3. a small tap target is found by the shared rule checks
+with tempfile.TemporaryDirectory() as d:
+    r = walk(StubPage(small=True), [("f", [("a", step_ok)])], d)
+    check("3 30 px button -> tap44 finding keyed by flow-step, no view",
+          any(x["key"].startswith("ux:f-a:tap44:") for x in r))
+    r2 = F.walk(StubPage(small=True), "http://x", d, [("f", [("a", step_ok)])],
+                375, "dark", [])
+    check("3c same problem at 375 dark has the same key, dedupes to one",
+          len(F.dedupe(r + r2)) == len(r) and len(r) > 0)
+    facts = json.load(open(os.path.join(d, "390-light-f-a.json")))
+    check("3b facts JSON saved with layout facts", "first_card_top" in facts)
+
+# 4. a step that fails once is retried; a real error is raised
+calls = []
+
+
+def flaky(page, base):
+    calls.append(1)
+    if len(calls) == 1:
+        raise RuntimeError("timing")
+
+
+with tempfile.TemporaryDirectory() as d:
+    r = walk(StubPage(), [("f", [("a", flaky)])], d)
+    check("4 flaky step retried once, then fine", len(calls) == 2 and r == [])
+
+
+def broken(page, base):
+    raise RuntimeError("bug")
+
+
+with tempfile.TemporaryDirectory() as d:
+    try:
+        walk(StubPage(), [("f", [("a", broken)])], d)
+        check("4b a step failing twice raises", False)
+    except RuntimeError:
+        check("4b a step failing twice raises", True)
+
+# 5. the real flows: names and the two required flows
+names = [n for n, _ in F.FLOWS]
+check("5 flows list and card exist", names[:2] == ["list", "card"])
+check("5b views 390 and 375, light and dark",
+      [v["width"] for v in F.VIEWS] == [390, 375] and F.MODES == ("light", "dark"))
+with tempfile.TemporaryDirectory() as d:
+    p = StubPage(missing=["#list li"])
+    r = walk(p, F.FLOWS, d)
+    check("5c the real list flow reports a missing list",
+          any(x["key"] == "ux:list:missing:#list-li" for x in r))
+
+# 6. dedupe
+a = {"key": "k"}
+check("6 same key at two views is one finding",
+      F.dedupe([a, dict(a), {"key": "j"}]) == [a, {"key": "j"}])
+
+# 7. RAM skip: exit 3 before any browser
+with tempfile.TemporaryDirectory() as d:
+    mi = os.path.join(d, "meminfo")
+    open(mi, "w").write("MemAvailable:  512000 kB\n")
+    os.environ["FLOWS_MEMINFO"] = mi
+    check("7 500 MB available -> low_ram", F.low_ram() == 500)
+    check("7b main exits 3", F.main(["flows.py", "http://x", d]) == 3)
+    open(mi, "w").write("MemAvailable:  2048000 kB\n")
+    check("7c 2000 MB available -> not low", F.low_ram() is None)
+    open(mi, "w").write("garbage\n")
+    check("7d unreadable meminfo fails open", F.low_ram() is None)
+check("8 no args -> usage, exit 2", F.main(["flows.py"]) == 2)
+
+print("%d failed check(s)" % len(fails))
+sys.exit(1 if fails else 0)
