@@ -12,9 +12,9 @@ router here --ssh--> ctl@SERVER
 ```
 
 - `worker-ctl`: the only program the control key can run. It reads `SSH_ORIGINAL_COMMAND` (sshd puts the client's command there when the key line has `command=`; see `man sshd`, AUTHORIZED_KEYS FILE FORMAT), checks it strictly and refuses anything else. Verbs: `start USER CARD` (prompt on stdin, max 64 KB), `status [USER]`, `result USER CARD`, `stop USER [CARD]`, `sweep`. Usage and exit codes: the docstring at the top of the file.
-- Verb `runs [USER]` (#1399): last 24 h
-  of start/end events (runs.log).
-  `tools/measure-worker-busy` reads it.
+- Verb `runs [USER]`: last 24 h
+  (#1399) of start/end events (runs.log).
+  `measure-worker-busy` reads it.
 - `worker-launch`: runs as the worker (through one sudo rule). It owns all of the worker's route files, so the control account never reads a worker's home. One run per worker at a time (a lock held for the whole run). It starts claude through `choom -n 600 --` (#814, util-linux) so a remote OOM kill hits a worker, not the manager; `ROUTE_OOM_ADJ` 0 or empty turns it off, no choom means a plain start plus a line in CARD.err. Check: `cat /proc/PID/oom_score_adj` for the claude PID. Changes reach the host by a deploy-fleet request in `wiki/queue/deploy-requests.json` (tag `remote_workers`).
 
 ## First-time install (step 3, as root)
