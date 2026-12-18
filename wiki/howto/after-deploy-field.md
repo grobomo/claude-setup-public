@@ -6,7 +6,7 @@ In the PR body, a line or heading `After deploy:` followed by one command per li
 
     After deploy:
     - bash tests/test_my_thing.sh
-    - tools/some-listed-script --flag value
+    - tools/listed-script --flag x
 
 `tools/deploy-main` step 7e runs `tools/run-after-deploy OLD NEW` as the claude user after the live checks.
 
