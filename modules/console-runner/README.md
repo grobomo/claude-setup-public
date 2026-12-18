@@ -9,6 +9,7 @@ First steps: `bash tests/test_console_runner.sh`.
   deny list, approved-element check, hash-chained action log with
   masked screenshots, stop, credential time box.
 - `fake_console.py`: fake provider with a target and two decoys.
+
 - `Containerfile`: the box (#1304). Base pinned by digest, never a
   tag; same reviewed AlmaLinux 10.3 image as the browser
   (wiki/inventory/dependencies.md).
