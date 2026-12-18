@@ -142,6 +142,9 @@ exits quietly, flock):
    line says "#N blocked"). Each tick, before cards are picked,
    tools/unblock-cards lifts the label where every #N / PR N named
    in the newest "Blocked:" comment is closed or merged.
+   #1336: a Queued card whose body has an "After: #N / PR N" line
+   with a ref not done gets `board block` (same tool) and is not
+   started; a lookup error holds it this tick (fail closed).
 8. #756: an idle worker with no exam pass sits tools/run-worker-exam
    (item ROUTE_EXAM_ITEM, default 231-aborted-run) on its own, in the
    background, under flock (one exam at a time, STATE/exam-auto/lock).
@@ -213,7 +216,8 @@ Env (tests and config):
                   agent, status, release, unlabel,
                   reviewpost PR FILE
   ROUTE_OUT       worker output dir (state dir/routes): CARD.out
-  ROUTE_UNBLOCK_CMD [--dry-run] -> prints "#N: unblocked ..." lines
+  ROUTE_UNBLOCK_CMD [--dry-run] -> prints "#N: unblocked ..." and
+                  #1336 "#N: blocked|would block|held ..." lines
                   (tools/unblock-cards); ROUTE_UNBLOCK=off skips it
   ROUTE_REVIEW_CMD PR_NUMBER -> review file (tools/review-worker-pr)
   ROUTE_REVIEW    "off" = no automatic reviews and no posting
@@ -2914,13 +2918,25 @@ class Router:
         if env("ROUTE_UNBLOCK", "on") == "off":
             return
         flag = ["--dry-run"] if self.dry else []
-        out = run(env("ROUTE_UNBLOCK_CMD", os.path.join(HERE, "unblock-cards")), *flag)
-        for line in out.splitlines():
+        # #1336: read stdout even on exit 1 (blocked list unreadable): the
+        # After: lines after it still hold cards (fail closed).
+        r = subprocess.run(shlex.split(env("ROUTE_UNBLOCK_CMD", os.path.join(HERE, "unblock-cards")))
+                           + flag, capture_output=True, text=True, timeout=120)
+        for line in r.stdout.splitlines():
             print(line)
             m = re.match(r"#(\d+): unblocked", line)
             for x in cards:
                 if m and x["number"] == int(m.group(1)) and BLOCKED in x.get("labels", []):
                     x["labels"] = [lb for lb in x["labels"] if lb != BLOCKED]
+            # #1336: an After: ref not done (or not checkable): not this tick
+            h = re.match(r"#(\d+): (?:blocked|would block|held) ", line)
+            for x in cards:
+                if (line.startswith("after: held all") and x.get("status") == "Queued") \
+                        or (h and x["number"] == int(h.group(1))):
+                    if BLOCKED not in x.get("labels", []):
+                        x["labels"] = list(x.get("labels", [])) + [BLOCKED]
+        if r.returncode:
+            raise RuntimeError(f"unblock-cards rc={r.returncode} {r.stderr.strip()[:200]}")
 
     def idle_why(self, w, cards, pool, taken, p0, parents=None):
         """#445: why an idle worker sees "no card" while cards wait in
