@@ -49,7 +49,7 @@ class AuditLog:
     def add(self, url, action, approval, shot_text=""):
         self.seq += 1
         shot = "shots/%04d.txt" % self.seq
-        with open(os.path.join(self.dir, shot), "w") as f:
+        with open(os.path.join(self.dir, shot), "w") as f:  # plain-write: one-shot screenshot file
             f.write(mask(shot_text, self.secrets))
         rec = {"seq": self.seq, "ts": time.time(), "url": url,
                "action": mask(action, self.secrets),
