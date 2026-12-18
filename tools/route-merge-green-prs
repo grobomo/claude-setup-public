@@ -450,9 +450,21 @@ class Sweep:
             json.dump(done[-500:], f)
         os.replace(path + ".tmp", path)
 
+    def now(self):
+        """Clock in seconds; SWEEP_NOW fixes it for tests."""
+        return float(env("SWEEP_NOW", "") or time.time())
+
+    def log_slot_cycle(self, n):
+        """#1454: the PR that held the refresh slot just merged: one
+        line with the minutes from slot take to merge (#1449)."""
+        s = self.seen.get("refresh")
+        if isinstance(s, dict) and s.get("pr") == n and s.get("at"):
+            log(f"slot cycle {round((self.now() - float(s['at'])) / 60)} min (PR {n})")
+
     def accept(self, who, n):
         """#765: flip decision records the PR added with 'manager
         accepts on merge' to accepted (one commit on main each)."""
+        self.log_slot_cycle(n)
         rc, out = call(self.accept_cmd, n, "-R", self.repo)
         for line in out.splitlines():
             if "accepted on merge" in line or "failed" in line or "cannot" in line:
@@ -866,7 +878,7 @@ class Sweep:
                else f"update-branch failed (rc {rc}), next tick"))
         if rc == 0:
             self.seen["refresh"] = {"pr": n, "head_before": head,
-                                    "head_after": "", "at": int(time.time())}
+                                    "head_after": "", "at": int(self.now())}
         return True
 
     def approved_protected(self, rc, out, n):

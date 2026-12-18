@@ -563,5 +563,17 @@ t "#1363 lock held, behind main: no update-branch" '! grep -q update-branch "$T/
 reset; go
 t "#1363 lock free: merged" 'merged && ! grep -q "lock busy" <<<"$out"'
 
+# #1454: the slot holder merges -> "slot cycle N min (PR P)", fixed clock
+reset
+printf '{"refresh":{"pr":"12","head_before":"x","head_after":"","at":1000000000}}' >"$T/st/merge-sweep.json"
+SWEEP_NOW=1000001500 go
+t "#1454 slot holder merged: cycle 25 min logged" 'merged && grep -q "merge-sweep: slot cycle 25 min (PR 12)" <<<"$out"'
+reset; go
+t "#1454 no slot held: no cycle line" 'merged && ! grep -q "slot cycle" <<<"$out"'
+reset
+printf '{"refresh":{"pr":"9","head_before":"x","head_after":"","at":1000000000}}' >"$T/st/merge-sweep.json"
+SWEEP_NOW=1000001500 go
+t "#1454 other PR held the slot: no cycle line" '! grep -q "slot cycle" <<<"$out"'
+
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
