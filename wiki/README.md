@@ -152,6 +152,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0111 TOTP code at the gsu terminal, no push yet](decisions/0111-totp-code-at-gsu-terminal.md)
 - [0112 Consent page = template + access profiles (#1237)](decisions/0112-consent-template-and-profiles.md)
 - [0113 Auto-recall: borrow the design, build (#1260)](decisions/0113-auto-recall-borrow-design-and-build.md)
+- [0114 Serial merge train; OK carries over a pure update (#1287)](decisions/0114-serial-merge-train.md)
 - [Decision records: template and Topics line](decisions/README.md)
 - [0020 sudo window: sudo itself enforces the end time](decisions/0020-sudo-window-notafter-expiry.md) (old name; now "gsu run", see 0030)
 - [0021 gitleaks in CI for secret patterns (proposed)](decisions/0021-gitleaks-in-ci.md)
