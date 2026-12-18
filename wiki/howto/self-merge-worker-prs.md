@@ -20,7 +20,7 @@ tools/self-merge-pr 12
 Cheapest first. The first "no" stops it; anything it cannot read counts as "no" (fail closed).
 
 1. PR: open, not a draft, branch `claudeN/CARD-name` of the account running the tool. A worker merges only its own PR.
-2. CI: `gh pr checks` lists at least one check, and every check passed or was skipped. Pending, failed or cancelled -> no.
+2. CI: the head commit's check runs and commit statuses (read over REST, #1374) list at least one check, and every check passed or was skipped. Pending, failed or cancelled -> no.
 3. Protected paths: every file of the PR (both names of a rename) goes through `tools/check-protected-paths`, which reads `.github/CODEOWNERS` (howto protect-guard-paths.md, added by #285). A hit -> no; start the PR body with "Protected path: needs the manager's OK (decision [0068](../decisions/0068-manager-merges-protected-prs.md))". No checker in the tree -> no.
 4. Self-review: `tools/review-worker-pr N` must say `no-blocking-findings` for the PR's head commit. `changes` or `needs-main-review` -> no.
 
