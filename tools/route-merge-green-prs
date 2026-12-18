@@ -849,8 +849,8 @@ class Sweep:
         if behind is None:
             log(f"{who}: cannot tell if main moved, not merging; next tick")
             return True
-        rc, _ = call(self.merge, "--dry-run", *args)
-        if rc != 0:
+        rc, out = call(self.merge, "--dry-run", *args)
+        if rc != 0 and not self.approved_protected(rc, out, n):
             return False  # not mergeable anyway: the normal path says why
         holder = self.slot_holder(n)
         if holder:
@@ -868,6 +868,14 @@ class Sweep:
             self.seen["refresh"] = {"pr": n, "head_before": head,
                                     "head_after": "", "at": int(time.time())}
         return True
+
+    def approved_protected(self, rc, out, n):
+        """#1444: gate 3 stops a protected PR on every run, so the
+        dry-run above never passes for it. With a Manager: OK review
+        it is refreshed anyway: after the new CI hand_merge_protected
+        merges it (the OK carries over a clean main merge, #1317).
+        Only "protected path": hand-merge-pr does not take the rest."""
+        return rc == 1 and reason(out).startswith("protected path") and self.has_ok_review(n)
 
     def slot_holder(self, n):
         """#1357: the PR (str) holding the refresh slot, or "" if it is
