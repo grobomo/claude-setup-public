@@ -1088,6 +1088,7 @@ def flag_start(card, n=60):
         pass
     return text[:n]
 
+
 def needs_pr(card):
     """#1416: N when a line of the worker's last message starts with
     "FLAG: can't do" and names "PR N" (the card waits on that PR), else
