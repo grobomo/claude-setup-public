@@ -8,8 +8,10 @@ inbox (optional dir whose file count is the inbox), busy (optional
 file that exists while the agent runs).
 """
 import json, os, re, time
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
-CST = -6 * 3600  # the user reads CST (fixed offset, no DST)
+TZ = ZoneInfo("America/Chicago")  # the user reads Chicago time (CST/CDT)
 AGENTS = [
     {"name": "ci", "dir": "roles/ci", "every": 600},
     {"name": "planner", "dir": "roles/planner", "every": 1800},
@@ -22,7 +24,12 @@ JNAME = re.compile(r"\d{4}-\d\d-\d\d-\d{6}(?:-\d+)?\.json")
 
 
 def _cst(t):
-    return time.strftime("%H:%M", time.gmtime(t + CST))
+    return datetime.fromtimestamp(t, TZ).strftime("%H:%M")
+
+
+def _zone(t):
+    """Real abbreviation at time t: CST or CDT."""
+    return datetime.fromtimestamp(t, TZ).strftime("%Z")
 
 
 def _read(state, a):
@@ -54,7 +61,8 @@ def agent_view(a, state, now):
     busy = a.get("busy") and os.path.exists(os.path.join(state, a["busy"]))
     inbox = _count(os.path.join(state, a["inbox"])) if a.get("inbox") else None
     out = {"name": a["name"], "state": "no data", "last": "", "next": "",
-           "inbox": "n/a" if inbox is None else str(inbox),
+           "inbox": "n/a" if inbox is None else str(inbox), "zone": "",
+           "cards_filed": "n/a",
            "last_action": "", "blockers": []}
     if busy:
         out["state"] = "working"
@@ -64,6 +72,10 @@ def agent_view(a, state, now):
     st = str(j.get("status", "")).lower()
     bl = [str(b) for b in j.get("blockers") or [] if b] if isinstance(j.get("blockers"), list) else []
     out["last"] = _cst(t)
+    out["zone"] = _zone(t)
+    cf = j.get("cards_filed")
+    if isinstance(cf, int) and not isinstance(cf, bool):
+        out["cards_filed"] = str(cf)
     out["next"] = _cst(t + a["every"])
     out["last_action"] = str(j.get("last_action", ""))
     out["blockers"] = bl
@@ -88,8 +100,8 @@ def render_text(views):
     for v in views:
         lines.append(f"{v['name']}: {v['state']}"[:WIDTH])
         if v["last"]:
-            lines.append(f" last {v['last']} next {v['next']} CST")
-            lines.append(f" inbox {v['inbox']}")
+            lines.append(f" last {v['last']} next {v['next']} {v['zone']}")
+            lines.append(f" inbox {v['inbox']} filed {v['cards_filed']}")
             if v["last_action"]:
                 lines.append(" " + v["last_action"][:WIDTH - 1])
             for b in v["blockers"]:

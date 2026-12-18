@@ -239,6 +239,9 @@ A write that times out (90 s, `tfetch`) says "could not reach the server (check 
 ## Agents page (#1220)
 
 `/agents` (and `/api/agents`) show one 38-column block per role agent:
-state (ok / working / stuck / off / no data), last and next run (CST),
-inbox, last action, blockers. Read-only. Add an agent by adding one
+state (ok / working / stuck / off / no data), last and next run (Chicago time, with the real
+CST or CDT label), inbox, cards filed today, last
+action, blockers. Read-only. Cards filed comes from the journal key
+`cards_filed` (an integer) and shows n/a when absent:
+role agents must write that key (own card). Add an agent by adding one
 entry to `AGENTS` in `agents_view.py`. Test: `tests/test_agents_view.py`.

@@ -44,6 +44,25 @@ with tempfile.TemporaryDirectory() as st:
     check("38 columns", max(map(len, t.split("\n"))) <= 38)
     check("next = last + every", v["a"]["next"] == av._cst(now + 600))
 
+with tempfile.TemporaryDirectory() as st:
+    n = "2026-07-15-120000.json"
+    journal(st, "w", n, {"status": "ok", "cards_filed": 3})
+    journal(st, "x", n, {"status": "ok"})
+    journal(st, "y", n, {"status": "ok", "cards_filed": "many"})
+    jul = 1784116800.0  # 2026-07-15 12:00 UTC = 07:00 CDT
+    dec = 1797336000.0  # 2026-12-15 12:00 UTC = 06:00 CST
+    for k in "wxy":
+        os.utime(os.path.join(st, k, "journal", n), (jul, jul))
+    L = [{"name": k, "dir": k, "every": 600} for k in "wxy"]
+    v = {x["name"]: x for x in av.agents_view(st, jul, L)}
+    check("July is CDT", v["w"]["zone"] == "CDT" and v["w"]["last"] == "07:00")
+    check("July next 07:10", v["w"]["next"] == "07:10")
+    check("July line says CDT", "07:00 next 07:10 CDT" in av.render_text([v["w"]]))
+    check("Dec is CST", av._zone(dec) == "CST" and av._cst(dec) == "06:00")
+    check("cards_filed shown", v["w"]["cards_filed"] == "3" and "filed 3" in av.render_text([v["w"]]))
+    check("cards_filed absent -> n/a", v["x"]["cards_filed"] == "n/a")
+    check("cards_filed junk -> n/a", v["y"]["cards_filed"] == "n/a")
+
 if __name__ == "__main__":
     print(f"failed {fails}")
     sys.exit(1 if fails else 0)
