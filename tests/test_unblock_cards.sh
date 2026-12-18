@@ -95,9 +95,9 @@ t "U24 untagged Unblocked: line also counts" '[ "$(edits)" = 0 ]'
 reset; cm 9 "$(c 'Blocked: waits on #3'),$(c 'not Unblocked: yet, see #3')"; st issue 3 CLOSED; go
 t "U25 Unblocked: mid-line is not a note -> lifted" '[ "$(edits)" = 1 ]'
 # #1336: "After: #N / PR N" in a Queued card body blocks it until done
-aft() { rm -f "$T"/s/* "$T"/*.log; SEEN=; echo '[{"number":20,"status":"Queued","state":"OPEN","labels":['"${2:-}"']}]' >"$T/cards.json"
+aft() { rm -f "$T"/s/* "$T"/*.log; : >"$T/board.log"; echo '[{"number":20,"status":"Queued","state":"OPEN","labels":['"${2:-}"']}]' >"$T/cards.json"
   printf '[{"number":20,"body":"%s"}]' "$1" >"$T/s/bodies"; }
-blocks() { cat "$T/board.log" 2>/dev/null | grep -c "^block 20 "; }
+blocks() { grep -c "^block 20 " "$T/board.log"; }
 aft 'Plan: x\nafter: PR 44 and #3'; st pr 44 OPEN; st issue 3 CLOSED; go
 t "A1 After: open PR -> one board block, refs named" '[ "$(blocks)" = 1 ] && grep -q "^block 20 After: #3, PR 44$" "$T/board.log" && [[ $OUT == *"#20: blocked (After: #3, PR 44 not done)"* ]]'
 aft 'After: PR 44'; st pr 44 MERGED; go
