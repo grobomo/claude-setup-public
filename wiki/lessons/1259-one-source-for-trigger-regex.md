@@ -4,3 +4,5 @@ The boundary-step regex (TOTP_TRIGGERS) lives only in claude-sudo-window.sh. app
 
 - Test the builder against the real checker (cut out `totp_unguarded`), not a copy of its logic.
 - A guard line per card is simple; each code then approves one card's text.
+
+Topics: shell-and-scripts testing

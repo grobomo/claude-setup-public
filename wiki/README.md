@@ -26,7 +26,7 @@ How the setup works today, in five points:
 
 ## Sections
 
-- `decisions/` -- Decision records. One file per decision: context, options, choice, why.
+- `decisions/` -- Decision records (template: [decisions/README.md](decisions/README.md)). One file per decision: context, options, choice, why.
   Never edit an old decision to change it; write a new one that supersedes it.
 - `plans/` -- Plans for scripts and features, written before building them. Rules: [plans/README.md](plans/README.md)
 - `howto/` -- Short, task-focused guides.
@@ -34,6 +34,7 @@ How the setup works today, in five points:
 - `rca/` -- Root cause analysis per bug fix (tools/ship, which checked it, is retired: 0056).
 - `lessons.md` -- Training manual: reusable patterns and gotchas.
 - `lessons/` -- New lessons, one file each (no shared append point).
+- `topics.map` -- Topics for old records (read-only). New records carry a `Topics: a b` line; `tools/build-wiki-topics.py` builds `wiki/topics/` (not committed) on demand (#1255).
 - `inventory/` -- What we own (projects) and what we trust (dependencies).
 - `research/` -- What others do, with sources (community opinion labeled).
 - `reviews/` -- Plan vs outcome reviews.
@@ -151,6 +152,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0111 TOTP code at the gsu terminal, no push yet](decisions/0111-totp-code-at-gsu-terminal.md)
 - [0112 Consent page = template + access profiles (#1237)](decisions/0112-consent-template-and-profiles.md)
 - [0113 Auto-recall: borrow the design, build (#1260)](decisions/0113-auto-recall-borrow-design-and-build.md)
+- [Decision records: template and Topics line](decisions/README.md)
 - [0020 sudo window: sudo itself enforces the end time](decisions/0020-sudo-window-notafter-expiry.md) (old name; now "gsu run", see 0030)
 - [0021 gitleaks in CI for secret patterns (proposed)](decisions/0021-gitleaks-in-ci.md)
 - [0022 Secretary replaces per-issue workers](decisions/0022-secretary-replaces-issue-workers.md) -- supersedes 0001

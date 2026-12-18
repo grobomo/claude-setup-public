@@ -8,3 +8,4 @@ How to add one:
 - Do not add a line to an index. This folder is indexed as a whole: run `tools/list-lessons` to print the list (title per file, newest card last).
 
 Lesson files are not edited later except by a dated "Update" line (same rule as lessons.md).
+- Add a line `Topics: a b` right under the first line: one or more topic names, taken from the right-hand side of `wiki/topics.map` (e.g. `Topics: workers testing`). `tools/build-wiki-topics.py --check` fails CI for a record without it.
