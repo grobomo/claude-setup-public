@@ -2606,7 +2606,14 @@ def status_blocks():
         tk = "" if idle else task.get(name, (0, ""))[1]
         if name != mgr and name in free:  # #854: its run ended: the task line is old
             idle, tk = True, ""
-        m = re.match(r"#(\d+)\b", tk)
+        rc = max((c for c, r in routes.items() if name != mgr
+                  and r.get("worker") == name and r.get("state") == "running"),
+                 default=0)
+        if rc:  # #1303: the router's running route beats a stale task line
+            idle = False
+            if not re.match(rf"#{rc}\b", tk):
+                tk = f"#{rc} running"
+        m = None if rc else re.match(r"#(\d+)\b", tk)
         if m:  # #441: card not in Now -> show its column
             if cols is None:
                 cols = board(full=True, raw=True)
