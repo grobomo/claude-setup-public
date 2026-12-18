@@ -147,7 +147,7 @@ ACTION_LOG = os.path.join(STATE, "l1-actions.log")
 # cards (plus the urgent reminder, a reply to the main Claude). Every
 # write goes through act(), which refuses any other kind and logs each
 # attempt, ok or not, so a spot-check reads one file.
-ALLOWED_ACTIONS = ("reply", "remind", "label", "priority")
+ALLOWED_ACTIONS = ("reply", "remind", "label", "priority", "process_label")
 
 
 def act(kind, ref, fn, detail=""):
@@ -305,8 +305,63 @@ def wiki_link(src, shown):
     return path
 
 
+PROCESS_NOTE = (
+    ' The data also lists the available processes (runbooks), one per line '
+    '"name: use when". Add "process": "name" and "process_why": one short '
+    'ASCII line ONLY if exactly one process clearly fits this card; '
+    'otherwise "process": null (#1245).')
+
+
+def process_root():
+    return os.path.dirname(WIKI)  # wiki/processes/NAME.md under it
+
+
+def process_choices(iss, owner):
+    """{name: "Use when" line} L2 may offer, or {} (#1245, plan
+    label-processes item 7). Plain code, before any model call: the card
+    must be written by the owner (the user or the manager; card text from
+    anyone else is untrusted and must not pick a runbook) and must carry
+    no process label yet. Unknown author or owner fails closed."""
+    author = (iss.get("author") or {}).get("login")
+    if not owner or author != owner:
+        return {}
+    root = process_root()
+    labels = [lb.get("name") for lb in iss.get("labels") or []]
+    d = os.path.join(root, worker_card.PROCESS_DIR)
+    try:
+        names = sorted(f[:-3] for f in os.listdir(d) if f.endswith(".md"))
+    except OSError:
+        return {}
+    if worker_card.process_names(labels, root):
+        return {}
+    out = {}
+    for n in worker_card.process_names(names, root):
+        p = worker_card.load_process(n, root)  # bad file: skipped, logged
+        if p:
+            out[n] = p["use_when"]
+    return out
+
+
+def process_label(rp, num, ref, owner, name, why):
+    """L2 action: add the process label NAME and say why. Refuses a name
+    with no wiki/processes file, a card that has a process label, and a
+    card the owner did not write; reads the card again first. Never
+    removes a label."""
+    def run():
+        iss = gh_json(["issue", "view", str(num), "-R", rp, "--json",
+                       "labels,author"])
+        if name not in process_choices(iss, owner):
+            raise PermissionError(f"process {name}: not allowed on this card")
+        subprocess.run([GH, "issue", "edit", str(num), "-R", rp,
+                        "--add-label", name], check=True, timeout=60,
+                       capture_output=True)
+        sec_run(["say", "--as", TAG_SUPPORT, ref,
+                 f"L2: process {name} (why: {why})"])
+    return act("process_label", ref, run, name)
+
+
 def build_input(rp, num):
-    iss = gh_json(["issue", "view", str(num), "-R", rp, "--json", "title,body,comments,labels"])
+    iss = gh_json(["issue", "view", str(num), "-R", rp, "--json", "title,body,comments,labels,author"])
     text = f"#{num} {iss.get('title', '')}\n\n{iss.get('body', '')}"
     for c in (iss.get("comments") or [])[-6:]:
         text += "\n\n--- comment ---\n" + (c.get("body") or "")
@@ -382,8 +437,8 @@ def run_model(prompt, data, refs=()):
     return json.loads(m.group(0)) if m else None
 
 
-def ask_model(data, refs=()):
-    v = run_model(PROMPT, data, refs)
+def ask_model(data, refs=(), prompt=PROMPT):
+    v = run_model(prompt, data, refs)
     ok = (isinstance(v, dict) and isinstance(v.get("related"), list)
           and v.get("priority") in PRIORITIES and isinstance(v.get("urgent"), bool)
           and (v.get("answer") is None or isinstance(v.get("answer"), str)))
@@ -622,13 +677,30 @@ def main(argv):
         if auto_ask:
             mode = "ask"
         recent = [c.get("body") for c in (iss.get("comments") or [])[-6:]]
-        v = ask_model(data, card_refs(rp, iss.get("body"), *recent))
+        choices, owner = {}, ""
+        if mode == "triage":
+            try:
+                owner = os.environ.get("ROUTE_OWNER") or subprocess.run(
+                    [GH, "api", "user", "--jq", ".login"], capture_output=True,
+                    text=True, timeout=60, check=True).stdout.strip()
+                choices = process_choices(iss, owner)
+            except (OSError, subprocess.SubprocessError) as e:
+                print(f"L2: no process labels: {e}", file=sys.stderr)
+        if choices:
+            data += "\n" + fw.wrap("\n".join(
+                f"{n}: {u}" for n, u in choices.items()), "available processes")
+        v = ask_model(data, card_refs(rp, iss.get("body"), *recent),
+                      PROMPT + PROCESS_NOTE if choices else PROMPT)
     except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired) as e:
         log({"issue": ref, "mode": mode, "posted": False, "error": str(e)[:200]})
         print(f"L2 failed: {e}", file=sys.stderr)
         return 1
     answer = (v.get("answer") or "").strip()
-    out_flags = fw.scan(answer + " " + json.dumps(v["related"]))
+    pname = v.get("process") if isinstance(v.get("process"), str) else ""
+    pwhy = " ".join(str(v.get("process_why") or "").split())[:150]
+    if pname not in choices or not pwhy.isascii():
+        pname = ""
+    out_flags = fw.scan(answer + " " + json.dumps(v["related"]) + " " + pwhy)
     if out_flags:
         log({"issue": ref, "mode": mode, "posted": False, "flags": out_flags,
              "in_flags": in_flags})
@@ -665,6 +737,12 @@ def main(argv):
              "error": f"secretary: {err_text(e)}"[:200 + STDERR_MAX]})
         print(f"L2 failed: secretary: {e}", file=sys.stderr)
         return 1
+    if pname:
+        try:
+            process_label(rp, num, ref, owner, pname, pwhy)
+        except (PermissionError, subprocess.SubprocessError, OSError,
+                RuntimeError, ValueError) as e:
+            print(f"L2: process label {pname} failed: {err_text(e)}", file=sys.stderr)
     log({"issue": ref, "mode": mode, "posted": True, "priority": v["priority"],
          "urgent": v["urgent"], "answered": bool(answer), "in_flags": in_flags,
          **({"auto_ask": True} if auto_ask else {})})
