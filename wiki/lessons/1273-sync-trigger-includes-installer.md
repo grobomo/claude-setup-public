@@ -1,4 +1,5 @@
 # Lesson: a sync trigger must include the installer itself (#1273)
+Topics: workers deploy-and-services
 
 PR 981 (#1235) changed only tools/setup-worker-account. It was not in its own `--list-sources`, so deploy-main's worker sync never ran and all 5 workers failed `--check` until a manual re-run.
 
