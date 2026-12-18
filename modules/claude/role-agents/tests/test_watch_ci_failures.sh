@@ -75,6 +75,15 @@ import json;e=json.loads(open(\"$INBOX\").readline())
 t=e[\"log_tail\"];assert len(t.splitlines())<=150 and len(t.encode())<=20480
 assert t.splitlines()[-1].startswith(\"L399\")"'
 
+# FAIL line 500 lines before the end survives; cap holds
+python3 -c '
+for i in range(600): print("unit\tTest\t"+("FAIL: test_serve_comms_app.sh case 7" if i==100 else "L%03d "%i+"x"*94))' >"$FAKE/log.txt"
+runs 1 5 6; run
+chk "early FAIL line kept, cap holds" 'python3 -c "
+import json;e=json.loads(open(\"$INBOX\").read().splitlines()[-1])
+t=e[\"log_tail\"];assert \"FAIL: test_serve_comms_app\" in t and len(t.encode())<=20480
+assert \"L599\" in t.splitlines()[-1]"'
+
 # seen cap 2000, oldest dropped
 python3 -c 'import json;json.dump(list(range(10,2010)),open("'"$SEEN"'","w"))'
 runs 5000 ; run
