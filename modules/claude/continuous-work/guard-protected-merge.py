@@ -135,7 +135,7 @@ def patch_id(base_ref, commit, cwd):
                            timeout=remaining())
         if d.returncode or not d.stdout:
             return None
-        p = subprocess.run(["git", "patch-id", "--stable"], input=d.stdout,
+        p = subprocess.run(["git", "patch-id", "--verbatim"], input=d.stdout,
                            capture_output=True, text=True, cwd=cwd,
                            timeout=remaining())
     except (OSError, subprocess.TimeoutExpired):

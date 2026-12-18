@@ -9,7 +9,7 @@ The guard (guard-protected-merge.py, used by tools/hand-merge-pr) counted a "Man
 
 ## Options
 - (a) Keep: re-OK after every update-branch. Safe, but the manager does the same review again for an unchanged change.
-- (b) Carry an OK when the PR's own change is byte-for-byte the same: compare `git patch-id --stable` of `git diff $(git merge-base C main) C` for the OK'd commit and the head.
+- (b) Carry an OK when the PR's own change is byte-for-byte the same: compare `git patch-id --verbatim` (not --stable, which strips whitespace: a re-indent in Python or YAML would keep the id) of `git diff $(git merge-base C main) C` for the OK'd commit and the head.
 - (c) Trust any OK on the same branch. Unsafe: a new push would ride on an old review.
 
 ## Choice

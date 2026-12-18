@@ -24,6 +24,7 @@ G checkout -q main; echo m >>b.txt; G add -A; G commit -qm mainmove; G push -q o
 G checkout -q pr; G merge -q --no-edit main; H=$(G rev-parse HEAD); G push -q origin pr
 echo more >>c.txt; G commit -qam more; H2=$(G rev-parse HEAD)
 G push -q origin pr
+G checkout -q -b reindent "$H"; sed -i "s/^new/ new/" c.txt; G commit -qam reindent; H3=$(G rev-parse HEAD); G push -q origin reindent
 mkdir -p "$T/bin"
 cat >"$T/bin/gh" <<GH
 #!/bin/bash
@@ -50,6 +51,8 @@ run "$H" "$O"
 t "carried: allowed, log names O" '[ $rc = 0 ] && grep -q "OK carried from ${O:0:7} (same patch-id)" <<<"$out" && grep -q "True" <<<"$out"'
 run "$H2" "$O"
 t "H adds a line: refused" '[ $rc = 1 ] && grep -q DENY <<<"$out"'
+run "$H3" "$O"
+t "H re-indents a line: refused" '[ $rc = 1 ] && grep -q DENY <<<"$out"'
 run "$H" "$O" '[[{"body":"<!-- manager: changes -->","created_at":"2026-12-18T11:00:00Z"}]]'
 t "send-back after the OK: refused" '[ $rc = 1 ] && grep -q "sent back" <<<"$out"'
 run "$H" "$O" '[[{"body":"<!-- manager: changes -->","created_at":"2026-12-18T09:00:00Z"}]]'
