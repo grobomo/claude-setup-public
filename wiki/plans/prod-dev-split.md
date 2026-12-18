@@ -26,7 +26,8 @@ TLS_PORT is not in serve-comms-app.py today; check the TLS front end when phase 
 
 About 80 files in `modules/` and `tools/` name the live tree (`~/claude-setup`). Find them with:
 
-    grep -rlE "claude-setup(\W|$)" modules tools
+    grep -rlE "claude-setup(\W|$)" \
+      modules tools
 
 By group (check each file when its phase starts):
 
