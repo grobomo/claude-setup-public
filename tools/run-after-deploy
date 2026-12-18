@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""run-after-deploy: after deploy, run each merged PR's "After deploy:"
+lines as the claude user and report on its card (#1216, plan
+deploy-agent.md card D).
+
+  tools/run-after-deploy OLD NEW     # deploy-main step 7e, in LIVE
+
+For each squash commit in OLD..NEW whose subject is
+"#CARD text (#PR)":
+ 1 Snapshot: the "After deploy:" lines of the PR body are written to
+   STATE_DIR/after-deploy/PR.txt the first time this tool sees the PR
+   (deploy-main runs right after the merge). A later run, or a body
+   edited after that, only ever reads the snapshot. A PR with no such
+   lines gets an empty snapshot, so adding the field later is ignored.
+ 2 Run: a line runs only if it is
+     bash tests/X.sh  (shape of run-live-checks, a tracked test), or
+     PATH [ARG...]    PATH is a line of tools/after-deploy-allowlist.txt
+                      and a tracked file; ARGs are plain words
+   anything else is skipped, with the reason on the card and in the
+   log. Run once per PR (PR.done), argv list, no shell, timeout.
+ 3 Report: result on the card via secretary say (last 20 lines of a
+   failure); a failure files one "After deploy failed: #N (PR #M)"
+   deploy card (deduped by title, as run-live-checks does).
+Root-owned steps stay gsu plans: nothing here uses sudo.
+Env (tests): STATE_DIR AFTER_TIMEOUT PR_BODY_CMD SAY_CMD OPEN_ASK_CMD
+REPO PR_REPO CARD_CMD ROUTE_BOARD_CMD CARD_REPO ALLOWLIST
+"""
+import importlib.machinery
+import os
+import re
+import subprocess
+import sys
+
+TOOLS = os.path.dirname(os.path.abspath(__file__))
+rlc = importlib.machinery.SourceFileLoader(
+    "run_live_checks", os.path.join(TOOLS, "run-live-checks")).load_module()
+TIMEOUT = int(os.environ.get("AFTER_TIMEOUT", "300"))
+KIND = "After deploy"
+ARG = re.compile(r"^[\w.:=,+@-][\w./:=,+@-]*$")
+
+
+def allowlist():
+    """tracked script paths named in the allowlist file."""
+    f = os.environ.get("ALLOWLIST", os.path.join(TOOLS, "after-deploy-allowlist.txt"))
+    try:
+        lines = open(f).read().splitlines()
+    except OSError:
+        return set()
+    return {ln.strip() for ln in lines if ln.strip() and not ln.startswith("#")}
+
+
+def allowed(line):
+    """(argv, None) if the line may run, else (None, why)."""
+    if rlc.META.search(line):
+        return None, "skipped: shell characters"
+    argv = line.split()
+    if not argv:
+        return None, "skipped: empty"
+    if argv[0] == "bash":
+        a, why = rlc.allowed(line)
+        if a is None or len(argv) != 2:
+            return None, "skipped: only bash tests/X.sh runs" + (f" ({why})" if why else "")
+        return a, None
+    if argv[0] in allowlist():
+        if argv[0] not in rlc.git_files() or not os.path.isfile(argv[0]):
+            return None, "skipped: listed script is not a tracked file"
+        for a in argv[1:]:
+            if not ARG.match(a) or ".." in a or a.startswith("/"):
+                return None, f"skipped: argument {a!r} is not a plain word"
+        return argv, None
+    return None, "skipped: not bash tests/... and not on the allowlist"
+
+
+def run_lines(lines):
+    """(ok, text): skipped lines never fail the run."""
+    ok, text = True, []
+    for line in lines:
+        argv, why = allowed(line)
+        if argv is None:
+            text.append(f"{line}: {why}")
+            print(f"after deploy: {line}: {why}")
+            continue
+        try:
+            p = subprocess.run(argv, capture_output=True, text=True,
+                               timeout=TIMEOUT, stdin=subprocess.DEVNULL)
+            rc, out = p.returncode, p.stdout + p.stderr
+        except subprocess.TimeoutExpired:
+            rc, out = "timeout", f"no result after {TIMEOUT} s"
+        except OSError as e:
+            rc, out = "error", str(e)
+        if rc == 0:
+            text.append(f"ok {line}")
+        else:
+            ok = False
+            tail = "\n".join(out.strip().splitlines()[-20:])
+            text.append(f"FAIL {line} (exit {rc})\n```\n{tail}\n```")
+    return ok, "\n".join(text)
+
+
+def main(argv):
+    if len(argv) != 3:
+        print(__doc__, file=sys.stderr)
+        return 2
+    sdir = os.path.join(os.environ.get(
+        "STATE_DIR", os.path.expanduser("~/.local/state/claude-setup")), "after-deploy")
+    os.makedirs(sdir, exist_ok=True)
+    subj = subprocess.run(["git", "log", "--format=%s", f"{argv[1]}..{argv[2]}"],
+                          capture_output=True, text=True, check=True).stdout
+    body_cmd = os.environ.get("PR_BODY_CMD")
+    if not body_cmd:
+        prr = rlc.pr_repo()
+        if not prr:
+            print("after deploy: no PR repo, nothing read")
+            return 1
+        body_cmd = f"gh pr view -R {prr} --json body -q .body"
+    bad = 0
+    for s in subj.splitlines():
+        m = rlc.SUBJ.match(s)
+        if not m:
+            continue
+        card, pr = m.groups()
+        snap, done = (os.path.join(sdir, f"{pr}.{x}") for x in ("txt", "done"))
+        if os.path.exists(done):
+            continue
+        if not os.path.exists(snap):
+            p = subprocess.run(rlc.sh(body_cmd) + [pr], capture_output=True, text=True)
+            if p.returncode != 0:
+                print(f"after deploy: PR #{pr}: could not read body")
+                bad = 1
+                continue
+            lines = rlc.section(p.stdout, "after deploy") or []
+            with open(snap + ".tmp", "w") as f:
+                f.write("".join(ln + "\n" for ln in lines))
+            os.replace(snap + ".tmp", snap)
+        lines = open(snap).read().splitlines()
+        if not lines:
+            print(f"after deploy: PR #{pr} (card #{card}): no After deploy lines, skipped")
+            open(done, "w").close()
+            continue
+        ok, text = run_lines(lines)
+        print(f"after deploy: PR #{pr} (card #{card}): {'pass' if ok else 'FAIL'}")
+        prr = rlc.pr_repo()
+        okmsg = f"After deploy passed (PR {prr}#{pr}):\n{text}"
+        rc = rlc.report(card, pr, ok, text, KIND, okmsg)
+        if rc == 0 or ok:
+            open(done, "w").close()  # reported (or a pass note refused): no rerun
+        bad |= rc != 0
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

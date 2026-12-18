@@ -46,12 +46,13 @@ def sh(cmd):
     return shlex.split(cmd)
 
 
-def section(body):
-    """the command lines of the 'Live check:' section, or None."""
+def section(body, name="live check"):
+    """the command lines of the 'Live check:' section, or None.
+    NAME picks another field ("after deploy", #1216)."""
     out, on = None, False
     for raw in body.splitlines():
         line = raw.strip()
-        head = re.match(r"^(#+\s*)?live check:\s*(.*)$", line, re.I)
+        head = re.match(rf"^(#+\s*)?{name}:\s*(.*)$", line, re.I)
         if head:
             out, on = [], True
             if head.group(2):
@@ -196,12 +197,12 @@ def open_ask(ref):
     return out if p.returncode == 0 and out.startswith("<!-- ask:") else ""
 
 
-def file_deploy_card(card, pr, text):
+def file_deploy_card(card, pr, text, kind="Live check"):
     """FAIL: one open Queued deploy+worker-ok card per PR (#1211).
     CARD_CMD (tests): "CMD list" prints open deploy titles;
     "CMD add TITLE BODY" files one. Default: gh list, tools/board add."""
-    title = f"Live check failed: #{card} (PR #{pr})"
-    body = f"Live check FAILED after deploy (card #{card}, PR #{pr}):\n{text}"
+    title = f"{kind} failed: #{card} (PR #{pr})"
+    body = f"{kind} FAILED after deploy (card #{card}, PR #{pr}):\n{text}"
     cc = os.environ.get("CARD_CMD")
     if cc:
         lst = subprocess.run(sh(cc) + ["list"], capture_output=True, text=True)
@@ -226,7 +227,7 @@ def file_deploy_card(card, pr, text):
     return subprocess.run(add, stdout=subprocess.DEVNULL).returncode
 
 
-def report(card, pr, ok, text):
+def report(card, pr, ok, text, kind="Live check", ok_msg=None):
     say = os.environ.get("SAY_CMD") or f"{TOOLS}/secretary say"
     ref = full_ref(card)  # OWNER/NAME#N; secretary refuses a bare #N (#766)
     prr = pr_repo()
@@ -234,9 +235,9 @@ def report(card, pr, ok, text):
         print(f"live check: card #{card}: no board or PR repo, not reported")
         return 1
     if ok:
-        msg = f"Live check passed after deploy (PR {prr}#{pr}): {text.count(chr(10)) + 1} check(s) ok."
+        msg = ok_msg or f"{kind} passed after deploy (PR {prr}#{pr}): {text.count(chr(10)) + 1} check(s) ok."
     else:
-        msg = f"Live check FAILED after deploy (PR {prr}#{pr}):\n{text}"
+        msg = f"{kind} FAILED after deploy (PR {prr}#{pr}):\n{text}"
     marker = open_ask(ref)
     if marker:
         msg += "\n" + marker  # keep the open ask's buttons (#1193)
@@ -246,7 +247,7 @@ def report(card, pr, ok, text):
         print(f"live check: card #{card}: note refused (say exit {rc})")
         return 0
     if not ok:
-        rc = rc or file_deploy_card(card, pr, text)
+        rc = rc or file_deploy_card(card, pr, text, kind)
     return rc
 
 

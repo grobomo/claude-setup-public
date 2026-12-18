@@ -358,6 +358,13 @@ mk; echo 'echo hi' >"$W/dev/a.sh"; prev=$(G rev-parse HEAD); push lc; run
 chk "7d: live check gets old and new commit" 'grep -q "^LCK $prev $(G rev-parse HEAD)" $W/log'
 chk "7d: failed live check warns, deploy stays" '[ $RC = 0 ] && [ "$(head_of)" = "$(G rev-parse HEAD)" ] && grep -q "WARN live check failed" $W/state/deploy-main.log && ! grep -q ALARM $W/log'
 unset LIVE_CHECK_CMD
+# #1216 step 7e: after-deploy lines get LAST NEW and STATE_DIR; a failure only warns
+printf '#!/bin/bash\necho "ADP $1 $2 $STATE_DIR" >>"$W/log"; exit 1\n' >"$T/adp"; chmod +x "$T/adp"
+export AFTER_DEPLOY_CMD=$T/adp
+mk; echo 'echo hi' >"$W/dev/a.sh"; prev=$(G rev-parse HEAD); push ad; run
+chk "7e: after-deploy gets old, new commit and state dir" 'grep -q "^ADP $prev $(G rev-parse HEAD) $W/state" $W/log'
+chk "7e: failed after-deploy warns, deploy stays" '[ $RC = 0 ] && [ "$(head_of)" = "$(G rev-parse HEAD)" ] && grep -q "WARN after-deploy failed" $W/state/deploy-main.log && ! grep -q ALARM $W/log'
+unset AFTER_DEPLOY_CMD
 # #1207: the card note via gh carries a speaker tag the readers accept
 mk; mkdir -p "$W/bin" "$W/dev/modules/claude/gsu-run"
 printf '#!/bin/bash\nprintf "GH %%s\\n" "$*" >>"$W/log"\n' >"$W/bin/gh"; chmod +x "$W/bin/gh"
