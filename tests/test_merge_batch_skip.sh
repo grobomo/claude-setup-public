@@ -1,5 +1,5 @@
 #!/bin/bash
-# shellcheck disable=SC2016  # checks are eval strings
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
 # Tests for #1462: the merge sweep skips PRs named in a live batch
 # token (and batch/ branches); stale tokens skip nothing.
 # SW=path overrides the sweep (mutation checks).
