@@ -18,6 +18,7 @@ Option 3.
 - No list to keep in sync: a new job is covered by the paths it already names.
 - Fails open: an unclaimed file, a change to the workflow or the tool, any error, or a failed `changes` job runs every job. A wrongly skipped job looks green, so doubt means "run".
 - Update (#1333, the record above stays as accepted): a push to `main` now runs only the jobs for `HEAD^..HEAD` (first parent), because the merge train merges a PR only after its up-to-date head passed, so a full run repeats jobs that just passed. `tools/ci-pick-jobs` does the choice; `schedule` (daily, 09:00 UTC = 03:00 CST) and `workflow_dispatch` run everything. Doubt (no parent, empty diff) still runs all.
+- Update (#1333, manager): runs on `main` are no longer cancelled by a newer push (`cancel-in-progress` only off main). Each main run now tests only its own commit, so a cancelled run would leave that commit's jobs untested until the nightly run.
 - Before #1333: `main` and manual runs always ran everything.
 - Skipped jobs still count as passing for `tools/self-merge-pr` ("skipping" is an OK bucket) and route-prs only treats FAILURE/CANCELLED/TIMED_OUT as red.
 

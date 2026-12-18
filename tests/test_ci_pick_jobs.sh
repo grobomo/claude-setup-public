@@ -81,7 +81,8 @@ if grep -q "tools/ci-pick-jobs" "$W"; then
   t "workflow: workflow_dispatch kept" 'grep -q "^  workflow_dispatch:" "$W"'
   t "workflow: changes step uses ci-pick-jobs, no main shortcut" \
     'grep -q "tools/ci-pick-jobs" "$W" && ! grep -q "refs/heads/main \] && all" "$W"'
-  t "workflow: concurrency kept" 'grep -q "cancel-in-progress: true" "$W"'
+  t "workflow: main runs never cancelled" \
+    'grep -q "cancel-in-progress: .{{ github.ref != .refs/heads/main. }}" "$W"'
   t "workflow: ci-pick-jobs is in the paths list" \
     'grep -q "\"tools/ci-pick-jobs\"" "$W"'
 else
