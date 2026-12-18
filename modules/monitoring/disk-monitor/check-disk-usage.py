@@ -342,7 +342,8 @@ def run_card(title, body, level):
     cmd = os.environ.get("DISK_CARD_CMD")
     base = shlex.split(cmd) if cmd else [
         os.path.join(ROOT, "tools", "board"), "add", "Queued"]
-    labels = ["--label", "P1"] if level >= 2 else []
+    # #1217: a disk card is about this host: local workers only
+    labels = ["--label", "P1", "--label", "this-host"] if level >= 2 else []
     try:
         r = subprocess.run(base + [title, body] + labels,
                            capture_output=True, text=True, timeout=60,

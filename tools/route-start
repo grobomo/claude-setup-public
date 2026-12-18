@@ -150,6 +150,10 @@ RESUME_BRANCH = ("git fetch; this card was stopped before and its work is saved 
                  " origin/main); if it is behind main, git -c core.commentChar=';' rebase origin/main."
                  " Push to the same branch.")
 
+# #1217: a this-host card; names the role, never a hostname (wiki rules)
+THIS_HOST_NOTE = ("\nThis card is about the manager host, the server you run on now. "
+                  "Check this server only (its disk, services, timers, /tmp), never "
+                  "another host, and say in the PR that you checked the manager host.\n")
 PLAN_GIVEN = "The {label} is below the card. Use it as the starting point; if you find a better way, do that and say why in the PR."
 NO_PLAN = "There is no plan yet: write your own. Put it at the top of the PR body under \"## Plan\": how you read the card, the design, and why. If it is not a worker job (needs the user, sudo, secrets, a deploy or a decision), stop and make your last message start with \"FLAG: can't do: WHY\"; the router gives the card back to the manager."
 NO_PLAN_BODY = "\"## Plan\" first, then "
@@ -522,9 +526,10 @@ def build_prompt(worker, n, issue, plan, branch=None, images=(), saw=None,
     if readable is None:
         readable = {rp: True for _, rp in images}
     bn = RESUME_BRANCH.format(b=branch) if branch else NEW_BRANCH.format(worker=worker, n=n)
+    host = THIS_HOST_NOTE if "this-host" in [x.get("name") for x in issue.get("labels", [])] else ""
     return (RULES.format(worker=worker, n=n, tag=tag, plan_note=note, body_note=body,
                          branch_note=bn)
-            + f"\n{tag} begin\n{data}{tag} end\n" + images_note(images, readable))
+            + host + f"\n{tag} begin\n{data}{tag} end\n" + images_note(images, readable))
 
 
 def own_pr(worker, n, url, flag="--fix"):

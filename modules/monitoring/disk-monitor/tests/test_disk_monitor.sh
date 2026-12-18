@@ -84,7 +84,7 @@ check "second run: still one card" '[ "$(cards)" = 1 ]'
 check "second run line says no card" 'echo "$out" | grep -q "1->1 (no card)"'
 run 45 >/dev/null
 check "40%: one urgent card with P1" \
-  '[ "$(cards)" = 2 ] && tail -1 "$CARD_LOG" | grep -q "^Urgent: Disk at 45%|.*|--label|P1|$"'
+  '[ "$(cards)" = 2 ] && tail -1 "$CARD_LOG" | grep -q "^Urgent: Disk at 45%|.*|--label|P1|--label|this-host|$"'
 run 30 >/dev/null; run 45 >/dev/null
 check "back under urgent and up again: no new card" '[ "$(cards)" = 2 ]'
 out=$(run 7)
@@ -138,7 +138,7 @@ out=$(gr 67 7000000 2)
 check "fast growth: rate and ETA in the line" \
   'echo "$out" | grep -q "growing 2930 MB/h, full in about 17 h"'
 check "fast growth below 80%: urgent P1 card" \
-  '[ "$(cards)" = 1 ] && grep -q "^Urgent: Disk at 67%|.*Trend: growing 2930 MB/h, full in about 17 h.*|--label|P1|$" "$CARD_LOG"'
+  '[ "$(cards)" = 1 ] && grep -q "^Urgent: Disk at 67%|.*Trend: growing 2930 MB/h, full in about 17 h.*|--label|P1|--label|this-host|$" "$CARD_LOG"'
 out=$(gr 68 9000000 3)
 check "still fast: no repeat card" \
   '[ "$(cards)" = 1 ] && echo "$out" | grep -q "level 2->2 (no card)"'
@@ -243,7 +243,7 @@ out=$(fr 1008900)
 check "ENOSPC in journal at 30%: line says / was full" \
   'echo "$out" | grep -q "level 0->0 (ok) .*, / was full at 16:00 (3 errors, units: a.service, b.service) (card posted)$"'
 check "was-full card: critical title, P1, units in body" \
-  '[ "$(cards)" = 1 ] && grep -q "^Critical: / was full at 16:00|.*units: a.service, b.service.*|--label|P1|$" "$CARD_LOG"'
+  '[ "$(cards)" = 1 ] && grep -q "^Critical: / was full at 16:00|.*units: a.service, b.service.*|--label|P1|--label|this-host|$" "$CARD_LOG"'
 check "first run scans the last 15 min, both journals" \
   'grep -q -- "--system .*--since=@1008000 --until=@1008900" "$JDIR/args" && grep -q -- "--user .*--since=@1008000" "$JDIR/args"'
 : > "$JDIR/args"

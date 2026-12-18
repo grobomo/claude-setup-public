@@ -41,6 +41,8 @@ H taken/freed      nothing
 I only adopted PR  nothing
 J browser card,    "held for W: host
   host RAM small     too small" (#993)
+K this-host card,  "#N this-host: local only"
+  worker is remote   (#1217)
 ```
 
 Observations (from code, not from data):

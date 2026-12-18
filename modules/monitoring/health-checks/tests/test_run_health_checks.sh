@@ -99,7 +99,7 @@ rc, out = run(base + s)
 body = open(cards).read() if os.path.exists(cards) else ""
 check("4a fail: one card, title P1, label P1, reason in body",
       ncards() == 1 and "P1 health: flaky failing|" in body
-      and "flaky says bad" in body and "--label|P1|as=" in body, body)
+      and "flaky says bad" in body and "--label|P1|--label|this-host|as=" in body, body)
 check("4a2 card speaks as [L4 health-checks] via BOARD_AS, body has no tag (#434)",
       "as=L4 health-checks" in body and "|[" not in body, body)
 run(base + s + 15)
