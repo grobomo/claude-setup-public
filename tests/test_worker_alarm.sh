@@ -341,6 +341,34 @@ OUT="$K1 | $K2"
 chk "O5 two checks 1 h apart: same watchdog key" '[ -n "$K1" ] && grep -q "OLD PR" <<<"$K1" && [ "$K1" = "$K2" ]'
 reset; hb busy; ALARM_PRS_CMD=false run
 chk "O6 gh fails: quiet" '[ -z "$OUT" ]'
+# #1358, #1396: an approved head (.ok) waits in the merge train: MERGE BACKLOG line, not OLD PR
+export REVIEW_DIR=$T/reviews; mkdir -p "$REVIEW_DIR"
+prh() { printf '[{"number":813,"headRefName":"claude4/1067-x","headRefOid":"%s","createdAt":"%s"}]' \
+  "$2" "$(iso $((NOW-$1*3600)))" >"$T/prs.json"; }
+H1=aaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbb; H0=cccccccccccc0000000000000000000000000000
+touch "$REVIEW_DIR/pr-813-aaaaaaaaaaaa.ok"
+reset; hb busy; prh 5 $H1; run
+chk "O7 5 h, .ok for head: backlog, no OLD PR" 'has "MERGE BACKLOG" && ! has "OLD PR"'
+rm "$REVIEW_DIR/pr-813-aaaaaaaaaaaa.ok"; reset; hb busy; prh 5 $H1; run
+chk "O8 5 h, no .ok: OLD PR, no backlog" 'has "OLD PR: #1067 PR 813 open 5 h (limit 4)" && ! has "MERGE BACKLOG"'
+touch "$REVIEW_DIR/pr-813-aaaaaaaaaaaa.ok"; reset; hb busy; prh 13 $H1; run
+chk "O9 13 h, .ok: backlog line only" 'has "MERGE BACKLOG: 1 approved PRs wait to merge (oldest 13 h, PR 813)" && ! has "OLD PR"'
+reset; hb busy; prh 5 $H0; run
+chk "O10 .ok is for an older head: OLD PR" 'has "open 5 h (limit 4)" && ! has "MERGE BACKLOG"'
+reset; hb busy; prh 13 $H1; K1=$(WORKER_ALARM_CMD="python3 $S show" ALARM_NOW=$NOW python3 -I "$T/key.py" "$CO")
+NOW=$((T0+3600)); hb busy; prh 14 $H1
+K2=$(WORKER_ALARM_CMD="python3 $S show" ALARM_NOW=$NOW python3 -I "$T/key.py" "$CO")
+chk "O11 approved alarm: same watchdog key an hour later" '[ -n "$K1" ] && [ "$K1" = "$K2" ]'
+# two approved + one unapproved: one backlog line (oldest), one OLD PR
+touch "$REVIEW_DIR/pr-1-dddddddddddd.ok" "$REVIEW_DIR/pr-2-eeeeeeeeeeee.ok"
+reset; hb busy
+printf '[{"number":1,"headRefName":"claude4/1-x","headRefOid":"%s","createdAt":"%s"},{"number":2,"headRefName":"claude4/2-x","headRefOid":"%s","createdAt":"%s"},{"number":3,"headRefName":"claude4/3-x","headRefOid":"%s","createdAt":"%s"}]' \
+  dddddddddddd0 "$(iso $((NOW-6*3600)))" eeeeeeeeeeee0 "$(iso $((NOW-9*3600)))" ffffffffffff0 "$(iso $((NOW-5*3600)))" >"$T/prs.json"
+run
+chk "O12 2 approved + 1 not: one backlog, one OLD PR" '[ "$(grep -c "MERGE BACKLOG" <<<"$OUT")" = 1 ] && has "2 approved PRs wait to merge (oldest 9 h, PR 2)" && has "OLD PR: #3 PR 3 open 5 h" && ! has "OLD PR: #1 " && ! has "OLD PR: #2 "'
+reset; hb busy; prh 3 $H1; run
+chk "O13 approved but under 4 h: no backlog" '! has "MERGE BACKLOG"'
+unset REVIEW_DIR
 
 echo "== OLD PR cwd and stale cache (#1283)"
 # stub gh: fails unless its cwd is a git repo, like real gh
@@ -362,6 +390,31 @@ chk "C2 gh fails, cache 10 min old: cached PR still shown" 'has "OLD PR: #1067" 
 NOW=$((T0+1000)); hb busy; nogh show
 chk "C3 gh fails, cache over 3 x TTL: check-failing alarm only" 'has "OLD PR check failing: gh error (cache 16 min old)" && ! has "PR 813"'
 unset GH_JSON; export GH_JSON=$T/prs.json
+
+echo "== host busy (#1403)"
+echo "[]" >"$T/prs.json"
+printf 'USER %%CPU ELAPSED COMMAND\nburn 99.0 05:00 stress\nroot 40.5 1-02:00:00 python3\nw2 10.0 00:10 node\nx 1.0 00:01 other\n' >"$T/ps.txt"
+export ALARM_PS_CMD="cat $T/ps.txt"
+echo "9.40 8.00 6.00 1/200 99" >"$T/loadavg"; export ROUTE_LOADAVG=$T/loadavg
+reset; hb host-busy; run; NOW=$((T0+540)); hb host-busy; run
+chk "H1 host-busy 9 min: quiet" '[ -z "$OUT" ]'
+NOW=$((T0+660)); hb host-busy; run
+chk "H2 11 min: one HOST-BUSY line with age and load" '[ "$(grep -c HOST-BUSY <<<"$OUT")" = 1 ] && has "HOST-BUSY claude2 11m load 9.4"'
+chk "H3 names top 3 CPU users, not the 4th" 'has "burn 99.0% stress 05:00" && has "root 40.5% python3" && has "w2 10.0% node" && ! has "other"'
+NOW=$((T0+700)); hb host-busy; run
+chk "H4 repeat within REPEAT_MIN: quiet" '[ -z "$OUT" ]'
+NOW=$((T0+700+1800)); hb host-busy; run
+chk "H5 after REPEAT_MIN: again" 'has "HOST-BUSY claude2 41m"'
+NOW=$((T0+700+1900)); hb busy; run; run show
+chk "H6 state clears: line clears" '[ -z "$OUT" ]'
+NOW=$((T0+7000)); hb host-busy; run; NOW=$((T0+7300)); hb host-busy; run
+chk "H7 new episode restarts the clock: 5 min quiet" '[ -z "$OUT" ]'
+run ack claude2 30; NOW=$((T0+7700)); hb host-busy; run
+chk "H8 ack snoozes it" '[ -z "$OUT" ]'
+reset; hbq host-busy "5"; run; NOW=$((T0+660)); hbq host-busy "5"; run
+chk "H9 ALL IDLE too: one merged line, no double alarm" '[ "$(wc -l <<<"$OUT")" = 1 ] && has "ALL IDLE: 1 worker-ok" && has "HOST-BUSY claude2 11m load 9.4" && has "burn"'
+reset; hb host-busy "" 600; run
+chk "H10 stale heartbeat: only ROUTER DEAD" 'has "ROUTER DEAD" && ! has "HOST-BUSY"'
 
 run bogus
 chk "X1 unknown mode: usage, rc 2" '[ $RC = 2 ] && has "Usage"'

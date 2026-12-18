@@ -3,6 +3,10 @@
 # branches that each add a lesson merge clean, in any
 # order, and the generated index lists both.
 # shellcheck disable=SC2015
+# a git hook (pre-push) exports GIT_DIR; without this unset the repos below
+# would be the real one (#1287)
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 fail=0
@@ -69,4 +73,10 @@ done
 n=$(grep -cE '^\*\*Lesson:|^### Lesson' "$D/wiki/lessons.md")
 [ "$n" -le 100 ] && ok "lessons.md frozen ($n lessons)" \
   || no "lessons.md has $n lessons (max 100): new ones go in wiki/lessons/CARD-slug.md"
+# The worker brief names the Topics: line rule; without it
+# workers' first push was refused (#1364, #1365, #1370).
+b=$(grep 'Add a Lesson' "$D/tools/route-start")
+echo "$b" | grep -q 'Topics:' && echo "$b" | grep -q 'wiki/topics.map' \
+  && ok "brief names Topics: line and topics.map" \
+  || no "tools/route-start lesson line lacks Topics:/wiki/topics.map"
 exit $fail

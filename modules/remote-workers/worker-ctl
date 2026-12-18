@@ -12,6 +12,8 @@ shell, no eval. Anything else is refused (exit 2).
 Verbs (USER must be in ALLOW, CARD is 1-9 digits):
   start USER CARD    prompt on stdin (max 64 KB); prints "PID STARTTIME"
   status [USER]      one JSON line per worker: routes + status file
+  runs [USER]        one JSON line per worker: {"user", "runs": [[epoch,
+                     card, "start"|"end", rc]]}, last 24 h (#1399)
   result USER CARD   one JSON line: state, rc, .out (256 KB), .err tail
   stop USER [CARD]   stop one route (or all of USER's); refuses a
                      recycled or foreign pid
@@ -45,7 +47,7 @@ CAP = 64 * 1024
 USER_RX = r"[a-z_][a-z0-9_-]{0,31}"
 CARD_RX = r"[0-9]{1,9}"
 VERBS = {  # verb: allowed token counts after the verb
-    "start": (2,), "status": (0, 1), "result": (2,), "stop": (1, 2), "sweep": (0,),
+    "start": (2,), "status": (0, 1), "result": (2,), "stop": (1, 2), "sweep": (0,), "runs": (0, 1),
     "save": (2,), "notice": (2,), "notice-clear": (1,),
 }
 
