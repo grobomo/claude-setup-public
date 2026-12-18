@@ -9,9 +9,13 @@
 #   "ci: NAMES"   a red check and none pending (names are
 #                 worker-chosen text: the router sanitizes them)
 #   ""            green, pending, UNKNOWN, closed, or no checks
-# Red: CheckRun conclusion FAILURE, CANCELLED, TIMED_OUT,
+# Red: CheckRun conclusion FAILURE, TIMED_OUT,
 # ACTION_REQUIRED, STARTUP_FAILURE; StatusContext state FAILURE,
 # ERROR (the two shapes in statusCheckRollup).
+# CANCELLED (#1390) is not red: when it is the only non-green result
+#   the tool reruns those runs (gh run rerun --failed) once per head,
+#   the one write this tool does, and reports pending true; a second
+#   cancel on the same head stays pending. No fix run, no MAX_FIXES.
 # pending (#312): true while a check still runs (open PRs only).
 # changes (#340, #344): true when the manager asked for a change
 #   after the head commit: a comment or review newer than the head
@@ -65,8 +69,8 @@ export GH_CALLER=route-prs
 python3 -I -c '
 import hashlib, json, os, re, subprocess, sys, time
 from datetime import datetime
-RED_RUN = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED",
-           "STARTUP_FAILURE"}
+RED_RUN = {"FAILURE", "TIMED_OUT", "ACTION_REQUIRED",
+           "STARTUP_FAILURE"}  # #1390: CANCELLED is not red, see rerun()
 def pending(x):
     if x.get("state") != "OPEN":
         return False
@@ -99,6 +103,54 @@ def fix(x):
     if pending or not red:
         return ""
     return "ci: " + ", ".join(sorted(set(red)))
+def cancelled_runs(x):
+    """#1390: run ids of CANCELLED checks of an open PR whose checks all
+    finished and none is red; [] otherwise (also [] on a conflict)."""
+    if x.get("state") != "OPEN" or fix(x) or pending(x):
+        return []
+    ids = set()
+    for c in x.get("statusCheckRollup") or []:
+        if c.get("conclusion") == "CANCELLED":
+            m = re.search(r"/actions/runs/([0-9]+)", c.get("detailsUrl") or "")
+            if m:
+                ids.add(m.group(1))
+    return sorted(ids)
+def state_dir():
+    return os.environ.get("STATE_DIR") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+        "claude-setup")
+def rerun(x):
+    """#1390: True while a rerun of cancelled runs is out (counts as
+    pending). Reruns once per head: the marker file
+    route-rerun/pr-N-HEAD12 is written after the first successful
+    rerun; a second cancel on that head finds it and is just pending
+    (no fix run, no second rerun, no loop). gh failure: no marker, so
+    the next tick tries again."""
+    ids = cancelled_runs(x)
+    head = x.get("headRefOid") or ""
+    if not ids or not head:
+        return False
+    f = os.path.join(state_dir(), "route-rerun",
+                     "pr-%s-%s" % (x["number"], head[:12]))
+    if os.path.exists(f):
+        return True
+    ok = False
+    for i in ids:
+        r = subprocess.run([os.environ.get("GH") or "gh", "run", "rerun", i,
+                            "--failed", "-R", sys.argv[3]],
+                           capture_output=True, text=True, timeout=60)
+        if r.returncode == 0:
+            ok = True
+        else:
+            print("route-prs: rerun %s: %s" % (i, r.stderr.strip()[:200]),
+                  file=sys.stderr)
+    if ok:
+        try:
+            os.makedirs(os.path.dirname(f), exist_ok=True)
+            open(f, "w").close()
+        except OSError:
+            pass
+    return ok
 def when(t):
     return datetime.fromisoformat((t or "").replace("Z", "+00:00"))
 MARKER = "<!-- manager: changes -->"
@@ -281,9 +333,10 @@ def reddit(body):
 out = []
 for x in mine:
     a = ask(x)
+    rr = rerun(x)
     out.append({"number": x["number"], "state": x["state"],
                 "url": x["url"], "head": x.get("headRefOid", ""),
-                "fix": fix(x), "pending": pending(x),
+                "fix": fix(x), "pending": pending(x) or rr,
                 "changes": a is not None, "ask": a[0] if a else "",
                 "ask_at": a[1] if a else 0,
                 "merged": x.get("mergedAt") or "",
