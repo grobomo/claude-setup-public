@@ -45,7 +45,9 @@ How the setup works today, in five points:
 - [Worker notes: corrections from review (#275)](worker-notes.md) -- workers read it first
 - [UX principles for apps (read before building any UI)](ux-principles.md)
 - [UX walk of the todo app at phone width, 2026-12-17 (#950)](ux-walks/2026-12-17-todo-app.md)
-- [Consent page for assisted console setup, draft (#1204)](legal/assisted-setup-consent.md)
+- [Consent page for assisted console setup, draft (#1204)](legal/assisted-setup-consent.md) -- generated from a template + profile (#1237)
+- [Legal drafts: consent template and access profiles (#1237)](legal/README.md)
+- [Consent page template (#1237)](legal/assisted-setup-consent.template.md) -- fixed terms with $name blanks
 - [Alarm runbook: owner and first action per alarm (#1172)](howto/alarm-runbook.md)
 - [Read a card with its reactions (#648)](howto/read-card.md)
 - [Dry-run rollouts: end date, pass rule, auto reminder (#1197)](howto/dry-run-rollouts.md)
@@ -145,6 +147,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0109 Provider console access for assisted setup](decisions/0109-provider-console-access.md)
 - [0110 Every P0 stops all workers](decisions/0110-every-p0-stops-all-workers.md)
 - [0111 TOTP code at the gsu terminal, no push yet](decisions/0111-totp-code-at-gsu-terminal.md)
+- [0112 Consent page = template + access profiles (#1237)](decisions/0112-consent-template-and-profiles.md)
 - [0020 sudo window: sudo itself enforces the end time](decisions/0020-sudo-window-notafter-expiry.md) (old name; now "gsu run", see 0030)
 - [0021 gitleaks in CI for secret patterns (proposed)](decisions/0021-gitleaks-in-ci.md)
 - [0022 Secretary replaces per-issue workers](decisions/0022-secretary-replaces-issue-workers.md) -- supersedes 0001

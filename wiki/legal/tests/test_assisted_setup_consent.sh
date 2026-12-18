@@ -13,9 +13,9 @@ has() {  # has LABEL REGEX
   fi
 }
 has "draft header" 'Draft\. Not legal advice\. Needs review by a lawyer'
-has "version line" '^Version: v[0-9]+\.[0-9]+'
+has "version line" '^Terms: .no-billing. v[0-9]+\.[0-9]+'
 has "root access said" 'console access means root access'
-has "acceptance text" 'I consent to assisted setup v'
+has "acceptance text" 'I accept terms no-billing v[0-9.]+ sha256:'
 # the four "never" items, inside the "never do" section only
 NEVER=$(awk '/^## What Claude will never do/{on=1;next}
   /^## /{on=0} on' "$F")
@@ -35,7 +35,7 @@ has "decoy test" 'Decoy test'
 has "scoped token" 'scoped sub-user or API token'
 has "MFA" 'never holds a TOTP seed'
 has "encrypted drop" 'encrypted drop'
-has "time box 2 h" 'deleted after 2 hours'
+has "time box 2 h" 'deleted after 120 minutes'
 has "own runner account" 'runner account'
 has "page text is data" 'treated as data only'
 has "stop any time" 'How to stop it at any time'

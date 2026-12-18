@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""render-consent: fill the consent template from one access profile (#1237).
+
+  tools/render-consent PROFILE            print the hash and acceptance line
+  tools/render-consent PROFILE --text     print the rendered page
+  tools/render-consent PROFILE --out FILE write the rendered page to FILE
+  tools/render-consent --check            render every profile; also fail if
+                                          the published page differs from the
+                                          rendered no-billing profile
+
+Template: wiki/legal/assisted-setup-consent.template.md ($name blanks,
+stdlib string.Template). Profiles: wiki/legal/consent-profiles/NAME.json.
+It fails when a blank has no profile key, or a profile key is not used
+by the template. The sha256 is of the UTF-8 rendered text; the customer
+accepts "I accept terms PROFILE vVERSION sha256:FIRST12".
+The runner (phase 2.3) reads its allow and deny lists from the same JSON.
+Env (for tests): CONSENT_TEMPLATE, CONSENT_PROFILES_DIR, CONSENT_PAGE.
+Exit: 0 ok, 1 a render or check failed, 2 usage.
+"""
+import hashlib
+import json
+import os
+import re
+import string
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LEGAL = os.path.join(ROOT, "wiki", "legal")
+TEMPLATE = os.environ.get("CONSENT_TEMPLATE") or os.path.join(
+    LEGAL, "assisted-setup-consent.template.md")
+PROFILES = os.environ.get("CONSENT_PROFILES_DIR") or os.path.join(
+    LEGAL, "consent-profiles")
+PAGE = os.environ.get("CONSENT_PAGE") or os.path.join(
+    LEGAL, "assisted-setup-consent.md")
+DEFAULT = "no-billing"
+LISTS = ("allowed_actions", "denied_actions", "allowed_pages")
+
+
+class Fail(Exception):
+    pass
+
+
+def load(name):
+    if not re.fullmatch(r"[a-z0-9-]+", name):
+        raise Fail("bad profile name: %r" % name)
+    path = os.path.join(PROFILES, name + ".json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            p = json.load(f)
+    except (OSError, ValueError) as e:
+        raise Fail("%s: cannot read profile: %s" % (name, e))
+    if not isinstance(p, dict):
+        raise Fail("%s: profile is not an object" % name)
+    if p.get("profile") != name:
+        raise Fail("%s: key profile is %r, must match the file name"
+                   % (name, p.get("profile")))
+    for k in LISTS:
+        v = p.get(k)
+        if not (isinstance(v, list) and v
+                and all(isinstance(x, str) and x for x in v)):
+            raise Fail("%s: %s must be a non-empty list of text" % (name, k))
+    return p
+
+
+def blanks(text):
+    found = set()
+    for m in string.Template.pattern.finditer(text):
+        if m.group("invalid") is not None:
+            raise Fail("template has a stray $")
+        n = m.group("named") or m.group("braced")
+        if n:
+            found.add(n)
+    return found
+
+
+def render(name):
+    p = load(name)
+    with open(TEMPLATE, encoding="utf-8") as f:
+        tpl = f.read()
+    need = blanks(tpl)
+    missing = sorted(need - set(p))
+    if missing:
+        raise Fail("%s: profile lacks key(s) for blank(s): %s"
+                   % (name, ", ".join(missing)))
+    unused = sorted(set(p) - need)
+    if unused:
+        raise Fail("%s: profile key(s) unused by the template: %s"
+                   % (name, ", ".join(unused)))
+    vals = {k: ("\n".join("- " + x for x in v) if k in LISTS else str(v))
+            for k, v in p.items()}
+    text = string.Template(tpl).substitute(vals)
+    if not text.isascii():
+        raise Fail("%s: rendered text is not ASCII" % name)
+    return p, text
+
+
+def digest(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def acceptance(p, h):
+    return "I accept terms %s v%s sha256:%s" % (p["profile"], p["version"],
+                                                  h[:12])
+
+
+def check():
+    names = sorted(f[:-5] for f in os.listdir(PROFILES)
+                   if f.endswith(".json"))
+    if DEFAULT not in names:
+        raise Fail("no %s profile" % DEFAULT)
+    for n in names:
+        p, text = render(n)
+        h = digest(text)
+        print("ok   %s v%s sha256:%s" % (n, p["version"], h))
+        if n == DEFAULT:
+            try:
+                with open(PAGE, encoding="utf-8") as f:
+                    page = f.read()
+            except OSError as e:
+                raise Fail("cannot read %s: %s" % (PAGE, e))
+            if page != text:
+                raise Fail("%s is stale: run tools/render-consent %s --out "
+                           "wiki/legal/assisted-setup-consent.md"
+                           % (os.path.basename(PAGE), DEFAULT))
+            print("ok   published page matches %s" % DEFAULT)
+
+
+def main(argv):
+    try:
+        if argv == ["--check"]:
+            check()
+            return 0
+        if not argv or argv[0].startswith("-"):
+            print(__doc__.split("\n\n")[0], file=sys.stderr)
+            return 2
+        name, rest = argv[0], argv[1:]
+        if rest not in ([], ["--text"]) and not (
+                len(rest) == 2 and rest[0] == "--out"):
+            print("usage: render-consent PROFILE [--text|--out FILE]",
+                  file=sys.stderr)
+            return 2
+        p, text = render(name)
+        h = digest(text)
+        if rest == ["--text"]:
+            sys.stdout.write(text)
+            return 0
+        if rest:
+            with open(rest[1], "w", encoding="utf-8") as f:  # plain-write: one-shot output file
+                f.write(text)
+            print("wrote %s" % rest[1])
+        print("sha256:%s" % h)
+        print(acceptance(p, h))
+        return 0
+    except Fail as e:
+        print("FAIL %s" % e, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
