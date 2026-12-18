@@ -19,7 +19,8 @@ H=0123456789abcdef0123456789abcdef01234567
 H2=fedcba9876543210fedcba9876543210fedcba98
 mkdir -p "$T/bin" "$T/tools" "$T/.github" "$T/rv" "$T/st"
 cp "$D/tools/route-merge-green-prs" "$D/tools/self-merge-pr" \
-  "$D/tools/check-protected-paths" "$D/tools/gh_limit.py" "$D/tools/atomic_write.py" "$T/tools/"
+  "$D/tools/check-protected-paths" "$D/tools/gh_limit.py" "$D/tools/atomic_write.py" \
+  "$D/tools/merge_lock.py" "$T/tools/"
 cp "$D/.github/CODEOWNERS" "$T/.github/"
 # review-worker-pr must never run: the sweep reads saved reviews
 printf '#!/bin/sh\necho ran >>"%s/review.ran"\nexit 2\n' "$T" >"$T/tools/review-worker-pr"
@@ -51,6 +52,8 @@ EOF
 chmod +x "$T/bin/"* "$T/tools/"*
 export PATH=$T/bin:$PATH PR_REPO=o/p REVIEW_DIR=$T/rv STATE_DIR=$T/st
 export GH_LIMIT_DIR=$T/gl
+export XDG_STATE_HOME=$T/xdg  # #1363: test-only merge lock
+LOCK=$T/xdg/claude-setup/merge.lock
 # the card repo (board.env REPO) differs from the PR repo (PR_REPO above)
 printf 'REPO=o/cards\n' >"$T/board.env"; export BOARD_CONFIG=$T/board.env
 export SECRETARY=$T/bin/secretary BOARD=$T/bin/board
@@ -518,6 +521,16 @@ t "#1357 worker pushed over refreshed head: slot frees" 'upd 12'
 reset; echo 3 >"$T/behind"; CHK9=IN_PROGRESS HD9=$H2 two9; slot 5500 9 "$H" ""; go
 t "#1357 held over 90 min: slot frees" 'upd 12'
 export RP_JSON='[{"number":12,"changes":false}]'
+
+# #1363: one merge lock shared with hand-merge-pr
+hold() { mkdir -p "${LOCK%/*}"; flock "$LOCK" sleep "$1" & sleep 0.3; }
+reset; hold 3; go; wait
+t "#1363 lock held: no merge" '[ $rc = 0 ] && ! merged'
+t "#1363 lock held: logs busy" 'grep -q "merge-sweep: PR 12: merge lock busy, next tick" <<<"$out"'
+reset; echo 3 >"$T/behind"; hold 3; go; wait
+t "#1363 lock held, behind main: no update-branch" '! grep -q update-branch "$T/gh.log"'
+reset; go
+t "#1363 lock free: merged" 'merged && ! grep -q "lock busy" <<<"$out"'
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
