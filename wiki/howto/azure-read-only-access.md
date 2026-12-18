@@ -1,0 +1,28 @@
+# Azure read-only access for Claude (#1361)
+
+Owner steps. Plan: [cloud-credentials](../plans/cloud-credentials.md), phase 2. Nothing here was run by a worker. The host side (helper user, cert install, expiry alarm) is #1359.
+
+## Design
+- A service principal (SP) with a certificate credential, not a managed identity: Conditional Access applies to SPs (community opinion, r/AZURE).
+- Role: built-in Reader at subscription scope. It allows `*/read` and excludes secrets (listKeys is an action, not a read). No Key Vault data role.
+- Tokens are valid up to 90 min and cannot be revoked, unless the client asks for CAE (capability cp1).
+
+## Setup
+1. Put the public cert on a path you can read. Never the key.
+2. Copy `modules/cloud-access/azure/azure-cloud-access.conf.example` to an untracked `azure-cloud-access.conf`. Fill in tenant, subscription, SP name, cert path.
+3. Print the steps: `bash modules/cloud-access/azure/render-azure-cloud-access.sh azure-cloud-access.conf`. It never runs them.
+4. Run the printed `az` commands yourself as an owner.
+
+azure-cli comes from packages.microsoft.com, key microsoft-2025.asc, pinned by its fingerprint (not Red Hat's older key). Record only: nothing is installed by this card.
+
+## Test (plan phase 2)
+1. `az login --service-principal` with the cert, then `az account show`: shows the subscription.
+2. A write is denied: `az group create` returns AuthorizationFailed.
+3. A secret read is denied: `az keyvault secret list` fails.
+4. The Activity Log shows the denied write. Reads are not logged there.
+
+## Revoke
+1. Remove the SP cert credential: `az ad sp credential delete`.
+2. Remove the role assignment: `az role assignment delete`.
+3. Wait 90 min: tokens already issued stay valid up to 90 min.
+4. Read the Activity Log for the exposed window.
