@@ -1,6 +1,6 @@
 # Plan: 2FA (TOTP) approval for security-boundary changes (#249)
 
-Status: waiting on user: yes to run the part 2 sudo plan, pick the push channel (Open 1) and the code-entry place (Open 2). Built and inert: verifier, approve tool and record, push hook (parts 1, 3, 4); installer script written, not run (part 2). Left after the yes: wire sudo-window to `approve check --consume` (protected path). Module README: `modules/security/totp/README.md`.
+Status: part 2 installed (gsu run 20261217-191846, files match the pinned hashes). Opens 1 and 2 decided in [decision 0111](../decisions/0111-totp-code-at-gsu-terminal.md). Next: card #1241 (gsu-totp plan line, protected path), then the user's pairing test. Module README: `modules/security/totp/README.md`.
 
 ## Why
 Today every comment on the comms issues is posted by one GitHub account through Claude's own token, so nothing can tell the user's "yes" from Claude's (security-guard.md, item 3). A TOTP code is something only the user's phone can make, so a root-owned check of it is real proof of approval.
