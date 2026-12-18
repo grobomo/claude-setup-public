@@ -49,6 +49,7 @@ How the setup works today, in five points:
 - [Legal drafts: consent template and access profiles (#1237)](legal/README.md)
 - [Consent page template (#1237)](legal/assisted-setup-consent.template.md) -- fixed terms with $name blanks
 - [Processes: label runbooks, format and loader (#1242)](processes/README.md)
+- [Process: deploy v1, runbook for deploy cards (#1244)](processes/deploy.md)
 - [Alarm runbook: owner and first action per alarm (#1172)](howto/alarm-runbook.md)
 - [Read a card with its reactions (#648)](howto/read-card.md)
 - [Dry-run rollouts: end date, pass rule, auto reminder (#1197)](howto/dry-run-rollouts.md)

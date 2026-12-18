@@ -53,4 +53,4 @@ Parser and interface: `process_for(labels)` and
 
 ## Processes
 
-None yet (deploy comes in a later card).
+- [deploy](deploy.md): judge a dry run, check a deploy, a failed live check (v1, #1244). Helper: `tools/collect-deploy-evidence`.

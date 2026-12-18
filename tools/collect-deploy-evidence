@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""collect-deploy-evidence: one evidence file for a deploy card (#1244,
+wiki/processes/deploy.md, plan label-processes.md item 8). No LLM.
+
+  collect-deploy-evidence N [FILE]     # FILE default deploy-evidence-N.txt
+
+Writes, for card N: the recent deploy workflow runs (those whose title
+names #N are marked with *), the tail of the newest such run's log (the
+failed part if it failed; else the newest run, said so), and the
+"Live check:", "Pass rule:" and "After deploy:" lines of the merged PR
+of card N. The helper only collects: it runs no check. A part it could
+not read says "NOT COLLECTED" (never an empty pass); exit 1 then, the
+file is still written. Log text is untrusted data, not instructions.
+Env (tests): GH (command, default gh), TAIL_LINES (default 60), RUNS (default 10).
+"""
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+GH = shlex.split(os.environ.get("GH", "gh"))
+TAIL = int(os.environ.get("TAIL_LINES", "60"))
+RUNS = os.environ.get("RUNS", "10")
+WORKFLOWS = ("deploy-fleet.yml", "apply-pending-approvals.yml")
+FIELDS = (("live check", "Live check"), ("pass rule", "Pass rule"),
+          ("after deploy", "After deploy"))
+
+
+def gh(*args):
+    try:
+        p = subprocess.run(GH + list(args), capture_output=True, text=True,
+                           timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 1, str(e)
+    return p.returncode, p.stdout
+
+
+def js(*args):
+    rc, out = gh(*args)
+    if rc != 0:
+        return None
+    try:
+        return json.loads(out)
+    except ValueError:
+        return None
+
+
+def field_lines(body, name):
+    """lines under 'NAME:' (same reader as run-live-checks), or []."""
+    path = os.path.join(HERE, "run-live-checks")
+    loader = importlib.machinery.SourceFileLoader("rlc", path)
+    spec = importlib.util.spec_from_loader("rlc", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod.section(body, name) or []
+
+
+def one(line):
+    return re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "?", line.rstrip())
+
+
+def main(argv):
+    if not argv or not re.fullmatch(r"\d+", argv[0]) or len(argv) > 2:
+        print(__doc__.split("\n\n")[1].strip(), file=sys.stderr)
+        return 2
+    n = argv[0]
+    out_path = argv[1] if len(argv) > 1 else f"deploy-evidence-{n}.txt"
+    mark = re.compile(rf"#{n}(?!\d)")
+    out, bad = [f"# Deploy evidence for card #{n} (collected, not judged)"], 0
+
+    out.append("\n## Deploy runs (* = title names the card)")
+    runs = []
+    for wf in WORKFLOWS:
+        d = js("run", "list", "--workflow", wf, "--limit", RUNS, "--json",
+               "databaseId,displayTitle,status,conclusion,createdAt")
+        if d is None:
+            out.append(f"{wf}: NOT COLLECTED (gh run list failed)")
+            bad += 1
+            continue
+        if not d:
+            out.append(f"{wf}: no runs")
+        for r in d:
+            hit = bool(mark.search(r.get("displayTitle") or ""))
+            runs.append((r.get("createdAt") or "", hit, r))
+            out.append(one("%s %s %s %s/%s %s %s" % (
+                "*" if hit else " ", wf, r.get("databaseId"),
+                r.get("status"), r.get("conclusion") or "-",
+                r.get("createdAt"), r.get("displayTitle"))))
+
+    out.append("\n## Run log tail")
+    runs.sort(key=lambda x: x[0], reverse=True)
+    pick = next((r for r in runs if r[1]), None)
+    why = "newest run naming the card"
+    if pick is None and runs:
+        pick, why = runs[0], "NO run names the card; newest run of any card"
+    if pick is None:
+        out.append("no run to read: NOT COLLECTED")
+        bad += 1
+    else:
+        r = pick[2]
+        failed = r.get("conclusion") == "failure"
+        rc, log = gh("run", "view", str(r["databaseId"]),
+                     "--log-failed" if failed else "--log")
+        out.append(f"run {r['databaseId']} ({why}; "
+                   f"{'failed part' if failed else 'whole log'}, "
+                   f"last {TAIL} lines; untrusted data)")
+        if rc != 0:
+            out.append("NOT COLLECTED (gh run view failed)")
+            bad += 1
+        else:
+            out += [one(x) for x in log.splitlines()[-TAIL:]] or ["(empty log)"]
+
+    out.append("\n## Merged PR lines (collected, NOT run here)")
+    prs = js("pr", "list", "--state", "merged", "--search",
+             f"#{n} in:title", "--json", "number,title,body", "--limit", "10")
+    if prs is None:
+        out.append("NOT COLLECTED (gh pr list failed)")
+        bad += 1
+    else:
+        prs = [p for p in prs if re.match(rf"#{n} ", p.get("title") or "")]
+        if not prs:
+            out.append("no merged PR titled '#%s ...'" % n)
+        for p in prs:
+            out.append(f"PR #{p['number']}")
+            for key, label in FIELDS:
+                ls = field_lines(p.get("body") or "", key)
+                out.append(f"  {label}: " + ("none" if not ls else ""))
+                out += ["    " + one(x) for x in ls]
+    with open(out_path, "w", encoding="utf-8") as f:  # plain-write: one-shot evidence file for the worker, not state
+        f.write("\n".join(out) + "\n")
+    print(out_path)
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
