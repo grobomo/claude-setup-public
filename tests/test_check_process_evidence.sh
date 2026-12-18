@@ -11,6 +11,8 @@ ok() { echo "ok   $1"; pass=$((pass+1)); }
 no() { echo "FAIL $1"; fail=$((fail+1)); }
 t() { if eval "$2"; then ok "$1"; else no "$1"; fi; }
 export ROUTE_OUT=$T/routes ROUTE_DB=$T/routes.db GH=$T/gh
+export BOARD_CONFIG=$T/none.env
+unset REPO
 mkdir -p "$ROUTE_OUT"
 rec() { # CARD VERSION
   printf 'deploy v%s abcd1234\n' "$2" >"$ROUTE_OUT/$1.process"
@@ -97,6 +99,15 @@ c.commit()
 PY
 run --digest
 t "D1 digest line" 'rc 0 && has "process deploy: 2 done, median start to done 2.0h, send-backs 3"'
+# D3: no REPO env -> REPO= from board.env, passed to gh as -R
+printf 'PUBLIC_REPO=x/pub\nREPO="o/cards"\n' >"$T/board.env"
+cat >"$GH" <<'EOF'
+#!/bin/bash
+echo "$*" >>"${GH_LOG:?}"
+echo '{"closedAt":null}'
+EOF
+GH_LOG=$T/ghlog BOARD_CONFIG=$T/board.env run --digest
+t "D3 board.env REPO -> gh -R" 'grep -q -- "-R o/cards$" "$T/ghlog" && ! grep -qv -- "-R o/cards$" "$T/ghlog"'
 rm -f "$ROUTE_OUT"/*.process*; run --digest
 t "D2 nothing recorded" 'rc 0 && has "process digest: no recorded process cards"'
 

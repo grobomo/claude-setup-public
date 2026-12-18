@@ -18,7 +18,8 @@ Exit: 0 all there, 1 something missing, 4 usage.
 (fix runs in the router's fixes table, rebases not counted).
 
 Env: ROUTE_OUT (default STATE/routes), ROUTE_DB (STATE/routes.db),
-REPO (board repo; default REPO= in board.env), GH (gh binary).
+REPO (board repo; else REPO= in BOARD_CONFIG, default
+~/.config/claude-setup/board.env), GH (gh binary).
 """
 import json
 import os
@@ -98,10 +99,25 @@ def check(n, body):
     return lines, ok
 
 
+def board_repo():
+    """REPO from env, else REPO= in board.env (as tools/approve-pr)."""
+    if os.environ.get("REPO"):
+        return os.environ["REPO"]
+    p = os.environ.get("BOARD_CONFIG") or os.path.expanduser(
+        "~/.config/claude-setup/board.env")
+    try:
+        for line in open(p, encoding="utf-8"):
+            if line.startswith("REPO="):
+                return line.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    return ""
+
+
 def closed_at(n):
     """Epoch seconds the card was closed, or None (open or gh failed)."""
     cmd = [os.environ.get("GH") or "gh", "issue", "view", str(n), "--json", "closedAt"]
-    repo = os.environ.get("REPO")
+    repo = board_repo()
     if repo:
         cmd += ["-R", repo]
     r = subprocess.run(cmd, capture_output=True, text=True)
