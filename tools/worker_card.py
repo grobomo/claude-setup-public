@@ -28,6 +28,14 @@ process_for(labels, root=None) -> Process or None (#1242, plan
 process_rules(name, now_labels, root=None) -> dict single, first,
   held (#1242, item 5): held = Single and a card with that label is
   already in Now. Unknown or bad process: all False.
+single_held(labels, now_labels, root=None) -> "" or why the card
+  waits (#1243, item 5): its process is Single and a card with that
+  label is in Now. Router offer and route-start both call it.
+first_order(cards, names_of, waited_of, root=None) -> cards with
+  First process cards moved ahead (#1243, item 5), but never past an
+  ordinary card that waited FIRST_CAP_S (2 h) or more. Stable.
+PROCESS_ROOT (env) overrides the tree the process files are read
+  from (tests); default: this file's repo.
 Process: a dict with name, version, use_when, single, first,
   sections (title -> text), text, hash (8 hex chars). Later cards
   call these two functions and never edit the parser.
@@ -128,7 +136,7 @@ _NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
 
 def _process_root(root):
-    return root or os.path.join(os.path.dirname(os.path.realpath(__file__)),
+    return root or os.environ.get("PROCESS_ROOT") or os.path.join(os.path.dirname(os.path.realpath(__file__)),
                                 "..")
 
 
@@ -220,3 +228,28 @@ def process_rules(name, now_labels, root=None):
         return {"single": False, "first": False, "held": False}
     return {"single": p["single"], "first": p["first"],
             "held": p["single"] and name in list(now_labels or ())}
+
+
+FIRST_CAP_S = 2 * 3600  # item 5: ordinary cards never starve
+
+
+def single_held(labels, now_labels, root=None):
+    """#1243: why a card with `labels` must wait ("" = it may start)."""
+    p = process_for(labels, root)
+    if p and process_rules(p["name"], now_labels, root)["held"]:
+        return f"process {p['name']} is Single, a {p['name']} card is in Now"
+    return ""
+
+
+def first_order(cards, names_of, waited_of, root=None, cap_s=FIRST_CAP_S):
+    """#1243: each First card moves up past ordinary cards that waited
+    under cap_s; it stops behind another First card or an old one."""
+    out = []  # (card, first)
+    for c in cards:
+        p = process_for(names_of(c), root)
+        first = bool(p and p["first"])
+        i = len(out)
+        while first and i and not out[i - 1][1] and waited_of(out[i - 1][0]) < cap_s:
+            i -= 1
+        out.insert(i, (c, first))
+    return [c for c, _ in out]

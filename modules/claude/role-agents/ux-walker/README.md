@@ -137,9 +137,35 @@ Plan: wiki/plans/ux-walker.md (decisions 2, 3, 4, 8). This folder holds the glue
 
 The answer is cleaned by the runner: JSON shape check (bad JSON exits 2), titles cut to 100 chars, bodies to 4000, `@mentions` removed, at most 3 cards, labels only `role:ux` and `judgment` (anything else, including `worker-ok` and `manager`, is dropped; the filing phase adds `manager` itself).
 
-## Not here yet
+## Install and uninstall (phase 10, #1291)
 
-The off switches and install (phase 10).
+Install: `sh modules/claude/continuous-work/install-continuous-work.sh install` copies `ux-walk.timer` (weekly inbox entry) and `ux-walk-trigger.timer` (hourly trigger) into `~/.config/systemd/user` and enables them. `ux-walk-trigger.service` sets `UX_WALKER_ENABLED=1` and `UX_MAX_CARDS=3`, so the switches below are visible in the unit; change one with `systemctl --user edit ux-walk-trigger.service` (an override; the installer overwrites the unit file).
+
+Uninstall: `install-continuous-work.sh undo` disables and removes all its units, the ux ones included (the plan named `install-role-agents.sh --uninstall`, but that installer does not own the ux units).
+
+Test: `continuous-work/tests/test_install_units.sh` (2i: defaults in the unit).
+
+## Live path and off switches (#1315)
+
+`trigger-role-agent.py ux` runs the walker's own chain, not
+`file-role-cards.py`: flows (`check-comms-app-browser --run flows.py`,
+into `STATE_DIR/roles/ux/walk`) -> `run-ux-walker-agent.py` on that dir ->
+`file-ux-cards.py`, which gets the flow findings plus the agent's cards
+(as `judgment`). So key dedupe, `seen.json`, the 30-day memory and the
+3-card cap run live. Flows or agent exit 3 is the RAM skip (entries stay,
+next tick retries). Other roles are unchanged.
+
+Off switches, in order of reach:
+
+- `STOP-ALL` in the state dir: skips.
+- `UX_WALKER_ENABLED=0` (unit env): the trigger logs "UX_WALKER_ENABLED=0;
+  skipping" and does nothing (no stamp, entries stay).
+- `UX_MAX_CARDS=0`: dry run. The chain runs, `file-ux-cards.py` files
+  nothing and the journal gets `ux filer: would file: ...` lines.
+  1 to 3 lowers the cap.
+- `systemctl --user disable --now ux-walk-trigger.timer`.
+
+Tests: `tests/test_trigger_role_agent.sh`, `tests/test_file_ux_cards.sh`.
 
 ## Trigger (phase 9, #1057)
 
