@@ -137,9 +137,13 @@ Plan: wiki/plans/ux-walker.md (decisions 2, 3, 4, 8). This folder holds the glue
 
 The answer is cleaned by the runner: JSON shape check (bad JSON exits 2), titles cut to 100 chars, bodies to 4000, `@mentions` removed, at most 3 cards, labels only `role:ux` and `judgment` (anything else, including `worker-ok` and `manager`, is dropped; the filing phase adds `manager` itself).
 
-## Not here yet
+## Install and uninstall (phase 10, #1291)
 
-The off switches and install (phase 10).
+Install: `sh modules/claude/continuous-work/install-continuous-work.sh install` copies `ux-walk.timer` (weekly inbox entry) and `ux-walk-trigger.timer` (hourly trigger) into `~/.config/systemd/user` and enables them. `ux-walk-trigger.service` sets `UX_WALKER_ENABLED=1` and `UX_MAX_CARDS=3`, so the switches below are visible in the unit; change one with `systemctl --user edit ux-walk-trigger.service` (an override; the installer overwrites the unit file).
+
+Uninstall: `install-continuous-work.sh undo` disables and removes all its units, the ux ones included (the plan named `install-role-agents.sh --uninstall`, but that installer does not own the ux units).
+
+Test: `continuous-work/tests/test_install_units.sh` (2i: defaults in the unit).
 
 ## Live path and off switches (#1315)
 
