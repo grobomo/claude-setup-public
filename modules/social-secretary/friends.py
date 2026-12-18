@@ -115,6 +115,15 @@ def today_list(friends, today, within=14):
     return {"due": due, "dates": dates}
 
 
+def today_payload(friends, today, within=14):
+    """today_list as the JSON the page shows, stamped with the day it is for."""
+    t = today_list(friends, today, within)
+    return {"date": today.isoformat(),
+            "due": [{"id": s, "name": friends[s]["name"], "overdue": o} for s, o in t["due"]],
+            "dates": [{"id": s, "name": friends[s]["name"], "away": a, "label": lb}
+                      for s, a, lb in t["dates"]]}
+
+
 def search(friends, query):
     q = query.strip().lower()
     return [s for s, f in friends.items() if q in f["name"].lower() or q in s]

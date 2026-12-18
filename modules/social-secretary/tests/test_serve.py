@@ -179,5 +179,20 @@ class T(unittest.TestCase):
         self.assertIn("LOGIN_SECRET_FILE", r.stderr)
 
 
+    def today_src(self):
+        return json.loads(self.get("/api/today")[1])["source"]
+
+    def test_today_prefers_timer_file_for_today_only(self):
+        f = Path(self.tmp.name, "today.json")
+        try:
+            f.write_text(json.dumps({"date": "2000-01-01", "due": [], "dates": []}))
+            self.assertEqual(self.today_src(), "live")
+            f.write_text(json.dumps({"date": dt.date.today().isoformat(),
+                                     "due": [], "dates": []}))
+            self.assertEqual(self.today_src(), "timer")
+        finally:
+            f.unlink()
+
+
 if __name__ == "__main__":
     unittest.main()
