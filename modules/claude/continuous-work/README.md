@@ -37,7 +37,10 @@ archives it (`handoff.md.done-<time>`), so it is acted on once. Max 6,000 charac
   handoff" prompt;
 - waits while a package manager runs, or while `~/.local/state/claude-setup/PAUSE`
   exists (the pause expires by itself after 60 minutes);
-- after 3 starts in an hour it stops and writes `ALERT-claude-work` (the start hook shows
+- planned handoff restarts (`restart-claude-work.sh` touches `RESTART-HANDOFF`) are tagged `handoff` in
+  `claude-work.starts` and do not count as crashes; they have their own cap of 8 per hour
+  (`MAX_HANDOFF_STARTS`, alert text says "handoff restarts"); a marker older than 10 minutes is ignored;
+- after 3 crash starts in an hour it stops and writes `ALERT-claude-work` (the start hook shows
   it). Log: `~/.local/state/claude-setup/claude-work.log`.
 
 User commands:
