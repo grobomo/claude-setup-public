@@ -77,5 +77,13 @@ t touching-guard-fails 1 "diff --git a/tools/check-flip-live-diff b/tools/check-
 @@ -1 +1 @@
 -MODE=a
 +MODE=b"
+t removed-sql-comment-fails 1 "$H
+--- note
+-DEPLOY_AGENT_MODE=dry-run
++DEPLOY_AGENT_MODE=live"
+t added-plusplus-line-fails 1 "$H
+-DEPLOY_AGENT_MODE=dry-run
++DEPLOY_AGENT_MODE=live
++++ x"
 echo "$pass passed, $fail failed"
 [ $fail = 0 ]

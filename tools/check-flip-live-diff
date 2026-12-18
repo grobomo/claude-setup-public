@@ -25,14 +25,18 @@ LINE = re.compile(r"(\s*)([\w.-]*(?i:mode)[\w.-]*)(\s*[=:]\s*)([A-Za-z0-9_-]+)")
 
 def check(text):
     files, minus, plus = [], [], []
+    in_hunk = False  # "--- "/"+++ " are headers only before "@@"
     for ln in text.splitlines():
         if ln.startswith("diff --git "):
             files.append(ln)
+            in_hunk = False
+        elif ln.startswith("@@"):
+            in_hunk = True
         elif re.match(r"(new|deleted) file mode|old mode|new mode|"
                       r"rename |copy |similarity |Binary files|"
                       r"GIT binary patch", ln):
             return "FAIL: " + ln.split(" ", 2)[0] + " change, not a one-line edit"
-        elif ln.startswith(("--- ", "+++ ")):
+        elif not in_hunk and ln.startswith(("--- ", "+++ ")):
             continue
         elif ln.startswith("-"):
             minus.append(ln[1:])
