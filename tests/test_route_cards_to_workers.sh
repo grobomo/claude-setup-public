@@ -96,7 +96,7 @@ export ROUTE_SECRETARY_CMD=$T/bin/secretary
 cat >"$T/bin/unblock" <<'XEOF'
 #!/bin/bash
 echo "unblock $*" >>"$RT/unblock.log"
-cat "$RT/unblock-out" 2>/dev/null; exit 0
+cat "$RT/unblock-out" 2>/dev/null; exit "$(cat "$RT/unblock-rc" 2>/dev/null || echo 0)"
 XEOF
 chmod +x "$T/bin/unblock"; export ROUTE_UNBLOCK_CMD=$T/bin/unblock
 export RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc
@@ -464,5 +464,15 @@ reset; cards "$(card 5 Queued 3 "$W")"
 (export ROUTE_HISTORY=$T/hist.jsonl MEMINFO=$T/mem SECRETARY=$T/okbin BOARD=$T/okboard ROUTE_PROPOSE_ADD_WORKER=on; r)
 chk "PK2 knob not off: propose-add-worker runs" '[ -e "$STATE_DIR/add-worker-proposed" ]'
 rm -f "$STATE_DIR/add-worker-proposed"
+# #1336: After: lines from unblock-cards keep a card out of this tick
+reset; cards "$(card 5 Queued 3 "$W")"; echo "#5: blocked (After: PR 44 not done)" >"$T/unblock-out"; r
+chk "AF1 '#N: blocked (After:...)' -> not routed" '[[ $LOG != *"start claude2 5"* ]] && [[ $OUT == *"#5 blocked"* ]]'
+reset; cards "$(card 5 Queued 3 "$W")"; echo "#5: held (After: lookup failed: x)" >"$T/unblock-out"; r
+chk "AF2 lookup error (held) -> not routed" '[[ $LOG != *"start claude2 5"* ]]'
+reset; cards "$(card 5 Queued 3 "$W")"; echo "after: held all (bodies unreadable: x)" >"$T/unblock-out"; echo 1 >"$T/unblock-rc"; r
+chk "AF3 held all + exit 1 -> still not routed" '[[ $LOG != *"start claude2 5"* ]]'
+rm -f "$T/unblock-rc"; reset; cards "$(card 5 Queued 3 "$W")"; : >"$T/unblock-out"; r
+chk "AF4 no After: line -> routed as before" '[[ $LOG == *"start claude2 5"* ]]'
+rm -f "$T/unblock-out"
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]
