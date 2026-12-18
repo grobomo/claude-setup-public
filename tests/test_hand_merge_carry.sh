@@ -1,5 +1,5 @@
 #!/bin/bash
-# shellcheck disable=SC2016  # checks are eval strings
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
 # #1287: tools/hand-merge-pr and an OK REVIEW (not an approve-pr file)
 # on an older head. REAL guard, protected-path checker and git; fake
 # gh. The PR touches a protected path and has "Manager: OK" on head H.
