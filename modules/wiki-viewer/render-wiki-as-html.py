@@ -119,8 +119,27 @@ def page(title, body, side, depth, footer):
 """
 
 
+def generated_index(wiki):
+    """Text of INDEX.md built from the pages' Index lines (#1428), or None.
+    INDEX.md is not committed, so a fresh checkout lacks it but README
+    links to it. Built in memory: the source folder is not written."""
+    import importlib.util
+    tool = os.path.join(HERE, "..", "..", "tools", "build-wiki-index.py")
+    if not os.path.isfile(tool):
+        return None
+    spec = importlib.util.spec_from_file_location("build_wiki_index", tool)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.build(wiki)
+
+
 def render(wiki, out, source_url="", private_dir=""):
     src = {p: os.path.join(wiki, p) for p in pages(wiki)}
+    made = None
+    if "INDEX.md" not in src:
+        made = generated_index(wiki)
+        if made is not None:
+            src["INDEX.md"] = None
     private = set()
     if private_dir:   # #69: this server's pages, at their own paths
         for p in pages(private_dir):
@@ -129,7 +148,8 @@ def render(wiki, out, source_url="", private_dir=""):
                 private.add(p)
     all_pages = sorted(src, key=lambda p: (p != "README.md", p.count("/"), p))
     known = set(all_pages)
-    texts = {p: open(src[p], encoding="utf-8").read() for p in all_pages}
+    texts = {p: (made if src[p] is None else open(src[p], encoding="utf-8").read())
+             for p in all_pages}
     titles = {p: title_of(texts[p], p) for p in all_pages}
     broken, index = [], []
     os.makedirs(out, exist_ok=True)
@@ -152,7 +172,7 @@ def render(wiki, out, source_url="", private_dir=""):
             items = "".join(f'<li><a href="#{i}">{t}</a></li>' for i, t in heads)
             body = f'<div class="toc"><b>Contents</b><ol>{items}</ol></div>\n' + body
         body = rewrite_links(body, p, known, source_url, broken)
-        changed = time.strftime("%Y-%m-%d", time.localtime(os.path.getmtime(src[p])))
+        changed = time.strftime("%Y-%m-%d", time.localtime(os.path.getmtime(src[p] or wiki)))
         footer = (f"Source: {'private wiki: ' if p in private else ''}{html.escape(p)}"
                   f" &middot; last changed {changed}")
         dest = os.path.join(out, html_name(p))
