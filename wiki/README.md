@@ -41,7 +41,6 @@ How the setup works today, in five points:
 
 ## Index
 
-- [VPS idempotence check](howto/vps-idempotence-ci.md) - apply the playbook twice, fail on change (#1274)
 - [Lessons (training manual)](lessons.md)
 - [New lessons: one file each (#318)](lessons/README.md) -- list: `tools/list-lessons`
 - [Worker notes: corrections from review (#275)](worker-notes.md) -- workers read it first
@@ -53,6 +52,7 @@ How the setup works today, in five points:
 - [Processes: label runbooks, format and loader (#1242)](processes/README.md)
 - [Process: deploy v1, runbook for deploy cards (#1244)](processes/deploy.md)
 - [Alarm runbook: owner and first action per alarm (#1172)](howto/alarm-runbook.md)
+- [VPS idempotence check](howto/vps-idempotence-ci.md) - apply the playbook twice, fail on change (#1274)
 - [Read a card with its reactions (#648)](howto/read-card.md)
 - [Dry-run rollouts: end date, pass rule, auto reminder (#1197)](howto/dry-run-rollouts.md)
 - [The manager duty ledger: count hand duties, weekly view (#1134)](howto/manager-duty-ledger.md)
