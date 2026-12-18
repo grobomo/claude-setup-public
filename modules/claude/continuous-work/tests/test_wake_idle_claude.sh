@@ -19,7 +19,15 @@ trap 'tm kill-server 2>/dev/null; rm -rf "$T"' EXIT INT TERM
 # fake board: "news" prints $T/news once (like the real one, marks it seen)
 printf '#!/bin/sh\n[ "$1" = sync-now ] && echo sync >> "%s/order"\n[ "$1" = list ] && echo list >> "%s/order" && echo x >> "%s/listcalls" && { cat "%s/listout" 2>/dev/null || echo "#1 [Now] card one"; }\n[ "$1" = lint ] && echo x >> "%s/lintcalls" && echo "#9 [Now] untouched 5 days: x"\n[ "$1" = news ] && [ -f "%s/news" ] && cat "%s/news" && rm -f "%s/news"\nexit 0\n' "$T" "$T" "$T" "$T" "$T" "$T" "$T" "$T" > "$T/board"
 chmod +x "$T/board"
-typed() { tm capture-pane -p -t work 2>/dev/null; }
+typed() { tm capture-pane -pJ -t work 2>/dev/null; }
+# Polling instead of a fixed sleep (#1383): the pane shows typed text only
+# once cat is scheduled, which can take seconds on a loaded runner.
+# waitfor COND [N]: poll COND every 0.1 s, up to N tries (default 150 = 15 s).
+waitfor() { local i=0; while [ $i -lt "${2:-150}" ] && ! eval "$1" 2>/dev/null; do sleep 0.1; i=$((i+1)); done; }
+# typedw TEXT: true once the work pane shows TEXT (fixed string), else false after 15 s.
+typedw() { local i=0; while [ $i -lt 150 ]; do typed | grep -qF -- "$1" && return 0; sleep 0.1; i=$((i+1)); done; return 1; }
+# newcat: a fresh "work" session running cat, waited until cat runs.
+newcat() { tm new-session -d -s work -x 200 -y 20 cat; waitfor '[ "$(tm display -p -t work "#{pane_current_command}")" = cat ]'; }
 # fake secretary: `status` prints $T/secst (or an empty queue)
 printf '#!/bin/sh\ncat "%s/secst" 2>/dev/null || echo "waiting 0, given 0, outbox 0, failing no, oldest 0 min"\n' "$T" > "$T/sec"; chmod +x "$T/sec"
 export SECRETARY_CMD=$T/sec
@@ -30,7 +38,7 @@ IDLE=$STATE_DIR/claude-idle
 
 out=$(sh "$S" 2>&1); rc=$?
 check "1 no tmux session: nothing, exit 0" '[ $rc -eq 0 ]'
-tm new-session -d -s work -x 200 -y 20 cat; sleep 1
+newcat
 
 q 1 0 no 9
 out=$(sh "$S" 2>&1); rc=$?
@@ -63,7 +71,7 @@ check "3 idle, queue empty: no wake, still idle" '[ $rc -eq 0 ] && [ -f "$IDLE" 
 
 q 2 0 no 7
 out=$(sh "$S" 2>&1); rc=$?; sleep 1
-check "4 idle + items waiting 5+ min: counts typed (no GitHub text), Enter sent" '[ $rc -eq 0 ] && typed | grep -qF "Secretary (automated wake-up): 2 item(s) from the user, oldest 7 min; run tools/secretary next"'
+check "4 idle + items waiting 5+ min: counts typed (no GitHub text), Enter sent" '[ $rc -eq 0 ] && typedw "Secretary (automated wake-up): 2 item(s) from the user, oldest 7 min; run tools/secretary next"'
 check "5 after a wake: idle flag removed (no double wake)" '[ ! -f "$IDLE" ]'
 n=$(typed | grep -c "Secretary")
 q 3 0 no 8
@@ -74,7 +82,8 @@ check "6 not idle any more: no second wake" '[ "$(typed | grep -c "Secretary")" 
 echo "WAITING: x" > "$IDLE"
 VIEW=""
 if command -v script >/dev/null; then
-  sleep 60 | TERM=xterm script -qc "tmux -L $TMUX_SOCKET attach -t work" /dev/null >/dev/null 2>&1 & VIEW=$!; sleep 1
+  sleep 60 | TERM=xterm script -qc "tmux -L $TMUX_SOCKET attach -t work" /dev/null >/dev/null 2>&1 & VIEW=$!
+  waitfor '[ "$(tm list-clients -t work | wc -l)" = 1 ]'
   out=$(sh "$S" 2>&1); rc=$?
   check "7 user active in the last 90 s: skipped" '[ $rc -eq 0 ] && [ -f "$IDLE" ] && [[ "$out" == *"user active"* ]]'
   tm detach-client -s work 2>/dev/null; kill $VIEW 2>/dev/null
@@ -83,7 +92,7 @@ else
 fi
 
 out=$(sh "$S" 2>&1); rc=$?; sleep 1
-check "8 user gone: wakes" '[ $rc -eq 0 ] && typed | grep -qF "3 item(s) from the user, oldest 8 min" && [ ! -f "$IDLE" ]'
+check "8 user gone: wakes" '[ $rc -eq 0 ] && typedw "3 item(s) from the user, oldest 8 min" && [ ! -f "$IDLE" ]'
 
 echo "WAITING: x" > "$IDLE"; q 1 0 no 2
 out=$(sh "$S" 2>&1); sleep 1
@@ -91,19 +100,19 @@ check "9 item younger than the grace time: no wake (the Monitor's turn)" '[ -f "
 # #78 debounce: newest item 2+ min old wakes early; a busy burst waits; cap 5 min
 qn() { echo "waiting 2, given 0, outbox 0, failing no, oldest $1 min, reminders 0, newest $2 min" > "$T/secst"; }
 echo "WAITING: x" > "$IDLE"; qn 3 2; out=$(sh "$S" 2>&1); sleep 1
-check "9q quiet 2 min after the newest item: wakes before the 5-min cap" 'typed | grep -q "oldest 3 min"'
+check "9q quiet 2 min after the newest item: wakes before the 5-min cap" 'typedw "oldest 3 min"'
 echo "WAITING: x" > "$IDLE"; qn 4 1; out=$(sh "$S" 2>&1); sleep 1
 check "9r newest only 1 min old (burst going on): no wake" '[ -f "$IDLE" ] && ! typed | grep -q "oldest 4 min"'
 echo "WAITING: x" > "$IDLE"; qn 5 0; out=$(sh "$S" 2>&1); sleep 1
-check "9s cap: oldest 5 min wakes even mid-burst" 'typed | grep -q "oldest 5 min"'
+check "9s cap: oldest 5 min wakes even mid-burst" 'typedw "oldest 5 min"'
 # #430: a finished deploy/gsu run (urgent) skips the quiet rule
 echo "WAITING: x" > "$IDLE"; echo "waiting 1, given 0, outbox 0, failing no, oldest 0 min, reminders 0, newest 0 min, steps 0, urgent 1, stale marks 0" > "$T/secst"
 out=$(sh "$S" 2>&1); sleep 1
-check "9u urgent item: wakes at once, no quiet wait" 'typed | grep -q "oldest 0 min"'
+check "9u urgent item: wakes at once, no quiet wait" 'typedw "oldest 0 min"'
 echo "WAITING: x" > "$IDLE"   # the next test expects an idle Claude
 q 0 0 yes 0
 out=$(sh "$S" 2>&1); sleep 1
-check "9b relay failing: wakes at once" 'typed | grep -qF "the GitHub relay is failing" && [ ! -f "$IDLE" ]'
+check "9b relay failing: wakes at once" 'typedw "the GitHub relay is failing" && [ ! -f "$IDLE" ]'
 
 # Claude started in another session (e.g. "cl"): found by its terminal.
 # The fake Claude is a shell script that echoes its input, named fc<PID>
@@ -145,7 +154,8 @@ EOF
 chmod +x "$T/tui$$"
 tm new-session -d -s tui -x 200 -y 20 "$T/tui$$"; sleep 1
 echo "WAITING: x" > "$IDLE"; q 5 0 no 6
-WORK_SESSION=tui WAKE_ENTER_DELAY=0.5 sh "$S" >/dev/null 2>&1; sleep 1
+WORK_SESSION=tui WAKE_ENTER_DELAY=0.5 sh "$S" >/dev/null 2>&1
+waitfor 'tm capture-pane -p -t tui | grep -q "^SENT: "'
 p14=$(tm capture-pane -p -t tui)
 check "14 swallowed Enter: wake presses Enter again, text sent" 'printf "%s\n" "$p14" | grep -q "^SENT: Secretary.*5 item(s)" && grep -q "Enter again (1)" "$STATE_DIR"/*.log'
 # #239 step 3: router runs only with ROUTE_ENABLED=1; a failing
@@ -216,7 +226,7 @@ rm -f "$STATE_DIR/STOP-ALL"
 WR=$STATE_DIR/wake-request; rm -f "$T/secst"
 echo "WAITING: x" > "$IDLE"; echo '{"name":"claude"}' > "$WR"
 out=$(sh "$S" 2>&1); rc=$?; sleep 1
-check "W1 fresh wake-request, idle, empty queue: wake line typed, request + idle file gone" '[ $rc -eq 0 ] && typed | grep -qF "Wake button (automated wake-up): the user tapped Wake" && [ ! -e "$WR" ] && [ ! -f "$IDLE" ]'
+check "W1 fresh wake-request, idle, empty queue: wake line typed, request + idle file gone" '[ $rc -eq 0 ] && typedw "Wake button (automated wake-up): the user tapped Wake" && [ ! -e "$WR" ] && [ ! -f "$IDLE" ]'
 n=$(typed | grep -c "Wake button")
 echo "WAITING: x" > "$IDLE"; echo x > "$WR"; touch -d '20 minutes ago' "$WR"
 out=$(sh "$S" 2>&1); sleep 1
@@ -234,7 +244,7 @@ pr() { printf '{"card": 1, "pr": "u", "since": %s}' "$(( $(date +%s) - $1 ))"; }
 rc_n() { typed | grep -c "Review queue"; }
 echo "WAITING: x" > "$IDLE"; hb 10 busy "$(pr 600)"
 out=$(sh "$S" 2>&1); rc=$?; sleep 1
-check "R1 idle, empty queue, PR waiting 10 min: review wake typed, idle gone" '[ $rc -eq 0 ] && tm capture-pane -pJ -t work | grep -qF "Review queue (automated wake-up): 1 worker PR(s) wait for review, oldest 10 min; review/merge them first" && [ ! -f "$IDLE" ]'
+check "R1 idle, empty queue, PR waiting 10 min: review wake typed, idle gone" '[ $rc -eq 0 ] && typedw "Review queue (automated wake-up): 1 worker PR(s) wait for review, oldest 10 min; review/merge them first" && [ ! -f "$IDLE" ]'
 n=$(rc_n)
 echo "WAITING: x" > "$IDLE"; hb 10 busy "$(pr 60)"
 out=$(sh "$S" 2>&1); sleep 1
@@ -242,32 +252,32 @@ check "R2 PR waiting 1 min (under grace): no wake" '[ -f "$IDLE" ] && [ "$(rc_n)
 hb 10 busy ""; out=$(sh "$S" 2>&1); sleep 1
 check "R3 no PRs waiting: no wake" '[ -f "$IDLE" ] && [ "$(rc_n)" = "$n" ]'
 hb 10 cap "$(pr 60)"; out=$(sh "$S" 2>&1); sleep 1
-check "R4 worker at review cap: wakes at once (no grace)" 'typed | grep -qF "at review cap: w1" && [ ! -f "$IDLE" ]'
+check "R4 worker at review cap: wakes at once (no grace)" 'typedw "at review cap: w1" && [ ! -f "$IDLE" ]'
 n=$(rc_n)
 # #403: a starved worker wakes the manager at once
 echo "WAITING: x" > "$IDLE"; now=$(date +%s)
 printf '{"time": %s, "workers": {}, "review": [], "starved": [{"worker": "w9", "since": 1}]}' "$now" > "$HB"
 out=$(sh "$S" 2>&1); sleep 1
-check "R4s starved worker: wakes, names it" 'typed | grep -qF "w9 starved: queue worker-ok cards or split one" && [ ! -f "$IDLE" ]'
+check "R4s starved worker: wakes, names it" 'typedw "w9 starved: queue worker-ok cards or split one" && [ ! -f "$IDLE" ]'
 n=$(rc_n)
 echo "WAITING: x" > "$IDLE"; hb 3600 busy "$(pr 7200)"
 out=$(sh "$S" 2>&1); sleep 1
 check "R5 heartbeat 1 h old (router stopped): no wake" '[ -f "$IDLE" ] && [ "$(rc_n)" = "$n" ]'
 q 1 0 no 9; hb 10 busy "$(pr 600)"; out=$(sh "$S" 2>&1); sleep 1
-check "R6 user items and PRs both: secretary line wins" 'typed | grep -qF "1 item(s) from the user, oldest 9 min" && [ "$(rc_n)" = "$n" ]'
+check "R6 user items and PRs both: secretary line wins" 'typedw "1 item(s) from the user, oldest 9 min" && [ "$(rc_n)" = "$n" ]'
 rm -f "$HB" "$T/secst"
 # #1087 idle = asleep: ends an idle session once; a user item starts a fresh one
 export ASLEEP_ENABLED=1 START_CMD=$T/start
 printf '#!/bin/sh\necho x >> "%s/starts"\n' "$T" > "$T/start"; chmod +x "$T/start"
-tm kill-server 2>/dev/null; tm new-session -d -s work -x 200 -y 20 cat; sleep 1
+tm kill-server 2>/dev/null; newcat
 q 0 0 no 0; rm -f "$HB" "$STATE_DIR/handoff.md"
 echo "WAITING: user answers" > "$IDLE"
 out=$(sh "$S" 2>&1); sleep 1
 check "Z1 idle 0 min: not asleep yet" '[ -f "$IDLE" ] && [ ! -e "$STATE_DIR/asleep" ] && ! typed | grep -q "/exit"'
 touch -d '40 minutes ago' "$IDLE"
 out=$(sh "$S" 2>&1); sleep 1
-check "Z2 idle 40 min, nothing waits: /exit typed, asleep set, idle gone" 'typed | grep -qF "/exit" && [ -e "$STATE_DIR/asleep" ] && [ ! -f "$IDLE" ]'
-tm kill-server 2>/dev/null; tm new-session -d -s work -x 200 -y 20 cat; sleep 1
+check "Z2 idle 40 min, nothing waits: /exit typed, asleep set, idle gone" 'typedw "/exit" && [ -e "$STATE_DIR/asleep" ] && [ ! -f "$IDLE" ]'
+tm kill-server 2>/dev/null; newcat
 out=$(sh "$S" 2>&1); sleep 1
 check "Z3 asleep, nothing new: no second /exit, no start" '! typed | grep -q "/exit" && [ ! -e "$T/starts" ] && [ -e "$STATE_DIR/asleep" ]'
 q 1 0 no 9
