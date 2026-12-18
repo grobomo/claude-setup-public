@@ -383,6 +383,27 @@ def queued_ok_cards(cards):
                   and x.get("state") == "OPEN" and for_workers(x))
 
 
+def queued_since(pool, now, dry):
+    """#1243: {card: first time the router saw it offerable in Queued}
+    for the cards in pool, kept in STATE/queued-seen.json (not written
+    on dry). A card new to the file starts now."""
+    sp = os.path.join(env("STATE_DIR", STATE), "queued-seen.json")
+    try:
+        with open(sp, encoding="utf-8") as f:
+            seen = {int(k): int(v) for k, v in json.load(f).items()}
+    except (OSError, ValueError, AttributeError, TypeError):
+        seen = {}
+    cur = {x["number"]: seen.get(x["number"], int(now)) for x in pool}
+    if not dry and cur != seen:
+        try:
+            with open(sp + ".tmp", "w", encoding="utf-8") as f:
+                json.dump({str(k): v for k, v in cur.items()}, f)
+            os.replace(sp + ".tmp", sp)
+        except OSError as e:
+            print(f"queued-seen not written: {e}")
+    return cur
+
+
 PART_OF = re.compile(r"\(part of #(\d+)\)")
 
 
@@ -1028,6 +1049,23 @@ def clean(res, limit=500):
     return res[:limit]
 
 
+def end_cause(card, started, now, rc):
+    """#1301: why a run ended with no PR, one short line for the card
+    note: exit code, minutes run, CARD.out size, the last line of the
+    last message. Worker-shaped text, so clean()."""
+    p = os.path.join(env("ROUTE_OUT", os.path.join(STATE, "routes")), f"{card}.out")
+    try:
+        size = os.path.getsize(p)
+    except OSError:
+        size = None
+    res = (last_message(card) or "").strip()
+    last = clean(res.splitlines()[-1], 160).replace("`", "'") if res else ""
+    mins = max(0, int((now - started) // 60)) if started else "?"
+    return (f"rc {'?' if rc is None else rc}, {mins} min, out "
+            f"{'none' if size is None else f'{size} bytes'}, last message: "
+            f"{last or 'empty'}")
+
+
 def num(s):
     """True if S parses as a float."""
     try:
@@ -1399,6 +1437,8 @@ class Router:
         self.files = {}  # #877: card -> paths in its Plan, per run
         self.overlaps = {}  # #877: card -> blocking Now card (0: none)
         self.now_cards = []  # #877: numbers of cards in Now
+        self.now_labels = []  # #1243: labels of cards in Now (Single)
+        self.single_logged = set()  # #1243: held cards logged this run
         self.hints = {}  # #408: card -> sensitive word ("" none), per run
         self.browser = {}  # #993: card -> needs the browser check, per run
         self.local_only = set()  # #1217: this-host cards logged this run
@@ -1444,6 +1484,8 @@ class Router:
         """#662: at most once an hour ask tools/propose-add-worker whether
         the account pool is what holds work back (it alerts at most once
         per 7 days and never creates a user). Never stops the router."""
+        if env("ROUTE_PROPOSE_ADD_WORKER") == "off":  # #1355: tests skip the spawn
+            return
         if now - getattr(self, "proposed_at", 0) < 3600:
             return
         self.proposed_at = now
@@ -1893,7 +1935,8 @@ class Router:
                     continue
                 n = (self.c.execute("SELECT n FROM fails WHERE card=?", (card,)).fetchone() or [0])[0] + 1
                 print(f"#{card} {worker}: ended with no PR (failure {n})")
-                self.act("note", card, f"{worker} ended without a PR (failure {n} of {MAX_FAILS});"
+                self.act("note", card, f"{worker} ended without a PR (failure {n} of {MAX_FAILS};"
+                                       f" {end_cause(card, started, now, self.rcs.get(card))});"
                                        " card back to Queued")
                 self.move_ended(card, worker, "Queued")
                 if n >= MAX_FAILS:
@@ -2723,8 +2766,17 @@ class Router:
         """#382: may worker w start card x (during P0 only P0 cards; #555:
         no release)? #408: a hinted card only goes to a worker with an exam pass."""
         return ((not p0 or p0_card(x, p0)) and not worker_card.not_for(x.get("labels", []), w)
-                and self.fits(w, x) and not self.file_overlap(x) and not self.too_small(w, x)
+                and not self.single(x) and self.fits(w, x) and not self.file_overlap(x) and not self.too_small(w, x)
                 and not self.remote_for_local(w, x))
+
+    def single(self, x):
+        """#1243: True when card x's process is Single and a card with
+        that label is in Now (board view + cards started this run)."""
+        why = worker_card.single_held(x.get("labels", []), self.now_labels)
+        if why and x["number"] not in self.single_logged:
+            self.single_logged.add(x["number"])
+            print(f"#{x['number']} held: {why}")
+        return bool(why)
 
     def remote_for_local(self, w, x):
         """#1217: True when card x has the this-host label (it is about the
@@ -2920,6 +2972,8 @@ class Router:
         taken = {n for (n,) in self.c.execute("SELECT card FROM routes")}
         self.now_cards = sorted(x["number"] for x in cards if x.get("status") == "Now"
                                 and x.get("state") == "OPEN")
+        self.now_labels = [lb for x in cards if x.get("status") == "Now"
+                           and x.get("state") == "OPEN" for lb in x.get("labels", [])]
         pool = [x for x in cards if x.get("status") == "Queued" and x.get("state") == "OPEN"
                 and for_workers(x) and BLOCKED not in x.get("labels", [])
                 and x["number"] not in taken | self.freed]
@@ -2937,6 +2991,9 @@ class Router:
                 group=lambda x: x.get("prio", 3))
         except Exception as e:  # noqa: BLE001  keep the old order
             print("router: saved queue order skipped (%s: %s)" % (type(e).__name__, e), file=sys.stderr)
+        since = queued_since(pool, now, self.dry)  # #1243: First's 2 h cap
+        pool = worker_card.first_order(pool, lambda c: c.get("labels", []),
+                                       lambda c: now - since.get(c["number"], now))
         for w in self.workers:
             v = self.verdict[w] = {"state": "busy", "cards": []}
             if w in busy:
@@ -3004,6 +3061,7 @@ class Router:
                 pool.remove(x)
                 if self.start(w, x, now):
                     self.now_cards.append(x["number"])  # #877: now in progress
+                    self.now_labels += x.get("labels", [])  # #1243: Single, same tick
                     self.overlaps.clear()
                     v["state"] = "busy"
                     break

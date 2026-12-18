@@ -1,1 +1,0 @@
-Worker tokens cannot edit test-modules.yml (#438); manager adds it to CI, see PR "Needs the manager".

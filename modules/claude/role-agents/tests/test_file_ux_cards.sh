@@ -142,6 +142,16 @@ reset()
 r = run([f()], "--dry-run")
 check("dry-run: no add, no memory, prints plan",
       adds() == [] and mem("seen.json") == "" and "would file" in r.stdout and r.returncode == 0)
+# UX_MAX_CARDS (#1315): 0 = dry run, 2 lowers the cap, junk = 3
+three = [f(key="ux:r:a:1"), f(key="ux:r:b:1"), f(key="ux:r:c:1")]
+for val, n, dry in (("0", 0, True), ("2", 2, False), ("x", 3, False)):
+    reset(); env["UX_MAX_CARDS"] = val
+    r = run(three)
+    check("UX_MAX_CARDS=%s: %d filed" % (val, n),
+          len(adds()) == n and ("would file" in r.stdout) == dry
+          and (mem("seen.json") == "") == dry)
+env.pop("UX_MAX_CARDS")
+
 reset()
 os.makedirs(t + "/state"); open(t + "/state/STOP-ALL", "w").close()
 r = run([f()])
