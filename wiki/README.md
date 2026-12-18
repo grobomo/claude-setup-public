@@ -52,6 +52,7 @@ How the setup works today, in five points:
 - [Processes: label runbooks, format and loader (#1242)](processes/README.md)
 - [Process: deploy v1, runbook for deploy cards (#1244)](processes/deploy.md)
 - [Alarm runbook: owner and first action per alarm (#1172)](howto/alarm-runbook.md)
+- [VPS idempotence check](howto/vps-idempotence-ci.md) - apply the playbook twice, fail on change (#1274)
 - [Read a card with its reactions (#648)](howto/read-card.md)
 - [Dry-run rollouts: end date, pass rule, auto reminder (#1197)](howto/dry-run-rollouts.md)
 - [The manager duty ledger: count hand duties, weekly view (#1134)](howto/manager-duty-ledger.md)
@@ -155,6 +156,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0112 Consent page = template + access profiles (#1237)](decisions/0112-consent-template-and-profiles.md)
 - [0113 Auto-recall: borrow the design, build (#1260)](decisions/0113-auto-recall-borrow-design-and-build.md)
 - [0114 Serial merge train; OK carries over a pure update (#1287)](decisions/0114-serial-merge-train.md)
+- [0115 Trunk plus fast-forward-only prod branch; semver releases with audit (#1293)](decisions/0115-prod-branch-and-releases.md)
 - [0117 Live issue desk: own short-lived session (#1320)](decisions/0117-live-desk-own-session.md)
 - [0118 Cloud credential tools: sources, pins, token facts (#1261)](decisions/0118-cloud-cli-sources.md)
 - [Decision records: template and Topics line](decisions/README.md)
@@ -246,6 +248,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 Plans
 - [Setup scripts: fresh server -> working Claude](plans/setup-script.md)
 - [Modular VPS builder: secure a new server to our standard](plans/vps-builder.md) -- draft, #68
+- [Versions, prod and dev branch, release process](plans/versioning-and-releases.md) -- proposed, #1293
 - [CI health loop: an agent watches CI and files fixes (#960)](plans/ci-health-loop.md)
 - [Wiki viewer: browse the wiki like Wikipedia from the phone](plans/wiki-viewer.md) -- draft, #69
 - [Multi-Claude: several Claudes on the same projects](plans/multi-claude.md) -- draft, #68
