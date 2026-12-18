@@ -1,0 +1,161 @@
+#!/bin/bash
+# cut-release: plan or tag a release (#1297, phase 1 of #1293; plan:
+# wiki/plans/versioning-and-releases.md, decision 0115).
+#
+#   tools/cut-release major|minor|patch [--rc] [--hotfix] [--rollback safe|no] [--apply]
+#
+# Default is a DRY RUN: prints the next tag and the release notes, changes
+# nothing (--dry-run says it explicitly). --apply writes VERSION and
+# wiki/releases/TAG.md, commits them and makes an annotated tag. It never
+# pushes: the manager pushes and promotes (a deploy tap).
+# Rules (each refusal prints "REFUSED: reason", exit 1):
+#  - A MAJOR is refused in the same calendar month as the previous major
+#    tag, and when it is under 28 days after it (read from the tags).
+#  - A MAJOR starts as vX.0.0-rcN (use --rc). Without --rc it makes the
+#    final tag vX.0.0 on the commit of the LAST rc (no new commit; the rc
+#    notes stay the notes). Only majors use --rc.
+#  - A change since the last final tag to a root-installed file (ROOT_RE
+#    minus NOROOT_RE in tools/deploy-main, read from it, so one list)
+#    forces MAJOR: the user must run gsu to upgrade.
+#  - --hotfix is a PATCH (fast audit: secrets and HIGH vulnerabilities).
+# Notes: first-parent commit subjects since the last final tag (every
+# merged PR title starts with #N). They also carry "rollback: safe|no":
+# default safe for minor/patch, no for a major (a human must pass
+# --rollback safe when no data moves).
+# No tag yet: the base is 0.0.0, so the first major is v1.0.0-rc1.
+# Env (tests): CUT_RELEASE_NOW (epoch seconds), CUT_RELEASE_REPO (git dir
+# to work in), CUT_RELEASE_DEPLOY_MAIN (file to read ROOT_RE from).
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+repo=${CUT_RELEASE_REPO:-$(cd "$here/.." && pwd)}
+dm=${CUT_RELEASE_DEPLOY_MAIN:-$here/deploy-main}
+now=${CUT_RELEASE_NOW:-$(date +%s)}
+cd "$repo" || exit 2
+
+kind='' rc=0 hotfix=0 apply=0 rollback=''
+while [ $# -gt 0 ]; do
+  case $1 in
+    major|minor|patch) kind=$1 ;;
+    --rc) rc=1 ;;
+    --hotfix) hotfix=1 ;;
+    --apply) apply=1 ;;
+    --dry-run) apply=0 ;;
+    --rollback) shift; rollback=${1:-} ;;
+    -h|--help) sed -n '2,/^set -u/p' "$0" | sed '$d' | cut -c3-; exit 0 ;;
+    *) echo "usage: cut-release major|minor|patch [--rc] [--hotfix] [--rollback safe|no] [--apply]" >&2; exit 2 ;;
+  esac
+  shift
+done
+[ -n "$kind" ] || { echo "usage: cut-release major|minor|patch [--rc] [--hotfix] [--rollback safe|no] [--apply]" >&2; exit 2; }
+case $rollback in ''|safe|no) ;; *) echo "--rollback takes safe or no" >&2; exit 2 ;; esac
+
+refuse() { echo "REFUSED: $*"; exit 1; }
+
+[ $rc = 0 ] || [ "$kind" = major ] || refuse "--rc is only for a major (minor and patch tag directly)"
+[ $hotfix = 0 ] || [ "$kind" = patch ] || refuse "--hotfix is a patch (use: cut-release patch --hotfix)"
+
+# tag_time TAG -> epoch of the tag (annotated: tagger date; else commit)
+tag_time() { git for-each-ref --format='%(creatordate:format:%s)' "refs/tags/$1"; }
+
+# last final tag (no -rc), highest version
+last=$(git tag --list 'v[0-9]*' --sort=-v:refname | grep -vE -- '-rc[0-9]+$' | head -n1)
+if [ -n "$last" ]; then base=${last#v}; else base=0.0.0; fi
+IFS=. read -r M m p <<<"$base"
+
+# root-installed files changed since the last final tag
+rootfiles=
+if [ -n "$last" ]; then
+  root_re=$(sed -n "s/^ROOT_RE='\(.*\)'\$/\1/p" "$dm" | head -n1)
+  noroot_re=$(sed -n "s/^NOROOT_RE='\(.*\)'\$/\1/p" "$dm" | head -n1)
+  [ -n "$root_re" ] && [ -n "$noroot_re" ] || { echo "cut-release: cannot read ROOT_RE/NOROOT_RE from $dm" >&2; exit 2; }
+  # a pure rename (R100) changes nothing root installs: same rule as deploy-main
+  rootfiles=$(git diff --name-status -M "$last" HEAD \
+    | awk -F'\t' '$1 == "R100" {next} {for (i=2; i<=NF; i++) print $i}' \
+    | grep -E "$root_re" | grep -vE "$noroot_re" | sort -u)
+fi
+if [ -n "$rootfiles" ] && [ "$kind" != major ]; then
+  refuse "root-installed files changed since $last, so this release must be a MAJOR (the user runs gsu to upgrade): $(echo "$rootfiles" | tr '\n' ' ')"
+fi
+
+case $kind in
+  major) nM=$((M+1)); nm=0; np=0 ;;
+  minor) nM=$M; nm=$((m+1)); np=0 ;;
+  patch) nM=$M; nm=$m; np=$((p+1)) ;;
+esac
+ver=$nM.$nm.$np
+final=v$ver
+tag=$final
+commit=HEAD
+tagnote=
+
+if [ "$kind" = major ]; then
+  # cap: the previous major is the newest final vN.0.0 tag
+  prevmajor=$(git tag --list 'v[0-9]*.0.0' --sort=-v:refname | head -n1)
+  if [ -n "$prevmajor" ]; then
+    pt=$(tag_time "$prevmajor")
+    pm=$(date -u -d "@$pt" +%Y-%m); nowm=$(date -u -d "@$now" +%Y-%m)
+    days=$(( (now - pt) / 86400 ))
+    [ "$pm" != "$nowm" ] || refuse "MAJOR $final is in the same calendar month ($nowm) as $prevmajor (tagged $(date -u -d "@$pt" +%F)); at most one major a month"
+    [ "$days" -ge 28 ] || refuse "MAJOR $final is only $days days after $prevmajor (tagged $(date -u -d "@$pt" +%F)); at least 28 days are needed"
+  fi
+  lastrc=$(git tag --list "v$ver-rc*" --sort=-v:refname | head -n1)
+  if [ $rc = 1 ]; then
+    n=1; [ -z "$lastrc" ] || n=$(( ${lastrc##*-rc} + 1 ))
+    tag=$final-rc$n; ver=$ver-rc$n
+  else
+    [ -n "$lastrc" ] || refuse "a major starts as a release candidate: run 'cut-release major --rc' first (final tag $final = the last rc commit)"
+    commit=$lastrc
+    tag=$final
+    tagnote="final tag on the commit of $lastrc (no new commit)"
+  fi
+fi
+git rev-parse -q --verify "refs/tags/$tag" >/dev/null && refuse "tag $tag already exists"
+
+[ -n "$rollback" ] || { if [ "$kind" = major ]; then rollback=no; else rollback=safe; fi; }
+
+# notes: first-parent subjects since the last final tag, up to $commit
+range=${last:+$last..}$commit
+changes=$(git log --first-parent --format='- %s' "$range")
+[ -n "$changes" ] || refuse "nothing merged since ${last:-the start}"
+
+notes=$(
+  echo "# Release $tag"
+  echo
+  echo "Date: $(date -u -d "@$now" +%F)"
+  echo "Kind: $kind$([ $rc = 1 ] && echo ' (release candidate)')$([ $hotfix = 1 ] && echo ' (hotfix: fast audit, secrets and HIGH vulnerabilities only)')"
+  echo "rollback: $rollback"
+  echo "Previous: ${last:-none}"
+  if [ -n "$rootfiles" ]; then
+    echo
+    echo "## Root-installed files changed (manual upgrade step)"
+    echo "$rootfiles" | sed 's/^/- /'
+  fi
+  echo
+  echo "## Changes"
+  echo "$changes"
+)
+
+echo "release: $tag ($kind$([ $rc = 1 ] && echo ', rc'))${tagnote:+; $tagnote}"
+echo
+echo "$notes"
+echo
+
+if [ $apply = 0 ]; then
+  echo "dry run: nothing changed. Add --apply to tag."
+  exit 0
+fi
+
+[ "$(git branch --show-current)" = main ] || refuse "--apply runs on main (now: $(git branch --show-current))"
+[ -z "$(git status --porcelain --untracked-files=no)" ] || refuse "working tree has local edits"
+
+if [ -n "$tagnote" ]; then
+  git tag -a "$tag" -m "Release $tag" "$commit^{commit}" || exit 1
+else
+  mkdir -p wiki/releases
+  printf '%s\n' "$ver" > VERSION
+  printf '%s\n' "$notes" > "wiki/releases/$tag.md"
+  git add VERSION "wiki/releases/$tag.md"
+  git commit -q -m "Release $tag" || exit 1
+  git tag -a "$tag" -m "Release $tag" || exit 1
+fi
+echo "tagged $tag. Push is the manager's step: git push origin main $tag"
