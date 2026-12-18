@@ -53,6 +53,7 @@ How the setup works today, in five points:
 - [Process: deploy v1, runbook for deploy cards (#1244)](processes/deploy.md)
 - [Alarm runbook: owner and first action per alarm (#1172)](howto/alarm-runbook.md)
 - [Read a card with its reactions (#648)](howto/read-card.md)
+- [Card spec "After:" line holds a card until done (#1336)](howto/card-after-line.md)
 - [Dry-run rollouts: end date, pass rule, auto reminder (#1197)](howto/dry-run-rollouts.md)
 - [The manager duty ledger: count hand duties, weekly view (#1134)](howto/manager-duty-ledger.md)
 - [Evidence watch: verify a card when its condition happens (#825)](howto/watch-verify.md)

@@ -18,10 +18,17 @@ than that Blocked: comment, the reason was already used: the label
 is a fresh `board block` whose reason is still in the secretary
 outbox (about 90 s). Leave it blocked until the new reason posts,
 else the old reason lifts the new block.
+#1336: then each OPEN Queued card WITHOUT the label whose body has a
+line starting "After:" (any case) naming #N / PR N: if any is not
+done (same rule), run `board block N "After: REFS"` once; unblock
+lifts it later like any block. Lines: "#N: blocked (After: ...)",
+"#N: would block ...", "#N: held (...)" on a lookup error, and
+"after: held all (...)" if the bodies cannot be read (fail closed:
+the router does not start those cards this tick).
 One line per action on stdout. Exit: 0 done, 1 board unreadable, 2 usage.
 One `gh issue list` reads the comments of all blocked cards (#837).
 Env: GH (gh), SECRETARY, CARDS_CMD (prints board cards-json),
-BOARD_CONFIG (board.env with REPO= and PUBLIC_REPO=), REPO, PUBLIC_REPO.
+BOARD_BIN (board), BOARD_CONFIG (board.env with REPO= and PUBLIC_REPO=), REPO, PUBLIC_REPO.
 """
 import json
 import os
@@ -34,10 +41,20 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 GH = shlex.split(os.environ.get("GH") or "gh")
 SEC = shlex.split(os.environ.get("SECRETARY") or os.path.join(HERE, "secretary"))
 CARDS = shlex.split(os.environ.get("CARDS_CMD") or os.path.join(HERE, "board") + " cards-json")
+BOARD = shlex.split(os.environ.get("BOARD_BIN") or os.path.join(HERE, "board"))
 LABEL = "blocked"
 HEAD = re.compile(r"^(?:\[[^\]\n]*\]\s*)?Blocked:", re.M)
 USED = re.compile(r"^(?:\[[^\]\n]*\]\s*)?Unblocked:", re.M)  # #1005
 REF = re.compile(r"\bPR\s*#?(\d+)|#(\d+)")
+AFTER = re.compile(r"^[ \t]*After:(.*)$", re.M | re.I)  # #1336
+
+
+def refs(text):
+    """([issue numbers], [PR numbers]) named in text; a number named
+    as a PR is a PR, not a card."""
+    pr = {int(a) for a, _ in REF.findall(text) if a}
+    iss = {int(b) for _, b in REF.findall(text) if b}
+    return sorted(iss - pr), sorted(pr)
 
 
 def conf(key):
@@ -69,11 +86,7 @@ def blockers(comments):
             return [], []  # #1005: newest reason already used; new one pending
         m = HEAD.search(c.get("body") or "")
         if m:
-            text = c["body"][m.end():]
-            pr = {int(a) for a, _ in REF.findall(text) if a}
-            iss = {int(b) for _, b in REF.findall(text) if b}
-            # a number named as a PR is a PR, not a card
-            return sorted(iss - pr), sorted(pr)
+            return refs(c["body"][m.end():])
     return [], []
 
 
@@ -90,6 +103,44 @@ def done(kind, n, repo, public):
         out = sh(GH + ["issue", "view", str(n), "-R", repo, "--json", "state"])
     SEEN[(kind, n)] = json.loads(out)["state"] in ("CLOSED", "MERGED")
     return SEEN[(kind, n)]
+
+
+def all_done(iss, prs, status, repo, public):
+    """Every ref done: a card in Verify/Done (#915) or closed, a PR
+    merged or closed. A failed lookup raises (callers fail closed)."""
+    return all(status.get(i) in DONE_STATUS or done("issue", i, repo, public) for i in iss) \
+        and all(done("pr", p, repo, public) for p in prs)
+
+
+def after_pass(cards, status, repo, public, dry):
+    """#1336: block Queued cards whose "After:" refs are not done."""
+    todo = [x["number"] for x in cards if x.get("state") == "OPEN"
+            and x.get("status") == "Queued" and LABEL not in x.get("labels", [])]
+    if not todo:
+        return
+    try:
+        out = sh(GH + ["issue", "list", "-R", repo, "--state", "open",
+                       "--json", "number,body", "-L", "500"])
+        bodies = {int(x["number"]): x.get("body") or "" for x in json.loads(out)}
+    except (RuntimeError, ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as e:
+        print(f"after: held all (bodies unreadable: {e})")
+        return
+    for n in todo:
+        text = " ".join(m.group(1) for m in AFTER.finditer(bodies.get(n, "")))
+        iss, prs = refs(text)
+        if not iss and not prs:
+            continue
+        names = ", ".join(["#%d" % i for i in iss] + ["PR %d" % p for p in prs])
+        try:
+            if all_done(iss, prs, status, repo, public):
+                continue
+            if dry:
+                print(f"#{n}: would block (After: {names})")
+                continue
+            sh(BOARD + ["block", str(n), f"After: {names}"])
+            print(f"#{n}: blocked (After: {names} not done)")
+        except (RuntimeError, ValueError, OSError, KeyError, subprocess.SubprocessError) as e:
+            print(f"#{n}: held (After: lookup failed: {e})")
 
 
 def blocked_comments(repo):
@@ -116,8 +167,12 @@ def main(argv):
         return 1
     status = {x.get("number"): x.get("status") for x in cards}
     todo = [x for x in cards if x.get("state") == "OPEN" and LABEL in x.get("labels", [])]
-    if not todo:
-        return 0
+    rc = unblock(todo, status, repo, public, dry) if todo else 0
+    after_pass(cards, status, repo, public, dry)  # #1336
+    return rc
+
+
+def unblock(todo, status, repo, public, dry):
     try:
         comments = blocked_comments(repo)
     except (RuntimeError, ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as e:
@@ -133,8 +188,7 @@ def main(argv):
                 continue
             # #915: a card in Verify/Done is done without a gh lookup
             board = [i for i in iss if status.get(i) in DONE_STATUS]
-            if not all(done("issue", i, repo, public) for i in iss if i not in board) \
-                    or not all(done("pr", p, repo, public) for p in prs):
+            if not all_done(iss, prs, status, repo, public):
                 continue
             names = ["#%d" % i for i in iss] + ["PR %d" % p for p in prs]
             note = f"Unblocked: {', '.join(names)} closed or merged."
