@@ -112,7 +112,7 @@ def main(a):
         if n.endswith(".md") and n not in pages:
             os.remove(os.path.join(d, n))
     for n, txt in pages.items():
-        with open(os.path.join(d, n), "w", encoding="utf-8") as f:
+        with open(os.path.join(d, n), "w", encoding="utf-8") as f:  # plain-write: generated page, rebuilt any time
             f.write(txt)
     print(f"wrote {len(pages)} page(s) to wiki/topics/")
     return 0
