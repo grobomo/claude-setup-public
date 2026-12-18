@@ -3,7 +3,7 @@
 # Tests for the serial merge train in tools/route-merge-green-prs
 # (#1287, decision 0114): three green PRs that all lack the newest main.
 # Only the lowest-numbered one is updated per tick; the others wait
-# ("train busy with PR N") until it has merged. Fake gh, board,
+# (main's refresh slot, #1357: "waits for the refresh slot") until it has merged. Fake gh, board,
 # secretary, route-prs and self-merge-pr (always says "merge").
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
@@ -62,19 +62,19 @@ PEND=0 list 21 22 23; behind 21 1; behind 22 1; behind 23 1; go
 t "tick 1: ok exit" '[ $rc = 0 ]'
 t "tick 1: only one PR updated" '[ "$(upd)" = 1 ]'
 t "tick 1: the lowest number" 'grep -qx "pr update-branch 21 -R o/p" "$T/gh.log"'
-t "tick 1: others wait, name the train PR" 'grep -q "PR 22 (#22, claude3): waiting: train busy with PR 21" <<<"$out" && grep -q "PR 23 (#23, claude3): waiting: train busy with PR 21" <<<"$out"'
+t "tick 1: others wait, name the train PR" 'grep -q "PR 22 (#22, claude3): behind main, waits for the refresh slot (held by PR 21" <<<"$out" && grep -q "PR 23 (#23, claude3): behind main, waits for the refresh slot (held by PR 21" <<<"$out"'
 t "tick 1: nothing merged" '! grep -q merge "$T/merge.log"'
 # tick 2: 21 updated, CI pending; 22 and 23 still behind
 behind 21 0; PEND=21 list 21 22 23; go
 t "tick 2: no update while the train PR runs CI" '[ "$(upd)" = 0 ]'
-t "tick 2: still waiting" 'grep -q "PR 22 (#22, claude3): waiting: train busy with PR 21" <<<"$out"'
+t "tick 2: still waiting" 'grep -q "PR 22 (#22, claude3): behind main, waits for the refresh slot (held by PR 21" <<<"$out"'
 # tick 3: 21 green, not behind: it merges; 22 and 23 still wait (21 still open in this tick's list)
 PEND=0 list 21 22 23; go
 t "tick 3: PR 21 merged" 'grep -q -- "--saved-review 21" "$T/merge.log"'
 t "tick 3: no update while 21 is open" '[ "$(upd)" = 0 ]'
 # tick 4: 21 gone, main moved for 22 and 23: only 22 updated
 behind 22 2; behind 23 2; PEND=0 list 22 23; go
-t "tick 4: 22 updated, 23 waits" 'grep -qx "pr update-branch 22 -R o/p" "$T/gh.log" && [ "$(upd)" = 1 ] && grep -q "PR 23 (#23, claude3): waiting: train busy with PR 22" <<<"$out"'
+t "tick 4: 22 updated, 23 waits" 'grep -qx "pr update-branch 22 -R o/p" "$T/gh.log" && [ "$(upd)" = 1 ] && grep -q "PR 23 (#23, claude3): behind main, waits for the refresh slot (held by PR 22" <<<"$out"'
 behind 22 0; PEND=22 list 22 23; go
 t "tick 5: 22 running CI, 23 waits" '[ "$(upd)" = 0 ]'
 PEND=0 list 22 23; go
@@ -90,6 +90,7 @@ PEND=0 list 31 32; behind 31 1; behind 32 1; go
 python3 -I - "$T/list.json" <<'PY'
 import json, sys
 p = sys.argv[1]; rows = json.load(open(p))
+rows[0]["headRefOid"] = "f" * 40  # the update made a new head
 rows[0]["statusCheckRollup"][0]["conclusion"] = "FAILURE"
 json.dump(rows, open(p, "w"))
 PY
@@ -98,7 +99,7 @@ t "red train PR: next PR is updated" 'grep -qx "pr update-branch 32 -R o/p" "$T/
 # expiry
 python3 -I - "$T/st/merge-sweep.json" <<'PY'
 import json, sys
-p = sys.argv[1]; d = json.load(open(p)); d["train"] = {"pr": "33", "at": 1}
+p = sys.argv[1]; d = json.load(open(p)); d["refresh"] = {"pr": "33", "head_before": "x", "head_after": "", "at": 1}
 json.dump(d, open(p, "w"))
 PY
 PEND=33 list 33 34; behind 34 1; go
