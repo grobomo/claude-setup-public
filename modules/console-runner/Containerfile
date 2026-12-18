@@ -1,0 +1,12 @@
+# Console runner box (#1304, part a of #1295). Decision 0109.
+# Base pinned by digest, never a tag: the same reviewed AlmaLinux 10.3
+# image as modules/browsing (wiki/inventory/dependencies.md).
+# The real browser driver is a later card; this is the box it goes in.
+FROM docker.io/library/almalinux@sha256:ccf217024b3d5e268cc208d1edb384a1edee6359370cf6ea1ecbc42254e57375
+RUN dnf -y install python3 \
+ && dnf clean all \
+ && useradd -m -u 1000 runner
+COPY console_runner.py /opt/
+USER runner
+WORKDIR /home/runner
+CMD ["python3", "-I", "/opt/console_runner.py"]
