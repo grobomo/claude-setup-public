@@ -1,6 +1,6 @@
 # Plan: batch merge train -- one CI run for several approved PRs (#1342)
 
-Status: phase 0 done (#1357). Phase 0b spike done 2026-12-18: decision 0119 (batch train accepted; ~3.6 merges/h vs ~40 waiting). Phases 1-3 filed as worker cards.
+Status: phase 0 done (#1357). Phase 0b spike done 2026-12-18: decision 0122 (batch train accepted; ~3.6 merges/h vs ~40 waiting). Phases 1-3 filed as worker cards.
 
 ## Goal
 
