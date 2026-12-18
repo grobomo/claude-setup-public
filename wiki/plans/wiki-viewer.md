@@ -51,7 +51,7 @@ ssh tunnel ... keep our system simple and self reliant".
 1. Renderer and tests (built: #69).
 2. Option C, GitHub Pages workflow, noindex (built: #69).
 3. Topic pages (built: #1255): a map file (`wiki/topics.map`), `tools/build-wiki-topics.py` builds `wiki/topics/TOPIC.md`, and `--check` fails when a lesson or decision has no topic. Records stay unchanged.
-4. Nightly wiki review: a script that lists pages changed that day (all pages weekly) and checks facts, clarity and secrets, for a role agent to run.
+4. Nightly wiki review: a script that lists pages changed that day (all pages weekly) and checks facts, clarity and secrets, for a role agent to run (built: #1288): `tools/list-wiki-review-pages.py` lists them plus a checklist and mechanical SECRET hits; the role agent and timer are not installed.
 
 Not in this list (deploy, the user or a decision): the private copy of the site over WireGuard or an SSH tunnel, moving pages about open gaps to the private repo, and the timer install.
 
