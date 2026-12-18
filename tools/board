@@ -951,10 +951,7 @@ class Board:
             return
         try:
             os.makedirs(os.path.dirname(SYNC_STAMP), exist_ok=True)
-            tmp = f"{SYNC_STAMP}.{os.getpid()}"
-            with open(tmp, "w", encoding="utf-8") as f:
-                f.write(fp + "\n" + line)
-            os.replace(tmp, SYNC_STAMP)
+            write_atomic(SYNC_STAMP, fp + "\n" + line)
         except OSError:
             pass
 
@@ -1260,10 +1257,7 @@ class Board:
                            for i in items]}
             try:
                 os.makedirs(os.path.dirname(CARDS_CACHE), exist_ok=True)
-                tmp = f"{CARDS_CACHE}.{os.getpid()}"
-                with open(tmp, "w") as f:
-                    json.dump(d, f)
-                os.replace(tmp, CARDS_CACHE)
+                write_atomic(CARDS_CACHE, json.dumps(d))
             except OSError:
                 pass  # no cache is only slower
         return items
