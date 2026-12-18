@@ -7,6 +7,7 @@
 #   tools/setup-worker-account USER          # set up, then verify
 #   tools/setup-worker-account --check USER  # verify only
 #   tools/setup-worker-account --list-sources  # repo files it copies
+#     or runs, itself included (#1273)
 #     to workers (one repo-relative path per line; deploy-main re-runs
 #     setup for every worker when a merge changes one, #888)
 # Steps (each idempotent, each run as USER via tools/as-worker):
@@ -70,6 +71,12 @@ if [ $list_src = 1 ]; then
   done | sort
   # also copied to workers: the rules block appended to CLAUDE.md (step 6)
   echo modules/claude/subagent-models/worker-rules.md
+  # the installer itself and the repo files its steps run (#1273): a
+  # change to any of them must re-sync the workers too
+  echo tools/setup-worker-account
+  echo tools/sync-worker-rules
+  echo modules/claude/claude-user/prepare-claude-first-run.sh
+  echo modules/claude/hide-pr-attribution/install-hide-pr-attribution.sh
   exit 0
 fi
 HIDE=${HIDE:-$R/modules/claude/hide-pr-attribution/install-hide-pr-attribution.sh}

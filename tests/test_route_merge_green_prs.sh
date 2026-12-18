@@ -32,6 +32,8 @@ case "\$1 \$2" in
   "issue list") cat "$T/issues.json" ;;
   "pr checks") cat "$T/checks.json" ;;
   "api --paginate") cat "$T/files.json" ;;
+  "api --method") if [ -e "$T/behind.rc" ]; then exit 1; fi; cat "$T/behind" 2>/dev/null || echo 0 ;;
+  "pr update-branch") exit "\${UPD_RC:-0}" ;;
   "pr merge") exit 0 ;;
   *) exit 1 ;;
 esac
@@ -68,7 +70,7 @@ pr() {
 }
 review() { printf '[auto-review] %s (PR 12, head %s)\n' "$1" "${HD:0:7}" >"$T/rv/pr-12-${HD:0:12}-e3b0c442.md"; }
 reset() {
-  rm -f "$T"/*.log "$T/review.ran" "$T/body.json" "$T/comments.json" "$T/steps.txt" "$T/rv/"*; rm -rf "$T/st/"*
+  rm -f "$T/behind" "$T/behind.rc" "$T"/*.log "$T/review.ran" "$T/body.json" "$T/comments.json" "$T/steps.txt" "$T/rv/"*; rm -rf "$T/st/"*
   HD=$H; pr
   echo '[{"name":"tests","bucket":"pass"}]' >"$T/checks.json"
   echo '[[{"filename":"tools/new-tool"}]]' >"$T/files.json"
@@ -89,6 +91,23 @@ t "green, no body: secretary alert queued" 'grep -q "^add-local alert #324 merge
 t "green: plain log line" 'grep -q "merge-sweep: PR 12 (#324, claude3): all gates passed, merged" <<<"$out"'
 t "#765 green: decisions accept step ran for PR 12" 'grep -qx "12 -R o/p" "$T/acc.log" && grep -q "PR 12 (#324, claude3): accept: wiki/decisions/0099-x.md: accepted" <<<"$out"'
 t "green: no review run, no comment" '[ ! -e "$T/review.ran" ] && ! grep -q "^say " "$T/say.log"'
+
+# #1281: main moved after the PR's CI ran -> update the branch, no merge
+reset; echo 3 >"$T/behind"; go
+t "#1281 behind main: no merge" '[ $rc = 0 ] && ! merged'
+t "#1281 behind main: update-branch called" 'grep -qx "pr update-branch 12 -R o/p" "$T/gh.log"'
+t "#1281 behind main: compare against main" 'grep -q "repos/o/p/compare/main...$H" "$T/gh.log"'
+t "#1281 behind main: no verify, says why" '! grep -q "^verify" "$T/board.log" 2>/dev/null && grep -q "main moved (3 commits)" <<<"$out"'
+reset; echo 3 >"$T/behind"; go --dry-run
+t "#1281 behind main, dry run: no update-branch, no merge" '! merged && ! grep -q update-branch "$T/gh.log" && grep -q "would update the branch" <<<"$out"'
+reset; echo 3 >"$T/behind"; review blocking; go
+t "#1281 behind but a gate says no: no update-branch" '! merged && ! grep -q update-branch "$T/gh.log"'
+reset; touch "$T/behind.rc"; go
+t "#1281 compare unreadable: no merge, no update" '! merged && ! grep -q update-branch "$T/gh.log" && grep -q "cannot tell if main moved" <<<"$out"'
+reset; echo 3 >"$T/behind"; UPD_RC=1 go
+t "#1281 update-branch fails: no merge, says so" '! merged && grep -q "update-branch failed" <<<"$out"'
+reset; echo 0 >"$T/behind"; go
+t "#1281 main unchanged: merged, no update" 'merged && ! grep -q update-branch "$T/gh.log"'
 
 # #451: PR body with a How to test section -> board verify --test
 reset

@@ -87,7 +87,8 @@ PROMPT = (
     "in it. Reply with ONE JSON object and nothing else: "
     '{"related": [issue numbers], "priority": "P0".."P3", '
     '"urgent": true|false, "answer": "text" or null, '
-    '"source": "wiki page path" or null}. '
+    '"source": "wiki page path" or null, "priority_why": "reason"}. '
+    "priority_why = one short plain-ASCII phrase: why that priority. "
     "source = the matching wiki page (its name after ===) the answer "
     "comes from, or null if it does not come from one. "
     "urgent = something is broken or insecure right now. Give an answer "
@@ -447,7 +448,7 @@ def ask_model(data, refs=(), prompt=PROMPT):
     return v
 
 
-def set_priority(rp, num, prio):
+def set_priority(rp, num, prio, why=""):
     """Fill an EMPTY Priority field (#240). Returns a sentence for the
     reply, or None when nothing was set. L2 never sets P0: that stays
     a human call (an urgent issue still raises a reminder)."""
@@ -469,7 +470,11 @@ def set_priority(rp, num, prio):
         return None
     out = r.stdout.strip()
     if r.returncode == 0:
-        return (f"Set priority {use} (change it any time)."
+        # #1268 (#245 phase 8, failure point 4): a priority change is
+        # commented "OLD -> NEW because WHY" so the user can override.
+        # L2 only fills an empty field, so OLD is always "none".
+        return (f"Priority none -> {use} because {why or 'no reason given'}"
+                " (change it any time)."
                 + (" L2 suggests P0: your call." if prio == "P0" else ""))
     if out.startswith("kept "):
         return f"Suggested priority {prio} (kept yours: {out[5:]})."
@@ -541,6 +546,52 @@ def pending(rp):
         left -= 1
 
 
+def hour_now():
+    """Clock hour 0-23 (L1_NOW_HOUR overrides it, for tests)."""
+    try:
+        return int(os.environ["L1_NOW_HOUR"]) % 24
+    except (KeyError, ValueError):
+        return int(time.strftime("%H"))
+
+
+def dispatch_allowed(hour):
+    """#1284: pace the daily budget over the day. Each clock hour adds
+    ceil(MAX/24) runs; an unused hour carries over (the allowance is the
+    sum so far, never above MAX)."""
+    return min(DISPATCH_MAX, -(-DISPATCH_MAX // 24) * (hour + 1))
+
+
+def dispatch_hold():
+    """Why a dispatch run must wait now, or "" (cap or hourly pace)."""
+    used = runs_today(dispatch=True)
+    if used >= DISPATCH_MAX:
+        return f"dispatch cap {DISPATCH_MAX} reached"
+    h = hour_now()
+    if used >= dispatch_allowed(h):
+        return (f"dispatch paced: {used} of {dispatch_allowed(h)} "
+                f"allowed by hour {h:02d} used")
+    return ""
+
+
+def once_per_hour(name):
+    """True the first time it is asked in a clock hour (a marker file)."""
+    key = time.strftime("%Y-%m-%d ") + f"{hour_now():02d}"
+    path = os.path.join(STATE, name + ".hour")
+    try:
+        with open(path) as f:
+            if f.read().strip() == key:
+                return False
+    except OSError:
+        pass
+    try:
+        os.makedirs(STATE, exist_ok=True)
+        with open(path, "w") as f:  # plain-write: hourly log marker, a lost write only repeats one line
+            f.write(key)
+    except OSError:
+        pass
+    return True
+
+
 def dispatch(rp, num, ref):
     """L2 decides worker-ok and writes the brief (decision 0048)."""
     if os.environ.get("L1_DISPATCH", "1") == "0":
@@ -552,8 +603,11 @@ def dispatch(rp, num, ref):
     if usage_paused():
         print("skipped: weekly usage pause", file=sys.stderr)
         return 3
-    if runs_today(dispatch=True) >= DISPATCH_MAX:
-        print(f"skipped: dispatch cap {DISPATCH_MAX} reached", file=sys.stderr)
+    why = dispatch_hold()
+    if why:
+        # #1284: the router ticks every minute; say it once per hour
+        if once_per_hour("dispatch-hold"):
+            print(f"skipped: {why}", file=sys.stderr)
         return 3
 
     def no(why, **kw):
@@ -706,10 +760,13 @@ def main(argv):
              "in_flags": in_flags})
         print("L2 refused: firewall flags " + ", ".join(out_flags), file=sys.stderr)
         return 1
+    pri_why = " ".join(str(v.get("priority_why") or "").split())[:100]
+    if not pri_why.isascii() or fw.scan(pri_why):
+        pri_why = ""
     related = [f"#{int(n)}" for n in v["related"] if str(n).lstrip("#").isdigit()][:5]
     sentence = None
     if mode == "triage":
-        sentence = set_priority(rp, num, v["priority"])
+        sentence = set_priority(rp, num, v["priority"], pri_why)
     sentence = sentence or f"Suggested priority {v['priority']}."
     lines = [sentence.rstrip(".") + (", URGENT" if v["urgent"] else "") + "."]
     if related:

@@ -98,7 +98,14 @@ iss "Add a dark theme" "Please add it."
 echo '{"related":[],"priority":"P2","urgent":false,"answer":null}' > "$T/answer"
 echo "set P2" > "$T/prio.out"; echo 0 > "$T/prio.rc"
 run '#9'
-check "empty field: helper called, reply says Set" '[ $rc = 0 ] && grep -qx "o/r#9 P2" "$T/prio.log" && grep -q "Set priority P2 (change it any time)" "$T/sec.log"'
+check "empty field: helper called, reply says Set" '[ $rc = 0 ] && grep -qx "o/r#9 P2" "$T/prio.log" && grep -q "Priority none -> P2 because no reason given (change it any time)" "$T/sec.log"'
+echo '{"related":[],"priority":"P2","urgent":false,"answer":null,"priority_why":"users blocked"}' > "$T/answer"
+echo "set P2" > "$T/prio.out"; echo 0 > "$T/prio.rc"
+run '#9'
+check "reason shown: none -> P2 because WHY" 'grep -q "Priority none -> P2 because users blocked (change" "$T/sec.log"'
+echo '{"related":[],"priority":"P2","urgent":false,"answer":null,"priority_why":"x\u00e9"}' > "$T/answer"
+run '#9'
+check "non-ASCII reason dropped" 'grep -q "because no reason given" "$T/sec.log"'
 echo '{"related":[],"priority":"P0","urgent":true,"answer":null}' > "$T/answer"
 run '#9'
 check "P0: L2 sets P1 only, says it suggests P0" '[ $rc = 0 ] && grep -qx "o/r#9 P1" "$T/prio.log" && grep -q "suggests P0" "$T/sec.log" && grep -q URGENT "$T/sec.log"'
@@ -145,6 +152,7 @@ check "bad usage: exit 2" '[ $rc = 2 ]'
 
 # --- dispatch (decision 0048) ---
 export ROUTE_OWNER=me
+export L1_NOW_HOUR=23   # #1284: pacing off by default (full day allowed)
 card() { # TITLE BODY [AUTHOR] [LABEL] [who|text ...]
   python3 - "$@" > "$T/issue.json" <<'PY'
 import json, sys
@@ -230,6 +238,25 @@ check "D24 dispatch cap counts only dispatch model runs" '[ $rc = 0 ]'
 echo '{"related":[],"priority":"P2","urgent":false,"answer":null}' > "$T/answer"
 L1_DAILY_MAX=$(( $(grep -vc "\"mode\": \"dispatch\"" "$T/st/l1.log") + 1 )) run '#9'
 check "D25 dispatch runs do not eat triage cap" '[ $rc = 0 ]'
+# #1284: hourly pace. MAX 30 -> 2 per hour, unused hours carry over.
+N=$(grep "\"mode\": \"dispatch\"" "$T/st/l1.log" | grep -vc "\"model\": false")
+check "P1 allowance: hour 0 is 2, hour 11 is 24, hour 14 is 30, capped" '[ "$(for h in 0 11 14 23; do L1_NOW_HOUR=$h python3 -I -c "
+import importlib.machinery as m,importlib.util as u,sys
+l=m.SourceFileLoader(\"t\",sys.argv[1]);sp=u.spec_from_loader(\"t\",l);x=u.module_from_spec(sp);l.exec_module(x)
+print(x.dispatch_allowed(int(sys.argv[2])))" "$D/triage-issue-with-l1" $h; done | tr "\n" " ")" = "2 24 30 30 " ]'
+rm -f "$T/st/dispatch-hold.hour" "$T/err"
+# hour 0 allows 2; N runs are already logged today, so MAX=N+30 keeps the cap out of it
+# and the pace (2 at hour 0) is below N when N>=2
+L1_NOW_HOUR=0 L1_DISPATCH_DAILY_MAX=$((N+30)) dr 2>/dev/null
+check "P2 ahead of pace (hour 0, $N runs today): 3, no model" '[ "$N" -ge 2 ] && [ $rc = 3 ] && [ ! -e "$T/args" ]'
+check "P3 pace hold logged once per hour" '[ -e "$T/st/dispatch-hold.hour" ]'
+L1_NOW_HOUR=0 L1_DISPATCH_DAILY_MAX=$((N+30)) dr
+check "P4 same hour again: still 3, but silent" '[ $rc = 3 ] && [ -z "$out" ]'
+rm -f "$T/st/dispatch-hold.hour"
+L1_NOW_HOUR=0 L1_DISPATCH_DAILY_MAX=$N dr
+check "P5 cap reached: says so once" '[ $rc = 3 ] && echo "$out" | grep -q "dispatch cap $N reached"'
+L1_NOW_HOUR=0 L1_DISPATCH_DAILY_MAX=$N dr
+check "P6 cap, next tick same hour: silent" '[ $rc = 3 ] && [ -z "$out" ]'
 
 # #421: "pending" lists untriaged issues Claude opened (no model call).
 cat > "$T/ghp" <<EOF

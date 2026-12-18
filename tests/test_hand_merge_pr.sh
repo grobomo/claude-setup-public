@@ -59,6 +59,7 @@ if [ "\$1 \$2" = "pr merge" ]; then
   exit 0
 fi
 case "\$4" in
+  *compare*) [ -e "$T/behind.rc" ] && exit 1; cat "$T/behind" 2>/dev/null || echo 0 ;;
   repos/o/r/pulls/4/files) echo '[[{"filename":"wiki/x.md"}]]' ;;
   */files) echo "[[{\"filename\":\"\$P\"}]]" ;;
   repos/o/r/pulls/2/reviews) echo '[[]]' ;;
@@ -136,6 +137,16 @@ lacks "#1239 failed: no merge" gh.log "pr merge"
 has "#1239 names the failed check" out.log "CI failed (unit)"
 t "#1239 green + skipped + neutral" 0 13
 has "#1239 green: merged" gh.log "pr merge 13"
+echo 2 >"$T/behind"
+t "#1281 main moved: refused" 1 4
+lacks "#1281 main moved: no merge" gh.log "pr merge"
+has "#1281 main moved: says update-branch" out.log "main moved (2 commits)"
+lacks "#1281 hand merge does not update the branch itself" gh.log "update-branch"
+rm "$T/behind"; touch "$T/behind.rc"
+t "#1281 compare unreadable: refused" 1 4
+lacks "#1281 unreadable: no merge" gh.log "pr merge"
+rm "$T/behind.rc"
+t "#1281 main unchanged: merged" 0 4
 t "usage" 4 x
 echo "fail=$fail"
 [ "$fail" = 0 ]
