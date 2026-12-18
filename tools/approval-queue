@@ -443,6 +443,23 @@ def passed_before(n, section):
     return None
 
 
+SUDO_WINDOW = os.path.join(HERE, "..", "modules", "claude", "gsu-run",
+                           "claude-sudo-window.sh")
+
+
+def totp_triggers():
+    """The boundary-step regex, read from claude-sudo-window.sh so there
+    is one copy (#1259). Refuses if it cannot be found."""
+    try:
+        t = open(SUDO_WINDOW, encoding="ascii").read()
+    except (OSError, UnicodeDecodeError) as e:
+        die(f"cannot read {SUDO_WINDOW}: {e}")
+    m = re.search(r"^TOTP_TRIGGERS='([^'\n]+)'$", t, re.M)
+    if not m:
+        die(f"no TOTP_TRIGGERS in {SUDO_WINDOW}")
+    return re.compile(m.group(1))
+
+
 def build_plan(cards, explicit=True, own=None, empty_ok=False, passed=None):
     """passed: a list that gets (card, RUNID) for each card skipped
     because an earlier run passed it (#652: queue-ask moves those)."""
@@ -456,6 +473,7 @@ def build_plan(cards, explicit=True, own=None, empty_ok=False, passed=None):
             die("no gsu cards: no plan")
     allowed, prefixes = allowlist()
     skip = review_skips()
+    triggers = totp_triggers()
     cards = cards[:MAX_CARDS]
     out = [f"# Approval queue: {len(cards)} card(s) (#450)",
            "Why: one gsu run for every card waiting on a root step.",
@@ -473,8 +491,10 @@ def build_plan(cards, explicit=True, own=None, empty_ok=False, passed=None):
             sec.append(NOT_RUN + ", ".join(map(str, left)))
         if limit:
             sec.append(f"$ gsu-limit {limit}")
-        sec += [*pins,
-                "$ gsu-check " + " && ".join(steps),
+        check = "$ gsu-check " + " && ".join(steps)
+        if triggers.search(check):  # boundary step: code first (#1241)
+            sec.append(f"$ gsu-totp #{n} {title}")
+        sec += [*pins, check,
                 f"$ gsu-if-ok echo {RESULT} {n} ok",
                 f"$ gsu-if-fail echo {RESULT} {n} FAILED", ""]
         text = "\n".join(sec)
