@@ -21,7 +21,8 @@ cp "$D/modules/claude/continuous-work/guard-protected-merge.py" \
    "$D/modules/claude/continuous-work/block-sudo-probes.py" "$M/"
 cp "$D/tools/hand-merge-pr" "$D/tools/route-merge-green-prs" \
    "$D/tools/check-protected-paths" "$D/tools/gh_limit.py" \
-   "$D/tools/approve-pr" "$D/tools/steps-to-pending" "$D/tools/duty-ledger" "$T/tools/"
+   "$D/tools/approve-pr" "$D/tools/steps-to-pending" "$D/tools/duty-ledger" \
+   "$D/tools/merge_lock.py" "$T/tools/"
 cp "$D/.github/CODEOWNERS" "$T/.github/"
 cat >"$T/bin/gh" <<GH
 #!/bin/bash
@@ -56,6 +57,7 @@ if [ "\$1 \$2" = "pr view" ]; then
   esac
   exit 0
 fi
+if [ "\$1 \$2" = "pr update-branch" ]; then exit "\${UPD_RC:-0}"; fi
 if [ "\$1 \$2" = "pr merge" ]; then
   [ "\$3" = 5 ] && exit 1
   exit 0
@@ -80,6 +82,8 @@ fail=0
 # #1134: the duty ledger, as the manager in a Claude session
 export MANAGER_DUTIES_LOG=$T/duties.jsonl CLAUDECODE=1 CLAUDE_AGENT=claude
 mkdir "$T/reviews"
+export XDG_STATE_HOME=$T/xdg  # #1363: test-only merge lock
+LOCK=$T/xdg/claude-setup/merge.lock
 t() { # name, expected rc, PR, [extra args...]
   rm -f "$T/gh.log" "$T/board.log" "$T/sec.log" "$T/steps.log" "$T/acc.log"
   out=$(REVIEW_DIR="$T/reviews" REPO=o/board PATH="$T/bin:$PATH" BOARD="$T/bin/board" SECRETARY="$T/bin/secretary" \
@@ -144,7 +148,10 @@ echo 2 >"$T/behind"
 t "#1281 main moved: refused" 1 4
 lacks "#1281 main moved: no merge" gh.log "pr merge"
 has "#1281 main moved: says update-branch" out.log "main moved (2 commits)"
-lacks "#1281 hand merge does not update the branch itself" gh.log "update-branch"
+has "#1287 hand merge updates the branch itself" gh.log "pr update-branch 4"
+has "#1287 says re-run after CI, OK carries over" out.log "branch updated, re-run after CI (OK carries over)"
+UPD_RC=1 t "#1287 update-branch fails: refused, says so" 1 4
+has "#1287 update failure says run it by hand" out.log "update-branch 4 failed"
 rm "$T/behind"; touch "$T/behind.rc"
 t "#1281 compare unreadable: refused" 1 4
 lacks "#1281 unreadable: no merge" gh.log "pr merge"
@@ -166,5 +173,17 @@ has "#1345 over: reason printed" out.log "over auto-review changes: fix is in a 
 has "#1345 over: reason noted on the card" sec.log "over auto-review changes: fix is in a follow-up"
 t "#1345 --over-changes without reason" 4 21 --over-changes ""
 lacks "#1345 empty reason: no merge" gh.log "pr merge"
+# #1363: the merge lock shared with the sweep
+hold() { mkdir -p "${LOCK%/*}"; flock "$LOCK" sleep "$1" & sleep 0.3; }
+hold 2; s0=$SECONDS
+MERGE_LOCK_WAIT=20 t "#1363 lock held 2s: waits, then merges" 0 4
+wait
+has "#1363 waited: merged" gh.log "pr merge 4"
+[ $((SECONDS-s0)) -ge 1 ] && echo "ok   #1363 it waited" || { echo "FAIL #1363 did not wait"; fail=1; }
+hold 4
+MERGE_LOCK_WAIT=1 t "#1363 lock held past the wait: refused" 1 4
+wait
+lacks "#1363 timeout: no merge" gh.log "pr merge"
+has "#1363 timeout: says busy" out.log "merge lock busy"
 echo "fail=$fail"
 [ "$fail" = 0 ]

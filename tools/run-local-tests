@@ -202,9 +202,35 @@ def shellcheck_one(f, tmo, cap):
     return max(len(found), 1)
 
 
+GIT_ENV_FALLBACK = ("GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY "
+                    "GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_PREFIX "
+                    "GIT_NAMESPACE GIT_CEILING_DIRECTORIES GIT_QUARANTINE_PATH "
+                    "GIT_IMPLICIT_WORK_TREE GIT_GRAFT_FILE GIT_INDEX_VERSION "
+                    "GIT_NO_REPLACE_OBJECTS GIT_REPLACE_REF_BASE GIT_SHALLOW_FILE "
+                    "GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT").split()
+
+
+def git_local_env_vars():
+    """Git's repo env vars (`git rev-parse --local-env-vars`), with a
+    fixed list if git fails (#1310)."""
+    try:
+        r = subprocess.run(["git", "rev-parse", "--local-env-vars"],
+                           capture_output=True, text=True, timeout=10)
+        names = r.stdout.split()
+        if r.returncode == 0 and names:
+            return names
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return GIT_ENV_FALLBACK
+
+
 def suite_env(home, tmp):
-    """The environment for one suite: a temp HOME (#776)."""
+    """The environment for one suite: a temp HOME (#776), and no git
+    repo vars: the pre-push hook exports GIT_DIR, and tests that make
+    temp repos would write into the real one (#1310)."""
     env = dict(os.environ)
+    for k in git_local_env_vars():
+        env.pop(k, None)
     env.setdefault("RUN_LOCAL_TESTS_REAL_HOME_DIR", env.get("HOME", ""))
     env["TMPDIR"] = tmp
     if env.get("RUN_LOCAL_TESTS_REAL_HOME") != "1":
