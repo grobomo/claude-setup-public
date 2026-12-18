@@ -1,0 +1,24 @@
+{
+  "profile": "no-billing",
+  "version": "0.1",
+  "allowed_actions": [
+    "Open and read the pages of the one server you name.",
+    "Add your SSH key to that server.",
+    "Run the setup steps on that server once your key works."
+  ],
+  "denied_actions": [
+    "Billing, payment, invoices, plans or upgrades.",
+    "Any other server in your account.",
+    "Delete, rebuild, reinstall, resize or power off the server.",
+    "Password changes or password resets (yours or the server's root password).",
+    "Support tickets or messages to your provider.",
+    "Account, team, user, API-key or SSH-key pages of the account.",
+    "Root console, snapshot or backup restore, firewall or network changes, new API keys or users."
+  ],
+  "allowed_pages": [
+    "The pages of the one named server only."
+  ],
+  "time_box_minutes": 120,
+  "retention_days": 30,
+  "plain_summary": "You let an automated browser, driven by Claude, work in your VPS provider's web console to set up one server."
+}

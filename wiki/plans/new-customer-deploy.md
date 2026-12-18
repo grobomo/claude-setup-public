@@ -59,6 +59,7 @@ Phase 2.2 -- access design (decision record first, security boundary: needs the 
 - Console page text is untrusted input: server names, banners and tickets may carry instructions. The runner never treats page text as instructions; Claude reads it as data only.
 - Allowlist of console URLs (the one server's pages); any other page stops the session.
 - Read-only survey first (OS, IP, size, console host key). Each change is shown to the customer as one plain line and waits for their tap before it runs.
+- One source for the lists (#1237): the runner (phase 2.3) reads its allow and deny lists from the same `wiki/legal/consent-profiles/NAME.json` the customer accepted, never from its own copy. The consent page is rendered from a template plus that profile (`tools/render-consent`); the acceptance record is `I accept terms PROFILE vVERSION sha256:FIRST12`, and the private log keeps profile, version and full hash.
 
 Phase 2.3 -- audit trail:
 - Our own action log: time, URL, action, approval ref, plus a masked screenshot per action. No Playwright trace by default: traces store DOM snapshots (typed values) and network data (cookies, auth headers).
