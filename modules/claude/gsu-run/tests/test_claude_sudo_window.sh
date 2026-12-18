@@ -165,6 +165,15 @@ plan '$ gsu-run echo A\033[2JB-only\n'
 out=$(echo yes | $B grant 1 2>&1); rc=$?; L=$(LD)
 check "21 gsu-run only: runs, no window, audit written" '[ $rc -eq 0 ] && [[ "$out" == *"no window"* ]] && [ ! -e /etc/sudoers.d/90-claude-sudo-window ] && [ ! -e /run/claude-sudo-window ] && grep -q "gsu-run only" "$S/sudo-audit-latest.md"'
 check "21b control codes stripped before running: what ran = what was shown" 'grep -q "A\[2JB-only" "$L/run.log" && ! grep -q $'"'"'\033'"'"' "$L/run.log"'
+# #1241: a boundary step needs a gsu-totp line; no TOTP install = refused
+plan '$ gsu-run visudo -c\n'
+out=$(echo yes | $B grant 1 2>&1); rc=$?
+check "21c boundary plan without gsu-totp: refused before yes" '[ $rc -eq 1 ] && [[ "$out" == *"Plan refused"* ]]'
+plan '$ gsu-totp pairing test\n$ gsu-run touch /etc/cswtest-after-totp\n'
+out=$(echo yes | $B grant 1 2>&1); rc=$?
+check "21d gsu-totp with no TOTP install: fails closed, rest skipped, audited" '[ $rc -eq 4 ] && [[ "$out" == *"TOTP not installed"* ]] && [ ! -e /etc/cswtest-after-totp ]'
+AUD
+check "21e audit says TOTP refused" 'grep -q "TOTP refused" "$S/sudo-audit-latest.md"'
 rm -f "$S/sudo-plan.md"; ln -s /etc/shadow "$S/sudo-plan.md"; chown -h $U: "$S/sudo-plan.md"
 out=$(echo yes | $B grant 1 2>&1); rc=$?
 check "22 plan symlinked to /etc/shadow: read as the user, refused" '[ $rc -eq 1 ] && [[ "$out" == *"No sudo plan"* ]] && [[ "$out" != *"root:"* ]]'

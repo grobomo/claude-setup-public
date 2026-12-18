@@ -30,6 +30,7 @@
 #     $ gsu-run CMD         grant runs it as root after "yes"; output
 #                           shown and saved to the log
 #     $ gsu-run-private CMD same, output shown ONLY (e.g. a secret key)
+#     $ gsu-totp TEXT       code from the phone typed at this terminal (#1241)
 #     $ gsu-pause TEXT      show TEXT, wait for Enter (e.g. "copy it")
 #   In order; the first failing step stops the rest and no window opens.
 #   v6 (#70): "$ gsu-check CMD" + "$ gsu-if-ok CMD" / "$ gsu-if-fail
@@ -98,6 +99,54 @@ notes_before() { notes "$1" gsu-important "IMPORTANT (read before yes)"
   notes "$1" gsu-user-action "AFTER THE RUN, YOU WILL DO:"; }
 notes_after() { notes "$1" gsu-important "IMPORTANT"
   notes "$1" gsu-user-action "YOUR TURN (do this now)"; }
+
+# --- totp begin (#1241, #249 part 5)
+# "$ gsu-totp TEXT": before a boundary step the user types a code from
+# the phone at THIS root terminal (plan: wiki/plans/totp-approval.md).
+# One place for what counts as a boundary step (extended regex, matched
+# against step lines: sudo, gsu-run, gsu-run-private, gsu-ask, gsu-check,
+# gsu-if-ok, gsu-if-fail). A script pinned with gsu-file is not read:
+# put its boundary in the plan text or add a gsu-totp line anyway.
+TOTP_TRIGGERS='sudoers|visudo|claude-approve|authorized_keys|git push|gh (pr merge|repo|release|secret|api)|npm publish|twine upload|docker push|(^|[ /])secrets?([ /]|$)|(^|[ /])\.env([ ]|$)'
+TOTP_LIB=/usr/local/libexec/claude-approve
+TOTP_ETC=/etc/claude-approve
+TOTP_VAR=/var/lib/claude-approve
+# Test hooks: plain shell variables (never read from the environment,
+# so a caller cannot weaken a root run): extra approve.py arguments.
+TOTP_ARGS_GLOBAL=""; TOTP_ARGS_REQUEST=""; TOTP_ARGS_CONFIRM=""
+
+# totp_unguarded PLAN: print the first boundary step that has no
+# gsu-totp before it (a "$ sudo" line runs after all gsu steps, so
+# any gsu-totp line guards it). Prints nothing when the plan is fine.
+totp_unguarded() {
+  TOTP_RE=$TOTP_TRIGGERS awk 'BEGIN { re = ENVIRON["TOTP_RE"] }
+    /^\$ gsu-totp / { seen = 1; next }
+    /^\$ (sudo|gsu-run|gsu-run-private|gsu-ask|gsu-check|gsu-if-ok|gsu-if-fail) / && $0 ~ re {
+      if ($2 == "sudo") { if (!late) late = $0 }
+      else if (!seen) { print; found = 1; exit }
+    }
+    END { if (!found && late && !seen) print late }' "$1"
+}
+
+# totp_step LIB SECRET DIR ID TEXT: request, ask for the code on the
+# terminal (hidden), consume the record. 0 only if all three work.
+# Fails closed: no secret or tool = "TOTP not installed".
+totp_step() {
+  tl=$1; ts_=$2; td=$3; tid=$4; tx=$5
+  if [ ! -f "$ts_" ] || [ ! -f "$tl/approve.py" ]; then
+    echo "TOTP not installed (no $ts_ or $tl/approve.py): refused."; return 1
+  fi
+  # shellcheck disable=SC2086  # test hooks: words on purpose
+  ap() { python3 -I "$tl/approve.py" --dir "$td" $TOTP_ARGS_GLOBAL "$@"; }
+  # shellcheck disable=SC2086
+  ap request --id "$tid" --text "$tx" $TOTP_ARGS_REQUEST >/dev/null || { echo "TOTP refused: no request."; return 1; }
+  # shellcheck disable=SC2086
+  ap confirm --id "$tid" --secret-file "$ts_" --state-file "$td/state" $TOTP_ARGS_CONFIRM \
+    || { echo "TOTP refused: wrong or no code."; return 1; }
+  ap check --id "$tid" --text "$tx" --consume || { echo "TOTP refused: no approval record."; return 1; }
+  echo "TOTP code accepted."
+}
+# --- totp end
 
 # --- pager (v15, #558) begin
 # The plan opens in less, so the user starts at the top and pages
@@ -253,7 +302,7 @@ run_one() {
 # failing step, 5 if Claude asked to stop.
 run_steps() {
   i=0; ck=""; lim=600; own=""
-  grep '^\$ gsu-\(run\|run-private\|ask\|pause\|check\|if-ok\|if-fail\|limit\) ' "$1/plan.md" > "$1/steps.txt" || true
+  grep '^\$ gsu-\(run\|run-private\|ask\|pause\|check\|if-ok\|if-fail\|limit\|totp\) ' "$1/plan.md" > "$1/steps.txt" || true
   exec 4<&0   # v11: terminal input for gsu-ask steps (run_one)
   while IFS= read -r line <&3; do
     kind=${line#\$ }; kind=${kind%% *}; cmd=${line#\$ "$kind" }
@@ -278,6 +327,11 @@ run_steps() {
       gsu-pause)
         box "STEP $i: READ THIS" "$cmd"; say "Press Enter when done."
         read -r _ || true; echo "== step $i: pause shown: $cmd" >> "$1/run.log"; continue ;;
+      gsu-totp) box "STEP $i: CODE NEEDED" "$cmd" "Type the code from your phone."
+        echo "== step $i (gsu-totp): $cmd" >> "$1/run.log"
+        why=""; rc=0
+        totp_step "$TOTP_LIB" "$TOTP_ETC/secret" "$TOTP_VAR" "g${1##*/}-$i" "gsu run ${1##*/} step $i: $cmd" || rc=$?
+        [ "$rc" -eq 0 ] || echo "== TOTP refused (step $i)" >> "$1/run.log" ;;
       gsu-run-private) box "STEP $i (output NOT saved):" "$cmd"
         echo "== step $i (private, output not saved): $cmd" >> "$1/run.log"
         run_one "$1" yes "$cmd" ;;
@@ -513,7 +567,9 @@ UNITEOF
     [ -s "$P" ] || fail "No sudo plan from Claude:" "$PLAN"
     nsudo=$(grep -c '^\$ sudo ' "$P" || true)
     { [ -z "$(planuser)" ] && ! is_worker "$U"; } || [ "$nsudo" -eq 0 ] || fail "Claude's own user gets no" "sudo (decision 0030, gsu runs only):" "plan must use gsu-run lines."
-    nrun=$(grep -c '^\$ gsu-\(run\|run-private\|ask\|check\|if-ok\|if-fail\) ' "$P" || true)
+    nrun=$(grep -c '^\$ gsu-\(run\|run-private\|ask\|check\|if-ok\|if-fail\|totp\) ' "$P" || true)
+    bad=$(totp_unguarded "$P")
+    [ -z "$bad" ] || fail "Plan refused: boundary step with" "no '\$ gsu-totp TEXT' line before it" "(wiki/plans/totp-approval.md):" "$bad"
     # v6: gsu-limit must be a plain number 1-120 (it reaches shell
     # arithmetic); gsu-if-* needs a gsu-check above it.
     bad=$(grep '^\$ gsu-limit ' "$P" | grep -vE '^\$ gsu-limit ([1-9]|[1-9][0-9]|1[01][0-9]|120)$' || true)
@@ -606,7 +662,8 @@ UNITEOF
         exit 5
       elif [ "$src" -ne 0 ]; then
         logger -t "$NAME" "gsu-run: a step failed; rest skipped, no window"
-        audit "$ts" "$start" "gsu-run step failed"
+        w="gsu-run step failed"; grep -q '^== TOTP refused' "$D/run.log" && w="TOTP refused"
+        audit "$ts" "$start" "$w"
         box "A STEP FAILED (above)." "The rest was skipped;" "no window was opened."
         exit 4
       fi
