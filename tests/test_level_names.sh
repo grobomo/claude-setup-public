@@ -10,7 +10,7 @@ pass=0 fail=0
 ok() { echo "PASS  $1"; pass=$((pass+1)); }
 no() { echo "FAIL  $1"; echo "$2"; fail=$((fail+1)); }
 # History keeps old words (like #227); glossary maps them.
-HIST='^wiki/(decisions|plans|rca|reviews|topics)/'
+HIST='^wiki/(decisions|plans|rca|reviews)/'
 HIST="$HIST|^wiki/lessons(-archive)?\.md:"
 HIST="$HIST|^wiki/glossary\.md:|^tests/test_level_names\.sh:"
 # Index lines that point old names to new ones.

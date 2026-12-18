@@ -17,7 +17,7 @@ done <<<"$FILES"
 # any other live file: "protected" and "user's review" on one line
 # (history in decisions/lessons/reviews is kept as written)
 hits=$(git grep -n "user's review" -- . ':!wiki/decisions' \
-  ':!wiki/lessons*' ':!wiki/reviews' ':!wiki/topics' ':!tests/test_protected_wording.sh' \
+  ':!wiki/lessons*' ':!wiki/reviews' ':!tests/test_protected_wording.sh' \
   | grep -i protected)
 if [ -n "$hits" ]; then echo "FAIL: $hits"; bad=1; fi
 [ $bad = 0 ] && echo "ok: no protected/user's review wording"

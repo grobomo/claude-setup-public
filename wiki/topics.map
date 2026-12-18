@@ -1,5 +1,4 @@
-# Record -> topics. One line per lesson or decision (#1255).
-# PATH: topic [topic]. Topic pages: tools/build-wiki-topics.py
+# Back-fill topics for records before #1255. Read-only: new records carry a "Topics: a b" line in the file.
 decisions/0001-github-issues-workflow: board-and-github
 decisions/0002-prereqs-script: deploy-and-services shell-and-scripts
 decisions/0003-install-man-pages: comms-app deploy-and-services
@@ -871,7 +870,6 @@ lessons/999-cap-test-needs-more-candidates: testing
 lessons/flaky-tamper-test: testing
 lessons/guard-maps-by-prefix: shell-and-scripts
 lessons/search-before-filing-a-card: workers board-and-github
-lessons/1255-generated-pages-need-a-stale-check: wiki-and-docs testing
 decisions/0113-auto-recall-borrow-design-and-build: workers security
 lessons/1191-hand-merge-from-stable-tree: board-and-github shell-and-scripts
 lessons/1236-check-real-file-names: testing shell-and-scripts
