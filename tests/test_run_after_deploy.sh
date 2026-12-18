@@ -67,4 +67,5 @@ chk "a finished PR is not run again" '! grep -q "#1 ::" $T/log && ! grep -q "lis
 rm -f "$STATE_DIR"/after-deploy/102.done; : >"$T/log"; "$S" "$OLD" "$NEW" >/dev/null 2>&1
 chk "failed PR reported again: still one card (dedupe by title)" 'grep -q "#2 :: After deploy FAILED" $T/log && ! grep -q "^CARD" $T/log'
 chk "exit 0 when reports went out" '[ $RC = 0 ]'
+chk "both files are protected paths (CODEOWNERS)" 'out=$(CODEOWNERS_FILE="$D/.github/CODEOWNERS" "$D/tools/check-protected-paths" tools/run-after-deploy tools/after-deploy-allowlist.txt); [ $? = 1 ] && echo "$out" | grep -qx "protected: tools/run-after-deploy" && echo "$out" | grep -qx "protected: tools/after-deploy-allowlist.txt"'
 echo "passed $P, failed $F"; [ $F = 0 ]
