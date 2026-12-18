@@ -15,6 +15,7 @@ usage: worker-launch start CARD     (prompt on stdin)
        worker-launch notice P0CARD   (#1227: P0 notice, as the local router writes it)
        worker-launch notice-clear
        worker-launch status
+       worker-launch runs            (#1399: last 24 h of STATE/runs.log as JSON)
        worker-launch sweep
 
 start: takes the per-worker lock (flock on routes/.lock, held by the
@@ -82,13 +83,57 @@ def run_script(adj):
             f"exec {RUN}; fi")
 
 
+RUNS_KEEP = 2000
+RUNS_WINDOW = 24 * 3600
+
+
+def log_run(card, event, rc=""):
+    """#1399: append "EPOCH CARD start|end RC" to STATE/runs.log, keep the
+    last RUNS_KEEP lines. Never raises: a log problem must not stop a run."""
+    p = os.path.join(STATE, "runs.log")
+    try:
+        with open(p, "a") as f:
+            f.write(f"{int(time.time())} {card} {event} {rc}\n")
+        with open(p) as f:
+            lines = f.readlines()
+        if len(lines) > RUNS_KEEP:
+            tmp = p + ".tmp"
+            with open(tmp, "w") as f:
+                f.writelines(lines[-RUNS_KEEP:])
+            os.replace(tmp, p)
+    except OSError:
+        pass
+
+
+def runs():
+    """#1399: one JSON line {"user", "runs": [[epoch, card, event, rc]]},
+    the last 24 h of runs.log. rc is an int, or null (start lines)."""
+    out, cut = [], time.time() - RUNS_WINDOW
+    try:
+        with open(os.path.join(STATE, "runs.log")) as f:
+            for ln in f:
+                t = ln.split()
+                try:
+                    e, c, ev = int(t[0]), int(t[1]), t[2]
+                    rc = int(t[3]) if len(t) > 3 else None
+                except (ValueError, IndexError):
+                    continue
+                if e >= cut and ev in ("start", "end"):
+                    out.append([e, c, ev, rc])
+    except OSError:
+        pass
+    print(json.dumps({"user": PW.pw_name, "runs": out}))
+    return 0
+
+
 def die(msg, rc=2):
     print(f"worker-launch: {msg}", file=sys.stderr)
     sys.exit(rc)
 
 
 PW = pwd.getpwuid(os.getuid())
-STATE = os.path.join(PW.pw_dir, ".local/state/claude-setup")
+# WORKER_LAUNCH_STATE: tests only (sudo keeps no environment, so never set on a VPS)
+STATE = os.environ.get("WORKER_LAUNCH_STATE") or os.path.join(PW.pw_dir, ".local/state/claude-setup")
 ROUTES = os.path.join(STATE, "routes")
 
 
@@ -230,6 +275,7 @@ def start(card):
                "SHELL": "/bin/bash", "PATH": "/usr/local/bin:/usr/bin:/bin",
                "LANG": "C.UTF-8"}
         adj, note = oom_adj()
+        log_run(card, "start")
         try:
             with open(path(card, "prompt"), "rb") as i, \
                     open(path(card, "out"), "wb") as o, open(path(card, "err"), "wb") as e:
@@ -247,6 +293,7 @@ def start(card):
         with open(tmp, "w") as f:
             f.write(f"{rc}\n")
         os.replace(tmp, path(card, "rc"))
+        log_run(card, "end", rc)
         os._exit(0)
     os.close(wr)
     os.read(rd, 1)  # leader has its own session now
@@ -482,8 +529,8 @@ def main(a):
         return notice(a[1])
     if a == ["notice-clear"]:
         return notice_clear()
-    if len(a) == 1 and a[0] in ("status", "sweep", "stop"):
-        return {"status": status, "sweep": sweep, "stop": stop}[a[0]]()
+    if len(a) == 1 and a[0] in ("status", "sweep", "stop", "runs"):
+        return {"status": status, "sweep": sweep, "stop": stop, "runs": runs}[a[0]]()
     die("usage: worker-launch start|result|stop|save CARD, or stop|status|sweep")
 
 

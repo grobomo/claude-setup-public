@@ -57,7 +57,9 @@ Thresholds in minutes (env): ALARM_DEAD_MIN 6, ALARM_NOCARDS_MIN
   5, ALARM_ALLIDLE_MIN 10, ALARM_ERRORS_MIN 4 (3 ticks of 2 min), ALARM_MIN 15 (the
   others), ALARM_HUNG_MIN 15, ALARM_LONG_MIN
   70 (route-start kills a run at 60), ALARM_REPEAT_MIN 30.
-OLD PR: ALARM_OLDPR_HOURS 4 (keep equal to SCORE_PR_HOURS in
+OLD PR: an approved head (REVIEW_DIR/pr-N-HEAD12.ok) alarms only after
+  OLD_PR_APPROVED_LIMIT_H 12, as "approved but not merged" (#1358).
+  ALARM_OLDPR_HOURS 4 (keep equal to SCORE_PR_HOURS in
   score-manager.py), ALARM_PRS_CMD (prints the JSON of `gh pr list
   --json number,createdAt,headRefName`; default gh, -R PUBLIC_REPO
   if set), cached ALARM_PRS_TTL 300 s so `check` stays fast.
@@ -248,7 +250,7 @@ def open_prs(now):
             int(env("ALARM_PRS_TTL", "300")):
         return c["prs"], None
     cmd = shlex.split(env("ALARM_PRS_CMD", "gh pr list --state open --limit 100 "
-                                           "--json number,createdAt,headRefName"))
+                                           "--json number,createdAt,headRefName,headRefOid"))
     if not os.environ.get("ALARM_PRS_CMD") and os.environ.get("PUBLIC_REPO"):
         cmd += ["-R", os.environ["PUBLIC_REPO"]]
     try:
@@ -271,6 +273,17 @@ def open_prs(now):
     return prs, None
 
 
+def approved(n, head):
+    """#1358: tools/approve-pr left pr-N-HEAD12.ok for this head (the
+    file self-merge-pr and route-merge-green-prs gate on)."""
+    if not head:
+        return False
+    d = env("REVIEW_DIR", os.path.join(
+        env("XDG_STATE_HOME", os.path.expanduser("~/.local/state")),
+        "claude-setup", "auto-reviews"))
+    return os.path.isfile(os.path.join(d, f"pr-{n}-{str(head)[:12]}.ok"))
+
+
 def old_prs(now):
     """{key: (0, line)}: worker PRs open longer than ALARM_OLDPR_HOURS.
     Age is now - createdAt, not updatedAt: a PR that keeps getting
@@ -278,6 +291,9 @@ def old_prs(now):
     per PR; the line has no age in its key (check-office strips it)."""
     out = {}
     lim = int(env("ALARM_OLDPR_HOURS", "4") or 4) * 3600
+    # #1358: a PR the manager approved on its current head waits in the
+    # merge train; it alarms only at the longer limit
+    alim = int(env("OLD_PR_APPROVED_LIMIT_H", "12") or 12) * 3600
     prs, stale = open_prs(now)
     if stale is not None:
         out["oldpr:check"] = (0, "OLD PR check failing: gh error "
@@ -287,7 +303,14 @@ def old_prs(now):
             m = WORKER_BRANCH.match(p.get("headRefName") or "")
             made = calendar.timegm(time.strptime(p["createdAt"], "%Y-%m-%dT%H:%M:%SZ"))
             age = now - int(made)
-            if m and age > lim:
+            if not m or age <= lim:
+                continue
+            if approved(p["number"], p.get("headRefOid")):
+                if age > alim:
+                    out[f"oldpr:{p['number']}"] = (0, f"OLD PR: #{m.group(2)} PR {p['number']} approved "
+                                                      f"but not merged for {age // 3600} h "
+                                                      f"(limit {alim // 3600})")
+            else:
                 out[f"oldpr:{p['number']}"] = (0, f"OLD PR: #{m.group(2)} PR {p['number']} open "
                                                   f"{age // 3600} h (limit {lim // 3600})")
         except (KeyError, TypeError, ValueError, AttributeError):

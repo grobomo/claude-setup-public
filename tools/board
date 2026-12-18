@@ -351,7 +351,9 @@ def is_open(repo, n, manager=False):
     router hands it to a worker): 4 "worker-ok".
     #1046: --manager also gives 4 "routed to WORKER" when routes.db has
     a row for the card, before the manager-label check: a held card the
-    manager took moved to Now, and the router later dropped the route."""
+    manager took moved to Now, and the router later dropped the route.
+    #1292: the live worker-ok label beats the snapshot {claude} tag (a
+    handed-off card), but not the manager label (the explicit claim)."""
     try:
         r = gh_limit.run([GH, "issue", "view", n, "-R", repo, "--json",
                           "state,labels", "-q",
@@ -367,8 +369,15 @@ def is_open(repo, n, manager=False):
             if w:  # #1046: a route holds it, even when labeled manager
                 print(f"routed to {w}")
                 return 4
-            if manager and (MANAGER_LABEL in labels
-                            or "{claude}" in snapshot_tags(n)):
+            if manager and MANAGER_LABEL in labels:
+                return 0
+            if manager and WORKER_LABEL in labels:
+                # #1292: a handed-off card keeps its {claude} tag until
+                # sync-now clears it; the live label wins, or the timer
+                # re-takes it
+                print(WORKER_LABEL)
+                return 4
+            if manager and "{claude}" in snapshot_tags(n):
                 return 0
             if manager and (WORKER_LABEL in labels or snapshot_agent(n)
                             or snapshot_status(n) == QUEUED):
@@ -664,6 +673,12 @@ class Board:
         so look there only when it is missing; unarchive it (it is wanted
         again) unless unarchive is False. None: not on the board."""
         want = str(number)
+        it = self.find_direct(number, rank=rank)
+        if it is not False:  # #1339: one call; False: query failed, list all
+            if it and it["archived"] and unarchive:
+                self.archive_mutation("unarchive", it["id"])
+                print(f"board: #{number} was archived: restored", file=sys.stderr)
+            return it
         for arch in (False, True):
             it = next((i for i in self.items(rank=rank, archived=arch)
                        if str(i.get("content", {}).get("number")) == want), None)
@@ -672,6 +687,53 @@ class Board:
             if it["archived"] and unarchive:
                 self.archive_mutation("unarchive", it["id"])
                 print(f"board: #{number} was archived: restored", file=sys.stderr)
+            return it
+        return None
+
+    def find_direct(self, number, rank=False):
+        """#1339: the card of issue #N in ONE GraphQL call: the issue's own
+        projectItems (archived too), not a walk over every board item
+        (2338 calls in 3 h from `verify <- secretary`). The same call
+        fills the Status options, so set_status needs no extra read.
+        Same item shape as items(rank=True). None: not on this board.
+        False: the query failed (caller falls back to the full list)."""
+        owner, name = self.c["REPO"].split("/", 1)
+        st = ('field(name:"Status"){...on ProjectV2SingleSelectField'
+              '{id options{id name}}}')
+        q = ("query($o:String!,$r:String!,$n:Int!){viewer{login}"
+             "repository(owner:$o,name:$r){issue(number:$n){number title state updatedAt"
+             + RANK_Q + " projectItems(first:20,includeArchived:true){nodes{id updatedAt isArchived"
+             " project{id number owner{...on User{login} ...on Organization{login}} " + st + "}"
+             ' fieldValueByName(name:"Status"){...on ProjectV2ItemFieldSingleSelectValue{name}}'
+             ' agent:fieldValueByName(name:"Agent"){...on ProjectV2ItemFieldSingleSelectValue{name}}'
+             "}}}}}")
+        r = gh_limit.run([GH, "api", "graphql", "-f", "query=" + q, "-f", "o=" + owner,
+                          "-f", "r=" + name, "-F", f"n={number}"], timeout=60)
+        try:
+            d = json.loads(r.stdout)["data"] if r.returncode == 0 else None
+            c = d["repository"]["issue"] if d else None
+        except (ValueError, KeyError, TypeError):
+            c = None
+        if c is None:
+            return False
+        me = self.c["PROJECT_OWNER"]
+        me = (d.get("viewer") or {}).get("login") if me == "@me" else me
+        for i in (c.get("projectItems") or {}).get("nodes") or []:
+            pr = i.get("project") or {}
+            if str(pr.get("number")) != str(self.c["PROJECT"]) or \
+                    ((pr.get("owner") or {}).get("login") or "").lower() != (me or "").lower():
+                continue
+            f = pr.get("field") or {}
+            if self._status is None and f.get("id"):
+                self._status = (pr["id"], f["id"], {o["name"]: o["id"] for o in f["options"]})
+            raw = (i.get("fieldValueByName") or {}).get("name")
+            it = {"id": i["id"], "title": c.get("title"), "updated": i.get("updatedAt"),
+                  "raw": raw, "status": norm_status(raw), "state": c.get("state"),
+                  "iu": c.get("updatedAt"), "archived": bool(i.get("isArchived")),
+                  "content": {"number": c.get("number")}}
+            if rank:
+                it.update(rank_of(c), labels=labels_of(c),
+                          agent=(i.get("agent") or {}).get("name"))
             return it
         return None
 
@@ -951,10 +1013,7 @@ class Board:
             return
         try:
             os.makedirs(os.path.dirname(SYNC_STAMP), exist_ok=True)
-            tmp = f"{SYNC_STAMP}.{os.getpid()}"
-            with open(tmp, "w", encoding="utf-8") as f:
-                f.write(fp + "\n" + line)
-            os.replace(tmp, SYNC_STAMP)
+            write_atomic(SYNC_STAMP, fp + "\n" + line)
         except OSError:
             pass
 
@@ -1024,13 +1083,18 @@ class Board:
         return moved
 
     def move(self, number, status, say=True, user_asked=False):
+        if self._status is None and status.lower() != "now":
+            # #1339: find first: its one call also fills the Status options
+            self._found = (number, self.find(number, rank=True))
         name, _ = self.option(status)
         if name == "Now":  # #219: task lines decide Now, not moves
             die(f"#{number}: Now follows the task lines. Use: "
                 f'tools/doing "#{number} phrase" (runs board sync-now)')
         prior_drop(number)  # #132: an explicit move wins
         # #423: rank=True fetches labels + Agent: the snapshot keeps the tags
-        it = self.find(number, rank=True)  # #802: an archived card comes back
+        f, self._found = getattr(self, "_found", None), None
+        # #802: an archived card comes back
+        it = f[1] if f and f[0] == number else self.find(number, rank=True)
         if it is None:
             die(f"#{number} is not on the board")
         if name == "Done" and it.get("state") == "OPEN" and not user_asked \
@@ -1260,10 +1324,7 @@ class Board:
                            for i in items]}
             try:
                 os.makedirs(os.path.dirname(CARDS_CACHE), exist_ok=True)
-                tmp = f"{CARDS_CACHE}.{os.getpid()}"
-                with open(tmp, "w") as f:
-                    json.dump(d, f)
-                os.replace(tmp, CARDS_CACHE)
+                write_atomic(CARDS_CACHE, json.dumps(d))
             except OSError:
                 pass  # no cache is only slower
         return items
