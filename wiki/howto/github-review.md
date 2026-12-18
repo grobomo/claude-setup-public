@@ -22,7 +22,7 @@ secretary item. Plan: [plans/secretary-multi-repo-and-review.md](../plans/secret
    also `--propose` (#415: queues a card when an answer class
    repeats 3+ times). Plan:
    [ask-answer-analytics](../plans/ask-answer-analytics.md).
-8. `tools/secretary done ID` (no text: local item, nothing is posted).
+8. Notes (#1232): write a file, one line per step (what was found, what was done, card links as #N), then `tools/secretary review-notes ID -F FILE`. It posts the file on the review card through the normal reply checks (phone width rules apply), then closes the item. Plain `done ID` is refused for a review item, so the user never finds an empty card (#1228).
    Closing the item closes the card: the open card titled exactly
    "Deep GitHub review" (step 0 of the item opens it with
    `tools/doing`) is closed with "Review run done (item ID)" and
