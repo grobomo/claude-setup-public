@@ -121,7 +121,7 @@ ssh-copy-id -i ~/.ssh/vps $S
 ```
 Does: puts the public key on the VPS, so the next login uses the key. It asks once for the VPS password from your provider's email.
 You should see: first `Are you sure you want to continue connecting`: type `yes` and tap Enter. Then the password question: paste or type the VPS password and tap Enter (nothing shows while you type). Then `Number of key(s) added: 1`.
-If you see "Permission denied" instead: the password or user name is wrong. Check the provider's email and do step 5 again. No password in the email: use "reset root password" on the provider's control panel. If you see "Could not resolve hostname" or "usage:": the app was closed and `S` is lost; do step 5 again. If you see "Connection timed out": the IP address is wrong or the VPS is off; check the provider's control panel.
+If you see "Permission denied" instead: the password or user name is wrong. Check the provider's email and do step 5 again. No password in the email: use "reset root password" on the provider's control panel. Some providers allow only key login, or make you set a new password the first time you log in. Then log in once with the provider's web console (a "console" or "VNC" button in the control panel), set the new password there, and repeat this step. If the provider offers a field for your public key when you create the VPS, ask for help (below) and we will give you the text to paste there. If you see "Could not resolve hostname" or "usage:": the app was closed and `S` is lost; do step 5 again. If you see "Connection timed out": the IP address is wrong or the VPS is off; check the provider's control panel.
 Undo: not needed: the key alone lets nobody in without the secret half on your phone. To remove it anyway, ask for help (below).
 
 ### Step 7: log in with the key
@@ -163,21 +163,33 @@ If you see "command not found" instead: type `exit` and tap Enter (you are back 
 Undo: nothing to undo.
 
 ### Step 10: harden the server
-Paste the box (do not type it: the phone would turn the quote marks into curly ones).
+Your new VPS does not have our guide yet, so Claude reads it from the public web. Paste these four boxes one at a time (do not type them: the phone would turn the quote marks into curly ones), each followed by Enter. The first three print nothing: that is normal. If you closed the app or lost the connection, log in again with step 7 and paste the boxes again: they are forgotten on the VPS too. Keep this window open until Claude says it is done: hardening changes how you log in, and a closed window is the one thing that can lock you out.
+<!-- ci-skip: saves the guide address, nothing to run -->
+```
+A=https://raw.githubusercontent.com
+```
+<!-- ci-skip: saves the guide address, nothing to run -->
+```
+B=grobomo/claude-setup-public/main
+```
+<!-- ci-skip: saves the guide address, nothing to run -->
+```
+G=$A/$B/wiki/howto/set-up-new-vps.md
+```
 <!-- ci-skip: needs a Claude account and a real VPS -->
 ```
-claude "follow set-up-new-vps"
+claude "follow the guide at $G"
 ```
-Does: your Claude follows [set-up-new-vps](set-up-new-vps.md): dry run first, then the real run.
-You should see: the first time, Claude shows a sign-in link. Long-press it, open it in your browser, sign in to your Claude account, copy the code it shows, and paste it back into the terminal app. Claude shows questions as a list with numbers. To choose, type the number next to your answer, or tap Enter for the highlighted one. If Claude first asks about a colour theme, tap Enter. If it asks whether to trust this folder, choose Yes. Claude asks before each command it runs: choose Yes, unless the question says it will delete your files or data; then choose No and ask for help. A "dry run" is a rehearsal that shows every change without making it. At the end Claude reports a scan score (a number: higher is safer) before and after.
+Does: your Claude fetches [set-up-new-vps](set-up-new-vps.md) from that address and follows it: dry run first, then the real run. If it asks to fetch the web address, choose Yes.
+You should see: the first time, Claude asks how to sign in: choose your Claude account (the paid plan), not an API key. Then it shows a sign-in link. Long-press it, open it in your browser, sign in to your Claude account, copy the code it shows, and paste it back into the terminal app. Claude shows questions as a list with numbers. To choose, type the number next to your answer, or tap Enter for the highlighted one. If Claude first asks about a colour theme, tap Enter. If it asks whether to trust this folder, choose Yes. Claude asks before each command it runs: choose Yes, unless the question says it will delete your files or data; then choose No and ask for help. A "dry run" is a rehearsal that shows every change without making it. At the end Claude reports a scan score (a number: higher is safer) before and after.
 If you see the score after is not better than before instead: stop, change nothing, and ask for help (below). The server keeps working while you wait.
 Undo: ask for help (below); we roll back with you, or restore your backup.
 
 ## Get help
-Write a comment on your setup issue page (the link we sent you) and describe the step number and the message you saw. Do not paste keys or passwords.
+Write a comment on your setup issue page (the link we sent you) and describe the step number and the message you saw. Do not paste keys or passwords. The file ending in `.pub` is the public half and is safe to share; never share the file without `.pub`. Terminal text can contain your IP address: cut it out, or describe the message in words.
 
 ## Uninstall
-On the VPS (log in with step 7 first), paste each box, then Enter:
+On the VPS (log in with step 7 first, and check the prompt looks like the VPS one, not the phone one), paste each box, then Enter:
 ```
 rm -rf ~/.local/bin/claude
 ```
