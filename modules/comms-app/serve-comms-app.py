@@ -2624,7 +2624,23 @@ def status_blocks():
         out.append({"name": w, "task": "", "step": "", "idle": sv.get(w, "?"),
                     "at": "", "standby": w in sb, "waits": 0,
                     "wake": wake_text(w, now)})
+    dw = deploy_worker()  # #1219: tag the deploy worker's block
+    for b in out:
+        if dw and b["name"] == dw:
+            b["tag"] = "deploy"
     return out
+
+
+def deploy_worker():
+    """#1219: name of the deploy worker, or "". The router heartbeat key
+    "deploy_worker" wins; else env DEPLOY_WORKER (router config name,
+    wiki/plans/deploy-agent.md item 1). Unset: no tag (old look)."""
+    try:
+        with open(os.path.join(STATE, "router-heartbeat.json"), encoding="utf-8") as f:
+            v = json.load(f).get("deploy_worker")
+    except (OSError, ValueError, AttributeError):
+        v = None
+    return str(v or os.environ.get("DEPLOY_WORKER") or "").strip()[:20]
 
 
 def known_workers():
@@ -4681,7 +4697,7 @@ var NOWD=false,CRT=0;
 function cmiss(){return LASTB.some(function(n){return !document.querySelector('.cb[data-w="'+n+'"]')})}
 var LASTB=[];
 var CSK="";function cstat(){fetch("api/status").then(function(r){if(!r.ok)throw r.status;return r.json()}).then(function(d){var B=d.blocks||[],P=d.pending||[],A=d.alarm,k=JSON.stringify([B,d.stop,P,A]),S=$("cstat");LASTB=B.map(function(b){return b.name});ALR=A||null;STP=!!(d.stop&&d.stop.on);urow();if(k==CSK&&!cmiss())return;CSK=k;WK=B.map(function(b){return b.name}).filter(function(x){return x!="claude"});p0ui();[].slice.call(document.querySelectorAll("#nowl .cb")).forEach(function(c){c.remove()});S.textContent="";var SS=$("stopslot");SS.textContent="";var ac=A&&alarmchip(A);if(T)stopbar(SS,d.stop,ac);else if(ac){var ab=el("div","","");ab.id="stopbar";ab.appendChild(ac);SS.appendChild(ab)}
- B.forEach(function(b){var c=el("div","cb"),nm=b.name=="claude"?"Manager":b.name;c.dataset.w=b.name;function r(t){c.appendChild(el("div","cr",t))}
+ B.forEach(function(b){var c=el("div","cb"),nm=b.name=="claude"?"Manager":b.name;c.dataset.w=b.name;if(b.tag)nm+=" ("+b.tag+")";function r(t){c.appendChild(el("div","cr",t))}
  var one=(d.stop&&d.stop.one||{})[b.name];
  if(one){r(nm+": stopped "+(one.by?"by "+one.by+" ":"")+"at "+(one.when||one.since)+(one.state&&one.state!="stopped"?" -- "+one.state+(one.detail?": "+one.detail:""):""));if(T)c.lastChild.insertBefore(rowstop(b.name,one),c.lastChild.firstChild)}
  else if(b.idle){r(nm+(b.standby?": P0 standby, idle since ":": idle since ")+b.idle+(b.why?" ("+b.why+")":""));if(T){c.lastChild.appendChild(b.wake?el("span","wkr",b.wake):wakeb(b.name));if(!d.stop.on)c.lastChild.insertBefore(rowstop(b.name),c.lastChild.firstChild)}if(b.waits){var wl=el("a","wl","; #"+b.waits+" waits for review");wl.href="#";wl.onclick=function(e){e.preventDefault();e.stopPropagation();var x=document.querySelector('#nowl li[data-n="'+b.waits+'"]');if(x)x.scrollIntoView({block:"center"})};c.lastChild.appendChild(wl)}}else{if(b.at)nm+=" ("+b.at+")";if(b.task){r(nm+": "+b.task);r(b.step)}else r(nm+": "+b.step);if(T&&!d.stop.on)c.firstChild.insertBefore(rowstop(b.name),c.firstChild.firstChild)}if(!one&&!b.idle)c.dataset.on="1";S.appendChild(c)});
