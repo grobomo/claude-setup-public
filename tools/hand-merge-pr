@@ -56,6 +56,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from atomic_write import write_atomic  # noqa: E402
 import merge_lock  # noqa: E402  #1363: shared with the merge sweep
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -255,8 +256,7 @@ def batch_tree_check(sec, gh, tok, i, n):
     print(f"ALARM {msg}", file=sys.stderr)
     try:
         os.makedirs(os.path.dirname(stop_file()), mode=0o700, exist_ok=True)
-        with open(stop_file(), "w", encoding="utf-8") as f:
-            f.write(msg + "\n")
+        write_atomic(stop_file(), msg + "\n")
     except OSError as e:
         print(f"ALARM cannot write the stop file: {e}", file=sys.stderr)
     run(sec, "add-local", "alert", f"batch merge stopped at PR {n}", msg)
