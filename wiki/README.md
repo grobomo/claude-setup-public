@@ -61,6 +61,7 @@ How the setup works today, in five points:
 - [GitHub rate limits: backoff, shared cards copy, health check (#669)](howto/gh-rate-limit.md)
 - [Read the router RAM admission log, shadow mode (#660)](howto/router-admission-shadow.md)
 - [Batch merge train (#1342)](plans/batch-merge-train.md) -- one CI run for several approved PRs; phase 0 (#1357) cuts sweep refreshes first
+- [Merge throughput (#1449)](plans/merge-throughput.md) -- options for the one refresh slot: measure, batch train, merge queue spike
 - [Backlog of one-time worker jobs (#995)](plans/backlog.md) -- `tools/file-standing-card` files the top unfiled entry (P4) when no standing job is due
 - [Standing work for idle workers (#953)](plans/standing-work.md) -- the list `tools/file-standing-card` files from
 - [Refill the worker queue automatically (#976)](plans/auto-refill-queue.md) -- standing gate fix, backlog, alarm, planner agent, idle metric
