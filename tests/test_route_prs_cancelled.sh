@@ -35,8 +35,10 @@ chk "cancelled: pending" 'echo "$o" | grep -q "\"pending\": true"'
 chk "cancelled: one rerun" '[ "$(cat $T/log)" = 777 ]'
 o=$(run CANCELLED)
 chk "same head again: no second rerun" '[ "$(wc -l <$T/log)" = 1 ]'
-chk "same head again: still pending, no fix" \
-  'echo "$o" | grep -q "\"pending\": true" && echo "$o" | grep -q "\"fix\": \"\""'
+chk "cancelled twice: fix set" \
+  'echo "$o" | grep -q "\"fix\": \"ci: cancelled twice: t\""'
+chk "cancelled twice: not pending" \
+  'echo "$o" | grep -q "\"pending\": false"'
 rm -rf "$T/st" "$T/log"
 o=$(run FAILURE)
 chk "failure: fix run" 'echo "$o" | grep -q "\"fix\": \"ci: t\""'
