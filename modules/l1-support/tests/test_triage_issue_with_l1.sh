@@ -444,5 +444,51 @@ check "W3 page L2 was not shown: no wiki stamp" '[ $rc = 0 ] && ! grep -q "From 
 echo '{"related":[],"priority":"P2","urgent":false,"answer":"Run the QuickStart.","source":"howto/join-the-vpn.md"}' > "$T/answer"
 L1_COMMITS_REPO='' run '#9'
 check "W4 no repo known: plain wiki path" 'grep -qx "From the wiki: wiki/howto/join-the-vpn.md" "$T/sec.log"'
+
+# --- #1245 (plan label-processes item 7): process_label action ---
+export ROUTE_OWNER=boss
+mkdir -p "$T/wiki/processes"
+mkproc() { printf '# Process: %s\nVersion: 1\nUse when: %s\nSingle: no\nFirst: no\n## Steps\n1. x\n## Helpers\n## Limits\n## Evidence\n## Done when\n' "$1" "$2" > "$T/wiki/processes/$1.md"; }
+mkproc deploy "ship a merged change to the live server"
+mkproc qa "run the how-to-test steps of a card"
+pcard() { # author labels-json
+  python3 -c 'import json,sys; print(json.dumps({"title":"Deploy the fix","body":"PROCMARK ship it","comments":[],"author":{"login":sys.argv[1]},"labels":[{"name":n} for n in json.loads(sys.argv[2])]}))' "$1" "$2" > "$T/issue.json"
+}
+pans() { echo "{\"related\":[],\"priority\":\"P2\",\"urgent\":false,\"answer\":null,\"process\":$1,\"process_why\":\"it is a deploy\"}" > "$T/answer"; }
+prun() { rm -f "$AL" "$T/gh.log"; run '#9'; }
+pcard boss '[]'; pans '"deploy"'; prun
+check "P6 fits: label added, comment says why" '[ $rc = 0 ] && grep -q "issue edit 9 -R o/r --add-label deploy" "$T/gh.log" && grep -q "^say|--as|L2 support|#9|L2: process deploy (why: it is a deploy)|" "$T/sec.log"'
+check "P6 fits: log line process_label ok with name" 'grep -q "\"action\": \"process_label\", \"issue\": \"#9\", \"ok\": true, \"detail\": \"deploy\"" "$AL"'
+check "P6 model sees the Use when line as data" 'grep -q "deploy: ship a merged change" "$T/stdin" && grep -q "available.processes" "$T/stdin"'
+pans 'null'; prun
+check "P6 no fit: no label, no process_label log" '[ $rc = 0 ] && ! grep -q "add-label" "$T/gh.log" && ! grep -q process_label "$AL"'
+pans '"nosuch"'; prun
+check "P6 name without a file is ignored" '! grep -q "add-label" "$T/gh.log"'
+pans '"README"'; prun
+check "P6 README is not a process" '! grep -q "add-label" "$T/gh.log"'
+pcard someworker '[]'; pans '"deploy"'; prun
+check "P6 worker-authored card: ignored, model not offered the list" '[ $rc = 0 ] && ! grep -q "add-label" "$T/gh.log" && ! grep -q "available.processes" "$T/stdin"'
+pcard boss '["qa"]'; pans '"deploy"'; prun
+check "P6 already labelled: no second label, no list offered" '! grep -q "add-label" "$T/gh.log" && ! grep -q "available.processes" "$T/stdin"'
+pcard boss '["bug"]'; pans '"qa"'; prun
+check "P6 ordinary label does not block" 'grep -q "add-label qa" "$T/gh.log"'
+rm -rf "$T/wiki/processes"; pcard boss '[]'; pans '"deploy"'; prun
+check "P6 no process files: nothing offered, nothing added" '[ $rc = 0 ] && ! grep -q "add-label" "$T/gh.log" && ! grep -q "available.processes" "$T/stdin"'
+mkdir -p "$T/wiki/processes"; mkproc deploy "ship a merged change to the live server"
+pcard boss '[]'; pans '"deploy"'; touch "$T/gh.editfail"; prun; rm "$T/gh.editfail"
+check "P6 label fails: logged ok false, triage still posted" '[ $rc = 0 ] && grep -q "\"action\": \"process_label\".*\"ok\": false" "$AL"'
+unset ROUTE_OWNER
+out=$(python3 -I - "$S" <<'PY' 2>&1
+import importlib.machinery, importlib.util, sys
+l = importlib.machinery.SourceFileLoader("l2", sys.argv[1])
+m = importlib.util.module_from_spec(importlib.util.spec_from_loader("l2", l)); l.exec_module(m)
+for n in ("nosuch", "../x", "README"):
+    try: m.process_label("o/r", 9, "#9", "boss", n, "w"); print("ran", n)
+    except PermissionError: pass
+print("done")
+PY
+)
+check "P6 process_label refuses a bad name itself" '[ "$out" = done ]'
+
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
