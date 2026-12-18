@@ -14,6 +14,10 @@ pass=0 fail=0
 ok() { echo "ok   $1"; pass=$((pass+1)); }
 no() { echo "FAIL $1"; fail=$((fail+1)); }
 t() { if eval "$2"; then ok "$1"; else no "$1"; fi; }
+# a git hook (pre-push) exports GIT_DIR and friends: without this the
+# test would commit into the real repo
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@x GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@x
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 mkdir -p "$T/bin" "$T/tools"
@@ -29,7 +33,7 @@ EOF
 chmod +x "$T/bin/gh"
 export GH=$T/bin/gh PR_REPO=o/p REVIEW_DIR=$T/rv OKCARRY_REPO=$T/w
 OC=$T/tools/ok-carry
-g() { git -C "$T/w" "$@" >/dev/null 2>&1; }
+g() { [ "$(git -C "$T/w" rev-parse --show-toplevel 2>/dev/null)" = "$T/w" ] || { echo "FAIL: $T/w is not its own repo"; exit 1; }; git -C "$T/w" "$@" >/dev/null 2>&1; }
 commit() { echo "$2" >>"$T/w/$1"; g add "$1"; g commit -qm "$3"; }
 
 # scen: fresh origin + clone; main has a.txt b.txt; PR branch changes a.txt
