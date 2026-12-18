@@ -341,6 +341,13 @@ t "#805 protected + .ok: one alert" '[ "$(al)" = 1 ] && grep -q "run tools/hand-
 go; t "#805 same head: no 2nd alert" '[ "$(al)" = 1 ]'
 HD=$H2; pr; review no-blocking-findings; mok12; go
 t "#805 new head: alerts again" '[ "$(al)" = 2 ]'
+# #1367: .ok for an OLDER head, head moved (manager pushed): still alert
+reset; rm -f "$T/rv/"*; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"
+echo "manager-ok #12 old" >"$T/rv/pr-12-aaaaaaaaaaaa.ok"; chmod 600 "$T/rv/pr-12-aaaaaaaaaaaa.ok"; go
+t "#1367 .ok only for an old head: one alert, says head moved" '[ "$(al)" = 1 ] && grep -q "head moved after your OK" "$T/say.log"'
+reset; rm -f "$T/rv/"*; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"
+echo "manager-ok #99 old" >"$T/rv/pr-99-aaaaaaaaaaaa.ok"; go
+t "#1367 .ok of another PR: no alert" '[ "$(al)" = 0 ]'
 reset; rm -f "$T/rv/"*; mok12; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"; go --dry-run
 t "#805 dry run: no alert" '[ "$(al)" = 0 ]'
 
