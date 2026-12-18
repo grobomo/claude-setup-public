@@ -1,0 +1,9 @@
+# Lesson: when every merge makes the others stale, update one PR at a time and let a pure main merge keep its approval (#1287)
+
+Topics: workers testing
+
+"CI must have run on the current main" (#1281) is right, but the sweep updated every behind PR at once. Each merge then made all the others stale again, each update cost a CI run and a new manager OK, so approved PRs starved each other (PRs 1013 to 1018, 2026-12-17). Decision 0114 chose a serial train: the sweep updates only the lowest-numbered mergeable behind PR, keeps the train held while that PR is open, not red and younger than 90 minutes, and the rest log "waiting: train busy with PR N".
+
+The OK carries over only when it is provably the same review: the old head is an ancestor, every new commit is on main or a merge of main, and `git patch-id --verbatim` of merge-base..head is equal. Plain `git patch-id` ignores whitespace, so a whitespace-only change would have passed. A file OK (approve-pr) is carried by the sweep; an OK review on GitHub is trusted only inside hand-merge-pr, because workers post as the same login.
+
+Check: `bash tests/test_merge_train.sh` (3 behind PRs merge one by one, no manual refresh), `bash tests/test_ok_carry.sh` (real git: accepts a main merge, refuses an extra commit, a changed patch, a rebase, a newer send-back), `bash tests/test_hand_merge_carry.sh`.

@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+"""ok-carry: a manager OK also holds for a head that only merges main
+into the approved one (decision 0114, #1287).
+
+  tools/ok-carry [--dry-run] PR_NUMBER
+
+Why: every merge makes the other approved PRs stale (#1281), each
+refresh is a new head, and a new head voided the OK. A refresh that
+only merges main in changes nothing the manager read.
+
+PR N's current head H2 has no approve-pr file yet, but an older head H
+has one (REVIEW_DIR/pr-N-HEAD12.ok, valid as in self-merge-pr). Then
+H2 gets its own file (first line "manager-ok #N H2", second line
+"carried-from H") when ALL hold:
+ a. H is an ancestor of H2;
+ b. every commit in H..H2 is already on origin/main, or is a merge
+    whose other parents are on origin/main (a "merge main" commit);
+ c. `git diff MERGE-BASE HEAD | git patch-id --verbatim` is the same
+    for H and H2: the PR's own change is byte for byte the same;
+ d. no "changes" send-back comment is newer than the old file.
+Anything else, or anything unreadable: nothing is written (fail
+closed). CI must still pass on H2: this tool says nothing about CI.
+The file is the same trust object as approve-pr's (0600, our uid).
+
+pure_update(old, new) is also used by tools/hand-merge-pr, for an OK
+that is a GitHub review (the guard trusts those only there).
+
+Exit: 0 carried (or already approved), 1 nothing to carry (reason
+printed), 4 usage. --dry-run writes nothing and says "would carry".
+Env: GH (gh), GIT (git), OKCARRY_REPO (the clone, default: the parent
+of this file), MAIN_REF (default origin/main), REVIEW_DIR, PR_REPO.
+"""
+import datetime
+import glob
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+SENT_BACK = "<!-- manager: changes -->"
+
+
+def env(k, d):
+    return os.environ.get(k) or d
+
+
+def load(name):
+    path = os.path.join(HERE, name)
+    loader = importlib.machinery.SourceFileLoader(name.replace("-", "_"), path)
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+def git(*args, stdin=None):
+    """(rc, stdout) of git in the clone; 127 when git cannot run."""
+    cmd = shlex.split(env("GIT", "git")) + [
+        "-C", env("OKCARRY_REPO", os.path.dirname(HERE))] + list(args)
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, input=stdin,
+                           timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        return 127, ""
+    return r.returncode, r.stdout
+
+
+def on_main(commit):
+    return git("merge-base", "--is-ancestor", commit,
+               env("MAIN_REF", "origin/main"))[0] == 0
+
+
+def patch_id(head):
+    """patch-id of the PR's own change: merge-base with main .. head."""
+    main = env("MAIN_REF", "origin/main")
+    rc, base = git("merge-base", main, head)
+    if rc:
+        return None
+    rc, diff = git("diff", base.strip(), head)
+    if rc or not diff.strip():
+        return None
+    rc, out = git("patch-id", "--verbatim", stdin=diff)
+    words = out.split()
+    return words[0] if rc == 0 and words else None
+
+
+def pure_update(old, new):
+    """(True, "") if NEW only merges main into OLD (rules a, b, c),
+    else (False, why). Both are full commit ids that must exist here."""
+    if old == new:
+        return True, ""
+    if git("merge-base", "--is-ancestor", old, new)[0] != 0:
+        return False, "the old head is not an ancestor of the new head"
+    rc, out = git("rev-list", "--parents", f"{old}..{new}")
+    if rc:
+        return False, "cannot list the commits between the heads"
+    for line in out.splitlines():
+        commit, *parents = line.split()
+        if on_main(commit):
+            continue
+        if len(parents) < 2 or not all(on_main(p) for p in parents[1:]):
+            return False, f"commit {commit[:7]} is not a merge of main"
+    a, b = patch_id(old), patch_id(new)
+    if not a or a != b:
+        return False, "the PR's own patch changed"
+    return True, ""
+
+
+def fetch(n):
+    """Make main and the PR's head available; fail closed."""
+    main = env("MAIN_REF", "origin/main")
+    remote, _, branch = main.partition("/")
+    rc, _ = git("fetch", "-q", remote,
+                f"+refs/heads/{branch}:refs/remotes/{main}",
+                f"+refs/pull/{n}/head:refs/ok-carry/pr-{n}")
+    return rc == 0
+
+
+def old_heads(n, smp, rd):
+    """[(head40, mtime)] of valid approve-pr files of PR n."""
+    out = []
+    for p in glob.glob(os.path.join(rd, f"pr-{n}-*.ok")):
+        try:
+            with open(p, encoding="utf-8", errors="replace") as f:
+                first = f.readline(200).strip()
+            m = re.fullmatch(rf"manager-ok #{n} ([0-9a-f]{{40}})", first)
+            if m and smp.manager_ok(n, m.group(1)):
+                out.append((m.group(1), os.path.getmtime(p)))
+        except OSError:
+            pass
+    return sorted(out, key=lambda x: -x[1])
+
+
+def sent_back_since(gh, repo, n, since):
+    """True if a send-back comment is newer than SINCE (epoch), or
+    the comments cannot be read."""
+    r = subprocess.run(shlex.split(gh) + ["pr", "view", n, "-R", repo,
+                       "--json", "comments"], capture_output=True, text=True)
+    try:
+        comments = json.loads(r.stdout)["comments"] if r.returncode == 0 else None
+    except (ValueError, KeyError, TypeError):
+        comments = None
+    if comments is None:
+        return True
+    cut = datetime.datetime.fromtimestamp(
+        since, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return any(SENT_BACK in (c.get("body") or "") and
+               (c.get("createdAt") or "9") >= cut for c in comments)
+
+
+def main(argv):
+    dry = argv[:1] == ["--dry-run"]
+    argv = argv[1:] if dry else argv
+    if len(argv) != 1 or not argv[0].isdigit():
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 4
+    n = argv[0]
+    smp, apr = load("self-merge-pr"), load("approve-pr")
+    gh = env("GH", "gh")
+    repo = env("PR_REPO", "") or env("PUBLIC_REPO", "") or apr.public_repo()
+    r = subprocess.run(shlex.split(gh) + ["pr", "view", n, "-R", repo,
+                       "--json", "state,headRefOid"],
+                       capture_output=True, text=True)
+    try:
+        pr = json.loads(r.stdout) if r.returncode == 0 else {}
+        head = pr["headRefOid"]
+    except (ValueError, KeyError, TypeError):
+        print(f"no carry: cannot read the head of PR {n}")
+        return 1
+    if pr.get("state") != "OPEN" or not re.fullmatch(r"[0-9a-f]{40}", head):
+        print(f"no carry: PR {n} is not open")
+        return 1
+    rd = smp.review_dir()
+    if smp.manager_ok(n, head):
+        print(f"already approved: PR {n} head {head[:7]}")
+        return 0
+    olds = old_heads(n, smp, rd)
+    if not olds:
+        print(f"no carry: PR {n} has no earlier OK")
+        return 1
+    if not fetch(n):
+        print("no carry: cannot fetch main and the PR head")
+        return 1
+    if git("rev-parse", f"refs/ok-carry/pr-{n}")[1].strip() != head:
+        print("no carry: the PR head moved while fetching")
+        return 1
+    why = "no earlier OK head is in the history"
+    for old, mtime in olds:
+        ok, why = pure_update(old, head)
+        if not ok:
+            continue
+        if sent_back_since(gh, repo, n, mtime):
+            why = "a send-back is newer than the OK (or comments unreadable)"
+            continue
+        if dry:
+            print(f"would carry: PR {n} OK of {old[:7]} to {head[:7]}")
+            return 0
+        os.makedirs(rd, mode=0o700, exist_ok=True)
+        apr.write_ok(os.path.join(rd, f"pr-{n}-{head[:12]}.ok"),
+                     f"manager-ok #{n} {head}\ncarried-from {old}\n")
+        print(f"carried: PR {n} OK of {old[:7]} holds for {head[:7]}"
+              " (only main merged in, same patch)")
+        return 0
+    print(f"no carry: {why}")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
