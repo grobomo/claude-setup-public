@@ -1,4 +1,5 @@
 # 0006: todo list showed Verify and Parked as Backlog
+<!-- Index: RCA 0006: todo list showed Verify and Parked as Backlog -->
 
 Found: 2026-12-10 CST, by the user (#141: "Lots
 of items in backlog").

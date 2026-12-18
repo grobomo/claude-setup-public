@@ -1,4 +1,5 @@
 # Plan: L1 does the repeated triage steps (#240)
+<!-- Index: L1 does the repeated triage steps (#240) || (L1 = now L2) draft: priority, worker briefs, wiki-first answers -->
 
 Status: done 2026-12-15 (#240). Step 1 built (tools/set-issue-priority, `L1_SET_PRIO=0` off; app "Auto" form choice #500). Step 2 (brief) is done by dispatch (decision 0048, l1-dispatch.md). Step 3 built (#480 `l1_question.py`, off switch `L1_ASK=0`, scorecard line #501).
 

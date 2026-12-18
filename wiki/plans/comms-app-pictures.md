@@ -1,4 +1,5 @@
 # Plan: pictures in the todo app answer box (#120)
+<!-- Index: Pictures in the todo app (#120) || shipped -->
 
 Status: done 2026-12-10 (#120).
 

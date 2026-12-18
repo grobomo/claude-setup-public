@@ -1,4 +1,5 @@
 # Alarm runbook: who acts, first step (#1172)
+<!-- Index: Alarm runbook: owner and first action per alarm (#1172) -->
 
 Every alarm line in the app (from `tools/worker-alarm show` and the office watchdog) has an owner and a first action here. The watchdog escalates a line that stays up (decision [0107](../decisions/0107-watchdog-escalation-on.md)): a secretary item at its 2nd run in a row (10 min), then a comment on the card. Plan: [alarm-resolution](../plans/alarm-resolution.md).
 

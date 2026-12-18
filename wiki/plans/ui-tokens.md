@@ -1,4 +1,5 @@
 # Plan: one style for every app page (#217)
+<!-- Index: UI tokens: one style for all pages (#217) || proposed -->
 
 Status: done 2026-12-13 (#217): tokens, lint, screenshot pass, icon alignment and the UX principles are on main (steps 2 and 3 below).
 

@@ -1,4 +1,5 @@
 # 0013: long replies cut or lost
+<!-- Index: RCA 0013: long replies cut or lost || (#207) -->
 
 Found: 2026-12-12, from #207 (a long reply sent
 from the todo app did not arrive whole).

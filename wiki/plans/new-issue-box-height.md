@@ -1,4 +1,5 @@
 # Plan: Create fits without scrolling (#176)
+<!-- Index: New-issue box fits the screen (#176) || live -->
 
 Status: done 2026-12-11 (#176; box later cut to 3 rows).
 

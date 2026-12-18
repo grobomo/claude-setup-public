@@ -1,4 +1,5 @@
 # 0029: worker PR 674 open 9.6 h (limit 4 h); no scorecard bug
+<!-- Index: RCA 0029: worker PR open 9.6 h, scorecard limit 4 h (#1063) -->
 
 Found: 2026-12-17, card #1063 (reflection scorecard, #325).
 Fix: analysis in #1063; option A below done in #1065 (decision 0096): extra fix runs are bounded at 3.

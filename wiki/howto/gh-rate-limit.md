@@ -1,4 +1,5 @@
 # GitHub rate limits: backoff, shared cards copy, health check (#669)
+<!-- Index: GitHub rate limits: backoff, shared cards copy, health check (#669) -->
 
 GitHub has two limits. The quota (GraphQL 5000 points an hour) and the
 secondary (abuse) limit, which answers a burst of calls with HTTP 403

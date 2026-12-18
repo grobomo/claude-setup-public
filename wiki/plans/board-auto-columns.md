@@ -1,4 +1,5 @@
 # Plan: board columns move by themselves (#87)
+<!-- Index: Board columns move by themselves (#87) || Now = the item being worked on -->
 
 Status: done 2026-12-09 (steps 1-3 built; tests 44+45 pass, break-tested). Card #87.
 

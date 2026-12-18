@@ -1,4 +1,5 @@
 # Plan: an agent resolves alarms; the manager reviews later (#1172)
+<!-- Index: Alarm agent (#1172) || draft; L2 files alarm cards for L3, L4 reviews later -->
 
 Status: draft 2026-12-17, rewritten after a fresh-subagent review (14 fixes, all adopted). Manager card #1172. Builds on [alarm-resolution](alarm-resolution.md) (escalation, urgent tier) and the [alarm runbook](../howto/alarm-runbook.md). Lands after PR #904 (runbook).
 

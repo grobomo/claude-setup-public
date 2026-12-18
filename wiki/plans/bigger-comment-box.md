@@ -1,4 +1,5 @@
 # Plan: bigger reply box (#179)
+<!-- Index: Comment box grows with the text (#179) || live -->
 
 Status: done 2026-12-11 (growing reply box shipped, #179).
 

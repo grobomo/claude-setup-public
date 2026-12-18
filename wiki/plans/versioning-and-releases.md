@@ -1,4 +1,5 @@
 # Plan: versions, a prod and a dev branch, and a release process
+<!-- Index: Versions, prod and dev branch, release process || proposed, #1293 -->
 
 Status: proposed 2026-12-17 (manager decision [0115](../decisions/0115-prod-branch-and-releases.md)); fresh-subagent review done 2026-12-17, findings applied (state split, live-tree consumers, per-tree deploy, root files, hotfix and rollback, rc tags).
 Card: BOARD_REPO#1293.

@@ -1,4 +1,5 @@
 # 0014: Now column still drifted from the status line
+<!-- Index: RCA 0014: Now column still drifted from the status line || (#219) -->
 
 Found: 2026-12-11, by the user (#219 "Items in
 now status do not match status line"; #166 is

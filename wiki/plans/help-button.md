@@ -1,4 +1,5 @@
 # Plan: "?" help button (#142)
+<!-- Index: Help button on every page (#142) || building -->
 
 Status: done 2026-12-12 (help.js live; later fixes 2026-12-11/12, #215). Wiki-page "?" parked.
 

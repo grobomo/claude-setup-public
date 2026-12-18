@@ -1,4 +1,5 @@
 # Backlog: one-time worker jobs (#995, phase 2 of #976)
+<!-- Index: Backlog of one-time worker jobs (#995) || `tools/file-standing-card` files the top unfiled entry (P4) when no standing job is due -->
 
 When no standing job in [standing-work.md](standing-work.md) is due,
 `tools/file-standing-card` files the top entry here that has no

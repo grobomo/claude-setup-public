@@ -1,4 +1,5 @@
 # How Claude Code works (#52, step 1)
+<!-- Index: How Claude Code works (docs only) || #52 -->
 
 From the official docs only (decided on #52: Anthropic's terms
 forbid reverse engineering, so no code write-ups). Read

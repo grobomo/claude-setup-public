@@ -1,4 +1,5 @@
 # Plan: secretary queues the user's reactions (#105)
+<!-- Index: Secretary: queue the user's stop-reactions (#105) -->
 
 Status: done 2026-12-11 (#105): collect_reactions in tools/secretary, tests/test_secretary_reactions.sh; meanings recalibrated 2026-12-11. Live check waits on a real user reaction.
 

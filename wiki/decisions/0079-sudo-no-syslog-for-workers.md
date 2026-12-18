@@ -1,4 +1,5 @@
 # 0079: stop sudo's syslog copy for worker accounts (#753)
+<!-- Index: 0079: stop sudo's syslog copy for workers (#753) -->
 
 Status: accepted 2026-12-16 (manager, on merge of PR 529); was proposed 2026-12-16 (claude3, card #753; manager accepts on
 merge, the user taps the gsu run). Narrows 0040 (which asked for

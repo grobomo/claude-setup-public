@@ -1,4 +1,5 @@
 # Plan: cloud credentials for AWS, Azure and GCP (#1158)
+<!-- Index: Cloud credentials for AWS, Azure, GCP (#1158) || planned -->
 
 Status: planned (2026-12-17), manager decision (ADR 0106). Cards: #1158 (AWS), #1160 (Azure), #1161 (GCP).
 

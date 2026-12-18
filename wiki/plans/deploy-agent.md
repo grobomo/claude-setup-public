@@ -1,4 +1,5 @@
 # Plan: an L3 deployment agent (#1209, from #1175)
+<!-- Index: Deployment agent (#1209) || draft; L3 worker for dry-run verdicts, live-check triage, deploy follow-ups -->
 
 Status: draft 2026-12-17; reviewed by a fresh subagent (8 fixes folded in). Follows the [role agents](role-agents.md) pattern (card F adds its role notes).
 
