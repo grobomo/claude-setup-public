@@ -84,7 +84,10 @@ FLEET_RE='^modules/vps-builder/(roles/|site\.yml$|group_vars/|files/|ansible\.cf
 #    root; its user unit runs post-sudo-audits and retire-ran-sudo-
 #    plans from this checkout). gsu-path (#1094): those readers
 #    call it beside them, in this checkout. The rest is root's.
-NOROOT_RE='(^|/)tests/|\.md$|^modules/vps-builder/(validate-approval-requests\.py|apply-approval-requests\.py|run-fleet-deploy\.sh|sign-log-cert\.sh|make-log-request\.sh)$|^modules/claude/gsu-run/(install-watch-gsu-runs\.sh|watch-gsu-runs\.py|install-sudo-audit-github-record\.sh|post-sudo-audits-to-github\.sh|retire-ran-sudo-plans\.sh|gsu-path)$'
+#  - per-worker systemd USER units (#1202): clean-own-tmp; each worker
+#    installs them itself (worker-user-units.txt). unit-installers.list
+#    is data read from the live tree (deploy-main, check-unit-drift).
+NOROOT_RE='(^|/)tests/|\.md$|^modules/vps-builder/(validate-approval-requests\.py|apply-approval-requests\.py|run-fleet-deploy\.sh|sign-log-cert\.sh|make-log-request\.sh)$|^modules/claude/gsu-run/(install-watch-gsu-runs\.sh|watch-gsu-runs\.py|install-sudo-audit-github-record\.sh|post-sudo-audits-to-github\.sh|retire-ran-sudo-plans\.sh|gsu-path|unit-installers\.list)$|^modules/system/maintenance/clean-own-tmp\.(sh|service|timer)$'
 mkdir -p "$STATE_DIR" || exit 1
 log() { echo "$(date '+%F %T') $*" >>"$LOG"; }
 alarm() {

@@ -122,3 +122,7 @@ Then start a new Claude session (or check `/hooks`). Undo:
 sh install-continuous-work.sh undo
 ```
 The installer backs up settings to `settings.json.bak-continuous-work`.
+
+## Worker user units (#1202)
+
+`worker-user-units.txt` lists systemd user units every worker needs (format `BASENAME MODULE_DIR`). `install-worker-user-units.sh` runs before each worker run (tools/route-start): it copies `NAME.service`/`NAME.timer` to `~/.config/systemd/user/` when the content differs, runs `daemon-reload` once if anything changed, and `enable --now` the timer if not enabled. One line per unit on stderr (the run's .err file), e.g. `user-units: clean-own-tmp ok`. It never fails the run. Test: `bash tests/test_install_worker_user_units.sh`.
