@@ -22,9 +22,11 @@ else the old reason lifts the new block.
 line starting "After:" (any case) naming #N / PR N: if any is not
 done (same rule), run `board block N "After: REFS"` once; unblock
 lifts it later like any block. Lines: "#N: blocked (After: ...)",
-"#N: would block ...", "#N: held (...)" on a lookup error, and
-"after: held all (...)" if the bodies cannot be read (fail closed:
-the router does not start those cards this tick).
+"#N: would block ...", "#N: held (...)" on a lookup error (fail
+closed: the router does not start that card this tick). #1374: a
+body is read (REST `gh api`, no GraphQL) only when the card's
+`updated` changed; the After: text is cached in UNBLOCK_AFTER_CACHE
+(default ~/.local/state/claude-setup/unblock-after.json).
 One line per action on stdout. Exit: 0 done, 1 board unreadable, 2 usage.
 One `gh issue list` reads the comments of all blocked cards (#837).
 Env: GH (gh), SECRETARY, CARDS_CMD (prints board cards-json),
@@ -47,6 +49,9 @@ HEAD = re.compile(r"^(?:\[[^\]\n]*\]\s*)?Blocked:", re.M)
 USED = re.compile(r"^(?:\[[^\]\n]*\]\s*)?Unblocked:", re.M)  # #1005
 REF = re.compile(r"\bPR\s*#?(\d+)|#(\d+)")
 AFTER = re.compile(r"^[ \t]*After:(.*)$", re.M | re.I)  # #1336
+CACHE = os.environ.get("UNBLOCK_AFTER_CACHE") or os.path.join(
+    os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+    "claude-setup", "unblock-after.json")
 
 
 def refs(text):
@@ -112,26 +117,53 @@ def all_done(iss, prs, status, repo, public):
         and all(done("pr", p, repo, public) for p in prs)
 
 
+def load_cache():
+    """#1336: {card: {"updated": U, "after": TEXT}}; unreadable -> {}."""
+    try:
+        with open(CACHE) as f:
+            c = json.load(f)
+        return c if isinstance(c, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_cache(c):
+    try:
+        os.makedirs(os.path.dirname(CACHE), exist_ok=True)
+        tmp = CACHE + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(c, f)
+        os.replace(tmp, CACHE)
+    except OSError as e:
+        print(f"after: cache not saved ({e})", file=sys.stderr)
+
+
+def after_text(n, updated, repo, old, new):
+    """The card's "After:" lines. The body is read (REST, no GraphQL,
+    #1374) only when `updated` changed since the last tick."""
+    hit = old.get(str(n))
+    if updated and isinstance(hit, dict) and hit.get("updated") == updated:
+        new[str(n)] = hit
+        return hit.get("after") or ""
+    body = sh(GH + ["api", f"repos/{repo}/issues/{n}", "--jq", ".body"])
+    text = " ".join(m.group(1) for m in AFTER.finditer(body))
+    if updated:
+        new[str(n)] = {"updated": updated, "after": text}
+    return text
+
+
 def after_pass(cards, status, repo, public, dry):
     """#1336: block Queued cards whose "After:" refs are not done."""
-    todo = [x["number"] for x in cards if x.get("state") == "OPEN"
+    todo = [x for x in cards if x.get("state") == "OPEN"
             and x.get("status") == "Queued" and LABEL not in x.get("labels", [])]
-    if not todo:
-        return
-    try:
-        out = sh(GH + ["issue", "list", "-R", repo, "--state", "open",
-                       "--json", "number,body", "-L", "500"])
-        bodies = {int(x["number"]): x.get("body") or "" for x in json.loads(out)}
-    except (RuntimeError, ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as e:
-        print(f"after: held all (bodies unreadable: {e})")
-        return
-    for n in todo:
-        text = " ".join(m.group(1) for m in AFTER.finditer(bodies.get(n, "")))
-        iss, prs = refs(text)
-        if not iss and not prs:
-            continue
-        names = ", ".join(["#%d" % i for i in iss] + ["PR %d" % p for p in prs])
+    old, new = load_cache(), {}
+    for x in todo:
+        n = x["number"]
         try:
+            iss, prs = refs(after_text(n, x.get("updated"), repo, old, new))
+            if not iss and not prs:
+                continue
+            names = ", ".join(["#%d" % i for i in iss] + ["PR %d" % p for p in prs])
             if all_done(iss, prs, status, repo, public):
                 continue
             if dry:
@@ -139,8 +171,10 @@ def after_pass(cards, status, repo, public, dry):
                 continue
             sh(BOARD + ["block", str(n), f"After: {names}"])
             print(f"#{n}: blocked (After: {names} not done)")
-        except (RuntimeError, ValueError, OSError, KeyError, subprocess.SubprocessError) as e:
+        except (RuntimeError, ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as e:
             print(f"#{n}: held (After: lookup failed: {e})")
+    if new != old:
+        save_cache(new)
 
 
 def blocked_comments(repo):

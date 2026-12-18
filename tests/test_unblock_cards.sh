@@ -14,7 +14,7 @@ cat >"$T/bin/gh" <<XEOF
 #!/bin/bash
 echo "\$*" >>"$T/gh.log"
 if [ "\$1 \$2" = "issue edit" ]; then exit 0; fi
-if [ "\$1 \$2" = "issue list" ] && [[ "\$*" == *number,body* ]]; then cat "$T/s/bodies" 2>/dev/null || exit 1; exit 0; fi
+if [ "\$1" = api ]; then cat "$T/s/body-\${2##*/}" 2>/dev/null || exit 1; exit 0; fi
 if [ "\$1 \$2" = "issue list" ]; then cat "$T/s/list" 2>/dev/null || exit 1; exit 0; fi
 kind=\$1 n=\$3
 f="$T/s/\$kind-\$n"
@@ -25,7 +25,7 @@ printf '#!/bin/sh\ncat "%s/cards.json"\n' "$T" >"$T/bin/cards"
 printf '#!/bin/sh\necho "$*" >>"%s/say.log"\n' "$T" >"$T/bin/secretary"
 printf '#!/bin/sh\necho "$*" >>"%s/board.log"\n' "$T" >"$T/bin/board"
 chmod +x "$T/bin/"*
-export BOARD_BIN=$T/bin/board
+export BOARD_BIN=$T/bin/board UNBLOCK_AFTER_CACHE=$T/after.json
 export GH=$T/bin/gh SECRETARY=$T/bin/secretary CARDS_CMD=$T/bin/cards
 export REPO=o/board PUBLIC_REPO=o/code BOARD_CONFIG=$T/none
 st() { echo "{\"state\":\"$3\"}" >"$T/s/$1-$2"; }   # kind N STATE
@@ -95,8 +95,11 @@ t "U24 untagged Unblocked: line also counts" '[ "$(edits)" = 0 ]'
 reset; cm 9 "$(c 'Blocked: waits on #3'),$(c 'not Unblocked: yet, see #3')"; st issue 3 CLOSED; go
 t "U25 Unblocked: mid-line is not a note -> lifted" '[ "$(edits)" = 1 ]'
 # #1336: "After: #N / PR N" in a Queued card body blocks it until done
-aft() { rm -f "$T"/s/* "$T"/*.log; : >"$T/board.log"; echo '[{"number":20,"status":"Queued","state":"OPEN","labels":['"${2:-}"']}]' >"$T/cards.json"
-  printf '[{"number":20,"body":"%s"}]' "$1" >"$T/s/bodies"; }
+aft() { rm -f "$T"/s/* "$T"/*.log "$T/after.json"; : >"$T/board.log"; upd 2026-12-01
+  echo '[{"number":20,"status":"Queued","state":"OPEN","updated":"'"$U"'","labels":['"${2:-}"']}]' >"$T/cards.json"
+  printf '%b' "$1" >"$T/s/body-20"; }
+upd() { U=$1; sed -i "s/\"updated\":\"[^\"]*\"/\"updated\":\"$U\"/" "$T/cards.json" 2>/dev/null; }
+fetches() { grep -c "^api repos/o/board/issues/20 " "$T/gh.log"; }
 blocks() { grep -c "^block 20 " "$T/board.log"; }
 aft 'Plan: x\nafter: PR 44 and #3'; st pr 44 OPEN; st issue 3 CLOSED; go
 t "A1 After: open PR -> one board block, refs named" '[ "$(blocks)" = 1 ] && grep -q "^block 20 After: #3, PR 44$" "$T/board.log" && [[ $OUT == *"#20: blocked (After: #3, PR 44 not done)"* ]]'
@@ -108,11 +111,18 @@ aft 'After: #3'; go
 t "A4 lookup error -> held, no block" '[ "$(blocks)" = 0 ] && [[ $OUT == *"#20: held (After: lookup failed"* ]]'
 aft 'After: #3' '"blocked"'; st issue 3 OPEN; cm 20 "$(c 'Blocked: After: #3')"; go
 t "A5 already blocked -> no second block call" '[ "$(blocks)" = 0 ]'
-aft 'After: #3'; rm -f "$T/s/bodies"; go
-t "A6 bodies unreadable -> held all" '[ "$(blocks)" = 0 ] && [[ $OUT == *"after: held all"* ]]'
+aft 'After: #3'; rm -f "$T/s/body-20"; go
+t "A6 body unreadable -> held, not cached" '[ "$(blocks)" = 0 ] && [[ $OUT == *"#20: held"* ]] && ! grep -q 20 "$T/after.json" 2>/dev/null'
 aft 'After: #3'; st issue 3 OPEN; go --dry-run
 t "A7 --dry-run prints the block line, calls nothing" '[[ $OUT == *"#20: would block (After: #3)"* ]] && [ "$(blocks)" = 0 ]'
 aft 'After: #3'; echo '[{"number":20,"status":"Queued","state":"OPEN","labels":[]},{"number":3,"status":"Verify","state":"OPEN","labels":[]}]' >"$T/cards.json"; go
 t "A8 ref card in Verify counts as done (no gh lookup)" '[ "$(blocks)" = 0 ] && [[ $OUT != *held* ]]'
+# #1374: bodies are read only when the card's `updated` changed
+aft 'After: #3'; st issue 3 OPEN; go --dry-run; : >"$T/gh.log"; go --dry-run
+t "A9 second tick, no change -> no body fetch, still would block" '[ "$(fetches)" = 0 ] && [[ $OUT == *"#20: would block (After: #3)"* ]]'
+printf 'no deps' >"$T/s/body-20"; upd 2026-12-02; : >"$T/gh.log"; go --dry-run
+t "A10 updated changed -> one fetch, new text used" '[ "$(fetches)" = 1 ] && [ -z "$OUT" ]'
+: >"$T/gh.log"; go --dry-run
+t "A11 then cached again -> no fetch" '[ "$(fetches)" = 0 ]'
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

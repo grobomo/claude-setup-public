@@ -11,6 +11,7 @@ After: #1290, PR 1044
 - Done means the same as for `Blocked:`: a PR merged or closed; a card closed, or in Verify or Done.
 - When all refs are done, the normal unblock step lifts the label (it reads the "Blocked: After: ..." comment the block posted) and the card routes.
 - A lookup error holds the card for that tick only (fail closed), with one log line "#N: held (...)".
+- Load (#1374): a card body is read (REST, not GraphQL) only when the card's `updated` time changed since the last tick; the After: text is cached in `~/.local/state/claude-setup/unblock-after.json`.
 - Check: `tools/route-cards-to-workers --dry-run` prints "#N: would block (After: ...)" for such a card.
 
 Why: #1314 and #1315 said "start after X" in prose; both were routed and two workers spent a run finding out and flagging. Prose is not machine-readable; one fixed line is.
