@@ -547,6 +547,52 @@ def pending(rp):
         left -= 1
 
 
+def hour_now():
+    """Clock hour 0-23 (L1_NOW_HOUR overrides it, for tests)."""
+    try:
+        return int(os.environ["L1_NOW_HOUR"]) % 24
+    except (KeyError, ValueError):
+        return int(time.strftime("%H"))
+
+
+def dispatch_allowed(hour):
+    """#1284: pace the daily budget over the day. Each clock hour adds
+    ceil(MAX/24) runs; an unused hour carries over (the allowance is the
+    sum so far, never above MAX)."""
+    return min(DISPATCH_MAX, -(-DISPATCH_MAX // 24) * (hour + 1))
+
+
+def dispatch_hold():
+    """Why a dispatch run must wait now, or "" (cap or hourly pace)."""
+    used = runs_today(dispatch=True)
+    if used >= DISPATCH_MAX:
+        return f"dispatch cap {DISPATCH_MAX} reached"
+    h = hour_now()
+    if used >= dispatch_allowed(h):
+        return (f"dispatch paced: {used} of {dispatch_allowed(h)} "
+                f"allowed by hour {h:02d} used")
+    return ""
+
+
+def once_per_hour(name):
+    """True the first time it is asked in a clock hour (a marker file)."""
+    key = time.strftime("%Y-%m-%d ") + f"{hour_now():02d}"
+    path = os.path.join(STATE, name + ".hour")
+    try:
+        with open(path) as f:
+            if f.read().strip() == key:
+                return False
+    except OSError:
+        pass
+    try:
+        os.makedirs(STATE, exist_ok=True)
+        with open(path, "w") as f:  # plain-write: hourly log marker, a lost write only repeats one line
+            f.write(key)
+    except OSError:
+        pass
+    return True
+
+
 def dispatch(rp, num, ref):
     """L2 decides worker-ok and writes the brief (decision 0048)."""
     if os.environ.get("L1_DISPATCH", "1") == "0":
@@ -558,8 +604,11 @@ def dispatch(rp, num, ref):
     if usage_paused():
         print("skipped: weekly usage pause", file=sys.stderr)
         return 3
-    if runs_today(dispatch=True) >= DISPATCH_MAX:
-        print(f"skipped: dispatch cap {DISPATCH_MAX} reached", file=sys.stderr)
+    why = dispatch_hold()
+    if why:
+        # #1284: the router ticks every minute; say it once per hour
+        if once_per_hour("dispatch-hold"):
+            print(f"skipped: {why}", file=sys.stderr)
         return 3
 
     def no(why, **kw):
