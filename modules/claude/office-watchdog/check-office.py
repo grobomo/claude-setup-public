@@ -272,7 +272,7 @@ def worker_checks():
             # drop the "(N min)" age so the key stays the same while it lasts
             # #1064: nor the "; free: claude3, claude4" list of NO CARDS
             # #1067: nor the hours of "OLD PR: #N PR M open 5 h (limit 4)"
-            key = re.sub(r" open \d+ h \(", " open (", ln)
+            key = re.sub(r" (open|for) \d+ h \(", r" \1 (", ln)  # #1358: also "approved but not merged for N h"
             key = re.sub(r" \(cache \d+ min old\)", "", key)  # #1283
             key = "worker:" + norm(re.sub(r"(; free: .*?)?\s*\(\d+ min\)$", "", key))[:120]
             p[key] = ln
