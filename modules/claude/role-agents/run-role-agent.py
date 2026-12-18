@@ -32,7 +32,8 @@ Skips (exit 0) while STOP-ALL exists. Exit 0 ok, 2 error.
 Plan: wiki/plans/role-agents.md (#978)
 The ux role (#1051): ux-walker/README.md.
 """
-import json, os, re, shlex, subprocess, sys, tempfile, time
+import datetime, json, os, re, shlex, subprocess, sys, tempfile, time
+from zoneinfo import ZoneInfo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
@@ -216,6 +217,51 @@ def journal_files(state):
     found = [(m.group(1), int(m.group(2) or 0), n) for n in names
              for m in [JOURNAL_NAME.fullmatch(n)] if m]
     return [n for _, _, n in sorted(found)]
+
+
+def stamp_cards_filed(state, filed, now=None):
+    """Put cards_filed (this run) and cards_filed_today (filed rows of
+    proposals.jsonl on today's Chicago day) into the newest journal
+    file (#1233). The filers call it after writing their rows. Never
+    raises: a journal that cannot be stamped is only logged."""
+    now = time.time() if now is None else now
+    tz = ZoneInfo("America/Chicago")
+    day = datetime.datetime.fromtimestamp(now, tz).date()
+    today = 0
+    try:
+        with open(os.path.join(state, "proposals.jsonl"),
+                  encoding="utf-8") as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                    t = datetime.datetime.strptime(
+                        r["t"], "%Y-%m-%dT%H:%M:%SZ").replace(
+                        tzinfo=datetime.timezone.utc)
+                except (ValueError, KeyError, TypeError):
+                    continue
+                if (isinstance(r, dict) and "issue" in r
+                        and t.astimezone(tz).date() == day):
+                    today += 1
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        print(f"cards_filed: {e}", file=sys.stderr)
+        return False
+    names = journal_files(state)
+    if not names:
+        return False
+    p = os.path.join(state, "journal", names[-1])
+    try:
+        with open(p, encoding="utf-8") as f:
+            j = json.load(f)
+        if not isinstance(j, dict):
+            return False
+        j["cards_filed"], j["cards_filed_today"] = filed, max(today, filed)
+        write_atomic(p, json.dumps(j, indent=2) + "\n")
+    except (OSError, ValueError) as e:
+        print(f"cards_filed: {e}", file=sys.stderr)
+        return False
+    return True
 
 
 def memory_text(state):

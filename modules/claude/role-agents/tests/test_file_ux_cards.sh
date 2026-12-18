@@ -153,5 +153,14 @@ check("closed list unreadable: exit 2, nothing filed", r.returncode == 2 and add
 r = subprocess.run(["python3", "-I", d + "/file-ux-cards.py"], input="nope", env=env,
                    capture_output=True, text=True)
 check("bad JSON: exit 2", r.returncode == 2)
+reset()
+jd = t + "/state/roles/ux/journal"
+os.makedirs(jd)
+open(jd + "/2026-12-17-120000.json", "w").write('{"status": "ok"}')
+run([f()]); run([f()])
+j = json.load(open(jd + "/2026-12-17-120000.json"))
+check("journal: cards_filed stamped (int, status kept)",
+      j["status"] == "ok" and isinstance(j.get("cards_filed"), int)
+      and j["cards_filed_today"] >= j["cards_filed"])
 sys.exit(1 if fails else 0)
 PY

@@ -17,7 +17,8 @@ board repo first, `board add` needs existing labels) and queued as a `role` item
 the secretary. Each card gets one line in
 STATE_DIR/roles/NAME/proposals.jsonl. --dry-run calls nothing.
 Env: BOARD, SECRETARY, GH (tool paths, for tests), CI_REPO, REPO, STATE_DIR.
-Skips (exit 0) while STOP-ALL exists. Exit 0 ok, 2 error.
+Then stamps cards_filed and cards_filed_today into the newest journal
+file (#1233). Skips (exit 0) while STOP-ALL exists. Exit 0 ok, 2 error.
 """
 import datetime, importlib.machinery, importlib.util, json, os, re, subprocess, sys, tempfile
 
@@ -177,6 +178,9 @@ def main(argv, stdin=None):
             with open(os.path.join(d, "proposals.jsonl"), "a", encoding="utf-8") as f:
                 for r in rows:
                     f.write(json.dumps(r) + "\n")
+        # Journal gets the count even when 0 (#1233, Agents view).
+        RUN.stamp_cards_filed(os.path.join(STATE_DIR, "roles", name),
+                              sum(1 for r in rows if "issue" in r))
     return 0
 
 
