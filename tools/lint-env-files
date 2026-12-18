@@ -76,7 +76,8 @@ def main(argv):
     hits = []
     for f in env_files([d for d in dirs if os.path.isdir(d)]):
         hits += lint(f)
-    print("\n".join(hits))
+    if hits:
+        print("\n".join(hits))
     return 1 if hits else 0
 
 

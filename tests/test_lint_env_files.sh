@@ -20,4 +20,7 @@ t empty-ok 'A=\n\n' 0
 t quote-then-comment 'A="x" # y\n' 1
 t names-line "A=1 # c\n" 1
 out=$(python3 -I "$L" "$T/u"); case $out in "$T/x.env:1: A has"*) echo "PASS  message"; pass=$((pass+1));; *) echo "FAIL  message: $out"; fail=$((fail+1));; esac
+printf 'A=1\n' > "$T/x.env"
+size=$(python3 -I "$L" "$T/u" | wc -c)
+if [ "$size" = 0 ]; then echo "PASS  no-hits-empty-stdout"; pass=$((pass+1)); else echo "FAIL  no-hits stdout $size bytes"; fail=$((fail+1)); fi
 echo "$pass passed, $fail failed"; [ "$fail" = 0 ]
