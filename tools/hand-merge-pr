@@ -48,13 +48,15 @@ def load(path, name):
     return mod
 
 
-def run(cmd, *args):
+def run(cmd, *args, err=True):
+    """(rc, stdout + stderr); err=False: stdout only, for JSON (#1251:
+    gh prints "hint:" blocks on stderr)."""
     try:
         r = subprocess.run(shlex.split(cmd) + [str(a) for a in args],
                            capture_output=True, text=True, timeout=300)
     except (OSError, subprocess.SubprocessError) as e:
         return 127, str(e)
-    return r.returncode, r.stdout + r.stderr
+    return r.returncode, r.stdout + (r.stderr if err else "")
 
 
 def board_ref(n):
@@ -102,7 +104,8 @@ def ci_refusal(sweep, gh, n):
     """#1239: None if every check on the head is finished and green
     (the sweep's own tests: SKIPPED/NEUTRAL are green), else the
     reason. Fails closed when the checks cannot be read."""
-    rc, out = run(gh, "pr", "view", n, "--json", "statusCheckRollup")
+    rc, out = run(gh, "pr", "view", n, "--json", "statusCheckRollup",
+                  err=False)
     try:
         pr = json.loads(out)
     except ValueError:

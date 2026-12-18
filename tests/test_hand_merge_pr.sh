@@ -31,6 +31,7 @@ OK="[[{\"commit_id\":\"\$H\",\"body\":\"Manager: OK\",\"submitted_at\":\"2026-12
 if [ "\$1 \$2" = "pr view" ]; then
   n=\$3
   if [ "\$5" = statusCheckRollup ]; then
+    echo "hint: use gh event listen" >&2
     case "\$n" in
       11) echo '{"statusCheckRollup":[{"__typename":"CheckRun","name":"lint","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"continuous-work","status":"IN_PROGRESS","conclusion":""}]}' ;;
       12) echo '{"statusCheckRollup":[{"__typename":"CheckRun","name":"unit","status":"COMPLETED","conclusion":"FAILURE"}]}' ;;
