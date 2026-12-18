@@ -232,31 +232,43 @@ def rows():
 WORKER_BRANCH = re.compile(r"(claude[2-9])/(\d+)")
 
 
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
 def open_prs(now):
-    """Open PRs as a list of dicts, or [] if gh fails. Cached
-    ALARM_PRS_TTL s in STATE_DIR: `check` runs in the Stop hook."""
+    """(prs, stale_s). prs: open PRs as a list of dicts. Cached
+    ALARM_PRS_TTL s in STATE_DIR: `check` runs in the Stop hook.
+    gh runs in the repo root, so it works from any caller cwd (the
+    services run in $HOME, #1283). If gh fails, the cache is used
+    for up to 3 x TTL; older, prs is [] and stale_s is the cache age
+    (None when gh worked or there never was a cache)."""
     cp = os.path.join(st_dir(), "worker-alarm-prs.json")
     c = load(cp)
     if isinstance(c.get("prs"), list) and 0 <= now - int(c.get("time", 0)) < \
             int(env("ALARM_PRS_TTL", "300")):
-        return c["prs"]
+        return c["prs"], None
     cmd = shlex.split(env("ALARM_PRS_CMD", "gh pr list --state open --limit 100 "
                                            "--json number,createdAt,headRefName"))
     if not os.environ.get("ALARM_PRS_CMD") and os.environ.get("PUBLIC_REPO"):
         cmd += ["-R", os.environ["PUBLIC_REPO"]]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=20,
-                           stdin=subprocess.DEVNULL)
+                           stdin=subprocess.DEVNULL, cwd=REPO_ROOT)
         prs = json.loads(r.stdout) if r.returncode == 0 else None
     except (OSError, subprocess.TimeoutExpired, ValueError):
         prs = None
     if not isinstance(prs, list):
-        return c.get("prs", []) if isinstance(c.get("prs"), list) else []
+        if not isinstance(c.get("prs"), list):
+            return [], None
+        age = now - int(c.get("time", 0))
+        if age > 3 * int(env("ALARM_PRS_TTL", "300")):
+            return [], age  # never show a stale list as if it were current
+        return c["prs"], None
     try:
         save(cp, {"time": now, "prs": prs})
     except OSError:
         pass
-    return prs
+    return prs, None
 
 
 def old_prs(now):
@@ -266,7 +278,11 @@ def old_prs(now):
     per PR; the line has no age in its key (check-office strips it)."""
     out = {}
     lim = int(env("ALARM_OLDPR_HOURS", "4") or 4) * 3600
-    for p in open_prs(now):
+    prs, stale = open_prs(now)
+    if stale is not None:
+        out["oldpr:check"] = (0, "OLD PR check failing: gh error "
+                                 f"(cache {stale // 60} min old)")
+    for p in prs:
         try:
             m = WORKER_BRANCH.match(p.get("headRefName") or "")
             made = calendar.timegm(time.strptime(p["createdAt"], "%Y-%m-%dT%H:%M:%SZ"))
