@@ -872,3 +872,11 @@ lessons/flaky-tamper-test: testing
 lessons/guard-maps-by-prefix: shell-and-scripts
 lessons/search-before-filing-a-card: workers board-and-github
 lessons/1255-generated-pages-need-a-stale-check: wiki-and-docs testing
+decisions/0113-auto-recall-borrow-design-and-build: workers security
+lessons/1191-hand-merge-from-stable-tree: board-and-github shell-and-scripts
+lessons/1236-check-real-file-names: testing shell-and-scripts
+lessons/1241-fail-closed-boundary-gate: security shell-and-scripts
+lessons/1242-fail-open-loader: workers shell-and-scripts
+lessons/1253-cache-file-carries-its-day: shell-and-scripts
+lessons/1254-role-skips-unless-configured: security workers
+lessons/1260-vet-before-install-can-mean-build: security workers
