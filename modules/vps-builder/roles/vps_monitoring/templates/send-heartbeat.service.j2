@@ -1,0 +1,14 @@
+# Managed by ansible (role vps_monitoring). Do not edit.
+[Unit]
+Description=Send the server heartbeat to GitHub (claude-setup)
+
+[Service]
+Type=oneshot
+User={{ vps_heartbeat_user }}
+EnvironmentFile=/etc/claude-setup/heartbeat.env
+Environment=GH={{ vps_heartbeat_gh }}
+# No secretary on a plain server: queue fields read "none".
+Environment=SECRETARY_CMD=/bin/false
+Environment=STATE_DIR=/var/lib/claude-setup/none
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=/bin/sh /usr/local/libexec/claude-setup/send-heartbeat.sh

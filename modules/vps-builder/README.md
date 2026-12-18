@@ -38,6 +38,18 @@ list, and one visudo-checked sudoers rule. Tag
 `remote_workers`. Skipped when either var is empty. Test:
 `tests/test_vps_remote_workers.sh` (CI, alma10 + debian12).
 
+Optional: `vps_heartbeat_repo`, `vps_heartbeat_issue`,
+`vps_heartbeat_user` (#1254) install the heartbeat sender of
+`modules/monitoring/heartbeat` as a system timer (every 15 min)
+running as that existing user: script and timer are the repo's own
+bytes, root-owned; settings in `/etc/claude-setup/heartbeat.env`
+(no secret). Give each server its OWN heartbeat issue. The role
+needs `gh` installed and the user logged in (`gh auth login`, done
+by hand: the role never handles a credential). Tag `monitoring`.
+Skipped unless all three are set. Tests: `tests/test_vps_monitoring.sh`
+(container, syntax check + apply + rerun) and
+`tests/test_vps_monitoring_static.sh` (anywhere).
+
 ## Tests
 `tests/test_vps_claude_ro_user.sh` plays the claude-ro role on
 the container itself (root, throwaway container only; CI job

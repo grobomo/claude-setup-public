@@ -1,0 +1,92 @@
+- name: Refuse bad values (they go into a root-owned unit and env file)
+  ansible.builtin.assert:
+    that:
+      - vps_heartbeat_repo is match('^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$')
+      - vps_heartbeat_issue | string is match('^[1-9][0-9]*$')
+      - vps_heartbeat_user is match('^[a-z_][a-z0-9_-]*$')
+      - vps_heartbeat_user != 'root'
+      - vps_heartbeat_gh is match('^/[A-Za-z0-9_./-]+$')
+    fail_msg: "monitoring: bad vps_heartbeat_repo/issue/user/gh value"
+
+- name: The account exists
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ vps_heartbeat_user }}"
+  when: not ansible_check_mode
+
+- name: gh is installed (the role does not install it)
+  ansible.builtin.stat:
+    path: "{{ vps_heartbeat_gh }}"
+  register: vps_hb_gh
+- name: Refuse without gh
+  ansible.builtin.assert:
+    that: vps_hb_gh.stat.exists or ansible_check_mode
+    fail_msg: "monitoring: {{ vps_heartbeat_gh }} not found; install GitHub CLI first"
+
+- name: Script dir
+  ansible.builtin.file:
+    path: /usr/local/libexec/claude-setup
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Heartbeat sender, same bytes as the repo, root-owned
+  ansible.builtin.copy:
+    src: "{{ role_path }}/../../../monitoring/heartbeat/send-heartbeat.sh"
+    dest: /usr/local/libexec/claude-setup/send-heartbeat.sh
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Config dir
+  ansible.builtin.file:
+    path: /etc/claude-setup
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Settings (no secret in it)
+  ansible.builtin.copy:
+    dest: /etc/claude-setup/heartbeat.env
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      HEARTBEAT_REPO={{ vps_heartbeat_repo }}
+      HEARTBEAT_ISSUE={{ vps_heartbeat_issue }}
+      HEARTBEAT_WORKFLOW=check-heartbeat.yml
+  notify: Reload systemd (monitoring)
+
+- name: Service unit
+  ansible.builtin.template:
+    src: send-heartbeat.service.j2
+    dest: /etc/systemd/system/send-heartbeat.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload systemd (monitoring)
+
+- name: Timer unit, same bytes as the repo (every 15 min)
+  ansible.builtin.copy:
+    src: "{{ role_path }}/../../../monitoring/heartbeat/send-heartbeat.timer"
+    dest: /etc/systemd/system/send-heartbeat.timer
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload systemd (monitoring)
+
+- name: Units known before the timer is enabled
+  ansible.builtin.meta: flush_handlers
+
+- name: Is the timer enabled?
+  ansible.builtin.command: systemctl is-enabled send-heartbeat.timer
+  register: vps_hb_en
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Enable and start the timer
+  ansible.builtin.command: systemctl enable --now send-heartbeat.timer
+  when: vps_hb_en.rc != 0

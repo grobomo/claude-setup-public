@@ -11,6 +11,7 @@
     - { role: vps_admin_user, tags: [admin_user, access] }
     - { role: vps_claude_ro_user, tags: [claude_ro, access] }
     - { role: vps_remote_workers, tags: [remote_workers] }
+    - { role: vps_monitoring, tags: [monitoring] }
     - { role: vps_ssh_root_off, tags: [ssh_root_off, access] }
     - { role: vps_timezone, tags: [timezone] }
     - { role: vps_journald, tags: [journald, logging] }
