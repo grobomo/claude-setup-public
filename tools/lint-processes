@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""lint-processes: check wiki/processes/*.md (#1242).
+
+  lint-processes [DIR]    # default: wiki/processes of this tree
+
+Per file: format (worker_card.parse_process), at most 80 lines,
+every numbered step has a "Check:" line, every Helper path exists and
+is tracked by git (git ls-files, run in the repo of DIR). README.md
+is skipped. Output: "FAIL FILE: why" per problem. Exit 0 clean,
+1 problems.
+"""
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+import worker_card as wc  # noqa: E402
+
+MAX_LINES = 80
+
+
+def tracked(root, path):
+    r = subprocess.run(["git", "-C", root, "ls-files", "--error-unmatch",
+                        "--", path], capture_output=True)
+    return r.returncode == 0
+
+
+def lint(d):
+    root = os.path.dirname(os.path.dirname(os.path.abspath(d)))
+    bad = []
+    for fn in sorted(os.listdir(d)):
+        if not fn.endswith(".md") or fn == "README.md":
+            continue
+        name, f = fn[:-3], os.path.join(d, fn)
+        text = open(f, encoding="utf-8").read()
+        n = len(text.splitlines())
+        if n > MAX_LINES:
+            bad.append((fn, f"{n} lines, max {MAX_LINES}"))
+        try:
+            p = wc.parse_process(text, name)
+        except ValueError as e:
+            bad.append((fn, str(e)))
+            continue
+        steps = re.split(r"(?m)^(?=\d+\. )", p["sections"]["Steps"])
+        steps = [s for s in steps if re.match(r"\d+\. ", s)]
+        if not steps:
+            bad.append((fn, "Steps has no numbered step"))
+        for s in steps:
+            if "Check:" not in s:
+                bad.append((fn, "step without Check: " + s.split("\n")[0][:40]))
+        for ln in p["sections"]["Helpers"].splitlines():
+            if not ln.startswith("- "):
+                continue
+            m = re.match(r"- `([^`]+)`", ln)
+            if not m:
+                bad.append((fn, "Helper bullet without `path`: " + ln[:40]))
+            elif ".." in m.group(1).split("/") or m.group(1).startswith("/"):
+                bad.append((fn, "Helper path not repo-relative: " + m.group(1)))
+            elif not tracked(root, m.group(1)):
+                bad.append((fn, "Helper not tracked: " + m.group(1)))
+    return bad
+
+
+def main(argv):
+    d = argv[0] if argv else os.path.join(HERE, "..", wc.PROCESS_DIR)
+    if not os.path.isdir(d):
+        print(f"lint-processes: no such dir {d}", file=sys.stderr)
+        return 2
+    bad = lint(d)
+    for fn, why in bad:
+        print(f"FAIL {fn}: {why}")
+    if not bad:
+        print("ok   processes")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

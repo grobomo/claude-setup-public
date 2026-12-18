@@ -30,6 +30,7 @@
 /tools/review-worker-pr                               @REPO-OWNER
 /tools/grade-worker-pr                                @REPO-OWNER
 /tools/route-*                                        @REPO-OWNER
+/wiki/processes/                                      @REPO-OWNER
 /wiki/howto/review-worker-prs.md                      @REPO-OWNER
 /modules/review-agent/                                @REPO-OWNER
 

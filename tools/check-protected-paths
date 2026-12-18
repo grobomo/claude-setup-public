@@ -20,6 +20,12 @@ A bare PR number ("981", "#981") is refused with exit 2 unless a file of
 that name exists: use
   gh pr view N --json files -q '.files[].path' | check-protected-paths
 Env: CODEOWNERS_FILE (tests).
+
+--labels A,B (#1242): the card's label names. A change that edits
+wiki/processes/X.md while the card has label X also prints
+"own-process: PATH" and exits 1: a worker never edits the process it
+is following (propose it under "## Needs the manager"). Other process
+files are judged by CODEOWNERS only.
 """
 import os
 import posixpath
@@ -79,6 +85,12 @@ def main(argv):
     if argv and argv[0] in ("-h", "--help"):
         print(__doc__.strip())
         return 0
+    labels = []
+    if argv[:1] == ["--labels"]:
+        if len(argv) < 2:
+            die("--labels needs A,B")
+        labels = [l.strip() for l in argv[1].split(",") if l.strip()]
+        argv = argv[2:]
     pats = load(os.environ.get("CODEOWNERS_FILE") or DEFAULT)
     files = argv or [l.strip() for l in sys.stdin.read().splitlines()]
     # normpath: "tools/../tools/x" and "./x" must match like "tools/x".
@@ -93,7 +105,12 @@ def main(argv):
     hits = [f for f in files if any(p.search(f) for p in pats)]
     for f in hits:
         print(f"protected: {f}")
-    return 1 if hits else 0
+    own = [f for f in files
+           if re.fullmatch(r"wiki/processes/([^/]+)\.md", f)
+           and f[len("wiki/processes/"):-3] in labels]
+    for f in own:
+        print(f"own-process: {f}")
+    return 1 if hits or own else 0
 
 
 if __name__ == "__main__":
