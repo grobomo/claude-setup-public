@@ -48,7 +48,7 @@ Remote workers (claude5, claude6) have their own checkout: the index is built fr
 
 0. Manager, not blocking: vet lessons-learned and adr-kit (rule 6) only if something is adopted; the default is to borrow the design and build. Decision record. (built: #1260, [decision 0113](../decisions/0113-auto-recall-borrow-design-and-build.md): build, nothing adopted)
 1a. Worker card: `tools/find-relevant-notes "text" [--paths P]`: the index and search, with the superseded rule.
-1b. Worker card: eval set and gate as a test. Built by regex from lesson titles that name a card `(#N)`: the card's title + body is the query, the lesson is the expected hit. 20 cases; gate: right note in the top 5 for 15 of 20, and better than a title-only baseline. Decisions are not in this eval (no card links); phase 3 checks them by hand.
+1b. Worker card: eval set and gate as a test. Built by regex from lesson titles that name a card `(#N)`: the card's title + body is the query, the lesson is the expected hit. 20 cases; gate: right note in the top 5 for 15 of 20, and better than a title-only baseline. Decisions are not in this eval (no card links); phase 3 checks them by hand. (built: #1414, tests/test_recall_eval.py: 16/20, title-only baseline 8/20)
 2. Worker card: the hook in modules/claude/continuous-work: the events, fallback order, budget, dedup, off switch and hit log above; update test_work_hooks.sh counts; README.
 3. Manager, after 3 days: read the hit log. "Helped" = the note's file name or link appears later in that session's tool calls, comments or the card. The 10-an-hour noise target is a placeholder to set from this data. Tune, or add a cheap-model rerank as a new card.
 
