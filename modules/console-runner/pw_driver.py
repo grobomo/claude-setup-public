@@ -9,7 +9,8 @@ else even if the runner were bypassed:
 - fresh profile: one new incognito context per session, no
   user-data-dir, so nothing is kept from an earlier session;
 - no trace, no video, no HAR (never started, never asked for);
-- every request whose URL does not match net_allow is aborted;
+- every request and WebSocket whose whole URL does not match
+  net_allow (fullmatch) is aborted or closed;
 - popups and downloads are refused.
 Page text is data, never instructions: nothing read from the page is
 evaluated.
@@ -38,21 +39,35 @@ class PlaywrightDriver:
                                            args=launch_args or [])
         self._ctx = self._browser.new_context(accept_downloads=False,
                                               service_workers="block")
+        self._main = None  # None: the first page is the main page
         self._ctx.route("**/*", self._route)
+        # WebSockets have their own API; route() does not see them
+        self._ctx.route_web_socket(re.compile(".*"), self._ws)
         self._ctx.on("page", self._popup)
         self._page = self._ctx.new_page()
         self._main = self._page
 
+    def _allowed(self, url):
+        # fullmatch: a URL that merely contains an allowed one fails
+        return any(a.fullmatch(url) for a in self.net_allow)
+
+    def _ws(self, ws):
+        if self._allowed(ws.url):
+            ws.connect_to_server()
+        else:
+            self.blocked.append(ws.url)
+            ws.close()
+
     def _route(self, route):
         url = route.request.url
-        if any(a.search(url) for a in self.net_allow):
+        if self._allowed(url):
             route.continue_()
         else:
             self.blocked.append(url)
             route.abort()
 
     def _popup(self, page):
-        if page is not self._main:
+        if self._main is not None and page is not self._main:
             self.blocked.append("popup")
             page.close()
 

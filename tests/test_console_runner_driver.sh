@@ -24,6 +24,12 @@ def t(name, ok, got=""):
     fails += 0 if ok else 1
 
 
+class WS:
+    def __init__(s, u): s.url, s.state = u, None
+    def connect_to_server(s): s.state = "go"
+    def close(s): s.state = "closed"
+
+
 class Req:
     def __init__(s, u): s.url = u
 
@@ -76,6 +82,7 @@ class Page:
 class Ctx:
     def __init__(s, kw): s.kw, s.clicks, s.pages, s.on_page = kw, [], [], None
     def route(s, pat, fn): s.handler = fn
+    def route_web_socket(s, pat, fn): s.ws_handler = fn
     def on(s, ev, fn): s.on_page = fn
     def new_page(s):
         p = Page(s); s.pages.append(p); return p
@@ -169,6 +176,19 @@ t("A3 request outside net_allow aborted",
   d.url == "" and d.blocked == ["http://198.51.100.9/x"], d.blocked)
 extra = Page(b.ctx); b.ctx.on_page(extra)
 t("A4 a popup page is closed", getattr(extra, "closed", False))
+sneaky = "http://198.51.100.9/?u=" + c.base + "/servers/srv-1"
+rt = Route(sneaky); b.ctx.handler(rt)
+t("A3b off-list URL that contains an allowed one is aborted",
+  rt.verdict == "abort" and sneaky in d.blocked, (rt.verdict, d.blocked))
+rt = Route(c.base + "/servers/srv-1"); b.ctx.handler(rt)
+t("A3c the exact allowed URL still passes", rt.verdict == "go", rt.verdict)
+w = WS("ws://198.51.100.9/sock"); b.ctx.ws_handler(w)
+t("A3d off-list WebSocket closed and recorded",
+  w.state == "closed" and "ws://198.51.100.9/sock" in d.blocked, (w.state, d.blocked))
+w = WS(c.base + "/servers/srv-1"); b.ctx.ws_handler(w)
+t("A3e allowed WebSocket is connected", w.state == "go", w.state)
+w = WS("ws://198.51.100.9/?u=" + c.base + "/servers/srv-1"); b.ctx.ws_handler(w)
+t("A3f WebSocket containing an allowed URL is closed", w.state == "closed", w.state)
 d.open(c.base + "/servers/srv-1")
 t("A5 two-match / no-match click refused",
   raises(lambda: d.click("Nope"), BlockedRequest) is not None)
@@ -178,6 +198,23 @@ t("A6 typed value goes to the named field only",
 t("A7 unknown field refused",
   raises(lambda: d.type_into("evil", "x"), BlockedRequest) is not None)
 c.close()
+
+# page event firing during new_page(), before _main is set
+class EarlyCtx(Ctx):
+    def new_page(s):
+        p = Page(s); s.pages.append(p); s.on_page(p); return p
+class EarlyBrowser(Browser):
+    def new_context(s, **kw): s.ctx = EarlyCtx(kw); return s.ctx
+class EarlyChromium:
+    def launch(s, **kw): return EarlyBrowser(kw)
+class EarlyPW:
+    chromium = EarlyChromium()
+try:
+    e = PlaywrightDriver(["x"], pw=EarlyPW())
+    t("A12 early page event does not raise, main page kept open",
+      not getattr(e._page, "closed", False))
+except AttributeError as ex:
+    t("A12 early page event does not raise", False, ex)
 
 # ---- A: sender
 got = []
