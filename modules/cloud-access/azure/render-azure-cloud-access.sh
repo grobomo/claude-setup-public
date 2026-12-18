@@ -33,9 +33,9 @@ cat <<STEPS
 # certificate (public part only), no secret.
 az login --tenant $TENANT_ID
 az account set --subscription $SUBSCRIPTION_ID
-# 1. Create the SP with the public cert (no
-#    secret is generated when --cert is given):
-az ad sp create-for-rbac --name $SP_NAME --cert @$CERT_FILE
+# 1. Create the SP with the public cert. The
+#    password is on by default, so turn it off:
+az ad sp create-for-rbac --name $SP_NAME --cert @$CERT_FILE --create-password false
 # (APP_ID = the appId printed by step 1.)
 # 2. Reader at subscription scope, nothing else:
 az role assignment create --assignee APP_ID --role Reader --scope /subscriptions/$SUBSCRIPTION_ID
