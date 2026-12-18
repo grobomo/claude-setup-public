@@ -136,7 +136,8 @@ def generated_index(wiki):
 def render(wiki, out, source_url="", private_dir=""):
     src = {p: os.path.join(wiki, p) for p in pages(wiki)}
     made = None
-    if "INDEX.md" not in src:
+    readme = open(src["README.md"], encoding="utf-8").read() if "README.md" in src else ""
+    if "INDEX.md" not in src and "INDEX.md" in readme:   # only if linked
         made = generated_index(wiki)
         if made is not None:
             src["INDEX.md"] = None
