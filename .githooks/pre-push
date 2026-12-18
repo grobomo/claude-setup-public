@@ -4,6 +4,8 @@
 # Turn on: tools/enable-pre-push-hook (git config core.hooksPath .githooks).
 # Emergency bypass: git push --no-verify (git skips the hook, so it
 # cannot log that; the PR checks still run the same tests).
+# Lock wait is 600 s here (a worker run dies at 30 min, #1218); after it
+# the tests still run. Env: RUN_LOCAL_TESTS_WAIT overrides.
 # Env: PRE_PUSH_BASE (default origin/main), PRE_PUSH_RUNNER (a test stub).
 ROOT=$(git rev-parse --show-toplevel) || exit 0
 RUNNER=${PRE_PUSH_RUNNER:-$ROOT/tools/run-local-tests}
@@ -26,6 +28,11 @@ done
 if [ ! -x "$RUNNER" ]; then
   echo "pre-push: $RUNNER not found or not executable; tests NOT run, push allowed." >&2
   exit 0
+fi
+export RUN_LOCAL_TESTS_WAIT=${RUN_LOCAL_TESTS_WAIT:-600}
+LOCK=${RUN_LOCAL_TESTS_LOCK:-/tmp/run-local-tests.lock}
+if [ -e "$LOCK" ] && command -v flock >/dev/null && ! flock -n "$LOCK" true 2>/dev/null; then
+  echo "pre-push: waiting for test lock (held by $(tr -dc '0-9' <"$LOCK" 2>/dev/null | head -c 10))" >&2
 fi
 out=$("$RUNNER" "${files[@]}" 2>&1); rc=$?
 if [ "$rc" -ne 0 ]; then

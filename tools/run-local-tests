@@ -271,6 +271,11 @@ def take_lock():
     while True:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            try:  # holder PID, for pre-push's wait line (#1218)
+                os.ftruncate(fd, 0)
+                os.write(fd, b"%d\n" % os.getpid())
+            except OSError:
+                pass
             return fd
         except OSError:
             if time.time() >= end:
