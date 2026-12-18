@@ -643,14 +643,21 @@ class Sweep:
         key = f"protected:{n}"
         if not why.startswith("protected path") or self.seen.get(key) == head:
             return
-        if not os.path.exists(os.path.join(review_dir(), f"pr-{n}-{head[:12]}.ok")):
+        rd = review_dir()
+        if os.path.exists(os.path.join(rd, f"pr-{n}-{head[:12]}.ok")):
+            note = ""
+        elif glob.glob(os.path.join(glob.escape(rd), f"pr-{n}-*.ok")):
+            # #1367: approved at an older head, then the manager pushed
+            # (a workflow file): nobody was alerted and PR 1015 sat 8 h.
+            note = " (the head moved after your OK; re-check the new commits)"
+        else:
             return
         log(f"{who}: approved but protected; alerting once")
         if self.dry:
             return
         arc, _ = call(self.sec, "add-local", "alert", f"PR {n}: approved but protected",
                       f"PR {n}: approved but protected; run tools/hand-merge-pr {n}"
-                      f" (head {head[:7]}).")
+                      f" (head {head[:7]}){note}.")
         if arc:
             log(f"{who}: could not queue the protected alert (rc {arc})")
         else:
@@ -873,8 +880,8 @@ class Sweep:
         if behind is None:
             log(f"{who}: cannot tell if main moved, not merging; next tick")
             return True
-        rc, _ = call(self.merge, "--dry-run", *args)
-        if rc != 0:
+        rc, out = call(self.merge, "--dry-run", *args)
+        if rc != 0 and not self.approved_protected(rc, out, n):
             return False  # not mergeable anyway: the normal path says why
         holder = self.slot_holder(n)
         if holder:
@@ -892,6 +899,14 @@ class Sweep:
             self.seen["refresh"] = {"pr": n, "head_before": head,
                                     "head_after": "", "at": int(time.time())}
         return True
+
+    def approved_protected(self, rc, out, n):
+        """#1444: gate 3 stops a protected PR on every run, so the
+        dry-run above never passes for it. With a Manager: OK review
+        it is refreshed anyway: after the new CI hand_merge_protected
+        merges it (the OK carries over a clean main merge, #1317).
+        Only "protected path": hand-merge-pr does not take the rest."""
+        return rc == 1 and reason(out).startswith("protected path") and self.has_ok_review(n)
 
     def slot_holder(self, n):
         """#1357: the PR (str) holding the refresh slot, or "" if it is
