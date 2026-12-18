@@ -23,11 +23,13 @@ worker's status JSON, and a router heartbeat.
 | START FAILS  | worker free, cards fail start |
 | PR CAP       | worker at ROUTE_MAX_OPEN_PRS  |
 | STUCK PR     | review row past MAX_FIXES     |
-| HOST-BUSY    | router state host-busy > 10 min (ALARM_HOST_BUSY_MIN); names top 3 CPU users, no kill (#1403) |
+| HOST-BUSY    | state host-busy > 10 min      |
 | HUNG         | running, status > 15 min old  |
 | CRASHED      | running, pid gone, no PR      |
 | LONG         | running > ROUTE_MAX_HOURS     |
 
+- HOST-BUSY waits ALARM_HOST_BUSY_MIN minutes (default 10),
+  names the top 3 CPU users, and never kills anything (#1403).
 - Not alarmed: STOP-ALL, usage limits high (by design).
 - Workers come from the router's worker list, never a
   hardcoded claude2 (claude3/4 are covered when added).
