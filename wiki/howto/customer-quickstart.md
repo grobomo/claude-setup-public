@@ -168,9 +168,10 @@ Your new VPS does not have our guide yet, so Claude reads it from the public web
 ```
 A=https://raw.githubusercontent.com
 ```
+Replace OWNER with the GitHub owner of the repo.
 <!-- ci-skip: saves the guide address, nothing to run -->
 ```
-B=grobomo/claude-setup-public/main
+B=OWNER/claude-setup-public/main
 ```
 <!-- ci-skip: saves the guide address, nothing to run -->
 ```
