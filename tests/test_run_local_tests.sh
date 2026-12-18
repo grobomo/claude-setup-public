@@ -204,4 +204,12 @@ LOCAL_TESTS_CONF=$T/confl RUN_LOCAL_TESTS_SHELLCHECK=0 r m/f
 check "T46 suite that cleans up: ok" '[ $rc = 0 ] && grep -q "^ok   mkdir" "$T/o"'
 LOCAL_TESTS_CONF=$T/confl RUN_LOCAL_TESTS_SHELLCHECK=0 RUN_LOCAL_TESTS_LEAK_CHECK=0 r l/f
 check "T47 LEAK_CHECK=0 turns the check off" '[ $rc = 0 ]'
+# T48-T49 (#1310): suites get no GIT_DIR etc.; a scratch repo is untouched
+S=$T/scratch; git init -q -b main "$S"; git -C "$S" config user.name t
+before=$(find "$S" -type f -not -path '*/hooks/*' | sort | xargs cat | md5sum)
+printf 'g/\tcd "$TMPDIR" && git init -q -b main w && git -C w -c user.name=t -c user.email=t@e commit -q --allow-empty -m x && rm -rf w\nh/\ttest -z "${GIT_DIR-}${GIT_WORK_TREE-}${GIT_INDEX_FILE-}"\n' > "$T/confg"
+GIT_DIR=$S/.git GIT_WORK_TREE=$S GIT_INDEX_FILE=$S/.git/index LOCAL_TESTS_CONF=$T/confg RUN_LOCAL_TESTS_SHELLCHECK=0 r g/f h/f
+after=$(find "$S" -type f -not -path '*/hooks/*' | sort | xargs cat | md5sum)
+check "T48 suite sees no git env vars" '[ $rc = 0 ] && grep -q "^ok   test -z" "$T/o"'
+check "T49 scratch repo refs and config unchanged" '[ "$before" = "$after" ] && [ -z "$(git -C "$S" branch --list)" ]'
 echo "passed $pass, failed $fail"; [ "$fail" = 0 ]
