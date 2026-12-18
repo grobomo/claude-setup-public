@@ -12,6 +12,10 @@ pass=0 fail=0
 ok() { echo "ok   $1"; pass=$((pass+1)); }
 no() { echo "FAIL $1"; fail=$((fail+1)); }
 t() { if eval "$2"; then ok "$1"; else no "$1"; fi; }
+# a git hook (pre-push) exports GIT_DIR and friends: without this the
+# test would commit into the real repo
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@x GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@x
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 M=$T/modules/claude/continuous-work
@@ -49,7 +53,7 @@ chmod +x "$T/bin/"*
 export PATH=$T/bin:$PATH REVIEW_DIR=$T/rv OKCARRY_REPO=$T/w REPO=o/board PR_REPO=o/r
 export BOARD=$T/bin/board SECRETARY=$T/bin/secretary ACCEPT_CMD=$T/bin/accept
 export MANAGER_DUTIES_LOG=$T/duties.jsonl CLAUDECODE=1 CLAUDE_AGENT=claude
-g() { git -C "$T/w" "$@" >/dev/null 2>&1; }
+g() { [ "$(git -C "$T/w" rev-parse --show-toplevel 2>/dev/null)" = "$T/w" ] || { echo "FAIL: $T/w is not its own repo"; exit 1; }; git -C "$T/w" "$@" >/dev/null 2>&1; }
 scen() {
   rm -rf "$T/o.git" "$T/w"
   git init -q --bare -b main "$T/o.git"; git clone -q "$T/o.git" "$T/w" 2>/dev/null
