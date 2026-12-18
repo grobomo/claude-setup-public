@@ -3557,7 +3557,7 @@ def github_lists(fresh=False, cached_only=False):
     return c["asks"], c["issues"]
 
 
-APPROVALS_TTL = 20  # seconds (#126: the app polls every 20 s)
+APPROVALS_TTL = float(os.environ.get("APPROVALS_TTL", "20"))  # s (#126: the app polls every 20 s); tests set it long (#1280)
 APPROVALS_CACHE = {}
 
 
