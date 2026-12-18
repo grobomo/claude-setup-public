@@ -248,8 +248,17 @@ AGENT_KINDS = ("STUCK PR", "CRASHED", "HUNG", "LONG", "START FAILS")
 AGENT_RE = re.compile(r"^worker:\S+ (?:" + "|".join(AGENT_KINDS) + r"):")
 
 
+# #1368: nor the card list of "START FAILS: #1 #2 did not start" or the
+# count of "ALL IDLE: 7 worker-ok cards": a new key is a new alarm.
+LISTS = ((re.compile(r"(START FAILS:)(?: #\d+)+"), r"\1"),
+         (re.compile(r"(ALL IDLE:) \d+"), r"\1"))
+
+
 def norm(key):
-    return COUNTS.sub("", key).strip()
+    key = COUNTS.sub("", key)
+    for rx, sub in LISTS:
+        key = rx.sub(sub, key)
+    return key.strip()
 
 
 def agent_key(k):
