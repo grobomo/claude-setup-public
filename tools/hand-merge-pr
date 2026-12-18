@@ -40,6 +40,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import merge_lock  # noqa: E402  #1363: shared with the merge sweep
+
 HERE = os.path.dirname(os.path.realpath(__file__))
 ROOT = os.path.dirname(HERE)
 
@@ -181,6 +184,25 @@ def main(argv):
     if why:
         print(f"not merged: {why}", file=sys.stderr)
         return 1
+    card, part = card_of(pr.get("title"))
+    if not card:
+        print(f"not merged: PR {n} title has no leading #CARD and no"
+              f" '(part of #CARD)'", file=sys.stderr)
+        return 1
+    wait = int(env("MERGE_LOCK_WAIT", "600"))
+    with merge_lock.hold(wait) as held:  # #1363: check-and-merge only
+        if not held:
+            print(f"not merged: merge lock busy for {wait}s"
+                  f" ({merge_lock.path()}); try again", file=sys.stderr)
+            return 1
+        rc = check_and_merge(sweep, gh, n, pr)
+    if rc:
+        return rc
+    return after_merge(n, pr, card, part, bad, over, sweep, board, sec)
+
+
+def check_and_merge(sweep, gh, n, pr):
+    """1b + 2, under the merge lock: main unchanged, then merge."""
     behind = sweep.behind_main(gh, env("PR_REPO", ""), pr["headRefOid"])
     if behind != 0:  # #1281: CI ran on an old main (or cannot tell)
         print("not merged: " + ("cannot tell if main moved" if behind is None
@@ -188,17 +210,17 @@ def main(argv):
               + f"; run gh pr update-branch {n}, wait for CI, approve the"
               " new head", file=sys.stderr)
         return 1
-    card, part = card_of(pr.get("title"))
-    if not card:
-        print(f"not merged: PR {n} title has no leading #CARD and no"
-              f" '(part of #CARD)'", file=sys.stderr)
-        return 1
     rc, out = run(gh, "pr", "merge", n, "--squash", "--delete-branch",
                   "--match-head-commit", pr["headRefOid"])
     if rc:
         print(f"merge failed (rc {rc}): {out.strip()[:200]}", file=sys.stderr)
         return 2
     print(f"merged PR {n}")
+    return 0
+
+
+def after_merge(n, pr, card, part, bad, over, sweep, board, sec):
+    """3-4: board and decision steps, outside the lock."""
     if bad:
         run(sec, "say", "--no-ask", board_ref(card or part),
             f"PR {n} merged by hand over auto-review changes: {over}")
@@ -240,7 +262,6 @@ def main(argv):
     print(f"card #{card} moved to Verify")
     # #1099: steps files the PR added: those cards wait in Pending approval
     return steps_pending(n)
-    return 0
 
 
 if __name__ == "__main__":
