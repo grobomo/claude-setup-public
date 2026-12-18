@@ -159,6 +159,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0113 Auto-recall: borrow the design, build (#1260)](decisions/0113-auto-recall-borrow-design-and-build.md)
 - [0114 Serial merge train; OK carries over a pure update (#1287)](decisions/0114-serial-merge-train.md)
 - [0115 Trunk plus fast-forward-only prod branch; semver releases with audit (#1293)](decisions/0115-prod-branch-and-releases.md)
+- [0116 Cloud certs: offline CA, 90-day leafs (#1261)](decisions/0116-cloud-leaf-certs-offline-ca.md)
 - [0117 Live issue desk: own short-lived session (#1320)](decisions/0117-live-desk-own-session.md)
 - [0118 Cloud credential tools: sources, pins, token facts (#1261)](decisions/0118-cloud-cli-sources.md)
 - [0119 Carry a Manager OK by patch-id (#1334)](decisions/0119-carry-ok-by-patch-id.md)

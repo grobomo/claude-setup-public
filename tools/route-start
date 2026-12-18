@@ -147,6 +147,8 @@ Boundaries (they protect the server and the user; never cross them):
 
 Merge (#286, #375): do NOT wait for CI (it takes 7-20 min). Push, open the PR, then finish so you get the next card. The router merges it when green (route-merge-green-prs: the same 4 self-merge-pr gates) and sends red checks or conflicts back to you as a fix run. Run the tests that run here before pushing, so CI is a check, not your test run.
 
+Never end a run waiting (#1410): this run has no later turn, so a background task or notification never reaches you and the run is lost. Run long proofs in the foreground with a timeout that fits the run. If a proof is too long, cut it (fewer runs) or push and say in the PR body what is still unproven. Never end a turn on "I'll continue when it finishes".
+
 When stuck (you cannot fix it, are unsure it is safe, or need a decision): stop, and make your last message start with "FLAG:" and one short line on what is wrong and what you need. The manager fixes it or asks the user.
 Only the user can answer (their taste, account, money or data): start it with "FLAG USER:" instead. The card waits for the user.
 Already done (a merged PR or main already has it): change nothing; start your last message with "DONE ALREADY:" and where it was done.
@@ -186,6 +188,7 @@ Boundaries:
 - Status: describe every Bash call in plain words (what and why) and set your task line: BOARD_CMD= tools/doing "#{n} Fixing PR #{pr}: PHRASE".
 - Run the tests that run here. No sudo, no live services or systemd units. Never print environment variables or tokens.
 - Push with git push --force-with-lease (never plain --force). Do not open a new PR, never run gh pr merge, never push to main. Do not wait for CI (#375): push and finish; the router merges it when green (same self-merge-pr gates) or sends it back.
+- Never end a run waiting (#1410): this run has no later turn, so a background task or notification never reaches you and the run is lost. Run long proofs in the foreground with a timeout that fits the run. If a proof is too long, cut it (fewer runs) or push and say in the PR body what is still unproven. Never end a turn on "I'll continue when it finishes".
 - Comment on the PR: what was wrong, what you changed, test output.
 
 When stuck: stop, and make your last message start with "FLAG:" and one short line on what is wrong and what you need. The manager fixes it or asks the user.
