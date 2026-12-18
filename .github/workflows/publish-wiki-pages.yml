@@ -5,7 +5,11 @@ name: publish-wiki-pages
 on:
   push:
     branches: [main]
-    paths: ["wiki/**", "modules/wiki-viewer/**", ".github/workflows/publish-wiki-pages.yml"]
+    paths:
+      - "wiki/**"
+      - "modules/wiki-viewer/**"
+      - "tools/build-wiki-topics.py"
+      - ".github/workflows/publish-wiki-pages.yml"
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,6 +23,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # #1269: topic pages (wiki/topics/,
+      # not committed) before render
+      - name: build topic pages
+        run: python3 -I tools/build-wiki-topics.py
       - name: render (AlmaLinux 10 container, distro python3-markdown)
         run: |
           mkdir -p "$RUNNER_TEMP/site"
