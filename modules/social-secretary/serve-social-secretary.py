@@ -29,10 +29,28 @@ import login_gate  # noqa: E402
 
 MAX_NOTE = 20000
 NOTES_DIR = os.environ.get("NOTES_DIR", "")
+STATE_DIR = os.environ.get("STATE_DIR", ".")
+TODAY_FILE = "today.json"
 SECURE = os.environ.get("LOGIN_COOKIE_SECURE", "1") != "0"
 CSP = ("default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; "
        "connect-src 'self'; form-action 'self'; base-uri 'none'")
 GATE = None
+
+
+def today_json(fr):
+    """The list the daily timer wrote (build-today-list.py), if it is for
+    today; else work it out now (timer not installed or not run yet)."""
+    today = dt.date.today()
+    try:
+        saved = json.loads(Path(STATE_DIR, TODAY_FILE).read_text())
+        if saved.get("date") == today.isoformat():
+            saved["source"] = "timer"
+            return saved
+    except (OSError, ValueError, AttributeError):
+        pass
+    out = F.today_payload(fr, today)
+    out["source"] = "live"
+    return out
 
 
 def make_gate():
@@ -163,11 +181,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(200, APP_JS, "application/javascript")
             fr = self.friends()
             if u.path == "/api/today":
-                t = F.today_list(fr, dt.date.today())
-                return self.j(200, {
-                    "due": [{"id": s, "name": fr[s]["name"], "overdue": o} for s, o in t["due"]],
-                    "dates": [{"id": s, "name": fr[s]["name"], "away": a, "label": lb}
-                              for s, a, lb in t["dates"]]})
+                return self.j(200, today_json(fr))
             if u.path == "/api/search":
                 q = qs.get("q", [""])[0][:100]
                 return self.j(200, {"friends": [{"id": s, "name": fr[s]["name"]}

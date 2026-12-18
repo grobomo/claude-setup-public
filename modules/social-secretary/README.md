@@ -30,6 +30,11 @@ Plan: [wiki/plans/social-secretary.md](../../wiki/plans/social-secretary.md). Pa
 - Test: `python3 -I modules/social-secretary/tests/test_serve.py` (real server, fake code verifier).
 - Not installed: creating the user or container, the notes repo and the service unit is a human step.
 
-## Not built yet (split into next PRs)
-1. Daily user timer that writes the "Today" list.
-2. Claude summary and topics call (the user's account pays; say so on the page).
+## Daily Today list (#1253)
+`build-today-list.py` writes `STATE_DIR/today.json` (atomic). `/api/today` serves it when its `date` is today (`"source": "timer"`), else computes live (`"source": "live"`). Page only: no push or email.
+- Units: `social-secretary-today.service` + `.timer` (user units, 05:00 daily, `Persistent=true`). Env from `~/.config/social-secretary/env` (`NOTES_DIR`, `STATE_DIR`, same as the page).
+- Test: `python3 -I modules/social-secretary/tests/test_build_today.py`
+- Not installed: copying the units to `~/.config/systemd/user/` and enabling the timer is a human step.
+
+## Not built yet
+1. Claude summary and topics call (the user's account pays; say so on the page).
