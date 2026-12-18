@@ -1,4 +1,5 @@
 # 0053: protected paths: one list in CODEOWNERS, a local check is the guard
+<!-- Index: 0053 Protected paths: one list, a local check || accepted -->
 
 Status: accepted 2026-12-13 (claude2, card #285). Builds on [0052](0052-workers-have-full-control.md), plan [workers-do-all-work.md](../plans/workers-do-all-work.md) step 2.
 

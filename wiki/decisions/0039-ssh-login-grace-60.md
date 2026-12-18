@@ -1,4 +1,5 @@
 # 0039 sshd LoginGraceTime 30 -> 60
+<!-- Index: 0039: sshd LoginGraceTime 30 -> 60 -->
 
 Status: accepted 2026-12-10 CST (user on claude-comms#138:
 "Raise to 60"). Supersedes the LoginGraceTime value in

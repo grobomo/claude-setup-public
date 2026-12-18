@@ -1,4 +1,5 @@
 # How to read the flow line (#1594)
+<!-- Index: How to read the flow line (#1594) || flow.jsonl, facts line, alarms -->
 
 Plan: pipeline-rebuild-1420 (step B2). One script, `tools/flow-line`, is the only writer of `~/.local/state/claude-setup/flow.jsonl`: one row per call, kept 7 days.
 

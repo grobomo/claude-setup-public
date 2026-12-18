@@ -1,4 +1,5 @@
 # Plan: deploy claude-setup for a new customer (#1201, from #1199)
+<!-- Index: New-customer deploy (#1201) || reviewed; track 1 customer docs + terms, track 2 assisted console with audit -->
 
 Status: reviewed by a fresh subagent (10 fixes folded in); building.
 

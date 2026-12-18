@@ -33,9 +33,16 @@ def check(w):
     # Pages in an AUTO_INDEXED folder need no index line of their own
     # (one line per PR would make PRs conflict, #318); the folder's
     # README.md must be in the index.
+    # A page with its own `<!-- Index: TITLE -->` line is listed in the
+    # generated wiki/INDEX.md (#1428), so it needs no README line.
+    def own_entry(p):
+        with open(os.path.join(w, p), encoding="utf-8") as f:
+            return any(re.search(r"<!--\s*Index:\s*[^|>]*\S", l)
+                       for _, l in zip(range(20), f))
+
     def indexed(p):
         d = p.split("/")[0]
-        return f"({p})" in idx or (d in AUTO_INDEXED and p.count("/") == 1
+        return f"({p})" in idx or own_entry(p) or (d in AUTO_INDEXED and p.count("/") == 1
                                    and f"({d}/README.md)" in idx)
     out = [f"not in the index: {p}" for p in pages if p != "README.md" and not indexed(p)]
     for p in pages:

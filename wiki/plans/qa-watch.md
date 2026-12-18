@@ -1,4 +1,5 @@
 # Plan: QA watch before Done (#83)
+<!-- Index: QA watch before Done (#83) || Verify column, 48 h watch (#167) -->
 
 Status: done 2026-12-11 (built 2026-12-09, tests passed; watch now 48 h, #167).
 Card: claude-comms#83.

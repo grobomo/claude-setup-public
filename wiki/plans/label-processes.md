@@ -1,4 +1,5 @@
 # Plan: label-triggered processes any worker follows (#1238, from #1210)
+<!-- Index: Label-triggered processes (#1238) || accepted; a card label picks a runbook any worker follows; replaces the named deploy worker -->
 
 Status: accepted 2026-12-17 after a fresh subagent review (10 findings, folded in below: items 3-9, cards, Risks).
 

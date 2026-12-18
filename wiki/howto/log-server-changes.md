@@ -1,4 +1,5 @@
 # Log a server change to the changelog repo (#294)
+<!-- Index: Log a server change (changelog repo, one file per row) || (#294) -->
 
 The server changelog lives in its own small private repo (one file per row), not in the private wiki. Why: the private wiki holds token and VPN notes and stays manager-only; workers only get this one repo. Plan step 7: [workers-do-all-work.md](../plans/workers-do-all-work.md), decision [0052](../decisions/0052-workers-have-full-control.md).
 

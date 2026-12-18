@@ -1,4 +1,5 @@
 # 0010 Claude uses the user's dedicated account "USER"
+<!-- Index: 0010 Claude uses the user's account USER -->
 
 Date: 2026-12-06. Status: accepted (user). Supersedes [0004](0004-bot-github-account.md).
 

@@ -1,4 +1,5 @@
 # P0 all-hands mode (#381, from #379)
+<!-- Index: P0 all-hands mode (#381) || steps 1-5 built; supersedes Focus (#282) -->
 
 Status: done 2026-12-16 (steps 1-5 and P0 v2 PRs A-D built: #382-#386, #457, #467, #554-#556; howto run-a-p0.md).
 

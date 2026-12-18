@@ -1,4 +1,5 @@
 # 0073: auto-scale workers by RAM (#636/#639)
+<!-- Index: 0073: auto-scale workers by RAM (#636) || admission gate + earlyoom -->
 
 Status: accepted 2026-12-15 by the manager (#639).
 Plan and sources: [auto-scale-workers](../plans/auto-scale-workers.md).

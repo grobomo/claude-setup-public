@@ -1,4 +1,5 @@
 # Plan: worker flow redesign (#1420, P0)
+<!-- Index: Worker flow redesign (#1420) || P0: fast router, remote end signal, batch merge, flow alarms -->
 
 Status: reviewed 2026-12-18 (fresh subagent: 5 must-fix, 5 should, all folded in; design changed to "make the router fast" before any new unit); building.
 

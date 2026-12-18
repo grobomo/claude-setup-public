@@ -1,4 +1,5 @@
 # 0022: manager task line named a card not in Now
+<!-- Index: RCA 0022: manager task line named a card not in Now -->
 
 Found: 2026-12-15 CST, by the user, issue #621 (app side)
 and #626 (manager side). Fix: PR for #626.

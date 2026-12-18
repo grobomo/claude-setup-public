@@ -1,4 +1,5 @@
 # 0033: Agent firewall; quarantined Reddit unattended
+<!-- Index: 0033: Agent firewall; quarantined Reddit unattended -->
 
 Status: accepted 2026-12-08 (user, #80). Partly supersedes
 [0007](0007-review-reddit-reader.md) option 1 ("never in unattended

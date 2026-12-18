@@ -1,4 +1,5 @@
 # Why workers sit in no-cards 37 % (#935, part of #913)
+<!-- Index: Report: why workers sit in no-cards (#935) -->
 
 Status: PARTIAL. The code-side causes are named below. The
 share of time per cause could NOT be measured: see "Data gap".

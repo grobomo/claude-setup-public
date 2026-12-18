@@ -1,4 +1,5 @@
 # 0014 SELinux rollout choices
+<!-- Index: 0014 SELinux rollout choices -->
 
 Date: 2026-12-06. Status: accepted (decided by Claude; the user delegated: "consider
 yourself in charge of deciding the best approach"). Plan: `wiki/plans/selinux.md`.

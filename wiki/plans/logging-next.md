@@ -1,4 +1,5 @@
 # Plan: logging next steps (#7)
+<!-- Index: Logging next steps (#7) || approved: login alerts, digest, FSS, auditd group -->
 
 Status: done 2026-12-08 (#7). Items 3, 2, 4 built; item 1 (FSS sealing) dropped 2026-12-08 (not possible on AlmaLinux 10). Approved by the user 2026-12-07.
 

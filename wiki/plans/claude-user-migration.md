@@ -1,4 +1,5 @@
 # Plan: move Claude to its own Unix user (#8, step 3-5)
+<!-- Index: Moving Claude to its own user: steps + rollback (#8) -->
 
 Status: building: admin-copy removal left (queue #807, remove-admin-claude-copies.sh). Steps 1-5 done, reboot test passed 2026-12-09. Parent plan:
 [claude-unix-user](claude-unix-user.md); decision 0024.

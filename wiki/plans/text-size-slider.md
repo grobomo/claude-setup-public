@@ -1,4 +1,5 @@
 # Plan: text size slider, pinch-zoom blocked again (#182)
+<!-- Index: Text size slider, pinch-zoom blocked again (#182) || slider removed, pinch-zoom blocked (live) -->
 
 Status: done 2026-12-11. Later work (9df5384a) put a slider back: it defaults to the phone text size, with a "Follow phone text size" reset; the "slider removed" note below is out of date. Audited 2026-12-16.
 
