@@ -127,6 +127,7 @@ jobs:
           EXPECT_PENDING: ${{ matrix.expect }}
         run: sh modules/system/updates/tests/test_apply_system_updates.sh
 
+  # #1349: one 9.6 min job split in 3 (each ~3-4 min)
   continuous-work:
     needs: changes
     if: >-
@@ -135,7 +136,7 @@ jobs:
       contains(needs.changes.outputs.jobs, '"*"') ||
       contains(needs.changes.outputs.jobs, '"continuous-work"'))
     runs-on: ubuntu-latest
-    timeout-minutes: 10  # 4.5 min on main (#305)
+    timeout-minutes: 10  # ~3.3 min on main (#1349)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: bash modules/claude/continuous-work/tests/test_work_hooks.sh
@@ -143,14 +144,8 @@ jobs:
       - run: bash modules/claude/continuous-work/tests/test_worker_p0_notice.sh  # #554
       - run: bash tests/test_board.sh
       - run: bash tests/test_board_rank.sh
-      - run: bash tests/test_route_cards_to_workers.sh
       - run: tools/shellcheck-ci tools/deploy-main tests/test_deploy_main.sh
       - run: bash tests/test_deploy_main.sh
-      - run: bash tests/test_dispatch_queued_cards.sh
-      - run: bash tests/test_worker_alarm.sh
-      - run: bash tests/test_report_l1_dispatch.sh
-      - run: bash tests/test_run_worker_exam.sh
-      - run: bash tests/test_report_worker_signals.sh
       - run: bash tests/test_check_protected_paths.sh
       - run: bash tests/test_self_merge_pr.sh
       - run: bash tests/test_select_ci_jobs.sh
@@ -159,6 +154,37 @@ jobs:
       - run: bash tests/test_run_local_tests.sh
       - run: bash tests/test_no_unsafe_user_verify.sh
       - run: bash tests/test_mktemp_dirs_cleaned.sh
+  continuous-work-route:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (needs.changes.result != 'success' ||
+      contains(needs.changes.outputs.jobs, '"*"') ||
+      contains(needs.changes.outputs.jobs, '"continuous-work-route"'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10  # ~3 min on main (#1349)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash tests/test_route_cards_to_workers.sh
+      - run: bash tests/test_dispatch_queued_cards.sh
+      - run: bash tests/test_worker_alarm.sh
+      - run: bash tests/test_report_l1_dispatch.sh
+      - run: bash tests/test_run_worker_exam.sh
+      - run: bash tests/test_report_worker_signals.sh
+      - run: bash tests/test_route_adapters.sh
+      - run: bash tests/test_route_remote.sh
+      - run: bash tests/test_worker_card.sh
+  continuous-work-tmux:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (needs.changes.result != 'success' ||
+      contains(needs.changes.outputs.jobs, '"*"') ||
+      contains(needs.changes.outputs.jobs, '"continuous-work-tmux"'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10  # ~3.9 min on main (#1349)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: sudo apt-get install -y -qq tmux >/dev/null
       - run: bash modules/claude/continuous-work/tests/test_start_claude_work.sh
       - run: bash modules/claude/continuous-work/tests/test_restart_claude_work.sh
@@ -174,10 +200,6 @@ jobs:
       - run: sh modules/claude/continuous-work/tests/test_install_units.sh
       - run: bash modules/claude/continuous-work/tests/test_run_secretary.sh
       - run: bash tests/test_stop_all_claude.sh
-      - run: bash tests/test_route_adapters.sh
-      - run: bash tests/test_route_remote.sh
-      - run: bash tests/test_worker_card.sh
-
   agent-firewall:
     needs: changes
     if: >-
