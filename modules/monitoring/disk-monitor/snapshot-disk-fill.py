@@ -7,21 +7,39 @@ after the last snapshot, write one text file to the snapshot dir:
 top 15 `du -x` entries under /tmp, /var/tmp and every home's cache
 dirs, plus the top 10 processes by size of open regular files.
 Only what the user can read is listed. Keeps the newest 20 files.
-Env for tests: DISK_DF, DISK_DU, DISK_NOW, SNAP_PROC, SNAP_ROOTS.
+"unaccounted: N MB" = df used minus the readable `du -xs` of the
+path (#1221): what this account could not see. Run the same timer
+under each worker account (install-worker-snapshot-timers.sh).
+Env for tests: DISK_DF, DISK_DU, DISK_DU_TOTAL, DISK_NOW, SNAP_PROC,
+SNAP_ROOTS.
 """
 import argparse, glob, os, shlex, subprocess, sys, time
 
 KEEP = 20
 
 
-def read_pct(path):
+def read_df(path):
+    """(pct, used KB) from df, or None."""
     cmd = shlex.split(os.environ.get("DISK_DF", "df -P")) + [path]
     try:
         out = subprocess.run(cmd, capture_output=True, text=True,
                              timeout=30, check=True).stdout
-        return int(out.splitlines()[1].split()[4].rstrip("%"))
+        f = out.splitlines()[1].split()
+        return int(f[4].rstrip("%")), int(f[2])
     except (OSError, subprocess.SubprocessError, IndexError, ValueError):
         return None
+
+
+def unaccounted(path, used_kb):
+    """Line: df used minus readable du total, in MB (#1221)."""
+    cmd = shlex.split(os.environ.get("DISK_DU_TOTAL", "du -xsk")) + [path]
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True,
+                             timeout=60).stdout
+        seen = int(out.split()[0])
+    except (OSError, subprocess.TimeoutExpired, IndexError, ValueError):
+        return "unaccounted: n/a (du failed)"
+    return f"unaccounted: {max(used_kb - seen, 0) // 1024} MB"
 
 
 def roots():
@@ -78,10 +96,11 @@ def main():
     ap.add_argument("--dir", default=os.path.expanduser(
         "~/.local/state/claude-setup/disk-snapshots"))
     a = ap.parse_args()
-    pct = read_pct(a.path)
-    if pct is None:
+    df = read_df(a.path)
+    if df is None:
         print("snapshot-disk-fill: cannot read df", file=sys.stderr)
         return 2
+    pct, used = df
     if pct < a.at:
         print(f"disk {pct}%: no snapshot")
         return 0
@@ -91,7 +110,8 @@ def main():
         print(f"disk {pct}%: last snapshot under {a.every} s ago")
         return 0
     lines = [f"disk {a.path} {pct}% at "
-             f"{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(t))}", ""]
+             f"{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(t))}",
+             unaccounted(a.path, used), ""]
     for r in roots():
         lines += [f"== biggest under {r} (du -x)"] + top_du(r) + [""]
     lines += ["== open files by size (readable processes only)"]
