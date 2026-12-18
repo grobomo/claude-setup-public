@@ -468,7 +468,7 @@ def open_card(c, text, note="", fixed=False):
         title = f"health: {c['name']} fixed by restart"
         body = (f"Health check `{c['name']}` failed ({text}) and was "
                 f"{note} (#245). No action needed.")
-        labels = []
+        labels = ["--label", "this-host"]  # #1217: about this host
     else:
         title = f"P1 health: {c['name']} failing"
         body = (f"Health check `{c['name']}` (every {c['every']}) failed:\n\n"

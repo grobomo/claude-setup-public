@@ -75,6 +75,8 @@ check "journal line names the card" \
   'echo "$out" | grep -q "disk / 20% level 0->1 (card posted)"'
 check "title Disk at 20%, no P1" \
   'grep -q "^Disk at 20%|" "$CARD_LOG" && ! grep -q P1 "$CARD_LOG"'
+check "level-1 warn card has this-host and no P1 (#1217, #1198)" \
+  'grep -q "^Disk at 20%|.*|--label|this-host|$" "$CARD_LOG" && ! grep -q "P1" "$CARD_LOG"'
 check "body masks own home as ~" 'grep -q "4.0G ~/big" "$CARD_LOG"'
 check "body masks other homes" \
   'grep -q "/home/USER/x" "$CARD_LOG" && ! grep -q someone "$CARD_LOG"'

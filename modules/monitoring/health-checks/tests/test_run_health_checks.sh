@@ -284,6 +284,7 @@ nb = open(notes).read() if os.path.exists(notes) else ""
 check("15 fixed: reset-failed + restart once, one Done note, no P1 card",
       restarts() == 1 and "--user reset-failed demo.service" in log
       and ncards() == 0 and nb.startswith("Done|health: flaky fixed by restart|")
+      and "|--label|this-host|" in nb
       and json.load(open(STATE))["flaky"]["status"] == "ok", out + log + nb)
 
 # 16 restart does not help: 2 tries, then the P1 card says so.
