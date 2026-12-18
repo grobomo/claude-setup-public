@@ -1,0 +1,44 @@
+#!/bin/bash
+# Tests for modules/console-runner/credential_intake.py (#1305).
+# No root: --owner none, local timer, temp dir.
+S=$(dirname "$0")/../modules/console-runner/credential_intake.py
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+L=$T/log; F=$T/cred; SEC=hunter2-SECRET-xyz
+fail=0
+ok() { echo "ok: $1"; }
+bad() { echo "FAIL: $1"; fail=1; }
+I() { python3 -I "$S" intake --owner none --timer local \
+  --log-file "$L" "$@"; }
+
+echo $SEC | I --path $F --ttl 600
+[ "$(stat -c %a $F)" = 600 ] && ok mode0600 || bad mode
+[ "$(cat $F)" = $SEC ] && ok content || bad content
+
+echo x | I --path $F --ttl 600 2>/dev/null \
+  && bad exists-allowed || ok exists-refused
+[ "$(cat $F)" = $SEC ] && ok untouched || bad overwritten
+
+python3 -I "$S" delete --path $F --log-file "$L" --why stop
+[ ! -e $F ] && ok stop-delete || bad stop-delete
+
+ln -s $T/target $T/link
+echo x | I --path $T/link --ttl 600 2>/dev/null \
+  && bad symlink-allowed || ok symlink-refused
+[ ! -e $T/target ] && ok no-target-created || bad target-created
+mkdir $T/real; ln -s $T/real $T/dlink
+echo x | I --path $T/dlink/c --ttl 600 2>/dev/null \
+  && bad dirlink-allowed || ok dirlink-refused
+
+echo $SEC | I --path $F --ttl 2
+sleep 4
+[ ! -e $F ] && ok timed-delete || bad timed-delete
+
+echo $SEC | I --path $F --ttl 3
+sleep 0.3
+ps -eo args | grep -F -- "$SEC" | grep -v grep >/dev/null \
+  && bad value-in-ps || ok value-not-in-ps
+grep -rqF "$SEC" "$L" && bad value-in-log || ok value-not-in-log
+grep -q 'console-runner credential file deleted' "$L" \
+  && ok log-line || bad log-line
+sleep 4
+exit $fail
