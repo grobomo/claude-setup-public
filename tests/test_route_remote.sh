@@ -85,6 +85,10 @@ elif t[0] == "stop":
         if r["state"] == "running" and (len(t) < 3 or c == t[2]):
             r["state"] = "killed"
     save(); print(t[2], "stopped")
+elif t[0] in ("notice", "notice-clear"):  # #1227
+    if os.path.exists(rt + "/ssh-notice-fail"):
+        print("failed", file=sys.stderr); sys.exit(1)
+    print("ok")
 elif t[0] == "save":  # #630
     if os.path.exists(rt + "/ssh-save-down"):
         sys.exit(255)
@@ -279,11 +283,19 @@ rm -f "$T/sweep.txt"
 reset; cards "$(card 5 Queued)"; r --dry-run
 chk "J1 dry-run: no ssh start, no row" '[ "$(starts)" = 0 ] && [ -z "$(rows)" ]'
 
-# K: #554 a P0 stop writes no notice to a remote worker (no verb for it)
+# K: #1227 a P0 gives a remote worker the notice and the grace, like a local one
 reset; rm -f "$T/aw.log"; cards "$(card 5 Queued)"; r
-cards "$(card 5 Now)" "$(card 9 Queued | sed "s/\"worker-ok\"/\"worker-ok\",\"security-alert\"/")"; printf '{"card":9,"when":1}' >"$T/state/P0"; r
-chk "K1 remote worker stopped for P0, no notice, no as-worker call" '[[ $OUT == *"p0 -> save, stop"* ]] && [[ $SSH == *"vps2 stop claude5 5"* ]] && [ ! -e "$T/aw.log" ]'
-rm -f "$T/state/P0"
+cards "$(card 5 Now)" "$(card 9 Queued | sed "s/\"worker-ok\"/\"worker-ok\",\"security-alert\"/")"; printf '{"card":9,"when":1}' >"$T/state/P0"
+ROUTE_P0_GRACE_S=60 r
+chk "K1 notice sent over ssh, grace file, not stopped yet" '[[ $SSH == *"vps2 notice claude5 9"* ]] && [[ $SSH != *"stop claude5 5"* ]] && [[ $SSH != *"save claude5 5"* ]] && [ -s "$T/state/P0-grace/claude5" ] && [ -e "$T/state/P0-notice/claude5" ] && [ ! -e "$T/aw.log" ]'
+python3 -I -c 'import json,sys; p=sys.argv[1]; g=json.load(open(p)); g["until"]=1; json.dump(g,open(p,"w"))' "$T/state/P0-grace/claude5"
+ROUTE_P0_GRACE_S=60 r
+chk "K2 after grace: saved, then stopped, row freed" '[[ $SSH == *"save claude5 5"*"stop claude5 5"* ]] && [[ "$(rows)" != *"5:claude5"* ]]'
+chk "K3 notice cleared on the host when the row is freed" '[[ $SSH == *"vps2 notice-clear claude5"* ]] && [ ! -e "$T/state/P0-notice/claude5" ]'
+reset; rm -f "$T/state/P0"; cards "$(card 5 Queued)"; r
+cards "$(card 5 Now)" "$(card 9 Queued | sed "s/\"worker-ok\"/\"worker-ok\",\"security-alert\"/")"; : >"$T/ssh-notice-fail"; printf '{"card":9,"when":1}' >"$T/state/P0"; ROUTE_P0_GRACE_S=60 r
+chk "K4 notice call fails: only a warning, grace still starts" '[[ $OUT == *"WARNING: P0 notice for claude5 not written"* ]] && [ -s "$T/state/P0-grace/claude5" ]'
+rm -f "$T/state/P0" "$T/ssh-notice-fail"
 
 # L: #623 an exam run (card id 9xxxxxxxx, tools/run-worker-exam) is not an orphan
 reset; cards "$(card 5 Queued)"; r; sql "delete from routes"

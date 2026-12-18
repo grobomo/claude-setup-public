@@ -136,6 +136,14 @@ runuser -u w1 -- mkdir -p "$S1"
 printf '#!/bin/bash\necho "saved $1 $2"\n' > "$S1/save-worker-wip-run"; chmod 755 "$S1/save-worker-wip-run"; chown w1 "$S1/save-worker-wip-run"
 check "7b2 save runs it as the worker: line, rc 0" '[ "$(rc "save w1 60")" = 0 ] && grep -qx "saved w1 60" "$T/o"'
 check "7b3 save for a user not allowed: refused" '[ "$(rc "save w3 60")" = 2 ]'
+# --- 7c. notice / notice-clear (#1227): the P0 notice file the hook reads ---
+N=/home/w1/.local/state/claude-setup/p0-notice
+check "7c1 notice w1 77: rc 0, JSON card 77" '[ "$(rc "notice w1 77")" = 0 ] && [ "$(python3 -c "import json;print(json.load(open(\"$N\"))[\"card\"])")" = 77 ]'
+check "7c2 notice file owned by the worker" '[ "$(stat -c %U "$N")" = w1 ]'
+check "7c3 notice-clear removes it" '[ "$(rc "notice-clear w1")" = 0 ] && [ ! -e "$N" ]'
+check "7c4 notice for a user not allowed: refused" '[ "$(rc "notice w3 77")" = 2 ]'
+check "7c5 notice with a bad card: refused" '[ "$(rc "notice w1 7x")" = 2 ] && [ "$(rc "notice w1")" = 2 ]'
+check "7c6 notice-clear for a user not allowed: refused" '[ "$(rc "notice-clear w3")" = 2 ]'
 
 # --- 8. forced-command abuse over real ssh ---
 ssh-keygen -A >/dev/null; mkdir -p /run/sshd

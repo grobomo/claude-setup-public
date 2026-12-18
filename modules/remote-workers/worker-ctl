@@ -18,6 +18,10 @@ Verbs (USER must be in ALLOW, CARD is 1-9 digits):
   save USER CARD     commit + push the worker's branch before a stop
                      (runs tools/save-worker-wip-run in its checkout,
                      #630); prints one line, exit 1 = failed
+  notice USER CARD   write the P0 notice for P0 card CARD into the
+                     worker's home (what the local router does, #554;
+                     the worker's hook shows it once) (#1227)
+  notice-clear USER  remove that notice (#1227)
   sweep              "USER PID STARTTIME COMM" per process of a worker
                      that is in no live route (the router decides)
 
@@ -42,7 +46,7 @@ USER_RX = r"[a-z_][a-z0-9_-]{0,31}"
 CARD_RX = r"[0-9]{1,9}"
 VERBS = {  # verb: allowed token counts after the verb
     "start": (2,), "status": (0, 1), "result": (2,), "stop": (1, 2), "sweep": (0,),
-    "save": (2,),
+    "save": (2,), "notice": (2,), "notice-clear": (1,),
 }
 
 
@@ -125,6 +129,10 @@ def main():
         return launch(args[0], ["stop"] + args[1:], timeout=120)
     if verb == "save":
         return launch(args[0], ["save", args[1]], timeout=60)
+    if verb == "notice":
+        return launch(args[0], ["notice", args[1]], timeout=30)
+    if verb == "notice-clear":
+        return launch(args[0], ["notice-clear"], timeout=30)
     users = args or allowed()
     rc = 0
     for u in users:

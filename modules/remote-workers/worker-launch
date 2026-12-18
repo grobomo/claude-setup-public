@@ -12,6 +12,8 @@ usage: worker-launch start CARD     (prompt on stdin)
        worker-launch result CARD
        worker-launch stop [CARD]
        worker-launch save CARD
+       worker-launch notice P0CARD   (#1227: P0 notice, as the local router writes it)
+       worker-launch notice-clear
        worker-launch status
        worker-launch sweep
 
@@ -439,6 +441,36 @@ def save(card):
     return 0 if r.returncode == 0 else 1
 
 
+def notice_dir():
+    return os.path.join(PW.pw_dir, ".local/state/claude-setup")
+
+
+def notice(card):
+    """#1227: write the P0 notice file the worker's PreToolUse hook
+    (worker-p0-notice.py) reads, same JSON as the local router's."""
+    d = notice_dir()
+    os.makedirs(d, exist_ok=True)
+    text = (f"P0 #{card}: commit and push your WIP (include new files), "
+            "do NOT open a PR, then end your turn.")
+    tmp = os.path.join(d, ".p0-notice.tmp")
+    with open(tmp, "w") as f:
+        json.dump({"card": int(card), "p0": card, "text": text}, f)
+    os.replace(tmp, os.path.join(d, "p0-notice"))
+    print("notice written")
+    return 0
+
+
+def notice_clear():
+    d = notice_dir()
+    for n in ("p0-notice", "p0-notice.shown", ".p0-notice.tmp"):
+        try:
+            os.unlink(os.path.join(d, n))
+        except FileNotFoundError:
+            pass
+    print("notice cleared")
+    return 0
+
+
 def main(a):
     if os.getuid() == 0:
         die("not as root")
@@ -446,6 +478,10 @@ def main(a):
         return {"start": start, "result": result, "stop": stop}[a[0]](a[1])
     if len(a) == 2 and a[0] == "save" and re.fullmatch(CARD_RX, a[1]):
         return save(a[1])
+    if len(a) == 2 and a[0] == "notice" and re.fullmatch(CARD_RX, a[1]):
+        return notice(a[1])
+    if a == ["notice-clear"]:
+        return notice_clear()
     if len(a) == 1 and a[0] in ("status", "sweep", "stop"):
         return {"status": status, "sweep": sweep, "stop": stop}[a[0]]()
     die("usage: worker-launch start|result|stop|save CARD, or stop|status|sweep")

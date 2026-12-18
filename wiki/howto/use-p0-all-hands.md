@@ -34,4 +34,3 @@ Tap "P0: #N", then confirm **End P0**. The card gets Priority P1, and `STATE/P0`
 ## Known gaps
 
 - No tool sets a Priority that already has a value, so a manager "Done" cannot set P1; the app's End P0 does.
-- Remote workers are stopped but their WIP is not saved.

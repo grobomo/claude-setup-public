@@ -98,7 +98,8 @@ exits quietly, flock):
      after `until` it is saved, stopped, freed, and its card moved
      back to Queued. A run that ends by itself while its grace file
      matches (card + start time) is a P0 stop too (step 1): Queued,
-     no failure, no flag. Remote workers: no grace, stopped at once.
+     no failure, no flag. Remote workers take the same notice
+     (worker-ctl notice, #1227) and grace; a failed call only warns.
      A worker on N or a p0-of-N card is never stopped. Review rows
      are not touched.
    - #555 (plan "P0 v2" step 4): no release. STATE/P0-release/*
@@ -1662,9 +1663,10 @@ class Router:
         shows it once. Best effort: never raises. The marker file
         STATE/P0-notice/W (the P0 key) is written first, so a half-failed
         write is still cleared later, and a tick with no notices makes no
-        sudo call at all. Remote workers: no notice (worker-ctl has no verb)."""
-        if self.dry or self.where(worker):
+        sudo call at all. Remote workers (#1227): worker-ctl notice over ssh."""
+        if self.dry:
             return
+        h = self.where(worker)
         key = p0_key(p0)
         text = (f"P0 #{p0['card']}: commit and push your WIP (include new files), "
                 "do NOT open a PR, then end your turn.")
@@ -1673,11 +1675,17 @@ class Router:
             os.makedirs(d, exist_ok=True)
             with open(os.path.join(d, worker), "w") as f:
                 f.write(key + "\n")
+            if h:
+                r = self.ssh(h, f"notice {worker} {p0['card']}")
+                if r.returncode:
+                    raise RuntimeError(f"{h}: notice rc={r.returncode}")
+                print(f"  P0 notice written for {worker} on {h} ({why})")
+                return
             self.as_worker(worker, "p0-notice-write",
                            "sh", "-c", NOTICE_WRITE_SH, "_",
                            data=json.dumps({"card": p0["card"], "p0": key, "text": text}))
             print(f"  P0 notice written for {worker} ({why})")
-        except (RuntimeError, subprocess.SubprocessError, OSError) as e:
+        except (RuntimeError, HostDown, subprocess.SubprocessError, OSError) as e:
             print(f"  WARNING: P0 notice for {worker} not written: {e}")
 
     def notice_clear(self, worker):
@@ -1687,11 +1695,17 @@ class Router:
         m = os.path.join(p0_dir(), "P0-notice", worker)
         if self.dry or not os.path.exists(m):
             return
+        h = self.where(worker)
         try:
-            self.as_worker(worker, "p0-notice-clear", "sh", "-c", NOTICE_CLEAR_SH, "_")
+            if h:
+                r = self.ssh(h, f"notice-clear {worker}")
+                if r.returncode:
+                    raise RuntimeError(f"{h}: notice-clear rc={r.returncode}")
+            else:
+                self.as_worker(worker, "p0-notice-clear", "sh", "-c", NOTICE_CLEAR_SH, "_")
             os.unlink(m)
             print(f"  P0 notice cleared for {worker}")
-        except (RuntimeError, subprocess.SubprocessError, OSError) as e:
+        except (RuntimeError, HostDown, subprocess.SubprocessError, OSError) as e:
             print(f"  WARNING: P0 notice for {worker} not cleared (retry next tick): {e}")
 
     def as_worker(self, worker, step, *cmd, data=None):
@@ -2482,7 +2496,7 @@ class Router:
                 continue
             if h and not pid and (self.rs[h].get(worker) or {}).get(card):  # unanswered start
                 pid, st = self.rs[h][worker][card]["pid"], self.rs[h][worker][card]["start"]
-            if pick and not h and self.in_grace(worker, card, started, pick.p0):
+            if pick and self.in_grace(worker, card, started, pick.p0):
                 continue  # #555: it saves its own work first
             kind = "p0" if pick else "stop-one" if only else "stop-all"
             print(f"#{card} {worker}: {kind} -> save, stop, free" + (", Queued" if pick else ""))
