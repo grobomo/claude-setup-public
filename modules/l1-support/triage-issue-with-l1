@@ -510,7 +510,8 @@ def triaged_refs():
                 except ValueError:
                     continue
                 if e.get("mode") == "triage":
-                    k = e.get("issue")
+                    # old lines log "#N", new ones "OWNER/NAME#N" (#1286)
+                    k = "#" + str(e.get("issue")).rsplit("#", 1)[-1]
                     tries[k] = tries.get(k, 0) + 1
                     if e.get("posted") or tries[k] >= 2:
                         out.add(k)
@@ -666,7 +667,7 @@ def main(argv):
         return 2
     num = int(m.group(2))
     rp = m.group(1) or repo()
-    ref = f"{rp}#{num}" if m.group(1) else f"#{num}"
+    ref = f"{rp}#{num}"  # always OWNER/NAME#N: a bare #N is ambiguous (#1286)
     if not rp:
         print("set REPO=OWNER/REPO", file=sys.stderr)
         return 2
