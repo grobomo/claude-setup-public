@@ -36,6 +36,13 @@ printf 'Status: wip x\n' > "$P/wip.md"
 out=$(c "$T"); rc=$?
 [ $rc -eq 1 ] && echo "$out" | grep -q "FAIL wiki/plans/wip.md: unknown Status word 'wip'" && ok "Status: wip fails" || no "Status: wip fails"
 rm "$P/wip.md" "$P/rev.md"
+
+# #1446: the plans that had only a Cards section (alarm-agent, deploy-agent, label-processes got fuller ones in #1470) keep a Phases list the planner parses
+for n in alarm-agent deploy-agent label-processes new-customer-deploy review-queue-agent worker-busy-watch; do
+  f=$D/wiki/plans/$n.md
+  sec=$(sed -n '/^## Phases/,/^## /p' "$f" | grep -cE '^[0-9]+[a-z]?\. ')
+  [ "$sec" -ge 1 ] && ok "real plan has Phases items: $n" || no "real plan has Phases items: $n"
+done
 M=$D/tools/run-mutation
 if [ -x "$M" ] && [ -z "$CPP_MUT" ]; then
   r=$("$M" tools/check-plan-phases.py "(phases(text) or sec.group(1).strip())" "phases(text)" -- env CPP_MUT=1 bash tests/test_check_plan_phases.sh 2>&1)
