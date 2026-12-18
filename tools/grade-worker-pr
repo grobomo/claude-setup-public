@@ -71,6 +71,8 @@ WAIVER = r"(?mi)^[ \t>*_-]*(?:%s)[ \t*_]*:[ \t*_]*none because\s+\S"
 BARE_CARD_REF = re.compile(r"(?<![\w#&/])#[1-9]\d*\b")
 LESSON_WAIVER = re.compile(WAIVER % r"lesson(?:s)?(?:\s*/\s*source)?|source\s*/\s*lesson")
 SOURCE_WAIVER = re.compile(WAIVER % r"sources?(?:\s*/\s*lesson)?|lesson\s*/\s*source")
+# #1266: "Size: one unit because REASON" waives the size check.
+SIZE_WAIVER = re.compile(r"(?mi)^[ \t>*_-]*size[ \t*_]*:[ \t*_]*one unit because\s+\S")
 
 
 def gh(*a):
@@ -238,8 +240,10 @@ def grade(diff, body, files):
          or bool(BARE_CARD_REF.search(body + diff))
          or bool(SOURCE_WAIVER.search(body)),
          "no source cited (or a 'Source: none because ...' line)"),
-        ("size", added + removed <= MAX_LINES and len(files) <= MAX_FILES,
-         f"large diff: {added}+/{removed}- in {len(files)} files"),
+        ("size", (added + removed <= MAX_LINES and len(files) <= MAX_FILES)
+         or bool(SIZE_WAIVER.search(body)),
+         f"large diff: {added}+/{removed}- in {len(files)} files "
+         "(split it, or add 'Size: one unit because REASON')"),
     ]
     ok = sum(1 for _, p, _ in checks if p)
     out = [f"grade {ok}/{len(checks)}: " + ", ".join(n + (" ok" if p else " FAIL") for n, p, _ in checks)]
