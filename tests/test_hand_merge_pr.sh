@@ -57,6 +57,7 @@ if [ "\$1 \$2" = "pr view" ]; then
   esac
   exit 0
 fi
+if [ "\$1 \$2" = "pr update-branch" ]; then exit "\${UPD_RC:-0}"; fi
 if [ "\$1 \$2" = "pr merge" ]; then
   [ "\$3" = 5 ] && exit 1
   exit 0
@@ -147,7 +148,10 @@ echo 2 >"$T/behind"
 t "#1281 main moved: refused" 1 4
 lacks "#1281 main moved: no merge" gh.log "pr merge"
 has "#1281 main moved: says update-branch" out.log "main moved (2 commits)"
-lacks "#1281 hand merge does not update the branch itself" gh.log "update-branch"
+has "#1287 hand merge updates the branch itself" gh.log "pr update-branch 4"
+has "#1287 says re-run after CI, OK carries over" out.log "branch updated, re-run after CI (OK carries over)"
+UPD_RC=1 t "#1287 update-branch fails: refused, says so" 1 4
+has "#1287 update failure says run it by hand" out.log "update-branch 4 failed"
 rm "$T/behind"; touch "$T/behind.rc"
 t "#1281 compare unreadable: refused" 1 4
 lacks "#1281 unreadable: no merge" gh.log "pr merge"
