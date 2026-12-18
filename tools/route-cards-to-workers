@@ -2900,6 +2900,15 @@ class Router:
         blocked = [x["number"] for x in cards if x.get("status") == "Queued"
                    and x.get("state") == "OPEN" and BLOCKED in x.get("labels", [])
                    and for_workers(x) and x["number"] not in taken]
+        st = dict(self.c.execute("SELECT card, state FROM routes"))  # #1384
+        qd = [x["number"] for x in cards if x.get("status") == "Queued"
+              and x.get("state") == "OPEN" and for_workers(x)]
+        rev = sum(1 for n in qd if st.get(n) == "review")
+        run = sum(1 for n in qd if st.get(n) == "running")
+        if rev:
+            bits.append("%d have open PR (review)" % rev)
+        if run:
+            bits.append("%d running" % run)
         if miss:
             bits.append("%s manager" % " ".join("#%d" % n for n in miss[:8]))
         if blocked:
