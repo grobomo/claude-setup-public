@@ -1,6 +1,6 @@
 # Plan: UX walker role agent (#1038, from #914)
 
-Status: building (phase 1 built: #1044; phase 5 built: #1264; phase 6 built: #1271). Named as the next role in [role-agents.md](role-agents.md) "Open". Replaces the manual "UX walk due" card (#961) once it has run for two weeks.
+Status: building (phase 1 built: #1044; phase 5 built: #1264; phase 6 built: #1271; phase 8 built: #1050). Named as the next role in [role-agents.md](role-agents.md) "Open". Replaces the manual "UX walk due" card (#961) once it has run for two weeks.
 
 ## Goal
 
@@ -51,7 +51,7 @@ Done when, over a 4-week trial:
 5. Flows, rest, part 1 (built: #1264): answer an ask, approve (bar and gsu deck), Verify ok and problem.
 6. Flows, rest, part 2 (built: #1271): schedule day/week/month, activity, your time, settings, new issue, help menu.
 7. (built, #1051) Role file and runner glue: `roles/ux.md`, JSON schema check, sanitizing, cost caps. Tests with a fake `CLAUDE_BIN` and fake `usage-pace`: bad JSON, long title, @mention, unknown label, more than 12 screenshots (cut to 12, downscaled to 800 px), budget flag present, pace `lean` skips, "cap hit" journal line.
-8. Filing and memory: max 3 cards, P4, `role:ux` + `manager`, `worker-ok` rule, dedup (open, closed 30 days, `known-ok.json`), `seen.json` count of 2, `proposals.jsonl`. Test with a fake board: same input twice files nothing; count 1 files nothing, count 2 files; a `wontfix` closed card is never refiled.
+8. Filing and memory (built: #1050, marked by #1282): max 3 cards, P4, `role:ux` + `manager`, `worker-ok` rule, dedup (open, closed 30 days, `known-ok.json`), `seen.json` count of 2, `proposals.jsonl`. Test with a fake board: same input twice files nothing; count 1 files nothing, count 2 files; a `wontfix` closed card is never refiled.
 9. Trigger and units: inbox entry from `file-ux-walk-card`, per-role cooldown in `trigger-role-agent.py`, `ux-walk.service`, `install-continuous-work.sh`. Tests: weekly and deploy (300-line threshold) reach the trigger; cooldowns 7 days and 1 day; exit 0 on RAM skip. Built (#1057): the hourly `ux-walk-trigger` units run the trigger (a retry tick after a RAM skip), and only once `roles/ux.md` exists.
 10. Off switches and install: `UX_WALKER_ENABLED=0`, `UX_MAX_CARDS=0` (dry run), STOP-ALL, `--uninstall`, README, inventory and dependencies rows. One test per switch.
 
