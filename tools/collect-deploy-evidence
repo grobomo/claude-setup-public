@@ -131,7 +131,7 @@ def main(argv):
                 ls = field_lines(p.get("body") or "", key)
                 out.append(f"  {label}: " + ("none" if not ls else ""))
                 out += ["    " + one(x) for x in ls]
-    with open(out_path, "w", encoding="utf-8") as f:
+    with open(out_path, "w", encoding="utf-8") as f:  # plain-write: one-shot evidence file for the worker, not state
         f.write("\n".join(out) + "\n")
     print(out_path)
     return 1 if bad else 0
