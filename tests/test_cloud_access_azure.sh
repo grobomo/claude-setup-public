@@ -21,6 +21,7 @@ r=$(echo "$out" | grep -c -- '--role Reader ')
 echo "$out" | grep -q -- '--scope /subscriptions/00000000-0000-0000-0000-000000000000' \
   && ok "subscription scope" || bad scope
 echo "$out" | grep -q -- '--cert @/path/to/public-cert.pem' && ok cert || bad cert
+echo "$out" | grep -q -- '--create-password false' && ok "password off" || bad "password off"
 # placeholders only: every GUID in the example and output is all zeros
 g=$(cat "$EX" "$T/c.conf" | grep -Eio '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}' | grep -vc '^0\{8\}-0\{4\}-0\{4\}-0\{4\}-0\{12\}$')
 [ "$g" = 0 ] && ok "placeholder GUIDs" || bad "real-looking GUID in example"
