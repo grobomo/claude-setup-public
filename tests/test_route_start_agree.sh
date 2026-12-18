@@ -36,5 +36,12 @@ card '{"name":"blocked"}' "$PL"; out=$(rs); rc=$?
 check "A4 blocked label: refused, rc 2" '[ $rc = 2 ] && grep -q "blocked label" <<<"$out"'
 card '{"name":"worker-ok"}' "$PL"; out=$(rs); rc=$?
 check "A5 worker-ok still starts" '[ $rc = 0 ]'
+# #1210: a deploy card starts only on DEPLOY_WORKER
+card '{"name":"deploy"}' "$PL"; out=$(DEPLOY_WORKER=claude3 rs); rc=$?
+check "A6 deploy card, other worker: refused" '[ $rc = 2 ] && grep -q "only for claude3" <<<"$out"'
+out=$(DEPLOY_WORKER=claude2 rs); rc=$?
+check "A7 deploy card, deploy worker: starts" '[ $rc = 0 ]'
+out=$(rs); rc=$?
+check "A8 deploy card, unset: starts" '[ $rc = 0 ]'
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
