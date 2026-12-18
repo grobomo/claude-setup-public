@@ -65,7 +65,7 @@ Card: BOARD_REPO#1293.
    - Live-tree consumers: list every file that names `~/claude-setup` (21+ in modules and tools, e.g. `snap-live-app`, `watch-verify`, `check-comms-app-browser`, the UX walk, `run-live-checks`). For each, decide dev, prod or both. Checks that confirm what the user sees get a `PROD_URL` setting, so Verify never passes on the dev app alone.
    - `deploy-prod`: `deploy-main` with `TREE` and `BRANCH` settings; the branch check reads `BRANCH`; its own `STATE_DIR`, lock and last-commit file; worker re-sync and steps 7b-7e stay dev-only; a fixed prod unit list (a unit runs from one tree only).
    - Docs and workflows: customer quickstart clones `prod`; `deploy-fleet.yml` ref check moves to `prod`.
-4. `tools/promote-release vX.Y.Z`: fast-forward `prod` to the tag, file the deploy tap card, and run `deploy-prod` after the tap. Rollback = promote the previous tag.
+4. (built, #1451) `tools/promote-release vX.Y.Z`: fast-forward `prod` to the tag, file the deploy tap card, and run `deploy-prod` after the tap. Rollback = promote the previous tag. Rollback needs `--rollback` and notes saying `rollback: safe`; it is a forced push, so the prod ruleset must allow the release path to do that.
 5. Deep review runner for majors: one subagent per module with a fixed prompt (logic, efficiency, consistency, missing features vs plan phases), findings to cards.
 6. How-to `wiki/howto/cut-a-release.md` and the first release `v1.0.0`. It is a major, so it needs phase 5 first: rc1, full audit plus deep review, then the user taps promote.
 

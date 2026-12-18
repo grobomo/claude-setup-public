@@ -1,0 +1,99 @@
+#!/bin/bash
+# promote-release: move prod to a release tag (#1451, phase 4 of #1293; plan:
+# wiki/plans/versioning-and-releases.md, decision 0115).
+#
+#   tools/promote-release vX.Y.Z [--apply] [--rollback]
+#   tools/promote-release vX.Y.Z --after-tap
+#
+# Default is a DRY RUN: prints what would happen, changes nothing.
+# --apply pushes TAG to origin refs/heads/prod (fast-forward) and files the
+# deploy tap card (board column "Pending approval", the one the app shows as
+# Needs approval). It NEVER runs the deploy itself.
+# --after-tap (run by the tap handler) runs ${PROMOTE_DEPLOY_CMD:-tools/deploy-prod}.
+# Missing tool (phase 3c, #1437): "deploy-prod not installed", exit 2.
+# Refusals print "REFUSED: reason" and exit 1:
+#  - the tag is missing, or is a release candidate (-rcN);
+#  - wiki/releases/TAG-audit.md is missing or has a "fail" row;
+#  - prod is not an ancestor of the tag ("not a fast-forward").
+# Rollback: a tag that is an ancestor of prod is allowed only with
+# --rollback, and only when the tag's notes say "rollback: safe". It moves
+# prod back, so it is a forced push (--force-with-lease on the seen prod);
+# the prod ruleset must allow that for the release path.
+# Env (tests): PROMOTE_REPO (work tree), PROMOTE_DEPLOY_CMD, PROMOTE_BOARD_CMD
+# (default tools/board).
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+repo=${PROMOTE_REPO:-$(cd "$here/.." && pwd)}
+board=${PROMOTE_BOARD_CMD:-$here/board}
+cd "$repo" || exit 2
+
+tag='' apply=0 rollback=0 after=0
+for a in "$@"; do
+  case $a in
+    --apply) apply=1 ;;
+    --rollback) rollback=1 ;;
+    --after-tap) after=1 ;;
+    --dry-run) ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+    v[0-9]*) tag=$a ;;
+    *) echo "usage: promote-release vX.Y.Z [--apply] [--rollback] | --after-tap"; exit 2 ;;
+  esac
+done
+[ -n "$tag" ] || { echo "usage: promote-release vX.Y.Z [--apply] [--rollback] | --after-tap"; exit 2; }
+refuse() { echo "REFUSED: $1"; exit 1; }
+
+echo "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?$' || refuse "$tag is not a version tag"
+case $tag in *-rc*) refuse "$tag is a release candidate, promote a final tag" ;; esac
+commit=$(git rev-parse -q --verify "refs/tags/$tag^{commit}") || refuse "tag $tag does not exist"
+
+# prod as origin has it (empty: no prod branch yet, the first promote)
+prod=$(git ls-remote origin refs/heads/prod 2>/dev/null | cut -f1)
+if [ -n "$prod" ]; then
+  git cat-file -e "$prod^{commit}" 2>/dev/null || git fetch -q origin refs/heads/prod 2>/dev/null
+  git cat-file -e "$prod^{commit}" 2>/dev/null || refuse "cannot read prod ($prod) from origin"
+fi
+
+if [ $after = 1 ]; then
+  [ "$prod" = "$commit" ] || refuse "prod is not at $tag (tap came from an old card?)"
+  cmd=${PROMOTE_DEPLOY_CMD:-$here/deploy-prod}
+  [ -x "$cmd" ] || { echo "deploy-prod not installed"; exit 2; }
+  exec "$cmd" "$tag"
+fi
+
+# audit: no row may say fail
+audit=wiki/releases/$tag-audit.md
+[ -f "$audit" ] || refuse "$audit is missing (run tools/run-release-audit first)"
+grep -Eq '^\|[^|]*\|[[:space:]]*fail[[:space:]]*\|' "$audit" && refuse "$audit has a fail row"
+
+mode=ff
+if [ -z "$prod" ]; then mode=first
+elif [ "$prod" = "$commit" ]; then echo "prod is already at $tag: nothing to do"; exit 0
+elif git merge-base --is-ancestor "$prod" "$commit"; then mode=ff
+elif git merge-base --is-ancestor "$commit" "$prod"; then
+  [ $rollback = 1 ] || refuse "$tag is behind prod: not a fast-forward (a rollback needs --rollback)"
+  git show "refs/tags/$tag:wiki/releases/$tag.md" 2>/dev/null | grep -Eq '^rollback: safe' \
+    || refuse "$tag notes do not say 'rollback: safe'"
+  mode=rollback
+else refuse "not a fast-forward: prod is not an ancestor of $tag"
+fi
+[ $rollback = 1 ] && [ $mode != rollback ] && refuse "--rollback given but $tag is not behind prod"
+
+echo "promote: $tag ($mode) prod ${prod:-none} -> $commit"
+if [ $apply = 0 ]; then
+  echo "dry run: would push $tag to origin prod, then file the deploy tap card. Add --apply."
+  exit 0
+fi
+push=(git push -q origin "$commit:refs/heads/prod")
+[ $mode = rollback ] && push=(git push -q "--force-with-lease=refs/heads/prod:$prod" origin "$commit:refs/heads/prod")
+"${push[@]}" || refuse "push of prod failed"
+echo "pushed: prod = $tag"
+
+body=$(mktemp); trap 'rm -f "$body"' EXIT
+cat >"$body" <<EOB
+Deploy tap: promote $tag to prod ($mode). prod already points at $tag; the tap runs the deploy.
+Handler command: tools/promote-release $tag --after-tap
+<!-- ask-kind: approval -->
+EOB
+"$board" add "Pending approval" "Deploy $tag to prod (tap to approve)" -F "$body" \
+  || { echo "ERROR: prod moved but the tap card was not filed: file it by hand"; exit 1; }
+echo "filed the deploy tap card; the deploy runs after the tap"
