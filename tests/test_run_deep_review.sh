@@ -23,6 +23,7 @@ EOS
 cat > "$T/board" <<'EOS'
 #!/bin/bash
 echo "$*" >> "$BOARD_LOG"; [ "$4" = -F ] && cat "$5" >> "$BOARD_LOG"
+n=$(grep -c "^add " "$BOARD_LOG"); echo "Parked: #$((900+n)) $2"
 EOS
 chmod +x "$T/rev" "$T/board"
 export DEEP_REVIEW_REPO=$R DEEP_REVIEW_REVIEWER=$T/rev DEEP_REVIEW_BOARD=$T/board
@@ -39,12 +40,18 @@ out=$(run v1.0.0-rc1 --max 2)
 grep -q 'a.sh' "$T/log" && ! grep -q 'late.sh' "$T/log" && ok "reviewer saw the tag, not later commits" || no "tag content"
 A=$T/audit.md
 grep -q 'modules/alpha: bug in modules/alpha' "$A" && ok "audit file written" || no "audit file"
+grep -q 'modules/alpha: bug in modules/alpha (card #901)' "$A" && grep -q 'modules/beta: bug in modules/beta (card #902)' "$A" && ok "audit lines carry the card id" || no "card ids: $(cat "$A")"
 [ "$(sort "$T/state" | tr '\n' ' ')" = "modules/alpha modules/beta " ] && ok "state has 2 done" || no "state: $(cat "$T/state")"
-[ -z "$(git -C "$R" status --porcelain)" ] && echo "$out" | grep -q "audit file: $T/audit.md" && ok "repo clean after run; audit path printed" || no "repo not clean: $(git -C "$R" status --porcelain)"
+[ -z "$(git -C "$R" status --porcelain)" ] && echo "$out" | grep -q "audit file: $T/audit.md" && ok "override audit: repo clean, path printed" || no "repo not clean: $(git -C "$R" status --porcelain)"
 out=$(run v1.0.0-rc1 --max 5)
 [ "$(grep -c "^add Parked" "$T/log")" = 4 ] && echo "$out" | grep -q '0 not yet done' && ok "resume does only the rest (tools, wiki)" || no "resume: $out"
 [ "$(grep -c 'bug in modules/alpha' "$T/log")" = 1 ] && ok "no module reviewed twice" || no "dup"
 out=$(run v1.0.0-rc1); echo "$out" | grep -q 'reviewed 0 module' && [ "$(grep -c "^add Parked" "$T/log")" = 4 ] && ok "all done: nothing to do" || no "all done: $out"
+# default audit path: wiki/releases/vX.Y.Z-audit.md in the repo (card #1343)
+out=$(DEEP_REVIEW_AUDIT='' DEEP_REVIEW_STATE=$T/state2 run v1.0.0-rc1 --max 1)
+D1=$R/wiki/releases/v1.0.0-audit.md
+grep -q 'modules/alpha: bug in modules/alpha (card #' "$D1" && echo "$out" | grep -q "audit file: $D1" && ok "default audit file is wiki/releases/vX.Y.Z-audit.md" || no "default path: $out"
+rm -f "$D1"
 # failing reviewer: not marked done
 printf '#!/bin/bash\nexit 3\n' > "$T/rev"; rm -f "$T/state"
 out=$(run v1.0.0-rc1 --max 1); [ $? -eq 1 ] && [ ! -s "$T/state" ] && ok "reviewer failure: not marked done" || no "failure: $out"
