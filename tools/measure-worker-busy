@@ -1,30 +1,38 @@
 #!/usr/bin/env python3
 """measure-worker-busy: busy % per worker on every host (#1399).
 
-  measure-worker-busy [--hours N] [--json]
+  measure-worker-busy [--hours N] [--json] [--causes]
 
 For each roster worker (~/.config/claude-setup/workers): a local one
 ("local" host) is read from its run log as-USER.log (tools/as-worker:
 start/end lines), a remote one via `ssh ctl@HOST runs` (worker-ctl, from
 runs.log of worker-launch). Prints per worker: busy %, longest idle
 gap (minutes) and run count over the last N hours (default 24).
-Overlapping runs count once; a run with no end counts until now.
+Overlapping runs count once. Only run steps count (route-N, fix, wake,
+ci-fix), never du or rules-sync calls (#1399 item 6). A run with no end
+counts until the worker's next run start (crash), or now if none.
+--causes: idle minutes per router state/why, from the router's
+per-worker tick rows (router-worker-ticks.jsonl, item 7).
 A worker that cannot be read prints "NAME: unreadable", never 0%.
 SSH prefix and roster come from tools/route-cards-to-workers.
-Env: ROUTE_ROSTER, ROUTE_SSH, ROUTE_CTL_USER, ROUTE_SSH_TIMEOUT (the
-router's names), MEASURE_NOW (epoch, tests), XDG_STATE_HOME.
+Env: ROUTE_ROSTER, ROUTE_SSH, ROUTE_CTL_USER, ROUTE_SSH_TIMEOUT,
+ROUTE_WORKER_TICKS (the router's names), MEASURE_NOW (epoch, tests),
+XDG_STATE_HOME.
 """
 import datetime
 import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+RUN_STEP = re.compile(r"(route-.+|fix.*|wake.*|ci-fix.*)", re.I)
+TICK_MAX_GAP = 15 * 60  # a tick row speaks for at most 15 min
 
 
 def load_router():
@@ -47,7 +55,7 @@ def local_events(user):
     ev = []
     for ln in lines:
         t = ln.split("\t")
-        if len(t) < 3 or t[2] not in ("start", "end"):
+        if len(t) < 3 or t[2] not in ("start", "end") or not RUN_STEP.fullmatch(t[1]):
             continue
         try:
             e = datetime.datetime.strptime(t[0], "%Y-%m-%dT%H:%M:%S%z").timestamp()
@@ -78,18 +86,28 @@ def remote_events(rt, host):
     return out, None
 
 
-def measure(ev, now, hours):
-    """Busy stats of events over [now-hours, now]: busy %, longest idle
-    gap in minutes, runs. A start with no later end of the same id is
-    open until now; an end with no start in the log began before it."""
+def intervals(ev, now, hours):
+    """(merged busy intervals, run count) over [now-hours, now]. A start
+    with no end of its own is closed at the next start (the run crashed:
+    a worker runs one thing at a time), or at now if none follows. An end
+    with no start in the log began before the window."""
     lo = now - hours * 3600
-    open_, iv, runs = {}, [], 0
+    cur, closed, iv = None, set(), []   # cur = (start, id) of the open run
     for e, i, k in sorted(ev, key=lambda x: x[0]):
         if k == "start":
-            open_[i] = e
+            if cur:
+                iv.append((cur[0], e))
+                closed.add(cur[1])
+            cur = (e, i)
+        elif cur and cur[1] == i:
+            iv.append((cur[0], e))
+            cur = None
+        elif i not in closed:
+            iv.append((lo, e))
         else:
-            iv.append((open_.pop(i, lo), e))
-    iv += [(s, now) for s in open_.values()]
+            closed.discard(i)  # the end of a run already closed at a later start
+    if cur:
+        iv.append((cur[0], now))
     iv = sorted((max(s, lo), min(e, now)) for s, e in iv if e > lo and s < now)
     merged = []
     for s, e in iv:
@@ -97,22 +115,78 @@ def measure(ev, now, hours):
             merged[-1][1] = max(merged[-1][1], e)
         else:
             merged.append([s, e])
-    runs = len(iv)
+    return merged, len(iv)
+
+
+def measure(ev, now, hours):
+    """Busy stats: busy %, longest idle gap in minutes, runs."""
+    lo = now - hours * 3600
+    merged, runs = intervals(ev, now, hours)
     busy = sum(e - s for s, e in merged)
     gap, prev = 0.0, lo
     for s, e in merged:
         gap, prev = max(gap, s - prev), e
     gap = max(gap, now - prev)
-    return {"busy": round(100 * busy / (now - lo)), "gap": round(gap / 60), "runs": runs}
+    return {"busy": round(100 * busy / (now - lo)), "gap": round(gap / 60), "runs": runs,
+            "merged": merged}
+
+
+def tick_rows(path, w):
+    """[(t, label)] of worker w from the router's tick rows, oldest first."""
+    out = []
+    try:
+        with open(path) as f:
+            for ln in f:
+                try:
+                    r = json.loads(ln)
+                    if r["w"] == w:
+                        why = str(r.get("why") or "")
+                        out.append((float(r["t"]), r["state"] + ("/" + why if why else "")))
+                except (ValueError, KeyError, TypeError):
+                    continue
+    except OSError:
+        pass
+    return sorted(out)
+
+
+def causes(merged, rows, now, hours):
+    """{label: idle seconds}: each idle second goes to the latest tick row
+    at or before it (for at most 15 min), else "no-data". The values add
+    up to the idle time exactly."""
+    lo = now - hours * 3600
+    idle, prev = [], lo
+    for s, e in merged:
+        if s > prev:
+            idle.append((prev, s))
+        prev = e
+    if now > prev:
+        idle.append((prev, now))
+    out = {}
+    for s, e in idle:
+        pos = s
+        while pos < e:
+            cur = None
+            for t, lab in rows:
+                if t <= pos:
+                    cur = (t, lab)
+            nxt = min([t for t, _ in rows if t > pos] + [e])
+            lab = "no-data"
+            if cur and pos < cur[0] + TICK_MAX_GAP:
+                lab, nxt = cur[1], min(nxt, cur[0] + TICK_MAX_GAP)
+            out[lab] = out.get(lab, 0) + nxt - pos
+            pos = nxt
+    return out
 
 
 def main(argv):
-    hours, js = 24.0, False
+    hours, js, why = 24.0, False, False
     a = list(argv)
     while a:
         x = a.pop(0)
         if x == "--json":
             js = True
+        elif x == "--causes":
+            why = True
         elif x == "--hours" and a:
             try:
                 hours = float(a.pop(0))
@@ -122,7 +196,7 @@ def main(argv):
                 print("measure-worker-busy: bad --hours", file=sys.stderr)
                 return 2
         else:
-            print("usage: measure-worker-busy [--hours N] [--json]", file=sys.stderr)
+            print("usage: measure-worker-busy [--hours N] [--json] [--causes]", file=sys.stderr)
             return 2
     os.environ["ROUTE_REMOTE"] = "1"
     rt = load_router()
@@ -132,6 +206,8 @@ def main(argv):
         return 2
     workers, host, _ = ro
     now = float(os.environ.get("MEASURE_NOW") or time.time())
+    tp = os.environ.get("ROUTE_WORKER_TICKS") or os.path.join(
+        rt.env("STATE_DIR", rt.STATE), rt.TICKS_NAME)
     cache, res = {}, []
     for w in workers:
         h = host[w]
@@ -143,9 +219,16 @@ def main(argv):
             m, err = cache[h]
             ev = None if err else m.get(w)
         res.append((w, h, None if ev is None else measure(ev, now, hours)))
+    cz = {}
+    if why:
+        for w, _, m in res:
+            if m:
+                cz[w] = causes(m["merged"], tick_rows(tp, w), now, hours)
     if js:
-        print(json.dumps([{"worker": w, "host": h, **(m or {"unreadable": True})}
-                          for w, h, m in res]))
+        print(json.dumps([{"worker": w, "host": h, **({k: v for k, v in m.items() if k != "merged"}
+                          if m else {"unreadable": True}),
+                          **({"causes": {k: round(v / 60) for k, v in cz[w].items()}}
+                             if w in cz else {})} for w, h, m in res]))
         return 0
     for w, h, m in res:
         if m is None:
@@ -153,6 +236,10 @@ def main(argv):
             print(f"{bad[:26]}: unreadable")
         else:
             print(f"{w[:10]:10} {m['busy']:3d}% gap{m['gap']:4d}m n={m['runs']}")
+            if w in cz:
+                print(f"  idle {round(sum(cz[w].values()) / 60)}m:")
+                for k, v in sorted(cz[w].items(), key=lambda x: -x[1]):
+                    print(f"  {k[:24]:24} {round(v / 60):4d}m")
     return 0
 
 

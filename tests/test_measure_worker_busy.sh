@@ -16,11 +16,11 @@ iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%S+0000; }
 # run c starts 9 h in and never ends = 1 h open at the end
 L=$T/state/claude-setup/as-lc.log
 {
-printf '%s\ta\tstart\tx\n' "$(iso $B)"
-printf '%s\tb\tstart\tx\n' "$(iso $((B+1800)))"
-printf '%s\ta\tend\trc=0\n' "$(iso $((B+3600)))"
-printf '%s\tb\tend\trc=0\n' "$(iso $((B+5400)))"
-printf '%s\tc\tstart\tx\n' "$(iso $((B+32400)))"
+printf '%s\troute-1\tstart\tx\n' "$(iso $B)"
+printf '%s\troute-2\tstart\tx\n' "$(iso $((B+1800)))"
+printf '%s\troute-1\tend\trc=0\n' "$(iso $((B+3600)))"
+printf '%s\troute-2\tend\trc=0\n' "$(iso $((B+5400)))"
+printf '%s\troute-3\tstart\tx\n' "$(iso $((B+32400)))"
 } >"$L"
 printf 'local lc 1\nh1.example r1 1\nh2.example r2 1\n' >"$T/roster"
 cat >"$T/fakessh" <<EOF
@@ -50,4 +50,35 @@ python3 -I "$M" --hours 0 >/dev/null 2>&1; [ $? = 2 ] && ok "bad hours" || no "b
 printf 'h1.example r1 1\nh1.example r3 1\n' >"$T/roster"
 out=$(python3 -I "$M" --hours 10 2>&1)
 echo "$out" | grep -q '^r3: unreadable' && ok "added worker shows up" || no "added"
+# item 6: du / rules-sync lines are not runs; a crash-open run ends at
+# the next run start
+{
+printf '%s\troute-1\tstart\tx\n' "$(iso $B)"
+printf '%s\tdu\tstart\tx\n' "$(iso $((B+10000)))"
+printf '%s\tdu\tend\trc=0\n' "$(iso $((B+20000)))"
+printf '%s\trules-sync\tstart\tx\n' "$(iso $((B+21000)))"
+printf '%s\tfix\tstart\tx\n' "$(iso $((B+3600)))"
+printf '%s\tfix\tend\trc=0\n' "$(iso $((B+7200)))"
+} >"$L"
+printf 'local lc 1\n' >"$T/roster"
+j=$(python3 -I "$M" --hours 10 --json)
+echo "$j" | python3 -I -c 'import json,sys; d=json.load(sys.stdin)[0]; print(d); assert d["busy"]==20 and d["runs"]==2' \
+  && ok "du not busy; crash-open ends at next start" || no "du/crash"
+# item 7/8: causes add up to the idle minutes
+K=$T/ticks; export ROUTE_WORKER_TICKS=$K
+{
+printf '{"t":%s,"w":"lc","state":"no-cards","why":"A","queued_ok":0}\n' $((B+7200))
+printf '{"t":%s,"w":"lc","state":"cap","why":"","queued_ok":2}\n' $((B+7200+600))
+printf '{"t":%s,"w":"zz","state":"stopped","why":"","queued_ok":0}\n' $((B+7200))
+} >"$K"
+j=$(python3 -I "$M" --hours 10 --json --causes)
+echo "$j" | python3 -I -c '
+import json,sys
+d=json.load(sys.stdin)[0]; c=d["causes"]; print(c)
+assert c["no-cards/A"]==10 and c["cap"]==15 and "stopped" not in c
+assert sum(c.values())==480, sum(c.values())' \
+  && ok "causes sum to idle minutes (8 h)" || no "causes"
+python3 -I "$M" --hours 10 --causes | grep -q '^  no-cards/A  *10m$' \
+  && ok "--causes text" || no "causes text"
+python3 -I "$M" --hours 10 --causes | awk 'length>38' | grep -q . && no "causes width" || ok "causes 38 columns"
 exit $fail
