@@ -168,8 +168,9 @@ four views is one card.
   `approve-bar`, `gsu-deck` (swipe up, approve button, close),
   `verify-ok` and `verify-problem` (#1264, phase 5). The decks read
   api/gsu-* and api/issue, which the flow mocks like take-screenshots.py
-  does, so nothing is posted. A new flow is one entry in `FLOWS`; phase 6
-  adds the rest.
+  does, so nothing is posted. Phase 6 (#1271) adds `schedule` (day = view 24h,
+  week, month), `activity`, `your-time` (/stats), `settings`, `new-issue`
+  and `help-menu`. A new flow is one entry in `FLOWS`.
 - Run: `tools/check-comms-app-browser --run
   modules/claude/role-agents/ux-walker/flows.py DIR` (sample-data app,
   offline container). Exit 0 walked, 2 error, 3 skipped: MemAvailable

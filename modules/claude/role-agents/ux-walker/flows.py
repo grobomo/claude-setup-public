@@ -224,6 +224,72 @@ FLOWS = [
 ]
 
 
+# --- phase 6: schedule, activity, your time, settings, new issue, help ---
+
+def _help_menu(page, base):
+    _open_list(page, base)
+    need(page, "#help")
+    page.click("#help")
+    need(page, "#helpmenu")
+
+
+def _help_close(page, base):
+    page.click("#help")  # the ? button toggles the menu
+
+
+def _settings_open(page, base):
+    _help_menu(page, base)
+    need(page, "#hset")
+    page.click("#hset")
+    need(page, "#setclose")
+
+
+def _settings_close(page, base):
+    page.click("#setclose")
+    page.wait_for_selector("#setclose", state="hidden")
+
+
+def _new_open(page, base):
+    _open_list(page, base)
+    need(page, "#new")
+    page.click("#new")
+    need(page, "#ntitle")
+
+
+def _new_type(page, base):
+    page.fill("#ntitle", "walker test title")
+
+
+def _new_close(page, base):
+    need(page, "#newclose")
+    page.click("#newclose")
+    page.wait_for_selector("#ntitle", state="hidden")
+
+
+def _goto_need(path, sel):
+    """Open a page of the app by address and wait for SEL."""
+    def f(page, base):
+        page.goto(base + path, timeout=15000)
+        need(page, sel)
+    return f
+
+
+def _sched_view(view):
+    return _goto_need("/schedule?view=%s" % view, "nav.sv a[aria-current]")
+
+
+FLOWS += [
+    ("schedule", [("day", _sched_view("24h")), ("week", _sched_view("week")),
+                  ("month", _sched_view("month"))]),
+    ("activity", [("open", _goto_need("/activity", "#atab tr"))]),
+    ("your-time", [("open", _goto_need("/stats", "h1"))]),
+    ("settings", [("open", _settings_open), ("close", _settings_close)]),
+    ("new-issue", [("open", _new_open), ("type", _new_type),
+                   ("close", _new_close)]),
+    ("help-menu", [("open", _help_menu), ("close", _help_close)]),
+]
+
+
 # --- the runner ---------------------------------------------------------
 
 def low_ram():
