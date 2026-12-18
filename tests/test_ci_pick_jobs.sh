@@ -1,5 +1,5 @@
 #!/bin/bash
-# shellcheck disable=SC2016  # checks are eval strings
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
 # Tests for tools/ci-pick-jobs (#1333): a main push
 # is diffed against its first parent; schedule and
 # workflow_dispatch run everything; doubt -> all.
