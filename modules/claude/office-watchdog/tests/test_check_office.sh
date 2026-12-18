@@ -355,6 +355,10 @@ chk "LONG key drops running N min" 'grep -q "\"worker:claude2 LONG: #5\"" "$STAT
 chk "HUNG key drops for N min" 'grep -q "\"worker:claude2 HUNG: #5 no new step\"" "$STATE_DIR/watchdog.log"'
 alarm "printf '%s\n' 'claude2 LONG: #5 running 95 min' 'claude2 HUNG: #5 no new step for 35 min'"; run
 chk "changed counts keep one streak" '[ "$(grep -c "\"streak\": 2" "$STATE_DIR/watchdog.log")" = 2 ]'
+# #1368: card list and count in a line must not split a streak
+esetup; alarm "printf '%s\n' 'claude2 START FAILS: #5 did not start; see log' 'router ALL IDLE: 7 worker-ok cards Queued, no worker running'"; run
+alarm "printf '%s\n' 'claude2 START FAILS: #5 #6 did not start; see log' 'router ALL IDLE: 9 worker-ok cards Queued, no worker running'"; run
+chk "START FAILS / ALL IDLE: changed lists keep one streak" '[ "$(grep -c "\"streak\": 2" "$STATE_DIR/watchdog.log")" = 2 ]'
 NCK="worker:claude2 NO CARDS: none"
 esetup; alarm "echo '$NC'"; presets "$NCK" 5; run
 chk "L4-only key at streak 6 -> no inbox line" '[ "$(ib)" = 0 ]'
