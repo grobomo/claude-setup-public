@@ -141,6 +141,28 @@ The answer is cleaned by the runner: JSON shape check (bad JSON exits 2), titles
 
 The off switches and install (phase 10).
 
+## Live path and off switches (#1315)
+
+`trigger-role-agent.py ux` runs the walker's own chain, not
+`file-role-cards.py`: flows (`check-comms-app-browser --run flows.py`,
+into `STATE_DIR/roles/ux/walk`) -> `run-ux-walker-agent.py` on that dir ->
+`file-ux-cards.py`, which gets the flow findings plus the agent's cards
+(as `judgment`). So key dedupe, `seen.json`, the 30-day memory and the
+3-card cap run live. Flows or agent exit 3 is the RAM skip (entries stay,
+next tick retries). Other roles are unchanged.
+
+Off switches, in order of reach:
+
+- `STOP-ALL` in the state dir: skips.
+- `UX_WALKER_ENABLED=0` (unit env): the trigger logs "UX_WALKER_ENABLED=0;
+  skipping" and does nothing (no stamp, entries stay).
+- `UX_MAX_CARDS=0`: dry run. The chain runs, `file-ux-cards.py` files
+  nothing and the journal gets `ux filer: would file: ...` lines.
+  1 to 3 lowers the cap.
+- `systemctl --user disable --now ux-walk-trigger.timer`.
+
+Tests: `tests/test_trigger_role_agent.sh`, `tests/test_file_ux_cards.sh`.
+
 ## Trigger (phase 9, #1057)
 
 `tools/file-ux-walk-card --weekly` and `--deploy-check` (at 300+ changed
