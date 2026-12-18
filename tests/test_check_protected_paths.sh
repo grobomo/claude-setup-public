@@ -36,6 +36,9 @@ for f in modules/claude/gsu-run/claude-sudo-window.sh \
   tests/test_hand_merge_pr.sh tests/test_hand_merge_carry.sh \
   tests/test_approve_pr.sh tests/test_carry_pr_ok.sh \
   tests/test_build_merge_batch.sh tests/test_deploy_main.sh \
+  tools/route-merge-green-prs tools/rerun-network-flakes \
+  tools/merge_batch_tokens.py tests/test_route_merge_green_prs.sh \
+  tests/test_rerun_network_flakes.sh tests/test_merge_batch_skip.sh \
   ./tools/worker_card.py tools/../tools/route-act; do
   r "$f"
   if [ $rc = 1 ] && grep -q "^protected: " "$T/o"; then
@@ -95,6 +98,9 @@ if git -C "$D" rev-parse --git-dir >/dev/null 2>&1; then
   grep -v '^#' "$D/.github/CODEOWNERS" | awk 'NF{print $1}' |
   while read -r p; do
     case $p in /CODEOWNERS|/docs/CODEOWNERS) continue ;; esac
+    # Pending PR 1184: files not on main yet; remove then.
+    case $p in /tools/merge_batch_tokens.py|/tests/test_merge_batch_skip.sh)
+      [ -e "$D$p" ] || { echo "ok   live (pending 1184) $p"; continue; } ;; esac
     echo "$p @o" >"$T/co"
     CODEOWNERS_FILE=$T/co "$CK" <"$T/all" >/dev/null 2>&1
     if [ $? = 1 ]; then echo "ok   live $p"
