@@ -1,9 +1,10 @@
 #!/bin/bash
 # shellcheck disable=SC2016,SC2034  # checks are eval strings
-# #1287: tools/hand-merge-pr and an approve-pr .ok file
-# on an older head. REAL guard, protected-path checker and git; fake
-# gh. The PR touches a protected path and has an approve-pr file for head H (carried by tools/carry-pr-ok).
-# A head that only merged main into H: merged. An extra commit: refused.
+# #1287: tools/hand-merge-pr with an approve-pr .ok file for an older
+# head. REAL guard, protected-path checker, carry-pr-ok and git; fake gh.
+# The PR touches a protected path and the .ok is for head H.
+# A head that only merged main into H: merged (the OK carries over).
+# An extra commit on top: refused.
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)

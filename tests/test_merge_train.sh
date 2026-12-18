@@ -3,8 +3,9 @@
 # Tests for the serial merge train in tools/route-merge-green-prs
 # (#1287, decision 0114): three green PRs that all lack the newest main.
 # Only the lowest-numbered one is updated per tick; the others wait
-# (main's refresh slot, #1357: "waits for the refresh slot") until it has merged. Fake gh, board,
-# secretary, route-prs and self-merge-pr (always says "merge").
+# ("waits for the refresh slot", main's slot from #1357) until it has
+# merged. Fake gh, board, secretary, route-prs and self-merge-pr
+# (always says "merge").
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
