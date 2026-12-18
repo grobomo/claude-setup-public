@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""run-live-desk: the live issue desk (plan wiki/plans/live-issue-desk.md).
+
+Phase 2: `run-live-desk --once` asks `tools/watching` which card the
+user has open, reads that card's new comments from GitHub, keeps only
+the user's (author_association OWNER, not a bot) and prints each one:
+  #N comment ID: TEXT (newlines flattened)
+No Claude yet. No watched card -> no API call.
+
+Env (all optional): WATCHING_CMD (default tools/watching next to this
+file), GH (default gh), REPO (or REPO= in board.env), STATE_DIR (holds
+live-desk-seen.json: last seen comment id per card). The first time a
+card is seen its old comments are marked seen, not printed.
+"""
+import json, os, subprocess, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+GH = os.environ.get("GH", "gh")
+
+
+def die(msg, code=1):
+    print("run-live-desk: " + msg, file=sys.stderr)
+    sys.exit(code)
+
+
+def repo():
+    r = os.environ.get("REPO")
+    if not r:
+        try:
+            p = os.path.expanduser("~/.config/claude-setup/board.env")
+            for line in open(p, encoding="utf-8"):
+                if line.startswith("REPO="):
+                    r = line.split("=", 1)[1].strip().strip('"')
+        except OSError:
+            pass
+    if not r or "/" not in r:
+        die("set REPO=OWNER/REPO (env or board.env)", 2)
+    return r
+
+
+def watched():
+    """First card number printed by tools/watching ("N" or "#N" per line)."""
+    cmd = os.environ.get("WATCHING_CMD") or os.path.join(HERE, "watching")
+    try:
+        r = subprocess.run([cmd], capture_output=True, text=True)
+    except OSError:
+        return None  # command missing: nobody is watched, no API call
+    if r.returncode != 0:
+        return None
+    for tok in r.stdout.split():
+        tok = tok.lstrip("#")
+        if tok.isdigit():
+            return int(tok)
+    return None
+
+
+def seen_path():
+    d = os.environ.get("STATE_DIR") or os.path.expanduser("~/.local/state/claude-setup")
+    os.makedirs(d, exist_ok=True)
+    return os.path.join(d, "live-desk-seen.json")
+
+
+def load_seen(p):
+    try:
+        return json.load(open(p, encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def save_seen(p, d):
+    tmp = p + ".tmp%d" % os.getpid()
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(d, fh)
+    os.replace(tmp, p)  # atomic
+
+
+def is_user(c):
+    return (c.get("author_association") == "OWNER"
+            and (c.get("user") or {}).get("type") != "Bot")
+
+
+def once():
+    n = watched()
+    if n is None:
+        return 0
+    r = subprocess.run([GH, "api", "--paginate",
+                        f"repos/{repo()}/issues/{n}/comments?per_page=100"],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        die(f"gh api failed: {r.stderr.strip()[:200]}")
+    try:
+        comments = json.loads(r.stdout or "[]")
+    except ValueError:
+        die("gh api returned bad JSON")
+    p = seen_path()
+    seen = load_seen(p)
+    key = str(n)
+    top = max([c["id"] for c in comments] + [0])
+    if key not in seen:  # first sight: old comments are not new
+        seen[key] = top
+        save_seen(p, seen)
+        return 0
+    last = seen[key]
+    for c in sorted(comments, key=lambda c: c["id"]):
+        if c["id"] > last and is_user(c):
+            text = " ".join((c.get("body") or "").split())
+            print(f"#{n} comment {c['id']}: {text}")
+    seen[key] = max(last, top)
+    save_seen(p, seen)
+    return 0
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] != ["--once"]:
+        die("usage: run-live-desk --once", 2)
+    sys.exit(once())
