@@ -284,6 +284,29 @@ def die(msg, rc=2):
     sys.exit(rc)
 
 
+def single_at_start(n, labels):
+    """#1243 (plan label-processes item 5): "" or why card n must wait.
+    Only a Single process card pays for the board read; a fresh read
+    (no shared copy) so a second idle worker sees the first card in Now.
+    A failed read waits too (exit 4, the router tries again)."""
+    p = worker_card.process_for(labels)
+    if not p or not p["single"]:
+        return ""
+    cmd = shlex.split(os.environ.get("ROUTE_START_BOARD_CMD")
+                      or os.path.join(HERE, "board")) + ["cards-json"]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=90,
+                           env=dict(os.environ, BOARD_CARDS_TTL="0"))
+        cards = json.loads(r.stdout) if r.returncode == 0 else None
+        now = [lb for x in cards if x.get("status") == "Now" and x.get("state") == "OPEN"
+               and str(x.get("number")) != str(n) for lb in x.get("labels", [])]
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, AttributeError):
+        cards = None
+    if not isinstance(cards, list):
+        return "board read failed (Single check)"
+    return worker_card.single_held(labels, now)
+
+
 def gh(*a):
     r = subprocess.run(shlex.split(os.environ.get("GH") or "gh") + list(a),
                        capture_output=True, text=True, timeout=60)
@@ -791,6 +814,10 @@ def main(a):
     why = worker_card.not_for([x.get("name") for x in issue.get("labels", [])], worker)
     if why:  # #1210: same rule as the router offer
         die(f"#{n} not for {worker}: {why}")
+    if not fix:  # #1243: Single re-checked from a fresh board read (race)
+        why = single_at_start(n, [x.get("name") for x in issue.get("labels", [])])
+        if why:
+            die(f"waiting: #{n} {why}", 4)
     owner = os.environ.get("ROUTE_OWNER") or gh("api", "user", "--jq", ".login").strip()
     plan = plan_of(issue.get("comments", []), owner)  # help, not a gate (0050)
     why = worker_card.refusal(issue, owner)
