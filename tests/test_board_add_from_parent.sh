@@ -26,7 +26,11 @@ open(os.environ["CALLS"], "a").write(" ".join(a) + "\n")
 if a[:2] == ["issue", "create"]:
     print("https://example.invalid/O/R/issues/99")
 elif a[:2] == ["issue", "view"]:
-    print("worker-ok\nby-claude" if a[2] == "50" else "by-claude")
+    print("worker-ok\nby-claude" if a[2] in ("50", "52", "53") else "by-claude")
+elif a[:2] == ["pr", "list"]:
+    print(json.dumps([{"number": 7, "title": "#50 Rework thing"},
+                      {"number": 8, "title": "#501 other"},
+                      {"number": 9, "title": "x (part of #52)"}]))
 elif a[:2] == ["project", "item-add"]:
     print(json.dumps({"id": "I99"}))
 elif a[:2] == ["api", "graphql"]:
@@ -42,9 +46,9 @@ STUB
 chmod +x "$T/gh"
 
 : > "$CALLS"
-out=$($B add Queued "Child work (from #50)" 2>&1)
-check "1 child of a worker-ok parent: label removed from #50" 'grep -q "^issue edit 50 .*--remove-label worker-ok" "$CALLS"'
-check "2 child add prints the removal line" 'echo "$out" | grep -qxF "parent #50: worker-ok removed (sub-card owns the work)"'
+out=$($B add Queued "Child work (from #53)" 2>&1)
+check "1 child of a worker-ok parent: label removed from #53" 'grep -q "^issue edit 53 .*--remove-label worker-ok" "$CALLS"'
+check "2 child add prints the removal line" 'echo "$out" | grep -qxF "parent #53: worker-ok removed (sub-card owns the work)"'
 
 : > "$CALLS"
 out=$($B add Queued "Child work (from #51)" 2>&1)
@@ -57,5 +61,18 @@ check "4 no (from #N): no issue view or edit" '! grep -q "^issue view" "$CALLS" 
 : > "$CALLS"
 out=$($B add Queued "Mentions (from #50) in the middle" 2>&1)
 check "5 (from #N) not at the end: ignored" '! grep -q "^issue edit" "$CALLS"'
+
+
+: > "$CALLS"
+out=$($B add Queued "Child work (from #50)" 2>&1)
+check "6 parent with open PR: kept, no edit" '! grep -q "^issue edit" "$CALLS" && echo "$out" | grep -qxF "parent #50 kept: open PR 7"'
+
+: > "$CALLS"
+out=$($B add Queued "Part (part of #52)" 2>&1)
+check "7 part of #52 with a (part of) PR: kept" '! grep -q "^issue edit" "$CALLS" && echo "$out" | grep -qF "parent #52 kept: open PR 9"'
+
+: > "$CALLS"
+out=$($B add Queued "Part (part of #53)" 2>&1)
+check "8 part of #53 no PR: removed" 'grep -q "^issue edit 53 .*--remove-label worker-ok" "$CALLS"'
 
 echo "$pass passed, $fail failed"; [ "$fail" = 0 ]
