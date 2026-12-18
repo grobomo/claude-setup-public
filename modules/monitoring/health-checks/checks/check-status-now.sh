@@ -18,8 +18,15 @@
 #  it stays in Now until the PR merges. Counted in the ok line.
 #  routes.db is opened read-only (ROUTE_DB, else the router's path);
 #  missing, locked or odd -> no exception, no crash.
+#  Grace (#763): a task line whose card was routed to a worker in the
+#  last 10 min (routes.db "started") is not "not in Now": the board move
+#  may not have landed yet. A Now card with an open PR whose title
+#  starts "#N " or says "(part of #N)" is not missing a line either, for
+#  manager cards too (no routes.db row needed); the PRs are read with
+#  gh pr list (STATUS_NOW_PRS replaces that command in tests; failure
+#  -> no exception).
 # Board unreadable (error, timeout) -> ok, output says skipped.
-# Test hooks: ROUTE_DB, STATUS_NOW_BOARD (board command), STATUS_NOW_TIME
+# Test hooks: ROUTE_DB, STATUS_NOW_PRS, STATUS_NOW_BOARD (board command), STATUS_NOW_TIME
 # (epoch s), STATE_DIR (status files), BOARD_CONFIG.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -59,6 +66,58 @@ col = {}
 for line in p.stdout.splitlines():
     m = re.match(r"#(\d+) \[([^]]*)\]", line)  # "(copy N min old)" never matches
     if m: col[m.group(1)] = m.group(2)
+def cfg_get(key):
+    if os.environ.get(key):
+        return os.environ[key]
+    cfg = os.environ.get("BOARD_CONFIG") or os.path.expanduser(
+        "~/.config/claude-setup/board.env")
+    try:
+        for line in open(cfg, encoding="utf-8"):
+            k, _, v = line.strip().partition("=")
+            if k.strip() == key:
+                return v.strip()
+    except OSError:
+        pass
+    return ""
+def open_pr_cards():  # #763: card numbers named by an open PR title
+    try:
+        cmd = os.environ.get("STATUS_NOW_PRS")
+        if cmd:
+            argv = [cmd]
+        else:
+            repo = (cfg_get("PR_REPO") or cfg_get("PUBLIC_REPO")
+                    or cfg_get("REPO"))
+            if not repo:
+                return set()
+            argv = ["gh", "pr", "list", "-R", repo, "--state", "open",
+                    "--limit", "100", "--json", "title", "-q", ".[].title"]
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=15,
+                           stdin=subprocess.DEVNULL)
+        if p.returncode:
+            return set()
+        out = set()
+        for t in p.stdout.splitlines():
+            m = re.match(r"#(\d+)(?!\d)", t)
+            if m: out.add(m.group(1))
+            out.update(re.findall(r"\(part of #(\d+)\)", t))
+        return out
+    except (OSError, subprocess.SubprocessError):
+        return set()
+def routed_recently():  # #763: cards routed in the last 10 min
+    p = os.environ.get("ROUTE_DB") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+        "claude-setup", "routes.db")
+    try:
+        if not os.path.exists(p):
+            return set()
+        c = sqlite3.connect("file:%s?mode=ro" % p, uri=True, timeout=2)
+        try:
+            rows = c.execute("SELECT card, started FROM routes").fetchall()
+        finally:
+            c.close()
+        return {str(r[0]) for r in rows if r[1] and now - float(r[1]) <= 600}
+    except (sqlite3.Error, OSError, ValueError, TypeError):
+        return set()
 def waiting_for_review():  # #1080: cards whose PR waits, per routes.db
     p = os.environ.get("ROUTE_DB") or os.path.join(
         os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
@@ -76,11 +135,15 @@ def waiting_for_review():  # #1080: cards whose PR waits, per routes.db
     except (sqlite3.Error, OSError, ValueError):
         return set()
 bad = []
+new = routed_recently() if any(col.get(n) not in ("Now", "Verify", "Done")
+                               for n in fresh) else set()
 for n, who in sorted(fresh.items(), key=lambda x: int(x[0])):
-    if col.get(n) not in ("Now", "Verify", "Done"):
+    if col.get(n) not in ("Now", "Verify", "Done") and n not in new:
         bad.append("#%s (task line of %s) not in Now" % (n, who))
 now_cards = sorted((n for n, s in col.items() if s == "Now"), key=int)
 review = waiting_for_review() if any(n not in recent for n in now_cards) else set()
+if any(n not in recent and n not in review for n in now_cards):
+    review = review | open_pr_cards()
 waiting = 0
 for n in now_cards:
     if n not in recent and n in review:
