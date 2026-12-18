@@ -23,6 +23,7 @@ worker's status JSON, and a router heartbeat.
 | START FAILS  | worker free, cards fail start |
 | PR CAP       | worker at ROUTE_MAX_OPEN_PRS  |
 | STUCK PR     | review row past MAX_FIXES     |
+| HOST-BUSY    | router state host-busy > 10 min (ALARM_HOST_BUSY_MIN); names top 3 CPU users, no kill (#1403) |
 | HUNG         | running, status > 15 min old  |
 | CRASHED      | running, pid gone, no PR      |
 | LONG         | running > ROUTE_MAX_HOURS     |
