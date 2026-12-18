@@ -5,8 +5,9 @@ set -u
 D=$(cd "$(dirname "$0")/.." && pwd); W=${1:-$D/web}
 T=$(mktemp -d)
 cat > "$T/srv.py" <<'PY'
-import http.server, sys
+import http.server, os, sys
 hits = sys.argv[2]
+portfile = sys.argv[3]
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_GET(self):
@@ -20,13 +21,17 @@ class H(http.server.BaseHTTPRequestHandler):
         else:
             b, c = b"nope", 404
         self.send_response(c); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
-http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
+srv = http.server.HTTPServer(("127.0.0.1", 0), H)  # port 0: the OS picks a free port
+open(portfile + ".tmp", "w").write(str(srv.server_address[1]))
+os.rename(portfile + ".tmp", portfile)  # appears only once complete
+srv.serve_forever()
 PY
-P1=$((20000 + RANDOM % 20000)); P2=$((P1 + 1))
-python3 "$T/srv.py" $P1 "$T/hits1" & S1=$!
-python3 "$T/srv.py" $P2 "$T/hits2" & S2=$!
+python3 "$T/srv.py" 0 "$T/hits1" "$T/port1" & S1=$!
+python3 "$T/srv.py" 0 "$T/hits2" "$T/port2" & S2=$!
 trap 'kill $S1 $S2 2>/dev/null; rm -rf "$T"' EXIT INT TERM
-sleep 1
+for i in $(seq 50); do [ -s "$T/port1" ] && [ -s "$T/port2" ] && break; sleep 0.1; done
+if ! [ -s "$T/port1" ] || ! [ -s "$T/port2" ]; then echo "FAIL  stand-in servers did not start within 5 s"; exit 1; fi
+P1=$(cat "$T/port1"); P2=$(cat "$T/port2")
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
 export WEB_CACHE=$T/cache WEB_MIN_GAP=0
