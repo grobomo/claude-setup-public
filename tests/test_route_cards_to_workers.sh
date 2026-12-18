@@ -421,6 +421,29 @@ rm -rf "$T/state/STOP-ONE"
 . "$(dirname "$0")/lib/route-parts/part4.sh"
 # shellcheck source=/dev/null  # CI runs shellcheck without -x
 . "$(dirname "$0")/lib/route-parts/part5.sh"
+# #1243 (plan label-processes item 5): Single holds, First goes
+# ahead (2 h cap), DEPLOY_WORKER unchanged. Fake process files.
+PR_=$T/proc-root; mkdir -p "$PR_/wiki/processes"
+proc() { printf '# Process: %s\nVersion: 1\nUse when: x\nSingle: %s\nFirst: %s\n## Steps\n1. Do.\n## Helpers\n## Limits\n## Evidence\n## Done when\n- done\n' "$1" "$2" "$3" >"$PR_/wiki/processes/$1.md"; }
+proc deploy yes yes; proc qa no yes
+export PROCESS_ROOT=$PR_
+DL='"worker-ok","deploy"'
+reset; rm -f "$STATE_DIR/queued-seen.json"
+cards "$(card 5 Queued 3 "$W")" "$(card 8 Queued 3 "$DL")" "$(card 9 Now 3 "$DL")"; r
+chk "SF1 Single: deploy card held while one is in Now" '[[ $OUT == *"#8 held: process deploy is Single"* && $LOG == *"start claude2 5"* && $LOG != *"start claude2 8"* ]]'
+reset; rm -f "$STATE_DIR/queued-seen.json"
+cards "$(card 5 Queued 1 "$W")" "$(card 8 Queued 3 "$DL")"; r
+chk "SF2 First: deploy card offered before a fresh P1 card" '[[ $LOG == *"start claude2 8"* && $LOG != *"start claude2 5"* ]]'
+reset; echo '{"5": 1}' >"$STATE_DIR/queued-seen.json"
+cards "$(card 5 Queued 1 "$W")" "$(card 8 Queued 3 "$DL")"; r
+chk "SF3 2 h cap: an ordinary card waiting 2 h+ goes first" '[[ $LOG == *"start claude2 5"* && $LOG != *"start claude2 8"* ]]'
+reset; rm -f "$STATE_DIR/queued-seen.json"
+cards "$(card 8 Queued 3 "$DL")" "$(card 11 Queued 3 "$DL")"; ROUTE_WORKERS="claude2 claude3" r
+chk "SF4 race: two idle workers, one tick -> one deploy card" '[[ $LOG == *"start claude2 8"* && $LOG != *"start claude3 11"* && $OUT == *"#11 held"* ]]'
+reset; rm -f "$STATE_DIR/queued-seen.json"
+cards "$(card 5 Queued 1 "$W")" "$(card 8 Queued 3 "$DL")"; DEPLOY_WORKER=claude3 r
+chk "SF5 DEPLOY_WORKER set: other worker never gets deploy" '[[ $LOG == *"start claude2 5"* && $LOG != *"start claude2 8"* ]]'
+unset PROCESS_ROOT
 # #1114: the real default planner command (no stub) must run; CI
 # runs this file, so the check rides here (workers cannot edit CI).
 chk "PL9 default planner cmd runs (no ROUTE_PLANNER_CMD stub)" 'bash "$(dirname "$0")/test_route_planner_default_cmd.sh" >/dev/null 2>&1'
