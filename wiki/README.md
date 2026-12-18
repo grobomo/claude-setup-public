@@ -144,6 +144,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0108 Workers never wait on manager review](decisions/0108-workers-never-wait-on-review.md)
 - [0109 Provider console access for assisted setup](decisions/0109-provider-console-access.md)
 - [0110 Every P0 stops all workers](decisions/0110-every-p0-stops-all-workers.md)
+- [0111 TOTP code at the gsu terminal, no push yet](decisions/0111-totp-code-at-gsu-terminal.md)
 - [0020 sudo window: sudo itself enforces the end time](decisions/0020-sudo-window-notafter-expiry.md) (old name; now "gsu run", see 0030)
 - [0021 gitleaks in CI for secret patterns (proposed)](decisions/0021-gitleaks-in-ci.md)
 - [0022 Secretary replaces per-issue workers](decisions/0022-secretary-replaces-issue-workers.md) -- supersedes 0001
