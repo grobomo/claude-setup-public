@@ -36,16 +36,12 @@ STUB
 chmod +x "$T/cl"; export CL_CMD=$T/cl
 nstarts() { wc -l < "$STATE_DIR/claude-work.starts" 2>/dev/null | tr -d ' ' || echo 0; }
 stubpid() { tm list-panes -t work -F '#{pane_pid}' 2>/dev/null | head -n 1; }
-# held: the stub has the lock (it starts a moment after STARTED; under load a
-# second watchdog tick right away would see a free lock and start again, #1383).
-held() { ! ( exec 8>"$CLAUDE_LOCK"; flock -n 8 ); }
 alive() { [ "$(tm display -p -t work '#{pane_dead}' 2>/dev/null)" = 0 ]; }  # pane runs a program
 sid() { tm display -p -t work '#{session_id}' 2>/dev/null; }
 
 out=$(sh "$S"); rc=$?
 check "1 lock free: starts session 'work'" '[ $rc -eq 0 ] && [[ "$out" == STARTED* ]] && tm has-session -t work'
 check "2 fresh session (no --continue) with the start prompt" 'waitfor "[ -s \$T/args ]"; ! grep -qx -- "--continue" $T/args && grep -q "Read the SESSION FACTS" $T/args'
-waitfor held
 out=$(sh "$S")
 check "3 Claude running (lock held): nothing to do" '[[ "$out" == *"nothing to do"* ]] && [ "$(nstarts)" = 1 ]'
 SID1=$(sid)
@@ -61,7 +57,7 @@ else
 fi
 kill "$(stubpid)"; waitfor '! alive'
 check "3b Claude exited: session stays (dead pane), viewer stays" 'tm has-session -t work && ! alive && { [ -z "$VIEW" ] || [ "$(tm list-clients -t work | wc -l)" = 1 ]; }'
-out=$(sh "$S"); waitfor held
+out=$(sh "$S")
 check "4 Claude died: watchdog starts it again" '[[ "$out" == *STARTED* ]] && [ "$(nstarts)" = 2 ] && alive'
 check "4b same tmux session reused, viewer still attached" '[ "$(sid)" = "$SID1" ] && { [ -z "$VIEW" ] || [ "$(tm list-clients -t work | wc -l)" = 1 ]; }'
 [ -n "$VIEW" ] && { tm detach-client -s work 2>/dev/null; kill $VIEW 2>/dev/null; }
@@ -159,7 +155,7 @@ reset_tm; rm -f "$STATE_DIR/claude-work.starts" "$STATE_DIR/ALERT-claude-work"
 mkdir -p "$T/bin"; ln -sf "$HERE/start-work" "$T/bin/start-work"
 out=$("$T/bin/start-work" </dev/null)
 check "H1 start-work (via symlink): starts 'work' by hand, tagged hand" '[[ "$out" == "STARTED by hand"* ]] && alive && tail -n 1 $STATE_DIR/claude-work.starts | grep -q " hand$"'
-waitfor held; P1=$(stubpid); n1=$(nstarts)
+P1=$(stubpid); n1=$(nstarts)
 out=$(sh "$S")
 check "H2 watchdog tick after hand start: running, no second session" '[[ "$out" == *"nothing to do"* ]] && [ "$(nstarts)" = $n1 ] && [ "$(tm list-sessions | wc -l)" = 1 ] && [ "$(pgrep -fc "$T/cl")" = 1 ] && [ "$(stubpid)" = $P1 ]'
 kill "$P1"; i=0; while [ $i -lt 25 ] && alive; do sleep 0.2; i=$((i+1)); done
