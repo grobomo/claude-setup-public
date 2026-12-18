@@ -121,6 +121,47 @@ def when(ts):
         raise Deny(f"unreadable time {ts!r} on a review or comment")
 
 
+def patch_id(base_ref, commit, cwd):
+    """patch-id of the PR's own change on `commit` (diff from its
+    merge-base with main); None on any git error."""
+    try:
+        mb = subprocess.run(["git", "merge-base", commit, base_ref],
+                            capture_output=True, text=True, cwd=cwd,
+                            timeout=remaining())
+        if mb.returncode or not mb.stdout.strip():
+            return None
+        d = subprocess.run(["git", "diff", mb.stdout.strip(), commit],
+                           capture_output=True, text=True, cwd=cwd,
+                           timeout=remaining())
+        if d.returncode or not d.stdout:
+            return None
+        p = subprocess.run(["git", "patch-id", "--stable"], input=d.stdout,
+                           capture_output=True, text=True, cwd=cwd,
+                           timeout=remaining())
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    out = p.stdout.split()
+    return out[0] if p.returncode == 0 and out else None
+
+
+def carries(old, head, cwd):
+    """#1334: True if the PR's change on `old` equals the one on `head`
+    (same git patch-id against current main). Fail closed: any git
+    error, missing commit or different id is False."""
+    if not re.fullmatch(r"[0-9a-f]{40}", old or ""):
+        return False
+    try:
+        f = subprocess.run(["git", "fetch", "-q", "origin", "main", old, head],
+                           capture_output=True, text=True, cwd=cwd,
+                           timeout=remaining())
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    if f.returncode:
+        return False
+    a = patch_id("origin/main", old, cwd)
+    return a is not None and a == patch_id("origin/main", head, cwd)
+
+
 def check(sel, repo, cwd):
     """Raise Deny(reason) if a merge of this PR is not allowed.
     Returns (number, protected): protected is True when the PR touches
@@ -157,9 +198,21 @@ def check(sel, repo, cwd):
         raise Deny(f"check-protected-paths failed (rc {r.returncode})")
     hits = [x.split(": ", 1)[-1] for x in r.stdout.splitlines()]
     reviews = gh(["api", "--paginate", "--slurp", f"{api}/reviews"], cwd)
-    oks = [when(rv.get("submitted_at")) for p in reviews or [] for rv in p
-           if rv.get("commit_id") == head and
-           (rv.get("body") or "").lstrip().startswith(OK_PREFIX)]
+    ok_reviews = [(when(rv.get("submitted_at")), rv.get("commit_id") or "")
+                  for p in reviews or [] for rv in p
+                  if (rv.get("body") or "").lstrip().startswith(OK_PREFIX)]
+    exact = [t for t, c in ok_reviews if c == head]
+    carried = None
+    if not exact:
+        # #1334: an OK on an older commit counts when the PR's own
+        # change is the same (only main under it moved).
+        for t, c in sorted(ok_reviews, reverse=True):
+            if c != head and carries(c, head, cwd or ROOT):
+                carried = t
+                print(f"OK carried from {c[:7]} (same patch-id)",
+                      file=sys.stderr)
+                break
+    oks = exact or ([carried] if carried else [])
     if oks:
         ok_at = max(oks)
         # A send-back after the OK cancels it (#709, PR 489).
