@@ -1,0 +1,15 @@
+# Monitoring role (#1254, plan vps-builder phase 2): installs the
+# heartbeat sender of modules/monitoring/heartbeat (first-party code,
+# no new software) as a SYSTEM timer that runs as an existing user.
+# Skipped unless all three are set (private inventory):
+#   vps_heartbeat_repo   OWNER/REPO of the public fork (issues there)
+#   vps_heartbeat_issue  number of THIS server's own heartbeat issue
+#                        (never share one issue between servers: they
+#                        would overwrite each other)
+#   vps_heartbeat_user   existing account the timer runs as; it must
+#                        have run `gh auth login` (the role never
+#                        handles a credential)
+vps_heartbeat_repo: ""
+vps_heartbeat_issue: ""
+vps_heartbeat_user: ""
+vps_heartbeat_gh: /usr/bin/gh

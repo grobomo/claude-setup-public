@@ -1,0 +1,7 @@
+# Skipped unless repo, issue and user are all set.
+- name: Monitoring (needs repo, issue number and user)
+  ansible.builtin.include_tasks: heartbeat.yml
+  when:
+    - vps_heartbeat_repo | length > 0
+    - vps_heartbeat_issue | string | length > 0
+    - vps_heartbeat_user | length > 0
