@@ -80,9 +80,11 @@ deploy target, so its key and CA signing are split.
 3. Next: add this server to the fleet inventory secret;
    deploy VPS2 as receiver with this server in its
    `permitted_clients` (user approves).
-4. Next: install cert + rsyslog TLS forwarding here. Needs
-   the sender role to accept a pre-signed cert (skip the
-   signing in vps_log_cert); not built yet.
+4. Install cert + rsyslog TLS forwarding here: the sender role
+   takes a pre-signed cert (built: #1112) and
+   `install-log-sender-local.sh [--check] NAME KEY CERT SERVER
+   SERVER_NAME` runs `log-sender-local.yml` on this host (built:
+   #68 phase 4). Run it as a gsu run, `--check` first.
 5. Test: a marked log line appears on VPS2.
 Public repo: the cert, host name and request are public in
 the run log. Use a name you accept to publish.
@@ -92,5 +94,6 @@ the run log. Use a name you accept to publish.
 1. Roles `vps_log_receiver` and `vps_log_sender`, the container end-to-end test and its refusal checks (built: #68).
 2. `make-log-request.sh` and `sign-log-cert.sh` with the sign-log-cert workflow and tests (built: #68).
 3. The sender role accepts a pre-signed cert: a role variable (cert path already on the host) skips the signing in `vps_log_cert`. Tests in `modules/vps-builder/tests/` for both paths (signing as before, pre-signed used as given, key and cert mismatch refused). Mutant: ignore the variable (built: #1112).
+4. `install-log-sender-local.sh` and `log-sender-local.yml`: install the key, the pre-signed cert and the sender role on this host (local ansible, no ssh), with input checks and tests (built: #68).
 
 Not in the list (need gsu, a deploy tap or the user): running the request script here, the "fleet" approval for the signing run, the VPS2 receiver deploy, installing the cert and rsyslog on this server, and the marker test.

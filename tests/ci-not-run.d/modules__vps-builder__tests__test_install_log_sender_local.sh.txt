@@ -1,0 +1,1 @@
+Run by run-local-tests (tools/local-tests.d/install-log-sender-local-68.conf); workflow files cannot be edited by workers
