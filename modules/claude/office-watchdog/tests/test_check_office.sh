@@ -321,6 +321,18 @@ chk "same message twice -> one key" '[ "$(grep -c "deploy:$DM" <<<"$OUT")" = 1 ]
 chk "deploy line 25 h old -> ignored" '! has "old one"'
 esetup; run
 chk "no deploy-alarm.txt -> no problem" 'has "0 problem(s)"'
+# #1472: a clean deploy-main run clears older alarm lines
+AL="fetch failed"
+esetup; dl $((NOW-3600)) "$AL"; echo $((NOW-1800)) >"$STATE_DIR/deploy-ok-stamp"; run
+chk "alarm, then newer ok stamp -> no key" '! has "deploy:$AL"'
+esetup; dl $((NOW-1800)) "$AL"; echo $((NOW-3600)) >"$STATE_DIR/deploy-ok-stamp"; run
+chk "ok stamp, then newer alarm -> key" 'has "deploy:$AL"'
+esetup; dl $((NOW-3600)) "$AL"; touch -d "@$((NOW-7200))" "$STATE_DIR/deploy-last-commit.txt"; run
+chk "no stamp, older last-commit mtime -> key" 'has "deploy:$AL"'
+esetup; dl $((NOW-3600)) "$AL"; touch -d "@$((NOW-1800))" "$STATE_DIR/deploy-last-commit.txt"; run
+chk "no stamp, newer last-commit mtime -> no key" '! has "deploy:$AL"'
+esetup; dl $((NOW-3600)) "$AL"; echo junk >"$STATE_DIR/deploy-ok-stamp"; touch -d "@$((NOW-1800))" "$STATE_DIR/deploy-last-commit.txt"; run
+chk "bad stamp -> falls back to last-commit mtime" '! has "deploy:$AL"'
 presets() { printf '{"streaks": {"%s": {"n": %s, "first": 1}}}' "$1" "$2" >"$STATE_DIR/watchdog-state.json"; }
 uitems() { grep -c '^add-local|alert|watchdog urgent: ' "$T/sec.log"; }
 export WATCHDOG_ESCALATE=1

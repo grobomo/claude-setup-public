@@ -51,6 +51,15 @@ chk "nothing new: rc 0, silent, no reload" '[ $RC = 0 ] && [ -z "$OUT" ] && ! gr
 mk; echo 'echo hi' >"$W/dev/a.sh"; push two; run
 chk "new commit: fast-forwarded" '[ $RC = 0 ] && [ "$(head_of)" = "$(G rev-parse HEAD)" ]'
 chk "new commit: no alarm" '! grep -q ALARM $W/log'
+# #1472: ok stamp only after a run past the fetch with no alarm
+mk; run
+chk "nothing new: ok stamp written, numeric" 'grep -qE "^[0-9]+$" $W/state/deploy-ok-stamp'
+mk; echo y >"$W/dev/c.txt"; push three; run
+chk "good deploy: ok stamp written" '[ -s $W/state/deploy-ok-stamp ] && ! ls $W/state | grep -q "deploy-ok-stamp\."'
+mk; echo 'if then' >"$W/dev/a.sh"; push bad; run
+chk "alarm run: no ok stamp" '[ ! -e $W/state/deploy-ok-stamp ]'
+mk; REMOTE=nowhere run
+chk "fetch failed: no ok stamp" '[ ! -e $W/state/deploy-ok-stamp ] && grep -q "fetch failed" $W/state/deploy-alarm.txt'
 mk; echo 'if then' >"$W/dev/a.sh"; push bad; before=$(head_of); run
 chk "syntax error: rc 1, rolled back" '[ $RC = 1 ] && [ "$(head_of)" = "$before" ]'
 chk "syntax error: alarm raised and filed" 'grep -q "ALARM.*syntax error in a.sh" $W/log && grep -q syntax $W/state/deploy-alarm.txt'

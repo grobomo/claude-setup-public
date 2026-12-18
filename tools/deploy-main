@@ -67,6 +67,7 @@ ALARM_FILE=$STATE_DIR/deploy-alarm.txt
 LOG=$STATE_DIR/deploy-main.log
 REJECTED=$STATE_DIR/deploy-rejected.txt
 LAST=$STATE_DIR/deploy-last-commit.txt
+OK_STAMP=$STATE_DIR/deploy-ok-stamp
 CARDED=$STATE_DIR/deploy-carded-sets.txt
 LOCKSKIPS=$STATE_DIR/deploy-lock-skips.txt
 STALE_LOCK_AGE=${STALE_LOCK_AGE:-600}
@@ -95,7 +96,23 @@ FLEET_RE='^modules/vps-builder/(roles/|site\.yml$|group_vars/|files/|ansible\.cf
 NOROOT_RE='(^|/)tests/|\.md$|^modules/vps-builder/(validate-approval-requests\.py|apply-approval-requests\.py|run-fleet-deploy\.sh|sign-log-cert\.sh|make-log-request\.sh)$|^modules/claude/gsu-run/(install-watch-gsu-runs\.sh|watch-gsu-runs\.py|install-sudo-audit-github-record\.sh|post-sudo-audits-to-github\.sh|retire-ran-sudo-plans\.sh|gsu-path|unit-installers\.list)$|^modules/system/maintenance/clean-own-tmp\.(sh|service|timer)$'
 mkdir -p "$STATE_DIR" || exit 1
 log() { echo "$(date '+%F %T') $*" >>"$LOG"; }
+# #1472: a run that got past the fetch and raised no alarm writes the
+# epoch to deploy-ok-stamp (atomic), so the watchdog drops older alarm
+# lines. Runs with nothing new count too. One EXIT trap does both this
+# and the #1249 temp dir cleanup.
+RERENDER_TMP=
+FETCHED=; ALARMED=
+on_exit() {
+  local rc=$?
+  rm -rf "${RERENDER_TMP:-}"
+  if [ "$rc" = 0 ] && [ -n "$FETCHED" ] && [ -z "$ALARMED" ]; then
+    date +%s >"$OK_STAMP.$$" 2>/dev/null && mv -f "$OK_STAMP.$$" "$OK_STAMP" 2>/dev/null
+  fi
+  return 0
+}
+trap on_exit EXIT
 alarm() {
+  ALARMED=1
   log "ALARM $*"; echo "$(date '+%F %T') deploy-main: $*" >>"$ALARM_FILE"
   [ -z "$ALARM_CMD" ] || "$ALARM_CMD" "deploy-main: $*"
   echo "deploy-main: ALARM $*" >&2
@@ -118,6 +135,7 @@ br=$(git symbolic-ref --short -q HEAD) || br="(detached HEAD)"
 TARGET=refs/deploy-main/target
 git fetch -q "$REMOTE" "+main:$TARGET" "+main:refs/remotes/$REMOTE/main" \
   || { alarm "fetch failed"; exit 1; }
+FETCHED=1
 old=$(git rev-parse HEAD); new=$(git rev-parse "$TARGET")
 # guard: only a commit that is on REMOTE main may go live
 git merge-base --is-ancestor "$new" "refs/remotes/$REMOTE/main" \
@@ -271,8 +289,6 @@ sync_units() {
 # #1249: the temp dir lives in a script-level var, so the one EXIT
 # trap still sees it after the function returned (a trap on a local
 # died with "rt: unbound variable" under set -u).
-RERENDER_TMP=
-trap 'rm -rf "${RERENDER_TMP:-}"' EXIT
 rerender_units() {
   local idir=modules/claude/gsu-run i f b hit=
   [ -f "$LIVE/$idir/unit-installers.list" ] || return 0
