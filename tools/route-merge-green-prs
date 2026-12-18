@@ -297,6 +297,7 @@ class Sweep:
         self.carry = env("CARRY_OK_CMD", os.path.join(HERE, "carry-pr-ok"))
         self.accept_cmd = env("ACCEPT_CMD", os.path.join(HERE, "accept-merged-decisions"))
         self.seen_path = os.path.join(state_dir(), "merge-sweep.json")
+        self.open_prs = {}
         try:
             with open(self.seen_path, encoding="utf-8") as f:
                 self.seen = json.load(f)
@@ -801,14 +802,46 @@ class Sweep:
         rc, _ = call(self.merge, "--dry-run", *args)
         if rc != 0:
             return False  # not mergeable anyway: the normal path says why
+        holder = self.slot_holder(n)
+        if holder:
+            log(f"{who}: behind main, waits for the refresh slot (held by PR {holder}, #1357)")
+            return True
         if self.dry:
-            log(f"{who}: all gates pass but main moved ({behind} commits), would update the branch")
+            log(f"{who}: all gates pass but main moved ({behind} commits), would update the branch"
+                " (takes the refresh slot)")
             return True
         rc, _ = call(self.gh, "pr", "update-branch", n, "-R", self.repo)
         log(f"{who}: main moved ({behind} commits) since its CI ran; "
             + ("branch updated, merging after the new CI (#1281)" if rc == 0
                else f"update-branch failed (rc {rc}), next tick"))
+        if rc == 0:
+            self.seen["refresh"] = {"pr": n, "head_before": head,
+                                    "head_after": "", "at": int(time.time())}
         return True
+
+    def slot_holder(self, n):
+        """#1357: the PR (str) holding the refresh slot, or "" if it is
+        free for PR n. Every update-branch restarts CI, and only one
+        behind PR can merge next (that merge makes the rest behind
+        again), so one refresh at a time; the oldest PR is visited
+        first, so it takes the slot. The slot frees when the holder is
+        merged or closed, its new CI finished (green or red), a worker
+        pushed over the refreshed head, or after SLOT_MAX_MIN (90)."""
+        s = self.seen.get("refresh")
+        if not isinstance(s, dict) or s.get("pr") in (None, n):
+            return ""
+        pr = self.open_prs.get(s["pr"])
+        age = time.time() - float(s.get("at") or 0)
+        if pr is None or age > 60 * float(env("SLOT_MAX_MIN", "90")):
+            return ""
+        head = pr.get("headRefOid") or ""
+        if head == s.get("head_before"):
+            return s["pr"]  # GitHub has not made the new head yet
+        if not s.get("head_after"):
+            s["head_after"] = head  # first look at the refreshed head
+        if head != s["head_after"] or not pending(pr):
+            return ""
+        return s["pr"]
 
     def manager_pr(self, pr, n, head):
         """#732: a manager branch. Silent unless a valid .ok exists."""
@@ -852,13 +885,14 @@ class Sweep:
         if not isinstance(prs, list):
             log(f"cannot list PRs in {self.repo} (gh rc {rc})")
             return 1
+        self.open_prs = {str(p.get("number")): p for p in prs}
         for pr in sorted(prs, key=lambda x: x.get("number", 0)):
             self.one(pr)
         open_now = {str(p.get("number")) for p in prs}
         if not self.dry:
             self.alert_blockers({p.get("number") for p in prs})
         self.seen = {k: v for k, v in self.seen.items()
-                     if k in open_now or k in ("blockers", "blockers_at")
+                     if k in open_now or k in ("blockers", "blockers_at", "refresh")
                      or (k.startswith("noroute:") and k[8:] in open_now)
                      or (k.startswith("ok:") and k[3:] in open_now)
                      or (k.startswith("refused:") and k[8:] in open_now)
