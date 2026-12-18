@@ -1,6 +1,6 @@
 # Plan: batch merge train -- one CI run for several approved PRs (#1342)
 
-Status: reviewed 2026-12-18 (fresh subagent); phase 0 filed as #1357. Phases 1-4 start only if phase 0's measurement says CI still cannot keep up. Supersedes the serial part of decision 0114 once phase 1 writes the new decision record.
+Status: phase 0 done (#1357). Phase 0b spike done 2026-12-18: decision 0119 (batch train accepted; ~3.6 merges/h vs ~40 waiting). Phases 1-3 filed as worker cards.
 
 ## Goal
 
