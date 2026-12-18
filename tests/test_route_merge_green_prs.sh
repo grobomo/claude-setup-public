@@ -221,6 +221,22 @@ reset; review needs-main-review
 echo "manager-ok #12 $HD" >"$T/rv/pr-12-${HD:0:12}.ok"; chmod 600 "$T/rv/pr-12-${HD:0:12}.ok"; go
 t "#606 needs-main-review + approve-pr file: merged" 'merged && grep -q "all gates passed, merged" <<<"$out" && ! grep -q "not merged" "$T/say.log" 2>/dev/null'
 
+# #1317: an older .ok of the PR -> the sweep asks carry-pr-ok first; the
+# carried file then lets needs-main-review merge. Fake carry: writes it.
+printf '#!/bin/sh\necho "$*" >>"%s/carry.log"\n[ "$CARRY_RC" = 0 ] && printf "manager-ok #12 %%s\\n" "$2" >"%s/rv/pr-12-$(echo "$2" | cut -c1-12).ok" && chmod 600 "%s/rv/pr-12-$(echo "$2" | cut -c1-12).ok" && echo "carry-pr-ok: PR 12: OK carried"\nexit "$CARRY_RC"\n' "$T" "$T" "$T" >"$T/bin/carry"
+chmod +x "$T/bin/carry"; export CARRY_OK_CMD=$T/bin/carry
+reset; rm -f "$T/carry.log"; review needs-main-review
+echo "manager-ok #12 $H2" >"$T/rv/pr-12-${H2:0:12}.ok"; chmod 600 "$T/rv/pr-12-${H2:0:12}.ok"
+CARRY_RC=0 go
+t "#1317 old .ok carried: carry asked, merged" 'grep -q "^12 $HD$" "$T/carry.log" && grep -q "OK carried" <<<"$out" && merged'
+reset; rm -f "$T/carry.log"; review needs-main-review
+echo "manager-ok #12 $H2" >"$T/rv/pr-12-${H2:0:12}.ok"; chmod 600 "$T/rv/pr-12-${H2:0:12}.ok"
+CARRY_RC=1 go
+t "#1317 no carry: not merged (old behaviour)" '[ -s "$T/carry.log" ] && ! merged'
+reset; rm -f "$T/carry.log" "$T/rv/"*.ok; review needs-main-review; CARRY_RC=0 go
+t "#1317 no older .ok: carry not run" '[ ! -e "$T/carry.log" ]'
+unset CARRY_OK_CMD
+
 reset; rm -f "$T/rv/"*; go
 t "no review yet: wait, no comment" '! merged && says 0 && grep -q "cannot decide yet" <<<"$out"'
 t "no review yet: reviewer not run" '[ ! -e "$T/review.ran" ]'
