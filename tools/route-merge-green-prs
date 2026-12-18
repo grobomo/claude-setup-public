@@ -77,6 +77,14 @@ board add failing -> log line + secretary alert, merge still counts.
 #765: after every merge, tools/accept-merged-decisions N -R REPO flips
 the decision records the PR added with "manager accepts on merge" to
 accepted (one commit on main each); a failure is a log line only.
+#1317: a manager .ok survives clean main-merges. Before each PR, if
+there is no pr-N-HEAD12.ok but an older pr-N-OLD12.ok, the sweep runs
+tools/carry-pr-ok N HEAD: it writes the new .ok only if every commit
+after OLD is a merge from origin/main and the PR's own diff (against
+its merge-base with main) has the same files and patch-id. Any own
+commit or conflict edit: no carry, approve again. The carried file
+counts everywhere a .ok does (merge gate, route-prs, alerts).
+
 #1183: where the gate says needs-main-review or protected path (exit 1)
 and where the auto-review is refused, one line {pr, head, why, ci, at}
 goes to STATE_DIR/review-agent/inbox.jsonl per (PR, head) for the
@@ -286,6 +294,7 @@ class Sweep:
         self.route_prs = env("ROUTE_PRS_CMD", os.path.join(HERE, "route-prs"))
         self.sec = env("SECRETARY", os.path.join(HERE, "secretary"))
         self.board = env("BOARD", os.path.join(HERE, "board"))
+        self.carry = env("CARRY_OK_CMD", os.path.join(HERE, "carry-pr-ok"))
         self.accept_cmd = env("ACCEPT_CMD", os.path.join(HERE, "accept-merged-decisions"))
         self.seen_path = os.path.join(state_dir(), "merge-sweep.json")
         self.open_prs = {}
@@ -679,8 +688,23 @@ class Sweep:
         rc, _ = call(f"env REPO={self.repo} {self.grade}", n)
         return rc == 0
 
+    def carry_ok(self, n, head):
+        """#1317: no .ok for this head but an older one of this PR:
+        tools/carry-pr-ok writes pr-N-HEAD12.ok if only clean
+        main-merges came after it. Its one line goes to the log."""
+        d = review_dir()
+        if (not head or os.path.exists(os.path.join(d, f"pr-{n}-{head[:12]}.ok"))
+                or not glob.glob(os.path.join(d, f"pr-{n}-*.ok"))):
+            return
+        rc, out = call(self.carry, *(["--check"] if self.dry else []), n, head)
+        for line in out.splitlines()[-3:]:
+            log(f"PR {n}: {line}")
+        if rc not in (0, 1):
+            log(f"PR {n}: carry-pr-ok failed (rc {rc}); old behaviour")
+
     def one(self, pr):
         n, head = str(pr["number"]), pr.get("headRefOid") or ""
+        self.carry_ok(n, head)
         branch = pr.get("headRefName") or ""
         m = re.fullmatch(BRANCH_RX, branch)
         if not m:
