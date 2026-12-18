@@ -92,6 +92,10 @@ Pending approval check (#1115): a card in "Pending approval" must have a pending
 
 `secretary.timer` (every 2 min) runs `run-secretary.sh`: collect, qa-close, relay, then L2 triage. Each step gets one retry after 5 s (`RETRY_SLEEP`). If a GitHub/network/lock blip (HTTP 5xx, i/o or TLS timeout, connection reset, `database is locked`, 60 s timeout) still fails, the run logs `skipped: REASON` and exits 0, but does not write `secretary-last-ok`, so the heartbeat still shows a long outage. Any other error exits 1 with one `secretary: FAILED STEP: REASON` line on stderr, so `journalctl --user -u secretary.service` shows why (#835). Test: `tests/test_run_secretary.sh` (B1-B6).
 
+## QA notes timer (#1378)
+
+`qa-notes.timer` (every 10 min) runs `tools/write-qa-notes --hourly` (#1076) in its own unit, `qa-notes.service` (TimeoutStartSec 600). The tool skips unless its last run is at least 55 min old, so notes go out about once an hour. It used to run inside the secretary, where a 10-min run kept `secretary.service` "activating" and held the 2-min relay. Log: `journalctl --user -u qa-notes.service`. Tests: `tests/test_install_units.sh` (2j, 9i), `tests/test_run_secretary.sh` (QN1).
+
 ## Approval queue timer (#683)
 
 `queue-ask.timer` (every 10 min) runs `run-queue-ask.sh`: `tools/approval-queue queue-ask` with REPO from `board.env`. It stages the gsu plan and keeps ONE ask on the "Approval queue" issue for the Pending approval cards. queue-ask compares the card-set hash with the newest ask on that issue: same set -> no new comment. One log line per run in `~/.local/state/claude-setup/queue-ask.log`. A failure queues one secretary `alert` (local item); the next alert comes only when the error text changes or after a good run (state: `queue-ask-failing`). Run it now by hand: `sh run-queue-ask.sh`. Test: `tests/test_approval_queue_ask.sh` (W1-W9).
