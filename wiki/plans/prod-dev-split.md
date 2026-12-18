@@ -6,18 +6,19 @@ Status: planned 2026-12-18. Part of #1293 (see [versioning and releases](version
 
 Dev value = what a second (dev) copy would use. Names are the env vars in `modules/comms-app/serve-comms-app.py`.
 
-| Setting | Shared/split | Dev value |
-|---|---|---|
-| PORT | split | other free port |
-| BIND | split | loopback only |
-| TLS_PORT | split | other free port |
-| STATE_DIR | split | own dir (db, logs) |
-| comms-app.env | split | own file |
-| comms-people.env | shared | same people |
-| claude-wake.env | split | own file |
-| COMMS_LIVE_DIR (browser) | split | own dir |
-| WIKI_HTML, WIKI_MD | shared | same wiki |
-| board, GitHub (GH, BOARD) | shared | same cards |
+```
+Setting         Kind   Dev value
+PORT            split  free port
+BIND            split  loopback
+TLS_PORT        split  free port
+STATE_DIR       split  own dir
+comms-app.env   split  own file
+claude-wake.env split  own file
+COMMS_LIVE_DIR  split  own dir
+comms-people    shared same
+WIKI_HTML/MD    shared same
+board, GitHub   shared same
+```
 
 TLS_PORT is not in serve-comms-app.py today; check the TLS front end when phase 3b sets it. Rows marked "shared" mean dev reads the real board, so dev must not write to it unless a test says so.
 
@@ -25,19 +26,23 @@ TLS_PORT is not in serve-comms-app.py today; check the TLS front end when phase 
 
 About 80 files in `modules/` and `tools/` name the live tree (`~/claude-setup`). Find them with:
 
-    grep -rlE 'claude-setup([^-]|$)' modules tools
+    grep -rlE "claude-setup(\W|$)" modules tools
 
 By group (check each file when its phase starts):
 
-| Group | Used by | Why |
-|---|---|---|
-| `*.service` units (all modules) | prod | systemd runs the live tree |
-| comms-app serve-comms-app.py | both | `SECRETARY`, `BOARD`, `WIKI_MD` default into the live tree; dev sets env |
-| install-*.sh | prod | write units for the live tree |
-| gsu-run, sudo audit | prod | root-owned, never dev |
-| continuous-work, role-agents | prod | workers and router run there |
-| backup, config-snapshot | prod | back up the live configs |
-| tests (`tests/` dirs) | both | use temp dirs; dev runs them |
+```
+Group              Used by
+*.service units    prod
+serve-comms-app    both (env)
+install-*.sh       prod
+gsu-run, audit     prod only
+continuous-work    prod
+role-agents        prod
+backup, snapshot   prod
+tests/ dirs        both (temp dirs)
+```
+
+Why: systemd units, installers, workers and backups act on the live tree, so they are prod. serve-comms-app defaults `SECRETARY`, `BOARD`, `WIKI_MD` into the live tree, so a dev copy sets them by env. Tests use temp dirs, so both can run them. gsu-run is root-owned and never dev.
 
 ## 3. PROD_URL
 
