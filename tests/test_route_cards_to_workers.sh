@@ -96,7 +96,7 @@ export ROUTE_SECRETARY_CMD=$T/bin/secretary
 cat >"$T/bin/unblock" <<'XEOF'
 #!/bin/bash
 echo "unblock $*" >>"$RT/unblock.log"
-cat "$RT/unblock-out" 2>/dev/null; exit 0
+cat "$RT/unblock-out" 2>/dev/null; exit "$(cat "$RT/unblock-rc" 2>/dev/null || echo 0)"
 XEOF
 chmod +x "$T/bin/unblock"; export ROUTE_UNBLOCK_CMD=$T/bin/unblock
 export RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc
@@ -106,6 +106,7 @@ export ROUTE_REVIEW_CMD=$T/bin/review ROUTE_SAVE_CMD=$T/bin/save
 export REVIEW_DIR=$T/rev ROUTE_ACT_CMD=$T/bin/act ROUTE_LIMITS=$T/limits.csv
 export ROUTE_MAX_5H=80  # default is off (#612); test the gate itself
 export ROUTE_EXAM_AUTO=off  # #756: only the EX tests sit exams
+export ROUTE_PROPOSE_ADD_WORKER=off  # #1355: no propose-add-worker spawn per run
 export ROUTE_P0_SPLIT=off  # #556: the split tests turn it on
 export ROUTE_P0_GRACE_S=0  # #555: no wait; the G tests set it
 export ROUTE_WORKERS=claude2 ROUTE_OUT=$T/out PATH=$T/bin:$PATH
@@ -447,5 +448,31 @@ unset PROCESS_ROOT
 # #1114: the real default planner command (no stub) must run; CI
 # runs this file, so the check rides here (workers cannot edit CI).
 chk "PL9 default planner cmd runs (no ROUTE_PLANNER_CMD stub)" 'bash "$(dirname "$0")/test_route_planner_default_cmd.sh" >/dev/null 2>&1'
+# #1355: ROUTE_PROPOSE_ADD_WORKER=off skips the propose-add-worker
+# spawn (the speed-up); unset it still runs. Observed via its state file.
+printf 'MemTotal: 64000000 kB\n' >"$T/mem"
+printf 'pass\n' >"$T/okbin"  # run as python by the tool; board runs it too
+printf '#!/bin/bash\nexit 0\n' >"$T/okboard"; chmod +x "$T/okboard"
+python3 -I -c 'import json,sys,time
+n=time.time()
+for i in range(144):
+    print(json.dumps({"kind":"admission-shadow","time":n-i*600,"held":"no-account"}))' >"$T/hist.jsonl"
+reset; rm -f "$STATE_DIR/add-worker-proposed"; cards "$(card 5 Queued 3 "$W")"
+(export ROUTE_HISTORY=$T/hist.jsonl MEMINFO=$T/mem SECRETARY=$T/okbin BOARD=$T/okboard; r)
+chk "PK1 knob off: no propose-add-worker run" '[ ! -e "$STATE_DIR/add-worker-proposed" ]'
+reset; cards "$(card 5 Queued 3 "$W")"
+(export ROUTE_HISTORY=$T/hist.jsonl MEMINFO=$T/mem SECRETARY=$T/okbin BOARD=$T/okboard ROUTE_PROPOSE_ADD_WORKER=on; r)
+chk "PK2 knob not off: propose-add-worker runs" '[ -e "$STATE_DIR/add-worker-proposed" ]'
+rm -f "$STATE_DIR/add-worker-proposed"
+# #1336: After: lines from unblock-cards keep a card out of this tick
+reset; cards "$(card 5 Queued 3 "$W")"; echo "#5: blocked (After: PR 44 not done)" >"$T/unblock-out"; r
+chk "AF1 '#N: blocked (After:...)' -> not routed" '[[ $LOG != *"start claude2 5"* ]] && [[ $OUT == *"#5 blocked"* ]]'
+reset; cards "$(card 5 Queued 3 "$W")"; echo "#5: held (After: lookup failed: x)" >"$T/unblock-out"; r
+chk "AF2 lookup error (held) -> not routed" '[[ $LOG != *"start claude2 5"* ]]'
+reset; cards "$(card 5 Queued 3 "$W")"; echo "after: held all (bodies unreadable: x)" >"$T/unblock-out"; echo 1 >"$T/unblock-rc"; r
+chk "AF3 held all + exit 1 -> still not routed" '[[ $LOG != *"start claude2 5"* ]]'
+rm -f "$T/unblock-rc"; reset; cards "$(card 5 Queued 3 "$W")"; : >"$T/unblock-out"; r
+chk "AF4 no After: line -> routed as before" '[[ $LOG == *"start claude2 5"* ]]'
+rm -f "$T/unblock-out"
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]

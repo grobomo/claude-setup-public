@@ -170,6 +170,12 @@ a plan in sudo-plans/ whose every gsu step exited 0 in one run newer
 than the plan moves to sudo-plans-done/, so the next "yes" does not
 run it again. Test: tests/test_retire_ran_sudo_plans.sh.
 
+check-sudo-plan-fresh.sh (#1323) runs before any "run gsu" ask
+(tools/approval-queue): exit 1 if the staged text (joined as gsu
+joins it) equals a past window's plan.md, which gsu would refuse
+("This plan already ran"). No root. Test:
+tests/test_check_sudo_plan_fresh.sh.
+
 Integrate (files are the interface; any tool can use them):
 - plan in:   ~/.local/state/claude-setup/sudo-plan.md
              (`$ sudo CMD ARGS` lines = the allowed list)
