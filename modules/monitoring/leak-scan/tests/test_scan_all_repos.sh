@@ -72,6 +72,10 @@ with tempfile.NamedTemporaryFile("w", suffix=".md") as f:
     f.flush()
     t("inventory table parsed",
       m.inventory_names(f.name) == {"a-b.c"})
+# #1322: the real table lists repos only (role-agents, ux-walker are modules, no topic)
+real = m.inventory_names()
+t("real inventory: no module rows", not {"role-agents", "ux-walker"} & real
+  and "claude-setup-public" in real)
 def boom(*a):
     raise RuntimeError("x")
 t("scan error -> 2", run(["O"], boom) == 2)
