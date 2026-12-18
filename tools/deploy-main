@@ -28,6 +28,9 @@
 #    lines; result on its card. Only warns, never rolls back.
 #  7e #1197: dry-run-reminder book LAST NEW: a PR body's "Dry run until:"
 #    date is booked; a daily timer files "Dry run over" on that date.
+#  7f #1216: run-after-deploy LAST NEW: each merged PR's "After deploy:"
+#    lines (snapshot kept in STATE_DIR; only bash tests/... or listed
+#    scripts); result on its card. Only warns, never rolls back.
 #  8 any failure: git reset --hard to the old commit, put the old
 #    units back, restart those services again, alarm
 # Alarm = a line in ALARM_FILE (read by the manager's tools) plus
@@ -398,6 +401,11 @@ fi
 DRR=${DRY_RUN_CMD:-$LIVE/tools/dry-run-reminder}
 if [ -x "$DRR" ]; then
   "$DRR" book "$last" "$new" >>"$LOG" 2>&1 || log "WARN dry-run booking failed"
+fi
+# ---- 7f "After deploy:" lines from the PR bodies (#1216); warn only ----
+ADP=${AFTER_DEPLOY_CMD:-$LIVE/tools/run-after-deploy}
+if [ -x "$ADP" ]; then
+  STATE_DIR=$STATE_DIR "$ADP" "$last" "$new" >>"$LOG" 2>&1 || log "WARN after-deploy failed"
 fi
 echo "$new" >"$LAST"
 log "deployed $last -> $new"

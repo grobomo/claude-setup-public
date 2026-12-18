@@ -1,0 +1,4 @@
+# Scripts a PR's "After deploy:" line may run (#1216), one tracked path
+# per line, run as the claude user with plain-word arguments. Besides
+# these only "bash tests/X.sh" runs. Protected: the manager reviews
+# every line. Root-owned steps are gsu plans, never listed here.

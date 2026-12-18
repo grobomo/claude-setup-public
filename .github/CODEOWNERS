@@ -46,6 +46,8 @@
 /tools/worker-alarm                                   @REPO-OWNER
 /modules/agent-firewall/                              @REPO-OWNER
 /tools/board                                          @REPO-OWNER
+/tools/run-after-deploy                               @REPO-OWNER
+/tools/after-deploy-allowlist.txt                     @REPO-OWNER
 
 # CI, branch rules, this list and its checker
 /.github/                                             @REPO-OWNER
