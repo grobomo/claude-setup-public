@@ -82,11 +82,11 @@ def notify(a, rid, text):
     file (no shell), message on stdin. Channel-agnostic: ntfy is
     `curl -s --data-binary @- URL`. The file must be root-owned and not
     group/other-writable, else it is skipped (it runs as root).
-    A missing file means no push. Never fails the request."""
+    A missing or unreadable file means no push. Never fails the request."""
     p = a.notify_file
     try:
         st = os.stat(p)
-    except FileNotFoundError:
+    except OSError:  # missing, or a root-only dir (#1241): no push
         return
     if st.st_mode & 0o022 or (not a.no_owner_check and st.st_uid != 0):
         print("approve: notify file unsafe, skipped", file=sys.stderr)

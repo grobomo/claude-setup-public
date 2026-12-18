@@ -2,7 +2,7 @@
 
 Proves the phone owner said yes to one exact change. A code from an Authenticator app is checked by root-owned tools, so Claude (a normal user) cannot forge it. Plan and reasons: `wiki/plans/totp-approval.md`.
 
-Status: built and tested, NOT installed. Installing adds a root secret and needs the user's yes (sudo plan in the wiki plan, part 2).
+Status: built, tested, installed (part 2); gsu calls it with `gsu-totp` (#1241).
 
 ## Parts
 - `totp-verify.py`: RFC 6238 check (6 digits, 30 s, window +-1). A code works once. 5 wrong = 15 min lock. `new-secret` makes a secret.
@@ -32,4 +32,16 @@ $A check --id t1 --text "test"
 - A record lasts 10 min and works once with `--consume`.
 - Server clock must be right (chrony).
 - Push: put a command in `/etc/claude-approve/notify` (root-owned); the message arrives on stdin. Nothing is set, so no push is sent.
-- Not wired yet: sudo-window and security-guard do not call `check` (protected path; the user reviews).
+- gsu calls it through `$ gsu-totp TEXT` (#1241). security-guard does not call `check` yet.
+
+## What the code prompt means
+In a gsu plan, a line `$ gsu-totp TEXT` stops the run at a prompt on the root terminal: "Code for the request above:". The box above it shows the step number and TEXT. Type the 6-digit code from the Authenticator app (nothing shows as you type) and press Enter.
+- Typing the code says yes to exactly that TEXT in exactly this run. It cannot be reused for another run or step.
+- Wrong code, no code (Enter or Ctrl-D), or 5 wrong codes (15 min lock): the run stops before the next step, nothing after it runs, and the audit says "TOTP refused".
+- "TOTP not installed": `/etc/claude-approve/secret` or the tools are missing. gsu refuses (fails closed); the part 2 install must run first.
+- A code works once. If a step failed and you retry, wait for the next 30-second code.
+- If you did not expect the prompt, type nothing: press Ctrl-C and tell Claude. Never type the code into chat or a GitHub comment.
+
+Which plans need it: the plan checker (`totp_unguarded` in `claude-sudo-window.sh`, patterns in `TOTP_TRIGGERS`, one place) refuses a plan at `gsu` time when a step line mentions sudoers, the TOTP secret, authorized_keys, secrets files, or publishing (git push, gh pr merge, npm publish, ...) and no `gsu-totp` line comes before it (a `$ sudo` line only needs one anywhere, since it runs last). Limit: a script pinned with `gsu-file` is not read, so the plan author must still add the line.
+
+First live run (pairing test): a plan with only `$ gsu-totp pairing test`.

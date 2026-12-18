@@ -18,6 +18,10 @@ How a window works:
                               questions; you type the answers
                               (only output is saved, v11, #107)
        $ gsu-pause TEXT       show TEXT, wait for Enter ("copy it now")
+       $ gsu-totp TEXT        you type a code from your phone
+                              app; wrong or none stops the run
+                              (#1241, see "What the code prompt
+                              means" in modules/security/totp)
    In order; the first failure stops the rest and no window opens. A
    plan with only gsu-run lines opens no window at all. Reboots: use
    `shutdown -r +1` so the audit finishes first. The plan is read as
