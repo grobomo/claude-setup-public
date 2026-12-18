@@ -1,5 +1,5 @@
 #!/bin/bash
-# shellcheck disable=SC2016  # checks are eval strings
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
 # Tests for tools/ok-carry (#1287, decision 0114) on REAL git repos
 # (a bare "origin" plus a clone) with a fake gh. A manager OK of head
 # H carries to H2 only when H2 merged main into H and the PR's patch

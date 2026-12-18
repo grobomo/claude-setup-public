@@ -1,5 +1,5 @@
 #!/bin/bash
-# shellcheck disable=SC2016  # checks are eval strings
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
 # Tests for the serial merge train in tools/route-merge-green-prs
 # (#1287, decision 0114): three green PRs that all lack the newest main.
 # Only the lowest-numbered one is updated per tick; the others wait
