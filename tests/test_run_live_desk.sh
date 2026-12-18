@@ -43,5 +43,14 @@ check "listed once only" '[ -z "$out" ]'
 echo "[$(c 5 OWNER User 'a\nb')]" > "$T/comments.json"
 run
 check "newline flattened" '[ "$out" = "#7 comment 5: a b" ]'
+echo "[$(c 6 OWNER User '[claude] hi'),$(c 7 OWNER User real)]" > "$T/comments.json"
+run
+check "[claude] reply from OWNER not listed" '[ "$out" = "#7 comment 7: real" ]'
+
+echo "[[$(c 8 OWNER User p1)],[$(c 9 OWNER User p2)]]" > "$T/comments.json"
+run
+check "two slurped pages flattened" '[ "$out" = "#7 comment 8: p1
+#7 comment 9: p2" ]'
+check "gh called with --slurp" 'grep -q -- "--paginate --slurp" "$T/log"'
 echo "== $pass passed, $fail failed"
 [ "$fail" = 0 ]

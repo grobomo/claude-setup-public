@@ -75,7 +75,10 @@ def save_seen(p, d):
 
 
 def is_user(c):
+    # Our own replies go through the owner account: skip "[claude]" bodies
+    # (same rule as tools/secretary).
     return (c.get("author_association") == "OWNER"
+            and not (c.get("body") or "").lstrip().startswith("[claude]")
             and (c.get("user") or {}).get("type") != "Bot")
 
 
@@ -83,15 +86,18 @@ def once():
     n = watched()
     if n is None:
         return 0
-    r = subprocess.run([GH, "api", "--paginate",
+    r = subprocess.run([GH, "api", "--paginate", "--slurp",
                         f"repos/{repo()}/issues/{n}/comments?per_page=100"],
                        capture_output=True, text=True)
     if r.returncode != 0:
         die(f"gh api failed: {r.stderr.strip()[:200]}")
     try:
-        comments = json.loads(r.stdout or "[]")
+        pages = json.loads(r.stdout or "[]")  # --slurp: one list per page
     except ValueError:
         die("gh api returned bad JSON")
+    comments = []
+    for pg in pages:
+        comments.extend(pg if isinstance(pg, list) else [pg])
     p = seen_path()
     seen = load_seen(p)
     key = str(n)
