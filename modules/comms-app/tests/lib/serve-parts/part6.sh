@@ -28,8 +28,33 @@ lk "{\"token\":\"$TOK\",\"url\":\"https://example.com/b\"}" >/dev/null
 out=$(lk "{\"token\":\"$TOK\",\"url\":\"https://example.com/c\"}")
 check "LK4 daily cap (2): third call 429, summarizer ran twice" '[ "${out##* }" = 429 ] && [ "$(wc -l < "$T_LK")" = 2 ]'
 J=$(curl -s $U/app.js); CJ=$(curl -s $U/chat.js)
-check "LK5 both pages: data-sum=1, menu code in app.js and chat.js" '[[ "$(curl -s "$U/")" == *"data-sum=\"1\""* && "$(curl -s "$U/chat")" == *"data-sum=\"1\""* && "$J" == *"linkmenu(a,m[0])"* && "$CJ" == *"linkmenu(a,m[0])"* && "$J" == *"function lookup(a,u)"* ]]'
+check "LK5 both pages: data-sum=1, menu code in app.js and chat.js" '[[ "$(curl -s "$U/")" == *"data-sum=\"1\""* && "$(curl -s "$U/chat")" == *"data-sum=\"1\""* && "$J" == *"linkmenu(a,m[0])"* && "$CJ" == *"linkmenu(a,m[0])"* && "$J" == *"function lookup(a,u,again)"* ]]'
 check "LK6 receptionist chat log untouched by lookups" '[ "$(wc -l < "$T/st/receptionist-chats.jsonl" 2>/dev/null || echo 0)" = "$R0" ]'
+# #1289: saved link summaries (hit, again, failure, mode, cap of entries)
+n0=$(wc -l < "$T_LK"); l0=$(wc -l < "$T/st/receptionist-lookups.jsonl")
+out=$(lk "{\"token\":\"$TOK\",\"url\":\"https://example.com/a\"}")
+check "LS1 saved link at the daily cap: 200 cached with date, stub not run, cap not used" '[ "${out##* }" = 200 ] && [[ "$out" == *"\"cached\": true"* && "$out" == *"\"at\": \"20"* ]] && [ "$(wc -l < "$T_LK")" = "$n0" ] && [ "$(wc -l < "$T/st/receptionist-lookups.jsonl")" = "$l0" ]'
+check "LS2 store file mode 600; Summarize again past the cap is refused, entry kept" '[ "$(stat -c %a "$T/st/link-summaries.json")" = 600 ] && [ "$(lk "{\"token\":\"$TOK\",\"url\":\"https://example.com/a\",\"again\":true}" | tail -c 4 | tr -d " ")" = 429 ] && grep -q "line one" "$T/st/link-summaries.json"'
+out=$(LOOKUP_DAILY_MAX=9 STATE_DIR=$T/st3 LOOKUP_BIN=$T/lookup python3 -I -c "
+import importlib.util as u, sys, os, stat, json
+sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m)
+os.makedirs(m.STATE, exist_ok=True)
+n=lambda: len(open(os.environ['T_LK']).read().split())
+b=n(); c,r=m.lookup('https://example.com/z'); assert c==200 and not r['cached'] and n()==b+1
+c,r=m.lookup('https://example.com/z'); assert r['cached'] and n()==b+1
+d=m.link_sums_load(); d['https://example.com/z']['answer']='OLD'; m.link_sums_save('https://example.com/z', d['https://example.com/z'])
+c,r=m.lookup('https://example.com/z', True); assert not r['cached'] and n()==b+2 and r['answer']!='OLD'
+assert m.link_sums_load()['https://example.com/z']['answer']==r['answer']
+open(os.environ['T_LK'],'a').close(); os.environ['LOOKUP_BIN']='/nonexistent'; m.LOOKUP_BIN='/nonexistent'
+c,r=m.lookup('https://example.com/fail'); assert c!=200 and 'https://example.com/fail' not in m.link_sums_load()
+m.LINK_SUMS_MAX=3; os.remove(m.link_sums_path())
+for i in range(5): m.link_sums_save('u%d'%i, {'answer':'x','at':'2026-01-0%d'%(i+1)})
+assert sorted(m.link_sums_load())==['u2','u3','u4'], m.link_sums_load()
+assert stat.S_IMODE(os.stat(m.link_sums_path()).st_mode)==0o600
+print('ok')" "$S" 2>&1)
+check "LS3 again replaces entry and reruns stub; failure not saved; 3-entry cap drops oldest; 0600" '[ "${out##*$'"'"'\n'"'"'}" = ok ]'
+J=$(curl -s $U/app.js)
+check "LS4 UI: Saved date + 44px Summarize again button posting again:true" '[[ "$J" == *"Summarize again"* && "$J" == *"again:!!again"* && "$J" == *"Saved "* ]]&& grep -q "lkagain{min-height:44px" "$S"'
 # #243: pictures in the chat
 pj() { python3 -c "
 import base64,json,sys

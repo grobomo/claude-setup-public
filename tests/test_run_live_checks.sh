@@ -120,4 +120,20 @@ git commit -q --allow-empty -m "#16 only fail (#106)"; P2=$(git rev-parse HEAD)
 printf 'Live check: bash tests/t_bad.sh\n' >"$T/b/106"
 SAY_CMD=$T/say2 "$S" "$P1" "$P2" >/dev/null 2>&1; RC=$?
 chk "fail + say refused: exit 1" '[ $RC = 1 ]'
+# --lint (#1306): bodies on stdin, nothing runs, refusals printed
+lint() { printf '%b' "$1" | "$S" --lint 2>&1; }
+OUT=$(lint '## Live check:\n- `grep -q needle app.txt`\n- test -f app.txt\n'); RC=$?
+chk "lint: allowed lines pass" '[ $RC = 0 ]'
+OUT=$(lint 'Live check:\n- python3 -I tools/x.py --check\n- grep -z needle app.txt\n- test -f app.txt\n'); RC=$?
+chk "lint: bad lines exit 1" '[ $RC = 1 ]'
+chk "lint: python3 non-test is named" 'echo "$OUT" | grep -q "python3 is not an allowed check"'
+chk "lint: grep bad flag is named" 'echo "$OUT" | grep -q "grep flag -z not allowed"'
+chk "lint: allowed line not reported" '! echo "$OUT" | grep -q "test -f"'
+OUT=$(lint '## Live check:\n<!-- hint -->\n\n## How to test\n1. x\n'); RC=$?
+chk "lint: empty section refused" '[ $RC = 1 ] && echo "$OUT" | grep -q empty'
+OUT=$(lint '## Plan\nnone\n'); RC=$?
+chk "lint: no section passes" '[ $RC = 0 ]'
+chk "lint: nothing was run" '[ -f app.txt ]'
+lint 'Live check: test -f nope; rm app.txt\n' >/dev/null
+chk "lint: shell line not run" '[ -f app.txt ]'
 echo "passed $P, failed $F"; [ $F = 0 ]
