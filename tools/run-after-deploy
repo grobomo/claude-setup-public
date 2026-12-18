@@ -34,6 +34,8 @@ import sys
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 rlc = importlib.machinery.SourceFileLoader(
     "run_live_checks", os.path.join(TOOLS, "run-live-checks")).load_module()
+sys.path.insert(0, TOOLS)
+from atomic_write import write_atomic  # noqa: E402
 TIMEOUT = int(os.environ.get("AFTER_TIMEOUT", "300"))
 KIND = "After deploy"
 ARG = re.compile(r"^[\w.:=,+@-][\w./:=,+@-]*$")
@@ -129,13 +131,11 @@ def main(argv):
                 bad = 1
                 continue
             lines = rlc.section(p.stdout, "after deploy") or []
-            with open(snap + ".tmp", "w") as f:
-                f.write("".join(ln + "\n" for ln in lines))
-            os.replace(snap + ".tmp", snap)
+            write_atomic(snap, "".join(ln + "\n" for ln in lines))
         lines = open(snap).read().splitlines()
         if not lines:
             print(f"after deploy: PR #{pr} (card #{card}): no After deploy lines, skipped")
-            open(done, "w").close()
+            write_atomic(done, "")
             continue
         ok, text = run_lines(lines)
         print(f"after deploy: PR #{pr} (card #{card}): {'pass' if ok else 'FAIL'}")
@@ -143,7 +143,7 @@ def main(argv):
         okmsg = f"After deploy passed (PR {prr}#{pr}):\n{text}"
         rc = rlc.report(card, pr, ok, text, KIND, okmsg)
         if rc == 0 or ok:
-            open(done, "w").close()  # reported (or a pass note refused): no rerun
+            write_atomic(done, "")  # reported (or a pass note refused): no rerun
         bad |= rc != 0
     return 1 if bad else 0
 
