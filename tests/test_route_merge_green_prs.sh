@@ -33,7 +33,7 @@ case "\$1 \$2" in
   "api --paginate") case "\$4" in *check-runs*) cat "$T/runs.json" ;; *) cat "$T/files.json" ;; esac ;;
   "api repos/"*/status) echo '{"state":"pending","statuses":[]}' ;;
   "api repos/"*/pulls/[0-9]*) cat "$T/view.json" ;;
-  "api --method") if [ -e "$T/behind.rc" ]; then exit 1; fi; cat "$T/behind" 2>/dev/null || echo 0 ;;
+  "api --method") case "\$*" in *"/reviews"*) cat "$T/rev.count" 2>/dev/null || echo 1; exit 0 ;; esac; if [ -e "$T/behind.rc" ]; then exit 1; fi; cat "$T/behind" 2>/dev/null || echo 0 ;;
   "pr update-branch") exit "\${UPD_RC:-0}" ;;
   "pr merge") exit 0 ;;
   *) exit 1 ;;
@@ -350,6 +350,12 @@ reset; rm -f "$T/rv/"* "$T/hm.log"; mok12; echo '[[{"filename":"tools/route-prs"
 t "#1334 protected, guard refuses: alert as before" '[ "$(cat "$T/hm.log")" = 12 ] && [ "$(al)" = 1 ]'
 reset; rm -f "$T/rv/"* "$T/hm.log"; mok12; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"; HM_RC=0 go --dry-run
 t "#1334 dry run: hand-merge not called" '[ ! -e "$T/hm.log" ]'
+echo 0 >"$T/rev.count"
+reset; rm -f "$T/rv/"* "$T/hm.log"; mok12; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"; HM_RC=1 go
+t "#1334 protected, no OK review: hand-merge not called" '[ ! -e "$T/hm.log" ] && [ "$(al)" = 1 ]'
+rm -f "$T/rev.count"
+reset; rm -f "$T/rv/"* "$T/hm.log"; mok12; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"; HM_RC=1 go; HM_RC=1 go
+t "#1334 same head twice: hand-merge called once" '[ "$(wc -l <"$T/hm.log")" = 1 ]'
 unset HAND_MERGE_CMD
 
 # #732: manager branch PRs merge only with a valid .ok for the head

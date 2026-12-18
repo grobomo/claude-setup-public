@@ -593,7 +593,15 @@ class Sweep:
         else:
             self.seen[key] = head
 
-    def hand_merge_protected(self, who, n, why):
+    def has_ok_review(self, n):
+        """#1334: True when any review of PR n starts 'Manager: OK'
+        (any commit). One REST call, not GraphQL (#1374)."""
+        rc, out = call(self.gh, "api", "--method", "GET", "--paginate",
+                       f"repos/{self.repo or '{owner}/{repo}'}/pulls/{n}/reviews",
+                       "--jq", f'[.[]|select((.body//"")|ltrimstr(" ")|startswith("{OK_PREFIX}"))]|length')
+        return rc == 0 and any(x.strip().isdigit() and int(x) > 0 for x in out.split())
+
+    def hand_merge_protected(self, who, n, why, head=""):
         """#1334: a protected PR gate 3 stopped is merged by
         tools/hand-merge-pr when the guard passes (a Manager: OK on
         this head, or carried from an older one with the same
@@ -604,6 +612,10 @@ class Sweep:
         if self.dry:
             log(f"{who}: protected; would try tools/hand-merge-pr {n}")
             return False
+        key = f"hm:{n}"
+        if self.seen.get(key) == head or not self.has_ok_review(n):
+            return False
+        self.seen[key] = head  # at most one hand-merge-pr call per head
         rc, _ = call(self.hand_merge, n)
         if rc == 0:
             log(f"{who}: protected, manager OK (exact or carried), merged by hand-merge-pr")
@@ -783,7 +795,7 @@ class Sweep:
             if "needs-main-review" in why or why.startswith("protected path"):
                 self.to_inbox(who, pr, n, head, why)
                 self.alert_ok_comment(who, n, head)
-            if self.hand_merge_protected(who, n, why):
+            if self.hand_merge_protected(who, n, why, head):
                 return
             self.alert_protected(who, n, head, why)
             if self.seen.get(n) == head:
@@ -893,7 +905,7 @@ class Sweep:
             self.steps_pending(who, n)
         else:
             log(f"{who}: manager OK but not merged ({reason(out)}), rc {rc}; no comment")
-            if not self.hand_merge_protected(who, n, reason(out)):
+            if not self.hand_merge_protected(who, n, reason(out), head):
                 self.alert_protected(who, n, head, reason(out))
 
     def run(self):
@@ -916,6 +928,7 @@ class Sweep:
         self.seen = {k: v for k, v in self.seen.items()
                      if k in open_now or k in ("blockers", "blockers_at", "refresh")
                      or (k.startswith("noroute:") and k[8:] in open_now)
+                     or (k.startswith("hm:") and k[3:] in open_now)
                      or (k.startswith("ok:") and k[3:] in open_now)
                      or (k.startswith("refused:") and k[8:] in open_now)
                      or (k.startswith("protected:") and k[10:] in open_now)}
