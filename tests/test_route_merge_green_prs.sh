@@ -359,6 +359,13 @@ t "#1334 protected, no OK review: hand-merge not called" '[ ! -e "$T/hm.log" ] &
 echo 1 >"$T/rev.count"
 reset; rm -f "$T/rv/"* "$T/hm.log"; mok12; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"; HM_RC=1 go; HM_RC=1 go
 t "#1334 same head twice: hand-merge called once" '[ "$(wc -l <"$T/hm.log")" = 1 ]'
+# #1444: protected + Manager: OK + behind main -> refresh, no hand step yet
+reset; rm -f "$T/rv/"* "$T/hm.log"; mok12; echo 3 >"$T/behind"; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"; go
+t "#1444 approved protected behind: update-branch" 'grep -qx "pr update-branch 12 -R o/p" "$T/gh.log" && ! merged && [ ! -e "$T/hm.log" ]'
+t "#1444 approved protected behind: holds the slot" 'grep -q "\"pr\": \"12\", \"head_before\": \"$H\"" "$T/st/merge-sweep.json" && grep -q "branch updated" <<<"$out"'
+echo 0 >"$T/rev.count"
+reset; rm -f "$T/rv/"* "$T/hm.log"; echo 3 >"$T/behind"; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"; go
+t "#1444 unapproved protected behind: no update-branch" '! grep -q update-branch "$T/gh.log" && ! merged && grep -q "protected path" <<<"$out"'
 unset HAND_MERGE_CMD; rm -f "$T/rev.count"
 
 # #732: manager branch PRs merge only with a valid .ok for the head
