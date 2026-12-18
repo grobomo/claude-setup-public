@@ -88,4 +88,10 @@ app._FLOW.update(t=0.0, d=None, busy=False)
 os.environ["FLOW_CARDS_FILE"] = T + "/none.json"
 app.flow_cached(NOW)
 check("default call does not wait", time.time() - t < 1)
+# #1276: let that background refresh end before exit; a daemon thread
+# writing stderr during interpreter shutdown aborts Python (exit -6)
+end = time.time() + 10
+while app._FLOW["busy"] and time.time() < end:
+    time.sleep(0.05)
+check("background refresh ended before exit", not app._FLOW["busy"])
 print("failed %d" % fails)
