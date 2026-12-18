@@ -41,6 +41,7 @@ How the setup works today, in five points:
 
 ## Index
 
+- [VPS idempotence check](howto/vps-idempotence-ci.md) - apply the playbook twice, fail on change (#1274)
 - [Lessons (training manual)](lessons.md)
 - [New lessons: one file each (#318)](lessons/README.md) -- list: `tools/list-lessons`
 - [Worker notes: corrections from review (#275)](worker-notes.md) -- workers read it first
