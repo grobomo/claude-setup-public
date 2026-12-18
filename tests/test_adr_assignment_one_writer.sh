@@ -20,5 +20,5 @@ grep -q 'assignment-one-source.md' "$A" 2>/dev/null && ok "ADR links plan" || no
 grep -q 'decisions/0124-assignment-has-one-writer.md' "$R/wiki/README.md" && ok "ADR indexed" || no "ADR indexed"
 grep -q 'plans/assignment-one-source.md' "$R/wiki/README.md" && ok "plan indexed" || no "plan indexed"
 grep -q '0124-assignment-has-one-writer.md' "$R/wiki/rca/0014-now-column-four-writers.md" && ok "RCA 0014 updated" || no "RCA 0014 updated"
-for f in "$R/wiki/decisions/0094-now-grace-period.md"; do [ -f "$f" ] && ok "0094 still there" || no "0094 still there"; done
+[ -f "$R/wiki/decisions/0094-now-grace-period.md" ] && ok "0094 still there" || no "0094 still there"
 exit $fail
