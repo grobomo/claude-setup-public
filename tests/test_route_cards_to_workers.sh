@@ -474,5 +474,11 @@ chk "AF3 held all + exit 1 -> still not routed" '[[ $LOG != *"start claude2 5"* 
 rm -f "$T/unblock-rc"; reset; cards "$(card 5 Queued 3 "$W")"; : >"$T/unblock-out"; r
 chk "AF4 no After: line -> routed as before" '[[ $LOG == *"start claude2 5"* ]]'
 rm -f "$T/unblock-out"
+
+reset; cards "$(card 5 Queued 3 "$W")"
+ROUTE_TIMING_MIN_S=0 r
+chk "TM1 timing: tick line and cards cmd logged (#1350)" '[[ $OUT == *"timing: tick "* ]] && [[ $OUT == *"gets #5"* ]]'
+reset; cards "$(card 5 Queued 3 "$W")"; r
+chk "TM2 fast tick: no timing line, same routing" '[[ $OUT != *"timing:"* ]] && [[ $OUT == *"gets #5"* ]]'
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]
