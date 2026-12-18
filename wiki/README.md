@@ -107,7 +107,7 @@ How the setup works today, in five points:
 - [RCA 0028: stop-all did not save a remote worker's work](rca/0028-remote-work-not-saved-on-stop.md)
 - [RCA 0029: worker PR open 9.6 h, scorecard limit 4 h (#1063)](rca/0029-worker-pr-open-9h.md)
 - [Projects Claude owns](inventory/projects.md)
-- [Release audit reports](releases/README.md)
+- [Release audit reports](releases/README.md) (one audit file per release, indexed as a whole)
 - [Dependencies: trusted components, hashes, vulnerability checks](inventory/dependencies.md)
 - [Installed copies: repo files copied by installers, and how each re-syncs (#893)](inventory/installed-copies.md)
 - Server change log (private wiki: server-changelog.md) -- every change to the reference server, and whether the script covers it

@@ -93,7 +93,7 @@ def c_history(root, a):
 
 
 def c_links_wiki(root, a):
-    return tool_check([HERE + "/check-wiki-links.py", root + "/wiki"], "links ok")
+    return tool_check([sys.executable, HERE + "/check-wiki-links.py", root + "/wiki"], "links ok")
 
 
 def c_numbers(root, a):

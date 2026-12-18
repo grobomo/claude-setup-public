@@ -22,6 +22,7 @@ mk() { # DIR: a small clean git tree
   chmod +x "$1/tools/good"
   echo "see tools/good" > "$1/wiki/notes.md"
   echo "[notes](notes.md)" >> "$1/wiki/README.md"
+  echo "[deps](inventory/dependencies.md)" >> "$1/wiki/README.md"
   git -C "$1" init -q
   git -C "$1" add -A
   git -C "$1" -c user.name=t -c user.email=t@example.com commit -qm init
