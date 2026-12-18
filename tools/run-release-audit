@@ -1,0 +1,341 @@
+#!/usr/bin/python3 -I
+"""run-release-audit: the release audit list as one command (#1298, #1293).
+
+  tools/run-release-audit [--fast] [--root DIR] [--no-network] VERSION
+
+Runs the checks on the tree DIR (default: this repo), writes
+DIR/wiki/releases/VERSION-audit.md (one line per item: pass, fail,
+waived or skip) and exits 1 when a BLOCKER fails, else 0.
+Blockers: secrets in the tree, secrets in the git history, HIGH or
+CRITICAL OSV advisories on pinned dependencies. --fast runs only
+those three (the hotfix path). Other failures are listed, not blocking.
+Waivers: DIR/wiki/releases/audit-waivers.txt, lines "ITEM: reason";
+a waived item is reported "waived" and never blocks.
+Env: OSV_URL (default the public OSV query API), AUDIT_UNIT_LIST (file
+with "unit state" lines, default `systemctl --user list-unit-files`),
+AUDIT_LINK_PAUSE (seconds between link requests, default 0.5).
+--no-network: skip links and OSV ("skip", never a silent pass).
+Network errors are "skip", not "fail": only a real answer fails.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.request
+from urllib.parse import urlparse
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+BLOCKERS = ("secrets", "history-secrets", "high-vulns")
+KEY = "-----BEGIN [A-Z ]*PRIVATE" + " KEY-----"
+SECRET_RE = re.compile(KEY + r"|gh[pousr]_[A-Za-z0-9]{30,}|sk-ant-[A-Za-z0-9_-]{20,}"
+                       r"|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}")
+
+
+def run(cmd, env=None, timeout=900):
+    e = dict(os.environ, **(env or {}))
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, env=e,
+                           timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return 127, str(ex)
+    return p.returncode, (p.stdout + p.stderr)
+
+
+def tracked(root):
+    rc, out = run(["git", "-C", root, "ls-files"])
+    return out.split("\n") if rc == 0 else []
+
+
+def read(root, rel):
+    try:
+        with open(os.path.join(root, rel), encoding="utf-8") as f:
+            return f.read()
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def tool_check(cmd, ok_note, env=None):
+    rc, out = run(cmd, env)
+    if rc == 127:
+        return "skip", out.strip()[:200]
+    lines = [x for x in out.strip().split("\n") if x][-3:]
+    return ("pass" if rc == 0 else "fail"), (ok_note if rc == 0 else "; ".join(lines))[:300]
+
+
+def c_secrets(root, a):
+    return tool_check([HERE + "/scan-for-private-data.py", root], "tree clean")
+
+
+def c_history(root, a):
+    allow = {x.strip() for x in read(root, "tools/scan-allowlist.txt").split("\n")
+             if x.strip() and not x.startswith("#")}
+    p = subprocess.Popen(["git", "-C", root, "log", "--all", "-p", "-U0",
+                          "--no-color"], stdout=subprocess.PIPE, text=True,
+                         errors="replace")
+    hits, commit, path = [], "", ""
+    for line in p.stdout:
+        if line.startswith("commit "):
+            commit = line[7:15]
+        elif line.startswith("+++ "):
+            path = line[6:].strip()
+        elif line.startswith("+"):
+            m = SECRET_RE.search(line)
+            if m and m.group(0) not in allow:
+                hits.append(f"{path}@{commit}")  # never the value
+    p.wait()
+    if p.returncode != 0:
+        return "skip", "git log failed"
+    hits = sorted(set(hits))
+    return ("fail", "secret-like text in history: " + ", ".join(hits[:5])) if hits \
+        else ("pass", "history clean")
+
+
+def c_links_wiki(root, a):
+    return tool_check([sys.executable, HERE + "/check-wiki-links.py", root + "/wiki"], "links ok")
+
+
+def c_numbers(root, a):
+    return tool_check([HERE + "/check-wiki-numbers", root], "numbers ok")
+
+
+def c_phases(root, a):
+    return tool_check([HERE + "/check-plan-phases", "--strict", root], "phases ok")
+
+
+def c_processes(root, a):
+    if not os.path.isdir(root + "/wiki/processes"):
+        return "pass", "no processes dir"
+    return tool_check([HERE + "/lint-processes", root + "/wiki/processes"], "ok")
+
+
+def c_shellcheck(root, a):
+    rc, _ = run(["which", "shellcheck"])
+    if rc != 0:
+        return "skip", "shellcheck not installed"
+    return tool_check([HERE + "/shellcheck-all-shell-files"], "clean",
+                      {"REPO": root})
+
+
+def md_files(root):
+    return [f for f in tracked(root) if f.endswith(".md")]
+
+
+def c_external_links(root, a):
+    if a["no_network"]:
+        return "skip", "--no-network"
+    urls = {}
+    for f in md_files(root):
+        for u in re.findall(r"https?://[^\s)>\]\"'`]+", read(root, f)):
+            u = u.rstrip(".,;:")
+            h = urlparse(u).hostname or ""
+            if re.search(r"(^|\.)(example\.(com|org|net)|invalid|localhost)$", h) \
+                    or h.startswith("203.0.113.") or "USER" in u or "OWNER" in u:
+                continue
+            urls.setdefault(u, f)
+    bad, unreach = [], 0
+    pause = float(os.environ.get("AUDIT_LINK_PAUSE", "0.5"))
+    for u, f in sorted(urls.items()):
+        rc, out = run(["curl", "-s", "-o", "/dev/null", "-I", "-L",
+                       "--max-time", "15", "-w", "%{http_code}", u], timeout=30)
+        code = out.strip()[-3:]
+        if code in ("404", "410"):
+            bad.append(f"{u} in {f} ({code})")
+        elif rc != 0 or not code.isdigit() or code == "000":
+            unreach += 1
+        time.sleep(pause)
+    if bad:
+        return "fail", "dead: " + "; ".join(bad[:5])
+    return "pass", f"{len(urls)} links, {unreach} unreachable (not failed)"
+
+
+def pins(root):
+    out = []
+    for line in read(root, "wiki/inventory/dependencies.md").split("\n"):
+        c = [x.strip() for x in line.strip().strip("|").split("|")]
+        if len(c) > 3 and "PyPI" in c[2]:
+            m = re.match(r"v?(\d[\w.]*)", c[1])
+            name = re.sub(r"\s*\(.*", "", c[0]).lower()
+            if m and re.match(r"^[a-z0-9_.-]+$", name):
+                out.append((name, m.group(1)))
+    return out
+
+
+def osv(name, ver):
+    url = os.environ.get("OSV_URL", "https://api.osv.dev/v1/query")
+    body = json.dumps({"package": {"name": name, "ecosystem": "PyPI"},
+                       "version": ver}).encode()
+    req = urllib.request.Request(url, body, {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.load(r).get("vulns", [])
+
+
+def vulns(root, a):
+    """-> (status_all, note_all, status_high, note_high)"""
+    if a["no_network"]:
+        return ("skip", "--no-network", "skip", "--no-network")
+    any_v, high, err = [], [], 0
+    pl = pins(root)
+    for name, ver in pl:
+        try:
+            vs = osv(name, ver)
+        except Exception:
+            err += 1
+            continue
+        for v in vs:
+            sev = str((v.get("database_specific") or {}).get("severity", "")).upper()
+            any_v.append(f"{name} {ver} {v.get('id')}")
+            if sev in ("HIGH", "CRITICAL"):
+                high.append(f"{name} {ver} {v.get('id')}")
+    note = f"{len(pl)} pins, {err} lookups failed"
+    skip_note = f"{err} of {len(pl)} lookups failed: NOT checked"
+    # a failed lookup is never a pass (lesson 1298-audit-skip-is-not-pass)
+    s_high = ("fail", "HIGH: " + "; ".join(high)) if high else \
+        (("skip", skip_note) if err else ("pass", note))
+    low = [x for x in any_v if x not in high]
+    s_all = ("fail", "advisories: " + "; ".join(low[:5])) if low else \
+        (("skip", skip_note) if err else ("pass", note))
+    return s_all[0], s_all[1], s_high[0], s_high[1]
+
+
+def c_header(root, a):
+    bad = []
+    for f in tracked(root):
+        full = os.path.join(root, f)
+        if f.startswith("tools/") and f.count("/") == 1 and os.access(full, os.X_OK) \
+                and not os.path.islink(full):
+            head = "\n".join(read(root, f).split("\n")[:30])
+            if not re.search(r"usage|Usage|USAGE", head):
+                bad.append(f)
+    return ("fail", "no usage header: " + ", ".join(bad[:8]) +
+            (f" (+{len(bad) - 8})" if len(bad) > 8 else "")) if bad else \
+        ("pass", "every tool has a usage header")
+
+
+def c_module_readme(root, a):
+    d = os.path.join(root, "modules")
+    bad = [m for m in sorted(os.listdir(d)) if os.path.isdir(os.path.join(d, m))
+           and not os.path.exists(os.path.join(d, m, "README.md"))] \
+        if os.path.isdir(d) else []
+    return ("fail", "no README: " + ", ".join(bad)) if bad else ("pass", "ok")
+
+
+def c_unreferenced(root, a):
+    files = tracked(root)
+    corpus = "\n".join(read(root, f) for f in files)
+    bad = []
+    for f in files:
+        if f.startswith("tools/") and f.count("/") == 1:
+            n = os.path.basename(f)
+            if corpus.count(n) <= 1 and n.count(".") == 0:
+                bad.append(f)
+    return ("fail", "referenced nowhere: " + ", ".join(bad[:8])) if bad else \
+        ("pass", "every tool is referenced")
+
+
+def c_units(root, a):
+    lf = os.environ.get("AUDIT_UNIT_LIST")
+    if lf:
+        txt = read("/", lf) if lf.startswith("/") else read(".", lf)
+    else:
+        rc, txt = run(["systemctl", "--user", "list-unit-files", "--no-legend"])
+        if rc != 0:
+            return "skip", "no user systemd"
+    corpus = "\n".join(read(root, f) for f in tracked(root))
+    bad = []
+    for line in txt.split("\n"):
+        p = line.split()
+        if len(p) >= 2 and p[1] == "disabled" and p[0] in corpus:
+            bad.append(p[0])
+    return ("fail", "installed but disabled: " + ", ".join(bad[:8])) if bad else \
+        ("pass", "no disabled unit named in the repo")
+
+
+def c_stale_paths(root, a):
+    files = set(tracked(root))
+    bad = []
+    for f in md_files(root):
+        if not f.startswith("wiki/") or f.startswith("wiki/lessons/") \
+                or f.startswith("wiki/releases/"):
+            continue
+        for p in re.findall(r"`((?:tools|modules|wiki|tests)/[\w./-]+)`",
+                            read(root, f)):
+            p = p.rstrip(".")
+            if re.search(r"[*{<$]|NNNN|/\.\.", p):
+                continue
+            q = p.rstrip("/")
+            if q not in files and not any(x.startswith(q + "/") for x in files):
+                bad.append(f"{p} in {f}")
+    bad = sorted(set(bad))
+    return ("fail", f"{len(bad)} missing paths: " + "; ".join(bad[:6])) if bad else \
+        ("pass", "all named paths exist")
+
+
+def main(argv):
+    a = {"fast": False, "no_network": False}
+    root, ver, i = os.path.dirname(HERE), None, 0
+    while i < len(argv):
+        x = argv[i]
+        if x == "--fast":
+            a["fast"] = True
+        elif x == "--no-network":
+            a["no_network"] = True
+        elif x == "--root" and i + 1 < len(argv):
+            i += 1
+            root = os.path.abspath(argv[i])
+        elif x.startswith("-") or ver:
+            print(__doc__.split("\n\n")[0])
+            return 2
+        else:
+            ver = x
+        i += 1
+    if not ver or not re.match(r"^v\d+\.\d+\.\d+$", ver):
+        print("usage: run-release-audit [--fast] [--root DIR] "
+              "[--no-network] vX.Y.Z")
+        return 2
+    v_all_s = vulns(root, a)
+    v_all, v_high = v_all_s[:2], v_all_s[2:]
+    checks = [
+        ("secrets", c_secrets), ("history-secrets", c_history),
+        ("high-vulns", lambda r, x: v_high),
+        ("wiki-links", c_links_wiki), ("wiki-numbers", c_numbers),
+        ("plan-phases", c_phases), ("lint-processes", c_processes),
+        ("shellcheck", c_shellcheck), ("external-links", c_external_links),
+        ("dependency-advisories", lambda r, x: v_all),
+        ("tool-usage-headers", c_header), ("module-readmes", c_module_readme),
+        ("unreferenced-tools", c_unreferenced), ("disabled-units", c_units),
+        ("stale-doc-paths", c_stale_paths),
+    ]
+    if a["fast"]:
+        checks = [c for c in checks if c[0] in BLOCKERS]
+    waive = {}
+    for line in read(root, "wiki/releases/audit-waivers.txt").split("\n"):
+        if ":" in line and not line.startswith("#"):
+            k, _, why = line.partition(":")
+            waive[k.strip()] = why.strip()
+    rows, blocked = [], False
+    for name, fn in checks:
+        st, note = fn(root, a)
+        if st == "fail" and name in waive:
+            st, note = "waived", waive[name]
+        if st == "fail" and name in BLOCKERS:
+            blocked = True
+        rows.append((name, st, note.replace("|", "/").replace("\n", " ")))
+        print(f"{st.upper():6} {name}: {note[:120]}")
+    out = [f"# Release audit {ver}", "",
+           f"Mode: {'fast (blockers only)' if a['fast'] else 'full'}. "
+           f"Result: {'BLOCKED' if blocked else 'ok to release'}. "
+           "Blockers: " + ", ".join(BLOCKERS) + ".", "",
+           "| Item | Result | Note |", "|---|---|---|"]
+    out += [f"| {n} | {s} | {t} |" for n, s, t in rows]
+    d = os.path.join(root, "wiki", "releases")
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, ver + "-audit.md"), "w", encoding="utf-8") as f:  # plain-write: one-shot report, rewritten each run
+        f.write("\n".join(out) + "\n")
+    print("BLOCKED" if blocked else "ok")
+    return 1 if blocked else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
