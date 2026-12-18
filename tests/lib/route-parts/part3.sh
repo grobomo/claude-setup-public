@@ -51,6 +51,15 @@ ROUTE_WORKERS="claude5" r
 chk "W2 hinted card: 'held back', manager one 'manager'" '[[ $OUT == *"(Queued: #7 manager; #5 held back"* ]]'
 reset; cards "$(card 5 Now 1 "$W")"; r
 chk "W3 nothing queued: no suffix" '[[ $OUT == *"no worker-ok card in Queued"* && $OUT != *"(Queued:"* ]]'
+# #1384: cards with a routes.db row are counted in the idle line (merge backlog)
+reset; cards "$(card 5 Queued 1 "$W")" "$(card 6 Queued 2 "$W")"
+echo '[{"state":"OPEN","url":"u/pull/5","fix":""}]' >"$T/prs/5"; echo '[{"state":"OPEN","url":"u/pull/6","fix":""}]' >"$T/prs/6"; r; r
+chk "W6 idle line counts cards with open PRs" '[[ $OUT == *"(Queued: 2 have open PRs (review)"* ]]'
+reset; cards "$(card 5 Queued 1 "$W")" "$(card 6 Queued 2 "$MGR")"
+echo '[{"state":"OPEN","url":"u/pull/5","fix":""}]' >"$T/prs/5"; r; r
+chk "W7 review count and manager list share one suffix" '[[ $OUT == *"(Queued: 1 have open PRs (review); #6 manager)"* ]]'
+reset; cards "$(card 5 Queued 1 "$W")"; ROUTE_WORKERS=claude3 r; ROUTE_WORKERS=claude2 r
+chk "W8 card running on another worker counted as running elsewhere" '[[ $OUT == *"(Queued: 1 running elsewhere)"* ]]'
 # #445: blocked cards do not start; unblock-cards output lifts the label
 BL='"worker-ok","blocked"'
 reset; cards "$(card 5 Queued 1 "$BL")"; r
@@ -270,6 +279,11 @@ AL=$RT/sec.log; AM=$STATE_DIR/refill-alarm
 al() { grep -c "add-local alert Queue refill failed" "$AL" 2>/dev/null || true; }
 sage 1860; reset; rm -f "$AL" "$AM"; cards "$(card 5 Now 3 "$W")"; ROUTE_STANDING_CMD=$T/bin/standing-skip r
 chk "AL1 starved 31 min, nothing due: one alert naming why" '[ "$(al)" = 1 ] && grep -q "Queue refill failed: skip (open card of the same job)" "$AL"'
+sage 1860; reset; rm -f "$AL" "$AM"; cards "$(card 5 Queued 1 "$W")" "$(card 6 Queued 2 "$W")"
+echo '[{"state":"OPEN","url":"u/pull/5","fix":""}]' >"$T/prs/5"; echo '[{"state":"OPEN","url":"u/pull/6","fix":""}]' >"$T/prs/6"
+ROUTE_STANDING_CMD=$T/bin/standing-skip r
+chk "AL1b most dropped cards have open PRs: alert says merge backlog" '[ "$(al)" = 1 ] && grep -q "Queue refill failed: merge backlog, 2 worker-ok cards have open PRs; skip" "$AL"'
+rm -f "$AM"
 sage 1920; reset; ROUTE_STANDING_CMD=$T/bin/standing-skip r
 chk "AL2 next run, still starved: no second alert" '[ "$(al)" = 1 ]'
 sage 1980; reset; r

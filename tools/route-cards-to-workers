@@ -526,7 +526,7 @@ def file_standing_card(cards=(), n=1):
     return filed_any, msg
 
 
-def refill_alarm(star, filed, why, now, dry):
+def refill_alarm(star, filed, why, now, dry, drops=None):
     """#997 (#976 phase 3): a worker starved ALARM_MIN (30) minutes while
     the filer filed nothing (or failed) -> ONE manager alert "Queue
     refill failed: WHY". Marker STATE/refill-alarm keeps it to one while
@@ -546,6 +546,9 @@ def refill_alarm(star, filed, why, now, dry):
         return
     w = old[0]["worker"]
     mins = (now - old[0]["since"]) // 60
+    rv, rn = (drops or {}).get("review", 0), (drops or {}).get("running", 0)
+    if rv and rv > rn:  # #1384: most dropped cards wait on a PR: say so
+        why = f"merge backlog, {rv} worker-ok cards have open PRs; {why}"
     print(f"{w}: starved {mins} min, nothing filed ({why}) -> alert")
     if dry:
         return
@@ -2886,11 +2889,28 @@ class Router:
                 if m and x["number"] == int(m.group(1)) and BLOCKED in x.get("labels", []):
                     x["labels"] = [lb for lb in x["labels"] if lb != BLOCKED]
 
+    def row_drops(self, cards):
+        """#1384: worker-ok Queued OPEN cards that left the pool because they
+        have a routes.db row: {"review": n, "running": n}. A merge backlog
+        (open PRs waiting) looked like a starved queue before this."""
+        rows = dict(self.c.execute("SELECT card, state FROM routes"))
+        out = {"review": 0, "running": 0}
+        for x in cards:
+            if (x.get("status") == "Queued" and x.get("state") == "OPEN"
+                    and for_workers(x) and rows.get(x["number"]) in out):
+                out[rows[x["number"]]] += 1
+        return out
+
     def idle_why(self, w, cards, pool, taken, p0, parents=None):
         """#445: why an idle worker sees "no card" while cards wait in
         Queued: ' (Queued: #5 no worker-ok; #6 held back, ...)'. Only
         for the log line; the heartbeat state is unchanged."""
         bits = []
+        dr = self.row_drops(cards)  # #1384: counts first, they are the usual cause
+        if dr["review"]:
+            bits.append("%d have open PRs (review)" % dr["review"])
+        if dr["running"]:
+            bits.append("%d running elsewhere" % dr["running"])
         miss = [x["number"] for x in cards if x.get("status") == "Queued"
                 and x.get("state") == "OPEN" and not for_workers(x)
                 and x["number"] not in taken]
@@ -3250,7 +3270,7 @@ def main(a):
             filed_any, msg = res if ok_f else (False, "")
             f_why = msg[len("standing: "):] if ok_f else errors[n_err:][0]
             step("refill_alarm", refill_alarm, star, filed_any,
-                 f_why, int(time.time()), dry)
+                 f_why, int(time.time()), dry, r.row_drops(cards if ok else []))
         elif not star:
             step("refill_alarm", refill_alarm, star, False, "", int(time.time()), dry)
     rc = 1 if errors else 0
