@@ -1,10 +1,10 @@
-# Hourly: the needs-you sweep (#575).
+# Every 15 min: the needs-you sweep (#575, #1442).
 [Unit]
-Description=Needs-you sweep every hour
+Description=Needs-you sweep every 15 min
 
 [Timer]
 OnBootSec=10min
-OnUnitActiveSec=1h
+OnUnitActiveSec=15min
 AccuracySec=1min
 
 [Install]
