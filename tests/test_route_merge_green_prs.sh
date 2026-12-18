@@ -30,8 +30,9 @@ case "\$1 \$2" in
   "pr list") cat "$T/list.json" ;;
   "pr view") case "\$*" in *"json comments"*) cat "$T/ok.json" ;; *"json body") cat "$T/body.json" ;; *comments*) cat "$T/comments.json" ;; *) cat "$T/view.json" ;; esac ;;
   "issue list") cat "$T/issues.json" ;;
-  "pr checks") cat "$T/checks.json" ;;
-  "api --paginate") cat "$T/files.json" ;;
+  "api --paginate") case "\$4" in *check-runs*) cat "$T/runs.json" ;; *) cat "$T/files.json" ;; esac ;;
+  "api repos/"*/status) echo '{"state":"pending","statuses":[]}' ;;
+  "api repos/"*/pulls/[0-9]*) cat "$T/view.json" ;;
   "api --method") if [ -e "$T/behind.rc" ]; then exit 1; fi; cat "$T/behind" 2>/dev/null || echo 0 ;;
   "pr update-branch") exit "\${UPD_RC:-0}" ;;
   "pr merge") exit 0 ;;
@@ -66,13 +67,15 @@ export RP_JSON='[{"number":12,"changes":false}]'
 # pr LIST_EXTRA: one open PR 12 on claude3/324-x, head $HD
 pr() {
   echo '[{"number":12,"headRefName":"claude3/324-x","headRefOid":"'"$HD"'","isDraft":false,"mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS"}]'"${1:-}"'}]' >"$T/list.json"
-  echo '{"state":"OPEN","isDraft":false,"headRefName":"claude3/324-x","headRefOid":"'"$HD"'"}' >"$T/view.json"
+  echo '{"state":"open","draft":false,"head":{"ref":"claude3/324-x","sha":"'"$HD"'"}}' >"$T/view.json"
 }
+# ci CONCLUSION: one REST check-runs page for the head (#1374)
+ci() { echo '[{"check_runs":[{"name":"tests","status":"completed","conclusion":"'"$1"'"}]}]' >"$T/runs.json"; }
 review() { printf '[auto-review] %s (PR 12, head %s)\n' "$1" "${HD:0:7}" >"$T/rv/pr-12-${HD:0:12}-e3b0c442.md"; }
 reset() {
   rm -f "$T/behind" "$T/behind.rc" "$T"/*.log "$T/review.ran" "$T/body.json" "$T/comments.json" "$T/steps.txt" "$T/rv/"*; rm -rf "$T/st/"*
   HD=$H; pr
-  echo '[{"name":"tests","bucket":"pass"}]' >"$T/checks.json"
+  ci success
   echo '[[{"filename":"tools/new-tool"}]]' >"$T/files.json"
   review no-blocking-findings
   echo '{"comments":[],"reviews":[]}' >"$T/comments.json"
@@ -165,7 +168,7 @@ reset; go --dry-run
 t "dry run: no merge, no verify" '[ $rc = 0 ] && ! merged && [ ! -e "$T/board.log" ] && grep -q "would merge" <<<"$out"'
 
 reset; pr ',"x":1'; sed -i 's/"COMPLETED","conclusion":"SUCCESS"/"IN_PROGRESS"/' "$T/list.json"; go
-t "pending: no merge, no gate run" '[ $rc = 0 ] && ! merged && ! grep -q "pr view" "$T/gh.log"'
+t "pending: no merge, no gate run" '[ $rc = 0 ] && ! merged && ! grep -qE "pr view|/pulls/12$" "$T/gh.log"'
 t "pending: says so, no comment" 'grep -q "CI still running" <<<"$out" && says 0'
 
 reset; sed -i 's/"CLEAN"/"DIRTY"/' "$T/list.json"; go
@@ -241,7 +244,7 @@ reset; rm -f "$T/rv/"*; go
 t "no review yet: wait, no comment" '! merged && says 0 && grep -q "cannot decide yet" <<<"$out"'
 t "no review yet: reviewer not run" '[ ! -e "$T/review.ran" ]'
 
-reset; echo '[{"name":"tests","bucket":"fail"}]' >"$T/checks.json"; go
+reset; ci failure; go
 t "red CI: no merge, one comment" '! merged && says 1'
 
 reset; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"; SAY_RC=1 go
@@ -362,7 +365,7 @@ mgr "#507 Fix thing"; mok; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.
 t "manager PR + .ok, protected: not merged, one log line, no comment" '! merged && [ "$(grep -c "manager OK but not merged" <<<"$out")" = 1 ] && grep -q "protected path" <<<"$out" && ! grep -q "^say " "$T/say.log" 2>/dev/null'
 t "#805 manager PR + .ok, protected: one alert" '[ "$(al)" = 1 ]'
 go; t "#805 manager PR, same head: still one alert" '[ "$(al)" = 1 ]'
-mgr "#507 Fix thing"; mok; echo '[{"name":"tests","bucket":"fail"}]' >"$T/checks.json"; go
+mgr "#507 Fix thing"; mok; ci failure; go
 t "manager PR + .ok, CI red: not merged, no comment" '! merged && ! grep -q "^say " "$T/say.log" 2>/dev/null'
 mgr "#507 Fix thing"; mok; sed -i 's/"MERGEABLE"/"CONFLICTING"/' "$T/list.json"; go
 t "manager PR + .ok, conflict: not merged" '! merged'
