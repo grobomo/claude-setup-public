@@ -79,6 +79,18 @@ t "fast-forward: only the new commit" '[ "$(cat $T/seen)" = d.txt ]'
 unset PRE_PUSH_RUNNER
 reset
 
+# lock held (#1218): wait line, then the suite still runs
+printf '#!/bin/bash\nlocal x\n\n' >tools/bad-sh
+git add -A && git commit -qm warn2
+flock "$T/lock" sleep 30 & holder=$!
+sleep 1
+RUN_LOCAL_TESTS_WAIT=3 push
+t "lock held: prints the wait line" 'grep -q "pre-push: waiting for test lock" <<<"$out"'
+t "after the wait the suite still runs" '[ $rc = 1 ] && grep -q "FAIL shellcheck: tools/bad-sh" <<<"$out"'
+t "hook default wait is 600" 'grep -q "RUN_LOCAL_TESTS_WAIT:-600" .githooks/pre-push'
+kill $holder 2>/dev/null; wait $holder 2>/dev/null
+reset
+
 t "enable: sets core.hooksPath" 'tools/enable-pre-push-hook "$R" >/dev/null && [ "$(git config --local core.hooksPath)" = .githooks ]'
 t "enable: second run silent no-op" '[ -z "$(tools/enable-pre-push-hook "$R")" ]'
 t "enable: no .githooks fails" '! tools/enable-pre-push-hook "$T" 2>/dev/null'
