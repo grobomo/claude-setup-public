@@ -120,6 +120,7 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 import merge_lock  # #1363: one lock shared by every merger
+import merge_batch_tokens  # #1462: PRs a live batch token names
 try:
     import gh_limit  # #669: secondary-rate-limit backoff
 except ImportError:
@@ -293,6 +294,7 @@ def part_of(title):
 
 class Sweep:
     def __init__(self, repo, dry):
+        self.batched = {}  # #1462: filled per run
         self.repo, self.dry = repo, dry
         self.gh = env("GH", "gh")
         self.merge = env("SELF_MERGE_CMD", os.path.join(HERE, "self-merge-pr"))
@@ -748,8 +750,13 @@ class Sweep:
 
     def one(self, pr):
         n, head = str(pr["number"]), pr.get("headRefOid") or ""
-        self.carry_ok(n, head)
         branch = pr.get("headRefName") or ""
+        if branch.startswith("batch/"):  # #1462: the train's own PR
+            return
+        if int(n) in self.batched:  # #1462: the batch carries it
+            log(f"PR {n} in batch {self.batched[int(n)]}, skip")
+            return
+        self.carry_ok(n, head)
         m = re.fullmatch(BRANCH_RX, branch)
         if not m:
             if not re.match(r"claude[0-9]+/", branch):
@@ -937,6 +944,16 @@ class Sweep:
             if not self.hand_merge_protected(who, n, reason(out), head):
                 self.alert_protected(who, n, head, reason(out))
 
+    def batch_map(self):
+        """#1462: {PR number: token name} for live batch tokens. A
+        token is live while its base is origin/main (unknown main:
+        age alone, so a git failure never lets a merge through)."""
+        r = subprocess.run(["git", "-C", os.path.dirname(HERE), "rev-parse",
+                            env("BASE_REF", "origin/main")],
+                           capture_output=True, text=True)
+        main = r.stdout.strip() if r.returncode == 0 else None
+        return {n: m for n, m in merge_batch_tokens.live(main, state_dir())}
+
     def order(self, prs):
         """#1430: [(pr, rotating)]. PRs with an OK file for their head
         come first; the rest by number, starting after the saved cursor
@@ -965,6 +982,7 @@ class Sweep:
             log(f"cannot list PRs in {self.repo} (gh rc {rc})")
             return 1
         self.open_prs = {str(p.get("number")): p for p in prs}
+        self.batched = self.batch_map()
         order = self.order(prs)
         budget = float(env("SWEEP_BUDGET", "280"))  # wake kills at 300 s
         cap = int(env("SWEEP_MAX_PRS", "0") or 0)  # 0 = no cap (tests)
