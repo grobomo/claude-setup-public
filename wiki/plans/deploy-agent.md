@@ -45,6 +45,8 @@ B. Pass rule: `Pass rule:` field, snapshot at deploy, run with the shared `allow
 D. `After deploy:` field in deploy-main (merge-time snapshot, tests or listed scripts only, result on the card). Tests with a fake repo. Protected path: needs the manager's OK.
 E. Flip-PR guard (built: tools/check-flip-live-diff, #1212): a check that fails a PR labelled `flip-live` whose diff touches more than the mode line. Tests.
 H. Digest line for item 9 (the metric source for G).
+Superseded in part (#1238): F is now card P4 and G is now card P7 of [label-processes.md](label-processes.md) (a `deploy` process any worker follows, 3-day trial).
+
 F. Worker notes: a `deploy` section in the worker instructions (verdict rules, limits, evidence format) and `wiki/howto/deploy-agent.md`. After A1, B, D.
 G. Trial: 7 days. Done when every `deploy` card started within 30 min, every verdict quoted a snapshot result, no flip was reverted, and the manager read no dry-run log.
 
