@@ -102,7 +102,7 @@ def build(w):
 def check(w):
     m, out = read_map(w)
     t = topics_of(w)
-    out += [f"no topic: {r}: add a line 'Topics: a b' to the file"
+    out += [f"no topic: {r}: add a line 'Topics: a b' (names from wiki/topics.map)"
             for r in records(w) if r not in t]
     return out
 
