@@ -30,6 +30,15 @@ C='<!-- manager: changes -->'
 OK="[[{\"commit_id\":\"\$H\",\"body\":\"Manager: OK\",\"submitted_at\":\"2026-12-16T04:10:00Z\"}]]"
 if [ "\$1 \$2" = "pr view" ]; then
   n=\$3
+  if [ "\$5" = statusCheckRollup ]; then
+    case "\$n" in
+      11) echo '{"statusCheckRollup":[{"__typename":"CheckRun","name":"lint","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"continuous-work","status":"IN_PROGRESS","conclusion":""}]}' ;;
+      12) echo '{"statusCheckRollup":[{"__typename":"CheckRun","name":"unit","status":"COMPLETED","conclusion":"FAILURE"}]}' ;;
+      13) echo '{"statusCheckRollup":[{"__typename":"CheckRun","name":"a","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"b","status":"COMPLETED","conclusion":"SKIPPED"},{"__typename":"CheckRun","name":"c","status":"COMPLETED","conclusion":"NEUTRAL"}]}' ;;
+      *) echo '{"statusCheckRollup":[]}' ;;
+    esac
+    exit 0
+  fi
   case "\$*" in
     *title*)
       t="#10 Do a thing"; b=\$'## Plan\nx\n## How to test\n1. Look.\n\nTap ok if it works.\n'
@@ -71,6 +80,7 @@ t() { # name, expected rc, PR, [checks...]
   out=$(REPO=o/board PATH="$T/bin:$PATH" BOARD="$T/bin/board" SECRETARY="$T/bin/secretary" \
     ACCEPT_CMD="$T/bin/accept" \
     python3 -I "$T/tools/hand-merge-pr" "$3" 2>&1); rc=$?
+  echo "$out" >"$T/out.log"
   if [ "$rc" = "$2" ]; then echo "ok   $1 (rc $rc)"
   else echo "FAIL $1: want rc $2 got $rc :: $out"; fail=1; fi
 }
@@ -117,6 +127,14 @@ has "#834 part-only: note on card 50" sec.log "say --no-ask o/board#50 PR 8 merg
 t "#834 no card at all" 1 9
 lacks "#834 no card: no merge" gh.log "pr merge"
 lacks "#834 no card: no note" sec.log "say"
+t "#1239 CI pending" 1 11
+lacks "#1239 pending: no merge" gh.log "pr merge"
+has "#1239 names the pending check" out.log "CI still running (continuous-work)"
+t "#1239 CI failed" 1 12
+lacks "#1239 failed: no merge" gh.log "pr merge"
+has "#1239 names the failed check" out.log "CI failed (unit)"
+t "#1239 green + skipped + neutral" 0 13
+has "#1239 green: merged" gh.log "pr merge 13"
 t "usage" 4 x
 echo "fail=$fail"
 [ "$fail" = 0 ]
