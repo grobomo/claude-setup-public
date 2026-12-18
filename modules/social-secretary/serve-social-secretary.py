@@ -25,6 +25,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "comms-app"))
 import friends as F  # noqa: E402
+import summarize as S  # noqa: E402
 import login_gate  # noqa: E402
 
 MAX_NOTE = 20000
@@ -202,11 +203,13 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.login_post()
         if not self.authed():
             return
-        if self.path != "/api/note":
+        if self.path not in ("/api/note", "/api/summary"):
             return self.j(404, {"error": "not found"})
         origin, host = self.headers.get("Origin", ""), self.headers.get("Host", "")
         if origin and origin.split("://")[-1] != host:
             return self.j(403, {"error": "origin"})
+        if self.path == "/api/summary":
+            return self.summary_post()
         try:
             n = int(self.headers.get("Content-Length", "0"))
             if not 0 < n <= MAX_NOTE * 4:
@@ -225,6 +228,21 @@ class H(http.server.BaseHTTPRequestHandler):
         except Exception:
             return self.j(500, {"error": "saved, but the commit failed: tell the admin"})
         self.j(200, {"ok": True})
+
+    def summary_post(self):
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+            if not 0 < n <= 1000:
+                raise ValueError
+            slug = json.loads(self.rfile.read(n).decode("utf-8"))["id"]
+            if not isinstance(slug, str):
+                raise ValueError
+            code, out = S.summarize(NOTES_DIR, STATE_DIR, slug)
+        except FileNotFoundError:
+            return self.j(404, {"error": "no such friend"})
+        except (ValueError, KeyError, TypeError, UnicodeDecodeError):
+            return self.j(400, {"error": "bad request"})
+        self.j(code, out)
 
     def login_post(self):
         origin, host = self.headers.get("Origin", ""), self.headers.get("Host", "")
