@@ -153,6 +153,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0112 Consent page = template + access profiles (#1237)](decisions/0112-consent-template-and-profiles.md)
 - [0113 Auto-recall: borrow the design, build (#1260)](decisions/0113-auto-recall-borrow-design-and-build.md)
 - [0114 Serial merge train; OK carries over a pure update (#1287)](decisions/0114-serial-merge-train.md)
+- [0115 Trunk plus fast-forward-only prod branch; semver releases with audit (#1293)](decisions/0115-prod-branch-and-releases.md)
 - [Decision records: template and Topics line](decisions/README.md)
 - [0020 sudo window: sudo itself enforces the end time](decisions/0020-sudo-window-notafter-expiry.md) (old name; now "gsu run", see 0030)
 - [0021 gitleaks in CI for secret patterns (proposed)](decisions/0021-gitleaks-in-ci.md)
@@ -242,6 +243,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 Plans
 - [Setup scripts: fresh server -> working Claude](plans/setup-script.md)
 - [Modular VPS builder: secure a new server to our standard](plans/vps-builder.md) -- draft, #68
+- [Versions, prod and dev branch, release process](plans/versioning-and-releases.md) -- proposed, #1293
 - [CI health loop: an agent watches CI and files fixes (#960)](plans/ci-health-loop.md)
 - [Wiki viewer: browse the wiki like Wikipedia from the phone](plans/wiki-viewer.md) -- draft, #69
 - [Multi-Claude: several Claudes on the same projects](plans/multi-claude.md) -- draft, #68
