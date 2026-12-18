@@ -1,5 +1,5 @@
 #!/bin/bash
-# shellcheck disable=SC2016  # checks are eval strings
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
 # Tests for tools/report-pr-workflow-times (#1454): fake gh, seeded runs.
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
