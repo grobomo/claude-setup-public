@@ -31,6 +31,13 @@ note (not the watches that are over: board qa-close handles those):
                             (run-secretary.sh calls it every 2 min)
   write-qa-notes --dry-run  print notes and alerts; post nothing
 
+Time budget (#1321): after WQN_BUDGET seconds (default 480, under
+run-secretary's 600 s kill) no new card is started; each left-over
+card prints "#N: left for next run (budget)". A card already begun
+is finished (never stop between say and mark). With --hourly the
+run then does not count as the hourly one: .last is set so the next
+2-min tick runs again until the backlog is empty.
+
 Exit 0 ok; 1 a card could not be checked or its note was refused
 (the others still run; that card stays due).
 Env (tests): WQN_STATE (state dir, default ~/.local/state/claude-setup),
@@ -69,6 +76,8 @@ ALERTED = os.path.join(STATE, "write-qa-notes.alerted.json")
 DEFAULT_UNIT = "comms-app.service"
 TZ = ZoneInfo("America/Chicago")  # the card asks for CST times
 HOURLY = 55 * 60  # a 2-min timer: one run about every hour
+RERUN = 2 * 60  # backlog left over: the next tick runs again
+BUDGET = float(os.environ.get("WQN_BUDGET", "480"))
 UNIT_RX = re.compile(r"\b([a-z0-9][a-z0-9-]*\.(?:service|timer))\b")
 DUE_RX = re.compile(r"^#(\d+) QA note due \((\d+) h in\)")
 
@@ -309,25 +318,34 @@ def post_note(n, text):
 
 
 def run(dry=False):
+    """(exit code, number of cards left for the next run)."""
+    t0 = time.monotonic()
     conf = B.conf()
     repo = conf["REPO"]
     prs_repo = pr_repo(conf)
     cards = due_cards()
     if not cards:
-        return 0
+        return 0, 0
     bad = 0
+    left = 0
     oldest = min(c[2] for c in cards)
     day = datetime.datetime.fromtimestamp(oldest, datetime.timezone.utc).strftime("%Y-%m-%d")
     issues = gh_json("issue", "list", "-R", repo, "--state", "all", "--limit", "500",
                      "--search", f"created:>={day}", "--json", "number,title,body,createdAt,state,labels",
                      "--jq", ".[] | @json")
     if issues is None:
-        return 1  # without the follow-up search no card can be called clean
+        return 1, 0  # without the follow-up search no card can be called clean
     follow = followups(cards, issues)
     known = known_units()
     alerted = load_alerted()
     alerts, keep = [], {}
     for n, hours, since, due in cards:
+        if time.monotonic() - t0 >= BUDGET:
+            print(f"#{n}: left for next run (budget)")
+            left += 1
+            if n in alerted:
+                keep[n] = alerted[n]
+            continue
         card = gh_json("api", f"repos/{repo}/issues/{n}", "--jq",
                        "{title, body} | @json")
         comments = user_comments(repo, n, since)
@@ -387,11 +405,11 @@ def run(dry=False):
                                capture_output=True, text=True)
             if r.returncode:
                 print(f"alert not queued: {(r.stderr or r.stdout).strip()[:200]}")
-                return 1  # keys not saved: the next run tries again
+                return 1, left  # keys not saved: the next run tries again
             print(r.stdout.strip())  # "alert queued: item N"
     if not dry:
         save_json(ALERTED, keep)
-    return bad
+    return bad, left
 
 
 def main(argv):
@@ -409,7 +427,11 @@ def main(argv):
         os.makedirs(STATE, exist_ok=True)
         with open(LAST, "w") as f:  # before the run: a failing gh is not retried every 2 min
             f.write(f"{int(now())}\n")
-    return run(dry=argv == ["--dry-run"])
+    rc, left = run(dry=argv == ["--dry-run"])
+    if left and argv == ["--hourly"]:
+        with open(LAST, "w") as f:  # not the hourly run: tick again in 2 min
+            f.write(f"{int(now() - HOURLY + RERUN)}\n")
+    return rc
 
 
 if __name__ == "__main__":
