@@ -98,6 +98,14 @@ setup; sql "update reviews set head='h0-t1'"; pr t2 $((NOW-1200)); r
 chk "B5 changes was on an older commit -> fix run" '[[ $LOG == *"start claude2 5 --fix"* ]]'
 setup; pr t2 $((NOW-1200)); r --dry-run
 chk "B6 dry-run: would review, writes nothing" '[[ $OUT == *"would auto-review PR 12"* && -z $LOG ]] && [ "$(q "select count(*) from reviews")" = 1 ]'
+# #1344: a manager send-back marker (ask_at) on the same head,
+# newer than the posted review, survives a body-only edit.
+setup; pr t2 $((NOW-1080)); r
+chk "B7 send-back 2 min after the review + body edit -> fix run" '[[ $LOG == *"start claude2 5 --fix"* && $LOG != *review* ]]'
+setup; sql "update reviews set posted_at=NULL"; pr t2 $((NOW-600)); r
+chk "B8 review never posted: send-back after its start -> fix run" '[[ $LOG == *"start claude2 5 --fix"* && $LOG != *review* ]]'
+setup; pr t2 $((NOW-1200+30)); r
+chk "B9 own post stamp skew (<60 s) still counts as answered" '[[ $LOG == *"review 12"* && $LOG != *start* ]]'
 
 # P (#747): posted_at is the real post time, not the tick start.
 # A slow post (fake act sleeps 2 s) must show up in posted_at.
