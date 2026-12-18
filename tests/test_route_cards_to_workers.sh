@@ -106,6 +106,7 @@ export ROUTE_REVIEW_CMD=$T/bin/review ROUTE_SAVE_CMD=$T/bin/save
 export REVIEW_DIR=$T/rev ROUTE_ACT_CMD=$T/bin/act ROUTE_LIMITS=$T/limits.csv
 export ROUTE_MAX_5H=80  # default is off (#612); test the gate itself
 export ROUTE_EXAM_AUTO=off  # #756: only the EX tests sit exams
+export ROUTE_PROPOSE_ADD_WORKER=off  # #1355: no propose-add-worker spawn per run
 export ROUTE_P0_SPLIT=off  # #556: the split tests turn it on
 export ROUTE_P0_GRACE_S=0  # #555: no wait; the G tests set it
 export ROUTE_WORKERS=claude2 ROUTE_OUT=$T/out PATH=$T/bin:$PATH
@@ -255,6 +256,13 @@ chk "C2g cap 0 = unlimited" '[[ $LOG == *"start claude2 4"* && $OUT != *"wait fo
 reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
 rm -rf "$T/proc/45"; : >"$T/log"; r
 chk "C3 crash, no PR -> note + Queued, fail 1" '[[ $LOG == *"note 5 claude2 ended without a PR (failure 1"* && $LOG == *"move 5 Queued"* && $LOG != *unlabel* ]]'
+# #1301: the note states the cause: rc, minutes, out size, last line
+chk "C3c no out file -> cause says rc ?, out none, empty" '[[ $LOG == *"rc ?, "*" min, out none, last message: empty);"* ]]'
+reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
+mkdir -p "$T/out"; printf '%s' '{"result":"line one\nI gave up @bob http://x.io/a"}' >"$T/out/5.out"
+rm -rf "$T/proc/45"; : >"$T/log"; r
+chk "C3d out file -> cause has size and cleaned last line" '[[ $LOG == *"out 51 bytes, last message: I gave up bob [link removed]);"* ]]'
+rm -f "$T/out/5.out"
 # #917: release (line off) must come BEFORE the move to Queued, else
 # a sync-now in between pulls the card back to Now (a flap)
 chk "C3x release 5 before move 5 Queued (#917)" '[[ $LOG == *"release 5 claude2"*"move 5 Queued"* ]]'
@@ -440,5 +448,21 @@ unset PROCESS_ROOT
 # #1114: the real default planner command (no stub) must run; CI
 # runs this file, so the check rides here (workers cannot edit CI).
 chk "PL9 default planner cmd runs (no ROUTE_PLANNER_CMD stub)" 'bash "$(dirname "$0")/test_route_planner_default_cmd.sh" >/dev/null 2>&1'
+# #1355: ROUTE_PROPOSE_ADD_WORKER=off skips the propose-add-worker
+# spawn (the speed-up); unset it still runs. Observed via its state file.
+printf 'MemTotal: 64000000 kB\n' >"$T/mem"
+printf 'pass\n' >"$T/okbin"  # run as python by the tool; board runs it too
+printf '#!/bin/bash\nexit 0\n' >"$T/okboard"; chmod +x "$T/okboard"
+python3 -I -c 'import json,sys,time
+n=time.time()
+for i in range(144):
+    print(json.dumps({"kind":"admission-shadow","time":n-i*600,"held":"no-account"}))' >"$T/hist.jsonl"
+reset; rm -f "$STATE_DIR/add-worker-proposed"; cards "$(card 5 Queued 3 "$W")"
+(export ROUTE_HISTORY=$T/hist.jsonl MEMINFO=$T/mem SECRETARY=$T/okbin BOARD=$T/okboard; r)
+chk "PK1 knob off: no propose-add-worker run" '[ ! -e "$STATE_DIR/add-worker-proposed" ]'
+reset; cards "$(card 5 Queued 3 "$W")"
+(export ROUTE_HISTORY=$T/hist.jsonl MEMINFO=$T/mem SECRETARY=$T/okbin BOARD=$T/okboard ROUTE_PROPOSE_ADD_WORKER=on; r)
+chk "PK2 knob not off: propose-add-worker runs" '[ -e "$STATE_DIR/add-worker-proposed" ]'
+rm -f "$STATE_DIR/add-worker-proposed"
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]

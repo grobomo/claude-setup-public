@@ -345,6 +345,38 @@ def run(cmd, *args, extra_env=None):
     return r.stdout
 
 
+TICKS_NAME = "router-worker-ticks.jsonl"
+TICKS_MAX_BYTES = 1_000_000  # #1399: keep the newest half past this
+
+
+def log_ticks(path, v, queued_ok, now):
+    """#1399 item 7: one row per worker per tick, {"t","w","state","why",
+    "queued_ok"}, for tools/measure-worker-busy --causes. Own file, not
+    router-history.jsonl: wake-idle-claude.sh trims that one by line
+    count and per-worker rows would flush its 2-day heartbeats. Bounded:
+    past TICKS_MAX_BYTES the newest half stays. Never raises."""
+    try:
+        rows = []
+        for w, x in v.items():
+            x = x if isinstance(x, dict) else {}
+            y = x.get("why")
+            why = ",".join(sorted(y)) if isinstance(y, dict) else str(y or "")
+            rows.append(json.dumps({"t": now, "w": w, "state": str(x.get("state") or "?"),
+                                    "why": why[:40], "queued_ok": len(queued_ok or [])},
+                                   sort_keys=True))
+        with open(path, "a", encoding="ascii") as f:
+            f.write("\n".join(rows) + "\n")
+        if os.path.getsize(path) > TICKS_MAX_BYTES:
+            with open(path, encoding="ascii") as f:
+                lines = f.read().splitlines()
+            keep = lines[len(lines) // 2:]
+            with open(path + ".tmp", "w", encoding="ascii") as f:
+                f.write("\n".join(keep) + "\n")
+            os.replace(path + ".tmp", path)
+    except (OSError, ValueError, TypeError) as e:
+        print(f"worker ticks not written: {e}")
+
+
 def beat(workers, state=None, verdict=None, review=None, untriaged=None,
          errors=None, starved=None, queued_ok=None, routes=None,
          exam_running=""):
@@ -375,6 +407,8 @@ def beat(workers, state=None, verdict=None, review=None, untriaged=None,
         os.replace(p + ".tmp", p)
     except OSError as e:
         print(f"heartbeat not written: {e}")
+    log_ticks(env("ROUTE_WORKER_TICKS", os.path.join(os.path.dirname(p), TICKS_NAME)),
+              v, queued_ok, int(time.time()))
 
 
 def queued_ok_cards(cards):
@@ -1049,6 +1083,23 @@ def clean(res, limit=500):
     return res[:limit]
 
 
+def end_cause(card, started, now, rc):
+    """#1301: why a run ended with no PR, one short line for the card
+    note: exit code, minutes run, CARD.out size, the last line of the
+    last message. Worker-shaped text, so clean()."""
+    p = os.path.join(env("ROUTE_OUT", os.path.join(STATE, "routes")), f"{card}.out")
+    try:
+        size = os.path.getsize(p)
+    except OSError:
+        size = None
+    res = (last_message(card) or "").strip()
+    last = clean(res.splitlines()[-1], 160).replace("`", "'") if res else ""
+    mins = max(0, int((now - started) // 60)) if started else "?"
+    return (f"rc {'?' if rc is None else rc}, {mins} min, out "
+            f"{'none' if size is None else f'{size} bytes'}, last message: "
+            f"{last or 'empty'}")
+
+
 def num(s):
     """True if S parses as a float."""
     try:
@@ -1467,6 +1518,8 @@ class Router:
         """#662: at most once an hour ask tools/propose-add-worker whether
         the account pool is what holds work back (it alerts at most once
         per 7 days and never creates a user). Never stops the router."""
+        if env("ROUTE_PROPOSE_ADD_WORKER") == "off":  # #1355: tests skip the spawn
+            return
         if now - getattr(self, "proposed_at", 0) < 3600:
             return
         self.proposed_at = now
@@ -1916,7 +1969,8 @@ class Router:
                     continue
                 n = (self.c.execute("SELECT n FROM fails WHERE card=?", (card,)).fetchone() or [0])[0] + 1
                 print(f"#{card} {worker}: ended with no PR (failure {n})")
-                self.act("note", card, f"{worker} ended without a PR (failure {n} of {MAX_FAILS});"
+                self.act("note", card, f"{worker} ended without a PR (failure {n} of {MAX_FAILS};"
+                                       f" {end_cause(card, started, now, self.rcs.get(card))});"
                                        " card back to Queued")
                 self.move_ended(card, worker, "Queued")
                 if n >= MAX_FAILS:
