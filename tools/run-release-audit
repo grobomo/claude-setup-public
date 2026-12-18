@@ -10,7 +10,8 @@ Blockers: secrets in the tree, secrets in the git history, HIGH or
 CRITICAL OSV advisories on pinned dependencies. --fast runs only
 those three (the hotfix path). Other failures are listed, not blocking.
 Waivers: DIR/wiki/releases/audit-waivers.txt, lines "ITEM: reason";
-a waived item is reported "waived" and never blocks.
+a waived non-blocker is reported "waived"; a blocker can never be
+waived: it stays "fail" (BLOCKED) with "waiver ignored: blocker" (#1459).
 Env: OSV_URL (default the public OSV query API), AUDIT_UNIT_LIST (file
 with "unit state" lines, default `systemctl --user list-unit-files`),
 AUDIT_LINK_PAUSE (seconds between link requests, default 0.5).
@@ -317,10 +318,12 @@ def main(argv):
     rows, blocked = [], False
     for name, fn in checks:
         st, note = fn(root, a)
-        if st == "fail" and name in waive:
-            st, note = "waived", waive[name]
         if st == "fail" and name in BLOCKERS:
             blocked = True
+            if name in waive:
+                note = "waiver ignored: blocker; " + note
+        elif st == "fail" and name in waive:
+            st, note = "waived", waive[name]
         rows.append((name, st, note.replace("|", "/").replace("\n", " ")))
         print(f"{st.upper():6} {name}: {note[:120]}")
     out = [f"# Release audit {ver}", "",
