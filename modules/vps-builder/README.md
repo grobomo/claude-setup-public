@@ -85,6 +85,11 @@ Three roles; rsyslog over TLS (port 6514), set up with the
   `install-log-sender-local.sh [--check] NAME KEY CERT SERVER
   SERVER_NAME` (as root) puts key + cert in place and runs
   `vps_log_sender` locally with the pre-signed cert.
+  Path checks (tests 14-18): the script refuses symlinks, '..' and a
+  symlinked parent dir. Mutation: replacing the realpath compare
+  with ':' fails tests 17 and 18. Removing only the '-L' test is
+  not caught (the realpath compare also refuses a symlink file);
+  removing both fails 14 and 15 too.
 - `vps_log_receiver`: the log host. Accepts only certs from the
   fleet CA whose name is in `vps_log_permitted_clients`
   (x509/name). Firewall: only `vps_log_sender_addrs` may connect.
