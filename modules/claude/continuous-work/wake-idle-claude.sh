@@ -57,6 +57,15 @@ if [ -z "$S" ]; then
   S=${S:-work}
 fi
 log() { echo "$(date '+%F %T') wake: $*" >> "$LOG" 2>/dev/null; echo "$*"; }
+# #1350: one "step NAME: Ns rc N" log line per tick step, so a slow
+# tick (7-10 min seen) shows which step to cut. The line's own time is
+# the step's end; end minus N s is its start.
+step() {
+  _n=$1; shift; _t=$(date +%s)
+  "$@" >> "$LOG" 2>&1; _rc=$?
+  log "step $_n: $(( $(date +%s) - _t ))s rc $_rc" >/dev/null
+  return $_rc
+}
 # Stop all (#250): the user stopped every Claude; do nothing at all
 # (not even the board refresh) until tools/stop-all-claude --resume.
 if [ -e "$ST/STOP-ALL" ]; then log "STOP-ALL set; skipping"; exit 0; fi
@@ -134,6 +143,7 @@ M=${SNAP_MAX_MIN:-15}
 # busy board the full list never ran and a lost {worker-ok} tag
 # stayed for hours (the Stop hook then claimed worker cards).
 SF=$ST/board-snapshot.full
+T0=$(date +%s)
 if [ -s "$ST/board-snapshot.txt" ] &&
    [ -n "$(find "$SF" -mmin "-$M" 2>/dev/null)" ]; then
   :   # fresh enough
@@ -157,6 +167,7 @@ elif timeout -k 10 20 "$B" sync-now >/dev/null 2>&1   # #219: Now = task lines
 else
   rm -f "$ST/board-snapshot.txt.tmp"
 fi
+log "step board: $(( $(date +%s) - T0 ))s" >/dev/null
 # Daily board lint (plan step 5): stale and duplicate cards, written
 # once per day; the Stop hook shows it once (then renames it .shown).
 DAY=$(date +%F)
@@ -166,7 +177,7 @@ DAY=$(date +%F)
 LT="$ST/board-lint.try"
 if [ "$(cat "$ST/board-lint.day" 2>/dev/null)" != "$DAY" ] &&
    [ -z "$(find "$LT" -mmin "-${LINT_RETRY_MIN:-60}" 2>/dev/null)" ]; then
-  touch "$LT"
+  touch "$LT"; T0=$(date +%s)
   if timeout -k 10 20 "$B" lint > "$ST/board-lint.txt.tmp" 2>/dev/null; then
     echo "$DAY" > "$ST/board-lint.day"
     if [ -s "$ST/board-lint.txt.tmp" ]; then mv -f "$ST/board-lint.txt.tmp" "$ST/board-lint.txt"
@@ -174,24 +185,25 @@ if [ "$(cat "$ST/board-lint.day" 2>/dev/null)" != "$DAY" ] &&
   else
     rm -f "$ST/board-lint.txt.tmp"
   fi
+  log "step lint: $(( $(date +%s) - T0 ))s" >/dev/null
 fi
 # L2 dispatch sweep (#264, plan l1-dispatch step 3); off unless enabled.
 # Before the router, so a card labelled now is routed this tick.
 if [ "${DISPATCH_ENABLED:-}" = 1 ]; then
   W=${SWEEP_CMD-$P/tools/dispatch-queued-cards}
-  timeout -k 10 600 "$W" >> "$LOG" 2>&1 || log "dispatch sweep failed (rc $?)"
+  step dispatch timeout -k 10 600 "$W" || log "dispatch sweep failed (rc $?)"
 fi
 # Route worker-ok cards to claude2 (#239 step 3); off unless enabled.
 # Before the idle check: workers run while I work too.
 if [ "${ROUTE_ENABLED:-}" = 1 ]; then
   R=${ROUTE_CMD-$P/tools/route-cards-to-workers}
   # 960: room for one shadow review (900 s in the router).
-  timeout -k 10 960 "$R" >> "$LOG" 2>&1 || log "router failed (rc $?)"
+  step router timeout -k 10 960 "$R" || log "router failed (rc $?)"
   # #810: stop worker processes orphaned by timed-out Bash calls.
   # Off unless REAP_ORPHANS_ENABLED=1; never fails the tick.
   if [ "${REAP_ORPHANS_ENABLED:-}" = 1 ]; then
     RP=${REAP_CMD-$P/tools/reap-worker-orphans}
-    timeout -k 5 60 "$RP" >> "$LOG" 2>&1 || log "orphan reap failed (rc $?)"
+    step reap timeout -k 5 60 "$RP" || log "orphan reap failed (rc $?)"
   fi
   # #325: keep each heartbeat (one JSON line) for the daily manager
   # scorecard (idle minutes); trimmed to ~2 days of 2-min ticks.
@@ -207,14 +219,14 @@ fi
 if [ "${MERGE_SWEEP_ENABLED:-}" = 1 ]; then
   # #516: first point stacked PRs whose base merged at main.
   RC=${RETARGET_CMD-$P/tools/retarget-stacked-prs}
-  timeout -k 10 300 "$RC" >> "$LOG" 2>&1 || log "retarget failed (rc $?)"
+  step retarget timeout -k 10 300 "$RC" || log "retarget failed (rc $?)"
   MC=${MERGE_CMD-$P/tools/route-merge-green-prs}
-  timeout -k 10 300 "$MC" >> "$LOG" 2>&1 || log "merge sweep failed (rc $?)"
+  step sweep timeout -k 10 300 "$MC" || log "merge sweep failed (rc $?)"
 fi
 # Queue check (#338): cards nobody can take; merged cards to Verify.
 if [ "${QUEUE_CHECK_ENABLED:-}" = 1 ]; then
   QC=${QUEUE_CMD-$P/tools/check-queued-cards}
-  timeout -k 10 300 "$QC" >> "$LOG" 2>&1 || log "queue check failed (rc $?)"
+  step queue timeout -k 10 300 "$QC" || log "queue check failed (rc $?)"
 fi
 # compute_line: sets M and line (empty = nothing to wake for).
 compute_line() {
