@@ -94,11 +94,15 @@ after that line; a marker review-agent/briefed/pr-N-HEAD12 (the brief
 went out) then replaces it, else it fires as before.
 One plain-language line per PR on stdout (the wake script appends
 it to claude-work.log). STOP-ALL set -> does nothing.
+#1441: once per pass, at most every 10 min (not in --dry-run), it runs
+tools/rerun-network-flakes, which reruns CI runs that failed only on
+network errors (GitHub outage) instead of parking the PR.
 Exit: 0 done (also when nothing merged), 1 could not list PRs,
 2 usage or no repo.
 Env: GRADE_CMD (#840), PR_REPO, else PUBLIC_REPO (env, then board.env); never
 REPO, which is the board's card repo (#714), GH (gh),
-SELF_MERGE_CMD, ROUTE_PRS_CMD, SECRETARY, BOARD, ACCEPT_CMD (tools beside this file),
+SELF_MERGE_CMD, ROUTE_PRS_CMD, SECRETARY, BOARD, ACCEPT_CMD, RERUN_FLAKES_CMD
+(tools beside this file),
 STATE_DIR (~/.local/state/claude-setup), REVIEW_DIR,
 SWEEP_BUDGET (seconds, default 280: the wake step kills at 300),
 SWEEP_MAX_PRS (PRs per run, default 0 = no cap).
@@ -126,6 +130,8 @@ except ImportError:
     gh_limit = None
 BODY_CHECKS = {"mutation", "lesson", "source"}  # #840: grade checks a PR body edit can fix
 BLOCKERS_EVERY = 30 * 60  # #690: seconds between issue-list reads
+FLAKES_EVERY = 10 * 60  # #1441: seconds between rerun-network-flakes calls
+FLAKES_BUDGET = 60  # #1441: its log-reading budget (s); call timeout is +30
 OK_PREFIX = "Manager: OK"
 BRANCH_RX = r"(claude[0-9]+)/([0-9]+)-[A-Za-z0-9._-]+"
 BRIEF_HOLD = 30 * 60  # #1183: seconds the refused alert waits for a brief
@@ -167,11 +173,11 @@ def log(msg):
     print(f"{time.strftime('%F %T')} merge-sweep: {msg}", flush=True)
 
 
-def call(cmd, *args):
+def call(cmd, *args, timeout=300):
     """(rc, stdout) of a configured command; rc 127 if it cannot run."""
     try:
         r = subprocess.run(shlex.split(cmd) + [str(a) for a in args],
-                           capture_output=True, text=True, timeout=300)
+                           capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError) as e:
         return 127, str(e)
     return r.returncode, r.stdout
@@ -303,6 +309,7 @@ class Sweep:
         self.carry = env("CARRY_OK_CMD", os.path.join(HERE, "carry-pr-ok"))
         self.hand_merge = env("HAND_MERGE_CMD", os.path.join(HERE, "hand-merge-pr"))
         self.accept_cmd = env("ACCEPT_CMD", os.path.join(HERE, "accept-merged-decisions"))
+        self.flakes = env("RERUN_FLAKES_CMD", os.path.join(HERE, "rerun-network-flakes"))
         self.seen_path = os.path.join(state_dir(), "merge-sweep.json")
         self.open_prs = {}
         try:
@@ -636,18 +643,49 @@ class Sweep:
         key = f"protected:{n}"
         if not why.startswith("protected path") or self.seen.get(key) == head:
             return
-        if not os.path.exists(os.path.join(review_dir(), f"pr-{n}-{head[:12]}.ok")):
+        rd = review_dir()
+        if os.path.exists(os.path.join(rd, f"pr-{n}-{head[:12]}.ok")):
+            note = ""
+        elif glob.glob(os.path.join(glob.escape(rd), f"pr-{n}-*.ok")):
+            # #1367: approved at an older head, then the manager pushed
+            # (a workflow file): nobody was alerted and PR 1015 sat 8 h.
+            note = " (the head moved after your OK; re-check the new commits)"
+        else:
             return
         log(f"{who}: approved but protected; alerting once")
         if self.dry:
             return
         arc, _ = call(self.sec, "add-local", "alert", f"PR {n}: approved but protected",
                       f"PR {n}: approved but protected; run tools/hand-merge-pr {n}"
-                      f" (head {head[:7]}).")
+                      f" (head {head[:7]}){note}.")
         if arc:
             log(f"{who}: could not queue the protected alert (rc {arc})")
         else:
             self.seen[key] = head
+
+    def rerun_flakes(self, left=None):
+        """#1441: rerun CI runs that failed only on network errors
+        (GitHub outage), at most once per FLAKES_EVERY. left: seconds
+        of the sweep budget still free; the call must fit in it."""
+        now = time.time()
+        if now - self.seen.get("flakes_at", 0) < FLAKES_EVERY:
+            return
+        if gh_limit and gh_limit.blocked_for() > 0:
+            return
+        budget = float(env("FLAKES_BUDGET", "") or FLAKES_BUDGET)
+        if left is not None:
+            budget = min(budget, left - 30)
+            if budget <= 0:
+                log("flakes: skip, sweep budget used up")
+                return  # not stamped: next pass tries again
+        self.seen["flakes_at"] = now
+        os.environ["FLAKES_BUDGET"] = str(budget)
+        rc, out = call(self.flakes, timeout=budget + 30)
+        for ln in out.splitlines():
+            if ln.startswith("rerun"):
+                log(f"flakes: {ln}")
+        if rc:
+            log(f"flakes: rerun-network-flakes rc {rc}")
 
     def alert_blockers(self, open_prs):
         """#690: open PRs named by a Queued card as 'after #N (PR M)'."""
@@ -842,8 +880,8 @@ class Sweep:
         if behind is None:
             log(f"{who}: cannot tell if main moved, not merging; next tick")
             return True
-        rc, _ = call(self.merge, "--dry-run", *args)
-        if rc != 0:
+        rc, out = call(self.merge, "--dry-run", *args)
+        if rc != 0 and not self.approved_protected(rc, out, n):
             return False  # not mergeable anyway: the normal path says why
         holder = self.slot_holder(n)
         if holder:
@@ -861,6 +899,14 @@ class Sweep:
             self.seen["refresh"] = {"pr": n, "head_before": head,
                                     "head_after": "", "at": int(time.time())}
         return True
+
+    def approved_protected(self, rc, out, n):
+        """#1444: gate 3 stops a protected PR on every run, so the
+        dry-run above never passes for it. With a Manager: OK review
+        it is refreshed anyway: after the new CI hand_merge_protected
+        merges it (the OK carries over a clean main merge, #1317).
+        Only "protected path": hand-merge-pr does not take the rest."""
+        return rc == 1 and reason(out).startswith("protected path") and self.has_ok_review(n)
 
     def slot_holder(self, n):
         """#1357: the PR (str) holding the refresh slot, or "" if it is
@@ -967,8 +1013,9 @@ class Sweep:
         open_now = {str(p.get("number")) for p in prs}
         if not self.dry:
             self.alert_blockers({p.get("number") for p in prs})
+            self.rerun_flakes(budget - (time.monotonic() - start))
         self.seen = {k: v for k, v in self.seen.items()
-                     if k in open_now or k in ("blockers", "blockers_at", "refresh", "cursor")
+                     if k in open_now or k in ("blockers", "blockers_at", "refresh", "flakes_at", "cursor")
                      or (k.startswith("noroute:") and k[8:] in open_now)
                      or (k.startswith("hm:") and k[3:] in open_now)
                      or (k.startswith("ok:") and k[3:] in open_now)
