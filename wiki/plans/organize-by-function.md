@@ -1,6 +1,6 @@
 # Plan: organize the project by function (#1421, from #1418)
 
-Status: planned. Plan only: this PR moves no file. Draft decision: [0124](../decisions/0124-function-groups-one-group-per-file.md). Table of every tool, module and timer with its proposed group: [organize-by-function-manifest.md](organize-by-function-manifest.md).
+Status: planned. Plan only: this PR moves no file. Draft decision: [0125](../decisions/0125-function-groups-one-group-per-file.md). Table of every tool, module and timer with its proposed group: [organize-by-function-manifest.md](organize-by-function-manifest.md).
 
 ## Goal
 
@@ -71,4 +71,4 @@ Recommendation: its own group. Reasons: (1) it is the largest cross-section of t
 
 ## Not in this PR
 
-No file moved, no manifest enforced, no unit changed. The decision record 0124 is a draft (status proposed): the manager accepts it by merging the first phase that depends on it.
+No file moved, no manifest enforced, no unit changed. The decision record 0125 is a draft (status proposed): the manager accepts it by merging the first phase that depends on it.
