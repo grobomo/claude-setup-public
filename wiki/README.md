@@ -107,6 +107,7 @@ How the setup works today, in five points:
 - [RCA 0027: refused auto-review left a PR stuck](rca/0027-refused-review-stuck-pr.md)
 - [RCA 0028: stop-all did not save a remote worker's work](rca/0028-remote-work-not-saved-on-stop.md)
 - [RCA 0029: worker PR open 9.6 h, scorecard limit 4 h (#1063)](rca/0029-worker-pr-open-9h.md)
+- [RCA 0030: worker PR 1015 open 8 h, stale approval not alerted (#1367)](rca/0030-pr-1015-protected-head-moved.md)
 - [Projects Claude owns](inventory/projects.md)
 - [Dependencies: trusted components, hashes, vulnerability checks](inventory/dependencies.md)
 - [Installed copies: repo files copied by installers, and how each re-syncs (#893)](inventory/installed-copies.md)
