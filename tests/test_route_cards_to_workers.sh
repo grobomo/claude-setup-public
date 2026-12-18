@@ -96,7 +96,7 @@ export ROUTE_SECRETARY_CMD=$T/bin/secretary
 cat >"$T/bin/unblock" <<'XEOF'
 #!/bin/bash
 echo "unblock $*" >>"$RT/unblock.log"
-cat "$RT/unblock-out" 2>/dev/null; exit 0
+cat "$RT/unblock-out" 2>/dev/null; exit "$(cat "$RT/unblock-rc" 2>/dev/null || echo 0)"
 XEOF
 chmod +x "$T/bin/unblock"; export ROUTE_UNBLOCK_CMD=$T/bin/unblock
 export RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc
@@ -142,7 +142,7 @@ host() { printf 'MemTotal: 2000000 kB\nMemAvailable: %s kB\n' "$1" >"$T/meminfo"
   echo "$2 1.00 1.00 1/200 999" >"$T/loadavg"; }
 host 1000000 0.50
 
-reset() { rm -f "$T/unblock.log" "$STATE_DIR/P0" "$STATE_DIR/P0-stale" "$T"/actfail-* "$T"/prsfail-* "$T/state/flags.jsonl" "$T/routes.db" "$T/log" "$T/start-fails" "$T/save-fails" "$T/state/claude-work.log" "$T"/fail-* "$T/review.rc" "$T/review.verdict" "$T"/hint-* "$T"/files-*
+reset() { rm -f "$T/state/flag-retry.json" "$T/unblock.log" "$STATE_DIR/P0" "$STATE_DIR/P0-stale" "$T"/actfail-* "$T"/prsfail-* "$T/state/flags.jsonl" "$T/routes.db" "$T/log" "$T/start-fails" "$T/save-fails" "$T/state/claude-work.log" "$T"/fail-* "$T/review.rc" "$T/review.verdict" "$T"/hint-* "$T"/files-*
   rm -rf "$T/proc"/* "$T/prs"/* "$T/out"/*; : >"$T/log"; : >"$T/limits.csv"; }
 card() { # N STATUS PRIO LABELS(comma) [STATE]
   printf '{"number":%s,"status":"%s","prio":%s,"pin":false,"state":"%s","labels":[%s]}' \
@@ -362,6 +362,33 @@ cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"; rm -rf "$T/pro
 echo '{"result":"FLAG: x"}' >"$T/out/5.out"; r
 chk "E9 flag file keeps the last 200" '[ "$(wc -l <"$T/state/flags.jsonl")" = 200 ] && tail -1 "$T/state/flags.jsonl" | grep -q "FLAG: x"'
 
+# #1326: a transient flag is retried once, after 30 min
+FR=$T/state/flag-retry.json
+flagged() { # TEXT: card 5 ends with a flag
+  reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"; rm -rf "$T/proc/45"
+  printf '{"result":"%s"}' "$1" >"$T/out/5.out"; r; }
+oldflag() { python3 -I -c 'import json,sys
+d=json.load(open(sys.argv[1]))
+for v in d.values(): v["at"]-=1900
+json.dump(d,open(sys.argv[1],"w"))' "$FR"; }
+flagged "FLAG: gh returned HTTP 503 twice"
+chk "E10 transient flag -> recorded, still flagged" '[[ $LOG == *"act unlabel 5"* ]] && grep -q "\"5\"" "$FR" && [[ $LOG != *relabel* ]]'
+: >"$T/log"; r
+chk "E11 under 30 min -> no relabel" '[[ $LOG != *relabel* ]]'
+r --dry-run; oldflag; : >"$T/log"; r --dry-run
+chk "E12 dry run: says it would, changes nothing" '[[ $OUT == *"would relabel 5"* && $LOG != *relabel* ]] && grep -q "false" "$FR"'
+: >"$T/log"; r
+chk "E13 after 30 min -> relabel + one note" '[[ $LOG == *"act relabel 5"* && $LOG == *"act note 5 retrying once after a transient flag (FLAG: gh returned"* ]]'
+: >"$T/log"; r
+chk "E14 retried once only" '[[ $LOG != *relabel* ]]'
+cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"; rm -rf "$T/proc/45"
+printf '{"result":"FLAG: gh returned HTTP 503 twice"}' >"$T/out/5.out"; r; oldflag; : >"$T/log"; r
+chk "E15 2nd transient flag -> not retried" '[[ $LOG != *relabel* ]]'
+flagged "FLAG: needs a decision on the schema"
+chk "E16 non-transient flag -> untouched" '[ ! -e "$FR" ] && [[ $LOG == *"act unlabel 5"* && $LOG != *relabel* ]]'
+flagged "FLAG USER: rate limit of my own account"
+chk "E17 user flag -> never retried" '[ ! -e "$FR" ]'
+
 # F: stop-all, sweep (review findings 4, 8), old db
 reset; cards "$(card 5 Queued 3 "$W")"; r; : >"$T/log"; r --stop-all
 chk "F1 --stop-all: stop, release, no rows" '[[ $LOG == *"stop claude2 5 45 777"* && $LOG == *"act release 5 claude2"* ]] && [ -z "$(rows)" ]'
@@ -464,5 +491,15 @@ reset; cards "$(card 5 Queued 3 "$W")"
 (export ROUTE_HISTORY=$T/hist.jsonl MEMINFO=$T/mem SECRETARY=$T/okbin BOARD=$T/okboard ROUTE_PROPOSE_ADD_WORKER=on; r)
 chk "PK2 knob not off: propose-add-worker runs" '[ -e "$STATE_DIR/add-worker-proposed" ]'
 rm -f "$STATE_DIR/add-worker-proposed"
+# #1336: After: lines from unblock-cards keep a card out of this tick
+reset; cards "$(card 5 Queued 3 "$W")"; echo "#5: blocked (After: PR 44 not done)" >"$T/unblock-out"; r
+chk "AF1 '#N: blocked (After:...)' -> not routed" '[[ $LOG != *"start claude2 5"* ]] && [[ $OUT == *"#5 blocked"* ]]'
+reset; cards "$(card 5 Queued 3 "$W")"; echo "#5: held (After: lookup failed: x)" >"$T/unblock-out"; r
+chk "AF2 lookup error (held) -> not routed" '[[ $LOG != *"start claude2 5"* ]]'
+reset; cards "$(card 5 Queued 3 "$W")"; echo "after: held all (bodies unreadable: x)" >"$T/unblock-out"; echo 1 >"$T/unblock-rc"; r
+chk "AF3 held all + exit 1 -> still not routed" '[[ $LOG != *"start claude2 5"* ]]'
+rm -f "$T/unblock-rc"; reset; cards "$(card 5 Queued 3 "$W")"; : >"$T/unblock-out"; r
+chk "AF4 no After: line -> routed as before" '[[ $LOG == *"start claude2 5"* ]]'
+rm -f "$T/unblock-out"
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]

@@ -135,7 +135,11 @@ which runs modules/agent-firewall/summarize-url-quarantined
 (LOOKUP_BIN) under SCOPE_CMD and shows its summary under the link,
 labelled "from the web, unverified". One at a time, LOOKUP_DAILY_MAX
 a day (default 20), logged to STATE_DIR/receptionist-lookups.jsonl
-(mode 600). SUMMARIZE_LINKS=0 turns it off (plain links, API 404).
+(mode 600). #1289: each summary is kept per exact URL in
+STATE_DIR/link-summaries.json (mode 600, no expiry, 500 entries,
+oldest dropped). Summarize shows the saved text with its date at
+once, no cap use; "Summarize again" (`again:true`) reruns and
+replaces it. Failures are not saved. SUMMARIZE_LINKS=0 turns it off (plain links, API 404).
 
 Md reader (#252): a link in an issue to a .md file on GitHub
 (github.com/OWNER/REPO/blob/REF/PATH.md) opens in a popup instead
