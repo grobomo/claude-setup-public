@@ -1,6 +1,7 @@
 #!/bin/bash
-# #759: `secretary done ID` on a kind=review item closes the open card
-# titled exactly "Deep GitHub review". Fake gh (logs calls), no network.
+# #759, #1232: `secretary review-notes ID -F FILE` on a kind=review
+# item posts the notes on the open card titled exactly "Deep GitHub
+# review", then closes it; plain `done` is refused. Fake gh, no network.
 # shellcheck disable=SC2016,SC2034
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
@@ -23,13 +24,16 @@ chmod +x "$T/gh"
 export CLAUDE_AGENT=claude GH=$T/gh GHLOG=$T/gh.log ISSUES=$T/issues.json REPO=o/r BOARD_CMD=
 S="python3 -I $ROOT/tools/secretary"
 fresh() { export SECRETARY_DB=$T/$1.db; : > "$GHLOG"; }
-run() { out=$($S "$@" 2>"$T/err"); err=$(cat "$T/err"); }
+run() { out=$($S "$@" 2>"$T/err"); local r=$?; err=$(cat "$T/err"); return $r; }
 
 # 1. review item done: the exact-title card is closed, a near title is not
 fresh a
 echo '[{"number":41,"title":"Deep GitHub review"},{"number":42,"title":"Deep GitHub review notes"}]' > "$ISSUES"
 $S review-due >/dev/null
-run "done" 1
+printf 'Report: 0 findings.\nBoard lint: clean.\n' > "$T/notes"
+run review-notes 1 -F "$T/notes"
+check "1a notes posted once, before the close" '[ "$(grep -c "^api -X POST repos/o/r/issues/41/comments" "$GHLOG")" = 1 ] && [ "$(grep -n "issues/41/comments" "$GHLOG" | cut -d: -f1)" -lt "$(grep -n "issue close 41" "$GHLOG" | cut -d: -f1)" ]'
+check "1e notes text in the comment" 'grep "issues/41/comments" "$GHLOG" | grep -q "Report: 0 findings.|Board lint: clean."'
 check "1 review done: item done" '[[ "$out" == "item 1 done"* ]]'
 check "1b closes #41 with a tagged one-line comment" 'grep -q "^issue close 41 -R o/r -c \[L4 claude\] Review run done (item 1)$" "$GHLOG"'
 check "1c says so" '[[ "$out" == *"closed #41"* ]]'
@@ -45,15 +49,16 @@ check "2 non-review done: no card lookup" '[[ "$out" == "item 1 done" ]] && [ ! 
 fresh c
 echo '[]' > "$ISSUES"
 $S review-due >/dev/null
-run "done" 1; rc=$?
-check "3 no card: exit 0, no output beyond done, no close" '[ $rc -eq 0 ] && [ "$out" = "item 1 done" ] && [ -z "$err" ] && ! grep -q "issue close" "$GHLOG"'
+run review-notes 1 -F "$T/notes"; rc=$?
+st=$(python3 -I -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT status FROM items WHERE id=1").fetchone()[0])' "$SECRETARY_DB")
+check "3 no card: refused, item stays open, nothing posted" '[ $rc -ne 0 ] && [[ "$err" == *"no open \"Deep GitHub review\" card"* ]] && [ "$st" = waiting ] && ! grep -q "issue close\|comments" "$GHLOG"'
 
 # 4. gh fails: warning, item still done
 fresh d
 $S review-due >/dev/null
-out=$(FAKE_FAIL=1 $S "done" 1 2>"$T/err"); rc=$?; err=$(cat "$T/err")
+out=$(FAKE_FAIL=1 $S review-notes 1 -F "$T/notes" 2>"$T/err"); rc=$?; err=$(cat "$T/err")
 st=$(python3 -I -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT status FROM items WHERE id=1").fetchone()[0])' "$SECRETARY_DB")
-check "4 gh error: warning, exit 0, item done" '[ $rc -eq 0 ] && [[ "$err" == *"warning: could not close the Deep GitHub review card"* ]] && [ "$st" = done ]'
+check "4 gh error: refused, item stays open" '[ $rc -ne 0 ] && [[ "$err" == *"could not find the Deep GitHub review card"* ]] && [ "$st" = waiting ]'
 
 # 5. defer of a review item does not close the card
 fresh e
@@ -62,9 +67,24 @@ $S review-due >/dev/null
 run defer 1
 check "5 defer: card stays open" '! grep -q "issue close" "$GHLOG"'
 
+# 7. done without notes is refused, with the usage (#1232)
+fresh f
+echo '[{"number":41,"title":"Deep GitHub review"}]' > "$ISSUES"
+$S review-due >/dev/null
+run "done" 1; rc=$?
+st=$(python3 -I -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT status FROM items WHERE id=1").fetchone()[0])' "$SECRETARY_DB")
+check "7 done without notes: refused with usage, item open" '[ $rc -eq 2 ] && [[ "$err" == *"secretary review-notes 1 -F FILE"* ]] && [ "$st" = waiting ] && [ ! -s "$GHLOG" ]'
+run "done" 1 "some text"; rc=$?
+check "7b done with text also refused" '[ $rc -eq 2 ]'
+
+# 8. review-notes on a non-review item is refused
+$S add-local chat "hello" "body" >/dev/null
+run review-notes 2 -F "$T/notes"; rc=$?
+check "8 not a review item: refused" '[ $rc -eq 2 ] && [[ "$err" == *"not a review item"* ]]'
+
 # 6. checklist text says so
 $S review-due >/dev/null; out=$($S next)
-check "6 checklist: closing the item closes the card" '[[ "$out" == *"closing the item closes the \"Deep GitHub review\" card"* ]]'
+check "6 checklist: closing the item closes the card" '[[ "$out" == *"closing the item closes the card"* ]] && [[ "$out" == *"review-notes ID -F FILE"* ]]'
 
 echo "pass $pass fail $fail"
 [ "$fail" -eq 0 ]

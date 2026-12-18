@@ -252,9 +252,10 @@ out=$($S next)
 check "20a local item: no hand-off, task kept (#132)" '[ "$(tk)" != "review"* ] && ! grep -q "review" "$TK"'
 check "20 next gives the review with its steps" '[[ "$out" == "ITEM 1"*"review"*"github-review-report"* ]]'
 check "20c review starts on its card: tools/doing, no #N (#417)" '[[ "$out" == *"0. Run: tools/doing \"Deep GitHub review\""*"github-review-report"* ]]'
-out=$($S "done" 1 "all checked"); st=$($S status)
-check "20b done with text: nothing queued for GitHub (local item)" '[[ "$out" == "item 1 done" && "$st" == *"outbox 0"* ]]'
-check "21 after done, the next review can be queued" '[ "$($S review-due)" = "review queued" ]'
+$S "done" 1 "all checked" >/dev/null 2>&1; rc=$?; st=$($S status)
+check "20b done refused for a review, nothing queued (#1232)" '[ $rc = 2 ] && [[ "$st" == *"outbox 0"* ]]'
+$S defer 1 "test: free the queue" >/dev/null
+check "21 after defer, the next review can be queued" '[ "$($S review-due)" = "review queued" ]'
 # #73: two comments in a row on one issue arrive together
 export SECRETARY_DB=$T/merge.db
 echo '{"issues":[],"comments":[],"posted":[]}' > "$FAKE"
