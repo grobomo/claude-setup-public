@@ -135,7 +135,7 @@ jobs:
       contains(needs.changes.outputs.jobs, '"*"') ||
       contains(needs.changes.outputs.jobs, '"continuous-work"'))
     runs-on: ubuntu-latest
-    timeout-minutes: 10  # 4.5 min on main (#305)
+    timeout-minutes: 15  # 8-10 min on main; split in #1380
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: bash modules/claude/continuous-work/tests/test_work_hooks.sh
