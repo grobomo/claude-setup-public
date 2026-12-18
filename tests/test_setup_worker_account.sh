@@ -41,6 +41,13 @@ t "default ACL" 'getfacl -p "$T/home/.local/state/claude-setup/status" | grep -q
 t "git name" '[ "$(HOME=$T/home git config --global user.name)" = claude3 ]'
 "$S" claude3 >/dev/null 2>&1; rc=$?
 t "second run idempotent" '[ $rc = 0 ] && [ "$(grep -c record-claude-status "$T/home/.claude/settings.json")" = 1 ]'
+t "verify hook once after 2 runs (#1235)" '[ "$(grep -c block-user-systemd-verify "$T/home/.claude/settings.json")" = 1 ]'
+# the installed copy is what settings.json runs: it must block the
+# plain form and allow the XDG_RUNTIME_DIR form (#1235)
+vh() { printf '{"tool_input":{"command":"%s"}}' "$1" | HOME=$T/home sh -c "$(python3 -I -c 'import json,sys;print([h["command"] for e in json.load(open(sys.argv[1]))["hooks"]["PreToolUse"] for h in e["hooks"] if "systemd-verify" in h["command"]][0])' "$T/home/.claude/settings.json")" 2>/dev/null; }
+sa=systemd-analyze  # split so the lint does not match a test string
+t "verify hook blocks plain verify (exit 2)" 'vh "$sa --user verify x"; [ $? = 2 ]'
+t "verify hook allows XDG_RUNTIME_DIR form" 'vh "XDG_RUNTIME_DIR=\$D systemd-analyze --user verify x"'
 rm -f "$T/board.log"; "$S" --check claude3 >/dev/null 2>&1
 t "check-only does not touch the board (#665)" '[ ! -e "$T/board.log" ]'
 # #890: gsu runs this under runuser -l (login PATH, no shim). Step 9
@@ -91,6 +98,10 @@ t "M5 lost notice hook file -> check fails" '! "$S" --check claude3 >/dev/null 2
 "$S" claude3 >/dev/null 2>&1
 python3 -I -c 'import json,sys;p=sys.argv[1];d=json.load(open(p));d["hooks"]["PreToolUse"]=[e for e in d["hooks"]["PreToolUse"] if "worker-p0" not in str(e)];json.dump(d,open(p,"w"))' "$T/home/.claude/settings.json"
 t "M6 lost notice hook entry -> check fails" '! "$S" --check claude3 >/dev/null 2>&1'
+"$S" claude3 >/dev/null 2>&1
+python3 -I -c 'import json,sys;p=sys.argv[1];d=json.load(open(p));d["hooks"]["PreToolUse"]=[e for e in d["hooks"]["PreToolUse"] if "systemd-verify" not in str(e)];json.dump(d,open(p,"w"))' "$T/home/.claude/settings.json"
+t "M10 lost verify hook entry -> check fails (#1235)" '! "$S" --check claude3 >/dev/null 2>&1'
+"$S" claude3 >/dev/null 2>&1
 t "attribution hidden after setup" 'grep -q "\"pr\": \"\"" "$T/home/.claude/settings.json"'
 t "bypass kept with attribution" 'grep -q bypassPermissions "$T/home/.claude/settings.json"'
 python3 -I -c 'import json,sys;p=sys.argv[1];d=json.load(open(p));del d["attribution"];json.dump(d,open(p,"w"))' "$T/home/.claude/settings.json"
@@ -98,6 +109,6 @@ t "M7 no attribution.pr -> check fails" '! "$S" --check claude3 >/dev/null 2>&1'
 "$S" claude3 >/dev/null 2>&1
 t "re-run restores attribution.pr" '"$S" --check claude3 >/dev/null 2>&1'
 # #888: --list-sources prints the repo files it copies, no board.env needed
-t "list-sources: the 4 repo files" '[ "$(BOARD_ENV=/nonexistent "$S" --list-sources | wc -l)" = 4 ] && BOARD_ENV=/nonexistent "$S" --list-sources | grep -qx modules/claude/subagent-models/worker-rules.md && BOARD_ENV=/nonexistent "$S" --list-sources | grep -qx modules/claude/continuous-work/record-claude-status.py'
+t "list-sources: the 5 repo files" '[ "$(BOARD_ENV=/nonexistent "$S" --list-sources | wc -l)" = 5 ] && BOARD_ENV=/nonexistent "$S" --list-sources | grep -qx modules/claude/subagent-models/worker-rules.md && BOARD_ENV=/nonexistent "$S" --list-sources | grep -qx modules/claude/continuous-work/record-claude-status.py'
 echo "setup_worker_account: $pass passed, $failn failed"
 [ $failn = 0 ]
