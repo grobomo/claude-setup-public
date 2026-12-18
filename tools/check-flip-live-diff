@@ -6,7 +6,9 @@
 
 Reads a unified diff on stdin. Pass only if it changes exactly one
 file, with exactly one line removed and one line added, both naming
-a "mode" setting (case-insensitive). New, deleted, renamed, mode
+the same "mode" KEY (case-insensitive, KEY=VALUE or KEY: VALUE, same
+indent), only the value differs, and each value is one plain word
+([A-Za-z0-9_-]). A diff touching this tool fails. New, deleted, renamed, mode
 (permission) changes and binary files fail. Anything else fails
 closed. CI runs it only for PRs labelled flip-live (#1209 plan E).
 
@@ -14,6 +16,11 @@ Output: "FAIL: REASON" or "ok: FILE". Exit 0 pass, 1 fail.
 """
 import re
 import sys
+
+
+GUARD = "tools/check-flip-live-diff"
+# indent, KEY (has "mode"), separator, one plain-word value
+LINE = re.compile(r"(\s*)([\w.-]*(?i:mode)[\w.-]*)(\s*[=:]\s*)([A-Za-z0-9_-]+)")
 
 
 def check(text):
@@ -36,9 +43,11 @@ def check(text):
     if len(minus) != 1 or len(plus) != 1:
         return (f"FAIL: {len(minus)} removed and {len(plus)} added "
                 "lines, need 1 and 1")
-    for ln in minus + plus:
-        if not re.search(r"mode", ln, re.I):
-            return "FAIL: changed line is not a mode line"
+    if any(GUARD in f for f in files):
+        return "FAIL: the diff touches the guard itself"
+    a, b = (LINE.fullmatch(x) for x in (minus[0], plus[0]))
+    if not (a and b) or a.group(1, 2, 3) != b.group(1, 2, 3):
+        return "FAIL: not one mode value changed"
     m = re.match(r"diff --git a/(\S+) b/", files[0])
     return "ok: " + (m.group(1) if m else "file")
 
