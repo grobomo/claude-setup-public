@@ -66,5 +66,5 @@ Items 1-4 are built. Items 5-8 are the L1 (now L2) limits, failure points 1-4 ab
 4. Routing file-overlap rule (built: #877)
 5. L2 may only reply, label, set priority and move cards; log every action (failure point 1) (built: #1108)
 6. Fixed interrupt list: only gsu failure, CI red on main and security alert interrupt a worker (failure point 2) (built: #1123)
-7. L2 replies start "From the wiki:" and link the page (failure point 3)
+7. L2 replies start "From the wiki:" and link the page (failure point 3) (built: #1257)
 8. L2 priority changes are commented "P3 -> P2 because ..." (failure point 4)
