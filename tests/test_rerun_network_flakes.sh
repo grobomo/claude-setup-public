@@ -9,7 +9,7 @@ pass=0 fail=0
 ok() { pass=$((pass+1)); }
 bad() { fail=$((fail+1)); echo "FAIL: $1"; }
 has() { grep -qF -- "$2" <<<"$OUT" && ok || bad "$1: no '$2' in: $OUT"; }
-export NOW=1797422400 CI_REPO=example/ci GH=$T/gh T
+export NOW=1797422400 CI_REPO=example/ci GH=$T/gh T STATE_DIR=$T/st
 cat > "$T/gh" <<'G'
 #!/bin/bash
 a="$*"
@@ -64,6 +64,30 @@ reruns=$(grep -c '^run rerun' "$T/calls")
 [ "$reruns" = "$n" ] && ok || bad "reruns $reruns, want $n"
 grep -q '^run view 53 ' "$T/calls" && bad "superseded run 53 read" || ok
 grep -q 'created=%3E%3D2026-12-15T' "$T/calls" && ok || bad "default since"
+
+# second pass: cached verdicts, no log read, no new rerun
+: > "$T/calls"
+OUT=$("$S" 2>&1)
+grep -q '^run view ' "$T/calls" && bad "pass 2 read logs" || ok
+grep -q '^run rerun' "$T/calls" && bad "pass 2 reran" || ok
+has seen "seen: run 50 b50 ci: real"
+# a rerun is a new attempt: read again
+python3 -I -c 'import json,sys;p=sys.argv[1];d=json.load(open(p))
+for r in d["workflow_runs"]:
+    r["run_attempt"] = 2 if r["id"] == 50 else r["run_attempt"]
+json.dump(d,open(p,"w"))' "$T/runs.json"
+: > "$T/calls"; OUT=$("$S" 2>&1)
+grep -c '^run view ' "$T/calls" | grep -qx 1 && grep -q '^run view 50 ' "$T/calls" \
+  && ok || bad "new attempt not read once: $(cat "$T/calls")"
+# entries older than 48 h are pruned
+# (budget 0: nothing re-judged)
+NOW=$((NOW+49*3600)) FLAKES_BUDGET=0 "$S" --since 2026-12-15T00:00:00Z >/dev/null 2>&1
+grep -q '"50:1"' "$T/st/rerun-network-flakes.json" && bad "not pruned" || ok
+# budget 0: no log read, every run "skip: budget"
+rm -rf "$T/st"; : > "$T/calls"
+OUT=$(FLAKES_BUDGET=0 "$S" 2>&1)
+grep -q '^run view ' "$T/calls" && bad "budget 0 read logs" || ok
+has budget "skip: budget: run 50 b50 ci"
 
 # --dry-run: prints, no rerun
 : > "$T/calls"

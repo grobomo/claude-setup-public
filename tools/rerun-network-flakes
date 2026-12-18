@@ -13,15 +13,50 @@ tools/network-flake-patterns.txt, and run_attempt < 3, so a real
 failure that looks like the network is not rerun forever.
 Prints one line per failed run: "rerun", "real: FIRST ERROR" or
 "skip: WHY". --dry-run prints but does not rerun.
+Each verdict is kept by RUN_ID:ATTEMPT in
+STATE_DIR/rerun-network-flakes.json (pruned after 48 h): a run
+attempt's log is read once, later passes print "seen: ..." and
+never rerun it again; a rerun is a new attempt, so it is read again.
+FLAKES_BUDGET (seconds, default 60): no log is read after it runs
+out; the rest print "skip: budget" and are judged next pass.
 Env: CI_REPO (OWNER/NAME), GH (gh binary), NOW (epoch, tests),
-FLAKE_PATTERNS (pattern file).
+FLAKE_PATTERNS (pattern file), STATE_DIR, FLAKES_BUDGET.
 Exit 0 ok, 1 gh failed, 2 usage.
 """
-import importlib.machinery, importlib.util, os, re, sys, time
+import importlib.machinery, importlib.util, json, os, re, sys, time
 from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAX_ATTEMPT = 3
+KEEP = 48 * 3600  # seconds a cached verdict is kept
+
+
+def state_path():
+    d = os.environ.get("STATE_DIR") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+        "claude-setup")
+    return os.path.join(d, "rerun-network-flakes.json")
+
+
+def load_cache(path, now):
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(d, dict):
+        return {}
+    return {k: v for k, v in d.items()
+            if isinstance(v, dict) and now - float(v.get("at", 0)) < KEEP}
+
+
+def save_cache(path, cache):
+    """Atomic write, so a kill mid-pass keeps what was judged."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(cache, f)
+    os.replace(tmp, path)
 
 
 def load_flake():
@@ -90,6 +125,10 @@ def main(argv):
     if not since:
         since = datetime.fromtimestamp(now - 86400, timezone.utc).strftime(
             "%Y-%m-%dT%H:%M:%SZ")
+    budget = float(os.environ.get("FLAKES_BUDGET") or 60)
+    start = time.monotonic()
+    cpath = state_path()
+    cache = load_cache(cpath, now)
     pats = patterns(os.environ.get("FLAKE_PATTERNS")
                     or os.path.join(HERE, "network-flake-patterns.txt"))
     try:
@@ -105,15 +144,27 @@ def main(argv):
         for r in sorted(newest.values(), key=lambda x: x["id"]):
             if r.get("conclusion") != "failure":
                 continue
-            what, detail = verdict(r, errors_by_job(repo, r["id"]), pats)
             tag = f"run {r['id']} {r.get('head_branch')} {r.get('name')}"
+            key = f"{r['id']}:{r.get('run_attempt') or 1}"
+            if key in cache:
+                print(f"seen: {tag}: {cache[key]['v']}")
+                continue
+            if time.monotonic() - start >= budget:
+                print(f"skip: budget: {tag}")
+                continue
+            what, detail = verdict(r, errors_by_job(repo, r["id"]), pats)
             if what == "rerun":
                 if not dry:
                     F.gh("run", "rerun", str(r["id"]), "--failed", "--repo", repo)
                 print(f"rerun{' (dry)' if dry else ''}: {tag} ({detail})")
             else:
                 print(f"{what}: {tag}: {detail}")
-    except (F.GhFail, KeyError, ValueError) as e:
+            if not dry:
+                cache[key] = {"v": what, "at": now}
+                save_cache(cpath, cache)
+        if not dry:
+            save_cache(cpath, cache)  # also writes the 48 h prune
+    except (F.GhFail, KeyError, ValueError, OSError) as e:
         print(f"rerun-network-flakes: {e}", file=sys.stderr)
         return 1
     return 0

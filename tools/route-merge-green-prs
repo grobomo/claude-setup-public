@@ -131,6 +131,7 @@ except ImportError:
 BODY_CHECKS = {"mutation", "lesson", "source"}  # #840: grade checks a PR body edit can fix
 BLOCKERS_EVERY = 30 * 60  # #690: seconds between issue-list reads
 FLAKES_EVERY = 10 * 60  # #1441: seconds between rerun-network-flakes calls
+FLAKES_BUDGET = 60  # #1441: its log-reading budget (s); call timeout is +30
 OK_PREFIX = "Manager: OK"
 BRANCH_RX = r"(claude[0-9]+)/([0-9]+)-[A-Za-z0-9._-]+"
 BRIEF_HOLD = 30 * 60  # #1183: seconds the refused alert waits for a brief
@@ -172,11 +173,11 @@ def log(msg):
     print(f"{time.strftime('%F %T')} merge-sweep: {msg}", flush=True)
 
 
-def call(cmd, *args):
+def call(cmd, *args, timeout=300):
     """(rc, stdout) of a configured command; rc 127 if it cannot run."""
     try:
         r = subprocess.run(shlex.split(cmd) + [str(a) for a in args],
-                           capture_output=True, text=True, timeout=300)
+                           capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError) as e:
         return 127, str(e)
     return r.returncode, r.stdout
@@ -664,7 +665,9 @@ class Sweep:
         if gh_limit and gh_limit.blocked_for() > 0:
             return
         self.seen["flakes_at"] = now
-        rc, out = call(self.flakes)
+        budget = float(env("FLAKES_BUDGET", "") or FLAKES_BUDGET)
+        os.environ["FLAKES_BUDGET"] = str(budget)
+        rc, out = call(self.flakes, timeout=budget + 30)
         for ln in out.splitlines():
             if ln.startswith("rerun"):
                 log(f"flakes: {ln}")
