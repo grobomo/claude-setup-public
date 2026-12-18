@@ -327,7 +327,7 @@ def main(argv):
     out += [f"| {n} | {s} | {t} |" for n, s, t in rows]
     d = os.path.join(root, "wiki", "releases")
     os.makedirs(d, exist_ok=True)
-    with open(os.path.join(d, ver + "-audit.md"), "w", encoding="utf-8") as f:
+    with open(os.path.join(d, ver + "-audit.md"), "w", encoding="utf-8") as f:  # plain-write: one-shot report, rewritten each run
         f.write("\n".join(out) + "\n")
     print("BLOCKED" if blocked else "ok")
     return 1 if blocked else 0
