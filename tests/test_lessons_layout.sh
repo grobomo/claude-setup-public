@@ -69,4 +69,10 @@ done
 n=$(grep -cE '^\*\*Lesson:|^### Lesson' "$D/wiki/lessons.md")
 [ "$n" -le 100 ] && ok "lessons.md frozen ($n lessons)" \
   || no "lessons.md has $n lessons (max 100): new ones go in wiki/lessons/CARD-slug.md"
+# The worker brief names the Topics: line rule; without it
+# workers' first push was refused (#1364, #1365, #1370).
+b=$(grep 'Add a Lesson' "$D/tools/route-start")
+echo "$b" | grep -q 'Topics:' && echo "$b" | grep -q 'wiki/topics.map' \
+  && ok "brief names Topics: line and topics.map" \
+  || no "tools/route-start lesson line lacks Topics:/wiki/topics.map"
 exit $fail
