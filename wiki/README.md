@@ -162,6 +162,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0117 Live issue desk: own short-lived session (#1320)](decisions/0117-live-desk-own-session.md)
 - [0118 Cloud credential tools: sources, pins, token facts (#1261)](decisions/0118-cloud-cli-sources.md)
 - [0119 Carry a Manager OK by patch-id (#1334)](decisions/0119-carry-ok-by-patch-id.md)
+- [0121 CI runs once per change; stale runs cancel (#1329)](decisions/0121-ci-no-duplicate-push-runs.md)
 - [Decision records: template and Topics line](decisions/README.md)
 - [0020 sudo window: sudo itself enforces the end time](decisions/0020-sudo-window-notafter-expiry.md) (old name; now "gsu run", see 0030)
 - [0021 gitleaks in CI for secret patterns (proposed)](decisions/0021-gitleaks-in-ci.md)
@@ -384,6 +385,7 @@ Plans
 - [Auto-recall of lessons and decisions (#1147)](plans/auto-recall-notes.md) -- planned
 - [Receptionist web lookup, quarantined (#117, #220)](plans/receptionist-web-lookup.md) -- approved, building
 - [Worker idle alarm (#275)](plans/worker-idle-alarm.md) -- phase 1 built
+- [Worker busy watch (#1395)](plans/worker-busy-watch.md) -- reviewed, phase 1-2 cards filed
 - [Worker autonomy (#275)](plans/worker-autonomy.md) -- built
 - [Workers do all the work (#275)](plans/workers-do-all-work.md) -- reviewed, building
 - [gsu per worker: design (#291)](plans/gsu-per-worker.md) -- design (step 5a), install steps (5c, #293)

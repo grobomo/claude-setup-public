@@ -99,7 +99,12 @@ Exit: 0 done (also when nothing merged), 1 could not list PRs,
 Env: GRADE_CMD (#840), PR_REPO, else PUBLIC_REPO (env, then board.env); never
 REPO, which is the board's card repo (#714), GH (gh),
 SELF_MERGE_CMD, ROUTE_PRS_CMD, SECRETARY, BOARD, ACCEPT_CMD (tools beside this file),
-STATE_DIR (~/.local/state/claude-setup), REVIEW_DIR.
+STATE_DIR (~/.local/state/claude-setup), REVIEW_DIR,
+SWEEP_BUDGET (seconds, default 280: the wake step kills at 300),
+SWEEP_MAX_PRS (PRs per run, default 0 = no cap).
+Order (#1430): PRs with an OK file for their head first, then the rest
+from after the saved cursor (merge-sweep.json "cursor"), wrapping. On
+budget, stop cleanly: "sweep: reached K of N PRs, cursor PR X", exit 0.
 """
 import glob
 import json
@@ -924,6 +929,22 @@ class Sweep:
             if not self.hand_merge_protected(who, n, reason(out), head):
                 self.alert_protected(who, n, head, reason(out))
 
+    def order(self, prs):
+        """#1430: [(pr, rotating)]. PRs with an OK file for their head
+        come first; the rest by number, starting after the saved cursor
+        and wrapping, so a killed or capped run does not starve newer PRs."""
+        d, first, rest = review_dir(), [], []
+        for pr in sorted(prs, key=lambda x: x.get("number", 0)):
+            head = pr.get("headRefOid") or ""
+            ok = head and os.path.exists(
+                os.path.join(d, f"pr-{pr.get('number')}-{head[:12]}.ok"))
+            (first if ok else rest).append(pr)
+        cur = self.seen.get("cursor", 0)
+        cur = cur if isinstance(cur, int) else 0
+        rest = ([p for p in rest if p.get("number", 0) > cur]
+                + [p for p in rest if p.get("number", 0) <= cur])
+        return [(p, False) for p in first] + [(p, True) for p in rest]
+
     def run(self):
         f = "number,title,headRefName,headRefOid,isDraft,mergeable,mergeStateStatus,statusCheckRollup"
         rc, out = call(self.gh, "pr", "list", "-R", self.repo, "--state", "open",
@@ -936,13 +957,25 @@ class Sweep:
             log(f"cannot list PRs in {self.repo} (gh rc {rc})")
             return 1
         self.open_prs = {str(p.get("number")): p for p in prs}
-        for pr in sorted(prs, key=lambda x: x.get("number", 0)):
+        order = self.order(prs)
+        budget = float(env("SWEEP_BUDGET", "280"))  # wake kills at 300 s
+        cap = int(env("SWEEP_MAX_PRS", "0") or 0)  # 0 = no cap (tests)
+        start, done = time.monotonic(), 0
+        for pr, rotating in order:
+            if time.monotonic() - start >= budget or (cap and done >= cap):
+                break
             self.one(pr)
+            done += 1
+            if rotating:
+                self.seen["cursor"] = int(pr.get("number", 0))
+                self.save()  # a kill mid-run must not lose the cursor
+        if done < len(order):
+            log(f"sweep: reached {done} of {len(order)} PRs, cursor PR {self.seen.get('cursor', 0)}")
         open_now = {str(p.get("number")) for p in prs}
         if not self.dry:
             self.alert_blockers({p.get("number") for p in prs})
         self.seen = {k: v for k, v in self.seen.items()
-                     if k in open_now or k in ("blockers", "blockers_at", "refresh")
+                     if k in open_now or k in ("blockers", "blockers_at", "refresh", "cursor")
                      or (k.startswith("noroute:") and k[8:] in open_now)
                      or (k.startswith("hm:") and k[3:] in open_now)
                      or (k.startswith("ok:") and k[3:] in open_now)
