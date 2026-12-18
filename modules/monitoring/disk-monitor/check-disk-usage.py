@@ -216,17 +216,42 @@ def full_text(hits, path):
             f"({len(hits)} errors, units: {shown})")
 
 
+def snapshot_dirs():
+    """Snapshot dirs: DISK_SNAP_DIR (colon list, tests) or this
+    account's plus every worker home's (#1221)."""
+    env = os.environ.get("DISK_SNAP_DIR")
+    if env is not None:
+        return [d for d in env.split(":") if d]
+    sub = ".local/state/claude-setup/disk-snapshots"
+    return [os.path.expanduser("~/" + sub)] + sorted(
+        glob.glob("/home/*/" + sub))
+
+
+def newest_snapshots():
+    """One (account, newest file) per dir with snapshots (#1198,
+    #1221). Workers' homes may be unreadable: those are skipped."""
+    out, seen = [], set()
+    for d in snapshot_dirs():
+        files = sorted(glob.glob(os.path.join(d, "snapshot-*.txt")))
+        if files and os.path.realpath(d) not in seen:
+            seen.add(os.path.realpath(d))
+            m = re.match(r"/home/([^/]+)/", d + "/")
+            out.append((m.group(1) if m else "?", mask(files[-1])))
+    return out
+
+
 def newest_snapshot():
-    """Newest file from snapshot-disk-fill.py (#1198), or None."""
-    d = os.environ.get("DISK_SNAP_DIR") or os.path.expanduser(
-        "~/.local/state/claude-setup/disk-snapshots")
-    files = sorted(glob.glob(os.path.join(d, "snapshot-*.txt")))
-    return mask(files[-1]) if files else None
+    """Newest file of this account's dir, or None (#1198)."""
+    r = newest_snapshots()
+    return r[0][1] if r else None
 
 
 def post_full_card(text, args, trend):
-    snap = newest_snapshot()
-    snap = (f"Newest fill snapshot (#1198): {snap}" if snap else
+    snaps = newest_snapshots()
+    snap = ("Newest fill snapshot per account (#1198, #1221; each has "
+            "an \"unaccounted: N MB\" line):\n" + "".join(
+                f"    {w}: {p}\n" for w, p in snaps)
+            if snaps else
             "No fill snapshot saved (disk was never at 90% at a "
             "1-min check).")
     body = (f"The journal has \"No space left on device\" (ENOSPC): "
