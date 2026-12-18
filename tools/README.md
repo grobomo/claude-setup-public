@@ -6,7 +6,7 @@ Scripts for the manager and workers. Each script's docstring has full usage.
 
 Phase 1 of wiki/plans/batch-merge-train.md. Builds a batch of up to K approved PRs as squash commits on origin/main and records a token.
 
-    tools/build-merge-batch [N...]
+    tools/build-merge-batch N...
     tools/build-merge-batch --max K
     tools/build-merge-batch --from FILE
     tools/build-merge-batch --push
