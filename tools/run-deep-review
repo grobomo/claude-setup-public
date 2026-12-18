@@ -1,0 +1,90 @@
+#!/bin/bash
+# run-deep-review: deep review of a frozen rc tag, one fresh
+# subagent per module (#1299, phase 5 of #1293; plan:
+# wiki/plans/versioning-and-releases.md, decision 0115).
+#
+#   tools/run-deep-review TAG [--max N] [--dry-run]
+#
+# Modules: each dir under modules/, plus tools/ and wiki/, as
+# they are AT TAG (git archive; the live tree is never read).
+# Each run reviews at most N not-yet-done modules (default 3),
+# so a big review spreads over days (token budget). Done modules
+# are listed in the state file; a rerun skips them.
+# Per finding: one board card (label by-claude, column Parked,
+# for triage) and one line in wiki/releases/vX.Y.Z-audit.md.
+# A module is marked done only after its cards are filed, so a
+# crash re-reviews that one module (it may file duplicates).
+# --dry-run: print the prompt and the cards it WOULD file (one
+# placeholder per module), call no reviewer, write nothing.
+# The reviewer prints lines "FINDING: TITLE | DETAIL" or nothing.
+# Env: DEEP_REVIEW_REPO (git dir), DEEP_REVIEW_STATE (state file),
+# DEEP_REVIEW_REVIEWER (cmd: gets MODULE DIR, prompt on stdin),
+# DEEP_REVIEW_BOARD (board cmd).
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+repo=${DEEP_REVIEW_REPO:-$(cd "$here/.." && pwd)}
+board=${DEEP_REVIEW_BOARD:-$here/board}
+reviewer=${DEEP_REVIEW_REVIEWER:-$here/run-deep-review-agent}
+usage="usage: run-deep-review TAG [--max N] [--dry-run]"
+tag='' max=3 dry=0
+while [ $# -gt 0 ]; do
+  case $1 in
+    --max) shift; max=${1:-}
+      case $max in ''|*[!0-9]*) echo "$usage" >&2; exit 2 ;; esac ;;
+    --dry-run) dry=1 ;;
+    -h|--help) sed -n '2,/^set -u/p' "$0" | sed '$d' | cut -c3-; exit 0 ;;
+    -*) echo "$usage" >&2; exit 2 ;;
+    *) [ -z "$tag" ] || { echo "$usage" >&2; exit 2; }; tag=$1 ;;
+  esac
+  shift
+done
+[ -n "$tag" ] || { echo "$usage" >&2; exit 2; }
+cd "$repo" || exit 2
+git rev-parse -q --verify "refs/tags/$tag" >/dev/null ||
+  { echo "REFUSED: $tag is not a tag (review a frozen rc tag)"; exit 1; }
+case $tag in v*-rc*) ;; *) echo "REFUSED: $tag is not an rc tag (vX.Y.Z-rcN)"; exit 1 ;; esac
+ver=${tag%-rc*}
+state=${DEEP_REVIEW_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/claude-setup/deep-review-$tag.done}
+audit=wiki/releases/$ver-audit.md
+
+PROMPT="You are a fresh reviewer of ONE module of release $tag, frozen at that tag. Read only the files in the current directory. Find: (1) logic errors, (2) inefficiencies, (3) inconsistencies (code vs docs vs tests), (4) features the plan wiki/plans/versioning-and-releases.md promises but this module lacks. Report only real, checkable problems, at most 10. Print one line each, exactly: FINDING: SHORT TITLE | file:line and what is wrong. Print nothing else. No findings: print nothing."
+
+mods=$( { git ls-tree --name-only "$tag" modules/ 2>/dev/null | sed 's|/$||'
+          echo tools; echo wiki; } | sort -u)
+todo=0
+for m in $mods; do
+  grep -qxF "$m" "$state" 2>/dev/null && continue
+  [ "$todo" -lt "$max" ] || break
+  todo=$((todo+1))
+  echo "== module $m"
+  if [ $dry = 1 ]; then
+    echo "prompt: $PROMPT"
+    echo "card: [review $tag] <finding title> (module $m) -> board Parked, label by-claude"
+    continue
+  fi
+  w=$(mktemp -d) || exit 2
+  git archive "$tag" "$m" | tar -x -C "$w" || { echo "FAILED: archive $m"; rm -rf "$w"; exit 1; }
+  out=$(cd "$w" && printf '%s' "$PROMPT" | "$reviewer" "$m" "$w") ||
+    { echo "FAILED: reviewer for $m (not marked done)"; rm -rf "$w"; exit 1; }
+  rm -rf "$w"
+  n=0
+  mkdir -p "$(dirname "$audit")"
+  [ -f "$audit" ] || printf '# Deep review of %s\n\nOne line per finding; each has a board card.\n\n' "$ver" > "$audit"
+  while IFS= read -r line; do
+    case $line in "FINDING: "*) ;; *) continue ;; esac
+    body=${line#FINDING: }; title=${body%% | *}; detail=${body#* | }
+    [ "$detail" != "$body" ] || detail=$title
+    title="[review $tag] $title"
+    f=$(mktemp); printf 'Found by the deep review of %s, module %s.\n\n%s\n' "$tag" "$m" "$detail" > "$f"
+    "$board" add Parked "$title" -F "$f" || { echo "FAILED: board add ($m)"; rm -f "$f"; exit 1; }
+    rm -f "$f"
+    printf -- '- %s: %s\n' "$m" "${title#\[review "$tag"\] }" >> "$audit"
+    n=$((n+1))
+  done <<< "$out"
+  echo "$n finding(s) filed for $m"
+  mkdir -p "$(dirname "$state")"; echo "$m" >> "$state"
+done
+left=0
+for m in $mods; do grep -qxF "$m" "$state" 2>/dev/null || left=$((left+1)); done
+[ $dry = 1 ] && echo "dry run: nothing filed, nothing recorded"
+echo "reviewed $todo module(s) this run; $left not yet done"
