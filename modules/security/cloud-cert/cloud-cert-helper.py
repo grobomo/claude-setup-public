@@ -1,15 +1,19 @@
 #!/usr/bin/python3 -I
 """cloud-cert-helper: unix socket service run by the cloud-cert user (#1386).
 
-  cloud-cert-helper.py SOCKET CERT_DIR [GROUP]
+  cloud-cert-helper.py SOCKET CERT_DIR
 
-Binds SOCKET (mode 660, group GROUP if given). Line protocol, one
+Under systemd socket activation (LISTEN_FDS=1 and LISTEN_PID is our
+pid) it serves fd 3 and SOCKET is unused: systemd owns the socket and
+sets its group and mode. Otherwise it binds SOCKET itself (mode 660;
+used by tests). It never chowns: a non-root user may only pick a group
+it belongs to, so chown(2) would fail with EPERM. Line protocol, one
 request per connection:
   ping    -> "pong"
   status  -> "subject=... notAfter=..." of CERT_DIR/leaf.crt, or "no-cert"
 Never returns key bytes. Signing is added by a later part.
 """
-import grp, os, socket, subprocess, sys
+import os, socket, subprocess, sys
 
 def status(cert_dir):
     crt = os.path.join(cert_dir, "leaf.crt")
@@ -29,19 +33,21 @@ def reply(cmd, cert_dir):
     return "error unknown command"
 
 def main(argv):
-    if len(argv) not in (3, 4):
+    if len(argv) != 3:
         print(__doc__, file=sys.stderr)
         return 2
     path, cert_dir = argv[1], argv[2]
-    if os.path.lexists(path):
-        os.unlink(path)  # stale socket from a crash (dir is ours)
-    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    old = os.umask(0o117)  # socket created 660
-    srv.bind(path)
-    os.umask(old)
-    if len(argv) == 4:
-        os.chown(path, -1, grp.getgrnam(argv[3]).gr_gid)
-    srv.listen(8)
+    if os.environ.get("LISTEN_FDS") == "1" and \
+            os.environ.get("LISTEN_PID") == str(os.getpid()):
+        srv = socket.socket(fileno=3)
+    else:
+        if os.path.lexists(path):
+            os.unlink(path)  # stale socket from a crash (dir is ours)
+        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        old = os.umask(0o117)  # socket created 660
+        srv.bind(path)
+        os.umask(old)
+        srv.listen(8)
     while True:
         c, _ = srv.accept()
         with c:

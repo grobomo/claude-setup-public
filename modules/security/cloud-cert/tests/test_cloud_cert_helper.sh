@@ -43,6 +43,30 @@ rm -f "$T/d/leaf.crt"; ln -s /etc/hostname "$T/d/leaf.crt"
 "$M/setup-cloud-cert-helper.sh" --check >"$T/o" 2>&1; rc=$?
 if id cloud-cert >/dev/null 2>&1; then ok "check ran on a set-up host (rc=$rc)"
 else [ $rc = 1 ] && grep -q "FAIL no user" "$T/o" && ok "check fails before setup" || bad "check before setup"; fi
+# the old code chowned to a group the daemon user was not in (EPERM)
+python3 -I "$M/cloud-cert-helper.py" "$T/x.sock" "$T/d" 0 >"$T/o" 2>&1; rc=$?
+[ $rc = 2 ] && ok "extra group arg refused (no chown)" || bad "group arg rc=$rc"
+grep -q "os.chown\|import grp" "$M/cloud-cert-helper.py" && bad "daemon chowns" || ok "daemon never chowns"
+sed -n '/^\[Socket\]/,/^SOCKEOF/p' "$M/setup-cloud-cert-helper.sh" >"$T/s"
+for k in SocketUser=root 'SocketGroup=\$G' SocketMode=0660; do
+  grep -q "$k" "$T/s" && ok "socket unit has $k" || bad "socket unit lacks $k"
+done
+grep -q 'ExecStart=.*\$D \$G' "$M/setup-cloud-cert-helper.sh" && bad "service passes group" || ok "service has no group arg"
+# socket activation: daemon serves fd 3 when LISTEN_PID matches
+python3 -I - "$M/cloud-cert-helper.py" "$T" <<'PY' && ok "socket activation via fd 3" || bad "activation"
+import os, socket, subprocess, sys
+exe, t = sys.argv[1:3]
+path = t + "/act.sock"
+srv = socket.socket(socket.AF_UNIX); srv.bind(path); srv.listen(4)
+def pre():
+    os.dup2(srv.fileno(), 3); os.set_inheritable(3, True)
+sh = 'LISTEN_FDS=1 LISTEN_PID=$$ exec "$0" -I "$@"'
+p = subprocess.Popen(["sh", "-c", sh, sys.executable, exe, "/nonexistent/x", t + "/d"],
+                     preexec_fn=pre, close_fds=False)
+c = socket.socket(socket.AF_UNIX); c.settimeout(5); c.connect(path)
+c.sendall(b"ping"); r = c.recv(64).decode().strip(); p.kill()
+sys.exit(0 if r == "pong" else 1)
+PY
 shellcheck "$M/setup-cloud-cert-helper.sh" >/dev/null 2>&1 && ok shellcheck || bad shellcheck
 [ $fail = 0 ] && echo "ok: all cloud-cert-helper checks"
 exit $fail
