@@ -2835,8 +2835,9 @@ def heartbeat_routes(now=None):
 
 def now_why(n, worker, blocks, routes):
     """#650: why Now card n has no running worker block, or "".
-    "WORKER: PR 414 waiting for review" (route state review; "the
-    manager's OK" when the PR needs the main review), "WORKER: waiting
+    "WORKER: PR 414 waits for review (free for other cards)" or
+    "(idle since HH:MM)" (route state review; "the manager's OK" when
+    the PR needs the main review; #1398), "WORKER: waiting
     to start" (route running, the worker has no task line on n yet),
     "WORKER: idle since HH:MM" (idle block, no route). A worker busy
     on n: "" (the normal block shows)."""
@@ -2845,12 +2846,13 @@ def now_why(n, worker, blocks, routes):
     if not w:
         return ""
     b = next((x for x in blocks if x["name"] == w), None)
-    if r.get("state") == "review":
+    if b and not b["idle"] and re.match(rf"#{n}\b", b["task"]):
+        return ""  # #1398: busy on n beats a review row (e.g. a rebase)
+    if r.get("state") == "review":  # #1398: the PR waits, not the worker
         m = re.search(r"(\d+)/?$", str(r.get("pr") or ""))
         return (f"{w}: PR {m.group(1)} " if m else f"{w}: PR ") + (
-            "waiting for the manager's OK" if r.get("user") else "waiting for review")
-    if b and not b["idle"] and re.match(rf"#{n}\b", b["task"]):
-        return ""
+            "waits for the manager's OK" if r.get("user") else "waits for review") + (
+            f" (idle since {b['idle']})" if b and b["idle"] else " (free for other cards)")
     if r.get("state") == "running":
         return f"{w}: waiting to start"
     if b and b["idle"]:
