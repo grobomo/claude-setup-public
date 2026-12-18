@@ -11,7 +11,9 @@
 # so a big review spreads over days (token budget). Done modules
 # are listed in the state file; a rerun skips them.
 # Per finding: one board card (label by-claude, column Parked,
-# for triage) and one line in wiki/releases/vX.Y.Z-audit.md.
+# for triage) and one line in the audit file (next to the state file, never
+# in the repo: the live tree must stay clean; committing it is
+# the release flow's job; its path is printed at the end).
 # A module is marked done only after its cards are filed, so a
 # crash re-reviews that one module (it may file duplicates).
 # --dry-run: print the prompt and the cards it WOULD file (one
@@ -19,7 +21,7 @@
 # The reviewer prints lines "FINDING: TITLE | DETAIL" or nothing.
 # Env: DEEP_REVIEW_REPO (git dir), DEEP_REVIEW_STATE (state file),
 # DEEP_REVIEW_REVIEWER (cmd: gets MODULE DIR, prompt on stdin),
-# DEEP_REVIEW_BOARD (board cmd).
+# DEEP_REVIEW_BOARD (board cmd), DEEP_REVIEW_AUDIT (audit file).
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=${DEEP_REVIEW_REPO:-$(cd "$here/.." && pwd)}
@@ -45,7 +47,7 @@ git rev-parse -q --verify "refs/tags/$tag" >/dev/null ||
 case $tag in v*-rc*) ;; *) echo "REFUSED: $tag is not an rc tag (vX.Y.Z-rcN)"; exit 1 ;; esac
 ver=${tag%-rc*}
 state=${DEEP_REVIEW_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/claude-setup/deep-review-$tag.done}
-audit=wiki/releases/$ver-audit.md
+audit=${DEEP_REVIEW_AUDIT:-$(dirname "$state")/deep-review-$ver-audit.md}
 
 PROMPT="You are a fresh reviewer of ONE module of release $tag, frozen at that tag. Read only the files in the current directory. Find: (1) logic errors, (2) inefficiencies, (3) inconsistencies (code vs docs vs tests), (4) features the plan wiki/plans/versioning-and-releases.md promises but this module lacks. Report only real, checkable problems, at most 10. Print one line each, exactly: FINDING: SHORT TITLE | file:line and what is wrong. Print nothing else. No findings: print nothing."
 
@@ -89,3 +91,4 @@ left=0
 for m in $mods; do grep -qxF "$m" "$state" 2>/dev/null || left=$((left+1)); done
 [ $dry = 1 ] && echo "dry run: nothing filed, nothing recorded"
 echo "reviewed $todo module(s) this run; $left not yet done"
+[ $dry = 1 ] || [ ! -f "$audit" ] || echo "audit file: $audit"

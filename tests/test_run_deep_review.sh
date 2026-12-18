@@ -26,20 +26,21 @@ echo "$*" >> "$BOARD_LOG"; [ "$4" = -F ] && cat "$5" >> "$BOARD_LOG"
 EOS
 chmod +x "$T/rev" "$T/board"
 export DEEP_REVIEW_REPO=$R DEEP_REVIEW_REVIEWER=$T/rev DEEP_REVIEW_BOARD=$T/board
-export DEEP_REVIEW_STATE=$T/state BOARD_LOG=$T/log
+export DEEP_REVIEW_STATE=$T/state DEEP_REVIEW_AUDIT=$T/audit.md BOARD_LOG=$T/log
 run() { bash "$D/tools/run-deep-review" "$@"; }
 
 out=$(run v1.0.0 --max 2); [ $? -eq 1 ] && echo "$out" | grep -q 'not an rc tag' && ok "final tag refused" || no "final tag refused"
 out=$(run nope); [ $? -eq 1 ] && ok "unknown tag refused" || no "unknown tag refused"
 out=$(run v1.0.0-rc1 --max 2 --dry-run)
 echo "$out" | grep -q 'prompt: .*logic errors' && echo "$out" | grep -q 'card: .*module modules/alpha' && echo "$out" | grep -q 'card: .*module modules/beta' && ok "dry run lists prompt and cards for 2 modules" || no "dry run: $out"
-[ ! -e "$T/state" ] && [ ! -e "$T/log" ] && [ ! -e "$R/wiki/releases" ] && ok "dry run writes nothing" || no "dry run writes nothing"
+[ ! -e "$T/state" ] && [ ! -e "$T/log" ] && [ -z "$(git -C "$R" status --porcelain)" ] && ok "dry run writes nothing" || no "dry run writes nothing"
 out=$(run v1.0.0-rc1 --max 2)
 [ "$(grep -c "^add Parked" "$T/log")" = 2 ] && grep -q '^add Parked \[review v1.0.0-rc1\] bug in modules/alpha' "$T/log" && ok "2 cards filed" || no "2 cards: $(cat "$T/log")"
 grep -q 'a.sh' "$T/log" && ! grep -q 'late.sh' "$T/log" && ok "reviewer saw the tag, not later commits" || no "tag content"
-A=$R/wiki/releases/v1.0.0-audit.md
+A=$T/audit.md
 grep -q 'modules/alpha: bug in modules/alpha' "$A" && ok "audit file written" || no "audit file"
 [ "$(sort "$T/state" | tr '\n' ' ')" = "modules/alpha modules/beta " ] && ok "state has 2 done" || no "state: $(cat "$T/state")"
+[ -z "$(git -C "$R" status --porcelain)" ] && echo "$out" | grep -q "audit file: $T/audit.md" && ok "repo clean after run; audit path printed" || no "repo not clean: $(git -C "$R" status --porcelain)"
 out=$(run v1.0.0-rc1 --max 5)
 [ "$(grep -c "^add Parked" "$T/log")" = 4 ] && echo "$out" | grep -q '0 not yet done' && ok "resume does only the rest (tools, wiki)" || no "resume: $out"
 [ "$(grep -c 'bug in modules/alpha' "$T/log")" = 1 ] && ok "no module reviewed twice" || no "dup"
