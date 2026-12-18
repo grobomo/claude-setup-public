@@ -1,1 +1,0 @@
-Run by run-local-tests (tools/local-tests.d/vps-log-cert-presigned-1112.conf) and by test_vps_log_cert.sh; workflow files cannot be edited by workers

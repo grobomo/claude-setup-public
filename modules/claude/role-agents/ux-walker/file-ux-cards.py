@@ -20,7 +20,8 @@ Plan wiki/plans/ux-walker.md decisions 4 and 9. Reuses file-role-cards.py
   judgment. Labels: role:ux, manager, P4; worker-ok only for a "rule" with
   fix_file (one path) and test.
 Memory is STATE_DIR/roles/ux/. Env as file-role-cards.py (BOARD, SECRETARY,
-GH, CI_REPO, REPO, STATE_DIR). STOP-ALL skips (exit 0). Exit 0 ok, 2 error.
+GH, CI_REPO, REPO, STATE_DIR). UX_MAX_CARDS=0 is a dry run, 1 to 3 lowers
+the cap (#1315). STOP-ALL skips (exit 0). Exit 0 ok, 2 error.
 """
 import datetime, importlib.util, json, os, re, sys
 
@@ -33,6 +34,12 @@ RUN, CI = FRC.RUN, FRC.CI
 
 NAME = "ux"
 MAX_CARDS = 3
+
+
+def card_cap(env=None):
+    """UX_MAX_CARDS (#1315): 0 = dry run, 1 to 3 lowers the cap; bad = 3."""
+    v = (os.environ if env is None else env).get("UX_MAX_CARDS", "")
+    return int(v) if v in ("0", "1", "2", "3") else MAX_CARDS
 DAYS = 30
 NEED = {"rule": 1, "flow": 2, "judgment": 2}  # seen count that files a card
 ORDER = {"rule": 0, "flow": 1, "judgment": 2}
@@ -143,8 +150,8 @@ def recent_proposals(cutoff):
 
 def main(argv, stdin=None):
     args = list(argv)
-    dry = "--dry-run" in args
-    if dry:
+    dry = "--dry-run" in args or card_cap() == 0
+    if "--dry-run" in args:
         args.remove("--dry-run")
     src = None
     if "--input" in args:
@@ -200,7 +207,7 @@ def main(argv, stdin=None):
             print(f"dup: {it['key']}")
         else:
             todo.append(it)
-    todo = todo[:MAX_CARDS]
+    todo = todo[:card_cap() or MAX_CARDS]
     if dry:
         for it in todo:
             print(f"would file: {it['title']} worker-ok={it['worker_ok']} key={it['key']}")
