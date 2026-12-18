@@ -8,3 +8,4 @@ The router tests (`tests/test_route_cards_to_workers.sh`) source `tests/lib/rout
 - Pass card JSON as `"${ARR[@]}"`, never unquoted `$(...)`: the JSON has spaces and splits into broken arguments.
 
 How to check: run the whole file, not only the new IDs; a FAIL far from the edit is the sign.
+Topics: testing shell-and-scripts
