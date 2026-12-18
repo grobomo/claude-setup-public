@@ -13,9 +13,11 @@ worker-ok and a worker redid shipped work (PRs 499 and 491). This does:
    the check of tools/approve-pr, shared: its changes_review). Else
    exit 5; --over-changes "reason" merges anyway, prints the reason and
    leaves it as a note on the card.
-1b. main has no commit the PR head lacks (#1281); else refused, the
-   manager runs gh pr update-branch (not done here: a new head voids
-   the OK).
+1b. main has no commit the PR head lacks (#1281); else refused, and
+   (#1287) this runs gh pr update-branch itself: re-run after the new
+   CI. The guard carries a "Manager: OK" review across that update by
+   patch-id (#1334); a local approve-pr .ok file never stands in for
+   the review on a protected PR (#1432, decision 0068).
 2. gh pr merge --squash --delete-branch --match-head-commit HEAD.
 3. tools/accept-merged-decisions N (#765): decision records the PR
    added with "manager accepts on merge" become accepted on main.
@@ -111,6 +113,11 @@ def steps_pending(n):
 
 
 
+def repo_args():
+    r = env("PR_REPO", "")
+    return ["-R", r] if r else []
+
+
 def ci_refusal(sweep, gh, n):
     """#1239: None if every check on the head is finished and green
     (the sweep's own tests: SKIPPED/NEUTRAL are green), else the
@@ -166,6 +173,8 @@ def main(argv):
         pr = guard.gh(["pr", "view", n, "--json",
                        "title,body,headRefOid,state"], None) or {}
     except guard.Deny as e:
+        # #1432: no local .ok bypass; the guard carries a formal OK
+        # across update-branch by patch-id (#1334).
         print(f"not merged: {e}", file=sys.stderr)
         return 1
     if pr.get("state") != "OPEN":
@@ -205,10 +214,16 @@ def check_and_merge(sweep, gh, n, pr):
     """1b + 2, under the merge lock: main unchanged, then merge."""
     behind = sweep.behind_main(gh, env("PR_REPO", ""), pr["headRefOid"])
     if behind != 0:  # #1281: CI ran on an old main (or cannot tell)
-        print("not merged: " + ("cannot tell if main moved" if behind is None
-              else f"main moved ({behind} commits) since the PR's CI ran")
-              + f"; run gh pr update-branch {n}, wait for CI, approve the"
-              " new head", file=sys.stderr)
+        if behind is None:
+            print("not merged: cannot tell if main moved", file=sys.stderr)
+            return 1
+        # #1287: update the branch here; the OK carries over to a head
+        # that only merged main in, so the manager does not approve again
+        urc, _ = run(gh, "pr", "update-branch", n, *repo_args())
+        print(f"not merged: main moved ({behind} commits) since the PR's CI"
+              " ran; " + (f"branch updated, re-run after CI (OK carries over)"
+                          if urc == 0 else f"gh pr update-branch {n} failed"
+                          f" (rc {urc}); run it by hand"), file=sys.stderr)
         return 1
     rc, out = run(gh, "pr", "merge", n, "--squash", "--delete-branch",
                   "--match-head-commit", pr["headRefOid"])
