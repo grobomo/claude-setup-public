@@ -656,16 +656,22 @@ class Sweep:
         else:
             self.seen[key] = head
 
-    def rerun_flakes(self):
+    def rerun_flakes(self, left=None):
         """#1441: rerun CI runs that failed only on network errors
-        (GitHub outage), at most once per FLAKES_EVERY."""
+        (GitHub outage), at most once per FLAKES_EVERY. left: seconds
+        of the sweep budget still free; the call must fit in it."""
         now = time.time()
         if now - self.seen.get("flakes_at", 0) < FLAKES_EVERY:
             return
         if gh_limit and gh_limit.blocked_for() > 0:
             return
-        self.seen["flakes_at"] = now
         budget = float(env("FLAKES_BUDGET", "") or FLAKES_BUDGET)
+        if left is not None:
+            budget = min(budget, left - 30)
+            if budget <= 0:
+                log("flakes: skip, sweep budget used up")
+                return  # not stamped: next pass tries again
+        self.seen["flakes_at"] = now
         os.environ["FLAKES_BUDGET"] = str(budget)
         rc, out = call(self.flakes, timeout=budget + 30)
         for ln in out.splitlines():
@@ -992,7 +998,7 @@ class Sweep:
         open_now = {str(p.get("number")) for p in prs}
         if not self.dry:
             self.alert_blockers({p.get("number") for p in prs})
-            self.rerun_flakes()
+            self.rerun_flakes(budget - (time.monotonic() - start))
         self.seen = {k: v for k, v in self.seen.items()
                      if k in open_now or k in ("blockers", "blockers_at", "refresh", "flakes_at", "cursor")
                      or (k.startswith("noroute:") and k[8:] in open_now)

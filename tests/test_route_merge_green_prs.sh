@@ -560,6 +560,9 @@ go
 t "#1441 flakes: again after 10 min" '[ "$(wc -l <"$T/flk.log")" = 2 ]'
 rm -f "$T/flk.log"; go --dry-run
 t "#1441 flakes: not in --dry-run" '[ ! -e "$T/flk.log" ]'
+# flakes must fit in the sweep budget left (wake kills at 300 s)
+reset; rm -f "$T/flk.log"; SWEEP_BUDGET=20 go
+t "#1441 flakes: skip when sweep budget used up" '[ ! -e "$T/flk.log" ] && grep -q "flakes: skip, sweep budget used up" <<<"$out"'
 rm -f "$T/flk.say"
 
 reset; go
