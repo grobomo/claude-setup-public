@@ -72,7 +72,7 @@ def main(a):
     if bad:
         print("\n".join(bad), file=sys.stderr)
         return 1
-    with open(os.path.join(w, "INDEX.md"), "w", encoding="utf-8") as f:
+    with open(os.path.join(w, "INDEX.md"), "w", encoding="utf-8") as f:  # plain-write: generated, not state (#1428)
         f.write(build(w))
     return 0
 
