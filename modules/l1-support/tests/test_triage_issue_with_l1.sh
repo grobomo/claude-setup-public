@@ -98,7 +98,14 @@ iss "Add a dark theme" "Please add it."
 echo '{"related":[],"priority":"P2","urgent":false,"answer":null}' > "$T/answer"
 echo "set P2" > "$T/prio.out"; echo 0 > "$T/prio.rc"
 run '#9'
-check "empty field: helper called, reply says Set" '[ $rc = 0 ] && grep -qx "o/r#9 P2" "$T/prio.log" && grep -q "Set priority P2 (change it any time)" "$T/sec.log"'
+check "empty field: helper called, reply says Set" '[ $rc = 0 ] && grep -qx "o/r#9 P2" "$T/prio.log" && grep -q "Priority none -> P2 because no reason given (change it any time)" "$T/sec.log"'
+echo '{"related":[],"priority":"P2","urgent":false,"answer":null,"priority_why":"users blocked"}' > "$T/answer"
+echo "set P2" > "$T/prio.out"; echo 0 > "$T/prio.rc"
+run '#9'
+check "reason shown: none -> P2 because WHY" 'grep -q "Priority none -> P2 because users blocked (change" "$T/sec.log"'
+echo '{"related":[],"priority":"P2","urgent":false,"answer":null,"priority_why":"x\u00e9"}' > "$T/answer"
+run '#9'
+check "non-ASCII reason dropped" 'grep -q "because no reason given" "$T/sec.log"'
 echo '{"related":[],"priority":"P0","urgent":true,"answer":null}' > "$T/answer"
 run '#9'
 check "P0: L2 sets P1 only, says it suggests P0" '[ $rc = 0 ] && grep -qx "o/r#9 P1" "$T/prio.log" && grep -q "suggests P0" "$T/sec.log" && grep -q URGENT "$T/sec.log"'
