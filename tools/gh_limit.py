@@ -37,7 +37,8 @@ DIR = os.environ.get("GH_LIMIT_DIR",
 CALLS_LOG = os.path.join(DIR, "calls.tsv")
 BLOCK_FILE = os.path.join(DIR, "blocked-until")
 HIT_LOG = os.path.join(DIR, "hits.tsv")
-SECONDARY_RX = re.compile(r"secondary rate limit|abuse detection|rate limit exceeded.*retry", re.I)
+# #1339: also the primary "API rate limit already exceeded"
+SECONDARY_RX = re.compile(r"secondary rate limit|abuse detection|rate limit (?:already )?exceeded", re.I)
 RETRY_RX = re.compile(r"retry-after:?\s*(\d+)|(?:try again|retry)[^0-9]{0,30}?(\d+)\s*(?:second|sec)", re.I)
 BASE_WAIT = 60
 MAX_LOG_BYTES = int(os.environ.get("GH_LIMIT_MAX_LOG_BYTES", 1024 * 1024))
@@ -67,10 +68,7 @@ def _trim(path):
         f.seek(-(MAX_LOG_BYTES // 2), os.SEEK_END)
         data = f.read()
     data = data.split(b"\n", 1)[-1]  # drop the cut first line
-    tmp = f"{path}.{os.getpid()}.tmp"
-    with open(tmp, "wb") as f:
-        f.write(data)
-    os.replace(tmp, path)
+    write_atomic(path, data)
 
 
 def _append(path, line):
