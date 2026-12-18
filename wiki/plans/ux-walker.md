@@ -1,6 +1,6 @@
 # Plan: UX walker role agent (#1038, from #914)
 
-Status: building (phase 1 built: #1044; phase 5 built: #1264). Named as the next role in [role-agents.md](role-agents.md) "Open". Replaces the manual "UX walk due" card (#961) once it has run for two weeks.
+Status: building (phase 1 built: #1044; phase 5 built: #1264; phase 6 built: #1271). Named as the next role in [role-agents.md](role-agents.md) "Open". Replaces the manual "UX walk due" card (#961) once it has run for two weeks.
 
 ## Goal
 
@@ -49,7 +49,7 @@ Done when, over a 4-week trial:
 3. Look checks (built: #1056): `checks_look.py`: contrast 4.5:1, raw tokens, reduced motion, tap feedback within 100 ms (held route), console errors, "undefined" text. Where `take-screenshots.py` already checks the same thing, move the logic to a shared module `modules/comms-app/tests/lib/` and import it from both; CI stays green.
 4. Flows, harness (built: #1132): `flows.py` with the runner (390 and 375 px, light and dark, PNG and facts per step, state dir) and two flows: list and open a card. A missing element is a finding. Skips with exit 3 on low RAM.
 5. Flows, rest, part 1 (built: #1264): answer an ask, approve (bar and gsu deck), Verify ok and problem.
-6. Flows, rest, part 2: schedule day/week/month, activity, your time, settings, new issue, help menu.
+6. Flows, rest, part 2 (built: #1271): schedule day/week/month, activity, your time, settings, new issue, help menu.
 7. (built, #1051) Role file and runner glue: `roles/ux.md`, JSON schema check, sanitizing, cost caps. Tests with a fake `CLAUDE_BIN` and fake `usage-pace`: bad JSON, long title, @mention, unknown label, more than 12 screenshots (cut to 12, downscaled to 800 px), budget flag present, pace `lean` skips, "cap hit" journal line.
 8. Filing and memory: max 3 cards, P4, `role:ux` + `manager`, `worker-ok` rule, dedup (open, closed 30 days, `known-ok.json`), `seen.json` count of 2, `proposals.jsonl`. Test with a fake board: same input twice files nothing; count 1 files nothing, count 2 files; a `wontfix` closed card is never refiled.
 9. Trigger and units: inbox entry from `file-ux-walk-card`, per-role cooldown in `trigger-role-agent.py`, `ux-walk.service`, `install-continuous-work.sh`. Tests: weekly and deploy (300-line threshold) reach the trigger; cooldowns 7 days and 1 day; exit 0 on RAM skip. Built (#1057): the hourly `ux-walk-trigger` units run the trigger (a retry tick after a RAM skip), and only once `roles/ux.md` exists.

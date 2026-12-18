@@ -105,7 +105,7 @@ class T(unittest.TestCase):
     def test_no_login_401_on_every_route(self):
         for m, p in [("GET", "/"), ("GET", "/app.js"), ("GET", "/api/today"),
                      ("GET", "/api/search?q=ann"), ("GET", "/api/friend?id=ann-fake"),
-                     ("GET", "/nope"), ("POST", "/api/note"), ("POST", "/other")]:
+                     ("GET", "/nope"), ("POST", "/api/note"), ("POST", "/api/summary"), ("POST", "/other")]:
             body = json.dumps({"id": "ann-fake", "text": "x"}) if m == "POST" else None
             self.assertEqual(self.req(m, p, body)[0], 401, m + " " + p)
         s, _, _, loc = self.req("GET", "/", None, {"Accept": "text/html"})

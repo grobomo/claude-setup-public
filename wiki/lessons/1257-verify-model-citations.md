@@ -5,3 +5,5 @@ L2 now says "From the wiki: LINK" on answers. The model picks the page, but it c
 Also: tests that add model runs in the middle of a test file can trip a daily-cap test further down (3 failures here). Put new runs at the end with a fresh log.
 
 Check: `bash modules/l1-support/tests/test_triage_issue_with_l1.sh` (W3: a made-up path gets no stamp).
+
+Topics: workers wiki-and-docs

@@ -195,6 +195,36 @@ for sel, key in (("#approve button", "ux:approve-bar:missing:#approve-button"),
         ok = bool(r) and (key is None or key in [x["key"] for x in r])
         check("5k missing %r is a finding, not a crash" % sel, ok)
 
+# 5l. phase 6: schedule day/week/month, activity, your time, settings,
+# new issue, help menu
+check("5l phase 6 flows are in FLOWS",
+      {"schedule", "activity", "your-time", "settings", "new-issue",
+       "help-menu"} <= set(names))
+with tempfile.TemporaryDirectory() as d:
+    p = StubPage()
+    r = walk(p, F.FLOWS, d)
+    check("5m schedule opens the day, week and month views",
+          all("goto:http://x/schedule?view=%s" % v in p.calls
+              for v in ("24h", "week", "month")))
+    check("5n activity and Your time are opened by address",
+          "goto:http://x/activity" in p.calls and "goto:http://x/stats" in p.calls)
+    check("5o settings via ? menu, new issue typed and closed",
+          "click:#hset" in p.calls and "click:#setclose" in p.calls
+          and "fill:#ntitle:walker test title" in p.calls
+          and "click:#newclose" in p.calls)
+    check("5p a PNG per new flow",
+          all(os.path.exists(os.path.join(d, "390-light-%s.png" % n))
+              for n in ("schedule-month", "activity-open", "your-time-open",
+                        "settings-close", "new-issue-close", "help-menu-open")))
+for sel, key in (("#hset", "ux:settings:missing:#hset"),
+                 ("#ntitle", "ux:new-issue:missing:#ntitle"),
+                 ("nav.sv a[aria-current]", None),
+                 ("#atab tr", "ux:activity:missing:#atab-tr")):
+    with tempfile.TemporaryDirectory() as d:
+        r = walk(StubPage(missing=[sel]), F.FLOWS, d)
+        ok = bool(r) and (key is None or key in [x["key"] for x in r])
+        check("5q missing %r is a finding, not a crash" % sel, ok)
+
 # 6. dedupe
 a = {"key": "k"}
 check("6 same key at two views is one finding",
