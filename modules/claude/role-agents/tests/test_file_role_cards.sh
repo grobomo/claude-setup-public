@@ -124,5 +124,34 @@ reset()
 r = subprocess.run(["python3", "-I", d + "/file-role-cards.py", "ci"],
                    input="nope", env=env, capture_output=True, text=True)
 check("bad JSON: exit 2", r.returncode == 2)
+def jdir():
+    os.makedirs(t + "/state/roles/ci/journal", exist_ok=True)
+    return t + "/state/roles/ci/journal/2026-12-17-120000.json"
+def jr():
+    return json.load(open(jdir()))
+reset()
+open(jdir(), "w").write('{"status": "ok"}')
+run([card(), card(key="other-key", title="other-key bad")])
+check("journal: cards_filed 2, today 2, status kept",
+      jr() == {"status": "ok", "cards_filed": 2, "cards_filed_today": 2})
+run([card()])  # dup: nothing filed this run
+check("journal: dup run -> 0 this run, day total stays 2",
+      jr()["cards_filed"] == 0 and jr()["cards_filed_today"] == 2)
+reset()
+open(jdir(), "w").write('{"status": "ok"}')
+run([card()], "--dry-run")
+check("journal: dry-run leaves it alone", jr() == {"status": "ok"})
+reset()
+r = run([card()])
+check("journal: none present -> no crash, no file",
+      r.returncode == 0 and not os.path.exists(jdir()))
+reset()
+os.makedirs(t + "/state/roles/ci", exist_ok=True)
+open(t + "/state/roles/ci/proposals.jsonl", "w").write(
+    '{"t": "2020-01-01T12:00:00Z", "key": "old", "issue": 5}\n')
+open(jdir(), "w").write('{"status": "ok"}')
+run([card()])
+check("journal: old-day rows not counted",
+      jr()["cards_filed"] == 1 and jr()["cards_filed_today"] == 1)
 sys.exit(1 if fails else 0)
 PY

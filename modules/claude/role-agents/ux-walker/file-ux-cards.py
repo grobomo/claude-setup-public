@@ -232,6 +232,8 @@ def main(argv, stdin=None):
             with open(os.path.join(MEM, "proposals.jsonl"), "a", encoding="utf-8") as fh:
                 for r in rows:
                     fh.write(json.dumps(r) + "\n")
+        # Journal gets the count even when 0 (#1233, Agents view).
+        FRC.RUN.stamp_cards_filed(MEM, len(rows))
     return 0
 
 
