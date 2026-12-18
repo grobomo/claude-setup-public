@@ -178,6 +178,17 @@ echo "$out" | grep -q 'width ok' && ok "mutant: indented check off -> caught" ||
 MJ="$T/mutJ"; sed 's/ and not in_list:/:/' "$G" > "$MJ"
 mdd "- item" "" "    $L64 continued" "" "Plain"; out=$(python3 "$MJ" --diff "$T/diff" --body "$T/body" --files "$T/files")
 echo "$out" | grep -q 'width FAIL' && ok "mutant: list guard off -> caught" || no "list mutant survived"
+# size waiver (#1266)
+big() { good; for i in $(seq 410); do echo "+l$i" >> "$T/diff"; done; }
+big; run
+echo "$out" | grep -q 'size FAIL' && ok "over limit, no line -> size FAIL" || no "size ($out)"
+big; echo "Size: one unit because one table" >> "$T/body"; run
+echo "$out" | grep -q 'size ok' && ok "over limit + reason -> size ok" || no "size reason ($out)"
+big; echo "Size: one unit because" >> "$T/body"; run
+echo "$out" | grep -q 'size FAIL' && ok "empty reason -> size FAIL" || no "size empty ($out)"
+MS="$T/mutS"; sed 's/or bool(SIZE_WAIVER.search(body))/or False/' "$G" > "$MS"
+big; echo "Size: one unit because one table" >> "$T/body"
+out=$(python3 "$MS" --diff "$T/diff" --body "$T/body" --files "$T/files"); echo "$out" | grep -q 'size FAIL' && ok "mutant: waiver off -> caught" || no "size mutant survived"
 python3 "$G" --bogus >/dev/null 2>&1; rc=$?
 [ $rc = 2 ] && ok "bad arg -> 2" || no "bad arg ($rc)"
 REPO='' HOME=$T python3 "$G" 7 >/dev/null 2>&1; rc=$?
