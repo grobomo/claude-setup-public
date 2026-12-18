@@ -11,8 +11,10 @@ Runs only when the backlog has fewer open entries than 2x the worker
 count (open = not filed: wiki/plans/backlog.md plus PLANNER_BACKLOG,
 minus the "backlog:<id>" keys tools/file-standing-card recorded).
 
-Reads plans in wiki/plans/ whose first "Status:" line starts with
-"planned" or "building" and that have a "## Phases" heading with a
+Reads plans in wiki/plans/ whose first "Status:" word is planned,
+building, reviewed or accepted, or "draft" when the Status paragraph
+says a fresh subagent reviewed it (#1443); a Status saying "start only
+if" is skipped (the plan waits on a condition). Plans that have a "## Phases" heading with a
 numbered list ("1." "1b." "2." ...). A phase counts as built when its
 item says built/done/merged followed by a #N, e.g. "(built: #996)",
 or the Status paragraph says "phase N ... built" (not "not built"). For
@@ -106,14 +108,46 @@ def status_built(status, label):
     return re.search(rx, status) is not None
 
 
+# First Status words (#1443). OPEN feed the backlog; the rest are known
+# so tools/check-plan-phases can refuse a word nobody reads. "phase",
+# "step", "part", "card" start progress notes ("phase 2 built (#N)").
+OPEN = {"planned", "building", "reviewed", "accepted"}
+KNOWN = OPEN | {"draft", "parked", "decided", "done", "superseded",
+                "dropped", "built", "waiting", "proposed",
+                "phase", "step", "part", "card"}
+STATUS = re.compile(r"(?ms)^Status:\s*(.*?)(?=\n\s*\n|\n#|\Z)")
+
+
+def status_word(status):
+    m = re.match(r"[A-Za-z]+", status)
+    return m.group(0).lower() if m else ""
+
+
+def is_open(status):
+    """(open?, skip reason) for a Status paragraph (one line)."""
+    w = status_word(status)
+    reviewed = re.search(r"(?i)fresh[- ]subagent", status) and \
+        re.search(r"(?i)\breview", status)
+    if w not in OPEN and not (w == "draft" and reviewed):
+        return False, ""
+    if re.search(r"(?i)\bstart only if\b", status):
+        return False, "Status says 'start only if'"
+    return True, ""
+
+
 def candidate(path):
     """(id, key, entry text) for the first unbuilt phase, or None."""
     text = read(path)
     # The Status paragraph (it may wrap onto the next lines).
-    st = re.search(r"(?ms)^Status:\s*(.*?)(?=\n\s*\n|\n#|\Z)", text)
-    if not st or not re.match(r"(?i)(planned|building)\b", st.group(1)):
+    st = STATUS.search(text)
+    if not st:
         return None
     status = " ".join(st.group(1).split())
+    ok, why = is_open(status)
+    if not ok:
+        if why:
+            print(f"skip {os.path.basename(path)}: {why}")
+        return None
     stem = os.path.basename(path)[:-3]
     h1 = re.search(r"(?m)^# (?:Plan:\s*)?(.+?)\s*$", text)
     name = h1.group(1) if h1 else stem

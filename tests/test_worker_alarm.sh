@@ -382,6 +382,31 @@ NOW=$((T0+1000)); hb busy; nogh show
 chk "C3 gh fails, cache over 3 x TTL: check-failing alarm only" 'has "OLD PR check failing: gh error (cache 16 min old)" && ! has "PR 813"'
 unset GH_JSON; export GH_JSON=$T/prs.json
 
+echo "== host busy (#1403)"
+echo "[]" >"$T/prs.json"
+printf 'USER %%CPU ELAPSED COMMAND\nburn 99.0 05:00 stress\nroot 40.5 1-02:00:00 python3\nw2 10.0 00:10 node\nx 1.0 00:01 other\n' >"$T/ps.txt"
+export ALARM_PS_CMD="cat $T/ps.txt"
+echo "9.40 8.00 6.00 1/200 99" >"$T/loadavg"; export ROUTE_LOADAVG=$T/loadavg
+reset; hb host-busy; run; NOW=$((T0+540)); hb host-busy; run
+chk "H1 host-busy 9 min: quiet" '[ -z "$OUT" ]'
+NOW=$((T0+660)); hb host-busy; run
+chk "H2 11 min: one HOST-BUSY line with age and load" '[ "$(grep -c HOST-BUSY <<<"$OUT")" = 1 ] && has "HOST-BUSY claude2 11m load 9.4"'
+chk "H3 names top 3 CPU users, not the 4th" 'has "burn 99.0% stress 05:00" && has "root 40.5% python3" && has "w2 10.0% node" && ! has "other"'
+NOW=$((T0+700)); hb host-busy; run
+chk "H4 repeat within REPEAT_MIN: quiet" '[ -z "$OUT" ]'
+NOW=$((T0+700+1800)); hb host-busy; run
+chk "H5 after REPEAT_MIN: again" 'has "HOST-BUSY claude2 41m"'
+NOW=$((T0+700+1900)); hb busy; run; run show
+chk "H6 state clears: line clears" '[ -z "$OUT" ]'
+NOW=$((T0+7000)); hb host-busy; run; NOW=$((T0+7300)); hb host-busy; run
+chk "H7 new episode restarts the clock: 5 min quiet" '[ -z "$OUT" ]'
+run ack claude2 30; NOW=$((T0+7700)); hb host-busy; run
+chk "H8 ack snoozes it" '[ -z "$OUT" ]'
+reset; hbq host-busy "5"; run; NOW=$((T0+660)); hbq host-busy "5"; run
+chk "H9 ALL IDLE too: one merged line, no double alarm" '[ "$(wc -l <<<"$OUT")" = 1 ] && has "ALL IDLE: 1 worker-ok" && has "HOST-BUSY claude2 11m load 9.4" && has "burn"'
+reset; hb host-busy "" 600; run
+chk "H10 stale heartbeat: only ROUTER DEAD" 'has "ROUTER DEAD" && ! has "HOST-BUSY"'
+
 run bogus
 chk "X1 unknown mode: usage, rc 2" '[ $RC = 2 ] && has "Usage"'
 
