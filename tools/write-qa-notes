@@ -62,6 +62,8 @@ import time
 from zoneinfo import ZoneInfo
 
 HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+from atomic_write import write_atomic  # noqa: E402  (#1102)
 BOARD_CMD = os.environ.get("WQN_BOARD", os.path.join(HERE, "board"))
 SEC = os.environ.get("WQN_SECRETARY", os.path.join(HERE, "secretary"))
 JOURNALCTL = os.environ.get("WQN_JOURNALCTL", "journalctl")
@@ -429,8 +431,8 @@ def main(argv):
             f.write(f"{int(now())}\n")
     rc, left = run(dry=argv == ["--dry-run"])
     if left and argv == ["--hourly"]:
-        with open(LAST, "w") as f:  # not the hourly run: tick again in 2 min
-            f.write(f"{int(now() - HOURLY + RERUN)}\n")
+        # not the hourly run: tick again in 2 min
+        write_atomic(LAST, f"{int(now() - HOURLY + RERUN)}\n")
     return rc
 
 
