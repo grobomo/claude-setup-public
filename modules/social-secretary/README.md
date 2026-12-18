@@ -36,5 +36,9 @@ Plan: [wiki/plans/social-secretary.md](../../wiki/plans/social-secretary.md). Pa
 - Test: `python3 -I modules/social-secretary/tests/test_build_today.py`
 - Not installed: copying the units to `~/.config/systemd/user/` and enabling the timer is a human step.
 
+## Summary call (#1270)
+`summarize.py`: one `claude -p --model haiku --tools ""` call per friend, fed only that friend's file. Cached by a hash of the file (a new note means a new call). Daily budget `SECRETARY_SUMMARY_BUDGET` (default 20); a call counts before it starts. The page route is `POST /api/summary` with `{"id": slug}`; it answers 429 when the budget is used. The notes go to the Claude API.
+- Test: `python3 -I modules/social-secretary/tests/test_summarize.py`
+
 ## Not built yet
-1. Claude summary and topics call (the user's account pays; say so on the page).
+1. A button on the page that calls `/api/summary` (say on the page that the notes go to the Claude API).
