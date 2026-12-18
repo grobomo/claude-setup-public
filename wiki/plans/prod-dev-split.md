@@ -55,3 +55,7 @@ Checks that confirm what the user sees take the URL of the prod app:
 - `tools/file-ux-walk-card` files a card and never opens a URL.
 
 At cutover, set PROD_URL in the checks' environment (the units' env file); dev checks keep SNAP_URL.
+
+## Phases
+
+No buildable steps here: PROD_URL for snap-live-app is done in this PR. The TLS front end check (phase 3b) is filed by the versioning plan.
