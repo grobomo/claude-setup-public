@@ -3921,6 +3921,38 @@ def recent_path():
     return os.path.join(STATE, "recent-issues.json")
 
 
+WATCH_LOCK = threading.Lock()
+WATCH_KEEP_S = 300  # entries older than this are dropped on write; the reader's cutoff is 45 s
+
+
+def watching_path():
+    return os.path.join(STATE, "watching.json")
+
+
+def record_watching(n):
+    """#1324 (plan live-issue-desk): note that issue n's page is open
+    right now. Only the page's own 5 s poll calls this (it adds
+    ?watch=1); tools/watching reads the file. Never raises."""
+    now = time.time()
+    with WATCH_LOCK:
+        try:
+            try:
+                with open(watching_path(), encoding="utf-8") as f:
+                    old = json.load(f)
+                old = {k: v for k, v in old.items() if isinstance(v, (int, float)) and now - v < WATCH_KEEP_S}
+            except (OSError, ValueError, AttributeError):
+                old = {}
+            old[str(n)] = now
+            os.makedirs(STATE, exist_ok=True)
+            tmp = watching_path() + ".tmp"
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as o:
+                json.dump(old, o)
+            os.replace(tmp, watching_path())  # atomic: readers see old or new
+        except OSError as e:
+            print(f"comms-app: watching not saved: {e}", file=sys.stderr)
+
+
 def recent_load():
     try:
         with open(recent_path(), encoding="utf-8") as f:
@@ -4978,7 +5010,7 @@ fetch(lq()).then(function(r){if(!r.ok)throw new Error("list HTTP "+r.status);if(
  if(j!=cl()){localStorage.setItem("list",j);show(d)}}).catch(function(){});liveIssue()}
 function liveIssue(){if(document.hidden)return;
  var n=cur,B=$("box");if($("modal").hidden||!n||LOADING||$("comments").querySelector(".menu"))return;
- fetch("api/issue/"+n+(SHOW>5?"?show="+SHOW:"")).then(function(r){return r.json()}).then(function(d){
+ fetch("api/issue/"+n+"?watch=1"+(SHOW>5?"&show="+SHOW:"")).then(function(r){return r.json()}).then(function(d){
  if(JSON.stringify(d)==LASTJ||$("modal").hidden||cur!=n||LOADING||$("comments").querySelector(".menu"))return;
  var end=B.scrollHeight-B.scrollTop-B.clientHeight<40;open_(n,undefined,end?null:B.scrollTop)}).catch(function(){})}
 setInterval(live,5000);setInterval(liveIssue,5000);document.addEventListener("visibilitychange",function(){if(!document.hidden){ACT=Date.now();live()}});
@@ -5993,6 +6025,8 @@ class H(http.server.BaseHTTPRequestHandler):
             if m:
                 k = re.search(r"[?&]show=(\d{1,4})(&|$)", self.path)
                 d = issue_cached(int(m.group(1)), int(k.group(1)) if k else 5)
+                if re.search(r"[?&]watch=1(&|$)", self.path):  # #1324: only the live poll
+                    record_watching(int(m.group(1)))
                 record_recent([int(m.group(1))], "viewed", str(d.get("title") or ""))  # #234
                 return self.out(200, json.dumps(d))
             if p == "/api/recent":  # #234: ?page=K, 10 a page
