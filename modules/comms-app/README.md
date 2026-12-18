@@ -55,9 +55,7 @@ Dev copy (#1436, #1293 phase 3b, plan `wiki/plans/versioning-and-releases.md`): 
 | `RECEPTION_DIR` (chat notes) | `~/.local/share/claude-setup/receptionist` | `~/.local/share/claude-setup-dev/receptionist` |
 | `COMMS_ENV` | unset | `dev` |
 
-With `COMMS_ENV=dev` a red "DEV vX.Y.Z+N" bar shows on top of the list and chat pages: `VERSION` plus the commits since the newest `v*` tag (all commits until the first tag exists). Without it there is no banner. Shared on purpose: the board and GitHub (same `COMMS_REPO`). Still shared until the state-split table of the plan is done: `comms-people.env`, `claude-wake.env`, the browser live dir. Install (the normal way, copy the unit; it is NOT enabled until the cutover, #1300):
-
-    cp comms-app-dev.service ~/.config/systemd/user/
+With `COMMS_ENV=dev` a red "DEV vX.Y.Z+N" bar shows on top of the list and chat pages: `VERSION` plus the commits since the newest `v*` tag (all commits until the first tag exists). Without it there is no banner. Shared on purpose: the board and GitHub (same `COMMS_REPO`). Still shared until the state-split table of the plan is done: `comms-people.env`, `claude-wake.env`, the browser live dir. Install (the normal way: copy `comms-app-dev.service` to `~/.config/systemd/user/`; it is NOT enabled until the cutover, #1300).
 
 Test: `tests/test_dev_app.sh` (both apps at once, separate state, a chat sent on dev is not on prod, banner only on dev).
 
