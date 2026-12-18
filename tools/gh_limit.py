@@ -67,10 +67,7 @@ def _trim(path):
         f.seek(-(MAX_LOG_BYTES // 2), os.SEEK_END)
         data = f.read()
     data = data.split(b"\n", 1)[-1]  # drop the cut first line
-    tmp = f"{path}.{os.getpid()}.tmp"
-    with open(tmp, "wb") as f:
-        f.write(data)
-    os.replace(tmp, path)
+    write_atomic(path, data)
 
 
 def _append(path, line):
