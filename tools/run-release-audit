@@ -176,7 +176,8 @@ def vulns(root, a):
     if a["no_network"]:
         return ("skip", "--no-network", "skip", "--no-network")
     any_v, high, err = [], [], 0
-    for name, ver in pins(root):
+    pl = pins(root)
+    for name, ver in pl:
         try:
             vs = osv(name, ver)
         except Exception:
@@ -187,11 +188,14 @@ def vulns(root, a):
             any_v.append(f"{name} {ver} {v.get('id')}")
             if sev in ("HIGH", "CRITICAL"):
                 high.append(f"{name} {ver} {v.get('id')}")
-    note = f"{len(pins(root))} pins, {err} lookups failed"
+    note = f"{len(pl)} pins, {err} lookups failed"
+    skip_note = f"{err} of {len(pl)} lookups failed: NOT checked"
+    # a failed lookup is never a pass (lesson 1298-audit-skip-is-not-pass)
     s_high = ("fail", "HIGH: " + "; ".join(high)) if high else \
-        (("skip", note) if err and not pins(root) else ("pass", note))
+        (("skip", skip_note) if err else ("pass", note))
     low = [x for x in any_v if x not in high]
-    s_all = ("fail", "advisories: " + "; ".join(low[:5])) if low else ("pass", note)
+    s_all = ("fail", "advisories: " + "; ".join(low[:5])) if low else \
+        (("skip", skip_note) if err else ("pass", note))
     return s_all[0], s_all[1], s_high[0], s_high[1]
 
 

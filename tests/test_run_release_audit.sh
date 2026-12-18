@@ -88,6 +88,10 @@ printf 'history-secrets: test key, reviewed\nhigh-vulns: test\n' > "$B/wiki/rele
 out=$(python3 -I "$A" --fast --root "$B" v2.0.2 2>&1); rc=$?
 has "waived shown" "$out" "^WAIVED.*history-secrets"
 [ $rc -eq 0 ] && ok "waived blockers exit 0" || no "waived blockers exit 0"
+DEADPORT=$(python3 -I -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')
+out=$(OSV_URL=http://127.0.0.1:$DEADPORT/v1/query python3 -I "$A" --fast --root "$B" v2.0.3 2>&1)
+has "OSV down: high-vulns skip" "$out" "^SKIP.*high-vulns.*NOT checked"
+echo "$out" | grep -E '^PASS.*high-vulns' && no "OSV down is not pass" || ok "OSV down is not pass"
 python3 -I "$A" bogus >/dev/null 2>&1; [ $? -eq 2 ] && ok "bad version exit 2" || no "bad version exit 2"
 
 echo "passed $pass failed $fail"
