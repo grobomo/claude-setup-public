@@ -27,6 +27,7 @@ monitoring/disk-monitor/check-disk-usage
 monitoring/token-inventory/check-token-inventory
 comms-app/snap-live-app comms-app/watch-verify system/dry-run-reminder"
 OK="backup/config-snapshot/save-personal-configs
+social-secretary/social-secretary-today
 system/maintenance/clean-own-tmp
 claude/install/claude-code-verify claude/usage/claude-usage-report
 comms-app/comms-app comms-app/render-private-wiki
