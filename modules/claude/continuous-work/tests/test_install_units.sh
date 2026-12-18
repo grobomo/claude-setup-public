@@ -28,6 +28,7 @@ check "2d needs-you sweep units copied, script path real, hourly, enabled (#575)
 check "2e archive-done units: tools/board path real, daily, enabled (#802)" '[ -s "$U/archive-done-cards.timer" ] && ! grep -q "%h/claude-setup" "$U/archive-done-cards.service" && grep -q "^ExecStart=/usr/bin/python3 -I .*/tools/board archive-done$" "$U/archive-done-cards.service" && [ -f "$(sed -n "s/^ExecStart=\/usr\/bin\/python3 -I \(.*\) archive-done$/\1/p" "$U/archive-done-cards.service")" ] && grep -q "^OnUnitActiveSec=1d" "$U/archive-done-cards.timer" && grep -q "enable --now archive-done-cards.timer" "$T/sysctl.log"'
 check "2f ux-walk units: tool path real, Mon 09:00 Chicago, enabled (#961)" '[ -s "$U/ux-walk.timer" ] && ! grep -q "%h/claude-setup" "$U/ux-walk.service" && [ -x "$(sed -n "s/^ExecStart=\/bin\/bash \([^ ]*file-ux-walk-card\) --weekly$/\1/p" "$U/ux-walk.service")" ] && grep -q "^OnCalendar=Mon .*09:00:00 America/Chicago" "$U/ux-walk.timer" && grep -q "enable --now ux-walk.timer" "$T/sysctl.log"'
 check "2g ux-walk-trigger units: trigger path real, role-agents path real, hourly, enabled (#1057)" '[ -s "$U/ux-walk-trigger.timer" ] && ! grep -q "%h/claude-setup" "$U/ux-walk-trigger.service" && [ -f "$(sed -n "s/^ExecStart=.* -I \([^ ]*trigger-role-agent.py\) ux$/\1/p" "$U/ux-walk-trigger.service")" ] && grep -q "^ConditionPathExists=.*/role-agents/roles/ux.md$" "$U/ux-walk-trigger.service" && grep -q "^OnUnitActiveSec=1h" "$U/ux-walk-trigger.timer" && grep -q "enable --now ux-walk-trigger.timer" "$T/sysctl.log"'
+check "2h alarm-agent units: script path real, dry run kept, every 10 min, enabled (#1225)"  '[ -s "$U/alarm-agent.timer" ] && ! grep -q "%h/claude-setup" "$U/alarm-agent.service" && [ -f "$(sed -n "s/^ExecStart=.* -I \(.*run-alarm-agent.py\)$/\1/p" "$U/alarm-agent.service")" ] && grep -q "^Environment=ALARM_AGENT_FILE=0$" "$U/alarm-agent.service" && grep -q "^OnUnitActiveSec=10min" "$U/alarm-agent.timer" && grep -q "enable --now alarm-agent.timer" "$T/sysctl.log"'
 out=$(sh "$I" undo 2>&1); rc=$?
 check "8 undo exits 0" '[ $rc -eq 0 ]'
 check "9 undo removes watchdog units and disables the timer" '[ ! -e "$U/office-watchdog.service" ] && [ ! -e "$U/office-watchdog.timer" ] && grep "disable --now" "$T/sysctl.log" | grep -q office-watchdog.timer'
@@ -37,6 +38,7 @@ check "9d undo disables the needs-you sweep timer" 'grep "disable --now" "$T/sys
 check "9e undo disables the archive-done timer" 'grep "disable --now" "$T/sysctl.log" | grep -q archive-done-cards.timer'
 check "9g undo disables and removes the ux-walk-trigger units" 'grep "disable --now" "$T/sysctl.log" | grep -q ux-walk-trigger.timer && [ ! -e "$U/ux-walk-trigger.service" ] && [ ! -e "$U/ux-walk-trigger.timer" ]'
 check "9f undo disables the ux-walk timer" 'grep "disable --now" "$T/sysctl.log" | grep -q ux-walk.timer'
+check "9h undo disables and removes the alarm-agent units" 'grep "disable --now" "$T/sysctl.log" | grep -q alarm-agent.timer && [ ! -e "$U/alarm-agent.service" ] && [ ! -e "$U/alarm-agent.timer" ]'
 check "10 undo removes the others too" '[ -z "$(ls "$U")" ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
