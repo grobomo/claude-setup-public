@@ -6,6 +6,7 @@
 A raw `gh pr merge` of a protected PR is denied by the manager's hook
 (guard-protected-merge.py), because it left the card in Queued with
 worker-ok and a worker redid shipped work (PRs 499 and 491). This does:
+0. every CI check on the head finished and green (#1239); no bypass.
 1. the guard's checks (same code): "Manager: OK" review on the head
    commit, no newer send-back comment; fail closed. Not protected: ok too.
 2. gh pr merge --squash --delete-branch --match-head-commit HEAD.
@@ -97,6 +98,27 @@ def steps_pending(n):
 
 
 
+def ci_refusal(sweep, gh, n):
+    """#1239: None if every check on the head is finished and green
+    (the sweep's own tests: SKIPPED/NEUTRAL are green), else the
+    reason. Fails closed when the checks cannot be read."""
+    rc, out = run(gh, "pr", "view", n, "--json", "statusCheckRollup")
+    try:
+        pr = json.loads(out)
+    except ValueError:
+        pr = None
+    if rc or not isinstance(pr, dict):
+        return "CI state unreadable"
+    rows = pr.get("statusCheckRollup") or []
+    for want, msg in ((sweep.pending, "CI still running"),
+                      (sweep.ci_state, "CI failed")):
+        for c in rows:
+            one = {"statusCheckRollup": [c]}
+            if want(one) in (True, "red"):
+                return f"{msg} ({c.get('name') or c.get('context')})"
+    return None
+
+
 def duty(tool, ref=""):
     """#1134: one row in the manager duty ledger (tools/duty-ledger
     decides whether it counts), then mark children as nested so one
@@ -130,6 +152,10 @@ def main(argv):
         return 1
     if pr.get("state") != "OPEN":
         print(f"not merged: PR {n} is {pr.get('state')}", file=sys.stderr)
+        return 1
+    why = ci_refusal(sweep, gh, n)
+    if why:
+        print(f"not merged: {why}", file=sys.stderr)
         return 1
     card, part = card_of(pr.get("title"))
     if not card:
