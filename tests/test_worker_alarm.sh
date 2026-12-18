@@ -341,6 +341,25 @@ OUT="$K1 | $K2"
 chk "O5 two checks 1 h apart: same watchdog key" '[ -n "$K1" ] && grep -q "OLD PR" <<<"$K1" && [ "$K1" = "$K2" ]'
 reset; hb busy; ALARM_PRS_CMD=false run
 chk "O6 gh fails: quiet" '[ -z "$OUT" ]'
+# #1358: an approved head (.ok) waits in the merge train: alarm at 12 h only
+export REVIEW_DIR=$T/reviews; mkdir -p "$REVIEW_DIR"
+prh() { printf '[{"number":813,"headRefName":"claude4/1067-x","headRefOid":"%s","createdAt":"%s"}]' \
+  "$2" "$(iso $((NOW-$1*3600)))" >"$T/prs.json"; }
+H1=aaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbb; H0=cccccccccccc0000000000000000000000000000
+touch "$REVIEW_DIR/pr-813-aaaaaaaaaaaa.ok"
+reset; hb busy; prh 5 $H1; run
+chk "O7 5 h, .ok for head: no alert" '! has "OLD PR"'
+rm "$REVIEW_DIR/pr-813-aaaaaaaaaaaa.ok"; reset; hb busy; prh 5 $H1; run
+chk "O8 5 h, no .ok: alert (4 h rule)" 'has "OLD PR: #1067 PR 813 open 5 h (limit 4)"'
+touch "$REVIEW_DIR/pr-813-aaaaaaaaaaaa.ok"; reset; hb busy; prh 13 $H1; run
+chk "O9 13 h, .ok: approved but not merged" 'has "PR 813 approved but not merged for 13 h (limit 12)"'
+reset; hb busy; prh 5 $H0; run
+chk "O10 .ok is for an older head: alert (4 h rule)" 'has "open 5 h (limit 4)"'
+reset; hb busy; prh 13 $H1; K1=$(WORKER_ALARM_CMD="python3 $S show" ALARM_NOW=$NOW python3 -I "$T/key.py" "$CO")
+NOW=$((T0+3600)); hb busy; prh 14 $H1
+K2=$(WORKER_ALARM_CMD="python3 $S show" ALARM_NOW=$NOW python3 -I "$T/key.py" "$CO")
+chk "O11 approved alarm: same watchdog key an hour later" '[ -n "$K1" ] && [ "$K1" = "$K2" ]'
+unset REVIEW_DIR
 
 echo "== OLD PR cwd and stale cache (#1283)"
 # stub gh: fails unless its cwd is a git repo, like real gh
