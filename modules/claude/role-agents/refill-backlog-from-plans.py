@@ -156,7 +156,36 @@ COOLDOWN_SLACK = 300
 COOLDOWN = TRIG.COOLDOWN - COOLDOWN_SLACK
 
 
+KEEP_JOURNALS = 50
+
+
+def journal(action, failed=False):
+    """One journal file per applied run, for the /agents view (#1352);
+    keeps the newest KEEP_JOURNALS. Never raises: a full disk must not
+    fail the run."""
+    try:
+        entry = {"status": "failed" if failed else "ok", "last_action": action}
+        if failed:
+            entry["blockers"] = [action]
+        RUN.write_journal(ME, entry)
+        d = os.path.join(ME, "journal")
+        ps = [os.path.join(d, n) for n in os.listdir(d) if n.endswith(".json")]
+        ps.sort(key=lambda x: (os.path.getmtime(x), x), reverse=True)
+        for old in ps[KEEP_JOURNALS:]:
+            os.unlink(old)
+    except OSError as e:
+        print(f"journal not written: {e}", file=sys.stderr)
+
+
 def main(argv):
+    note = []
+    rc = run(argv, note)
+    if "--apply" in argv and note:  # dry runs and STOP-ALL write nothing
+        journal(note[0], failed=rc != 0)
+    return rc
+
+
+def run(argv, note):
     apply = "--apply" in argv
     starved = "--starved" in argv
     if os.path.exists(os.path.join(STATE_DIR, "STOP-ALL")):
@@ -170,6 +199,7 @@ def main(argv):
         last = None
     if apply and not starved and last is not None and now - last < COOLDOWN:  # dry runs always look
         print(f"cooldown: last run {int((now - last) / 60)} min ago; skipping")
+        note.append("cooldown")
         return 0
     mine = env("PLANNER_BACKLOG", FSC.PLANNER)
     tracked, own = read(env("BACKLOG_LIST", FSC.BACKLOG)), read(mine)
@@ -178,6 +208,7 @@ def main(argv):
     room = min(2 * workers() - open_n, workers())
     if room <= 0:
         print(f"backlog has {open_n} open entries (target {2 * workers()}); nothing to do")
+        note.append("backlog full")
         return 0
     known = ids(tracked) | ids(own)
     cands = []
@@ -191,6 +222,7 @@ def main(argv):
         r = subprocess.run(cmd + ["list"], capture_output=True, text=True, timeout=120)
         if r.returncode:
             print(f"board list failed: {(r.stderr or r.stdout).strip()[:200]}")
+            note.append("board list failed")
             return 1
         cards = r.stdout.lower()
         for cid, key, entry in cands:
@@ -205,6 +237,7 @@ def main(argv):
         print(("added " if apply else "would add ") + cid)
     if not new:
         print("no unbuilt plan phase to add")
+    note.append(f"added {len(new)} cards" if new else "no unbuilt plan phase")
     if apply:
         if new:
             sep = "" if not own or own.endswith("\n") else "\n"
