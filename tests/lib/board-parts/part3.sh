@@ -245,6 +245,16 @@ out=$(LINT_DAYS=100000 $B lint 2>&1)
 check "LI6 lint: differing PR/card numbers are no pair (#1231)" '[[ "$out" != *"PR 905"* ]]'
 check "LI7 lint: same PR number is still a pair (#1231)" '[[ "$out" == *"may be duplicates"*"PR 777"* ]]'
 check "LI8 lint: plain near-identical titles are still a pair (#1231)" '[[ "$out" == *"may be duplicates"*"Tidy the wiki index pages qz"* ]]'
+# #1354: phase and batch siblings are not duplicates
+$B add Queued "Walker role agent zk1354 (phase 4)" >/dev/null; $B add Queued "Walker role agent zk1354 (phase 5)" >/dev/null
+$B add Queued "Desk zm1354 phase 1" >/dev/null; $B add Queued "Desk zm1354 phase 1a" >/dev/null
+$B add Queued "Plans zn1354 (batch 1 of 4)" >/dev/null; $B add Queued "Plans zn1354 (batch 2 of 4)" >/dev/null
+$B add Queued "Same zp1354 phase 2" >/dev/null; $B add Queued "Same zp1354 phase 2" >/dev/null
+out=$(LINT_DAYS=100000 $B lint 2>&1)
+check "LI9 lint: phase 4 vs 5 are no pair (#1354)" '[[ "$out" != *"zk1354"* ]]'
+check "LI10 lint: phase 1 vs 1a are no pair (#1354)" '[[ "$out" != *"zm1354"* ]]'
+check "LI11 lint: batch 1 vs 2 of 4 are no pair (#1354)" '[[ "$out" != *"zn1354"* ]]'
+check "LI12 lint: identical phase titles still a pair (#1354)" '[[ "$out" == *"may be duplicates"*"zp1354"* ]]'
 out=$(REFLECT_ENV=$T/refl.env $B qa-backfill 2>&1)
 check "LG2 backfill: no QA row for log issues (#786)" '! grep -q "^$lg	" "$BOARD_QA" && ! grep -q "^$lg2	" "$BOARD_QA" && grep -q "^$ok	" "$BOARD_QA"'
 printf '%s\t%s\tbackfill\n' "$lg" $(( $(date +%s) - 60 )) >> "$BOARD_QA"

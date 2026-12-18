@@ -1920,6 +1920,16 @@ def sibling_titles(a, b):
     ca, cb = re.findall(r"\b\d+/\d+\b", a), re.findall(r"\b\d+/\d+\b", b)
     if ca and cb and ca != cb:
         return True
+    # #1354: "phase 4" vs "phase 5" (also 1a, 10) and "batch 1 of 4" vs
+    # "batch 2 of 4": planned siblings, not duplicates
+    pha = re.findall(r"\bphase\s+(\d+[a-z]?)\b", a, re.I)
+    phb = re.findall(r"\bphase\s+(\d+[a-z]?)\b", b, re.I)
+    if pha and phb and pha != phb:
+        return True
+    bta = re.findall(r"\bbatch\s+(\d+)\s+of\s+\d+", a, re.I)
+    btb = re.findall(r"\bbatch\s+(\d+)\s+of\s+\d+", b, re.I)
+    if bta and btb and bta != btb:
+        return True
     # #1231: both titles name PRs or cards ("PR 905", "#844") and the sets
     # differ: different work, e.g. "Review follow-up: PR 905 (part of #844)"
     ra = set(re.findall(r"(?:\bPR\s*|#)(\d+)", a))
