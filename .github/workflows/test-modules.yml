@@ -408,6 +408,7 @@ jobs:
       - run: if command -v dnf >/dev/null; then dnf -y -q install sudo >/dev/null; else apt-get -qq install -y sudo >/dev/null; fi
       - run: sh modules/vps-builder/tests/test_vps_deploy_user.sh
       - run: sh modules/vps-builder/tests/test_vps_remote_workers.sh
+      - run: sh modules/vps-builder/tests/test_vps_monitoring.sh
       - run: sh modules/vps-builder/tests/test_vps_worker_packages.sh
       - run: if command -v dnf >/dev/null; then dnf -y -q install openssh-clients >/dev/null; else apt-get -qq install -y openssh-client >/dev/null; fi
       - run: sh modules/vps-builder/tests/test_run_fleet_deploy.sh
