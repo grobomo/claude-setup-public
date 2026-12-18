@@ -167,6 +167,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0120 CI pulls debian and alpine from a ghcr.io mirror, pinned by digest (#1369)](decisions/0120-ci-images-from-ghcr-mirror.md) -- proposed
 - [0121 CI runs once per change; stale runs cancel (#1329)](decisions/0121-ci-no-duplicate-push-runs.md)
 - [0123 The manager delegates work; it does not do it (#1395)](decisions/0123-manager-delegates-not-does.md)
+- [0124 Assignment has one writer: routes.db (#1422)](decisions/0124-assignment-has-one-writer.md)
 - [Decision records: template and Topics line](decisions/README.md)
 - [0020 sudo window: sudo itself enforces the end time](decisions/0020-sudo-window-notafter-expiry.md) (old name; now "gsu run", see 0030)
 - [0021 gitleaks in CI for secret patterns (proposed)](decisions/0021-gitleaks-in-ci.md)
@@ -257,6 +258,7 @@ Plans
 - [Setup scripts: fresh server -> working Claude](plans/setup-script.md)
 - [Modular VPS builder: secure a new server to our standard](plans/vps-builder.md) -- draft, #68
 - [Versions, prod and dev branch, release process](plans/versioning-and-releases.md) -- proposed, #1293
+- [One source of truth for assignment; alarms only on faults (#1420)](plans/assignment-one-source.md) -- planned, ADR 0124
 - [CI health loop: an agent watches CI and files fixes (#960)](plans/ci-health-loop.md)
 - [Wiki viewer: browse the wiki like Wikipedia from the phone](plans/wiki-viewer.md) -- draft, #69
 - [Multi-Claude: several Claudes on the same projects](plans/multi-claude.md) -- draft, #68
