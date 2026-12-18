@@ -125,7 +125,7 @@ def snap(page, out, name, console, page_id):
     f = facts_mod.collect(page, console)
     layout.add_layout_facts(page, f)
     look.add_look_facts(page, f)
-    with open(os.path.join(out, name + ".json"), "w") as fh:
+    with open(os.path.join(out, name + ".json"), "w") as fh:  # plain-write: one-shot output of this run
         json.dump(f, fh, indent=1)
     page.screenshot(path=os.path.join(out, name + ".png"))
     return layout.findings(page_id, f) + look.findings(page_id, f)
@@ -202,7 +202,7 @@ def main(argv):
     except Exception as e:  # noqa: BLE001 -- one line for the journal
         print("flows failed: %s" % re.sub(r"\s+", " ", str(e))[:160]); return 2
     found = dedupe(found)
-    with open(os.path.join(out, "findings.json"), "w") as fh:
+    with open(os.path.join(out, "findings.json"), "w") as fh:  # plain-write: one-shot output of this run
         json.dump({"findings": found}, fh, indent=1)
     print("flows: %d findings" % len(found))
     return 0
