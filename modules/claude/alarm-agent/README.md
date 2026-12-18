@@ -16,6 +16,29 @@ It reads `alarm-inbox.jsonl` (the watchdog writes it at streak 6).
 Events in `agent.log`: held, skipped, would_file, would_rerun, l4,
 and (filing on) filed, comment, rerun.
 
+## Install / Check / Undo
+
+The units ship with the continuous-work
+installer (same as office-watchdog).
+Run as your normal user, no sudo.
+
+    cd modules/claude/continuous-work
+    sh install-continuous-work.sh
+
+Check (timer enabled, next run, log):
+
+    systemctl --user status \
+      alarm-agent.timer
+    tail alarm-agent/agent.log
+
+Undo (removes all its units):
+
+    cd modules/claude/continuous-work
+    sh install-continuous-work.sh undo
+
+Install keeps the dry run
+(`ALARM_AGENT_FILE=0`) as in the unit.
+
 ## What it does
 
 1. Gates: STOP-ALL, usage pace not `ok`, `usage-pause-until`, or any
@@ -46,4 +69,4 @@ All fakes (gh, board, secretary, model, pace, flake); no real cards.
 ## Not here yet (card C)
 
 Outcome check, daily digest, `board send-back`, writing
-`corrections.jsonl`. Installing the units is the manager's step.
+`corrections.jsonl`.
