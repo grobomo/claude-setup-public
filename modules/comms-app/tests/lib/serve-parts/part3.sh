@@ -317,6 +317,13 @@ out=$(w3 "#555 not on board")
 check "CS15 worker card not on board, not an open issue -> idle (#463)" '[ "$out" = " |  | True | claude3: idle since" ]'
 out=$(w3 "#3 fixing")
 check "CS15b worker task names a PR (no Now card) -> idle (#463)" '[ "$out" = " |  | True | claude3: idle since" ]'
+# #1303: a running route beats a task line naming a card in review
+rt() { printf '{"time":%s,"workers":{"claude3":{"state":"busy"}},"routes":[%s]}' "$now" "$1" >"$T/st/router-heartbeat.json"; w3 "#77 Opening the PR"; }
+out=$(rt '{"card":5,"worker":"claude3","state":"running"}')
+check "CS15u running route on #5, task line in Verify -> busy on #5 (#1303)" '[ "$out" = "#5 running | Opening the PR | False | claude3: #5 running" ]'
+out=$(rt '{"card":77,"worker":"claude3","state":"review"}')
+check "CS15v review route only -> still idle (#463 kept, #1303)" '[ "$out" = " |  | True | claude3: idle since" ]'
+rm -f "$T/st/router-heartbeat.json"
 # #555: router heartbeat says p0-standby -> the idle line says so
 hbw() { printf '{"time":%s,"workers":{"claude3":{"state":"%s"}}}' "$1" "$2" >"$T/st/router-heartbeat.json"; curl -s $U/api/status | python3 -c "import json,sys; d=json.load(sys.stdin); print([x for x in d['lines'] if x.startswith('claude3')][0], [x['standby'] for x in d['blocks'] if x['name']=='claude3'][0])"; }
 out=$(hbw "$now" p0-standby)

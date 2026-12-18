@@ -26,12 +26,21 @@ leaves the entries untriaged; the next run after the cooldown retries.
 For ux (#1066) an ok run also writes the "head" commit of the newest
 new entry to STATE_DIR/ux-walk-last (atomic): that walk is done, so
 file-ux-walk-card counts changes from there.
+Role ux (#1315) runs the walker's own chain instead: flows (browser
+container, writes DIR/findings.json) -> run-ux-walker-agent.py DIR ->
+ux-walker/file-ux-cards.py (key dedupe, seen counts, 14-day memory, cap).
+The filer gets {"findings": flow findings + the agent's cards as
+"judgment"}; file-role-cards.py is not used for ux. A flows or agent exit
+3 is the RAM skip. Switches: UX_WALKER_ENABLED=0 skips the run (log line,
+no stamp, entries stay), UX_MAX_CARDS=0 is a dry run ("would file" lines
+are logged, nothing filed), 1 to 3 lowers the cap; STOP-ALL as above.
 Exit 0 always, except 2 for a bad NAME or usage.
 Env (tests): STATE_DIR, ROLE_RUNNER, ROLE_FILER (programs, default the
-scripts next to this file), PACE_CMD (default tools/usage-pace; empty =
+scripts next to this file), UX_FLOWS, UX_AGENT (programs called with the
+walk DIR), UX_FILER (called with no args), PACE_CMD (default tools/usage-pace; empty =
 no pace check), TRIGGER_NOW (epoch).
 """
-import json, os, re, subprocess, sys, tempfile, time
+import json, os, re, shutil, subprocess, sys, tempfile, time
 from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -145,6 +154,72 @@ def record_walk(name, new):
         log(f"last walk is now {heads[-1][:8]}")
 
 
+def parse_json_tail(text):
+    """The JSON object in TEXT: the whole text, else its last line."""
+    for cand in (text, (text.strip().splitlines() or [""])[-1]):
+        try:
+            v = json.loads(cand)
+        except ValueError:
+            continue
+        if isinstance(v, dict):
+            return v
+    return {}
+
+
+def run_ux_chain(text, d):
+    """ux (#1315): flows -> agent -> file-ux-cards.py. True when the
+    entries may be marked; "ram" on a flows or agent exit 3."""
+    walk = os.path.join(d, "walk")
+    shutil.rmtree(walk, ignore_errors=True)   # the browser tool wants a new dir
+    uxw = os.path.join(HERE, "ux-walker")
+    fl = os.environ.get("UX_FLOWS")
+    cmd = [fl, walk] if fl else [
+        os.path.join(ROOT, "tools", "check-comms-app-browser"), "--run",
+        "modules/claude/role-agents/ux-walker/flows.py", walk]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=1200)
+    if r.returncode == RAM_SKIP:
+        log("skipped: RAM (flows); entries stay untriaged, next tick retries")
+        return "ram"
+    try:
+        with open(os.path.join(walk, "findings.json"), encoding="utf-8") as f:
+            found = json.load(f).get("findings")
+        if r.returncode or not isinstance(found, list):
+            raise ValueError("no findings list")
+    except (OSError, ValueError, AttributeError):
+        log(f"flows failed rc={r.returncode}: "
+            f"{(r.stdout + r.stderr).strip()[-200:]}; entries stay untriaged")
+        return False
+    ag = os.environ.get("UX_AGENT")
+    cmd = [ag, walk] if ag else [
+        sys.executable, "-I", os.path.join(uxw, "run-ux-walker-agent.py"), walk]
+    a = subprocess.run(cmd, capture_output=True, text=True, timeout=1200)
+    if a.returncode == RAM_SKIP:
+        log("skipped: RAM (agent); entries stay untriaged, next tick retries")
+        return "ram"
+    if a.returncode:
+        log(f"agent failed rc={a.returncode}: "
+            f"{a.stderr.strip()[-200:]}; entries stay untriaged")
+        return False
+    write_atomic(os.path.join(d, "last-output.json"), a.stdout)
+    cards = parse_json_tail(a.stdout).get("cards")
+    for c in cards if isinstance(cards, list) else []:
+        if isinstance(c, dict):
+            found.append({"key": c.get("key"), "title": c.get("title"),
+                          "body": c.get("body"), "kind": "judgment"})
+    filer = os.environ.get("UX_FILER")
+    cmd = [filer] if filer else [
+        sys.executable, "-I", os.path.join(uxw, "file-ux-cards.py")]
+    f = subprocess.run(cmd, input=json.dumps({"findings": found}),
+                       capture_output=True, text=True, timeout=300)
+    for line in f.stdout.splitlines():     # would file / filed / dup lines
+        log(f"ux filer: {line}")
+    if f.returncode:
+        log(f"filer failed rc={f.returncode}: "
+            f"{f.stderr.strip()[-200:]}; entries stay untriaged")
+        return False
+    return True
+
+
 def run_chain(name, text, d):
     """Runner, then filer. True when the entries may be marked; "ram"
     when the runner skipped for low RAM."""
@@ -192,6 +267,9 @@ def main(argv):
     if os.path.exists(os.path.join(STATE_DIR, "STOP-ALL")):
         log("STOP-ALL set; skipping")
         return 0
+    if name == "ux" and os.environ.get("UX_WALKER_ENABLED") == "0":
+        log("UX_WALKER_ENABLED=0; skipping")
+        return 0
     t = now()
     try:
         with open(stamp, encoding="utf-8") as f:
@@ -211,7 +289,8 @@ def main(argv):
     ids = {e["run_id"] for _, e in new if e.get("run_id") is not None}
     log(f"{len(new)} new entr{'y' if len(new) == 1 else 'ies'}; running")
     try:
-        ok = run_chain(name, "".join(raw + "\n" for raw, _ in new), d)
+        text = "".join(raw + "\n" for raw, _ in new)
+        ok = run_ux_chain(text, d) if name == "ux" else run_chain(name, text, d)
     except (OSError, subprocess.SubprocessError) as e:
         log(f"error: {e}; entries stay untriaged")
         return 0
