@@ -9,4 +9,4 @@ Two ways to stay safe:
 
 Also from the same fix: a systemd-run unit starts with a bare PATH, so `gh` in `~/.local/bin` was "command not found" in some trains. Set PATH inside the script, not in each unit.
 
-Check: `grep -n 'sed -i' ` on any script you are about to change; run `pgrep -af SCRIPT` first. Running? Use the temp file + mv.
+Check: before changing a script, run `pgrep -af SCRIPT_NAME`. Running? Use the temp file + mv.
