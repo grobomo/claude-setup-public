@@ -442,7 +442,7 @@ echo '{"related":[],"priority":"P2","urgent":false,"answer":"Run it.","source":"
 run '#9'
 check "W3 page L2 was not shown: no wiki stamp" '[ $rc = 0 ] && ! grep -q "From the wiki:" "$T/sec.log" && grep -q "Run it." "$T/sec.log"'
 echo '{"related":[],"priority":"P2","urgent":false,"answer":"Run the QuickStart.","source":"howto/join-the-vpn.md"}' > "$T/answer"
-L1_COMMITS_REPO= run '#9'
+L1_COMMITS_REPO='' run '#9'
 check "W4 no repo known: plain wiki path" 'grep -qx "From the wiki: wiki/howto/join-the-vpn.md" "$T/sec.log"'
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
