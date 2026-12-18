@@ -2,6 +2,10 @@
 # Tests for tools/run-local-tests (#287): path -> test mapping, exit codes.; H1 C1 S1 are read in check evals
 # shellcheck disable=SC2016,SC2034  # check strings are single-quoted on purpose: check() evals them
 set -u
+# a git hook (pre-push) exports GIT_DIR; without this unset the repos below
+# would be the real one (#1287)
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 D=$(cd "$(dirname "$0")/.." && pwd)
 D0=$D
 RT=${RT:-$D/tools/run-local-tests}

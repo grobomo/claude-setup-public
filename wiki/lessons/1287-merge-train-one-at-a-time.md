@@ -9,3 +9,4 @@ The OK carries over only when it is provably the same review: the old head is an
 Check: `bash tests/test_merge_train.sh` (3 behind PRs merge one by one, no manual refresh), `bash tests/test_ok_carry.sh` (real git: accepts a main merge, refuses an extra commit, a changed patch, a rebase, a newer send-back), `bash tests/test_hand_merge_carry.sh`.
 
 Second point: a test that builds git repos must `unset $(git rev-parse --local-env-vars)` first. The pre-push hook exports GIT_DIR, so my test's `git -C tmpdir commit` went into the real repo: it moved the shared local `main`, left a rebase state in my worktree and committed junk on my branch (never pushed; repaired from the reflog). Check: run the test with GIT_DIR set and compare `git for-each-ref` before and after.
+Two older tests (test_lessons_layout, test_run_local_tests) had the same flaw and polluted the repo on every push with the hook on; they unset it now too.
