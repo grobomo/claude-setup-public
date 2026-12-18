@@ -244,4 +244,4 @@ CST or CDT label), inbox, cards filed today, last
 action, blockers. Read-only. Cards filed comes from the journal key
 `cards_filed` (an integer) and shows n/a when absent:
 role agents must write that key (own card). Add an agent by adding one
-entry to `AGENTS` in `agents_view.py`. Test: `tests/test_agents_view.py`.
+entry to `AGENTS` in `agents_view.py`. Tests: `tests/test_agents_view.py`, `tests/test_agents_route.py` (routes).
