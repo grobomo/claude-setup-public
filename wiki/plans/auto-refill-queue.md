@@ -1,4 +1,5 @@
 # Plan: refill the worker queue automatically (#976)
+<!-- Index: Refill the worker queue automatically (#976) || standing gate fix, backlog, alarm, planner agent, idle metric -->
 
 Status: planned 2026-12-17.
 

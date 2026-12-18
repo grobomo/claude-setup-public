@@ -1,4 +1,5 @@
 # How to read the router's RAM admission log (shadow mode, #660)
+<!-- Index: Read the router RAM admission log, shadow mode (#660) -->
 
 Phase B of #636. The router still starts workers by the static count. Each tick it also asks `admit()` (tools/route_admission.py) "would you allow one more start?" and appends the answer to `router-history.jsonl` (state dir), kind `admission-shadow`:
 

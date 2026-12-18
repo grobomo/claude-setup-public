@@ -1,4 +1,5 @@
 # 0032: Server state and open gaps go in a private wiki
+<!-- Index: 0032: Server state and open gaps go in a private wiki -->
 
 Status: accepted 2026-12-08 (user, #69: "make the gaps private and
 I'll access the private wiki over wireguard or ssh tunnel. There

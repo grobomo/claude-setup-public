@@ -1,4 +1,5 @@
 # Plan: schedule as a calendar view (#237)
+<!-- Index: Schedule calendar view (#237) || zoom views 5 min to a year; v1 built (next + k*period); systemd-analyze next -->
 
 Status: done 2026-12-15 (#237): steps 0-4 built (#502, #508, #510, #515; CI screenshots #518). Only the user trying it is open. Reviewed 2026-12-12 by a fresh subagent. A simple v1 (2026-12-13) was replaced by the steps below.
 

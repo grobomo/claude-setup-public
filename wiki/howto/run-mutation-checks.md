@@ -1,4 +1,5 @@
 # How to run a mutation check safely (#519)
+<!-- Index: Run a mutation check safely || tools/run-mutation: mutate a temp copy, never the real tree (#519) -->
 
 A mutation check breaks your code on purpose to prove a test notices. Do it on a copy, never in place.
 

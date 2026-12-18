@@ -1,4 +1,5 @@
 # 0005: ship pushed a tree it never checked
+<!-- Index: RCA 0005: ship pushed a tree it never checked -->
 
 Found: 2026-12-10 CST, by CI (check-wiki-links on
 the public repo: 2 broken links in commit 9f05056).

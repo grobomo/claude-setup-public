@@ -1,4 +1,5 @@
 # 0008 SSH: keys only, no root login
+<!-- Index: 0008 SSH: keys only, no root login -->
 
 Date: 2026-12-06. Status: accepted (user request); details in the setup plan.
 

@@ -1,4 +1,5 @@
 # Plan: fresh session before going idle (#78 step 4)
+<!-- Index: Fresh session before idle (#78 step 4) || built -->
 
 Status: done 2026-12-08 (built 21:08 CST; tests 67/67; IDLE_RESTART_TOKENS in keep-working-on-stop.py).
 

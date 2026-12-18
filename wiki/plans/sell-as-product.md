@@ -1,4 +1,5 @@
 # Plan: sell the setup as a product (#235)
+<!-- Index: Sell as a product (#235) || phase 0 decided (0055), phase 1 next -->
 
 Status: building: phase 0 done (decision 0055); phase 1 steps 1-5 not built (trademark search, one install command and README per module, Team/Enterprise/API line, fresh-VPS timed install, final PII scan). Phases 2-4 are gated. Audited 2026-12-16.
 

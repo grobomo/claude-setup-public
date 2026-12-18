@@ -1,4 +1,5 @@
 # 0043: Browser packages for online browsing (#187)
+<!-- Index: 0043: Browser packages (#187) || superseded by 0044 -->
 
 Status: proposed (needs the user's yes on #187 before install)
 

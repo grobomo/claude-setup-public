@@ -1,4 +1,5 @@
 # 0035: dnsmasq for the VPN friendly name
+<!-- Index: 0035: dnsmasq for the VPN friendly name -->
 
 Status: accepted 2026-12-09 CST (user, #89: ".internal",
 "10.20.30 is good"). Extends

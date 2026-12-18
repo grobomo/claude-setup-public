@@ -1,4 +1,5 @@
 # Plan: the secretary routes cards to workers (#239)
+<!-- Index: Route cards to workers (#239) || triage label worker-ok; secretary starts idle workers -->
 
 Superseded in part (2026-12-13): the "I add worker-ok at triage" gate and the Plan-only start are replaced by [l1-dispatch.md](l1-dispatch.md), decision [0048](../decisions/0048-l1-dispatches-worker-cards.md).
 

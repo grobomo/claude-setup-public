@@ -1,4 +1,5 @@
 # 0015 Security logging: persistent journal + small audit rule set
+<!-- Index: 0015 Security logging: persistent journal + audit rules -->
 
 Status: accepted (Claude, 2026-12-06; user put Claude in charge of
 approach; sudo plan still shown to the user before the window)

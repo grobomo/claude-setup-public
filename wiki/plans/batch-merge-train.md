@@ -1,4 +1,5 @@
 # Plan: batch merge train -- one CI run for several approved PRs (#1342)
+<!-- Index: Batch merge train (#1342) || one CI run for several approved PRs; phase 0 (#1357) cuts sweep refreshes first -->
 
 Status: reviewed 2026-12-18 (fresh subagent); phase 0 filed as #1357. Phases 1-4 start only if phase 0's measurement says CI still cannot keep up. Supersedes the serial part of decision 0114 once phase 1 writes the new decision record.
 

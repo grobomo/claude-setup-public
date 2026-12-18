@@ -1,4 +1,5 @@
 # How to: review a worker Claude's PR
+<!-- Index: Review a worker Claude's PR || rubric for me and tools/review-worker-pr (#239) -->
 
 The rubric for reviewing a PR from a worker Claude (claude2). The main Claude uses it by hand, and `tools/review-worker-pr` sends it to a no-tools `claude -p` as the reviewer's instructions (plan: [route-cards-to-workers](../plans/route-cards-to-workers.md), step 3b). The tool reads this file from the main Claude's tree, never from the PR branch; a PR that changes this file gets "needs main review" and no automatic review.
 

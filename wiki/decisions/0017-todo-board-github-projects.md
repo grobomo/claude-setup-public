@@ -1,4 +1,5 @@
 # 0017 Todo board: GitHub Projects, issues are the cards
+<!-- Index: 0017 Todo board: GitHub Projects, issues are the cards -->
 
 Status: accepted (user chose by granting the `project` scope,
 2026-12-06 23:14; Claude in charge of approach). Open: which items go

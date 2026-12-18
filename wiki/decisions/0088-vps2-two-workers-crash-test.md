@@ -1,4 +1,5 @@
 # 0088: claude6 on VPS2: two workers and a crash-recovery test (#831, from #828)
+<!-- Index: 0088: claude6 on VPS2, two workers and a crash-recovery test (#831) || proposed -->
 
 Status: proposed.
 
