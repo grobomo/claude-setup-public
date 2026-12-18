@@ -9,6 +9,9 @@ worker-ok and a worker redid shipped work (PRs 499 and 491). This does:
 0. every CI check on the head finished and green (#1239); no bypass.
 1. the guard's checks (same code): "Manager: OK" review on the head
    commit, no newer send-back comment; fail closed. Not protected: ok too.
+1b. main has no commit the PR head lacks (#1281); else refused, the
+   manager runs gh pr update-branch (not done here: a new head voids
+   the OK).
 2. gh pr merge --squash --delete-branch --match-head-commit HEAD.
 3. tools/accept-merged-decisions N (#765): decision records the PR
    added with "manager accepts on merge" become accepted on main.
@@ -159,6 +162,13 @@ def main(argv):
     why = ci_refusal(sweep, gh, n)
     if why:
         print(f"not merged: {why}", file=sys.stderr)
+        return 1
+    behind = sweep.behind_main(gh, env("PR_REPO", ""), pr["headRefOid"])
+    if behind != 0:  # #1281: CI ran on an old main (or cannot tell)
+        print("not merged: " + ("cannot tell if main moved" if behind is None
+              else f"main moved ({behind} commits) since the PR's CI ran")
+              + f"; run gh pr update-branch {n}, wait for CI, approve the"
+              " new head", file=sys.stderr)
         return 1
     card, part = card_of(pr.get("title"))
     if not card:
