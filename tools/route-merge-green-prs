@@ -636,14 +636,21 @@ class Sweep:
         key = f"protected:{n}"
         if not why.startswith("protected path") or self.seen.get(key) == head:
             return
-        if not os.path.exists(os.path.join(review_dir(), f"pr-{n}-{head[:12]}.ok")):
+        rd = review_dir()
+        if os.path.exists(os.path.join(rd, f"pr-{n}-{head[:12]}.ok")):
+            note = ""
+        elif glob.glob(os.path.join(glob.escape(rd), f"pr-{n}-*.ok")):
+            # #1367: approved at an older head, then the manager pushed
+            # (a workflow file): nobody was alerted and PR 1015 sat 8 h.
+            note = " (the head moved after your OK; re-check the new commits)"
+        else:
             return
         log(f"{who}: approved but protected; alerting once")
         if self.dry:
             return
         arc, _ = call(self.sec, "add-local", "alert", f"PR {n}: approved but protected",
                       f"PR {n}: approved but protected; run tools/hand-merge-pr {n}"
-                      f" (head {head[:7]}).")
+                      f" (head {head[:7]}){note}.")
         if arc:
             log(f"{who}: could not queue the protected alert (rc {arc})")
         else:
