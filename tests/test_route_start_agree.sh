@@ -37,11 +37,36 @@ check "A4 blocked label: refused, rc 2" '[ $rc = 2 ] && grep -q "blocked label" 
 card '{"name":"worker-ok"}' "$PL"; out=$(rs); rc=$?
 check "A5 worker-ok still starts" '[ $rc = 0 ]'
 # #1210: a deploy card starts only on DEPLOY_WORKER
+# Board stub: the live wiki/processes/deploy.md is Single, so
+# route-start reads the board for deploy cards (#1243).
+printf '#!/bin/bash\necho "ttl=$BOARD_CARDS_TTL" >"%s/bl"\n[ -e "%s/bfail" ] && exit 1\ncat "%s/board.json"\n' "$T" "$T" "$T" >"$T/bin/board"
+chmod +x "$T/bin/board"
+export ROUTE_START_BOARD_CMD=$T/bin/board
+echo '[{"number":9,"status":"Done","state":"OPEN","labels":["deploy"]}]' >"$T/board.json"
 card '{"name":"deploy"}' "$PL"; out=$(DEPLOY_WORKER=claude3 rs); rc=$?
 check "A6 deploy card, other worker: refused" '[ $rc = 2 ] && grep -q "only for claude3" <<<"$out"'
 out=$(DEPLOY_WORKER=claude2 rs); rc=$?
 check "A7 deploy card, deploy worker: starts" '[ $rc = 0 ]'
 out=$(rs); rc=$?
 check "A8 deploy card, unset: starts" '[ $rc = 0 ]'
+echo '[{"number":9,"status":"Now","state":"OPEN","labels":["deploy"]}]' >"$T/board.json"
+out=$(rs); rc=$?
+check "A9 live deploy.md: other deploy in Now -> rc 4" '[ $rc = 4 ] && grep -q "is Single" <<<"$out"'
+# #1243: Single re-checked at start from a fresh board read
+mkdir -p "$T/pr/wiki/processes"
+printf '# Process: deploy\nVersion: 1\nUse when: x\nSingle: yes\nFirst: yes\n## Steps\n1. Do.\n## Helpers\n## Limits\n## Evidence\n## Done when\n- done\n' >"$T/pr/wiki/processes/deploy.md"
+export PROCESS_ROOT=$T/pr ROUTE_START_BOARD_CMD=$T/bin/board
+card '{"name":"deploy"}' "$PL"
+echo '[{"number":9,"status":"Now","state":"OPEN","labels":["deploy"]}]' >"$T/board.json"
+out=$(rs); rc=$?
+check "S1 race: other deploy card in Now -> waits, rc 4" '[ $rc = 4 ] && grep -q "is Single" <<<"$out" && grep -q "ttl=0" "$T/bl"'
+echo '[{"number":7,"status":"Now","state":"OPEN","labels":["deploy"]},{"number":9,"status":"Done","state":"OPEN","labels":["deploy"]}]' >"$T/board.json"
+out=$(rs); rc=$?
+check "S2 only itself in Now: starts" '[ $rc = 0 ]'
+touch "$T/bfail"; out=$(rs); rc=$?
+check "S3 board read fails: waits (rc 4)" '[ $rc = 4 ] && grep -q "board read failed" <<<"$out"'
+rm -f "$T/bfail"; card '{"name":"worker-ok"}' "$PL"; rm -f "$T/bl"; out=$(rs); rc=$?
+check "S4 no process label: no board read" '[ $rc = 0 ] && [ ! -e "$T/bl" ]'
+unset PROCESS_ROOT ROUTE_START_BOARD_CMD
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
