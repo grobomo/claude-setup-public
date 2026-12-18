@@ -10,6 +10,29 @@ First steps: `bash tests/test_console_runner.sh`.
   masked screenshots, stop, credential time box.
 - `fake_console.py`: fake provider with a target and two decoys.
 
+- `Containerfile`: the box (#1304). Base pinned by digest, never a
+  tag; same reviewed AlmaLinux 10.3 image as the browser
+  (wiki/inventory/dependencies.md).
+- `install-console-runner.sh`: root install. Creates the system user
+  `console-runner` (no login shell, no sudo, not in wheel) that owns
+  only `/var/lib/console-runner` (0700), writes the pinned image to
+  `/etc/console-runner/image.conf` and copies the code to
+  `/usr/local/lib/console-runner`. Idempotent. Refuses (exit 1,
+  nothing written) when any path it writes, or a parent, is a
+  symlink.
+
+## First-time steps
+
+1. Check without root: `CR_ROOT=$(mktemp -d) sh install-console-runner.sh --dry-run`
+   (prints the plan, writes nothing).
+2. Put the install on the approval queue as a gsu step (a separate
+   step, not part of the PR that adds the script). Run it only in a
+   gsu window, as root, with no arguments.
+3. Check: `getent passwd console-runner` shows `/usr/sbin/nologin`;
+   `ls -ld /var/lib/console-runner` shows `drwx------ console-runner`.
+4. Images and server addresses are not in this repo: use placeholders
+   like `<provider-host>` in any notes.
+
 Not built yet: the real browser driver (Playwright, no trace), the
-runner user and the log-host sender (a sink function today), the
-container. Each is a later card.
+log-host sender (a sink function today), pulling and running the image
+as the runner user. Each is a later card.

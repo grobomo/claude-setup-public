@@ -1049,6 +1049,23 @@ def clean(res, limit=500):
     return res[:limit]
 
 
+def end_cause(card, started, now, rc):
+    """#1301: why a run ended with no PR, one short line for the card
+    note: exit code, minutes run, CARD.out size, the last line of the
+    last message. Worker-shaped text, so clean()."""
+    p = os.path.join(env("ROUTE_OUT", os.path.join(STATE, "routes")), f"{card}.out")
+    try:
+        size = os.path.getsize(p)
+    except OSError:
+        size = None
+    res = (last_message(card) or "").strip()
+    last = clean(res.splitlines()[-1], 160).replace("`", "'") if res else ""
+    mins = max(0, int((now - started) // 60)) if started else "?"
+    return (f"rc {'?' if rc is None else rc}, {mins} min, out "
+            f"{'none' if size is None else f'{size} bytes'}, last message: "
+            f"{last or 'empty'}")
+
+
 def num(s):
     """True if S parses as a float."""
     try:
@@ -1916,7 +1933,8 @@ class Router:
                     continue
                 n = (self.c.execute("SELECT n FROM fails WHERE card=?", (card,)).fetchone() or [0])[0] + 1
                 print(f"#{card} {worker}: ended with no PR (failure {n})")
-                self.act("note", card, f"{worker} ended without a PR (failure {n} of {MAX_FAILS});"
+                self.act("note", card, f"{worker} ended without a PR (failure {n} of {MAX_FAILS};"
+                                       f" {end_cause(card, started, now, self.rcs.get(card))});"
                                        " card back to Queued")
                 self.move_ended(card, worker, "Queued")
                 if n >= MAX_FAILS:
