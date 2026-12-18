@@ -11,17 +11,25 @@ Status: planned 2026-12-18 (reviewed once; S0 is #1422). Decision: [0124](../dec
 - No Now card: the router writes Now only indirectly: each tick `route-act status` writes a task line, then `board sync-now` derives Now from task lines (fresh 900 s) plus the 0094 grace period. Any stale line demotes the card. About 7 stores disagree; RCA 0014 said the first fix did not remove the other writers.
 
 ## Writer inventory (Now / Agent / assignment)
-| Writer | What | Where |
-|---|---|---|
-| router tick | task line + sync-now, fix_agent | tools/route-cards-to-workers |
-| route-act status/move/release | task line, moves | tools/route-act |
-| tools/doing | task line + sync-now | tools/doing |
-| board sync-now / focus | promote/demote Now | tools/board |
-| record-claude-status.py | set_task, now_numbers, owner | tools/record-claude-status.py |
-| check-status-now, status-now health | reads task lines | 0094 |
-| Stop hook board-matches-work | reads task lines | work hooks |
-| comms app (4 consumers) | patches over mismatch | serve-comms-app.py |
-| manager task line | only Now source with no route row | tools/doing |
+- router tick: task line,
+  sync-now, fix_agent
+  (tools/route-cards-to-workers)
+- route-act status/move/release:
+  task line, moves (tools/route-act)
+- tools/doing: task line, sync-now
+- board sync-now / focus: promote
+  and demote Now (tools/board)
+- record-claude-status.py: set_task,
+  now_numbers, owner
+- check-status-now, status-now health:
+  read task lines (0094)
+- Stop hook board-matches-work:
+  reads task lines (work hooks)
+- comms app (4 consumers): patches
+  over the mismatch
+  (serve-comms-app.py)
+- manager task line: only Now source
+  with no route row (tools/doing)
 
 ## Design
 1. `routes.db` is the only truth: read-only view `assignment(worker, card, state, since)`.
