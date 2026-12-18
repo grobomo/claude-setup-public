@@ -15,7 +15,7 @@ ok() { echo "ok   $1"; pass=$((pass+1)); }
 no() { echo "FAIL $1"; fail=$((fail+1)); }
 t() { if eval "$2"; then ok "$1"; else no "$1"; fi; }
 mkdir -p "$T/bin" "$T/tools" "$T/rv" "$T/st"
-cp "$D/tools/route-merge-green-prs" "$D/tools/gh_limit.py" "$D/tools/atomic_write.py" "$T/tools/"
+cp "$D/tools/route-merge-green-prs" "$D/tools/gh_limit.py" "$D/tools/atomic_write.py" "$D/tools/merge_lock.py" "$T/tools/"
 cat >"$T/bin/gh" <<EOF
 #!/bin/bash
 echo "\$*" >>"$T/gh.log"
@@ -32,7 +32,7 @@ cp "$T/bin/ok" "$T/bin/secretary"; cp "$T/bin/ok" "$T/bin/board"; cp "$T/bin/ok"
 printf '#!/bin/sh\n[ "$1" = --dry-run ] || echo "merge $*" >>"%s/merge.log"\nexit 0\n' "$T" >"$T/bin/self-merge"
 printf '#!/bin/sh\necho "[]"\n' >"$T/bin/route-prs"
 chmod +x "$T/bin/"*
-export PATH=$T/bin:$PATH PR_REPO=o/p REVIEW_DIR=$T/rv STATE_DIR=$T/st GH_LIMIT_DIR=$T/gl
+export PATH=$T/bin:$PATH PR_REPO=o/p REVIEW_DIR=$T/rv STATE_DIR=$T/st GH_LIMIT_DIR=$T/gl XDG_STATE_HOME=$T/xdg  # #1363: test-only merge lock
 export SECRETARY=$T/bin/secretary BOARD=$T/bin/board ACCEPT_CMD=$T/bin/accept
 export SELF_MERGE_CMD=$T/bin/self-merge ROUTE_PRS_CMD=$T/bin/route-prs
 printf 'REPO=o/cards\n' >"$T/board.env"; export BOARD_CONFIG=$T/board.env

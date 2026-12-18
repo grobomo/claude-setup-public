@@ -19,6 +19,7 @@ t() { if eval "$2"; then ok "$1"; else no "$1"; fi; }
 unset $(git rev-parse --local-env-vars)
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@x GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@x
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+export XDG_STATE_HOME=$T/xdg  # #1363: test-only merge lock
 M=$T/modules/claude/continuous-work
 mkdir -p "$M" "$T/tools" "$T/.github" "$T/bin" "$T/rv"
 cp "$D/modules/claude/continuous-work/guard-protected-merge.py" \
@@ -26,7 +27,7 @@ cp "$D/modules/claude/continuous-work/guard-protected-merge.py" \
 cp "$D/tools/hand-merge-pr" "$D/tools/route-merge-green-prs" "$D/tools/carry-pr-ok" \
    "$D/tools/self-merge-pr" "$D/tools/approve-pr" \
    "$D/tools/check-protected-paths" "$D/tools/gh_limit.py" \
-   "$D/tools/steps-to-pending" "$D/tools/duty-ledger" "$T/tools/"
+   "$D/tools/steps-to-pending" "$D/tools/duty-ledger" "$D/tools/merge_lock.py" "$T/tools/"
 cp "$D/.github/CODEOWNERS" "$T/.github/"
 cat >"$T/bin/gh" <<EOF
 #!/bin/bash
