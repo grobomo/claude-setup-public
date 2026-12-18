@@ -4,3 +4,5 @@ QO4 copies the router plus a fixed list of helper modules into a temp dir. A new
 
 - When you add an import to the router, grep tests for `worker_card.py` and add the module and its own imports.
 - Run the whole suite, not only the new tests: the break was in an unrelated test.
+
+Topics: workers testing
