@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""check-flip-live-diff: a flip-live PR may change one mode line (#1212)
+
+  git diff -U0 --no-renames origin/main...HEAD \\
+    | check-flip-live-diff
+
+Reads a unified diff on stdin. Pass only if it changes exactly one
+file, with exactly one line removed and one line added, both naming
+the same "mode" KEY (case-insensitive, KEY=VALUE or KEY: VALUE, same
+indent), only the value differs, and each value is one plain word
+([A-Za-z0-9_-]). A diff touching this tool fails. New, deleted, renamed, mode
+(permission) changes and binary files fail. Anything else fails
+closed. CI runs it only for PRs labelled flip-live (#1209 plan E).
+
+Output: "FAIL: REASON" or "ok: FILE". Exit 0 pass, 1 fail.
+"""
+import re
+import sys
+
+
+GUARD = "tools/check-flip-live-diff"
+# indent, KEY (has "mode"), separator, one plain-word value
+LINE = re.compile(r"(\s*)([\w.-]*(?i:mode)[\w.-]*)(\s*[=:]\s*)([A-Za-z0-9_-]+)")
+
+
+def check(text):
+    files, minus, plus = [], [], []
+    in_hunk = False  # "--- "/"+++ " are headers only before "@@"
+    for ln in text.splitlines():
+        if ln.startswith("diff --git "):
+            files.append(ln)
+            in_hunk = False
+        elif ln.startswith("@@"):
+            in_hunk = True
+        elif re.match(r"(new|deleted) file mode|old mode|new mode|"
+                      r"rename |copy |similarity |Binary files|"
+                      r"GIT binary patch", ln):
+            return "FAIL: " + ln.split(" ", 2)[0] + " change, not a one-line edit"
+        elif not in_hunk and ln.startswith(("--- ", "+++ ")):
+            continue
+        elif ln.startswith("-"):
+            minus.append(ln[1:])
+        elif ln.startswith("+"):
+            plus.append(ln[1:])
+    if len(files) != 1:
+        return f"FAIL: {len(files)} files changed, need exactly 1"
+    if len(minus) != 1 or len(plus) != 1:
+        return (f"FAIL: {len(minus)} removed and {len(plus)} added "
+                "lines, need 1 and 1")
+    if any(GUARD in f for f in files):
+        return "FAIL: the diff touches the guard itself"
+    a, b = (LINE.fullmatch(x) for x in (minus[0], plus[0]))
+    if not (a and b) or a.group(1, 2, 3) != b.group(1, 2, 3):
+        return "FAIL: not one mode value changed"
+    m = re.match(r"diff --git a/(\S+) b/", files[0])
+    return "ok: " + (m.group(1) if m else "file")
+
+
+def main():
+    res = check(sys.stdin.read())
+    print(res)
+    sys.exit(0 if res.startswith("ok") else 1)
+
+
+if __name__ == "__main__":
+    main()
