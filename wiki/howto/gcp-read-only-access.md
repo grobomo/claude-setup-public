@@ -16,13 +16,13 @@ The server signs in with a certificate from our own CA (no service-account key o
 
 `roles/browser` has 6 permissions: `resourcemanager.folders.get/list`, `organizations.get`, `projects.get`, `projects.getIamPolicy`, `projects.list`. Google: "read-only access to navigate a project's hierarchy ... does not allow viewing resources inside the project" (https://docs.cloud.google.com/iam/docs/roles-permissions/browser.md.txt).
 
-Check of `roles/viewer` (checked 2026-12-18): Google describes it as "read-only actions that don't affect state" over existing resources and data, and warns that basic roles are "highly permissive" (https://docs.cloud.google.com/iam/docs/roles-overview). On the Secret Manager page `roles/viewer` is NOT listed for `secretmanager.versions.access` (the payload read; only admin, owner, secretAccessor are), but it is listed for `versions.get` and `versions.list` (metadata) (https://docs.cloud.google.com/iam/docs/roles-permissions/secretmanager). I could not confirm storage object reads: the Cloud Storage page was too long to read to the `storage.objects.*` rows. So the answer is: viewer does not read secret payloads, but it reads the metadata of everything and storage is unchecked. Result: stay on `roles/browser`; widen only on a later card with the storage rows checked.
+Check of `roles/viewer` (checked 2026-12-18): Google describes it as "read-only actions that don't affect state" over existing resources and data, and warns that basic roles are "highly permissive" (https://docs.cloud.google.com/iam/docs/roles-overview). On the Secret Manager page `roles/viewer` is NOT listed for `secretmanager.versions.access` (the payload read; only admin, owner, secretAccessor are), but it is listed for `versions.get` and `versions.list` (metadata) (https://docs.cloud.google.com/iam/docs/roles-permissions/secretmanager). Storage objects (checked 2026-12-18): on the Cloud Storage page the `storage.objects.get` and `storage.objects.list` rows list the basic role `roles/reader` but NOT `roles/viewer` (https://docs.cloud.google.com/iam/docs/roles-permissions/storage). So the answer is: `roles/viewer` reads neither secret payloads nor storage object contents or listings, but it reads the metadata of many resources. We still pick `roles/browser`, the smallest role; do not give `roles/reader` (it can read storage objects).
 
 ## Token lifetime
 
 - The service-account token lasts 1 h by default (max 12 h, needs an org policy) and cannot be revoked. The script asks for 3600 s explicitly.
 - STS token lifetime is not documented; do not rely on a number.
-- A leaf certificate valid over 390 days stops working after 390 days; we use 90.
+- Google: "Certificates with a validity period that's more than 390 days will stop working" (maximum leaf certificate lifetime, 390 days; https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-x509-certificates). We use 90 days.
 
 ## Tests (plan phase 3), run as the federated identity
 
@@ -33,7 +33,7 @@ Check of `roles/viewer` (checked 2026-12-18): Google describes it as "read-only 
 
 ## Revoke
 
-1. Disable the provider (`providers update-x509 ... --disabled`) and remove both bindings (the printed revoke block). New sign-ins fail at once.
+1. Remove both bindings first (the printed revoke block): this works whatever the provider flags do. Then disable the provider (`providers update-x509 ... --disabled`). UNCONFIRMED: Google's provider page shows `--disabled` only for `update-aws` and `update-oidc` (https://docs.cloud.google.com/iam/docs/manage-workload-identity-pools-providers) and the X.509 page does not show `update-x509` at all. Check `gcloud iam workload-identity-pools providers update-x509 --help` first. Fallback: `providers delete` (restorable with `undelete` for 30 days, same page), or set `disabled` through the REST PATCH.
 2. Wait 1 h: tokens already issued cannot be revoked. Then delete the provider if you are done.
 3. Rotate the leaf certificate and read the audit log for the exposed window.
 

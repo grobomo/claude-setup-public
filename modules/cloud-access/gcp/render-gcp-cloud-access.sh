@@ -101,7 +101,12 @@ gcloud iam workload-identity-pools create-cred-config \\
 #   (Admin Activity logs show the denied write; reads need Data Access logs, off by default)
 
 # --- Revoke (tokens already issued live up to 1 h; wait 1 h) ---
-gcloud iam workload-identity-pools providers update-x509 $PROV --project=$P --location=global --workload-identity-pool=$POOL --disabled
+# Remove the bindings first: that revokes access whatever the provider flags do.
+# UNCONFIRMED: update-x509 --disabled is not shown in Google's docs (only update-aws/update-oidc).
+# Check with: gcloud iam workload-identity-pools providers update-x509 --help
+# Fallback if it is refused: providers delete (undelete works for 30 days).
 gcloud iam service-accounts remove-iam-policy-binding $SA --project=$P --role=roles/iam.workloadIdentityUser --member="$PRINCIPAL"
 gcloud projects remove-iam-policy-binding $P --member="serviceAccount:$SA" --role=$ROLE
+gcloud iam workload-identity-pools providers update-x509 $PROV --project=$P --location=global --workload-identity-pool=$POOL --disabled
+# fallback: gcloud iam workload-identity-pools providers delete $PROV --project=$P --location=global --workload-identity-pool=$POOL
 OUT
