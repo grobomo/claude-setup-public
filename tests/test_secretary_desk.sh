@@ -18,7 +18,7 @@ id=$(python3 -I -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execu
 out=$($S taken "$id" 2>&1); check "D3 taken ok" '[ $? -eq 0 ] && echo "$out" | grep -q taken'
 out=$($S taken "$id" 2>&1); check "D4 taken twice refused" '[ $? -ne 0 ] && echo "$out" | grep -q already'
 out=$($S taken 9999 2>&1); check "D5 unknown item refused" '[ $? -ne 0 ]'
-all=""; for i in 1 2 3 4; do all="$all$($S next 2>&1)"; $S status >/dev/null 2>&1; done
+all=""; for _ in 1 2 3 4; do all="$all$($S next 2>&1)"; $S status >/dev/null 2>&1; done
 check "D6 next never hands the taken item" '! echo "$all" | grep -q "taken one"'
 check "D7 next hands another item" 'echo "$all" | grep -q "keep me\|approve the deploy"'
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
