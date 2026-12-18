@@ -3,6 +3,7 @@
 # to head H when the PR's own diff has the same patch-id. Real git in a
 # temp repo (origin + clone), stub gh. Cases: carried; H adds a line;
 # send-back after the OK; O not fetchable; exact OK needs no git.
+# shellcheck disable=SC2034,SC2016
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
