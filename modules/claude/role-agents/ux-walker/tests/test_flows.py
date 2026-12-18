@@ -31,6 +31,8 @@ class StubPage:
         self.small, self.missing, self.calls = small, set(missing), []
 
     def evaluate(self, js, *a):
+        if js == F.SWIPE_JS:
+            self.calls.append("swipe:%s" % (a[0],))
         if js == F.facts_mod.FACTS_JS:
             h = 30 if self.small else 48
             return {"url": "/", "view_w": 390, "view_h": 844, "doc_w": 390,
@@ -54,6 +56,15 @@ class StubPage:
 
     def click(self, sel):
         self.calls.append("click:" + sel)
+
+    def fill(self, sel, text):
+        self.calls.append("fill:%s:%s" % (sel, text))
+
+    def route(self, pat, fn):
+        self.calls.append("route:" + pat)
+
+    def unroute_all(self):
+        self.calls.append("unroute_all")
 
     def goto(self, url, timeout=None):
         self.calls.append("goto:" + url)
@@ -150,6 +161,39 @@ with tempfile.TemporaryDirectory() as d:
     r = walk(p, F.FLOWS, d)
     check("5c the real list flow reports a missing list",
           any(x["key"] == "ux:list:missing:#list-li" for x in r))
+
+# 5d. phase 5: ask, approve bar, gsu deck, Verify ok and problem
+check("5d phase 5 flows are in FLOWS",
+      {"ask", "approve-bar", "gsu-deck", "verify-ok", "verify-problem"}
+      <= set(names))
+with tempfile.TemporaryDirectory() as d:
+    p = StubPage()
+    r = walk(p, F.FLOWS, d)
+    check("5e every flow walks on a page that has all elements", r == [])
+    check("5f ask flow types into #text and taps #send",
+          "fill:#text:" + F.ASK_REPLY in p.calls and "click:#send" in p.calls)
+    check("5g gsu swipe up (approve), Verify swipe right (ok) and left (problem)",
+          "swipe:[0, -120]" in p.calls and "swipe:[120, 0]" in p.calls
+          and "swipe:[-120, 0]" in p.calls)
+    check("5h Verify ok taps the Good button, problem taps the send button",
+          "click:#deckv .deckquick >> nth=0" in p.calls
+          and "click:#deckv .deckb .deckyes" in p.calls)
+    check("5i deck data is mocked and mocks are cleared between flows",
+          any(c.startswith("route:**/api/gsu-plan") for c in p.calls)
+          and any(c.startswith("route:**/api/issue/5") for c in p.calls)
+          and p.calls.count("unroute_all") >= 4)
+    check("5j a PNG and JSON per new step",
+          os.path.exists(os.path.join(d, "390-light-verify-problem-sent.png"))
+          and os.path.exists(os.path.join(d, "390-light-ask-send.json")))
+for sel, key in (("#approve button", "ux:approve-bar:missing:#approve-button"),
+                 ("#send", "ux:ask:missing:#send"),
+                 ("#gsubtn:not([hidden])", None),
+                 ("text=Card 1 of 1", None),
+                 ("text=What went wrong?", None)):
+    with tempfile.TemporaryDirectory() as d:
+        r = walk(StubPage(missing=[sel]), F.FLOWS, d)
+        ok = bool(r) and (key is None or key in [x["key"] for x in r])
+        check("5k missing %r is a finding, not a crash" % sel, ok)
 
 # 6. dedupe
 a = {"key": "k"}

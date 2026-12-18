@@ -86,9 +86,141 @@ def _back(page, base):
     need(page, "#list li")
 
 
+ASK_CARD = "#list li:not(.grp):has-text('needs you')"
+ASK_REPLY = "walker test reply"
+
+
+def _open_ask(page, base):
+    _open_list(page, base)
+    need(page, ASK_CARD)
+    page.click(ASK_CARD)
+    need(page, "#comments .c")
+    need(page, "#text")
+
+
+def _type_reply(page, base):
+    page.fill("#text", ASK_REPLY)
+
+
+def _send_reply(page, base):
+    need(page, "#send")
+    page.click("#send")
+    need(page, "#comments .c:has-text('%s')" % ASK_REPLY)
+
+
+def _approve_bar(page, base):
+    _open_list(page, base)
+    need(page, "#approve button")
+
+
+def _clear_routes(page):
+    """Drop the mocks of an earlier flow (a flow that broke may have left them)."""
+    fn = getattr(page, "unroute_all", None)
+    if fn:
+        fn()
+
+
+# The decks (gsu plan, Verify cards) read their data from api/gsu-* and
+# api/issue; like take-screenshots.py the walker mocks those replies, so
+# the walk never depends on server state and never posts anything.
+SWIPE_JS = (
+    '([dx,dy])=>{const c=document.querySelector("#deckv .deckc"),x=195,y=400;'
+    'const f=(t,X,Y)=>{const e=new Event(t,{bubbles:true});'
+    'Object.defineProperty(e,"touches",{value:X==null?[]:[{clientX:X,clientY:Y}]});'
+    'c.dispatchEvent(e)};f("touchstart",x,y);f("touchmove",x+dx,y+dy);f("touchend",null)}')
+GSU_STEPS = [{"id": "7:%d:0000000%d" % (k, k), "n": 7, "k": k,
+              "title": "Fix thing", "cmd": "/usr/bin/step %d" % k,
+              "line": "Does thing %d" % k} for k in (1, 2)]
+
+
+def swipe(page, dx, dy):
+    page.evaluate(SWIPE_JS, [dx, dy])
+
+
+def _gsu_open(page, base):
+    _open_list(page, base)
+    _clear_routes(page)
+    page.route("**/api/gsu-plan", lambda r: r.fulfill(json={
+        "steps": GSU_STEPS, "answers": {}, "plan": None, "blockers": []}))
+    page.route("**/api/gsu-decide", lambda r: r.fulfill(json={"ok": True, "n": 7}))
+    page.route("**/api/gsu-plan-ok", lambda r: r.fulfill(
+        json={"ok": True, "plan": {}, "errors": []}))
+    page.click("#upd")
+    need(page, "#gsubtn:not([hidden])")
+    page.click("#gsubtn")
+    need(page, "#deckv .decksum")
+
+
+def _gsu_approve_swipe(page, base):
+    swipe(page, 0, -120)  # up = approve, next card
+    need(page, "text=Step 2 of 2")
+
+
+def _gsu_approve_button(page, base):
+    need(page, "#deckv .deckyes")
+    page.click("#deckv .deckyes")
+    need(page, "text=Approve all steps in the gsu plan?")
+
+
+def _gsu_close(page, base):
+    need(page, "#deckv .deckx")
+    page.click("#deckv .deckx")
+    page.wait_for_selector("#deckv", state="detached")
+    _clear_routes(page)
+
+
+def _verify_open(n):
+    """Open the Verify deck with one card, number n."""
+    def f(page, base):
+        _open_list(page, base)
+        _clear_routes(page)
+        page.route("**/api/issue/%d?show=50" % n, lambda r: r.fulfill(json={
+            "n": n, "comments": [
+                {"body": "Merged.\n\n## How to test\n1. Open card %d\n2. Tap ok" % n}]}))
+        page.route("**/api/reply", lambda r: r.fulfill(json={"ok": True}))
+        page.evaluate(
+            '(L)=>{localStorage.setItem("list",JSON.stringify(L));'
+            'localStorage.removeItem("ok%d");const u=document.getElementById("upd");'
+            'u.click();u.click();document.getElementById("vfbtn").click()}' % n,
+            [{"n": n, "title": "Card %d" % n, "status": "Verify"}])
+        need(page, "text=Card 1 of 1")
+        need(page, "text=Open card %d" % n)
+    return f
+
+
+def _verify_ok(page, base):
+    swipe(page, 120, 0)  # right = comment form, Good first
+    need(page, "text=Your comment")
+    need(page, "#deckv .deckquick")
+
+
+def _verify_ok_send(page, base):
+    page.click("#deckv .deckquick >> nth=0")
+    need(page, "text=All Verify cards seen.")
+
+
+def _verify_problem(page, base):
+    swipe(page, -120, 0)  # left = problem, text first
+    need(page, "text=What went wrong?")
+    page.fill("#deckv textarea", "walker test problem")
+
+
+def _verify_problem_send(page, base):
+    page.click("#deckv .deckb .deckyes")
+    need(page, "text=All Verify cards seen.")
+
+
 FLOWS = [
     ("list", [("open", _open_list), ("scroll", _scroll)]),
     ("card", [("open", _tap_first_card), ("back", _back)]),
+    ("ask", [("open", _open_ask), ("type", _type_reply), ("send", _send_reply)]),
+    ("approve-bar", [("open", _approve_bar)]),
+    ("gsu-deck", [("open", _gsu_open), ("swipe", _gsu_approve_swipe),
+                  ("last", _gsu_approve_button), ("close", _gsu_close)]),
+    ("verify-ok", [("open", _verify_open(5)), ("form", _verify_ok),
+                   ("sent", _verify_ok_send), ("close", _gsu_close)]),
+    ("verify-problem", [("open", _verify_open(6)), ("form", _verify_problem),
+                        ("sent", _verify_problem_send), ("close", _gsu_close)]),
 ]
 
 
