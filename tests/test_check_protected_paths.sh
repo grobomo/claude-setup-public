@@ -100,5 +100,20 @@ if git -C "$D" rev-parse --git-dir >/dev/null 2>&1; then
   fail=$((fail+$(grep -c '^FAIL' "$T/live")))
 fi
 
+# ---- a bare PR number fails closed (#1250) ----
+for a in 981 '#981'; do
+  r "$a"
+  if [ $rc = 2 ] && grep -q 'looks like a PR number' "$T/e" && [ ! -s "$T/o" ]; then
+    ok "PR number arg $a"; else no "PR number arg $a (rc $rc)"; fi
+  printf '%s\n' tools/self-merge-pr "$a" | "$CK" >"$T/o" 2>"$T/e"; rc=$?
+  if [ $rc = 2 ] && grep -q 'looks like a PR number' "$T/e"; then
+    ok "PR number stdin $a"; else no "PR number stdin $a (rc $rc)"; fi
+done
+mkdir "$T/tree"
+: >"$T/tree/777"
+(cd "$T/tree" && "$CK" 777 >"$T/o" 2>"$T/e"); rc=$?
+if [ $rc = 0 ] && [ ! -s "$T/e" ]; then ok "digits-only real file is a path"
+else no "digits-only real file (rc $rc)"; fi
+
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
