@@ -19,7 +19,8 @@ printf '#!/bin/bash\nshift 2\n"$@"\n' >"$T/aw"; chmod +x "$T/aw"
 # backgrounds a `timeout` burner (own group) and exits, as the burners did
 printf '#!/bin/bash\ntimeout -k 1 60 sleep 60 & echo $! >%s/burner\nsleep 61\n' "$T" >"$T/x/as-worker"
 printf '#!/bin/bash\nsleep 62 & while :; do wait; sleep 1; done\n' >"$T/x/systemd"; chmod +x "$T/x/as-worker" "$T/x/systemd"
-export AS_WORKER=$T/aw ROUTE_STOP_WAIT=1 ROUTE_PROC=$T/proc ROUTE_REAP_UID=$(id -u) ROUTE_CGROOT=$T/cg
+ROUTE_REAP_UID=$(id -u)
+export AS_WORKER=$T/aw ROUTE_STOP_WAIT=1 ROUTE_PROC=$T/proc ROUTE_REAP_UID ROUTE_CGROOT=$T/cg
 alive_() { [ -d "/proc/$1" ] && [ "$(awk '{sub(/^[^)]*\) /,""); print $1}' /proc/$1/stat)" != Z ]; }
 track() { for p in "$@"; do ALL="$ALL $p"; ln -sfn "/proc/$p" "$T/proc/$p"; done; }
 stime() { awk '{sub(/^[^)]*\) /,""); print $20}' /proc/$1/stat; }
