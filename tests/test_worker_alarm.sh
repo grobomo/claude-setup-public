@@ -19,6 +19,9 @@ export ROUTE_ENABLED=1 ROUTE_WORKERS=claude2
 export ALARM_ENV_FILE=$T/no-wake.env
 # #1067: open PRs come from a file, never from the real gh
 export ALARM_PRS_CMD="cat $T/prs.json"
+# #1404: measure-worker-busy output is a fake file, never the real logs
+export ALARM_BUSY_CMD="cat $T/busy.json"
+: >"$T/busy.json"
 echo '[]' >"$T/prs.json"
 mkdir -p "$STATE_DIR" "$ROUTE_PROC" "$WORKER_STATUS_DIR"
 T0=1000000; NOW=$T0
@@ -406,6 +409,41 @@ reset; hbq host-busy "5"; run; NOW=$((T0+660)); hbq host-busy "5"; run
 chk "H9 ALL IDLE too: one merged line, no double alarm" '[ "$(wc -l <<<"$OUT")" = 1 ] && has "ALL IDLE: 1 worker-ok" && has "HOST-BUSY claude2 11m load 9.4" && has "burn"'
 reset; hb host-busy "" 600; run
 chk "H10 stale heartbeat: only ROUTER DEAD" 'has "ROUTER DEAD" && ! has "HOST-BUSY"'
+
+echo "== LOW-BUSY (#1404)"
+# lb QOK: heartbeat, claude2 busy-state, QOK = queued_ok list
+lb() { printf '{"time": %s, "queued_ok": [%s], "workers": {"claude2": {"state": "busy", "cards": []}}}' \
+  "$NOW" "$1" >"$STATE_DIR/router-heartbeat.json"; }
+busy() { printf '[{"worker":"claude2","host":"local","busy":%s,"causes":[["waiting-ci",50],["idle",90],["fix",10]]}]' "$1" >"$T/busy.json"; }
+rm -f "$STATE_DIR"/worker-alarm.json.busy
+reset; busy 49; lb 7; run show   # queue seen first now: not yet 3 h
+chk "L0 queued under 3 h: no line" '! has LOW-BUSY'
+NOW=$((T0+11000)); lb 7; run show
+chk "L1 49% queued 3 h: line with top 2 causes" 'has "LOW-BUSY claude2 49% 3h (idle 90m, waiting-ci 50m)"'
+chk "L2 only the top 2 causes" '! has "fix 10m"'
+NOW=$((T0+11100)); lb 7; run
+chk "L3 check (Stop hook) never prints it" '! has LOW-BUSY && [ $RC = 0 ]'
+grep -c "LOW-BUSY claude2" "$STATE_DIR/worker-alarm.log" | grep -qx 1 && ok "L4 one log line per 6 h" || no "L4 one log line per 6 h"
+reset; busy 51; lb 7; run show; NOW=$((T0+11000)); lb 7; run show
+chk "L5 51%: none" '! has LOW-BUSY'
+reset; busy 50; lb 7; run show; NOW=$((T0+11000)); lb 7; run show
+chk "L5b exactly 50%: none (under 50 only)" '! has LOW-BUSY'
+reset; busy 49; lb ""; run show; NOW=$((T0+11000)); lb ""; run show
+chk "L6 cards not queued: none" '! has LOW-BUSY'
+reset; busy 49; lb 7; run show; NOW=$((T0+5000)); lb ""; run show; NOW=$((T0+11000)); lb 7; run show
+chk "L7 queue emptied in the window: none" '! has LOW-BUSY'
+# unreadable: never LOW-BUSY, two reads in a row -> one UNREADABLE line
+reset; printf '[{"worker":"claude2","host":"h1","unreadable":true}]' >"$T/busy.json"
+lb 7; run show
+chk "L8 unreadable once: no line" '! has UNREADABLE && ! has LOW-BUSY'
+NOW=$((T0+400)); lb 7; run show
+chk "L9 unreadable twice: one UNREADABLE h1 line" 'has "UNREADABLE h1" && [ "$(grep -c UNREADABLE <<<"$OUT")" = 1 ] && ! has LOW-BUSY'
+# merged with ALL IDLE
+reset; rm -f "$STATE_DIR"/*.busy; busy 30
+printf '{"time": %s, "queued_ok": [7], "workers": {"claude2": {"state": "idle", "cards": []}}}' "$NOW" >"$STATE_DIR/router-heartbeat.json"; run show
+NOW=$((T0+11000)); printf '{"time": %s, "queued_ok": [7], "workers": {"claude2": {"state": "idle", "cards": []}}}' "$NOW" >"$STATE_DIR/router-heartbeat.json"; run show
+chk "L10 with ALL IDLE: one line" 'has "ALL IDLE" && has "LOW-BUSY claude2 30%" && [ "$(grep -c "LOW-BUSY\|ALL IDLE" <<<"$OUT")" = 1 ]'
+: >"$T/busy.json"; rm -f "$STATE_DIR"/*.busy
 
 run bogus
 chk "X1 unknown mode: usage, rc 2" '[ $RC = 2 ] && has "Usage"'
