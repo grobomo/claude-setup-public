@@ -2,7 +2,7 @@
 """Practice-run credential intake for the console runner (#1305).
 
   intake  read a secret from the terminal (no echo; never argv/env),
-          write it mode 0600 to a tmpfs path, schedule its deletion.
+          write it mode 0600 to PATH (the caller picks a tmpfs dir), schedule its deletion.
   delete  remove the file and log it (also used by ExecStopPost).
 
 Refuses symlinks and refuses to start if the file already exists.
@@ -48,9 +48,20 @@ def write_secret(path, secret, owner):
             import pwd
             u = pwd.getpwnam(owner)
             os.fchown(fd, u.pw_uid, u.pw_gid)
-        os.write(fd, secret.encode())
-    finally:
+        data = secret.encode()
+        while data:
+            data = data[os.write(fd, data):]
+    except BaseException:
         os.close(fd)
+        fd = -1
+        try:
+            os.unlink(path)
+        except FileNotFoundError:
+            pass
+        raise
+    finally:
+        if fd >= 0:
+            os.close(fd)
 
 
 def delete(path, log_file=None, why="timer"):
@@ -102,7 +113,11 @@ def main(argv=None):
     if not secret:
         raise SystemExit("refused: empty credential")
     write_secret(a.path, secret, a.owner if a.owner != "none" else None)
-    schedule(a.path, a.ttl, a.timer, a.log_file)
+    try:
+        schedule(a.path, a.ttl, a.timer, a.log_file)
+    except BaseException:
+        delete(a.path, a.log_file, "intake failed")
+        raise
     log("credential file written, deletes in %ds" % a.ttl, a.log_file)
     return 0
 

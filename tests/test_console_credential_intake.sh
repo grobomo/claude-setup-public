@@ -41,4 +41,16 @@ grep -rqF "$SEC" "$L" && bad value-in-log || ok value-not-in-log
 grep -q 'console-runner credential file deleted' "$L" \
   && ok log-line || bad log-line
 sleep 4
+
+# failure after the file is created must remove it
+mkdir $T/bin; printf '#!/bin/sh\nexit 1\n' >$T/bin/systemd-run
+chmod +x $T/bin/systemd-run
+echo $SEC | PATH=$T/bin:$PATH python3 -I "$S" intake \
+  --owner none --timer systemd --path $F 2>/dev/null \
+  && bad sched-fail-exit0 || ok sched-fail-nonzero
+[ ! -e $F ] && ok sched-fail-removed || bad sched-fail-kept
+echo $SEC | python3 -I "$S" intake --owner no-such-user-x \
+  --timer local --path $F 2>/dev/null \
+  && bad owner-fail-exit0 || ok owner-fail-nonzero
+[ ! -e $F ] && ok owner-fail-removed || bad owner-fail-kept
 exit $fail
