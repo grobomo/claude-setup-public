@@ -378,6 +378,7 @@ Plans
 - [Alarm agent (#1172)](plans/alarm-agent.md) -- draft; L2 files alarm cards for L3, L4 reviews later
 - [Review agent: briefs for PRs that wait on the manager (#1175)](plans/review-queue-agent.md) -- draft; inbox at the merge gate, read-only Sonnet brief, draft verdict, learns from manager verdicts
 - [Deployment agent (#1209)](plans/deploy-agent.md) -- draft; L3 worker for dry-run verdicts, live-check triage, deploy follow-ups
+- [Label-triggered processes (#1238)](plans/label-processes.md) -- accepted; a card label picks a runbook any worker follows; replaces the named deploy worker
 - [Manager duties and running without the manager (#742)](plans/manager-duties.md) -- draft; duty list, target list, cards A-G
 - [UX walker role agent (#1038)](plans/ux-walker.md) -- building (phase 1 built: #1044); walks the app at phone size, rule checks first, Haiku second, max 3 P4 cards per run
 - [ux-walker module README (#1044, #1050)](../modules/claude/role-agents/ux-walker/README.md) -- phase 1: facts.py page facts; phase 8: file-ux-cards.py, seen.json, dedup, labels
