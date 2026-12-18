@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""check-process-evidence: does a PR body show the process it was
+started with? (#1247, plan label-processes.md items 4, 6, 10)
+
+  tools/check-process-evidence --card N BODYFILE   (- = stdin)
+  tools/check-process-evidence --digest
+
+--card: route-start wrote ROUTE_OUT/N.process ("NAME vV HASH") and
+N.process.md (the exact text sent). The body must start with
+"Process: NAME vV (HASH)" and have one "### " heading per heading in
+the recorded file's "## Evidence" section. A heading whose text says
+"not run" is reported as "not run", never as passed. No recorded
+process (an older card, item 10): one line, nothing checked, exit 0.
+Exit: 0 all there, 1 something missing, 4 usage.
+
+--digest: one line per process over the recorded cards: cards done
+(card closed), median start (N.process written) to done, send-backs
+(fix runs in the router's fixes table, rebases not counted).
+
+Env: ROUTE_OUT (default STATE/routes), ROUTE_DB (STATE/routes.db),
+REPO (board repo; default REPO= in board.env), GH (gh binary).
+"""
+import json
+import os
+import re
+import sqlite3
+import statistics
+import subprocess
+import sys
+
+STATE = os.path.join(os.environ.get("XDG_STATE_HOME")
+                     or os.path.expanduser("~/.local/state"), "claude-setup")
+REC = re.compile(r"([a-z0-9-]+) v([0-9]+) ([0-9a-f]+)\n?")
+
+
+def out_dir():
+    return os.environ.get("ROUTE_OUT") or os.path.join(STATE, "routes")
+
+
+def recorded(n):
+    """(name, version, hash, text) route-start sent for card n, or None."""
+    pf = os.path.join(out_dir(), f"{n}.process")
+    try:
+        with open(pf) as f:
+            m = REC.fullmatch(f.read())
+        with open(pf + ".md", encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return None
+    return (m.group(1), int(m.group(2)), m.group(3), text) if m else None
+
+
+def evidence_items(text):
+    """The "### " headings under "## Evidence" in a process file."""
+    items, on = [], False
+    for ln in text.splitlines():
+        if ln.startswith("## "):
+            on = ln[3:].strip() == "Evidence"
+        elif on and ln.startswith("### "):
+            items.append(ln[4:].strip())
+    return items
+
+
+def body_sections(body):
+    """{heading: text under it} for every "### " heading in the body."""
+    secs, cur = {}, None
+    for ln in body.splitlines():
+        if ln.startswith("### "):
+            cur = ln[4:].strip().lower()
+            secs.setdefault(cur, [])
+        elif ln.startswith("## "):
+            cur = None
+        elif cur is not None:
+            secs[cur].append(ln)
+    return {k: "\n".join(v).strip() for k, v in secs.items()}
+
+
+def check(n, body):
+    """(lines, ok) for card n's PR body."""
+    rec = recorded(n)
+    if not rec:
+        return [f"process: none recorded for #{n}, not checked"], True
+    name, v, h, text = rec
+    want = f"Process: {name} v{v} ({h})"
+    first = next((ln.strip() for ln in body.splitlines() if ln.strip()), "")
+    ok = first == want
+    lines = [f"process line: {'ok' if ok else 'missing'} (want first line: {want})"]
+    secs = body_sections(body)
+    for item in evidence_items(text):
+        got = secs.get(item.lower())
+        if not got:
+            lines.append(f"evidence {item}: missing")
+            ok = False
+        elif re.search(r"\bnot run\b", got, re.I):
+            lines.append(f"evidence {item}: not run")
+        else:
+            lines.append(f"evidence {item}: ok")
+    return lines, ok
+
+
+def closed_at(n):
+    """Epoch seconds the card was closed, or None (open or gh failed)."""
+    cmd = [os.environ.get("GH") or "gh", "issue", "view", str(n), "--json", "closedAt"]
+    repo = os.environ.get("REPO")
+    if repo:
+        cmd += ["-R", repo]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode:
+        return None
+    c = (json.loads(r.stdout or "{}").get("closedAt") or "")
+    if not c:
+        return None
+    r = subprocess.run(["date", "-d", c, "+%s"], capture_output=True, text=True)
+    return int(r.stdout) if r.returncode == 0 else None
+
+
+def sendbacks(n):
+    p = os.environ.get("ROUTE_DB") or os.path.join(STATE, "routes.db")
+    if not os.path.isfile(p):
+        return 0
+    c = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+    try:
+        row = c.execute("SELECT COALESCE(SUM(n), 0) FROM fixes WHERE card=?"
+                        " AND COALESCE(kind, 'fix')='fix'", (n,)).fetchone()
+    except sqlite3.Error:
+        return 0
+    finally:
+        c.close()
+    return int(row[0])
+
+
+def fmt_h(s):
+    return f"{s / 3600:.1f}h"
+
+
+def digest():
+    d, per = out_dir(), {}
+    names = os.listdir(d) if os.path.isdir(d) else []
+    for f in sorted(names):
+        m = re.fullmatch(r"([0-9]+)\.process", f)
+        rec = recorded(m.group(1)) if m else None
+        if not rec:
+            continue
+        n = int(m.group(1))
+        start = int(os.path.getmtime(os.path.join(d, f)))
+        p = per.setdefault(rec[0], {"done": [], "back": 0})
+        p["back"] += sendbacks(n)
+        end = closed_at(n)
+        if end is not None:
+            p["done"].append(max(0, end - start))
+    if not per:
+        return ["process digest: no recorded process cards"]
+    out = []
+    for name in sorted(per):
+        t = per[name]["done"]
+        med = fmt_h(statistics.median(t)) if t else "n/a"
+        out.append(f"process {name}: {len(t)} done, median start to done {med},"
+                   f" send-backs {per[name]['back']}")
+    return out
+
+
+def main(a):
+    if a == ["--digest"]:
+        print("\n".join(digest()))
+        return 0
+    if len(a) != 3 or a[0] != "--card" or not a[1].isdigit():
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 4
+    try:
+        body = sys.stdin.read() if a[2] == "-" else open(a[2], encoding="utf-8").read()
+    except OSError as e:
+        print(f"check-process-evidence: {e}", file=sys.stderr)
+        return 4
+    lines, ok = check(a[1], body)
+    print("\n".join(lines))
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
