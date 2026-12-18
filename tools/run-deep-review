@@ -11,9 +11,10 @@
 # so a big review spreads over days (token budget). Done modules
 # are listed in the state file; a rerun skips them.
 # Per finding: one board card (label by-claude, column Parked,
-# for triage) and one line in the audit file (next to the state file, never
-# in the repo: the live tree must stay clean; committing it is
-# the release flow's job; its path is printed at the end).
+# for triage) and one line in the audit file (module, title, card
+# id): wiki/releases/vX.Y.Z-audit.md in the repo (the card's path).
+# It is left uncommitted: committing it is the release flow's
+# job. Its path is printed at the end.
 # A module is marked done only after its cards are filed, so a
 # crash re-reviews that one module (it may file duplicates).
 # --dry-run: print the prompt and the cards it WOULD file (one
@@ -47,7 +48,7 @@ git rev-parse -q --verify "refs/tags/$tag" >/dev/null ||
 case $tag in v*-rc*) ;; *) echo "REFUSED: $tag is not an rc tag (vX.Y.Z-rcN)"; exit 1 ;; esac
 ver=${tag%-rc*}
 state=${DEEP_REVIEW_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/claude-setup/deep-review-$tag.done}
-audit=${DEEP_REVIEW_AUDIT:-$(dirname "$state")/deep-review-$ver-audit.md}
+audit=${DEEP_REVIEW_AUDIT:-$repo/wiki/releases/$ver-audit.md}
 
 PROMPT="You are a fresh reviewer of ONE module of release $tag, frozen at that tag. Read only the files in the current directory. Find: (1) logic errors, (2) inefficiencies, (3) inconsistencies (code vs docs vs tests), (4) features the plan wiki/plans/versioning-and-releases.md promises but this module lacks. Report only real, checkable problems, at most 10. Print one line each, exactly: FINDING: SHORT TITLE | file:line and what is wrong. Print nothing else. No findings: print nothing."
 
@@ -79,9 +80,11 @@ for m in $mods; do
     [ "$detail" != "$body" ] || detail=$title
     title="[review $tag] $title"
     f=$(mktemp); printf 'Found by the deep review of %s, module %s.\n\n%s\n' "$tag" "$m" "$detail" > "$f"
-    "$board" add Parked "$title" -F "$f" || { echo "FAILED: board add ($m)"; rm -f "$f"; exit 1; }
+    added=$("$board" add Parked "$title" -F "$f") || { echo "FAILED: board add ($m)"; rm -f "$f"; exit 1; }
     rm -f "$f"
-    printf -- '- %s: %s\n' "$m" "${title#\[review "$tag"\] }" >> "$audit"
+    # board add prints "Parked: #N TITLE"; keep the card id
+    id=$(printf '%s\n' "$added" | grep -o '#[0-9][0-9]*' | head -n1)
+    printf -- '- %s: %s (card %s)\n' "$m" "${title#\[review "$tag"\] }" "${id:-unknown}" >> "$audit"
     n=$((n+1))
   done <<< "$out"
   echo "$n finding(s) filed for $m"
