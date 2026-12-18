@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily check for ended dry runs (#1197)
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target

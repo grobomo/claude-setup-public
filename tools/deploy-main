@@ -26,6 +26,8 @@
 #    file-ux-walk-card --deploy-check (UX walk card at >= 300 lines)
 #  7d #1139: run-live-checks LAST NEW: each merged PR's "Live check:"
 #    lines; result on its card. Only warns, never rolls back.
+#  7e #1197: dry-run-reminder book LAST NEW: a PR body's "Dry run until:"
+#    date is booked; a daily timer files "Dry run over" on that date.
 #  8 any failure: git reset --hard to the old commit, put the old
 #    units back, restart those services again, alarm
 # Alarm = a line in ALARM_FILE (read by the manager's tools) plus
@@ -391,6 +393,11 @@ fi
 LCK=${LIVE_CHECK_CMD:-$LIVE/tools/run-live-checks}
 if [ -x "$LCK" ]; then
   "$LCK" "$last" "$new" >>"$LOG" 2>&1 || log "WARN live check failed"
+fi
+# ---- 7e dry-run end dates from the PR bodies (#1197); warn only ----
+DRR=${DRY_RUN_CMD:-$LIVE/tools/dry-run-reminder}
+if [ -x "$DRR" ]; then
+  "$DRR" book "$last" "$new" >>"$LOG" 2>&1 || log "WARN dry-run booking failed"
 fi
 echo "$new" >"$LAST"
 log "deployed $last -> $new"

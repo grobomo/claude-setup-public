@@ -35,3 +35,7 @@ The worker's own rules are `RULES` in `tools/route-start`; every rule there is a
 - One sentence saying what to change and where (file and function), then why, in plain words.
 - Refer only to files in the PR or the repo. No links outside the repo, no @mentions.
 - Do not repeat a check that passed. Do not praise.
+
+## Dry runs
+
+A PR that adds a dry-run mode needs `Dry run until:` and `Pass rule:` lines in its body (see [dry-run-rollouts](dry-run-rollouts.md), #1197). Missing: ask for them; the grader only warns.
