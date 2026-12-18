@@ -29,10 +29,16 @@ Token facts (plan principle 4):
 - Azure: an access token lasts 60-90 min (some docs say 1 h) and cannot be revoked, unless the client asked for CAE with the `cp1` capability. Treat it as "valid up to 90 min".
 - GCP: an impersonated service account token lasts 1 h by default (up to 12 h if asked) and cannot be revoked. The federated (STS) token lifetime is not stated in the docs found; the worker requests 1 h explicitly.
 
+Base roles (plan design 3):
+- AWS: ViewOnlyAccess is "view resources and basic metadata"; SecurityAudit reads security config; ReadOnlyAccess reads data and is out. Not yet confirmed from the policy JSON whether ViewOnlyAccess holds `ssm:GetParameter*`, `lambda:GetFunction` (returns env vars) or `s3:GetObject`.
+- Azure: Reader is `*/read`, which Microsoft says excludes secrets; `listKeys` is an action, not a read. Key Vault values need a separate role.
+- GCP: not checked here (search found nothing); `roles/browser` lists the resource tree only.
+
 ## Choice
 - awscli2 from AppStream (a).
 - aws_signing_helper: (a) download a pinned version, check the docs SHA256 in the install script, refuse on mismatch. Rebuilding from source adds a Go toolchain for no stronger trust root.
 - azure-cli and google-cloud-cli from their vendor repos, gpgcheck on, keys pinned by fingerprint in the script, package versions recorded in `wiki/inventory/dependencies.md` at install.
+- Roles: AWS ViewOnlyAccess plus explicit denies (secretsmanager:GetSecretValue, ssm:GetParameter*, kms:Decrypt, lambda:GetFunction, s3:GetObject) whatever the JSON says; Azure Reader; GCP roles/browser first. Each phase's worker diffs the current policy or role permission list and records what it reads.
 - Plan text: Azure tokens "up to about 90 min", not "about 1 h".
 
 ## Why
@@ -49,5 +55,7 @@ Installs are still a user-approved step (gsu), per phase.
 - [Google: WIF with X.509 certificates](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-x509-certificates)
 - [Microsoft: configurable token lifetimes](https://learn.microsoft.com/entra/identity-platform/configurable-token-lifetimes)
 - [Microsoft: revoking service principal tokens with CAE](https://techcommunity.microsoft.com/blog/microsoft-entra-blog/instant-revocation-of-service-principal-bearer-tokens-with-cae/4548192)
+- [AWS: ViewOnlyAccess](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/ViewOnlyAccess.html), [SecurityAudit](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/SecurityAudit.html)
+- [Azure built-in roles](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/security), [Key Vault RBAC guide](https://learn.microsoft.com/azure/key-vault/general/rbac-guide)
 - [Google: service account credentials](https://docs.cloud.google.com/iam/docs/service-account-creds)
 - Community opinion (Reddit): [cert rotation](https://reddit.com/r/aws/comments/1juk4km/iam_roles_anywhere_certificate_rotation/), [launch thread](https://reddit.com/r/aws/comments/vsxvu7/aws_identity_and_access_management_introduces_iam/), [Azure SP vs MI](https://reddit.com/r/AZURE/comments/1mxpsdx/federated_workload_identity_service_principal_vs/), [GCP WIF outside GCP](https://reddit.com/r/googlecloud/comments/1ovzeiw/how_can_i_set_up_workload_identity_federation_for/)
