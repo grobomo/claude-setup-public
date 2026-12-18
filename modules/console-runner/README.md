@@ -20,6 +20,7 @@ First steps: `bash tests/test_console_runner.sh`.
   `/usr/local/lib/console-runner`. Idempotent. Refuses (exit 1,
   nothing written) when any path it writes, or a parent, is a
   symlink.
+- `credential_intake.py`: practice credential intake (0600, tmpfs, deleted at 120 min or on stop). Test: `bash tests/test_console_credential_intake.sh`.
 
 ## First-time steps
 
