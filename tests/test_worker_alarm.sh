@@ -342,6 +342,27 @@ chk "O5 two checks 1 h apart: same watchdog key" '[ -n "$K1" ] && grep -q "OLD P
 reset; hb busy; ALARM_PRS_CMD=false run
 chk "O6 gh fails: quiet" '[ -z "$OUT" ]'
 
+echo "== OLD PR cwd and stale cache (#1283)"
+# stub gh: fails unless its cwd is a git repo, like real gh
+mkdir -p "$T/bin"
+cat >"$T/bin/gh" <<'GH'
+#!/bin/bash
+git rev-parse --git-dir >/dev/null 2>&1 || { echo "not a git repository" >&2; exit 1; }
+cat "$GH_JSON"
+GH
+chmod +x "$T/bin/gh"
+export GH_JSON=$T/prs.json
+nogh() { OUT=$(cd "$T" && env -u ALARM_PRS_CMD -u PUBLIC_REPO PATH="$T/bin:$PATH" ALARM_NOW=$NOW python3 "$S" "$@" 2>&1); RC=$?; }
+reset; hb busy; prs 813 claude4/1067-x 5; nogh show
+chk "C1 caller cwd outside the repo still lists PRs" 'has "OLD PR: #1067 PR 813"'
+# gh now fails (bad JSON file path); cache written at NOW
+GH_JSON=/nonexistent
+NOW=$((T0+600)); hb busy; nogh show
+chk "C2 gh fails, cache 10 min old: cached PR still shown" 'has "OLD PR: #1067" && ! has "check failing"'
+NOW=$((T0+1000)); hb busy; nogh show
+chk "C3 gh fails, cache over 3 x TTL: check-failing alarm only" 'has "OLD PR check failing: gh error (cache 16 min old)" && ! has "PR 813"'
+unset GH_JSON; export GH_JSON=$T/prs.json
+
 run bogus
 chk "X1 unknown mode: usage, rc 2" '[ $RC = 2 ] && has "Usage"'
 
