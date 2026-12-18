@@ -585,7 +585,7 @@ def once_per_hour(name):
         pass
     try:
         os.makedirs(STATE, exist_ok=True)
-        with open(path, "w") as f:
+        with open(path, "w") as f:  # plain-write: hourly log marker, a lost write only repeats one line
             f.write(key)
     except OSError:
         pass
