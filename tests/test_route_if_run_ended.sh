@@ -51,6 +51,14 @@ chk "T6 remote worker (roster) with no local pid: skipped" '[ "$(passes)" = 0 ] 
 OUT=$("$R" 2>&1)
 chk "T7 same row, ROUTE_REMOTE off (local worker): one pass" '[ "$(passes)" = 1 ]'
 
+# T10 (#1186): production roster, ROUTE_REMOTE=1, one local + one
+# remote worker. Ended local run -> pass; ended remote run -> none.
+rm -f "$XDG_STATE_HOME"/claude-setup/route-now.json; : >"$T/passes"
+printf 'local claude2 1\nvps2 claude5 1\n' >"$T/roster"
+db "UPDATE routes SET worker='claude2' WHERE card=10; INSERT INTO routes VALUES(14,'claude5',1,8888,'running','',5,0);"
+OUT=$(ROUTE_REMOTE=1 "$R" 2>&1)
+chk "T10 ROUTE_REMOTE=1: ended local run passes, remote skipped" '[ "$(passes)" = 1 ] && grep -q "10:4242" <<<"$OUT" && ! grep -q "14:8888" <<<"$OUT"'
+
 rm -f "$ROUTE_DB" "$XDG_STATE_HOME/route-now.json"; : >"$T/passes"
 OUT=$("$R" 2>&1); export RC=$?
 chk "T8 no routes.db yet: no pass, rc 0" '[ $RC = 0 ] && [ "$(passes)" = 0 ]'

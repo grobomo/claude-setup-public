@@ -50,7 +50,9 @@ def ended_runs(r):
     if not os.path.exists(p):
         return []
     ro = r.roster()
-    remote = set(ro[1]) if ro else set()
+    # ro[1] maps every roster worker -> host, local ones too (#1186)
+    remote = {w for w, h in ro[1].items()
+              if h != "local"} if ro else set()
     c = sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=5)
     try:
         rows = c.execute("SELECT card, worker, pid, st FROM routes"
