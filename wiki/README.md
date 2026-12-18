@@ -58,6 +58,7 @@ How the setup works today, in five points:
 - [Evidence watch: verify a card when its condition happens (#825)](howto/watch-verify.md)
 - [GitHub rate limits: backoff, shared cards copy, health check (#669)](howto/gh-rate-limit.md)
 - [Read the router RAM admission log, shadow mode (#660)](howto/router-admission-shadow.md)
+- [Batch merge train (#1342)](plans/batch-merge-train.md) -- one CI run for several approved PRs; phase 0 (#1357) cuts sweep refreshes first
 - [Backlog of one-time worker jobs (#995)](plans/backlog.md) -- `tools/file-standing-card` files the top unfiled entry (P4) when no standing job is due
 - [Standing work for idle workers (#953)](plans/standing-work.md) -- the list `tools/file-standing-card` files from
 - [Refill the worker queue automatically (#976)](plans/auto-refill-queue.md) -- standing gate fix, backlog, alarm, planner agent, idle metric
@@ -107,6 +108,7 @@ How the setup works today, in five points:
 - [RCA 0028: stop-all did not save a remote worker's work](rca/0028-remote-work-not-saved-on-stop.md)
 - [RCA 0029: worker PR open 9.6 h, scorecard limit 4 h (#1063)](rca/0029-worker-pr-open-9h.md)
 - [Projects Claude owns](inventory/projects.md)
+- [Release audit reports](releases/README.md) (one audit file per release, indexed as a whole)
 - [Dependencies: trusted components, hashes, vulnerability checks](inventory/dependencies.md)
 - [Installed copies: repo files copied by installers, and how each re-syncs (#893)](inventory/installed-copies.md)
 - Server change log (private wiki: server-changelog.md) -- every change to the reference server, and whether the script covers it
@@ -396,6 +398,7 @@ Plans
 - [P0 all-hands mode (#381)](plans/p0-all-hands.md) -- steps 1-5 built; supersedes Focus (#282)
 - [New-customer deploy (#1201)](plans/new-customer-deploy.md) -- reviewed; track 1 customer docs + terms, track 2 assisted console with audit
 - [Live issue desk (#1320)](plans/live-issue-desk.md) -- planned; a Claude answers at once while the user has the issue open
+- [Live desk prompt and quick fixes (#1330)](plans/live-issue-desk.md) -- tools/live-desk-prompt.md and tools/desk-quickfix; phase 5 built
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)
