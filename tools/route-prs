@@ -30,7 +30,8 @@
 #   #879: not when the file pr-N-HEAD12.ok exists in the auto-reviews dir
 #   (written by tools/approve-pr, see review_dir()): the send-back crossed
 #   a push. A comment never clears it: all actors post as one login.
-#   Open PRs only; one gh pr view each. gh error -> false.
+#   Open PRs only; 3 REST reads each (head commit, comments,
+#   reviews; #1374, not GraphQL). gh error -> false.
 # merged (#331): mergedAt (ISO 8601, UTC "Z"), "" if not merged.
 # ask_at (#547): epoch seconds of that comment, 0 if none. A "changes"
 #   review newer than the last fix run is a new ask even on the same
@@ -207,22 +208,39 @@ def owner():
                     pass  # no cache is only slower
         OWNER.append(o)
     return OWNER[0]
+ITEM = ".[] | {login: .user.login, body, at: (.created_at // .submitted_at)}"
+def rest(path, jq):
+    """#1374: `gh api --paginate PATH --jq JQ`; one JSON value per
+    line (a string for a plain field). Raises on a gh error."""
+    r = subprocess.run([os.environ.get("GH") or "gh", "api", "--paginate",
+                        path, "--jq", jq],
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode != 0:
+        raise OSError("gh api rc %d" % r.returncode)
+    out = []
+    for l in r.stdout.splitlines():
+        if l.strip():
+            try:
+                out.append(json.loads(l))
+            except ValueError:
+                out.append(l.strip())
+    return out
 def ask(x):
     """(body, epoch) of the newest change request after the head commit, or None."""
     if x.get("state") != "OPEN":
         return None
     try:
-        r = subprocess.run([os.environ.get("GH") or "gh", "pr", "view",
-                            str(x["number"]), "-R", sys.argv[3], "--json",
-                            "comments,reviews,commits"],
-                           capture_output=True, text=True, timeout=60)
-        d = json.loads(r.stdout) if r.returncode == 0 else {}
-        head = when(d["commits"][-1]["committedDate"])
+        # #1374: REST, not `gh pr view` (GraphQL, 304 reads/h).
+        # REST has its own hourly budget.
+        n, sha = x["number"], x.get("headRefOid") or ""
+        head = when(rest("repos/%s/commits/%s" % (R, sha),
+                         ".commit.committer.date")[0])
         me = owner()
-        hits = [(when(m.get("createdAt") or m.get("submittedAt")), m.get("body"))
-                for m in (d.get("comments") or []) + (d.get("reviews") or [])
-                if me and (m.get("author") or {}).get("login") == me
-                and asks(m.get("body"))]
+        q = "%s?per_page=100"
+        ms = (rest(q % ("repos/%s/issues/%s/comments" % (R, n)), ITEM) +
+              rest(q % ("repos/%s/pulls/%s/reviews" % (R, n)), ITEM))
+        hits = [(when(m.get("at")), m.get("body")) for m in ms
+                if me and m.get("login") == me and asks(m.get("body"))]
         hits = [h for h in hits if h[0] > head]
         if not hits:
             return None
