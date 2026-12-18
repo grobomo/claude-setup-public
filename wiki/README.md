@@ -34,6 +34,7 @@ How the setup works today, in five points:
 - `rca/` -- Root cause analysis per bug fix (tools/ship, which checked it, is retired: 0056).
 - `lessons.md` -- Training manual: reusable patterns and gotchas.
 - `lessons/` -- New lessons, one file each (no shared append point).
+- `topics/` -- Lessons and decisions by topic, built from `topics.map` by `tools/build-wiki-topics.py` (#1255). Index: [topics/README.md](topics/README.md).
 - `inventory/` -- What we own (projects) and what we trust (dependencies).
 - `research/` -- What others do, with sources (community opinion labeled).
 - `reviews/` -- Plan vs outcome reviews.

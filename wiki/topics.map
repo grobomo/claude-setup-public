@@ -1,0 +1,873 @@
+# Record -> topics. One line per lesson or decision (#1255).
+# PATH: topic [topic]. Topic pages: tools/build-wiki-topics.py
+decisions/0001-github-issues-workflow: board-and-github
+decisions/0002-prereqs-script: deploy-and-services shell-and-scripts
+decisions/0003-install-man-pages: comms-app deploy-and-services
+decisions/0004-bot-github-account: board-and-github
+decisions/0005-wiki-inside-each-project: wiki-and-docs
+decisions/0006-backup-and-disaster-recovery: deploy-and-services
+decisions/0007-review-reddit-reader: security workers
+decisions/0008-ssh-keys-only: security
+decisions/0009-hardening-baseline: shell-and-scripts
+decisions/0010-github-account: board-and-github
+decisions/0011-mark-claude-comments: board-and-github
+decisions/0012-idle-interactive-session: general
+decisions/0013-narrow-sudo-for-fixed-scripts: security shell-and-scripts
+decisions/0014-selinux-rollout-choices: security comms-app
+decisions/0015-security-logging: security
+decisions/0016-sshd-hardening-dropin: security
+decisions/0017-todo-board-github-projects: workers board-and-github
+decisions/0018-epel-almalinux-altarch: comms-app
+decisions/0019-firewall-public-zone-ssh-only: security
+decisions/0020-sudo-window-notafter-expiry: security
+decisions/0021-gitleaks-in-ci: security workers
+decisions/0022-secretary-replaces-issue-workers: security workers
+decisions/0023-secretary-stays-in-this-repo: security
+decisions/0024-claude-own-unix-user: wiki-and-docs
+decisions/0025-two-repos-public-and-claude-comms: security comms-app
+decisions/0026-three-repos-public-private-comms: security comms-app
+decisions/0027-gsu-runs-approved-steps: security wiki-and-docs
+decisions/0028-machine-account-for-claude: board-and-github
+decisions/0029-ansible-for-vps-builder: deploy-and-services
+decisions/0030-gsu-run-only: security
+decisions/0031-wireguard-phone-vpn: security comms-app
+decisions/0032-private-wiki-pages: security comms-app
+decisions/0033-agent-firewall: security workers
+decisions/0034-playwright-screenshots-in-ci: testing
+decisions/0035-dnsmasq-vpn-name: security
+decisions/0036-compact-window-120k: security
+decisions/0037-fleet-key-in-ci-any-source: workers testing
+decisions/0038-rca-for-bug-fixes: wiki-and-docs
+decisions/0039-ssh-login-grace-60: security
+decisions/0040-claude-as-claude2-logged: general
+decisions/0041-queued-column: workers board-and-github
+decisions/0042-claude2-work-tracking: general
+decisions/0043-browser-packages: comms-app deploy-and-services
+decisions/0044-browser-container-built: comms-app
+decisions/0045-user-presses-buy: general
+decisions/0046-root-key-on-phone: security comms-app
+decisions/0047-video-frames-container: general
+decisions/0048-l1-dispatches-worker-cards: workers testing
+decisions/0049-link-tap-menu: wiki-and-docs
+decisions/0050-workers-plan-their-own-cards: workers wiki-and-docs
+decisions/0051-alarm-reads-router-heartbeat: workers
+decisions/0052-workers-have-full-control: workers
+decisions/0053-protected-paths-local-check: testing shell-and-scripts
+decisions/0054-manager-alarm-on-server: workers
+decisions/0055-sell-setup-plus-training: general
+decisions/0056-retire-tools-ship: general
+decisions/0057-gsu-per-worker: workers
+decisions/0058-one-shellcheck-version: testing shell-and-scripts
+decisions/0059-protect-main-ruleset: general
+decisions/0060-sshd-accepted-copy: security
+decisions/0061-per-job-ci-path-filters: testing shell-and-scripts
+decisions/0062-remote-workers-role: workers deploy-and-services
+decisions/0063-pending-approval-status: security
+decisions/0064-union-merge-local-tests-conf: workers testing
+decisions/0065-local-tests-one-file-per-test: testing shell-and-scripts
+decisions/0066-one-gated-job-for-the-deploy-batch: deploy-and-services
+decisions/0067-app-pages-browser-and-target: comms-app testing
+decisions/0068-manager-merges-protected-prs: workers shell-and-scripts
+decisions/0069-needs-decision-vs-needs-approval: security workers
+decisions/0070-accept-reflection-579-580: general
+decisions/0071-reddit-broker-for-workers: workers board-and-github
+decisions/0072-router-no-usage-cap: workers
+decisions/0073-auto-scale-workers: workers
+decisions/0074-review-earlyoom: workers
+decisions/0075-live-app-ux-snapshots: comms-app testing
+decisions/0076-shared-browser-tar-in-var-tmp: comms-app shell-and-scripts
+decisions/0077-hold-admission-enable: general
+decisions/0078-webkit-repro-deferred: comms-app
+decisions/0079-sudo-no-syslog-for-workers: security workers
+decisions/0080-sudo-io-log-retention: security
+decisions/0081-flip-decisions-on-merge: workers wiki-and-docs
+decisions/0082-attach-pdf-and-text-files: comms-app shell-and-scripts
+decisions/0083-weekly-usage-pacing: workers
+decisions/0084-archive-done-cards: workers
+decisions/0085-admission-cap-follows-roster: workers
+decisions/0086-evidence-watch: general
+decisions/0087-route-all-cards-unless-manager: workers board-and-github
+decisions/0088-vps2-two-workers-crash-test: workers testing
+decisions/0089-ci-images-off-docker-hub: wiki-and-docs testing
+decisions/0090-swapin-needs-psi-stall: general
+decisions/0091-merge-on-green-ci: workers testing
+decisions/0092-standing-work-for-starved-workers: workers shell-and-scripts
+decisions/0093-red-means-danger-only: workers
+decisions/0094-now-grace-period: workers
+decisions/0095-remove-dead-tools: general
+decisions/0096-bound-extra-fix-runs: workers
+decisions/0097-plans-need-phases-list: wiki-and-docs
+decisions/0098-local-browser-check-adopts-ci-font: comms-app testing
+decisions/0099-planner-refills-on-starvation: workers wiki-and-docs
+decisions/0100-cpu-load-scales-with-sessions: workers
+decisions/0101-workers-run-at-low-effort: workers
+decisions/0102-pre-push-hook-runs-local-tests: testing deploy-and-services
+decisions/0103-firewall-tool-firewalld: security shell-and-scripts
+decisions/0104-disk-monitor-reads-system-journal: deploy-and-services
+decisions/0105-major-updates-digest: general
+decisions/0106-cloud-credentials-cert-short-sessions: general
+decisions/0107-watchdog-escalation-on: general
+decisions/0108-workers-never-wait-on-review: workers
+decisions/0109-provider-console-access: general
+decisions/0110-every-p0-stops-all-workers: workers
+decisions/0111-totp-code-at-gsu-terminal: general
+decisions/0112-consent-template-and-profiles: security comms-app
+lessons/1000-exec-skips-exit-trap: security shell-and-scripts
+lessons/1002-lint-sibling-titles: comms-app wiki-and-docs
+lessons/1003-tracked-file-not-state: deploy-and-services shell-and-scripts
+lessons/1005-a-block-note-is-read-by-the-router: workers
+lessons/1005-label-now-reason-later: board-and-github deploy-and-services
+lessons/1006-systemd-unit-needs-workingdirectory: board-and-github deploy-and-services
+lessons/1008-walk-375-sub-page-links: workers comms-app
+lessons/1010-link-row-44px: wiki-and-docs testing
+lessons/1011-plain-log-labels: board-and-github testing
+lessons/1012-flex-title-nowrap: testing
+lessons/1014-withdraw-stale-ask: shell-and-scripts
+lessons/1016-exec-skips-exit-trap: security shell-and-scripts
+lessons/1018-renamed-repo-slug-redirects: testing
+lessons/102-lease-needs-sha: general
+lessons/1020-mkdtemp-needs-atexit-rmtree: security testing
+lessons/1022-stale-wiki-sweep: comms-app wiki-and-docs
+lessons/1023-conf-lines-need-a-path-test: testing shell-and-scripts
+lessons/1025-recheck-failed-checks-sooner: testing
+lessons/1026-search-by-job-not-name: wiki-and-docs
+lessons/1027-a-log-nobody-reads-is-no-check: wiki-and-docs testing
+lessons/1028-dry-run-and-fake-sudo: security testing
+lessons/1029-report-needs-readable-data: workers
+lessons/1030-fail-closed-vs-never-readable: shell-and-scripts
+lessons/1032-unit-test-the-module-not-the-callers: board-and-github testing
+lessons/1033-calibrate-to-the-gate: general
+lessons/1033-identify-a-font-by-its-probe-width: comms-app shell-and-scripts
+lessons/1035-split-drift-from-always-findings: testing deploy-and-services
+lessons/1038-plan-phases-are-filed-at-once: workers wiki-and-docs
+lessons/1039-dnf-check-update-exit-100: testing deploy-and-services
+lessons/1042-job-needs-main-run: testing
+lessons/1044-test-each-hop-of-a-hook-chain: board-and-github testing
+lessons/1045-compress-in-place-needs-reader-audit: testing shell-and-scripts
+lessons/1046-gate-must-read-the-router-state: workers board-and-github
+lessons/1047-newest-comments-last-page: board-and-github comms-app
+lessons/1048-cap-linter-split-files: testing shell-and-scripts
+lessons/1049-atomic-state-mark-write: deploy-and-services shell-and-scripts
+lessons/1050-count-before-card: workers
+lessons/1051-stdlib-png-and-sort-journal-names: shell-and-scripts
+lessons/1052-gsu-file-new-folder: deploy-and-services shell-and-scripts
+lessons/1053-trust-only-the-root-written-file: testing shell-and-scripts
+lessons/1056-restore-a-setting-in-finally: security testing
+lessons/1057-test-the-path-that-reaches-the-code: testing shell-and-scripts
+lessons/1058-hint-is-a-fact-for-the-model: general
+lessons/106-markers-in-shared-log: general
+lessons/1060-batch-stop-on-first-failure: general
+lessons/1061-idle-needs-a-queue: workers
+lessons/1063-unbounded-extra-fix-runs: workers testing
+lessons/1064-one-fleet-condition-one-alarm-key: workers
+lessons/1065-bound-every-retry-path: shell-and-scripts
+lessons/1066-queue-needs-a-done-marker: workers
+lessons/1067-age-from-created-not-updated: general
+lessons/1068-release-by-recorded-kind: general
+lessons/1071-phases-need-buildable-steps: workers board-and-github
+lessons/1074-phases-need-live-check: wiki-and-docs testing
+lessons/1075-warn-first-checks: wiki-and-docs testing
+lessons/1076-oneshot-inactive-is-healthy: deploy-and-services
+lessons/1077-cooldown-needs-slack: deploy-and-services
+lessons/1078-share-id-code: general
+lessons/1079-test-backup-with-stub-restic: testing deploy-and-services
+lessons/1080-mutant-hidden-by-overlap: testing
+lessons/1083-retry-needs-once-flag: testing
+lessons/1084-installer-keeps-env-lines: deploy-and-services shell-and-scripts
+lessons/1085-untrusted-input-may-only-remove: security
+lessons/1086-fake-dated-snapshots: testing
+lessons/1087-idle-asleep: general
+lessons/1088-dateext-needs-dateformat: deploy-and-services
+lessons/1089-effort-flag-through-sudo: security workers
+lessons/1090-derived-copy-needs-derived-check: testing deploy-and-services
+lessons/1091-pr-list-window: workers deploy-and-services
+lessons/1092-fake-home-hides-podman-images: testing
+lessons/1092-hash-tar-stream-not-unpack: testing
+lessons/1093-check-howto-claims-against-code: testing
+lessons/1094-readers-use-one-path-helper: shell-and-scripts
+lessons/1095-atomic-state-writes-enospc: deploy-and-services shell-and-scripts
+lessons/1096-sampled-monitor-misses-spikes: general
+lessons/1097-test-runner-checks-tmpdir-leaks: security testing
+lessons/1099-steps-merge-moves-card: security workers
+lessons/110-untracked-file-mutation-checkout: testing shell-and-scripts
+lessons/1102-tokenize-not-grep-ratchet-lint: security testing
+lessons/1103-reboot-resets-proc-counters: deploy-and-services
+lessons/1104-default-on-needs-test-for-unset: testing
+lessons/1106-enforce-run-local-tests-with-a-hook: testing deploy-and-services
+lessons/1107-symlink-old-folder-for-units: wiki-and-docs deploy-and-services
+lessons/1108-one-choke-point-for-agent-writes: workers board-and-github
+lessons/1109-find-args-after-the-binary: testing
+lessons/1110-default-fold-at-load: general
+lessons/1111-column-is-not-the-ask: workers board-and-github
+lessons/1112-extra-vars-beat-set-fact: workers testing
+lessons/1113-mutation-survives-overlapping-guards: testing
+lessons/1114-test-stub-hid-non-executable-file: testing shell-and-scripts
+lessons/1115-column-needs-a-checkable-item: security comms-app
+lessons/1116-remote-rows-share-thresholds: security workers
+lessons/1118-skip-when-image-cannot-run: testing
+lessons/1119-scroll-box-n-rows: general
+lessons/1120-failed-send-removes-bubble: general
+lessons/1122-slow-script-in-request: shell-and-scripts
+lessons/1123-gate-by-fixed-list: board-and-github testing
+lessons/1124-isolated-turn-own-log-identity: general
+lessons/1125-optional-gate-must-fail-closed: comms-app testing
+lessons/1127-logout-clears-server-and-cookie: general
+lessons/1128-banner-state-on-server: testing deploy-and-services
+lessons/1129-ci-tee-needs-pipefail: testing shell-and-scripts
+lessons/1129-test-the-real-daemon-in-a-container: security testing
+lessons/1130-cold-cache-never-blocks: general
+lessons/1131-split-root-by-who-applies: deploy-and-services shell-and-scripts
+lessons/1132-flow-keys-without-view: general
+lessons/1133-delete-hand-drop-in-when-unit-gets-it: deploy-and-services
+lessons/1134-count-an-action-once: general
+lessons/1135-read-the-old-route-first: security workers
+lessons/1136-count-each-thing-once: general
+lessons/1137-count-refusals-by-check: testing shell-and-scripts
+lessons/1139-text-a-pr-body-runs-is-an-allowlist: workers shell-and-scripts
+lessons/1140-extend-existing-qa-writer: workers shell-and-scripts
+lessons/1142-temp-dir-in-finally: general
+lessons/1142-tmp-cleaner-checks-inside: testing shell-and-scripts
+lessons/1144-generated-units-drift-on-renames: wiki-and-docs deploy-and-services
+lessons/1148-gh-file-status-fields: workers board-and-github
+lessons/1149-fake-every-external-call: testing
+lessons/1151-disabled-look: testing deploy-and-services
+lessons/1152-doing-phrase-reuses-any-card-number: workers
+lessons/1152-protected-merge-needs-review-first: workers shell-and-scripts
+lessons/1153-digest-state-after-post: deploy-and-services
+lessons/1155-local-and-ci-lint-same-severity: testing
+lessons/1155-shellcheckrc-no-severity: testing shell-and-scripts
+lessons/1156-read-only-allowlist: testing shell-and-scripts
+lessons/1157-scroll-open-into-view: general
+lessons/1159-test-a-boost-with-a-reordering-fixture: testing
+lessons/1162-one-file-per-list-entry: workers shell-and-scripts
+lessons/1165-open-ask-never-queued: workers
+lessons/1166-empty-queue-is-valid: workers testing
+lessons/1167-cache-per-process-gh-calls: board-and-github
+lessons/1168-roll-forward-needs-a-ceiling: general
+lessons/1169-installer-root-paths: deploy-and-services shell-and-scripts
+lessons/1171-hook-variable-user: deploy-and-services shell-and-scripts
+lessons/1173-grep-random-token-dash: security shell-and-scripts
+lessons/1174-cap-needs-explicit-opt-in: deploy-and-services
+lessons/1178-watchdog-urgent-key-per-day: deploy-and-services
+lessons/1179-strip-counts-from-alarm-keys: general
+lessons/1180-fake-every-outward-call: workers
+lessons/1182-flake-from-run-api: testing
+lessons/1183-hold-behind-a-flag-until-the-consumer-exists: general
+lessons/1184-fake-tools-must-log-what-they-saw: testing
+lessons/1185-plant-before-server-start: wiki-and-docs testing
+lessons/1186-stale-at-the-write: general
+lessons/1187-keep-place-test-mid: testing
+lessons/1192-reuse-the-checker-not-a-copy: testing
+lessons/1193-say-keeps-open-ask: security workers
+lessons/1194-range-needs-ancestor: workers
+lessons/1197-dry-run-needs-an-owner-and-a-date: general
+lessons/1198-transient-fills-need-event-time-evidence: general
+lessons/1202-user-units-need-an-installer: deploy-and-services
+lessons/1203-test-each-step-not-the-file: testing shell-and-scripts
+lessons/1205-test-safety-logic-behind-a-driver: comms-app testing
+lessons/1206-skip-marker-must-win-over-ok: wiki-and-docs
+lessons/1207-comment-tag-vs-issue-tag: board-and-github
+lessons/1208-parent-and-subcard-not-both-worker-ok: workers
+lessons/1210-per-worker-rule-in-shared-code: workers
+lessons/1211-fake-card-command: workers testing
+lessons/1212-guard-fails-closed: shell-and-scripts
+lessons/1213-fake-cli-per-subcommand: board-and-github testing
+lessons/1216-snapshot-the-pr-field-once-then-only-read-the-snapshot: workers
+lessons/1217-host-cards-stay-on-the-host: workers board-and-github
+lessons/1219-tag-needs-config-in-both-services: deploy-and-services
+lessons/1220-list-driven-status-view: comms-app
+lessons/1221-measure-what-you-cannot-see: general
+lessons/1223-mutant-via-draft-pr: workers comms-app
+lessons/1224-schema-limits-match-validator: general
+lessons/1229-duplicate-guard-hides-mutant: testing
+lessons/1232-refuse-the-silent-close: general
+lessons/1234-keep-parent-while-pr-open: workers board-and-github
+lessons/1235-safety-hooks-reach-workers: workers deploy-and-services
+lessons/1237-publish-only-what-the-tool-renders: comms-app testing
+lessons/1239-merge-tools-share-green-test: workers testing
+lessons/1249-trap-on-local: shell-and-scripts
+lessons/1250-guard-refuse-wrong-input-form: shell-and-scripts
+lessons/1251-parse-stdout-only: shell-and-scripts
+lessons/174-context-from-api-fail-soft: testing
+lessons/191-test-the-boundary-with-a-mutant: testing
+lessons/220-brief-needs-label: board-and-github
+lessons/220-read-worker-flags: workers
+lessons/227-rename-allowlist-shrinks: testing
+lessons/240-guard-in-the-writer: testing
+lessons/243-html-slice-test-nested-div: comms-app testing
+lessons/245-reused-guard-fails-which-way: testing shell-and-scripts
+lessons/246-parser-meets-real-data: general
+lessons/246-proven-by-what-ran: general
+lessons/249-approval-record-lifecycle: security
+lessons/249-notify-hook-not-channel: deploy-and-services
+lessons/249-tmp-backup-collision: workers deploy-and-services
+lessons/249-totp-replay-and-channel: board-and-github
+lessons/252-curl-normalizes-dot-segments: testing shell-and-scripts
+lessons/253-check-card-already-done: workers testing
+lessons/256-cancel-stale-ci-runs: testing
+lessons/256-skipped-ci-job-looks-green: testing
+lessons/258-a-weak-test-hides-a-live-mutation: testing
+lessons/258-mutation-backup-in-private-dir: security testing
+lessons/259-price-privacy-first: security
+lessons/260-worker-run-fakes-failures: workers testing
+lessons/261-gate-default-deny-and-test-every-route: testing
+lessons/271-empty-csv-field: general
+lessons/271-pgrep-matches-itself: shell-and-scripts
+lessons/271-push-only-workflow: workers
+lessons/271-tests-pick-free-port: testing
+lessons/272-test-inputs-must-tell-rules-apart: testing
+lessons/274-guard-every-write-path: shell-and-scripts
+lessons/279-audit-planned-needs-proof: wiki-and-docs
+lessons/279-ci-lint-is-not-a-run: testing shell-and-scripts
+lessons/280-cap-sticky-bars: general
+lessons/282-label-is-the-gate: workers board-and-github
+lessons/282-real-receiver-not-fake: general
+lessons/283-test-the-loop-not-just-the-page: comms-app testing
+lessons/284-one-rule-table-for-buttons: general
+lessons/285-test-worker-tools-as-the-worker: workers testing
+lessons/287-tests-hide-in-the-deleted-tool: testing shell-and-scripts
+lessons/288-mutation-may-be-the-test: testing
+lessons/289-reject-once-after-rollback: deploy-and-services
+lessons/290-cleanup-test-must-seed: testing
+lessons/290-small-cli-gotchas: shell-and-scripts
+lessons/291-one-at-a-time-needs-a-lock: general
+lessons/292-test-root-tools-in-a-userns: testing shell-and-scripts
+lessons/293-test-a-root-plan-in-a-private-mount: security wiki-and-docs
+lessons/294-new-file-per-row: workers shell-and-scripts
+lessons/295-route-by-map-not-by-text: workers board-and-github
+lessons/297-tag-order-and-llm-rules: testing deploy-and-services
+lessons/298-flag-time-vs-fix-time: general
+lessons/298-prove-parallel-with-a-test: testing
+lessons/299-closed-tag-prefix: shell-and-scripts
+lessons/299-spoof-fixture-became-real: workers wiki-and-docs
+lessons/306-lock-fd-leaks-to-children: security
+lessons/308-tmux-session-takes-server-env: comms-app
+lessons/312-backup-to-private-dir-not-tmp: security deploy-and-services
+lessons/312-local-check-vs-ci-drift: testing
+lessons/315-tool-shell-not-login-shell: workers shell-and-scripts
+lessons/318-one-file-per-lesson: workers wiki-and-docs
+lessons/319-check-mode-new-users: wiki-and-docs testing
+lessons/319-check-tool-exists-on-target-host: testing
+lessons/319-container-is-not-a-server: testing
+lessons/319-size-by-peak-memory: general
+lessons/320-atomic-script-copy: shell-and-scripts
+lessons/324-gate-that-calls-a-model-on-a-timer: deploy-and-services
+lessons/325-append-state-for-history: deploy-and-services shell-and-scripts
+lessons/326-save-work-before-kill: general
+lessons/329-pin-ci-to-the-slower-side: testing
+lessons/330-one-switch-file-per-name: shell-and-scripts
+lessons/331-new-success-path: testing shell-and-scripts
+lessons/331-no-merge-during-ship: workers
+lessons/331-repeat-mistake-check-the-prompt: workers testing
+lessons/332-test-lock-holder-children: testing
+lessons/333-name-every-ending: workers testing
+lessons/334-two-triggers-one-mark: deploy-and-services
+lessons/336-bound-caches-by-bytes: general
+lessons/336-no-leak-cap-too-small: security comms-app
+lessons/337-ci-container-zombies-and-argv0: testing deploy-and-services
+lessons/337-timeout-own-process-group: general
+lessons/337-worker-token-no-workflow-scope: security workers
+lessons/338-test-matches-must-be-queued: workers testing
+lessons/339-grader-rules-follow-layout: testing
+lessons/340-prove-the-failure-path-ran: testing shell-and-scripts
+lessons/342-serial-github-file-writes: board-and-github shell-and-scripts
+lessons/343-skipped-by-filter-needs-a-voice: general
+lessons/344-match-a-marker-not-a-word: general
+lessons/345-fake-must-not-exit-zero: testing shell-and-scripts
+lessons/346-split-by-waits: testing
+lessons/349-eraser-needs-ink-layer: general
+lessons/350-redraw-whole-sketch-each-step: general
+lessons/351-backup-before-mutation-in-private-dir: security testing
+lessons/352-offset-in-a-trimmed-file: shell-and-scripts
+lessons/353-retry-does-not-fix-a-heavy-query: general
+lessons/354-read-before-reask: workers board-and-github
+lessons/355-narrow-phrase-regex: general
+lessons/356-unknown-is-not-gone: general
+lessons/357-repair-claim-needs-a-repair-path: shell-and-scripts
+lessons/358-blocked-label-stop-hook: board-and-github testing
+lessons/360-guard-scripts-not-just-commands: testing deploy-and-services
+lessons/361-stream-subprocess-output: general
+lessons/363-mtime-is-not-freshness: shell-and-scripts
+lessons/363-never-cp-from-shared-tmp: deploy-and-services shell-and-scripts
+lessons/364-name-the-cause-in-logs: general
+lessons/365-wrap-each-step-not-each-bug: general
+lessons/366-count-the-skips: workers
+lessons/366-mutate-each-guard: testing
+lessons/368-race-flaky-same-number: testing deploy-and-services
+lessons/369-json-hides-journal-hint: shell-and-scripts
+lessons/369-no-data-is-not-all-clear: general
+lessons/370-journal-access-is-all-or-nothing: general
+lessons/371-lock-holder-moved: testing shell-and-scripts
+lessons/372-timeout-kills-buffered-output: security testing
+lessons/373-gate-starts-on-host-load: general
+lessons/373-heartbeat-age-not-process: workers testing
+lessons/374-assert-your-scripted-edit-applied: shell-and-scripts
+lessons/376-grep-test-ids-before-adding: testing shell-and-scripts
+lessons/377-small-icon-big-tap-area: general
+lessons/378-late-route-fulfill: general
+lessons/378-route-fetch-once: comms-app
+lessons/380-sync-must-not-undo-state: deploy-and-services
+lessons/382-dry-run-holds-the-lock: general
+lessons/382-mutation-shows-weak-test: testing
+lessons/383-save-old-value-once: general
+lessons/384-first-match-selectors: testing
+lessons/385-hook-tests-fail-under-claude-p: testing deploy-and-services
+lessons/387-speaker-from-label-normalise-once: board-and-github
+lessons/389-guard-on-lagging-copy: general
+lessons/390-sanity-check-cache-refresh: testing
+lessons/391-generated-files-out-of-tree: deploy-and-services shell-and-scripts
+lessons/393-first-run-needs-a-baseline: general
+lessons/395-test-must-tell-old-from-new: testing
+lessons/396-new-required-arg-breaks-callers: general
+lessons/396-pull-before-testing-a-merge: workers testing
+lessons/398-partial-window-guard: testing
+lessons/399-enforce-in-code-not-prompt: workers
+lessons/400-moving-dom-needs-a-rescue: general
+lessons/402-never-restore-from-shared-tmp: deploy-and-services shell-and-scripts
+lessons/403-test-mutations-need-private-backups: security testing
+lessons/405-save-and-restore-the-empty-state: deploy-and-services
+lessons/406-refuse-flags-after-the-target: general
+lessons/407-ci-time-from-log-gaps: testing
+lessons/407-command-v-any-found: shell-and-scripts
+lessons/408-fixture-for-every-new-gate: testing
+lessons/409-mutation-backup-in-tmp: testing deploy-and-services
+lessons/410-signal-must-reach-the-cache-now: testing
+lessons/411-runner-skel-makes-useradd-slow: board-and-github testing
+lessons/412-backup-to-shared-tmp: deploy-and-services shell-and-scripts
+lessons/413-restore-mutants-from-private-temp: security testing
+lessons/415-mutation-backup-in-mktemp: testing deploy-and-services
+lessons/417-ensure-not-create: general
+lessons/418-one-linkify-for-all-writers: wiki-and-docs
+lessons/419-flags-after-positional: general
+lessons/419-merge-skew: workers
+lessons/420-exempt-by-design-repeats: general
+lessons/420-normalize-before-comparing: general
+lessons/421-tag-readers-before-writers: board-and-github
+lessons/422-stub-must-reject-what-real-rejects: testing
+lessons/423-derive-state-from-truth-in-one-place: deploy-and-services shell-and-scripts
+lessons/424-remove-the-step-not-remind: general
+lessons/425-check-reviewer-claims-in-the-man-page: workers comms-app
+lessons/427-local-item-needs-its-reply-target: workers board-and-github
+lessons/428-speaker-tag-has-many-readers: general
+lessons/428-unique-temp-for-backup: deploy-and-services shell-and-scripts
+lessons/429-test-not-in-ci: security testing
+lessons/430-extend-status-line-at-the-end-of-the-prefix: shell-and-scripts
+lessons/431-stack-on-open-dependency: workers
+lessons/432-test-scratch-files-in-tmp: testing deploy-and-services
+lessons/433-tests-must-not-read-live-state: testing deploy-and-services
+lessons/434-tag-in-the-post-helper: board-and-github
+lessons/436-status-reads-db-readonly: general
+lessons/437-wake-a-worker-by-starting-a-run: workers
+lessons/439-pending-verification-on-every-path: workers testing
+lessons/440-bare-fence-is-not-a-command: general
+lessons/440-commit-before-mutation-check: testing shell-and-scripts
+lessons/441-show-column-dont-move-card: workers board-and-github
+lessons/442-pr-branches-not-in-live-tree: workers
+lessons/443-close-after-the-start-not-before: workers
+lessons/445-label-must-have-an-exit: board-and-github testing
+lessons/445-say-why-idle: workers
+lessons/447-weekday-in-user-zone: testing
+lessons/448-share-the-merge-rule: workers
+lessons/450-rebase-strips-hash-subjects: general
+lessons/452-bypass-needs-its-own-check: testing
+lessons/452-merge-gate-reads-status: workers testing
+lessons/453-approval-covers-waiting-jobs-only: security
+lessons/453-test-untracked-file-mutation: testing shell-and-scripts
+lessons/454-failed-check-is-not-failed-run: testing
+lessons/455-commit-before-mutation-restore: testing
+lessons/456-restore-after-mutation: testing deploy-and-services
+lessons/457-moved-feature-check-its-inputs: testing
+lessons/461-checkout-erases-uncommitted: testing shell-and-scripts
+lessons/462-pin-bytes-not-paths: shell-and-scripts
+lessons/463-extra-state-checks-last: comms-app testing
+lessons/463-two-views-one-rule: workers testing
+lessons/464-prefix-child-output-in-shared-log: deploy-and-services
+lessons/465-fetch-heals-a-moved-ref: testing
+lessons/466-deploy-from-last-deployed: deploy-and-services
+lessons/467-gate-before-stop: workers testing
+lessons/468-send-back-needs-marker: workers
+lessons/468-two-layer-quoting-over-ssh: security shell-and-scripts
+lessons/470-pin-login-dependent-tests: testing shell-and-scripts
+lessons/471-mutation-needs-single-guard: testing
+lessons/472-compare-text-not-just-buttons: board-and-github testing
+lessons/473-guard-test-lists: testing
+lessons/474-status-verb-may-write: shell-and-scripts
+lessons/476-test-installer-units-with-fake-systemctl: testing deploy-and-services
+lessons/477-count-streaks-not-seen-events: general
+lessons/477-never-pipe-interactive-git-in-chain: general
+lessons/478-subshell-kills-its-background: testing shell-and-scripts
+lessons/479-mutate-new-file-restore-by-hand: testing shell-and-scripts
+lessons/480-mutate-the-word-that-the-fallback-hides: testing
+lessons/481-conflict-means-duplicate-feature: general
+lessons/481-grep-count-missing-file: shell-and-scripts
+lessons/481-manager-pr-merge: workers board-and-github
+lessons/482-audit-from-the-flag-log: workers board-and-github
+lessons/483-test-under-claude-p-parent: workers testing
+lessons/484-share-the-parser-by-import: general
+lessons/486-status-line-at-each-switch: general
+lessons/487-reject-option-looking-args: general
+lessons/488-two-writers-one-state: deploy-and-services
+lessons/489-split-shared-append-files: board-and-github shell-and-scripts
+lessons/491-side-effect-after-success: general
+lessons/494-ausearch-date-c-locale: general
+lessons/495-state-lives-in-the-thing-you-edit: deploy-and-services
+lessons/496-check-newer-results-before-writing-docs: wiki-and-docs testing
+lessons/497-scope-child-env: general
+lessons/499-exclude-ci-only-files-from-root-regex: testing deploy-and-services
+lessons/501-log-time-has-tz-name: general
+lessons/502-test-dst-with-the-real-tool: testing
+lessons/503-share-code-served-as-strings: comms-app shell-and-scripts
+lessons/504-silent-is-not-ok: testing
+lessons/505-fake-gh-arg-positions: board-and-github shell-and-scripts
+lessons/506-restore-with-git-not-stash: testing shell-and-scripts
+lessons/507-silence-is-not-ok: general
+lessons/508-dst-slots-on-the-clock-grid: general
+lessons/509-check-what-the-card-already-has: workers comms-app
+lessons/510-fakes-copy-real-records: wiki-and-docs testing
+lessons/512-shared-id-rule-crosses-pages: comms-app testing
+lessons/513-mutate-by-a-whole-step: testing
+lessons/515-commit-before-mutating: testing
+lessons/516-mutant-restore-by-copy: testing shell-and-scripts
+lessons/517-test-the-guard-order: testing
+lessons/518-check-the-page-without-a-browser: comms-app testing
+lessons/519-mutate-a-copy-not-the-tree: testing
+lessons/520-restore-mutation-by-hand: testing shell-and-scripts
+lessons/522-grace-for-a-lagging-sync: testing
+lessons/523-test-env-isolation: testing deploy-and-services
+lessons/524-dedupe-model-labels-by-evidence: board-and-github
+lessons/526-git-file-mode-is-the-exec-bit: security deploy-and-services
+lessons/528-check-the-runtime-not-just-the-code: testing
+lessons/529-drift-check-compare-then-list: testing deploy-and-services
+lessons/530-restart-only-the-right-state: deploy-and-services
+lessons/531-unit-path-for-indirect-tools: board-and-github deploy-and-services
+lessons/532-config-token-validate-at-load: security testing
+lessons/533-guard-fails-closed-and-names-why: shell-and-scripts
+lessons/534-search-inventory-before-comparing-options: workers wiki-and-docs
+lessons/535-audit-list-test-for-unit-bug-class: testing deploy-and-services
+lessons/536-slot-minute-is-utc: general
+lessons/537-allowlist-ships-empty: general
+lessons/538-skip-write-when-already-set: shell-and-scripts
+lessons/539-wrap-a-tool-as-a-health-check: testing deploy-and-services
+lessons/541-permanent-refusal-is-final: general
+lessons/542-priority-beats-a-saved-drag-order: general
+lessons/542-test-fixture-env-and-expected-values: testing
+lessons/543-scope-spacing-keep-tap-height: general
+lessons/544-chip-reads-router-state: workers deploy-and-services
+lessons/545-claude-p-writes-its-own-transcript: shell-and-scripts
+lessons/547-a-cap-needs-a-way-out: general
+lessons/549-podman-init-and-shebang-quirks: testing
+lessons/550-issue-links-outside-code-blocks: board-and-github wiki-and-docs
+lessons/551-one-marker-two-meanings: general
+lessons/553-fix-the-root-cause: general
+lessons/554-claim-once-by-rename: deploy-and-services
+lessons/555-grep-test-ids-before-reuse: testing shell-and-scripts
+lessons/556-state-is-stale-after-you-write: deploy-and-services
+lessons/558-tty-check-before-the-pipe: testing
+lessons/561-run-guards-in-ci: workers testing
+lessons/563-pinned-html-tests: comms-app testing
+lessons/565-runner-always-names-failure: shell-and-scripts
+lessons/566-match-the-verdict-not-the-header: general
+lessons/567-reddit-broker: workers
+lessons/568-one-tag-regex-per-tag-shape: board-and-github testing
+lessons/569-keep-the-refusal-reason: general
+lessons/570-check-docs-against-code: wiki-and-docs testing
+lessons/571-secretary-defer-vs-done: security workers
+lessons/573-auto-add-skips-ask-out: workers
+lessons/574-check-every-file-an-edit-script-wrote: testing shell-and-scripts
+lessons/575-fake-clock-near-zero: testing
+lessons/576-guard-that-also-blocks-yourself: wiki-and-docs shell-and-scripts
+lessons/577-test-ids-unique: testing shell-and-scripts
+lessons/578-guard-checks-the-head: security testing
+lessons/578-merge-guard-reads-text: workers deploy-and-services
+lessons/578-sweep-skips-manager-prs: workers
+lessons/579-count-repeat-blocks: deploy-and-services
+lessons/582-kind-is-a-marker-not-a-guess: workers
+lessons/584-route-by-who-decides: general
+lessons/586-temporary-line-restores-empty: general
+lessons/587-accept-the-copy-people-really-pass: general
+lessons/588-never-retry-code-needs-one-retry: shell-and-scripts
+lessons/589-review-paths: workers board-and-github
+lessons/589-rule-exempts-what-automation-restores: deploy-and-services
+lessons/593-move-must-write-the-watch-row: board-and-github
+lessons/596-board-add-body-path: workers board-and-github
+lessons/597-p0-auto-release: general
+lessons/598-ensure-skips-verify: workers board-and-github
+lessons/600-own-post-filter-not-only-speaker-tags: general
+lessons/601-worker-settings-need-no-root: workers
+lessons/602-hook-timeout-fails-open: deploy-and-services
+lessons/603-secret-names-in-root-owned-config: security workers
+lessons/605-hook-not-memory-for-habits: workers board-and-github
+lessons/606-approval-names-the-head: security
+lessons/607-list-every-column-you-restore: general
+lessons/608-fixtures-need-the-waiting-state: testing deploy-and-services
+lessons/609-write-state-after-the-side-effect: deploy-and-services
+lessons/610-test-runner-stdin-devnull: testing
+lessons/612-question-every-idle-reason: workers
+lessons/614-alarm-must-not-trust-its-own-quiet-case: testing
+lessons/617-new-data-source-fake-in-every-test: testing
+lessons/618-run-mutation-needs-tar: testing
+lessons/619-reused-issue-needs-question-id: board-and-github shell-and-scripts
+lessons/621-guard-on-what-you-draw: testing
+lessons/622-cpu-load-test-suites: testing
+lessons/623-exam-remote-reserved-card-id: workers
+lessons/626-column-check-not-owner-check: testing
+lessons/626-one-writer-per-state: board-and-github testing
+lessons/627-a-link-is-not-a-read: security wiki-and-docs
+lessons/629-output-fences-need-info-string: general
+lessons/630-placeholder-results-hide-failures: general
+lessons/633-every-stop-state-needs-an-exit: deploy-and-services shell-and-scripts
+lessons/635-review-key-must-cover-all-inputs: workers
+lessons/636-oom-counters-reset-count-deltas: general
+lessons/637-strip-pr-footer-from-test-steps: workers testing
+lessons/638-read-the-real-counter-file: testing shell-and-scripts
+lessons/641-forced-redraw-wipes-buttons: deploy-and-services
+lessons/641-stacked-sticky-rows: general
+lessons/643-classname-equals-breaks-on-added-class: testing
+lessons/643-fixture-assumed-fake-data-size: comms-app testing
+lessons/644-mutation-exit-code-pipe: testing shell-and-scripts
+lessons/645-automate-the-step-after-the-step: deploy-and-services
+lessons/646-text-checks-pin-call-shape: testing
+lessons/647-check-the-page-as-rows-not-as-looks: comms-app testing
+lessons/648-mutation-tool-needs-tar: testing
+lessons/649-unreadable-config-is-not-off: general
+lessons/653-pasta-map-host-loopback: comms-app shell-and-scripts
+lessons/655-split-card-leaves-parent-routable: workers
+lessons/659-tools-assume-no-tar: workers
+lessons/660-reuse-by-import-own-state: deploy-and-services shell-and-scripts
+lessons/661-fake-the-package-manager-faithfully: workers deploy-and-services
+lessons/662-held-reason-needs-a-label: board-and-github
+lessons/665-overwrite-mutations-keep-ids: testing
+lessons/668-check-names-in-comments: board-and-github testing
+lessons/669-secondary-limit-is-not-the-quota: board-and-github
+lessons/670-run-the-ci-browser-check-before-push: workers comms-app
+lessons/676-limit-kills-are-not-failures: workers
+lessons/678-fix-the-gate-and-the-backlog: board-and-github
+lessons/679-fetch-rejects-only-on-network-error: general
+lessons/68-local-install-no-ansible-test: testing deploy-and-services
+lessons/68-test-the-tool-stdout: testing
+lessons/680-chip-room-no-anywhere: comms-app
+lessons/683-a-tool-needs-a-caller: general
+lessons/684-alarm-reads-state-not-counter: deploy-and-services
+lessons/688-keep-ask-marker: general
+lessons/689-bound-logs-match-stderr: general
+lessons/690-ok-comment-is-not-a-review: workers board-and-github
+lessons/694-image-exec-enoent: comms-app
+lessons/697-a-check-that-can-skip-silently-does-not-run: testing
+lessons/697-stacked-pr-carries-sent-back-commits: workers
+lessons/698-log-promise-needs-actor: testing
+lessons/699-trigger-on-the-object-not-the-bookkeeping: general
+lessons/702-sample-only-the-population-you-predict: general
+lessons/703-build-the-agreed-plan-not-a-guess: wiki-and-docs
+lessons/704-log-stderr-not-the-command: shell-and-scripts
+lessons/705-label-and-comment-race: board-and-github shell-and-scripts
+lessons/707-read-only-mode-cannot-hold-a-clock: general
+lessons/708-report-only-checks-need-an-owner: testing
+lessons/709-approval-must-be-newest-word: security testing
+lessons/712-saved-state-needs-an-age-check: testing deploy-and-services
+lessons/713-worker-needs-board-repo-name: workers board-and-github
+lessons/714-generic-env-names-collide: shell-and-scripts
+lessons/715-pin-lives-where-workers-cannot-write: workers
+lessons/716-every-merge-path-must-move-the-card: workers shell-and-scripts
+lessons/717-status-path-never-tested: testing shell-and-scripts
+lessons/718-quoted-args-split-into-segments: shell-and-scripts
+lessons/720-glob-follows-symlinked-parents: wiki-and-docs testing
+lessons/721-test-root-scripts-as-real-root: testing deploy-and-services
+lessons/724-negative-margin-eats-gap: general
+lessons/726-browser-check-without-container-exec: comms-app testing
+lessons/726-phone-back-is-browser-back: comms-app
+lessons/731-substring-css-tests-miss-syntax: comms-app testing
+lessons/735-psi-tests-pin-host-file: testing deploy-and-services
+lessons/735-summarize-data-before-deciding: general
+lessons/735-test-hooks-must-cover-new-side-effects: testing deploy-and-services
+lessons/737-flapping-alert-reuses-card: workers
+lessons/741-flex-iframe-needs-height: general
+lessons/750-stopped-container-pins-image: general
+lessons/751-in-process-test-writes-real-cache: board-and-github testing
+lessons/752-clear-agent-when-requeued: workers
+lessons/753-sudoers-defaults-colon-vs-gt: security
+lessons/754-age-a-session-by-its-busiest-file: shell-and-scripts
+lessons/756-heartbeat-races-exam-flock: general
+lessons/757-look-before-writing-a-build-card: workers
+lessons/758-rerun-setup-on-live-workers: workers
+lessons/759-read-fields-before-rebind: general
+lessons/760-installed-state-as-evidence: deploy-and-services
+lessons/761-bare-ids-hide-namespace: general
+lessons/762-orphan-check-on-new-tests: testing
+lessons/763-pick-task-by-the-gate-rule: testing
+lessons/764-ci-must-run-the-local-tests: testing
+lessons/765-status-that-waits-on-an-event: general
+lessons/766-sweep-machine-callers-of-new-guard: general
+lessons/767-skip-note-when-plan-exists: workers wiki-and-docs
+lessons/768-grep-guard-blind-to-variables: testing shell-and-scripts
+lessons/769-tests-must-ignore-inherited-env: testing
+lessons/771-read-only-check-asks-remote: board-and-github testing
+lessons/772-local-runner-mirrors-ci-linters: testing
+lessons/773-lint-by-finder-not-glob: testing shell-and-scripts
+lessons/774-check-content-not-just-extension: testing
+lessons/775-lock-and-retry-shared-git-fetch: general
+lessons/776-run-tests-under-a-temp-home: testing
+lessons/777-unset-the-var-the-code-reads: testing
+lessons/778-mark-ended-routes-in-your-own-dir: workers deploy-and-services
+lessons/779-fake-every-new-outbound-call: general
+lessons/780-hand-added-unit-needs-path-audit: deploy-and-services shell-and-scripts
+lessons/781-score-outages-not-fault: workers
+lessons/783-surviving-mutant-dead-code: testing
+lessons/786-log-issues-are-not-cards: workers board-and-github
+lessons/790-poll-do-not-sleep-in-tests: testing
+lessons/791-sweep-must-honor-sent-back: workers testing
+lessons/792-project-rate-bucket: general
+lessons/792-reader-with-timeout-needs-a-stale-copy: general
+lessons/794-background-turn-needs-own-catch: general
+lessons/795-blocked-session-writes-no-usage-row: general
+lessons/796-check-ok-before-caching-reply: testing
+lessons/797-gate-by-the-host-the-work-runs-on: testing
+lessons/798-find-the-real-entry-point: general
+lessons/799-path-scan-follows-how-tools-reach-modules: security shell-and-scripts
+lessons/800-path-filter-misses-imports: testing shell-and-scripts
+lessons/801-orphan-py-tests: testing
+lessons/802-archive-not-delete-and-find-in-archive: general
+lessons/804-refused-comment-is-permanent: board-and-github shell-and-scripts
+lessons/806-ci-cheap-step-starves-small-host: testing
+lessons/807-ci-only-test-needs-its-line: testing
+lessons/807-ci-tests-share-one-container: testing
+lessons/807-fake-exec-fails-in-local-podman: testing
+lessons/808-count-vs-other-population: general
+lessons/809-timeout-does-not-kill-its-grandchildren: testing
+lessons/810-timed-out-bash-call-leaves-an-orphan: testing shell-and-scripts
+lessons/813-fetch-the-delta-not-the-whole-list: general
+lessons/813-priority-bumps-updated: general
+lessons/814-sudo-strips-env-defaults-only: security testing
+lessons/815-mixed-history-rows: shell-and-scripts
+lessons/817-search-closed-cards-before-spec: workers shell-and-scripts
+lessons/818-timer-task-line-needs-worker-guard: workers deploy-and-services
+lessons/818-timer-writers-share-guards: deploy-and-services
+lessons/819-log-the-caller-before-cutting: general
+lessons/820-shim-exec-no-self-loop: shell-and-scripts
+lessons/824-never-cache-a-short-copy: general
+lessons/826-show-the-result-of-a-button: general
+lessons/827-grep-function-before-no-tests: testing shell-and-scripts
+lessons/827-new-file-for-new-shape: shell-and-scripts
+lessons/830-opt-out-label: board-and-github
+lessons/832-page-markup-adjacency-tests: board-and-github comms-app
+lessons/835-mutation-catch-needs-the-failing-test: testing
+lessons/836-inline-python-names-the-caller-wrong: shell-and-scripts
+lessons/838-label-before-the-card-is-visible: workers board-and-github
+lessons/840-body-fix-needs-a-clear-path: shell-and-scripts
+lessons/841-failed-job-stamps-its-try: general
+lessons/842-share-read-needs-ttl-longer-than-gap: general
+lessons/844-sticky-rows-need-the-bar-height: general
+lessons/849-never-read-fetch-head: security
+lessons/850-retry-reads-the-refusing-source: testing
+lessons/851-name-every-place-the-state-shows: deploy-and-services
+lessons/853-board-lint-read-the-shared-copy: workers board-and-github
+lessons/862-stale-index-lock: wiki-and-docs
+lessons/864-image-user-beats-keep-id: testing
+lessons/865-timeout-is-not-nothing-created: general
+lessons/866-name-the-registry-host: wiki-and-docs testing
+lessons/867-browser-check-needs-no-systemd: comms-app testing
+lessons/867-read-state-in-the-tap-tick: comms-app testing
+lessons/870-one-predicate-two-gates: general
+lessons/875-status-line-matches-real-behaviour: general
+lessons/877-file-overlap-hold: shell-and-scripts
+lessons/878-root-script-user-paths: shell-and-scripts
+lessons/879-comment-is-not-identity: board-and-github
+lessons/880-same-lint-tools-everywhere: testing
+lessons/881-count-calls-by-delta: general
+lessons/882-read-server-defaults-from-server: general
+lessons/885-new-test-needs-ci-line: testing shell-and-scripts
+lessons/886-regenerate-pr-stat-after-last-push: workers
+lessons/887-limit-every-external-linter: testing
+lessons/888-installed-copy-needs-deploy-sync: deploy-and-services
+lessons/890-login-path-not-session-path: shell-and-scripts
+lessons/891-test-rate-limit-with-fixed-clock: testing
+lessons/893-installer-owns-its-copy-list: deploy-and-services
+lessons/894-phone-fetch-needs-time-limit: comms-app
+lessons/895-tool-made-prs-meet-merge-rules: workers
+lessons/896-log-who-fills-swap: general
+lessons/898-cmp-needs-no-root: shell-and-scripts
+lessons/901-manager-cards-opt-out: workers
+lessons/902-pin-path-when-rendering: shell-and-scripts
+lessons/903-visudo-rs-skip: security testing
+lessons/905-path-rule-vs-who-runs-it: deploy-and-services shell-and-scripts
+lessons/906-copied-flags-drift: testing
+lessons/907-enforce-rules-in-the-tool: general
+lessons/908-search-hides-sched: general
+lessons/909-a-patch-in-a-pr-body-is-not-applied: workers
+lessons/910-check-the-target-before-queueing: workers testing
+lessons/911-a-manager-step-needs-an-owner: workers
+lessons/912-replay-needs-the-logged-inputs: general
+lessons/913-blocked-needs-an-unblock-trigger: workers board-and-github
+lessons/916-a-cap-test-must-be-asymmetric: testing
+lessons/917-end-route-before-move: workers
+lessons/919-fixed-sleep-hides-slow-load: comms-app testing
+lessons/920-serve-stale-list-refresh-behind: general
+lessons/921-a-new-remote-field-shows-only-after-deploy: deploy-and-services shell-and-scripts
+lessons/923-grade-before-opening: workers
+lessons/924-a-gate-must-block-not-just-report: testing
+lessons/925-stale-pycache-in-size-tests: testing
+lessons/926-generate-derived-text: general
+lessons/927-new-router-state-all-readers: workers deploy-and-services
+lessons/928-swap-dict-by-rebind: general
+lessons/929-wait-for-settled-state-not-first-row: comms-app testing
+lessons/930-warm-cache-at-start: comms-app deploy-and-services
+lessons/932-check-counts-what-app-counts: comms-app testing
+lessons/933-ux-check-regex-lags-app-text: comms-app testing
+lessons/934-lesson-title: workers wiki-and-docs
+lessons/935-history-must-record-the-why: deploy-and-services
+lessons/936-one-math-copy-and-slow-data-in-a-thread: board-and-github comms-app
+lessons/937-every-caller-needs-the-same-env: deploy-and-services
+lessons/938-idle-reason-must-match-the-list: general
+lessons/940-per-worker-css-needs-a-fallback: workers comms-app
+lessons/941-counter-delta-needs-elapsed-time: shell-and-scripts
+lessons/942-one-cause-one-card: workers comms-app
+lessons/944-pin-identity-env-in-tests: testing
+lessons/945-rate-alone-is-not-pressure: general
+lessons/947-check-every-cache-in-the-request-path: comms-app testing
+lessons/948-gate-in-two-places: workers
+lessons/949-pr-merged-then-state-must-be-own-file: workers deploy-and-services
+lessons/950-ux-walk-from-ci-shots: comms-app testing
+lessons/951-busy-server-timeouts: comms-app testing
+lessons/952-check-reads-the-source-not-a-copy: testing shell-and-scripts
+lessons/953-gate-self-made-work-by-cadence: shell-and-scripts
+lessons/954-a-cleared-cache-bills-the-next-read: general
+lessons/955-css-display-beats-hidden: comms-app
+lessons/956-fold-with-test-default: comms-app testing
+lessons/957-gap-between-two-boxes: general
+lessons/958-one-phone-width: comms-app
+lessons/959-tell-unreachable-from-slow: general
+lessons/960-flaky-needs-all-attempts: testing
+lessons/961-lazy-done-from-closed-card: workers deploy-and-services
+lessons/962-check-access-as-the-reader: workers wiki-and-docs
+lessons/963-flex-title-min-width: comms-app
+lessons/964-skip-line-screen-vs-log: testing
+lessons/965-answered-refusal-not-failure: general
+lessons/966-stale-while-revalidate: general
+lessons/968-delay-only-the-leaving-edge: deploy-and-services
+lessons/969-color-meaning-needs-a-test: workers testing
+lessons/971-unrunnable-browser-assert: workers comms-app
+lessons/972-dialog-owns-the-screen: comms-app wiki-and-docs
+lessons/974-keep-dir-before-cleanup: shell-and-scripts
+lessons/975-chip-row-slack: general
+lessons/976-planner-reads-only-phases: wiki-and-docs
+lessons/977-one-conf-per-test: testing shell-and-scripts
+lessons/981-carried-ask-counts-once: general
+lessons/983-watcher-seed-first-run: workers deploy-and-services
+lessons/984-nested-heredoc-delimiter: wiki-and-docs testing
+lessons/985-fence-code-blocks-for-width: comms-app testing
+lessons/986-sort-suffixed-names-by-parsed-key: shell-and-scripts
+lessons/987-grader-checks-indented-code: comms-app testing
+lessons/988-dedup-key-must-be-in-title: workers
+lessons/989-rewrite-shared-file-fresh: shell-and-scripts
+lessons/990-one-helper-for-one-rule: deploy-and-services
+lessons/991-install-script-rewrites-unit-paths: testing deploy-and-services
+lessons/993-percent-is-not-capacity: general
+lessons/994-gate-on-the-symptom: workers
+lessons/994-send-back-after-the-base-merges: workers
+lessons/995-test-env-points-at-real-files: testing shell-and-scripts
+lessons/996-idle-metric-last-entry: shell-and-scripts
+lessons/997-alarm-after-gate: general
+lessons/998-fill-per-starved-worker: workers
+lessons/999-cap-test-needs-more-candidates: testing
+lessons/flaky-tamper-test: testing
+lessons/guard-maps-by-prefix: shell-and-scripts
+lessons/search-before-filing-a-card: workers board-and-github

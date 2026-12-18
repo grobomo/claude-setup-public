@@ -11,7 +11,7 @@ Index = WIKI_DIR/README.md. Links: markdown [text](target); web links
 import os, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-AUTO_INDEXED = ("lessons",)  # one file per lesson, listed by tools/list-lessons
+AUTO_INDEXED = ("lessons", "topics")  # one file per lesson, listed by tools/list-lessons
 
 
 def links(base, rel, text):
