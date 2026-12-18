@@ -19,9 +19,23 @@ needs_browser(issue, extra="") -> True if the card needs the
   path under modules/comms-app/ (worker-notes #670: such changes
   run the check before push). The router keeps these cards off
   hosts with too little RAM for the check.
+process_for(labels, root=None) -> Process or None (#1242, plan
+  label-processes.md items 1, 3): the process file named by the
+  card's label. Exactly one label with a file wins; none, two, or a
+  bad file gives None (fail open, a "process: ..." line on stderr,
+  never an exception). process_names(labels) lists every label that
+  has a file, so a caller can refuse two (item 3).
+process_rules(name, now_labels, root=None) -> dict single, first,
+  held (#1242, item 5): held = Single and a card with that label is
+  already in Now. Unknown or bad process: all False.
+Process: a dict with name, version, use_when, single, first,
+  sections (title -> text), text, hash (8 hex chars). Later cards
+  call these two functions and never edit the parser.
 """
+import hashlib
 import os
 import re
+import sys
 
 MANAGER = "manager"
 BLOCKED = "blocked"
@@ -105,3 +119,104 @@ _BROWSER_RX = re.compile(
 
 def needs_browser(issue, extra=""):
     return bool(_BROWSER_RX.search(card_text(issue) + "\n" + (extra or "")))
+
+
+# ---- processes (#1242, plan label-processes.md) ----
+PROCESS_DIR = os.path.join("wiki", "processes")
+SECTIONS = ("Steps", "Helpers", "Limits", "Evidence", "Done when")
+_NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+
+
+def _process_root(root):
+    return root or os.path.join(os.path.dirname(os.path.realpath(__file__)),
+                                "..")
+
+
+def _yes(v):
+    return v.strip().lower().split(" ")[0] == "yes"
+
+
+def parse_process(text, name):
+    """Parse one process file; ValueError says what is wrong."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != f"# Process: {name}":
+        raise ValueError(f"first line must be '# Process: {name}'")
+    head, sections, cur = {}, {}, None
+    for ln in lines[1:]:
+        if ln.startswith("## "):
+            cur = ln[3:].strip()
+            if cur in sections:
+                raise ValueError(f"duplicate section {cur}")
+            sections[cur] = []
+        elif cur is not None:
+            sections[cur].append(ln)
+        else:
+            m = re.match(r"(Version|Use when|Single|First):\s*(.*)$", ln)
+            if m and m.group(1) not in head:
+                head[m.group(1)] = m.group(2).strip()
+    if not re.match(r"^[0-9]+$", head.get("Version", "").split(" ")[0]):
+        raise ValueError("Version: needs a whole number")
+    if not head.get("Use when"):
+        raise ValueError("Use when: is empty or missing")
+    for k in ("Single", "First"):
+        v = head.get(k, "no").strip().lower().split(" ")[0]
+        if v not in ("yes", "no"):
+            raise ValueError(f"{k}: must be yes or no")
+    for sec in SECTIONS:
+        if sec not in sections:
+            raise ValueError(f"missing section ## {sec}")
+    return {
+        "name": name,
+        "version": int(head["Version"].split(" ")[0]),
+        "use_when": head["Use when"],
+        "single": _yes(head.get("Single", "no")),
+        "first": _yes(head.get("First", "no")),
+        "sections": {k: "\n".join(v).strip() for k, v in sections.items()},
+        "text": text,
+        "hash": hashlib.sha256(text.encode()).hexdigest()[:8],
+    }
+
+
+def _log(msg):
+    print(f"process: {msg}", file=sys.stderr)
+
+
+def load_process(name, root=None):
+    """The parsed process `name`, or None (fail open, one log line)."""
+    if not _NAME.match(name or ""):
+        return None
+    path = os.path.join(_process_root(root), PROCESS_DIR, name + ".md")
+    if not os.path.isfile(path):
+        return None
+    try:
+        with open(path, encoding="utf-8") as f:
+            return parse_process(f.read(), name)
+    except (OSError, ValueError) as e:
+        _log(f"bad file {name}: {e}")
+        return None
+
+
+def process_names(labels, root=None):
+    """Labels (sorted, unique) that have a process file, even a bad one."""
+    d = os.path.join(_process_root(root), PROCESS_DIR)
+    return sorted({n for n in labels or ()
+                   if _NAME.match(n or "") and n != "README"
+                   and os.path.isfile(os.path.join(d, n + ".md"))})
+
+
+def process_for(labels, root=None):
+    names = process_names(labels, root)
+    if len(names) > 1:
+        _log("two processes: " + ", ".join(names))
+        return None
+    return load_process(names[0], root) if names else None
+
+
+def process_rules(name, now_labels, root=None):
+    """Router rules from the file (item 5). now_labels: label names of
+    the cards in Now, one entry per card."""
+    p = load_process(name, root)
+    if not p:
+        return {"single": False, "first": False, "held": False}
+    return {"single": p["single"], "first": p["first"],
+            "held": p["single"] and name in list(now_labels or ())}
