@@ -1,6 +1,6 @@
 # 0115: trunk plus a fast-forward-only prod branch; semver releases with an audit (#1293)
 
-Topics: releases, deploy
+Topics: deploy-and-services
 
 Status: accepted (manager decision). Building the prod tree and promoting each release need the user's approval (a deploy tap).
 
