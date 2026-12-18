@@ -341,24 +341,33 @@ OUT="$K1 | $K2"
 chk "O5 two checks 1 h apart: same watchdog key" '[ -n "$K1" ] && grep -q "OLD PR" <<<"$K1" && [ "$K1" = "$K2" ]'
 reset; hb busy; ALARM_PRS_CMD=false run
 chk "O6 gh fails: quiet" '[ -z "$OUT" ]'
-# #1358: an approved head (.ok) waits in the merge train: alarm at 12 h only
+# #1358, #1396: an approved head (.ok) waits in the merge train: MERGE BACKLOG line, not OLD PR
 export REVIEW_DIR=$T/reviews; mkdir -p "$REVIEW_DIR"
 prh() { printf '[{"number":813,"headRefName":"claude4/1067-x","headRefOid":"%s","createdAt":"%s"}]' \
   "$2" "$(iso $((NOW-$1*3600)))" >"$T/prs.json"; }
 H1=aaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbb; H0=cccccccccccc0000000000000000000000000000
 touch "$REVIEW_DIR/pr-813-aaaaaaaaaaaa.ok"
 reset; hb busy; prh 5 $H1; run
-chk "O7 5 h, .ok for head: no alert" '! has "OLD PR"'
+chk "O7 5 h, .ok for head: backlog, no OLD PR" 'has "MERGE BACKLOG" && ! has "OLD PR"'
 rm "$REVIEW_DIR/pr-813-aaaaaaaaaaaa.ok"; reset; hb busy; prh 5 $H1; run
-chk "O8 5 h, no .ok: alert (4 h rule)" 'has "OLD PR: #1067 PR 813 open 5 h (limit 4)"'
+chk "O8 5 h, no .ok: OLD PR, no backlog" 'has "OLD PR: #1067 PR 813 open 5 h (limit 4)" && ! has "MERGE BACKLOG"'
 touch "$REVIEW_DIR/pr-813-aaaaaaaaaaaa.ok"; reset; hb busy; prh 13 $H1; run
-chk "O9 13 h, .ok: approved but not merged" 'has "PR 813 approved but not merged for 13 h (limit 12)"'
+chk "O9 13 h, .ok: backlog line only" 'has "MERGE BACKLOG: 1 approved PRs wait to merge (oldest 13 h, PR 813)" && ! has "OLD PR"'
 reset; hb busy; prh 5 $H0; run
-chk "O10 .ok is for an older head: alert (4 h rule)" 'has "open 5 h (limit 4)"'
+chk "O10 .ok is for an older head: OLD PR" 'has "open 5 h (limit 4)" && ! has "MERGE BACKLOG"'
 reset; hb busy; prh 13 $H1; K1=$(WORKER_ALARM_CMD="python3 $S show" ALARM_NOW=$NOW python3 -I "$T/key.py" "$CO")
 NOW=$((T0+3600)); hb busy; prh 14 $H1
 K2=$(WORKER_ALARM_CMD="python3 $S show" ALARM_NOW=$NOW python3 -I "$T/key.py" "$CO")
 chk "O11 approved alarm: same watchdog key an hour later" '[ -n "$K1" ] && [ "$K1" = "$K2" ]'
+# two approved + one unapproved: one backlog line (oldest), one OLD PR
+touch "$REVIEW_DIR/pr-1-dddddddddddd.ok" "$REVIEW_DIR/pr-2-eeeeeeeeeeee.ok"
+reset; hb busy
+printf '[{"number":1,"headRefName":"claude4/1-x","headRefOid":"%s","createdAt":"%s"},{"number":2,"headRefName":"claude4/2-x","headRefOid":"%s","createdAt":"%s"},{"number":3,"headRefName":"claude4/3-x","headRefOid":"%s","createdAt":"%s"}]' \
+  dddddddddddd0 "$(iso $((NOW-6*3600)))" eeeeeeeeeeee0 "$(iso $((NOW-9*3600)))" ffffffffffff0 "$(iso $((NOW-5*3600)))" >"$T/prs.json"
+run
+chk "O12 2 approved + 1 not: one backlog, one OLD PR" '[ "$(grep -c "MERGE BACKLOG" <<<"$OUT")" = 1 ] && has "2 approved PRs wait to merge (oldest 9 h, PR 2)" && has "OLD PR: #3 PR 3 open 5 h" && ! has "OLD PR: #1 " && ! has "OLD PR: #2 "'
+reset; hb busy; prh 3 $H1; run
+chk "O13 approved but under 4 h: no backlog" '! has "MERGE BACKLOG"'
 unset REVIEW_DIR
 
 echo "== OLD PR cwd and stale cache (#1283)"
