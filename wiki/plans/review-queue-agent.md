@@ -54,12 +54,12 @@ Done when, over a 7-day trial: every manager-queue PR head gets a brief (log); m
 - `.ok` after a `changes` draft -> one verdicts.jsonl row; it shows in the next prompt.
 - Fake gh, SECRETARY_CMD, git; no real items.
 
-## Cards
+## Phases
 
-- Step 0 is mine (this PR).
-- F (worker-ok): `tools/find-ci-flake` with tests (shared with the alarm agent).
-- A (worker-ok): steps 1-3 (inbox at the gate, one item per head, timer, lock, caps). Inbox only; no agent yet.
-- B (worker-ok, after A and F): steps 4-9 (checkout, agent, validation, delivery, flake line, learning). Ships in dry run (log only) for one day; that day also logs the baseline (minutes from gate verdict to manager action, from the inbox and the `.ok` files). Then live.
+1. Step 0: CODEOWNERS and the auto-review `GUARD` cover `modules/review-agent/` (built: #1175).
+2. Card F: `tools/find-ci-flake` with tests, shared with the alarm agent (built: #1182).
+3. Card A: steps 1-3, inbox at the gate, one item per head, timer, lock, caps; inbox only (built: #1183).
+4. Card B, after A and F: steps 4-9, checkout, agent, validation, delivery, flake line, learning. Ships in dry run (log only) for one day, which also logs the baseline (minutes from gate verdict to manager action, from the inbox and the `.ok` files). Then live: the manager creates `review-agent/briefing-on` (built: #1184; dry run, going live is the manager's step in the module README).
 
 ## Risks
 

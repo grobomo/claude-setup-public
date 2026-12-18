@@ -79,13 +79,16 @@ Phase 2.3 tests (fake console page in a container): stop button ends the session
 - Data protection terms: what customer data we hold (logs, screenshots, IPs), where, for how long.
 - Open: business entity, insurance (professional liability), jurisdiction, contract with liability cap (see community notes). These are the user's decisions; listed on the card, not decided here.
 
-## Order and cards
-1. Phase 1.1 + 1.2 (one worker card, docs only).
-2. Phase 2.1 + 2.2 decision record (manager; needs the user's yes for the credential path).
-3. Phase 1.3 (user, on VPS A) -- runs while 2.x is built.
-4. Phase 2.3 (worker card: audit-logged browser runner, tests in a container with a fake console page).
-5. Phase 1.4 (worker card).
-6. Phase 2.4 (manager + user).
+## Phases
+
+Build order; "1.1" etc. name the phases above. Only worker phases are numbered: the planner files the first unbuilt one as a worker card, and the user's passes are not worker jobs.
+
+1. Phases 1.1 + 1.2: quickstart and terms and risks, docs only (built: #1203).
+2. Phase 2.1 + the 2.2 decision record: consent page, access design (built: #1204, decision 0109; template and profiles built: #1237).
+3. Phase 2.3: audit-logged browser runner, tests in a container with a fake console page (built: #1205, runner core with fake console tests: stop, secret test).
+4. Phase 1.4: container matrix runs every quickstart command block, AlmaLinux 10 and Debian 12 (built: #1206).
+
+Not numbered, not worker jobs: phase 1.3 (the user's dry run on VPS A, runs in parallel with 2.x) and phase 2.4 (run on VPS B with the user as the customer; manager + user). The plan gives the planner nothing until one of them needs a worker fix card.
 
 ## Research
 - Playwright trace viewer: per-action snapshots and screenshots, saved as trace.zip; it is a debugging tool, not a tamper-evident audit log, so we add hashing and retention ourselves ([trace viewer](https://playwright.dev/docs/trace-viewer)).
