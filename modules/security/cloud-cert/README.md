@@ -10,7 +10,8 @@ Status: part 2 of 4 built (cert install). Still to build: the helper user and so
 ## First-time steps
 1. Run the test (no root, no network, throwaway CA):
 ```
-bash modules/security/cloud-cert/tests/test_install_cloud_leaf_cert.sh
+M=modules/security/cloud-cert
+bash $M/tests/test_*.sh
 ```
 Expected last line: `ok: all install-cloud-leaf-cert checks`.
 2. Real install (later, after part 1 made the dir): root runs the script with the cert and key paths, then deletes the source key.
