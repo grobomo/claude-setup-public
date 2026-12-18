@@ -99,7 +99,7 @@ rc, out = run(base + s)
 body = open(cards).read() if os.path.exists(cards) else ""
 check("4a fail: one card, title P1, label P1, reason in body",
       ncards() == 1 and "P1 health: flaky failing|" in body
-      and "flaky says bad" in body and "--label|P1|as=" in body, body)
+      and "flaky says bad" in body and "--label|P1|--label|this-host|as=" in body, body)
 check("4a2 card speaks as [L4 health-checks] via BOARD_AS, body has no tag (#434)",
       "as=L4 health-checks" in body and "|[" not in body, body)
 run(base + s + 15)
@@ -284,6 +284,7 @@ nb = open(notes).read() if os.path.exists(notes) else ""
 check("15 fixed: reset-failed + restart once, one Done note, no P1 card",
       restarts() == 1 and "--user reset-failed demo.service" in log
       and ncards() == 0 and nb.startswith("Done|health: flaky fixed by restart|")
+      and "|--label|this-host|" in nb
       and json.load(open(STATE))["flaky"]["status"] == "ok", out + log + nb)
 
 # 16 restart does not help: 2 tries, then the P1 card says so.

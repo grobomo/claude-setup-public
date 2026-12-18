@@ -365,5 +365,17 @@ pr 'vps2 claude5 1\n'; memh 955; touch "$T/browser-5"; cards "$(card 5 Queued)";
 chk "P9 CHECK_MIN_MB=500: 955 >= 900, assigned" '[[ $SSH == *"vps2 start claude5 5"* ]]'
 rm -f "$T"/ssh-host-* "$T"/browser-*
 
+# Q: #1217 a this-host card runs on a local worker only
+th() { printf '{"number":%s,"status":"Queued","prio":3,"pin":false,"state":"OPEN","labels":["worker-ok","this-host"]}' "$1"; }
+pr 'vps2 claude5 1\n'; cards "$(th 5)"; r
+chk "Q1 this-host card, only a remote worker: stays Queued, logged" '[ "$(starts)" = 0 ] && [[ $SSH != *"start claude5"* ]] && [[ $OUT == *"#5 this-host: local only"* ]]'
+chk "Q2 why-code K in the heartbeat" 'grep -q "\"K\": \[1, \[5\]\]" "$T/hb.json"'
+pr 'vps2 claude5 1\nlocal claude2 1\n'; cards "$(th 5)"; r
+chk "Q3 this-host card, local worker free: starts there" '[[ $LOG == *"start claude2 5 only="* ]] && [[ $SSH != *"start claude5"* ]]'
+pr 'vps2 claude5 1\n'; cards "$(card 5 Queued)"; r
+chk "Q4 plain card still goes remote" '[[ $SSH == *"vps2 start claude5 5"* ]]'
+pr 'vps2 claude5 1\nlocal claude2 1\n'; cards "$(th 5)" "$(card 6 Queued)"; r
+chk "Q5 local worker takes the this-host card, remote the plain one" '[[ $LOG == *"start claude2 5 only="* ]] && [[ $SSH == *"vps2 start claude5 6"* ]]'
+
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]
