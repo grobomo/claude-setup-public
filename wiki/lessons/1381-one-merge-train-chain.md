@@ -1,4 +1,5 @@
 # Lesson: run one merge train chain, not several
+Topics: workers deploy-and-services
 
 On 2026-12-18 two hand trains (one PR each) ran beside the serial chain. Each merge moved main, so the other trains' CI went stale and they failed with "main moved (1 commits)". PR 1071 used 2 of its 3 tries this way.
 
