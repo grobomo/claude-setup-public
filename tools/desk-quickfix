@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# desk-quickfix: the quick fixes the live issue desk may run (#1330).
+#   tools/desk-quickfix restage-gsu   restage the gsu plan (never runs gsu)
+# Env: DESK_RESTAGE_CMD overrides the restage command (tests use a stub).
+set -u
+cd "$(dirname "$0")/.." || exit 1
+case "${1:-}" in
+restage-gsu)
+  # shellcheck disable=SC2086  # the command may hold arguments
+  exec ${DESK_RESTAGE_CMD:-tools/approval-queue queue-ask} ;;
+*) echo "usage: desk-quickfix restage-gsu" >&2; exit 2 ;;
+esac
