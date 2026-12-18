@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# #1206: run every command block of a how-to page, in order, in one shell.
+# Usage: tools/run-quickstart-blocks [--list] [MD_FILE]
+# A block is skipped when the line before its opening fence is
+#   <!-- ci-skip: REASON -->
+# (needs a real VPS, account or provider). Runs with a throwaway HOME.
+set -u
+list=0
+[ "${1:-}" = --list ] && { list=1; shift; }
+D=$(cd "$(dirname "$0")/.." && pwd)
+MD=${1:-$D/wiki/howto/customer-quickstart.md}
+[ -f "$MD" ] || { echo "no such file: $MD" >&2; exit 2; }
+S=$(mktemp) || exit 2
+trap 'rm -f "$S"' EXIT
+# Build one script; skipped blocks become an echo line.
+awk '
+  /^<!-- ci-skip: .* -->$/ { r=$0; sub(/^<!-- ci-skip: /,"",r); sub(/ -->$/,"",r); skip=r; next }
+  /^```/ { if (!inb) { inb=1; n++; if (skip!="") print "echo \"SKIP block " n ": " skip "\""; next }
+           else { inb=0; if (skip=="") print "echo \"ok block " n "\""; skip=""; next } }
+  inb && skip=="" { print; next }
+  { if (!inb) skip="" }
+' "$MD" > "$S"
+n=$(grep -c -E '^echo "(ok|SKIP) block' "$S")
+[ "$n" -gt 0 ] || { echo "FAIL no command blocks in $MD" >&2; exit 1; }
+if [ $list = 1 ]; then cat "$S"; exit 0; fi
+H=$(mktemp -d) || exit 2
+trap 'rm -f "$S"; rm -rf "$H"' EXIT
+mkdir -p "$H/.ssh" "$H/w"
+cd "$H/w" && HOME=$H PATH=$H/.local/bin:$PATH bash -e -u "$S" </dev/null
+rc=$?
+[ $rc = 0 ] && echo "ok quickstart: $n blocks" || echo "FAIL quickstart blocks (exit $rc)"
+exit $rc

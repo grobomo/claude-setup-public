@@ -1,0 +1,40 @@
+# #1206: run every command block of the
+# customer quickstart, in order, on the
+# two distros it promises (plan
+# new-customer-deploy, phase 1.4).
+# Images name a registry host (0089).
+name: quickstart-ci
+on:
+  pull_request:
+    paths:
+      - wiki/howto/customer-quickstart.md
+      - tools/run-quickstart-blocks
+      - .github/workflows/quickstart-ci.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  quickstart:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - quay.io/almalinuxorg/almalinux:10
+          - public.ecr.aws/docker/library/debian:12
+    container: ${{ matrix.image }}
+    steps:
+      - name: tools the guide expects
+        run: |
+          if command -v dnf >/dev/null; then
+            dnf -y install --allowerasing \
+              curl less openssh-clients git
+          else
+            apt-get update
+            apt-get install -y curl less \
+              openssh-client git ca-certificates
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: run the quickstart blocks
+        run: bash tools/run-quickstart-blocks

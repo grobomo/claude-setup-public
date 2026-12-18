@@ -38,6 +38,7 @@ Check: `ls ~/.ssh/vps.pub` lists the file.
 Undo: `rm ~/.ssh/vps ~/.ssh/vps.pub`
 
 ### Step 2: first login
+<!-- ci-skip: needs a real VPS -->
 ```
 ssh -i ~/.ssh/vps USER@SERVER
 ```
@@ -57,6 +58,7 @@ Check: `claude --version` prints a version.
 Undo: `rm -rf ~/.local/bin/claude ~/.local/share/claude`
 
 ### Step 4: harden the server
+<!-- ci-skip: needs a Claude account and a real VPS -->
 ```
 claude "follow set-up-new-vps"
 ```
@@ -77,3 +79,6 @@ rm -f ~/.ssh/vps ~/.ssh/vps.pub
 Does: removes Claude Code, its settings and the key.
 Check: `command -v claude` prints nothing.
 Undo: none; reinstall from step 3.
+
+## For maintainers: the CI check (#1206)
+`tools/run-quickstart-blocks` runs every command block above, in order, in one shell with a throwaway HOME. A block preceded by `<!-- ci-skip: REASON -->` is skipped (needs a real VPS or account). CI runs it on AlmaLinux 10 and Debian 12 containers.
