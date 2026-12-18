@@ -167,6 +167,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0120 CI pulls debian and alpine from a ghcr.io mirror, pinned by digest (#1369)](decisions/0120-ci-images-from-ghcr-mirror.md) -- proposed
 - [0121 CI runs once per change; stale runs cancel (#1329)](decisions/0121-ci-no-duplicate-push-runs.md)
 - [0123 The manager delegates work; it does not do it (#1395)](decisions/0123-manager-delegates-not-does.md)
+- [0122 prod moves only after the tap; rollback is a forced push inside the tap (#1451)](decisions/0122-rollback-force-push-after-tap.md)
 - [Decision records: template and Topics line](decisions/README.md)
 - [0020 sudo window: sudo itself enforces the end time](decisions/0020-sudo-window-notafter-expiry.md) (old name; now "gsu run", see 0030)
 - [0021 gitleaks in CI for secret patterns (proposed)](decisions/0021-gitleaks-in-ci.md)
