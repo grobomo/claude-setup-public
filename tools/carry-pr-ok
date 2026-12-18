@@ -18,10 +18,11 @@ carried only if
   2. no "<!-- manager: changes -->" send-back comment on the PR is newer
      than the old .ok (comments unreadable: no carry; env GH = gh,
      PR_REPO = -R repo), and
-  3. the PR's own change is unchanged: `git diff MB..OLD` and
-     `git diff MB2..HEAD` (MB = merge-base with origin/main) touch the
-     same files and have the same `git patch-id --stable`. A conflict
-     resolved by an edit changes the patch: no carry.
+  3. `git merge-tree --write-tree OLD M` (M = the main commit HEAD
+     merged last) exits 0 and its tree equals HEAD's tree. A conflict
+     resolved by an edit, or any moved or changed PR line, gives
+     another tree: no carry. (patch-id with -U0 was tried in #1385
+     and dropped: it ignores where a line sits.)
 The old file must pass the same checks as self-merge-pr's manager_ok
 (regular file, owned by this user, not group/world-writable, first
 line "manager-ok #N OLD40"). Then it writes pr-N-HEAD12.ok (mode
@@ -81,24 +82,6 @@ def anc(a, b):
     return git("merge-base", "--is-ancestor", a, b)[0] == 0
 
 
-def own_patch(tip):
-    """(file list, patch-id) of the PR's own change at tip, or None.
-    -U0: no context lines, so a rebase that only changes nearby lines
-    keeps the same id (#1385); any +/- line change still breaks it."""
-    rc, mb = git("merge-base", "origin/main", tip)
-    if rc:
-        return None
-    rc1, files = git("diff", "--name-only", mb, tip)
-    d = subprocess.run(
-        ["git", "-C", os.environ.get("CARRY_GIT_DIR") or os.path.dirname(HERE),
-         "diff", "-U0", mb, tip], capture_output=True)
-    p = subprocess.run(["git", "patch-id", "--stable"], input=d.stdout,
-                       capture_output=True)
-    if rc1 or d.returncode or p.returncode:
-        return None
-    return files, p.stdout.split(b" ")[0]
-
-
 def sent_back_since(n, since):
     """True if a send-back comment on PR n is newer than SINCE (epoch),
     or the comments cannot be read (fail closed)."""
@@ -133,10 +116,17 @@ def why_not(old, head):
             return f"commit {c[0][:7]} is not a two-parent merge"
         if not anc(c[2], "origin/main"):
             return f"merge {c[0][:7]} is not from main"
-    a, b = own_patch(old), own_patch(head)
-    if a is None or b is None:
-        return "cannot diff"
-    if a != b:
+    # Rebuild the expected head: OLD merged with the main commit that
+    # HEAD merged last. Same tree = main-only change (#1385); a moved
+    # or edited PR line gives another tree (a patch-id would not).
+    rc, exp = git("merge-tree", "--write-tree", old,
+                  chain.splitlines()[0].split()[2])
+    if rc == 1:
+        return "the PR's own change differs (conflict edit?)"
+    if rc:
+        return "cannot rebuild the head"
+    rc, tip = git("rev-parse", f"{head}^{{tree}}")
+    if rc or exp.splitlines()[0] != tip:
         return "the PR's own change differs (conflict edit?)"
     return None
 

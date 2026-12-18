@@ -106,11 +106,22 @@ if ! "$C" 7 "$HEAD" >/dev/null; then ok "no old file: rc 1"; else no "no old fil
 setup; g checkout main; printf '1\n2\n3\n4\n' >"$T/w/a.txt"; g commit -am ctx
 g push origin main; g checkout pr; g merge --no-edit main; publish
 if "$C" 7 "$HEAD" >/dev/null && carried; then ok "context-only change carries"; else no "context-only change carries"; fi
-# (e) one added line changed in a conflict edit near it -> no carry
+# (e) an added line edited inside the merge commit -> no carry
 setup; g checkout main; printf '1\n2\n3\n4\n' >"$T/w/a.txt"; g commit -am ctx
 g push origin main; g checkout pr; g merge --no-edit main
-printf '1\nPR2\n3\n4\n' >"$T/w/a.txt"; g commit -qam edit; publish
+printf '1\nPR2\n3\n4\n' >"$T/w/a.txt"; g commit -qa --amend --no-edit; publish
 if ! "$C" 7 "$HEAD" >/dev/null && ! carried; then ok "changed +/- line: no carry"; else no "changed +/- line"; fi
+# (g) same added line moved 10 lines down -> no carry
+setup; g checkout main; seq 1 20 >"$T/w/b.txt"; g add -A; g commit -m big
+g push origin main; g checkout pr; g merge --no-edit main
+sed -i '2i PR' "$T/w/b.txt"; g commit -qam ins
+OLD=$(git -C "$T/w" rev-parse HEAD)
+printf 'manager-ok #7 %s\n' "$OLD" >"$T/rv/pr-7-${OLD:0:12}.ok"
+chmod 600 "$T/rv/pr-7-${OLD:0:12}.ok"
+main_moves m.txt; g merge --no-edit main
+sed -i '/^PR$/d' "$T/w/b.txt"; sed -i '12i PR' "$T/w/b.txt"
+g commit -qa --amend --no-edit; publish
+if ! "$C" 7 "$HEAD" >/dev/null && ! carried; then ok "moved line: no carry"; else no "moved line"; fi
 # (f) git error (unreadable repo) -> no carry
 setup; main_moves m.txt; g merge --no-edit main; publish
 if ! CARRY_GIT_DIR=$T/nonexistent "$C" 7 "$HEAD" >/dev/null && ! carried; then ok "git error: no carry"; else no "git error"; fi
