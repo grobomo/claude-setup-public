@@ -1,6 +1,6 @@
 # Plan: receptionist web lookup, quarantined (#117, #220)
 
-Status: building: steps 3 (real fetcher in the chat web turn) and 5 left; steps 1, 2 (#1124, stub fetcher) and 4 built. Built: fetch-url-safely (#117 step 1, 2026-12-12) and tap-to-summarize via /api/lookup (#220, decision 0049, 2026-12-13: cap, lock, log). Not built: real fetcher not wired (the chat web turn is behind WEB_TURN=1, off by default), the receptionist prompt and limits-page text.
+Status: building: step 5 left; steps 1, 2 (#1124), 3 (#1262, real fetcher wired, still behind WEB_TURN=1) and 4 built. Built: fetch-url-safely (#117 step 1, 2026-12-12) and tap-to-summarize via /api/lookup (#220, decision 0049, 2026-12-13: cap, lock, log). Not built: real fetcher not wired (the chat web turn is behind WEB_TURN=1, off by default), the receptionist prompt and limits-page text.
 
 User choice (#117, 2026-12-12): option a, "quarantined web
 access". Same pattern as Reddit research (decision 0033).
@@ -94,7 +94,7 @@ Remove the web-turn branch; no server config changes.
 
 1. Fetcher with the SSRF guards, `modules/agent-firewall/fetch-url-safely`, and its tests (built: #117).
 2. (built: #1124) Web-turn isolation in comms-app with a stub fetcher: no resume, no tools, ROUTE, LOOKUP, `record_recent` and `route_chat` skipped, label "(from the web, unverified)", daily cap. Tests and mutants as in step 2 above.
-3. Wire the real fetcher and the tool-less summarizer into the chat web turn; the SUSPECT flag reaches the answer.
+3. (built: #1262) Wire the real fetcher and the tool-less summarizer into the chat web turn; the SUSPECT flag reaches the answer.
 4. Long-press a link, `/api/lookup`, decision 0049 (built: #220).
 5. Receptionist prompt text and limits page text for the web turn (the code and tests only).
 
