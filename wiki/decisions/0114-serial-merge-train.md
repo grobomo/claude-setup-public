@@ -14,7 +14,7 @@ Status: accepted (manager decision; no new software, no boundary change)
 - (d) Our own serial train in route-merge-green-prs: update one PR at a time, merge it when its CI is green, then the next.
 
 ## Choice
-(d), with one rule added: a manager OK (review "Manager: OK on SHA", or a pr-N-SHA.ok) also holds for a later head when that head only merges main into the reviewed one and the PR's own patch is unchanged (same `git patch-id` of `git diff -U0` merge-base..head, so context lines do not count, #1385). CI must still pass on the new head.
+(d), with one rule added: a manager OK (review "Manager: OK on SHA", or a pr-N-SHA.ok) also holds for a later head when that head only merges main into the reviewed one and the PR's own patch is unchanged (same `git patch-id` of merge-base..head). CI must still pass on the new head.
 
 ## Why
 - Keeps the #1281 safety (CI on the current main) that (c) gives up.
