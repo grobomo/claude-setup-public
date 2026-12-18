@@ -63,6 +63,7 @@ for m in $mods; do
     continue
   fi
   w=$(mktemp -d) || exit 2
+  trap 'rm -rf "$w"' EXIT
   git archive "$tag" "$m" | tar -x -C "$w" || { echo "FAILED: archive $m"; rm -rf "$w"; exit 1; }
   out=$(cd "$w" && printf '%s' "$PROMPT" | "$reviewer" "$m" "$w") ||
     { echo "FAILED: reviewer for $m (not marked done)"; rm -rf "$w"; exit 1; }
