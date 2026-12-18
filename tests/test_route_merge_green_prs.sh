@@ -224,6 +224,22 @@ reset; review needs-main-review
 echo "manager-ok #12 $HD" >"$T/rv/pr-12-${HD:0:12}.ok"; chmod 600 "$T/rv/pr-12-${HD:0:12}.ok"; go
 t "#606 needs-main-review + approve-pr file: merged" 'merged && grep -q "all gates passed, merged" <<<"$out" && ! grep -q "not merged" "$T/say.log" 2>/dev/null'
 
+# #1317: an older .ok of the PR -> the sweep asks carry-pr-ok first; the
+# carried file then lets needs-main-review merge. Fake carry: writes it.
+printf '#!/bin/sh\necho "$*" >>"%s/carry.log"\n[ "$CARRY_RC" = 0 ] && printf "manager-ok #12 %%s\\n" "$2" >"%s/rv/pr-12-$(echo "$2" | cut -c1-12).ok" && chmod 600 "%s/rv/pr-12-$(echo "$2" | cut -c1-12).ok" && echo "carry-pr-ok: PR 12: OK carried"\nexit "$CARRY_RC"\n' "$T" "$T" "$T" >"$T/bin/carry"
+chmod +x "$T/bin/carry"; export CARRY_OK_CMD=$T/bin/carry
+reset; rm -f "$T/carry.log"; review needs-main-review
+echo "manager-ok #12 $H2" >"$T/rv/pr-12-${H2:0:12}.ok"; chmod 600 "$T/rv/pr-12-${H2:0:12}.ok"
+CARRY_RC=0 go
+t "#1317 old .ok carried: carry asked, merged" 'grep -q "^12 $HD$" "$T/carry.log" && grep -q "OK carried" <<<"$out" && merged'
+reset; rm -f "$T/carry.log"; review needs-main-review
+echo "manager-ok #12 $H2" >"$T/rv/pr-12-${H2:0:12}.ok"; chmod 600 "$T/rv/pr-12-${H2:0:12}.ok"
+CARRY_RC=1 go
+t "#1317 no carry: not merged (old behaviour)" '[ -s "$T/carry.log" ] && ! merged'
+reset; rm -f "$T/carry.log" "$T/rv/"*.ok; review needs-main-review; CARRY_RC=0 go
+t "#1317 no older .ok: carry not run" '[ ! -e "$T/carry.log" ]'
+unset CARRY_OK_CMD
+
 reset; rm -f "$T/rv/"*; go
 t "no review yet: wait, no comment" '! merged && says 0 && grep -q "cannot decide yet" <<<"$out"'
 t "no review yet: reviewer not run" '[ ! -e "$T/review.ran" ]'
@@ -467,6 +483,41 @@ refd; go; mkdir -p "$T/st/review-agent/briefed"; : >"$T/st/review-agent/briefed/
 sed -i 's/"at": [0-9]*/"at": 1000/' "$IB"; go
 t "#1183 brief came: no alert, only the brief" '! grep -q "auto-review refused" "$T/say.log" 2>/dev/null && grep -q "review agent sent a brief" <<<"$out"'
 go; t "#1183 brief came, next tick: still no alert" '! grep -q "auto-review refused" "$T/say.log" 2>/dev/null'
+
+# #1357: one refresh at a time. two9 adds PR 9 (older, same gates as 12;
+# CHK9 is its check rollup). slot SECS_AGO PR HEAD_BEFORE HEAD_AFTER
+two9() {
+  python3 -I - "$T/list.json" "$H" "${CHK9:-COMPLETED}" "${HD9:-$H}" "${RED9:-}" <<'PY'
+import json,sys
+p,h,st,hd=sys.argv[1:5]; c="COMPLETED" if sys.argv[5] else "-"
+l=json.load(open(p)); a=dict(l[0], number=9, headRefName="claude3/900-y", headRefOid=hd)
+a["statusCheckRollup"]=[{"__typename":"CheckRun","status":st,"conclusion":None if st!="COMPLETED" else ("FAILURE" if st==c else "SUCCESS")}]
+json.dump([a]+l,open(p,"w"))
+PY
+  printf '[auto-review] no-blocking-findings (PR 9, head %s)\n' "${H:0:7}" >"$T/rv/pr-9-${H:0:12}-e3b0c442.md"
+  export RP_JSON='[{"number":12,"changes":false},{"number":9,"changes":false}]'
+}
+slot() { printf '{"refresh":{"pr":"%s","head_before":"%s","head_after":"%s","at":%s}}' "$2" "$3" "$4" "$(( $(date +%s) - $1 ))" >"$T/st/merge-sweep.json"; }
+upd() { grep -q "^pr update-branch $1 " "$T/gh.log" 2>/dev/null; }
+reset; echo 3 >"$T/behind"; two9; go
+t "#1357 two behind: only the older (9) is updated" 'upd 9 && ! upd 12 && grep -q "PR 12.*waits for the refresh slot (held by PR 9" <<<"$out"'
+t "#1357 slot stored with the old head" 'grep -q "\"pr\": \"9\", \"head_before\": \"$H\"" "$T/st/merge-sweep.json"'
+reset; echo 3 >"$T/behind"; two9; go --dry-run
+t "#1357 dry run: says 9 takes the slot, no update" '! grep -q update-branch "$T/gh.log" && grep -q "PR 9.*would update the branch (takes the refresh slot)" <<<"$out"'
+reset; echo 3 >"$T/behind"; CHK9=IN_PROGRESS HD9=$H2 two9; slot 60 9 "$H" ""; go
+t "#1357 holder pending on its new head: 12 waits" '! upd 12 && grep -q "held by PR 9" <<<"$out"'
+reset; echo 3 >"$T/behind"; CHK9=IN_PROGRESS two9; slot 60 9 "$H" ""; go
+t "#1357 holder not refreshed yet: 12 waits" '! upd 12'
+reset; echo 3 >"$T/behind"; slot 60 9 "$H" ""; go
+t "#1357 holder merged/closed: 12 updated" 'upd 12'
+reset; echo 3 >"$T/behind"; RED9=1 HD9=$H2 two9; slot 60 9 "$H" ""
+RP_JSON='[{"number":12,"changes":false},{"number":9,"changes":true,"ask":"x"}]' go
+t "#1357 holder CI finished red: slot frees" 'upd 12 && ! upd 9'
+reset; echo 3 >"$T/behind"; CHK9=IN_PROGRESS HD9=$H2 two9; slot 60 9 "$H" "$H"; go
+t "#1357 worker pushed over refreshed head: slot frees" 'upd 12'
+reset; echo 3 >"$T/behind"; CHK9=IN_PROGRESS HD9=$H2 two9; slot 5500 9 "$H" ""; go
+t "#1357 held over 90 min: slot frees" 'upd 12'
+export RP_JSON='[{"number":12,"changes":false}]'
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
