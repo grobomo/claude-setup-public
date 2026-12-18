@@ -20,9 +20,15 @@ what already exists and prints one actionable line per problem:
   HUNG         running, no status step for HUNG_MIN
   CRASHED      running row, process gone
   LONG         running longer than LONG_MIN
+  HOST-BUSY    router state host-busy for ALARM_HOST_BUSY_MIN (10)
+               in a row: "HOST-BUSY wN Xm load L top: ..." names the
+               top 3 CPU users (ps). Detect only, no kill. When
+               ALL IDLE also holds, one merged line (#1403)
   OLD PR       open worker PR created over OLDPR_HOURS ago (4 h,
                as the scorecard's SCORE_PR_HOURS in
                score-manager.py; age from createdAt, #1067)
+  MERGE BACKLOG  approved PRs (OK on the current head) older than
+               OLDPR_HOURS wait to merge: one line (#1396)
 
 ROUTE_ENABLED, the roster settings and every other ROUTE_*,
 ALARM_*, STATE_DIR, WORKER_STATUS_DIR key are read from the
@@ -57,8 +63,9 @@ Thresholds in minutes (env): ALARM_DEAD_MIN 6, ALARM_NOCARDS_MIN
   5, ALARM_ALLIDLE_MIN 10, ALARM_ERRORS_MIN 4 (3 ticks of 2 min), ALARM_MIN 15 (the
   others), ALARM_HUNG_MIN 15, ALARM_LONG_MIN
   70 (route-start kills a run at 60), ALARM_REPEAT_MIN 30.
-OLD PR: an approved head (REVIEW_DIR/pr-N-HEAD12.ok) alarms only after
-  OLD_PR_APPROVED_LIMIT_H 12, as "approved but not merged" (#1358).
+OLD PR: a PR whose head has REVIEW_DIR/pr-N-HEAD12.ok is approved and
+  waits in the merge train: all such PRs give ONE line, MERGE BACKLOG
+  (#1396, #1358). Others keep their own OLD PR line.
   ALARM_OLDPR_HOURS 4 (keep equal to SCORE_PR_HOURS in
   score-manager.py), ALARM_PRS_CMD (prints the JSON of `gh pr list
   --json number,createdAt,headRefName`; default gh, -R PUBLIC_REPO
@@ -290,10 +297,8 @@ def old_prs(now):
     pushes is still waiting for review (#1067, RCA 0029). One alarm
     per PR; the line has no age in its key (check-office strips it)."""
     out = {}
+    waiting = []  # (age, PR number) of approved heads, #1396
     lim = int(env("ALARM_OLDPR_HOURS", "4") or 4) * 3600
-    # #1358: a PR the manager approved on its current head waits in the
-    # merge train; it alarms only at the longer limit
-    alim = int(env("OLD_PR_APPROVED_LIMIT_H", "12") or 12) * 3600
     prs, stale = open_prs(now)
     if stale is not None:
         out["oldpr:check"] = (0, "OLD PR check failing: gh error "
@@ -306,20 +311,48 @@ def old_prs(now):
             if not m or age <= lim:
                 continue
             if approved(p["number"], p.get("headRefOid")):
-                if age > alim:
-                    out[f"oldpr:{p['number']}"] = (0, f"OLD PR: #{m.group(2)} PR {p['number']} approved "
-                                                      f"but not merged for {age // 3600} h "
-                                                      f"(limit {alim // 3600})")
+                waiting.append((age, p["number"]))
             else:
                 out[f"oldpr:{p['number']}"] = (0, f"OLD PR: #{m.group(2)} PR {p['number']} open "
                                                   f"{age // 3600} h (limit {lim // 3600})")
         except (KeyError, TypeError, ValueError, AttributeError):
             continue
+    if waiting:
+        age, num = max(waiting)
+        out["oldpr:backlog"] = (0, f"MERGE BACKLOG: {len(waiting)} approved PRs wait to merge "
+                                    f"(oldest {age // 3600} h, PR {num})")
     return out
 
 
-def active(now):
-    """{key: (threshold_s, line)} for every problem seen now."""
+def top_cpu():
+    """#1403: the 3 busiest processes as "user pcpu% comm etime", from
+    `ps -eo user,pcpu,etime,comm --sort=-pcpu` (ALARM_PS_CMD in tests)."""
+    cmd = shlex.split(env("ALARM_PS_CMD", "ps -eo user,pcpu,etime,comm --sort=-pcpu"))
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=10,
+                           stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        return "ps failed"
+    out = []
+    for ln in r.stdout.splitlines()[1:4]:
+        f = ln.split(None, 3)
+        if len(f) == 4:
+            out.append(f"{f[0]} {f[1]}% {f[3]} {f[2]}")
+    return "; ".join(out) or "ps empty"
+
+
+def load_now():
+    try:
+        with open(env("ROUTE_LOADAVG", "/proc/loadavg")) as f:
+            return f"{float(f.read().split()[0]):.1f}"
+    except (OSError, ValueError, IndexError):
+        return "?"
+
+
+def active(now, seen=None):
+    """{key: (threshold_s, line)} for every problem seen now. seen: the
+    first-seen map of worker-alarm.json (HOST-BUSY names its age, #1403)."""
+    seen = seen or {}
     if not route_enabled():
         return {"router:off": (0, "router ROUTER OFF: ROUTE_ENABLED is not 1; "
                                   "no worker is being fed")}
@@ -376,6 +409,21 @@ def active(now):
             a[f"{w}:blocked"] = (other, f"{w} {tag}: {fix}")
         elif s == "cap":
             a[f"{w}:cap"] = (other, f"{w} PR CAP: its PRs wait for my review")
+        elif s == "host-busy" and age is not None and age <= dead:
+            # #1403: the router holds this worker for a busy host; first-seen
+            # is kept by due(), cleared when the state goes away
+            hthr = mins("ALARM_HOST_BUSY_MIN", 10)
+            m = (now - seen.get(f"{w}:hostbusy", {}).get("first", now)) // 60
+            line = f"HOST-BUSY {w} {m}m load {load_now()}"
+            if m * 60 >= hthr:
+                line += " top: " + top_cpu()
+            a[f"{w}:hostbusy"] = (hthr, line)
+    hb_keys = [k for k in a if k.endswith(":hostbusy")]
+    ai = a.get("router:allidle")
+    if ai and hb_keys and now - seen.get("router:allidle", {}).get("first", now) >= ai[0] \
+            and all(now - seen.get(k, {}).get("first", now) >= a[k][0] for k in hb_keys):
+        # one merged line, not two alarms for the same stall
+        a["router:allidle"] = (ai[0], ai[1] + "; " + "; ".join(a.pop(k)[1] for k in hb_keys))
     if nocards:
         # #1064: one fleet condition (every worker-ok card is held), one alarm
         a["router:nocards"] = (mins("ALARM_NOCARDS_MIN", 5),
@@ -436,7 +484,7 @@ def due(now, a, st, repeat):
             if now < acks.get(k.split(":")[1], 0) or all(now < acks.get(w, 0) for w in free):
                 continue
         m = (now - e["first"]) // 60
-        out.append((k, e, f"{line} ({m} min)" if m else line))
+        out.append((k, e, f"{line} ({m} min)" if m and not k.endswith(":hostbusy") else line))
     return out
 
 
@@ -475,7 +523,7 @@ def run(a, sp):
     if a not in ([], ["show"]):
         print(next(p for p in __doc__.split("\n\n") if p.startswith("Usage")), file=sys.stderr)
         return 2
-    cur = active(now)
+    cur = active(now, st["seen"])
     # an alarm that cleared ends its episode; old acks expire
     st["seen"] = {k: v for k, v in st["seen"].items() if k in cur}
     st["ack"] = {k: v for k, v in st["ack"].items() if v > now}
