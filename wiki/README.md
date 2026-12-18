@@ -154,6 +154,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0112 Consent page = template + access profiles (#1237)](decisions/0112-consent-template-and-profiles.md)
 - [0113 Auto-recall: borrow the design, build (#1260)](decisions/0113-auto-recall-borrow-design-and-build.md)
 - [0114 Serial merge train; OK carries over a pure update (#1287)](decisions/0114-serial-merge-train.md)
+- [0117 Live issue desk: own short-lived session (#1320)](decisions/0117-live-desk-own-session.md)
 - [Decision records: template and Topics line](decisions/README.md)
 - [0020 sudo window: sudo itself enforces the end time](decisions/0020-sudo-window-notafter-expiry.md) (old name; now "gsu run", see 0030)
 - [0021 gitleaks in CI for secret patterns (proposed)](decisions/0021-gitleaks-in-ci.md)
@@ -395,6 +396,7 @@ Plans
 - [Alarms get resolved (#1172)](plans/alarm-resolution.md) -- step 0 done (0107), step 3 done (runbook), steps 1-2 planned
 - [P0 all-hands mode (#381)](plans/p0-all-hands.md) -- steps 1-5 built; supersedes Focus (#282)
 - [New-customer deploy (#1201)](plans/new-customer-deploy.md) -- reviewed; track 1 customer docs + terms, track 2 assisted console with audit
+- [Live issue desk (#1320)](plans/live-issue-desk.md) -- planned; a Claude answers at once while the user has the issue open
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)
