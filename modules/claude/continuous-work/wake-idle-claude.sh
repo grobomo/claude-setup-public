@@ -69,6 +69,12 @@ step() {
 # Stop all (#250): the user stopped every Claude; do nothing at all
 # (not even the board refresh) until tools/stop-all-claude --resume.
 if [ -e "$ST/STOP-ALL" ]; then log "STOP-ALL set; skipping"; exit 0; fi
+# #1413: systemd keeps an inline "# comment" in an env value; name the
+# file and line in the log each tick. Never fails the tick.
+LE=${LINT_ENV_CMD-$P/tools/lint-env-files}
+if [ -n "$LE" ] && [ -x "$LE" ]; then
+  timeout -k 5 20 "$LE" 2>/dev/null | while IFS= read -r _l; do log "env lint: $_l" >/dev/null; done
+fi
 REQ=""
 line=""
 # #312: prints a wake line when the router heartbeat (ROUTE_HEARTBEAT,
