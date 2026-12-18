@@ -266,6 +266,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "modules", "comms-app"))
 sys.path.insert(0, HERE)
 import worker_card  # noqa: E402  #870: the shared held-back rule
+import flag_retry  # noqa: E402  #1326: retry a transient flag once
 try:  # #660: RAM admission control, shadow mode; never stops the router
     import route_admission  # noqa: E402
 except Exception as _e:  # noqa: BLE001
@@ -1021,6 +1022,35 @@ def flag(card):
     return None
 
 
+def flag_retry_path():
+    return os.path.join(env("STATE_DIR", STATE), "flag-retry.json")
+
+
+def flag_wait():
+    try:
+        return int(env("ROUTE_FLAG_RETRY_S", "1800"))
+    except ValueError:
+        return 1800
+
+
+def flag_start(card, n=60):
+    """First n chars of card's latest saved flag text ('' if none)."""
+    p = env("ROUTE_FLAGS", os.path.join(STATE, "worker-flags.jsonl"))
+    text = ""
+    try:
+        with open(p) as f:
+            for line in f:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if row.get("card") == card:
+                    text = str(row.get("text", ""))
+    except OSError:
+        pass
+    return text[:n]
+
+
 def save_flag(row):
     """Append one flag row to worker-flags.jsonl; keep the last 200."""
     p = env("ROUTE_FLAGS", os.path.join(STATE, "worker-flags.jsonl"))
@@ -1525,6 +1555,19 @@ class Router:
                     raise
                 print(f"  WARNING: note refused, routing goes on: {e}")
 
+    def retry_flags(self, now):
+        """#1326: once per tick, give each card whose transient flag is
+        old enough its one retry: worker-ok back, one card note, then
+        mark_retried. record() keeps only the first flag, so a second
+        transient flag is never retried."""
+        for card in flag_retry.due(flag_retry_path(), now, flag_wait()):
+            print(f"#{card}: transient flag -> retrying once")
+            self.act("relabel", card)
+            self.act("note", card, "retrying once after a transient flag "
+                     f"({flag_start(card)})")
+            if not self.dry:
+                flag_retry.mark_retried(flag_retry_path(), card)
+
     def move_ended(self, card, worker, where):
         """#917: end the worker's route (task line off, ended mark) BEFORE
         the card moves back. Moving first left the line fresh for a few
@@ -1879,6 +1922,11 @@ class Router:
                     if not self.dry:
                         save_flag({"t": int(now), "card": card, "worker": worker,
                                    "pr": pr, "kind": kind, "text": text, "full": full})
+                    if kind == "flag" and flag_retry.is_transient(full):
+                        # #1326: first transient flag only (record keeps it)
+                        print(f"  transient flag: one retry after {flag_wait() // 60} min")
+                        if not self.dry:
+                            flag_retry.record(flag_retry_path(), card, now)
                     # no worker-ok: not re-dispatched until I fix it
                     self.act("unlabel", card)
                     if kind == "done":  # #333: nothing to do; card stays put
@@ -3219,6 +3267,7 @@ def main(a):
             step("p0_pass", r.p0_pass, cards, p0, int(time.time()))
         ok_u, u = step("untriaged", untriaged, cards, int(time.time()), dry)
         untri = u if ok_u else []
+    step("retry_flags", r.retry_flags, int(time.time()))  # #1326
     step("orphans", r.orphans, int(time.time()))  # #699: after check()
     step("prune_waits", r.prune_waits)
     if ok:  # #556: before assign: a worker on a split run is busy
