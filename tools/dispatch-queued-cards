@@ -14,7 +14,7 @@ One run (the wake timer calls it before the router):
    L1_DISPATCH=0: it makes no model call.
 1b. Off switch L1_DISPATCH=0 -> stop here.
 2. Candidates: open cards in Queued without worker-ok, in board
-   order (priority, pinned, number). A labelled card is already
+   order (priority, pinned), newest first (#1284). A labelled card is already
    the router's: a worker plans it itself (#275, decision 0050).
 3. A card is skipped while STATE/dispatch/N holds the hash of its
    current title + body: a "no" is not asked again until the card
@@ -175,7 +175,9 @@ def main(argv):
             # the board: the live issue list (read just now) decides too
             and LABEL not in labels_of(text[c["number"]])
             and BLOCKED not in labels_of(text[c["number"]])]
-    pool.sort(key=lambda x: (x.get("prio", 3), not x.get("pin"), x["number"]))
+    # #1284: newest first inside a priority, so a card filed today is not
+    # stuck behind the old backlog
+    pool.sort(key=lambda x: (x.get("prio", 3), not x.get("pin"), -x["number"]))
     todo = []
     for c in pool:
         n = c["number"]
