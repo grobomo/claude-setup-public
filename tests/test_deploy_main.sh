@@ -350,6 +350,9 @@ echo '# rename' >>"$W/dev/$GI/install-watch-gsu-runs.sh"; push ren; OUT=$(PATH=$
 chk "shim dir first on PATH: not in the unit" '! grep -q "$W/shim" $U && grep -q "^Environment=PATH=%h/.local/bin" $U'
 ri; rm "$U"; echo '# rename' >>"$W/dev/$GI/install-watch-gsu-runs.sh"; push ren; run
 chk "unit not installed: not created" '[ ! -e "$U" ]'
+# #1249: re-render prints no "unbound variable" and leaves no temp dir
+ri; mkdir "$W/tmp"; echo '# rename' >>"$W/dev/$GI/install-watch-gsu-runs.sh"; push ren; OUT=$(TMPDIR=$W/tmp "$S" 2>&1); RC=$?
+chk "1249: re-render: no unbound variable, rc 0, no temp dir left" '! grep -q "unbound variable" <<<"$OUT" && [ $RC = 0 ] && grep -q "$W/live/$GI/watch-gsu-runs.py" $U && [ -z "$(ls -A $W/tmp)" ]'
 unset SWA_CMD WORKERS_CMD
 # #1139 step 7d: live checks get LAST NEW; a failure only warns
 printf '#!/bin/bash\necho "LCK $1 $2" >>"$W/log"; exit 1\n' >"$T/lck"; chmod +x "$T/lck"
