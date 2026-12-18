@@ -1,6 +1,6 @@
 # 0123: the manager delegates work; it does not do it (#1395)
 
-Topics: manager, workers
+Topics: workers
 
 Status: accepted (the user's direction on #1395, 2026-12-18)
 
