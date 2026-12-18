@@ -16,9 +16,9 @@ worker-ok and a worker redid shipped work (PRs 499 and 491). This does:
 1b. main has no commit the PR head lacks (#1281); else refused, and
    (#1287) this runs gh pr update-branch itself: re-run after the new
    CI. The OK carries over (step 1c).
-1c. #1287: no OK review on this head, but one on an older head that
-   this head only merged main into (tools/ok-carry pure_update: same
-   patch, only main-merge commits) counts, unless a send-back is newer.
+1c. #1287: no OK on this head, but an approve-pr file for an older head
+   that this head only merged main into counts: tools/carry-pr-ok (#1317:
+   same patch, only main-merge commits, no newer send-back) decides.
 2. gh pr merge --squash --delete-branch --match-head-commit HEAD.
 3. tools/accept-merged-decisions N (#765): decision records the PR
    added with "manager accepts on merge" become accepted on main.
@@ -121,35 +121,22 @@ def repo_args():
 
 def carried_ok(guard, n):
     """#1287: True if the guard denied only for want of an OK on this
-    head and an OK exists for an older head this one only merged main
-    into: an approve-pr file (the sweep or tools/ok-carry carried it) or
-    an OK review (pure_update: same patch, only main-merge commits)
-    with no send-back after it. Anything unreadable: False."""
+    head and the manager's approve-pr file for an older head carries to
+    this one: tools/carry-pr-ok (#1317, the one trust check: old head an
+    ancestor, only main-merge commits after it, same patch, no send-back
+    after the OK) writes the new file. Anything unreadable: False."""
     try:
-        okc = load(os.path.join(HERE, "ok-carry"), "okcarry")
         pr = guard.gh(["pr", "view", n, "--json", "headRefOid,url"], None) or {}
         head = pr["headRefOid"]
-        repo = re.match(r"https://[^/]+/([^/]+/[^/]+)/pull/", pr["url"]).group(1)
-        smp = load(os.path.join(HERE, "self-merge-pr"), "smp")
-        if smp.manager_ok(n, head):
-            return True
-        revs = guard.gh(["api", "--paginate", "--slurp",
-                         f"repos/{repo}/pulls/{n}/reviews"], None) or []
-        olds = [(rv["commit_id"], guard.when(rv["submitted_at"]).timestamp())
-                for p in revs for rv in p
-                if (rv.get("body") or "").lstrip().startswith(guard.OK_PREFIX)
-                and re.fullmatch(r"[0-9a-f]{40}", rv.get("commit_id") or "")]
-        if not olds or not okc.fetch(n):
+        if not re.fullmatch(r"[0-9a-f]{40}", head):
             return False
-        if okc.git("rev-parse", f"refs/ok-carry/pr-{n}")[1].strip() != head:
-            return False
-        for old, at in olds:
-            if okc.pure_update(old, head)[0] and \
-                    not okc.sent_back_since(env("GH", "gh"), repo, n, at):
-                return True
+        rc, out = run(env("CARRY_OK_CMD", os.path.join(HERE, "carry-pr-ok")),
+                      n, head, err=False)
+        if out:
+            print(out)
+        return rc == 0
     except (guard.Deny, KeyError, AttributeError, TypeError, ValueError):
-        pass
-    return False
+        return False
 
 
 def ci_refusal(sweep, gh, n):

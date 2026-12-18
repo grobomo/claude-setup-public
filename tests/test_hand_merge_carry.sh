@@ -1,8 +1,8 @@
 #!/bin/bash
 # shellcheck disable=SC2016,SC2034  # checks are eval strings
-# #1287: tools/hand-merge-pr and an OK REVIEW (not an approve-pr file)
+# #1287: tools/hand-merge-pr and an approve-pr .ok file
 # on an older head. REAL guard, protected-path checker and git; fake
-# gh. The PR touches a protected path and has "Manager: OK" on head H.
+# gh. The PR touches a protected path and has an approve-pr file for head H (carried by tools/carry-pr-ok).
 # A head that only merged main into H: merged. An extra commit: refused.
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
@@ -22,7 +22,7 @@ M=$T/modules/claude/continuous-work
 mkdir -p "$M" "$T/tools" "$T/.github" "$T/bin" "$T/rv"
 cp "$D/modules/claude/continuous-work/guard-protected-merge.py" \
    "$D/modules/claude/continuous-work/block-sudo-probes.py" "$M/"
-cp "$D/tools/hand-merge-pr" "$D/tools/route-merge-green-prs" "$D/tools/ok-carry" \
+cp "$D/tools/hand-merge-pr" "$D/tools/route-merge-green-prs" "$D/tools/carry-pr-ok" \
    "$D/tools/self-merge-pr" "$D/tools/approve-pr" \
    "$D/tools/check-protected-paths" "$D/tools/gh_limit.py" \
    "$D/tools/steps-to-pending" "$D/tools/duty-ledger" "$T/tools/"
@@ -42,7 +42,7 @@ case "\$*" in
   *headRefOid,url*) echo "{\"number\":7,\"headRefOid\":\"\$H\",\"url\":\"https://github.com/o/r/pull/7\"}" ;;
   *compare*) echo 0 ;;
   *pulls/7/files) echo '[[{"filename":"tools/check-protected-paths"}]]' ;;
-  *pulls/7/reviews) echo "[[{\"commit_id\":\"\$(cat "$T/okhead")\",\"body\":\"Manager: OK\",\"submitted_at\":\"2026-12-16T04:10:00Z\"}]]" ;;
+  *pulls/7/reviews) echo '[[]]' ;;
   *issues/7/comments) echo '[[]]' ;;
   *) exit 1 ;;
 esac
@@ -50,7 +50,7 @@ EOF
 printf '#!/bin/sh\nexit 0\n' >"$T/bin/board"; printf '#!/bin/sh\nexit 0\n' >"$T/bin/secretary"
 printf '#!/bin/sh\nexit 0\n' >"$T/bin/accept"
 chmod +x "$T/bin/"*
-export PATH=$T/bin:$PATH REVIEW_DIR=$T/rv OKCARRY_REPO=$T/w REPO=o/board PR_REPO=o/r
+export PATH=$T/bin:$PATH REVIEW_DIR=$T/rv CARRY_GIT_DIR=$T/w GH=$T/bin/gh REPO=o/board PR_REPO=o/r
 export BOARD=$T/bin/board SECRETARY=$T/bin/secretary ACCEPT_CMD=$T/bin/accept
 export MANAGER_DUTIES_LOG=$T/duties.jsonl CLAUDECODE=1 CLAUDE_AGENT=claude
 g() { [ "$(git -C "$T/w" rev-parse --show-toplevel 2>/dev/null)" = "$T/w" ] || { echo "FAIL: $T/w is not its own repo"; exit 1; }; git -C "$T/w" "$@" >/dev/null 2>&1; }
@@ -66,13 +66,14 @@ scen() {
 }
 newhead() { git -C "$T/w" rev-parse HEAD >"$T/head"; g push -q -f origin "HEAD:refs/pull/7/head"; : >"$T/gh.log"; }
 hm() { out=$(python3 -I "$T/tools/hand-merge-pr" 7 2>&1); rc=$?; }
+mkok() { o=$(cat "$T/okhead"); rm -f "$T/rv/"*.ok; printf 'manager-ok #7 %s\n' "$o" >"$T/rv/pr-7-${o:0:12}.ok"; chmod 600 "$T/rv/pr-7-${o:0:12}.ok"; }
 merged() { grep -q '^pr merge 7' "$T/gh.log"; }
 
-scen; newhead; hm
-t "OK review on the old head, main merged in: merged" '[ $rc = 0 ] && merged && grep -q "OK carries over" <<<"$out"'
-scen; echo extra >>"$T/w/a.txt"; g add .; g commit -qm extra; newhead; hm
+scen; newhead; mkok; hm
+t "OK file on the old head, main merged in: merged" '[ $rc = 0 ] && merged && grep -q "OK carries over" <<<"$out"'
+scen; echo extra >>"$T/w/a.txt"; g add .; g commit -qm extra; newhead; mkok; hm
 t "extra commit after the merge: refused, no merge" '[ $rc = 1 ] && ! merged && grep -q "touches protected paths" <<<"$out"'
-scen; newhead; echo '1111111111111111111111111111111111111111' >"$T/okhead"; hm
+scen; newhead; echo '1111111111111111111111111111111111111111' >"$T/okhead"; mkok; hm
 t "OK on a head not in history: refused" '[ $rc = 1 ] && ! merged'
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
