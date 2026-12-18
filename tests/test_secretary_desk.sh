@@ -1,11 +1,12 @@
 #!/bin/bash
 # Tests for the live desk link (#1327): desk-urgent counts in
+# shellcheck disable=SC2016
 # urgent(); `taken` items are never handed by `next`.
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
-export SECRETARY_DB=$T/s.db REPO=o/r BOARD_CMD= GH=/bin/false
+export SECRETARY_DB=$T/s.db REPO=o/r BOARD_CMD="" GH=/bin/false
 S="python3 -I $ROOT/tools/secretary"
 urg() { $S status 2>&1 | grep -o 'urgent [0-9]*' | cut -d' ' -f2; }
 out=$($S status 2>&1); check "D0 starts at urgent 0" '[ "$(urg)" = 0 ]'
