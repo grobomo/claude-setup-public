@@ -82,14 +82,16 @@ def anc(a, b):
 
 
 def own_patch(tip):
-    """(file list, patch-id) of the PR's own change at tip, or None."""
+    """(file list, patch-id) of the PR's own change at tip, or None.
+    -U0: no context lines, so a rebase that only changes nearby lines
+    keeps the same id (#1385); any +/- line change still breaks it."""
     rc, mb = git("merge-base", "origin/main", tip)
     if rc:
         return None
     rc1, files = git("diff", "--name-only", mb, tip)
     d = subprocess.run(
         ["git", "-C", os.environ.get("CARRY_GIT_DIR") or os.path.dirname(HERE),
-         "diff", mb, tip], capture_output=True)
+         "diff", "-U0", mb, tip], capture_output=True)
     p = subprocess.run(["git", "patch-id", "--stable"], input=d.stdout,
                        capture_output=True)
     if rc1 or d.returncode or p.returncode:

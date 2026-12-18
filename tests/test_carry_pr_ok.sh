@@ -102,5 +102,18 @@ rm -f "$T/rv/"*.ok
 if ! "$C" 7 "$HEAD" >/dev/null; then ok "no old file: rc 1"; else no "no old file"; fi
 "$C" 7 abc 2>/dev/null; [ $? = 2 ] && ok "usage rc 2" || no "usage rc 2"
 
+# (d) main changes only a CONTEXT line near the PR's hunk -> carries (#1385)
+setup; g checkout main; printf '1\n2\n3\n4\n' >"$T/w/a.txt"; g commit -am ctx
+g push origin main; g checkout pr; g merge --no-edit main; publish
+if "$C" 7 "$HEAD" >/dev/null && carried; then ok "context-only change carries"; else no "context-only change carries"; fi
+# (e) one added line changed in a conflict edit near it -> no carry
+setup; g checkout main; printf '1\n2\n3\n4\n' >"$T/w/a.txt"; g commit -am ctx
+g push origin main; g checkout pr; g merge --no-edit main
+printf '1\nPR2\n3\n4\n' >"$T/w/a.txt"; g commit -qam edit; publish
+if ! "$C" 7 "$HEAD" >/dev/null && ! carried; then ok "changed +/- line: no carry"; else no "changed +/- line"; fi
+# (f) git error (unreadable repo) -> no carry
+setup; main_moves m.txt; g merge --no-edit main; publish
+if ! CARRY_GIT_DIR=$T/nonexistent "$C" 7 "$HEAD" >/dev/null && ! carried; then ok "git error: no carry"; else no "git error"; fi
+
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
