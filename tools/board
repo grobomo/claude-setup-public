@@ -1881,7 +1881,8 @@ def news(b):
 
 def sibling_titles(a, b):
     """#1002: two different titles that are planned sibling steps, not
-    duplicates: the same "part of #N", differing "N/M" counters, or two
+    duplicates: the same "part of #N", differing "N/M" counters, differing
+    "PR N" / "#N" numbers (#1231), or two
     "UX check failed: ..." cards (they differ in the check name)."""
     if a == b:
         return False
@@ -1890,6 +1891,12 @@ def sibling_titles(a, b):
         return True
     ca, cb = re.findall(r"\b\d+/\d+\b", a), re.findall(r"\b\d+/\d+\b", b)
     if ca and cb and ca != cb:
+        return True
+    # #1231: both titles name PRs or cards ("PR 905", "#844") and the sets
+    # differ: different work, e.g. "Review follow-up: PR 905 (part of #844)"
+    ra = set(re.findall(r"(?:\bPR\s*|#)(\d+)", a))
+    rb = set(re.findall(r"(?:\bPR\s*|#)(\d+)", b))
+    if ra and rb and ra != rb:
         return True
     return a.startswith("UX check failed:") and b.startswith("UX check failed:")
 
