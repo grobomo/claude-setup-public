@@ -10,7 +10,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)  # the checkout = the public repo's tree
-PATH_RE = re.compile(r"(?<![\w./~-])((?:[\w.-]+/)+[\w.-]*\w)(?::(\d+))?(?![\w/])")
+PATH_RE = re.compile(r"(?<![\w./~-])((?:[\w.-]+/)+[\w.-]*\w)(?::(\d+)|#([\w-]+))?(?![\w/])")
 SKIP_RE = re.compile(r"```.*?(?:```|\Z)|\[[^\]\n]*\]\([^)\n]*\)|<[^>\n]*>|https?://\S+", re.S)
 
 
@@ -38,12 +38,13 @@ def linkify(text, root=None):
         return text
 
     def one(m, tick):
-        path, line = m.group(1), m.group(2)
+        path, line, anchor = m.group(1), m.group(2), m.group(3)
         full = os.path.realpath(os.path.join(root, path))
         if "/" not in path or not full.startswith(os.path.realpath(root) + os.sep) \
                 or not os.path.isfile(full):
             return m.group(0)
-        url = f"https://github.com/{r}/blob/main/{path}" + (f"#L{line}" if line else "")
+        url = f"https://github.com/{r}/blob/main/{path}" + (f"#L{line}" if line else "") \
+            + (f"#{anchor}" if anchor else "")  # #1229: wiki/x.md#part
         shown = f"`{m.group(0)}`" if tick else m.group(0)
         return f"[{shown}]({url})"
 
@@ -51,7 +52,7 @@ def linkify(text, root=None):
         # `path` (whole inline code span is one path) or a bare path
         s = re.sub(r"`([^`\n]+)`", lambda m: (lambda p: one(p, True) if p else m.group(0))(
             PATH_RE.fullmatch(m.group(1))), s)
-        parts = re.split(r"(\[[^\]\n]*\]\([^)\n]*\)|`[^`\n]*`)", s)
+        parts = re.split(r"(`[^`\n]*`)", s)  # links: SKIP_RE
         return "".join(p if i % 2 else PATH_RE.sub(lambda m: one(m, False), p)
                        for i, p in enumerate(parts))
 

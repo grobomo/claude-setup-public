@@ -92,6 +92,10 @@ check "L2 \`path\` keeps its backticks (#159)" 'grep -qF "[\`tools/board\`](http
 printf '```text\nwiki/lessons.md\n```\nwiki/nope.md [x](wiki/lessons.md) tools/board:12 x/../../etc/passwd\n' > "$f"
 out=$($S say '#9' -F "$f" 2>&1); $S relay >/dev/null 2>&1
 check "L3 fence, missing file, link, .. untouched; :N -> #LN (#159)" 'grep -qF "\`\`\`text|wiki/lessons.md|\`\`\`|wiki/nope.md [x](wiki/lessons.md) [tools/board:12](https://github.com/O/P/blob/main/tools/board#L12) x/../../etc/passwd" "$POSTS"'
+# #1229: an anchor stays in the link; linking twice changes nothing
+out=$(printf 'wiki/lessons.md#top and [x](wiki/lessons.md)\n' | python3 -I "$ROOT/tools/link_paths.py")
+check "L7 path#anchor linked whole (#1229)" '[ "$out" = "[wiki/lessons.md#top](https://github.com/O/P/blob/main/wiki/lessons.md#top) and [x](wiki/lessons.md)" ]'
+check "L8 linkify twice = once (#1229)" '[ "$(printf "%s\n" "$out" | python3 -I "$ROOT/tools/link_paths.py")" = "$out" ]'
 export LINK_REPO=''; : > "$POSTS"
 out=$($S say '#9' 'see wiki/lessons.md' 2>&1); $S relay >/dev/null 2>&1
 check "L4 LINK_REPO empty: no links (#159)" 'grep -qF "[L4 claude] see wiki/lessons.md" "$POSTS"'
