@@ -106,8 +106,9 @@ SELF_MERGE_CMD, ROUTE_PRS_CMD, SECRETARY, BOARD, ACCEPT_CMD, RERUN_FLAKES_CMD
 STATE_DIR (~/.local/state/claude-setup), REVIEW_DIR,
 SWEEP_BUDGET (seconds, default 280: the wake step kills at 300),
 SWEEP_MAX_PRS (PRs per run, default 0 = no cap).
-Order (#1430): PRs with an OK file for their head first, then the rest
-from after the saved cursor (merge-sweep.json "cursor"), wrapping. On
+Order (#1468): two groups, PRs with an OK file for their head and the
+rest, each rotating from after its own saved cursor (merge-sweep.json
+"cursor_ok", "cursor"), interleaved 1 rest : 2 OK. On
 budget, stop cleanly: "sweep: reached K of N PRs, cursor PR X", exit 0.
 """
 import glob
@@ -969,20 +970,30 @@ class Sweep:
                 self.alert_protected(who, n, head, reason(out))
 
     def order(self, prs):
-        """#1430: [(pr, rotating)]. PRs with an OK file for their head
-        come first; the rest by number, starting after the saved cursor
-        and wrapping, so a killed or capped run does not starve newer PRs."""
-        d, first, rest = review_dir(), [], []
+        """#1468: [(pr, cursor key)]. Two groups, PRs with an OK file
+        for their head and the rest, each by number from after its own
+        saved cursor ("cursor_ok", "cursor"), wrapping. The groups are
+        interleaved, one rest PR then two OK PRs, so a capped or killed
+        run still visits the rest group (refused alert, CI-fail comment)
+        every tick; leftovers of the longer group follow."""
+        d, oks, rest = review_dir(), [], []
         for pr in sorted(prs, key=lambda x: x.get("number", 0)):
             head = pr.get("headRefOid") or ""
             ok = head and os.path.exists(
                 os.path.join(d, f"pr-{pr.get('number')}-{head[:12]}.ok"))
-            (first if ok else rest).append(pr)
-        cur = self.seen.get("cursor", 0)
-        cur = cur if isinstance(cur, int) else 0
-        rest = ([p for p in rest if p.get("number", 0) > cur]
-                + [p for p in rest if p.get("number", 0) <= cur])
-        return [(p, False) for p in first] + [(p, True) for p in rest]
+            (oks if ok else rest).append(pr)
+
+        def rot(group, key):
+            cur = self.seen.get(key, 0)
+            cur = cur if isinstance(cur, int) else 0
+            return ([(p, key) for p in group if p.get("number", 0) > cur]
+                    + [(p, key) for p in group if p.get("number", 0) <= cur])
+        oks, rest = rot(oks, "cursor_ok"), rot(rest, "cursor")
+        out = []
+        while oks or rest:
+            out += rest[:1] + oks[:2]
+            rest, oks = rest[1:], oks[2:]
+        return out
 
     def run(self):
         f = "number,title,headRefName,headRefOid,isDraft,mergeable,mergeStateStatus,statusCheckRollup"
@@ -1000,22 +1011,21 @@ class Sweep:
         budget = float(env("SWEEP_BUDGET", "280"))  # wake kills at 300 s
         cap = int(env("SWEEP_MAX_PRS", "0") or 0)  # 0 = no cap (tests)
         start, done = time.monotonic(), 0
-        for pr, rotating in order:
+        for pr, ckey in order:
             if time.monotonic() - start >= budget or (cap and done >= cap):
                 break
             self.one(pr)
             done += 1
-            if rotating:
-                self.seen["cursor"] = int(pr.get("number", 0))
-                self.save()  # a kill mid-run must not lose the cursor
+            self.seen[ckey] = int(pr.get("number", 0))
+            self.save()  # a kill mid-run must not lose the cursor
         if done < len(order):
-            log(f"sweep: reached {done} of {len(order)} PRs, cursor PR {self.seen.get('cursor', 0)}")
+            log(f"sweep: reached {done} of {len(order)} PRs, cursor PR {self.seen.get('cursor', 0)}, OK cursor PR {self.seen.get('cursor_ok', 0)}")
         open_now = {str(p.get("number")) for p in prs}
         if not self.dry:
             self.alert_blockers({p.get("number") for p in prs})
             self.rerun_flakes(budget - (time.monotonic() - start))
         self.seen = {k: v for k, v in self.seen.items()
-                     if k in open_now or k in ("blockers", "blockers_at", "refresh", "flakes_at", "cursor")
+                     if k in open_now or k in ("blockers", "blockers_at", "refresh", "flakes_at", "cursor", "cursor_ok")
                      or (k.startswith("noroute:") and k[8:] in open_now)
                      or (k.startswith("hm:") and k[3:] in open_now)
                      or (k.startswith("ok:") and k[3:] in open_now)
