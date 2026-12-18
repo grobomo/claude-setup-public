@@ -11,6 +11,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: scan-private-data-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   # Scanner self-tests. The scan itself runs in the reusable
   # workflow below (#205); the old inline scan steps were removed

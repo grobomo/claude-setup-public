@@ -13,6 +13,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: quickstart-ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   quickstart:
     runs-on: ubuntu-latest
