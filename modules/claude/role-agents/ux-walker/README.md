@@ -164,8 +164,12 @@ four views is one card.
 - A missing element (`need(page, SEL)` times out) is a finding
   `ux:FLOW:missing:SEL` and ends that flow; its page is saved as
   `...-missing.png`. A step that fails is retried once first.
-- Flows now: `list` (open, scroll) and `card` (tap the first card, back).
-  A new flow is one entry in `FLOWS`; phases 5 and 6 add the rest.
+- Flows now: `list`, `card`, `ask` (type a reply, send, see it),
+  `approve-bar`, `gsu-deck` (swipe up, approve button, close),
+  `verify-ok` and `verify-problem` (#1264, phase 5). The decks read
+  api/gsu-* and api/issue, which the flow mocks like take-screenshots.py
+  does, so nothing is posted. A new flow is one entry in `FLOWS`; phase 6
+  adds the rest.
 - Run: `tools/check-comms-app-browser --run
   modules/claude/role-agents/ux-walker/flows.py DIR` (sample-data app,
   offline container). Exit 0 walked, 2 error, 3 skipped: MemAvailable
