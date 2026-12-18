@@ -46,9 +46,9 @@ with tempfile.TemporaryDirectory() as st:
 
 with tempfile.TemporaryDirectory() as st:
     n = "2026-07-15-120000.json"
-    journal(st, "w", n, {"status": "ok", "cards_filed": 3})
+    journal(st, "w", n, {"status": "ok"})
     journal(st, "x", n, {"status": "ok"})
-    journal(st, "y", n, {"status": "ok", "cards_filed": "many"})
+    journal(st, "y", n, {"status": "ok"})
     jul = 1784116800.0  # 2026-07-15 12:00 UTC = 07:00 CDT
     dec = 1797336000.0  # 2026-12-15 12:00 UTC = 06:00 CST
     for k in "wxy":
@@ -59,9 +59,44 @@ with tempfile.TemporaryDirectory() as st:
     check("July next 07:10", v["w"]["next"] == "07:10")
     check("July line says CDT", "07:00 next 07:10 CDT" in av.render_text([v["w"]]))
     check("Dec is CST", av._zone(dec) == "CST" and av._cst(dec) == "06:00")
-    check("cards_filed shown", v["w"]["cards_filed"] == "3" and "filed 3" in av.render_text([v["w"]]))
-    check("cards_filed absent -> n/a", v["x"]["cards_filed"] == "n/a")
-    check("cards_filed junk -> n/a", v["y"]["cards_filed"] == "n/a")
+
+def put(st, rel, text, t=None):
+    p = os.path.join(st, rel)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "w") as f:
+        f.write(text)
+    if t is not None:
+        os.utime(p, (t, t))
+
+
+with tempfile.TemporaryDirectory() as st:
+    now = 1797336000.0  # 2026-12-15 06:00 CST
+    # #1236 item 1: a real DATE.json journal is read, and the newest by
+    # time wins over an older DATE-HHMMSS.json of the same day.
+    put(st, "r/journal/2026-12-15.json", json.dumps({"status": "ok", "last_action": "date form"}), now)
+    put(st, "r/journal/2026-12-15-010000.json", json.dumps({"status": "ok", "last_action": "old"}), now - 60)
+    # item 2: inbox counts untriaged lines; filed counts today's rows only
+    put(st, "r/inbox.jsonl", '{"run_id":1}\n{"run_id":2,"triaged":"x"}\nbad\n{"run_id":3}\n')
+    put(st, "r/proposals.jsonl", '{"t":"2026-12-15T11:00:00Z"}\n{"t":"2026-12-15T05:00:00Z"}\n'
+        '{"t":"2026-12-14T11:00:00Z"}\n{"t":"junk"}\n')
+    # item 3: log (JSON lines) and stamp sources
+    put(st, "al/agent.log", '{"event":"held"}\n{"event":"l4","key":"k"}\n', now)
+    put(st, "rv/run.lock", "", now)
+    L = [{"name": "r", "dir": "r", "every": 600, "inbox": "r/inbox.jsonl", "filed": "r/proposals.jsonl"},
+         {"name": "al", "log": "al/agent.log", "every": 300, "inbox": "none.jsonl"},
+         {"name": "rv", "stamp": "rv/run.lock", "every": 600},
+         {"name": "gone", "log": "nope.log", "every": 300}]
+    v = {x["name"]: x for x in av.agents_view(st, now, L)}
+    check("DATE.json journal read", v["r"]["state"] == "ok" and v["r"]["last_action"] == "date form")
+    check("inbox counts untriaged", v["r"]["inbox"] == "2")
+    check("filed counts today (Chicago) only", v["r"]["cards_filed"] == "1")
+    check("filed shown", "inbox 2 filed 1" in av.render_text([v["r"]]))
+    check("missing inbox -> n/a", v["al"]["inbox"] == "n/a" and v["al"]["cards_filed"] == "n/a")
+    check("log source: newest line", v["al"]["state"] == "ok" and v["al"]["last_action"] == "l4")
+    check("stamp source: last run", v["rv"]["state"] == "ok" and v["rv"]["last"] == "06:00")
+    check("missing log -> no data", v["gone"]["state"] == "no data")
+    check("real AGENTS all have inbox and a source",
+          all(a.get("inbox") and (a.get("dir") or a.get("log") or a.get("stamp")) for a in av.AGENTS))
 
 if __name__ == "__main__":
     print(f"failed {fails}")
