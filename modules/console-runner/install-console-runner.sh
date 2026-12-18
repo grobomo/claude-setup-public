@@ -79,6 +79,11 @@ if [ -z "$ROOT" ]; then
   if id -nG "$USERN" | tr ' ' '\n' | grep -qx wheel; then
     die "$USERN is in wheel"
   fi
+  # sudoers can grant rights without wheel; ask sudo itself (root may list others)
+  if command -v sudo >/dev/null 2>&1 &&
+     ! sudo -l -U "$USERN" 2>&1 | grep -qi 'not allowed to run sudo'; then
+    die "$USERN has sudo rights (sudo -l -U $USERN)"
+  fi
   OWNER=$USERN
 else
   OWNER=$(id -un)
