@@ -237,6 +237,14 @@ check "LI2 lint: same 'part of #N' steps are no pair (#1002)" '[[ "$out" != *"X1
 check "LI3 lint: differing N/M counters are no pair (#1002)" '[[ "$out" != *"Zq1002"* ]]'
 check "LI4 lint: UX check pairs are no pair (#1002)" '[[ "$out" != *"aa1002"* ]]'
 check "LI5 lint: identical titles are still a pair (#1002)" '[[ "$out" == *"may be duplicates"*"failing 1002"*"failing 1002"* ]]'
+# #1231: titles differing only in PR/card numbers are not duplicates
+$B add Queued "Review follow-up: PR 905 (part of #844)" >/dev/null; $B add Queued "Review follow-up: PR 910 (part of #1149)" >/dev/null
+$B add Queued "Rework follow-up: PR 777 done" >/dev/null; $B add Queued "Rework follow-up: PR 777 done!" >/dev/null
+$B add Queued "Tidy the wiki index pages qz" >/dev/null; $B add Queued "Tidy the wiki index pages qz." >/dev/null
+out=$(LINT_DAYS=100000 $B lint 2>&1)
+check "LI6 lint: differing PR/card numbers are no pair (#1231)" '[[ "$out" != *"PR 905"* ]]'
+check "LI7 lint: same PR number is still a pair (#1231)" '[[ "$out" == *"may be duplicates"*"PR 777"* ]]'
+check "LI8 lint: plain near-identical titles are still a pair (#1231)" '[[ "$out" == *"may be duplicates"*"Tidy the wiki index pages qz"* ]]'
 out=$(REFLECT_ENV=$T/refl.env $B qa-backfill 2>&1)
 check "LG2 backfill: no QA row for log issues (#786)" '! grep -q "^$lg	" "$BOARD_QA" && ! grep -q "^$lg2	" "$BOARD_QA" && grep -q "^$ok	" "$BOARD_QA"'
 printf '%s\t%s\tbackfill\n' "$lg" $(( $(date +%s) - 60 )) >> "$BOARD_QA"
