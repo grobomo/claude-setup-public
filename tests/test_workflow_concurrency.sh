@@ -1,5 +1,5 @@
 #!/bin/bash
-# #1382: the 4 workflows that lacked a
+# #1382: workflows that lacked a
 # concurrency group cancel superseded runs
 # (CI flood). Runs on main are never
 # cancelled where the workflow runs on push.
@@ -25,9 +25,13 @@ PY
 }
 D=.github/workflows
 chk $D/quickstart-ci.yml true
-for w in check-wiki take-screenshots \
-  scan-private-data; do
-  chk $D/$w.yml "$NM"
+chk $D/take-screenshots.yml "$NM"
+# check-wiki, scan-private-data: own
+# rule from #1329 (ADR 0121); only
+# require that a group exists.
+for w in check-wiki scan-private-data; do
+  grep -q '^concurrency:' $D/$w.yml \
+    && ok || bad "$D/$w.yml"
 done
 echo "passed $pass failed $fail"
 [ "$fail" = 0 ]
