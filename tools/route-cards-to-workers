@@ -233,6 +233,8 @@ Env (tests and config):
                   CHECK_MIN_MB + 400 MB RAM (local: MemTotal; remote:
                   mem_mb in worker-ctl status). Unknown = too small.
   ROUTE_REMOTE    "1" = read the roster and drive remote workers
+  DEPLOY_WORKER   #1210: a card labelled `deploy` goes only to this
+                  worker, and it takes those first (unset: no rule)
   ROUTE_ROSTER    roster file (~/.config/claude-setup/workers)
   ROUTE_SSH       ssh command prefix (BatchMode, ConnectTimeout=10,
                   ServerAliveInterval=15, StrictHostKeyChecking=yes);
@@ -2717,8 +2719,8 @@ class Router:
     def may(self, w, x, p0):
         """#382: may worker w start card x (during P0 only P0 cards; #555:
         no release)? #408: a hinted card only goes to a worker with an exam pass."""
-        return ((not p0 or p0_card(x, p0)) and self.fits(w, x) and not self.file_overlap(x)
-                and not self.too_small(w, x))
+        return ((not p0 or p0_card(x, p0)) and not worker_card.not_for(x.get("labels", []), w)
+                and self.fits(w, x) and not self.file_overlap(x) and not self.too_small(w, x))
 
     def host_mb(self, w):
         """#993: total RAM in MB of w's host, or None if unknown (a remote
@@ -2978,7 +2980,8 @@ class Router:
                     print(f"{w}: {'STOP-ALL set' if all_ else 'stopped'}, not starting")
                     v["state"] = "stop-all" if all_ else "stopped"
                     return
-                x = next(x for x in pool if self.may(w, x, p0))
+                x = next(x for x in worker_card.deploy_first(pool, w, lambda c: c.get("labels", []))
+                         if self.may(w, x, p0))  # #1210: deploy cards first for DEPLOY_WORKER
                 pool.remove(x)
                 if self.start(w, x, now):
                     self.now_cards.append(x["number"])  # #877: now in progress

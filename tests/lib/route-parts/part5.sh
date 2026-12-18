@@ -234,3 +234,17 @@ printf 'MemTotal: 978000 kB\nMemAvailable: 900000 kB\n' >"$T/meminfo"; r
 chk "BR2 local 955 MB: browser card held, the other one starts" '[[ $OUT == *"#5 held for claude2: host too small for the browser check (955 MB < 1200)"* ]] && [[ $LOG == *"start claude2 6"* ]] && [[ $LOG != *"start claude2 5"* ]]'
 host 1000000 0.50; rm -f "$T"/browser-*
 
+
+# #1210: DEPLOY_WORKER gets `deploy` cards, first; others never do
+D='"deploy"'
+reset; cards "$(card 5 Queued 1 "$D")" "$(card 6 Queued 2 "$W")"
+DEPLOY_WORKER=claude3 r
+chk "DW1 deploy card skips claude2, it takes #6" '[[ $LOG == *"start claude2 6"* && $LOG != *"start claude2 5"* ]]'
+reset; cards "$(card 5 Queued 1 "$W")" "$(card 6 Queued 2 "$D")"
+DEPLOY_WORKER=claude2 ROUTE_WORKERS="claude2 claude3" r
+chk "DW2 deploy worker takes #6 first" '[[ $LOG == *"start claude2 6"* && $LOG == *"start claude3 5"* ]]'
+reset; cards "$(card 5 Queued 1 "$W")"
+DEPLOY_WORKER=claude2 r
+chk "DW3 no deploy card: normal card" '[[ $LOG == *"start claude2 5"* ]]'
+reset; cards "$(card 5 Queued 1 "$D")"; r
+chk "DW4 unset: old behaviour" '[[ $LOG == *"start claude2 5"* ]]'

@@ -20,6 +20,7 @@ needs_browser(issue, extra="") -> True if the card needs the
   run the check before push). The router keeps these cards off
   hosts with too little RAM for the check.
 """
+import os
 import re
 
 MANAGER = "manager"
@@ -35,6 +36,34 @@ def held_back(names):
     if BLOCKED in names:
         return BLOCKED
     return ""
+
+
+DEPLOY = "deploy"
+
+
+def deploy_worker():
+    """#1210: the worker named in router config DEPLOY_WORKER, or ""
+    (unset = no special routing, the old behaviour)."""
+    return (os.environ.get("DEPLOY_WORKER") or "").strip()
+
+
+def not_for(names, worker):
+    """#1210 (plan deploy-agent A1): why `worker` may not take a card
+    with label names `names` ("" = it may). A `deploy` card goes only
+    to DEPLOY_WORKER. Shared by the router offer and route-start."""
+    dw = deploy_worker()
+    if dw and DEPLOY in names and worker != dw:
+        return f"deploy card, only for {dw}"
+    return ""
+
+
+def deploy_first(cards, worker, names_of):
+    """#1210: DEPLOY_WORKER sees `deploy` cards first (stable: the
+    queue order is kept inside each group); other workers: unchanged."""
+    dw = deploy_worker()
+    if not dw or worker != dw:
+        return list(cards)
+    return sorted(cards, key=lambda x: DEPLOY not in names_of(x))
 
 
 # whole words, any case. "rooted" or "tokenize" do not match.

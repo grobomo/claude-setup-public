@@ -778,6 +778,9 @@ def main(a):
     held = worker_card.held_back([x.get("name") for x in issue.get("labels", [])])
     if held:  # #870: the router's rule (no worker-ok needed since #830)
         die(f"#{n} has a {held} label")
+    why = worker_card.not_for([x.get("name") for x in issue.get("labels", [])], worker)
+    if why:  # #1210: same rule as the router offer
+        die(f"#{n} not for {worker}: {why}")
     owner = os.environ.get("ROUTE_OWNER") or gh("api", "user", "--jq", ".login").strip()
     plan = plan_of(issue.get("comments", []), owner)  # help, not a gate (0050)
     why = worker_card.refusal(issue, owner)
