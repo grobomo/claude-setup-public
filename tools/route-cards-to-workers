@@ -1484,6 +1484,8 @@ class Router:
         """#662: at most once an hour ask tools/propose-add-worker whether
         the account pool is what holds work back (it alerts at most once
         per 7 days and never creates a user). Never stops the router."""
+        if env("ROUTE_PROPOSE_ADD_WORKER") == "off":  # #1355: tests skip the spawn
+            return
         if now - getattr(self, "proposed_at", 0) < 3600:
             return
         self.proposed_at = now
