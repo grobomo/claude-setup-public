@@ -109,6 +109,17 @@ t "M7 no attribution.pr -> check fails" '! "$S" --check claude3 >/dev/null 2>&1'
 "$S" claude3 >/dev/null 2>&1
 t "re-run restores attribution.pr" '"$S" --check claude3 >/dev/null 2>&1'
 # #888: --list-sources prints the repo files it copies, no board.env needed
-t "list-sources: the 5 repo files" '[ "$(BOARD_ENV=/nonexistent "$S" --list-sources | wc -l)" = 5 ] && BOARD_ENV=/nonexistent "$S" --list-sources | grep -qx modules/claude/subagent-models/worker-rules.md && BOARD_ENV=/nonexistent "$S" --list-sources | grep -qx modules/claude/continuous-work/record-claude-status.py'
+t "list-sources: the 9 repo files" '[ "$(BOARD_ENV=/nonexistent "$S" --list-sources | wc -l)" = 9 ] && BOARD_ENV=/nonexistent "$S" --list-sources | grep -qx modules/claude/subagent-models/worker-rules.md && BOARD_ENV=/nonexistent "$S" --list-sources | grep -qx modules/claude/continuous-work/record-claude-status.py'
+# #1273: the installer is its own sync trigger, and every $R/ path it
+# references is listed (board, as-worker, gh-shim run as me: exempt)
+LS=$(BOARD_ENV=/nonexistent "$S" --list-sources)
+t "list-sources has the installer itself" 'echo "$LS" | grep -qx tools/setup-worker-account'
+miss=
+for p in $(grep -o '[$]R/[A-Za-z0-9_./-]*' "$S" | sed 's|^[$]R/||' | sort -u); do
+  case $p in tools/board|tools/as-worker|tools/gh-shim|tools/gh-shim/) continue ;; esac
+  [ -f "$p" ] || [ -f "$(dirname "$S")/../$p" ] || continue
+  echo "$LS" | grep -qx "$p" || miss="$miss $p"
+done
+t "every \$R/ path in the script is listed:$miss" '[ -z "$miss" ]'
 echo "setup_worker_account: $pass passed, $failn failed"
 [ $failn = 0 ]
