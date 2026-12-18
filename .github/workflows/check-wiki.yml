@@ -27,3 +27,5 @@ jobs:
       - run: bash tools/check-wiki-numbers        # #674: red on a duplicate number
       - run: bash tests/test_check_plan_phases.sh  # #1075
       - run: bash tools/check-plan-phases --strict # #1075
+      - run: bash tests/test_build_wiki_topics.sh  # #1255
+      - run: python3 -I tools/build-wiki-topics.py --check  # #1255
