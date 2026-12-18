@@ -114,6 +114,10 @@ reset; item 5 aaaaaaa1; live; echo 'not json' >"$T/bad"; export FAKE_OUT=$T/bad;
 t "bad output twice: no-brief item" '[ "$(wc -l <"$T/log.ccnt")" = 2 ] && grep -q "PR 5 brief: none" "$T/log.sec"'
 reset; item 5 aaaaaaa1; live; echo 'not json' >"$T/bad"; export FAKE_OUT2=$T/good2; export FAKE_OUT=$T/bad; good "second try" ok; cp "$T/out1" "$T/good2"; export FAKE_OUT=$T/bad; go
 t "bad then good: one retry, one real brief" 'grep -q "second try" "$T/log.sec"'
+reset; item 5 aaaaaaa1; live; python3 -I -c 'import json;print(json.dumps({"structured_output":{"summary":"s","risks":[{"file":"a.txt","line":1,"why":"w"*250}],"tests":"t","verdict":"ok","fixes":[]}}))' >"$T/long"; export FAKE_OUT=$T/long; go
+t "why 250 chars: refused, field and length named in log and item" 'grep -q "brief refused (risk why too long: why is 250 characters, at most 200)" <<<"$out" && grep -q "PR 5 brief: none" "$T/log.sec"'
+t "schema sent to claude has maxLength 200 on why" 'grep -q "\"why\": {\"type\": \"string\", \"maxLength\": 200}" "$T/log.claude"'
+t "system prompt tells the model: why at most 200 characters" 'grep -q "at most 200 characters" "$T/log.claude"'
 for bad in "mail me at a@b.c" "see https://evil.example/x" "token = abc" "path /home/u/x"; do
   reset; item 5 aaaaaaa1; live; good "$bad" ok; go
   t "refused: $bad" 'grep -q "PR 5 brief: none" "$T/log.sec" && ! grep -q "evil.example" "$T/log.sec"'
