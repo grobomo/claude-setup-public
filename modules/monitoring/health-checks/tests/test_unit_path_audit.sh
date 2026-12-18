@@ -30,7 +30,7 @@ OK="backup/config-snapshot/save-personal-configs
 social-secretary/social-secretary-today
 system/maintenance/clean-own-tmp
 claude/install/claude-code-verify claude/usage/claude-usage-report
-comms-app/comms-app comms-app/render-private-wiki
+comms-app/comms-app comms-app/comms-app-dev comms-app/render-private-wiki
 monitoring/heartbeat/check-manager-session
 monitoring/disk-monitor/clean-claude-scratch
 monitoring/disk-monitor/prune-podman-images
