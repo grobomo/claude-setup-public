@@ -31,7 +31,7 @@ Community opinion (Reddit, not official docs):
 - AWS: static 90-day certs are "barely better than keys"; prefer short-lived certs with automated re-issue. Gotcha: trust anchor expiry breaks policy conditions. Roles Anywhere pays off mainly with an existing PKI; Vault as the CA is common. https://reddit.com/r/aws/comments/1juk4km/iam_roles_anywhere_certificate_rotation/ https://reddit.com/r/aws/comments/vsxvu7/aws_identity_and_access_management_introduces_iam/
 - Azure: prefer managed identities, then federated credentials; certs over secrets; rotation is hard because consumers switch late. https://reddit.com/r/AZURE/comments/1qvp9cy/automating_app_registration_secret_rotation/ https://reddit.com/r/AZURE/comments/1bh0kb5/trying_to_understand_why_azure_app_access_is_more/
 - GCP: no relevant thread on X.509 federation.
-- Decision on cert length: ADR 0115 keeps the offline CA and 90-day leafs (the leaf key is unreadable by Claude); an online intermediate CA is looked at again after phase 3.
+- Decision on cert length: ADR 0116 keeps the offline CA and 90-day leafs (the leaf key is unreadable by Claude); an online intermediate CA is looked at again after phase 3.
 
 ## Design
 
