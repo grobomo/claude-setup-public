@@ -65,6 +65,10 @@ SW=$T/tools/route-merge-green-prs
 printf '#!/bin/sh\necho "$*" >>"%s/rp.log"\n[ -n "$RP_JSON" ] && printf "%%s\\n" "$RP_JSON"\nexit "${RP_RC:-0}"\n' "$T" >"$T/bin/route-prs"
 chmod +x "$T/bin/route-prs"
 export ROUTE_PRS_CMD=$T/bin/route-prs
+# #1441: fake rerun-network-flakes; counts calls in flk.log, prints
+# its lines only when flk.say exists (a quiet pass logs nothing)
+printf '#!/bin/sh\necho x >>"%s/flk.log"\n[ -e "%s/flk.say" ] || exit 0\necho "rerun: run 9 b ci (build)"\necho "real: run 8 b ci: unit: boom"\n' "$T" "$T" >"$T/bin/flk"
+chmod +x "$T/bin/flk"; export RERUN_FLAKES_CMD=$T/bin/flk
 export RP_JSON='[{"number":12,"changes":false}]'
 
 # pr LIST_EXTRA: one open PR 12 on claude3/324-x, head $HD
@@ -84,7 +88,7 @@ reset() {
   echo '{"comments":[],"reviews":[]}' >"$T/comments.json"
 }
 # no per-PR key in the state (blockers_at is the throttle stamp, #690)
-nopr() { python3 -I -c 'import json,sys;d=json.load(open(sys.argv[1]));d.pop("blockers_at",0);sys.exit(1 if d else 0)' "$T/st/merge-sweep.json"; }
+nopr() { python3 -I -c 'import json,sys;d=json.load(open(sys.argv[1]));d.pop("blockers_at",0);d.pop("flakes_at",0);d.pop("cursor",0);sys.exit(1 if d else 0)' "$T/st/merge-sweep.json"; }
 go() { out=$("$SW" "$@" 2>&1); rc=$?; }
 merged() { grep -q '^pr merge' "$T/gh.log" 2>/dev/null; }
 says() { [ "$( { wc -l <"$T/say.log"; } 2>/dev/null || echo 0)" -eq "$1" ]; }
@@ -341,6 +345,13 @@ t "#805 protected + .ok: one alert" '[ "$(al)" = 1 ] && grep -q "run tools/hand-
 go; t "#805 same head: no 2nd alert" '[ "$(al)" = 1 ]'
 HD=$H2; pr; review no-blocking-findings; mok12; go
 t "#805 new head: alerts again" '[ "$(al)" = 2 ]'
+# #1367: .ok for an OLDER head, head moved (manager pushed): still alert
+reset; rm -f "$T/rv/"*; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"
+echo "manager-ok #12 old" >"$T/rv/pr-12-aaaaaaaaaaaa.ok"; chmod 600 "$T/rv/pr-12-aaaaaaaaaaaa.ok"; go
+t "#1367 .ok only for an old head: one alert, says head moved" '[ "$(al)" = 1 ] && grep -q "head moved after your OK" "$T/say.log"'
+reset; rm -f "$T/rv/"*; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"
+echo "manager-ok #99 old" >"$T/rv/pr-99-aaaaaaaaaaaa.ok"; go
+t "#1367 .ok of another PR: no alert" '[ "$(al)" = 0 ]'
 reset; rm -f "$T/rv/"*; mok12; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"; go --dry-run
 t "#805 dry run: no alert" '[ "$(al)" = 0 ]'
 
@@ -359,6 +370,13 @@ t "#1334 protected, no OK review: hand-merge not called" '[ ! -e "$T/hm.log" ] &
 echo 1 >"$T/rev.count"
 reset; rm -f "$T/rv/"* "$T/hm.log"; mok12; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"; HM_RC=1 go; HM_RC=1 go
 t "#1334 same head twice: hand-merge called once" '[ "$(wc -l <"$T/hm.log")" = 1 ]'
+# #1444: protected + Manager: OK + behind main -> refresh, no hand step yet
+reset; rm -f "$T/rv/"* "$T/hm.log"; mok12; echo 3 >"$T/behind"; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"; go
+t "#1444 approved protected behind: update-branch" 'grep -qx "pr update-branch 12 -R o/p" "$T/gh.log" && ! merged && [ ! -e "$T/hm.log" ]'
+t "#1444 approved protected behind: holds the slot" 'grep -q "\"pr\": \"12\", \"head_before\": \"$H\"" "$T/st/merge-sweep.json" && grep -q "branch updated" <<<"$out"'
+echo 0 >"$T/rev.count"
+reset; rm -f "$T/rv/"* "$T/hm.log"; echo 3 >"$T/behind"; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"; go
+t "#1444 unapproved protected behind: no update-branch" '! grep -q update-branch "$T/gh.log" && ! merged && grep -q "protected path" <<<"$out"'
 unset HAND_MERGE_CMD; rm -f "$T/rev.count"
 
 # #732: manager branch PRs merge only with a valid .ok for the head
@@ -546,6 +564,21 @@ t "#1363 lock held: no merge" '[ $rc = 0 ] && ! merged'
 t "#1363 lock held: logs busy" 'grep -q "merge-sweep: PR 12: merge lock busy, next tick" <<<"$out"'
 reset; echo 3 >"$T/behind"; hold 3; go; wait
 t "#1363 lock held, behind main: no update-branch" '! grep -q update-branch "$T/gh.log"'
+# #1441: flakes run once per pass, then not again within 10 min
+reset; rm -f "$T/flk.log"; touch "$T/flk.say"; go
+t "#1441 flakes: ran once, rerun line logged" '[ "$(wc -l <"$T/flk.log")" = 1 ] && grep -q "flakes: rerun: run 9" <<<"$out" && ! grep -q "real: run 8" <<<"$out"'
+go
+t "#1441 flakes: not again within 10 min" '[ "$(wc -l <"$T/flk.log")" = 1 ]'
+python3 -I -c 'import json,sys;p=sys.argv[1];d=json.load(open(p));d["flakes_at"]-=601;json.dump(d,open(p,"w"))' "$T/st/merge-sweep.json"
+go
+t "#1441 flakes: again after 10 min" '[ "$(wc -l <"$T/flk.log")" = 2 ]'
+rm -f "$T/flk.log"; go --dry-run
+t "#1441 flakes: not in --dry-run" '[ ! -e "$T/flk.log" ]'
+# flakes must fit in the sweep budget left (wake kills at 300 s)
+reset; rm -f "$T/flk.log"; SWEEP_BUDGET=20 go
+t "#1441 flakes: skip when sweep budget used up" '[ ! -e "$T/flk.log" ] && grep -q "flakes: skip, sweep budget used up" <<<"$out"'
+rm -f "$T/flk.say"
+
 reset; go
 t "#1363 lock free: merged" 'merged && ! grep -q "lock busy" <<<"$out"'
 

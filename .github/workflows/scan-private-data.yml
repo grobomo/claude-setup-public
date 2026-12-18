@@ -11,9 +11,11 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# #1329: cancel a stale scan of the same
+# ref; the newer push scans the full tree.
 concurrency:
-  group: scan-private-data-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   # Scanner self-tests. The scan itself runs in the reusable
   # workflow below (#205); the old inline scan steps were removed
