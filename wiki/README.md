@@ -162,6 +162,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0118 Cloud credential tools: sources, pins, token facts (#1261)](decisions/0118-cloud-cli-sources.md)
 - [0119 Carry a Manager OK by patch-id (#1334)](decisions/0119-carry-ok-by-patch-id.md)
 - [0121 CI runs once per change; stale runs cancel (#1329)](decisions/0121-ci-no-duplicate-push-runs.md)
+- [0124 Six function groups, one group per file (#1421)](decisions/0124-function-groups-one-group-per-file.md) -- proposed
 - [Decision records: template and Topics line](decisions/README.md)
 - [0020 sudo window: sudo itself enforces the end time](decisions/0020-sudo-window-notafter-expiry.md) (old name; now "gsu run", see 0030)
 - [0021 gitleaks in CI for secret patterns (proposed)](decisions/0021-gitleaks-in-ci.md)
@@ -405,6 +406,7 @@ Plans
 - [Alarms get resolved (#1172)](plans/alarm-resolution.md) -- step 0 done (0107), step 3 done (runbook), steps 1-2 planned
 - [P0 all-hands mode (#381)](plans/p0-all-hands.md) -- steps 1-5 built; supersedes Focus (#282)
 - [New-customer deploy (#1201)](plans/new-customer-deploy.md) -- reviewed; track 1 customer docs + terms, track 2 assisted console with audit
+- [Organize by function (#1421)](plans/organize-by-function.md) -- six groups, manifest, map page, move plan; table in [organize-by-function-manifest.md](plans/organize-by-function-manifest.md)
 - [Live issue desk (#1320)](plans/live-issue-desk.md) -- planned; a Claude answers at once while the user has the issue open
 - [Live desk prompt and quick fixes (#1330)](plans/live-issue-desk.md) -- tools/live-desk-prompt.md and tools/desk-quickfix; phase 5 built
 
