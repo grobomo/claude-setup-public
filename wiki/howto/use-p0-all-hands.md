@@ -29,14 +29,9 @@ Tap "P0: #N", then confirm **End P0**. The card gets Priority P1, and `STATE/P0`
 
 - STOP-ALL wins over P0. P0 never starts a run when limits are high.
 - A missing `STATE/P0` means exactly the old behaviour. A file that is not JSON with a `card` number is ignored with a warning.
-- Only the user or the manager sets P0, never a worker or an automation (#1143). Whoever sets it adds `gsu-failure`, `ci-red-main` or `security-alert` when running workers must stop.
+- Only the user or the manager sets P0, never a worker or an automation (#1143). Every P0 stops all running workers, whatever its labels ([0110](../decisions/0110-every-p0-stops-all-workers.md)); a P0 with no `worker-ok` plan is still pending and stops nobody (#467).
 
 ## Known gaps
 
-- #456: the P0 labels are missing (open).
 - No tool sets a Priority that already has a value, so a manager "Done" cannot set P1; the app's End P0 does.
 - Remote workers are stopped but their WIP is not saved.
-
-## Only the fixed interrupt list stops workers (#1123)
-
-A P0 stops running workers only when the P0 card has one of the labels `gsu-failure`, `ci-red-main` or `security-alert` (#245 phase 6, failure point 2). Any other P0 is still handed out first, but running workers finish their card; nothing is stopped or moved. The router prints "not on the interrupt list". To interrupt, add one of the three labels to the P0 card.

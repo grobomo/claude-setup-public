@@ -748,18 +748,6 @@ def grace_drop(w, card=None):
         pass
 
 
-# #1123 (#245 phase 6, failure point 2): the fixed interrupt list. Only a P0
-# card carrying one of these labels (gsu failure, CI red on main, security
-# alert) stops running workers; any other P0 is routed first but waits.
-INTERRUPT_LABELS = ("gsu-failure", "ci-red-main", "security-alert")
-
-
-def p0_interrupts(cards, p0):
-    """#1123: the P0 card itself has an INTERRUPT_LABELS label."""
-    return any(x["number"] == p0["card"] and set(INTERRUPT_LABELS) & set(x.get("labels", []))
-               for x in cards)
-
-
 def p0_card(x, p0):
     """#382: x is the P0 card or one of its p0-of-N sub-issues."""
     return x["number"] == p0["card"] or f"p0-of-{p0['card']}" in x.get("labels", [])
@@ -2678,10 +2666,6 @@ class Router:
         p0-of-N card (#555: after its grace; no release); then the stale check."""
         by = {x["number"]: x for x in cards}
         releases_warn()
-        if not p0_interrupts(cards, p0):  # #1123: not on the fixed list: no stop
-            print(f"P0 #{p0['card']}: not on the interrupt list; no worker stopped")
-            self.p0_stale(cards, p0, now)
-            return
 
         def pick(card, worker):
             x = by.get(card)
