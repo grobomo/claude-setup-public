@@ -32,7 +32,7 @@
  {
   "card": 571,
   "lesson": "wiki/lessons/571-secretary-defer-vs-done.md",
-  "query": "Hook: no manager work before tools/doing sets a task line\nPart of grobomo/claude-comms#571 (spec: comment 1). New PreToolUse hook require-task-line.py; installer, CI and README wired. Tests: test_require_task_line.sh fail=0; test_work_hooks.sh rc=0 (PreToolUse count 4->5). Live: no task -> rc 2, task set -> rc 0."
+  "query": "Hook: no manager work before tools/doing sets a task line\nPart of BOARD_REPO#571 (spec: comment 1). New PreToolUse hook require-task-line.py; installer, CI and README wired. Tests: test_require_task_line.sh fail=0; test_work_hooks.sh rc=0 (PreToolUse count 4->5). Live: no task -> rc 2, task set -> rc 0."
  },
  {
   "card": 622,
