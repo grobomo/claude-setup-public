@@ -1198,6 +1198,7 @@ import repeat_ids  # noqa: E402  #959: same new-issue id, one issue
 import queue_order  # noqa: E402  #542: saved order of Queued cards
 import gsu_review  # noqa: E402  #563: swipe review of gsu steps
 import chat_threads  # noqa: E402  #794: step questions in the chat, unread badge
+import agents_view  # noqa: E402  #1220: read-only Agents status page
 LOGIN = login_gate.LoginGate(
     os.environ.get("LOGIN_SECRET_FILE", ""), os.path.join(STATE, "login-sessions.json"),
     os.environ.get("TOTP_VERIFY") or os.path.join(
@@ -3714,6 +3715,12 @@ def alerts_page():
     return ALERTS_PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN), rows=rows, note=note)
 
 
+def agents_page():
+    """#1220: read-only; reads journals under STATE, changes nothing."""
+    return AGENTS_PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN),
+                              text=html.escape(agents_view.render_text(agents_view.agents_view(STATE))))
+
+
 PIN = "pinned"  # #145: label; pins follow the user to any device
 NOT_FOR_WORKERS = ("manager", "blocked")  # #875: the router skips these (decision 0087)
 
@@ -5561,6 +5568,13 @@ ALERTS_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <p>Latest login alerts, newest first. Tap one to open it on GitHub.</p>
 <ul id="alerts">{rows}</ul><p id="anote">{note}</p>
 <script src="help.js"></script></body></html>"""
+AGENTS_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{csp}">
+<title>Agents</title><link rel="stylesheet" href="app.css"></head>
+<body data-token="{token}" class="dark stats"><h1>Agents</h1><a href="./">&lt; todos</a>
+<pre id="agents">{text}</pre>
+<script src="help.js"></script></body></html>"""
 ACTIVITY_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
@@ -5840,6 +5854,10 @@ class H(http.server.BaseHTTPRequestHandler):
                 q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 since = (q.get("since") or [""])[0][:30]
                 return self.out(200, json.dumps(alerts_new(since)))
+            if p == "/agents":  # #1220: read-only, one block per agent
+                return self.out(200, agents_page(), "text/html", csp=PAGE_CSP)
+            if p == "/api/agents":  # #1220
+                return self.out(200, json.dumps(agents_view.agents_view(STATE)))
             if p == "/api/alerts":  # #402
                 return self.out(200, json.dumps(alerts()))
             if p == "/activity":  # #177

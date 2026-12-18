@@ -235,3 +235,10 @@ How to read it (on the server): `tail -n 20 $STATE_DIR/client-errors.jsonl | pyt
 ### Never reached the server vs server slow (#959)
 
 A write that times out (90 s, `tfetch`) says "could not reach the server (check your connection)" if no `api/active` ping got through while it waited, else the old "timed out: the server is slow" text. Every failed `tfetch` is kept in localStorage (`fetchfail`, 10 at most) and sent to `api/client-error` as `kind: fetch-fail` (`url`, `start` epoch ms, `ms` waited, `online` = navigator.onLine, `ping` = 1 if a ping got through) when the next ping works; no alert is queued for it. `tools/report-client-timeouts [--hours N]` lists them by hour. New issues send a client-made `cid` with `POST api/new`; `repeat_ids.py` returns the first issue for a repeat id (in memory, 200 ids; a repeat that arrives while the first try runs waits for it), and the page retries once on its own with the same id. Tests: `tests/test_repeat_new_issue.py`, `tests/test_client_errors.py`, the "#959" case in `tests/take-screenshots.py`.
+
+## Agents page (#1220)
+
+`/agents` (and `/api/agents`) show one 38-column block per role agent:
+state (ok / working / stuck / off / no data), last and next run (CST),
+inbox, last action, blockers. Read-only. Add an agent by adding one
+entry to `AGENTS` in `agents_view.py`. Test: `tests/test_agents_view.py`.
