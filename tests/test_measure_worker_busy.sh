@@ -1,0 +1,53 @@
+#!/bin/sh
+# Tests for tools/measure-worker-busy (#1399). Fake roster, fake ssh.
+D=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+M=${MEASURE_TOOL:-$D/tools/measure-worker-busy}
+fail=0
+ok() { echo "ok   $1"; }
+no() { echo "FAIL $1"; fail=1; }
+N=1800000000   # "now"; window 10 h = 36000 s
+B=$((N-36000))
+export MEASURE_NOW=$N ROUTE_ROSTER=$T/roster ROUTE_SSH=$T/fakessh
+export XDG_STATE_HOME=$T/state
+mkdir -p "$T/state/claude-setup"
+iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%S+0000; }
+# local lc: 0-1h run a, 0.5-1.5h run b (overlap) = 1.5 h busy;
+# run c starts 9 h in and never ends = 1 h open at the end
+L=$T/state/claude-setup/as-lc.log
+{
+printf '%s\ta\tstart\tx\n' "$(iso $B)"
+printf '%s\tb\tstart\tx\n' "$(iso $((B+1800)))"
+printf '%s\ta\tend\trc=0\n' "$(iso $((B+3600)))"
+printf '%s\tb\tend\trc=0\n' "$(iso $((B+5400)))"
+printf '%s\tc\tstart\tx\n' "$(iso $((B+32400)))"
+} >"$L"
+printf 'local lc 1\nh1.example r1 1\nh2.example r2 1\n' >"$T/roster"
+cat >"$T/fakessh" <<EOF
+#!/bin/sh
+case "\$*" in
+*h1.example*) echo '{"user":"r1","runs":[[$((B+3600)),7,"start",null],[$((B+7200)),7,"end",0]]}' ;;
+*) exit 255 ;;
+esac
+EOF
+chmod +x "$T/fakessh"
+out=$(python3 -I "$M" --hours 10 2>&1); rc=$?
+echo "$out"
+[ $rc = 0 ] && echo "$out" | grep -q '^lc  *25% gap 450m n=3' \
+  && ok "local: overlap merged, open run counted" || no "local"
+echo "$out" | grep -q '^r1  *10% gap 480m n=1' \
+  && ok "remote worker" || no "remote"
+echo "$out" | grep -q '^h2.example: unreadable$' && ! echo "$out" | grep -q 'r2 .*%' \
+  && ok "unreadable host, not 0%" || no "unreadable"
+[ -z "$(echo "$out" | awk 'length>38')" ] && ok "38 columns" || no "width"
+rm "$L"
+out=$(python3 -I "$M" --hours 10 2>&1)
+echo "$out" | grep -q '^lc: unreadable$' && ok "missing local log" || no "missing log"
+j=$(python3 -I "$M" --hours 10 --json); echo "$j" | python3 -I -c 'import json,sys; d=json.load(sys.stdin); assert len(d)==3 and d[2]["unreadable"]' \
+  && ok "--json" || no "json"
+python3 -I "$M" --hours 0 >/dev/null 2>&1; [ $? = 2 ] && ok "bad hours" || no "bad hours"
+# new host: no code change
+printf 'h1.example r1 1\nh1.example r3 1\n' >"$T/roster"
+out=$(python3 -I "$M" --hours 10 2>&1)
+echo "$out" | grep -q '^r3: unreadable' && ok "added worker shows up" || no "added"
+exit $fail
