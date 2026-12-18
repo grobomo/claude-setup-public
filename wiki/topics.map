@@ -871,3 +871,4 @@ lessons/999-cap-test-needs-more-candidates: testing
 lessons/flaky-tamper-test: testing
 lessons/guard-maps-by-prefix: shell-and-scripts
 lessons/search-before-filing-a-card: workers board-and-github
+lessons/1255-generated-pages-need-a-stale-check: wiki-and-docs testing
