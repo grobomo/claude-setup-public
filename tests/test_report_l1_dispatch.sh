@@ -21,19 +21,25 @@ e "$now" 2 dispatch '"labelled": false, "why": "L2: needs the user"'
 e "$now" 3 dispatch '"labelled": false, "why": "L2: needs the user"'
 e "$now" 4 dispatch '"labelled": false, "why": "label: gh failed"'
 e "$now" 5 dispatch '"labelled": false, "why": "say: outbox full"'
+e "$now" 8 dispatch '"labelled": false, "why": "gh: auth failed"'
+e "$now" 9 dispatch '"labelled": false, "why": "gh: auth failed"'
+e "$now" 10 dispatch '"labelled": false, "why": "gh: auth failed"'
+e "$now" 11 dispatch '"labelled": false, "why": "gh: auth failed"'
 e "$now" 6 triage '"posted": true'
 e "$old" 7 dispatch '"labelled": true, "reason": "ok"'
 echo 'not json'
 } > "$L1_LOG"
 run
-check "R1 counts today, triage and old skipped" '[ $rc = 0 ] && echo "$out" | grep -q "asked 5, labelled 1, no 2, errors 2"'
+check "R1 counts today, triage and old skipped" '[ $rc = 0 ] && echo "$out" | grep -q "asked 9, labelled 1, no 2, errors 6"'
 check "R2 top no reason counted" 'echo "$out" | grep -q "no x2: L2: needs the user"'
 check "R3 labelled list" 'echo "$out" | grep -q "^labelled: #1$"'
 check "R4 label missing with fix" 'echo "$out" | grep -q "LABEL MISSING #4 .*gh issue edit 4 --add-label worker-ok"'
 check "R5 say error is not label missing" '! echo "$out" | grep -q "MISSING #5"'
 check "R9 errors not listed as no reasons" '! echo "$out" | grep -q "no x.*: \\(say\\|label\\):"'
+check "R10 top error with 3 issues max" 'echo "$out" | grep -q "error x4: gh: auth failed (#8 #9 #10)$"'
+check "R11 label and say errors listed" 'echo "$out" | grep -q "error x1: say: outbox full (#5)" && echo "$out" | grep -q "error x1: label: gh failed (#4)"'
 run --days 7
-check "R6 --days 7 includes old" 'echo "$out" | grep -q "asked 6, labelled 2" && echo "$out" | grep -q "^labelled: #1 #7$"'
+check "R6 --days 7 includes old" 'echo "$out" | grep -q "asked 10, labelled 2" && echo "$out" | grep -q "^labelled: #1 #7$"'
 L1_LOG="$T/none" run
 check "R7 no log: zeros, rc 0" '[ $rc = 0 ] && echo "$out" | grep -q "asked 0"'
 run --days x

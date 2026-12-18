@@ -7,6 +7,7 @@ wiki/plans/l1-dispatch.md step 4). Read by the daily reflection.
 Reads the dispatch entries of the L2 log and prints:
 - counts: asked, labelled, no, errors
 - top "no" reasons
+- top 5 error reasons (say:, gh:, label:, ...) with up to 3 issues each
 - labelled cards (for the accept/reject report on #239)
 - label missing: the Brief was queued but the label failed, so later
   runs skip the card. Fix: gh issue edit N --add-label worker-ok
@@ -64,6 +65,13 @@ def main(argv, now=None):
                               for e in no if e not in err)
     for w, n in why.most_common(5):
         print(f"  no x{n}: {w}")
+    eissues = {}
+    for e in err:
+        eissues.setdefault(str(e.get("why", ""))[:70], []).append(
+            "#" + str(e.get("issue", "?")).rsplit("#", 1)[-1])
+    ec = collections.Counter(str(e.get("why", ""))[:70] for e in err)
+    for w, n in ec.most_common(5):
+        print(f"  error x{n}: {w} ({' '.join(eissues[w][:3])})")
     if yes:
         print("labelled: " + " ".join(
             "#" + str(e.get("issue", "?")).rsplit("#", 1)[-1] for e in yes))
