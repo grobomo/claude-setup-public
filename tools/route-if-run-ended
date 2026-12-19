@@ -52,7 +52,8 @@ def remote_status(r, host):
     """{worker: {card: route}} from one ssh status of host, or None if
     the host is down or answers badly."""
     try:
-        res = r.ssh(host, "status")
+        res = r.ssh(host, "status",
+                    tmo=int(os.environ.get("ROUTE_NOW_SSH_TMO", "10")))
         if res.returncode != 0:
             return None
         out = {}
@@ -64,9 +65,13 @@ def remote_status(r, host):
         return None
 
 
-def ended_runs(r):
+def ended_runs(r, skips=None, now=0):
     """Sorted ["CARD:PID"] of running routes whose process is gone:
-    local ones by /proc, remote ones by one ssh status per host."""
+    local ones by /proc, remote ones by one ssh status per host. A host
+    that failed is skipped until skips[host] (epoch); skips is updated
+    in place (ROUTE_NOW_SKIP s, default 300)."""
+    skips = {} if skips is None else skips
+    skip = int(os.environ.get("ROUTE_NOW_SKIP", "300"))
     p = r.db_path()
     if not os.path.exists(p):
         return []
@@ -91,7 +96,14 @@ def ended_runs(r):
             if not (h and pid):
                 continue
             if h not in seen:
-                seen[h] = remote_status(r, h)
+                if now < skips.get(h, 0):
+                    seen[h] = None
+                else:
+                    seen[h] = remote_status(r, h)
+                    if seen[h] is None:
+                        skips[h] = now + skip
+                    else:
+                        skips.pop(h, None)
             if seen[h] is None:
                 continue
             x = (seen[h].get(w) or {}).get(card)
@@ -106,25 +118,48 @@ def main():
         print("route-now: ROUTE_ENABLED is not 1; nothing to do")
         return 0
     r = load_router()
-    ended = ended_runs(r)
-    if not ended:
-        print("route-now: no ended run")
-        return 0
     stamp = os.path.join(r.STATE, "route-now.json")
-    quiet = int(os.environ.get("ROUTE_NOW_QUIET", "600"))
     now = int(time.time())
     try:
         with open(stamp) as f:
             last = json.load(f)
+        if not isinstance(last, dict):
+            last = {}
+    except (OSError, ValueError):
+        last = {}
+    skips = last.get("skip") if isinstance(last.get("skip"), dict) else {}
+    skips = {h: t for h, t in skips.items()
+             if isinstance(t, int) and t > now}
+    before = dict(skips)
+    ended = ended_runs(r, skips, now)
+
+    def save(rec):
+        os.makedirs(os.path.dirname(stamp), exist_ok=True)
+        with open(stamp + ".tmp", "w") as f:
+            json.dump(rec, f)
+        os.replace(stamp + ".tmp", stamp)
+
+    keep = {k: last[k] for k in ("ended", "at") if k in last}
+    if skips:
+        keep["skip"] = skips
+    if not ended:
+        if skips != before or ("skip" in last) != bool(skips):
+            save(keep)
+        print("route-now: no ended run")
+        return 0
+    quiet = int(os.environ.get("ROUTE_NOW_QUIET", "600"))
+    try:
         if last.get("ended") == ended and now - int(last.get("at", 0)) < quiet:
+            if skips != before:
+                save(keep)
             print(f"route-now: {' '.join(ended)} already passed at {last['at']}")
             return 0
-    except (OSError, ValueError, AttributeError, TypeError):
+    except (ValueError, TypeError):
         pass
-    os.makedirs(os.path.dirname(stamp), exist_ok=True)
-    with open(stamp + ".tmp", "w") as f:
-        json.dump({"ended": ended, "at": now}, f)
-    os.replace(stamp + ".tmp", stamp)
+    rec = {"ended": ended, "at": now}
+    if skips:
+        rec["skip"] = skips
+    save(rec)
     print(f"route-now: run ended ({' '.join(ended)}); router pass")
     sys.stdout.flush()
     cmd = os.environ.get("ROUTE_CMD") or RTR

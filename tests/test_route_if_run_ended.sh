@@ -92,5 +92,18 @@ rm -f "$T/ssh.rc" "$T/ssh.log"
 OUT=$(ROUTE_REMOTE=1 ROUTE_NOW_REMOTE=0 "$R" 2>&1)
 chk "T14 ROUTE_NOW_REMOTE=0: no ssh, no pass" '[ "$(passes)" = 0 ] && [ ! -e "$T/ssh.log" ]'
 
+# T15-T16 (#1485 fix): a failed host is skipped for 300 s; a local
+# ended run is still reported while the host is skipped
+rm -f "$XDG_STATE_HOME"/claude-setup/route-now.json "$T/ssh.log"; : >"$T/passes"
+echo 255 >"$T/ssh.rc"
+OUT=$(ROUTE_REMOTE=1 "$R" 2>&1)
+OUT=$(ROUTE_REMOTE=1 "$R" 2>&1)
+chk "T15 ssh failed: 2nd run within 300 s makes no ssh call" '[ "$(wc -l <"$T/ssh.log")" = 1 ]'
+printf 'local claude2 1\nvps2 claude5 1\nvps2 claude6 1\n' >"$T/roster"
+db "INSERT INTO routes VALUES(16,'claude2',1,6161,'running','',5,0);"
+OUT=$(ROUTE_REMOTE=1 "$R" 2>&1)
+chk "T16 host skipped: local ended run still reported" 'grep -q "16:6161" <<<"$OUT" && [ "$(wc -l <"$T/ssh.log")" = 1 ]'
+rm -f "$T/ssh.rc"
+
 echo "passed $P, failed $F"
 [ "$F" = 0 ]
