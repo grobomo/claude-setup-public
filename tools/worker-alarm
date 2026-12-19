@@ -660,7 +660,9 @@ def busy_rows(now, qok):
     return c, bad, bool(c.get("since")) and now - int(c["since"]) >= hours * 3600
 
 
-FLEET_CAUSES = ("p0-standby", "no-cards", "limits", "stop-all")
+FLEET_CAUSES = ("p0-standby", "no-cards", "limits", "stop-all", "merge-backlog")
+# #1538: what to fix for a fleet cause, said on its line
+FLEET_FIX = {"merge-backlog": ": workable cards wait on an open PR, fix MERGE BACKLOG first"}
 
 
 def cause_list(x):
@@ -711,7 +713,7 @@ def low_busy(now, qok, workers, a, mode):
         if len(ws) >= 2:  # #1521: one fleet-wide cause, one fix, one line
             names = ",".join(sorted(w for w, _ in ws))
             lines.append((f"lowbusy:fleet:{f}", f"fleet:{f}",
-                          f"LOW-BUSY fleet: {names} {f} {round(sum(m for _, m in ws))}m"))
+                          f"LOW-BUSY fleet: {names} {f} {round(sum(m for _, m in ws))}m" + FLEET_FIX.get(f, "")))
     for w, x, f, _ in low:
         if f and len(groups[f]) >= 2:
             continue

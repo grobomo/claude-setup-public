@@ -320,7 +320,8 @@ SSH_DEFAULT = ("ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval
 NAME_RX = r"[a-z_][a-z0-9_-]{0,31}"
 HOST_RX = r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}"
 P0_STALE_S = 7200  # #382
-SPLIT_MAX = 3  # #556: split runs per P0 key
+SPLIT_MAX = 3  # #556: split runs per P0 key per window
+SPLIT_WINDOW = 7200  # #1525: rolling window (s), env ROUTE_SPLIT_WINDOW
 SPLIT_BODY_MAX = 3000
 def quiet_stray(line):
     """#625: a worker's own user manager is not a stray: comm (last field of
@@ -1128,6 +1129,65 @@ def needs_pr(card):
             m = re.search(r"(?i)\bPR\s*#?(\d{1,7})\b", ln)
             if m:
                 return m.group(1)
+    return None
+
+
+def card_target_pr(card):
+    """#1518: N when the card body says to push to an existing PR
+    ("push to PR N's branch, no new PR"), else None. The body is
+    DATA: only the digits are used. Lookup failure -> None (today's
+    failure path)."""
+    try:
+        txt = run(env("ROUTE_CARDBODY_CMD", os.path.join(HERE, "read-card")), card)
+    except (RuntimeError, subprocess.TimeoutExpired):
+        return None
+    m = re.search(r"(?i)\bpush(?:ed)?\s+(?:\w+\s+)?to\s+PR\s*#?(\d{1,7})\b", txt or "")
+    return m.group(1) if m else None
+
+
+def public_repo():
+    """PUBLIC_REPO from board.env (as tools/route-prs does), so gh
+    never depends on the router's cwd or git remote; "" if unset."""
+    c = env("BOARD_CONFIG", os.path.expanduser("~/.config/claude-setup/board.env"))
+    try:
+        with open(c) as f:
+            v = [l.split("=", 1)[1].strip() for l in f if l.startswith("PUBLIC_REPO=")]
+    except OSError:
+        return ""
+    return v[-1] if v else ""
+
+
+def pushed_to_pr(n, started):
+    """#1518: (state, url) of PR n when it got a commit, or merged,
+    after epoch started; else None."""
+    repo = public_repo()
+    if not repo:
+        print("router: no PUBLIC_REPO in board.env; cannot check target PR", file=sys.stderr)
+        return None
+    try:
+        j = json.loads(run(env("ROUTE_PRVIEW_CMD", "gh pr view"), n, "-R", repo,
+                           "--json", "url,state,mergedAt,commits"))
+    except (RuntimeError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+    def ts(t):
+        try:
+            return datetime.datetime.fromisoformat((t or "").replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            return 0
+    def worker_push(c):
+        # Sweep/router "Merge branch main" (update-branch) commits are
+        # not the worker's push: skip 2+ parents, or a Merge headline.
+        if len(c.get("parents") or []) > 1:
+            return False
+        return not re.match(r"Merge (branch|remote-tracking|pull request)\b",
+                            c.get("messageHeadline") or "")
+    new = any(ts(c.get("committedDate")) >= started and worker_push(c)
+              for c in j.get("commits") or [])
+    if j.get("state") == "OPEN" and new:
+        return "OPEN", j.get("url")
+    if j.get("state") == "MERGED" and (new or ts(j.get("mergedAt")) >= started):
+        return "MERGED", j.get("url")
     return None
 
 
@@ -2131,6 +2191,18 @@ class Router:
                     self.move_ended(card, worker, "Queued")
                     self.free(card, worker)
                     continue
+                tp = card_target_pr(card)
+                hit = pushed_to_pr(tp, started) if tp else None
+                if hit:  # #1518: pushed to the PR the card named: not a failure
+                    print(f"#{card} {worker}: pushed to PR {tp} ({hit[0].lower()})")
+                    self.act("note", card, f"{worker} pushed to PR {tp}")
+                    if hit[0] == "OPEN":
+                        if not self.dry:
+                            self.c.execute("UPDATE routes SET state='review', pr=? WHERE card=?",
+                                           (hit[1], card))
+                    else:
+                        self.free(card, worker)
+                    continue
                 n = (self.c.execute("SELECT n FROM fails WHERE card=?", (card,)).fetchone() or [0])[0] + 1
                 print(f"#{card} {worker}: ended with no PR (failure {n})")
                 self.act("note", card, f"{worker} ended without a PR (failure {n} of {MAX_FAILS};"
@@ -2982,6 +3054,32 @@ class Router:
         except (RuntimeError, subprocess.SubprocessError, OSError) as e:
             print(f"split #{n}: p0 item not queued ({e})")
 
+    def split_cap_item(self, n, key, now, win):
+        """#1525: the cap blocks while a worker waits in p0-standby: one
+        p0 item per window (time in STATE/split-cap-item.json), not per tick."""
+        idle = sorted(w for w in self.workers
+                      if self.verdict.get(w, {}).get("state") == "p0-standby")
+        path = os.path.join(env("STATE_DIR", STATE), "split-cap-item.json")
+        try:
+            with open(path, encoding="utf-8") as f:
+                last = json.load(f)
+            last = last if isinstance(last, dict) else {}
+        except (OSError, ValueError):
+            last = {}
+        if not idle or self.dry or now - float(last.get(key, 0) or 0) < win:
+            return
+        try:
+            run(env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary")), "add-local", "p0",
+                f"P0 #{n}: split cap reached; write P0 cards",
+                f"{SPLIT_MAX} split runs in {win // 60} min and {', '.join(idle)} still "
+                f"wait in p0-standby. Write p0-of-{n} cards with worker-ok (#1525).")
+        except (RuntimeError, subprocess.SubprocessError, OSError) as e:
+            print(f"split #{n}: p0 item not queued ({e})")
+            return
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({key: now}, f)
+        os.replace(path + ".tmp", path)
+
     def split_start(self, cards, p0, now):
         """#556: a standby worker (assign found no P0 card for it) gets a
         split run of the P0. Never while P0 is pending (p0 is None then).
@@ -2994,9 +3092,14 @@ class Router:
             return
         if self.c.execute("SELECT 1 FROM splits WHERE state='running'").fetchone():
             return
-        used = self.c.execute("SELECT count(*) FROM splits WHERE key=?", (key,)).fetchone()[0]
+        # #1525: a rolling window, not a lifetime count: a long P0 keeps
+        # feeding standby workers, runaway splits still stop.
+        win = int(env("ROUTE_SPLIT_WINDOW", str(SPLIT_WINDOW)))
+        used = self.c.execute("SELECT count(*) FROM splits WHERE key=? AND started>?",
+                              (key, now - win)).fetchone()[0]
         if used >= SPLIT_MAX:
-            print(f"split #{n}: {used} runs for this P0 already; no more")
+            print(f"split #{n}: {used} runs in the last {win}s; wait")
+            self.split_cap_item(n, key, now, win)
             return
         # #1514: count only cards a worker can still work on: Now, or Queued
         # and startable (assign's pool test). Verify cards and cards with an
