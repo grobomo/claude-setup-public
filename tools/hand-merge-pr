@@ -312,7 +312,7 @@ def main(argv):
                        "title,body,headRefOid,state"], None) or {}
     except guard.Deny as e:
         # #1432: no local .ok bypass; the guard carries a formal OK
-        # across update-branch by patch-id (#1334).
+        # across update-branch by the carry-pr-ok rules (#1543).
         print(f"not merged: {e}", file=sys.stderr)
         return 1
     if pr.get("state") != "OPEN":
