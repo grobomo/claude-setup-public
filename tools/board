@@ -133,6 +133,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from link_paths import linkify  # #418: same links as secretary comments
 from atomic_write import write_atomic  # noqa: E402  (#1102)
+import worker_card  # #1499: held_back is THE rule
 import gh_limit  # #669: call log + secondary-rate-limit backoff
 
 CONFIG = os.environ.get("BOARD_CONFIG", os.path.expanduser("~/.config/claude-setup/board.env"))
@@ -372,16 +373,15 @@ def is_open(repo, n, manager=False):
                 return 4
             if manager and MANAGER_LABEL in labels:
                 return 0
-            if manager and WORKER_LABEL in labels:
-                # #1292: a handed-off card keeps its {claude} tag until
-                # sync-now clears it; the live label wins, or the timer
-                # re-takes it
-                print(WORKER_LABEL)
-                return 4
-            if manager and "{claude}" in snapshot_tags(n):
+            # #1499: a missing manager label is the handoff signal; a
+            # stale {claude} tag claims the card only when held back
+            # (blocked), as in #838. Else it falls to worker-ok (#1292).
+            if manager and "{claude}" in snapshot_tags(n) \
+                    and worker_card.held_back(labels):
                 return 0
-            if manager and (WORKER_LABEL in labels or snapshot_agent(n)
-                            or snapshot_status(n) == QUEUED):
+            # #1499: no worker-ok label is read; a worker's card is any
+            # open card without manager/blocked (worker_card.held_back)
+            if manager and (snapshot_agent(n) or snapshot_status(n) == QUEUED):
                 print(WORKER_LABEL)
                 return 4
             if manager and BLOCKED_LABEL in labels \
@@ -909,7 +909,7 @@ class Board:
         if manager_labels():
             have = gh("issue", "view", number, "-R", self.c["REPO"], "--json",
                       "labels", "-q", ".labels[].name").split()
-            if WORKER_LABEL not in have and MANAGER_LABEL not in have:
+            if not worker_card.held_back(have):  # #1499
                 gh("issue", "edit", number, "-R", self.c["REPO"],
                    "--add-label", MANAGER_LABEL)
                 tag = ", manager"
