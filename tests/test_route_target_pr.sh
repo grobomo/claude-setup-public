@@ -20,7 +20,7 @@ sh_ act 'echo "act $*" >>"$RT/log"'
 sh_ secretary 'exit 0'
 sh_ unblock 'exit 0'
 sh_ body 'cat "$RT/body" 2>/dev/null'
-sh_ prview 'cat "$RT/prview.json"'
+sh_ prview 'echo "$*" >"$RT/prview.args"; cat "$RT/prview.json"'
 chmod +x "$T"/bin/*
 export RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc STATE_DIR=$T/state
 export ROUTE_CARDS_CMD=$T/bin/cards ROUTE_PRS_CMD=$T/bin/prs
@@ -28,6 +28,7 @@ export ROUTE_START_CMD=$T/bin/start ROUTE_STOP_CMD=$T/bin/stop
 export ROUTE_ACT_CMD=$T/bin/act ROUTE_SECRETARY_CMD=$T/bin/secretary
 export ROUTE_UNBLOCK_CMD=$T/bin/unblock ROUTE_CARDBODY_CMD=$T/bin/body
 export ROUTE_PRVIEW_CMD=$T/bin/prview XDG_STATE_HOME=$T/xdg
+printf 'PUBLIC_REPO=own/repo\n' >"$T/board.env"; export BOARD_CONFIG=$T/board.env
 export ROUTE_LIMITS=$T/limits.csv ROUTE_WORKERS=claude2 ROUTE_OUT=$T/out
 export PATH=$T/bin:$PATH ROUTE_EXAM_AUTO=off EXAM=$T/exam
 export ROUTE_PROPOSE_ADD_WORKER=off ROUTE_P0_SPLIT=off ROUTE_P0_GRACE_S=0
@@ -71,4 +72,7 @@ chk "T6 2-parent commit only -> failure 1" '[ "$(fails)" = "5=1" ]'
 setup; echo "$BODY" >"$T/body"
 printf '{"url":"u/pull/9","state":"OPEN","mergedAt":"","commits":[{"committedDate":"%s","messageHeadline":"Merge branch main"},{"committedDate":"%s","messageHeadline":"#1 fix"}]}' $NEW $NEW >"$T/prview.json"; r
 chk "T7 merge plus real push -> review" '[ "$(rows)" = "5:claude2:review" ]'
+chk "T8 -R repo from board.env reaches gh pr view" '[[ $(cat "$T/prview.args") == "9 -R own/repo "* ]]'
+setup; echo "$BODY" >"$T/body"; prv OPEN "" $NEW; : >"$T/board.env"; r
+chk "T9 no PUBLIC_REPO -> no guess, failure 1" '[ "$(fails)" = "5=1" ]'
 echo "passed $P failed $F"; [ "$F" = 0 ]

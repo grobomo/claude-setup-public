@@ -1143,12 +1143,28 @@ def card_target_pr(card):
     return m.group(1) if m else None
 
 
+def public_repo():
+    """PUBLIC_REPO from board.env (as tools/route-prs does), so gh
+    never depends on the router's cwd or git remote; "" if unset."""
+    c = env("BOARD_CONFIG", os.path.expanduser("~/.config/claude-setup/board.env"))
+    try:
+        with open(c) as f:
+            v = [l.split("=", 1)[1].strip() for l in f if l.startswith("PUBLIC_REPO=")]
+    except OSError:
+        return ""
+    return v[-1] if v else ""
+
+
 def pushed_to_pr(n, started):
     """#1518: (state, url) of PR n when it got a commit, or merged,
     after epoch started; else None."""
+    repo = public_repo()
+    if not repo:
+        print("router: no PUBLIC_REPO in board.env; cannot check target PR", file=sys.stderr)
+        return None
     try:
-        j = json.loads(run(env("ROUTE_PRVIEW_CMD", "gh pr view"), n, "--json",
-                           "url,state,mergedAt,commits"))
+        j = json.loads(run(env("ROUTE_PRVIEW_CMD", "gh pr view"), n, "-R", repo,
+                           "--json", "url,state,mergedAt,commits"))
     except (RuntimeError, ValueError, subprocess.TimeoutExpired):
         return None
 
