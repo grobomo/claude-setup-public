@@ -81,6 +81,7 @@ cat >"$T/bin/board" <<'XEOF'
 N=$(( $(grep -c '^board' "$RT/log") + 100 )); echo "Queued: #$N $3"
 XEOF
 export ROUTE_BOARD_CMD=$T/bin/board
+export ROUTE_PR_FILES_CMD="echo []"  # #1593: no open PR files
 # #554: fake tools/as-worker: logs "aw USER STEP", runs the command with
 # HOME=$RT/home/USER (stdin passes through); $RT/aw-fail-clear: clear fails.
 cat >"$T/bin/as-worker" <<'XEOF'
