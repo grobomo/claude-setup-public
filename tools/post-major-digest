@@ -10,7 +10,8 @@ are classified by tools/major_digest_rules.py. A source that cannot
 be read is listed as "could not read X", never skipped. Sections:
 needs you, outages, decisions, shipped. Times are America/Chicago (CT).
 The Digest issue number lives in STATE/major-digest-issue (created
-once on the board repo if missing). Success writes STATE/major-digest-ok
+once on the board repo if missing) and moved to Parked once
+(STATE/major-digest-parked, #1348). Success writes STATE/major-digest-ok
 (the session-facts hook alarms when it is over 13 h old).
 Env (tests): STATE_DIR, DIGEST_NOW, DIGEST_GIT_DIR, DIGEST_REF,
 BOARD_CMD, GH_CMD, SECRETARY_CMD, GUARD_SCAN, PUBLIC_REPO, REPO.
@@ -352,11 +353,31 @@ def write_atomic(path, text):
     os.replace(tmp, path)
 
 
+def park_issue(n):
+    """#1348: the Digest issue is a posting target, not work: move it
+    to Parked once. STATE/major-digest-parked holds the number moved;
+    a failed move (no board) is retried next run and never stops the
+    post."""
+    p = os.path.join(state_dir(), "major-digest-parked")
+    try:
+        if open(p).read().strip() == n:
+            return
+    except OSError:
+        pass
+    try:
+        run([env("BOARD_CMD", os.path.join(HERE, "board")), "move", n,
+             "Parked"], 60)
+        write_atomic(p, n + "\n")
+    except (OSError, subprocess.SubprocessError) as e:
+        print("post-major-digest: park failed: %s" % e, file=sys.stderr)
+
+
 def digest_issue(repo):
     p = os.path.join(state_dir(), "major-digest-issue")
     try:
         n = open(p).read().strip()
         if n.isdigit():
+            park_issue(n)
             return n
     except OSError:
         pass
@@ -376,6 +397,7 @@ def digest_issue(repo):
                  "wiki/plans/major-updates-digest.md"]).strip()
         n = u.rsplit("/", 1)[-1]
     write_atomic(p, n + "\n")
+    park_issue(n)
     return n
 
 
