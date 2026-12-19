@@ -18,7 +18,7 @@ sql "delete from routes where card=9"; rm -rf "$T/proc"/*
 cards "$(card 5 Now 3 "$(lab 9)")" "$(card 9 Now 0 "$W")"; : >"$T/log"; r
 chk "PG10 P0 active: fix run on a p0-of-9 PR starts" '[[ $LOG == *"start claude2 5 --fix u12"* ]]'
 # P0 pending (9 has no worker-ok): fix runs as usual
-review "ci: build"; cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 0 '"P0"')"; p0 9; r
+review "ci: build"; cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 0 '"P0","manager"')"; p0 9; r
 chk "PG11 P0 pending: fix run not held" '[[ $LOG == *"start claude2 5 --fix u12"* ]]'
 rm -f "$STATE_DIR/P0-pending"
 # wake runs: held too

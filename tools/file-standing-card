@@ -33,7 +33,6 @@ STATE_DIR = os.environ.get("STATE_DIR") or os.path.join(
 BACKLOG = os.environ.get("BACKLOG_LIST") or os.path.join(HERE, "..", "wiki", "plans", "backlog.md")
 PLANNER = os.environ.get("PLANNER_BACKLOG") or os.path.join(STATE_DIR, "backlog-planner.md")
 STATE = os.environ.get("STANDING_STATE") or os.path.join(STATE_DIR, "standing-filed.json")
-LABEL = "worker-ok"
 PRIO = "P4"  # #995: below user cards (P3)
 
 
@@ -127,7 +126,7 @@ def main(argv):
         print(f"would file {it['id']}: {it['title']}")
         return 0
     cmd = shlex.split(os.environ.get("ROUTE_BOARD_CMD") or os.path.join(HERE, "board"))
-    r = subprocess.run(cmd + ["add", "Queued", it["title"], it["plan"], "--label", LABEL, "--label", PRIO],
+    r = subprocess.run(cmd + ["add", "Queued", it["title"], it["plan"], "--label", PRIO],
                        capture_output=True, text=True, timeout=120)
     if r.returncode:
         print(f"board add failed: {r.stderr.strip()[:200]}")
