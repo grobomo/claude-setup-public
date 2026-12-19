@@ -481,6 +481,21 @@ def set_priority(rp, num, prio, why=""):
     return None
 
 
+MERGED_NOTE = re.compile(r"not started: PR \S+ for this card is merged")
+
+
+def freed_by_merge(comments):
+    """#1495: True when the card's last router "not started" note is the
+    merged-PR one (route-cards-to-workers). Only that hold is the router's
+    own and is freed by removing manager; any other manager hold stays."""
+    last = ""
+    for c in comments or []:
+        body = c.get("body") or ""
+        if "not started:" in body:
+            last = body
+    return bool(MERGED_NOTE.search(last))
+
+
 def has_note(comments, owner):
     """Owner comment that already starts a Plan or an L2 Brief."""
     for c in comments or []:
@@ -678,9 +693,21 @@ def dispatch(rp, num, ref):
     except errs as e:
         no(f"say: {err_text(e)}")
         return 5
+    # #1495: manager wins over worker-ok (#830), so adding worker-ok to a
+    # held card does nothing. Free the merged-PR hold (as route-act
+    # relabel does); leave any other manager hold alone.
+    held = worker_card.MANAGER in labels
+    if held and not freed_by_merge(iss.get("comments")):
+        log({"issue": ref, "mode": "dispatch", "labelled": False,
+             "why": "held: manager", "reason": reason, "in_flags": in_flags})
+        print("L2 dispatch: held: manager (label unchanged)", file=sys.stderr)
+        return 0
+    edit = [GH, "issue", "edit", str(num), "-R", rp]
+    if held:
+        edit += ["--remove-label", worker_card.MANAGER]
     try:
         act("label", ref, lambda: subprocess.run(
-            [GH, "issue", "edit", str(num), "-R", rp, "--add-label", LABEL],
+            edit + ["--add-label", LABEL],
             check=True, timeout=60, capture_output=True), LABEL)
     except errs as e:
         no(f"label: {e}")
