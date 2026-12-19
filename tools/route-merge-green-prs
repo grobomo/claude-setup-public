@@ -104,10 +104,13 @@ REPO, which is the board's card repo (#714), GH (gh),
 SELF_MERGE_CMD, ROUTE_PRS_CMD, SECRETARY, BOARD, ACCEPT_CMD, RERUN_FLAKES_CMD
 (tools beside this file),
 STATE_DIR (~/.local/state/claude-setup), REVIEW_DIR,
-SWEEP_BUDGET (seconds, default 280: the wake step kills at 300),
+SWEEP_BUDGET (seconds, default 280: the wake step kills at 300,
+counted from process start, #1497), SWEEP_TAIL (seconds kept free
+at the end for alerts and the final save, default 20),
 SWEEP_MAX_PRS (PRs per run, default 0 = no cap).
-Order (#1430): PRs with an OK file for their head first, then the rest
-from after the saved cursor (merge-sweep.json "cursor"), wrapping. On
+Order (#1468): two groups, PRs with an OK file for their head and the
+rest, each rotating from after its own saved cursor (merge-sweep.json
+"cursor_ok", "cursor"), interleaved 1 rest : 2 OK. On
 budget, stop cleanly: "sweep: reached K of N PRs, cursor PR X", exit 0.
 """
 import glob
@@ -124,6 +127,7 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 import merge_lock  # #1363: one lock shared by every merger
+import merge_batch_tokens  # #1462: PRs a live batch token names
 try:
     import gh_limit  # #669: secondary-rate-limit backoff
 except ImportError:
@@ -131,6 +135,7 @@ except ImportError:
 BODY_CHECKS = {"mutation", "lesson", "source"}  # #840: grade checks a PR body edit can fix
 BLOCKERS_EVERY = 30 * 60  # #690: seconds between issue-list reads
 FLAKES_EVERY = 10 * 60  # #1441: seconds between rerun-network-flakes calls
+T0 = time.monotonic()  # #1497: process start, for the sweep budget
 FLAKES_BUDGET = 60  # #1441: its log-reading budget (s); call timeout is +30
 OK_PREFIX = "Manager: OK"
 BRANCH_RX = r"(claude[0-9]+)/([0-9]+)-[A-Za-z0-9._-]+"
@@ -299,6 +304,7 @@ def part_of(title):
 
 class Sweep:
     def __init__(self, repo, dry):
+        self.batched = {}  # #1462: filled per run
         self.repo, self.dry = repo, dry
         self.gh = env("GH", "gh")
         self.merge = env("SELF_MERGE_CMD", os.path.join(HERE, "self-merge-pr"))
@@ -779,8 +785,13 @@ class Sweep:
 
     def one(self, pr):
         n, head = str(pr["number"]), pr.get("headRefOid") or ""
-        self.carry_ok(n, head)
         branch = pr.get("headRefName") or ""
+        if branch.startswith("batch/"):  # #1462: the train's own PR
+            return
+        if int(n) in self.batched:  # #1462: the batch carries it
+            log(f"PR {n} in batch {self.batched[int(n)]}, skip")
+            return
+        self.carry_ok(n, head)
         m = re.fullmatch(BRANCH_RX, branch)
         if not m:
             if not re.match(r"claude[0-9]+/", branch):
@@ -968,21 +979,41 @@ class Sweep:
             if not self.hand_merge_protected(who, n, reason(out), head):
                 self.alert_protected(who, n, head, reason(out))
 
+    def batch_map(self):
+        """#1462: {PR number: token name} for live batch tokens. A
+        token is live while its base is origin/main (unknown main:
+        age alone, so a git failure never lets a merge through)."""
+        r = subprocess.run(["git", "-C", os.path.dirname(HERE), "rev-parse",
+                            env("BASE_REF", "origin/main")],
+                           capture_output=True, text=True)
+        main = r.stdout.strip() if r.returncode == 0 else None
+        return {n: m for n, m in merge_batch_tokens.live(main, state_dir())}
+
     def order(self, prs):
-        """#1430: [(pr, rotating)]. PRs with an OK file for their head
-        come first; the rest by number, starting after the saved cursor
-        and wrapping, so a killed or capped run does not starve newer PRs."""
-        d, first, rest = review_dir(), [], []
+        """#1468: [(pr, cursor key)]. Two groups, PRs with an OK file
+        for their head and the rest, each by number from after its own
+        saved cursor ("cursor_ok", "cursor"), wrapping. The groups are
+        interleaved, one rest PR then two OK PRs, so a capped or killed
+        run still visits the rest group (refused alert, CI-fail comment)
+        every tick; leftovers of the longer group follow."""
+        d, oks, rest = review_dir(), [], []
         for pr in sorted(prs, key=lambda x: x.get("number", 0)):
             head = pr.get("headRefOid") or ""
             ok = head and os.path.exists(
                 os.path.join(d, f"pr-{pr.get('number')}-{head[:12]}.ok"))
-            (first if ok else rest).append(pr)
-        cur = self.seen.get("cursor", 0)
-        cur = cur if isinstance(cur, int) else 0
-        rest = ([p for p in rest if p.get("number", 0) > cur]
-                + [p for p in rest if p.get("number", 0) <= cur])
-        return [(p, False) for p in first] + [(p, True) for p in rest]
+            (oks if ok else rest).append(pr)
+
+        def rot(group, key):
+            cur = self.seen.get(key, 0)
+            cur = cur if isinstance(cur, int) else 0
+            return ([(p, key) for p in group if p.get("number", 0) > cur]
+                    + [(p, key) for p in group if p.get("number", 0) <= cur])
+        oks, rest = rot(oks, "cursor_ok"), rot(rest, "cursor")
+        out = []
+        while oks or rest:
+            out += rest[:1] + oks[:2]
+            rest, oks = rest[1:], oks[2:]
+        return out
 
     def run(self):
         f = "number,title,headRefName,headRefOid,isDraft,mergeable,mergeStateStatus,statusCheckRollup"
@@ -996,26 +1027,29 @@ class Sweep:
             log(f"cannot list PRs in {self.repo} (gh rc {rc})")
             return 1
         self.open_prs = {str(p.get("number")): p for p in prs}
+        self.batched = self.batch_map()
         order = self.order(prs)
         budget = float(env("SWEEP_BUDGET", "280"))  # wake kills at 300 s
+        tail = float(env("SWEEP_TAIL", "20"))  # #1497: kept for the end
         cap = int(env("SWEEP_MAX_PRS", "0") or 0)  # 0 = no cap (tests)
-        start, done = time.monotonic(), 0
-        for pr, rotating in order:
-            if time.monotonic() - start >= budget or (cap and done >= cap):
+        start, done = T0, 0  # #1497: the list call above counts too
+        for pr, ckey in order:
+            if time.monotonic() - start >= budget - tail or (cap and done >= cap):
                 break
             self.one(pr)
             done += 1
-            if rotating:
-                self.seen["cursor"] = int(pr.get("number", 0))
-                self.save()  # a kill mid-run must not lose the cursor
+            self.seen[ckey] = int(pr.get("number", 0))
+            self.save()  # a kill mid-run must not lose the cursor
         if done < len(order):
-            log(f"sweep: reached {done} of {len(order)} PRs, cursor PR {self.seen.get('cursor', 0)}")
+            log(f"sweep: reached {done} of {len(order)} PRs, cursor PR {self.seen.get('cursor', 0)}, OK cursor PR {self.seen.get('cursor_ok', 0)}")
         open_now = {str(p.get("number")) for p in prs}
-        if not self.dry:
+        if not self.dry and time.monotonic() - start >= budget:
+            log("sweep: no time left, skip alerts and flakes")
+        elif not self.dry:
             self.alert_blockers({p.get("number") for p in prs})
             self.rerun_flakes(budget - (time.monotonic() - start))
         self.seen = {k: v for k, v in self.seen.items()
-                     if k in open_now or k in ("blockers", "blockers_at", "refresh", "flakes_at", "cursor")
+                     if k in open_now or k in ("blockers", "blockers_at", "refresh", "flakes_at", "cursor", "cursor_ok")
                      or (k.startswith("noroute:") and k[8:] in open_now)
                      or (k.startswith("hm:") and k[3:] in open_now)
                      or (k.startswith("ok:") and k[3:] in open_now)

@@ -51,9 +51,10 @@ Levels ([glossary](../glossary.md)): L2 = Sonnet support agent, L3 = workers, L4
 - `L2 check: wrong: X` on a closed card -> one corrections line, in the next prompt; no check line -> digest note.
 - Fake gh, SECRETARY_CMD and model in tests; no real cards.
 
-## Cards
+## Phases
 
-- A (worker-ok): steps 1-3 and 9 (inbox, allowlist, key normalizing, ladder hold). After alarm-resolution card A.
-- B (worker-ok): steps 4-8 (timer, gates, flake rerun, L2 with wiki search, card template that makes L3 check the brief, filing). Ships with filing off (dry run: log only) until C merges.
-- C (worker-ok): steps 11-13 (outcome check, digest, `board send-back`, L2 corrections); then turn filing on.
-- Step 0 and the runbook column are mine (#1172).
+1. Card A (worker-ok): steps 1-3 and 9 (inbox, allowlist, key normalizing, ladder hold). After alarm-resolution card A. (built: #1179)
+2. Card B (worker-ok): steps 4-8 (timer, gates, flake rerun, L2 with wiki search, card template that makes L3 check the brief, filing). Ships with filing off (dry run: log only) until phase 3 merges. (built: #1180)
+3. Card C (worker-ok): steps 11-13 (outcome check, digest, `board send-back`, L2 corrections); then turn filing on.
+
+Step 0 and the runbook column are mine (#1172).
