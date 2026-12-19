@@ -414,7 +414,7 @@ def log_ticks(path, v, queued_ok, now):
         print(f"worker ticks not written: {e}")
 
 
-def beat(workers, state=None, verdict=None, review=None, untriaged=None,
+def beat(workers, state=None, verdict=None, review=None, held=None, untriaged=None,
          errors=None, starved=None, queued_ok=None, routes=None,
          exam_running=""):
     """#275: heartbeat for tools/worker-alarm: when the router last
@@ -437,7 +437,8 @@ def beat(workers, state=None, verdict=None, review=None, untriaged=None,
     try:
         with open(p + ".tmp", "w") as f:
             json.dump({"time": int(time.time()), "workers": v,
-                       "review": review or [], "untriaged": untriaged or [],
+                       "review": review or [], "approved_held": held or [],
+                       "untriaged": untriaged or [],
                        "starved": starved or [], "queued_ok": queued_ok or [],
                        "routes": routes or [], "exam_running": exam_running,
                        "errors": errors or []}, f)
@@ -1677,6 +1678,7 @@ class Router:
         self.adopted = set()  # open PR found: review row, not a failed start
         self.verdict = {}  # worker -> {"state", "cards"} for beat()
         self.waiting = []  # #312: worker PRs waiting for my review
+        self.approved_held = []  # #1559: PRs with a manager OK on their head
         self.heldc = {}  # #437: worker -> cards with a held run item
         self.p0 = None  # #555: the active (not pending) P0, set by main()
         self.split_ended = False  # #556: a split run ended this tick (cards list is stale)
@@ -2361,13 +2363,25 @@ class Router:
         if not self.dry:
             self.c.execute("INSERT OR IGNORE INTO waits VALUES(?,?)", (url, now))
         row = self.c.execute("SELECT since FROM waits WHERE pr=?", (url,)).fetchone()
+        if self.has_ok(url, p.get("head") or ""):
+            # #1559: reviewed and OK'd, only held (P0 #555): not a review wait
+            self.approved_held.append({"card": card, "pr": url, "reason": "approved, held"})
+            return
         self.waiting.append({"card": card, "worker": worker, "pr": url,
                              "head": p.get("head") or "",
                              "since": row[0] if row else now})
 
+    def has_ok(self, url, head):
+        """#1559: REVIEW_DIR/pr-N-HEAD12.ok (tools/approve-pr, carry-pr-ok)."""
+        m = re.search(r"/pull/(\d+)$", url or "")
+        if not m or len(head) < 12:
+            return False
+        d = env("REVIEW_DIR") or os.path.join(STATE, "auto-reviews")
+        return os.path.isfile(os.path.join(d, f"pr-{m.group(1)}-{head[:12]}.ok"))
+
     def prune_waits(self):
         if not self.dry:
-            keep = [w["pr"] for w in self.waiting]
+            keep = [w["pr"] for w in self.waiting + self.approved_held]
             self.c.execute("DELETE FROM waits WHERE pr NOT IN (%s)"
                            % ",".join("?" * len(keep)), keep)
 
@@ -3828,14 +3842,14 @@ def main(a):
     if why:
         print(f"no new cards: {why}")
         if not dry:
-            beat(workers, "limits", review=r.waiting, untriaged=untri, errors=errors,
+            beat(workers, "limits", review=r.waiting, held=r.approved_held, untriaged=untri, errors=errors,
                  queued_ok=qok, routes=r.route_rows(), exam_running=r.exam_now or exam_running())
         return rc
     if not dry:
         beat(workers, verdict={w: r.verdict.get(w, {"state": "stop-all"}
                                                  if assigned else {"state": "error"})
                                for w in workers},
-             review=r.waiting, untriaged=untri, errors=errors, starved=star,
+             review=r.waiting, held=r.approved_held, untriaged=untri, errors=errors, starved=star,
              queued_ok=qok, routes=r.route_rows(), exam_running=r.exam_now or exam_running())
     return rc
 
