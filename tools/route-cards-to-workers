@@ -116,7 +116,7 @@ exits quietly, flock):
    N K: read-only, its last message holds a JSON block of up to K
    sub-tasks. Own table (splits), no branch, PR or failure count. When
    it ends, this router creates the cards with tools/board add Queued
-   (labels worker-ok + p0-of-N, title "... (part of #N)", body
+   (label p0-of-N, title "... (part of #N)", body
    "Plan: ..."). Limits: never while P0 is pending, one run at a time,
    3 per P0 key, open p0-of-N cards fewer than the workers, duplicate
    titles dropped, STOP-ALL/limits/room as for a start, local workers
@@ -128,13 +128,14 @@ exits quietly, flock):
    (STATE/P0-alert). A worker in p0-standby for STARVE_MIN minutes raises
    the same alert (once per P0).
   #467 "P0 pending": card N is on the board, but neither it nor an
-   open p0-of-N card has worker-ok -> none of the above (no stops,
-   normal routing), one line "P0 #N waits for worker-ok" per tick,
+   open p0-of-N card is startable (not manager, not blocked; #1490: no
+   worker-ok needed) -> none of the above (no stops,
+   normal routing), one line "P0 #N waits for a startable card" per tick,
    the stale check still runs, the file STATE/P0-pending exists (the
    comms app reads it) and one secretary p0 item "P0 #N needs a plan
-   + worker-ok" is queued per P0. The tick worker-ok appears, P0
+   + startable cards" is queued per P0. The tick one is startable, P0
    mode starts as above.
-6. #403: a worker whose state stays "no-cards" (idle, no worker-ok
+6. #403: a worker whose state stays "no-cards" (idle, no startable
    card for it; #555: "p0-standby" never counts) for STARVE_MIN (5) minutes goes into the heartbeat key
    "starved" ({worker, since}); the manager's Stop hook blocks and the
    wake timer wakes the manager. First-seen: STATE/starved-seen.json.
@@ -417,7 +418,7 @@ def beat(workers, state=None, verdict=None, review=None, untriaged=None,
     wake-idle-claude.sh. #343: "untriaged" lists P0-P2 Queued cards
     with no worker-ok and no owner for 10+ min (Stop hook). #403:
     "starved" lists workers in state no-cards for STARVE_MIN+ min.
-    #614: "queued_ok" = numbers of open Queued worker-ok cards (the
+    #614: "queued_ok" = numbers of open Queued startable cards (the
     alarm's ALL IDLE check; also written when limits stop the starts).
     #650: "routes" = every row of the routes table, [{card, worker,
     state, pr, user}]; the comms app says why a Now card has no running
@@ -441,7 +442,7 @@ def beat(workers, state=None, verdict=None, review=None, untriaged=None,
 
 
 def queued_ok_cards(cards):
-    """#614: numbers of open Queued cards with the worker-ok label."""
+    """#614: numbers of open Queued startable cards."""
     return sorted(x["number"] for x in cards if x.get("status") == "Queued"
                   and x.get("state") == "OPEN" and for_workers(x))
 
@@ -485,7 +486,7 @@ def open_parents(cards):
 
 
 def untriaged(cards, now, dry):
-    """#343: Queued P0-P2 cards the router skips for want of worker-ok.
+    """#343: Queued P0-P2 cards the router holds (manager label; no worker-ok needed, #1490).
     Prints one line each. Returns those with no owner (Agent field) that
     stayed so for UNTRIAGED_MIN minutes: [{card, prio, since}]. The
     first-seen times live in untriaged-seen.json (not written on dry)."""
@@ -846,14 +847,15 @@ def p0_card(x, p0):
 
 def p0_pending(cards, p0):
     """#467: the P0 card is on the board but nothing of it may start yet:
-    no worker-ok on card N and no open p0-of-N card with worker-ok. Then
-    P0 mode waits (no stops, normal routing) so workers do not sit idle
+    no open card N or p0-of-N card passes held_back (not manager, not
+    blocked; no worker-ok needed, #830, #1490). Then P0 mode waits (no stops, normal routing) so workers do not sit idle
     until the manager plans it. A P0 card not on the board: not pending
     (as before #467)."""
     if not any(x["number"] == p0["card"] for x in cards):
         return False
-    return not any(p0_card(x, p0) and LABEL in x.get("labels", [])
-                   and x.get("state", "OPEN") == "OPEN" for x in cards)
+    return not any(p0_card(x, p0) and x.get("state", "OPEN") == "OPEN"
+                   and not worker_card.held_back(x.get("labels", []))
+                   for x in cards)
 
 
 def p0_over(cards, p0, busy):
@@ -925,7 +927,7 @@ def p0_standby_check(verdict, p0, now, dry):
 
 
 def p0_mark(p0, pending, dry):
-    """#467: STATE/P0-pending exists while the P0 waits for worker-ok
+    """#467: STATE/P0-pending exists while the P0 has no startable card
     (the comms app shows "waiting for plan"). The first pending tick of
     each P0 (card + when) queues one secretary p0 item for the manager;
     a failed queue is retried next tick. Gone when not pending."""
@@ -947,11 +949,12 @@ def p0_mark(p0, pending, dry):
         n = p0["card"]
         sec = env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary"))
         try:
-            run(sec, "add-local", "p0", f"P0 #{n} needs a plan + worker-ok",
-                f"#{n} is P0 but has no worker-ok, and no open p0-of-{n} card has "
-                f"one. Until one does, the router does not stop workers and "
-                f"routes normally (#467). Plan #{n} now: give it worker-ok, or "
-                f"split it into p0-of-{n} cards with worker-ok (guide below).")
+            run(sec, "add-local", "p0", f"P0 #{n} needs a plan + startable cards",
+                f"#{n} is P0 but neither it nor any open p0-of-{n} card is "
+                f"startable (manager or blocked label). Until one is, the router "
+                f"does not stop workers and routes normally (#467). Plan #{n} "
+                f"now: drop the label, or split it into p0-of-{n} cards "
+                f"(guide below).")
             queued = True
         except (RuntimeError, subprocess.SubprocessError, OSError) as e:
             print(f"P0 #{n}: secretary item not queued ({e}); retry next tick")
@@ -2869,7 +2872,7 @@ class Router:
 
     def split_make(self, cards, n, worker, k):
         """Read the run's last message and create its cards (claude
-        identity: tools/board add, labels worker-ok + p0-of-N)."""
+        identity: tools/board add, label p0-of-N)."""
         q = flag(f"split-{n}")
         if q:
             print(f"split #{n} {worker}: {q[0]} ended it, no cards")
@@ -2917,7 +2920,7 @@ class Router:
                 continue
             try:
                 out = run(env("ROUTE_BOARD_CMD", os.path.join(HERE, "board")), "add", "Queued",
-                          title, body, "--label", LABEL, "--label", label)
+                          title, body, "--label", label)
                 m = re.search(r"#(\d+)", out)
                 made.append("#" + m.group(1) if m else "?")
             except RuntimeError as e:
@@ -3349,7 +3352,7 @@ class Router:
                                       (w,)).fetchone():
                         continue
                 print(f"{w}: idle, " + ("no P0 card to start (P0 #%d): p0-standby" % p0["card"]
-                                        if p0 else "no worker-ok card in Queued")
+                                        if p0 else "no startable card in Queued")
                       + self.idle_why(w, cards, pool, taken, p0, parents))
                 v["state"] = "p0-standby" if p0 else "no-cards"  # #555
                 v["why"] = self.why(w, cards, pool, taken, p0, parents)  # #939
@@ -3528,8 +3531,8 @@ def main(a):
         wait = bool(p0) and p0_pending(cards, p0)
         r.p0 = None if wait else p0  # #555: check() gates fix/wake runs on it
         step("check", r.check, cards, int(time.time()))
-        if wait:  # #467: no stops, normal routing until worker-ok
-            print(f"P0 #{p0['card']} waits for worker-ok")
+        if wait:  # #467: no stops, normal routing until a card is startable
+            print(f"P0 #{p0['card']} waits for a startable card")
             step("p0_stale", r.p0_stale, cards, p0, int(time.time()))
         step("p0_mark", p0_mark, p0, wait, dry)
         if wait:
