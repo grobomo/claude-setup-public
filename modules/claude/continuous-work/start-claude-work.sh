@@ -249,6 +249,6 @@ else
   tm new-session -d "$@" -s "$S" -c "$P" "$CL" "$MSG"
 fi
 tm set-option -w -t "$S" remain-on-exit on 2>/dev/null || true
-sleep 2
+sleep "${START_SETTLE:-2}"  # #1356: tests shorten this
 if alive; then log "STARTED${BYHAND:+ by hand}: tmux session '$S' ($CL, fresh session)"; finish 0
 else log "ERROR: session '$S' ended at once; check $CL"; exit 1; fi
