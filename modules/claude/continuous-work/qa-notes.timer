@@ -1,0 +1,12 @@
+# Every 10 min; write-qa-notes --hourly skips unless its last run is
+# >= 55 min old, so notes still go out about once an hour (#1378).
+[Unit]
+Description=QA status notes check every 10 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=10min
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

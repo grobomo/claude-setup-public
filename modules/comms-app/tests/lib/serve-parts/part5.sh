@@ -271,7 +271,7 @@ check "UF7 api/feedsum: token needed, bad card 400; page asks one card at a time
 # #250 Stop all: token, tool args, status, chat block, UI
 b1=$(apost stop-all '{}'); sleep 0.3
 check "SA1 api/stop-all and api/resume: 403 without token, nothing run" '[ "$b1" = 403 ] && [ "$(apost resume "{}")" = 403 ] && [ ! -e "$T/stop.log" ]'
-b2=$(apost stop-all "{\"token\":\"$TOK\"}"); b3=$(apost resume "{\"token\":\"$TOK\"}"); sleep 0.5
+b2=$(apost stop-all "{\"token\":\"$TOK\"}"); b3=$(apost resume "{\"token\":\"$TOK\"}"); for _ in $(seq 100); do [ "$(wc -l < "$T/stop.log" 2>/dev/null)" = 2 ] && break; sleep 0.1; done  # poll: the tool runs async, a fixed sleep flaked under 3 parallel runs
 check "SA2 with token: 202, tool run as --by LOGIN (#851), then --resume --by LOGIN" '[ "$b2" = 202 ] && [ "$b3" = 202 ] && [ "$(cat "$T/stop.log")" = "$(printf -- "--by user1\n--resume --by user1")" ]'
 echo '{"state":"ship finishing","detail":"waiting"}' > "$T/st/stop-all.status"; : > "$T/st/STOP-ALL"
 out=$(curl -s $U/api/status); b4=$(apost chat "{\"token\":\"$TOK\",\"text\":\"hi\"}")
