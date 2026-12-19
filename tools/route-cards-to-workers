@@ -1600,6 +1600,7 @@ class Router:
         self.down = set()  # hosts reported unreachable (stop-all exit code)
         self.freed = set()  # not re-routed in the same run
         self.deferred = {}  # worker -> (card, pr, x): fix skipped as busy
+        self.p0_rebase = {}  # worker -> (card, pr, x): conflict held by P0 (#1498)
         self.adopted = set()  # open PR found: review row, not a failed start
         self.verdict = {}  # worker -> {"state", "cards"} for beat()
         self.waiting = []  # #312: worker PRs waiting for my review
@@ -2265,7 +2266,7 @@ class Router:
             self.c.execute("DELETE FROM waits WHERE pr NOT IN (%s)"
                            % ",".join("?" * len(keep)), keep)
 
-    def fix(self, card, worker, p, now, x=None):
+    def fix(self, card, worker, p, now, x=None, standby=False):
         """Step 3a: start a fix run on the worker's red or conflicting PR,
         or one the manager asked to change (#344)."""
         url, head = p["url"], p.get("head") or ""
@@ -2306,8 +2307,14 @@ class Router:
             print(f"#{card} {worker}: fix run {n} ended < {FIX_GAP // 60} min ago, same head; waiting")
             return
         if self.p0_held(x):
-            print(f"#{card} {worker}: PR needs a fix; held until P0 #{self.p0['card']} ends (#555)")
-            return
+            if standby and p.get("fix") == "conflict":  # #1498, decision 0126
+                print(f"#{card} {worker}: fix run under P0: worker in p0-standby,"
+                      " conflict rebase only (#1498)")
+            else:
+                print(f"#{card} {worker}: PR needs a fix; held until P0 #{self.p0['card']} ends (#555)")
+                # assign() retries it if the worker has no P0 card; only a conflict passes then
+                self.p0_rebase.setdefault(worker, (card, p, x))
+                return
         if self.c.execute("SELECT 1 FROM routes WHERE worker=? AND state='running'",
                           (worker,)).fetchone():  # #275: one process per worker
             print(f"#{card} {worker}: PR needs a fix; worker busy, next run")
@@ -3296,6 +3303,12 @@ class Router:
                 v["state"] = "exam-failed"
                 continue
             if not any(self.may(w, x, p0) for x in pool):
+                if p0 and w in self.p0_rebase:  # #1498: p0-standby: rebase its own PR
+                    c_, p_, x_ = self.p0_rebase.pop(w)
+                    self.fix(c_, w, p_, now, x_, standby=True)
+                    if self.c.execute("SELECT 1 FROM routes WHERE worker=? AND state='running'",
+                                      (w,)).fetchone():
+                        continue
                 print(f"{w}: idle, " + ("no P0 card to start (P0 #%d): p0-standby" % p0["card"]
                                         if p0 else "no worker-ok card in Queued")
                       + self.idle_why(w, cards, pool, taken, p0, parents))

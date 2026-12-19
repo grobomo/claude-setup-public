@@ -154,6 +154,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0108 Workers never wait on manager review](decisions/0108-workers-never-wait-on-review.md)
 - [0109 Provider console access for assisted setup](decisions/0109-provider-console-access.md)
 - [0110 Every P0 stops all workers](decisions/0110-every-p0-stops-all-workers.md)
+- [0126 A worker in p0-standby rebases its conflicting PRs](decisions/0126-p0-standby-rebases.md)
 - [0111 TOTP code at the gsu terminal, no push yet](decisions/0111-totp-code-at-gsu-terminal.md)
 - [0112 Consent page = template + access profiles (#1237)](decisions/0112-consent-template-and-profiles.md)
 - [0113 Auto-recall: borrow the design, build (#1260)](decisions/0113-auto-recall-borrow-design-and-build.md)
