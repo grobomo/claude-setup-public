@@ -1,0 +1,18 @@
+#!/bin/bash
+# update-stale-pr-branch PR_NUMBER (#1486)
+# Prints "updated" after running `gh pr update-branch PR_NUMBER`, when the
+# PR branch is behind main AND main's checks are all green. Otherwise
+# prints "no: REASON" and changes nothing. Exit 0 either way; exit 1 on
+# a gh error. GH=path overrides gh (tests).
+GH=${GH:-gh}
+BASE=${UPDATE_BASE:-main}
+n=$1
+[ -n "$n" ] || { echo "usage: update-stale-pr-branch PR_NUMBER" >&2; exit 2; }
+head=$($GH pr view "$n" --json headRefOid --jq .headRefOid) || exit 1
+behind=$($GH api "repos/{owner}/{repo}/compare/$BASE...$head" --jq .behind_by) || exit 1
+if [ "${behind:-0}" = 0 ]; then echo "no: not behind $BASE"; exit 0; fi
+bad=$($GH api "repos/{owner}/{repo}/commits/$BASE/check-runs" \
+  --jq '[.check_runs[] | select(.status != "completed" or (.conclusion | IN("success","skipped","neutral") | not))] | length') || exit 1
+if [ "$bad" != 0 ]; then echo "no: $BASE checks not green"; exit 0; fi
+$GH pr update-branch "$n" >/dev/null || exit 1
+echo "updated"

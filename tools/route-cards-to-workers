@@ -207,6 +207,7 @@ Env (tests and config):
                   tools/route-prs)
   ROUTE_START_CMD WORKER CARD [--fix URL] -> starts the worker, prints
                   "PID STARTTIME" (tools/route-start)
+  ROUTE_UPDATE_CMD PR_NUMBER -> "updated" or "no: WHY" (#1486)
   ROUTE_STOP_CMD  WORKER CARD PID STARTTIME -> stops its process
                   group (tools/route-stop)
   ROUTE_SAVE_CMD  WORKER CARD -> saves the worker's work before a
@@ -952,6 +953,8 @@ def db():
     c.execute("CREATE TABLE IF NOT EXISTS fixes(pr TEXT PRIMARY KEY, card INTEGER,"
               " n INTEGER, noted INTEGER, last INTEGER, head TEXT)")
     c.execute("CREATE TABLE IF NOT EXISTS rebases(pr TEXT PRIMARY KEY, n INTEGER)")
+    # #1486: PRs whose stale branch the router already updated from main
+    c.execute("CREATE TABLE IF NOT EXISTS updates(pr TEXT PRIMARY KEY, head TEXT)")
     c.execute("CREATE TABLE IF NOT EXISTS reviews(pr TEXT, head TEXT, card INTEGER,"
               " at INTEGER, rc INTEGER, verdict TEXT, PRIMARY KEY(pr, head))")
     if "posted_at" not in [r[1] for r in c.execute("PRAGMA table_info(reviews)")]:
@@ -2238,6 +2241,8 @@ class Router:
             # #312: fix runs are used up: the PR needs a manager decision
             self.wait(card, worker, p, x, now)
             return
+        if self.update_stale(card, worker, p, head):
+            return
         if head == fhead and now - last < FIX_GAP:
             print(f"#{card} {worker}: fix run {n} ended < {FIX_GAP // 60} min ago, same head; waiting")
             return
@@ -2287,6 +2292,32 @@ class Router:
                        " WHERE card=?", (now, pid, st, card))
         self.act("now", card, worker)
         self.act("status", card, worker)
+
+    def update_stale(self, card, worker, p, head):
+        """#1486: red CI on a branch behind main, main green: update the
+        branch (gh pr update-branch) instead of a fix run; no fix run is
+        counted. Once per PR: red again after the update -> a normal fix
+        run. True = updated, wait for the new CI result."""
+        url = p["url"]
+        if not str(p.get("fix") or "").startswith("ci:") or p.get("changes"):
+            return False
+        if self.dry:  # a dry run changes nothing
+            return False
+        if self.c.execute("SELECT 1 FROM updates WHERE pr=?", (url,)).fetchone():
+            return False
+        try:
+            out = run(env("ROUTE_UPDATE_CMD", os.path.join(HERE, "update-stale-pr-branch")),
+                      url.rstrip("/").rsplit("/", 1)[-1]).strip()
+        except (RuntimeError, subprocess.SubprocessError) as e:
+            print(f"#{card} {worker}: stale-branch check failed ({e}); fix run goes on")
+            return False
+        if out != "updated":
+            return False
+        print(f"#{card} {worker}: updated from main, no fix run (#1486)")
+        if not self.dry:
+            self.c.execute("INSERT OR REPLACE INTO updates(pr, head) VALUES(?,?)", (url, head))
+            journal(f"update: #{card} PR {url} updated from main, no fix run")
+        return True
 
     def limit_hit(self, card, worker, pr, reset):
         """#676: a run ended with "You've hit your ... limit". Pause the
