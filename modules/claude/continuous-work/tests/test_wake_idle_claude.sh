@@ -9,6 +9,8 @@ HERE=$(cd "$(dirname "$0")/.." && pwd)
 S=${1:-$HERE/wake-idle-claude.sh}
 T=$(mktemp -d)
 export STATE_DIR=$T/state TMUX_SOCKET=wake$$ WORK_SESSION=work BOARD_CMD=$T/board IDLE_QUIET_SECS=90
+# #1553: no merge timer unless a test makes one (not the host's file)
+export MERGE_TIMER_FILE=$T/merge-sweep.timer
 mkdir -p "$STATE_DIR"
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
@@ -182,6 +184,17 @@ rm -f "$T/wo"; MX=5 MERGE_SWEEP_ENABLED=1 MERGE_CMD=$T/merge sh "$S" >/dev/null 
 check "23 sweep fails: logged, exit 0" '[ $rc -eq 0 ] && grep -q "merge sweep failed (rc 5)" "$STATE_DIR/claude-work.log"'
 rm -f "$T/wo"; RX=6 MERGE_SWEEP_ENABLED=1 MERGE_CMD=$T/merge sh "$S" >/dev/null 2>&1; rc=$?
 check "23b retarget fails: logged, sweep still runs" '[ $rc -eq 0 ] && grep -q "retarget failed (rc 6)" "$STATE_DIR/claude-work.log" && grep -q merge "$T/wo"'
+# #1553: the merge timer is installed -> no retarget/sweep in the
+# wake run; MERGE_SWEEP_IN_WAKE=1 brings them back.
+touch "$MERGE_TIMER_FILE"; rm -f "$T/wo"
+MERGE_SWEEP_ENABLED=1 ROUTE_ENABLED=1 ROUTE_CMD=$T/route2 MERGE_CMD=$T/merge sh "$S" >/dev/null 2>&1
+check "23f #1553: timer installed: router only, no sweep step" '[ "$(cat "$T/wo")" = route ]'
+rm -f "$T/wo"; MERGE_SWEEP_IN_WAKE=1 MERGE_SWEEP_ENABLED=1 ROUTE_ENABLED=1 ROUTE_CMD=$T/route2 MERGE_CMD=$T/merge sh "$S" >/dev/null 2>&1
+check "23g #1553: MERGE_SWEEP_IN_WAKE=1: sweep runs anyway" '[ "$(tr "\n" " " < "$T/wo")" = "route retarget merge " ]'
+rm -f "$MERGE_TIMER_FILE" "$T/wo"
+MERGE_SWEEP_IN_WAKE=0 MERGE_SWEEP_ENABLED=1 ROUTE_ENABLED=1 ROUTE_CMD=$T/route2 MERGE_CMD=$T/merge sh "$S" >/dev/null 2>&1
+check "23h #1553: MERGE_SWEEP_IN_WAKE=0: no sweep, no timer" '[ "$(cat "$T/wo")" = route ]'
+rm -f "$T/wo"
 # #1350: each step logs "step NAME: Ns rc N" (a slow tick shows its
 # slow step); a failing step's rc reaches both lines.
 L=$STATE_DIR/claude-work.log; : > "$L"; rm -f "$T/wo"
