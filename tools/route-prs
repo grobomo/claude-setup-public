@@ -14,8 +14,10 @@
 # ERROR (the two shapes in statusCheckRollup).
 # pending (#312): true while a check still runs (open PRs only).
 # changes (#340, #344): true when the manager asked for a change
-#   after the head commit: a comment or review newer than the head
-#   commit's committedDate, by the owner login, that has a line
+#   after the last real commit: a comment or review newer than the
+#   committer date of the newest PR commit with fewer than 2 parents
+#   (#1541: merge commits, e.g. an auto "Merge branch 'main'", do not
+#   count; all merges -> the newest commit), by the owner login, that has a line
 #   "<!-- manager: changes -->" (alone, or after one speaker tag such
 #   as "[L4 claude] ": the secretary adds it, #746) or starts with "[claude] Review:
 #   changes" or "[L4 claude] Review: changes". A bare "Manager
@@ -26,8 +28,9 @@
 #   #879: not when the file pr-N-HEAD12.ok exists in the auto-reviews dir
 #   (written by tools/approve-pr, see review_dir()): the send-back crossed
 #   a push. A comment never clears it: all actors post as one login.
-#   Open PRs only; 3 REST reads each (head commit, comments,
-#   reviews; #1374, not GraphQL). gh error -> false.
+#   Open PRs only; REST reads (#1374, not GraphQL): comments and
+#   reviews, plus the PR commit list only when a candidate ask
+#   exists (#1541): 2 or 3 per PR. gh error -> false.
 # merged (#331): mergedAt (ISO 8601, UTC "Z"), "" if not merged.
 # ask_at (#547): epoch seconds of that comment, 0 if none. A "changes"
 #   review newer than the last fix run is a new ask even on the same
@@ -178,22 +181,31 @@ def rest(path, jq):
                 out.append(l.strip())
     return out
 def ask(x):
-    """(body, epoch) of the newest change request after the head commit, or None."""
+    """(body, epoch) of the newest change request after the last non-merge commit, or None."""
     if x.get("state") != "OPEN":
         return None
     try:
         # #1374: REST, not `gh pr view` (GraphQL, 304 reads/h).
         # REST has its own hourly budget.
-        n, sha = x["number"], x.get("headRefOid") or ""
-        head = when(rest("repos/%s/commits/%s" % (R, sha),
-                         ".commit.committer.date")[0])
+        n = x["number"]
         me = owner()
         q = "%s?per_page=100"
         ms = (rest(q % ("repos/%s/issues/%s/comments" % (R, n)), ITEM) +
               rest(q % ("repos/%s/pulls/%s/reviews" % (R, n)), ITEM))
         hits = [(when(m.get("at")), m.get("body")) for m in ms
                 if me and m.get("login") == me and asks(m.get("body"))]
-        hits = [h for h in hits if h[0] > head]
+        if not hits:
+            return None
+        # #1541: the reference time is the newest commit with < 2
+        # parents: a "Merge branch 'main'" pushed by a branch
+        # updater after a send-back must not hide it. All merges
+        # (or none listed): the newest commit of any kind.
+        cs = rest(q % ("repos/%s/pulls/%s/commits" % (R, n)),
+                  ".[] | {d: .commit.committer.date,"
+                  " m: ((.parents | length) > 1)}")
+        own = [when(c["d"]) for c in cs if not c["m"]]
+        ref = max(own or [when(c["d"]) for c in cs])
+        hits = [h for h in hits if h[0] > ref]
         if not hits:
             return None
         t, body = max(hits, key=lambda h: h[0])
