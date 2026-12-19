@@ -86,7 +86,7 @@ r
 chk "P13 '#500 phase 10' does not match phase 1" '[[ $OUT == "would add plan-fb-1" ]]'
 rm "$T/open"; touch "$T/board-fails"
 r --apply
-chk "P14 board list fails: rc 1, nothing written, no stamp" '[ $RC = 1 ] && [ ! -e "$T/st" ]'
+chk "P14 board list fails: rc 1, nothing written, no stamp" '[ $RC = 1 ] && [ ! -e "$T/st/pb.md" ] && [ ! -e "$T/st/roles/planner/last-run" ]'
 rm "$T/board-fails"
 
 rm -rf "$T/st" "$T/plans"/*
@@ -117,4 +117,21 @@ PLANNER_WORKERS=3 PLANNER_NOW=1000060 r --apply --starved
 chk "P23 --starved skips the cooldown, adds entries, restamps" '[[ $OUT == added* ]] && [ "$(cat "$T/st/roles/planner/last-run")" = 1000060 ]'
 touch "$T/st/STOP-ALL"; PLANNER_WORKERS=3 r --apply --starved
 chk "P24 --starved still honours STOP-ALL" '[[ $OUT == *STOP-ALL* ]]'
+J=$T/st/roles/planner/journal
+rm -rf "$T/st"; printf '# b\n' >"$T/backlog.md"; PLANNER_WORKERS=3 r --apply
+chk "P25 run writes one journal: ok, added N" '[ "$(ls $J | wc -l)" = 1 ] && grep -q "\"status\": \"ok\"" $J/* && grep -q "added [0-9] cards" $J/*'
+PLANNER_NOW=1000060 r --apply
+chk "P26 cooldown skip journals too" '[ "$(ls $J | wc -l)" = 2 ] && grep -lq cooldown $J/*'
+r
+chk "P27 dry run writes no journal" '[ "$(ls $J | wc -l)" = 2 ]'
+touch "$T/board-fails"; PLANNER_NOW=1000000 r --apply --starved; rm "$T/board-fails"
+chk "P28 board failure: status failed with blocker" '[ $RC = 1 ] && grep -lq "\"failed\"" $J/*'
+for i in $(seq 60); do PLANNER_NOW=1000060 r --apply; done
+chk "P29 prune keeps newest 50" '[ "$(ls $J | wc -l)" = 50 ]'
+AV=$D/../../comms-app
+OUT=$(python3 -I -c "
+import sys,time; sys.path.insert(0,'$AV'); import agents_view as v
+a=[x for x in v.AGENTS if x['name']=='planner'][0]
+print(v.agent_view(a,'$T/st',time.time())['state'])")
+chk "P30 agents_view reads the journal as a real state" '[[ $OUT == ok ]]'
 echo "passed $P failed $F"; [ "$F" = 0 ]
