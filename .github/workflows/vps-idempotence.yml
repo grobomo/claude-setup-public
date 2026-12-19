@@ -1,0 +1,31 @@
+# Apply the container-safe VPS roles twice; fail if the second run
+# changes anything (#1274). See wiki/howto/vps-idempotence-ci.md.
+name: vps-idempotence
+on:
+  pull_request:
+    paths:
+      - "modules/vps-builder/**"
+      - ".github/workflows/vps-idempotence.yml"
+  push:
+    branches: [main]
+    paths:
+      - "modules/vps-builder/**"
+permissions:
+  contents: read
+jobs:
+  twice-run:
+    runs-on: ubuntu-latest
+    container: quay.io/almalinuxorg/almalinux:10
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install ansible-core and sudo (distro packages; a real VPS has sudo)
+        run: dnf -y install ansible-core sudo
+      - name: Test the check itself
+        run: sh modules/vps-builder/tests/test_check_playbook_idempotent.sh
+      - name: Apply twice, second run must be clean
+        env:
+          ANSIBLE_ROLES_PATH: modules/vps-builder/roles
+        run: >-
+          modules/vps-builder/check-playbook-idempotent.sh
+          modules/vps-builder/idempotence-check.yml -i localhost,

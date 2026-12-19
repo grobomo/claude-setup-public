@@ -150,6 +150,13 @@ end5 'DONE ALREADY: merged in PR 60'
 chk "X3 DONE ALREADY -> note, unlabel, not moved, no failure" '[[ $LOG == *"act note 5 claude2: DONE ALREADY: merged in PR 60"* && $LOG == *"act unlabel 5"* && $LOG != *"act move"* && $LOG != *"without a PR"* ]] && [ -z "$(rows)" ] && grep -q "\"kind\": \"done\"" "$T/state/flags.jsonl"'
 end5 '**FLAG:** tests need root'
 chk "X4 markdown bold FLAG still a flag" '[[ $LOG == *"move 5 Queued"* && $LOG != *"without a PR"* ]] && grep -q "\"kind\": \"flag\"" "$T/state/flags.jsonl"'
+# #1416: "FLAG: can't do ... PR N" -> board block, not a failure
+end5 'Stopped early.\nFLAG: can'"'"'t do: card needs PR 1133 merged first'
+chk "X4a needs PR N -> Queued, block, no failure" '[[ $LOG == *"move 5 Queued"* && $LOG == *"act block 5 waits on PR 1133"* && $LOG == *"blocked on PR 1133 (worker flag)"* && $LOG != *"without a PR"* && $LOG != *unlabel* ]] && [ -z "$(rows)" ] && [ -z "$(sql "select n from fails")" ]'
+end5 "FLAG: can't do: needs a decision from the user"
+chk "X4b can't do, no PR number -> normal flag, no block" '[[ $LOG != *"act block"* && $LOG == *"act unlabel 5"* ]]'
+end5 'Done. Merged PR 12 earlier.'
+chk "X4c PR number but no FLAG -> normal failure, no block" '[[ $LOG != *"act block"* && $LOG == *"without a PR (failure 1"* ]]'
 reset; cards "$(card 5 Queued 3 "$W")" "$(card 6 Queued 3 "$W")"
 echo '[{"state":"MERGED","url":"u/pull/60","merged":"2026-12-13T09:00:00Z"}]' >"$T/prs/5"; r
 chk "X5 merged PR -> not started, flag, note, unlabel; next card starts" '[[ $LOG != *"start claude2 5"* && $LOG == *"act unlabel 5"* && $LOG == *"act note 5 not started: PR u/pull/60"* && $LOG == *"start claude2 6"* ]] && grep -q "\"card\": 5.*\"kind\": \"done\"" "$T/state/flags.jsonl"'
