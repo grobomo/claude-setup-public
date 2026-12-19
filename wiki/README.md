@@ -163,6 +163,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0126 A worker in p0-standby rebases its conflicting PRs](decisions/0126-p0-standby-rebases.md)
 - [0130 A worker in p0-standby also runs its send-back fixes](decisions/0130-p0-standby-fixes-send-backs.md)
 - [0131 Protected OK carry](decisions/0131-protected-ok-carry.md): the Manager: OK review survives clean main-merges
+- [0133 Protected paths in two tiers](decisions/0133-protected-path-tiers.md): process tools merge via the sweep with the review gate forced to block (#1552) -- proposed
 - [0128 The P0 split cap is a rolling window, not a lifetime count](decisions/0128-p0-split-rolling-cap.md)
 - [0129 The batch draft survives a disjoint main move while its CI runs](decisions/0129-batch-keeps-draft-while-ci-pending-and-main-disjoint.md)
 - [0111 TOTP code at the gsu terminal, no push yet](decisions/0111-totp-code-at-gsu-terminal.md)
