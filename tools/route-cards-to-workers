@@ -3159,12 +3159,18 @@ class Router:
         split run of the P0. Never while P0 is pending (p0 is None then).
         One at a time, SPLIT_MAX per P0 key, open p0-of-N cards fewer than
         the workers, same STOP-ALL, limits and room checks as a start."""
-        if not p0 or env("ROUTE_P0_SPLIT") == "off" or self.split_ended:
-            return  # (after an ended run `cards` lacks its new cards: wait a tick)
+        if not p0:
+            return
         n, key = p0["card"], f"{p0['card']} {p0.get('when', '')}"
+        if env("ROUTE_P0_SPLIT") == "off" or self.split_ended:
+            # (after an ended run `cards` lacks its new cards: wait a tick)
+            print(f"split #{n}: off or a split just ended; wait")
+            return
         if not any(x["number"] == n and x.get("state") == "OPEN" for x in cards):
+            print(f"split #{n}: P0 card not open; no split")
             return
         if self.c.execute("SELECT 1 FROM splits WHERE state='running'").fetchone():
+            print(f"split #{n}: a split run is running; wait")
             return
         # #1525: a rolling window, not a lifetime count: a long P0 keeps
         # feeding standby workers, runaway splits still stop.
@@ -3175,20 +3181,23 @@ class Router:
             print(f"split #{n}: {used} runs in the last {win}s; wait")
             self.split_cap_item(n, key, now, win)
             return
-        # #1514: count only cards a worker can still work on: Now, or Queued
-        # and startable (assign's pool test). Verify cards and cards with an
-        # open PR (a routes row) are not supply; counting them kept room < 0.
+        # #1568: supply = startable Queued p0-of-N cards (assign's pool test).
+        # Now cards are not counted: a Now card is on a busy worker (not idle)
+        # or waits for its PR to merge (a routes row); either way no standby
+        # worker could start it. k = idle standby workers - supply.
         taken = {c for (c,) in self.c.execute("SELECT card FROM routes")} | self.freed
         parents = open_parents(cards)
-        open_ = sum(1 for x in cards if f"p0-of-{n}" in x.get("labels", [])
-                    and x.get("state") == "OPEN" and (x.get("status") == "Now" or (
-                        x.get("status") == "Queued" and for_workers(x)
-                        and BLOCKED not in x.get("labels", [])
-                        and x["number"] not in taken and x["number"] not in parents)))
-        room = len(self.workers) - open_
+        supply = sum(1 for x in cards if f"p0-of-{n}" in x.get("labels", [])
+                     and x.get("state") == "OPEN" and x.get("status") == "Queued"
+                     and for_workers(x) and BLOCKED not in x.get("labels", [])
+                     and x["number"] not in taken and x["number"] not in parents)
         idle = [w for w in self.workers if self.verdict.get(w, {}).get("state") == "p0-standby"]
-        k = min(len(idle), room)
+        if not idle:
+            print(f"split #{n}: no worker in p0-standby; wait")
+            return
+        k = len(idle) - supply
         if k < 1:
+            print(f"split #{n}: no room: {len(idle)} standby, {supply} startable p0 cards")
             return
         why = limits_or_local_busy(now)
         if why or os.path.exists(stop_file()):
@@ -3196,6 +3205,7 @@ class Router:
             return
         w = next((w for w in idle if not self.where(w) and not worker_stopped(w)), None)
         if not w:  # remote workers have no split verb (worker-ctl keys runs by card)
+            print(f"split #{n}: standby workers are remote or stopped; no split verb")
             return
         print(f"split #{n}: {w} standby -> split run, up to {k} cards")
         if self.dry:
