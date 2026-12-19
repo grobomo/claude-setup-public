@@ -1,5 +1,6 @@
 # 0136: The pipeline runs without the manager
 
+Topics: workers
 Status: proposed (2026-12-19, P0 #1420)
 
 ## Context

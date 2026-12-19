@@ -42,7 +42,7 @@ Sudo stays a user gate on purpose. Workers write the sudo plan and the wiki/queu
 
 The manager keeps three jobs: replies to the user (secretary), the tier S OK review, and fixing stages that miss a target. Release cuts (cut-release) are tier S and follow the same path.
 
-GitHub's own merge queue does the same job, but the docs pages read do not state whether a repo owned by a personal account can use it. grobomo is a personal account. Moving the repo to an organization is a security-boundary change and needs the user's yes, so it is not in this plan. The own merger is built so it can be swapped out later.
+GitHub's own merge queue does the same job, but the docs pages read do not state whether a repo owned by a personal account can use it. The repo is owned by a personal account. Moving the repo to an organization is a security-boundary change and needs the user's yes, so it is not in this plan. The own merger is built so it can be swapped out later.
 
 ## Targets and metrics (one flow line)
 
