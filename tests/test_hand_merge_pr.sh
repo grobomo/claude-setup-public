@@ -22,7 +22,7 @@ cp "$D/modules/claude/continuous-work/guard-protected-merge.py" \
 cp "$D/tools/hand-merge-pr" "$D/tools/route-merge-green-prs" \
    "$D/tools/check-protected-paths" "$D/tools/gh_limit.py" \
    "$D/tools/approve-pr" "$D/tools/steps-to-pending" "$D/tools/duty-ledger" \
-   "$D/tools/merge_lock.py" "$D/tools/refresh_slot.py" "$D/tools/merge_batch_tokens.py" "$D/tools/merge_batch_sweep.py" "$D/tools/merge_batch_bisect.py" "$D/tools/atomic_write.py" "$D/tools/atomic_write.py" "$T/tools/"
+   "$D/tools/merge_lock.py" "$D/tools/refresh_slot.py" "$D/tools/merge_batch_tokens.py" "$D/tools/merge_batch_sweep.py" "$D/tools/merge_priority.py" "$D/tools/merge_batch_bisect.py" "$D/tools/atomic_write.py" "$D/tools/atomic_write.py" "$T/tools/"
 cp "$D/.github/CODEOWNERS" "$T/.github/"
 cat >"$T/bin/gh" <<GH
 #!/bin/bash
@@ -210,6 +210,25 @@ has "#1563 free: slot written for PR 4" xdg/claude-setup/merge-sweep.json '"pr":
 echo '{"state":"OPEN","headRefOid":"3333333333333333333333333333333333333333","statusCheckRollup":[{"__typename":"CheckRun","name":"a","status":"IN_PROGRESS"}]}' >"$T/holder.json"
 t "#1563 PR 4 now holds it: another behind PR waits" 6 14
 lacks "#1563 two calls refresh one: no 2nd update" gh.log "pr update-branch"
+# #1578: a holder that waits on the manager must not block others
+slotat() { printf '{"refresh":{"pr":"%s","head_before":"%s","head_after":"","at":%s,"count":1}}' "$1" "$2" "$3" >"$SL"; }
+DONE='{"state":"OPEN","headRefOid":"3333333333333333333333333333333333333333","statusCheckRollup":[{"__typename":"CheckRun","name":"a","status":"COMPLETED"}]}'
+RUN='{"state":"OPEN","headRefOid":"3333333333333333333333333333333333333333","statusCheckRollup":[{"__typename":"CheckRun","name":"a","status":"IN_PROGRESS"}]}'
+B3=3333333333333333333333333333333333333333
+rm -f "$SL"; slotat 2 $B3 $NOW; echo "$DONE" >"$T/holder.json"
+t "#1578 green holder without OK: waits" 6 4
+has "#1578 alert raised" sec.log "add-local alert refresh slot: PR 2 blocks PR 4"
+has "#1578 alert names both PRs" sec.log "PR 4 waits for the refresh slot held by PR 2"
+t "#1578 second try: no second alert" 6 4
+lacks "#1578 alert once" sec.log "add-local alert"
+slotat 2 $B3 $((NOW-1200)); echo "$DONE" >"$T/holder.json"
+t "#1578 stale holder: slot freed, update" 1 4
+has "#1578 freed: log line" out.log "refresh slot of PR 2 freed"
+has "#1578 freed: update-branch called" gh.log "pr update-branch 4"
+slotat 2 $B3 $((NOW-1200)); echo "$RUN" >"$T/holder.json"
+t "#1578 old holder with CI running: kept" 6 4
+lacks "#1578 CI running: no update" gh.log "pr update-branch"
+lacks "#1578 CI running: no alert" sec.log "add-local alert"
 rm -f "$SL" "$T/holder.json" "$T/behind" "$RF"
 rm -f "$T/parents" "$T/mine" "$T/theirs" "$RF" "$T/behind"
 # #1345: auto-review of the head (the fake gh head is 111111111111)

@@ -77,5 +77,18 @@ chk "H3 OK for another head does not count" '[ "$(hb)" = "1 1" ]'
 printf 'x' >"$T/rev/pr-13-${H2:0:12}.ok"; r
 chk "H4 both approved: review list empty" '[ "$(hb)" = "0 2" ]'
 
+# #1575: sent back (no push since) or a protected OK on the head:
+# also not a review wait. route-prs gives the flags.
+rm -f "$T"/rev/*
+pj() { # CARD HEAD SENT_BACK OK_HEAD
+  printf '[{"number":%s,"state":"OPEN","url":"u/pull/%s","head":"%s","fix":"","changes":false,"ask_at":0,"bodytag":"t","sent_back":%s,"ok_head":%s}]' $(($1+7)) $(($1+7)) "$2" "$3" "$4" >"$T/prs/$1"; }
+pj 5 $H1 false false; pj 6 $H2 false false; r
+chk "H5 no flags: both PRs wait for review" '[ "$(hb)" = "2 0" ]'
+pj 5 $H1 true false; r
+chk "H6 sent back, no push: left out" '[ "$(hb)" = "1 1" ]'
+pj 6 $H2 false true; r
+chk "H7 protected OK on head: left out" '[ "$(hb)" = "0 2" ]'
+pj 5 $H2 false false; r
+chk "H8 push after send-back: back in review" '[ "$(hb)" = "1 1" ]'
 echo "passed $P failed $F"
 [ $F = 0 ]

@@ -134,6 +134,7 @@ import merge_lock  # #1363: one lock shared by every merger
 import refresh_slot  # #1563: the refresh slot, shared with hand-merge-pr
 import merge_batch_tokens  # #1462: PRs a live batch token names
 import merge_batch_sweep  # #1496: batch step of the sweep
+import merge_priority  # #1549: priority hold of a starved batch
 try:
     import gh_limit  # #669: secondary-rate-limit backoff
 except ImportError:
@@ -554,7 +555,9 @@ class Sweep:
         arc, _ = call(self.sec, "add-local", "alert", f"PR {n}: conflict, no route",
                       f"PR {n} (card #{card}) has a conflict and the router does not"
                       f" track card #{card}, so no worker will rebase it (head {head[:7]})."
-                      f" Take the manager/blocked label off the card, or close the PR.")
+                      f" The card has no route row (not a label: a held label keeps"
+                      f" the route of an open PR, #1561). Close the PR, or move"
+                      f" the card to Queued so the router adopts the PR.")
         if arc:
             log(f"{who}: could not queue the no-route alert (rc {arc})")
         else:
@@ -873,6 +876,14 @@ class Sweep:
             log(f"{who}: auto-review asked for changes; advisory (#948), merging on green")
         elif back:
             log(f"{who}: sent back by manager, waiting for a fix push")
+            return
+        def pr_files():
+            rc, out = call(self.gh, "pr", "view", n, "--json", "files",
+                           "--jq", ".files[].path", *(["-R", self.repo] if self.repo else []))
+            return set(out.split()) if rc == 0 and out.strip() else None
+        hold = merge_priority.waits_for(state_dir(), n, pr_files, log)
+        if hold:
+            log(f"{who}: {hold}")
             return
         args = ["--owner", worker, "--saved-review", n]
         with merge_lock.hold(0) as held:  # #1363: never wait, never

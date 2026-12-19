@@ -28,3 +28,4 @@ Owner "manager" means the manager Claude acts; "user" means it goes to Pending a
 - OLD PR (manager): a worker PR open over 4 h. Merge, send back, or close it today.
 - MERGE BACKLOG (manager, not in the alarm agent allowlist): approved PRs (OK on the current head) wait to merge, one line for all (#1396). Check the merge trains / batch train (#1342); the line names the oldest PR.
 - deploy:* (manager, from `tools/deploy-main`; plan step 1): main could not be deployed to the live tree. Read the deploy log; fix the tree or the merge, never force.
+- deploy-main: merge lock busy for N runs (manager, #1576): merges held the merge lock past the 120 s wait 3 ticks in a row, so main is not deployed. Find the holder (`fuser` on the merge lock), let it finish or stop a hung merger; the next tick deploys.

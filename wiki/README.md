@@ -163,6 +163,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0126 A worker in p0-standby rebases its conflicting PRs](decisions/0126-p0-standby-rebases.md)
 - [0130 A worker in p0-standby also runs its send-back fixes](decisions/0130-p0-standby-fixes-send-backs.md)
 - [0131 Protected OK carry](decisions/0131-protected-ok-carry.md): the Manager: OK review survives clean main-merges
+- [0133 Protected paths in two tiers](decisions/0133-protected-path-tiers.md): process tools merge via the sweep with the review gate forced to block (#1552) -- proposed
 - [0128 The P0 split cap is a rolling window, not a lifetime count](decisions/0128-p0-split-rolling-cap.md)
 - [0129 The batch draft survives a disjoint main move while its CI runs](decisions/0129-batch-keeps-draft-while-ci-pending-and-main-disjoint.md)
 - [0111 TOTP code at the gsu terminal, no push yet](decisions/0111-totp-code-at-gsu-terminal.md)
@@ -177,7 +178,9 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0120 CI pulls debian and alpine from a ghcr.io mirror, pinned by digest (#1369)](decisions/0120-ci-images-from-ghcr-mirror.md) -- proposed
 - [0127 Refresh slot: after 2 refreshes, merge when main moved only in other files (#1523)](decisions/0127-refresh-cap-merge-on-disjoint.md)
 - [0121 CI runs once per change; stale runs cancel (#1329)](decisions/0121-ci-no-duplicate-push-runs.md)
+- [0125 Batch merge train replaces the serial step (#1455)](decisions/0125-batch-merge-train.md)
 - [0123 The manager delegates work; it does not do it (#1395)](decisions/0123-manager-delegates-not-does.md)
+- [0122 prod moves only after the tap; rollback is a forced push inside the tap (#1451)](decisions/0122-rollback-force-push-after-tap.md)
 - [Decision records: template and Topics line](decisions/README.md)
 - [0020 sudo window: sudo itself enforces the end time](decisions/0020-sudo-window-notafter-expiry.md) (old name; now "gsu run", see 0030)
 - [0021 gitleaks in CI for secret patterns (proposed)](decisions/0021-gitleaks-in-ci.md)

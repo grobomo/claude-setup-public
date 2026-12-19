@@ -11,6 +11,10 @@ merge next, so only one PR is refreshed at a time. The slot is the
   take(n, head, count)     write the record after a successful update
   read()                   the record from disk, or None
   pending(pr)              True while a check of the PR still runs
+  stale(rec, pr, now)      True: held over STALE_MIN (15) min, no CI
+                           runs on the holder (#1578)
+  alerted(rec, pr_head)    True if the manager was already told (#1578)
+  mark_alerted(head)       remember that, in the slot record
 """
 import json
 import os
@@ -57,15 +61,40 @@ def pending(pr):
     return False
 
 
+def stale(s, pr, now=None):
+    """#1578: the slot was taken over STALE_MIN (15) minutes ago and no
+    check runs on the holder: it waits on something else (a manager
+    review), so it must not block the others. pr None: not stale (the
+    holder rule frees a merged or closed PR itself)."""
+    if not isinstance(s, dict) or not isinstance(pr, dict):
+        return False
+    age = (time.time() if now is None else now) - float(s.get("at") or 0)
+    lim = 60 * float(os.environ.get("SLOT_STALE_MIN") or "15")
+    return age > lim and not pending(pr)
+
+
+def alerted(s, head):
+    return isinstance(s, dict) and s.get("alerted") == head
+
+
+def mark_alerted(head):
+    d = _load()
+    if isinstance(d.get(KEY), dict):
+        d[KEY]["alerted"] = head
+        write_atomic(path(), json.dumps(d))
+
+
 def holder(s, n, pr, now=None):
     """The PR (str) holding the slot for PR n, or "" if it is free.
     Frees when the holder is merged or closed (pr None), its new CI
     finished, a worker pushed over the refreshed head, or after
-    SLOT_MAX_MIN (90) minutes."""
+    SLOT_MAX_MIN (90) minutes, or when it is stale (#1578)."""
     if not isinstance(s, dict) or s.get("pr") in (None, n, str(n)):
         return ""
     age = (time.time() if now is None else now) - float(s.get("at") or 0)
     if pr is None or age > 60 * float(os.environ.get("SLOT_MAX_MIN") or "90"):
+        return ""
+    if stale(s, pr, now):
         return ""
     head = pr.get("headRefOid") or ""
     if head == s.get("head_before"):
