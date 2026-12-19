@@ -124,19 +124,11 @@ Remote workers (#814): worker-launch wraps its RUN the same way; it is
 root-installed, so a deploy-fleet request (card 814) reinstalls it.
 
 ## Phases
-A. Research (this card).
-B. Measure: log MemAvailable and worker RSS per tick (no
-   behavior change).
-C. Admission gate in route-cards-to-workers, with tests
-   (fake meminfo file) and a mutation check. Before enforcing,
-   run `tools/report-admission-shadow` (#815, how-to:
-   wiki/howto/router-admission-shadow.md).
-D. earlyoom: rule 6 review, gsu plan, install, config in repo.
-   Done: #661 (PR 460), installed by gsu 2026-12-15.
-E. App: show "waiting for RAM" on the board. Done: #875
-   (ram_wait in serve-comms-app.py: last admission row says
-   refused for RAM -> line on the top Queued card
-   without a manager or blocked label).
+1. Research: oomd vs earlyoom, findings and design in this page (built: #639).
+2. Measure: log MemAvailable and worker RSS per tick, no behavior change (built: #660, #662).
+3. Enforce the admission gate in route-cards-to-workers, with tests (fake meminfo file) and a mutation check. The gate runs in shadow mode today (#660, decision 0077); read `tools/report-admission-shadow` (#815, how-to: wiki/howto/router-admission-shadow.md) first, then turn enforcing on only when its numbers support it.
+4. earlyoom: rule 6 review, gsu plan, install, config in repo (built: #661, installed by gsu 2026-12-15).
+5. App: show "waiting for RAM" on the board (built: #875, ram_wait in serve-comms-app.py: last admission row says refused for RAM -> line on the top Queued card without a manager or blocked label).
 
 ## Open questions (for the manager)
 1. Is 2.4 GB the permanent size, or will the server grow?
