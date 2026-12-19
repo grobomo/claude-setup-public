@@ -706,6 +706,9 @@ rm -rf "$T/w"
 act unlabel 5
 t "R14 unlabel removes worker-ok, adds manager (#830)" \
   'echo "$LOG" | grep -qx "gh issue edit 5 -R o/r --remove-label worker-ok --add-label manager"'
+act block 5 "waits on PR 9"
+t "R14b block runs board block N WHY (#1416)" \
+  'echo "$LOG" | grep -qx "board block 5 waits on PR 9"'
 echo >"$T/board.env"; act note 5 hi
 t "R15 no REPO -> refused" '[ $RC = 2 ] && [ -z "$LOG" ]'
 

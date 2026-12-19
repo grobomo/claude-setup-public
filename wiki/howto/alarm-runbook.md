@@ -17,6 +17,7 @@ Owner "manager" means the manager Claude acts; "user" means it goes to Pending a
 - PR CAP (manager): the worker's PRs wait for review. Only fires when ROUTE_MAX_OPEN_PRS is set above 0; the default is no cap (#1174, decision 0108). Review them now ([review-worker-prs](review-worker-prs.md)).
 - STUCK PR (manager): fix runs used up. Read the failing check; take the PR over, send a sharper spec, or close it and re-spec the card (example: #844, diagnose first).
 - CRASHED (manager): process gone, router did not clean up. Check the route log; the router frees the row on its next run, else report a router bug.
+- HOST-BUSY (manager): the router holds a worker because load or memory is high; the line names the top 3 CPU users. Check they are expected (load test, CI); stop a stray burner by hand. The alarm never kills.
 - LONG / HUNG (manager): long run or no new step. Look at the worker's last steps; stop it only if it loops.
 - EXAM FAILED (manager): fix the cause, then re-run `run-worker-exam`.
 - NOT LOGGED IN (user): Claude login missing; the user logs in as that worker via gsu.
@@ -25,4 +26,5 @@ Owner "manager" means the manager Claude acts; "user" means it goes to Pending a
 ## PRs and deploys
 
 - OLD PR (manager): a worker PR open over 4 h. Merge, send back, or close it today.
+- MERGE BACKLOG (manager, not in the alarm agent allowlist): approved PRs (OK on the current head) wait to merge, one line for all (#1396). Check the merge trains / batch train (#1342); the line names the oldest PR.
 - deploy:* (manager, from `tools/deploy-main`; plan step 1): main could not be deployed to the live tree. Read the deploy log; fix the tree or the merge, never force.
