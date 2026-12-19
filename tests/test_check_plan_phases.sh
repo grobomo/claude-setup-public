@@ -36,9 +36,20 @@ printf 'Status: wip x\n' > "$P/wip.md"
 out=$(c "$T"); rc=$?
 [ $rc -eq 1 ] && echo "$out" | grep -q "FAIL wiki/plans/wip.md: unknown Status word 'wip'" && ok "Status: wip fails" || no "Status: wip fails"
 rm "$P/wip.md" "$P/rev.md"
+# #1483: a phase marked Done/built/merged without #N warns; with #N or mid-prose it does not
+printf 'Status: building: x\n\n## Phases\n\n0. Done 2026-12-17 (see above)\n1. **Built** x\n2. built: #12\n3. Merged in #7\n4. Needs a done-when check\n' > "$P/mark.md"
+out=$(c "$T"); rc=$?
+echo "$out" | grep -q 'mark.md: phase 0 says' && ok "warns: Done date without #N" || no "warns: Done date without #N"
+echo "$out" | grep -q 'mark.md: phase 1 says' && ok "warns: bold Built without #N" || no "warns: bold Built without #N"
+echo "$out" | grep -qE 'mark.md: phase [234]' && no "no warn: #N or mid-prose" || ok "no warn: #N or mid-prose"
+echo "$out" | grep -q '^ok' && no "mark warn is not ok" || ok "mark warn is not ok"
+[ $rc -eq 0 ] && ok "mark warn exits 0" || no "mark warn exits 0"
+rm "$P/mark.md"
 M=$D/tools/run-mutation
 if [ -x "$M" ] && [ -z "$CPP_MUT" ]; then
   r=$("$M" tools/check-plan-phases.py "(phases(text) or sec.group(1).strip())" "phases(text)" -- env CPP_MUT=1 bash tests/test_check_plan_phases.sh 2>&1)
   echo "$r" | grep -q '^CAUGHT' && ok "mutation: prose rule caught" || no "mutation: prose rule caught"
+  r=$("$M" tools/check-plan-phases.py "if MARK.search(item) and not pl.BUILT.search(item):" "if False:" -- env CPP_MUT=1 bash tests/test_check_plan_phases.sh 2>&1)
+  echo "$r" | grep -q '^CAUGHT' && ok "mutation: phase-mark check caught" || no "mutation: phase-mark check caught"
 fi
 exit $fail
