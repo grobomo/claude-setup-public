@@ -279,6 +279,12 @@ reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
 echo '[{"number":11,"state":"MERGED","url":"u11","merged":"2020-01-01T00:00:00Z"}]' >"$T/prs/5"
 rm -rf "$T/proc/45"; : >"$T/log"; r
 chk "C3o PR merged before the route -> still a failure" '[[ $LOG == *"ended without a PR (failure 1"* && $LOG == *"move 5 Queued"* ]]'
+# #1495: a card whose PR is merged is held; the note says how to free it
+reset; cards "$(card 5 Queued 3 "$W")"
+echo '[{"number":11,"state":"MERGED","url":"u11","merged":"2020-01-01T00:00:00Z"}]' >"$T/prs/5"
+: >"$T/log"; r
+chk "C3m merged PR before start -> unlabel, note says route-act relabel" '[[ $LOG == *"act unlabel 5"* && $LOG == *"not started: PR u11 for this card is merged."*"route-act relabel N"* && $LOG != *"Re-add worker-ok"* ]]'
+rm -f "$T/prs/5"
 # #314: a refused note must not crash routing
 reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")" "$(card 6 Queued 3 "$W")"
 rm -rf "$T/proc/45"; : >"$T/log"; touch "$T/actfail-note"; r

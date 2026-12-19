@@ -3632,7 +3632,8 @@ class Router:
                            "kind": "done", "text": "not started: PR merged already"})
             self.act("unlabel", n)
             self.act("note", n, f"not started: PR {new[0]} for this card is merged."
-                                " Re-add worker-ok if more work is left.")
+                                " If more work is left, run tools/route-act relabel N"
+                                " (or remove the manager label).")
             self.freed.add(n)
             self.adopted.add(n)  # not a failed start
             return False
