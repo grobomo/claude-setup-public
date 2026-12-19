@@ -206,13 +206,24 @@ def behind_main(gh, repo, head):
     return int(out) if rc == 0 and out.strip().isdigit() else None
 
 
+# #1527: compare lists at most 300 files and 250 commits
+# (docs.github.com/rest/commits/commits#compare-two-commits);
+# past either cap the list is partial, so treat it as unreadable.
+FILE_CAP = 300
+CAP_JQ = ('if (.files | length) >= 300 or .total_commits >= 250'
+          ' then "CAPPED" else .files[].filename end')
+
+
 def changed_files(gh, repo, base, head):
     """#1523: set of files in compare base...head (the commits head has
     that base lacks), None if it cannot be read."""
     rc, out = call(gh, "api", "--method", "GET",
                    f"repos/{repo or '{owner}/{repo}'}/compare/{base}...{head}",
-                   "--jq", ".files[].filename")
-    return set(out.split()) if rc == 0 else None
+                   "--jq", CAP_JQ)
+    names = out.split()
+    if rc != 0 or "CAPPED" in names or len(names) >= FILE_CAP:
+        return None  # #1527: a capped list may hide a shared file
+    return set(names)
 
 
 def files_overlap(gh, repo, head):
