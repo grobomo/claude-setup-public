@@ -31,13 +31,23 @@ c --strict "$T" >/dev/null && ok "heading suffix and case ok" || no "heading suf
 # #1443: an unknown first Status word fails in both modes
 printf 'Status: reviewed x\n\n## Cards\n\n1. a\n' > "$P/rev.md"
 out=$(c --strict "$T"); rc=$?
-[ $rc -eq 0 ] && echo "$out" | grep -q 'WARN wiki/plans/rev.md' && ok "reviewed w/o Phases warns only" || no "reviewed w/o Phases warns only"
+[ $rc -eq 1 ] && echo "$out" | grep -q 'FAIL wiki/plans/rev.md' && ok "reviewed w/o Phases fails strict" || no "reviewed w/o Phases fails strict"
+rm "$P/rev.md"
+# #1453: proposed is open: no Phases fails --strict; built is not open
+printf 'Status: proposed x\n\n## Cards\n\n1. a\n' > "$P/prop.md"
+printf 'Status: built x\n\nno phases\n' > "$P/built.md"
+out=$(c --strict "$T"); rc=$?
+[ $rc -eq 1 ] && echo "$out" | grep -q 'FAIL wiki/plans/prop.md' && ok "proposed w/o Phases fails strict" || no "proposed w/o Phases fails strict"
+echo "$out" | grep -q built.md && no "built plan passes" || ok "built plan passes"
+rm "$P/prop.md"; touch "$P/rev.md"
 printf 'Status: wip x\n' > "$P/wip.md"
 out=$(c "$T"); rc=$?
 [ $rc -eq 1 ] && echo "$out" | grep -q "FAIL wiki/plans/wip.md: unknown Status word 'wip'" && ok "Status: wip fails" || no "Status: wip fails"
 rm "$P/wip.md" "$P/rev.md"
 M=$D/tools/run-mutation
 if [ -x "$M" ] && [ -z "$CPP_MUT" ]; then
+  r2=$("$M" tools/check-plan-phases.py 'EXTRA_OPEN = {"proposed"}' 'EXTRA_OPEN = set()' -- env CPP_MUT=1 bash tests/test_check_plan_phases.sh 2>&1)
+  echo "$r2" | grep -q '^CAUGHT' && ok "mutation: proposed rule caught" || no "mutation: proposed rule caught"
   r=$("$M" tools/check-plan-phases.py "(phases(text) or sec.group(1).strip())" "phases(text)" -- env CPP_MUT=1 bash tests/test_check_plan_phases.sh 2>&1)
   echo "$r" | grep -q '^CAUGHT' && ok "mutation: prose rule caught" || no "mutation: prose rule caught"
 fi
