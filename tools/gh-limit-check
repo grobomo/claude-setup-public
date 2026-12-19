@@ -12,6 +12,12 @@
                                 and parent program over the last MIN minutes
                                 (default 30), most first. Rows logged before
                                 #819 show "-" and "?".
+  tools/gh-limit-check --hourly [HOURS]
+                                #1581: top 3 callers per clock hour over the
+                                last HOURS (default 24), newest hour first.
+The plain check also WARNs when the REST core quota (shared by every tool
+on the one gh login) is under 10% before its reset, naming the top caller
+of the last hour (#1581).
 Env: GH (gh command), GH_LIMIT_DIR (state dir).
 """
 import collections
@@ -53,6 +59,17 @@ def main(a):
         for (who, kind, sub, par), n in c.most_common(20):
             print(f"{n / mins:6.1f} {n:6d}  {who}  {kind}  {sub} <- {par}")
         return 0
+    if a[:1] == ["--hourly"] and (len(a) == 1 or (len(a) == 2 and a[1].isdigit() and int(a[1]) > 0)):
+        hours = int(a[1]) if len(a) == 2 else 24
+        by = collections.defaultdict(collections.Counter)
+        for p in rows(gh_limit.CALLS_LOG, now - hours * 3600):
+            by[int(p[0]) // 3600 * 3600][p[1]] += 1
+        print(f"top callers per hour, last {hours} h (calls  caller)")
+        for h in sorted(by, reverse=True):
+            c = by[h]
+            top = ", ".join(f"{n} {who}" for who, n in c.most_common(3))
+            print(f"{time.strftime('%m-%d %H:00', time.localtime(h))}  {sum(c.values()):5d}  {top}")
+        return 0
     if a:
         print(__doc__)
         return 2
@@ -62,15 +79,22 @@ def main(a):
         warns.append(f"{len(hits)} secondary rate limit hit(s) in the last hour (last: {hits[-1][1]})")
     try:
         r = subprocess.run([GH, "api", "rate_limit"], capture_output=True, text=True, timeout=30)
-        g = json.loads(r.stdout)["resources"]["graphql"]
+        res = json.loads(r.stdout)["resources"]
+        g = res["graphql"]
         if g["limit"] and g["remaining"] < 0.2 * g["limit"]:
             warns.append(f"GraphQL remaining {g['remaining']} of {g['limit']} (under 20%)")
+        c = res.get("core")  # #1581: REST quota ran out 2026-12-19
+        if c and c["limit"] and c["remaining"] < 0.1 * c["limit"]:
+            top = collections.Counter(p[1] for p in rows(gh_limit.CALLS_LOG, now - 3600)).most_common(1)
+            who = f"{top[0][0]} ({top[0][1]} calls)" if top else "unknown (empty call log)"
+            reset = time.strftime("%H:%M", time.localtime(c.get("reset", 0)))
+            warns.append(f"REST core remaining {c['remaining']} of {c['limit']} (under 10%), resets {reset}; top caller last hour: {who}")
     except (OSError, subprocess.TimeoutExpired, ValueError, KeyError):
         warns.append("could not read gh api rate_limit")
     for w in warns:
         print("WARN: " + w)
     if not warns:
-        print("ok: GraphQL quota fine, no secondary-limit hit in the last hour")
+        print("ok: GraphQL and REST core quota fine, no secondary-limit hit in the last hour")
     return 1 if warns else 0
 
 
