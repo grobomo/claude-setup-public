@@ -144,6 +144,7 @@ MARK = "[claude]"
 # #751: own name for the {"v": 2} shape: an older board that prints
 # cards.json verbatim never sees it
 CARDS_CACHE = os.environ.get("BOARD_CARDS_CACHE", os.path.join(gh_limit.DIR, "cards-v2.json"))
+WROTE_STAMP = CARDS_CACHE + ".wrote"  # #1510: time of the last board write
 OLD_CARDS_CACHE = os.path.join(gh_limit.DIR, "cards.json")  # #669 shape, dropped too
 CARDS_TTL = float(os.environ.get("BOARD_CARDS_TTL", "30")) if gh_limit.ENABLED else 0.0
 # #792: a reader with a timeout (start hook, status-now) sets BOARD_STALE_OK=1:
@@ -1307,6 +1308,7 @@ class Board:
         if got is not None:
             return got
         full_t, full_n = int(time.time()), None
+        t_read = time.time()  # #1510: a write after this makes the saved copy stale
         items = self.delta_items() if CARDS_TTL > 0 and not FULL else None
         if items is not None and len(items) < self._full_n * SHORT_RATIO:
             print(f"board: delta read has {len(items)} cards, last full read {self._full_n}: "
@@ -1325,6 +1327,8 @@ class Board:
             try:
                 os.makedirs(os.path.dirname(CARDS_CACHE), exist_ok=True)
                 write_atomic(CARDS_CACHE, json.dumps(d))
+                if os.path.getmtime(WROTE_STAMP) >= t_read:
+                    os.utime(CARDS_CACHE, (0, 0))  # a write raced this read: next read re-reads
             except OSError:
                 pass  # no cache is only slower
         return items
@@ -2112,6 +2116,11 @@ def stale_copy():
         return
     try:
         os.utime(CARDS_CACHE, (0, 0))  # #792: stale, but kept as the last copy
+    except OSError:
+        pass
+    try:  # #1510: a read running now must not save its copy as fresh
+        with open(WROTE_STAMP, "w"):  # plain-write: empty stamp, only its mtime counts
+            pass
     except OSError:
         pass
     try:

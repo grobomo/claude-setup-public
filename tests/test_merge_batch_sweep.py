@@ -154,4 +154,13 @@ r.append(check("send_back: marker is the last line",
 r.append(check("send_back: pr-7 .ok removed, pr-70 kept",
                os.listdir(rd) == ["pr-70-cccccccccccc.ok"]))
 
+# #1511: a failed build names itself in the log (last stderr line).
+tc = rmg.TrainCtx(sw)
+tc.build_cmd = "sh -c 'echo fatal: not a git repository >&2; exit 1' x"
+logs = []
+tc.log = logs.append
+merge_batch_sweep._build(tc, {"queue": [[1]], "depth": [0]})
+r.append(check("build failure logs its stderr",
+               any("not a git repository" in m for m in logs)))
+
 sys.exit(0 if all(r) else 1)
