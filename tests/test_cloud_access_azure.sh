@@ -18,12 +18,12 @@ echo "$out" | grep -Eiq -- '--password|client.?secret|--create-cert|--sdk-auth' 
 n=$(echo "$out" | grep -c -- '--role ')
 r=$(echo "$out" | grep -c -- '--role Reader ')
 [ "$n" = 1 ] && [ "$r" = 1 ] && ok "Reader only" || bad "role: $n/$r"
-echo "$out" | grep -q -- '--scope /subscriptions/00000000-0000-0000-0000-000000000000' \
+echo "$out" | grep -q -- '--scope /subscriptions/00000000-0000-0000-0000-00000000000a' \
   && ok "subscription scope" || bad scope
 echo "$out" | grep -q -- '--cert @/path/to/public-cert.pem' && ok cert || bad cert
 echo "$out" | grep -q -- '--create-password false' && ok "password off" || bad "password off"
 # placeholders only: every GUID in the example and output is all zeros
-g=$(cat "$EX" "$T/c.conf" | grep -Eio '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}' | grep -vc '^0\{8\}-0\{4\}-0\{4\}-0\{4\}-0\{12\}$')
+g=$(cat "$EX" "$T/c.conf" | grep -Eio '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}' | grep -vc '^0\{8\}-0\{4\}-0\{4\}-0\{4\}-0\{11\}a$')
 [ "$g" = 0 ] && ok "placeholder GUIDs" || bad "real-looking GUID in example"
 refuse() { # name, expect failure
   if bash "$S" "$2" >/dev/null 2>&1; then bad "$1 accepted"; else ok "$1 refused"; fi
