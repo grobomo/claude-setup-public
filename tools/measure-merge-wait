@@ -8,8 +8,10 @@ gh pr list --search "merged:>=DATE" and prints: count, merges per
 hour, and the wait from approval to merge (p50, p95, max, minutes),
 then the 5 slowest PRs with their CI run count (gh run list
 --branch). Approval time, first found wins:
-  1. newest mtime of REVIEW_DIR/pr-N-*.ok (the approve mark)
-  2. newest review whose body has "Manager: OK"
+  1. oldest mtime of REVIEW_DIR/pr-N-*.ok
+     (first approval; carry-pr-ok adds
+     newer marks, a send-back deletes all)
+  2. oldest review whose body has "Manager: OK"
   3. createdAt of the PR
 p50/p95 use the nearest-rank method. Text is at most 38 columns.
 Env: PR_REPO (else PUBLIC_REPO, else board.env), GH (gh command,
@@ -56,13 +58,13 @@ def approved_at(pr, rdir):
     marks = glob.glob(os.path.join(glob.escape(rdir),
                                    "pr-%d-*.ok" % pr["number"]))
     if marks:
-        m = max(os.path.getmtime(f) for f in marks)
+        m = min(os.path.getmtime(f) for f in marks)
         return datetime.fromtimestamp(m, timezone.utc), "mark"
     oks = [ts(r.get("submittedAt")) for r in pr.get("reviews") or []
            if "Manager: OK" in (r.get("body") or "")]
     oks = [t for t in oks if t]
     if oks:
-        return max(oks), "review"
+        return min(oks), "review"
     return ts(pr.get("createdAt")), "created"
 
 

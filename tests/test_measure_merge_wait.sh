@@ -8,11 +8,13 @@ trap 'rm -rf "$T"' EXIT
 pass=0 fail=0
 t() { if eval "$2"; then echo "ok   $1"; pass=$((pass+1)); else echo "FAIL $1"; fail=$((fail+1)); fi; }
 mkdir "$T/rev"
-# 11: approve mark 11:00 -> 30 min (beats its OK review at 10:10)
-# 12: "Manager: OK" review 10:50 -> 10 min (other review ignored)
+# 11: marks 11:00 + carried 11:20 -> 30 min
+#     (oldest mark wins; beats OK review 10:10)
+# 12: OK reviews 10:50 + 10:55 -> 10 min (oldest)
 # 13: no mark, no OK review -> createdAt -> 5 min
 # 14: createdAt -> 120 min. Waits 5 10 30 120: p50 10, p95 120.
 touch -d 2026-12-18T11:00:00Z "$T/rev/pr-11-abcdefabcdef.ok"
+touch -d 2026-12-18T11:20:00Z "$T/rev/pr-11-123456123456.ok"
 touch "$T/rev/pr-111-abcdefabcdef.ok"  # other PR: must not match 11
 python3 - "$T/prs.json" <<'PY'
 import json, sys
@@ -24,7 +26,8 @@ def p(n, m, rv=()):
                         for b, s in rv]}
 json.dump([p(11, "11:30", [("[L4 claude] Manager: OK (head a)", "10:10")]),
            p(12, "11:00", [("[L4 claude] Manager: OK (head b)", "10:50"),
-                           ("looks wrong", "10:59")]),
+                           ("looks wrong", "10:59"),
+                           ("[L4 claude] Manager: OK (head c)", "10:55")]),
            p(13, "10:05", [("nit", "10:01")]), p(14, "12:00")],
           open(sys.argv[1], "w"))
 PY
