@@ -1,4 +1,5 @@
 # 0098: the local browser check adopts CI's font (#1033)
+<!-- Index: 0098: Local browser check adopts CI font (#1033) || accepted -->
 
 Status: accepted
 

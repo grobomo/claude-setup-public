@@ -1,4 +1,5 @@
 # Plan: claude2 does real work (#107)
+<!-- Index: claude2 does real work (#107) || step 1: board agent done; doing + app next -->
 
 Status: building: steps 3, 4 left (pilot and grade; steps 1-2 built). Accepted 2026-12-11 (#107, decision 0042).
 

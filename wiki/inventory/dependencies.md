@@ -1,4 +1,5 @@
 # Dependencies: trusted third-party components
+<!-- Index: Dependencies: trusted components, hashes, vulnerability checks -->
 
 Everything we did not write. One row per component. A component is added only after a review
 (global rule 6). Hashes let anyone confirm they have the same bytes we reviewed.

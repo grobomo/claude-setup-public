@@ -1,4 +1,5 @@
 # 0096: bound the extra fix runs past MAX_FIXES (#1065)
+<!-- Index: 0096: Bound the extra fix runs past MAX_FIXES (#1065) || accepted -->
 
 Status: accepted
 

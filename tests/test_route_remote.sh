@@ -279,6 +279,11 @@ chk "L2 review row kept, agent kept" '[ "$(rows)" = "6:claude5:review:0:0" ]'
 chk "L3 no act release for the review card" '[[ $LOG != *"release 6"* ]]'
 chk "L4 user manager not reported" '[[ $OUT != *" 11 5 systemd"* && $OUT != *"sd-pam"* && $OUT != *"dbus-broker"* ]]'
 chk "L5 real stray still reported" '[[ $OUT == *"stray process (not in a route): claude5 15 5 sleep"* ]]'
+r --stop-one claude5
+chk "L6 same stray next tick: not repeated (#1570)" '[[ $OUT != *"stray process"* ]]'
+printf 'claude5 16 6 sleep\n' >"$T/sweep.txt"
+r --stop-one claude5
+chk "L7 new pid is reported" '[[ $OUT == *"claude5 16 6 sleep"* ]]'
 rm -f "$T/sweep.txt"
 
 # J: dry run touches nothing remote that changes state

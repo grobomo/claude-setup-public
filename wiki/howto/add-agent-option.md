@@ -1,4 +1,5 @@
 # Add a worker to the board Agent field (#665)
+<!-- Index: Add a worker to the board Agent field (#665) -->
 
 The board card field "Agent" is a single-select. A new worker account has no option in it until someone adds one, and `board agent N NAME` then warns "Agent has no option" (seen on #647, #655).
 

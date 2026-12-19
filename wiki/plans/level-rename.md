@@ -1,4 +1,5 @@
 # Plan: rename the levels to match model sizes (#267)
+<!-- Index: Rename levels to L1-L4 by model size (#267) || phase 1 built: words and marker; phase 2 (ids) later -->
 
 Status: building: phase 1 built 2026-12-13 (#267); phase 2 (identifier rename) not started, optional.
 

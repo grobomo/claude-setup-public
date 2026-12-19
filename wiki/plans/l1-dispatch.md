@@ -1,4 +1,5 @@
 # Plan: cards reach workers without me (#239, #264)
+<!-- Index: L1 dispatches cards to workers (#239, #264) || (L1 = now L2) step 1 built: shared deny check, Brief in route-start -->
 
 Status: done 2026-12-13 (#239, #264). Steps 1-4 built; sweep on (`DISPATCH_ENABLED=1`). Decision record [0048](../decisions/0048-l1-dispatches-worker-cards.md); supersedes the "I add worker-ok at triage" gate of [route-cards-to-workers.md](route-cards-to-workers.md).
 

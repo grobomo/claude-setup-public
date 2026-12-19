@@ -1,4 +1,5 @@
 # Plan: screen receptionist hand-overs (#80)
+<!-- Index: Screen receptionist hand-overs (#80) || step 1 building -->
 
 Status: done 2026-12-08 (#80): step 1 built (screen_text() flags only, via agent_firewall.scan; item still queued). Step 2 (Prompt Guard on a bigger host) is parked: only if the user wants it.
 

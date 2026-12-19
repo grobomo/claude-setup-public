@@ -1,4 +1,5 @@
 # 0025: two repos: public setup + one private claude-comms
+<!-- Index: 0025 Two repos: public setup + private claude-comms || (#64) -- superseded by 0026 -->
 
 Date: 2026-12-07. Status: SUPERSEDED by [0026](0026-three-repos-public-private-comms.md). Was: accepted (Claude decided, easy to undo; the
 user named the private repo "claude comms" on #64 and asked that the

@@ -1,4 +1,5 @@
 # Plan: keeping tabs on worker Claudes long term (#107)
+<!-- Index: Oversight of worker Claudes (#107) || gate, rule check, 1-in-20 redo, exam; span 3-4 -->
 
 Status: done 2026-12-13 (steps 1-6 built; the 20-card span check is an ongoing measurement). Follows [claude2-real-work.md](claude2-real-work.md) (pilots 1 and 2 done).
 

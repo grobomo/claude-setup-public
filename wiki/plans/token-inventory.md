@@ -1,4 +1,5 @@
 # Plan: token inventory and expiry alerts (#99)
+<!-- Index: Token inventory and expiry alerts (#99) -->
 
 Status: done 2026-12-09. Inventory, 6 h checker and alerts built; the auditd watch from "Next" is built in token-read-audit.md.
 
