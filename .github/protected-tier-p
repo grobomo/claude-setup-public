@@ -1,0 +1,29 @@
+# Protected paths, tier P: process tools (#1552, decision in
+# wiki/decisions, "protected-path-tiers"). Same syntax as
+# .github/CODEOWNERS. tools/check-protected-paths reads this file
+# from the trusted main tree and exits 4 when a change touches a
+# path here and no tier S path (CODEOWNERS) at all. The merge sweep
+# (tools/self-merge-pr) then merges it only with REVIEW_GATE=block:
+# green CI AND the auto-review says no-blocking-findings on the head.
+# These paths are NOT in CODEOWNERS, so GitHub's owner review does
+# not hold them. This file is under /.github/, so editing it is
+# tier S: a worker cannot move a path into tier P by itself.
+
+# Routing, review and grading of worker PRs
+/tools/worker_card.py
+/tools/review-worker-pr
+/tools/grade-worker-pr
+/tools/route-*
+/wiki/processes/
+/wiki/howto/review-worker-prs.md
+/modules/review-agent/
+
+# Session stop rules
+/modules/claude/continuous-work/keep-working-on-stop.py
+/modules/claude/continuous-work/stop-rules/
+/modules/claude/continuous-work/write-stop-rules-bundle.sh
+
+# Alarm handling
+/modules/claude/office-watchdog/
+/modules/claude/alarm-agent/
+/tools/worker-alarm

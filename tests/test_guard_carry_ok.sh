@@ -31,7 +31,7 @@ cat >"$T/bin/gh" <<GH
 #!/bin/bash
 case "\$*" in
   "pr view"*) echo "{\"number\":7,\"headRefOid\":\"\$HEADSHA\",\"url\":\"https://github.com/o/r/pull/7\"}" ;;
-  *"/files") echo '[[{"filename":"tools/route-prs"}]]' ;;
+  *"/files") echo '[[{"filename":"tools/hand-merge-pr"}]]' ;;
   *"/reviews") echo "[[{\"commit_id\":\"\$OKSHA\",\"body\":\"Manager: OK\",\"submitted_at\":\"2026-12-18T10:00:00Z\"}]]" ;;
   *"/comments") echo "\$COMMENTS" ;;
 esac

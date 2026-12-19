@@ -93,9 +93,9 @@ CODEOWNERS_FILE=$CO "$C" --labels deploy wiki/processes/deploy.md >"$T/o"; rc=$?
 ck "C1 own process" "$rc" 1; grep -q "^own-process: wiki/processes/deploy.md" "$T/o" && ok "C1b msg" || no "C1b"
 printf '/tools/z @X\n' > "$CO"
 CODEOWNERS_FILE=$CO "$C" --labels deploy wiki/processes/deploy.md >"$T/o"; ck "C2 own, not in CODEOWNERS" "$?" 1
-CODEOWNERS_FILE=$CO "$C" --labels qa wiki/processes/deploy.md >"$T/o"; ck "C3 other process" "$?" 0
+CODEOWNERS_FILE=$CO "$C" --labels qa wiki/processes/deploy.md >"$T/o"; ck "C3 other process: tier P (#1552)" "$?" 4
 CODEOWNERS_FILE=$CO "$C" --labels deploy,qa README.md >"$T/o"; ck "C4 other file" "$?" 0
-ck "C5 real CODEOWNERS" "$("$C" wiki/processes/x.md >/dev/null; echo $?)" 1
+ck "C5 real lists: tier P (#1552)" "$("$C" wiki/processes/x.md >/dev/null 2>&1; echo $?)" 4
 
 echo "passed $pass failed $fail"
 [ $fail = 0 ]
