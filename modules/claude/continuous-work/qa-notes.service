@@ -1,0 +1,12 @@
+# 24 h QA status notes (#1076), in their own unit (#1378) so a slow
+# run (up to 10 min) never blocks the 2-min secretary relay.
+# Triggered by qa-notes.timer. Installed by install-continuous-work.sh.
+[Unit]
+Description=Post the 24 h QA status notes (hourly gate inside)
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 -I %h/claude-setup/tools/write-qa-notes --hourly
+Nice=10
+TimeoutStartSec=600

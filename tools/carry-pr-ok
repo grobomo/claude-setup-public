@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""carry-pr-ok: carry the manager's OK of PR N across clean main-merges
+(#1317).
+
+  tools/carry-pr-ok [--check] N HEAD40
+
+Each main-merge into a PR branch (gh pr update-branch, a worker's
+main-merge) makes a new head, and the approval file
+REVIEW_DIR/pr-N-HEAD12.ok (tools/approve-pr) only matches the old one,
+so an approved PR stopped merging until the manager approved again
+(PRs 1031, 1033; #1287).
+
+Rule: with no .ok for HEAD, each older pr-N-OLD12.ok (newest first) is
+carried only if
+  1. OLD is an ancestor of HEAD, and every commit on the first-parent
+     chain from HEAD back to OLD is a merge commit whose second parent
+     is on origin/main (no own commit after the OK), and
+  2. no "<!-- manager: changes -->" send-back comment on the PR is newer
+     than the old .ok (comments unreadable: no carry; env GH = gh,
+     PR_REPO = -R repo), and
+  3. `git merge-tree --write-tree OLD M` (M = the main commit HEAD
+     merged last) exits 0 and its tree equals HEAD's tree. A conflict
+     resolved by an edit, or any moved or changed PR line, gives
+     another tree: no carry. (patch-id with -U0 was tried in #1385
+     and dropped: it ignores where a line sits.)
+The old file must pass the same checks as self-merge-pr's manager_ok
+(regular file, owned by this user, not group/world-writable, first
+line "manager-ok #N OLD40"). Then it writes pr-N-HEAD12.ok (mode
+0600): "manager-ok #N HEAD40", then "carried from OLD12: clean
+main-merge", and prints one line. Anything else: no file, the old
+behaviour (approve again). --check: decide only, write nothing.
+
+Git: works in CARRY_GIT_DIR (default: the repo this tool lives in),
+after `git fetch origin main pull/N/head` (CARRY_FETCH=0 skips it).
+Exit: 0 carried (or would), 1 nothing to carry, 2 usage.
+"""
+import datetime
+import glob
+import json
+import os
+import shlex
+import re
+import stat
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+SENT_BACK = "<!-- manager: changes -->"
+
+
+def review_dir():
+    """Same place self-merge-pr and tools/approve-pr use (#606)."""
+    x = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+    return os.environ.get("REVIEW_DIR") or os.path.join(
+        x, "claude-setup", "auto-reviews")
+
+
+def git(*a):
+    """(rc, stdout stripped) of git in CARRY_GIT_DIR."""
+    d = os.environ.get("CARRY_GIT_DIR") or os.path.dirname(HERE)
+    r = subprocess.run(["git", "-C", d, *a], capture_output=True, text=True)
+    return r.returncode, r.stdout.strip()
+
+
+def old_head(p, n):
+    """OLD40 from a valid approval file p of PR n, else None."""
+    try:
+        fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return None
+    with os.fdopen(fd, encoding="utf-8", errors="replace") as f:
+        st = os.fstat(f.fileno())
+        if (not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid()
+                or st.st_mode & 0o022):
+            return None
+        m = re.fullmatch(rf"manager-ok #{n} ([0-9a-f]{{40}})",
+                         f.readline(200).strip())
+    return m.group(1) if m and os.path.basename(p) == f"pr-{n}-{m.group(1)[:12]}.ok" else None
+
+
+def anc(a, b):
+    return git("merge-base", "--is-ancestor", a, b)[0] == 0
+
+
+def sent_back_since(n, since):
+    """True if a send-back comment on PR n is newer than SINCE (epoch),
+    or the comments cannot be read (fail closed)."""
+    cmd = shlex.split(os.environ.get("GH") or "gh") + ["pr", "view", n]
+    if os.environ.get("PR_REPO"):
+        cmd += ["-R", os.environ["PR_REPO"]]
+    try:
+        r = subprocess.run(cmd + ["--json", "comments"],
+                           capture_output=True, text=True)
+        comments = json.loads(r.stdout)["comments"] if r.returncode == 0 else None
+    except (OSError, ValueError, KeyError, TypeError):
+        comments = None
+    if not isinstance(comments, list):
+        return True
+    cut = datetime.datetime.fromtimestamp(
+        since, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return any(SENT_BACK in (c.get("body") or "") and
+               (c.get("createdAt") or "9") >= cut for c in comments)
+
+
+def why_not(old, head):
+    """None if OLD's OK carries to HEAD, else the reason."""
+    if not anc(old, head):
+        return "old head is not an ancestor"
+    rc, chain = git("rev-list", "--first-parent", "--parents",
+                    f"{old}..{head}")
+    if rc:
+        return "cannot read the commits"
+    for line in chain.splitlines():
+        c = line.split()
+        if len(c) != 3:
+            return f"commit {c[0][:7]} is not a two-parent merge"
+        if not anc(c[2], "origin/main"):
+            return f"merge {c[0][:7]} is not from main"
+    # Rebuild the expected head: OLD merged with the main commit that
+    # HEAD merged last. Same tree = main-only change (#1385); a moved
+    # or edited PR line gives another tree (a patch-id would not).
+    rc, exp = git("merge-tree", "--write-tree", old,
+                  chain.splitlines()[0].split()[2])
+    if rc == 1:
+        return "the PR's own change differs (conflict edit?)"
+    if rc:
+        return "cannot rebuild the head"
+    rc, tip = git("rev-parse", f"{head}^{{tree}}")
+    if rc or exp.splitlines()[0] != tip:
+        return "the PR's own change differs (conflict edit?)"
+    return None
+
+
+def main(a):
+    check = a[:1] == ["--check"]
+    a = a[1:] if check else a
+    if (len(a) != 2 or not a[0].isdigit()
+            or not re.fullmatch(r"[0-9a-f]{40}", a[1])):
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    n, head = a
+    d = review_dir()
+    new = os.path.join(d, f"pr-{n}-{head[:12]}.ok")
+    if os.path.exists(new):
+        return 1
+    olds = sorted(glob.glob(os.path.join(d, f"pr-{n}-*.ok")),
+                  key=os.path.getmtime, reverse=True)
+    if not olds:
+        return 1
+    if os.environ.get("CARRY_FETCH", "1") != "0":
+        git("fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main",
+            f"+refs/pull/{n}/head:refs/remotes/origin/pr-{n}")
+    for p in olds:
+        old12 = os.path.basename(p)[len(f"pr-{n}-"):-3]
+        old = old_head(p, n)
+        why = why_not(old, head) if old else "not a valid approval file"
+        if not why and sent_back_since(n, os.path.getmtime(p)):
+            why = "a send-back is newer than the OK (or comments unreadable)"
+        if why:
+            print(f"carry-pr-ok: PR {n}: no carry from {old12}: {why}")
+            continue
+        if not check:
+            fd = os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w") as f:
+                f.write(f"manager-ok #{n} {head}\n"
+                        f"carried from {old12}: clean main-merge\n")
+        print(f"carry-pr-ok: PR {n}: OK carried from {old12} to"
+              f" {head[:12]}: clean main-merge (#1317)")
+        return 0
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

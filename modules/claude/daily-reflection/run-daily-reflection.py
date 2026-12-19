@@ -27,6 +27,7 @@ LABEL = os.path.join(HERE, "label-issue-types.py")
 SCORE = os.path.join(HERE, "score-manager.py")
 ASKS = os.path.join(ROOT, "tools", "report-ask-answers")
 DISP = os.path.join(ROOT, "tools", "report-l1-dispatch")
+IDLE = os.path.join(ROOT, "tools", "report-no-cards-causes")
 RCA = os.path.join(ROOT, "wiki", "rca")
 LESSONS = os.path.join(ROOT, "wiki", "lessons.md")
 HOOKLOG = os.path.expanduser("~/.cache/claude-setup/work-hooks.log")
@@ -50,7 +51,8 @@ PATTERNS = (
     " lessons-new.md (new lessons), stop-loops.txt (Stop-hook "
     "blocks per session), ask-answers.txt (how the user answered "
     "questions), l1-dispatch.txt (which cards L2 let workers "
-    "take, refusals, errors). Stop-hook blocks are the normal nudge that keeps"
+    "take, refusals, errors), idle-causes.txt (why workers sat "
+    "idle with no cards, minutes per cause). Stop-hook blocks are the normal nudge that keeps"
     " the agent working; stop-loops.txt lists only bursts, which "
     "may mean the agent was stuck. The project repo is at "
     + os.path.abspath(ROOT) + " (read-only for you): read the "
@@ -161,6 +163,10 @@ def gather(repo, days, out, now, runner=run):
     r = runner([DISP, "--days", str(days)], timeout=60)
     write(out, "l1-dispatch.txt", r.stdout if r.returncode == 0
           else "report-l1-dispatch failed: " + r.stderr[:200])
+    # #1364: idle minutes split by cause; a failure is a line.
+    r = runner([IDLE, "--hours", str(days * 24)], timeout=60)
+    write(out, "idle-causes.txt", r.stdout if r.returncode == 0
+          else "report-no-cards-causes failed: " + r.stderr[:200])
     # #325: the manager's own outcomes (idle workers, PR and item
     # waits); a failure is a line, never a stop.
     # #730: worker PRs live in PUBLIC_REPO, not the board repo.

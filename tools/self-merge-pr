@@ -107,19 +107,21 @@ def gh(*a):
 
 def gate_pr(n, repo, me):
     """me=None (--manager-pr): any branch that is not claudeN/..."""
-    pr = json.loads(gh("pr", "view", n, "-R", repo, "--json",
-                       "state,isDraft,headRefName,headRefOid,body"))
-    if pr.get("state") != "OPEN":
+    # #1374: REST, not `gh pr view` (GraphQL): REST "core" is its own
+    # 5000/h budget; GraphQL ran out hourly with one view per PR per sweep.
+    pr = read_json(gh("api", f"repos/{repo}/pulls/{n}"), dict)
+    if pr.get("state") != "open":
         raise Stop(1, f"PR {n} is not open")
-    if pr.get("isDraft"):
+    if pr.get("draft"):
         raise Stop(1, f"PR {n} is a draft")
-    branch = pr.get("headRefName") or ""
+    head_ = pr.get("head") if isinstance(pr.get("head"), dict) else {}
+    branch = head_.get("ref") or ""
     if me is None:
         if re.match(OWNER_RX + "/", branch):
             raise Stop(1, f"PR {n} is on a worker branch, not a manager branch")
     elif not re.fullmatch(re.escape(me) + r"/[0-9]+-[A-Za-z0-9._-]+", branch):
         raise Stop(1, f"PR {n} is not a branch of {me} ({me}/CARD-name)")
-    head = pr.get("headRefOid") or ""
+    head = head_.get("sha") or ""
     if not re.fullmatch(r"[0-9a-f]{40}", head):
         raise Stop(2, f"PR {n} has no head commit")
     return head, body_tag(pr.get("body"))
@@ -132,20 +134,41 @@ def body_tag(body):
     return hashlib.sha256(t.encode("utf-8")).hexdigest()[:8]
 
 
-def gate_ci(n, repo):
-    # gh pr checks exits non-zero when a check failed or is pending, so
-    # read the JSON and judge it here (an empty list is not green).
-    r = run(["gh", "pr", "checks", n, "-R", repo, "--json", "name,bucket"])
+def read_json(text, kind):
+    """gh output as JSON of type kind, else Stop 2 (a cut or odd reply)."""
     try:
-        checks = json.loads(r.stdout or "null")
+        v = json.loads(text or "null")
     except ValueError:
-        checks = None
-    if not isinstance(checks, list):
-        raise Stop(2, f"cannot read CI checks: {r.stderr.strip()[:200]}")
+        v = None
+    if not isinstance(v, kind):
+        raise Stop(2, f"gh gave no {kind.__name__}: {(text or '')[:80]!r}")
+    return v
+
+
+# #1374: the buckets `gh pr checks` uses, from REST fields. A check run
+# not "completed" is pending; a commit status is pass/pending/fail.
+RUN_BUCKET = {"success": "pass", "skipped": "skipping",
+              "neutral": "skipping", "cancelled": "cancel"}
+STATUS_BUCKET = {"success": "pass", "pending": "pending"}
+
+
+def gate_ci(head, repo):
+    """Check runs + commit statuses of the head commit, over REST (#1374).
+    check-runs lists the latest run per check (filter=latest, the
+    default); an empty list is not green."""
+    pages = read_json(gh("api", "--paginate", "--slurp",
+                         f"repos/{repo}/commits/{head}/check-runs?per_page=100"),
+                      list)
+    st = read_json(gh("api", f"repos/{repo}/commits/{head}/status"), dict)
+    checks = [(c.get("name"), "pending" if c.get("status") != "completed"
+               else RUN_BUCKET.get(c.get("conclusion"), "fail"))
+              for p in pages if isinstance(p, dict)
+              for c in p.get("check_runs") or []]
+    checks += [(s.get("context"), STATUS_BUCKET.get(s.get("state"), "fail"))
+               for s in st.get("statuses") or []]
     if not checks:
         raise Stop(1, "no CI checks on the head commit")
-    bad = [f"{c.get('name')}={c.get('bucket')}" for c in checks
-           if c.get("bucket") not in OK_BUCKETS]
+    bad = [f"{name}={b}" for name, b in checks if b not in OK_BUCKETS]
     if bad:
         raise Stop(1, "CI not green: " + ", ".join(bad[:5]))
 
@@ -276,7 +299,7 @@ def main(a):
         if mgr and not manager_ok(n, head):
             print("skipped: no manager OK for this head")
             return 3
-        gate_ci(n, repo)
+        gate_ci(head, repo)
         print("gate ci: ok")
         gate_paths(n, repo)
         print("gate protected-paths: ok")

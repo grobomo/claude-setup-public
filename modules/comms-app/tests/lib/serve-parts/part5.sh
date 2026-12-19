@@ -271,7 +271,7 @@ check "UF7 api/feedsum: token needed, bad card 400; page asks one card at a time
 # #250 Stop all: token, tool args, status, chat block, UI
 b1=$(apost stop-all '{}'); sleep 0.3
 check "SA1 api/stop-all and api/resume: 403 without token, nothing run" '[ "$b1" = 403 ] && [ "$(apost resume "{}")" = 403 ] && [ ! -e "$T/stop.log" ]'
-b2=$(apost stop-all "{\"token\":\"$TOK\"}"); b3=$(apost resume "{\"token\":\"$TOK\"}"); sleep 0.5
+b2=$(apost stop-all "{\"token\":\"$TOK\"}"); for _ in $(seq 100); do [ "$(wc -l < "$T/stop.log" 2>/dev/null)" = 1 ] && break; sleep 0.1; done; b3=$(apost resume "{\"token\":\"$TOK\"}"); for _ in $(seq 100); do [ "$(wc -l < "$T/stop.log" 2>/dev/null)" = 2 ] && break; sleep 0.1; done  # poll: the tool runs async, a fixed sleep flaked under 3 parallel runs
 check "SA2 with token: 202, tool run as --by LOGIN (#851), then --resume --by LOGIN" '[ "$b2" = 202 ] && [ "$b3" = 202 ] && [ "$(cat "$T/stop.log")" = "$(printf -- "--by user1\n--resume --by user1")" ]'
 echo '{"state":"ship finishing","detail":"waiting"}' > "$T/st/stop-all.status"; : > "$T/st/STOP-ALL"
 out=$(curl -s $U/api/status); b4=$(apost chat "{\"token\":\"$TOK\",\"text\":\"hi\"}")
@@ -294,7 +294,10 @@ o1=$(apost stop-one '{"name":"claude9"}'); sleep 0.3
 check "SO1 api/stop-one without token: 403, nothing run" '[ "$o1" = 403 ] && [ ! -e "$T/stop.log" ]'
 o2=$(apost stop-one "{\"token\":\"$TOK\",\"name\":\"ghost;x\"}"); o3=$(apost resume-one "{\"token\":\"$TOK\"}"); sleep 0.3
 check "SO2 unknown or missing name: 404, nothing run" '[ "$o2" = 404 ] && [ "$o3" = 404 ] && [ ! -e "$T/stop.log" ]'
-o4=$(apost stop-one "{\"token\":\"$TOK\",\"name\":\"claude9\"}"); o5=$(apost resume-one "{\"token\":\"$TOK\",\"name\":\"claude9\"}"); sleep 0.5
+# #1548: the tool runs detached (Popen); wait for each line, so a
+# loaded box (2 parallel runs) neither misses one nor swaps the order
+o4=$(apost stop-one "{\"token\":\"$TOK\",\"name\":\"claude9\"}"); for _ in $(seq 100); do [ "$(wc -l < "$T/stop.log" 2>/dev/null)" = 1 ] && break; sleep 0.1; done
+o5=$(apost resume-one "{\"token\":\"$TOK\",\"name\":\"claude9\"}"); for _ in $(seq 100); do [ "$(wc -l < "$T/stop.log" 2>/dev/null)" = 2 ] && break; sleep 0.1; done
 check "SO3 with token: 202, tool run --only NAME, then --only NAME --resume, audited" '[ "$o4" = 202 ] && [ "$o5" = 202 ] && [ "$(cat "$T/stop.log")" = "$(printf -- "--only claude9 --by user1\n--only claude9 --resume --by user1")" ] && tail -n 2 "$A" | grep -q "stop-one claude9"'
 mkdir -p "$T/st/STOP-ONE"; : > "$T/st/STOP-ONE/claude9"; echo '{"state":"stopped","detail":"x"}' > "$T/st/STOP-ONE/claude9.status"
 out=$(curl -s $U/api/status); w8=$(apost wake "{\"token\":\"$TOK\",\"name\":\"claude9\"}")
