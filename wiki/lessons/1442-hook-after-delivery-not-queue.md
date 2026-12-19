@@ -1,0 +1,4 @@
+# Lesson: react to a post where it is delivered (relay), not where it is queued (say), and give the new hook an env override so old tests stay hermetic (#1442)
+Topics: board-and-github shell-and-scripts
+
+`secretary say` and `done` only queue an outbox row; `relay` posts it later. A card check run at queue time would read the thread before the reply is on GitHub, so the no-ask check runs in `relay`, after a 200, once per card, and only if none of the rows it just sent carries an ask marker. The check itself is the sweep's `waiting_no_ask` behind `sweep-needs-you.py --card N`, so the rule lives in one place. Gotcha: the new subprocess in `relay` added lines to its stdout and broke an exact-output test in `tests/test_secretary.sh`; a `SWEEP_NEEDS_YOU` path override let that suite stub it while a new test covers the hook.

@@ -35,7 +35,14 @@ for N), (c) an open ask of kind approval (a user action). None of
 them on 2 runs AUTO_MIN_S apart: `tools/board answered N` (Queued) and
 one secretary say. A read that fails moves nothing.
 
-Usage: sweep-needs-you.py [--dry-run]  (dry run: print, write nothing)
+One card (#1442): `--card N` runs only the auto-queue rule on #N, at
+once, with no 2-sighting wait: the secretary relay calls it right after
+it posted a reply without an ask marker, so a card the manager answered
+leaves "Needs decision" in seconds, not up to 2 h. Same function
+(waiting_no_ask), so the rule is not copied. A read that fails moves
+nothing (exit 1). No state file is read or written.
+
+Usage: sweep-needs-you.py [--dry-run] | --card N  (dry run: print, write nothing)
 Env: STATE_DIR, ROUTE_FLAGS (flag file, as tools/route-cards-to-
 workers), COMMS_REPO and GH (as the app). Exit 0, or 1 when GitHub
 or the board cannot be read (no flag then).
@@ -316,7 +323,33 @@ def save_flag(row):
     write_atomic(p, "\n".join((rows + [json.dumps(row)])[-200:]) + "\n")
 
 
+def check_card(n, app, move=board_move):
+    """#1442: move #n out of Waiting on user now if it has no open ask
+    (Queued, or Verify for an open test prompt). 0, or 1 on a failed
+    read or move. Never touches other columns."""
+    try:
+        i = app.gh(f"repos/{app.REPO}/issues/{n}")
+        if not isinstance(i, dict) or i.get("number") != n:
+            raise ValueError(f"no issue #{n}")
+        stale = waiting_no_ask(app, [i], app.board(full=True))
+    except (RuntimeError, OSError, ValueError, TypeError, AttributeError) as e:
+        print(f"sweep-needs-you: #{n} not checked: {e}", file=sys.stderr)
+        return 1
+    if n not in stale:
+        return 0
+    if not move(n, stale[n]):
+        print(f"sweep-needs-you: #{n} move to {stale[n]} failed", file=sys.stderr)
+        return 1
+    print(f"sweep-needs-you: #{n} Waiting -> {stale[n]} (reply without an ask)")
+    return 0
+
+
 def main(argv, app=None, now=None, move=board_move, say=say_no_pending):
+    if argv[:1] == ["--card"]:
+        if len(argv) != 2 or not argv[1].isdigit():
+            print("usage: sweep-needs-you.py --card N", file=sys.stderr)
+            return 2
+        return check_card(int(argv[1]), app or load_app(), move)
     dry = "--dry-run" in argv
     now = time.time() if now is None else now
     app = app or load_app()

@@ -57,6 +57,9 @@ Q
 B
 chmod +x "$T/board"
 export CLAUDE_AGENT=claude GH=$T/gh FAKE=$T/fake.json REPO=o/r SECRETARY_DB=$T/s.db BOARD_CMD=$T/board
+# #1442: relay runs the one-card sweep check; a no-op here (tested in
+# test_secretary_relay_answered.sh)
+: > "$T/sweep.py"; export SWEEP_NEEDS_YOU=$T/sweep.py
 S="python3 -I $ROOT/tools/secretary"
 echo '{"issues":[],"comments":[],"posted":[]}' > "$FAKE"
 iss() {  # iss N TITLE BODY [label] [Bot]

@@ -281,5 +281,48 @@ moved.clear(); said.clear()
 sw.main([], app, 70000, mv, sy)
 sw.main([], app, 70000 + 900, mv, sy)
 check("43 deploy entry, no runs: #35 not moved", 35 not in moved and f"{app.REPO}#35" not in said)
+# #1442: --card N, right after a reply: no 2-sighting wait
+CARD = {"o": None}
+real = app.gh
+
+
+def card_gh(path, *a, **k):
+    if path.endswith("/issues/50") and CARD["o"] is not None:
+        return CARD["o"]
+    if path.endswith("/issues/50"):
+        raise RuntimeError("HTTP 502")
+    return real(path, *a, **k)
+
+
+app.gh = card_gh
+real_board = app.board
+app.board = lambda full=False, raw=False: {50: "Waiting on user"}
+real_ic = app.issue_comments  # oldest first, as GitHub lists them
+app.issue_comments = lambda n: [{"body": x} for x in OLD.get(n, [])]
+CARD["o"] = iss(50, "Answered card")
+OLD[50] = ["[claude] Which one?\n<!-- ask: a | b -->",
+           "[claude] Done, nothing to decide."]
+moved = []
+mv1 = lambda n, d: moved.append((n, d)) or True
+check("44 --card: reply without ask on Waiting -> Queued at once",
+      sw.main(["--card", "50"], app, 0, mv1) == 0 and moved == [(50, "Queued")])
+moved.clear()
+OLD[50] = ["[claude] Which one?\n<!-- ask: a | b -->"]
+check("45 --card: open ask marker -> stays", sw.main(["--card", "50"], app, 0, mv1) == 0
+      and moved == [])
+OLD[50] = ["[claude] Try it:\n1. open the app\n<!-- ask: ok | problem -->"]
+check("46 --card: open test prompt -> Verify",
+      sw.main(["--card", "50"], app, 0, mv1) == 0 and moved == [(50, "Verify")])
+moved.clear()
+CARD["o"] = None
+OLD[50] = ["[claude] Done."]
+check("47 --card: gh read fails -> exit 1, nothing moves",
+      sw.main(["--card", "50"], app, 0, mv1) == 1 and moved == [])
+CARD["o"] = iss(50)
+app.board = lambda full=False, raw=False: {50: "Queued"}
+check("48 --card: not Waiting -> nothing moves", sw.main(["--card", "50"], app, 0, mv1) == 0
+      and moved == [])
+check("49 --card without N: usage, exit 2", sw.main(["--card"], app, 0, mv1) == 2)
+app.gh, app.board, app.issue_comments = real, real_board, real_ic
 print("failed", fails)
 sys.exit(1 if fails else 0)
