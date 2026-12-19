@@ -1006,6 +1006,8 @@ def db():
     # #567: Reddit queries of a PR the broker already answered
     c.execute("CREATE TABLE IF NOT EXISTS reddit(pr TEXT, q TEXT, PRIMARY KEY(pr, q))")
     # #312: since when a worker PR waits for the manager's review
+    # #1570: strays already reported, one line per (host, user pid start)
+    c.execute("CREATE TABLE IF NOT EXISTS strays(k TEXT PRIMARY KEY)")
     c.execute("CREATE TABLE IF NOT EXISTS waits(pr TEXT PRIMARY KEY, since INTEGER)")
     # #1486: a red PR updated from main at fix count n (once per n)
     c.execute("CREATE TABLE IF NOT EXISTS updates(pr TEXT PRIMARY KEY, n INTEGER)")
@@ -2965,8 +2967,17 @@ class Router:
             try:
                 lines = [l for l in self.ssh(h, "sweep").stdout.splitlines()
                          if not quiet_stray(l)]
-                for line in lines[:10]:
-                    print(f"{h}: stray process (not in a route): {line[:100]}")
+                # #1570: report a stray once per (host, user pid start), not
+                # every tick; keys of ended processes are dropped.
+                keys = {h + " " + " ".join(l.split()[:3]): l for l in lines[:10]}
+                old = {k for (k,) in self.c.execute(
+                    "SELECT k FROM strays WHERE k LIKE ?", (h + " %",))}
+                for k in old - set(keys):
+                    self.c.execute("DELETE FROM strays WHERE k=?", (k,))
+                for k, line in keys.items():
+                    if k not in old:
+                        self.c.execute("INSERT OR IGNORE INTO strays VALUES(?)", (k,))
+                        print(f"{h}: stray process (not in a route): {line[:100]}")
             except HostDown:
                 pass
 
