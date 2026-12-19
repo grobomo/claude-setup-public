@@ -127,4 +127,16 @@ chk "R2 --open: one light call, open PRs, no checks" '[[ $(cat "$T/gh-args") == 
 OUT=$(GH=$T/bin/gh BOARD_CONFIG=$T/board.env "$RP" --open x 2>&1); RC=$?
 chk "R3 --open with an extra arg -> usage, exit 2" '[ $RC = 2 ]'
 
+# N (#1509): a new head is reviewed after 5 min, not 1 h
+# prior review (no "changes") of an older head, 10 min ago
+npr() { printf '[{"number":12,"state":"OPEN","url":"u/pull/12","head":"h1","fix":"","changes":false,"ask_at":0,"bodytag":"t1"}]' >"$T/prs/5"; }
+nsetup() { setup; sql "delete from reviews"
+  sql "insert into reviews(pr,head,card,at,rc,verdict,tries) values('u/pull/12','h0-t1',5,$((NOW-600)),0,'no-blocking-findings',1)"; }
+nsetup; npr; r
+chk "N1 new head after a manager send-back, 10 min later: review" '[[ $LOG == *"review 12"* ]]'
+nsetup; sql "update reviews set at=$((NOW-100))"; npr; r
+chk "N2 new head 100 s after the last review: waits" '[[ $LOG != *review* ]]'
+nsetup; sql "update reviews set head='h1-t1', rc=2, verdict=''"; npr; r
+chk "N3 same head, retry within 1 h: waits" '[[ $LOG != *review* ]]'
+
 echo "passed $P failed $F"; [ "$F" = 0 ]
