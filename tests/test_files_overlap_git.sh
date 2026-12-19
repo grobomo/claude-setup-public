@@ -1,5 +1,5 @@
 #!/bin/bash
-# shellcheck disable=SC2016
+# shellcheck disable=SC2016,SC2034
 # #1587: files_overlap reads main...PR from a local cache repo fetched
 # over git, not the REST compare. Fixture: a local "remote" with main,
 # a PR head touching a.txt, and main moving on b.txt (disjoint) or a.txt
@@ -22,7 +22,6 @@ git clone -q "$R" "$W" 2>/dev/null
 cd "$W" || exit 1
 git checkout -q -b main 2>/dev/null
 echo 0 >a.txt; echo 0 >b.txt; git add .; git commit -qm base
-BASE=$(git rev-parse HEAD)
 git checkout -q -b pr; echo 1 >a.txt; git commit -qam pr
 PR=$(git rev-parse HEAD)
 git push -q "$R" main pr 2>/dev/null
