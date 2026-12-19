@@ -1,0 +1,31 @@
+# Break-glass: manager pipeline actions (#1597)
+
+The manager session has a PreToolUse hook (`modules/claude/continuous-work/deny-pipeline-actions.py`, plan step B6 of #1420) that refuses the pipeline's own jobs:
+
+- `tools/hand-merge-pr`
+- `tools/approve-pr`
+- `gh pr merge`
+- `tools/board add ... --label worker-ok`
+
+The router and the merge sweep do these; they run outside the hook. Workers never install the hook, so they are not affected.
+
+## Use it when a person decided the pipeline must be bypassed
+
+1. Write the flag file `~/.local/state/claude-setup/break-glass-pipeline` (STATE_DIR) with two lines:
+
+   ```
+   reason: WHY, in one line (a card number helps)
+   expires: 2026-01-01T12:00:00Z
+   ```
+
+   `expires` is an ISO 8601 time with a zone, or epoch seconds, at most 4 hours ahead.
+2. Run the command. While now is before `expires`, it runs.
+3. Delete the file when done. An expired flag blocks again by itself.
+
+## What is checked and logged
+
+- No reason, no readable expiry, a time without zone, an expiry over 4 h ahead, or a missing file all count as no flag: the command is denied.
+- Every allowed use appends a line to `STATE_DIR/break-glass.log`: time, action, reason, expiry, the command (200 chars). If the log cannot be written the command is denied.
+- Quoted text and heredoc bodies are data: `echo "gh pr merge"` is not an action.
+
+Test: `modules/claude/continuous-work/tests/test_deny_pipeline_actions.sh`.
