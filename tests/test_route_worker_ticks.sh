@@ -61,4 +61,19 @@ import json, sys
 r = [json.loads(x) for x in open(sys.argv[1])]
 assert [(x["w"], x["state"], x["why"]) for x in r] == [("w1", "error", "lock-held"), ("w2", "error", "lock-held")], r
 PY2
+
+# #1595: an error tick names the failed step(s)
+cat >"$T/e.py" <<PY
+import importlib.machinery, importlib.util
+ld = importlib.machinery.SourceFileLoader("r", "$D/tools/route-cards-to-workers")
+m = importlib.util.module_from_spec(importlib.util.spec_from_loader("r", ld))
+ld.exec_module(m)
+print(m.error_why(["assign: KeyError: 'x'", "cards: RuntimeError: a:b", "assign: again"]))
+print(m.error_why([]))
+PY
+python3 -I "$T/e.py" >"$T/e.out"
+[ "$(head -1 "$T/e.out")" = "assign,cards" ] && [ "$(tail -1 "$T/e.out")" = "no-step-error" ] \
+  && ok "error tick names failed steps" || no "error_why"
+grep -q '"state": "error", "why": error_why(errors)' "$D/tools/route-cards-to-workers" \
+  && ok "error verdict carries why" || no "error verdict wiring"
 exit $fail
