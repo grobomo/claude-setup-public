@@ -1157,7 +1157,15 @@ def pushed_to_pr(n, started):
             return datetime.datetime.fromisoformat((t or "").replace("Z", "+00:00")).timestamp()
         except ValueError:
             return 0
-    new = any(ts(c.get("committedDate")) >= started for c in j.get("commits") or [])
+    def worker_push(c):
+        # Sweep/router "Merge branch main" (update-branch) commits are
+        # not the worker's push: skip 2+ parents, or a Merge headline.
+        if len(c.get("parents") or []) > 1:
+            return False
+        return not re.match(r"Merge (branch|remote-tracking|pull request)\b",
+                            c.get("messageHeadline") or "")
+    new = any(ts(c.get("committedDate")) >= started and worker_push(c)
+              for c in j.get("commits") or [])
     if j.get("state") == "OPEN" and new:
         return "OPEN", j.get("url")
     if j.get("state") == "MERGED" and (new or ts(j.get("mergedAt")) >= started):

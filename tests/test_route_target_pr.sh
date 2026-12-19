@@ -62,4 +62,13 @@ setup; echo "$BODY" >"$T/body"; prv OPEN "" $OLD; r
 chk "T3 no new commit -> failure 1 as today" '[[ $OUT == *"ended with no PR (failure 1)"* ]] && [ "$(fails)" = "5=1" ]'
 setup; echo "Plan: open a PR with the fix." >"$T/body"; prv OPEN "" $NEW; r
 chk "T4 card without a target PR -> unchanged" '[[ $OUT == *"ended with no PR (failure 1)"* ]] && [ "$(fails)" = "5=1" ]'
+setup; echo "$BODY" >"$T/body"
+printf '{"url":"u/pull/9","state":"OPEN","mergedAt":"","commits":[{"committedDate":"%s","messageHeadline":"Merge branch '"'"'main'"'"' into x"}]}' $NEW >"$T/prview.json"; r
+chk "T5 update-branch merge commit only -> failure 1" '[[ $OUT == *"ended with no PR (failure 1)"* ]] && [ "$(fails)" = "5=1" ]'
+setup; echo "$BODY" >"$T/body"
+printf '{"url":"u/pull/9","state":"OPEN","mergedAt":"","commits":[{"committedDate":"%s","parents":[1,2]}]}' $NEW >"$T/prview.json"; r
+chk "T6 2-parent commit only -> failure 1" '[ "$(fails)" = "5=1" ]'
+setup; echo "$BODY" >"$T/body"
+printf '{"url":"u/pull/9","state":"OPEN","mergedAt":"","commits":[{"committedDate":"%s","messageHeadline":"Merge branch main"},{"committedDate":"%s","messageHeadline":"#1 fix"}]}' $NEW $NEW >"$T/prview.json"; r
+chk "T7 merge plus real push -> review" '[ "$(rows)" = "5:claude2:review" ]'
 echo "passed $P failed $F"; [ "$F" = 0 ]
