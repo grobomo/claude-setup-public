@@ -54,6 +54,7 @@ FAKE_SEC = r"""#!/bin/sh
 T=$(dirname "$0")
 case "$1" in
   say) [ -n "$FAKE_SAY_FAIL" ] && { echo "refused: fake" >&2; exit 2; }
+       [ -n "$FAKE_SAY_SLEEP" ] && sleep "$FAKE_SAY_SLEEP"
        n=${2##*#}; cat "$4" > "$T/said.$n"; echo "reply queued" ;;
   add-local) printf '%s\n%s\n' "$3" "$4" >> "$T/alerts.log"; echo "alert queued: item 7" ;;
 esac
@@ -332,6 +333,34 @@ class WriteQaNotes(unittest.TestCase):
         later = str(self.now + 3600)
         self.run_tool("--hourly", WQN_NOW=later, FAKE_SAY_FAIL="1")
         self.assertTrue(os.path.exists(self.p("gh.log")))
+
+    def three_due(self):
+        self.set_qa(["70", "71", "72"])
+        self.fix["cards"]["72"] = {"title": "c card", "body": "text"}
+
+    def test_budget_zero_posts_nothing_and_reruns(self):
+        self.three_due()
+        r = self.run_tool("--hourly", WQN_BUDGET="0")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for n in ("70", "71", "72"):
+            self.assertIn(f"#{n}: left for next run (budget)", r.stdout)
+            self.assertFalse(self.marked(n))
+        # .last = now - 55 min + 2 min: the tick 2 min on runs again
+        os.remove(self.p("gh.log"))
+        r = self.run_tool("--hourly", WQN_NOW=str(self.now + 130), WQN_BUDGET="0")
+        self.assertIn("left for next run", r.stdout)
+        r = self.run_tool("--hourly", WQN_NOW=str(self.now + 130), WQN_BUDGET="0")
+        self.assertEqual(r.stdout, "")  # 2nd tick in the same instant: gated
+
+    def test_budget_hit_after_first_card(self):
+        self.three_due()
+        r = self.run_tool(WQN_BUDGET="1", FAKE_SAY_SLEEP="2")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue(self.marked("70"))  # begun: finished, marked
+        self.assertIn("#71: left for next run (budget)", r.stdout)
+        self.assertIn("#72: left for next run (budget)", r.stdout)
+        self.assertFalse(self.marked("71") or self.marked("72"))
+        self.assertFalse(os.path.exists(self.p("said.71")))
 
     def test_not_due_does_nothing(self):
         self.since = self.now - 3600  # 1 h in: no note due
