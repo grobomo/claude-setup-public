@@ -137,5 +137,23 @@ src = open(os.path.join(H, "take-screenshots.py")).read()
 check("R6 no direct page.route on api/issue in take-screenshots.py",
       not re.search(r"page\.route\([^)]*api/issue", src))
 
+# R7 (#1324): the live poll's ?watch=1 marker is not part of the query
+pw = Page()
+watch_issue_requests(pw)
+pw.app_get("/api/issue/2")
+pw.app_get("/api/issue/2?watch=1")  # 5 s poll after the open
+hw = route_issue(pw, BASE, 2, add)
+check("R7 marker not kept as the app's query", pw.gets == [BASE + "/api/issue/2"])
+for u in (BASE + "/api/issue/2", BASE + "/api/issue/2?watch=1"):
+    rw = Route(u)
+    hw(rw)
+    check("R7 %s answered from the prefetch" % u[len(BASE):],
+          rw.fulfilled is not None and not rw.fell_back)
+pw2 = Page()
+watch_issue_requests(pw2)
+pw2.app_get("/api/issue/2?watch=1&show=15")
+route_issue(pw2, BASE, 2, add)
+check("R7 show= kept next to the marker", pw2.gets == [BASE + "/api/issue/2?show=15"])
+
 print("failed %d" % fails)
 sys.exit(1 if fails else 0)

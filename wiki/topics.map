@@ -109,6 +109,7 @@ decisions/0107-watchdog-escalation-on: general
 decisions/0108-workers-never-wait-on-review: workers
 decisions/0109-provider-console-access: general
 decisions/0110-every-p0-stops-all-workers: workers
+decisions/0126-p0-standby-rebases: workers
 decisions/0111-totp-code-at-gsu-terminal: general
 decisions/0112-consent-template-and-profiles: security comms-app
 lessons/1000-exec-skips-exit-trap: security shell-and-scripts
@@ -878,3 +879,7 @@ lessons/1242-fail-open-loader: workers shell-and-scripts
 lessons/1253-cache-file-carries-its-day: shell-and-scripts
 lessons/1254-role-skips-unless-configured: security workers
 lessons/1260-vet-before-install-can-mean-build: security workers
+wiki/lessons/1530-batch-instead-of-per-row-process: workers shell-and-scripts
+wiki/lessons/1542-orphan-standby-fix: workers
+lessons/1529-moved-main-is-not-stale-if-disjoint: workers shell-and-scripts
+decisions/0129-batch-keeps-draft-while-ci-pending-and-main-disjoint: workers shell-and-scripts

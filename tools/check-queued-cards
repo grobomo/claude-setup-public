@@ -32,6 +32,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import worker_card  # #1499
+
 HERE = os.path.dirname(os.path.realpath(__file__))
 WORKER_LABEL = "worker-ok"
 SKIP_LABELS = ("blocked", "parked", "manager")
@@ -161,9 +164,9 @@ class Check:
             if c.get("status") != "Queued" or not isinstance(n, int):
                 continue
             labels = c.get("labels") or []
-            if WORKER_LABEL in labels:
-                # worker-ok = a worker run is wanted (maybe a follow-up
-                # spec): the router decides (#488). Never Verify here.
+            if not worker_card.held_back(labels):
+                # #1499: a card without manager/blocked is the router's
+                # (it needs no label, #830). Never Verify here.
                 continue
             if n in merged:
                 self.verify(n, merged[n])

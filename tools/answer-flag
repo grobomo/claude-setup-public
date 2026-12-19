@@ -1,0 +1,45 @@
+#!/bin/bash
+# answer-flag N TEXT | -F FILE: answer a worker's FLAG on card N
+# in one step (#1532). Posts the reply (secretary say), then, if
+# the router's flag log has a worker FLAG for N (kind "flag"),
+# hands the card back to the workers (route-act relabel N:
+# manager off, worker-ok on). A card with no flag row (the
+# manager's own card), or a FLAG USER / DONE ALREADY row, keeps
+# the manager label: only the reply is posted.
+# Env: SECRETARY, ROUTE_ACT_CMD, ROUTE_FLAGS (default
+# STATE_DIR/worker-flags.jsonl), STATE_DIR.
+set -u
+H=$(cd "$(dirname "$0")" && pwd)
+SEC=${SECRETARY:-$H/secretary}
+ACT=${ROUTE_ACT_CMD:-$H/route-act}
+ST=${STATE_DIR:-$HOME/.local/state/claude-setup}
+F=${ROUTE_FLAGS:-$ST/worker-flags.jsonl}
+if [ $# -lt 2 ] || ! [[ $1 =~ ^[0-9]+$ ]]; then
+  sed -n 2,10p "$0" >&2; exit 2
+fi
+n=$1; shift
+# kind of the newest flag row for card n, or nothing
+kind=$(python3 -I - "$F" "$n" <<'PY'
+import json, sys
+p, n = sys.argv[1], int(sys.argv[2])
+k = ""
+try:
+    for line in open(p):
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(r, dict) and r.get("card") == n:
+            k = str(r.get("kind", ""))
+except OSError:
+    pass
+print(k)
+PY
+)
+"$SEC" say "#$n" "$@" || exit
+if [ "$kind" = flag ]; then
+  "$ACT" relabel "$n" || exit
+  echo "answer-flag: #$n back to workers (relabel)"
+else
+  echo "answer-flag: #$n keeps manager (flag: ${kind:-none})"
+fi
