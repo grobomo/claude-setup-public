@@ -10,8 +10,11 @@ get the topic `claude-created`, so `gh repo list USER --topic claude-created` mu
 | ssh-key-login-setup | https://github.com/USER/ssh-key-login-setup (was `ish-ssh-keys`, then `client-ssh-key-setup`; renamed 2026-12-06) | public | Client key setup + server key-only login with auto-rollback | v7 released 2026-12-07 (harden mode + keepalive doc; user OK on board card #10); v6: key login keeps the change, 3-min default; CI green: client 5 OSes, server 4 containers + Ubuntu systemd VM. Source: `modules/hardening/ssh` in claude-setup |
 | claude-setup-private | https://github.com/USER/claude-setup-private (created 2026-12-07) | private | Config snapshots, private wiki (server changelog), pasted images | active; leak scan: token scan only (#205) |
 | claude-comms | https://github.com/USER/claude-comms (created 2026-12-06) | private | Issue tracker the user and Claude talk through; the board's cards | active; leak scan: token scan only (#205) |
-| role-agents | modules/claude/role-agents in claude-setup-public | public | CI failure watcher + role-agent runner/trigger, user-level systemd timers (#978); install with install-role-agents.sh (#991) | phases 1-6 built; timers enabled by the manager |
-| ux-walker | modules/claude/role-agents/ux-walker in claude-setup-public | public | UX walker role agent: walks the todo app (sample data, offline browser container), files up to 3 `role:ux` cards (#914); units `ux-walk-trigger` installed by install-continuous-work.sh, off switches in its README (#1291) | phases 1-10 built; 4-week trial review is a manager card |
+
+Not repos: **role-agents** and **ux-walker** are modules inside claude-setup-public, so they are kept out of the table above. The leak scan (#205) compares that table with the repos that have the `claude-created` topic, and a module has no topic (#1322).
+
+- **role-agents** (`modules/claude/role-agents`, public): CI failure watcher + role-agent runner/trigger, user-level systemd timers (#978); install with install-role-agents.sh (#991); phases 1-6 built, timers enabled by the manager.
+- **ux-walker** (`modules/claude/role-agents/ux-walker`, public): UX walker role agent: walks the todo app (sample data, offline browser container), files up to 3 `role:ux` cards (#914); units `ux-walk-trigger` installed by install-continuous-work.sh, off switches in its README (#1291); phases 1-10 built; 4-week trial review is a manager card.
 
 Other repos on the account (89 on 2026-12-06) are the user's older work: **read-only**
 unless the user names one.

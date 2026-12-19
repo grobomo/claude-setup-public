@@ -212,8 +212,23 @@ chk "V11 red PR: fix run, no review" '[[ $LOG != *review* ]] && [ -z "$(rv)" ]'
 RP=${RP:-"$D/tools/route-prs"}
 cat >"$T/bin/gh" <<'EOF2'
 #!/bin/bash
-if [ "$1 $2" = "pr view" ]; then echo "$*" >"$RT/view-args"
-  [ -e "$RT/view.json" ] && cat "$RT/view.json"; exit; fi
+if [ "$1 $2" = "pr view" ]; then echo "$*" >>"$RT/view-args"; exit 1; fi
+# #1374: route-prs reads head date, comments, reviews over REST;
+# served from the same view.json fixture (gh pr view shape)
+if [ "$1 $2" = "api --paginate" ]; then echo "$*" >>"$RT/view-args"
+  [ -e "$RT/view.json" ] || exit 1
+  exec python3 -I - "$3" "$RT/view.json" <<'PY'
+import json, sys
+path, d = sys.argv[1], json.load(open(sys.argv[2]))
+if "/commits/" in path:
+    print(d["commits"][-1]["committedDate"]); sys.exit(0)
+key = "comments" if "/issues/" in path else "reviews"
+for m in d.get(key) or []:
+    print(json.dumps({"login": (m.get("author") or {}).get("login"),
+          "body": m.get("body"),
+          "at": m.get("createdAt") or m.get("submittedAt")}))
+PY
+fi
 if [ "$1" = api ]; then echo "$*" >"$RT/api-args"; echo apiuser; exit; fi
 echo "$*" >>"$RT/gh-args"; echo "${GH_CALLER:-none}" >>"$RT/gh-caller"
 # #353: each line of gh-fails is one bad reply, used up in order
@@ -320,7 +335,7 @@ chk "P20 marker line, newer than head -> changes" '[ "$OUT" = True ]'
 CM="[$(cm 2026-12-14T05:33:24Z "$MK
 Rename X to Y.")]" gv 2026-12-14T05:32:19Z OPEN ask_at
 chk "P20b ask_at is the review time as epoch (#547)" '[ "$OUT" = 1797226404 ]'
-chk "P21 view asks PR 9 on the public repo" '[ "$(cat "$T/view-args")" = "pr view 9 -R OWNER/PUB --json comments,reviews,commits" ]'
+chk "P21 REST reads of PR 9 on the public repo, no pr view (#1374)" '[ "$(cut -d" " -f1-3 "$T/view-args" | tr "\n" " ")" = "api --paginate repos/OWNER/PUB/commits/h9 api --paginate repos/OWNER/PUB/issues/9/comments?per_page=100 api --paginate repos/OWNER/PUB/pulls/9/reviews?per_page=100 " ]'
 CM="[$(cm 2026-12-14T05:33:24Z "$MK
 Rename X to Y.")]" gv 2026-12-14T05:40:00Z
 chk "P22 worker pushed after it -> no changes" '[ "$OUT" = False ]'
