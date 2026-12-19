@@ -518,6 +518,10 @@ chk "M2 merged after 40 min, one waits 10 min: quiet" '! has "MERGE BACKLOG"'
 fl; NOW=$((T0+9000)); fhb
 okfile 15 eeeeeeeeeeee $((NOW-7200)); echo '[{"number":15,"mergedAt":"1970-01-12T15:26:40Z","headRefOid":"eeeeeeeeeeee1"}]' >"$T/merged.json"; run
 chk "M3 merged PR waited 70 min (inside 3 h): fires" 'has "MERGE BACKLOG: approved -> merged p95"'
+fl; NOW=$((T0+9000)); fhb
+okfile 16 ffffffffffff $((NOW-5400)); okfile 16 gggggggggggg $((NOW-60))
+echo '[{"number":16,"createdAt":"1970-01-12T13:46:40Z","headRefName":"claude2/16-x","headRefOid":"gggggggggggg1"}]' >"$T/prs.json"; run
+chk "M4 re-approved a minute ago, first approve 90 min ago: counts 90 (#1494)" 'has "MERGE BACKLOG: approved -> merged p95 90 min over 1 PRs"'
 
 run bogus
 chk "X1 unknown mode: usage, rc 2" '[ $RC = 2 ] && has "Usage"'
