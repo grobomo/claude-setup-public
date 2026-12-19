@@ -112,6 +112,7 @@ STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.
                      "claude-setup")
 WORKER_RX = r"claude[2-9]"  # the users as-worker accepts (#262)
 LIMIT_S = 3600
+SILENT_MIN = 10  # #1412: minutes without transcript writes = silent
 MARK = "[claude]"
 MARK4 = "[L4 claude]"
 PLAN = MARK + " Plan:"           # agreed with the user
@@ -146,6 +147,8 @@ Boundaries (they protect the server and the user; never cross them):
 - Before `gh pr create` or `gh pr edit`: write the body to a file, run `tools/grade-worker-pr --fix-stat BODYFILE` (#926: writes the real `git diff --stat` into it; never paste one by hand), then `tools/grade-worker-pr --preflight BODYFILE` (#923). It prints each FAIL with its fix. Exit 1 means the body has no lesson (a wiki/lessons file, or a line "Lesson: none because REASON"), no source (a bare #N or a "Source: none because REASON" line) or a stale stat (run --fix-stat again): fix it first, do not open the PR.
 
 Merge (#286, #375): do NOT wait for CI (it takes 7-20 min). Push, open the PR, then finish so you get the next card. The router merges it when green (route-merge-green-prs: the same 4 self-merge-pr gates) and sends red checks or conflicts back to you as a fix run. Run the tests that run here before pushing, so CI is a check, not your test run.
+
+Never end a run waiting (#1410): this run has no later turn, so a background task or notification never reaches you and the run is lost. Run long proofs in the foreground with a timeout that fits the run. If a proof is too long, cut it (fewer runs) or push and say in the PR body what is still unproven. Never end a turn on "I'll continue when it finishes".
 
 When stuck (you cannot fix it, are unsure it is safe, or need a decision): stop, and make your last message start with "FLAG:" and one short line on what is wrong and what you need. The manager fixes it or asks the user.
 Only the user can answer (their taste, account, money or data): start it with "FLAG USER:" instead. The card waits for the user.
@@ -186,6 +189,7 @@ Boundaries:
 - Status: describe every Bash call in plain words (what and why) and set your task line: BOARD_CMD= tools/doing "#{n} Fixing PR #{pr}: PHRASE".
 - Run the tests that run here. No sudo, no live services or systemd units. Never print environment variables or tokens.
 - Push with git push --force-with-lease (never plain --force). Do not open a new PR, never run gh pr merge, never push to main. Do not wait for CI (#375): push and finish; the router merges it when green (same self-merge-pr gates) or sends it back.
+- Never end a run waiting (#1410): this run has no later turn, so a background task or notification never reaches you and the run is lost. Run long proofs in the foreground with a timeout that fits the run. If a proof is too long, cut it (fewer runs) or push and say in the PR body what is still unproven. Never end a turn on "I'll continue when it finishes".
 - Comment on the PR: what was wrong, what you changed, test output.
 
 When stuck: stop, and make your last message start with "FLAG:" and one short line on what is wrong and what you need. The manager fixes it or asks the user.
@@ -282,7 +286,10 @@ def run_script(adj, eff=""):
     head = ("cd ~/claude-setup-public && "
             "PATH=$HOME/claude-setup-public/tools/gh-shim:$PATH && "
             # #1202: the worker installs its own user units (never fails)
-            f"{{ [ ! -f {UNITS} ] || sh {UNITS} </dev/null >&2; }}; ")
+            f"{{ [ ! -f {UNITS} ] || sh {UNITS} </dev/null >&2; }}; "
+            # #1412: one stderr line if the run goes quiet (the exec
+            # below keeps this shell's pid, so the watcher tracks claude)
+            f"{{ tools/silent-watch $$ {SILENT_MIN} </dev/null >&2 & }}; ")
     if not adj:
         return f"{head}exec {run}"
     return (f"{head}if command -v choom >/dev/null 2>&1; "
