@@ -36,6 +36,10 @@ Run by wake-idle-claude.sh after the router when MERGE_SWEEP_ENABLED=1
   --dry-run says yes) gets `gh pr update-branch` instead, and merges
   on a later tick after the new CI. Compare unreadable: wait. (Manager
   PRs are not refreshed: that would void the manager's .ok.)
+- #1523: a PR already refreshed REFRESH_CAP (2) times in a row
+  merges on green when the new main commits share no file with it
+  (compare both ways); overlap or unreadable: refresh again. Stops
+  the slot livelock when main moves during every holder CI run.
 - else tools/self-merge-pr --owner claudeN --saved-review N: the same
   4 gates as a worker's self-merge. Gate 4 reads the review the
   router already wrote for the head commit (no model call here).
@@ -200,6 +204,26 @@ def behind_main(gh, repo, head):
                    f"repos/{repo or '{owner}/{repo}'}/compare/{base}...{head}",
                    "--jq", ".behind_by")
     return int(out) if rc == 0 and out.strip().isdigit() else None
+
+
+def changed_files(gh, repo, base, head):
+    """#1523: set of files in compare base...head (the commits head has
+    that base lacks), None if it cannot be read."""
+    rc, out = call(gh, "api", "--method", "GET",
+                   f"repos/{repo or '{owner}/{repo}'}/compare/{base}...{head}",
+                   "--jq", ".files[].filename")
+    return set(out.split()) if rc == 0 else None
+
+
+def files_overlap(gh, repo, head):
+    """#1523: True if the commits main has that the PR lacks touch a
+    file the PR touches, None if unreadable (treated as overlap)."""
+    base = env("MAIN_BRANCH", "main")
+    mine = changed_files(gh, repo, base, head)
+    theirs = changed_files(gh, repo, head, base)
+    if mine is None or theirs is None:
+        return None
+    return bool(mine & theirs)
 
 
 def pending(pr):
@@ -910,6 +934,14 @@ class Sweep:
         rc, out = call(self.merge, "--dry-run", *args)
         if rc != 0 and not self.approved_protected(rc, out, n):
             return False  # not mergeable anyway: the normal path says why
+        prev = self.seen.get("refresh")
+        count = (int(prev.get("count") or 1) if isinstance(prev, dict)
+                 and prev.get("pr") == n else 0)
+        cap = int(env("REFRESH_CAP", "2"))
+        if count >= cap and files_overlap(self.gh, self.repo, head) is False:
+            log(f"{who}: main moved ({behind} commits) again after {count} refreshes,"
+                " but no shared file: merging on green (#1523)")
+            return False
         holder = self.slot_holder(n)
         if holder:
             log(f"{who}: behind main, waits for the refresh slot (held by PR {holder}, #1357)")
@@ -924,7 +956,8 @@ class Sweep:
                else f"update-branch failed (rc {rc}), next tick"))
         if rc == 0:
             self.seen["refresh"] = {"pr": n, "head_before": head,
-                                    "head_after": "", "at": int(self.now())}
+                                    "head_after": "", "at": int(self.now()),
+                                    "count": count + 1}
         return True
 
     def approved_protected(self, rc, out, n):
