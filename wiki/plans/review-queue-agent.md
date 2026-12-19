@@ -61,6 +61,14 @@ Done when, over a 7-day trial: every manager-queue PR head gets a brief (log); m
 - A (worker-ok): steps 1-3 (inbox at the gate, one item per head, timer, lock, caps). Inbox only; no agent yet.
 - B (worker-ok, after A and F): steps 4-9 (checkout, agent, validation, delivery, flake line, learning). Ships in dry run (log only) for one day; that day also logs the baseline (minutes from gate verdict to manager action, from the inbox and the `.ok` files). Then live.
 
+## Phases
+
+Each item is one worker card (the Cards section below has the detail); a built one ends "(built: #N)".
+
+1. Card F: `tools/find-ci-flake` (built: #1182).
+2. Card A: steps 1-3, inbox at the gate (built: #1183).
+3. Card B: steps 4-9, checkout, agent, validation, delivery, flake line, learning; one day in dry run first.
+
 ## Risks
 
 - A wrong "ok" makes the manager skim. Mitigation: verdict is a draft; risks list required even for ok; cut diff forces unsure; trial metric on missed security send-backs.
