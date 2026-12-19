@@ -1,0 +1,11 @@
+# Every minute: a router pass if a worker run ended (#1464).
+[Unit]
+Description=Route the next card soon after a worker run ends
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=1min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target
