@@ -2119,7 +2119,7 @@ def stale_copy():
     except OSError:
         pass
     try:  # #1510: a read running now must not save its copy as fresh
-        with open(WROTE_STAMP, "w"):
+        with open(WROTE_STAMP, "w"):  # plain-write: empty stamp, only its mtime counts
             pass
     except OSError:
         pass
