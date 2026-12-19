@@ -23,6 +23,7 @@ if [ "$1" = api ] && [ "$2" = user ]; then echo user >>"$T/ulog"; echo me; exit 
     echo '{"login":"me","body":"<!-- manager: changes -->","at":"2026-01-01T01:00:00Z"}' ;;
   */commits*) echo '{"d":"2026-01-01T00:00:00Z","m":false}' ;;
   esac; exit 0; }
+[ "$1 $2" = "pr view" ] && { echo "{\"number\": $3, \"mergeable\": \"MERGEABLE\", \"statusCheckRollup\": []}"; exit 0; }
 [ "$1" = pr ] && python3 -I - <<'PY'
 import json
 print(json.dumps([{"number": n, "state": "OPEN", "url": "u", "mergeable": "MERGEABLE",

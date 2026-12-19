@@ -12,6 +12,7 @@ cat >"$T/gh" <<'EOF2'
 #!/bin/bash
 st=; for a in "$@"; do [ "$p" = --state ] && st=$a; p=$a; done
 case $1 in pr) ;; *) exit 0 ;; esac
+[ "$2" = view ] && { echo '{"number":674,"mergeable":"MERGEABLE","statusCheckRollup":[]}'; exit 0; }
 python3 -I - "$st" <<'PY'
 import json, sys
 st = sys.argv[1]
