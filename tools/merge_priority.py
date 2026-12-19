@@ -4,8 +4,7 @@ Serial merges move main about every 8 min, so a batch whose CI is longer
 was rebuilt on every new base and never merged. The sweep writes STATE_DIR/merge-batch/PRIORITY:
 {"prs": [...], "files": [...], "since": epoch}.
 From #1590 the sweep also writes it with files ["*"] at every batch
-build: while a batch is in flight no serial merge moves main (decision
-decision 0137; see wiki/decisions). While it exists and is
+build: while a batch is in flight no serial merge moves main (decision 0137; see wiki/decisions). While it exists and is
 younger than MAX_AGE (45 min), hand-merge-pr and the sweep's single-PR
 merge wait for any PR whose files overlap "files" (a PR in "prs" is the
 batch itself and is not held). The sweep removes it when the batch lands
