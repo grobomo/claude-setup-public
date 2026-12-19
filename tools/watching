@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""watching: list the issue cards the user has open right now (#1324).
+
+  tools/watching         one card number per line, newest first;
+                         nothing printed when no page is open
+
+The todo app's open issue page polls every 5 s with ?watch=1; the server
+records "N -> time" in STATE_DIR/watching.json (atomic). A card counts as
+watched while its last marked poll is under 45 s old (about 9 ticks).
+This is the one reader of that file. Plan: wiki/plans/live-issue-desk.md.
+Env: STATE_DIR (default ~/.local/state/claude-setup), WATCHING_NOW (epoch
+seconds, tests only).
+"""
+import json, os, sys, time
+
+WINDOW_S = 45
+
+
+def watched(path, now):
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        rows = [(float(t), int(n)) for n, t in d.items() if now - float(t) < WINDOW_S]
+    except (OSError, ValueError, AttributeError, TypeError):
+        return []
+    return [n for _, n in sorted(rows, reverse=True)]
+
+
+def main():
+    state = os.environ.get("STATE_DIR") or os.path.expanduser("~/.local/state/claude-setup")
+    now = float(os.environ.get("WATCHING_NOW") or time.time())
+    for n in watched(os.path.join(state, "watching.json"), now):
+        print(n)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
