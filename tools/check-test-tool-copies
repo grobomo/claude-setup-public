@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""check-test-tool-copies: a test that copies tools/X must copy what X imports (#1480).
+
+  tools/check-test-tool-copies [ROOT]            # check every ROOT/tests/*.sh
+  tools/check-test-tool-copies [ROOT] --tests-copying FILE...
+                                                 # print the tests that copy FILE
+
+Why: tests copy a few tools into a temp dir. When X gained an import
+(#1462) the copy lacked it and main went red (#1479).
+
+Reads each tests/*.sh for `cp SRC... DEST` commands (continuation lines
+joined). A SRC whose path has `tools/` and whose file exists in
+ROOT/tools is a copied tool X. X's local imports, transitively, must also
+be among the copied basenames of that test:
+  python: `import Y`, `from Y import ...` where tools/Y.py exists;
+  shell:  `. "$HERE/Y"` or `source ...Y` where tools/Y exists.
+Prints "MISSING test T: X needs Y" per gap; exit 1 if any, else 0.
+Limit: only literal cp commands are read; `cp "$VAR"` and loops are not.
+"""
+import os
+import re
+import shlex
+import sys
+
+OPS = {";", "&&", "||", "|", "&", "(", ")", "{", "}", "then", "do", "else", "!"}
+
+
+def cp_commands(text):
+    """Yield the argument lists (options dropped) of every `cp` in text."""
+    text = re.sub(r"\\\n", " ", text)
+    for line in text.splitlines():
+        if not re.search(r"\bcp\b", line):
+            continue
+        try:
+            lex = shlex.shlex(line, posix=True, punctuation_chars=True)
+            lex.whitespace_split = True
+            lex.commenters = "#"
+            toks = list(lex)
+        except ValueError:
+            continue
+        i = 0
+        while i < len(toks):
+            if toks[i] == "cp" and (i == 0 or toks[i - 1] in OPS):
+                args = []
+                i += 1
+                while i < len(toks) and not set(toks[i]) <= set(";&|(){}<>"):
+                    if not toks[i].startswith("-"):
+                        args.append(toks[i])
+                    i += 1
+                if len(args) >= 2:
+                    yield args
+            else:
+                i += 1
+
+
+def copies(path):
+    """(tool source basenames, all copied basenames) for one test file."""
+    try:
+        text = open(path, encoding="utf-8", errors="replace").read()
+    except OSError:
+        return set(), set()
+    tools, names = set(), set()
+    for args in cp_commands(text):
+        srcs = args[:-1]
+        if len(srcs) == 1 and not args[-1].endswith("/"):
+            names.add(os.path.basename(args[-1]))  # cp A B/renamed
+        for s in srcs:
+            b = os.path.basename(s)
+            names.add(b)
+            if re.search(r"(^|/)tools/[^/]+$", s):
+                tools.add(b)
+    return tools, names
+
+
+def local_imports(root, name):
+    """Files in ROOT/tools that tools/NAME imports or sources, directly."""
+    try:
+        text = open(os.path.join(root, "tools", name), encoding="utf-8",
+                    errors="replace").read()
+    except OSError:
+        return []
+    found = []
+    for line in text.splitlines():
+        line = re.sub(r"\s+#.*$", "", line)  # `import x  # why`
+        m = re.match(r"\s*import\s+(.+)", line)
+        mods = [re.sub(r"\s+as\s+\w+$", "", x.strip()).split(".")[0]
+                for x in m.group(1).split(",")] if m else []
+        m = re.match(r"\s*from\s+(\w+)\s+import\b", line)
+        if m:
+            mods.append(m.group(1))
+        for mod in mods:
+            if re.fullmatch(r"\w+", mod) and os.path.isfile(
+                    os.path.join(root, "tools", mod + ".py")):
+                found.append(mod + ".py")
+        m = re.match(r"\s*(?:\.|source)\s+\"?[^\"\s]*/([\w.-]+)\"?\s*(?:#.*)?$", line)
+        if m and os.path.isfile(os.path.join(root, "tools", m.group(1))):
+            found.append(m.group(1))
+    return found
+
+
+def needs(root, name):
+    """Everything NAME needs, transitively (not NAME itself)."""
+    seen, todo = set(), [name]
+    while todo:
+        for y in local_imports(root, todo.pop()):
+            if y not in seen and y != name:
+                seen.add(y)
+                todo.append(y)
+    return sorted(seen)
+
+
+def test_files(root):
+    d = os.path.join(root, "tests")
+    return sorted(f for f in os.listdir(d) if f.endswith(".sh")) if os.path.isdir(d) else []
+
+
+def main(argv):
+    root = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    args = list(argv)
+    if args and not args[0].startswith("-"):
+        root = os.path.realpath(args.pop(0))
+    if args[:1] == ["--tests-copying"]:
+        want = {os.path.basename(p) for p in args[1:] if p.startswith("tools/")}
+        for t in test_files(root):
+            if copies(os.path.join(root, "tests", t))[0] & want:
+                print("tests/" + t)
+        return 0
+    if args:
+        print(__doc__, file=sys.stderr)
+        return 2
+    bad = 0
+    for t in test_files(root):
+        tools, names = copies(os.path.join(root, "tests", t))
+        for x in sorted(tools):
+            if not os.path.isfile(os.path.join(root, "tools", x)):
+                continue
+            for y in needs(root, x):
+                if y not in names:
+                    print(f"MISSING test {t}: {x} needs {y}")
+                    bad = 1
+    if not bad:
+        print("ok   every test copies the imports of the tools it copies")
+    return bad
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

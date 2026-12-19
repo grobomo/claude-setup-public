@@ -79,5 +79,19 @@ setold "#450 Old work"; step g; touch -d '20 minutes ago' "$TR"; n=$(calls); run
 rm -rf "$D"; run
 [ "$rc" = 0 ] && case $out in *"no manager"*) true ;; *) false ;; esac && ok || bad "9 $rc $out"
 
+# 10 (#1503) cleared card is not re-claimed for 30 min
+mkdir -p "$D"; R=${H%/*}/record-claude-status.py
+setold "#88 Stale"; python3 -I "$R" --task ""
+step h; answer "#88 Clearing stale line"; run
+[ -z "$(task)" ] && case $out in *"cleared"*) true ;; *) false ;; esac && ok || bad "10 re-claimed: $(task) / $out"
+# other card still allowed
+step i; answer "#89 Other work"; run
+[ "$(task)" = "#89 Other work" ] && ok || bad "10b $(task)"
+# 31 min later the card is allowed again
+setold "#450 Old work"
+printf '{"card":"88","time":%s}' "$(( $(date +%s) - 1860 ))" > "$T/st/status/mgr.cleared"
+step j; answer "#88 Working again"; run
+[ "$(task)" = "#88 Working again" ] && ok || bad "10c $(task) / $out"
+
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
