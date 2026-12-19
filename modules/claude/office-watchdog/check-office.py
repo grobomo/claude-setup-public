@@ -294,8 +294,19 @@ DEPLOY_RE = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) (.*\S)\s*$")
 
 def deploy_checks(now):
     """#1178: deploy-main alarm lines of the last 24 h (local time) as
-    deploy:MESSAGE. Read only: deploy-main appends from its own process."""
+    deploy:MESSAGE. Read only: deploy-main appends from its own process.
+    #1472: lines at or before the last clean deploy-main run
+    (deploy-ok-stamp epoch; else the mtime of deploy-last-commit.txt)
+    are dropped, so a later good run clears the alarm."""
     out = {}
+    ok = 0
+    for name, conv in (("deploy-ok-stamp", lambda p: int(open(p).read().strip())),
+                       ("deploy-last-commit.txt", lambda p: int(os.path.getmtime(p)))):
+        try:
+            ok = conv(os.path.join(state_dir(), name))
+            break
+        except (OSError, ValueError):
+            continue
     try:
         with open(os.path.join(state_dir(), "deploy-alarm.txt"), errors="replace") as f:
             lines = f.readlines()[-500:]
@@ -309,7 +320,7 @@ def deploy_checks(now):
             t = int(time.mktime(time.strptime(m.group(1), "%Y-%m-%d %H:%M:%S")))
         except (ValueError, OverflowError):
             continue
-        if 0 <= now - t < 86400:
+        if 0 <= now - t < 86400 and t > ok:
             msg = re.sub(r"^deploy-main:\s*", "", m.group(2))
             out["deploy:" + msg[:120]] = "deploy alarm: " + msg
     return out

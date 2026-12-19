@@ -24,6 +24,16 @@ for w in 'iSH' 'Termux' 'F-Droid' 'apk add openssh-client' 'pkg install openssh'
 done
 # no placeholder the reader must invent (#1313)
 grep -nE 'USER@SERVER|<[A-Z_]+>' "$Q" && bad "placeholder left"
+# #1318: the guide step fetches a pinned URL (never main), saves
+# it to a path, and the claude line uses that same path.
+g=$(grep -n 'curl.*set-up-new-vps' "$Q" | head -1)
+[ -n "$g" ] || bad "no step fetches set-up-new-vps"
+blk=$(awk '/^```/{b=!b;next} b' "$Q")
+echo "$blk" | grep -q '/main/' && bad "guide URL uses /main/"
+echo "$blk" | grep -q '^V=\$V1\$V2$\|^V=[0-9a-f]\{7,\}\|^V=v[0-9]' || bad "guide URL not pinned (V=)"
+out=$(echo "$blk" | sed -n 's/^curl .* -o \(.*set-up-new-vps.md\)$/\1/p' | head -1)
+[ -n "$out" ] && echo "$blk" | grep -qF "claude \"follow $out\"" \
+  || bad "claude line path does not match curl -o path"
 grep -q '^## Uninstall' "$Q" || bad "no uninstall"
 grep -q '^Draft. Not legal advice. Needs review by a lawyer before use with real customers.$' "$T" || bad "draft header"
 grep -q '^Version: ' "$T" || bad "version line"

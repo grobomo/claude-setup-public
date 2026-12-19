@@ -41,6 +41,13 @@ worker-ok and a worker redid shipped work (PRs 499 and 491). This does:
    rule forbids one); a title with neither is refused.
 Exit: 0 merged (and verified), 1 refused (check said no), 2 merge or
 board step failed, 4 usage, 5 head's auto-review says changes.
+1c. #1528 (decision 0127, as the sweep's #1523): main moves during
+   every CI run, so 1b's update would loop forever. The state file
+   STATE_DIR/hand-merge-refresh.json counts the updates done here per
+   PR (reset on merge, or when the head is not a merge commit, i.e. a
+   new push). At REFRESH_CAP (2, env) updates, a PR whose files share
+   none with main's new commits (sweep.files_overlap False) merges
+   with --match-head-commit instead. Overlap or unreadable: update.
 Env: GH (gh), BOARD, SECRETARY, ACCEPT_CMD (tools beside this file),
 REVIEW_DIR (auto-reviews, as approve-pr).
 """
@@ -160,6 +167,51 @@ def state_dir():
             "~/.local/state"), "claude-setup")
 
 
+def refresh_file():
+    return os.path.join(state_dir(), "hand-merge-refresh.json")
+
+
+def refresh_load():
+    try:
+        with open(refresh_file(), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def refresh_save(d):
+    try:
+        os.makedirs(state_dir(), mode=0o700, exist_ok=True)
+        write_atomic(refresh_file(), json.dumps(d) + "\n")
+    except OSError as e:
+        print(f"cannot save refresh count: {e}", file=sys.stderr)
+
+
+def refresh_count(gh, n, head):
+    """#1528: updates done here for PR n in a row. 0 if the head is
+    not a merge commit (a new push) or cannot be read."""
+    if not refresh_load().get(str(n)):
+        return 0
+    repo = env("PR_REPO", "") or "{owner}/{repo}"
+    rc, out = run(gh, "api", "--method", "GET",
+                  f"repos/{repo}/commits/{head}",
+                  "--jq", ".parents | length", err=False)
+    if rc or out.strip() != "2":
+        refresh_set(n, 0)
+        return 0
+    return int(refresh_load().get(str(n)) or 0)
+
+
+def refresh_set(n, count):
+    d = refresh_load()
+    if count:
+        d[str(n)] = count
+    else:
+        d.pop(str(n), None)
+    refresh_save(d)
+
+
 def stop_file():
     return os.path.join(state_dir(), "merge-batch", "STOP")
 
@@ -177,11 +229,13 @@ def load_token(path):
         with os.fdopen(os.open(path, flags), encoding="utf-8") as f:
             tok = json.load(f)
         prs = tok["prs"]
-        ok = (re.fullmatch(r"[0-9a-f]{40}", tok["base"]) and prs
+        ok = (re.fullmatch(r"[0-9a-f]{40}", str(tok["base"])) and prs
               and isinstance(tok["pr"], int)
               and all(re.fullmatch(r"[0-9a-f]{40}", str(p["head"]))
                       and re.fullmatch(r"[0-9a-f]{40}", str(p["tree"]))
-                      and isinstance(p["n"], int) for p in prs))
+                      and isinstance(p["n"], int) for p in prs)
+              and re.fullmatch(r"[0-9a-f]{40}", str(tok.get("tree")))
+              and tok["tree"] == prs[-1]["tree"])
     except (OSError, ValueError, KeyError, TypeError):
         return None, "token unreadable or malformed"
     return (tok, None) if ok else (None, "token malformed")
@@ -310,7 +364,7 @@ def main(argv):
                        "title,body,headRefOid,state"], None) or {}
     except guard.Deny as e:
         # #1432: no local .ok bypass; the guard carries a formal OK
-        # across update-branch by patch-id (#1334).
+        # across update-branch by the carry-pr-ok rules (#1543).
         print(f"not merged: {e}", file=sys.stderr)
         return 1
     if pr.get("state") != "OPEN":
@@ -364,7 +418,16 @@ def check_and_merge(sweep, gh, n, pr, tok=None, sec=""):
             return 1
         # #1287: update the branch here; the OK carries over to a head
         # that only merged main in, so the manager does not approve again
+        count = refresh_count(gh, n, pr["headRefOid"])
+        if (count >= int(env("REFRESH_CAP", "2")) and sweep.files_overlap(
+                gh, env("PR_REPO", ""), pr["headRefOid"]) is False):
+            print(f"main moved ({behind} commits) again after {count}"
+                  " updates, but no shared file: merging (#1528)")
+            behind = 0
+    if behind != 0:
         urc, _ = run(gh, "pr", "update-branch", n, *repo_args())
+        if urc == 0:
+            refresh_set(n, count + 1)
         print(f"not merged: main moved ({behind} commits) since the PR's CI"
               " ran; " + (f"branch updated, re-run after CI (OK carries over)"
                           if urc == 0 else f"gh pr update-branch {n} failed"
@@ -376,6 +439,7 @@ def check_and_merge(sweep, gh, n, pr, tok=None, sec=""):
         print(f"merge failed (rc {rc}): {out.strip()[:200]}", file=sys.stderr)
         return 2
     print(f"merged PR {n}")
+    refresh_set(n, 0)
     if tok is not None:
         return batch_tree_check(sec, gh, tok, i, n)
     return 0
