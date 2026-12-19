@@ -6,7 +6,7 @@
 # Plan workers-do-all-work.md step 4c, decision 0052. Runs as the
 # claude user, never root. Needs the live tree to be a git clone
 # (tools/swap-live-tree, step 4b).
-#  1 lock; fetch into a private ref (#849); nothing new -> exit 0, silent
+#  1 lock (+ #1462 merge lock, non-blocking); fetch into a private ref (#849); nothing new -> exit 0, silent
 #  2 stop (alarm) if the tree is not on branch main (#442), has
 #    local edits or cannot fast-forward
 #  3 list changed files; root-installed ones are NOT applied: open
@@ -106,6 +106,16 @@ if ! cd "$LIVE" 2>/dev/null || [ ! -e .git ]; then
 fi
 exec 9>"$STATE_DIR/deploy-main.lock"
 flock -n 9 || { log "another run is active"; exit 0; }
+
+# #1462: the merge lock every merger shares (tools/merge_lock.py):
+# held from the fetch to the fast-forward, never waited for. Busy
+# (a hand merge or the sweep is mid-merge) -> next tick.
+MLOCK=$(python3 -I "$(dirname "$0")/merge_lock.py") || MLOCK=
+if [ -n "$MLOCK" ]; then
+  mkdir -p "$(dirname "$MLOCK")"
+  exec 8>>"$MLOCK"
+  flock -n 8 || { log "merge lock busy, next tick"; exit 0; }
+fi
 
 # #442: a feature branch in the live tree would get main merged in
 br=$(git symbolic-ref --short -q HEAD) || br="(detached HEAD)"
@@ -338,6 +348,7 @@ rollback() {
 }
 
 [ "$old" = "$new" ] || git merge -q --ff-only "$new" || { alarm "merge failed for $new"; exit 1; }
+exec 8>&-  # #1462: merge lock released; the checks below need no lock
 sync_units "$new" "$files" || rollback "unit install failed"
 rerender_units "$files" || rollback "unit re-render failed"
 # ---- 6 health ----
