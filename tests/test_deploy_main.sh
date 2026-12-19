@@ -363,7 +363,9 @@ nu() { # new unit nu-new.timer + service, an installer for it, an installed old 
   printf '[Timer]\n' >"$W/dev/modules/m/nu-new.timer"; printf '[Service]\n' >"$W/dev/modules/m/nu-new.service"
   printf '#!/bin/sh\nfor e in service timer; do cp "$(dirname "$0")/nu-new.$e" "$UNIT_DIR/"; done\nsystemctl_enable=1\necho ran >>"$W/installer-ran"\n' >"$W/dev/modules/m/install-nu.sh"
 }
-nu; push "#1505 add unit"; run
+nu; mkdir -p "$W/dev/modules/m/tests"; printf '#!/bin/sh\n# nu-new\necho t >>"%s/test-ran"\n' "$W" >"$W/dev/modules/m/tests/test_install_nu.sh"; printf '#!/bin/sh\n# nu-new\necho v >>"%s/test-ran"\n' "$W" >"$W/dev/modules/m/verify-install.sh"
+push "#1505 add unit"; run
+chk "1505: a tests/test_install_x.sh or a verify-install.sh naming the stem is not run" '[ ! -e $W/test-ran ]'
 chk "1505: new unit installed by its installer" '[ -e $W/units/nu-new.timer ] && [ -e $W/units/nu-new.service ] && [ "$(wc -l <$W/installer-ran)" = 1 ]'
 chk "1505: one log line per new unit" '[ "$(grep -c "installed new unit nu-new" $W/state/deploy-main.log)" = 2 ]'
 chk "1505: existing unit untouched" 'grep -qx old $W/units/u.service'

@@ -312,14 +312,17 @@ rerender_units() {
 # (qa-notes, #1378). For each .service/.timer ADDED between $last and
 # $new that is not in $UNIT_DIR, run once each installer (modules/**/
 # install*.sh in $LIVE) that names its stem; installers are idempotent.
-# A failed installer only warns, like the checks of step 7.
+# A failed installer only warns, like the checks of step 7. The glob
+# pathspec keeps `*` from crossing `/` (tests/test_install_x.sh and
+# verify-...-install.sh are not installers). The for-in loops split on
+# whitespace: they rely on file and unit names without spaces.
 install_new_units() {
   local f b stem i inst="" before after
   for f in $(git diff --diff-filter=A --name-only "$last" "$new"); do
     case "$f" in *.service|*.timer) ;; *) continue ;; esac
     b=$(basename "$f"); stem=${b%.*}
     [ -e "$UNIT_DIR/$b" ] && continue
-    for i in $(git -C "$LIVE" grep -lF -e "$stem" -- 'modules/*install*.sh' 2>/dev/null); do
+    for i in $(git -C "$LIVE" grep -lF -e "$stem" -- ':(glob)modules/**/install*.sh' 2>/dev/null); do
       case " $inst " in *" $i "*) ;; *) inst="$inst $i" ;; esac
     done
   done
