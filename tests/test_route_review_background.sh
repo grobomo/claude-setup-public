@@ -57,6 +57,11 @@ chk "G3 ...says it runs in the background" '[[ $OUT == *"started in the backgrou
 r; r
 chk "G4 two more ticks: still one review process" '[ "$(nrev)" = 1 ] && [ "$(grep -c "review 70" "$T/log")" = 1 ]'
 chk "G5 ...tick says it is running" '[[ $OUT == *"runs in the background"* ]]'
+# lock holder still running past REVIEW_TIMEOUT+120: no restart
+python3 -I -c 'import sqlite3,sys
+c=sqlite3.connect(sys.argv[1]); c.execute("update reviews set at=at-5000"); c.commit()' "$T/routes.db"
+r
+chk "G5b slow review past the timeout, lock held: still running, no restart" '[[ $OUT == *"runs in the background"* ]] && [ "$(nrev)" = 1 ] && [ "$(grep -c "review 70" "$T/log")" = 1 ]'
 : >"$T/go"
 timeout 20 bash -c 'until ls "$0"/*.rc >/dev/null 2>&1; do sleep 0.1; done' "$T/jobs"
 r

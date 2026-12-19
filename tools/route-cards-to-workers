@@ -2569,16 +2569,16 @@ class Router:
         m = re.search(r"^verdict: ([a-z-]+)$", out, re.M)
         verdict = m.group(1) if m and rc == 0 else ""
         tries = row[4] or 0
-        # only a still-pending row takes the result: no double verdict
-        cur = self.c.execute("UPDATE reviews SET rc=?, verdict=?, tries=? WHERE pr=? AND head=?"
-                             " AND verdict='pending'", (rc, verdict, tries + 1, url, head))
+        # No "AND verdict='pending'" guard: both callers pass a row
+        # they just read as pending, and the routes.db flock means no
+        # other router can change it in between (#1487 review).
+        self.c.execute("UPDATE reviews SET rc=?, verdict=?, tries=? WHERE pr=? AND head=?",
+                       (rc, verdict, tries + 1, url, head))
         for ext in (".out", ".rc"):
             try:
                 os.remove(job + ext)
             except OSError:
                 pass
-        if cur.rowcount != 1:
-            return True
         print(f"#{card}: auto-review PR {num} rc={rc} {verdict or '(none)'}")
         if rc == 0 and verdict == "changes":
             self.post_review(card, url, head, num, now)
