@@ -98,10 +98,10 @@ check "Q18 bad arg: rc 2" '[ $rc = 2 ]'
 # 0050: a labelled card is the router's; L2 never gets it
 # (P1 so it would sort first without the filter)
 rm -rf "$T/st/dispatch" "$T"/rc.*
-sed -i 's/"number":5,"status":"Queued","prio":2,"pin":false,"state":"OPEN","labels":\[\]/"number":5,"status":"Queued","prio":1,"pin":false,"state":"OPEN","labels":["worker-ok"]/' "$T/cards.json"
-grep -q '"number":5,[^}]*worker-ok' "$T/cards.json" || echo "setup: sed did not match"
+sed -i 's/"number":5,"status":"Queued","prio":2,"pin":false,"state":"OPEN","labels":\[\]/"number":5,"status":"Queued","prio":1,"pin":false,"state":"OPEN","labels":["manager"]/' "$T/cards.json"
+grep -q '"number":5,[^}]*manager' "$T/cards.json" || echo "setup: sed did not match"
 run
-check "Q19 labelled card is skipped" '! grep -q "#5" "$T/disp.log" && [ ! -e "$T/st/dispatch/5" ]'
+check "Q19 #1499 manager-labelled (held) card is skipped" '! grep -q "#5" "$T/disp.log" && [ ! -e "$T/st/dispatch/5" ]'
 check "Q20 the rest still go, board order" '[ "$(sent)" = "dispatch #6 dispatch #10 " ]'
 # #708: open worker-ok issues off the board get adopted (Queued).
 # 20 worker-ok off board; 21 worker-ok + blocked; 22 no label;
