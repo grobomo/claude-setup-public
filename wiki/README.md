@@ -387,6 +387,7 @@ Plans
 - [Receptionist web lookup, quarantined (#117, #220)](plans/receptionist-web-lookup.md) -- approved, building
 - [Worker idle alarm (#275)](plans/worker-idle-alarm.md) -- phase 1 built
 - [Worker busy watch (#1395)](plans/worker-busy-watch.md) -- reviewed, phase 1-2 cards filed
+- [Worker flow redesign (#1420)](plans/worker-flow-redesign.md) -- P0: fast router, remote end signal, batch merge, flow alarms
 - [Worker autonomy (#275)](plans/worker-autonomy.md) -- built
 - [Workers do all the work (#275)](plans/workers-do-all-work.md) -- reviewed, building
 - [gsu per worker: design (#291)](plans/gsu-per-worker.md) -- design (step 5a), install steps (5c, #293)
