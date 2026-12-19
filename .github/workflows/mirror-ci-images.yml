@@ -1,0 +1,47 @@
+# #1369 (decision 0120): copy the pinned debian and alpine images from
+# ECR Public to our ghcr.io, so CI jobs do not pull anonymously from a
+# registry that meters per IP. Same digest in, same digest out.
+# To bump: change the digest here and in the jobs (sed), run this first.
+name: mirror-ci-images
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/mirror-ci-images.yml]
+permissions:
+  contents: read
+  packages: write
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: debian
+            tag: "12"
+            digest: sha256:1d04200c2ece1d4d75a2a6f8e11ebce7d86a2ae28b34bb2c9cbb3ee9f4953e75
+          - name: alpine
+            tag: "3.20"
+            digest: sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+    steps:
+      - name: log in to ghcr.io with GITHUB_TOKEN
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: copy by digest and check the digest is unchanged
+        env:
+          SRC: public.ecr.aws/docker/library/${{ matrix.name }}@${{ matrix.digest }}
+          DST: ghcr.io/${{ github.repository_owner }}/ci-mirror/${{ matrix.name }}
+          TAG: ${{ matrix.tag }}
+          DIGEST: ${{ matrix.digest }}
+        run: |
+          set -eu
+          for i in 1 2 3; do
+            docker buildx imagetools create --tag "$DST:$TAG" "$SRC" && break
+            [ "$i" = 3 ] && exit 1
+            sleep $((i * 30))
+          done
+          got=$(docker buildx imagetools inspect "$DST:$TAG" --format '{{.Manifest.Digest}}')
+          [ "$got" = "$DIGEST" ] || { echo "digest changed: $got"; exit 1; }

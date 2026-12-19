@@ -16,8 +16,12 @@ Gates, in order (each skip keeps the inbox for the next run):
   2. Another run holds the lock (review-agent/run.lock): skip.
   3. tools/usage-pace first word is not "ok": skip (fails open:
      no output or an error counts as ok).
-  4. Daily cap: at most CAP (10) items a day (UTC); the rest wait.
-Handled items go to review-agent/done.jsonl {pr, head, day}.
+  4. Daily cap: at most CAP (10) real briefs a day (UTC); the rest wait.
+Before an item is briefed (and before the cap test) the PR state is read
+(#1351): MERGED or CLOSED -> done with a reason, no claude call, not
+counted; head moved -> brief the current head once (one brief per PR
+per head). Handled items go to review-agent/done.jsonl {pr, head, day};
+skipped ones carry a "reason" and never count toward the cap.
 Env: STATE_DIR, PACE_CMD (empty = no pace check), BRIEF_CAP, GH,
 GIT, CLAUDE_BIN, SECRETARY_CMD, FLAKE_CMD, REVIEW_DIR, BRIEF_REPO.
 Exit 0 always except 2 on bad usage.
@@ -372,6 +376,15 @@ def brief(e, live):
         shutil.rmtree(work, ignore_errors=True)
 
 
+def pr_now(n):
+    """(state, head) from one gh call, or (None, None) when unreadable."""
+    try:
+        pr = json.loads(gh("pr", "view", str(n), "-R", repo_name(), "--json", "state,headRefOid"))
+        return pr.get("state"), pr.get("headRefOid")
+    except (RuntimeError, ValueError, AttributeError, subprocess.SubprocessError):
+        return None, None
+
+
 def final_of(e):
     """What happened to a briefed head: (final, reason) or None yet."""
     n, head = e["pr"], e["head"]
@@ -437,7 +450,7 @@ def main(argv):
     done_path = os.path.join(D, "done.jsonl")
     done = lines(done_path)
     handled = {(str(e["pr"]), e["head"]) for e in done}
-    used = sum(1 for e in done if e.get("day") == day)
+    used = sum(1 for e in done if e.get("day") == day and not e.get("reason"))
     todo, seen = [], set()
     for e in lines(os.path.join(D, "inbox.jsonl")):
         k = (str(e["pr"]), e["head"])
@@ -451,8 +464,29 @@ def main(argv):
     if not todo:
         return 0
     live = os.path.exists(os.path.join(D, "briefing-on"))
+    def mark(e, extra):
+        with open(done_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"pr": e["pr"], "head": e["head"], "day": day, **extra}) + "\n")
+        handled.add((str(e["pr"]), e["head"]))
+
     for i, e in enumerate(todo):
         left = len(todo) - i
+        if (str(e["pr"]), e["head"]) in handled:
+            continue
+        state, cur = pr_now(e["pr"])
+        if state in ("MERGED", "CLOSED"):
+            mark(e, {"reason": state.lower()})
+            log(f"PR {e['pr']}: {state.lower()}; marked done, no brief")
+            continue
+        if cur and cur != e["head"]:
+            if (str(e["pr"]), cur) in handled:
+                mark(e, {"reason": "superseded"})
+                log(f"PR {e['pr']}: head moved, current head already handled; marked done")
+                continue
+            old = e
+            e = {**e, "head": cur}
+        else:
+            old = None
         if used >= cap:
             log(f"daily cap {cap} reached; {left} item(s) wait,"
                 " the plain alert stands")
@@ -460,8 +494,9 @@ def main(argv):
         verdict = brief(e, live)
         if verdict is None:
             continue
-        with open(done_path, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"pr": e["pr"], "head": e["head"], "day": day}) + "\n")
+        if old:  # mark the old head only once the new one is briefed
+            mark(old, {"reason": "superseded"})
+        mark(e, {})
         with open(os.path.join(D, "drafts.jsonl"), "a", encoding="utf-8") as f:
             f.write(json.dumps({"pr": e["pr"], "head": e["head"], "draft": verdict,
                                 "at": e.get("at") or int(time.time())}) + "\n")

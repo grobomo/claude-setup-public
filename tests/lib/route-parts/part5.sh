@@ -42,7 +42,7 @@ ROUTE_WORKERS="claude2 claude3 claude4" r
 chk "QO3 P0 not in the saved list beats saved P3 cards" '[[ $LOG == *"start claude2 45"* && $LOG == *"start claude3 42"* && $LOG == *"start claude4 43"* ]]'
 # the router must survive a missing queue_order module (old sort + stderr note)
 reset; echo '[43, 42]' >"$STATE_DIR/queue-order.json"; cards "$(card 42 Queued 3 "$W")" "$(card 43 Queued 3 "$W")" "$(card 45 Queued 0 "$W")"
-mkdir -p "$T/nomod/tools"; cp "$S" "$T/nomod/tools/route-cards-to-workers"; S0=$S; S=$T/nomod/tools/route-cards-to-workers; cp "$(dirname "$S0")/worker_card.py" "$T/nomod/tools/"
+mkdir -p "$T/nomod/tools"; cp "$S" "$T/nomod/tools/route-cards-to-workers"; S0=$S; S=$T/nomod/tools/route-cards-to-workers; cp "$(dirname "$S0")/worker_card.py" "$(dirname "$S0")/flag_retry.py" "$(dirname "$S0")/atomic_write.py" "$T/nomod/tools/"
 ROUTE_WORKERS="claude2 claude3 claude4" r
 S=$S0
 chk "QO4 queue_order missing: router runs, old order (45, 42, 43), stderr note" '[[ $LOG == *"start claude2 45"* && $LOG == *"start claude3 42"* && $LOG == *"start claude4 43"* && $OUT == *"queue_order unavailable"* ]]'

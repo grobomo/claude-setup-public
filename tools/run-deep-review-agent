@@ -1,0 +1,6 @@
+#!/bin/bash
+# run-deep-review-agent MODULE DIR: one fresh read-only reviewer
+# (claude -p, prompt on stdin, cwd = the extracted module).
+# Called by tools/run-deep-review (#1299).
+exec timeout 1500 claude -p --model sonnet --tools Read,Grep,Glob \
+  --permission-mode dontAsk --strict-mcp-config --max-turns 40

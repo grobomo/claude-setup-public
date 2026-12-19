@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """hand-merge-pr: the manager's merge of a protected-path PR (#716).
 
-  hand-merge-pr PR_NUMBER
+  hand-merge-pr PR_NUMBER [--over-changes "reason"] [--batch TOKEN]
 
 A raw `gh pr merge` of a protected PR is denied by the manager's hook
 (guard-protected-merge.py), because it left the card in Queued with
@@ -9,9 +9,27 @@ worker-ok and a worker redid shipped work (PRs 499 and 491). This does:
 0. every CI check on the head finished and green (#1239); no bypass.
 1. the guard's checks (same code): "Manager: OK" review on the head
    commit, no newer send-back comment; fail closed. Not protected: ok too.
-1b. main has no commit the PR head lacks (#1281); else refused, the
-   manager runs gh pr update-branch (not done here: a new head voids
-   the OK).
+1a. the newest saved auto-review of the head does not say changes (#1345,
+   the check of tools/approve-pr, shared: its changes_review). Else
+   exit 5; --over-changes "reason" merges anyway, prints the reason and
+   leaves it as a note on the card.
+1b. main has no commit the PR head lacks (#1281); else refused, and
+   (#1287) this runs gh pr update-branch itself: re-run after the new
+   CI. The guard carries a "Manager: OK" review across that update by
+   patch-id (#1334); a local approve-pr .ok file never stands in for
+   the review on a protected PR (#1432, decision 0068).
+   --batch TOKEN (#1463, phase 2b of wiki/plans/batch-merge-train.md):
+   TOKEN is a merge-batch/M12.json from tools/build-merge-batch. It
+   replaces step 1b only, when ALL hold, checked under the merge lock:
+   the file is a regular file owned by the running user (no symlink);
+   no STOP file; PR N is in the token and its head is the token's head;
+   main is the token's base M (first PR) or has exactly the tree T of
+   the PR before (later PRs); the batch commit B (head of the token's
+   draft PR) has tree T and all its checks finished and green, read
+   through the API, never from a comment. Every other check runs as
+   today. After the merge main's tree must equal this PR's T_i; else
+   an alert, STATE_DIR/merge-batch/STOP is written (exit 2) and every
+   --batch merge is refused until a person removes that file.
 2. gh pr merge --squash --delete-branch --match-head-commit HEAD.
 3. tools/accept-merged-decisions N (#765): decision records the PR
    added with "manager accepts on merge" become accepted on main.
@@ -22,8 +40,9 @@ worker-ok and a worker redid shipped work (PRs 499 and 491). This does:
    stays open. A part title needs no leading #N (#834: the partial-PR
    rule forbids one); a title with neither is refused.
 Exit: 0 merged (and verified), 1 refused (check said no), 2 merge or
-board step failed, 4 usage.
-Env: GH (gh), BOARD, SECRETARY, ACCEPT_CMD (tools beside this file).
+board step failed, 4 usage, 5 head's auto-review says changes.
+Env: GH (gh), BOARD, SECRETARY, ACCEPT_CMD (tools beside this file),
+REVIEW_DIR (auto-reviews, as approve-pr).
 """
 import importlib.machinery
 import importlib.util
@@ -31,9 +50,14 @@ import json
 import os
 import re
 import shlex
+import stat
 import subprocess
 import sys
 import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from atomic_write import write_atomic  # noqa: E402
+import merge_lock  # noqa: E402  #1363: shared with the merge sweep
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -103,6 +127,11 @@ def steps_pending(n):
 
 
 
+def repo_args():
+    r = env("PR_REPO", "")
+    return ["-R", r] if r else []
+
+
 def ci_refusal(sweep, gh, n):
     """#1239: None if every check on the head is finished and green
     (the sweep's own tests: SKIPPED/NEUTRAL are green), else the
@@ -125,6 +154,115 @@ def ci_refusal(sweep, gh, n):
     return None
 
 
+def state_dir():
+    return os.environ.get("STATE_DIR") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser(
+            "~/.local/state"), "claude-setup")
+
+
+def stop_file():
+    return os.path.join(state_dir(), "merge-batch", "STOP")
+
+
+def load_token(path):
+    """(token, None) or (None, reason). Refuses a symlink, a file not
+    owned by the running user, and anything malformed (fail closed)."""
+    try:
+        st = os.lstat(path)
+        if not stat.S_ISREG(st.st_mode):
+            return None, "token is a symlink or not a regular file"
+        if st.st_uid != os.geteuid():
+            return None, "token is not owned by the running user"
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        with os.fdopen(os.open(path, flags), encoding="utf-8") as f:
+            tok = json.load(f)
+        prs = tok["prs"]
+        ok = (re.fullmatch(r"[0-9a-f]{40}", tok["base"]) and prs
+              and isinstance(tok["pr"], int)
+              and all(re.fullmatch(r"[0-9a-f]{40}", str(p["head"]))
+                      and re.fullmatch(r"[0-9a-f]{40}", str(p["tree"]))
+                      and isinstance(p["n"], int) for p in prs))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None, "token unreadable or malformed"
+    return (tok, None) if ok else (None, "token malformed")
+
+
+def main_state(gh):
+    """(sha, tree) of main through the API, or None."""
+    repo = env("PR_REPO", "") or "{owner}/{repo}"
+    rc, out = run(gh, "api", "--method", "GET",
+                  f"repos/{repo}/commits/{env('MAIN_BRANCH', 'main')}",
+                  "--jq", '.sha + " " + .commit.tree.sha', err=False)
+    parts = out.split()
+    if rc or len(parts) != 2:
+        return None
+    return parts[0], parts[1]
+
+
+def batch_refusal(sweep, gh, tok, n, head):
+    """(index, None) if PR n may merge under the token, else (None,
+    reason). Call under the merge lock."""
+    if os.path.exists(stop_file()):
+        return None, f"batch merges stopped; remove {stop_file()} after a look"
+    prs = tok["prs"]
+    idx = [i for i, p in enumerate(prs) if p["n"] == int(n)]
+    if not idx:
+        return None, f"PR {n} is not in the batch token"
+    i = idx[0]
+    if prs[i]["head"] != head:
+        return None, f"PR {n} head moved since the batch was built"
+    cur = main_state(gh)
+    if cur is None:
+        return None, "cannot read main"
+    if i == 0 and cur[0] != tok["base"]:
+        return None, "main moved outside the batch (not the token's base)"
+    if i > 0 and cur[1] != prs[i - 1]["tree"]:
+        return None, "main moved outside the batch (tree differs after" \
+            f" PR {prs[i - 1]['n']})"
+    # CI of the batch itself, from the API: the draft PR's head is B
+    rc, out = run(gh, "pr", "view", str(tok["pr"]), "--json",
+                  "headRefOid,statusCheckRollup", err=False)
+    try:
+        bpr = json.loads(out)
+        b = bpr["headRefOid"]
+    except (ValueError, KeyError, TypeError):
+        bpr = b = None
+    if rc or not isinstance(bpr, dict) or not re.fullmatch(r"[0-9a-f]{40}", str(b)):
+        return None, "batch CI state unreadable"
+    rc, out = run(gh, "api", "--method", "GET",
+                  f"repos/{env('PR_REPO', '') or '{owner}/{repo}'}/commits/{b}",
+                  "--jq", ".commit.tree.sha", err=False)
+    if rc or out.strip() != tok["tree"]:
+        return None, "batch commit tree is not the token's tree"
+    rows = bpr.get("statusCheckRollup") or []
+    if not rows:
+        return None, "batch has no CI checks"
+    for want, msg in ((sweep.pending, "batch CI still running"),
+                      (sweep.ci_state, "batch CI failed")):
+        for c in rows:
+            if want({"statusCheckRollup": [c]}) in (True, "red"):
+                return None, f"{msg} ({c.get('name') or c.get('context')})"
+    return i, None
+
+
+def batch_tree_check(sec, gh, tok, i, n):
+    """After merge i: main's tree must be T_i. Else alarm + STOP file."""
+    cur = main_state(gh)
+    if cur is not None and cur[1] == tok["prs"][i]["tree"]:
+        return 0
+    got = cur[1][:12] if cur else "unreadable"
+    msg = (f"batch merge PR {n}: main tree {got} is not the token's"
+           f" {tok['prs'][i]['tree'][:12]}; batch merges stopped")
+    print(f"ALARM {msg}", file=sys.stderr)
+    try:
+        os.makedirs(os.path.dirname(stop_file()), mode=0o700, exist_ok=True)
+        write_atomic(stop_file(), msg + "\n")
+    except OSError as e:
+        print(f"ALARM cannot write the stop file: {e}", file=sys.stderr)
+    run(sec, "add-local", "alert", f"batch merge stopped at PR {n}", msg)
+    return 2
+
+
 def duty(tool, ref=""):
     """#1134: one row in the manager duty ledger (tools/duty-ledger
     decides whether it counts), then mark children as nested so one
@@ -139,10 +277,27 @@ def duty(tool, ref=""):
 
 
 def main(argv):
+    over = batch = None
+    argv = list(argv)
+    if "--batch" in argv:  # #1463
+        k = argv.index("--batch")
+        batch = argv[k + 1] if k + 1 < len(argv) else ""
+        argv = argv[:k] + argv[k + 2:]
+        if not batch:
+            argv = []
+    if len(argv) == 3 and argv[1] == "--over-changes":
+        over = " ".join(argv[2].split())[:200]
+        argv = argv[:1] if over else []
     if len(argv) != 1 or not argv[0].isdigit():
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 4
     n = argv[0]
+    tok = None
+    if batch is not None:
+        tok, why = load_token(batch)
+        if why:
+            print(f"not merged: {why}", file=sys.stderr)
+            return 1
     guard = load(os.path.join(ROOT, "modules", "claude", "continuous-work",
                               "guard-protected-merge.py"), "guard")
     sweep = load(os.path.join(HERE, "route-merge-green-prs"), "sweep")
@@ -154,26 +309,66 @@ def main(argv):
         pr = guard.gh(["pr", "view", n, "--json",
                        "title,body,headRefOid,state"], None) or {}
     except guard.Deny as e:
+        # #1432: no local .ok bypass; the guard carries a formal OK
+        # across update-branch by patch-id (#1334).
         print(f"not merged: {e}", file=sys.stderr)
         return 1
     if pr.get("state") != "OPEN":
         print(f"not merged: PR {n} is {pr.get('state')}", file=sys.stderr)
         return 1
+    appr = load(os.path.join(HERE, "approve-pr"), "approve")
+    bad = appr.changes_review(appr.review_dir(), n, pr["headRefOid"])
+    if bad and over is None:  # #1345: same check and flag as approve-pr
+        print(f"not merged: the auto-review of head {pr['headRefOid'][:7]}"
+              f" says changes: {bad[0]}\nfirst fix: {bad[1]}\n"
+              "fix it, or: --over-changes \"reason\"", file=sys.stderr)
+        return 5
+    if bad:
+        print(f"over auto-review changes: {over}")
     why = ci_refusal(sweep, gh, n)
     if why:
         print(f"not merged: {why}", file=sys.stderr)
-        return 1
-    behind = sweep.behind_main(gh, env("PR_REPO", ""), pr["headRefOid"])
-    if behind != 0:  # #1281: CI ran on an old main (or cannot tell)
-        print("not merged: " + ("cannot tell if main moved" if behind is None
-              else f"main moved ({behind} commits) since the PR's CI ran")
-              + f"; run gh pr update-branch {n}, wait for CI, approve the"
-              " new head", file=sys.stderr)
         return 1
     card, part = card_of(pr.get("title"))
     if not card:
         print(f"not merged: PR {n} title has no leading #CARD and no"
               f" '(part of #CARD)'", file=sys.stderr)
+        return 1
+    wait = int(env("MERGE_LOCK_WAIT", "600"))
+    with merge_lock.hold(wait) as held:  # #1363: check-and-merge only
+        if not held:
+            print(f"not merged: merge lock busy for {wait}s"
+                  f" ({merge_lock.path()}); try again", file=sys.stderr)
+            return 1
+        rc = check_and_merge(sweep, gh, n, pr, tok, sec)
+    if rc:
+        return rc
+    return after_merge(n, pr, card, part, bad, over, sweep, board, sec)
+
+
+def check_and_merge(sweep, gh, n, pr, tok=None, sec=""):
+    """1b + 2, under the merge lock: main unchanged, then merge. With
+    a batch token (#1463) the token check replaces 1b, and main's tree
+    is checked after the merge."""
+    i = None
+    if tok is not None:
+        i, why = batch_refusal(sweep, gh, tok, n, pr["headRefOid"])
+        if why:
+            print(f"not merged: {why}", file=sys.stderr)
+            return 1
+    behind = (0 if tok is not None else
+              sweep.behind_main(gh, env("PR_REPO", ""), pr["headRefOid"]))
+    if behind != 0:  # #1281: CI ran on an old main (or cannot tell)
+        if behind is None:
+            print("not merged: cannot tell if main moved", file=sys.stderr)
+            return 1
+        # #1287: update the branch here; the OK carries over to a head
+        # that only merged main in, so the manager does not approve again
+        urc, _ = run(gh, "pr", "update-branch", n, *repo_args())
+        print(f"not merged: main moved ({behind} commits) since the PR's CI"
+              " ran; " + (f"branch updated, re-run after CI (OK carries over)"
+                          if urc == 0 else f"gh pr update-branch {n} failed"
+                          f" (rc {urc}); run it by hand"), file=sys.stderr)
         return 1
     rc, out = run(gh, "pr", "merge", n, "--squash", "--delete-branch",
                   "--match-head-commit", pr["headRefOid"])
@@ -181,6 +376,16 @@ def main(argv):
         print(f"merge failed (rc {rc}): {out.strip()[:200]}", file=sys.stderr)
         return 2
     print(f"merged PR {n}")
+    if tok is not None:
+        return batch_tree_check(sec, gh, tok, i, n)
+    return 0
+
+
+def after_merge(n, pr, card, part, bad, over, sweep, board, sec):
+    """3-4: board and decision steps, outside the lock."""
+    if bad:
+        run(sec, "say", "--no-ask", board_ref(card or part),
+            f"PR {n} merged by hand over auto-review changes: {over}")
     duty("hand-merge-pr", n)
     acc = env("ACCEPT_CMD", os.path.join(HERE, "accept-merged-decisions"))
     arc, aout = run(acc, n)
@@ -219,7 +424,6 @@ def main(argv):
     print(f"card #{card} moved to Verify")
     # #1099: steps files the PR added: those cards wait in Pending approval
     return steps_pending(n)
-    return 0
 
 
 if __name__ == "__main__":
