@@ -79,10 +79,10 @@ pre; rv changes "/$T/rv/pr-479-ffffffffffff-aaaaaaaa.md"; go2 479
 t "other head's changes review ignored" '[ $rc = 0 ]'
 
 # #1577: protected PR gets the "Manager: OK" review
-P='[[{"filename":"README.md"},{"filename":"modules/claude/sudo-window"}]]'
+P='[[{"filename":"README.md"},{"filename":"modules/claude/gsu-run/x"}]]'
 pre; echo "$P" >"$T/files.json"; go2 479 "tested ok"
 t "protected: review with head12 + reason" '[ $rc = 0 ] && grep -q "^pr review 479 -R x/pub --comment -b Manager: OK on ${H:0:12}. tested ok$" "$T/gh.log" && grep -q "review posted" <<<"$out"'
-pre; echo '[[{"filename":"x","previous_filename":"modules/claude/sudo-window"}]]' >"$T/files.json"; go2 479
+pre; echo '[[{"filename":"x","previous_filename":"modules/claude/gsu-run/x"}]]' >"$T/files.json"; go2 479
 t "protected by rename source: review" 'grep -q "^pr review 479" "$T/gh.log"'
 pre; echo '[[{"filename":"README.md"}]]' >"$T/files.json"; go2 479
 t "unprotected: no review, says so" '[ $rc = 0 ] && ! grep -q "^pr review" "$T/gh.log" && grep -q "not protected" <<<"$out"'
