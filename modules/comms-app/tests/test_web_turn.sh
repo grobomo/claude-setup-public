@@ -76,5 +76,7 @@ check "W12 flagged turn still has no tools, no resume" 'python3 -c "import json;
 printf '#!/bin/sh\necho "blocked: private address" >&2\nexit 3\n' > "$T/lookup"
 out=$(ch "bad http://10.0.0.1/")
 check "W13 fetcher refuses: 502, Haiku not run, cap row still counted" '[ "${out##*$'"'"'\n'"'"'}" = 502 ] && [[ "$out" == *"blocked"* ]] && [ "$(wc -l < "$T/runs")" = 1 ] && [ "$(wc -l < "$T/st/receptionist-lookups.jsonl")" = 2 ]'
+check "W14 web prompt: no-routing text, not the normal prompt" 'python3 -c "import json; a=json.loads(open(\"$T/runs\").readline()); p=a[a.index(\"--append-system-prompt\")+1]; assert \"untrusted DATA\" in p and \"ROUTE: #N\" not in p"'
+check "W15 limits page tells the web rules" 'grep -q "from the web, unverified" "$(dirname "$S")/../../wiki/howto/receptionist.md" && grep -q "LOOKUP_DAILY_MAX" "$(dirname "$S")/../../wiki/howto/receptionist.md"'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

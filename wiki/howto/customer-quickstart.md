@@ -163,25 +163,46 @@ If you see "command not found" instead: type `exit` and tap Enter (you are back 
 Undo: nothing to undo.
 
 ### Step 10: harden the server
-Your new VPS does not have our guide yet, so Claude reads it from the public web. Paste these four boxes one at a time (do not type them: the phone would turn the quote marks into curly ones), each followed by Enter. The first three print nothing: that is normal. If you closed the app or lost the connection, log in again with step 7 and paste the boxes again: they are forgotten on the VPS too. Keep this window open until Claude says it is done: hardening changes how you log in, and a closed window is the one thing that can lock you out.
-<!-- ci-skip: saves the guide address, nothing to run -->
+Your new VPS does not have our guide yet, so you fetch a pinned (fixed, checked) copy from the public web, read it, then Claude follows it. Paste these boxes one at a time (do not type them: the phone would turn the quote marks into curly ones), each followed by Enter. Most print nothing: that is normal. If you closed the app or lost the connection, log in again with step 7 and paste the boxes again: they are forgotten on the VPS too. Keep this window open until Claude says it is done: hardening changes how you log in, and a closed window is the one thing that can lock you out.
+<!-- ci-skip: saves a value, nothing to run -->
 ```
 A=https://raw.githubusercontent.com
 ```
 Replace OWNER with the GitHub owner of the repo.
-<!-- ci-skip: saves the guide address, nothing to run -->
+<!-- ci-skip: saves a value, nothing to run -->
 ```
-B=OWNER/claude-setup-public/main
+B=OWNER/claude-setup-public
 ```
-<!-- ci-skip: saves the guide address, nothing to run -->
+<!-- ci-skip: saves a value, nothing to run -->
 ```
-G=$A/$B/wiki/howto/set-up-new-vps.md
+V=b0ec333c545e32b9ea4d
 ```
+<!-- ci-skip: saves a value, nothing to run -->
+```
+W=90ae886ee70801662176
+```
+<!-- ci-skip: saves a value, nothing to run -->
+```
+G=$A/$B/$V$W
+```
+<!-- ci-skip: saves a value, nothing to run -->
+```
+H=$G/wiki/howto/set-up-new-vps.md
+```
+<!-- ci-skip: downloads the guide, needs the network -->
+```
+curl -fsSL $H -o ~/set-up-new-vps.md
+```
+<!-- ci-skip: shows the guide, needs a terminal -->
+```
+less ~/set-up-new-vps.md
+```
+Read it if you like, then type `q` to leave it.
 <!-- ci-skip: needs a Claude account and a real VPS -->
 ```
-claude "follow the guide at $G"
+claude "follow ~/set-up-new-vps.md"
 ```
-Does: your Claude fetches [set-up-new-vps](set-up-new-vps.md) from that address and follows it: dry run first, then the real run. If it asks to fetch the web address, choose Yes.
+Does: fetches the guide from a pinned version, lets you read it, then your Claude follows it: [set-up-new-vps](set-up-new-vps.md). Dry run first, then the real run.
 You should see: the first time, Claude asks how to sign in: choose your Claude account (the paid plan), not an API key. Then it shows a sign-in link. Long-press it, open it in your browser, sign in to your Claude account, copy the code it shows, and paste it back into the terminal app. Claude shows questions as a list with numbers. To choose, type the number next to your answer, or tap Enter for the highlighted one. If Claude first asks about a colour theme, tap Enter. If it asks whether to trust this folder, choose Yes. Claude asks before each command it runs: choose Yes, unless the question says it will delete your files or data; then choose No and ask for help. A "dry run" is a rehearsal that shows every change without making it. At the end Claude reports a scan score (a number: higher is safer) before and after.
 If you see the score after is not better than before instead: stop, change nothing, and ask for help (below). The server keeps working while you wait.
 Undo: ask for help (below); we roll back with you, or restore your backup.

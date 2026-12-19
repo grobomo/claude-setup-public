@@ -1,7 +1,7 @@
 #!/bin/bash
 # #1334: guard check() carries a "Manager: OK" from an older commit O
-# to head H when the PR's own diff has the same patch-id. Real git in a
-# temp repo (origin + clone), stub gh. Cases: carried; H adds a line;
+# to head H when the PR's own diff has the same tree (carry-pr-ok rules, #1543). Real git in a
+# temp repo (origin + clone), stub gh. Cases: carried; H adds a line (own commit);
 # send-back after the OK; O not fetchable; exact OK needs no git.
 # shellcheck disable=SC2034,SC2016
 set -u
@@ -25,6 +25,7 @@ G checkout -q pr; G merge -q --no-edit main; H=$(G rev-parse HEAD); G push -q or
 echo more >>c.txt; G commit -qam more; H2=$(G rev-parse HEAD)
 G push -q origin pr
 G checkout -q -b reindent "$H"; sed -i "s/^new/ new/" c.txt; G commit -qam reindent; H3=$(G rev-parse HEAD); G push -q origin reindent
+G checkout -q -b edited "$O"; G merge -q --no-commit --no-ff main; echo edit >>c.txt; G add -A; G commit -qm "merge with edit"; H4=$(G rev-parse HEAD); G push -q origin edited
 mkdir -p "$T/bin"
 cat >"$T/bin/gh" <<GH
 #!/bin/bash
@@ -48,11 +49,13 @@ except g.Deny as e:
 PY
 run() { out=$(PATH=$T/bin:$PATH HEADSHA=$1 OKSHA=$2 COMMENTS="${3:-[[]]}" python3 -I "$T/run.py" "$D/modules/claude/continuous-work/guard-protected-merge.py" "$T/w" 2>&1); rc=$?; }
 run "$H" "$O"
-t "carried: allowed, log names O" '[ $rc = 0 ] && grep -q "OK carried from ${O:0:7} (same patch-id)" <<<"$out" && grep -q "True" <<<"$out"'
+t "carried: allowed, log names O" '[ $rc = 0 ] && grep -q "protected OK carried from ${O:0:7} (clean main-merge)" <<<"$out" && grep -q "True" <<<"$out"'
 run "$H2" "$O"
 t "H adds a line: refused" '[ $rc = 1 ] && grep -q DENY <<<"$out"'
 run "$H3" "$O"
 t "H re-indents a line: refused" '[ $rc = 1 ] && grep -q DENY <<<"$out"'
+run "$H4" "$O"
+t "main-merge with an edit (tree differs): refused" '[ $rc = 1 ] && grep -q DENY <<<"$out"'
 run "$H" "$O" '[[{"body":"<!-- manager: changes -->","created_at":"2026-12-18T11:00:00Z"}]]'
 t "send-back after the OK: refused" '[ $rc = 1 ] && grep -q "sent back" <<<"$out"'
 run "$H" "$O" '[[{"body":"<!-- manager: changes -->","created_at":"2026-12-18T09:00:00Z"}]]'

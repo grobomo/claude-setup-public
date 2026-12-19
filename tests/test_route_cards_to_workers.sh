@@ -113,6 +113,11 @@ export ROUTE_P0_SPLIT=off  # #556: the split tests turn it on
 export ROUTE_P0_GRACE_S=0  # #555: no wait; the G tests set it
 export ROUTE_WORKERS=claude2 ROUTE_OUT=$T/out PATH=$T/bin:$PATH
 export STATE_DIR=$T/state; mkdir -p "$T/state"
+# #1272: the buffer step files on any short queue; never the real
+# filer or planner. "nothing due" keeps the old tests' logs empty.
+printf '#!/bin/bash\necho "nothing due"\n' >"$T/bin/nofile"
+chmod +x "$T/bin/nofile"
+export ROUTE_STANDING_CMD=$T/bin/nofile ROUTE_PLANNER_CMD=$T/bin/nofile
 # #408 exam passes: claude2-4 pass, claude5 has no row. The fake hint
 # command prints the word in $RT/hint-N (none: no hint, "fail": exit 1).
 export EXAM=$T/exam; mkdir -p "$EXAM/results"
@@ -177,7 +182,7 @@ reset; cards "$(card 5 Queued 3 "$W")"; r --dry-run
 chk "A6 dry-run: prints, starts nothing, no row" '[[ $OUT == *"gets #5"* ]] && [ -z "$LOG" ] && [ -z "$(rows)" ]'
 
 reset; cards "$(card 5 Now 3 "$W")" "$(card 8 Queued 3 "$W" CLOSED)"; r
-chk "A7 only Queued+open cards" '[[ $OUT == *"no worker-ok card"* ]] && [ -z "$LOG" ]'
+chk "A7 only Queued+open cards" '[[ $OUT == *"no startable card"* ]] && [ -z "$LOG" ]'
 
 reset; cards "$(card 5 Queued 3 "$W")"; echo "$(date +%s),85,10,0" >"$T/limits.csv"; r
 chk "A8 limits high -> no start" '[[ $OUT == *"limits high"* ]] && [ -z "$LOG" ]'

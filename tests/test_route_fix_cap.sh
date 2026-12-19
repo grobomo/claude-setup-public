@@ -36,6 +36,8 @@ export ROUTE_REVIEW_CMD=$T/bin/review ROUTE_SAVE_CMD=$T/bin/save
 export ROUTE_ACT_CMD=$T/bin/act ROUTE_SECRETARY_CMD=$T/bin/secretary
 export REVIEW_DIR=$T/rev ROUTE_LIMITS=$T/limits.csv ROUTE_WORKERS=claude2
 export ROUTE_OUT=$T/out PATH=$T/bin:$PATH
+printf '#!/bin/bash\necho "nothing due"\n' >"$T/bin/nofile"; chmod +x "$T/bin/nofile"
+export ROUTE_STANDING_CMD=$T/bin/nofile ROUTE_PLANNER_CMD=$T/bin/nofile  # #1272: never the real filer
 export ROUTE_EXAM_AUTO=off  # #756: these tests do not sit exams
 export EXAM=$T/exam; mkdir -p "$EXAM/results" "$T/out"
 printf 's\t1\tclaude2\tpass=yes\t5s\tpassed 3 failed 0\n' >"$EXAM/results/results.tsv"
@@ -173,5 +175,15 @@ chk "K3 rebase run at n=3: n stays 3, rb=1" '[[ $LOG == *"start claude2 5 --fix"
 lim "You've hit your weekly limit - resets 7pm (America/Chicago)"
 chk "K4 rebase run handed back: rebases 0, fixes still 3" '[[ $(fx) == "3:0 rb=0" ]]'
 rm -rf "$T/out/5.out" "$STATE_DIR/LIMIT-ONE"
+
+# 8 (#1507): P0 on, a standby worker takes the rebase of a non-P0 PR
+setup "$W" 0; printf '{"card":9,"when":%s}' "$NOW" >"$P0"; pr conflict; r
+chk "SB1 P0 on, no P0 card, sent-back non-P0 PR -> rebase run on the standby worker" '[[ $LOG == *"start claude2 5 --fix u/pull/12"* && $OUT == *"standby-fix #5"* ]]'
+chk "SB2 tick note: state busy, why standby-fix #5" 'tail -1 "$STATE_DIR/router-worker-ticks.jsonl" | grep -q "\"state\": \"busy\".*\"why\": \"standby-fix #5\""'
+# a free P0 card goes first: the fix stays held
+setup "$W" 0; printf '{"card":9,"when":%s}' "$NOW" >"$P0"; pr conflict
+printf '[{"number":5,"status":"Now","prio":3,"pin":false,"state":"OPEN","labels":[%s]},{"number":9,"status":"Queued","prio":3,"pin":false,"state":"OPEN","labels":[%s]}]' "$W" "$W" >"$T/cards.json"; r
+chk "SB3 free P0 card -> P0 card wins, no fix run" '[[ $LOG == *"start claude2 9"* && $LOG != *"--fix"* ]]'
+rm -f "$P0"
 
 echo "passed $P failed $F"; [ "$F" = 0 ]
