@@ -15,6 +15,8 @@ export CLAUDE_LOCK=$T/claude.lock STATE_DIR=$T/state PROJECT_DIR=$T TMUX_SOCKET=
 export CLAUDE_COMM=cwfk$$
 # Boot tagging off unless a test sets BOOT_TIME.
 export BOOT_TIME=0
+# #1356: the script waits START_SETTLE (2 s) before it checks the session lives.
+export START_SETTLE=0.5
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      output: $out"; fail=$((fail+1)); fi; }
 tm() { tmux -L "$TMUX_SOCKET" "$@"; }
@@ -49,7 +51,7 @@ SID1=$(sid)
 # TERM set because CI runners have none and tmux attach then refuses).
 VIEW=""
 if command -v script >/dev/null; then
-  sleep 60 | TERM=xterm script -qc "tmux -L $TMUX_SOCKET attach -t work" /dev/null >/dev/null 2>&1 & VIEW=$!
+  sleep 60 2>/dev/null | TERM=xterm script -qc "tmux -L $TMUX_SOCKET attach -t work" /dev/null >/dev/null 2>&1 & VIEW=$!
   waitfor '[ "$(tm list-clients -t work | wc -l)" = 1 ]'
   check "3a test viewer attached" '[ "$(tm list-clients -t work | wc -l)" = 1 ]'
 else
@@ -68,10 +70,10 @@ kill "$(stubpid)"; waitfor '! alive'
 out=$(sh "$S")
 check "6 4th start within the hour: back-off + alert file" '[[ "$out" == BACKOFF* ]] && [ -s $STATE_DIR/ALERT-claude-work ] && ! alive'
 rm -f "$STATE_DIR/claude-work.starts" "$STATE_DIR/ALERT-claude-work"; tm kill-server 2>/dev/null
-( exec 9>"$CLAUDE_LOCK"; flock -n 9; : > "$T/held"; sleep 5 ) & HOLD=$!; waitfor '[ -e "$T/held" ]'
+( exec 9>"$CLAUDE_LOCK"; flock -n 9; : > "$T/held"; exec sleep 600 ) & HOLD=$!; waitfor '[ -e "$T/held" ]'
 out=$(sh "$S")
 check "7 interactive Claude elsewhere holds lock: no session made" '[[ "$out" == *"nothing to do"* ]] && ! tm has-session -t work 2>/dev/null'
-wait $HOLD
+kill $HOLD; wait $HOLD 2>/dev/null  # was a 5 s sleep out (#1356)
 printf '#!/bin/sh\nexit 0\n' > "$T/cl"
 out=$(sh "$S"); rc=$?
 check "8 Claude exits at once: error, exit 1" '[ $rc -eq 1 ] && [[ "$out" == *"ended at once"* ]]'
@@ -200,7 +202,7 @@ out=$(grep -E '^(sudo -iu claude )?start-work$' "$HERE/README.md")
 check "H6 README shows both start-work commands, each <= 38 cols" '[ "$(wc -l <<<"$out")" = 2 ] && ! awk "length>38" <<<"$out" | grep -q .'
 if command -v script >/dev/null; then
   reset_tm
-  sleep 60 | TERM=xterm script -qc "$T/bin/start-work" /dev/null >/dev/null 2>&1 & VIEW=$!
+  sleep 60 2>/dev/null | TERM=xterm script -qc "$T/bin/start-work" /dev/null >/dev/null 2>&1 & VIEW=$!
   i=0; while [ $i -lt 40 ] && [ "$(tm list-clients 2>/dev/null | wc -l)" = 0 ]; do sleep 0.25; i=$((i+1)); done
   check "H7 on a terminal: start-work attaches to 'work'" 'alive && [ "$(tm list-clients -t work | wc -l)" = 1 ]'
   tm detach-client -s work 2>/dev/null; kill $VIEW 2>/dev/null; reset_tm
@@ -217,14 +219,14 @@ cat > "$T/cl" <<STUB
 printf '%s\n' "\${XDG_RUNTIME_DIR:-NONE}" "\$PATH" > "$T/env"
 exec sleep 600
 STUB
-out=$(env -i PATH=/usr/bin:/bin HOME="$T/home" RUN_USER_DIR="$T/run" CLAUDE_LOCK="$CLAUDE_LOCK" STATE_DIR="$STATE_DIR" PROJECT_DIR="$T" TMUX_SOCKET="$TMUX_SOCKET" WORK_SESSION=work CL_CMD="$T/cl" CLAUDE_COMM="$CLAUDE_COMM" BOOT_TIME=0 sh "$S"); waitfor '[ -s "$T/env" ]'
+out=$(env -i START_SETTLE="$START_SETTLE" PATH=/usr/bin:/bin HOME="$T/home" RUN_USER_DIR="$T/run" CLAUDE_LOCK="$CLAUDE_LOCK" STATE_DIR="$STATE_DIR" PROJECT_DIR="$T" TMUX_SOCKET="$TMUX_SOCKET" WORK_SESSION=work CL_CMD="$T/cl" CLAUDE_COMM="$CLAUDE_COMM" BOOT_TIME=0 sh "$S"); waitfor '[ -s "$T/env" ]'
 check "E1 env -i start: session has XDG_RUNTIME_DIR" '[ "$(sed -n 1p $T/env)" = "$T/run" ]'
 check "E2 env -i start: session PATH has ~/.local/bin once" '[ "$(sed -n 2p $T/env | tr : "\n" | grep -cx "$T/home/.local/bin")" = 1 ]'
 reset_tm
 
 # #308: a session takes the tmux SERVER's env, not the caller's. The server
 # below is born bare (like one from `sudo -iu`); the script runs with XDG set.
-envrun() { env -i PATH=/usr/bin:/bin HOME="$T/home" XDG_RUNTIME_DIR="$T/run" CLAUDE_LOCK="$CLAUDE_LOCK" STATE_DIR="$STATE_DIR" PROJECT_DIR="$T" TMUX_SOCKET="$TMUX_SOCKET" WORK_SESSION=work CL_CMD="$T/cl" CLAUDE_COMM="$CLAUDE_COMM" BOOT_TIME=0 sh "$S"; }
+envrun() { env -i START_SETTLE="$START_SETTLE" PATH=/usr/bin:/bin HOME="$T/home" XDG_RUNTIME_DIR="$T/run" CLAUDE_LOCK="$CLAUDE_LOCK" STATE_DIR="$STATE_DIR" PROJECT_DIR="$T" TMUX_SOCKET="$TMUX_SOCKET" WORK_SESSION=work CL_CMD="$T/cl" CLAUDE_COMM="$CLAUDE_COMM" BOOT_TIME=0 sh "$S"; }
 reset_tm; rm -f "$STATE_DIR/claude-work.starts" "$T/env"
 env -i PATH=/usr/bin:/bin tmux -L "$TMUX_SOCKET" new-session -d -s other sleep 600
 out=$(envrun); waitfor '[ -s "$T/env" ]'
