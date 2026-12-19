@@ -251,7 +251,8 @@ AGENT_RE = re.compile(r"^worker:\S+ (?:" + "|".join(AGENT_KINDS) + r"):")
 # #1368: nor the card list of "START FAILS: #1 #2 did not start" or the
 # count of "ALL IDLE: 7 worker-ok cards": a new key is a new alarm.
 LISTS = ((re.compile(r"(START FAILS:)(?: #\d+)+"), r"\1"),
-         (re.compile(r"(ALL IDLE:) \d+"), r"\1"))
+         (re.compile(r"(ALL IDLE:) \d+"), r"\1"),
+         (re.compile(r"(MERGE BACKLOG:).*"), r"\1"))  # #1396
 
 
 def norm(key):

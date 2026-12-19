@@ -13,6 +13,8 @@
 #   status N WORKER   refresh WORKER's status line for card N
 #   release N WORKER  remove WORKER's status line if it is N's
 #                     and mark N ended for WORKER (#778)
+#   block N WHY       [router, #1416] board block N WHY: the card
+#                     waits on a PR; the router skips it
 #   unlabel N         remove worker-ok, add manager (#830):
 #                     the card goes back to the manager
 #   relabel N         undo unlabel: remove manager, add worker-ok
@@ -189,6 +191,9 @@ print("[claude] Manager review (auto)\n<!-- manager: changes -->\n\n" + t)
 PY
     ) || { echo "route-act: $3 is not a changes review of PR $n" >&2; exit 2; }
     printf '%s\n' "$B" | ${GH:-gh} pr comment "$n" -R "$R" -F - >/dev/null ;;
+  block)
+    [ $# -eq 3 ] || usage
+    "$BOARD" block "$n" "$3" ;;
   unlabel)
     [ $# -eq 2 ] || usage; repo
     ${GH:-gh} label create manager -R "$R" \
