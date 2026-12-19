@@ -116,7 +116,7 @@ exits quietly, flock):
    N K: read-only, its last message holds a JSON block of up to K
    sub-tasks. Own table (splits), no branch, PR or failure count. When
    it ends, this router creates the cards with tools/board add Queued
-   (labels worker-ok + p0-of-N, title "... (part of #N)", body
+   (label p0-of-N, title "... (part of #N)", body
    "Plan: ..."). Limits: never while P0 is pending, one run at a time,
    3 per P0 key, open p0-of-N cards fewer than the workers, duplicate
    titles dropped, STOP-ALL/limits/room as for a start, local workers
@@ -128,13 +128,14 @@ exits quietly, flock):
    (STATE/P0-alert). A worker in p0-standby for STARVE_MIN minutes raises
    the same alert (once per P0).
   #467 "P0 pending": card N is on the board, but neither it nor an
-   open p0-of-N card has worker-ok -> none of the above (no stops,
-   normal routing), one line "P0 #N waits for worker-ok" per tick,
+   open p0-of-N card is startable (not manager, not blocked; #1490: no
+   worker-ok needed) -> none of the above (no stops,
+   normal routing), one line "P0 #N waits for a startable card" per tick,
    the stale check still runs, the file STATE/P0-pending exists (the
    comms app reads it) and one secretary p0 item "P0 #N needs a plan
-   + worker-ok" is queued per P0. The tick worker-ok appears, P0
+   + startable cards" is queued per P0. The tick one is startable, P0
    mode starts as above.
-6. #403: a worker whose state stays "no-cards" (idle, no worker-ok
+6. #403: a worker whose state stays "no-cards" (idle, no startable
    card for it; #555: "p0-standby" never counts) for STARVE_MIN (5) minutes goes into the heartbeat key
    "starved" ({worker, since}); the manager's Stop hook blocks and the
    wake timer wakes the manager. First-seen: STATE/starved-seen.json.
@@ -341,11 +342,34 @@ PLANNER_CMD = "/usr/bin/python3 -I " + shlex.quote(os.path.normpath(os.path.join
     HERE, "..", "modules", "claude", "role-agents", "refill-backlog-from-plans.py")))
 
 
+CALL_TIMES = {}  # #1350: "tool arg" -> [calls, seconds] this tick
+TICK_T0 = [None]  # #1350: time.time() when this tick began
+
+
+def prs_env():
+    """#1350: route-prs caches its `gh pr list` replies for 20 s, but a
+    tick runs for minutes and asks once per route row and per worker, so
+    most asks missed (12.6 s cold vs 1.7 s warm). Keep one snapshot for
+    the whole tick: accept a cache file written since the tick began
+    (plus the usual 20 s). An explicit ROUTE_PRS_CACHE_TTL wins."""
+    if os.environ.get("ROUTE_PRS_CACHE_TTL") or TICK_T0[0] is None:
+        return None
+    return {"ROUTE_PRS_CACHE_TTL": str(int(time.time() - TICK_T0[0]) + 20)}
+
+
 def run(cmd, *args, extra_env=None):
     """Run a configured command; stdout text. Raises on failure."""
-    r = subprocess.run(shlex.split(cmd) + [str(a) for a in args],
-                       capture_output=True, text=True, timeout=120,
-                       env={**os.environ, **(extra_env or {})})
+    t0 = time.monotonic()
+    try:
+        r = subprocess.run(shlex.split(cmd) + [str(a) for a in args],
+                           capture_output=True, text=True, timeout=120,
+                           env={**os.environ, **(extra_env or {})})
+    finally:
+        parts = shlex.split(cmd)[:1] + [str(a) for a in args[:1]]
+        k = " ".join([os.path.basename(parts[0])] + parts[1:])[:40]
+        c = CALL_TIMES.setdefault(k, [0, 0.0])
+        c[0] += 1
+        c[1] += time.monotonic() - t0
     if r.returncode:
         raise RuntimeError(f"{cmd} {' '.join(map(str, args))}: rc={r.returncode} {r.stderr.strip()[:200]}")
     return r.stdout
@@ -394,7 +418,7 @@ def beat(workers, state=None, verdict=None, review=None, untriaged=None,
     wake-idle-claude.sh. #343: "untriaged" lists P0-P2 Queued cards
     with no worker-ok and no owner for 10+ min (Stop hook). #403:
     "starved" lists workers in state no-cards for STARVE_MIN+ min.
-    #614: "queued_ok" = numbers of open Queued worker-ok cards (the
+    #614: "queued_ok" = numbers of open Queued startable cards (the
     alarm's ALL IDLE check; also written when limits stop the starts).
     #650: "routes" = every row of the routes table, [{card, worker,
     state, pr, user}]; the comms app says why a Now card has no running
@@ -418,7 +442,7 @@ def beat(workers, state=None, verdict=None, review=None, untriaged=None,
 
 
 def queued_ok_cards(cards):
-    """#614: numbers of open Queued cards with the worker-ok label."""
+    """#614: numbers of open Queued startable cards."""
     return sorted(x["number"] for x in cards if x.get("status") == "Queued"
                   and x.get("state") == "OPEN" and for_workers(x))
 
@@ -462,7 +486,7 @@ def open_parents(cards):
 
 
 def untriaged(cards, now, dry):
-    """#343: Queued P0-P2 cards the router skips for want of worker-ok.
+    """#343: Queued P0-P2 cards the router holds (manager label; no worker-ok needed, #1490).
     Prints one line each. Returns those with no owner (Agent field) that
     stayed so for UNTRIAGED_MIN minutes: [{card, prio, since}]. The
     first-seen times live in untriaged-seen.json (not written on dry)."""
@@ -823,14 +847,15 @@ def p0_card(x, p0):
 
 def p0_pending(cards, p0):
     """#467: the P0 card is on the board but nothing of it may start yet:
-    no worker-ok on card N and no open p0-of-N card with worker-ok. Then
-    P0 mode waits (no stops, normal routing) so workers do not sit idle
+    no open card N or p0-of-N card passes held_back (not manager, not
+    blocked; no worker-ok needed, #830, #1490). Then P0 mode waits (no stops, normal routing) so workers do not sit idle
     until the manager plans it. A P0 card not on the board: not pending
     (as before #467)."""
     if not any(x["number"] == p0["card"] for x in cards):
         return False
-    return not any(p0_card(x, p0) and LABEL in x.get("labels", [])
-                   and x.get("state", "OPEN") == "OPEN" for x in cards)
+    return not any(p0_card(x, p0) and x.get("state", "OPEN") == "OPEN"
+                   and not worker_card.held_back(x.get("labels", []))
+                   for x in cards)
 
 
 def p0_over(cards, p0, busy):
@@ -902,7 +927,7 @@ def p0_standby_check(verdict, p0, now, dry):
 
 
 def p0_mark(p0, pending, dry):
-    """#467: STATE/P0-pending exists while the P0 waits for worker-ok
+    """#467: STATE/P0-pending exists while the P0 has no startable card
     (the comms app shows "waiting for plan"). The first pending tick of
     each P0 (card + when) queues one secretary p0 item for the manager;
     a failed queue is retried next tick. Gone when not pending."""
@@ -924,11 +949,12 @@ def p0_mark(p0, pending, dry):
         n = p0["card"]
         sec = env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary"))
         try:
-            run(sec, "add-local", "p0", f"P0 #{n} needs a plan + worker-ok",
-                f"#{n} is P0 but has no worker-ok, and no open p0-of-{n} card has "
-                f"one. Until one does, the router does not stop workers and "
-                f"routes normally (#467). Plan #{n} now: give it worker-ok, or "
-                f"split it into p0-of-{n} cards with worker-ok (guide below).")
+            run(sec, "add-local", "p0", f"P0 #{n} needs a plan + startable cards",
+                f"#{n} is P0 but neither it nor any open p0-of-{n} card is "
+                f"startable (manager or blocked label). Until one is, the router "
+                f"does not stop workers and routes normally (#467). Plan #{n} "
+                f"now: drop the label, or split it into p0-of-{n} cards "
+                f"(guide below).")
             queued = True
         except (RuntimeError, subprocess.SubprocessError, OSError) as e:
             print(f"P0 #{n}: secretary item not queued ({e}); retry next tick")
@@ -1577,6 +1603,7 @@ class Router:
         self.down = set()  # hosts reported unreachable (stop-all exit code)
         self.freed = set()  # not re-routed in the same run
         self.deferred = {}  # worker -> (card, pr, x): fix skipped as busy
+        self.p0_rebase = {}  # worker -> (card, pr, x): conflict held by P0 (#1498)
         self.adopted = set()  # open PR found: review row, not a failed start
         self.verdict = {}  # worker -> {"state", "cards"} for beat()
         self.waiting = []  # #312: worker PRs waiting for my review
@@ -1678,7 +1705,8 @@ class Router:
         worker got work. Callers skip just this card instead.
         since=EPOCH (#331): also PRs merged at or after EPOCH."""
         try:
-            out = run(env("ROUTE_PRS_CMD", os.path.join(HERE, "route-prs")), worker, card)
+            out = run(env("ROUTE_PRS_CMD", os.path.join(HERE, "route-prs")), worker, card,
+                      extra_env=prs_env())
             return [p for p in json.loads(out or "[]") if p.get("state") == "OPEN"
                     or (since is not None and p.get("state") == "MERGED"
                         and merged_at(p) >= since)]
@@ -2241,7 +2269,7 @@ class Router:
             self.c.execute("DELETE FROM waits WHERE pr NOT IN (%s)"
                            % ",".join("?" * len(keep)), keep)
 
-    def fix(self, card, worker, p, now, x=None):
+    def fix(self, card, worker, p, now, x=None, standby=False):
         """Step 3a: start a fix run on the worker's red or conflicting PR,
         or one the manager asked to change (#344)."""
         url, head = p["url"], p.get("head") or ""
@@ -2282,8 +2310,14 @@ class Router:
             print(f"#{card} {worker}: fix run {n} ended < {FIX_GAP // 60} min ago, same head; waiting")
             return
         if self.p0_held(x):
-            print(f"#{card} {worker}: PR needs a fix; held until P0 #{self.p0['card']} ends (#555)")
-            return
+            if standby and p.get("fix") == "conflict":  # #1498, decision 0126
+                print(f"#{card} {worker}: fix run under P0: worker in p0-standby,"
+                      " conflict rebase only (#1498)")
+            else:
+                print(f"#{card} {worker}: PR needs a fix; held until P0 #{self.p0['card']} ends (#555)")
+                # assign() retries it if the worker has no P0 card; only a conflict passes then
+                self.p0_rebase.setdefault(worker, (card, p, x))
+                return
         if self.c.execute("SELECT 1 FROM routes WHERE worker=? AND state='running'",
                           (worker,)).fetchone():  # #275: one process per worker
             print(f"#{card} {worker}: PR needs a fix; worker busy, next run")
@@ -2503,7 +2537,9 @@ class Router:
                       " (rc 3); review by hand")  # #588
             return
         last = self.c.execute("SELECT max(at) FROM reviews WHERE card=?", (card,)).fetchone()[0]
-        gap = REVIEW_GAP_FIX if self.answers_ask(url, realhead, head) else REVIEW_GAP
+        # #1509: a head with no review row yet is new: 5 min, not 1 h.
+        # REVIEW_GAP stays the throttle for a retry of the same head.
+        gap = REVIEW_GAP_FIX if (done is None or self.answers_ask(url, realhead, head)) else REVIEW_GAP
         if retry3:
             last = None
         if last and now - last < gap:
@@ -2836,7 +2872,7 @@ class Router:
 
     def split_make(self, cards, n, worker, k):
         """Read the run's last message and create its cards (claude
-        identity: tools/board add, labels worker-ok + p0-of-N)."""
+        identity: tools/board add, label p0-of-N)."""
         q = flag(f"split-{n}")
         if q:
             print(f"split #{n} {worker}: {q[0]} ended it, no cards")
@@ -2852,6 +2888,9 @@ class Router:
                 raise TypeError("cards is not a list")
         except (IndexError, ValueError, KeyError, TypeError) as e:
             print(f"split #{n} {worker}: no usable JSON block ({type(e).__name__}); no cards")
+            return
+        if not items:
+            self.split_empty(n, worker)
             return
         label = f"p0-of-{n}"
         have = {" ".join(str(x.get("title") or "").lower().split()) for x in cards}
@@ -2881,7 +2920,7 @@ class Router:
                 continue
             try:
                 out = run(env("ROUTE_BOARD_CMD", os.path.join(HERE, "board")), "add", "Queued",
-                          title, body, "--label", LABEL, "--label", label)
+                          title, body, "--label", label)
                 m = re.search(r"#(\d+)", out)
                 made.append("#" + m.group(1) if m else "?")
             except RuntimeError as e:
@@ -2889,6 +2928,33 @@ class Router:
         if made and not self.dry:
             self.act("note", n, f"{worker} split this P0 into: {' '.join(made)}")
             journal(f"split: #{n} by {worker}: {' '.join(made)}")
+
+    def split_empty(self, n, worker):
+        """#1517: a split run that proposed no cards while workers still
+        wait in p0-standby queues one secretary p0 item for the manager.
+        Called once per ended run (split_check marks it done first).
+        Verdicts are filled later in the tick (assign), so the standby
+        list is the last full assign's: STATE/p0-standby-seen.json."""
+        try:
+            with open(os.path.join(env("STATE_DIR", STATE), "p0-standby-seen.json"),
+                      encoding="utf-8") as f:
+                idle = sorted(str(w) for w in json.load(f))
+        except (OSError, ValueError, TypeError):
+            idle = []
+        if not idle:
+            print(f"split #{n} {worker}: empty result, no worker in p0-standby")
+            return
+        print(f"split #{n} {worker}: empty result, {len(idle)} in p0-standby -> p0 item")
+        if self.dry:
+            return
+        try:
+            run(env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary")), "add-local", "p0",
+                f"P0 #{n}: split found nothing; write P0 cards",
+                f"The split run of {worker} proposed no cards while {', '.join(idle)} "
+                f"wait in p0-standby with no P0 card to start. Read the P0 plan and "
+                f"write p0-of-{n} cards with worker-ok (#1517).")
+        except (RuntimeError, subprocess.SubprocessError, OSError) as e:
+            print(f"split #{n}: p0 item not queued ({e})")
 
     def split_start(self, cards, p0, now):
         """#556: a standby worker (assign found no P0 card for it) gets a
@@ -2906,7 +2972,16 @@ class Router:
         if used >= SPLIT_MAX:
             print(f"split #{n}: {used} runs for this P0 already; no more")
             return
-        open_ = sum(1 for x in cards if f"p0-of-{n}" in x.get("labels", []) and x.get("state") == "OPEN")
+        # #1514: count only cards a worker can still work on: Now, or Queued
+        # and startable (assign's pool test). Verify cards and cards with an
+        # open PR (a routes row) are not supply; counting them kept room < 0.
+        taken = {c for (c,) in self.c.execute("SELECT card FROM routes")} | self.freed
+        parents = open_parents(cards)
+        open_ = sum(1 for x in cards if f"p0-of-{n}" in x.get("labels", [])
+                    and x.get("state") == "OPEN" and (x.get("status") == "Now" or (
+                        x.get("status") == "Queued" and for_workers(x)
+                        and BLOCKED not in x.get("labels", [])
+                        and x["number"] not in taken and x["number"] not in parents)))
         room = len(self.workers) - open_
         idle = [w for w in self.workers if self.verdict.get(w, {}).get("state") == "p0-standby"]
         k = min(len(idle), room)
@@ -3270,8 +3345,17 @@ class Router:
                 v["state"] = "exam-failed"
                 continue
             if not any(self.may(w, x, p0) for x in pool):
+                if p0 and w in self.p0_rebase:  # #1498: p0-standby: rebase its own PR
+                    c_, p_, x_ = self.p0_rebase.pop(w)
+                    print(f"{w}: no P0 card to start; standby-fix #{c_}")
+                    self.fix(c_, w, p_, now, x_, standby=True)
+                    if self.c.execute("SELECT 1 FROM routes WHERE worker=? AND state='running'",
+                                      (w,)).fetchone():
+                        v["state"] = "busy"
+                        v["why"] = f"standby-fix #{c_}"
+                        continue
                 print(f"{w}: idle, " + ("no P0 card to start (P0 #%d): p0-standby" % p0["card"]
-                                        if p0 else "no worker-ok card in Queued")
+                                        if p0 else "no startable card in Queued")
                       + self.idle_why(w, cards, pool, taken, p0, parents))
                 v["state"] = "p0-standby" if p0 else "no-cards"  # #555
                 v["why"] = self.why(w, cards, pool, taken, p0, parents)  # #939
@@ -3377,6 +3461,22 @@ class Router:
         return True
 
 
+def print_timing(timings, total):
+    """#1350: one log line per slow step and per slow command, so a long
+    tick shows where the time went. Quiet when the tick was fast."""
+    limit = float(env("ROUTE_TIMING_MIN_S", "5"))
+    if total < limit:
+        return
+    print(f"timing: tick {total:.1f}s")
+    for sec, name in sorted(timings, reverse=True)[:5]:
+        if sec >= 1:
+            print(f"timing: step {name} {sec:.1f}s")
+    top = sorted(CALL_TIMES.items(), key=lambda kv: -kv[1][1])[:5]
+    for k, (n, sec) in top:
+        if sec >= 1:
+            print(f"timing: cmd {k} x{n} {sec:.1f}s")
+
+
 def main(a):
     dry = a == ["--dry-run"]
     one = a[1] if len(a) == 2 and a[0] == "--stop-one" and re.fullmatch(r"[a-z0-9_-]{1,20}", a[1]) else None
@@ -3407,16 +3507,22 @@ def main(a):
     if stop_all:
         return 0 if r.stop_all(one) else 1
     errors = []
+    timings = []  # #1350: (seconds, step name)
+    t_start = time.monotonic()
+    TICK_T0[0] = time.time()
 
     def step(name, fn, *args):
         """#365: one failing step must not stop the tick. Log the
         traceback, remember the step name, return (ok, value)."""
+        t0 = time.monotonic()
         try:
             return True, fn(*args)
         except Exception as e:  # noqa: BLE001 - any input shape
             traceback.print_exc()
             errors.append(f"{name}: {type(e).__name__}: {e}"[:200])
             return False, None
+        finally:
+            timings.append((time.monotonic() - t0, name))
 
     ok, cards = step("cards", lambda: json.loads(
         run(env("ROUTE_CARDS_CMD", os.path.join(HERE, "board") + " cards-json"))))
@@ -3428,8 +3534,8 @@ def main(a):
         wait = bool(p0) and p0_pending(cards, p0)
         r.p0 = None if wait else p0  # #555: check() gates fix/wake runs on it
         step("check", r.check, cards, int(time.time()))
-        if wait:  # #467: no stops, normal routing until worker-ok
-            print(f"P0 #{p0['card']} waits for worker-ok")
+        if wait:  # #467: no stops, normal routing until a card is startable
+            print(f"P0 #{p0['card']} waits for a startable card")
             step("p0_stale", r.p0_stale, cards, p0, int(time.time()))
         step("p0_mark", p0_mark, p0, wait, dry)
         if wait:
@@ -3486,6 +3592,7 @@ def main(a):
         elif not star:
             step("refill_alarm", refill_alarm, star, False, "", int(time.time()), dry)
     rc = 1 if errors else 0
+    print_timing(timings, time.monotonic() - t_start)
     qok = queued_ok_cards(cards) if ok else []
     for e in errors:
         print(f"step failed: {e}")

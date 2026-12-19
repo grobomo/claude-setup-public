@@ -177,7 +177,7 @@ reset; cards "$(card 5 Queued 3 "$W")"; r --dry-run
 chk "A6 dry-run: prints, starts nothing, no row" '[[ $OUT == *"gets #5"* ]] && [ -z "$LOG" ] && [ -z "$(rows)" ]'
 
 reset; cards "$(card 5 Now 3 "$W")" "$(card 8 Queued 3 "$W" CLOSED)"; r
-chk "A7 only Queued+open cards" '[[ $OUT == *"no worker-ok card"* ]] && [ -z "$LOG" ]'
+chk "A7 only Queued+open cards" '[[ $OUT == *"no startable card"* ]] && [ -z "$LOG" ]'
 
 reset; cards "$(card 5 Queued 3 "$W")"; echo "$(date +%s),85,10,0" >"$T/limits.csv"; r
 chk "A8 limits high -> no start" '[[ $OUT == *"limits high"* ]] && [ -z "$LOG" ]'
@@ -503,5 +503,11 @@ chk "AF3 held all + exit 1 -> still not routed" '[[ $LOG != *"start claude2 5"* 
 rm -f "$T/unblock-rc"; reset; cards "$(card 5 Queued 3 "$W")"; : >"$T/unblock-out"; r
 chk "AF4 no After: line -> routed as before" '[[ $LOG == *"start claude2 5"* ]]'
 rm -f "$T/unblock-out"
+
+reset; cards "$(card 5 Queued 3 "$W")"
+ROUTE_TIMING_MIN_S=0 r
+chk "TM1 timing: tick line and cards cmd logged (#1350)" '[[ $OUT == *"timing: tick "* ]] && [[ $OUT == *"gets #5"* ]]'
+reset; cards "$(card 5 Queued 3 "$W")"; r
+chk "TM2 fast tick: no timing line, same routing" '[[ $OUT != *"timing:"* ]] && [[ $OUT == *"gets #5"* ]]'
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]

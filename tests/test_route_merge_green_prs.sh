@@ -20,7 +20,7 @@ H2=fedcba9876543210fedcba9876543210fedcba98
 mkdir -p "$T/bin" "$T/tools" "$T/.github" "$T/rv" "$T/st"
 cp "$D/tools/route-merge-green-prs" "$D/tools/self-merge-pr" \
   "$D/tools/check-protected-paths" "$D/tools/gh_limit.py" "$D/tools/atomic_write.py" \
-  "$D/tools/merge_lock.py" "$D/tools/merge_batch_tokens.py" "$T/tools/"
+  "$D/tools/merge_lock.py" "$D/tools/merge_batch_tokens.py" "$D/tools/merge_batch_sweep.py" "$D/tools/merge_batch_bisect.py" "$D/tools/atomic_write.py" "$T/tools/"
 cp "$D/.github/CODEOWNERS" "$T/.github/"
 # review-worker-pr must never run: the sweep reads saved reviews
 printf '#!/bin/sh\necho ran >>"%s/review.ran"\nexit 2\n' "$T" >"$T/tools/review-worker-pr"
@@ -189,7 +189,7 @@ hb() { echo '{"time":1,"routes":'"$1"'}' >"$T/st/router-heartbeat.json"; }
 reset; sed -i 's/"CLEAN"/"DIRTY"/' "$T/list.json"; hb '[{"card":324,"worker":"claude3","state":"running","pr":""}]'; go
 t "conflict, routed: old message, no alert" 'grep -q "its worker rebases it" <<<"$out" && says 0'
 reset; sed -i 's/"CLEAN"/"DIRTY"/' "$T/list.json"; hb '[{"card":999,"worker":"claude3","state":"running","pr":""}]'; go
-t "conflict, no route: log line" '! merged && grep -q "conflict, no route: manager must label worker-ok or close" <<<"$out" && ! grep -q "its worker rebases" <<<"$out"'
+t "conflict, no route: log line" '! merged && grep -q "conflict, no route: manager must unhold the card or close" <<<"$out" && ! grep -q "its worker rebases" <<<"$out"'
 t "conflict, no route: one alert" 'says 1 && grep -q "add-local alert PR 12: conflict, no route" "$T/say.log"'
 go
 t "conflict, same head again: no second alert" 'says 1 && grep -q "already alerted" <<<"$out"'
@@ -475,7 +475,7 @@ unset REVIEW_GATE
 fixes() { printf '[auto-review] changes (PR 12, head %s)\n\nMachine checks (grade-worker-pr):\n    grade 7/7\n\nFixes:\n%b' "${HD:0:7}" "$1" >"$T/rv/pr-12-${HD:0:12}-e3b0c442.md"; }
 FX='1. Fix the `git diff --stat` block in the PR body. It must list x.\n2. Add a test for the empty case in tools/foo.\n3. Confirm the cause on the runner. The PR body says it was not reproduced.\n'
 reset; fixes "$FX"; go
-t "#949 changes review: one worker-ok card" '[ "$(grep -c "^add Queued Review follow-up: PR 12 (part of #324) -F " "$T/board.log")" = 1 ] && grep -q -- "--label worker-ok" "$T/board.log"'
+t "#949 changes review: one card, no worker-ok label (#1499)" '[ "$(grep -c "^add Queued Review follow-up: PR 12 (part of #324) -F " "$T/board.log")" = 1 ] && ! grep -q -- "worker-ok" "$T/board.log"'
 t "#949 card body: code fixes and PR link, body fix dropped" 'grep -q "^1. Add a test for the empty case" "$T/mstep.txt" && grep -q "^2. Confirm the cause" "$T/mstep.txt" && ! grep -q "diff --stat" "$T/mstep.txt" && grep -q "o/p/pull/12" "$T/mstep.txt"'
 t "#949 log line" 'grep -q "PR 12 (#324, claude3): review follow-up card opened (2 fixes)" <<<"$out"'
 rm -f "$T/board.log"; go
@@ -581,6 +581,18 @@ rm -f "$T/flk.say"
 
 reset; go
 t "#1363 lock free: merged" 'merged && ! grep -q "lock busy" <<<"$out"'
+
+# #1454: the slot holder merges -> "slot cycle N min (PR P)", fixed clock
+reset
+printf '{"refresh":{"pr":"12","head_before":"x","head_after":"","at":1000000000}}' >"$T/st/merge-sweep.json"
+SWEEP_NOW=1000001500 go
+t "#1454 slot holder merged: cycle 25 min logged" 'merged && grep -q "merge-sweep: slot cycle 25 min (PR 12)" <<<"$out"'
+reset; go
+t "#1454 no slot held: no cycle line" 'merged && ! grep -q "slot cycle" <<<"$out"'
+reset
+printf '{"refresh":{"pr":"9","head_before":"x","head_after":"","at":1000000000}}' >"$T/st/merge-sweep.json"
+SWEEP_NOW=1000001500 go
+t "#1454 other PR held the slot: no cycle line" '! grep -q "slot cycle" <<<"$out"'
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

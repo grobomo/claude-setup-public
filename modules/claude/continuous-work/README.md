@@ -37,7 +37,10 @@ archives it (`handoff.md.done-<time>`), so it is acted on once. Max 6,000 charac
   handoff" prompt;
 - waits while a package manager runs, or while `~/.local/state/claude-setup/PAUSE`
   exists (the pause expires by itself after 60 minutes);
-- after 3 starts in an hour it stops and writes `ALERT-claude-work` (the start hook shows
+- planned handoff restarts (`restart-claude-work.sh` touches `RESTART-HANDOFF`) are tagged `handoff` in
+  `claude-work.starts` and do not count as crashes; they have their own cap of 8 per hour
+  (`MAX_HANDOFF_STARTS`, alert text says "handoff restarts"); a marker older than 10 minutes is ignored;
+- after 3 crash starts in an hour it stops and writes `ALERT-claude-work` (the start hook shows
   it). Log: `~/.local/state/claude-setup/claude-work.log`.
 
 User commands:
@@ -91,6 +94,10 @@ Pending approval check (#1115): a card in "Pending approval" must have a pending
 ## Secretary timer: retry, skip, reason line (#835)
 
 `secretary.timer` (every 2 min) runs `run-secretary.sh`: collect, qa-close, relay, then L2 triage. Each step gets one retry after 5 s (`RETRY_SLEEP`). If a GitHub/network/lock blip (HTTP 5xx, i/o or TLS timeout, connection reset, `database is locked`, 60 s timeout) still fails, the run logs `skipped: REASON` and exits 0, but does not write `secretary-last-ok`, so the heartbeat still shows a long outage. Any other error exits 1 with one `secretary: FAILED STEP: REASON` line on stderr, so `journalctl --user -u secretary.service` shows why (#835). Test: `tests/test_run_secretary.sh` (B1-B6).
+
+## QA notes timer (#1378)
+
+`qa-notes.timer` (every 10 min) runs `tools/write-qa-notes --hourly` (#1076) in its own unit, `qa-notes.service` (TimeoutStartSec 600). The tool skips unless its last run is at least 55 min old, so notes go out about once an hour. It used to run inside the secretary, where a 10-min run kept `secretary.service` "activating" and held the 2-min relay. Log: `journalctl --user -u qa-notes.service`. Tests: `tests/test_install_units.sh` (2j, 9i), `tests/test_run_secretary.sh` (QN1).
 
 ## Approval queue timer (#683)
 

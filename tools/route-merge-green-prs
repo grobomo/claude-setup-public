@@ -68,7 +68,7 @@ a leading "#N" title gets board verify N like a worker PR; a title with
 "(part of #N)" gets a log note only.
 #949: after a worker PR merges, if its saved review of the merged
 head (REVIEW_DIR/pr-N-HEAD12-*.md, newest) starts "[auto-review]
-changes", one Queued worker-ok card "Review follow-up: PR N (part
+changes", one Queued card (no label needed, #1499) "Review follow-up: PR N (part
 of #CARD)" gets the Fixes: list (decision 0091: the review only
 advises, its findings must not be lost). Fixes whose first sentence
 names the "PR body" are dropped (the body no longer matters); none
@@ -104,7 +104,9 @@ REPO, which is the board's card repo (#714), GH (gh),
 SELF_MERGE_CMD, ROUTE_PRS_CMD, SECRETARY, BOARD, ACCEPT_CMD, RERUN_FLAKES_CMD
 (tools beside this file),
 STATE_DIR (~/.local/state/claude-setup), REVIEW_DIR,
-SWEEP_BUDGET (seconds, default 280: the wake step kills at 300),
+SWEEP_BUDGET (seconds, default 280: the wake step kills at 300,
+counted from process start, #1497), SWEEP_TAIL (seconds kept free
+at the end for alerts and the final save, default 20),
 SWEEP_MAX_PRS (PRs per run, default 0 = no cap).
 Order (#1468): two groups, PRs with an OK file for their head and the
 rest, each rotating from after its own saved cursor (merge-sweep.json
@@ -126,6 +128,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 import merge_lock  # #1363: one lock shared by every merger
 import merge_batch_tokens  # #1462: PRs a live batch token names
+import merge_batch_sweep  # #1496: batch step of the sweep
 try:
     import gh_limit  # #669: secondary-rate-limit backoff
 except ImportError:
@@ -133,6 +136,7 @@ except ImportError:
 BODY_CHECKS = {"mutation", "lesson", "source"}  # #840: grade checks a PR body edit can fix
 BLOCKERS_EVERY = 30 * 60  # #690: seconds between issue-list reads
 FLAKES_EVERY = 10 * 60  # #1441: seconds between rerun-network-flakes calls
+T0 = time.monotonic()  # #1497: process start, for the sweep budget
 FLAKES_BUDGET = 60  # #1441: its log-reading budget (s); call timeout is +30
 OK_PREFIX = "Manager: OK"
 BRANCH_RX = r"(claude[0-9]+)/([0-9]+)-[A-Za-z0-9._-]+"
@@ -410,7 +414,7 @@ class Sweep:
 
     def followup(self, who, n, card, head):
         """#949: a merged PR whose saved review says changes gets one
-        Queued worker-ok card with the code/doc fixes, once per PR."""
+        Queued card with the code/doc fixes, once per PR."""
         path = os.path.join(state_dir(), "review-followups.json")
         try:
             with open(path, encoding="utf-8") as f:
@@ -442,8 +446,7 @@ class Sweep:
                                 + "".join(f"{i}. {x}\n" for i, x in enumerate(fixes, 1))
                                 + f"\nFrom https://github.com/{self.repo}/pull/{n}"
                                 " (merged; the review only advises, decision 0091).\n")
-                    arc, _ = call(self.board, "add", "Queued", title, "-F", tmp,
-                                  "--label", "worker-ok")
+                    arc, _ = call(self.board, "add", "Queued", title, "-F", tmp)
                 finally:
                     os.unlink(tmp)
                 if arc:
@@ -460,9 +463,21 @@ class Sweep:
             json.dump(done[-500:], f)
         os.replace(path + ".tmp", path)
 
+    def now(self):
+        """Clock in seconds; SWEEP_NOW fixes it for tests."""
+        return float(env("SWEEP_NOW", "") or time.time())
+
+    def log_slot_cycle(self, n):
+        """#1454: the PR that held the refresh slot just merged: one
+        line with the minutes from slot take to merge (#1449)."""
+        s = self.seen.get("refresh")
+        if isinstance(s, dict) and s.get("pr") == n and s.get("at"):
+            log(f"slot cycle {round((self.now() - float(s['at'])) / 60)} min (PR {n})")
+
     def accept(self, who, n):
         """#765: flip decision records the PR added with 'manager
         accepts on merge' to accepted (one commit on main each)."""
+        self.log_slot_cycle(n)
         rc, out = call(self.accept_cmd, n, "-R", self.repo)
         for line in out.splitlines():
             if "accepted on merge" in line or "failed" in line or "cannot" in line:
@@ -500,14 +515,14 @@ class Sweep:
 
     def alert_no_route(self, who, n, card, head):
         key = f"noroute:{n}"
-        log(f"{who}: conflict, no route: manager must label worker-ok or close"
+        log(f"{who}: conflict, no route: manager must unhold the card or close"
             + ("; already alerted on this commit" if self.seen.get(key) == head else ""))
         if self.dry or self.seen.get(key) == head:
             return
         arc, _ = call(self.sec, "add-local", "alert", f"PR {n}: conflict, no route",
                       f"PR {n} (card #{card}) has a conflict and the router does not"
                       f" track card #{card}, so no worker will rebase it (head {head[:7]})."
-                      f" Label the card worker-ok, or close the PR.")
+                      f" Take the manager/blocked label off the card, or close the PR.")
         if arc:
             log(f"{who}: could not queue the no-route alert (rc {arc})")
         else:
@@ -788,6 +803,10 @@ class Sweep:
         if int(n) in self.batched:  # #1462: the batch carries it
             log(f"PR {n} in batch {self.batched[int(n)]}, skip")
             return
+        if (pr.get("mergeStateStatus") == "BEHIND" and re.fullmatch(BRANCH_RX, branch)
+                and self.slot_holder(n)):
+            self.slot_waits += 1  # #1500: no gh calls, it cannot merge yet
+            return
         self.carry_ok(n, head)
         m = re.fullmatch(BRANCH_RX, branch)
         if not m:
@@ -905,7 +924,7 @@ class Sweep:
                else f"update-branch failed (rc {rc}), next tick"))
         if rc == 0:
             self.seen["refresh"] = {"pr": n, "head_before": head,
-                                    "head_after": "", "at": int(time.time())}
+                                    "head_after": "", "at": int(self.now())}
         return True
 
     def approved_protected(self, rc, out, n):
@@ -986,18 +1005,83 @@ class Sweep:
         main = r.stdout.strip() if r.returncode == 0 else None
         return {n: m for n, m in merge_batch_tokens.live(main, state_dir())}
 
+    def train_cands(self, prs):
+        """#1496: numbers of PRs a batch could carry: worker branch,
+        .ok for the head, not draft or conflicting, CI finished green,
+        behind main. Oldest first."""
+        out = []
+        for pr in sorted(prs, key=lambda x: x.get("number", 0)):
+            head = pr.get("headRefOid") or ""
+            if (not re.fullmatch(BRANCH_RX, pr.get("headRefName") or "")
+                    or pr.get("isDraft") or pending(pr) or not head
+                    or pr.get("mergeStateStatus") == "DIRTY"
+                    or pr.get("mergeable") == "CONFLICTING"
+                    or ci_state(pr) != "green"
+                    or self.seen.get("trainred", {}).get(str(pr["number"])) == head
+                    or int(pr["number"]) in self.batched
+                    or not os.path.exists(os.path.join(
+                        review_dir(), f"pr-{pr['number']}-{head[:12]}.ok"))):
+                continue
+            if (behind_main(self.gh, self.repo, head) or 0) > 0:
+                out.append(int(pr["number"]))
+        return out
+
+    def train(self, prs):
+        """#1496: one batch-train step; the PR numbers to leave alone."""
+        try:
+            return merge_batch_sweep.tick(TrainCtx(self), self.train_cands(prs))
+        except Exception as e:  # the serial path must keep working
+            log(f"batch: train error {e!r}; serial path")
+            return set()
+
+    def p0_cards(self):
+        """#1502: set of card numbers (str) that are P0 now: the card in
+        STATE/P0 plus the cards labelled p0-of-N (one gh issue list
+        call). Empty set: no P0 file, bad JSON, or the label lookup
+        failed (one log line); the order is then the old one."""
+        try:
+            with open(os.path.join(state_dir(), "P0")) as f:
+                n = str(int(json.load(f)["card"]))
+        except FileNotFoundError:
+            return set()
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            log("P0 file is not JSON with a card number; order unchanged")
+            return set()
+        repo = board_conf("REPO")
+        rc, out = (1, "") if not repo else call(
+            self.gh, "issue", "list", "-R", repo, "--state", "all",
+            "-L", "100", "--label", f"p0-of-{n}", "--json", "number")
+        try:
+            if rc:
+                raise ValueError(rc)
+            return {n} | {str(c["number"]) for c in json.loads(out)}
+        except (ValueError, TypeError, KeyError):
+            log(f"P0 #{n}: cannot list p0-of-{n} cards; order unchanged")
+            return set()
+
     def order(self, prs):
-        """#1468: [(pr, cursor key)]. Two groups, PRs with an OK file
+        """#1502: while a P0 is on, PRs of the P0 card and its p0-of-N
+        cards (title leads with "#N" or says "(part of #N)") come first,
+        OK ones before the rest, and move no cursor. The refresh slot
+        (#1357) is NOT stolen: a running refresh keeps it; ordering
+        alone gives the next free slot to a P0 PR.
+        #1468: [(pr, cursor key)]. Two groups, PRs with an OK file
         for their head and the rest, each by number from after its own
         saved cursor ("cursor_ok", "cursor"), wrapping. The groups are
         interleaved, one rest PR then two OK PRs, so a capped or killed
         run still visits the rest group (refused alert, CI-fail comment)
         every tick; leftovers of the longer group follow."""
-        d, oks, rest = review_dir(), [], []
+        d, oks, rest, p0ok, p0rest = review_dir(), [], [], [], []
+        p0 = self.p0_cards()
         for pr in sorted(prs, key=lambda x: x.get("number", 0)):
             head = pr.get("headRefOid") or ""
             ok = head and os.path.exists(
                 os.path.join(d, f"pr-{pr.get('number')}-{head[:12]}.ok"))
+            t = pr.get("title") or ""
+            m = re.match(r"#([0-9]+)\b", t) or re.search(r"\(part of #([0-9]+)\)", t)
+            if m and m.group(1) in p0:
+                (p0ok if ok else p0rest).append((pr, None))
+                continue
             (oks if ok else rest).append(pr)
 
         def rot(group, key):
@@ -1006,7 +1090,7 @@ class Sweep:
             return ([(p, key) for p in group if p.get("number", 0) > cur]
                     + [(p, key) for p in group if p.get("number", 0) <= cur])
         oks, rest = rot(oks, "cursor_ok"), rot(rest, "cursor")
-        out = []
+        out = p0ok + p0rest
         while oks or rest:
             out += rest[:1] + oks[:2]
             rest, oks = rest[1:], oks[2:]
@@ -1025,25 +1109,34 @@ class Sweep:
             return 1
         self.open_prs = {str(p.get("number")): p for p in prs}
         self.batched = self.batch_map()
+        for n in self.train(prs):  # #1496: batch train (or none)
+            self.batched.setdefault(n, "train")
         order = self.order(prs)
         budget = float(env("SWEEP_BUDGET", "280"))  # wake kills at 300 s
+        tail = float(env("SWEEP_TAIL", "20"))  # #1497: kept for the end
         cap = int(env("SWEEP_MAX_PRS", "0") or 0)  # 0 = no cap (tests)
-        start, done = time.monotonic(), 0
+        start, done = T0, 0  # #1497: the list call above counts too
+        self.slot_waits = 0  # #1500
         for pr, ckey in order:
-            if time.monotonic() - start >= budget or (cap and done >= cap):
+            if time.monotonic() - start >= budget - tail or (cap and done >= cap):
                 break
             self.one(pr)
             done += 1
-            self.seen[ckey] = int(pr.get("number", 0))
+            if ckey:  # P0 group: no cursor
+                self.seen[ckey] = int(pr.get("number", 0))
             self.save()  # a kill mid-run must not lose the cursor
+        if self.slot_waits:
+            log(f"sweep: {self.slot_waits} PRs wait for the refresh slot (skipped)")
         if done < len(order):
             log(f"sweep: reached {done} of {len(order)} PRs, cursor PR {self.seen.get('cursor', 0)}, OK cursor PR {self.seen.get('cursor_ok', 0)}")
         open_now = {str(p.get("number")) for p in prs}
-        if not self.dry:
+        if not self.dry and time.monotonic() - start >= budget:
+            log("sweep: no time left, skip alerts and flakes")
+        elif not self.dry:
             self.alert_blockers({p.get("number") for p in prs})
             self.rerun_flakes(budget - (time.monotonic() - start))
         self.seen = {k: v for k, v in self.seen.items()
-                     if k in open_now or k in ("blockers", "blockers_at", "refresh", "flakes_at", "cursor", "cursor_ok")
+                     if k in open_now or k in ("blockers", "blockers_at", "refresh", "trainred", "flakes_at", "cursor", "cursor_ok")
                      or (k.startswith("noroute:") and k[8:] in open_now)
                      or (k.startswith("hm:") and k[3:] in open_now)
                      or (k.startswith("ok:") and k[3:] in open_now)
@@ -1051,6 +1144,74 @@ class Sweep:
                      or (k.startswith("protected:") and k[10:] in open_now)}
         self.save()
         return 0
+
+
+class TrainCtx:
+    """#1496: what merge_batch_sweep needs from the sweep."""
+
+    def __init__(self, sw):
+        self.sw, self.dry, self.repo, self.gh = sw, sw.dry, sw.repo, sw.gh
+        self.state_dir = state_dir()
+        self.build_cmd = env("BUILD_BATCH_CMD", os.path.join(HERE, "build-merge-batch"))
+        self.hand_cmd = sw.hand_merge
+        self.open_prs, self.log = sw.open_prs, log
+        self.last_err = ""
+
+    def call(self, cmd, *args, timeout=300):
+        """call(), but keeps the last stderr line in last_err (#1511)."""
+        try:
+            r = subprocess.run(shlex.split(cmd) + [str(a) for a in args],
+                               capture_output=True, text=True, timeout=timeout)
+        except (OSError, subprocess.SubprocessError) as e:
+            self.last_err = str(e)
+            return 127, str(e)
+        lines = [x for x in (r.stderr or "").splitlines() if x.strip()]
+        self.last_err = lines[-1].strip()[:200] if lines else ""
+        return r.returncode, r.stdout
+
+    def hold(self):
+        return merge_lock.hold(0)
+
+    def main(self):
+        r = subprocess.run(["git", "-C", os.path.dirname(HERE), "rev-parse",
+                            env("BASE_REF", "origin/main")],
+                           capture_output=True, text=True)
+        return r.stdout.strip()
+
+    def ci(self, n):
+        rc, out = call(self.gh, "pr", "view", n, "-R", self.repo, "--json", "statusCheckRollup")
+        try:
+            pr = json.loads(out) if rc == 0 else None
+        except ValueError:
+            pr = None
+        if not isinstance(pr, dict) or not pr.get("statusCheckRollup"):
+            return None
+        return "pending" if pending(pr) else ci_state(pr)
+
+    def merged(self, n):
+        pr = self.open_prs.get(str(n)) or {}
+        worker, card = re.fullmatch(BRANCH_RX, pr.get("headRefName") or "").groups()
+        who = f"PR {n} (#{card}, {worker})"
+        sw, head = self.sw, pr.get("headRefOid") or ""
+        # hand-merge-pr already ran accept, board verify/part note and
+        # steps_pending; only the router-only steps are left (#1496).
+        sw.manager_step(who, str(n), pr.get("title") or "")
+        sw.followup(who, str(n), card, head)
+        self.open_prs.pop(str(n), None)
+
+    def send_back(self, n, text):
+        head = (self.open_prs.get(str(n)) or {}).get("headRefOid") or ""
+        self.sw.seen.setdefault("trainred", {})[str(n)] = head  # not re-batched
+        call(self.sw.sec, "say", "--no-ask", "--as", "L4 router",
+             f"{self.repo}#{n}",
+             "Merge train: " + text + "\n<!-- manager: changes -->")
+        # a send-back voids any manager approval (#879)
+        for f in glob.glob(os.path.join(
+                glob.escape(review_dir()), f"pr-{n}-*.ok")):
+            try:
+                os.remove(f)
+            except OSError:
+                pass
 
 
 def main(a):
