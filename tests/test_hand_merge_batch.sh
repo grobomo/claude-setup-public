@@ -155,6 +155,16 @@ lacks "symlink: no merge" gh.log "pr merge"
 t "missing token" 1 1 --batch "$T/none.json"
 echo '{"base":' >"$T/bad.json"
 t "malformed token" 1 1 --batch "$T/bad.json"
+for k in 'del t["tree"]' 't["tree"]="x"' 't["tree"]=t["prs"][0]["tree"]' 't=[1]' 't["prs"]="ab"'; do
+  reset; python3 -I -c '
+import json,sys
+p=sys.argv[1];t=json.load(open(p));exec(sys.argv[2]);json.dump(t,open(p,"w"))' "$T/tok.json" "$k"
+  t "token refused: $k" 1 1 $B
+  has "says malformed: $k" out.log "token.*malformed"
+  lacks "no traceback: $k" out.log "Traceback"
+  lacks "no merge: $k" gh.log "pr merge"
+done
+reset
 t "PR not in token" 1 3 $B
 has "not in token: says so" out.log "not in the batch token"
 t "--batch without a path" 4 1 --batch
