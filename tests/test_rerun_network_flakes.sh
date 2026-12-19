@@ -17,6 +17,8 @@ echo "$a" >> "$T/calls"
 case $a in
  "api repos/example/ci/actions/runs?status=completed"*) cat "$T/runs.json" ;;
  "run view "*) cat "$T/log$3" 2>/dev/null ;;
+ "api repos/example/ci/actions/runs/"*"/jobs"*) i=${a#*runs/}; i=${i%%/*}; echo "{\"jobs\":[{\"id\":${i}0,\"name\":\"slow\",\"conclusion\":\"cancelled\"}]}" ;;
+ "api repos/example/ci/check-runs/"*) f=${a#*check-runs/}; f=${f%0/annotations}; cat "$T/ann$f" 2>/dev/null || echo "[]" ;;
  "run rerun "*) ;;
  *) echo "unexpected: $a" >&2; exit 1 ;;
 esac
@@ -49,6 +51,18 @@ add 52 b52 failure 3
 log 53 build "##[error]early EOF"
 add 53 b53 failure 1 2026-12-16T11:00:00Z
 add 54 b53 success 1 2026-12-16T11:30:00Z
+# cancelled: 60 timeout, 61 timeout at attempt 3, 62 by hand,
+# 63 timeout but a newer run exists (not judged), 64 newer success
+T1='[{"message":"The job running on runner X has exceeded the maximum execution time of 5 minutes."}]'
+for i in 60 61 63; do echo "$T1" > "$T/ann$i"; done
+add 60 b60 cancelled 1
+add 61 b61 cancelled 3
+add 62 b62 cancelled 1
+# 65: cancelled by concurrency (a non-timeout annotation)
+echo '[{"message":"Canceling since a higher priority waiting request for check-wiki-refs/heads/main exists"}]' > "$T/ann65"
+add 65 b65 cancelled 1
+add 63 b63 cancelled 1 2026-12-16T11:00:00Z
+add 64 b63 success 1 2026-12-16T11:30:00Z
 echo "{\"workflow_runs\":[$R]}" > "$T/runs.json"
 
 OUT=$("$S" 2>&1); rc=$?
@@ -60,7 +74,15 @@ done
 has real "real: run 50 b50 ci: unit: AssertionError"
 has mixed "real: run 51 b51 ci: unit: not ok 3"
 has attempt "skip: run 52 b52 ci: attempt 3"
-reruns=$(grep -c '^run rerun' "$T/calls")
+has tmo "rerun: run 60 b60 ci (timeout slow)"
+has tmo3 "skip: run 61 b61 ci: attempt 3"
+has hand "skip: run 62 b62 ci: cancelled, not a timeout"
+has conc "skip: run 65 b65 ci: cancelled, not a timeout"
+grep -q '^run rerun 65 ' "$T/calls" && bad "65 reran" || ok
+grep -q '^run rerun 60 ' "$T/calls" && ok || bad "60 not rerun"
+grep -q '^run rerun 6[123] ' "$T/calls" && bad "61-63 reran" || ok
+grep -q 'runs/63/' "$T/calls" && bad "superseded cancel 63 judged" || ok
+reruns=$(grep -c '^run rerun' "$T/calls"); reruns=$((reruns-1))
 [ "$reruns" = "$n" ] && ok || bad "reruns $reruns, want $n"
 grep -q '^run view 53 ' "$T/calls" && bad "superseded run 53 read" || ok
 grep -q 'created=%3E%3D2026-12-15T' "$T/calls" && ok || bad "default since"
