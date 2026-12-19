@@ -177,11 +177,13 @@ def load_token(path):
         with os.fdopen(os.open(path, flags), encoding="utf-8") as f:
             tok = json.load(f)
         prs = tok["prs"]
-        ok = (re.fullmatch(r"[0-9a-f]{40}", tok["base"]) and prs
+        ok = (re.fullmatch(r"[0-9a-f]{40}", str(tok["base"])) and prs
               and isinstance(tok["pr"], int)
               and all(re.fullmatch(r"[0-9a-f]{40}", str(p["head"]))
                       and re.fullmatch(r"[0-9a-f]{40}", str(p["tree"]))
-                      and isinstance(p["n"], int) for p in prs))
+                      and isinstance(p["n"], int) for p in prs)
+              and re.fullmatch(r"[0-9a-f]{40}", str(tok.get("tree")))
+              and tok["tree"] == prs[-1]["tree"])
     except (OSError, ValueError, KeyError, TypeError):
         return None, "token unreadable or malformed"
     return (tok, None) if ok else (None, "token malformed")
