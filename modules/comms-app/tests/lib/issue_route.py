@@ -12,10 +12,17 @@ it cannot be read with page.evaluate; watch_issue_requests(page)
 records the query of each /api/issue/N request the app sends instead.
 """
 import copy, re
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 _seen = {}  # id(page) -> {issue number: last query string the app sent}
 _ISSUE = re.compile(r"/api/issue/(\d+)$")
+
+
+def _q(query):
+    """The query without the ?watch=1 marker (#1324): the live poll adds
+    it, but it does not change the data, so it must not decide which
+    requests the route answers."""
+    return urlencode([(k, v) for k, v in parse_qsl(query) if k != "watch"])
 
 
 def watch_issue_requests(page):
@@ -27,7 +34,7 @@ def watch_issue_requests(page):
         u = urlsplit(req.url)
         m = _ISSUE.search(u.path)
         if m:
-            last[int(m.group(1))] = u.query
+            last[int(m.group(1))] = _q(u.query)
     page.on("request", on_request)
 
 
@@ -48,7 +55,7 @@ def route_issue(page, base, n, edit):
 
     def handler(route):
         u = urlsplit(route.request.url)
-        if (u.path, u.query) != (want.path, want.query):
+        if (u.path, _q(u.query)) != (want.path, want.query):
             print("NOTE #378: %s not prefetched, passed on"
                   % route.request.url)
             route.fallback()

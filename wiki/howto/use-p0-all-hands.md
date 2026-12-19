@@ -19,6 +19,7 @@ First check (#467): if neither the card nor an open `p0-of-N` card has `worker-o
 - The manager gets a `p0` item: it splits the card into sub-issues (labels `worker-ok`, `p0-of-N`, priority P0) and coordinates.
 - Auto-split (#556): a worker with nothing to do on the P0 reads it and proposes sub-tasks; the router creates them as `p0-of-N` cards (worker-ok, title ends "(part of #N)"). At most 3 split runs per P0, one at a time. Turn off: `ROUTE_P0_SPLIT=off` in the router's environment.
 - P0 v2 (#544): no release. Workers stay on the P0 until it ends; a worker with nothing to do waits as `p0-standby`. Manager steps: [run-a-p0.md](run-a-p0.md).
+- Conflict rebases (#1498, [0126](../decisions/0126-p0-standby-rebases.md)): a worker in `p0-standby` still rebases its own conflicting PR, so approved PRs can merge. A startable P0 card always wins; red-check fixes stay held until the P0 ends.
 - No update for 2 h on the card or its sub-issues: the router raises one FLAG on the P0 card.
 
 ## End P0
