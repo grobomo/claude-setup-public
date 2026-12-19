@@ -81,7 +81,8 @@ Thresholds in minutes (env): ALARM_DEAD_MIN 6, ALARM_NOCARDS_MIN
   5, ALARM_ALLIDLE_MIN 10, ALARM_ERRORS_MIN 4 (3 ticks of 2 min), ALARM_MIN 15 (the
   others), ALARM_HUNG_MIN 15, ALARM_LONG_MIN
   70 (route-start kills a run at 60), ALARM_REPEAT_MIN 30.
-OLD PR: a PR whose head has REVIEW_DIR/pr-N-HEAD12.ok is approved and
+OLD PR: a PR whose head has REVIEW_DIR/pr-N-HEAD12.ok, or an older .ok with
+  the same patch-id (#1522, the chain updated the branch), is approved and
   waits in the merge train: all such PRs give ONE line, MERGE BACKLOG
   (#1396, #1358). Others keep their own OLD PR line.
   ALARM_OLDPR_HOURS 4 (keep equal to SCORE_PR_HOURS in
@@ -338,8 +339,54 @@ def first_approved_at(n, head):
     return t
 
 
+def carried_ok(n, head):
+    """#1522: the merge chain updates an approved PR's branch, so the
+    new head has no pr-N-HEAD12.ok yet. True when an .ok exists for an
+    older head of PR n whose patch-id equals the new head's: the same
+    check hand-merge-pr gets from the guard ("OK carried from", #1334,
+    guard-protected-merge.carries). Fail closed (False) on any error.
+    ALARM_CARRY_CMD (tests): run as CMD OLD12 HEAD, exit 0 = carries."""
+    if not head:
+        return False
+    d = env("REVIEW_DIR", os.path.join(
+        env("XDG_STATE_HOME", os.path.expanduser("~/.local/state")),
+        "claude-setup", "auto-reviews"))
+    pre = re.compile(rf"pr-{int(n)}-([0-9a-f]{{12}})\.ok")
+    try:
+        olds = sorted(m.group(1) for m in map(pre.fullmatch, os.listdir(d)) if m)
+    except OSError:
+        return False
+    root = os.path.normpath(os.path.join(os.path.dirname(
+        os.path.realpath(__file__)), ".."))
+    cmd = env("ALARM_CARRY_CMD", "")
+    guard = None
+    for o in olds[:3]:
+        if o == str(head)[:12]:
+            continue
+        if cmd:
+            if subprocess.run(shlex.split(cmd) + [o, str(head)],
+                              capture_output=True).returncode == 0:
+                return True
+            continue
+        try:
+            if guard is None:
+                sp = importlib.util.spec_from_file_location("guard", os.path.join(
+                    root, "modules", "claude", "continuous-work",
+                    "guard-protected-merge.py"))
+                guard = importlib.util.module_from_spec(sp)
+                sp.loader.exec_module(guard)
+                guard._deadline[0] = guard.time.monotonic() + 20
+            r = subprocess.run(["git", "rev-parse", "--verify", "-q", o + "^{commit}"],
+                               capture_output=True, text=True, cwd=root, timeout=10)
+            if r.returncode == 0 and guard.carries(r.stdout.strip(), str(head), root):
+                return True
+        except Exception:
+            continue
+    return False
+
+
 def approved(n, head):
-    return approved_at(n, head) is not None
+    return approved_at(n, head) is not None or carried_ok(n, head)
 
 
 def old_prs(now):
