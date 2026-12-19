@@ -112,6 +112,7 @@ STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.
                      "claude-setup")
 WORKER_RX = r"claude[2-9]"  # the users as-worker accepts (#262)
 LIMIT_S = 3600
+SILENT_MIN = 10  # #1412: minutes without transcript writes = silent
 MARK = "[claude]"
 MARK4 = "[L4 claude]"
 PLAN = MARK + " Plan:"           # agreed with the user
@@ -285,7 +286,10 @@ def run_script(adj, eff=""):
     head = ("cd ~/claude-setup-public && "
             "PATH=$HOME/claude-setup-public/tools/gh-shim:$PATH && "
             # #1202: the worker installs its own user units (never fails)
-            f"{{ [ ! -f {UNITS} ] || sh {UNITS} </dev/null >&2; }}; ")
+            f"{{ [ ! -f {UNITS} ] || sh {UNITS} </dev/null >&2; }}; "
+            # #1412: one stderr line if the run goes quiet (the exec
+            # below keeps this shell's pid, so the watcher tracks claude)
+            f"{{ tools/silent-watch $$ {SILENT_MIN} </dev/null >&2 & }}; ")
     if not adj:
         return f"{head}exec {run}"
     return (f"{head}if command -v choom >/dev/null 2>&1; "
