@@ -41,6 +41,7 @@ OUT=$("$R" 2>&1)
 chk "T4 same marker again: no second route call" '[ "$(n passes)" = 1 ]'
 
 rm -f "$S"; : >"$T/calls"; echo hang >"$T/mode"
+# shellcheck disable=SC2034
 t0=$(date +%s); OUT=$("$R" 2>&1); t1=$(date +%s)
 chk "T5 hanging ssh: cut after the timeout, no route call" '[ $((t1-t0)) -le 6 ] && [ "$(n calls)" = 1 ] && [ "$(n passes)" = 1 ]'
 python3 -c 'import json,sys;s=json.load(open(sys.argv[1]));s["vps2"]["last"]=0;json.dump(s,open(sys.argv[1],"w"))' "$S"
