@@ -45,12 +45,12 @@ echo '[{"state":"OPEN","url":"u/pull/9","fix":""}]' >"$T/prs/31"; r
 chk "H7 only an adopted PR -> no-cards, not start-fails" '[ "$(hb)" = "no-cards " ]'
 # #445: the idle line says why queued cards do not start
 reset; cards "$(card 5 Queued 1 "$MGR")" "$(card 6 Queued 2 "$MGR")"; r
-chk "W1 queued but manager-held: line names them" '[[ $OUT == *"claude2: idle, no worker-ok card in Queued (Queued: #5 #6 manager)"* ]]'
+chk "W1 queued but manager-held: line names them" '[[ $OUT == *"claude2: idle, no startable card in Queued (Queued: #5 #6 manager)"* ]]'
 reset; echo sudo >"$T/hint-5"; cards "$(card 5 Queued 1 "$W")" "$(card 7 Queued 2 "$MGR")"
 ROUTE_WORKERS="claude5" r
 chk "W2 hinted card: 'held back', manager one 'manager'" '[[ $OUT == *"(Queued: #7 manager; #5 held back"* ]]'
 reset; cards "$(card 5 Now 1 "$W")"; r
-chk "W3 nothing queued: no suffix" '[[ $OUT == *"no worker-ok card in Queued"* && $OUT != *"(Queued:"* ]]'
+chk "W3 nothing queued: no suffix" '[[ $OUT == *"no startable card in Queued"* && $OUT != *"(Queued:"* ]]'
 # #1384: cards skipped for a routes row are counted by state
 reset; cards "$(card 5 Queued 1 "$W")" "$(card 6 Queued 2 "$W")" "$(card 7 Queued 3 "$W")"
 python3 -I -c 'import sqlite3,sys,os
@@ -216,7 +216,7 @@ chmod +x "$T/bin/planner"; export ROUTE_PLANNER_CMD=$T/bin/planner
 sage 360; reset; cards "$(card 5 Now 3 "$W")"; r
 chk "ST1 starved, nothing queued: standing tool called once with --apply" '[ "$(grep -c "^standing --apply" <<<"$LOG")" = 1 ]'
 sage 240; reset; cards "$(card 5 Now 3 "$W")"; r
-chk "ST2 not starved yet: not called" '[[ $LOG != *standing* ]]'
+chk "ST2 not starved yet, queue empty: buffer files 1 (#1272)" '[ "$(grep -c "^standing --apply" <<<"$LOG")" = 1 ]'
 sage 360; reset; cards "$(card 5 Now 3 "$W")"; r --dry-run
 chk "ST3 dry run: not called" '[[ $LOG != *standing* ]]'
 # #994: the gate is the starved verdict only; blocked cards and parents no longer hide it
@@ -265,7 +265,7 @@ chk "PL2 starved, a card was due: planner not called" '[[ $LOG != *planner* ]]'
 sage3 "$S3"; reset; rm -f "$T/n"; cards "$(card 5 Now 3 "$W")"; STANDING_DUE=0 ROUTE_WORKERS="claude2 claude3 claude4" ROUTE_STANDING_CMD=$T/bin/standing-n r
 chk "PL3 3 starved, nothing due: still ONE planner call per run" '[ "$(grep -c "^planner " <<<"$LOG")" = 1 ]'
 sage 240; reset; cards "$(card 5 Now 3 "$W")"; STANDING_DUE=0 ROUTE_STANDING_CMD=$T/bin/standing-n r
-chk "PL4 not starved: planner not called" '[[ $LOG != *planner* ]]'
+chk "PL4 not starved: planner keeps its cooldown (no --starved)" '[[ $LOG != *"--starved"* ]] && [ "$(grep -c "^planner --apply$" <<<"$LOG")" = 1 ]'
 cat >"$T/bin/planner-fail" <<'XEOF'
 #!/bin/bash
 exit 1
@@ -352,6 +352,23 @@ chk "Z-ok: every step ran, rc 0, empty errors" '[[ $OUT == *"RAN $ALL RC 0"* && 
 P0F=$STATE_DIR/P0; rm -rf "$STATE_DIR/P0-release" "$P0F"
 p0() { printf '{"card":%s,"old":1,"who":"u","when":%s}' "$1" "${2:-$(date +%s)}" >"$P0F"; }
 lab() { echo "$W,\"p0-of-$1\""; }
+# #1272 (#976 phase 7): buffer of routable cards, target = workers
+W5="claude2 claude3 claude4 claude5 claude6"
+Q7=(); for n in 11 12 13 14 15 16 17; do Q7+=("$(card "$n" Queued 3 "$W")"); done
+bf() { reset; : >"$WL"; rm -f "$T/n" "$SS"; cards "$@"; ROUTE_WORKERS="$W5" ROUTE_STANDING_CMD=$T/bin/standing-n r; }
+bf "$(card 5 Now 3 "$W")"
+chk "BF1 5 workers, 0 routable: 5 filings, journal line" '[ "$(grep -c "^standing --apply" <<<"$LOG")" = 5 ] && grep -q "buffer: routable 0 < target 5, filing 5" "$WL"'
+bf "${Q7[@]}"
+chk "BF2 7 routable, 5 assigned: 2 left -> 3 filings" '[ "$(grep -c "^standing --apply" <<<"$LOG")" = 3 ] && grep -q "buffer: routable 2 < target 5, filing 3" "$WL"'
+bf "${Q7[@]}" "$(card 18 Queued 3 "$W")" "$(card 19 Queued 3 "$W")" "$(card 20 Queued 3 "$W")"
+chk "BF3 5 routable after assign: no filing" '[[ $LOG != *"standing --apply"* ]] && ! grep -q buffer: "$WL"'
+bf "${Q7[@]}" "$(card 30 Queued 3 "$W,\"blocked\"")" "$(tcard 31 Queued 3 "$W" OPEN "Parent")" "$(tcard 32 Queued 3 "$W,\"blocked\"" OPEN "Phase (part of #31)")"
+chk "BF4 blocked and parent cards do not count" 'grep -q "buffer: routable 2 < target 5, filing 3" "$WL"'
+reset; rm -f "$T/n" "$SS"; cards "$(card 5 Now 3 "$W")"; STANDING_DUE=0 ROUTE_WORKERS="$W5" ROUTE_STANDING_CMD=$T/bin/standing-n r
+chk "BF5 filer says nothing due: stop (planner once, 2 asks), no loop" '[ "$(grep -c "^standing --apply" <<<"$LOG")" = 2 ] && [ "$(grep -c "^planner " <<<"$LOG")" = 1 ]'
+reset; rm -f "$T/n" "$SS"; cards "$(card 5 Now 3 "$W")"; ROUTE_WORKERS="$W5" ROUTE_STANDING_CMD=$T/bin/standing-n r --dry-run
+chk "BF6 dry run: no filing" '[[ $LOG != *standing* ]]'
+export ROUTE_STANDING_CMD=$T/bin/nofile ROUTE_PLANNER_CMD=$T/bin/nofile  # later parts: no filing
 two() { ROUTE_WORKERS="claude2 claude3" r; }
 # two workers busy on 5 and 6; no P0 file = today's behaviour
 reset; cards "$(card 5 Queued 3 "$W")" "$(card 6 Queued 3 "$W")"
@@ -431,15 +448,22 @@ rm -f "$P0F" "$STATE_DIR/P0-stale"
 PP=$STATE_DIR/P0-pending; SL=$T/sec.log
 # claude2 busy on 5, claude3 idle
 reset; rm -f "$PP" "$SL"; cards "$(card 5 Queued 3 "$W")"; r
-cards "$(card 5 Now 3 "$W")" "$(card 7 Queued 3 "$W")" "$(card 9 Queued 0 '"P0"')"
+cards "$(card 5 Now 3 "$W")" "$(card 7 Queued 3 "$W")" "$(card 9 Queued 0 '"P0","manager"')"
 : >"$T/log"; p0 9; two
 chk "Z19 P0 without worker-ok: nobody stopped or moved" '[[ $LOG != *"stop "* && $LOG != *"move "* ]]'
-chk "Z20 pending: the P0 card without worker-ok is routed too (#860)" '[[ $LOG == *"start claude3 9"* ]]'
+# #1490: no worker-ok needed: an unlabeled P0 card is startable, so not pending
+reset; rm -f "$PP" "$SL"; cards "$(card 5 Queued 3 "$W")"; r
+cards "$(card 5 Now 3 "$W")" "$(card 7 Queued 3 "$W")" "$(card 9 Queued 0 '"P0"')"; : >"$T/log"; p0 9; two
+chk "Z20 P0 card without worker-ok is startable: P0 mode, no waits (#1490)" '[[ $OUT != *"waits"* && ! -e "$PP" ]]'
+# only blocked parts (card N manager, p0-of-9 blocked): pending
+reset; rm -f "$PP" "$SL"; cards "$(card 5 Queued 3 "$W")"; r
+cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 0 '"P0","manager"')" "$(card 8 Queued 0 "$(lab 9),\"blocked\"")"; : >"$T/log"; p0 9; two
+chk "Z20a only blocked parts: pending (#1490)" '[[ $OUT == *"waits"* && -f "$PP" ]]'
 # a P0 card with the manager label is still held (#860)
 reset; rm -f "$PP" "$SL"; cards "$(card 5 Queued 3 "$W")"; r
 cards "$(card 5 Now 3 "$W")" "$(card 7 Queued 3 "$W")" "$(card 9 Queued 0 '"P0","manager"')"; : >"$T/log"; p0 9; two
 chk "Z20b P0 card with manager label: held, others routed" '[[ $LOG != *"start claude3 9"* && $LOG == *"start claude3 7"* ]]'
-chk "Z21 pending: one line per tick" '[ "$(grep -c "P0 #9 waits for worker-ok" <<<"$OUT")" = 1 ]'
-chk "Z22 pending: marker + one secretary item" '[ -f "$PP" ] && [ "$(grep -c "add-local p0 P0 #9 needs a plan + worker-ok" "$SL")" = 1 ]'
+chk "Z21 pending: one line per tick" '[ "$(grep -c "P0 #9 waits for a startable card" <<<"$OUT")" = 1 ]'
+chk "Z22 pending: marker + one secretary item" '[ -f "$PP" ] && [ "$(grep -c "add-local p0 P0 #9 needs a plan + startable cards" "$SL")" = 1 ]'
 two
 chk "Z23 second pending tick: no 2nd item" '[ "$(wc -l <"$SL")" = 1 ]'

@@ -12,13 +12,14 @@ Check it worked: the card shows Priority P0, `STATE/P0` exists, and within a rou
 
 ## What happens
 
-First check (#467): if neither the card nor an open `p0-of-N` card has `worker-ok`, P0 is "pending". Nobody is stopped, the router keeps routing normal cards, the red bar says "All hands: #N (waiting for plan)", and the manager gets one urgent item "P0 #N needs a plan + worker-ok". The tick `worker-ok` appears, everything below starts.
+First check (#467): if neither the card nor an open `p0-of-N` card is startable (no `manager` or `blocked` label; `worker-ok` is not needed, #1490), P0 is "pending". Nobody is stopped, the router keeps routing normal cards, the red bar says "All hands: #N (waiting for plan)", and the manager gets one urgent item "P0 #N needs a plan + startable cards". The tick a card is startable, everything below starts.
 
 - The router stops workers on other cards and hands out only the P0 card and `p0-of-N` cards. Review, fix and green-PR merges keep going.
 - A stopped card resumes later from its saved `WORKER/CARD-*` branch.
-- The manager gets a `p0` item: it splits the card into sub-issues (labels `worker-ok`, `p0-of-N`, priority P0) and coordinates.
-- Auto-split (#556): a worker with nothing to do on the P0 reads it and proposes sub-tasks; the router creates them as `p0-of-N` cards (worker-ok, title ends "(part of #N)"). At most 3 split runs per P0, one at a time. Turn off: `ROUTE_P0_SPLIT=off` in the router's environment.
+- The manager gets a `p0` item: it splits the card into sub-issues (labels `p0-of-N`, priority P0) and coordinates.
+- Auto-split (#556): a worker with nothing to do on the P0 reads it and proposes sub-tasks; the router creates them as `p0-of-N` cards (label `p0-of-N`, title ends "(part of #N)"). At most 3 split runs per P0, one at a time. Turn off: `ROUTE_P0_SPLIT=off` in the router's environment.
 - P0 v2 (#544): no release. Workers stay on the P0 until it ends; a worker with nothing to do waits as `p0-standby`. Manager steps: [run-a-p0.md](run-a-p0.md).
+- Conflict rebases (#1498, [0126](../decisions/0126-p0-standby-rebases.md)): a worker in `p0-standby` still rebases its own conflicting PR, so approved PRs can merge. A startable P0 card always wins; red-check fixes stay held until the P0 ends.
 - No update for 2 h on the card or its sub-issues: the router raises one FLAG on the P0 card.
 
 ## End P0
@@ -29,7 +30,7 @@ Tap "P0: #N", then confirm **End P0**. The card gets Priority P1, and `STATE/P0`
 
 - STOP-ALL wins over P0. P0 never starts a run when limits are high.
 - A missing `STATE/P0` means exactly the old behaviour. A file that is not JSON with a `card` number is ignored with a warning.
-- Only the user or the manager sets P0, never a worker or an automation (#1143). Every P0 stops all running workers, whatever its labels ([0110](../decisions/0110-every-p0-stops-all-workers.md)); a P0 with no `worker-ok` plan is still pending and stops nobody (#467).
+- Only the user or the manager sets P0, never a worker or an automation (#1143). Every P0 stops all running workers, whatever its labels ([0110](../decisions/0110-every-p0-stops-all-workers.md)); a P0 with no startable card is still pending and stops nobody (#467).
 
 ## Known gaps
 

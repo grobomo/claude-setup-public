@@ -80,4 +80,4 @@ The dry day, the daily score, the CI job line (see the PR for
 
 ## Deploy alarms and the urgent tier (#1178)
 
-Lines of `deploy-alarm.txt` (written by `tools/deploy-main`) from the last 24 h become keys `deploy:MESSAGE`, so the ladder above handles them. A key seen `WATCHDOG_URGENT_RUNS` (48) runs in a row sends one more secretary alert item "watchdog urgent: KEY", once per key per day. `tools/secretary` counts these as urgent. Close one with `secretary done`.
+Lines of `deploy-alarm.txt` (written by `tools/deploy-main`) from the last 24 h become keys `deploy:MESSAGE`, so the ladder above handles them. Lines at or before the last clean `deploy-main` run (`deploy-ok-stamp`, else the mtime of `deploy-last-commit.txt`) are ignored (#1472), so a good deploy clears the alarm. A key seen `WATCHDOG_URGENT_RUNS` (48) runs in a row sends one more secretary alert item "watchdog urgent: KEY", once per key per day. `tools/secretary` counts these as urgent. Close one with `secretary done`.

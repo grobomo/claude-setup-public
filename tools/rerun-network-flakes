@@ -21,6 +21,13 @@ FLAKES_BUDGET (seconds, default 60): no log is read after it runs
 out; the rest print "skip: budget" and are judged next pass.
 Env: CI_REPO (OWNER/NAME), GH (gh binary), NOW (epoch, tests),
 FLAKE_PATTERNS (pattern file), STATE_DIR, FLAKES_BUDGET.
+A newest run that ended "cancelled" is judged too (#1493): a
+concurrency cancel always has a newer run, so it is never newest.
+It is rerun (--failed) only when a cancelled job's annotations say
+"exceeded the maximum execution time" (a timeout-minutes hit; the API
+has no timeout value, the annotation is GitHub's own word) and
+run_attempt < 3: prints "rerun: ... (timeout JOB)". Cancelled by
+hand or otherwise: "skip: cancelled, not a timeout".
 Exit 0 ok, 1 gh failed, 2 usage.
 """
 import importlib.machinery, importlib.util, json, os, re, sys, time
@@ -109,6 +116,20 @@ def verdict(run, errs, pats):
     return "rerun", ", ".join(sorted(errs))
 
 
+def timed_out_job(repo, run_id):
+    """Name of the first cancelled job of the latest attempt whose
+    annotations report the max execution time, else ''."""
+    jobs = F.api(f"repos/{repo}/actions/runs/{run_id}/jobs?filter=latest")
+    for j in jobs.get("jobs", []):
+        if j.get("conclusion") != "cancelled":
+            continue
+        notes = F.api(f"repos/{repo}/check-runs/{j['id']}/annotations")
+        if any("maximum execution time" in (n.get("message") or "")
+               for n in notes):
+            return j.get("name") or str(j["id"])
+    return ""
+
+
 def main(argv):
     if argv[:1] in (["-h"], ["--help"]):
         print(__doc__)
@@ -142,7 +163,7 @@ def main(argv):
             if k not in newest or F.epoch(r["created_at"]) > F.epoch(newest[k]["created_at"]):
                 newest[k] = r
         for r in sorted(newest.values(), key=lambda x: x["id"]):
-            if r.get("conclusion") != "failure":
+            if r.get("conclusion") not in ("failure", "cancelled"):
                 continue
             tag = f"run {r['id']} {r.get('head_branch')} {r.get('name')}"
             key = f"{r['id']}:{r.get('run_attempt') or 1}"
@@ -152,7 +173,16 @@ def main(argv):
             if time.monotonic() - start >= budget:
                 print(f"skip: budget: {tag}")
                 continue
-            what, detail = verdict(r, errors_by_job(repo, r["id"]), pats)
+            if r.get("conclusion") == "cancelled":
+                job = timed_out_job(repo, r["id"])
+                if not job:
+                    what, detail = "skip", "cancelled, not a timeout"
+                elif int(r.get("run_attempt") or 1) >= MAX_ATTEMPT:
+                    what, detail = "skip", f"attempt {r.get('run_attempt')} (max {MAX_ATTEMPT - 1} reruns)"
+                else:
+                    what, detail = "rerun", f"timeout {job}"
+            else:
+                what, detail = verdict(r, errors_by_job(repo, r["id"]), pats)
             if what == "rerun":
                 if not dry:
                     F.gh("run", "rerun", str(r["id"]), "--failed", "--repo", repo)

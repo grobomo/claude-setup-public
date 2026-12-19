@@ -443,21 +443,25 @@ case "\$1 \$2" in
   "issue view") cat "$T/issue.json" ;;
   "issue list") cat "$T/subs.json" ;;
   "pr list") cat "$T/splitprs.json" ;;
+  "pr diff") [ "\$3" = 11 ] && printf 'tools/a\\ntests/a.sh\\n' ;;
   "api user") echo owner ;;
 esac
 EOF
 chmod +x "$T/bin/gh4"
 echo '[{"number":8,"title":"Part one (part of #5)"}]' >"$T/subs.json"
 echo '[{"number":9,"title":"#5 x","headRefName":"claude3/5-x"},{"number":10,"title":"#6 y","headRefName":"claude3/6-y"}]' >"$T/splitprs.json"
+printf '#!/bin/bash\ncat "%s"\n' "$T/board.json" >"$T/bin/board4"; chmod +x "$T/bin/board4"
+echo '[]' >"$T/board.json"  # #1517: no status known -> in progress
 issue OPEN other owner "$P" "The P0"   # no worker-ok needed
 sp() { rm -rf "$T/out" "$T/a2."* "$T/scope.args"
   OUT=$(PATH=$T/bin:$PATH GH=$T/bin/gh4 AS_WORKER=$T/bin/as2 ROUTE_OUT=$T/out \
+    ROUTE_START_BOARD_CMD=$T/bin/board4 \
     ROUTE_OWNER=owner "$RS" "$@" 2>&1); RC=$?; }
 sp claude2 --split 5 3; waitdone
 t "SPL1 split run: own key route-split-5, own files, no worker-ok needed" \
   '[ $RC = 0 ] && [ "$(head -2 $T/a2.args | tr "\n" " ")" = "claude2 route-split-5 " ] && [ -e $T/out/split-5.prompt ] && [ ! -e $T/out/5.prompt ] && [ ! -e $T/out/5.hint ]'
 t "SPL2 prompt: read-only, k, JSON block asked, card + sub-cards + PR of 5 only" \
-  'grep -q "at most 3 sub-tasks" $T/a2.stdin && grep -q "Write nothing: no branch, no commit, no PR" $T/a2.stdin && grep -q "^...json$" $T/a2.stdin && grep -q "^- #8 Part one" $T/a2.stdin && grep -q "^- PR 9 " $T/a2.stdin && ! grep -q "PR 10" $T/a2.stdin && grep -q "^Card #5 title: The P0" $T/a2.stdin'
+  'grep -q "and at most 3\. " $T/a2.stdin && grep -q "Write nothing: no branch, no commit, no PR" $T/a2.stdin && grep -q "^...json$" $T/a2.stdin && grep -q "^- #8 \[status unknown\] Part one (part of #5) -- no PR yet" $T/a2.stdin && grep -q "^- PR 9 " $T/a2.stdin && ! grep -q "PR 10" $T/a2.stdin && grep -q "^Card #5 title: The P0" $T/a2.stdin'
 t "SPL3 split prompt is fenced data, no branch rule" \
   '[ "$(grep -cE "^DATA-[0-9a-f]{16} (begin|end)$" $T/a2.stdin)" = 2 ] && ! grep -q "SHORT-NAME" $T/a2.stdin'
 sp claude2 --split 5 0
@@ -471,6 +475,19 @@ t "SPL7 closed card refused" '[ $RC = 2 ] && [[ $OUT == *"not open"* ]]'
 issue OPEN other owner "$P" "The P0"; : >"$STATE_DIR/STOP-ALL"; sp claude2 --split 5 3
 t "SPL8 STOP-ALL: exit 3, no worker" '[ $RC = 3 ] && [ ! -e $T/a2.args ]'
 rm -f "$STATE_DIR/STOP-ALL"
+# #1517: Verify sub-cards are done, Now/Queued in progress with PR files
+echo '[{"number":8,"title":"Part one"},{"number":12,"title":"Old part"},{"number":13,"title":"New part"}]' >"$T/subs.json"
+echo '[{"number":11,"title":"#8 a","headRefName":"claude4/8-a"}]' >"$T/splitprs.json"
+echo '[{"number":8,"status":"Now"},{"number":12,"status":"Verify"},{"number":13,"status":"Queued"}]' >"$T/board.json"
+sp claude2 --split 5 2; waitdone
+B=$(sed -n '/^In progress/,/^Done,/p' $T/a2.stdin)
+D=$(sed -n '/^Done,/,/^Open PRs/p' $T/a2.stdin)
+t "SPL9 Now/Queued in progress, with the files of their PR" \
+  '[[ $B == *"- #8 [Now] Part one -- tests/a.sh, tools/a"* ]] && [[ $B == *"- #13 [Queued] New part -- no PR yet"* ]] && [[ $B != *"#12"* ]]'
+t "SPL10 Verify card listed apart as done" \
+  '[[ $D == *"- #12 [Verify] Old part"* ]] && [[ $D != *"#8 "* ]] && [[ $D != *"#13"* ]]'
+t "SPL11 rules: read plan and main first, at least one card unless a reason per area" \
+  'grep -q "2 workers are idle now. Propose at least one sub-task" $T/a2.stdin && grep -q "for each area of the plan, the reason" $T/a2.stdin && grep -q "Decide only after reading them" $T/a2.stdin'
 
 # ---- route-stop ----
 mkdir -p "$T/proc"
@@ -570,6 +587,13 @@ cat >"$T/act.in"
 EOF
 chmod +x "$T/bin/"*
 S=$T/state/status
+# #1555: now runs sync-now detached: wait for its log line
+waitlog() {
+  for _ in $(seq 100); do
+    grep -q "$1" "$T/act.log" 2>/dev/null && break; sleep 0.1
+  done
+  LOG=$(cat "$T/act.log" 2>/dev/null)
+}
 act() {
   rm -f "$T/act.log"
   OUT=$(BOARD=$T/bin/board SECRETARY=$T/bin/secretary \
@@ -623,9 +647,9 @@ FAILS_board=1; export FAILS_board
 act move 5 Queued
 t "R6b move fails -> Agent kept, rc 1 (#357)" \
   '[ $RC = 1 ] && [ "$LOG" = "board move 5 Queued" ]'
-act now 5 claude2
-t "R6c now: Agent fails -> still sync-now (#357)" \
-  '[[ $LOG == *"board sync-now"* && $OUT == *"Agent not set"* ]]'
+act now 5 claude2; waitlog sync-now
+t "R6c now: board fails -> rc 0, no agent call (#357, #1555)" \
+  '[ $RC = 0 ] && [[ $LOG == *"board sync-now"* && $LOG != *"board agent"* ]]'
 unset FAILS_board
 act agent 5 claude2
 t "R6d agent N WORKER -> board agent (#357)" \
@@ -652,17 +676,40 @@ t "R6g agent: ensure-agent fails -> rc 1, no third call (#665)" \
   '[ $RC != 0 ] && [ "$LOG" = "board agent 5 claude5
 board ensure-agent claude5" ]'
 rm -f "$T/act.log" "$T/opt"
-OUT=$(BOARD=$T/bin/board2 SECRETARY=$T/bin/secretary STATE_DIR=$T/state WORKER_STATUS_DIR=$T/w "$RA" now 5 claude5 2>&1); RC=$?; LOG=$(cat "$T/act.log")
-t "R6h now: option missing -> ensure-agent too, then sync-now (#665)" \
-  '[ $RC = 0 ] && [[ $LOG == *"board ensure-agent claude5"* && $LOG == *"board sync-now" ]]'
-rm -f "$T/act.log" "$T/opt"
 act agent 5 'x;y'
 t "R6e agent: bad worker name refused" '[ $RC = 2 ] && [ -z "$LOG" ]'
-act now 5 claude2
-t "R7 now: status files, agent, sync-now" \
-  '[ $RC = 0 ] && grep -q "\"#5 Starting" $S/claude2.task && [ -f $S/claude2.json ] && [ "$LOG" = "board agent 5 claude2
-board sync-now" ]'
+act now 5 claude2; waitlog sync-now
+t "R7 now: status files, one board call: sync-now (#1555)" \
+  '[ $RC = 0 ] && grep -q "\"#5 Starting" $S/claude2.task && [ -f $S/claude2.json ] && [ "$LOG" = "board sync-now" ]'
 t "R8 status dir is 0700" '[ "$(stat -c %a $S)" = 700 ]'
+# #1555: a board that takes 5 s must not slow route-act now
+cat >"$T/bin/board3" <<EOF
+#!/bin/bash
+sleep 5; echo "board \$*" >>"$T/act.log"
+EOF
+chmod +x "$T/bin/board3"; rm -f "$T/act.log"
+t0=$(date +%s%3N)
+OUT=$(BOARD=$T/bin/board3 SECRETARY=$T/bin/secretary STATE_DIR=$T/state WORKER_STATUS_DIR=$T/w "$RA" now 5 claude2 2>&1); RC=$?
+el=$(( $(date +%s%3N) - t0 ))
+t "R7b now returns in under 2 s with a 5 s board (#1555)" \
+  '[ $RC = 0 ] && [ $el -lt 2000 ] && [ ! -e $T/act.log ]'
+waitlog sync-now
+t "R7c the slow sync-now still ran after return (#1555)" '[ "$LOG" = "board sync-now" ]'
+# #1555: two quick now calls: sync-now runs never overlap
+cat >"$T/bin/board4s" <<EOF
+#!/bin/bash
+echo "start \$(date +%s%N)" >>"$T/ov.log"; sleep 1
+echo "end \$(date +%s%N)" >>"$T/ov.log"
+EOF
+chmod +x "$T/bin/board4s"; rm -f "$T/ov.log"
+for _ in 1 2; do BOARD=$T/bin/board4s SECRETARY=$T/bin/secretary STATE_DIR=$T/state WORKER_STATUS_DIR=$T/w "$RA" now 5 claude2 >/dev/null 2>&1; done
+for _ in $(seq 100); do [ "$(grep -c '^end' $T/ov.log 2>/dev/null)" = 2 ] && break; sleep 0.1; done
+t "R7d two now calls: sync-now runs do not overlap (#1555)" \
+  '[ "$(cut -d" " -f1 $T/ov.log | tr "\n" " ")" = "start end start end " ]'
+# log cap: over 1 MB keeps 500 lines
+seq 300000 >"$T/state/route-act-sync.log"
+act now 5 claude2; waitlog sync-now
+t "R7e sync log capped (#1555)" '[ $(wc -l <$T/state/route-act-sync.log) -lt 1000 ]'
 act now 5 'Claude2;x'
 t "R9 bad worker name refused" '[ $RC = 2 ] && [ -z "$LOG" ]'
 act release 51 claude2
