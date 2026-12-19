@@ -27,13 +27,20 @@ def load_planner():
     return mod
 
 
+# #1483: a phase item that claims to be built ("Done 2026-12-17") but has
+# no #N in the planner's window; the planner's BUILT rule needs the card.
+# Anchored at the item start: "done" inside prose ("done-when", "Built by
+# regex") is not a phase mark.
+MARK = re.compile(r"(?i)^[\s*_(\[]*(built|done|merged)\b")
+
+
 def main(argv):
     strict = "--strict" in argv
     args = [a for a in argv if a != "--strict"]
     root = args[0] if args else os.path.join(HERE, "..")
     pl = load_planner()
     phases = pl.phases
-    miss = bad = warn = 0
+    miss = bad = warn = mark = 0
     for f in sorted(glob.glob(os.path.join(root, "wiki", "plans", "*.md"))):
         text = open(f, encoding="utf-8", errors="replace").read()
         st = pl.STATUS.search(text)
@@ -48,6 +55,12 @@ def main(argv):
             continue
         if not pl.is_open(status)[0]:
             continue
+        for label, item in phases(text):
+            if MARK.search(item) and not pl.BUILT.search(item):
+                print("WARN wiki/plans/%s: phase %s says built/done/merged but the"
+                      " planner finds no #N (it will re-propose it): add the card,"
+                      " e.g. 'built: #N'" % (os.path.basename(f), label))
+                mark += 1
         sec = re.search(r"(?ms)^## Phases[^\n]*\n(.*?)(?=^## |\Z)", text)
         if sec and (phases(text) or sec.group(1).strip()):
             continue
@@ -59,10 +72,12 @@ def main(argv):
         warn += 1
     if bad:
         return 1
+    if mark:
+        print("     Phase marks: write 'built: #N' (the card) so the planner skips it.")
     if warn:
         print("     Add '## Phases': a numbered list (1. 1b. 2.) or one prose line"
               " (see wiki/plans/README.md).")
-    else:
+    elif not mark:
         print("ok: every open plan has a Phases section")
     return 1 if strict and miss else 0
 
