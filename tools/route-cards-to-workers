@@ -2384,9 +2384,14 @@ class Router:
             if standby and p.get("fix") == "conflict":  # #1498, decision 0126
                 print(f"#{card} {worker}: fix run under P0: worker in p0-standby,"
                       " conflict rebase only (#1498)")
+            elif standby and p.get("changes") and not p.get("fix"):
+                # #1524, decision 0130: a send-back is bounded by the
+                # review notes; red CI (fix set) may be open-ended: held
+                print(f"#{card} {worker}: fix run under P0: worker in"
+                      " p0-standby, send-back fix (#1524)")
             else:
                 print(f"#{card} {worker}: PR needs a fix; held until P0 #{self.p0['card']} ends (#555)")
-                # assign() retries it if the worker has no P0 card; only a conflict passes then
+                # assign() retries it if the worker has no P0 card; only a conflict or send-back passes then
                 self.p0_rebase.setdefault(worker, (card, p, x))
                 return
         if self.c.execute("SELECT 1 FROM routes WHERE worker=? AND state='running'",
