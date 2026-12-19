@@ -71,6 +71,7 @@ How the setup works today, in five points:
 - [Lesson 1065: bound the exception to a cap too](lessons/1065-bound-every-retry-path.md)
 - [Lesson 966: stale-while-revalidate for the issue cache](lessons/966-stale-while-revalidate.md)
 - [Lesson 1012: nowrap keeps a flex title on one line](lessons/1012-flex-title-nowrap.md)
+- [Lesson 1566: a test suite gets its own long timeout, and the text names the limit](lessons/1566-live-check-timeout.md)
 - [Lesson 1107: keep the old folder as a symlink for user units](lessons/1107-symlink-old-folder-for-units.md)
 - [Lesson 808: do not compare a count to a count of a different population](lessons/808-count-vs-other-population.md)
 - [Lesson 842: a shared read needs a TTL longer than the gap](lessons/842-share-read-needs-ttl-longer-than-gap.md)
