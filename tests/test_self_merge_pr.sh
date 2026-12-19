@@ -173,18 +173,18 @@ t "CI file: exit 1" '[ $rc = 1 ] && ! merged'
 # #1552 tier P: process tools merge on green CI + a clean review,
 # even with the advisory default; a changes review holds them.
 TP='[[{"filename":"tools/route-prs"},{"filename":"wiki/x.md"}]]'
-reset; echo "$TP" >"$T/files.json"; REVIEW_GATE= go 12
+reset; echo "$TP" >"$T/files.json"; REVIEW_GATE='' go 12
 t "#1552 tier P + clean review: merged" '[ $rc = 0 ] && merged && reviewed'
 t "#1552 tier P: says the gate blocks" 'grep -q "tier P: review gate blocks" <<<"$out"'
 reset; echo "$TP" >"$T/files.json"
 printf 'verdict: changes\nfile: /r/pr-12-%s-e3b0c442.md\n' "${H:0:12}" >"$T/review.out"
 REVIEW_GATE=advisory go 12
 t "#1552 tier P + changes review: held" '[ $rc = 1 ] && ! merged && grep -q "self-review: changes" <<<"$out"'
-reset; echo "$TP" >"$T/files.json"; runs scan=failure; REVIEW_GATE= go 12
+reset; echo "$TP" >"$T/files.json"; runs scan=failure; REVIEW_GATE='' go 12
 t "#1552 tier P + red CI: held" '[ $rc = 1 ] && ! merged'
-reset; echo '[[{"filename":"tools/route-prs"},{"filename":"tools/hand-merge-pr"}]]' >"$T/files.json"; REVIEW_GATE= go 12
+reset; echo '[[{"filename":"tools/route-prs"},{"filename":"tools/hand-merge-pr"}]]' >"$T/files.json"; REVIEW_GATE='' go 12
 t "#1552 tier P + tier S: refused as S" '[ $rc = 1 ] && ! merged && grep -q "protected path: tools/hand-merge-pr" <<<"$out"'
-reset; echo '[[{"filename":"tools/hand-merge-pr"}]]' >"$T/files.json"; REVIEW_GATE= go 12
+reset; echo '[[{"filename":"tools/hand-merge-pr"}]]' >"$T/files.json"; REVIEW_GATE='' go 12
 t "#1552 tier S alone: still refused" '[ $rc = 1 ] && ! merged && ! reviewed'
 reset; echo '[]' >"$T/files.json"; go 12
 t "no files listed: exit 2" '[ $rc = 2 ] && ! merged'
@@ -351,7 +351,7 @@ reset; runs scan=failure; go 12
 t "#948 red CI still blocks" '[ $rc = 1 ] && ! merged'
 reset; echo '[[{"filename":"tools/hand-merge-pr"}]]' >"$T/files.json"; go 12
 t "#948 protected path still blocks" '[ $rc = 1 ] && ! merged'
-reset; rm -f "$RD"/*; go --manager-pr 12
+reset; rm -f "$RD"/*; sed -i "s#$ME/286-x#mgr/286-x#" "$T/pr.json"; go --manager-pr 12  # not claudeN/ (#1552)
 t "#948 --manager-pr still needs the .ok" '[ $rc = 3 ] && ! merged'
 export REVIEW_GATE=block
 
