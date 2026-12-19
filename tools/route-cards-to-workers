@@ -3347,9 +3347,12 @@ class Router:
             if not any(self.may(w, x, p0) for x in pool):
                 if p0 and w in self.p0_rebase:  # #1498: p0-standby: rebase its own PR
                     c_, p_, x_ = self.p0_rebase.pop(w)
+                    print(f"{w}: no P0 card to start; standby-fix #{c_}")
                     self.fix(c_, w, p_, now, x_, standby=True)
                     if self.c.execute("SELECT 1 FROM routes WHERE worker=? AND state='running'",
                                       (w,)).fetchone():
+                        v["state"] = "busy"
+                        v["why"] = f"standby-fix #{c_}"
                         continue
                 print(f"{w}: idle, " + ("no P0 card to start (P0 #%d): p0-standby" % p0["card"]
                                         if p0 else "no startable card in Queued")
