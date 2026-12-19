@@ -3526,17 +3526,72 @@ LIST_KEEP = ("n", "title", "status", "p", "b")  # #925: always sent
 LIST_TTL = 10    # seconds; board statuses are a local file, read every time
 
 
-def open_issues():
-    """#824: every open issue (and PR), 100 per page; one page showed
-    only the newest 100 of ~500. A short page is the last. Capped at
-    OPEN_PAGES pages."""
+OPEN_FULL_S = 1800   # #1508: a full read at least every 30 min (transfers, deletes)
+OPEN_WAVE = 4        # #1508: cold read fetches this many pages at once
+OPEN_STATE = {}      # #1508: {"by_n": {number: issue}, "start": t, "full": t}
+
+
+def _open_full():
+    """#1508: every open issue, in waves of OPEN_WAVE pages in parallel
+    (gh itself runs 2 at a time: GH_SLOTS). A short page is the last.
+    Capped at OPEN_PAGES pages (#824)."""
     out, page = [], 1
+    while page <= OPEN_PAGES:
+        pages = list(range(page, min(page + OPEN_WAVE, OPEN_PAGES + 1)))
+        res = {}
+        def get(n):
+            try:
+                res[n] = gh(f"repos/{REPO}/issues?state=open&per_page=100&page={n}") or []
+            except RuntimeError as e:
+                res[n] = e
+        ts = [threading.Thread(target=get, args=(n,)) for n in pages]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+        for n in pages:
+            if isinstance(res[n], RuntimeError):
+                raise res[n]
+            out += res[n]
+            if len(res[n]) < 100:
+                return out
+        page = pages[-1] + 1
+    return out
+
+
+def _since_iso(t):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+
+
+def open_issues():
+    """#824: every open issue (and PR). #1508: 1080 issues were 11 serial
+    pages (15-40 s). Now a full read only when cold or 30 min old; else
+    one call: issues changed since the last good read start minus 60 s
+    (state=all; open replaces by number, closed removes). Source: GitHub
+    REST "List repository issues", `since` parameter."""
+    st = OPEN_STATE.copy()
+    now = time.time()
+    if not st or now - st["full"] >= OPEN_FULL_S:
+        out = _open_full()
+        OPEN_STATE.clear()
+        OPEN_STATE.update(by_n={i["number"]: i for i in out}, start=now, full=now)
+        return out
+    by_n = dict(st["by_n"])
+    since = _since_iso(st["start"] - 60)
+    page = 1
     while True:
-        got = gh(f"repos/{REPO}/issues?state=open&per_page=100&page={page}") or []
-        out += got
+        got = gh(f"repos/{REPO}/issues?state=all&since={since}&per_page=100&page={page}") or []
+        for i in got:
+            if i.get("state") == "open":
+                by_n[i["number"]] = i
+            else:
+                by_n.pop(i["number"], None)
         if len(got) < 100 or page >= OPEN_PAGES:
-            return out
+            break
         page += 1
+    OPEN_STATE.update(by_n=by_n, start=now)
+    # GitHub lists newest first (#954): keep that order
+    return sorted(by_n.values(), key=lambda i: -i["number"])
 
 
 LIST_LOCK = threading.Lock()
