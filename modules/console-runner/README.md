@@ -10,6 +10,44 @@ First steps: `bash tests/test_console_runner.sh`.
   masked screenshots, stop, credential time box.
 - `fake_console.py`: fake provider with a target and two decoys.
 
-Not built yet: the real browser driver (Playwright, no trace), the
-runner user and the log-host sender (a sink function today), the
-container. Each is a later card.
+- `Containerfile`: the box (#1304). Base pinned by digest, never a
+  tag; same reviewed AlmaLinux 10.3 image as the browser
+  (wiki/inventory/dependencies.md).
+- `install-console-runner.sh`: root install. Creates the system user
+  `console-runner` (no login shell, no sudo, not in wheel) that owns
+  only `/var/lib/console-runner` (0700), writes the pinned image to
+  `/etc/console-runner/image.conf` and copies the code to
+  `/usr/local/lib/console-runner`. Idempotent. Refuses (exit 1,
+  nothing written) when any path it writes, or a parent, is a
+  symlink.
+- `credential_intake.py`: practice credential intake (0600, tmpfs, deleted at 120 min or on stop). Test: `bash tests/test_console_credential_intake.sh`.
+- `pw_driver.py` (#1295): the real browser driver. Playwright and
+  headless chromium, a fresh incognito profile per session, no
+  trace/video/HAR, downloads off, popups closed, and a network lock:
+  any request not matching `net_allow` is aborted. Runner still does
+  the target lock, URL lock and deny list before every action.
+- `log_sender.py` (#1295): the sink. Each audit line goes to syslog
+  (tag `console-runner`, local1); the existing rsyslog forwarding
+  (wiki/plans/log-forwarding.md) carries it to the log host, where
+  `lines_from_syslog()` + `verify_chain()` check the copy.
+
+Tests: `bash tests/test_console_runner_driver.sh`. Part A uses a
+stand-in for Playwright and always runs. Part B runs the same checks
+through the real Playwright and chromium and prints SKIP where they
+are not installed (not yet run on a server with a browser: do that
+before phase 2.4).
+
+## First-time steps
+
+1. Check without root: `CR_ROOT=$(mktemp -d) sh install-console-runner.sh --dry-run`
+   (prints the plan, writes nothing).
+2. Put the install on the approval queue as a gsu step (a separate
+   step, not part of the PR that adds the script). Run it only in a
+   gsu window, as root, with no arguments.
+3. Check: `getent passwd console-runner` shows `/usr/sbin/nologin`;
+   `ls -ld /var/lib/console-runner` shows `drwx------ console-runner`.
+4. Images and server addresses are not in this repo: use placeholders
+   like `<provider-host>` in any notes.
+
+Not built yet: pulling and running the image as the runner user (a
+later card).

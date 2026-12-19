@@ -24,7 +24,30 @@ cat > "$T/pace" <<'SH'
 #!/bin/sh
 echo "${FAKE_PACE:-ok} weekly=1% elapsed=1%"
 SH
-chmod +x "$T/runner" "$T/filer" "$T/pace"
+# ux chain fakes (#1315): flows, agent, ux filer
+cat > "$T/uxflows" <<'SH'
+#!/bin/sh
+touch "$FAKE/flows-ran"
+[ -e "$FAKE/flows-rc" ] && exit "$(cat "$FAKE/flows-rc")"
+mkdir -p "$1"
+echo '{"findings": [{"key": "ux:list:tap44:btn", "title": "t", "body": "b", "kind": "rule"}]}' > "$1/findings.json"
+SH
+cat > "$T/uxagent" <<'SH'
+#!/bin/sh
+echo "$1" > "$FAKE/agent-dir"
+[ -e "$FAKE/agent-rc" ] && exit "$(cat "$FAKE/agent-rc")"
+echo 'note line'
+echo '{"cards": [{"key": "ux:list:judgment:wording", "title": "w", "body": "wb", "labels": ["role:ux"]}]}'
+SH
+cat > "$T/uxfiler" <<'SH'
+#!/bin/sh
+cat > "$FAKE/uxfiler-in"
+echo "cap=${UX_MAX_CARDS:-unset}" > "$FAKE/uxfiler-env"
+[ -e "$FAKE/uxfiler-fail" ] && exit 4
+[ "${UX_MAX_CARDS:-}" = 0 ] && echo "would file: w worker-ok=False key=ux:list:judgment:wording"
+exit 0
+SH
+chmod +x "$T/runner" "$T/filer" "$T/pace" "$T/uxflows" "$T/uxagent" "$T/uxfiler"
 python3 -I - "$S" "$T" <<'EOF2'
 import json, os, subprocess, sys
 s, t = sys.argv[1], sys.argv[2]
@@ -172,7 +195,8 @@ check("no run_id: stays untriaged, the one with an id is marked",
       rc == 0 and rows[0]["triaged"] and rows[1]["triaged"] is False)
 
 # ux role (#1057): cooldown per entry source, RAM skip
-def ux(entries, last_ago=None, rc=None):
+UXFK = [None]
+def ux(entries, last_ago=None, rc=None, extra=None, files=()):
     env, st, fk = setup([])
     os.makedirs(f"{st}/roles/ux")
     with open(f"{st}/roles/ux/inbox.jsonl", "w") as f:
@@ -181,10 +205,15 @@ def ux(entries, last_ago=None, rc=None):
     if last_ago is not None:
         open(f"{st}/roles/ux/last-run", "w").write(str(NOW - last_ago))
     if rc is not None:
-        open(fk + "/runner-rc", "w").write(str(rc))
+        open(fk + "/flows-rc", "w").write(str(rc))
+    for x in files:
+        open(fk + "/" + x, "w").close()
+    env.update(UX_FLOWS=t + "/uxflows", UX_AGENT=t + "/uxagent",
+               UX_FILER=t + "/uxfiler", **(extra or {}))
     r = subprocess.run([sys.executable, "-I", s, "ux"], env=env,
                        capture_output=True, text=True)
-    ran = os.path.exists(fk + "/runner-in")
+    ran = os.path.exists(fk + "/flows-ran")
+    UXFK[0] = fk
     rows = [json.loads(x) for x in open(f"{st}/roles/ux/inbox.jsonl")]
     return r.returncode, r.stdout + r.stderr, ran, rows, st
 def wk(i=1): return {"run_id": f"weekly-{i}", "source": "weekly", "triaged": False}
@@ -225,6 +254,46 @@ rc, out, ran, rows, st = ux([dict(wk(), head=H1)], last_ago=30 * DAY, rc=3)
 check("ux RAM skip: ux-walk-last not written", not os.path.exists(f"{st}/ux-walk-last"))
 rc, out, ran, rows, st = ux([dict(wk(), head="../x")], last_ago=30 * DAY)
 check("ux ok, bad head: ignored", not os.path.exists(f"{st}/ux-walk-last"))
+
+# #1315: the live ux path is flows -> agent -> file-ux-cards.py
+rc, out, ran, rows, st = ux([wk()])
+fk = UXFK[0]
+fin = json.load(open(fk + "/uxfiler-in"))["findings"]
+check("ux chain: filer gets the flow finding and the agent card as judgment",
+      [(x["key"], x["kind"]) for x in fin] ==
+      [("ux:list:tap44:btn", "rule"), ("ux:list:judgment:wording", "judgment")])
+check("ux chain: agent reads the same walk dir; file-role-cards filer not called",
+      open(fk + "/agent-dir").read().strip() == f"{st}/roles/ux/walk"
+      and not os.path.exists(fk + "/filer-in") and not os.path.exists(fk + "/runner-in")
+      and rows[0]["triaged"])
+rc, out, ran, rows, st = ux([wk()], extra={"UX_MAX_CARDS": "0"})
+check("ux dry run: cap passed on, would-file line in the journal, marked",
+      "ux filer: would file:" in out and "cap=0" in open(UXFK[0] + "/uxfiler-env").read()
+      and rows[0]["triaged"])
+rc, out, ran, rows, st = ux([wk()], extra={"UX_WALKER_ENABLED": "0"})
+check("UX_WALKER_ENABLED=0: skipped, nothing ran, no stamp, untriaged",
+      "UX_WALKER_ENABLED=0" in out and not ran and not rows[0]["triaged"]
+      and not os.path.exists(f"{st}/roles/ux/last-run"))
+env, st2, fk2 = setup([])
+os.makedirs(f"{st2}/roles/ux")
+open(f"{st2}/roles/ux/inbox.jsonl", "w").write(json.dumps(wk()) + "\n")
+open(fk2 + "/agent-rc", "w").write("3")
+env.update(UX_FLOWS=t + "/uxflows", UX_AGENT=t + "/uxagent", UX_FILER=t + "/uxfiler")
+r = subprocess.run([sys.executable, "-I", s, "ux"], env=env, capture_output=True, text=True)
+check("ux agent RAM skip (rc 3): untriaged, filer not called",
+      "skipped: RAM (agent)" in r.stdout and not os.path.exists(fk2 + "/uxfiler-in")
+      and not json.loads(open(f"{st2}/roles/ux/inbox.jsonl").readline())["triaged"])
+rc, out, ran, rows, st = ux([wk()], files=["uxfiler-fail"])
+check("ux filer failure: untriaged", "filer failed" in out and not rows[0]["triaged"])
+rc, out, ran, rows, st = ux([wk()], rc=2)
+check("ux flows failure (rc 2, no findings): untriaged, agent not run",
+      "flows failed" in out and not rows[0]["triaged"]
+      and not os.path.exists(UXFK[0] + "/agent-dir"))
+env, st, fk = setup([new(1)])
+rc, out = run(env)
+check("other roles still use runner + file-role-cards",
+      os.path.exists(fk + "/runner-in") and os.path.exists(fk + "/filer-in")
+      and not os.path.exists(fk + "/flows-ran"))
 
 # bad name
 r = subprocess.run([sys.executable, "-I", s, "../x"], capture_output=True)

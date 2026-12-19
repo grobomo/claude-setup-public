@@ -10,6 +10,10 @@ ConditionPathExists=%h/claude-setup/modules/claude/role-agents/roles/ux.md
 [Service]
 Type=oneshot
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# off switches (#1291): UX_WALKER_ENABLED=0 skips every run;
+# UX_MAX_CARDS=0 walks but files nothing (dry run, journal only)
+Environment=UX_WALKER_ENABLED=1
+Environment=UX_MAX_CARDS=3
 WorkingDirectory=%h/claude-setup/modules/claude/role-agents
 # flock -n: a walk that is still going makes the next tick exit at once
 ExecStart=/usr/bin/flock -n %h/.cache/role-agent-ux-run.lock /usr/bin/python3 -I %h/claude-setup/modules/claude/role-agents/trigger-role-agent.py ux

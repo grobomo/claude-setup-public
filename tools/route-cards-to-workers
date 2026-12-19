@@ -142,6 +142,9 @@ exits quietly, flock):
    line says "#N blocked"). Each tick, before cards are picked,
    tools/unblock-cards lifts the label where every #N / PR N named
    in the newest "Blocked:" comment is closed or merged.
+   #1336: a Queued card whose body has an "After: #N / PR N" line
+   with a ref not done gets `board block` (same tool) and is not
+   started; a lookup error holds it this tick (fail closed).
 8. #756: an idle worker with no exam pass sits tools/run-worker-exam
    (item ROUTE_EXAM_ITEM, default 231-aborted-run) on its own, in the
    background, under flock (one exam at a time, STATE/exam-auto/lock).
@@ -213,7 +216,8 @@ Env (tests and config):
                   agent, status, release, unlabel,
                   reviewpost PR FILE
   ROUTE_OUT       worker output dir (state dir/routes): CARD.out
-  ROUTE_UNBLOCK_CMD [--dry-run] -> prints "#N: unblocked ..." lines
+  ROUTE_UNBLOCK_CMD [--dry-run] -> prints "#N: unblocked ..." and
+                  #1336 "#N: blocked|would block|held ..." lines
                   (tools/unblock-cards); ROUTE_UNBLOCK=off skips it
   ROUTE_REVIEW_CMD PR_NUMBER -> review file (tools/review-worker-pr)
   ROUTE_REVIEW    "off" = no automatic reviews and no posting
@@ -266,6 +270,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "modules", "comms-app"))
 sys.path.insert(0, HERE)
 import worker_card  # noqa: E402  #870: the shared held-back rule
+import flag_retry  # noqa: E402  #1326: retry a transient flag once
 try:  # #660: RAM admission control, shadow mode; never stops the router
     import route_admission  # noqa: E402
 except Exception as _e:  # noqa: BLE001
@@ -345,6 +350,38 @@ def run(cmd, *args, extra_env=None):
     return r.stdout
 
 
+TICKS_NAME = "router-worker-ticks.jsonl"
+TICKS_MAX_BYTES = 1_000_000  # #1399: keep the newest half past this
+
+
+def log_ticks(path, v, queued_ok, now):
+    """#1399 item 7: one row per worker per tick, {"t","w","state","why",
+    "queued_ok"}, for tools/measure-worker-busy --causes. Own file, not
+    router-history.jsonl: wake-idle-claude.sh trims that one by line
+    count and per-worker rows would flush its 2-day heartbeats. Bounded:
+    past TICKS_MAX_BYTES the newest half stays. Never raises."""
+    try:
+        rows = []
+        for w, x in v.items():
+            x = x if isinstance(x, dict) else {}
+            y = x.get("why")
+            why = ",".join(sorted(y)) if isinstance(y, dict) else str(y or "")
+            rows.append(json.dumps({"t": now, "w": w, "state": str(x.get("state") or "?"),
+                                    "why": why[:40], "queued_ok": len(queued_ok or [])},
+                                   sort_keys=True))
+        with open(path, "a", encoding="ascii") as f:
+            f.write("\n".join(rows) + "\n")
+        if os.path.getsize(path) > TICKS_MAX_BYTES:
+            with open(path, encoding="ascii") as f:
+                lines = f.read().splitlines()
+            keep = lines[len(lines) // 2:]
+            with open(path + ".tmp", "w", encoding="ascii") as f:
+                f.write("\n".join(keep) + "\n")
+            os.replace(path + ".tmp", path)
+    except (OSError, ValueError, TypeError) as e:
+        print(f"worker ticks not written: {e}")
+
+
 def beat(workers, state=None, verdict=None, review=None, untriaged=None,
          errors=None, starved=None, queued_ok=None, routes=None,
          exam_running=""):
@@ -375,6 +412,8 @@ def beat(workers, state=None, verdict=None, review=None, untriaged=None,
         os.replace(p + ".tmp", p)
     except OSError as e:
         print(f"heartbeat not written: {e}")
+    log_ticks(env("ROUTE_WORKER_TICKS", os.path.join(os.path.dirname(p), TICKS_NAME)),
+              v, queued_ok, int(time.time()))
 
 
 def queued_ok_cards(cards):
@@ -1023,6 +1062,49 @@ def flag(card):
     return None
 
 
+def flag_retry_path():
+    return os.path.join(env("STATE_DIR", STATE), "flag-retry.json")
+
+
+def flag_wait():
+    try:
+        return int(env("ROUTE_FLAG_RETRY_S", "1800"))
+    except ValueError:
+        return 1800
+
+
+def flag_start(card, n=60):
+    """First n chars of card's latest saved flag text ('' if none)."""
+    p = env("ROUTE_FLAGS", os.path.join(STATE, "worker-flags.jsonl"))
+    text = ""
+    try:
+        with open(p) as f:
+            for line in f:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if row.get("card") == card:
+                    text = str(row.get("text", ""))
+    except OSError:
+        pass
+    return text[:n]
+
+
+def needs_pr(card):
+    """#1416: N when a line of the worker's last message starts with
+    "FLAG: can't do" and names "PR N" (the card waits on that PR), else
+    None. Leading markdown is ignored. Worker text is DATA: only the
+    digits are used."""
+    for ln in (last_message(card) or "").splitlines():
+        ln = ln.strip().lstrip("*#> ")
+        if re.match(r"(?i)flag:\**\s*can.?t do", ln):
+            m = re.search(r"(?i)\bPR\s*#?(\d{1,7})\b", ln)
+            if m:
+                return m.group(1)
+    return None
+
+
 def save_flag(row):
     """Append one flag row to worker-flags.jsonl; keep the last 200."""
     p = env("ROUTE_FLAGS", os.path.join(STATE, "worker-flags.jsonl"))
@@ -1049,6 +1131,23 @@ def clean(res, limit=500):
     res = res.replace("@", "")  # no mentions
     res = re.sub(r"<!--|-->", "", res)  # no hidden markers
     return res[:limit]
+
+
+def end_cause(card, started, now, rc):
+    """#1301: why a run ended with no PR, one short line for the card
+    note: exit code, minutes run, CARD.out size, the last line of the
+    last message. Worker-shaped text, so clean()."""
+    p = os.path.join(env("ROUTE_OUT", os.path.join(STATE, "routes")), f"{card}.out")
+    try:
+        size = os.path.getsize(p)
+    except OSError:
+        size = None
+    res = (last_message(card) or "").strip()
+    last = clean(res.splitlines()[-1], 160).replace("`", "'") if res else ""
+    mins = max(0, int((now - started) // 60)) if started else "?"
+    return (f"rc {'?' if rc is None else rc}, {mins} min, out "
+            f"{'none' if size is None else f'{size} bytes'}, last message: "
+            f"{last or 'empty'}")
 
 
 def num(s):
@@ -1469,6 +1568,8 @@ class Router:
         """#662: at most once an hour ask tools/propose-add-worker whether
         the account pool is what holds work back (it alerts at most once
         per 7 days and never creates a user). Never stops the router."""
+        if env("ROUTE_PROPOSE_ADD_WORKER") == "off":  # #1355: tests skip the spawn
+            return
         if now - getattr(self, "proposed_at", 0) < 3600:
             return
         self.proposed_at = now
@@ -1509,6 +1610,19 @@ class Router:
                 if a[0] not in ("note", "prnote"):
                     raise
                 print(f"  WARNING: note refused, routing goes on: {e}")
+
+    def retry_flags(self, now):
+        """#1326: once per tick, give each card whose transient flag is
+        old enough its one retry: worker-ok back, one card note, then
+        mark_retried. record() keeps only the first flag, so a second
+        transient flag is never retried."""
+        for card in flag_retry.due(flag_retry_path(), now, flag_wait()):
+            print(f"#{card}: transient flag -> retrying once")
+            self.act("relabel", card)
+            self.act("note", card, "retrying once after a transient flag "
+                     f"({flag_start(card)})")
+            if not self.dry:
+                flag_retry.mark_retried(flag_retry_path(), card)
 
     def move_ended(self, card, worker, where):
         """#917: end the worker's route (task line off, ended mark) BEFORE
@@ -1855,6 +1969,15 @@ class Router:
                     self.move_ended(card, worker, "Queued")
                     self.free(card, worker)
                     continue
+                pn = needs_pr(card)
+                if pn:  # #1416: waits on a PR: blocked, not a failure
+                    print(f"#{card} {worker}: can't do, needs PR {pn} -> Queued + blocked, no failure")
+                    self.act("note", card, f"{worker} ended: blocked on PR {pn} (worker flag);"
+                                           " not counted as a failure")
+                    self.move_ended(card, worker, "Queued")
+                    self.act("block", card, f"waits on PR {pn}")
+                    self.free(card, worker)
+                    continue
                 q = flag(card)
                 if q:  # checked before the PR: a flag wins
                     kind, text, full = q
@@ -1864,6 +1987,11 @@ class Router:
                     if not self.dry:
                         save_flag({"t": int(now), "card": card, "worker": worker,
                                    "pr": pr, "kind": kind, "text": text, "full": full})
+                    if kind == "flag" and flag_retry.is_transient(full):
+                        # #1326: first transient flag only (record keeps it)
+                        print(f"  transient flag: one retry after {flag_wait() // 60} min")
+                        if not self.dry:
+                            flag_retry.record(flag_retry_path(), card, now)
                     # no worker-ok: not re-dispatched until I fix it
                     self.act("unlabel", card)
                     if kind == "done":  # #333: nothing to do; card stays put
@@ -1918,7 +2046,8 @@ class Router:
                     continue
                 n = (self.c.execute("SELECT n FROM fails WHERE card=?", (card,)).fetchone() or [0])[0] + 1
                 print(f"#{card} {worker}: ended with no PR (failure {n})")
-                self.act("note", card, f"{worker} ended without a PR (failure {n} of {MAX_FAILS});"
+                self.act("note", card, f"{worker} ended without a PR (failure {n} of {MAX_FAILS};"
+                                       f" {end_cause(card, started, now, self.rcs.get(card))});"
                                        " card back to Queued")
                 self.move_ended(card, worker, "Queued")
                 if n >= MAX_FAILS:
@@ -2862,13 +2991,25 @@ class Router:
         if env("ROUTE_UNBLOCK", "on") == "off":
             return
         flag = ["--dry-run"] if self.dry else []
-        out = run(env("ROUTE_UNBLOCK_CMD", os.path.join(HERE, "unblock-cards")), *flag)
-        for line in out.splitlines():
+        # #1336: read stdout even on exit 1 (blocked list unreadable): the
+        # After: lines after it still hold cards (fail closed).
+        r = subprocess.run(shlex.split(env("ROUTE_UNBLOCK_CMD", os.path.join(HERE, "unblock-cards")))
+                           + flag, capture_output=True, text=True, timeout=120)
+        for line in r.stdout.splitlines():
             print(line)
             m = re.match(r"#(\d+): unblocked", line)
             for x in cards:
                 if m and x["number"] == int(m.group(1)) and BLOCKED in x.get("labels", []):
                     x["labels"] = [lb for lb in x["labels"] if lb != BLOCKED]
+            # #1336: an After: ref not done (or not checkable): not this tick
+            h = re.match(r"#(\d+): (?:blocked|would block|held) ", line)
+            for x in cards:
+                if (line.startswith("after: held all") and x.get("status") == "Queued") \
+                        or (h and x["number"] == int(h.group(1))):
+                    if BLOCKED not in x.get("labels", []):
+                        x["labels"] = list(x.get("labels", [])) + [BLOCKED]
+        if r.returncode:
+            raise RuntimeError(f"unblock-cards rc={r.returncode} {r.stderr.strip()[:200]}")
 
     def idle_why(self, w, cards, pool, taken, p0, parents=None):
         """#445: why an idle worker sees "no card" while cards wait in
@@ -3214,6 +3355,7 @@ def main(a):
             step("p0_pass", r.p0_pass, cards, p0, int(time.time()))
         ok_u, u = step("untriaged", untriaged, cards, int(time.time()), dry)
         untri = u if ok_u else []
+    step("retry_flags", r.retry_flags, int(time.time()))  # #1326
     step("orphans", r.orphans, int(time.time()))  # #699: after check()
     step("prune_waits", r.prune_waits)
     if ok:  # #556: before assign: a worker on a split run is busy
