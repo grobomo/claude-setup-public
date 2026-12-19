@@ -15,7 +15,8 @@ worker-ok and a worker redid shipped work (PRs 499 and 491). This does:
    leaves it as a note on the card.
 1b. main has no commit the PR head lacks (#1281); else refused, and
    (#1287) this runs gh pr update-branch itself: re-run after the new
-   CI. The guard carries a "Manager: OK" review across that update by
+   CI. Only if the sweep's refresh slot is free (#1563); else exit 6, no
+   update. The guard carries a "Manager: OK" review across that update by
    patch-id (#1334); a local approve-pr .ok file never stands in for
    the review on a protected PR (#1432, decision 0068).
    --batch TOKEN (#1463, phase 2b of wiki/plans/batch-merge-train.md):
@@ -65,6 +66,7 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from atomic_write import write_atomic  # noqa: E402
 import merge_lock  # noqa: E402  #1363: shared with the merge sweep
+import refresh_slot  # noqa: E402  #1563: the sweep's one refresh slot
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -201,6 +203,23 @@ def refresh_count(gh, n, head):
         refresh_set(n, 0)
         return 0
     return int(refresh_load().get(str(n)) or 0)
+
+
+def slot_holder(gh, n):
+    """#1563: the PR (str) holding the sweep's refresh slot, or "".
+    Unreadable holder: treated as merged (the slot ages out anyway)."""
+    s = refresh_slot.read()
+    if not s or str(s.get("pr")) == str(n):
+        return ""
+    rc, out = run(gh, "pr", "view", str(s["pr"]), "--json",
+                  "state,headRefOid,statusCheckRollup", *repo_args(), err=False)
+    try:
+        pr = json.loads(out)
+    except ValueError:
+        pr = None
+    if rc or not isinstance(pr, dict) or pr.get("state") != "OPEN":
+        pr = None
+    return refresh_slot.holder(s, n, pr)
 
 
 def refresh_set(n, count):
@@ -425,9 +444,18 @@ def check_and_merge(sweep, gh, n, pr, tok=None, sec=""):
                   " updates, but no shared file: merging (#1528)")
             behind = 0
     if behind != 0:
+        held = slot_holder(gh, n)
+        if held:  # #1563: one refresh at a time, like the sweep (#1357)
+            print(f"not merged: behind main, waits for the refresh slot"
+                  f" (held by PR {held}); re-run later", file=sys.stderr)
+            return 6
         urc, _ = run(gh, "pr", "update-branch", n, *repo_args())
         if urc == 0:
             refresh_set(n, count + 1)
+            try:
+                refresh_slot.take(n, pr["headRefOid"], count + 1)
+            except OSError as e:
+                print(f"cannot save the refresh slot: {e}", file=sys.stderr)
         print(f"not merged: main moved ({behind} commits) since the PR's CI"
               " ran; " + (f"branch updated, re-run after CI (OK carries over)"
                           if urc == 0 else f"gh pr update-branch {n} failed"
