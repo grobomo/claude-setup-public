@@ -35,6 +35,16 @@ Phase 3 (responses, after 24-48 h of alert-only data; user's question on #946):
 8. Burners inside a live run are not orphans, so `tools/reap-worker-orphans` does not touch them. The fix for those is route-stop per-run cgroups (#1400). Reaping stays orphans-only.
 9. Merge backlog response: depends on #1396 (alarm starts the batch train); not re-scoped here.
 
+## Phases
+
+Each item is one worker card (the Cards section below has the detail); a built one ends "(built: #N)".
+
+1. Phase 1: router state rows and `tools/measure-worker-busy` (built: #1399).
+2. Phase 1: hourly busy row in the todo app status and the session facts.
+3. Phase 2: HOST-BUSY, LOW-BUSY, no double alarms (items 3-5).
+4. Phase 2: VPS2 analysis card (item 6).
+5. Phase 3: responses, after 24-48 h of alert-only data (items 7-9).
+
 ## Not in scope
 
 - New workers or hosts (more-workers.md, auto-scale-workers.md).

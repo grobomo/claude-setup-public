@@ -21,6 +21,9 @@ else no "prompt lacks the can't-do flag"; fi
 if grep -qF 'tools/grade-worker-pr --fix-stat BODYFILE' "$P"
 then ok "prompt runs --fix-stat before preflight (#926)"
 else no "prompt lacks --fix-stat"; fi
+if grep -qF 'git push` with Bash run_in_background: true' "$P"
+then ok "prompt: push in background (#1504)"
+else no "prompt lacks background push"; fi
 # #1217: a this-host card says "manager host" (a role, never a hostname)
 out=$(python3 -I - <<'PYEOF'
 import importlib.machinery as m, importlib.util as u, sys
