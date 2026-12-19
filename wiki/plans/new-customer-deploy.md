@@ -87,6 +87,16 @@ Phase 2.3 tests (fake console page in a container): stop button ends the session
 5. Phase 1.4 (worker card).
 6. Phase 2.4 (manager + user).
 
+## Phases
+
+One item per worker card; the user and manager steps are prose, so the planner files none of them. See "Order and cards" above.
+
+1. Phases 1.1 and 1.2: quickstart guide and terms page (built: #1203).
+2. Phase 2.3: audit-logged browser runner, tests in a container with a fake console page.
+3. Phase 1.4: second pass in a container matrix (AlmaLinux 10, Debian 12) following only the guide text (built: #1206).
+
+Manager or user, no worker card: 2.1 and 2.2 decision record, 1.3 (VPS A run), 2.4 (VPS B run).
+
 ## Research
 - Playwright trace viewer: per-action snapshots and screenshots, saved as trace.zip; it is a debugging tool, not a tamper-evident audit log, so we add hashing and retention ourselves ([trace viewer](https://playwright.dev/docs/trace-viewer)).
 - Web search found no open-source project for audited automated browser sessions; commercial PAM products (e.g. [JumpCloud website session recording](https://jumpcloud.com/support/record-website-sessions-with-jumpcloud-go)) do this for humans, not automation.
