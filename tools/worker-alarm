@@ -7,9 +7,9 @@ what already exists and prints one actionable line per problem:
 
   ROUTER DEAD  router heartbeat missing or older than DEAD_MIN
   ROUTER ERRORS  heartbeat lists failed steps for 3 ticks (#365)
-  ALL IDLE     no worker running, worker-ok cards Queued (any
+  ALL IDLE     no worker running, startable cards Queued (any
                reason, also usage limits; #614)
-  NO CARDS     worker free, no worker-ok card in Queued
+  NO CARDS     worker free, no startable card in Queued
   START FAILS  worker free, every card failed to start
   EXAM FAILED  router verdict exam-failed: blocked, needs me (#927)
   NOT LOGGED IN  verdict login-missing: blocked, needs me (#927)
@@ -559,7 +559,7 @@ def busy_rows(now, qok):
     if not isinstance(c.get("rows"), list) or not isinstance(c.get("unread"), dict):
         c = {"time": 0, "rows": [], "unread": {}, "since": 0}
     hours = max(1, int(env("ALARM_LOWBUSY_H", "3")))
-    # worker-ok cards queued since: reset the moment the queue is empty
+    # startable cards queued since: reset the moment the queue is empty
     if not qok:
         c["since"] = 0
     elif not c.get("since"):
@@ -660,7 +660,7 @@ def active(now, seen=None, mode="check"):
                               "see the wake log for the traceback")
     vs = hb.get("workers") if isinstance(hb.get("workers"), dict) else {}
     rs, fx = rows()
-    # #614: every worker without a run while worker-ok cards wait is a
+    # #614: every worker without a run while startable cards wait is a
     # problem whatever the reason, usage limits included (#612: "Alarm:
     # OK" for 3 idle workers and 27 Queued cards). busy/p0-standby = on
     # purpose or working; no-cards has its own alarm.
@@ -671,7 +671,7 @@ def active(now, seen=None, mode="check"):
             w not in running and (vs.get(w) or {}).get("state")
             not in ("busy", "p0-standby", "no-cards", *BLOCKED) for w in workers):
         a["router:allidle"] = (mins("ALARM_ALLIDLE_MIN", 10),
-                               f"ALL IDLE: {len(qok)} worker-ok cards Queued, "
+                               f"ALL IDLE: {len(qok)} startable cards Queued, "
                                "no worker running; check the router verdicts")
     if any(isinstance(v, dict) and v.get("state") == "limits" for v in vs.values()):
         return a  # limits high: no starts on purpose (ALL IDLE still shown)
@@ -707,9 +707,9 @@ def active(now, seen=None, mode="check"):
         # one merged line, not two alarms for the same stall
         a["router:allidle"] = (ai[0], ai[1] + "; " + "; ".join(a.pop(k)[1] for k in hb_keys))
     if nocards:
-        # #1064: one fleet condition (every worker-ok card is held), one alarm
+        # #1064: one fleet condition (every startable card is held), one alarm
         a["router:nocards"] = (mins("ALARM_NOCARDS_MIN", 5),
-                               "router NO CARDS: no worker-ok card in Queued; "
+                               "router NO CARDS: no startable card in Queued; "
                                "free: " + ", ".join(nocards))
     low_busy(now, qok, workers, a, mode)
     a.update(old_prs(now))
