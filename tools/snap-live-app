@@ -92,7 +92,7 @@ CHECKS = {
           const w = y.dataset.w, n = y.nextElementSibling, t = y.textContent.trim();
           if (!n || n.tagName !== 'LI' || n.dataset.w !== w)
             p.push(w + ': why-line has no card under it');
-          if (!t.startsWith(w + ': ') || !/^[^:]+: (PR (\\d+ )?waiting for (review|the manager.s OK)|waiting to start|idle since \\d\\d:\\d\\d( \\([^)]+\\))?)$/.test(t))
+          if (!t.startsWith(w + ': ') || !/^[^:]+: (PR (\\d+ )?waits for (review|the manager.s OK) \\((free for other cards|idle since \\d\\d:\\d\\d)\\)|waiting to start|idle since \\d\\d:\\d\\d( \\([^)]+\\))?)$/.test(t))
             p.push(w + ': why-line is not review / waiting to start / idle: ' + t.slice(0, 60));
           if (getComputedStyle(y).backgroundColor === clear)
             p.push(w + ': why-line has no worker color');
