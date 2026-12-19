@@ -52,7 +52,8 @@ remove its switch; the manager's session is started once (as above),
 a worker is picked up by the next router run. STOP-ALL is untouched.
 
 Env (tests): STATE_DIR, ROUTE_CMD, TMUX_SOCKET, WORK_SESSION,
-SYSTEMCTL, CLAUDE_LOCK, SHIP_WAIT, RESUME_WAIT, PROC (/proc), STEP_SLEEP,
+SYSTEMCTL, CLAUDE_LOCK, SHIP_WAIT, RESUME_WAIT, LEADER_WAIT (10 s), LOCK_WAIT
+(15 s), PROC (/proc), STEP_SLEEP,
 MANAGER_NAME; the router's ROUTE_REMOTE, ROUTE_ROSTER, ROUTE_SSH,
 ROUTE_CTL_USER, ROUTE_SSH_TIMEOUT.
 """
@@ -280,7 +281,7 @@ def stop(by):
         elif rc != 0:
             status("failed", f"router stop exit {rc}: {out[-200:]}", by)
             return 1
-        if not wait_for(lambda: not leaders(), 10, step):
+        if not wait_for(lambda: not leaders(), float(env("LEADER_WAIT", "10")), step):
             status("failed", f"worker leader(s) left: {leaders()}", by)
             return 1
     if worker:  # a ship is not a worker's run: nothing to wait for
@@ -299,7 +300,7 @@ def stop(by):
     status("stopping", "workers stopped; stopping Claude's session", by)
     tmux("kill-session", "-t", env("WORK_SESSION", "work"))
     systemctl("stop", "claude-work-tmux-*.scope")
-    if not wait_for(lock_free, 15, step):
+    if not wait_for(lock_free, float(env("LOCK_WAIT", "15")), step):
         status("failed", "Claude lock still held after stop", by)
         return 1
     if down or refused:  # #470
