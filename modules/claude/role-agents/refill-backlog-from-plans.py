@@ -12,7 +12,7 @@ count (open = not filed: wiki/plans/backlog.md plus PLANNER_BACKLOG,
 minus the "backlog:<id>" keys tools/file-standing-card recorded).
 
 Reads plans in wiki/plans/ whose first "Status:" word is planned,
-building, reviewed or accepted, or "draft" when the Status paragraph
+building, reviewed or accepted, or "draft"/"proposed" when the Status paragraph
 says a fresh subagent reviewed it (#1443); a Status saying "start only
 if" is skipped (the plan waits on a condition). Plans that have a "## Phases" heading with a
 numbered list ("1." "1b." "2." ...). A phase counts as built when its
@@ -111,8 +111,8 @@ def status_built(status, label):
 # First Status words (#1443). OPEN feed the backlog; the rest are known
 # so tools/check-plan-phases can refuse a word nobody reads. "phase",
 # "step", "part", "card" start progress notes ("phase 2 built (#N)").
-OPEN = {"planned", "building", "reviewed", "accepted", "proposed"}
-KNOWN = OPEN | {"draft", "parked", "decided", "done", "superseded",
+OPEN = {"planned", "building", "reviewed", "accepted"}
+KNOWN = OPEN | {"draft", "proposed", "parked", "decided", "done", "superseded",
                 "dropped", "built", "waiting",
                 "phase", "step", "part", "card"}
 STATUS = re.compile(r"(?ms)^Status:\s*(.*?)(?=\n\s*\n|\n#|\Z)")
@@ -128,7 +128,7 @@ def is_open(status):
     w = status_word(status)
     reviewed = re.search(r"(?i)fresh[- ]subagent", status) and \
         re.search(r"(?i)\breview", status)
-    if w not in OPEN and not (w == "draft" and reviewed):
+    if w not in OPEN and not (w in ("draft", "proposed") and reviewed):
         return False, ""
     if re.search(r"(?i)\bstart only if\b", status):
         return False, "Status says 'start only if'"

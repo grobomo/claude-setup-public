@@ -32,7 +32,7 @@ c --strict "$T" >/dev/null && ok "heading suffix and case ok" || no "heading suf
 printf 'Status: reviewed x\n\n## Cards\n\n1. a\n' > "$P/rev.md"
 out=$(c --strict "$T"); rc=$?
 [ $rc -eq 1 ] && echo "$out" | grep -q 'FAIL wiki/plans/rev.md' && ok "reviewed w/o Phases fails (strict)" || no "reviewed w/o Phases fails (strict)"
-printf 'Status: proposed x\n\n## Cards\n\n1. a\n' > "$P/prop.md"
+printf 'Status: proposed x, fresh-subagent review done\n\n## Cards\n\n1. a\n' > "$P/prop.md"
 out=$(c --strict "$T"); rc=$?
 [ $rc -eq 1 ] && echo "$out" | grep -q 'FAIL wiki/plans/prop.md' && ok "proposed w/o Phases fails (strict)" || no "proposed w/o Phases fails (strict)"
 out=$(c "$T"); rc=$?
