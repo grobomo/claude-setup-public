@@ -143,7 +143,11 @@ class WriteQaNotes(unittest.TestCase):
             json.dump(self.journal, f)
         with open(self.p("units.json"), "w") as f:
             json.dump(self.units, f)
+        with open(self.p("board.json"), "w") as f:  # fake `board cards-json`
+            json.dump([{"number": int(k), "status": v}
+                       for k, v in self.fix.get("board", {}).items()], f)
         e = {"PATH": os.environ["PATH"], "HOME": self.t,
+             "WQN_CARDS_CMD": "cat " + self.p("board.json"),
              "GH": self.p("gh"), "SECRETARY": self.p("secretary"),
              "WQN_SECRETARY": self.p("secretary"), "WQN_SYSTEMCTL": self.p("systemctl"),
              "WQN_MODULES": self.p("modules"),
@@ -272,6 +276,39 @@ class WriteQaNotes(unittest.TestCase):
         self.assertIn("#70: open bug #90", self.alerts())
         self.assertNotIn("#91", self.alerts())
         self.assertNotIn("#92", self.alerts())
+
+    def bug(self, n=90):
+        return {"number": n, "title": "broke after #70", "body": "", "state": "OPEN",
+                "labels": [{"name": "bug"}], "createdAt": ts(self.now - 3600)}
+
+    def test_bug_in_verify_is_fixed_not_a_finding(self):  # #1341
+        self.fix["issues"] = [self.bug()]
+        self.fix["board"] = {"90": "Verify"}
+        self.run_tool()
+        self.assertEqual(self.alerts(), "")
+        self.assertIn("- Bugs naming this card: #90 fixed (in Verify).", read(self.p("said.70")))
+        self.assertEqual(len(read(self.p("said.70")).splitlines()), 9)
+
+    def test_bug_in_now_still_alerts(self):  # #1341
+        self.fix["issues"] = [self.bug()]
+        self.fix["board"] = {"90": "Now"}
+        self.run_tool()
+        self.assertIn("#70: open bug #90", self.alerts())
+        self.assertFalse(os.path.exists(self.p("said.70")))
+
+    def test_bug_unreadable_board_still_alerts(self):  # #1341: fail closed
+        self.fix["issues"] = [self.bug()]
+        self.run_tool(WQN_CARDS_CMD="false")
+        self.assertIn("#70: open bug #90", self.alerts())
+
+    def test_followup_in_done_is_not_a_finding(self):  # #1341
+        self.fix["issues"] = [{"number": 95, "title": "more", "body": "(from #70)",
+                               "state": "OPEN", "labels": [],
+                               "createdAt": ts(self.now - 3600)}]
+        self.fix["board"] = {"95": "Done"}
+        self.run_tool()
+        self.assertEqual(self.alerts(), "")
+        self.assertIn("#95 fixed (in Done)", read(self.p("said.70")))
 
     def test_qa_note_failure_no_mark(self):
         r = self.run_tool(FAKE_SAY_FAIL="1")
