@@ -34,9 +34,11 @@ does) and whose parent then exits is reparented to the worker's systemd
 After the group kill, route-stop also stops (1) every pid in the
 leader's cgroup when that is a route-*.scope (route-start runs each
 route in `systemd-run --user --scope`, and the pid stays the leader's),
-and (2) the fallback for runs without a scope: WORKER's processes whose
-parent is a systemd and that started after the leader did (allow-list
-as for --reap; descendants of another live route stay). If it stopped
+or else (2) the fallback for runs without a scope: WORKER's processes
+whose parent is a systemd and that started after the leader did
+(allow-list as for --reap; descendants of another live route and pids
+in any route-*.scope stay). With a scope the fallback never runs: it
+would also catch a later route's orphans (#1448). If it stopped
 any, it prints a second line "extra N" (nothing when 0).
 
 Env: AS_WORKER, ROUTE_PROC (/proc), ROUTE_STOP_WAIT (10), ROUTE_REAP_UID,
@@ -187,14 +189,23 @@ def reap(worker, card):
     return 0
 
 
-def scope_pids(pid):
-    """pids in pid's cgroup if that is a route-*.scope, else []."""
+def route_scope(pid):
+    """pid's cgroup path if that is a route-*.scope, else ""."""
     try:
         with open(os.path.join(PROC, str(pid), "cgroup")) as f:
             line = f.read().strip().split("\n")[0]
         path = line.split(":", 2)[2]
-        if not re.search(r"/route-[^/]*\.scope$", path):
-            return []
+    except (OSError, IndexError):
+        return ""
+    return path if re.search(r"/route-[^/]*\.scope$", path) else ""
+
+
+def scope_pids(pid):
+    """pids in pid's cgroup if that is a route-*.scope, else []."""
+    path = route_scope(pid)
+    if not path:
+        return []
+    try:
         root = os.environ.get("ROUTE_CGROOT") or "/sys/fs/cgroup"
         with open(root + path + "/cgroup.procs") as f:
             return [int(x) for x in f.read().split()]
@@ -211,8 +222,9 @@ def systemd_orphans(worker, start):
         return []
     snap = snapshot()
     keep = set(victims(worker))
+    # a pid in a route-*.scope belongs to that route, not to this one (#1448)
     return [p for p, v in snap.items() if p in keep and v[3] == uid and v[4] > start
-            and snap.get(v[2], ("",))[0] == "systemd"]
+            and snap.get(v[2], ("",))[0] == "systemd" and not route_scope(p)]
 
 
 def alive(pid):
@@ -232,7 +244,10 @@ def snapshot_one(pid):
 def stop_extras(worker, card, leader, start, scope):
     """Stop what is left outside the leader's group; return the count."""
     me = {os.getpid(), leader}
-    found = {p for p in scope + systemd_orphans(worker, start) if p not in me and alive(p)}
+    # with a scope its members are the whole route; the systemd-orphan
+    # fallback would also catch a later route's orphans (#1448)
+    cands = scope if scope else systemd_orphans(worker, start)
+    found = {p for p in cands if p not in me and alive(p)}
     left = sorted(found)
     for sig in (signal.SIGTERM, signal.SIGKILL):
         if not left:
