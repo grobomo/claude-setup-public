@@ -341,11 +341,22 @@ PLANNER_CMD = "/usr/bin/python3 -I " + shlex.quote(os.path.normpath(os.path.join
     HERE, "..", "modules", "claude", "role-agents", "refill-backlog-from-plans.py")))
 
 
+CALL_TIMES = {}  # #1350: "tool arg" -> [calls, seconds] this tick
+
+
 def run(cmd, *args, extra_env=None):
     """Run a configured command; stdout text. Raises on failure."""
-    r = subprocess.run(shlex.split(cmd) + [str(a) for a in args],
-                       capture_output=True, text=True, timeout=120,
-                       env={**os.environ, **(extra_env or {})})
+    t0 = time.monotonic()
+    try:
+        r = subprocess.run(shlex.split(cmd) + [str(a) for a in args],
+                           capture_output=True, text=True, timeout=120,
+                           env={**os.environ, **(extra_env or {})})
+    finally:
+        parts = shlex.split(cmd)[:1] + [str(a) for a in args[:1]]
+        k = " ".join([os.path.basename(parts[0])] + parts[1:])[:40]
+        c = CALL_TIMES.setdefault(k, [0, 0.0])
+        c[0] += 1
+        c[1] += time.monotonic() - t0
     if r.returncode:
         raise RuntimeError(f"{cmd} {' '.join(map(str, args))}: rc={r.returncode} {r.stderr.strip()[:200]}")
     return r.stdout
@@ -3377,6 +3388,22 @@ class Router:
         return True
 
 
+def print_timing(timings, total):
+    """#1350: one log line per slow step and per slow command, so a long
+    tick shows where the time went. Quiet when the tick was fast."""
+    limit = float(env("ROUTE_TIMING_MIN_S", "5"))
+    if total < limit:
+        return
+    print(f"timing: tick {total:.1f}s")
+    for sec, name in sorted(timings, reverse=True)[:5]:
+        if sec >= 1:
+            print(f"timing: step {name} {sec:.1f}s")
+    top = sorted(CALL_TIMES.items(), key=lambda kv: -kv[1][1])[:5]
+    for k, (n, sec) in top:
+        if sec >= 1:
+            print(f"timing: cmd {k} x{n} {sec:.1f}s")
+
+
 def main(a):
     dry = a == ["--dry-run"]
     one = a[1] if len(a) == 2 and a[0] == "--stop-one" and re.fullmatch(r"[a-z0-9_-]{1,20}", a[1]) else None
@@ -3407,16 +3434,21 @@ def main(a):
     if stop_all:
         return 0 if r.stop_all(one) else 1
     errors = []
+    timings = []  # #1350: (seconds, step name)
+    t_start = time.monotonic()
 
     def step(name, fn, *args):
         """#365: one failing step must not stop the tick. Log the
         traceback, remember the step name, return (ok, value)."""
+        t0 = time.monotonic()
         try:
             return True, fn(*args)
         except Exception as e:  # noqa: BLE001 - any input shape
             traceback.print_exc()
             errors.append(f"{name}: {type(e).__name__}: {e}"[:200])
             return False, None
+        finally:
+            timings.append((time.monotonic() - t0, name))
 
     ok, cards = step("cards", lambda: json.loads(
         run(env("ROUTE_CARDS_CMD", os.path.join(HERE, "board") + " cards-json"))))
@@ -3486,6 +3518,7 @@ def main(a):
         elif not star:
             step("refill_alarm", refill_alarm, star, False, "", int(time.time()), dry)
     rc = 1 if errors else 0
+    print_timing(timings, time.monotonic() - t_start)
     qok = queued_ok_cards(cards) if ok else []
     for e in errors:
         print(f"step failed: {e}")
