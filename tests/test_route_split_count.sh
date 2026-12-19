@@ -73,4 +73,25 @@ r; rm -rf "$T/proc"/*; : >"$T/sec.log"; echo '{}' >"$STATE_DIR/p0-standby-seen.j
 printf '{"result":"```json\\n{\\"cards\\": []}\\n```"}' >"$T/out/split-9.out"
 OUT=$(python3 -I "$S" 2>&1)
 chk "E3 empty split, no worker in p0-standby -> no item" '[[ $OUT == *"empty result, no worker"* ]] && ! grep -q "split found nothing" "$T/sec.log"'
+# #1525: SPLIT_MAX counts runs in a rolling window, not for ever
+seed() {  # AGE_S: 3 ended split runs of key "9 1000", AGE_S ago
+  python3 -I - "$ROUTE_DB" "$1" <<'PY'
+import sqlite3, sys, time
+c = sqlite3.connect(sys.argv[1]); t = time.time() - int(sys.argv[2])
+c.execute("DELETE FROM splits")
+for _ in range(3):
+    c.execute("INSERT INTO splits(key, card, worker, started, pid, st, k, state)"
+              " VALUES('9 1000', 9, 'claude2', ?, 0, 0, 1, 'done')", (t,))
+c.commit()
+PY
+}
+w() { rm -rf "$T/proc"/*; : >"$T/log"; printf '{"card":9,"when":1000}' >"$STATE_DIR/P0"
+  OUT=$(python3 -I "$S" 2>&1); LOG=$(cat "$T/log"); }
+mk 27 Verify ""; sed -i 's/\]$/,{"number":300,"status":"Queued","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok","p0-of-9","blocked"]}]/' "$T/cards.json"
+rm -f "$T/routes.db" "$STATE_DIR/split-cap-item.json"; w
+seed 600; : >"$T/sec.log"; w; w
+chk "W1 3 runs inside the window -> no split run" '[[ $LOG != *"--split"* ]]'
+chk "W2 ... and one p0 item over 2 ticks" '[ "$(grep -c "^add-local p0 P0 #9: split cap reached" "$T/sec.log")" = 1 ]'
+seed 8000; w
+chk "W3 same 3 runs older than the window -> split starts" '[[ $LOG == *"--split 9"* ]]'
 echo "passed $P failed $F"; [ "$F" = 0 ]
