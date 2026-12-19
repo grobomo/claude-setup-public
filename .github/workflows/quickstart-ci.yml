@@ -13,6 +13,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# #1349: drop runs for superseded pushes
+concurrency:
+  group: quickstart-ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   quickstart:
     runs-on: ubuntu-latest
