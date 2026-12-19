@@ -57,6 +57,7 @@ check "3 caller holds the lock: state written" 'grep -q "user asked for X" "$STA
 check "4 ended the calling Claude" '! kill -0 $C 2>/dev/null'
 check "5 fresh start was scheduled and ran" '[ -e "$T/started" ]'
 check "6 logged" 'grep -q "ending Claude pid $C" "$STATE_DIR/claude-work.log"'
+check "6b #1411 handoff marker written for the start script" '[ -e "$STATE_DIR/RESTART-HANDOFF" ]'
 
 # 10: #315. A Claude Bash shell has no XDG_RUNTIME_DIR; the scheduling
 # step (systemd-run --user, stubbed) must see it set.

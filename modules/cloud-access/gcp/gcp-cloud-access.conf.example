@@ -1,0 +1,8 @@
+# Copy to ~/.config/claude-setup/gcp-cloud-access.conf (never commit the real one).
+GCP_PROJECT_ID=my-project-id
+GCP_PROJECT_NUMBER=123456789012
+POOL_ID=claude-pool
+PROVIDER_ID=claude-x509
+SERVICE_ACCOUNT_ID=claude-readonly
+CERT_SUBJECT_CN=claude-server
+TRUST_ANCHOR_PEM=/PATH/TO/ca.crt

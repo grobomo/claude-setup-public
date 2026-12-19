@@ -25,7 +25,8 @@ Env hooks: PODMAN, SNAP_IMAGE, PW_VENV, SNAP_MEM (500m), SNAP_TIMEOUT (300 s),
 SNAP_MIN_MB (800), SNAP_MEMINFO (/proc/meminfo),
 SNAP_LOAD_SECS (20: how long to wait for the first board row, #919).
 
-Env: SNAP_URL (default http://BIND:PORT/ from comms-app.env, else the
+Env: SNAP_URL, else PROD_URL (the prod app, #1435), else
+(default http://BIND:PORT/ from comms-app.env, else the
 BIND/PORT defaults of serve-comms-app.py),
 STATE_DIR (default ~/.local/share/claude-setup/ux-snaps), BOARD_CMD
 (default: tools/board next to this file), SNAP_COOKIE_FILE (one line
@@ -313,6 +314,12 @@ def default_url():
     return "http://%s:%s/" % (host, port)
 
 
+def pick_url():
+    """SNAP_URL, else PROD_URL (#1435), else the local default."""
+    return (os.environ.get("SNAP_URL") or os.environ.get("PROD_URL")
+            or default_url())
+
+
 def load_secs():
     """How long to wait for the board (SNAP_LOAD_SECS, default 20)."""
     try:
@@ -497,7 +504,7 @@ def main(argv):
         return 0
     force = "--force" in argv
     url = argv[argv.index("--url") + 1] if "--url" in argv else (
-        os.environ.get("SNAP_URL") or default_url())
+        pick_url())
     d = state_dir()
     os.makedirs(d, mode=0o700, exist_ok=True)
     stamp = os.path.join(d, "last-run")
