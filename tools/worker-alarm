@@ -32,7 +32,10 @@ what already exists and prints one actionable line per problem:
                fleet-wide one (p0-standby, no-cards, limits,
                stop-all; the label part before "/") give ONE
                line "LOW-BUSY fleet: w1,w2 CAUSE Nm" (key
-               lowbusy:fleet:CAUSE). Other causes keep own lines
+               lowbusy:fleet:CAUSE). Other causes keep own lines.
+               #1573: a worker busy at every router tick of the
+               last ALARM_LOWBUSY_RECOVER_MIN (15) min drops out
+               of the line (0 = off); still logged and scored
   LOW-SUPPLY   startable cards (queued_ok of the router tick rows)
                < free workers + 2 at every tick for 10 min
                (ALARM_SUPPLY_MIN); names the top 3 cause codes (#1489)
@@ -684,6 +687,23 @@ def top_causes(x):
     return ", ".join(f"{n} {round(m)}m" for n, m in out[:2])
 
 
+def recovered(now, workers):
+    """#1573: workers busy at every router tick of the last
+    ALARM_LOWBUSY_RECOVER_MIN (15) min: LOW-BUSY is a 3 h lagging measure,
+    so these drop out of the alarm line. Needs ticks covering the window
+    (first within 3 min of its start, newest under 5 min old). 0 = off."""
+    win = int(env("ALARM_LOWBUSY_RECOVER_MIN", "15")) * 60
+    if win <= 0:
+        return set()
+    by = {}
+    for r in tick_log(now, win / 3600 + 0.1):
+        if r["w"] in workers and int(r["t"]) >= now - win:
+            by.setdefault(r["w"], []).append(r)
+    return {w for w, rs in by.items()
+            if int(rs[0]["t"]) <= now - win + 180 and now - int(rs[-1]["t"]) <= 300
+            and all(str(r.get("state")) == "busy" for r in rs)}
+
+
 def low_busy(now, qok, workers, a, mode):
     """#1404: LOW-BUSY lines; UNREADABLE lines for `show` only. #1489:
     LOW-BUSY is in `check` too (a worker under 80% busy is lost time the
@@ -704,28 +724,33 @@ def low_busy(now, qok, workers, a, mode):
         cl = cause_list(x)
         base = cl[0][0].split("/")[0] if cl else ""
         low.append((w, x, base if base in FLEET_CAUSES else None, cl[0][1] if cl else 0))
-    groups = {}
-    for w, _, f, m in low:
-        if f:
-            groups.setdefault(f, []).append((w, m))
-    lines = []  # (key, log key, text)
-    for f, ws in sorted(groups.items()):
-        if len(ws) >= 2:  # #1521: one fleet-wide cause, one fix, one line
-            names = ",".join(sorted(w for w, _ in ws))
-            lines.append((f"lowbusy:fleet:{f}", f"fleet:{f}",
-                          f"LOW-BUSY fleet: {names} {f} {round(sum(m for _, m in ws))}m" + FLEET_FIX.get(f, "")))
-    for w, x, f, _ in low:
-        if f and len(groups[f]) >= 2:
-            continue
-        why = top_causes(x)
-        lines.append((f"{w}:lowbusy", w,
-                      f"LOW-BUSY {w} {round(x['busy'])}% {hrs}h" + (f" ({why})" if why else "")))
-    for key, lk, txt in lines:
+
+    def build(low):
+        groups = {}
+        for w, _, f, m in low:
+            if f:
+                groups.setdefault(f, []).append((w, m))
+        lines = []  # (key, log key, text)
+        for f, ws in sorted(groups.items()):
+            if len(ws) >= 2:  # #1521: one fleet-wide cause, one fix, one line
+                names = ",".join(sorted(w for w, _ in ws))
+                lines.append((f"lowbusy:fleet:{f}", f"fleet:{f}",
+                              f"LOW-BUSY fleet: {names} {f} {round(sum(m for _, m in ws))}m" + FLEET_FIX.get(f, "")))
+        for w, x, f, _ in low:
+            if f and len(groups[f]) >= 2:
+                continue
+            why = top_causes(x)
+            lines.append((f"{w}:lowbusy", w,
+                          f"LOW-BUSY {w} {round(x['busy'])}% {hrs}h" + (f" ({why})" if why else "")))
+        return lines
+    rec = recovered(now, workers) if low else set()
+    for key, _, txt in build([e for e in low if e[0] not in rec]):
         if "router:allidle" in a:  # one line per problem
             t, line = a["router:allidle"]
             a["router:allidle"] = (t, line + "; " + txt)
         else:
             a[key] = (0, txt)
+    for _, lk, txt in build(low):  # #1573: the log keeps the lost time
         if now - int(logged.get(lk, 0)) >= int(env("ALARM_LOWBUSY_LOG_H", "6")) * 3600:
             logged[lk] = now
             log(txt)
