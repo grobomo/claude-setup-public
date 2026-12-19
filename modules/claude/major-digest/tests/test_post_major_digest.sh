@@ -125,6 +125,22 @@ echo '{"last":1797292800}' > "$S/major-digest.json"
 printf '#!/bin/sh\nexit 1\n' > "$T/secretary"
 env $E "$P" 2>/dev/null; rc=$?; : "$rc"
 check "6 failed post: exit 1, last unchanged" '[ $rc -eq 1 ] && grep -q 1797292800 "$S/major-digest.json"'
+# #1348: Digest issue is parked once; a missing board does not stop the post
+cat > "$T/board2" <<'X'
+#!/bin/sh
+[ "$1" = move ] && echo "$2 $3" >> "$MOVES"
+exit 0
+X
+chmod +x "$T/board2"
+printf '#!/bin/sh\nexit 0\n' > "$T/secretary"
+echo '{"last":1797292800}' > "$S/major-digest.json"
+rm -f "$S/major-digest-parked"; : > "$T/moves"
+E3="$E BOARD_CMD=$T/board2 MOVES=$T/moves"
+env $E3 "$P" 2>/dev/null; env $E3 "$P" 2>/dev/null
+check "9 park: one move to Parked, not repeated" '[ "$(cat $T/moves)" = "42 Parked" ] && [ "$(cat $S/major-digest-parked)" = 42 ]'
+rm -f "$S/major-digest-parked"
+env $E BOARD_CMD=$T/nope "$P" 2>/dev/null; rc=$?
+check "9b missing board: post works, retry later" '[ $rc -eq 0 ] && [ ! -e "$S/major-digest-parked" ]'
 # rule table
 check "7 routine kinds are not major" 'python3 -I -c "import sys; sys.path.insert(0,\"$R/tools\"); import major_digest_rules as r; sys.exit(0 if not r.is_major(\"worker_pr\") and not r.is_major(\"zzz\") and r.is_major(\"decision\") else 1)"'
 # timer text
