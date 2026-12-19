@@ -1135,7 +1135,15 @@ class TrainCtx:
         head = (self.open_prs.get(str(n)) or {}).get("headRefOid") or ""
         self.sw.seen.setdefault("trainred", {})[str(n)] = head  # not re-batched
         call(self.sw.sec, "say", "--no-ask", "--as", "L4 router",
-             f"{self.repo}#{n}", "Merge train: " + text)
+             f"{self.repo}#{n}",
+             "Merge train: " + text + "\n<!-- manager: changes -->")
+        # a send-back voids any manager approval (#879)
+        for f in glob.glob(os.path.join(
+                glob.escape(review_dir()), f"pr-{n}-*.ok")):
+            try:
+                os.remove(f)
+            except OSError:
+                pass
 
 
 def main(a):

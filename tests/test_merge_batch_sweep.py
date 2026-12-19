@@ -132,4 +132,26 @@ drive(c, [1, 2, 3])
 r.append(check("real lock: child merge gets the lock",
                c.merged_list == [1, 2, 3] and not c.locked_in_merge))
 
+# #1496 review: TrainCtx.send_back ends with the marker route-prs keys
+# on and removes the PR's review .ok files.
+from importlib.machinery import SourceFileLoader  # noqa: E402
+rd = tempfile.mkdtemp()
+os.environ["REVIEW_DIR"] = rd
+atexit.register(shutil.rmtree, rd, True)
+rmg = SourceFileLoader("rmg", os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "tools",
+    "route-merge-green-prs")).load_module()
+for n in ("7-aaaaaaaaaaaa", "7-bbbbbbbbbbbb", "70-cccccccccccc"):
+    open(os.path.join(rd, f"pr-{n}.ok"), "w").close()
+said = []
+sw = type("SW", (), {"dry": False, "repo": "o/r", "gh": "gh", "sec": "sec",
+                     "seen": {}, "hand_merge": "h", "open_prs": {"7": {}}})()
+rmg.call = lambda *a: said.append(a) or (0, "")
+rmg.TrainCtx(sw).send_back(7, "red")
+body = said[0][-1]
+r.append(check("send_back: marker is the last line",
+               body.splitlines()[-1] == "<!-- manager: changes -->"))
+r.append(check("send_back: pr-7 .ok removed, pr-70 kept",
+               os.listdir(rd) == ["pr-70-cccccccccccc.ok"]))
+
 sys.exit(0 if all(r) else 1)
