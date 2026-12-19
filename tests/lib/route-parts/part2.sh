@@ -257,7 +257,7 @@ echo "REPO=OWNER/BOARD" >"$T/act.env"
 OUT=$(T_GHACT=$T/gh-act.log GH=$T/bin/gh-act BOARD_CONFIG=$T/act.env tools/route-act unlabel 5 2>&1); RC=$?
 chk "P0a unlabel: removes worker-ok and adds manager (#830)" '[ $RC = 0 ] && grep -q "issue edit 5 .*--remove-label worker-ok --add-label manager" "$T/gh-act.log"'
 p claude2 18
-chk "P1 only WORKER/CARD- branches, mergedAt passed (#331)" '[ "$OUT" = "[{\"number\": 2, \"state\": \"MERGED\", \"url\": \"u2\", \"head\": \"h2\", \"fix\": \"\", \"pending\": false, \"changes\": false, \"ask\": \"\", \"ask_at\": 0, \"merged\": \"2026-12-14T09:00:00Z\", \"reddit\": [], \"bodytag\": \"e3b0c442\"}]" ]'
+chk "P1 only WORKER/CARD- branches, mergedAt passed (#331)" '[ "$OUT" = "[{\"number\": 2, \"state\": \"MERGED\", \"url\": \"u2\", \"head\": \"h2\", \"fix\": \"\", \"pending\": false, \"changes\": false, \"ask\": \"\", \"ask_at\": 0, \"sent_back\": false, \"ok_head\": false, \"merged\": \"2026-12-14T09:00:00Z\", \"reddit\": [], \"bodytag\": \"e3b0c442\"}]" ]'
 chk "P2 public repo, all states" '[[ $(cat "$T/gh-args") == *"-R OWNER/PUB --state all"* ]]'
 # #353: checks of all 100 PRs in one query -> GitHub 504
 chk "P2b all-PR list: no checks, no mergeable" '[[ $(head -1 "$T/gh-args") == *headRefOid*mergedAt* && $(head -1 "$T/gh-args") != *statusCheckRollup* && $(head -1 "$T/gh-args") != *mergeable* ]]'
