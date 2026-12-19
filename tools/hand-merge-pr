@@ -50,7 +50,8 @@ later), 4 usage, 5 head's auto-review says changes.
    every CI run, so 1b's update would loop forever. The state file
    STATE_DIR/hand-merge-refresh.json counts the updates done here per
    PR (reset on merge, or when the head is not a merge commit, i.e. a
-   new push). At REFRESH_CAP (2, env) updates, a PR whose files share
+   new push). At REFRESH_CAP (env, default 0:
+   #1583, decision 0135) updates, a PR whose files share
    none with main's new commits (sweep.files_overlap False) merges
    with --match-head-commit instead. Overlap or unreadable: update.
 Env: GH (gh), BOARD, SECRETARY, ACCEPT_CMD (tools beside this file),
@@ -479,7 +480,7 @@ def check_and_merge(sweep, gh, n, pr, tok=None, sec="", guard=None):
         # #1287: update the branch here; the OK carries over to a head
         # that only merged main in, so the manager does not approve again
         count = refresh_count(gh, n, pr["headRefOid"])
-        if (count >= int(env("REFRESH_CAP", "2")) and sweep.files_overlap(
+        if (count >= int(env("REFRESH_CAP", "0")) and sweep.files_overlap(
                 gh, env("PR_REPO", ""), pr["headRefOid"]) is False):
             print(f"main moved ({behind} commits) again after {count}"
                   " updates, but no shared file: merging (#1528)")
