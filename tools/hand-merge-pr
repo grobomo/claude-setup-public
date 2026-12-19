@@ -151,10 +151,12 @@ def repo_args():
     return ["-R", r] if r else []
 
 
-def ci_refusal(sweep, gh, n):
+def ci_refusal(sweep, gh, n, empty_running=False):
     """#1239: None if every check on the head is finished and green
     (the sweep's own tests: SKIPPED/NEUTRAL are green), else the
-    reason. Fails closed when the checks cannot be read."""
+    reason. Fails closed when the checks cannot be read.
+    empty_running (#1557): no rows yet = "CI still running" (right
+    after update-branch GitHub has not started the checks)."""
     rc, out = run(gh, "pr", "view", n, "--json", "statusCheckRollup",
                   err=False)
     try:
@@ -164,6 +166,8 @@ def ci_refusal(sweep, gh, n):
     if rc or not isinstance(pr, dict):
         return "CI state unreadable"
     rows = pr.get("statusCheckRollup") or []
+    if empty_running and not rows:
+        return "CI still running (no checks yet)"
     for want, msg in ((sweep.pending, "CI still running"),
                       (sweep.ci_state, "CI failed")):
         for c in rows:
@@ -375,10 +379,11 @@ def wait_for_ci(n, old, rnd, rounds):
     if rc or len(par) != 2 or par[0] != old:
         return f"head {head[:7]} is not a main merge of {old[:7]}"
     while True:
-        why = ci_refusal(sweep, gh, n)
+        why = ci_refusal(sweep, gh, n, empty_running=True)
         if why is None:
             return None
-        if "still running" not in why:
+        # a gh blip is retried like "still running" until the timeout
+        if "still running" not in why and "unreadable" not in why:
             return why
         if time.monotonic() >= end:
             return f"CI wait timed out: {why}"

@@ -35,7 +35,9 @@ case "\$*" in
     g='{"statusCheckRollup":[{"__typename":"CheckRun","name":"unit","status":"COMPLETED","conclusion":"SUCCESS"}]}'
     case \$k in
       1) echo "\$g" ;;
-      2) echo '{"statusCheckRollup":[{"__typename":"CheckRun","name":"unit","status":"IN_PROGRESS","conclusion":""}]}'
+      2) if [ "\${SHAPE:-}" = empty ]; then echo '{"statusCheckRollup":[]}'
+         elif [ "\${SHAPE:-}" = unread ]; then echo 'oops'; exit 1
+         else echo '{"statusCheckRollup":[{"__typename":"CheckRun","name":"unit","status":"IN_PROGRESS","conclusion":""}]}'; fi
          python3 -I -c 'import fcntl,os,sys;fd=os.open(sys.argv[1],os.O_RDWR|os.O_CREAT);fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)' "$LOCK" 2>/dev/null && echo free >>"$T/probe" || echo held >>"$T/probe" ;;
       3) if [ "\${CI:-green}" = red ]; then echo '{"statusCheckRollup":[{"__typename":"CheckRun","name":"unit","status":"COMPLETED","conclusion":"FAILURE"}]}'; else echo "\$g"; fi ;;
       *) echo "\$g" ;;
@@ -76,6 +78,10 @@ run_w "a: moved, CI green, merged in one call" 0 "MOVES=1" 7 --wait
 chk "a: merged once, updated once" 'merged && [ "$(grep -c "^pr update-branch" "$T/gh.log")" = 1 ]'
 chk "a: round line on stderr" 'grep -q "round 1/3: CI green, merging" <<<"$out"'
 chk "d: merge lock free during the CI wait" '[ "$(cat "$T/probe")" = free ]'
+run_w "e: empty rollup after update: keep waiting" 0 "MOVES=1 SHAPE=empty" 7 --wait
+chk "e: merged only after a green row (4 rollup reads)" 'merged && [ "$(cat "$T/roll")" = 4 ]'
+run_w "f: unreadable CI once: retried" 0 "MOVES=1 SHAPE=unread" 7 --wait
+chk "f: merged after retry (4 rollup reads)" 'merged && [ "$(cat "$T/roll")" = 4 ]'
 run_w "b: moved, CI red: stop" 1 "MOVES=1 CI=red" 7 --wait
 chk "b: no merge, reason printed" '! merged && grep -q "CI failed (unit)" <<<"$out"'
 run_w "c: rounds used up" 1 "MOVES=9" 7 --wait 1
