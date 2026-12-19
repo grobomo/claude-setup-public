@@ -44,10 +44,14 @@ for _ in range(5):  # a burst of loads while the refresh runs
 time.sleep(0.8)
 check("burst caused one refresh", len(calls) == 2)
 check("refresh replaced the copy", len(app.github_lists()[1]) == 2)
-app.LIST_CACHE["t"] -= app.LIST_STALE + 1
+# #1506: a copy hours old (no page open for a while) is served at
+# once too; waiting for the read made the board empty for 35-45 s.
+app.LIST_CACHE["t"] -= 3 * 3600
 t = time.time()
-app.github_lists()
-check("very old copy waits", time.time() - t >= 0.5 and len(calls) == 3)
+_, iss = app.github_lists()
+check("very old copy returned at once", time.time() - t < 0.2 and len(iss) == 2)
+time.sleep(0.8)
+check("very old copy refreshed in background", len(calls) == 3)
 t = time.time()
 app.github_lists(fresh=True)
 check("fresh=1 waits", time.time() - t >= 0.5 and len(calls) == 4)

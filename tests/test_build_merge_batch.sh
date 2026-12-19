@@ -41,7 +41,7 @@ elif [ "\$1 \$2" = "pr create" ]; then
 fi
 GH
 chmod +x "$T/bin/gh"
-export GH="$T/bin/gh" PR_REPO=o/r STATE_DIR="$T/st" REVIEW_DIR="$T/rev"
+export REPO_DIR="$T/w" GH="$T/bin/gh" PR_REPO=o/r STATE_DIR="$T/st" REVIEW_DIR="$T/rev"
 B="$D/tools/build-merge-batch"
 M=$(git rev-parse origin/main)
 
@@ -68,4 +68,9 @@ python3 -I -c "import json,sys;assert len(json.load(open(sys.argv[1]))['prs'])==
 grep -q "pr create .*--draft.*--title batch: #2 #3" "$T/gh.log" && ok push-draft || bad push-draft
 git --git-dir="$T/origin.git" rev-parse -q --verify "refs/heads/batch/${M:0:12}" >/dev/null && ok pushed-branch || bad pushed-branch
 python3 -I -c "import json,sys;assert json.load(open(sys.argv[1]))['pr']==99" "$tok" && ok token-pr || bad token-pr
+
+# #1511: the sweep runs in $HOME; git calls must not use the cwd.
+mkdir -p "$T/away"
+out=$(cd "$T/away" && "$B" 2 3 2>&1)
+echo "$out" | grep -q "batch: #2 #3" && ok builds-outside-repo || bad "builds-outside-repo: $out"
 exit $fail

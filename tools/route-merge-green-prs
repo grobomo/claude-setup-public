@@ -68,7 +68,7 @@ a leading "#N" title gets board verify N like a worker PR; a title with
 "(part of #N)" gets a log note only.
 #949: after a worker PR merges, if its saved review of the merged
 head (REVIEW_DIR/pr-N-HEAD12-*.md, newest) starts "[auto-review]
-changes", one Queued worker-ok card "Review follow-up: PR N (part
+changes", one Queued card (no label needed, #1499) "Review follow-up: PR N (part
 of #CARD)" gets the Fixes: list (decision 0091: the review only
 advises, its findings must not be lost). Fixes whose first sentence
 names the "PR body" are dropped (the body no longer matters); none
@@ -414,7 +414,7 @@ class Sweep:
 
     def followup(self, who, n, card, head):
         """#949: a merged PR whose saved review says changes gets one
-        Queued worker-ok card with the code/doc fixes, once per PR."""
+        Queued card with the code/doc fixes, once per PR."""
         path = os.path.join(state_dir(), "review-followups.json")
         try:
             with open(path, encoding="utf-8") as f:
@@ -446,8 +446,7 @@ class Sweep:
                                 + "".join(f"{i}. {x}\n" for i, x in enumerate(fixes, 1))
                                 + f"\nFrom https://github.com/{self.repo}/pull/{n}"
                                 " (merged; the review only advises, decision 0091).\n")
-                    arc, _ = call(self.board, "add", "Queued", title, "-F", tmp,
-                                  "--label", "worker-ok")
+                    arc, _ = call(self.board, "add", "Queued", title, "-F", tmp)
                 finally:
                     os.unlink(tmp)
                 if arc:
@@ -504,14 +503,14 @@ class Sweep:
 
     def alert_no_route(self, who, n, card, head):
         key = f"noroute:{n}"
-        log(f"{who}: conflict, no route: manager must label worker-ok or close"
+        log(f"{who}: conflict, no route: manager must unhold the card or close"
             + ("; already alerted on this commit" if self.seen.get(key) == head else ""))
         if self.dry or self.seen.get(key) == head:
             return
         arc, _ = call(self.sec, "add-local", "alert", f"PR {n}: conflict, no route",
                       f"PR {n} (card #{card}) has a conflict and the router does not"
                       f" track card #{card}, so no worker will rebase it (head {head[:7]})."
-                      f" Label the card worker-ok, or close the PR.")
+                      f" Take the manager/blocked label off the card, or close the PR.")
         if arc:
             log(f"{who}: could not queue the no-route alert (rc {arc})")
         else:
@@ -1143,7 +1142,20 @@ class TrainCtx:
         self.state_dir = state_dir()
         self.build_cmd = env("BUILD_BATCH_CMD", os.path.join(HERE, "build-merge-batch"))
         self.hand_cmd = sw.hand_merge
-        self.open_prs, self.call, self.log = sw.open_prs, call, log
+        self.open_prs, self.log = sw.open_prs, log
+        self.last_err = ""
+
+    def call(self, cmd, *args, timeout=300):
+        """call(), but keeps the last stderr line in last_err (#1511)."""
+        try:
+            r = subprocess.run(shlex.split(cmd) + [str(a) for a in args],
+                               capture_output=True, text=True, timeout=timeout)
+        except (OSError, subprocess.SubprocessError) as e:
+            self.last_err = str(e)
+            return 127, str(e)
+        lines = [x for x in (r.stderr or "").splitlines() if x.strip()]
+        self.last_err = lines[-1].strip()[:200] if lines else ""
+        return r.returncode, r.stdout
 
     def hold(self):
         return merge_lock.hold(0)

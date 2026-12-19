@@ -2534,7 +2534,9 @@ class Router:
                       " (rc 3); review by hand")  # #588
             return
         last = self.c.execute("SELECT max(at) FROM reviews WHERE card=?", (card,)).fetchone()[0]
-        gap = REVIEW_GAP_FIX if self.answers_ask(url, realhead, head) else REVIEW_GAP
+        # #1509: a head with no review row yet is new: 5 min, not 1 h.
+        # REVIEW_GAP stays the throttle for a retry of the same head.
+        gap = REVIEW_GAP_FIX if (done is None or self.answers_ask(url, realhead, head)) else REVIEW_GAP
         if retry3:
             last = None
         if last and now - last < gap:
@@ -2937,7 +2939,16 @@ class Router:
         if used >= SPLIT_MAX:
             print(f"split #{n}: {used} runs for this P0 already; no more")
             return
-        open_ = sum(1 for x in cards if f"p0-of-{n}" in x.get("labels", []) and x.get("state") == "OPEN")
+        # #1514: count only cards a worker can still work on: Now, or Queued
+        # and startable (assign's pool test). Verify cards and cards with an
+        # open PR (a routes row) are not supply; counting them kept room < 0.
+        taken = {c for (c,) in self.c.execute("SELECT card FROM routes")} | self.freed
+        parents = open_parents(cards)
+        open_ = sum(1 for x in cards if f"p0-of-{n}" in x.get("labels", [])
+                    and x.get("state") == "OPEN" and (x.get("status") == "Now" or (
+                        x.get("status") == "Queued" and for_workers(x)
+                        and BLOCKED not in x.get("labels", [])
+                        and x["number"] not in taken and x["number"] not in parents)))
         room = len(self.workers) - open_
         idle = [w for w in self.workers if self.verdict.get(w, {}).get("state") == "p0-standby"]
         k = min(len(idle), room)
