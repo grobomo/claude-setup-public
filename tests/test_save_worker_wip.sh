@@ -64,6 +64,19 @@ mkrepo $B; echo b >"$T/co/f"; t0=$SECONDS
 AS_WORKER=$T/slow SAVE_WIP_LIMIT=1 run claude4 260
 chk "11 hangs: gives up at the limit, exit 1" '[ $RC = 1 ] && [[ $OUT == *"timed out"* ]] && [ $((SECONDS-t0)) -lt 10 ]'
 
+# 11b: the kill surfaces as rc 1 (not 124/137): still a timeout.
+# A fake timeout on PATH waits the whole limit, then returns 1.
+mkdir "$T/fb"; printf '#!/bin/bash\nsleep 2; exit 1\n' >"$T/fb/timeout"; chmod +x "$T/fb/timeout"
+mkrepo $B; echo b >"$T/co/f"
+PATH=$T/fb:$PATH SAVE_WIP_LIMIT=2 run claude4 260
+chk "11b kill seen as rc 1: still says timed out after 2s" '[ $RC = 1 ] && [ "$OUT" = "failed: timed out after 2s" ]'
+# 11c: a slow pre-push hook (test lock wait) must not delay the save
+mkrepo $B; echo b >"$T/co/f"
+printf '#!/bin/bash\nsleep 30\n' >"$T/co/.git/hooks/pre-push"; chmod +x "$T/co/.git/hooks/pre-push"
+t0=$SECONDS; run claude4 260
+chk "11c pre-push hook skipped: saved fast" '[ $RC = 0 ] && [[ $OUT == saved:* ]] && [ $((SECONDS-t0)) -lt 10 ]'
+chk "11d default limit is 60" 'grep -q "SAVE_WIP_LIMIT:-60" "$S"'
+
 # 13: untracked files are never committed or pushed (rule 8)
 mkrepo $B; echo b >"$T/co/f"; echo s >"$T/co/secret1"; echo s >"$T/co/secret2"; run claude4 260
 chk "13 untracked: not in the commit, not pushed, counted" '[ $RC = 0 ] && [[ $OUT == "saved: "*", 2 untracked not saved" ]] && ! git -C $T/remote show $B:secret1 >/dev/null 2>&1 && [ -f $T/co/secret1 ] && [ "$(git -C $T/co ls-files --others | wc -l)" = 2 ]'

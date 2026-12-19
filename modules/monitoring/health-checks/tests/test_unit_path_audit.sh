@@ -14,7 +14,8 @@ NEEDS="claude/continuous-work/claude-wake claude/continuous-work/claude-work
 claude/continuous-work/deploy-main claude/continuous-work/github-review
 claude/continuous-work/secretary claude/continuous-work/ux-walk claude/continuous-work/ux-walk-trigger claude/continuous-work/weekly-process-note
 claude/continuous-work/task-line-writer claude/continuous-work/sweep-needs-you
-claude/continuous-work/queue-ask
+claude/continuous-work/queue-ask claude/continuous-work/claude-route-now
+claude/continuous-work/claude-merge-sweep
 claude/continuous-work/archive-done-cards
 claude/continuous-work/log-memory-hogs claude/continuous-work/ci-health claude/continuous-work/qa-notes
 claude/daily-reflection/daily-reflection claude/daily-reflection/label-issue-types claude/audit-manager-day/audit-manager-day
@@ -30,7 +31,7 @@ OK="backup/config-snapshot/save-personal-configs
 social-secretary/social-secretary-today
 system/maintenance/clean-own-tmp
 claude/install/claude-code-verify claude/usage/claude-usage-report
-comms-app/comms-app comms-app/render-private-wiki
+comms-app/comms-app comms-app/comms-app-dev comms-app/render-private-wiki
 monitoring/heartbeat/check-manager-session
 monitoring/disk-monitor/clean-claude-scratch
 monitoring/disk-monitor/prune-podman-images

@@ -19,6 +19,7 @@ NOW=1000000
 export STATE_DIR="$T/st" STATUS_NOW_BOARD="$T/board"
 export STATUS_NOW_TIME=$NOW CLAUDE_STATUS_DIRS="$T/other"
 export BOARD_CONFIG="$T/none"
+export STATUS_NOW_PRS="$T/nogh"  # never call the real gh
 export ROUTE_DB="$T/routes.db"  # absent unless a test makes it (#1080)
 fails=0
 # line DIR NAME AGE_S TASK: a task line whose step is AGE_S old
@@ -92,5 +93,30 @@ route 8 running 830
 t "15 pr set but running -> fail" 1 "#8 in Now"
 printf 'junk' > "$ROUTE_DB"
 t "16 broken routes.db -> old behaviour" 1 "#7 in Now"
+# #763: grace for a just-routed card, open PR as an exception
+rm -f "$ROUTE_DB"
+printf '#!/bin/sh\ncat "%s.txt"\n' "$T/prs" > "$T/prs"; chmod +x "$T/prs"
+export STATUS_NOW_PRS="$T/prs"
+printf 'Unrelated (part of #99)\n' > "$T/prs.txt"
+printf '#5 [Now] five\n' > "$B"
+line "$T/other" bob 60 "#7 Doing seven"
+route 7 running ""
+python3 -I -c 'import sqlite3,sys;c=sqlite3.connect(sys.argv[1]);c.execute("UPDATE routes SET started=? WHERE card=7",(int(sys.argv[2])-120,));c.commit()' "$ROUTE_DB" "$NOW"
+t "17 line not in Now, routed 2 min ago -> ok" 0 "Now matches"
+python3 -I -c 'import sqlite3,sys;c=sqlite3.connect(sys.argv[1]);c.execute("UPDATE routes SET started=? WHERE card=7",(int(sys.argv[2])-900,));c.commit()' "$ROUTE_DB" "$NOW"
+t "18 routed 15 min ago -> still fails" 1 "#7 (task line of bob) not in Now"
+rm -f "$ROUTE_DB"
+t "18b no route row -> fails" 1 "#7 (task line of bob) not in Now"
+line "$T/other" bob 5000 "#7 Doing seven"
+printf '#5 [Now] five\n#7 [Now] seven\n' > "$B"
+t "19 stale Now card, no PR -> fails" 1 "#7 in Now, no task line"
+printf '#7 Manager card\n' > "$T/prs.txt"
+t "20 open PR titled #7 -> ok, counted" 0 "1 waiting for review"
+printf 'Fix thing (part of #7)\n' > "$T/prs.txt"
+t "21 open PR (part of #7) -> ok" 0 "1 waiting for review"
+printf '#77 other\n#70 (part of #17)\n' > "$T/prs.txt"
+t "22 PR for other cards (#77, #17) -> fails" 1 "#7 in Now"
+printf '#!/bin/sh\nexit 1\n' > "$T/prs"
+t "23 PR lookup fails -> no exception" 1 "#7 in Now"
 if [ "$fails" != 0 ]; then echo "$fails failed"; exit 1; fi
 echo "all passed"

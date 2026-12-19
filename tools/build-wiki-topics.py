@@ -9,7 +9,7 @@ wiki/topics.map is the back-fill for old records (read-only now), one
 line "PATH: topic topic" (PATH = lessons/318-x). A record in both: the
 file line wins. Pages (wiki/topics/, not committed) are built on
 demand and in the Pages workflow: TOPIC.md and README.md.
---check exits 1 only for a record with no topic in either place.
+--check exits 1 for a record with no topic in either place, and for a map line whose record has its own Topics: line (map is frozen).
 """
 import os, re, sys
 
@@ -102,6 +102,11 @@ def build(w):
 def check(w):
     m, out = read_map(w)
     t = topics_of(w)
+    mp = os.path.join(w, "topics.map")
+    for i, line in enumerate(open(mp, encoding="utf-8") if os.path.exists(mp) else [], 1):
+        k = line.partition(":")[0].strip()
+        if not line.startswith("#") and k in m and os.path.exists(os.path.join(w, k + ".md")) and own_topics(w, k):
+            out.append(f"topics.map line {i}: {k} has a Topics: line; drop this map line")
     out += [f"no topic: {r}: add a line 'Topics: a b' (names from wiki/topics.map)"
             for r in records(w) if r not in t]
     return out

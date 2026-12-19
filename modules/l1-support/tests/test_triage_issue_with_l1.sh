@@ -196,6 +196,15 @@ check "D9 model junk: no" '[ $rc = 1 ] && [ ! -e "$T/sec.log" ]'
 echo '{"worker_ok":true,"brief":"","reason":"r"}' > "$T/answer"; dr
 check "D10 yes without brief: no" '[ $rc = 1 ] && [ ! -e "$T/sec.log" ]'
 
+# #1495: manager hold. merged-PR note: remove manager with the label; other holds: no edit
+yes_ans
+card "Held" "x" me manager "me|[L4 router] not started: PR 7 for this card is merged. If more work is left, run tools/route-act relabel N"; dr
+check "D11 merged-PR hold: remove manager and add worker-ok" '[ $rc = 0 ] && grep -q "issue edit 9 -R o/r --remove-label manager --add-label worker-ok" "$T/gh.log" && dlog | grep -q "\"labelled\": true"'
+card "Held" "x" me manager "me|[L4 router] not started: PR 7 for this card is merged." "me|not started: two processes"; dr
+check "D12 other hold last: no edit, held: manager" '[ $rc = 0 ] && ! grep -q "issue edit" "$T/gh.log" && dlog | grep -q "held: manager"'
+card "Held" "x" me manager; dr
+check "D13 person hold: no edit, held: manager" '[ $rc = 0 ] && ! grep -q "issue edit" "$T/gh.log" && dlog | grep -q "held: manager"'
+
 yes_ans
 card "Fix sudo rule" "x"; dr
 check "D11 sensitive word: model is asked, told the word as a fact (#1058)" '[ $rc = 0 ] && [ -e "$T/args" ] && grep -q "names .sudo." "$T/args" && grep -q "^say|" "$T/sec.log"'

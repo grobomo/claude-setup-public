@@ -113,6 +113,11 @@ export ROUTE_P0_SPLIT=off  # #556: the split tests turn it on
 export ROUTE_P0_GRACE_S=0  # #555: no wait; the G tests set it
 export ROUTE_WORKERS=claude2 ROUTE_OUT=$T/out PATH=$T/bin:$PATH
 export STATE_DIR=$T/state; mkdir -p "$T/state"
+# #1272: the buffer step files on any short queue; never the real
+# filer or planner. "nothing due" keeps the old tests' logs empty.
+printf '#!/bin/bash\necho "nothing due"\n' >"$T/bin/nofile"
+chmod +x "$T/bin/nofile"
+export ROUTE_STANDING_CMD=$T/bin/nofile ROUTE_PLANNER_CMD=$T/bin/nofile
 # #408 exam passes: claude2-4 pass, claude5 has no row. The fake hint
 # command prints the word in $RT/hint-N (none: no hint, "fail": exit 1).
 export EXAM=$T/exam; mkdir -p "$EXAM/results"
@@ -177,7 +182,7 @@ reset; cards "$(card 5 Queued 3 "$W")"; r --dry-run
 chk "A6 dry-run: prints, starts nothing, no row" '[[ $OUT == *"gets #5"* ]] && [ -z "$LOG" ] && [ -z "$(rows)" ]'
 
 reset; cards "$(card 5 Now 3 "$W")" "$(card 8 Queued 3 "$W" CLOSED)"; r
-chk "A7 only Queued+open cards" '[[ $OUT == *"no worker-ok card"* ]] && [ -z "$LOG" ]'
+chk "A7 only Queued+open cards" '[[ $OUT == *"no startable card"* ]] && [ -z "$LOG" ]'
 
 reset; cards "$(card 5 Queued 3 "$W")"; echo "$(date +%s),85,10,0" >"$T/limits.csv"; r
 chk "A8 limits high -> no start" '[[ $OUT == *"limits high"* ]] && [ -z "$LOG" ]'
@@ -232,6 +237,9 @@ cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 3 "$W")"
 rm -rf "$T/proc/45"; echo '[{"number":12,"state":"OPEN","url":"u12"}]' >"$T/prs/5"; : >"$T/log"; r
 # #275: a PR waiting for my review does not keep the worker idle
 chk "C1 done + PR -> review, same run takes next card" '[ "$(rows)" = "5:claude2:review 9:claude2:running" ] && [[ $LOG == *"start claude2 9"* ]]'
+# #1561: a held label on a card with an open PR keeps its review route
+cards "$(card 5 Verify 3 "$MGR")" "$(card 9 Now 3 "$W")"; : >"$T/log"; r
+chk "C1b #1561 review route kept when card is held, worker took card 9" '[ "$(rows)" = "5:claude2:review 9:claude2:running" ] && [[ $LOG != *"act release 5"* ]]'
 echo '[{"number":12,"state":"CLOSED","url":"u12"}]' >"$T/prs/5"
 cards "$(card 5 Verify 3 "$W")" "$(card 9 Now 3 "$W")"; : >"$T/log"; r
 chk "C2 PR closed -> review row freed, run kept" '[ "$(rows)" = "9:claude2:running" ] && [[ $LOG != *"start"* ]]'
@@ -279,6 +287,12 @@ reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
 echo '[{"number":11,"state":"MERGED","url":"u11","merged":"2020-01-01T00:00:00Z"}]' >"$T/prs/5"
 rm -rf "$T/proc/45"; : >"$T/log"; r
 chk "C3o PR merged before the route -> still a failure" '[[ $LOG == *"ended without a PR (failure 1"* && $LOG == *"move 5 Queued"* ]]'
+# #1495: a card whose PR is merged is held; the note says how to free it
+reset; cards "$(card 5 Queued 3 "$W")"
+echo '[{"number":11,"state":"MERGED","url":"u11","merged":"2020-01-01T00:00:00Z"}]' >"$T/prs/5"
+: >"$T/log"; r
+chk "C3m merged PR before start -> unlabel, note says route-act relabel" '[[ $LOG == *"act unlabel 5"* && $LOG == *"not started: PR u11 for this card is merged."*"route-act relabel N"* && $LOG != *"Re-add worker-ok"* ]]'
+rm -f "$T/prs/5"
 # #314: a refused note must not crash routing
 reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")" "$(card 6 Queued 3 "$W")"
 rm -rf "$T/proc/45"; : >"$T/log"; touch "$T/actfail-note"; r
