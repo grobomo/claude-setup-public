@@ -16,9 +16,13 @@ cat >"$T/gh1" <<'STUB'
 #!/bin/bash
 T=$(dirname "$0")
 if [ "$1" = api ] && [ "$2" = user ]; then echo user >>"$T/ulog"; echo me; exit 0; fi
-# #1374: route-prs reads head commit, comments, reviews over REST
+# #1374: route-prs reads comments, reviews, commits over REST.
+# #1541: it asks for the login only when a comment has the marker
 [ "$1" = api ] && [ "$2" = --paginate ] && {
-  case $3 in */commits/*) echo 2026-01-01T00:00:00Z ;; esac; exit 0; }
+  case $3 in */comments*)
+    echo '{"login":"me","body":"<!-- manager: changes -->","at":"2026-01-01T01:00:00Z"}' ;;
+  */commits*) echo '{"d":"2026-01-01T00:00:00Z","m":false}' ;;
+  esac; exit 0; }
 [ "$1" = pr ] && python3 -I - <<'PY'
 import json
 print(json.dumps([{"number": n, "state": "OPEN", "url": "u", "mergeable": "MERGEABLE",
