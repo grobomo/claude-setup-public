@@ -91,14 +91,17 @@ calls = []
 def fake_gh(path, *a, **k):
     page = int(path.rsplit("page=", 1)[1])
     calls.append(page)
+    if page > 3:  # #1508: a wave also asks pages 4, 5
+        return []
     return [{"number": i} for i in range(page * 1000, page * 1000 + (37 if page == 3 else 100))]
 
 
 app.gh = fake_gh
 got = app.open_issues()
-check("P1 open_issues reads every page until a short one", calls == [1, 2, 3] and len(got) == 237)
+check("P1 open_issues reads every page until a short one", sorted(calls) == [1, 2, 3, 4, 5] and len(got) == 237)
 calls.clear()
+app.OPEN_STATE.clear()  # #1508: a cold read
 app.OPEN_PAGES = 2
-check("P2 page cap stops the loop", len(app.open_issues()) == 200 and calls == [1, 2])
+check("P2 page cap stops the loop", len(app.open_issues()) == 200 and sorted(calls) == [1, 2])
 print(f"failed {fails}")
 sys.exit(1 if fails else 0)

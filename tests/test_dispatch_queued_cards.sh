@@ -42,21 +42,27 @@ export ADOPT_CMD="$T/adopt"
 unset L1_DISPATCH DISPATCH_PER_RUN
 run() { rm -f "$T/disp.log"; out=$(python3 -I "$S" "$@" 2>&1); rc=$?; }
 sent() { tr '\n' ' ' < "$T/disp.log" 2>/dev/null; }
-# cards: 5 Queued P2; 6 Queued P1; 7 Review; 8 Now;
-# 9 Queued closed; 10 Queued P2 pinned
+# cards (#1499: L2 gets manager-held cards only): 5 Queued P2;
+# 6 Queued P1; 7 Review; 8 Now; 9 Queued closed; 10 Queued P2 pinned
+# (all manager); 11 Queued no label; 12 Queued manager+blocked
 cat > "$T/cards.json" <<'EOF'
-[{"number":5,"status":"Queued","prio":2,"pin":false,"state":"OPEN","labels":[]},
- {"number":6,"status":"Queued","prio":1,"pin":false,"state":"OPEN","labels":["ui"]},
+[{"number":5,"status":"Queued","prio":2,"pin":false,"state":"OPEN","labels":["manager"]},
+ {"number":6,"status":"Queued","prio":1,"pin":false,"state":"OPEN","labels":["ui","manager"]},
  {"number":7,"status":"Review","prio":1,"pin":false,"state":"OPEN","labels":["worker-ok"]},
  {"number":8,"status":"Now","prio":1,"pin":false,"state":"OPEN","labels":[]},
- {"number":9,"status":"Queued","prio":1,"pin":false,"state":"CLOSED","labels":[]},
- {"number":10,"status":"Queued","prio":2,"pin":true,"state":"OPEN","labels":[]}]
+ {"number":9,"status":"Queued","prio":1,"pin":false,"state":"CLOSED","labels":["manager"]},
+ {"number":10,"status":"Queued","prio":2,"pin":true,"state":"OPEN","labels":["manager"]},
+ {"number":11,"status":"Queued","prio":1,"pin":false,"state":"OPEN","labels":[]},
+ {"number":12,"status":"Queued","prio":1,"pin":false,"state":"OPEN","labels":["manager","blocked"]}]
 EOF
 cat > "$T/issues.json" <<'EOF'
-[{"number":5,"title":"A","body":"a"},{"number":6,"title":"B","body":"b"},
+[{"number":5,"title":"A","body":"a","labels":["manager"]},
+ {"number":6,"title":"B","body":"b","labels":["manager"]},
  {"number":7,"title":"C","body":"c"},{"number":8,"title":"D","body":"d"},
- {"number":9,"title":"F","body":"f"},
- {"number":10,"title":"E","body":"e"}]
+ {"number":9,"title":"F","body":"f","labels":["manager"]},
+ {"number":10,"title":"E","body":"e","labels":["manager"]},
+ {"number":11,"title":"K","body":"k"},
+ {"number":12,"title":"L","body":"l","labels":["manager","blocked"]}]
 EOF
 
 run --dry-run
@@ -95,14 +101,15 @@ exec 9> "$T/st/dispatch.lock"; flock -s 9; run; exec 9>&-
 check "Q17 second run while locked: quiet exit" '[ $rc = 0 ] && [ ! -e "$T/disp.log" ]'
 run x
 check "Q18 bad arg: rc 2" '[ $rc = 2 ]'
-# 0050: a labelled card is the router's; L2 never gets it
-# (P1 so it would sort first without the filter)
+# #1499: a manager card IS sent, a no-label card and a blocked
+# card are NOT (11 and 12 are P1 so they would sort first)
 rm -rf "$T/st/dispatch" "$T"/rc.*
-sed -i 's/"number":5,"status":"Queued","prio":2,"pin":false,"state":"OPEN","labels":\[\]/"number":5,"status":"Queued","prio":1,"pin":false,"state":"OPEN","labels":["worker-ok"]/' "$T/cards.json"
-grep -q '"number":5,[^}]*worker-ok' "$T/cards.json" || echo "setup: sed did not match"
+sed -i 's/"number":5,"status":"Queued","prio":2/"number":5,"status":"Queued","prio":1/' "$T/cards.json"
 run
-check "Q19 labelled card is skipped" '! grep -q "#5" "$T/disp.log" && [ ! -e "$T/st/dispatch/5" ]'
-check "Q20 the rest still go, board order" '[ "$(sent)" = "dispatch #6 dispatch #10 " ]'
+check "Q19 manager card is sent" 'grep -q "#5" "$T/disp.log"'
+check "Q19b no-label card is not sent" '! grep -q "#11" "$T/disp.log" && [ ! -e "$T/st/dispatch/11" ]'
+check "Q19c manager+blocked card is not sent" '! grep -q "#12" "$T/disp.log" && [ ! -e "$T/st/dispatch/12" ]'
+check "Q20 board order: P1, newest first" '[ "$(sent)" = "dispatch #6 dispatch #5 " ]'
 # #708: open worker-ok issues off the board get adopted (Queued).
 # 20 worker-ok off board; 21 worker-ok + blocked; 22 no label;
 # 5 worker-ok but on the board already. (gh lists open only.)
@@ -146,22 +153,21 @@ check "A11 TICK_CARDS_TTL overrides (#842)" '[ "$(cat "$T/ttl")" = 45 ]'
 cp "$T/issues.json" "$T/issues.keep"
 cat > "$T/issues.json" <<'EOF'
 [{"number":5,"title":"A","body":"a","labels":[{"name":"worker-ok"}]},
- {"number":6,"title":"B","body":"b","labels":[{"name":"blocked"}]},
- {"number":10,"title":"E","body":"e","labels":[]}]
+ {"number":6,"title":"B","body":"b","labels":[{"name":"manager"},{"name":"blocked"}]},
+ {"number":10,"title":"E","body":"e","labels":[{"name":"manager"}]}]
 EOF
 echo 0 >"$T/rc.10"
 cp "$T/cards.json" "$T/cards.keep"
-sed -i 's/"labels":\["worker-ok"\]},\(\s*\)$/"labels":[]},/;s/"number":5,\([^}]*\)\["worker-ok"\]/"number":5,\1[]/' "$T/cards.json"
 run
-check "A12 live worker-ok/blocked beat stale copy (#842)" '[ "$(sent)" = "dispatch #10 " ]'
+check "A12 live labels (manager removed/blocked) beat stale copy (#842)" '[ "$(sent)" = "dispatch #10 " ]'
 cp "$T/issues.keep" "$T/issues.json"; cp "$T/cards.keep" "$T/cards.json"
 # #1284: 40 open Queued cards (#101-#140), newest first; a "no" is not
 # asked again until the card changes (marks, same as Q3-Q7).
 rm -rf "$T/st/dispatch" "$T"/rc.* "$T/disp.log"
 python3 -I -c '
 import json
-c=[{"number":n,"status":"Queued","prio":3,"pin":False,"state":"OPEN","labels":[]} for n in range(101,141)]
-i=[{"number":n,"title":"T%d"%n,"body":"b","labels":[]} for n in range(101,141)]
+c=[{"number":n,"status":"Queued","prio":3,"pin":False,"state":"OPEN","labels":["manager"]} for n in range(101,141)]
+i=[{"number":n,"title":"T%d"%n,"body":"b","labels":["manager"]} for n in range(101,141)]
 json.dump(c,open("'"$T"'/cards.json","w")); json.dump(i,open("'"$T"'/issues.json","w"))'
 run
 check "N1 40 cards: newest two first" '[ "$(sent)" = "dispatch #140 dispatch #139 " ]'
