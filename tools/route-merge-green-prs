@@ -68,7 +68,7 @@ a leading "#N" title gets board verify N like a worker PR; a title with
 "(part of #N)" gets a log note only.
 #949: after a worker PR merges, if its saved review of the merged
 head (REVIEW_DIR/pr-N-HEAD12-*.md, newest) starts "[auto-review]
-changes", one Queued worker-ok card "Review follow-up: PR N (part
+changes", one Queued card (no label needed, #1499) "Review follow-up: PR N (part
 of #CARD)" gets the Fixes: list (decision 0091: the review only
 advises, its findings must not be lost). Fixes whose first sentence
 names the "PR body" are dropped (the body no longer matters); none
@@ -414,7 +414,7 @@ class Sweep:
 
     def followup(self, who, n, card, head):
         """#949: a merged PR whose saved review says changes gets one
-        Queued worker-ok card with the code/doc fixes, once per PR."""
+        Queued card with the code/doc fixes, once per PR."""
         path = os.path.join(state_dir(), "review-followups.json")
         try:
             with open(path, encoding="utf-8") as f:
@@ -446,8 +446,7 @@ class Sweep:
                                 + "".join(f"{i}. {x}\n" for i, x in enumerate(fixes, 1))
                                 + f"\nFrom https://github.com/{self.repo}/pull/{n}"
                                 " (merged; the review only advises, decision 0091).\n")
-                    arc, _ = call(self.board, "add", "Queued", title, "-F", tmp,
-                                  "--label", "worker-ok")
+                    arc, _ = call(self.board, "add", "Queued", title, "-F", tmp)
                 finally:
                     os.unlink(tmp)
                 if arc:
@@ -504,14 +503,14 @@ class Sweep:
 
     def alert_no_route(self, who, n, card, head):
         key = f"noroute:{n}"
-        log(f"{who}: conflict, no route: manager must label worker-ok or close"
+        log(f"{who}: conflict, no route: manager must unhold the card or close"
             + ("; already alerted on this commit" if self.seen.get(key) == head else ""))
         if self.dry or self.seen.get(key) == head:
             return
         arc, _ = call(self.sec, "add-local", "alert", f"PR {n}: conflict, no route",
                       f"PR {n} (card #{card}) has a conflict and the router does not"
                       f" track card #{card}, so no worker will rebase it (head {head[:7]})."
-                      f" Label the card worker-ok, or close the PR.")
+                      f" Take the manager/blocked label off the card, or close the PR.")
         if arc:
             log(f"{who}: could not queue the no-route alert (rc {arc})")
         else:
