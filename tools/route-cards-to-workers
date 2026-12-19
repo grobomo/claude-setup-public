@@ -218,6 +218,9 @@ Env (tests and config):
                   agent, status, release, unlabel,
                   reviewpost PR FILE
   ROUTE_OUT       worker output dir (state dir/routes): CARD.out
+  ROUTE_UPDATE_CMD PR_NUMBER -> exit 0 if it merged a green main into
+                  the stale red PR (tools/update-pr-branch-if-stale, #1486);
+                  "off", or unset while ROUTE_PRS_CMD is set: no update
   ROUTE_UNBLOCK_CMD [--dry-run] -> prints "#N: unblocked ..." and
                   #1336 "#N: blocked|would block|held ..." lines
                   (tools/unblock-cards); ROUTE_UNBLOCK=off skips it
@@ -550,7 +553,7 @@ def starved(verdict, now, dry):
     return out
 
 
-def file_standing_card(cards=(), n=1):
+def file_standing_card(cards=(), n=1, starved=True):
     """#953: starved workers: file due standing work (wiki/plans/
     standing-work.md; the tool files one card per call and keeps the
     cadence). #998: up to N calls, one per starved worker, standing
@@ -562,7 +565,9 @@ def file_standing_card(cards=(), n=1):
     Only ever a worker-ok card (decision 0087).
     #997: returns (filed_any, last_msg): filed_any is True when ANY call
     filed, so the alarm sees "filed" even if the last call said
-    "nothing due"."""
+    "nothing due".
+    #1272: also called to keep a buffer (starved=False): then the
+    planner runs without --starved, so its cooldown still holds."""
     opn = ",".join(str(x["number"]) for x in cards if x.get("state") == "OPEN")
     filed_any, msg, planned = False, "", False
     def ask():
@@ -576,7 +581,7 @@ def file_standing_card(cards=(), n=1):
             planned = True
             try:
                 pout = run(env("ROUTE_PLANNER_CMD", PLANNER_CMD),
-                           "--apply", "--starved").strip()
+                           "--apply", *(["--starved"] if starved else [])).strip()
                 journal(f"planner: {pout[:80]}")
             except Exception as e:  # a failed planner must not stop the filer
                 print(f"planner failed: {e}")
@@ -993,6 +998,8 @@ def db():
     c.execute("CREATE TABLE IF NOT EXISTS reddit(pr TEXT, q TEXT, PRIMARY KEY(pr, q))")
     # #312: since when a worker PR waits for the manager's review
     c.execute("CREATE TABLE IF NOT EXISTS waits(pr TEXT PRIMARY KEY, since INTEGER)")
+    # #1486: a red PR updated from main at fix count n (once per n)
+    c.execute("CREATE TABLE IF NOT EXISTS updates(pr TEXT PRIMARY KEY, n INTEGER)")
     # #437: last wake run per card (a finished step handed to its worker)
     c.execute("CREATE TABLE IF NOT EXISTS wakes(card INTEGER PRIMARY KEY, last INTEGER)")
     # #333: merged PRs a start was already skipped for (flagged once)
@@ -2396,6 +2403,37 @@ class Router:
                 return card
         return 0
 
+    def update_stale(self, card, worker, p, n):
+        """#1486: red CI (no manager ask) on a branch behind a green
+        main: merge main into it (ROUTE_UPDATE_CMD, default
+        update-pr-branch-if-stale) and wait for its CI; no fix run is
+        counted. Once per fix count n: red again after the update ->
+        the normal fix run. True if it updated."""
+        url = p["url"]
+        m = re.search(r"/pull/(\d+)$", url)
+        if not m or not (p.get("fix") or "").startswith("ci:") or p.get("changes"):
+            return False
+        if self.c.execute("SELECT 1 FROM updates WHERE pr=? AND n=?", (url, n)).fetchone():
+            return False
+        # faked PR data (tests) never reaches the real gh: default off
+        cmd = env("ROUTE_UPDATE_CMD", "" if env("ROUTE_PRS_CMD") else
+                  os.path.join(HERE, "update-pr-branch-if-stale"))
+        if not cmd or cmd == "off":
+            return False
+        if self.dry:
+            print(f"#{card} {worker}: red PR; would try an update from main first")
+            return False
+        try:
+            out = run(cmd, m.group(1))
+        except (RuntimeError, subprocess.SubprocessError, OSError):
+            # not behind, main red, or gh error: the normal fix run
+            self.c.execute("INSERT OR REPLACE INTO updates(pr, n) VALUES(?,?)", (url, n))
+            print(f"#{card} {worker}: no update from main (not stale, or main not green)")
+            return False
+        self.c.execute("INSERT OR REPLACE INTO updates(pr, n) VALUES(?,?)", (url, n))
+        print(f"#{card} {worker}: updated from main, no fix run ({clean(out.strip())[:120]})")
+        return True
+
     def fix(self, card, worker, p, now, x=None, standby=False):
         """Step 3a: start a fix run on the worker's red or conflicting PR,
         or one the manager asked to change (#344)."""
@@ -2415,6 +2453,8 @@ class Router:
         # #1065: the extra runs are bounded too. PR 674 got about 12
         # runs because each new review started one more (RCA 0029).
         extra = bool(extra) and n < MAX_FIXES + MAX_EXTRA
+        if self.update_stale(card, worker, p, n):
+            return
         # #547, #667: a merge conflict past the cap, on any card, is a
         # rebase: it does not use up MAX_FIXES; MAX_REBASES bounds it.
         # A new manager ask (extra) on a conflicting PR counts too (#667).
@@ -3423,6 +3463,19 @@ class Router:
                 add("K", x["number"])
         return out
 
+    def pool(self, cards, taken):
+        """Queued, open, worker-ok, not blocked, not routed or freed."""
+        return [x for x in cards if x.get("status") == "Queued" and x.get("state") == "OPEN"
+                and for_workers(x) and BLOCKED not in x.get("labels", [])
+                and x["number"] not in taken | self.freed]
+
+    def routable(self, cards):
+        """#1272: cards assign could still start: its pool after this
+        run's routes, minus parents of open sub-cards (same skips)."""
+        taken = {n for (n,) in self.c.execute("SELECT card FROM routes")}
+        parents = open_parents(cards)
+        return [x["number"] for x in self.pool(cards, taken) if x["number"] not in parents]
+
     def assign(self, cards, now, p0=None):
         # #275: only a running process makes a worker busy; a PR that
         # waits for my review does not, up to ROUTE_MAX_OPEN_PRS each
@@ -3441,9 +3494,7 @@ class Router:
                                 and x.get("state") == "OPEN")
         self.now_labels = [lb for x in cards if x.get("status") == "Now"
                            and x.get("state") == "OPEN" for lb in x.get("labels", [])]
-        pool = [x for x in cards if x.get("status") == "Queued" and x.get("state") == "OPEN"
-                and for_workers(x) and BLOCKED not in x.get("labels", [])
-                and x["number"] not in taken | self.freed]
+        pool = self.pool(cards, taken)
         # old sort; #542: sort key (prio, saved rank, not pin, number),
         # priority first, a drag only reorders inside one priority
         parents = open_parents(cards)
@@ -3751,14 +3802,22 @@ def main(a):
     if assigned:  # verdicts are fresh only after a full assign
         ok_s, sv = step("starved", starved, r.verdict, int(time.time()), dry)
         star = sv if ok_s else []
-        if star and not dry and not p0:  # #953, #994: no queued_ok test
+        gap = 0
+        if ok and not dry and not p0:  # #1272: keep a buffer, one card per worker
+            ok_r, rt = step("routable", r.routable, cards)
+            if ok_r and len(rt) < len(workers):
+                gap = len(workers) - len(rt)
+                journal(f"buffer: routable {len(rt)} < target {len(workers)}, filing {gap}")
+        if (star or gap) and not dry and not p0:  # #953, #994: no queued_ok test
             n_err = len(errors)
-            ok_f, res = step("standing", file_standing_card, cards if ok else [], len(star))
+            ok_f, res = step("standing", file_standing_card, cards if ok else [],
+                             max(len(star), gap), bool(star))
             filed_any, msg = res if ok_f else (False, "")
             f_why = msg[len("standing: "):] if ok_f else errors[n_err:][0]
-            step("refill_alarm", refill_alarm, star, filed_any,
-                 f_why, int(time.time()), dry)
-        elif not star:
+            if star:  # the starved path alone drives the alarm
+                step("refill_alarm", refill_alarm, star, filed_any,
+                     f_why, int(time.time()), dry)
+        if not star:
             step("refill_alarm", refill_alarm, star, False, "", int(time.time()), dry)
     rc = 1 if errors else 0
     print_timing(timings, time.monotonic() - t_start)

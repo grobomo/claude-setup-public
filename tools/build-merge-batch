@@ -11,8 +11,10 @@ OK on the head (REVIEW_DIR/pr-N-HEAD12.ok, as tools/approve-pr writes),
 finished green checks on that head, and no newest saved auto-review that
 starts "[auto-review] changes".
 Build: temp worktree at origin/main (sha M). Per PR: git merge --squash
-of its head, commit with the PR title; tree T_i recorded. A conflict
-drops that PR ("dropped N: conflict"), the worktree is reset.
+of its head (-X no-renames: GitHub's squash does not follow renames,
+so a rename PR GitHub calls dirty must conflict here too, #1455),
+commit with the PR title; tree T_i recorded. A conflict drops that PR
+("dropped N: conflict"), the worktree is reset.
 Test (--push only): push batch/M12 and open a DRAFT PR "batch: #a #b".
 Record: STATE_DIR/merge-batch/M12.json {base, prs:[{n,head,tree}], tree,
 branch, pr}; the path is printed. pr is null in a dry run.
@@ -136,7 +138,8 @@ def build(base, picked, wt):
         if rc:
             print(f"dropped {n}: fetch failed")
             continue
-        rc, _, _ = sh(*git, "merge", "--squash", head, cwd=wt)
+        rc, _, _ = sh(*git, "merge", "--squash", "-X", "no-renames",
+                        head, cwd=wt)
         if rc == 0:
             rc, _, _ = sh(*git, "commit", "-q", "--allow-empty", "-m",
                           title, cwd=wt)
