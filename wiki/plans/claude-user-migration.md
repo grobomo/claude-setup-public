@@ -64,4 +64,12 @@ queue (#807, wiki/queue/807.steps): check, then apply.
 - The admin's ~/.claude/CLAUDE.md (global rules) must be copied too.
 
 ## Phases
-Steps 1-5 are built (reboot test passed 2026-12-09). Only the admin-copy removal is left (queue #807, remove-admin-claude-copies.sh): it runs through the approval queue (gsu), so no worker card comes from it.
+Steps 1-5 above are built (card #8, reboot test passed 2026-12-09), listed so the planner never files them again:
+
+1. Create the claude account and install the sudo window (built: #8).
+2. Copy repo, state, config and keys to the claude user (built: #8).
+3. Check gh, claude, board and ssh as claude (built: #8).
+4. Switch the units to claude (built: #8).
+5. Reboot test (built: #8).
+
+Only the admin-copy removal is left (queue #807, remove-admin-claude-copies.sh): it runs through the approval queue (gsu), so no worker card comes from it and it is not a numbered phase.
