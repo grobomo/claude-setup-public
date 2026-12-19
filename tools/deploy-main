@@ -6,7 +6,7 @@
 # Plan workers-do-all-work.md step 4c, decision 0052. Runs as the
 # claude user, never root. Needs the live tree to be a git clone
 # (tools/swap-live-tree, step 4b).
-#  1 lock; fetch into a private ref (#849); nothing new -> exit 0, silent
+#  1 lock (+ #1462 merge lock, non-blocking); fetch into a private ref (#849); nothing new -> exit 0, silent
 #  2 stop (alarm) if the tree is not on branch main (#442), has
 #    local edits or cannot fast-forward
 #  3 list changed files; root-installed ones are NOT applied: open
@@ -123,6 +123,16 @@ if ! cd "$LIVE" 2>/dev/null || [ ! -e .git ]; then
 fi
 exec 9>"$STATE_DIR/deploy-main.lock"
 flock -n 9 || { log "another run is active"; exit 0; }
+
+# #1462: the merge lock every merger shares (tools/merge_lock.py):
+# held from the fetch to the fast-forward, never waited for. Busy
+# (a hand merge or the sweep is mid-merge) -> next tick.
+MLOCK=$(python3 -I "$(dirname "$0")/merge_lock.py") || MLOCK=
+if [ -n "$MLOCK" ]; then
+  mkdir -p "$(dirname "$MLOCK")"
+  exec 8>>"$MLOCK"
+  flock -n 8 || { log "merge lock busy, next tick"; exit 0; }
+fi
 
 # #442: a feature branch in the live tree would get main merged in
 br=$(git symbolic-ref --short -q HEAD) || br="(detached HEAD)"
@@ -313,6 +323,34 @@ rerender_units() {
   [ -z "$hit" ] || sc daemon-reload
   return 0
 }
+# #1505: sync_units and rerender_units only refresh units that are
+# already installed, so a unit that is new in the commit never started
+# (qa-notes, #1378). For each .service/.timer ADDED between $last and
+# $new that is not in $UNIT_DIR, run once each installer (modules/**/
+# install*.sh in $LIVE) that names its stem; installers are idempotent.
+# A failed installer only warns, like the checks of step 7. The glob
+# pathspec keeps `*` from crossing `/` (tests/test_install_x.sh and
+# verify-...-install.sh are not installers). The for-in loops split on
+# whitespace: they rely on file and unit names without spaces.
+install_new_units() {
+  local f b stem i inst="" before after
+  for f in $(git diff --diff-filter=A --name-only "$last" "$new"); do
+    case "$f" in *.service|*.timer) ;; *) continue ;; esac
+    b=$(basename "$f"); stem=${b%.*}
+    [ -e "$UNIT_DIR/$b" ] && continue
+    for i in $(git -C "$LIVE" grep -lF -e "$stem" -- ':(glob)modules/**/install*.sh' 2>/dev/null); do
+      case " $inst " in *" $i "*) ;; *) inst="$inst $i" ;; esac
+    done
+  done
+  for i in $inst; do
+    before=$(ls "$UNIT_DIR" 2>/dev/null)
+    if (cd "$LIVE" && PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin sh "$LIVE/$i" install </dev/null) >>"$LOG" 2>&1; then
+      after=$(ls "$UNIT_DIR" 2>/dev/null)
+      for b in $(comm -13 <(echo "$before") <(echo "$after")); do log "installed new unit $b via $i"; done
+    else log "WARN installer $i failed for a new unit"; fi
+  done
+  return 0
+}
 # running user services that use a changed file (#336: new script
 # code needs a restart). Prints unit names. Oneshot units and the
 # unit that runs this tool are skipped.
@@ -354,8 +392,10 @@ rollback() {
 }
 
 [ "$old" = "$new" ] || git merge -q --ff-only "$new" || { alarm "merge failed for $new"; exit 1; }
+exec 8>&-  # #1462: merge lock released; the checks below need no lock
 sync_units "$new" "$files" || rollback "unit install failed"
 rerender_units "$files" || rollback "unit re-render failed"
+install_new_units
 # ---- 6 health ----
 # checker by extension, else by shebang (most of tools/ has no ext)
 check_syntax() {

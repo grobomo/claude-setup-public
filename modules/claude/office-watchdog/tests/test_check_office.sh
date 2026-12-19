@@ -22,9 +22,12 @@ reset() {
   rm -rf "$STATE_DIR" "$TR" "$T/tr"; mkdir -p "$STATE_DIR/status" "$T/tr"
   alarm 'exit 0'
   : >"$STATE_DIR/claude-work.log"
-  # a live manager: hold the lock in the background
-  unhold
-  flock "$CLAUDE_LOCK" sleep 600 & HOLD=$!; sleep 0.2
+  # a live manager: hold the lock in the background. Keep a live
+  # holder across resets; a new one is polled until it holds the
+  # lock (no fixed sleep: 80 resets x 0.2 s was half the run, #1407)
+  if [ -n "$HOLD" ] && kill -0 "$HOLD" 2>/dev/null; then return; fi
+  flock "$CLAUDE_LOCK" sleep 600 & HOLD=$!
+  while flock -n "$CLAUDE_LOCK" true; do sleep 0.01; done
 }
 # the lock holder is flock + a sleep child: kill both
 unhold() { [ -n "$HOLD" ] && { pkill -P "$HOLD"; kill "$HOLD"; wait "$HOLD"; } 2>/dev/null; HOLD=; }
@@ -153,7 +156,7 @@ NOW=$OLDNOW
 rsetup; fakessh 'sleep 5'; ROUTE_SSH_TIMEOUT=1 run
 chk "ssh hangs -> down, run still ends" 'has "remote:example.com:down"'
 # slow answer (#1116): slower than 1 s but inside the timeout = healthy
-rsetup; fakessh "sleep 2; $ALIVE"; ROUTE_SSH_TIMEOUT=10 run
+rsetup; fakessh "sleep 1.2; $ALIVE"; ROUTE_SSH_TIMEOUT=10 run
 chk "slow answer inside the timeout: healthy" 'has "0 problem(s)"'
 # host back (#1116): down, then answering again = fixed, and the next
 # outage alarms at once (the hourly gap was reset)
@@ -360,7 +363,8 @@ chk "streak 5 -> no inbox line" '[ "$(ib)" = 0 ]'
 alarm "echo 'claude3 STUCK PR: #12 PR 34 still needs a fix after 3 fix runs'"; run
 chk "streak 6 (count changed) -> one inbox line" '[ "$(ib)" = 1 ]'
 chk "  line has key, first, msg" 'python3 -c "import json,sys; d=json.loads(open(sys.argv[1]).readline()); sys.exit(not (d[\"key\"]==sys.argv[2] and d[\"first\"]==1 and \"after 3 fix runs\" in d[\"msg\"]))" "$STATE_DIR/alarm-inbox.jsonl" "$SK"'
-for _ in $(seq 7 47); do run; done
+# streak 7, 8, then jump to 47 (41 real runs cost 5 s, #1407)
+run; run; presets "$SK" 46; run
 chk "streak 7-47 -> no more lines" '[ "$(ib)" = 1 ]'
 esetup; alarm "printf '%s\n' 'claude2 LONG: #5 running 80 min' 'claude2 HUNG: #5 no new step for 20 min'"; run
 chk "LONG key drops running N min" 'grep -q "\"worker:claude2 LONG: #5\"" "$STATE_DIR/watchdog.log"'

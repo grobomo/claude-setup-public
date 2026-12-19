@@ -10,6 +10,7 @@ trap 'rm -rf "$T"' EXIT
 P=0; F=0
 chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1))
   else echo "FAIL  $1"; echo "      out: $OUT"; F=$((F+1)); fi; }
+export XDG_STATE_HOME=$T/xdg  # #1462: never the real merge lock
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.org
 export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.org
 G() { git -C "$W/dev" "$@"; }
@@ -170,6 +171,12 @@ mk; rm -rf "$W/live/.git"; run
 chk "not a git clone: alarm, rc 1" '[ $RC = 1 ] && grep -q "not a git clone" $W/log'
 mk; echo 'echo n' >"$W/dev/a.sh"; push two; exec 8>"$W/state/deploy-main.lock"; flock -n 8; before=$(head_of); run; exec 8>&-
 chk "locked: second run does nothing" '[ $RC = 0 ] && [ "$(head_of)" = "$before" ]'
+# ---- #1462: the shared merge lock
+ML=$XDG_STATE_HOME/claude-setup/merge.lock
+mk; echo 'echo n' >"$W/dev/a.sh"; push two; mkdir -p "$(dirname "$ML")"; exec 8>"$ML"; flock -n 8; before=$(head_of); run; exec 8>&-
+chk "merge lock held: log, exit 0, no deploy" '[ $RC = 0 ] && [ "$(head_of)" = "$before" ] && grep -q "merge lock busy, next tick" $W/state/deploy-main.log && ! grep -q ALARM $W/log'
+run
+chk "merge lock free: deploys" '[ $RC = 0 ] && [ "$(head_of)" = "$(G rev-parse HEAD)" ]'
 # ---- #345: shebang checker, service restart, one card per set ----
 mk; printf '#!/bin/bash\nif then\n' >"$W/dev/mytool"; push bad; before=$(head_of); run
 chk "no extension, bash shebang: syntax error rolled back" '[ $RC = 1 ] && [ "$(head_of)" = "$before" ] && grep -q "syntax error in mytool" $W/log'
@@ -359,6 +366,24 @@ echo '# rename' >>"$W/dev/$GI/install-watch-gsu-runs.sh"; push ren; OUT=$(PATH=$
 chk "shim dir first on PATH: not in the unit" '! grep -q "$W/shim" $U && grep -q "^Environment=PATH=%h/.local/bin" $U'
 ri; rm "$U"; echo '# rename' >>"$W/dev/$GI/install-watch-gsu-runs.sh"; push ren; run
 chk "unit not installed: not created" '[ ! -e "$U" ]'
+# #1505: a unit new in the commit is installed by the installer that names it
+nu() { # new unit nu-new.timer + service, an installer for it, an installed old unit
+  mk; mkdir -p "$W/dev/modules/m"
+  printf '[Timer]\n' >"$W/dev/modules/m/nu-new.timer"; printf '[Service]\n' >"$W/dev/modules/m/nu-new.service"
+  printf '#!/bin/sh\nfor e in service timer; do cp "$(dirname "$0")/nu-new.$e" "$UNIT_DIR/"; done\nsystemctl_enable=1\necho ran >>"$W/installer-ran"\n' >"$W/dev/modules/m/install-nu.sh"
+}
+nu; mkdir -p "$W/dev/modules/m/tests"; printf '#!/bin/sh\n# nu-new\necho t >>"%s/test-ran"\n' "$W" >"$W/dev/modules/m/tests/test_install_nu.sh"; printf '#!/bin/sh\n# nu-new\necho v >>"%s/test-ran"\n' "$W" >"$W/dev/modules/m/verify-install.sh"
+push "#1505 add unit"; run
+chk "1505: a tests/test_install_x.sh or a verify-install.sh naming the stem is not run" '[ ! -e $W/test-ran ]'
+chk "1505: new unit installed by its installer" '[ -e $W/units/nu-new.timer ] && [ -e $W/units/nu-new.service ] && [ "$(wc -l <$W/installer-ran)" = 1 ]'
+chk "1505: one log line per new unit" '[ "$(grep -c "installed new unit nu-new" $W/state/deploy-main.log)" = 2 ]'
+chk "1505: existing unit untouched" 'grep -qx old $W/units/u.service'
+nu; echo x >"$W/dev/modules/m/nu-new.service"; cp "$W/dev/modules/m/nu-new.timer" "$W/dev/modules/m/nu-new.service" "$W/units/"; push "#1505 unit already installed"; run
+chk "1505: unit already installed: installer not run" '[ ! -e $W/installer-ran ]'
+mk; echo x >"$W/dev/a.sh"; push "#1505 no unit"; run
+chk "1505: no new unit: no installer, no log line" '[ ! -e $W/installer-ran ] && ! grep -q "installed new unit" $W/state/deploy-main.log'
+nu; printf '#!/bin/sh\n# nu-new\nexit 3\n' >"$W/dev/modules/m/install-nu.sh"; push "#1505 bad installer"; run
+chk "1505: failing installer only warns" '[ $RC = 0 ] && grep -q "WARN installer modules/m/install-nu.sh failed" $W/state/deploy-main.log && ! grep -q ALARM $W/log'
 # #1249: re-render prints no "unbound variable" and leaves no temp dir
 ri; mkdir "$W/tmp"; echo '# rename' >>"$W/dev/$GI/install-watch-gsu-runs.sh"; push ren; OUT=$(TMPDIR=$W/tmp "$S" 2>&1); RC=$?
 chk "1249: re-render: no unbound variable, rc 0, no temp dir left" '! grep -q "unbound variable" <<<"$OUT" && [ $RC = 0 ] && grep -q "$W/live/$GI/watch-gsu-runs.py" $U && [ -z "$(ls -A $W/tmp)" ]'
