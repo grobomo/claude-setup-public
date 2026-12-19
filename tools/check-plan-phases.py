@@ -2,12 +2,11 @@
 """#1075: open plans need a "## Phases" section.
 
 Usage: check-plan-phases [--strict] [ROOT]
-Open = the planner's is_open() (#1443: planned, building, reviewed,
-accepted, reviewed draft). Every plan's first Status word must be in
+Open = the planner's is_open() (#1443, #1446: planned, building, reviewed,
+accepted, proposed, reviewed draft). Every plan's first Status word must be in
 the planner's KNOWN set, else FAIL (always, exit 1), so a new word
 cannot hide a plan from the planner again. A missing Phases section
-FAILs under --strict only for planned/building (as before); for the
-newly open words it WARNs (6 such plans use "## Cards", follow-up). OK = the heading exists
+FAILs under --strict for every open word (#1446). OK = the heading exists
 AND the section has a numbered list (the planner's own phases(), so
 "1b." counts) or at least one non-empty line (a prose-only section
 means "no worker card comes from it"). Default: misses WARN, exit 0.
@@ -53,7 +52,7 @@ def main(argv):
         if sec and (phases(text) or sec.group(1).strip()):
             continue
         why = "no '## Phases' heading" if not sec else "empty '## Phases' section"
-        hard = strict and pl.status_word(status) in ("planned", "building")
+        hard = strict
         print("%s wiki/plans/%s: open plan has %s" % (
             "FAIL" if hard else "WARN", os.path.basename(f), why))
         miss += hard
