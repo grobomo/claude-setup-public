@@ -24,6 +24,12 @@ what already exists and prints one actionable line per problem:
                in a row: "HOST-BUSY wN Xm load L top: ..." names the
                top 3 CPU users (ps). Detect only, no kill. When
                ALL IDLE also holds, one merged line (#1403)
+  LOW-BUSY     worker under 50% busy over 3 h while worker-ok
+               cards were Queued the whole window; shows the top
+               2 lost-time causes. `show` only, never `check`;
+               folded into ALL IDLE when that fires (#1404)
+  UNREADABLE   host whose run log could not be read twice in a row
+               (never LOW-BUSY from an unreadable host; #1404)
   OLD PR       open worker PR created over OLDPR_HOURS ago (4 h,
                as the scorecard's SCORE_PR_HOURS in
                score-manager.py; age from createdAt, #1067)
@@ -70,6 +76,11 @@ OLD PR: a PR whose head has REVIEW_DIR/pr-N-HEAD12.ok is approved and
   score-manager.py), ALARM_PRS_CMD (prints the JSON of `gh pr list
   --json number,createdAt,headRefName`; default gh, -R PUBLIC_REPO
   if set), cached ALARM_PRS_TTL 300 s so `check` stays fast.
+LOW-BUSY data (#1404): ALARM_BUSY_CMD (default tools/measure-worker-busy
+  --json --causes --hours 3) prints a JSON list of {worker, host, busy,
+  causes, unreadable}; causes = [[name, minutes], ...] (or {name: min}).
+  Cached ALARM_BUSY_TTL 300 s. ALARM_LOWBUSY_PCT 50, ALARM_LOWBUSY_H 3.
+  The log gets one line per worker per 6 h (ALARM_LOWBUSY_LOG_H).
 """
 import calendar
 import fcntl
@@ -349,9 +360,94 @@ def load_now():
         return "?"
 
 
-def active(now, seen=None):
+def busy_cache_path():
+    return env("ALARM_STATE", os.path.join(st_dir(), "worker-alarm.json")) + ".busy"
+
+
+def busy_rows(now, qok):
+    """#1404: cache dict c, unreadable hosts, queued whole window. The
+    measure run is cached, so two `show` calls are one read. Nothing
+    when the tool is missing or prints no JSON."""
+    c = load(busy_cache_path())
+    if not isinstance(c.get("rows"), list) or not isinstance(c.get("unread"), dict):
+        c = {"time": 0, "rows": [], "unread": {}, "since": 0}
+    hours = max(1, int(env("ALARM_LOWBUSY_H", "3")))
+    # worker-ok cards queued since: reset the moment the queue is empty
+    if not qok:
+        c["since"] = 0
+    elif not c.get("since"):
+        c["since"] = now
+    if now - int(c.get("time") or 0) >= int(env("ALARM_BUSY_TTL", "300")):
+        cmd = env("ALARM_BUSY_CMD", "") or os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "measure-worker-busy") + \
+            f" --json --causes --hours {hours}"
+        try:
+            r = subprocess.run(shlex.split(cmd), capture_output=True, text=True, timeout=60)
+            got = json.loads(r.stdout) if r.returncode == 0 else None
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            got = None
+        if isinstance(got, list):
+            c["time"] = now
+            c["rows"] = [x for x in got if isinstance(x, dict) and x.get("worker")]
+            old = c["unread"]
+            c["unread"] = {str(x.get("host") or x["worker"]): int(old.get(
+                str(x.get("host") or x["worker"]), 0)) + 1
+                for x in c["rows"] if x.get("unreadable")}
+    bad = sorted(h for h, n in c["unread"].items() if n >= 2)
+    return c, bad, bool(c.get("since")) and now - int(c["since"]) >= hours * 3600
+
+
+def top_causes(x):
+    cs = x.get("causes") or []
+    if isinstance(cs, dict):
+        cs = list(cs.items())
+    out = []
+    for e in cs:
+        try:
+            out.append((str(e[0]), float(e[1])))
+        except (TypeError, ValueError, IndexError, KeyError):
+            continue
+    out.sort(key=lambda e: -e[1])
+    return ", ".join(f"{n} {round(m)}m" for n, m in out[:2])
+
+
+def low_busy(now, qok, workers, a, mode):
+    """#1404: LOW-BUSY / UNREADABLE lines for `show` only (the Stop hook
+    runs `check` and must not loop on them)."""
+    if mode != "show":
+        return
+    c, bad, whole = busy_rows(now, qok)
+    for h in bad:
+        a[f"busy:unreadable:{h}"] = (0, f"UNREADABLE {h}: busy % not readable twice in a row")
+    lim = int(env("ALARM_LOWBUSY_PCT", "50"))
+    hrs = max(1, int(env("ALARM_LOWBUSY_H", "3")))
+    logged = c.setdefault("logged", {})
+    for x in c["rows"] if whole else []:
+        w = str(x["worker"])
+        if x.get("unreadable") or w not in workers or not isinstance(x.get("busy"), (int, float)):
+            continue
+        if x["busy"] >= lim:
+            continue
+        why = top_causes(x)
+        txt = f"LOW-BUSY {w} {round(x['busy'])}% {hrs}h" + (f" ({why})" if why else "")
+        if "router:allidle" in a:  # one line per problem
+            t, line = a["router:allidle"]
+            a["router:allidle"] = (t, line + "; " + txt)
+        else:
+            a[f"{w}:lowbusy"] = (0, txt)
+        if now - int(logged.get(w, 0)) >= int(env("ALARM_LOWBUSY_LOG_H", "6")) * 3600:
+            logged[w] = now
+            log(txt)
+    try:
+        save(busy_cache_path(), c)
+    except OSError:
+        pass
+
+
+def active(now, seen=None, mode="check"):
     """{key: (threshold_s, line)} for every problem seen now. seen: the
-    first-seen map of worker-alarm.json (HOST-BUSY names its age, #1403)."""
+    first-seen map of worker-alarm.json (HOST-BUSY names its age, #1403).
+    mode show adds LOW-BUSY lines (#1404)."""
     seen = seen or {}
     if not route_enabled():
         return {"router:off": (0, "router ROUTER OFF: ROUTE_ENABLED is not 1; "
@@ -429,6 +525,7 @@ def active(now, seen=None):
         a["router:nocards"] = (mins("ALARM_NOCARDS_MIN", 5),
                                "router NO CARDS: no worker-ok card in Queued; "
                                "free: " + ", ".join(nocards))
+    low_busy(now, qok, workers, a, mode)
     a.update(old_prs(now))
     for r in rs:
         if r[0] == "db":
@@ -523,7 +620,7 @@ def run(a, sp):
     if a not in ([], ["show"]):
         print(next(p for p in __doc__.split("\n\n") if p.startswith("Usage")), file=sys.stderr)
         return 2
-    cur = active(now, st["seen"])
+    cur = active(now, st["seen"], "show" if a == ["show"] else "check")
     # an alarm that cleared ends its episode; old acks expire
     st["seen"] = {k: v for k, v in st["seen"].items() if k in cur}
     st["ack"] = {k: v for k, v in st["ack"].items() if v > now}

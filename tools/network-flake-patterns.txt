@@ -1,0 +1,12 @@
+# Network errors that mean "GitHub or the network was down", not a
+# real failure (#1441). One Python regex per line, matched against
+# each failed job's ##[error] lines. A run is rerun only when EVERY
+# failed job has at least one line matching. Lines with # are notes.
+Failed to connect to github\.com port 443
+returned error: 503
+RPC failed; curl 56
+curl 92 HTTP/2 stream .*CANCEL
+early EOF
+bad pack header
+Docker pull failed with exit code 1
+curl: \(7\)
