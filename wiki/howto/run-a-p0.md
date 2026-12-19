@@ -6,10 +6,10 @@ Status (2026-12-15): this page describes P0 v2. Auto-split (#556) and the grace 
 
 ## What P0 does
 
-1. **Pending.** The user picks card N. Until N or an open `p0-of-N` card has `worker-ok`, nothing stops (#467) and the manager gets an urgent `p0` item to plan it.
+1. **Pending.** The user picks card N. Until N or an open `p0-of-N` card is startable (no `manager` or `blocked` label), nothing stops (#467) and the manager gets an urgent `p0` item to plan it.
 2. **Grace notice.** Each worker on another card gets one notice: commit and push your WIP, no PR, end your turn. It has about 1 minute (plus up to one router tick).
 3. **Stop.** After the grace the router stops the worker. Its card goes back to Queued and resumes later from its saved branch. No failure is counted.
-4. **Split.** The router auto-splits N into `p0-of-N` sub-cards (labels `worker-ok`, `p0-of-N`, title "... (part of #N)"), at most one per worker, at most 3 splits per P0. Off switch: `ROUTE_P0_SPLIT=off`.
+4. **Split.** The router auto-splits N into `p0-of-N` sub-cards (label `p0-of-N`, title "... (part of #N)"), at most one per worker, at most 3 splits per P0. Off switch: `ROUTE_P0_SPLIT=off`.
 5. **Standby.** Workers get only N and `p0-of-N` cards. A worker with nothing to do shows `p0-standby` in the app and heartbeat. It is NOT released to normal cards: no going back to other work while P0 is active.
 6. **End.** N gets Priority P1 (the manager moves it to Verify), `STATE/P0` is removed, normal routing resumes on the next tick.
 
@@ -18,7 +18,7 @@ Status (2026-12-15): this page describes P0 v2. Auto-split (#556) and the grace 
 The `p0` secretary item prints the same steps (P0_GUIDE in `tools/secretary`).
 
 - Keep your session; P0 never stops the manager.
-- Plan N at once: small card -> add `worker-ok` to N; big card -> split it, or let the router split it and add sub-issues it missed.
+- Plan N at once: small card -> make sure N has no `manager` or `blocked` label; big card -> split it, or let the router split it and add sub-issues it missed.
 - Drop all other work: reply to the user, review and merge P0 PRs, improve the P0 automation.
 - Do not release workers (`STATE/P0-release` is the old v1 way).
 
@@ -35,3 +35,5 @@ By hand, when all sub-PRs are merged and tested:
 Never leave `STATE/P0` behind: the router would keep every worker on N.
 
 Check it worked: the app header button no longer shows "#N", and within a router tick workers pick up normal Queued cards.
+
+Note (#1490): the `worker-ok` label is a no-op (decision 0087); it may stay on old cards.

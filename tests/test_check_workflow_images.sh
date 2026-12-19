@@ -78,5 +78,30 @@ check "9 dir scan: .yml and .yaml only" '[ $rc -eq 1 ] && [[ "$out" == *"bad.yml
 run
 check "10 this repo's workflows use no Docker Hub image" '[ $rc -eq 0 ]'
 
+# #1369: --no-ecr also refuses public.ecr.aws (anonymous data limit).
+f=$(yml 11 'jobs:
+  a:
+    container: public.ecr.aws/docker/library/debian:12
+  b:
+    container: ghcr.io/${{ github.repository_owner }}/ci-mirror/debian@sha256:1d04200c2ece1d4d75a2a6f8e11ebce7d86a2ae28b34bb2c9cbb3ee9f4953e75
+  c:
+    steps:
+      - run: docker run --rm public.ecr.aws/docker/library/alpine:3.20 true')
+run "$f"
+check "11 default mode still allows ECR Public" '[ $rc -eq 0 ]'
+run --no-ecr "$f"
+check "12 --no-ecr finds ECR (container + run), not ghcr" '[ $rc -eq 1 ] && [[ "$out" == *":3: public.ecr.aws/docker/library/debian:12"* ]] && [[ "$out" == *":8: public.ecr.aws/docker/library/alpine:3.20"* ]] && [ "$(grep -c "w11.yml" <<<"$out")" -eq 2 ]'
+
+# Self-activating: once the jobs are switched to the ghcr mirror (decision
+# 0120, step 2), no workflow may name ECR Public any more. The signal is a
+# job that uses the mirror path; the mirror workflow file alone (step 1)
+# still names ECR as its copy source, and jobs may not be switched yet.
+if grep -lE 'ci-mirror/' "$ROOT"/.github/workflows/*.yml 2>/dev/null | grep -qv 'mirror-ci-images.yml'; then
+  run --no-ecr
+  check "13 this repo's workflows pull nothing from ECR Public" '[ $rc -eq 0 ]'
+else
+  echo "SKIP  13 jobs not switched to the ghcr mirror yet (decision 0120)"
+fi
+
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

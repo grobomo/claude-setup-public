@@ -472,13 +472,14 @@ def reviews_waiting(sid):
 UNTRIAGED_REASON = ("{} urgent Queued card(s) wait untriaged: workers skip them (no "
                     "worker-ok), nobody owns them (#343):\n{}\n"
                     "For each: add worker-ok or tag {{claude}} with a reason "
-                    "(gh issue edit N --add-label worker-ok, or: tools/board agent N claude "
+                    "(gh issue edit N --add-label worker-ok; a card held with manager: "
+                    "tools/route-act relabel N; or: tools/board agent N claude "
                     "plus a comment why).")
 
 
 STARVED_REASON = ("{} starved (idle, no worker-ok card for 5+ min) (#403): "
                   "queue worker-ok cards or split one (gh issue edit N "
-                  "--add-label worker-ok).")
+                  "--add-label worker-ok; a held card: tools/route-act relabel N).")
 
 
 def untriaged_waiting(key="untriaged"):

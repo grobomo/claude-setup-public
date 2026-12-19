@@ -17,7 +17,11 @@ Where images are looked for, per line (continuations joined):
 Values with `${{` are skipped: the matrix values are checked where
 they are defined.
 
-Usage: check-workflow-images [FILE|DIR ...]
+With --no-ecr, public.ecr.aws is refused too: its anonymous pulls hit
+"Data limit exceeded" on 2026-12-18 (#1369, decision 0120). Images
+come from our own ghcr.io mirror then.
+
+Usage: check-workflow-images [--no-ecr] [FILE|DIR ...]
 Default: .github/workflows of this repo.
 Prints `FILE:LINE: IMAGE` per finding.
 Exit 0 clean, 1 findings, 2 usage error.
@@ -42,11 +46,17 @@ EXPR_RE = re.compile(r"\$\{\{.*?\}\}")
 ITEM_RE = re.compile(r"^\s*-\s+['\"]?([^\s'\"#\[\]{},]+)['\"]?\s*(?:#.*)?$")
 
 
+NO_ECR = False
+
+
 def is_hub(ref):
-    """True if ref (no ${{ }}) would be pulled from Docker Hub."""
+    """True if ref (no ${{ }}) would be pulled from Docker Hub
+    (or, with --no-ecr, from ECR Public)."""
     ref = ref.strip().strip("'\"")
     if not ref or "${" in ref or "$" in ref:
         return False
+    if NO_ECR and ref.startswith("public.ecr.aws/"):
+        return True
     first = ref.split("/", 1)[0]
     if "/" in ref and first in HUB_HOSTS:
         return True
@@ -155,6 +165,10 @@ def targets(args):
 
 
 def main(argv):
+    global NO_ECR
+    if "--no-ecr" in argv:
+        NO_ECR = True
+        argv = [a for a in argv if a != "--no-ecr"]
     if any(a in ("-h", "--help") for a in argv):
         print(__doc__)
         return 0
@@ -164,8 +178,8 @@ def main(argv):
     for p, n, r in found:
         print(f"{p}:{n}: {r}")
     if found:
-        print(f"FAIL: {len(found)} Docker Hub image(s); use a registry "
-              "host (wiki/decisions/0089)", file=sys.stderr)
+        print(f"FAIL: {len(found)} image(s) from Docker Hub or a "
+              "rate-limited registry (wiki/decisions/0089, 0120)", file=sys.stderr)
         return 1
     return 0
 
