@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2034  # r1, r2 are read inside eval
 # run-local-tests prints a suite count + ETA line and logs timings (#1504).
 cd "$(dirname "$0")/.." || exit 1
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export RUN_LOCAL_TESTS_HELD=
-# shellcheck disable=SC2034  # r1, r2 are read inside eval
 fail=0
 t() { if eval "$2"; then echo "PASS  $1"; else echo "FAIL  $1"; fail=1; fi; }
 export RUN_LOCAL_TESTS_TIMING_LOG="$T/log" RUN_LOCAL_TESTS_SHELLCHECK=0

@@ -313,10 +313,8 @@ def timing_log():
     """Per-clone log of suite seconds (#1504); env override, "" = off."""
     if "RUN_LOCAL_TESTS_TIMING_LOG" in os.environ:
         return os.environ["RUN_LOCAL_TESTS_TIMING_LOG"]
-    r = subprocess.run(["git", "rev-parse", "--git-dir"],
-                       capture_output=True, text=True)
-    return os.path.join(r.stdout.strip(), "run-local-tests-times") \
-        if r.returncode == 0 and r.stdout.strip() else ""
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    return os.path.join(base, "run-local-tests-times")
 
 
 def read_times(path):
