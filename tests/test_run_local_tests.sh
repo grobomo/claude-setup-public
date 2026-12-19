@@ -212,4 +212,15 @@ GIT_DIR=$S/.git GIT_WORK_TREE=$S GIT_INDEX_FILE=$S/.git/index LOCAL_TESTS_CONF=$
 after=$(find "$S" -type f -not -path '*/hooks/*' | sort | xargs cat | md5sum)
 check "T48 suite sees no git env vars" '[ $rc = 0 ] && grep -q "^ok   test -z" "$T/o"'
 check "T49 scratch repo refs and config unchanged" '[ "$before" = "$after" ] && [ -z "$(git -C "$S" branch --list)" ]'
+# T50-T52 (#1565): RUN_LOCAL_TESTS_JOBS runs suites at once; default serial
+printf 's/\tsleep 2; echo one\ns/\tsleep 2; echo two\ns/\tfalse\n' > "$T/confp"
+t0=$SECONDS
+LOCAL_TESTS_CONF=$T/confp RUN_LOCAL_TESTS_SHELLCHECK=0 RUN_LOCAL_TESTS_JOBS=3 r s/f
+d3=$((SECONDS-t0))
+check "T50 JOBS=3: 2 sleepy suites overlap (under 4 s)" '[ "$d3" -lt 4 ]'
+check "T51 JOBS=3: every suite reported, failure kept, exit 1" '[ $rc = 1 ] && grep -q "^ok   sleep 2; echo one" "$T/o" && grep -q "^ok   sleep 2; echo two" "$T/o" && grep -q "^FAIL false" "$T/o"'
+t0=$SECONDS
+LOCAL_TESTS_CONF=$T/confp RUN_LOCAL_TESTS_SHELLCHECK=0 r s/f
+d1=$((SECONDS-t0))
+check "T52 default is serial (4 s or more)" '[ "$d1" -ge 4 ]'
 echo "passed $pass, failed $fail"; [ "$fail" = 0 ]
