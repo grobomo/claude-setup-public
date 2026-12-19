@@ -555,7 +555,9 @@ class Sweep:
         arc, _ = call(self.sec, "add-local", "alert", f"PR {n}: conflict, no route",
                       f"PR {n} (card #{card}) has a conflict and the router does not"
                       f" track card #{card}, so no worker will rebase it (head {head[:7]})."
-                      f" Take the manager/blocked label off the card, or close the PR.")
+                      f" The card has no route row (not a label: a held label keeps"
+                      f" the route of an open PR, #1561). Close the PR, or move"
+                      f" the card to Queued so the router adopts the PR.")
         if arc:
             log(f"{who}: could not queue the no-route alert (rc {arc})")
         else:
