@@ -462,12 +462,12 @@ chk "L10 with ALL IDLE: one line" 'has "ALL IDLE" && has "LOW-BUSY claude2 30%" 
 # #1521: a shared fleet-wide top cause -> one fleet line
 export ROUTE_WORKERS="claude2 claude4 claude5"
 lbn() { printf '{"time": %s, "queued_ok": [7], "workers": {"claude2": {"state": "busy", "cards": []}, "claude4": {"state": "busy", "cards": []}, "claude5": {"state": "busy", "cards": []}}}' "$NOW" >"$STATE_DIR/router-heartbeat.json"; }
-fl() { printf '[{"worker":"claude2","busy":40,"causes":[["p0-standby/B,C",100],["idle",5]]},{"worker":"claude4","busy":30,"causes":[["p0-standby/B,C",110]]},{"worker":"claude5","busy":20,"causes":{"%s":120,"idle":3}}]' "$1" >"$T/busy.json"; }
-reset; rm -f "$STATE_DIR"/*.busy; fl "p0-standby/D"; lbn; run show; NOW=$((T0+11000)); lbn; run show
+lbfleet() { printf '[{"worker":"claude2","busy":40,"causes":[["p0-standby/B,C",100],["idle",5]]},{"worker":"claude4","busy":30,"causes":[["p0-standby/B,C",110]]},{"worker":"claude5","busy":20,"causes":{"%s":120,"idle":3}}]' "$1" >"$T/busy.json"; }
+reset; rm -f "$STATE_DIR"/*.busy; lbfleet "p0-standby/D"; lbn; run show; NOW=$((T0+11000)); lbn; run show
 chk "L11 3 workers p0-standby: 1 fleet line" 'has "LOW-BUSY fleet: claude2,claude4,claude5 p0-standby 330m" && [ "$(grep -c LOW-BUSY <<<"$OUT")" = 1 ]'
 reset; rm -f "$STATE_DIR"/*.busy; printf '[{"worker":"claude2","busy":40,"causes":[["p0-standby/B",100]]},{"worker":"claude4","busy":30,"causes":[["host-busy",110]]}]' >"$T/busy.json"; lbn; run show; NOW=$((T0+11000)); lbn; run show
 chk "L12 1 p0-standby + 1 host-busy: 2 lines" 'has "LOW-BUSY claude2 40%" && has "LOW-BUSY claude4 30%" && ! has "fleet" && [ "$(grep -c LOW-BUSY <<<"$OUT")" = 2 ]'
-reset; rm -f "$STATE_DIR"/*.busy; fl "host-busy"; lbn; run show; NOW=$((T0+11000)); lbn; run show
+reset; rm -f "$STATE_DIR"/*.busy; lbfleet "host-busy"; lbn; run show; NOW=$((T0+11000)); lbn; run show
 chk "L13 2 fleet + 1 host-busy: fleet line + own line" 'has "LOW-BUSY fleet: claude2,claude4 p0-standby 210m" && has "LOW-BUSY claude5 20%" && [ "$(grep -c LOW-BUSY <<<"$OUT")" = 2 ]'
 export ROUTE_WORKERS=claude2
 : >"$T/busy.json"; rm -f "$STATE_DIR"/*.busy
