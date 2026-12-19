@@ -1,4 +1,5 @@
 # 0134: Tier P merge followed by an alarm gets a revert card
+<!-- Index: 0134 Tier P revert card || a tier P merge followed by an alarm files a revert card (#1560) -->
 
 Topics: workers
 Status: proposed (2026-12-19, card #1560, follow-up of #1552 and decision 0133)
