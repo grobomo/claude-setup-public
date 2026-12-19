@@ -131,7 +131,7 @@ printf '#10 [Queued] w {claude2}\n#11 [Now] m {claude} {blocked}\n#12 [Queued] w
 r=""; for a in "9" "9 --manager" "10 --manager" "11 --manager" "12 --manager" "8 --manager" "5 --bogus"; do
   read -ra args <<< "$a"
   BOARD_SNAPSHOT=$T/snap818 GH=$T/gh818 $B is-open "${args[@]}" >/dev/null 2>&1; r="$r$?"; done; out=$r
-check "IO2 #818/#1499 is-open --manager: worker-ok label IGNORED (0), Agent claudeN 4, else 0; gh error 3" '[ "${r:0:6}" = 004003 ] && [ "${r:6}" != 0 ] && [ "${r:6}" != 4 ]'
+check "IO2 #818/#1499 is-open --manager: worker-ok label IGNORED (0), Agent claudeN 4, Queued {claude} no manager label 4, else 0; gh error 3" '[ "${r:0:6}" = 004043 ] && [ "${r:6}" != 0 ] && [ "${r:6}" != 4 ]'
 # #818 addendum (#703): blocked (live label) and Agent not {claude} -> 4
 o13=$(BOARD_SNAPSHOT=$T/snap818 GH=$T/gh818 $B is-open 13 --manager 2>/dev/null); r13=$?
 o14=$(BOARD_SNAPSHOT=$T/snap818 GH=$T/gh818 $B is-open 14 --manager 2>/dev/null); r14=$?
@@ -147,13 +147,13 @@ r=""; for n in 20 21 22 23 24 25 26; do BOARD_SNAPSHOT=$T/snap838 GH=$T/gh838 $B
 o20=$(BOARD_SNAPSHOT=$T/snap838 GH=$T/gh838 $B is-open 20 --manager 2>/dev/null)
 BOARD_SNAPSHOT=$T/snap838 GH=$T/gh838 $B is-open 20 >/dev/null 2>&1; r20p=$?
 out="$r $o20 $r20p"
-check "IO4 #838 --manager: Queued no label 4, manager label 0, Now 0, {claude} 0, label beats claudeN, blocked+label 0, unlisted 0" '[ "$out" = "4000000 worker-ok 0" ]'
+check "IO4 #838 --manager: Queued no label 4, manager label 0, Now 0, {claude} no label 4, label beats claudeN, blocked+label 0, unlisted 0" '[ "$out" = "4004000 worker-ok 0" ]'
 # #1499: the live worker-ok label is no longer read (was #1292: it beat the {claude} tag)
 printf '#!/bin/sh\ncase "$3" in 30) echo "OPEN worker-ok";; 31) echo "OPEN worker-ok manager";; *) echo "OPEN P2";; esac\n' > "$T/gh1292"; chmod +x "$T/gh1292"
 printf '#30 [Queued] h {claude}\n#31 [Now] m {claude}\n#32 [Now] own {claude}\n' > "$T/snap1292"
 r=""; for n in 30 31 32; do BOARD_SNAPSHOT=$T/snap1292 GH=$T/gh1292 $B is-open $n --manager >/dev/null 2>&1; r="$r$?"; done
 o30=$(BOARD_SNAPSHOT=$T/snap1292 GH=$T/gh1292 $B is-open 30 --manager 2>/dev/null)
-check "IO6 #1499 --manager: worker-ok label ignored: all three 0, nothing printed" '[ "$r $o30" = "000 " ]'
+check "IO6 #1499 --manager: Queued {claude} no manager label 4 worker-ok (handoff); manager label 0; Now 0" '[ "$r $o30" = "400 worker-ok" ]'
 # #1046: a routes.db row (any state) refuses the manager's gate, even with label manager
 python3 -I -c "
 import sqlite3,sys

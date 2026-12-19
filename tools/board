@@ -372,7 +372,11 @@ def is_open(repo, n, manager=False):
                 return 4
             if manager and MANAGER_LABEL in labels:
                 return 0
-            if manager and "{claude}" in snapshot_tags(n):
+            # #1499: a missing manager label is the handoff signal; a
+            # stale {claude} tag claims the card only when held back
+            # (blocked), as in #838. Else it falls to worker-ok (#1292).
+            if manager and "{claude}" in snapshot_tags(n) \
+                    and worker_card.held_back(labels):
                 return 0
             # #1499: no worker-ok label is read; a worker's card is any
             # open card without manager/blocked (worker_card.held_back)
