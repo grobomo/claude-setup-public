@@ -1,4 +1,5 @@
 # Second-family reviewer for plans (#259)
+<!-- Index: Second-family reviewer (#259) || other-vendor review, privacy -->
 
 Checked 2026-12-13. Question: should one plan review be done by a model from another company, and which one? Origin: #207 (same-family models go easy on each other).
 

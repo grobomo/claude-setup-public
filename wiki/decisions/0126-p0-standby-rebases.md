@@ -1,4 +1,5 @@
 # 0126: a worker in p0-standby rebases its conflicting PRs under P0
+<!-- Index: 0126 A worker in p0-standby rebases its conflicting PRs -->
 
 Status: accepted, 2026-12-18 (card #1498, manager decision for #1420). It narrows how [0110](0110-every-p0-stops-all-workers.md) is applied; it does not change 0110: no worker drops P0 work.
 

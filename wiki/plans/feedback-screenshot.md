@@ -1,4 +1,5 @@
 # Plan: feedback picture (#143)
+<!-- Index: Feedback picture (#143) || building -->
 
 Card: claude-comms#143. Phase 1 only.
 

@@ -1,4 +1,5 @@
 # 0093: Red means danger only; no worker color near red (#969, part of #914)
+<!-- Index: 0093: red means danger only (#969) || accepted -->
 
 Status: accepted (manager decision in #559).
 

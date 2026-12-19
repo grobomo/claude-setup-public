@@ -1,4 +1,5 @@
 # 0059 Protect main with a ruleset (#354)
+<!-- Index: 0059 Protect main with a ruleset: no delete, no force push (#354) || accepted -->
 
 Status: accepted, 2026-12-14
 

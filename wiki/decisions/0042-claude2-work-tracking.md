@@ -1,4 +1,5 @@
 # 0042: how claude2 does real work and is tracked
+<!-- Index: 0042: claude2 works in a clone, sends PRs; Agent field on the board -->
 
 Status: accepted 2026-12-11 (user on claude-comms#107: "Just need to be able to track who is doing what, will need separate status lines to track each claude agent", "Use whatever system you think is best but document decision"). Plan: [claude2-real-work](../plans/claude2-real-work.md).
 

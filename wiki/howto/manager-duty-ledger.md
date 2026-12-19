@@ -1,4 +1,5 @@
 # The manager duty ledger (#1134)
+<!-- Index: The manager duty ledger: count hand duties, weekly view (#1134) -->
 
 Part of #742 (plan `plans/manager-duties.md`, card G). It counts how often the manager still does a duty by hand, so the list of duties can be shrunk with data.
 

@@ -6,7 +6,7 @@ set -u
 R="${REPO_ROOT:-$(cd "$(dirname "$0")/../../../.." && pwd)}"
 cd "$R" || exit 1
 ALLOW='^wiki/(decisions|plans)/|^wiki/lessons\.md:'
-ALLOW="$ALLOW|^wiki/README\.md:.*\]\((decisions|plans)/"
+ALLOW="$ALLOW|^wiki/(README|INDEX)\.md:.*\]\((decisions|plans)/"
 ALLOW="$ALLOW|/tests/test_gsu_wording\.sh:"
 pass=0 fail=0
 ok() { echo "PASS  $1"; pass=$((pass+1)); }

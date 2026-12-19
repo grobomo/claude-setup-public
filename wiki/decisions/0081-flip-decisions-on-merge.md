@@ -1,4 +1,5 @@
 # 0081: the merge step flips "manager accepts on merge" records (#765)
+<!-- Index: 0081: the merge step flips "manager accepts on merge" records (#765) -->
 
 Status: accepted 2026-12-16 (manager, on merge of PR 545); was proposed 2026-12-16 (claude2, card #765; manager accepts on merge). This record flips itself when its PR merges.
 

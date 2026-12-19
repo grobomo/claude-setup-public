@@ -1,4 +1,5 @@
 # 0018: router stopped, PR list too big for one argument
+<!-- Index: RCA 0018: router stopped, PR list too big for one argument -->
 
 Found: 2026-12-13 05:26 CST, by me (no shadow review appeared for PR 14; `route-cards-to-workers --dry-run` showed the traceback).
 

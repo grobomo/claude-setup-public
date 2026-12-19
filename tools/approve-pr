@@ -2,7 +2,7 @@
 """approve-pr: the manager approves PR N's current head for the merge
 sweep, when its saved auto-review says needs-main-review (#606).
 
-  tools/approve-pr N [--over-changes "reason"]
+  tools/approve-pr N [REASON] [--over-changes "reason"]
 
 Reads PR N's head commit with gh, then writes REVIEW_DIR/pr-N-HEAD12.ok
 (mode 0600, first line "manager-ok #N HEAD40"). tools/self-merge-pr
@@ -16,6 +16,12 @@ changes the head, and the file no longer matches: approve again.
 Then it posts "[L4 claude] Manager: OK (head HEAD7)" on the PR through
 tools/secretary say, as a trail for humans only (never read back).
 
+A PR that touches a protected path (tools/check-protected-paths, the
+same list the merge guard uses) also gets a PR review "Manager: OK on
+HEAD12. REASON" (#1577, P0 #1420): hand-merge-pr and the guard refuse
+a protected merge until such a review exists on the head. Not
+protected: no review. Prints "review posted" or "not protected".
+
 Refuses (exit 5, nothing written, no comment) when the newest saved
 auto-review for this head, REVIEW_DIR/pr-N-HEAD12-*.md, starts with
 "[auto-review] changes": a worker would get an OK over open fixes
@@ -25,7 +31,8 @@ trail reads "Manager: OK over auto-review changes: reason".
 
 Exit: 0 approved, 1 PR not open or head unreadable, 2 file not
 written, 3 approved but the trail comment failed, 4 usage, 5 the
-head's auto-review says changes (no --over-changes).
+head's auto-review says changes (no --over-changes), 6 approved but
+the protected-path check or the review post failed (run again).
 Env: PR_REPO, else PUBLIC_REPO (env, then board.env); never
 REPO, which is the board's card repo (#714), REVIEW_DIR (default
 ~/.local/state/claude-setup/auto-reviews), SECRETARY (default
@@ -108,13 +115,41 @@ def changes_review(d, n, head):
     return fs[-1], fix
 
 
+def protected_hits(repo, n):
+    """Protected paths PR n touches (list), or None when unreadable
+    (fail closed). Renames count both names, as the guard does."""
+    r = subprocess.run(["gh", "api", "--paginate", "--slurp",
+                        f"repos/{repo}/pulls/{n}/files"],
+                       capture_output=True, text=True)
+    try:
+        pages = json.loads(r.stdout) if r.returncode == 0 else None
+        files = [f.get(k) for p in pages for f in p
+                 for k in ("filename", "previous_filename") if f.get(k)]
+    except (ValueError, TypeError, AttributeError):
+        return None
+    if not files:
+        return None
+    r = subprocess.run([os.path.join(HERE, "check-protected-paths")],
+                       input="\n".join(files) + "\n",
+                       capture_output=True, text=True)
+    if r.returncode == 0:
+        return []
+    if r.returncode != 1:
+        return None
+    return [x.split(": ", 1)[-1] for x in r.stdout.splitlines()]
+
+
 def main(a):
     over = None
+    reason = ""
     if len(a) == 3 and a[1] == "--over-changes":
         over = " ".join(a[2].split())[:200]
         a = a[:1]
         if not over:
             a = []
+    elif len(a) == 2 and a[1] != "--over-changes":
+        reason = " ".join(a[1].split())[:200]
+        a = a[:1]
     if len(a) != 1 or not a[0].isdigit():
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 4
@@ -155,6 +190,21 @@ def main(a):
         return 2
     print(f"approved: PR {n} head {head[:7]} ({path})")
     duty("approve-pr", n)
+    hits = protected_hits(repo, n)
+    if hits is None:
+        print("protected check failed: no review posted; run again")
+        return 6
+    if not hits:
+        print("not protected: no review posted")
+    else:
+        body = f"Manager: OK on {head[:12]}."
+        body += f" {over or reason}" if (over or reason) else ""
+        r = subprocess.run(["gh", "pr", "review", n, "-R", repo,
+                            "--comment", "-b", body])
+        if r.returncode:
+            print(f"review post failed (rc {r.returncode}); run again")
+            return 6
+        print(f"review posted: protected ({hits[0]})")
     sec = os.environ.get("SECRETARY") or os.path.join(HERE, "secretary")
     r = subprocess.run([sec, "say", f"{repo}#{n}", "--as", "L4 claude",
                         f"Manager: OK over auto-review changes: {over}"

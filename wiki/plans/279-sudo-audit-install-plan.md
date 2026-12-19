@@ -1,4 +1,5 @@
 # Sudo plan #279: install the fixed audit script (NOT RUN)
+<!-- Index: Sudo plan: install fixed audit (#279) || written, not run -->
 
 Status: building: the sudo run itself left (not run; code fix merged 2026-12-14; step also first line of 293.steps). A gsu run needs the user's yes. Do this
 after the PR is merged, from an up-to-date main checkout.

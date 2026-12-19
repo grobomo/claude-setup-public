@@ -1,4 +1,5 @@
 # 0101: worker runs start at low effort by default
+<!-- Index: 0101: workers run at low effort by default || accepted (#1104) -->
 
 Status: accepted 2026-12-17 (Claude; approach decisions are mine, see #72). Easy to undo.
 

@@ -1,4 +1,5 @@
 # QuickStart: join the VPN from your phone
+<!-- Index: QuickStart: join the VPN from your phone || for invited users, placeholders (#169) -->
 
 For people your admin invited (#169). About 10 minutes. You need a phone (iPhone or Android) and a way to message your admin.
 

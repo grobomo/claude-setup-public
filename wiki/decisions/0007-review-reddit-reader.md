@@ -1,4 +1,5 @@
 # 0007 Security review: reddit-reader
+<!-- Index: 0007 Security review: reddit-reader -->
 
 Date: 2026-12-06. Status: accepted 2026-12-06: option 1, with safeguards (user accepts the terms risk). Reviewed per global rule 6.
 

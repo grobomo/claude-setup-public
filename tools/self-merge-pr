@@ -17,7 +17,9 @@ first one that fails stops it (fail closed):
    passed or skipped (none pending, failed or cancelled).
 3. No protected path: tools/check-protected-paths (next to this
    file) exits 0 on the PR's files, old names of renames included.
-   A missing checker means "not merged" (step 2, #285).
+   A missing checker means "not merged" (step 2, #285). Exit 4
+   (#1552: tier P process tools only) passes this gate but forces
+   gate 4 to block for this PR, whatever REVIEW_GATE says.
 4. Self-review, only with REVIEW_GATE=block (#948, decision 0091:
    by default a green, unprotected worker PR merges without waiting
    for the model review; its findings become a follow-up card).
@@ -58,6 +60,7 @@ import re
 import stat
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 CHECKER = os.path.join(HERE, "check-protected-paths")
@@ -94,6 +97,23 @@ def run(cmd, **kw):
         return subprocess.run(cmd, capture_output=True, text=True, **kw)
     except OSError as e:
         raise Stop(2, f"cannot run {os.path.basename(cmd[0])}: {e.strerror}")
+
+
+def log_tier_p_merge(n, repo, head):
+    """#1560: remember a tier P merge so the alarm agent can revert it
+    if an alarm follows within 1 h. Best effort: never fails the merge."""
+    try:
+        sha = json.loads(gh("api", f"repos/{repo}/pulls/{n}")).get("merge_commit_sha") or head
+    except (Stop, ValueError):
+        sha = head
+    d = os.environ.get("STATE_DIR") or os.path.expanduser("~/.local/state/claude-setup")
+    try:
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "tier-p-merges.jsonl"), "a") as f:
+            f.write(json.dumps({"t": int(time.time()), "pr": int(n),
+                                "sha": sha}) + "\n")
+    except OSError:
+        pass
 
 
 def gh(*a):
@@ -189,8 +209,11 @@ def gate_paths(n, repo):
         hits = [x.split(": ", 1)[-1] for x in r.stdout.splitlines()]
         raise Stop(1, "protected path: " + ", ".join(hits[:5])
                    + "\n" + PROTECTED_HINT)
+    if r.returncode == 4:
+        return True  # #1552: tier P only -> the review gate blocks
     if r.returncode != 0:
         raise Stop(2, f"check-protected-paths failed (rc {r.returncode})")
+    return False
 
 
 def review_dir():
@@ -301,11 +324,13 @@ def main(a):
             return 3
         gate_ci(head, repo)
         print("gate ci: ok")
-        gate_paths(n, repo)
-        print("gate protected-paths: ok")
+        tier_p = gate_paths(n, repo)
+        print("gate protected-paths: ok"
+              + (" (tier P: review gate blocks, #1552)" if tier_p else ""))
         if mgr:
             print("gate self-review: ok")  # the .ok was checked first
-        elif os.environ.get("REVIEW_GATE", "advisory") != "block":
+        elif (not tier_p
+              and os.environ.get("REVIEW_GATE", "advisory") != "block"):
             # #948 (decision 0091): green CI + no protected path is
             # enough; the review's findings become a follow-up card.
             print("gate self-review: advisory (#948), not waited on")
@@ -320,6 +345,8 @@ def main(a):
             return 0
         gh("pr", "merge", n, "-R", repo, "--squash",
            "--match-head-commit", head)
+        if tier_p:
+            log_tier_p_merge(n, repo, head)
     except Stop as e:
         print(f"not merged: {e}")
         return e.code

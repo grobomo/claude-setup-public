@@ -1,4 +1,5 @@
 # Plan: keep the root disk under 70% (#719)
+<!-- Index: Disk under 70% (#719) || reviewed; monitor to a worker, root steps need gsu -->
 
 Status: building: step 11 left (cold storage, waits on the backup server). Steps 1-10 built 2026-12-15..16 (#719).
 
