@@ -90,7 +90,7 @@ printf '{"t":%s,"w":"lc","state":"p0-standby","why":"H,G"}\n' $((B+7200+1200))
 } >"$H"
 o=$(ROUTE_WORKER_TICKS=$H python3 -I "$M" --hours 10 --causes)
 echo "$o"
-grep -q 'merge-backlog/p0-standby  *10m$' <<<"$o" && ok "H dominates: merge-backlog" || no "H label"
-grep -q 'no-cards/G,H  *10m$' <<<"$o" && ok "G dominates: label kept" || no "G label"
-grep -q 'p0-standby/H,G  ' <<<"$o" && ok "no counts: label kept" || no "plain label"
+echo "$o" | grep -q 'merge-backlog/p0-standby  *10m$' && ok "H dominates: merge-backlog" || no "H label"
+echo "$o" | grep -q 'no-cards/G,H  *10m$' && ok "G dominates: label kept" || no "G label"
+echo "$o" | grep -q 'p0-standby/H,G  ' && ok "no counts: label kept" || no "plain label"
 exit $fail
