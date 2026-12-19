@@ -362,6 +362,16 @@ touch "$REVIEW_DIR/pr-813-aaaaaaaaaaaa.ok"; reset; hb busy; prh 13 $H1; run
 chk "O9 13 h, .ok: backlog line only" 'has "MERGE BACKLOG: 1 approved PRs wait to merge (oldest 13 h, PR 813)" && ! has "OLD PR"'
 reset; hb busy; prh 5 $H0; run
 chk "O10 .ok is for an older head: OLD PR" 'has "open 5 h (limit 4)" && ! has "MERGE BACKLOG"'
+# #1522: .ok for an older head, same patch-id -> backlog; else OLD PR
+rm -f "$REVIEW_DIR"/*.ok; touch "$REVIEW_DIR/pr-813-$(echo $H0|cut -c1-12).ok"
+printf '#!/bin/sh\nexit 0\n' >"$T/carry-yes"; printf '#!/bin/sh\nexit 1\n' >"$T/carry-no"; chmod +x "$T"/carry-*
+reset; hb busy; prh 5 $H1; ALARM_CARRY_CMD="$T/carry-yes" run
+chk "O14 old-head .ok, same patch: backlog, no OLD PR" 'has "MERGE BACKLOG" && ! has "OLD PR"'
+reset; hb busy; prh 5 $H1; ALARM_CARRY_CMD="$T/carry-no" run
+chk "O15 old-head .ok, other patch: OLD PR" 'has "OLD PR: #1067 PR 813" && ! has "MERGE BACKLOG"'
+reset; hb busy; prh 5 $H1; run
+chk "O16 old-head .ok, no git object: fail closed, OLD PR" 'has "OLD PR: #1067 PR 813"'
+rm -f "$REVIEW_DIR"/*.ok; touch "$REVIEW_DIR/pr-813-aaaaaaaaaaaa.ok"
 reset; hb busy; prh 13 $H1; K1=$(WORKER_ALARM_CMD="python3 $S show" ALARM_NOW=$NOW python3 -I "$T/key.py" "$CO")
 NOW=$((T0+3600)); hb busy; prh 14 $H1
 K2=$(WORKER_ALARM_CMD="python3 $S show" ALARM_NOW=$NOW python3 -I "$T/key.py" "$CO")
@@ -459,6 +469,17 @@ reset; rm -f "$STATE_DIR"/*.busy; busy 30
 printf '{"time": %s, "queued_ok": [7], "workers": {"claude2": {"state": "idle", "cards": []}}}' "$NOW" >"$STATE_DIR/router-heartbeat.json"; run show
 NOW=$((T0+11000)); printf '{"time": %s, "queued_ok": [7], "workers": {"claude2": {"state": "idle", "cards": []}}}' "$NOW" >"$STATE_DIR/router-heartbeat.json"; run show
 chk "L10 with ALL IDLE: one line" 'has "ALL IDLE" && has "LOW-BUSY claude2 30%" && [ "$(grep -c "LOW-BUSY\|ALL IDLE" <<<"$OUT")" = 1 ]'
+# #1521: a shared fleet-wide top cause -> one fleet line
+export ROUTE_WORKERS="claude2 claude4 claude5"
+lbn() { printf '{"time": %s, "queued_ok": [7], "workers": {"claude2": {"state": "busy", "cards": []}, "claude4": {"state": "busy", "cards": []}, "claude5": {"state": "busy", "cards": []}}}' "$NOW" >"$STATE_DIR/router-heartbeat.json"; }
+lbfleet() { printf '[{"worker":"claude2","busy":40,"causes":[["p0-standby/B,C",100],["idle",5]]},{"worker":"claude4","busy":30,"causes":[["p0-standby/B,C",110]]},{"worker":"claude5","busy":20,"causes":{"%s":120,"idle":3}}]' "$1" >"$T/busy.json"; }
+reset; rm -f "$STATE_DIR"/*.busy; lbfleet "p0-standby/D"; lbn; run show; NOW=$((T0+11000)); lbn; run show
+chk "L11 3 workers p0-standby: 1 fleet line" 'has "LOW-BUSY fleet: claude2,claude4,claude5 p0-standby 330m" && [ "$(grep -c LOW-BUSY <<<"$OUT")" = 1 ]'
+reset; rm -f "$STATE_DIR"/*.busy; printf '[{"worker":"claude2","busy":40,"causes":[["p0-standby/B",100]]},{"worker":"claude4","busy":30,"causes":[["host-busy",110]]}]' >"$T/busy.json"; lbn; run show; NOW=$((T0+11000)); lbn; run show
+chk "L12 1 p0-standby + 1 host-busy: 2 lines" 'has "LOW-BUSY claude2 40%" && has "LOW-BUSY claude4 30%" && ! has "fleet" && [ "$(grep -c LOW-BUSY <<<"$OUT")" = 2 ]'
+reset; rm -f "$STATE_DIR"/*.busy; lbfleet "host-busy"; lbn; run show; NOW=$((T0+11000)); lbn; run show
+chk "L13 2 fleet + 1 host-busy: fleet line + own line" 'has "LOW-BUSY fleet: claude2,claude4 p0-standby 210m" && has "LOW-BUSY claude5 20%" && [ "$(grep -c LOW-BUSY <<<"$OUT")" = 2 ]'
+export ROUTE_WORKERS=claude2
 : >"$T/busy.json"; rm -f "$STATE_DIR"/*.busy
 
 # --- flow alarms (#1489): LOW-SUPPLY, SLOW-DISPATCH, MERGE BACKLOG p95 ---
