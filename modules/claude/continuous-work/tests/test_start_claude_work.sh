@@ -149,6 +149,27 @@ reset_tm; out=$(sh "$S")
 check "SA8 2 starts + 6 resume starts in the hour: plain start still allowed" '[[ "$out" == *STARTED* ]] && tail -n 1 $STATE_DIR/claude-work.starts | grep -qv " resume$"'
 reset_tm
 
+# #1411 Handoff restarts: tagged, own cap (8), stale marker = crash.
+reset_tm; rm -f "$STATE_DIR/claude-work.starts" "$STATE_DIR/ALERT-claude-work"; n=$(date +%s)
+for i in 1 2 3; do printf '%s handoff\n' $((n-300+i)) >> "$STATE_DIR/claude-work.starts"; done
+: > "$STATE_DIR/RESTART-HANDOFF"; out=$(sh "$S")
+check "HO1 4th handoff start in the hour: starts, tagged, marker removed" '[[ "$out" == *STARTED* ]] && tail -n 1 $STATE_DIR/claude-work.starts | grep -q " handoff$" && [ ! -e "$STATE_DIR/RESTART-HANDOFF" ]'
+reset_tm; rm -f "$STATE_DIR/claude-work.starts" "$STATE_DIR/ALERT-claude-work"
+for i in 1 2 3 4 5 6 7 8; do printf '%s handoff\n' $((n-300+i)) >> "$STATE_DIR/claude-work.starts"; done
+: > "$STATE_DIR/RESTART-HANDOFF"; out=$(sh "$S")
+check "HO2 9th handoff start: back-off, alert says handoff restarts" '[[ "$out" == BACKOFF*"handoff restarts"* ]] && grep -q "handoff restarts" $STATE_DIR/ALERT-claude-work && ! alive'
+reset_tm; rm -f "$STATE_DIR/claude-work.starts" "$STATE_DIR/ALERT-claude-work"
+printf '%s\n' $((n-30)) $((n-20)) $((n-10)) > "$STATE_DIR/claude-work.starts"
+out=$(sh "$S")
+check "HO3 3 untagged starts still trip back-off" '[[ "$out" == BACKOFF* ]] && ! alive'
+: > "$STATE_DIR/RESTART-HANDOFF"; touch -d "11 minutes ago" "$STATE_DIR/RESTART-HANDOFF"; out=$(sh "$S")
+check "HO4 stale marker (11 min): removed, counted as crash, back-off" '[[ "$out" == *"stale RESTART-HANDOFF"*BACKOFF* ]] && [ ! -e "$STATE_DIR/RESTART-HANDOFF" ]'
+reset_tm; rm -f "$STATE_DIR/claude-work.starts" "$STATE_DIR/ALERT-claude-work"
+printf '%s\n' $((n-30)) $((n-20)) $((n-10)) > "$STATE_DIR/claude-work.starts"
+: > "$STATE_DIR/RESTART-HANDOFF"; out=$(sh "$S")
+check "HO5 fresh marker with 3 crashes in window: handoff start is allowed" '[[ "$out" == *STARTED* ]]'
+rm -f "$STATE_DIR/ALERT-claude-work"
+
 # #305 Hand start: start-work takes the same lock and session, so the
 # watchdog sees it as running; a dead holder is stale (restart).
 reset_tm; rm -f "$STATE_DIR/claude-work.starts" "$STATE_DIR/ALERT-claude-work"

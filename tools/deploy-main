@@ -67,6 +67,7 @@ ALARM_FILE=$STATE_DIR/deploy-alarm.txt
 LOG=$STATE_DIR/deploy-main.log
 REJECTED=$STATE_DIR/deploy-rejected.txt
 LAST=$STATE_DIR/deploy-last-commit.txt
+OK_STAMP=$STATE_DIR/deploy-ok-stamp
 CARDED=$STATE_DIR/deploy-carded-sets.txt
 LOCKSKIPS=$STATE_DIR/deploy-lock-skips.txt
 STALE_LOCK_AGE=${STALE_LOCK_AGE:-600}
@@ -95,7 +96,23 @@ FLEET_RE='^modules/vps-builder/(roles/|site\.yml$|group_vars/|files/|ansible\.cf
 NOROOT_RE='(^|/)tests/|\.md$|^modules/vps-builder/(validate-approval-requests\.py|apply-approval-requests\.py|run-fleet-deploy\.sh|sign-log-cert\.sh|make-log-request\.sh)$|^modules/claude/gsu-run/(install-watch-gsu-runs\.sh|watch-gsu-runs\.py|install-sudo-audit-github-record\.sh|post-sudo-audits-to-github\.sh|retire-ran-sudo-plans\.sh|gsu-path|unit-installers\.list)$|^modules/system/maintenance/clean-own-tmp\.(sh|service|timer)$'
 mkdir -p "$STATE_DIR" || exit 1
 log() { echo "$(date '+%F %T') $*" >>"$LOG"; }
+# #1472: a run that got past the fetch and raised no alarm writes the
+# epoch to deploy-ok-stamp (atomic), so the watchdog drops older alarm
+# lines. Runs with nothing new count too. One EXIT trap does both this
+# and the #1249 temp dir cleanup.
+RERENDER_TMP=
+FETCHED=; ALARMED=
+on_exit() {
+  local rc=$?
+  rm -rf "${RERENDER_TMP:-}"
+  if [ "$rc" = 0 ] && [ -n "$FETCHED" ] && [ -z "$ALARMED" ]; then
+    date +%s >"$OK_STAMP.$$" 2>/dev/null && mv -f "$OK_STAMP.$$" "$OK_STAMP" 2>/dev/null
+  fi
+  return 0
+}
+trap on_exit EXIT
 alarm() {
+  ALARMED=1
   log "ALARM $*"; echo "$(date '+%F %T') deploy-main: $*" >>"$ALARM_FILE"
   [ -z "$ALARM_CMD" ] || "$ALARM_CMD" "deploy-main: $*"
   echo "deploy-main: ALARM $*" >&2
@@ -128,6 +145,7 @@ br=$(git symbolic-ref --short -q HEAD) || br="(detached HEAD)"
 TARGET=refs/deploy-main/target
 git fetch -q "$REMOTE" "+main:$TARGET" "+main:refs/remotes/$REMOTE/main" \
   || { alarm "fetch failed"; exit 1; }
+FETCHED=1
 old=$(git rev-parse HEAD); new=$(git rev-parse "$TARGET")
 # guard: only a commit that is on REMOTE main may go live
 git merge-base --is-ancestor "$new" "refs/remotes/$REMOTE/main" \
@@ -281,8 +299,6 @@ sync_units() {
 # #1249: the temp dir lives in a script-level var, so the one EXIT
 # trap still sees it after the function returned (a trap on a local
 # died with "rt: unbound variable" under set -u).
-RERENDER_TMP=
-trap 'rm -rf "${RERENDER_TMP:-}"' EXIT
 rerender_units() {
   local idir=modules/claude/gsu-run i f b hit=
   [ -f "$LIVE/$idir/unit-installers.list" ] || return 0
@@ -305,6 +321,34 @@ rerender_units() {
     done
   done <"$LIVE/$idir/unit-installers.list"
   [ -z "$hit" ] || sc daemon-reload
+  return 0
+}
+# #1505: sync_units and rerender_units only refresh units that are
+# already installed, so a unit that is new in the commit never started
+# (qa-notes, #1378). For each .service/.timer ADDED between $last and
+# $new that is not in $UNIT_DIR, run once each installer (modules/**/
+# install*.sh in $LIVE) that names its stem; installers are idempotent.
+# A failed installer only warns, like the checks of step 7. The glob
+# pathspec keeps `*` from crossing `/` (tests/test_install_x.sh and
+# verify-...-install.sh are not installers). The for-in loops split on
+# whitespace: they rely on file and unit names without spaces.
+install_new_units() {
+  local f b stem i inst="" before after
+  for f in $(git diff --diff-filter=A --name-only "$last" "$new"); do
+    case "$f" in *.service|*.timer) ;; *) continue ;; esac
+    b=$(basename "$f"); stem=${b%.*}
+    [ -e "$UNIT_DIR/$b" ] && continue
+    for i in $(git -C "$LIVE" grep -lF -e "$stem" -- ':(glob)modules/**/install*.sh' 2>/dev/null); do
+      case " $inst " in *" $i "*) ;; *) inst="$inst $i" ;; esac
+    done
+  done
+  for i in $inst; do
+    before=$(ls "$UNIT_DIR" 2>/dev/null)
+    if (cd "$LIVE" && PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin sh "$LIVE/$i" install </dev/null) >>"$LOG" 2>&1; then
+      after=$(ls "$UNIT_DIR" 2>/dev/null)
+      for b in $(comm -13 <(echo "$before") <(echo "$after")); do log "installed new unit $b via $i"; done
+    else log "WARN installer $i failed for a new unit"; fi
+  done
   return 0
 }
 # running user services that use a changed file (#336: new script
@@ -351,6 +395,7 @@ rollback() {
 exec 8>&-  # #1462: merge lock released; the checks below need no lock
 sync_units "$new" "$files" || rollback "unit install failed"
 rerender_units "$files" || rollback "unit re-render failed"
+install_new_units
 # ---- 6 health ----
 # checker by extension, else by shebang (most of tools/ has no ext)
 check_syntax() {

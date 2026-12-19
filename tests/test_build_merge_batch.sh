@@ -16,6 +16,7 @@ git clone -q "$T/origin.git" "$T/w" 2>/dev/null
 cd "$T/w" || exit 1
 git checkout -q -b main
 printf 'a\nb\nc\n' >shared; echo x >f0
+seq 1 20 >ren
 $G add . && $G commit -qm base && git push -q origin main
 pr() { # N FILE CONTENT
   git checkout -q -b "p$1" main
@@ -25,9 +26,12 @@ pr() { # N FILE CONTENT
 }
 pr 1 shared S1; pr 2 f2 two; pr 3 f3 three; pr 4 shared S4
 pr 5 f5 five; pr 6 f6 six
+git checkout -q -b p7 main; git mv ren ren2; $G commit -qm "pr 7"
+git push -q origin p7:refs/pull/7/head; git checkout -q main
+pr 8 ren "$(seq 1 20 | sed 's/^10$/ten/')"
 H() { git rev-parse "p$1"; }
 mkdir -p "$T/bin" "$T/rev"
-for n in 1 2 3 4 6; do : >"$T/rev/pr-$n-$(H $n | cut -c1-12).ok"; done
+for n in 1 2 3 4 6 7 8; do : >"$T/rev/pr-$n-$(H $n | cut -c1-12).ok"; done
 cat >"$T/bin/gh" <<GH
 #!/bin/bash
 echo "\$*" >>"$T/gh.log"
@@ -41,7 +45,7 @@ elif [ "\$1 \$2" = "pr create" ]; then
 fi
 GH
 chmod +x "$T/bin/gh"
-export GH="$T/bin/gh" PR_REPO=o/r STATE_DIR="$T/st" REVIEW_DIR="$T/rev"
+export REPO_DIR="$T/w" GH="$T/bin/gh" PR_REPO=o/r STATE_DIR="$T/st" REVIEW_DIR="$T/rev"
 B="$D/tools/build-merge-batch"
 M=$(git rev-parse origin/main)
 
@@ -68,4 +72,14 @@ python3 -I -c "import json,sys;assert len(json.load(open(sys.argv[1]))['prs'])==
 grep -q "pr create .*--draft.*--title batch: #2 #3" "$T/gh.log" && ok push-draft || bad push-draft
 git --git-dir="$T/origin.git" rev-parse -q --verify "refs/heads/batch/${M:0:12}" >/dev/null && ok pushed-branch || bad pushed-branch
 python3 -I -c "import json,sys;assert json.load(open(sys.argv[1]))['pr']==99" "$tok" && ok token-pr || bad token-pr
+
+# #1511: the sweep runs in $HOME; git calls must not use the cwd.
+mkdir -p "$T/away"
+out=$(cd "$T/away" && "$B" 2 3 2>&1)
+echo "$out" | grep -q "batch: #2 #3" && ok builds-outside-repo || bad "builds-outside-repo: $out"
+
+# #1461: PR 7 renames ren, PR 8 edits ren. GitHub's squash does not
+# follow renames, so 8 must be dropped (needs -X no-renames).
+out=$("$B" --max 2 7 8 2>&1)
+echo "$out" | grep -q "dropped 8: conflict" && ok rename-conflict-dropped || bad rename-conflict-dropped
 exit $fail

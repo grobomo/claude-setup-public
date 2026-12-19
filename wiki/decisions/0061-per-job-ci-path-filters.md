@@ -17,7 +17,9 @@ Option 3.
 - No new dependency; plain `git diff` (rule 6).
 - No list to keep in sync: a new job is covered by the paths it already names.
 - Fails open: an unclaimed file, a change to the workflow or the tool, any error, or a failed `changes` job runs every job. A wrongly skipped job looks green, so doubt means "run".
-- `main` and manual runs always run everything.
+- Update (#1333, the record above stays as accepted): a push to `main` now runs only the jobs for `HEAD^..HEAD` (first parent), because the merge train merges a PR only after its up-to-date head passed, so a full run repeats jobs that just passed. `tools/ci-pick-jobs` does the choice; `schedule` (daily, 09:00 UTC = 03:00 CST) and `workflow_dispatch` run everything. Doubt (no parent, empty diff) still runs all.
+- Update (#1333, manager): runs on `main` are no longer cancelled by a newer push (`cancel-in-progress` only off main). Each main run now tests only its own commit, so a cancelled run would leave that commit's jobs untested until the nightly run.
+- Before #1333: `main` and manual runs always ran everything.
 - Skipped jobs still count as passing for `tools/self-merge-pr` ("skipping" is an OK bucket) and route-prs only treats FAILURE/CANCELLED/TIMED_OUT as red.
 
 ## Community opinion (not official docs)
@@ -25,4 +27,4 @@ Option 3.
 - r/github, "list of modified files in github action": the tj-actions advice "didn't age well"; plain git with fetch-depth works. https://reddit.com/r/github/comments/1c6qqc7/how_can_i_get_a_list_of_modified_files_in_github/
 
 ## Check
-`bash tests/test_select_ci_jobs.sh`; in CI, the `changes` job log prints the chosen jobs.
+`bash tests/test_select_ci_jobs.sh`, `bash tests/test_ci_pick_jobs.sh`; in CI, the `changes` job log prints the chosen jobs.

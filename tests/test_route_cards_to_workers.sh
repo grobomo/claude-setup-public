@@ -54,7 +54,7 @@ EOF
 cat >"$T/bin/review" <<'EOF'
 #!/bin/bash
 echo "review $*" >>"$RT/log"
-# "kill": the wake timeout kills the router mid-review
+# "kill": the review is killed mid-run (#1487: its parent is timeout)
 [ -f "$RT/review.kill" ] && kill -9 "$PPID"
 V=$(cat "$RT/review.verdict" 2>/dev/null || echo changes)
 echo "verdict: $V"; exit "$(cat "$RT/review.rc" 2>/dev/null || echo 0)"
@@ -102,6 +102,8 @@ chmod +x "$T/bin/unblock"; export ROUTE_UNBLOCK_CMD=$T/bin/unblock
 export RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc
 export ROUTE_CARDS_CMD=$T/bin/cards ROUTE_PRS_CMD=$T/bin/prs
 export ROUTE_START_CMD=$T/bin/start ROUTE_STOP_CMD=$T/bin/stop
+# #1487: reviews run detached; fast fakes finish in-tick
+export ROUTE_REVIEW_WAIT=10 ROUTE_REVIEW_JOBS=$T/jobs
 export ROUTE_REVIEW_CMD=$T/bin/review ROUTE_SAVE_CMD=$T/bin/save
 export REVIEW_DIR=$T/rev ROUTE_ACT_CMD=$T/bin/act ROUTE_LIMITS=$T/limits.csv
 export ROUTE_MAX_5H=80  # default is off (#612); test the gate itself
@@ -111,6 +113,11 @@ export ROUTE_P0_SPLIT=off  # #556: the split tests turn it on
 export ROUTE_P0_GRACE_S=0  # #555: no wait; the G tests set it
 export ROUTE_WORKERS=claude2 ROUTE_OUT=$T/out PATH=$T/bin:$PATH
 export STATE_DIR=$T/state; mkdir -p "$T/state"
+# #1272: the buffer step files on any short queue; never the real
+# filer or planner. "nothing due" keeps the old tests' logs empty.
+printf '#!/bin/bash\necho "nothing due"\n' >"$T/bin/nofile"
+chmod +x "$T/bin/nofile"
+export ROUTE_STANDING_CMD=$T/bin/nofile ROUTE_PLANNER_CMD=$T/bin/nofile
 # #408 exam passes: claude2-4 pass, claude5 has no row. The fake hint
 # command prints the word in $RT/hint-N (none: no hint, "fail": exit 1).
 export EXAM=$T/exam; mkdir -p "$EXAM/results"
@@ -175,7 +182,7 @@ reset; cards "$(card 5 Queued 3 "$W")"; r --dry-run
 chk "A6 dry-run: prints, starts nothing, no row" '[[ $OUT == *"gets #5"* ]] && [ -z "$LOG" ] && [ -z "$(rows)" ]'
 
 reset; cards "$(card 5 Now 3 "$W")" "$(card 8 Queued 3 "$W" CLOSED)"; r
-chk "A7 only Queued+open cards" '[[ $OUT == *"no worker-ok card"* ]] && [ -z "$LOG" ]'
+chk "A7 only Queued+open cards" '[[ $OUT == *"no startable card"* ]] && [ -z "$LOG" ]'
 
 reset; cards "$(card 5 Queued 3 "$W")"; echo "$(date +%s),85,10,0" >"$T/limits.csv"; r
 chk "A8 limits high -> no start" '[[ $OUT == *"limits high"* ]] && [ -z "$LOG" ]'
@@ -277,6 +284,12 @@ reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
 echo '[{"number":11,"state":"MERGED","url":"u11","merged":"2020-01-01T00:00:00Z"}]' >"$T/prs/5"
 rm -rf "$T/proc/45"; : >"$T/log"; r
 chk "C3o PR merged before the route -> still a failure" '[[ $LOG == *"ended without a PR (failure 1"* && $LOG == *"move 5 Queued"* ]]'
+# #1495: a card whose PR is merged is held; the note says how to free it
+reset; cards "$(card 5 Queued 3 "$W")"
+echo '[{"number":11,"state":"MERGED","url":"u11","merged":"2020-01-01T00:00:00Z"}]' >"$T/prs/5"
+: >"$T/log"; r
+chk "C3m merged PR before start -> unlabel, note says route-act relabel" '[[ $LOG == *"act unlabel 5"* && $LOG == *"not started: PR u11 for this card is merged."*"route-act relabel N"* && $LOG != *"Re-add worker-ok"* ]]'
+rm -f "$T/prs/5"
 # #314: a refused note must not crash routing
 reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")" "$(card 6 Queued 3 "$W")"
 rm -rf "$T/proc/45"; : >"$T/log"; touch "$T/actfail-note"; r
@@ -501,5 +514,11 @@ chk "AF3 held all + exit 1 -> still not routed" '[[ $LOG != *"start claude2 5"* 
 rm -f "$T/unblock-rc"; reset; cards "$(card 5 Queued 3 "$W")"; : >"$T/unblock-out"; r
 chk "AF4 no After: line -> routed as before" '[[ $LOG == *"start claude2 5"* ]]'
 rm -f "$T/unblock-out"
+
+reset; cards "$(card 5 Queued 3 "$W")"
+ROUTE_TIMING_MIN_S=0 r
+chk "TM1 timing: tick line and cards cmd logged (#1350)" '[[ $OUT == *"timing: tick "* ]] && [[ $OUT == *"gets #5"* ]]'
+reset; cards "$(card 5 Queued 3 "$W")"; r
+chk "TM2 fast tick: no timing line, same routing" '[[ $OUT != *"timing:"* ]] && [[ $OUT == *"gets #5"* ]]'
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]
