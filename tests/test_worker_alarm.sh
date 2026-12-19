@@ -23,6 +23,10 @@ export ALARM_PRS_CMD="cat $T/prs.json"
 export ALARM_BUSY_CMD="cat $T/busy.json"
 : >"$T/busy.json"
 echo '[]' >"$T/prs.json"
+# #1489: approvals, merged PRs and router ticks are fakes too: never the
+# real auto-reviews dir, a real `gh pr list --state merged` or real ticks
+export REVIEW_DIR=$T/reviews0 ALARM_MERGED_CMD="echo []" ROUTE_WORKER_TICKS=$T/none
+mkdir -p "$REVIEW_DIR"
 mkdir -p "$STATE_DIR" "$ROUTE_PROC" "$WORKER_STATUS_DIR"
 T0=1000000; NOW=$T0
 run() { OUT=$(ALARM_NOW=$NOW python3 "$S" "$@" 2>&1); RC=$?; }
@@ -371,7 +375,8 @@ run
 chk "O12 2 approved + 1 not: one backlog, one OLD PR" '[ "$(grep -c "MERGE BACKLOG" <<<"$OUT")" = 1 ] && has "2 approved PRs wait to merge (oldest 9 h, PR 2)" && has "OLD PR: #3 PR 3 open 5 h" && ! has "OLD PR: #1 " && ! has "OLD PR: #2 "'
 reset; hb busy; prh 3 $H1; run
 chk "O13 approved but under 4 h: no backlog" '! has "MERGE BACKLOG"'
-unset REVIEW_DIR
+rm -f "$REVIEW_DIR"/*
+export REVIEW_DIR=$T/reviews0
 
 echo "== OLD PR cwd and stale cache (#1283)"
 # stub gh: fails unless its cwd is a git repo, like real gh
