@@ -1143,9 +1143,18 @@ def end_cause(card, started, now, rc):
     res = (last_message(card) or "").strip()
     last = clean(res.splitlines()[-1], 160).replace("`", "'") if res else ""
     mins = max(0, int((now - started) // 60)) if started else "?"
+    quiet = ""  # #1412: the early line silent-watch wrote to CARD.err
+    try:
+        with open(p[:-4] + ".err", errors="replace") as f:
+            for ln in f:
+                if ln.startswith("silent-watch:"):
+                    quiet = "; " + clean(ln.strip(), 160)
+                    break
+    except OSError:
+        pass
     return (f"rc {'?' if rc is None else rc}, {mins} min, out "
             f"{'none' if size is None else f'{size} bytes'}, last message: "
-            f"{last or 'empty'}")
+            f"{last or 'empty'}{quiet}")
 
 
 def num(s):
