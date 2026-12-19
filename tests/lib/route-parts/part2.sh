@@ -374,6 +374,13 @@ chk "P25m speaker tag before marker line -> changes (#746)" '[ "$OUT" = True ]'
 CM="[$(cm 2026-12-14T06:00:00Z "[L4 claude] $MK
 Rename X.")]" gv 2026-12-14T05:40:00Z OPEN ask_at
 chk "P25n speaker tag before marker line -> ask_at set (#746)" '[ "$OUT" != 0 ]'
+# #1340: a send-back stands until a new commit; plain comments never cancel it
+CM="[$(cm 2026-12-14T06:00:00Z "[L4 claude] $MK
+Rename X."),$(cm 2026-12-14T06:10:00Z "noted; review when CI green")]" gv 2026-12-14T05:40:00Z
+chk "P26 marker then plain manager comment, same head -> changes (#1340)" '[ "$OUT" = True ]'
+CM="[$(cm 2026-12-14T06:00:00Z "$MK
+Rename X."),$(cm 2026-12-14T06:10:00Z "noted; review when CI green")]" gv 2026-12-14T06:20:00Z
+chk "P26b new head commit after the marker -> no changes (#1340)" '[ "$OUT" = False ]'
 CM="[$(cm 2026-12-14T06:00:00Z "see [a] [b] $MK")]" gv 2026-12-14T05:40:00Z
 chk "P25o two tags or text before marker -> no changes (#746)" '[ "$OUT" = False ]'
 CM="[$(cm 2026-12-14T06:00:00Z "$MK" stranger)]" gv 2026-12-14T05:40:00Z
