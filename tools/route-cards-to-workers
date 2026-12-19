@@ -399,7 +399,8 @@ def log_ticks(path, v, queued_ok, now):
                             for k, n in sorted(y.items()))
                    if isinstance(y, dict) else str(y or ""))
             rows.append(json.dumps({"t": now, "w": w, "state": str(x.get("state") or "?"),
-                                    "why": why[:80], "queued_ok": len(queued_ok or [])},
+                                    "why": why[:80], "queued_ok": len(queued_ok or []),
+                                    **({"sub": str(x["sub"])} if x.get("sub") else {})},
                                    sort_keys=True))
         with open(path, "a", encoding="ascii") as f:
             f.write("\n".join(rows) + "\n")
@@ -929,7 +930,14 @@ def p0_standby_check(verdict, p0, now, dry):
         except OSError as e:
             print(f"p0-standby-seen not written: {e}")
     late = [w for w, t in cur.items() if now - t >= gap]
-    if late:
+    if late and all((verdict.get(w) or {}).get("sub") == "in-review" for w in late):
+        # #1572: the P0 cards all have a PR: the block is the merge queue
+        n = max(int((verdict.get(w) or {}).get("prs") or 0) for w in late)
+        p0_alert(p0, f"P0 work waits on merges ({n} PRs)",
+                 f"{', '.join(late)} idle in p0-standby: P0 work waits on merges "
+                 f"({n} PRs, P0 #{p0['card']}). Review and merge the open p0-of-{p0['card']} "
+                 f"PRs; writing cards will not help (#1572).", dry)
+    elif late:
         p0_alert(p0, f"workers idle in p0-standby for {gap // 60}+ min",
                  f"{', '.join(late)} wait in p0-standby with no P0 card to start "
                  f"(P0 #{p0['card']}). Close the P0 (remove STATE/P0) or add "
@@ -3453,6 +3461,22 @@ class Router:
             bits.append("%s held back (P0, exam gate, overlap or host RAM)" % " ".join("#%d" % n for n in held[:8]))
         return " (Queued: " + "; ".join(bits) + ")" if bits else ""
 
+    def p0_sub(self, v, cards, p0):
+        """#1572: split p0-standby into two causes. v["sub"] = "in-review"
+        when every open p0-of-N card in Queued/Now has an open PR waiting
+        (route state review): the block is the merge queue, v["prs"] counts
+        them. Else "none-startable" (no such card, or one without a PR:
+        write cards). Sets nothing unless the verdict is p0-standby."""
+        if not p0 or v.get("state") != "p0-standby":
+            return
+        st = dict(self.c.execute("SELECT card, state FROM routes"))
+        subs = [x["number"] for x in cards if x.get("status") in ("Queued", "Now")
+                and x.get("state") == "OPEN" and f"p0-of-{p0['card']}" in x.get("labels", [])]
+        if subs and all(st.get(n) == "review" for n in subs):
+            v["sub"], v["prs"] = "in-review", len(subs)
+        else:
+            v["sub"] = "none-startable"
+
     def why(self, w, cards, pool, taken, p0, parents):
         """#939 (#913): why worker w found no card, as {cause: [count, [first
         3 card numbers]]}. Causes (wiki/reports/no-cards-causes.md): A none
@@ -3612,6 +3636,7 @@ class Router:
                       + self.idle_why(w, cards, pool, taken, p0, parents))
                 v["state"] = "p0-standby" if p0 else "no-cards"  # #555
                 v["why"] = self.why(w, cards, pool, taken, p0, parents)  # #939
+                self.p0_sub(v, cards, p0)  # #1572
                 continue
             # a card that will not start (e.g. no Plan comment) must not
             # block the queue: try the next one for this worker (#239)
@@ -3637,6 +3662,7 @@ class Router:
                 if not v["cards"]:  # only adopted PRs: nothing failed
                     v["state"] = "p0-standby" if p0 else "no-cards"
                     v["why"] = self.why(w, cards, pool, taken, p0, parents)  # #939
+                    self.p0_sub(v, cards, p0)  # #1572
 
     def start(self, w, x, now):
         """True if worker w started on card x."""
