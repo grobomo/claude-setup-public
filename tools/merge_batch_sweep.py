@@ -17,7 +17,8 @@ runs. give_up and any failed step drop the state: serial path.
 ctx (duck-typed, so tests can fake it): state_dir, call(cmd, *args) ->
 (rc, out), build_cmd, hand_cmd, gh, repo, main() -> sha, open_prs ->
 set of str, ci(n) -> "pending"|"green"|"red"|None, merged(n) after a
-merge, send_back(n, text), log(msg), dry, hold() lock context manager.
+merge, send_back(n, text), log(msg), dry, hold() lock context manager,
+overlap(old, new, files) -> True/False/None (None: compare unreadable).
 """
 import contextlib
 import json
@@ -145,6 +146,30 @@ def tick(ctx, cands):
         return _step(ctx, st, group, stack.close)
 
 
+def _batch_files(ctx, draft):
+    """Files the batch draft changes, or None when unreadable (#1529)."""
+    rc, out = ctx.call(ctx.gh, "api", "--paginate", "-X", "GET",
+                       f"repos/{ctx.repo}/pulls/{draft}/files",
+                       "--jq", ".[].filename")
+    files = set(out.split()) if rc == 0 else set()
+    return files or None
+
+
+def _wait_disjoint(ctx, st, old):
+    """#1529: main moved while the batch CI is still pending, and the new
+    commits touch none of the batch's files: keep the draft and wait. At
+    green the stale build is rebuilt as before (the tree gate of
+    hand-merge-pr --batch is unchanged on purpose). Overlap, unreadable
+    compare or unreadable/finished CI: False, the caller rebuilds."""
+    if not old or not st.get("draft") or ctx.ci(st["draft"]) != "pending":
+        return False
+    files = _batch_files(ctx, st["draft"])
+    if files is None or ctx.overlap(old, ctx.main(), files) is not False:
+        return False
+    ctx.log("batch: main moved but disjoint from the batch, CI pending: wait")
+    return True
+
+
 def _giveup(ctx, st):
     _close_draft(ctx, st)
     save(ctx, None)
@@ -162,6 +187,8 @@ def _step(ctx, st, group, release=lambda: None):
         except (OSError, ValueError, KeyError):
             base = None
         if base != ctx.main():  # main moved: the build is stale
+            if _wait_disjoint(ctx, st, base):
+                return _in_flight(st)
             ctx.log("batch: main moved, rebuilding")
             _close_draft(ctx, st)
     if not st.get("token"):
