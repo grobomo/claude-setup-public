@@ -20,7 +20,7 @@ bash $D/$R $F
 ```
 4. Run the printed `az` commands yourself as an owner.
 
-azure-cli comes from packages.microsoft.com, key microsoft-2025.asc, fingerprint: not recorded yet (not Red Hat's older key). Record only: nothing is installed by this card.
+azure-cli comes from packages.microsoft.com, key microsoft-2025.asc, fingerprint AA86F75E427A19DD33346403EE4D7792F748182B (key ID EE4D7792F748182B, "Microsoft Corporation - General GPG Signer", read with gpg --show-keys on 2026-12-19; verify again before install) (not Red Hat's older key). Record only: nothing is installed by this card.
 
 ## Test (plan phase 2)
 1. Sign in with the cert, then check:

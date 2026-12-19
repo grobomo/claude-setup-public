@@ -35,4 +35,9 @@ mkdir "$T/d"; ln -s "$T" "$T/dl"; refuse "symlink dir" "$T/dl/c.conf"
 sed 's/^TENANT_ID=.*/TENANT_ID=nope/' "$T/c.conf" >"$T/b.conf"; refuse "bad tenant" "$T/b.conf"
 grep -v '^SP_NAME' "$T/c.conf" >"$T/e.conf"; refuse "missing SP_NAME" "$T/e.conf"
 sed 's/^SP_NAME=.*/SP_NAME=a;rm/' "$T/c.conf" >"$T/x.conf"; refuse "shell chars" "$T/x.conf"
+R=$(git -C "$(dirname "$S")" rev-parse --show-toplevel 2>/dev/null)
+if [ -n "$R" ]; then
+  git -C "$R" check-ignore -q modules/cloud-access/azure/azure-cloud-access.conf \
+    && ok "real conf ignored" || bad "real conf not ignored"
+fi
 exit $fail
