@@ -79,6 +79,10 @@ Phase 2.3 tests (fake console page in a container): stop button ends the session
 - Data protection terms: what customer data we hold (logs, screenshots, IPs), where, for how long.
 - Open: business entity, insurance (professional liability), jurisdiction, contract with liability cap (see community notes). These are the user's decisions; listed on the card, not decided here.
 
+## Phases
+
+The work is split in the 'Order and cards' section below (#1453).
+
 ## Order and cards
 1. Phase 1.1 + 1.2 (one worker card, docs only).
 2. Phase 2.1 + 2.2 decision record (manager; needs the user's yes for the credential path).

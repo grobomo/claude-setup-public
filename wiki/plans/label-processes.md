@@ -63,6 +63,10 @@ What this means here: the label picks the process (deterministic); L2 only sugge
 
 qa and browse come after deploy has run its trial, so the format is tested once before it is copied.
 
+## Phases
+
+The work is split in the 'Cards' section below (#1453).
+
 ## Cards (Plan: specs, worker-ok unless noted)
 
 P1. Format + loader: `wiki/processes/README.md`, a parser in worker_card.py (name, version, Use when, Single, First, sections; bad file = fail open) and the one interface the later cards use: `process_for(labels)` and `process_rules(name, now_labels)`, so P2 and P3 do not edit the parser. `tools/lint-processes` (format, size, every Helper exists and is tracked), tests. `/wiki/processes/` line in `.github/CODEOWNERS`; `tools/check-protected-paths` flags a card PR that edits the process file named by its own card's label. Protected: manager OK.

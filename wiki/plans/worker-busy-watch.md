@@ -18,6 +18,10 @@ Lost time is split by cause: each router tick appends one small state row per wo
 
 Report at 70% (status row), alert at 50% (LOW-BUSY). Window: 3 h with worker-ok cards queued the whole time (`queued_ok` from the rows).
 
+## Phases
+
+The work is split in the 'Changes' section below (#1453).
+
 ## Changes
 
 Phase 1 (one worker card, extends #1399):

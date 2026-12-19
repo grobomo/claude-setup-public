@@ -3,11 +3,11 @@
 
 Usage: check-plan-phases [--strict] [ROOT]
 Open = the planner's is_open() (#1443: planned, building, reviewed,
-accepted, reviewed draft). Every plan's first Status word must be in
+accepted, reviewed draft) plus "proposed" (#1453: a proposed plan
+is about to be built, so it needs phases too). Every plan's first Status word must be in
 the planner's KNOWN set, else FAIL (always, exit 1), so a new word
 cannot hide a plan from the planner again. A missing Phases section
-FAILs under --strict only for planned/building (as before); for the
-newly open words it WARNs (6 such plans use "## Cards", follow-up). OK = the heading exists
+FAILs under --strict for every open word (#1453). OK = the heading exists
 AND the section has a numbered list (the planner's own phases(), so
 "1b." counts) or at least one non-empty line (a prose-only section
 means "no worker card comes from it"). Default: misses WARN, exit 0.
@@ -18,6 +18,10 @@ import importlib.machinery, importlib.util, glob, os, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLANNER = os.path.join(HERE, "..", "modules", "claude", "role-agents",
                        "refill-backlog-from-plans.py")
+
+
+# Open here but not for the planner: no cards from a proposed plan yet.
+EXTRA_OPEN = {"proposed"}
 
 
 def load_planner():
@@ -47,13 +51,14 @@ def main(argv):
                 " ".join(sorted(pl.KNOWN))))
             bad += 1
             continue
-        if not pl.is_open(status)[0]:
+        if not (pl.is_open(status)[0] or
+                pl.status_word(status) in EXTRA_OPEN):
             continue
         sec = re.search(r"(?ms)^## Phases[^\n]*\n(.*?)(?=^## |\Z)", text)
         if sec and (phases(text) or sec.group(1).strip()):
             continue
         why = "no '## Phases' heading" if not sec else "empty '## Phases' section"
-        hard = strict and pl.status_word(status) in ("planned", "building")
+        hard = strict
         print("%s wiki/plans/%s: open plan has %s" % (
             "FAIL" if hard else "WARN", os.path.basename(f), why))
         miss += hard

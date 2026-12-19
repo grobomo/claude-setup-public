@@ -51,6 +51,10 @@ Levels ([glossary](../glossary.md)): L2 = Sonnet support agent, L3 = workers, L4
 - `L2 check: wrong: X` on a closed card -> one corrections line, in the next prompt; no check line -> digest note.
 - Fake gh, SECRETARY_CMD and model in tests; no real cards.
 
+## Phases
+
+The work is split in the 'Cards' section below (#1453).
+
 ## Cards
 
 - A (worker-ok): steps 1-3 and 9 (inbox, allowlist, key normalizing, ladder hold). After alarm-resolution card A.

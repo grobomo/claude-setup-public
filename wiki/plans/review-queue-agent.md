@@ -54,6 +54,10 @@ Done when, over a 7-day trial: every manager-queue PR head gets a brief (log); m
 - `.ok` after a `changes` draft -> one verdicts.jsonl row; it shows in the next prompt.
 - Fake gh, SECRETARY_CMD, git; no real items.
 
+## Phases
+
+The work is split in the 'Cards' section below (#1453).
+
 ## Cards
 
 - Step 0 is mine (this PR).
