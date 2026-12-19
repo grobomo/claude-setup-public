@@ -335,23 +335,43 @@ check "G3 no log root: no line, still runs" '[[ "$out" != *"IN PROGRESS"* && "$o
 printf 'MemAvailable: 102400 kB\nSwapTotal: 524288 kB\nSwapFree: 102400 kB\n' > "$T/mi"
 export CLAUDE_COMM=cwfk$$
 cp "$(command -v bash)" "$T/$CLAUDE_COMM"
+# #1562: a forked pid shows its new comm only after exec; a fixed
+# sleep 1 lost that race on a slow CI runner. Poll (max 5 s) for the
+# same /proc/PID/comm the hook reads. Args: pids; "-c PID" also waits
+# for a child of PID with that comm.
+wait_comm() {
+  local i p c ok
+  for i in $(seq 50); do
+    ok=1
+    for p in "$@"; do
+      if [ "${p#-c}" != "$p" ]; then
+        c=$(pgrep -P "${p#-c}" -x "$CLAUDE_COMM" 2>/dev/null)
+        [ -n "$c" ] || ok=0
+      else
+        [ "$(cat /proc/$p/comm 2>/dev/null)" = "$CLAUDE_COMM" ] || ok=0
+      fi
+    done
+    [ $ok = 1 ] && return 0; sleep 0.1
+  done
+  echo "wait_comm: timed out on $*" >&2
+}
 out=$(MEMINFO=$T/mi PROJECT_DIR=$T/p BOARD_CMD='' sh "$F" </dev/null)
 check "17 facts: memory + swap shown; low (100 MB) warned" '[[ "$out" == *"Free memory: 100 MB (swap used: 412 of 512 MB)"* && "$out" == *"WARNING: low memory"* ]]'
 check "17b one Claude or none: no count warning" '[[ "$out" != *"Claude sessions running"* ]]'
-"$T/$CLAUDE_COMM" -c 'sleep 20; true' & A1=$!; "$T/$CLAUDE_COMM" -c 'sleep 20; true' & A2=$!; sleep 1
+"$T/$CLAUDE_COMM" -c 'sleep 20; true' & A1=$!; "$T/$CLAUDE_COMM" -c 'sleep 20; true' & A2=$!; wait_comm $A1 $A2
 out=$(PROJECT_DIR=$T/p BOARD_CMD='' sh "$F" </dev/null)
 check "18 two Claudes: warned with pids" '[[ "$out" == *"WARNING: 2 Claude sessions running"*"$A1"* && "$out" == *"$A2"* ]]'
 check "18b normal memory (real meminfo, 150 MB limit lowered to 1): no low warning" '[[ "$(MEM_WARN_MB=1 PROJECT_DIR=$T/p BOARD_CMD="" sh "$F" </dev/null)" != *"low memory"* ]]'
 out=$(OWN_UID=99999 PROJECT_DIR=$T/p BOARD_CMD='' sh "$F" </dev/null)
 check "18d other user's Claudes: listed, no count warning" '[[ "$out" != *"Claude sessions running"* && "$out" == *"Other users"*"$A1"*"$A2"* ]]'
 kill $A1 $A2 2>/dev/null
-"$T/$CLAUDE_COMM" -c '"$0" -c "sleep 20; true"; true' & A3=$!; sleep 1
+"$T/$CLAUDE_COMM" -c '"$0" -c "sleep 20; true"; true' & A3=$!; wait_comm $A3 -c$A3
 out=$(PROJECT_DIR=$T/p BOARD_CMD='' sh "$F" </dev/null)
 check "18c Claude + its own Claude child: no count warning" '[[ "$out" != *"Claude sessions running"* ]]'
 pkill -P $A3 2>/dev/null; kill $A3 2>/dev/null
 # claude binary run as ugrep: same comm, argv0 ugrep -> not a session.
 (exec -a ugrep "$T/$CLAUDE_COMM" -c 'sleep 20; true') & A4=$!
-(exec -a "$T/$CLAUDE_COMM" "$T/$CLAUDE_COMM" -c 'sleep 20; true') & A5=$!; sleep 1
+(exec -a "$T/$CLAUDE_COMM" "$T/$CLAUDE_COMM" -c 'sleep 20; true') & A5=$!; wait_comm $A4 $A5
 out=$(PROJECT_DIR=$T/p BOARD_CMD='' sh "$F" </dev/null)
 check "18e Claude + claude-as-ugrep: no count warning" '[[ "$out" != *"Claude sessions running"* ]]'
 kill $A4 $A5 2>/dev/null
