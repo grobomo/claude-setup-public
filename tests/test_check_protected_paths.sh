@@ -98,9 +98,6 @@ if git -C "$D" rev-parse --git-dir >/dev/null 2>&1; then
   grep -v '^#' "$D/.github/CODEOWNERS" | awk 'NF{print $1}' |
   while read -r p; do
     case $p in /CODEOWNERS|/docs/CODEOWNERS) continue ;; esac
-    # Pending PR 1184: files not on main yet; remove then.
-    case $p in /tools/merge_batch_tokens.py|/tests/test_merge_batch_skip.sh)
-      [ -e "$D$p" ] || { echo "ok   live (pending 1184) $p"; continue; } ;; esac
     echo "$p @o" >"$T/co"
     CODEOWNERS_FILE=$T/co "$CK" <"$T/all" >/dev/null 2>&1
     if [ $? = 1 ]; then echo "ok   live $p"
