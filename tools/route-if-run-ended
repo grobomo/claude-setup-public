@@ -15,8 +15,12 @@ at most about 1 min instead of one claude-wake cycle (7-10 min).
 - Off unless ROUTE_ENABLED=1 (the same claude-wake.env switch).
 - Never overlaps a wake run: the router takes routes.db.lock (flock,
   non-blocking); a second pass at the same time exits quietly.
-- Remote workers (roster, ROUTE_REMOTE=1) are skipped: their pid is
-  the remote's, and only the router's ssh poll can see their end.
+- Remote workers (roster, ROUTE_REMOTE=1, #1485): their pid is the
+  remote's, so one ssh "status" per remote host (the router's own
+  poll, at most one per host per run, i.e. per minute) says which
+  runs still go. A run missing, not running, or with another pid or
+  start time has ended. Host down or bad answer: nothing is ended
+  (fail quiet). ROUTE_NOW_REMOTE=0 skips remote workers (no ssh).
 - The same ended runs trigger one pass per ROUTE_NOW_QUIET seconds
   (600): a router that cannot clear the row is not run every minute.
   Stamp: STATE/route-now.json.
@@ -44,15 +48,32 @@ def load_router():
     return m
 
 
+def remote_status(r, host):
+    """{worker: {card: route}} from one ssh status of host, or None if
+    the host is down or answers badly."""
+    try:
+        res = r.ssh(host, "status")
+        if res.returncode != 0:
+            return None
+        out = {}
+        for line in res.stdout.splitlines():
+            j = json.loads(line)
+            out[j["user"]] = {x["card"]: x for x in j["routes"]}
+        return out
+    except (r.HostDown, ValueError, KeyError, TypeError, OSError):
+        return None
+
+
 def ended_runs(r):
-    """Sorted ["CARD:PID"] of local running routes whose process is gone."""
+    """Sorted ["CARD:PID"] of running routes whose process is gone:
+    local ones by /proc, remote ones by one ssh status per host."""
     p = r.db_path()
     if not os.path.exists(p):
         return []
     ro = r.roster()
     # ro[1] maps every roster worker -> host, local ones too (#1186)
-    remote = {w for w, h in ro[1].items()
-              if h != "local"} if ro else set()
+    where = {w: h for w, h in ro[1].items() if h != "local"} if ro else {}
+    remote = set(where)
     c = sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=5)
     try:
         rows = c.execute("SELECT card, worker, pid, st FROM routes"
@@ -61,8 +82,23 @@ def ended_runs(r):
         return []  # no table yet: the router never ran
     finally:
         c.close()
-    return sorted(f"{card}:{pid}" for card, w, pid, st in rows
-                  if w not in remote and pid and not r.alive(pid, st or 0))
+    out = [f"{card}:{pid}" for card, w, pid, st in rows
+           if w not in remote and pid and not r.alive(pid, st or 0)]
+    if os.environ.get("ROUTE_NOW_REMOTE", "1") != "0":
+        seen = {}
+        for card, w, pid, st in rows:
+            h = where.get(w)
+            if not (h and pid):
+                continue
+            if h not in seen:
+                seen[h] = remote_status(r, h)
+            if seen[h] is None:
+                continue
+            x = (seen[h].get(w) or {}).get(card)
+            if not (x and x.get("state") == "running" and x.get("pid") == pid
+                    and x.get("start") == (st or 0)):
+                out.append(f"{card}:{pid}")
+    return sorted(out)
 
 
 def main():
