@@ -26,7 +26,7 @@ def check(name, c):
 CHANGED = []
 r = m.open_issues()
 check("cold: 250 issues", len(r) == 250)
-check("cold: one wave of 4 pages", len(calls) == 4 and all("state=open" in c for c in calls))
+check("cold: page 1, then a wave of 4", len(calls) == 5 and all("state=open" in c for c in calls))
 calls.clear()
 CHANGED = [iss(5, "closed"), iss(251), iss(7, "open", "edited")]
 r = m.open_issues()
@@ -39,7 +39,7 @@ calls.clear()
 m.OPEN_STATE["full"] -= m.OPEN_FULL_S + 1
 CHANGED = []
 r = m.open_issues()
-check("30 min: full read again", len(calls) == 4 and "state=open" in calls[0])
+check("30 min: full read again", len(calls) == 5 and "state=open" in calls[0])
 check("30 min: copy rebuilt from full", len(r) == 250)
 sys.exit(0 if ok else 1)
 PY

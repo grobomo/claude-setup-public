@@ -3526,8 +3526,8 @@ LIST_KEEP = ("n", "title", "status", "p", "b")  # #925: always sent
 LIST_TTL = 10    # seconds; board statuses are a local file, read every time
 
 
-OPEN_FULL_S = 1800   # #1508: a full read at least every 30 min (transfers, deletes)
-OPEN_WAVE = 4        # #1508: cold read fetches this many pages at once
+OPEN_FULL_S = float(os.environ.get("OPEN_FULL_S", "1800"))  # #1508: full read at least this often (30 min: transfers, deletes; 0 = always)
+OPEN_WAVE = 4        # #1508: cold read: after page 1, this many pages at once
 OPEN_STATE = {}      # #1508: {"by_n": {number: issue}, "start": t, "full": t}
 
 
@@ -3537,7 +3537,9 @@ def _open_full():
     Capped at OPEN_PAGES pages (#824)."""
     out, page = [], 1
     while page <= OPEN_PAGES:
-        pages = list(range(page, min(page + OPEN_WAVE, OPEN_PAGES + 1)))
+        # page 1 alone: most reads are one short page; then waves
+        wave = 1 if page == 1 else OPEN_WAVE
+        pages = list(range(page, min(page + wave, OPEN_PAGES + 1)))
         res = {}
         def get(n):
             try:
@@ -3582,10 +3584,10 @@ def open_issues():
     while True:
         got = gh(f"repos/{REPO}/issues?state=all&since={since}&per_page=100&page={page}") or []
         for i in got:
-            if i.get("state") == "open":
-                by_n[i["number"]] = i
-            else:
+            if i.get("state") == "closed":
                 by_n.pop(i["number"], None)
+            else:
+                by_n[i["number"]] = i
         if len(got) < 100 or page >= OPEN_PAGES:
             break
         page += 1
