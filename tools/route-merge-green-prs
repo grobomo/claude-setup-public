@@ -1119,12 +1119,10 @@ class TrainCtx:
         worker, card = re.fullmatch(BRANCH_RX, pr.get("headRefName") or "").groups()
         who = f"PR {n} (#{card}, {worker})"
         sw, head = self.sw, pr.get("headRefOid") or ""
-        sw.accept(who, str(n))
+        # hand-merge-pr already ran accept, board verify/part note and
+        # steps_pending; only the router-only steps are left (#1496).
         sw.manager_step(who, str(n), pr.get("title") or "")
         sw.followup(who, str(n), card, head)
-        if not part_of(pr.get("title")):
-            sw.verify(who, str(n), card)
-        sw.steps_pending(who, str(n))
         self.open_prs.pop(str(n), None)
 
     def send_back(self, n, text):

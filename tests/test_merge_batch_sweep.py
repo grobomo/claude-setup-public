@@ -104,4 +104,32 @@ drive(c, [1, 2, 3, 4])
 r.append(check("all red: gives up or sends back, nothing merged, no state",
                not c.merged_list and not os.path.exists(
                    c.state_dir + "/merge-batch/bisect.json")))
+# Real merge lock: the merge call must find the lock free (#1496).
+import merge_lock  # noqa: E402
+
+
+class LockCtx(Ctx):
+    locked_in_merge = None
+
+    @contextlib.contextmanager
+    def hold(self):
+        with merge_lock.hold(0) as h:
+            yield h
+
+    def call(self, cmd, *a):
+        if cmd == "hand":
+            with merge_lock.hold(0) as h:  # what hand-merge-pr does
+                if not h:
+                    self.locked_in_merge = True
+                    return 1, "lock busy"
+        return super().call(cmd, *a)
+
+
+os.environ["XDG_STATE_HOME"] = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, os.environ["XDG_STATE_HOME"], True)
+c = LockCtx([1, 2, 3])
+drive(c, [1, 2, 3])
+r.append(check("real lock: child merge gets the lock",
+               c.merged_list == [1, 2, 3] and not c.locked_in_merge))
+
 sys.exit(0 if all(r) else 1)

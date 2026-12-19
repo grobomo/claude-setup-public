@@ -19,6 +19,7 @@ ctx (duck-typed, so tests can fake it): state_dir, call(cmd, *args) ->
 set of str, ci(n) -> "pending"|"green"|"red"|None, merged(n) after a
 merge, send_back(n, text), log(msg), dry, hold() lock context manager.
 """
+import contextlib
 import json
 import os
 import sys
@@ -133,11 +134,13 @@ def tick(ctx, cands):
     if group is None:
         save(ctx, None)
         return set()
-    with ctx.hold() as held:  # one merger at a time (#1363)
-        if not held:
+    with contextlib.ExitStack() as stack:  # one merger at a time (#1363)
+        if not stack.enter_context(ctx.hold()):
             ctx.log("batch: merge lock busy, next tick")
             return _in_flight(st)
-        return _step(ctx, st, group)
+        # hand-merge-pr takes the same flock in its own process, so the
+        # sweep must let go before it calls it (else it waits 600 s).
+        return _step(ctx, st, group, stack.close)
 
 
 def _giveup(ctx, st):
@@ -146,7 +149,7 @@ def _giveup(ctx, st):
     return set()
 
 
-def _step(ctx, st, group):
+def _step(ctx, st, group, release=lambda: None):
     if ctx.dry:
         ctx.log(f"batch: would build/step {group}")
         return _in_flight(st)
@@ -173,6 +176,7 @@ def _step(ctx, st, group):
     new["token"], new["draft"] = st["token"], st["draft"]
     ctx.log(f"batch: CI {res} for {grp}: {action}")
     if action == "merge":
+        release()
         ok = _merge_group(ctx, new, grp)
         _close_draft(ctx, new)
         if not ok:
