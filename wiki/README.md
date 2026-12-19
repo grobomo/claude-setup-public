@@ -70,6 +70,7 @@ How the setup works today, in five points:
 - [Refill the worker queue automatically (#976)](plans/auto-refill-queue.md) -- standing gate fix, backlog, alarm, planner agent, idle metric
 - [Lesson 1065: bound the exception to a cap too](lessons/1065-bound-every-retry-path.md)
 - [Lesson 966: stale-while-revalidate for the issue cache](lessons/966-stale-while-revalidate.md)
+- [Lesson 1563: every tool that runs update-branch shares the one refresh slot](lessons/1563-one-refresh-slot-for-all-mergers.md)
 - [Lesson 1012: nowrap keeps a flex title on one line](lessons/1012-flex-title-nowrap.md)
 - [Lesson 1107: keep the old folder as a symlink for user units](lessons/1107-symlink-old-folder-for-units.md)
 - [Lesson 808: do not compare a count to a count of a different population](lessons/808-count-vs-other-population.md)
