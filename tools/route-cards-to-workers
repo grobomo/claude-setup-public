@@ -1144,9 +1144,18 @@ def end_cause(card, started, now, rc):
     res = (last_message(card) or "").strip()
     last = clean(res.splitlines()[-1], 160).replace("`", "'") if res else ""
     mins = max(0, int((now - started) // 60)) if started else "?"
+    quiet = ""  # #1412: the early line silent-watch wrote to CARD.err
+    try:
+        with open(p[:-4] + ".err", errors="replace") as f:
+            for ln in f:
+                if ln.startswith("silent-watch:"):
+                    quiet = "; " + clean(ln.strip(), 160)
+                    break
+    except OSError:
+        pass
     return (f"rc {'?' if rc is None else rc}, {mins} min, out "
             f"{'none' if size is None else f'{size} bytes'}, last message: "
-            f"{last or 'empty'}")
+            f"{last or 'empty'}{quiet}")
 
 
 def num(s):
@@ -3111,6 +3120,15 @@ class Router:
         blocked = [x["number"] for x in cards if x.get("status") == "Queued"
                    and x.get("state") == "OPEN" and BLOCKED in x.get("labels", [])
                    and for_workers(x) and x["number"] not in taken]
+        st = dict(self.c.execute("SELECT card, state FROM routes"))  # #1384
+        qd = [x["number"] for x in cards if x.get("status") == "Queued"
+              and x.get("state") == "OPEN" and for_workers(x)]
+        rev = sum(1 for n in qd if st.get(n) == "review")
+        run = sum(1 for n in qd if st.get(n) == "running")
+        if rev:
+            bits.append("%d have open PR (review)" % rev)
+        if run:
+            bits.append("%d running" % run)
         if miss:
             bits.append("%s manager" % " ".join("#%d" % n for n in miss[:8]))
         if blocked:
