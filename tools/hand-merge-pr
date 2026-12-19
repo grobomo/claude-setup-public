@@ -41,7 +41,11 @@ worker-ok and a worker redid shipped work (PRs 499 and 491). This does:
    stays open. A part title needs no leading #N (#834: the partial-PR
    rule forbids one); a title with neither is refused.
 Exit: 0 merged (and verified), 1 refused (check said no), 2 merge or
-board step failed, 4 usage, 5 head's auto-review says changes.
+board step failed, 3 waits for the batch priority hold (#1549: retry
+later), 4 usage, 5 head's auto-review says changes.
+1d. #1549 (P0 #1420): while STATE_DIR/merge-batch/PRIORITY is live
+   (tools/merge_priority.py) a PR sharing a file with it exits 3 before
+   the lock. A --batch merge is never held.
 1c. #1528 (decision 0127, as the sweep's #1523): main moves during
    every CI run, so 1b's update would loop forever. The state file
    STATE_DIR/hand-merge-refresh.json counts the updates done here per
@@ -67,6 +71,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from atomic_write import write_atomic  # noqa: E402
 import merge_lock  # noqa: E402  #1363: shared with the merge sweep
 import refresh_slot  # noqa: E402  #1563: the sweep's one refresh slot
+import merge_priority  # noqa: E402  #1549: batch priority hold
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -407,6 +412,17 @@ def main(argv):
         print(f"not merged: PR {n} title has no leading #CARD and no"
               f" '(part of #CARD)'", file=sys.stderr)
         return 1
+    if tok is None:  # #1549: a batch that kept being rebuilt goes first
+        def pr_files():
+            rc, out = run(gh, "pr", "view", n, "--json", "files", *repo_args())
+            try:
+                return {f["path"] for f in json.loads(out)["files"]}
+            except (ValueError, KeyError, TypeError):
+                return None
+        hold = merge_priority.waits_for(state_dir(), n, pr_files)
+        if hold:
+            print(f"not merged: {hold}", file=sys.stderr)
+            return 3
     wait = int(env("MERGE_LOCK_WAIT", "600"))
     with merge_lock.hold(wait) as held:  # #1363: check-and-merge only
         if not held:
