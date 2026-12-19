@@ -15,7 +15,8 @@ Owner steps. Plan: [cloud-credentials](../plans/cloud-credentials.md), phase 2. 
 ```
 F=azure-cloud-access.conf
 D=modules/cloud-access/azure
-bash $D/render-azure-cloud-access.sh $F
+R=render-azure-cloud-access.sh
+bash $D/$R $F
 ```
 4. Run the printed `az` commands yourself as an owner.
 
