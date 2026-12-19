@@ -1,6 +1,6 @@
 # Plan: workers do all the work (#275)
 
-Status: building: steps 8 and 9 left (5c install unchecked). Built: 1 identity (#276), 2 CODEOWNERS, 3 self-merge-pr, 4 retire ship and deploy-main timer, 5 gsu per worker code (v13, #292), 6a/6b deny list as hint, 7 changelog repo (#294). Reviewed 2026-12-13 (fresh subagent: 5 must, 4 should, all folded in). Decision: [0052](../decisions/0052-workers-have-full-control.md). Builds on [worker-autonomy.md](worker-autonomy.md) (0050) and [more-workers.md](more-workers.md).
+Status: building: step 9 left (5c install unchecked). Built: 1 identity (#276), 2 CODEOWNERS, 3 self-merge-pr, 4 retire ship and deploy-main timer, 5 gsu per worker code (v13, #292), 6a/6b deny list as hint, 7 changelog repo (#294), 8 direct talk (#295). Reviewed 2026-12-13 (fresh subagent: 5 must, 4 should, all folded in). Decision: [0052](../decisions/0052-workers-have-full-control.md). Builds on [worker-autonomy.md](worker-autonomy.md) (0050) and [more-workers.md](more-workers.md).
 
 ## Goal
 
@@ -63,7 +63,7 @@ Each step is one worker card (label worker-ok) with one command whose output pro
 5. gsu per worker, code and tests (built: #292).
 6. Deny list as a routing hint (built: #290, #408).
 7. Changelog repo (built: #294).
-8. Direct talk: a worker asks the user on its card with an ask marker; the secretary routes the answer by the router's card-to-worker map, never by a tag in the comment text. Test: a spoofed tag does not reroute it.
+8. Direct talk (built: #295, #1256): a worker asks the user on its card with an ask marker; the secretary routes the answer by the router's card-to-worker map, never by a tag in the comment text. Test: a spoofed tag does not reroute it (`tests/test_secretary.sh` W1-W2).
 
 Not in this list (the user or gsu): 5c, the gsu install plan the user taps, and step 9 (acceptance and the switch), which needs a gsu run.
 
