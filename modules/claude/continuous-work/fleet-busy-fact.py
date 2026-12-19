@@ -13,6 +13,8 @@ import json
 import sys
 
 LOW = 60
+# not idle causes: "busy" is busy minutes, "no-data" is no action
+NOT_IDLE = ("busy", "no-data")
 
 
 def short(w):
@@ -39,6 +41,8 @@ def fact(text):
         parts.append("%s %d" % (short(str(r["worker"])), r["busy"]))
         vals.append(r["busy"])
         for k, v in (r.get("causes") or {}).items():
+            if k in NOT_IDLE:
+                continue
             cz[k] = cz.get(k, 0) + v
     if not vals:
         return ["- Fleet busy: unreadable (no worker readable)"]

@@ -537,6 +537,9 @@ o=$(fbr "$T/fb-bad")
 check "25n #1484 failing tool: unreadable (reason), never 0" '[[ "$o" == *"Fleet busy: unreadable (no workers in the roster)"* && "$o" != *"avg 0"* ]]'
 rm -f "$T/fb-calls"; o=$(fbr "$T/fb-hi"); o=$(PROJECT_DIR=$T/p PACE_CMD='' FLEET_BUSY_CMD=$T/fb-hi sh "$HERE/show-session-facts.sh")
 check "25o #1484 warm cache: second start does not rerun the tool" '[ "$(wc -l < "$T/fb-calls")" -eq 1 ] && [[ "$o" == *"avg 75%"* ]]'
+fbf fb-live "echo '[{\"worker\":\"claude2\",\"busy\":41,\"causes\":{\"busy\":62,\"p0-standby/B,C,D,G,H\":33,\"no-data\":50}},{\"worker\":\"claude3\",\"busy\":20,\"causes\":{\"busy\":30,\"no-data\":40}}]'"
+o=$(fbr "$T/fb-live")
+check "25q #1484 top cause skips busy and no-data (live shape)" '[[ "$o" == *"top: p0-standby/B,C,D,G,H 33m"* ]]'
 o=$(PROJECT_DIR=$T/p PACE_CMD='' FLEET_BUSY_CMD='' sh "$HERE/show-session-facts.sh")
 check "25p #1484 FLEET_BUSY_CMD empty -> no fleet line" '[[ "$o" != *"Fleet busy"* ]]'
 
