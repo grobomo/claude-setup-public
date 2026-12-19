@@ -61,6 +61,7 @@ How the setup works today, in five points:
 - [Evidence watch: verify a card when its condition happens (#825)](howto/watch-verify.md)
 - [GitHub rate limits: backoff, shared cards copy, health check (#669)](howto/gh-rate-limit.md)
 - [Read the router RAM admission log, shadow mode (#660)](howto/router-admission-shadow.md)
+- [Prod/dev split, phase 3a (#1435)](plans/prod-dev-split.md) -- state table, live-tree consumers, PROD_URL for the checks
 - [Batch merge train (#1342)](plans/batch-merge-train.md) -- one CI run for several approved PRs; phase 0 (#1357) cuts sweep refreshes first
 - [Backlog of one-time worker jobs (#995)](plans/backlog.md) -- `tools/file-standing-card` files the top unfiled entry (P4) when no standing job is due
 - [Standing work for idle workers (#953)](plans/standing-work.md) -- the list `tools/file-standing-card` files from
