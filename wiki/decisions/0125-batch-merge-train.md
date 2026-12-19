@@ -2,7 +2,7 @@
 
 <!-- Index: 0125: batch merge train replaces the serial step || merge queue unavailable, no org move, local squash with no-renames -->
 
-Topics: workers, ci
+Topics: workers testing
 
 Status: accepted (manager decision; no new software, no boundary change). Supersedes the serial part of [0114](0114-serial-merge-train.md); the OK carry-over in 0114 stays.
 
