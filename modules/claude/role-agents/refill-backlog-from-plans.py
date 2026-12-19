@@ -111,9 +111,9 @@ def status_built(status, label):
 # First Status words (#1443). OPEN feed the backlog; the rest are known
 # so tools/check-plan-phases can refuse a word nobody reads. "phase",
 # "step", "part", "card" start progress notes ("phase 2 built (#N)").
-OPEN = {"planned", "building", "reviewed", "accepted"}
+OPEN = {"planned", "building", "reviewed", "accepted", "proposed"}
 KNOWN = OPEN | {"draft", "parked", "decided", "done", "superseded",
-                "dropped", "built", "waiting", "proposed",
+                "dropped", "built", "waiting",
                 "phase", "step", "part", "card"}
 STATUS = re.compile(r"(?ms)^Status:\s*(.*?)(?=\n\s*\n|\n#|\Z)")
 
