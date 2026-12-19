@@ -3526,7 +3526,6 @@ def open_issues():
         page += 1
 
 
-LIST_STALE = 300  # #920: a copy this old is still shown while a refresh runs
 LIST_LOCK = threading.Lock()
 LIST_BUSY = []    # #920: non-empty while one refresh runs (one at a time)
 
@@ -3585,14 +3584,16 @@ def github_lists(fresh=False, cached_only=False):
     """(open_asks(), open issues): two GitHub reads (newest comments,
     open issues), run in parallel and kept LIST_TTL s, so reopening the
     list does not wait ~2 s each time. #920: a copy older than LIST_TTL
-    but younger than LIST_STALE is returned at once and refreshed in
-    the background (the 6 page read took ~7 s on the phone). fresh=1
-    and an empty or very old cache still wait."""
+    is returned at once and refreshed in
+    the background (the 6 page read took ~7 s on the phone). #1506:
+    ANY old copy is served at once (the 5 min cap made every page open
+    after a quiet spell wait 35-45 s for the read); the page polls, so
+    the next poll shows the refreshed copy. Only fresh=1 waits."""
     c = LIST_CACHE.copy()
     if cached_only:  # #1122: never a cold fetch; no copy -> empty lists
         return (c["asks"], c["issues"]) if c else ({}, [])
     age = time.time() - c["t"] if c else None
-    if not fresh and c and age > LIST_TTL and age <= LIST_STALE:
+    if not fresh and c and age > LIST_TTL:
         _refresh_in_background()
     elif not c and not fresh:  # #1130: cold: wait a little, then show "warming"
         _refresh_in_background()
