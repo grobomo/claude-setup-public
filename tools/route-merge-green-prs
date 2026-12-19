@@ -791,6 +791,10 @@ class Sweep:
         if int(n) in self.batched:  # #1462: the batch carries it
             log(f"PR {n} in batch {self.batched[int(n)]}, skip")
             return
+        if (pr.get("mergeStateStatus") == "BEHIND" and re.fullmatch(BRANCH_RX, branch)
+                and self.slot_holder(n)):
+            self.slot_waits += 1  # #1500: no gh calls, it cannot merge yet
+            return
         self.carry_ok(n, head)
         m = re.fullmatch(BRANCH_RX, branch)
         if not m:
@@ -1033,6 +1037,7 @@ class Sweep:
         tail = float(env("SWEEP_TAIL", "20"))  # #1497: kept for the end
         cap = int(env("SWEEP_MAX_PRS", "0") or 0)  # 0 = no cap (tests)
         start, done = T0, 0  # #1497: the list call above counts too
+        self.slot_waits = 0  # #1500
         for pr, ckey in order:
             if time.monotonic() - start >= budget - tail or (cap and done >= cap):
                 break
@@ -1040,6 +1045,8 @@ class Sweep:
             done += 1
             self.seen[ckey] = int(pr.get("number", 0))
             self.save()  # a kill mid-run must not lose the cursor
+        if self.slot_waits:
+            log(f"sweep: {self.slot_waits} PRs wait for the refresh slot (skipped)")
         if done < len(order):
             log(f"sweep: reached {done} of {len(order)} PRs, cursor PR {self.seen.get('cursor', 0)}, OK cursor PR {self.seen.get('cursor_ok', 0)}")
         open_now = {str(p.get("number")) for p in prs}
