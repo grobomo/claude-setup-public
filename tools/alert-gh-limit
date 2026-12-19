@@ -17,6 +17,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from atomic_write import write_atomic
+
 HERE = os.path.dirname(os.path.realpath(__file__))
 STATE = os.path.join(os.environ.get("STATE_DIR") or os.path.expanduser("~/.local/state/claude-setup"),
                      "gh-limit-alarm.json")
@@ -61,9 +64,7 @@ def main():
     seen = dict(sorted(seen.items(), key=lambda kv: kv[1])[-20:])
     try:
         os.makedirs(os.path.dirname(STATE), exist_ok=True)
-        with open(STATE + ".new", "w") as f:
-            json.dump(seen, f)
-        os.replace(STATE + ".new", STATE)
+        write_atomic(STATE, json.dumps(seen))
     except OSError as e:
         print("alert-gh-limit: cannot save state: " + type(e).__name__)
     return 0
