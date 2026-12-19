@@ -213,4 +213,68 @@ merge_batch_sweep._build(tc, {"queue": [[1]], "depth": [0]})
 r.append(check("build failure logs its stderr",
                any("not a git repository" in m for m in logs)))
 
+# #1549: 3 rebuilds of the same set write PRIORITY; 2 do not.
+import time  # noqa: E402
+import merge_priority  # noqa: E402
+
+
+def rebuilt(times, cands=(1, 2)):
+    c = Ctx(list(cands))
+    merge_batch_sweep.tick(c, list(cands))  # first build
+    for _ in range(times):
+        c.base += 1  # main moved: rebuild
+        merge_batch_sweep.tick(c, list(cands))
+    return c
+
+
+c = rebuilt(2)
+r.append(check("2 rebuilds: no PRIORITY",
+               merge_priority.read(c.state_dir) is None))
+c = rebuilt(3)
+p = merge_priority.read(c.state_dir)
+r.append(check("3 rebuilds: PRIORITY with prs and files",
+               p and p["prs"] == [1, 2]
+               and p["files"] == ["tools/a.py", "wiki/x.md"]))
+r.append(check("PRIORITY is logged", any("PRIORITY hold" in m for m in c.logs)))
+# a changed set restarts the count
+c = Ctx([1, 2, 3])
+merge_batch_sweep.tick(c, [1, 2, 3])
+for k in (1, 2):
+    c.base += 1
+    merge_batch_sweep.tick(c, [1, 2, 3])
+c.open_prs.pop("3")  # member leaves: new set
+c.base += 1
+merge_batch_sweep.tick(c, [1, 2])
+r.append(check("set changed: count restarts, no PRIORITY",
+               merge_priority.read(c.state_dir) is None))
+# batch merged: PRIORITY removed
+c = rebuilt(3)
+merge_batch_sweep.tick(c, [1, 2])  # CI green on the fresh build: merges
+r.append(check("batch merged: PRIORITY removed",
+               c.merged_list == [1, 2] and merge_priority.read(c.state_dir) is None))
+# batch failed (all red, gives up): PRIORITY removed
+c = rebuilt(3)
+c.red = {1, 2}
+drive(c, [1, 2])
+r.append(check("batch failed: PRIORITY removed",
+               merge_priority.read(c.state_dir) is None))
+# older than 45 min: ignored and removed
+c = Ctx([1, 2])
+merge_priority.write(c.state_dir, [1, 2], ["f"], now=time.time() - 46 * 60)
+r.append(check("PRIORITY 46 min old: ignored and removed",
+               merge_priority.waits_for(c.state_dir, 9, lambda: {"f"}) is None
+               and not os.path.exists(c.state_dir + "/merge-batch/PRIORITY")))
+merge_priority.write(c.state_dir, [1, 2], ["f"], now=time.time() - 44 * 60)
+r.append(check("PRIORITY 44 min old: holds an overlapping PR",
+               "waits for batch [1, 2]" in (merge_priority.waits_for(
+                   c.state_dir, 9, lambda: {"f", "g"}) or "")))
+r.append(check("disjoint PR and batch member pass; unreadable waits",
+               merge_priority.waits_for(c.state_dir, 9, lambda: {"g"}) is None
+               and merge_priority.waits_for(c.state_dir, 1, lambda: {"f"}) is None
+               and merge_priority.waits_for(c.state_dir, 9, lambda: None)))
+open(c.state_dir + "/merge-batch/PRIORITY", "w").write("junk")
+r.append(check("malformed PRIORITY: ignored and removed",
+               merge_priority.read(c.state_dir) is None
+               and not os.path.exists(c.state_dir + "/merge-batch/PRIORITY")))
+
 sys.exit(0 if all(r) else 1)
