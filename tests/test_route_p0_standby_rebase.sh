@@ -41,12 +41,12 @@ echo "0.5 1.00 1.00 1/200 999" >"$T/loadavg"; : >"$T/limits.csv"
 cards() { printf '[{"number":5,"status":"%s","prio":3,"pin":false,"state":"OPEN","labels":["worker-ok"]}%s]' "$1" "$2" >"$T/cards.json"; }
 P0C=',{"number":9,"status":"Queued","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok"]}'
 r() { OUT=$(python3 -I "$S" 2>&1); LOG=$(cat "$T/log"); }
-pr() { printf '[{"number":12,"state":"OPEN","url":"u/pull/12","head":"h1","fix":"%s","changes":false}]' "$1" >"$T/prs/5"; }
+pr() { printf '[{"number":12,"state":"OPEN","url":"u/pull/12","head":"h1","fix":"%s","changes":%s,"ask_at":%s}]' "$1" "${2:-false}" "$(date +%s)" >"$T/prs/5"; }
 setup() {  # EXTRA_CARD FIXKIND
   rm -rf "$T/routes.db" "$T/log" "$T/proc"/* "$STATE_DIR/P0"; : >"$T/log"
   cards Queued ""; pr ""; r; cards Now ""; r; rm -rf "$T/proc"/*; : >"$T/log"
   printf '{"card":9,"when":%s}' "$(date +%s)" >"$STATE_DIR/P0"
-  cards Now "$1"; pr "$2"; r
+  cards Now "$1"; pr "$2" "$3"; r
 }
 
 setup "" conflict
@@ -55,4 +55,10 @@ setup "$P0C" conflict
 chk "P2 startable P0 card -> P0 card starts, no fix run" '[[ $LOG == *"start claude2 9"* && $LOG != *--fix* ]]'
 setup "" "ci: tests"
 chk "P3 P0 on, red checks -> held, no run" '[[ $LOG != *start* && $OUT == *"held until P0 #9 ends"* ]]'
+setup "" "" true
+chk "P4 send-back (changes), standby -> fix run" '[[ $LOG == *"start claude2 5 --fix u/pull/12"* && $OUT == *"send-back fix (#1524)"* ]]'
+setup "$P0C" "" true
+chk "P5 startable P0 card beats send-back fix" '[[ $LOG == *"start claude2 9"* && $LOG != *--fix* ]]'
+setup "" "ci: tests" true
+chk "P6 send-back plus red CI -> held" '[[ $LOG != *start* && $OUT == *"held until P0 #9 ends"* ]]'
 echo "passed $P failed $F"; [ "$F" = 0 ]
