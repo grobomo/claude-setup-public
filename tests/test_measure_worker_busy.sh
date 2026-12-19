@@ -81,4 +81,16 @@ assert sum(c.values())==480, sum(c.values())' \
 python3 -I "$M" --hours 10 --causes | grep -q '^  no-cards/A  *10m$' \
   && ok "--causes text" || no "causes text"
 python3 -I "$M" --hours 10 --causes | awk 'length>38' | grep -q . && no "causes width" || ok "causes 38 columns"
+# #1538: H (open PR) dominating p0-standby -> merge-backlog label
+H=$T/ticksh
+{
+printf '{"t":%s,"w":"lc","state":"p0-standby","why":{"B":58,"C":17,"D":2,"H":48,"G":20}}\n' $((B+7200))
+printf '{"t":%s,"w":"lc","state":"no-cards","why":"G:30,H:5"}\n' $((B+7200+600))
+printf '{"t":%s,"w":"lc","state":"p0-standby","why":"H,G"}\n' $((B+7200+1200))
+} >"$H"
+o=$(ROUTE_WORKER_TICKS=$H python3 -I "$M" --hours 10 --causes)
+echo "$o"
+grep -q 'merge-backlog/p0-standby  *10m$' <<<"$o" && ok "H dominates: merge-backlog" || no "H label"
+grep -q 'no-cards/G,H  *10m$' <<<"$o" && ok "G dominates: label kept" || no "G label"
+grep -q 'p0-standby/H,G  ' <<<"$o" && ok "no counts: label kept" || no "plain label"
 exit $fail
