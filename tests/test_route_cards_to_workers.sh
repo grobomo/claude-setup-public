@@ -149,7 +149,7 @@ host() { printf 'MemTotal: 2000000 kB\nMemAvailable: %s kB\n' "$1" >"$T/meminfo"
   echo "$2 1.00 1.00 1/200 999" >"$T/loadavg"; }
 host 1000000 0.50
 
-reset() { rm -f "$T/state/flag-retry.json" "$T/unblock.log" "$STATE_DIR/P0" "$STATE_DIR/P0-stale" "$T"/actfail-* "$T"/prsfail-* "$T/state/flags.jsonl" "$T/routes.db" "$T/log" "$T/start-fails" "$T/save-fails" "$T/state/claude-work.log" "$T"/fail-* "$T/review.rc" "$T/review.verdict" "$T"/hint-* "$T"/files-*
+reset() { rm -f "$STATE_DIR/cards-json-cache.json" "$T/state/flag-retry.json" "$T/unblock.log" "$STATE_DIR/P0" "$STATE_DIR/P0-stale" "$T"/actfail-* "$T"/prsfail-* "$T/state/flags.jsonl" "$T/routes.db" "$T/log" "$T/start-fails" "$T/save-fails" "$T/state/claude-work.log" "$T"/fail-* "$T/review.rc" "$T/review.verdict" "$T"/hint-* "$T"/files-*
   rm -rf "$T/proc"/* "$T/prs"/* "$T/out"/*; : >"$T/log"; : >"$T/limits.csv"; }
 card() { # N STATUS PRIO LABELS(comma) [STATE]
   printf '{"number":%s,"status":"%s","prio":%s,"pin":false,"state":"%s","labels":[%s]}' \
@@ -523,5 +523,25 @@ ROUTE_TIMING_MIN_S=0 r
 chk "TM1 timing: tick line and cards cmd logged (#1350)" '[[ $OUT == *"timing: tick "* ]] && [[ $OUT == *"gets #5"* ]]'
 reset; cards "$(card 5 Queued 3 "$W")"; r
 chk "TM2 fast tick: no timing line, same routing" '[[ $OUT != *"timing:"* ]] && [[ $OUT == *"gets #5"* ]]'
+
+# #1586: slow/failing cards-json -> cache (<=10 min) or one-line skip
+cat >"$T/bin/cards-slow" <<'XEOF'
+#!/bin/bash
+sleep 5
+XEOF
+chmod +x "$T/bin/cards-slow"
+rm -f "$STATE_DIR/cards-json-cache.json"
+reset; cards "$(card 5 Queued 3 "$W")"; r
+chk "CC1 good cards-json writes the cache" '[ -s "$STATE_DIR/cards-json-cache.json" ]'
+reset; cards "$(card 5 Queued 3 "$W")"; r  # seeds the cache
+SAVE=$ROUTE_CARDS_CMD; export ROUTE_CARDS_CMD=$T/bin/cards-slow
+reset_keep() { rm -rf "$T/proc"/*; : >"$T/log"; rm -f "$T/routes.db"; }
+reset_keep; ROUTE_CMD_TIMEOUT=1 r
+chk "CC2 timeout + fresh cache: rc 0, stale cards, routed" '[ $RC = 0 ] && [[ $OUT == *"stale cards"* ]] && [[ $OUT != *Traceback* ]] && [[ $LOG == *"start claude2 5"* ]]'
+reset_keep; touch -d "-11 min" "$STATE_DIR/cards-json-cache.json"; ROUTE_CMD_TIMEOUT=1 r
+chk "CC3 timeout + old cache: one-line skip, rc 0" '[ $RC = 0 ] && [[ $OUT == *"tick skipped"* ]] && [[ $OUT != *Traceback* ]] && [ -z "$LOG" ]'
+reset; ROUTE_CMD_TIMEOUT=1 r
+chk "CC4 timeout + no cache: one-line skip, rc 0" '[ $RC = 0 ] && [[ $OUT == *"no cache"* ]] && [ "$(grep -c . <<<"$OUT")" = 1 ]'
+export ROUTE_CARDS_CMD=$SAVE
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]
