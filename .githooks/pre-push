@@ -34,6 +34,9 @@ LOCK=${RUN_LOCAL_TESTS_LOCK:-/tmp/run-local-tests.lock}
 if [ -e "$LOCK" ] && command -v flock >/dev/null && ! flock -n "$LOCK" true 2>/dev/null; then
   echo "pre-push: waiting for test lock (held by $(tr -dc '0-9' <"$LOCK" 2>/dev/null | head -c 10))" >&2
 fi
+# #1358: git gives a hook GIT_DIR (in a worktree too); tests that `git init`
+# a scratch repo then commit into THIS clone and move its branch and origin/main
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX
 out=$("$RUNNER" "${files[@]}" 2>&1); rc=$?
 if [ "$rc" -ne 0 ]; then
   printf '%s\n' "$out" | grep -v -E '^(ok|skip) ' | head -40 >&2  # FAIL lines and their detail
