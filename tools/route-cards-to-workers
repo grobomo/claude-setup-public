@@ -2364,6 +2364,38 @@ class Router:
             self.c.execute("DELETE FROM waits WHERE pr NOT IN (%s)"
                            % ",".join("?" * len(keep)), keep)
 
+    def has_running(self, w):
+        return bool(self.c.execute("SELECT 1 FROM routes WHERE worker=? AND state='running'",
+                                   (w,)).fetchone())
+
+    def orphan_sendback(self, w, now):
+        """#1542: under P0 a p0-standby worker also runs the send-back fix
+        of its OWN orphan PR (open PR on its branch, card has no route
+        row), as #1524 does for routed rows. Makes the route row so the
+        normal review/fix flow takes over. Returns the card or 0."""
+        cmd = env("ROUTE_PRS_CMD", os.path.join(HERE, "route-prs"))
+        routed = {c for (c,) in self.c.execute("SELECT card FROM routes")}
+        for o in json.loads(run(cmd, "--open") or "[]"):
+            card = o.get("card")
+            if o.get("worker") != w or not isinstance(card, int) or card in routed:
+                continue
+            rows = json.loads(run(cmd, w, card) or "[]")
+            p = next((x for x in rows if x.get("state") == "OPEN"
+                      and x.get("number") == o.get("number")), None)
+            if not p or not p.get("changes") or p.get("fix"):
+                continue
+            print(f"{w}: standby-fix orphan PR {p['number']} (#{card})")
+            if self.dry:
+                print("  would start a fix run")
+                return card
+            self.c.execute("INSERT OR IGNORE INTO routes(card, worker, started, pid,"
+                           " state, pr, st, miss) VALUES(?,?,?,0,'review',?,0,0)",
+                           (card, w, now, p["url"]))
+            self.fix(card, w, p, now, None, standby=True)
+            if self.has_running(w):
+                return card
+        return 0
+
     def fix(self, card, worker, p, now, x=None, standby=False):
         """Step 3a: start a fix run on the worker's red or conflicting PR,
         or one the manager asked to change (#344)."""
@@ -3484,6 +3516,12 @@ class Router:
                                       (w,)).fetchone():
                         v["state"] = "busy"
                         v["why"] = f"standby-fix #{c_}"
+                        continue
+                if p0 and not self.has_running(w):  # #1542: orphan PR send-back
+                    oc = self.orphan_sendback(w, now)
+                    if oc:
+                        v["state"] = "busy"
+                        v["why"] = f"standby-fix orphan PR #{oc}"
                         continue
                 print(f"{w}: idle, " + ("no P0 card to start (P0 #%d): p0-standby" % p0["card"]
                                         if p0 else "no startable card in Queued")
