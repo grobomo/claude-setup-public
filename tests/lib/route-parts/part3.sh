@@ -216,7 +216,7 @@ chmod +x "$T/bin/planner"; export ROUTE_PLANNER_CMD=$T/bin/planner
 sage 360; reset; cards "$(card 5 Now 3 "$W")"; r
 chk "ST1 starved, nothing queued: standing tool called once with --apply" '[ "$(grep -c "^standing --apply" <<<"$LOG")" = 1 ]'
 sage 240; reset; cards "$(card 5 Now 3 "$W")"; r
-chk "ST2 not starved yet: not called" '[[ $LOG != *standing* ]]'
+chk "ST2 not starved yet, queue empty: buffer files 1 (#1272)" '[ "$(grep -c "^standing --apply" <<<"$LOG")" = 1 ]'
 sage 360; reset; cards "$(card 5 Now 3 "$W")"; r --dry-run
 chk "ST3 dry run: not called" '[[ $LOG != *standing* ]]'
 # #994: the gate is the starved verdict only; blocked cards and parents no longer hide it
@@ -265,7 +265,7 @@ chk "PL2 starved, a card was due: planner not called" '[[ $LOG != *planner* ]]'
 sage3 "$S3"; reset; rm -f "$T/n"; cards "$(card 5 Now 3 "$W")"; STANDING_DUE=0 ROUTE_WORKERS="claude2 claude3 claude4" ROUTE_STANDING_CMD=$T/bin/standing-n r
 chk "PL3 3 starved, nothing due: still ONE planner call per run" '[ "$(grep -c "^planner " <<<"$LOG")" = 1 ]'
 sage 240; reset; cards "$(card 5 Now 3 "$W")"; STANDING_DUE=0 ROUTE_STANDING_CMD=$T/bin/standing-n r
-chk "PL4 not starved: planner not called" '[[ $LOG != *planner* ]]'
+chk "PL4 not starved: planner keeps its cooldown (no --starved)" '[[ $LOG != *"--starved"* ]] && [ "$(grep -c "^planner --apply$" <<<"$LOG")" = 1 ]'
 cat >"$T/bin/planner-fail" <<'XEOF'
 #!/bin/bash
 exit 1
@@ -352,6 +352,23 @@ chk "Z-ok: every step ran, rc 0, empty errors" '[[ $OUT == *"RAN $ALL RC 0"* && 
 P0F=$STATE_DIR/P0; rm -rf "$STATE_DIR/P0-release" "$P0F"
 p0() { printf '{"card":%s,"old":1,"who":"u","when":%s}' "$1" "${2:-$(date +%s)}" >"$P0F"; }
 lab() { echo "$W,\"p0-of-$1\""; }
+# #1272 (#976 phase 7): buffer of routable cards, target = workers
+W5="claude2 claude3 claude4 claude5 claude6"
+Q7=(); for n in 11 12 13 14 15 16 17; do Q7+=("$(card "$n" Queued 3 "$W")"); done
+bf() { reset; : >"$WL"; rm -f "$T/n" "$SS"; cards "$@"; ROUTE_WORKERS="$W5" ROUTE_STANDING_CMD=$T/bin/standing-n r; }
+bf "$(card 5 Now 3 "$W")"
+chk "BF1 5 workers, 0 routable: 5 filings, journal line" '[ "$(grep -c "^standing --apply" <<<"$LOG")" = 5 ] && grep -q "buffer: routable 0 < target 5, filing 5" "$WL"'
+bf "${Q7[@]}"
+chk "BF2 7 routable, 5 assigned: 2 left -> 3 filings" '[ "$(grep -c "^standing --apply" <<<"$LOG")" = 3 ] && grep -q "buffer: routable 2 < target 5, filing 3" "$WL"'
+bf "${Q7[@]}" "$(card 18 Queued 3 "$W")" "$(card 19 Queued 3 "$W")" "$(card 20 Queued 3 "$W")"
+chk "BF3 5 routable after assign: no filing" '[[ $LOG != *"standing --apply"* ]] && ! grep -q buffer: "$WL"'
+bf "${Q7[@]}" "$(card 30 Queued 3 "$W,\"blocked\"")" "$(tcard 31 Queued 3 "$W" OPEN "Parent")" "$(tcard 32 Queued 3 "$W,\"blocked\"" OPEN "Phase (part of #31)")"
+chk "BF4 blocked and parent cards do not count" 'grep -q "buffer: routable 2 < target 5, filing 3" "$WL"'
+reset; rm -f "$T/n" "$SS"; cards "$(card 5 Now 3 "$W")"; STANDING_DUE=0 ROUTE_WORKERS="$W5" ROUTE_STANDING_CMD=$T/bin/standing-n r
+chk "BF5 filer says nothing due: stop (planner once, 2 asks), no loop" '[ "$(grep -c "^standing --apply" <<<"$LOG")" = 2 ] && [ "$(grep -c "^planner " <<<"$LOG")" = 1 ]'
+reset; rm -f "$T/n" "$SS"; cards "$(card 5 Now 3 "$W")"; ROUTE_WORKERS="$W5" ROUTE_STANDING_CMD=$T/bin/standing-n r --dry-run
+chk "BF6 dry run: no filing" '[[ $LOG != *standing* ]]'
+export ROUTE_STANDING_CMD=$T/bin/nofile ROUTE_PLANNER_CMD=$T/bin/nofile  # later parts: no filing
 two() { ROUTE_WORKERS="claude2 claude3" r; }
 # two workers busy on 5 and 6; no P0 file = today's behaviour
 reset; cards "$(card 5 Queued 3 "$W")" "$(card 6 Queued 3 "$W")"
