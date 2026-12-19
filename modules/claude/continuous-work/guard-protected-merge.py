@@ -2,7 +2,8 @@
 """guard-protected-merge.py - Claude Code PreToolUse hook (Bash), manager.
 
 Denies a hand `gh pr merge N` of a PR that touches a protected path
-(tools/check-protected-paths, i.e. .github/CODEOWNERS of this tree)
+(tools/check-protected-paths, i.e. .github/CODEOWNERS of this tree;
+tier P only, exit 4, needs no OK: #1552)
 unless the PR's HEAD commit has a review whose body starts with
 "Manager: OK". PR 360 was merged by hand and skipped the gate (#578).
 Decision 0068: the manager may merge protected PRs, after review; the
@@ -181,7 +182,7 @@ def check(sel, repo, cwd):
                            timeout=remaining())
     except (OSError, subprocess.TimeoutExpired) as e:
         raise Deny(f"cannot run check-protected-paths: {e}")
-    if r.returncode == 0:
+    if r.returncode in (0, 4):  # 4: tier P only, no OK needed (#1552)
         return n, False
     if r.returncode != 1:
         raise Deny(f"check-protected-paths failed (rc {r.returncode})")
