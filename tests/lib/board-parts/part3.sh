@@ -148,6 +148,12 @@ o20=$(BOARD_SNAPSHOT=$T/snap838 GH=$T/gh838 $B is-open 20 --manager 2>/dev/null)
 BOARD_SNAPSHOT=$T/snap838 GH=$T/gh838 $B is-open 20 >/dev/null 2>&1; r20p=$?
 out="$r $o20 $r20p"
 check "IO4 #838 --manager: Queued no label 4, manager label 0, Now 0, {claude} 0, label beats claudeN, blocked+label 0, unlisted 0" '[ "$out" = "4000000 worker-ok 0" ]'
+# #1292: live worker-ok beats the {claude} tag; manager label beats worker-ok; {claude} alone stays mine
+printf '#!/bin/sh\ncase "$3" in 30) echo "OPEN worker-ok";; 31) echo "OPEN worker-ok manager";; *) echo "OPEN P2";; esac\n' > "$T/gh1292"; chmod +x "$T/gh1292"
+printf '#30 [Queued] h {claude}\n#31 [Now] m {claude}\n#32 [Now] own {claude}\n' > "$T/snap1292"
+r=""; for n in 30 31 32; do BOARD_SNAPSHOT=$T/snap1292 GH=$T/gh1292 $B is-open $n --manager >/dev/null 2>&1; r="$r$?"; done
+o30=$(BOARD_SNAPSHOT=$T/snap1292 GH=$T/gh1292 $B is-open 30 --manager 2>/dev/null)
+check "IO6 #1292 --manager: worker-ok + {claude} 4 worker-ok; manager label + {claude} 0; {claude} only 0" '[ "$r $o30" = "400 worker-ok" ]'
 # #1046: a routes.db row (any state) refuses the manager's gate, even with label manager
 python3 -I -c "
 import sqlite3,sys
