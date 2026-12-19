@@ -882,5 +882,4 @@ lessons/1260-vet-before-install-can-mean-build: security workers
 wiki/lessons/1530-batch-instead-of-per-row-process: workers shell-and-scripts
 wiki/lessons/1542-orphan-standby-fix: workers
 decisions/0129-batch-keeps-draft-while-ci-pending-and-main-disjoint: workers shell-and-scripts
-decisions/0131-protected-ok-carry: security workers
 decisions/0133-protected-path-tiers: security workers
