@@ -391,9 +391,11 @@ def log_ticks(path, v, queued_ok, now):
         for w, x in v.items():
             x = x if isinstance(x, dict) else {}
             y = x.get("why")
-            why = ",".join(sorted(y)) if isinstance(y, dict) else str(y or "")
+            why = (",".join(f"{k}:{n[0] if isinstance(n, (list, tuple)) and n else n}"
+                            for k, n in sorted(y.items()))
+                   if isinstance(y, dict) else str(y or ""))
             rows.append(json.dumps({"t": now, "w": w, "state": str(x.get("state") or "?"),
-                                    "why": why[:40], "queued_ok": len(queued_ok or [])},
+                                    "why": why[:80], "queued_ok": len(queued_ok or [])},
                                    sort_keys=True))
         with open(path, "a", encoding="ascii") as f:
             f.write("\n".join(rows) + "\n")
