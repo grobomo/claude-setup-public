@@ -23,7 +23,6 @@ untouched, nothing buffered).
 - Logging never breaks a call: any error in it is ignored.
 """
 import os
-import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -78,27 +77,52 @@ def is_hint_start(line):
     return line.lstrip().lower().startswith("hint:")
 
 
-def run_filtered(gh, args):
-    """#1473: run gh, copy its stderr but drop the "hint:" block.
+def filter_stream(fd):
+    """Copy lines from fd to stderr, dropping the "hint:" block.
+
+    A block = a line starting "hint:" plus the indented or blank lines
+    right after it.
+    """
+    skip = False
+    with os.fdopen(fd, "rb") as src:
+        for raw in src:
+            line = raw.decode("utf-8", "replace")
+            if is_hint_start(line):
+                skip = True
+                continue
+            if skip and (not line.strip() or line[:1] in " \t"):
+                continue
+            skip = False
+            sys.stderr.write(line)
+            sys.stderr.flush()
+
+
+def exec_filtered(gh, args):
+    """#1473: exec gh with its stderr piped through a forked filter.
 
     gh has no documented switch for the "gh event listen" hint (checked
-    gh help environment, gh 2.106.0). A block = a line starting "hint:"
-    plus the indented or blank lines right after it. stdin/stdout are
-    inherited, so output and exit code are unchanged.
+    gh help environment, gh 2.106.0). gh keeps this process's PID (execv),
+    so signals, exit code and stdout are unchanged, and a SIGKILL on the
+    shim kills gh. The filter child ends when gh's stderr closes.
     """
-    p = subprocess.Popen([gh] + args, stderr=subprocess.PIPE)
-    skip = False
-    for raw in p.stderr:
-        line = raw.decode("utf-8", "replace")
-        if is_hint_start(line):
-            skip = True
-            continue
-        if skip and (not line.strip() or line[:1] in " \t"):
-            continue
-        skip = False
-        sys.stderr.write(line)
-        sys.stderr.flush()
-    return p.wait()
+    r, w = os.pipe()
+    pid = os.fork()
+    if pid == 0:
+        code = 0
+        try:
+            os.close(w)
+            # Do not hold the caller's stdin/stdout pipes open.
+            dn = os.open(os.devnull, os.O_RDWR)
+            os.dup2(dn, 0)
+            os.dup2(dn, 1)
+            filter_stream(r)
+        except BaseException:
+            code = 0
+        os._exit(code)
+    os.close(r)
+    os.dup2(w, 2)
+    os.close(w)
+    os.execv(gh, [gh] + args)
 
 
 def main():
@@ -109,8 +133,7 @@ def main():
     log(sys.argv[1:])
     if os.environ.get("GH_HINT_FILTER") == "0":
         os.execv(gh, [gh] + sys.argv[1:])
-    rc = run_filtered(gh, sys.argv[1:])
-    return rc if rc >= 0 else 128 - rc
+    exec_filtered(gh, sys.argv[1:])
 
 
 if __name__ == "__main__":
