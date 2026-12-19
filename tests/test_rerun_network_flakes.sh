@@ -58,6 +58,9 @@ for i in 60 61 63; do echo "$T1" > "$T/ann$i"; done
 add 60 b60 cancelled 1
 add 61 b61 cancelled 3
 add 62 b62 cancelled 1
+# 65: cancelled by concurrency (a non-timeout annotation)
+echo '[{"message":"Canceling since a higher priority waiting request for check-wiki-refs/heads/main exists"}]' > "$T/ann65"
+add 65 b65 cancelled 1
 add 63 b63 cancelled 1 2026-12-16T11:00:00Z
 add 64 b63 success 1 2026-12-16T11:30:00Z
 echo "{\"workflow_runs\":[$R]}" > "$T/runs.json"
@@ -74,6 +77,8 @@ has attempt "skip: run 52 b52 ci: attempt 3"
 has tmo "rerun: run 60 b60 ci (timeout slow)"
 has tmo3 "skip: run 61 b61 ci: attempt 3"
 has hand "skip: run 62 b62 ci: cancelled, not a timeout"
+has conc "skip: run 65 b65 ci: cancelled, not a timeout"
+grep -q '^run rerun 65 ' "$T/calls" && bad "65 reran" || ok
 grep -q '^run rerun 60 ' "$T/calls" && ok || bad "60 not rerun"
 grep -q '^run rerun 6[123] ' "$T/calls" && bad "61-63 reran" || ok
 grep -q 'runs/63/' "$T/calls" && bad "superseded cancel 63 judged" || ok
