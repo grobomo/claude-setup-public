@@ -23,6 +23,8 @@ n=$(git rev-list --count "$base..HEAD" 2>/dev/null) || n=1
 if [ "$n" = 0 ]; then
   echo "clean$un"; exit 0
 fi
-git push -q origin "HEAD:refs/heads/$b" 2>&1 | tail -n 2 | tr '\n' ' '
+# --no-verify: the pre-push test suite would wait on the machine-wide
+# test lock (#1558); a WIP branch has no PR, the real push runs tests.
+git push -q --no-verify origin "HEAD:refs/heads/$b" 2>&1 | tail -n 2 | tr '\n' ' '
 [ "${PIPESTATUS[0]}" = 0 ] || { echo "failed: push"; exit 1; }
 echo "saved: ${what:+$what, }pushed $n commit(s) to $b$un"
