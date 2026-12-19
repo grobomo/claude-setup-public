@@ -142,6 +142,9 @@ exits quietly, flock):
    line says "#N blocked"). Each tick, before cards are picked,
    tools/unblock-cards lifts the label where every #N / PR N named
    in the newest "Blocked:" comment is closed or merged.
+   #1336: a Queued card whose body has an "After: #N / PR N" line
+   with a ref not done gets `board block` (same tool) and is not
+   started; a lookup error holds it this tick (fail closed).
 8. #756: an idle worker with no exam pass sits tools/run-worker-exam
    (item ROUTE_EXAM_ITEM, default 231-aborted-run) on its own, in the
    background, under flock (one exam at a time, STATE/exam-auto/lock).
@@ -213,7 +216,8 @@ Env (tests and config):
                   agent, status, release, unlabel,
                   reviewpost PR FILE
   ROUTE_OUT       worker output dir (state dir/routes): CARD.out
-  ROUTE_UNBLOCK_CMD [--dry-run] -> prints "#N: unblocked ..." lines
+  ROUTE_UNBLOCK_CMD [--dry-run] -> prints "#N: unblocked ..." and
+                  #1336 "#N: blocked|would block|held ..." lines
                   (tools/unblock-cards); ROUTE_UNBLOCK=off skips it
   ROUTE_REVIEW_CMD PR_NUMBER -> review file (tools/review-worker-pr)
   ROUTE_REVIEW    "off" = no automatic reviews and no posting
@@ -251,6 +255,7 @@ Env (tests and config):
 import csv
 import datetime
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -266,6 +271,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "modules", "comms-app"))
 sys.path.insert(0, HERE)
 import worker_card  # noqa: E402  #870: the shared held-back rule
+import flag_retry  # noqa: E402  #1326: retry a transient flag once
 try:  # #660: RAM admission control, shadow mode; never stops the router
     import route_admission  # noqa: E402
 except Exception as _e:  # noqa: BLE001
@@ -335,14 +341,69 @@ PLANNER_CMD = "/usr/bin/python3 -I " + shlex.quote(os.path.normpath(os.path.join
     HERE, "..", "modules", "claude", "role-agents", "refill-backlog-from-plans.py")))
 
 
+CALL_TIMES = {}  # #1350: "tool arg" -> [calls, seconds] this tick
+TICK_T0 = [None]  # #1350: time.time() when this tick began
+
+
+def prs_env():
+    """#1350: route-prs caches its `gh pr list` replies for 20 s, but a
+    tick runs for minutes and asks once per route row and per worker, so
+    most asks missed (12.6 s cold vs 1.7 s warm). Keep one snapshot for
+    the whole tick: accept a cache file written since the tick began
+    (plus the usual 20 s). An explicit ROUTE_PRS_CACHE_TTL wins."""
+    if os.environ.get("ROUTE_PRS_CACHE_TTL") or TICK_T0[0] is None:
+        return None
+    return {"ROUTE_PRS_CACHE_TTL": str(int(time.time() - TICK_T0[0]) + 20)}
+
+
 def run(cmd, *args, extra_env=None):
     """Run a configured command; stdout text. Raises on failure."""
-    r = subprocess.run(shlex.split(cmd) + [str(a) for a in args],
-                       capture_output=True, text=True, timeout=120,
-                       env={**os.environ, **(extra_env or {})})
+    t0 = time.monotonic()
+    try:
+        r = subprocess.run(shlex.split(cmd) + [str(a) for a in args],
+                           capture_output=True, text=True, timeout=120,
+                           env={**os.environ, **(extra_env or {})})
+    finally:
+        parts = shlex.split(cmd)[:1] + [str(a) for a in args[:1]]
+        k = " ".join([os.path.basename(parts[0])] + parts[1:])[:40]
+        c = CALL_TIMES.setdefault(k, [0, 0.0])
+        c[0] += 1
+        c[1] += time.monotonic() - t0
     if r.returncode:
         raise RuntimeError(f"{cmd} {' '.join(map(str, args))}: rc={r.returncode} {r.stderr.strip()[:200]}")
     return r.stdout
+
+
+TICKS_NAME = "router-worker-ticks.jsonl"
+TICKS_MAX_BYTES = 1_000_000  # #1399: keep the newest half past this
+
+
+def log_ticks(path, v, queued_ok, now):
+    """#1399 item 7: one row per worker per tick, {"t","w","state","why",
+    "queued_ok"}, for tools/measure-worker-busy --causes. Own file, not
+    router-history.jsonl: wake-idle-claude.sh trims that one by line
+    count and per-worker rows would flush its 2-day heartbeats. Bounded:
+    past TICKS_MAX_BYTES the newest half stays. Never raises."""
+    try:
+        rows = []
+        for w, x in v.items():
+            x = x if isinstance(x, dict) else {}
+            y = x.get("why")
+            why = ",".join(sorted(y)) if isinstance(y, dict) else str(y or "")
+            rows.append(json.dumps({"t": now, "w": w, "state": str(x.get("state") or "?"),
+                                    "why": why[:40], "queued_ok": len(queued_ok or [])},
+                                   sort_keys=True))
+        with open(path, "a", encoding="ascii") as f:
+            f.write("\n".join(rows) + "\n")
+        if os.path.getsize(path) > TICKS_MAX_BYTES:
+            with open(path, encoding="ascii") as f:
+                lines = f.read().splitlines()
+            keep = lines[len(lines) // 2:]
+            with open(path + ".tmp", "w", encoding="ascii") as f:
+                f.write("\n".join(keep) + "\n")
+            os.replace(path + ".tmp", path)
+    except (OSError, ValueError, TypeError) as e:
+        print(f"worker ticks not written: {e}")
 
 
 def beat(workers, state=None, verdict=None, review=None, untriaged=None,
@@ -375,6 +436,8 @@ def beat(workers, state=None, verdict=None, review=None, untriaged=None,
         os.replace(p + ".tmp", p)
     except OSError as e:
         print(f"heartbeat not written: {e}")
+    log_ticks(env("ROUTE_WORKER_TICKS", os.path.join(os.path.dirname(p), TICKS_NAME)),
+              v, queued_ok, int(time.time()))
 
 
 def queued_ok_cards(cards):
@@ -1021,6 +1084,49 @@ def flag(card):
     return None
 
 
+def flag_retry_path():
+    return os.path.join(env("STATE_DIR", STATE), "flag-retry.json")
+
+
+def flag_wait():
+    try:
+        return int(env("ROUTE_FLAG_RETRY_S", "1800"))
+    except ValueError:
+        return 1800
+
+
+def flag_start(card, n=60):
+    """First n chars of card's latest saved flag text ('' if none)."""
+    p = env("ROUTE_FLAGS", os.path.join(STATE, "worker-flags.jsonl"))
+    text = ""
+    try:
+        with open(p) as f:
+            for line in f:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if row.get("card") == card:
+                    text = str(row.get("text", ""))
+    except OSError:
+        pass
+    return text[:n]
+
+
+def needs_pr(card):
+    """#1416: N when a line of the worker's last message starts with
+    "FLAG: can't do" and names "PR N" (the card waits on that PR), else
+    None. Leading markdown is ignored. Worker text is DATA: only the
+    digits are used."""
+    for ln in (last_message(card) or "").splitlines():
+        ln = ln.strip().lstrip("*#> ")
+        if re.match(r"(?i)flag:\**\s*can.?t do", ln):
+            m = re.search(r"(?i)\bPR\s*#?(\d{1,7})\b", ln)
+            if m:
+                return m.group(1)
+    return None
+
+
 def save_flag(row):
     """Append one flag row to worker-flags.jsonl; keep the last 200."""
     p = env("ROUTE_FLAGS", os.path.join(STATE, "worker-flags.jsonl"))
@@ -1061,9 +1167,18 @@ def end_cause(card, started, now, rc):
     res = (last_message(card) or "").strip()
     last = clean(res.splitlines()[-1], 160).replace("`", "'") if res else ""
     mins = max(0, int((now - started) // 60)) if started else "?"
+    quiet = ""  # #1412: the early line silent-watch wrote to CARD.err
+    try:
+        with open(p[:-4] + ".err", errors="replace") as f:
+            for ln in f:
+                if ln.startswith("silent-watch:"):
+                    quiet = "; " + clean(ln.strip(), 160)
+                    break
+    except OSError:
+        pass
     return (f"rc {'?' if rc is None else rc}, {mins} min, out "
             f"{'none' if size is None else f'{size} bytes'}, last message: "
-            f"{last or 'empty'}")
+            f"{last or 'empty'}{quiet}")
 
 
 def num(s):
@@ -1248,6 +1363,36 @@ def exam_last(w):
     except OSError:
         pass
     return last
+
+
+REVIEW_TIMEOUT = int(os.environ.get("ROUTE_REVIEW_TIMEOUT") or 900)
+# #1487: $1 = job path, $2 = timeout s, rest = review command. The rc
+# file is written last (via mv), so its presence means "done".
+REVIEW_SH = ('j=$1; t=$2; shift 2; timeout "$t" "$@" >"$j.out" 2>/dev/null;'
+             ' echo $? >"$j.rc.tmp" && mv "$j.rc.tmp" "$j.rc"')
+
+
+def review_job(url, head):
+    """#1487: path stem of the background review of (url, head)."""
+    d = env("ROUTE_REVIEW_JOBS") or os.path.join(env("STATE_DIR", STATE), "review-jobs")
+    os.makedirs(d, exist_ok=True)
+    return os.path.join(d, hashlib.sha1(f"{url} {head}".encode()).hexdigest()[:16])
+
+
+def lock_held(path):
+    """#1487: True while some process holds the flock on path."""
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return False
+    except OSError:
+        return True
+    finally:
+        os.close(fd)
 
 
 def exam_auto_dir():
@@ -1455,6 +1600,7 @@ class Router:
         self.down = set()  # hosts reported unreachable (stop-all exit code)
         self.freed = set()  # not re-routed in the same run
         self.deferred = {}  # worker -> (card, pr, x): fix skipped as busy
+        self.p0_rebase = {}  # worker -> (card, pr, x): conflict held by P0 (#1498)
         self.adopted = set()  # open PR found: review row, not a failed start
         self.verdict = {}  # worker -> {"state", "cards"} for beat()
         self.waiting = []  # #312: worker PRs waiting for my review
@@ -1484,6 +1630,8 @@ class Router:
         """#662: at most once an hour ask tools/propose-add-worker whether
         the account pool is what holds work back (it alerts at most once
         per 7 days and never creates a user). Never stops the router."""
+        if env("ROUTE_PROPOSE_ADD_WORKER") == "off":  # #1355: tests skip the spawn
+            return
         if now - getattr(self, "proposed_at", 0) < 3600:
             return
         self.proposed_at = now
@@ -1525,6 +1673,19 @@ class Router:
                     raise
                 print(f"  WARNING: note refused, routing goes on: {e}")
 
+    def retry_flags(self, now):
+        """#1326: once per tick, give each card whose transient flag is
+        old enough its one retry: worker-ok back, one card note, then
+        mark_retried. record() keeps only the first flag, so a second
+        transient flag is never retried."""
+        for card in flag_retry.due(flag_retry_path(), now, flag_wait()):
+            print(f"#{card}: transient flag -> retrying once")
+            self.act("relabel", card)
+            self.act("note", card, "retrying once after a transient flag "
+                     f"({flag_start(card)})")
+            if not self.dry:
+                flag_retry.mark_retried(flag_retry_path(), card)
+
     def move_ended(self, card, worker, where):
         """#917: end the worker's route (task line off, ended mark) BEFORE
         the card moves back. Moving first left the line fresh for a few
@@ -1541,7 +1702,8 @@ class Router:
         worker got work. Callers skip just this card instead.
         since=EPOCH (#331): also PRs merged at or after EPOCH."""
         try:
-            out = run(env("ROUTE_PRS_CMD", os.path.join(HERE, "route-prs")), worker, card)
+            out = run(env("ROUTE_PRS_CMD", os.path.join(HERE, "route-prs")), worker, card,
+                      extra_env=prs_env())
             return [p for p in json.loads(out or "[]") if p.get("state") == "OPEN"
                     or (since is not None and p.get("state") == "MERGED"
                         and merged_at(p) >= since)]
@@ -1870,6 +2032,15 @@ class Router:
                     self.move_ended(card, worker, "Queued")
                     self.free(card, worker)
                     continue
+                pn = needs_pr(card)
+                if pn:  # #1416: waits on a PR: blocked, not a failure
+                    print(f"#{card} {worker}: can't do, needs PR {pn} -> Queued + blocked, no failure")
+                    self.act("note", card, f"{worker} ended: blocked on PR {pn} (worker flag);"
+                                           " not counted as a failure")
+                    self.move_ended(card, worker, "Queued")
+                    self.act("block", card, f"waits on PR {pn}")
+                    self.free(card, worker)
+                    continue
                 q = flag(card)
                 if q:  # checked before the PR: a flag wins
                     kind, text, full = q
@@ -1879,6 +2050,11 @@ class Router:
                     if not self.dry:
                         save_flag({"t": int(now), "card": card, "worker": worker,
                                    "pr": pr, "kind": kind, "text": text, "full": full})
+                    if kind == "flag" and flag_retry.is_transient(full):
+                        # #1326: first transient flag only (record keeps it)
+                        print(f"  transient flag: one retry after {flag_wait() // 60} min")
+                        if not self.dry:
+                            flag_retry.record(flag_retry_path(), card, now)
                     # no worker-ok: not re-dispatched until I fix it
                     self.act("unlabel", card)
                     if kind == "done":  # #333: nothing to do; card stays put
@@ -2090,7 +2266,7 @@ class Router:
             self.c.execute("DELETE FROM waits WHERE pr NOT IN (%s)"
                            % ",".join("?" * len(keep)), keep)
 
-    def fix(self, card, worker, p, now, x=None):
+    def fix(self, card, worker, p, now, x=None, standby=False):
         """Step 3a: start a fix run on the worker's red or conflicting PR,
         or one the manager asked to change (#344)."""
         url, head = p["url"], p.get("head") or ""
@@ -2131,8 +2307,14 @@ class Router:
             print(f"#{card} {worker}: fix run {n} ended < {FIX_GAP // 60} min ago, same head; waiting")
             return
         if self.p0_held(x):
-            print(f"#{card} {worker}: PR needs a fix; held until P0 #{self.p0['card']} ends (#555)")
-            return
+            if standby and p.get("fix") == "conflict":  # #1498, decision 0126
+                print(f"#{card} {worker}: fix run under P0: worker in p0-standby,"
+                      " conflict rebase only (#1498)")
+            else:
+                print(f"#{card} {worker}: PR needs a fix; held until P0 #{self.p0['card']} ends (#555)")
+                # assign() retries it if the worker has no P0 card; only a conflict passes then
+                self.p0_rebase.setdefault(worker, (card, p, x))
+                return
         if self.c.execute("SELECT 1 FROM routes WHERE worker=? AND state='running'",
                           (worker,)).fetchone():  # #275: one process per worker
             print(f"#{card} {worker}: PR needs a fix; worker busy, next run")
@@ -2332,6 +2514,10 @@ class Router:
         head = head + ("-" + p["bodytag"] if p.get("bodytag") else "")
         done = self.c.execute("SELECT rc, verdict, posted_at, at, tries FROM reviews"
                               " WHERE pr=? AND head=?", (url, head)).fetchone()
+        if done and done[1] == "pending":  # #1487: a background review
+            if self.review_collect(card, url, head, num, done, now):
+                return
+            done = (2, "", None, done[3], done[4])  # lost: as a killed run
         tries = 0
         retry3 = False
         if done and done[0] == 3 and (done[4] or 1) < REVIEW_TRIES:
@@ -2365,23 +2551,78 @@ class Router:
             print(f"  would auto-review PR {num}")
             return
         cmd = env("ROUTE_REVIEW_CMD", os.path.join(HERE, "review-worker-pr"))
-        # Row first (rc 2 = retry): if the wake timeout kills me mid-
-        # review, the next tick waits an hour instead of starting again.
+        # #1487: row first (verdict "pending"), then the review runs
+        # detached with its own timeout; a later tick reads the result.
+        # Inline it held the router (and its flock) up to 15 min.
         self.c.execute("INSERT OR REPLACE INTO reviews(pr, head, card, at, rc, verdict, tries)"
-                       " VALUES(?,?,?,?,?,?,?)", (url, head, card, now, 2, "", tries))
+                       " VALUES(?,?,?,?,?,?,?)", (url, head, card, now, 2, "pending", tries))
+        job = review_job(url, head)
+        for ext in (".out", ".rc"):
+            try:
+                os.remove(job + ext)
+            except OSError:
+                pass
         try:
-            r = subprocess.run(shlex.split(cmd) + [str(num)], capture_output=True,
-                               text=True, timeout=900)
-            rc, out = r.returncode, r.stdout
-        except subprocess.TimeoutExpired:
-            rc, out = 2, ""
+            subprocess.Popen(["flock", "-n", job + ".lock", "sh", "-c", REVIEW_SH, "sh", job,
+                              str(REVIEW_TIMEOUT)] + shlex.split(cmd) + [str(num)],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError as e:
+            print(f"#{card}: auto-review not started: {e}")
+            self.c.execute("UPDATE reviews SET verdict='' WHERE pr=? AND head=?", (url, head))
+            return
+        print(f"#{card}: auto-review PR {num} started in the background")
+        wait = float(env("ROUTE_REVIEW_WAIT", "0"))  # tests: a fast fake finishes in-tick
+        end = time.time() + wait
+        while wait and time.time() < end and not os.path.exists(job + ".rc"):
+            time.sleep(0.05)
+        if wait:
+            row = self.c.execute("SELECT rc, verdict, posted_at, at, tries FROM reviews"
+                                 " WHERE pr=? AND head=?", (url, head)).fetchone()
+            self.review_collect(card, url, head, num, row, now)
+
+    def review_collect(self, card, url, head, num, row, now):
+        """#1487: the background review of (url, head) has a "pending"
+        row. Done (rc file) -> save rc + verdict, post "changes", True.
+        Still running -> True. Lost (no rc, no lock holder, past the
+        timeout) -> False: the caller treats it as a killed run (rc 2)."""
+        job = review_job(url, head)
+        try:
+            with open(job + ".rc") as f:
+                rc = int(f.read().strip() or 2)
+        except (OSError, ValueError):
+            rc = None
+        if rc is None:
+            if lock_held(job + ".lock") or now - row[3] < REVIEW_TIMEOUT + 120:
+                print(f"#{card}: auto-review PR {num} runs in the background")
+                return True
+            print(f"#{card}: auto-review PR {num} lost (no result); retried later")
+            self.c.execute("UPDATE reviews SET verdict='' WHERE pr=? AND head=?", (url, head))
+            return False
+        if rc == 124:  # timeout(1): as the old TimeoutExpired
+            rc = 2
+        try:
+            with open(job + ".out", errors="replace") as f:
+                out = f.read()
+        except OSError:
+            out = ""
         m = re.search(r"^verdict: ([a-z-]+)$", out, re.M)
         verdict = m.group(1) if m and rc == 0 else ""
-        self.c.execute("INSERT OR REPLACE INTO reviews(pr, head, card, at, rc, verdict, tries)"
-                       " VALUES(?,?,?,?,?,?,?)", (url, head, card, now, rc, verdict, tries + 1))
+        tries = row[4] or 0
+        # No "AND verdict='pending'" guard: both callers pass a row
+        # they just read as pending, and the routes.db flock means no
+        # other router can change it in between (#1487 review).
+        self.c.execute("UPDATE reviews SET rc=?, verdict=?, tries=? WHERE pr=? AND head=?",
+                       (rc, verdict, tries + 1, url, head))
+        for ext in (".out", ".rc"):
+            try:
+                os.remove(job + ext)
+            except OSError:
+                pass
         print(f"#{card}: auto-review PR {num} rc={rc} {verdict or '(none)'}")
         if rc == 0 and verdict == "changes":
             self.post_review(card, url, head, num, now)
+        return True
 
     def body_answers(self, p):
         """#699: True when the newest "changes" verdict was on this same
@@ -2878,13 +3119,25 @@ class Router:
         if env("ROUTE_UNBLOCK", "on") == "off":
             return
         flag = ["--dry-run"] if self.dry else []
-        out = run(env("ROUTE_UNBLOCK_CMD", os.path.join(HERE, "unblock-cards")), *flag)
-        for line in out.splitlines():
+        # #1336: read stdout even on exit 1 (blocked list unreadable): the
+        # After: lines after it still hold cards (fail closed).
+        r = subprocess.run(shlex.split(env("ROUTE_UNBLOCK_CMD", os.path.join(HERE, "unblock-cards")))
+                           + flag, capture_output=True, text=True, timeout=120)
+        for line in r.stdout.splitlines():
             print(line)
             m = re.match(r"#(\d+): unblocked", line)
             for x in cards:
                 if m and x["number"] == int(m.group(1)) and BLOCKED in x.get("labels", []):
                     x["labels"] = [lb for lb in x["labels"] if lb != BLOCKED]
+            # #1336: an After: ref not done (or not checkable): not this tick
+            h = re.match(r"#(\d+): (?:blocked|would block|held) ", line)
+            for x in cards:
+                if (line.startswith("after: held all") and x.get("status") == "Queued") \
+                        or (h and x["number"] == int(h.group(1))):
+                    if BLOCKED not in x.get("labels", []):
+                        x["labels"] = list(x.get("labels", [])) + [BLOCKED]
+        if r.returncode:
+            raise RuntimeError(f"unblock-cards rc={r.returncode} {r.stderr.strip()[:200]}")
 
     def idle_why(self, w, cards, pool, taken, p0, parents=None):
         """#445: why an idle worker sees "no card" while cards wait in
@@ -2898,6 +3151,15 @@ class Router:
         blocked = [x["number"] for x in cards if x.get("status") == "Queued"
                    and x.get("state") == "OPEN" and BLOCKED in x.get("labels", [])
                    and for_workers(x) and x["number"] not in taken]
+        st = dict(self.c.execute("SELECT card, state FROM routes"))  # #1384
+        qd = [x["number"] for x in cards if x.get("status") == "Queued"
+              and x.get("state") == "OPEN" and for_workers(x)]
+        rev = sum(1 for n in qd if st.get(n) == "review")
+        run = sum(1 for n in qd if st.get(n) == "running")
+        if rev:
+            bits.append("%d have open PR (review)" % rev)
+        if run:
+            bits.append("%d running" % run)
         if miss:
             bits.append("%s manager" % " ".join("#%d" % n for n in miss[:8]))
         if blocked:
@@ -3039,6 +3301,12 @@ class Router:
                 v["state"] = "exam-failed"
                 continue
             if not any(self.may(w, x, p0) for x in pool):
+                if p0 and w in self.p0_rebase:  # #1498: p0-standby: rebase its own PR
+                    c_, p_, x_ = self.p0_rebase.pop(w)
+                    self.fix(c_, w, p_, now, x_, standby=True)
+                    if self.c.execute("SELECT 1 FROM routes WHERE worker=? AND state='running'",
+                                      (w,)).fetchone():
+                        continue
                 print(f"{w}: idle, " + ("no P0 card to start (P0 #%d): p0-standby" % p0["card"]
                                         if p0 else "no worker-ok card in Queued")
                       + self.idle_why(w, cards, pool, taken, p0, parents))
@@ -3146,6 +3414,22 @@ class Router:
         return True
 
 
+def print_timing(timings, total):
+    """#1350: one log line per slow step and per slow command, so a long
+    tick shows where the time went. Quiet when the tick was fast."""
+    limit = float(env("ROUTE_TIMING_MIN_S", "5"))
+    if total < limit:
+        return
+    print(f"timing: tick {total:.1f}s")
+    for sec, name in sorted(timings, reverse=True)[:5]:
+        if sec >= 1:
+            print(f"timing: step {name} {sec:.1f}s")
+    top = sorted(CALL_TIMES.items(), key=lambda kv: -kv[1][1])[:5]
+    for k, (n, sec) in top:
+        if sec >= 1:
+            print(f"timing: cmd {k} x{n} {sec:.1f}s")
+
+
 def main(a):
     dry = a == ["--dry-run"]
     one = a[1] if len(a) == 2 and a[0] == "--stop-one" and re.fullmatch(r"[a-z0-9_-]{1,20}", a[1]) else None
@@ -3176,16 +3460,22 @@ def main(a):
     if stop_all:
         return 0 if r.stop_all(one) else 1
     errors = []
+    timings = []  # #1350: (seconds, step name)
+    t_start = time.monotonic()
+    TICK_T0[0] = time.time()
 
     def step(name, fn, *args):
         """#365: one failing step must not stop the tick. Log the
         traceback, remember the step name, return (ok, value)."""
+        t0 = time.monotonic()
         try:
             return True, fn(*args)
         except Exception as e:  # noqa: BLE001 - any input shape
             traceback.print_exc()
             errors.append(f"{name}: {type(e).__name__}: {e}"[:200])
             return False, None
+        finally:
+            timings.append((time.monotonic() - t0, name))
 
     ok, cards = step("cards", lambda: json.loads(
         run(env("ROUTE_CARDS_CMD", os.path.join(HERE, "board") + " cards-json"))))
@@ -3219,6 +3509,7 @@ def main(a):
             step("p0_pass", r.p0_pass, cards, p0, int(time.time()))
         ok_u, u = step("untriaged", untriaged, cards, int(time.time()), dry)
         untri = u if ok_u else []
+    step("retry_flags", r.retry_flags, int(time.time()))  # #1326
     step("orphans", r.orphans, int(time.time()))  # #699: after check()
     step("prune_waits", r.prune_waits)
     if ok:  # #556: before assign: a worker on a split run is busy
@@ -3254,6 +3545,7 @@ def main(a):
         elif not star:
             step("refill_alarm", refill_alarm, star, False, "", int(time.time()), dry)
     rc = 1 if errors else 0
+    print_timing(timings, time.monotonic() - t_start)
     qok = queued_ok_cards(cards) if ok else []
     for e in errors:
         print(f"step failed: {e}")
