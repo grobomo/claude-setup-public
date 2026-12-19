@@ -1,0 +1,174 @@
+#!/usr/bin/python3 -I
+"""rerun-network-flakes: rerun CI runs that failed only on network
+errors (GitHub outage), so approved PRs are not parked (#1441).
+
+Usage: tools/rerun-network-flakes [--since ISO] [--dry-run]
+
+Looks at completed runs since ISO (default 24 h ago), newest per
+branch + workflow + event only. When that newest run failed, reads
+the ##[error] (and error-looking) lines of each failed job (gh run view --log-failed).
+It reruns the failed jobs (gh run rerun --failed) only when EVERY
+failed job has a line matching a regex in
+tools/network-flake-patterns.txt, and run_attempt < 3, so a real
+failure that looks like the network is not rerun forever.
+Prints one line per failed run: "rerun", "real: FIRST ERROR" or
+"skip: WHY". --dry-run prints but does not rerun.
+Each verdict is kept by RUN_ID:ATTEMPT in
+STATE_DIR/rerun-network-flakes.json (pruned after 48 h): a run
+attempt's log is read once, later passes print "seen: ..." and
+never rerun it again; a rerun is a new attempt, so it is read again.
+FLAKES_BUDGET (seconds, default 60): no log is read after it runs
+out; the rest print "skip: budget" and are judged next pass.
+Env: CI_REPO (OWNER/NAME), GH (gh binary), NOW (epoch, tests),
+FLAKE_PATTERNS (pattern file), STATE_DIR, FLAKES_BUDGET.
+Exit 0 ok, 1 gh failed, 2 usage.
+"""
+import importlib.machinery, importlib.util, json, os, re, sys, time
+from datetime import datetime, timezone
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+MAX_ATTEMPT = 3
+KEEP = 48 * 3600  # seconds a cached verdict is kept
+
+
+def state_path():
+    d = os.environ.get("STATE_DIR") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+        "claude-setup")
+    return os.path.join(d, "rerun-network-flakes.json")
+
+
+def load_cache(path, now):
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(d, dict):
+        return {}
+    return {k: v for k, v in d.items()
+            if isinstance(v, dict) and now - float(v.get("at", 0)) < KEEP}
+
+
+def save_cache(path, cache):
+    """Atomic write, so a kill mid-pass keeps what was judged."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(cache, f)
+    os.replace(tmp, path)
+
+
+def load_flake():
+    """Reuse find-ci-flake (gh(), TS, ERR) instead of copying it."""
+    path = os.path.join(HERE, "find-ci-flake")
+    loader = importlib.machinery.SourceFileLoader("find_ci_flake", path)
+    spec = importlib.util.spec_from_loader("find_ci_flake", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+F = load_flake()
+
+
+def patterns(path):
+    with open(path, encoding="utf-8") as f:
+        return [re.compile(ln.rstrip("\n")) for ln in f
+                if ln.strip() and not ln.startswith("#")]
+
+
+def errors_by_job(repo, run_id):
+    """{job: lines} from the failed log, timestamps cut with
+    find-ci-flake's TS: the ##[error] lines first, then the
+    ERR-looking ones (curl prints its "(7)" on a normal line)."""
+    out = {}
+    log = F.gh("run", "view", str(run_id), "--repo", repo, "--log-failed")
+    for ln in log.splitlines():
+        parts = ln.split("\t", 2)
+        if len(parts) != 3:
+            continue
+        job, text = parts[0], F.TS.sub("", parts[2]).strip()
+        hard, loose = out.setdefault(job, ([], []))
+        if text.startswith("##[error]"):
+            hard.append(text[len("##[error]"):].strip())
+        elif F.ERR.search(text):
+            loose.append(text)
+    return {j: h + l for j, (h, l) in out.items()}
+
+
+def verdict(run, errs, pats):
+    """('rerun'|'real'|'skip', detail)."""
+    if not errs:
+        return "skip", "no failed-job log"
+    for job, lines in errs.items():
+        if not any(p.search(x) for p in pats for x in lines):
+            return "real", f"{job}: {lines[0] if lines else '(no error line)'}"
+    if int(run.get("run_attempt") or 1) >= MAX_ATTEMPT:
+        return "skip", f"attempt {run.get('run_attempt')} (max {MAX_ATTEMPT - 1} reruns)"
+    return "rerun", ", ".join(sorted(errs))
+
+
+def main(argv):
+    if argv[:1] in (["-h"], ["--help"]):
+        print(__doc__)
+        return 0
+    dry = "--dry-run" in argv
+    rest = [a for a in argv if a != "--dry-run"]
+    since = None
+    if rest[:1] == ["--since"] and len(rest) == 2:
+        since = rest[1]
+    elif rest:
+        print(__doc__, file=sys.stderr)
+        return 2
+    now = float(os.environ.get("NOW") or time.time())
+    if not since:
+        since = datetime.fromtimestamp(now - 86400, timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M:%SZ")
+    budget = float(os.environ.get("FLAKES_BUDGET") or 60)
+    start = time.monotonic()
+    cpath = state_path()
+    cache = load_cache(cpath, now)
+    pats = patterns(os.environ.get("FLAKE_PATTERNS")
+                    or os.path.join(HERE, "network-flake-patterns.txt"))
+    try:
+        repo = os.environ.get("CI_REPO") or F.gh(
+            "repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner").strip()
+        runs = F.api(f"repos/{repo}/actions/runs?status=completed&per_page=100"
+                     f"&created=%3E%3D{since}")["workflow_runs"]
+        newest = {}
+        for r in runs:
+            k = (r.get("head_branch"), r.get("workflow_id"), r.get("event"))
+            if k not in newest or F.epoch(r["created_at"]) > F.epoch(newest[k]["created_at"]):
+                newest[k] = r
+        for r in sorted(newest.values(), key=lambda x: x["id"]):
+            if r.get("conclusion") != "failure":
+                continue
+            tag = f"run {r['id']} {r.get('head_branch')} {r.get('name')}"
+            key = f"{r['id']}:{r.get('run_attempt') or 1}"
+            if key in cache:
+                print(f"seen: {tag}: {cache[key]['v']}")
+                continue
+            if time.monotonic() - start >= budget:
+                print(f"skip: budget: {tag}")
+                continue
+            what, detail = verdict(r, errors_by_job(repo, r["id"]), pats)
+            if what == "rerun":
+                if not dry:
+                    F.gh("run", "rerun", str(r["id"]), "--failed", "--repo", repo)
+                print(f"rerun{' (dry)' if dry else ''}: {tag} ({detail})")
+            else:
+                print(f"{what}: {tag}: {detail}")
+            if not dry:
+                cache[key] = {"v": what, "at": now}
+                save_cache(cpath, cache)
+        if not dry:
+            save_cache(cpath, cache)  # also writes the 48 h prune
+    except (F.GhFail, KeyError, ValueError, OSError) as e:
+        print(f"rerun-network-flakes: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
