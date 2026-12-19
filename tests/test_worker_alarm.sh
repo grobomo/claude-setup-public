@@ -98,7 +98,7 @@ wd
 chk "A8 watchdog env -i: claude4 first-seen kept (#937)" \
   'grep -q "\"router:nocards\": {\"first\": $((T0-200))" "$STATE_DIR/worker-alarm.json"'
 NOW=$((T0+400)); wd
-chk "A8b 400 s later: claude4 NO CARDS (10 min) (#937)" 'has "NO CARDS: no worker-ok card in Queued; free: claude4 (10 min)"'
+chk "A8b 400 s later: claude4 NO CARDS (10 min) (#937)" 'has "NO CARDS: no startable card in Queued; free: claude4 (10 min)"'
 chk "A8c remote claude5 not alarmed here (check-office) (#937)" '! has claude5'
 OUT=$(env -i HOME="$T/home" PATH=/usr/bin:/bin ALARM_ENV_FILE="$EF" \
   STATE_DIR="$STATE_DIR" ROUTE_WORKERS=claude9 ROUTE_REMOTE=0 \
@@ -119,7 +119,7 @@ hbq() { printf '{"time": %s, "workers": {"claude2": {"state": "%s"}}, "queued_ok
 reset; hbq limits "5,6"; run; NOW=$((T0+540)); hbq limits "5,6"; run
 chk "I1 limits + queued, 9 min: quiet" '[ -z "$OUT" ]'
 NOW=$((T0+600)); hbq limits "5,6"; run
-chk "I2 limits + queued, 10 min: ALL IDLE" 'has "ALL IDLE: 2 worker-ok cards Queued"'
+chk "I2 limits + queued, 10 min: ALL IDLE" 'has "ALL IDLE: 2 startable cards Queued"'
 reset; hbq limits ""; run; NOW=$((T0+900)); hbq limits ""; run
 chk "I3 limits, nothing queued: quiet" '[ -z "$OUT" ]'
 reset; hbq busy "5"; run; NOW=$((T0+900)); hbq busy "5"; run
@@ -147,7 +147,7 @@ chk "N1 first sight: quiet (5 min)" '[ -z "$OUT" ]'
 NOW=$((T0+240)); hb no-cards; run
 chk "N2 4 min: quiet" '[ -z "$OUT" ]'
 NOW=$((T0+300)); hb no-cards; run
-chk "N3 5 min: NO CARDS" 'has "router NO CARDS: no worker-ok card in Queued; free: claude2 (5 min)"'
+chk "N3 5 min: NO CARDS" 'has "router NO CARDS: no startable card in Queued; free: claude2 (5 min)"'
 chk "N3b logged" 'grep -q "NO CARDS" "$STATE_DIR/worker-alarm.log"'
 NOW=$((T0+600)); hb no-cards; run
 chk "N4 shown 5 min ago: quiet" '[ -z "$OUT" ]'
@@ -420,7 +420,7 @@ chk "H7 new episode restarts the clock: 5 min quiet" '[ -z "$OUT" ]'
 run ack claude2 30; NOW=$((T0+7700)); hb host-busy; run
 chk "H8 ack snoozes it" '[ -z "$OUT" ]'
 reset; hbq host-busy "5"; run; NOW=$((T0+660)); hbq host-busy "5"; run
-chk "H9 ALL IDLE too: one merged line, no double alarm" '[ "$(wc -l <<<"$OUT")" = 1 ] && has "ALL IDLE: 1 worker-ok" && has "HOST-BUSY claude2 11m load 9.4" && has "burn"'
+chk "H9 ALL IDLE too: one merged line, no double alarm" '[ "$(wc -l <<<"$OUT")" = 1 ] && has "ALL IDLE: 1 startable" && has "HOST-BUSY claude2 11m load 9.4" && has "burn"'
 reset; hb host-busy "" 600; run
 chk "H10 stale heartbeat: only ROUTER DEAD" 'has "ROUTER DEAD" && ! has "HOST-BUSY"'
 
