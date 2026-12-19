@@ -103,7 +103,7 @@ def admit(meminfo, psi, oom_deltas, workers, now, cfg):
         return running < static, f"failsafe: no {why}, static {static}, running {running}"
     limit = g("cap", static)
     if g("queued", 0) <= 0:
-        return False, "no work: no queued worker-ok card"
+        return False, "no work: no queued startable card"
     if running >= limit:
         return False, f"count: running {running} >= {limit}"
     learned = learn(g("learned"), oom_deltas, running, now)
@@ -311,7 +311,7 @@ def count_cap(env):
 
 def shadow_tick(now, running, queued, env, root=None):
     """One shadow decision. running: [(worker, started_epoch)] of the
-    running routes; queued: count of Queued worker-ok cards; env: dict
+    running routes; queued: count of Queued startable cards; env: dict
     (ROUTE_MAX_RUNNING, ROUTE_MAX_RUNNING_CAP, ROUTE_ADMISSION_STATE,
     ROUTE_HISTORY, workers: worker account names, #702). Appends one "admission-shadow" row to the history
     and returns it. Never raises: a read error is the fail-safe."""

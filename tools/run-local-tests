@@ -19,6 +19,8 @@ workers and claude keep the CPU, and (b) takes one machine-wide lock,
 RUN_LOCAL_TESTS_LOCK (default /tmp/run-local-tests.lock), so only one
 runner works at a time. It waits up to RUN_LOCAL_TESTS_WAIT seconds
 (default 1800), then runs anyway (a stuck lock must not block a card).
+Copy-tests (#1480): a test that copies a changed tools/ file (a
+`cp ... tools/X ...` line) also runs, found by tools/check-test-tool-copies.
 Shellcheck (#772): after the tests, the changed shell files (*.sh, or
 no extension and a sh/bash shebang; deleted files skipped) go through
 `shellcheck -f gcc -S warning`, the same severity as
@@ -118,7 +120,23 @@ def commands(paths):
         prefix, cmd = line.split("\t", 1)
         if any(p.startswith(prefix) for p in paths) and cmd not in cmds:
             cmds.append(cmd)
+    for t in copying_tests(paths):
+        if "bash " + t not in cmds:
+            cmds.append("bash " + t)
     return cmds
+
+
+def copying_tests(paths):
+    """Tests that copy a changed tools/ file into a temp dir (#1480):
+    derived from their cp lines by tools/check-test-tool-copies, so no
+    hand map can miss one. Empty if that tool is absent."""
+    tools = [p for p in paths if p.startswith("tools/")]
+    ck = os.path.join(ROOT, "tools", "check-test-tool-copies")
+    if not tools or not os.path.isfile(ck):
+        return []
+    r = subprocess.run([sys.executable, "-I", ck, ROOT, "--tests-copying"] + tools,
+                       capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    return r.stdout.split() if r.returncode == 0 else []
 
 
 SHEBANG = re.compile(r"^#!\s*\S*/(env\s+)?(ba)?sh(\s|$)")
@@ -202,9 +220,35 @@ def shellcheck_one(f, tmo, cap):
     return max(len(found), 1)
 
 
+GIT_ENV_FALLBACK = ("GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY "
+                    "GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_PREFIX "
+                    "GIT_NAMESPACE GIT_CEILING_DIRECTORIES GIT_QUARANTINE_PATH "
+                    "GIT_IMPLICIT_WORK_TREE GIT_GRAFT_FILE GIT_INDEX_VERSION "
+                    "GIT_NO_REPLACE_OBJECTS GIT_REPLACE_REF_BASE GIT_SHALLOW_FILE "
+                    "GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT").split()
+
+
+def git_local_env_vars():
+    """Git's repo env vars (`git rev-parse --local-env-vars`), with a
+    fixed list if git fails (#1310)."""
+    try:
+        r = subprocess.run(["git", "rev-parse", "--local-env-vars"],
+                           capture_output=True, text=True, timeout=10)
+        names = r.stdout.split()
+        if r.returncode == 0 and names:
+            return names
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return GIT_ENV_FALLBACK
+
+
 def suite_env(home, tmp):
-    """The environment for one suite: a temp HOME (#776)."""
+    """The environment for one suite: a temp HOME (#776), and no git
+    repo vars: the pre-push hook exports GIT_DIR, and tests that make
+    temp repos would write into the real one (#1310)."""
     env = dict(os.environ)
+    for k in git_local_env_vars():
+        env.pop(k, None)
     env.setdefault("RUN_LOCAL_TESTS_REAL_HOME_DIR", env.get("HOME", ""))
     env["TMPDIR"] = tmp
     if env.get("RUN_LOCAL_TESTS_REAL_HOME") != "1":
@@ -283,6 +327,29 @@ def take_lock():
             time.sleep(1)
 
 
+def timing_log():
+    """Per-clone log of suite seconds (#1504); env override, "" = off."""
+    if "RUN_LOCAL_TESTS_TIMING_LOG" in os.environ:
+        return os.environ["RUN_LOCAL_TESTS_TIMING_LOG"]
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    return os.path.join(base, "run-local-tests-times")
+
+
+def read_times(path):
+    """Last seconds per suite command from the log: {cmd: secs}."""
+    out = {}
+    try:
+        for l in open(path, errors="replace"):
+            sec, _, cmd = l.rstrip("\n").partition(" ")
+            try:
+                out[cmd] = float(sec)
+            except ValueError:
+                pass
+    except OSError:
+        pass
+    return out
+
+
 def main(argv):
     only_list = "--list" in argv
     paths = [a for a in argv if a != "--list"]
@@ -303,10 +370,19 @@ def main(argv):
         if not os.environ.get("RUN_LOCAL_TESTS_HELD"):
             take_lock()  # held until this process exits
             os.environ["RUN_LOCAL_TESTS_HELD"] = "1"
+    tlog = "" if only_list else timing_log()
+    if cmds and not only_list:
+        known = read_times(tlog) if tlog else {}
+        eta = sum(known.get(c, 0) for c in cmds)
+        miss = sum(1 for c in cmds if c not in known)
+        print(f"run-local-tests: {len(cmds)} suites, ETA "
+              + (f"~{eta:.0f}s" + (f" (+{miss} untimed)" if miss else "")
+                 if known else "unknown (no timing log yet)"), flush=True)
     for c in cmds:
         if only_list:
             print(c)
             continue
+        t0 = time.monotonic()
         timed_out = False  # set before the try: a runner error skips run_suite
         try:
             # stdin=DEVNULL: a test that reads stdin (a stub running
@@ -323,6 +399,12 @@ def main(argv):
                         + " ".join(left[:5]) + (" ..." if len(left) > 5 else ""))
         except Exception as e:
             rc, text = 1, f"runner error: {type(e).__name__}: {e}"
+        if tlog:
+            try:
+                with open(tlog, "a") as f:
+                    f.write(f"{time.monotonic() - t0:.1f} {c}\n")
+            except OSError:
+                pass
         if timed_out:
             print(f"FAIL timeout: {c}", flush=True)
             print(f"       no end after {suite_timeout():g}s, killed", flush=True)

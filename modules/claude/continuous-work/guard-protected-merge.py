@@ -121,6 +121,36 @@ def when(ts):
         raise Deny(f"unreadable time {ts!r} on a review or comment")
 
 
+def carry_rules():
+    """tools/carry-pr-ok as a module (#1543): one copy of the rules."""
+    from importlib.machinery import SourceFileLoader
+    path = os.path.join(ROOT, "tools", "carry-pr-ok")
+    return SourceFileLoader("carry_pr_ok", path).load_module()
+
+
+def carries(old, head, cwd):
+    """#1543: True if the OK review on `old` may stand for `head`: the
+    rules of tools/carry-pr-ok (#1317: only clean main-merges after
+    OLD, merge-tree of OLD + main equals HEAD's tree). Replaces the
+    patch-id test of #1334, which let own commits and moved lines
+    through. Fail closed: any error is False. A send-back is checked
+    by the caller against the review time."""
+    if not re.fullmatch(r"[0-9a-f]{40}", old or ""):
+        return False
+    try:
+        f = subprocess.run(["git", "fetch", "-q", "origin",
+                            "+refs/heads/main:refs/remotes/origin/main",
+                            old, head],
+                           capture_output=True, text=True, cwd=cwd,
+                           timeout=remaining())
+        if f.returncode:
+            return False
+        os.environ["CARRY_GIT_DIR"] = cwd
+        return carry_rules().why_not(old, head) is None
+    except Exception:
+        return False
+
+
 def check(sel, repo, cwd):
     """Raise Deny(reason) if a merge of this PR is not allowed.
     Returns (number, protected): protected is True when the PR touches
@@ -157,9 +187,21 @@ def check(sel, repo, cwd):
         raise Deny(f"check-protected-paths failed (rc {r.returncode})")
     hits = [x.split(": ", 1)[-1] for x in r.stdout.splitlines()]
     reviews = gh(["api", "--paginate", "--slurp", f"{api}/reviews"], cwd)
-    oks = [when(rv.get("submitted_at")) for p in reviews or [] for rv in p
-           if rv.get("commit_id") == head and
-           (rv.get("body") or "").lstrip().startswith(OK_PREFIX)]
+    ok_reviews = [(when(rv.get("submitted_at")), rv.get("commit_id") or "")
+                  for p in reviews or [] for rv in p
+                  if (rv.get("body") or "").lstrip().startswith(OK_PREFIX)]
+    exact = [t for t, c in ok_reviews if c == head]
+    carried = None
+    if not exact:
+        # #1334: an OK on an older commit counts when the PR's own
+        # change is the same (only main under it moved).
+        for t, c in sorted(ok_reviews, reverse=True):
+            if c != head and carries(c, head, cwd or ROOT):
+                carried = t
+                print(f"PR {n}: protected OK carried from {c[:7]} "
+                      f"(clean main-merge)", file=sys.stderr)
+                break
+    oks = exact or ([carried] if carried else [])
     if oks:
         ok_at = max(oks)
         # A send-back after the OK cancels it (#709, PR 489).

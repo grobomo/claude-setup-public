@@ -28,6 +28,26 @@ out=$(c --strict "$T"); rc=$?
 printf 'Status: Planned\n\n## Phases (each one card)\n\n1. a\n' > "$P/noitems.md"
 rm "$P/nohead.md" "$P/wrongsec.md"
 c --strict "$T" >/dev/null && ok "heading suffix and case ok" || no "heading suffix and case ok"
+# #1443: an unknown first Status word fails in both modes
+printf 'Status: reviewed x\n\n## Cards\n\n1. a\n' > "$P/rev.md"
+out=$(c --strict "$T"); rc=$?
+[ $rc -eq 1 ] && echo "$out" | grep -q 'FAIL wiki/plans/rev.md' && ok "reviewed w/o Phases fails (strict)" || no "reviewed w/o Phases fails (strict)"
+printf 'Status: proposed x, fresh-subagent review done\n\n## Cards\n\n1. a\n' > "$P/prop.md"
+out=$(c --strict "$T"); rc=$?
+[ $rc -eq 1 ] && echo "$out" | grep -q 'FAIL wiki/plans/prop.md' && ok "proposed w/o Phases fails (strict)" || no "proposed w/o Phases fails (strict)"
+out=$(c "$T"); rc=$?
+[ $rc -eq 0 ] && echo "$out" | grep -q 'WARN wiki/plans/prop.md' && ok "proposed w/o Phases warns (default)" || no "proposed w/o Phases warns (default)"
+printf 'Status: wip x\n' > "$P/wip.md"
+out=$(c "$T"); rc=$?
+[ $rc -eq 1 ] && echo "$out" | grep -q "FAIL wiki/plans/wip.md: unknown Status word 'wip'" && ok "Status: wip fails" || no "Status: wip fails"
+rm "$P/wip.md" "$P/rev.md" "$P/prop.md"
+
+# #1446: the plans that had only a Cards section keep a Phases list the planner parses
+for n in alarm-agent deploy-agent label-processes new-customer-deploy review-queue-agent worker-busy-watch; do
+  f=$D/wiki/plans/$n.md
+  sec=$(sed -n '/^## Phases/,/^## /p' "$f" | grep -cE '^[0-9]+[a-z]?\. ')
+  [ "$sec" -ge 1 ] && ok "real plan has Phases items: $n" || no "real plan has Phases items: $n"
+done
 M=$D/tools/run-mutation
 if [ -x "$M" ] && [ -z "$CPP_MUT" ]; then
   r=$("$M" tools/check-plan-phases.py "(phases(text) or sec.group(1).strip())" "phases(text)" -- env CPP_MUT=1 bash tests/test_check_plan_phases.sh 2>&1)
