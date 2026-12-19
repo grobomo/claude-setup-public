@@ -19,7 +19,8 @@ exits quietly, flock):
      -> a flag for the MANAGER in worker-flags.jsonl (500
      chars, no @ or links), worker-ok removed, card back to
      Queued, row freed, not a failure. Checked before the PR.
-     The manager fixes it or asks the user (#275).
+     The manager fixes it or asks the user (#275);
+     answer with tools/answer-flag N TEXT (#1532).
      #333: "FLAG USER: ..." (only the user can answer) -> the
      same, but card to Waiting on user; "DONE ALREADY: ..."
      -> the same, but a note and the card is not moved.
