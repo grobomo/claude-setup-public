@@ -358,7 +358,11 @@ def carried_ok(n, head):
         "claude-setup", "auto-reviews"))
     pre = re.compile(rf"pr-{int(n)}-([0-9a-f]{{12}})\.ok")
     try:
-        olds = sorted(m.group(1) for m in map(pre.fullmatch, os.listdir(d)) if m)
+        # newest first (#1526): the .ok that carries is the latest approval,
+        # and a PR can have many (sha order would skip it); sha breaks ties
+        found = [(os.stat(os.path.join(d, f)).st_mtime, m.group(1))
+                 for f, m in ((f, pre.fullmatch(f)) for f in os.listdir(d)) if m]
+        olds = [o for _, o in sorted(found, reverse=True)]
     except OSError:
         return False
     root = os.path.normpath(os.path.join(os.path.dirname(
