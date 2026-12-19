@@ -36,9 +36,9 @@ one() { env_ "$RP" "$1" "$2"; }
 ROWS=$'claude3 9\nclaude4 8\nclaude3 4\nclaude5 1'
 : >"$T/gh.log"
 B=$(printf '%s\n' "$ROWS" | env_ "$RP" --batch)
-LISTS=$(grep -c '^pr list' "$T/gh.log")
+LISTS=$(grep -c '^pr list' "$T/gh.log"); export LISTS
 t "B1 one JSON line per row" '[ "$(echo "$B" | wc -l)" = 4 ]'
-same=1
+same=1; export same
 while read -r w c; do
   want=$(one "$w" "$c")
   got=$(echo "$B" | python3 -I -c 'import json,sys
@@ -46,7 +46,7 @@ w,c=sys.argv[1],int(sys.argv[2])
 for l in sys.stdin:
     j=json.loads(l)
     if (j["worker"],j["card"])==(w,c): print(json.dumps(j["prs"]))' "$w" "$c")
-  [ "$want" = "$got" ] || { same=0; echo "  differs: $w $c"; }
+  [ "$want" = "$got" ] || { same=0; export same; echo "  differs: $w $c"; }
 done <<<"$ROWS"
 t "B2 batch row == single call, every row" '[ $same = 1 ]'
 t "B3 change request seen in batch" 'echo "$B" | grep -q "\"changes\": true"'
