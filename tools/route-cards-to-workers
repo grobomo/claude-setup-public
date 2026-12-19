@@ -359,12 +359,12 @@ def prs_env():
     return {"ROUTE_PRS_CACHE_TTL": str(int(time.time() - TICK_T0[0]) + 20)}
 
 
-def run(cmd, *args, extra_env=None):
+def run(cmd, *args, extra_env=None, stdin=None):
     """Run a configured command; stdout text. Raises on failure."""
     t0 = time.monotonic()
     try:
         r = subprocess.run(shlex.split(cmd) + [str(a) for a in args],
-                           capture_output=True, text=True, timeout=120,
+                           capture_output=True, text=True, timeout=120, input=stdin,
                            env={**os.environ, **(extra_env or {})})
     finally:
         parts = shlex.split(cmd)[:1] + [str(a) for a in args[:1]]
@@ -1761,6 +1761,23 @@ class Router:
         self.act("release", card, worker)
         self.act("move", card, where)
 
+    def prefetch_prs(self, pairs):
+        """#1530: one `route-prs --batch` call for all review rows of this
+        tick (57 single calls cost 2.3 s each). prs() then answers from
+        it. A failed batch leaves the cache empty: the single calls run."""
+        self.prs_cache = {}
+        if len(pairs) < 2:
+            return
+        try:
+            out = run(env("ROUTE_PRS_CMD", os.path.join(HERE, "route-prs")), "--batch",
+                      extra_env=prs_env(), stdin="".join(f"{w} {c}\n" for w, c in pairs))
+            for line in out.splitlines():
+                j = json.loads(line)
+                self.prs_cache[(j["worker"], j["card"])] = j["prs"]
+        except (RuntimeError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as e:
+            print(f"  WARNING: batch PR lookup failed, single calls instead: {str(e)[:160]}")
+            self.prs_cache = {}
+
     def prs(self, worker, card, since=None):
         """Open PRs of worker for card, or None when the lookup
         failed. 2026-12-14: one GitHub 504 / cut-off JSON reply
@@ -1768,9 +1785,11 @@ class Router:
         worker got work. Callers skip just this card instead.
         since=EPOCH (#331): also PRs merged at or after EPOCH."""
         try:
-            out = run(env("ROUTE_PRS_CMD", os.path.join(HERE, "route-prs")), worker, card,
-                      extra_env=prs_env())
-            return [p for p in json.loads(out or "[]") if p.get("state") == "OPEN"
+            got = getattr(self, "prs_cache", {}).pop((worker, card), None)
+            out = None if got is not None else run(
+                env("ROUTE_PRS_CMD", os.path.join(HERE, "route-prs")), worker, card,
+                extra_env=prs_env())
+            return [p for p in (got if got is not None else json.loads(out or "[]")) if p.get("state") == "OPEN"
                     or (since is not None and p.get("state") == "MERGED"
                         and merged_at(p) >= since)]
         except (RuntimeError, ValueError, subprocess.TimeoutExpired) as e:
@@ -2025,6 +2044,7 @@ class Router:
             "SELECT card, worker, started, pid, st, miss, state, pr FROM routes").fetchall()
         # #408: a hinted card's PR is looked at first (sort is stable)
         rows.sort(key=lambda r: not hint_file(r[0]))
+        self.prefetch_prs([(r[1], r[0]) for r in rows if r[6] == "review"])
         for card, worker, started, pid, st, miss, state, pr in rows:
             x = by.get(card)
             h = self.where(worker)
