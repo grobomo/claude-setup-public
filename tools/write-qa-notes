@@ -257,6 +257,22 @@ def open_bugs(n, issues):
             and rx.search(f"{i['title']}\n{i.get('body') or ''}")]
 
 
+SHIPPED = ("Verify", "Done")  # #1402: a bug that shipped has its own QA watch
+
+
+def bug_columns():
+    """#1402: {number: column} for every live card, one board read; None
+    if the board cannot be read (then every open bug stays a finding)."""
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            return {i["content"]["number"]: i.get("status")
+                    for i in B.Board().items_light() if i.get("content")}
+    except (Exception, SystemExit) as e:  # board's die() exits
+        print(f"write-qa-notes: board read failed ({e}); open bugs stay findings",
+              file=sys.stderr)
+        return None
+
+
 def note_text(n, hours, since, due, units, deploy="", errs=None, react=None):
     """Always 9 lines (the card: under 10), whatever the units."""
     errs = errs or {}
@@ -327,6 +343,7 @@ def run(dry=False):
     known = known_units()
     alerted = load_alerted()
     alerts, keep = [], {}
+    cols = None  # read once, only when some card has an open bug
     for n, hours, since, due in cards:
         card = gh_json("api", f"repos/{repo}/issues/{n}", "--jq",
                        "{title, body} | @json")
@@ -343,6 +360,9 @@ def run(dry=False):
         errs = {u: journal_errors(u, when or since) for u, _, _ in units}
         react = reactions(repo, n, since)
         bugs = open_bugs(n, issues)
+        if bugs and cols is None:
+            cols = bug_columns() or {}
+        bugs = [(m, t) for m, t in bugs if cols.get(m) not in SHIPPED]
         found = [(f"comment:{c['id']}", f"#{n}: comment {cst(epoch_of(c['created_at']))}:"
                   f" {short(c['body'])}") for c in comments]
         found += [(f"followup:{m}", f"#{n}: follow-up card #{m}: {short(t, 60)}")

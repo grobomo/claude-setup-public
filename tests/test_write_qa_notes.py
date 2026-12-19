@@ -35,6 +35,14 @@ if a[:2] == ["pr", "list"]:
     for i in fix.get("prs", []):
         print(json.dumps(i))
     sys.exit(0)
+if a[:2] == ["api", "graphql"]:  # board items_light (#1402)
+    if fix.get("board_fail"):
+        sys.exit("fake gh: graphql down")
+    nodes = [{"id": "I%s" % k, "content": {"number": int(k), "state": "OPEN"},
+              "fieldValueByName": {"name": v}} for k, v in fix.get("board", {}).items()]
+    print(json.dumps({"data": {"viewer": {"projectV2": {"items": {
+        "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": nodes}}}}}))
+    sys.exit(0)
 path = [x for x in a if x.startswith("repos/")][0].split("?")[0]
 n = path.split("/")[4]
 jq = a[a.index("--jq") + 1]
@@ -108,7 +116,8 @@ class WriteQaNotes(unittest.TestCase):
             os.makedirs(os.path.dirname(p), exist_ok=True)
             open(p, "w").close()
         with open(self.p("board.env"), "w") as f:
-            f.write("REPO=o/r\nPUBLIC_REPO=o/code\n")
+            f.write("REPO=o/r\nPUBLIC_REPO=o/code\n"
+                    "PROJECT_OWNER=@me\nPROJECT=1\n")
         self.now = time.time()
         # watch started 25 h ago (48 h watch): a note is due, none posted yet
         self.since = self.now - 25 * 3600
@@ -272,6 +281,49 @@ class WriteQaNotes(unittest.TestCase):
         self.assertIn("#70: open bug #90", self.alerts())
         self.assertNotIn("#91", self.alerts())
         self.assertNotIn("#92", self.alerts())
+
+    def bug_on_board(self, column, **fix):
+        self.fix["issues"] = [
+            {"number": 90, "title": "follow-up of #70", "body": "", "state": "OPEN",
+             "labels": [{"name": "bug"}], "createdAt": ts(self.now - 3600)}]
+        self.fix["board"] = {"90": column}
+        self.fix.update(fix)
+        return self.run_tool()
+
+    def test_bug_in_verify_is_not_a_finding(self):
+        # #1402: #1165 shipped and sat in Verify; #1115's note was held
+        r = self.bug_on_board("Verify")
+        self.assertIn("#70: note posted", r.stdout, r.stdout + r.stderr)
+        self.assertEqual(self.alerts(), "")
+
+    def test_bug_in_done_is_not_a_finding(self):
+        r = self.bug_on_board("Done")
+        self.assertIn("#70: note posted", r.stdout, r.stdout + r.stderr)
+
+    def test_bug_in_queued_alerts(self):
+        r = self.bug_on_board("Queued")
+        self.assertIn("#70: no note", r.stdout, r.stdout + r.stderr)
+        self.assertIn("#70: open bug #90", self.alerts())
+
+    def test_board_read_failure_keeps_bug(self):
+        r = self.bug_on_board("Verify", board_fail=True)
+        self.assertIn("#70: no note", r.stdout, r.stdout + r.stderr)
+        self.assertIn("#70: open bug #90", self.alerts())
+
+    def test_one_board_read_for_many_bugs(self):
+        self.set_qa(["70", "71"])
+        self.fix["issues"] = [
+            {"number": n, "title": f"bug for #{c}", "body": "", "state": "OPEN",
+             "labels": [{"name": "bug"}], "createdAt": ts(self.now - 3600)}
+            for n, c in ((90, 70), (91, 71))]
+        self.fix["board"] = {"90": "Verify", "91": "Verify"}
+        self.run_tool()
+        log = read(self.p("gh.log"))
+        self.assertEqual(log.count("api graphql"), 1, log)
+
+    def test_no_bug_no_board_read(self):
+        self.run_tool()
+        self.assertNotIn("graphql", read(self.p("gh.log")))
 
     def test_qa_note_failure_no_mark(self):
         r = self.run_tool(FAKE_SAY_FAIL="1")
