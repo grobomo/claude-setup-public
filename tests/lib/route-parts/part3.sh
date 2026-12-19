@@ -51,6 +51,16 @@ ROUTE_WORKERS="claude5" r
 chk "W2 hinted card: 'held back', manager one 'manager'" '[[ $OUT == *"(Queued: #7 manager; #5 held back"* ]]'
 reset; cards "$(card 5 Now 1 "$W")"; r
 chk "W3 nothing queued: no suffix" '[[ $OUT == *"no worker-ok card in Queued"* && $OUT != *"(Queued:"* ]]'
+# #1384: cards skipped for a routes row are counted by state
+reset; cards "$(card 5 Queued 1 "$W")" "$(card 6 Queued 2 "$W")" "$(card 7 Queued 3 "$W")"
+python3 -I -c 'import sqlite3,sys,os
+c=sqlite3.connect(sys.argv[1])
+c.execute("CREATE TABLE IF NOT EXISTS routes(card INTEGER UNIQUE, worker TEXT, started INTEGER, pid INTEGER, state TEXT, pr TEXT)")
+c.executemany("INSERT INTO routes VALUES (?,?,1,%d,?,NULL)" % int(sys.argv[2]),[(5,"x","review"),(6,"x","review"),(7,"y","review")])
+c.commit()' "$T/routes.db" $$
+for n in 5 6 7; do echo '[{"state":"OPEN","url":"u/pull/9","fix":""}]' >"$T/prs/$n"; done
+r
+chk "W4 review rows counted in idle line" '[[ $OUT == *"(Queued: 3 have open PR (review))"* ]]'
 # #445: blocked cards do not start; unblock-cards output lifts the label
 BL='"worker-ok","blocked"'
 reset; cards "$(card 5 Queued 1 "$BL")"; r
