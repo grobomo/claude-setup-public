@@ -17,8 +17,8 @@ grep -q 'rca/0014-now-column-four-writers.md' "$A" 2>/dev/null && ok "ADR update
 grep -q 'decisions/0124-assignment-has-one-writer.md' "$P" 2>/dev/null && ok "plan links ADR" || no "plan links ADR"
 grep -q '^## Phases' "$P" 2>/dev/null && ok "plan has Phases" || no "plan has Phases"
 grep -q 'assignment-one-source.md' "$A" 2>/dev/null && ok "ADR links plan" || no "ADR links plan"
-grep -q 'decisions/0124-assignment-has-one-writer.md' "$R/wiki/README.md" && ok "ADR indexed" || no "ADR indexed"
-grep -q 'plans/assignment-one-source.md' "$R/wiki/README.md" && ok "plan indexed" || no "plan indexed"
+grep -q "^<!-- Index: 0124 " "$A" 2>/dev/null && ok "ADR indexed" || no "ADR indexed"
+grep -q "^<!-- Index: " "$P" 2>/dev/null && ok "plan indexed" || no "plan indexed"
 grep -q '0124-assignment-has-one-writer.md' "$R/wiki/rca/0014-now-column-four-writers.md" && ok "RCA 0014 updated" || no "RCA 0014 updated"
 [ -f "$R/wiki/decisions/0094-now-grace-period.md" ] && ok "0094 still there" || no "0094 still there"
 exit $fail
