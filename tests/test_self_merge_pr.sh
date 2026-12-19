@@ -59,6 +59,7 @@ case "\$1 \$2" in
 esac
 EOF
 chmod +x "$T/bin/"* "$T/tools/"*
+export STATE_DIR=$T/state
 export PATH=$T/bin:$PATH PR_REPO=o/p LOGNAME=intruder USER=intruder
 ME=$(id -un)  # the real uid counts, never LOGNAME/USER
 SM=$T/tools/self-merge-pr
@@ -176,6 +177,9 @@ TP='[[{"filename":"tools/route-prs"},{"filename":"wiki/x.md"}]]'
 reset; echo "$TP" >"$T/files.json"; REVIEW_GATE='' go 12
 t "#1552 tier P + clean review: merged" '[ $rc = 0 ] && merged && reviewed'
 t "#1552 tier P: says the gate blocks" 'grep -q "tier P: review gate blocks" <<<"$out"'
+t "#1560 tier P merge is logged (pr, sha)" 'grep -q "\"pr\": 12, \"sha\": \"$H\"" "$T/state/tier-p-merges.jsonl"'
+rm -rf "$T/state"; reset; go 12
+t "#1560 non-tier-P merge is not logged" 'merged && [ ! -e "$T/state/tier-p-merges.jsonl" ]'
 reset; echo "$TP" >"$T/files.json"
 printf 'verdict: changes\nfile: /r/pr-12-%s-e3b0c442.md\n' "${H:0:12}" >"$T/review.out"
 REVIEW_GATE=advisory go 12
