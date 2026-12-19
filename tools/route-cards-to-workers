@@ -342,6 +342,18 @@ PLANNER_CMD = "/usr/bin/python3 -I " + shlex.quote(os.path.normpath(os.path.join
 
 
 CALL_TIMES = {}  # #1350: "tool arg" -> [calls, seconds] this tick
+TICK_T0 = [None]  # #1350: time.time() when this tick began
+
+
+def prs_env():
+    """#1350: route-prs caches its `gh pr list` replies for 20 s, but a
+    tick runs for minutes and asks once per route row and per worker, so
+    most asks missed (12.6 s cold vs 1.7 s warm). Keep one snapshot for
+    the whole tick: accept a cache file written since the tick began
+    (plus the usual 20 s). An explicit ROUTE_PRS_CACHE_TTL wins."""
+    if os.environ.get("ROUTE_PRS_CACHE_TTL") or TICK_T0[0] is None:
+        return None
+    return {"ROUTE_PRS_CACHE_TTL": str(int(time.time() - TICK_T0[0]) + 20)}
 
 
 def run(cmd, *args, extra_env=None):
@@ -1689,7 +1701,8 @@ class Router:
         worker got work. Callers skip just this card instead.
         since=EPOCH (#331): also PRs merged at or after EPOCH."""
         try:
-            out = run(env("ROUTE_PRS_CMD", os.path.join(HERE, "route-prs")), worker, card)
+            out = run(env("ROUTE_PRS_CMD", os.path.join(HERE, "route-prs")), worker, card,
+                      extra_env=prs_env())
             return [p for p in json.loads(out or "[]") if p.get("state") == "OPEN"
                     or (since is not None and p.get("state") == "MERGED"
                         and merged_at(p) >= since)]
@@ -3436,6 +3449,7 @@ def main(a):
     errors = []
     timings = []  # #1350: (seconds, step name)
     t_start = time.monotonic()
+    TICK_T0[0] = time.time()
 
     def step(name, fn, *args):
         """#365: one failing step must not stop the tick. Log the
