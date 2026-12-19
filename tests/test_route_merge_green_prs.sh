@@ -569,6 +569,13 @@ reset; echo 3 >"$T/behind"; refN 2; printf 'tools/new-tool\n' >"$T/mainf"; go
 t "#1523 cap hit, shared file: update again" 'upd 12 && ! merged'
 reset; echo 3 >"$T/behind"; slot 60 9 x x; printf 'wiki/x.md\n' >"$T/mainf"; go
 t "#1523 other PR's count does not count for 12" 'upd 12 && ! merged && grep -q "\"count\": 1" "$T/st/merge-sweep.json"'
+# #1527: 300 names = GitHub's compare cap, list may be partial
+reset; echo 3 >"$T/behind"; refN 2; seq -f 'f%g' 300 >"$T/mainf"; go
+t "#1527 300-file compare: refresh, not merge" 'upd 12 && ! merged'
+reset; echo 3 >"$T/behind"; refN 2; echo CAPPED >"$T/mainf"; go
+t "#1527 250+ commits (CAPPED): refresh, not merge" 'upd 12 && ! merged'
+t "#1527 jq asks GitHub for the caps" 'grep -q "total_commits >= 250" "$T/gh.log"'
+printf 'wiki/x.md\n' >"$T/mainf"
 # replay: main moves during every CI run; the slot must advance
 reset; echo 3 >"$T/behind"; n=0
 for i in 1 2 3 4 5; do merged && break; n=$i; go; HD=$H; sed -i 's/"head_after": ""/"head_after": "'"$H"'"/' "$T/st/merge-sweep.json"; done
