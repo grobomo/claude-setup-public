@@ -1,0 +1,6 @@
+# Copy to an untracked file (never commit the real one).
+ACCOUNT_ID=123456789012
+TRUST_ANCHOR_ARN=arn:aws:rolesanywhere:us-east-1:123456789012:trust-anchor/00000000-0000-0000-0000-000000000000
+CERT_CN=claude-readonly
+REGION=us-east-1
+ROLE_NAME=claude-read-only

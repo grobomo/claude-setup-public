@@ -55,6 +55,7 @@ How the setup works today, in five points:
 - [Answer a worker flag in one step (#1532)](howto/answer-worker-flag.md)
 - [VPS idempotence check](howto/vps-idempotence-ci.md) - apply the playbook twice, fail on change (#1274)
 - [Read-only GCP access by X.509 federation, owner steps (#1362)](howto/gcp-read-only-access.md)
+- [AWS read-only access via Roles Anywhere: owner steps (#1360)](howto/aws-read-only-access.md)
 - [Read a card with its reactions (#648)](howto/read-card.md)
 - [Card spec "After:" line holds a card until done (#1336)](howto/card-after-line.md)
 - [Dry-run rollouts: end date, pass rule, auto reminder (#1197)](howto/dry-run-rollouts.md)
