@@ -132,10 +132,10 @@ chk "SP6 note on the P0 card, row done, no second run in the same tick" '[[ $LOG
 rm -f "$T/out/split-9.out"
 # same P0 key: 3 per key
 reset; rm -f "$P0F" "$T"/out/split-9.out; P9; p0 9; three
-sql "insert into splits(key,card,worker,started,pid,st,k,state) select key,card,worker,1,0,0,1,'done' from splits"
-sql "insert into splits(key,card,worker,started,pid,st,k,state) select key,card,worker,1,0,0,1,'done' from splits limit 1"
+sql "insert into splits(key,card,worker,started,pid,st,k,state) select key,card,worker,started,0,0,1,'done' from splits"
+sql "insert into splits(key,card,worker,started,pid,st,k,state) select key,card,worker,started,0,0,1,'done' from splits limit 1"
 sql "update splits set state='done'"; : >"$T/log"; three
-chk "SP7 3 runs used for this P0: no 4th" '[[ $LOG != *"--split"* && $OUT == *"3 runs for this P0 already"* ]]'
+chk "SP7 3 runs in the window (#1525): no 4th" '[[ $LOG != *"--split"* && $OUT == *"3 runs in the last 7200s; wait"* ]]'
 # new P0 key (other 'when') starts again
 sql "delete from splits"; sql "delete from routes"; : >"$T/log"; p0 9 "$(( $(date +%s) - 60 ))"; three
 chk "SP8 a new P0 key: split allowed again" '[[ $LOG == *"--split 9"* ]]'

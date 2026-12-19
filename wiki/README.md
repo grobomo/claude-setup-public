@@ -157,6 +157,8 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0110 Every P0 stops all workers](decisions/0110-every-p0-stops-all-workers.md)
 - [0126 A worker in p0-standby rebases its conflicting PRs](decisions/0126-p0-standby-rebases.md)
 - [0130 A worker in p0-standby also runs its send-back fixes](decisions/0130-p0-standby-fixes-send-backs.md)
+- [0128 The P0 split cap is a rolling window, not a lifetime count](decisions/0128-p0-split-rolling-cap.md)
+- [0129 The batch draft survives a disjoint main move while its CI runs](decisions/0129-batch-keeps-draft-while-ci-pending-and-main-disjoint.md)
 - [0111 TOTP code at the gsu terminal, no push yet](decisions/0111-totp-code-at-gsu-terminal.md)
 - [0112 Consent page = template + access profiles (#1237)](decisions/0112-consent-template-and-profiles.md)
 - [0113 Auto-recall: borrow the design, build (#1260)](decisions/0113-auto-recall-borrow-design-and-build.md)
@@ -167,6 +169,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0118 Cloud credential tools: sources, pins, token facts (#1261)](decisions/0118-cloud-cli-sources.md)
 - [0119 Carry a Manager OK by patch-id (#1334)](decisions/0119-carry-ok-by-patch-id.md)
 - [0120 CI pulls debian and alpine from a ghcr.io mirror, pinned by digest (#1369)](decisions/0120-ci-images-from-ghcr-mirror.md) -- proposed
+- [0127 Refresh slot: after 2 refreshes, merge when main moved only in other files (#1523)](decisions/0127-refresh-cap-merge-on-disjoint.md)
 - [0121 CI runs once per change; stale runs cancel (#1329)](decisions/0121-ci-no-duplicate-push-runs.md)
 - [0123 The manager delegates work; it does not do it (#1395)](decisions/0123-manager-delegates-not-does.md)
 - [Decision records: template and Topics line](decisions/README.md)
