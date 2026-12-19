@@ -17,7 +17,8 @@
 #   after the last real commit: a comment or review newer than the
 #   committer date of the newest PR commit with fewer than 2 parents
 #   (#1541: merge commits, e.g. an auto "Merge branch 'main'", do not
-#   count; all merges -> the newest commit), by the owner login, that has a line
+#   count; all merges -> the newest commit; empty list -> the head
+#   commit), by the owner login, that has a line
 #   "<!-- manager: changes -->" (alone, or after one speaker tag such
 #   as "[L4 claude] ": the secretary adds it, #746) or starts with "[claude] Review:
 #   changes" or "[L4 claude] Review: changes". A bare "Manager
@@ -205,7 +206,12 @@ def ask(x):
                   ".[] | {d: .commit.committer.date,"
                   " m: ((.parents | length) > 1)}")
         own = [when(c["d"]) for c in cs if not c["m"]]
-        ref = max(own or [when(c["d"]) for c in cs])
+        own = own or [when(c["d"]) for c in cs]
+        if not own:  # empty list: the head commit date, as before
+            sha = x.get("headRefOid") or ""
+            own = [when(rest("repos/%s/commits/%s" % (R, sha),
+                             ".commit.committer.date")[0])]
+        ref = max(own)
         hits = [h for h in hits if h[0] > ref]
         if not hits:
             return None
