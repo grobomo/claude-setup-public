@@ -309,6 +309,31 @@ def take_lock():
             time.sleep(1)
 
 
+def timing_log():
+    """Per-clone log of suite seconds (#1504); env override, "" = off."""
+    if "RUN_LOCAL_TESTS_TIMING_LOG" in os.environ:
+        return os.environ["RUN_LOCAL_TESTS_TIMING_LOG"]
+    r = subprocess.run(["git", "rev-parse", "--git-dir"],
+                       capture_output=True, text=True)
+    return os.path.join(r.stdout.strip(), "run-local-tests-times") \
+        if r.returncode == 0 and r.stdout.strip() else ""
+
+
+def read_times(path):
+    """Last seconds per suite command from the log: {cmd: secs}."""
+    out = {}
+    try:
+        for l in open(path, errors="replace"):
+            sec, _, cmd = l.rstrip("\n").partition(" ")
+            try:
+                out[cmd] = float(sec)
+            except ValueError:
+                pass
+    except OSError:
+        pass
+    return out
+
+
 def main(argv):
     only_list = "--list" in argv
     paths = [a for a in argv if a != "--list"]
@@ -329,10 +354,19 @@ def main(argv):
         if not os.environ.get("RUN_LOCAL_TESTS_HELD"):
             take_lock()  # held until this process exits
             os.environ["RUN_LOCAL_TESTS_HELD"] = "1"
+    tlog = "" if only_list else timing_log()
+    if cmds and not only_list:
+        known = read_times(tlog) if tlog else {}
+        eta = sum(known.get(c, 0) for c in cmds)
+        miss = sum(1 for c in cmds if c not in known)
+        print(f"run-local-tests: {len(cmds)} suites, ETA "
+              + (f"~{eta:.0f}s" + (f" (+{miss} untimed)" if miss else "")
+                 if known else "unknown (no timing log yet)"), flush=True)
     for c in cmds:
         if only_list:
             print(c)
             continue
+        t0 = time.monotonic()
         timed_out = False  # set before the try: a runner error skips run_suite
         try:
             # stdin=DEVNULL: a test that reads stdin (a stub running
@@ -349,6 +383,12 @@ def main(argv):
                         + " ".join(left[:5]) + (" ..." if len(left) > 5 else ""))
         except Exception as e:
             rc, text = 1, f"runner error: {type(e).__name__}: {e}"
+        if tlog:
+            try:
+                with open(tlog, "a") as f:
+                    f.write(f"{time.monotonic() - t0:.1f} {c}\n")
+            except OSError:
+                pass
         if timed_out:
             print(f"FAIL timeout: {c}", flush=True)
             print(f"       no end after {suite_timeout():g}s, killed", flush=True)
