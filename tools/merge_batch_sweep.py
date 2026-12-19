@@ -92,7 +92,9 @@ def _build(ctx, st):
     lines = out.strip().splitlines()
     tok = lines[-1] if lines else ""
     if rc or not tok.endswith(".json") or not os.path.exists(tok):
-        ctx.log(f"batch: build failed or empty (rc {rc}); serial path")
+        why = getattr(ctx, "last_err", "")  # #1511: name the failure
+        ctx.log(f"batch: build failed or empty (rc {rc}); serial path"
+                + (f": {why}" if why else ""))
         return False
     with open(tok, encoding="utf-8") as f:
         t = json.load(f)
