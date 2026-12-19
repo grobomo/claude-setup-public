@@ -13,13 +13,18 @@ and merges only on exit 0.
 Pass both sides of a rename (git diff --no-renames lists the old path
 as deleted), else moving a guard away hides it.
 
-Output: "protected: PATH" per hit. Exit: 0 no protected path,
-1 at least one (do not self-merge), 2 usage or a CODEOWNERS line the
-checker cannot parse (fail closed: also do not self-merge).
+Two tiers (#1552): .github/CODEOWNERS is tier S (security boundary);
+.github/protected-tier-p is tier P (process tools), same syntax.
+Output: "protected: PATH" per tier S hit, "tier-p: PATH" per tier P
+hit. Exit: 0 no protected path, 1 at least one tier S path (do not
+self-merge; a PR touching both tiers is tier S), 4 tier P paths only
+(the sweep merges it with the review gate forced to block), 2 usage
+or a line the checker cannot parse, or no CODEOWNERS (fail closed).
+A missing tier P list counts as empty (warning on stderr).
 A bare PR number ("981", "#981") is refused with exit 2 unless a file of
 that name exists: use
   gh pr view N --json files -q '.files[].path' | check-protected-paths
-Env: CODEOWNERS_FILE (tests).
+Env: CODEOWNERS_FILE, TIER_P_FILE (tests).
 
 --labels A,B (#1242): the card's label names. A change that edits
 wiki/processes/X.md while the card has label X also prints
@@ -35,6 +40,7 @@ import sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 ROOT = os.path.join(HERE, "..")
 DEFAULT = os.path.join(HERE, "..", ".github", "CODEOWNERS")
+TIER_P = os.path.join(HERE, "..", ".github", "protected-tier-p")
 
 
 def die(msg):
@@ -92,6 +98,13 @@ def main(argv):
         labels = [l.strip() for l in argv[1].split(",") if l.strip()]
         argv = argv[2:]
     pats = load(os.environ.get("CODEOWNERS_FILE") or DEFAULT)
+    # A missing tier P list is empty (warned): deleting it is a tier S
+    # edit (/.github/), and old copies of this tree (tests) lack it.
+    tp_file = os.environ.get("TIER_P_FILE") or TIER_P
+    tier_p = load(tp_file) if os.path.exists(tp_file) else []
+    if not tier_p:
+        print(f"check-protected-paths: no tier P list ({tp_file})",
+              file=sys.stderr)
     files = argv or [l.strip() for l in sys.stdin.read().splitlines()]
     # normpath: "tools/../tools/x" and "./x" must match like "tools/x".
     for f in files:
@@ -105,12 +118,16 @@ def main(argv):
     hits = [f for f in files if any(p.search(f) for p in pats)]
     for f in hits:
         print(f"protected: {f}")
+    soft = [f for f in files if f not in hits
+            and any(p.search(f) for p in tier_p)]
+    for f in soft:
+        print(f"tier-p: {f}")
     own = [f for f in files
            if re.fullmatch(r"wiki/processes/([^/]+)\.md", f)
            and f[len("wiki/processes/"):-3] in labels]
     for f in own:
         print(f"own-process: {f}")
-    return 1 if hits or own else 0
+    return 1 if hits or own else 4 if soft else 0
 
 
 if __name__ == "__main__":
