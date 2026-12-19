@@ -186,4 +186,19 @@ printf '[{"number":5,"status":"Now","prio":3,"pin":false,"state":"OPEN","labels"
 chk "SB3 free P0 card -> P0 card wins, no fix run" '[[ $LOG == *"start claude2 9"* && $LOG != *"--fix"* ]]'
 rm -f "$P0"
 
+# 9 (#1584): no repeat cap alerts; none for an approved PR
+# pq HEAD FIX OK_HEAD: PR 12 on HEAD, red when FIX is set
+pq() { printf '[{"number":12,"state":"OPEN","url":"u/pull/12","head":"%s","fix":"%s","changes":false,"ok_head":%s}]' "$1" "$2" "${3:-false}" >"$T/prs/5"; }
+H1=aaaaaaaaaaaa1; H2=bbbbbbbbbbbb2
+setup "$W" 2; sql "update fixes set head='$H1'"; pq "$H1" red; r
+chk "A1 cap hit on H1: one item" '[ "$(grep -c "fix cap hit" <<<"$SEC")" = 1 ]'
+pq "$H1" ""; r; pq "$H1" red; rm -f "$T/sec.log"; r
+chk "A2 clean -> red flip, same head: no 2nd item" '[ -z "$SEC" ] && [[ $(fx) == "2:1 rb=" ]]'
+pq "$H1" ""; r; pq "$H2" red; r
+chk "A3 new head H2, still red: one new item" '[ "$(grep -c "fix cap hit" <<<"$SEC")" = 1 ]'
+setup "$W" 2; mkdir -p "$REVIEW_DIR"; : >"$REVIEW_DIR/pr-12-${H1:0:12}.ok"
+pq "$H1" red; r
+chk "A4 approved (.ok, also carried) past the cap: no item, no run" '[ -z "$SEC" ] && [[ $LOG != *start* && $OUT == *"approved; no alert"* ]]'
+rm -f "$REVIEW_DIR"/*.ok; setup "$W" 2; pq "$H2" red true; r
+chk "A5 protected OK on head (ok_head) past the cap: no item" '[ -z "$SEC" ] && [[ $LOG != *start* ]]'
 echo "passed $P failed $F"; [ "$F" = 0 ]
