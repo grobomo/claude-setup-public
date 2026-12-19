@@ -879,3 +879,4 @@ lessons/1242-fail-open-loader: workers shell-and-scripts
 lessons/1253-cache-file-carries-its-day: shell-and-scripts
 lessons/1254-role-skips-unless-configured: security workers
 lessons/1260-vet-before-install-can-mean-build: security workers
+wiki/lessons/1530-batch-instead-of-per-row-process: workers shell-and-scripts
