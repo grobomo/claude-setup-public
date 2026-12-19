@@ -27,7 +27,12 @@ what already exists and prints one actionable line per problem:
   LOW-BUSY     worker under 80% busy over 3 h while worker-ok
                cards were Queued the whole window; shows the top
                2 lost-time causes. In `check` too (#1489);
-               folded into ALL IDLE when that fires (#1404)
+               folded into ALL IDLE when that fires (#1404).
+               #1521: 2+ workers whose top cause is the same
+               fleet-wide one (p0-standby, no-cards, limits,
+               stop-all; the label part before "/") give ONE
+               line "LOW-BUSY fleet: w1,w2 CAUSE Nm" (key
+               lowbusy:fleet:CAUSE). Other causes keep own lines
   LOW-SUPPLY   startable cards (queued_ok of the router tick rows)
                < free workers + 2 at every tick for 10 min
                (ALARM_SUPPLY_MIN); names the top 3 cause codes (#1489)
@@ -604,7 +609,10 @@ def busy_rows(now, qok):
     return c, bad, bool(c.get("since")) and now - int(c["since"]) >= hours * 3600
 
 
-def top_causes(x):
+FLEET_CAUSES = ("p0-standby", "no-cards", "limits", "stop-all")
+
+
+def cause_list(x):
     cs = x.get("causes") or []
     if isinstance(cs, dict):
         cs = list(cs.items())
@@ -615,6 +623,11 @@ def top_causes(x):
         except (TypeError, ValueError, IndexError, KeyError):
             continue
     out.sort(key=lambda e: -e[1])
+    return out
+
+
+def top_causes(x):
+    out = cause_list(x)
     return ", ".join(f"{n} {round(m)}m" for n, m in out[:2])
 
 
@@ -628,21 +641,40 @@ def low_busy(now, qok, workers, a, mode):
     lim = int(env("ALARM_LOWBUSY_PCT", "80"))
     hrs = max(1, int(env("ALARM_LOWBUSY_H", "3")))
     logged = c.setdefault("logged", {})
+    low = []  # (worker, row, fleet cause or None, its minutes)
     for x in c["rows"] if whole else []:
         w = str(x["worker"])
         if x.get("unreadable") or w not in workers or not isinstance(x.get("busy"), (int, float)):
             continue
         if x["busy"] >= lim:
             continue
+        cl = cause_list(x)
+        base = cl[0][0].split("/")[0] if cl else ""
+        low.append((w, x, base if base in FLEET_CAUSES else None, cl[0][1] if cl else 0))
+    groups = {}
+    for w, _, f, m in low:
+        if f:
+            groups.setdefault(f, []).append((w, m))
+    lines = []  # (key, log key, text)
+    for f, ws in sorted(groups.items()):
+        if len(ws) >= 2:  # #1521: one fleet-wide cause, one fix, one line
+            names = ",".join(sorted(w for w, _ in ws))
+            lines.append((f"lowbusy:fleet:{f}", f"fleet:{f}",
+                          f"LOW-BUSY fleet: {names} {f} {round(sum(m for _, m in ws))}m"))
+    for w, x, f, _ in low:
+        if f and len(groups[f]) >= 2:
+            continue
         why = top_causes(x)
-        txt = f"LOW-BUSY {w} {round(x['busy'])}% {hrs}h" + (f" ({why})" if why else "")
+        lines.append((f"{w}:lowbusy", w,
+                      f"LOW-BUSY {w} {round(x['busy'])}% {hrs}h" + (f" ({why})" if why else "")))
+    for key, lk, txt in lines:
         if "router:allidle" in a:  # one line per problem
             t, line = a["router:allidle"]
             a["router:allidle"] = (t, line + "; " + txt)
         else:
-            a[f"{w}:lowbusy"] = (0, txt)
-        if now - int(logged.get(w, 0)) >= int(env("ALARM_LOWBUSY_LOG_H", "6")) * 3600:
-            logged[w] = now
+            a[key] = (0, txt)
+        if now - int(logged.get(lk, 0)) >= int(env("ALARM_LOWBUSY_LOG_H", "6")) * 3600:
+            logged[lk] = now
             log(txt)
     try:
         save(busy_cache_path(), c)
