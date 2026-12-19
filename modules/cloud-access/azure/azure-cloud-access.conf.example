@@ -1,0 +1,7 @@
+# Copy to azure-cloud-access.conf (untracked), fill in.
+# Placeholders only here (rule 8).
+TENANT_ID=00000000-0000-0000-0000-000000000000
+SUBSCRIPTION_ID=00000000-0000-0000-0000-000000000000
+SP_NAME=claude-readonly
+# Path to the PUBLIC certificate (PEM). Never the key.
+CERT_FILE=/path/to/public-cert.pem

@@ -53,6 +53,7 @@ How the setup works today, in five points:
 - [Process: deploy v1, runbook for deploy cards (#1244)](processes/deploy.md)
 - [Alarm runbook: owner and first action per alarm (#1172)](howto/alarm-runbook.md)
 - [VPS idempotence check](howto/vps-idempotence-ci.md) - apply the playbook twice, fail on change (#1274)
+- [Azure read-only access: SP + Reader (#1361)](howto/azure-read-only-access.md)
 - [Read a card with its reactions (#648)](howto/read-card.md)
 - [Card spec "After:" line holds a card until done (#1336)](howto/card-after-line.md)
 - [Dry-run rollouts: end date, pass rule, auto reminder (#1197)](howto/dry-run-rollouts.md)
