@@ -307,6 +307,31 @@ rerender_units() {
   [ -z "$hit" ] || sc daemon-reload
   return 0
 }
+# #1505: sync_units and rerender_units only refresh units that are
+# already installed, so a unit that is new in the commit never started
+# (qa-notes, #1378). For each .service/.timer ADDED between $last and
+# $new that is not in $UNIT_DIR, run once each installer (modules/**/
+# install*.sh in $LIVE) that names its stem; installers are idempotent.
+# A failed installer only warns, like the checks of step 7.
+install_new_units() {
+  local f b stem i inst="" before after
+  for f in $(git diff --diff-filter=A --name-only "$last" "$new"); do
+    case "$f" in *.service|*.timer) ;; *) continue ;; esac
+    b=$(basename "$f"); stem=${b%.*}
+    [ -e "$UNIT_DIR/$b" ] && continue
+    for i in $(git -C "$LIVE" grep -lF -e "$stem" -- 'modules/*install*.sh' 2>/dev/null); do
+      case " $inst " in *" $i "*) ;; *) inst="$inst $i" ;; esac
+    done
+  done
+  for i in $inst; do
+    before=$(ls "$UNIT_DIR" 2>/dev/null)
+    if (cd "$LIVE" && PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin sh "$LIVE/$i" install </dev/null) >>"$LOG" 2>&1; then
+      after=$(ls "$UNIT_DIR" 2>/dev/null)
+      for b in $(comm -13 <(echo "$before") <(echo "$after")); do log "installed new unit $b via $i"; done
+    else log "WARN installer $i failed for a new unit"; fi
+  done
+  return 0
+}
 # running user services that use a changed file (#336: new script
 # code needs a restart). Prints unit names. Oneshot units and the
 # unit that runs this tool are skipped.
@@ -351,6 +376,7 @@ rollback() {
 exec 8>&-  # #1462: merge lock released; the checks below need no lock
 sync_units "$new" "$files" || rollback "unit install failed"
 rerender_units "$files" || rollback "unit re-render failed"
+install_new_units
 # ---- 6 health ----
 # checker by extension, else by shebang (most of tools/ has no ext)
 check_syntax() {

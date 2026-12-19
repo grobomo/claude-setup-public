@@ -357,6 +357,22 @@ echo '# rename' >>"$W/dev/$GI/install-watch-gsu-runs.sh"; push ren; OUT=$(PATH=$
 chk "shim dir first on PATH: not in the unit" '! grep -q "$W/shim" $U && grep -q "^Environment=PATH=%h/.local/bin" $U'
 ri; rm "$U"; echo '# rename' >>"$W/dev/$GI/install-watch-gsu-runs.sh"; push ren; run
 chk "unit not installed: not created" '[ ! -e "$U" ]'
+# #1505: a unit new in the commit is installed by the installer that names it
+nu() { # new unit nu-new.timer + service, an installer for it, an installed old unit
+  mk; mkdir -p "$W/dev/modules/m"
+  printf '[Timer]\n' >"$W/dev/modules/m/nu-new.timer"; printf '[Service]\n' >"$W/dev/modules/m/nu-new.service"
+  printf '#!/bin/sh\nfor e in service timer; do cp "$(dirname "$0")/nu-new.$e" "$UNIT_DIR/"; done\nsystemctl_enable=1\necho ran >>"$W/installer-ran"\n' >"$W/dev/modules/m/install-nu.sh"
+}
+nu; push "#1505 add unit"; run
+chk "1505: new unit installed by its installer" '[ -e $W/units/nu-new.timer ] && [ -e $W/units/nu-new.service ] && [ "$(wc -l <$W/installer-ran)" = 1 ]'
+chk "1505: one log line per new unit" '[ "$(grep -c "installed new unit nu-new" $W/state/deploy-main.log)" = 2 ]'
+chk "1505: existing unit untouched" 'grep -qx old $W/units/u.service'
+nu; echo x >"$W/dev/modules/m/nu-new.service"; cp "$W/dev/modules/m/nu-new.timer" "$W/dev/modules/m/nu-new.service" "$W/units/"; push "#1505 unit already installed"; run
+chk "1505: unit already installed: installer not run" '[ ! -e $W/installer-ran ]'
+mk; echo x >"$W/dev/a.sh"; push "#1505 no unit"; run
+chk "1505: no new unit: no installer, no log line" '[ ! -e $W/installer-ran ] && ! grep -q "installed new unit" $W/state/deploy-main.log'
+nu; printf '#!/bin/sh\n# nu-new\nexit 3\n' >"$W/dev/modules/m/install-nu.sh"; push "#1505 bad installer"; run
+chk "1505: failing installer only warns" '[ $RC = 0 ] && grep -q "WARN installer modules/m/install-nu.sh failed" $W/state/deploy-main.log && ! grep -q ALARM $W/log'
 # #1249: re-render prints no "unbound variable" and leaves no temp dir
 ri; mkdir "$W/tmp"; echo '# rename' >>"$W/dev/$GI/install-watch-gsu-runs.sh"; push ren; OUT=$(TMPDIR=$W/tmp "$S" 2>&1); RC=$?
 chk "1249: re-render: no unbound variable, rc 0, no temp dir left" '! grep -q "unbound variable" <<<"$OUT" && [ $RC = 0 ] && grep -q "$W/live/$GI/watch-gsu-runs.py" $U && [ -z "$(ls -A $W/tmp)" ]'
