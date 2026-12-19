@@ -61,6 +61,7 @@ How the setup works today, in five points:
 - [Evidence watch: verify a card when its condition happens (#825)](howto/watch-verify.md)
 - [GitHub rate limits: backoff, shared cards copy, health check (#669)](howto/gh-rate-limit.md)
 - [Read the router RAM admission log, shadow mode (#660)](howto/router-admission-shadow.md)
+- [Prod/dev split, phase 3a (#1435)](plans/prod-dev-split.md) -- state table, live-tree consumers, PROD_URL for the checks
 - [Batch merge train (#1342)](plans/batch-merge-train.md) -- one CI run for several approved PRs; phase 0 (#1357) cuts sweep refreshes first
 - [Backlog of one-time worker jobs (#995)](plans/backlog.md) -- `tools/file-standing-card` files the top unfiled entry (P4) when no standing job is due
 - [Standing work for idle workers (#953)](plans/standing-work.md) -- the list `tools/file-standing-card` files from
@@ -157,6 +158,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0110 Every P0 stops all workers](decisions/0110-every-p0-stops-all-workers.md)
 - [0126 A worker in p0-standby rebases its conflicting PRs](decisions/0126-p0-standby-rebases.md)
 - [0130 A worker in p0-standby also runs its send-back fixes](decisions/0130-p0-standby-fixes-send-backs.md)
+- [0131 Protected OK carry](decisions/0131-protected-ok-carry.md): the Manager: OK review survives clean main-merges
 - [0128 The P0 split cap is a rolling window, not a lifetime count](decisions/0128-p0-split-rolling-cap.md)
 - [0129 The batch draft survives a disjoint main move while its CI runs](decisions/0129-batch-keeps-draft-while-ci-pending-and-main-disjoint.md)
 - [0111 TOTP code at the gsu terminal, no push yet](decisions/0111-totp-code-at-gsu-terminal.md)
