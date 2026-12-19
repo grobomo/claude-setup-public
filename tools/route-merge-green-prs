@@ -1178,6 +1178,17 @@ class TrainCtx:
                            capture_output=True, text=True)
         return r.stdout.strip()
 
+    def overlap(self, old, new, files):
+        """#1529: do main's commits old..new touch any of files? None if
+        the compare cannot be read (or is cut at 300 files)."""
+        rc, out = call(self.gh, "api", "--method", "GET",
+                       f"repos/{self.repo}/compare/{old}...{new}",
+                       "--jq", ".files[].filename")
+        names = out.split() if rc == 0 else []
+        if not names or len(names) >= 300:
+            return None
+        return bool(set(names) & set(files))
+
     def ci(self, n):
         rc, out = call(self.gh, "pr", "view", n, "-R", self.repo, "--json", "statusCheckRollup")
         try:
