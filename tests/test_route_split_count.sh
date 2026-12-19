@@ -12,14 +12,14 @@ sh_() { printf '#!/bin/bash\n%s\n' "$2" >"$T/bin/$1"; }
 sh_ cards 'cat "$RT/cards.json"'
 sh_ prs 'echo "[]"'
 sh_ start 'echo "start $*" >>"$RT/log"
-d=$RT/proc/4$2; mkdir -p "$d"
-printf "4$2 (a) b) S 1 4$2 4$2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 777\n" >"$d/stat"
-printf "%s\0" bash /x/as-worker "$1" route-split-$3 >"$d/cmdline"; echo "4$2 777"'
+p=4${2//[^0-9]/}9; d=$RT/proc/$p; mkdir -p "$d"
+printf "$p (a) b) S 1 $p $p 0 0 0 0 0 0 0 0 0 0 0 0 0 0 777\n" >"$d/stat"
+printf "%s\0" bash /x/as-worker "$1" route-split-$3 >"$d/cmdline"; echo "$p 777"'
 sh_ stop 'rm -rf "$RT/proc/$3"'
 sh_ act 'true'
 sh_ review 'echo "verdict: changes"'
 sh_ save 'echo saved'
-sh_ secretary 'exit 0'
+sh_ secretary 'echo "$*" >>"$RT/sec.log"'
 sh_ unblock 'exit 0'
 chmod +x "$T"/bin/*
 export ROUTE_UNBLOCK_CMD=$T/bin/unblock XDG_STATE_HOME=$T/xdg
@@ -58,4 +58,40 @@ mk 5 Queued ""; r
 chk "S2 5 startable p0 cards -> no split" '[[ $LOG != *"--split"* ]]'
 mk 28 Queued ',"blocked"'; r
 chk "S3 28 blocked p0 cards -> split starts" '[[ $LOG == *"--split 9"* ]]'
+# #1517: the split run ends with an empty list while a worker waits
+end_split() {  # JSON cards text; the running split's process is gone
+  rm -rf "$T/proc"/*; : >"$T/sec.log"
+  printf '{"result":"nothing.\\n```json\\n%s\\n```"}' "$1" >"$T/out/split-9.out"
+  echo '{"claude3": 1}' >"$STATE_DIR/p0-standby-seen.json"
+  OUT=$(python3 -I "$S" 2>&1); OUT2=$(python3 -I "$S" 2>&1); }
+mk 27 Verify ""; sed -i 's/\]$/,{"number":300,"status":"Queued","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok","p0-of-9","blocked"]}]/' "$T/cards.json"; r
+end_split '{\"cards\": []}'
+chk "E1 empty split, worker in p0-standby -> one p0 item for the manager" \
+  '[ "$(grep -c "^add-local p0 P0 #9: split found nothing; write P0 cards" "$T/sec.log")" = 1 ]'
+chk "E2 the next tick does not queue it again" '[ "$(grep -c "split found nothing" "$T/sec.log")" = 1 ]'
+r; rm -rf "$T/proc"/*; : >"$T/sec.log"; echo '{}' >"$STATE_DIR/p0-standby-seen.json"
+printf '{"result":"```json\\n{\\"cards\\": []}\\n```"}' >"$T/out/split-9.out"
+OUT=$(python3 -I "$S" 2>&1)
+chk "E3 empty split, no worker in p0-standby -> no item" '[[ $OUT == *"empty result, no worker"* ]] && ! grep -q "split found nothing" "$T/sec.log"'
+# #1525: SPLIT_MAX counts runs in a rolling window, not for ever
+seed() {  # AGE_S: 3 ended split runs of key "9 1000", AGE_S ago
+  python3 -I - "$ROUTE_DB" "$1" <<'PY'
+import sqlite3, sys, time
+c = sqlite3.connect(sys.argv[1]); t = time.time() - int(sys.argv[2])
+c.execute("DELETE FROM splits")
+for _ in range(3):
+    c.execute("INSERT INTO splits(key, card, worker, started, pid, st, k, state)"
+              " VALUES('9 1000', 9, 'claude2', ?, 0, 0, 1, 'done')", (t,))
+c.commit()
+PY
+}
+w() { rm -rf "$T/proc"/*; : >"$T/log"; printf '{"card":9,"when":1000}' >"$STATE_DIR/P0"
+  OUT=$(python3 -I "$S" 2>&1); LOG=$(cat "$T/log"); }
+mk 27 Verify ""; sed -i 's/\]$/,{"number":300,"status":"Queued","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok","p0-of-9","blocked"]}]/' "$T/cards.json"
+rm -f "$T/routes.db" "$STATE_DIR/split-cap-item.json"; w
+seed 600; : >"$T/sec.log"; w; w
+chk "W1 3 runs inside the window -> no split run" '[[ $LOG != *"--split"* ]]'
+chk "W2 ... and one p0 item over 2 ticks" '[ "$(grep -c "^add-local p0 P0 #9: split cap reached" "$T/sec.log")" = 1 ]'
+seed 8000; w
+chk "W3 same 3 runs older than the window -> split starts" '[[ $LOG == *"--split 9"* ]]'
 echo "passed $P failed $F"; [ "$F" = 0 ]

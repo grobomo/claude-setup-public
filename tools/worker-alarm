@@ -27,7 +27,12 @@ what already exists and prints one actionable line per problem:
   LOW-BUSY     worker under 80% busy over 3 h while worker-ok
                cards were Queued the whole window; shows the top
                2 lost-time causes. In `check` too (#1489);
-               folded into ALL IDLE when that fires (#1404)
+               folded into ALL IDLE when that fires (#1404).
+               #1521: 2+ workers whose top cause is the same
+               fleet-wide one (p0-standby, no-cards, limits,
+               stop-all; the label part before "/") give ONE
+               line "LOW-BUSY fleet: w1,w2 CAUSE Nm" (key
+               lowbusy:fleet:CAUSE). Other causes keep own lines
   LOW-SUPPLY   startable cards (queued_ok of the router tick rows)
                < free workers + 2 at every tick for 10 min
                (ALARM_SUPPLY_MIN); names the top 3 cause codes (#1489)
@@ -81,7 +86,8 @@ Thresholds in minutes (env): ALARM_DEAD_MIN 6, ALARM_NOCARDS_MIN
   5, ALARM_ALLIDLE_MIN 10, ALARM_ERRORS_MIN 4 (3 ticks of 2 min), ALARM_MIN 15 (the
   others), ALARM_HUNG_MIN 15, ALARM_LONG_MIN
   70 (route-start kills a run at 60), ALARM_REPEAT_MIN 30.
-OLD PR: a PR whose head has REVIEW_DIR/pr-N-HEAD12.ok is approved and
+OLD PR: a PR whose head has REVIEW_DIR/pr-N-HEAD12.ok, or an older .ok with
+  the same patch-id (#1522, the chain updated the branch), is approved and
   waits in the merge train: all such PRs give ONE line, MERGE BACKLOG
   (#1396, #1358). Others keep their own OLD PR line.
   ALARM_OLDPR_HOURS 4 (keep equal to SCORE_PR_HOURS in
@@ -96,6 +102,7 @@ LOW-BUSY data (#1404): ALARM_BUSY_CMD (default tools/measure-worker-busy
 """
 import calendar
 import fcntl
+import glob
 import importlib.machinery
 import importlib.util
 import json
@@ -318,8 +325,77 @@ def approved_at(n, head):
         return None
 
 
+def first_approved_at(n, head):
+    """#1494: the earliest mtime of any pr-N-*.ok, once the current head
+    is approved. A re-approve after a branch update writes a new file;
+    the wait still counts from the first approval. None when the head
+    has no .ok (not approved)."""
+    t = approved_at(n, head)
+    if t is None:
+        return None
+    d = env("REVIEW_DIR", os.path.join(
+        env("XDG_STATE_HOME", os.path.expanduser("~/.local/state")),
+        "claude-setup", "auto-reviews"))
+    for f in glob.glob(os.path.join(glob.escape(d), f"pr-{int(n)}-*.ok")):
+        try:
+            t = min(t, int(os.stat(f).st_mtime))
+        except OSError:
+            pass
+    return t
+
+
+def carried_ok(n, head):
+    """#1522: the merge chain updates an approved PR's branch, so the
+    new head has no pr-N-HEAD12.ok yet. True when an .ok exists for an
+    older head of PR n whose patch-id equals the new head's: the same
+    check hand-merge-pr gets from the guard ("OK carried from", #1334,
+    guard-protected-merge.carries). Fail closed (False) on any error.
+    ALARM_CARRY_CMD (tests): run as CMD OLD12 HEAD, exit 0 = carries."""
+    if not head:
+        return False
+    d = env("REVIEW_DIR", os.path.join(
+        env("XDG_STATE_HOME", os.path.expanduser("~/.local/state")),
+        "claude-setup", "auto-reviews"))
+    pre = re.compile(rf"pr-{int(n)}-([0-9a-f]{{12}})\.ok")
+    try:
+        # newest first (#1526): the .ok that carries is the latest approval,
+        # and a PR can have many (sha order would skip it); sha breaks ties
+        found = [(os.stat(os.path.join(d, f)).st_mtime, m.group(1))
+                 for f, m in ((f, pre.fullmatch(f)) for f in os.listdir(d)) if m]
+        olds = [o for _, o in sorted(found, reverse=True)]
+    except OSError:
+        return False
+    root = os.path.normpath(os.path.join(os.path.dirname(
+        os.path.realpath(__file__)), ".."))
+    cmd = env("ALARM_CARRY_CMD", "")
+    guard = None
+    for o in olds[:3]:
+        if o == str(head)[:12]:
+            continue
+        if cmd:
+            if subprocess.run(shlex.split(cmd) + [o, str(head)],
+                              capture_output=True).returncode == 0:
+                return True
+            continue
+        try:
+            if guard is None:
+                sp = importlib.util.spec_from_file_location("guard", os.path.join(
+                    root, "modules", "claude", "continuous-work",
+                    "guard-protected-merge.py"))
+                guard = importlib.util.module_from_spec(sp)
+                sp.loader.exec_module(guard)
+                guard._deadline[0] = guard.time.monotonic() + 20
+            r = subprocess.run(["git", "rev-parse", "--verify", "-q", o + "^{commit}"],
+                               capture_output=True, text=True, cwd=root, timeout=10)
+            if r.returncode == 0 and guard.carries(r.stdout.strip(), str(head), root):
+                return True
+        except Exception:
+            continue
+    return False
+
+
 def approved(n, head):
-    return approved_at(n, head) is not None
+    return approved_at(n, head) is not None or carried_ok(n, head)
 
 
 def old_prs(now):
@@ -394,12 +470,12 @@ def merge_p95(now):
     """#1489 MERGE BACKLOG: approved -> merged p95 over ALARM_MERGE_P95_MIN
     (60) min. Samples: approved PRs still open (now - approval) and PRs
     merged in the last ALARM_FLOW_H (3) h (mergedAt - approval). The
-    approval time is the mtime of the pr-N-HEAD12.ok file. {key: (0, line)}."""
+    approval time is the oldest mtime of the pr-N-*.ok files (#1494). {key: (0, line)}."""
     lim = int(env("ALARM_MERGE_P95_MIN", "60")) * 60
     since = now - int(env("ALARM_FLOW_H", "3")) * 3600
     waits = []
     for p in open_prs(now)[0]:
-        t = approved_at(p.get("number"), p.get("headRefOid"))
+        t = first_approved_at(p.get("number"), p.get("headRefOid"))
         if t is not None and now - t >= 0:
             waits.append(now - t)
     for p in merged_prs(now):
@@ -407,7 +483,7 @@ def merge_p95(now):
             done = calendar.timegm(time.strptime(p["mergedAt"], "%Y-%m-%dT%H:%M:%SZ"))
         except (KeyError, TypeError, ValueError):
             continue
-        t = approved_at(p.get("number"), p.get("headRefOid"))
+        t = first_approved_at(p.get("number"), p.get("headRefOid"))
         if t is not None and since <= done and 0 <= done - t:
             waits.append(done - t)
     if waits and p95(waits) > lim:
@@ -584,7 +660,12 @@ def busy_rows(now, qok):
     return c, bad, bool(c.get("since")) and now - int(c["since"]) >= hours * 3600
 
 
-def top_causes(x):
+FLEET_CAUSES = ("p0-standby", "no-cards", "limits", "stop-all", "merge-backlog")
+# #1538: what to fix for a fleet cause, said on its line
+FLEET_FIX = {"merge-backlog": ": workable cards wait on an open PR, fix MERGE BACKLOG first"}
+
+
+def cause_list(x):
     cs = x.get("causes") or []
     if isinstance(cs, dict):
         cs = list(cs.items())
@@ -595,6 +676,11 @@ def top_causes(x):
         except (TypeError, ValueError, IndexError, KeyError):
             continue
     out.sort(key=lambda e: -e[1])
+    return out
+
+
+def top_causes(x):
+    out = cause_list(x)
     return ", ".join(f"{n} {round(m)}m" for n, m in out[:2])
 
 
@@ -608,21 +694,40 @@ def low_busy(now, qok, workers, a, mode):
     lim = int(env("ALARM_LOWBUSY_PCT", "80"))
     hrs = max(1, int(env("ALARM_LOWBUSY_H", "3")))
     logged = c.setdefault("logged", {})
+    low = []  # (worker, row, fleet cause or None, its minutes)
     for x in c["rows"] if whole else []:
         w = str(x["worker"])
         if x.get("unreadable") or w not in workers or not isinstance(x.get("busy"), (int, float)):
             continue
         if x["busy"] >= lim:
             continue
+        cl = cause_list(x)
+        base = cl[0][0].split("/")[0] if cl else ""
+        low.append((w, x, base if base in FLEET_CAUSES else None, cl[0][1] if cl else 0))
+    groups = {}
+    for w, _, f, m in low:
+        if f:
+            groups.setdefault(f, []).append((w, m))
+    lines = []  # (key, log key, text)
+    for f, ws in sorted(groups.items()):
+        if len(ws) >= 2:  # #1521: one fleet-wide cause, one fix, one line
+            names = ",".join(sorted(w for w, _ in ws))
+            lines.append((f"lowbusy:fleet:{f}", f"fleet:{f}",
+                          f"LOW-BUSY fleet: {names} {f} {round(sum(m for _, m in ws))}m" + FLEET_FIX.get(f, "")))
+    for w, x, f, _ in low:
+        if f and len(groups[f]) >= 2:
+            continue
         why = top_causes(x)
-        txt = f"LOW-BUSY {w} {round(x['busy'])}% {hrs}h" + (f" ({why})" if why else "")
+        lines.append((f"{w}:lowbusy", w,
+                      f"LOW-BUSY {w} {round(x['busy'])}% {hrs}h" + (f" ({why})" if why else "")))
+    for key, lk, txt in lines:
         if "router:allidle" in a:  # one line per problem
             t, line = a["router:allidle"]
             a["router:allidle"] = (t, line + "; " + txt)
         else:
-            a[f"{w}:lowbusy"] = (0, txt)
-        if now - int(logged.get(w, 0)) >= int(env("ALARM_LOWBUSY_LOG_H", "6")) * 3600:
-            logged[w] = now
+            a[key] = (0, txt)
+        if now - int(logged.get(lk, 0)) >= int(env("ALARM_LOWBUSY_LOG_H", "6")) * 3600:
+            logged[lk] = now
             log(txt)
     try:
         save(busy_cache_path(), c)

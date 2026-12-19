@@ -11,7 +11,10 @@ rm -f "$P0F"; STARVE_MIN=0 r
 chk "PG8b same worker, no P0: no-cards and starved (control)" '[ "$(hb)" = "no-cards " ] && [[ $(starvedv) == *claude2* ]]'
 # fix runs: only on P0 cards while P0 is active
 review "ci: build"; cards "$(card 5 Now 3 "$W")" "$(card 9 Now 0 "$W")"; p0 9; r
-chk "PG9 P0 active: fix run on a non-P0 PR held" '[[ $OUT == *"held until P0 #9 ends"* && $LOG != *"--fix"* ]]'
+chk "PG9 P0 active: fix run (red checks) on a non-P0 PR held, decision 0126" '[[ $OUT == *"held until P0 #9 ends"* && $LOG != *"--fix"* ]]'
+review "ci: build"; cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 0 "$W")"; p0 9; r
+chk "PG9b P0 active, a P0 card free: P0 card first, non-P0 fix held (#1507)" '[[ $LOG == *"start claude2 9"* && $LOG != *"--fix"* ]]'
+sql "delete from routes where card=9"; rm -rf "$T/proc"/*
 cards "$(card 5 Now 3 "$(lab 9)")" "$(card 9 Now 0 "$W")"; : >"$T/log"; r
 chk "PG10 P0 active: fix run on a p0-of-9 PR starts" '[[ $LOG == *"start claude2 5 --fix u12"* ]]'
 # P0 pending (9 has no worker-ok): fix runs as usual

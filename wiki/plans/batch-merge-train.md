@@ -49,6 +49,7 @@ Done when:
 - An intermediate main (after PR 1 of 3) was never tested alone. Accepted: same as bors and GitHub's merge queue; the end state is tested, and each squash stays revertable.
 - A token that outlives its batch: it names M and every head, so any push to main or a PR invalidates it.
 - Phase 2 changes merge-guard code: the PR is protected; only L4 approves it.
+- The merge tools (hand-merge-pr, approve-pr, carry-pr-ok, merge_lock.py, build-merge-batch, deploy-main, route-merge-green-prs, rerun-network-flakes, merge_batch_tokens.py) and their tests are protected by CODEOWNERS (#1466), so the sweep cannot merge a change to them on auto-review alone.
 
 ## Sources
 
