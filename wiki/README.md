@@ -494,3 +494,4 @@ session uses about 326 MB of RAM.
 - [2026-12-06 night review](reviews/2026-12-06-night.md)
 - [2026-12-09 gsu security audit (#106)](reviews/2026-12-09-gsu-security-audit.md)
 - [2026-12-15 gsu batch audit (#106)](reviews/2026-12-15-gsu-batch-audit.md)
+- [Lesson 1347: podman run under systemd needs --log-driver=none](lessons/1347-podman-stderr-journal-err.md)
