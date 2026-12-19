@@ -2534,7 +2534,9 @@ class Router:
                       " (rc 3); review by hand")  # #588
             return
         last = self.c.execute("SELECT max(at) FROM reviews WHERE card=?", (card,)).fetchone()[0]
-        gap = REVIEW_GAP_FIX if self.answers_ask(url, realhead, head) else REVIEW_GAP
+        # #1509: a head with no review row yet is new: 5 min, not 1 h.
+        # REVIEW_GAP stays the throttle for a retry of the same head.
+        gap = REVIEW_GAP_FIX if (done is None or self.answers_ask(url, realhead, head)) else REVIEW_GAP
         if retry3:
             last = None
         if last and now - last < gap:
