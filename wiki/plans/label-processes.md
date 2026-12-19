@@ -63,16 +63,16 @@ What this means here: the label picks the process (deterministic); L2 only sugge
 
 qa and browse come after deploy has run its trial, so the format is tested once before it is copied.
 
-## Cards (Plan: specs, worker-ok unless noted)
+## Phases (cards, Plan: specs, worker-ok unless noted)
 
-P1. Format + loader: `wiki/processes/README.md`, a parser in worker_card.py (name, version, Use when, Single, First, sections; bad file = fail open) and the one interface the later cards use: `process_for(labels)` and `process_rules(name, now_labels)`, so P2 and P3 do not edit the parser. `tools/lint-processes` (format, size, every Helper exists and is tracked), tests. `/wiki/processes/` line in `.github/CODEOWNERS`; `tools/check-protected-paths` flags a card PR that edits the process file named by its own card's label. Protected: manager OK.
-P2. route-start embeds the process (item 4) in the start, wake, fix and CI-fix prompts, records version + hash in the route state, refuses two process labels and worker-set labels (item 3). Tests for each prompt builder, local and ROUTE_PROMPT_ONLY (remote). Protected: manager OK. After P3 (both touch the router side).
-P3. Router `Single` and `First` (item 5): `now_labels` from the board view, the 2 h starvation cap, the start-time re-check; `DEPLOY_WORKER`, when set, still applies. Tests with the fake board, including the two-worker race. Protected: manager OK. After P1.
-P4. `wiki/processes/deploy.md` (protected path: manager OK) + its first helper (`tools/collect-deploy-evidence N`: run list, run log tail, live-check lines for card N, into one file; its step names the Haiku `scan-files` agent for reading a failed run log, item 8). After P1.
-P5. Rubric line (only for cards with a recorded process version, item 10) + Evidence-heading check script + digest line per process (item 6). After P2.
-P6. L2 `process_label` action (item 7): file-name check, author check, one-label rule; tests with fake cards (worker-authored card ignored) and the action log. After P1.
-P7. Manager card: trial and retire `DEPLOY_WORKER` (item 9). After P2-P4.
-P8. `qa` and `browse` processes. After P7.
+1. P1. Format + loader: `wiki/processes/README.md`, a parser in worker_card.py (name, version, Use when, Single, First, sections; bad file = fail open) and the one interface the later cards use: `process_for(labels)` and `process_rules(name, now_labels)`, so P2 and P3 do not edit the parser. `tools/lint-processes` (format, size, every Helper exists and is tracked), tests. `/wiki/processes/` line in `.github/CODEOWNERS`; `tools/check-protected-paths` flags a card PR that edits the process file named by its own card's label. Protected: manager OK. (built: #1242)
+2. P2. route-start embeds the process (item 4) in the start, wake, fix and CI-fix prompts, records version + hash in the route state, refuses two process labels and worker-set labels (item 3). Tests for each prompt builder, local and ROUTE_PROMPT_ONLY (remote). Protected: manager OK. After P3 (both touch the router side). (built: #1246)
+3. P3. Router `Single` and `First` (item 5): `now_labels` from the board view, the 2 h starvation cap, the start-time re-check; `DEPLOY_WORKER`, when set, still applies. Tests with the fake board, including the two-worker race. Protected: manager OK. After P1. (built: #1243)
+4. P4. `wiki/processes/deploy.md` (protected path: manager OK) + its first helper (`tools/collect-deploy-evidence N`: run list, run log tail, live-check lines for card N, into one file; its step names the Haiku `scan-files` agent for reading a failed run log, item 8). After P1. (built: #1244)
+5. P5. Rubric line (only for cards with a recorded process version, item 10) + Evidence-heading check script + digest line per process (item 6). After P2. (built: #1247)
+6. P6. L2 `process_label` action (item 7): file-name check, author check, one-label rule; tests with fake cards (worker-authored card ignored) and the action log. After P1. (built: #1245)
+7. P7. Manager card: trial and retire `DEPLOY_WORKER` (item 9). After P2-P4.
+8. P8. `qa` and `browse` processes. After P7.
 
 Order: P1 first; then P3, P4, P6 in parallel (different files: router, wiki/processes + tools/collect-deploy-evidence, modules/l1-support); P2 after P3; then P5, P7, P8. The router's file-overlap hold would serialize P2 and P3 anyway; the order says it up front.
 

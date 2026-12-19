@@ -2,9 +2,10 @@
 
 One place for the leaf cert and key that AWS, Azure and GCP sessions use (plan `wiki/plans/cloud-credentials.md` phase 0.5, tool choices in decision 0118). Claude must never be able to read the key.
 
-Status: part 2 of 4 built (cert install). Still to build: the helper user and socket (part 1), the expiry alarm (part 3), the revoke runbook (part 4).
+Status: parts 1 and 2 of 4 built (helper user and socket, cert install). Still to build: signing through the socket, the expiry alarm (part 3), the revoke runbook (part 4).
 
 ## Parts
+- `setup-cloud-cert-helper.sh` (root, via gsu; `--check` for anyone): makes system user `cloud-cert` (nologin), `/etc/cloud-cert` mode 700 owned by it, a root-owned copy of `cloud-cert-helper.py` and the units `cloud-cert-helper.socket` and `.service`. Systemd owns the socket (socket activation, so the daemon never chowns): `/run/cloud-cert/helper.sock`, mode 660, group of the sudo caller. Commands: `ping`, `status` (cert subject and expiry; never the key). `--check` as claude fails if `cat /etc/cloud-cert/leaf.key` works. No env hooks, refuses symlinks.
 - `install-cloud-leaf-cert.sh CERT KEY [DEST_DIR]`: copies the cert and key into DEST_DIR (default `/etc/cloud-cert`, must exist with mode 700) as `leaf.crt` and `leaf.key`, mode 600. Refuses a symlink, a group or world readable key, a file or dest inside a git work tree, a key that does not match the cert, and an expired cert. Prints the subject and expiry, never the key.
 
 ## First-time steps
