@@ -1130,6 +1130,41 @@ def needs_pr(card):
     return None
 
 
+def card_target_pr(card):
+    """#1518: N when the card body says to push to an existing PR
+    ("push to PR N's branch, no new PR"), else None. The body is
+    DATA: only the digits are used. Lookup failure -> None (today's
+    failure path)."""
+    try:
+        txt = run(env("ROUTE_CARDBODY_CMD", os.path.join(HERE, "read-card")), card)
+    except (RuntimeError, subprocess.TimeoutExpired):
+        return None
+    m = re.search(r"(?i)\bpush(?:ed)?\s+(?:\w+\s+)?to\s+PR\s*#?(\d{1,7})\b", txt or "")
+    return m.group(1) if m else None
+
+
+def pushed_to_pr(n, started):
+    """#1518: (state, url) of PR n when it got a commit, or merged,
+    after epoch started; else None."""
+    try:
+        j = json.loads(run(env("ROUTE_PRVIEW_CMD", "gh pr view"), n, "--json",
+                           "url,state,mergedAt,commits"))
+    except (RuntimeError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+    def ts(t):
+        try:
+            return datetime.datetime.fromisoformat((t or "").replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            return 0
+    new = any(ts(c.get("committedDate")) >= started for c in j.get("commits") or [])
+    if j.get("state") == "OPEN" and new:
+        return "OPEN", j.get("url")
+    if j.get("state") == "MERGED" and (new or ts(j.get("mergedAt")) >= started):
+        return "MERGED", j.get("url")
+    return None
+
+
 def save_flag(row):
     """Append one flag row to worker-flags.jsonl; keep the last 200."""
     p = env("ROUTE_FLAGS", os.path.join(STATE, "worker-flags.jsonl"))
@@ -2109,6 +2144,18 @@ class Router:
                                            " card back to Queued, not counted as a failure")
                     self.move_ended(card, worker, "Queued")
                     self.free(card, worker)
+                    continue
+                tp = card_target_pr(card)
+                hit = pushed_to_pr(tp, started) if tp else None
+                if hit:  # #1518: pushed to the PR the card named: not a failure
+                    print(f"#{card} {worker}: pushed to PR {tp} ({hit[0].lower()})")
+                    self.act("note", card, f"{worker} pushed to PR {tp}")
+                    if hit[0] == "OPEN":
+                        if not self.dry:
+                            self.c.execute("UPDATE routes SET state='review', pr=? WHERE card=?",
+                                           (hit[1], card))
+                    else:
+                        self.free(card, worker)
                     continue
                 n = (self.c.execute("SELECT n FROM fails WHERE card=?", (card,)).fetchone() or [0])[0] + 1
                 print(f"#{card} {worker}: ended with no PR (failure {n})")
