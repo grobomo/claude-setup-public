@@ -188,12 +188,13 @@ def ask(x):
         # #1374: REST, not `gh pr view` (GraphQL, 304 reads/h).
         # REST has its own hourly budget.
         n = x["number"]
-        me = owner()
         q = "%s?per_page=100"
         ms = (rest(q % ("repos/%s/issues/%s/comments" % (R, n)), ITEM) +
               rest(q % ("repos/%s/pulls/%s/reviews" % (R, n)), ITEM))
+        ms = [m for m in ms if asks(m.get("body"))]
+        me = owner() if ms else ""  # gh api user only when needed
         hits = [(when(m.get("at")), m.get("body")) for m in ms
-                if me and m.get("login") == me and asks(m.get("body"))]
+                if me and m.get("login") == me]
         if not hits:
             return None
         # #1541: the reference time is the newest commit with < 2
