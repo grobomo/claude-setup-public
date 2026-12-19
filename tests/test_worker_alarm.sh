@@ -98,7 +98,7 @@ wd
 chk "A8 watchdog env -i: claude4 first-seen kept (#937)" \
   'grep -q "\"router:nocards\": {\"first\": $((T0-200))" "$STATE_DIR/worker-alarm.json"'
 NOW=$((T0+400)); wd
-chk "A8b 400 s later: claude4 NO CARDS (10 min) (#937)" 'has "NO CARDS: no worker-ok card in Queued; free: claude4 (10 min)"'
+chk "A8b 400 s later: claude4 NO CARDS (10 min) (#937)" 'has "NO CARDS: no startable card in Queued; free: claude4 (10 min)"'
 chk "A8c remote claude5 not alarmed here (check-office) (#937)" '! has claude5'
 OUT=$(env -i HOME="$T/home" PATH=/usr/bin:/bin ALARM_ENV_FILE="$EF" \
   STATE_DIR="$STATE_DIR" ROUTE_WORKERS=claude9 ROUTE_REMOTE=0 \
@@ -119,7 +119,7 @@ hbq() { printf '{"time": %s, "workers": {"claude2": {"state": "%s"}}, "queued_ok
 reset; hbq limits "5,6"; run; NOW=$((T0+540)); hbq limits "5,6"; run
 chk "I1 limits + queued, 9 min: quiet" '[ -z "$OUT" ]'
 NOW=$((T0+600)); hbq limits "5,6"; run
-chk "I2 limits + queued, 10 min: ALL IDLE" 'has "ALL IDLE: 2 worker-ok cards Queued"'
+chk "I2 limits + queued, 10 min: ALL IDLE" 'has "ALL IDLE: 2 startable cards Queued"'
 reset; hbq limits ""; run; NOW=$((T0+900)); hbq limits ""; run
 chk "I3 limits, nothing queued: quiet" '[ -z "$OUT" ]'
 reset; hbq busy "5"; run; NOW=$((T0+900)); hbq busy "5"; run
@@ -147,7 +147,7 @@ chk "N1 first sight: quiet (5 min)" '[ -z "$OUT" ]'
 NOW=$((T0+240)); hb no-cards; run
 chk "N2 4 min: quiet" '[ -z "$OUT" ]'
 NOW=$((T0+300)); hb no-cards; run
-chk "N3 5 min: NO CARDS" 'has "router NO CARDS: no worker-ok card in Queued; free: claude2 (5 min)"'
+chk "N3 5 min: NO CARDS" 'has "router NO CARDS: no startable card in Queued; free: claude2 (5 min)"'
 chk "N3b logged" 'grep -q "NO CARDS" "$STATE_DIR/worker-alarm.log"'
 NOW=$((T0+600)); hb no-cards; run
 chk "N4 shown 5 min ago: quiet" '[ -z "$OUT" ]'
@@ -362,6 +362,16 @@ touch "$REVIEW_DIR/pr-813-aaaaaaaaaaaa.ok"; reset; hb busy; prh 13 $H1; run
 chk "O9 13 h, .ok: backlog line only" 'has "MERGE BACKLOG: 1 approved PRs wait to merge (oldest 13 h, PR 813)" && ! has "OLD PR"'
 reset; hb busy; prh 5 $H0; run
 chk "O10 .ok is for an older head: OLD PR" 'has "open 5 h (limit 4)" && ! has "MERGE BACKLOG"'
+# #1522: .ok for an older head, same patch-id -> backlog; else OLD PR
+rm -f "$REVIEW_DIR"/*.ok; touch "$REVIEW_DIR/pr-813-$(echo $H0|cut -c1-12).ok"
+printf '#!/bin/sh\nexit 0\n' >"$T/carry-yes"; printf '#!/bin/sh\nexit 1\n' >"$T/carry-no"; chmod +x "$T"/carry-*
+reset; hb busy; prh 5 $H1; ALARM_CARRY_CMD="$T/carry-yes" run
+chk "O14 old-head .ok, same patch: backlog, no OLD PR" 'has "MERGE BACKLOG" && ! has "OLD PR"'
+reset; hb busy; prh 5 $H1; ALARM_CARRY_CMD="$T/carry-no" run
+chk "O15 old-head .ok, other patch: OLD PR" 'has "OLD PR: #1067 PR 813" && ! has "MERGE BACKLOG"'
+reset; hb busy; prh 5 $H1; run
+chk "O16 old-head .ok, no git object: fail closed, OLD PR" 'has "OLD PR: #1067 PR 813"'
+rm -f "$REVIEW_DIR"/*.ok; touch "$REVIEW_DIR/pr-813-aaaaaaaaaaaa.ok"
 reset; hb busy; prh 13 $H1; K1=$(WORKER_ALARM_CMD="python3 $S show" ALARM_NOW=$NOW python3 -I "$T/key.py" "$CO")
 NOW=$((T0+3600)); hb busy; prh 14 $H1
 K2=$(WORKER_ALARM_CMD="python3 $S show" ALARM_NOW=$NOW python3 -I "$T/key.py" "$CO")
@@ -420,7 +430,7 @@ chk "H7 new episode restarts the clock: 5 min quiet" '[ -z "$OUT" ]'
 run ack claude2 30; NOW=$((T0+7700)); hb host-busy; run
 chk "H8 ack snoozes it" '[ -z "$OUT" ]'
 reset; hbq host-busy "5"; run; NOW=$((T0+660)); hbq host-busy "5"; run
-chk "H9 ALL IDLE too: one merged line, no double alarm" '[ "$(wc -l <<<"$OUT")" = 1 ] && has "ALL IDLE: 1 worker-ok" && has "HOST-BUSY claude2 11m load 9.4" && has "burn"'
+chk "H9 ALL IDLE too: one merged line, no double alarm" '[ "$(wc -l <<<"$OUT")" = 1 ] && has "ALL IDLE: 1 startable" && has "HOST-BUSY claude2 11m load 9.4" && has "burn"'
 reset; hb host-busy "" 600; run
 chk "H10 stale heartbeat: only ROUTER DEAD" 'has "ROUTER DEAD" && ! has "HOST-BUSY"'
 
@@ -459,6 +469,17 @@ reset; rm -f "$STATE_DIR"/*.busy; busy 30
 printf '{"time": %s, "queued_ok": [7], "workers": {"claude2": {"state": "idle", "cards": []}}}' "$NOW" >"$STATE_DIR/router-heartbeat.json"; run show
 NOW=$((T0+11000)); printf '{"time": %s, "queued_ok": [7], "workers": {"claude2": {"state": "idle", "cards": []}}}' "$NOW" >"$STATE_DIR/router-heartbeat.json"; run show
 chk "L10 with ALL IDLE: one line" 'has "ALL IDLE" && has "LOW-BUSY claude2 30%" && [ "$(grep -c "LOW-BUSY\|ALL IDLE" <<<"$OUT")" = 1 ]'
+# #1521: a shared fleet-wide top cause -> one fleet line
+export ROUTE_WORKERS="claude2 claude4 claude5"
+lbn() { printf '{"time": %s, "queued_ok": [7], "workers": {"claude2": {"state": "busy", "cards": []}, "claude4": {"state": "busy", "cards": []}, "claude5": {"state": "busy", "cards": []}}}' "$NOW" >"$STATE_DIR/router-heartbeat.json"; }
+lbfleet() { printf '[{"worker":"claude2","busy":40,"causes":[["p0-standby/B,C",100],["idle",5]]},{"worker":"claude4","busy":30,"causes":[["p0-standby/B,C",110]]},{"worker":"claude5","busy":20,"causes":{"%s":120,"idle":3}}]' "$1" >"$T/busy.json"; }
+reset; rm -f "$STATE_DIR"/*.busy; lbfleet "p0-standby/D"; lbn; run show; NOW=$((T0+11000)); lbn; run show
+chk "L11 3 workers p0-standby: 1 fleet line" 'has "LOW-BUSY fleet: claude2,claude4,claude5 p0-standby 330m" && [ "$(grep -c LOW-BUSY <<<"$OUT")" = 1 ]'
+reset; rm -f "$STATE_DIR"/*.busy; printf '[{"worker":"claude2","busy":40,"causes":[["p0-standby/B",100]]},{"worker":"claude4","busy":30,"causes":[["host-busy",110]]}]' >"$T/busy.json"; lbn; run show; NOW=$((T0+11000)); lbn; run show
+chk "L12 1 p0-standby + 1 host-busy: 2 lines" 'has "LOW-BUSY claude2 40%" && has "LOW-BUSY claude4 30%" && ! has "fleet" && [ "$(grep -c LOW-BUSY <<<"$OUT")" = 2 ]'
+reset; rm -f "$STATE_DIR"/*.busy; lbfleet "host-busy"; lbn; run show; NOW=$((T0+11000)); lbn; run show
+chk "L13 2 fleet + 1 host-busy: fleet line + own line" 'has "LOW-BUSY fleet: claude2,claude4 p0-standby 210m" && has "LOW-BUSY claude5 20%" && [ "$(grep -c LOW-BUSY <<<"$OUT")" = 2 ]'
+export ROUTE_WORKERS=claude2
 : >"$T/busy.json"; rm -f "$STATE_DIR"/*.busy
 
 # --- flow alarms (#1489): LOW-SUPPLY, SLOW-DISPATCH, MERGE BACKLOG p95 ---
@@ -518,6 +539,10 @@ chk "M2 merged after 40 min, one waits 10 min: quiet" '! has "MERGE BACKLOG"'
 fl; NOW=$((T0+9000)); fhb
 okfile 15 eeeeeeeeeeee $((NOW-7200)); echo '[{"number":15,"mergedAt":"1970-01-12T15:26:40Z","headRefOid":"eeeeeeeeeeee1"}]' >"$T/merged.json"; run
 chk "M3 merged PR waited 70 min (inside 3 h): fires" 'has "MERGE BACKLOG: approved -> merged p95"'
+fl; NOW=$((T0+9000)); fhb
+okfile 16 ffffffffffff $((NOW-5400)); okfile 16 gggggggggggg $((NOW-60))
+echo '[{"number":16,"createdAt":"1970-01-12T13:46:40Z","headRefName":"claude2/16-x","headRefOid":"gggggggggggg1"}]' >"$T/prs.json"; run
+chk "M4 re-approved a minute ago, first approve 90 min ago: counts 90 (#1494)" 'has "MERGE BACKLOG: approved -> merged p95 90 min over 1 PRs"'
 
 run bogus
 chk "X1 unknown mode: usage, rc 2" '[ $RC = 2 ] && has "Usage"'
