@@ -25,7 +25,8 @@ monitoring/review-rcas/review-rcas monitoring/health-checks/run-health-checks
 monitoring/heartbeat/send-heartbeat
 monitoring/disk-monitor/check-disk-usage
 monitoring/token-inventory/check-token-inventory
-comms-app/snap-live-app comms-app/watch-verify system/dry-run-reminder"
+comms-app/snap-live-app comms-app/watch-verify system/dry-run-reminder
+security/cloud-cert/check-cloud-cert-expiry"
 OK="backup/config-snapshot/save-personal-configs
 social-secretary/social-secretary-today
 system/maintenance/clean-own-tmp
