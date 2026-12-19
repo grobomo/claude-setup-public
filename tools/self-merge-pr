@@ -60,6 +60,7 @@ import re
 import stat
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 CHECKER = os.path.join(HERE, "check-protected-paths")
@@ -96,6 +97,23 @@ def run(cmd, **kw):
         return subprocess.run(cmd, capture_output=True, text=True, **kw)
     except OSError as e:
         raise Stop(2, f"cannot run {os.path.basename(cmd[0])}: {e.strerror}")
+
+
+def log_tier_p_merge(n, repo, head):
+    """#1560: remember a tier P merge so the alarm agent can revert it
+    if an alarm follows within 1 h. Best effort: never fails the merge."""
+    try:
+        sha = json.loads(gh("api", f"repos/{repo}/pulls/{n}")).get("merge_commit_sha") or head
+    except (Stop, ValueError):
+        sha = head
+    d = os.environ.get("STATE_DIR") or os.path.expanduser("~/.local/state/claude-setup")
+    try:
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "tier-p-merges.jsonl"), "a") as f:
+            f.write(json.dumps({"t": int(time.time()), "pr": int(n),
+                                "sha": sha}) + "\n")
+    except OSError:
+        pass
 
 
 def gh(*a):
@@ -327,6 +345,8 @@ def main(a):
             return 0
         gh("pr", "merge", n, "-R", repo, "--squash",
            "--match-head-commit", head)
+        if tier_p:
+            log_tier_p_merge(n, repo, head)
     except Stop as e:
         print(f"not merged: {e}")
         return e.code
