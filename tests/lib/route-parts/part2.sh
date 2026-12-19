@@ -163,7 +163,8 @@ chk "V9 dry run: would, no call" '[[ $OUT == *"would auto-review PR 12"* ]] && [
 r
 chk "V10 post: only the post, no other act" '[[ $LOG == "reap claude2 5 45"$'"'"'\n'"'"'"review 12"$'"'"'\n'"'"'"act reviewpost 12 $T/rev/pr-12-h1.md" ]] && [ "$(rows)" = "5:claude2:review" ]'
 review ""; : >"$T/review.kill"; r; rm -f "$T/review.kill"
-chk "V12 router killed mid-review: rc 2 row" '[ "$(rv)" = "u12:h1:2:" ]'
+# #1487: the review is detached now; a killed review (137) is saved, no verdict
+chk "V12 review killed mid-run: rc 137 row, no verdict" '[ "$(rv)" = "u12:h1:137:" ]'
 : >"$T/log"; r
 chk "V12 next tick: no new review" '[[ $LOG != *review* ]]'
 
