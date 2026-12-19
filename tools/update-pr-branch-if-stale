@@ -1,0 +1,42 @@
+#!/bin/bash
+# update-pr-branch-if-stale PR_NUMBER (#1486): before the router spends
+# a fix run on a red PR, merge main into the PR branch if that may be
+# all the PR needs. PR 1125 (#1385) used both fix runs on a main bug
+# that main had already fixed; one `gh pr update-branch` cleared it.
+# Runs `gh pr update-branch N` only when BOTH:
+#   - the PR head is behind its base (compare API: behind_by > 0)
+#   - the base's CI is green on its head: at least one check run, all
+#     completed, each conclusion success, skipped or neutral
+# Exit 0 + "updated: ..." when it updated the branch;
+# exit 1 + "no update: REASON" otherwise (not behind, base red or
+# pending, gh error). Repo: PUBLIC_REPO in board.env.
+set -u
+[[ $# -eq 1 && $1 =~ ^[0-9]+$ ]] || {
+  echo "usage: update-pr-branch-if-stale PR_NUMBER" >&2; exit 2; }
+N=$1
+C=${BOARD_CONFIG:-$HOME/.config/claude-setup/board.env}
+R=$(sed -n 's/^PUBLIC_REPO=//p' "$C" 2>/dev/null | tail -1)
+[ -n "$R" ] || { echo "no update: no PUBLIC_REPO in $C"; exit 1; }
+export GH_CALLER=update-pr-branch-if-stale
+no() { echo "no update: $*"; exit 1; }
+pr=$(timeout 30 gh pr view "$N" -R "$R" \
+  --json headRefOid,baseRefName \
+  --jq '.baseRefName + " " + .headRefOid') || no "gh pr view failed"
+read -r base head <<<"$pr"
+[[ $base =~ ^[A-Za-z0-9._/-]+$ && $head =~ ^[0-9a-f]{7,40}$ ]] ||
+  no "bad PR fields"
+behind=$(timeout 30 gh api "repos/$R/compare/$base...$head" \
+  --jq .behind_by) || no "compare failed"
+[[ $behind =~ ^[0-9]+$ ]] || no "bad compare reply"
+[ "$behind" -gt 0 ] || no "not behind $base"
+# per_page 100: one page is enough for this repo's checks
+bad=$(timeout 30 gh api "repos/$R/commits/$base/check-runs?per_page=100" \
+  --jq '([.check_runs[] | select(.status != "completed" or
+  (.conclusion | IN("success","skipped","neutral") | not))] | length),
+  (.check_runs | length)') || no "check-runs failed"
+read -r -d '' nbad total <<<"$bad"
+[[ ${total:-0} =~ ^[0-9]+$ && $total -gt 0 ]] || no "$base has no checks"
+[ "$nbad" = 0 ] || no "$base CI not green ($nbad of $total)"
+timeout 60 gh pr update-branch "$N" -R "$R" >/dev/null 2>&1 ||
+  no "gh pr update-branch failed"
+echo "updated: PR $N was $behind behind green $base"
