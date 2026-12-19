@@ -55,6 +55,7 @@
 /tools/approve-pr                                     @REPO-OWNER
 /tools/carry-pr-ok                                    @REPO-OWNER
 /tools/merge_lock.py                                  @REPO-OWNER
+/tools/refresh_slot.py                                @REPO-OWNER
 /tools/build-merge-batch                              @REPO-OWNER
 /tools/deploy-main                                    @REPO-OWNER
 /tools/route-merge-green-prs                          @REPO-OWNER

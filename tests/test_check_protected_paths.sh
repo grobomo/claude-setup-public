@@ -29,7 +29,7 @@ for f in modules/claude/gsu-run/claude-sudo-window.sh \
   tests/test_check_protected_paths.sh \
   wiki/plans/workers-do-all-work.md \
   tools/hand-merge-pr tools/approve-pr tools/carry-pr-ok \
-  tools/merge_lock.py tools/build-merge-batch tools/deploy-main \
+  tools/merge_lock.py tools/refresh_slot.py tools/build-merge-batch tools/deploy-main \
   tests/test_hand_merge_pr.sh tests/test_hand_merge_carry.sh \
   tests/test_approve_pr.sh tests/test_carry_pr_ok.sh \
   tests/test_build_merge_batch.sh tests/test_deploy_main.sh \
