@@ -1,4 +1,4 @@
-# 0127: a worker in p0-standby also runs its send-back fixes
+# 0130: a worker in p0-standby also runs its send-back fixes
 Topics: workers
 
 Status: accepted, 2026-12-19 (card #1524, manager decision for #1420). It extends [0126](0126-p0-standby-rebases.md); it does not edit it.
