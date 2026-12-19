@@ -79,8 +79,13 @@ chk "subject without card: ignored" '[ $(grep -c "^live check:" <<<"$OUT") = 4 ]
 chk "a failure: exit 0 (reports went out)" '[ $RC = 0 ]'
 printf '#!/bin/bash\nsleep 5\n' >tests/t_slow.sh
 printf 'Live check: bash tests/t_slow.sh\n' >"$T/b/101"
-: >"$T/log"; CHECK_TIMEOUT=1 "$S" "$OLD" "$NEW" >/dev/null 2>&1
-chk "timeout: counted as failure" 'grep -q "^SAY o/board#11 :: Live check FAILED" $T/log && grep -q "no result after 1 s" $T/log'
+: >"$T/log"; CHECK_TEST_TIMEOUT=1 "$S" "$OLD" "$NEW" >/dev/null 2>&1
+chk "timeout: counted as failure, names limit" 'grep -q "^SAY o/board#11 :: Live check FAILED" $T/log && grep -q "timeout (limit 1 s), not a test failure" $T/log'
+# #1566: a test file outlives the short limit; curl-type keeps it
+: >"$T/log"; CHECK_TIMEOUT=1 CHECK_TEST_TIMEOUT=30 "$S" "$OLD" "$NEW" >/dev/null 2>&1
+chk "slow test file passes under the test-file limit" 'grep -q "^SAY o/board#11 :: Live check passed" $T/log'
+L() { python3 -c "import importlib.machinery as m,sys;l=m.SourceFileLoader(\"r\",sys.argv[1]).load_module();print(l.limit_for(sys.argv[2:]))" "$S" "$@"; }
+chk "short limit for grep, long for bash/python3" '[ "$(CHECK_TIMEOUT=7 CHECK_TEST_TIMEOUT=9 L grep x f)" = 7 ] && [ "$(CHECK_TIMEOUT=7 CHECK_TEST_TIMEOUT=9 L bash tests/a.sh)" = 9 ]'
 : >"$T/log"; OUT=$(REPO=bad BOARD_CONFIG=/nonexistent "$S" "$OLD" "$NEW" 2>&1); RC=$?
 chk "no board repo: no bare #N said, exit 1" '! grep -q "^SAY" $T/log && [ $RC = 1 ] && echo "$OUT" | grep -q "not reported"'
 # Real gh path (#1139 review): fake gh logs argv; no CARD_CMD,
