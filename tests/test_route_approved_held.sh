@@ -1,5 +1,6 @@
 #!/bin/bash
 # Offline tests for #1559: a PR whose head has a manager OK
+# shellcheck disable=SC2120
 # (REVIEW_DIR/pr-N-HEAD12.ok) is listed as approved_held in the
 # heartbeat, not in "review" (which wakes the manager).
 # S=path overrides the router, RP=path route-prs (mutation checks).
