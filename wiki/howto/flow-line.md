@@ -3,7 +3,8 @@
 
 Plan: pipeline-rebuild-1420 (step B2). One script, `tools/flow-line`, is the only writer of `~/.local/state/claude-setup/flow.jsonl`: one row per call, kept 7 days.
 
-- `tools/flow-line row`: collect and append one row, then check the alarms. Run it once a minute from a timer (the timer is step B7, not part of this change).
+- `tools/flow-line row`: collect and append one row, then check the alarms. Run by hand or from a test.
+- `tools/flow-line tick` (#1598, step B7): what `claude-flow.timer` runs every 5 min. Workers part (busy, router ticks) every run; the PR part (`gh`: merges, p95, open PRs) only when the last row's is 15 min old, otherwise copied from it. Same row shape, one writer (the unit runs under `flock -n`).
 - `tools/flow-line facts`: the one session-facts line from the last row, with the active alarms and the action each one started.
 - `tools/flow-line alarms`: active alarms; exit 1 if any.
 
@@ -12,3 +13,7 @@ Targets and alarms (one alarm per row of the plan table): busy share >= 80%, min
 Hysteresis: an alarm fires after 2 bad rows in a row and clears after 3 good ones; one bad row alone does nothing. Events go to `flow-alarms.jsonl`. When an alarm fires, `$FLOW_ACTIONS_DIR/ACTION` is run if it exists (names: card-writer-tick, card-writer-p0, merger-run-now, shrink-batch, error-tick-report, manager-action-card); until the stage owners install them the event says "not installed".
 
 No source yet (row value null, never bad or good): CI min per merge, batches landed/built, manager actions in path. Each needs a log from its stage (A2 merger, B6 hooks).
+
+## Waking the manager (#1598)
+
+`wake-idle-claude.sh` (the claude-wake timer) calls `tools/flow-line alarms` when nothing else waits (no user item, no PR review wait). If an alarm is active it types one line into the idle manager session: `flow target broken: busy (busy share, target >= 80%), ...; run tools/flow-line facts and fix the cause`. A clean run types nothing. The same set of metrics is not typed again for `FLOW_WAKE_REPEAT_MIN` (60) minutes; a different set wakes at once. Because alarms have hysteresis, one bad row never wakes it. `FLOW_CMD` overrides the tool (tests).
