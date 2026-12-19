@@ -50,7 +50,7 @@ The user does the account-side steps (create the CA trust, the role, the budget)
 
 ## Phases
 
-0. Done 2026-12-17 (see Phase 0 facts above). Manager: refresh community opinion (reddit skill); vet aws_signing_helper and the cloud CLIs (rule 6; distro or vendor packages, pinned, gcloud new enough for X.509); check the role and token facts above.
+0. Done 2026-12-17 (built: #1261; see Phase 0 facts above). Manager: refresh community opinion (reddit skill); vet aws_signing_helper and the cloud CLIs (rule 6; distro or vendor packages, pinned, gcloud new enough for X.509); check the role and token facts above.
 0.5. Worker card: shared cert lifecycle: the helper user and socket, cert install with a mode and git check, expiry alarm, revoke runbook. Built once for all three clouds.
 1. AWS read-only (#1158): script + howto, approval card with the console steps. Test: `aws sts get-caller-identity` and one read; a write and a secret read are denied; the call shows in CloudTrail; an expired, revoked or wrong-CA cert is refused; the key is never printed. The revoke runbook is tried on a throwaway role first.
 2. Azure read-only (#1160): same test with `az account show`, a denied write, Activity Log.
