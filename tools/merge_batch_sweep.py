@@ -115,7 +115,10 @@ def _merge_group(ctx, st, group):
             continue
         rc, out = ctx.call(ctx.hand_cmd, n, "--batch", st["token"])
         if rc:
-            ctx.log(f"batch: merge of PR {n} refused (rc {rc}); serial path")
+            why = getattr(ctx, "last_err", "") or (
+                out.strip().splitlines() or [""])[-1].strip()[:200]
+            ctx.log(f"batch: merge of PR {n} refused (rc {rc}); serial path"
+                    + (f": {why}" if why else ""))  # #1585: say why
             return False
         ctx.log(f"batch: PR {n} merged in train order")
         ctx.merged(n)

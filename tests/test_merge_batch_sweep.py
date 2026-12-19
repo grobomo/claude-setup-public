@@ -213,4 +213,15 @@ merge_batch_sweep._build(tc, {"queue": [[1]], "depth": [0]})
 r.append(check("build failure logs its stderr",
                any("not a git repository" in m for m in logs)))
 
+# #1585: a refused hand-merge logs why, via the real TrainCtx.
+tc = rmg.TrainCtx(sw)
+tc.hand_cmd = "sh -c 'echo not merged: CI still running >&2; exit 1' x"
+tc.open_prs = {"5": {}}
+logs = []
+tc.log = logs.append
+ok = merge_batch_sweep._merge_group(tc, {"token": "t.json"}, [5])
+r.append(check("refused merge logs rc and reason",
+               ok is False and any("refused (rc 1)" in m and
+               "CI still running" in m for m in logs)))
+
 sys.exit(0 if all(r) else 1)
