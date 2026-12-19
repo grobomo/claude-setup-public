@@ -695,6 +695,21 @@ t "R7b now returns in under 2 s with a 5 s board (#1555)" \
   '[ $RC = 0 ] && [ $el -lt 2000 ] && [ ! -e $T/act.log ]'
 waitlog sync-now
 t "R7c the slow sync-now still ran after return (#1555)" '[ "$LOG" = "board sync-now" ]'
+# #1555: two quick now calls: sync-now runs never overlap
+cat >"$T/bin/board4s" <<EOF
+#!/bin/bash
+echo "start \$(date +%s%N)" >>"$T/ov.log"; sleep 1
+echo "end \$(date +%s%N)" >>"$T/ov.log"
+EOF
+chmod +x "$T/bin/board4s"; rm -f "$T/ov.log"
+for _ in 1 2; do BOARD=$T/bin/board4s SECRETARY=$T/bin/secretary STATE_DIR=$T/state WORKER_STATUS_DIR=$T/w "$RA" now 5 claude2 >/dev/null 2>&1; done
+for _ in $(seq 100); do [ "$(grep -c '^end' $T/ov.log 2>/dev/null)" = 2 ] && break; sleep 0.1; done
+t "R7d two now calls: sync-now runs do not overlap (#1555)" \
+  '[ "$(cut -d" " -f1 $T/ov.log | tr "\n" " ")" = "start end start end " ]'
+# log cap: over 1 MB keeps 500 lines
+seq 300000 >"$T/state/route-act-sync.log"
+act now 5 claude2; waitlog sync-now
+t "R7e sync log capped (#1555)" '[ $(wc -l <$T/state/route-act-sync.log) -lt 1000 ]'
 act now 5 'Claude2;x'
 t "R9 bad worker name refused" '[ $RC = 2 ] && [ -z "$LOG" ]'
 act release 51 claude2
