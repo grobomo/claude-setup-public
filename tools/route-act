@@ -8,7 +8,8 @@
 #   ask N TEXT        question (ask marker) + Waiting on user
 #   move N COLUMN     board move (Queued or Waiting on user),
 #                     then clear its Agent (no worker has it, #357)
-#   now N WORKER      status line + Agent field + board sync-now
+#   now N WORKER      status line, then board sync-now
+#                     detached (sets Agent; #1555)
 #   agent N WORKER    set the Agent field (the tick repairs it, #357)
 #   status N WORKER   refresh WORKER's status line for card N
 #   release N WORKER  remove WORKER's status line if it is N's
@@ -34,7 +35,7 @@ BOARD=${BOARD:-$H/board}
 SEC=${SECRETARY:-$H/secretary}
 C=${BOARD_CONFIG:-$HOME/.config/claude-setup/board.env}
 S=${STATE_DIR:-$HOME/.local/state/claude-setup}/status
-usage() { sed -n 2,21p "$0" >&2; exit 2; }
+usage() { sed -n 2,22p "$0" >&2; exit 2; }
 [ $# -ge 2 ] && [[ $2 =~ ^[0-9]+$ ]] || usage
 act=$1 n=$2
 # #1134: manager duty ledger (counts only a hand run by the manager);
@@ -141,11 +142,18 @@ case $act in
   now)
     [ $# -eq 3 ] || usage; worker "$3"
     status "$n" "$3" start
-    # #357: a failed Agent must not keep the card out of Now;
-    # the router's next tick sets it (action agent).
-    set_agent "$n" "$3" ||
-      echo "route-act: #$n Agent not set; next tick retries" >&2
-    "$BOARD" sync-now ;;
+    # #1555: the router waits on this call, and board agent +
+    # sync-now took ~64 s. The task line (Now's one way in, #219)
+    # is already written; sync-now runs detached and its focus
+    # sets the Agent field from that line. If that fails the
+    # router's next tick sets it (action agent, #357, #665).
+    L=$(dirname "$S")/route-act-sync.log
+    if command -v setsid >/dev/null 2>&1; then
+      setsid "$BOARD" sync-now >>"$L" 2>&1 </dev/null &
+    else
+      "$BOARD" sync-now >>"$L" 2>&1 </dev/null &
+    fi
+    echo "route-act: #$n sync-now started in background" ;;
   agent)
     [ $# -eq 3 ] || usage; worker "$3"
     set_agent "$n" "$3" ;;
