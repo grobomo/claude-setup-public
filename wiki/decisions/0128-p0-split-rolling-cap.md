@@ -1,4 +1,5 @@
 # 0128: the P0 split cap is a rolling window, not a lifetime count
+Topics: workers
 
 Status: accepted, 2026-12-19 (card #1525, manager decision for P0 #1420, from #1517). It extends the #556 split design; it edits no accepted record.
 
