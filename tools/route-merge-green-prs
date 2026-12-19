@@ -40,6 +40,9 @@ Run by wake-idle-claude.sh after the router when MERGE_SWEEP_ENABLED=1
   merges on green when the new main commits share no file with it
   (compare both ways); overlap or unreadable: refresh again. Stops
   the slot livelock when main moves during every holder CI run.
+  #1587: the compare is local git (fetch into STATE_DIR/files-cache.git,
+  FILES_GIT_REMOTE overrides origin, "off" = REST only); REST is the
+  fallback when the fetch fails.
 - else tools/self-merge-pr --owner claudeN --saved-review N: the same
   4 gates as a worker's self-merge. Gate 4 reads the review the
   router already wrote for the head commit (no model call here).
@@ -216,9 +219,48 @@ CAP_JQ = ('if (.files | length) >= 300 or .total_commits >= 250'
           ' then "CAPPED" else .files[].filename end')
 
 
+def git_remote():
+    """#1587: where the local-git compare fetches from: FILES_GIT_REMOTE
+    ("off" = never use git), else origin of the current directory."""
+    r = env("FILES_GIT_REMOTE", "")
+    if r:
+        return None if r == "off" else r
+    rc, out = call("git", "remote", "get-url", "origin")
+    return out.strip() if rc == 0 and out.strip() else None
+
+
+def git_changed_files(base, head):
+    """#1587: set of files in base...head from a local cache
+    repo, fetching main and head over the git protocol (no REST quota).
+    None if the fetch or the diff fails: the caller uses REST."""
+    remote = git_remote()
+    if not remote:
+        return None
+    cache = os.path.join(state_dir(), "files-cache.git")
+    g = ["git", "--git-dir", cache]
+    if not os.path.isdir(cache):
+        os.makedirs(os.path.dirname(cache), exist_ok=True)
+        if call("git", "init", "--bare", "-q", cache)[0] != 0:
+            return None
+    want = [b for b in (base, head) if not re.fullmatch(r"[0-9a-f]{40}", b)]
+    shas = [b for b in (base, head) if re.fullmatch(r"[0-9a-f]{40}", b)]
+    specs = [f"+refs/heads/{b}:refs/cache/{b}" for b in want] + shas
+    rc, _ = call(*g, "fetch", "-q", "--no-tags", remote, *specs, timeout=120)
+    if rc != 0:
+        return None
+    rb = base if base in shas else f"refs/cache/{base}"
+    rh = head if head in shas else f"refs/cache/{head}"
+    rc, out = call(*g, "diff", "--name-only", f"{rb}...{rh}")
+    return set(out.split("\n")) - {""} if rc == 0 else None
+
+
 def changed_files(gh, repo, base, head):
     """#1523: set of files in compare base...head (the commits head has
-    that base lacks), None if it cannot be read."""
+    that base lacks), None if it cannot be read. #1587: local git first,
+    REST compare only if the fetch fails."""
+    local = git_changed_files(base, head)
+    if local is not None:
+        return local
     rc, out = call(gh, "api", "--method", "GET",
                    f"repos/{repo or '{owner}/{repo}'}/compare/{base}...{head}",
                    "--jq", CAP_JQ)
