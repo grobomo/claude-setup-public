@@ -13,17 +13,15 @@ State: `~/.local/state/claude-setup/review-rcas/` (one folder per day, `costs.lo
 
 ## Files
 - `review-rcas.py`, `review-rcas.service`, `review-rcas.timer` (Sun 09:00 America/Chicago)
+- `install-review-rcas.sh`, `tests/test_install_review_rcas.sh`
 - `tests/test_review_rcas.sh`: fixture RCAs, fake claude and board.
 
 ## Turn it on (the PR does not)
 ```
-M=modules/monitoring/review-rcas
-U=~/.config/systemd/user
-cp $M/review-rcas.* $U/
-systemctl --user daemon-reload
-T=review-rcas.timer
-systemctl --user enable --now $T
+cd modules/monitoring/review-rcas
+sh install-review-rcas.sh [ISSUE]
 ```
-Optional summary target: write `REVIEW_ISSUE=OWNER/NAME#N` to `~/.config/claude-setup/review-rcas.env`.
-Dry run: `python3 -I $M/review-rcas.py --out /tmp/rr` (makes cards for real).
+Copies the unit files, enables `review-rcas.timer` (#1346: this was a manual copy step before and was never done). The optional argument ISSUE is OWNER/NAME#N, the summary issue.
+Same as the argument: write `REVIEW_ISSUE=OWNER/NAME#N` to `~/.config/claude-setup/review-rcas.env`.
+Dry run: `python3 -I modules/monitoring/review-rcas/review-rcas.py --out /tmp/rr` (makes cards for real).
 Undo: `systemctl --user disable --now review-rcas.timer`.

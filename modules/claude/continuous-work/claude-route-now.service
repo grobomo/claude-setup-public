@@ -1,0 +1,16 @@
+# Router-only pass when a local worker run ended (#1464): the next
+# card starts within ~1 min, not at the next claude-wake run.
+# Cheap /proc + routes.db check first; the router's own flock on
+# routes.db.lock keeps it from overlapping a wake run.
+# Installed by install-continuous-work.sh into ~/.config/systemd/user/.
+[Unit]
+Description=Route the next card soon after a worker run ends
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# Same switches as the wake run (ROUTE_ENABLED=1 turns it on).
+EnvironmentFile=-%h/.config/claude-setup/claude-wake.env
+# 960 s: the router's own cap in wake-idle-claude.sh
+TimeoutStartSec=980
+ExecStart=/usr/bin/python3 %h/claude-setup/tools/route-if-run-ended

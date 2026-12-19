@@ -23,5 +23,8 @@ B --check "$T" >/dev/null && ok "Topics: line, no map line passes" || no "Topics
 B "$T" >/dev/null; grep -q 'new' "$T/wiki/topics/testing.md" && ok "own topic builds page" || no "own topic builds page"
 echo 'lessons/6-new: security' >> "$T/wiki/topics.map"
 B "$T" >/dev/null; [ ! -e "$T/wiki/topics/security.md" ] || grep -q 'new' "$T/wiki/topics/security.md" && no "file line wins over map" || ok "file line wins over map"
+out=$(B --check "$T"); echo "$out" | grep -q 'topics.map line .*lessons/6-new has a Topics: line' && ok "map line duplicating Topics: fails" || no "map line duplicating Topics: fails"
+sed -i '$d' "$T/wiki/topics.map"
+B --check "$T" >/dev/null && ok "old-only map lines pass" || no "old-only map lines pass"
 B --check "$D" >/dev/null && ok "real tree passes" || no "real tree passes"
 exit $fail

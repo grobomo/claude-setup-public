@@ -22,7 +22,7 @@ cp "$D/modules/claude/continuous-work/guard-protected-merge.py" \
 cp "$D/tools/hand-merge-pr" "$D/tools/route-merge-green-prs" \
    "$D/tools/check-protected-paths" "$D/tools/gh_limit.py" \
    "$D/tools/approve-pr" "$D/tools/steps-to-pending" "$D/tools/duty-ledger" \
-   "$D/tools/merge_lock.py" "$T/tools/"
+   "$D/tools/merge_lock.py" "$D/tools/merge_batch_tokens.py" "$D/tools/merge_batch_sweep.py" "$D/tools/merge_batch_bisect.py" "$D/tools/atomic_write.py" "$D/tools/atomic_write.py" "$T/tools/"
 cp "$D/.github/CODEOWNERS" "$T/.github/"
 cat >"$T/bin/gh" <<GH
 #!/bin/bash
@@ -63,6 +63,9 @@ if [ "\$1 \$2" = "pr merge" ]; then
   exit 0
 fi
 case "\$4" in
+  *compare/main...*) [ "\$6" = .behind_by ] || { cat "$T/mine" 2>/dev/null || exit 1; exit 0; } ;;&
+  *compare/*...main) [ "\$6" = .behind_by ] || { cat "$T/theirs" 2>/dev/null || exit 1; exit 0; } ;;&
+  */commits/*) cat "$T/parents" 2>/dev/null || echo 2 ;;
   *compare*) [ -e "$T/behind.rc" ] && exit 1; cat "$T/behind" 2>/dev/null || echo 0 ;;
   repos/o/r/pulls/4/files) echo '[[{"filename":"wiki/x.md"}]]' ;;
   */files) echo "[[{\"filename\":\"\$P\"}]]" ;;
@@ -158,6 +161,30 @@ lacks "#1281 unreadable: no merge" gh.log "pr merge"
 rm "$T/behind.rc"
 t "#1281 main unchanged: merged" 0 4
 t "usage" 4 x
+# #1528: refresh cap, then merge when no file is shared
+RF=$T/xdg/claude-setup/hand-merge-refresh.json
+echo 2 >"$T/behind"; printf 'a.md\n' >"$T/mine"; printf 'b.md\n' >"$T/theirs"
+rm -f "$RF"
+t "#1528 try 1: updates" 1 4
+has "#1528 count 1 saved" xdg/claude-setup/hand-merge-refresh.json '"4": 1'
+t "#1528 try 2: updates" 1 4
+has "#1528 count 2 saved" xdg/claude-setup/hand-merge-refresh.json '"4": 2'
+t "#1528 cap + disjoint: merges" 0 4
+has "#1528 merged with match-head" gh.log "pr merge 4 --squash --delete-branch --match-head-commit 1111"
+lacks "#1528 no update at cap" gh.log "pr update-branch"
+lacks "#1528 merge resets the count" xdg/claude-setup/hand-merge-refresh.json '"4"'
+echo '{"4": 2}' >"$RF"; printf 'a.md\nc.md\n' >"$T/theirs"; printf 'c.md\n' >"$T/mine"
+t "#1528 cap + overlap: updates" 1 4
+lacks "#1528 overlap: no merge" gh.log "pr merge"
+has "#1528 overlap: count 3" xdg/claude-setup/hand-merge-refresh.json '"4": 3'
+echo '{"4": 2}' >"$RF"; rm "$T/mine"
+t "#1528 cap + compare unreadable: updates" 1 4
+lacks "#1528 unreadable: no merge" gh.log "pr merge"
+echo '{"4": 2}' >"$RF"; printf 'a.md\n' >"$T/mine"; printf 'b.md\n' >"$T/theirs"; echo 1 >"$T/parents"
+t "#1528 new non-merge head: count resets, updates" 1 4
+lacks "#1528 reset: no merge" gh.log "pr merge"
+has "#1528 reset: count back to 1" xdg/claude-setup/hand-merge-refresh.json '"4": 1'
+rm -f "$T/parents" "$T/mine" "$T/theirs" "$RF" "$T/behind"
 # #1345: auto-review of the head (the fake gh head is 111111111111)
 printf '[auto-review] changes\nFixes:\nrename the thing\n' >"$T/reviews/pr-21-111111111111-1.md"
 printf '[auto-review] approve\n' >"$T/reviews/pr-22-111111111111-1.md"
