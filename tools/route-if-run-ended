@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""route-if-run-ended: start a router pass as soon as a local worker
+run has ended (#1464, from #1405).
+
+  route-if-run-ended
+
+Run every minute by claude-route-now.timer. Cheap check, no network:
+a routes.db row in state "running" whose local worker process is gone
+(pid missing, or a reused pid with another start time; the router's
+own alive() test). Only then it runs the router once (ROUTE_CMD,
+default tools/route-cards-to-workers), which sets the row to review
+or frees it and gives the worker its next card. So a hand-off waits
+at most about 1 min instead of one claude-wake cycle (7-10 min).
+
+- Off unless ROUTE_ENABLED=1 (the same claude-wake.env switch).
+- Never overlaps a wake run: the router takes routes.db.lock (flock,
+  non-blocking); a second pass at the same time exits quietly.
+- Remote workers (roster, ROUTE_REMOTE=1) are skipped: their pid is
+  the remote's, and only the router's ssh poll can see their end.
+- The same ended runs trigger one pass per ROUTE_NOW_QUIET seconds
+  (600): a router that cannot clear the row is not run every minute.
+  Stamp: STATE/route-now.json.
+Exit: the router's rc after a pass, else 0. Prints one line.
+"""
+import importlib.machinery
+import importlib.util
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+RTR = os.path.join(HERE, "route-cards-to-workers")
+
+
+def load_router():
+    """The router module (alive, roster, db_path): one test of 'ended'."""
+    ld = importlib.machinery.SourceFileLoader("route_cards_to_workers", RTR)
+    spec = importlib.util.spec_from_loader(ld.name, ld)
+    m = importlib.util.module_from_spec(spec)
+    ld.exec_module(m)
+    return m
+
+
+def ended_runs(r):
+    """Sorted ["CARD:PID"] of local running routes whose process is gone."""
+    p = r.db_path()
+    if not os.path.exists(p):
+        return []
+    ro = r.roster()
+    # ro[1] maps every roster worker -> host, local ones too (#1186)
+    remote = {w for w, h in ro[1].items()
+              if h != "local"} if ro else set()
+    c = sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=5)
+    try:
+        rows = c.execute("SELECT card, worker, pid, st FROM routes"
+                         " WHERE state='running'").fetchall()
+    except sqlite3.Error:
+        return []  # no table yet: the router never ran
+    finally:
+        c.close()
+    return sorted(f"{card}:{pid}" for card, w, pid, st in rows
+                  if w not in remote and pid and not r.alive(pid, st or 0))
+
+
+def main():
+    if os.environ.get("ROUTE_ENABLED") != "1":
+        print("route-now: ROUTE_ENABLED is not 1; nothing to do")
+        return 0
+    r = load_router()
+    ended = ended_runs(r)
+    if not ended:
+        print("route-now: no ended run")
+        return 0
+    stamp = os.path.join(r.STATE, "route-now.json")
+    quiet = int(os.environ.get("ROUTE_NOW_QUIET", "600"))
+    now = int(time.time())
+    try:
+        with open(stamp) as f:
+            last = json.load(f)
+        if last.get("ended") == ended and now - int(last.get("at", 0)) < quiet:
+            print(f"route-now: {' '.join(ended)} already passed at {last['at']}")
+            return 0
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass
+    os.makedirs(os.path.dirname(stamp), exist_ok=True)
+    with open(stamp + ".tmp", "w") as f:
+        json.dump({"ended": ended, "at": now}, f)
+    os.replace(stamp + ".tmp", stamp)
+    print(f"route-now: run ended ({' '.join(ended)}); router pass")
+    sys.stdout.flush()
+    cmd = os.environ.get("ROUTE_CMD") or RTR
+    return subprocess.call([cmd])
+
+
+if __name__ == "__main__":
+    sys.exit(main())

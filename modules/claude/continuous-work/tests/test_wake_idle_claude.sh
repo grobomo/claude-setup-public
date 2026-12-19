@@ -185,6 +185,15 @@ rm -f "$T/wo"; MX=5 MERGE_SWEEP_ENABLED=1 MERGE_CMD=$T/merge sh "$S" >/dev/null 
 check "23 sweep fails: logged, exit 0" '[ $rc -eq 0 ] && grep -q "merge sweep failed (rc 5)" "$STATE_DIR/claude-work.log"'
 rm -f "$T/wo"; RX=6 MERGE_SWEEP_ENABLED=1 MERGE_CMD=$T/merge sh "$S" >/dev/null 2>&1; rc=$?
 check "23b retarget fails: logged, sweep still runs" '[ $rc -eq 0 ] && grep -q "retarget failed (rc 6)" "$STATE_DIR/claude-work.log" && grep -q merge "$T/wo"'
+# #1350: each step logs "step NAME: Ns rc N" (a slow tick shows its
+# slow step); a failing step's rc reaches both lines.
+L=$STATE_DIR/claude-work.log; : > "$L"; rm -f "$T/wo"
+MERGE_SWEEP_ENABLED=1 ROUTE_ENABLED=1 ROUTE_CMD=$T/route2 MERGE_CMD=$T/merge sh "$S" >/dev/null 2>&1
+check "23c #1350: router, retarget, sweep each log a step time" 'grep -Eq "wake: step router: [0-9]+s rc 0$" "$L" && grep -Eq "wake: step retarget: [0-9]+s rc 0$" "$L" && grep -Eq "wake: step sweep: [0-9]+s rc 0$" "$L"'
+: > "$L"; MX=5 MERGE_SWEEP_ENABLED=1 MERGE_CMD=$T/merge sh "$S" >/dev/null 2>&1
+check "23d #1350: a failing step logs its rc in the step line" 'grep -Eq "wake: step sweep: [0-9]+s rc 5$" "$L" && grep -q "merge sweep failed (rc 5)" "$L"'
+touch -d "20 minutes ago" "$STATE_DIR/board-snapshot.full"; : > "$L"; sh "$S" >/dev/null 2>&1
+check "23e #1350: a board refresh logs its step time" 'grep -Eq "wake: step board: [0-9]+s$" "$L"'
 rm -f "$T/wo"
 # #810: orphan reap only with REAP_ORPHANS_ENABLED=1, after the
 # router; a failing reap is logged and the tick goes on.
