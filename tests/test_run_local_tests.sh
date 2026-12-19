@@ -6,6 +6,8 @@ set -u
 # would be the real one (#1287)
 # shellcheck disable=SC2046
 unset $(git rev-parse --local-env-vars)
+# CI sets JOBS=4; older tests assume serial (#1565)
+unset RUN_LOCAL_TESTS_JOBS
 D=$(cd "$(dirname "$0")/.." && pwd)
 D0=$D
 RT=${RT:-$D/tools/run-local-tests}
@@ -220,7 +222,7 @@ d3=$((SECONDS-t0))
 check "T50 JOBS=3: 2 sleepy suites overlap (under 4 s)" '[ "$d3" -lt 4 ]'
 check "T51 JOBS=3: every suite reported, failure kept, exit 1" '[ $rc = 1 ] && grep -q "^ok   sleep 2; echo one" "$T/o" && grep -q "^ok   sleep 2; echo two" "$T/o" && grep -q "^FAIL false" "$T/o"'
 t0=$SECONDS
-LOCAL_TESTS_CONF=$T/confp RUN_LOCAL_TESTS_SHELLCHECK=0 r s/f
+LOCAL_TESTS_CONF=$T/confp RUN_LOCAL_TESTS_SHELLCHECK=0 RUN_LOCAL_TESTS_JOBS= r s/f
 d1=$((SECONDS-t0))
 check "T52 default is serial (4 s or more)" '[ "$d1" -ge 4 ]'
 echo "passed $pass, failed $fail"; [ "$fail" = 0 ]
