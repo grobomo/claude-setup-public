@@ -96,6 +96,7 @@ LOW-BUSY data (#1404): ALARM_BUSY_CMD (default tools/measure-worker-busy
 """
 import calendar
 import fcntl
+import glob
 import importlib.machinery
 import importlib.util
 import json
@@ -318,6 +319,25 @@ def approved_at(n, head):
         return None
 
 
+def first_approved_at(n, head):
+    """#1494: the earliest mtime of any pr-N-*.ok, once the current head
+    is approved. A re-approve after a branch update writes a new file;
+    the wait still counts from the first approval. None when the head
+    has no .ok (not approved)."""
+    t = approved_at(n, head)
+    if t is None:
+        return None
+    d = env("REVIEW_DIR", os.path.join(
+        env("XDG_STATE_HOME", os.path.expanduser("~/.local/state")),
+        "claude-setup", "auto-reviews"))
+    for f in glob.glob(os.path.join(glob.escape(d), f"pr-{int(n)}-*.ok")):
+        try:
+            t = min(t, int(os.stat(f).st_mtime))
+        except OSError:
+            pass
+    return t
+
+
 def approved(n, head):
     return approved_at(n, head) is not None
 
@@ -394,12 +414,12 @@ def merge_p95(now):
     """#1489 MERGE BACKLOG: approved -> merged p95 over ALARM_MERGE_P95_MIN
     (60) min. Samples: approved PRs still open (now - approval) and PRs
     merged in the last ALARM_FLOW_H (3) h (mergedAt - approval). The
-    approval time is the mtime of the pr-N-HEAD12.ok file. {key: (0, line)}."""
+    approval time is the oldest mtime of the pr-N-*.ok files (#1494). {key: (0, line)}."""
     lim = int(env("ALARM_MERGE_P95_MIN", "60")) * 60
     since = now - int(env("ALARM_FLOW_H", "3")) * 3600
     waits = []
     for p in open_prs(now)[0]:
-        t = approved_at(p.get("number"), p.get("headRefOid"))
+        t = first_approved_at(p.get("number"), p.get("headRefOid"))
         if t is not None and now - t >= 0:
             waits.append(now - t)
     for p in merged_prs(now):
@@ -407,7 +427,7 @@ def merge_p95(now):
             done = calendar.timegm(time.strptime(p["mergedAt"], "%Y-%m-%dT%H:%M:%SZ"))
         except (KeyError, TypeError, ValueError):
             continue
-        t = approved_at(p.get("number"), p.get("headRefOid"))
+        t = first_approved_at(p.get("number"), p.get("headRefOid"))
         if t is not None and since <= done and 0 <= done - t:
             waits.append(done - t)
     if waits and p95(waits) > lim:
