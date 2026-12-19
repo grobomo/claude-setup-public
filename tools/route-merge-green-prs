@@ -104,7 +104,9 @@ REPO, which is the board's card repo (#714), GH (gh),
 SELF_MERGE_CMD, ROUTE_PRS_CMD, SECRETARY, BOARD, ACCEPT_CMD, RERUN_FLAKES_CMD
 (tools beside this file),
 STATE_DIR (~/.local/state/claude-setup), REVIEW_DIR,
-SWEEP_BUDGET (seconds, default 280: the wake step kills at 300),
+SWEEP_BUDGET (seconds, default 280: the wake step kills at 300,
+counted from process start, #1497), SWEEP_TAIL (seconds kept free
+at the end for alerts and the final save, default 20),
 SWEEP_MAX_PRS (PRs per run, default 0 = no cap).
 Order (#1468): two groups, PRs with an OK file for their head and the
 rest, each rotating from after its own saved cursor (merge-sweep.json
@@ -134,6 +136,7 @@ except ImportError:
 BODY_CHECKS = {"mutation", "lesson", "source"}  # #840: grade checks a PR body edit can fix
 BLOCKERS_EVERY = 30 * 60  # #690: seconds between issue-list reads
 FLAKES_EVERY = 10 * 60  # #1441: seconds between rerun-network-flakes calls
+T0 = time.monotonic()  # #1497: process start, for the sweep budget
 FLAKES_BUDGET = 60  # #1441: its log-reading budget (s); call timeout is +30
 OK_PREFIX = "Manager: OK"
 BRANCH_RX = r"(claude[0-9]+)/([0-9]+)-[A-Za-z0-9._-]+"
@@ -1059,10 +1062,11 @@ class Sweep:
             self.batched.setdefault(n, "train")
         order = self.order(prs)
         budget = float(env("SWEEP_BUDGET", "280"))  # wake kills at 300 s
+        tail = float(env("SWEEP_TAIL", "20"))  # #1497: kept for the end
         cap = int(env("SWEEP_MAX_PRS", "0") or 0)  # 0 = no cap (tests)
-        start, done = time.monotonic(), 0
+        start, done = T0, 0  # #1497: the list call above counts too
         for pr, ckey in order:
-            if time.monotonic() - start >= budget or (cap and done >= cap):
+            if time.monotonic() - start >= budget - tail or (cap and done >= cap):
                 break
             self.one(pr)
             done += 1
@@ -1071,7 +1075,9 @@ class Sweep:
         if done < len(order):
             log(f"sweep: reached {done} of {len(order)} PRs, cursor PR {self.seen.get('cursor', 0)}, OK cursor PR {self.seen.get('cursor_ok', 0)}")
         open_now = {str(p.get("number")) for p in prs}
-        if not self.dry:
+        if not self.dry and time.monotonic() - start >= budget:
+            log("sweep: no time left, skip alerts and flakes")
+        elif not self.dry:
             self.alert_blockers({p.get("number") for p in prs})
             self.rerun_flakes(budget - (time.monotonic() - start))
         self.seen = {k: v for k, v in self.seen.items()
