@@ -174,4 +174,14 @@ lim "You've hit your weekly limit - resets 7pm (America/Chicago)"
 chk "K4 rebase run handed back: rebases 0, fixes still 3" '[[ $(fx) == "3:0 rb=0" ]]'
 rm -rf "$T/out/5.out" "$STATE_DIR/LIMIT-ONE"
 
+# 8 (#1507): P0 on, a standby worker takes the rebase of a non-P0 PR
+setup "$W" 0; printf '{"card":9,"when":%s}' "$NOW" >"$P0"; pr conflict; r
+chk "SB1 P0 on, no P0 card, sent-back non-P0 PR -> rebase run on the standby worker" '[[ $LOG == *"start claude2 5 --fix u/pull/12"* && $OUT == *"standby-fix #5"* ]]'
+chk "SB2 tick note: state busy, why standby-fix #5" 'tail -1 "$STATE_DIR/router-worker-ticks.jsonl" | grep -q "\"state\": \"busy\".*\"why\": \"standby-fix #5\""'
+# a free P0 card goes first: the fix stays held
+setup "$W" 0; printf '{"card":9,"when":%s}' "$NOW" >"$P0"; pr conflict
+printf '[{"number":5,"status":"Now","prio":3,"pin":false,"state":"OPEN","labels":[%s]},{"number":9,"status":"Queued","prio":3,"pin":false,"state":"OPEN","labels":[%s]}]' "$W" "$W" >"$T/cards.json"; r
+chk "SB3 free P0 card -> P0 card wins, no fix run" '[[ $LOG == *"start claude2 9"* && $LOG != *"--fix"* ]]'
+rm -f "$P0"
+
 echo "passed $P failed $F"; [ "$F" = 0 ]
