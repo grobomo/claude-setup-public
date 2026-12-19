@@ -19,6 +19,7 @@ export SECRETARY_CMD=$T/sec
 # fake usage pace (#783): prints $T/pace-out, default "ok weekly=1% elapsed=50%"
 printf '#!/bin/sh\ncat "%s/pace-out" 2>/dev/null || echo "ok weekly=1%% elapsed=50%%"\n' "$T" > "$T/pace"; chmod +x "$T/pace"
 export PACE_CMD=$T/pace
+export FLEET_BUSY_CMD=""  # #1484: off unless a test sets it
 export SHIP_PROC_ROOT="$T/proc"; mkdir -p "$T/proc"
 export STATE_DIR=$T/state; IDLE=$T/state/claude-idle
 pass=0; fail=0
@@ -521,6 +522,26 @@ o=$(PROJECT_DIR=$T/p PACE_CMD=$T/pace-lean sh "$HERE/show-session-facts.sh")
 check "25k #783 facts: lean rule (no subagents/research; reviews stay)" '[[ "$o" == *"Usage pace: lean (weekly 86%, week 80% gone)"* && "$o" == *"no subagents, no research"* && "$o" == *"reviews stay"* ]]'
 o=$(PROJECT_DIR=$T/p PACE_CMD='' sh "$HERE/show-session-facts.sh")
 check "25j #783 facts: PACE_CMD empty -> no pace line" '[[ "$o" != *"Usage pace"* ]]'
+
+# #1484: fleet busy share + low-busy rule, cached 10 min
+fbf() { printf '#!/bin/sh\necho x >> %s/fb-calls\n%s\n' "$T" "$2" > "$T/$1"; chmod +x "$T/$1"; }
+fbr() { rm -f "$STATE_DIR/fleet-busy.cache"; PROJECT_DIR=$T/p PACE_CMD='' FLEET_BUSY_CMD=$1 sh "$HERE/show-session-facts.sh"; }
+fbf fb-hi "echo '[{\"worker\":\"claude2\",\"busy\":80},{\"worker\":\"claude3\",\"busy\":70}]'"
+o=$(fbr "$T/fb-hi")
+check "25l #1484 high: per-worker line, avg, no Rule" '[[ "$o" == *"Fleet busy 3h: c2 80 c3 70 (avg 75%)"* && "$o" != *"fleet under 60%"* ]]'
+fbf fb-lo "echo '[{\"worker\":\"claude2\",\"busy\":49,\"causes\":{\"no-card\":90}},{\"worker\":\"claude5\",\"unreadable\":true},{\"worker\":\"claude6\",\"busy\":7,\"causes\":{\"no-card\":60,\"wait-ci\":100}}]'"
+o=$(fbr "$T/fb-lo")
+check "25m #1484 low: Rule line, top cause summed over workers; unreadable worker ? not 0" '[[ "$o" == *"Fleet busy 3h: c2 49 c5 ? c6 7 (avg 28%)"* && "$o" == *"Rule: fleet under 60% busy: fix the top idle cause first"*"top: no-card 150m"* ]]'
+fbf fb-bad "echo 'no workers in the roster' >&2; exit 2"
+o=$(fbr "$T/fb-bad")
+check "25n #1484 failing tool: unreadable (reason), never 0" '[[ "$o" == *"Fleet busy: unreadable (no workers in the roster)"* && "$o" != *"avg 0"* ]]'
+rm -f "$T/fb-calls"; o=$(fbr "$T/fb-hi"); o=$(PROJECT_DIR=$T/p PACE_CMD='' FLEET_BUSY_CMD=$T/fb-hi sh "$HERE/show-session-facts.sh")
+check "25o #1484 warm cache: second start does not rerun the tool" '[ "$(wc -l < "$T/fb-calls")" -eq 1 ] && [[ "$o" == *"avg 75%"* ]]'
+fbf fb-live "echo '[{\"worker\":\"claude2\",\"busy\":41,\"causes\":{\"busy\":62,\"p0-standby/B,C,D,G,H\":33,\"no-data\":50}},{\"worker\":\"claude3\",\"busy\":20,\"causes\":{\"busy\":30,\"no-data\":40}}]'"
+o=$(fbr "$T/fb-live")
+check "25q #1484 top cause skips busy and no-data (live shape)" '[[ "$o" == *"top: p0-standby/B,C,D,G,H 33m"* ]]'
+o=$(PROJECT_DIR=$T/p PACE_CMD='' FLEET_BUSY_CMD='' sh "$HERE/show-session-facts.sh")
+check "25p #1484 FLEET_BUSY_CMD empty -> no fleet line" '[[ "$o" != *"Fleet busy"* ]]'
 
 # #1049: a failed mark write (full disk) keeps the old mark; old flags do not return
 export ROUTE_FLAGS=$T/flags2.jsonl

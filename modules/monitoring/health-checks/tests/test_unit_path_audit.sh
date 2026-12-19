@@ -16,7 +16,7 @@ claude/continuous-work/secretary claude/continuous-work/ux-walk claude/continuou
 claude/continuous-work/task-line-writer claude/continuous-work/sweep-needs-you
 claude/continuous-work/queue-ask
 claude/continuous-work/archive-done-cards
-claude/continuous-work/log-memory-hogs claude/continuous-work/ci-health
+claude/continuous-work/log-memory-hogs claude/continuous-work/ci-health claude/continuous-work/qa-notes
 claude/daily-reflection/daily-reflection claude/daily-reflection/label-issue-types claude/audit-manager-day/audit-manager-day
 claude/major-digest/major-digest
 claude/alarm-agent/alarm-agent claude/office-watchdog/office-watchdog claude/role-agents/watch-ci-failures review-agent/brief-manager-pr claude/role-agents/role-agent-ci
