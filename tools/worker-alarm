@@ -358,7 +358,11 @@ def carried_ok(n, head):
         "claude-setup", "auto-reviews"))
     pre = re.compile(rf"pr-{int(n)}-([0-9a-f]{{12}})\.ok")
     try:
-        olds = sorted(m.group(1) for m in map(pre.fullmatch, os.listdir(d)) if m)
+        # newest first (#1526): the .ok that carries is the latest approval,
+        # and a PR can have many (sha order would skip it); sha breaks ties
+        found = [(os.stat(os.path.join(d, f)).st_mtime, m.group(1))
+                 for f, m in ((f, pre.fullmatch(f)) for f in os.listdir(d)) if m]
+        olds = [o for _, o in sorted(found, reverse=True)]
     except OSError:
         return False
     root = os.path.normpath(os.path.join(os.path.dirname(
@@ -656,7 +660,9 @@ def busy_rows(now, qok):
     return c, bad, bool(c.get("since")) and now - int(c["since"]) >= hours * 3600
 
 
-FLEET_CAUSES = ("p0-standby", "no-cards", "limits", "stop-all")
+FLEET_CAUSES = ("p0-standby", "no-cards", "limits", "stop-all", "merge-backlog")
+# #1538: what to fix for a fleet cause, said on its line
+FLEET_FIX = {"merge-backlog": ": workable cards wait on an open PR, fix MERGE BACKLOG first"}
 
 
 def cause_list(x):
@@ -707,7 +713,7 @@ def low_busy(now, qok, workers, a, mode):
         if len(ws) >= 2:  # #1521: one fleet-wide cause, one fix, one line
             names = ",".join(sorted(w for w, _ in ws))
             lines.append((f"lowbusy:fleet:{f}", f"fleet:{f}",
-                          f"LOW-BUSY fleet: {names} {f} {round(sum(m for _, m in ws))}m"))
+                          f"LOW-BUSY fleet: {names} {f} {round(sum(m for _, m in ws))}m" + FLEET_FIX.get(f, "")))
     for w, x, f, _ in low:
         if f and len(groups[f]) >= 2:
             continue

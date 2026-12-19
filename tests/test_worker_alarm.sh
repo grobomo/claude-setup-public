@@ -371,6 +371,14 @@ reset; hb busy; prh 5 $H1; ALARM_CARRY_CMD="$T/carry-no" run
 chk "O15 old-head .ok, other patch: OLD PR" 'has "OLD PR: #1067 PR 813" && ! has "MERGE BACKLOG"'
 reset; hb busy; prh 5 $H1; run
 chk "O16 old-head .ok, no git object: fail closed, OLD PR" 'has "OLD PR: #1067 PR 813"'
+# #1526: 5 older .ok files; only the newest (by mtime, last by sha) carries
+rm -f "$REVIEW_DIR"/*.ok
+for s in 111111111111:400 222222222222:300 333333333333:200 444444444444:100; do
+  touch -d "@$(( $(date +%s) - ${s#*:} ))" "$REVIEW_DIR/pr-813-${s%:*}.ok"; done
+touch -d "@$(( $(date +%s) - 10 ))" "$REVIEW_DIR/pr-813-ffffffffffff.ok"
+printf '#!/bin/sh\n[ "$1" = ffffffffffff ]\n' >"$T/carry-newest"; chmod +x "$T/carry-newest"
+reset; hb busy; prh 5 $H1; ALARM_CARRY_CMD="$T/carry-newest" run
+chk "O17 4+ old .ok, newest carries: backlog, no OLD PR" 'has "MERGE BACKLOG" && ! has "OLD PR"'
 rm -f "$REVIEW_DIR"/*.ok; touch "$REVIEW_DIR/pr-813-aaaaaaaaaaaa.ok"
 reset; hb busy; prh 13 $H1; K1=$(WORKER_ALARM_CMD="python3 $S show" ALARM_NOW=$NOW python3 -I "$T/key.py" "$CO")
 NOW=$((T0+3600)); hb busy; prh 14 $H1
@@ -479,6 +487,8 @@ reset; rm -f "$STATE_DIR"/*.busy; printf '[{"worker":"claude2","busy":40,"causes
 chk "L12 1 p0-standby + 1 host-busy: 2 lines" 'has "LOW-BUSY claude2 40%" && has "LOW-BUSY claude4 30%" && ! has "fleet" && [ "$(grep -c LOW-BUSY <<<"$OUT")" = 2 ]'
 reset; rm -f "$STATE_DIR"/*.busy; lbfleet "host-busy"; lbn; run show; NOW=$((T0+11000)); lbn; run show
 chk "L13 2 fleet + 1 host-busy: fleet line + own line" 'has "LOW-BUSY fleet: claude2,claude4 p0-standby 210m" && has "LOW-BUSY claude5 20%" && [ "$(grep -c LOW-BUSY <<<"$OUT")" = 2 ]'
+reset; rm -f "$STATE_DIR"/*.busy; printf '[{"worker":"claude2","busy":40,"causes":[["merge-backlog/p0-standby",100]]},{"worker":"claude4","busy":30,"causes":[["merge-backlog/no-cards",110]]}]' >"$T/busy.json"; lbn; run show; NOW=$((T0+11000)); lbn; run show
+chk "L14 #1538 merge-backlog fleet line names the fix" 'has "LOW-BUSY fleet: claude2,claude4 merge-backlog 210m: workable cards wait on an open PR, fix MERGE BACKLOG first" && [ "$(grep -c LOW-BUSY <<<"$OUT")" = 1 ]'
 export ROUTE_WORKERS=claude2
 : >"$T/busy.json"; rm -f "$STATE_DIR"/*.busy
 

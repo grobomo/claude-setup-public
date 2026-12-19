@@ -75,6 +75,15 @@ out=$("$C" 7 "$HEAD"); rc=$?
 if [ $rc = 1 ] && ! carried; then ok "conflict edit: no carry"; else no "conflict edit: no carry ($rc $out)"; fi
 case "$out" in *"own change differs"*) ok "conflict reason named" ;; *) no "conflict reason: $out" ;; esac
 
+# merge commit that also re-indents a PR line (whitespace only) -> no carry (#1408)
+setup; printf 'if x:\n  y\n' >"$T/w/p.txt"; g commit -qam pyfile
+OLD=$(git -C "$T/w" rev-parse HEAD)
+printf 'manager-ok #7 %s\n' "$OLD" >"$T/rv/pr-7-${OLD:0:12}.ok"; chmod 600 "$T/rv/pr-7-${OLD:0:12}.ok"
+main_moves m.txt; g merge --no-edit --no-commit main
+printf 'if x:\n    y\n' >"$T/w/p.txt"; g commit -am "merge main"; publish
+out=$("$C" 7 "$HEAD"); rc=$?
+if [ $rc = 1 ] && ! carried && [[ $out == *"own change differs"* ]]; then ok "whitespace-only edit: no carry"; else no "whitespace-only edit ($rc $out)"; fi
+
 # merge of a branch that is not main -> no carry
 setup; g checkout -b side main; echo s >"$T/w/s.txt"; g add -A; g commit -m side
 g checkout pr; g merge --no-edit side; publish

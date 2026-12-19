@@ -131,6 +131,39 @@ def measure(ev, now, hours):
             "merged": merged}
 
 
+def why_counts(why):
+    """{letter: count} from a why that carries counts: a dict
+    {"H": 48} or a string "H:48,G:20". None for plain letters "B,H"
+    (the router's rows today: no counts, no guess; #1538)."""
+    if isinstance(why, dict):
+        try:
+            return {str(k): int(n) for k, n in why.items()}
+        except (TypeError, ValueError):
+            return None
+    out = {}
+    for part in str(why or "").split(","):
+        k, _, n = part.partition(":")
+        if not n.strip().isdigit():
+            return None
+        out[k.strip()] = int(n)
+    return out or None
+
+
+def tick_label(state, why):
+    """#1538: a p0-standby/no-cards tick whose blocked cards are mostly H
+    (card has an open PR) is idle on the merge backlog, not on its state:
+    H >= the other letters except B (manager cards never go to workers)
+    -> "merge-backlog/STATE". Else "STATE/LETTERS" as before."""
+    n = why_counts(why)
+    if state in ("p0-standby", "no-cards") and n and n.get("H", 0) > 0:
+        if n["H"] >= sum(v for k, v in n.items() if k not in ("H", "B")):
+            return "merge-backlog/" + state
+    if n:
+        why = ",".join(sorted(n))
+    why = str(why or "")
+    return state + ("/" + why if why else "")
+
+
 def tick_rows(path, w):
     """[(t, label)] of worker w from the router's tick rows, oldest first."""
     out = []
@@ -140,8 +173,7 @@ def tick_rows(path, w):
                 try:
                     r = json.loads(ln)
                     if r["w"] == w:
-                        why = str(r.get("why") or "")
-                        out.append((float(r["t"]), r["state"] + ("/" + why if why else "")))
+                        out.append((float(r["t"]), tick_label(r["state"], r.get("why"))))
                 except (ValueError, KeyError, TypeError):
                     continue
     except OSError:
