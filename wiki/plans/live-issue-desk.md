@@ -33,7 +33,7 @@ App:
 
 ## Phases
 
-1. Presence: `liveIssue` adds `?watch=1`; the route records watching.json (atomic) only with the marker; `tools/watching` lists cards seen in the last 45 s. Tests: marked poll records; unmarked open and how-to preview do not; 46 s old not listed.
+1. Presence (built: #1324): `liveIssue` adds `?watch=1`; the route records watching.json (atomic) only with the marker; `tools/watching` lists cards seen in the last 45 s. Tests: marked poll records; unmarked open and how-to preview do not; 46 s old not listed.
 2. Desk fetch and filter: `tools/run-live-desk --once` reads new user comments on the watched card from GitHub (since the last seen id), ignores other authors, prints them. No Claude yet. Tests with a stub gh: new comment listed once; bot or other author skipped; no watched card -> no API call.
 3. Desk session: `--once` starts or resumes the per-card session with a stub claude; lock per card; switching cards drops the old one after 2 min; daily turn cap. Tests: first starts, second resumes same id, busy -> batched, switch, cap reply.
 4. Secretary link: `desk-urgent` kind counted by `urgent()`; `secretary taken N` (or done --quiet) so the normal route skips items the desk answered. Tests: urgent count rises; a taken item is not handed by `next`.
