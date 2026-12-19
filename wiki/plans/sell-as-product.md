@@ -11,7 +11,7 @@ Facts this rests on (from the #235 report, sources there):
 ## What we sell (one sentence)
 "Your own Claude Code worker on your own server, managed from your phone, with every root action planned, approved and audited."
 
-## Phases, each with a go/no-go gate
+## Roadmap, each phase with a go/no-go gate
 
 Phase 0 -- decide (no code, 1 week)
 - Pick the model: A) open source + paid support, B) open core (free base, paid app/fleet), C) hosted "we run it". Recommend A first: lowest liability, no multi-tenant work, tests demand.
@@ -55,8 +55,8 @@ Phase 4 -- product (only if phase 3 passes)
 2. Time: answered (side income for now, maybe full time later).
 3. Demo video: answered (emulated phone screen, demo data).
 
-## Next steps
-Phase 0 decision record: done (0055, card #235). Phase 1 as one card each, in this order (each fits one PR):
+## Phases
+Phase 0 decision record: done (0055, card #235). Roadmap phases 2-4 are gated (see Status) and not listed here. Roadmap phase 1 as one card each, in this order (each fits one PR):
 1. Trademark search for a product name; record it.
 2. One install command plus a README per module (first-time steps).
 3. Setup guide line: "business customers: Team, Enterprise or API; you sign in yourself" (from 0055).
