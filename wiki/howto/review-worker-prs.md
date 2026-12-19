@@ -22,6 +22,7 @@ The worker's own rules are `RULES` in `tools/route-start`; every rule there is a
 8. Not ASCII, or code blocks, diagrams, tables or commands in Markdown wider than 38 columns.
 9. Too big: over about 300 changed lines without a reason in the PR body.
 10. A UI change that breaks a rule in `wiki/ux-principles.md` (when the diff shows it).
+11. Process evidence (#1247, plan [label-processes](../plans/label-processes.md) item 6). Only for a card whose route state records a process version: the machine checks then have lines from `tools/check-process-evidence`. A "process line: missing" or "evidence NAME: missing" line is blocking. An "evidence NAME: not run" line is fine only if the PR body says not run (never call it passed); "process evidence: not run" means the check itself did not run: say so in a fix, never treat it as passed. A "process: none recorded" line (older card, item 10): no change.
 
 ## Non-blocking (Nit:)
 
