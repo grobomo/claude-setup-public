@@ -9,9 +9,14 @@
 #   "ci: NAMES"   a red check and none pending (names are
 #                 worker-chosen text: the router sanitizes them)
 #   ""            green, pending, UNKNOWN, closed, or no checks
-# Red: CheckRun conclusion FAILURE, CANCELLED, TIMED_OUT,
+# Red: CheckRun conclusion FAILURE, TIMED_OUT,
 # ACTION_REQUIRED, STARTUP_FAILURE; StatusContext state FAILURE,
 # ERROR (the two shapes in statusCheckRollup).
+# CANCELLED (#1390) is not red: when it is the only non-green result
+#   the tool reruns those runs (gh run rerun --failed) once per head,
+#   the one write this tool does, and reports pending true; a second
+#   cancel on the same head is red: "ci: cancelled twice: NAMES", the
+#   normal fix path with MAX_FIXES.
 # pending (#312): true while a check still runs (open PRs only).
 # changes (#340, #344): true when the manager asked for a change
 #   after the last real commit: a comment or review newer than the
@@ -32,6 +37,12 @@
 #   Open PRs only; REST reads (#1374, not GraphQL): comments and
 #   reviews, plus the PR commit list only when a candidate ask
 #   exists (#1541): 2 or 3 per PR. gh error -> false.
+# sent_back (#1575): a manager change request newer than the last
+#   real commit exists (as changes, but also when the worker body
+#   answers it or an .ok file crossed it): the router keeps the PR
+#   out of the review wake until a push.
+# ok_head (#1575): an owner review starting "Manager: OK" on the
+#   head commit (guard-protected-merge.py OK_PREFIX): already OK'd.
 # merged (#331): mergedAt (ISO 8601, UTC "Z"), "" if not merged.
 # ask_at (#547): epoch seconds of that comment, 0 if none. A "changes"
 #   review newer than the last fix run is a new ask even on the same
@@ -74,8 +85,8 @@ export GH_CALLER=route-prs
 python3 -I -c '
 import hashlib, json, os, re, subprocess, sys, time
 from datetime import datetime
-RED_RUN = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED",
-           "STARTUP_FAILURE"}
+RED_RUN = {"FAILURE", "TIMED_OUT", "ACTION_REQUIRED",
+           "STARTUP_FAILURE"}  # #1390: CANCELLED is not red, see rerun()
 def pending(x):
     if x.get("state") != "OPEN":
         return False
@@ -108,6 +119,57 @@ def fix(x):
     if pending or not red:
         return ""
     return "ci: " + ", ".join(sorted(set(red)))
+def cancelled_runs(x, names):
+    """#1390: run ids of CANCELLED checks of an open PR whose checks all
+    finished and none is red; [] otherwise (also [] on a conflict).
+    names (a list the caller passes) gets the cancelled check names."""
+    if x.get("state") != "OPEN" or fix(x) or pending(x):
+        return []
+    ids = set()
+    for c in x.get("statusCheckRollup") or []:
+        if c.get("conclusion") == "CANCELLED":
+            names.append(c.get("name") or "?")
+            m = re.search(r"/actions/runs/([0-9]+)", c.get("detailsUrl") or "")
+            if m:
+                ids.add(m.group(1))
+    return sorted(ids)
+def state_dir():
+    return os.environ.get("STATE_DIR") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+        "claude-setup")
+def rerun(x):
+    """#1390: (pending, fix) while cancelled runs are rerun. Reruns
+    once per head: the marker file route-rerun/pr-N-HEAD12 is written
+    after the first successful rerun; a second cancel on that head
+    finds it and is red: fix "ci: cancelled twice: NAMES" (normal fix
+    path and MAX_FIXES, no second rerun, no silent stall). gh failure:
+    no marker, so the next tick tries again."""
+    names = []
+    ids = cancelled_runs(x, names)
+    head = x.get("headRefOid") or ""
+    if not ids or not head:
+        return False, ""
+    f = os.path.join(state_dir(), "route-rerun",
+                     "pr-%s-%s" % (x["number"], head[:12]))
+    if os.path.exists(f):
+        return False, "ci: cancelled twice: " + ", ".join(sorted(set(names)))
+    ok = False
+    for i in ids:
+        r = subprocess.run([os.environ.get("GH") or "gh", "run", "rerun", i,
+                            "--failed", "-R", sys.argv[3]],
+                           capture_output=True, text=True, timeout=60)
+        if r.returncode == 0:
+            ok = True
+        else:
+            print("route-prs: rerun %s: %s" % (i, r.stderr.strip()[:200]),
+                  file=sys.stderr)
+    if ok:
+        try:
+            os.makedirs(os.path.dirname(f), exist_ok=True)
+            open(f, "w").close()
+        except OSError:
+            pass
+    return ok, ""
 def when(t):
     return datetime.fromisoformat((t or "").replace("Z", "+00:00"))
 MARKER = "<!-- manager: changes -->"
@@ -164,7 +226,8 @@ def owner():
                     pass  # no cache is only slower
         OWNER.append(o)
     return OWNER[0]
-ITEM = ".[] | {login: .user.login, body, at: (.created_at // .submitted_at)}"
+ITEM = (".[] | {login: .user.login, body, at: (.created_at // .submitted_at),"
+        " sha: (.commit_id // \"\")}")
 def rest(path, jq):
     """#1374: `gh api --paginate PATH --jq JQ`; one JSON value per
     line (a string for a plain field). Raises on a gh error."""
@@ -181,8 +244,13 @@ def rest(path, jq):
             except ValueError:
                 out.append(l.strip())
     return out
+FLAGS = {}  # #1575: number -> {"sent_back", "ok_head"}
+OK_PREFIX = "Manager: OK"  # same as guard-protected-merge.py
 def ask(x):
-    """(body, epoch) of the newest change request after the last non-merge commit, or None."""
+    """(body, epoch) of the newest change request after the last non-merge commit, or None.
+    #1575: also sets FLAGS[number]: sent_back (such a request exists,
+    even if answered or crossed by an OK) and ok_head (a "Manager: OK"
+    review on the head commit)."""
     if x.get("state") != "OPEN":
         return None
     try:
@@ -192,8 +260,13 @@ def ask(x):
         q = "%s?per_page=100"
         ms = (rest(q % ("repos/%s/issues/%s/comments" % (R, n)), ITEM) +
               rest(q % ("repos/%s/pulls/%s/reviews" % (R, n)), ITEM))
+        head = x.get("headRefOid") or ""
+        oks = [m for m in ms if head and m.get("sha") == head and
+               (m.get("body") or "").lstrip().startswith(OK_PREFIX)]
         ms = [m for m in ms if asks(m.get("body"))]
-        me = owner() if ms else ""  # gh api user only when needed
+        me = owner() if ms or oks else ""  # gh api user only when needed
+        FLAGS[n] = {"sent_back": False, "ok_head":
+                    any(me and m.get("login") == me for m in oks)}
         hits = [(when(m.get("at")), m.get("body")) for m in ms
                 if me and m.get("login") == me]
         if not hits:
@@ -216,6 +289,7 @@ def ask(x):
         if not hits:
             return None
         t, body = max(hits, key=lambda h: h[0])
+        FLAGS[n]["sent_back"] = True
         # #879: the manager approved this head locally: the send-back
         # crossed a worker push.
         if approved(x):
@@ -335,12 +409,15 @@ _open = {x["number"]: x for m in _mine.values() for x in m
 with ThreadPoolExecutor(max_workers=8) as ex:
     _ask = dict(zip(_open, ex.map(ask, _open.values())))
 def build(x):
+    rr, rfix = rerun(x)
     a = _ask.get(x["number"])
     return {"number": x["number"], "state": x["state"],
             "url": x["url"], "head": x.get("headRefOid", ""),
-            "fix": fix(x), "pending": pending(x),
+            "fix": fix(x) or rfix, "pending": pending(x) or rr,
             "changes": a is not None, "ask": a[0] if a else "",
             "ask_at": a[1] if a else 0,
+            "sent_back": FLAGS.get(x["number"], {}).get("sent_back", False),
+            "ok_head": FLAGS.get(x["number"], {}).get("ok_head", False),
             "merged": x.get("mergedAt") or "",
             "reddit": reddit(x.get("body")),
             "bodytag": body_tag(x.get("body"))}

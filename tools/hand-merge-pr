@@ -205,7 +205,7 @@ def refresh_count(gh, n, head):
     return int(refresh_load().get(str(n)) or 0)
 
 
-def slot_holder(gh, n):
+def slot_holder(gh, n, guard=None, sec=""):
     """#1563: the PR (str) holding the sweep's refresh slot, or "".
     Unreadable holder: treated as merged (the slot ages out anyway)."""
     s = refresh_slot.read()
@@ -219,7 +219,32 @@ def slot_holder(gh, n):
         pr = None
     if rc or not isinstance(pr, dict) or pr.get("state") != "OPEN":
         pr = None
-    return refresh_slot.holder(s, n, pr)
+    h = refresh_slot.holder(s, n, pr)
+    if not h and refresh_slot.stale(s, pr):  # #1578: say why it freed
+        print(f"refresh slot of PR {s['pr']} freed: held over"
+              f" {os.environ.get('SLOT_STALE_MIN') or '15'} min, no CI runs"
+              f" on it (waits on something else)", file=sys.stderr)
+    elif h and pr and guard and not refresh_slot.pending(pr):
+        slot_alert(guard, sec, n, h, pr.get("headRefOid") or "", s)
+    return h
+
+
+def slot_alert(guard, sec, n, h, head, s):
+    """#1578: the holder is green but cannot merge (a manager step is
+    missing): one secretary item at once, naming both PRs."""
+    if refresh_slot.alerted(s, head):
+        return
+    try:
+        guard.check(str(h), None, None)
+        return
+    except guard.Deny as e:
+        why = str(e)[:200]
+    run(sec, "add-local", "alert",
+        f"refresh slot: PR {h} blocks PR {n}",
+        f"PR {n} waits for the refresh slot held by PR {h}, which is"
+        f" green but blocked on a manager step: {why}. Review or"
+        f" merge PR {h}; the slot frees by itself after 15 min.")
+    refresh_slot.mark_alerted(head)
 
 
 def refresh_set(n, count):
@@ -413,13 +438,13 @@ def main(argv):
             print(f"not merged: merge lock busy for {wait}s"
                   f" ({merge_lock.path()}); try again", file=sys.stderr)
             return 1
-        rc = check_and_merge(sweep, gh, n, pr, tok, sec)
+        rc = check_and_merge(sweep, gh, n, pr, tok, sec, guard)
     if rc:
         return rc
     return after_merge(n, pr, card, part, bad, over, sweep, board, sec)
 
 
-def check_and_merge(sweep, gh, n, pr, tok=None, sec=""):
+def check_and_merge(sweep, gh, n, pr, tok=None, sec="", guard=None):
     """1b + 2, under the merge lock: main unchanged, then merge. With
     a batch token (#1463) the token check replaces 1b, and main's tree
     is checked after the merge."""
@@ -444,7 +469,7 @@ def check_and_merge(sweep, gh, n, pr, tok=None, sec=""):
                   " updates, but no shared file: merging (#1528)")
             behind = 0
     if behind != 0:
-        held = slot_holder(gh, n)
+        held = slot_holder(gh, n, guard, sec)
         if held:  # #1563: one refresh at a time, like the sweep (#1357)
             print(f"not merged: behind main, waits for the refresh slot"
                   f" (held by PR {held}); re-run later", file=sys.stderr)
