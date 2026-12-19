@@ -2984,8 +2984,9 @@ class Router:
         except (RuntimeError, subprocess.SubprocessError, OSError) as e:
             print(f"split #{n}: p0 item not queued ({e})")
             return
-        with open(path, "w", encoding="utf-8") as f:
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
             json.dump({key: now}, f)
+        os.replace(path + ".tmp", path)
 
     def split_start(self, cards, p0, now):
         """#556: a standby worker (assign found no P0 card for it) gets a
