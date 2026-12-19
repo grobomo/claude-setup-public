@@ -1,0 +1,32 @@
+#!/bin/bash
+# silent-watch PID MINUTES: flag a silent worker run early (#1412).
+# `claude -p --output-format json` prints nothing until it ends, so
+# CARD.out is 0 bytes for any run killed by `timeout` (rc 124): the
+# size says nothing. What a live run does write is its session
+# transcript (one line per message and tool result) under
+# ~/.claude/projects. If nothing there changed for MINUTES minutes
+# while PID is alive, print ONE line to stderr (the run's CARD.err,
+# which the router note carries) and stop. Exits when PID is gone.
+# Started in the background by route-start's run script.
+# Env: SILENT_WATCH_DIR (transcript dir), SILENT_WATCH_TICK (poll
+# seconds, default 30; tests use 1), SILENT_WATCH_SECS (overrides
+# MINUTES*60, for tests).
+set -u
+pid=${1:-} min=${2:-}
+[[ $pid =~ ^[0-9]+$ && $min =~ ^[0-9]+$ ]] ||
+  { echo "usage: silent-watch PID MINUTES" >&2; exit 2; }
+dir=${SILENT_WATCH_DIR:-$HOME/.claude/projects}
+tick=${SILENT_WATCH_TICK:-30}
+limit=${SILENT_WATCH_SECS:-$((min * 60))}
+last=$(date +%s)
+while kill -0 "$pid" 2>/dev/null; do
+  sleep "$tick"
+  now=$(date +%s)
+  new=$(find "$dir" -type f -newermt "@$last" -printf '%T@\n' 2>/dev/null |
+    sort -n | tail -1)
+  [ -z "$new" ] || last=${new%.*}
+  if [ $((now - last)) -ge "$limit" ]; then
+    echo "silent-watch: no claude activity for $((limit / 60)) min (run $pid still alive; 0 bytes of output is normal until it ends)" >&2
+    exit 0
+  fi
+done
