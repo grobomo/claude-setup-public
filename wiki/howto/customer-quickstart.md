@@ -1,6 +1,6 @@
 # Customer quickstart: set up Claude on your own server (#1203)
 
-Read [the terms and risks](../legal/terms-and-risks.md) first. Setup starts only after you accept them.
+Read [the terms and risks](../legal/terms-and-risks.md) first. Setup starts only after you accept them: write the comment `I accept terms v1` on your setup issue page (the link we sent you), with the number from the "Version:" line at the top of that page instead of 1.
 
 The Claude in this guide is your own: it runs on your server under your account. Your server never joins our fleet: no inventory entry, no admin key, no log forwarding to us. Only if you ask in writing.
 
@@ -11,7 +11,7 @@ The Claude in this guide is your own: it runs on your server under your account.
 
 ## What it costs
 - A VPS from your provider: a small one (2 CPU, 4 GB RAM) is enough.
-- A Claude plan or API key from Anthropic, billed to you.
+- A paid Claude plan (Pro or Max) or an API key from Anthropic, billed to you. A free Claude account cannot use Claude Code.
 - Your time: about one hour.
 
 ## Data flows
@@ -20,65 +20,193 @@ Data flow: Anthropic API (your prompts and files Claude reads)
 Data flow: log forwarding (off by default, only if you ask)
 
 ## Checklist
-- A VPS you own, with root or sudo access.
+- A VPS you own. VPS means "virtual private server": a computer you rent from a provider and reach over the internet. You need its IP address (four numbers with dots, like 203.0.113.5) and the user name to log in as (often `root`). Both are in the welcome email from your provider or on its control panel.
 - A GitHub account.
-- A Claude account.
-- An ssh app on your phone.
+- A Claude account (claude.ai).
+- A phone (iPhone or Android).
 - A backup of anything on the VPS you care about.
 
-## Steps
-Each step: the command, what it does, a check, an undo. Long steps live in [set-up-new-vps](set-up-new-vps.md); this page links, it does not copy.
+## Words used below
+- Terminal app: an app where you type commands instead of tapping buttons. You type a line and tap Enter (the return key) to run it.
+- Command: one line of text you type or paste into the terminal app.
+- Prompt: the last line in the terminal app, ending in `$` or `#`. When you see it, the app is ready for the next command.
+- IP address: the address of your VPS on the internet, four numbers with dots, like 203.0.113.5.
+- ssh: the tool that logs in to your VPS from the phone.
+- Key: a pair of files that proves to your VPS that it is you, instead of a password.
+- Passphrase: a password that protects the key on your phone.
+- Harden: close the doors an attacker could use (password logins, unused services).
 
-### Step 1: make a key on your phone
+## How to copy and paste a command
+Every command below is in its own grey box. Text in grey like `this` means: type exactly these letters, without the grey background. Rules:
+- Copy one box at a time, never two at once. Do the boxes in order, top to bottom.
+- After Enter, wait until the prompt comes back before the next box.
+- Phones like to change typing: a capital first letter, curly quotes, autocorrect. Pasting avoids that. If you type, check the line matches the box before you tap Enter.
+1. In this page, long-press the text in the grey box, then tap Select all (or drag the handles to cover the whole box), then tap Copy.
+2. Switch to the terminal app.
+3. iPhone (iSH): tap the Paste button in the bar above the keyboard (the clipboard icon). Android (Termux): long-press the black screen, then tap Paste.
+4. Tap Enter on the keyboard.
+
+## Steps
+Each step: what to do, what it does, what you should see, what to do if you see something else, and how to undo it. Long steps live in [set-up-new-vps](set-up-new-vps.md); this page links, it does not copy.
+
+### Step 1: install a terminal app on your phone
+iPhone: open the App Store, search for `iSH Shell`, and tap Get. Pick the app named "iSH Shell" (a black square icon). When it has installed, tap Open.
+
+Android: open Google Play, search for `Termux`, and tap Install. Pick the app named "Termux" by "Fredrik Fornwall". When it has installed, tap Open.
+
+Does: gives your phone a terminal app.
+You should see: the app opens to a black screen with a line ending in `$` or `#` and a blinking cursor. This is the prompt. If a welcome text shows first, that is fine: the prompt is the last line.
+If you see "not available for your device" on Google Play instead: the Google Play version needs Android 11 or newer and is an early ("experimental") build. Install Termux from F-Droid instead. F-Droid is a free app store for open-source apps. Open f-droid.org in your phone's browser and tap Download F-Droid. When the download is done, tap it to install. If the phone says installs from this source are blocked: tap Settings, turn on "Allow from this source", tap Back, then Install. Open F-Droid, search for Termux, tap Install. If you already installed Termux from Google Play, uninstall it first: two copies from different stores do not work together.
+Undo: uninstall the app like any other app.
+
+### Step 2: install the ssh tool in the terminal app
+iPhone: copy the iPhone box. Android: copy the Android box. Paste it into the terminal app (see "How to copy and paste" above), then tap Enter.
+
+iPhone (iSH):
+<!-- ci-skip: runs only in iSH on an iPhone -->
+```
+apk add openssh-client
+```
+
+Android (Termux):
+<!-- ci-skip: runs only in Termux on Android -->
+```
+pkg install openssh
+```
+
+Does: downloads and installs ssh and ssh-keygen.
+You should see: several lines of text, then the prompt again. Termux may ask `Do you want to continue? [Y/n]` (more than once): each time, type `y` and tap Enter.
+If you see "temporary error" or "unable to fetch" instead: your phone is offline. Turn on Wi-Fi or mobile data and paste the command again.
+Undo: iPhone `apk del openssh-client`; Android `pkg uninstall openssh`.
+
+### Step 3: make a key on your phone
+```
+mkdir -p ~/.ssh
+```
 ```
 ssh-keygen -t ed25519 -f ~/.ssh/vps
 ```
-Does: makes a login key pair.
-Check: `ls ~/.ssh/vps.pub` lists the file.
+Paste the first box, tap Enter, wait for the prompt; then the second box.
+Does: makes a key pair: `vps` (secret, stays on the phone) and `vps.pub` (public, goes to the VPS).
+You should see: `Enter passphrase`. Type a new passphrase and tap Enter. Write it down on paper: nobody can recover it. Do not leave it empty. Nothing shows while you type: that is normal. Type it again when it asks `Enter same passphrase again` and tap Enter. Then a square of random symbols (ignore it) and the prompt.
+If you see `do not match` instead: the two passphrases differed; it asks again, type the same one twice.
+If you see `Overwrite (y/n)?` instead: you already made the key earlier. Type `n`, tap Enter, and go on to step 4.
+If you see "command not found" instead: step 2 did not finish. Do step 2 again.
 Undo: `rm ~/.ssh/vps ~/.ssh/vps.pub`
 
-### Step 2: first login
+### Step 4: check the key exists
+```
+ls ~/.ssh/vps.pub
+```
+Does: lists the public key file.
+You should see: one line ending in `.ssh/vps.pub`. iSH shows `/root/.ssh/vps.pub`; Termux shows a longer line starting `/data/data/com.termux`. Both are right.
+If you see "No such file or directory" instead: do step 3 again.
+Undo: nothing to undo.
+
+### Step 5: tell the phone where your VPS is
+Do not paste this box: type it yourself with your own values. Type a capital `S`, then `=`, then your login user name, then `@`, then the IP address, with no spaces, and tap Enter. Example for user root and IP 203.0.113.5 (use your own values from the provider's email; if it names no user, use `root`):
+<!-- ci-skip: the example address is not a real VPS -->
+```
+S=root@203.0.113.5
+```
+Does: saves the address in `S` so the next commands are short. It is forgotten when you close the app: if you close it, do this step again.
+You should see: the prompt again, no message.
+If you see "command not found" instead: there is a space somewhere, or the phone changed a letter. Type it again with no spaces and a capital `S`.
+Undo: nothing to undo.
+
+### Step 6: copy the key to the VPS
 <!-- ci-skip: needs a real VPS -->
 ```
-ssh -i ~/.ssh/vps USER@SERVER
+ssh-copy-id -i ~/.ssh/vps $S
 ```
-Does: logs in with the key (see set-up-new-vps, "first contact").
-Check: you get a shell prompt.
-Undo: type `exit`.
+Does: puts the public key on the VPS, so the next login uses the key. It asks once for the VPS password from your provider's email.
+You should see: first `Are you sure you want to continue connecting`: type `yes` and tap Enter. Then the password question: paste or type the VPS password and tap Enter (nothing shows while you type). Then `Number of key(s) added: 1`.
+If you see "Permission denied" instead: the password or user name is wrong. Check the provider's email and do step 5 again. No password in the email: use "reset root password" on the provider's control panel. Some providers allow only key login, or make you set a new password the first time you log in. Then log in once with the provider's web console (a "console" or "VNC" button in the control panel), set the new password there, and repeat this step. If the provider offers a field for your public key when you create the VPS, ask for help (below) and we will give you the text to paste there. If you see "Could not resolve hostname" or "usage:": the app was closed and `S` is lost; do step 5 again. If you see "Connection timed out": the IP address is wrong or the VPS is off; check the provider's control panel.
+Undo: not needed: the key alone lets nobody in without the secret half on your phone. To remove it anyway, ask for help (below).
 
-### Step 3: install Claude Code
+### Step 7: log in with the key
+<!-- ci-skip: needs a real VPS -->
+```
+ssh -i ~/.ssh/vps $S
+```
+Does: logs in to your VPS with the key. From now on, the commands you type run on the VPS, not on the phone.
+You should see: `Enter passphrase for key`: the passphrase from step 3 (type it, tap Enter), then a welcome text and a new prompt that looks different from the phone's, for example `[root@myserver ~]#`. If the passphrase question does not come, that is fine too: the phone remembered it.
+If you see "Permission denied (publickey)" instead: step 6 did not finish. Do step 6 again.
+Undo: type `exit` and tap Enter to go back to the phone.
+
+### Step 8: install Claude Code on the VPS
+Paste these four boxes one at a time, each followed by Enter. Wait for the prompt after each. The first two print nothing: that is normal. The third box opens a viewer that fills the screen with the installer's text; it is not frozen. Reading it is optional: type `q` to leave it, then paste the fourth box.
 ```
 U=https://claude.ai/install.sh
+```
+```
 curl -fsSL $U -o i.sh
+```
+```
 less i.sh
+```
+```
 bash i.sh
 ```
-Does: downloads the installer, lets you read it, then runs it.
-Check: `claude --version` prints a version.
+Does: downloads the installer, shows it so you (or someone you trust) can read it, then runs it.
+You should see: after the fourth box, a few lines of progress, then the prompt again with no line containing the word `error`.
+If you see "curl: command not found" or a line with `error` instead: stop and ask for help (below) with the step number and that line.
 Undo: `rm -rf ~/.local/bin/claude ~/.local/share/claude`
 
-### Step 4: harden the server
+### Step 9: check Claude Code works
+```
+claude --version
+```
+Does: asks Claude Code for its version number.
+You should see: a version number such as `2.1.0 (Claude Code)`; any number is fine. Then go on to step 10.
+If you see "command not found" instead: type `exit` and tap Enter (you are back on the phone), paste the step 7 box again, then repeat this step. A new login finds the new program. If step 7 fails, the app lost `S`: do step 5, then step 7.
+Undo: nothing to undo.
+
+### Step 10: harden the server
+Your new VPS does not have our guide yet, so Claude reads it from the public web. Paste these four boxes one at a time (do not type them: the phone would turn the quote marks into curly ones), each followed by Enter. The first three print nothing: that is normal. If you closed the app or lost the connection, log in again with step 7 and paste the boxes again: they are forgotten on the VPS too. Keep this window open until Claude says it is done: hardening changes how you log in, and a closed window is the one thing that can lock you out.
+<!-- ci-skip: saves the guide address, nothing to run -->
+```
+A=https://raw.githubusercontent.com
+```
+Replace OWNER with the GitHub owner of the repo.
+<!-- ci-skip: saves the guide address, nothing to run -->
+```
+B=OWNER/claude-setup-public/main
+```
+<!-- ci-skip: saves the guide address, nothing to run -->
+```
+G=$A/$B/wiki/howto/set-up-new-vps.md
+```
 <!-- ci-skip: needs a Claude account and a real VPS -->
 ```
-claude "follow set-up-new-vps"
+claude "follow the guide at $G"
 ```
-Does: your Claude follows [set-up-new-vps](set-up-new-vps.md): dry run first, then the real run.
-Check: the scan score after is better than before.
-Undo: the guide's rollback section; your backup.
+Does: your Claude fetches [set-up-new-vps](set-up-new-vps.md) from that address and follows it: dry run first, then the real run. If it asks to fetch the web address, choose Yes.
+You should see: the first time, Claude asks how to sign in: choose your Claude account (the paid plan), not an API key. Then it shows a sign-in link. Long-press it, open it in your browser, sign in to your Claude account, copy the code it shows, and paste it back into the terminal app. Claude shows questions as a list with numbers. To choose, type the number next to your answer, or tap Enter for the highlighted one. If Claude first asks about a colour theme, tap Enter. If it asks whether to trust this folder, choose Yes. Claude asks before each command it runs: choose Yes, unless the question says it will delete your files or data; then choose No and ask for help. A "dry run" is a rehearsal that shows every change without making it. At the end Claude reports a scan score (a number: higher is safer) before and after.
+If you see the score after is not better than before instead: stop, change nothing, and ask for help (below). The server keeps working while you wait.
+Undo: ask for help (below); we roll back with you, or restore your backup.
 
 ## Get help
-Open an issue on your setup issue page and describe the step number and the message you saw. Do not paste keys or passwords.
+Write a comment on your setup issue page (the link we sent you) and describe the step number and the message you saw. Do not paste keys or passwords. The file ending in `.pub` is the public half and is safe to share; never share the file without `.pub`. Terminal text can contain your IP address: cut it out, or describe the message in words.
 
 ## Uninstall
+On the VPS (log in with step 7 first, and check the prompt looks like the VPS one, not the phone one), paste each box, then Enter:
 ```
 rm -rf ~/.local/bin/claude
+```
+```
 rm -rf ~/.local/share/claude
+```
+```
 rm -rf ~/.claude
+```
+Then type `exit` and tap Enter to go back to the phone, and paste:
+```
 rm -f ~/.ssh/vps ~/.ssh/vps.pub
 ```
-Does: removes Claude Code, its settings and the key.
-Check: `command -v claude` prints nothing.
-Undo: none; reinstall from step 3.
+Does: removes Claude Code and its settings from the VPS, and the key from the phone.
+Check: on the VPS, `command -v claude` prints nothing (an empty line is the good result).
+Undo: none; reinstall from step 8.
 
 ## For maintainers: the CI check (#1206)
 `tools/run-quickstart-blocks` runs every command block above, in order, in one shell with a throwaway HOME. A block preceded by `<!-- ci-skip: REASON -->` is skipped (needs a real VPS or account). CI runs it on AlmaLinux 10 and Debian 12 containers.
