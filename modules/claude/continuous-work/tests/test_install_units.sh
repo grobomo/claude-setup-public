@@ -31,6 +31,7 @@ check "2g ux-walk-trigger units: trigger path real, role-agents path real, hourl
 check "2i ux-walk-trigger keeps its off switches on by default (#1291)" 'grep -q "^Environment=UX_WALKER_ENABLED=1$" "$U/ux-walk-trigger.service" && grep -q "^Environment=UX_MAX_CARDS=3$" "$U/ux-walk-trigger.service"'
 check "2h alarm-agent units: script path real, dry run kept, every 10 min, enabled (#1225)"  '[ -s "$U/alarm-agent.timer" ] && ! grep -q "%h/claude-setup" "$U/alarm-agent.service" && [ -f "$(sed -n "s/^ExecStart=.* -I \(.*run-alarm-agent.py\)$/\1/p" "$U/alarm-agent.service")" ] && grep -q "^Environment=ALARM_AGENT_FILE=0$" "$U/alarm-agent.service" && grep -q "^OnUnitActiveSec=10min" "$U/alarm-agent.timer" && grep -q "enable --now alarm-agent.timer" "$T/sysctl.log"'
 check "2j qa-notes units: tool path real, --hourly, every 10 min, 600 s, enabled (#1378)" '[ -s "$U/qa-notes.timer" ] && ! grep -q "%h/claude-setup" "$U/qa-notes.service" && [ -f "$(sed -n "s/^ExecStart=\/usr\/bin\/python3 -I \(.*write-qa-notes\) --hourly$/\1/p" "$U/qa-notes.service")" ] && grep -q "^TimeoutStartSec=600$" "$U/qa-notes.service" && grep -q "^OnUnitActiveSec=10min$" "$U/qa-notes.timer" && grep -q "enable --now qa-notes.timer" "$T/sysctl.log"'
+check "2k merge-sweep units: script path real, env file, every 2 min, enabled (#1553)" '[ -s "$U/claude-merge-sweep.timer" ] && ! grep -q "%h/claude-setup" "$U/claude-merge-sweep.service" && [ -f "$(sed -n "s/^ExecStart=\/bin\/sh //p" "$U/claude-merge-sweep.service")" ] && grep -q "^EnvironmentFile=-.*claude-wake.env$" "$U/claude-merge-sweep.service" && grep -q "^OnUnitActiveSec=2min$" "$U/claude-merge-sweep.timer" && grep -q "enable --now claude-merge-sweep.timer" "$T/sysctl.log"'
 out=$(sh "$I" undo 2>&1); rc=$?
 check "8 undo exits 0" '[ $rc -eq 0 ]'
 check "9 undo removes watchdog units and disables the timer" '[ ! -e "$U/office-watchdog.service" ] && [ ! -e "$U/office-watchdog.timer" ] && grep "disable --now" "$T/sysctl.log" | grep -q office-watchdog.timer'
@@ -41,6 +42,7 @@ check "9e undo disables the archive-done timer" 'grep "disable --now" "$T/sysctl
 check "9g undo disables and removes the ux-walk-trigger units" 'grep "disable --now" "$T/sysctl.log" | grep -q ux-walk-trigger.timer && [ ! -e "$U/ux-walk-trigger.service" ] && [ ! -e "$U/ux-walk-trigger.timer" ]'
 check "9f undo disables the ux-walk timer" 'grep "disable --now" "$T/sysctl.log" | grep -q ux-walk.timer'
 check "9h undo disables and removes the alarm-agent units" 'grep "disable --now" "$T/sysctl.log" | grep -q alarm-agent.timer && [ ! -e "$U/alarm-agent.service" ] && [ ! -e "$U/alarm-agent.timer" ]'
+check "9i undo disables and removes the merge-sweep units (#1553)" 'grep "disable --now" "$T/sysctl.log" | grep -q claude-merge-sweep.timer && [ ! -e "$U/claude-merge-sweep.service" ] && [ ! -e "$U/claude-merge-sweep.timer" ]'
 check "9i undo disables and removes the qa-notes units" 'grep "disable --now" "$T/sysctl.log" | grep -q qa-notes.timer && [ ! -e "$U/qa-notes.service" ] && [ ! -e "$U/qa-notes.timer" ]'
 check "10 undo removes the others too" '[ -z "$(ls "$U")" ]'
 echo "---"; echo "passed $pass, failed $fail"

@@ -28,6 +28,8 @@
 # after the router: merges green worker PRs while I am down, #324). Off
 # unless set. Before it, RETARGET_CMD (default tools/retarget-stacked-prs,
 # #516): stacked PRs whose base PR merged -> base main, rebased.
+# #1553: skipped when claude-merge-sweep.timer is installed
+# (MERGE_TIMER_FILE); MERGE_SWEEP_IN_WAKE=1 forces it here.
 # REAP_ORPHANS_ENABLED (1: after the router, run REAP_CMD, default
 # tools/reap-worker-orphans: worker processes left by timed-out Bash
 # calls, #810). Off unless set; needs ROUTE_ENABLED=1.
@@ -214,9 +216,15 @@ if [ "${ROUTE_ENABLED:-}" = 1 ]; then
     tail -n 1500 "$HIS" > "$HIS.tmp" && mv -f "$HIS.tmp" "$HIS"
   fi
 fi
-# Merge sweep (#324): after the router, so a review it wrote this tick
-# counts. Same gates as a worker's self-merge (tools/self-merge-pr).
-if [ "${MERGE_SWEEP_ENABLED:-}" = 1 ]; then
+# Merge sweep (#324): same gates as a worker's self-merge. #1553: its
+# own timer (claude-merge-sweep, run-merge-sweep.sh) runs it when
+# installed; a review the router writes now counts on the next sweep
+# run (~2 min). Here only on hosts without that timer, or with
+# MERGE_SWEEP_IN_WAKE=1 (0 = never here).
+MT=${MERGE_TIMER_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/claude-merge-sweep.timer}
+IW=${MERGE_SWEEP_IN_WAKE:-}
+[ -z "$IW" ] && { if [ -f "$MT" ]; then IW=0; else IW=1; fi; }
+if [ "${MERGE_SWEEP_ENABLED:-}" = 1 ] && [ "$IW" = 1 ]; then
   # #516: first point stacked PRs whose base merged at main.
   RC=${RETARGET_CMD-$P/tools/retarget-stacked-prs}
   step retarget timeout -k 10 300 "$RC" || log "retarget failed (rc $?)"
