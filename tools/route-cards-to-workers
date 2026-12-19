@@ -2093,7 +2093,10 @@ class Router:
                     self.c.execute("UPDATE routes SET miss=miss+1 WHERE card=?", (card,))
             elif state == "running" and miss and not self.dry:
                 self.c.execute("UPDATE routes SET miss=0 WHERE card=?", (card,))
-            gone = x is None or x.get("state") != "OPEN" or not for_workers(x)
+            # #1561: a review row (open PR) outlives a manager/blocked label:
+            # the PR's conflicts and fixes still go back to its worker.
+            gone = x is None or x.get("state") != "OPEN" or (
+                state != "review" and not for_workers(x))
             if gone or moved:
                 if x is not None and x.get("state") == "OPEN" and not for_workers(x):
                     # #1046: the manager took a routed card: loud, not silent
