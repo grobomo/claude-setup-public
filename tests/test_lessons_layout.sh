@@ -3,6 +3,10 @@
 # branches that each add a lesson merge clean, in any
 # order, and the generated index lists both.
 # shellcheck disable=SC2015
+# a git hook (pre-push) exports GIT_DIR; without this unset the repos below
+# would be the real one (#1287)
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 fail=0

@@ -74,15 +74,9 @@ F_QA="#9 -> Done (closed due to no response after 48 hours)" sh "$D/run-secretar
 check "9 closed cards logged" 'tail -n 1 $LOG | grep -q "secretary: qa-close: #9 -> Done"'
 F_QA_FAIL=1 sh "$D/run-secretary.sh"; rc=$?
 check "10 qa-close fails: exit 1, logged" '[ $rc -eq 1 ] && tail -n 1 $LOG | grep -q "qa-close FAILED: board: gh failed"'
-# #1076: write-qa-notes --hourly after a good collect; output logged.
-rm -f "$T/qn.ran"; F_COLLECT_FAIL=1 sh "$D/run-secretary.sh"
-check "QN1 collect failed: write-qa-notes not run" '[ ! -e "$T/qn.ran" ]'
-n0=$(grep -c . "$LOG"); sh "$D/run-secretary.sh"; rc=$?
-check "QN2 runs with --hourly, quiet when nothing posted" '[ $rc -eq 0 ] && [ "$(cat "$T/qn.ran")" = --hourly ] && [ "$(grep -c . $LOG)" = "$n0" ]'
-F_QN="$(printf '#70: note posted\nalert queued: item 7')" sh "$D/run-secretary.sh"
-check "QN3 notes and alert logged, one line" 'tail -n 1 $LOG | grep -q "secretary: qa-notes: #70: note posted;alert queued: item 7$"'
-F_QN_FAIL=1 sh "$D/run-secretary.sh" 2>/dev/null; rc=$?
-check "QN4 write-qa-notes fails: exit 1, logged" '[ $rc -eq 1 ] && tail -n 1 $LOG | grep -q "qa-notes FAILED: write-qa-notes: gh down"'
+# #1378: qa-notes moved to its own unit; the relay run never calls it.
+rm -f "$T/qn.ran"; sh "$D/run-secretary.sh"; rc=$?
+check "QN1 write-qa-notes not run by the secretary (#1378)" '[ $rc -eq 0 ] && [ ! -e "$T/qn.ran" ]'
 # #172: L2 (support agent; env var L1=) runs once per NEW issue (not comments), any repo prefix.
 rm -f "$T/l1.ran"; F_COLLECT="$(printf 'o/a: queued 2: #190 new issue, #12 comment\no/b: queued 1: #3 new issue')" sh "$D/run-secretary.sh"
 check "11 L2 per new issue, repo kept (#172)" '[ "$(cat "$T/l1.ran")" = "$(printf "o/a#190\no/b#3")" ]'
