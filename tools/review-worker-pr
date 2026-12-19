@@ -120,6 +120,15 @@ def route_start():
 RS = route_start()
 
 
+def grade_tool():
+    """#1491: tools/grade-worker-pr as a module, for pr_diff()."""
+    p = os.path.join(HERE, "grade-worker-pr")
+    spec = importlib.util.spec_from_loader("grade_tool", importlib.machinery.SourceFileLoader("grade_tool", p))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
 def gh(*a):
     r = subprocess.run(["gh", *a], capture_output=True, text=True)
     if r.returncode:
@@ -242,9 +251,14 @@ def main(a):
                               "--json", "title,body,comments"))
         owner = os.environ.get("ROUTE_OWNER") or gh("api", "user", "--jq", ".login").strip()
         plan = RS.plan_of(issue.get("comments", []), owner) or ("Plan", "(none)")
-        diff = gh("pr", "diff", n, "-R", repo)
+        diff = grade_tool().pr_diff(n, repo)
         if len(diff) > MAX_DIFF:
-            diff = diff[:MAX_DIFF] + "\n[diff truncated by the review tool]\n"
+            # #1491: a 300+ file PR: the file list first, so the model
+            # still sees every path the truncated diff leaves out.
+            names = [ln[6:] for ln in diff.splitlines() if ln.startswith("+++ b/")]
+            diff = (f"[diff of {len(names)} files truncated to {MAX_DIFF} chars by the review tool;"
+                    " files changed:]\n" + "\n".join(names)[:8000] + "\n\n" + diff[:MAX_DIFF]
+                    + "\n[diff truncated by the review tool]\n")
         tag = "DATA-" + secrets.token_hex(8)
         data = (f"Card #{card}: {issue.get('title', '')}\n\n{issue.get('body', '')}\n\n"
                 f"{plan[0]}:\n{plan[1]}\n\nPR title: {pr.get('title', '')}\n\n"
