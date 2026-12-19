@@ -22,7 +22,7 @@ One run (the wake timer calls it before the router):
    changes.
 4. At most DISPATCH_PER_RUN (2) cards go to
    `triage-issue-with-l1 dispatch N`. Its exit code:
-   0 L1 took the manager label off, 1 no, 4 already has a Plan/Brief -> marker written;
+   0 L2 took the manager label off, 1 no, 4 already has a Plan/Brief -> marker written;
    3 (cap, usage pause, STOP-ALL) -> stop this run, no marker;
    5 (gh error) or anything else -> no marker, tried next run.
 --dry-run: print the cards it would adopt and send, change nothing.
@@ -171,7 +171,7 @@ def main(argv):
     adopt(cards, issues, dry)
     if os.environ.get("L1_DISPATCH", "1") == "0":
         return 0
-    # 0050/#1499: only manager-held cards go to L1; the rest are the router's
+    # 0050/#1499: only manager-held cards go to L2; the rest are the router's
     def for_l1(names):
         return (worker_card.held_back(names) == worker_card.MANAGER
                 and worker_card.BLOCKED not in names)

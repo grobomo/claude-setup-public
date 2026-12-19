@@ -42,7 +42,7 @@ export ADOPT_CMD="$T/adopt"
 unset L1_DISPATCH DISPATCH_PER_RUN
 run() { rm -f "$T/disp.log"; out=$(python3 -I "$S" "$@" 2>&1); rc=$?; }
 sent() { tr '\n' ' ' < "$T/disp.log" 2>/dev/null; }
-# cards (#1499: L1 gets manager-held cards only): 5 Queued P2;
+# cards (#1499: L2 gets manager-held cards only): 5 Queued P2;
 # 6 Queued P1; 7 Review; 8 Now; 9 Queued closed; 10 Queued P2 pinned
 # (all manager); 11 Queued no label; 12 Queued manager+blocked
 cat > "$T/cards.json" <<'EOF'
