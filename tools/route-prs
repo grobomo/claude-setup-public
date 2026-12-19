@@ -32,6 +32,12 @@
 #   Open PRs only; REST reads (#1374, not GraphQL): comments and
 #   reviews, plus the PR commit list only when a candidate ask
 #   exists (#1541): 2 or 3 per PR. gh error -> false.
+# sent_back (#1575): a manager change request newer than the last
+#   real commit exists (as changes, but also when the worker body
+#   answers it or an .ok file crossed it): the router keeps the PR
+#   out of the review wake until a push.
+# ok_head (#1575): an owner review starting "Manager: OK" on the
+#   head commit (guard-protected-merge.py OK_PREFIX): already OK'd.
 # merged (#331): mergedAt (ISO 8601, UTC "Z"), "" if not merged.
 # ask_at (#547): epoch seconds of that comment, 0 if none. A "changes"
 #   review newer than the last fix run is a new ask even on the same
@@ -164,7 +170,8 @@ def owner():
                     pass  # no cache is only slower
         OWNER.append(o)
     return OWNER[0]
-ITEM = ".[] | {login: .user.login, body, at: (.created_at // .submitted_at)}"
+ITEM = (".[] | {login: .user.login, body, at: (.created_at // .submitted_at),"
+        " sha: (.commit_id // \"\")}")
 def rest(path, jq):
     """#1374: `gh api --paginate PATH --jq JQ`; one JSON value per
     line (a string for a plain field). Raises on a gh error."""
@@ -181,8 +188,13 @@ def rest(path, jq):
             except ValueError:
                 out.append(l.strip())
     return out
+FLAGS = {}  # #1575: number -> {"sent_back", "ok_head"}
+OK_PREFIX = "Manager: OK"  # same as guard-protected-merge.py
 def ask(x):
-    """(body, epoch) of the newest change request after the last non-merge commit, or None."""
+    """(body, epoch) of the newest change request after the last non-merge commit, or None.
+    #1575: also sets FLAGS[number]: sent_back (such a request exists,
+    even if answered or crossed by an OK) and ok_head (a "Manager: OK"
+    review on the head commit)."""
     if x.get("state") != "OPEN":
         return None
     try:
@@ -192,8 +204,13 @@ def ask(x):
         q = "%s?per_page=100"
         ms = (rest(q % ("repos/%s/issues/%s/comments" % (R, n)), ITEM) +
               rest(q % ("repos/%s/pulls/%s/reviews" % (R, n)), ITEM))
+        head = x.get("headRefOid") or ""
+        oks = [m for m in ms if head and m.get("sha") == head and
+               (m.get("body") or "").lstrip().startswith(OK_PREFIX)]
         ms = [m for m in ms if asks(m.get("body"))]
-        me = owner() if ms else ""  # gh api user only when needed
+        me = owner() if ms or oks else ""  # gh api user only when needed
+        FLAGS[n] = {"sent_back": False, "ok_head":
+                    any(me and m.get("login") == me for m in oks)}
         hits = [(when(m.get("at")), m.get("body")) for m in ms
                 if me and m.get("login") == me]
         if not hits:
@@ -216,6 +233,7 @@ def ask(x):
         if not hits:
             return None
         t, body = max(hits, key=lambda h: h[0])
+        FLAGS[n]["sent_back"] = True
         # #879: the manager approved this head locally: the send-back
         # crossed a worker push.
         if approved(x):
@@ -341,6 +359,8 @@ def build(x):
             "fix": fix(x), "pending": pending(x),
             "changes": a is not None, "ask": a[0] if a else "",
             "ask_at": a[1] if a else 0,
+            "sent_back": FLAGS.get(x["number"], {}).get("sent_back", False),
+            "ok_head": FLAGS.get(x["number"], {}).get("ok_head", False),
             "merged": x.get("mergedAt") or "",
             "reddit": reddit(x.get("body")),
             "bodytag": body_tag(x.get("body"))}

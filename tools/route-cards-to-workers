@@ -2367,6 +2367,12 @@ class Router:
             # #1559: reviewed and OK'd, only held (P0 #555): not a review wait
             self.approved_held.append({"card": card, "pr": url, "reason": "approved, held"})
             return
+        if p.get("ok_head") or p.get("sent_back"):
+            # #1575: a protected OK on the head (a hand merge waits), or
+            # sent back with no push since (the worker's turn): no review wait
+            why = "protected OK, held" if p.get("ok_head") else "sent back, no push"
+            self.approved_held.append({"card": card, "pr": url, "reason": why})
+            return
         self.waiting.append({"card": card, "worker": worker, "pr": url,
                              "head": p.get("head") or "",
                              "since": row[0] if row else now})
