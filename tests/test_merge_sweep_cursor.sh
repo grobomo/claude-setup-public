@@ -80,5 +80,25 @@ SWEEP_MAX_PRS=20 run 10; SWEEP_MAX_PRS=20 run 11; SWEEP_MAX_PRS=20 run 12; SWEEP
 t "all 5 not-OK PRs visited in run 1" '[ "$(seen 10 | awk "\$1>50" | sort -u | wc -l)" = 5 ]'
 t "all 55 PRs visited within 4 runs" '[ "$(cat "$T"/out1[0123] | grep -o "PR [0-9]* (" | sort -u | wc -l)" = 55 ]'
 t "reached line logs both cursors" 'grep -q "cursor PR [0-9]*, OK cursor PR [0-9]*" "$T/out10"'
+# #1497: a slow PR list counts in the budget; a tail is reserved.
+# List takes 3 s, budget 3, tail 2: loop must stop at once (old
+# code started its clock after the list and handled all 30).
+rm -f "$T/st/merge-sweep.json" "$T/rv/"*
+python3 - "$T/list.json" <<'PY'
+import json, sys
+h = "%040d"
+prs = [{"number": n, "headRefName": f"claude2/{n}-x",
+        "headRefOid": h % n, "isDraft": True} for n in range(1, 31)]
+json.dump(prs, open(sys.argv[1], "w"))
+PY
+cat >"$T/bin/gh" <<G
+#!/bin/sh
+case "\$1 \$2" in "pr list") sleep 3; cat "$T/list.json" ;; *) echo '[]' ;; esac
+G
+SWEEP_MAX_PRS=0 SWEEP_BUDGET=3 SWEEP_TAIL=2 run 14
+t "slow list: loop stops, exit 0" '[ "$(cat "$T/rc14")" = 0 ] && grep -q "reached 0 of 30" "$T/out14"'
+t "no time left: alerts skipped, logged" 'grep -q "no time left, skip alerts" "$T/out14"'
+SWEEP_MAX_PRS=0 SWEEP_BUDGET=60 SWEEP_TAIL=2 run 15
+t "enough time: all handled, alerts not skipped" '! grep -q "no time left" "$T/out15" && ! grep -q "reached" "$T/out15"'
 echo "pass $pass fail $fail"
 [ "$fail" = 0 ]
