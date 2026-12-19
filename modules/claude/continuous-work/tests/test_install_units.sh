@@ -30,6 +30,7 @@ check "2f ux-walk units: tool path real, Mon 09:00 Chicago, enabled (#961)" '[ -
 check "2g ux-walk-trigger units: trigger path real, role-agents path real, hourly, enabled (#1057)" '[ -s "$U/ux-walk-trigger.timer" ] && ! grep -q "%h/claude-setup" "$U/ux-walk-trigger.service" && [ -f "$(sed -n "s/^ExecStart=.* -I \([^ ]*trigger-role-agent.py\) ux$/\1/p" "$U/ux-walk-trigger.service")" ] && grep -q "^ConditionPathExists=.*/role-agents/roles/ux.md$" "$U/ux-walk-trigger.service" && grep -q "^OnUnitActiveSec=1h" "$U/ux-walk-trigger.timer" && grep -q "enable --now ux-walk-trigger.timer" "$T/sysctl.log"'
 check "2i ux-walk-trigger keeps its off switches on by default (#1291)" 'grep -q "^Environment=UX_WALKER_ENABLED=1$" "$U/ux-walk-trigger.service" && grep -q "^Environment=UX_MAX_CARDS=3$" "$U/ux-walk-trigger.service"'
 check "2h alarm-agent units: script path real, dry run kept, every 10 min, enabled (#1225)"  '[ -s "$U/alarm-agent.timer" ] && ! grep -q "%h/claude-setup" "$U/alarm-agent.service" && [ -f "$(sed -n "s/^ExecStart=.* -I \(.*run-alarm-agent.py\)$/\1/p" "$U/alarm-agent.service")" ] && grep -q "^Environment=ALARM_AGENT_FILE=0$" "$U/alarm-agent.service" && grep -q "^OnUnitActiveSec=10min" "$U/alarm-agent.timer" && grep -q "enable --now alarm-agent.timer" "$T/sysctl.log"'
+check "2j qa-notes units: tool path real, --hourly, every 10 min, 600 s, enabled (#1378)" '[ -s "$U/qa-notes.timer" ] && ! grep -q "%h/claude-setup" "$U/qa-notes.service" && [ -f "$(sed -n "s/^ExecStart=\/usr\/bin\/python3 -I \(.*write-qa-notes\) --hourly$/\1/p" "$U/qa-notes.service")" ] && grep -q "^TimeoutStartSec=600$" "$U/qa-notes.service" && grep -q "^OnUnitActiveSec=10min$" "$U/qa-notes.timer" && grep -q "enable --now qa-notes.timer" "$T/sysctl.log"'
 out=$(sh "$I" undo 2>&1); rc=$?
 check "8 undo exits 0" '[ $rc -eq 0 ]'
 check "9 undo removes watchdog units and disables the timer" '[ ! -e "$U/office-watchdog.service" ] && [ ! -e "$U/office-watchdog.timer" ] && grep "disable --now" "$T/sysctl.log" | grep -q office-watchdog.timer'
@@ -40,6 +41,7 @@ check "9e undo disables the archive-done timer" 'grep "disable --now" "$T/sysctl
 check "9g undo disables and removes the ux-walk-trigger units" 'grep "disable --now" "$T/sysctl.log" | grep -q ux-walk-trigger.timer && [ ! -e "$U/ux-walk-trigger.service" ] && [ ! -e "$U/ux-walk-trigger.timer" ]'
 check "9f undo disables the ux-walk timer" 'grep "disable --now" "$T/sysctl.log" | grep -q ux-walk.timer'
 check "9h undo disables and removes the alarm-agent units" 'grep "disable --now" "$T/sysctl.log" | grep -q alarm-agent.timer && [ ! -e "$U/alarm-agent.service" ] && [ ! -e "$U/alarm-agent.timer" ]'
+check "9i undo disables and removes the qa-notes units" 'grep "disable --now" "$T/sysctl.log" | grep -q qa-notes.timer && [ ! -e "$U/qa-notes.service" ] && [ ! -e "$U/qa-notes.timer" ]'
 check "10 undo removes the others too" '[ -z "$(ls "$U")" ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
