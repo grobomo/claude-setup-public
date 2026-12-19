@@ -32,7 +32,7 @@ note (not the watches that are over: board qa-close handles those):
   write-qa-notes --dry-run  print notes and alerts; post nothing
 
 Time budget (#1321): after WQN_BUDGET seconds (default 480, under
-run-secretary's 600 s kill) no new card is started; each left-over
+the qa-notes.service TimeoutStartSec=600) no new card is started; each left-over
 card prints "#N: left for next run (budget)". A card already begun
 is finished (never stop between say and mark). With --hourly the
 run then does not count as the hourly one: .last is set so the next
