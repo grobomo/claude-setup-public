@@ -91,6 +91,12 @@ def set_task(text):
     _, p = status_path(".task")
     if not text:
         if os.path.exists(p):
+            # #1503: remember the card cleared, so the timer writer
+            # does not put it straight back from the transcript.
+            m = re.match(r"#(\d+)", load_task())
+            if m:
+                save(status_path(".cleared")[1],
+                     {"card": m.group(1), "time": int(time.time())})
             os.remove(p)
         return 0
     save(p, {"time": int(time.time()), "task": text})

@@ -6,7 +6,7 @@ Owner "manager" means the manager Claude acts; "user" means it goes to Pending a
 
 ## Router and queue
 
-- ALL IDLE / NO CARDS (manager): workers have no worker-ok card. Write "Plan:" specs on Queued cards now (worker priority 1). Never refill by hand from an empty-queue bug: fix the router.
+- ALL IDLE / NO CARDS (manager): workers have no startable card (not manager, not blocked). Write "Plan:" specs on Queued cards now (worker priority 1). Never refill by hand from an empty-queue bug: fix the router.
 - ROUTER OFF (manager): `ROUTE_ENABLED` is not 1 in the wake env. Find who turned it off (changelog) before turning it on.
 - ROUTER DEAD (manager): no router heartbeat (check `claude-wake.timer` and `ROUTE_ENABLED`), or routes.db unreadable (check disk space and the file; never delete the db).
 - ROUTER ERRORS (manager): router steps fail. Read the router log for the named step; fix the step, not the alarm.
@@ -26,4 +26,5 @@ Owner "manager" means the manager Claude acts; "user" means it goes to Pending a
 ## PRs and deploys
 
 - OLD PR (manager): a worker PR open over 4 h. Merge, send back, or close it today.
+- MERGE BACKLOG (manager, not in the alarm agent allowlist): approved PRs (OK on the current head) wait to merge, one line for all (#1396). Check the merge trains / batch train (#1342); the line names the oldest PR.
 - deploy:* (manager, from `tools/deploy-main`; plan step 1): main could not be deployed to the live tree. Read the deploy log; fix the tree or the merge, never force.

@@ -218,6 +218,13 @@ def main(a):
     if g.returncode not in (0, 1):
         die(f"grade-worker-pr could not grade (rc {g.returncode})")
     grade_lines = g.stdout.strip().splitlines()
+    # #1247: a card started with a process must show its Process: line
+    # and every Evidence heading; a check that did not run says so.
+    e = subprocess.run([os.environ.get("EVIDENCE_CMD") or os.path.join(HERE, "check-process-evidence"),
+                        "--card", card, "-"], input=pr.get("body") or "",
+                       capture_output=True, text=True)
+    ev = e.stdout.strip().splitlines() if e.returncode in (0, 1) else []
+    grade_lines += ev or [f"process evidence: not run (rc {e.returncode})"]
     files = [f.get("path", "") for f in pr.get("files") or []]
     guard = [f for f in files if GUARD.search(f)]
     out_dir = os.environ.get("REVIEW_DIR") or os.path.join(RS.STATE, "auto-reviews")
@@ -241,7 +248,7 @@ def main(a):
         tag = "DATA-" + secrets.token_hex(8)
         data = (f"Card #{card}: {issue.get('title', '')}\n\n{issue.get('body', '')}\n\n"
                 f"{plan[0]}:\n{plan[1]}\n\nPR title: {pr.get('title', '')}\n\n"
-                f"PR body:\n{pr.get('body', '')}\n\nMachine checks:\n{g.stdout}\n"
+                f"PR body:\n{pr.get('body', '')}\n\nMachine checks:\n" + "\n".join(grade_lines) + "\n"
                 f"Diff:\n{diff}").replace(tag, "")
         system = SYSTEM.format(tag=tag, rubric=open(RUBRIC, encoding="utf-8").read())
         prompt = f"{tag} begin\n{data}\n{tag} end\n"

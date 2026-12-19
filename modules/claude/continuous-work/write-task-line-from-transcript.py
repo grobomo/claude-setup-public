@@ -26,6 +26,9 @@ This runs from a timer (task-line-writer.timer, every 5 min):
    Queued card without the manager label or {claude}): the
    manager's last work is often a worker spec, so the model
    names that card; tools/doing refuses it (no --take here).
+7. #1503: a card tools/doing "" cleared in the last 30 min is never
+   set (record-claude-status.py keeps it in <name>.cleared): the
+   transcript of the clearing names it, so the model did.
 6. #626 resume: the current line's card in Queued (a 15 min idle
    moved it out of Now) -> board sync-now, before any model call.
 
@@ -106,6 +109,20 @@ def is_issue(n, runner=subprocess.run):
     except (OSError, subprocess.SubprocessError):
         return True
     return r.returncode in (0, 3)
+
+
+CLEARED_S = 1800  # #1503: a card the manager cleared stays out 30 min
+
+
+def recently_cleared(n, now):
+    """#1503: True when tools/doing "" cleared card n < CLEARED_S ago."""
+    try:
+        with open(status.status_path(".cleared")[1],
+                  encoding="utf-8") as f:
+            d = json.load(f)
+        return d.get("card") == n and now - d.get("time", 0) < CLEARED_S
+    except (OSError, ValueError, AttributeError, TypeError):
+        return False
 
 
 def write(line, runner=subprocess.run, cur=""):
@@ -253,6 +270,8 @@ def run(runner=subprocess.run, now=None):
         return "card unclear; kept" + note
     if number(line) == number(cur):
         return f"same card #{number(cur)}; kept" + note
+    if recently_cleared(number(line), now):
+        return f"#{number(line)} was cleared < 30 min ago; kept" + note
     return write(line, cur=cur) + note
 
 

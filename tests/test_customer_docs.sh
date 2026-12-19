@@ -10,13 +10,30 @@ bad() { echo "FAIL $1"; f=1; }
 # every command block line fits 38 columns
 awk '/^```/{b=!b;next} b&&length>38{print "line " NR ": " $0; e=1} END{exit e}' "$Q" \
   || bad "code line over 38 columns"
-# each step has Does, Check, Undo
+# each step has Does, You should see, If you see ... instead, Undo (#1313)
 n=$(grep -c '^### Step' "$Q")
 [ "$n" -gt 0 ] || bad "no steps"
-awk '/^### Step/{if(s&&!(d&&c&&u))print "FAIL step lacks Does/Check/Undo: " s; s=$0;d=c=u=0}
-  /^## /{if(s&&!(d&&c&&u))print "FAIL step lacks Does/Check/Undo: " s; s=""}
-  /^Does:/{d=1} /^Check:/{c=1} /^Undo:/{u=1}
-  END{if(s&&!(d&&c&&u))print "FAIL step lacks Does/Check/Undo: " s}' "$Q" | grep . && f=1
+awk 'function chk(){if(s&&!(d&&c&&x&&u))print "FAIL step lacks Does/You should see/If you see/Undo: " s}
+  /^### Step/{chk(); s=$0;d=c=x=u=0}
+  /^## /{chk(); s=""}
+  /^Does:/{d=1} /^You should see:/{c=1} /^If you see .* instead:/{x=1} /^Undo:/{u=1}
+  END{chk()}' "$Q" | grep . && f=1
+# step 1 names both phone apps and the F-Droid fallback (#1313)
+for w in 'iSH' 'Termux' 'F-Droid' 'apk add openssh-client' 'pkg install openssh'; do
+  grep -qF -- "$w" "$Q" || bad "missing: $w"
+done
+# no placeholder the reader must invent (#1313)
+grep -nE 'USER@SERVER|<[A-Z_]+>' "$Q" && bad "placeholder left"
+# #1318: the guide step fetches a pinned URL (never main), saves
+# it to a path, and the claude line uses that same path.
+g=$(grep -n 'curl.*set-up-new-vps' "$Q" | head -1)
+[ -n "$g" ] || bad "no step fetches set-up-new-vps"
+blk=$(awk '/^```/{b=!b;next} b' "$Q")
+echo "$blk" | grep -q '/main/' && bad "guide URL uses /main/"
+echo "$blk" | grep -q '^V=\$V1\$V2$\|^V=[0-9a-f]\{7,\}\|^V=v[0-9]' || bad "guide URL not pinned (V=)"
+out=$(echo "$blk" | sed -n 's/^curl .* -o \(.*set-up-new-vps.md\)$/\1/p' | head -1)
+[ -n "$out" ] && echo "$blk" | grep -qF "claude \"follow $out\"" \
+  || bad "claude line path does not match curl -o path"
 grep -q '^## Uninstall' "$Q" || bad "no uninstall"
 grep -q '^Draft. Not legal advice. Needs review by a lawyer before use with real customers.$' "$T" || bad "draft header"
 grep -q '^Version: ' "$T" || bad "version line"

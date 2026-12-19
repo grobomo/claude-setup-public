@@ -86,8 +86,12 @@ echo "$out" | grep -q external-links && no "fast skips links" || ok "fast skips 
 
 printf 'history-secrets: test key, reviewed\nhigh-vulns: test\n' > "$B/wiki/releases/audit-waivers.txt"
 out=$(python3 -I "$A" --fast --root "$B" v2.0.2 2>&1); rc=$?
-has "waived shown" "$out" "^WAIVED.*history-secrets"
-[ $rc -eq 0 ] && ok "waived blockers exit 0" || no "waived blockers exit 0"
+has "blocker waiver ignored" "$out" "^FAIL.*history-secrets.*waiver ignored: blocker"
+[ $rc -eq 1 ] && ok "waived blockers still exit 1" || no "waived blockers still exit 1 ($rc)"
+has "report keeps fail row" "$(cat "$B/wiki/releases/v2.0.2-audit.md")" "| history-secrets | fail | waiver ignored"
+printf 'stale-doc-paths: known\n' > "$B/wiki/releases/audit-waivers.txt"
+out=$(python3 -I "$A" --no-network --root "$B" v2.0.4 2>&1)
+has "non-blocker waived" "$out" "^WAIVED.*stale-doc-paths.*known"
 DEADPORT=$(python3 -I -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')
 out=$(OSV_URL=http://127.0.0.1:$DEADPORT/v1/query python3 -I "$A" --fast --root "$B" v2.0.3 2>&1)
 has "OSV down: high-vulns skip" "$out" "^SKIP.*high-vulns.*NOT checked"
