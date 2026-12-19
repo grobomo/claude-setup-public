@@ -14,7 +14,7 @@ The router and the merge sweep do these; they run outside the hook. Workers neve
 1. Write the flag file `~/.local/state/claude-setup/break-glass-pipeline` (STATE_DIR) with two lines:
 
    ```
-   reason: WHY, in one line (a card number helps)
+   reason: WHY (card number)
    expires: 2026-01-01T12:00:00Z
    ```
 
