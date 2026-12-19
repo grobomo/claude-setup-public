@@ -2,6 +2,7 @@
 """hand-merge-pr: the manager's merge of a protected-path PR (#716).
 
   hand-merge-pr PR_NUMBER [--over-changes "reason"] [--batch TOKEN]
+                [--wait [ROUNDS]]
 
 A raw `gh pr merge` of a protected PR is denied by the manager's hook
 (guard-protected-merge.py), because it left the card in Queued with
@@ -49,6 +50,14 @@ board step failed, 4 usage, 5 head's auto-review says changes.
    new push). At REFRESH_CAP (2, env) updates, a PR whose files share
    none with main's new commits (sweep.files_overlap False) merges
    with --match-head-commit instead. Overlap or unreadable: update.
+1d. --wait [ROUNDS] (#1557, default 3): when 1b updated the branch,
+   poll the new head's checks (WAIT_CI_TIMEOUT, 900 s), then run the
+   whole call again, as a fresh one (guard, OK carry, batch_refusal,
+   lock). The lock is taken per try only, never during the CI wait.
+   Stops at once, rc 1 with the reason, on red CI, a head that is not
+   old head + a main merge, a timeout, or ROUNDS used up. Progress
+   lines "round 2/3: ..." go to stderr. WAIT_POLL: seconds between
+   polls (30). Without --wait nothing changes.
 Env: GH (gh), BOARD, SECRETARY, ACCEPT_CMD (tools beside this file),
 REVIEW_DIR (auto-reviews, as approve-pr).
 """
@@ -62,6 +71,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from atomic_write import write_atomic  # noqa: E402
@@ -336,6 +346,45 @@ def batch_tree_check(sec, gh, tok, i, n):
     return 2
 
 
+def wait_for_ci(n, old, rnd, rounds):
+    """#1557: after update-branch, poll until the new head's checks
+    finish. None: green, merge again. Else the reason to stop: red CI,
+    timeout, or a head that is not old head + a main merge (no OK
+    carry, so a push by someone else is never merged blind). NOT under
+    the merge lock: other mergers go on meanwhile (#1363)."""
+    sweep = load(os.path.join(HERE, "route-merge-green-prs"), "sweep")
+    gh = env("GH", "gh")
+    poll = float(env("WAIT_POLL", "30"))
+    end = time.monotonic() + float(env("WAIT_CI_TIMEOUT", "900"))
+    repo = env("PR_REPO", "") or "{owner}/{repo}"
+    print(f"round {rnd}/{rounds}: branch updated, waiting for CI",
+          file=sys.stderr)
+    while True:
+        rc, out = run(gh, "pr", "view", n, "--json", "headRefOid",
+                      "--jq", ".headRefOid", err=False)
+        head = out.strip()
+        if rc == 0 and head and head != old:
+            break  # GitHub made the update commit
+        if time.monotonic() >= end:
+            return "branch update did not show up in time"
+        time.sleep(poll)
+    rc, out = run(gh, "api", "--method", "GET",
+                  f"repos/{repo}/commits/{head}", "--jq",
+                  '.parents | map(.sha) | join(" ")', err=False)
+    par = out.split()
+    if rc or len(par) != 2 or par[0] != old:
+        return f"head {head[:7]} is not a main merge of {old[:7]}"
+    while True:
+        why = ci_refusal(sweep, gh, n)
+        if why is None:
+            return None
+        if "still running" not in why:
+            return why
+        if time.monotonic() >= end:
+            return f"CI wait timed out: {why}"
+        time.sleep(poll)
+
+
 def duty(tool, ref=""):
     """#1134: one row in the manager duty ledger (tools/duty-ledger
     decides whether it counts), then mark children as nested so one
@@ -352,6 +401,19 @@ def duty(tool, ref=""):
 def main(argv):
     over = batch = None
     argv = list(argv)
+    rounds = 0
+    if "--wait" in argv:  # #1557
+        k = argv.index("--wait")
+        rounds = 3
+        if k + 1 < len(argv) and argv[k + 1].isdigit():
+            rounds = int(argv[k + 1])
+            argv = argv[:k] + argv[k + 2:]
+            if not [a for a in argv if a.isdigit()]:  # "--wait 7": PR 7
+                argv, rounds = [str(rounds)] + argv, 3
+        else:
+            argv = argv[:k] + argv[k + 1:]
+        if rounds < 1:
+            argv = []
     if "--batch" in argv:  # #1463
         k = argv.index("--batch")
         batch = argv[k + 1] if k + 1 < len(argv) else ""
@@ -365,6 +427,32 @@ def main(argv):
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 4
     n = argv[0]
+    rc = merge_once(n, over, batch)
+    if not rounds:
+        return rc
+    for rnd in range(1, rounds + 1):
+        if rc != 1 or not MOVED:  # merged, failed, or refused for good
+            return rc
+        old, why = MOVED.pop(), None
+        why = wait_for_ci(n, old, rnd, rounds)
+        if why:
+            print(f"not merged: {why}", file=sys.stderr)
+            return 1
+        print(f"round {rnd}/{rounds}: CI green, merging", file=sys.stderr)
+        rc = merge_once(n, over, batch)
+    if rc == 1 and MOVED:
+        print(f"not merged: main moved again; {rounds} rounds used up",
+              file=sys.stderr)
+    return rc
+
+
+MOVED = []  # old head, set by check_and_merge when it updated the branch
+
+
+def merge_once(n, over, batch):
+    """One full try (guard, CI, lock, merge, board steps), as a call
+    without --wait. The lock is held in here only (#1363)."""
+    del MOVED[:]
     tok = None
     if batch is not None:
         tok, why = load_token(batch)
@@ -456,6 +544,7 @@ def check_and_merge(sweep, gh, n, pr, tok=None, sec=""):
                 refresh_slot.take(n, pr["headRefOid"], count + 1)
             except OSError as e:
                 print(f"cannot save the refresh slot: {e}", file=sys.stderr)
+            MOVED.append(pr["headRefOid"])  # #1557: --wait goes on
         print(f"not merged: main moved ({behind} commits) since the PR's CI"
               " ran; " + (f"branch updated, re-run after CI (OK carries over)"
                           if urc == 0 else f"gh pr update-branch {n} failed"
