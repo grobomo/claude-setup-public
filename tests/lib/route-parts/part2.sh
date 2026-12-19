@@ -130,10 +130,10 @@ rm -rf "$T/proc/45"; : >"$T/log"
 printf '[{"number":12,"state":"OPEN","url":"u12","head":"h1","fix":"","pending":false}]' >"$T/prs/5"; r; r
 chk "V24 green: reviewed" '[[ $LOG == *"review 12"* ]] && [ -n "$(rv)" ]'
 review ""; echo no-blocking-findings >"$T/review.verdict"; r; : >"$T/log"
-rvnow; pr5 OPEN h2 ""; rvage5; r
-chk "V3b plain re-push after 10 min: still waits 1 h" '[[ $LOG != *review* ]] && [[ $OUT == *"1 per card per hour"* ]]'
-rvage; r
-chk "V3b plain re-push after 1 h: reviewed" '[[ $LOG == *"review 12"* ]] && [[ $(rv) == *"u12:h2:0:"* ]]'
+rvnow; pr5 OPEN h2 ""; r
+chk "V3b plain re-push right after a review: waits 5 min" '[[ $LOG != *review* ]] && [[ $OUT == *"auto-review waits"* ]]'
+rvage5; r
+chk "V3b plain re-push after 10 min: reviewed (#1509)" '[[ $LOG == *"review 12"* ]] && [[ $(rv) == *"u12:h2:0:"* ]]'
 # a fix run on the old head, then a new head: short gap, even if the verdict was not "changes"
 review ""; echo no-blocking-findings >"$T/review.verdict"; r; : >"$T/log"
 sql "insert into fixes(pr,card,n,noted,last,head) values('u12',5,1,0,0,'h1')"
@@ -163,7 +163,8 @@ chk "V9 dry run: would, no call" '[[ $OUT == *"would auto-review PR 12"* ]] && [
 r
 chk "V10 post: only the post, no other act" '[[ $LOG == "reap claude2 5 45"$'"'"'\n'"'"'"review 12"$'"'"'\n'"'"'"act reviewpost 12 $T/rev/pr-12-h1.md" ]] && [ "$(rows)" = "5:claude2:review" ]'
 review ""; : >"$T/review.kill"; r; rm -f "$T/review.kill"
-chk "V12 router killed mid-review: rc 2 row" '[ "$(rv)" = "u12:h1:2:" ]'
+# #1487: the review is detached now; a killed review (137) is saved, no verdict
+chk "V12 review killed mid-run: rc 137 row, no verdict" '[ "$(rv)" = "u12:h1:137:" ]'
 : >"$T/log"; r
 chk "V12 next tick: no new review" '[[ $LOG != *review* ]]'
 

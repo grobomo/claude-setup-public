@@ -96,6 +96,6 @@ Remove the web-turn branch; no server config changes.
 2. (built: #1124) Web-turn isolation in comms-app with a stub fetcher: no resume, no tools, ROUTE, LOOKUP, `record_recent` and `route_chat` skipped, label "(from the web, unverified)", daily cap. Tests and mutants as in step 2 above.
 3. (built: #1262) Wire the real fetcher and the tool-less summarizer into the chat web turn; the SUSPECT flag reaches the answer.
 4. Long-press a link, `/api/lookup`, decision 0049 (built: #220).
-5. Receptionist prompt text and limits page text for the web turn (the code and tests only).
+5. (built: #1276) Receptionist prompt text and limits page text for the web turn (the code and tests only).
 
 Not in the list (need a deploy tap or the user): restarting the app, the live test and the user's check.

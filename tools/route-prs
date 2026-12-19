@@ -37,14 +37,18 @@
 # Owner: ROUTE_OWNER, else gh api user (only when an open PR exists),
 #   kept 1 h in STATE_DIR/route-prs-owner (#1167: one call per hour,
 #   not one per route-prs process).
+# route-prs --batch (#1530): stdin lines "WORKER CARD"; one JSON line
+#   {worker,card,prs} per row, same prs as the single call; one set of
+#   list reads, REST reads in 8 threads.
 # route-prs --open (#699): every OPEN PR on a worker branch
 #   (claudeN/CARD-*): [{number,url,head,branch,worker,card,bodytag}].
 #   One light gh call (no checks). The router auto-reviews the ones
 #   it has no route for (orphans).
 set -u
 if [[ $# -eq 1 && $1 == --open ]]; then set -- --open 0
+elif [[ $# -eq 1 && $1 == --batch ]]; then set -- --batch 0
 elif ! [[ $# -eq 2 && $1 =~ ^[a-z0-9]+$ && ${2:-} =~ ^[0-9]+$ ]]; then
-  echo "usage: route-prs WORKER CARD | route-prs --open" >&2; exit 2
+  echo "usage: route-prs WORKER CARD | --open | --batch" >&2; exit 2
 fi
 C=${BOARD_CONFIG:-$HOME/.config/claude-setup/board.env}
 R=$(sed -n 's/^PUBLIC_REPO=//p' "$C" 2>/dev/null | tail -1)
@@ -269,25 +273,33 @@ if sys.argv[1] == "--open":  # #699
                         "bodytag": body_tag(x.get("body"))})
     print(json.dumps(out))
     sys.exit(0)
-p = sys.argv[1] + "/" + sys.argv[2] + "-"
-# #1091: "--state all -L 100" only sees the newest 100 PRs, so a
-# long-lived open PR (about 170 PRs old) dropped out and the router
-# called the card "ended without a PR". Open PRs never age out of
-# "--state open"; merge them in by number. (Merged/closed ones are
-# only needed since the run started: the window is fine for those.)
+# #1530: --batch reads "WORKER CARD" lines on stdin and answers all of
+# them with one set of list reads. One JSON line per row:
+# {"worker","card","prs":[...same list as the single call...]}.
+if sys.argv[1] == "--batch":
+    rowsin = [l.split() for l in sys.stdin.read().splitlines() if l.strip()]
+    wc = [(w, int(c)) for w, c in rowsin]
+else:
+    wc = [(sys.argv[1], int(sys.argv[2]))]
 _light = "number,state,url,headRefName,headRefOid,mergedAt,body"
 _by = {x["number"]: x for x in gh_list(
     "pr", "list", "-R", R, "--state", "open", "-L", "100", "--json", _light)}
 for x in gh_list("pr", "list", "-R", R, "--state", "all", "-L", "100",
                  "--json", _light):
     _by.setdefault(x["number"], x)
-mine = [x for x in _by.values() if x["headRefName"].startswith(p)]
-if any(x["state"] == "OPEN" for x in mine):
+# #1091: open PRs never age out of "--state open"; merge them in by number.
+def pick(worker, card):
+    p = "%s/%d-" % (worker, card)
+    return [x for x in _by.values() if x["headRefName"].startswith(p)]
+_mine = {k: pick(*k) for k in dict.fromkeys(wc)}
+if any(x["state"] == "OPEN" for m in _mine.values() for x in m):
     more = {y["number"]: y for y in gh_list(
         "pr", "list", "-R", R, "--state", "open", "-L", "100", "--json",
         "number,mergeable,statusCheckRollup")}
-    for x in mine:
-        x.update(more.get(x["number"]) or {})
+    for m in _mine.values():
+        for x in m:
+            if x["state"] == "OPEN":
+                x.update(more.get(x["number"]) or {})
 def reddit(body):
     """#567: the "Reddit-query: TEXT" lines of a PR body (worker text:
     DATA). The router decides how many to run."""
@@ -296,16 +308,27 @@ def reddit(body):
 
 
 
-out = []
-for x in mine:
-    a = ask(x)
-    out.append({"number": x["number"], "state": x["state"],
-                "url": x["url"], "head": x.get("headRefOid", ""),
-                "fix": fix(x), "pending": pending(x),
-                "changes": a is not None, "ask": a[0] if a else "",
-                "ask_at": a[1] if a else 0,
-                "merged": x.get("mergedAt") or "",
-                "reddit": reddit(x.get("body")),
-                "bodytag": body_tag(x.get("body"))})
-print(json.dumps(out))
+
+# the 3 REST reads per open PR are the slow part: run them side by side
+from concurrent.futures import ThreadPoolExecutor
+_open = {x["number"]: x for m in _mine.values() for x in m
+         if x["state"] == "OPEN"}
+with ThreadPoolExecutor(max_workers=8) as ex:
+    _ask = dict(zip(_open, ex.map(ask, _open.values())))
+def build(x):
+    a = _ask.get(x["number"])
+    return {"number": x["number"], "state": x["state"],
+            "url": x["url"], "head": x.get("headRefOid", ""),
+            "fix": fix(x), "pending": pending(x),
+            "changes": a is not None, "ask": a[0] if a else "",
+            "ask_at": a[1] if a else 0,
+            "merged": x.get("mergedAt") or "",
+            "reddit": reddit(x.get("body")),
+            "bodytag": body_tag(x.get("body"))}
+if sys.argv[1] == "--batch":
+    for (w, c), m in _mine.items():
+        print(json.dumps({"worker": w, "card": c,
+                          "prs": [build(x) for x in m]}))
+else:
+    print(json.dumps([build(x) for x in _mine[wc[0]]]))
 ' "$1" "$2" "$R"

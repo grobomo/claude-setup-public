@@ -191,6 +191,14 @@ def unit_state(unit):
     return st == "active", st
 
 
+def pr_repo(conf):
+    """#1308: PRs live in the code repo, not the board repo. PR_REPO, else
+    PUBLIC_REPO (env, then board.env), else the board repo; the same order
+    as tools/board open_pr_for and tools/route-merge-green-prs."""
+    return (os.environ.get("PR_REPO") or os.environ.get("PUBLIC_REPO")
+            or conf.get("PUBLIC_REPO") or conf["REPO"])
+
+
 def deploy_time(repo, n):
     """(epoch or None, text): when the card's merge went live (#1140).
     The merged PR whose title names #N, then the first deploy-main.log
@@ -301,7 +309,9 @@ def post_note(n, text):
 
 
 def run(dry=False):
-    repo = B.conf()["REPO"]
+    conf = B.conf()
+    repo = conf["REPO"]
+    prs_repo = pr_repo(conf)
     cards = due_cards()
     if not cards:
         return 0
@@ -329,7 +339,7 @@ def run(dry=False):
             continue
         units = [(u, *unit_state(u)) for u in card_units(card[0]["title"],
                                                          card[0]["body"] or "", known)]
-        when, dtext = deploy_time(repo, n)
+        when, dtext = deploy_time(prs_repo, n)
         errs = {u: journal_errors(u, when or since) for u, _, _ in units}
         react = reactions(repo, n, since)
         bugs = open_bugs(n, issues)
