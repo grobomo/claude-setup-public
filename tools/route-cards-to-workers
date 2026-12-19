@@ -116,7 +116,7 @@ exits quietly, flock):
    N K: read-only, its last message holds a JSON block of up to K
    sub-tasks. Own table (splits), no branch, PR or failure count. When
    it ends, this router creates the cards with tools/board add Queued
-   (labels worker-ok + p0-of-N, title "... (part of #N)", body
+   (label p0-of-N, title "... (part of #N)", body
    "Plan: ..."). Limits: never while P0 is pending, one run at a time,
    3 per P0 key, open p0-of-N cards fewer than the workers, duplicate
    titles dropped, STOP-ALL/limits/room as for a start, local workers
@@ -2740,7 +2740,7 @@ class Router:
 
     def split_make(self, cards, n, worker, k):
         """Read the run's last message and create its cards (claude
-        identity: tools/board add, labels worker-ok + p0-of-N)."""
+        identity: tools/board add, label p0-of-N)."""
         q = flag(f"split-{n}")
         if q:
             print(f"split #{n} {worker}: {q[0]} ended it, no cards")
@@ -2785,7 +2785,7 @@ class Router:
                 continue
             try:
                 out = run(env("ROUTE_BOARD_CMD", os.path.join(HERE, "board")), "add", "Queued",
-                          title, body, "--label", LABEL, "--label", label)
+                          title, body, "--label", label)
                 m = re.search(r"#(\d+)", out)
                 made.append("#" + m.group(1) if m else "?")
             except RuntimeError as e:

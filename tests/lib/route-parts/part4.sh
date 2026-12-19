@@ -126,7 +126,7 @@ $J
 {\"cards\": [{\"title\": \"Part A\", \"body\": \"Plan: do A. see https://x.example/y @bob\"}, {\"title\": \"part a\", \"body\": \"dup\"}, {\"title\": \"Part B (part of #9)\", \"body\": \"no prefix\"}, {\"title\": \"Part C\", \"body\": \"Plan: third\"}]}
 \`\`\`"
 rm -rf "$T/proc/79"; : >"$T/log"; three
-chk "SP4 run ended: cards from the JSON block, claude identity, both labels" '[[ $LOG == *"board [add] [Queued] [Part A (part of #9)] [Plan: do A. see [link removed] bob] [--label] [worker-ok] [--label] [p0-of-9]"* ]]'
+chk "SP4 run ended: cards from the JSON block, claude identity, p0-of-9 label only (#1490: no worker-ok)" '[[ $LOG == *"board [add] [Queued] [Part A (part of #9)] [Plan: do A. see [link removed] bob] [--label] [p0-of-9]"* && $LOG != *"[Part A (part of #9)] "*"[worker-ok]"* ]]'
 chk "SP5 duplicate title dropped, missing Plan: prefixed, capped at k=2" '[[ $LOG == *"[Part B (part of #9)] [Plan: no prefix]"* && $LOG != *"Part C"* && $LOG != *"[dup]"* ]] && [ "$(grep -c "^board" "$T/log")" = 2 ]'
 chk "SP6 note on the P0 card, row done, no second run in the same tick" '[[ $LOG == *"act note 9 claude3 split this P0 into"* ]] && [ "$(nsplit)" = "claude3:done" ] && [[ $LOG != *"--split"* ]]'
 rm -f "$T/out/split-9.out"
