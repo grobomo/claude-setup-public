@@ -157,6 +157,17 @@ g add -A && g commit -qm c && g push -q origin HEAD:main && g fetch -q
 n=$(n_comments); out=$($Q queue-ask 2>&1); body=$(last); : "$body"
 ph=$(sha256sum "$PF" | cut -c1-16)
 t "17 cards changed: plan replaced, new ask has new hash" '[ "$(n_comments)" = $((n+1)) ] && grep -q "^## #11 " "$PF" && [[ $body == *"Plan sha256: $ph"* ]]'
+# #1323: the staged text already ran in a gsu window -> no "run gsu" ask
+mkdir -p "$T/gl/w1"; printf '\n=== stacked plan: %s ===\n' "${PF##*/}" > "$T/gl/w1/plan.md"; cat "$PF" >> "$T/gl/w1/plan.md"
+out=$(ROOT_LOG=$T/gl $Q ask "$PF" 2>&1); rc=$?
+t "17b used plan (#1323): ask refused, names the window" '[ $rc -eq 1 ] && [[ $out == *"already ran (window w1)"* ]]'
+out=$(ROOT_LOG=$T/gl-none $Q ask "$PF" 2>&1); rc=$?
+t "17c fresh plan: ask printed" '[ $rc -eq 0 ] && [[ $out == *"Plan sha256"* ]]'
+printf '%s\n' '#10 [Pending approval] TOTP install' > "$T/list"; ROOT_LOG=$T/gl $Q queue-ask >/dev/null 2>&1
+printf '%s\n' '#10 [Pending approval] TOTP install' '#11 [Pending approval] Second' > "$T/list"
+n=$(n_comments); out=$(ROOT_LOG=$T/gl $Q queue-ask 2>&1); rc=$?
+t "17d queue-ask, plan text already ran: exit 1, no post, unstaged" '[ $rc -eq 1 ] && [[ $out == *"already ran"* ]] && [ "$(n_comments)" = "$n" ] && [ ! -e "$PF" ]'
+ROOT_LOG=$T/gl-none $Q queue-ask >/dev/null 2>&1
 # another plan in sudo-plans: post nothing, exit 1
 printf '# other\n' > "$T/plans/other.md"
 printf '%s\n' '#10 [Pending approval] TOTP install' > "$T/list"

@@ -34,6 +34,7 @@ cat >"$T/bin/gh" <<'EOF2'
 echo "gh $*" >>"$FAKE_LOG"
 case "$*" in
   "pr diff"*) if [ -n "${BIGDIFF:-}" ]; then echo "diff --git a/one b/one"; head -c 90000 /dev/zero | tr '\0' x; else echo "diff --git a/a.txt b/a.txt"; fi ;;
+  "pr view"*"--json state,headRefOid") v=CUR_$3; case " ${MERGED:-} " in *" $3 "*) echo '{"state":"MERGED","headRefOid":"zz"}' ;; *) echo "{\"state\":\"OPEN\",\"headRefOid\":\"${!v:-}\"}" ;; esac ;;
   "pr view"*"--json state,"*) echo "${PRSTATE:-{\"state\":\"OPEN\",\"comments\":[]\}}" ;;
   "pr view"*) echo '{"title":"t","body":"b","headRefName":"x","commits":[{"oid":"abcdef123","messageHeadline":"c1"}],"files":[{"path":"one"},{"path":"two"}],"statusCheckRollup":[{"name":"tests","conclusion":"'"${CIC:-SUCCESS}"'"}]}' ;;
 esac
@@ -63,7 +64,7 @@ export FAKE_LOG=$T/log
 good() { python3 -I -c 'import json,sys;print(json.dumps({"structured_output":{"summary":sys.argv[1],"risks":[{"file":"a.txt","line":1,"why":"look"}],"tests":"cover x","verdict":sys.argv[2],"fixes":[]}}))' "$1" "$2" >"$T/out1"; export FAKE_OUT=$T/out1; }
 good "does a thing" ok
 live() { touch "$A/briefing-on"; }
-reset() { rm -rf "$T/st" "$T"/log* "$T/rev"/*; mkdir -p "$A"; good "does a thing" ok; unset FAKE_OUT2 BIGDIFF CIC PRSTATE; }
+reset() { rm -rf "$T/st" "$T"/log* "$T/rev"/*; mkdir -p "$A"; good "does a thing" ok; unset FAKE_OUT2 BIGDIFF CIC PRSTATE MERGED CUR_5; }
 item() { echo '{"pr": '"$1"', "head": "'"$2"'", "why": "protected path: x", "ci": "green", "at": 1}' >>"$A/inbox.jsonl"; }
 go() { out=$(python3 -I "$R" "$@" 2>&1); rc=$?; }
 done_n() { [ "$( { wc -l <"$A/done.jsonl"; } 2>/dev/null || echo 0)" -eq "$1" ]; }
@@ -140,5 +141,20 @@ t "learning: merged: final merged" 'grep -q "\"final\": \"merged\"" "$A/verdicts
 reset; item 5 aaaaaaa1; echo 'not json' >"$T/bad"; export FAKE_OUT=$T/bad; export GIT=/nonexistent; go
 t "checkout fails: not marked done, retried" 'done_n 0 && grep -q "could not prepare" <<<"$out"'
 export GIT=$T/bin/git
+# --- #1351: skip merged/closed, cap counts real briefs, one per head ---
+reset; item 5 aaaaaaa1; MERGED=5 go
+t "merged item: no claude call, done with reason merged" '[ ! -e "$T/log.ccnt" ] && done_n 1 && grep -q "\"reason\": \"merged\"" "$A/done.jsonl" && [ ! -e "$A/drafts.jsonl" ]'
+reset; for i in 1 2 3 4 5 6 7; do item "$i" "h$i"; done; MERGED="1 2 3 4 5" BRIEF_CAP=1 go
+t "cap counts real briefs only: 5 stale skipped, 1 briefed, 1 waits" '[ "$(wc -l <"$T/log.ccnt")" = 1 ] && done_n 6 && grep -q "daily cap 1 reached; 1 item(s) wait" <<<"$out"'
+MERGED="1 2 3 4 5" BRIEF_CAP=2 go
+t "skipped rows do not use up the cap on the next run" '[ "$(wc -l <"$T/log.ccnt")" = 2 ] && done_n 7'
+reset; item 5 aaaaaaa1; item 5 aaaaaaa1; go
+t "two inbox items, same PR and head: one brief" '[ "$(wc -l <"$T/log.ccnt")" = 1 ]'
+reset; item 5 aaaaaaa1; item 5 bbbbbbb2; CUR_5=bbbbbbb2 go
+t "head moved: current head briefed once, old marked superseded" '[ "$(wc -l <"$T/log.ccnt")" = 1 ] && grep -q "PR 5 head bbbbbbb" <<<"$out" && grep -q "\"reason\": \"superseded\"" "$A/done.jsonl" && done_n 2'
+reset; item 5 aaaaaaa1; CUR_5=ccccccc3 go
+t "head moved, no newer item: briefs the current head" 'grep -q "PR 5 head ccccccc" <<<"$out" && [ "$(wc -l <"$T/log.ccnt")" = 1 ]'
+reset; item 5 aaaaaaa1; CUR_5=ccccccc3 BRIEF_CAP=0 go
+t "head moved but cap hit: item kept, not lost" 'done_n 0'
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

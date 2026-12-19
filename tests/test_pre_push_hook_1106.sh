@@ -91,6 +91,13 @@ t "hook default wait is 600" 'grep -q "RUN_LOCAL_TESTS_WAIT:-600" .githooks/pre-
 kill $holder 2>/dev/null; wait $holder 2>/dev/null
 reset
 
+# #1358: the runner must not see git's GIT_DIR (tests that git init would commit into the clone)
+printf '#!/bin/bash\necho "dir=${GIT_DIR:-none}" >"%s"\n' "$T/seen" >"$T/stub"
+printf 'x\n' >tests/test_zz.sh; git add -A; git commit -qm zz
+GIT_DIR="$R/.git" PRE_PUSH_RUNNER=$T/stub bash -c 'echo "refs/heads/b $(git rev-parse HEAD) refs/heads/b $(git rev-parse origin/main)" | .githooks/pre-push'
+t "hook: runner runs without GIT_DIR" '[ "$(cat "$T/seen")" = dir=none ]'
+reset
+
 t "enable: sets core.hooksPath" 'tools/enable-pre-push-hook "$R" >/dev/null && [ "$(git config --local core.hooksPath)" = .githooks ]'
 t "enable: second run silent no-op" '[ -z "$(tools/enable-pre-push-hook "$R")" ]'
 t "enable: no .githooks fails" '! tools/enable-pre-push-hook "$T" 2>/dev/null'

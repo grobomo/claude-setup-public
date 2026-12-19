@@ -52,7 +52,9 @@ How the setup works today, in five points:
 - [Processes: label runbooks, format and loader (#1242)](processes/README.md)
 - [Process: deploy v1, runbook for deploy cards (#1244)](processes/deploy.md)
 - [Alarm runbook: owner and first action per alarm (#1172)](howto/alarm-runbook.md)
+- [VPS idempotence check](howto/vps-idempotence-ci.md) - apply the playbook twice, fail on change (#1274)
 - [Read a card with its reactions (#648)](howto/read-card.md)
+- [Card spec "After:" line holds a card until done (#1336)](howto/card-after-line.md)
 - [Dry-run rollouts: end date, pass rule, auto reminder (#1197)](howto/dry-run-rollouts.md)
 - [The manager duty ledger: count hand duties, weekly view (#1134)](howto/manager-duty-ledger.md)
 - [Evidence watch: verify a card when its condition happens (#825)](howto/watch-verify.md)
@@ -107,6 +109,7 @@ How the setup works today, in five points:
 - [RCA 0027: refused auto-review left a PR stuck](rca/0027-refused-review-stuck-pr.md)
 - [RCA 0028: stop-all did not save a remote worker's work](rca/0028-remote-work-not-saved-on-stop.md)
 - [RCA 0029: worker PR open 9.6 h, scorecard limit 4 h (#1063)](rca/0029-worker-pr-open-9h.md)
+- [RCA 0030: worker PR 1015 open 8 h, stale approval not alerted (#1367)](rca/0030-pr-1015-protected-head-moved.md)
 - [Projects Claude owns](inventory/projects.md)
 - [Release audit reports](releases/README.md) (one audit file per release, indexed as a whole)
 - [Dependencies: trusted components, hashes, vulnerability checks](inventory/dependencies.md)
@@ -151,12 +154,18 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0108 Workers never wait on manager review](decisions/0108-workers-never-wait-on-review.md)
 - [0109 Provider console access for assisted setup](decisions/0109-provider-console-access.md)
 - [0110 Every P0 stops all workers](decisions/0110-every-p0-stops-all-workers.md)
+- [0126 A worker in p0-standby rebases its conflicting PRs](decisions/0126-p0-standby-rebases.md)
 - [0111 TOTP code at the gsu terminal, no push yet](decisions/0111-totp-code-at-gsu-terminal.md)
 - [0112 Consent page = template + access profiles (#1237)](decisions/0112-consent-template-and-profiles.md)
 - [0113 Auto-recall: borrow the design, build (#1260)](decisions/0113-auto-recall-borrow-design-and-build.md)
 - [0114 Serial merge train; OK carries over a pure update (#1287)](decisions/0114-serial-merge-train.md)
+- [0115 Trunk plus fast-forward-only prod branch; semver releases with audit (#1293)](decisions/0115-prod-branch-and-releases.md)
+- [0116 Cloud certs: offline CA, 90-day leafs (#1261)](decisions/0116-cloud-leaf-certs-offline-ca.md)
 - [0117 Live issue desk: own short-lived session (#1320)](decisions/0117-live-desk-own-session.md)
 - [0118 Cloud credential tools: sources, pins, token facts (#1261)](decisions/0118-cloud-cli-sources.md)
+- [0119 Carry a Manager OK by patch-id (#1334)](decisions/0119-carry-ok-by-patch-id.md)
+- [0123 The manager delegates work; it does not do it (#1395)](decisions/0123-manager-delegates-not-does.md)
+- [0121 CI runs once per change; stale runs cancel (#1329)](decisions/0121-ci-no-duplicate-push-runs.md)
 - [Decision records: template and Topics line](decisions/README.md)
 - [0020 sudo window: sudo itself enforces the end time](decisions/0020-sudo-window-notafter-expiry.md) (old name; now "gsu run", see 0030)
 - [0021 gitleaks in CI for secret patterns (proposed)](decisions/0021-gitleaks-in-ci.md)
@@ -246,6 +255,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 Plans
 - [Setup scripts: fresh server -> working Claude](plans/setup-script.md)
 - [Modular VPS builder: secure a new server to our standard](plans/vps-builder.md) -- draft, #68
+- [Versions, prod and dev branch, release process](plans/versioning-and-releases.md) -- proposed, #1293
 - [CI health loop: an agent watches CI and files fixes (#960)](plans/ci-health-loop.md)
 - [Wiki viewer: browse the wiki like Wikipedia from the phone](plans/wiki-viewer.md) -- draft, #69
 - [Multi-Claude: several Claudes on the same projects](plans/multi-claude.md) -- draft, #68
@@ -378,6 +388,8 @@ Plans
 - [Auto-recall of lessons and decisions (#1147)](plans/auto-recall-notes.md) -- planned
 - [Receptionist web lookup, quarantined (#117, #220)](plans/receptionist-web-lookup.md) -- approved, building
 - [Worker idle alarm (#275)](plans/worker-idle-alarm.md) -- phase 1 built
+- [Worker busy watch (#1395)](plans/worker-busy-watch.md) -- reviewed, phase 1-2 cards filed
+- [Worker flow redesign (#1420)](plans/worker-flow-redesign.md) -- P0: fast router, remote end signal, batch merge, flow alarms
 - [Worker autonomy (#275)](plans/worker-autonomy.md) -- built
 - [Workers do all the work (#275)](plans/workers-do-all-work.md) -- reviewed, building
 - [gsu per worker: design (#291)](plans/gsu-per-worker.md) -- design (step 5a), install steps (5c, #293)

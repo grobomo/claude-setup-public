@@ -130,10 +130,10 @@ rm -rf "$T/proc/45"; : >"$T/log"
 printf '[{"number":12,"state":"OPEN","url":"u12","head":"h1","fix":"","pending":false}]' >"$T/prs/5"; r; r
 chk "V24 green: reviewed" '[[ $LOG == *"review 12"* ]] && [ -n "$(rv)" ]'
 review ""; echo no-blocking-findings >"$T/review.verdict"; r; : >"$T/log"
-rvnow; pr5 OPEN h2 ""; rvage5; r
-chk "V3b plain re-push after 10 min: still waits 1 h" '[[ $LOG != *review* ]] && [[ $OUT == *"1 per card per hour"* ]]'
-rvage; r
-chk "V3b plain re-push after 1 h: reviewed" '[[ $LOG == *"review 12"* ]] && [[ $(rv) == *"u12:h2:0:"* ]]'
+rvnow; pr5 OPEN h2 ""; r
+chk "V3b plain re-push right after a review: waits 5 min" '[[ $LOG != *review* ]] && [[ $OUT == *"auto-review waits"* ]]'
+rvage5; r
+chk "V3b plain re-push after 10 min: reviewed (#1509)" '[[ $LOG == *"review 12"* ]] && [[ $(rv) == *"u12:h2:0:"* ]]'
 # a fix run on the old head, then a new head: short gap, even if the verdict was not "changes"
 review ""; echo no-blocking-findings >"$T/review.verdict"; r; : >"$T/log"
 sql "insert into fixes(pr,card,n,noted,last,head) values('u12',5,1,0,0,'h1')"
@@ -163,7 +163,8 @@ chk "V9 dry run: would, no call" '[[ $OUT == *"would auto-review PR 12"* ]] && [
 r
 chk "V10 post: only the post, no other act" '[[ $LOG == "reap claude2 5 45"$'"'"'\n'"'"'"review 12"$'"'"'\n'"'"'"act reviewpost 12 $T/rev/pr-12-h1.md" ]] && [ "$(rows)" = "5:claude2:review" ]'
 review ""; : >"$T/review.kill"; r; rm -f "$T/review.kill"
-chk "V12 router killed mid-review: rc 2 row" '[ "$(rv)" = "u12:h1:2:" ]'
+# #1487: the review is detached now; a killed review (137) is saved, no verdict
+chk "V12 review killed mid-run: rc 137 row, no verdict" '[ "$(rv)" = "u12:h1:137:" ]'
 : >"$T/log"; r
 chk "V12 next tick: no new review" '[[ $LOG != *review* ]]'
 
@@ -212,8 +213,23 @@ chk "V11 red PR: fix run, no review" '[[ $LOG != *review* ]] && [ -z "$(rv)" ]'
 RP=${RP:-"$D/tools/route-prs"}
 cat >"$T/bin/gh" <<'EOF2'
 #!/bin/bash
-if [ "$1 $2" = "pr view" ]; then echo "$*" >"$RT/view-args"
-  [ -e "$RT/view.json" ] && cat "$RT/view.json"; exit; fi
+if [ "$1 $2" = "pr view" ]; then echo "$*" >>"$RT/view-args"; exit 1; fi
+# #1374: route-prs reads head date, comments, reviews over REST;
+# served from the same view.json fixture (gh pr view shape)
+if [ "$1 $2" = "api --paginate" ]; then echo "$*" >>"$RT/view-args"
+  [ -e "$RT/view.json" ] || exit 1
+  exec python3 -I - "$3" "$RT/view.json" <<'PY'
+import json, sys
+path, d = sys.argv[1], json.load(open(sys.argv[2]))
+if "/commits/" in path:
+    print(d["commits"][-1]["committedDate"]); sys.exit(0)
+key = "comments" if "/issues/" in path else "reviews"
+for m in d.get(key) or []:
+    print(json.dumps({"login": (m.get("author") or {}).get("login"),
+          "body": m.get("body"),
+          "at": m.get("createdAt") or m.get("submittedAt")}))
+PY
+fi
 if [ "$1" = api ]; then echo "$*" >"$RT/api-args"; echo apiuser; exit; fi
 echo "$*" >>"$RT/gh-args"; echo "${GH_CALLER:-none}" >>"$RT/gh-caller"
 # #353: each line of gh-fails is one bad reply, used up in order
@@ -320,7 +336,7 @@ chk "P20 marker line, newer than head -> changes" '[ "$OUT" = True ]'
 CM="[$(cm 2026-12-14T05:33:24Z "$MK
 Rename X to Y.")]" gv 2026-12-14T05:32:19Z OPEN ask_at
 chk "P20b ask_at is the review time as epoch (#547)" '[ "$OUT" = 1797226404 ]'
-chk "P21 view asks PR 9 on the public repo" '[ "$(cat "$T/view-args")" = "pr view 9 -R OWNER/PUB --json comments,reviews,commits" ]'
+chk "P21 REST reads of PR 9 on the public repo, no pr view (#1374)" '[ "$(cut -d" " -f1-3 "$T/view-args" | tr "\n" " ")" = "api --paginate repos/OWNER/PUB/commits/h9 api --paginate repos/OWNER/PUB/issues/9/comments?per_page=100 api --paginate repos/OWNER/PUB/pulls/9/reviews?per_page=100 " ]'
 CM="[$(cm 2026-12-14T05:33:24Z "$MK
 Rename X to Y.")]" gv 2026-12-14T05:40:00Z
 chk "P22 worker pushed after it -> no changes" '[ "$OUT" = False ]'
