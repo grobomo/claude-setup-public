@@ -94,12 +94,24 @@ after that line; a marker review-agent/briefed/pr-N-HEAD12 (the brief
 went out) then replaces it, else it fires as before.
 One plain-language line per PR on stdout (the wake script appends
 it to claude-work.log). STOP-ALL set -> does nothing.
+#1441: once per pass, at most every 10 min (not in --dry-run), it runs
+tools/rerun-network-flakes, which reruns CI runs that failed only on
+network errors (GitHub outage) instead of parking the PR.
 Exit: 0 done (also when nothing merged), 1 could not list PRs,
 2 usage or no repo.
 Env: GRADE_CMD (#840), PR_REPO, else PUBLIC_REPO (env, then board.env); never
 REPO, which is the board's card repo (#714), GH (gh),
-SELF_MERGE_CMD, ROUTE_PRS_CMD, SECRETARY, BOARD, ACCEPT_CMD (tools beside this file),
-STATE_DIR (~/.local/state/claude-setup), REVIEW_DIR.
+SELF_MERGE_CMD, ROUTE_PRS_CMD, SECRETARY, BOARD, ACCEPT_CMD, RERUN_FLAKES_CMD
+(tools beside this file),
+STATE_DIR (~/.local/state/claude-setup), REVIEW_DIR,
+SWEEP_BUDGET (seconds, default 280: the wake step kills at 300,
+counted from process start, #1497), SWEEP_TAIL (seconds kept free
+at the end for alerts and the final save, default 20),
+SWEEP_MAX_PRS (PRs per run, default 0 = no cap).
+Order (#1468): two groups, PRs with an OK file for their head and the
+rest, each rotating from after its own saved cursor (merge-sweep.json
+"cursor_ok", "cursor"), interleaved 1 rest : 2 OK. On
+budget, stop cleanly: "sweep: reached K of N PRs, cursor PR X", exit 0.
 """
 import glob
 import json
@@ -115,12 +127,16 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 import merge_lock  # #1363: one lock shared by every merger
+import merge_batch_tokens  # #1462: PRs a live batch token names
 try:
     import gh_limit  # #669: secondary-rate-limit backoff
 except ImportError:
     gh_limit = None
 BODY_CHECKS = {"mutation", "lesson", "source"}  # #840: grade checks a PR body edit can fix
 BLOCKERS_EVERY = 30 * 60  # #690: seconds between issue-list reads
+FLAKES_EVERY = 10 * 60  # #1441: seconds between rerun-network-flakes calls
+T0 = time.monotonic()  # #1497: process start, for the sweep budget
+FLAKES_BUDGET = 60  # #1441: its log-reading budget (s); call timeout is +30
 OK_PREFIX = "Manager: OK"
 BRANCH_RX = r"(claude[0-9]+)/([0-9]+)-[A-Za-z0-9._-]+"
 BRIEF_HOLD = 30 * 60  # #1183: seconds the refused alert waits for a brief
@@ -162,11 +178,11 @@ def log(msg):
     print(f"{time.strftime('%F %T')} merge-sweep: {msg}", flush=True)
 
 
-def call(cmd, *args):
+def call(cmd, *args, timeout=300):
     """(rc, stdout) of a configured command; rc 127 if it cannot run."""
     try:
         r = subprocess.run(shlex.split(cmd) + [str(a) for a in args],
-                           capture_output=True, text=True, timeout=300)
+                           capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError) as e:
         return 127, str(e)
     return r.returncode, r.stdout
@@ -288,6 +304,7 @@ def part_of(title):
 
 class Sweep:
     def __init__(self, repo, dry):
+        self.batched = {}  # #1462: filled per run
         self.repo, self.dry = repo, dry
         self.gh = env("GH", "gh")
         self.merge = env("SELF_MERGE_CMD", os.path.join(HERE, "self-merge-pr"))
@@ -296,7 +313,9 @@ class Sweep:
         self.sec = env("SECRETARY", os.path.join(HERE, "secretary"))
         self.board = env("BOARD", os.path.join(HERE, "board"))
         self.carry = env("CARRY_OK_CMD", os.path.join(HERE, "carry-pr-ok"))
+        self.hand_merge = env("HAND_MERGE_CMD", os.path.join(HERE, "hand-merge-pr"))
         self.accept_cmd = env("ACCEPT_CMD", os.path.join(HERE, "accept-merged-decisions"))
+        self.flakes = env("RERUN_FLAKES_CMD", os.path.join(HERE, "rerun-network-flakes"))
         self.seen_path = os.path.join(state_dir(), "merge-sweep.json")
         self.open_prs = {}
         try:
@@ -593,6 +612,36 @@ class Sweep:
         else:
             self.seen[key] = head
 
+    def has_ok_review(self, n):
+        """#1334: True when any review of PR n starts 'Manager: OK'
+        (any commit). One REST call, not GraphQL (#1374)."""
+        rc, out = call(self.gh, "api", "--method", "GET", "--paginate",
+                       f"repos/{self.repo or '{owner}/{repo}'}/pulls/{n}/reviews",
+                       "--jq", f'[.[]|select((.body//"")|ltrimstr(" ")|startswith("{OK_PREFIX}"))]|length')
+        return rc == 0 and any(x.strip().isdigit() and int(x) > 0 for x in out.split())
+
+    def hand_merge_protected(self, who, n, why, head=""):
+        """#1334: a protected PR gate 3 stopped is merged by
+        tools/hand-merge-pr when the guard passes (a Manager: OK on
+        this head, or carried from an older one with the same
+        patch-id), CI is green and main is not ahead. It refuses
+        (rc 1) otherwise: False, and the caller alerts as before."""
+        if not why.startswith("protected path"):
+            return False
+        if self.dry:
+            log(f"{who}: protected; would try tools/hand-merge-pr {n}")
+            return False
+        key = f"hm:{n}"
+        if self.seen.get(key) == head or not self.has_ok_review(n):
+            return False
+        self.seen[key] = head  # at most one hand-merge-pr call per head
+        rc, _ = call(self.hand_merge, n)
+        if rc == 0:
+            log(f"{who}: protected, manager OK (exact or carried), merged by hand-merge-pr")
+            self.seen.pop(n, None)
+            return True
+        return False
+
     def alert_protected(self, who, n, head, why):
         """#805: gate 3 stopped a PR the manager already approved (valid
         .ok for this head): one alert per head says to hand-merge it.
@@ -600,18 +649,49 @@ class Sweep:
         key = f"protected:{n}"
         if not why.startswith("protected path") or self.seen.get(key) == head:
             return
-        if not os.path.exists(os.path.join(review_dir(), f"pr-{n}-{head[:12]}.ok")):
+        rd = review_dir()
+        if os.path.exists(os.path.join(rd, f"pr-{n}-{head[:12]}.ok")):
+            note = ""
+        elif glob.glob(os.path.join(glob.escape(rd), f"pr-{n}-*.ok")):
+            # #1367: approved at an older head, then the manager pushed
+            # (a workflow file): nobody was alerted and PR 1015 sat 8 h.
+            note = " (the head moved after your OK; re-check the new commits)"
+        else:
             return
         log(f"{who}: approved but protected; alerting once")
         if self.dry:
             return
         arc, _ = call(self.sec, "add-local", "alert", f"PR {n}: approved but protected",
                       f"PR {n}: approved but protected; run tools/hand-merge-pr {n}"
-                      f" (head {head[:7]}).")
+                      f" (head {head[:7]}){note}.")
         if arc:
             log(f"{who}: could not queue the protected alert (rc {arc})")
         else:
             self.seen[key] = head
+
+    def rerun_flakes(self, left=None):
+        """#1441: rerun CI runs that failed only on network errors
+        (GitHub outage), at most once per FLAKES_EVERY. left: seconds
+        of the sweep budget still free; the call must fit in it."""
+        now = time.time()
+        if now - self.seen.get("flakes_at", 0) < FLAKES_EVERY:
+            return
+        if gh_limit and gh_limit.blocked_for() > 0:
+            return
+        budget = float(env("FLAKES_BUDGET", "") or FLAKES_BUDGET)
+        if left is not None:
+            budget = min(budget, left - 30)
+            if budget <= 0:
+                log("flakes: skip, sweep budget used up")
+                return  # not stamped: next pass tries again
+        self.seen["flakes_at"] = now
+        os.environ["FLAKES_BUDGET"] = str(budget)
+        rc, out = call(self.flakes, timeout=budget + 30)
+        for ln in out.splitlines():
+            if ln.startswith("rerun"):
+                log(f"flakes: {ln}")
+        if rc:
+            log(f"flakes: rerun-network-flakes rc {rc}")
 
     def alert_blockers(self, open_prs):
         """#690: open PRs named by a Queued card as 'after #N (PR M)'."""
@@ -705,8 +785,13 @@ class Sweep:
 
     def one(self, pr):
         n, head = str(pr["number"]), pr.get("headRefOid") or ""
-        self.carry_ok(n, head)
         branch = pr.get("headRefName") or ""
+        if branch.startswith("batch/"):  # #1462: the train's own PR
+            return
+        if int(n) in self.batched:  # #1462: the batch carries it
+            log(f"PR {n} in batch {self.batched[int(n)]}, skip")
+            return
+        self.carry_ok(n, head)
         m = re.fullmatch(BRANCH_RX, branch)
         if not m:
             if not re.match(r"claude[0-9]+/", branch):
@@ -769,6 +854,8 @@ class Sweep:
             if "needs-main-review" in why or why.startswith("protected path"):
                 self.to_inbox(who, pr, n, head, why)
                 self.alert_ok_comment(who, n, head)
+            if self.hand_merge_protected(who, n, why, head):
+                return
             self.alert_protected(who, n, head, why)
             if self.seen.get(n) == head:
                 log(f"{who}: not merged ({why}); already commented on this commit")
@@ -804,8 +891,8 @@ class Sweep:
         if behind is None:
             log(f"{who}: cannot tell if main moved, not merging; next tick")
             return True
-        rc, _ = call(self.merge, "--dry-run", *args)
-        if rc != 0:
+        rc, out = call(self.merge, "--dry-run", *args)
+        if rc != 0 and not self.approved_protected(rc, out, n):
             return False  # not mergeable anyway: the normal path says why
         holder = self.slot_holder(n)
         if holder:
@@ -823,6 +910,14 @@ class Sweep:
             self.seen["refresh"] = {"pr": n, "head_before": head,
                                     "head_after": "", "at": int(time.time())}
         return True
+
+    def approved_protected(self, rc, out, n):
+        """#1444: gate 3 stops a protected PR on every run, so the
+        dry-run above never passes for it. With a Manager: OK review
+        it is refreshed anyway: after the new CI hand_merge_protected
+        merges it (the OK carries over a clean main merge, #1317).
+        Only "protected path": hand-merge-pr does not take the rest."""
+        return rc == 1 and reason(out).startswith("protected path") and self.has_ok_review(n)
 
     def slot_holder(self, n):
         """#1357: the PR (str) holding the refresh slot, or "" if it is
@@ -881,7 +976,44 @@ class Sweep:
             self.steps_pending(who, n)
         else:
             log(f"{who}: manager OK but not merged ({reason(out)}), rc {rc}; no comment")
-            self.alert_protected(who, n, head, reason(out))
+            if not self.hand_merge_protected(who, n, reason(out), head):
+                self.alert_protected(who, n, head, reason(out))
+
+    def batch_map(self):
+        """#1462: {PR number: token name} for live batch tokens. A
+        token is live while its base is origin/main (unknown main:
+        age alone, so a git failure never lets a merge through)."""
+        r = subprocess.run(["git", "-C", os.path.dirname(HERE), "rev-parse",
+                            env("BASE_REF", "origin/main")],
+                           capture_output=True, text=True)
+        main = r.stdout.strip() if r.returncode == 0 else None
+        return {n: m for n, m in merge_batch_tokens.live(main, state_dir())}
+
+    def order(self, prs):
+        """#1468: [(pr, cursor key)]. Two groups, PRs with an OK file
+        for their head and the rest, each by number from after its own
+        saved cursor ("cursor_ok", "cursor"), wrapping. The groups are
+        interleaved, one rest PR then two OK PRs, so a capped or killed
+        run still visits the rest group (refused alert, CI-fail comment)
+        every tick; leftovers of the longer group follow."""
+        d, oks, rest = review_dir(), [], []
+        for pr in sorted(prs, key=lambda x: x.get("number", 0)):
+            head = pr.get("headRefOid") or ""
+            ok = head and os.path.exists(
+                os.path.join(d, f"pr-{pr.get('number')}-{head[:12]}.ok"))
+            (oks if ok else rest).append(pr)
+
+        def rot(group, key):
+            cur = self.seen.get(key, 0)
+            cur = cur if isinstance(cur, int) else 0
+            return ([(p, key) for p in group if p.get("number", 0) > cur]
+                    + [(p, key) for p in group if p.get("number", 0) <= cur])
+        oks, rest = rot(oks, "cursor_ok"), rot(rest, "cursor")
+        out = []
+        while oks or rest:
+            out += rest[:1] + oks[:2]
+            rest, oks = rest[1:], oks[2:]
+        return out
 
     def run(self):
         f = "number,title,headRefName,headRefOid,isDraft,mergeable,mergeStateStatus,statusCheckRollup"
@@ -895,14 +1027,31 @@ class Sweep:
             log(f"cannot list PRs in {self.repo} (gh rc {rc})")
             return 1
         self.open_prs = {str(p.get("number")): p for p in prs}
-        for pr in sorted(prs, key=lambda x: x.get("number", 0)):
+        self.batched = self.batch_map()
+        order = self.order(prs)
+        budget = float(env("SWEEP_BUDGET", "280"))  # wake kills at 300 s
+        tail = float(env("SWEEP_TAIL", "20"))  # #1497: kept for the end
+        cap = int(env("SWEEP_MAX_PRS", "0") or 0)  # 0 = no cap (tests)
+        start, done = T0, 0  # #1497: the list call above counts too
+        for pr, ckey in order:
+            if time.monotonic() - start >= budget - tail or (cap and done >= cap):
+                break
             self.one(pr)
+            done += 1
+            self.seen[ckey] = int(pr.get("number", 0))
+            self.save()  # a kill mid-run must not lose the cursor
+        if done < len(order):
+            log(f"sweep: reached {done} of {len(order)} PRs, cursor PR {self.seen.get('cursor', 0)}, OK cursor PR {self.seen.get('cursor_ok', 0)}")
         open_now = {str(p.get("number")) for p in prs}
-        if not self.dry:
+        if not self.dry and time.monotonic() - start >= budget:
+            log("sweep: no time left, skip alerts and flakes")
+        elif not self.dry:
             self.alert_blockers({p.get("number") for p in prs})
+            self.rerun_flakes(budget - (time.monotonic() - start))
         self.seen = {k: v for k, v in self.seen.items()
-                     if k in open_now or k in ("blockers", "blockers_at", "refresh")
+                     if k in open_now or k in ("blockers", "blockers_at", "refresh", "flakes_at", "cursor", "cursor_ok")
                      or (k.startswith("noroute:") and k[8:] in open_now)
+                     or (k.startswith("hm:") and k[3:] in open_now)
                      or (k.startswith("ok:") and k[3:] in open_now)
                      or (k.startswith("refused:") and k[8:] in open_now)
                      or (k.startswith("protected:") and k[10:] in open_now)}

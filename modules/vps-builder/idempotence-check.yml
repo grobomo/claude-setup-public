@@ -1,0 +1,9 @@
+# Roles that run in a plain container (no systemd, no firewall, no
+# SELinux). CI applies this twice via check-playbook-idempotent.sh (#1274).
+- hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    vps_deploy_from: 203.0.113.5
+    vps_deploy_pubkey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFILEKEYxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ci"
+  roles: [vps_deploy_user]
