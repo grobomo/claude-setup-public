@@ -443,21 +443,25 @@ case "\$1 \$2" in
   "issue view") cat "$T/issue.json" ;;
   "issue list") cat "$T/subs.json" ;;
   "pr list") cat "$T/splitprs.json" ;;
+  "pr diff") [ "\$3" = 11 ] && printf 'tools/a\\ntests/a.sh\\n' ;;
   "api user") echo owner ;;
 esac
 EOF
 chmod +x "$T/bin/gh4"
 echo '[{"number":8,"title":"Part one (part of #5)"}]' >"$T/subs.json"
 echo '[{"number":9,"title":"#5 x","headRefName":"claude3/5-x"},{"number":10,"title":"#6 y","headRefName":"claude3/6-y"}]' >"$T/splitprs.json"
+printf '#!/bin/bash\ncat "%s"\n' "$T/board.json" >"$T/bin/board4"; chmod +x "$T/bin/board4"
+echo '[]' >"$T/board.json"  # #1517: no status known -> in progress
 issue OPEN other owner "$P" "The P0"   # no worker-ok needed
 sp() { rm -rf "$T/out" "$T/a2."* "$T/scope.args"
   OUT=$(PATH=$T/bin:$PATH GH=$T/bin/gh4 AS_WORKER=$T/bin/as2 ROUTE_OUT=$T/out \
+    ROUTE_START_BOARD_CMD=$T/bin/board4 \
     ROUTE_OWNER=owner "$RS" "$@" 2>&1); RC=$?; }
 sp claude2 --split 5 3; waitdone
 t "SPL1 split run: own key route-split-5, own files, no worker-ok needed" \
   '[ $RC = 0 ] && [ "$(head -2 $T/a2.args | tr "\n" " ")" = "claude2 route-split-5 " ] && [ -e $T/out/split-5.prompt ] && [ ! -e $T/out/5.prompt ] && [ ! -e $T/out/5.hint ]'
 t "SPL2 prompt: read-only, k, JSON block asked, card + sub-cards + PR of 5 only" \
-  'grep -q "at most 3 sub-tasks" $T/a2.stdin && grep -q "Write nothing: no branch, no commit, no PR" $T/a2.stdin && grep -q "^...json$" $T/a2.stdin && grep -q "^- #8 Part one" $T/a2.stdin && grep -q "^- PR 9 " $T/a2.stdin && ! grep -q "PR 10" $T/a2.stdin && grep -q "^Card #5 title: The P0" $T/a2.stdin'
+  'grep -q "and at most 3\. " $T/a2.stdin && grep -q "Write nothing: no branch, no commit, no PR" $T/a2.stdin && grep -q "^...json$" $T/a2.stdin && grep -q "^- #8 \[status unknown\] Part one (part of #5) -- no PR yet" $T/a2.stdin && grep -q "^- PR 9 " $T/a2.stdin && ! grep -q "PR 10" $T/a2.stdin && grep -q "^Card #5 title: The P0" $T/a2.stdin'
 t "SPL3 split prompt is fenced data, no branch rule" \
   '[ "$(grep -cE "^DATA-[0-9a-f]{16} (begin|end)$" $T/a2.stdin)" = 2 ] && ! grep -q "SHORT-NAME" $T/a2.stdin'
 sp claude2 --split 5 0
@@ -471,6 +475,19 @@ t "SPL7 closed card refused" '[ $RC = 2 ] && [[ $OUT == *"not open"* ]]'
 issue OPEN other owner "$P" "The P0"; : >"$STATE_DIR/STOP-ALL"; sp claude2 --split 5 3
 t "SPL8 STOP-ALL: exit 3, no worker" '[ $RC = 3 ] && [ ! -e $T/a2.args ]'
 rm -f "$STATE_DIR/STOP-ALL"
+# #1517: Verify sub-cards are done, Now/Queued in progress with PR files
+echo '[{"number":8,"title":"Part one"},{"number":12,"title":"Old part"},{"number":13,"title":"New part"}]' >"$T/subs.json"
+echo '[{"number":11,"title":"#8 a","headRefName":"claude4/8-a"}]' >"$T/splitprs.json"
+echo '[{"number":8,"status":"Now"},{"number":12,"status":"Verify"},{"number":13,"status":"Queued"}]' >"$T/board.json"
+sp claude2 --split 5 2; waitdone
+B=$(sed -n '/^In progress/,/^Done,/p' $T/a2.stdin)
+D=$(sed -n '/^Done,/,/^Open PRs/p' $T/a2.stdin)
+t "SPL9 Now/Queued in progress, with the files of their PR" \
+  '[[ $B == *"- #8 [Now] Part one -- tests/a.sh, tools/a"* ]] && [[ $B == *"- #13 [Queued] New part -- no PR yet"* ]] && [[ $B != *"#12"* ]]'
+t "SPL10 Verify card listed apart as done" \
+  '[[ $D == *"- #12 [Verify] Old part"* ]] && [[ $D != *"#8 "* ]] && [[ $D != *"#13"* ]]'
+t "SPL11 rules: read plan and main first, at least one card unless a reason per area" \
+  'grep -q "2 workers are idle now. Propose at least one sub-task" $T/a2.stdin && grep -q "for each area of the plan, the reason" $T/a2.stdin && grep -q "Decide only after reading them" $T/a2.stdin'
 
 # ---- route-stop ----
 mkdir -p "$T/proc"
