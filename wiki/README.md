@@ -163,6 +163,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0117 Live issue desk: own short-lived session (#1320)](decisions/0117-live-desk-own-session.md)
 - [0118 Cloud credential tools: sources, pins, token facts (#1261)](decisions/0118-cloud-cli-sources.md)
 - [0119 Carry a Manager OK by patch-id (#1334)](decisions/0119-carry-ok-by-patch-id.md)
+- [0123 The manager delegates work; it does not do it (#1395)](decisions/0123-manager-delegates-not-does.md)
 - [0121 CI runs once per change; stale runs cancel (#1329)](decisions/0121-ci-no-duplicate-push-runs.md)
 - [Decision records: template and Topics line](decisions/README.md)
 - [0020 sudo window: sudo itself enforces the end time](decisions/0020-sudo-window-notafter-expiry.md) (old name; now "gsu run", see 0030)
