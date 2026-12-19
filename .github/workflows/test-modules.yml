@@ -122,9 +122,7 @@ jobs:
             expect: ""
     container:
       image: ${{ matrix.image }}
-      credentials:
-        username: ${{ startsWith(matrix.image, 'ghcr.io/') && github.actor || '' }}
-        password: ${{ startsWith(matrix.image, 'ghcr.io/') && secrets.GITHUB_TOKEN || '' }}
+      credentials: ${{ startsWith(matrix.image, 'ghcr.io/') && fromJSON(format('{{"username":"{0}","password":"{1}"}}', github.actor, secrets.GITHUB_TOKEN)) || null }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: test
@@ -286,9 +284,7 @@ jobs:
     timeout-minutes: 15
     container:
       image: ${{ matrix.image }}
-      credentials:
-        username: ${{ startsWith(matrix.image, 'ghcr.io/') && github.actor || '' }}
-        password: ${{ startsWith(matrix.image, 'ghcr.io/') && secrets.GITHUB_TOKEN || '' }}
+      credentials: ${{ startsWith(matrix.image, 'ghcr.io/') && fromJSON(format('{{"username":"{0}","password":"{1}"}}', github.actor, secrets.GITHUB_TOKEN)) || null }}
     defaults:
       run:
         working-directory: modules/hardening/ssh
@@ -378,9 +374,7 @@ jobs:
         image: ["quay.io/almalinuxorg/almalinux:10", "ghcr.io/${{ github.repository_owner }}/ci-mirror/debian@sha256:1d04200c2ece1d4d75a2a6f8e11ebce7d86a2ae28b34bb2c9cbb3ee9f4953e75", "ghcr.io/${{ github.repository_owner }}/ci-mirror/alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc"]
     container:
       image: ${{ matrix.image }}
-      credentials:
-        username: ${{ startsWith(matrix.image, 'ghcr.io/') && github.actor || '' }}
-        password: ${{ startsWith(matrix.image, 'ghcr.io/') && secrets.GITHUB_TOKEN || '' }}
+      credentials: ${{ startsWith(matrix.image, 'ghcr.io/') && fromJSON(format('{{"username":"{0}","password":"{1}"}}', github.actor, secrets.GITHUB_TOKEN)) || null }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: sh modules/hardening/selinux/tests/test_set_selinux_mode.sh
@@ -416,9 +410,7 @@ jobs:
         image: ["quay.io/almalinuxorg/almalinux:10", "ghcr.io/${{ github.repository_owner }}/ci-mirror/debian@sha256:1d04200c2ece1d4d75a2a6f8e11ebce7d86a2ae28b34bb2c9cbb3ee9f4953e75"]
     container:
       image: ${{ matrix.image }}
-      credentials:
-        username: ${{ startsWith(matrix.image, 'ghcr.io/') && github.actor || '' }}
-        password: ${{ startsWith(matrix.image, 'ghcr.io/') && secrets.GITHUB_TOKEN || '' }}
+      credentials: ${{ startsWith(matrix.image, 'ghcr.io/') && fromJSON(format('{{"username":"{0}","password":"{1}"}}', github.actor, secrets.GITHUB_TOKEN)) || null }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: if command -v dnf >/dev/null; then dnf -y -q install util-linux shadow-utils passwd openssh-clients >/dev/null; fi
@@ -447,9 +439,7 @@ jobs:
         image: ["quay.io/almalinuxorg/almalinux:10", "ghcr.io/${{ github.repository_owner }}/ci-mirror/debian@sha256:1d04200c2ece1d4d75a2a6f8e11ebce7d86a2ae28b34bb2c9cbb3ee9f4953e75"]
     container:
       image: ${{ matrix.image }}
-      credentials:
-        username: ${{ startsWith(matrix.image, 'ghcr.io/') && github.actor || '' }}
-        password: ${{ startsWith(matrix.image, 'ghcr.io/') && secrets.GITHUB_TOKEN || '' }}
+      credentials: ${{ startsWith(matrix.image, 'ghcr.io/') && fromJSON(format('{{"username":"{0}","password":"{1}"}}', github.actor, secrets.GITHUB_TOKEN)) || null }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: if command -v dnf >/dev/null; then dnf -y -q install ansible-core passwd shadow-utils >/dev/null; fi
@@ -637,9 +627,7 @@ jobs:
         image: ["quay.io/almalinuxorg/almalinux:10", "ghcr.io/${{ github.repository_owner }}/ci-mirror/debian@sha256:1d04200c2ece1d4d75a2a6f8e11ebce7d86a2ae28b34bb2c9cbb3ee9f4953e75", "ghcr.io/${{ github.repository_owner }}/ci-mirror/alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc"]
     container:
       image: ${{ matrix.image }}
-      credentials:
-        username: ${{ startsWith(matrix.image, 'ghcr.io/') && github.actor || '' }}
-        password: ${{ startsWith(matrix.image, 'ghcr.io/') && secrets.GITHUB_TOKEN || '' }}
+      credentials: ${{ startsWith(matrix.image, 'ghcr.io/') && fromJSON(format('{{"username":"{0}","password":"{1}"}}', github.actor, secrets.GITHUB_TOKEN)) || null }}
     steps:
       - name: tools (gpg, curl, python3, bash)
         run: |
@@ -665,9 +653,7 @@ jobs:
         image: ["quay.io/almalinuxorg/almalinux:10", "ghcr.io/${{ github.repository_owner }}/ci-mirror/debian@sha256:1d04200c2ece1d4d75a2a6f8e11ebce7d86a2ae28b34bb2c9cbb3ee9f4953e75"]
     container:
       image: ${{ matrix.image }}
-      credentials:
-        username: ${{ startsWith(matrix.image, 'ghcr.io/') && github.actor || '' }}
-        password: ${{ startsWith(matrix.image, 'ghcr.io/') && secrets.GITHUB_TOKEN || '' }}
+      credentials: ${{ startsWith(matrix.image, 'ghcr.io/') && fromJSON(format('{{"username":"{0}","password":"{1}"}}', github.actor, secrets.GITHUB_TOKEN)) || null }}
     steps:
       - name: tools (python3, bash, diffutils)
         run: |
