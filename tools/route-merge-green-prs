@@ -1105,7 +1105,20 @@ class TrainCtx:
         self.state_dir = state_dir()
         self.build_cmd = env("BUILD_BATCH_CMD", os.path.join(HERE, "build-merge-batch"))
         self.hand_cmd = sw.hand_merge
-        self.open_prs, self.call, self.log = sw.open_prs, call, log
+        self.open_prs, self.log = sw.open_prs, log
+        self.last_err = ""
+
+    def call(self, cmd, *args, timeout=300):
+        """call(), but keeps the last stderr line in last_err (#1511)."""
+        try:
+            r = subprocess.run(shlex.split(cmd) + [str(a) for a in args],
+                               capture_output=True, text=True, timeout=timeout)
+        except (OSError, subprocess.SubprocessError) as e:
+            self.last_err = str(e)
+            return 127, str(e)
+        lines = [x for x in (r.stderr or "").splitlines() if x.strip()]
+        self.last_err = lines[-1].strip()[:200] if lines else ""
+        return r.returncode, r.stdout
 
     def hold(self):
         return merge_lock.hold(0)
