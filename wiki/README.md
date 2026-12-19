@@ -43,6 +43,7 @@ How the setup works today, in five points:
 
 - [Lessons (training manual)](lessons.md)
 - [New lessons: one file each (#318)](lessons/README.md) -- list: `tools/list-lessons`
+- [How to read the flow line (#1594)](howto/flow-line.md) -- flow.jsonl, facts line, alarms
 - [Worker notes: corrections from review (#275)](worker-notes.md) -- workers read it first
 - [UX principles for apps (read before building any UI)](ux-principles.md)
 - [UX walk of the todo app at phone width, 2026-12-17 (#950)](ux-walks/2026-12-17-todo-app.md)
