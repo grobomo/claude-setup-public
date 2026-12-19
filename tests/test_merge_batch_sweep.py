@@ -277,4 +277,30 @@ r.append(check("malformed PRIORITY: ignored and removed",
                merge_priority.read(c.state_dir) is None
                and not os.path.exists(c.state_dir + "/merge-batch/PRIORITY")))
 
+# #1585: a refused hand-merge logs its reason, then the serial path
+class RefuseCtx(Ctx):
+    last_err = ""
+
+    def call(self, cmd, *a):
+        if cmd == "hand":
+            self.last_err = "not merged: CI still running (build)"
+            return 1, ""
+        return super().call(cmd, *a)
+
+
+c = RefuseCtx([1, 2])
+drive(c, [1, 2])
+r.append(check("refused merge: reason in log line, nothing merged",
+               any("PR 1 refused (rc 1); serial path: not merged: CI still"
+                   " running (build)" in m for m in c.logs)
+               and not c.merged_list))
+c = RefuseCtx([1, 2])
+c.last_err = ""
+c.call = lambda cmd, *a: (1, "x\nnot merged: stdout why\n") \
+    if cmd == "hand" else Ctx.call(c, cmd, *a)
+drive(c, [1, 2])
+r.append(check("refused merge: stdout fallback when no stderr",
+               any("serial path: not merged: stdout why" in m
+                   for m in c.logs)))
+
 sys.exit(0 if all(r) else 1)
