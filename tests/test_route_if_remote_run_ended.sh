@@ -19,9 +19,10 @@ echo call >>$T/calls
 case \$(cat $T/mode) in
  hang) exec sleep 30;;
  none) echo '{"user":"claude5","runs":[[1,5,"start",0]]}';;
- fresh) echo "{\"user\":\"claude5\",\"runs\":[[\$(date +%s),5,\"end\",0]]}";;
+ fresh) echo "{\"user\":\"claude5\",\"runs\":[[\$(cat $T/end),5,\"end\",0]]}";;
 esac
 EOS
+date +%s >"$T/end"
 chmod +x "$T/rtr" "$T/ssh"; export ROUTE_CMD=$T/rtr ROUTE_SSH=$T/ssh
 n() { cat "$T/$1" 2>/dev/null | wc -l; }
 S=$XDG_STATE_HOME/claude-setup/route-remote-now.json
