@@ -1,4 +1,5 @@
 # Installed copies
+<!-- Index: Installed copies: repo files copied by installers, and how each re-syncs (#893) -->
 
 Every repo file that an installer COPIES (or renders) to another place, instead of running it from the repo, and how the copy follows the source when it changes. Audit for #893; the rule behind it is lesson 888 (an installed copy needs a sync step or an alert, or a merge silently leaves it stale).
 

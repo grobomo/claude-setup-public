@@ -1,4 +1,5 @@
 # Terms and risks
+<!-- Index: Terms and risks (#1203) || DRAFT, not legal advice; data flows, no warranty -->
 
 Draft. Not legal advice. Needs review by a lawyer before use with real customers.
 

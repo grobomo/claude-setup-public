@@ -36,8 +36,9 @@ Run by wake-idle-claude.sh after the router when MERGE_SWEEP_ENABLED=1
   --dry-run says yes) gets `gh pr update-branch` instead, and merges
   on a later tick after the new CI. Compare unreadable: wait. (Manager
   PRs are not refreshed: that would void the manager's .ok.)
-- #1523: a PR already refreshed REFRESH_CAP (2) times in a row
-  merges on green when the new main commits share no file with it
+- #1523: a PR already refreshed REFRESH_CAP (env, default 0 since
+  #1583, decision 0135; was 2) times in a row merges on green
+  when the new main commits share no file with it
   (compare both ways); overlap or unreadable: refresh again. Stops
   the slot livelock when main moves during every holder CI run.
 - else tools/self-merge-pr --owner claudeN --saved-review N: the same
@@ -131,8 +132,10 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 import merge_lock  # #1363: one lock shared by every merger
+import refresh_slot  # #1563: the refresh slot, shared with hand-merge-pr
 import merge_batch_tokens  # #1462: PRs a live batch token names
 import merge_batch_sweep  # #1496: batch step of the sweep
+import merge_priority  # #1549: priority hold of a starved batch
 try:
     import gh_limit  # #669: secondary-rate-limit backoff
 except ImportError:
@@ -237,14 +240,7 @@ def files_overlap(gh, repo, head):
     return bool(mine & theirs)
 
 
-def pending(pr):
-    for c in pr.get("statusCheckRollup") or []:
-        if "status" in c or c.get("__typename") == "CheckRun":
-            if c.get("status") not in (None, "COMPLETED"):
-                return True
-        elif c.get("state") in ("PENDING", "EXPECTED"):
-            return True
-    return False
+pending = refresh_slot.pending
 
 
 def ci_state(pr):
@@ -366,6 +362,9 @@ class Sweep:
         if self.dry:
             return
         os.makedirs(os.path.dirname(self.seen_path), mode=0o700, exist_ok=True)
+        disk = refresh_slot.read()  # #1563: hand-merge-pr may have taken it
+        if disk is not None:
+            self.seen["refresh"] = refresh_slot.newer(self.seen.get("refresh"), disk)
         with open(self.seen_path + ".tmp", "w", encoding="utf-8") as f:
             json.dump(self.seen, f)
         os.replace(self.seen_path + ".tmp", self.seen_path)
@@ -557,7 +556,9 @@ class Sweep:
         arc, _ = call(self.sec, "add-local", "alert", f"PR {n}: conflict, no route",
                       f"PR {n} (card #{card}) has a conflict and the router does not"
                       f" track card #{card}, so no worker will rebase it (head {head[:7]})."
-                      f" Take the manager/blocked label off the card, or close the PR.")
+                      f" The card has no route row (not a label: a held label keeps"
+                      f" the route of an open PR, #1561). Close the PR, or move"
+                      f" the card to Queued so the router adopts the PR.")
         if arc:
             log(f"{who}: could not queue the no-route alert (rc {arc})")
         else:
@@ -877,6 +878,14 @@ class Sweep:
         elif back:
             log(f"{who}: sent back by manager, waiting for a fix push")
             return
+        def pr_files():
+            rc, out = call(self.gh, "pr", "view", n, "--json", "files",
+                           "--jq", ".files[].path", *(["-R", self.repo] if self.repo else []))
+            return set(out.split()) if rc == 0 and out.strip() else None
+        hold = merge_priority.waits_for(state_dir(), n, pr_files, log)
+        if hold:
+            log(f"{who}: {hold}")
+            return
         args = ["--owner", worker, "--saved-review", n]
         with merge_lock.hold(0) as held:  # #1363: never wait, never
             if not held:                   # update-branch under another
@@ -948,7 +957,7 @@ class Sweep:
         prev = self.seen.get("refresh")
         count = (int(prev.get("count") or 1) if isinstance(prev, dict)
                  and prev.get("pr") == n else 0)
-        cap = int(env("REFRESH_CAP", "2"))
+        cap = int(env("REFRESH_CAP", "0"))
         if count >= cap and files_overlap(self.gh, self.repo, head) is False:
             log(f"{who}: main moved ({behind} commits) again after {count} refreshes,"
                 " but no shared file: merging on green (#1523)")
@@ -988,20 +997,9 @@ class Sweep:
         merged or closed, its new CI finished (green or red), a worker
         pushed over the refreshed head, or after SLOT_MAX_MIN (90)."""
         s = self.seen.get("refresh")
-        if not isinstance(s, dict) or s.get("pr") in (None, n):
+        if not isinstance(s, dict):
             return ""
-        pr = self.open_prs.get(s["pr"])
-        age = time.time() - float(s.get("at") or 0)
-        if pr is None or age > 60 * float(env("SLOT_MAX_MIN", "90")):
-            return ""
-        head = pr.get("headRefOid") or ""
-        if head == s.get("head_before"):
-            return s["pr"]  # GitHub has not made the new head yet
-        if not s.get("head_after"):
-            s["head_after"] = head  # first look at the refreshed head
-        if head != s["head_after"] or not pending(pr):
-            return ""
-        return s["pr"]
+        return refresh_slot.holder(s, n, self.open_prs.get(s.get("pr")), time.time())
 
     def manager_pr(self, pr, n, head):
         """#732: a manager branch. Silent unless a valid .ok exists."""

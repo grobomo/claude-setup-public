@@ -237,6 +237,9 @@ cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 3 "$W")"
 rm -rf "$T/proc/45"; echo '[{"number":12,"state":"OPEN","url":"u12"}]' >"$T/prs/5"; : >"$T/log"; r
 # #275: a PR waiting for my review does not keep the worker idle
 chk "C1 done + PR -> review, same run takes next card" '[ "$(rows)" = "5:claude2:review 9:claude2:running" ] && [[ $LOG == *"start claude2 9"* ]]'
+# #1561: a held label on a card with an open PR keeps its review route
+cards "$(card 5 Verify 3 "$MGR")" "$(card 9 Now 3 "$W")"; : >"$T/log"; r
+chk "C1b #1561 review route kept when card is held, worker took card 9" '[ "$(rows)" = "5:claude2:review 9:claude2:running" ] && [[ $LOG != *"act release 5"* ]]'
 echo '[{"number":12,"state":"CLOSED","url":"u12"}]' >"$T/prs/5"
 cards "$(card 5 Verify 3 "$W")" "$(card 9 Now 3 "$W")"; : >"$T/log"; r
 chk "C2 PR closed -> review row freed, run kept" '[ "$(rows)" = "9:claude2:running" ] && [[ $LOG != *"start"* ]]'

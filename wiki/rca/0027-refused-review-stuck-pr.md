@@ -1,4 +1,5 @@
 # 0027: a refused auto-review left a PR stuck (#633)
+<!-- Index: RCA 0027: refused auto-review left a PR stuck -->
 
 Found: 2026-12-15, PR 410 (card #599), merged by hand.
 

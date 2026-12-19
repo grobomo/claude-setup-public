@@ -1,4 +1,5 @@
 # 0065 Local test map: one file per test (#489)
+<!-- Index: 0065 Local test map: one file per test (#489) || accepted, supersedes 0064 -->
 
 Status: accepted 2026-12-14. Supersedes 0064.
 

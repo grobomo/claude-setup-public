@@ -1,4 +1,5 @@
 # Plan: verified, pinned Claude Code install (card #40)
+<!-- Index: Claude Code install: verified, pinned || #40, method waits on user -->
 
 Status: SUPERSEDED by claude-code-package-install.md (option A chosen; step 1, verify script, built 2026-12-07). Card #40.
 

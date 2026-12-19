@@ -173,10 +173,19 @@ mk; echo 'echo n' >"$W/dev/a.sh"; push two; exec 8>"$W/state/deploy-main.lock"; 
 chk "locked: second run does nothing" '[ $RC = 0 ] && [ "$(head_of)" = "$before" ]'
 # ---- #1462: the shared merge lock
 ML=$XDG_STATE_HOME/claude-setup/merge.lock
-mk; echo 'echo n' >"$W/dev/a.sh"; push two; mkdir -p "$(dirname "$ML")"; exec 8>"$ML"; flock -n 8; before=$(head_of); run; exec 8>&-
-chk "merge lock held: log, exit 0, no deploy" '[ $RC = 0 ] && [ "$(head_of)" = "$before" ] && grep -q "merge lock busy, next tick" $W/state/deploy-main.log && ! grep -q ALARM $W/log'
+mk; echo 'echo n' >"$W/dev/a.sh"; push two; mkdir -p "$(dirname "$ML")"; exec 8>"$ML"; flock -n 8; before=$(head_of); MERGE_LOCK_WAIT=1 run
+chk "merge lock held past wait: skip 1 logged, no deploy" '[ $RC = 0 ] && [ "$(head_of)" = "$before" ] && grep -q "merge lock busy, next tick (skip 1)" $W/state/deploy-main.log && ! grep -q ALARM $W/log'
+MERGE_LOCK_WAIT=1 run
+chk "merge lock: skip 2 still quiet" '[ $RC = 0 ] && grep -q "(skip 2)" $W/state/deploy-main.log && ! grep -q ALARM $W/log'
+MERGE_LOCK_WAIT=1 run; exec 8>&-
+chk "merge lock: 3rd skip in a row alarms" '[ $RC = 1 ] && grep -q "ALARM deploy-main: merge lock busy for 3 runs" $W/log'
 run
-chk "merge lock free: deploys" '[ $RC = 0 ] && [ "$(head_of)" = "$(G rev-parse HEAD)" ]'
+chk "merge lock free: deploys, skip count reset" '[ $RC = 0 ] && [ "$(head_of)" = "$(G rev-parse HEAD)" ] && [ ! -e $W/state/deploy-merge-lock-skips.txt ]'
+# #1576: a holder that lets go inside the wait -> this run deploys
+mk; echo 'echo w' >"$W/dev/a.sh"; push two
+flock "$ML" sleep 2 & HP=$!; sleep 0.3
+MERGE_LOCK_WAIT=10 run; wait $HP
+chk "merge lock freed within wait: deploys same run" '[ $RC = 0 ] && [ "$(head_of)" = "$(G rev-parse HEAD)" ] && ! grep -q "merge lock busy" $W/state/deploy-main.log'
 # ---- #345: shebang checker, service restart, one card per set ----
 mk; printf '#!/bin/bash\nif then\n' >"$W/dev/mytool"; push bad; before=$(head_of); run
 chk "no extension, bash shebang: syntax error rolled back" '[ $RC = 1 ] && [ "$(head_of)" = "$before" ] && grep -q "syntax error in mytool" $W/log'

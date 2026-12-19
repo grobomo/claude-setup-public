@@ -1,4 +1,5 @@
 # 0116: cloud credentials keep an offline CA and 90-day leaf certs, not short-lived certs (#1261)
+<!-- Index: 0116 Cloud certs: offline CA, 90-day leafs (#1261) -->
 
 Topics: security
 

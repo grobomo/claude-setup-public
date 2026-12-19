@@ -1,4 +1,5 @@
 # 0056: retire tools/ship; ship by pull request only (#287)
+<!-- Index: 0056 Retire tools/ship; PRs only (#287) || accepted -->
 
 Status: accepted 2026-12-14. Part of plan step 4a in [workers-do-all-work.md](../plans/workers-do-all-work.md), under decision [0052](0052-workers-have-full-control.md).
 

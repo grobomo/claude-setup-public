@@ -1,4 +1,5 @@
 # 0104: disk monitor reads the system journal (group systemd-journal)
+<!-- Index: 0104 Disk monitor reads the system journal -->
 
 Status: proposed (card #1101, follow-up of #1096 / #852). Applied by the user with one gsu run of `claude-add-journal-reader`.
 

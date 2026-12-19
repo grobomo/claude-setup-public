@@ -1,4 +1,5 @@
 # How to: roll out a new automation in dry-run mode (#1197)
+<!-- Index: Dry-run rollouts: end date, pass rule, auto reminder (#1197) -->
 
 Source: user ask on #1175: the manager must not read dry-run logs.
 

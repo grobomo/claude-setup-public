@@ -1,4 +1,5 @@
 # How the gsu approval queue works (#454, plan 450)
+<!-- Index: gsu approval queue: one plan for all cards || (#454) -->
 
 Cards waiting on a root step sit in "Pending approval". `tools/approval-queue` turns them into ONE gsu plan, so the user types gsu once.
 

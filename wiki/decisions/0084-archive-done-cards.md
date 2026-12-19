@@ -1,4 +1,5 @@
 # 0084: archive Done cards older than 2 days (#802, part of #792)
+<!-- Index: 0084: archive Done cards older than 2 days (#802) || proposed -->
 
 Status: proposed 2026-12-16 (claude3, card #802); the decision itself is the manager's, made on the card.
 

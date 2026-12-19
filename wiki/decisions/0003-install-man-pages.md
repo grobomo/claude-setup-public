@@ -1,4 +1,5 @@
 # 0003 Install man pages
+<!-- Index: 0003 Install man pages -->
 
 Date: 2026-12-05. Status: accepted.
 

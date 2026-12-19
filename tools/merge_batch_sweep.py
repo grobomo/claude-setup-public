@@ -29,6 +29,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 import atomic_write  # noqa: E402
 import merge_batch_bisect as bisect  # noqa: E402
+import merge_priority  # noqa: E402
 
 MAX_BATCH = 4
 
@@ -61,6 +62,7 @@ def save(ctx, st):
             os.unlink(_path(ctx))
         except OSError:
             pass
+        merge_priority.clear(ctx.state_dir)  # #1549: the batch is over
         return
     atomic_write.write_atomic(_path(ctx), json.dumps(st, indent=1))
 
@@ -115,7 +117,11 @@ def _merge_group(ctx, st, group):
             continue
         rc, out = ctx.call(ctx.hand_cmd, n, "--batch", st["token"])
         if rc:
-            ctx.log(f"batch: merge of PR {n} refused (rc {rc}); serial path")
+            # #1585: say why (stderr's last line, else stdout's)
+            last = (out or "").strip().splitlines()[-1:]
+            why = getattr(ctx, "last_err", "") or (last[0][:200] if last else "")
+            ctx.log(f"batch: merge of PR {n} refused (rc {rc}); serial path"
+                    + (f": {why}" if why else ""))
             return False
         ctx.log(f"batch: PR {n} merged in train order")
         ctx.merged(n)
@@ -126,6 +132,8 @@ def tick(ctx, cands):
     if os.path.exists(os.path.join(_dir(ctx), "STOP")):
         ctx.log("batch: merge-batch/STOP set, no batch")
         return set()
+    if not ctx.dry:
+        merge_priority.read(ctx.state_dir, log=ctx.log)  # drops an old one
     st = load(ctx)
     if st is None:
         if len(cands) < 2:
@@ -170,6 +178,27 @@ def _wait_disjoint(ctx, st, old):
     return True
 
 
+def _count_rebuild(ctx, st, group):
+    """#1549: count rebuilds of the same PR set; at the third, write
+    PRIORITY (files of the draft about to be closed) so serial merges
+    stop moving main under the batch. A new set restarts the count."""
+    cur = sorted(int(n) for n in group)
+    r = st.get("rebuilds") or {}
+    n = r.get("n", 0) + 1 if r.get("set") == cur else 1
+    st["rebuilds"] = {"set": cur, "n": n}
+    if n < merge_priority.REBUILDS or not st.get("draft"):
+        return
+    if merge_priority.read(ctx.state_dir):
+        return  # already held
+    files = _batch_files(ctx, st["draft"])
+    if files is None:
+        ctx.log("batch: 3rd rebuild but draft files unreadable, no priority")
+        return
+    merge_priority.write(ctx.state_dir, cur, files)
+    ctx.log(f"batch: rebuilt {n} times, PRIORITY hold for {cur}: serial"
+            " merges of overlapping PRs wait")
+
+
 def _giveup(ctx, st):
     _close_draft(ctx, st)
     save(ctx, None)
@@ -189,6 +218,7 @@ def _step(ctx, st, group, release=lambda: None):
         if base != ctx.main():  # main moved: the build is stale
             if _wait_disjoint(ctx, st, base):
                 return _in_flight(st)
+            _count_rebuild(ctx, st, group)
             ctx.log("batch: main moved, rebuilding")
             _close_draft(ctx, st)
     if not st.get("token"):
@@ -202,6 +232,7 @@ def _step(ctx, st, group, release=lambda: None):
                 "batch: cannot read batch CI, next tick")
         return _in_flight(st)
     action, grp, new = bisect.step(st, res == "green")
+    merge_priority.clear(ctx.state_dir)  # #1549: the batch has an outcome
     new["token"], new["draft"] = st["token"], st["draft"]
     ctx.log(f"batch: CI {res} for {grp}: {action}")
     if action == "merge":

@@ -1,4 +1,5 @@
 # Ideas and future projects
+<!-- Index: Ideas and future projects -->
 
 Not planned yet. Each needs research (global rule 7: Reddit + "github" web search) and an
 user decision before work starts.
