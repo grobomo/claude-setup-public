@@ -73,12 +73,6 @@ jobs:
       - run: tools/shellcheck-ci modules/network/private-ca/tests/*.sh
       - run: sh modules/network/private-ca/tests/test-private-ca.sh
       - run: tools/shellcheck-ci modules/comms-app/tests/*.sh
-      - run: bash modules/comms-app/tests/test_serve_comms_app.sh
-      - run: bash modules/comms-app/tests/test_gsu_review.sh
-      - run: bash modules/comms-app/tests/test_pin_browser_tar.sh
-      - run: bash modules/comms-app/tests/test_comms_app_login.sh
-      - run: bash modules/comms-app/tests/test_comms_app_memory.sh
-      - run: bash modules/comms-app/tests/test_parallel_runs.sh
       - run: bash modules/essence-tests/tests/test_check_task_result.sh
       - run: bash modules/essence-tests/tests/test_compare_claude_runs.sh
       - run: bash modules/essence-tests/tests/test_make_essence_bundle.sh
@@ -96,6 +90,38 @@ jobs:
       # lock: tests need a user systemd session (not on runners); run locally by tools/run-local-tests
       - run: tools/shellcheck-ci modules/claude/lock/cl modules/claude/lock/claude-unattended modules/claude/lock/*.sh modules/claude/lock/tests/*.sh tools/cl tools/claude-unattended
       - run: tools/shellcheck-ci modules/backup/config-snapshot/*.sh modules/backup/config-snapshot/tests/*.sh
+
+  # #1565: the comms-app tests were in the shellcheck job (225 s).
+  # Two jobs of about 100 s each; every test runs in one job only.
+  comms-app-tests-a:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (needs.changes.result != 'success' ||
+      contains(needs.changes.outputs.jobs, '"*"') ||
+      contains(needs.changes.outputs.jobs, '"comms-app-tests-a"'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5  # about 100 s (#1565)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash modules/comms-app/tests/test_serve_comms_app.sh
+      - run: bash modules/comms-app/tests/test_gsu_review.sh
+      - run: bash modules/comms-app/tests/test_pin_browser_tar.sh
+      - run: bash modules/comms-app/tests/test_comms_app_login.sh
+
+  comms-app-tests-b:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (needs.changes.result != 'success' ||
+      contains(needs.changes.outputs.jobs, '"*"') ||
+      contains(needs.changes.outputs.jobs, '"comms-app-tests-b"'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5  # about 100 s (#1565)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash modules/comms-app/tests/test_parallel_runs.sh
+      - run: bash modules/comms-app/tests/test_comms_app_memory.sh
 
   updates:
     needs: changes
@@ -174,6 +200,8 @@ jobs:
       - run: bash tests/test_deploy_main.sh
       - run: bash tests/test_dispatch_queued_cards.sh
 
+  # #1565: was one job (218 s); split in 3 of about 80 s.
+  # Same gate on each; every test runs in one job only.
   continuous-work-tools:
     needs: changes
     if: >-
@@ -182,28 +210,54 @@ jobs:
       contains(needs.changes.outputs.jobs, '"*"') ||
       contains(needs.changes.outputs.jobs, '"continuous-work-tools"'))
     runs-on: ubuntu-latest
-    timeout-minutes: 8  # about 200 s on main (#1380)
+    timeout-minutes: 8  # about 80 s (#1565)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: sudo apt-get install -y -qq tmux >/dev/null
       - run: bash tests/test_board.sh
       - run: bash tests/test_board_rank.sh
-      - run: bash tests/test_worker_alarm.sh
       - run: bash tests/test_report_l1_dispatch.sh
-      - run: bash tests/test_run_worker_exam.sh
       - run: bash tests/test_report_worker_signals.sh
       - run: bash tests/test_check_protected_paths.sh
-      - run: bash tests/test_self_merge_pr.sh
+
+  continuous-work-tools-2:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (needs.changes.result != 'success' ||
+      contains(needs.changes.outputs.jobs, '"*"') ||
+      contains(needs.changes.outputs.jobs, '"continuous-work-tools-2"'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 8  # about 80 s (#1565)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo apt-get install -y -qq tmux >/dev/null
+      - run: bash tests/test_stop_all_claude.sh
+      - run: bash tests/test_route_remote.sh
+      - run: bash tests/test_worker_alarm.sh
+      - run: bash tests/test_worker_card.sh
       - run: bash tests/test_select_ci_jobs.sh
-      - run: bash tests/test_check_workflow_images.sh  # #866
-      - run: bash tests/test_service_restart_guard.sh
+
+  continuous-work-tools-3:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (needs.changes.result != 'success' ||
+      contains(needs.changes.outputs.jobs, '"*"') ||
+      contains(needs.changes.outputs.jobs, '"continuous-work-tools-3"'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 8  # about 80 s (#1565)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo apt-get install -y -qq tmux >/dev/null
       - run: bash tests/test_run_local_tests.sh
+      - run: bash tests/test_route_adapters.sh
+      - run: bash tests/test_self_merge_pr.sh
+      - run: bash tests/test_run_worker_exam.sh
+      - run: bash tests/test_check_workflow_images.sh
+      - run: bash tests/test_service_restart_guard.sh
       - run: bash tests/test_no_unsafe_user_verify.sh
       - run: bash tests/test_mktemp_dirs_cleaned.sh
-      - run: bash tests/test_stop_all_claude.sh
-      - run: bash tests/test_route_adapters.sh
-      - run: bash tests/test_route_remote.sh
-      - run: bash tests/test_worker_card.sh
 
   agent-firewall:
     needs: changes
