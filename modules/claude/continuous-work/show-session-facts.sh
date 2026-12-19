@@ -26,6 +26,55 @@ if [ -n "$PC" ] && pl=$(timeout 5 "$PC" 2>/dev/null) && [ -n "$pl" ]; then
     *) echo "  Rule: normal work." ;;
   esac
 fi
+# Fleet busy share (#1484, from #1420): idle workers go unnoticed
+# otherwise. One line from measure-worker-busy; JSON cached 10 min in the
+# state dir (remote ssh reads are slow); failure prints a reason, never 0.
+# Env (tests): BUSY_CMD (empty = off), BUSY_CACHE_MIN, BUSY_LOW (60).
+BC=${BUSY_CMD-$P/tools/measure-worker-busy}
+if [ -n "$BC" ] && [ -x "$BC" ]; then
+  mkdir -p "$ST" 2>/dev/null
+  BF=$ST/fleet-busy.json
+  berr=""
+  if [ -s "$BF" ] && [ -z "$(find "$BF" -mmin +"${BUSY_CACHE_MIN:-10}" 2>/dev/null)" ]; then
+    bj=$(cat "$BF")
+  else
+    bj=$(timeout 20 "$BC" --hours 3 --json --causes 2>"$ST/fleet-busy.err"); brc=$?
+    if [ "$brc" -ne 0 ] || [ -z "$bj" ]; then
+      if [ "$brc" -eq 124 ]; then berr="no answer in 20 s"; else berr=$(head -n 1 "$ST/fleet-busy.err" | cut -c1-60); fi
+      bj=""
+    else printf '%s\n' "$bj" > "$BF.tmp" && mv -f "$BF.tmp" "$BF"; fi
+  fi
+  bl=""
+  [ -n "$bj" ] && bl=$(printf '%s' "$bj" | python3 -I -c '
+import json, sys
+try:
+    d = json.load(sys.stdin)
+    ok = [w for w in d if not w.get("unreadable")]
+    if not ok:
+        print("UNREADABLE all workers unreadable"); sys.exit(0)
+    bad = [w["worker"] for w in d if w.get("unreadable")]
+    avg = round(sum(w["busy"] for w in ok) / len(ok))
+    cz = {}
+    for w in ok:
+        for k, v in w.get("causes", {}).items():
+            cz[k] = cz.get(k, 0) + v
+    top = max(cz, key=cz.get) if cz and max(cz.values()) > 0 else ""
+    names = " ".join("%s %d" % (w["worker"].replace("claude", "c", 1), w["busy"]) for w in ok)
+    names += "".join(" %s ?" % b.replace("claude", "c", 1) for b in bad)
+    print("%s|%s|%s" % (names, avg, top))
+except Exception:
+    sys.exit(1)
+' 2>/dev/null)
+  case "$bl" in
+    UNREADABLE*) echo "- Fleet busy: unreadable (${bl#UNREADABLE })" ;;
+    "") echo "- Fleet busy: unreadable (${berr:-bad answer from measure-worker-busy})" ;;
+    *) bavg=${bl#*|}; btop=${bavg#*|}; bavg=${bavg%%|*}
+       echo "- Fleet busy 3h: ${bl%%|*} (avg ${bavg}%)"
+       if [ "$bavg" -lt "${BUSY_LOW:-60}" ]; then
+         echo "  Rule: fleet under ${BUSY_LOW:-60}% busy: fix the top idle cause first (run measure-worker-busy --causes)${btop:+; top idle cause now: $btop}"
+       fi ;;
+  esac
+fi
 # Swap/RAM low in the last hour (#896): who used the memory.
 # Env (tests): MEMHOGS_CMD (empty = off).
 MH=${MEMHOGS_CMD-$P/tools/log-memory-hogs}

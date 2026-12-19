@@ -19,6 +19,7 @@ export SECRETARY_CMD=$T/sec
 # fake usage pace (#783): prints $T/pace-out, default "ok weekly=1% elapsed=50%"
 printf '#!/bin/sh\ncat "%s/pace-out" 2>/dev/null || echo "ok weekly=1%% elapsed=50%%"\n' "$T" > "$T/pace"; chmod +x "$T/pace"
 export PACE_CMD=$T/pace
+export BUSY_CMD=   # fleet busy line off unless a test sets it (#1484)
 export SHIP_PROC_ROOT="$T/proc"; mkdir -p "$T/proc"
 export STATE_DIR=$T/state; IDLE=$T/state/claude-idle
 pass=0; fail=0
@@ -521,6 +522,33 @@ o=$(PROJECT_DIR=$T/p PACE_CMD=$T/pace-lean sh "$HERE/show-session-facts.sh")
 check "25k #783 facts: lean rule (no subagents/research; reviews stay)" '[[ "$o" == *"Usage pace: lean (weekly 86%, week 80% gone)"* && "$o" == *"no subagents, no research"* && "$o" == *"reviews stay"* ]]'
 o=$(PROJECT_DIR=$T/p PACE_CMD='' sh "$HERE/show-session-facts.sh")
 check "25j #783 facts: PACE_CMD empty -> no pace line" '[[ "$o" != *"Usage pace"* ]]'
+
+# #1484: fleet busy share line + low-busy rule (fake measure command)
+mkdir -p "$T/p"
+fb() { PROJECT_DIR=$T/p STATE_DIR=$T/fbst BUSY_CMD=$T/busy sh "$HERE/show-session-facts.sh"; }
+printf '#!/bin/sh\ncat "%s/busy-out"\nexit $(cat "%s/busy-rc" 2>/dev/null || echo 0)\n' "$T" "$T" > "$T/busy"; chmod +x "$T/busy"
+rm -rf "$T/fbst"; rm -f "$T/busy-rc"
+echo '[{"worker":"claude2","host":"h","busy":80,"gap":5,"runs":9},{"worker":"claude3","host":"h","busy":70,"gap":5,"runs":9}]' > "$T/busy-out"
+o=$(fb)
+check "25m #1484 facts: high busy -> line with avg, no Rule" '[[ "$o" == *"- Fleet busy 3h: c2 80 c3 70 (avg 75%)"* && "$o" != *"fleet under 60%"* ]]'
+rm -rf "$T/fbst"
+echo '[{"worker":"claude2","host":"h","busy":40,"gap":50,"runs":3,"causes":{"no-card":90,"limit":20}},{"worker":"claude3","host":"h","busy":10,"gap":90,"runs":1,"causes":{"no-card":50,"limit":10}}]' > "$T/busy-out"
+o=$(fb)
+check "25n #1484 facts: low busy -> Rule line names the top cause" '[[ "$o" == *"(avg 25%)"* && "$o" == *"Rule: fleet under 60% busy: fix the top idle cause first (run measure-worker-busy --causes); top idle cause now: no-card"* ]]'
+echo '[]' > "$T/busy-out"   # cached 10 min: the changed fake is not asked again
+o=$(fb)
+check "25o #1484 facts: warm cache is used (old numbers still shown)" '[[ "$o" == *"(avg 25%)"* ]]'
+rm -rf "$T/fbst"; echo 'ssh: no route' > "$T/busy-out"; echo 1 > "$T/busy-rc"
+o=$(fb)
+check "25p #1484 facts: command fails -> unreadable, never 0, not cached" '[[ "$o" == *"- Fleet busy: unreadable ("* && "$o" != *"avg 0%"* && ! -e "$T/fbst/fleet-busy.json" ]]'
+rm -rf "$T/fbst"; rm -f "$T/busy-rc"
+echo '[{"worker":"claude2","host":"h","unreadable":true}]' > "$T/busy-out"
+o=$(fb)
+check "25q #1484 facts: all workers unreadable -> unreadable line" '[[ "$o" == *"Fleet busy: unreadable (all workers unreadable)"* && "$o" != *"Rule: fleet"* ]]'
+rm -rf "$T/fbst"; echo 'not json' > "$T/busy-out"
+o=$(fb)
+check "25r #1484 facts: garbage answer -> unreadable line" '[[ "$o" == *"Fleet busy: unreadable"* ]]'
+rm -rf "$T/fbst"
 
 # #1049: a failed mark write (full disk) keeps the old mark; old flags do not return
 export ROUTE_FLAGS=$T/flags2.jsonl
