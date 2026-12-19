@@ -7,6 +7,9 @@
 #   3. schedules claude-work.service to start in 20 seconds (systemd-run);
 #   4. ends the Claude that ran it (SIGTERM); refuses (exit 3) unless
 #      that Claude or its direct parent (the cl wrapper) holds the lock.
+# Before ending Claude it touches $STATE/RESTART-HANDOFF: start-claude-work.sh
+# then tags the start "handoff", which does not count as a crash for the
+# back-off (#1411; a marker older than 10 min is ignored).
 # The fresh session's start hook shows handoff + state + facts.
 # Run by Claude itself (via Bash) at a logical break. No sudo.
 # Env (tests): CLAUDE_LOCK, STATE_DIR, START_CMD,
@@ -71,4 +74,5 @@ else
     systemctl --user start claude-work.service || { log "ERROR: could not schedule the start"; exit 1; }
 fi
 log "handoff ok, state written, fresh start in ${D}s; ending Claude pid $pid"
+touch "$ST/RESTART-HANDOFF"
 kill -TERM "$pid"
