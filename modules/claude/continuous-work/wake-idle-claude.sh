@@ -36,6 +36,12 @@
 # QUEUE_CHECK_ENABLED (1: run QUEUE_CMD, default tools/check-queued-cards,
 # after the merge sweep: alerts on Queued cards no worker can take, moves
 # merged ones to Verify, #338). Off unless set.
+# Manager-off switch (#1596, P0 #1420 B5): STATE_DIR/MANAGER-OFF holds one
+# line, the epoch second it ends (tools/manager-off MIN writes it). While
+# it is in force this script starts and wakes no manager session (the board
+# refresh, router and sweeps still run). Max 4 h: an end later than the
+# file's mtime + 4 h counts as mtime + 4 h; an unreadable file counts as
+# ended. An ended file is removed, the next tick wakes as usual.
 # WORK_SESSION unset = the session where Claude runs (default work).
 set -u
 ST=${STATE_DIR:-$HOME/.local/state/claude-setup}
@@ -235,6 +241,19 @@ fi
 if [ "${QUEUE_CHECK_ENABLED:-}" = 1 ]; then
   QC=${QUEUE_CMD-$P/tools/check-queued-cards}
   step queue timeout -k 10 300 "$QC" || log "queue check failed (rc $?)"
+fi
+# Manager-off switch (#1596): see the header. Past here a session would start.
+MOFF=$ST/MANAGER-OFF
+if [ -e "$MOFF" ]; then
+  mend=$(head -n 1 "$MOFF" 2>/dev/null | tr -cd '0-9')
+  mcap=$(( $(date -r "$MOFF" +%s 2>/dev/null || echo 0) + 14400 ))
+  [ -n "$mend" ] && [ "${#mend}" -le 12 ] || mend=0
+  [ "$mend" -le "$mcap" ] || mend=$mcap
+  if [ "$(date +%s)" -lt "$mend" ]; then
+    log "manager-off until $(date -d "@$mend" '+%F %T'); no manager session started"
+    exit 0
+  fi
+  rm -f "$MOFF"; log "manager-off ended; waking as usual"
 fi
 # compute_line: sets M and line (empty = nothing to wake for).
 compute_line() {
