@@ -36,6 +36,10 @@ Run by wake-idle-claude.sh after the router when MERGE_SWEEP_ENABLED=1
   --dry-run says yes) gets `gh pr update-branch` instead, and merges
   on a later tick after the new CI. Compare unreadable: wait. (Manager
   PRs are not refreshed: that would void the manager's .ok.)
+- #1523: a PR already refreshed REFRESH_CAP (2) times in a row
+  merges on green when the new main commits share no file with it
+  (compare both ways); overlap or unreadable: refresh again. Stops
+  the slot livelock when main moves during every holder CI run.
 - else tools/self-merge-pr --owner claudeN --saved-review N: the same
   4 gates as a worker's self-merge. Gate 4 reads the review the
   router already wrote for the head commit (no model call here).
@@ -200,6 +204,37 @@ def behind_main(gh, repo, head):
                    f"repos/{repo or '{owner}/{repo}'}/compare/{base}...{head}",
                    "--jq", ".behind_by")
     return int(out) if rc == 0 and out.strip().isdigit() else None
+
+
+# #1527: compare lists at most 300 files and 250 commits
+# (docs.github.com/rest/commits/commits#compare-two-commits);
+# past either cap the list is partial, so treat it as unreadable.
+FILE_CAP = 300
+CAP_JQ = ('if (.files | length) >= 300 or .total_commits >= 250'
+          ' then "CAPPED" else .files[].filename end')
+
+
+def changed_files(gh, repo, base, head):
+    """#1523: set of files in compare base...head (the commits head has
+    that base lacks), None if it cannot be read."""
+    rc, out = call(gh, "api", "--method", "GET",
+                   f"repos/{repo or '{owner}/{repo}'}/compare/{base}...{head}",
+                   "--jq", CAP_JQ)
+    names = out.split()
+    if rc != 0 or "CAPPED" in names or len(names) >= FILE_CAP:
+        return None  # #1527: a capped list may hide a shared file
+    return set(names)
+
+
+def files_overlap(gh, repo, head):
+    """#1523: True if the commits main has that the PR lacks touch a
+    file the PR touches, None if unreadable (treated as overlap)."""
+    base = env("MAIN_BRANCH", "main")
+    mine = changed_files(gh, repo, base, head)
+    theirs = changed_files(gh, repo, head, base)
+    if mine is None or theirs is None:
+        return None
+    return bool(mine & theirs)
 
 
 def pending(pr):
@@ -463,9 +498,21 @@ class Sweep:
             json.dump(done[-500:], f)
         os.replace(path + ".tmp", path)
 
+    def now(self):
+        """Clock in seconds; SWEEP_NOW fixes it for tests."""
+        return float(env("SWEEP_NOW", "") or time.time())
+
+    def log_slot_cycle(self, n):
+        """#1454: the PR that held the refresh slot just merged: one
+        line with the minutes from slot take to merge (#1449)."""
+        s = self.seen.get("refresh")
+        if isinstance(s, dict) and s.get("pr") == n and s.get("at"):
+            log(f"slot cycle {round((self.now() - float(s['at'])) / 60)} min (PR {n})")
+
     def accept(self, who, n):
         """#765: flip decision records the PR added with 'manager
         accepts on merge' to accepted (one commit on main each)."""
+        self.log_slot_cycle(n)
         rc, out = call(self.accept_cmd, n, "-R", self.repo)
         for line in out.splitlines():
             if "accepted on merge" in line or "failed" in line or "cannot" in line:
@@ -898,6 +945,14 @@ class Sweep:
         rc, out = call(self.merge, "--dry-run", *args)
         if rc != 0 and not self.approved_protected(rc, out, n):
             return False  # not mergeable anyway: the normal path says why
+        prev = self.seen.get("refresh")
+        count = (int(prev.get("count") or 1) if isinstance(prev, dict)
+                 and prev.get("pr") == n else 0)
+        cap = int(env("REFRESH_CAP", "2"))
+        if count >= cap and files_overlap(self.gh, self.repo, head) is False:
+            log(f"{who}: main moved ({behind} commits) again after {count} refreshes,"
+                " but no shared file: merging on green (#1523)")
+            return False
         holder = self.slot_holder(n)
         if holder:
             log(f"{who}: behind main, waits for the refresh slot (held by PR {holder}, #1357)")
@@ -912,7 +967,8 @@ class Sweep:
                else f"update-branch failed (rc {rc}), next tick"))
         if rc == 0:
             self.seen["refresh"] = {"pr": n, "head_before": head,
-                                    "head_after": "", "at": int(time.time())}
+                                    "head_after": "", "at": int(self.now()),
+                                    "count": count + 1}
         return True
 
     def approved_protected(self, rc, out, n):
@@ -1022,18 +1078,54 @@ class Sweep:
             log(f"batch: train error {e!r}; serial path")
             return set()
 
+    def p0_cards(self):
+        """#1502: set of card numbers (str) that are P0 now: the card in
+        STATE/P0 plus the cards labelled p0-of-N (one gh issue list
+        call). Empty set: no P0 file, bad JSON, or the label lookup
+        failed (one log line); the order is then the old one."""
+        try:
+            with open(os.path.join(state_dir(), "P0")) as f:
+                n = str(int(json.load(f)["card"]))
+        except FileNotFoundError:
+            return set()
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            log("P0 file is not JSON with a card number; order unchanged")
+            return set()
+        repo = board_conf("REPO")
+        rc, out = (1, "") if not repo else call(
+            self.gh, "issue", "list", "-R", repo, "--state", "all",
+            "-L", "100", "--label", f"p0-of-{n}", "--json", "number")
+        try:
+            if rc:
+                raise ValueError(rc)
+            return {n} | {str(c["number"]) for c in json.loads(out)}
+        except (ValueError, TypeError, KeyError):
+            log(f"P0 #{n}: cannot list p0-of-{n} cards; order unchanged")
+            return set()
+
     def order(self, prs):
-        """#1468: [(pr, cursor key)]. Two groups, PRs with an OK file
+        """#1502: while a P0 is on, PRs of the P0 card and its p0-of-N
+        cards (title leads with "#N" or says "(part of #N)") come first,
+        OK ones before the rest, and move no cursor. The refresh slot
+        (#1357) is NOT stolen: a running refresh keeps it; ordering
+        alone gives the next free slot to a P0 PR.
+        #1468: [(pr, cursor key)]. Two groups, PRs with an OK file
         for their head and the rest, each by number from after its own
         saved cursor ("cursor_ok", "cursor"), wrapping. The groups are
         interleaved, one rest PR then two OK PRs, so a capped or killed
         run still visits the rest group (refused alert, CI-fail comment)
         every tick; leftovers of the longer group follow."""
-        d, oks, rest = review_dir(), [], []
+        d, oks, rest, p0ok, p0rest = review_dir(), [], [], [], []
+        p0 = self.p0_cards()
         for pr in sorted(prs, key=lambda x: x.get("number", 0)):
             head = pr.get("headRefOid") or ""
             ok = head and os.path.exists(
                 os.path.join(d, f"pr-{pr.get('number')}-{head[:12]}.ok"))
+            t = pr.get("title") or ""
+            m = re.match(r"#([0-9]+)\b", t) or re.search(r"\(part of #([0-9]+)\)", t)
+            if m and m.group(1) in p0:
+                (p0ok if ok else p0rest).append((pr, None))
+                continue
             (oks if ok else rest).append(pr)
 
         def rot(group, key):
@@ -1042,7 +1134,7 @@ class Sweep:
             return ([(p, key) for p in group if p.get("number", 0) > cur]
                     + [(p, key) for p in group if p.get("number", 0) <= cur])
         oks, rest = rot(oks, "cursor_ok"), rot(rest, "cursor")
-        out = []
+        out = p0ok + p0rest
         while oks or rest:
             out += rest[:1] + oks[:2]
             rest, oks = rest[1:], oks[2:]
@@ -1074,7 +1166,8 @@ class Sweep:
                 break
             self.one(pr)
             done += 1
-            self.seen[ckey] = int(pr.get("number", 0))
+            if ckey:  # P0 group: no cursor
+                self.seen[ckey] = int(pr.get("number", 0))
             self.save()  # a kill mid-run must not lose the cursor
         if self.slot_waits:
             log(f"sweep: {self.slot_waits} PRs wait for the refresh slot (skipped)")
@@ -1105,7 +1198,20 @@ class TrainCtx:
         self.state_dir = state_dir()
         self.build_cmd = env("BUILD_BATCH_CMD", os.path.join(HERE, "build-merge-batch"))
         self.hand_cmd = sw.hand_merge
-        self.open_prs, self.call, self.log = sw.open_prs, call, log
+        self.open_prs, self.log = sw.open_prs, log
+        self.last_err = ""
+
+    def call(self, cmd, *args, timeout=300):
+        """call(), but keeps the last stderr line in last_err (#1511)."""
+        try:
+            r = subprocess.run(shlex.split(cmd) + [str(a) for a in args],
+                               capture_output=True, text=True, timeout=timeout)
+        except (OSError, subprocess.SubprocessError) as e:
+            self.last_err = str(e)
+            return 127, str(e)
+        lines = [x for x in (r.stderr or "").splitlines() if x.strip()]
+        self.last_err = lines[-1].strip()[:200] if lines else ""
+        return r.returncode, r.stdout
 
     def hold(self):
         return merge_lock.hold(0)
@@ -1115,6 +1221,17 @@ class TrainCtx:
                             env("BASE_REF", "origin/main")],
                            capture_output=True, text=True)
         return r.stdout.strip()
+
+    def overlap(self, old, new, files):
+        """#1529: do main's commits old..new touch any of files? None if
+        the compare cannot be read (or is cut at 300 files)."""
+        rc, out = call(self.gh, "api", "--method", "GET",
+                       f"repos/{self.repo}/compare/{old}...{new}",
+                       "--jq", ".files[].filename")
+        names = out.split() if rc == 0 else []
+        if not names or len(names) >= 300:
+            return None
+        return bool(set(names) & set(files))
 
     def ci(self, n):
         rc, out = call(self.gh, "pr", "view", n, "-R", self.repo, "--json", "statusCheckRollup")

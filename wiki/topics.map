@@ -879,3 +879,8 @@ lessons/1242-fail-open-loader: workers shell-and-scripts
 lessons/1253-cache-file-carries-its-day: shell-and-scripts
 lessons/1254-role-skips-unless-configured: security workers
 lessons/1260-vet-before-install-can-mean-build: security workers
+wiki/lessons/1530-batch-instead-of-per-row-process: workers shell-and-scripts
+wiki/lessons/1542-orphan-standby-fix: workers
+lessons/1529-moved-main-is-not-stale-if-disjoint: workers shell-and-scripts
+decisions/0129-batch-keeps-draft-while-ci-pending-and-main-disjoint: workers shell-and-scripts
+decisions/0131-protected-ok-carry: security workers

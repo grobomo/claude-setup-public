@@ -1,6 +1,7 @@
 #!/bin/bash
 # #1374: route-prs reads a PR's comments, reviews and head
-# commit over REST (gh api), never `gh pr view` (GraphQL).
+# commits over REST (gh api), never `gh pr view` (GraphQL).
+# #1541: merge commits (2 parents) do not move the reference time.
 # RP=path overrides route-prs (mutation checks).
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
@@ -18,7 +19,7 @@ case "\$1 \$2" in
   "pr list") echo '[{"number":5,"state":"OPEN","url":"u5","mergeable":"MERGEABLE","headRefName":"claude3/9-x","headRefOid":"abc123","mergedAt":null,"body":"","statusCheckRollup":[]}]' ;;
   "api --paginate")
     case "\$3" in
-      repos/o/p/commits/abc123) echo 2026-12-15T01:00:00Z ;;
+      repos/o/p/pulls/5/commits*) cat "$T/k.jsonl" ;;
       repos/o/p/issues/5/comments*) cat "$T/c.jsonl" ;;
       repos/o/p/pulls/5/reviews*) cat "$T/r.jsonl" ;;
       *) exit 1 ;;
@@ -35,6 +36,9 @@ print(json.loads(sys.argv[1])[0][sys.argv[2]])' "$OUT" "$1"; }
 cm() { # LOGIN TIME BODY -> one --jq output line
   printf '{"login":"%s","body":"%s","at":"%s"}\n' "$1" "$3" "$2"; }
 ASK='<!-- manager: changes -->'
+co() { # TIME MERGE(true/false) -> one --jq output line
+  printf '{"d":"%s","m":%s}\n' "$1" "$2"; }
+co 2026-12-15T01:00:00Z false >"$T/k.jsonl"
 cm me 2026-12-15T02:00:00Z "$ASK" >"$T/c.jsonl"; : >"$T/r.jsonl"
 run
 t "R1 newer change comment -> changes" '[ "$(fld changes)" = True ]'
@@ -52,5 +56,21 @@ t "R6 review body counts too" '[ "$(fld changes)" = True ]'
 cm me 2026-12-15T03:00:00Z "Fixed: done $ASK" >"$T/c.jsonl"; run
 t "R7 newest Fixed reply ignored, review still asks" \
   '[ "$(fld ask)" = "[claude] Review: changes x" ]'
+: >"$T/r.jsonl"
+cm me 2026-12-15T02:00:00Z "$ASK" >"$T/c.jsonl"
+co 2026-12-15T03:00:00Z true >>"$T/k.jsonl"; run
+t "M1 send-back, then merge-main on top -> changes" \
+  '[ "$(fld changes)" = True ]'
+co 2026-12-15T01:00:00Z false >"$T/k.jsonl"
+co 2026-12-15T03:00:00Z false >>"$T/k.jsonl"; run
+t "M2 send-back, then worker commit -> no changes" \
+  '[ "$(fld changes)" = False ]'
+: >"$T/c.jsonl"; : >"$T/gh.log"; run
+t "M3 no send-back -> no changes, no commit read" \
+  '[ "$(fld changes)" = False ] && ! grep -q pulls/5/commits "$T/gh.log"'
+co 2026-12-15T03:00:00Z true >"$T/k.jsonl"
+cm me 2026-12-15T02:00:00Z "$ASK" >"$T/c.jsonl"; run
+t "M4 only merge commits -> newest counts" \
+  '[ "$(fld changes)" = False ]'
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

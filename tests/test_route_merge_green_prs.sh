@@ -34,7 +34,7 @@ case "\$1 \$2" in
   "api --paginate") case "\$4" in *check-runs*) cat "$T/runs.json" ;; *) cat "$T/files.json" ;; esac ;;
   "api repos/"*/status) echo '{"state":"pending","statuses":[]}' ;;
   "api repos/"*/pulls/[0-9]*) cat "$T/view.json" ;;
-  "api --method") case "\$*" in *"/reviews"*) cat "$T/rev.count" 2>/dev/null || echo 0; exit 0 ;; esac; if [ -e "$T/behind.rc" ]; then exit 1; fi; cat "$T/behind" 2>/dev/null || echo 0 ;;
+  "api --method") case "\$*" in *".files[]"*) case "\$*" in *compare/main...*) cat "$T/prf" ;; *) cat "$T/mainf" ;; esac; exit 0 ;; *"/reviews"*) cat "$T/rev.count" 2>/dev/null || echo 0; exit 0 ;; esac; if [ -e "$T/behind.rc" ]; then exit 1; fi; cat "$T/behind" 2>/dev/null || echo 0 ;;
   "pr update-branch") exit "\${UPD_RC:-0}" ;;
   "pr merge") exit 0 ;;
   *) exit 1 ;;
@@ -557,6 +557,30 @@ reset; echo 3 >"$T/behind"; CHK9=IN_PROGRESS HD9=$H2 two9; slot 5500 9 "$H" ""; 
 t "#1357 held over 90 min: slot frees" 'upd 12'
 export RP_JSON='[{"number":12,"changes":false}]'
 
+# #1523 livelock: PR 12 holds the slot, its CI went green, main moved
+# again. refN COUNT: slot record for 12 with COUNT refreshes so far.
+refN() { printf '{"refresh":{"pr":"12","head_before":"x","head_after":"%s","at":%s,"count":%s}}' "$H" "$(date +%s)" "$1" >"$T/st/merge-sweep.json"; }
+printf 'tools/new-tool\n' >"$T/prf"; printf 'wiki/x.md\n' >"$T/mainf"
+reset; echo 3 >"$T/behind"; refN 1; go
+t "#1523 1st re-refresh: update again, count 2" 'upd 12 && ! merged && grep -q "\"count\": 2" "$T/st/merge-sweep.json"'
+reset; echo 3 >"$T/behind"; refN 2; go
+t "#1523 cap hit, no shared file: merged, no update" 'merged && ! upd 12 && grep -q "after 2 refreshes, but no shared file" <<<"$out"'
+reset; echo 3 >"$T/behind"; refN 2; printf 'tools/new-tool\n' >"$T/mainf"; go
+t "#1523 cap hit, shared file: update again" 'upd 12 && ! merged'
+reset; echo 3 >"$T/behind"; slot 60 9 x x; printf 'wiki/x.md\n' >"$T/mainf"; go
+t "#1523 other PR's count does not count for 12" 'upd 12 && ! merged && grep -q "\"count\": 1" "$T/st/merge-sweep.json"'
+# #1527: 300 names = GitHub's compare cap, list may be partial
+reset; echo 3 >"$T/behind"; refN 2; seq -f 'f%g' 300 >"$T/mainf"; go
+t "#1527 300-file compare: refresh, not merge" 'upd 12 && ! merged'
+reset; echo 3 >"$T/behind"; refN 2; echo CAPPED >"$T/mainf"; go
+t "#1527 250+ commits (CAPPED): refresh, not merge" 'upd 12 && ! merged'
+t "#1527 jq asks GitHub for the caps" 'grep -q "total_commits >= 250" "$T/gh.log"'
+printf 'wiki/x.md\n' >"$T/mainf"
+# replay: main moves during every CI run; the slot must advance
+reset; echo 3 >"$T/behind"; n=0
+for i in 1 2 3 4 5; do merged && break; n=$i; go; HD=$H; sed -i 's/"head_after": ""/"head_after": "'"$H"'"/' "$T/st/merge-sweep.json"; done
+t "#1523 replay: holder merges by tick 3 (was never)" 'merged && [ $n -le 3 ]'
+
 # #1363: one merge lock shared with hand-merge-pr
 hold() { mkdir -p "${LOCK%/*}"; flock "$LOCK" sleep "$1" & sleep 0.3; }
 reset; hold 3; go; wait
@@ -581,6 +605,18 @@ rm -f "$T/flk.say"
 
 reset; go
 t "#1363 lock free: merged" 'merged && ! grep -q "lock busy" <<<"$out"'
+
+# #1454: the slot holder merges -> "slot cycle N min (PR P)", fixed clock
+reset
+printf '{"refresh":{"pr":"12","head_before":"x","head_after":"","at":1000000000}}' >"$T/st/merge-sweep.json"
+SWEEP_NOW=1000001500 go
+t "#1454 slot holder merged: cycle 25 min logged" 'merged && grep -q "merge-sweep: slot cycle 25 min (PR 12)" <<<"$out"'
+reset; go
+t "#1454 no slot held: no cycle line" 'merged && ! grep -q "slot cycle" <<<"$out"'
+reset
+printf '{"refresh":{"pr":"9","head_before":"x","head_after":"","at":1000000000}}' >"$T/st/merge-sweep.json"
+SWEEP_NOW=1000001500 go
+t "#1454 other PR held the slot: no cycle line" '! grep -q "slot cycle" <<<"$out"'
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
