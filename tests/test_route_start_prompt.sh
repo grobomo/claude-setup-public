@@ -21,6 +21,9 @@ else no "prompt lacks the can't-do flag"; fi
 if grep -qF 'tools/grade-worker-pr --fix-stat BODYFILE' "$P"
 then ok "prompt runs --fix-stat before preflight (#926)"
 else no "prompt lacks --fix-stat"; fi
+if grep -qF 'git push` with Bash run_in_background: true' "$P"
+then ok "prompt: push in background (#1504)"
+else no "prompt lacks background push"; fi
 # #1217: a this-host card says "manager host" (a role, never a hostname)
 out=$(python3 -I - <<'PYEOF'
 import importlib.machinery as m, importlib.util as u, sys
@@ -34,5 +37,19 @@ PYEOF
 if [ "$out" = "host nohost" ]
 then ok "this-host card prompt names the manager host; a plain card does not (#1217)"
 else no "this-host prompt note wrong: $out"; fi
+# #1410: worker and fix-run prompts forbid ending a run on a background wait
+out=$(python3 -I - <<'PYEOF'
+import importlib.machinery as m, importlib.util as u, sys
+sys.path.insert(0, "tools")
+l = m.SourceFileLoader("rs", "tools/route-start"); mod = u.module_from_spec(u.spec_from_loader("rs", l)); l.exec_module(mod)
+k = "Never end a run waiting (#1410)"
+a = mod.build_prompt("claude6", 5, {"title": "t", "body": "b", "labels": []}, None)
+b = mod.FIX_RULES.format(worker="w", n=1, pr=2, branch="b", why="x")
+print(("yes" if k in a else "no"), ("yes" if k in b else "no"))
+PYEOF
+)
+if [ "$out" = "yes yes" ]
+then ok "worker and fix-run prompts carry the never-wait rule (#1410)"
+else no "never-wait rule missing from a prompt: $out"; fi
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

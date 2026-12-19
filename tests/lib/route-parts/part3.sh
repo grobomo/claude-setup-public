@@ -45,12 +45,22 @@ echo '[{"state":"OPEN","url":"u/pull/9","fix":""}]' >"$T/prs/31"; r
 chk "H7 only an adopted PR -> no-cards, not start-fails" '[ "$(hb)" = "no-cards " ]'
 # #445: the idle line says why queued cards do not start
 reset; cards "$(card 5 Queued 1 "$MGR")" "$(card 6 Queued 2 "$MGR")"; r
-chk "W1 queued but manager-held: line names them" '[[ $OUT == *"claude2: idle, no worker-ok card in Queued (Queued: #5 #6 manager)"* ]]'
+chk "W1 queued but manager-held: line names them" '[[ $OUT == *"claude2: idle, no startable card in Queued (Queued: #5 #6 manager)"* ]]'
 reset; echo sudo >"$T/hint-5"; cards "$(card 5 Queued 1 "$W")" "$(card 7 Queued 2 "$MGR")"
 ROUTE_WORKERS="claude5" r
 chk "W2 hinted card: 'held back', manager one 'manager'" '[[ $OUT == *"(Queued: #7 manager; #5 held back"* ]]'
 reset; cards "$(card 5 Now 1 "$W")"; r
-chk "W3 nothing queued: no suffix" '[[ $OUT == *"no worker-ok card in Queued"* && $OUT != *"(Queued:"* ]]'
+chk "W3 nothing queued: no suffix" '[[ $OUT == *"no startable card in Queued"* && $OUT != *"(Queued:"* ]]'
+# #1384: cards skipped for a routes row are counted by state
+reset; cards "$(card 5 Queued 1 "$W")" "$(card 6 Queued 2 "$W")" "$(card 7 Queued 3 "$W")"
+python3 -I -c 'import sqlite3,sys,os
+c=sqlite3.connect(sys.argv[1])
+c.execute("CREATE TABLE IF NOT EXISTS routes(card INTEGER UNIQUE, worker TEXT, started INTEGER, pid INTEGER, state TEXT, pr TEXT)")
+c.executemany("INSERT INTO routes VALUES (?,?,1,%d,?,NULL)" % int(sys.argv[2]),[(5,"x","review"),(6,"x","review"),(7,"y","review")])
+c.commit()' "$T/routes.db" $$
+for n in 5 6 7; do echo '[{"state":"OPEN","url":"u/pull/9","fix":""}]' >"$T/prs/$n"; done
+r
+chk "W4 review rows counted in idle line" '[[ $OUT == *"(Queued: 3 have open PR (review))"* ]]'
 # #445: blocked cards do not start; unblock-cards output lifts the label
 BL='"worker-ok","blocked"'
 reset; cards "$(card 5 Queued 1 "$BL")"; r
@@ -140,6 +150,13 @@ end5 'DONE ALREADY: merged in PR 60'
 chk "X3 DONE ALREADY -> note, unlabel, not moved, no failure" '[[ $LOG == *"act note 5 claude2: DONE ALREADY: merged in PR 60"* && $LOG == *"act unlabel 5"* && $LOG != *"act move"* && $LOG != *"without a PR"* ]] && [ -z "$(rows)" ] && grep -q "\"kind\": \"done\"" "$T/state/flags.jsonl"'
 end5 '**FLAG:** tests need root'
 chk "X4 markdown bold FLAG still a flag" '[[ $LOG == *"move 5 Queued"* && $LOG != *"without a PR"* ]] && grep -q "\"kind\": \"flag\"" "$T/state/flags.jsonl"'
+# #1416: "FLAG: can't do ... PR N" -> board block, not a failure
+end5 'Stopped early.\nFLAG: can'"'"'t do: card needs PR 1133 merged first'
+chk "X4a needs PR N -> Queued, block, no failure" '[[ $LOG == *"move 5 Queued"* && $LOG == *"act block 5 waits on PR 1133"* && $LOG == *"blocked on PR 1133 (worker flag)"* && $LOG != *"without a PR"* && $LOG != *unlabel* ]] && [ -z "$(rows)" ] && [ -z "$(sql "select n from fails")" ]'
+end5 "FLAG: can't do: needs a decision from the user"
+chk "X4b can't do, no PR number -> normal flag, no block" '[[ $LOG != *"act block"* && $LOG == *"act unlabel 5"* ]]'
+end5 'Done. Merged PR 12 earlier.'
+chk "X4c PR number but no FLAG -> normal failure, no block" '[[ $LOG != *"act block"* && $LOG == *"without a PR (failure 1"* ]]'
 reset; cards "$(card 5 Queued 3 "$W")" "$(card 6 Queued 3 "$W")"
 echo '[{"state":"MERGED","url":"u/pull/60","merged":"2026-12-13T09:00:00Z"}]' >"$T/prs/5"; r
 chk "X5 merged PR -> not started, flag, note, unlabel; next card starts" '[[ $LOG != *"start claude2 5"* && $LOG == *"act unlabel 5"* && $LOG == *"act note 5 not started: PR u/pull/60"* && $LOG == *"start claude2 6"* ]] && grep -q "\"card\": 5.*\"kind\": \"done\"" "$T/state/flags.jsonl"'
@@ -414,15 +431,22 @@ rm -f "$P0F" "$STATE_DIR/P0-stale"
 PP=$STATE_DIR/P0-pending; SL=$T/sec.log
 # claude2 busy on 5, claude3 idle
 reset; rm -f "$PP" "$SL"; cards "$(card 5 Queued 3 "$W")"; r
-cards "$(card 5 Now 3 "$W")" "$(card 7 Queued 3 "$W")" "$(card 9 Queued 0 '"P0"')"
+cards "$(card 5 Now 3 "$W")" "$(card 7 Queued 3 "$W")" "$(card 9 Queued 0 '"P0","manager"')"
 : >"$T/log"; p0 9; two
 chk "Z19 P0 without worker-ok: nobody stopped or moved" '[[ $LOG != *"stop "* && $LOG != *"move "* ]]'
-chk "Z20 pending: the P0 card without worker-ok is routed too (#860)" '[[ $LOG == *"start claude3 9"* ]]'
+# #1490: no worker-ok needed: an unlabeled P0 card is startable, so not pending
+reset; rm -f "$PP" "$SL"; cards "$(card 5 Queued 3 "$W")"; r
+cards "$(card 5 Now 3 "$W")" "$(card 7 Queued 3 "$W")" "$(card 9 Queued 0 '"P0"')"; : >"$T/log"; p0 9; two
+chk "Z20 P0 card without worker-ok is startable: P0 mode, no waits (#1490)" '[[ $OUT != *"waits"* && ! -e "$PP" ]]'
+# only blocked parts (card N manager, p0-of-9 blocked): pending
+reset; rm -f "$PP" "$SL"; cards "$(card 5 Queued 3 "$W")"; r
+cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 0 '"P0","manager"')" "$(card 8 Queued 0 "$(lab 9),\"blocked\"")"; : >"$T/log"; p0 9; two
+chk "Z20a only blocked parts: pending (#1490)" '[[ $OUT == *"waits"* && -f "$PP" ]]'
 # a P0 card with the manager label is still held (#860)
 reset; rm -f "$PP" "$SL"; cards "$(card 5 Queued 3 "$W")"; r
 cards "$(card 5 Now 3 "$W")" "$(card 7 Queued 3 "$W")" "$(card 9 Queued 0 '"P0","manager"')"; : >"$T/log"; p0 9; two
 chk "Z20b P0 card with manager label: held, others routed" '[[ $LOG != *"start claude3 9"* && $LOG == *"start claude3 7"* ]]'
-chk "Z21 pending: one line per tick" '[ "$(grep -c "P0 #9 waits for worker-ok" <<<"$OUT")" = 1 ]'
-chk "Z22 pending: marker + one secretary item" '[ -f "$PP" ] && [ "$(grep -c "add-local p0 P0 #9 needs a plan + worker-ok" "$SL")" = 1 ]'
+chk "Z21 pending: one line per tick" '[ "$(grep -c "P0 #9 waits for a startable card" <<<"$OUT")" = 1 ]'
+chk "Z22 pending: marker + one secretary item" '[ -f "$PP" ] && [ "$(grep -c "add-local p0 P0 #9 needs a plan + startable cards" "$SL")" = 1 ]'
 two
 chk "Z23 second pending tick: no 2nd item" '[ "$(wc -l <"$SL")" = 1 ]'
