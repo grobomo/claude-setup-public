@@ -13,6 +13,15 @@ C="$D/tools/carry-pr-ok"
 export REVIEW_DIR=$T/rv CARRY_GIT_DIR=$T/w
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid
 export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+# fake gh: `pr view N --json comments` prints the JSON in $T/comments
+# (unset: no comments); "unreadable" in it makes gh fail
+mkdir -p "$T/bin"
+cat >"$T/bin/gh" <<EOF
+#!/bin/bash
+[ "\$(cat "$T/comments" 2>/dev/null)" = unreadable ] && exit 1
+cat "$T/comments" 2>/dev/null || echo '{"comments":[]}'
+EOF
+chmod +x "$T/bin/gh"; export GH=$T/bin/gh
 g() { git -C "$T/w" "$@" >/dev/null 2>&1; }
 # fresh repo: main has a.txt and m.txt, branch pr has its own p.txt
 setup() {
@@ -78,10 +87,44 @@ chmod 666 "$T/rv/pr-7-${OLD:0:12}.ok"
 if ! "$C" 7 "$HEAD" >/dev/null && ! carried; then ok "world-writable old file: no carry"; else no "world-writable old file"; fi
 chmod 600 "$T/rv/pr-7-${OLD:0:12}.ok"; printf 'manager-ok #8 %s\n' "$OLD" >"$T/rv/pr-7-${OLD:0:12}.ok"
 if ! "$C" 7 "$HEAD" >/dev/null && ! carried; then ok "file for another PR: no carry"; else no "file for another PR"; fi
+# (d) a send-back newer than the old .ok -> no carry; older one -> carries
+setup; main_moves m.txt; g merge --no-edit main; publish
+printf '{"comments":[{"body":"x <!-- manager: changes -->","createdAt":"2999-01-01T00:00:00Z"}]}' >"$T/comments"
+out=$("$C" 7 "$HEAD"); rc=$?
+if [ $rc = 1 ] && ! carried && [[ $out == *"send-back is newer"* ]]; then ok "newer send-back: no carry"; else no "newer send-back ($rc $out)"; fi
+printf '{"comments":[{"body":"x <!-- manager: changes -->","createdAt":"2000-01-01T00:00:00Z"}]}' >"$T/comments"
+if "$C" 7 "$HEAD" >/dev/null && carried; then ok "older send-back: carries"; else no "older send-back carries"; fi
+rm -f "$T/rv/pr-7-${HEAD:0:12}.ok"; echo unreadable >"$T/comments"
+if ! "$C" 7 "$HEAD" >/dev/null && ! carried; then ok "comments unreadable: no carry"; else no "comments unreadable"; fi
+rm -f "$T/comments"
 # no old file at all, and usage
 rm -f "$T/rv/"*.ok
 if ! "$C" 7 "$HEAD" >/dev/null; then ok "no old file: rc 1"; else no "no old file"; fi
 "$C" 7 abc 2>/dev/null; [ $? = 2 ] && ok "usage rc 2" || no "usage rc 2"
+
+# (d) main changes only a CONTEXT line near the PR's hunk -> carries (#1385)
+setup; g checkout main; printf '1\n2\n3\n4\n' >"$T/w/a.txt"; g commit -am ctx
+g push origin main; g checkout pr; g merge --no-edit main; publish
+if "$C" 7 "$HEAD" >/dev/null && carried; then ok "context-only change carries"; else no "context-only change carries"; fi
+# (e) an added line edited inside the merge commit -> no carry
+setup; g checkout main; printf '1\n2\n3\n4\n' >"$T/w/a.txt"; g commit -am ctx
+g push origin main; g checkout pr; g merge --no-edit main
+printf '1\nPR2\n3\n4\n' >"$T/w/a.txt"; g commit -qa --amend --no-edit; publish
+if ! "$C" 7 "$HEAD" >/dev/null && ! carried; then ok "changed +/- line: no carry"; else no "changed +/- line"; fi
+# (g) same added line moved 10 lines down -> no carry
+setup; g checkout main; seq 1 20 >"$T/w/b.txt"; g add -A; g commit -m big
+g push origin main; g checkout pr; g merge --no-edit main
+sed -i '2i PR' "$T/w/b.txt"; g commit -qam ins
+OLD=$(git -C "$T/w" rev-parse HEAD)
+printf 'manager-ok #7 %s\n' "$OLD" >"$T/rv/pr-7-${OLD:0:12}.ok"
+chmod 600 "$T/rv/pr-7-${OLD:0:12}.ok"
+main_moves m.txt; g merge --no-edit main
+sed -i '/^PR$/d' "$T/w/b.txt"; sed -i '12i PR' "$T/w/b.txt"
+g commit -qa --amend --no-edit; publish
+if ! "$C" 7 "$HEAD" >/dev/null && ! carried; then ok "moved line: no carry"; else no "moved line"; fi
+# (f) git error (unreadable repo) -> no carry
+setup; main_moves m.txt; g merge --no-edit main; publish
+if ! CARRY_GIT_DIR=$T/nonexistent "$C" 7 "$HEAD" >/dev/null && ! carried; then ok "git error: no carry"; else no "git error"; fi
 
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
