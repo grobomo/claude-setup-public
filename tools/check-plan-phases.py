@@ -2,7 +2,12 @@
 """#1075: open plans need a "## Phases" section.
 
 Usage: check-plan-phases [--strict] [ROOT]
-Open = Status starts "planned" or "building". OK = the heading exists
+Open = the planner's is_open() (#1443: planned, building, reviewed,
+accepted, reviewed draft). Every plan's first Status word must be in
+the planner's KNOWN set, else FAIL (always, exit 1), so a new word
+cannot hide a plan from the planner again. A missing Phases section
+FAILs under --strict only for planned/building (as before); for the
+newly open words it WARNs (6 such plans use "## Cards", follow-up). OK = the heading exists
 AND the section has a numbered list (the planner's own phases(), so
 "1b." counts) or at least one non-empty line (a prose-only section
 means "no worker card comes from it"). Default: misses WARN, exit 0.
@@ -15,33 +20,47 @@ PLANNER = os.path.join(HERE, "..", "modules", "claude", "role-agents",
                        "refill-backlog-from-plans.py")
 
 
-def load_phases():
+def load_planner():
     loader = importlib.machinery.SourceFileLoader("planner", PLANNER)
     spec = importlib.util.spec_from_loader("planner", loader)
     mod = importlib.util.module_from_spec(spec)
     loader.exec_module(mod)
-    return mod.phases
+    return mod
 
 
 def main(argv):
     strict = "--strict" in argv
     args = [a for a in argv if a != "--strict"]
     root = args[0] if args else os.path.join(HERE, "..")
-    phases = load_phases()
-    miss = 0
+    pl = load_planner()
+    phases = pl.phases
+    miss = bad = warn = 0
     for f in sorted(glob.glob(os.path.join(root, "wiki", "plans", "*.md"))):
         text = open(f, encoding="utf-8", errors="replace").read()
-        st = re.search(r"(?ms)^Status:\s*(.*?)(?=\n\s*\n|\n#|\Z)", text)
-        if not st or not re.match(r"(?i)(planned|building)\b", st.group(1)):
+        st = pl.STATUS.search(text)
+        if not st:
+            continue
+        status = " ".join(st.group(1).split())
+        if pl.status_word(status) not in pl.KNOWN:
+            print("FAIL wiki/plans/%s: unknown Status word %r (known: %s)" % (
+                os.path.basename(f), pl.status_word(status),
+                " ".join(sorted(pl.KNOWN))))
+            bad += 1
+            continue
+        if not pl.is_open(status)[0]:
             continue
         sec = re.search(r"(?ms)^## Phases[^\n]*\n(.*?)(?=^## |\Z)", text)
         if sec and (phases(text) or sec.group(1).strip()):
             continue
         why = "no '## Phases' heading" if not sec else "empty '## Phases' section"
+        hard = strict and pl.status_word(status) in ("planned", "building")
         print("%s wiki/plans/%s: open plan has %s" % (
-            "FAIL" if strict else "WARN", os.path.basename(f), why))
-        miss += 1
-    if miss:
+            "FAIL" if hard else "WARN", os.path.basename(f), why))
+        miss += hard
+        warn += 1
+    if bad:
+        return 1
+    if warn:
         print("     Add '## Phases': a numbered list (1. 1b. 2.) or one prose line"
               " (see wiki/plans/README.md).")
     else:
