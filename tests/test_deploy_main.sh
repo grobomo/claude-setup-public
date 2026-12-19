@@ -10,6 +10,7 @@ trap 'rm -rf "$T"' EXIT
 P=0; F=0
 chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1))
   else echo "FAIL  $1"; echo "      out: $OUT"; F=$((F+1)); fi; }
+export XDG_STATE_HOME=$T/xdg  # #1462: never the real merge lock
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.org
 export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.org
 G() { git -C "$W/dev" "$@"; }
@@ -161,6 +162,12 @@ mk; rm -rf "$W/live/.git"; run
 chk "not a git clone: alarm, rc 1" '[ $RC = 1 ] && grep -q "not a git clone" $W/log'
 mk; echo 'echo n' >"$W/dev/a.sh"; push two; exec 8>"$W/state/deploy-main.lock"; flock -n 8; before=$(head_of); run; exec 8>&-
 chk "locked: second run does nothing" '[ $RC = 0 ] && [ "$(head_of)" = "$before" ]'
+# ---- #1462: the shared merge lock
+ML=$XDG_STATE_HOME/claude-setup/merge.lock
+mk; echo 'echo n' >"$W/dev/a.sh"; push two; mkdir -p "$(dirname "$ML")"; exec 8>"$ML"; flock -n 8; before=$(head_of); run; exec 8>&-
+chk "merge lock held: log, exit 0, no deploy" '[ $RC = 0 ] && [ "$(head_of)" = "$before" ] && grep -q "merge lock busy, next tick" $W/state/deploy-main.log && ! grep -q ALARM $W/log'
+run
+chk "merge lock free: deploys" '[ $RC = 0 ] && [ "$(head_of)" = "$(G rev-parse HEAD)" ]'
 # ---- #345: shebang checker, service restart, one card per set ----
 mk; printf '#!/bin/bash\nif then\n' >"$W/dev/mytool"; push bad; before=$(head_of); run
 chk "no extension, bash shebang: syntax error rolled back" '[ $RC = 1 ] && [ "$(head_of)" = "$before" ] && grep -q "syntax error in mytool" $W/log'
