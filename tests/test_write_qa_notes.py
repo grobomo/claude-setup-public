@@ -30,6 +30,8 @@ if a[:2] == ["issue", "list"]:
         print(json.dumps(i))
     sys.exit(0)
 if a[:2] == ["pr", "list"]:
+    if a[a.index("-R") + 1] != fix.get("pr_repo", "o/code"):
+        sys.exit(0)  # #1308: PRs live only in the code repo
     for i in fix.get("prs", []):
         print(json.dumps(i))
     sys.exit(0)
@@ -106,7 +108,7 @@ class WriteQaNotes(unittest.TestCase):
             os.makedirs(os.path.dirname(p), exist_ok=True)
             open(p, "w").close()
         with open(self.p("board.env"), "w") as f:
-            f.write("REPO=o/r\n")
+            f.write("REPO=o/r\nPUBLIC_REPO=o/code\n")
         self.now = time.time()
         # watch started 25 h ago (48 h watch): a note is due, none posted yet
         self.since = self.now - 25 * 3600
@@ -233,6 +235,21 @@ class WriteQaNotes(unittest.TestCase):
         self.fix["prs"] = [{"number": 6, "title": "#700 other", "mergedAt": ts(self.now)}]
         self.run_tool()
         self.assertIn("Deploy: no merged PR found", read(self.p("said.70")))
+
+    def test_prs_searched_in_code_repo_not_board_repo(self):
+        # #1308: board.env PUBLIC_REPO; the board repo never gets pr list
+        self.run_tool()
+        self.assertIn("Deploy: live since", read(self.p("said.70")))
+        log = open(self.p("gh.log")).read().splitlines()
+        prl = [l for l in log if l.startswith("pr list")]
+        self.assertTrue(prl)
+        self.assertFalse([l for l in prl if "-R o/r " in l + " "])
+
+    def test_pr_repo_env_wins(self):
+        self.fix["pr_repo"] = "o/env"
+        self.fix["prs"][0]["mergedAt"] = ts(self.now - 1 * 3600)
+        self.run_tool(PR_REPO="o/env")
+        self.assertIn("no deploy logged yet", read(self.p("said.70")))
 
     def test_merge_not_deployed_yet(self):
         self.fix["prs"][0]["mergedAt"] = ts(self.now - 1 * 3600)
