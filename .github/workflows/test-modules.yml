@@ -10,6 +10,7 @@ on:
     - cron: "0 9 * * *"  # 03:00 CST (#1333): full run
 permissions:
   contents: read
+  packages: read
 # #256: a newer push to the same branch
 # (or main) makes older runs moot; the
 # free plan runs 20 jobs at once and one
@@ -111,11 +112,12 @@ jobs:
         include:
           - image: quay.io/almalinuxorg/almalinux:10.2   # older than current 10.3: updates pending
             expect: "1"
-          - image: public.ecr.aws/docker/library/debian:12
+          - image: ghcr.io/${{ github.repository_owner }}/ci-mirror/debian@sha256:1d04200c2ece1d4d75a2a6f8e11ebce7d86a2ae28b34bb2c9cbb3ee9f4953e75
             expect: ""
-          - image: public.ecr.aws/docker/library/alpine:3.20
+          - image: ghcr.io/${{ github.repository_owner }}/ci-mirror/alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
             expect: ""
-    container: ${{ matrix.image }}
+    container:
+      image: ${{ matrix.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: test
@@ -271,11 +273,12 @@ jobs:
         include:
           - image: quay.io/almalinuxorg/almalinux:10
             install: dnf install -y -q openssh-server openssh-clients shadow-utils findutils >/dev/null
-          - image: public.ecr.aws/docker/library/alpine:3.20
+          - image: ghcr.io/${{ github.repository_owner }}/ci-mirror/alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
             install: apk add -q bash openssh openssh-server shadow findutils coreutils
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    container: ${{ matrix.image }}
+    container:
+      image: ${{ matrix.image }}
     defaults:
       run:
         working-directory: modules/hardening/ssh
@@ -362,8 +365,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ["quay.io/almalinuxorg/almalinux:10", "public.ecr.aws/docker/library/debian:12", "public.ecr.aws/docker/library/alpine:3.20"]
-    container: ${{ matrix.image }}
+        image: ["quay.io/almalinuxorg/almalinux:10", "ghcr.io/${{ github.repository_owner }}/ci-mirror/debian@sha256:1d04200c2ece1d4d75a2a6f8e11ebce7d86a2ae28b34bb2c9cbb3ee9f4953e75", "ghcr.io/${{ github.repository_owner }}/ci-mirror/alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc"]
+    container:
+      image: ${{ matrix.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: sh modules/hardening/selinux/tests/test_set_selinux_mode.sh
@@ -396,8 +400,9 @@ jobs:
     timeout-minutes: 5
     strategy:
       matrix:
-        image: ["quay.io/almalinuxorg/almalinux:10", "public.ecr.aws/docker/library/debian:12"]
-    container: ${{ matrix.image }}
+        image: ["quay.io/almalinuxorg/almalinux:10", "ghcr.io/${{ github.repository_owner }}/ci-mirror/debian@sha256:1d04200c2ece1d4d75a2a6f8e11ebce7d86a2ae28b34bb2c9cbb3ee9f4953e75"]
+    container:
+      image: ${{ matrix.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: if command -v dnf >/dev/null; then dnf -y -q install util-linux shadow-utils passwd openssh-clients >/dev/null; fi
@@ -423,8 +428,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ["quay.io/almalinuxorg/almalinux:10", "public.ecr.aws/docker/library/debian:12"]
-    container: ${{ matrix.image }}
+        image: ["quay.io/almalinuxorg/almalinux:10", "ghcr.io/${{ github.repository_owner }}/ci-mirror/debian@sha256:1d04200c2ece1d4d75a2a6f8e11ebce7d86a2ae28b34bb2c9cbb3ee9f4953e75"]
+    container:
+      image: ${{ matrix.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: if command -v dnf >/dev/null; then dnf -y -q install ansible-core passwd shadow-utils >/dev/null; fi
@@ -609,8 +615,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ["quay.io/almalinuxorg/almalinux:10", "public.ecr.aws/docker/library/debian:12", "public.ecr.aws/docker/library/alpine:3.20"]
-    container: ${{ matrix.image }}
+        image: ["quay.io/almalinuxorg/almalinux:10", "ghcr.io/${{ github.repository_owner }}/ci-mirror/debian@sha256:1d04200c2ece1d4d75a2a6f8e11ebce7d86a2ae28b34bb2c9cbb3ee9f4953e75", "ghcr.io/${{ github.repository_owner }}/ci-mirror/alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc"]
+    container:
+      image: ${{ matrix.image }}
     steps:
       - name: tools (gpg, curl, python3, bash)
         run: |
@@ -633,8 +640,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ["quay.io/almalinuxorg/almalinux:10", "public.ecr.aws/docker/library/debian:12"]
-    container: ${{ matrix.image }}
+        image: ["quay.io/almalinuxorg/almalinux:10", "ghcr.io/${{ github.repository_owner }}/ci-mirror/debian@sha256:1d04200c2ece1d4d75a2a6f8e11ebce7d86a2ae28b34bb2c9cbb3ee9f4953e75"]
+    container:
+      image: ${{ matrix.image }}
     steps:
       - name: tools (python3, bash, diffutils)
         run: |

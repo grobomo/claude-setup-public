@@ -15,7 +15,7 @@ ok() { echo "ok   $1"; pass=$((pass+1)); }
 no() { echo "FAIL $1"; fail=$((fail+1)); }
 t() { if eval "$2"; then ok "$1"; else no "$1"; fi; }
 mkdir -p "$T/bin" "$T/tools" "$T/rv" "$T/st"
-cp "$D/tools/route-merge-green-prs" "$D/tools/gh_limit.py" "$D/tools/atomic_write.py" "$D/tools/merge_lock.py" "$D/tools/merge_batch_tokens.py" "$D/tools/merge_batch_sweep.py" "$D/tools/merge_batch_bisect.py" "$D/tools/atomic_write.py" "$T/tools/"
+cp "$D/tools/route-merge-green-prs" "$D/tools/gh_limit.py" "$D/tools/atomic_write.py" "$D/tools/merge_lock.py" "$D/tools/refresh_slot.py" "$D/tools/merge_batch_tokens.py" "$D/tools/merge_batch_sweep.py" "$D/tools/merge_priority.py" "$D/tools/merge_batch_bisect.py" "$D/tools/atomic_write.py" "$T/tools/"
 cat >"$T/bin/gh" <<EOF
 #!/bin/bash
 echo "\$*" >>"$T/gh.log"

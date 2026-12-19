@@ -20,7 +20,7 @@ cp "$D/tools/self-merge-pr" "$T/tools/"
 CK=$D/tools/check-protected-paths
 if [ -x "$CK" ] && [ -f "$D/.github/CODEOWNERS" ]; then
   cp "$CK" "$T/tools/"
-  cp "$D/.github/CODEOWNERS" "$T/.github/"
+  cp "$D/.github/CODEOWNERS" "$D/.github/protected-tier-p" "$T/.github/"
   echo "checker: real (tools/check-protected-paths)"
 else
   cat >"$T/tools/check-protected-paths" <<'EOF'
@@ -28,8 +28,9 @@ else
 rc=0
 while read -r f; do
   case "$f" in
-    .github/*|tools/review-worker-pr)
+    .github/*|tools/hand-merge-pr)
       echo "protected: $f"; rc=1 ;;
+    tools/route-*) echo "tier-p: $f"; [ $rc = 1 ] || rc=4 ;;
   esac
 done
 exit $rc
@@ -160,15 +161,31 @@ t "#1374 CI read at the head sha" 'grep -q "^api --paginate --slurp repos/o/p/co
 t "#1374 no GraphQL reads: only api calls + merge" '! grep -v "^api \|^pr merge " "$T/gh.log"'
 
 # gate 3: protected paths
-reset; echo '[[{"filename":"wiki/x.md"}],[{"filename":"tools/review-worker-pr"}]]' >"$T/files.json"; go 12
+reset; echo '[[{"filename":"wiki/x.md"}],[{"filename":"tools/hand-merge-pr"}]]' >"$T/files.json"; go 12
 t "protected (page 2): exit 1" '[ $rc = 1 ] && ! merged'
-t "protected: names the path" 'grep -q "protected path: tools/review-worker-pr" <<<"$out"'
+t "protected: names the path" 'grep -q "protected path: tools/hand-merge-pr" <<<"$out"'
 t "protected: PR body hint" 'grep -q "Protected path: needs the manager" <<<"$out"'
 t "protected: no review spent" '! reviewed'
-reset; echo '[[{"filename":"tools/x","previous_filename":"tools/review-worker-pr"}]]' >"$T/files.json"; go 12
+reset; echo '[[{"filename":"tools/x","previous_filename":"tools/hand-merge-pr"}]]' >"$T/files.json"; go 12
 t "guard renamed away: exit 1" '[ $rc = 1 ] && ! merged'
 reset; echo '[[{"filename":".github/workflows/a.yml"}]]' >"$T/files.json"; go 12
 t "CI file: exit 1" '[ $rc = 1 ] && ! merged'
+# #1552 tier P: process tools merge on green CI + a clean review,
+# even with the advisory default; a changes review holds them.
+TP='[[{"filename":"tools/route-prs"},{"filename":"wiki/x.md"}]]'
+reset; echo "$TP" >"$T/files.json"; REVIEW_GATE='' go 12
+t "#1552 tier P + clean review: merged" '[ $rc = 0 ] && merged && reviewed'
+t "#1552 tier P: says the gate blocks" 'grep -q "tier P: review gate blocks" <<<"$out"'
+reset; echo "$TP" >"$T/files.json"
+printf 'verdict: changes\nfile: /r/pr-12-%s-e3b0c442.md\n' "${H:0:12}" >"$T/review.out"
+REVIEW_GATE=advisory go 12
+t "#1552 tier P + changes review: held" '[ $rc = 1 ] && ! merged && grep -q "self-review: changes" <<<"$out"'
+reset; echo "$TP" >"$T/files.json"; runs scan=failure; REVIEW_GATE='' go 12
+t "#1552 tier P + red CI: held" '[ $rc = 1 ] && ! merged'
+reset; echo '[[{"filename":"tools/route-prs"},{"filename":"tools/hand-merge-pr"}]]' >"$T/files.json"; REVIEW_GATE='' go 12
+t "#1552 tier P + tier S: refused as S" '[ $rc = 1 ] && ! merged && grep -q "protected path: tools/hand-merge-pr" <<<"$out"'
+reset; echo '[[{"filename":"tools/hand-merge-pr"}]]' >"$T/files.json"; REVIEW_GATE='' go 12
+t "#1552 tier S alone: still refused" '[ $rc = 1 ] && ! merged && ! reviewed'
 reset; echo '[]' >"$T/files.json"; go 12
 t "no files listed: exit 2" '[ $rc = 2 ] && ! merged'
 reset; mv "$T/tools/check-protected-paths" "$T/ck"; go 12
@@ -279,7 +296,7 @@ nmr; echo "manager-ok #12 $H junk" >"$RD/pr-12-${H:0:12}.ok"; chmod 600 "$RD/pr-
 t "#606 .ok with extra words: not merged" '[ $rc = 1 ] && ! merged'
 reset; w2; saved changes; okf; go --owner claude7 --saved-review 12
 t "#606 .ok does not lift changes" '[ $rc = 1 ] && ! merged'
-nmr; okf; echo '[[{"filename":"tools/review-worker-pr"}]]' >"$T/files.json"; go --owner claude7 --saved-review 12
+nmr; okf; echo '[[{"filename":"tools/hand-merge-pr"}]]' >"$T/files.json"; go --owner claude7 --saved-review 12
 t "#606 .ok does not lift protected" '[ $rc = 1 ] && ! merged && grep -q "protected path" <<<"$out"'
 rm -f "$RD"/*
 # #633: a refused auto-review + the .ok file passes; refused alone, or .ok alone with no review, does not
@@ -332,9 +349,9 @@ reset; printf 'verdict: changes\nfile: /r/x\n' >"$T/review.out"; go 12
 t "#948 own PR: no model review spent" '[ $rc = 0 ] && merged && ! reviewed'
 reset; runs scan=failure; go 12
 t "#948 red CI still blocks" '[ $rc = 1 ] && ! merged'
-reset; echo '[[{"filename":"tools/review-worker-pr"}]]' >"$T/files.json"; go 12
+reset; echo '[[{"filename":"tools/hand-merge-pr"}]]' >"$T/files.json"; go 12
 t "#948 protected path still blocks" '[ $rc = 1 ] && ! merged'
-reset; rm -f "$RD"/*; go --manager-pr 12
+reset; rm -f "$RD"/*; sed -i "s#$ME/286-x#mgr/286-x#" "$T/pr.json"; go --manager-pr 12  # not claudeN/ (#1552)
 t "#948 --manager-pr still needs the .ok" '[ $rc = 3 ] && ! merged'
 export REVIEW_GATE=block
 

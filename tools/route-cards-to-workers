@@ -399,7 +399,8 @@ def log_ticks(path, v, queued_ok, now):
                             for k, n in sorted(y.items()))
                    if isinstance(y, dict) else str(y or ""))
             rows.append(json.dumps({"t": now, "w": w, "state": str(x.get("state") or "?"),
-                                    "why": why[:80], "queued_ok": len(queued_ok or [])},
+                                    "why": why[:80], "queued_ok": len(queued_ok or []),
+                                    **({"sub": str(x["sub"])} if x.get("sub") else {})},
                                    sort_keys=True))
         with open(path, "a", encoding="ascii") as f:
             f.write("\n".join(rows) + "\n")
@@ -414,7 +415,7 @@ def log_ticks(path, v, queued_ok, now):
         print(f"worker ticks not written: {e}")
 
 
-def beat(workers, state=None, verdict=None, review=None, untriaged=None,
+def beat(workers, state=None, verdict=None, review=None, held=None, untriaged=None,
          errors=None, starved=None, queued_ok=None, routes=None,
          exam_running=""):
     """#275: heartbeat for tools/worker-alarm: when the router last
@@ -437,7 +438,8 @@ def beat(workers, state=None, verdict=None, review=None, untriaged=None,
     try:
         with open(p + ".tmp", "w") as f:
             json.dump({"time": int(time.time()), "workers": v,
-                       "review": review or [], "untriaged": untriaged or [],
+                       "review": review or [], "approved_held": held or [],
+                       "untriaged": untriaged or [],
                        "starved": starved or [], "queued_ok": queued_ok or [],
                        "routes": routes or [], "exam_running": exam_running,
                        "errors": errors or []}, f)
@@ -928,7 +930,14 @@ def p0_standby_check(verdict, p0, now, dry):
         except OSError as e:
             print(f"p0-standby-seen not written: {e}")
     late = [w for w, t in cur.items() if now - t >= gap]
-    if late:
+    if late and all((verdict.get(w) or {}).get("sub") == "in-review" for w in late):
+        # #1572: the P0 cards all have a PR: the block is the merge queue
+        n = max(int((verdict.get(w) or {}).get("prs") or 0) for w in late)
+        p0_alert(p0, f"P0 work waits on merges ({n} PRs)",
+                 f"{', '.join(late)} idle in p0-standby: P0 work waits on merges "
+                 f"({n} PRs, P0 #{p0['card']}). Review and merge the open p0-of-{p0['card']} "
+                 f"PRs; writing cards will not help (#1572).", dry)
+    elif late:
         p0_alert(p0, f"workers idle in p0-standby for {gap // 60}+ min",
                  f"{', '.join(late)} wait in p0-standby with no P0 card to start "
                  f"(P0 #{p0['card']}). Close the P0 (remove STATE/P0) or add "
@@ -1677,6 +1686,7 @@ class Router:
         self.adopted = set()  # open PR found: review row, not a failed start
         self.verdict = {}  # worker -> {"state", "cards"} for beat()
         self.waiting = []  # #312: worker PRs waiting for my review
+        self.approved_held = []  # #1559: PRs with a manager OK on their head
         self.heldc = {}  # #437: worker -> cards with a held run item
         self.p0 = None  # #555: the active (not pending) P0, set by main()
         self.split_ended = False  # #556: a split run ended this tick (cards list is stale)
@@ -2091,7 +2101,10 @@ class Router:
                     self.c.execute("UPDATE routes SET miss=miss+1 WHERE card=?", (card,))
             elif state == "running" and miss and not self.dry:
                 self.c.execute("UPDATE routes SET miss=0 WHERE card=?", (card,))
-            gone = x is None or x.get("state") != "OPEN" or not for_workers(x)
+            # #1561: a review row (open PR) outlives a manager/blocked label:
+            # the PR's conflicts and fixes still go back to its worker.
+            gone = x is None or x.get("state") != "OPEN" or (
+                state != "review" and not for_workers(x))
             if gone or moved:
                 if x is not None and x.get("state") == "OPEN" and not for_workers(x):
                     # #1046: the manager took a routed card: loud, not silent
@@ -2361,13 +2374,31 @@ class Router:
         if not self.dry:
             self.c.execute("INSERT OR IGNORE INTO waits VALUES(?,?)", (url, now))
         row = self.c.execute("SELECT since FROM waits WHERE pr=?", (url,)).fetchone()
+        if self.has_ok(url, p.get("head") or ""):
+            # #1559: reviewed and OK'd, only held (P0 #555): not a review wait
+            self.approved_held.append({"card": card, "pr": url, "reason": "approved, held"})
+            return
+        if p.get("ok_head") or p.get("sent_back"):
+            # #1575: a protected OK on the head (a hand merge waits), or
+            # sent back with no push since (the worker's turn): no review wait
+            why = "protected OK, held" if p.get("ok_head") else "sent back, no push"
+            self.approved_held.append({"card": card, "pr": url, "reason": why})
+            return
         self.waiting.append({"card": card, "worker": worker, "pr": url,
                              "head": p.get("head") or "",
                              "since": row[0] if row else now})
 
+    def has_ok(self, url, head):
+        """#1559: REVIEW_DIR/pr-N-HEAD12.ok (tools/approve-pr, carry-pr-ok)."""
+        m = re.search(r"/pull/(\d+)$", url or "")
+        if not m or len(head) < 12:
+            return False
+        d = env("REVIEW_DIR") or os.path.join(STATE, "auto-reviews")
+        return os.path.isfile(os.path.join(d, f"pr-{m.group(1)}-{head[:12]}.ok"))
+
     def prune_waits(self):
         if not self.dry:
-            keep = [w["pr"] for w in self.waiting]
+            keep = [w["pr"] for w in self.waiting + self.approved_held]
             self.c.execute("DELETE FROM waits WHERE pr NOT IN (%s)"
                            % ",".join("?" * len(keep)), keep)
 
@@ -3159,12 +3190,18 @@ class Router:
         split run of the P0. Never while P0 is pending (p0 is None then).
         One at a time, SPLIT_MAX per P0 key, open p0-of-N cards fewer than
         the workers, same STOP-ALL, limits and room checks as a start."""
-        if not p0 or env("ROUTE_P0_SPLIT") == "off" or self.split_ended:
-            return  # (after an ended run `cards` lacks its new cards: wait a tick)
+        if not p0:
+            return
         n, key = p0["card"], f"{p0['card']} {p0.get('when', '')}"
+        if env("ROUTE_P0_SPLIT") == "off" or self.split_ended:
+            # (after an ended run `cards` lacks its new cards: wait a tick)
+            print(f"split #{n}: off or a split just ended; wait")
+            return
         if not any(x["number"] == n and x.get("state") == "OPEN" for x in cards):
+            print(f"split #{n}: P0 card not open; no split")
             return
         if self.c.execute("SELECT 1 FROM splits WHERE state='running'").fetchone():
+            print(f"split #{n}: a split run is running; wait")
             return
         # #1525: a rolling window, not a lifetime count: a long P0 keeps
         # feeding standby workers, runaway splits still stop.
@@ -3175,20 +3212,23 @@ class Router:
             print(f"split #{n}: {used} runs in the last {win}s; wait")
             self.split_cap_item(n, key, now, win)
             return
-        # #1514: count only cards a worker can still work on: Now, or Queued
-        # and startable (assign's pool test). Verify cards and cards with an
-        # open PR (a routes row) are not supply; counting them kept room < 0.
+        # #1568: supply = startable Queued p0-of-N cards (assign's pool test).
+        # Now cards are not counted: a Now card is on a busy worker (not idle)
+        # or waits for its PR to merge (a routes row); either way no standby
+        # worker could start it. k = idle standby workers - supply.
         taken = {c for (c,) in self.c.execute("SELECT card FROM routes")} | self.freed
         parents = open_parents(cards)
-        open_ = sum(1 for x in cards if f"p0-of-{n}" in x.get("labels", [])
-                    and x.get("state") == "OPEN" and (x.get("status") == "Now" or (
-                        x.get("status") == "Queued" and for_workers(x)
-                        and BLOCKED not in x.get("labels", [])
-                        and x["number"] not in taken and x["number"] not in parents)))
-        room = len(self.workers) - open_
+        supply = sum(1 for x in cards if f"p0-of-{n}" in x.get("labels", [])
+                     and x.get("state") == "OPEN" and x.get("status") == "Queued"
+                     and for_workers(x) and BLOCKED not in x.get("labels", [])
+                     and x["number"] not in taken and x["number"] not in parents)
         idle = [w for w in self.workers if self.verdict.get(w, {}).get("state") == "p0-standby"]
-        k = min(len(idle), room)
+        if not idle:
+            print(f"split #{n}: no worker in p0-standby; wait")
+            return
+        k = len(idle) - supply
         if k < 1:
+            print(f"split #{n}: no room: {len(idle)} standby, {supply} startable p0 cards")
             return
         why = limits_or_local_busy(now)
         if why or os.path.exists(stop_file()):
@@ -3196,6 +3236,7 @@ class Router:
             return
         w = next((w for w in idle if not self.where(w) and not worker_stopped(w)), None)
         if not w:  # remote workers have no split verb (worker-ctl keys runs by card)
+            print(f"split #{n}: standby workers are remote or stopped; no split verb")
             return
         print(f"split #{n}: {w} standby -> split run, up to {k} cards")
         if self.dry:
@@ -3420,6 +3461,22 @@ class Router:
             bits.append("%s held back (P0, exam gate, overlap or host RAM)" % " ".join("#%d" % n for n in held[:8]))
         return " (Queued: " + "; ".join(bits) + ")" if bits else ""
 
+    def p0_sub(self, v, cards, p0):
+        """#1572: split p0-standby into two causes. v["sub"] = "in-review"
+        when every open p0-of-N card in Queued/Now has an open PR waiting
+        (route state review): the block is the merge queue, v["prs"] counts
+        them. Else "none-startable" (no such card, or one without a PR:
+        write cards). Sets nothing unless the verdict is p0-standby."""
+        if not p0 or v.get("state") != "p0-standby":
+            return
+        st = dict(self.c.execute("SELECT card, state FROM routes"))
+        subs = [x["number"] for x in cards if x.get("status") in ("Queued", "Now")
+                and x.get("state") == "OPEN" and f"p0-of-{p0['card']}" in x.get("labels", [])]
+        if subs and all(st.get(n) == "review" for n in subs):
+            v["sub"], v["prs"] = "in-review", len(subs)
+        else:
+            v["sub"] = "none-startable"
+
     def why(self, w, cards, pool, taken, p0, parents):
         """#939 (#913): why worker w found no card, as {cause: [count, [first
         3 card numbers]]}. Causes (wiki/reports/no-cards-causes.md): A none
@@ -3579,6 +3636,7 @@ class Router:
                       + self.idle_why(w, cards, pool, taken, p0, parents))
                 v["state"] = "p0-standby" if p0 else "no-cards"  # #555
                 v["why"] = self.why(w, cards, pool, taken, p0, parents)  # #939
+                self.p0_sub(v, cards, p0)  # #1572
                 continue
             # a card that will not start (e.g. no Plan comment) must not
             # block the queue: try the next one for this worker (#239)
@@ -3604,6 +3662,7 @@ class Router:
                 if not v["cards"]:  # only adopted PRs: nothing failed
                     v["state"] = "p0-standby" if p0 else "no-cards"
                     v["why"] = self.why(w, cards, pool, taken, p0, parents)  # #939
+                    self.p0_sub(v, cards, p0)  # #1572
 
     def start(self, w, x, now):
         """True if worker w started on card x."""
@@ -3828,14 +3887,14 @@ def main(a):
     if why:
         print(f"no new cards: {why}")
         if not dry:
-            beat(workers, "limits", review=r.waiting, untriaged=untri, errors=errors,
+            beat(workers, "limits", review=r.waiting, held=r.approved_held, untriaged=untri, errors=errors,
                  queued_ok=qok, routes=r.route_rows(), exam_running=r.exam_now or exam_running())
         return rc
     if not dry:
         beat(workers, verdict={w: r.verdict.get(w, {"state": "stop-all"}
                                                  if assigned else {"state": "error"})
                                for w in workers},
-             review=r.waiting, untriaged=untri, errors=errors, starved=star,
+             review=r.waiting, held=r.approved_held, untriaged=untri, errors=errors, starved=star,
              queued_ok=qok, routes=r.route_rows(), exam_running=r.exam_now or exam_running())
     return rc
 
