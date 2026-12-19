@@ -1,4 +1,5 @@
 # Plan: module layout
+<!-- Index: Module layout (draft) -->
 
 Status: building: restic (backup) left; layout agreed 2026-12-06. Built: hardening/firewall (#1113), system, hardening/ssh, claude/lock, research, config-snapshot (modules/ dirs).
 

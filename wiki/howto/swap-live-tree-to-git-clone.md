@@ -1,4 +1,5 @@
 # Swap the live tree for a git clone (#288)
+<!-- Index: Swap the live tree for a git clone || tools/swap-live-tree: clone, test, pause timers, swap, rollback (#288) -->
 
 Plan step 4b of [workers-do-all-work.md](../plans/workers-do-all-work.md), decision [0052](../decisions/0052-workers-have-full-control.md). Tool: `tools/swap-live-tree`. Needs 4a (tools/ship retired).
 

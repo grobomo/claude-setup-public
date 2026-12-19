@@ -1,4 +1,5 @@
 # Plan: live issue desk (#1320)
+<!-- Index: Live issue desk (#1320) || planned; a Claude answers at once while the user has the issue open -->
 
 Status: planned 2026-12-18 (#1320, decision 0117).
 

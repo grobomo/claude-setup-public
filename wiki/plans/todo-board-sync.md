@@ -1,4 +1,5 @@
 # Plan: todo board sync (GitHub Projects or Trello)
+<!-- Index: Todo board sync (Trello) -->
 
 Status: done 2026-12-16 (option B: tools/board, board hooks, wake-idle-claude.sh and later the comms app are built; the Trello option A was not used). Audited 2026-12-16. Was: option B chosen (decision 0017).
 

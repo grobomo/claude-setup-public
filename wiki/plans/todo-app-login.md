@@ -1,4 +1,5 @@
 # Plan: second login step for the todo app, even on the VPN (#261)
+<!-- Index: Todo app second login step (#261) || TOTP login on the VPN, plan only, draft -->
 
 Status: building: step 1 done 2026-12-14 (#261: gate, session store, tests; OFF unless LOGIN_SECRET_FILE is set); step 2 left (built: #1127); step 3 is the user setup (new-secret, scan, first login). Decisions 1-5 below still need the user. Audited 2026-12-16. Card text (#238, user1): add a second auth step before allowing access to the todo app, even on the VPN.
 

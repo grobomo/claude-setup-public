@@ -1,4 +1,5 @@
 # 0133: Protected paths in two tiers
+<!-- Index: 0133 Protected paths in two tiers || process tools merge via the sweep with the review gate forced to block (#1552) -- proposed -->
 
 Status: proposed (2026-12-19, card #1552, P0 #1420)
 

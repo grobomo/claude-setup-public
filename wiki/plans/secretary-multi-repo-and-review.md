@@ -1,4 +1,5 @@
 # Plan: secretary for several repos + 6-hourly GitHub review
+<!-- Index: Secretary: several repos + 6-hourly review -->
 
 Status: done 2026-12-07 (parts A, B, C built: repos.conf, review-due + github-review-report, remind). Cards: #66.
 

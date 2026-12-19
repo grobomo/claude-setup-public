@@ -1,4 +1,5 @@
 # Plan: issue process alignment (#245)
+<!-- Index: Issue process alignment (#245) || proposed -->
 
 Status: building: runner repair column and comms-app restart guard built (#245, 2026-12-13); RCA-per-fix, routing file-overlap rule built (#877: the route step holds a Queued card whose Plan paths overlap a Now card); L1 limits 1-4 left. The user (#245): new issues go to an L1 agent (now L2), then the secretary routes cards to workers; the secretary keeps issue, board and receptionist chat up to date; item 6 auto-repair.
 

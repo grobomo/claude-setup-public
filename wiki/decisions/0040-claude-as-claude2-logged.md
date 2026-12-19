@@ -1,4 +1,5 @@
 # 0040: claude may run as claude2, logged
+<!-- Index: 0040: claude may run as claude2, logged -->
 
 Status: accepted 2026-12-10 (user on claude-comms#107:
 "Add the claude2 rule", "add robust auditing and logging").

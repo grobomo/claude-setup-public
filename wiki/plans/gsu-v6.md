@@ -1,4 +1,5 @@
 # Plan: gsu v6: watch, decision gates, cancel (#70)
+<!-- Index: gsu v6: watch, decision gates, cancel || draft, #70 -->
 
 Status: done 2026-12-08 (accepted by the user, #70: "Yes"; built and installed, gates and stop file live). Builds on
 [0030](../decisions/0030-gsu-run-only.md) (gsu-run only).

@@ -1,4 +1,5 @@
 # Research: two Claudes on shared work (#68)
+<!-- Index: Two Claudes on shared work || #68 -->
 
 2026-12-08 20:40 CST, Claude. Web search only; Reddit NOT checked
 (interactive only, decision 0007). Labels: official docs vs community.

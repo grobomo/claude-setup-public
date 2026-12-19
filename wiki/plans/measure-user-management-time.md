@@ -1,4 +1,5 @@
 # Plan: measure the user's time on managing work (#139)
+<!-- Index: Measure the user's time managing work (#139) || building -->
 
 Status: done 2026-12-10 (all 4 steps built).
 

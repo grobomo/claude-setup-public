@@ -1,4 +1,5 @@
 # 0026: daily reflection comment refused (bare code fence)
+<!-- Index: RCA 0026: daily reflection refused (bare code fence) -->
 
 Found: 2026-12-15 deep review, card #629.
 

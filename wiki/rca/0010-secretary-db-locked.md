@@ -1,4 +1,5 @@
 # 0010: secretary calls died "database is locked"
+<!-- Index: RCA 0010: secretary calls died "database is locked" -->
 
 Found: 2026-12-11 CST, while working #188 (Claude looked
 stuck on #186 for 20+ min with no status change).
