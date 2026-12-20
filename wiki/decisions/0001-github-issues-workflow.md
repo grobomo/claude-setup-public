@@ -1,4 +1,5 @@
 # 0001 Work from GitHub issues, unattended
+<!-- Index: 0001 Work from GitHub issues, unattended -->
 
 Date: 2026-12-05. Status: accepted.
 

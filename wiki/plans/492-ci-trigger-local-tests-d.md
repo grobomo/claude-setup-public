@@ -1,4 +1,5 @@
 # Plan #492: CI triggers on tools/local-tests.d/**
+<!-- Index: CI triggers on tools/local-tests.d/** || applied, #492 -->
 
 Status: done 2026-12-15 (test-modules.yml paths holds tools/local-tests.d/**).
 

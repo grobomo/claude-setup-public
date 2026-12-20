@@ -1,4 +1,5 @@
 # Plan: worker idle alarm (#275)
+<!-- Index: Worker idle alarm (#275) || phase 1 built -->
 
 Status: done 2026-12-15 (#275, #504). `tools/worker-alarm`, router heartbeat, watchdog, Stop hook, session facts and the todo app row are built; decision [0051](../decisions/0051-alarm-reads-router-heartbeat.md). Later phases (auto-merge of green PRs) moved to workers-do-all-work.md.
 
@@ -23,10 +24,13 @@ worker's status JSON, and a router heartbeat.
 | START FAILS  | worker free, cards fail start |
 | PR CAP       | worker at ROUTE_MAX_OPEN_PRS  |
 | STUCK PR     | review row past MAX_FIXES     |
+| HOST-BUSY    | state host-busy > 10 min      |
 | HUNG         | running, status > 15 min old  |
 | CRASHED      | running, pid gone, no PR      |
 | LONG         | running > ROUTE_MAX_HOURS     |
 
+- HOST-BUSY waits ALARM_HOST_BUSY_MIN minutes (default 10),
+  names the top 3 CPU users, and never kills anything (#1403).
 - Not alarmed: STOP-ALL, usage limits high (by design).
 - Workers come from the router's worker list, never a
   hardcoded claude2 (claude3/4 are covered when added).

@@ -19,6 +19,7 @@ export SECRETARY_CMD=$T/sec
 # fake usage pace (#783): prints $T/pace-out, default "ok weekly=1% elapsed=50%"
 printf '#!/bin/sh\ncat "%s/pace-out" 2>/dev/null || echo "ok weekly=1%% elapsed=50%%"\n' "$T" > "$T/pace"; chmod +x "$T/pace"
 export PACE_CMD=$T/pace
+export FLEET_BUSY_CMD=""  # #1484: off unless a test sets it
 export SHIP_PROC_ROOT="$T/proc"; mkdir -p "$T/proc"
 export STATE_DIR=$T/state; IDLE=$T/state/claude-idle
 pass=0; fail=0
@@ -122,6 +123,21 @@ printf 'not json' > "$STATE_DIR/P0"; out=$(stop "$(js $'x\nWAITING: CI run')")
 check "5p4 garbage P0 file: as before, blocks on every card (#385)" '[[ "$out" == *"\"block\""* && "$out" == *"#40"* ]]'
 rm -f "$STATE_DIR/P0"; out=$(stop "$(js $'x\nWAITING: CI run')")
 check "5p5 no P0 file: as before (#385)" '[[ "$out" == *"\"block\""* && "$out" == *"#40"* ]]'
+# #1580: the running P0 (card N with open p0-of-N cards) is in progress when the reply names it
+printf '#40 [Queued] other work\n#41 [Queued] the P0 card\n#42 [Queued] sub {p0-of-41}\n' > "$STATE_DIR/board-snapshot.txt"
+printf '{"card": 41, "old": "P2", "who": "u", "when": 1}' > "$STATE_DIR/P0"
+out=$(stop "$(js $'reviewing for #41\nWAITING: CI run')")
+check "5p6 reply names the P0 card: allowed (#1580)" '[[ "$out" != *"block"* ]]'
+out=$(stop "$(js $'merged the p0-of-41 PR\nWAITING: CI run')")
+check "5p7 reply names a p0-of-N PR: allowed (#1580)" '[[ "$out" != *"block"* ]]'
+out=$(stop "$(js $'sub-card #42 is open\nWAITING: CI run')")
+check "5p8 reply names a sub-card: allowed (#1580)" '[[ "$out" != *"block"* ]]'
+out=$(stop "$(js $'#410 is fine\nWAITING: CI run')")
+check "5p9 reply names neither (#410 is not #41): still blocks (#1580)" '[[ "$out" == *"\"block\""* && "$out" == *"#41"* ]]'
+printf '#41 [Queued] the P0 card\n' > "$STATE_DIR/board-snapshot.txt"
+out=$(stop "$(js $'working on #41\nWAITING: CI run')")
+check "5p10 no open sub-card: naming N does not excuse it (#1580)" '[[ "$out" == *"\"block\""* ]]'
+rm -f "$STATE_DIR/P0"
 printf '#9 [Now] other\n' > "$STATE_DIR/board-snapshot.txt"
 # #312: worker PRs waiting for review (router heartbeat "review")
 HB=$STATE_DIR/router-heartbeat.json
@@ -223,7 +239,7 @@ mkdir -p "$T/.claude"; echo '{"permissions":{"allow":["Bash(ls)"]},"hooks":{"Sto
 SKIP_UNITS=1 sh "$HERE/install-continuous-work.sh" >/dev/null 2>&1; SKIP_UNITS=1 sh "$HERE/install-continuous-work.sh" >/dev/null 2>&1; rc=$?
 hk() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["hooks"]; print(" ".join(e + ":" + str(sum(len(g["hooks"]) for g in d[e])) for e in sorted(d)))' "$T/.claude/settings.json"; }
 out=$(hk)
-check "5j installer: hooks + judge, user hook kept, no duplicates" '[ $rc -eq 0 ] && [ "$out" = "PostToolUse:2 PreToolUse:6 SessionStart:1 Stop:3 UserPromptSubmit:1" ] && grep -q mark-board-working.sh "$T/.claude/settings.json"'
+check "5j installer: hooks + judge, user hook kept, no duplicates" '[ $rc -eq 0 ] && [ "$out" = "PostToolUse:2 PreToolUse:7 SessionStart:1 Stop:3 UserPromptSubmit:1" ] && grep -q mark-board-working.sh "$T/.claude/settings.json"'
 sm=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["hooks"]["PreToolUse"]; print([g.get("matcher") for g in d if "record-claude-status" in g["hooks"][0]["command"]])' "$T/.claude/settings.json")
 check "5x status hook: own matcher (main tools only)" '[ "$sm" = "['"'"'Bash|Edit|Write|Read|NotebookEdit|Agent|WebSearch|WebFetch'"'"']" ]'
 jg=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["hooks"]["Stop"]; a=[h for g in d for h in g["hooks"] if h.get("type")=="agent"]; print(len(a), a[0].get("model"), "/stop-rules.txt" in a[0]["prompt"], "$ARGUMENTS" in a[0]["prompt"])' "$T/.claude/settings.json")
@@ -234,7 +250,7 @@ check "5v judge + review may Read their 5 files only; user rule kept; bundle bui
 rv=$(python3 -c 'import json,sys; g=json.load(open(sys.argv[1]))["hooks"]["PostToolUse"]; h=g[0]["hooks"][0]; print(g[0].get("matcher"), h["type"], h["model"], h["if"], "ship-plan.txt" in h["prompt"] and "ship-plan-added.txt" in h["prompt"], "Never repeat the value" in h["prompt"], "at once and read nothing" in h["prompt"])' "$T/.claude/settings.json")
 check "5r privacy review: Bash matcher, agent on haiku, only on ship --plan (+ early exit: if cannot split heredocs), reads the plan, never echoes values" '[ "$rv" = "Bash agent haiku Bash(tools/ship --plan*) True True True" ]'
 JUDGE=0 SKIP_UNITS=1 sh "$HERE/install-continuous-work.sh" >/dev/null 2>&1; out=$(hk)
-check "5q JUDGE=0: judge and review removed, rest kept" '[ "$out" = "PostToolUse:1 PreToolUse:6 SessionStart:1 Stop:2 UserPromptSubmit:1" ]'
+check "5q JUDGE=0: judge and review removed, rest kept" '[ "$out" = "PostToolUse:1 PreToolUse:7 SessionStart:1 Stop:2 UserPromptSubmit:1" ]'
 out=$(pa)
 check "5w JUDGE=0: judge Read rules removed, user rule kept" '[ "$out" = "Bash(ls)" ]'
 L=$T/.cache/claude-setup/work-hooks.log
@@ -334,23 +350,43 @@ check "G3 no log root: no line, still runs" '[[ "$out" != *"IN PROGRESS"* && "$o
 printf 'MemAvailable: 102400 kB\nSwapTotal: 524288 kB\nSwapFree: 102400 kB\n' > "$T/mi"
 export CLAUDE_COMM=cwfk$$
 cp "$(command -v bash)" "$T/$CLAUDE_COMM"
+# #1562: a forked pid shows its new comm only after exec; a fixed
+# sleep 1 lost that race on a slow CI runner. Poll (max 5 s) for the
+# same /proc/PID/comm the hook reads. Args: pids; "-c PID" also waits
+# for a child of PID with that comm.
+wait_comm() {
+  local i p c ok
+  for i in $(seq 50); do
+    ok=1
+    for p in "$@"; do
+      if [ "${p#-c}" != "$p" ]; then
+        c=$(pgrep -P "${p#-c}" -x "$CLAUDE_COMM" 2>/dev/null)
+        [ -n "$c" ] || ok=0
+      else
+        [ "$(cat /proc/$p/comm 2>/dev/null)" = "$CLAUDE_COMM" ] || ok=0
+      fi
+    done
+    [ $ok = 1 ] && return 0; sleep 0.1
+  done
+  echo "wait_comm: timed out on $*" >&2
+}
 out=$(MEMINFO=$T/mi PROJECT_DIR=$T/p BOARD_CMD='' sh "$F" </dev/null)
 check "17 facts: memory + swap shown; low (100 MB) warned" '[[ "$out" == *"Free memory: 100 MB (swap used: 412 of 512 MB)"* && "$out" == *"WARNING: low memory"* ]]'
 check "17b one Claude or none: no count warning" '[[ "$out" != *"Claude sessions running"* ]]'
-"$T/$CLAUDE_COMM" -c 'sleep 20; true' & A1=$!; "$T/$CLAUDE_COMM" -c 'sleep 20; true' & A2=$!; sleep 1
+"$T/$CLAUDE_COMM" -c 'sleep 20; true' & A1=$!; "$T/$CLAUDE_COMM" -c 'sleep 20; true' & A2=$!; wait_comm $A1 $A2
 out=$(PROJECT_DIR=$T/p BOARD_CMD='' sh "$F" </dev/null)
 check "18 two Claudes: warned with pids" '[[ "$out" == *"WARNING: 2 Claude sessions running"*"$A1"* && "$out" == *"$A2"* ]]'
 check "18b normal memory (real meminfo, 150 MB limit lowered to 1): no low warning" '[[ "$(MEM_WARN_MB=1 PROJECT_DIR=$T/p BOARD_CMD="" sh "$F" </dev/null)" != *"low memory"* ]]'
 out=$(OWN_UID=99999 PROJECT_DIR=$T/p BOARD_CMD='' sh "$F" </dev/null)
 check "18d other user's Claudes: listed, no count warning" '[[ "$out" != *"Claude sessions running"* && "$out" == *"Other users"*"$A1"*"$A2"* ]]'
 kill $A1 $A2 2>/dev/null
-"$T/$CLAUDE_COMM" -c '"$0" -c "sleep 20; true"; true' & A3=$!; sleep 1
+"$T/$CLAUDE_COMM" -c '"$0" -c "sleep 20; true"; true' & A3=$!; wait_comm $A3 -c$A3
 out=$(PROJECT_DIR=$T/p BOARD_CMD='' sh "$F" </dev/null)
 check "18c Claude + its own Claude child: no count warning" '[[ "$out" != *"Claude sessions running"* ]]'
 pkill -P $A3 2>/dev/null; kill $A3 2>/dev/null
 # claude binary run as ugrep: same comm, argv0 ugrep -> not a session.
 (exec -a ugrep "$T/$CLAUDE_COMM" -c 'sleep 20; true') & A4=$!
-(exec -a "$T/$CLAUDE_COMM" "$T/$CLAUDE_COMM" -c 'sleep 20; true') & A5=$!; sleep 1
+(exec -a "$T/$CLAUDE_COMM" "$T/$CLAUDE_COMM" -c 'sleep 20; true') & A5=$!; wait_comm $A4 $A5
 out=$(PROJECT_DIR=$T/p BOARD_CMD='' sh "$F" </dev/null)
 check "18e Claude + claude-as-ugrep: no count warning" '[[ "$out" != *"Claude sessions running"* ]]'
 kill $A4 $A5 2>/dev/null
@@ -521,6 +557,26 @@ o=$(PROJECT_DIR=$T/p PACE_CMD=$T/pace-lean sh "$HERE/show-session-facts.sh")
 check "25k #783 facts: lean rule (no subagents/research; reviews stay)" '[[ "$o" == *"Usage pace: lean (weekly 86%, week 80% gone)"* && "$o" == *"no subagents, no research"* && "$o" == *"reviews stay"* ]]'
 o=$(PROJECT_DIR=$T/p PACE_CMD='' sh "$HERE/show-session-facts.sh")
 check "25j #783 facts: PACE_CMD empty -> no pace line" '[[ "$o" != *"Usage pace"* ]]'
+
+# #1484: fleet busy share + low-busy rule, cached 10 min
+fbf() { printf '#!/bin/sh\necho x >> %s/fb-calls\n%s\n' "$T" "$2" > "$T/$1"; chmod +x "$T/$1"; }
+fbr() { rm -f "$STATE_DIR/fleet-busy.cache"; PROJECT_DIR=$T/p PACE_CMD='' FLEET_BUSY_CMD=$1 sh "$HERE/show-session-facts.sh"; }
+fbf fb-hi "echo '[{\"worker\":\"claude2\",\"busy\":80},{\"worker\":\"claude3\",\"busy\":70}]'"
+o=$(fbr "$T/fb-hi")
+check "25l #1484 high: per-worker line, avg, no Rule" '[[ "$o" == *"Fleet busy 3h: c2 80 c3 70 (avg 75%)"* && "$o" != *"fleet under 60%"* ]]'
+fbf fb-lo "echo '[{\"worker\":\"claude2\",\"busy\":49,\"causes\":{\"no-card\":90}},{\"worker\":\"claude5\",\"unreadable\":true},{\"worker\":\"claude6\",\"busy\":7,\"causes\":{\"no-card\":60,\"wait-ci\":100}}]'"
+o=$(fbr "$T/fb-lo")
+check "25m #1484 low: Rule line, top cause summed over workers; unreadable worker ? not 0" '[[ "$o" == *"Fleet busy 3h: c2 49 c5 ? c6 7 (avg 28%)"* && "$o" == *"Rule: fleet under 60% busy: fix the top idle cause first"*"top: no-card 150m"* ]]'
+fbf fb-bad "echo 'no workers in the roster' >&2; exit 2"
+o=$(fbr "$T/fb-bad")
+check "25n #1484 failing tool: unreadable (reason), never 0" '[[ "$o" == *"Fleet busy: unreadable (no workers in the roster)"* && "$o" != *"avg 0"* ]]'
+rm -f "$T/fb-calls"; o=$(fbr "$T/fb-hi"); o=$(PROJECT_DIR=$T/p PACE_CMD='' FLEET_BUSY_CMD=$T/fb-hi sh "$HERE/show-session-facts.sh")
+check "25o #1484 warm cache: second start does not rerun the tool" '[ "$(wc -l < "$T/fb-calls")" -eq 1 ] && [[ "$o" == *"avg 75%"* ]]'
+fbf fb-live "echo '[{\"worker\":\"claude2\",\"busy\":41,\"causes\":{\"busy\":62,\"p0-standby/B,C,D,G,H\":33,\"no-data\":50}},{\"worker\":\"claude3\",\"busy\":20,\"causes\":{\"busy\":30,\"no-data\":40}}]'"
+o=$(fbr "$T/fb-live")
+check "25q #1484 top cause skips busy and no-data (live shape)" '[[ "$o" == *"top: p0-standby/B,C,D,G,H 33m"* ]]'
+o=$(PROJECT_DIR=$T/p PACE_CMD='' FLEET_BUSY_CMD='' sh "$HERE/show-session-facts.sh")
+check "25p #1484 FLEET_BUSY_CMD empty -> no fleet line" '[[ "$o" != *"Fleet busy"* ]]'
 
 # #1049: a failed mark write (full disk) keeps the old mark; old flags do not return
 export ROUTE_FLAGS=$T/flags2.jsonl

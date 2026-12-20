@@ -1,4 +1,5 @@
 # Plan: receptionist relays secretary updates (#80)
+<!-- Index: Receptionist relays updates (#80) || built -->
 
 Status: done 2026-12-09 (card #80). Built: add-local prints the id, chat-watch.json, api/chat/updates, poll + bubbles (serve-comms-app.py).
 

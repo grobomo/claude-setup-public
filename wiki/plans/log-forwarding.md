@@ -1,4 +1,5 @@
 # Plan: log forwarding (rsyslog, mutual TLS)
+<!-- Index: Log forwarding, rsyslog mutual TLS (#68) -->
 
 Status: building: roles, CI e2e test and sign-log-cert workflow built (#68, 2026-12-14); this-server-as-sender steps 2-5 (run the request, VPS2 receiver deploy, install cert + rsyslog here, marker test) left. Step d of [fleet-deploy](fleet-deploy.md).
 

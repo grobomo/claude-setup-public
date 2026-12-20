@@ -1,4 +1,5 @@
 # How others run Claude Code from GitHub issues (2026-12-06)
+<!-- Index: How others run Claude from GitHub issues -->
 
 Goal: user files an issue from the phone; Claude works on the server alone; feedback and
 blockers go back as issue comments; nothing hangs unnoticed. Sources read 2026-12-06.

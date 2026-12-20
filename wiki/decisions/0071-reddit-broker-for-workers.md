@@ -1,4 +1,5 @@
 # 0071: Reddit for workers goes through a broker in the router (#567)
+<!-- Index: 0071: Reddit for workers goes through a broker in the router (#567) || accepted -->
 
 Status: accepted (manager decision on #567; plan agreed with the user)
 

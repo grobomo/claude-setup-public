@@ -28,12 +28,24 @@
 # after the router: merges green worker PRs while I am down, #324). Off
 # unless set. Before it, RETARGET_CMD (default tools/retarget-stacked-prs,
 # #516): stacked PRs whose base PR merged -> base main, rebased.
+# #1553: skipped when claude-merge-sweep.timer is installed
+# (MERGE_TIMER_FILE); MERGE_SWEEP_IN_WAKE=1 forces it here.
 # REAP_ORPHANS_ENABLED (1: after the router, run REAP_CMD, default
 # tools/reap-worker-orphans: worker processes left by timed-out Bash
 # calls, #810). Off unless set; needs ROUTE_ENABLED=1.
 # QUEUE_CHECK_ENABLED (1: run QUEUE_CMD, default tools/check-queued-cards,
 # after the merge sweep: alerts on Queued cards no worker can take, moves
 # merged ones to Verify, #338). Off unless set.
+# Manager-off switch (#1596, P0 #1420 B5): STATE_DIR/MANAGER-OFF holds one
+# line, the epoch second it ends (tools/manager-off MIN writes it). While
+# it is in force this script starts and wakes no manager session (the board
+# refresh, router and sweeps still run). Max 4 h: an end later than the
+# file's mtime + 4 h counts as mtime + 4 h; an unreadable file counts as
+# ended. An ended file is removed, the next tick wakes as usual.
+# FLOW_CMD (default tools/flow-line, #1598): `alarms` lists the targets
+# that are broken now (flow.jsonl, written by claude-flow.timer). Only
+# then, and when nothing else waits, a wake line names each failing
+# metric. The same set is not typed again for FLOW_WAKE_REPEAT_MIN (60).
 # WORK_SESSION unset = the session where Claude runs (default work).
 set -u
 ST=${STATE_DIR:-$HOME/.local/state/claude-setup}
@@ -64,6 +76,18 @@ step() {
   _n=$1; shift; _t=$(date +%s)
   "$@" >> "$LOG" 2>&1; _rc=$?
   log "step $_n: $(( $(date +%s) - _t ))s rc $_rc" >/dev/null
+  return $_rc
+}
+# #1571: keep each tick's router output in STATE/router-last.txt (the
+# previous tick's in router-last.prev.txt): header line with start, end
+# and rc, then the last 2000 lines. Runs "$@", passes its output on (to
+# the log, via step) and returns its rc.
+router_capture() {
+  _o=$ST/router-last.txt; _s=$(date '+%F %T'); _tmp=$(mktemp "$ST/router-last.XXXXXX") || { "$@"; return $?; }
+  "$@" > "$_tmp" 2>&1; _rc=$?
+  [ -f "$_o" ] && mv -f "$_o" "$ST/router-last.prev.txt"
+  { echo "router start $_s end $(date '+%F %T') rc $_rc"; tail -n 2000 "$_tmp"; } > "$_o"
+  cat "$_tmp"; rm -f "$_tmp"
   return $_rc
 }
 # Stop all (#250): the user stopped every Claude; do nothing at all
@@ -204,7 +228,7 @@ fi
 if [ "${ROUTE_ENABLED:-}" = 1 ]; then
   R=${ROUTE_CMD-$P/tools/route-cards-to-workers}
   # 960: room for one shadow review (900 s in the router).
-  step router timeout -k 10 960 "$R" || log "router failed (rc $?)"
+  step router router_capture timeout -k 10 960 "$R" || log "router failed (rc $?)"
   # #810: stop worker processes orphaned by timed-out Bash calls.
   # Off unless REAP_ORPHANS_ENABLED=1; never fails the tick.
   if [ "${REAP_ORPHANS_ENABLED:-}" = 1 ]; then
@@ -220,9 +244,15 @@ if [ "${ROUTE_ENABLED:-}" = 1 ]; then
     tail -n 1500 "$HIS" > "$HIS.tmp" && mv -f "$HIS.tmp" "$HIS"
   fi
 fi
-# Merge sweep (#324): after the router, so a review it wrote this tick
-# counts. Same gates as a worker's self-merge (tools/self-merge-pr).
-if [ "${MERGE_SWEEP_ENABLED:-}" = 1 ]; then
+# Merge sweep (#324): same gates as a worker's self-merge. #1553: its
+# own timer (claude-merge-sweep, run-merge-sweep.sh) runs it when
+# installed; a review the router writes now counts on the next sweep
+# run (~2 min). Here only on hosts without that timer, or with
+# MERGE_SWEEP_IN_WAKE=1 (0 = never here).
+MT=${MERGE_TIMER_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/claude-merge-sweep.timer}
+IW=${MERGE_SWEEP_IN_WAKE:-}
+[ -z "$IW" ] && { if [ -f "$MT" ]; then IW=0; else IW=1; fi; }
+if [ "${MERGE_SWEEP_ENABLED:-}" = 1 ] && [ "$IW" = 1 ]; then
   # #516: first point stacked PRs whose base merged at main.
   RC=${RETARGET_CMD-$P/tools/retarget-stacked-prs}
   step retarget timeout -k 10 300 "$RC" || log "retarget failed (rc $?)"
@@ -234,6 +264,37 @@ if [ "${QUEUE_CHECK_ENABLED:-}" = 1 ]; then
   QC=${QUEUE_CMD-$P/tools/check-queued-cards}
   step queue timeout -k 10 300 "$QC" || log "queue check failed (rc $?)"
 fi
+# Manager-off switch (#1596): see the header. Past here a session would start.
+MOFF=$ST/MANAGER-OFF
+if [ -e "$MOFF" ]; then
+  mend=$(head -n 1 "$MOFF" 2>/dev/null | tr -cd '0-9')
+  mcap=$(( $(date -r "$MOFF" +%s 2>/dev/null || echo 0) + 14400 ))
+  [ -n "$mend" ] && [ "${#mend}" -le 12 ] || mend=0
+  [ "$mend" -le "$mcap" ] || mend=$mcap
+  if [ "$(date +%s)" -lt "$mend" ]; then
+    log "manager-off until $(date -d "@$mend" '+%F %T'); no manager session started"
+    exit 0
+  fi
+  rm -f "$MOFF"; log "manager-off ended; waking as usual"
+fi
+# #1598: sets line (empty = no breach, or the same set was typed lately)
+# and FLOWSIG (what flow_done stamps once the wake went out). Metric
+# names and targets are fixed text of tools/flow-line, never GitHub text.
+FLOWSTAMP=$ST/flow-woke
+FLOWSIG=""
+flow_breach() {
+  FC=${FLOW_CMD-$P/tools/flow-line}
+  [ -n "$FC" ] && [ -x "$FC" ] || return 0
+  fb=$(timeout -k 5 20 "$FC" alarms 2>/dev/null | sed -n 's/^ALARM \([a-z0-9_]*\): \(.*\) target \([^;]*\);.*/\1 (\2, target \3)/p' | paste -sd'|' | sed 's/|/, /g')
+  [ -n "$fb" ] || return 0
+  if [ "$(sed -n 1p "$FLOWSTAMP" 2>/dev/null)" = "$fb" ] &&
+     [ -n "$(find "$FLOWSTAMP" -mmin "-${FLOW_WAKE_REPEAT_MIN:-60}" 2>/dev/null)" ]; then
+    return 0
+  fi
+  FLOWSIG=$fb
+  line="flow target broken: $fb; run tools/flow-line facts and fix the cause"
+}
+flow_done() { [ -n "$FLOWSIG" ] && printf '%s\n' "$FLOWSIG" > "$FLOWSTAMP"; return 0; }
 # compute_line: sets M and line (empty = nothing to wake for).
 compute_line() {
   # Watchdog for the secretary (wiki/plans/github-secretary.md): items
@@ -268,8 +329,13 @@ compute_line() {
     # once when a worker is idle at its review cap.
     if [ -z "$line" ]; then
       line=$(review_wait "$GRACE")
-      [ -n "$line" ] || return 0
-      M="Review queue (automated wake-up)"
+      if [ -n "$line" ]; then
+        M="Review queue (automated wake-up)"
+      else
+        flow_breach
+        [ -n "$line" ] || return 0
+        M="Flow target (automated wake-up)"
+      fi
     fi
   fi
 }
@@ -283,7 +349,7 @@ ASLEEP=$ST/asleep
 if [ "${ASLEEP_ENABLED:-}" = 1 ] && [ -e "$ASLEEP" ]; then
   compute_line
   [ -n "$line" ] || exit 0
-  rm -f "$ASLEEP"
+  rm -f "$ASLEEP"; flow_done
   HF=$ST/handoff.md
   [ -e "$HF" ] || printf '%s\n' "Woken from sleep at $(date '+%F %H:%M'): $line." \
     "I ended the idle session because every card waited on the user. Start with that." > "$HF"
@@ -331,6 +397,6 @@ for i in 1 2 3; do
   log "wake: text still in input box, Enter again ($i)"
   tm send-keys -t "$S" Enter
 done
-rm -f "$IDLE"
+rm -f "$IDLE"; flow_done
 log "woke Claude: $(printf '%s' "$line" | cut -c1-120)"
 exit 0

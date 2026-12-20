@@ -1,4 +1,5 @@
 # 0021: gitleaks in CI for secret patterns (card #51 part 2)
+<!-- Index: 0021 gitleaks in CI for secret patterns (proposed) -->
 
 Status: accepted (user on card #51, 2026-12-07: "1. Ok"). Proposed
 by Claude 2026-12-06.

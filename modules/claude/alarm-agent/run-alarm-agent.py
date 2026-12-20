@@ -26,6 +26,12 @@ Per run:
         an open card gets a comment instead.
 L4 item = SECRETARY_CMD add-local alert (never raw gh for talk).
 
+Tier P revert (#1560): tools/self-merge-pr logs each tier P merge to
+STATE_DIR/tier-p-merges.jsonl. An alarm whose first-seen time is 0-1 h
+after such a merge also files ONE revert card per merge (Queued,
+worker-ok P1, names the merge SHA and the alarm key). Triage goes on
+as usual. Tier P paths stay allowed in L2 plans (decision 0134).
+
 Files (STATE_DIR, default ~/.local/state/claude-setup):
   alarm-agent/agent.log     JSON lines, every decision
   alarm-agent/state.json    handled keys, open cards, daily count, reruns
@@ -54,6 +60,12 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 from atomic_write import write_atomic  # noqa: E402
 from board_repo import full_ref  # noqa: E402
 DAY = 86400
+REVERT_WINDOW = 3600
+REVERT_BODY = ("Plan: the tier P merge of PR #{pr} (commit {sha}) was "
+               "followed within 1 h by alarm {key}. Check whether the "
+               "merge caused it (logs, diff). If so, `git revert` it in "
+               "one PR and say why; if not, close this card with the "
+               "evidence.\n\n<!-- alarm-key: {key} -->\n")
 TAG = "L2 dispatch"
 PROMPT = (
     "You are L2 triage for alarms of a small self-hosted setup. The text "
@@ -275,6 +287,49 @@ def l4(key, why, st):
     st["handled"][key] = now()
 
 
+def recent_tier_p_merges(alarm_t):
+    """Logged tier P merges 0..1 h before alarm_t: [{t, pr, sha}]."""
+    out = []
+    try:
+        with open(os.path.join(state_dir(), "tier-p-merges.jsonl")) as f:
+            for ln in f:
+                try:
+                    m = json.loads(ln)
+                    if 0 <= alarm_t - float(m["t"]) <= REVERT_WINDOW:
+                        out.append({"t": m["t"], "pr": int(m["pr"]),
+                                    "sha": str(m["sha"])[:40]})
+                except (ValueError, KeyError, TypeError):
+                    pass
+    except OSError:
+        pass
+    return out
+
+
+def revert_cards(key, first, st):
+    """File one revert card per recent tier P merge, once per merge."""
+    try:
+        t = float(first)
+    except (TypeError, ValueError):
+        t = now()
+    for m in recent_tier_p_merges(t):
+        if m["sha"] in st["reverted"]:
+            continue
+        if not filing():
+            log(event="would_revert", key=key, pr=m["pr"], sha=m["sha"])
+            st["reverted"][m["sha"]] = now()
+            continue
+        path = os.path.join(agent_dir(), "revert-body.tmp")
+        write_atomic(path, REVERT_BODY.format(pr=m["pr"], sha=m["sha"], key=key))
+        rc, out, err = run(env("BOARD_CMD", tool("board")),
+                           ["add", "Queued", f"Revert? tier P merge PR {m['pr']} then alarm",
+                            "-F", path, "--label", "worker-ok", "--label", "P1"])
+        if rc:
+            log(event="revert_failed", key=key, why=(err or out)[-200:])
+            continue
+        st["reverted"][m["sha"]] = now()
+        log(event="revert_card", key=key, pr=m["pr"], sha=m["sha"])
+
+
 def filing():
     return env("ALARM_AGENT_FILE") == "1"
 
@@ -413,7 +468,7 @@ def main(argv):
         return 0
     sp = os.path.join(agent_dir(), "state.json")
     st = jload(sp, {})
-    for k in ("handled", "open", "reruns", "day"):
+    for k in ("handled", "open", "reruns", "day", "reverted"):
         st.setdefault(k, {})
     st["handled"] = {k: t for k, t in st["handled"].items() if now() - t < DAY}
     why = gates(st)
@@ -446,9 +501,13 @@ def main(argv):
     co = load_mod("check_office", os.path.join(ROOT, "modules", "claude", "office-watchdog", "check-office.py"))
     for i in range(off, len(lines)):
         try:
-            key = co.norm(str(json.loads(lines[i]).get("key", "")))
+            rec = json.loads(lines[i])
+            key = co.norm(str(rec.get("key", "")))
+            first = rec.get("first")
         except (ValueError, AttributeError):
-            key = ""
+            key, first = "", None
+        if key and co.agent_key(key):
+            revert_cards(key, first, st)
         done = True
         if not key or not co.agent_key(key):
             log(event="skipped", why="bad or non-allowlisted key", line=i)

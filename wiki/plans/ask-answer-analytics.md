@@ -1,4 +1,5 @@
 # Plan: learn from answer-button picks (#123)
+<!-- Index: Learn from answer-button picks (#123) || shipped -->
 
 Status: done 2026-12-10 (shipped). Card: claude-comms#123.
 

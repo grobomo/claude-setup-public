@@ -1,4 +1,5 @@
 # 0048: L1 dispatches worker cards, I check afterwards
+<!-- Index: 0048: L1 dispatches worker cards, I check afterwards (#264) || accepted (L1 = now L2) -->
 
 Status: accepted 2026-12-13. Supersedes the triage gate in [route-cards-to-workers.md](../plans/route-cards-to-workers.md) ("I add `worker-ok` at triage", and route-start needing my Plan). Plan: [l1-dispatch.md](../plans/l1-dispatch.md).
 

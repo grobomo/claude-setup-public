@@ -1,4 +1,5 @@
 # Plan: Claude reacts to the user's comments (#195)
+<!-- Index: Secretary: Claude reacts to the user's comments (#195) -->
 
 Status: done 2026-12-11 (tools/secretary react + tests/test_secretary_react.sh, #195).
 

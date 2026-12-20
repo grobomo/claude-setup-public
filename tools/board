@@ -133,6 +133,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from link_paths import linkify  # #418: same links as secretary comments
 from atomic_write import write_atomic  # noqa: E402  (#1102)
+import worker_card  # #1499: held_back is THE rule
 import gh_limit  # #669: call log + secondary-rate-limit backoff
 
 CONFIG = os.environ.get("BOARD_CONFIG", os.path.expanduser("~/.config/claude-setup/board.env"))
@@ -143,6 +144,7 @@ MARK = "[claude]"
 # #751: own name for the {"v": 2} shape: an older board that prints
 # cards.json verbatim never sees it
 CARDS_CACHE = os.environ.get("BOARD_CARDS_CACHE", os.path.join(gh_limit.DIR, "cards-v2.json"))
+WROTE_STAMP = CARDS_CACHE + ".wrote"  # #1510: time of the last board write
 OLD_CARDS_CACHE = os.path.join(gh_limit.DIR, "cards.json")  # #669 shape, dropped too
 CARDS_TTL = float(os.environ.get("BOARD_CARDS_TTL", "30")) if gh_limit.ENABLED else 0.0
 # #792: a reader with a timeout (start hook, status-now) sets BOARD_STALE_OK=1:
@@ -371,16 +373,15 @@ def is_open(repo, n, manager=False):
                 return 4
             if manager and MANAGER_LABEL in labels:
                 return 0
-            if manager and WORKER_LABEL in labels:
-                # #1292: a handed-off card keeps its {claude} tag until
-                # sync-now clears it; the live label wins, or the timer
-                # re-takes it
-                print(WORKER_LABEL)
-                return 4
-            if manager and "{claude}" in snapshot_tags(n):
+            # #1499: a missing manager label is the handoff signal; a
+            # stale {claude} tag claims the card only when held back
+            # (blocked), as in #838. Else it falls to worker-ok (#1292).
+            if manager and "{claude}" in snapshot_tags(n) \
+                    and worker_card.held_back(labels):
                 return 0
-            if manager and (WORKER_LABEL in labels or snapshot_agent(n)
-                            or snapshot_status(n) == QUEUED):
+            # #1499: no worker-ok label is read; a worker's card is any
+            # open card without manager/blocked (worker_card.held_back)
+            if manager and (snapshot_agent(n) or snapshot_status(n) == QUEUED):
                 print(WORKER_LABEL)
                 return 4
             if manager and BLOCKED_LABEL in labels \
@@ -908,7 +909,7 @@ class Board:
         if manager_labels():
             have = gh("issue", "view", number, "-R", self.c["REPO"], "--json",
                       "labels", "-q", ".labels[].name").split()
-            if WORKER_LABEL not in have and MANAGER_LABEL not in have:
+            if not worker_card.held_back(have):  # #1499
                 gh("issue", "edit", number, "-R", self.c["REPO"],
                    "--add-label", MANAGER_LABEL)
                 tag = ", manager"
@@ -1307,6 +1308,7 @@ class Board:
         if got is not None:
             return got
         full_t, full_n = int(time.time()), None
+        t_read = time.time()  # #1510: a write after this makes the saved copy stale
         items = self.delta_items() if CARDS_TTL > 0 and not FULL else None
         if items is not None and len(items) < self._full_n * SHORT_RATIO:
             print(f"board: delta read has {len(items)} cards, last full read {self._full_n}: "
@@ -1325,6 +1327,8 @@ class Board:
             try:
                 os.makedirs(os.path.dirname(CARDS_CACHE), exist_ok=True)
                 write_atomic(CARDS_CACHE, json.dumps(d))
+                if os.path.getmtime(WROTE_STAMP) >= t_read:
+                    os.utime(CARDS_CACHE, (0, 0))  # a write raced this read: next read re-reads
             except OSError:
                 pass  # no cache is only slower
         return items
@@ -1981,6 +1985,16 @@ def sibling_titles(a, b):
     ca, cb = re.findall(r"\b\d+/\d+\b", a), re.findall(r"\b\d+/\d+\b", b)
     if ca and cb and ca != cb:
         return True
+    # #1354: "phase 4" vs "phase 5" (also 1a, 10) and "batch 1 of 4" vs
+    # "batch 2 of 4": planned siblings, not duplicates
+    pha = re.findall(r"\bphase\s+(\d+[a-z]?)\b", a, re.I)
+    phb = re.findall(r"\bphase\s+(\d+[a-z]?)\b", b, re.I)
+    if pha and phb and pha != phb:
+        return True
+    bta = re.findall(r"\bbatch\s+(\d+)\s+of\s+\d+", a, re.I)
+    btb = re.findall(r"\bbatch\s+(\d+)\s+of\s+\d+", b, re.I)
+    if bta and btb and bta != btb:
+        return True
     # #1231: both titles name PRs or cards ("PR 905", "#844") and the sets
     # differ: different work, e.g. "Review follow-up: PR 905 (part of #844)"
     ra = set(re.findall(r"(?:\bPR\s*|#)(\d+)", a))
@@ -2112,6 +2126,11 @@ def stale_copy():
         return
     try:
         os.utime(CARDS_CACHE, (0, 0))  # #792: stale, but kept as the last copy
+    except OSError:
+        pass
+    try:  # #1510: a read running now must not save its copy as fresh
+        with open(WROTE_STAMP, "w"):  # plain-write: empty stamp, only its mtime counts
+            pass
     except OSError:
         pass
     try:

@@ -1,4 +1,5 @@
 # Plan: turn SELinux on (disabled -> permissive -> enforcing)
+<!-- Index: Turn SELinux on -->
 
 Date: 2026-12-06. Status: building: step 1 done (live mode Permissive, module hardening/selinux/set-selinux-mode.sh built); steps 2-5 left (watch denials, fix them, enforcing, rescan). Audited 2026-12-16. Was: draft for user review. User asked: "lets make a plan to enable
 se linux". Needed for CIS Level 1 (decision 0009).
