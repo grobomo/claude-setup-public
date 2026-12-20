@@ -1,7 +1,7 @@
 # 0140: Verify claims before posting them
 <!-- Index: 0140 Verify claims before posting them || evidence gate + Haiku claim check on published replies (#1420 B10) -- proposed -->
 
-Topics: hooks, quality
+Topics: workers testing
 Status: proposed (2026-12-19, P0 #1420, phase B10 of [pipeline-rebuild-1420.md](../plans/pipeline-rebuild-1420.md))
 
 ## Context
