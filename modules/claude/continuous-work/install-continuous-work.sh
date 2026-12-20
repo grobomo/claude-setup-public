@@ -107,6 +107,12 @@ if judge != "0":
 # secretary items older than 30 min, told mid-turn (#580): every tool
 want.setdefault("PostToolUse", []).append(
     dict(c(f'python3 -I "{rel}/remind-secretary-midturn.py"'), _matcher=""))
+# auto-recall of lessons and decisions (#1415): after a task-line change
+# or a new path/tool, and again after a compaction
+want["PostToolUse"].append(
+    dict(c(f'python3 -I "{rel}/recall-notes.py"'), _matcher="Bash|Edit|Write|NotebookEdit"))
+want["SessionStart"].append(
+    dict(c(f'python3 -I "{rel}/recall-notes.py"'), _matcher="compact"))
 MATCHER = {"PostToolUse": "Bash", "PreToolUse": "Bash"}
 def ours(h):
     t = h.get("command", "") + h.get("prompt", "")
