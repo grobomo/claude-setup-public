@@ -552,6 +552,27 @@ fl; NOW=$((T0+5000)); fhb; slow 120; run
 chk "D3 exactly 120 s: quiet (over 2 min only)" '! has SLOW-DISPATCH'
 fl; NOW=$((T0+5000)); fhb; ticks $((NOW-3000)) $((NOW-2400)) 600 idle 0; ticks $((NOW-2000)) $((NOW-1000)) 500 idle 0; run
 chk "D4 free but no card queued: no wait, quiet" '! has SLOW-DISPATCH'
+# #1627: the admission gate's hold time is not a dispatch delay
+export ROUTE_HISTORY=$T/history.jsonl
+gate() { # FIRST LAST STEP ALLOW REASON: admission-shadow rows
+  python3 - "$ROUTE_HISTORY" "$@" <<'PY'
+import json, sys
+p, a, b, step, allow, why = sys.argv[1:7]
+with open(p, "a") as f:
+    for t in range(int(a), int(b) + 1, int(step)):
+        f.write(json.dumps({"kind": "admission-shadow", "time": t, "allow": allow == "yes", "reason": why}) + "\n")
+PY
+}
+fl; rm -f "$ROUTE_HISTORY"; NOW=$((T0+5000)); fhb; slow 300
+for b in 3000 2000 1000; do gate $((NOW-b)) $((NOW-b+300)) 30 no "settle: 100s since last start"; done; run
+chk "D5 #1627 300 s of settle hold per wait: quiet" '! has SLOW-DISPATCH'
+fl; rm -f "$ROUTE_HISTORY"; NOW=$((T0+5000)); fhb; slow 300
+for b in 3000 2000 1000; do gate $((NOW-b)) $((NOW-b+300)) 30 yes ok; done; run
+chk "D6 #1627 300 s free, startable card, gate allows: fires" 'has "SLOW-DISPATCH: free worker -> next card p95 300 s"  && ! has "mostly gate"'
+fl; rm -f "$ROUTE_HISTORY"; NOW=$((T0+5000)); fhb; slow 600
+for b in 3000 2000 1000; do gate $((NOW-b)) $((NOW-b+420)) 30 no "cpu: psi some avg300 30 >= 20"; gate $((NOW-b+450)) $((NOW-b+450)) 30 yes ok; done; run
+chk "D7 #1627 600 s wait, 450 s gate cpu: fires on the 150 s rest, names gate" 'has "p95 150 s" && has "mostly gate: cpu"'
+rm -f "$ROUTE_HISTORY"; unset ROUTE_HISTORY
 echo "== MERGE BACKLOG p95 (#1489)"
 okfile() { : >"$REVIEW_DIR/pr-$1-$2.ok"; touch -d "@$3" "$REVIEW_DIR/pr-$1-$2.ok"; }
 fl; NOW=$((T0+9000)); fhb
