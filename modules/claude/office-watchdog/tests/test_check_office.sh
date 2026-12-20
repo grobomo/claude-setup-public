@@ -27,7 +27,12 @@ reset() {
   # lock (no fixed sleep: 80 resets x 0.2 s was half the run, #1407)
   if [ -n "$HOLD" ] && kill -0 "$HOLD" 2>/dev/null; then return; fi
   flock "$CLAUDE_LOCK" sleep 600 & HOLD=$!
-  while flock -n "$CLAUDE_LOCK" true; do sleep 0.01; done
+  # bounded (#1409): fail after ~5 s (500 x 0.01 s) if the holder never locks
+  local i=0
+  while flock -n "$CLAUDE_LOCK" true; do
+    sleep 0.01; i=$((i+1))
+    [ "$i" -lt 500 ] || { echo "reset: lock holder never took $CLAUDE_LOCK" >&2; exit 1; }
+  done
 }
 # the lock holder is flock + a sleep child: kill both
 unhold() { [ -n "$HOLD" ] && { pkill -P "$HOLD"; kill "$HOLD"; wait "$HOLD"; } 2>/dev/null; HOLD=; }
