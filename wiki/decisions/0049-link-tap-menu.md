@@ -1,4 +1,5 @@
 # 0049: tap a link for Open / Summarize / Copy
+<!-- Index: 0049: tap a link for Open / Summarize / Copy (#220) || accepted -->
 
 Status: accepted 2026-12-13 (the user chose B on #220). Plan: [summarize-link.md](../plans/summarize-link.md).
 

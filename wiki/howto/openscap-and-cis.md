@@ -1,4 +1,5 @@
 # What are CIS, SCAP, and OpenSCAP?
+<!-- Index: What are CIS, SCAP, and OpenSCAP? -->
 
 Written 2026-12-06. Short reference for [decision 0009](../decisions/0009-hardening-baseline.md).
 

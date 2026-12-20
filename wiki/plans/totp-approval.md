@@ -1,4 +1,5 @@
 # Plan: 2FA (TOTP) approval for security-boundary changes (#249)
+<!-- Index: 2FA (TOTP) approval (#249) || root-owned verifier, push, draft; part 1 built -->
 
 Status: part 2 installed (gsu run 20261217-191846, files match the pinned hashes). Opens 1 and 2 decided in [decision 0111](../decisions/0111-totp-code-at-gsu-terminal.md). Part 5 (gsu-totp plan line, #1241) is built; next: the user's pairing test (plan with only `gsu-totp "pairing test"`). Module README: `modules/security/totp/README.md`.
 

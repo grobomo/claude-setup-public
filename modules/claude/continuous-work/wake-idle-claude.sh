@@ -36,6 +36,12 @@
 # QUEUE_CHECK_ENABLED (1: run QUEUE_CMD, default tools/check-queued-cards,
 # after the merge sweep: alerts on Queued cards no worker can take, moves
 # merged ones to Verify, #338). Off unless set.
+# Manager-off switch (#1596, P0 #1420 B5): STATE_DIR/MANAGER-OFF holds one
+# line, the epoch second it ends (tools/manager-off MIN writes it). While
+# it is in force this script starts and wakes no manager session (the board
+# refresh, router and sweeps still run). Max 4 h: an end later than the
+# file's mtime + 4 h counts as mtime + 4 h; an unreadable file counts as
+# ended. An ended file is removed, the next tick wakes as usual.
 # WORK_SESSION unset = the session where Claude runs (default work).
 set -u
 ST=${STATE_DIR:-$HOME/.local/state/claude-setup}
@@ -66,6 +72,18 @@ step() {
   _n=$1; shift; _t=$(date +%s)
   "$@" >> "$LOG" 2>&1; _rc=$?
   log "step $_n: $(( $(date +%s) - _t ))s rc $_rc" >/dev/null
+  return $_rc
+}
+# #1571: keep each tick's router output in STATE/router-last.txt (the
+# previous tick's in router-last.prev.txt): header line with start, end
+# and rc, then the last 2000 lines. Runs "$@", passes its output on (to
+# the log, via step) and returns its rc.
+router_capture() {
+  _o=$ST/router-last.txt; _s=$(date '+%F %T'); _tmp=$(mktemp "$ST/router-last.XXXXXX") || { "$@"; return $?; }
+  "$@" > "$_tmp" 2>&1; _rc=$?
+  [ -f "$_o" ] && mv -f "$_o" "$ST/router-last.prev.txt"
+  { echo "router start $_s end $(date '+%F %T') rc $_rc"; tail -n 2000 "$_tmp"; } > "$_o"
+  cat "$_tmp"; rm -f "$_tmp"
   return $_rc
 }
 # Stop all (#250): the user stopped every Claude; do nothing at all
@@ -200,7 +218,7 @@ fi
 if [ "${ROUTE_ENABLED:-}" = 1 ]; then
   R=${ROUTE_CMD-$P/tools/route-cards-to-workers}
   # 960: room for one shadow review (900 s in the router).
-  step router timeout -k 10 960 "$R" || log "router failed (rc $?)"
+  step router router_capture timeout -k 10 960 "$R" || log "router failed (rc $?)"
   # #810: stop worker processes orphaned by timed-out Bash calls.
   # Off unless REAP_ORPHANS_ENABLED=1; never fails the tick.
   if [ "${REAP_ORPHANS_ENABLED:-}" = 1 ]; then
@@ -235,6 +253,19 @@ fi
 if [ "${QUEUE_CHECK_ENABLED:-}" = 1 ]; then
   QC=${QUEUE_CMD-$P/tools/check-queued-cards}
   step queue timeout -k 10 300 "$QC" || log "queue check failed (rc $?)"
+fi
+# Manager-off switch (#1596): see the header. Past here a session would start.
+MOFF=$ST/MANAGER-OFF
+if [ -e "$MOFF" ]; then
+  mend=$(head -n 1 "$MOFF" 2>/dev/null | tr -cd '0-9')
+  mcap=$(( $(date -r "$MOFF" +%s 2>/dev/null || echo 0) + 14400 ))
+  [ -n "$mend" ] && [ "${#mend}" -le 12 ] || mend=0
+  [ "$mend" -le "$mcap" ] || mend=$mcap
+  if [ "$(date +%s)" -lt "$mend" ]; then
+    log "manager-off until $(date -d "@$mend" '+%F %T'); no manager session started"
+    exit 0
+  fi
+  rm -f "$MOFF"; log "manager-off ended; waking as usual"
 fi
 # compute_line: sets M and line (empty = nothing to wake for).
 compute_line() {

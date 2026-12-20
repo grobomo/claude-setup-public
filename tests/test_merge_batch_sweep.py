@@ -213,51 +213,42 @@ merge_batch_sweep._build(tc, {"queue": [[1]], "depth": [0]})
 r.append(check("build failure logs its stderr",
                any("not a git repository" in m for m in logs)))
 
-# #1549: 3 rebuilds of the same set write PRIORITY; 2 do not.
+# #1590 single merger: a build writes the hold-all PRIORITY; it stays
+# while the batch waits, and goes when the batch lands or fails.
 import time  # noqa: E402
 import merge_priority  # noqa: E402
 
-
-def rebuilt(times, cands=(1, 2)):
-    c = Ctx(list(cands))
-    merge_batch_sweep.tick(c, list(cands))  # first build
-    for _ in range(times):
-        c.base += 1  # main moved: rebuild
-        merge_batch_sweep.tick(c, list(cands))
-    return c
-
-
-c = rebuilt(2)
-r.append(check("2 rebuilds: no PRIORITY",
-               merge_priority.read(c.state_dir) is None))
-c = rebuilt(3)
+c = Ctx([1, 2])
+merge_batch_sweep.tick(c, [1, 2])  # build
 p = merge_priority.read(c.state_dir)
-r.append(check("3 rebuilds: PRIORITY with prs and files",
-               p and p["prs"] == [1, 2]
-               and p["files"] == ["tools/a.py", "wiki/x.md"]))
-r.append(check("PRIORITY is logged", any("PRIORITY hold" in m for m in c.logs)))
-# a changed set restarts the count
-c = Ctx([1, 2, 3])
-merge_batch_sweep.tick(c, [1, 2, 3])
-for k in (1, 2):
-    c.base += 1
-    merge_batch_sweep.tick(c, [1, 2, 3])
-c.open_prs.pop("3")  # member leaves: new set
-c.base += 1
+r.append(check("build writes the hold-all PRIORITY",
+               p and p["prs"] == [1, 2] and p["files"] == ["*"]))
+r.append(check("hold-all: a serial PR waits, no file lookup",
+               "in flight" in (merge_priority.waits_for(
+                   c.state_dir, 9, lambda: 1 / 0) or "")))
+r.append(check("hold-all: a batch member is never held",
+               merge_priority.waits_for(c.state_dir, 1, lambda: None) is None))
+c.pend = True
 merge_batch_sweep.tick(c, [1, 2])
-r.append(check("set changed: count restarts, no PRIORITY",
-               merge_priority.read(c.state_dir) is None))
-# batch merged: PRIORITY removed
-c = rebuilt(3)
-merge_batch_sweep.tick(c, [1, 2])  # CI green on the fresh build: merges
-r.append(check("batch merged: PRIORITY removed",
+r.append(check("CI pending: hold stays", merge_priority.read(c.state_dir)))
+c.pend = False
+merge_batch_sweep.tick(c, [1, 2])  # green: merges
+r.append(check("batch merged: hold removed",
                c.merged_list == [1, 2] and merge_priority.read(c.state_dir) is None))
-# batch failed (all red, gives up): PRIORITY removed
-c = rebuilt(3)
+c = Ctx([1, 2])
 c.red = {1, 2}
 drive(c, [1, 2])
-r.append(check("batch failed: PRIORITY removed",
+r.append(check("batch failed: hold removed",
                merge_priority.read(c.state_dir) is None))
+# a refused merge logs why (#1590, second cause of #1587 refusals)
+c = Ctx([1, 2])
+merge_batch_sweep.tick(c, [1, 2])
+c.last_err = "not merged: batch CI still running (unit)"
+c.call = lambda cmd, *a: (1, "") if cmd == "hand" else (0, "")
+merge_batch_sweep.tick(c, [1, 2])
+r.append(check("refusal log names the cause",
+               any("refused (rc 1)" in m and "batch CI still running" in m
+                   for m in c.logs)))
 # older than 45 min: ignored and removed
 c = Ctx([1, 2])
 merge_priority.write(c.state_dir, [1, 2], ["f"], now=time.time() - 46 * 60)
@@ -276,5 +267,31 @@ open(c.state_dir + "/merge-batch/PRIORITY", "w").write("junk")
 r.append(check("malformed PRIORITY: ignored and removed",
                merge_priority.read(c.state_dir) is None
                and not os.path.exists(c.state_dir + "/merge-batch/PRIORITY")))
+
+# #1585: a refused hand-merge logs its reason, then the serial path
+class RefuseCtx(Ctx):
+    last_err = ""
+
+    def call(self, cmd, *a):
+        if cmd == "hand":
+            self.last_err = "not merged: CI still running (build)"
+            return 1, ""
+        return super().call(cmd, *a)
+
+
+c = RefuseCtx([1, 2])
+drive(c, [1, 2])
+r.append(check("refused merge: reason in log line, nothing merged",
+               any("PR 1 refused (rc 1); serial path: not merged: CI still"
+                   " running (build)" in m for m in c.logs)
+               and not c.merged_list))
+c = RefuseCtx([1, 2])
+c.last_err = ""
+c.call = lambda cmd, *a: (1, "x\nnot merged: stdout why\n") \
+    if cmd == "hand" else Ctx.call(c, cmd, *a)
+drive(c, [1, 2])
+r.append(check("refused merge: stdout fallback when no stderr",
+               any("serial path: not merged: stdout why" in m
+                   for m in c.logs)))
 
 sys.exit(0 if all(r) else 1)

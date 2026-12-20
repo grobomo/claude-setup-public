@@ -1,4 +1,5 @@
 # Research: free off-site storage for restic (2026-12-07)
+<!-- Index: Free off-site storage for restic -->
 
 Asked on #11: VPS spending OK, GitHub Actions not; use free tiers if
 possible. Data size today: about 100 MB (repo, Claude config and

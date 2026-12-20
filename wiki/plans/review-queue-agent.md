@@ -1,4 +1,5 @@
 # Plan: a review agent briefs the PRs that wait on the manager (#1175)
+<!-- Index: Review agent: briefs for PRs that wait on the manager (#1175) || draft; inbox at the merge gate, read-only Sonnet brief, draft verdict, learns from manager verdicts -->
 
 Status: draft 2026-12-17, rewritten after a fresh-subagent review (15 fixes, all adopted). Manager card #1175, from the user on #1148: "Can you build an agent that focuses on review queue like the devops expert agent? To help you understand and approve PRs faster and automatically." Pattern: [role-agents](role-agents.md).
 

@@ -1,4 +1,5 @@
 # BorgBase: who runs it, and risks to its operation
+<!-- Index: BorgBase: operator, jurisdiction, risks || #11 -->
 
 Checked 2026-12-08 for claude-comms#11 (backup provider choice).
 

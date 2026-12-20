@@ -1,4 +1,5 @@
 # Read a card with its reactions (#648)
+<!-- Index: Read a card with its reactions (#648) -->
 
 `tools/read-card N` prints card N: title, body, each comment, and under
 the body and each comment a line per reaction, e.g. `reaction: +1 by you`.

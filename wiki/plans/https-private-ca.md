@@ -1,4 +1,5 @@
 # Plan: HTTPS for the todo app via a private CA (#183)
+<!-- Index: HTTPS via a private CA (#183) || agreed; root key on the phone (0046) -->
 
 Status: building: step 8 (phone test by the user) left; steps 1-7 and 9 built 2026-12-12 (#183). Design agreed on #183 (option B: private CA, intermediate on the server, name constraint). Root key location: made and kept in iSH on the phone ([decision 0046](../decisions/0046-root-key-on-phone.md)).
 

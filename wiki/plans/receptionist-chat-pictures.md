@@ -1,4 +1,5 @@
 # Plan: pictures in the receptionist chat (#243)
+<!-- Index: Receptionist chat pictures (#243) || paste pictures; Haiku reads them; linked on hand-over -->
 
 Status: building: step 5 left (ship, screenshots on #243, ask the user to try). Built: step 0 spike 2026-12-12; step 1 server + chat page (PR 1, 2026-12-13); step 2 shared JS kit (#503); step 4 hand-over via commit_raw (#505); step 3 chat page tests + max-5 text (#509); reply buttons (#514). Reviewed 2026-12-12 by a fresh subagent.
 

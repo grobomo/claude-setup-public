@@ -1,4 +1,5 @@
 # 0045: The user presses the final Buy button (#187)
+<!-- Index: 0045: The user presses the final Buy button (#187) || accepted -->
 
 Status: accepted 2026-12-12 (the user answered "a" on #187).
 

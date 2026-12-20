@@ -1,4 +1,5 @@
 # Plan: fresh restarts, self-review, sudo windows
+<!-- Index: Fresh restarts, self-review, sudo windows || (old name; now "gsu run", see 0030) -->
 
 Date: 2026-12-06. Status: building: part 3 left (twice-daily review-claude-environment.sh not built; partly covered by health-checks and daily-reflection, so maybe superseded). Parts 1, 2, 4 built (write-session-state.py, restart-claude-work.sh, sudo-window module). Audited 2026-12-16. Was: agreed with the user (answers 1-3, 2026-12-06). Builds on
 `plans/continuous-work.md`. Build order = the numbered parts; each is tested and logged

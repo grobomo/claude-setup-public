@@ -1,4 +1,5 @@
 # Plan: L1 support agent (#172, #174)
+<!-- Index: L1 support agent (#172) || built (L1 = now L2) -->
 
 Status: done 2026-12-14 (#172, #174). Built as modules/l1-support/triage-issue-with-l1 (now called L2, see level-rename.md).
 

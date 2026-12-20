@@ -1,4 +1,5 @@
 # Plan: modular VPS builder (secure a new server to our standard)
+<!-- Index: Modular VPS builder: secure a new server to our standard || draft, #68 -->
 
 Status: built (CI twice-run check: #1274; its workflow YAML waits for the manager). Accepted 2026-12-08 (engine: [0029](../decisions/0029-ansible-for-vps-builder.md)); question 2 answered (deploy user). Built: 16 roles under `modules/vps-builder/roles/` (updates, admin, deploy, ssh root off, firewall, timezone, journald, auditd, selinux, CIS baseline, logs, claude code, remote workers) and fleet deploy.
 Card: claude-comms#68. Test bed: the second VPS ("vps2").

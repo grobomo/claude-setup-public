@@ -1,4 +1,5 @@
 # 0020: sudo window: sudo itself enforces the end time (NOTAFTER)
+<!-- Index: 0020 sudo window: sudo itself enforces the end time || (old name; now "gsu run", see 0030) -->
 
 Status: accepted (Claude, 2026-12-06 20:58 CST; user put Claude in
 charge of approach). Adds a layer to 0013; does not replace it.

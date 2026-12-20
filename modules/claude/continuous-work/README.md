@@ -27,6 +27,10 @@ The todo app's Wake button writes `~/.local/state/claude-setup/wake-request` and
 
 An idle Claude re-reads its whole context on every wake-up. When the idle flag is older than `ASLEEP_AFTER_MIN` (30) and nothing waits (no user item, no worker PR to review, no Wake request), `wake-idle-claude.sh` types `/exit` once and writes `STATE_DIR/asleep`. `start-claude-work.sh` does not restart a slept session. Each timer tick (no AI) checks the same wake conditions; when one holds it removes `asleep`, writes `handoff.md` (counts only) and starts a fresh Claude. `start-work` by hand also wakes it. Compare usage before and after on `wiki/usage.md`.
 
+## Manager-off switch (#1596)
+
+`tools/manager-off MINUTES` (max 240; `--clear`, `--status`) writes `STATE_DIR/MANAGER-OFF` (the end, epoch seconds). While it holds, `wake-idle-claude.sh` types no wake line and starts no session (board refresh, router and sweeps still run). It expires by itself: the end is capped at file mtime + 4 h, an unreadable file counts as ended, and the next tick after the end removes it and wakes as usual. For the acceptance test of P0 #1420.
+
 ## Handoff
 
 Before a planned restart or reboot, Claude writes `~/.local/state/claude-setup/handoff.md`

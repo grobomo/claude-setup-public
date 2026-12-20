@@ -1,4 +1,5 @@
 # 0030: worker PR 1015 open 8 h (limit 4 h): approval went stale, nobody alerted
+<!-- Index: RCA 0030: worker PR 1015 open 8 h, stale approval not alerted (#1367) -->
 
 Found: 2026-12-18, card #1367 (reflection scorecard, #325). Fix: this card.
 

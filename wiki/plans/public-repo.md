@@ -1,4 +1,5 @@
 # Plan: a public copy of this project (three-repo workflow)
+<!-- Index: Public copy + three-repo workflow || (#64) -->
 
 Date: 2026-12-07. Status: done 2026-12-07 (this public repo exists; approved on #64; decisions 0025, 0026, howto three-repos.md).
 
