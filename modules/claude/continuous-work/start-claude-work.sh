@@ -114,6 +114,31 @@ note_limit_from_pane() {
   log "limited: $kind"
 }
 
+# note_exit (#1614): the work pane is dead (Claude ended). Log how it
+# ended, so "killed at start" (memory kill, SIGTERM/SIGKILL = status 143/137,
+# or an error) is told apart from "quit": exit status, seconds lived since
+# STARTED ($STATE/claude-work.started) and the last pane lines. Lived
+# <= 60 s: "DIED AT START", else "exited". (-S -30: the dead-pane
+# message pushes the program's own last output into the scrollback.) Pane alive or no tmux session:
+# nothing. A restart (respawn) wipes the pane, so call this first.
+# Never fails the caller.
+note_exit() {
+  [ "$(tm display -p -t "$S" '#{pane_dead}' 2>/dev/null)" = 1 ] || return 0
+  st=$(tm display -p -t "$S" '#{pane_dead_status}' 2>/dev/null) || st=
+  dt=$(tm display -p -t "$S" '#{pane_dead_time}' 2>/dev/null) || dt=
+  t0=$(cat "$STATE/claude-work.started" 2>/dev/null) || t0=
+  life=unknown; kind=exited
+  case "$dt:$t0" in
+    *[!0-9:]*|:*|*:) ;;
+    *) life=$((dt - t0))
+       [ "$life" -ge 0 ] || life=0
+       [ "$life" -gt 60 ] || kind="DIED AT START" ;;
+  esac
+  tail_txt=$(tm capture-pane -p -S -30 -t "$S" 2>/dev/null | grep . | tail -n 6 | tr -cd '\11\12\40-\176' | tr '\n\t' '| ' | cut -c1-400) || tail_txt=
+  log "$kind: Claude ended with exit status ${st:-unknown} after ${life}s; last pane lines: ${tail_txt:-none}"
+  return 0
+}
+
 command -v tmux >/dev/null 2>&1 || { log "ERROR tmux not installed"; exit 1; }
 command -v flock >/dev/null 2>&1 || { log "ERROR flock not installed"; exit 1; }
 
@@ -216,6 +241,7 @@ fi
 
 REUSE=""
 if tm has-session -t "$S" 2>/dev/null; then
+  note_exit || true
   log "old tmux session '$S' without Claude: restarting Claude in it"
   REUSE=1
 fi
@@ -244,11 +270,14 @@ elif [ -z "${TMUX_SOCKET:-}" ] && systemd-run --user --scope --quiet true >/dev/
   # Soft memory cap (#107 step A): over MEMORY_HIGH the kernel reclaims
   # and slows this Claude instead of freezing the server.
   systemd-run --user --scope --quiet --unit="claude-work-tmux-$now" \
-    -p MemoryHigh="${MEMORY_HIGH:-700M}" tmux new-session -d "$@" -s "$S" -c "$P" "$CL" "$MSG"
+    -p MemoryHigh="${MEMORY_HIGH:-700M}" tmux new-session -d "$@" -s "$S" -c "$P" "$CL" "$MSG" \; set-option -w remain-on-exit on
 else
-  tm new-session -d "$@" -s "$S" -c "$P" "$CL" "$MSG"
+  # remain-on-exit in the same tmux call (#1614): a Claude that dies in
+  # the first second still leaves a dead pane for note_exit to read.
+  tm new-session -d "$@" -s "$S" -c "$P" "$CL" "$MSG" \; set-option -w remain-on-exit on
 fi
 tm set-option -w -t "$S" remain-on-exit on 2>/dev/null || true
+echo "$now" > "$STATE/claude-work.started"  # #1614: for note_exit
 sleep "${START_SETTLE:-2}"  # #1356: tests shorten this
 if alive; then log "STARTED${BYHAND:+ by hand}: tmux session '$S' ($CL, fresh session)"; finish 0
-else log "ERROR: session '$S' ended at once; check $CL"; exit 1; fi
+else note_exit || true; log "ERROR: session '$S' ended at once; check $CL"; exit 1; fi

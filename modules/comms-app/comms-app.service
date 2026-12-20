@@ -24,6 +24,12 @@ RestartMaxDelaySec=300
 # Over MemoryHigh the kernel slows it first; MemoryMax kills it.
 MemoryHigh=100M
 MemoryMax=160M
+# #1621: protect the victim too (RCA 0031: a leaker ate the RAM
+# and the app died). MemoryMin = reclaim protection, must stay
+# below MemoryHigh. OOMScoreAdjust: the kernel kills it last.
+# Sources: systemd.resource-control(5), systemd.exec(5).
+MemoryMin=60M
+OOMScoreAdjust=-500
 
 [Install]
 WantedBy=default.target

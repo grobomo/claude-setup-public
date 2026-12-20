@@ -456,6 +456,18 @@ def log_ticks(path, v, queued_ok, now):
         print(f"worker ticks not written: {e}")
 
 
+def log_skip(workers, why):
+    """#1630: a tick that stops early (lock held, no cards list) still
+    writes one "error" row per worker with the why, so a gap in the tick
+    log is never silent. Only the tick log: the heartbeat stays the last
+    full tick's (a lock loser must not overwrite the holder's verdict)."""
+    hb = env("ROUTE_HEARTBEAT", os.path.join(env("STATE_DIR", STATE),
+                                             "router-heartbeat.json"))
+    log_ticks(env("ROUTE_WORKER_TICKS", os.path.join(os.path.dirname(hb), TICKS_NAME)),
+              {w: {"state": "error", "why": why} for w in workers}, None,
+              int(time.time()))
+
+
 def beat(workers, state=None, verdict=None, review=None, held=None, untriaged=None,
          errors=None, starved=None, queued_ok=None, routes=None,
          exam_running=""):
@@ -1062,6 +1074,8 @@ def db():
               " st INTEGER, k INTEGER, state TEXT)")
     if "kind" not in [r[1] for r in c.execute("PRAGMA table_info(fixes)")]:
         c.execute("ALTER TABLE fixes ADD COLUMN kind TEXT")  # #1068: fix|rebase
+    if "cap_head" not in [r[1] for r in c.execute("PRAGMA table_info(fixes)")]:
+        c.execute("ALTER TABLE fixes ADD COLUMN cap_head TEXT")  # #1584: cap item sent on
     cols = {r[1] for r in c.execute("PRAGMA table_info(routes)")}
     for col in ("st", "miss"):  # step 3 columns
         if col not in cols:
@@ -2538,15 +2552,29 @@ class Router:
         rebase = (n >= MAX_FIXES and not extra and p.get("fix") == "conflict"
                   and rb < rb_max)
         if n >= MAX_FIXES and not extra and not rebase:
+            if self.has_ok(url, head) or p.get("ok_head"):
+                # #1584: a Manager OK on this head (or carried over clean
+                # main merges, #1317): no fix and no cap alert, it merges
+                print(f"#{card} {worker}: past the fix cap but approved; no alert (#1584)")
+                self.wait(card, worker, p, x, now)
+                return
             print(f"#{card} {worker}: PR still needs a fix after {n} fix runs")
-            if not noted:
+            cap_head = (self.c.execute("SELECT cap_head FROM fixes WHERE pr=?",
+                                       (url,)).fetchone() or [None])[0]
+            if not noted and cap_head == head:
+                # #1584: clear_noted() reset noted on a clean flip: the
+                # item for this head was already sent, only re-note it
+                if not self.dry:
+                    self.c.execute("UPDATE fixes SET noted=1 WHERE pr=?", (url,))
+            elif not noted:
                 self.act("note", card, f"{worker}'s PR {url} still needs help after"
                                        f" {n} fix runs: {clean(p.get('fix') or 'change asked')}")
                 if not self.dry:
                     self.cap_item(card, url, self.conflict_files(url)
                                   if p.get("fix") == "conflict" else "")
                 if not self.dry:
-                    self.c.execute("UPDATE fixes SET noted=1 WHERE pr=?", (url,))
+                    self.c.execute("UPDATE fixes SET noted=1, cap_head=? WHERE pr=?",
+                                   (head, url))
             # #312: fix runs are used up: the PR needs a manager decision
             self.wait(card, worker, p, x, now)
             return
@@ -3850,6 +3878,9 @@ def main(a):
         except OSError:
             if time.time() >= end:
                 print("another route run is active")
+                if not (dry or stop_all):
+                    log_skip((roster() or (env("ROUTE_WORKERS", "claude2").split(),))[0],
+                             "lock-held")
                 return 1 if stop_all else 0
             time.sleep(1)
     workers = (roster() or (env("ROUTE_WORKERS", "claude2").split(),))[0]
@@ -3883,6 +3914,8 @@ def main(a):
         ok, cards = True, load_cards(env("ROUTE_CARDS_CMD", os.path.join(HERE, "board") + " cards-json"))
     except CardsUnavailable as e:
         print(f"tick skipped: {e}")  # #1586: one line, rc 0
+        if not dry:
+            log_skip(workers, "cards-json: " + str(e)[:60])
         return 0
     except Exception as e:  # noqa: BLE001 - keep the old failure path
         traceback.print_exc()

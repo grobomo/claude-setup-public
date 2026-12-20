@@ -15,6 +15,8 @@ proc() { mkdir -p "$PROC/$1"; printf 'Name:\t%s\nUid:\t%s\t0\t0\t0\nVmRSS:\t%s k
 for i in 1 2 3 4 5 6 7 8 9 10; do proc "$i" "p$i" 0 $((i * 10240)) 0; done
 proc 11 swapper 0 10240 204800   # biggest by rss+swap
 mkdir -p "$PROC/self" "$SLICES/user-0.slice"; echo 1073741824 > "$SLICES/user-0.slice/memory.current"
+printf 'anon 314572800\nfile 104857600\nshmem 10485760\nkernel 52428800\nslab 1\n' > "$SLICES/user-0.slice/memory.stat"
+echo 700 > "$PROC/11/oom_score"
 run() { NOW=$1 python3 -I "$L" "${@:2}"; }
 rows() { [ -f "$OUT" ] && wc -l < "$OUT" || echo 0; }
 
@@ -25,6 +27,8 @@ run 1000; out=$(rows); check "row when swap free < 20%" '[ "$out" = 1 ]'
 out=$(cat "$OUT")
 check "top 8 only, biggest first" 'python3 -I -c "import json,sys; r=json.loads(sys.argv[1]); assert len(r[\"top\"])==8 and r[\"top\"][0][\"comm\"]==\"swapper\" and r[\"top\"][0][\"swap_mb\"]==200" "$out"'
 check "slice memory.current in MB" 'python3 -I -c "import json,sys; assert json.loads(sys.argv[1])[\"slices\"]=={\"0\":1024}" "$out"'
+check "slice_stat anon/file/shmem/kernel in MB" 'python3 -I -c "import json,sys; assert json.loads(sys.argv[1])[\"slice_stat\"]=={\"0\":{\"anon\":300,\"file\":100,\"shmem\":10,\"kernel\":50}}" "$out"'
+check "oom_score of the top process; null when unreadable" 'python3 -I -c "import json,sys; t=json.loads(sys.argv[1])[\"top\"]; assert t[0][\"oom_score\"]==700 and t[1][\"oom_score\"] is None" "$out"'
 run 1100; out=$(rows); check "rate limit: 2nd run in 5 min adds none" '[ "$out" = 1 ]'
 run 1400; out=$(rows); check "after 5 min a new row" '[ "$out" = 2 ]'
 mem 400000 200000   # RAM available 195 MB
@@ -34,6 +38,12 @@ check "rotate at the cap" '[ -f "$OUT.1" ] && [ "$(wc -l < "$OUT")" = 1 ]'
 out=$(run 3100 --fact); check "fact: top comm, user, MB" '[ "$out" = "swap high at $(date -d @3000 +%H:%M): top swapper (root) 210 MB" ]'
 out=$(run 3000 --fact); check "fact fresh within 1 h" '[ -n "$out" ]'
 out=$(run 7000 --fact); check "no fact when row older than 1 h" '[ -z "$out" ]'
+# older kernel: no "kernel" key -> slab + kernel_stack + pagetables
+printf 'anon 0\nslab 2097152\nkernel_stack 1048576\npagetables 1048576\n' > "$SLICES/user-0.slice/memory.stat"
+rm -f "$OUT"; run 9000; out=$(cat "$OUT")
+check "slice_stat kernel fallback sums slab+stack+pagetables" 'python3 -I -c "import json,sys; assert json.loads(sys.argv[1])[\"slice_stat\"][\"0\"][\"kernel\"]==4" "$out"'
+rm -f "$SLICES/user-0.slice/memory.stat"; rm -f "$OUT"; run 9500; out=$(cat "$OUT")
+check "no memory.stat: row still written, slice_stat empty" 'python3 -I -c "import json,sys; assert json.loads(sys.argv[1])[\"slice_stat\"]=={}" "$out"'
 out=$(OUT=$T/none run 3000 --fact); check "no fact without a file" '[ -z "$out" ]'
 # the session-facts hook shows the line
 mkdir -p "$T/p" "$T/st"

@@ -64,8 +64,15 @@ check "4 gh error: refused, item stays open" '[ $rc -ne 0 ] && [[ "$err" == *"co
 fresh e
 echo '[{"number":41,"title":"Deep GitHub review"}]' > "$ISSUES"
 $S review-due >/dev/null
-run defer 1
-check "5 defer: card stays open" '! grep -q "issue close" "$GHLOG"'
+run defer 1 "waiting for findings"; rc=$?
+st=$(python3 -I -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT status FROM items WHERE id=1").fetchone()[0])' "$SECRETARY_DB")
+check "5 defer: refused with usage, item open, card open" '[ $rc -eq 2 ] && [[ "$err" == *"review-notes 1 -F FILE"* ]] && [ "$st" = waiting ] && ! grep -q "issue close" "$GHLOG"'
+
+# 9. an item already deferred (old data): review-notes still works (#1419)
+python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE items SET status=\"deferred\" WHERE id=1"); c.commit()' "$SECRETARY_DB"
+run review-notes 1 -F "$T/notes"; rc=$?
+st=$(python3 -I -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT status FROM items WHERE id=1").fetchone()[0])' "$SECRETARY_DB")
+check "9 deferred review: notes posted, item done, card closed" '[ $rc -eq 0 ] && [ "$st" = done ] && grep -q "issues/41/comments" "$GHLOG" && grep -q "issue close 41" "$GHLOG"'
 
 # 7. done without notes is refused, with the usage (#1232)
 fresh f

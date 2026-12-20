@@ -365,6 +365,10 @@ STATE_DIR=$T/mo sh "$MOT" --clear >/dev/null
 check "M6 --clear removes it; bad arg exits 2" '[ ! -e "$T/mo/MANAGER-OFF" ] && { STATE_DIR=$T/mo sh "$MOT" abc 2>/dev/null; [ $? -eq 2 ]; }'
 # Office watchdog age: #481 replaced #476's check; tests are in
 # test_watchdog_age.sh.
+# #1413: an inline env comment is named in the log each tick
+printf '#!/bin/sh\necho "/h/x.env:3: A has an inline comment"\nexit 1\n' > "$T/le"; chmod +x "$T/le"
+out=$(LINT_ENV_CMD=$T/le sh "$S" 2>&1)
+check "E1 env lint hit is logged" 'grep -q "wake: env lint: /h/x.env:3: A has" "$STATE_DIR/claude-work.log"'
 # #338/#373: a plain timeout can hang on a child; always -k
 check "K1 every timeout has -k (kill after TERM)" '! grep -nE "\btimeout [0-9]" "$S"'
 tm kill-server 2>/dev/null; rm -rf "$T"

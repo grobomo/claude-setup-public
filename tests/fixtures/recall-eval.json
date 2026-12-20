@@ -1,0 +1,102 @@
+[
+ {
+  "card": 106,
+  "lesson": "wiki/lessons/106-markers-in-shared-log.md",
+  "query": "gsu batch path audit: 6 findings, F1-F4 re-checked\nCard #106, plan step 1-4. Read-only audit, no sudo, no code change."
+ },
+ {
+  "card": 333,
+  "lesson": "wiki/lessons/333-name-every-ending.md",
+  "query": "Router: no PR needed is not a failure\nHow I read the card: of 7 \"ended without a PR\" failures, items 2-4 were not real failures. Item 1 is done (#315). The router only knew two good endings (a PR, or \"FLAG:\"), so every other ending counted as a failure.\n\nDesign (simplest that keeps decision 0050 / #275: workers flag the manager, never ask the user directly):\n1. One parser `flag()` returns (kind, text) for 3 markers, longest first:\n   - `FLAG:` / `DECISION:` -> as before (unlabel, Queued)\n   - `FLAG USER:` (item 3) -> unlabel, card to **Waiting on user**\n   - `DONE ALREADY:` (item 2) -> unlabel, note, card **not moved**\n   All write a flag row for the manager with a new `kind` field. No failure count. Leading markdown (`**FLAG:**`) is ignored.\n2. Item 2, before start: `start()` now also looks at merged PRs. A merged PR not seen before -> not started, flag, note, unlabel. The URLs go in a new `done` table, so when the manager re-adds `worker-ok` (a split card with more work) it starts normally instead of being skipped forever.\n3. Item 4 (protected only): the existing `FLAG:` path already is no failure. The prompt now says protected paths are no reason to stop: open the PR, self-merge-pr leaves it for review. A PR is more useful than a flag.\n4. route-start prompt names all three endings.\n\nWhy not post the worker's question with `route-act ask`: #275 and test E2 say worker text never goes to the user directly; the manager relays.\n\nOpen / could not check: I cannot read the private"
+ },
+ {
+  "card": 380,
+  "lesson": "wiki/lessons/380-sync-must-not-undo-state.md",
+  "query": "sync-now: do not pull a card out of Verify\nCard: a stale task line made sync-now move #338 from Verify back to Now. Simplest fix: in Board.sync_now, drop cards currently in Verify from the wanted list before calling focus. focus() itself is unchanged because the secretary handover still needs it to pull Verify/Parked cards (#132). Done was already skipped by focus. Parked is left as is (only Verify was reported)."
+ },
+ {
+  "card": 430,
+  "lesson": "wiki/lessons/430-extend-status-line-at-the-end-of-the-prefix.md",
+  "query": "Pending steps: gsu runs tracked, pending list, urgent wake\nCard #430 = step 2 of #424: (1) gsu runs tracked like deploy runs, (2) one pending-steps list, (3) wake the waiter on completion, skipping the 2-min quiet rule. Design: reuse the `runs` table and the existing 1-min gsu log watcher; no new service. See wiki/plans/secretary-watch-run.md (#430 section)."
+ },
+ {
+  "card": 480,
+  "lesson": "wiki/lessons/480-mutate-the-word-that-the-fallback-hides.md",
+  "query": "L1 answers user questions first (step 3)\nCard: step 3 of l1-auto-triage. A user question should reach L2's existing `ask` path before Claude sees it.\nDesign (simplest): one pure function `is_question(title, body)` in `modules/l1-support/l1_question.py`. In `triage-issue-with-l1`, plain triage switches to mode `ask` when the issue is a question AND was written by the user (no `[claude]`/`[Ln]` tag first, no `by-claude` label). Caps, usage pause and firewall paths are unchanged because the same code runs. Off switch `L1_ASK=0` (plan Rollback). The log line gets `\"auto_ask\": true` so a later scorecard can count L1 answers (scorecard line not added: optional on the card).\nWhy not a new subcommand: run-secretary already calls plain triage for each new user issue; changing the mode inside keeps the caller untouched.\nTrade-off: ask mode skips setting the priority (that is the existing ask behaviour)."
+ },
+ {
+  "card": 528,
+  "lesson": "wiki/lessons/528-check-the-runtime-not-just-the-code.md",
+  "query": "Health check app-pages via Haiku (built, off)\nHow I read the card: add the `app-pages` health check (6h): screenshot each todo app page, ask Haiku (read-only sandbox) for one line OK / BROKEN, fail on BROKEN or no reply, log the cost, add the manifest line, tests with a fake claude.\n\nDesign (simplest that reuses what exists):\n- `checks/check-app-pages.sh [URL]`: runs a screenshot command (`APP_PAGES_SHOT`, default `take-app-page-shots.py`), then imports `stage()` from `run-daily-reflection.py` (the same sandbox wrapper review-rcas reuses: `--restricted`, `--tools Read,Grep,Glob`, no MCP, `dontAsk`, budget cap, memory-capped scope) with model `haiku`, cwd = the PNG folder.\n- Reply rule: first non-empty line `OK` -> exit 0. Starts with `BROKEN` -> exit 1 with it. Anything else, empty, claude error or no JSON -> exit 1 (\"no reply\" / \"unclear reply\"). Fail closed.\n- `take-app-page-shots.py`: Playwright + installed Chrome at 390x844, as the #513 CI screenshots. #513's `take-screenshots.py` is a 2400-line CI test that runs on import, so it cannot be imported; I reused its tool, channel and viewport instead.\n- Cost: `claude -p` writes its session log to `~/.claude/projects`, which `report-claude-usage.py` reads (its docstring, \"Sources\"); `stage()` does not pass `--no-session-persistence`. The dollar cost also goes to `~/.local/state/claude-setup/health-checks/costs.log`, like review-rcas.\n- STOP-ALL (#250) skips it (no Claude started)."
+ },
+ {
+  "card": 571,
+  "lesson": "wiki/lessons/571-secretary-defer-vs-done.md",
+  "query": "Hook: no manager work before tools/doing sets a task line\nPart of BOARD_REPO#571 (spec: comment 1). New PreToolUse hook require-task-line.py; installer, CI and README wired. Tests: test_require_task_line.sh fail=0; test_work_hooks.sh rc=0 (PreToolUse count 4->5). Live: no task -> rc 2, task set -> rc 0."
+ },
+ {
+  "card": 622,
+  "lesson": "wiki/lessons/622-cpu-load-test-suites.md",
+  "query": "Lower CPU load: niced, one-at-a-time test runner\n## What and why\nCard #622: cpu-load check failed (load 4.19 over 2 per CPU).\n\nMeasured (2 min, ps every 2 s, no root): about 95 process starts per second on 2 CPUs. Top by summed %CPU: `gh` (manager account), `ps`, `python3` (worker account), then claude sessions. A 0.2 s sample of running commands showed the same parents: a worker's `test_serve_comms_app.sh` (thousands of curl/python starts), `run-local-tests`, the router. No single polling loop to slow down; several fork-heavy test suites at once. (Only 2 min measured, not 30; the cause was clear.)\n\nChange:\n- `tools/run-local-tests`: runs at nice 10 (`RUN_LOCAL_TESTS_NICE`) and takes one machine-wide flock (`RUN_LOCAL_TESTS_LOCK`), waits at most `RUN_LOCAL_TESTS_WAIT` (1800 s) then runs anyway.\n- `wiki/plans/auto-scale-workers.md`: CPU signal for the #636 gate (loadavg 5-min / ncpu > 1.5), doc only.\n\nWhy not only nice: nice does not lower load average; the lock does. Why waiting is bounded: a stuck lock must not block a card."
+ },
+ {
+  "card": 697,
+  "lesson": "wiki/lessons/697-a-check-that-can-skip-silently-does-not-run.md",
+  "query": "Browser check: set itself up when image or venv is missing\nCard #697: the comms-app browser check exited 3 (\"skipped\") when a worker account had no image or no Playwright venv, and nothing ran `--setup`, so fix runs pushed blind. Read the card as: make setup the tool's own job in a normal run; keep exit 3 only for what setup cannot fix.\n\nDesign (simplest that is correct):\n- Move the `--setup` body into a `setup FORCE_PIP` function. It loads the image only if missing (sha256 check from PR 479 kept) and pip-installs only if Playwright is missing (`--setup` still forces pip, for pin updates).\n- Normal run: RAM admission first (cheap, and avoids loading under memory pressure), then if image or venv is missing: take a `flock` on `~/.cache/claude-setup/browser-setup.lock` (wait `CHECK_LOCK_WAIT`, 600 s), call `setup 0` (it re-checks, so the second parallel run finds it done), print one line `setup: loaded image, installed playwright` (only the parts it did), release the lock, run the check.\n- Exit codes: 3 = no readable tar, pip failed, lock still held, low RAM. 2 = checksum mismatch or `podman load` failed (a bad tar is an error to fix, not a skip). `--setup` keeps exit 2 for any failure.\n- Why flock, not a mkdir lock: the kernel drops a flock when the process dies, so no stale lock after a kill. flock is util-linux (present here: /bin/flock).\n\nDepends on PR 479 (#693, same file): this branch starts from its head (`claude3/693-browser-tar-default`). Until 479 merges, the diff here"
+ },
+ {
+  "card": 764,
+  "lesson": "wiki/lessons/764-ci-must-run-the-local-tests.md",
+  "query": "CI: run run-local-tests on the PR diff\nCard: CI never runs 44 of 83 tests, so main went red unseen (#529). Design: one new PR-only job that runs `tools/run-local-tests` with `BASE=origin/<base>`. It uses the same `tools/local-tests.d` map workers use, so there is one source of truth and no per-test workflow edits. A separate workflow file (not a job in test-modules.yml): that file has a giant path filter and its own job selector (#256), which would need to know about every test."
+ },
+ {
+  "card": 809,
+  "lesson": "wiki/lessons/809-timeout-does-not-kill-its-grandchildren.md",
+  "query": "Router: kill a route's leftover processes when it ends\nCard #809 (from #806): when a route ends, kill what it left behind. I read it as: find the group/scope of the route, and on timeout, crash or normal exit TERM then KILL after 10 s, log one line with the count.\n\nDesign (simplest that works): no systemd scope is usable in tests (`systemd-run --user` has no bus here), and route-start already starts the leader with setsid. Every descendant keeps the leader's session id, and the kernel never reuses a pid that is still a session id. So:\n- `tools/route-stop --reap WORKER CARD PID` finds live non-zombie processes with sid == the dead leader pid, TERMs them (as the worker via as-worker, and as me), KILLs survivors after ROUTE_STOP_WAIT (10 s), prints `reaped N`.\n- The router calls it once per ended local route (the `running` row whose pid is gone) and logs `#N WORKER: route ended, leftovers: reaped N`. It never raises (a failure is one log line).\n- Why not the process group: `timeout` moves claude to its own group, so route-stop's existing group kill cannot see the orphans. Session can."
+ },
+ {
+  "card": 887,
+  "lesson": "wiki/lessons/887-limit-every-external-linter.md",
+  "query": "Local shellcheck: per-file time and memory limit\n## What and why\nOne shellcheck run on a 1892-line file grew past 690 MB and filled host swap (#887). `run_shellcheck` now lints each file on its own with a timeout (RUN_LOCAL_TESTS_SHELLCHECK_TIMEOUT, default 120 s) and an RLIMIT_AS cap (RUN_LOCAL_TESTS_SHELLCHECK_MEM_MB, default 400; 0 = off). Timeout kills the process group. A limit hit prints `skip shellcheck FILE: too big for this host (CI lints it)`, not FAIL. Limit hit = timeout, signal death, or no file:line:col findings plus \"out of memory\" text (real shellcheck under the cap: \"out of memory\", exit 251, checked here). Real findings stay FAIL."
+ },
+ {
+  "card": 937,
+  "lesson": "wiki/lessons/937-every-caller-needs-the-same-env.md",
+  "query": "worker-alarm: roster from the wake env file (watchdog wiped NO CARDS clock)\nCard #937 (root cause of #823): the office watchdog runs `tools/worker-alarm show` with no wake env. Its roster falls back to `ROUTE_WORKERS=claude2`, so it prunes `claude4:nocards` from the shared `worker-alarm.json` every 5 min and the 5-min NO CARDS clock never fires.\n\nDesign (simplest that fixes every caller): one `load_env_file()` at the start of `main()` reads `~/.config/claude-setup/claude-wake.env` (`ALARM_ENV_FILE`) and fills `os.environ` with `setdefault` for keys starting `ROUTE_`, `ALARM_`, plus `STATE_DIR` and `WORKER_STATUS_DIR`. Process env wins. Filling `os.environ` (not a local dict) means the imported router `roster()` sees `ROUTE_REMOTE`/`ROUTE_ROSTER` too, with no change to the router. `ALARM_ENV_FILE` and `ALARM_NOW` are never taken from the file. `route_enabled()` (#507) now reuses this parser instead of its own copy; same behaviour (last assignment wins, missing file = off).\n\nWhy not fix the watchdog unit instead: every caller (watchdog, comms app, Stop hook) would need it; the tool reading its own settings removes the whole class."
+ },
+ {
+  "card": 977,
+  "lesson": "wiki/lessons/977-one-conf-per-test.md",
+  "query": "Tests: one local-tests conf per comms-app test\nCard #977: `tools/local-tests.d/comms-app-py-tests-801.conf` held 29 comms-app test lines, and every comms-app PR appended one more at its end, so open PRs conflicted (PR 698 needed a hand rebase). Design: one one-line conf file per test, same line unchanged, old file deleted. `tools/run-local-tests` and `tools/check-test-env-leaks` already read every `*.conf`, so no code changes. Simplest correct fix; the folder README already had the rule (decision 0065), this just removes the bucket that invited appending.\n\nNames: `comms-app-NAME.conf`, NAME = test file name without `test_`, `_` -> `-` (e.g. `comms-app-status-row.conf`). No clashes with existing files."
+ },
+ {
+  "card": 1026,
+  "lesson": "wiki/lessons/1026-search-by-job-not-name.md",
+  "query": "Leak-scan plan: scan-all-repos already built\nCard: the leak-scan plan's Status line says `tools/scan-all-repos` (daily local run) is \"not found\"; build the smallest version, or show why it is not needed and fix the Status line.\n\nReading: it is not needed. #205 ship 1 (commit f0928ec5) already built it under a self-explaining name: `modules/monitoring/leak-scan/scan-all-repos-for-leaks.py` with a systemd user timer, installer, README and an offline test (fake repos, scanners, board). It scans every repo with topic `claude-created` (gitleaks full history; deny-list on public repos; check-file-modes) and files one P1 card on findings. Building `tools/scan-all-repos` would make a second daily scanner.\n\nDesign: docs-only. Update the plan's Status line and step 5 to point at the real file, and say plainly what differs from the plan: findings go to a P1 board card, the Haiku review + Health comment step is not built."
+ },
+ {
+  "card": 1075,
+  "lesson": "wiki/lessons/1075-warn-first-checks.md",
+  "query": "Plans: check that open plans have a Phases list\nCard: fail when a plan with Status \"planned\"/\"building\" has no numbered \"## Phases\" list; warn only until the plans-to-phases batches merge; document the rule. Design: one small bash+awk tool `tools/check-plan-phases [--strict] [ROOT]`. Default mode prints WARN lines and exits 0; `--strict` prints FAIL and exits 1. Chosen over python: same style as tools/check-wiki-numbers. New wiki/plans/README.md holds the rule (none existed) and is linked from the wiki index. Test wired into tools/local-tests.d/tools-misc.conf."
+ },
+ {
+  "card": 1114,
+  "lesson": "wiki/lessons/1114-test-stub-hid-non-executable-file.md",
+  "query": "Starved planner runs via python3 -I; test the real default command\nCard #1114: the starved-worker planner call (decision 0099, #1083) fails live with `Permission denied` because it execs `refill-backlog-from-plans.py`, stored as 100644 in git. Tests never saw it: they stub ROUTE_PLANNER_CMD.\n\nDesign (simplest correct, card steps 1, 2, 4):\n- `tools/route-cards-to-workers`: new constant `PLANNER_CMD = /usr/bin/python3 -I PATH` (same as role-agent-planner.service). ROUTE_PLANNER_CMD stays as the override.\n- New `tests/test_route_planner_default_cmd.sh`: loads the router, takes the REAL default command, runs it as a dry run (temp STATE_DIR, empty PLANS_DIR, no board). Wired in as check PL9 of `tests/test_route_cards_to_workers.sh`, which CI already runs (workers cannot edit the workflow).\n- Step 3 (lint for exec bits) skipped: running via the interpreter removes the dependency on the bit; a lint can be a follow-up card if wanted.\n\nWhy not `chmod +x` in git: the service already uses the interpreter form; one convention, and `-I` keeps isolated mode."
+ },
+ {
+  "card": 1166,
+  "lesson": "wiki/lessons/1166-empty-queue-is-valid.md",
+  "query": "Deploy requests: move cards and retire after a green fleet run\nCard #1166: after a green apply-pending-approvals run nothing moves the request cards or retires the entries. I add one tool, `tools/finish-deploy-requests RUN_ID|--latest [--dry-run]`:\n- Reads the run and its jobs (gh api). Green = run success and no failed job.\n- Requests = wiki/queue/deploy-requests.json at the run's head_sha (what the run really applied), apply=true only.\n- Green: each card that is OPEN and in Pending approval gets a How-to-test comment (ok|problem) via secretary say, then moves to Verify. Other columns: untouched. Then a PR \"Retire applied deploy requests: #N ...\" removes those entries (same pattern as retire_steps; branch per run id, so reruns do not open twins).\n- Failed job: no move, no retire; a note with the run link on each Pending approval card.\n- Request without \"card\": warning, skipped, kept.\n- Trigger: a timer on this host calling `--latest` (state file keeps the last handled run). Why not workflow_run: that event fires a workflow on GitHub runners, which cannot reach the board or the clone here; the existing watchers (watch-ci-failures) also poll. Polling is idempotent, so a missed tick only delays.\n\nReddit: none needed (small internal tool). Source: #1166, #651."
+ },
+ {
+  "card": 1219,
+  "lesson": "wiki/lessons/1219-tag-needs-config-in-both-services.md",
+  "query": "Todo app: tag the deploy worker's block\nCard: show \"(deploy)\" on the deploy worker's block in the todo app. Design: `status_blocks()` adds `tag: \"deploy\"` to the block whose name equals the deploy worker; the page JS appends \" (deploy)\" to the header name. Deploy worker = heartbeat key `deploy_worker` if present, else env `DEPLOY_WORKER` (the router config name, wiki/plans/deploy-agent.md). The app is a separate service from the router, so env alone may not reach it; the heartbeat key lets router card A1 supply it later. Unset: no tag, old look. Source: #1219, #1210.\n\nBusy header reads \"claude4 (deploy) (14:05): #N phrase\"; idle reads \"claude4 (deploy): idle since ...\". The tag is in the name part, so a long phrase is what wraps/cuts."
+ },
+ {
+  "card": 1273,
+  "lesson": "wiki/lessons/1273-sync-trigger-includes-installer.md",
+  "query": "list-sources includes setup-worker-account and its steps\nCard #1273: deploy-main syncs workers only if a merged file is in `setup-worker-account --list-sources`. The installer and the files it runs were missing. Fix: list tools/setup-worker-account, tools/sync-worker-rules, prepare-claude-first-run.sh and install-hide-pr-attribution.sh. tools/board, as-worker and gh-shim run as me, not copied or run on the worker, so they stay out (a board change would resync every worker). A grep test checks every `$R/` path is listed except those three. Small, one unit."
+ }
+]
