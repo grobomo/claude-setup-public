@@ -453,6 +453,11 @@ REVIEW_REASON = ("{} worker PR(s) wait for review; review/merge first (#275):\n{
                  "user, move its card to 'Waiting on user'. Asked once per set of PRs.")
 
 
+def card_tag(x):
+    """#1629: "#N " for a worker PR; a manager PR has no card: ""."""
+    return f"#{x['card']} " if x.get("card") else ""
+
+
 def reviews_waiting(sid):
     """#312: worker PRs waiting for my review, from the router heartbeat
     (no live gh call at stop time). Stale heartbeat (> REVIEW_HB_MAX_MIN,
@@ -732,7 +737,7 @@ def main():
             rv = reviews_waiting(sid)
             if rv:
                 log(f"{sid} block: triage pace, {len(rv)} worker PR(s) to review")
-                lst = "\n".join(f"#{x.get('card')} {x.get('worker')}: {x['pr']}" for x in rv[:10])
+                lst = "\n".join(f"{card_tag(x)}{x.get('worker')}: {x['pr']}" for x in rv[:10])
                 print(json.dumps({"decision": "block", "reason": REVIEW_REASON.format(len(rv), lst)}))
                 return 0
             log(f"{sid} allow: triage pace (weekly cap near), queues empty")
@@ -813,9 +818,9 @@ def main():
             if rv:
                 log(f"{sid} block: WAITING with {len(rv)} worker PR(s) to review")
                 now = time.time()
-                lst = "\n".join(f"#{x.get('card')} {x.get('worker')}: {x['pr']}"
+                lst = "\n".join(f"{card_tag(x)}{x.get('worker')}: {x['pr']}"
                                 f" ({int((now - x.get('since', now)) // 60)} min)" for x in rv[:10])
-                ids = "\n".join(f"{x.get('card')} {x['pr']}" for x in rv[:10])  # no minutes: they change
+                ids = "\n".join(f"{x.get('card') or 'manager'} {x['pr']}" for x in rv[:10])  # no minutes: they change
                 block(sid, "WAITING with", ids, REVIEW_REASON.format(len(rv), lst))
                 return 0
             why = idle_restart_reason(data, sid)

@@ -150,6 +150,12 @@ hbw 30 h1; out=$(stop "$(js $'x\nWAITING: CI run')")
 check "5pr1 worker PR waits: WAITING blocked, PR named (#312)" '[[ "$out" == *"\"block\""* && "$out" == *"1 worker PR(s) wait for review"* && "$out" == *"u/pull/0"* && "$out" == *"10 min"* ]]'
 out=$(stop "$(js $'x\nWAITING: CI run')")
 check "5pr2 same PRs, same session: asked once, then allowed" '[[ "$out" != *"block"* ]]'
+# #1629: a manager PR has no card: listed as "manager: URL", no "#None"
+python3 -I -c 'import json,sys,time
+t=int(time.time())-30
+json.dump({"time":t,"workers":{},"review":[{"card":None,"worker":"manager","pr":"u/pull/9","head":"m1","since":t-600}]},open(sys.argv[1],"w"))' "$HB"
+out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5pr1m manager PR waits: named without a card number (#1629)" '[[ "$out" == *"\"block\""* && "$out" == *"manager: u/pull/9"* && "$out" != *"#None"* ]]'
 hbw 30 h2; out=$(stop "$(js $'x\nWAITING: CI run')")
 check "5pr3 new head: blocked again" '[[ "$out" == *"wait for review"* ]]'
 hbw 1200 h3; out=$(stop "$(js $'x\nWAITING: CI run')")
