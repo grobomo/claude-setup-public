@@ -141,6 +141,7 @@ import refresh_slot  # #1563: the refresh slot, shared with hand-merge-pr
 import merge_batch_tokens  # #1462: PRs a live batch token names
 import merge_batch_sweep  # #1496: batch step of the sweep
 import merge_priority  # #1549: priority hold of a starved batch
+import board_repo  # #1690: the repo resolver (B9b)
 try:
     import gh_limit  # #669: secondary-rate-limit backoff
 except ImportError:
@@ -477,7 +478,7 @@ class Sweep:
             text = ""
         if not text:
             return
-        card_repo = board_conf("REPO")
+        card_repo = board_repo.manager_repo()  # #1690: manager step
         if not card_repo:
             log(f"{who}: has a manager step but no card repo is set; no card")
             return
@@ -813,7 +814,7 @@ class Sweep:
         try:
             queued = {c["number"] for c in json.loads(out)
                       if rc == 0 and c.get("status") == "Queued"}
-            card_repo = board_conf("REPO")  # cards live in the board's repo
+            card_repo = board_repo.board_repo()  # #1690
             if not card_repo:
                 return
             rc, out = call(self.gh, "issue", "list", "-R", card_repo, "--state", "open",
@@ -1188,7 +1189,7 @@ class Sweep:
         except (OSError, ValueError, TypeError, KeyError, AttributeError):
             log("P0 file is not JSON with a card number; order unchanged")
             return set()
-        repo = board_conf("REPO")
+        repo = board_repo.board_repo()  # #1690
         rc, out = (1, "") if not repo else call(
             self.gh, "issue", "list", "-R", repo, "--state", "all",
             "-L", "100", "--label", f"p0-of-{n}", "--json", "number")
