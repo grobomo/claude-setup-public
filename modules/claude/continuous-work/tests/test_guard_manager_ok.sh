@@ -30,6 +30,11 @@ grep -q 'Fixes: stat fail' "$T/err" && grep -q "pr-1295-" "$T/err" \
 t 2 "gh pr review 1295 -c -F - <<'EOF'
 Manager: OK on ${S:0:12}
 EOF"
+# #1665: a PR number after a no-value flag is still the PR
+t 2 "gh pr review --approve 1295 -b \"Manager: OK on $S\""
+t 2 "gh pr review -c 1295 -b \"Manager: OK on $S\""
+t 2 "gh pr review --request-changes #1295 -b \"Manager: OK on $S\""
+t 0 "gh pr review --approve 7 -b \"Manager: OK on $S\""
 printf 'Manager: OK on %s\n' "$S" > "$T/body.md"
 t 2 "gh pr review 1295 --approve -F body.md"
 t 0 "gh pr review 7 --approve -b \"Manager: OK on $S\""
