@@ -19,25 +19,30 @@ Lost time is split by cause: each router tick appends one small state row per wo
 
 Report at 70% (status row), alert at 50% (LOW-BUSY). Window: 3 h with worker-ok cards queued the whole time (`queued_ok` from the rows).
 
-## Phases
+## Changes
 
-1. Router state rows per tick and `tools/measure-worker-busy` reading them plus run pairs, local and remote (built: #1399, extends the runs log).
+Phase 1 (one worker card, extends #1399):
+1. Router state rows per tick (above) and `tools/measure-worker-busy` reading them plus run pairs, local and remote.
 2. Hourly busy row in the todo app status and the session facts: `busy 3h: c2 76 c3 54 c4 70 c5 25 c6 28`.
-3. HOST-BUSY in worker-alarm: a worker held host-busy for over 10 min (first-seen time kept in `worker-alarm.json`). Detect only: the line names the top 3 CPU processes by user from `ps`. No kill (built: #1403).
-4. LOW-BUSY in worker-alarm: under 50% over 3 h with cards queued. The line gives minutes lost per state and per why cause. Shown in `show` and the status row only, not in the Stop-hook `check` (that hook must not loop).
+
+Phase 2 (parallel worker cards, alert only):
+3. HOST-BUSY in worker-alarm: a worker held host-busy for over 10 min (first-seen time kept in `worker-alarm.json`). Detect only: the line names the top 3 CPU processes by user from `ps`. No kill.
+4. LOW-BUSY in worker-alarm: under 50% over 3 h with cards queued. The line gives minutes lost per state and per why cause, so it says where the time went. Shown in `show` and the status row only, not in the Stop-hook `check` (that hook must not loop).
 5. No double alarms: HOST-BUSY and LOW-BUSY merge into ALL IDLE for the same worker when both hold; all go through the existing `ack` and `REPEAT_MIN`.
 6. VPS2 analysis card: 24 h of claude5/claude6 numbers; name the top lost-time cause.
-7. After 24-48 h of alert-only data (user's question on #946): LOW-BUSY files one manager card via `tools/board add` (label manager) with the numbers. Dedupe key worker+cause+day in a state file; at most 3 per day; skip a window the manager already acted on.
 
-Notes, not phases: burners inside a live run are not orphans, so `tools/reap-worker-orphans` does not touch them; the fix is route-stop per-run cgroups (#1400), and reaping stays orphans-only. The merge backlog response depends on #1396 (alarm starts the batch train) and is not re-scoped here.
+Phase 3 (responses, after 24-48 h of alert-only data; user's question on #946):
+7. LOW-BUSY files one manager card via `tools/board add` (label manager) with the numbers. Dedupe key worker+cause+day in a state file; at most 3 per day; skip a window the manager already acted on.
+8. Burners inside a live run are not orphans, so `tools/reap-worker-orphans` does not touch them. The fix for those is route-stop per-run cgroups (#1400). Reaping stays orphans-only.
+9. Merge backlog response: depends on #1396 (alarm starts the batch train); not re-scoped here.
 
 ## Phases
 
 Each item is one worker card (the Cards section below has the detail); a built one ends "(built: #N)".
 
 1. Phase 1: router state rows and `tools/measure-worker-busy` (built: #1399).
-2. Phase 1: hourly busy row in the todo app status and the session facts.
-3. Phase 2: HOST-BUSY, LOW-BUSY, no double alarms (items 3-5).
+2. Phase 1: hourly busy row in the todo app status and the session facts (built: #1206, #1404).
+3. Phase 2: HOST-BUSY, LOW-BUSY, no double alarms (items 3-5) (built: #1403, #1404).
 4. Phase 2: VPS2 analysis card (item 6).
 5. Phase 3: responses, after 24-48 h of alert-only data (items 7-9).
 
