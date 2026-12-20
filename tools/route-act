@@ -42,9 +42,26 @@ act=$1 n=$2
 # the children (board, secretary) must not count it again.
 "$H/duty-ledger" record route-act "$n" >/dev/null 2>&1 || true
 export MANAGER_DUTY_NESTED=1
-repo() {
-  R=$(sed -n 's/^REPO=//p' "$C" 2>/dev/null | tail -1)
-  [ -n "$R" ] || { echo "route-act: no REPO in $C" >&2; exit 2; }
+repo() {  # #1696: the resolver (board_repo.py); bare N in both repos: refuse
+  R=$(BOARD_CONFIG=$C python3 -I - "$H" "$n" "${GH:-gh}" <<'PY'
+import subprocess, sys
+sys.path.insert(0, sys.argv[1])
+import board_repo as b
+n, gh = sys.argv[2], sys.argv[3]
+seen = {}
+def ex(r, k):
+    seen[r] = subprocess.run([gh, "issue", "view", k, "--repo", r],
+                             capture_output=True).returncode == 0
+    return seen[r]
+w = b.board_repo()
+if not w:
+    sys.exit(2)
+ref = b.resolve_bare(n, ex)
+if not ref and len(seen) == 2 and all(seen.values()):
+    sys.exit(3)
+print(ref.split("#")[0] if ref else w)
+PY
+  ) || { echo "route-act: no REPO in $C, or #$n is in both repos" >&2; exit 2; }
 }
 worker() {
   [[ ${1:-} =~ ^[a-z0-9]+$ ]] || usage
