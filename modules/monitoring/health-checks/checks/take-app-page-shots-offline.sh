@@ -46,7 +46,10 @@ t0=$(date +%s)
 # children; --init failed here ("/run/podman-init: No such file").
 # --user (#864): the image's USER "browser" (uid 1000) beats keep-id,
 # so without it /out is not writable: "[Errno 13] Permission denied".
-$pm run --rm --network=none --memory=600m --shm-size=256m \
+# --log-driver=none (#1347): the journald driver copies the container's
+# stderr into the user journal at priority err (container name
+# interesting_*), 55 "errors" per day. The output is captured below.
+$pm run --rm --log-driver=none --network=none --memory=600m --shm-size=256m \
   --cap-drop=all --cap-add=SYS_CHROOT \
   --security-opt=no-new-privileges --userns=keep-id \
   --user "$(id -u):$(id -g)" \
