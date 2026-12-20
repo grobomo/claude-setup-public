@@ -495,6 +495,9 @@ def find_activity(spec):
             done += len(line) + 1
         new[path] = [done, ino]
     def commit():
+        # write_atomic keeps an existing file's mode, so create it 600 first
+        # (a new file would get 0666 minus the umask: 644 under umask 022).
+        os.close(os.open(op, os.O_WRONLY | os.O_CREAT, 0o600))
         write_atomic(op, canon(new) + "\n")
     return out, commit
 
