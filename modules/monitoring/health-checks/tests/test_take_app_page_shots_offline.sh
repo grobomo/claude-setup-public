@@ -49,7 +49,8 @@ t "1 ok -> rc 0, pages + RAM + seconds" 0 \
   "^7 pages, peak RAM 312 MB, [0-9]* s$" sample "$T/out"
 ok "1b PNG left in DIR" "$([ -e "$T/out/list.png" ] && echo y)"
 for f in --network=none --memory=600m --cap-drop=all \
-  --security-opt=no-new-privileges --userns=keep-id --rm; do
+  --security-opt=no-new-privileges --userns=keep-id --rm \
+  --log-driver=none; do
   ok "1c run has $f" "$(grep -x -- "$f" "$T/args")"
 done
 ok "1c2 --user is the caller uid:gid (#864)" \
