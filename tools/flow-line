@@ -24,6 +24,9 @@ fire after 2 bad rows in a row, clear after 3 good ones in a row. A null
 row is skipped. Each alarm names the automatic action it starts: when it
 fires, $FLOW_ACTIONS_DIR/ACTION is run if it is executable; the event
 line says "started" or "not installed". One bad row alone fires nothing.
+While an alarm stays on, its action runs again (event "repeat") every
+FLOW_ACTION_REPEAT_MIN minutes (default 15), and on the next row when the
+last run said "not installed" or "failed" (#1663).
 
 Env: FLOW_FILE, FLOW_ACTIONS_DIR, FLOW_NOW (epoch, tests), FLOW_GH (default
 gh), FLOW_MEASURE (default tools/measure-worker-busy), ROUTE_WORKER_TICKS
@@ -248,21 +251,57 @@ def events(old, new):
     return ev
 
 
-def do_events(path, ev, t):
+def run_action(a):
+    """Run the alarm's action script: started / failed / not installed."""
     d = os.environ.get("FLOW_ACTIONS_DIR")
+    act = os.path.join(d, a[5]) if d else None
+    if not (act and os.access(act, os.X_OK)):
+        return "not installed"
+    try:
+        subprocess.run([act, a[0]], timeout=300, capture_output=True)
+        return "started"
+    except (OSError, subprocess.SubprocessError):
+        return "failed"
+
+
+def last_events(logpath):
+    """Newest logged event per alarm name (bad lines skipped)."""
+    last = {}
+    try:
+        with open(logpath) as f:
+            for line in f:
+                try:
+                    e = json.loads(line)
+                    last[e["alarm"]] = e
+                except (ValueError, KeyError, TypeError):
+                    continue
+    except OSError:
+        pass
+    return last
+
+
+def repeat_events(rows, ev, t, last):
+    """(alarm, "repeat") for alarms that stay on and are due again (#1663):
+    the last event was a failed/not-installed run, or is FLOW_ACTION_REPEAT_MIN old."""
+    try:
+        every = float(os.environ.get("FLOW_ACTION_REPEAT_MIN") or 15) * 60
+    except ValueError:
+        every = 900
+    firing = {a[0] for a, _ in ev}
+    out = []
+    for a in ALARMS:
+        e = last.get(a[0])
+        if a[0] in firing or not e or e.get("event") not in ("fire", "repeat") or not replay(rows, a):
+            continue
+        if e.get("status") in ("not installed", "failed") or t - e.get("t", t) >= every - 60:
+            out.append((a, "repeat"))  # 60 s: timer jitter
+    return out
+
+
+def do_events(path, ev, t):
     lines = []
     for a, kind in ev:
-        status = "-"
-        if kind == "fire":
-            act = os.path.join(d, a[5]) if d else None
-            if act and os.access(act, os.X_OK):
-                try:
-                    subprocess.run([act, a[0]], timeout=300, capture_output=True)
-                    status = "started"
-                except (OSError, subprocess.SubprocessError):
-                    status = "failed"
-            else:
-                status = "not installed"
+        status = run_action(a) if kind in ("fire", "repeat") else "-"
         lines.append({"t": t, "alarm": a[0], "event": kind, "action": a[5], "status": status})
         print(f"ALARM {a[0]} {kind}: {a[1]} target {a[4]}; action {a[5]}: {status}")
     if lines:
@@ -291,7 +330,10 @@ def cmd_row(tick=False):
     row = collect_tick(now, old) if tick else collect(now)
     new = old + [row]
     write_rows(path, new)
-    do_events(path, events(old, new), int(now))
+    ev = events(old, new)
+    logp = os.path.join(os.path.dirname(path), "flow-alarms.jsonl")
+    ev += repeat_events(new, ev, int(now), last_events(logp))
+    do_events(path, ev, int(now))
     return 0
 
 
