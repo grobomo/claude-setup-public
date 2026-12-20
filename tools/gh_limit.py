@@ -186,8 +186,10 @@ def note_hit(err, caller, args, attempt=0):
     return True
 
 
-def run(argv, timeout=60, caller=None):
-    """argv = [gh, ...]. Returns subprocess.CompletedProcess (text)."""
+def run(argv, timeout=60, caller=None, out_path=None):
+    """argv = [gh, ...]. Returns subprocess.CompletedProcess (text).
+    out_path (#1624): stdout goes to that file (r.stdout is ""), so a big
+    answer is never held in memory here; the caller reads it by line."""
     global _parent
     caller = caller or os.path.basename(sys.argv[0] or "?")
     cap = float(os.environ.get("GH_LIMIT_MAX_SLEEP", "120"))
@@ -204,8 +206,14 @@ def run(argv, timeout=60, caller=None):
             _parent = parent_name()
         log_call(caller, argv[1:3], SUB, _parent)
         # GH_SHIM_SKIP: this row is logged; tools/gh-shim/gh must not add another (#820)
-        r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout,
-                           env=dict(os.environ, GH_SHIM_SKIP="1"))
+        kw = dict(stderr=subprocess.PIPE, text=True, timeout=timeout,
+                  env=dict(os.environ, GH_SHIM_SKIP="1"))
+        if out_path:
+            with open(out_path, "w") as fo:  # plain-write: one-shot output, #1624
+                r = subprocess.run(argv, stdout=fo, **kw)
+            r.stdout = ""
+        else:
+            r = subprocess.run(argv, stdout=subprocess.PIPE, **kw)
         out = r.stderr or ""  # stderr only: a card body in stdout may quote the limit
         if r.returncode == 0 or not is_secondary(out):
             return r
