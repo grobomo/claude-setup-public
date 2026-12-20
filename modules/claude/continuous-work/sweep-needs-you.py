@@ -43,7 +43,12 @@ open ok|problem prompt goes back to Verify (`board move N Verify`) on
 2 runs AUTO_MIN_S apart. A card in Now is only listed (the task-line
 sync owns Now). `--list-strays` prints both, read-only.
 
-Usage: sweep-needs-you.py [--dry-run | --list-strays]  (dry run: print, write nothing)
+Answer now (#1442): `--card N` runs the same check on one card at once
+(no 2-sighting wait). tools/secretary relay calls it after it posts a
+reply without an ask marker, so the card leaves "Needs decision" in
+seconds. The 2-sighting rule stays for asks the outbox posts late.
+
+Usage: sweep-needs-you.py [--dry-run | --list-strays | --card N]  (dry run: print, write nothing)
 Env: STATE_DIR, ROUTE_FLAGS (flag file, as tools/route-cards-to-
 workers), COMMS_REPO and GH (as the app). Exit 0, or 1 when GitHub
 or the board cannot be read (no flag then).
@@ -150,6 +155,28 @@ def waiting_no_ask(app, issues, st):
             continue
         out[n] = "Verify" if test_prompt_open(app, bs) else "Queued"
     return out
+
+
+def answer_now(app, n, move=None):
+    """#1442: move card n at once if it is in "Waiting on user" with no
+    open ask (no 2-sighting wait): the secretary calls this right after
+    its reply is posted. Same rule and same move as the sweep
+    (waiting_no_ask, board_move). Returns "Queued", "Verify" or ""
+    (nothing moved). A read that fails moves nothing."""
+    move = move or board_move
+    try:
+        if stale_columns(app, time.time()) is not None:  # #3264: no stale-copy moves
+            return ""
+        i = app.gh(f"repos/{app.REPO}/issues/{n}")
+        if not isinstance(i, dict) or "number" not in i:
+            return ""
+        dest = waiting_no_ask(app, [i], app.board(full=True)).get(int(n), "")
+    except (RuntimeError, OSError, ValueError, TypeError):
+        return ""
+    if dest and move(int(n), dest):
+        print(f"sweep-needs-you: #{n} Waiting -> {dest} (answered, no open ask)")
+        return dest
+    return ""
 
 
 def test_prompt_open(app, bs):
@@ -400,6 +427,9 @@ def save_flag(row):
 
 
 def main(argv, app=None, now=None, move=board_move, say=say_no_pending):
+    if argv[:1] == ["--card"] and len(argv) == 2 and argv[1].isdigit():
+        answer_now(app or load_app(), argv[1], move)  # #1442: one card, now
+        return 0
     dry = "--dry-run" in argv or "--list-strays" in argv
     now = time.time() if now is None else now
     app = app or load_app()

@@ -1,6 +1,6 @@
 #!/bin/bash
-# Clock user job (#2525, moved #2564): the hourly
-# needs-you sweep (every 4 ticks). Replaces
+# Clock user job (#2525, moved #2564): the needs-you sweep, every tick
+# = every 15 min (#1442, was hourly). Replaces
 # sweep-needs-you.timer. Loads the comms-app.env
 # values (e.g. COMMS_REPO) from the claude account.
 here=$(cd "$(dirname "$0")" && pwd)
