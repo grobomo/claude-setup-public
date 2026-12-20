@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Tests #1641: `board add` refuses a likely twin (shared file path in the
+# bodies + 2 shared key title terms), exit 3; siblings pass; --not-twin
+# overrides and keeps the reason. Fake gh, no network.
+# Usage: bash tests/test_board_twin.sh
+# shellcheck disable=SC2016,SC2034  # checks are eval'd strings
+set -u
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+B="python3 -I $ROOT/tools/board"
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT INT TERM
+export GH_LIMIT_DIR=$T/gl GH=$T/gh BOARD_CONFIG=$T/board.env
+export BOARD_SEEN=$T/seen.json BOARD_SNAPSHOT=$T/snap BOARD_CARDS_TTL=0
+export SECRETARY_DB=$T/none.db STATE_DIR=$T/sd REFLECT_ENV=$T/none.env LINK_REPO=
+export CALLS=$T/calls
+mkdir -p "$T/sd"; : > "$T/snap"
+printf 'REPO=O/R\nPROJECT_OWNER=@me\nPROJECT=1\nDOING=1\n' > "$T/board.env"
+pass=0; fail=0
+check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
+
+cat > "$T/gh" <<'STUB'
+#!/usr/bin/env python3
+import json, os, sys
+a = sys.argv[1:]
+open(os.environ["CALLS"], "a").write(" ".join(a) + "\n")
+if a[:2] == ["issue", "list"]:
+    print(json.dumps([
+      {"number": 1591, "title": "approve-pr: tier P exit 4 on a clean PR",
+       "body": "Bug in tools/approve-pr: tier P gives exit 4."},
+      {"number": 1700, "title": "Deploy tool phase 2: reload units",
+       "body": "Edit tools/deploy-main."}]))
+elif a[:2] == ["issue", "create"]:
+    print("https://example.invalid/O/R/issues/99")
+elif a[:2] == ["project", "item-add"]:
+    print(json.dumps({"id": "I99"}))
+elif a[:2] == ["api", "graphql"]:
+    q = a[a.index("-f") + 1]
+    if 'field(name:"Status")' in q:
+        print(json.dumps({"data": {"viewer": {"projectV2": {"id": "P1", "field": {"id": "F1", "options": [
+            {"name": n, "id": "o" + n[:2]} for n in ("Now", "Queued", "Done", "Verify")]}}}}}))
+    else:
+        print("{}")
+else:
+    print("")
+STUB
+chmod +x "$T/gh"
+
+add() { : > "$CALLS"; out=$($B add Queued "$@" 2>&1); rc=$?; }
+
+add "P0 #1420: approve-pr tier P exit 4 again" "tools/approve-pr returns exit 4 for tier P"
+check "1 twin refused, exit 3" '[ $rc = 3 ] && ! grep -q "issue create" "$CALLS"'
+check "2 names the twin" 'echo "$out" | grep -q "#1591 looks like a twin: approve-pr: tier P"'
+add "Fix tier P exit 4 in approve-pr (3rd report)" "see tools/approve-pr, modules/x"
+check "3 other wording, same file: refused" '[ $rc = 3 ]'
+add "approve-pr tier exit" "The approve gate in tests/test_approve.sh"
+check "4 terms shared but no shared path: passes" '[ $rc = 0 ]'
+add "Other tool: tier P exit 4 in deploy" "tools/deploy-main"
+check "5 shared path but 1 shared term: passes" '[ $rc = 0 ]'
+add "Deploy tool phase 3: reload units" "Edit tools/deploy-main."
+check "6 phase 2 vs phase 3 sibling passes" '[ $rc = 0 ]'
+add "Deploy tool reload units (part of #1700)" "Edit tools/deploy-main."
+check "7 same words, no phase marker: refused" '[ $rc = 3 ]'
+add "approve-pr tier P exit 4 again" "tools/approve-pr" --not-twin "#1591: other bug, merged"
+check "8 --not-twin passes" '[ $rc = 0 ]'
+check "9 reason is in the body" 'grep -q "Not a twin of #1591: other bug, merged" "$CALLS"'
+add "x" "y" --not-twin "#1591"
+check "10 --not-twin without reason: usage" '[ $rc = 2 ] || echo "$out" | grep -qi usage'
+echo "passed $pass failed $fail"; [ "$fail" = 0 ]
