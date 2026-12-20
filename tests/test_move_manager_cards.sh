@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2034,SC2016  # vars are read inside eval strings
 # move-manager-cards (#1693): dry-run changes nothing, --apply moves each
 # card once and links it by full ref, a second --apply moves 0.
 set -u
