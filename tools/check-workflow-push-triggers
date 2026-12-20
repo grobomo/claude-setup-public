@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Fail if a workflow runs twice for one PR push (#1438, #1329).
+
+A workflow with both `pull_request` and an unrestricted `push`
+trigger starts two runs for every push to a PR branch: one per
+event. PRs already run it via pull_request, so `push` must name
+`branches:` (usually [main]).
+
+Exception: scan-private-data.yml scans every push on purpose
+(a leak can be on any branch, #1329).
+
+Line-based on purpose (no PyYAML dependency): it reads the
+top-level `on:` block, in block form or inline (`on: [a, b]`).
+Usage: check-workflow-push-triggers [FILE.yml ...]
+       (default: .github/workflows/*.yml)
+Exit 0 = clean, 1 = findings (one line each), 2 = usage error.
+"""
+import glob
+import os
+import re
+import sys
+
+EXCEPTIONS = {"scan-private-data.yml"}
+
+
+def triggers(text):
+    """Return {event: restricted_to_branches} for the on: block."""
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        m = re.match(r"^(?:on|\"on\"|'on'):\s*(.*?)\s*(#.*)?$", line)
+        if not m:
+            continue
+        inline = m.group(1)
+        if inline:
+            names = re.findall(r"[a-z_]+", inline)
+            return {n: False for n in names}
+        found, cur = {}, None
+        for sub in lines[i + 1:]:
+            if not sub.strip() or sub.lstrip().startswith("#"):
+                continue
+            if not sub.startswith(" "):
+                break
+            ind = len(sub) - len(sub.lstrip())
+            key = re.match(r"\s*([a-z_]+):", sub)
+            if ind == 2 and key:
+                cur = key.group(1)
+                found[cur] = False
+            elif ind > 2 and cur and key and key.group(1) == "branches":
+                found[cur] = True
+        return found
+    return {}
+
+
+def main(argv):
+    files = argv or sorted(glob.glob(".github/workflows/*.yml"))
+    if not files:
+        print("usage: check-workflow-push-triggers [FILE.yml ...]")
+        return 2
+    bad = 0
+    for f in files:
+        if os.path.basename(f) in EXCEPTIONS:
+            continue
+        with open(f, encoding="utf-8") as fh:
+            t = triggers(fh.read())
+        if "pull_request" in t and "push" in t and not t["push"]:
+            print(f"{f}: push has no branches: next to pull_request"
+                  " (two runs per PR push; add branches: [main])")
+            bad += 1
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
