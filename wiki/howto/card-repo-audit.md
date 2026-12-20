@@ -11,13 +11,9 @@ Exit 1 means a new offender (convert it, do not allowlist it) or a stale allowli
 - tools/audit-manager-day
 - tools/board
 - tools/deploy-main
-- tools/dispatch-queued-cards
 - tools/file-ux-walk-card
-- tools/read-card
-- tools/report-l1-dispatch
 - tools/route-merge-green-prs
 - tools/route-start
-- tools/unblock-cards
 - tools/write-qa-notes
 
 Each conversion card removes its line from the allowlist in the same PR.
