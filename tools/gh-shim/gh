@@ -6,8 +6,9 @@ Put this directory FIRST on PATH. Each call appends
 format: no tool subcommand, so "-"; parent = the caller's nearest real
 parent program) to the call log that
 tools/gh-limit-check --top reads (tools/gh_limit.py CALLS_LOG), then
-replaces itself with the real gh (os.execv): same args, stdin, stdout,
-stderr and exit code, nothing buffered.
+runs the real gh: same args, stdin, stdout and exit code. Stderr is
+copied except the "hint:" block (#1473; GH_HINT_FILTER=0 = exec gh
+untouched, nothing buffered).
 
 - Real gh: first PATH entry whose gh is executable and is not this
   file (compared by realpath, so symlinks to it are skipped too), or GH_REAL. It never calls "gh", so
@@ -82,6 +83,84 @@ def _limit():
         return None
 
 
+def is_hint_start(line):
+    return line.lstrip().lower().startswith("hint:")
+
+
+def filter_stream(fd):
+    """Copy lines from fd to stderr, dropping the "hint:" block.
+
+    A block = a line starting "hint:" plus the indented or blank lines
+    right after it.
+    """
+    skip = False
+    with os.fdopen(fd, "rb") as src:
+        for raw in src:
+            line = raw.decode("utf-8", "replace")
+            if is_hint_start(line):
+                skip = True
+                continue
+            if skip and (not line.strip() or line[:1] in " \t"):
+                continue
+            skip = False
+            sys.stderr.write(line)
+            sys.stderr.flush()
+
+
+def exec_filtered(gh, args):
+    """#1473: exec gh with its stderr piped through a forked filter.
+
+    gh has no documented switch for the "gh event listen" hint (checked
+    gh help environment, gh 2.106.0). gh keeps this process's PID (execv),
+    so signals, exit code and stdout are unchanged, and a SIGKILL on the
+    shim kills gh. The filter child ends when gh's stderr closes.
+    """
+    r, w = os.pipe()
+    pid = os.fork()
+    if pid == 0:
+        code = 0
+        try:
+            os.close(w)
+            # Do not hold the caller's stdin/stdout pipes open.
+            dn = os.open(os.devnull, os.O_RDWR)
+            os.dup2(dn, 0)
+            os.dup2(dn, 1)
+            filter_stream(r)
+        except BaseException:
+            code = 0
+        os._exit(code)
+    os.close(r)
+    os.dup2(w, 2)
+    os.close(w)
+    os.execv(gh, [gh] + args)
+
+
+class HintFilter:
+    """Same rule as filter_stream, fed with chunks (the limit path)."""
+
+    def __init__(self):
+        self.skip = False
+        self.rest = b""
+
+    def feed(self, chunk, final=False):
+        data = self.rest + chunk
+        lines = data.split(b"\n")
+        self.rest = b"" if final else lines.pop()
+        out = b""
+        for raw in lines:
+            line = (raw + b"\n").decode("utf-8", "replace")
+            if is_hint_start(line):
+                self.skip = True
+                continue
+            if self.skip and (not line.strip() or line[:1] in " \t"):
+                continue
+            self.skip = False
+            out += line.encode("utf-8", "replace")
+        return out
+
+
+
+
 def main():
     gh = real_gh()
     if not gh:
@@ -91,7 +170,9 @@ def main():
     gl = _limit()
     if gl is None or not gl.ENABLED or os.environ.get("GH_SHIM_SKIP"):
         log(args)
-        os.execv(gh, [gh] + args)
+        if os.environ.get("GH_HINT_FILTER") == "0":
+            os.execv(gh, [gh] + args)
+        exec_filtered(gh, args)
     # #1588: honor the fleet-wide block; stay out of the way of a call that is
     # already inside gh_limit.run (GH_SHIM_SKIP) or has state off.
     cap = float(os.environ.get("GH_LIMIT_MAX_SLEEP", "120"))
@@ -108,12 +189,17 @@ def main():
     # decides, and the next caller waits).
     p = subprocess.Popen([gh] + args, stderr=subprocess.PIPE)
     buf = b""
+    hf = None if os.environ.get("GH_HINT_FILTER") == "0" else HintFilter()
     while True:
         chunk = os.read(p.stderr.fileno(), 4096)
         if not chunk:
             break
-        os.write(2, chunk)
+        out = chunk if hf is None else hf.feed(chunk)
+        if out:
+            os.write(2, out)
         buf = (buf + chunk)[-4096:]
+    if hf is not None and hf.rest:
+        os.write(2, hf.feed(b"", final=True))
     rc = p.wait()
     if rc != 0:
         gl.note_hit(buf.decode("utf-8", "replace"), "shim", args)
