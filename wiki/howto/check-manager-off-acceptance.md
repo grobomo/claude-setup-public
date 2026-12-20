@@ -9,4 +9,4 @@ Plan pipeline-rebuild-1420 ends with: flag manager-off 4 h, then every flow-line
 
 Rules: targets come from `ALARMS` in tools/flow-line (read only). One bad row in the window = missed. A null metric in every row = no data, never a miss.
 
-Flag history: manager-off keeps none, so the check reads the current flag file plus `START END` (epoch seconds) lines in `manager-off.log` next to flow.jsonl. For 24 h, append the old flag's span before re-arming. Gaps over 120 s count as lapsed. Nothing writes that log yet (open item).
+Flag history: the check reads the current flag file plus `START END` (epoch seconds) lines in `manager-off.log` next to flow.jsonl. Gaps over 120 s count as lapsed. tools/manager-off writes it (#1714): when a flag span ends (`--clear`, a re-arm, or any call that finds the flag expired) it appends one `START END` line (START = flag mtime, END = now, or the flag end if that came first). It renames the flag away first, so a span is logged once. Re-arming no longer needs a manual append.
