@@ -1,4 +1,5 @@
 # 0054: manager-session alarm runs on the server
+<!-- Index: 0054 Manager-session alarm runs on the server (#304) || accepted -->
 
 Status: accepted 2026-12-13 (claude2, card #304). Adds to the heartbeat plan [heartbeat.md](../plans/heartbeat.md); the GitHub check stays.
 

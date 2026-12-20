@@ -1,4 +1,5 @@
 # 0037: fleet admin key lives in CI, without from=
+<!-- Index: 0037: fleet admin key in CI, no from= -->
 
 Status: accepted 2026-12-10 CST (user said "yes, do step c" on
 #68). Undo: re-run the vps_deploy_user role with a from= key.

@@ -58,6 +58,16 @@ mk 5 Queued ""; r
 chk "S2 5 startable p0 cards -> no split" '[[ $LOG != *"--split"* ]]'
 mk 28 Queued ',"blocked"'; r
 chk "S3 28 blocked p0 cards -> split starts" '[[ $LOG == *"--split 9"* ]]'
+# #1568: Now cards (waiting on a PR) are not supply; k = standby - startable Queued
+mk 7 Now ""; r
+chk "N1 7 Now p0 cards, 2 standby -> split k=2" '[[ $LOG == *"--split 9 2"* ]]'
+mk 1 Queued ""; r
+chk "N2 1 startable Queued, 2 standby -> k=1" '[[ $LOG == *"--split 9 1"* ]]'
+mk 5 Queued ""; r
+chk "N3 workers took the cards -> reason line, no split" '[[ $OUT == *"split #9: no worker in p0-standby"* && $LOG != *"--split"* ]]'
+mk 0 Queued ""; : >"$T/log"; printf '{"card":9,"when":%s}' "$(date +%s)" >"$STATE_DIR/P0"
+rm -f "$T/routes.db"; OUT=$(ROUTE_P0_SPLIT=off python3 -I "$S" 2>&1)
+chk "N4 split off prints a reason" '[[ $OUT == *"split #9: off or a split just ended"* ]]'
 # #1517: the split run ends with an empty list while a worker waits
 end_split() {  # JSON cards text; the running split's process is gone
   rm -rf "$T/proc"/*; : >"$T/sec.log"

@@ -15,8 +15,10 @@ claude/continuous-work/deploy-main claude/continuous-work/github-review
 claude/continuous-work/secretary claude/continuous-work/ux-walk claude/continuous-work/ux-walk-trigger claude/continuous-work/weekly-process-note
 claude/continuous-work/task-line-writer claude/continuous-work/sweep-needs-you
 claude/continuous-work/queue-ask claude/continuous-work/claude-route-now
+claude/continuous-work/claude-merge-sweep
+claude/continuous-work/claude-flow
 claude/continuous-work/archive-done-cards
-claude/continuous-work/log-memory-hogs claude/continuous-work/ci-health claude/continuous-work/qa-notes
+claude/continuous-work/log-memory-hogs claude/continuous-work/ci-health claude/continuous-work/qa-notes claude/continuous-work/gh-limit-alert
 claude/daily-reflection/daily-reflection claude/daily-reflection/label-issue-types claude/audit-manager-day/audit-manager-day
 claude/major-digest/major-digest
 claude/alarm-agent/alarm-agent claude/office-watchdog/office-watchdog claude/role-agents/watch-ci-failures review-agent/brief-manager-pr claude/role-agents/role-agent-ci

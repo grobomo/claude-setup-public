@@ -1,4 +1,5 @@
 # 0047: Video frames: RPM Fusion ffmpeg in a container (#229)
+<!-- Index: 0047: Video frames: RPM Fusion ffmpeg in a container (#229) || accepted -->
 
 Status: accepted 2026-12-12 (the user chose "a" on #229: RPM Fusion ffmpeg). How it is installed (container, not host) is my choice, under the "decide, document, proceed" rule.
 

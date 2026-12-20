@@ -5,8 +5,10 @@
   tools/review-worker-pr N     # PR N on the public repo
 
 1. Machine part: tools/grade-worker-pr N (exit 2 = could not grade).
-2. Guard: a PR that changes the rubric, the review or routing tools,
-   CI or the repo checks gets verdict needs-main-review, no LLM call.
+2. Guard (#1592): a PR with a tier S path (tools/check-protected-paths
+   exit 1) or a review/merge-path tool gets verdict needs-main-review,
+   no LLM call. Tier P and no tier are reviewed; no-blocking-findings
+   there also writes REVIEW_DIR/pr-N-HEAD12.ok (AUTO_APPROVE=0: off).
 3. Judgment part: `claude -p` with no tools, no MCP, no settings, in
    an empty folder. The rubric (wiki/howto/review-worker-prs.md, read
    from THIS tree, never the PR) is the system prompt; card, PR text,
@@ -47,12 +49,14 @@ ROOT = os.path.dirname(HERE)
 RUBRIC = os.path.join(ROOT, "wiki", "howto", "review-worker-prs.md")
 VERDICTS = ("changes", "no-blocking-findings")
 MAX_FIXES, MAX_FIX, MAX_BODY, MAX_DIFF = 5, 400, 4000, 80000
-# Files that decide how a PR is judged: a PR touching them is judged
-# by the main Claude only (plan step 3b point 4).
-GUARD = re.compile(r"^(\.github/|wiki/howto/review-worker-prs\.md$"
-                   r"|tools/(review-worker-pr|grade-worker-pr|route-[^/]*)$"
-                   r"|modules/review-agent/)"
-                   r"|(^|/)(check|scan)-[^/]*$")
+# #1592: a PR waits for the main Claude when it touches tier S
+# (tools/check-protected-paths exit 1) or the review/merge path itself.
+# Tier P (exit 4) and no tier are reviewed by the model, and an
+# approve verdict writes the .ok (AUTO_APPROVE=0 turns that off).
+MERGE_PATH = re.compile(r"^tools/(review-worker-pr|approve-pr|self-merge-pr|hand-merge-pr"
+                        r"|route-merge-green-prs|build-merge-batch|grade-worker-pr|merge_[^/]*)$"
+                        r"|^wiki/howto/review-worker-prs\.md$|^modules/review-agent/")
+CHECKER = os.path.join(HERE, "check-protected-paths")
 SECRET = re.compile(r"gh[pousr]_[A-Za-z0-9]{10}|github_pat_|\bsk-[A-Za-z0-9]"
                     r"|xox[abprs]-|AKIA[0-9A-Z]{12}|-----BEGIN|(token|password|secret)\s*[=:]"
                     r"|/home/|/root/|/Users/", re.I)
@@ -118,6 +122,42 @@ def route_start():
 
 
 RS = route_start()
+
+
+def grade_tool():
+    """#1491: tools/grade-worker-pr as a module, for pr_diff()."""
+    p = os.path.join(HERE, "grade-worker-pr")
+    spec = importlib.util.spec_from_loader("grade_tool", importlib.machinery.SourceFileLoader("grade_tool", p))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def guard_files(files):
+    """Paths that make the PR wait for the main Claude (#1592). Tier P
+    (checker exit 4) is not a failure (#1591); any other checker
+    failure fails closed: every file is a guard hit."""
+    if not files:
+        return []
+    r = subprocess.run([CHECKER], input="\n".join(files) + "\n",
+                       capture_output=True, text=True)
+    if r.returncode not in (0, 1, 4):
+        return list(files)
+    hit = [x.split(": ", 1)[-1] for x in r.stdout.splitlines() if x.startswith("protected: ")]
+    return hit + [f for f in files if MERGE_PATH.search(f) and f not in hit]
+
+
+def write_ok(n, head, out_dir):
+    """The approve verdict: the same .ok file tools/approve-pr writes
+    (0600, first line "manager-ok #N HEAD40")."""
+    path = os.path.join(out_dir, f"pr-{n}-{head[:12]}.ok")
+    tmp = f"{path}.{os.getpid()}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        os.write(fd, f"manager-ok #{n} {head}\n".encode())
+    finally:
+        os.close(fd)
+    os.replace(tmp, path)
 
 
 def gh(*a):
@@ -226,7 +266,7 @@ def main(a):
     ev = e.stdout.strip().splitlines() if e.returncode in (0, 1) else []
     grade_lines += ev or [f"process evidence: not run (rc {e.returncode})"]
     files = [f.get("path", "") for f in pr.get("files") or []]
-    guard = [f for f in files if GUARD.search(f)]
+    guard = guard_files(files)
     out_dir = os.environ.get("REVIEW_DIR") or os.path.join(RS.STATE, "auto-reviews")
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, f"pr-{n}-{head[:12]}-{body_tag(pr.get('body'))}.md")  # #635
@@ -242,9 +282,14 @@ def main(a):
                               "--json", "title,body,comments"))
         owner = os.environ.get("ROUTE_OWNER") or gh("api", "user", "--jq", ".login").strip()
         plan = RS.plan_of(issue.get("comments", []), owner) or ("Plan", "(none)")
-        diff = gh("pr", "diff", n, "-R", repo)
+        diff = grade_tool().pr_diff(n, repo)
         if len(diff) > MAX_DIFF:
-            diff = diff[:MAX_DIFF] + "\n[diff truncated by the review tool]\n"
+            # #1491: a 300+ file PR: the file list first, so the model
+            # still sees every path the truncated diff leaves out.
+            names = [ln[6:] for ln in diff.splitlines() if ln.startswith("+++ b/")]
+            diff = (f"[diff of {len(names)} files truncated to {MAX_DIFF} chars by the review tool;"
+                    " files changed:]\n" + "\n".join(names)[:8000] + "\n\n" + diff[:MAX_DIFF]
+                    + "\n[diff truncated by the review tool]\n")
         tag = "DATA-" + secrets.token_hex(8)
         data = (f"Card #{card}: {issue.get('title', '')}\n\n{issue.get('body', '')}\n\n"
                 f"{plan[0]}:\n{plan[1]}\n\nPR title: {pr.get('title', '')}\n\n"
@@ -266,6 +311,9 @@ def main(a):
     with open(path + ".tmp", "w", encoding="utf-8") as f:
         f.write(body)
     os.replace(path + ".tmp", path)
+    # a guarded PR has verdict needs-main-review, so it never gets here
+    if verdict == "no-blocking-findings" and os.environ.get("AUTO_APPROVE", "1") != "0":
+        write_ok(n, head, out_dir)
     if os.path.exists(path[:-3] + ".refused"):
         os.remove(path[:-3] + ".refused")
     print(f"verdict: {verdict}\nfile: {path}")

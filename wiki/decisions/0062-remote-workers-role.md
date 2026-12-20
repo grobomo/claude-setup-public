@@ -1,4 +1,5 @@
 # 0062 Install remote workers with a vps-builder role (#319)
+<!-- Index: 0062 Install remote workers with a vps-builder role (#319) || accepted -->
 
 Status: accepted 2026-12-14 (manager decision; user away, #319 asked for two workers on VPS2)
 

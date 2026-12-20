@@ -150,8 +150,8 @@ rm -f "$STATE_DIR/P0-pending"
 reset; rm -f "$P0F"; P9; : >"$T/log"; three
 chk "SP11 no P0: no split" '[[ $LOG != *"--split"* ]]'
 # open p0-of-9 cards fill the workers: no split
-reset; P9 "$(card 20 Now 1 "$(lab 9)")" "$(card 21 Now 1 "$(lab 9)")" "$(card 22 Now 1 "$(lab 9)")"; p0 9; : >"$T/log"; three
-chk "SP12 open p0-of-9 cards >= workers (all idle): no split" '[[ $LOG != *"--split"* && $OUT == *"claude4: idle"* ]]'
+reset; P9 "$(card 20 Queued 1 "$(lab 9)")" "$(card 21 Queued 1 "$(lab 9)")" "$(card 22 Queued 1 "$(lab 9)")"; p0 9; : >"$T/log"; three
+chk "SP12 startable queued p0-of-9 cards >= idle workers (all idle): no split" '[[ $LOG != *"--split"* ]]'
 # k limited by room: 1 open sub-card, 3 workers -> room 2; idle workers 2 -> k=2; 2 open -> k=1
 reset; P9 "$(card 20 Queued 1 "$(lab 9)")" "$(card 21 Now 1 "$(lab 9)")"; p0 9; : >"$T/log"; three
 chk "SP13 room 1 left: k=1" '[[ $LOG == *"--split 9 1"* ]]'

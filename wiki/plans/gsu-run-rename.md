@@ -1,4 +1,5 @@
 # Plan: rename "sudo window" to "gsu run" (#227)
+<!-- Index: Rename sudo window to gsu run (#227) || phase 1 and index note done; phase 2 waits for the user -->
 
 Status: building: phase 2 steps 2-5 left (repo rename, root gsu run, check, symlink removal); phase 1 shipped 2026-12-12 (16c50b2). Phase 2 approved by the user on #227 ("correct mistakes everywhere"); build steps below (2026-12-13).
 

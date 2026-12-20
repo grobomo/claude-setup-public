@@ -1,4 +1,5 @@
 # Evidence watch: verify a card when its condition happens (#825)
+<!-- Index: Evidence watch: verify a card when its condition happens (#825) -->
 
 For a Verify test that needs a rare condition (server busy, RAM high, a worker paused). Decision: [decisions/0086-evidence-watch.md](../decisions/0086-evidence-watch.md).
 

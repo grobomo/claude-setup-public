@@ -1,4 +1,5 @@
 # Plan: VPN login alert, 1 min (#169)
+<!-- Index: VPN login alert, 1 min (#169) || built, needs a sudo install -->
 
 Status: done 2026-12-12 (#169): `modules/monitoring/vpn-login-alert/` has the snapshot script, poster, both timers and tests; the root snapshot timer is live. Posting now goes via the secretary outbox.
 

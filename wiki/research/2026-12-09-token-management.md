@@ -1,4 +1,5 @@
 # Managing tokens: where they are, who used them (#99)
+<!-- Index: Managing tokens: inventory and audit || #99 -->
 
 Question (2026-12-09): best practice to track every token
 (API keys, login tokens) -- where it is stored and who used it.

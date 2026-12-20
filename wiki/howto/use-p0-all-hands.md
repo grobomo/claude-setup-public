@@ -1,4 +1,5 @@
 # Use P0 all-hands mode (#381)
+<!-- Index: Use P0 all-hands mode || pick a card, all workers switch, end it (#381) -->
 
 P0 makes every worker drop its card and work on one card until it is done. Plan: [p0-all-hands.md](../plans/p0-all-hands.md). It replaces Focus (#282).
 

@@ -1,4 +1,5 @@
 # Plan: one leak scan for all projects (#205)
+<!-- Index: One leak scan for all projects (#205) || building -->
 
 Status: building: reusable workflow `scan-for-leaks.yml` and `tools/check-file-modes` built (#205, 2026-12-12); daily local run built as `modules/monitoring/leak-scan/scan-all-repos-for-leaks.py` + timer (#205 ship 1; the name `tools/scan-all-repos` was never used, checked #1026); it files one P1 board card on findings, and Haiku's first look at them goes on that card as one comment (#1109; on the card, not a Health comment, so review and findings stay together); rollout to other repos and trufflehog (parked) unverified.
 

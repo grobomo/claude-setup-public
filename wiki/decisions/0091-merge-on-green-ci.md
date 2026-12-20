@@ -1,4 +1,5 @@
 # 0091: Worker PRs merge on green CI
+<!-- Index: 0091: Worker PRs merge on green CI (#948) || accepted -->
 
 Status: accepted (2026-12-16, card #948)
 

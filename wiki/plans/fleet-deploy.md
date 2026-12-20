@@ -1,4 +1,5 @@
 # Plan: deploy to many VPSes safely (#68)
+<!-- Index: Deploy to many VPSes safely (#68) -->
 
 Status: building: steps a, b, d built (#68), step e built (#1093). Draft 2026-12-09 CST. Practice target: VPS2. User ask
 (#68): "most secure while relatively convenient; imagine 100

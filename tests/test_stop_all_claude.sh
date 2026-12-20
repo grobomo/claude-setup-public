@@ -12,7 +12,7 @@ chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1))
   else echo "FAIL  $1"; echo "      out: $OUT"; F=$((F+1)); fi; }
 export STATE_DIR=$T/state TMUX_SOCKET=$SOCK WORK_SESSION=work
 export ROUTE_CMD=$T/route SYSTEMCTL=$T/sysctl PROC=$T/proc
-export CLAUDE_LOCK=$T/lock STEP_SLEEP=0.1 SHIP_WAIT=1 RT=$T
+export CLAUDE_LOCK=$T/lock STEP_SLEEP=0.1 SHIP_WAIT=1 LEADER_WAIT=1 LOCK_WAIT=1 RT=$T
 # fake router: logs what it saw when called
 cat >"$T/route" <<'X'
 #!/bin/bash

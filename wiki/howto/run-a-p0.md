@@ -1,4 +1,5 @@
 # Run a P0 (manager guide, P0 v2)
+<!-- Index: Run a P0 (manager guide) || grace, stop, split, standby, end; what the manager does (#570) -->
 
 What P0 does, what the manager does, and how to end it (#570, part of #544 and #450). The user's side (tap P0 in the todo app) is in [use-p0-all-hands.md](use-p0-all-hands.md). Design and reasons: [plans/p0-all-hands.md](../plans/p0-all-hands.md), section "P0 v2".
 
