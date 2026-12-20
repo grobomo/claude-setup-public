@@ -2952,6 +2952,16 @@ class Router:
             print(f"orphan PR {p.get('number')} -> review (#{card}, no route)")
             self.review(card, p, now)
 
+    def manager_prs(self, now):
+        """#1629: the manager's own open PRs (not on a worker branch, so
+        no route and no orphan review) wait like worker PRs: once CI is
+        done they go in the heartbeat review list, so the Stop hook
+        prompts for them. Same skips as wait(): pending, approved."""
+        out = run(env("ROUTE_PRS_CMD", os.path.join(HERE, "route-prs")), "--manager")
+        for p in json.loads(out or "[]"):
+            if p.get("url"):
+                self.wait(None, "manager", p, None, now)
+
     def answers_ask(self, url, head, key=None):
         """#506: True if head is a push after a "changes" verdict on an
         older head of this PR, or after a fix run started on an older head.
@@ -3936,6 +3946,7 @@ def main(a):
         untri = u if ok_u else []
     step("retry_flags", r.retry_flags, int(time.time()))  # #1326
     step("orphans", r.orphans, int(time.time()))  # #699: after check()
+    step("manager_prs", r.manager_prs, int(time.time()))  # #1629
     step("prune_waits", r.prune_waits)
     if ok:  # #556: before assign: a worker on a split run is busy
         step("split_check", r.split_check, cards, p0, int(time.time()))
