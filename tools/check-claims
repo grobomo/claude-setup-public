@@ -179,7 +179,7 @@ def keep_raw():
         path = os.path.join(d, "%d-%d.json" % (time.time(), os.getpid()))
         cap = [dict(a, stdout=a["stdout"][:MAX_EVIDENCE],
                     stderr=a["stderr"][:MAX_EVIDENCE]) for a in ATTEMPTS]
-        with open(path, "w") as f:
+        with open(path, "w") as f:  # plain-write: kept diagnostic output, one file per run
             json.dump(cap, f, indent=1)
         return path
     except OSError:
