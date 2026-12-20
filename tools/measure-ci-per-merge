@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""measure-ci-per-merge [HOURS]: CI minutes per merge (flow metric, #1420, #1685).
+
+Total run minutes of CI runs (events pull_request, merge_group, push) created
+in the last HOURS (default 24), divided by PRs merged in that window.
+Prints one number (rounded to 0.1) or "null" when there were 0 merges or gh
+failed. Always exits 0. Env: FLOW_GH (gh path, as flow-line), FLOW_NOW (epoch).
+"""
+import calendar, json, os, subprocess, sys, time
+
+EVENTS = {"pull_request", "pull_request_target", "merge_group", "push"}
+
+
+def iso(s):
+    try:
+        return calendar.timegm(time.strptime(s[:19], "%Y-%m-%dT%H:%M:%S"))
+    except (ValueError, TypeError):
+        return None
+
+
+def gh_json(args):
+    gh = os.environ.get("FLOW_GH", "gh")
+    r = subprocess.run([gh] + args, capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        raise RuntimeError("gh failed")
+    return json.loads(r.stdout)
+
+
+def measure(hours, now):
+    since = now - hours * 3600
+    runs = gh_json(["run", "list", "--limit", "500", "--json",
+                    "event,createdAt,startedAt,updatedAt"])
+    prs = gh_json(["pr", "list", "--state", "merged", "--base", "main",
+                   "--limit", "300", "--json", "mergedAt"])
+    merges = sum(1 for p in prs if (iso(p.get("mergedAt")) or 0) > since)
+    if merges == 0:
+        return None
+    secs = 0
+    for r in runs:
+        c, s, u = iso(r.get("createdAt")), iso(r.get("startedAt")), iso(r.get("updatedAt"))
+        if r.get("event") in EVENTS and c and c > since and s and u and u > s:
+            secs += u - s
+    return round(secs / 60 / merges, 1)
+
+
+def main():
+    try:
+        hours = float(sys.argv[1]) if len(sys.argv) > 1 else 24
+        now = int(os.environ.get("FLOW_NOW") or time.time())
+        v = measure(hours, now)
+    except Exception:
+        v = None
+    print("null" if v is None else ("%d" % v if v == int(v) else v))
+
+
+main()
