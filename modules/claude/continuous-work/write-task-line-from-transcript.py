@@ -89,8 +89,10 @@ def resync(cur, runner=subprocess.run):
     if not n or not b or gate.card_column(n) != "Queued":
         return ""
     try:
+        # #1633: a gh block must not hold the hook: no sleep, 20 s cap
         r = runner([b, "sync-now"], capture_output=True, text=True,
-                   timeout=60, stdin=subprocess.DEVNULL)
+                   timeout=20, stdin=subprocess.DEVNULL,
+                   env=dict(os.environ, GH_LIMIT_MAX_SLEEP="0"))
         return "; resynced Now" if r.returncode == 0 else \
             "; sync-now failed"
     except (OSError, subprocess.SubprocessError):

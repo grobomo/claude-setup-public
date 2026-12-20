@@ -72,6 +72,20 @@ GHOUT='' run "#1277 x"
 check "24 #1379 no PR: no warning" '! [[ "$out" == *"open PR"* ]] && [ $rc -eq 0 ]'
 GHRC=1 GHOUT='1114 #1277 x' run "#1277 x"
 check "25 #1379 gh fails: silent, line set" '[ $rc -eq 0 ] && [[ "$out" != *"open PR"* ]] && grep -rq "#1277 x" "$STATE_DIR"'
+# #1633: a gh block must not hold doing: deferred message, line written, fast
+mkdir -p "$T/gl"
+printf '#!/bin/sh\ncase $1 in is-open) exit 0;; esac\nexec python3 -I -c "import sys,os; sys.path.insert(0,\\"%s/tools\\"); import gh_limit as g; r=g.run([\\"gh\\",\\"api\\",\\"x\\"]); sys.exit(r.returncode)"\n' "$ROOT" > "$T/board-gl"
+chmod +x "$T/board-gl"
+echo $(( $(date +%s) + 60 )) > "$T/gl/blocked-until"
+t0=$SECONDS
+BOARD_CMD=$T/board-gl GH_LIMIT_DIR=$T/gl GH_LIMIT_MAX_SLEEP=120 run "#1633 blocked"
+check "26 #1633 gh block on: returns < 5 s, deferred message, rc 0, line set" '[ $((SECONDS-t0)) -lt 5 ] && [ $rc -eq 0 ] && [[ "$out" == *"sync deferred (rate limit)"* ]] && grep -rq "#1633 blocked" "$STATE_DIR"'
+rm -f "$T/gl/blocked-until"
+printf '#!/bin/sh\ncase $1 in is-open) exit 0;; esac\nsleep 30\n' > "$T/board-slow"
+chmod +x "$T/board-slow"
+t0=$SECONDS
+BOARD_CMD=$T/board-slow DOING_SYNC_TIMEOUT=1 run "#1633 slow"
+check "27 #1633 sync-now over the cap: killed, deferred message, rc 0" '[ $((SECONDS-t0)) -lt 8 ] && [ $rc -eq 0 ] && [[ "$out" == *"sync deferred"* ]] && grep -rq "#1633 slow" "$STATE_DIR"'
 run ""
 check "7 empty clears" '[ $rc -eq 0 ]'
 echo "$pass passed, $fail failed"
