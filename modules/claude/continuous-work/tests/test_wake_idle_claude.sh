@@ -319,6 +319,29 @@ echo "WAITING: x" > "$IDLE"; touch -d '40 minutes ago' "$IDLE"
 out=$(ASLEEP_ENABLED='' sh "$S" 2>&1)
 check "Z6 switch off: never ends the session" '[ -f "$IDLE" ] && [ ! -e "$STATE_DIR/asleep" ]'
 unset ASLEEP_ENABLED START_CMD
+# #1596 manager-off switch: no wake while set; expiry wakes; 4 h cap
+MO=$STATE_DIR/MANAGER-OFF
+q 1 0 no 9; echo "WAITING: x" > "$IDLE"
+echo $(( $(date +%s) + 600 )) > "$MO"
+out=$(sh "$S" 2>&1); rc=$?
+check "M1 manager-off set: nothing typed, idle kept, file kept" '[ $rc -eq 0 ] && ! typed | grep -q "Secretary" && [ -f "$IDLE" ] && [ -e "$MO" ]'
+echo $(( $(date +%s) - 5 )) > "$MO"
+out=$(sh "$S" 2>&1)
+check "M2 expired: next tick wakes, file removed" 'typed | grep -q "Secretary" && [ ! -e "$MO" ]'
+q 1 0 no 9; echo "WAITING: x" > "$IDLE"; tm respawn-pane -k -t work cat; sleep 1
+echo $(( $(date +%s) + 99999 )) > "$MO"; touch -d '5 hours ago' "$MO"
+out=$(sh "$S" 2>&1)
+check "M3 end set far ahead, file 5 h old: 4 h cap, expired, wakes" 'typed | grep -q "Secretary" && [ ! -e "$MO" ]'
+q 1 0 no 9; echo "WAITING: x" > "$IDLE"; tm respawn-pane -k -t work cat; sleep 1
+echo junk > "$MO"; out=$(sh "$S" 2>&1)
+check "M4 unreadable file counts as ended" 'typed | grep -q "Secretary" && [ ! -e "$MO" ]'
+q 0 0 no 0; rm -f "$IDLE"
+# tools/manager-off writes at most 4 h
+MOT=$HERE/../../../tools/manager-off
+STATE_DIR=$T/mo sh "$MOT" 9999 >/dev/null; e=$(cat "$T/mo/MANAGER-OFF"); n=$(date +%s)
+check "M5 tools/manager-off 9999 min is cut to 240" '[ $((e - n)) -le 14400 ] && [ $((e - n)) -gt 14300 ]'
+STATE_DIR=$T/mo sh "$MOT" --clear >/dev/null
+check "M6 --clear removes it; bad arg exits 2" '[ ! -e "$T/mo/MANAGER-OFF" ] && { STATE_DIR=$T/mo sh "$MOT" abc 2>/dev/null; [ $? -eq 2 ]; }'
 # Office watchdog age: #481 replaced #476's check; tests are in
 # test_watchdog_age.sh.
 # #338/#373: a plain timeout can hang on a child; always -k
