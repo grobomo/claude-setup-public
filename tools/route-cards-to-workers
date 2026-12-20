@@ -368,7 +368,8 @@ def run(cmd, *args, extra_env=None, stdin=None):
     t0 = time.monotonic()
     try:
         r = subprocess.run(shlex.split(cmd) + [str(a) for a in args],
-                           capture_output=True, text=True, timeout=120, input=stdin,
+                           capture_output=True, text=True,
+                           timeout=int(env("ROUTE_CMD_TIMEOUT", "120")), input=stdin,
                            env={**os.environ, **(extra_env or {})})
     finally:
         parts = shlex.split(cmd)[:1] + [str(a) for a in args[:1]]
@@ -379,6 +380,45 @@ def run(cmd, *args, extra_env=None, stdin=None):
     if r.returncode:
         raise RuntimeError(f"{cmd} {' '.join(map(str, args))}: rc={r.returncode} {r.stderr.strip()[:200]}")
     return r.stdout
+
+
+CARDS_CACHE_NAME = "cards-json-cache.json"
+CARDS_CACHE_MAX_S = 600  # #1586: a stale cards list older than this is not used
+
+
+def load_cards(cmd):
+    """#1586: parsed cards-json. A slow or failing board (GitHub rate
+    limit) falls back to the last good copy in STATE_DIR if it is at most
+    10 min old ("stale cards" line). Else raise CardsUnavailable: one
+    line, no traceback, tick skipped."""
+    cp = os.path.join(env("STATE_DIR", STATE), CARDS_CACHE_NAME)
+    try:
+        out = run(cmd)
+    except (RuntimeError, subprocess.TimeoutExpired) as e:
+        why = f"{type(e).__name__}: {str(e)[:120]}".replace("\n", " ")
+        try:
+            age = time.time() - os.path.getmtime(cp)
+            with open(cp) as f:
+                cached = json.load(f)
+        except (OSError, ValueError):
+            raise CardsUnavailable(f"cards-json failed, no cache: {why}")
+        if age > CARDS_CACHE_MAX_S:
+            raise CardsUnavailable(f"cards-json failed, cache {int(age)}s old: {why}")
+        print(f"stale cards: using cache {int(age)}s old ({why})")
+        return cached
+    cards = json.loads(out)  # unreadable output stays a failed step
+    try:
+        tmp = cp + f".{os.getpid()}"
+        with open(tmp, "w") as f:
+            f.write(out)
+        os.replace(tmp, cp)
+    except OSError:
+        pass  # the cache is a bonus
+    return cards
+
+
+class CardsUnavailable(Exception):
+    pass
 
 
 TICKS_NAME = "router-worker-ticks.jsonl"
@@ -3839,8 +3879,15 @@ def main(a):
         finally:
             timings.append((time.monotonic() - t0, name))
 
-    ok, cards = step("cards", lambda: json.loads(
-        run(env("ROUTE_CARDS_CMD", os.path.join(HERE, "board") + " cards-json"))))
+    try:
+        ok, cards = True, load_cards(env("ROUTE_CARDS_CMD", os.path.join(HERE, "board") + " cards-json"))
+    except CardsUnavailable as e:
+        print(f"tick skipped: {e}")  # #1586: one line, rc 0
+        return 0
+    except Exception as e:  # noqa: BLE001 - keep the old failure path
+        traceback.print_exc()
+        errors.append(f"cards: {type(e).__name__}: {e}"[:200])
+        ok, cards = False, None
     untri = []
     p0 = None
     if ok:
