@@ -116,8 +116,9 @@ def changes_review(d, n, head):
 
 
 def protected_hits(repo, n):
-    """Protected paths PR n touches (list), or None when unreadable
-    (fail closed). Renames count both names, as the guard does."""
+    """Protected paths PR n touches (list), "P" when only tier P paths
+    (checker exit 4, #1552: no review needed, #1628), or None when
+    unreadable (fail closed). Renames count both names, as the guard does."""
     r = subprocess.run(["gh", "api", "--paginate", "--slurp",
                         f"repos/{repo}/pulls/{n}/files"],
                        capture_output=True, text=True)
@@ -134,6 +135,8 @@ def protected_hits(repo, n):
                        capture_output=True, text=True)
     if r.returncode == 0:
         return []
+    if r.returncode == 4:
+        return "P"
     if r.returncode != 1:
         return None
     return [x.split(": ", 1)[-1] for x in r.stdout.splitlines()]
@@ -194,7 +197,10 @@ def main(a):
     if hits is None:
         print("protected check failed: no review posted; run again")
         return 6
-    if not hits:
+    if hits == "P":
+        print("tier P: the sweep merges it on this .ok (review gate"
+              " blocks), no review posted")
+    elif not hits:
         print("not protected: no review posted")
     else:
         body = f"Manager: OK on {head[:12]}."

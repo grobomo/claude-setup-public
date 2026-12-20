@@ -94,5 +94,16 @@ pre; echo 'junk' >"$T/files.json"; go2 479
 t "files unreadable: fail closed exit 6, no review" '[ $rc = 6 ] && ! grep -q "^pr review" "$T/gh.log"'
 echo '[[{"filename":"README.md"}]]' >"$T/files.json"
 
+
+# #1628: checker exit 4 (tier P) is known; other codes still fail closed
+mkdir -p "$T/ap/tools"; cp "$AP" "$T/ap/tools/approve-pr"
+cp "$D/tools/"{duty,secretary} "$T/ap/tools/" 2>/dev/null
+stubck() { printf '#!/bin/bash\ncat >/dev/null\necho "tier-p: tools/x"\nexit %s\n' "$1" >"$T/ap/tools/check-protected-paths"; chmod +x "$T/ap/tools/check-protected-paths"; }
+AP=$T/ap/tools/approve-pr
+pre; stubck 4; go2 479
+t "tier P (exit 4): rc 0, message, no review, .ok kept" '[ $rc = 0 ] && grep -q "^tier P: the sweep merges it on this .ok (review gate blocks), no review posted" <<<"$out" && ! grep -q "^pr review" "$T/gh.log" && [ -f "$R.ok" ]'
+pre; stubck 2; go2 479
+t "checker exit 2: still fail closed rc 6" '[ $rc = 6 ] && grep -q "protected check failed" <<<"$out"'
+AP=$D/tools/approve-pr
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
