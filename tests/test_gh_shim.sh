@@ -97,5 +97,20 @@ check "S22 second caller within the cap waits (sleep logged) then makes exactly 
 rm -f "$T/state/blocked-until"
 out=$(PATH=$P GH_SHIM_SKIP=1 gh pr list 2>&1); rc=$?
 check "S23 inside gh_limit.run (GH_SHIM_SKIP): shim writes no block" '[ ! -e $T/state/blocked-until ]'
+# #1625: the shim forks gh itself (no subprocess import: 25 ms per call on a
+# busy host) and still reports a signal death like a shell does (128+N).
+cat > "$T/real/gh" <<'STUB'
+#!/bin/sh
+[ "$1" = die ] && kill -9 $$
+echo "E-OUT" >&2
+exit 3
+STUB
+PATH=$P gh die; rc=$?
+check "S24 real gh killed by signal 9: exit 137" '[ $rc = 137 ]'
+out=$(PATH=$P gh x 2>&1 >/dev/null); rc=$?
+check "S25 stderr copied, exit 3 kept" '[ "$out" = E-OUT ] && [ $rc = 3 ]'
+out=$(cd "$ROOT/tools" && python3 -X importtime -c "import runpy,sys;sys.argv=[\"gh\"];sys.path.insert(0,\".\");
+import gh_limit" 2>&1 | grep -cE "\| +subprocess$")
+check "S26 gh_limit import does not load subprocess" '[ "$out" = 0 ]'
 echo "passed $pass, failed $fail"
 [ $fail = 0 ]

@@ -25,7 +25,6 @@ stderr and exit code, nothing buffered.
 - Logging never breaks a call: any error in it is ignored.
 """
 import os
-import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -125,15 +124,30 @@ def main():
     # stdout/stdin are inherited; stderr is copied through so a limit answer
     # can be seen and written to the shared block (no retry here: the caller
     # decides, and the next caller waits).
-    p = subprocess.Popen([gh] + args, stderr=subprocess.PIPE)
+    # #1625: fork+exec, not subprocess (its import cost 25 ms per call).
+    r, w = os.pipe()
+    pid = os.fork()
+    if pid == 0:
+        try:
+            os.close(r)
+            os.dup2(w, 2)
+            os.close(w)
+            os.execv(gh, [gh] + args)
+        finally:
+            os._exit(127)
+    os.close(w)
     buf = b""
     while True:
-        chunk = os.read(p.stderr.fileno(), 4096)
+        chunk = os.read(r, 4096)
         if not chunk:
             break
         os.write(2, chunk)
         buf = (buf + chunk)[-4096:]
-    rc = p.wait()
+    os.close(r)
+    _, st = os.waitpid(pid, 0)
+    rc = os.waitstatus_to_exitcode(st)
+    if rc < 0:  # killed by a signal: 128+N like a shell
+        rc = 128 - rc
     if rc != 0:
         gl.note_hit(buf.decode("utf-8", "replace"), "shim", args)
     return rc

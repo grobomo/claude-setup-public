@@ -23,7 +23,6 @@ Scripts under modules/ import it the same way as board_repo:
     from atomic_write import write_atomic
 """
 import os
-import secrets
 import stat
 
 
@@ -32,7 +31,7 @@ def write_atomic(path, data, encoding="utf-8"):
         data = data.encode(encoding)
     d, base = os.path.split(os.path.abspath(path))
     tmp = os.path.join(d, ".%s.%d.%s.tmp"
-                       % (base, os.getpid(), secrets.token_hex(4)))
+                       % (base, os.getpid(), os.urandom(4).hex()))
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
     try:
         try:
