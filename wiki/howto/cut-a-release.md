@@ -47,13 +47,13 @@ ITEM is the audit item name, for example `external-links`. File a card for the f
 ## 5. Tag it
 ```
 git fetch origin
-W=$(mktemp -d)
-git worktree add --detach $W/r origin/main
-cd $W/r
+W=$(mktemp -d)/r
+git worktree add -d $W origin/main
+cd $W
 tools/cut-release minor --apply
 ```
 
-Run in a temp worktree at `origin/main` (detached HEAD, clean tree), never a pull in the live tree: a pull there skips deploy-main's restarts for the pulled merges. `--apply` also works on branch `main`, and refuses a detached HEAD that is not `origin/main`. After the audit, push with the hint it prints (`git push origin HEAD:main TAG`), then `git worktree remove --force $W/r`. It writes `VERSION` and `wiki/releases/TAG.md`, commits, and makes an annotated tag. It never pushes: the manager pushes the commit and the tag.
+Run in a temp worktree at `origin/main` (detached HEAD, clean tree), never a pull in the live tree: a pull there skips deploy-main's restarts for the pulled merges. `--apply` also works on branch `main`, and refuses a detached HEAD that is not `origin/main`. After the audit, push with the hint it prints (`git push origin HEAD:main TAG`), then `git worktree remove --force $W`. It writes `VERSION` and `wiki/releases/TAG.md`, commits, and makes an annotated tag. It never pushes: the manager pushes the commit and the tag.
 
 Order: dry run, `--apply`, audit on the tagged tree, push. Promote refuses a tag with no audit file or with a "fail" row.
 
