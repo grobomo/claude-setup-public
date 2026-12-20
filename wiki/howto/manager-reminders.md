@@ -22,8 +22,8 @@ Purpose: the manager checks the flow log on a schedule even when no alarm fires 
 ## Install (user units, no sudo)
 
     U=~/.config/systemd/user
-    cp modules/system/manager-reminders.* \
-      $U/
+    cd modules/system
+    cp manager-reminders.* $U/
     systemctl --user daemon-reload
     systemctl --user enable --now \
       manager-reminders.timer
