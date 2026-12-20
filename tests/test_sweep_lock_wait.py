@@ -82,5 +82,33 @@ with sw.lock("7") as held:
     t("free lock: acquired", held is True)
 t("busy mark cleared", "busy" not in sw.seen)
 t("order back to normal", sw.order(prs)[0][0]["number"] == 3)
+# 30 s holder, 3 PRs, wait 2: one full wait, not three
+sw.lock_busy_seen = False
+sw.wait_until = None
+sw.seen.pop("busy", None)
+os.environ["SWEEP_LOCK_WAIT"] = "2"
+p = holder(30)
+t0 = time.monotonic()
+for n in ("11", "12", "13"):
+    with sw.lock(n) as held:
+        t("PR %s busy" % n, held is False)
+el = time.monotonic() - t0
+t("3 PRs cost one wait (~2 s)", 1.5 < el < 4)
+t("all 3 in busy list", sw.seen.get("busy") == [11, 12, 13])
+# wait capped by budget - tail - elapsed, floor 0
+sw.lock_busy_seen = False
+sw.wait_until = time.monotonic() + 0.5
+t0 = time.monotonic()
+with sw.lock("14") as held:
+    pass
+t("wait capped to ~0.5 s", time.monotonic() - t0 < 1.5)
+sw.lock_busy_seen = False
+sw.wait_until = time.monotonic() - 5
+t0 = time.monotonic()
+with sw.lock("15") as held:
+    pass
+t("past deadline: wait 0", time.monotonic() - t0 < 0.5)
+p.kill()
+p.wait()
 print("fail", fails)
 sys.exit(1 if fails else 0)

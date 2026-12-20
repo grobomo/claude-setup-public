@@ -998,6 +998,9 @@ class Sweep:
                 self.alert_refused(who, n, head, reason(out))
             log(f"{who}: cannot decide yet ({reason(out)}), rc {rc}; next tick")
 
+    lock_busy_seen = False  # set after the first full wait in a pass
+    wait_until = None  # monotonic time after which lock() waits 0
+
     @contextlib.contextmanager
     def lock(self, n):
         """#1660: wait up to SWEEP_LOCK_WAIT s (default 20) for the
@@ -1005,7 +1008,12 @@ class Sweep:
         save the PR in seen["busy"] so order() visits it first next
         tick. Held: drop it from the list."""
         t = time.monotonic()
-        with merge_lock.hold(float(env("SWEEP_LOCK_WAIT", "20"))) as held:
+        wait = float(env("SWEEP_LOCK_WAIT", "20"))
+        if self.lock_busy_seen:  # one wait per pass: later PRs try once
+            wait = 0.0
+        elif self.wait_until is not None:  # never wait past budget - tail
+            wait = max(0.0, min(wait, self.wait_until - t))
+        with merge_lock.hold(wait) as held:
             w = time.monotonic() - t
             busy = [x for x in self.seen.get("busy", []) if x != int(n)]
             if held:
@@ -1014,6 +1022,7 @@ class Sweep:
             else:
                 log(f"merge-sweep: PR {n}: merge lock busy after {w:.1f}s, next tick (first then)")
                 busy.append(int(n))
+                self.lock_busy_seen = True
             if busy:
                 self.seen["busy"] = busy
             else:
@@ -1251,6 +1260,8 @@ class Sweep:
         tail = float(env("SWEEP_TAIL", "20"))  # #1497: kept for the end
         cap = int(env("SWEEP_MAX_PRS", "0") or 0)  # 0 = no cap (tests)
         start, done = T0, 0  # #1497: the list call above counts too
+        self.wait_until = start + budget - tail
+        self.lock_busy_seen = False
         self.slot_waits = 0  # #1500
         for pr, ckey in order:
             if time.monotonic() - start >= budget - tail or (cap and done >= cap):
