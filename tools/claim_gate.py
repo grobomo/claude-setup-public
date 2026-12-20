@@ -118,7 +118,10 @@ def entry_problem(e):
     m = re.fullmatch(r"([\w.-]+/[\w.-]+)#(\d+)", e)
     if m:
         gh = os.environ.get("GH", "gh")
-        ok = _run([gh, "api", f"repos/{m.group(1)}/issues/{m.group(2)}", "--silent"]) == 0
+        repo, n = m.group(1), m.group(2)
+        ok = (_run([gh, "api", f"repos/{repo}/issues/{n}", "--silent"]) == 0
+              # #1661: a PR of the public repo is not always an issue to gh api
+              or _run([gh, "pr", "view", n, "-R", repo]) == 0)
         return None if ok else f"{e}: not found on GitHub"
     if re.fullmatch(r"[0-9a-f]{7,40}", e):
         ok = _run(["git", "cat-file", "-e", e + "^{commit}"], cwd=root) == 0

@@ -10,11 +10,19 @@ export STATE_DIR=$T/state; mkdir -p "$STATE_DIR"
 export CLAIM_GATE_HOOK=$T/no-such-hook
 printf '#!/bin/bash\n[ "$2" = repos/o/r/issues/5 ] && exit 0\nexit 1\n' >"$T/gh"; chmod +x "$T/gh"
 export GH=$T/gh
+# #1661: a PR the issues API does not know, but `gh pr view` does
+printf '#!/bin/bash\n[ "$1" = pr ] && [ "$2" = view ] && [ "$3" = 9 ] && exit 0\nexit 1\n' >"$T/gh2"; chmod +x "$T/gh2"
 G=$ROOT/tools/claim-gate
 gate() { printf '%s\n' "$2" | "$G" "$1" 2>&1; }
 SHA=$(git -C "$ROOT" rev-parse HEAD)
 K=$("$ROOT/tools/keep-output" echo hi 2>/dev/null)
 
+out=$(GH=$T/gh2 gate t "Fixed.
+Evidence: o/r#9")
+check "OWNER/REPO#N PR found by gh pr view: allowed" "[ \$? -eq 0 ]"
+out=$(GH=$T/gh2 gate t "Fixed.
+Evidence: o/r#10")
+check "OWNER/REPO#N unknown to both: refused" "[ \$? -eq 2 ] && echo \"\$out\" | grep -q 'not found on GitHub'"
 out=$(gate t "Plain note, no result.")
 check "no claim: allowed" "[ \$? -eq 0 ]"
 out=$(gate t "The bug is fixed.")
