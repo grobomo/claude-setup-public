@@ -1,4 +1,5 @@
 # Azure read-only access for Claude (#1361)
+<!-- Index: Azure read-only access: SP + Reader (#1361) -->
 
 Owner steps. Plan: [cloud-credentials](../plans/cloud-credentials.md), phase 2. Nothing here was run by a worker. The host side (helper user, cert install, expiry alarm) is #1359.
 
