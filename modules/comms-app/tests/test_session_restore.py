@@ -1,5 +1,5 @@
 """#1638: ensure_resumable un-gzips a chat the cleaner gzipped."""
-import gzip, os, stat, sys, tempfile, time, unittest
+import gzip, os, shutil, stat, sys, tempfile, time, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import session_restore as sr
 
@@ -9,6 +9,7 @@ SID = "12046a29-0000-4000-8000-000000000001"
 class T(unittest.TestCase):
     def setUp(self):
         self.t = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.t, True)
         self.cwd = os.path.join(self.t, "not a repo")  # non-repo cwd, odd chars
         os.makedirs(self.cwd)
         self.pr = os.path.join(self.t, "projects")
