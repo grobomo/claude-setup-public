@@ -569,9 +569,9 @@ chk "D5 #1627 300 s of settle hold per wait: quiet" '! has SLOW-DISPATCH'
 fl; rm -f "$ROUTE_HISTORY"; NOW=$((T0+5000)); fhb; slow 300
 for b in 3000 2000 1000; do gate $((NOW-b)) $((NOW-b+300)) 30 yes ok; done; run
 chk "D6 #1627 300 s free, startable card, gate allows: fires" 'has "SLOW-DISPATCH: free worker -> next card p95 300 s"  && ! has "mostly gate"'
-fl; rm -f "$ROUTE_HISTORY"; NOW=$((T0+5000)); fhb; slow 600
+fl; rm -f "$ROUTE_HISTORY"; NOW=$((T0+5000)); fhb; slow 700
 for b in 3000 2000 1000; do gate $((NOW-b)) $((NOW-b+420)) 30 no "cpu: psi some avg300 30 >= 20"; gate $((NOW-b+450)) $((NOW-b+450)) 30 yes ok; done; run
-chk "D7 #1627 600 s wait, 450 s gate cpu: fires on the 150 s rest, names gate" 'has "p95 150 s" && has "mostly gate: cpu"'
+chk "D7 #1627 700 s wait, 450 s gate cpu: fires on the 250 s rest, names gate" 'has "p95 250 s" && has "mostly gate: cpu"'
 rm -f "$ROUTE_HISTORY"; unset ROUTE_HISTORY
 echo "== MERGE BACKLOG p95 (#1489)"
 okfile() { : >"$REVIEW_DIR/pr-$1-$2.ok"; touch -d "@$3" "$REVIEW_DIR/pr-$1-$2.ok"; }
@@ -591,6 +591,24 @@ fl; NOW=$((T0+9000)); fhb
 okfile 16 ffffffffffff $((NOW-5400)); okfile 16 gggggggggggg $((NOW-60))
 echo '[{"number":16,"createdAt":"1970-01-12T13:46:40Z","headRefName":"claude2/16-x","headRefOid":"gggggggggggg1"}]' >"$T/prs.json"; run
 chk "M4 re-approved a minute ago, first approve 90 min ago: counts 90 (#1494)" 'has "MERGE BACKLOG: approved -> merged p95 90 min over 1 PRs"'
+
+echo "== false idle cases (#1668, #1420)"
+# 1. router lock held by another run: a skip row, not an idle worker
+fl; NOW=$((T0+5000)); fhb; ticks $((NOW-660)) $((NOW-60)) 120 error 0 lock-held; run
+chk "F1 lock-held ticks for 10 min: no LOW-SUPPLY" '! has LOW-SUPPLY'
+fl; NOW=$((T0+5000)); fhb
+ticks $((NOW-3000)) $((NOW-3000)) 1 idle 2; ticks $((NOW-2900)) $((NOW-2400)) 100 error 0 lock-held
+ticks $((NOW-2300)) $((NOW-2300)) 1 busy 2
+ticks $((NOW-2000)) $((NOW-2000)) 1 idle 2; ticks $((NOW-1900)) $((NOW-1900)) 1 busy 2
+ticks $((NOW-1000)) $((NOW-1000)) 1 idle 2; ticks $((NOW-900)) $((NOW-900)) 1 busy 2; run
+chk "F2 start delayed by a held lock: not SLOW-DISPATCH" '! has SLOW-DISPATCH'
+# 2. between two cards, inside the 180 s settle gate, no gate rows
+fl; NOW=$((T0+5000)); fhb; slow 170; run
+chk "F3 free 170 s (settle is 180 s): quiet" '! has SLOW-DISPATCH'
+# 3. a card in Verify: its PR is merged, the row is review, no card queued
+fl; NOW=$((T0+5000)); hb no-cards ""; sql "INSERT INTO routes VALUES(7,'claude2',$((NOW-7200)),0,'review','7',0,0)"
+run; NOW=$((NOW+1800)); hb no-cards ""; run
+chk "F4 only a Verify card, nothing queued: no STUCK/CRASHED/HUNG" '! has STUCK && ! has CRASHED && ! has HUNG'
 
 run bogus
 chk "X1 unknown mode: usage, rc 2" '[ $RC = 2 ] && has "Usage"'
