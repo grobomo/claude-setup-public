@@ -80,7 +80,7 @@ t("others still follow", sorted(p["number"] for p, _ in order) == [3, 5, 7, 9])
 # lock free: success clears the busy mark
 with sw.lock("7") as held:
     t("free lock: acquired", held is True)
-t("busy mark cleared", sw.seen.get("busy") == [])
+t("busy mark cleared", "busy" not in sw.seen)
 t("order back to normal", sw.order(prs)[0][0]["number"] == 3)
 print("fail", fails)
 sys.exit(1 if fails else 0)

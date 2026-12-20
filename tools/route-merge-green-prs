@@ -1014,7 +1014,10 @@ class Sweep:
             else:
                 log(f"merge-sweep: PR {n}: merge lock busy after {w:.1f}s, next tick (first then)")
                 busy.append(int(n))
-            self.seen["busy"] = busy
+            if busy:
+                self.seen["busy"] = busy
+            else:
+                self.seen.pop("busy", None)
             yield held
 
     def refresh_if_behind(self, who, n, head, args):
