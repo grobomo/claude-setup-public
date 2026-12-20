@@ -83,28 +83,35 @@ def _limit():
         return None
 
 
-def is_hint_start(line):
-    return line.lstrip().lower().startswith("hint:")
+class HintRule:
+    """The one hint-block rule (#1473), used by both paths.
+
+    A block = a line starting "hint:" plus the indented or blank lines
+    right after it. keep(line) says whether to print the line.
+    """
+
+    def __init__(self):
+        self.skip = False
+
+    def keep(self, line):
+        if line.lstrip().lower().startswith("hint:"):
+            self.skip = True
+            return False
+        if self.skip and (not line.strip() or line[:1] in " \t"):
+            return False
+        self.skip = False
+        return True
 
 
 def filter_stream(fd):
-    """Copy lines from fd to stderr, dropping the "hint:" block.
-
-    A block = a line starting "hint:" plus the indented or blank lines
-    right after it.
-    """
-    skip = False
+    """Copy lines from fd to stderr, dropping the "hint:" block."""
+    rule = HintRule()
     with os.fdopen(fd, "rb") as src:
         for raw in src:
             line = raw.decode("utf-8", "replace")
-            if is_hint_start(line):
-                skip = True
-                continue
-            if skip and (not line.strip() or line[:1] in " \t"):
-                continue
-            skip = False
-            sys.stderr.write(line)
-            sys.stderr.flush()
+            if rule.keep(line):
+                sys.stderr.write(line)
+                sys.stderr.flush()
 
 
 def exec_filtered(gh, args):
@@ -127,6 +134,8 @@ def exec_filtered(gh, args):
             os.dup2(dn, 1)
             filter_stream(r)
         except BaseException:
+            # Fine: this child only trims stderr. gh runs on in the
+            # parent; a failure here must not change any exit code.
             code = 0
         os._exit(code)
     os.close(r)
@@ -136,29 +145,21 @@ def exec_filtered(gh, args):
 
 
 class HintFilter:
-    """Same rule as filter_stream, fed with chunks (the limit path)."""
+    """HintRule fed with chunks (the limit path)."""
 
     def __init__(self):
-        self.skip = False
+        self.rule = HintRule()
         self.rest = b""
 
     def feed(self, chunk, final=False):
-        data = self.rest + chunk
-        lines = data.split(b"\n")
+        lines = (self.rest + chunk).split(b"\n")
         self.rest = b"" if final else lines.pop()
         out = b""
         for raw in lines:
             line = (raw + b"\n").decode("utf-8", "replace")
-            if is_hint_start(line):
-                self.skip = True
-                continue
-            if self.skip and (not line.strip() or line[:1] in " \t"):
-                continue
-            self.skip = False
-            out += line.encode("utf-8", "replace")
+            if self.rule.keep(line):
+                out += line.encode("utf-8", "replace")
         return out
-
-
 
 
 def main():

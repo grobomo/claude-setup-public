@@ -23,6 +23,27 @@ out=$("$ROOT/tools/gh-shim/gh" pr view 1 --json state 2>&1); rc=$?
 [ "$rc" = 3 ] || { echo "FAIL exit code $rc"; fail=1; }
 raw=$(GH_HINT_FILTER=0 "$ROOT/tools/gh-shim/gh" x 2>&1)
 case $raw in *hint:*) ;; *) echo "FAIL off switch"; fail=1;; esac
+# Limit path (GH_SHIM_SKIP unset, gh_limit enabled): hint split
+# across read chunks, and a last line with no newline (flush).
+mkdir -p "$T/chunk" "$T/lim"
+cat > "$T/chunk/gh" <<'STUB'
+#!/bin/sh
+printf 'hi' >&2
+sleep 0.2
+printf 'nt: use gh ev' >&2
+sleep 0.2
+printf 'ent listen\n  gh event listen\n\nreal error\n' >&2
+sleep 0.2
+printf 'tail no newline' >&2
+echo OPEN
+exit 4
+STUB
+chmod +x "$T/chunk/gh"
+out=$(env -u GH_SHIM_SKIP GH_LIMIT_DIR="$T/lim" PATH="$T/chunk:$PATH" \
+    "$ROOT/tools/gh-shim/gh" pr view 1 2>&1); rc=$?
+want=$(printf 'OPEN\nreal error\ntail no newline')
+[ "$(echo "$out" | sort)" = "$(echo "$want" | sort)" ] || { echo "FAIL limit path output: $out"; fail=1; }
+[ "$rc" = 4 ] || { echo "FAIL limit path exit $rc"; fail=1; }
 # Timeout kill must not orphan gh (manager review of #1191).
 mkdir -p "$T/slow"
 cat > "$T/slow/gh" <<'STUB'
