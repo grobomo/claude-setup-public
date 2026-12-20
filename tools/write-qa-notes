@@ -114,14 +114,37 @@ def epoch_of(ts):
         tzinfo=datetime.timezone.utc).timestamp()
 
 
-def gh_json(*args):
-    """gh via board's gh_limit wrapper; parsed JSON lines, or None on failure."""
-    r = B.gh_limit.run([B.GH, *args], timeout=60)
-    if r.returncode != 0:
-        print(f"write-qa-notes: gh {' '.join(args[:3])} failed: "
-              f"{(r.stderr or r.stdout).strip()[:200]}", file=sys.stderr)
-        return None
-    return [json.loads(l) for l in r.stdout.splitlines() if l.strip()]
+REF_RX = re.compile(r"\(from #\d+\)|\bpart of #\d+|#\d+", re.I)
+
+
+def slim_issue(i):
+    """#1624: keep of an issue body only the "#N" mentions (all that
+    followups and open_bugs look for), so 500 bodies are not held."""
+    if isinstance(i, dict) and "body" in i:
+        i["body"] = " ".join(REF_RX.findall(i["body"] or ""))
+    return i
+
+
+def gh_json(*args, slim=False):
+    """gh via board's gh_limit wrapper; parsed JSON lines, or None on failure.
+    slim: shrink each row at once (slim_issue), the raw output is freed."""
+    fd, path = tempfile.mkstemp(prefix="wqn-gh-", suffix=".json")
+    os.close(fd)
+    try:
+        r = B.gh_limit.run([B.GH, *args], timeout=60, out_path=path)
+        if r.returncode != 0:
+            with open(path) as f:
+                msg = (r.stderr or f.read(300)).strip()[:200]
+            print(f"write-qa-notes: gh {' '.join(args[:3])} failed: {msg}", file=sys.stderr)
+            return None
+        out = []
+        with open(path) as f:  # one line at a time: the big answer is never held
+            for l in f:
+                if l.strip():
+                    out.append(slim_issue(json.loads(l)) if slim else json.loads(l))
+        return out
+    finally:
+        os.remove(path)
 
 
 def due_cards():
@@ -365,7 +388,7 @@ def run(dry=False):
     day = datetime.datetime.fromtimestamp(oldest, datetime.timezone.utc).strftime("%Y-%m-%d")
     issues = gh_json("issue", "list", "-R", repo, "--state", "all", "--limit", "500",
                      "--search", f"created:>={day}", "--json", "number,title,body,createdAt,state,labels",
-                     "--jq", ".[] | @json")
+                     "--jq", ".[] | @json", slim=True)
     if issues is None:
         return 1, 0  # without the follow-up search no card can be called clean
     follow = followups(cards, issues)
