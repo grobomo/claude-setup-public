@@ -225,4 +225,10 @@ t0=$SECONDS
 LOCAL_TESTS_CONF=$T/confp RUN_LOCAL_TESTS_SHELLCHECK=0 RUN_LOCAL_TESTS_JOBS='' r s/f
 d1=$((SECONDS-t0))
 check "T52 default is serial (4 s or more)" '[ "$d1" -ge 4 ]'
+# T53-T54 (#1666): a prefix naming an existing file matches only that file
+unset LOCAL_TESTS_CONF
+RT=$D0/tools/run-local-tests; r --list tools/claim_gate.py
+check "T53 tools/claim_gate.py does not select the lock test" '! grep -q test_lock.sh "$T/o"'
+r --list tools/cl
+check "T54 tools/cl still selects the lock test" 'grep -q test_lock.sh "$T/o"'
 echo "passed $pass, failed $fail"; [ "$fail" = 0 ]
