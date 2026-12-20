@@ -119,9 +119,11 @@ chk "etag: no stored etag -> full read, no If-None-Match" '! grep -q "If-None-Ma
 
 # #1520: no CI_REPO. gh fails -> 75 + error text; gh prints nothing -> 2 + hint.
 G2=$T/gh2; printf '#!/bin/bash\necho "HTTP 502 blip" >&2; exit 1\n' >"$G2"; chmod +x "$G2"
+# shellcheck disable=SC2034
 OUT=$(env -u CI_REPO GH="$G2" python3 -I "$S" 2>&1); RC=$?
 chk "gh repo view fails: exit 75, error text, no CI_REPO hint" '[ $RC = 75 ] && grep -q "gh repo view failed: HTTP 502 blip; retry next run" <<<"$OUT" && ! grep -q "CI_REPO" <<<"$OUT"'
 printf '#!/bin/bash\nexit 0\n' >"$G2"
+# shellcheck disable=SC2034
 OUT=$(env -u CI_REPO GH="$G2" python3 -I "$S" 2>&1); RC=$?
 chk "gh prints no repo: exit 2 + CI_REPO hint" '[ $RC = 2 ] && grep -q "set CI_REPO" <<<"$OUT"'
 chk "unit: SuccessExitStatus=75" 'grep -q "^SuccessExitStatus=75" "$(dirname "$S")/watch-ci-failures.service"'
