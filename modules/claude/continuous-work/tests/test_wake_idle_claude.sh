@@ -162,6 +162,20 @@ ROUTE_ENABLED=1 ROUTE_CMD=$T/route sh "$S" >/dev/null 2>&1
 check "16 ROUTE_ENABLED=1: router runs (also when not idle)" '[ "$(wc -l < "$T/routecalls")" = 1 ]'
 RX=3 ROUTE_ENABLED=1 ROUTE_CMD=$T/route sh "$S" >/dev/null 2>&1; rc=$?
 check "17 router fails: logged, wake exits 0" '[ $rc -eq 0 ] && grep -q "router failed (rc 3)" "$STATE_DIR/claude-work.log"'
+# #1571: router output kept in router-last.txt (header + lines), the
+# previous tick's in router-last.prev.txt, capped at 2000 lines.
+printf '#!/bin/sh\necho one; echo two; echo err >&2\nexit 3\n' > "$T/route3"; chmod +x "$T/route3"
+rm -f "$STATE_DIR"/router-last*.txt
+ROUTE_ENABLED=1 ROUTE_CMD=$T/route3 sh "$S" >/dev/null 2>&1
+RL=$STATE_DIR/router-last.txt
+check "RL1 router-last.txt: header with rc 3 + the 3 output lines" '[ "$(wc -l < "$RL")" = 4 ] && head -n 1 "$RL" | grep -q "^router start .* end .* rc 3$" && grep -qx one "$RL" && grep -qx two "$RL" && grep -qx err "$RL"'
+printf '#!/bin/sh\necho second\n' > "$T/route4"; chmod +x "$T/route4"
+ROUTE_ENABLED=1 ROUTE_CMD=$T/route4 sh "$S" >/dev/null 2>&1
+check "RL2 second tick: new file, old one moved to .prev" 'head -n 1 "$RL" | grep -q "rc 0$" && grep -qx second "$RL" && grep -qx one "$STATE_DIR/router-last.prev.txt" && head -n 1 "$STATE_DIR/router-last.prev.txt" | grep -q "rc 3$"'
+printf '#!/bin/sh\nseq 1 5000\n' > "$T/route5"; chmod +x "$T/route5"
+ROUTE_ENABLED=1 ROUTE_CMD=$T/route5 sh "$S" >/dev/null 2>&1
+check "RL3 5000 lines: header + last 2000 only" '[ "$(wc -l < "$RL")" = 2001 ] && sed -n 2p "$RL" | grep -qx 3001 && tail -n 1 "$RL" | grep -qx 5000'
+check "RL4 router output still reaches the log" 'grep -qx 5000 "$STATE_DIR/claude-work.log"'
 # #264: L2 sweep runs only with DISPATCH_ENABLED=1, before the
 # router; a failing sweep does not stop the wake run.
 printf '#!/bin/sh\necho sweep >> "%s/wo"\nexit "${WX:-0}"\n' "$T" > "$T/sweep"
