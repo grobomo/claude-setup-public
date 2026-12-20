@@ -1,6 +1,7 @@
 #!/bin/bash
 # #1610: route-prs caches the per-PR REST reads on (updatedAt, head).
 # Fake gh counts "api --paginate" calls. RP=path overrides route-prs.
+# shellcheck disable=SC2034  # O1/N1 are read inside eval strings
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 RP=${RP:-$D/tools/route-prs}
@@ -42,7 +43,7 @@ echo 2026-12-15T06:00:00Z >"$T/upd"; run
 t "C4 updatedAt changed -> that PR read again" '[ "$N" = 3 ]'
 run
 t "C5 and cached again" '[ "$N" = 0 ]'
-printf '[{"x":1}]' >"$T/bad"; : >"$T/c.jsonl"
+: >"$T/c.jsonl"
 ROUTE_PRS_ASK_TTL=0 run
 t "C6 TTL 0 -> always read" '[ "$N" = 2 ]'
 rm -rf "$T/st"; echo "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$T/upd"; run; run
