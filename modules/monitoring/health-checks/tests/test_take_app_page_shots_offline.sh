@@ -104,8 +104,13 @@ class Page:
         if m == "Page.captureScreenshot":
             return {"data": base64.b64encode(b"PNG").decode()}
         return {}
-    def js(s, e): s.calls.append(("js", e))
+    loading = 0  # js says "Flow: loading" this many times
+    def js(s, e):
+        s.calls.append(("js", e))
+        if "Flow: loading" in e and s.loading > 0:
+            s.loading -= 1; return True
 os.environ["SETTLE"] = "0"
+os.environ["FLOW_WAIT"] = "0"
 out = os.path.join(t, "cdp"); os.makedirs(out)
 page, proc = Page(), Proc()
 buf = io.StringIO()
@@ -127,6 +132,20 @@ check("c6 Chromium stopped", proc.stopped)
 check("c6b profile dir removed", profiles() == [])
 check("c7 last line", buf.getvalue().strip().splitlines()[-1]
       .startswith("7 pages, peak RAM "))
+page = Page(); page.loading = 2
+with contextlib.redirect_stdout(io.StringIO()):
+    rc = c.main(["x", "http://h", out], page_fn=lambda: page,
+                start=lambda d: Proc())
+navs = [p["url"] for m, p in page.calls if m == "Page.navigate"]
+check("c7b loading -> reloaded, then ok",
+      rc == 0 and len(navs) == len(c.PAGES) + 2)
+page = Page(); page.loading = 99
+with contextlib.redirect_stdout(io.StringIO()):
+    rc = c.main(["x", "http://h", out], page_fn=lambda: page,
+                start=lambda d: Proc())
+navs = [p["url"] for m, p in page.calls if m == "Page.navigate"]
+check("c7c stuck loading -> gives up",
+      rc == 0 and len(navs) == len(c.PAGES) * (1 + c.FLOW_TRIES))
 page, proc, buf = Page("Page.captureScreenshot"), Proc(), io.StringIO()
 with contextlib.redirect_stdout(buf):
     rc = c.main(["x", "http://h", out], page_fn=lambda: page,
