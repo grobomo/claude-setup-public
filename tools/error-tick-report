@@ -9,6 +9,10 @@ until the next row of that worker, at most 15 min; lock-held rows are
 dropped.
 
   error-tick-report [--hours N] [--top N] [--file PATH] [--now EPOCH]
+                    [--check [--max-min-per-hour X]]
+
+--check (#1709): exit 0 when error minutes per worker per hour (all causes
+together) are at most X (default 1), else print the top cause and exit 1.
 """
 import argparse
 import json
@@ -73,13 +77,24 @@ def main():
     ap.add_argument("--top", type=int, default=5)
     ap.add_argument("--file", default=default_file())
     ap.add_argument("--now", type=float, default=None)
+    ap.add_argument("--check", action="store_true")
+    ap.add_argument("--max-min-per-hour", type=float, default=1.0)
     a = ap.parse_args()
     now = a.now if a.now is not None else time.time()
     ws, out = causes(read_rows(a.file), now, a.hours)
+    n = max(len(ws), 1)
+    if a.check:
+        total = sum(c["sec"] for c in out.values()) / 60 / n / a.hours
+        if total <= a.max_min_per_hour:
+            print(f"ok: {total:.2f} error min/worker/h (max {a.max_min_per_hour:g})")
+            return 0
+        why, c = max(out.items(), key=lambda kv: kv[1]["sec"])
+        print(f"FAIL: {total:.2f} error min/worker/h (max {a.max_min_per_hour:g})")
+        print(f"top cause: {why} ({c['sec'] / 60:.0f} min)")
+        return 1
     if not out or not any(c["sec"] > 0 for c in out.values()):
         print("no error ticks")
         return 0
-    n = max(len(ws), 1)
     print(f"error ticks, last {a.hours:g}h, {n} workers")
     print("min  min/w/h  first-last  cause")
     ranked = sorted(out.items(), key=lambda kv: -kv[1]["sec"])[:a.top]
