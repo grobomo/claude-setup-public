@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""build-merge-batch: build a batch of approved PRs (#1394, phase 1 of
+wiki/plans/batch-merge-train.md). Dry run by default: builds, prints,
+pushes nothing.
+
+  tools/build-merge-batch [--max K] [--from FILE] [--push] [N...]
+
+Pick: the first K (default 4) open PRs in the given order (args, else
+--from FILE one number per line, else oldest first) that have a manager
+OK on the head (REVIEW_DIR/pr-N-HEAD12.ok, as tools/approve-pr writes),
+finished green checks on that head, and no newest saved auto-review that
+starts "[auto-review] changes".
+Build: temp worktree at origin/main (sha M). Per PR: git merge --squash
+of its head (-X no-renames: GitHub's squash does not follow renames,
+so a rename PR GitHub calls dirty must conflict here too, #1455),
+commit with the PR title; tree T_i recorded. A conflict drops that PR
+("dropped N: conflict"), the worktree is reset.
+Test (--push only): push batch/M12 and open a DRAFT PR "batch: #a #b".
+Record: STATE_DIR/merge-batch/M12.json {base, prs:[{n,head,tree}], tree,
+branch, pr}; the path is printed. pr is null in a dry run.
+Exit: 0 ok (also an empty batch), 1 a git/gh step failed, 4 usage.
+Env: REPO_DIR (default: the clone holding this script), PR_REPO (else PUBLIC_REPO), STATE_DIR, REVIEW_DIR, BASE_REF
+(default origin/main), GH (default gh).
+"""
+import glob
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+GH = os.environ.get("GH", "gh")
+
+
+# #1511: repo git calls run here, not in the process cwd (the
+# sweep's service runs in $HOME). REPO_DIR overrides (tests).
+REPO_DIR = os.environ.get("REPO_DIR") or os.path.dirname(
+    os.path.dirname(os.path.realpath(__file__)))
+
+
+def sh(*cmd, cwd=REPO_DIR):
+    r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+    return r.returncode, r.stdout.strip(), r.stderr.strip()
+
+
+def state_dir():
+    return os.environ.get("STATE_DIR") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser(
+            "~/.local/state"), "claude-setup")
+
+
+def review_dir():
+    return os.environ.get("REVIEW_DIR") or os.path.join(
+        state_dir(), "auto-reviews")
+
+
+def repo():
+    r = os.environ.get("PR_REPO") or os.environ.get("PUBLIC_REPO") or ""
+    return r if re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", r) else ""
+
+
+def has_ok(n, head):
+    return os.path.exists(os.path.join(
+        review_dir(), f"pr-{n}-{head[:12]}.ok"))
+
+
+def review_says_changes(n, head):
+    fs = sorted(glob.glob(os.path.join(
+        glob.escape(review_dir()), f"pr-{n}-{head[:12]}-*.md")),
+        key=os.path.getmtime)
+    if not fs:
+        return False
+    try:
+        with open(fs[-1], encoding="utf-8", errors="replace") as f:
+            return f.readline().startswith("[auto-review] changes")
+    except OSError:
+        return False
+
+
+def ci_green(checks):
+    """Finished and none failed. No checks at all is not green."""
+    bad = {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED",
+           "STARTUP_FAILURE"}
+    if not checks:
+        return False
+    for c in checks:
+        if "status" in c or c.get("__typename") == "CheckRun":
+            if c.get("status") not in (None, "COMPLETED"):
+                return False
+        elif c.get("state") in ("PENDING", "EXPECTED"):
+            return False
+        if (c.get("conclusion") or c.get("state") or "").upper() in bad:
+            return False
+    return True
+
+
+def view(n, rp):
+    rc, out, _ = sh(GH, "pr", "view", str(n), "-R", rp, "--json",
+                    "number,title,state,isDraft,headRefOid,statusCheckRollup")
+    try:
+        return json.loads(out) if rc == 0 else None
+    except ValueError:
+        return None
+
+
+def pick(nums, k, rp):
+    got = []
+    for n in nums:
+        if len(got) >= k:
+            break
+        pr = view(n, rp)
+        if not pr or pr.get("state") != "OPEN" or pr.get("isDraft"):
+            print(f"skipped {n}: not open")
+            continue
+        head = pr.get("headRefOid") or ""
+        if not re.fullmatch(r"[0-9a-f]{40}", head):
+            print(f"skipped {n}: no head")
+        elif not has_ok(n, head):
+            print(f"skipped {n}: no manager OK")
+        elif review_says_changes(n, head):
+            print(f"skipped {n}: auto-review says changes")
+        elif not ci_green(pr.get("statusCheckRollup")):
+            print(f"skipped {n}: CI not green")
+        else:
+            got.append((n, head, " ".join(
+                (pr.get("title") or f"PR {n}").split())))
+    return got
+
+
+def build(base, picked, wt):
+    """Squash each PR on top of base in WT. Returns the kept list."""
+    git = ["git", "-c", "user.name=batch", "-c", "user.email=batch@localhost"]
+    kept = []
+    for n, head, title in picked:
+        rc, _, err = sh("git", "fetch", "-q", "origin",
+                        f"refs/pull/{n}/head", cwd=wt)
+        if rc:
+            print(f"dropped {n}: fetch failed")
+            continue
+        rc, _, _ = sh(*git, "merge", "--squash", "-X", "no-renames",
+                        head, cwd=wt)
+        if rc == 0:
+            rc, _, _ = sh(*git, "commit", "-q", "--allow-empty", "-m",
+                          title, cwd=wt)
+        if rc:
+            print(f"dropped {n}: conflict")
+            sh("git", "reset", "-q", "--hard", cwd=wt)
+            continue
+        _, tree, _ = sh("git", "rev-parse", "HEAD^{tree}", cwd=wt)
+        kept.append({"n": n, "head": head, "tree": tree})
+    return kept
+
+
+def main(a):
+    k, src, push, nums = 4, None, False, []
+    i = 0
+    while i < len(a):
+        if a[i] == "--max" and i + 1 < len(a) and a[i + 1].isdigit():
+            k = int(a[i + 1]); i += 2
+        elif a[i] == "--from" and i + 1 < len(a):
+            src = a[i + 1]; i += 2
+        elif a[i] == "--push":
+            push = True; i += 1
+        elif a[i].isdigit():
+            nums.append(int(a[i])); i += 1
+        else:
+            print(__doc__.split("\n\n")[1], file=sys.stderr)
+            return 4
+    rp = repo()
+    if not rp or k < 1:
+        print("build-merge-batch: no repo (PR_REPO) or bad --max",
+              file=sys.stderr)
+        return 4
+    if src:
+        with open(src, encoding="utf-8") as f:
+            nums += [int(x) for x in f.read().split() if x.isdigit()]
+    if not nums:
+        rc, out, _ = sh(GH, "pr", "list", "-R", rp, "--state", "open",
+                        "--json", "number", "--jq", ".[].number")
+        nums = sorted(int(x) for x in out.split() if x.isdigit())
+    picked = pick(nums, k, rp)
+    if not picked:
+        print("batch: empty")
+        return 0
+    base_ref = os.environ.get("BASE_REF", "origin/main")
+    rc, base, err = sh("git", "rev-parse", base_ref)
+    if rc:
+        print(f"build-merge-batch: cannot read {base_ref}: {err}",
+              file=sys.stderr)
+        return 1
+    wt = tempfile.mkdtemp(prefix="merge-batch-")
+    try:
+        rc, _, err = sh("git", "worktree", "add", "-q", "--detach", wt, base)
+        if rc:
+            print(f"build-merge-batch: worktree failed: {err}",
+                  file=sys.stderr)
+            return 1
+        kept = build(base, picked, wt)
+        _, tree, _ = sh("git", "rev-parse", "HEAD^{tree}", cwd=wt)
+        _, tip, _ = sh("git", "rev-parse", "HEAD", cwd=wt)
+        branch, pr = f"batch/{base[:12]}", None
+        title = "batch: " + " ".join(f"#{p['n']}" for p in kept)
+        if push and kept:
+            rc, _, err = sh("git", "push", "-q", "-f", "origin",
+                            f"{tip}:refs/heads/{branch}", cwd=wt)
+            if rc:
+                print(f"push failed: {err}", file=sys.stderr)
+                return 1
+            rc, out, err = sh(GH, "pr", "create", "-R", rp, "--draft",
+                              "--head", branch, "--base",
+                              base_ref.split("/")[-1], "--title", title,
+                              "--body", "Batch of approved PRs (#1394). "
+                              "Do not merge by hand.")
+            m = re.search(r"/pull/(\d+)", out)
+            if rc or not m:
+                print(f"gh pr create failed: {err}", file=sys.stderr)
+                return 1
+            pr = int(m.group(1))
+    finally:
+        sh("git", "worktree", "remove", "--force", wt)
+        sh("git", "worktree", "prune")
+    if not kept:
+        print("batch: empty")
+        return 0
+    d = os.path.join(state_dir(), "merge-batch")
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    path = os.path.join(d, f"{base[:12]}.json")
+    tok = {"base": base, "prs": kept, "tree": tree, "branch": branch,
+           "pr": pr}
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(tok, f, indent=1)
+    os.replace(tmp, path)
+    print(f"{title} on {base[:12]}" + ("" if push else " (dry run)"))
+    print(path)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

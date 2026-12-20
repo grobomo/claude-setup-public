@@ -13,7 +13,7 @@ All project knowledge lives in `wiki/` (index: `wiki/README.md`). It will be pub
 - Every significant decision gets a decision record in `wiki/decisions/NNNN-short-name.md`: context, options, choice, why. Never edit an accepted record to change it; write a new one that supersedes it.
 - Before building or changing any user interface, read `wiki/ux-principles.md` and add new principles there (with a test).
 - Plans go in `wiki/plans/` before building. How-to guides go in `wiki/howto/`.
-- Add every new page to the index in `wiki/README.md`.
+- Add every new page to the index: put one line near its top, `<!-- Index: TITLE || NOTE -->` (NOTE optional). Do not edit wiki/README.md for it.
 - Inventory: `wiki/inventory/projects.md` (repos) and `wiki/inventory/dependencies.md` (third-party parts: version, source, hash, review, update policy). Update in the same change.
 
 ## Track every server change

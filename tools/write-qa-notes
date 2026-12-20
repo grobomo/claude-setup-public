@@ -31,6 +31,13 @@ note (not the watches that are over: board qa-close handles those):
                             (run-secretary.sh calls it every 2 min)
   write-qa-notes --dry-run  print notes and alerts; post nothing
 
+Time budget (#1321): after WQN_BUDGET seconds (default 480, under
+the qa-notes.service TimeoutStartSec=600) no new card is started; each left-over
+card prints "#N: left for next run (budget)". A card already begun
+is finished (never stop between say and mark). With --hourly the
+run then does not count as the hourly one: .last is set so the next
+2-min tick runs again until the backlog is empty.
+
 Exit 0 ok; 1 a card could not be checked or its note was refused
 (the others still run; that card stays due).
 Env (tests): WQN_STATE (state dir, default ~/.local/state/claude-setup),
@@ -48,6 +55,7 @@ import io
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -55,6 +63,8 @@ import time
 from zoneinfo import ZoneInfo
 
 HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+from atomic_write import write_atomic  # noqa: E402  (#1102)
 BOARD_CMD = os.environ.get("WQN_BOARD", os.path.join(HERE, "board"))
 SEC = os.environ.get("WQN_SECRETARY", os.path.join(HERE, "secretary"))
 JOURNALCTL = os.environ.get("WQN_JOURNALCTL", "journalctl")
@@ -69,6 +79,8 @@ ALERTED = os.path.join(STATE, "write-qa-notes.alerted.json")
 DEFAULT_UNIT = "comms-app.service"
 TZ = ZoneInfo("America/Chicago")  # the card asks for CST times
 HOURLY = 55 * 60  # a 2-min timer: one run about every hour
+RERUN = 2 * 60  # backlog left over: the next tick runs again
+BUDGET = float(os.environ.get("WQN_BUDGET", "480"))
 UNIT_RX = re.compile(r"\b([a-z0-9][a-z0-9-]*\.(?:service|timer))\b")
 DUE_RX = re.compile(r"^#(\d+) QA note due \((\d+) h in\)")
 
@@ -191,6 +203,14 @@ def unit_state(unit):
     return st == "active", st
 
 
+def pr_repo(conf):
+    """#1308: PRs live in the code repo, not the board repo. PR_REPO, else
+    PUBLIC_REPO (env, then board.env), else the board repo; the same order
+    as tools/board open_pr_for and tools/route-merge-green-prs."""
+    return (os.environ.get("PR_REPO") or os.environ.get("PUBLIC_REPO")
+            or conf.get("PUBLIC_REPO") or conf["REPO"])
+
+
 def deploy_time(repo, n):
     """(epoch or None, text): when the card's merge went live (#1140).
     The merged PR whose title names #N, then the first deploy-main.log
@@ -249,24 +269,54 @@ def open_bugs(n, issues):
             and rx.search(f"{i['title']}\n{i.get('body') or ''}")]
 
 
-def note_text(n, hours, since, due, units, deploy="", errs=None, react=None):
-    """Always 9 lines (the card: under 10), whatever the units."""
+DONE_STATUS = ("Verify", "Done")  # #1341 (as #915): board columns that count as fixed
+
+
+def board_status():
+    """{card number: board column} from `board cards-json` (the shared copy,
+    #669; no call per card). {} when unreadable: every card then stays a
+    finding, as before #1341."""
+    cmd = shlex.split(os.environ.get("WQN_CARDS_CMD") or os.path.join(HERE, "board") + " cards-json")
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        rows = json.loads(r.stdout) if r.returncode == 0 else []
+        return {x["number"]: x.get("status") for x in rows}
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        return {}
+
+
+def note_text(n, hours, since, due, units, deploy="", errs=None, react=None,
+              fixed_bugs=(), fixed_follow=()):
+    """Always 9 lines (the card: under 10), whatever the units.
+    fixed_*: [(M, column)] bug / follow-up cards already in Verify or Done."""
     errs = errs or {}
     react = react or {}
     svc = ", ".join(f"{u} {w}" for u, w in units)
     jr = ", ".join(f"{u} {errs.get(u, 0)}" for u, _ in units)
     rx = ", ".join(f"{k} x{v}" for k, v in sorted(react.items())) or "none"
+    def fixed(kind, items):
+        return ", ".join(f"#{m} fixed (in {st})" for m, st in items) or "none"
     lines = [f"QA watch status note, {cst(now())} ({hours} h into the watch;"
              f" it ends {cst(due)}).",
              f"Checked since {cst(since)}:",
              f"- Deploy: {deploy or 'unknown'}.",
              "- Comments from the user: none.",
-             f"- Follow-up cards (body says \"(from #{n})\" or \"part of #{n}\"): none.",
-             "- Open bugs naming this card: none.",
+             f"- Follow-up cards (body says \"(from #{n})\" or \"part of #{n}\"): {fixed('f', fixed_follow)}.",
+             f"- Bugs naming this card: {fixed('b', fixed_bugs)}.",
              f"- Reactions on the card: {rx}.",
              f"- Services: {svc}. Journal errors since deploy: {jr}.",
              "Nothing found; the watch goes on. (tools/write-qa-notes)"]
     return "\n".join(lines) + "\n"
+
+
+def split_fixed(found, status):
+    """([(M, title)] still findings, [(M, column)] in Verify/Done); status is
+    a callable giving the board map, called only when found is not empty."""
+    if not found:
+        return [], []
+    col = status()
+    return ([(m, t) for m, t in found if col.get(m) not in DONE_STATUS],
+            [(m, col[m]) for m, _ in found if col.get(m) in DONE_STATUS])
 
 
 def short(text, k=80):
@@ -301,23 +351,40 @@ def post_note(n, text):
 
 
 def run(dry=False):
-    repo = B.conf()["REPO"]
+    """(exit code, number of cards left for the next run)."""
+    t0 = time.monotonic()
+    conf = B.conf()
+    repo = conf["REPO"]
+    prs_repo = pr_repo(conf)
     cards = due_cards()
     if not cards:
-        return 0
+        return 0, 0
     bad = 0
+    left = 0
     oldest = min(c[2] for c in cards)
     day = datetime.datetime.fromtimestamp(oldest, datetime.timezone.utc).strftime("%Y-%m-%d")
     issues = gh_json("issue", "list", "-R", repo, "--state", "all", "--limit", "500",
                      "--search", f"created:>={day}", "--json", "number,title,body,createdAt,state,labels",
                      "--jq", ".[] | @json")
     if issues is None:
-        return 1  # without the follow-up search no card can be called clean
+        return 1, 0  # without the follow-up search no card can be called clean
     follow = followups(cards, issues)
+    cols = []  # the board map, read at most once per run, and only if needed
+
+    def status():
+        if not cols:
+            cols.append(board_status())
+        return cols[0]
     known = known_units()
     alerted = load_alerted()
     alerts, keep = [], {}
     for n, hours, since, due in cards:
+        if time.monotonic() - t0 >= BUDGET:
+            print(f"#{n}: left for next run (budget)")
+            left += 1
+            if n in alerted:
+                keep[n] = alerted[n]
+            continue
         card = gh_json("api", f"repos/{repo}/issues/{n}", "--jq",
                        "{title, body} | @json")
         comments = user_comments(repo, n, since)
@@ -329,14 +396,15 @@ def run(dry=False):
             continue
         units = [(u, *unit_state(u)) for u in card_units(card[0]["title"],
                                                          card[0]["body"] or "", known)]
-        when, dtext = deploy_time(repo, n)
+        when, dtext = deploy_time(prs_repo, n)
         errs = {u: journal_errors(u, when or since) for u, _, _ in units}
         react = reactions(repo, n, since)
-        bugs = open_bugs(n, issues)
+        bugs, fixed_bugs = split_fixed(open_bugs(n, issues), status)
+        fups, fixed_fups = split_fixed(follow[n], status)
         found = [(f"comment:{c['id']}", f"#{n}: comment {cst(epoch_of(c['created_at']))}:"
                   f" {short(c['body'])}") for c in comments]
         found += [(f"followup:{m}", f"#{n}: follow-up card #{m}: {short(t, 60)}")
-                  for m, t in follow[n]]
+                  for m, t in fups]
         found += [(f"bug:{m}", f"#{n}: open bug #{m}: {short(t, 60)}") for m, t in bugs]
         found += [(f"journal:{u}", f"#{n}: {len(e)} journal error(s) in {u}"
                    f" since deploy, last: {short(e[-1], 60)}")
@@ -351,7 +419,8 @@ def run(dry=False):
                   + ("" if new else " (alerted before)"))
             continue
         text = note_text(n, hours, since, due, [(u, w) for u, _, w in units],
-                         dtext, {u: len(e or []) for u, e in errs.items()}, react)
+                         dtext, {u: len(e or []) for u, e in errs.items()}, react,
+                         fixed_bugs, fixed_fups)
         if dry:
             print(f"#{n}: would post:\n{text}")
             continue
@@ -377,11 +446,11 @@ def run(dry=False):
                                capture_output=True, text=True)
             if r.returncode:
                 print(f"alert not queued: {(r.stderr or r.stdout).strip()[:200]}")
-                return 1  # keys not saved: the next run tries again
+                return 1, left  # keys not saved: the next run tries again
             print(r.stdout.strip())  # "alert queued: item N"
     if not dry:
         save_json(ALERTED, keep)
-    return bad
+    return bad, left
 
 
 def main(argv):
@@ -399,7 +468,11 @@ def main(argv):
         os.makedirs(STATE, exist_ok=True)
         with open(LAST, "w") as f:  # before the run: a failing gh is not retried every 2 min
             f.write(f"{int(now())}\n")
-    return run(dry=argv == ["--dry-run"])
+    rc, left = run(dry=argv == ["--dry-run"])
+    if left and argv == ["--hourly"]:
+        # not the hourly run: tick again in 2 min
+        write_atomic(LAST, f"{int(now() - HOURLY + RERUN)}\n")
+    return rc
 
 
 if __name__ == "__main__":

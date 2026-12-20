@@ -1,4 +1,5 @@
 # Set up a GitHub machine account for Claude
+<!-- Index: GitHub machine account for Claude || phone pushes for Claude posts (#6) -->
 
 Why: GitHub never notifies you about your own activity, so posts
 made with your token never reach your phone. A second account fixes

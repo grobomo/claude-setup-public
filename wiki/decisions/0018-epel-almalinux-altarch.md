@@ -1,4 +1,5 @@
 # 0018 EPEL via AlmaLinux's x86_64_v2 rebuild, pinned to the minor release
+<!-- Index: 0018 EPEL via AlmaLinux x86_64_v2 rebuild, pinned to minor -->
 
 Status: accepted (Claude, 2026-12-07; user: "yes add epel but follow
 same practices to scan code before trusting it").

@@ -1,4 +1,5 @@
 # Plan: Now group above pinned (#186)
+<!-- Index: Now group above pinned (#186) || live -->
 
 Status: done 2026-12-11 (#186; `nowl` list in the comms app).
 

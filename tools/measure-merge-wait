@@ -1,0 +1,160 @@
+#!/usr/bin/python3 -I
+"""measure-merge-wait: how long approved PRs wait to merge (#1564).
+
+Usage: tools/measure-merge-wait [--since HOURS] [--json]
+
+Read-only. Lists PRs merged in the last HOURS (default 24) with
+gh pr list --search "merged:>=DATE" and prints: count, merges per
+hour, and the wait from approval to merge (p50, p95, max, minutes),
+then the 5 slowest PRs with their CI run count (gh run list
+--branch). Approval time, first found wins:
+  1. oldest mtime of REVIEW_DIR/pr-N-*.ok
+     (first approval; carry-pr-ok adds
+     newer marks, a send-back deletes all)
+  2. oldest review whose body has "Manager: OK"
+  3. createdAt of the PR
+p50/p95 use the nearest-rank method. Text is at most 38 columns.
+Env: PR_REPO (else PUBLIC_REPO, else board.env), GH (gh command,
+default "gh"; tests use a fake), REVIEW_DIR (default
+~/.local/state/claude-setup/auto-reviews).
+Exit 0, 1 no repo or gh failure, 2 usage.
+"""
+import glob, json, math, os, re, shlex, subprocess, sys
+from datetime import datetime, timedelta, timezone
+
+TOP = 5
+
+
+def ts(s):
+    try:
+        return datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except (AttributeError, ValueError):
+        return None
+
+
+def repo():
+    r = os.environ.get("PR_REPO") or os.environ.get("PUBLIC_REPO") or ""
+    if not r:
+        p = os.environ.get("BOARD_CONFIG") or os.path.expanduser(
+            "~/.config/claude-setup/board.env")
+        try:
+            for line in open(p, encoding="utf-8"):
+                if line.startswith("PUBLIC_REPO="):
+                    r = line.split("=", 1)[1].strip().strip('"')
+        except OSError:
+            pass
+    return r if re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", r) else ""
+
+
+def review_dir():
+    return os.environ.get("REVIEW_DIR") or os.path.join(
+        os.environ.get("XDG_STATE_HOME")
+        or os.path.expanduser("~/.local/state"),
+        "claude-setup", "auto-reviews")
+
+
+def approved_at(pr, rdir):
+    """(datetime, source) of the approval, by the fallback order."""
+    marks = glob.glob(os.path.join(glob.escape(rdir),
+                                   "pr-%d-*.ok" % pr["number"]))
+    if marks:
+        m = min(os.path.getmtime(f) for f in marks)
+        return datetime.fromtimestamp(m, timezone.utc), "mark"
+    oks = [ts(r.get("submittedAt")) for r in pr.get("reviews") or []
+           if "Manager: OK" in (r.get("body") or "")]
+    oks = [t for t in oks if t]
+    if oks:
+        return min(oks), "review"
+    return ts(pr.get("createdAt")), "created"
+
+
+def pct(v, p):
+    """Nearest-rank percentile of a sorted list."""
+    return v[max(0, math.ceil(p / 100 * len(v)) - 1)]
+
+
+def ci_runs(gh, rp, branch):
+    r = subprocess.run(gh + ["run", "list", "-R", rp, "--branch", branch,
+                             "--limit", "200", "--json", "databaseId"],
+                       capture_output=True, text=True, timeout=60)
+    try:
+        return len(json.loads(r.stdout)) if r.returncode == 0 else None
+    except ValueError:
+        return None
+
+
+def main(argv):
+    hours, as_json = 24.0, False
+    a = list(argv)
+    while a:
+        x = a.pop(0)
+        if x == "--json":
+            as_json = True
+        elif x == "--since" and a:
+            try:
+                hours = float(a.pop(0))
+            except ValueError:
+                hours = -1
+            if hours <= 0:
+                print("--since needs hours > 0", file=sys.stderr)
+                return 2
+        else:
+            print(__doc__.split("\n\n")[1], file=sys.stderr)
+            return 2
+    rp = repo()
+    if not rp:
+        print("no repo (PR_REPO or PUBLIC_REPO)")
+        return 1
+    gh = shlex.split(os.environ.get("GH") or "gh")
+    since = datetime.now(timezone.utc) - timedelta(hours=hours)
+    r = subprocess.run(gh + [
+        "pr", "list", "-R", rp, "--state", "merged", "--search",
+        "merged:>=" + since.strftime("%Y-%m-%dT%H:%M:%SZ"), "--json",
+        "number,createdAt,mergedAt,headRefName,reviews", "--limit", "200"],
+        capture_output=True, text=True, timeout=120)
+    try:
+        prs = json.loads(r.stdout) if r.returncode == 0 else None
+    except ValueError:
+        prs = None
+    if not isinstance(prs, list):
+        print("cannot read merged PRs (gh rc %d)" % r.returncode)
+        return 1
+    rdir, rows = review_dir(), []
+    for pr in prs:
+        done = ts(pr.get("mergedAt"))
+        start, src = approved_at(pr, rdir)
+        if done and start:
+            rows.append({"number": pr["number"],
+                         "branch": pr.get("headRefName") or "",
+                         "wait_min": round(max(0.0, (done - start)
+                                               .total_seconds() / 60), 1),
+                         "source": src})
+    rows.sort(key=lambda x: -x["wait_min"])
+    for x in rows[:TOP]:
+        x["ci_runs"] = ci_runs(gh, rp, x["branch"]) if x["branch"] else None
+    w = sorted(x["wait_min"] for x in rows)
+    out = {"since_hours": hours, "merged": len(rows),
+           "per_hour": round(len(rows) / hours, 2),
+           "p50_min": pct(w, 50) if w else None,
+           "p95_min": pct(w, 95) if w else None,
+           "max_min": w[-1] if w else None, "slowest": rows[:TOP]}
+    if as_json:
+        print(json.dumps(out, indent=1))
+        return 0
+    print("Merge wait, last %g h" % hours)
+    print("merged %d, %.2f/h" % (out["merged"], out["per_hour"]))
+    if not w:
+        print("no merged PRs")
+        return 0
+    print("wait min p50 %.1f p95 %.1f" % (out["p50_min"], out["p95_min"]))
+    print("wait min max %.1f" % out["max_min"])
+    print("slowest: PR  min  CI  from")
+    for x in rows[:TOP]:
+        ci = "?" if x["ci_runs"] is None else str(x["ci_runs"])
+        print("  %6d %6.1f %3s  %s" % (x["number"], x["wait_min"], ci,
+                                       x["source"]))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

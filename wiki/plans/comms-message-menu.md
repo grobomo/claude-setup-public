@@ -1,4 +1,5 @@
 # Plan: ... menu on each message (#102)
+<!-- Index: Menu on each message (edit, delete) || built, #102 -->
 Status: done 2026-12-09 (#102: menu, server, edit-noticing; menu items agreed on #102).
 
 ## What

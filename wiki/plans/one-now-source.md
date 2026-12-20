@@ -1,4 +1,5 @@
 # Plan: one source of truth for "Now" (#219, #166)
+<!-- Index: One source of truth for Now (#219) || done -->
 
 Issues: #219, #166 (duplicate of #219).
 Status: done 2026-12-12 (awaiting user check on #219).

@@ -46,6 +46,21 @@ case "$src" in
     STATE_DIR="$ST" python3 -I "$(dirname "$0")/record-claude-status.py" --session-start 2>/dev/null || : ;;
   compact) echo $(( $(cat "$ST/compactions" 2>/dev/null || echo 0) + 1 )) > "$ST/compactions" ;;
 esac
+# Fleet busy share (#1484, from #1420): idle workers are the
+# manager's first job. Cached 10 min (remote ssh reads are slow), 20 s
+# limit; a failure is cached too and shown as unreadable, never 0.
+# Env (tests): FLEET_BUSY_CMD (empty = off).
+FB=${FLEET_BUSY_CMD-$P/tools/measure-worker-busy}
+if [ -n "$FB" ]; then
+  FC=$ST/fleet-busy.cache
+  if [ -z "$(find "$FC" -mmin -10 2>/dev/null)" ]; then
+    if r=$(timeout 20 "$FB" --hours 3 --json --causes 2>&1); then :
+    else r="ERR $(printf '%s' "$r" | tail -n 1 | grep . || echo "no answer in 20 s")"; fi
+    printf '%s\n' "$r" > "$FC.tmp" && mv -f "$FC.tmp" "$FC"
+  fi
+  python3 -I "$(dirname "$0")/fleet-busy-fact.py" "$FC" 2>/dev/null \
+    || echo "- Fleet busy: unreadable (formatter failed)"
+fi
 # Any ALERT-* file (watchdog, sudo-window audit, ...): fix the cause,
 # then delete the file.
 for f in "$ST"/ALERT-*; do

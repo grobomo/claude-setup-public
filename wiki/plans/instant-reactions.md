@@ -1,4 +1,5 @@
 # Plan: reaction count shows at once (#184)
+<!-- Index: Reactions show at once (#184) || live -->
 
 Status: done 2026-12-11 (#184).
 

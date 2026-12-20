@@ -30,6 +30,8 @@ if a[:2] == ["issue", "list"]:
         print(json.dumps(i))
     sys.exit(0)
 if a[:2] == ["pr", "list"]:
+    if a[a.index("-R") + 1] != fix.get("pr_repo", "o/code"):
+        sys.exit(0)  # #1308: PRs live only in the code repo
     for i in fix.get("prs", []):
         print(json.dumps(i))
     sys.exit(0)
@@ -52,6 +54,7 @@ FAKE_SEC = r"""#!/bin/sh
 T=$(dirname "$0")
 case "$1" in
   say) [ -n "$FAKE_SAY_FAIL" ] && { echo "refused: fake" >&2; exit 2; }
+       [ -n "$FAKE_SAY_SLEEP" ] && sleep "$FAKE_SAY_SLEEP"
        n=${2##*#}; cat "$4" > "$T/said.$n"; echo "reply queued" ;;
   add-local) printf '%s\n%s\n' "$3" "$4" >> "$T/alerts.log"; echo "alert queued: item 7" ;;
 esac
@@ -106,7 +109,7 @@ class WriteQaNotes(unittest.TestCase):
             os.makedirs(os.path.dirname(p), exist_ok=True)
             open(p, "w").close()
         with open(self.p("board.env"), "w") as f:
-            f.write("REPO=o/r\n")
+            f.write("REPO=o/r\nPUBLIC_REPO=o/code\n")
         self.now = time.time()
         # watch started 25 h ago (48 h watch): a note is due, none posted yet
         self.since = self.now - 25 * 3600
@@ -141,7 +144,11 @@ class WriteQaNotes(unittest.TestCase):
             json.dump(self.journal, f)
         with open(self.p("units.json"), "w") as f:
             json.dump(self.units, f)
+        with open(self.p("board.json"), "w") as f:  # fake `board cards-json`
+            json.dump([{"number": int(k), "status": v}
+                       for k, v in self.fix.get("board", {}).items()], f)
         e = {"PATH": os.environ["PATH"], "HOME": self.t,
+             "WQN_CARDS_CMD": "cat " + self.p("board.json"),
              "GH": self.p("gh"), "SECRETARY": self.p("secretary"),
              "WQN_SECRETARY": self.p("secretary"), "WQN_SYSTEMCTL": self.p("systemctl"),
              "WQN_MODULES": self.p("modules"),
@@ -230,6 +237,21 @@ class WriteQaNotes(unittest.TestCase):
         self.run_tool()
         self.assertIn("Deploy: no merged PR found", read(self.p("said.70")))
 
+    def test_prs_searched_in_code_repo_not_board_repo(self):
+        # #1308: board.env PUBLIC_REPO; the board repo never gets pr list
+        self.run_tool()
+        self.assertIn("Deploy: live since", read(self.p("said.70")))
+        log = open(self.p("gh.log")).read().splitlines()
+        prl = [l for l in log if l.startswith("pr list")]
+        self.assertTrue(prl)
+        self.assertFalse([l for l in prl if "-R o/r " in l + " "])
+
+    def test_pr_repo_env_wins(self):
+        self.fix["pr_repo"] = "o/env"
+        self.fix["prs"][0]["mergedAt"] = ts(self.now - 1 * 3600)
+        self.run_tool(PR_REPO="o/env")
+        self.assertIn("no deploy logged yet", read(self.p("said.70")))
+
     def test_merge_not_deployed_yet(self):
         self.fix["prs"][0]["mergedAt"] = ts(self.now - 1 * 3600)
         self.run_tool()
@@ -255,6 +277,39 @@ class WriteQaNotes(unittest.TestCase):
         self.assertIn("#70: open bug #90", self.alerts())
         self.assertNotIn("#91", self.alerts())
         self.assertNotIn("#92", self.alerts())
+
+    def bug(self, n=90):
+        return {"number": n, "title": "broke after #70", "body": "", "state": "OPEN",
+                "labels": [{"name": "bug"}], "createdAt": ts(self.now - 3600)}
+
+    def test_bug_in_verify_is_fixed_not_a_finding(self):  # #1341
+        self.fix["issues"] = [self.bug()]
+        self.fix["board"] = {"90": "Verify"}
+        self.run_tool()
+        self.assertEqual(self.alerts(), "")
+        self.assertIn("- Bugs naming this card: #90 fixed (in Verify).", read(self.p("said.70")))
+        self.assertEqual(len(read(self.p("said.70")).splitlines()), 9)
+
+    def test_bug_in_now_still_alerts(self):  # #1341
+        self.fix["issues"] = [self.bug()]
+        self.fix["board"] = {"90": "Now"}
+        self.run_tool()
+        self.assertIn("#70: open bug #90", self.alerts())
+        self.assertFalse(os.path.exists(self.p("said.70")))
+
+    def test_bug_unreadable_board_still_alerts(self):  # #1341: fail closed
+        self.fix["issues"] = [self.bug()]
+        self.run_tool(WQN_CARDS_CMD="false")
+        self.assertIn("#70: open bug #90", self.alerts())
+
+    def test_followup_in_done_is_not_a_finding(self):  # #1341
+        self.fix["issues"] = [{"number": 95, "title": "more", "body": "(from #70)",
+                               "state": "OPEN", "labels": [],
+                               "createdAt": ts(self.now - 3600)}]
+        self.fix["board"] = {"95": "Done"}
+        self.run_tool()
+        self.assertEqual(self.alerts(), "")
+        self.assertIn("#95 fixed (in Done)", read(self.p("said.70")))
 
     def test_qa_note_failure_no_mark(self):
         r = self.run_tool(FAKE_SAY_FAIL="1")
@@ -315,6 +370,34 @@ class WriteQaNotes(unittest.TestCase):
         later = str(self.now + 3600)
         self.run_tool("--hourly", WQN_NOW=later, FAKE_SAY_FAIL="1")
         self.assertTrue(os.path.exists(self.p("gh.log")))
+
+    def three_due(self):
+        self.set_qa(["70", "71", "72"])
+        self.fix["cards"]["72"] = {"title": "c card", "body": "text"}
+
+    def test_budget_zero_posts_nothing_and_reruns(self):
+        self.three_due()
+        r = self.run_tool("--hourly", WQN_BUDGET="0")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for n in ("70", "71", "72"):
+            self.assertIn(f"#{n}: left for next run (budget)", r.stdout)
+            self.assertFalse(self.marked(n))
+        # .last = now - 55 min + 2 min: the tick 2 min on runs again
+        os.remove(self.p("gh.log"))
+        r = self.run_tool("--hourly", WQN_NOW=str(self.now + 130), WQN_BUDGET="0")
+        self.assertIn("left for next run", r.stdout)
+        r = self.run_tool("--hourly", WQN_NOW=str(self.now + 130), WQN_BUDGET="0")
+        self.assertEqual(r.stdout, "")  # 2nd tick in the same instant: gated
+
+    def test_budget_hit_after_first_card(self):
+        self.three_due()
+        r = self.run_tool(WQN_BUDGET="1", FAKE_SAY_SLEEP="2")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue(self.marked("70"))  # begun: finished, marked
+        self.assertIn("#71: left for next run (budget)", r.stdout)
+        self.assertIn("#72: left for next run (budget)", r.stdout)
+        self.assertFalse(self.marked("71") or self.marked("72"))
+        self.assertFalse(os.path.exists(self.p("said.71")))
 
     def test_not_due_does_nothing(self):
         self.since = self.now - 3600  # 1 h in: no note due

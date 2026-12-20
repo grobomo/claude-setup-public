@@ -1,4 +1,5 @@
 # 0051: worker alarm reads the router heartbeat
+<!-- Index: 0051: worker alarm reads the router heartbeat (#275) || accepted, changes the idle-alarm plan -->
 
 Status: accepted 2026-12-13 (#275). Plan: [worker-idle-alarm.md](../plans/worker-idle-alarm.md). Changes that plan's data sources.
 

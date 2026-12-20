@@ -1,4 +1,5 @@
 # Plan: back goes to the previous issue (#168)
+<!-- Index: Back goes to the previous issue (#168) || live -->
 
 Status: done 2026-12-11 (see Built section; phone Back extended in #726).
 

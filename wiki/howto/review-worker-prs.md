@@ -1,4 +1,5 @@
 # How to: review a worker Claude's PR
+<!-- Index: Review a worker Claude's PR || rubric for me and tools/review-worker-pr (#239) -->
 
 The rubric for reviewing a PR from a worker Claude (claude2). The main Claude uses it by hand, and `tools/review-worker-pr` sends it to a no-tools `claude -p` as the reviewer's instructions (plan: [route-cards-to-workers](../plans/route-cards-to-workers.md), step 3b). The tool reads this file from the main Claude's tree, never from the PR branch; a PR that changes this file gets "needs main review" and no automatic review.
 
@@ -22,6 +23,7 @@ The worker's own rules are `RULES` in `tools/route-start`; every rule there is a
 8. Not ASCII, or code blocks, diagrams, tables or commands in Markdown wider than 38 columns.
 9. Too big: over about 300 changed lines without a reason in the PR body.
 10. A UI change that breaks a rule in `wiki/ux-principles.md` (when the diff shows it).
+11. Process evidence (#1247, plan [label-processes](../plans/label-processes.md) item 6). Only for a card whose route state records a process version: the machine checks then have lines from `tools/check-process-evidence`. A "process line: missing" or "evidence NAME: missing" line is blocking. An "evidence NAME: not run" line is fine only if the PR body says not run (never call it passed); "process evidence: not run" means the check itself did not run: say so in a fix, never treat it as passed. A "process: none recorded" line (older card, item 10): no change.
 
 ## Non-blocking (Nit:)
 
@@ -39,3 +41,10 @@ The worker's own rules are `RULES` in `tools/route-start`; every rule there is a
 ## Dry runs
 
 A PR that adds a dry-run mode needs `Dry run until:` and `Pass rule:` lines in its body (see [dry-run-rollouts](dry-run-rollouts.md), #1197). Missing: ask for them; the grader only warns.
+
+## Hand merges in a loop: one behind PR at a time (#1563)
+
+`tools/hand-merge-pr` shares the merge sweep's one refresh slot (#1357): the "refresh" entry in the sweep's state file, code in `tools/refresh_slot.py`. When main moved, it updates the branch only if no other PR holds the slot, and then takes it.
+
+- Slot held by another PR: it prints "behind main, waits for the refresh slot (held by PR X)" and exits 6, with no update. Re-run it later; the slot frees when the holder merges, its new CI finishes, or after 90 minutes.
+- So a loop over many approved PRs is safe only one behind PR at a time: the first is refreshed, the rest answer rc 6 until it merges. Do not work around rc 6 with `gh pr update-branch` by hand: each update restarts every workflow of that PR (2026-12-19: about 2500 runs from one loop over 20 PRs).

@@ -1,4 +1,5 @@
 # The three repos: where things live
+<!-- Index: The three repos: where things live || read first: setup public, setup private, comms -->
 
 Read this first if you are a new Claude session (or a person) working on
 this project. Why: [decision 0026](../decisions/0026-three-repos-public-private-comms.md);

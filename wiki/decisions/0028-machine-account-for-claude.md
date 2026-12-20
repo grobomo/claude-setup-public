@@ -1,4 +1,5 @@
 # 0028: Claude posts as its own GitHub machine account
+<!-- Index: 0028: Claude posts as its own GitHub machine account -->
 
 Status: accepted 2026-12-08 (user chose option 1 on claude-comms#6).
 
