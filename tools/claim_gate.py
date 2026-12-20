@@ -24,6 +24,10 @@ TRIGGERS = re.compile(
     r"\b(fixed|merged|passes|passed|passing|done|works|because)\b"
     r"|\b\d+\s*(%|tests?|files?|lines?|PRs?|cards?|min(utes?)?|s|sec|"
     r"seconds?|hours?|failures?|errors?|commits?)\b", re.I)
+# #1646: a "How to test" block (board post_test_steps, PR bodies) is
+# instructions to the user ("Tap ok if it works"), not a claim. It runs
+# from its heading line to the next "## " heading or the end.
+HOWTO = re.compile(r"(?ims)^[ \t#*_]*how to test\b.*?(?=^##[ \t]|\Z)")
 SECTION = re.compile(r"(?im)^[ \t>*_-]*(evidence|sources)\s*:[ \t*_]*(.*)$")
 # Machine voices post fixed text; they are exempt (listed in
 # tests/claim-gate-posters.txt with the reason).
@@ -140,6 +144,7 @@ def check(text, poster):
         return []
     body, entries = split(text)
     body = re.sub(r"(?s)<!--.*?-->", " ", body)  # ask buttons are not claims
+    body = HOWTO.sub(" ", body)  # #1646: test steps are instructions
     if not TRIGGERS.search(body):
         return []
     if break_glass(poster):
