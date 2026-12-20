@@ -4529,8 +4529,16 @@ def issue_log(n, s, how):
     print(f"<6>comms-app: issue #{n} opened in {s:.2f} s ({how})", file=sys.stderr)
 
 
+LAST_GOOD = {}  # #1632: (n, show) -> last good read; a write does not clear it
+
+
 def issue_store(k, d, gen):
     c = {"t": time.time(), "d": d}
+    with ISSUE_CACHE_LOCK:
+        LAST_GOOD.pop(k, None)
+        LAST_GOOD[k] = c
+        while len(LAST_GOOD) > ISSUE_CACHE_MAX:
+            LAST_GOOD.pop(next(iter(LAST_GOOD)), None)
     with ISSUE_CACHE_LOCK:  # threads: evict one at a time
         if gen != ISSUE_GEN[0]:  # a write cleared the cache while we read: d may be old
             return c
@@ -4575,7 +4583,16 @@ def issue_cached(n, show=5):
         issue_log(n, time.monotonic() - t0, "stale")
         return c["d"]
     gen = ISSUE_GEN[0]
-    c = issue_store(k, issue(n, show), gen)
+    try:
+        c = issue_store(k, issue(n, show), gen)
+    except RuntimeError as e:  # #1632: rate limit etc.: last good copy, marked
+        old = LAST_GOOD.get(k) or next((v for (m, _), v in LAST_GOOD.items() if m == n), None)
+        print(f"<4>comms-app: WARNING issue #{n} read failed: {str(e)[:100]}", file=sys.stderr)
+        if not old:
+            raise
+        issue_log(n, time.monotonic() - t0, "offline")
+        return {**old["d"], "stale": {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(old["t"])),
+                                   "error": str(e)[:120]}}
     s = time.monotonic() - t0
     issue_log(n, s, "miss")
     if s >= ISSUE_SLOW_S:  # #947: a slow open names itself in the journal
@@ -5129,13 +5146,18 @@ if(window.ResizeObserver)new ResizeObserver(pin).observe($("box"));
 ["touchstart","wheel","pointerdown","keydown"].forEach(function(e){$("box").addEventListener(e,function(){PIN=null},{passive:true})});
 $("comments").addEventListener("load",pin,true);
 function earlier(){if(LOADING||MORE<=0||$("modal").hidden)return;LOADING=true;var B=$("box");KEEPB=B.scrollHeight-B.scrollTop;SHOW+=10;open_(cur)}
+// #1632: what an issue that could not be read shows (never "undefined")
+function offMsg(e){return "Could not load from GitHub"+(/rate limit/i.test(e||"")?" (rate limit)":"")+". Retrying; View in GitHub works."}
 function open_(n,t,st){if(n!=cur||t!==undefined)UNR=unr(n);seen(n);if(n!=cur||$("modal").hidden){$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";grow()}if(n!=cur)nopic();if(n!=cur||t!==undefined){SHOW=5;MORE=0;LOADING=false;KEEPB=null}if(n!=cur&&EDIT!==null){EDIT=null;$("send").textContent="Send"}if(n!=cur)LT=1e9;cur=n;
  if(t!==undefined){$("title").textContent="#"+n+" "+t;$("comments").textContent="loading...";$("mp").hidden=true;$("ms").textContent="";$("ask").textContent=""}
  if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.classList.add("lock");hsync();
  fetch("api/issue/"+n+(SHOW>5?"?show="+SHOW:"")).then(function(r){return r.json()}).then(function(d){
  LOADING=false;if($("modal").hidden||cur!=n)return;LASTJ=JSON.stringify(d);
+ // #1632: a failed read (502 {error}) is no issue: say so, never "undefined"
+ if(d.url)$("gh").href=d.url;if(!d.title||!Array.isArray(d.comments)){$("comments").textContent=offMsg(d.error);if($("title").textContent.indexOf("#"+n+" ")!=0)$("title").textContent="#"+n;return}
  $("gh").href=d.url;var C=$("comments");C.textContent="";$("title").textContent="#"+d.n+" "+d.title;prset(d.p);$("ms").textContent=d.status;var P=$("mpin");P.textContent="";P.appendChild(pinb({n:d.n,pin:d.pin},function(){LASTJ="";liveIssue()}));
  PIN=null;var X=[];MORE=(d.total||0)-d.comments.length;if(MORE>0){var L=el("button","earlier","Load earlier ("+MORE+" more)");L.onclick=earlier;C.appendChild(L)}
+ if(d.stale)C.appendChild(el("p","stale","GitHub not reachable, showing copy from "+tm(d.stale.at)+". Retrying."));
  d.comments.forEach(function(c){var x=el("div","c "+c.who);x.appendChild(el("small","",(c.author||c.who)+" "+tm(c.at)));
  x.appendChild(links(c.body));
  var R=el("div","re");RE.forEach(function(r){var k=c.re[r[0]];
@@ -6186,7 +6208,11 @@ class H(http.server.BaseHTTPRequestHandler):
             m = re.fullmatch(r"/api/issue/(\d+)", p)
             if m:
                 k = re.search(r"[?&]show=(\d{1,4})(&|$)", self.path)
-                d = issue_cached(int(m.group(1)), int(k.group(1)) if k else 5)
+                try:
+                    d = issue_cached(int(m.group(1)), int(k.group(1)) if k else 5)
+                except RuntimeError as e:  # #1632: no copy yet: the error plus the GitHub link
+                    return self.out(502, json.dumps({"error": str(e)[:200], "n": int(m.group(1)),
+                                                     "url": f"https://github.com/{REPO}/issues/{m.group(1)}"}))
                 if re.search(r"[?&]watch=1(&|$)", self.path):  # #1324: only the live poll
                     record_watching(int(m.group(1)))
                 record_recent([int(m.group(1))], "viewed", str(d.get("title") or ""))  # #234
