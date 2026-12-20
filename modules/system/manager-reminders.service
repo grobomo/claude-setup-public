@@ -1,0 +1,8 @@
+[Unit]
+Description=File manager reminder cards that are due (#1678)
+
+[Service]
+Type=oneshot
+ExecStart=%h/claude-setup/tools/file-manager-reminders
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Nice=10
