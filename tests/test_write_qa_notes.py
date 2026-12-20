@@ -39,6 +39,9 @@ if a[:2] == ["pr", "list"]:
     sys.exit(0)
 path = [x for x in a if x.startswith("repos/")][0].split("?")[0]
 n = path.split("/")[4]
+if "--silent" in a:  # the evidence gate's existence check (#1652)
+    sys.exit(0 if path.split("/")[2] == "code" and
+             int(n) in [p["number"] for p in fix.get("prs", [])] else 1)
 jq = a[a.index("--jq") + 1]
 if path.endswith("/reactions"):
     for c in fix.get("reactions", {}).get(n, []):
@@ -225,6 +228,31 @@ class WriteQaNotes(unittest.TestCase):
         self.assertIn("#70: follow-up card #80", self.alerts())
         self.assertNotIn("#81", self.alerts())
         self.assertNotIn("#82", self.alerts())
+
+    def test_note_passes_evidence_gate(self):  # #1652
+        sys.path.insert(0, os.path.dirname(TOOL))
+        import claim_gate
+        open(self.p("deploy.log"), "w").close()  # note says "merged ..": a claim
+        self.run_tool()
+        note = read(self.p("said.70"))
+        self.assertIn("merged", note)
+        self.assertIn("\nEvidence: ", note)
+        self.assertIn(" o/code#5", note)  # the merged PR
+        keys = ("HOME", "GH", "STATE_DIR", "CLAIM_GATE_HOOK")
+        old = {k: os.environ.get(k) for k in keys}
+        os.environ.update({"HOME": self.t, "GH": self.p("gh"),
+                           "CLAIM_GATE_HOOK": self.p("no-model-hook")})  # entries only
+        os.environ.pop("STATE_DIR", None)
+        try:
+            self.assertEqual(claim_gate.check(note, "write-qa-notes"), [])
+            bare = "\n".join(l for l in note.splitlines() if not l.startswith("Evidence:"))
+            self.assertTrue(claim_gate.check(bare, "write-qa-notes"))
+        finally:
+            for k, v in old.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
 
     def test_note_has_deploy_time_and_is_short(self):
         self.fix["reactions"]["70"] = [{"content": "+1", "type": "User",

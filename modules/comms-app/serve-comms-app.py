@@ -1205,16 +1205,26 @@ def chat(text, sid, pics=()):
                            "--strict-mcp-config", "--permission-mode", "dontAsk",
                            "--max-turns", str(6 + len(saved)), "--output-format", "json",
                            "--append-system-prompt", RECEPTION_PROMPT]
+        base_cmd, lost = list(cmd), False
         if UUID.fullmatch(sid):
+            session_restore.ensure_resumable(sid, RECEPTION)  # #1638
             cmd += ["--resume", sid]
+
+        def run_turn(c):
+            try:
+                r = subprocess.run(c, cwd=RECEPTION, stdin=subprocess.DEVNULL,
+                                   capture_output=True, text=True, timeout=150)
+                return r, (json.loads(r.stdout) if r.returncode == 0 else None)
+            except ValueError:
+                return r, None
         try:
-            r = subprocess.run(cmd, cwd=RECEPTION, stdin=subprocess.DEVNULL,
-                               capture_output=True, text=True, timeout=150)
-            d = json.loads(r.stdout) if r.returncode == 0 else None
+            r, d = run_turn(cmd)
+            if (not isinstance(d, dict) or "result" not in d) and "--resume" in cmd \
+                    and "No conversation found" in chat_error(r):
+                lost = True  # #1638: start a new chat instead of failing
+                r, d = run_turn(base_cmd)
         except subprocess.TimeoutExpired:
             return 504, {"error": "no answer in 150 s"}
-        except ValueError:
-            d = None
         if not isinstance(d, dict) or "result" not in d:
             # #83: say why (the error text was dropped before).
             why = chat_error(r)
@@ -1222,6 +1232,8 @@ def chat(text, sid, pics=()):
             return 502, {"error": "receptionist failed: " + why}
         tags = ROUTE.findall(d["result"])
         answer = ROUTE.sub("", d["result"]).strip()
+        if lost:
+            answer = "(earlier chat could not be restored, new chat started)\n" + answer
         routed, why = "", ""
         if tags:
             m = re.match(r"#(\d+)\s*(.*)", tags[-1])
@@ -1263,6 +1275,7 @@ import queue_order  # noqa: E402  #542: saved order of Queued cards
 import gsu_review  # noqa: E402  #563: swipe review of gsu steps
 import chat_threads  # noqa: E402  #794: step questions in the chat, unread badge
 import agents_view  # noqa: E402  #1220: read-only Agents status page
+import session_restore  # noqa: E402  #1638: un-gzip a chat before --resume
 LOGIN = login_gate.LoginGate(
     os.environ.get("LOGIN_SECRET_FILE", ""), os.path.join(STATE, "login-sessions.json"),
     os.environ.get("TOTP_VERIFY") or os.path.join(
