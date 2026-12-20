@@ -21,9 +21,12 @@ Purpose: the manager checks the flow log on a schedule even when no alarm fires 
 
 ## Install (user units, no sudo)
 
-    cp modules/system/manager-reminders.{service,timer} ~/.config/systemd/user/
+    U=~/.config/systemd/user
+    cp modules/system/manager-reminders.* \
+      $U/
     systemctl --user daemon-reload
-    systemctl --user enable --now manager-reminders.timer
+    systemctl --user enable --now \
+      manager-reminders.timer
 
 The unit expects the checkout at `~/claude-setup`. The timer ticks every 10 minutes at minute 7, 17, ... ; a tick that is not due does nothing. Check: `tools/file-manager-reminders` by hand, then the log.
 
