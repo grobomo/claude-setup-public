@@ -1,0 +1,45 @@
+#!/bin/bash
+# check-main-red (#1592, plan A3, decision 0133 follow-up): when the
+# head of main is red after a merge, file one revert card.
+# Reads the check runs of the default branch head (same query as
+# tools/update-pr-branch-if-stale). Acts only when the head commit
+# subject ends in "(#N)" (a PR merge) and every check run has
+# completed with one failure. One card per head sha (marker file in
+# STATE_DIR/main-red/). Pending, green or no checks: nothing.
+# Rollback: AUTO_REVERT_CARD=0. Env: BOARD_CONFIG, STATE_DIR, BOARD_CMD.
+# Exit 0 always except usage/config errors (2); output = one line.
+set -u
+[ "${AUTO_REVERT_CARD:-1}" = 0 ] && { echo "off: AUTO_REVERT_CARD=0"; exit 0; }
+C=${BOARD_CONFIG:-$HOME/.config/claude-setup/board.env}
+R=$(sed -n 's/^PUBLIC_REPO=//p' "$C" 2>/dev/null | tail -1)
+[ -n "$R" ] || { echo "no PUBLIC_REPO in $C" >&2; exit 2; }
+export GH_CALLER=check-main-red
+HERE=$(cd "$(dirname "$0")" && pwd)
+BOARD=${BOARD_CMD:-$HERE/board}
+SD=${STATE_DIR:-$HOME/.local/state/claude-setup}/main-red
+quiet() { echo "ok: $*"; exit 0; }
+c=$(timeout 30 gh api "repos/$R/commits/main" \
+  --jq '.sha + " " + (.commit.message | split("\n")[0])') || quiet "gh commit failed"
+sha=${c%% *}; subj=${c#* }
+[[ $sha =~ ^[0-9a-f]{40}$ ]] || quiet "bad sha"
+[[ $subj =~ \(#([0-9]+)\)$ ]] || quiet "head is not a PR merge"
+pr=${BASH_REMATCH[1]}
+[ -e "$SD/$sha" ] && quiet "already carded $sha"
+r=$(timeout 30 gh api "repos/$R/commits/$sha/check-runs?per_page=100" \
+  --jq '([.check_runs[] | select(.status != "completed")] | length),
+  ([.check_runs[] | select(.status == "completed" and
+  (.conclusion | IN("success","skipped","neutral") | not))] | length)') ||
+  quiet "check-runs failed"
+read -r -d '' pending failed <<<"$r"
+[[ ${pending:-x} =~ ^[0-9]+$ && ${failed:-x} =~ ^[0-9]+$ ]] || quiet "bad reply"
+if [ "$pending" != 0 ] || [ "$failed" -eq 0 ]; then quiet "main not red ($pending pending, $failed failed)"; fi
+body=$(mktemp); trap 'rm -f "$body"' EXIT
+cat >"$body" <<B
+Main went red after the merge of PR $pr (commit ${sha:0:12}): $failed check run(s) failed.
+
+Check the cause first. If PR $pr caused it, revert that squash commit in a new PR; if the failure is a flake or an older fault, close this card with the reason. Filed by tools/check-main-red (#1592).
+B
+timeout 60 "$BOARD" add Queued "Revert? main red after PR $pr" -F "$body" \
+  --label worker-ok --label P1 >/dev/null 2>&1 || quiet "card not filed (board failed)"
+mkdir -p "$SD" && : >"$SD/$sha"
+echo "carded: main red after PR $pr ($sha)"

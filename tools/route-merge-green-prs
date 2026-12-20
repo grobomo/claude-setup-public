@@ -199,6 +199,14 @@ def call(cmd, *args, timeout=300):
     return r.returncode, r.stdout
 
 
+def is_p0_pr(pr, p0):
+    """#1502, #1609: the PR title leads with "#N" or says "(part of #N)"
+    and N is in the P0 card set p0."""
+    t = pr.get("title") or ""
+    m = re.match(r"#([0-9]+)\b", t) or re.search(r"\(part of #([0-9]+)\)", t)
+    return bool(m and m.group(1) in p0)
+
+
 def behind_main(gh, repo, head):
     """#1281: how many commits main has that the PR head lacks (GitHub
     compare behind_by), None if it cannot be read. >0 means the PR's CI
@@ -1092,8 +1100,11 @@ class Sweep:
     def train_cands(self, prs):
         """#1496: numbers of PRs a batch could carry: worker branch,
         .ok for the head, not draft or conflicting, CI finished green,
-        behind main. Oldest first."""
-        out = []
+        behind main. #1609: P0 PRs first (same match as order()),
+        and while any is a candidate the batch holds only P0 PRs, so a
+        red old PR cannot bisect-delay P0 work. Each group oldest first."""
+        out, p0 = [], self.p0_cards()
+        byn = {int(x.get("number", 0)): x for x in prs}
         for pr in sorted(prs, key=lambda x: x.get("number", 0)):
             head = pr.get("headRefOid") or ""
             if (not re.fullmatch(BRANCH_RX, pr.get("headRefName") or "")
@@ -1108,7 +1119,8 @@ class Sweep:
                 continue
             if (behind_main(self.gh, self.repo, head) or 0) > 0:
                 out.append(int(pr["number"]))
-        return out
+        first = [n for n in out if is_p0_pr(byn[n], p0)]
+        return first or out
 
     def train(self, prs):
         """#1496: one batch-train step; the PR numbers to leave alone."""
@@ -1119,6 +1131,12 @@ class Sweep:
             return set()
 
     def p0_cards(self):
+        """#1609: p0_cards_now once per sweep (one log line, one gh call)."""
+        if getattr(self, "_p0", None) is None:
+            self._p0 = self.p0_cards_now()
+        return self._p0
+
+    def p0_cards_now(self):
         """#1502: set of card numbers (str) that are P0 now: the card in
         STATE/P0 plus the cards labelled p0-of-N (one gh issue list
         call). Empty set: no P0 file, bad JSON, or the label lookup
@@ -1161,9 +1179,7 @@ class Sweep:
             head = pr.get("headRefOid") or ""
             ok = head and os.path.exists(
                 os.path.join(d, f"pr-{pr.get('number')}-{head[:12]}.ok"))
-            t = pr.get("title") or ""
-            m = re.match(r"#([0-9]+)\b", t) or re.search(r"\(part of #([0-9]+)\)", t)
-            if m and m.group(1) in p0:
+            if is_p0_pr(pr, p0):
                 (p0ok if ok else p0rest).append((pr, None))
                 continue
             (oks if ok else rest).append(pr)

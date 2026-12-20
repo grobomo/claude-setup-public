@@ -1,0 +1,21 @@
+#!/bin/sh
+# read-earlyoom-kills: print earlyoom's kill lines from the system journal (#1614).
+#
+#   tools/read-earlyoom-kills [HOURS]    # default 24
+#
+# Why: earlyoom SIGTERMs/SIGKILLs a process when RAM and swap are both low,
+# and logs "sending SIGTERM to process PID uid UID "NAME": badness N,
+# VmRSS M MB" only to the system journal. A manager that cannot read it
+# sees units and gh calls die with no named cause. Needs group
+# systemd-journal (decision 0142: the existing claude-add-journal-reader
+# step, decision 0104). Without it: one line saying so, exit 2.
+# Env (tests): JOURNALCTL_CMD (default journalctl).
+H=${1:-24}
+case "$H" in ''|*[!0-9]*) echo "usage: read-earlyoom-kills [HOURS]" >&2; exit 64 ;; esac
+J=${JOURNALCTL_CMD:-journalctl}
+out=$($J --system -u earlyoom --since "-${H}h" -o short-iso --no-pager 2>&1) || true
+case "$out" in
+  *"not seeing messages"*|*"not permitted"*|*"Permission denied"*|*"No journal files"*)
+    echo "earlyoom journal not readable: this account needs group systemd-journal (decision 0142)"; exit 2 ;;
+esac
+printf '%s\n' "$out" | grep -E 'sending SIG|low memory|kill failed|process .* exited' || echo "no earlyoom kills in the last ${H}h"
