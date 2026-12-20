@@ -1,0 +1,6 @@
+$ sh -c for n in 1415 1416 1439 1440; do echo "PR $n $(gh pr view $n --json state -q .state)"; done
+PR 1415 CLOSED
+PR 1416 CLOSED
+PR 1439 CLOSED
+PR 1440 MERGED
+exit: 0
