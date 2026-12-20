@@ -1,4 +1,5 @@
 # Plan: more than one Claude on the same projects
+<!-- Index: Multi-Claude: several Claudes on the same projects || draft, #68 -->
 
 Status: superseded: parked as a draft; later plans built it (more-workers.md, vps2-workers.md, decision 0088). Card #68.
 

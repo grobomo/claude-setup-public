@@ -1,4 +1,5 @@
 # 0005 The wiki lives inside each project repo
+<!-- Index: 0005 The wiki lives inside each project repo -->
 
 Date: 2026-12-05. Status: accepted (user's choice).
 

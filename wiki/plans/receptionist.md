@@ -1,4 +1,5 @@
 # Plan: sketch pad + receptionist chat in the web app (#80)
+<!-- Index: Sketch pad + receptionist chat (#80) -->
 
 Status: done 2026-12-08 (user, #80). Steps 1 (sketch), 2 (/chat) and 3 (routing) built and tested; the open security screen is built, see receptionist-screen.md.
 

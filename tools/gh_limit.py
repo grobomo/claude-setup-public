@@ -37,7 +37,8 @@ DIR = os.environ.get("GH_LIMIT_DIR",
 CALLS_LOG = os.path.join(DIR, "calls.tsv")
 BLOCK_FILE = os.path.join(DIR, "blocked-until")
 HIT_LOG = os.path.join(DIR, "hits.tsv")
-SECONDARY_RX = re.compile(r"secondary rate limit|abuse detection|rate limit exceeded.*retry", re.I)
+# #1339: also the primary "API rate limit already exceeded"
+SECONDARY_RX = re.compile(r"secondary rate limit|abuse detection|rate limit (?:already )?exceeded", re.I)
 RETRY_RX = re.compile(r"retry-after:?\s*(\d+)|(?:try again|retry)[^0-9]{0,30}?(\d+)\s*(?:second|sec)", re.I)
 BASE_WAIT = 60
 MAX_LOG_BYTES = int(os.environ.get("GH_LIMIT_MAX_LOG_BYTES", 1024 * 1024))
@@ -67,10 +68,7 @@ def _trim(path):
         f.seek(-(MAX_LOG_BYTES // 2), os.SEEK_END)
         data = f.read()
     data = data.split(b"\n", 1)[-1]  # drop the cut first line
-    tmp = f"{path}.{os.getpid()}.tmp"
-    with open(tmp, "wb") as f:
-        f.write(data)
-    os.replace(tmp, path)
+    write_atomic(path, data)
 
 
 def _append(path, line):
@@ -170,6 +168,24 @@ def log_call(caller, args, sub="-", parent="?"):
                        f"\t{sub or '-'}\t{parent or '?'}")
 
 
+def note_hit(err, caller, args, attempt=0):
+    """On a secondary-limit answer in err (stderr text): log the hit and write
+    the shared block-until mark. Returns True if err was a limit answer.
+    Docs: 403/429, retry-after, else wait at least a minute, then exponential."""
+    if not is_secondary(err):
+        return False
+    cap = float(os.environ.get("GH_LIMIT_MAX_SLEEP", "120"))
+    w = min(wait_for(attempt, retry_after(err)), cap)
+    _append(HIT_LOG, f"{int(time.time())}\t{caller}\t{' '.join(args[:2])}")
+    try:
+        if ENABLED:
+            os.makedirs(DIR, exist_ok=True)
+            write_atomic(BLOCK_FILE, str(time.time() + w))
+    except OSError:
+        pass
+    return True
+
+
 def run(argv, timeout=60, caller=None):
     """argv = [gh, ...]. Returns subprocess.CompletedProcess (text)."""
     global _parent
@@ -193,13 +209,6 @@ def run(argv, timeout=60, caller=None):
         out = r.stderr or ""  # stderr only: a card body in stdout may quote the limit
         if r.returncode == 0 or not is_secondary(out):
             return r
-        w = min(wait_for(attempt, retry_after(out)), cap)
-        _append(HIT_LOG, f"{int(time.time())}\t{caller}\t{' '.join(argv[1:3])}")
-        try:
-            if ENABLED:
-                os.makedirs(DIR, exist_ok=True)
-                write_atomic(BLOCK_FILE, str(time.time() + w))
-        except OSError:
-            pass
+        note_hit(out, caller, argv[1:], attempt)
         # the loop top sleeps out the block we just wrote
     return r

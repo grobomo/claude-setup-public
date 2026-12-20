@@ -79,8 +79,13 @@ chk "subject without card: ignored" '[ $(grep -c "^live check:" <<<"$OUT") = 4 ]
 chk "a failure: exit 0 (reports went out)" '[ $RC = 0 ]'
 printf '#!/bin/bash\nsleep 5\n' >tests/t_slow.sh
 printf 'Live check: bash tests/t_slow.sh\n' >"$T/b/101"
-: >"$T/log"; CHECK_TIMEOUT=1 "$S" "$OLD" "$NEW" >/dev/null 2>&1
-chk "timeout: counted as failure" 'grep -q "^SAY o/board#11 :: Live check FAILED" $T/log && grep -q "no result after 1 s" $T/log'
+: >"$T/log"; CHECK_TEST_TIMEOUT=1 "$S" "$OLD" "$NEW" >/dev/null 2>&1
+chk "timeout: counted as failure, names limit" 'grep -q "^SAY o/board#11 :: Live check FAILED" $T/log && grep -q "timeout (limit 1 s), not a test failure" $T/log'
+# #1566: a test file outlives the short limit; curl-type keeps it
+: >"$T/log"; CHECK_TIMEOUT=1 CHECK_TEST_TIMEOUT=30 "$S" "$OLD" "$NEW" >/dev/null 2>&1
+chk "slow test file passes under the test-file limit" 'grep -q "^SAY o/board#11 :: Live check passed" $T/log'
+L() { python3 -c "import importlib.machinery as m,sys;l=m.SourceFileLoader(\"r\",sys.argv[1]).load_module();print(l.limit_for(sys.argv[2:]))" "$S" "$@"; }
+chk "short limit for grep, long for bash/python3" '[ "$(CHECK_TIMEOUT=7 CHECK_TEST_TIMEOUT=9 L grep x f)" = 7 ] && [ "$(CHECK_TIMEOUT=7 CHECK_TEST_TIMEOUT=9 L bash tests/a.sh)" = 9 ]'
 : >"$T/log"; OUT=$(REPO=bad BOARD_CONFIG=/nonexistent "$S" "$OLD" "$NEW" 2>&1); RC=$?
 chk "no board repo: no bare #N said, exit 1" '! grep -q "^SAY" $T/log && [ $RC = 1 ] && echo "$OUT" | grep -q "not reported"'
 # Real gh path (#1139 review): fake gh logs argv; no CARD_CMD,
@@ -120,4 +125,20 @@ git commit -q --allow-empty -m "#16 only fail (#106)"; P2=$(git rev-parse HEAD)
 printf 'Live check: bash tests/t_bad.sh\n' >"$T/b/106"
 SAY_CMD=$T/say2 "$S" "$P1" "$P2" >/dev/null 2>&1; RC=$?
 chk "fail + say refused: exit 1" '[ $RC = 1 ]'
+# --lint (#1306): bodies on stdin, nothing runs, refusals printed
+lint() { printf '%b' "$1" | "$S" --lint 2>&1; }
+OUT=$(lint '## Live check:\n- `grep -q needle app.txt`\n- test -f app.txt\n'); RC=$?
+chk "lint: allowed lines pass" '[ $RC = 0 ]'
+OUT=$(lint 'Live check:\n- python3 -I tools/x.py --check\n- grep -z needle app.txt\n- test -f app.txt\n'); RC=$?
+chk "lint: bad lines exit 1" '[ $RC = 1 ]'
+chk "lint: python3 non-test is named" 'echo "$OUT" | grep -q "python3 is not an allowed check"'
+chk "lint: grep bad flag is named" 'echo "$OUT" | grep -q "grep flag -z not allowed"'
+chk "lint: allowed line not reported" '! echo "$OUT" | grep -q "test -f"'
+OUT=$(lint '## Live check:\n<!-- hint -->\n\n## How to test\n1. x\n'); RC=$?
+chk "lint: empty section refused" '[ $RC = 1 ] && echo "$OUT" | grep -q empty'
+OUT=$(lint '## Plan\nnone\n'); RC=$?
+chk "lint: no section passes" '[ $RC = 0 ]'
+chk "lint: nothing was run" '[ -f app.txt ]'
+lint 'Live check: test -f nope; rm app.txt\n' >/dev/null
+chk "lint: shell line not run" '[ -f app.txt ]'
 echo "passed $P, failed $F"; [ $F = 0 ]

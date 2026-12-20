@@ -1,0 +1,37 @@
+[Unit]
+Description=Comms web app, DEV copy: own state, ports and banner (claude-setup #1436, plan wiki/plans/versioning-and-releases.md)
+After=network-online.target
+# Never give up (#336): systemd.unit(5) StartLimitIntervalSec=0
+# turns the start limit off. The back-off below (RestartSteps)
+# keeps a crash loop slow instead: 10 s, growing to 5 min.
+StartLimitIntervalSec=0
+StartLimitBurst=3
+
+[Service]
+# #1436: the dev copy has its own env file (COMMS_REPO=OWNER/REPO, not
+# in the repo). EnvironmentFile= wins over Environment=, so a line in
+# the file can still move a port. The ports and STATE_DIR below differ
+# from comms-app.service on purpose: both apps run at once.
+EnvironmentFile=%h/.config/claude-setup/comms-app-dev.env
+Environment=COMMS_ENV=dev
+Environment=PORT=8081
+Environment=TLS_PORT=8444
+Environment=STATE_DIR=%h/.local/state/claude-setup-dev
+Environment=RECEPTION_DIR=%h/.local/share/claude-setup-dev/receptionist
+Environment=GH=%h/.local/bin/gh
+ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/comms-app/serve-comms-app.py
+Restart=on-failure
+# Back-off, systemd >= 254 (systemd.service(5)): 10 s, then
+# rising in 5 steps to 300 s, and it stays there.
+RestartSec=10
+RestartSteps=5
+RestartMaxDelaySec=300
+# #336: the app is ~30 MB, one gh child ~48 MB (at most 2 at once,
+# GH_SLOTS in the app). 60M was below that and got it OOM-killed.
+# Over MemoryHigh the kernel slows it first; MemoryMax kills it.
+MemoryHigh=100M
+MemoryMax=160M
+
+[Install]
+# Installed but NOT enabled: it is enabled at the cutover (#1300).
+WantedBy=default.target

@@ -102,7 +102,7 @@ chk "no flake match: card filed" '[ "$(grep -c "^add" $T/board.log)" = 1 ] && ! 
 reset; python3 -c 'import json;print(json.dumps({"cause":"c","title":"t","plan":"use token ghp_"+"a"*36,"files":[]}))' >"$T/answer"
 inbox "$KEY"; go
 chk "secret in L2 output: L4, no card" '[ "$(ev l4)" = 1 ] && [ ! -e $T/board.log ]'
-reset; python3 -c 'import json;print(json.dumps({"cause":"c","title":"t","plan":"edit modules/claude/office-watchdog/check-office.py","files":[]}))' >"$T/answer"
+reset; python3 -c 'import json;print(json.dumps({"cause":"c","title":"t","plan":"edit tools/self-merge-pr","files":[]}))' >"$T/answer"
 inbox "$KEY"; go
 chk "protected path in L2 output: L4" '[ "$(ev l4)" = 1 ] && [ ! -e $T/board.log ]'
 reset; python3 -c 'import json;print(json.dumps({"cause":"c","title":"t","plan":"run sudo systemctl restart x","files":[]}))' >"$T/answer"
@@ -113,5 +113,25 @@ inbox "$KEY"; go
 chk "URL in L2 output: L4" '[ "$(ev l4)" = 1 ] && [ ! -e $T/board.log ]'
 reset; inbox 'manager:down for 3 min'; go
 chk "non-allowlisted key in inbox: skipped" '[ "$(ev skipped)" = 1 ] && [ ! -e $T/claude.calls ]'
+
+# #1560: tier P merge then alarm -> one revert card
+inboxf() { printf '{"key": "%s", "first": %s, "msg": "m"}\n' "$1" "$2" >>"$STATE_DIR/alarm-inbox.jsonl"; }
+merged() { printf '{"t": %s, "pr": 77, "sha": "abc1234"}\n' "$1" >"$STATE_DIR/tier-p-merges.jsonl"; }
+reset; merged $((AGENT_NOW-1800)); inboxf "$KEY" $((AGENT_NOW-60)); go
+chk "tier P merge 30 min before alarm: revert card" '[ "$(ev revert_card)" = 1 ] && grep -q "Queued" $T/board.log && has board.log worker-ok'
+chk "revert body names merge SHA, PR and alarm key" 'grep -q abc1234 $STATE_DIR/alarm-agent/revert-body.tmp && grep -q "PR #77" $STATE_DIR/alarm-agent/revert-body.tmp && grep -q "STUCK PR" $STATE_DIR/alarm-agent/revert-body.tmp'
+inboxf "$KEY" $((AGENT_NOW-60)); go
+chk "same merge, second alarm: no second revert card" '[ "$(ev revert_card)" = 1 ]'
+reset; inboxf "$KEY" $((AGENT_NOW-60)); go
+chk "alarm, no tier P merge: no revert card" '[ "$(ev revert_card)" = 0 ]'
+reset; merged $((AGENT_NOW-7200)); inboxf "$KEY" $((AGENT_NOW-60)); go
+chk "alarm 2 h after the merge: no revert card" '[ "$(ev revert_card)" = 0 ]'
+reset; merged $((AGENT_NOW+600)); inboxf "$KEY" $((AGENT_NOW-60)); go
+chk "merge AFTER the alarm: no revert card" '[ "$(ev revert_card)" = 0 ]'
+reset; merged $((AGENT_NOW-1800)); inboxf "$KEY" $((AGENT_NOW-60)); ALARM_AGENT_FILE=0 go
+chk "dry run: logged, no card" '[ "$(ev would_revert)" = 1 ] && [ ! -e $T/board.log ]'
+reset; python3 -c 'import json;print(json.dumps({"cause":"c","title":"t","plan":"edit tools/route-prs","files":[]}))' >"$T/answer"
+inbox "$KEY"; go
+chk "tier P path in L2 plan is allowed (0134)" '[ "$(ev l4)" = 0 ] && [ "$(ev filed)" = 1 ]'
 
 echo "$P passed, $F failed"; [ "$F" = 0 ]

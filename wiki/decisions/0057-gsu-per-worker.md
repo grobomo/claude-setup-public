@@ -1,4 +1,5 @@
 # 0057: gsu per worker: one run, one account, one lock
+<!-- Index: 0057 gsu per worker: one run, one account, one lock (#291) || proposed -->
 
 Status: proposed 2026-12-14 (card #291; the user reviews it, because gsu is a protected path). Design: [gsu-per-worker](../plans/gsu-per-worker.md). Follows [0052](0052-workers-have-full-control.md) and [0030](0030-gsu-run-only.md).
 

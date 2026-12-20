@@ -1,4 +1,5 @@
 # Plan: I check GitHub pages for the user (#121)
+<!-- Index: Checking GitHub pages for the user (#121) || proposed -->
 
 Status: decided 2026-12-10, no build steps (not a step plan): option 1 (API first, plus pictures #120); option 3 only if the user asks. Card #121.
 

@@ -17,7 +17,9 @@ first one that fails stops it (fail closed):
    passed or skipped (none pending, failed or cancelled).
 3. No protected path: tools/check-protected-paths (next to this
    file) exits 0 on the PR's files, old names of renames included.
-   A missing checker means "not merged" (step 2, #285).
+   A missing checker means "not merged" (step 2, #285). Exit 4
+   (#1552: tier P process tools only) passes this gate but forces
+   gate 4 to block for this PR, whatever REVIEW_GATE says.
 4. Self-review, only with REVIEW_GATE=block (#948, decision 0091:
    by default a green, unprotected worker PR merges without waiting
    for the model review; its findings become a follow-up card).
@@ -58,6 +60,7 @@ import re
 import stat
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 CHECKER = os.path.join(HERE, "check-protected-paths")
@@ -96,6 +99,23 @@ def run(cmd, **kw):
         raise Stop(2, f"cannot run {os.path.basename(cmd[0])}: {e.strerror}")
 
 
+def log_tier_p_merge(n, repo, head):
+    """#1560: remember a tier P merge so the alarm agent can revert it
+    if an alarm follows within 1 h. Best effort: never fails the merge."""
+    try:
+        sha = json.loads(gh("api", f"repos/{repo}/pulls/{n}")).get("merge_commit_sha") or head
+    except (Stop, ValueError):
+        sha = head
+    d = os.environ.get("STATE_DIR") or os.path.expanduser("~/.local/state/claude-setup")
+    try:
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "tier-p-merges.jsonl"), "a") as f:
+            f.write(json.dumps({"t": int(time.time()), "pr": int(n),
+                                "sha": sha}) + "\n")
+    except OSError:
+        pass
+
+
 def gh(*a):
     r = run(["gh", *a])
     if r.returncode:
@@ -107,19 +127,21 @@ def gh(*a):
 
 def gate_pr(n, repo, me):
     """me=None (--manager-pr): any branch that is not claudeN/..."""
-    pr = json.loads(gh("pr", "view", n, "-R", repo, "--json",
-                       "state,isDraft,headRefName,headRefOid,body"))
-    if pr.get("state") != "OPEN":
+    # #1374: REST, not `gh pr view` (GraphQL): REST "core" is its own
+    # 5000/h budget; GraphQL ran out hourly with one view per PR per sweep.
+    pr = read_json(gh("api", f"repos/{repo}/pulls/{n}"), dict)
+    if pr.get("state") != "open":
         raise Stop(1, f"PR {n} is not open")
-    if pr.get("isDraft"):
+    if pr.get("draft"):
         raise Stop(1, f"PR {n} is a draft")
-    branch = pr.get("headRefName") or ""
+    head_ = pr.get("head") if isinstance(pr.get("head"), dict) else {}
+    branch = head_.get("ref") or ""
     if me is None:
         if re.match(OWNER_RX + "/", branch):
             raise Stop(1, f"PR {n} is on a worker branch, not a manager branch")
     elif not re.fullmatch(re.escape(me) + r"/[0-9]+-[A-Za-z0-9._-]+", branch):
         raise Stop(1, f"PR {n} is not a branch of {me} ({me}/CARD-name)")
-    head = pr.get("headRefOid") or ""
+    head = head_.get("sha") or ""
     if not re.fullmatch(r"[0-9a-f]{40}", head):
         raise Stop(2, f"PR {n} has no head commit")
     return head, body_tag(pr.get("body"))
@@ -132,20 +154,41 @@ def body_tag(body):
     return hashlib.sha256(t.encode("utf-8")).hexdigest()[:8]
 
 
-def gate_ci(n, repo):
-    # gh pr checks exits non-zero when a check failed or is pending, so
-    # read the JSON and judge it here (an empty list is not green).
-    r = run(["gh", "pr", "checks", n, "-R", repo, "--json", "name,bucket"])
+def read_json(text, kind):
+    """gh output as JSON of type kind, else Stop 2 (a cut or odd reply)."""
     try:
-        checks = json.loads(r.stdout or "null")
+        v = json.loads(text or "null")
     except ValueError:
-        checks = None
-    if not isinstance(checks, list):
-        raise Stop(2, f"cannot read CI checks: {r.stderr.strip()[:200]}")
+        v = None
+    if not isinstance(v, kind):
+        raise Stop(2, f"gh gave no {kind.__name__}: {(text or '')[:80]!r}")
+    return v
+
+
+# #1374: the buckets `gh pr checks` uses, from REST fields. A check run
+# not "completed" is pending; a commit status is pass/pending/fail.
+RUN_BUCKET = {"success": "pass", "skipped": "skipping",
+              "neutral": "skipping", "cancelled": "cancel"}
+STATUS_BUCKET = {"success": "pass", "pending": "pending"}
+
+
+def gate_ci(head, repo):
+    """Check runs + commit statuses of the head commit, over REST (#1374).
+    check-runs lists the latest run per check (filter=latest, the
+    default); an empty list is not green."""
+    pages = read_json(gh("api", "--paginate", "--slurp",
+                         f"repos/{repo}/commits/{head}/check-runs?per_page=100"),
+                      list)
+    st = read_json(gh("api", f"repos/{repo}/commits/{head}/status"), dict)
+    checks = [(c.get("name"), "pending" if c.get("status") != "completed"
+               else RUN_BUCKET.get(c.get("conclusion"), "fail"))
+              for p in pages if isinstance(p, dict)
+              for c in p.get("check_runs") or []]
+    checks += [(s.get("context"), STATUS_BUCKET.get(s.get("state"), "fail"))
+               for s in st.get("statuses") or []]
     if not checks:
         raise Stop(1, "no CI checks on the head commit")
-    bad = [f"{c.get('name')}={c.get('bucket')}" for c in checks
-           if c.get("bucket") not in OK_BUCKETS]
+    bad = [f"{name}={b}" for name, b in checks if b not in OK_BUCKETS]
     if bad:
         raise Stop(1, "CI not green: " + ", ".join(bad[:5]))
 
@@ -166,8 +209,11 @@ def gate_paths(n, repo):
         hits = [x.split(": ", 1)[-1] for x in r.stdout.splitlines()]
         raise Stop(1, "protected path: " + ", ".join(hits[:5])
                    + "\n" + PROTECTED_HINT)
+    if r.returncode == 4:
+        return True  # #1552: tier P only -> the review gate blocks
     if r.returncode != 0:
         raise Stop(2, f"check-protected-paths failed (rc {r.returncode})")
+    return False
 
 
 def review_dir():
@@ -276,13 +322,15 @@ def main(a):
         if mgr and not manager_ok(n, head):
             print("skipped: no manager OK for this head")
             return 3
-        gate_ci(n, repo)
+        gate_ci(head, repo)
         print("gate ci: ok")
-        gate_paths(n, repo)
-        print("gate protected-paths: ok")
+        tier_p = gate_paths(n, repo)
+        print("gate protected-paths: ok"
+              + (" (tier P: review gate blocks, #1552)" if tier_p else ""))
         if mgr:
             print("gate self-review: ok")  # the .ok was checked first
-        elif os.environ.get("REVIEW_GATE", "advisory") != "block":
+        elif (not tier_p
+              and os.environ.get("REVIEW_GATE", "advisory") != "block"):
             # #948 (decision 0091): green CI + no protected path is
             # enough; the review's findings become a follow-up card.
             print("gate self-review: advisory (#948), not waited on")
@@ -297,6 +345,8 @@ def main(a):
             return 0
         gh("pr", "merge", n, "-R", repo, "--squash",
            "--match-head-commit", head)
+        if tier_p:
+            log_tier_p_merge(n, repo, head)
     except Stop as e:
         print(f"not merged: {e}")
         return e.code

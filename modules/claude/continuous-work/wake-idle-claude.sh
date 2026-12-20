@@ -28,12 +28,20 @@
 # after the router: merges green worker PRs while I am down, #324). Off
 # unless set. Before it, RETARGET_CMD (default tools/retarget-stacked-prs,
 # #516): stacked PRs whose base PR merged -> base main, rebased.
+# #1553: skipped when claude-merge-sweep.timer is installed
+# (MERGE_TIMER_FILE); MERGE_SWEEP_IN_WAKE=1 forces it here.
 # REAP_ORPHANS_ENABLED (1: after the router, run REAP_CMD, default
 # tools/reap-worker-orphans: worker processes left by timed-out Bash
 # calls, #810). Off unless set; needs ROUTE_ENABLED=1.
 # QUEUE_CHECK_ENABLED (1: run QUEUE_CMD, default tools/check-queued-cards,
 # after the merge sweep: alerts on Queued cards no worker can take, moves
 # merged ones to Verify, #338). Off unless set.
+# Manager-off switch (#1596, P0 #1420 B5): STATE_DIR/MANAGER-OFF holds one
+# line, the epoch second it ends (tools/manager-off MIN writes it). While
+# it is in force this script starts and wakes no manager session (the board
+# refresh, router and sweeps still run). Max 4 h: an end later than the
+# file's mtime + 4 h counts as mtime + 4 h; an unreadable file counts as
+# ended. An ended file is removed, the next tick wakes as usual.
 # WORK_SESSION unset = the session where Claude runs (default work).
 set -u
 ST=${STATE_DIR:-$HOME/.local/state/claude-setup}
@@ -57,6 +65,27 @@ if [ -z "$S" ]; then
   S=${S:-work}
 fi
 log() { echo "$(date '+%F %T') wake: $*" >> "$LOG" 2>/dev/null; echo "$*"; }
+# #1350: one "step NAME: Ns rc N" log line per tick step, so a slow
+# tick (7-10 min seen) shows which step to cut. The line's own time is
+# the step's end; end minus N s is its start.
+step() {
+  _n=$1; shift; _t=$(date +%s)
+  "$@" >> "$LOG" 2>&1; _rc=$?
+  log "step $_n: $(( $(date +%s) - _t ))s rc $_rc" >/dev/null
+  return $_rc
+}
+# #1571: keep each tick's router output in STATE/router-last.txt (the
+# previous tick's in router-last.prev.txt): header line with start, end
+# and rc, then the last 2000 lines. Runs "$@", passes its output on (to
+# the log, via step) and returns its rc.
+router_capture() {
+  _o=$ST/router-last.txt; _s=$(date '+%F %T'); _tmp=$(mktemp "$ST/router-last.XXXXXX") || { "$@"; return $?; }
+  "$@" > "$_tmp" 2>&1; _rc=$?
+  [ -f "$_o" ] && mv -f "$_o" "$ST/router-last.prev.txt"
+  { echo "router start $_s end $(date '+%F %T') rc $_rc"; tail -n 2000 "$_tmp"; } > "$_o"
+  cat "$_tmp"; rm -f "$_tmp"
+  return $_rc
+}
 # Stop all (#250): the user stopped every Claude; do nothing at all
 # (not even the board refresh) until tools/stop-all-claude --resume.
 if [ -e "$ST/STOP-ALL" ]; then log "STOP-ALL set; skipping"; exit 0; fi
@@ -134,6 +163,7 @@ M=${SNAP_MAX_MIN:-15}
 # busy board the full list never ran and a lost {worker-ok} tag
 # stayed for hours (the Stop hook then claimed worker cards).
 SF=$ST/board-snapshot.full
+T0=$(date +%s)
 if [ -s "$ST/board-snapshot.txt" ] &&
    [ -n "$(find "$SF" -mmin "-$M" 2>/dev/null)" ]; then
   :   # fresh enough
@@ -157,6 +187,7 @@ elif timeout -k 10 20 "$B" sync-now >/dev/null 2>&1   # #219: Now = task lines
 else
   rm -f "$ST/board-snapshot.txt.tmp"
 fi
+log "step board: $(( $(date +%s) - T0 ))s" >/dev/null
 # Daily board lint (plan step 5): stale and duplicate cards, written
 # once per day; the Stop hook shows it once (then renames it .shown).
 DAY=$(date +%F)
@@ -166,7 +197,7 @@ DAY=$(date +%F)
 LT="$ST/board-lint.try"
 if [ "$(cat "$ST/board-lint.day" 2>/dev/null)" != "$DAY" ] &&
    [ -z "$(find "$LT" -mmin "-${LINT_RETRY_MIN:-60}" 2>/dev/null)" ]; then
-  touch "$LT"
+  touch "$LT"; T0=$(date +%s)
   if timeout -k 10 20 "$B" lint > "$ST/board-lint.txt.tmp" 2>/dev/null; then
     echo "$DAY" > "$ST/board-lint.day"
     if [ -s "$ST/board-lint.txt.tmp" ]; then mv -f "$ST/board-lint.txt.tmp" "$ST/board-lint.txt"
@@ -174,24 +205,25 @@ if [ "$(cat "$ST/board-lint.day" 2>/dev/null)" != "$DAY" ] &&
   else
     rm -f "$ST/board-lint.txt.tmp"
   fi
+  log "step lint: $(( $(date +%s) - T0 ))s" >/dev/null
 fi
 # L2 dispatch sweep (#264, plan l1-dispatch step 3); off unless enabled.
 # Before the router, so a card labelled now is routed this tick.
 if [ "${DISPATCH_ENABLED:-}" = 1 ]; then
   W=${SWEEP_CMD-$P/tools/dispatch-queued-cards}
-  timeout -k 10 600 "$W" >> "$LOG" 2>&1 || log "dispatch sweep failed (rc $?)"
+  step dispatch timeout -k 10 600 "$W" || log "dispatch sweep failed (rc $?)"
 fi
 # Route worker-ok cards to claude2 (#239 step 3); off unless enabled.
 # Before the idle check: workers run while I work too.
 if [ "${ROUTE_ENABLED:-}" = 1 ]; then
   R=${ROUTE_CMD-$P/tools/route-cards-to-workers}
   # 960: room for one shadow review (900 s in the router).
-  timeout -k 10 960 "$R" >> "$LOG" 2>&1 || log "router failed (rc $?)"
+  step router router_capture timeout -k 10 960 "$R" || log "router failed (rc $?)"
   # #810: stop worker processes orphaned by timed-out Bash calls.
   # Off unless REAP_ORPHANS_ENABLED=1; never fails the tick.
   if [ "${REAP_ORPHANS_ENABLED:-}" = 1 ]; then
     RP=${REAP_CMD-$P/tools/reap-worker-orphans}
-    timeout -k 5 60 "$RP" >> "$LOG" 2>&1 || log "orphan reap failed (rc $?)"
+    step reap timeout -k 5 60 "$RP" || log "orphan reap failed (rc $?)"
   fi
   # #325: keep each heartbeat (one JSON line) for the daily manager
   # scorecard (idle minutes); trimmed to ~2 days of 2-min ticks.
@@ -202,19 +234,38 @@ if [ "${ROUTE_ENABLED:-}" = 1 ]; then
     tail -n 1500 "$HIS" > "$HIS.tmp" && mv -f "$HIS.tmp" "$HIS"
   fi
 fi
-# Merge sweep (#324): after the router, so a review it wrote this tick
-# counts. Same gates as a worker's self-merge (tools/self-merge-pr).
-if [ "${MERGE_SWEEP_ENABLED:-}" = 1 ]; then
+# Merge sweep (#324): same gates as a worker's self-merge. #1553: its
+# own timer (claude-merge-sweep, run-merge-sweep.sh) runs it when
+# installed; a review the router writes now counts on the next sweep
+# run (~2 min). Here only on hosts without that timer, or with
+# MERGE_SWEEP_IN_WAKE=1 (0 = never here).
+MT=${MERGE_TIMER_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/claude-merge-sweep.timer}
+IW=${MERGE_SWEEP_IN_WAKE:-}
+[ -z "$IW" ] && { if [ -f "$MT" ]; then IW=0; else IW=1; fi; }
+if [ "${MERGE_SWEEP_ENABLED:-}" = 1 ] && [ "$IW" = 1 ]; then
   # #516: first point stacked PRs whose base merged at main.
   RC=${RETARGET_CMD-$P/tools/retarget-stacked-prs}
-  timeout -k 10 300 "$RC" >> "$LOG" 2>&1 || log "retarget failed (rc $?)"
+  step retarget timeout -k 10 300 "$RC" || log "retarget failed (rc $?)"
   MC=${MERGE_CMD-$P/tools/route-merge-green-prs}
-  timeout -k 10 300 "$MC" >> "$LOG" 2>&1 || log "merge sweep failed (rc $?)"
+  step sweep timeout -k 10 300 "$MC" || log "merge sweep failed (rc $?)"
 fi
 # Queue check (#338): cards nobody can take; merged cards to Verify.
 if [ "${QUEUE_CHECK_ENABLED:-}" = 1 ]; then
   QC=${QUEUE_CMD-$P/tools/check-queued-cards}
-  timeout -k 10 300 "$QC" >> "$LOG" 2>&1 || log "queue check failed (rc $?)"
+  step queue timeout -k 10 300 "$QC" || log "queue check failed (rc $?)"
+fi
+# Manager-off switch (#1596): see the header. Past here a session would start.
+MOFF=$ST/MANAGER-OFF
+if [ -e "$MOFF" ]; then
+  mend=$(head -n 1 "$MOFF" 2>/dev/null | tr -cd '0-9')
+  mcap=$(( $(date -r "$MOFF" +%s 2>/dev/null || echo 0) + 14400 ))
+  [ -n "$mend" ] && [ "${#mend}" -le 12 ] || mend=0
+  [ "$mend" -le "$mcap" ] || mend=$mcap
+  if [ "$(date +%s)" -lt "$mend" ]; then
+    log "manager-off until $(date -d "@$mend" '+%F %T'); no manager session started"
+    exit 0
+  fi
+  rm -f "$MOFF"; log "manager-off ended; waking as usual"
 fi
 # compute_line: sets M and line (empty = nothing to wake for).
 compute_line() {

@@ -13,6 +13,8 @@ no() { echo "FAIL  $1"; echo "      out: $2"; F=$((F+1)); }
 chk() { if eval "$2"; then ok "$1"; else no "$1" "$OUT"; fi; }
 
 mkdir -p "$T/bin" "$T/proc" "$T/out" "$T/state" "$T/prs"
+printf '#!/bin/bash\necho "nothing due"\n' >"$T/bin/nofile"; chmod +x "$T/bin/nofile"
+export ROUTE_STANDING_CMD=$T/bin/nofile ROUTE_PLANNER_CMD=$T/bin/nofile  # #1272: never the real filer
 cat >"$T/bin/cards" <<'EOF'
 #!/bin/bash
 cat "$RT/cards.json"
@@ -277,6 +279,11 @@ chk "L2 review row kept, agent kept" '[ "$(rows)" = "6:claude5:review:0:0" ]'
 chk "L3 no act release for the review card" '[[ $LOG != *"release 6"* ]]'
 chk "L4 user manager not reported" '[[ $OUT != *" 11 5 systemd"* && $OUT != *"sd-pam"* && $OUT != *"dbus-broker"* ]]'
 chk "L5 real stray still reported" '[[ $OUT == *"stray process (not in a route): claude5 15 5 sleep"* ]]'
+r --stop-one claude5
+chk "L6 same stray next tick: not repeated (#1570)" '[[ $OUT != *"stray process"* ]]'
+printf 'claude5 16 6 sleep\n' >"$T/sweep.txt"
+r --stop-one claude5
+chk "L7 new pid is reported" '[[ $OUT == *"claude5 16 6 sleep"* ]]'
 rm -f "$T/sweep.txt"
 
 # J: dry run touches nothing remote that changes state

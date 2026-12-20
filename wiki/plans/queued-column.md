@@ -1,4 +1,5 @@
 # Plan: one "Queued" column (#141)
+<!-- Index: One Queued column (#141) || live -->
 
 Status: done 2026-12-11 (live; decision 0041).
 

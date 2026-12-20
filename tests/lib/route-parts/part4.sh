@@ -6,13 +6,13 @@
 # worker-ok added on 9 -> P0 mode on the next tick
 cards "$(card 5 Now 3 "$W")" "$(card 7 Now 3 "$W")" "$(card 9 Queued 0 "$W")"; : >"$T/log"; two
 chk "Z24 worker-ok added: P0 mode (stop + hand out)" '[[ $LOG == *"stop claude2 5"* && $LOG == *"stop claude3 7"* && $LOG == *"start claude2 9"* ]]'
-chk "Z25 P0 active: marker gone, no waits line" '[ ! -e "$PP" ] && [[ $OUT != *"waits for worker-ok"* ]]'
+chk "Z25 P0 active: marker gone, no waits line" '[ ! -e "$PP" ] && [[ $OUT != *"waits for a startable card"* ]]'
 # a p0-of-9 card with worker-ok also starts P0 mode
 reset; rm -f "$PP" "$SL"; cards "$(card 5 Queued 3 "$W")"; r
 cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 0 '"P0"')" "$(card 8 Queued 0 "$(lab 9)")"; : >"$T/log"; p0 9; r
 chk "Z26 p0-of-9 with worker-ok: P0 mode, not pending" '[[ $LOG == *"stop claude2 5"* && $OUT != *"waits"* ]] && [ ! -e "$SL" ]'
 # secretary down: retried next tick, marker still there for the app
-reset; rm -f "$PP" "$SL"; cards "$(card 9 Queued 0 '"P0"')"; p0 9; : >"$T/sec-fails"; r
+reset; rm -f "$PP" "$SL"; cards "$(card 9 Queued 0 '"P0","manager"')"; p0 9; : >"$T/sec-fails"; r
 chk "Z27 secretary fails: marker kept, not queued" '[ -f "$PP" ] && [ ! -e "$SL" ] && [[ $OUT == *"retry next tick"* ]]'
 rm -f "$T/sec-fails"; r
 chk "Z28 next tick: queued" '[ "$(wc -l <"$SL")" = 1 ]'
@@ -126,16 +126,16 @@ $J
 {\"cards\": [{\"title\": \"Part A\", \"body\": \"Plan: do A. see https://x.example/y @bob\"}, {\"title\": \"part a\", \"body\": \"dup\"}, {\"title\": \"Part B (part of #9)\", \"body\": \"no prefix\"}, {\"title\": \"Part C\", \"body\": \"Plan: third\"}]}
 \`\`\`"
 rm -rf "$T/proc/79"; : >"$T/log"; three
-chk "SP4 run ended: cards from the JSON block, claude identity, both labels" '[[ $LOG == *"board [add] [Queued] [Part A (part of #9)] [Plan: do A. see [link removed] bob] [--label] [worker-ok] [--label] [p0-of-9]"* ]]'
+chk "SP4 run ended: cards from the JSON block, claude identity, p0-of-9 label only (#1490: no worker-ok)" '[[ $LOG == *"board [add] [Queued] [Part A (part of #9)] [Plan: do A. see [link removed] bob] [--label] [p0-of-9]"* && $LOG != *"[Part A (part of #9)] "*"[worker-ok]"* ]]'
 chk "SP5 duplicate title dropped, missing Plan: prefixed, capped at k=2" '[[ $LOG == *"[Part B (part of #9)] [Plan: no prefix]"* && $LOG != *"Part C"* && $LOG != *"[dup]"* ]] && [ "$(grep -c "^board" "$T/log")" = 2 ]'
 chk "SP6 note on the P0 card, row done, no second run in the same tick" '[[ $LOG == *"act note 9 claude3 split this P0 into"* ]] && [ "$(nsplit)" = "claude3:done" ] && [[ $LOG != *"--split"* ]]'
 rm -f "$T/out/split-9.out"
 # same P0 key: 3 per key
 reset; rm -f "$P0F" "$T"/out/split-9.out; P9; p0 9; three
-sql "insert into splits(key,card,worker,started,pid,st,k,state) select key,card,worker,1,0,0,1,'done' from splits"
-sql "insert into splits(key,card,worker,started,pid,st,k,state) select key,card,worker,1,0,0,1,'done' from splits limit 1"
+sql "insert into splits(key,card,worker,started,pid,st,k,state) select key,card,worker,started,0,0,1,'done' from splits"
+sql "insert into splits(key,card,worker,started,pid,st,k,state) select key,card,worker,started,0,0,1,'done' from splits limit 1"
 sql "update splits set state='done'"; : >"$T/log"; three
-chk "SP7 3 runs used for this P0: no 4th" '[[ $LOG != *"--split"* && $OUT == *"3 runs for this P0 already"* ]]'
+chk "SP7 3 runs in the window (#1525): no 4th" '[[ $LOG != *"--split"* && $OUT == *"3 runs in the last 7200s; wait"* ]]'
 # new P0 key (other 'when') starts again
 sql "delete from splits"; sql "delete from routes"; : >"$T/log"; p0 9 "$(( $(date +%s) - 60 ))"; three
 chk "SP8 a new P0 key: split allowed again" '[[ $LOG == *"--split 9"* ]]'
@@ -143,15 +143,15 @@ chk "SP8 a new P0 key: split allowed again" '[[ $LOG == *"--split 9"* ]]'
 reset; rm -f "$P0F"; P9; p0 9; : >"$T/log"; SPLIT=off three
 chk "SP9 ROUTE_P0_SPLIT=off: no split run" '[[ $LOG != *"--split"* && $LOG == *"start claude2 9"* ]]'
 # never while pending
-reset; cards "$(card 9 Queued 0 '"P0"')" "$(card 5 Queued 3 "$W")"; p0 9; : >"$T/log"; three
+reset; cards "$(card 9 Queued 0 '"P0","manager"')" "$(card 5 Queued 3 "$W")"; p0 9; : >"$T/log"; three
 chk "SP10 P0 pending (no worker-ok): no split" '[[ $LOG != *"--split"* ]]'
 rm -f "$STATE_DIR/P0-pending"
 # no P0 at all
 reset; rm -f "$P0F"; P9; : >"$T/log"; three
 chk "SP11 no P0: no split" '[[ $LOG != *"--split"* ]]'
 # open p0-of-9 cards fill the workers: no split
-reset; P9 "$(card 20 Now 1 "$(lab 9)")" "$(card 21 Now 1 "$(lab 9)")" "$(card 22 Now 1 "$(lab 9)")"; p0 9; : >"$T/log"; three
-chk "SP12 open p0-of-9 cards >= workers (all idle): no split" '[[ $LOG != *"--split"* && $OUT == *"claude4: idle"* ]]'
+reset; P9 "$(card 20 Queued 1 "$(lab 9)")" "$(card 21 Queued 1 "$(lab 9)")" "$(card 22 Queued 1 "$(lab 9)")"; p0 9; : >"$T/log"; three
+chk "SP12 startable queued p0-of-9 cards >= idle workers (all idle): no split" '[[ $LOG != *"--split"* ]]'
 # k limited by room: 1 open sub-card, 3 workers -> room 2; idle workers 2 -> k=2; 2 open -> k=1
 reset; P9 "$(card 20 Queued 1 "$(lab 9)")" "$(card 21 Now 1 "$(lab 9)")"; p0 9; : >"$T/log"; three
 chk "SP13 room 1 left: k=1" '[[ $LOG == *"--split 9 1"* ]]'
@@ -218,7 +218,7 @@ chk "N4 P0 ended: notice and shown copy removed" '[ ! -e "$NB/claude2" ] && [ ! 
 nclean; reset; cards "$(card 9 Queued 0 "$W")" "$(card 8 Queued 0 "$W")"; notice claude3 "9 100"; p0 8 200; : >"$T/log"; two
 chk "N5 another P0 key: stale notice cleared" '[ ! -e "$NB/claude3" ] && [ ! -e "$(NF claude3)" ]'
 # P0 pending (no worker-ok): no P0 mode, notice cleared
-nclean; reset; cards "$(card 9 Queued 0 '"P0"')"; notice claude2 "9 100"; p0 9 100; : >"$T/log"; r
+nclean; reset; cards "$(card 9 Queued 0 '"P0","manager"')"; notice claude2 "9 100"; p0 9 100; : >"$T/log"; r
 chk "N6 P0 pending: notice cleared" '[ ! -e "$NB/claude2" ] && [ ! -e "$(NF claude2)" ]'
 # same P0; a worker whose card is p0-of-9 loses its notice, one on another card keeps it
 nclean; reset; cards "$(card 5 Queued 3 "$W")" "$(card 6 Queued 3 "$W")"; two

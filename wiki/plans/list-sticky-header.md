@@ -1,4 +1,5 @@
 # Plan: sticky list header, search on scroll-up (#175)
+<!-- Index: Sticky list header, search on scroll-up (#175) || live -->
 
 Status: done 2026-12-11 (#175).
 

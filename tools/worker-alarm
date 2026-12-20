@@ -7,9 +7,9 @@ what already exists and prints one actionable line per problem:
 
   ROUTER DEAD  router heartbeat missing or older than DEAD_MIN
   ROUTER ERRORS  heartbeat lists failed steps for 3 ticks (#365)
-  ALL IDLE     no worker running, worker-ok cards Queued (any
+  ALL IDLE     no worker running, startable cards Queued (any
                reason, also usage limits; #614)
-  NO CARDS     worker free, no worker-ok card in Queued
+  NO CARDS     worker free, no startable card in Queued
   START FAILS  worker free, every card failed to start
   EXAM FAILED  router verdict exam-failed: blocked, needs me (#927)
   NOT LOGGED IN  verdict login-missing: blocked, needs me (#927)
@@ -20,9 +20,40 @@ what already exists and prints one actionable line per problem:
   HUNG         running, no status step for HUNG_MIN
   CRASHED      running row, process gone
   LONG         running longer than LONG_MIN
+  HOST-BUSY    router state host-busy for ALARM_HOST_BUSY_MIN (10)
+               in a row: "HOST-BUSY wN Xm load L top: ..." names the
+               top 3 CPU users (ps). Detect only, no kill. When
+               ALL IDLE also holds, one merged line (#1403)
+  LOW-BUSY     worker under 80% busy over 3 h while worker-ok
+               cards were Queued the whole window; shows the top
+               2 lost-time causes. In `check` too (#1489);
+               folded into ALL IDLE when that fires (#1404).
+               #1521: 2+ workers whose top cause is the same
+               fleet-wide one (p0-standby, no-cards, limits,
+               stop-all; the label part before "/") give ONE
+               line "LOW-BUSY fleet: w1,w2 CAUSE Nm" (key
+               lowbusy:fleet:CAUSE). Other causes keep own lines.
+               #1573: a worker busy at every router tick of the
+               last ALARM_LOWBUSY_RECOVER_MIN (15) min drops out
+               of the line (0 = off); still logged and scored
+  LOW-SUPPLY   startable cards (queued_ok of the router tick rows)
+               < free workers + 2 at every tick for 10 min
+               (ALARM_SUPPLY_MIN); names the top 3 cause codes (#1489)
+  SLOW-DISPATCH  free worker with a card waiting -> next busy tick:
+               p95 over 120 s (ALARM_DISPATCH_S) in the last 3 h
+               (ALARM_FLOW_H), needs 3 waits; data: the router tick
+               rows ROUTE_WORKER_TICKS (#1489)
+  UNREADABLE   host whose run log could not be read twice in a row
+               (never LOW-BUSY from an unreadable host; #1404)
   OLD PR       open worker PR created over OLDPR_HOURS ago (4 h,
                as the scorecard's SCORE_PR_HOURS in
                score-manager.py; age from createdAt, #1067)
+  MERGE BACKLOG  approved PRs (OK on the current head) older than
+               OLDPR_HOURS wait to merge: one line (#1396). #1489: when
+               the p95 of approved -> merged (approval = mtime of the
+               .ok file; open PRs count up to now; merged ones from
+               ALARM_MERGED_CMD) is over ALARM_MERGE_P95_MIN (60), that
+               line replaces it
 
 ROUTE_ENABLED, the roster settings and every other ROUTE_*,
 ALARM_*, STATE_DIR, WORKER_STATUS_DIR key are read from the
@@ -35,7 +66,8 @@ OK. Silent also while STOP-ALL is set or usage limits are high.
 
 Usage:
   worker-alarm          check: print lines that are due (past
-                        their threshold; again every REPEAT_MIN)
+                        their threshold; again every REPEAT_MIN);
+                        exit 1 while any alarm is due (#1489)
   worker-alarm show     every active alarm; saves first-seen
                         times only (no repeat stamp, no log), so
                         thresholds pass when only `show` runs (#707)
@@ -57,13 +89,23 @@ Thresholds in minutes (env): ALARM_DEAD_MIN 6, ALARM_NOCARDS_MIN
   5, ALARM_ALLIDLE_MIN 10, ALARM_ERRORS_MIN 4 (3 ticks of 2 min), ALARM_MIN 15 (the
   others), ALARM_HUNG_MIN 15, ALARM_LONG_MIN
   70 (route-start kills a run at 60), ALARM_REPEAT_MIN 30.
-OLD PR: ALARM_OLDPR_HOURS 4 (keep equal to SCORE_PR_HOURS in
+OLD PR: a PR whose head has REVIEW_DIR/pr-N-HEAD12.ok, or an older .ok with
+  the same patch-id (#1522, the chain updated the branch), is approved and
+  waits in the merge train: all such PRs give ONE line, MERGE BACKLOG
+  (#1396, #1358). Others keep their own OLD PR line.
+  ALARM_OLDPR_HOURS 4 (keep equal to SCORE_PR_HOURS in
   score-manager.py), ALARM_PRS_CMD (prints the JSON of `gh pr list
   --json number,createdAt,headRefName`; default gh, -R PUBLIC_REPO
   if set), cached ALARM_PRS_TTL 300 s so `check` stays fast.
+LOW-BUSY data (#1404): ALARM_BUSY_CMD (default tools/measure-worker-busy
+  --json --causes --hours 3) prints a JSON list of {worker, host, busy,
+  causes, unreadable}; causes = [[name, minutes], ...] (or {name: min}).
+  Cached ALARM_BUSY_TTL 300 s. ALARM_LOWBUSY_PCT 80, ALARM_LOWBUSY_H 3.
+  The log gets one line per worker per 6 h (ALARM_LOWBUSY_LOG_H).
 """
 import calendar
 import fcntl
+import glob
 import importlib.machinery
 import importlib.util
 import json
@@ -248,7 +290,7 @@ def open_prs(now):
             int(env("ALARM_PRS_TTL", "300")):
         return c["prs"], None
     cmd = shlex.split(env("ALARM_PRS_CMD", "gh pr list --state open --limit 100 "
-                                           "--json number,createdAt,headRefName"))
+                                           "--json number,createdAt,headRefName,headRefOid"))
     if not os.environ.get("ALARM_PRS_CMD") and os.environ.get("PUBLIC_REPO"):
         cmd += ["-R", os.environ["PUBLIC_REPO"]]
     try:
@@ -271,12 +313,101 @@ def open_prs(now):
     return prs, None
 
 
+def approved_at(n, head):
+    """#1358: tools/approve-pr left pr-N-HEAD12.ok for this head (the
+    file self-merge-pr and route-merge-green-prs gate on). Its mtime
+    is when the PR was approved (#1489); None when there is no file."""
+    if not head:
+        return None
+    d = env("REVIEW_DIR", os.path.join(
+        env("XDG_STATE_HOME", os.path.expanduser("~/.local/state")),
+        "claude-setup", "auto-reviews"))
+    try:
+        return int(os.stat(os.path.join(d, f"pr-{n}-{str(head)[:12]}.ok")).st_mtime)
+    except OSError:
+        return None
+
+
+def first_approved_at(n, head):
+    """#1494: the earliest mtime of any pr-N-*.ok, once the current head
+    is approved. A re-approve after a branch update writes a new file;
+    the wait still counts from the first approval. None when the head
+    has no .ok (not approved)."""
+    t = approved_at(n, head)
+    if t is None:
+        return None
+    d = env("REVIEW_DIR", os.path.join(
+        env("XDG_STATE_HOME", os.path.expanduser("~/.local/state")),
+        "claude-setup", "auto-reviews"))
+    for f in glob.glob(os.path.join(glob.escape(d), f"pr-{int(n)}-*.ok")):
+        try:
+            t = min(t, int(os.stat(f).st_mtime))
+        except OSError:
+            pass
+    return t
+
+
+def carried_ok(n, head):
+    """#1522: the merge chain updates an approved PR's branch, so the
+    new head has no pr-N-HEAD12.ok yet. True when an .ok exists for an
+    older head of PR n whose patch-id equals the new head's: the same
+    check hand-merge-pr gets from the guard ("OK carried from", #1334,
+    guard-protected-merge.carries). Fail closed (False) on any error.
+    ALARM_CARRY_CMD (tests): run as CMD OLD12 HEAD, exit 0 = carries."""
+    if not head:
+        return False
+    d = env("REVIEW_DIR", os.path.join(
+        env("XDG_STATE_HOME", os.path.expanduser("~/.local/state")),
+        "claude-setup", "auto-reviews"))
+    pre = re.compile(rf"pr-{int(n)}-([0-9a-f]{{12}})\.ok")
+    try:
+        # newest first (#1526): the .ok that carries is the latest approval,
+        # and a PR can have many (sha order would skip it); sha breaks ties
+        found = [(os.stat(os.path.join(d, f)).st_mtime, m.group(1))
+                 for f, m in ((f, pre.fullmatch(f)) for f in os.listdir(d)) if m]
+        olds = [o for _, o in sorted(found, reverse=True)]
+    except OSError:
+        return False
+    root = os.path.normpath(os.path.join(os.path.dirname(
+        os.path.realpath(__file__)), ".."))
+    cmd = env("ALARM_CARRY_CMD", "")
+    guard = None
+    for o in olds[:3]:
+        if o == str(head)[:12]:
+            continue
+        if cmd:
+            if subprocess.run(shlex.split(cmd) + [o, str(head)],
+                              capture_output=True).returncode == 0:
+                return True
+            continue
+        try:
+            if guard is None:
+                sp = importlib.util.spec_from_file_location("guard", os.path.join(
+                    root, "modules", "claude", "continuous-work",
+                    "guard-protected-merge.py"))
+                guard = importlib.util.module_from_spec(sp)
+                sp.loader.exec_module(guard)
+                guard._deadline[0] = guard.time.monotonic() + 20
+            r = subprocess.run(["git", "rev-parse", "--verify", "-q", o + "^{commit}"],
+                               capture_output=True, text=True, cwd=root, timeout=10)
+            if r.returncode == 0 and guard.carries(r.stdout.strip(), str(head), root):
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def approved(n, head):
+    return approved_at(n, head) is not None or carried_ok(n, head)
+
+
 def old_prs(now):
     """{key: (0, line)}: worker PRs open longer than ALARM_OLDPR_HOURS.
     Age is now - createdAt, not updatedAt: a PR that keeps getting
     pushes is still waiting for review (#1067, RCA 0029). One alarm
     per PR; the line has no age in its key (check-office strips it)."""
     out = {}
+    waiting = []  # (age, PR number) of approved heads, #1396
     lim = int(env("ALARM_OLDPR_HOURS", "4") or 4) * 3600
     prs, stale = open_prs(now)
     if stale is not None:
@@ -287,16 +418,359 @@ def old_prs(now):
             m = WORKER_BRANCH.match(p.get("headRefName") or "")
             made = calendar.timegm(time.strptime(p["createdAt"], "%Y-%m-%dT%H:%M:%SZ"))
             age = now - int(made)
-            if m and age > lim:
+            if not m or age <= lim:
+                continue
+            if approved(p["number"], p.get("headRefOid")):
+                waiting.append((age, p["number"]))
+            else:
                 out[f"oldpr:{p['number']}"] = (0, f"OLD PR: #{m.group(2)} PR {p['number']} open "
                                                   f"{age // 3600} h (limit {lim // 3600})")
         except (KeyError, TypeError, ValueError, AttributeError):
             continue
+    if waiting:
+        age, num = max(waiting)
+        out["oldpr:backlog"] = (0, f"MERGE BACKLOG: {len(waiting)} approved PRs wait to merge "
+                                    f"(oldest {age // 3600} h, PR {num})")
     return out
 
 
-def active(now):
-    """{key: (threshold_s, line)} for every problem seen now."""
+def p95(xs):
+    """Nearest-rank 95th percentile (xs not empty)."""
+    xs = sorted(xs)
+    return xs[max(0, -(-95 * len(xs) // 100) - 1)]
+
+
+def merged_prs(now):
+    """#1489: recently merged PRs [{number, mergedAt, headRefOid}] from
+    ALARM_MERGED_CMD (default gh pr list --state merged), cached
+    ALARM_PRS_TTL s. [] when gh fails (the alarm then sees only the
+    approved PRs that still wait)."""
+    cp = os.path.join(st_dir(), "worker-alarm-merged.json")
+    c = load(cp)
+    ttl = int(env("ALARM_PRS_TTL", "300"))
+    if isinstance(c.get("prs"), list) and 0 <= now - int(c.get("time", 0)) < ttl:
+        return c["prs"]
+    cmd = shlex.split(env("ALARM_MERGED_CMD", "gh pr list --state merged --limit 50 "
+                                              "--json number,mergedAt,headRefOid"))
+    if not os.environ.get("ALARM_MERGED_CMD") and os.environ.get("PUBLIC_REPO"):
+        cmd += ["-R", os.environ["PUBLIC_REPO"]]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=20,
+                           stdin=subprocess.DEVNULL, cwd=REPO_ROOT)
+        prs = json.loads(r.stdout) if r.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        prs = None
+    if not isinstance(prs, list):
+        return c["prs"] if isinstance(c.get("prs"), list) else []
+    try:
+        save(cp, {"time": now, "prs": prs})
+    except OSError:
+        pass
+    return prs
+
+
+def merge_p95(now):
+    """#1489 MERGE BACKLOG: approved -> merged p95 over ALARM_MERGE_P95_MIN
+    (60) min. Samples: approved PRs still open (now - approval) and PRs
+    merged in the last ALARM_FLOW_H (3) h (mergedAt - approval). The
+    approval time is the oldest mtime of the pr-N-*.ok files (#1494). {key: (0, line)}."""
+    lim = int(env("ALARM_MERGE_P95_MIN", "60")) * 60
+    since = now - int(env("ALARM_FLOW_H", "3")) * 3600
+    waits = []
+    for p in open_prs(now)[0]:
+        t = first_approved_at(p.get("number"), p.get("headRefOid"))
+        if t is not None and now - t >= 0:
+            waits.append(now - t)
+    for p in merged_prs(now):
+        try:
+            done = calendar.timegm(time.strptime(p["mergedAt"], "%Y-%m-%dT%H:%M:%SZ"))
+        except (KeyError, TypeError, ValueError):
+            continue
+        t = first_approved_at(p.get("number"), p.get("headRefOid"))
+        if t is not None and since <= done and 0 <= done - t:
+            waits.append(done - t)
+    if waits and p95(waits) > lim:
+        return {"oldpr:backlog": (0, f"MERGE BACKLOG: approved -> merged p95 {p95(waits) // 60} "
+                                     f"min over {len(waits)} PRs (limit {lim // 60})")}
+    return {}
+
+
+# #1489: router states where a worker is not free to take a card: working,
+# held on purpose, or blocked (own alarms). Any other state is free.
+NOT_FREE = {"busy", "p0-standby", "limits", "stop-all", "stopped", "exam",
+            "host-down", "cap", *BLOCKED}
+
+
+def tick_log(now, hours):
+    """Rows of router-worker-ticks.jsonl (#1399) of the last `hours` h,
+    [{t, w, state, why, queued_ok}] oldest first. [] when unreadable."""
+    p = env("ROUTE_WORKER_TICKS", os.path.join(
+        os.path.dirname(env("ROUTE_HEARTBEAT", os.path.join(st_dir(), "router-heartbeat.json"))),
+        "router-worker-ticks.jsonl"))
+    out = []
+    try:
+        with open(p, encoding="ascii", errors="replace") as f:
+            for ln in f:
+                try:
+                    r = json.loads(ln)
+                    if now - hours * 3600 <= int(r["t"]) <= now and r["w"] and \
+                            isinstance(r.get("queued_ok"), int):
+                        out.append(r)
+                except (ValueError, KeyError, TypeError):
+                    continue
+    except OSError:
+        return []
+    out.sort(key=lambda r: int(r["t"]))
+    return out
+
+
+def free(r):
+    return str(r.get("state")) not in NOT_FREE
+
+
+def low_supply(now, workers, rows):
+    """#1489 LOW-SUPPLY: startable cards (queued_ok of the tick) < free
+    workers + 2 at every tick of the last ALARM_SUPPLY_MIN (10) min,
+    with a free worker. Names the top 3 cause codes of the free workers
+    (the router "why", else its state). Needs 4 ticks in the window
+    and the newest one under 5 min old (a dead router has its own alarm)."""
+    win = int(env("ALARM_SUPPLY_MIN", "10")) * 60
+    ticks = {}
+    for r in rows:
+        if r["w"] in workers and int(r["t"]) >= now - win:
+            ticks.setdefault(int(r["t"]), []).append(r)
+    if len(ticks) < 4 or now - max(ticks) > 300 or min(ticks) > now - win + 180:
+        return {}
+    causes = {}
+    for rs in ticks.values():
+        fr = [r for r in rs if free(r)]
+        if not fr or rs[0]["queued_ok"] >= len(fr) + 2:
+            return {}
+        for r in fr:
+            c = str(r.get("why") or r.get("state") or "?")
+            causes[c] = causes.get(c, 0) + 1
+    top = ", ".join(c for c, _ in sorted(causes.items(), key=lambda e: (-e[1], e[0]))[:3])
+    last = ticks[max(ticks)]
+    nfree = sum(1 for r in last if free(r))
+    return {"flow:lowsupply": (0, f"LOW-SUPPLY: {last[0]['queued_ok']} startable cards for "
+                                  f"{nfree} free workers (need free + 2) for {win // 60} min; "
+                                  f"causes: {top}")}
+
+
+def slow_dispatch(now, workers, rows):
+    """#1489 SLOW-DISPATCH: a free worker with a startable card waiting
+    (queued_ok > 0) until its next busy tick, p95 over ALARM_DISPATCH_S
+    (120) s, from the router tick rows of the last ALARM_FLOW_H (3) h.
+    A wait still going counts up to now. Needs 3 waits. A gap of over
+    15 min between ticks (router down) ends a wait unmeasured."""
+    lim = int(env("ALARM_DISPATCH_S", "120"))
+    waits, worst = [], ("", 0)
+
+    def add(w, s):
+        nonlocal worst
+        waits.append(s)
+        if s > worst[1]:
+            worst = (w, s)
+    for w in sorted(workers):
+        start, prev = None, None
+        for r in (r for r in rows if r["w"] == w):
+            t = int(r["t"])
+            if prev is not None and t - prev > 900:
+                start = None
+            prev = t
+            if start is None:
+                if free(r) and r["queued_ok"] > 0:
+                    start = t
+            elif str(r.get("state")) == "busy":
+                add(w, t - start)
+                start = None
+            elif not free(r):
+                start = None
+        if start is not None and prev is not None and now - prev <= 300:
+            add(w, now - start)
+    if len(waits) >= 3 and p95(waits) > lim:
+        return {"flow:slowdispatch": (0, f"SLOW-DISPATCH: free worker -> next card p95 "
+                                         f"{p95(waits)} s over {len(waits)} starts (limit "
+                                         f"{lim} s); worst {worst[0]} {worst[1]} s")}
+    return {}
+
+
+def flow_alarms(now, workers, a):
+    rows = tick_log(now, max(1, int(env("ALARM_FLOW_H", "3"))))
+    a.update(low_supply(now, workers, rows))
+    a.update(slow_dispatch(now, workers, rows))
+
+
+def top_cpu():
+    """#1403: the 3 busiest processes as "user pcpu% comm etime", from
+    `ps -eo user,pcpu,etime,comm --sort=-pcpu` (ALARM_PS_CMD in tests)."""
+    cmd = shlex.split(env("ALARM_PS_CMD", "ps -eo user,pcpu,etime,comm --sort=-pcpu"))
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=10,
+                           stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        return "ps failed"
+    out = []
+    for ln in r.stdout.splitlines()[1:4]:
+        f = ln.split(None, 3)
+        if len(f) == 4:
+            out.append(f"{f[0]} {f[1]}% {f[3]} {f[2]}")
+    return "; ".join(out) or "ps empty"
+
+
+def load_now():
+    try:
+        with open(env("ROUTE_LOADAVG", "/proc/loadavg")) as f:
+            return f"{float(f.read().split()[0]):.1f}"
+    except (OSError, ValueError, IndexError):
+        return "?"
+
+
+def busy_cache_path():
+    return env("ALARM_STATE", os.path.join(st_dir(), "worker-alarm.json")) + ".busy"
+
+
+def busy_rows(now, qok):
+    """#1404: cache dict c, unreadable hosts, queued whole window. The
+    measure run is cached, so two `show` calls are one read. Nothing
+    when the tool is missing or prints no JSON."""
+    c = load(busy_cache_path())
+    if not isinstance(c.get("rows"), list) or not isinstance(c.get("unread"), dict):
+        c = {"time": 0, "rows": [], "unread": {}, "since": 0}
+    hours = max(1, int(env("ALARM_LOWBUSY_H", "3")))
+    # startable cards queued since: reset the moment the queue is empty
+    if not qok:
+        c["since"] = 0
+    elif not c.get("since"):
+        c["since"] = now
+    if now - int(c.get("time") or 0) >= int(env("ALARM_BUSY_TTL", "300")):
+        cmd = env("ALARM_BUSY_CMD", "") or os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "measure-worker-busy") + \
+            f" --json --causes --hours {hours}"
+        try:
+            r = subprocess.run(shlex.split(cmd), capture_output=True, text=True, timeout=60)
+            got = json.loads(r.stdout) if r.returncode == 0 else None
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            got = None
+        if isinstance(got, list):
+            c["time"] = now
+            c["rows"] = [x for x in got if isinstance(x, dict) and x.get("worker")]
+            old = c["unread"]
+            c["unread"] = {str(x.get("host") or x["worker"]): int(old.get(
+                str(x.get("host") or x["worker"]), 0)) + 1
+                for x in c["rows"] if x.get("unreadable")}
+    bad = sorted(h for h, n in c["unread"].items() if n >= 2)
+    return c, bad, bool(c.get("since")) and now - int(c["since"]) >= hours * 3600
+
+
+FLEET_CAUSES = ("p0-standby", "no-cards", "limits", "stop-all", "merge-backlog")
+# #1538: what to fix for a fleet cause, said on its line
+FLEET_FIX = {"merge-backlog": ": workable cards wait on an open PR, fix MERGE BACKLOG first",
+             # #1572: the router's split of p0-standby: not "no P0 card"
+             "p0-standby/in-review": ": P0 work waits on merges, not on cards; clear the review queue"}
+
+
+def cause_list(x):
+    cs = x.get("causes") or []
+    if isinstance(cs, dict):
+        cs = list(cs.items())
+    out = []
+    for e in cs:
+        try:
+            out.append((str(e[0]), float(e[1])))
+        except (TypeError, ValueError, IndexError, KeyError):
+            continue
+    out.sort(key=lambda e: -e[1])
+    return out
+
+
+def top_causes(x):
+    out = cause_list(x)
+    return ", ".join(f"{n} {round(m)}m" for n, m in out[:2])
+
+
+def recovered(now, workers):
+    """#1573: workers busy at every router tick of the last
+    ALARM_LOWBUSY_RECOVER_MIN (15) min: LOW-BUSY is a 3 h lagging measure,
+    so these drop out of the alarm line. Needs ticks covering the window
+    (first within 3 min of its start, newest under 5 min old). 0 = off."""
+    win = int(env("ALARM_LOWBUSY_RECOVER_MIN", "15")) * 60
+    if win <= 0:
+        return set()
+    by = {}
+    for r in tick_log(now, win / 3600 + 0.1):
+        if r["w"] in workers and int(r["t"]) >= now - win:
+            by.setdefault(r["w"], []).append(r)
+    return {w for w, rs in by.items()
+            if int(rs[0]["t"]) <= now - win + 180 and now - int(rs[-1]["t"]) <= 300
+            and all(str(r.get("state")) == "busy" for r in rs)}
+
+
+def low_busy(now, qok, workers, a, mode):
+    """#1404: LOW-BUSY lines; UNREADABLE lines for `show` only. #1489:
+    LOW-BUSY is in `check` too (a worker under 80% busy is lost time the
+    manager should hear about, not only see in the app)."""
+    c, bad, whole = busy_rows(now, qok)
+    for h in bad if mode == "show" else []:
+        a[f"busy:unreadable:{h}"] = (0, f"UNREADABLE {h}: busy % not readable twice in a row")
+    lim = int(env("ALARM_LOWBUSY_PCT", "80"))
+    hrs = max(1, int(env("ALARM_LOWBUSY_H", "3")))
+    logged = c.setdefault("logged", {})
+    low = []  # (worker, row, fleet cause or None, its minutes)
+    for x in c["rows"] if whole else []:
+        w = str(x["worker"])
+        if x.get("unreadable") or w not in workers or not isinstance(x.get("busy"), (int, float)):
+            continue
+        if x["busy"] >= lim:
+            continue
+        cl = cause_list(x)
+        base = cl[0][0].split("/")[0] if cl else ""
+        top = cl[0][0] if cl else ""
+        if top == "p0-standby/in-review":  # #1572: its own fleet cause
+            base = top
+        low.append((w, x, base if base in FLEET_CAUSES or base == "p0-standby/in-review" else None,
+                    cl[0][1] if cl else 0))
+
+    def build(low):
+        groups = {}
+        for w, _, f, m in low:
+            if f:
+                groups.setdefault(f, []).append((w, m))
+        lines = []  # (key, log key, text)
+        for f, ws in sorted(groups.items()):
+            if len(ws) >= 2:  # #1521: one fleet-wide cause, one fix, one line
+                names = ",".join(sorted(w for w, _ in ws))
+                lines.append((f"lowbusy:fleet:{f}", f"fleet:{f}",
+                              f"LOW-BUSY fleet: {names} {f} {round(sum(m for _, m in ws))}m" + FLEET_FIX.get(f, "")))
+        for w, x, f, _ in low:
+            if f and len(groups[f]) >= 2:
+                continue
+            why = top_causes(x)
+            lines.append((f"{w}:lowbusy", w,
+                          f"LOW-BUSY {w} {round(x['busy'])}% {hrs}h" + (f" ({why})" if why else "")))
+        return lines
+    rec = recovered(now, workers) if low else set()
+    for key, _, txt in build([e for e in low if e[0] not in rec]):
+        if "router:allidle" in a:  # one line per problem
+            t, line = a["router:allidle"]
+            a["router:allidle"] = (t, line + "; " + txt)
+        else:
+            a[key] = (0, txt)
+    for _, lk, txt in build(low):  # #1573: the log keeps the lost time
+        if now - int(logged.get(lk, 0)) >= int(env("ALARM_LOWBUSY_LOG_H", "6")) * 3600:
+            logged[lk] = now
+            log(txt)
+    try:
+        save(busy_cache_path(), c)
+    except OSError:
+        pass
+
+
+def active(now, seen=None, mode="check"):
+    """{key: (threshold_s, line)} for every problem seen now. seen: the
+    first-seen map of worker-alarm.json (HOST-BUSY names its age, #1403).
+    mode show adds LOW-BUSY lines (#1404)."""
+    seen = seen or {}
     if not route_enabled():
         return {"router:off": (0, "router ROUTER OFF: ROUTE_ENABLED is not 1; "
                                   "no worker is being fed")}
@@ -322,7 +796,7 @@ def active(now):
                               "see the wake log for the traceback")
     vs = hb.get("workers") if isinstance(hb.get("workers"), dict) else {}
     rs, fx = rows()
-    # #614: every worker without a run while worker-ok cards wait is a
+    # #614: every worker without a run while startable cards wait is a
     # problem whatever the reason, usage limits included (#612: "Alarm:
     # OK" for 3 idle workers and 27 Queued cards). busy/p0-standby = on
     # purpose or working; no-cards has its own alarm.
@@ -333,7 +807,7 @@ def active(now):
             w not in running and (vs.get(w) or {}).get("state")
             not in ("busy", "p0-standby", "no-cards", *BLOCKED) for w in workers):
         a["router:allidle"] = (mins("ALARM_ALLIDLE_MIN", 10),
-                               f"ALL IDLE: {len(qok)} worker-ok cards Queued, "
+                               f"ALL IDLE: {len(qok)} startable cards Queued, "
                                "no worker running; check the router verdicts")
     if any(isinstance(v, dict) and v.get("state") == "limits" for v in vs.values()):
         return a  # limits high: no starts on purpose (ALL IDLE still shown)
@@ -353,12 +827,30 @@ def active(now):
             a[f"{w}:blocked"] = (other, f"{w} {tag}: {fix}")
         elif s == "cap":
             a[f"{w}:cap"] = (other, f"{w} PR CAP: its PRs wait for my review")
+        elif s == "host-busy" and age is not None and age <= dead:
+            # #1403: the router holds this worker for a busy host; first-seen
+            # is kept by due(), cleared when the state goes away
+            hthr = mins("ALARM_HOST_BUSY_MIN", 10)
+            m = (now - seen.get(f"{w}:hostbusy", {}).get("first", now)) // 60
+            line = f"HOST-BUSY {w} {m}m load {load_now()}"
+            if m * 60 >= hthr:
+                line += " top: " + top_cpu()
+            a[f"{w}:hostbusy"] = (hthr, line)
+    hb_keys = [k for k in a if k.endswith(":hostbusy")]
+    ai = a.get("router:allidle")
+    if ai and hb_keys and now - seen.get("router:allidle", {}).get("first", now) >= ai[0] \
+            and all(now - seen.get(k, {}).get("first", now) >= a[k][0] for k in hb_keys):
+        # one merged line, not two alarms for the same stall
+        a["router:allidle"] = (ai[0], ai[1] + "; " + "; ".join(a.pop(k)[1] for k in hb_keys))
     if nocards:
-        # #1064: one fleet condition (every worker-ok card is held), one alarm
+        # #1064: one fleet condition (every startable card is held), one alarm
         a["router:nocards"] = (mins("ALARM_NOCARDS_MIN", 5),
-                               "router NO CARDS: no worker-ok card in Queued; "
+                               "router NO CARDS: no startable card in Queued; "
                                "free: " + ", ".join(nocards))
+    low_busy(now, qok, workers, a, mode)
     a.update(old_prs(now))
+    a.update(merge_p95(now))
+    flow_alarms(now, workers, a)
     for r in rs:
         if r[0] == "db":
             a["router:db"] = (0, f"router ROUTER DEAD: routes.db unreadable ({r[1][:80]})")
@@ -413,7 +905,7 @@ def due(now, a, st, repeat):
             if now < acks.get(k.split(":")[1], 0) or all(now < acks.get(w, 0) for w in free):
                 continue
         m = (now - e["first"]) // 60
-        out.append((k, e, f"{line} ({m} min)" if m else line))
+        out.append((k, e, f"{line} ({m} min)" if m and not k.endswith(":hostbusy") else line))
     return out
 
 
@@ -452,14 +944,16 @@ def run(a, sp):
     if a not in ([], ["show"]):
         print(next(p for p in __doc__.split("\n\n") if p.startswith("Usage")), file=sys.stderr)
         return 2
-    cur = active(now)
+    cur = active(now, st["seen"], "show" if a == ["show"] else "check")
     # an alarm that cleared ends its episode; old acks expire
     st["seen"] = {k: v for k, v in st["seen"].items() if k in cur}
     st["ack"] = {k: v for k, v in st["ack"].items() if v > now}
     repeat = mins("ALARM_REPEAT_MIN", 30)
+    firing = False
     for k, e, line in due(now, cur, st, repeat):
         if k == "router:off" and a == []:
             continue  # off on purpose: only `show` says so
+        firing = True
         if a == ["show"]:
             print(line)
         elif now - e["shown"] >= repeat:
@@ -473,7 +967,10 @@ def run(a, sp):
         save(sp, st)
     except OSError as e:
         print(f"worker-alarm: state not saved ({type(e).__name__})", file=sys.stderr)
-    return 0
+    # #1489: `check` exits 1 while an alarm is due (also when its repeat
+    # is not due yet); `show` is a report and exits 0 (its callers treat
+    # non-zero as "alarm tool failed")
+    return 1 if firing and a == [] else 0
 
 
 if __name__ == "__main__":

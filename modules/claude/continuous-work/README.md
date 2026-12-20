@@ -19,9 +19,17 @@ Ideas taken from hook-runner and context-reset (user's earlier projects); clutte
 
 The todo app's Wake button writes `~/.local/state/claude-setup/wake-request` and starts `claude-wake.service`. `wake-idle-claude.sh` reads and removes the file on every run; if it is under 10 minutes old and Claude is idle, it types "Wake button (automated wake-up): ..." even with an empty secretary queue. The usual guards still apply (STOP-ALL, idle file, user typing in the last 90 s). A request that finds Claude busy is dropped, not kept for later.
 
+## Merge sweep timer (#1553)
+
+`claude-merge-sweep.timer` runs `run-merge-sweep.sh` every 2 min: retarget stacked PRs, then merge green worker PRs (`MERGE_SWEEP_ENABLED=1` in `claude-wake.env`). It used to be a step of each wake run and took about 265 s of it, which delayed card hand-out (#1420). With the timer installed the wake run skips both steps; `MERGE_SWEEP_IN_WAKE=1` puts them back. Its log lines in `claude-work.log` start `merge-sweep: step`.
+
 ## Idle = asleep (#1087, off unless `ASLEEP_ENABLED=1` in `claude-wake.env`)
 
 An idle Claude re-reads its whole context on every wake-up. When the idle flag is older than `ASLEEP_AFTER_MIN` (30) and nothing waits (no user item, no worker PR to review, no Wake request), `wake-idle-claude.sh` types `/exit` once and writes `STATE_DIR/asleep`. `start-claude-work.sh` does not restart a slept session. Each timer tick (no AI) checks the same wake conditions; when one holds it removes `asleep`, writes `handoff.md` (counts only) and starts a fresh Claude. `start-work` by hand also wakes it. Compare usage before and after on `wiki/usage.md`.
+
+## Manager-off switch (#1596)
+
+`tools/manager-off MINUTES` (max 240; `--clear`, `--status`) writes `STATE_DIR/MANAGER-OFF` (the end, epoch seconds). While it holds, `wake-idle-claude.sh` types no wake line and starts no session (board refresh, router and sweeps still run). It expires by itself: the end is capped at file mtime + 4 h, an unreadable file counts as ended, and the next tick after the end removes it and wakes as usual. For the acceptance test of P0 #1420.
 
 ## Handoff
 
@@ -37,7 +45,10 @@ archives it (`handoff.md.done-<time>`), so it is acted on once. Max 6,000 charac
   handoff" prompt;
 - waits while a package manager runs, or while `~/.local/state/claude-setup/PAUSE`
   exists (the pause expires by itself after 60 minutes);
-- after 3 starts in an hour it stops and writes `ALERT-claude-work` (the start hook shows
+- planned handoff restarts (`restart-claude-work.sh` touches `RESTART-HANDOFF`) are tagged `handoff` in
+  `claude-work.starts` and do not count as crashes; they have their own cap of 8 per hour
+  (`MAX_HANDOFF_STARTS`, alert text says "handoff restarts"); a marker older than 10 minutes is ignored;
+- after 3 crash starts in an hour it stops and writes `ALERT-claude-work` (the start hook shows
   it). Log: `~/.local/state/claude-setup/claude-work.log`.
 
 User commands:
@@ -91,6 +102,10 @@ Pending approval check (#1115): a card in "Pending approval" must have a pending
 ## Secretary timer: retry, skip, reason line (#835)
 
 `secretary.timer` (every 2 min) runs `run-secretary.sh`: collect, qa-close, relay, then L2 triage. Each step gets one retry after 5 s (`RETRY_SLEEP`). If a GitHub/network/lock blip (HTTP 5xx, i/o or TLS timeout, connection reset, `database is locked`, 60 s timeout) still fails, the run logs `skipped: REASON` and exits 0, but does not write `secretary-last-ok`, so the heartbeat still shows a long outage. Any other error exits 1 with one `secretary: FAILED STEP: REASON` line on stderr, so `journalctl --user -u secretary.service` shows why (#835). Test: `tests/test_run_secretary.sh` (B1-B6).
+
+## QA notes timer (#1378)
+
+`qa-notes.timer` (every 10 min) runs `tools/write-qa-notes --hourly` (#1076) in its own unit, `qa-notes.service` (TimeoutStartSec 600). The tool skips unless its last run is at least 55 min old, so notes go out about once an hour. It used to run inside the secretary, where a 10-min run kept `secretary.service` "activating" and held the 2-min relay. Log: `journalctl --user -u qa-notes.service`. Tests: `tests/test_install_units.sh` (2j, 9i), `tests/test_run_secretary.sh` (QN1).
 
 ## Approval queue timer (#683)
 

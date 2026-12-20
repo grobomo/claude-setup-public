@@ -715,6 +715,20 @@ def stage_plan(text):
         raise
 
 
+def plan_used_before():
+    """#1323: "" if the staged text is new, else why gsu would refuse it
+    ("This plan already ran"). Checked before any "run gsu" ask, so the
+    user never types gsu for a used plan (#249)."""
+    env = dict(os.environ, STATE_DIR=os.path.dirname(PLANS_DIR),
+               PLANS_DIR=PLANS_DIR)
+    if TESTING:  # never read the real gsu logs from a test
+        env["ROOT_LOG"] = os.environ.get("ROOT_LOG", "/nonexistent")
+    p = subprocess.run(["sh", os.path.join(HERE, "..", "modules", "claude",
+                        "gsu-run", "check-sudo-plan-fresh.sh")],
+                       capture_output=True, text=True, env=env)
+    return (p.stdout + p.stderr).strip() if p.returncode == 1 else ""
+
+
 def unstage_plan():
     try:
         os.unlink(os.path.join(PLANS_DIR, QUEUE_PLAN))
@@ -817,6 +831,10 @@ def queue_ask(run_url):
         return 0
     # same step as the new ask: swap the staged plan (none: drop a stale one)
     stage_plan(plan) if plan else unstage_plan()
+    used = plan and plan_used_before()
+    if used:
+        unstage_plan()
+        die(f"no ask: {used}")
     fd, path = tempfile.mkstemp(suffix=".md")  # say -F: text from a file
     try:
         with os.fdopen(fd, "w") as f:
@@ -878,6 +896,9 @@ def main(a):
         cards = plan_cards(plan)
         if not cards:
             die("empty queue: no ask")
+        used = plan_used_before()
+        if used:
+            die(f"no ask: {used}")
         t = titles(plan)
         body = [f"[L4 claude] Approval queue: gsu, {len(cards)} card(s). "
                 "One gsu run does all of them. Each card is one gate; "

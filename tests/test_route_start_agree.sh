@@ -7,7 +7,7 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
 mkdir -p "$T/bin"
-printf '#!/bin/bash\ncase "$1 $2" in\n  "api user") echo owner ;;\n  "issue view") cat "%s/issue.json" ;;\n  *) exit 1 ;;\nesac\n' "$T" > "$T/bin/gh"
+printf '#!/bin/bash\ncase "$1 $2" in\n  "api user") echo owner ;;\n  "api repos/o/r/issues/7/events?per_page=100") ;;\n  "issue view") cat "%s/issue.json" ;;\n  *) exit 1 ;;\nesac\n' "$T" > "$T/bin/gh"
 chmod +x "$T/bin/gh"
 printf 'REPO=o/r\nPUBLIC_REPO=o/p\n' > "$T/board.env"
 export GH=$T/bin/gh BOARD_CONFIG=$T/board.env BOARD_CMD="" \

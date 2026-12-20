@@ -1,4 +1,5 @@
 # Scrolling in Claude Code
+<!-- Index: Scrolling in Claude Code -->
 
 Source: https://code.claude.com/docs/en/fullscreen (read 2026-12-05).
 

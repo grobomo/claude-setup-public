@@ -1,4 +1,5 @@
 # 0004: log e2e fails only on the CI runner
+<!-- Index: RCA 0004: log e2e fails only on the CI runner -->
 
 Found: 2026-12-10 CST, by CI (test-modules,
 log-forwarding-e2e, both matrix legs).

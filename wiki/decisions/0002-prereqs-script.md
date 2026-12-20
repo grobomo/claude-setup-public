@@ -1,4 +1,5 @@
 # 0002 A script installs the prerequisites
+<!-- Index: 0002 A script installs the prerequisites -->
 
 Date: 2026-12-05. Status: accepted.
 

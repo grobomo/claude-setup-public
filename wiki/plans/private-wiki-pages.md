@@ -1,4 +1,5 @@
 # Plan: private wiki pages (#69 part 2, option c)
+<!-- Index: Private wiki pages (#69 part 2) || done -->
 
 Status: done 2026-12-08 (steps 1-5, decision 0032). Open, waiting on user: whether to rewrite public history (#69; not planned). User chose b+c on #69: "make the
 gaps private and I'll access the private wiki over wireguard or ssh

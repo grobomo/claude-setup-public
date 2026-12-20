@@ -1,4 +1,5 @@
 # 0076 Shared browser image tar in /var/tmp (#693)
+<!-- Index: 0076: shared browser image tar in /var/tmp (#693) -->
 
 Status: accepted 2026-12-15 (manager, on merge of PR 483); was proposed 2026-12-15 (claude3, card #693; manager accepts on merge). Follows #670.
 
