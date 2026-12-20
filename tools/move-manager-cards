@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""move-manager-cards: one-time move of manager cards to the manager
+repo (B9c, #1693; plan wiki/plans/pipeline-rebuild-1420.md).
+
+  move-manager-cards [--apply]
+
+Lists open issues labelled `manager` in the worker repo. Dry-run by
+default: prints what it would do, changes nothing. With --apply it
+files each card in manager_repo() (same title, body plus a "Moved
+from" line) and comments on the old card "Moved to OWNER/REPO#N".
+A card whose comments already hold that line is skipped, so a re-run
+moves nothing twice. It never removes the router's label hold and
+never closes the old card (a later step).
+Needs MANAGER_REPO to differ from the worker repo, else it stops.
+Env: GH_BIN (default gh), REPO, MANAGER_REPO (see board_repo.py).
+Exit: 0 ok, 1 a card failed, 2 bad setup.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import board_repo
+
+GH = os.environ.get("GH_BIN", "gh")
+LABEL = "manager"
+MARK = re.compile(r"^Moved to ([\w.-]+/[\w.-]+#\d+)\s*$", re.M)
+
+
+def gh(*args):
+    r = subprocess.run([GH, *args], capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError(r.stderr.strip() or f"gh {args[0]} failed")
+    return r.stdout
+
+
+def moved_ref(card):
+    for c in card.get("comments") or []:
+        m = MARK.search(c.get("body") or "")
+        if m:
+            return m.group(1)
+    return ""
+
+
+def main(argv):
+    if any(a not in ("--apply",) for a in argv):
+        print(__doc__)
+        return 2
+    apply = "--apply" in argv
+    w, m = board_repo.board_repo(), board_repo.manager_repo()
+    if not w or not m or w == m:
+        print("move-manager-cards: manager repo is not set apart from "
+              "the worker repo; nothing to do", file=sys.stderr)
+        return 2
+    try:
+        cards = json.loads(gh("issue", "list", "--repo", w, "--label",
+                              LABEL, "--state", "open", "--limit", "500",
+                              "--json", "number,title,body,comments"))
+    except (RuntimeError, ValueError) as e:
+        print(f"move-manager-cards: cannot list cards: {e}", file=sys.stderr)
+        return 2
+    moved = failed = 0
+    for c in sorted(cards, key=lambda c: c["number"]):
+        n = c["number"]
+        old = moved_ref(c)
+        if old:
+            print(f"#{n}: already moved to {old}")
+            continue
+        if not apply:
+            print(f"#{n}: would move to {m}: {c['title']}")
+            moved += 1
+            continue
+        try:
+            body = f"{c.get('body') or ''}\n\nMoved from {w}#{n}\n"
+            with tempfile.NamedTemporaryFile("w", suffix=".md") as f:
+                f.write(body)
+                f.flush()
+                url = gh("issue", "create", "--repo", m, "--title",
+                         c["title"], "--body-file", f.name).strip()
+            num = url.rstrip("/").rsplit("/", 1)[-1]
+            if not num.isdigit():
+                raise RuntimeError(f"no issue number in {url!r}")
+            ref = f"{m}#{num}"
+            try:
+                gh("issue", "comment", str(n), "--repo", w,
+                   "--body", f"Moved to {ref}")
+            except RuntimeError as e:
+                # filed but not linked: say so, a re-run would file again
+                print(f"#{n}: FILED {ref} but the link comment failed "
+                      f"(add 'Moved to {ref}' by hand): {e}",
+                      file=sys.stderr)
+                failed += 1
+                continue
+            print(f"#{n}: moved to {ref}")
+            moved += 1
+        except RuntimeError as e:
+            print(f"#{n}: FAILED: {e}", file=sys.stderr)
+            failed += 1
+    print(f"{'moved' if apply else 'would move'} {moved} card(s), "
+          f"{failed} failed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

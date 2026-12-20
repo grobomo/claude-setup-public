@@ -43,6 +43,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import board_repo  # B9b (#1691): the repo comes from the resolver
 import worker_card  # #1499
 
 HOME = os.path.expanduser("~")
@@ -70,17 +71,7 @@ def call_timeout():
 
 
 def repo():
-    r = os.environ.get("REPO")
-    if r:
-        return r
-    try:
-        with open(os.path.join(HOME, ".config/claude-setup/board.env")) as f:
-            for line in f:
-                if line.startswith("REPO="):
-                    return line.split("=", 1)[1].strip()
-    except OSError:
-        pass
-    return ""
+    return board_repo.board_repo()
 
 
 def card_hash(title, body):
