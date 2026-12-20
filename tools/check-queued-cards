@@ -57,6 +57,10 @@ def env(k, d):
     return os.environ.get(k) or d
 
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import board_repo  # noqa: E402
+
+
 def state_dir():
     return env("STATE_DIR", os.path.join(
         env("XDG_STATE_HOME", os.path.expanduser("~/.local/state")), "claude-setup"))
@@ -223,7 +227,7 @@ def main(a):
     if os.path.exists(os.path.join(state_dir(), "STOP-ALL")):
         log("STOP-ALL set; not checking")
         return 0
-    repo = env("REPO", public_repo())
+    repo = board_repo.board_repo() or public_repo()
     if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", repo):
         log("no repo (REPO or PUBLIC_REPO in board.env)")
         return 2

@@ -23,6 +23,9 @@ Exit 0, 1 gh failed, 2 usage.
 import json, math, os, re, statistics, subprocess, sys, tempfile, time
 from datetime import datetime, timezone
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import board_repo  # noqa: E402
+
 # Thresholds: the only place (#960). A job over any of them gets a card.
 FLAKY_MIN = 2          # flaky shas in 7 days
 FAIL_RATE_MAX = 10.0   # percent of finished attempts on main
@@ -54,15 +57,7 @@ def resolve_repos():
             REPO = ""
     if not ok(REPO):
         raise RuntimeError("no repo: set CI_REPO=OWNER/NAME or run in a checkout gh knows")
-    b = os.environ.get("REPO", "")
-    if not b:
-        try:
-            for line in open(os.path.expanduser(
-                    "~/.config/claude-setup/board.env"), encoding="utf-8"):
-                if line.startswith("REPO="):
-                    b = line.split("=", 1)[1].strip().strip('"')
-        except OSError:
-            pass
+    b = board_repo.manager_repo()  # manager posts (B9b, #1697)
     BOARD_REPO = b if ok(b) else ""
 
 
