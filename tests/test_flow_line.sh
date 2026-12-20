@@ -81,6 +81,19 @@ chk "startable" '"startable": 1'
 chk "free" '"free": 1'
 chk "P0 no startable" '"p0_no_startable_min": 2'
 chk "no source stays null" '"manager_actions": null'
+
+# #1679 lock-held error rows are not error time; a real error is
+L=$T/lh.jsonl
+{
+ echo "{\"t\":$((N-1800)),\"w\":\"w1\",\"state\":\"ok\"}"
+ echo "{\"t\":$((N-1200)),\"w\":\"w1\",\"state\":\"error\",\"why\":\"lock-held\"}"
+ echo "{\"t\":$((N-600)),\"w\":\"w1\",\"state\":\"ok\"}"
+} >"$L"
+em() { : >"$FLOW_FILE"; FLOW_NOW=$N FLOW_GH=$T/gh FLOW_MEASURE=$T/measure ROUTE_WORKER_TICKS=$L "$F" row >/dev/null; grep -o '"error_min_h": [0-9.null]*' "$FLOW_FILE"; }
+[ "$(em)" = '"error_min_h": 0.0' ] && ok "lock-held row adds 0 error min" || no "lock-held: $(em)"
+echo "{\"t\":$((N-300)),\"w\":\"w1\",\"state\":\"error\",\"why\":\"assign\"}" >>"$L"
+echo "{\"t\":$((N-240)),\"w\":\"w1\",\"state\":\"ok\"}" >>"$L"
+[ "$(em)" = '"error_min_h": 1.0' ] && ok "real error still counts" || no "real error: $(em)"
 # stale ticks (router not ticking) give null, not a good value
 : >"$FLOW_FILE"
 FLOW_NOW=$((N+7200)) FLOW_GH=$T/gh FLOW_MEASURE=$T/measure ROUTE_WORKER_TICKS=$T/ticks.jsonl "$F" row >/dev/null

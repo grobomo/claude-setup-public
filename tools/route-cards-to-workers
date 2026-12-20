@@ -1019,6 +1019,57 @@ def p0_standby_check(verdict, p0, now, dry):
                  f"startable p0-of-{p0['card']} cards (#597).", dry)
 
 
+def p0_unlabeled(cards, p0):
+    """#1677: open worker-ok cards whose title names the P0 card (#N) but
+    lack p0-of-N: the router routes only labeled cards under P0, so they
+    wait unseen. Sorted card numbers. Never labels them ("from #N" can be
+    a non-P0 feature)."""
+    n = p0["card"]
+    pat = re.compile(r"#%d(?!\d)" % n)
+    lab = f"p0-of-{n}"
+    return sorted(x["number"] for x in cards
+                  if x.get("state") == "OPEN" and x["number"] != n
+                  and x.get("status") in ("Queued", "Now")
+                  and "worker-ok" in x.get("labels", []) and lab not in x.get("labels", [])
+                  and pat.search(str(x.get("title") or "")))
+
+
+def p0_unlabeled_check(verdict, cards, p0, dry):
+    """#1677: while a worker waits in p0-standby, one line per unlabeled
+    card ("#N names #P but lacks p0-of-P") on every tick, and one secretary
+    p0 item per card, once (STATE/P0-unlabeled holds "P0card:N" keys)."""
+    if not p0 or not any((v or {}).get("state") == "p0-standby" for v in verdict.values()):
+        return []
+    n = p0["card"]
+    nums = p0_unlabeled(cards, p0)
+    for c in nums:
+        print(f"#{c} names #{n} but lacks p0-of-{n}")
+    mark = os.path.join(p0_dir(), "P0-unlabeled")
+    try:
+        with open(mark) as f:
+            done = set(f.read().split())
+    except OSError:
+        done = set()
+    new = [c for c in nums if f"{n}:{c}" not in done]
+    if not new or dry:
+        return nums
+    sec = env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary"))
+    for c in new:
+        try:
+            run(sec, "add-local", "p0", f"P0 #{n}: #{c} lacks p0-of-{n}",
+                f"#{c} names #{n} but lacks the p0-of-{n} label, so workers in "
+                f"p0-standby skip it. If it is P0 work add the label; if not, ignore "
+                f"(the router never labels, #1677).")
+        except (RuntimeError, subprocess.SubprocessError, OSError) as e:
+            print(f"#{c}: unlabeled item not queued ({e}); retry next tick")
+            continue
+        done.add(f"{n}:{c}")
+        with open(mark + ".tmp", "w") as f:
+            f.write("\n".join(sorted(done)) + "\n")
+        os.replace(mark + ".tmp", mark)
+    return nums
+
+
 def p0_mark(p0, pending, dry):
     """#467: STATE/P0-pending exists while the P0 has no startable card
     (the comms app shows "waiting for plan"). The first pending tick of
@@ -4095,6 +4146,7 @@ def main(a):
     star = []
     if assigned and p0:  # #597
         step("p0_standby", p0_standby_check, r.verdict, p0, int(time.time()), dry)
+        step("p0_unlabeled", p0_unlabeled_check, r.verdict, cards, p0, dry)  # #1677
     if assigned:  # verdicts are fresh only after a full assign
         ok_s, sv = step("starved", starved, r.verdict, int(time.time()), dry)
         star = sv if ok_s else []

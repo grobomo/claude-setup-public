@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""file-manager-reminders: file a manager card when a reminder is due (#1678).
+
+  tools/file-manager-reminders          # one tick (the user timer runs this)
+
+Reads config/manager-reminders.conf: one reminder per line, TAB-separated
+  NAME  SCHEDULE  CHECKLIST_FILE (relative to the repo root)
+SCHEDULE: "every 4h :17" (UTC hours that are a multiple of 4, minute 17)
+          "daily 08:17 CST" (CST, CDT, UTC or an IANA zone name)
+The minute must not be 0 or 30 (off-the-hour, so reminders do not pile up
+on the busy marks). Rules:
+  - one card per due time: after a restart or reboot, any number of missed
+    slots files ONE card (only the latest due time counts)
+  - the previous card of that name still open: nothing is filed
+  - the card body is the checklist plus the latest flow.jsonl row
+  - the card is added with `board add Queued ... --label manager`
+  - every filing, skip and error is one line in the log
+A reminder seen for the first time files at once if a slot has passed.
+Env (tests): REMINDERS_NOW (ISO, UTC) REMINDERS_CONF REMINDERS_STATE
+REMINDERS_LOG FLOW_FILE BOARD_CMD
+"""
+import datetime as dt
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME")
+                         or os.path.expanduser("~/.local/state"), "claude-setup")
+CONF = os.environ.get("REMINDERS_CONF") or os.path.join(ROOT, "config", "manager-reminders.conf")
+STATE = os.environ.get("REMINDERS_STATE") or os.path.join(STATE_DIR, "manager-reminders.json")
+LOG = os.environ.get("REMINDERS_LOG") or os.path.join(STATE_DIR, "manager-reminders.log")
+FLOW = os.environ.get("FLOW_FILE") or os.path.join(STATE_DIR, "flow.jsonl")
+BOARD = shlex.split(os.environ.get("BOARD_CMD") or os.path.join(ROOT, "tools", "board"))
+FIXED = {"UTC": 0, "CST": -6, "CDT": -5}
+UTC = dt.timezone.utc
+
+
+def now():
+    s = os.environ.get("REMINDERS_NOW")
+    return dt.datetime.fromisoformat(s).replace(tzinfo=UTC) if s else dt.datetime.now(UTC)
+
+
+def log(msg):
+    os.makedirs(os.path.dirname(LOG), exist_ok=True)
+    with open(LOG, "a") as f:
+        f.write(f"{now().strftime('%Y-%m-%dT%H:%M:%SZ')} {msg}\n")
+
+
+def zone(name):
+    if name in FIXED:
+        return dt.timezone(dt.timedelta(hours=FIXED[name]))
+    import zoneinfo
+    return zoneinfo.ZoneInfo(name)
+
+
+def last_due(sched, t):
+    """latest due time <= t (UTC datetime); ValueError on a bad schedule."""
+    m = re.fullmatch(r"every (\d+)h :(\d\d)", sched)
+    if m:
+        n, minute = int(m.group(1)), int(m.group(2))
+        if n < 1 or 24 % n or minute > 59 or minute in (0, 30):
+            raise ValueError("every Nh needs N dividing 24 and an off-the-hour minute")
+        c = t.replace(hour=t.hour // n * n, minute=minute, second=0, microsecond=0)
+        return c if c <= t else c - dt.timedelta(hours=n)
+    m = re.fullmatch(r"daily (\d\d):(\d\d) (\S+)", sched)
+    if m:
+        hh, mm, tz = int(m.group(1)), int(m.group(2)), zone(m.group(3))
+        if hh > 23 or mm > 59 or mm in (0, 30):
+            raise ValueError("daily needs HH:MM with an off-the-hour minute")
+        loc = t.astimezone(tz)
+        c = loc.replace(hour=hh, minute=mm, second=0, microsecond=0)
+        if c > loc:
+            c = c - dt.timedelta(days=1)
+        return c.astimezone(UTC)
+    raise ValueError(f"unknown schedule {sched!r}")
+
+
+def run_board(*args):
+    p = subprocess.run([*BOARD, *args], capture_output=True, text=True, timeout=120)
+    return p.returncode, (p.stdout + p.stderr).strip()
+
+
+def flow_row():
+    try:
+        with open(FLOW) as f:
+            rows = [x for x in f.read().splitlines() if x.strip()]
+        return rows[-1][:800] if rows else "(flow.jsonl is empty)"
+    except OSError:
+        return "(no flow.jsonl)"
+
+
+def main():
+    try:
+        state = json.load(open(STATE))
+    except (OSError, ValueError):
+        state = {}
+    try:
+        lines = open(CONF).read().splitlines()
+    except OSError as e:
+        log(f"ERROR config unreadable: {e}")
+        return 1
+    t, bad = now(), 0
+    for line in lines:
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        f = line.split("\t")
+        if len(f) != 3:
+            log(f"ERROR bad config line: {line[:60]!r}")
+            bad = 1
+            continue
+        name, sched, check = (x.strip() for x in f)
+        try:
+            due = last_due(sched, t)
+        except Exception as e:  # bad schedule or zone: skip this one only
+            log(f"ERROR {name}: {e}")
+            bad = 1
+            continue
+        stamp = due.strftime("%Y-%m-%dT%H:%MZ")
+        st = state.get(name) or {}
+        if st.get("due", "") >= stamp:
+            continue
+        if st.get("card"):
+            rc, out = run_board("is-open", str(st["card"]))
+            if rc == 0:
+                log(f"SKIP {name} due {stamp}: card #{st['card']} still open")
+                st["due"] = stamp
+                state[name] = st
+                continue
+            if rc != 1:
+                log(f"ERROR {name}: is-open #{st['card']} failed (rc {rc}), retry next tick")
+                bad = 1
+                continue
+        try:
+            checklist = open(os.path.join(ROOT, check)).read().strip()
+        except OSError as e:
+            log(f"ERROR {name}: checklist unreadable: {e}")
+            bad = 1
+            continue
+        body = (f"Reminder {name}, due {stamp}.\n\n{checklist}\n\n"
+                f"Latest flow row (flow.jsonl):\n{flow_row()}\n")
+        with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as tf:
+            tf.write(body)
+        try:
+            rc, out = run_board("add", "Queued", f"Reminder: {name} ({stamp})",
+                                "-F", tf.name, "--label", "manager")
+        finally:
+            os.unlink(tf.name)
+        m = re.search(r"#(\d+)", out)
+        if rc != 0 or not m:
+            log(f"ERROR {name}: board add failed (rc {rc}): {out[:120]!r}")
+            bad = 1
+            continue
+        state[name] = {"due": stamp, "card": int(m.group(1))}
+        log(f"FILED {name} due {stamp}: card #{m.group(1)}")
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    tmp = STATE + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(state, fh, indent=1)
+    os.replace(tmp, STATE)
+    return bad
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -59,4 +59,20 @@ chk "S3 alarm text says merges, not no P0 card" 'grep -q "P0 work waits on merge
 setup "5"; blk; r; r
 chk "S4 one sub-card without a PR -> none-startable" '[ "$(hb state)" = p0-standby ] && [ "$(hb sub)" = none-startable ]'
 chk "S5 none-startable keeps the old alarm text" 'grep -q "no P0 card to start" "$T/log"'
+
+# #1677: unlabeled sub-cards named in the title; 7 labeled, 8 unlabeled, 10 not P0 work (no worker-ok)
+setup "5"; blk
+python3 -I - "$T/cards.json" <<'PY'
+import json,sys
+c=json.load(open(sys.argv[1]))
+b={"state":"OPEN","status":"Queued","prio":1,"pin":False}
+c.append(dict(b,number=7,title="x (#9 S5)",labels=["worker-ok","p0-of-9","blocked"]))
+c.append(dict(b,number=8,title="y (#9 S6)",labels=["worker-ok"]))
+c.append(dict(b,number=10,title="z from #9",labels=[]))
+c.append(dict(b,number=11,title="w #99 thing",labels=["worker-ok"]))
+json.dump(c,open(sys.argv[1],"w"))
+PY
+: >"$T/log"; r; r; r
+chk "U1 line names only the unlabeled card" 'grep -q "^#8 names #9 but lacks p0-of-9" <<<"$OUT" && ! grep -q "^#7 names\|^#10 names\|^#11 names" <<<"$OUT"'
+chk "U2 one secretary item, once over three ticks" '[ "$(grep -c "^sec .*#8 lacks p0-of-9" "$T/log")" = 1 ] && ! grep -q "^sec .*#7 lacks" "$T/log"'
 echo "passed $P failed $F"; [ "$F" = 0 ]

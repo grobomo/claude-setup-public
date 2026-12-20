@@ -1,0 +1,9 @@
+[Unit]
+Description=Check for due manager reminders every 10 minutes (#1678)
+
+[Timer]
+OnCalendar=*:07/10
+Persistent=true
+
+[Install]
+WantedBy=timers.target
