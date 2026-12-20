@@ -7,7 +7,8 @@
 # A review the router writes is picked up by the next run (~2 min).
 # Lock: route-merge-green-prs takes merge.lock (shared with
 # hand-merge-pr, #1363), never routes.db.lock, so router runs are not
-# blocked by it. Env: STATE_DIR, PROJECT_DIR, RETARGET_CMD, MERGE_CMD.
+# blocked by it. Env: STATE_DIR, PROJECT_DIR, RETARGET_CMD, MERGE_CMD,
+# MAIN_RED_CMD (#1592: tools/check-main-red after the sweep).
 set -u
 [ "${MERGE_SWEEP_ENABLED:-}" = 1 ] || exit 0
 ST=${STATE_DIR:-$HOME/.local/state/claude-setup}
@@ -26,4 +27,6 @@ RC=${RETARGET_CMD-$P/tools/retarget-stacked-prs}
 step retarget timeout -k 10 300 "$RC" || log "retarget failed (rc $?)"
 MC=${MERGE_CMD-$P/tools/route-merge-green-prs}
 step sweep timeout -k 10 300 "$MC" || log "merge sweep failed (rc $?)"
+# #1592: a red main after a PR merge files one revert card (best effort)
+step main-red timeout -k 10 120 "${MAIN_RED_CMD-$P/tools/check-main-red}" || log "main-red check failed (rc $?)"
 exit 0
