@@ -11,6 +11,11 @@ from" line) and comments on the old card "Moved to OWNER/REPO#N".
 A card whose comments already hold that line is skipped, so a re-run
 moves nothing twice. It never removes the router's label hold and
 never closes the old card (a later step).
+After a full --apply run with 0 failures it writes the marker file
+manager-cards-moved in the state dir (STATE_DIR, else XDG state);
+route-cards-to-workers and route-start then stop holding cards that
+have the manager label (#1708). No marker: the hold stays. Dry-run,
+or any failure, writes none.
 Needs MANAGER_REPO to differ from the worker repo, else it stops.
 Env: GH_BIN (default gh), REPO, MANAGER_REPO (see board_repo.py).
 Exit: 0 ok, 1 a card failed, 2 bad setup.
@@ -24,6 +29,8 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import board_repo
+import atomic_write
+import worker_card
 
 GH = os.environ.get("GH_BIN", "gh")
 LABEL = "manager"
@@ -101,6 +108,16 @@ def main(argv):
             failed += 1
     print(f"{'moved' if apply else 'would move'} {moved} card(s), "
           f"{failed} failed")
+    if apply and not failed:
+        try:
+            d = worker_card.state_dir()
+            os.makedirs(d, exist_ok=True)
+            atomic_write.write_atomic(
+                os.path.join(d, worker_card.MOVED_MARK), "moved\n")
+        except OSError as e:
+            print(f"move-manager-cards: cannot write marker: {e}",
+                  file=sys.stderr)
+            return 1
     return 1 if failed else 0
 
 
