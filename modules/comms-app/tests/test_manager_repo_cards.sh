@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2016,SC2034,SC1091  # check strings run via eval
 # #1701: the comms app lists manager-repo cards (MANAGER_REPO, via
 # tools/board_repo.py) with full OWNER/REPO#N refs, shows them by full
 # ref, and refuses a bare #N that is in both repos. Fake gh, no network.
