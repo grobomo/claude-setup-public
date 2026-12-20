@@ -9,6 +9,8 @@
 #      `systemd-analyze --user verify`: it breaks systemctl --user)
 #    PreToolUse (Bash) -> guard-protected-merge.py (hand `gh pr
 #      merge` of a protected-path PR needs "Manager: OK" on head, #578)
+#    PreToolUse (Bash) -> guard-manager-ok.py (no "Manager: OK on
+#      SHA" review over a "changes" auto-review of that head, #1659)
 #    PreToolUse (Bash) -> deny-raw-gh-comment.py (no gh issue/pr
 #      comment: use tools/secretary say, #605)
 #    PreToolUse (Bash) -> deny-pipeline-actions.py (no hand-merge-pr,
@@ -86,6 +88,8 @@ want = {"SessionStart": [c(f'sh "{rel}/show-session-facts.sh"')],
                        # hand gh pr merge of protected PRs needs Manager: OK (#578)
                        # explicit limit; the hook keeps its own 45 s budget under it (#602)
                        dict(c(f'python3 -I "{rel}/guard-protected-merge.py"'), timeout=60),
+                       # manager: no "Manager: OK" over a "changes" auto-review (#1659)
+                       c(f'python3 -I "{rel}/guard-manager-ok.py"'),
                        # manager: no raw gh comment, use secretary say (#605)
                        c(f'python3 -I "{rel}/deny-raw-gh-comment.py"'),
                        # manager: no pipeline actions without break-glass (#1597)
