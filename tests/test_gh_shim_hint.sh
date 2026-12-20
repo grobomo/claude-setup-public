@@ -26,7 +26,7 @@ HINT='hint: watch checks with\n  gh event listen --repo x\nhint: done\n'
 chk() {  # name expected-stderr
   if [ "$got" = "$2" ]; then echo "PASS  $1"; else echo "FAIL  $1 got=[$got]"; fail=1; fi
 }
-run() { PATH=$P timeout 10 gh pr view 1 2>&1 >/dev/null; }
+run() { PATH=$P timeout 10 gh pr view 1 2>"$T/err" >/dev/null; cat "$T/err"; }
 # T1 limit path (limit on, SKIP unset): hint dropped, other lines kept
 got=$(FAKE_ERR="warn one\n${HINT}warn two\n" run); chk "T1 limit path drops hint" "$(printf 'warn one\nwarn two')"
 # T2 SKIP path (inside gh_limit.run) also filtered
@@ -37,7 +37,7 @@ got=$(FAKE_SPLIT=1 FAKE_ERR='hint: watch\n  gh ev' FAKE_ERR2='ent listen now\naf
 got=$(FAKE_ERR='keep\nhint: x\n  gh event listen' run); chk "T4 final flush drops hint" "keep"
 got=$(FAKE_ERR='keep\nhint: other advice\n  more' run); chk "T5 non-event hint kept at EOF" "$(printf 'keep\nhint: other advice\n  more')"
 # T6 failing gh: rc kept, text kept
-out=$(FAKE_RC=3 FAKE_ERR='boom\n' PATH=$P gh x 2>&1 >/dev/null); rc=$?
+FAKE_RC=3 FAKE_ERR='boom\n' PATH=$P gh x 2>"$T/err" >/dev/null; rc=$?; out=$(cat "$T/err")
 [ "$out" = boom ] && [ $rc = 3 ] && echo "PASS  T6 rc and stderr kept" || { echo "FAIL  T6 rc=$rc out=$out"; fail=1; }
 # T7 stdout untouched; GH_SHIM_NO_FILTER keeps the hint
 out=$(PATH=$P FAKE_ERR="$HINT" gh pr view 1 2>/dev/null)
