@@ -18,3 +18,4 @@ tools/finish-deploy-requests|exempt|gh pr create with fixed retire body
 tools/grade-worker-pr|mention|help text only
 tools/dispatch-queued-cards|mention|comment text only
 tools/audit-manager-role|mention|comment text only
+tools/move-manager-cards|exempt|fixed "Moved to REPO#N" link comment, no result claim
