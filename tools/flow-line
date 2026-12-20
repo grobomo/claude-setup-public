@@ -13,7 +13,7 @@ its only writer; kept to the last 10080 rows = 7 days). Alarm events go to
 flow-alarms.jsonl next to it.
 
 Row: {"t", "busy": {worker: % over 3 h}, "since_merge_min", "p95_min"
-(approved -> merged), "merges_h", "ci_min_per_merge", "batch_ratio",
+(approved -> merged), "merges_h", "merges_h_4h", "ci_min_per_merge", "batch_ratio",
 "startable", "free", "p0_no_startable_min", "error_min_h", "open_prs",
 "manager_actions", "claims_checks", "claims_refused", "claims_p95_s",
 "claims_breakglass"}. The claims_* fields (#1700, B10) come from
@@ -23,6 +23,8 @@ and never good, so it changes no alarm (manager_actions has no source yet).
 batch_ratio comes from tools/measure-batch-ratio over the sweep log
 (claude-work.log next to flow.jsonl) and ci_min_per_merge from
 tools/measure-ci-per-merge (#1721); a failing tool gives null.
+merges_h_4h = merges in the last 4 h / 4; the merges_h alarm judges it
+(>= 8), not the noisy single hour (#1725).
 p95_min starts at the first APPROVED review; a merged PR with none (router
 merges) starts at createdAt instead (#1721).
 
@@ -53,7 +55,7 @@ KEEP_ROWS = 10080
 FIRE_AFTER, CLEAR_AFTER = 2, 3
 TICK_MAX_GAP = 15 * 60
 PR_EVERY = 15 * 60  # tick: PR rates are re-read this often
-PR_KEYS = ("since_merge_min", "p95_min", "merges_h", "open_prs")
+PR_KEYS = ("since_merge_min", "p95_min", "merges_h", "merges_h_4h", "open_prs")
 
 
 def busy_min(r):
@@ -75,8 +77,10 @@ ALARMS = [
      lambda v: v > 30, "<= 30", "merger-run-now"),
     ("p95", "approved->merged p95", lambda r: r.get("p95_min"),
      lambda v: v > 60, "<= 60 min", "merger-run-now"),
-    ("merges_h", "merges/h", lambda r: r.get("merges_h"),
-     lambda v: v < 10, ">= 10", "merger-run-now"),
+    # one hour is too noisy (1, 5, 9, 5, 9, 12, 15): judge the 4 h average
+    # (#1725, wiki/reports/1420-merge-rate.md); merges_h stays for display
+    ("merges_h", "merges/h (4 h avg)", lambda r: r.get("merges_h_4h"),
+     lambda v: v < 8, ">= 8", "merger-run-now"),
     ("ci_min", "CI min/merge", lambda r: r.get("ci_min_per_merge"),
      lambda v: v > 15, "<= 15", "shrink-batch"),
     ("batches", "batches landed/built", lambda r: r.get("batch_ratio"),
@@ -162,7 +166,8 @@ def iso(s):
 
 def pr_metrics(now):
     gh = os.environ.get("FLOW_GH", "gh")
-    out = {"since_merge_min": None, "p95_min": None, "merges_h": None, "open_prs": None}
+    out = {"since_merge_min": None, "p95_min": None, "merges_h": None,
+           "merges_h_4h": None, "open_prs": None}
     op = run_json([gh, "pr", "list", "--state", "open", "--limit", "300", "--json", "number"])
     if op is not None:
         out["open_prs"] = len(op)
@@ -174,6 +179,8 @@ def pr_metrics(now):
     if merged:
         out["since_merge_min"] = round((now - merged[-1]) / 60)
     out["merges_h"] = sum(1 for t in merged if t > now - 3600)
+    # 4 h average (#1725); gh --limit 100 covers 4 h up to 25 merges/h
+    out["merges_h_4h"] = round(sum(1 for t in merged if t > now - 4 * 3600) / 4, 2)
     waits = []
     for p in mg:
         m = iso(p.get("mergedAt"))
@@ -405,7 +412,7 @@ def facts(rows):
     act = [a for a in ALARMS if replay(rows, a)]
     bm = busy_min(r)
     s = (f"flow: busy>={fmt(bm, '%')} last-merge {fmt(r.get('since_merge_min'), 'm')} "
-         f"p95 {fmt(r.get('p95_min'), 'm')} merges/h {fmt(r.get('merges_h'))} "
+         f"p95 {fmt(r.get('p95_min'), 'm')} merges/h {fmt(r.get('merges_h'))} (4h {fmt(r.get('merges_h_4h'))}) "
          f"open PRs {fmt(r.get('open_prs'))} startable {fmt(r.get('startable'))}/free {fmt(r.get('free'))} "
          f"P0-none {fmt(r.get('p0_no_startable_min'), 'm')} errors {fmt(r.get('error_min_h'), 'm/h')} "
          f"claims {fmt(r.get('claims_checks'))}/refused {fmt(r.get('claims_refused'))} "

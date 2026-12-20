@@ -8,7 +8,7 @@ ok() { echo "ok   $1"; }
 no() { echo "FAIL $1"; fail=1; }
 export FLOW_FILE=$T/flow.jsonl XDG_STATE_HOME=$T/state
 mkdir -p "$T/state"
-GOOD='{"t":1,"busy":{"w1":90,"w2":85},"since_merge_min":10,"p95_min":30,"merges_h":12,"ci_min_per_merge":10,"batch_ratio":0.9,"startable":5,"free":1,"p0_no_startable_min":0,"error_min_h":0,"open_prs":8,"manager_actions":0,"claims_p95_s":10}'
+GOOD='{"t":1,"busy":{"w1":90,"w2":85},"since_merge_min":10,"p95_min":30,"merges_h":12,"merges_h_4h":9,"ci_min_per_merge":10,"batch_ratio":0.9,"startable":5,"free":1,"p0_no_startable_min":0,"error_min_h":0,"open_prs":8,"manager_actions":0,"claims_p95_s":10}'
 # row FIELD JSON: the good row with one field replaced
 row() { python3 -I -c '
 import json, sys
@@ -30,7 +30,7 @@ done <<'EOL'
 busy {"w1":90,"w2":50} busy
 since_merge_min 45 since_merge
 p95_min 90 p95
-merges_h 3 merges_h
+merges_h_4h 3 merges_h
 ci_min_per_merge 20 ci_min
 batch_ratio 0.2 batches
 startable 2 startable
@@ -232,4 +232,21 @@ cl >/dev/null
 out=$(cl)
 echo "$out" | grep -q "ALARM claims_p95 fire" && ok "claims: p95 75 s flagged as a breach" || no "claims p95 alarm: $out"
 FLOW_FILE=$C/flow.jsonl "$F" facts | grep -q "claims 20/refused 3 p95 75s break-glass 2" && ok "claims: in the facts line" || no "claims facts: $(FLOW_FILE=$C/flow.jsonl "$F" facts)"
+
+# #1725 merges_h_4h: hourly merges 1,15,9,9 (newest first) -> 4 h avg 8.5
+mg=""; h=0
+for c in 1 15 9 9; do
+  for i in $(seq "$c"); do mg="$mg{\"number\":$i,\"mergedAt\":\"$(iso $((N-h*3600-60*i)))\"},"; done
+  h=$((h+1))
+done
+printf '#!/bin/sh\ncase "$*" in *"--state open"*) echo "[]";; *) cat %s/mg.json;; esac\n' "$T" >"$T/gh4"
+echo "[${mg%,}]" >"$T/mg.json"; chmod +x "$T/gh4"
+: >"$FLOW_FILE"
+FLOW_NOW=$N FLOW_GH=$T/gh4 FLOW_MEASURE=$T/measure ROUTE_WORKER_TICKS=$T/ticks.jsonl "$F" row >/dev/null
+r=$(cat "$FLOW_FILE")
+chk "4h fixture: last hour 1" '"merges_h": 1,'
+chk "4h fixture: 4 h average 8.5" '"merges_h_4h": 8.5'
+"$F" facts | grep -q "(4h 8.5)" && ok "facts shows the 4 h average" || no "facts 4h: $("$F" facts)"
+{ row merges_h 1; row merges_h 1; } >"$FLOW_FILE"
+on merges_h && no "merges_h 1 with 4h avg 9 fired" || ok "single bad hour, good 4 h avg: no alarm"
 exit $fail
