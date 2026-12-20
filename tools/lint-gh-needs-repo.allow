@@ -1,0 +1,6 @@
+# FILE reason (#1658). A tool listed here may call gh without -R.
+next-wiki-number run by hand inside a clone; gh finds the repo from the git remote
+check-protected-paths usage text in a comment/help, not a call
+measure-merge-wait help text, not a call
+report-pr-workflow-times help text, not a call
+report-l1-dispatch text printed for the manager, not a call

@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""Lint (#1658, #1640): a gh pr/issue/run command in tools/ needs -R or
+--repo (or a repo-carrying env like GH_REPO) within 4 lines, because the
+router's cwd is not a git repo. Allow-list: tools/lint-gh-needs-repo.allow,
+lines "FILE reason". Exit 1 and list the hits when any are left."""
+import os, re, sys
+here = os.path.dirname(os.path.abspath(__file__))
+tools = sys.argv[1] if len(sys.argv) > 1 else here
+SUB = (r"gh (pr|issue|run) (list|view|checks|comment|edit|close|merge|diff|"
+       r"status|create|watch|rerun|ready|reopen)\b")
+# A real call: shell command position, or a Python string that starts
+# with it and carries a --flag (not a log message or doc text).
+CMD = re.compile(r"(^\s*|\$\(|\bif |\|\| |&& |timeout \d+ )" + SUB +
+                 r"|[\"']" + SUB + r".* --[a-z]")
+OK = re.compile(r"(^|[\s\"'+])(-R|--repo)([\s\"'=]|$)|GH_REPO")
+allow = set()
+try:
+    for l in open(os.path.join(here, "lint-gh-needs-repo.allow")):
+        if l.strip() and not l.startswith("#"):
+            allow.add(l.split()[0])
+except OSError:
+    pass
+bad = []
+for f in sorted(os.listdir(tools)):
+    p = os.path.join(tools, f)
+    if f in allow or f.endswith(".allow") or not os.path.isfile(p):
+        continue
+    try:
+        lines = open(p, encoding="utf-8").read().split("\n")
+    except (UnicodeDecodeError, OSError):
+        continue
+    for i, l in enumerate(lines):
+        if l.lstrip().startswith("#") or not CMD.search(l):
+            continue
+        if not OK.search("\n".join(lines[max(0, i - 1):i + 5])):
+            bad.append(f"{f}:{i+1}: {l.strip()[:60]}")
+print("\n".join(bad))
+sys.exit(1 if bad else 0)
