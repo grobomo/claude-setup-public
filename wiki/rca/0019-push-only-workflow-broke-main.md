@@ -1,4 +1,5 @@
 # 0019: main CI red after merging PR 43 (push-only workflow)
+<!-- Index: RCA 0019: main CI red after merging PR 43 (push-only workflow) -->
 
 Found: 2026-12-13 21:40 CST, by me (PR 39 showed a failed `comms-app` check for files it never touched).
 

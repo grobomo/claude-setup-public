@@ -82,11 +82,41 @@ def gh(*a):
     return r.stdout
 
 
+TOO_LARGE = re.compile(r"HTTP 406|too_large|maximum number of files", re.I)
+TOP = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+
+
+def pr_diff(n, repo, name_only=False):
+    """#1491: gh pr diff, or a local git diff when GitHub refuses a diff
+    over 300 files (HTTP 406 too_large). Fetches into a private ref of
+    this clone: no checkout, the work tree is not touched."""
+    extra = ["--name-only"] if name_only else []
+    r = subprocess.run(["gh", "pr", "diff", n, "-R", repo, *extra], capture_output=True, text=True)
+    if not r.returncode:
+        return r.stdout
+    if not TOO_LARGE.search(r.stderr):
+        die(f"gh failed: {r.stderr.strip()[:300]}")
+    base = gh("pr", "view", n, "-R", repo, "--json", "baseRefName", "--jq", ".baseRefName").strip()
+    url = os.environ.get("PR_GIT_URL") or f"https://github.com/{repo}.git"  # tests: a local repo
+    ref = f"refs/grade-worker-pr/{n}"
+    git = lambda *x: subprocess.run(["git", "-C", TOP, *x], capture_output=True, text=True)
+    f = git("fetch", "-q", "--no-write-fetch-head", url,
+            f"+refs/heads/{base}:{ref}/base", f"+refs/pull/{n}/head:{ref}/head")
+    if f.returncode:
+        die(f"diff too large for gh and git fetch failed: {f.stderr.strip()[:300]}")
+    d = git("diff", *extra, f"{ref}/base...{ref}/head")
+    if d.returncode:
+        die(f"git diff failed: {d.stderr.strip()[:300]}")
+    print(f"note: gh pr diff too large; used local git diff of PR {n}", file=sys.stderr)
+    return d.stdout
+
+
 STAT_ROW = re.compile(r"^[ \t]*(\S*\{[^}|]*\}\S*|\S+)[ \t]+\|[ \t]+(?:\d|Bin\b)", re.M)  # #950: binary rows too
 STAT_SUM = re.compile(r"\b(\d+) files? changed")
 # Only: "passed N", "N passed" (word-bounded: "bypass 2" is no claim), "N checks".
 # "check N" is not a claim ("check #886", "check 1 of the card").
-CLAIM = re.compile(r"\bpass(?:ed)?\b\D{0,3}(\d+)\b|\b(\d+)[ \t]+(?:pass(?:ed)?|checks?)\b", re.I)
+# #1515: only spaces, ":" or "=" may sit between "pass(ed)" and N, so "PASS  R0 x" is no claim.
+CLAIM = re.compile(r"\bpass(?:ed)?\b[ \t:=]{0,3}(\d+)\b|\b(\d+)[ \t]+(?:pass(?:ed)?|checks?)\b", re.I)
 
 
 def stat_problem(body, files):
@@ -143,7 +173,12 @@ def count_problem(diff, body):
         elif ln.startswith("+") and re.match(r"\+[ \t]*check[ \t]", ln):
             found[cur] = found.get(cur, 0) + 1
     found = {f: n for f, n in found.items() if "test" in f}
+    in_mut = False
     for line in body.splitlines():
+        if re.match(r"\s{0,3}#{1,6}\s", line):  # #1515: a mutation section runs to the next heading
+            in_mut = bool(re.search(r"mutation|mutant", line, re.I))
+        if in_mut or re.search(r"mutation|mutant", line, re.I):
+            continue  # its "passed 2 failed 1" is the mutant's run, not a claim
         named = [f for f in found if os.path.basename(f) in line]
         tgt = named[0] if named else (next(iter(found)) if len(found) == 1 else None)
         if not tgt:
@@ -264,9 +299,9 @@ def main(a):
         if not REPO:
             die("no REPO (set REPO or PUBLIC_REPO= in board.env)")
         n = a[0]
-        diff = gh("pr", "diff", n, "-R", REPO)
+        diff = pr_diff(n, REPO)
         body = gh("pr", "view", n, "-R", REPO, "--json", "body", "--jq", ".body")
-        files = gh("pr", "diff", n, "-R", REPO, "--name-only").split()
+        files = pr_diff(n, REPO, name_only=True).split()
     elif len(a) in (2, 3) and a[0] == "--fix-stat":
         base = a[2] if len(a) == 3 else "origin/main"
         try:

@@ -1,4 +1,5 @@
 # Lessons: Claude setup training manual
+<!-- Index: Lessons (training manual) -->
 
 How lessons change (user asked on #69, 2026-12-08): unlike decision
 records, a lesson may be corrected, but only by adding a dated

@@ -1,4 +1,5 @@
 # Plan: manager decides "needs you" cards; one approval queue (#450)
+<!-- Index: Pending approval queue: manager decides, one gsu or deploy for all || accepted, #450 -->
 
 Status: done 2026-12-15 (accepted 2026-12-14, user vision #450; board status, approval-queue gsu batch, apply-pending-approvals workflow, howto, decision 0063).
 

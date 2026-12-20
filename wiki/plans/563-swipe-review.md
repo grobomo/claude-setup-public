@@ -1,4 +1,5 @@
 # Plan: swipe review of gsu steps (#563)
+<!-- Index: Swipe review of gsu steps || first part built, #563 -->
 
 Status: built: (c) (#1085); (b) built (#1078); parts 1-4 and (a) built (#794).
 

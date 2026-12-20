@@ -1,4 +1,5 @@
 # Plan: daily reflection on issues (#206)
+<!-- Index: Daily reflection on issues (#206) || built -->
 
 Status: built (steps 1-5, #206, #1027). Cost check 2026-12-17 (#1034): 4 runs in 7 days (first run 2026-12-13), 0 failed, per run mean $0.42, max $0.53, under both caps; no tuning needed. Approved on #206.
 

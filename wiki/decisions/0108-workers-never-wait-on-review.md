@@ -1,4 +1,5 @@
 # 0108: workers never wait on manager review
+<!-- Index: 0108 Workers never wait on manager review -->
 
 Status: accepted, 2026-12-17 (card #1174). Decided by the user (comms #1148).
 

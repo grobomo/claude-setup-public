@@ -39,7 +39,7 @@ r() { OUT=$(python3 -I "$S" "$@" 2>&1); RC=$?; LOG=$(cat "$T/log" 2>/dev/null); 
 r
 chk "F1 dry run names the first item, files nothing" '[[ $OUT == "would file aa"* ]] && [ ! -s "$T/log" ] && [ ! -e "$T/st.json" ]'
 r --apply
-chk "F2 apply files ONE card: Queued, worker-ok, Plan body" '[ "$(grep -c ^board "$T/log")" = 1 ] && [[ $LOG == *"[add] [Queued] [Job A] [Plan: do A more A] [--label] [worker-ok]"* ]]'
+chk "F2 apply files ONE card: Queued, no worker-ok (#1499), Plan body" '[ "$(grep -c ^board "$T/log")" = 1 ] && [[ $LOG == *"[add] [Queued] [Job A] [Plan: do A more A] [--label] [P4]"* ]]'
 chk "F3 never the manager label" '[[ $LOG != *manager* ]]'
 STANDING_NOW=1000100 r --apply
 chk "F4 next run: A not due (7d), B is filed" '[[ $OUT == "filed bb"* ]] && [ "$(grep -c ^board "$T/log")" = 2 ]'
@@ -88,7 +88,7 @@ STANDING_LIST=$T/empty.md r
 chk "B1 dry run: top unfiled entry (j2; j1 has a filed line), nothing changed" '[[ $OUT == "would file j2: Job 2" ]] && [ ! -s "$T/log" ] && [ ! -e "$T/st.json" ]'
 cp "$T/backlog.md" "$T/backlog.orig"
 STANDING_LIST=$T/empty.md r --apply
-chk "B2 apply files j2 as P4 worker-ok Queued card" '[ "$(grep -c ^board "$T/log")" = 1 ] && [[ $LOG == *"[add] [Queued] [Job 2] [Plan: do two] [--label] [worker-ok] [--label] [P4]"* ]]'
+chk "B2 apply files j2 as P4 Queued card, no worker-ok (#1499)" '[ "$(grep -c ^board "$T/log")" = 1 ] && [[ $LOG == *"[add] [Queued] [Job 2] [Plan: do two] [--label] [P4]"* ]]'
 chk "B3 backlog.md byte-identical; state has backlog:j2 only" 'cmp -s "$T/backlog.md" "$T/backlog.orig" && grep -q "\"backlog:j2\"" "$T/st.json" && ! grep -q "backlog:j3" "$T/st.json"'
 STANDING_LIST=$T/empty.md r --apply
 chk "B4 next run files j3, not j2 again; j1 (hand-written filed line) never" '[[ $OUT == "filed j3"* ]] && [[ $LOG == *"[Job 3]"* ]] && [[ $LOG != *"[Job 1]"* ]] && cmp -s "$T/backlog.md" "$T/backlog.orig"'
@@ -96,7 +96,7 @@ STANDING_LIST=$T/empty.md r --apply
 chk "B5 all filed: nothing due, no card" '[[ $OUT == "nothing due" ]] && [ "$(grep -c ^board "$T/log")" = 2 ]'
 rm -f "$T/st.json"; : >"$T/log"
 r --apply
-chk "B7 a due standing job goes before the backlog, and is P4" '[[ $OUT == "filed aa"* ]] && [[ $LOG == *"[worker-ok] [--label] [P4]"* ]] && ! grep -q "Job 1" "$T/log"'
+chk "B7 a due standing job goes before the backlog, and is P4" '[[ $OUT == "filed aa"* ]] && [[ $LOG == *"[--label] [P4]"* ]] && [[ $LOG != *worker-ok* ]] && ! grep -q "Job 1" "$T/log"'
 cp "$T/backlog.md" "$T/b2.md"; echo "- filed: #7" >>"$T/b2.md"
 BACKLOG_LIST=$T/none STANDING_LIST=$T/empty.md r
 chk "B8 backlog file missing: nothing due, rc 0" '[[ $OUT == "nothing due" ]] && [ $RC = 0 ]'

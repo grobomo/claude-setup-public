@@ -9,13 +9,21 @@
 #   "ci: NAMES"   a red check and none pending (names are
 #                 worker-chosen text: the router sanitizes them)
 #   ""            green, pending, UNKNOWN, closed, or no checks
-# Red: CheckRun conclusion FAILURE, CANCELLED, TIMED_OUT,
+# Red: CheckRun conclusion FAILURE, TIMED_OUT,
 # ACTION_REQUIRED, STARTUP_FAILURE; StatusContext state FAILURE,
 # ERROR (the two shapes in statusCheckRollup).
+# CANCELLED (#1390) is not red: when it is the only non-green result
+#   the tool reruns those runs (gh run rerun --failed) once per head,
+#   the one write this tool does, and reports pending true; a second
+#   cancel on the same head is red: "ci: cancelled twice: NAMES", the
+#   normal fix path with MAX_FIXES.
 # pending (#312): true while a check still runs (open PRs only).
 # changes (#340, #344): true when the manager asked for a change
-#   after the head commit: a comment or review newer than the head
-#   commit's committedDate, by the owner login, that has a line
+#   after the last real commit: a comment or review newer than the
+#   committer date of the newest PR commit with fewer than 2 parents
+#   (#1541: merge commits, e.g. an auto "Merge branch 'main'", do not
+#   count; all merges -> the newest commit; empty list -> the head
+#   commit), by the owner login, that has a line
 #   "<!-- manager: changes -->" (alone, or after one speaker tag such
 #   as "[L4 claude] ": the secretary adds it, #746) or starts with "[claude] Review:
 #   changes" or "[L4 claude] Review: changes". A bare "Manager
@@ -26,7 +34,15 @@
 #   #879: not when the file pr-N-HEAD12.ok exists in the auto-reviews dir
 #   (written by tools/approve-pr, see review_dir()): the send-back crossed
 #   a push. A comment never clears it: all actors post as one login.
-#   Open PRs only; one gh pr view each. gh error -> false.
+#   Open PRs only; REST reads (#1374, not GraphQL): comments and
+#   reviews, plus the PR commit list only when a candidate ask
+#   exists (#1541): 2 or 3 per PR. gh error -> false.
+# sent_back (#1575): a manager change request newer than the last
+#   real commit exists (as changes, but also when the worker body
+#   answers it or an .ok file crossed it): the router keeps the PR
+#   out of the review wake until a push.
+# ok_head (#1575): an owner review starting "Manager: OK" on the
+#   head commit (guard-protected-merge.py OK_PREFIX): already OK'd.
 # merged (#331): mergedAt (ISO 8601, UTC "Z"), "" if not merged.
 # ask_at (#547): epoch seconds of that comment, 0 if none. A "changes"
 #   review newer than the last fix run is a new ask even on the same
@@ -36,14 +52,18 @@
 # Owner: ROUTE_OWNER, else gh api user (only when an open PR exists),
 #   kept 1 h in STATE_DIR/route-prs-owner (#1167: one call per hour,
 #   not one per route-prs process).
+# route-prs --batch (#1530): stdin lines "WORKER CARD"; one JSON line
+#   {worker,card,prs} per row, same prs as the single call; one set of
+#   list reads, REST reads in 8 threads.
 # route-prs --open (#699): every OPEN PR on a worker branch
 #   (claudeN/CARD-*): [{number,url,head,branch,worker,card,bodytag}].
 #   One light gh call (no checks). The router auto-reviews the ones
 #   it has no route for (orphans).
 set -u
 if [[ $# -eq 1 && $1 == --open ]]; then set -- --open 0
+elif [[ $# -eq 1 && $1 == --batch ]]; then set -- --batch 0
 elif ! [[ $# -eq 2 && $1 =~ ^[a-z0-9]+$ && ${2:-} =~ ^[0-9]+$ ]]; then
-  echo "usage: route-prs WORKER CARD | route-prs --open" >&2; exit 2
+  echo "usage: route-prs WORKER CARD | --open | --batch" >&2; exit 2
 fi
 C=${BOARD_CONFIG:-$HOME/.config/claude-setup/board.env}
 R=$(sed -n 's/^PUBLIC_REPO=//p' "$C" 2>/dev/null | tail -1)
@@ -65,8 +85,8 @@ export GH_CALLER=route-prs
 python3 -I -c '
 import hashlib, json, os, re, subprocess, sys, time
 from datetime import datetime
-RED_RUN = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED",
-           "STARTUP_FAILURE"}
+RED_RUN = {"FAILURE", "TIMED_OUT", "ACTION_REQUIRED",
+           "STARTUP_FAILURE"}  # #1390: CANCELLED is not red, see rerun()
 def pending(x):
     if x.get("state") != "OPEN":
         return False
@@ -99,6 +119,57 @@ def fix(x):
     if pending or not red:
         return ""
     return "ci: " + ", ".join(sorted(set(red)))
+def cancelled_runs(x, names):
+    """#1390: run ids of CANCELLED checks of an open PR whose checks all
+    finished and none is red; [] otherwise (also [] on a conflict).
+    names (a list the caller passes) gets the cancelled check names."""
+    if x.get("state") != "OPEN" or fix(x) or pending(x):
+        return []
+    ids = set()
+    for c in x.get("statusCheckRollup") or []:
+        if c.get("conclusion") == "CANCELLED":
+            names.append(c.get("name") or "?")
+            m = re.search(r"/actions/runs/([0-9]+)", c.get("detailsUrl") or "")
+            if m:
+                ids.add(m.group(1))
+    return sorted(ids)
+def state_dir():
+    return os.environ.get("STATE_DIR") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+        "claude-setup")
+def rerun(x):
+    """#1390: (pending, fix) while cancelled runs are rerun. Reruns
+    once per head: the marker file route-rerun/pr-N-HEAD12 is written
+    after the first successful rerun; a second cancel on that head
+    finds it and is red: fix "ci: cancelled twice: NAMES" (normal fix
+    path and MAX_FIXES, no second rerun, no silent stall). gh failure:
+    no marker, so the next tick tries again."""
+    names = []
+    ids = cancelled_runs(x, names)
+    head = x.get("headRefOid") or ""
+    if not ids or not head:
+        return False, ""
+    f = os.path.join(state_dir(), "route-rerun",
+                     "pr-%s-%s" % (x["number"], head[:12]))
+    if os.path.exists(f):
+        return False, "ci: cancelled twice: " + ", ".join(sorted(set(names)))
+    ok = False
+    for i in ids:
+        r = subprocess.run([os.environ.get("GH") or "gh", "run", "rerun", i,
+                            "--failed", "-R", sys.argv[3]],
+                           capture_output=True, text=True, timeout=60)
+        if r.returncode == 0:
+            ok = True
+        else:
+            print("route-prs: rerun %s: %s" % (i, r.stderr.strip()[:200]),
+                  file=sys.stderr)
+    if ok:
+        try:
+            os.makedirs(os.path.dirname(f), exist_ok=True)
+            open(f, "w").close()
+        except OSError:
+            pass
+    return ok, ""
 def when(t):
     return datetime.fromisoformat((t or "").replace("Z", "+00:00"))
 MARKER = "<!-- manager: changes -->"
@@ -155,26 +226,70 @@ def owner():
                     pass  # no cache is only slower
         OWNER.append(o)
     return OWNER[0]
+ITEM = (".[] | {login: .user.login, body, at: (.created_at // .submitted_at),"
+        " sha: (.commit_id // \"\")}")
+def rest(path, jq):
+    """#1374: `gh api --paginate PATH --jq JQ`; one JSON value per
+    line (a string for a plain field). Raises on a gh error."""
+    r = subprocess.run([os.environ.get("GH") or "gh", "api", "--paginate",
+                        path, "--jq", jq],
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode != 0:
+        raise OSError("gh api rc %d" % r.returncode)
+    out = []
+    for l in r.stdout.splitlines():
+        if l.strip():
+            try:
+                out.append(json.loads(l))
+            except ValueError:
+                out.append(l.strip())
+    return out
+FLAGS = {}  # #1575: number -> {"sent_back", "ok_head"}
+OK_PREFIX = "Manager: OK"  # same as guard-protected-merge.py
 def ask(x):
-    """(body, epoch) of the newest change request after the head commit, or None."""
+    """(body, epoch) of the newest change request after the last non-merge commit, or None.
+    #1575: also sets FLAGS[number]: sent_back (such a request exists,
+    even if answered or crossed by an OK) and ok_head (a "Manager: OK"
+    review on the head commit)."""
     if x.get("state") != "OPEN":
         return None
     try:
-        r = subprocess.run([os.environ.get("GH") or "gh", "pr", "view",
-                            str(x["number"]), "-R", sys.argv[3], "--json",
-                            "comments,reviews,commits"],
-                           capture_output=True, text=True, timeout=60)
-        d = json.loads(r.stdout) if r.returncode == 0 else {}
-        head = when(d["commits"][-1]["committedDate"])
-        me = owner()
-        hits = [(when(m.get("createdAt") or m.get("submittedAt")), m.get("body"))
-                for m in (d.get("comments") or []) + (d.get("reviews") or [])
-                if me and (m.get("author") or {}).get("login") == me
-                and asks(m.get("body"))]
-        hits = [h for h in hits if h[0] > head]
+        # #1374: REST, not `gh pr view` (GraphQL, 304 reads/h).
+        # REST has its own hourly budget.
+        n = x["number"]
+        q = "%s?per_page=100"
+        ms = (rest(q % ("repos/%s/issues/%s/comments" % (R, n)), ITEM) +
+              rest(q % ("repos/%s/pulls/%s/reviews" % (R, n)), ITEM))
+        head = x.get("headRefOid") or ""
+        oks = [m for m in ms if head and m.get("sha") == head and
+               (m.get("body") or "").lstrip().startswith(OK_PREFIX)]
+        ms = [m for m in ms if asks(m.get("body"))]
+        me = owner() if ms or oks else ""  # gh api user only when needed
+        FLAGS[n] = {"sent_back": False, "ok_head":
+                    any(me and m.get("login") == me for m in oks)}
+        hits = [(when(m.get("at")), m.get("body")) for m in ms
+                if me and m.get("login") == me]
+        if not hits:
+            return None
+        # #1541: the reference time is the newest commit with < 2
+        # parents: a "Merge branch 'main'" pushed by a branch
+        # updater after a send-back must not hide it. All merges
+        # (or none listed): the newest commit of any kind.
+        cs = rest(q % ("repos/%s/pulls/%s/commits" % (R, n)),
+                  ".[] | {d: .commit.committer.date,"
+                  " m: ((.parents | length) > 1)}")
+        own = [when(c["d"]) for c in cs if not c["m"]]
+        own = own or [when(c["d"]) for c in cs]
+        if not own:  # empty list: the head commit date, as before
+            sha = x.get("headRefOid") or ""
+            own = [when(rest("repos/%s/commits/%s" % (R, sha),
+                             ".commit.committer.date")[0])]
+        ref = max(own)
+        hits = [h for h in hits if h[0] > ref]
         if not hits:
             return None
         t, body = max(hits, key=lambda h: h[0])
+        FLAGS[n]["sent_back"] = True
         # #879: the manager approved this head locally: the send-back
         # crossed a worker push.
         if approved(x):
@@ -251,25 +366,33 @@ if sys.argv[1] == "--open":  # #699
                         "bodytag": body_tag(x.get("body"))})
     print(json.dumps(out))
     sys.exit(0)
-p = sys.argv[1] + "/" + sys.argv[2] + "-"
-# #1091: "--state all -L 100" only sees the newest 100 PRs, so a
-# long-lived open PR (about 170 PRs old) dropped out and the router
-# called the card "ended without a PR". Open PRs never age out of
-# "--state open"; merge them in by number. (Merged/closed ones are
-# only needed since the run started: the window is fine for those.)
+# #1530: --batch reads "WORKER CARD" lines on stdin and answers all of
+# them with one set of list reads. One JSON line per row:
+# {"worker","card","prs":[...same list as the single call...]}.
+if sys.argv[1] == "--batch":
+    rowsin = [l.split() for l in sys.stdin.read().splitlines() if l.strip()]
+    wc = [(w, int(c)) for w, c in rowsin]
+else:
+    wc = [(sys.argv[1], int(sys.argv[2]))]
 _light = "number,state,url,headRefName,headRefOid,mergedAt,body"
 _by = {x["number"]: x for x in gh_list(
     "pr", "list", "-R", R, "--state", "open", "-L", "100", "--json", _light)}
 for x in gh_list("pr", "list", "-R", R, "--state", "all", "-L", "100",
                  "--json", _light):
     _by.setdefault(x["number"], x)
-mine = [x for x in _by.values() if x["headRefName"].startswith(p)]
-if any(x["state"] == "OPEN" for x in mine):
+# #1091: open PRs never age out of "--state open"; merge them in by number.
+def pick(worker, card):
+    p = "%s/%d-" % (worker, card)
+    return [x for x in _by.values() if x["headRefName"].startswith(p)]
+_mine = {k: pick(*k) for k in dict.fromkeys(wc)}
+if any(x["state"] == "OPEN" for m in _mine.values() for x in m):
     more = {y["number"]: y for y in gh_list(
         "pr", "list", "-R", R, "--state", "open", "-L", "100", "--json",
         "number,mergeable,statusCheckRollup")}
-    for x in mine:
-        x.update(more.get(x["number"]) or {})
+    for m in _mine.values():
+        for x in m:
+            if x["state"] == "OPEN":
+                x.update(more.get(x["number"]) or {})
 def reddit(body):
     """#567: the "Reddit-query: TEXT" lines of a PR body (worker text:
     DATA). The router decides how many to run."""
@@ -278,16 +401,30 @@ def reddit(body):
 
 
 
-out = []
-for x in mine:
-    a = ask(x)
-    out.append({"number": x["number"], "state": x["state"],
-                "url": x["url"], "head": x.get("headRefOid", ""),
-                "fix": fix(x), "pending": pending(x),
-                "changes": a is not None, "ask": a[0] if a else "",
-                "ask_at": a[1] if a else 0,
-                "merged": x.get("mergedAt") or "",
-                "reddit": reddit(x.get("body")),
-                "bodytag": body_tag(x.get("body"))})
-print(json.dumps(out))
+
+# the 3 REST reads per open PR are the slow part: run them side by side
+from concurrent.futures import ThreadPoolExecutor
+_open = {x["number"]: x for m in _mine.values() for x in m
+         if x["state"] == "OPEN"}
+with ThreadPoolExecutor(max_workers=8) as ex:
+    _ask = dict(zip(_open, ex.map(ask, _open.values())))
+def build(x):
+    rr, rfix = rerun(x)
+    a = _ask.get(x["number"])
+    return {"number": x["number"], "state": x["state"],
+            "url": x["url"], "head": x.get("headRefOid", ""),
+            "fix": fix(x) or rfix, "pending": pending(x) or rr,
+            "changes": a is not None, "ask": a[0] if a else "",
+            "ask_at": a[1] if a else 0,
+            "sent_back": FLAGS.get(x["number"], {}).get("sent_back", False),
+            "ok_head": FLAGS.get(x["number"], {}).get("ok_head", False),
+            "merged": x.get("mergedAt") or "",
+            "reddit": reddit(x.get("body")),
+            "bodytag": body_tag(x.get("body"))}
+if sys.argv[1] == "--batch":
+    for (w, c), m in _mine.items():
+        print(json.dumps({"worker": w, "card": c,
+                          "prs": [build(x) for x in m]}))
+else:
+    print(json.dumps([build(x) for x in _mine[wc[0]]]))
 ' "$1" "$2" "$R"

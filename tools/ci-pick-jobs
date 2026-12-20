@@ -1,0 +1,24 @@
+#!/bin/bash
+# Pick the test-modules jobs for this run (#1333).
+# Prints one line, jobs=[...], to $GITHUB_OUTPUT
+# (stdout if unset). Run from a full clone.
+#   push to main : diff HEAD^..HEAD (first parent)
+#   other push   : diff against merge-base origin/main
+#   schedule, workflow_dispatch: all jobs ["*"]
+# Fails open: any doubt or odd output -> all jobs.
+cd "$(dirname "$0")/.." || exit 1
+wf=${CI_WORKFLOW:-.github/workflows/test-modules.yml}
+out_to=${GITHUB_OUTPUT:-/dev/stdout}
+all() { echo 'jobs=["*"]' >>"$out_to"; exit 0; }
+[ "${GITHUB_EVENT_NAME:-}" = push ] || all
+if [ "${GITHUB_REF:-}" = refs/heads/main ]; then
+  from=$(git rev-parse --verify -q HEAD^1) || all
+else
+  from=$(git merge-base origin/main HEAD) || all
+fi
+files=$(git diff --name-only --no-renames "$from" HEAD) || all
+[ -n "$files" ] || all
+out=$(printf '%s\n' "$files" | python3 tools/select-ci-jobs "$wf") || all
+# Empty or odd output would skip every job: fail open.
+case "$out" in 'jobs=["'*) ;; *) all ;; esac
+echo "$out" | tee -a "$out_to"

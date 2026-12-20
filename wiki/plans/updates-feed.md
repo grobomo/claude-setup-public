@@ -1,4 +1,5 @@
 # Plan: Updates feed with an "account manager" (#233)
+<!-- Index: Updates feed with an account manager (#233) || approved, building -->
 
 Status: waiting on user: step 4, the user trying the feed (#233). Steps 1-3 built 2026-12-12 (UF1-UF7; checked 2026-12-14). The user approved building it ("Sounds good build it"). The user wants Slack-style update cards: one per issue that changed, short summary, similar ones grouped and cleared in bulk; swipe right opens the issue, swipe left dismisses and marks it read.
 

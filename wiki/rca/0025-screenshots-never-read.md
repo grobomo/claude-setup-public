@@ -1,4 +1,5 @@
 # 0025: user screenshots were never opened by anyone
+<!-- Index: RCA 0025: user screenshots were never opened by anyone -->
 
 Found: 2026-12-15, while reading #621 (the user had posted
 screenshots and the answer said they "could not be read").

@@ -1,4 +1,5 @@
 # 0058: one shellcheck version: CI pinned to the server's EPEL release
+<!-- Index: 0058 one shellcheck version: CI pinned to the server's EPEL release (#329) -->
 
 Status: accepted 2026-12-14 (card #329). The CI step lands with the workflow patch in the #329 PR (a manager push: workers lack the workflow token scope). Follows [0018](0018-epel-almalinux-altarch.md) (EPEL ShellCheck on the server). Lesson: [312 local check vs CI drift](../lessons/312-local-check-vs-ci-drift.md).
 

@@ -1,0 +1,120 @@
+#!/bin/bash
+# Tests for tools/flow-line (#1594): hysteresis per alarm, collectors, actions.
+D=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+F=${FLOW_TOOL:-$D/tools/flow-line}
+fail=0
+ok() { echo "ok   $1"; }
+no() { echo "FAIL $1"; fail=1; }
+export FLOW_FILE=$T/flow.jsonl XDG_STATE_HOME=$T/state
+mkdir -p "$T/state"
+GOOD='{"t":1,"busy":{"w1":90,"w2":85},"since_merge_min":10,"p95_min":30,"merges_h":12,"ci_min_per_merge":10,"batch_ratio":0.9,"startable":5,"free":1,"p0_no_startable_min":0,"error_min_h":0,"open_prs":8,"manager_actions":0}'
+# row FIELD JSON: the good row with one field replaced
+row() { python3 -I -c '
+import json, sys
+r = json.loads(sys.argv[1]); r[sys.argv[2]] = json.loads(sys.argv[3]); print(json.dumps(r))
+' "$GOOD" "$1" "$2"; }
+good() { row t 1; }
+on() { "$F" alarms | grep -q "ALARM $1"; }
+
+while read -r fld badv name; do
+  { good; good; row "$fld" "$badv"; } >"$FLOW_FILE"
+  on "$name" && no "$name: one bad row fired" || ok "$name: one bad row alone fires nothing"
+  row "$fld" "$badv" >>"$FLOW_FILE"
+  on "$name" && ok "$name: fires after 2 bad rows" || no "$name: did not fire after 2"
+  { good; good; } >>"$FLOW_FILE"
+  on "$name" && ok "$name: still on after 2 good rows" || no "$name: cleared too early"
+  good >>"$FLOW_FILE"
+  on "$name" && no "$name: not cleared after 3 good rows" || ok "$name: clears after 3 good rows"
+done <<'EOL'
+busy {"w1":90,"w2":50} busy
+since_merge_min 45 since_merge
+p95_min 90 p95
+merges_h 3 merges_h
+ci_min_per_merge 20 ci_min
+batch_ratio 0.2 batches
+startable 2 startable
+p0_no_startable_min 12 p0_none
+error_min_h 7 errors
+open_prs 40 open_prs
+manager_actions 3 manager
+EOL
+
+for v in 40 8 40 8 40; do row open_prs $v; done >"$FLOW_FILE"
+on open_prs && no "alternating rows fired" || ok "alternating bad/good rows fire nothing"
+{ row open_prs 40; row open_prs null; row open_prs 40; } >"$FLOW_FILE"
+on open_prs && ok "null row is skipped, 2 bad still fire" || no "null row broke the streak"
+"$F" facts | grep -q "ALARMS open_prs (action merger-run-now)" && ok "facts names alarm and action" || no "facts: $("$F" facts)"
+good >"$FLOW_FILE"
+"$F" facts | grep -q "no alarms" && ok "facts: no alarms" || no "facts clean: $("$F" facts)"
+
+# collectors: fake gh, fake measure, fake router ticks
+N=1800000000
+iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
+cat >"$T/gh" <<EOT
+#!/bin/sh
+case "\$*" in
+*"--state open"*) echo '[{"number":1},{"number":2},{"number":3}]' ;;
+*) echo '[{"number":9,"mergedAt":"$(iso $((N-600)))","latestReviews":[{"state":"APPROVED","submittedAt":"$(iso $((N-1800)))"}]},{"number":8,"mergedAt":"$(iso $((N-7200)))","latestReviews":[]}]' ;;
+esac
+EOT
+cat >"$T/measure" <<'EOT'
+#!/bin/sh
+echo '[{"worker":"w1","host":"local","busy":90},{"worker":"w2","host":"h","unreadable":true}]'
+EOT
+chmod +x "$T/gh" "$T/measure"
+for k in 0 1 2; do
+  t=$((N-120+k*60))
+  echo "{\"t\":$t,\"w\":\"w1\",\"state\":\"p0-standby\",\"sub\":\"none-startable\",\"queued_ok\":1}"
+  echo "{\"t\":$t,\"w\":\"w2\",\"state\":\"busy\",\"queued_ok\":1}"
+done >"$T/ticks.jsonl"
+: >"$FLOW_FILE"
+FLOW_NOW=$N FLOW_GH=$T/gh FLOW_MEASURE=$T/measure ROUTE_WORKER_TICKS=$T/ticks.jsonl "$F" row >/dev/null
+r=$(cat "$FLOW_FILE")
+chk() { echo "$r" | grep -q "$2" && ok "collect: $1" || no "collect: $1 ($r)"; }
+chk "open PRs" '"open_prs": 3'
+chk "min since merge" '"since_merge_min": 10'
+chk "merges per hour" '"merges_h": 1'
+chk "approved->merged p95" '"p95_min": 20'
+chk "busy per worker" '"w1": 90'
+chk "startable" '"startable": 1'
+chk "free" '"free": 1'
+chk "P0 no startable" '"p0_no_startable_min": 2'
+chk "no source stays null" '"manager_actions": null'
+# stale ticks (router not ticking) give null, not a good value
+: >"$FLOW_FILE"
+FLOW_NOW=$((N+7200)) FLOW_GH=$T/gh FLOW_MEASURE=$T/measure ROUTE_WORKER_TICKS=$T/ticks.jsonl "$F" row >/dev/null
+grep -q '"startable": null' "$FLOW_FILE" && ok "stale ticks: startable null" || no "stale ticks"
+
+# 2 bad rows through `row`: the action runs, the event is logged
+mkdir -p "$T/act"
+printf '#!/bin/sh\necho "$1" >"%s/ran"\n' "$T" >"$T/act/merger-run-now"; chmod +x "$T/act/merger-run-now"
+python3 -c "print('['+','.join('{\"number\":%d}'%i for i in range(40))+']')" >"$T/many"
+cat >"$T/gh2" <<EOT
+#!/bin/sh
+case "\$*" in *"--state open"*) cat $T/many ;; *) echo '[]' ;; esac
+EOT
+chmod +x "$T/gh2"
+: >"$FLOW_FILE"
+for i in 1 2; do
+  out=$(FLOW_ACTIONS_DIR=$T/act FLOW_NOW=$((N+i)) FLOW_GH=$T/gh2 FLOW_MEASURE=$T/measure ROUTE_WORKER_TICKS=$T/none "$F" row)
+  [ "$i" = 1 ] && [ -n "$out" ] && no "first bad row printed an alarm: $out"
+done
+echo "$out" | grep -q "ALARM open_prs fire.*merger-run-now: started" && ok "fire prints the action it started" || no "fire line: $out"
+[ "$(cat "$T/ran" 2>/dev/null)" = open_prs ] && ok "action script ran" || no "action did not run"
+grep -q '"event": "fire"' "$T/flow-alarms.jsonl" && ok "event logged" || no "event not logged"
+[ "$(wc -l <"$FLOW_FILE")" = 2 ] && ok "one row per call" || no "row count"
+out=$(FLOW_NOW=$((N+3)) FLOW_GH=$T/gh2 FLOW_MEASURE=$T/measure ROUTE_WORKER_TICKS=$T/none "$F" row)
+[ -z "$out" ] && ok "a third bad row does not fire again" || no "refired: $out"
+
+# #1598 tick: the PR part (gh) only every 15 min; workers part every time
+printf '#!/bin/sh\necho x >>"%s/ghcalls"\nexec "%s/gh" "$@"\n' "$T" "$T" >"$T/ghc"; chmod +x "$T/ghc"
+: >"$FLOW_FILE"; rm -f "$T/ghcalls"
+tk() { FLOW_NOW=$1 FLOW_GH=$T/ghc FLOW_MEASURE=$T/measure ROUTE_WORKER_TICKS=$T/ticks.jsonl "$F" tick >/dev/null; }
+tk $N; n1=$(wc -l <"$T/ghcalls")
+tk $((N+300)); tk $((N+600)); n2=$(wc -l <"$T/ghcalls")
+[ "$n1" -gt 0 ] && [ "$n2" = "$n1" ] && ok "tick: 5 and 10 min later gh is not asked again" || no "tick gh calls $n1 $n2"
+tk $((N+900)); n3=$(wc -l <"$T/ghcalls")
+[ "$n3" -gt "$n2" ] && ok "tick: 15 min later gh is asked again" || no "tick: no PR refresh"
+[ "$(wc -l <"$FLOW_FILE")" = 4 ] && [ "$(sed -n 2p "$FLOW_FILE" | grep -c '"open_prs": 3')" = 1 ] && ok "tick: a row each time, PR part carried over" || no "tick rows"
+exit $fail

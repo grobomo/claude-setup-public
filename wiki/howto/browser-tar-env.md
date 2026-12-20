@@ -1,4 +1,5 @@
 # Pin the browser image tar for workers (#715)
+<!-- Index: Pin the browser image tar for workers || root-owned /etc pin file + gsu plan so the check may load the shared tar (#715) -->
 
 `tools/check-comms-app-browser` refuses to `podman load` the shared tar unless it knows the owner and the sha256 ([0076](../decisions/0076-shared-browser-tar-in-var-tmp.md)). Workers cannot write `/etc`, so the pin lives in `/etc/claude-setup/browser-tar.env` (root:root, 644). The check reads it when `BROWSER_TAR_OWNER` / `BROWSER_TAR_SHA256` are not in the environment, and refuses a file that is not root-owned or is group/world-writable.
 

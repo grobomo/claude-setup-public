@@ -1,4 +1,5 @@
 # 0111: TOTP code is typed at the gsu root terminal; no push yet (#249)
+<!-- Index: 0111 TOTP code at the gsu terminal, no push yet -->
 
 Status: accepted (manager, 2026-12-17; decision 0069: manager decides)
 

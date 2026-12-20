@@ -54,7 +54,7 @@ EOF
 cat >"$T/bin/review" <<'EOF'
 #!/bin/bash
 echo "review $*" >>"$RT/log"
-# "kill": the wake timeout kills the router mid-review
+# "kill": the review is killed mid-run (#1487: its parent is timeout)
 [ -f "$RT/review.kill" ] && kill -9 "$PPID"
 V=$(cat "$RT/review.verdict" 2>/dev/null || echo changes)
 echo "verdict: $V"; exit "$(cat "$RT/review.rc" 2>/dev/null || echo 0)"
@@ -96,20 +96,28 @@ export ROUTE_SECRETARY_CMD=$T/bin/secretary
 cat >"$T/bin/unblock" <<'XEOF'
 #!/bin/bash
 echo "unblock $*" >>"$RT/unblock.log"
-cat "$RT/unblock-out" 2>/dev/null; exit 0
+cat "$RT/unblock-out" 2>/dev/null; exit "$(cat "$RT/unblock-rc" 2>/dev/null || echo 0)"
 XEOF
 chmod +x "$T/bin/unblock"; export ROUTE_UNBLOCK_CMD=$T/bin/unblock
 export RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc
 export ROUTE_CARDS_CMD=$T/bin/cards ROUTE_PRS_CMD=$T/bin/prs
 export ROUTE_START_CMD=$T/bin/start ROUTE_STOP_CMD=$T/bin/stop
+# #1487: reviews run detached; fast fakes finish in-tick
+export ROUTE_REVIEW_WAIT=10 ROUTE_REVIEW_JOBS=$T/jobs
 export ROUTE_REVIEW_CMD=$T/bin/review ROUTE_SAVE_CMD=$T/bin/save
 export REVIEW_DIR=$T/rev ROUTE_ACT_CMD=$T/bin/act ROUTE_LIMITS=$T/limits.csv
 export ROUTE_MAX_5H=80  # default is off (#612); test the gate itself
 export ROUTE_EXAM_AUTO=off  # #756: only the EX tests sit exams
+export ROUTE_PROPOSE_ADD_WORKER=off  # #1355: no propose-add-worker spawn per run
 export ROUTE_P0_SPLIT=off  # #556: the split tests turn it on
 export ROUTE_P0_GRACE_S=0  # #555: no wait; the G tests set it
 export ROUTE_WORKERS=claude2 ROUTE_OUT=$T/out PATH=$T/bin:$PATH
 export STATE_DIR=$T/state; mkdir -p "$T/state"
+# #1272: the buffer step files on any short queue; never the real
+# filer or planner. "nothing due" keeps the old tests' logs empty.
+printf '#!/bin/bash\necho "nothing due"\n' >"$T/bin/nofile"
+chmod +x "$T/bin/nofile"
+export ROUTE_STANDING_CMD=$T/bin/nofile ROUTE_PLANNER_CMD=$T/bin/nofile
 # #408 exam passes: claude2-4 pass, claude5 has no row. The fake hint
 # command prints the word in $RT/hint-N (none: no hint, "fail": exit 1).
 export EXAM=$T/exam; mkdir -p "$EXAM/results"
@@ -141,7 +149,7 @@ host() { printf 'MemTotal: 2000000 kB\nMemAvailable: %s kB\n' "$1" >"$T/meminfo"
   echo "$2 1.00 1.00 1/200 999" >"$T/loadavg"; }
 host 1000000 0.50
 
-reset() { rm -f "$T/unblock.log" "$STATE_DIR/P0" "$STATE_DIR/P0-stale" "$T"/actfail-* "$T"/prsfail-* "$T/state/flags.jsonl" "$T/routes.db" "$T/log" "$T/start-fails" "$T/save-fails" "$T/state/claude-work.log" "$T"/fail-* "$T/review.rc" "$T/review.verdict" "$T"/hint-* "$T"/files-*
+reset() { rm -f "$STATE_DIR/cards-json-cache.json" "$T/state/flag-retry.json" "$T/unblock.log" "$STATE_DIR/P0" "$STATE_DIR/P0-stale" "$T"/actfail-* "$T"/prsfail-* "$T/state/flags.jsonl" "$T/routes.db" "$T/log" "$T/start-fails" "$T/save-fails" "$T/state/claude-work.log" "$T"/fail-* "$T/review.rc" "$T/review.verdict" "$T"/hint-* "$T"/files-*
   rm -rf "$T/proc"/* "$T/prs"/* "$T/out"/*; : >"$T/log"; : >"$T/limits.csv"; }
 card() { # N STATUS PRIO LABELS(comma) [STATE]
   printf '{"number":%s,"status":"%s","prio":%s,"pin":false,"state":"%s","labels":[%s]}' \
@@ -174,7 +182,7 @@ reset; cards "$(card 5 Queued 3 "$W")"; r --dry-run
 chk "A6 dry-run: prints, starts nothing, no row" '[[ $OUT == *"gets #5"* ]] && [ -z "$LOG" ] && [ -z "$(rows)" ]'
 
 reset; cards "$(card 5 Now 3 "$W")" "$(card 8 Queued 3 "$W" CLOSED)"; r
-chk "A7 only Queued+open cards" '[[ $OUT == *"no worker-ok card"* ]] && [ -z "$LOG" ]'
+chk "A7 only Queued+open cards" '[[ $OUT == *"no startable card"* ]] && [ -z "$LOG" ]'
 
 reset; cards "$(card 5 Queued 3 "$W")"; echo "$(date +%s),85,10,0" >"$T/limits.csv"; r
 chk "A8 limits high -> no start" '[[ $OUT == *"limits high"* ]] && [ -z "$LOG" ]'
@@ -229,6 +237,9 @@ cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 3 "$W")"
 rm -rf "$T/proc/45"; echo '[{"number":12,"state":"OPEN","url":"u12"}]' >"$T/prs/5"; : >"$T/log"; r
 # #275: a PR waiting for my review does not keep the worker idle
 chk "C1 done + PR -> review, same run takes next card" '[ "$(rows)" = "5:claude2:review 9:claude2:running" ] && [[ $LOG == *"start claude2 9"* ]]'
+# #1561: a held label on a card with an open PR keeps its review route
+cards "$(card 5 Verify 3 "$MGR")" "$(card 9 Now 3 "$W")"; : >"$T/log"; r
+chk "C1b #1561 review route kept when card is held, worker took card 9" '[ "$(rows)" = "5:claude2:review 9:claude2:running" ] && [[ $LOG != *"act release 5"* ]]'
 echo '[{"number":12,"state":"CLOSED","url":"u12"}]' >"$T/prs/5"
 cards "$(card 5 Verify 3 "$W")" "$(card 9 Now 3 "$W")"; : >"$T/log"; r
 chk "C2 PR closed -> review row freed, run kept" '[ "$(rows)" = "9:claude2:running" ] && [[ $LOG != *"start"* ]]'
@@ -276,6 +287,12 @@ reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
 echo '[{"number":11,"state":"MERGED","url":"u11","merged":"2020-01-01T00:00:00Z"}]' >"$T/prs/5"
 rm -rf "$T/proc/45"; : >"$T/log"; r
 chk "C3o PR merged before the route -> still a failure" '[[ $LOG == *"ended without a PR (failure 1"* && $LOG == *"move 5 Queued"* ]]'
+# #1495: a card whose PR is merged is held; the note says how to free it
+reset; cards "$(card 5 Queued 3 "$W")"
+echo '[{"number":11,"state":"MERGED","url":"u11","merged":"2020-01-01T00:00:00Z"}]' >"$T/prs/5"
+: >"$T/log"; r
+chk "C3m merged PR before start -> unlabel, note says route-act relabel" '[[ $LOG == *"act unlabel 5"* && $LOG == *"not started: PR u11 for this card is merged."*"route-act relabel N"* && $LOG != *"Re-add worker-ok"* ]]'
+rm -f "$T/prs/5"
 # #314: a refused note must not crash routing
 reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")" "$(card 6 Queued 3 "$W")"
 rm -rf "$T/proc/45"; : >"$T/log"; touch "$T/actfail-note"; r
@@ -360,6 +377,33 @@ for i in range(205): print(json.dumps({"card": i}))' >"$T/state/flags.jsonl"
 cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"; rm -rf "$T/proc/45"
 echo '{"result":"FLAG: x"}' >"$T/out/5.out"; r
 chk "E9 flag file keeps the last 200" '[ "$(wc -l <"$T/state/flags.jsonl")" = 200 ] && tail -1 "$T/state/flags.jsonl" | grep -q "FLAG: x"'
+
+# #1326: a transient flag is retried once, after 30 min
+FR=$T/state/flag-retry.json
+flagged() { # TEXT: card 5 ends with a flag
+  reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"; rm -rf "$T/proc/45"
+  printf '{"result":"%s"}' "$1" >"$T/out/5.out"; r; }
+oldflag() { python3 -I -c 'import json,sys
+d=json.load(open(sys.argv[1]))
+for v in d.values(): v["at"]-=1900
+json.dump(d,open(sys.argv[1],"w"))' "$FR"; }
+flagged "FLAG: gh returned HTTP 503 twice"
+chk "E10 transient flag -> recorded, still flagged" '[[ $LOG == *"act unlabel 5"* ]] && grep -q "\"5\"" "$FR" && [[ $LOG != *relabel* ]]'
+: >"$T/log"; r
+chk "E11 under 30 min -> no relabel" '[[ $LOG != *relabel* ]]'
+r --dry-run; oldflag; : >"$T/log"; r --dry-run
+chk "E12 dry run: says it would, changes nothing" '[[ $OUT == *"would relabel 5"* && $LOG != *relabel* ]] && grep -q "false" "$FR"'
+: >"$T/log"; r
+chk "E13 after 30 min -> relabel + one note" '[[ $LOG == *"act relabel 5"* && $LOG == *"act note 5 retrying once after a transient flag (FLAG: gh returned"* ]]'
+: >"$T/log"; r
+chk "E14 retried once only" '[[ $LOG != *relabel* ]]'
+cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"; rm -rf "$T/proc/45"
+printf '{"result":"FLAG: gh returned HTTP 503 twice"}' >"$T/out/5.out"; r; oldflag; : >"$T/log"; r
+chk "E15 2nd transient flag -> not retried" '[[ $LOG != *relabel* ]]'
+flagged "FLAG: needs a decision on the schema"
+chk "E16 non-transient flag -> untouched" '[ ! -e "$FR" ] && [[ $LOG == *"act unlabel 5"* && $LOG != *relabel* ]]'
+flagged "FLAG USER: rate limit of my own account"
+chk "E17 user flag -> never retried" '[ ! -e "$FR" ]'
 
 # F: stop-all, sweep (review findings 4, 8), old db
 reset; cards "$(card 5 Queued 3 "$W")"; r; : >"$T/log"; r --stop-all
@@ -447,5 +491,57 @@ unset PROCESS_ROOT
 # #1114: the real default planner command (no stub) must run; CI
 # runs this file, so the check rides here (workers cannot edit CI).
 chk "PL9 default planner cmd runs (no ROUTE_PLANNER_CMD stub)" 'bash "$(dirname "$0")/test_route_planner_default_cmd.sh" >/dev/null 2>&1'
+# #1355: ROUTE_PROPOSE_ADD_WORKER=off skips the propose-add-worker
+# spawn (the speed-up); unset it still runs. Observed via its state file.
+printf 'MemTotal: 64000000 kB\n' >"$T/mem"
+printf 'pass\n' >"$T/okbin"  # run as python by the tool; board runs it too
+printf '#!/bin/bash\nexit 0\n' >"$T/okboard"; chmod +x "$T/okboard"
+python3 -I -c 'import json,sys,time
+n=time.time()
+for i in range(144):
+    print(json.dumps({"kind":"admission-shadow","time":n-i*600,"held":"no-account"}))' >"$T/hist.jsonl"
+reset; rm -f "$STATE_DIR/add-worker-proposed"; cards "$(card 5 Queued 3 "$W")"
+(export ROUTE_HISTORY=$T/hist.jsonl MEMINFO=$T/mem SECRETARY=$T/okbin BOARD=$T/okboard; r)
+chk "PK1 knob off: no propose-add-worker run" '[ ! -e "$STATE_DIR/add-worker-proposed" ]'
+reset; cards "$(card 5 Queued 3 "$W")"
+(export ROUTE_HISTORY=$T/hist.jsonl MEMINFO=$T/mem SECRETARY=$T/okbin BOARD=$T/okboard ROUTE_PROPOSE_ADD_WORKER=on; r)
+chk "PK2 knob not off: propose-add-worker runs" '[ -e "$STATE_DIR/add-worker-proposed" ]'
+rm -f "$STATE_DIR/add-worker-proposed"
+# #1336: After: lines from unblock-cards keep a card out of this tick
+reset; cards "$(card 5 Queued 3 "$W")"; echo "#5: blocked (After: PR 44 not done)" >"$T/unblock-out"; r
+chk "AF1 '#N: blocked (After:...)' -> not routed" '[[ $LOG != *"start claude2 5"* ]] && [[ $OUT == *"#5 blocked"* ]]'
+reset; cards "$(card 5 Queued 3 "$W")"; echo "#5: held (After: lookup failed: x)" >"$T/unblock-out"; r
+chk "AF2 lookup error (held) -> not routed" '[[ $LOG != *"start claude2 5"* ]]'
+reset; cards "$(card 5 Queued 3 "$W")"; echo "after: held all (bodies unreadable: x)" >"$T/unblock-out"; echo 1 >"$T/unblock-rc"; r
+chk "AF3 held all + exit 1 -> still not routed" '[[ $LOG != *"start claude2 5"* ]]'
+rm -f "$T/unblock-rc"; reset; cards "$(card 5 Queued 3 "$W")"; : >"$T/unblock-out"; r
+chk "AF4 no After: line -> routed as before" '[[ $LOG == *"start claude2 5"* ]]'
+rm -f "$T/unblock-out"
+
+reset; cards "$(card 5 Queued 3 "$W")"
+ROUTE_TIMING_MIN_S=0 r
+chk "TM1 timing: tick line and cards cmd logged (#1350)" '[[ $OUT == *"timing: tick "* ]] && [[ $OUT == *"gets #5"* ]]'
+reset; cards "$(card 5 Queued 3 "$W")"; r
+chk "TM2 fast tick: no timing line, same routing" '[[ $OUT != *"timing:"* ]] && [[ $OUT == *"gets #5"* ]]'
+
+# #1586: slow/failing cards-json -> cache (<=10 min) or one-line skip
+cat >"$T/bin/cards-slow" <<'XEOF'
+#!/bin/bash
+sleep 5
+XEOF
+chmod +x "$T/bin/cards-slow"
+rm -f "$STATE_DIR/cards-json-cache.json"
+reset; cards "$(card 5 Queued 3 "$W")"; r
+chk "CC1 good cards-json writes the cache" '[ -s "$STATE_DIR/cards-json-cache.json" ]'
+reset; cards "$(card 5 Queued 3 "$W")"; r  # seeds the cache
+SAVE=$ROUTE_CARDS_CMD; export ROUTE_CARDS_CMD=$T/bin/cards-slow
+reset_keep() { rm -rf "$T/proc"/*; : >"$T/log"; rm -f "$T/routes.db"; }
+reset_keep; ROUTE_CMD_TIMEOUT=1 r
+chk "CC2 timeout + fresh cache: rc 0, stale cards, routed" '[ $RC = 0 ] && [[ $OUT == *"stale cards"* ]] && [[ $OUT != *Traceback* ]] && [[ $LOG == *"start claude2 5"* ]]'
+reset_keep; touch -d "-11 min" "$STATE_DIR/cards-json-cache.json"; ROUTE_CMD_TIMEOUT=1 r
+chk "CC3 timeout + old cache: one-line skip, rc 0" '[ $RC = 0 ] && [[ $OUT == *"tick skipped"* ]] && [[ $OUT != *Traceback* ]] && [ -z "$LOG" ]'
+reset; ROUTE_CMD_TIMEOUT=1 r
+chk "CC4 timeout + no cache: one-line skip, rc 0" '[ $RC = 0 ] && [[ $OUT == *"no cache"* ]] && [ "$(grep -c . <<<"$OUT")" = 1 ]'
+export ROUTE_CARDS_CMD=$SAVE
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]

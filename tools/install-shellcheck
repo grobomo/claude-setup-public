@@ -8,7 +8,7 @@
 # and warns when the local shellcheck differs. Bump both together:
 # when EPEL moves, change SC_VERSION and SC_SHA256 here.
 # Linux x86_64 only (GitHub's ubuntu runners).
-# Env: SC_URL_BASE (tests: a local file:// mirror).
+# Env: SC_URL_BASE (tests: a local mirror), SC_RETRY_DELAY (secs).
 set -euo pipefail
 SC_VERSION=0.10.0
 # sha256 of shellcheck-v0.10.0.linux.x86_64.tar.xz, computed on
@@ -21,7 +21,11 @@ dir=$1
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 tarball=shellcheck-v$SC_VERSION.linux.x86_64.tar.xz
-curl -fsSL -o "$tmp/$tarball" "$SC_URL_BASE/v$SC_VERSION/$tarball"
+# Retry: GitHub's download host sometimes answers 403 for a few
+# seconds; two workflows failed on it at once (#1375). 403 is not a
+# transient error to curl, so --retry-all-errors (curl 7.71+).
+curl -fsSL --retry 4 --retry-delay "${SC_RETRY_DELAY:-5}" \
+  --retry-all-errors -o "$tmp/$tarball" "$SC_URL_BASE/v$SC_VERSION/$tarball"
 # Check BEFORE unpacking: an unchecked archive is never opened.
 echo "$SC_SHA256  $tmp/$tarball" | sha256sum -c --quiet - || {
   echo "install-shellcheck: sha256 mismatch, not installed" >&2

@@ -11,6 +11,7 @@ Reads the dispatch entries of the L2 log and prints:
 - labelled cards (for the accept/reject report on #239)
 - label missing: the Brief was queued but the label failed, so later
   runs skip the card. Fix: gh issue edit N --add-label worker-ok
+  (a card held with manager: tools/route-act relabel N, #1495)
 
 Env: L1_LOG (default ~/.local/state/claude-setup/l1.log).
 """
@@ -85,7 +86,8 @@ def main(argv, now=None):
     for e in miss:
         n = str(e.get("issue", "?")).rsplit("#", 1)[-1]
         print(f"LABEL MISSING #{n} (Brief queued): "
-              f"gh issue edit {n} --add-label worker-ok")
+              f"gh issue edit {n} --add-label worker-ok"
+              f" (held with manager: tools/route-act relabel {n})")
     return 0
 
 

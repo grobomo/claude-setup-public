@@ -1,4 +1,5 @@
 # Self-merge a worker PR (#286)
+<!-- Index: Self-merge a worker PR || the four gates, exit codes, limits (#286) -->
 
 A worker merges its own PR, without the manager, when every gate passes. Plan [workers-do-all-work.md](../plans/workers-do-all-work.md) step 3, decision [0052](../decisions/0052-workers-have-full-control.md). The manager grades every merged PR afterwards with `tools/grade-worker-pr N` and writes a [worker-notes](../worker-notes.md) entry per problem.
 
@@ -20,8 +21,8 @@ tools/self-merge-pr 12
 Cheapest first. The first "no" stops it; anything it cannot read counts as "no" (fail closed).
 
 1. PR: open, not a draft, branch `claudeN/CARD-name` of the account running the tool. A worker merges only its own PR.
-2. CI: `gh pr checks` lists at least one check, and every check passed or was skipped. Pending, failed or cancelled -> no.
-3. Protected paths: every file of the PR (both names of a rename) goes through `tools/check-protected-paths`, which reads `.github/CODEOWNERS` (howto protect-guard-paths.md, added by #285). A hit -> no; start the PR body with "Protected path: needs the manager's OK (decision [0068](../decisions/0068-manager-merges-protected-prs.md))". No checker in the tree -> no.
+2. CI: the head commit's check runs and commit statuses (read over REST, #1374) list at least one check, and every check passed or was skipped. Pending, failed or cancelled -> no.
+3. Protected paths: every file of the PR (both names of a rename) goes through `tools/check-protected-paths`, which reads `.github/CODEOWNERS` (howto protect-guard-paths.md, added by #285). A hit -> no; start the PR body with "Protected path: needs the manager's OK (decision [0068](../decisions/0068-manager-merges-protected-prs.md))". No checker in the tree -> no. Two tiers (#1552, decision [0133](../decisions/0133-protected-path-tiers.md)): CODEOWNERS is tier S (exit 1, as above); `.github/protected-tier-p` is tier P, process tools (exit 4 when no tier S path is in the PR). Tier P passes gate 3 but forces gate 4 to block for that PR: it merges only when the auto-review of the head says no-blocking-findings.
 4. Self-review: `tools/review-worker-pr N` must say `no-blocking-findings` for the PR's head commit. `changes` or `needs-main-review` -> no.
 
 Then `gh pr merge --squash --match-head-commit SHA`, with the head read before gate 1. A push after the gates makes GitHub refuse the merge, so a commit nobody checked never lands.

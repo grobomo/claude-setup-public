@@ -1,4 +1,5 @@
 # Open-source coding agents vs Claude Code (#52)
+<!-- Index: Open-source agents vs Claude Code || #52 -->
 
 Checked 2026-12-11. Scope agreed on #52: license, upkeep and security of four open-source agents, plus a hooks comparison against the official Claude Code docs. No reverse-engineering write-ups of Claude Code were used.
 

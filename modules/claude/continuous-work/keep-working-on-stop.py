@@ -173,6 +173,19 @@ def only_p0(lines, card):
     return keep, len(lines) - len(keep)
 
 
+def p0_running(kept, card, msg):
+    """#1580: the P0 card N with open {p0-of-N} cards is the manager's
+    work in progress. True when the reply names N, one of those cards,
+    "p0-of-N" or a "P0 PR": then N and its sub-cards are not "unblocked
+    work left". False when there is no sub-card or the reply names none."""
+    subs = [l.split(" ", 1)[0].lstrip("#") for l in kept
+            if f"{{p0-of-{card}}}" in _tags(l)]
+    if not subs:
+        return False
+    ids = "|".join(re.escape(x) for x in [str(card)] + subs)
+    return bool(re.search(rf"#(?:{ids})\b|p0-of-{card}\b|\bP0 PRs?\b", msg))
+
+
 def board_next():
     """Cards in Queued, from the board snapshot ([] if none, missing or off: fail open).
     #141: the old names [Next] and [Inbox] count too (snapshot written
@@ -472,13 +485,14 @@ def reviews_waiting(sid):
 UNTRIAGED_REASON = ("{} urgent Queued card(s) wait untriaged: workers skip them (no "
                     "worker-ok), nobody owns them (#343):\n{}\n"
                     "For each: add worker-ok or tag {{claude}} with a reason "
-                    "(gh issue edit N --add-label worker-ok, or: tools/board agent N claude "
+                    "(gh issue edit N --add-label worker-ok; a card held with manager: "
+                    "tools/route-act relabel N; or: tools/board agent N claude "
                     "plus a comment why).")
 
 
 STARVED_REASON = ("{} starved (idle, no worker-ok card for 5+ min) (#403): "
                   "queue worker-ok cards or split one (gh issue edit N "
-                  "--add-label worker-ok).")
+                  "--add-label worker-ok; a held card: tools/route-act relabel N).")
 
 
 def untriaged_waiting(key="untriaged"):
@@ -764,6 +778,9 @@ def main():
             p0 = p0_card()
             if p0 is not None:  # #385: all hands on P0, other cards wait
                 nxt, held = only_p0(nxt, p0)
+                if nxt and p0_running(nxt, p0, msg):
+                    log(f"{sid} P0 #{p0}: named in the reply, in progress (#1580)")
+                    nxt = []
                 if held:
                     log(f"{sid} P0 #{p0}: {held} other Queued card(s) wait")
             if nxt and ship_running():

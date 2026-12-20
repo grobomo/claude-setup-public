@@ -1,4 +1,5 @@
 # Plan: new issues at the top of Queued (#149)
+<!-- Index: New issues at the top of Queued (#149) || building -->
 
 Status: done 2026-12-11 (#149, `new` flag; sort changed by #244).
 
