@@ -327,27 +327,39 @@ def board_status():
         return {}
 
 
-def note_text(n, hours, since, due, units, deploy="", errs=None, react=None,
-              fixed_bugs=(), fixed_follow=(), evidence=()):
-    """Always 9 lines (the card: under 10), whatever the units.
-    evidence: entries for the closing "Evidence:" line (#1652, the gate).
+def note_bullets(n, units, deploy="", errs=None, react=None,
+                 fixed_bugs=(), fixed_follow=()):
+    """The "- X: ..." lines of a note. keep_evidence writes the same lines
+    to the kept file, so the #1607 gate finds every claim there (#1676).
     fixed_*: [(M, column)] bug / follow-up cards already in Verify or Done."""
     errs = errs or {}
     react = react or {}
     svc = ", ".join(f"{u} {w}" for u, w in units)
     jr = ", ".join(f"{u} {errs.get(u, 0)}" for u, _ in units)
     rx = ", ".join(f"{k} x{v}" for k, v in sorted(react.items())) or "none"
-    def fixed(kind, items):
+
+    def fixed(items):
         return ", ".join(f"#{m} fixed (in {st})" for m, st in items) or "none"
-    lines = [f"QA watch status note, {cst(now())} ({hours} h into the watch;"
-             f" it ends {cst(due)}). Checked since {cst(since)}:",
-             f"- Deploy: {deploy or 'unknown'}.",
-             "- Comments from the user: none.",
-             f"- Follow-up cards (body says \"(from #{n})\" or \"part of #{n}\"): {fixed('f', fixed_follow)}.",
-             f"- Bugs naming this card: {fixed('b', fixed_bugs)}.",
-             f"- Reactions on the card: {rx}.",
-             f"- Services: {svc}. Journal errors since deploy: {jr}.",
-             "Nothing found; the watch goes on. (tools/write-qa-notes)"]
+    return [f"- Deploy: {deploy or 'unknown'}.",
+            "- Comments from the user: none.",
+            f"- Follow-up cards (body says \"(from #{n})\" or \"part of #{n}\"): {fixed(fixed_follow)}.",
+            f"- Bugs naming this card: {fixed(fixed_bugs)}.",
+            f"- Reactions on the card: {rx}.",
+            f"- Services: {svc}. Journal errors since deploy: {jr}."]
+
+
+def watch_claim(hours, due):
+    return f"{hours} h into the watch; it ends {cst(due)}"
+
+
+def note_text(n, hours, since, due, units, deploy="", errs=None, react=None,
+              fixed_bugs=(), fixed_follow=(), evidence=()):
+    """Always 9 lines (the card: under 10), whatever the units.
+    evidence: entries for the closing "Evidence:" line (#1652, the gate)."""
+    lines = [f"QA watch status note, {cst(now())} ({watch_claim(hours, due)})."
+             f" Checked since {cst(since)}:"]
+    lines += note_bullets(n, units, deploy, errs, react, fixed_bugs, fixed_follow)
+    lines.append("Nothing found; the watch goes on. (tools/write-qa-notes)")
     if evidence:
         lines.append("Evidence: " + " ".join(evidence))
     return "\n".join(lines) + "\n"
@@ -470,9 +482,14 @@ def run(dry=False):
                   f"reactions: {react or 'none'}"]
         checks += [f"systemctl is-active {u}: {w}; journal errors since deploy: {len(errs[u] or [])}"
                    for u, _, w in units]
+        short_units = [(u, w) for u, _, w in units]
+        errn = {u: len(e or []) for u, e in errs.items()}
+        checks += ["- Watch: " + watch_claim(hours, due) + "."]
+        checks += note_bullets(n, short_units, dtext, errn, react,
+                               fixed_bugs, fixed_fups)
         kept = keep_evidence(n, checks)
-        text = note_text(n, hours, since, due, [(u, w) for u, _, w in units],
-                         dtext, {u: len(e or []) for u, e in errs.items()}, react,
+        text = note_text(n, hours, since, due, short_units,
+                         dtext, errn, react,
                          fixed_bugs, fixed_fups,
                          ([kept] if kept else []) + prref)
         if dry:

@@ -334,6 +334,25 @@ class WriteQaNotes(unittest.TestCase):
         self.run_tool(WQN_CARDS_CMD="false")
         self.assertIn("#70: open bug #90", self.alerts())
 
+    def test_kept_file_holds_every_note_claim(self):  # #1676
+        self.fix["issues"] = [self.bug(), {
+            "number": 95, "title": "more", "body": "(from #70)", "state": "OPEN",
+            "labels": [], "createdAt": ts(self.now - 3600)}]
+        self.fix["board"] = {"90": "Verify", "95": "Done"}
+        self.run_tool()
+        note = read(self.p("said.70"))
+        ev = [l for l in note.splitlines() if l.startswith("Evidence: ")][0]
+        kept = [w for w in ev.split() if w.endswith(".txt")][0]
+        text = read(kept)
+        bullets = [l for l in note.splitlines() if l.startswith("- ")]
+        self.assertEqual(len(bullets), 6)
+        for b in bullets:
+            self.assertIn(b + "\n", text)
+        self.assertIn("#90 fixed (in Verify)", text)
+        self.assertIn("#95 fixed (in Done)", text)
+        self.assertRegex(text, r"\d+ h into the watch")
+        self.assertIn("user comments since: 0", text)  # raw counts stay
+
     def test_followup_in_done_is_not_a_finding(self):  # #1341
         self.fix["issues"] = [{"number": 95, "title": "more", "body": "(from #70)",
                                "state": "OPEN", "labels": [],

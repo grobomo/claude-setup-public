@@ -17,6 +17,7 @@ if m == "garbage": print("sure! yes"); sys.exit(0)
 if m == "flaky" and not os.path.exists(os.environ["LIST_FILE"] + ".flaky"):
     open(os.environ["LIST_FILE"] + ".flaky", "w").write("1"); print("hmm, let me think"); sys.exit(0)
 s = sys.stdin.read()
+if m == "verdict_down" and "CLAIM:" in s: sys.exit(3)
 open(os.environ["LIST_FILE"] + ".calls", "a").write("x\n")
 if "list the factual claims" in s:
     print(open(os.environ["LIST_FILE"]).read()); sys.exit(0)
@@ -58,9 +59,28 @@ lst "a b widget" '"http://127.0.0.1:1/x"'
 cc; check "loopback URL: refuse" '[ $? -eq 1 ] && grep -q "allowlist" "$T/err"'
 lst "a b widget" '"https://code.claude.com.evil.test/x"'
 cc; check "look-alike host: refuse" '[ $? -eq 1 ]'
+# #1670: a model-call failure after the retry is "unchecked", not a refusal
+printf 'the build passed widget\nEvidence: tests/.cc-ev.tmp:1\n' > "$T/reply"
+printf 'build passed widget\n' > "$ROOT/tests/.cc-ev.tmp"
 for m in timeout error garbage; do
-  FAKE_MODE=$m cc; check "model $m: refuse" '[ $? -eq 1 ] && grep -q "failed closed" "$T/err"'
+  rm -f "$T/st/flow-claims.jsonl"; rm -rf "$T/st/claims-raw"
+  FAKE_MODE=$m cc; check "model $m twice, Evidence resolves: unchecked allow" '[ $? -eq 0 ]'
+  check "model $m: row says unchecked" 'grep -q "\"outcome\": \"unchecked\"" "$T/st/flow-claims.jsonl" && grep -q "\"unchecked\": true" "$T/st/flow-claims.jsonl"'
+  check "model $m: raw file kept and logged" 'R=$(python3 -I -c "import json,sys;print(json.loads(open(sys.argv[1]).readlines()[-1])[\"raw\"])" "$T/st/flow-claims.jsonl") && [ -f "$R" ] && [ "$(python3 -I -c "import json,sys;print(len(json.load(open(sys.argv[1]))))" "$R")" = 2 ]'
 done
+check "timeout raw file has rc, reason and seconds" 'FAKE_MODE=garbage cc; R=$(ls "$T"/st/claims-raw/* | tail -1); grep -q "not strict JSON" "$R" && grep -q "sure! yes" "$R" && grep -q "\"seconds\"" "$R" && grep -q "\"rc\": 0" "$R"'
+FAKE_MODE=timeout cc; check "timeout: the retry ran (2 tries, under the old 90 s total)" 'grep -c timed "$T/st/claims-raw/"* | tail -1 | grep -q ":2$" || [ "$(grep -o "model timed out" "$(ls "$T"/st/claims-raw/* | tail -1)" | wc -l)" = 2 ]'
+printf 'the build passed widget\nEvidence: nowhere/file.txt\n' > "$T/reply"
+FAKE_MODE=garbage cc; check "model down, Evidence does not resolve: refuse" '[ $? -eq 1 ] && grep -q "evidence not found" "$T/err"'
+printf 'the build passed widget\n' > "$T/reply"
+FAKE_MODE=garbage cc; check "model down, no Evidence entry: refuse" '[ $? -eq 1 ] && grep -q "no Evidence" "$T/err"'
+echo "reply text" > "$T/reply"
+# verdict call down (list ok): unchecked allow when the evidence resolves
+lst "the build passed widget" '"tests/.cc-ev.tmp:1"'; rm -rf "$T/st/claims-cache"
+FAKE_MODE=verdict_down cc; check "verdict call fails twice, evidence resolves: unchecked allow" '[ $? -eq 0 ] && tail -1 "$T/st/flow-claims.jsonl" | grep -q unchecked'
+lst "the build fixed gadget" '"tests/.cc-ev.tmp:1"'
+cc; check "a real no verdict still refuses" '[ $? -eq 1 ] && grep -q "evidence says no" "$T/err" && tail -1 "$T/st/flow-claims.jsonl" | grep -q "\"outcome\": \"refuse\""'
+check "--counts prints each outcome" 'python3 -I "$ROOT/tools/check-claims" --counts | grep -q "allow=[0-9]* refuse=[1-9][0-9]* unchecked=[1-9]"'
 python3 - > "$LIST_FILE" <<'PY'
 import json
 print(json.dumps({"claims": [{"claim": "c%d w" % i, "quote": "c%d w" % i, "evidence": "x"} for i in range(16)]}))
@@ -91,5 +111,23 @@ cc; check "real false claim still refused" '[ $? -eq 1 ] && grep -q "evidence sa
 lst "the build passed widget" '"tests/.cc-ev.tmp:1"'; rm -f "$LIST_FILE.calls" "$LIST_FILE.flaky"
 FAKE_MODE=flaky cc; check "flaky first answer: retried once, allow" '[ $? -eq 0 ]'
 check "flaky: first answer was the bad one" '[ -f "$LIST_FILE.flaky" ]'
+# #1661: a kept output that states the claim passes; the same claim on a changed file still says no
+FX=$ROOT/tests/fixtures/kept-output-pr-state.txt
+cp "$FX" "$ROOT/tests/.cc-ev.tmp"
+lst "PR 1440 MERGED" '"tests/.cc-ev.tmp"'
+cc; check "kept output with the claim line: allow" '[ $? -eq 0 ]'
+lst "PR 1439 CLOSED" '"tests/.cc-ev.tmp"'
+cc; check "kept output, closed range line: allow" '[ $? -eq 0 ]'
+sed 's/PR 1440 MERGED/PR 1440 OPEN/' "$FX" > "$ROOT/tests/.cc-ev.tmp"
+lst "PR 1440 MERGED" '"tests/.cc-ev.tmp"'
+cc; check "changed fixture (PR 1440 OPEN): still no" '[ $? -eq 1 ] && grep -q "evidence says no" "$T/err"'
+# long output: the result lines at the end must survive the 20 KB cap
+{ head -1 "$FX"; for i in $(seq 1 3000); do echo "noise line $i padding padding"; done; tail -n +2 "$FX"; } > "$ROOT/tests/.cc-ev.tmp"
+rm -f "$T"/st/claims-cache/*
+lst "PR 1440 MERGED" '"tests/.cc-ev.tmp"'
+cc; check "long kept output, claim at the end: allow (head+tail)" '[ $? -eq 0 ]'
+{ head -1 "$FX"; tail -n +2 "$FX" | sed 's/MERGED/OPEN/'; for i in $(seq 1 3000); do echo "noise line $i padding padding"; done; } > "$ROOT/tests/.cc-ev.tmp"
+lst "PR 1440 MERGED" '"tests/.cc-ev.tmp"'
+cc; check "long kept output, OPEN at the start: still no" '[ $? -eq 1 ] && grep -q "evidence says no" "$T/err"'
 CHECK_CLAIMS_ACTIVE=1 cc; check "recursion guard: allow, no model" '[ $? -eq 0 ]'
 echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]
