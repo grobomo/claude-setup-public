@@ -343,6 +343,30 @@ def routed_worker(n):
     return str(row[0] or "worker") if row else ""
 
 
+def running_routes():
+    """#1424 (S2 of 0124): {"N": WORKER} for every routes.db row in state
+    running, when ASSIGNMENT_SOURCE=routes; else {} (default tasklines).
+    Read-only; a missing or unreadable db gives {} (the task lines still
+    decide, so a broken db never empties Now)."""
+    if os.environ.get("ASSIGNMENT_SOURCE", "tasklines") != "routes":
+        return {}
+    import sqlite3
+    path = os.environ.get("ROUTE_DB") or os.path.expanduser(
+        "~/.local/state/claude-setup/routes.db")
+    if not os.path.exists(path):
+        return {}
+    try:
+        c = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+        try:
+            rows = c.execute("SELECT card, worker FROM routes"
+                             " WHERE state='running'").fetchall()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return {}
+    return {str(n): str(w or "") for n, w in rows}
+
+
 def is_open(repo, n, manager=False):
     """#613: 0 open issue, 1 closed or no such issue, 3 gh failed.
     A task line must name a real open card: no work without one.
@@ -948,6 +972,9 @@ class Board:
         if want is None:
             die("sync-now: could not read the task lines; board unchanged")
         p0 = read_p0()
+        routed = running_routes()  # #1424: running row = fresh, line or not
+        for n, w in routed.items():
+            want.setdefault(n, w)
         # #1167: coalesce. Another sync-now ended in the last SYNC_COALESCE s
         # with the same task lines and P0, and no board write has dropped
         # the shared copy since: nothing can have changed, skip the reads.
