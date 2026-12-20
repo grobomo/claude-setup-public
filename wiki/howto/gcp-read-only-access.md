@@ -1,4 +1,5 @@
 # How to give the server read-only GCP access (X.509 federation) (#1362)
+<!-- Index: Read-only GCP access by X.509 federation, owner steps (#1362) -->
 
 Plan: [cloud credentials](../plans/cloud-credentials.md), phase 3a (#1161, #1158). Decision: [0106](../decisions/0106-cloud-credentials-cert-short-sessions.md). This page is the owner's offline part: nothing here has been run against GCP. The host side (helper user, cert install, expiry alarm) is #1359.
 

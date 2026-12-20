@@ -1,4 +1,5 @@
 # 0003: one reply posted twice
+<!-- Index: RCA 0003: one reply posted twice -->
 
 Found: 2026-12-10 CST, by me reading #68 (same comment at
 00:17:13 and 00:17:14 UTC). Seen by the user on the issue.

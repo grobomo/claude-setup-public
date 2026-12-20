@@ -1,4 +1,5 @@
 # Card specs: "After:" line holds a card until its dependency is done (#1336)
+<!-- Index: Card spec "After:" line holds a card until done (#1336) -->
 
 A card spec (the "Plan:" body a worker reads) may say it can only start after another card or PR. Write that as its own line:
 

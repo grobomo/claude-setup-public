@@ -22,7 +22,7 @@ cp "$D/modules/claude/continuous-work/guard-protected-merge.py" \
 cp "$D/tools/hand-merge-pr" "$D/tools/route-merge-green-prs" \
    "$D/tools/check-protected-paths" "$D/tools/gh_limit.py" \
    "$D/tools/approve-pr" "$D/tools/steps-to-pending" "$D/tools/duty-ledger" \
-   "$D/tools/merge_lock.py" "$D/tools/refresh_slot.py" "$D/tools/merge_batch_tokens.py" "$D/tools/merge_batch_sweep.py" "$D/tools/merge_batch_bisect.py" "$D/tools/atomic_write.py" "$D/tools/atomic_write.py" "$T/tools/"
+   "$D/tools/merge_lock.py" "$D/tools/refresh_slot.py" "$D/tools/merge_batch_tokens.py" "$D/tools/merge_batch_sweep.py" "$D/tools/merge_priority.py" "$D/tools/merge_batch_bisect.py" "$D/tools/atomic_write.py" "$D/tools/atomic_write.py" "$T/tools/"
 cp "$D/.github/CODEOWNERS" "$T/.github/"
 cat >"$T/bin/gh" <<GH
 #!/bin/bash
@@ -89,6 +89,7 @@ fail=0
 export MANAGER_DUTIES_LOG=$T/duties.jsonl CLAUDECODE=1 CLAUDE_AGENT=claude
 mkdir "$T/reviews"
 export XDG_STATE_HOME=$T/xdg  # #1363: test-only merge lock
+export REFRESH_CAP=2  # old cap cases; #1583 block tests default 0
 LOCK=$T/xdg/claude-setup/merge.lock
 t() { # name, expected rc, PR, [extra args...]
   rm -f "$T/gh.log" "$T/board.log" "$T/sec.log" "$T/steps.log" "$T/acc.log"
@@ -258,5 +259,17 @@ MERGE_LOCK_WAIT=1 t "#1363 lock held past the wait: refused" 1 4
 wait
 lacks "#1363 timeout: no merge" gh.log "pr merge"
 has "#1363 timeout: says busy" out.log "merge lock busy"
+# #1583: default REFRESH_CAP 0: behind + no shared file merges at once
+unset REFRESH_CAP; rm -f "$RF" "$SL"; echo 2 >"$T/behind"; echo 2 >"$T/parents"
+printf 'a.md\n' >"$T/mine"; printf 'b.md\n' >"$T/theirs"
+t "#1583 cap 0 + disjoint: merges" 0 4
+lacks "#1583 disjoint: no update" gh.log "pr update-branch"
+printf 'a.md\n' >"$T/theirs"; rm -f "$RF"
+t "#1583 cap 0 + overlap: updates" 1 4
+lacks "#1583 overlap: no merge" gh.log "pr merge"
+rm -f "$T/mine" "$RF"
+t "#1583 cap 0 + unreadable: updates" 1 4
+lacks "#1583 unreadable: no merge" gh.log "pr merge"
+export REFRESH_CAP=2
 echo "fail=$fail"
 [ "$fail" = 0 ]

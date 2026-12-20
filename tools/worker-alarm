@@ -665,7 +665,9 @@ def busy_rows(now, qok):
 
 FLEET_CAUSES = ("p0-standby", "no-cards", "limits", "stop-all", "merge-backlog")
 # #1538: what to fix for a fleet cause, said on its line
-FLEET_FIX = {"merge-backlog": ": workable cards wait on an open PR, fix MERGE BACKLOG first"}
+FLEET_FIX = {"merge-backlog": ": workable cards wait on an open PR, fix MERGE BACKLOG first",
+             # #1572: the router's split of p0-standby: not "no P0 card"
+             "p0-standby/in-review": ": P0 work waits on merges, not on cards; clear the review queue"}
 
 
 def cause_list(x):
@@ -723,7 +725,11 @@ def low_busy(now, qok, workers, a, mode):
             continue
         cl = cause_list(x)
         base = cl[0][0].split("/")[0] if cl else ""
-        low.append((w, x, base if base in FLEET_CAUSES else None, cl[0][1] if cl else 0))
+        top = cl[0][0] if cl else ""
+        if top == "p0-standby/in-review":  # #1572: its own fleet cause
+            base = top
+        low.append((w, x, base if base in FLEET_CAUSES or base == "p0-standby/in-review" else None,
+                    cl[0][1] if cl else 0))
 
     def build(low):
         groups = {}

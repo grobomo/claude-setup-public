@@ -1,4 +1,5 @@
 # 0068: The manager merges protected-path PRs; the user's gate is the gsu run
+<!-- Index: 0068 Manager merges protected-path PRs; gate is gsu (#450) || accepted -->
 
 Status: accepted (2026-12-15, #450)
 

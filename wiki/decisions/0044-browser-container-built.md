@@ -1,4 +1,5 @@
 # 0044: Browser container as built (#187)
+<!-- Index: 0044: Browser container as built (#187) || accepted -->
 
 Status: accepted 2026-12-12 (the user said "ok, install" on #187). Supersedes [0043](0043-browser-packages.md), which stays as the vetting record.
 

@@ -1,4 +1,5 @@
 # Plan: continuous work module (`modules/claude/continuous-work`)
+<!-- Index: Continuous work module -->
 
 Status: done 2026-12-07 (parts 1-5 built: hooks, handoff, autostart and watchdog, narrow sudo per decision 0013, restart at large context). Plan dated 2026-12-06; step 4 was the user's call.
 

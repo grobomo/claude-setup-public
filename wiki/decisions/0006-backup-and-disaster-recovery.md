@@ -1,4 +1,5 @@
 # 0006 Backup and disaster recovery (BDR)
+<!-- Index: 0006 Backup and disaster recovery || (proposed) -->
 
 Date: 2026-12-05. Status: proposed (waiting on user choices, see plan).
 Details: [plans/backup-and-recovery.md](../plans/backup-and-recovery.md)

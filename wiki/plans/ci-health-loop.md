@@ -1,4 +1,5 @@
 # Plan: CI health loop (#960, part of #742)
+<!-- Index: CI health loop: an agent watches CI and files fixes (#960) -->
 
 Goal (user, #742): CI is improved again and again by an agent that watches it.
 Loop: measure -> file the worst problem as a worker card -> next run checks

@@ -1,4 +1,5 @@
 # 0127: Refresh slot: after 2 refreshes, merge when main's new commits share no file
+<!-- Index: 0127 Refresh slot: after 2 refreshes, merge when main moved only in other files (#1523) -->
 
 Topics: workers testing
 Status: proposed (2026-12-19, card #1523)

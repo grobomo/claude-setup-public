@@ -20,7 +20,7 @@ H2=fedcba9876543210fedcba9876543210fedcba98
 mkdir -p "$T/bin" "$T/tools" "$T/.github" "$T/rv" "$T/st"
 cp "$D/tools/route-merge-green-prs" "$D/tools/self-merge-pr" \
   "$D/tools/check-protected-paths" "$D/tools/gh_limit.py" "$D/tools/atomic_write.py" \
-  "$D/tools/merge_lock.py" "$D/tools/refresh_slot.py" "$D/tools/merge_batch_tokens.py" "$D/tools/merge_batch_sweep.py" "$D/tools/merge_batch_bisect.py" "$D/tools/atomic_write.py" "$T/tools/"
+  "$D/tools/merge_lock.py" "$D/tools/refresh_slot.py" "$D/tools/merge_batch_tokens.py" "$D/tools/merge_batch_sweep.py" "$D/tools/merge_priority.py" "$D/tools/merge_batch_bisect.py" "$D/tools/atomic_write.py" "$T/tools/"
 cp "$D/.github/CODEOWNERS" "$T/.github/"
 # review-worker-pr must never run: the sweep reads saved reviews
 printf '#!/bin/sh\necho ran >>"%s/review.ran"\nexit 2\n' "$T" >"$T/tools/review-worker-pr"
@@ -29,7 +29,7 @@ cat >"$T/bin/gh" <<EOF
 echo "\$*" >>"$T/gh.log"
 case "\$1 \$2" in
   "pr list") cat "$T/list.json" ;;
-  "pr view") case "\$*" in *"json comments"*) cat "$T/ok.json" ;; *"json body") cat "$T/body.json" ;; *comments*) cat "$T/comments.json" ;; *) cat "$T/view.json" ;; esac ;;
+  "pr view") case "\$*" in *"json files"*) cat "$T/prfiles.txt" 2>/dev/null ;; *"json comments"*) cat "$T/ok.json" ;; *"json body") cat "$T/body.json" ;; *comments*) cat "$T/comments.json" ;; *) cat "$T/view.json" ;; esac ;;
   "issue list") cat "$T/issues.json" ;;
   "api --paginate") case "\$4" in *check-runs*) cat "$T/runs.json" ;; *) cat "$T/files.json" ;; esac ;;
   "api repos/"*/status) echo '{"state":"pending","statuses":[]}' ;;
@@ -52,6 +52,7 @@ EOF
 chmod +x "$T/bin/"* "$T/tools/"*
 export PATH=$T/bin:$PATH PR_REPO=o/p REVIEW_DIR=$T/rv STATE_DIR=$T/st
 export GH_LIMIT_DIR=$T/gl
+export REFRESH_CAP=2  # old slot cases; #1583 block tests default 0
 export XDG_STATE_HOME=$T/xdg  # #1363: test-only merge lock
 LOCK=$T/xdg/claude-setup/merge.lock
 # the card repo (board.env REPO) differs from the PR repo (PR_REPO above)
@@ -617,6 +618,26 @@ reset
 printf '{"refresh":{"pr":"9","head_before":"x","head_after":"","at":1000000000}}' >"$T/st/merge-sweep.json"
 SWEEP_NOW=1000001500 go
 t "#1454 other PR held the slot: no cycle line" '! grep -q "slot cycle" <<<"$out"'
+
+# #1549: PRIORITY hold: an overlapping PR waits, a disjoint one merges
+pri() { mkdir -p "$T/st/merge-batch"; printf '{"prs":[7],"files":["tools/hot"],"since":%s}' "$(( $(date +%s) - $1 ))" >"$T/st/merge-batch/PRIORITY"; }
+reset; pri 60; echo tools/hot >"$T/prfiles.txt"; go
+t "#1549 priority: overlapping PR waits" '[ $rc = 0 ] && ! merged && grep -q "waits for batch \[7\]" <<<"$out"'
+reset; pri 60; echo wiki/y.md >"$T/prfiles.txt"; go
+t "#1549 priority: disjoint PR merges" 'merged'
+reset; pri 2760; echo tools/hot >"$T/prfiles.txt"; go
+t "#1549 priority 46 min old: ignored, merges, removed" 'merged && [ ! -e "$T/st/merge-batch/PRIORITY" ]'
+rm -rf "$T/st/merge-batch" "$T/prfiles.txt"
+
+# #1583: default REFRESH_CAP 0: behind + no shared file merges at once
+unset REFRESH_CAP
+reset; echo 3 >"$T/behind"; printf 'wiki/x.md\n' >"$T/mainf"; go
+t "#1583 cap 0 + disjoint: merged, no update" 'merged && ! upd 12'
+reset; echo 3 >"$T/behind"; printf 'tools/new-tool\n' >"$T/mainf"; go
+t "#1583 cap 0 + overlap: refresh" 'upd 12 && ! merged'
+reset; echo 3 >"$T/behind"; echo CAPPED >"$T/mainf"; go
+t "#1583 cap 0 + unreadable: refresh" 'upd 12 && ! merged'
+printf 'wiki/x.md\n' >"$T/mainf"; export REFRESH_CAP=2
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
