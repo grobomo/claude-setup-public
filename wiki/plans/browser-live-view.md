@@ -48,4 +48,8 @@ The login view, where the user taps on the phone to log in or press Buy (decisio
 Remove the `live` action, the bind mount and the `/live` route, then delete the folder with `podman unshare rm -rf` (it belongs to the container user).
 
 ## Phases
-Steps 1-3 are built (2026-12-12). Step 4 (move the live folder) waits for the browser's own Unix user, which is a gsu plan, so no worker card comes from it.
+1. `control-browser.py live DIR`: screencast frames to live.jpg and live.json (built: #187, 2026-12-12).
+2. `start-browser.sh` bind-mounts the live folder and starts the live action (built: #187, 2026-12-12).
+3. comms-app `/live` page, view-only (built: #187, 2026-12-12).
+
+Not a worker phase: step 4 (move the live folder to `/srv/claude-browser/live`) waits for the browser's own Unix user, which is a gsu plan, so no worker card comes from it.
