@@ -1,6 +1,7 @@
 #!/bin/bash
 # Tests for tools/error-tick-report (#1706): ranking, empty input,
 # lock-held dropped, window, bad lines.
+# shellcheck disable=SC2016,SC2034
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 R=${REPORT:-$D/tools/error-tick-report}
