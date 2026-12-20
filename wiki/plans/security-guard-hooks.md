@@ -12,7 +12,7 @@ Each action is matched against `modules/monitoring/security-guard/activity-rules
 Open: the other agents' transcripts live in their own homes. Reading them needs a read grant (user: group read on their `.claude/projects`, or the guard runs the same user); put the dirs in `GUARD_ACTIVITY` / the unit's `--activity` list. Router/secretary logs: add the paths the same way (they need no code).
 
 ## Part B: hooks that cannot be disabled (built, install waits)
-See decision 0142. Sudo plan (security boundary: run only after the user's yes), one gsu-file step with the pinned sha256 of `install-managed-hooks.sh` from the merged main, which copies:
+See decision 0142. Sudo plan (security boundary: run only after the user's yes), one gsu-file step with the pinned sha256 of `install-managed-hooks.sh` from the merged main, which copies: The installer also checks the sha256 of the three source files against pins inside itself (`--print-pins` after an approved edit), so a changed worker-writable tree is refused. The managed command is `/usr/bin/python3 -I SCRIPT`.
 1. `modules/agent-firewall/hooks/firewall-pretooluse.py` -> `/usr/local/lib/claude-firewall/` (755, root:root)
 2. `modules/agent-firewall/agent_firewall.py` -> same folder (644)
 3. `modules/agent-firewall/managed-settings-firewall.json` -> `/etc/claude-code/managed-settings.d/50-claude-firewall.json` (644)

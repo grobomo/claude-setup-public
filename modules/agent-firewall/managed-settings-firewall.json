@@ -6,8 +6,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/usr/local/lib/claude-firewall/firewall-pretooluse.py",
-            "args": [],
+            "command": "/usr/bin/python3",
+            "args": ["-I", "/usr/local/lib/claude-firewall/firewall-pretooluse.py"],
             "timeout": 10,
             "onFailure": "block"
           }
