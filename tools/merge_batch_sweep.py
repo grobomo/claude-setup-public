@@ -145,7 +145,8 @@ def tick(ctx, cands):
         st["token"] = st["draft"] = None
     _prune(ctx, st)
     group = bisect.next_group(st)
-    if group is None:
+    if group is None:  # #1657: emptied (merged elsewhere): close draft
+        _close_draft(ctx, st)
         save(ctx, None)
         return set()
     with contextlib.ExitStack() as stack:  # one merger at a time (#1363)

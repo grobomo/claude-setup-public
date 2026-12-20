@@ -294,4 +294,31 @@ r.append(check("refused merge: stdout fallback when no stderr",
                any("serial path: not merged: stdout why" in m
                    for m in c.logs)))
 
+
+# #1657: all members merged/closed elsewhere -> prune empties the queue;
+# the draft batch PR must be closed, not left open forever.
+class CloseCtx(Ctx):
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self.closed = []
+
+    def call(self, cmd, *a):
+        a = [str(x) for x in a]
+        if cmd == "gh" and a[:2] == ["pr", "close"]:
+            self.closed.append(a)
+            return 0, ""
+        return super().call(cmd, *a)
+
+
+c = CloseCtx([])
+merge_batch_sweep.save(c, {"queue": [[5, 6]], "depth": [0],
+                           "token": None, "draft": 1415})
+got = merge_batch_sweep.tick(c, [])
+r.append(check("emptied batch: draft PR closed with branch",
+               c.closed == [["pr", "close", "1415", "-R", "o/r",
+                             "--delete-branch"]]))
+r.append(check("emptied batch: bisect.json removed",
+               not os.path.exists(merge_batch_sweep._path(c))
+               and got == set()))
+
 sys.exit(0 if all(r) else 1)
