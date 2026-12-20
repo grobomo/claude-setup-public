@@ -446,6 +446,14 @@ class Sweep:
                 log(f"{who}: could not queue the test-steps alert (rc {arc})")
         if vrc:
             log(f"{who}: merged, but board verify #{card} failed (rc {vrc})")
+            # #1646: a failed verify strands the card in Queued; say so.
+            arc, _ = call(self.sec, "add-local", "alert",
+                          f"#{card} merged, board verify failed",
+                          f"PR {n} for card #{card} was merged but board verify"
+                          f" failed (rc {vrc}), so the card did not move. Run:"
+                          f" board verify {card} --test FILE.")
+            if arc:
+                log(f"{who}: could not queue the verify-failed alert (rc {arc})")
 
     def steps_pending(self, who, n):
         """#1099: the PR added wiki/queue/M.steps: card M goes to Pending

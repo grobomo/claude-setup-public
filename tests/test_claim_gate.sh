@@ -119,4 +119,17 @@ out=$(grep -c 'claim_gate.require' "$ROOT/tools/secretary")
 check "secretary gates say and done" "[ $out -ge 2 ]"
 grep -q 'claim_gate.require' "$ROOT/tools/approve-pr"; check "approve-pr gated" "[ \$? -eq 0 ]"
 grep -q "CLAIM_GATE_MACHINE" "$ROOT/tools/secretary" "$ROOT/tools/hand-merge-pr"; check "hand-merge-pr exemption wired in both" "[ \$? -eq 0 ]"
+# #1646: board post_test_steps text (steps from a real PR body + the
+# fixed "Tap ok if it works" ask) is instructions, not a claim
+out=$(gate "secretary say" "How to test #1634:
+1. Open the app, Board tab.
+2. Expected: the card shows the new line, the merged PR is listed.
+
+Tap ok if it works, problem if not. <!-- ask: ok|problem -->")
+check "#1646 test steps pass the gate" "[ \$? -eq 0 ]"
+out=$(gate t "## How to test
+1. Tap it, it works.
+## Result
+The bug is fixed.")
+check "#1646 a claim after the steps is still refused" "[ \$? -eq 2 ]"
 echo "pass=$pass fail=$fail"; [ $fail -eq 0 ]
