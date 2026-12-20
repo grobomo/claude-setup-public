@@ -12,6 +12,7 @@
 # says approve -> merges; --over-changes "reason" -> merges, reason logged.
 # shellcheck disable=SC2016
 set -u
+export FILES_GIT_REMOTE=off  # #1587: these cases use the fake gh compare
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
@@ -65,12 +66,14 @@ if [ "\$1 \$2" = "pr merge" ]; then
   [ "\$3" = 5 ] && exit 1
   exit 0
 fi
+[ "\$2" = --paginate ] && [ "\$#" = 3 ] && set -- api --method GET "\$3"  # steps-to-pending with -R
 case "\$4" in
   *compare/main...*) [ "\$6" = .behind_by ] || { cat "$T/mine" 2>/dev/null || exit 1; exit 0; } ;;&
   *compare/*...main) [ "\$6" = .behind_by ] || { cat "$T/theirs" 2>/dev/null || exit 1; exit 0; } ;;&
   */commits/*) cat "$T/parents" 2>/dev/null || echo 2 ;;
   *compare*) [ -e "$T/behind.rc" ] && exit 1; cat "$T/behind" 2>/dev/null || echo 0 ;;
   repos/o/r/pulls/4/files) echo '[[{"filename":"wiki/x.md"}]]' ;;
+  repos/o/r/pulls/1/files) echo "[[{\"filename\":\"\$P\"},{\"filename\":\"wiki/queue/10.steps\"}]]" ;;
   */files) echo "[[{\"filename\":\"\$P\"}]]" ;;
   repos/o/r/pulls/2/reviews) echo '[[]]' ;;
   */reviews) echo "\$OK" ;;
@@ -93,7 +96,7 @@ export REFRESH_CAP=2  # old cap cases; #1583 block tests default 0
 LOCK=$T/xdg/claude-setup/merge.lock
 t() { # name, expected rc, PR, [extra args...]
   rm -f "$T/gh.log" "$T/board.log" "$T/sec.log" "$T/steps.log" "$T/acc.log"
-  out=$(REVIEW_DIR="$T/reviews" REPO=o/board PATH="$T/bin:$PATH" BOARD="$T/bin/board" SECRETARY="$T/bin/secretary" \
+  out=$(REVIEW_DIR="$T/reviews" REPO=o/board PR_REPO=o/r PATH="$T/bin:$PATH" BOARD="$T/bin/board" SECRETARY="$T/bin/secretary" \
     ACCEPT_CMD="$T/bin/accept" \
     python3 -I "$T/tools/hand-merge-pr" "${@:3}" 2>&1); rc=$?
   echo "$out" >"$T/out.log"
