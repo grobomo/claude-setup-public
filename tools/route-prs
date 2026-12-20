@@ -37,7 +37,7 @@
 #   Open PRs only; REST reads (#1374, not GraphQL): comments and
 #   reviews, plus the PR commit list only when a candidate ask
 #   exists (#1541): 2 or 3 per PR. gh error -> false.
-#   #1610: reused while updatedAt and head are unchanged (30 min max,
+#   #1610: reused while updatedAt and head are unchanged (5 min max,
 #   STATE_DIR/route-prs-ask.json; ROUTE_PRS_ASK_TTL): 0 calls.
 # sent_back (#1575): a manager change request newer than the last
 #   real commit exists (as changes, but also when the worker body
@@ -249,9 +249,9 @@ def rest(path, jq):
 FLAGS = {}  # #1575: number -> {"sent_back", "ok_head"}
 # #1610: per-PR cache of the REST reads, keyed on (updatedAt, headRefOid).
 # A new comment bumps updatedAt (seen live); a review alone was not
-# proven to, so an entry also expires after ASK_TTL (default 30 min).
+# proven to, so an entry also expires after ASK_TTL (default 5 min).
 # No updatedAt (or one under 5 s old: same-second race) -> no cache.
-ASK_TTL = float(os.environ.get("ROUTE_PRS_ASK_TTL") or 1800)
+ASK_TTL = float(os.environ.get("ROUTE_PRS_ASK_TTL") or 300)
 def ask_cache_file():
     return os.path.join(state_dir(), "route-prs-ask.json")
 def ask_cache_load():

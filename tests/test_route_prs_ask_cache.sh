@@ -52,4 +52,14 @@ echo 2026-12-15T07:00:00Z >"$T/upd"; mkdir -p "$T/st"; echo '[' >"$T/st/route-pr
 t "C8 corrupt cache file -> reads, no crash" '[ "$N" = 2 ] && [ -n "$OUT" ]'
 echo 2026-12-15T08:00:00Z >"$T/upd"; run; echo def456 >"$T/head"; run
 t "C9 same updatedAt, new head -> read again" '[ "$N" = 2 ]'
+# C10/C11: default TTL is 5 min: an entry 299 s old is reused, 301 s old is read again
+echo 2026-12-15T09:00:00Z >"$T/upd"; run
+age() { python3 -I -c 'import json,sys,time
+f=sys.argv[1]; d=json.load(open(f))
+for v in d.values(): v["at"]=time.time()-float(sys.argv[2])
+json.dump(d,open(f,"w"))' "$T/st/route-prs-ask.json" "$1"; }
+age 299; run
+t "C10 entry 299 s old (default TTL) -> still cached" '[ "$N" = 0 ]'
+age 301; run
+t "C11 entry 301 s old -> expired, read again" '[ "$N" = 2 ]'
 echo "$pass passed, $fail failed"; [ "$fail" = 0 ]
