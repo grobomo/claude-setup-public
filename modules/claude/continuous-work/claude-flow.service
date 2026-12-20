@@ -1,0 +1,11 @@
+# Appends one row to flow.jsonl (workers every run, PR rates every 15 min)
+# and runs the alarm actions (#1598). No AI. claude-wake reads the alarms.
+# Installed by install-continuous-work.sh into ~/.config/systemd/user/.
+[Unit]
+Description=Flow line: write one row to flow.jsonl
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+TimeoutStartSec=300
+ExecStart=/usr/bin/flock -n %t/claude-flow.lock /usr/bin/python3 -I %h/claude-setup/tools/flow-line tick
