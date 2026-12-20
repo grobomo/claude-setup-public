@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily cloud leaf cert expiry check (#1387)
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target
