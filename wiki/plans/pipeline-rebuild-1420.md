@@ -101,6 +101,62 @@ Acceptance (manager): after A3 and B1-B10, set the manager-off flag for 4 h and 
 
 Simpler path, if lane B slips: lane A alone (reason log, one batch path with tier S, live-token freeze, narrowed guard) already removes the measured bottleneck. It is built first for that reason.
 
+## Status (2026-12-20)
+
+Checked against origin/main with git log and git grep. Evidence is a merged PR or card, or a file.
+
+Lane A:
+
+| Phase | State | Evidence |
+|---|---|---|
+| A1 | built | #1585 |
+| A2 | built, part | #1590 |
+| A3 | built | #1591 |
+
+- A1 reason log: d123f67a.
+- A2 single merger: tools/merge_batch_tokens.py:7 (freeze). Left: confirm retarget-stacked-prs and update-pr-branch-if-stale respect it, then remove merge-batch/STOP (no card yet).
+- A3 auto-approve: tools/review-worker-pr:315 (AUTO_APPROVE), bb48cba2, revert card #1560.
+
+Lane B:
+
+| Phase | State | Evidence |
+|---|---|---|
+| B1 | built | #1593 |
+| B2 | built | #1594 |
+| B3 | built | #1424 |
+| B4 | left | #1595 |
+| B5 | built | #1596 |
+| B6 | built | #1597 |
+| B7 | built | #1598 |
+| B8 | built | #1678 |
+| B9a | built, part | #1686 |
+| B9b | in progress | #1696 |
+| B9c | in progress | #1693 |
+| B10a | built | #1607 |
+| B10b | built | #1608 |
+| B10 metrics | built | #1700 |
+
+- B1 card writer: tools/route-cards-to-workers:125.
+- B2 flow line: tools/flow-line.
+- B3 assignment: ADR 0124 (#1422), tools/assignment.
+- B4 error ticks: #1595 and #1630 only name the failed step. No fix, and no proof of <= 1 min/h.
+- B5 manager-off: tools/manager-off.
+- B6 hooks: modules/claude/continuous-work/deny-pipeline-actions.py:81.
+- B7 breach wake: modules/claude/continuous-work/wake-idle-claude.sh:285.
+- B8 reminders: tools/file-manager-reminders.
+- B9a: resolver at tools/board_repo.py:34, and `board add --manager`. The Project column check was not verified.
+- B9b: converted #1688, #1691, #1696, #1697. tools/card-repo-audit.allowlist still lists 7 tools with no board_repo: audit-manager-day, board, deploy-main, file-ux-walk-card, route-merge-green-prs, route-start, write-qa-notes. 4 more lines are stale (#1702).
+- B9c: tools/move-manager-cards exists. tools/route-cards-to-workers:85 still holds manager-labelled cards until the move has run.
+- B10a: tools/claim_gate.py. B10b: tools/check-claims.
+
+Left before the 4 h acceptance run (tools/check-manager-off-acceptance, #1681):
+
+1. B4: fix the error ticks.
+2. B9b: convert the 7 tools, drop the stale lines.
+3. B9c: run the move, then remove the label hold.
+4. A2: remove merge-batch/STOP after the freeze check.
+5. B10: the rule in the global instructions is not verified here.
+
 ## Risks and rollback
 
 - Batches land trees that were not tested PR by PR. This was accepted in batch-merge-train.md: the end state is tested and each squash can be reverted.
