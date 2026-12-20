@@ -1,0 +1,38 @@
+#!/bin/bash
+# check-cloud-cert-expiry.sh: alarm when the cloud leaf cert expires
+# within 14 days (#1387, part 3 of #1359).
+#   check-cloud-cert-expiry.sh [CERT]
+# CERT default /etc/cloud-cert/leaf.crt. Env:
+#   CLOUD_CERT_READ_CMD  command that prints the cert (default "cat";
+#                        the helper from part 1 plugs in here)
+#   CLOUD_CERT_DAYS      threshold in days (default 14)
+#   BOARD_CMD            board tool (default tools/board next to repo)
+#   CLOUD_CERT_STATE     dir for the "already alarmed" stamp
+# Under the threshold, expired, or unreadable: adds ONE P1 card per
+# expiry date (a stamp stops a new card every day) and exits 1.
+# Otherwise exits 0. Never prints the key (it never reads it).
+set -euo pipefail
+cert=${1:-/etc/cloud-cert/leaf.crt}
+days=${CLOUD_CERT_DAYS:-14}
+rd=${CLOUD_CERT_READ_CMD:-cat}
+here=$(cd "$(dirname "$0")" && pwd -P)
+board=${BOARD_CMD:-$here/../../../tools/board}
+state=${CLOUD_CERT_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/cloud-cert}
+
+pem=$($rd "$cert" 2>/dev/null) || pem=
+if [ -z "$pem" ] || ! end=$(printf '%s\n' "$pem" | openssl x509 -noout -enddate 2>/dev/null); then
+  end="unreadable"
+  why="cannot read a valid cert at $cert"
+elif printf '%s\n' "$pem" | openssl x509 -noout -checkend $((days * 86400)) >/dev/null; then
+  exit 0
+else
+  why="cert expires within $days days ($end)"
+fi
+stamp=$state/alarmed.$(printf '%s' "$end" | tr -c 'A-Za-z0-9' _)
+if [ -e "$stamp" ]; then
+  echo "alarm already raised for: $end"; exit 1
+fi
+body="The cloud leaf cert needs renewal: $why. Get a new cert and key, run install-cloud-leaf-cert.sh (modules/security/cloud-cert). Raised by check-cloud-cert-expiry.sh (#1387)."
+"$board" add Queued "Cloud leaf cert expires soon: renew it" "$body" --label P1
+mkdir -p "$state"; : > "$stamp"
+echo "ALARM: $why"; exit 1
