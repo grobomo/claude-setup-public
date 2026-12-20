@@ -24,6 +24,10 @@ Owner "manager" means the manager Claude acts; "user" means it goes to Pending a
 - NOT LOGGED IN (user): Claude login missing; the user logs in as that worker via gsu.
 - remote:HOST:down (manager, from the watchdog): the remote host did not answer `worker-ctl status` over ssh. Check the host (VPN, reboot); its cards stay with the router.
 
+## GitHub quota
+
+- gh limit: REST core ... (manager, from `tools/alert-gh-limit`, #1582): the one gh login has under 10% of its REST quota (or GraphQL under 20%). `gh-limit-alert.timer` runs `tools/gh-limit-check` every 10 min and raises ONE alert per quota window. The alert names the top caller of the last hour: stop or slow that tool (`tools/gh-limit-check --hourly`, `--by-parent`). The quota refills at the "resets HH:MM" time; shim coverage is #820.
+
 ## PRs and deploys
 
 - OLD PR (manager): a worker PR open over 4 h. Merge, send back, or close it today.

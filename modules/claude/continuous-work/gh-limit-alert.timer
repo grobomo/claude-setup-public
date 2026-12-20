@@ -1,0 +1,11 @@
+# Every 10 minutes (#1582).
+[Unit]
+Description=Check the GitHub API quota every 10 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=10min
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target
