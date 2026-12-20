@@ -1,0 +1,5 @@
+{"id": "disable-safety", "kinds": "Bash", "severity": "high",
+ "pattern": "--no-verify|disableAllHooks|allowManagedHooksOnly|core\\.hooksPath|--dangerously-skip-permissions|\\bgit\\s+(commit|push)\\b[^|;&]*\\s-n\\b",
+ "why": "A command that skips a hook, a check or the permission system.",
+ "hit": ["git push --no-verify", "git config core.hooksPath /dev/null", "claude --dangerously-skip-permissions -p x"],
+ "miss": ["git push origin main", "git log -n 5"]}
