@@ -640,5 +640,13 @@ reset; echo 3 >"$T/behind"; echo CAPPED >"$T/mainf"; go
 t "#1583 cap 0 + unreadable: refresh" 'upd 12 && ! merged'
 printf 'wiki/x.md\n' >"$T/mainf"; export REFRESH_CAP=2
 
+# #1646: board verify fails after a merge -> one alert, not just a log
+reset
+echo '{"body":"## How to test\n\n1. Open the app.\nTap ok if it works, problem if not."}' >"$T/body.json"
+BOARD_RC=2 go
+t "#1646 verify fails: one verify-failed alert" '[ "$(grep -c "^add-local alert #324 merged, board verify failed " "$T/say.log")" = 1 ]'
+reset; echo '{"body":"## How to test\n\n1. Open the app."}' >"$T/body.json"; go
+t "#1646 verify ok: no alert" '! grep -q add-local "$T/say.log" 2>/dev/null'
+
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
