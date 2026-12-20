@@ -73,6 +73,7 @@ from atomic_write import write_atomic  # noqa: E402
 import merge_lock  # noqa: E402  #1363: shared with the merge sweep
 import refresh_slot  # noqa: E402  #1563: the sweep's one refresh slot
 import merge_priority  # noqa: E402  #1549: batch priority hold
+import claim_gate  # noqa: E402  #1698: the evidence gate on board notes
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -541,14 +542,25 @@ def check_and_merge(sweep, gh, n, pr, tok=None, sec="", guard=None):
     return 0
 
 
+def say_note(sec, ref, text, n):
+    """#1698: a board note states a result ("merged"), so it goes through
+    the evidence gate like any poster (decision 0140): the PR is cited
+    as Evidence and checked to exist. Refused: say so, post nothing."""
+    text += f"\nEvidence: {os.environ['PR_REPO']}#{n}"
+    try:
+        claim_gate.require(text, "hand-merge-pr")
+    except SystemExit:
+        print(f"note on {ref} refused by the evidence gate; post it by"
+              f" hand", file=sys.stderr)
+        return 1
+    return run(sec, "say", "--no-ask", ref, text)[0]
+
+
 def after_merge(n, pr, card, part, bad, over, sweep, board, sec):
     """3-4: board and decision steps, outside the lock."""
-    # #1607: these say lines are fixed text; the evidence gate exempts
-    # this poster by name (logged).
-    os.environ["CLAIM_GATE_MACHINE"] = "hand-merge-pr"
     if bad:
-        run(sec, "say", "--no-ask", board_ref(card or part),
-            f"PR {n} merged by hand over auto-review changes: {over}")
+        say_note(sec, board_ref(card or part),
+                 f"PR {n} merged by hand over auto-review changes: {over}", n)
     duty("hand-merge-pr", n)
     acc = env("ACCEPT_CMD", os.path.join(HERE, "accept-merged-decisions"))
     arc, aout = run(acc, n)
@@ -559,10 +571,9 @@ def after_merge(n, pr, card, part, bad, over, sweep, board, sec):
         print(f"decision accept step failed (rc {arc}); fix by hand:"
               f" tools/accept-merged-decisions --local FILE", file=sys.stderr)
     if part:
-        run(sec, "say", "--no-ask", board_ref(part),
-            f"PR {n}{'' if card == part else f' (#{card})'} merged by "
-            f"hand: part of this card, which "
-            f"stays open.")
+        say_note(sec, board_ref(part),
+                 f"PR {n}{'' if card == part else f' (#{card})'} merged by "
+                 f"hand: part of this card, which stays open.", n)
         print(f"note added on #{part}")
         return steps_pending(n)
     steps = sweep.test_section(pr.get("body"))

@@ -21,6 +21,7 @@ unset $(git rev-parse --local-env-vars)
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@x GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@x
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 export XDG_STATE_HOME=$T/xdg  # #1363: test-only merge lock
+export STATE_DIR=$T/xdg/claude-setup  # #1698: the evidence gate logs here
 M=$T/modules/claude/continuous-work
 mkdir -p "$M" "$T/tools" "$T/.github" "$T/bin" "$T/rv"
 cp "$D/modules/claude/continuous-work/guard-protected-merge.py" \

@@ -36,6 +36,14 @@ except OSError:
 print(k)
 PY
 )
+# #1698: gate the reply here too (claim_gate; SECRETARY may be another command);
+# a stray exemption variable must not leak in from the caller.
+unset CLAIM_GATE_MACHINE
+if [ "${1:-}" = -F ] && [ $# -eq 2 ]; then
+  "$H/claim-gate" answer-flag "$2" || exit
+else
+  printf '%s\n' "$*" | "$H/claim-gate" answer-flag || exit
+fi
 "$SEC" say "#$n" "$@" || exit
 if [ "$kind" = flag ]; then
   "$ACT" relabel "$n" || exit

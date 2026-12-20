@@ -5,9 +5,10 @@
 tools/secretary|gated|say, done, review-notes (via close); queue time
 tools/approve-pr|gated|gh pr review body, then secretary say
 tools/board|via-secretary|qa-note posts with secretary say -F
-tools/answer-flag|via-secretary|secretary say
-tools/hand-merge-pr|via-secretary|say --machine hand-merge-pr: fixed "PR N merged by hand" line, logged exempt
-tools/route-prs|mention|reads only; posts nothing
+tools/answer-flag|gated|claim-gate before secretary say (#1698)
+tools/hand-merge-pr|gated|board notes cite the PR as Evidence (#1698)
+tools/route-prs|mention|reads only; posts nothing (tests/test_posters_claim_gate.sh keeps it so)
+tools/move-manager-cards|exempt|one-time move: fixed "Moved to OWNER/REPO#N" link comment, no result claim
 tools/route-start|exempt|two_processes: fixed router text, no result claim
 tools/route-act|exempt|fixed "[auto-review] changes" text built by the script
 tools/deploy-main|exempt|fixed deploy notes, machine text

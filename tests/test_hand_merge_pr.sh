@@ -92,6 +92,7 @@ fail=0
 export MANAGER_DUTIES_LOG=$T/duties.jsonl CLAUDECODE=1 CLAUDE_AGENT=claude
 mkdir "$T/reviews"
 export XDG_STATE_HOME=$T/xdg  # #1363: test-only merge lock
+export STATE_DIR=$T/xdg/claude-setup  # #1698: the evidence gate logs here
 export REFRESH_CAP=2  # old cap cases; #1583 block tests default 0
 LOCK=$T/xdg/claude-setup/merge.lock
 t() { # name, expected rc, PR, [extra args...]

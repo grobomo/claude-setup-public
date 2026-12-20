@@ -68,6 +68,7 @@ printf '#!/bin/sh\nexit 0\n' >"$T/bin/accept"
 chmod +x "$T/bin/"*
 export MANAGER_DUTIES_LOG=$T/duties.jsonl CLAUDECODE=1 CLAUDE_AGENT=claude
 export XDG_STATE_HOME=$T/xdg
+export STATE_DIR=$T/xdg/claude-setup  # #1698: the evidence gate logs here
 STOP=$T/xdg/claude-setup/merge-batch/STOP
 fail=0
 GREEN='[{"__typename":"CheckRun","name":"unit","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"lint","status":"COMPLETED","conclusion":"SKIPPED"}]'

@@ -126,7 +126,7 @@ out=$miss; check "no unlisted poster in tools/" "[ -z '$miss' ]"
 out=$(grep -c 'claim_gate.require' "$ROOT/tools/secretary")
 check "secretary gates say and done" "[ $out -ge 2 ]"
 grep -q 'claim_gate.require' "$ROOT/tools/approve-pr"; check "approve-pr gated" "[ \$? -eq 0 ]"
-grep -q "CLAIM_GATE_MACHINE" "$ROOT/tools/secretary" "$ROOT/tools/hand-merge-pr"; check "hand-merge-pr exemption wired in both" "[ \$? -eq 0 ]"
+! grep -q "CLAIM_GATE_MACHINE=\|environ\[.CLAIM_GATE_MACHINE" "$ROOT/tools/secretary" "$ROOT/tools/hand-merge-pr"; check "#1698 no machine exemption left" "[ \$? -eq 0 ]"
 # #1646: board post_test_steps text (steps from a real PR body + the
 # fixed "Tap ok if it works" ask) is instructions, not a claim
 out=$(gate "secretary say" "How to test #1634:

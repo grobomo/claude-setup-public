@@ -22,9 +22,9 @@ check() { # NAME WANT
   if [ "$got" = "$2" ]; then echo "ok: $1"
   else echo "FAIL: $1: got [$got] want [$2]"; fail=1; fi
 }
-"$H/tools/answer-flag" 1529 "fixed, go on" >/dev/null
+"$H/tools/answer-flag" 1529 "ok, go on" >/dev/null
 check "flagged card -> reply then relabel" \
-  "say #1529 fixed, go on
+  "say #1529 ok, go on
 act relabel 1529"
 "$H/tools/answer-flag" 1600 "noted" >/dev/null
 check "manager-own card keeps manager" "say #1600 noted"
