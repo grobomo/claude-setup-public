@@ -41,7 +41,7 @@ Data flow: log forwarding (off by default, only if you ask)
 Every command below is in its own grey box. Text in grey like `this` means: type exactly these letters, without the grey background. Rules:
 - Copy one box at a time, never two at once. Do the boxes in order, top to bottom.
 - After Enter, wait until the prompt comes back before the next box.
-- Phones like to change typing: a capital first letter, curly quotes, autocorrect. Pasting avoids that. If you type, check the line matches the box before you tap Enter.
+- Always paste. The only things you type are step 5, and short answers such as `y`, `yes` and `q`. Phones like to change typing: a capital first letter, curly quotes, autocorrect. Pasting avoids that. If you type, check the line matches the box before you tap Enter.
 1. In this page, long-press the text in the grey box, then tap Select all (or drag the handles to cover the whole box), then tap Copy.
 2. Switch to the terminal app.
 3. iPhone (iSH): tap the Paste button in the bar above the keyboard (the clipboard icon). Android (Termux): long-press the black screen, then tap Paste.
@@ -105,7 +105,7 @@ If you see "No such file or directory" instead: do step 3 again.
 Undo: nothing to undo.
 
 ### Step 5: tell the phone where your VPS is
-Do not paste this box: type it yourself with your own values. Type a capital `S`, then `=`, then your login user name, then `@`, then the IP address, with no spaces, and tap Enter. Example for user root and IP 203.0.113.5 (use your own values from the provider's email; if it names no user, use `root`):
+This is the one box you type yourself, with your own values: the `=` and `@` keys are on the number and symbol keyboard (tap `123`). Type a capital `S`, then `=`, then your login user name, then `@`, then the IP address, with no spaces, and tap Enter. Example for user root and IP 203.0.113.5 (use your own values from the provider's email: look for "Username" or "Login"; if it names none, use `root`):
 <!-- ci-skip: the example address is not a real VPS -->
 ```
 S=root@203.0.113.5
@@ -136,7 +136,7 @@ If you see "Permission denied (publickey)" instead: step 6 did not finish. Do st
 Undo: type `exit` and tap Enter to go back to the phone.
 
 ### Step 8: install Claude Code on the VPS
-Paste these four boxes one at a time, each followed by Enter. Wait for the prompt after each. The first two print nothing: that is normal. The third box opens a viewer that fills the screen with the installer's text; it is not frozen. Reading it is optional: type `q` to leave it, then paste the fourth box.
+Paste these four boxes one at a time, each followed by Enter. Wait for the prompt after each. The first two print nothing: that is normal. The third box opens a viewer that fills the screen with the installer's text; it is not frozen. Reading it is optional: tap the keyboard, type the letter `q` (no Enter needed) to leave it, then paste the fourth box. If the screen stays stuck, close the app, open it again and start from step 7.
 ```
 U=https://claude.ai/install.sh
 ```
@@ -169,7 +169,7 @@ Your new VPS does not have our guide yet, so you fetch a pinned (fixed, checked)
 ```
 A=https://raw.githubusercontent.com
 ```
-Replace OWNER with the GitHub owner of the repo.
+This is the one box you edit before pasting: our setup issue page (the link we sent you) names the GitHub owner in its first line. Paste the box, then replace the word OWNER with that name (long-press the text to move the cursor), and tap Enter.
 <!-- ci-skip: saves a value, nothing to run -->
 ```
 B=OWNER/claude-setup-public
@@ -203,13 +203,13 @@ Read it if you like, then type `q` to leave it.
 ```
 claude "follow ~/set-up-new-vps.md"
 ```
-Does: fetches the guide from a pinned version, lets you read it, then your Claude follows it: [set-up-new-vps](set-up-new-vps.md). Dry run first, then the real run.
-You should see: the first time, Claude asks how to sign in: choose your Claude account (the paid plan), not an API key. Then it shows a sign-in link. Long-press it, open it in your browser, sign in to your Claude account, copy the code it shows, and paste it back into the terminal app. Claude shows questions as a list with numbers. To choose, type the number next to your answer, or tap Enter for the highlighted one. If Claude first asks about a colour theme, tap Enter. If it asks whether to trust this folder, choose Yes. Claude asks before each command it runs: choose Yes, unless the question says it will delete your files or data; then choose No and ask for help. A "dry run" is a rehearsal that shows every change without making it. At the end Claude reports a scan score (a number: higher is safer) before and after.
+Does: fetches the guide from a pinned version, lets you read it, then your Claude follows it: [set-up-new-vps](set-up-new-vps.md). Claude first shows what it would change; say Yes to go on to the real changes.
+You should see: the first time, Claude asks how to sign in: choose the option that says Claude account (your paid plan). Ignore the API key option. Then it shows a sign-in link. Do these in order: long-press the link and tap Open; sign in to your Claude account in the browser; tap Copy next to the code; switch back to the terminal app (it stays open in the background); long-press the black screen, tap Paste, tap Enter. Claude shows questions as a list with numbers. To choose, type the number next to your answer, or tap Enter for the highlighted one. If Claude first asks about a colour theme, tap Enter. If it asks whether to trust this folder, choose Yes. Claude asks before each command it runs: choose Yes, unless the question says it will delete your files or data; then choose No and ask for help. If unsure, choose No and ask for help. A "dry run" is a rehearsal that shows every change without making it. At the end Claude reports a scan score (a number: higher is safer) before and after.
 If you see the score after is not better than before instead: stop, change nothing, and ask for help (below). The server keeps working while you wait.
 Undo: ask for help (below); we roll back with you, or restore your backup.
 
 ## Get help
-Write a comment on your setup issue page (the link we sent you) and describe the step number and the message you saw. Do not paste keys or passwords. The file ending in `.pub` is the public half and is safe to share; never share the file without `.pub`. Terminal text can contain your IP address: cut it out, or describe the message in words.
+Write a comment on your setup issue page (the link we sent you in your welcome message; it is a GitHub page: tap the box at the bottom, type, tap Comment) and describe the step number and the message you saw. Do not paste keys or passwords. The file ending in `.pub` is the public half and is safe to share; never share the file without `.pub`. Terminal text can contain your IP address: describe the message in words instead of copying it.
 
 ## Uninstall
 On the VPS (log in with step 7 first, and check the prompt looks like the VPS one, not the phone one), paste each box, then Enter:
@@ -229,6 +229,10 @@ rm -f ~/.ssh/vps ~/.ssh/vps.pub
 Does: removes Claude Code and its settings from the VPS, and the key from the phone.
 Check: on the VPS, `command -v claude` prints nothing (an empty line is the good result).
 Undo: none; reinstall from step 8.
+
+## For maintainers: sources (#1313)
+- Termux Google Play is an experimental build (Android 11+), F-Droid/GitHub are the main sources, never mix sources: termux-app README, Installation.
+- `pkg install openssh`: Termux wiki, Remote Access. `apk add`: Alpine package manager (iSH is Alpine); package `openssh-client` exists on pkgs.alpinelinux.org. The iSH wiki page was not reachable to quote.
 
 ## For maintainers: the CI check (#1206)
 `tools/run-quickstart-blocks` runs every command block above, in order, in one shell with a throwaway HOME. A block preceded by `<!-- ci-skip: REASON -->` is skipped (needs a real VPS or account). CI runs it on AlmaLinux 10 and Debian 12 containers.
