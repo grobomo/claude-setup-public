@@ -54,7 +54,7 @@ var Deck=(function(){
    if(i>=n){if(K.last){K.last(C,B,btn,back,close);return}
     C.appendChild(h("b","","Approve all steps in the gsu plan?"));C.appendChild(h("p","",o.finalText||""));
     B.appendChild(btn("Back","decknot deckback",back));B.appendChild(btn("Approve plan","deckyes",fin));return}
-   var c=o.cards[i];C.appendChild(h("b","","#"+c.n+" "+c.title));
+   var c=o.cards[i];C.appendChild(h("b","","#"+c.n+" "+(c.title||"(title not loaded)")));
    var L=h("p","decksum",c.line||"Summary loading...");C.appendChild(L);
    if(!c.line&&o.show)o.show(c,function(t){c.line=t;if(o.cards[i]===c)L.textContent=t});
    if(K.cmd){var D=h("details","deckcmd"),S=h("summary","","Exact command");D.appendChild(S);D.appendChild(h("code","",c.cmd));C.appendChild(D)}
