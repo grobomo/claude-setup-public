@@ -170,6 +170,12 @@ c=sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2]); c.commit()' "$T/routes.d
 age() { sql "update routes set started=started-700"; }
 
 # A: assignment
+# #1708: the done marker of move-manager-cards lifts the hold
+reset; cards "$(card 7 Queued 0 "$MGR")"; : >"$STATE_DIR/manager-cards-moved"
+r; rm -f "$STATE_DIR/manager-cards-moved"
+chk "A0b #1708 marker present: manager-labelled card is routed" '[[ $LOG == *"start claude2 7"* ]] && [[ $OUT != *"held: manager label"* ]]'
+reset; cards "$(card 7 Queued 0 "$MGR")"; r
+chk "A0c #1708 no marker: card still held" '[[ $LOG != *" 7"* ]] && [[ $OUT == *"#7 P0 held: manager label"* ]]'
 reset; cards "$(card 5 Queued 3 "$W")" "$(card 6 Queued 1 "$W")" "$(card 7 Queued 0 "$MGR")"
 r
 chk "A1 idle worker gets top card (prio); manager card skipped (#830)" '[[ $OUT == *"claude2: gets #6"* ]] && [[ $LOG == *"start claude2 6"* ]]'
