@@ -1,4 +1,5 @@
 # 0023: auto-review blind to a body-only fix; fix runs wasted
+<!-- Index: RCA 0023: auto-review blind to a body-only fix (#635) -->
 
 Found: 2026-12-15, card #635 (seen on PR 405 / card #594).
 Fix: this PR (#635).

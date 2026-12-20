@@ -1,4 +1,5 @@
 # Reap worker processes orphaned by timed-out Bash calls (#810)
+<!-- Index: Reap worker processes orphaned by timed-out Bash calls (#810) -->
 
 What: `tools/reap-worker-orphans` stops worker processes that lost their parent while a route runs. Claude Code starts each Bash tool command in its own session; when the call times out, the command keeps running, re-parented to the manager account's `systemd --user` (a subreaper) or to pid 1. Nothing else stops it. Seen 2026-12-16: a shellcheck run held 400 MB for 33 min with swap full (#809, #810). #809 covers the route-end case; this covers a live route.
 

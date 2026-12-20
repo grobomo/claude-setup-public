@@ -1,4 +1,5 @@
 # Plan: social secretary (#191)
+<!-- Index: Social secretary (#191) || accepted; parts 1-4 (core logic, phone page, timer, summary call API) built, see modules/social-secretary -->
 
 Status: building: parts 1-4 done (friends.py; phone page + login; daily timer; summary call API); a page button is left. Audited 2026-12-16.
 

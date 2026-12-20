@@ -1,4 +1,5 @@
 # How to answer a worker flag (#1532)
+<!-- Index: Answer a worker flag in one step (#1532) -->
 
 When a worker ends with "FLAG: ...", the router removes worker-ok, adds the manager label and logs the flag in worker-flags.jsonl. The card then waits for the manager.
 

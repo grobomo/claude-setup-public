@@ -28,6 +28,9 @@
 # live) or a {claudeN} Agent -> refused (exit 1, line
 # unchanged); --take overrides. The #545 timer pulled fresh
 # worker-ok cards into Now and the router skipped them.
+# #1379: an open PR (repo PR_REPO or PUBLIC_REPO, else the tree's)
+# whose title starts "#N" or has "(part of #N)": stderr warning
+# "#N already has open PR(s): 1114"; gh failing or slow (5 s): silent.
 # Also refused: a blocked card whose Agent is not {claude}
 # ("#N is blocked; use --take"); the manager's own blocked
 # card (#742) stays allowed.
@@ -77,6 +80,15 @@ case $T in "#"[0-9]*) if [ -z "$TAKE" ]; then
   W=$(python3 -I "$D/$M/record-claude-status.py" --owner "$N" 2>/dev/null)
   [ -z "$W" ] || { echo "doing: #$N is $W's card; use --take" >&2; exit 1; }
 fi ;; esac
+# #1379: an open PR already names the card? Warn only.
+case $T in "#"[0-9]*)
+  R=${PR_REPO:-${PUBLIC_REPO-}}
+  P=$(timeout 5 gh pr list ${R:+-R "$R"} --state open --limit 100 \
+    --json number,title -q '.[]|"\(.number) \(.title)"' 2>/dev/null |
+    grep -E "^[0-9]+ #$N([^0-9]|$)|\(part of #$N\)" | cut -d' ' -f1 |
+    tr '\n' ' ')
+  [ -z "$P" ] || echo "doing: #$N already has open PR(s): ${P% }" >&2 ;;
+esac
 python3 -I "$D/$M/record-claude-status.py" --task "$T" || exit
 [ -n "$B" ] || exit 0
 "$B" sync-now >/dev/null 2>&1 ||

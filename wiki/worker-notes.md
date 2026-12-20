@@ -1,4 +1,5 @@
 # Worker notes: corrections from review
+<!-- Index: Worker notes: corrections from review (#275) || workers read it first -->
 
 Read this first, every card (#275). Each entry is one correction the manager made in a review: what was wrong and the rule of thumb. The manager adds an entry when requesting changes on, or fixing, a worker PR. Newest last. Reusable lessons for everyone go in lessons.md; this page is the short list of "do not do that again".
 

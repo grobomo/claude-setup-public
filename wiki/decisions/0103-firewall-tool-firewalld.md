@@ -1,4 +1,5 @@
 # 0103: firewall tool: firewalld, driven by one small script
+<!-- Index: 0103 Firewall tool: firewalld, one small script -->
 
 Status: accepted (card #1113, phase 2 of plans/modules.md).
 

@@ -1,4 +1,5 @@
 # Plan: zero "Waiting on user" cards, one gsu (#450)
+<!-- Index: Zero "Waiting on user", one gsu || active, #450 -->
 
 Status: done 2026-12-15 (one-shot: merge chain and sort; PRs landed, see #489 #492 #462).
 

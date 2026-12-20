@@ -1,4 +1,5 @@
 # 0024: status blocks vanish or float away from Now cards
+<!-- Index: RCA 0024: status blocks vanish or float away from Now cards -->
 
 Found: 2026-12-15 ~11:51 CST, by the user (screenshots), issue #621.
 Fix: this PR (app side). The manager side is a separate card.

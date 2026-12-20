@@ -1,4 +1,5 @@
 # Deploy to many VPSes safely
+<!-- Index: Deploy to many VPSes safely || approve-gated workflow, canary then batches (#68) -->
 
 How a change reaches every VPS: Claude writes it, you tap Approve, a fixed workflow runs it. Design: [fleet-deploy](../plans/fleet-deploy.md). Key decision: [0037](../decisions/0037-fleet-key-in-ci-any-source.md). Tested on: AlmaLinux 10 (vps2, 2026-12).
 

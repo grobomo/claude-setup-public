@@ -1,4 +1,5 @@
 # 0055: sell setup plus training on the customer's server; no hosting
+<!-- Index: 0055 Sell setup plus training; no hosting (#235) || proposed -->
 
 Status: proposed 2026-12-13 (claude2, card #235). Records the user's answers in [plans/sell-as-product.md](../plans/sell-as-product.md) (Phase 0). The manager or the user accepts it.
 

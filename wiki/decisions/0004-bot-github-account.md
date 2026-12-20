@@ -1,4 +1,5 @@
 # 0004 Claude gets its own GitHub account
+<!-- Index: 0004 Claude gets its own GitHub account || (superseded by 0010) -->
 
 Date: 2026-12-05. Status: superseded by [0010](0010-github-account.md) on 2026-12-06.
 

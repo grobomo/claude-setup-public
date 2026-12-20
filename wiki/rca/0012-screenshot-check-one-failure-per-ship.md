@@ -1,4 +1,5 @@
 # 0012: browser checks showed one failure per ship
+<!-- Index: RCA 0012: browser checks showed one failure per ship -->
 
 Found: 2026-12-12 00:53 CST, by the Stop hook self-review
 (#188: the #133 ship failed 3 times in a row).

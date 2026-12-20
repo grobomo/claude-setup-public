@@ -1,4 +1,5 @@
 # 0022: the secretary replaces per-issue Claude workers (supersedes 0001)
+<!-- Index: 0022 Secretary replaces per-issue workers || supersedes 0001 -->
 
 Status: accepted (user on card #44, 2026-12-07: "Ok yes close this,
 use secretary instead").

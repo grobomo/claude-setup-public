@@ -1,4 +1,5 @@
 # 0077: Keep #660 admission in shadow until the estimate is fixed
+<!-- Index: 0077: keep admission in shadow until the estimate is fixed (#660) -->
 
 Status: accepted (manager, 2026-12-15). Part of #660 / #636.
 

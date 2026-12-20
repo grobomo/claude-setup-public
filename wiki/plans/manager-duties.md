@@ -1,4 +1,5 @@
 # Plan: the manager's duties, shrunk, and running without the manager (#742)
+<!-- Index: Manager duties and running without the manager (#742) || draft; duty list, target list, cards A-G -->
 
 Status: card F built (#1136: hourly digest edit on the claude-stuck issue; the second alert on the restart cap is the first line of that body, one @mention). Reviewed by a fresh subagent 2026-12-17 (missing duties, 4 overstated claims, card A unsafe as written; all folded in). Card A's model-approval option waits on the user (security boundary). Builds on [workers-do-all-work.md](workers-do-all-work.md), [role-agents.md](role-agents.md), [auto-refill-queue.md](auto-refill-queue.md) and [route-cards-to-workers.md](route-cards-to-workers.md).
 

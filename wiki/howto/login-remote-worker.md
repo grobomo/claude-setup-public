@@ -1,4 +1,5 @@
 # Log in a remote worker (VPS2 steps 4-5, #468)
+<!-- Index: Log in a remote worker (VPS2) || (#468; stop/resume step, #631) -->
 
 `tools/login-remote-worker HOST USER` sets up and logs in one worker account on a remote host, for example `vps2 claude5`. Plan: [vps2-workers.md](../plans/vps2-workers.md) steps 4-5.
 

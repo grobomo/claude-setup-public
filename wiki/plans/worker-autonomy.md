@@ -1,4 +1,5 @@
 # Plan: worker autonomy (#275)
+<!-- Index: Worker autonomy (#275) || built -->
 
 Status: done 2026-12-13. All six changes shipped (FLAG routing, no plan gate, prompt rewrite, worker-notes, decision [0050](../decisions/0050-workers-plan-their-own-cards.md)).
 

@@ -149,11 +149,13 @@ def why_counts(why):
     return out or None
 
 
-def tick_label(state, why):
+def tick_label(state, why, sub=None):
     """#1538: a p0-standby/no-cards tick whose blocked cards are mostly H
     (card has an open PR) is idle on the merge backlog, not on its state:
     H >= the other letters except B (manager cards never go to workers)
     -> "merge-backlog/STATE". Else "STATE/LETTERS" as before."""
+    if state == "p0-standby" and sub in ("in-review", "none-startable"):
+        return state + "/" + sub  # #1572: the router's own split of the cause
     n = why_counts(why)
     if state in ("p0-standby", "no-cards") and n and n.get("H", 0) > 0:
         if n["H"] >= sum(v for k, v in n.items() if k not in ("H", "B")):
@@ -173,7 +175,7 @@ def tick_rows(path, w):
                 try:
                     r = json.loads(ln)
                     if r["w"] == w:
-                        out.append((float(r["t"]), tick_label(r["state"], r.get("why"))))
+                        out.append((float(r["t"]), tick_label(r["state"], r.get("why"), r.get("sub"))))
                 except (ValueError, KeyError, TypeError):
                     continue
     except OSError:
@@ -270,8 +272,11 @@ def main(argv):
             print(f"{w[:10]:10} {m['busy']:3d}% gap{m['gap']:4d}m n={m['runs']}")
             if w in cz:
                 print(f"  idle {round(sum(cz[w].values()) / 60)}m:")
+                tot = sum(v for k, v in cz[w].items() if k.startswith("p0-standby/"))
+                if tot and any(k in cz[w] for k in ("p0-standby/in-review", "p0-standby/none-startable")):
+                    print(f"  {'p0-standby (all)':28} {round(tot / 60):4d}m")  # #1572: old total
                 for k, v in sorted(cz[w].items(), key=lambda x: -x[1]):
-                    print(f"  {k[:24]:24} {round(v / 60):4d}m")
+                    print(f"  {k[:28]:28} {round(v / 60):4d}m")
     return 0
 
 

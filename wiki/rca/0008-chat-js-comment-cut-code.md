@@ -1,4 +1,5 @@
 # 0008: a // comment cut chat.js short
+<!-- Index: RCA 0008: a // comment cut chat.js short -->
 
 Found: 2026-12-11 CST, by me, while reading
 the code for #152; CI (take-screenshots)

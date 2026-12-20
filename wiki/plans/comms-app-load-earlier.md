@@ -1,4 +1,5 @@
 # Plan: load earlier messages (#124)
+<!-- Index: Load earlier messages in the todo app (#124) || shipped -->
 
 Status: done 2026-12-10 (#124).
 

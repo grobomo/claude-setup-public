@@ -1,4 +1,5 @@
 # Plan: worker busy watch (#1395)
+<!-- Index: Worker busy watch (#1395) || reviewed, phase 1-2 cards filed -->
 
 Status: reviewed 2026-12-18 (fresh subagent: 2 must-fix, 7 should, all folded in); building. Extends [worker-idle-alarm.md](worker-idle-alarm.md) (done); does not replace it.
 

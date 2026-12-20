@@ -1,4 +1,5 @@
 # Plan: UX walker role agent (#1038, from #914)
+<!-- Index: UX walker role agent (#1038) || building (phases 1-4, 7, 9 built); walks the app at phone size, rule checks first, Haiku second, max 3 P4 cards per run -->
 
 Status: building (phase 1 built: #1044; phase 5 built: #1264; phase 6 built: #1271; phase 8 built: #1050; phase 10 built: #1315, #1291). Named as the next role in [role-agents.md](role-agents.md) "Open". Replaces the manual "UX walk due" card (#961) once it has run for two weeks.
 

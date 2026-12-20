@@ -1,4 +1,5 @@
 # Set up a new VPS
+<!-- Index: Set up a new VPS || add Claude's key in 7 short lines, then the builder (#68) -->
 
 From "bought a VPS" to "secured to our standard". Plan and design:
 [vps-builder](../plans/vps-builder.md), [0029](../decisions/0029-ansible-for-vps-builder.md).
