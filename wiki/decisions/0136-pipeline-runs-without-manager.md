@@ -1,4 +1,5 @@
 # 0136: The pipeline runs without the manager
+<!-- Index: 0136 The pipeline runs without the manager || every stage automatic, one merger, auto-review approves outside tier S (#1420) -- proposed -->
 
 Topics: workers
 Status: proposed (2026-12-19, P0 #1420)
