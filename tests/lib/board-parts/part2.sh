@@ -26,9 +26,11 @@ printf '91 claude2\n' > "$T/now.txt"
 out=$(NOW_GRACE_MIN=30 BOARD_TIME=1001200 $B sync-now 2>&1)
 check "34gc grace: line back after 20 min, #91 never left Now, gone memory cleared (#968)" '[[ "$out" != *"#91 ->"* ]] && $B list Now | grep -q "^#91 " && [ "$(cat "$BOARD_GONE")" = "{}" ]'
 : > "$T/now.txt"; NOW_GRACE_MIN=30 BOARD_TIME=2000000 $B sync-now >/dev/null
+check "34gf grace: held card tagged {grace} in the snapshot (#1662)" 'grep -q "^#91 \[Now\].* {grace}" "$T/snap"'
 e0=$(edits); out=$(NOW_GRACE_MIN=30 BOARD_TIME=2001860 $B sync-now 2>&1)
 check "34gd grace: line gone 31 min, exactly one move -> Queued (#968)" '[[ "$out" == *"#91 -> Queued (not active)"* ]] && [ $(( $(edits) - e0 )) = 1 ] && [ -z "$($B list Now | grep "^#")" ]'
 NOW_GRACE_MIN=30 BOARD_TIME=2001900 $B sync-now >/dev/null
+check "34gg grace: past grace the snapshot drops {grace} (#1662)" '! grep -q "{grace}" "$T/snap"'
 check "34ge grace: next run forgets the moved card (#968)" '[ "$(cat "$BOARD_GONE")" = "{}" ]'
 # #380: a stale task line must not pull a card out of Verify
 printf '90 claude\n' > "$T/now.txt"; $B sync-now >/dev/null; $B verify 90 >/dev/null
