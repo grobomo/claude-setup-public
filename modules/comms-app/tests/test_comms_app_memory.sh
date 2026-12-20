@@ -19,7 +19,7 @@ mb() { case $1 in *M) echo "${1%M}";; *G) echo $((${1%G}*1024));; *) echo 0;; es
 
 check "U1 start limit off: the unit never gives up" '[ "$(val StartLimitIntervalSec)" = 0 ]'
 check "U2 back-off set: RestartSteps and RestartMaxDelaySec" '[ "$(val RestartSteps)" -gt 0 ] && [ -n "$(val RestartMaxDelaySec)" ]'
-check "U3 still Restart=on-failure (an OOM kill is a failure)" '[ "$(val Restart)" = on-failure ]'
+check "U3 Restart=always (SIGTERM is a clean exit; on-failure left it down 67 min, #1615)" '[ "$(val Restart)" = always ]'
 check "U4 MemoryMax at least 120M (app 30M + 2 gh 48M)" '[ "$(mb "$(val MemoryMax)")" -ge 120 ]'
 check "U5 MemoryHigh below MemoryMax (slow down before kill)" '[ "$(mb "$(val MemoryHigh)")" -lt "$(mb "$(val MemoryMax)")" ] && [ "$(mb "$(val MemoryHigh)")" -gt 0 ]'
 if command -v systemd-analyze >/dev/null; then

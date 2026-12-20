@@ -20,7 +20,8 @@ Environment=STATE_DIR=%h/.local/state/claude-setup-dev
 Environment=RECEPTION_DIR=%h/.local/share/claude-setup-dev/receptionist
 Environment=GH=%h/.local/bin/gh
 ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/comms-app/serve-comms-app.py
-Restart=on-failure
+# always, not on-failure: SIGTERM is a clean exit (#1615).
+Restart=always
 # Back-off, systemd >= 254 (systemd.service(5)): 10 s, then
 # rising in 5 steps to 300 s, and it stays there.
 RestartSec=10
