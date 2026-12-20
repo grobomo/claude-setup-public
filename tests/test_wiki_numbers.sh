@@ -55,7 +55,7 @@ out=$(op 20); rc=$?
 [ $rc -eq 1 ] && echo "$out" | grep -q "older open PR #10" && echo "$out" | grep -q "Next free number: " && ok "newer PR fails, names older + next number" || no "newer PR fails"
 op 10 >/dev/null && ok "older PR passes" || no "older PR passes"
 op 30 >/dev/null && ok "other number passes" || no "other number passes"
-out=$(FAKE_ME=20 op); [ $? -eq 1 ] && ok "number from gh pr view" || no "number from gh pr view"
+out=$(env -u GITHUB_REF -u PR_NUMBER FAKE_ME=20 bash -c "PATH=\"$T/bin:\$PATH\" bash \"$D/tools/check-wiki-numbers\" --open-prs"); [ $? -eq 1 ] && ok "number from gh pr view" || no "number from gh pr view"
 out=$(FAKE_GH_FAIL=1 op 20); rc=$?
 [ $rc -eq 0 ] && echo "$out" | grep -q "^skip" && ok "gh failure skips, exit 0" || no "gh failure skips"
 mkdir "$T/nogh"; for c in awk dirname git; do ln -s "$(command -v $c)" "$T/nogh/$c"; done
