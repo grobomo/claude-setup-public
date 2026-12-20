@@ -1,5 +1,5 @@
 #!/bin/bash
-# shellcheck disable=SC2016  # checks are eval strings
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
 # #1675: `board block N WHY` posts only a reason unblock-cards can read
 # (#N or PR N); bare digits are rewritten; --manual allows none.
 # Fake gh and secretary; the snapshot goes to a temp file.
