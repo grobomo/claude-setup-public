@@ -230,12 +230,18 @@ def owner():
     return OWNER[0]
 ITEM = (".[] | {login: .user.login, body, at: (.created_at // .submitted_at),"
         " sha: (.commit_id // \"\")}")
+import threading
+# #1634: the GitHub secondary limit also counts requests in flight and CPU
+# time, so a paginate fan-out of 8 threads is a burst. One --paginate at
+# a time (the other reads in the pool still overlap).
+_PAGINATE = threading.Lock()
 def rest(path, jq):
     """#1374: `gh api --paginate PATH --jq JQ`; one JSON value per
     line (a string for a plain field). Raises on a gh error."""
-    r = subprocess.run([os.environ.get("GH") or "gh", "api", "--paginate",
-                        path, "--jq", jq],
-                       capture_output=True, text=True, timeout=60)
+    with _PAGINATE:
+        r = subprocess.run([os.environ.get("GH") or "gh", "api", "--paginate",
+                            path, "--jq", jq],
+                           capture_output=True, text=True, timeout=60)
     if r.returncode != 0:
         raise OSError("gh api rc %d" % r.returncode)
     out = []
@@ -468,7 +474,7 @@ def reddit(body):
 from concurrent.futures import ThreadPoolExecutor
 _open = {x["number"]: x for m in _mine.values() for x in m
          if x["state"] == "OPEN"}
-with ThreadPoolExecutor(max_workers=8) as ex:
+with ThreadPoolExecutor(max_workers=int(os.environ.get("ROUTE_PRS_THREADS") or 3)) as ex:
     _ask = dict(zip(_open, ex.map(ask, _open.values())))
 if ASK_DIRTY:
     ask_cache_save()
