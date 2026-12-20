@@ -51,5 +51,16 @@ PYEOF
 if [ "$out" = "yes yes" ]
 then ok "worker and fix-run prompts carry the never-wait rule (#1410)"
 else no "never-wait rule missing from a prompt: $out"; fi
+out=$(python3 -I - <<'PYEOF'
+import importlib.machinery as m, importlib.util as u, sys
+sys.path.insert(0, "tools")
+l = m.SourceFileLoader("rs", "tools/route-start"); mod = u.module_from_spec(u.spec_from_loader("rs", l)); l.exec_module(mod)
+b = mod.FIX_RULES.format(worker="w", n=1, pr=2, branch="b", why="x")
+print("yes" if "--fix-stat" in b else "no")
+PYEOF
+)
+if [ "$out" = "yes" ]
+then ok "fix-run prompt tells the worker to refresh the stat after a rebase (#1536)"
+else no "fix-run prompt lacks --fix-stat after rebase: $out"; fi
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
