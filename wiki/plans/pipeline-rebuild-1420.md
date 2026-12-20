@@ -130,8 +130,8 @@ Lane B:
 | B7 | built | #1598 |
 | B8 | built | #1678 |
 | B9a | built, part | #1686 |
-| B9b | in progress | #1696 |
-| B9c | in progress | #1693 |
+| B9b | built, part | #1688, #1691, #1696, #1697, #1701 |
+| B9c | built, move not confirmed here | #1693, #1708 |
 | B10a | built | #1607 |
 | B10b | built | #1608 |
 | B10 metrics | built | #1700 |
@@ -145,17 +145,18 @@ Lane B:
 - B7 breach wake: modules/claude/continuous-work/wake-idle-claude.sh:285.
 - B8 reminders: tools/file-manager-reminders.
 - B9a: resolver at tools/board_repo.py:34, and `board add --manager`. Project column check: tools/check-manager-repo-project (#1711, 9d024b94). Run by a worker on 2026-12-20 it printed 'skip: gh cannot read the manager repo Projects' (kept-output/20261220-071225-ZmBnEd.txt): a worker token cannot read that repo, so the manager must run it to get a pass.
-- B9b: converted #1688, #1691, #1696, #1697. tools/card-repo-audit.allowlist still lists 7 tools with no board_repo: audit-manager-day, board, deploy-main, file-ux-walk-card, route-merge-green-prs, route-start, write-qa-notes. 4 more lines are stale (#1702).
-- B9c: tools/move-manager-cards exists. tools/route-cards-to-workers:85 still holds manager-labelled cards until the move has run.
+- B9b: the comms app uses the resolver (#1701, 69a40509). Converted #1688, #1691, #1696, #1697. tools/card-repo-audit.allowlist still lists 7 tools with no board_repo: audit-manager-day, board, deploy-main, file-ux-walk-card, route-merge-green-prs, route-start, write-qa-notes. 4 more lines are stale (#1702).
+- B9c: tools/move-manager-cards (#1693). The label hold in tools/route-cards-to-workers lifts once the move has run (#1708, 4af54788). Whether the live move has run is not checked here.
 - B10a: tools/claim_gate.py. B10b: tools/check-claims.
 
 Left before the 4 h acceptance run (tools/check-manager-off-acceptance, #1681):
 
 1. ~~B4: fix the error ticks.~~ Done: #1706, #1709.
-2. B9b: convert the 7 tools, drop the stale lines.
-3. B9c: run the move, then remove the label hold.
-4. A2: ~~freeze check~~ done (#1705, #1707); sweep no longer reads merge-batch/STOP (#1710, #1716); hand-merge-pr writer after #1698.
-5. B10: the raw gh post deny hook is tested (#1712); the global-rule wording is not verified here.
+2. B9b: convert the tools still in tools/card-repo-audit.allowlist (board, route-start, route-merge-green-prs, and the 4 others listed above), then drop their lines.
+3. B9c: ~~remove the label hold~~ done (#1708). The live move run is the manager's to confirm.
+4. A2: ~~freeze check~~ done (#1705, #1707); sweep no longer reads merge-batch/STOP (#1710, #1716); hand-merge-pr STOP writer after #1698 (tools/hand-merge-pr:286 still writes it).
+5. B10: the raw gh post deny hook is tested (#1712); the global-rule wording is open (#1718).
+6. Acceptance tools built: flag log (#1714), end-to-end test (#1717), dry run report (#1719), no data counts as not met (#1722), flow-line batch ratio and CI minutes (#1721), manager-action counts (#1724). Merge-rate report: #1723.
 
 ## Risks and rollback
 
