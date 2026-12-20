@@ -41,8 +41,8 @@ Phase 3 (responses, after 24-48 h of alert-only data; user's question on #946):
 Each item is one worker card (the Cards section below has the detail); a built one ends "(built: #N)".
 
 1. Phase 1: router state rows and `tools/measure-worker-busy` (built: #1399).
-2. Phase 1: hourly busy row in the todo app status and the session facts.
-3. Phase 2: HOST-BUSY, LOW-BUSY, no double alarms (items 3-5).
+2. Phase 1: hourly busy row in the todo app status and the session facts (built: #1206, #1404).
+3. Phase 2: HOST-BUSY, LOW-BUSY, no double alarms (items 3-5) (built: #1403, #1404).
 4. Phase 2: VPS2 analysis card (item 6).
 5. Phase 3: responses, after 24-48 h of alert-only data (items 7-9).
 
