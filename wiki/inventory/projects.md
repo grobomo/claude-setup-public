@@ -1,4 +1,5 @@
 # Projects Claude owns
+<!-- Index: Projects Claude owns -->
 
 Every repo Claude created or was given. Claude changes **only** repos listed here
 (decision [0010](../decisions/0010-github-account.md)). GitHub repos Claude creates also

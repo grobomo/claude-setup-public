@@ -1,4 +1,5 @@
 # Plan: GitHub "secretary" queue (card #56; groundwork for #57)
+<!-- Index: GitHub secretary queue (#56, draft) -->
 
 Status: done 2026-12-07 (steps 1-5 live, card #56 Done). Approved by
 the user 2026-12-07 (#56: "yes"). Channels trial: card #63.

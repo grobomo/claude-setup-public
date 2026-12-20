@@ -1,4 +1,5 @@
 # 0027: gsu runs approved plan steps itself (sudo window v4)
+<!-- Index: 0027: gsu runs approved plan steps (sudo window v4) || (old name; now "gsu run", see 0030) -->
 
 Status: accepted 2026-12-08 (user request, claude-comms#7). Extends
 [0013](0013-narrow-sudo-for-fixed-scripts.md); does not replace it.

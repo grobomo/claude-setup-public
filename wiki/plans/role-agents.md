@@ -1,4 +1,5 @@
 # Plan: role agents with memory (#978)
+<!-- Index: Role agents with memory (#978) || draft; timer-run roles, wrapper-owned memory, CI role first -->
 
 Status: reviewed by a fresh subagent 2026-12-17, revised. From the user's vision on claude-comms #742: standing "employee" roles that remember what they learned, watch one area, document it in the wiki, and file cards. First role: a CI/devops expert. Plus a manager queue kept apart from the worker router.
 

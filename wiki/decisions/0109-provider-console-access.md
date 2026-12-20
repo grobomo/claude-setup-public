@@ -1,4 +1,5 @@
 # 0109: provider console access for assisted setup
+<!-- Index: 0109 Provider console access for assisted setup -->
 
 Status: accepted 2026-12-17. The user said yes to the gsu credential path on #1199 and added: apply the full-access safeguards in every mode, even with a scoped key ("act as if we have root access always").
 

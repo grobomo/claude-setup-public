@@ -1,4 +1,5 @@
 # Glossary
+<!-- Index: Glossary: names and levels L1-L4 -->
 
 Short meanings of names used in this wiki and the code.
 

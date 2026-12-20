@@ -1,4 +1,5 @@
 # 0015: VPS2 stopped receiving logs after step 4
+<!-- Index: RCA 0015: VPS2 stopped receiving logs after step 4 || (#68) -->
 
 Found: 2026-12-12 15:20 CST, by me, checking step 4 by hand
 before answering "what is next?" on #68. Fleet deploy

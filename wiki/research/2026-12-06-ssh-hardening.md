@@ -1,4 +1,5 @@
 # Research: sshd hardening for a phone-only user (2026-12-06)
+<!-- Index: sshd hardening for a phone-only user -->
 
 Question: what to add to key-only login (drop-in
 `01-key-only-login.conf`) for a single server reached only

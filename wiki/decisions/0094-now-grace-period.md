@@ -1,4 +1,5 @@
 # 0094: Now cards leave only after a 30-minute grace period (#968)
+<!-- Index: 0094: Now cards leave after a 30-minute grace period (#968) || proposed -->
 
 Status: proposed.
 

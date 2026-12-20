@@ -1,4 +1,5 @@
 # Plan: schedule view for all timers (#193)
+<!-- Index: Schedule view for all timers (#193) || built (steps 1-3) -->
 
 Status: done 2026-12-15 (#193): list-scheduled-jobs.py and the /schedule page built; check covered by --check-repo; health-check rows (#536).
 

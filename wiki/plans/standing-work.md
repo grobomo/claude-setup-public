@@ -1,4 +1,5 @@
 # Standing work for idle workers (#953, part of #946)
+<!-- Index: Standing work for idle workers (#953) || the list `tools/file-standing-card` files from -->
 
 Recurring worker jobs. `tools/file-standing-card` files the first
 due item as a Queued worker-ok card when a worker is starved. Each

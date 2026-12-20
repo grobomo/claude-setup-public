@@ -1,4 +1,5 @@
 # Plan: refresh list when the new-issue box closes (#170)
+<!-- Index: List refreshes when the new-issue box closes (#170) || live -->
 
 Status: done 2026-12-11 (#170).
 User: after making an issue, the list should show it at the top, with the drop animation, without tapping refresh. Do it on every close of the box, whether or not an issue was made.

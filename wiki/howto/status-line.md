@@ -1,4 +1,5 @@
 # How the "what is Claude doing" line works
+<!-- Index: The "what is Claude doing" line || task line via tools/doing + automatic step line (#132) -->
 
 Card: claude-comms#132. Plan:
 [plans/claude-status-line.md](../plans/claude-status-line.md).

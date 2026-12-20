@@ -1,4 +1,5 @@
 # Plan: claude3 and claude4, and I become manager (#262, #239)
+<!-- Index: More workers: claude3/4, manager role (#262) || 2 new worker users, max 2 running, I only review -->
 
 Status: done 2026-12-16 as far as repo code goes (claude3 and claude4 exist and route; steps 1, 3, 5-8 built; steps 2 and 4 are one-time user/gsu actions, already live). Reviewed 2026-12-12 (fresh subagent, 12 findings folded in). 2026-12-13: step 1 done (tools take a worker name; 3-worker router test M1-M3, exam EXAM_WORKER); step 2 gsu plan sudo-plans/275-claude3-claude4.md asked on #262. The user, #239: "spin up Claude's 3 and 4 in the new ticket and promote yourself to manager? So your status should never show direct work but just reviewing Claudes 2 3 and 4's work and reflecting on how to improve processes to reduce the tokens and time you spend working". #262: RAM is now 2.5 GB. 2026-12-14: step 8 draft script done (#479): `tools/draft-weekly-process-note` (read-only, prints a draft). Step 8 timer built (#517): `weekly-process-note.timer` (Mon 08:00 Chicago) runs `run-weekly-process-note.sh`, one secretary alert per ISO week.
 

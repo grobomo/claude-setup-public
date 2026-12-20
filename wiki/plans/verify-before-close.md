@@ -1,4 +1,5 @@
 # Plan: verify before close; auto-close after 48 h (#167)
+<!-- Index: Verify before close (#167) || never close early; auto-close after 48 h -->
 
 Status: done 2026-12-11 (#167): `board qa-close`, 48 h / 24 h defaults, the Done guard (`--user-asked`), secretary step and session facts are on main (tools/board, run-secretary.sh, tests/test_board.sh).
 
