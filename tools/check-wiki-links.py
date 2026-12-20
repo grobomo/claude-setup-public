@@ -19,8 +19,8 @@ def links(base, rel, text):
     out = []
     for m in re.finditer(r"\]\(([^)\s#]+)(?:#[^)]*)?\)", text):
         t = m.group(1)
-        if re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", t) or t == "INDEX.md":
-            continue  # web link, or the generated index (#1428)
+        if re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", t):
+            continue  # web link (INDEX.md is not committed: no link to it, #1492)
         if not os.path.exists(os.path.normpath(os.path.join(base, os.path.dirname(rel), t))):
             out.append(f"broken link in {rel}: {t}")
     return out

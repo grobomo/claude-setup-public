@@ -121,8 +121,8 @@ def page(title, body, side, depth, footer):
 
 def generated_index(wiki):
     """Text of INDEX.md built from the pages' Index lines (#1428), or None.
-    INDEX.md is not committed, so a fresh checkout lacks it but README
-    links to it. Built in memory: the source folder is not written."""
+    INDEX.md is not committed, so a fresh checkout lacks it; README names
+    it without a link (#1492), the viewer serves it as INDEX.html. Built in memory: the source folder is not written."""
     import importlib.util
     tool = os.path.join(HERE, "..", "..", "tools", "build-wiki-index.py")
     if not os.path.isfile(tool):
@@ -136,8 +136,7 @@ def generated_index(wiki):
 def render(wiki, out, source_url="", private_dir=""):
     src = {p: os.path.join(wiki, p) for p in pages(wiki)}
     made = None
-    readme = open(src["README.md"], encoding="utf-8").read() if "README.md" in src else ""
-    if "INDEX.md" not in src and "INDEX.md" in readme:   # only if linked
+    if "INDEX.md" not in src and "README.md" in src:
         made = generated_index(wiki)
         if made is not None:
             src["INDEX.md"] = None

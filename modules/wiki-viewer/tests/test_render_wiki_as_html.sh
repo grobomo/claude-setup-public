@@ -39,9 +39,10 @@ check "2 .md links -> .html, anchor kept, web link untouched" 'grep -q "href=\"p
 check "3 subfolder page links back up" 'grep -q "href=\"../index.html\"" "$O/decisions/0001-x.html"'
 check "4 link leaving the wiki: plain text by default" 'grep -q "class=\"outside\"" "$O/index.html" && ! grep -q "modules/x" "$O/index.html"'
 check "5 contents box only with 3+ sections" 'grep -q "class=\"toc\"" "$O/plan.html" && ! grep -q "class=\"toc\"" "$O/decisions/0001-x.html"'
-check "6 every page has the CSP (no inline scripts run)" '[ "$(grep -l "Content-Security-Policy" "$O"/*.html "$O"/decisions/*.html | wc -l)" -eq 4 ] && grep -q "script-src .self.;" "$O/plan.html"'
+# 6, 8, 14: +1 page, the always-built INDEX.html (#1492)
+check "6 every page has the CSP (no inline scripts run)" '[ "$(grep -l "Content-Security-Policy" "$O"/*.html "$O"/decisions/*.html | wc -l)" -eq 5 ] && grep -q "script-src .self.;" "$O/plan.html"'
 check "7 table rendered, title shown once" 'grep -q "<table>" "$O/plan.html" && [ "$(grep -c "The plan</h1>" "$O/plan.html")" -eq 1 ]'
-check "8 search index has every page" '[ "$(grep -o "\"u\":" "$O/search.json" | wc -l)" -eq 3 ]'
+check "8 search index has every page" '[ "$(grep -o "\"u\":" "$O/search.json" | wc -l)" -eq 4 ]'
 check "9 sidebar marks the current page" 'grep -q "<li class=\"here\"><a href=\"plan.html\">The plan" "$O/plan.html"'
 out=$(PY "$W" "$O" --source-url https://example.org/r/blob/main/wiki/ 2>&1)
 check "10 --source-url: outside link goes to the source" 'grep -q "href=\"https://example.org/r/blob/main/wiki/../modules/x/README.md\"" "$O/index.html"'
@@ -50,7 +51,7 @@ check "11 broken link: exit 1, named, page still written" '[ $rc -eq 1 ] && [[ "
 out=$(PY "$T/nowhere" "$O" 2>&1); rc=$?
 check "12 no README.md: usage, exit 2" '[ $rc -eq 2 ]'
 check "13 images in the wiki are copied (same path)" '[ -f "$O/decisions/chart.svg" ]'
-check "14 hidden from search engines: noindex on every page (robots.txt would be ignored under /REPO/)" '[ "$(grep -l "noindex, nofollow" "$O"/*.html "$O"/decisions/*.html | wc -l)" -eq 4 ]'
+check "14 hidden from search engines: noindex on every page (robots.txt would be ignored under /REPO/)" '[ "$(grep -l "noindex, nofollow" "$O"/*.html "$O"/decisions/*.html | wc -l)" -eq 5 ]'
 P="$T/priv"; mkdir -p "$P/plans"; printf '# Gaps here\n[home](../README.md)\n' > "$P/plans/gaps.md"; printf '# Not main\n' > "$P/README.md"
 out=$(PY "$W" "$O" --private "$P" 2>&1)
 check "15 --private: page at its path, listed under Private, links back work, public main page kept" 'grep -q "<h3>Private</h3><ul>" "$O/index.html" && grep -q "href=\"../index.html\"" "$O/plans/gaps.html" && grep -q "private wiki: plans/gaps.md" "$O/plans/gaps.html" && ! grep -q "Not main" "$O/index.html"'
@@ -58,9 +59,9 @@ out=$(PY "$W" "$O" --private "$T/none" 2>&1); rc=$?
 check "16 --private folder missing: exit 2" '[ $rc -eq 2 ]'
 echo "---"; W=$(cat "$D/wiki.js" 2>/dev/null || cat "$(dirname "$0")/../wiki.js")
 check "17 back-to-top button on every page (#95)" '[[ "$W" == *"b.id = \"totop\""* && "$W" == *"b.hidden = scrollY < 300"* ]] && grep -q "#totop { position: fixed" "$(dirname "$0")/../wiki.css" && [ "$(grep -L "wiki.js" "$O"/*.html "$O"/decisions/*.html | wc -l)" -eq 0 ]'
-# 18 (#1428): INDEX.md is built when README links it; source untouched
+# 18 (#1428, #1492): INDEX.md is built even when README does not link it; source untouched
 I=$T/idx; mkdir -p "$I/wiki/howto"
-printf '# Home\n[index](INDEX.md)\n' > "$I/wiki/README.md"
+printf '# Home\nsee INDEX.md\n' > "$I/wiki/README.md"
 printf '# A\n<!-- Index: Do A || note -->\n' > "$I/wiki/howto/a.md"
 PY "$I/wiki" "$I/out" >/dev/null 2>&1; rc=$?
 check "18 INDEX.html lists a page with an Index marker; INDEX.md not written to source (#1428)" '[ $rc -eq 0 ] && grep -q "Do A" "$I/out/INDEX.html" && [ ! -e "$I/wiki/INDEX.md" ]'
