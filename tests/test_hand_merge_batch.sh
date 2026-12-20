@@ -189,6 +189,15 @@ t "priority: --batch merge is never held" 0 1 $B
 reset; pri 2760; echo '{"files":[{"path":"tools/hot"}]}' >"$T/st/files"
 t "priority 46 min old: ignored, merges" 0 1
 [ -e "$PRI" ] && { echo "FAIL old PRIORITY not removed"; fail=1; } || echo "ok   old PRIORITY removed"
+# #1590: single merger: a hold-all PRIORITY holds any serial PR, any files
+holdall() { mkdir -p "$(dirname "$PRI")"
+  printf '{"prs":[7,8],"files":["*"],"since":%s}' "$(( $(date +%s) - 60 ))" >"$PRI"; }
+reset; holdall; echo '{"files":[{"path":"wiki/y.md"}]}' >"$T/st/files"
+t "hold-all: serial PR with other files waits (rc 3)" 3 1
+has "hold-all: says in flight" out.log "in flight"
+lacks "hold-all: no merge" gh.log "pr merge"
+reset; holdall
+t "hold-all: --batch merge is never held" 0 1 $B
 rm -f "$PRI"
 echo "fail=$fail"
 [ "$fail" = 0 ]

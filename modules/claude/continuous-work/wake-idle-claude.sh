@@ -74,6 +74,18 @@ step() {
   log "step $_n: $(( $(date +%s) - _t ))s rc $_rc" >/dev/null
   return $_rc
 }
+# #1571: keep each tick's router output in STATE/router-last.txt (the
+# previous tick's in router-last.prev.txt): header line with start, end
+# and rc, then the last 2000 lines. Runs "$@", passes its output on (to
+# the log, via step) and returns its rc.
+router_capture() {
+  _o=$ST/router-last.txt; _s=$(date '+%F %T'); _tmp=$(mktemp "$ST/router-last.XXXXXX") || { "$@"; return $?; }
+  "$@" > "$_tmp" 2>&1; _rc=$?
+  [ -f "$_o" ] && mv -f "$_o" "$ST/router-last.prev.txt"
+  { echo "router start $_s end $(date '+%F %T') rc $_rc"; tail -n 2000 "$_tmp"; } > "$_o"
+  cat "$_tmp"; rm -f "$_tmp"
+  return $_rc
+}
 # Stop all (#250): the user stopped every Claude; do nothing at all
 # (not even the board refresh) until tools/stop-all-claude --resume.
 if [ -e "$ST/STOP-ALL" ]; then log "STOP-ALL set; skipping"; exit 0; fi
@@ -206,7 +218,7 @@ fi
 if [ "${ROUTE_ENABLED:-}" = 1 ]; then
   R=${ROUTE_CMD-$P/tools/route-cards-to-workers}
   # 960: room for one shadow review (900 s in the router).
-  step router timeout -k 10 960 "$R" || log "router failed (rc $?)"
+  step router router_capture timeout -k 10 960 "$R" || log "router failed (rc $?)"
   # #810: stop worker processes orphaned by timed-out Bash calls.
   # Off unless REAP_ORPHANS_ENABLED=1; never fails the tick.
   if [ "${REAP_ORPHANS_ENABLED:-}" = 1 ]; then
