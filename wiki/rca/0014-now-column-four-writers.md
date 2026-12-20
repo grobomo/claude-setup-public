@@ -1,4 +1,5 @@
 # 0014: Now column still drifted from the status line
+<!-- Index: RCA 0014: Now column still drifted from the status line || (#219) -->
 
 Found: 2026-12-11, by the user (#219 "Items in
 now status do not match status line"; #166 is
@@ -50,3 +51,6 @@ Now group held two of them, or an old card.
   sync, order, app x4, wake).
 - Lesson: one source of truth, computed by one
   shared rule that every writer and reader calls.
+
+## Update 2026-12-18 (#1422)
+The "one rule, many writers" fix drifted again (about 7 stores by December). Decision [0124](../decisions/0124-assignment-has-one-writer.md) removes writers instead: `routes.db` is the only source for worker -> card. Plan: [assignment-one-source](../plans/assignment-one-source.md).

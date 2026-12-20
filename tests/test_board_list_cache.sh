@@ -170,9 +170,9 @@ touch "$T/slow"; export BOARD_STALE_WAIT=1
 s=$(date +%s%N)
 out=$(BOARD_STALE_OK=1 $B list Now 2>&1); e=$(date +%s%N)
 check "SW1 slow gh: stale copy shown with its label, in time" '[ $(( (e - s) / 1000000 )) -lt 2500 ] && [ "$(echo "$out" | head -n 1)" = "(copy 10 min old)" ] && echo "$out" | grep -qx "#1 \[Now\] t1 {claude2} {worker-ok}"'
-# without BOARD_STALE_OK the reader still waits for a full fetch
+# without BOARD_STALE_OK the reader still waits for a full fetch (#1603: it joins the refresh already running, so the wait can be under 3 s)
 s=$(date +%s%N); out=$($B list Now 2>&1); e=$(date +%s%N)
-check "SW2 no BOARD_STALE_OK: waits for the fetch, no label" '[ $(( (e - s) / 1000000 )) -gt 2500 ] && ! echo "$out" | grep -q "copy"'
+check "SW2 no BOARD_STALE_OK: waits for the fetch, no label" '[ $(( (e - s) / 1000000 )) -gt 1000 ] && ! echo "$out" | grep -q "copy"'
 # the show-session-facts hook: copy shown, never "could not read it"
 touch -d '2 minutes ago' "$T/state/cards-v2.json"; rm -f "$T/state/cards-v2.json.refresh"
 mkdir -p "$T/p"

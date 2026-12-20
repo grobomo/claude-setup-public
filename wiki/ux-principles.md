@@ -1,4 +1,5 @@
 # UX principles for apps I build
+<!-- Index: UX principles for apps (read before building any UI) -->
 
 Like [lessons.md](lessons.md), but for app and web design. Read it before building or changing any user interface (the comms app, artifact pages, anything with buttons). Each principle names the issue it came from and how to test it.
 

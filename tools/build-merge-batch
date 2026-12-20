@@ -11,13 +11,16 @@ OK on the head (REVIEW_DIR/pr-N-HEAD12.ok, as tools/approve-pr writes),
 finished green checks on that head, and no newest saved auto-review that
 starts "[auto-review] changes".
 Build: temp worktree at origin/main (sha M). Per PR: git merge --squash
-of its head, commit with the PR title; tree T_i recorded. A conflict
-drops that PR ("dropped N: conflict"), the worktree is reset.
+of its head (-X no-renames: GitHub's squash does not follow renames,
+so a rename PR GitHub calls dirty must conflict here too, #1455),
+commit with the PR title; tree T_i recorded. A conflict drops that PR
+("dropped N: conflict"), the worktree is reset.
 Test (--push only): push batch/M12 and open a DRAFT PR "batch: #a #b".
 Record: STATE_DIR/merge-batch/M12.json {base, prs:[{n,head,tree}], tree,
-branch, pr}; the path is printed. pr is null in a dry run.
+branch, pr}; the path is printed. pr is null in a dry run. Then
+token files over 24 h old are pruned (merge_batch_tokens.prune, #1644).
 Exit: 0 ok (also an empty batch), 1 a git/gh step failed, 4 usage.
-Env: PR_REPO (else PUBLIC_REPO), STATE_DIR, REVIEW_DIR, BASE_REF
+Env: REPO_DIR (default: the clone holding this script), PR_REPO (else PUBLIC_REPO), STATE_DIR, REVIEW_DIR, BASE_REF
 (default origin/main), GH (default gh).
 """
 import glob
@@ -31,7 +34,13 @@ import tempfile
 GH = os.environ.get("GH", "gh")
 
 
-def sh(*cmd, cwd=None):
+# #1511: repo git calls run here, not in the process cwd (the
+# sweep's service runs in $HOME). REPO_DIR overrides (tests).
+REPO_DIR = os.environ.get("REPO_DIR") or os.path.dirname(
+    os.path.dirname(os.path.realpath(__file__)))
+
+
+def sh(*cmd, cwd=REPO_DIR):
     r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
     return r.returncode, r.stdout.strip(), r.stderr.strip()
 
@@ -130,7 +139,8 @@ def build(base, picked, wt):
         if rc:
             print(f"dropped {n}: fetch failed")
             continue
-        rc, _, _ = sh(*git, "merge", "--squash", head, cwd=wt)
+        rc, _, _ = sh(*git, "merge", "--squash", "-X", "no-renames",
+                        head, cwd=wt)
         if rc == 0:
             rc, _, _ = sh(*git, "commit", "-q", "--allow-empty", "-m",
                           title, cwd=wt)
@@ -223,6 +233,9 @@ def main(a):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(tok, f, indent=1)
     os.replace(tmp, path)
+    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+    import merge_batch_tokens  # noqa: E402
+    merge_batch_tokens.prune(state_dir())  # #1644: old tokens
     print(f"{title} on {base[:12]}" + ("" if push else " (dry run)"))
     print(path)
     return 0

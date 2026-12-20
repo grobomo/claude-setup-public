@@ -11,11 +11,14 @@ rm -f "$P0F"; STARVE_MIN=0 r
 chk "PG8b same worker, no P0: no-cards and starved (control)" '[ "$(hb)" = "no-cards " ] && [[ $(starvedv) == *claude2* ]]'
 # fix runs: only on P0 cards while P0 is active
 review "ci: build"; cards "$(card 5 Now 3 "$W")" "$(card 9 Now 0 "$W")"; p0 9; r
-chk "PG9 P0 active: fix run on a non-P0 PR held" '[[ $OUT == *"held until P0 #9 ends"* && $LOG != *"--fix"* ]]'
+chk "PG9 P0 active: fix run (red checks) on a non-P0 PR held, decision 0126" '[[ $OUT == *"held until P0 #9 ends"* && $LOG != *"--fix"* ]]'
+review "ci: build"; cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 0 "$W")"; p0 9; r
+chk "PG9b P0 active, a P0 card free: P0 card first, non-P0 fix held (#1507)" '[[ $LOG == *"start claude2 9"* && $LOG != *"--fix"* ]]'
+sql "delete from routes where card=9"; rm -rf "$T/proc"/*
 cards "$(card 5 Now 3 "$(lab 9)")" "$(card 9 Now 0 "$W")"; : >"$T/log"; r
 chk "PG10 P0 active: fix run on a p0-of-9 PR starts" '[[ $LOG == *"start claude2 5 --fix u12"* ]]'
 # P0 pending (9 has no worker-ok): fix runs as usual
-review "ci: build"; cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 0 '"P0"')"; p0 9; r
+review "ci: build"; cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 0 '"P0","manager"')"; p0 9; r
 chk "PG11 P0 pending: fix run not held" '[[ $LOG == *"start claude2 5 --fix u12"* ]]'
 rm -f "$STATE_DIR/P0-pending"
 # wake runs: held too
@@ -42,7 +45,7 @@ ROUTE_WORKERS="claude2 claude3 claude4" r
 chk "QO3 P0 not in the saved list beats saved P3 cards" '[[ $LOG == *"start claude2 45"* && $LOG == *"start claude3 42"* && $LOG == *"start claude4 43"* ]]'
 # the router must survive a missing queue_order module (old sort + stderr note)
 reset; echo '[43, 42]' >"$STATE_DIR/queue-order.json"; cards "$(card 42 Queued 3 "$W")" "$(card 43 Queued 3 "$W")" "$(card 45 Queued 0 "$W")"
-mkdir -p "$T/nomod/tools"; cp "$S" "$T/nomod/tools/route-cards-to-workers"; S0=$S; S=$T/nomod/tools/route-cards-to-workers; cp "$(dirname "$S0")/worker_card.py" "$(dirname "$S0")/flag_retry.py" "$(dirname "$S0")/atomic_write.py" "$T/nomod/tools/"
+mkdir -p "$T/nomod/tools"; cp "$S" "$T/nomod/tools/route-cards-to-workers"; S0=$S; S=$T/nomod/tools/route-cards-to-workers; cp "$(dirname "$S0")/worker_card.py" "$(dirname "$S0")/flag_retry.py" "$(dirname "$S0")/atomic_write.py" "$(dirname "$S0")/plan_files.py" "$T/nomod/tools/"
 ROUTE_WORKERS="claude2 claude3 claude4" r
 S=$S0
 chk "QO4 queue_order missing: router runs, old order (45, 42, 43), stderr note" '[[ $LOG == *"start claude2 45"* && $LOG == *"start claude3 42"* && $LOG == *"start claude4 43"* && $OUT == *"queue_order unavailable"* ]]'

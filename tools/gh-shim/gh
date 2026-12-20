@@ -19,24 +19,39 @@ stderr and exit code, nothing buffered.
   for the child; the shim then only runs gh.
 - GH_CALLER=NAME (#836): use NAME as the caller. For inline code
   (python3 -c CODE) the parent's argv is the code text, not a name.
+- Stacked copies (#1613, RCA 0031): any file with this shim's marker
+  text is skipped as "real gh", and GH_SHIM_ACTIVE=1 makes a second
+  shim exec gh directly without logging.
 - Logging never breaks a call: any error in it is ignored.
 """
 import os
 import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
+# #1613: every copy of the shim carries this text in its first lines.
+MARKER = b"gh shim (#820)"
+
+
+def is_shim(path):
+    """True if PATH is any copy of the shim (not only this file)."""
+    try:
+        with open(path, "rb") as f:
+            return MARKER in f.read(200)
+    except OSError:
+        return False
 
 
 def real_gh():
     r = os.environ.get("GH_REAL")
-    if r and os.access(r, os.X_OK) and os.path.realpath(r) != os.path.realpath(__file__):
+    if r and os.access(r, os.X_OK) and os.path.realpath(r) != os.path.realpath(__file__) and not is_shim(r):
         return r
     me = os.path.realpath(__file__)
     for d in os.environ.get("PATH", "").split(os.pathsep):
         if not d:
             continue
         p = os.path.join(d, "gh")
-        if os.path.isfile(p) and os.access(p, os.X_OK) and os.path.realpath(p) != me:
+        if os.path.isfile(p) and os.access(p, os.X_OK) and os.path.realpath(p) != me \
+                and not is_shim(p):
             return p
     return None
 
@@ -72,13 +87,70 @@ def log(args):
         pass
 
 
+def _limit():
+    try:
+        sys.path.insert(0, os.path.dirname(HERE))
+        import gh_limit
+        return gh_limit
+    except Exception:
+        return None
+
+
 def main():
     gh = real_gh()
     if not gh:
         print("gh shim: no real gh found on PATH (set GH_REAL)", file=sys.stderr)
         return 127
-    log(sys.argv[1:])
-    os.execv(gh, [gh] + sys.argv[1:])
+    args = sys.argv[1:]
+    # #1613: a shim reached from another shim only runs gh (one log row).
+    if os.environ.get("GH_SHIM_ACTIVE"):
+        os.execv(gh, [gh] + args)
+    os.environ["GH_SHIM_ACTIVE"] = "1"
+    gl = _limit()
+    if gl is None or not gl.ENABLED or os.environ.get("GH_SHIM_SKIP"):
+        log(args)
+        os.execv(gh, [gh] + args)
+    # #1588: honor the fleet-wide block; stay out of the way of a call that is
+    # already inside gh_limit.run (GH_SHIM_SKIP) or has state off.
+    cap = float(os.environ.get("GH_LIMIT_MAX_SLEEP", "120"))
+    b = gl.blocked_for()
+    if b > cap:
+        print(f"gh blocked by a GitHub secondary rate limit for {int(b)} more seconds",
+              file=sys.stderr)
+        return gl.RC_BLOCKED
+    if b > 0:
+        gl._sleep(b)
+    log(args)
+    # stdout/stdin are inherited; stderr is copied through so a limit answer
+    # can be seen and written to the shared block (no retry here: the caller
+    # decides, and the next caller waits).
+    # #1625: fork+exec, not subprocess (its import cost 25 ms per call).
+    r, w = os.pipe()
+    pid = os.fork()
+    if pid == 0:
+        try:
+            os.close(r)
+            os.dup2(w, 2)
+            os.close(w)
+            os.execv(gh, [gh] + args)
+        finally:
+            os._exit(127)
+    os.close(w)
+    buf = b""
+    while True:
+        chunk = os.read(r, 4096)
+        if not chunk:
+            break
+        os.write(2, chunk)
+        buf = (buf + chunk)[-4096:]
+    os.close(r)
+    _, st = os.waitpid(pid, 0)
+    rc = os.waitstatus_to_exitcode(st)
+    if rc < 0:  # killed by a signal: 128+N like a shell
+        rc = 128 - rc
+    if rc != 0:
+        gl.note_hit(buf.decode("utf-8", "replace"), "shim", args)
+    return rc
 
 
 if __name__ == "__main__":

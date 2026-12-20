@@ -1,4 +1,5 @@
 # 0085: admission count cap follows the worker roster (#815)
+<!-- Index: 0085: admission count cap follows the worker roster (#815, #816) || accepted -->
 
 Status: accepted 2026-12-16 (manager).
 

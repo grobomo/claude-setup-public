@@ -1,0 +1,14 @@
+#!/bin/bash
+# keep-output CMD [ARGS...]: run CMD, save "$ CMD" and its output under
+# the state dir, print the file path to cite as evidence (#1607).
+# The output also goes to stderr. Exit code = CMD's.
+[ $# -ge 1 ] || { echo "usage: keep-output CMD [ARGS...]" >&2; exit 2; }
+S=${STATE_DIR:-$HOME/.local/state/claude-setup}
+D=$S/kept-output
+mkdir -p "$D" || exit 2
+F=$(mktemp "$D/$(date +%Y%m%d-%H%M%S)-XXXXXX.txt") || exit 2
+{ printf '$ %s\n' "$*"; "$@" 2>&1; echo "exit: $?"; } >"$F"
+rc=$(tail -1 "$F"); rc=${rc#exit: }
+cat "$F" >&2
+echo "$F"
+exit "$rc"

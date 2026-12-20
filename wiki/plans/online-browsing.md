@@ -1,4 +1,5 @@
 # Plan: a browser Claude can use, with your logins (#187)
+<!-- Index: Browser with your logins (#187) || built; login view next -->
 
 Ask (user, #187): a separate board for online browsing, where Claude can use sites with the user's logins. Agreed on #187: the user logs in through a web view on the phone; every purchase needs a yes for that exact item.
 

@@ -189,12 +189,22 @@ reset; raw '{"verdict":"changes","fixes":["see https://github.com/o/p/blob/main/
 t "V repo URL allowed" 'rc 0'
 
 # ---- guard: PRs that change how PRs are judged ----
-for g in wiki/howto/review-worker-prs.md tools/review-worker-pr tools/grade-worker-pr tools/route-start .github/workflows/ci.yml modules/x/check-y.sh tools/scan-z modules/review-agent/brief-manager-pr modules/review-agent/prompt.md; do
+for g in .github/workflows/ci.yml .github/CODEOWNERS tools/self-merge-pr tools/review-worker-pr tools/approve-pr tools/route-merge-green-prs tools/merge_lock.py tools/grade-worker-pr wiki/howto/review-worker-prs.md modules/review-agent/x; do
   reset; prj OPEN claude2/133-refresh tools/a "$g"; run 12
   t "G $g -> needs main review" 'rc 0 && grep -qx "verdict: needs-main-review" "$T/o" && [ ! -e "$T/claude.args" ] && grep -q "$g" "$F"'
 done
-reset; prj OPEN claude2/133-refresh tools/checker.py wiki/howto/other.md; run 12
-t "G no false hit" 'grep -qx "verdict: changes" "$T/o"'
+OKF=$T/out/pr-12-0123456789ab.ok
+# tier none, tier P: reviewed; approve writes the .ok
+for g in tools/checker.py modules/x/check-y.sh tools/scan-z tools/route-start; do
+  reset; prj OPEN claude2/133-refresh tools/a "$g"; out no-blocking-findings; run 12
+  t "G $g -> reviewed, .ok written" 'rc 0 && grep -qx "verdict: no-blocking-findings" "$T/o" && [ -e "$T/claude.args" ] && [ "$(cat "$OKF")" = "manager-ok #12 $H" ] && [ "$(stat -c %a "$OKF")" = 600 ]'
+done
+reset; prj OPEN claude2/133-refresh tools/route-start; out changes "fix x"; run 12
+t "G changes verdict: no .ok" 'rc 0 && [ ! -e "$OKF" ]'
+reset; prj OPEN claude2/133-refresh tools/route-start; out no-blocking-findings; AUTO_APPROVE=0 run 12
+t "G AUTO_APPROVE=0: no .ok" 'rc 0 && [ ! -e "$OKF" ]'
+reset; prj OPEN claude2/133-refresh tools/a .github/CODEOWNERS tools/route-start; out no-blocking-findings; run 12
+t "G tier S + P together waits, no .ok" 'rc 0 && grep -qx "verdict: needs-main-review" "$T/o" && [ ! -e "$OKF" ]'
 
 # ---- grade lines are cleaned (they may quote PR text) ----
 reset; printf 'grade 6/7: ascii FAIL\n  ascii: x.md: caf\xc3\xa9 @bob\n' >"$T/grade.out"; echo 1 >"$T/grade.rc"; run 12

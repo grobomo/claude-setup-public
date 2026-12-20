@@ -2,7 +2,8 @@
 """guard-protected-merge.py - Claude Code PreToolUse hook (Bash), manager.
 
 Denies a hand `gh pr merge N` of a PR that touches a protected path
-(tools/check-protected-paths, i.e. .github/CODEOWNERS of this tree)
+(tools/check-protected-paths, i.e. .github/CODEOWNERS of this tree;
+tier P only, exit 4, needs no OK: #1552)
 unless the PR's HEAD commit has a review whose body starts with
 "Manager: OK". PR 360 was merged by hand and skipped the gate (#578).
 Decision 0068: the manager may merge protected PRs, after review; the
@@ -121,45 +122,34 @@ def when(ts):
         raise Deny(f"unreadable time {ts!r} on a review or comment")
 
 
-def patch_id(base_ref, commit, cwd):
-    """patch-id of the PR's own change on `commit` (diff from its
-    merge-base with main); None on any git error."""
-    try:
-        mb = subprocess.run(["git", "merge-base", commit, base_ref],
-                            capture_output=True, text=True, cwd=cwd,
-                            timeout=remaining())
-        if mb.returncode or not mb.stdout.strip():
-            return None
-        d = subprocess.run(["git", "diff", mb.stdout.strip(), commit],
-                           capture_output=True, text=True, cwd=cwd,
-                           timeout=remaining())
-        if d.returncode or not d.stdout:
-            return None
-        p = subprocess.run(["git", "patch-id", "--verbatim"], input=d.stdout,
-                           capture_output=True, text=True, cwd=cwd,
-                           timeout=remaining())
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    out = p.stdout.split()
-    return out[0] if p.returncode == 0 and out else None
+def carry_rules():
+    """tools/carry-pr-ok as a module (#1543): one copy of the rules."""
+    from importlib.machinery import SourceFileLoader
+    path = os.path.join(ROOT, "tools", "carry-pr-ok")
+    return SourceFileLoader("carry_pr_ok", path).load_module()
 
 
 def carries(old, head, cwd):
-    """#1334: True if the PR's change on `old` equals the one on `head`
-    (same git patch-id against current main). Fail closed: any git
-    error, missing commit or different id is False."""
+    """#1543: True if the OK review on `old` may stand for `head`: the
+    rules of tools/carry-pr-ok (#1317: only clean main-merges after
+    OLD, merge-tree of OLD + main equals HEAD's tree). Replaces the
+    patch-id test of #1334, which let own commits and moved lines
+    through. Fail closed: any error is False. A send-back is checked
+    by the caller against the review time."""
     if not re.fullmatch(r"[0-9a-f]{40}", old or ""):
         return False
     try:
-        f = subprocess.run(["git", "fetch", "-q", "origin", "main", old, head],
+        f = subprocess.run(["git", "fetch", "-q", "origin",
+                            "+refs/heads/main:refs/remotes/origin/main",
+                            old, head],
                            capture_output=True, text=True, cwd=cwd,
                            timeout=remaining())
-    except (OSError, subprocess.TimeoutExpired):
+        if f.returncode:
+            return False
+        os.environ["CARRY_GIT_DIR"] = cwd
+        return carry_rules().why_not(old, head) is None
+    except Exception:
         return False
-    if f.returncode:
-        return False
-    a = patch_id("origin/main", old, cwd)
-    return a is not None and a == patch_id("origin/main", head, cwd)
 
 
 def check(sel, repo, cwd):
@@ -192,7 +182,7 @@ def check(sel, repo, cwd):
                            timeout=remaining())
     except (OSError, subprocess.TimeoutExpired) as e:
         raise Deny(f"cannot run check-protected-paths: {e}")
-    if r.returncode == 0:
+    if r.returncode in (0, 4):  # 4: tier P only, no OK needed (#1552)
         return n, False
     if r.returncode != 1:
         raise Deny(f"check-protected-paths failed (rc {r.returncode})")
@@ -209,8 +199,8 @@ def check(sel, repo, cwd):
         for t, c in sorted(ok_reviews, reverse=True):
             if c != head and carries(c, head, cwd or ROOT):
                 carried = t
-                print(f"OK carried from {c[:7]} (same patch-id)",
-                      file=sys.stderr)
+                print(f"PR {n}: protected OK carried from {c[:7]} "
+                      f"(clean main-merge)", file=sys.stderr)
                 break
     oks = exact or ([carried] if carried else [])
     if oks:

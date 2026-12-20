@@ -304,7 +304,7 @@ check "RN1 closing the new-issue box refreshes the list (#170)" 'H=$(curl -s $U/
 check "FB1 feedback form: page box, only in feedback mode (#212)" 'H=$(curl -s $U/help.js); [[ "$H" == *"id=\"npage\" checked"* && "$H" == *"PG=m==\"close\"?pgsnap():null;g(\"npagel\").hidden=!PG"* ]]'
 check "FB2 body gets From page + page text, cap 4000 (#212)" 'H=$(curl -s $U/help.js); [[ "$H" == *"body:g(\"nbody\").value+pgmd(),"* && "$H" == *"From page: "* && "$H" == *"t.length>4000?"* ]]'
 check "FB3 page box stays hidden on + form despite label display:block (#212)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#newbox label[hidden]{display:none}"* ]]'
-check "RN2 server list cache 10 s (#171)" 'grep -q "^LIST_TTL = 10 " "$(dirname "$0")/../serve-comms-app.py"'
+check "RN2 server list cache 30 s, above the 20 s page poll (#171, #1625)" 'grep -q "^LIST_TTL = 30 " "$(dirname "$0")/../serve-comms-app.py"'
 check "HQ8 ? glyph about the + size, same corner (#155)" 'curl -s $U/app.css | python3 -I -c "
 import re,sys
 c=sys.stdin.read()

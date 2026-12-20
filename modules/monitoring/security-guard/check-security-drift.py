@@ -14,6 +14,11 @@ never reverts anything (plan: wiki/plans/security-guard.md).
   check-security-drift.py intent [--chats FILE] [--report REPO#N]
                                               chat turns that try to move a
                                               boundary: log + digest, exit 0
+  check-security-drift.py activity [--activity SPEC] [--report REPO#N]
+                                              read what the agents did (#1617):
+                                              transcripts and logs vs the rule
+                                              files in activity-rules/; exit 1
+                                              on a high finding
   check-security-drift.py verify-log          exit 0 chain ok, 1 broken
 
 Env: GUARD_MANIFEST (default: manifest.json next to this script),
@@ -24,12 +29,17 @@ The anchor file path and owner are fixed in code (ANCHOR_FILE, ANCHOR_UID):
 no env var can move them, as the user could set one with
 `systemctl --user set-environment`. Tests set the module constants.
 GUARD_CHATS (chat log, default <receptionist state>/receptionist-chats.jsonl),
+GUARD_ACTIVITY (colon-separated dirs, globs, files for `activity`; default
+~/.claude/projects), GUARD_RULES (rule dir, default activity-rules next to
+this script),
 GUARD_SAY (command to post a summary; default tools/secretary say).
 """
 import hashlib, json, os, re, stat, subprocess, sys, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "agent-firewall"))
 import agent_firewall  # noqa: E402  shared #80 screen (decision 0033)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import activity_scan  # noqa: E402  (#1617)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools"))
 from atomic_write import write_atomic  # noqa: E402  (#1102)
 
@@ -442,8 +452,78 @@ def cmd_intent(chats, report):
     return 0
 
 
-def cmd_check(anchor, report, chats=None):
+# #1617: the guard reads what every agent did. Offsets are kept per file
+# so a run reads only new lines; findings go in the same chained log.
+ACTIVITY_CAP = 50  # findings per run; the rest wait: the offset stops before that line
+
+
+def activity_spec(arg=None):
+    return arg or os.environ.get("GUARD_ACTIVITY") or "~/.claude/projects"
+
+
+def find_activity(spec):
+    """(findings, commit) : commit() saves the offsets once the findings
+    are logged, so a crash in between re-reads instead of skipping."""
+    rules = activity_scan.load_rules(
+        os.environ.get("GUARD_RULES") or os.path.join(HERE, "activity-rules"))
+    op = os.path.join(state_dir(), "activity-offsets.json")
+    try:
+        with open(op) as f:
+            offs = json.load(f)
+    except (OSError, ValueError):
+        offs = {}
+    files, probs = activity_scan.find_files(spec)
+    out = [("unreadable", "activity-dir", scrub(p)) for p in probs]
+    new = dict(offs)
+    for path in files:
+        old = offs.get(path) or [0, 0]
+        try:
+            lines, start, end, ino = activity_scan.read_new(path, old[0], old[1])
+        except OSError as x:  # fail closed: a log we cannot read is a finding
+            out.append(("unreadable", "activity-file", scrub("%s: %s" % (path, type(x).__name__))))
+            continue
+        done = start
+        for line in lines:
+            hits = [(kind, text, r) for kind, text in activity_scan.actions_from_line(line)
+                    for r in activity_scan.match(rules, kind, text)]
+            if hits and out and len(out) + len(hits) > ACTIVITY_CAP:
+                break  # this line waits for the next run (offset stays before it)
+            for kind, text, r in hits:
+                k = "activity-high" if r["severity"] == "high" else "activity"
+                out.append((k, "act:%s:%s" % (r["id"], sha(kind + text)[:12]),
+                            "%s | %s | %s" % (os.path.basename(path)[:12], kind, scrub(text, 60))))
+            done += len(line) + 1
+        new[path] = [done, ino]
+    def commit():
+        # write_atomic keeps an existing file's mode, so create it 600 first
+        # (a new file would get 0666 minus the umask: 644 under umask 022).
+        os.close(os.open(op, os.O_WRONLY | os.O_CREAT, 0o600))
+        write_atomic(op, canon(new) + "\n")
+    return out, commit
+
+
+def cmd_activity(spec, report):
+    found, commit = find_activity(activity_spec(spec))
+    for k, n, d in found:
+        log_append(k, n, d)
+        print("%s %s: %s" % (k, n, scrub(d)))
+    commit()
+    if not found:
+        print("security-guard activity: nothing new")
+    if found and report:
+        post_summary(found, report)
+    return 1 if any(k != "activity" for k, _, _ in found) else 0
+
+
+def cmd_check(anchor, report, chats=None, activity=None):
     findings = find_drift(anchor)
+    commit = None
+    if activity:  # #1617
+        act, commit = find_activity(activity)
+        findings += [f for f in act if f[0] != "activity"]
+        for f in act:
+            if f[0] == "activity":
+                log_append(*f)
     if chats:  # chat hits count as findings only when drift exists
         hits, ids = find_intent(chats, bool(findings))
         if findings:
@@ -454,6 +534,8 @@ def cmd_check(anchor, report, chats=None):
             findings += hits
     for k, n, d in findings:
         log_append(k, n, d)
+    if commit:
+        commit()
     hb = os.path.join(state_dir(), "last-run")
     write_atomic(hb, "%d %d\n" % (time.time(), len(findings)))
     rc, msg = verify_log()
@@ -495,7 +577,7 @@ def main(a):
         return cmd_baseline(a[2])
     if a[0] == "check":
         anchor = os.environ.get("GUARD_ANCHOR", "")
-        report = chats = None
+        report = chats = activity = None
         i = 1
         while i < len(a):
             if a[i] == "--anchor" and i + 1 < len(a):
@@ -504,9 +586,22 @@ def main(a):
                 report = a[i + 1]; i += 2
             elif a[i] == "--chats" and i + 1 < len(a):
                 chats = a[i + 1]; i += 2
+            elif a[i] == "--activity" and i + 1 < len(a):
+                activity = a[i + 1]; i += 2
             else:
                 print("unknown arg " + a[i], file=sys.stderr); return 2
-        return cmd_check(anchor, report, chats)
+        return cmd_check(anchor, report, chats, activity)
+    if a[0] == "activity":
+        spec = report = None
+        i = 1
+        while i < len(a):
+            if a[i] == "--activity" and i + 1 < len(a):
+                spec = a[i + 1]; i += 2
+            elif a[i] == "--report" and i + 1 < len(a):
+                report = a[i + 1]; i += 2
+            else:
+                print("unknown arg " + a[i], file=sys.stderr); return 2
+        return cmd_activity(spec, report)
     if a[0] == "intent":
         chats, report, i = default_chats(), None, 1
         while i < len(a):

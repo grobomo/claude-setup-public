@@ -1,4 +1,5 @@
 # Research: logging to audit malicious activity (2026-12-06)
+<!-- Index: Logging to audit malicious activity -->
 
 Question (user): best journal/log setup to audit malicious activity,
 including by Claude when it holds temporary root.

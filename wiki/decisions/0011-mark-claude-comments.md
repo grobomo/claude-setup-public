@@ -1,4 +1,5 @@
 # 0011 Mark Claude's GitHub comments; never respond to them
+<!-- Index: 0011 Mark Claude's GitHub comments; never respond to them -->
 
 Date: 2026-12-06. Status: accepted (user). Resolves the open item in [0010](0010-github-account.md).
 

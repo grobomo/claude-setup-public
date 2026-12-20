@@ -1,4 +1,5 @@
 # 0016 sshd hardening: second drop-in, keep the crypto policy
+<!-- Index: 0016 sshd hardening: second drop-in, keep crypto policy -->
 
 Status: accepted (Claude, 2026-12-06; user put Claude in charge of
 approach). Applied by the user with sudo, with a rollback trial.

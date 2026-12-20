@@ -44,6 +44,21 @@ Done issues (#161): Settings has two boxes. "Search finds done issues" (on by de
 
 Alerts (#402, #1047): Settings -> "Alerts" opens `/alerts`: the newest comments (first line, time, `REPO#ISSUE`) of the fixed issues that the SSH and VPN login alerts post to, newest first, up to 50 in all, tap = the comment on GitHub. Read-only, behind the same login gate (also `GET /api/alerts`). The targets are `ALERTS_ISSUES=OWNER/REPO#N,OWNER/REPO#N` in the untracked `~/.config/claude-setup/comms-app.env` (the same `ALERT_REPO` + `ALERT_ISSUE` pairs as the login-alert env files); unset shows "Alerts not set". The old open-issues mode (`ALERTS_REPO`) is dropped: nothing posts alerts as issues. Per target it reads the issue (comment count), then the last page(s) of comments, since GitHub lists oldest first. Tests: AA1-AA3, screenshot `1047-alerts`.
 
+Dev copy (#1436, #1293 phase 3b, plan `wiki/plans/versioning-and-releases.md`): `comms-app-dev.service` runs the same `serve-comms-app.py` next to today's app, with its own settings:
+
+| Setting | prod (`comms-app.service`) | dev (`comms-app-dev.service`) |
+| --- | --- | --- |
+| env file | `~/.config/claude-setup/comms-app.env` | `~/.config/claude-setup/comms-app-dev.env` (`COMMS_REPO=OWNER/REPO`) |
+| `PORT` | 8080 (default) | 8081 |
+| `TLS_PORT` | 8443 (default) | 8444 |
+| `STATE_DIR` | `~/.local/state/claude-setup` | `~/.local/state/claude-setup-dev` |
+| `RECEPTION_DIR` (chat notes) | `~/.local/share/claude-setup/receptionist` | `~/.local/share/claude-setup-dev/receptionist` |
+| `COMMS_ENV` | unset | `dev` |
+
+With `COMMS_ENV=dev` a red "DEV vX.Y.Z+N" bar shows on top of the list and chat pages: `VERSION` plus the commits since the newest `v*` tag (all commits until the first tag exists). Without it there is no banner. Shared on purpose: the board and GitHub (same `COMMS_REPO`). Still shared until the state-split table of the plan is done: `comms-people.env`, `claude-wake.env`, the browser live dir. Install (the normal way: copy `comms-app-dev.service` to `~/.config/systemd/user/`; it is NOT enabled until the cutover, #1300).
+
+Test: `tests/test_dev_app.sh` (both apps at once, separate state, a chat sent on dev is not on prod, banner only on dev).
+
 Reachable only over WireGuard (modules/network/wireguard): it listens
 on 10.20.30.1:8080 only (BIND), and refuses to listen on all addresses.
 
@@ -226,7 +241,7 @@ leaves the block when it is marked done.
 
 ## Worker alarm row (#504)
 
-Why a Now card has no worker block (#650): the router heartbeat carries `routes` (its routes table: card, worker, state, PR URL, `user` = last auto-review said needs-main-review). `issue_list` adds `y` to each Now card: "claude4: PR 414 waiting for review" (route state review; "the manager's OK" when `user`), "claude4: waiting to start" (route running, no task line on the card yet) or "claude4: idle since HH:MM" (idle, no route). The page draws it as a `.wy` header row in the worker's color above the card; a running card gets none. An idle block whose worker has a review row ends "; #602 waits for review" (tap scrolls to the card). No GitHub call per render; a heartbeat older than 15 min is ignored. Tests: `tests/test_now_why.py` (NW1), H13b-H13c in `tests/test_route_cards_to_workers.sh`. The "every Now card has a block or a reason row" line for wiki/ux-check-inventory.md waits for #647 to reach main.
+Why a Now card has no worker block (#650): the router heartbeat carries `routes` (its routes table: card, worker, state, PR URL, `user` = last auto-review said needs-main-review). `issue_list` adds `y` to each Now card: "claude4: PR 414 waits for review (free for other cards)" or "(idle since HH:MM)" (route state review, worker not busy on the card; "the manager's OK" when `user`; a worker busy on the card, e.g. a rebase, shows its normal block, #1398), "claude4: waiting to start" (route running, no task line on the card yet) or "claude4: idle since HH:MM" (idle, no route). The page draws it as a `.wy` header row in the worker's color above the card; a running card gets none. An idle block whose worker has a review row ends "; #602 waits for review" (tap scrolls to the card). No GitHub call per render; a heartbeat older than 15 min is ignored. Tests: `tests/test_now_why.py` (NW1), H13b-H13c in `tests/test_route_cards_to_workers.sh`. The "every Now card has a block or a reason row" line for wiki/ux-check-inventory.md waits for #647 to reach main.
 
 The status area starts with one "Alarm:" row from `tools/worker-alarm show` ([plan](../../wiki/plans/worker-idle-alarm.md)): "Alarm: OK", or one bold row per alarm ("Alarm: claude2 NO CARDS: ... (12 min)"). The app adds no thresholds of its own: it runs the tool with the router's settings file (`~/.config/claude-setup/claude-wake.env`, override `WORKER_ALARM_ENV`), so ROUTE_ENABLED and the ALARM_* numbers are the router's. "router off" means ROUTE_ENABLED is not 1 there (the tool is silent then, so the app does not call that OK); "check failed" means the tool exited non-zero or timed out (20 s). One run per 30 s at most (`WORKER_ALARM_TTL`). `/api/status` returns it as `alarm` ({state: ok, alarm, off or error; lines}). Tests: WA1-WA6 in `tests/test_serve_comms_app.sh` (the real tool on a fixture heartbeat).
 

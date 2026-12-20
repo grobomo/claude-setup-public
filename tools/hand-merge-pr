@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """hand-merge-pr: the manager's merge of a protected-path PR (#716).
 
-  hand-merge-pr PR_NUMBER [--over-changes "reason"]
+  hand-merge-pr PR_NUMBER [--over-changes "reason"] [--batch TOKEN]
 
 A raw `gh pr merge` of a protected PR is denied by the manager's hook
 (guard-protected-merge.py), because it left the card in Queued with
@@ -15,9 +15,22 @@ worker-ok and a worker redid shipped work (PRs 499 and 491). This does:
    leaves it as a note on the card.
 1b. main has no commit the PR head lacks (#1281); else refused, and
    (#1287) this runs gh pr update-branch itself: re-run after the new
-   CI. The guard carries a "Manager: OK" review across that update by
+   CI. Only if the sweep's refresh slot is free (#1563); else exit 6, no
+   update. The guard carries a "Manager: OK" review across that update by
    patch-id (#1334); a local approve-pr .ok file never stands in for
    the review on a protected PR (#1432, decision 0068).
+   --batch TOKEN (#1463, phase 2b of wiki/plans/batch-merge-train.md):
+   TOKEN is a merge-batch/M12.json from tools/build-merge-batch. It
+   replaces step 1b only, when ALL hold, checked under the merge lock:
+   the file is a regular file owned by the running user (no symlink);
+   no STOP file; PR N is in the token and its head is the token's head;
+   main is the token's base M (first PR) or has exactly the tree T of
+   the PR before (later PRs); the batch commit B (head of the token's
+   draft PR) has tree T and all its checks finished and green, read
+   through the API, never from a comment. Every other check runs as
+   today. After the merge main's tree must equal this PR's T_i; else
+   an alert, STATE_DIR/merge-batch/STOP is written (exit 2) and every
+   --batch merge is refused until a person removes that file.
 2. gh pr merge --squash --delete-branch --match-head-commit HEAD.
 3. tools/accept-merged-decisions N (#765): decision records the PR
    added with "manager accepts on merge" become accepted on main.
@@ -28,7 +41,19 @@ worker-ok and a worker redid shipped work (PRs 499 and 491). This does:
    stays open. A part title needs no leading #N (#834: the partial-PR
    rule forbids one); a title with neither is refused.
 Exit: 0 merged (and verified), 1 refused (check said no), 2 merge or
-board step failed, 4 usage, 5 head's auto-review says changes.
+board step failed, 3 waits for the batch priority hold (#1549: retry
+later), 4 usage, 5 head's auto-review says changes.
+1d. #1549 (P0 #1420): while STATE_DIR/merge-batch/PRIORITY is live
+   (tools/merge_priority.py) a PR sharing a file with it exits 3 before
+   the lock. A --batch merge is never held.
+1c. #1528 (decision 0127, as the sweep's #1523): main moves during
+   every CI run, so 1b's update would loop forever. The state file
+   STATE_DIR/hand-merge-refresh.json counts the updates done here per
+   PR (reset on merge, or when the head is not a merge commit, i.e. a
+   new push). At REFRESH_CAP (env, default 0:
+   #1583, decision 0135) updates, a PR whose files share
+   none with main's new commits (sweep.files_overlap False) merges
+   with --match-head-commit instead. Overlap or unreadable: update.
 Env: GH (gh), BOARD, SECRETARY, ACCEPT_CMD (tools beside this file),
 REVIEW_DIR (auto-reviews, as approve-pr).
 """
@@ -38,12 +63,16 @@ import json
 import os
 import re
 import shlex
+import stat
 import subprocess
 import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from atomic_write import write_atomic  # noqa: E402
 import merge_lock  # noqa: E402  #1363: shared with the merge sweep
+import refresh_slot  # noqa: E402  #1563: the sweep's one refresh slot
+import merge_priority  # noqa: E402  #1549: batch priority hold
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -113,6 +142,26 @@ def steps_pending(n):
 
 
 
+def board_public_repo():
+    p = env("BOARD_CONFIG", os.path.expanduser(
+        "~/.config/claude-setup/board.env"))
+    try:
+        for line in open(p, encoding="utf-8"):
+            if line.startswith("PUBLIC_REPO="):
+                return line.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    return ""
+
+
+def resolve_repo():
+    """#1640: the PR repo: PR_REPO, else PUBLIC_REPO (env, then
+    board.env), else "". Never the cwd: the sweep runs outside a git
+    clone, where gh without -R fails."""
+    r = env("PR_REPO", "") or env("PUBLIC_REPO", "") or board_public_repo()
+    return r if re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", r) else ""
+
+
 def repo_args():
     r = env("PR_REPO", "")
     return ["-R", r] if r else []
@@ -123,7 +172,7 @@ def ci_refusal(sweep, gh, n):
     (the sweep's own tests: SKIPPED/NEUTRAL are green), else the
     reason. Fails closed when the checks cannot be read."""
     rc, out = run(gh, "pr", "view", n, "--json", "statusCheckRollup",
-                  err=False)
+                  *repo_args(), err=False)
     try:
         pr = json.loads(out)
     except ValueError:
@@ -140,6 +189,204 @@ def ci_refusal(sweep, gh, n):
     return None
 
 
+def state_dir():
+    return os.environ.get("STATE_DIR") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser(
+            "~/.local/state"), "claude-setup")
+
+
+def refresh_file():
+    return os.path.join(state_dir(), "hand-merge-refresh.json")
+
+
+def refresh_load():
+    try:
+        with open(refresh_file(), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def refresh_save(d):
+    try:
+        os.makedirs(state_dir(), mode=0o700, exist_ok=True)
+        write_atomic(refresh_file(), json.dumps(d) + "\n")
+    except OSError as e:
+        print(f"cannot save refresh count: {e}", file=sys.stderr)
+
+
+def refresh_count(gh, n, head):
+    """#1528: updates done here for PR n in a row. 0 if the head is
+    not a merge commit (a new push) or cannot be read."""
+    if not refresh_load().get(str(n)):
+        return 0
+    repo = env("PR_REPO", "") or "{owner}/{repo}"
+    rc, out = run(gh, "api", "--method", "GET",
+                  f"repos/{repo}/commits/{head}",
+                  "--jq", ".parents | length", err=False)
+    if rc or out.strip() != "2":
+        refresh_set(n, 0)
+        return 0
+    return int(refresh_load().get(str(n)) or 0)
+
+
+def slot_holder(gh, n, guard=None, sec=""):
+    """#1563: the PR (str) holding the sweep's refresh slot, or "".
+    Unreadable holder: treated as merged (the slot ages out anyway)."""
+    s = refresh_slot.read()
+    if not s or str(s.get("pr")) == str(n):
+        return ""
+    rc, out = run(gh, "pr", "view", str(s["pr"]), "--json",
+                  "state,headRefOid,statusCheckRollup", *repo_args(), err=False)
+    try:
+        pr = json.loads(out)
+    except ValueError:
+        pr = None
+    if rc or not isinstance(pr, dict) or pr.get("state") != "OPEN":
+        pr = None
+    h = refresh_slot.holder(s, n, pr)
+    if not h and refresh_slot.stale(s, pr):  # #1578: say why it freed
+        print(f"refresh slot of PR {s['pr']} freed: held over"
+              f" {os.environ.get('SLOT_STALE_MIN') or '15'} min, no CI runs"
+              f" on it (waits on something else)", file=sys.stderr)
+    elif h and pr and guard and not refresh_slot.pending(pr):
+        slot_alert(guard, sec, n, h, pr.get("headRefOid") or "", s)
+    return h
+
+
+def slot_alert(guard, sec, n, h, head, s):
+    """#1578: the holder is green but cannot merge (a manager step is
+    missing): one secretary item at once, naming both PRs."""
+    if refresh_slot.alerted(s, head):
+        return
+    try:
+        guard.check(str(h), env("PR_REPO", ""), None)
+        return
+    except guard.Deny as e:
+        why = str(e)[:200]
+    run(sec, "add-local", "alert",
+        f"refresh slot: PR {h} blocks PR {n}",
+        f"PR {n} waits for the refresh slot held by PR {h}, which is"
+        f" green but blocked on a manager step: {why}. Review or"
+        f" merge PR {h}; the slot frees by itself after 15 min.")
+    refresh_slot.mark_alerted(head)
+
+
+def refresh_set(n, count):
+    d = refresh_load()
+    if count:
+        d[str(n)] = count
+    else:
+        d.pop(str(n), None)
+    refresh_save(d)
+
+
+def stop_file():
+    return os.path.join(state_dir(), "merge-batch", "STOP")
+
+
+def load_token(path):
+    """(token, None) or (None, reason). Refuses a symlink, a file not
+    owned by the running user, and anything malformed (fail closed)."""
+    try:
+        st = os.lstat(path)
+        if not stat.S_ISREG(st.st_mode):
+            return None, "token is a symlink or not a regular file"
+        if st.st_uid != os.geteuid():
+            return None, "token is not owned by the running user"
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        with os.fdopen(os.open(path, flags), encoding="utf-8") as f:
+            tok = json.load(f)
+        prs = tok["prs"]
+        ok = (re.fullmatch(r"[0-9a-f]{40}", str(tok["base"])) and prs
+              and isinstance(tok["pr"], int)
+              and all(re.fullmatch(r"[0-9a-f]{40}", str(p["head"]))
+                      and re.fullmatch(r"[0-9a-f]{40}", str(p["tree"]))
+                      and isinstance(p["n"], int) for p in prs)
+              and re.fullmatch(r"[0-9a-f]{40}", str(tok.get("tree")))
+              and tok["tree"] == prs[-1]["tree"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None, "token unreadable or malformed"
+    return (tok, None) if ok else (None, "token malformed")
+
+
+def main_state(gh):
+    """(sha, tree) of main through the API, or None."""
+    repo = env("PR_REPO", "") or "{owner}/{repo}"
+    rc, out = run(gh, "api", "--method", "GET",
+                  f"repos/{repo}/commits/{env('MAIN_BRANCH', 'main')}",
+                  "--jq", '.sha + " " + .commit.tree.sha', err=False)
+    parts = out.split()
+    if rc or len(parts) != 2:
+        return None
+    return parts[0], parts[1]
+
+
+def batch_refusal(sweep, gh, tok, n, head):
+    """(index, None) if PR n may merge under the token, else (None,
+    reason). Call under the merge lock."""
+    if os.path.exists(stop_file()):
+        return None, f"batch merges stopped; remove {stop_file()} after a look"
+    prs = tok["prs"]
+    idx = [i for i, p in enumerate(prs) if p["n"] == int(n)]
+    if not idx:
+        return None, f"PR {n} is not in the batch token"
+    i = idx[0]
+    if prs[i]["head"] != head:
+        return None, f"PR {n} head moved since the batch was built"
+    cur = main_state(gh)
+    if cur is None:
+        return None, "cannot read main"
+    if i == 0 and cur[0] != tok["base"]:
+        return None, "main moved outside the batch (not the token's base)"
+    if i > 0 and cur[1] != prs[i - 1]["tree"]:
+        return None, "main moved outside the batch (tree differs after" \
+            f" PR {prs[i - 1]['n']})"
+    # CI of the batch itself, from the API: the draft PR's head is B
+    rc, out = run(gh, "pr", "view", str(tok["pr"]), "--json",
+                  "headRefOid,statusCheckRollup", *repo_args(), err=False)
+    try:
+        bpr = json.loads(out)
+        b = bpr["headRefOid"]
+    except (ValueError, KeyError, TypeError):
+        bpr = b = None
+    if rc or not isinstance(bpr, dict) or not re.fullmatch(r"[0-9a-f]{40}", str(b)):
+        return None, "batch CI state unreadable"
+    rc, out = run(gh, "api", "--method", "GET",
+                  f"repos/{env('PR_REPO', '') or '{owner}/{repo}'}/commits/{b}",
+                  "--jq", ".commit.tree.sha", err=False)
+    if rc or out.strip() != tok["tree"]:
+        return None, "batch commit tree is not the token's tree"
+    rows = bpr.get("statusCheckRollup") or []
+    if not rows:
+        return None, "batch has no CI checks"
+    for want, msg in ((sweep.pending, "batch CI still running"),
+                      (sweep.ci_state, "batch CI failed")):
+        for c in rows:
+            if want({"statusCheckRollup": [c]}) in (True, "red"):
+                return None, f"{msg} ({c.get('name') or c.get('context')})"
+    return i, None
+
+
+def batch_tree_check(sec, gh, tok, i, n):
+    """After merge i: main's tree must be T_i. Else alarm + STOP file."""
+    cur = main_state(gh)
+    if cur is not None and cur[1] == tok["prs"][i]["tree"]:
+        return 0
+    got = cur[1][:12] if cur else "unreadable"
+    msg = (f"batch merge PR {n}: main tree {got} is not the token's"
+           f" {tok['prs'][i]['tree'][:12]}; batch merges stopped")
+    print(f"ALARM {msg}", file=sys.stderr)
+    try:
+        os.makedirs(os.path.dirname(stop_file()), mode=0o700, exist_ok=True)
+        write_atomic(stop_file(), msg + "\n")
+    except OSError as e:
+        print(f"ALARM cannot write the stop file: {e}", file=sys.stderr)
+    run(sec, "add-local", "alert", f"batch merge stopped at PR {n}", msg)
+    return 2
+
+
 def duty(tool, ref=""):
     """#1134: one row in the manager duty ledger (tools/duty-ledger
     decides whether it counts), then mark children as nested so one
@@ -154,7 +401,14 @@ def duty(tool, ref=""):
 
 
 def main(argv):
-    over = None
+    over = batch = None
+    argv = list(argv)
+    if "--batch" in argv:  # #1463
+        k = argv.index("--batch")
+        batch = argv[k + 1] if k + 1 < len(argv) else ""
+        argv = argv[:k] + argv[k + 2:]
+        if not batch:
+            argv = []
     if len(argv) == 3 and argv[1] == "--over-changes":
         over = " ".join(argv[2].split())[:200]
         argv = argv[:1] if over else []
@@ -162,6 +416,18 @@ def main(argv):
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 4
     n = argv[0]
+    REPO = resolve_repo()  # #1640: fail closed, no cwd fallback
+    if not REPO:
+        print("not merged: no repo (set PR_REPO or PUBLIC_REPO)",
+              file=sys.stderr)
+        return 1
+    os.environ["PR_REPO"] = REPO  # every helper and gh call reads it
+    tok = None
+    if batch is not None:
+        tok, why = load_token(batch)
+        if why:
+            print(f"not merged: {why}", file=sys.stderr)
+            return 1
     guard = load(os.path.join(ROOT, "modules", "claude", "continuous-work",
                               "guard-protected-merge.py"), "guard")
     sweep = load(os.path.join(HERE, "route-merge-green-prs"), "sweep")
@@ -169,12 +435,12 @@ def main(argv):
     sec = env("SECRETARY", os.path.join(HERE, "secretary"))
     guard._deadline[0] = guard.time.monotonic() + guard.BUDGET
     try:
-        guard.check(n, None, None)
+        guard.check(n, REPO, None)
         pr = guard.gh(["pr", "view", n, "--json",
-                       "title,body,headRefOid,state"], None) or {}
+                       "title,body,headRefOid,state", "-R", REPO], None) or {}
     except guard.Deny as e:
         # #1432: no local .ok bypass; the guard carries a formal OK
-        # across update-branch by patch-id (#1334).
+        # across update-branch by the carry-pr-ok rules (#1543).
         print(f"not merged: {e}", file=sys.stderr)
         return 1
     if pr.get("state") != "OPEN":
@@ -198,44 +464,88 @@ def main(argv):
         print(f"not merged: PR {n} title has no leading #CARD and no"
               f" '(part of #CARD)'", file=sys.stderr)
         return 1
+    if tok is None:  # #1549: a batch that kept being rebuilt goes first
+        def pr_files():
+            rc, out = run(gh, "pr", "view", n, "--json", "files", *repo_args())
+            try:
+                return {f["path"] for f in json.loads(out)["files"]}
+            except (ValueError, KeyError, TypeError):
+                return None
+        hold = merge_priority.waits_for(state_dir(), n, pr_files)
+        if hold:
+            print(f"not merged: {hold}", file=sys.stderr)
+            return 3
     wait = int(env("MERGE_LOCK_WAIT", "600"))
     with merge_lock.hold(wait) as held:  # #1363: check-and-merge only
         if not held:
             print(f"not merged: merge lock busy for {wait}s"
                   f" ({merge_lock.path()}); try again", file=sys.stderr)
             return 1
-        rc = check_and_merge(sweep, gh, n, pr)
+        rc = check_and_merge(sweep, gh, n, pr, tok, sec, guard)
     if rc:
         return rc
     return after_merge(n, pr, card, part, bad, over, sweep, board, sec)
 
 
-def check_and_merge(sweep, gh, n, pr):
-    """1b + 2, under the merge lock: main unchanged, then merge."""
-    behind = sweep.behind_main(gh, env("PR_REPO", ""), pr["headRefOid"])
+def check_and_merge(sweep, gh, n, pr, tok=None, sec="", guard=None):
+    """1b + 2, under the merge lock: main unchanged, then merge. With
+    a batch token (#1463) the token check replaces 1b, and main's tree
+    is checked after the merge."""
+    i = None
+    if tok is not None:
+        i, why = batch_refusal(sweep, gh, tok, n, pr["headRefOid"])
+        if why:
+            print(f"not merged: {why}", file=sys.stderr)
+            return 1
+    behind = (0 if tok is not None else
+              sweep.behind_main(gh, env("PR_REPO", ""), pr["headRefOid"]))
     if behind != 0:  # #1281: CI ran on an old main (or cannot tell)
         if behind is None:
             print("not merged: cannot tell if main moved", file=sys.stderr)
             return 1
         # #1287: update the branch here; the OK carries over to a head
         # that only merged main in, so the manager does not approve again
+        count = refresh_count(gh, n, pr["headRefOid"])
+        if (count >= int(env("REFRESH_CAP", "0")) and sweep.files_overlap(
+                gh, env("PR_REPO", ""), pr["headRefOid"]) is False):
+            print(f"main moved ({behind} commits) again after {count}"
+                  " updates, but no shared file: merging (#1528)")
+            behind = 0
+    if behind != 0:
+        held = slot_holder(gh, n, guard, sec)
+        if held:  # #1563: one refresh at a time, like the sweep (#1357)
+            print(f"not merged: behind main, waits for the refresh slot"
+                  f" (held by PR {held}); re-run later", file=sys.stderr)
+            return 6
         urc, _ = run(gh, "pr", "update-branch", n, *repo_args())
+        if urc == 0:
+            refresh_set(n, count + 1)
+            try:
+                refresh_slot.take(n, pr["headRefOid"], count + 1)
+            except OSError as e:
+                print(f"cannot save the refresh slot: {e}", file=sys.stderr)
         print(f"not merged: main moved ({behind} commits) since the PR's CI"
               " ran; " + (f"branch updated, re-run after CI (OK carries over)"
                           if urc == 0 else f"gh pr update-branch {n} failed"
                           f" (rc {urc}); run it by hand"), file=sys.stderr)
         return 1
     rc, out = run(gh, "pr", "merge", n, "--squash", "--delete-branch",
-                  "--match-head-commit", pr["headRefOid"])
+                  "--match-head-commit", pr["headRefOid"], *repo_args())
     if rc:
         print(f"merge failed (rc {rc}): {out.strip()[:200]}", file=sys.stderr)
         return 2
     print(f"merged PR {n}")
+    refresh_set(n, 0)
+    if tok is not None:
+        return batch_tree_check(sec, gh, tok, i, n)
     return 0
 
 
 def after_merge(n, pr, card, part, bad, over, sweep, board, sec):
     """3-4: board and decision steps, outside the lock."""
+    # #1607: these say lines are fixed text; the evidence gate exempts
+    # this poster by name (logged).
+    os.environ["CLAIM_GATE_MACHINE"] = "hand-merge-pr"
     if bad:
         run(sec, "say", "--no-ask", board_ref(card or part),
             f"PR {n} merged by hand over auto-review changes: {over}")

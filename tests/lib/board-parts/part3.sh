@@ -131,7 +131,7 @@ printf '#10 [Queued] w {claude2}\n#11 [Now] m {claude} {blocked}\n#12 [Queued] w
 r=""; for a in "9" "9 --manager" "10 --manager" "11 --manager" "12 --manager" "8 --manager" "5 --bogus"; do
   read -ra args <<< "$a"
   BOARD_SNAPSHOT=$T/snap818 GH=$T/gh818 $B is-open "${args[@]}" >/dev/null 2>&1; r="$r$?"; done; out=$r
-check "IO2 #818 is-open --manager: label 4, Agent claudeN 4, else 0; gh error 3" '[ "${r:0:6}" = 044003 ] && [ "${r:6}" != 0 ] && [ "${r:6}" != 4 ]'
+check "IO2 #818/#1499 is-open --manager: worker-ok label IGNORED (0), Agent claudeN 4, Queued {claude} no manager label 4, else 0; gh error 3" '[ "${r:0:6}" = 004043 ] && [ "${r:6}" != 0 ] && [ "${r:6}" != 4 ]'
 # #818 addendum (#703): blocked (live label) and Agent not {claude} -> 4
 o13=$(BOARD_SNAPSHOT=$T/snap818 GH=$T/gh818 $B is-open 13 --manager 2>/dev/null); r13=$?
 o14=$(BOARD_SNAPSHOT=$T/snap818 GH=$T/gh818 $B is-open 14 --manager 2>/dev/null); r14=$?
@@ -139,7 +139,7 @@ o9=$(BOARD_SNAPSHOT=$T/snap818 GH=$T/gh818 $B is-open 9 --manager 2>/dev/null)
 o11=$(BOARD_SNAPSHOT=$T/snap818 GH=$T/gh818 $B is-open 11 --manager 2>/dev/null)
 BOARD_SNAPSHOT=$T/snap818 GH=$T/gh818 $B is-open 13 >/dev/null 2>&1; r13p=$?
 out="13:$r13/$o13 14:$r14/$o14 9:$o9 11:$o11 13p:$r13p"
-check "IO3 #818 blocked, no Agent: 4 blocked; {claude}: 0; claudeN: worker-ok; no --manager: 0" '[ "$out" = "13:4/blocked 14:4/worker-ok 9:worker-ok 11: 13p:0" ]'
+check "IO3 #818 blocked, no Agent: 4 blocked; {claude}: 0; claudeN: worker-ok; worker-ok label alone: ignored; no --manager: 0" '[ "$out" = "13:4/blocked 14:4/worker-ok 9: 11: 13p:0" ]'
 # #838 (opt-out, #830): manager label or {claude} -> 0; Queued, no label -> 4
 printf '#!/bin/sh\ncase "$3" in 21|24) echo "OPEN manager";; 25) echo "OPEN manager blocked";; *) echo "OPEN P2";; esac\n' > "$T/gh838"; chmod +x "$T/gh838"
 printf '#20 [Queued] w\n#21 [Queued] m\n#22 [Now] mine\n#23 [Queued] c {claude}\n#24 [Queued] both {claude3}\n#25 [Queued] mb\n' > "$T/snap838"
@@ -147,13 +147,13 @@ r=""; for n in 20 21 22 23 24 25 26; do BOARD_SNAPSHOT=$T/snap838 GH=$T/gh838 $B
 o20=$(BOARD_SNAPSHOT=$T/snap838 GH=$T/gh838 $B is-open 20 --manager 2>/dev/null)
 BOARD_SNAPSHOT=$T/snap838 GH=$T/gh838 $B is-open 20 >/dev/null 2>&1; r20p=$?
 out="$r $o20 $r20p"
-check "IO4 #838 --manager: Queued no label 4, manager label 0, Now 0, {claude} 0, label beats claudeN, blocked+label 0, unlisted 0" '[ "$out" = "4000000 worker-ok 0" ]'
-# #1292: live worker-ok beats the {claude} tag; manager label beats worker-ok; {claude} alone stays mine
+check "IO4 #838 --manager: Queued no label 4, manager label 0, Now 0, {claude} no label 4, label beats claudeN, blocked+label 0, unlisted 0" '[ "$out" = "4004000 worker-ok 0" ]'
+# #1499: the live worker-ok label is no longer read (was #1292: it beat the {claude} tag)
 printf '#!/bin/sh\ncase "$3" in 30) echo "OPEN worker-ok";; 31) echo "OPEN worker-ok manager";; *) echo "OPEN P2";; esac\n' > "$T/gh1292"; chmod +x "$T/gh1292"
 printf '#30 [Queued] h {claude}\n#31 [Now] m {claude}\n#32 [Now] own {claude}\n' > "$T/snap1292"
 r=""; for n in 30 31 32; do BOARD_SNAPSHOT=$T/snap1292 GH=$T/gh1292 $B is-open $n --manager >/dev/null 2>&1; r="$r$?"; done
 o30=$(BOARD_SNAPSHOT=$T/snap1292 GH=$T/gh1292 $B is-open 30 --manager 2>/dev/null)
-check "IO6 #1292 --manager: worker-ok + {claude} 4 worker-ok; manager label + {claude} 0; {claude} only 0" '[ "$r $o30" = "400 worker-ok" ]'
+check "IO6 #1499 --manager: Queued {claude} no manager label 4 worker-ok (handoff); manager label 0; Now 0" '[ "$r $o30" = "400 worker-ok" ]'
 # #1046: a routes.db row (any state) refuses the manager's gate, even with label manager
 python3 -I -c "
 import sqlite3,sys
@@ -251,6 +251,16 @@ out=$(LINT_DAYS=100000 $B lint 2>&1)
 check "LI6 lint: differing PR/card numbers are no pair (#1231)" '[[ "$out" != *"PR 905"* ]]'
 check "LI7 lint: same PR number is still a pair (#1231)" '[[ "$out" == *"may be duplicates"*"PR 777"* ]]'
 check "LI8 lint: plain near-identical titles are still a pair (#1231)" '[[ "$out" == *"may be duplicates"*"Tidy the wiki index pages qz"* ]]'
+# #1354: phase and batch siblings are not duplicates
+$B add Queued "Walker role agent zk1354 (phase 4)" >/dev/null; $B add Queued "Walker role agent zk1354 (phase 5)" >/dev/null
+$B add Queued "Desk zm1354 phase 1" >/dev/null; $B add Queued "Desk zm1354 phase 1a" >/dev/null
+$B add Queued "Plans zn1354 (batch 1 of 4)" >/dev/null; $B add Queued "Plans zn1354 (batch 2 of 4)" >/dev/null
+$B add Queued "Same zp1354 phase 2" >/dev/null; $B add Queued "Same zp1354 phase 2" >/dev/null
+out=$(LINT_DAYS=100000 $B lint 2>&1)
+check "LI9 lint: phase 4 vs 5 are no pair (#1354)" '[[ "$out" != *"zk1354"* ]]'
+check "LI10 lint: phase 1 vs 1a are no pair (#1354)" '[[ "$out" != *"zm1354"* ]]'
+check "LI11 lint: batch 1 vs 2 of 4 are no pair (#1354)" '[[ "$out" != *"zn1354"* ]]'
+check "LI12 lint: identical phase titles still a pair (#1354)" '[[ "$out" == *"may be duplicates"*"zp1354"* ]]'
 out=$(REFLECT_ENV=$T/refl.env $B qa-backfill 2>&1)
 check "LG2 backfill: no QA row for log issues (#786)" '! grep -q "^$lg	" "$BOARD_QA" && ! grep -q "^$lg2	" "$BOARD_QA" && grep -q "^$ok	" "$BOARD_QA"'
 printf '%s\t%s\tbackfill\n' "$lg" $(( $(date +%s) - 60 )) >> "$BOARD_QA"

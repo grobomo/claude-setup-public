@@ -23,7 +23,7 @@ import json, sys
 r = [json.loads(x) for x in open(sys.argv[1])]
 assert len(r) == 3, r
 assert set(r[0]) == {"t", "w", "state", "why", "queued_ok"}
-assert (r[0]["w"], r[0]["state"], r[0]["why"], r[0]["queued_ok"]) == ("w1", "no-cards", "A,B", 2)
+assert (r[0]["w"], r[0]["state"], r[0]["why"], r[0]["queued_ok"]) == ("w1", "no-cards", "A:2,B:1", 2)
 assert r[1]["why"] == "" and r[2]["state"] == "limits"
 PY
 # bounded: a huge file is cut to its newest half
@@ -37,4 +37,28 @@ n=$(wc -l <"$K"); sz=$(wc -c <"$K")
 [ "$sz" -lt 1000000 ] && [ "$n" -gt 5000 ] && ok "size bounded ($n rows)" || no "bound $n $sz"
 # an unwritable path never raises
 ROUTE_WORKER_TICKS=/nonexistent/x/y python3 -I "$T/t.py" >/dev/null 2>&1 && ok "write failure never raises" || no "raise"
+# #1630: a tick that stops early still writes an "error" row per worker
+S=$T/st; mkdir -p "$S"
+R="$D/tools/route-cards-to-workers"
+skip() { env STATE_DIR="$S" ROUTE_DB="$S/routes.db" ROUTE_HEARTBEAT="$S/hb.json" ROUTE_WORKER_TICKS="$S/k.jsonl" ROUTE_REMOTE=0 ROUTE_WORKERS="w1 w2" "$@"; }
+skip ROUTE_CARDS_CMD=false python3 -I "$R" >"$T/o1" 2>&1
+grep -q "tick skipped" "$T/o1" || no "cards fail not hit: $(cat "$T/o1")"
+python3 -I - "$S/k.jsonl" <<'PY2' && ok "cards-json failure writes error rows" || no "cards rows"
+import json, sys
+r = [json.loads(x) for x in open(sys.argv[1])]
+assert [(x["w"], x["state"]) for x in r] == [("w1", "error"), ("w2", "error")], r
+assert r[0]["why"].startswith("cards-json: "), r
+PY2
+[ -f "$S/hb.json" ] && no "skip wrote heartbeat" || ok "skip leaves heartbeat alone"
+rm -f "$S/k.jsonl"
+python3 -I -c 'import fcntl,sys,time; f=open(sys.argv[1],"w"); fcntl.flock(f,fcntl.LOCK_EX); time.sleep(30)' "$S/routes.db.lock" &
+LP=$!; sleep 1
+skip ROUTE_CARDS_CMD=false python3 -I "$R" >"$T/o2" 2>&1
+kill $LP 2>/dev/null
+grep -q "another route run is active" "$T/o2" || no "lock not hit: $(cat "$T/o2")"
+python3 -I - "$S/k.jsonl" <<'PY2' && ok "held lock writes error rows" || no "lock rows"
+import json, sys
+r = [json.loads(x) for x in open(sys.argv[1])]
+assert [(x["w"], x["state"], x["why"]) for x in r] == [("w1", "error", "lock-held"), ("w2", "error", "lock-held")], r
+PY2
 exit $fail

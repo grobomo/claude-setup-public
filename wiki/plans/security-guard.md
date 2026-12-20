@@ -1,9 +1,10 @@
 # Plan: security-guard (#258)
+<!-- Index: Security guard (#258) || config manifest, drift check, hash-chained log; flag only -->
 
 Status: building: phase 1 and the heartbeat built (#258, check-security-drift.py,
 15-min timer, health check); phase 2 built for the receptionist chat log only;
 1b built (#1030); phase 3 built (#1035), install waits for a user yes; phase 4 (2FA,
-#249) built (#1053), not installed; the comment feeds are not built. Audited 2026-12-16. Plan reviewed
+#249) built (#1053), not installed; phase 5 (activity reader, #1617) built; the comment feeds are not built. Audited 2026-12-16. Plan reviewed
 2026-12-13 by a fresh subagent (12 points folded in below).
 
 ## Goal (user1, #258)
@@ -125,6 +126,11 @@ chat that tries to move a security boundary without 2FA approval
    timer's env/units are user-owned, so a guard rewired to ignore the
    file shows only as drift in the timer/unit entries. Revert stays
    unbuilt.
+5. Agent activity (#1617, plan security-guard-hooks.md): the guard reads
+   the agents' transcripts and logs (tool calls only), matches rule
+   files in activity-rules/ (each with hit/miss tests), same chained
+   log. Built. The managed firewall hook (decision 0144) is built, not
+   installed: it waits for the sudo plan + user1 yes.
 
 ## Order
 1 -> 1b -> 3 (after yes) -> 2 -> 4. Root scan before intent
