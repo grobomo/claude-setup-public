@@ -1,0 +1,3 @@
+#!/bin/sh
+# flow-line alarm action (#1654); see run-flow-action.sh
+exec "$(dirname "$0")/run-flow-action.sh" shrink-batch "$@"
