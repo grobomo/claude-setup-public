@@ -40,4 +40,36 @@ EOS
 chmod +x "$T/gh404"
 out=$(GH=$T/gh404 "$ROOT/tools/read-card" 5 2>&1); rc=$?
 check "7 404 explains the token limit, exit 1 (#713)" '[ $rc -eq 1 ] && [[ "$out" == *"token cannot read the board repo"* ]]'
+# B9b (#1688): repo resolver. Fake gh: card 5 in repo1 (above); card 8
+# only in mgr; card 9 in both. "gh issue view N --repo R" = lookup.
+cat > "$T/ghm" <<'EOS'
+#!/bin/sh
+echo "$*" >> "$GHLOG"
+if [ "$1" = issue ]; then
+  case "$3 $5" in
+    "8 owner1/mgr"|"9 owner1/mgr"|"9 owner1/repo1"|"5 owner1/repo1") exit 0 ;;
+  esac
+  exit 1
+fi
+for a; do p=$a; done
+case $p in
+  repos/*/issues/[0-9]) echo '[{"title":"T@'"${p%/issues/*}"'","body":"B","user":{"login":"o"}}]' ;;
+  *) echo '[]' ;;
+esac
+EOS
+chmod +x "$T/ghm"
+export GHLOG=$T/ghlog
+run() { : > "$GHLOG"; GH=$T/ghm "$ROOT/tools/read-card" "$@" 2>&1; }
+out=$(run 5); rc=$?
+check "8 bare N, no MANAGER_REPO: worker repo, old format, no lookup" '[ $rc -eq 0 ] && [[ "$out" == "Card #5: T@repos/owner1/repo1"* ]] && ! grep -q "issue view" "$GHLOG"'
+export MANAGER_REPO=owner1/mgr
+out=$(run 8); rc=$?
+check "9 bare N only in manager repo: read there, full ref" '[ $rc -eq 0 ] && [[ "$out" == "Card owner1/mgr#8: T@repos/owner1/mgr"* ]]'
+out=$(run 9); rc=$?
+check "10 bare N in both: exit 2, names both refs" '[ $rc -eq 2 ] && [[ "$out" == *"owner1/repo1#9"* && "$out" == *"owner1/mgr#9"* ]] && ! grep -q "issues/9" "$GHLOG"'
+out=$(run owner1/mgr#9); rc=$?
+check "11 full ref: that repo, no lookup" '[ $rc -eq 0 ] && [[ "$out" == "Card owner1/mgr#9: "* ]] && ! grep -q "issue view" "$GHLOG"'
+out=$(run '#5'); rc=$?
+check "12 #N only in worker repo: worker repo, full ref" '[ $rc -eq 0 ] && [[ "$out" == "Card owner1/repo1#5: "* ]]'
+unset MANAGER_REPO
 echo "$pass passed, $fail failed"; [ $fail -eq 0 ]
