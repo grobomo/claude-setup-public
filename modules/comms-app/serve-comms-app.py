@@ -263,6 +263,11 @@ def wiki_file(rel):
 # cap. Browser polls come in parallel (one thread each); at most
 # GH_SLOTS run at once so a burst cannot push the unit over MemoryMax.
 GH_SLOTS = threading.BoundedSemaphore(2)
+# #1397: background reads (list refresh, prefetch) hold at most ONE
+# slot, so a request thread always finds one free. They held both
+# for 16-40 s and /api/issue/N, /api/list waited up to 50 s.
+BG_SLOT = threading.BoundedSemaphore(1)
+GH_BG = threading.local()  # .on = True in a background reader thread
 # #894: /api/new runs up to 3 gh calls (60 s each). The client gives up
 # after NEW_TIMEOUT_MS (90 s), so the handler's total gh time is bounded
 # by NEW_BUDGET_S (< 90): gh() reads this thread's deadline.
@@ -289,7 +294,12 @@ def gh(*args, data=None, status=False):
         limit = min(limit, dl - time.monotonic())
         if limit <= 1:
             raise RuntimeError("server slow: time limit reached")
+    bg = getattr(GH_BG, "on", False)
+    if bg and not BG_SLOT.acquire(timeout=limit):
+        raise RuntimeError("server slow: time limit reached")
     if not GH_SLOTS.acquire(timeout=limit):
+        if bg:
+            BG_SLOT.release()
         raise RuntimeError("server slow: time limit reached")
     try:
         if dl is not None:  # the wait for a slot used part of the budget
@@ -302,6 +312,8 @@ def gh(*args, data=None, status=False):
         raise RuntimeError("server slow: gh timed out")
     finally:
         GH_SLOTS.release()
+        if bg:
+            BG_SLOT.release()
     if r.returncode != 0:
         raise RuntimeError(r.stderr.strip()[:200])
     if status:  # "HTTP/2.0 200 OK", headers, blank line (CRLF), body
@@ -3563,7 +3575,9 @@ def _open_full():
         wave = 1 if page == 1 else OPEN_WAVE
         pages = list(range(page, min(page + wave, OPEN_PAGES + 1)))
         res = {}
+        bg = getattr(GH_BG, "on", False)  # #1397: threads do not inherit it
         def get(n):
+            GH_BG.on = bg
             try:
                 res[n] = gh(f"repos/{REPO}/issues?state=open&per_page=100&page={n}") or []
             except RuntimeError as e:
@@ -3622,10 +3636,12 @@ LIST_LOCK = threading.Lock()
 LIST_BUSY = []    # #920: non-empty while one refresh runs (one at a time)
 
 
-def _fetch_lists():
-    """Read both GitHub lists in parallel; store them in LIST_CACHE."""
+def _fetch_lists(bg=False):
+    """Read both GitHub lists in parallel; store them in LIST_CACHE.
+    bg (#1397): background refresh, gh() uses at most one slot."""
     out = {}
     def get(k, f, *a):
+        GH_BG.on = bg
         try:
             with slow_step("github " + k):  # #1122
                 out[k] = f(*a)
@@ -3655,7 +3671,7 @@ def _refresh_in_background():
         LIST_BUSY.append(1)
     def run():
         try:
-            _fetch_lists()
+            _fetch_lists(bg=True)
         except Exception as e:  # noqa: BLE001 - keep serving the old copy
             print(f"list refresh failed: {e}", file=sys.stderr)
         finally:
@@ -4665,6 +4681,7 @@ def prefetch_issues(rows):
         return
 
     def run():
+        GH_BG.on = True  # #1397
         try:
             for n in todo:
                 issue_refresh(n, 5)
@@ -4691,8 +4708,10 @@ def issue(n, show=5, repo=None):
     # #947: the issue and its first comment page are read at once
     # (GH_SLOTS allows 2), not one after the other
     got_i = {}
+    bg = getattr(GH_BG, "on", False)  # #1397: prefetch stays in one slot
 
     def read_issue():
+        GH_BG.on = bg
         try:
             got_i["d"] = gh(f"repos/{repo or REPO}/issues/{n}")
         except Exception as e:  # noqa: BLE001 - re-raised below
