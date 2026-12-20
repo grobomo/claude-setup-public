@@ -12,6 +12,7 @@
 # says approve -> merges; --over-changes "reason" -> merges, reason logged.
 # shellcheck disable=SC2016
 set -u
+export FILES_GIT_REMOTE=off  # #1587: these cases use the fake gh compare
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
