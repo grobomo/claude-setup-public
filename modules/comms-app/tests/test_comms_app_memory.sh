@@ -22,6 +22,8 @@ check "U2 back-off set: RestartSteps and RestartMaxDelaySec" '[ "$(val RestartSt
 check "U3 still Restart=on-failure (an OOM kill is a failure)" '[ "$(val Restart)" = on-failure ]'
 check "U4 MemoryMax at least 120M (app 30M + 2 gh 48M)" '[ "$(mb "$(val MemoryMax)")" -ge 120 ]'
 check "U5 MemoryHigh below MemoryMax (slow down before kill)" '[ "$(mb "$(val MemoryHigh)")" -lt "$(mb "$(val MemoryMax)")" ] && [ "$(mb "$(val MemoryHigh)")" -gt 0 ]'
+check "U7 OOMScoreAdjust is negative (#1621)" '[ "$(val OOMScoreAdjust)" -lt 0 ]'
+check "U8 MemoryMin set and below MemoryHigh (#1621)" '[ "$(mb "$(val MemoryMin)")" -gt 0 ] && [ "$(mb "$(val MemoryMin)")" -lt "$(mb "$(val MemoryHigh)")" ]'
 if command -v systemd-analyze >/dev/null; then
   mkdir -p "$T/xdg"
   out=$(XDG_RUNTIME_DIR=$T/xdg systemd-analyze verify --user "$UNIT" 2>&1 | grep -iE "unknown|invalid|failed to parse|bad")
