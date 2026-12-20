@@ -29,6 +29,8 @@ cat >"$T/bin/gh" <<GH
 #!/bin/bash
 echo "\$*" >>"$T/gh.log"
 S=$T/st
+# #1640: like real gh outside a clone: pr commands need -R o/r
+case "\$1" in pr) case " \$* " in *" -R o/r "*) ;; *) echo "fatal: not a git repository" >&2; exit 1 ;; esac ;; esac
 H=$h
 OK="[[{\"commit_id\":\"\$H\",\"body\":\"Manager: OK\",\"submitted_at\":\"2026-12-16T04:10:00Z\"}]]"
 if [ "\$1 \$2" = "pr view" ]; then
@@ -83,7 +85,7 @@ json.dump({"base":a,"prs":[{"n":1,"head":h,"tree":b},{"n":2,"head":h,"tree":c}],
  "tree":c,"branch":"batch/aaaa","pr":99},open(p,"w"))' "$a" "$b" "$c" "$h" "$T/tok.json"
 }
 t() { # name, expected rc, PR, [args]
-  out=$(REVIEW_DIR="$T/reviews" REPO=o/board PR_REPO=o/r PATH="$T/bin:$PATH" BOARD="$T/bin/board" \
+  out=$(cd "$T/st" && REVIEW_DIR="$T/reviews" REPO=o/board PR_REPO=o/r PATH="$T/bin:$PATH" BOARD="$T/bin/board" \
     SECRETARY="$T/bin/secretary" ACCEPT_CMD="$T/bin/accept" STEPS_PENDING_CMD="$T/bin/accept" \
     python3 -I "$T/tools/hand-merge-pr" "${@:3}" 2>&1); rc=$?
   echo "$out" >"$T/out.log"
@@ -199,5 +201,9 @@ lacks "hold-all: no merge" gh.log "pr merge"
 reset; holdall
 t "hold-all: --batch merge is never held" 0 1 $B
 rm -f "$PRI"
+# #1640: no repo known: refuse, never fall back to the cwd
+reset
+out=$(cd "$T/st" && env -u PR_REPO -u PUBLIC_REPO BOARD_CONFIG=/nonexistent PATH="$T/bin:$PATH" python3 -I "$T/tools/hand-merge-pr" 1 2>&1); rc=$?
+if [ "$rc" = 1 ] && echo "$out" | grep -q "no repo"; then echo "ok   no repo: refused"; else echo "FAIL no repo: rc $rc $out"; fail=1; fi
 echo "fail=$fail"
 [ "$fail" = 0 ]
