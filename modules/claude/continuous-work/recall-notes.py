@@ -156,7 +156,7 @@ def warm(cmd, env):
     except OSError:
         pass
     os.makedirs(os.path.dirname(mark), mode=0o700, exist_ok=True)
-    with open(mark, "w", encoding="utf-8") as f:
+    with open(mark, "w", encoding="utf-8") as f:  # plain-write: warm-up stamp, only its mtime counts
         f.write("%d\n" % time.time())
     subprocess.Popen([cmd, "index warm-up", "--json"], env=env,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -197,7 +197,7 @@ def recall(event, session, query, paths, min_score):
     if not hits:
         return ""
     os.makedirs(os.path.dirname(sp), mode=0o700, exist_ok=True)
-    with open(sp, "w", encoding="utf-8") as f:
+    with open(sp, "w", encoding="utf-8") as f:  # plain-write: seen list; a bad one is ignored (load_seen)
         json.dump(sorted(seen | {h["file"] for h in hits}), f)
     with open(os.path.join(state(), "recall", "hits.jsonl"), "a",
               encoding="utf-8") as f:
