@@ -6,6 +6,8 @@ Description=Role agents: CI failure watcher (no LLM)
 
 [Service]
 Type=oneshot
+# 75 = TEMPFAIL: gh could not name the repo (GitHub blip), retry next tick (#1520)
+SuccessExitStatus=75
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 # gh finds the repo from the working dir; the default is $HOME, not a checkout (#1006)
 WorkingDirectory=%h/claude-setup/modules/claude/role-agents
