@@ -587,6 +587,13 @@ cat >"$T/act.in"
 EOF
 chmod +x "$T/bin/"*
 S=$T/state/status
+# #1555: now runs sync-now detached: wait for its log line
+waitlog() {
+  for _ in $(seq 100); do
+    grep -q "$1" "$T/act.log" 2>/dev/null && break; sleep 0.1
+  done
+  LOG=$(cat "$T/act.log" 2>/dev/null)
+}
 act() {
   rm -f "$T/act.log"
   OUT=$(BOARD=$T/bin/board SECRETARY=$T/bin/secretary \
@@ -640,9 +647,9 @@ FAILS_board=1; export FAILS_board
 act move 5 Queued
 t "R6b move fails -> Agent kept, rc 1 (#357)" \
   '[ $RC = 1 ] && [ "$LOG" = "board move 5 Queued" ]'
-act now 5 claude2
-t "R6c now: Agent fails -> still sync-now (#357)" \
-  '[[ $LOG == *"board sync-now"* && $OUT == *"Agent not set"* ]]'
+act now 5 claude2; waitlog sync-now
+t "R6c now: board fails -> rc 0, no agent call (#357, #1555)" \
+  '[ $RC = 0 ] && [[ $LOG == *"board sync-now"* && $LOG != *"board agent"* ]]'
 unset FAILS_board
 act agent 5 claude2
 t "R6d agent N WORKER -> board agent (#357)" \
@@ -669,17 +676,40 @@ t "R6g agent: ensure-agent fails -> rc 1, no third call (#665)" \
   '[ $RC != 0 ] && [ "$LOG" = "board agent 5 claude5
 board ensure-agent claude5" ]'
 rm -f "$T/act.log" "$T/opt"
-OUT=$(BOARD=$T/bin/board2 SECRETARY=$T/bin/secretary STATE_DIR=$T/state WORKER_STATUS_DIR=$T/w "$RA" now 5 claude5 2>&1); RC=$?; LOG=$(cat "$T/act.log")
-t "R6h now: option missing -> ensure-agent too, then sync-now (#665)" \
-  '[ $RC = 0 ] && [[ $LOG == *"board ensure-agent claude5"* && $LOG == *"board sync-now" ]]'
-rm -f "$T/act.log" "$T/opt"
 act agent 5 'x;y'
 t "R6e agent: bad worker name refused" '[ $RC = 2 ] && [ -z "$LOG" ]'
-act now 5 claude2
-t "R7 now: status files, agent, sync-now" \
-  '[ $RC = 0 ] && grep -q "\"#5 Starting" $S/claude2.task && [ -f $S/claude2.json ] && [ "$LOG" = "board agent 5 claude2
-board sync-now" ]'
+act now 5 claude2; waitlog sync-now
+t "R7 now: status files, one board call: sync-now (#1555)" \
+  '[ $RC = 0 ] && grep -q "\"#5 Starting" $S/claude2.task && [ -f $S/claude2.json ] && [ "$LOG" = "board sync-now" ]'
 t "R8 status dir is 0700" '[ "$(stat -c %a $S)" = 700 ]'
+# #1555: a board that takes 5 s must not slow route-act now
+cat >"$T/bin/board3" <<EOF
+#!/bin/bash
+sleep 5; echo "board \$*" >>"$T/act.log"
+EOF
+chmod +x "$T/bin/board3"; rm -f "$T/act.log"
+t0=$(date +%s%3N)
+OUT=$(BOARD=$T/bin/board3 SECRETARY=$T/bin/secretary STATE_DIR=$T/state WORKER_STATUS_DIR=$T/w "$RA" now 5 claude2 2>&1); RC=$?
+el=$(( $(date +%s%3N) - t0 ))
+t "R7b now returns in under 2 s with a 5 s board (#1555)" \
+  '[ $RC = 0 ] && [ $el -lt 2000 ] && [ ! -e $T/act.log ]'
+waitlog sync-now
+t "R7c the slow sync-now still ran after return (#1555)" '[ "$LOG" = "board sync-now" ]'
+# #1555: two quick now calls: sync-now runs never overlap
+cat >"$T/bin/board4s" <<EOF
+#!/bin/bash
+echo "start \$(date +%s%N)" >>"$T/ov.log"; sleep 1
+echo "end \$(date +%s%N)" >>"$T/ov.log"
+EOF
+chmod +x "$T/bin/board4s"; rm -f "$T/ov.log"
+for _ in 1 2; do BOARD=$T/bin/board4s SECRETARY=$T/bin/secretary STATE_DIR=$T/state WORKER_STATUS_DIR=$T/w "$RA" now 5 claude2 >/dev/null 2>&1; done
+for _ in $(seq 100); do [ "$(grep -c '^end' $T/ov.log 2>/dev/null)" = 2 ] && break; sleep 0.1; done
+t "R7d two now calls: sync-now runs do not overlap (#1555)" \
+  '[ "$(cut -d" " -f1 $T/ov.log | tr "\n" " ")" = "start end start end " ]'
+# log cap: over 1 MB keeps 500 lines
+seq 300000 >"$T/state/route-act-sync.log"
+act now 5 claude2; waitlog sync-now
+t "R7e sync log capped (#1555)" '[ $(wc -l <$T/state/route-act-sync.log) -lt 1000 ]'
 act now 5 'Claude2;x'
 t "R9 bad worker name refused" '[ $RC = 2 ] && [ -z "$LOG" ]'
 act release 51 claude2

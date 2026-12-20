@@ -1,4 +1,5 @@
 # 0089: CI pulls base images from quay.io and ECR Public, not Docker Hub (#866)
+<!-- Index: 0089: CI pulls base images from quay.io and ECR Public, not Docker Hub (#866) || proposed -->
 
 Status: proposed.
 

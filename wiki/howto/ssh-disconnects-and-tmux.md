@@ -1,4 +1,5 @@
 # SSH disconnects, tmux, and resuming Claude
+<!-- Index: SSH disconnects, tmux, and resuming Claude -->
 
 Checked 2026-12-05 on AlmaLinux 10.2, Claude Code 2.1.337.
 

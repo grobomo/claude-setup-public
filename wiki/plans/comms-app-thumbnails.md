@@ -1,4 +1,5 @@
 # Picture thumbnails in todo app threads (#125)
+<!-- Index: Picture thumbnails in the todo app (#125) || shipping -->
 
 Status: done 2026-12-10 (#125).
 

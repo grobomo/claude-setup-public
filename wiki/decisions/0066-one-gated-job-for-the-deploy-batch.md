@@ -1,4 +1,5 @@
 # 0066 One gated job for the deploy batch (#453)
+<!-- Index: 0066 One gated job for the deploy batch (#453) -->
 
 Status: accepted 2026-12-14 (manager, on merge of PR 299); was proposed 2026-12-14 (claude2, card #453; manager accepts on merge)
 

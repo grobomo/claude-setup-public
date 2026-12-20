@@ -1,4 +1,5 @@
 # 0017: closing note hid the answer buttons
+<!-- Index: RCA 0017: closing note hid the answer buttons || (#177) -->
 
 Found: 2026-12-12 ~16:10 CST, by the user: "A, need a button to press here" on #177.
 

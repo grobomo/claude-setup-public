@@ -1,4 +1,5 @@
 # Self-merge a worker PR (#286)
+<!-- Index: Self-merge a worker PR || the four gates, exit codes, limits (#286) -->
 
 A worker merges its own PR, without the manager, when every gate passes. Plan [workers-do-all-work.md](../plans/workers-do-all-work.md) step 3, decision [0052](../decisions/0052-workers-have-full-control.md). The manager grades every merged PR afterwards with `tools/grade-worker-pr N` and writes a [worker-notes](../worker-notes.md) entry per problem.
 

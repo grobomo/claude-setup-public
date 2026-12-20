@@ -1,4 +1,5 @@
 # Plan: list refreshes on any change (#171)
+<!-- Index: List refreshes on any change, 5 s poll (#171) || live -->
 
 Status: done 2026-12-11 (#171; choice B: 5 s poll, 10 s cache).
 User: refresh on any event, not only by tapping.

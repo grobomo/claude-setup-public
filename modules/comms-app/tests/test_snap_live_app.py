@@ -301,7 +301,8 @@ if sync_playwright:
         check("T5c worker with no color: same-style fails", "same-style" in bad)
         pg.set_content(page('<div class="cb" data-w="claude2" data-on="1" style="width:900px">w</div>'))
         check("T5d too wide: fits-390 fails", "fits-390" in snap.run_checks(pg))
-        for t in ("claude2: PR 414 waiting for review", "claude2: PR 5 waiting for the manager's OK",
+        for t in ("claude2: PR 414 waits for review (idle since 13:12)",
+                  "claude2: PR 5 waits for the manager's OK (free for other cards)",
                   "claude2: waiting to start", "claude2: idle since 13:12",
                   "claude2: idle since 20:48 (no cards queued)"):
             pg.set_content(page(why(t)))

@@ -1,4 +1,5 @@
 # Plan: secretary notices deploy approvals (#180)
+<!-- Index: Secretary watches deploy runs (#180) || live -->
 
 Status: done 2026-12-14 (#180 watch-run; #424 auto-watch of dispatched runs; #430 gsu runs + pending list; worker wake #437). Not built (split follow-up): the pending list in the app or status line (S).
 

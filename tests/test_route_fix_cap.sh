@@ -83,8 +83,17 @@ chk "C6 old review: no run, item queued" '[[ $LOG != *start* && $SEC == *"fix ca
 P0=$STATE_DIR/P0
 setup "$W,\"p0-of-9\"" 2; printf '{"card":9,"when":%s}' "$NOW" >"$P0"; pr conflict; r
 chk "C7 P0 conflict at cap -> run, n stays 2" '[[ $LOG == *"start claude2 5 --fix"* ]] && [[ $(fx) == "2:0 rb=1" ]]'
-for i in 2 3 4; do rm -rf "$T/proc"/*; r; : >"$T/log"; sql "update fixes set last=last-900"; r; done
-chk "C8 3 rebases used -> 4th blocked, item queued" '[[ $LOG != *start* && $(fx) == "2:1 rb=3" && $SEC == *"fix cap hit"* ]]'
+for i in 2 3 4 5 6; do rm -rf "$T/proc"/*; r; : >"$T/log"; sql "update fixes set last=last-900"; r; done
+chk "C8 P0: 6 rebases (3 + 3 P0) all run, n stays 2" '[[ $LOG == *"start claude2 5 --fix"* && $(fx) == "2:0 rb=6" && $OUT == *"rebase run 6 of 6"* ]]'
+rm -rf "$T/proc"/*; r; : >"$T/log"; sql "update fixes set last=last-900"; r
+chk "C8b P0 limit hit -> 7th blocked, item queued" '[[ $LOG != *start* && $(fx) == "2:1 rb=6" && $SEC == *"fix cap hit"* ]]'
+# #1579: the item names the conflicting files (fake helper)
+printf '#!/bin/bash\necho "wiki/README.md tools/x"\n' >"$T/bin/cf"; chmod +x "$T/bin/cf"
+setup "$W,\"p0-of-9\"" 2; sql "insert into rebases(pr,n) values('u/pull/12',6)"; pr conflict; ROUTE_CONFLICT_CMD=$T/bin/cf r
+chk "C8c P0 limit hit: item names the conflicting files" '[[ $SEC == *"Conflicting files: wiki/README.md tools/x."* ]]'
+# P0 label only (P0 file gone): still gets the P0 limit
+setup "$W,\"p0-of-9\"" 2; sql "insert into rebases(pr,n) values('u/pull/12',3)"; pr conflict; r
+chk "C8d p0-of label, 4th rebase -> run" '[[ $LOG == *"start claude2 5 --fix"* && $(fx) == "2:0 rb=4" ]]'
 
 # 4 (#667): conflict at cap on a non-P0 card: rebase runs too
 setup "$W" 2; pr conflict; r
@@ -186,4 +195,19 @@ printf '[{"number":5,"status":"Now","prio":3,"pin":false,"state":"OPEN","labels"
 chk "SB3 free P0 card -> P0 card wins, no fix run" '[[ $LOG == *"start claude2 9"* && $LOG != *"--fix"* ]]'
 rm -f "$P0"
 
+# 9 (#1584): no repeat cap alerts; none for an approved PR
+# pq HEAD FIX OK_HEAD: PR 12 on HEAD, red when FIX is set
+pq() { printf '[{"number":12,"state":"OPEN","url":"u/pull/12","head":"%s","fix":"%s","changes":false,"ok_head":%s}]' "$1" "$2" "${3:-false}" >"$T/prs/5"; }
+H1=aaaaaaaaaaaa1; H2=bbbbbbbbbbbb2
+setup "$W" 2; sql "update fixes set head='$H1'"; pq "$H1" red; r
+chk "A1 cap hit on H1: one item" '[ "$(grep -c "fix cap hit" <<<"$SEC")" = 1 ]'
+pq "$H1" ""; r; pq "$H1" red; rm -f "$T/sec.log"; r
+chk "A2 clean -> red flip, same head: no 2nd item" '[ -z "$SEC" ] && [[ $(fx) == "2:1 rb=" ]]'
+pq "$H1" ""; r; pq "$H2" red; r
+chk "A3 new head H2, still red: one new item" '[ "$(grep -c "fix cap hit" <<<"$SEC")" = 1 ]'
+setup "$W" 2; mkdir -p "$REVIEW_DIR"; : >"$REVIEW_DIR/pr-12-${H1:0:12}.ok"
+pq "$H1" red; r
+chk "A4 approved (.ok, also carried) past the cap: no item, no run" '[ -z "$SEC" ] && [[ $LOG != *start* && $OUT == *"approved; no alert"* ]]'
+rm -f "$REVIEW_DIR"/*.ok; setup "$W" 2; pq "$H2" red true; r
+chk "A5 protected OK on head (ok_head) past the cap: no item" '[ -z "$SEC" ] && [[ $LOG != *start* ]]'
 echo "passed $P failed $F"; [ "$F" = 0 ]

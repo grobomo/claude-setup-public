@@ -28,6 +28,12 @@
 # live) or a {claudeN} Agent -> refused (exit 1, line
 # unchanged); --take overrides. The #545 timer pulled fresh
 # worker-ok cards into Now and the router skipped them.
+# #1379: an open PR (repo PR_REPO or PUBLIC_REPO, else the tree's)
+# whose title starts "#N" or has "(part of #N)": stderr warning
+# "#N already has open PR(s): 1114"; gh failing or slow (5 s): silent.
+# #1633: under a gh block doing returns in seconds: no gh sleep
+# (GH_LIMIT_MAX_SLEEP=0), sync-now capped at 20 s; "sync deferred
+# (rate limit)", exit 0, and the board timer syncs Now later.
 # Also refused: a blocked card whose Agent is not {claude}
 # ("#N is blocked; use --take"); the manager's own blocked
 # card (#742) stays allowed.
@@ -43,6 +49,8 @@ D=$(cd "$(dirname "$0")/.." && pwd)
 M=modules/claude/continuous-work
 [ $# -gt 0 ] || { echo "usage: doing \"#N phrase\"" >&2; exit 2; }
 B=${BOARD_CMD-$D/tools/board}
+# #1633: never sleep out a gh block here (is-open, gh pr list: they go on).
+export GH_LIMIT_MAX_SLEEP=0
 T=$*
 T=${T#"${T%%[! ]*}"}  # leading blanks: "  #5 x" has a number
 case $T in
@@ -77,8 +85,26 @@ case $T in "#"[0-9]*) if [ -z "$TAKE" ]; then
   W=$(python3 -I "$D/$M/record-claude-status.py" --owner "$N" 2>/dev/null)
   [ -z "$W" ] || { echo "doing: #$N is $W's card; use --take" >&2; exit 1; }
 fi ;; esac
+# #1379: an open PR already names the card? Warn only.
+case $T in "#"[0-9]*)
+  R=${PR_REPO:-${PUBLIC_REPO-}}
+  P=$(timeout 5 gh pr list ${R:+-R "$R"} --state open --limit 100 \
+    --json number,title -q '.[]|"\(.number) \(.title)"' 2>/dev/null |
+    grep -E "^[0-9]+ #$N([^0-9]|$)|\(part of #$N\)" | cut -d' ' -f1 |
+    tr '\n' ' ')
+  [ -z "$P" ] || echo "doing: #$N already has open PR(s): ${P% }" >&2 ;;
+esac
 python3 -I "$D/$M/record-claude-status.py" --task "$T" || exit
 [ -n "$B" ] || exit 0
-"$B" sync-now >/dev/null 2>&1 ||
-  echo "doing: board sync-now failed" >&2
+# #1633: a GitHub block (gh-limit/blocked-until) made sync-now sleep it out
+# (10+ min). Cap the sleep at 0 and the run at DOING_SYNC_TIMEOUT (20 s):
+# rc 75 / timeout / a limit message = "deferred"; the board timer syncs later.
+OUT=$(GH_LIMIT_MAX_SLEEP=0 timeout -k 5 "${DOING_SYNC_TIMEOUT:-20}" \
+  "$B" sync-now 2>&1 </dev/null); r=$?
+if [ $r -ne 0 ]; then
+  case $r:$OUT in
+    75:*|124:*|137:*|*:*"secondary rate limit"*) echo "doing: sync deferred (rate limit)" >&2 ;;
+    *) echo "doing: board sync-now failed" >&2 ;;
+  esac
+fi
 exit 0

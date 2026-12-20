@@ -1,4 +1,5 @@
 # Plan: browse the wiki like Wikipedia, from the phone (#69)
+<!-- Index: Wiki viewer: browse the wiki like Wikipedia from the phone || draft, #69 -->
 
 Status: building: topic pages, nightly wiki review and the private site copy left. Built: renderer (`modules/wiki-viewer/`, 2026-12-08), option C GitHub Pages (`publish-wiki-pages.yml`), noindex, option A WireGuard (see vpn-address-and-name.md).
 Card: claude-comms#69. Module: modules/wiki-viewer.

@@ -36,10 +36,14 @@ Run by wake-idle-claude.sh after the router when MERGE_SWEEP_ENABLED=1
   --dry-run says yes) gets `gh pr update-branch` instead, and merges
   on a later tick after the new CI. Compare unreadable: wait. (Manager
   PRs are not refreshed: that would void the manager's .ok.)
-- #1523: a PR already refreshed REFRESH_CAP (2) times in a row
-  merges on green when the new main commits share no file with it
+- #1523: a PR already refreshed REFRESH_CAP (env, default 0 since
+  #1583, decision 0135; was 2) times in a row merges on green
+  when the new main commits share no file with it
   (compare both ways); overlap or unreadable: refresh again. Stops
   the slot livelock when main moves during every holder CI run.
+  #1587: the compare is local git (fetch into STATE_DIR/files-cache.git,
+  FILES_GIT_REMOTE overrides origin, "off" = REST only); REST is the
+  fallback when the fetch fails.
 - else tools/self-merge-pr --owner claudeN --saved-review N: the same
   4 gates as a worker's self-merge. Gate 4 reads the review the
   router already wrote for the head commit (no model call here).
@@ -134,6 +138,7 @@ import merge_lock  # #1363: one lock shared by every merger
 import refresh_slot  # #1563: the refresh slot, shared with hand-merge-pr
 import merge_batch_tokens  # #1462: PRs a live batch token names
 import merge_batch_sweep  # #1496: batch step of the sweep
+import merge_priority  # #1549: priority hold of a starved batch
 try:
     import gh_limit  # #669: secondary-rate-limit backoff
 except ImportError:
@@ -194,6 +199,14 @@ def call(cmd, *args, timeout=300):
     return r.returncode, r.stdout
 
 
+def is_p0_pr(pr, p0):
+    """#1502, #1609: the PR title leads with "#N" or says "(part of #N)"
+    and N is in the P0 card set p0."""
+    t = pr.get("title") or ""
+    m = re.match(r"#([0-9]+)\b", t) or re.search(r"\(part of #([0-9]+)\)", t)
+    return bool(m and m.group(1) in p0)
+
+
 def behind_main(gh, repo, head):
     """#1281: how many commits main has that the PR head lacks (GitHub
     compare behind_by), None if it cannot be read. >0 means the PR's CI
@@ -215,9 +228,48 @@ CAP_JQ = ('if (.files | length) >= 300 or .total_commits >= 250'
           ' then "CAPPED" else .files[].filename end')
 
 
+def git_remote():
+    """#1587: where the local-git compare fetches from: FILES_GIT_REMOTE
+    ("off" = never use git), else origin of the current directory."""
+    r = env("FILES_GIT_REMOTE", "")
+    if r:
+        return None if r == "off" else r
+    rc, out = call("git", "remote", "get-url", "origin")
+    return out.strip() if rc == 0 and out.strip() else None
+
+
+def git_changed_files(base, head):
+    """#1587: set of files in base...head from a local cache
+    repo, fetching main and head over the git protocol (no REST quota).
+    None if the fetch or the diff fails: the caller uses REST."""
+    remote = git_remote()
+    if not remote:
+        return None
+    cache = os.path.join(state_dir(), "files-cache.git")
+    g = ["git", "--git-dir", cache]
+    if not os.path.isdir(cache):
+        os.makedirs(os.path.dirname(cache), exist_ok=True)
+        if call("git", "init", "--bare", "-q", cache)[0] != 0:
+            return None
+    want = [b for b in (base, head) if not re.fullmatch(r"[0-9a-f]{40}", b)]
+    shas = [b for b in (base, head) if re.fullmatch(r"[0-9a-f]{40}", b)]
+    specs = [f"+refs/heads/{b}:refs/cache/{b}" for b in want] + shas
+    rc, _ = call(*g, "fetch", "-q", "--no-tags", remote, *specs, timeout=120)
+    if rc != 0:
+        return None
+    rb = base if base in shas else f"refs/cache/{base}"
+    rh = head if head in shas else f"refs/cache/{head}"
+    rc, out = call(*g, "diff", "--name-only", f"{rb}...{rh}")
+    return set(out.split("\n")) - {""} if rc == 0 else None
+
+
 def changed_files(gh, repo, base, head):
     """#1523: set of files in compare base...head (the commits head has
-    that base lacks), None if it cannot be read."""
+    that base lacks), None if it cannot be read. #1587: local git first,
+    REST compare only if the fetch fails."""
+    local = git_changed_files(base, head)
+    if local is not None:
+        return local
     rc, out = call(gh, "api", "--method", "GET",
                    f"repos/{repo or '{owner}/{repo}'}/compare/{base}...{head}",
                    "--jq", CAP_JQ)
@@ -876,6 +928,14 @@ class Sweep:
         elif back:
             log(f"{who}: sent back by manager, waiting for a fix push")
             return
+        def pr_files():
+            rc, out = call(self.gh, "pr", "view", n, "--json", "files",
+                           "--jq", ".files[].path", *(["-R", self.repo] if self.repo else []))
+            return set(out.split()) if rc == 0 and out.strip() else None
+        hold = merge_priority.waits_for(state_dir(), n, pr_files, log)
+        if hold:
+            log(f"{who}: {hold}")
+            return
         args = ["--owner", worker, "--saved-review", n]
         with merge_lock.hold(0) as held:  # #1363: never wait, never
             if not held:                   # update-branch under another
@@ -947,7 +1007,7 @@ class Sweep:
         prev = self.seen.get("refresh")
         count = (int(prev.get("count") or 1) if isinstance(prev, dict)
                  and prev.get("pr") == n else 0)
-        cap = int(env("REFRESH_CAP", "2"))
+        cap = int(env("REFRESH_CAP", "0"))
         if count >= cap and files_overlap(self.gh, self.repo, head) is False:
             log(f"{who}: main moved ({behind} commits) again after {count} refreshes,"
                 " but no shared file: merging on green (#1523)")
@@ -1040,8 +1100,11 @@ class Sweep:
     def train_cands(self, prs):
         """#1496: numbers of PRs a batch could carry: worker branch,
         .ok for the head, not draft or conflicting, CI finished green,
-        behind main. Oldest first."""
-        out = []
+        behind main. #1609: P0 PRs first (same match as order()),
+        and while any is a candidate the batch holds only P0 PRs, so a
+        red old PR cannot bisect-delay P0 work. Each group oldest first."""
+        out, p0 = [], self.p0_cards()
+        byn = {int(x.get("number", 0)): x for x in prs}
         for pr in sorted(prs, key=lambda x: x.get("number", 0)):
             head = pr.get("headRefOid") or ""
             if (not re.fullmatch(BRANCH_RX, pr.get("headRefName") or "")
@@ -1056,7 +1119,8 @@ class Sweep:
                 continue
             if (behind_main(self.gh, self.repo, head) or 0) > 0:
                 out.append(int(pr["number"]))
-        return out
+        first = [n for n in out if is_p0_pr(byn[n], p0)]
+        return first or out
 
     def train(self, prs):
         """#1496: one batch-train step; the PR numbers to leave alone."""
@@ -1067,6 +1131,12 @@ class Sweep:
             return set()
 
     def p0_cards(self):
+        """#1609: p0_cards_now once per sweep (one log line, one gh call)."""
+        if getattr(self, "_p0", None) is None:
+            self._p0 = self.p0_cards_now()
+        return self._p0
+
+    def p0_cards_now(self):
         """#1502: set of card numbers (str) that are P0 now: the card in
         STATE/P0 plus the cards labelled p0-of-N (one gh issue list
         call). Empty set: no P0 file, bad JSON, or the label lookup
@@ -1109,9 +1179,7 @@ class Sweep:
             head = pr.get("headRefOid") or ""
             ok = head and os.path.exists(
                 os.path.join(d, f"pr-{pr.get('number')}-{head[:12]}.ok"))
-            t = pr.get("title") or ""
-            m = re.match(r"#([0-9]+)\b", t) or re.search(r"\(part of #([0-9]+)\)", t)
-            if m and m.group(1) in p0:
+            if is_p0_pr(pr, p0):
                 (p0ok if ok else p0rest).append((pr, None))
                 continue
             (oks if ok else rest).append(pr)

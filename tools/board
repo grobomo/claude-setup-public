@@ -121,6 +121,7 @@ record-claude-status.py --now), CLAUDE_STATUS_DIRS (else the same key
 in the config), BOARD_QA (QA watch rows: issue TAB due-epoch TAB note; BOARD_QA.notes:
 issue TAB last-note-epoch), QA_HOURS, QA_NOTE_HOURS.
 """
+import fcntl
 import getpass
 import json
 import os
@@ -151,6 +152,8 @@ CARDS_TTL = float(os.environ.get("BOARD_CARDS_TTL", "30")) if gh_limit.ENABLED e
 # `list` then waits at most BOARD_STALE_WAIT s for a refresh and else shows
 # the last copy of any age, labelled "(copy N min old)".
 STALE_OK = os.environ.get("BOARD_STALE_OK") == "1"
+# #1603: single flight: one caller refreshes the copy, the others wait (s) for it
+LOCK_WAIT = float(os.environ.get("BOARD_LOCK_WAIT", "30"))
 STALE_WAIT = float(os.environ.get("BOARD_STALE_WAIT", "4"))
 # #813: a cold read fetches title/labels only of the cards changed since the copy (delta);
 # a full fetch when the last full one is older than FULL_AGE s, or on --full.
@@ -1307,6 +1310,40 @@ class Board:
             got = self.read_copy(None)
         if got is not None:
             return got
+        if CARDS_TTL <= 0:
+            return self.fetch_items()
+        lk = self.take_refresh_lock()  # #1603: one fetch, the rest read its copy
+        try:
+            got = self.read_copy(CARDS_TTL) if lk else None
+            if got is None and not lk and os.path.exists(CARDS_CACHE):
+                got = self.read_copy(None)  # lock wait timed out: stale copy
+            if got is not None:
+                return got
+            return self.fetch_items()
+        finally:
+            if lk:
+                lk.close()
+
+    def take_refresh_lock(self):
+        """#1603: flock on CARDS_CACHE.lock, waiting up to LOCK_WAIT s.
+        The open file when taken, else None (timeout or no lock file)."""
+        try:
+            os.makedirs(os.path.dirname(CARDS_CACHE), exist_ok=True)
+            f = open(CARDS_CACHE + ".lock", "a")
+        except OSError:
+            return None
+        end = time.time() + LOCK_WAIT
+        while True:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return f
+            except OSError:
+                if time.time() >= end:
+                    f.close()
+                    return None
+                time.sleep(0.05)
+
+    def fetch_items(self):
         full_t, full_n = int(time.time()), None
         t_read = time.time()  # #1510: a write after this makes the saved copy stale
         items = self.delta_items() if CARDS_TTL > 0 and not FULL else None
@@ -1984,6 +2021,16 @@ def sibling_titles(a, b):
         return True
     ca, cb = re.findall(r"\b\d+/\d+\b", a), re.findall(r"\b\d+/\d+\b", b)
     if ca and cb and ca != cb:
+        return True
+    # #1354: "phase 4" vs "phase 5" (also 1a, 10) and "batch 1 of 4" vs
+    # "batch 2 of 4": planned siblings, not duplicates
+    pha = re.findall(r"\bphase\s+(\d+[a-z]?)\b", a, re.I)
+    phb = re.findall(r"\bphase\s+(\d+[a-z]?)\b", b, re.I)
+    if pha and phb and pha != phb:
+        return True
+    bta = re.findall(r"\bbatch\s+(\d+)\s+of\s+\d+", a, re.I)
+    btb = re.findall(r"\bbatch\s+(\d+)\s+of\s+\d+", b, re.I)
+    if bta and btb and bta != btb:
         return True
     # #1231: both titles name PRs or cards ("PR 905", "#844") and the sets
     # differ: different work, e.g. "Review follow-up: PR 905 (part of #844)"

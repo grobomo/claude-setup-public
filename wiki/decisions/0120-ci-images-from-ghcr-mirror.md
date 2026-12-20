@@ -1,4 +1,5 @@
 # 0120: CI pulls debian and alpine from a ghcr.io mirror, pinned by digest (#1369)
+<!-- Index: 0120 CI pulls debian and alpine from a ghcr.io mirror, pinned by digest (#1369) || proposed -->
 
 Topics: testing deploy-and-services
 Status: proposed

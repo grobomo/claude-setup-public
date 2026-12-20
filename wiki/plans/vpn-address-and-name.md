@@ -1,4 +1,5 @@
 # Plan: new VPN address + friendly name (#89)
+<!-- Index: VPN address + friendly name (#89) || proposed -->
 
 Status: done 2026-12-09 (#89): subnet 10.20.30.x and `claude.internal` via dnsmasq (decision 0035). Checked 2026-12-16: wg0 is 10.20.30.1/24, dnsmasq active, comms-app BIND default is 10.20.30.1. Step 4 (phone tunnel edit) is the user's and is not checked here. Related: decision [0031 WireGuard phone VPN](../decisions/0031-wireguard-phone-vpn.md).
 Card: claude-comms#89. Related: decision

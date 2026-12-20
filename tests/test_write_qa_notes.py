@@ -8,6 +8,7 @@ Run: python3 -I tests/test_write_qa_notes.py
 import json
 import os
 import shutil
+import sys
 import subprocess
 import tempfile
 import time
@@ -15,6 +16,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOL = os.path.join(HERE, "..", "tools", "write-qa-notes")
+LIMIT_MB = 30  # #1624: new 19 MB, old 47 MB on the fixture
 
 # Fake gh: answers from $T/fix.json, logs each call (one line) to $T/gh.log.
 FAKE_GH = r"""#!/usr/bin/env python3
@@ -144,15 +146,21 @@ class WriteQaNotes(unittest.TestCase):
             json.dump(self.journal, f)
         with open(self.p("units.json"), "w") as f:
             json.dump(self.units, f)
+        with open(self.p("board.json"), "w") as f:  # fake `board cards-json`
+            json.dump([{"number": int(k), "status": v}
+                       for k, v in self.fix.get("board", {}).items()], f)
         e = {"PATH": os.environ["PATH"], "HOME": self.t,
+             "WQN_CARDS_CMD": "cat " + self.p("board.json"),
              "GH": self.p("gh"), "SECRETARY": self.p("secretary"),
              "WQN_SECRETARY": self.p("secretary"), "WQN_SYSTEMCTL": self.p("systemctl"),
              "WQN_MODULES": self.p("modules"),
              "WQN_JOURNALCTL": self.p("journalctl"), "WQN_DEPLOY_LOG": self.p("deploy.log"), "WQN_STATE": self.p("state"),
              "BOARD_CONFIG": self.p("board.env"), "BOARD_QA": self.p("qa.tsv"),
              "SECRETARY_DB": self.p("none.db"), "CLAUDE_AGENT": "manager"}
+        wrap = env.pop("WRAP", None)
         e.update(env)
-        return subprocess.run([TOOL, *args], capture_output=True, text=True, env=e)
+        cmd = [sys.executable, "-I", "-c", wrap, TOOL, *args] if wrap else [TOOL, *args]
+        return subprocess.run(cmd, capture_output=True, text=True, env=e)
 
     def marked(self, n):
         try:
@@ -274,6 +282,39 @@ class WriteQaNotes(unittest.TestCase):
         self.assertNotIn("#91", self.alerts())
         self.assertNotIn("#92", self.alerts())
 
+    def bug(self, n=90):
+        return {"number": n, "title": "broke after #70", "body": "", "state": "OPEN",
+                "labels": [{"name": "bug"}], "createdAt": ts(self.now - 3600)}
+
+    def test_bug_in_verify_is_fixed_not_a_finding(self):  # #1341
+        self.fix["issues"] = [self.bug()]
+        self.fix["board"] = {"90": "Verify"}
+        self.run_tool()
+        self.assertEqual(self.alerts(), "")
+        self.assertIn("- Bugs naming this card: #90 fixed (in Verify).", read(self.p("said.70")))
+        self.assertEqual(len(read(self.p("said.70")).splitlines()), 9)
+
+    def test_bug_in_now_still_alerts(self):  # #1341
+        self.fix["issues"] = [self.bug()]
+        self.fix["board"] = {"90": "Now"}
+        self.run_tool()
+        self.assertIn("#70: open bug #90", self.alerts())
+        self.assertFalse(os.path.exists(self.p("said.70")))
+
+    def test_bug_unreadable_board_still_alerts(self):  # #1341: fail closed
+        self.fix["issues"] = [self.bug()]
+        self.run_tool(WQN_CARDS_CMD="false")
+        self.assertIn("#70: open bug #90", self.alerts())
+
+    def test_followup_in_done_is_not_a_finding(self):  # #1341
+        self.fix["issues"] = [{"number": 95, "title": "more", "body": "(from #70)",
+                               "state": "OPEN", "labels": [],
+                               "createdAt": ts(self.now - 3600)}]
+        self.fix["board"] = {"95": "Done"}
+        self.run_tool()
+        self.assertEqual(self.alerts(), "")
+        self.assertIn("#95 fixed (in Done)", read(self.p("said.70")))
+
     def test_qa_note_failure_no_mark(self):
         r = self.run_tool(FAKE_SAY_FAIL="1")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
@@ -368,6 +409,34 @@ class WriteQaNotes(unittest.TestCase):
         r = self.run_tool()
         self.assertEqual((r.returncode, r.stdout), (0, ""))
         self.assertFalse(os.path.exists(self.p("gh.log")))
+
+
+    def test_memory_peak_with_big_issue_list(self):
+        """#1624: 500 issues with 20 kB bodies (10 MB of gh output) must
+        not push the tool's peak far above its bare start. The fake gh
+        for `issue list` is a plain `cat` so its own memory is tiny."""
+        rows = [{"number": 100 + i, "title": "t%d" % i, "body": "x" * 20000 + " (from #70)",
+                 "createdAt": ts(self.now - 3600), "state": "OPEN", "labels": []}
+                for i in range(500)]
+        with open(self.p("issues.txt"), "w") as f:
+            f.write("".join(json.dumps(r) + "\n" for r in rows))
+        os.rename(self.p("gh"), self.p("gh.py"))
+        with open(self.p("gh"), "w") as f:
+            f.write('#!/bin/sh\nD=$(dirname "$0")\n'
+                    'if [ "$1 $2" = "issue list" ]; then cat "$D/issues.txt"; exit 0; fi\n'
+                    'exec python3 "$D/gh.py" "$@"\n')
+        os.chmod(self.p("gh"), 0o755)
+        # a fresh process, so RUSAGE_CHILDREN is this run alone (it is a
+        # running maximum over everything the process ever waited for)
+        wrap = ("import resource,subprocess,sys;"
+                "r=subprocess.run(sys.argv[1:],capture_output=True,text=True);"
+                "sys.stdout.write(r.stdout);"
+                "sys.stderr.write('PEAK_KB=%d'%resource.getrusage("
+                "resource.RUSAGE_CHILDREN).ru_maxrss)")
+        r = self.run_tool("--dry-run", GH=self.p("gh"), WRAP=wrap)
+        self.assertIn("follow-up card #100", r.stdout)  # the slimmed body still matches
+        peak_mb = int(r.stderr.rsplit("PEAK_KB=", 1)[1]) / 1024
+        self.assertLess(peak_mb, LIMIT_MB, "peak %.0f MB" % peak_mb)
 
 
 if __name__ == "__main__":

@@ -32,14 +32,20 @@ what already exists and prints one actionable line per problem:
                fleet-wide one (p0-standby, no-cards, limits,
                stop-all; the label part before "/") give ONE
                line "LOW-BUSY fleet: w1,w2 CAUSE Nm" (key
-               lowbusy:fleet:CAUSE). Other causes keep own lines
+               lowbusy:fleet:CAUSE). Other causes keep own lines.
+               #1573: a worker busy at every router tick of the
+               last ALARM_LOWBUSY_RECOVER_MIN (15) min drops out
+               of the line (0 = off); still logged and scored
   LOW-SUPPLY   startable cards (queued_ok of the router tick rows)
                < free workers + 2 at every tick for 10 min
                (ALARM_SUPPLY_MIN); names the top 3 cause codes (#1489)
   SLOW-DISPATCH  free worker with a card waiting -> next busy tick:
                p95 over 120 s (ALARM_DISPATCH_S) in the last 3 h
                (ALARM_FLOW_H), needs 3 waits; data: the router tick
-               rows ROUTE_WORKER_TICKS (#1489)
+               rows ROUTE_WORKER_TICKS (#1489). #1627: time the
+               admission gate held (admission-shadow rows of
+               ROUTE_HISTORY: settle, cpu, swapin) is not counted;
+               text adds "mostly gate: REASON" when it dominates
   UNREADABLE   host whose run log could not be read twice in a row
                (never LOW-BUSY from an unreadable host; #1404)
   OLD PR       open worker PR created over OLDPR_HOURS ago (4 h,
@@ -554,18 +560,66 @@ def low_supply(now, workers, rows):
                                   f"causes: {top}")}
 
 
-def slow_dispatch(now, workers, rows):
+def gate_log(now, hours):
+    """#1627: admission-shadow rows of router-history.jsonl of the last
+    `hours` h (plus 15 min before), [(t, held, reason word)] oldest first.
+    held = the gate said no (allow false, not a failsafe row). [] when
+    unreadable."""
+    p = env("ROUTE_HISTORY", os.path.join(st_dir(), "router-history.jsonl"))
+    out = []
+    try:
+        with open(p, encoding="ascii", errors="replace") as f:
+            for ln in f:
+                try:
+                    r = json.loads(ln)
+                    t = float(r["time"])
+                    if r.get("kind") == "admission-shadow" and \
+                            now - hours * 3600 - 900 <= t <= now:
+                        why = str(r.get("reason") or "?")
+                        out.append((t, r.get("allow") is False and not why.startswith("failsafe"),
+                                    re.split(r"[:\d]", why, 1)[0].strip() or "?"))
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    continue
+    except OSError:
+        return []
+    return sorted(out)
+
+
+def gate_held(gate, a, b):
+    """#1627: {reason: seconds} the admission gate held inside [a, b].
+    A row holds from its time to the next row (at most 900 s: router
+    down) or to b."""
+    out = {}
+    for i, (t, held, why) in enumerate(gate):
+        if not held:
+            continue
+        end = min(gate[i + 1][0] if i + 1 < len(gate) else b, t + 900, b)
+        sec = end - max(t, a)
+        if sec > 0:
+            out[why] = out.get(why, 0) + int(sec)
+    return out
+
+
+def slow_dispatch(now, workers, rows, gate=()):
     """#1489 SLOW-DISPATCH: a free worker with a startable card waiting
     (queued_ok > 0) until its next busy tick, p95 over ALARM_DISPATCH_S
     (120) s, from the router tick rows of the last ALARM_FLOW_H (3) h.
     A wait still going counts up to now. Needs 3 waits. A gap of over
-    15 min between ticks (router down) ends a wait unmeasured."""
+    15 min between ticks (router down) ends a wait unmeasured.
+    #1627: time the admission gate held (settle, cpu, swapin: `gate`,
+    from gate_log) is cut from each wait; it shows as host-busy and is
+    fixed at its cause. Only the rest counts. When gate time is over
+    half of all wait the text says "mostly gate: REASON"."""
     lim = int(env("ALARM_DISPATCH_S", "120"))
-    waits, worst = [], ("", 0)
+    waits, worst, why = [], ("", 0), {}
 
-    def add(w, s):
+    def add(w, a, b):
         nonlocal worst
-        waits.append(s)
+        h = gate_held(gate, a, b)
+        for k, v in h.items():
+            why[k] = why.get(k, 0) + v
+        s = max(0, b - a - sum(h.values()))
+        waits.append((s, b - a))
         if s > worst[1]:
             worst = (w, s)
     for w in sorted(workers):
@@ -579,23 +633,27 @@ def slow_dispatch(now, workers, rows):
                 if free(r) and r["queued_ok"] > 0:
                     start = t
             elif str(r.get("state")) == "busy":
-                add(w, t - start)
+                add(w, start, t)
                 start = None
             elif not free(r):
                 start = None
         if start is not None and prev is not None and now - prev <= 300:
-            add(w, now - start)
-    if len(waits) >= 3 and p95(waits) > lim:
-        return {"flow:slowdispatch": (0, f"SLOW-DISPATCH: free worker -> next card p95 "
-                                         f"{p95(waits)} s over {len(waits)} starts (limit "
-                                         f"{lim} s); worst {worst[0]} {worst[1]} s")}
+            add(w, start, now)
+    if len(waits) >= 3 and p95([s for s, _ in waits]) > lim:
+        txt = (f"SLOW-DISPATCH: free worker -> next card p95 "
+               f"{p95([s for s, _ in waits])} s over {len(waits)} starts (limit "
+               f"{lim} s); worst {worst[0]} {worst[1]} s")
+        if why and sum(why.values()) * 2 > sum(raw for _, raw in waits):
+            txt += f"; mostly gate: {max(sorted(why), key=why.get)}"
+        return {"flow:slowdispatch": (0, txt)}
     return {}
 
 
 def flow_alarms(now, workers, a):
     rows = tick_log(now, max(1, int(env("ALARM_FLOW_H", "3"))))
     a.update(low_supply(now, workers, rows))
-    a.update(slow_dispatch(now, workers, rows))
+    a.update(slow_dispatch(now, workers, rows,
+                           gate_log(now, max(1, int(env("ALARM_FLOW_H", "3"))))))
 
 
 def top_cpu():
@@ -662,7 +720,9 @@ def busy_rows(now, qok):
 
 FLEET_CAUSES = ("p0-standby", "no-cards", "limits", "stop-all", "merge-backlog")
 # #1538: what to fix for a fleet cause, said on its line
-FLEET_FIX = {"merge-backlog": ": workable cards wait on an open PR, fix MERGE BACKLOG first"}
+FLEET_FIX = {"merge-backlog": ": workable cards wait on an open PR, fix MERGE BACKLOG first",
+             # #1572: the router's split of p0-standby: not "no P0 card"
+             "p0-standby/in-review": ": P0 work waits on merges, not on cards; clear the review queue"}
 
 
 def cause_list(x):
@@ -684,6 +744,23 @@ def top_causes(x):
     return ", ".join(f"{n} {round(m)}m" for n, m in out[:2])
 
 
+def recovered(now, workers):
+    """#1573: workers busy at every router tick of the last
+    ALARM_LOWBUSY_RECOVER_MIN (15) min: LOW-BUSY is a 3 h lagging measure,
+    so these drop out of the alarm line. Needs ticks covering the window
+    (first within 3 min of its start, newest under 5 min old). 0 = off."""
+    win = int(env("ALARM_LOWBUSY_RECOVER_MIN", "15")) * 60
+    if win <= 0:
+        return set()
+    by = {}
+    for r in tick_log(now, win / 3600 + 0.1):
+        if r["w"] in workers and int(r["t"]) >= now - win:
+            by.setdefault(r["w"], []).append(r)
+    return {w for w, rs in by.items()
+            if int(rs[0]["t"]) <= now - win + 180 and now - int(rs[-1]["t"]) <= 300
+            and all(str(r.get("state")) == "busy" for r in rs)}
+
+
 def low_busy(now, qok, workers, a, mode):
     """#1404: LOW-BUSY lines; UNREADABLE lines for `show` only. #1489:
     LOW-BUSY is in `check` too (a worker under 80% busy is lost time the
@@ -703,29 +780,38 @@ def low_busy(now, qok, workers, a, mode):
             continue
         cl = cause_list(x)
         base = cl[0][0].split("/")[0] if cl else ""
-        low.append((w, x, base if base in FLEET_CAUSES else None, cl[0][1] if cl else 0))
-    groups = {}
-    for w, _, f, m in low:
-        if f:
-            groups.setdefault(f, []).append((w, m))
-    lines = []  # (key, log key, text)
-    for f, ws in sorted(groups.items()):
-        if len(ws) >= 2:  # #1521: one fleet-wide cause, one fix, one line
-            names = ",".join(sorted(w for w, _ in ws))
-            lines.append((f"lowbusy:fleet:{f}", f"fleet:{f}",
-                          f"LOW-BUSY fleet: {names} {f} {round(sum(m for _, m in ws))}m" + FLEET_FIX.get(f, "")))
-    for w, x, f, _ in low:
-        if f and len(groups[f]) >= 2:
-            continue
-        why = top_causes(x)
-        lines.append((f"{w}:lowbusy", w,
-                      f"LOW-BUSY {w} {round(x['busy'])}% {hrs}h" + (f" ({why})" if why else "")))
-    for key, lk, txt in lines:
+        top = cl[0][0] if cl else ""
+        if top == "p0-standby/in-review":  # #1572: its own fleet cause
+            base = top
+        low.append((w, x, base if base in FLEET_CAUSES or base == "p0-standby/in-review" else None,
+                    cl[0][1] if cl else 0))
+
+    def build(low):
+        groups = {}
+        for w, _, f, m in low:
+            if f:
+                groups.setdefault(f, []).append((w, m))
+        lines = []  # (key, log key, text)
+        for f, ws in sorted(groups.items()):
+            if len(ws) >= 2:  # #1521: one fleet-wide cause, one fix, one line
+                names = ",".join(sorted(w for w, _ in ws))
+                lines.append((f"lowbusy:fleet:{f}", f"fleet:{f}",
+                              f"LOW-BUSY fleet: {names} {f} {round(sum(m for _, m in ws))}m" + FLEET_FIX.get(f, "")))
+        for w, x, f, _ in low:
+            if f and len(groups[f]) >= 2:
+                continue
+            why = top_causes(x)
+            lines.append((f"{w}:lowbusy", w,
+                          f"LOW-BUSY {w} {round(x['busy'])}% {hrs}h" + (f" ({why})" if why else "")))
+        return lines
+    rec = recovered(now, workers) if low else set()
+    for key, _, txt in build([e for e in low if e[0] not in rec]):
         if "router:allidle" in a:  # one line per problem
             t, line = a["router:allidle"]
             a["router:allidle"] = (t, line + "; " + txt)
         else:
             a[key] = (0, txt)
+    for _, lk, txt in build(low):  # #1573: the log keeps the lost time
         if now - int(logged.get(lk, 0)) >= int(env("ALARM_LOWBUSY_LOG_H", "6")) * 3600:
             logged[lk] = now
             log(txt)

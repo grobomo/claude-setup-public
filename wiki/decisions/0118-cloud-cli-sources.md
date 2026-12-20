@@ -1,4 +1,5 @@
 # 0118: cloud credential tools: sources, pins and token facts (#1261, #1158 phase 0)
+<!-- Index: 0118 Cloud credential tools: sources, pins, token facts (#1261) -->
 
 Topics: security
 

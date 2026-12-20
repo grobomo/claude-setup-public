@@ -1,4 +1,5 @@
 # Plan: live view of the browser (#187)
+<!-- Index: Browser live view (#187) || done 2026-12-12 -->
 
 Status: building: step 4 left (move the live folder after the browser gets its own Unix user). Steps 1-3 built 2026-12-12; the user chose option a on #187 (item 802): a CDP screencast page, not noVNC.
 

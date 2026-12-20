@@ -1,4 +1,5 @@
 # Plan: author tags on issues and comments (#190)
+<!-- Index: Author tags on issues and comments (#190) || live -->
 
 Status: done 2026-12-11 (tags built, #190; user2-approval security follow-up tracked on #169 and #177, not part of this plan).
 

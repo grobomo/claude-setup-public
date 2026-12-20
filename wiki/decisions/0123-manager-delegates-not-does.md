@@ -1,4 +1,5 @@
 # 0123: the manager delegates work; it does not do it (#1395)
+<!-- Index: 0123 The manager delegates work; it does not do it (#1395) -->
 
 Topics: workers
 

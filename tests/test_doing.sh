@@ -12,6 +12,11 @@ export CALLS=$T/calls
 printf '#!/bin/sh\necho "$*" >> "$CALLS"\n[ "$1" = ensure ] && echo 77\n[ "$1" = is-open ] && [ "$2" = 404 ] && exit 1\n[ "$1" = is-open ] && [ "$2" = 503 ] && exit 3\n[ "$1 $2 $3" = "is-open 818 --manager" ] && echo worker-ok && exit 4\n[ "$1 $2 $3" = "is-open 1042 --manager" ] && echo "routed to claude4" && exit 4\n[ "$1 $2 $3" = "is-open 703 --manager" ] && echo blocked && exit 4\nexit 0\n' > "$T/board"
 chmod +x "$T/board"
 export BOARD_CMD=$T/board
+# #1379: fake gh (never the real one); GHOUT is its output, GHRC its rc
+mkdir "$T/bin"
+printf '#!/bin/sh\n[ "${GHRC:-0}" = 0 ] || exit "$GHRC"\nprintf "%%s" "${GHOUT-}"\n' > "$T/bin/gh"
+chmod +x "$T/bin/gh"
+export PATH=$T/bin:$PATH
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
 run() { : > "$CALLS"; rm -rf "$STATE_DIR"; out=$("$ROOT/tools/doing" "$@" 2>&1); rc=$?; }
@@ -61,6 +66,26 @@ run --take "#703 Unblocking it"
 check "21 #818 blocked card --take: line set" '[ $rc -eq 0 ] && grep -qx "is-open 703" "$CALLS" && grep -rq "#703 Unblocking" "$STATE_DIR"'
 run "#1042 held card"
 check "22 #1046 routed card: refused, no line" '[ $rc -eq 1 ] && [[ "$out" == *"routed to claude4"* ]] && ! grep -rq "#1042" "$STATE_DIR" 2>/dev/null'
+GHOUT=$(printf '1114 #1277 Fix x\n1200 #12777 other\n1300 Y (part of #1277)\n') run "#1277 x"
+check "23 #1379 open PRs named: warning lists them, rc 0" '[ $rc -eq 0 ] && [[ "$out" == *"#1277 already has open PR(s): 1114 1300"* ]] && [[ "$out" != *1200* ]] && grep -rq "#1277 x" "$STATE_DIR"'
+GHOUT='' run "#1277 x"
+check "24 #1379 no PR: no warning" '! [[ "$out" == *"open PR"* ]] && [ $rc -eq 0 ]'
+GHRC=1 GHOUT='1114 #1277 x' run "#1277 x"
+check "25 #1379 gh fails: silent, line set" '[ $rc -eq 0 ] && [[ "$out" != *"open PR"* ]] && grep -rq "#1277 x" "$STATE_DIR"'
+# #1633: a gh block must not hold doing: deferred message, line written, fast
+mkdir -p "$T/gl"
+printf '#!/bin/sh\ncase $1 in is-open) exit 0;; esac\nexec python3 -I -c "import sys,os; sys.path.insert(0,\\"%s/tools\\"); import gh_limit as g; r=g.run([\\"gh\\",\\"api\\",\\"x\\"]); sys.exit(r.returncode)"\n' "$ROOT" > "$T/board-gl"
+chmod +x "$T/board-gl"
+echo $(( $(date +%s) + 60 )) > "$T/gl/blocked-until"
+t0=$SECONDS
+BOARD_CMD=$T/board-gl GH_LIMIT_DIR=$T/gl GH_LIMIT_MAX_SLEEP=120 run "#1633 blocked"
+check "26 #1633 gh block on: returns < 5 s, deferred message, rc 0, line set" '[ $((SECONDS-t0)) -lt 5 ] && [ $rc -eq 0 ] && [[ "$out" == *"sync deferred (rate limit)"* ]] && grep -rq "#1633 blocked" "$STATE_DIR"'
+rm -f "$T/gl/blocked-until"
+printf '#!/bin/sh\ncase $1 in is-open) exit 0;; esac\nsleep 30\n' > "$T/board-slow"
+chmod +x "$T/board-slow"
+t0=$SECONDS
+BOARD_CMD=$T/board-slow DOING_SYNC_TIMEOUT=1 run "#1633 slow"
+check "27 #1633 sync-now over the cap: killed, deferred message, rc 0" '[ $((SECONDS-t0)) -lt 8 ] && [ $rc -eq 0 ] && [[ "$out" == *"sync deferred"* ]] && grep -rq "#1633 slow" "$STATE_DIR"'
 run ""
 check "7 empty clears" '[ $rc -eq 0 ]'
 echo "$pass passed, $fail failed"

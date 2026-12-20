@@ -1,4 +1,5 @@
 # 0019: firewall: public zone allows ssh only
+<!-- Index: 0019 Firewall: public zone allows ssh only -->
 
 Status: accepted (Claude, 2026-12-06 21:05 CST; user put Claude in
 charge of approach). Card #16.

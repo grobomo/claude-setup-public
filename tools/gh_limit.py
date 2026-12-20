@@ -168,8 +168,28 @@ def log_call(caller, args, sub="-", parent="?"):
                        f"\t{sub or '-'}\t{parent or '?'}")
 
 
-def run(argv, timeout=60, caller=None):
-    """argv = [gh, ...]. Returns subprocess.CompletedProcess (text)."""
+def note_hit(err, caller, args, attempt=0):
+    """On a secondary-limit answer in err (stderr text): log the hit and write
+    the shared block-until mark. Returns True if err was a limit answer.
+    Docs: 403/429, retry-after, else wait at least a minute, then exponential."""
+    if not is_secondary(err):
+        return False
+    cap = float(os.environ.get("GH_LIMIT_MAX_SLEEP", "120"))
+    w = min(wait_for(attempt, retry_after(err)), cap)
+    _append(HIT_LOG, f"{int(time.time())}\t{caller}\t{' '.join(args[:2])}")
+    try:
+        if ENABLED:
+            os.makedirs(DIR, exist_ok=True)
+            write_atomic(BLOCK_FILE, str(time.time() + w))
+    except OSError:
+        pass
+    return True
+
+
+def run(argv, timeout=60, caller=None, out_path=None):
+    """argv = [gh, ...]. Returns subprocess.CompletedProcess (text).
+    out_path (#1624): stdout goes to that file (r.stdout is ""), so a big
+    answer is never held in memory here; the caller reads it by line."""
     global _parent
     caller = caller or os.path.basename(sys.argv[0] or "?")
     cap = float(os.environ.get("GH_LIMIT_MAX_SLEEP", "120"))
@@ -186,18 +206,17 @@ def run(argv, timeout=60, caller=None):
             _parent = parent_name()
         log_call(caller, argv[1:3], SUB, _parent)
         # GH_SHIM_SKIP: this row is logged; tools/gh-shim/gh must not add another (#820)
-        r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout,
-                           env=dict(os.environ, GH_SHIM_SKIP="1"))
+        kw = dict(stderr=subprocess.PIPE, text=True, timeout=timeout,
+                  env=dict(os.environ, GH_SHIM_SKIP="1"))
+        if out_path:
+            with open(out_path, "w") as fo:  # plain-write: one-shot output, #1624
+                r = subprocess.run(argv, stdout=fo, **kw)
+            r.stdout = ""
+        else:
+            r = subprocess.run(argv, stdout=subprocess.PIPE, **kw)
         out = r.stderr or ""  # stderr only: a card body in stdout may quote the limit
         if r.returncode == 0 or not is_secondary(out):
             return r
-        w = min(wait_for(attempt, retry_after(out)), cap)
-        _append(HIT_LOG, f"{int(time.time())}\t{caller}\t{' '.join(argv[1:3])}")
-        try:
-            if ENABLED:
-                os.makedirs(DIR, exist_ok=True)
-                write_atomic(BLOCK_FILE, str(time.time() + w))
-        except OSError:
-            pass
+        note_hit(out, caller, argv[1:], attempt)
         # the loop top sleeps out the block we just wrote
     return r
