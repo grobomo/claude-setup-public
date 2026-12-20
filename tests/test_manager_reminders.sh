@@ -1,5 +1,6 @@
 #!/bin/bash
 # Offline test for tools/file-manager-reminders (#1678): fixture clock,
+# shellcheck disable=SC2034  # n is read inside an eval string
 # fake board. S=path overrides the tool (mutation checks).
 D=$(cd "$(dirname "$0")/.." && pwd)
 S=${S:-"$D/tools/file-manager-reminders"}
