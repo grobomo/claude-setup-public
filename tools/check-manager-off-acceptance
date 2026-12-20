@@ -8,9 +8,11 @@ missed and the flag covered the whole window; 1 otherwise; 2 on bad usage.
 
 Targets: loaded from tools/flow-line (ALARMS, read only). A metric is
 missed when any row in the window is bad; null in every row = no data.
-Flag: tools/manager-off keeps no history, so covered time = the current
-STATE_DIR/MANAGER-OFF file (mtime .. end) plus the lines "START END"
-(epoch seconds) of --flag-log (default STATE_DIR/manager-off.log). A gap
+Flag: covered time = the current STATE_DIR/MANAGER-OFF file (mtime ..
+end) plus the lines "START END" (epoch seconds) of --flag-log (default
+STATE_DIR/manager-off.log), which tools/manager-off appends when a span
+ends (#1714; end-to-end test: tests/test_manager_off_acceptance_log.sh,
+#1717). A gap
 over 120 s inside the window, or at either edge, = lapsed.
 Env: FLOW_FILE, STATE_DIR, CHECK_NOW (epoch, tests).
 """
