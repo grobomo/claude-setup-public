@@ -1,0 +1,8 @@
+[Unit]
+Description=Alarm when the cloud leaf cert expires within 14 days (#1387)
+
+[Service]
+Type=oneshot
+ExecStart=%h/claude-setup/modules/security/cloud-cert/check-cloud-cert-expiry.sh
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Nice=10
