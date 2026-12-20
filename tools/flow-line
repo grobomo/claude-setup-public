@@ -19,8 +19,12 @@ Row: {"t", "busy": {worker: % over 3 h}, "since_merge_min", "p95_min"
 "claims_breakglass"}. The claims_* fields (#1700, B10) come from
 flow-claims.jsonl (rows by tools/check-claims) and break-glass.log, both
 next to flow.jsonl, over the last 3 h; no file = 0 (p95 null). A metric with no source yet is null: it is never bad
-and never good, so it changes no alarm (ci_min_per_merge, batch_ratio and
-manager_actions have no source yet).
+and never good, so it changes no alarm (manager_actions has no source yet).
+batch_ratio comes from tools/measure-batch-ratio over the sweep log
+(claude-work.log next to flow.jsonl) and ci_min_per_merge from
+tools/measure-ci-per-merge (#1721); a failing tool gives null.
+p95_min starts at the first APPROVED review; a merged PR with none (router
+merges) starts at createdAt instead (#1721).
 
 Alarms (hysteresis, no state file: the state is replayed from the rows):
 fire after 2 bad rows in a row, clear after 3 good ones in a row. A null
@@ -33,7 +37,8 @@ last run said "not installed" or "failed" (#1663).
 
 Env: FLOW_FILE, FLOW_ACTIONS_DIR, FLOW_NOW (epoch, tests), FLOW_GH (default
 gh), FLOW_MEASURE (default tools/measure-worker-busy), ROUTE_WORKER_TICKS
-(the router's tick rows, as in measure-worker-busy).
+(the router's tick rows, as in measure-worker-busy), FLOW_BATCH_CMD and
+FLOW_BATCH_LOG (batch ratio tool and its log), FLOW_CI_CMD (CI tool).
 """
 import calendar
 import json
@@ -162,7 +167,7 @@ def pr_metrics(now):
     if op is not None:
         out["open_prs"] = len(op)
     mg = run_json([gh, "pr", "list", "--state", "merged", "--limit", "100",
-                   "--json", "number,mergedAt,latestReviews"])
+                   "--json", "number,createdAt,mergedAt,latestReviews"])
     if mg is None:
         return out
     merged = sorted(t for t in (iso(p.get("mergedAt")) for p in mg) if t)
@@ -174,7 +179,8 @@ def pr_metrics(now):
         m = iso(p.get("mergedAt"))
         ap = [iso(x.get("submittedAt")) for x in p.get("latestReviews") or []
               if x.get("state") == "APPROVED"]
-        ap = [a for a in ap if a]
+        ap = [a for a in ap if a] or [iso(p.get("createdAt"))]
+        ap = [a for a in ap if a]  # no APPROVED review: from createdAt (#1721)
         if m and ap and m > now - 6 * 3600:
             waits.append(max(0, (m - min(ap)) / 60))
     if waits:
@@ -189,6 +195,20 @@ def busy_metric():
     if not res:
         return {}
     return {x["worker"]: x["busy"] for x in res if "busy" in x}
+
+
+def num(v):
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def measure_metrics():
+    """batch_ratio and ci_min_per_merge from the measure tools (#1721); null on failure."""
+    bcmd = os.environ.get("FLOW_BATCH_CMD") or os.path.join(HERE, "measure-batch-ratio")
+    blog = os.environ.get("FLOW_BATCH_LOG") or os.path.join(
+        os.path.dirname(flow_file()), "claude-work.log")
+    ccmd = os.environ.get("FLOW_CI_CMD") or os.path.join(HERE, "measure-ci-per-merge")
+    return {"batch_ratio": num(run_json([bcmd, blog])),
+            "ci_min_per_merge": num(run_json([ccmd]))}
 
 
 def tick_metrics(now):
@@ -256,8 +276,8 @@ def claims_metrics(now):
 
 
 def collect(now):
-    row = {"t": int(now), "busy": busy_metric(), "ci_min_per_merge": None,
-           "batch_ratio": None, "manager_actions": None}
+    row = {"t": int(now), "busy": busy_metric(), "manager_actions": None}
+    row.update(measure_metrics())
     row.update(pr_metrics(now))
     row.update(tick_metrics(now))
     row.update(claims_metrics(now))
@@ -349,9 +369,9 @@ def collect_tick(now, old):
     """Workers part fresh; PR part copied from the last row unless 15 min old."""
     last = old[-1] if old else {}
     if now - last.get("pr_t", 0) < PR_EVERY - 60:  # 60 s: timer jitter
-        row = {"t": int(now), "busy": busy_metric(), "ci_min_per_merge": None,
-               "batch_ratio": None, "manager_actions": None, "pr_t": last["pr_t"]}
-        row.update({k: last.get(k) for k in PR_KEYS})
+        row = {"t": int(now), "busy": busy_metric(), "manager_actions": None,
+               "pr_t": last["pr_t"]}
+        row.update({k: last.get(k) for k in PR_KEYS + ("batch_ratio", "ci_min_per_merge")})
         row.update(tick_metrics(now))
         row.update(claims_metrics(now))
         return row

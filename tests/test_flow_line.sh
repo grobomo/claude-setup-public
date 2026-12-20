@@ -83,6 +83,29 @@ chk "free" '"free": 1'
 chk "P0 no startable" '"p0_no_startable_min": 2'
 chk "no source stays null" '"manager_actions": null'
 
+# #1721 batch_ratio and ci_min_per_merge from the measure tools
+printf '#!/bin/sh\n[ "$1" = "%s/blog" ] && echo 0.75\n' "$T" >"$T/mbatch"
+printf '#!/bin/sh\necho 12.5\n' >"$T/mci"
+printf '#!/bin/sh\nexit 3\n' >"$T/mfail"
+printf '#!/bin/sh\necho garbage\n' >"$T/mjunk"
+chmod +x "$T/mbatch" "$T/mci" "$T/mfail" "$T/mjunk"
+mr() { : >"$FLOW_FILE"; FLOW_NOW=$N FLOW_GH=$T/gh FLOW_MEASURE=$T/measure ROUTE_WORKER_TICKS=$T/ticks.jsonl FLOW_BATCH_LOG=$T/blog FLOW_BATCH_CMD=$1 FLOW_CI_CMD=$2 "$F" row >/dev/null && python3 -I -c 'import json,sys; r=json.loads(open(sys.argv[1]).read()); print(r["batch_ratio"], r["ci_min_per_merge"])' "$FLOW_FILE"; }
+[ "$(mr "$T/mbatch" "$T/mci")" = "0.75 12.5" ] && ok "measure: batch_ratio and ci_min from the tools" || no "measure: $(mr "$T/mbatch" "$T/mci")"
+v=$(mr "$T/mfail" "$T/mjunk")
+[ "$v" = "None None" ] && ok "measure: failing tool gives null, no crash" || no "measure fail: $v"
+# #1721 a merged PR with no APPROVED review: p95 from createdAt
+cat >"$T/ghn" <<EOT
+#!/bin/sh
+case "\$*" in
+*"--state open"*) echo '[]' ;;
+*) echo '[{"number":5,"createdAt":"$(iso $((N-3000)))","mergedAt":"$(iso $((N-600)))","latestReviews":[]}]' ;;
+esac
+EOT
+chmod +x "$T/ghn"
+: >"$FLOW_FILE"
+FLOW_NOW=$N FLOW_GH=$T/ghn FLOW_MEASURE=$T/measure ROUTE_WORKER_TICKS=$T/none "$F" row >/dev/null
+grep -q '"p95_min": 40' "$FLOW_FILE" && ok "p95: unreviewed merge counts from createdAt" || no "p95 no review: $(cat "$FLOW_FILE")"
+
 # #1679 lock-held error rows are not error time; a real error is
 L=$T/lh.jsonl
 {

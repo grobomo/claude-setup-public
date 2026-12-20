@@ -12,7 +12,11 @@ Targets and alarms (one alarm per row of the plan table): busy share >= 80%, min
 
 Hysteresis: an alarm fires after 2 bad rows in a row and clears after 3 good ones; one bad row alone does nothing. Events go to `flow-alarms.jsonl`. When an alarm fires, `$FLOW_ACTIONS_DIR/ACTION` is run if it exists (names: card-writer-tick, card-writer-p0, merger-run-now, shrink-batch, error-tick-report, manager-action-card); they ship in `modules/claude/continuous-work/flow-actions/` (#1654; claude-flow.service sets FLOW_ACTIONS_DIR there): each starts its stage without waiting, is a no-op if it already runs, exits 0 and logs one line to `~/.local/state/claude-setup/flow-actions.log`. card-writer-* -> one router pass (transient unit flow-card-writer, only if ROUTE_ENABLED=1); merger-run-now -> start claude-merge-sweep.service; error-tick-report -> logs `measure-worker-busy --causes` error lines; shrink-batch and manager-action-card -> logged no-op (no source yet). A missing one says "not installed".
 
-No source yet (row value null, never bad or good): CI min per merge, batches landed/built, manager actions in path. Each needs a log from its stage (A2 merger, B6 hooks).
+No source yet (row value null, never bad or good): manager actions in path (needs the B6 hooks log).
+
+From the measure tools (#1721): batches landed/built comes from `tools/measure-batch-ratio` over the sweep log (`claude-work.log` next to `flow.jsonl`, env FLOW_BATCH_LOG), CI min per merge from `tools/measure-ci-per-merge` (env FLOW_BATCH_CMD, FLOW_CI_CMD override the tools in tests). A failing tool gives null. `tick` re-reads them with the PR part (every 15 min).
+
+Approved->merged p95: a merged PR with no APPROVED review (most router merges) counts from its createdAt instead (#1721).
 
 ## Waking the manager (#1598)
 
