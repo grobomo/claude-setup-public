@@ -317,6 +317,23 @@ printf '91 claude2\n' > "$T/now.txt"; out=$($B sync-now 2>&1)
 check "34j sync-now: lost memory + QA row -> back to Verify (#310)" '[[ "$out" == *"#90 -> Verify (not active)"* ]]'
 : > "$T/now.txt"; out=$($B sync-now 2>&1)
 check "34j sync-now, no task lines: Now emptied" '[[ "$out" == *"#91 -> Queued (not active)"* && "$out" == *"Now: (empty)"* ]] && [ -z "$($B list Now | grep "^#")" ]'
+# #1424 (S2 of 0124): ASSIGNMENT_SOURCE=routes keeps a card in Now while routes.db has a running row
+export ROUTE_DB=$T/routes.db
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("CREATE TABLE routes(card INTEGER UNIQUE, worker TEXT, started INTEGER, pid INTEGER, state TEXT, pr TEXT, st INTEGER DEFAULT 0, miss INTEGER DEFAULT 0)"); c.execute("INSERT INTO routes(card,worker,started,pid,state) VALUES(91,\"claude2\",1,0,\"running\")"); c.execute("INSERT INTO routes(card,worker,started,pid,state) VALUES(90,\"claude3\",1,0,\"review\")"); c.commit()' "$ROUTE_DB"
+: > "$T/now.txt"; $B focus 90 >/dev/null
+out=$(ASSIGNMENT_SOURCE=tasklines $B sync-now 2>&1)
+check "1424a default (tasklines): a running row alone keeps nothing in Now" '[[ "$out" == *"Now: (empty)"* ]]'
+out=$(ASSIGNMENT_SOURCE=routes $B sync-now 2>&1)
+check "1424b routes: killed after route-start insert, no task line: next sync-now repairs Now (#1424)" '[[ "$out" == *"#91 -> Now (focus)"* && "$out" == *"Now: #91"* ]] && [ "$(agent 91)" = claude2 ]'
+out=$(ASSIGNMENT_SOURCE=routes $B sync-now 2>&1)
+check "1424c routes: again, nothing moves; review row (#90) not kept" '[ "$out" = "Now: #91" ]'
+printf '91 claude\n' > "$T/now.txt"
+out=$(ASSIGNMENT_SOURCE=routes $B sync-now 2>&1)
+check "1424d routes: a task line naming the same card changes nothing" '[ "$out" = "Now: #91" ]'
+: > "$T/now.txt"; rm -f "$ROUTE_DB"
+out=$(ASSIGNMENT_SOURCE=routes $B sync-now 2>&1)
+check "1424e routes: db missing -> task lines decide (Now emptied, no crash)" '[[ "$out" == *"Now: (empty)"* ]]'
+unset ROUTE_DB
 # Sections 2..3 live in lib/board-parts (#1048, shellcheck memory).
 # shellcheck source=/dev/null  # CI runs shellcheck without -x
 . "$(dirname "$0")/lib/board-parts/part2.sh"
