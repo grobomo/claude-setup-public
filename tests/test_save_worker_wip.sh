@@ -84,6 +84,16 @@ mkrepo $B; echo s >"$T/co/secret1"; run claude4 260
 chk "14 only untracked: clean, nothing pushed, counted" '[ $RC = 0 ] && [ "$OUT" = "clean, 1 untracked not saved" ] && [ -z "$(rem $B)" ]'
 chk "15 script never uses git add -A" '! grep -q "add -A" "$S"'
 
+# 16 (#1544): rebased branch: PR branch untouched, saved to wip/
+mkrepo $B; ( cd $T/co && echo c >c && git add c && git commit -q -m mine && git push -q origin $B && git reset -q --hard main && echo e >e && git add e && git commit -q -m rebased ); R0=$(git -C $T/remote rev-parse $B)
+run claude4 260
+chk "16 rebased: rc 0, saved to wip/, PR branch unchanged" '[ $RC = 0 ] && [[ $OUT == "saved: pushed to wip/$B (rebased; PR branch unchanged)" ]] && [ "$(rem wip/$B)" = rebased ] && [ "$(git -C $T/remote rev-parse $B)" = $R0 ]'
+run claude4 260
+chk "16b repeat (wip exists, rebased again): still saved" '[ $RC = 0 ] && [[ $OUT == saved:* ]]'
+( cd $T/co && git commit -q --amend -m rebased2 )
+run claude4 260
+chk "16c wip diverged (rebased again): force-updated" '[ $RC = 0 ] && [ "$(rem wip/$B)" = rebased2 ] && [ "$(git -C $T/remote rev-parse $B)" = $R0 ]'
+
 run claude4 abc; R1=$RC; run bob 260; R2=$RC; run claude4; R3=$RC
 chk "12 bad usage -> exit 2" '[ $R1$R2$R3 = 222 ]'
 echo "---"; echo "passed $P, failed $F"
