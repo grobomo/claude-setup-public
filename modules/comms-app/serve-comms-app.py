@@ -4036,15 +4036,13 @@ def manager_rows():
 
 
 def resolve_card(n):
-    """#1701: bare #N -> repo, via board_repo.resolve_bare on the
-    numbers of the last list. In both repos: "" (refuse). Unknown
-    (closed, not listed yet): the worker repo, as before."""
-    if not MGR_REPO:
-        return REPO
-    ref = board_repo.resolve_bare(n, lambda r, k: int(k) in KNOWN_N["m" if r == MGR_REPO else "w"])
-    if ref:
-        return ref.split("#")[0]
-    return "" if n in KNOWN_N["m"] else REPO  # "" from resolve_bare: both or neither
+    """#1701: bare #N -> "w" (worker repo, COMMS_REPO), "m" (manager
+    repo) or "" (in both: refuse, never guess), on the numbers of the
+    last list. Same rule as board_repo.resolve_bare, but the worker repo
+    is COMMS_REPO. Unknown (closed, not listed yet): "w", as before."""
+    if not MGR_REPO or n not in KNOWN_N["m"]:
+        return "w"
+    return "" if n in KNOWN_N["w"] else "m"
 
 
 def list_json(rows):
@@ -6269,7 +6267,7 @@ class H(http.server.BaseHTTPRequestHandler):
             if m and not resolve_card(int(m.group(1))):  # #1701: in both repos
                 return self.out(409, json.dumps({"error": f"#{m.group(1)} is in {REPO} and {MGR_REPO}: use OWNER/REPO/N",
                                                  "refs": [f"{REPO}#{m.group(1)}", f"{MGR_REPO}#{m.group(1)}"]}))
-            if m and resolve_card(int(m.group(1))) == MGR_REPO:
+            if m and resolve_card(int(m.group(1))) == "m":
                 try:  # only in the manager repo
                     d = issue(int(m.group(1)), 5, MGR_REPO)
                 except RuntimeError as e:
