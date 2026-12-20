@@ -94,5 +94,18 @@ pre; echo 'junk' >"$T/files.json"; go2 479
 t "files unreadable: fail closed exit 6, no review" '[ $rc = 6 ] && ! grep -q "^pr review" "$T/gh.log"'
 echo '[[{"filename":"README.md"}]]' >"$T/files.json"
 
+# #1606: exit 4 (tier P) is not a failure; other codes stay fail closed
+for c in 4 2 3; do
+  printf '#!/bin/bash\ncat >/dev/null\necho "tier-p: tools/x"\nexit %s\n' $c >"$T/bin/cpp$c"
+  chmod +x "$T/bin/cpp$c"
+done
+pre; echo "$P" >"$T/files.json"; CHECK_PROTECTED_PATHS=$T/bin/cpp4 go2 479
+t "tier P (exit 4): line, rc 0, .ok, no review" '[ $rc = 0 ] && [ -f "$R.ok" ] && ! grep -q "^pr review" "$T/gh.log" && grep -q "^tier P: sweep merges after the forced self-review (ADR 0133); no review posted$" <<<"$out"'
+pre; echo "$P" >"$T/files.json"; CHECK_PROTECTED_PATHS=$T/bin/cpp2 go2 479
+t "checker exit 2: fail closed, exit 6" '[ $rc = 6 ] && grep -q "protected check failed" <<<"$out" && ! grep -q "^pr review" "$T/gh.log"'
+pre; CHECK_PROTECTED_PATHS=$T/bin/cpp3 go2 479
+t "checker exit 3: fail closed, exit 6" '[ $rc = 6 ]'
+echo '[[{"filename":"README.md"}]]' >"$T/files.json"
+
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
