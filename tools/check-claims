@@ -240,7 +240,7 @@ def judge(claim, evidence):
         raise Refuse("verdict is not strict yes|no|unclear")
     if v == "yes":
         os.makedirs(os.path.dirname(cp), exist_ok=True)
-        with open(cp, "w") as f:
+        with open(cp, "w") as f:  # plain-write: cache marker, a torn file only costs one re-check
             f.write("yes\n")
     return v
 
