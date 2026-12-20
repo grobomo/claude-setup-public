@@ -125,6 +125,10 @@ for i in 1 2; do FLOW_ACTIONS_DIR=$T/empty FLOW_NOW=$((N+i)) FLOW_GH=$T/gh2 FLOW
 grep -q "not installed" "$T/flow-alarms.jsonl" || no "setup: not installed not logged"
 out=$(rp $((N+3)))
 echo "$out" | grep -q "open_prs repeat.*started" && [ -f "$T/ran" ] && ok "repeat: not installed runs once installed" || no "not-installed retry: $out"
+# still missing -> no repeat on later rows
+rm -f "$T/ran"; rm -f "$T/flow-alarms.jsonl"; : >"$FLOW_FILE"
+for i in 1 2 3 4 5; do out=$(FLOW_ACTIONS_DIR=$T/empty FLOW_NOW=$((N+i)) FLOW_GH=$T/gh2 FLOW_MEASURE=$T/measure ROUTE_WORKER_TICKS=$T/none "$F" row); [ "$i" -ge 3 ] && [ -n "$out" ] && no "missing action repeated at +$i: $out"; done
+[ "$(wc -l <"$T/flow-alarms.jsonl")" = 1 ] && ok "repeat: action still missing -> no repeat" || no "missing repeat logged: $(cat "$T/flow-alarms.jsonl")"
 
 # #1598 tick: the PR part (gh) only every 15 min; workers part every time
 printf '#!/bin/sh\necho x >>"%s/ghcalls"\nexec "%s/gh" "$@"\n' "$T" "$T" >"$T/ghc"; chmod +x "$T/ghc"

@@ -282,7 +282,7 @@ def last_events(logpath):
 
 def repeat_events(rows, ev, t, last):
     """(alarm, "repeat") for alarms that stay on and are due again (#1663):
-    the last event was a failed/not-installed run, or is FLOW_ACTION_REPEAT_MIN old."""
+    the last run failed, or was not installed and now is, or is FLOW_ACTION_REPEAT_MIN old."""
     try:
         every = float(os.environ.get("FLOW_ACTION_REPEAT_MIN") or 15) * 60
     except ValueError:
@@ -293,7 +293,11 @@ def repeat_events(rows, ev, t, last):
         e = last.get(a[0])
         if a[0] in firing or not e or e.get("event") not in ("fire", "repeat") or not replay(rows, a):
             continue
-        if e.get("status") in ("not installed", "failed") or t - e.get("t", t) >= every - 60:
+        st = e.get("status")
+        d = os.environ.get("FLOW_ACTIONS_DIR")
+        now_ok = bool(d) and os.access(os.path.join(d, a[5]), os.X_OK)
+        # "not installed" retries at once only when the action now exists
+        if st == "failed" or (st == "not installed" and now_ok) or t - e.get("t", t) >= every - 60:
             out.append((a, "repeat"))  # 60 s: timer jitter
     return out
 
