@@ -15,7 +15,10 @@ flow-alarms.jsonl next to it.
 Row: {"t", "busy": {worker: % over 3 h}, "since_merge_min", "p95_min"
 (approved -> merged), "merges_h", "ci_min_per_merge", "batch_ratio",
 "startable", "free", "p0_no_startable_min", "error_min_h", "open_prs",
-"manager_actions"}. A metric with no source yet is null: it is never bad
+"manager_actions", "claims_checks", "claims_refused", "claims_p95_s",
+"claims_breakglass"}. The claims_* fields (#1700, B10) come from
+flow-claims.jsonl (rows by tools/check-claims) and break-glass.log, both
+next to flow.jsonl, over the last 3 h; no file = 0 (p95 null). A metric with no source yet is null: it is never bad
 and never good, so it changes no alarm (ci_min_per_merge, batch_ratio and
 manager_actions have no source yet).
 
@@ -83,7 +86,10 @@ ALARMS = [
      lambda v: v > 15, "<= 15", "merger-run-now"),
     ("manager", "manager actions in path", lambda r: r.get("manager_actions"),
      lambda v: v > 0, "0", "manager-action-card"),
+    ("claims_p95", "claim-check p95 s", lambda r: r.get("claims_p95_s"),
+     lambda v: v > 60, "<= 60 s", "claims-slow-report"),
 ]
+CLAIMS_WINDOW = 3 * 3600
 
 
 def verdict(alarm, row):
@@ -227,11 +233,34 @@ def tick_metrics(now):
     return out
 
 
+def claims_metrics(now):
+    """Claim-check numbers over CLAIMS_WINDOW (#1700); never raises."""
+    d = os.path.dirname(flow_file())
+    since = now - CLAIMS_WINDOW
+    rows = [r for r in read_rows(os.path.join(d, "flow-claims.jsonl"))
+            if isinstance(r.get("t"), (int, float)) and since < r["t"] <= now]
+    secs = sorted(r["seconds"] for r in rows
+                  if isinstance(r.get("seconds"), (int, float)) and not isinstance(r["seconds"], bool))
+    p95 = secs[min(len(secs) - 1, int(0.95 * len(secs)))] if secs else None
+    bg = 0
+    try:
+        with open(os.path.join(d, "break-glass.log"), encoding="utf-8", errors="replace") as f:
+            for ln in f:
+                t = iso(ln[:19]) if "break-glass used" in ln else None
+                if t is not None and since < t <= now:
+                    bg += 1
+    except OSError:
+        pass
+    return {"claims_checks": len(rows), "claims_refused": sum(1 for r in rows if r.get("refused") is True),
+            "claims_p95_s": p95, "claims_breakglass": bg}
+
+
 def collect(now):
     row = {"t": int(now), "busy": busy_metric(), "ci_min_per_merge": None,
            "batch_ratio": None, "manager_actions": None}
     row.update(pr_metrics(now))
     row.update(tick_metrics(now))
+    row.update(claims_metrics(now))
     return row
 
 
@@ -324,6 +353,7 @@ def collect_tick(now, old):
                "batch_ratio": None, "manager_actions": None, "pr_t": last["pr_t"]}
         row.update({k: last.get(k) for k in PR_KEYS})
         row.update(tick_metrics(now))
+        row.update(claims_metrics(now))
         return row
     row = collect(now)
     row["pr_t"] = int(now)
@@ -357,7 +387,9 @@ def facts(rows):
     s = (f"flow: busy>={fmt(bm, '%')} last-merge {fmt(r.get('since_merge_min'), 'm')} "
          f"p95 {fmt(r.get('p95_min'), 'm')} merges/h {fmt(r.get('merges_h'))} "
          f"open PRs {fmt(r.get('open_prs'))} startable {fmt(r.get('startable'))}/free {fmt(r.get('free'))} "
-         f"P0-none {fmt(r.get('p0_no_startable_min'), 'm')} errors {fmt(r.get('error_min_h'), 'm/h')}")
+         f"P0-none {fmt(r.get('p0_no_startable_min'), 'm')} errors {fmt(r.get('error_min_h'), 'm/h')} "
+         f"claims {fmt(r.get('claims_checks'))}/refused {fmt(r.get('claims_refused'))} "
+         f"p95 {fmt(r.get('claims_p95_s'), 's')} break-glass {fmt(r.get('claims_breakglass'))}")
     if act:
         s += " | ALARMS " + ", ".join(f"{a[0]} (action {a[5]})" for a in act)
     else:
