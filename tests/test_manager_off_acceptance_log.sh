@@ -10,7 +10,7 @@ ok() { echo "ok   $1"; }
 no() { echo "FAIL $1"; fail=1; }
 export STATE_DIR=$T/st
 NOW=$(date +%s)
-GOOD='{"busy":{"w1":90},"since_merge_min":10,"p95_min":30,"merges_h":12,"startable":5,"free":1,"p0_no_startable_min":0,"error_min_h":0,"open_prs":8,"ci_min_per_merge":10,"batch_ratio":1,"manager_actions":0,"claims_p95_s":5}'
+GOOD='{"busy":{"w1":90},"since_merge_min":10,"p95_min":30,"merges_h":12,"merges_h_4h":9,"startable":5,"free":1,"p0_no_startable_min":0,"error_min_h":0,"open_prs":8,"ci_min_per_merge":10,"batch_ratio":1,"manager_actions":0,"claims_p95_s":5}'
 F=$T/flow.jsonl
 for d in 7000 5000 3000 1000 60; do
   python3 -I -c '
