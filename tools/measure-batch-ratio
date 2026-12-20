@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Print the merge batch train's landed/built ratio as JSON (#1684, #1420).
+
+Usage: measure-batch-ratio [--hours N] [--now EPOCH] [LOGFILE]
+LOGFILE defaults to stdin (the router's log).
+
+Source: the sweep (merge_batch_sweep.py) logs, one line per event:
+  YYYY-MM-DD HH:MM:SS merge-sweep: batch: built [1, 2] on SHA, waiting for CI
+  YYYY-MM-DD HH:MM:SS merge-sweep: batch: PR 7 merged in train order
+built = PRs in "built" lines, landed = "merged in train order" lines,
+both within the last N hours (default 24). Prints a number
+(landed/built, 2 places), or null when no batch was built.
+Lines that do not parse (bad time, bad list) are skipped.
+"""
+import calendar
+import json
+import re
+import sys
+import time
+
+BUILT = re.compile(r"batch: built \[([0-9, ]*)\] on ")
+LANDED = re.compile(r"batch: PR \d+ merged in train order")
+STAMP = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) ")
+
+
+def count(lines, since):
+    built = landed = 0
+    for line in lines:
+        m = STAMP.match(line)
+        if not m:
+            continue
+        try:
+            t = time.mktime(time.strptime(m.group(1), "%Y-%m-%d %H:%M:%S"))
+        except (ValueError, OverflowError):
+            continue
+        if t < since:
+            continue
+        b = BUILT.search(line)
+        if b:
+            built += len([x for x in b.group(1).split(",") if x.strip()])
+        elif LANDED.search(line):
+            landed += 1
+    return built, landed
+
+
+def main(argv):
+    hours, now, path = 24.0, time.time(), None
+    args = list(argv)
+    try:
+        while args:
+            a = args.pop(0)
+            if a == "--hours":
+                hours = float(args.pop(0))
+            elif a == "--now":
+                now = float(args.pop(0))
+            else:
+                path = a
+    except (IndexError, ValueError):
+        print(__doc__, file=sys.stderr)
+        return 2
+    try:
+        f = open(path, encoding="utf-8", errors="replace") if path else sys.stdin
+        with f:
+            built, landed = count(f, now - hours * 3600)
+    except OSError as e:
+        print(f"measure-batch-ratio: {e}", file=sys.stderr)
+        return 2
+    print(json.dumps(round(landed / built, 2) if built else None))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
