@@ -481,14 +481,24 @@ def pick(worker, card):
     p = "%s/%d-" % (worker, card)
     return [x for x in _by.values() if x["headRefName"].startswith(p)]
 _mine = {k: pick(*k) for k in dict.fromkeys(wc)}
-if any(x["state"] == "OPEN" for m in _mine.values() for x in m):
-    more = {y["number"]: y for y in gh_list(
-        "pr", "list", "-R", R, "--state", "open", "-L", "100", "--json",
-        "number,mergeable,statusCheckRollup")}
+# #1554: the checks come from one `pr view` per open PR of the asked
+# rows (~0.8 s each, cached like the lists), not one `pr list -L 100`
+# over every open PR (~7 s: 100 PRs x ~40 checks). Same two fields.
+_mine_open = {x["number"] for m in _mine.values() for x in m
+              if x["state"] == "OPEN"}
+_more = {}
+if _mine_open:
+    from concurrent.futures import ThreadPoolExecutor
+    def _view(n):
+        return gh_list("pr", "view", str(n), "-R", R, "--json",
+                       "number,mergeable,statusCheckRollup")
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        for y in ex.map(_view, sorted(_mine_open)):
+            _more[y["number"]] = y
     for m in _mine.values():
         for x in m:
             if x["state"] == "OPEN":
-                x.update(more.get(x["number"]) or {})
+                x.update(_more.get(x["number"]) or {})
 def reddit(body):
     """#567: the "Reddit-query: TEXT" lines of a PR body (worker text:
     DATA). The router decides how many to run."""

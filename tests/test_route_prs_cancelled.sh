@@ -14,15 +14,18 @@ case $1 in
   pr) ;; *) exit 0 ;;
 esac
 st=; for a in "$@"; do [ "$p" = --state ] && st=$a; p=$a; done
-python3 -I - "$CONC" <<'PY'
+view=0; [ "$2" = view ] && view=1
+python3 -I - "$CONC" "$view" <<'PY'
 import json, sys
 c = sys.argv[1]
+view = sys.argv[2] == "1"
 chk = [{"__typename": "CheckRun", "name": "t", "status": "COMPLETED",
         "conclusion": c, "detailsUrl": "https://x/actions/runs/777/job/1"}]
-print(json.dumps([{"number": 5, "state": "OPEN", "url": "u",
+row = ({"number": 5, "state": "OPEN", "url": "u",
   "mergeable": "MERGEABLE", "headRefName": "claude3/9-x",
   "headRefOid": "abcdef1234567890", "mergedAt": None, "body": "",
-  "statusCheckRollup": chk}]))
+  "statusCheckRollup": chk})
+print(json.dumps(row if view else [row]))
 PY
 EOF2
 chmod +x "$T/gh"
