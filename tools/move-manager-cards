@@ -29,6 +29,7 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import board_repo
+import atomic_write
 import worker_card
 
 GH = os.environ.get("GH_BIN", "gh")
@@ -111,8 +112,8 @@ def main(argv):
         try:
             d = worker_card.state_dir()
             os.makedirs(d, exist_ok=True)
-            with open(os.path.join(d, worker_card.MOVED_MARK), "w") as f:
-                f.write("moved\n")
+            atomic_write.write_atomic(
+                os.path.join(d, worker_card.MOVED_MARK), "moved\n")
         except OSError as e:
             print(f"move-manager-cards: cannot write marker: {e}",
                   file=sys.stderr)

@@ -33,7 +33,7 @@ held() { python3 -I -c 'import sys; sys.path.insert(0,"tools"); import worker_ca
 ok "no marker: manager label holds" '[ "$(held)" = manager ]'
 $M >/dev/null
 ok "dry-run writes no marker" '[ ! -e "$MK" ]'
-touch "$T/failcomment"; $M --apply >/dev/null 2>&1
+touch "$T/failcomment"; $M --apply >"$T/o" 2>&1; echo "rc=$?" >>"$T/o"
 ok "failed run writes no marker" '[ ! -e "$MK" ] && [ "$(held)" = manager ]'
 rm "$T/failcomment"; echo '[{"number":5,"title":"Alpha","body":"a","comments":[]}]' > "$T/cards.json"
 $M --apply >/dev/null
