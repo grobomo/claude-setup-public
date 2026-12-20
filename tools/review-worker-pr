@@ -54,7 +54,8 @@ MAX_FIXES, MAX_FIX, MAX_BODY, MAX_DIFF = 5, 400, 4000, 80000
 # Tier P (exit 4) and no tier are reviewed by the model, and an
 # approve verdict writes the .ok (AUTO_APPROVE=0 turns that off).
 MERGE_PATH = re.compile(r"^tools/(review-worker-pr|approve-pr|self-merge-pr|hand-merge-pr"
-                        r"|route-merge-green-prs|build-merge-batch|merge_[^/]*)$")
+                        r"|route-merge-green-prs|build-merge-batch|grade-worker-pr|merge_[^/]*)$"
+                        r"|^wiki/howto/review-worker-prs\.md$|^modules/review-agent/")
 CHECKER = os.path.join(HERE, "check-protected-paths")
 SECRET = re.compile(r"gh[pousr]_[A-Za-z0-9]{10}|github_pat_|\bsk-[A-Za-z0-9]"
                     r"|xox[abprs]-|AKIA[0-9A-Z]{12}|-----BEGIN|(token|password|secret)\s*[=:]"

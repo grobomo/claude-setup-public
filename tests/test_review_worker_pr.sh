@@ -189,13 +189,13 @@ reset; raw '{"verdict":"changes","fixes":["see https://github.com/o/p/blob/main/
 t "V repo URL allowed" 'rc 0'
 
 # ---- guard: PRs that change how PRs are judged ----
-for g in .github/workflows/ci.yml .github/CODEOWNERS tools/self-merge-pr tools/review-worker-pr tools/approve-pr tools/route-merge-green-prs tools/merge_lock.py; do
+for g in .github/workflows/ci.yml .github/CODEOWNERS tools/self-merge-pr tools/review-worker-pr tools/approve-pr tools/route-merge-green-prs tools/merge_lock.py tools/grade-worker-pr wiki/howto/review-worker-prs.md modules/review-agent/x; do
   reset; prj OPEN claude2/133-refresh tools/a "$g"; run 12
   t "G $g -> needs main review" 'rc 0 && grep -qx "verdict: needs-main-review" "$T/o" && [ ! -e "$T/claude.args" ] && grep -q "$g" "$F"'
 done
 OKF=$T/out/pr-12-0123456789ab.ok
 # tier none, tier P: reviewed; approve writes the .ok
-for g in tools/checker.py modules/x/check-y.sh tools/scan-z tools/grade-worker-pr tools/route-start wiki/howto/review-worker-prs.md; do
+for g in tools/checker.py modules/x/check-y.sh tools/scan-z tools/route-start; do
   reset; prj OPEN claude2/133-refresh tools/a "$g"; out no-blocking-findings; run 12
   t "G $g -> reviewed, .ok written" 'rc 0 && grep -qx "verdict: no-blocking-findings" "$T/o" && [ -e "$T/claude.args" ] && [ "$(cat "$OKF")" = "manager-ok #12 $H" ] && [ "$(stat -c %a "$OKF")" = 600 ]'
 done
