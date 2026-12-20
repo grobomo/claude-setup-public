@@ -11,6 +11,8 @@ user's gate is the gsu run.
 #716: even with the OK, a raw `gh pr merge` of a protected PR is
 denied: tools/hand-merge-pr N does the same checks (it imports check()
 from here), merges, and runs `board verify`, which a raw merge skipped.
+#1545: only a review by the manager login (MANAGER_LOGIN) counts;
+no login configured = deny.
 A PR comment with "<!-- manager: changes -->" newer than the newest
 such OK cancels it (#709: PR 489 was merged after a send-back).
 
@@ -122,6 +124,31 @@ def when(ts):
         raise Deny(f"unreadable time {ts!r} on a review or comment")
 
 
+def manager_login():
+    """#1545: the manager's GitHub login, from env MANAGER_LOGIN, else
+    the MANAGER_LOGIN= line of board.env (BOARD_CONFIG overrides the
+    path). Untracked config. Deny when it is missing: without it no
+    review can be told from a worker's."""
+    v = os.environ.get("MANAGER_LOGIN", "").strip()
+    if not v:
+        conf = os.environ.get("BOARD_CONFIG") or os.path.expanduser(
+            "~/.config/claude-setup/board.env")
+        try:
+            with open(conf, encoding="utf-8") as f:
+                for line in f:
+                    k, _, val = line.strip().partition("=")
+                    if k == "MANAGER_LOGIN":
+                        v = val.strip().strip("\"'")
+        except OSError:
+            pass
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", v):
+        raise Deny("manager login unknown: set MANAGER_LOGIN=<github "
+                   "login> in ~/.config/claude-setup/board.env (or env); "
+                   "a Manager: OK review counts only from that login "
+                   "(#1545)")
+    return v.lower()
+
+
 def carry_rules():
     """tools/carry-pr-ok as a module (#1543): one copy of the rules."""
     from importlib.machinery import SourceFileLoader
@@ -187,10 +214,13 @@ def check(sel, repo, cwd):
     if r.returncode != 1:
         raise Deny(f"check-protected-paths failed (rc {r.returncode})")
     hits = [x.split(": ", 1)[-1] for x in r.stdout.splitlines()]
+    boss = manager_login()
     reviews = gh(["api", "--paginate", "--slurp", f"{api}/reviews"], cwd)
     ok_reviews = [(when(rv.get("submitted_at")), rv.get("commit_id") or "")
                   for p in reviews or [] for rv in p
-                  if (rv.get("body") or "").lstrip().startswith(OK_PREFIX)]
+                  if (rv.get("body") or "").lstrip().startswith(OK_PREFIX)
+                  and ((rv.get("user") or {}).get("login") or "").lower()
+                  == boss]
     exact = [t for t, c in ok_reviews if c == head]
     carried = None
     if not exact:

@@ -11,6 +11,7 @@
 # PR 21-23 (#1345): head's auto-review says changes -> exit 5, no merge;
 # says approve -> merges; --over-changes "reason" -> merges, reason logged.
 # shellcheck disable=SC2016
+export MANAGER_LOGIN=boss BOARD_CONFIG=/nonexistent  # #1545
 set -u
 export FILES_GIT_REMOTE=off  # #1587: these cases use the fake gh compare
 D=$(cd "$(dirname "$0")/.." && pwd)
@@ -31,7 +32,7 @@ echo "\$*" >>"$T/gh.log"
 H=1111111111111111111111111111111111111111
 P=tools/check-protected-paths
 C='<!-- manager: changes -->'
-OK="[[{\"commit_id\":\"\$H\",\"body\":\"Manager: OK\",\"submitted_at\":\"2026-12-16T04:10:00Z\"}]]"
+OK="[[{\"commit_id\":\"\$H\",\"user\":{\"login\":\"boss\"},\"body\":\"Manager: OK\",\"submitted_at\":\"2026-12-16T04:10:00Z\"}]]"
 if [ "\$1 \$2" = "pr view" ]; then
   n=\$3
   if [ "\$5" = state,headRefOid,statusCheckRollup ]; then  # #1563: the slot holder

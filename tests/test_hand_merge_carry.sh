@@ -56,6 +56,7 @@ chmod +x "$T/bin/"*
 export PATH=$T/bin:$PATH REVIEW_DIR=$T/rv CARRY_GIT_DIR=$T/w GH=$T/bin/gh REPO=o/board PR_REPO=o/r
 export BOARD=$T/bin/board SECRETARY=$T/bin/secretary ACCEPT_CMD=$T/bin/accept
 export MANAGER_DUTIES_LOG=$T/duties.jsonl CLAUDECODE=1 CLAUDE_AGENT=claude
+export MANAGER_LOGIN=boss BOARD_CONFIG=/nonexistent  # #1545
 g() { [ "$(git -C "$T/w" rev-parse --show-toplevel 2>/dev/null)" = "$T/w" ] || { echo "FAIL: $T/w is not its own repo"; exit 1; }; git -C "$T/w" "$@" >/dev/null 2>&1; }
 scen() {
   rm -rf "$T/o.git" "$T/w"

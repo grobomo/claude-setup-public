@@ -42,15 +42,18 @@ case "$4" in
     echo "[[{\"filename\":\"t/x\",\"previous_filename\":\"$P\"}]]" ;;
   */files) echo "[[{\"filename\":\"$P\"}]]" ;;
   repos/o/r/pulls/2/reviews) echo "[[{\"commit_id\":\"$OLD\","\
-"\"body\":\"no\"},{\"commit_id\":\"$H\",\"body\":\"Manager: OK x\","\
+"\"user\":{\"login\":\"Boss\"},\"body\":\"no\"},{\"commit_id\":\"$H\",\"user\":{\"login\":\"Boss\"},\"body\":\"Manager: OK x\","\
 "\"submitted_at\":\"$T1\"}]]" ;;
   repos/o/r/pulls/[789]/reviews) echo "[[{\"commit_id\":\"$H\","\
-"\"body\":\"Manager: OK\",\"submitted_at\":\"$T1\"}]]" ;;
+"\"user\":{\"login\":\"Boss\"},\"body\":\"Manager: OK\",\"submitted_at\":\"$T1\"}]]" ;;
+  repos/o/r/pulls/11/reviews) echo "[[{\"commit_id\":\"$H\","\
+"\"user\":{\"login\":\"worker\"},\"body\":\"Manager: OK\","\
+"\"submitted_at\":\"$T1\"}]]" ;;
   repos/o/r/pulls/3/reviews)
-    echo "[[{\"commit_id\":\"$OLD\",\"body\":\"Manager: OK\"}]]" ;;
+    echo "[[{\"commit_id\":\"$OLD\",\"user\":{\"login\":\"Boss\"},\"body\":\"Manager: OK\"}]]" ;;
   repos/o/r/pulls/10/reviews) echo "[[{\"commit_id\":\"$H\","\
-"\"body\":\"Manager: OK\",\"submitted_at\":\"$T3\"},"\
-"{\"commit_id\":\"$H\",\"body\":\"Manager: OK\","\
+"\"user\":{\"login\":\"Boss\"},\"body\":\"Manager: OK\",\"submitted_at\":\"$T3\"},"\
+"{\"commit_id\":\"$H\",\"user\":{\"login\":\"Boss\"},\"body\":\"Manager: OK\","\
 "\"submitted_at\":\"$T1\"}]]" ;;
   */reviews) echo '[[]]' ;;
   repos/o/r/issues/2/comments)
@@ -66,6 +69,8 @@ case "$4" in
 esac
 GH
 chmod +x "$T/bin/gh"
+# #1545: the manager login is config; the fake reviews use "Boss".
+export MANAGER_LOGIN=boss BOARD_CONFIG=$T/none.env
 fail=0
 run() { # $1 = expected exit, $2 = command
   j=$(python3 -I -c 'import json,sys;print(json.dumps({"tool_input":{"command":sys.argv[1]}}))' "$2")
@@ -84,6 +89,7 @@ run 2 'gh pr merge 7 --squash'
 run 2 'gh pr merge 8 --squash'
 run 2 'gh pr merge 9 --squash'
 run 2 'gh pr merge 10 --squash'
+run 2 'gh pr merge 11 --squash'
 run 2 'gh pr merge --squash -R o/r 1'
 run 0 'gh pr merge -R o/r --squash https://github.com/o/r/pull/4'
 run 2 'git pull && gh pr merge 1 -s --body "ok"'
@@ -129,5 +135,22 @@ m=$(printf '%s' '{"tool_input":{"command":"gh pr merge 2"}}' \
   | PATH="$T/bin:$PATH" python3 -I "$M/guard-protected-merge.py" 2>&1)
 case "$m" in *"tools/hand-merge-pr 2"*) echo "ok   hint 2";;
   *) echo "FAIL hint 2: $m"; fail=1;; esac
+# #1545: a worker's "Manager: OK" does not count (PR 11): the message
+# is the "Review it" one, not the hand-merge hint of an OK'd PR.
+m=$(printf '%s' '{"tool_input":{"command":"gh pr merge 11"}}' \
+  | PATH="$T/bin:$PATH" python3 -I "$M/guard-protected-merge.py" 2>&1)
+case "$m" in *"Review it, then post"*) echo "ok   worker OK ignored";;
+  *) echo "FAIL worker OK counted: $m"; fail=1;; esac
+# no login configured: deny with the message, even for the OK'd PR 2
+m=$(printf '%s' '{"tool_input":{"command":"gh pr merge 2"}}' \
+  | env -u MANAGER_LOGIN PATH="$T/bin:$PATH" python3 -I "$M/guard-protected-merge.py" 2>&1)
+case "$m" in *"manager login unknown"*) echo "ok   no config denied";;
+  *) echo "FAIL no config: $m"; fail=1;; esac
+# login from board.env
+echo "MANAGER_LOGIN=boss" >"$T/b.env"
+m=$(printf '%s' '{"tool_input":{"command":"gh pr merge 2"}}' \
+  | env -u MANAGER_LOGIN BOARD_CONFIG="$T/b.env" PATH="$T/bin:$PATH" python3 -I "$M/guard-protected-merge.py" 2>&1)
+case "$m" in *"tools/hand-merge-pr 2"*) echo "ok   login from board.env";;
+  *) echo "FAIL board.env: $m"; fail=1;; esac
 echo "fail=$fail"
 [ "$fail" = 0 ]
