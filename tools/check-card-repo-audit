@@ -1,0 +1,41 @@
+#!/bin/bash
+# Audit (#1687, B9b of #1420): find tools that read or write cards
+# with gh from a bare REPO variable or a literal OWNER/REPO instead
+# of board_repo (full_ref / manager resolver). Report only.
+# Usage: check-card-repo-audit [--list]   (ROOT=dir to audit another tree)
+# Exit 1: an offender not in the allowlist, or a stale allowlist line.
+set -u
+D=$(cd "$(dirname "$0")/.." && pwd)
+ROOT=${ROOT:-$D}
+ALLOW=${ALLOW:-$ROOT/tools/card-repo-audit.allowlist}
+OPS='gh +(issue +(view|list|comment|edit|create|close|reopen)|project|api +[^ ]*repos/[^ ]*/issues)'
+SAFE='board_repo|full_ref|manager_repo'
+LIT='-R +[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+|repos/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues'
+
+offenders() {
+  local f
+  for f in "$ROOT"/tools/*; do
+    [ -f "$f" ] && [ "$(basename "$f")" != check-card-repo-audit ] || continue
+    # full-line comments do not count as calls
+    code=$(grep -vE '^[[:space:]]*#' "$f" 2>/dev/null | grep -E "$OPS")
+    [ -n "$code" ] || continue
+    if grep -qE -e "$LIT" <<<"$code"; then
+      echo "tools/$(basename "$f")"
+    elif ! grep -qE "$SAFE" "$f"; then
+      echo "tools/$(basename "$f")"
+    fi
+  done | sort -u
+}
+
+found=$(offenders)
+[ "${1:-}" = --list ] && { echo "$found"; exit 0; }
+listed=$(grep -vE '^[[:space:]]*(#|$)' "$ALLOW" 2>/dev/null | sed 's/:.*//' | sort -u)
+rc=0
+for p in $(comm -23 <(echo "$found") <(echo "$listed")); do
+  echo "FAIL new offender: $p (use board_repo.full_ref or the manager resolver)"; rc=1
+done
+for p in $(comm -13 <(echo "$found") <(echo "$listed")); do
+  echo "FAIL stale allowlist line: $p (no longer offends: remove it)"; rc=1
+done
+[ $rc = 0 ] && echo "ok: $(echo "$found" | grep -c .) allowlisted offenders, none new"
+exit $rc
