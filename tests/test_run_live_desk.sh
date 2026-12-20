@@ -20,7 +20,9 @@ cat > "$T/watching" <<'STUB'
 #!/usr/bin/env bash
 cat "$(dirname "$0")/watched"
 STUB
-chmod +x "$T/gh" "$T/watching"
+printf '#!/bin/sh\necho "{\\"session_id\\":\\"S\\"}"\n' > "$T/claude"
+export CLAUDE_CMD=$T/claude
+chmod +x "$T/gh" "$T/watching" "$T/claude"
 run() { out=$("$ROOT/tools/run-live-desk" --once 2>&1); }
 c() { printf '{"id":%s,"author_association":"%s","user":{"type":"%s"},"body":"%s"}' "$@"; }
 

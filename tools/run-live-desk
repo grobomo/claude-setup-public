@@ -7,12 +7,26 @@ the user's (author_association OWNER, not a bot) and prints each one:
   #N comment ID: TEXT (newlines flattened)
 No Claude yet. No watched card -> no API call.
 
+Phase 3: the new comments go to a per-card Claude session:
+`CLAUDE_CMD -p PROMPT --model sonnet --max-turns 10 --output-format json`
+(first comment on a card: the card title, body, tools/live-desk-prompt.md
+and the comments; later ones add `--resume SESSION_ID`). Session ids live
+in STATE_DIR/live-desk-sessions.json (atomic). One flock per card
+(STATE_DIR/live-desk-N.lock): if a turn is running, the comments are left
+unseen and go together in the next turn. Comment ids are marked seen only
+after a turn that ended rc 0. A card that stops being watched keeps its
+session id 2 minutes (SESSION_KEEP_S), then it is dropped. Daily cap
+DESK_DAILY_TURNS (default 60, STATE_DIR/live-desk-turns.json): at the cap
+one reply "desk is off for today, queued normally" via SECRETARY_CMD say,
+then no more turns that day (the comments count as handled).
+Extra env: CLAUDE_CMD (default claude), DESK_NOW (epoch s, tests only).
+
 Env (all optional): WATCHING_CMD (default tools/watching next to this
 file), GH (default gh), REPO (or REPO= in board.env), STATE_DIR (holds
 live-desk-seen.json: last seen comment id per card). The first time a
 card is seen its old comments are marked seen, not printed.
 """
-import json, os, subprocess, sys
+import fcntl, json, os, shlex, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GH = os.environ.get("GH", "gh")
@@ -82,8 +96,101 @@ def is_user(c):
             and (c.get("user") or {}).get("type") != "Bot")
 
 
+def now():
+    return int(os.environ.get("DESK_NOW") or time.time())
+
+
+def jpath(name):
+    return os.path.join(os.path.dirname(seen_path()), name)
+
+
+def expire_sessions(n):
+    """Keep the watched card's session; drop others 2 min after unwatch."""
+    p = jpath("live-desk-sessions.json")
+    ss = load_seen(p)
+    keep = int(os.environ.get("SESSION_KEEP_S") or 120)
+    t = now()
+    for k in list(ss):
+        if str(n) == k:
+            ss[k]["unwatched"] = None
+        elif ss[k].get("unwatched") is None:
+            ss[k]["unwatched"] = t
+        elif t - ss[k]["unwatched"] >= keep:
+            del ss[k]
+    if ss or os.path.exists(p):
+        save_seen(p, ss)
+
+
+def comments_text(n, comments):
+    return "\n".join(f"New comment on #{n}: " + " ".join((c.get("body") or "").split())
+                     for c in comments)
+
+
+def first_prompt(n, comments):
+    try:
+        head = open(os.path.join(HERE, "live-desk-prompt.md"), encoding="utf-8").read()
+    except OSError:
+        head = "You are the live desk for one card. Reply briefly."
+    r = subprocess.run([GH, "api", f"repos/{repo()}/issues/{n}"],
+                       capture_output=True, text=True)
+    try:
+        card = json.loads(r.stdout or "{}")
+    except ValueError:
+        card = {}
+    if not isinstance(card, dict):
+        card = {}
+    return (head + f"\n\nCard #{n}: {card.get('title', '')}\n"
+            f"{card.get('body') or ''}\n\n" + comments_text(n, comments))
+
+
+def take_turn(n, new):
+    """Run one Claude turn for card n. True when the comments are handled."""
+    tp = jpath("live-desk-turns.json")
+    day = time.strftime("%Y-%m-%d", time.gmtime(now()))
+    tu = load_seen(tp)
+    if tu.get("day") != day:
+        tu = {"day": day, "turns": 0, "capped": False}
+    if tu["turns"] >= int(os.environ.get("DESK_DAILY_TURNS") or 60):
+        if not tu["capped"]:
+            sec = shlex.split(os.environ.get("SECRETARY_CMD") or os.path.join(HERE, "secretary"))
+            subprocess.run(sec + ["say", f"{repo()}#{n}",
+                                  "desk is off for today, queued normally"],
+                           capture_output=True, text=True)
+            tu["capped"] = True
+            save_seen(tp, tu)
+        return True
+    sp = jpath("live-desk-sessions.json")
+    ss = load_seen(sp)
+    sid = (ss.get(str(n)) or {}).get("sid")
+    argv = shlex.split(os.environ.get("CLAUDE_CMD") or "claude")
+    argv += ["-p", comments_text(n, new) if sid else first_prompt(n, new),
+             "--model", "sonnet", "--max-turns", "10", "--output-format", "json"]
+    if sid:
+        argv += ["--resume", sid]
+    tu["turns"] += 1
+    save_seen(tp, tu)  # the call counts even if it fails
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True)
+    except OSError as e:
+        print(f"run-live-desk: claude failed to start: {e}", file=sys.stderr)
+        return False
+    if r.returncode != 0:
+        print(f"run-live-desk: claude rc {r.returncode}", file=sys.stderr)
+        return False
+    try:
+        new_sid = json.loads(r.stdout).get("session_id")
+    except (ValueError, AttributeError):
+        new_sid = None
+    if new_sid:
+        ss = load_seen(sp)
+        ss[str(n)] = {"sid": new_sid, "unwatched": None}
+        save_seen(sp, ss)
+    return True
+
+
 def once():
     n = watched()
+    expire_sessions(n)
     if n is None:
         return 0
     r = subprocess.run([GH, "api", "--paginate", "--slurp",
@@ -107,11 +214,21 @@ def once():
         save_seen(p, seen)
         return 0
     last = seen[key]
-    for c in sorted(comments, key=lambda c: c["id"]):
-        if c["id"] > last and is_user(c):
-            text = " ".join((c.get("body") or "").split())
-            print(f"#{n} comment {c['id']}: {text}")
-    seen[key] = max(last, top)
+    new = [c for c in sorted(comments, key=lambda c: c["id"])
+           if c["id"] > last and is_user(c)]
+    for c in new:
+        text = " ".join((c.get("body") or "").split())
+        print(f"#{n} comment {c['id']}: {text}")
+    if new:
+        lk = open(jpath(f"live-desk-{n}.lock"), "w")
+        try:
+            fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return 0  # a turn is running: these wait, unseen, for the next one
+        if not take_turn(n, new):
+            return 1  # not marked seen: retried next time
+    seen = load_seen(p)
+    seen[key] = max(seen.get(key, 0), top)
     save_seen(p, seen)
     return 0
 
