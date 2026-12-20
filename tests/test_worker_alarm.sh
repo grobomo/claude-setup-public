@@ -348,27 +348,27 @@ OUT="$K1 | $K2"
 chk "O5 two checks 1 h apart: same watchdog key" '[ -n "$K1" ] && grep -q "OLD PR" <<<"$K1" && [ "$K1" = "$K2" ]'
 reset; hb busy; ALARM_PRS_CMD=false run
 chk "O6 gh fails: quiet" '[ -z "$OUT" ]'
-# #1358, #1396: an approved head (.ok) waits in the merge train: MERGE BACKLOG line, not OLD PR
+# #1358, #1425: an approved head (.ok) waits in the merge queue: a state, no alarm
 export REVIEW_DIR=$T/reviews; mkdir -p "$REVIEW_DIR"
 prh() { printf '[{"number":813,"headRefName":"claude4/1067-x","headRefOid":"%s","createdAt":"%s"}]' \
   "$2" "$(iso $((NOW-$1*3600)))" >"$T/prs.json"; }
 H1=aaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbb; H0=cccccccccccc0000000000000000000000000000
 touch "$REVIEW_DIR/pr-813-aaaaaaaaaaaa.ok"
 reset; hb busy; prh 5 $H1; run
-chk "O7 5 h, .ok for head: backlog, no OLD PR" 'has "MERGE BACKLOG" && ! has "OLD PR"'
+chk "O7 5 h, .ok for head: queue state, no alarm" '[ -z "$OUT" ]'
 rm "$REVIEW_DIR/pr-813-aaaaaaaaaaaa.ok"; reset; hb busy; prh 5 $H1; run
-chk "O8 5 h, no .ok: OLD PR, no backlog" 'has "OLD PR: #1067 PR 813 open 5 h (limit 4)" && ! has "MERGE BACKLOG"'
+chk "O8 5 h, no .ok: OLD PR" 'has "OLD PR: #1067 PR 813 open 5 h (limit 4)"'
 touch "$REVIEW_DIR/pr-813-aaaaaaaaaaaa.ok"; reset; hb busy; prh 13 $H1; run
-chk "O9 13 h, .ok: backlog line only" 'has "MERGE BACKLOG: 1 approved PRs wait to merge (oldest 13 h, PR 813)" && ! has "OLD PR"'
+chk "O9 13 h, .ok: no alarm" '[ -z "$OUT" ]'
 reset; hb busy; prh 5 $H0; run
-chk "O10 .ok is for an older head: OLD PR" 'has "open 5 h (limit 4)" && ! has "MERGE BACKLOG"'
+chk "O10 .ok is for an older head: OLD PR" 'has "open 5 h (limit 4)"'
 # #1522: .ok for an older head, same patch-id -> backlog; else OLD PR
 rm -f "$REVIEW_DIR"/*.ok; touch "$REVIEW_DIR/pr-813-$(echo $H0|cut -c1-12).ok"
 printf '#!/bin/sh\nexit 0\n' >"$T/carry-yes"; printf '#!/bin/sh\nexit 1\n' >"$T/carry-no"; chmod +x "$T"/carry-*
 reset; hb busy; prh 5 $H1; ALARM_CARRY_CMD="$T/carry-yes" run
-chk "O14 old-head .ok, same patch: backlog, no OLD PR" 'has "MERGE BACKLOG" && ! has "OLD PR"'
+chk "O14 old-head .ok, same patch: queue state, no alarm" '[ -z "$OUT" ]'
 reset; hb busy; prh 5 $H1; ALARM_CARRY_CMD="$T/carry-no" run
-chk "O15 old-head .ok, other patch: OLD PR" 'has "OLD PR: #1067 PR 813" && ! has "MERGE BACKLOG"'
+chk "O15 old-head .ok, other patch: OLD PR" 'has "OLD PR: #1067 PR 813"'
 reset; hb busy; prh 5 $H1; run
 chk "O16 old-head .ok, no git object: fail closed, OLD PR" 'has "OLD PR: #1067 PR 813"'
 # #1526: 5 older .ok files; only the newest (by mtime, last by sha) carries
@@ -378,21 +378,21 @@ for s in 111111111111:400 222222222222:300 333333333333:200 444444444444:100; do
 touch -d "@$(( $(date +%s) - 10 ))" "$REVIEW_DIR/pr-813-ffffffffffff.ok"
 printf '#!/bin/sh\n[ "$1" = ffffffffffff ]\n' >"$T/carry-newest"; chmod +x "$T/carry-newest"
 reset; hb busy; prh 5 $H1; ALARM_CARRY_CMD="$T/carry-newest" run
-chk "O17 4+ old .ok, newest carries: backlog, no OLD PR" 'has "MERGE BACKLOG" && ! has "OLD PR"'
+chk "O17 4+ old .ok, newest carries: no alarm" '[ -z "$OUT" ]'
 rm -f "$REVIEW_DIR"/*.ok; touch "$REVIEW_DIR/pr-813-aaaaaaaaaaaa.ok"
 reset; hb busy; prh 13 $H1; K1=$(WORKER_ALARM_CMD="python3 $S show" ALARM_NOW=$NOW python3 -I "$T/key.py" "$CO")
 NOW=$((T0+3600)); hb busy; prh 14 $H1
 K2=$(WORKER_ALARM_CMD="python3 $S show" ALARM_NOW=$NOW python3 -I "$T/key.py" "$CO")
-chk "O11 approved alarm: same watchdog key an hour later" '[ -n "$K1" ] && [ "$K1" = "$K2" ]'
-# two approved + one unapproved: one backlog line (oldest), one OLD PR
+chk "O11 (no alarm while queued): empty key both times" '[ -z "$K1" ] && [ -z "$K2" ]'
+# two approved + one unapproved: only the unapproved one alarms
 touch "$REVIEW_DIR/pr-1-dddddddddddd.ok" "$REVIEW_DIR/pr-2-eeeeeeeeeeee.ok"
 reset; hb busy
 printf '[{"number":1,"headRefName":"claude4/1-x","headRefOid":"%s","createdAt":"%s"},{"number":2,"headRefName":"claude4/2-x","headRefOid":"%s","createdAt":"%s"},{"number":3,"headRefName":"claude4/3-x","headRefOid":"%s","createdAt":"%s"}]' \
   dddddddddddd0 "$(iso $((NOW-6*3600)))" eeeeeeeeeeee0 "$(iso $((NOW-9*3600)))" ffffffffffff0 "$(iso $((NOW-5*3600)))" >"$T/prs.json"
 run
-chk "O12 2 approved + 1 not: one backlog, one OLD PR" '[ "$(grep -c "MERGE BACKLOG" <<<"$OUT")" = 1 ] && has "2 approved PRs wait to merge (oldest 9 h, PR 2)" && has "OLD PR: #3 PR 3 open 5 h" && ! has "OLD PR: #1 " && ! has "OLD PR: #2 "'
+chk "O12 2 approved + 1 not: one OLD PR only" '[ "$(grep -c . <<<"$OUT")" = 1 ] && has "OLD PR: #3 PR 3 open 5 h"'
 reset; hb busy; prh 3 $H1; run
-chk "O13 approved but under 4 h: no backlog" '! has "MERGE BACKLOG"'
+chk "O13 approved but under 4 h: quiet" '[ -z "$OUT" ]'
 rm -f "$REVIEW_DIR"/*
 export REVIEW_DIR=$T/reviews0
 
@@ -573,24 +573,32 @@ fl; rm -f "$ROUTE_HISTORY"; NOW=$((T0+5000)); fhb; slow 700
 for b in 3000 2000 1000; do gate $((NOW-b)) $((NOW-b+420)) 30 no "cpu: psi some avg300 30 >= 20"; gate $((NOW-b+450)) $((NOW-b+450)) 30 yes ok; done; run
 chk "D7 #1627 700 s wait, 450 s gate cpu: fires on the 250 s rest, names gate" 'has "p95 250 s" && has "mostly gate: cpu"'
 rm -f "$ROUTE_HISTORY"; unset ROUTE_HISTORY
-echo "== MERGE BACKLOG p95 (#1489)"
+echo "== queue waits are a state, faults alarm (#1425)"
 okfile() { : >"$REVIEW_DIR/pr-$1-$2.ok"; touch -d "@$3" "$REVIEW_DIR/pr-$1-$2.ok"; }
-fl; NOW=$((T0+9000)); fhb
-okfile 11 aaaaaaaaaaaa $((NOW-5400)); okfile 12 bbbbbbbbbbbb $((NOW-300))
-echo '[{"number":11,"createdAt":"1970-01-12T13:46:40Z","headRefName":"claude2/11-x","headRefOid":"aaaaaaaaaaaa1"},{"number":12,"createdAt":"1970-01-12T13:46:40Z","headRefName":"claude2/12-x","headRefOid":"bbbbbbbbbbbb1"}]' >"$T/prs.json"; run
-chk "M1 one approved PR waits 90 min: p95 line, rc 1" 'has "MERGE BACKLOG: approved -> merged p95 90 min over 2 PRs" && [ $RC = 1 ]'
-fl; NOW=$((T0+9000)); fhb
-okfile 13 cccccccccccc $((NOW-3000)); okfile 14 dddddddddddd $((NOW-600))
-echo '[{"number":13,"mergedAt":"1970-01-12T16:06:40Z","headRefOid":"cccccccccccc1"}]' >"$T/merged.json"
-echo '[{"number":14,"createdAt":"1970-01-12T13:46:40Z","headRefName":"claude2/14-x","headRefOid":"dddddddddddd1"}]' >"$T/prs.json"; run
-chk "M2 merged after 40 min, one waits 10 min: quiet" '! has "MERGE BACKLOG"'
-fl; NOW=$((T0+9000)); fhb
-okfile 15 eeeeeeeeeeee $((NOW-7200)); echo '[{"number":15,"mergedAt":"1970-01-12T15:26:40Z","headRefOid":"eeeeeeeeeeee1"}]' >"$T/merged.json"; run
-chk "M3 merged PR waited 70 min (inside 3 h): fires" 'has "MERGE BACKLOG: approved -> merged p95"'
-fl; NOW=$((T0+9000)); fhb
-okfile 16 ffffffffffff $((NOW-5400)); okfile 16 gggggggggggg $((NOW-60))
-echo '[{"number":16,"createdAt":"1970-01-12T13:46:40Z","headRefName":"claude2/16-x","headRefOid":"gggggggggggg1"}]' >"$T/prs.json"; run
-chk "M4 re-approved a minute ago, first approve 90 min ago: counts 90 (#1494)" 'has "MERGE BACKLOG: approved -> merged p95 90 min over 1 PRs"'
+# prq N SECS_AGO ROLLUP: open approved worker PR, created 6 h ago
+prq() { printf '{"number":%s,"createdAt":"%s","headRefName":"claude2/%s-x","headRefOid":"%s0","statusCheckRollup":%s}' \
+  "$1" "$(iso $((NOW-6*3600)))" "$1" "$2" "${3:-[]}"; }
+GREEN='[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS"}]'
+RUN='[{"__typename":"CheckRun","status":"IN_PROGRESS","conclusion":""}]'
+fl; NOW=$((T0+30000)); fhb
+for n in 21 22 23; do okfile $n aaaaaaaaaaa$((n-20)) $((NOW-5*3600)); done
+echo "[$(prq 21 aaaaaaaaaaa1 "$GREEN"),$(prq 22 aaaaaaaaaaa2 "$GREEN"),$(prq 23 aaaaaaaaaaa3 "$GREEN")]" >"$T/prs.json"
+echo "[{\"mergedAt\":\"$(iso $((NOW-600)))\",\"number\":20}]" >"$T/merged.json"; run
+chk "M1 real shape: 3 approved PRs 5 h in queue, merge 10 min ago: zero alarms" '[ -z "$OUT" ] && [ $RC = 0 ]'
+fl; NOW=$((T0+30000)); fhb
+okfile 21 aaaaaaaaaaa1 $((NOW-7200)); okfile 22 aaaaaaaaaaa2 $((NOW-3600))
+echo "[$(prq 21 aaaaaaaaaaa1 "$GREEN"),$(prq 22 aaaaaaaaaaa2 "$GREEN")]" >"$T/prs.json"; run
+chk "M2 head approved 2 h, CI green, no merge: one MERGE STALLED for the head, rc 1" '[ "$(grep -c . <<<"$OUT")" = 1 ] && has "MERGE STALLED: PR 21 approved, CI green, no merge for 2 h" && [ $RC = 1 ]'
+fl; NOW=$((T0+30000)); fhb
+okfile 21 aaaaaaaaaaa1 $((NOW-7200)); echo "[$(prq 21 aaaaaaaaaaa1 "$RUN")]" >"$T/prs.json"; run
+chk "M3 same but CI still running: waiting-ci state, quiet" '[ -z "$OUT" ]'
+fl; NOW=$((T0+30000)); fhb
+okfile 21 aaaaaaaaaaa1 $((NOW-7200)); echo "[$(prq 21 aaaaaaaaaaa1 "$GREEN")]" >"$T/prs.json"
+echo "[{\"mergedAt\":\"$(iso $((NOW-1200)))\",\"number\":20}]" >"$T/merged.json"; run
+chk "M4 head waits 2 h but a PR merged 20 min ago: queue moves, quiet" '[ -z "$OUT" ]'
+fl; NOW=$((T0+30000)); fhb
+echo "[$(prq 24 bbbbbbbbbbb1 "$GREEN")]" >"$T/prs.json"; run
+chk "M5 unreviewed 6 h PR: exactly one OLD PR line" '[ "$(grep -c . <<<"$OUT")" = 1 ] && has "OLD PR: #24 PR 24 open 6 h"'
 
 echo "== false idle cases (#1668, #1420)"
 # 1. router lock held by another run: a skip row, not an idle worker
