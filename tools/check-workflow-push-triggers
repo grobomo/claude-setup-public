@@ -11,6 +11,10 @@ Exception: scan-private-data.yml scans every push on purpose
 
 Line-based on purpose (no PyYAML dependency): it reads the
 top-level `on:` block, in block form or inline (`on: [a, b]`).
+
+It also fails when push and pull_request both have `paths:` and the
+sets differ (#1450): tools/select-ci-jobs reads one list, so a copy
+edited alone makes PRs and main pushes run different jobs.
 Usage: check-workflow-push-triggers [FILE.yml ...]
        (default: .github/workflows/*.yml)
 Exit 0 = clean, 1 = findings (one line each), 2 = usage error.
@@ -51,6 +55,36 @@ def triggers(text):
     return {}
 
 
+def event_paths(text):
+    """Return {event: set of paths} for events with a paths: list."""
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if not re.match(r"^(?:on|\"on\"|'on'):\s*(#.*)?$", line):
+            continue
+        res, cur, pind, items = {}, None, None, None
+        for sub in lines[i + 1:]:
+            if not sub.strip() or sub.lstrip().startswith("#"):
+                continue
+            if not sub.startswith(" "):
+                break
+            ind = len(sub) - len(sub.lstrip())
+            body = re.sub(r"\s+#.*$", "", sub.strip())
+            key = re.match(r"([a-z_-]+):\s*(.*)$", body)
+            if ind == 2 and key:
+                cur, pind, items = key.group(1), None, None
+            elif cur and ind > 2 and key and key.group(1) == "paths":
+                pind = ind
+                items = res.setdefault(cur, set())
+                items.update(a or b for a, b in re.findall(
+                    r"[\"']([^\"']+)[\"']|([^\s,\[\]]+)", key.group(2)))
+            elif items is not None and ind > pind and body.startswith("-"):
+                items.add(body[1:].strip().strip("\"'"))
+            elif pind is not None and ind <= pind:
+                items = None
+        return res
+    return {}
+
+
 def main(argv):
     files = argv or sorted(glob.glob(".github/workflows/*.yml"))
     if not files:
@@ -61,10 +95,19 @@ def main(argv):
         if os.path.basename(f) in EXCEPTIONS:
             continue
         with open(f, encoding="utf-8") as fh:
-            t = triggers(fh.read())
+            text = fh.read()
+        t = triggers(text)
         if "pull_request" in t and "push" in t and not t["push"]:
             print(f"{f}: push has no branches: next to pull_request"
                   " (two runs per PR push; add branches: [main])")
+            bad += 1
+        ep = event_paths(text)
+        if ("push" in ep and "pull_request" in ep
+                and ep["push"] != ep["pull_request"]):
+            only_push = sorted(ep["push"] - ep["pull_request"])
+            only_pr = sorted(ep["pull_request"] - ep["push"])
+            print(f"{f}: push and pull_request paths differ"
+                  f" (only push: {only_push}; only pull_request: {only_pr})")
             bad += 1
     return 1 if bad else 0
 
