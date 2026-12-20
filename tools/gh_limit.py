@@ -20,9 +20,7 @@ Env: GH_LIMIT_DIR (state dir), GH_LIMIT_RETRIES (2), GH_LIMIT_MAX_SLEEP (120),
 GH_LIMIT_SLEEP_LOG (tests: append the seconds here instead of sleeping).
 """
 import os
-import random
 import re
-import subprocess
 import sys
 import time
 
@@ -108,6 +106,7 @@ def blocked_for():
 def wait_for(attempt, hint):
     """Seconds to wait after the attempt-th secondary hit: the server's
     hint if given, else BASE_WAIT * 2^attempt; plus 0-50% jitter."""
+    import random  # lazy (#1625): 25 ms of import on every shim call
     base = hint if hint else BASE_WAIT * (2 ** attempt)
     return base * (1 + random.random() * 0.5)
 
@@ -191,6 +190,7 @@ def run(argv, timeout=60, caller=None, out_path=None):
     out_path (#1624): stdout goes to that file (r.stdout is ""), so a big
     answer is never held in memory here; the caller reads it by line."""
     global _parent
+    import subprocess  # lazy (#1625)
     caller = caller or os.path.basename(sys.argv[0] or "?")
     cap = float(os.environ.get("GH_LIMIT_MAX_SLEEP", "120"))
     retries = int(os.environ.get("GH_LIMIT_RETRIES", "2"))
