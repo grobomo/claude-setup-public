@@ -20,6 +20,22 @@ First steps: `bash tests/test_console_runner.sh`.
   `/usr/local/lib/console-runner`. Idempotent. Refuses (exit 1,
   nothing written) when any path it writes, or a parent, is a
   symlink.
+- `credential_intake.py`: practice credential intake (0600, tmpfs, deleted at 120 min or on stop). Test: `bash tests/test_console_credential_intake.sh`.
+- `pw_driver.py` (#1295): the real browser driver. Playwright and
+  headless chromium, a fresh incognito profile per session, no
+  trace/video/HAR, downloads off, popups closed, and a network lock:
+  any request not matching `net_allow` is aborted. Runner still does
+  the target lock, URL lock and deny list before every action.
+- `log_sender.py` (#1295): the sink. Each audit line goes to syslog
+  (tag `console-runner`, local1); the existing rsyslog forwarding
+  (wiki/plans/log-forwarding.md) carries it to the log host, where
+  `lines_from_syslog()` + `verify_chain()` check the copy.
+
+Tests: `bash tests/test_console_runner_driver.sh`. Part A uses a
+stand-in for Playwright and always runs. Part B runs the same checks
+through the real Playwright and chromium and prints SKIP where they
+are not installed (not yet run on a server with a browser: do that
+before phase 2.4).
 
 ## First-time steps
 
@@ -33,6 +49,5 @@ First steps: `bash tests/test_console_runner.sh`.
 4. Images and server addresses are not in this repo: use placeholders
    like `<provider-host>` in any notes.
 
-Not built yet: the real browser driver (Playwright, no trace), the
-log-host sender (a sink function today), pulling and running the image
-as the runner user. Each is a later card.
+Not built yet: pulling and running the image as the runner user (a
+later card).

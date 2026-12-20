@@ -4,6 +4,11 @@ commands and report on its card (#1139, plan manager-duties.md
 card C, duty 6).
 
   tools/run-live-checks OLD NEW     # deploy-main step 7d, in LIVE
+  tools/run-live-checks --lint < BODY   # CI: refuse bad lines (#1306)
+
+--lint reads a PR body on stdin, runs allowed() on each Live check
+line, prints every refusal, exits 1 if any (also for a heading with
+no lines). Nothing is run. No section: exit 0. Run it in a checkout.
 
 For each squash commit in OLD..NEW whose subject is
 "#CARD text (#PR)": read PR body, take the lines under a heading or
@@ -22,7 +27,9 @@ card plus one Queued deploy card per PR (CARD_CMD, #1211). No section: log line 
 An open ask on the card (secretary open-ask, #850) gets its marker
 repeated as the note's last line, so the note keeps the buttons
 (#1193). A refused note on a pass is logged, not a failure.
-Env (tests): PR_BODY_CMD SAY_CMD OPEN_ASK_CMD REPO PR_REPO CARD_CMD ROUTE_BOARD_CMD CHECK_TIMEOUT CARD_REPO
+Limits: CHECK_TIMEOUT 60 s for curl/grep/test; CHECK_TEST_TIMEOUT
+300 s for bash tests/X.sh and python3 -I tests/X.py (#1566).
+Env (tests): CHECK_TEST_TIMEOUT PR_BODY_CMD SAY_CMD OPEN_ASK_CMD REPO PR_REPO CARD_CMD ROUTE_BOARD_CMD CHECK_TIMEOUT CARD_REPO
 """
 import os
 import re
@@ -31,6 +38,9 @@ import subprocess
 import sys
 
 TIMEOUT = int(os.environ.get("CHECK_TIMEOUT", "60"))
+# a whole test file (bash tests/X.sh) gets the same limit as
+# run-after-deploy's AFTER_TIMEOUT: a slow suite is not a failure (#1566)
+TEST_TIMEOUT = int(os.environ.get("CHECK_TEST_TIMEOUT", "300"))
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, TOOLS)
 from board_repo import REPO_RE, board_repo, full_ref  # noqa: E402
@@ -148,6 +158,11 @@ def allowed(line):
     return None, f"refused: {cmd} is not an allowed check"
 
 
+def limit_for(argv):
+    """seconds allowed: the long limit for a whole test file."""
+    return TEST_TIMEOUT if argv[0] in ("bash", "python3") else TIMEOUT
+
+
 def run_checks(lines):
     """(ok, text): run each line; text = per-line result plus tails."""
     ok, text = True, []
@@ -157,12 +172,14 @@ def run_checks(lines):
             ok = False
             text.append(f"FAIL {line}: {why}")
             continue
+        limit = limit_for(argv)
         try:
             p = subprocess.run(argv, capture_output=True, text=True,
-                               timeout=TIMEOUT, stdin=subprocess.DEVNULL)
+                               timeout=limit, stdin=subprocess.DEVNULL)
             rc, out = p.returncode, p.stdout + p.stderr
         except subprocess.TimeoutExpired:
-            rc, out = "timeout", f"no result after {TIMEOUT} s"
+            rc = "timeout"
+            out = f"timeout (limit {limit} s), not a test failure"
         if rc == 0:
             text.append(f"ok {line}")
         else:
@@ -251,7 +268,24 @@ def report(card, pr, ok, text, kind="Live check", ok_msg=None):
     return rc
 
 
+def lint(body):
+    """(ok, text): allowed() on each Live check line; nothing runs.
+    HTML comments (the template's hint) are not lines (#1306)."""
+    lines = section(re.sub(r"<!--.*?-->", "", body, flags=re.S))
+    if lines is None:
+        return True, "no Live check section"
+    if not lines:
+        return False, "FAIL Live check section is empty: add lines or delete it"
+    bad = [f"FAIL {ln}: {allowed(ln)[1]}" for ln in lines
+           if allowed(ln)[0] is None]
+    return not bad, "\n".join(bad) or f"{len(lines)} Live check line(s) ok"
+
+
 def main(argv):
+    if argv[1:] == ["--lint"]:
+        ok, text = lint(sys.stdin.read())
+        print(text)
+        return 0 if ok else 1
     if len(argv) != 3:
         print(__doc__, file=sys.stderr)
         return 2

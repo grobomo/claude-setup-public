@@ -8,8 +8,11 @@
 # PR 6: OK, then a send-back -> no merge. PR 7: OK, closed -> no merge.
 # PR 8: OK, "(part of #50)" with no leading #N -> merge + note (#834).
 # PR 9: OK, title with no #N at all -> refused, no merge (#834).
+# PR 21-23 (#1345): head's auto-review says changes -> exit 5, no merge;
+# says approve -> merges; --over-changes "reason" -> merges, reason logged.
 # shellcheck disable=SC2016
 set -u
+export FILES_GIT_REMOTE=off  # #1587: these cases use the fake gh compare
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
@@ -19,7 +22,8 @@ cp "$D/modules/claude/continuous-work/guard-protected-merge.py" \
    "$D/modules/claude/continuous-work/block-sudo-probes.py" "$M/"
 cp "$D/tools/hand-merge-pr" "$D/tools/route-merge-green-prs" \
    "$D/tools/check-protected-paths" "$D/tools/gh_limit.py" \
-   "$D/tools/steps-to-pending" "$D/tools/duty-ledger" "$T/tools/"
+   "$D/tools/approve-pr" "$D/tools/claim_gate.py" "$D/tools/steps-to-pending" "$D/tools/duty-ledger" \
+   "$D/tools/merge_lock.py" "$D/tools/refresh_slot.py" "$D/tools/merge_batch_tokens.py" "$D/tools/merge_batch_sweep.py" "$D/tools/merge_priority.py" "$D/tools/merge_batch_bisect.py" "$D/tools/atomic_write.py" "$D/tools/atomic_write.py" "$T/tools/"
 cp "$D/.github/CODEOWNERS" "$T/.github/"
 cat >"$T/bin/gh" <<GH
 #!/bin/bash
@@ -30,6 +34,9 @@ C='<!-- manager: changes -->'
 OK="[[{\"commit_id\":\"\$H\",\"body\":\"Manager: OK\",\"submitted_at\":\"2026-12-16T04:10:00Z\"}]]"
 if [ "\$1 \$2" = "pr view" ]; then
   n=\$3
+  if [ "\$5" = state,headRefOid,statusCheckRollup ]; then  # #1563: the slot holder
+    cat "$T/holder.json" 2>/dev/null || exit 1; exit 0
+  fi
   if [ "\$5" = statusCheckRollup ]; then
     echo "hint: use gh event listen" >&2
     case "\$n" in
@@ -54,13 +61,19 @@ if [ "\$1 \$2" = "pr view" ]; then
   esac
   exit 0
 fi
+if [ "\$1 \$2" = "pr update-branch" ]; then exit "\${UPD_RC:-0}"; fi
 if [ "\$1 \$2" = "pr merge" ]; then
   [ "\$3" = 5 ] && exit 1
   exit 0
 fi
+[ "\$2" = --paginate ] && [ "\$#" = 3 ] && set -- api --method GET "\$3"  # steps-to-pending with -R
 case "\$4" in
+  *compare/main...*) [ "\$6" = .behind_by ] || { cat "$T/mine" 2>/dev/null || exit 1; exit 0; } ;;&
+  *compare/*...main) [ "\$6" = .behind_by ] || { cat "$T/theirs" 2>/dev/null || exit 1; exit 0; } ;;&
+  */commits/*) cat "$T/parents" 2>/dev/null || echo 2 ;;
   *compare*) [ -e "$T/behind.rc" ] && exit 1; cat "$T/behind" 2>/dev/null || echo 0 ;;
   repos/o/r/pulls/4/files) echo '[[{"filename":"wiki/x.md"}]]' ;;
+  repos/o/r/pulls/1/files) echo "[[{\"filename\":\"\$P\"},{\"filename\":\"wiki/queue/10.steps\"}]]" ;;
   */files) echo "[[{\"filename\":\"\$P\"}]]" ;;
   repos/o/r/pulls/2/reviews) echo '[[]]' ;;
   */reviews) echo "\$OK" ;;
@@ -77,11 +90,15 @@ chmod +x "$T/bin/"*
 fail=0
 # #1134: the duty ledger, as the manager in a Claude session
 export MANAGER_DUTIES_LOG=$T/duties.jsonl CLAUDECODE=1 CLAUDE_AGENT=claude
-t() { # name, expected rc, PR, [checks...]
+mkdir "$T/reviews"
+export XDG_STATE_HOME=$T/xdg  # #1363: test-only merge lock
+export REFRESH_CAP=2  # old cap cases; #1583 block tests default 0
+LOCK=$T/xdg/claude-setup/merge.lock
+t() { # name, expected rc, PR, [extra args...]
   rm -f "$T/gh.log" "$T/board.log" "$T/sec.log" "$T/steps.log" "$T/acc.log"
-  out=$(REPO=o/board PATH="$T/bin:$PATH" BOARD="$T/bin/board" SECRETARY="$T/bin/secretary" \
+  out=$(REVIEW_DIR="$T/reviews" REPO=o/board PR_REPO=o/r PATH="$T/bin:$PATH" BOARD="$T/bin/board" SECRETARY="$T/bin/secretary" \
     ACCEPT_CMD="$T/bin/accept" \
-    python3 -I "$T/tools/hand-merge-pr" "$3" 2>&1); rc=$?
+    python3 -I "$T/tools/hand-merge-pr" "${@:3}" 2>&1); rc=$?
   echo "$out" >"$T/out.log"
   if [ "$rc" = "$2" ]; then echo "ok   $1 (rc $rc)"
   else echo "FAIL $1: want rc $2 got $rc :: $out"; fail=1; fi
@@ -141,12 +158,121 @@ echo 2 >"$T/behind"
 t "#1281 main moved: refused" 1 4
 lacks "#1281 main moved: no merge" gh.log "pr merge"
 has "#1281 main moved: says update-branch" out.log "main moved (2 commits)"
-lacks "#1281 hand merge does not update the branch itself" gh.log "update-branch"
+has "#1287 hand merge updates the branch itself" gh.log "pr update-branch 4"
+has "#1287 says re-run after CI, OK carries over" out.log "branch updated, re-run after CI (OK carries over)"
+UPD_RC=1 t "#1287 update-branch fails: refused, says so" 1 4
+has "#1287 update failure says run it by hand" out.log "update-branch 4 failed"
 rm "$T/behind"; touch "$T/behind.rc"
 t "#1281 compare unreadable: refused" 1 4
 lacks "#1281 unreadable: no merge" gh.log "pr merge"
 rm "$T/behind.rc"
 t "#1281 main unchanged: merged" 0 4
 t "usage" 4 x
+# #1528: refresh cap, then merge when no file is shared
+RF=$T/xdg/claude-setup/hand-merge-refresh.json
+echo 2 >"$T/behind"; printf 'a.md\n' >"$T/mine"; printf 'b.md\n' >"$T/theirs"
+rm -f "$RF"
+t "#1528 try 1: updates" 1 4
+has "#1528 count 1 saved" xdg/claude-setup/hand-merge-refresh.json '"4": 1'
+t "#1528 try 2: updates" 1 4
+has "#1528 count 2 saved" xdg/claude-setup/hand-merge-refresh.json '"4": 2'
+t "#1528 cap + disjoint: merges" 0 4
+has "#1528 merged with match-head" gh.log "pr merge 4 --squash --delete-branch --match-head-commit 1111"
+lacks "#1528 no update at cap" gh.log "pr update-branch"
+lacks "#1528 merge resets the count" xdg/claude-setup/hand-merge-refresh.json '"4"'
+echo '{"4": 2}' >"$RF"; printf 'a.md\nc.md\n' >"$T/theirs"; printf 'c.md\n' >"$T/mine"
+t "#1528 cap + overlap: updates" 1 4
+lacks "#1528 overlap: no merge" gh.log "pr merge"
+has "#1528 overlap: count 3" xdg/claude-setup/hand-merge-refresh.json '"4": 3'
+echo '{"4": 2}' >"$RF"; rm "$T/mine"
+t "#1528 cap + compare unreadable: updates" 1 4
+lacks "#1528 unreadable: no merge" gh.log "pr merge"
+echo '{"4": 2}' >"$RF"; printf 'a.md\n' >"$T/mine"; printf 'b.md\n' >"$T/theirs"; echo 1 >"$T/parents"
+t "#1528 new non-merge head: count resets, updates" 1 4
+lacks "#1528 reset: no merge" gh.log "pr merge"
+has "#1528 reset: count back to 1" xdg/claude-setup/hand-merge-refresh.json '"4": 1'
+# #1563: the sweep's one refresh slot (shared record in merge-sweep.json)
+SL=$T/xdg/claude-setup/merge-sweep.json
+NOW=$(date +%s)
+echo 2 >"$T/behind"
+slot() { printf '{"refresh":{"pr":"%s","head_before":"%s","head_after":"","at":%s,"count":1}}' "$1" "$2" "$NOW" >"$SL"; }
+rm -f "$T/refresh.json" "$RF"
+slot 30 2222222222222222222222222222222222222222
+echo '{"state":"OPEN","headRefOid":"3333333333333333333333333333333333333333","statusCheckRollup":[{"__typename":"CheckRun","name":"a","status":"IN_PROGRESS"}]}' >"$T/holder.json"
+t "#1563 slot held by PR 30: no update, rc 6" 6 4
+lacks "#1563 held: no update-branch call" gh.log "pr update-branch"
+has "#1563 held: says who holds it" out.log "waits for the refresh slot (held by PR 30)"
+echo '{"state":"MERGED","headRefOid":"3333333333333333333333333333333333333333","statusCheckRollup":[]}' >"$T/holder.json"
+t "#1563 holder merged: slot frees, branch updated" 1 4
+has "#1563 freed: update-branch called" gh.log "pr update-branch 4"
+has "#1563 update took the slot" xdg/claude-setup/merge-sweep.json '"pr": "4"'
+t "#1563 the same PR may refresh again (own slot)" 1 4
+has "#1563 own slot: update-branch called" gh.log "pr update-branch 4"
+rm -f "$SL"
+t "#1563 slot free (no record): update, slot written" 1 4
+has "#1563 free: slot written for PR 4" xdg/claude-setup/merge-sweep.json '"pr": "4"'
+echo '{"state":"OPEN","headRefOid":"3333333333333333333333333333333333333333","statusCheckRollup":[{"__typename":"CheckRun","name":"a","status":"IN_PROGRESS"}]}' >"$T/holder.json"
+t "#1563 PR 4 now holds it: another behind PR waits" 6 14
+lacks "#1563 two calls refresh one: no 2nd update" gh.log "pr update-branch"
+# #1578: a holder that waits on the manager must not block others
+slotat() { printf '{"refresh":{"pr":"%s","head_before":"%s","head_after":"","at":%s,"count":1}}' "$1" "$2" "$3" >"$SL"; }
+DONE='{"state":"OPEN","headRefOid":"3333333333333333333333333333333333333333","statusCheckRollup":[{"__typename":"CheckRun","name":"a","status":"COMPLETED"}]}'
+RUN='{"state":"OPEN","headRefOid":"3333333333333333333333333333333333333333","statusCheckRollup":[{"__typename":"CheckRun","name":"a","status":"IN_PROGRESS"}]}'
+B3=3333333333333333333333333333333333333333
+rm -f "$SL"; slotat 2 $B3 $NOW; echo "$DONE" >"$T/holder.json"
+t "#1578 green holder without OK: waits" 6 4
+has "#1578 alert raised" sec.log "add-local alert refresh slot: PR 2 blocks PR 4"
+has "#1578 alert names both PRs" sec.log "PR 4 waits for the refresh slot held by PR 2"
+t "#1578 second try: no second alert" 6 4
+lacks "#1578 alert once" sec.log "add-local alert"
+slotat 2 $B3 $((NOW-1200)); echo "$DONE" >"$T/holder.json"
+t "#1578 stale holder: slot freed, update" 1 4
+has "#1578 freed: log line" out.log "refresh slot of PR 2 freed"
+has "#1578 freed: update-branch called" gh.log "pr update-branch 4"
+slotat 2 $B3 $((NOW-1200)); echo "$RUN" >"$T/holder.json"
+t "#1578 old holder with CI running: kept" 6 4
+lacks "#1578 CI running: no update" gh.log "pr update-branch"
+lacks "#1578 CI running: no alert" sec.log "add-local alert"
+rm -f "$SL" "$T/holder.json" "$T/behind" "$RF"
+rm -f "$T/parents" "$T/mine" "$T/theirs" "$RF" "$T/behind"
+# #1345: auto-review of the head (the fake gh head is 111111111111)
+printf '[auto-review] changes\nFixes:\nrename the thing\n' >"$T/reviews/pr-21-111111111111-1.md"
+printf '[auto-review] approve\n' >"$T/reviews/pr-22-111111111111-1.md"
+printf '[auto-review] changes\nFixes:\nx\n' >"$T/reviews/pr-23-111111111111-1.md"
+t "#1345 head review says changes" 5 21
+lacks "#1345 changes: no merge" gh.log "pr merge"
+has "#1345 changes: names the first fix" out.log "first fix: rename the thing"
+t "#1345 head review says approve" 0 22
+has "#1345 approve: merged" gh.log "pr merge 22"
+t "#1345 --over-changes merges" 0 23 --over-changes "fix is in a follow-up"
+has "#1345 over: merged" gh.log "pr merge 23"
+has "#1345 over: reason printed" out.log "over auto-review changes: fix is in a follow-up"
+has "#1345 over: reason noted on the card" sec.log "over auto-review changes: fix is in a follow-up"
+t "#1345 --over-changes without reason" 4 21 --over-changes ""
+lacks "#1345 empty reason: no merge" gh.log "pr merge"
+# #1363: the merge lock shared with the sweep
+hold() { mkdir -p "${LOCK%/*}"; flock "$LOCK" sleep "$1" & sleep 0.3; }
+hold 2; s0=$SECONDS
+MERGE_LOCK_WAIT=20 t "#1363 lock held 2s: waits, then merges" 0 4
+wait
+has "#1363 waited: merged" gh.log "pr merge 4"
+[ $((SECONDS-s0)) -ge 1 ] && echo "ok   #1363 it waited" || { echo "FAIL #1363 did not wait"; fail=1; }
+hold 4
+MERGE_LOCK_WAIT=1 t "#1363 lock held past the wait: refused" 1 4
+wait
+lacks "#1363 timeout: no merge" gh.log "pr merge"
+has "#1363 timeout: says busy" out.log "merge lock busy"
+# #1583: default REFRESH_CAP 0: behind + no shared file merges at once
+unset REFRESH_CAP; rm -f "$RF" "$SL"; echo 2 >"$T/behind"; echo 2 >"$T/parents"
+printf 'a.md\n' >"$T/mine"; printf 'b.md\n' >"$T/theirs"
+t "#1583 cap 0 + disjoint: merges" 0 4
+lacks "#1583 disjoint: no update" gh.log "pr update-branch"
+printf 'a.md\n' >"$T/theirs"; rm -f "$RF"
+t "#1583 cap 0 + overlap: updates" 1 4
+lacks "#1583 overlap: no merge" gh.log "pr merge"
+rm -f "$T/mine" "$RF"
+t "#1583 cap 0 + unreadable: updates" 1 4
+lacks "#1583 unreadable: no merge" gh.log "pr merge"
+export REFRESH_CAP=2
 echo "fail=$fail"
 [ "$fail" = 0 ]

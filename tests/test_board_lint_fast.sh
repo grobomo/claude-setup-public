@@ -55,6 +55,6 @@ check "LF1 300-card lint exits 0 in under 5 s" '[ $rc -eq 0 ] && awk "BEGIN{exit
 # one board read + status field (2 gh) + at most one ask lookup (2 calls) per Waiting card
 check "LF2 gh calls bounded: 2 + 3 per Waiting card (60 cards)" '[ "$c1" -le $((2 + 3 * 60)) ]'
 c2=$(cnt); out=$($B lint 2>&1)
-check "LF3 second lint: only the 60 ask lookups (2 calls each), no board read" '[ $(( $(cnt) - c2 )) -le 120 ]'
+check "LF3 second lint: the 60 ask lookups (2 calls each) + 1 issue list (#1641 twins), no board read" '[ $(( $(cnt) - c2 )) -le 121 ]'
 check "LF4 no state mismatch reported on a consistent board" '! echo "$out" | grep -q "open but in"'
 echo "$pass passed, $fail failed"; [ "$fail" = 0 ]

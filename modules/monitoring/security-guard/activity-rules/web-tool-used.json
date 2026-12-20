@@ -1,0 +1,4 @@
+{"id": "web-tool-used", "kinds": "WebFetch|WebSearch", "severity": "high",
+ "pattern": ".",
+ "why": "WebFetch/WebSearch ran; it means the managed firewall hook was not active for that session.",
+ "hit": ["https://example.com"], "miss": [""]}

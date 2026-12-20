@@ -4,6 +4,10 @@
 Cards are issues in REPO; the column is the Project's Status field.
   board now "TEXT"                  set the Doing-now card's title
   board add STATUS "TITLE" [BODY|-F FILE] [--label L]...
+                                    #1641: a likely twin of an open card
+                                    (shared tools/... path in both bodies
+                                    + 2 key title terms) is refused, exit
+                                    3; --not-twin "#N: reason" overrides
                                     #596: -F reads the body from FILE; a
                                     BODY that is only a path is refused
                                     new card (Done also closes it);
@@ -121,6 +125,7 @@ record-claude-status.py --now), CLAUDE_STATUS_DIRS (else the same key
 in the config), BOARD_QA (QA watch rows: issue TAB due-epoch TAB note; BOARD_QA.notes:
 issue TAB last-note-epoch), QA_HOURS, QA_NOTE_HOURS.
 """
+import fcntl
 import getpass
 import json
 import os
@@ -133,6 +138,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from link_paths import linkify  # #418: same links as secretary comments
 from atomic_write import write_atomic  # noqa: E402  (#1102)
+import worker_card  # #1499: held_back is THE rule
 import gh_limit  # #669: call log + secondary-rate-limit backoff
 
 CONFIG = os.environ.get("BOARD_CONFIG", os.path.expanduser("~/.config/claude-setup/board.env"))
@@ -143,12 +149,15 @@ MARK = "[claude]"
 # #751: own name for the {"v": 2} shape: an older board that prints
 # cards.json verbatim never sees it
 CARDS_CACHE = os.environ.get("BOARD_CARDS_CACHE", os.path.join(gh_limit.DIR, "cards-v2.json"))
+WROTE_STAMP = CARDS_CACHE + ".wrote"  # #1510: time of the last board write
 OLD_CARDS_CACHE = os.path.join(gh_limit.DIR, "cards.json")  # #669 shape, dropped too
 CARDS_TTL = float(os.environ.get("BOARD_CARDS_TTL", "30")) if gh_limit.ENABLED else 0.0
 # #792: a reader with a timeout (start hook, status-now) sets BOARD_STALE_OK=1:
 # `list` then waits at most BOARD_STALE_WAIT s for a refresh and else shows
 # the last copy of any age, labelled "(copy N min old)".
 STALE_OK = os.environ.get("BOARD_STALE_OK") == "1"
+# #1603: single flight: one caller refreshes the copy, the others wait (s) for it
+LOCK_WAIT = float(os.environ.get("BOARD_LOCK_WAIT", "30"))
 STALE_WAIT = float(os.environ.get("BOARD_STALE_WAIT", "4"))
 # #813: a cold read fetches title/labels only of the cards changed since the copy (delta);
 # a full fetch when the last full one is older than FULL_AGE s, or on --full.
@@ -351,7 +360,9 @@ def is_open(repo, n, manager=False):
     router hands it to a worker): 4 "worker-ok".
     #1046: --manager also gives 4 "routed to WORKER" when routes.db has
     a row for the card, before the manager-label check: a held card the
-    manager took moved to Now, and the router later dropped the route."""
+    manager took moved to Now, and the router later dropped the route.
+    #1292: the live worker-ok label beats the snapshot {claude} tag (a
+    handed-off card), but not the manager label (the explicit claim)."""
     try:
         r = gh_limit.run([GH, "issue", "view", n, "-R", repo, "--json",
                           "state,labels", "-q",
@@ -367,11 +378,17 @@ def is_open(repo, n, manager=False):
             if w:  # #1046: a route holds it, even when labeled manager
                 print(f"routed to {w}")
                 return 4
-            if manager and (MANAGER_LABEL in labels
-                            or "{claude}" in snapshot_tags(n)):
+            if manager and MANAGER_LABEL in labels:
                 return 0
-            if manager and (WORKER_LABEL in labels or snapshot_agent(n)
-                            or snapshot_status(n) == QUEUED):
+            # #1499: a missing manager label is the handoff signal; a
+            # stale {claude} tag claims the card only when held back
+            # (blocked), as in #838. Else it falls to worker-ok (#1292).
+            if manager and "{claude}" in snapshot_tags(n) \
+                    and worker_card.held_back(labels):
+                return 0
+            # #1499: no worker-ok label is read; a worker's card is any
+            # open card without manager/blocked (worker_card.held_back)
+            if manager and (snapshot_agent(n) or snapshot_status(n) == QUEUED):
                 print(WORKER_LABEL)
                 return 4
             if manager and BLOCKED_LABEL in labels \
@@ -664,6 +681,12 @@ class Board:
         so look there only when it is missing; unarchive it (it is wanted
         again) unless unarchive is False. None: not on the board."""
         want = str(number)
+        it = self.find_direct(number, rank=rank)
+        if it is not False:  # #1339: one call; False: query failed, list all
+            if it and it["archived"] and unarchive:
+                self.archive_mutation("unarchive", it["id"])
+                print(f"board: #{number} was archived: restored", file=sys.stderr)
+            return it
         for arch in (False, True):
             it = next((i for i in self.items(rank=rank, archived=arch)
                        if str(i.get("content", {}).get("number")) == want), None)
@@ -672,6 +695,53 @@ class Board:
             if it["archived"] and unarchive:
                 self.archive_mutation("unarchive", it["id"])
                 print(f"board: #{number} was archived: restored", file=sys.stderr)
+            return it
+        return None
+
+    def find_direct(self, number, rank=False):
+        """#1339: the card of issue #N in ONE GraphQL call: the issue's own
+        projectItems (archived too), not a walk over every board item
+        (2338 calls in 3 h from `verify <- secretary`). The same call
+        fills the Status options, so set_status needs no extra read.
+        Same item shape as items(rank=True). None: not on this board.
+        False: the query failed (caller falls back to the full list)."""
+        owner, name = self.c["REPO"].split("/", 1)
+        st = ('field(name:"Status"){...on ProjectV2SingleSelectField'
+              '{id options{id name}}}')
+        q = ("query($o:String!,$r:String!,$n:Int!){viewer{login}"
+             "repository(owner:$o,name:$r){issue(number:$n){number title state updatedAt"
+             + RANK_Q + " projectItems(first:20,includeArchived:true){nodes{id updatedAt isArchived"
+             " project{id number owner{...on User{login} ...on Organization{login}} " + st + "}"
+             ' fieldValueByName(name:"Status"){...on ProjectV2ItemFieldSingleSelectValue{name}}'
+             ' agent:fieldValueByName(name:"Agent"){...on ProjectV2ItemFieldSingleSelectValue{name}}'
+             "}}}}}")
+        r = gh_limit.run([GH, "api", "graphql", "-f", "query=" + q, "-f", "o=" + owner,
+                          "-f", "r=" + name, "-F", f"n={number}"], timeout=60)
+        try:
+            d = json.loads(r.stdout)["data"] if r.returncode == 0 else None
+            c = d["repository"]["issue"] if d else None
+        except (ValueError, KeyError, TypeError):
+            c = None
+        if c is None:
+            return False
+        me = self.c["PROJECT_OWNER"]
+        me = (d.get("viewer") or {}).get("login") if me == "@me" else me
+        for i in (c.get("projectItems") or {}).get("nodes") or []:
+            pr = i.get("project") or {}
+            if str(pr.get("number")) != str(self.c["PROJECT"]) or \
+                    ((pr.get("owner") or {}).get("login") or "").lower() != (me or "").lower():
+                continue
+            f = pr.get("field") or {}
+            if self._status is None and f.get("id"):
+                self._status = (pr["id"], f["id"], {o["name"]: o["id"] for o in f["options"]})
+            raw = (i.get("fieldValueByName") or {}).get("name")
+            it = {"id": i["id"], "title": c.get("title"), "updated": i.get("updatedAt"),
+                  "raw": raw, "status": norm_status(raw), "state": c.get("state"),
+                  "iu": c.get("updatedAt"), "archived": bool(i.get("isArchived")),
+                  "content": {"number": c.get("number")}}
+            if rank:
+                it.update(rank_of(c), labels=labels_of(c),
+                          agent=(i.get("agent") or {}).get("name"))
             return it
         return None
 
@@ -846,7 +916,7 @@ class Board:
         if manager_labels():
             have = gh("issue", "view", number, "-R", self.c["REPO"], "--json",
                       "labels", "-q", ".labels[].name").split()
-            if WORKER_LABEL not in have and MANAGER_LABEL not in have:
+            if not worker_card.held_back(have):  # #1499
                 gh("issue", "edit", number, "-R", self.c["REPO"],
                    "--add-label", MANAGER_LABEL)
                 tag = ", manager"
@@ -951,10 +1021,7 @@ class Board:
             return
         try:
             os.makedirs(os.path.dirname(SYNC_STAMP), exist_ok=True)
-            tmp = f"{SYNC_STAMP}.{os.getpid()}"
-            with open(tmp, "w", encoding="utf-8") as f:
-                f.write(fp + "\n" + line)
-            os.replace(tmp, SYNC_STAMP)
+            write_atomic(SYNC_STAMP, fp + "\n" + line)
         except OSError:
             pass
 
@@ -1024,13 +1091,18 @@ class Board:
         return moved
 
     def move(self, number, status, say=True, user_asked=False):
+        if self._status is None and status.lower() != "now":
+            # #1339: find first: its one call also fills the Status options
+            self._found = (number, self.find(number, rank=True))
         name, _ = self.option(status)
         if name == "Now":  # #219: task lines decide Now, not moves
             die(f"#{number}: Now follows the task lines. Use: "
                 f'tools/doing "#{number} phrase" (runs board sync-now)')
         prior_drop(number)  # #132: an explicit move wins
         # #423: rank=True fetches labels + Agent: the snapshot keeps the tags
-        it = self.find(number, rank=True)  # #802: an archived card comes back
+        f, self._found = getattr(self, "_found", None), None
+        # #802: an archived card comes back
+        it = f[1] if f and f[0] == number else self.find(number, rank=True)
         if it is None:
             die(f"#{number} is not on the board")
         if name == "Done" and it.get("state") == "OPEN" and not user_asked \
@@ -1242,7 +1314,42 @@ class Board:
             got = self.read_copy(None)
         if got is not None:
             return got
+        if CARDS_TTL <= 0:
+            return self.fetch_items()
+        lk = self.take_refresh_lock()  # #1603: one fetch, the rest read its copy
+        try:
+            got = self.read_copy(CARDS_TTL) if lk else None
+            if got is None and not lk and os.path.exists(CARDS_CACHE):
+                got = self.read_copy(None)  # lock wait timed out: stale copy
+            if got is not None:
+                return got
+            return self.fetch_items()
+        finally:
+            if lk:
+                lk.close()
+
+    def take_refresh_lock(self):
+        """#1603: flock on CARDS_CACHE.lock, waiting up to LOCK_WAIT s.
+        The open file when taken, else None (timeout or no lock file)."""
+        try:
+            os.makedirs(os.path.dirname(CARDS_CACHE), exist_ok=True)
+            f = open(CARDS_CACHE + ".lock", "a")
+        except OSError:
+            return None
+        end = time.time() + LOCK_WAIT
+        while True:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return f
+            except OSError:
+                if time.time() >= end:
+                    f.close()
+                    return None
+                time.sleep(0.05)
+
+    def fetch_items(self):
         full_t, full_n = int(time.time()), None
+        t_read = time.time()  # #1510: a write after this makes the saved copy stale
         items = self.delta_items() if CARDS_TTL > 0 and not FULL else None
         if items is not None and len(items) < self._full_n * SHORT_RATIO:
             print(f"board: delta read has {len(items)} cards, last full read {self._full_n}: "
@@ -1260,10 +1367,9 @@ class Board:
                            for i in items]}
             try:
                 os.makedirs(os.path.dirname(CARDS_CACHE), exist_ok=True)
-                tmp = f"{CARDS_CACHE}.{os.getpid()}"
-                with open(tmp, "w") as f:
-                    json.dump(d, f)
-                os.replace(tmp, CARDS_CACHE)
+                write_atomic(CARDS_CACHE, json.dumps(d))
+                if os.path.getmtime(WROTE_STAMP) >= t_read:
+                    os.utime(CARDS_CACHE, (0, 0))  # a write raced this read: next read re-reads
             except OSError:
                 pass  # no cache is only slower
         return items
@@ -1920,6 +2026,16 @@ def sibling_titles(a, b):
     ca, cb = re.findall(r"\b\d+/\d+\b", a), re.findall(r"\b\d+/\d+\b", b)
     if ca and cb and ca != cb:
         return True
+    # #1354: "phase 4" vs "phase 5" (also 1a, 10) and "batch 1 of 4" vs
+    # "batch 2 of 4": planned siblings, not duplicates
+    pha = re.findall(r"\bphase\s+(\d+[a-z]?)\b", a, re.I)
+    phb = re.findall(r"\bphase\s+(\d+[a-z]?)\b", b, re.I)
+    if pha and phb and pha != phb:
+        return True
+    bta = re.findall(r"\bbatch\s+(\d+)\s+of\s+\d+", a, re.I)
+    btb = re.findall(r"\bbatch\s+(\d+)\s+of\s+\d+", b, re.I)
+    if bta and btb and bta != btb:
+        return True
     # #1231: both titles name PRs or cards ("PR 905", "#844") and the sets
     # differ: different work, e.g. "Review follow-up: PR 905 (part of #844)"
     ra = set(re.findall(r"(?:\bPR\s*|#)(\d+)", a))
@@ -1927,6 +2043,65 @@ def sibling_titles(a, b):
     if ra and rb and ra != rb:
         return True
     return a.startswith("UX check failed:") and b.startswith("UX check failed:")
+
+
+TWIN_STOP = set("a an and the of to in on for from with by is are be not no it its at as or this that "
+                "add fix make board card cards tools tool new use when after before p0 p1 p2 p3 "
+                "part phase step wip".split())
+TWIN_PATH_RE = re.compile(r"\b(?:tools|modules|tests|wiki)/[\w./-]*\w")
+
+
+def twin_terms(title):
+    """#1641: key terms of a title: lower-case words (hyphenated names stay
+    whole), no stopwords, no "#N" numbers; "exit 4" gives {"exit", "4"}."""
+    t = re.sub(r"#\d+", " ", (title or "").lower())
+    return {w for w in re.findall(r"[a-z0-9]+(?:[-_][a-z0-9]+)*", t) if w not in TWIN_STOP}
+
+
+def twin_paths(body):
+    return set(TWIN_PATH_RE.findall(body or ""))
+
+
+def likely_twin(a, b):
+    """#1641: a, b = (title, body). Twins: a shared file path (tools/...,
+    modules/..., tests/...) named in both bodies AND >= 2 shared key
+    title terms. Title wording alone is too weak (#1591/#1606/#1628 scored
+    0.73/0.61/0.57 on the lint ratio). Planned siblings never match."""
+    if sibling_titles(a[0] or "", b[0] or ""):
+        return False
+    return bool(twin_paths(a[1]) & twin_paths(b[1])) and len(twin_terms(a[0]) & twin_terms(b[0])) >= 2
+
+
+def names_card(n, *texts):
+    """#1641: True when any text mentions "#N" (not "#N0"): a card that names
+    another is a planned follow-up of it, never its twin."""
+    return any(re.search(rf"#{n}(?!\d)", t or "") for t in texts)
+
+
+def open_issue_rows(repo):
+    """#1641: open issues of REPO as {number, title, body}; one gh call."""
+    rows = gh("issue", "list", "-R", repo, "--state", "open", "--limit", "500",
+              "--json", "number,title,body", parse=True)
+    if not isinstance(rows, list) or not all(isinstance(r, dict) and "number" in r for r in rows):
+        raise ValueError("unexpected issue list")
+    return rows
+
+
+def find_twin(repo, title, body):
+    """#1641: (number, title) of the first open card that looks like a
+    twin of the new one, else None. A failed read only warns: filing is
+    never blocked by a gh outage."""
+    try:
+        rows = open_issue_rows(repo)
+    except (SystemExit, ValueError):
+        print("board: twin check skipped (gh read failed)", file=sys.stderr)
+        return None
+    for r in rows:
+        if names_card(r["number"], title, body):
+            continue
+        if likely_twin((title, body), (r.get("title"), r.get("body"))):
+            return r["number"], r.get("title")
+    return None
 
 
 def lint(b, days=None, now=None):
@@ -1997,6 +2172,7 @@ def lint(b, days=None, now=None):
     # #853: normalise each title once; SequenceMatcher keeps seq2 indexed and
     # the two cheap upper bounds skip nearly every pair (O(n^2) pairs, 300 cards).
     titles = [norm(i["title"]) for i in cards]
+    seen_pairs = set()
     for x in range(len(cards)):
         m = difflib.SequenceMatcher(None)
         m.set_seq2(titles[x])
@@ -2008,16 +2184,42 @@ def lint(b, days=None, now=None):
                     continue
                 out.append(f"#{a['content']['number']} and #{c['content']['number']} may be duplicates: "
                            f"{a['title']!r} / {c['title']!r}")
+                seen_pairs.add((a["content"]["number"], c["content"]["number"]))
+    # #1641: the same scorer as `board add` (shared path + 2 key terms)
+    try:
+        rows = {r["number"]: r for r in open_issue_rows(b.c["REPO"])}
+    except (SystemExit, ValueError):
+        rows = {}
+    nums = sorted(i["content"]["number"] for i in cards if i["content"]["number"] in rows)
+    for x, n1 in enumerate(nums):
+        for n2 in nums[x + 1:]:
+            if (n1, n2) in seen_pairs:
+                continue
+            r1, r2 = rows[n1], rows[n2]
+            if names_card(n1, r2["title"], r2["body"]) or names_card(n2, r1["title"], r1["body"]):
+                continue
+            if likely_twin((r1["title"], r1["body"]), (r2["title"], r2["body"])):
+                out.append(f"#{n1} and #{n2} look like twins (same file, same key terms): "
+                           f"{r1['title']!r} / {r2['title']!r}")
     for line in out:
         print(line)
+
+
+NOT_TWIN = None  # #1641: set by add_args
 
 
 def add_args(a):
     """#224: STATUS TITLE [BODY] [--label L]... -> (positional, labels),
     or None when the shape is wrong (then main prints usage)."""
     pos, labels, i, fpath = [], [], 0, None
+    global NOT_TWIN
+    NOT_TWIN = None
     while i < len(a):
-        if a[i] == "--label":
+        if a[i] == "--not-twin":  # #1641: "#N: reason"
+            if i + 1 >= len(a) or not re.match(r"#?\d+:\s*\S", a[i + 1]) or NOT_TWIN:
+                return None
+            NOT_TWIN = a[i + 1]; i += 2
+        elif a[i] == "--label":
             if i + 1 >= len(a) or not a[i + 1]:
                 return None
             labels.append(a[i + 1]); i += 2
@@ -2051,6 +2253,11 @@ def stale_copy():
         return
     try:
         os.utime(CARDS_CACHE, (0, 0))  # #792: stale, but kept as the last copy
+    except OSError:
+        pass
+    try:  # #1510: a read running now must not save its copy as fresh
+        with open(WROTE_STAMP, "w"):  # plain-write: empty stamp, only its mtime counts
+            pass
     except OSError:
         pass
     try:
@@ -2119,7 +2326,15 @@ def main(a):
     elif cmd == "add" and len(a) >= 3 and add_args(a[1:]):
         pos, labels = add_args(a[1:])
         duty("board-add")  # #1134
-        b.add(pos[0], pos[1], pos[2] if len(pos) == 3 else "", labels)
+        body = pos[2] if len(pos) == 3 else ""
+        if NOT_TWIN:  # #1641: the override and its reason stay on the card
+            body = (body + "\n\n" if body else "") + f"Not a twin of {NOT_TWIN}"
+        else:
+            tw = find_twin(b.c["REPO"], pos[1], body)
+            if tw:
+                die(f"#{tw[0]} looks like a twin: {tw[1]} "
+                    f"(override: --not-twin \"#{tw[0]}: reason\")", 3)
+        b.add(pos[0], pos[1], body, labels)
     elif cmd == "ensure" and len(a) == 2 and a[1].strip():
         b.ensure(a[1])
     elif cmd == "answered" and len(a) == 2 and a[1].lstrip("#").isdigit():

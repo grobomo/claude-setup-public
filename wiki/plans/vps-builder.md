@@ -1,6 +1,7 @@
 # Plan: modular VPS builder (secure a new server to our standard)
+<!-- Index: Modular VPS builder: secure a new server to our standard || draft, #68 -->
 
-Status: building: the CI twice-run check left (monitoring role built: #1254). Accepted 2026-12-08 (engine: [0029](../decisions/0029-ansible-for-vps-builder.md)); question 2 answered (deploy user). Built: 16 roles under `modules/vps-builder/roles/` (updates, admin, deploy, ssh root off, firewall, timezone, journald, auditd, selinux, CIS baseline, logs, claude code, remote workers) and fleet deploy.
+Status: built (CI twice-run check: #1274; its workflow YAML waits for the manager). Accepted 2026-12-08 (engine: [0029](../decisions/0029-ansible-for-vps-builder.md)); question 2 answered (deploy user). Built: 16 roles under `modules/vps-builder/roles/` (updates, admin, deploy, ssh root off, firewall, timezone, journald, auditd, selinux, CIS baseline, logs, claude code, remote workers) and fleet deploy.
 Card: claude-comms#68. Test bed: the second VPS ("vps2").
 
 ## Goal (user, 2026-12-08)
@@ -99,7 +100,7 @@ mode are exactly that, from distro packages only.
 
 1. Sixteen roles under `modules/vps-builder/roles/` and fleet deploy (built: #5).
 2. Monitoring role: a role that installs the monitoring agent we already use on the first server (see `modules/monitoring/`), with a syntax check and a role test. Vet the software first (rule 6). (built: #1254: role `vps_monitoring` installs the heartbeat sender; login alerts and digest need the private board, so they are not in it. Open: the GitHub-side check watches one heartbeat issue, so a second server's issue is not alarmed yet.)
-3. CI twice-run check: a job that applies the playbook twice in a container and fails if the second run reports changes (idempotence). The workflow file itself goes under "## Needs the manager" (worker tokens cannot push workflows).
+3. CI twice-run check: a job that applies the playbook twice in a container and fails if the second run reports changes (idempotence). The workflow file itself goes under "## Needs the manager" (worker tokens cannot push workflows). (built: #1274: `modules/vps-builder/check-playbook-idempotent.sh` plus `idempotence-check.yml`, see [howto](../howto/vps-idempotence-ci.md))
 
 Not in this list: applying roles to a real server (deploy-fleet needs one approval and gsu).
 

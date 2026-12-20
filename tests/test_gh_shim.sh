@@ -79,5 +79,38 @@ check "S15 without GH_CALLER the code text is the name (the bug)" '! awk -F"\t" 
 out=$(GH_LIMIT_DIR=/proc/nope/x PATH=$P gh issue view 9); rc=$?
 check "S12 log failure does not break gh" '[ $rc = 0 ] && [ "$out" = "ARGS:issue view 9" ]'
 
+# #1588: secondary limit seen through the shim -> shared block; next caller waits / fails fast
+cat > "$T/real/gh" <<'STUB'
+#!/bin/sh
+echo x >> "$COUNT"
+echo "HTTP 403: You have exceeded a secondary rate limit. retry-after: 30" >&2
+exit 1
+STUB
+export COUNT=$T/count; : > "$COUNT"
+rm -f "$T/state/blocked-until"
+out=$(PATH=$P gh pr list 2>&1); rc=$?
+check "S20 limit answer passes through (rc 1, text kept) and writes the block mark" '[ $rc = 1 ] && echo "$out" | grep -q "secondary rate limit" && [ -s $T/state/blocked-until ] && [ "$(wc -l < $COUNT)" = 1 ]'
+out=$(PATH=$P GH_LIMIT_MAX_SLEEP=5 gh pr list 2>&1); rc=$?
+check "S21 second caller during the block (longer than cap): rc 75, real gh not called" '[ $rc = 75 ] && [ "$(wc -l < $COUNT)" = 1 ]'
+out=$(PATH=$P GH_LIMIT_SLEEP_LOG=$T/sl gh pr list 2>&1); rc=$?
+check "S22 second caller within the cap waits (sleep logged) then makes exactly one call" '[ -s $T/sl ] && [ "$(wc -l < $COUNT)" = 2 ]'
+rm -f "$T/state/blocked-until"
+out=$(PATH=$P GH_SHIM_SKIP=1 gh pr list 2>&1); rc=$?
+check "S23 inside gh_limit.run (GH_SHIM_SKIP): shim writes no block" '[ ! -e $T/state/blocked-until ]'
+# #1625: the shim forks gh itself (no subprocess import: 25 ms per call on a
+# busy host) and still reports a signal death like a shell does (128+N).
+cat > "$T/real/gh" <<'STUB'
+#!/bin/sh
+[ "$1" = die ] && kill -9 $$
+echo "E-OUT" >&2
+exit 3
+STUB
+PATH=$P gh die; rc=$?
+check "S24 real gh killed by signal 9: exit 137" '[ $rc = 137 ]'
+out=$(PATH=$P gh x 2>&1 >/dev/null); rc=$?
+check "S25 stderr copied, exit 3 kept" '[ "$out" = E-OUT ] && [ $rc = 3 ]'
+out=$(cd "$ROOT/tools" && python3 -X importtime -c "import runpy,sys;sys.argv=[\"gh\"];sys.path.insert(0,\".\");
+import gh_limit" 2>&1 | grep -cE "\| +subprocess$")
+check "S26 gh_limit import does not load subprocess" '[ "$out" = 0 ]'
 echo "passed $pass, failed $fail"
 [ $fail = 0 ]

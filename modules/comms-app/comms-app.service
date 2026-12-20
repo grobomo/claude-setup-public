@@ -12,7 +12,8 @@ StartLimitBurst=3
 EnvironmentFile=%h/.config/claude-setup/comms-app.env
 Environment=GH=%h/.local/bin/gh
 ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/comms-app/serve-comms-app.py
-Restart=on-failure
+# always, not on-failure: SIGTERM is a clean exit (#1615).
+Restart=always
 # Back-off, systemd >= 254 (systemd.service(5)): 10 s, then
 # rising in 5 steps to 300 s, and it stays there.
 RestartSec=10
@@ -23,6 +24,12 @@ RestartMaxDelaySec=300
 # Over MemoryHigh the kernel slows it first; MemoryMax kills it.
 MemoryHigh=100M
 MemoryMax=160M
+# #1621: protect the victim too (RCA 0031: a leaker ate the RAM
+# and the app died). MemoryMin = reclaim protection, must stay
+# below MemoryHigh. OOMScoreAdjust: the kernel kills it last.
+# Sources: systemd.resource-control(5), systemd.exec(5).
+MemoryMin=60M
+OOMScoreAdjust=-500
 
 [Install]
 WantedBy=default.target

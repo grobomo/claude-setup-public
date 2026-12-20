@@ -16,8 +16,8 @@ cat >"$GH" <<'FAKEGH'
 echo "$*" >>"$FAKE/calls"
 [ -e "$FAKE/fail" ] && { echo "boom" >&2; exit 1; }
 case "$1" in
-  api) case "$2" in
-         */runs) cat "$FAKE/runs.json" ;;
+  api) case "$*" in
+         */runs\ *) cat "$FAKE/runs.json" ;;
          */jobs) cat "$FAKE/jobs.json" ;;
        esac ;;
   run) cat "$FAKE/log.txt" ;;
@@ -75,6 +75,15 @@ import json;e=json.loads(open(\"$INBOX\").readline())
 t=e[\"log_tail\"];assert len(t.splitlines())<=150 and len(t.encode())<=20480
 assert t.splitlines()[-1].startswith(\"L399\")"'
 
+# FAIL line 500 lines before the end survives; cap holds
+python3 -c '
+for i in range(600): print("unit\tTest\t"+("FAIL: test_serve_comms_app.sh case 7" if i==100 else "L%03d "%i+"x"*94))' >"$FAKE/log.txt"
+runs 1 5 6; run
+chk "early FAIL line kept, cap holds" 'python3 -c "
+import json;e=json.loads(open(\"$INBOX\").read().splitlines()[-1])
+t=e[\"log_tail\"];assert \"FAIL: test_serve_comms_app\" in t and len(t.encode())<=20480
+assert \"L599\" in t.splitlines()[-1]"'
+
 # seen cap 2000, oldest dropped
 python3 -c 'import json;json.dump(list(range(10,2010)),open("'"$SEEN"'","w"))'
 runs 5000 ; run
@@ -84,5 +93,28 @@ import json;s=json.load(open(\"$SEEN\"));assert len(s)==2000 and s[-1]==5000 and
 # STOP-ALL: nothing happens
 rm -rf "$STATE_DIR"; mkdir -p "$STATE_DIR"; touch "$STATE_DIR/STOP-ALL"; : >"$FAKE/calls"; run
 chk "STOP-ALL: no gh call, no state" '[ $RC = 0 ] && [ ! -s "$FAKE/calls" ] && [ ! -e "$SEEN" ]'
+
+# #1625: conditional request. The fake answers like gh -i: headers + ETag, and
+# 304 (gh exits 1, "HTTP 304") when If-None-Match matches.
+cat >"$GH" <<'FAKEGH'
+#!/bin/bash
+echo "$*" >>"$FAKE/calls"
+case "$1" in
+  api) case "$*" in
+         */runs\ *) if [[ "$*" == *"If-None-Match: \"e1\""* ]]; then echo "gh: HTTP 304" >&2; exit 1; fi
+                 printf 'HTTP/2.0 200 OK\r\nEtag: "e1"\r\n\r\n'; cat "$FAKE/runs.json" ;;
+         */jobs) cat "$FAKE/jobs.json" ;;
+       esac ;;
+  run) cat "$FAKE/log.txt" ;;
+esac
+FAKEGH
+rm -rf "$STATE_DIR"; printf 'line1\n' >"$FAKE/log.txt"; : >"$FAKE/calls"
+runs 1; run; rm -f "$STATE_DIR/roles/ci/etag.txt"; runs 1 2; run
+chk "etag: first run stores it" '[ "$(cat "$STATE_DIR/roles/ci/etag.txt")" = "\"e1\"" ]'
+: >"$FAKE/calls"; wc -c <"$INBOX" >"$T/inbox.size"; run
+chk "etag: second call sends If-None-Match" 'grep -q "If-None-Match: \"e1\"" "$FAKE/calls"'
+chk "etag: 304 -> exit 0, one call, nothing new, says unchanged" '[ $RC = 0 ] && [ "$(wc -l <"$FAKE/calls")" = 1 ] && grep -q "unchanged (304)" <<<"$OUT" && [ "$(wc -c <"$INBOX" 2>/dev/null || echo 0)" = "$(cat "$T/inbox.size" 2>/dev/null || echo 0)" ]'
+rm -f "$STATE_DIR/roles/ci/etag.txt"; : >"$FAKE/calls"; run
+chk "etag: no stored etag -> full read, no If-None-Match" '! grep -q "If-None-Match" "$FAKE/calls" && [ -s "$STATE_DIR/roles/ci/etag.txt" ]'
 
 echo "$P passed, $F failed"; [ "$F" = 0 ]

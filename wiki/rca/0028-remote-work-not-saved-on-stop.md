@@ -1,4 +1,5 @@
 # 0028: stop-all did not save a remote worker's work
+<!-- Index: RCA 0028: stop-all did not save a remote worker's work -->
 
 Found: 2026-12-15, card #630 (seen in the #620 live test, a remote worker stopped).
 

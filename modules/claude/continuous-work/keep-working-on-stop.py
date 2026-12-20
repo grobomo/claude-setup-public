@@ -173,6 +173,19 @@ def only_p0(lines, card):
     return keep, len(lines) - len(keep)
 
 
+def p0_running(kept, card, msg):
+    """#1580: the P0 card N with open {p0-of-N} cards is the manager's
+    work in progress. True when the reply names N, one of those cards,
+    "p0-of-N" or a "P0 PR": then N and its sub-cards are not "unblocked
+    work left". False when there is no sub-card or the reply names none."""
+    subs = [l.split(" ", 1)[0].lstrip("#") for l in kept
+            if f"{{p0-of-{card}}}" in _tags(l)]
+    if not subs:
+        return False
+    ids = "|".join(re.escape(x) for x in [str(card)] + subs)
+    return bool(re.search(rf"#(?:{ids})\b|p0-of-{card}\b|\bP0 PRs?\b", msg))
+
+
 def board_next():
     """Cards in Queued, from the board snapshot ([] if none, missing or off: fail open).
     #141: the old names [Next] and [Inbox] count too (snapshot written
@@ -440,6 +453,11 @@ REVIEW_REASON = ("{} worker PR(s) wait for review; review/merge first (#275):\n{
                  "user, move its card to 'Waiting on user'. Asked once per set of PRs.")
 
 
+def card_tag(x):
+    """#1629: "#N " for a worker PR; a manager PR has no card: ""."""
+    return f"#{x['card']} " if x.get("card") else ""
+
+
 def reviews_waiting(sid):
     """#312: worker PRs waiting for my review, from the router heartbeat
     (no live gh call at stop time). Stale heartbeat (> REVIEW_HB_MAX_MIN,
@@ -472,13 +490,14 @@ def reviews_waiting(sid):
 UNTRIAGED_REASON = ("{} urgent Queued card(s) wait untriaged: workers skip them (no "
                     "worker-ok), nobody owns them (#343):\n{}\n"
                     "For each: add worker-ok or tag {{claude}} with a reason "
-                    "(gh issue edit N --add-label worker-ok, or: tools/board agent N claude "
+                    "(gh issue edit N --add-label worker-ok; a card held with manager: "
+                    "tools/route-act relabel N; or: tools/board agent N claude "
                     "plus a comment why).")
 
 
 STARVED_REASON = ("{} starved (idle, no worker-ok card for 5+ min) (#403): "
                   "queue worker-ok cards or split one (gh issue edit N "
-                  "--add-label worker-ok).")
+                  "--add-label worker-ok; a held card: tools/route-act relabel N).")
 
 
 def untriaged_waiting(key="untriaged"):
@@ -718,7 +737,7 @@ def main():
             rv = reviews_waiting(sid)
             if rv:
                 log(f"{sid} block: triage pace, {len(rv)} worker PR(s) to review")
-                lst = "\n".join(f"#{x.get('card')} {x.get('worker')}: {x['pr']}" for x in rv[:10])
+                lst = "\n".join(f"{card_tag(x)}{x.get('worker')}: {x['pr']}" for x in rv[:10])
                 print(json.dumps({"decision": "block", "reason": REVIEW_REASON.format(len(rv), lst)}))
                 return 0
             log(f"{sid} allow: triage pace (weekly cap near), queues empty")
@@ -764,6 +783,9 @@ def main():
             p0 = p0_card()
             if p0 is not None:  # #385: all hands on P0, other cards wait
                 nxt, held = only_p0(nxt, p0)
+                if nxt and p0_running(nxt, p0, msg):
+                    log(f"{sid} P0 #{p0}: named in the reply, in progress (#1580)")
+                    nxt = []
                 if held:
                     log(f"{sid} P0 #{p0}: {held} other Queued card(s) wait")
             if nxt and ship_running():
@@ -796,9 +818,9 @@ def main():
             if rv:
                 log(f"{sid} block: WAITING with {len(rv)} worker PR(s) to review")
                 now = time.time()
-                lst = "\n".join(f"#{x.get('card')} {x.get('worker')}: {x['pr']}"
+                lst = "\n".join(f"{card_tag(x)}{x.get('worker')}: {x['pr']}"
                                 f" ({int((now - x.get('since', now)) // 60)} min)" for x in rv[:10])
-                ids = "\n".join(f"{x.get('card')} {x['pr']}" for x in rv[:10])  # no minutes: they change
+                ids = "\n".join(f"{x.get('card') or 'manager'} {x['pr']}" for x in rv[:10])  # no minutes: they change
                 block(sid, "WAITING with", ids, REVIEW_REASON.format(len(rv), lst))
                 return 0
             why = idle_restart_reason(data, sid)

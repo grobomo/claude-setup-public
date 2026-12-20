@@ -1,4 +1,5 @@
 # 0001: secretary "since" mark stuck
+<!-- Index: RCA 0001: secretary since mark stuck -->
 
 Found: 2026-12-10 CST, by Claude while checking #128 (a card
 stayed "Waiting" after the user replied). Fix: ship 7a4f161.

@@ -20,9 +20,7 @@ Env: GH_LIMIT_DIR (state dir), GH_LIMIT_RETRIES (2), GH_LIMIT_MAX_SLEEP (120),
 GH_LIMIT_SLEEP_LOG (tests: append the seconds here instead of sleeping).
 """
 import os
-import random
 import re
-import subprocess
 import sys
 import time
 
@@ -37,7 +35,8 @@ DIR = os.environ.get("GH_LIMIT_DIR",
 CALLS_LOG = os.path.join(DIR, "calls.tsv")
 BLOCK_FILE = os.path.join(DIR, "blocked-until")
 HIT_LOG = os.path.join(DIR, "hits.tsv")
-SECONDARY_RX = re.compile(r"secondary rate limit|abuse detection|rate limit exceeded.*retry", re.I)
+# #1339: also the primary "API rate limit already exceeded"
+SECONDARY_RX = re.compile(r"secondary rate limit|abuse detection|rate limit (?:already )?exceeded", re.I)
 RETRY_RX = re.compile(r"retry-after:?\s*(\d+)|(?:try again|retry)[^0-9]{0,30}?(\d+)\s*(?:second|sec)", re.I)
 BASE_WAIT = 60
 MAX_LOG_BYTES = int(os.environ.get("GH_LIMIT_MAX_LOG_BYTES", 1024 * 1024))
@@ -67,10 +66,7 @@ def _trim(path):
         f.seek(-(MAX_LOG_BYTES // 2), os.SEEK_END)
         data = f.read()
     data = data.split(b"\n", 1)[-1]  # drop the cut first line
-    tmp = f"{path}.{os.getpid()}.tmp"
-    with open(tmp, "wb") as f:
-        f.write(data)
-    os.replace(tmp, path)
+    write_atomic(path, data)
 
 
 def _append(path, line):
@@ -110,6 +106,7 @@ def blocked_for():
 def wait_for(attempt, hint):
     """Seconds to wait after the attempt-th secondary hit: the server's
     hint if given, else BASE_WAIT * 2^attempt; plus 0-50% jitter."""
+    import random  # lazy (#1625): 25 ms of import on every shim call
     base = hint if hint else BASE_WAIT * (2 ** attempt)
     return base * (1 + random.random() * 0.5)
 
@@ -170,9 +167,30 @@ def log_call(caller, args, sub="-", parent="?"):
                        f"\t{sub or '-'}\t{parent or '?'}")
 
 
-def run(argv, timeout=60, caller=None):
-    """argv = [gh, ...]. Returns subprocess.CompletedProcess (text)."""
+def note_hit(err, caller, args, attempt=0):
+    """On a secondary-limit answer in err (stderr text): log the hit and write
+    the shared block-until mark. Returns True if err was a limit answer.
+    Docs: 403/429, retry-after, else wait at least a minute, then exponential."""
+    if not is_secondary(err):
+        return False
+    cap = float(os.environ.get("GH_LIMIT_MAX_SLEEP", "120"))
+    w = min(wait_for(attempt, retry_after(err)), cap)
+    _append(HIT_LOG, f"{int(time.time())}\t{caller}\t{' '.join(args[:2])}")
+    try:
+        if ENABLED:
+            os.makedirs(DIR, exist_ok=True)
+            write_atomic(BLOCK_FILE, str(time.time() + w))
+    except OSError:
+        pass
+    return True
+
+
+def run(argv, timeout=60, caller=None, out_path=None):
+    """argv = [gh, ...]. Returns subprocess.CompletedProcess (text).
+    out_path (#1624): stdout goes to that file (r.stdout is ""), so a big
+    answer is never held in memory here; the caller reads it by line."""
     global _parent
+    import subprocess  # lazy (#1625)
     caller = caller or os.path.basename(sys.argv[0] or "?")
     cap = float(os.environ.get("GH_LIMIT_MAX_SLEEP", "120"))
     retries = int(os.environ.get("GH_LIMIT_RETRIES", "2"))
@@ -188,18 +206,17 @@ def run(argv, timeout=60, caller=None):
             _parent = parent_name()
         log_call(caller, argv[1:3], SUB, _parent)
         # GH_SHIM_SKIP: this row is logged; tools/gh-shim/gh must not add another (#820)
-        r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout,
-                           env=dict(os.environ, GH_SHIM_SKIP="1"))
+        kw = dict(stderr=subprocess.PIPE, text=True, timeout=timeout,
+                  env=dict(os.environ, GH_SHIM_SKIP="1"))
+        if out_path:
+            with open(out_path, "w") as fo:  # plain-write: one-shot output, #1624
+                r = subprocess.run(argv, stdout=fo, **kw)
+            r.stdout = ""
+        else:
+            r = subprocess.run(argv, stdout=subprocess.PIPE, **kw)
         out = r.stderr or ""  # stderr only: a card body in stdout may quote the limit
         if r.returncode == 0 or not is_secondary(out):
             return r
-        w = min(wait_for(attempt, retry_after(out)), cap)
-        _append(HIT_LOG, f"{int(time.time())}\t{caller}\t{' '.join(argv[1:3])}")
-        try:
-            if ENABLED:
-                os.makedirs(DIR, exist_ok=True)
-                write_atomic(BLOCK_FILE, str(time.time() + w))
-        except OSError:
-            pass
+        note_hit(out, caller, argv[1:], attempt)
         # the loop top sleeps out the block we just wrote
     return r

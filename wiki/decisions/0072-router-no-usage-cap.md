@@ -1,4 +1,5 @@
 # 0072: router has no usage cap (use 100% of quota)
+<!-- Index: 0072: router has no usage cap (use 100% of quota, #612) || accepted -->
 
 Status: accepted, 2026-12-15 (card #612). Decided by the user.
 

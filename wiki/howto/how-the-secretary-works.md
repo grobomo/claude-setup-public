@@ -1,4 +1,5 @@
 # How the GitHub "secretary" works
+<!-- Index: How the GitHub secretary works || #73 -->
 
 How your GitHub messages reach Claude, and how replies get back.
 Code: tools/secretary. Design: [plans/github-secretary.md](../plans/github-secretary.md).

@@ -1,4 +1,5 @@
 # Plan: alarms get resolved, not just shown (#1172)
+<!-- Index: Alarms get resolved (#1172) || step 0 done (0107), step 3 done (runbook), steps 1-2 planned -->
 
 Status: step 0 done 2026-12-17 (decision [0107](../decisions/0107-watchdog-escalation-on.md)); step 3 done (runbook [alarm-runbook](../howto/alarm-runbook.md)); steps 1-2 done (#1178). Manager card #1172. Reviewed by a fresh subagent 2026-12-17.
 

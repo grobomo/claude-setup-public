@@ -88,6 +88,9 @@ elif a[:2] == ["issue", "create"]:
     n = str(len(st["issues"]) + 1); st["issues"][n] = {"title": arg("--title"), "state": "OPEN", "body": arg("--body"),
         "labels": [a[k + 1] for k, x in enumerate(a) if x == "--label"]}  # #423
     out = "https://github.com/OWNER/REPO/issues/" + n
+elif a[:2] == ["issue", "list"]:  # #1641: twin check reads open issues
+    out = json.dumps([{"number": int(n), "title": v.get("title", ""), "body": v.get("body", "")}
+                      for n, v in st["issues"].items() if v.get("state", "OPEN") == "OPEN"])
 elif a[:2] == ["issue", "edit"] and "--add-label" in a:  # #410
     st["issues"].setdefault(a[2], {"state": "OPEN"}).setdefault("labels", []).append(arg("--add-label"))
 elif a[:2] == ["issue", "edit"] and "--remove-label" in a:  # #655
@@ -242,7 +245,9 @@ check "27 adopt again: no second card" '[ "$out" = "#90 already on the board" ] 
 # #990: adopt follows the #901 opt-out rule (manager_labels)
 mkiss() { python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); s["issues"][sys.argv[2]]={"title":"t"+sys.argv[2],"state":"OPEN","labels":sys.argv[3:]}; json.dump(s,open(sys.argv[1],"w"))' "$STATE" "$@"; }
 mkiss 9901 worker-ok; out=$($B adopt 9901 2>&1)
-check "27b adopt worker-ok issue: no manager label (#990)" '[ "$out" = "#9901 -> Queued (adopted)" ] && [ "$(labels 9901)" = worker-ok ]'
+check "27b #1499 adopt worker-ok issue: label ignored, manager added" '[ "$out" = "#9901 -> Queued (adopted, manager)" ] && labels 9901 | grep -q manager'
+mkiss 9904 blocked; out=$($B adopt 9904 2>&1)
+check "27b2 #1499 adopt blocked issue: held already, no label added" '[ "$out" = "#9904 -> Queued (adopted)" ] && [ "$(labels 9904)" = blocked ]'
 mkiss 9902 manager; out=$($B adopt 9902 2>&1)
 check "27c adopt manager issue: label not added twice (#990)" '[ "$out" = "#9902 -> Queued (adopted)" ] && [ "$(labels 9902)" = manager ]'
 mkiss 9903; out=$(CLAUDE_AGENT=claude3 $B adopt 9903 2>&1)

@@ -1,4 +1,5 @@
 # Alarm runbook: who acts, first step (#1172)
+<!-- Index: Alarm runbook: owner and first action per alarm (#1172) -->
 
 Every alarm line in the app (from `tools/worker-alarm show` and the office watchdog) has an owner and a first action here. The watchdog escalates a line that stays up (decision [0107](../decisions/0107-watchdog-escalation-on.md)): a secretary item at its 2nd run in a row (10 min), then a comment on the card. Plan: [alarm-resolution](../plans/alarm-resolution.md).
 
@@ -6,7 +7,7 @@ Owner "manager" means the manager Claude acts; "user" means it goes to Pending a
 
 ## Router and queue
 
-- ALL IDLE / NO CARDS (manager): workers have no worker-ok card. Write "Plan:" specs on Queued cards now (worker priority 1). Never refill by hand from an empty-queue bug: fix the router.
+- ALL IDLE / NO CARDS (manager): workers have no startable card (not manager, not blocked). Write "Plan:" specs on Queued cards now (worker priority 1). Never refill by hand from an empty-queue bug: fix the router.
 - ROUTER OFF (manager): `ROUTE_ENABLED` is not 1 in the wake env. Find who turned it off (changelog) before turning it on.
 - ROUTER DEAD (manager): no router heartbeat (check `claude-wake.timer` and `ROUTE_ENABLED`), or routes.db unreadable (check disk space and the file; never delete the db).
 - ROUTER ERRORS (manager): router steps fail. Read the router log for the named step; fix the step, not the alarm.
@@ -17,12 +18,19 @@ Owner "manager" means the manager Claude acts; "user" means it goes to Pending a
 - PR CAP (manager): the worker's PRs wait for review. Only fires when ROUTE_MAX_OPEN_PRS is set above 0; the default is no cap (#1174, decision 0108). Review them now ([review-worker-prs](review-worker-prs.md)).
 - STUCK PR (manager): fix runs used up. Read the failing check; take the PR over, send a sharper spec, or close it and re-spec the card (example: #844, diagnose first).
 - CRASHED (manager): process gone, router did not clean up. Check the route log; the router frees the row on its next run, else report a router bug.
+- HOST-BUSY (manager): the router holds a worker because load or memory is high; the line names the top 3 CPU users. Check they are expected (load test, CI); stop a stray burner by hand. The alarm never kills.
 - LONG / HUNG (manager): long run or no new step. Look at the worker's last steps; stop it only if it loops.
 - EXAM FAILED (manager): fix the cause, then re-run `run-worker-exam`.
 - NOT LOGGED IN (user): Claude login missing; the user logs in as that worker via gsu.
 - remote:HOST:down (manager, from the watchdog): the remote host did not answer `worker-ctl status` over ssh. Check the host (VPN, reboot); its cards stay with the router.
 
+## GitHub quota
+
+- gh limit: REST core ... (manager, from `tools/alert-gh-limit`, #1582): the one gh login has under 10% of its REST quota (or GraphQL under 20%). `gh-limit-alert.timer` runs `tools/gh-limit-check` every 10 min and raises ONE alert per quota window. The alert names the top caller of the last hour: stop or slow that tool (`tools/gh-limit-check --hourly`, `--by-parent`). The quota refills at the "resets HH:MM" time; shim coverage is #820.
+
 ## PRs and deploys
 
 - OLD PR (manager): a worker PR open over 4 h. Merge, send back, or close it today.
+- MERGE BACKLOG (manager, not in the alarm agent allowlist): approved PRs (OK on the current head) wait to merge, one line for all (#1396). Check the merge trains / batch train (#1342); the line names the oldest PR.
 - deploy:* (manager, from `tools/deploy-main`; plan step 1): main could not be deployed to the live tree. Read the deploy log; fix the tree or the merge, never force.
+- deploy-main: merge lock busy for N runs (manager, #1576): merges held the merge lock past the 120 s wait 3 ticks in a row, so main is not deployed. Find the holder (`fuser` on the merge lock), let it finish or stop a hung merger; the next tick deploys.

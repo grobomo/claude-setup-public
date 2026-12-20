@@ -9,4 +9,4 @@ Type=oneshot
 EnvironmentFile=%h/.config/claude-setup/security-guard.env
 # Exit 1 = findings: the unit shows as failed on purpose, so it is
 # visible in `systemctl --user --failed` and the journal.
-ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/monitoring/security-guard/check-security-drift.py check --report ${GUARD_REPORT} --chats %h/.local/state/claude-setup/receptionist-chats.jsonl
+ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/monitoring/security-guard/check-security-drift.py check --report ${GUARD_REPORT} --chats %h/.local/state/claude-setup/receptionist-chats.jsonl --activity %h/.claude/projects:%h/.local/state/claude-setup/firewall-hook.log

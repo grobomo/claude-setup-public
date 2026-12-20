@@ -2,6 +2,12 @@
 # Tests for tools/run-local-tests (#287): path -> test mapping, exit codes.; H1 C1 S1 are read in check evals
 # shellcheck disable=SC2016,SC2034  # check strings are single-quoted on purpose: check() evals them
 set -u
+# a git hook (pre-push) exports GIT_DIR; without this unset the repos below
+# would be the real one (#1287)
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
+# CI sets JOBS=4; older tests assume serial (#1565)
+unset RUN_LOCAL_TESTS_JOBS
 D=$(cd "$(dirname "$0")/.." && pwd)
 D0=$D
 RT=${RT:-$D/tools/run-local-tests}
@@ -200,4 +206,23 @@ LOCAL_TESTS_CONF=$T/confl RUN_LOCAL_TESTS_SHELLCHECK=0 r m/f
 check "T46 suite that cleans up: ok" '[ $rc = 0 ] && grep -q "^ok   mkdir" "$T/o"'
 LOCAL_TESTS_CONF=$T/confl RUN_LOCAL_TESTS_SHELLCHECK=0 RUN_LOCAL_TESTS_LEAK_CHECK=0 r l/f
 check "T47 LEAK_CHECK=0 turns the check off" '[ $rc = 0 ]'
+# T48-T49 (#1310): suites get no GIT_DIR etc.; a scratch repo is untouched
+S=$T/scratch; git init -q -b main "$S"; git -C "$S" config user.name t
+before=$(find "$S" -type f -not -path '*/hooks/*' | sort | xargs cat | md5sum)
+printf 'g/\tcd "$TMPDIR" && git init -q -b main w && git -C w -c user.name=t -c user.email=t@e commit -q --allow-empty -m x && rm -rf w\nh/\ttest -z "${GIT_DIR-}${GIT_WORK_TREE-}${GIT_INDEX_FILE-}"\n' > "$T/confg"
+GIT_DIR=$S/.git GIT_WORK_TREE=$S GIT_INDEX_FILE=$S/.git/index LOCAL_TESTS_CONF=$T/confg RUN_LOCAL_TESTS_SHELLCHECK=0 r g/f h/f
+after=$(find "$S" -type f -not -path '*/hooks/*' | sort | xargs cat | md5sum)
+check "T48 suite sees no git env vars" '[ $rc = 0 ] && grep -q "^ok   test -z" "$T/o"'
+check "T49 scratch repo refs and config unchanged" '[ "$before" = "$after" ] && [ -z "$(git -C "$S" branch --list)" ]'
+# T50-T52 (#1565): RUN_LOCAL_TESTS_JOBS runs suites at once; default serial
+printf 's/\tsleep 2; echo one\ns/\tsleep 2; echo two\ns/\tfalse\n' > "$T/confp"
+t0=$SECONDS
+LOCAL_TESTS_CONF=$T/confp RUN_LOCAL_TESTS_SHELLCHECK=0 RUN_LOCAL_TESTS_JOBS=3 r s/f
+d3=$((SECONDS-t0))
+check "T50 JOBS=3: 2 sleepy suites overlap (under 4 s)" '[ "$d3" -lt 4 ]'
+check "T51 JOBS=3: every suite reported, failure kept, exit 1" '[ $rc = 1 ] && grep -q "^ok   sleep 2; echo one" "$T/o" && grep -q "^ok   sleep 2; echo two" "$T/o" && grep -q "^FAIL false" "$T/o"'
+t0=$SECONDS
+LOCAL_TESTS_CONF=$T/confp RUN_LOCAL_TESTS_SHELLCHECK=0 RUN_LOCAL_TESTS_JOBS='' r s/f
+d1=$((SECONDS-t0))
+check "T52 default is serial (4 s or more)" '[ "$d1" -ge 4 ]'
 echo "passed $pass, failed $fail"; [ "$fail" = 0 ]

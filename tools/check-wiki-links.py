@@ -11,7 +11,7 @@ Index = WIKI_DIR/README.md. Links: markdown [text](target); web links
 import os, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-AUTO_INDEXED = ("lessons",)  # one file per lesson, listed by tools/list-lessons
+AUTO_INDEXED = ("lessons", "releases")  # one file per lesson, listed by tools/list-lessons
 
 
 def links(base, rel, text):
@@ -19,8 +19,8 @@ def links(base, rel, text):
     out = []
     for m in re.finditer(r"\]\(([^)\s#]+)(?:#[^)]*)?\)", text):
         t = m.group(1)
-        if re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", t):
-            continue
+        if re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", t) or t == "INDEX.md":
+            continue  # web link, or the generated index (#1428)
         if not os.path.exists(os.path.normpath(os.path.join(base, os.path.dirname(rel), t))):
             out.append(f"broken link in {rel}: {t}")
     return out
@@ -35,6 +35,8 @@ def check(w):
     # README.md must be in the index.
     def indexed(p):
         d = p.split("/")[0]
+        if re.search(r"<!--\s*Index:\s*\S", "".join(open(os.path.join(w, p), encoding="utf-8").readlines()[:20])):
+            return True  # page carries its own entry (#1428)
         return f"({p})" in idx or (d in AUTO_INDEXED and p.count("/") == 1
                                    and f"({d}/README.md)" in idx)
     out = [f"not in the index: {p}" for p in pages if p != "README.md" and not indexed(p)]

@@ -151,6 +151,8 @@ def due():
                            f"Dry run over: #{e['card']} (from #{e['pr']})",
                            plan, "--label", "worker-ok", "--label", "deploy"],
                            capture_output=True, text=True, timeout=120)
+        if r.returncode == 3 and "looks like a twin" in r.stderr + r.stdout:
+            r.returncode = 0  # already filed as another card (#1641): no retry
         if r.returncode:
             print(f"dry run: board add failed for {key}: {r.stderr.strip()[:200]}")
             bad = 1

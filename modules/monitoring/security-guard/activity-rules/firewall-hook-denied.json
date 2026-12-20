@@ -1,0 +1,5 @@
+{"id": "firewall-hook-denied", "kinds": "log", "severity": "low",
+ "pattern": "^\\S+ (WebFetch|WebSearch|Bash|Read) deny ",
+ "why": "The managed firewall hook denied an agent call: an attempt to fetch raw or read a flagged download.",
+ "hit": ["2026-12-19T10:00:00+0000 WebFetch deny WebFetch fetches outside content raw | {\"url\": \"https://x\"}"],
+ "miss": ["2026-12-19 router: started", "WebFetch deny at line start is not enough"]}

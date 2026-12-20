@@ -1,4 +1,5 @@
 # 0026: three repos: setup public, setup private, comms
+<!-- Index: 0026 Three repos: setup public, setup private, comms || (#64) -->
 
 Date: 2026-12-07. Status: accepted (user, #64: "3 repos is better ...
 cleaner and more intuitive separation. Please document this and build

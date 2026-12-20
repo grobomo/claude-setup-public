@@ -17,28 +17,63 @@ for f in modules/claude/gsu-run/claude-sudo-window.sh \
   modules/claude/gsu-run/tests/new.sh \
   modules/claude/claude-user/create-claude-user.sh \
   modules/vps-builder/roles/vps_deploy_user/tasks/main.yml \
-  tools/setup-worker-account tools/worker_card.py \
+  tools/setup-worker-account \
   tools/as-worker tools/sync-worker-rules .gitattributes \
   tools/self-merge-pr tests/test_self_merge_pr.sh \
   wiki/howto/self-merge-worker-prs.md \
-  tools/review-worker-pr tools/grade-worker-pr tools/route-prs \
-  tools/route-new-thing wiki/howto/review-worker-prs.md \
-  modules/review-agent/brief-manager-pr modules/review-agent/prompt.md \
   modules/claude/continuous-work/block-sudo-probes.py \
-  modules/claude/continuous-work/keep-working-on-stop.py \
-  modules/claude/continuous-work/stop-rules/99-new.yaml \
+  modules/claude/continuous-work/guard-protected-merge.py \
+  .github/protected-tier-p \
   .github/CODEOWNERS .github/workflows/test-modules.yml \
   CODEOWNERS docs/CODEOWNERS tools/check-protected-paths \
   tests/test_check_protected_paths.sh \
   wiki/plans/workers-do-all-work.md \
-  ./tools/worker_card.py tools/../tools/route-act; do
+  tools/hand-merge-pr tools/approve-pr tools/carry-pr-ok \
+  tools/merge_lock.py tools/refresh_slot.py tools/build-merge-batch tools/deploy-main \
+  tests/test_hand_merge_pr.sh tests/test_hand_merge_carry.sh \
+  tests/test_approve_pr.sh tests/test_carry_pr_ok.sh \
+  tests/test_build_merge_batch.sh tests/test_deploy_main.sh \
+  tools/route-merge-green-prs tools/rerun-network-flakes \
+  tools/merge_batch_tokens.py tests/test_route_merge_green_prs.sh \
+  tests/test_rerun_network_flakes.sh tests/test_merge_batch_skip.sh \
+  tools/merge_lock.py; do
   r "$f"
   if [ $rc = 1 ] && grep -q "^protected: " "$T/o"; then
     ok "P $f"; else no "P $f (rc $rc)"; fi
 done
 
+# ---- tier P only (#1552): exit 4, "tier-p:" lines ----
+for f in tools/worker_card.py tools/review-worker-pr \
+  tools/grade-worker-pr tools/route-prs tools/route-new-thing \
+  wiki/processes/x.md wiki/howto/review-worker-prs.md \
+  modules/review-agent/prompt.md \
+  modules/claude/continuous-work/keep-working-on-stop.py \
+  modules/claude/continuous-work/stop-rules/99-new.yaml \
+  modules/claude/continuous-work/write-stop-rules-bundle.sh \
+  modules/claude/office-watchdog/x modules/claude/alarm-agent/y \
+  tools/worker-alarm ./tools/worker_card.py tools/../tools/route-act; do
+  r "$f"
+  if [ $rc = 4 ] && grep -q "^tier-p: " "$T/o" &&
+    ! grep -q "^protected: " "$T/o"; then
+    ok "TP $f"; else no "TP $f (rc $rc)"; fi
+done
+# both tiers -> tier S (1); a tier S glob beats tier P's route-*
+r tools/route-prs tools/hand-merge-pr
+if [ $rc = 1 ]; then ok "S+P -> 1"; else no "S+P ($rc)"; fi
+r tools/route-merge-green-prs
+if [ $rc = 1 ] && ! grep -q "^tier-p" "$T/o"; then
+  ok "route-merge-green-prs stays S"; else no "rmgp ($rc)"; fi
+TIER_P_FILE=$T/missing r tools/route-prs
+if [ $rc = 0 ] && grep -q "no tier P list" "$T/e"; then
+  ok "missing tier P list -> empty, warned"
+else no "missing tier P ($rc)"; fi
+printf 'tools/x\n' >"$T/tp"
+TIER_P_FILE=$T/tp r README.md
+if [ $rc = 2 ]; then ok "bad tier P line -> 2"
+else no "bad tier P line ($rc)"; fi
+
 # ---- not protected ----
-for f in README.md tools/ship wiki/lessons.md \
+for f in README.md tools/ship tools/board-copy wiki/lessons.md \
   modules/claude/continuous-work/claude-wake.timer \
   modules/claude/claude-user/README.md tools/route \
   wiki/plans/other.md xtools/worker_card.py \
@@ -49,9 +84,9 @@ for f in README.md tools/ship wiki/lessons.md \
 done
 
 # ---- a mixed PR: one protected file blocks it; stdin works ----
-printf 'README.md\ntools/route-act\nwiki/lessons.md\n' >"$T/in"
+printf 'README.md\ntools/as-worker\nwiki/lessons.md\n' >"$T/in"
 "$CK" <"$T/in" >"$T/o" 2>&1; rc=$?
-if [ $rc = 1 ] && [ "$(cat "$T/o")" = "protected: tools/route-act" ]
+if [ $rc = 1 ] && [ "$(cat "$T/o")" = "protected: tools/as-worker" ]
 then ok "mixed PR on stdin -> blocked, names the file"
 else no "mixed PR on stdin (rc $rc)"; fi
 
@@ -85,9 +120,11 @@ if git -C "$D" rev-parse --git-dir >/dev/null 2>&1; then
   git -C "$D" ls-files >"$T/all"
   # The checker's own test file and CODEOWNERS may be untracked in a
   # fresh worktree; add them so the check does not depend on staging.
-  printf '%s\n' .github/CODEOWNERS tests/test_check_protected_paths.sh \
+  printf '%s\n' .github/CODEOWNERS .github/protected-tier-p \
+    tests/test_check_protected_paths.sh \
     tools/check-protected-paths >>"$T/all"
-  grep -v '^#' "$D/.github/CODEOWNERS" | awk 'NF{print $1}' |
+  cat "$D/.github/CODEOWNERS" "$D/.github/protected-tier-p" |
+  grep -v '^#' | awk 'NF{print $1}' |
   while read -r p; do
     case $p in /CODEOWNERS|/docs/CODEOWNERS) continue ;; esac
     echo "$p @o" >"$T/co"

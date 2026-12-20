@@ -43,6 +43,39 @@ def gh(*args):
     return r.stdout
 
 
+def split_http(out):
+    """(status, etag, body) of `gh api -i` output; no header block: (200, "", out)."""
+    if not out.startswith("HTTP/"):
+        return 200, "", out
+    head, _, body = out.replace("\r\n", "\n").partition("\n\n")
+    lines = head.split("\n")
+    parts = lines[0].split()
+    status = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 200
+    etag = next((l.split(":", 1)[1].strip() for l in lines[1:]
+                 if l.lower().startswith("etag:")), "")
+    return status, etag, body
+
+
+def list_failed(repo, etag):
+    """(runs or None when unchanged (304), new etag). #1625: a conditional
+    request; GitHub answers 304 for free when nothing changed, so the idle
+    tick parses nothing and fetches no jobs. Source: GitHub REST
+    "Using conditional requests" (If-None-Match)."""
+    args = ["api", "-i", f"repos/{repo}/actions/runs", "-X", "GET",
+            "-f", "status=failure", "-f", "per_page=50"]
+    if etag:
+        args += ["-H", f"If-None-Match: {etag}"]
+    try:
+        status, new, body = split_http(gh(*args))
+    except RuntimeError as e:   # gh exits 1 on a 304
+        if "304" in str(e):
+            return None, etag
+        raise
+    if status == 304:
+        return None, etag
+    return json.loads(body).get("workflow_runs", []), new
+
+
 def resolve_repo():
     """CI_REPO, else the checkout's own repo via gh (same as report-ci-health)."""
     repo = os.environ.get("CI_REPO", "")
@@ -55,13 +88,23 @@ def resolve_repo():
     return repo if re.fullmatch(r"[\w.-]+/[\w.-]+", repo) else ""
 
 
+FAIL_RE = re.compile(r"(^|\s)(FAIL|not ok)|##\[error\]|Error:|exit code [1-9]")
+FAIL_LINES = 20
+
+
 def cap_tail(text):
-    """Last TAIL_LINES lines, then last TAIL_BYTES bytes (whole characters)."""
-    lines = text.splitlines()[-TAIL_LINES:]
-    b = "\n".join(lines).encode("utf-8", "replace")
-    if len(b) > TAIL_BYTES:
-        b = b[-TAIL_BYTES:]
-    return b.decode("utf-8", "ignore")
+    """Up to FAIL_LINES matching lines from the whole log, then the last
+    TAIL_LINES lines; the tail wins the TAIL_BYTES cap (whole characters).
+    gh prefixes each line with "job<TAB>step<TAB>", hence the (^|\\s)."""
+    all_lines = text.splitlines()
+    tail = all_lines[-TAIL_LINES:]
+    head = [l for l in all_lines[:len(all_lines) - len(tail)]
+            if FAIL_RE.search(l)][:FAIL_LINES]
+    tb = "\n".join(tail).encode("utf-8", "replace")[-TAIL_BYTES:]
+    room = TAIL_BYTES - len(tb)
+    hb = ("\n".join(head) + "\n").encode("utf-8", "replace")[:max(room, 0)] \
+        if head else b""
+    return (hb + tb).decode("utf-8", "ignore")
 
 
 def write_atomic(path, text):
@@ -111,9 +154,12 @@ def main():
     seen_p, inbox_p = os.path.join(d, "seen.json"), os.path.join(d, "inbox.jsonl")
     try:
         seen, existed = load_seen(seen_p)
-        runs = json.loads(gh("api", f"repos/{repo}/actions/runs", "-X", "GET",
-                             "-f", "status=failure", "-f", "per_page=50")
-                          ).get("workflow_runs", [])
+        etag_p = os.path.join(d, "etag.txt")
+        etag = open(etag_p).read().strip() if existed and os.path.exists(etag_p) else ""
+        runs, etag = list_failed(repo, etag)
+        if runs is None:
+            log("unchanged (304)")
+            return 0
         # oldest first, so the inbox and the cap keep time order
         runs.sort(key=lambda r: (r.get("created_at", ""), r["id"]))
         new = [r for r in runs if r["id"] not in set(seen)]
@@ -130,6 +176,8 @@ def main():
     if new or not existed:
         write_atomic(seen_p, json.dumps(
             (seen + [r["id"] for r in new])[-SEEN_CAP:]))
+    if etag:   # last: a crash before this means a re-read, never a lost run
+        write_atomic(os.path.join(d, "etag.txt"), etag)
     log(f"{len(runs)} failed run(s), {len(new)} new"
         + ("" if existed else " (first run: marked seen, inbox untouched)"))
     return 0

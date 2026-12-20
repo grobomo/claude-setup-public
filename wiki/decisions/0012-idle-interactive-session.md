@@ -1,4 +1,5 @@
 # 0012 An idle interactive Claude gives way to unattended work
+<!-- Index: 0012 An idle interactive Claude gives way to unattended work -->
 
 Date: 2026-12-06. Status: accepted (user: option A, 30 minutes). Build with the GitHub
 automation (`integrations/github`), when unattended runs exist.
