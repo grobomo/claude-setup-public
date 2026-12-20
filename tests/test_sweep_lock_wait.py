@@ -3,7 +3,9 @@ A child process holds merge.lock for N seconds.
 Run: python3 -I tests/test_sweep_lock_wait.py"""
 import importlib.machinery
 import importlib.util
+import atexit
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -11,6 +13,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 T = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, T, True)
 os.environ["XDG_STATE_HOME"] = T + "/x"
 os.environ["STATE_DIR"] = T + "/st"
 os.environ["REVIEW_DIR"] = T + "/rv"
