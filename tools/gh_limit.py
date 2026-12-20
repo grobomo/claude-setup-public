@@ -209,7 +209,7 @@ def run(argv, timeout=60, caller=None, out_path=None):
         kw = dict(stderr=subprocess.PIPE, text=True, timeout=timeout,
                   env=dict(os.environ, GH_SHIM_SKIP="1"))
         if out_path:
-            with open(out_path, "w") as fo:
+            with open(out_path, "w") as fo:  # plain-write: one-shot output, #1624
                 r = subprocess.run(argv, stdout=fo, **kw)
             r.stdout = ""
         else:
