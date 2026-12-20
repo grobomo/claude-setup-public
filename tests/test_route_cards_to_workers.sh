@@ -502,10 +502,10 @@ n=time.time()
 for i in range(144):
     print(json.dumps({"kind":"admission-shadow","time":n-i*600,"held":"no-account"}))' >"$T/hist.jsonl"
 reset; rm -f "$STATE_DIR/add-worker-proposed"; cards "$(card 5 Queued 3 "$W")"
-(export ROUTE_HISTORY=$T/hist.jsonl MEMINFO=$T/mem SECRETARY=$T/okbin BOARD=$T/okboard; r)
+(ROUTE_HISTORY=$T/hist.jsonl MEMINFO=$T/mem SECRETARY=$T/okbin BOARD=$T/okboard r)
 chk "PK1 knob off: no propose-add-worker run" '[ ! -e "$STATE_DIR/add-worker-proposed" ]'
 reset; cards "$(card 5 Queued 3 "$W")"
-(export ROUTE_HISTORY=$T/hist.jsonl MEMINFO=$T/mem SECRETARY=$T/okbin BOARD=$T/okboard ROUTE_PROPOSE_ADD_WORKER=on; r)
+(ROUTE_HISTORY=$T/hist.jsonl MEMINFO=$T/mem SECRETARY=$T/okbin BOARD=$T/okboard ROUTE_PROPOSE_ADD_WORKER=on r)
 chk "PK2 knob not off: propose-add-worker runs" '[ -e "$STATE_DIR/add-worker-proposed" ]'
 rm -f "$STATE_DIR/add-worker-proposed"
 # #1336: After: lines from unblock-cards keep a card out of this tick
