@@ -160,6 +160,28 @@
    "filter": "rootscan",
    "show": true,
    "if_readable": true
+  },
+  {
+   "name": "claude-managed-settings",
+   "issue": 1617,
+   "cmd": [
+    "sh",
+    "-c",
+    "find /etc/claude-code -type f -exec sha256sum {} +"
+   ],
+   "filter": "sorted",
+   "if_readable": true
+  },
+  {
+   "name": "firewall-hook-files",
+   "issue": 1617,
+   "cmd": [
+    "sh",
+    "-c",
+    "sha256sum -- /usr/local/lib/claude-firewall/*"
+   ],
+   "filter": "sorted",
+   "if_readable": true
   }
  ]
 }
