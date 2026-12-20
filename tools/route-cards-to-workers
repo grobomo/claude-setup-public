@@ -456,6 +456,18 @@ def log_ticks(path, v, queued_ok, now):
         print(f"worker ticks not written: {e}")
 
 
+def log_skip(workers, why):
+    """#1630: a tick that stops early (lock held, no cards list) still
+    writes one "error" row per worker with the why, so a gap in the tick
+    log is never silent. Only the tick log: the heartbeat stays the last
+    full tick's (a lock loser must not overwrite the holder's verdict)."""
+    hb = env("ROUTE_HEARTBEAT", os.path.join(env("STATE_DIR", STATE),
+                                             "router-heartbeat.json"))
+    log_ticks(env("ROUTE_WORKER_TICKS", os.path.join(os.path.dirname(hb), TICKS_NAME)),
+              {w: {"state": "error", "why": why} for w in workers}, None,
+              int(time.time()))
+
+
 def beat(workers, state=None, verdict=None, review=None, held=None, untriaged=None,
          errors=None, starved=None, queued_ok=None, routes=None,
          exam_running=""):
@@ -3866,6 +3878,9 @@ def main(a):
         except OSError:
             if time.time() >= end:
                 print("another route run is active")
+                if not (dry or stop_all):
+                    log_skip((roster() or (env("ROUTE_WORKERS", "claude2").split(),))[0],
+                             "lock-held")
                 return 1 if stop_all else 0
             time.sleep(1)
     workers = (roster() or (env("ROUTE_WORKERS", "claude2").split(),))[0]
@@ -3899,6 +3914,8 @@ def main(a):
         ok, cards = True, load_cards(env("ROUTE_CARDS_CMD", os.path.join(HERE, "board") + " cards-json"))
     except CardsUnavailable as e:
         print(f"tick skipped: {e}")  # #1586: one line, rc 0
+        if not dry:
+            log_skip(workers, "cards-json: " + str(e)[:60])
         return 0
     except Exception as e:  # noqa: BLE001 - keep the old failure path
         traceback.print_exc()
