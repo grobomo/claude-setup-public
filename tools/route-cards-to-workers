@@ -3352,8 +3352,18 @@ class Router:
         None when gh fails (the caller writes nothing then)."""
         if not hasattr(self, "_pr_files"):
             try:
-                out = run(env("ROUTE_PR_FILES_CMD", "gh pr list --state open --limit 200"
-                              " --json number,files"))
+                cmd = env("ROUTE_PR_FILES_CMD", "")
+                if cmd:
+                    out = run(cmd)
+                else:
+                    # #1658: gh needs -R; the router's cwd is no git repo.
+                    repo = public_repo()
+                    if not repo:
+                        print("open PR files: no PUBLIC_REPO in board.env; lookup skipped")
+                        self._pr_files = None
+                        return None
+                    out = run("gh pr list", "-R", repo, "--state", "open",
+                              "--limit", "200", "--json", "number,files")
                 self._pr_files = {p["number"]: [f["path"] for f in p.get("files") or []]
                                   for p in json.loads(out or "[]")}
             except (RuntimeError, ValueError, KeyError, TypeError,
