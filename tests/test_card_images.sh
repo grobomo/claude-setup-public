@@ -137,6 +137,12 @@ check "W9 remote worker: never checked, Saw: lines only" '[ $rc = 0 ] && ! echo 
 mkissue "see $L1" "owner:Saw: a login page"
 out=$(READ=no rs); rc=$?
 check "W10 only one image: an unnamed Saw: line is its" '[ $rc = 0 ] && echo "$out" | grep -q "^- picture-20261215-000001-ab12.png: a login page"'
+mkissue "see $L1" "owner:[L4 claude] Saw: a tagged login page"
+out=$(READ=no rs); rc=$?
+check "W11 #1650 Saw: after the [L4 claude] tag counts" '[ $rc = 0 ] && echo "$out" | grep -q "^- picture-20261215-000001-ab12.png: a tagged login page"'
+mkissue "see $L1" "owner:[L4 claude] I Saw: a login page"
+out=$(READ=no rs); rc=$?
+check "W12 #1650 a tagged mid-sentence Saw: does not count" '[ $rc = 4 ]'
 mkissue "no pics"
 out=$(READ=no rs)
 check "R6 no images: prompt built, no screenshots section" 'echo "$out" | grep -q "^Card #7 title" && ! echo "$out" | grep -q "Screenshots the user"'
