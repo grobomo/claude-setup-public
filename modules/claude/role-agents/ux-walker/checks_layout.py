@@ -50,7 +50,7 @@ LAYOUT_JS = r"""() => {
     if (!r.width || !r.height || s.visibility === 'hidden') continue;
     const own = [...e.childNodes].filter(n => n.nodeType === 3 && n.textContent.trim());
     if (!own.length) continue;
-    const text = e.innerText.trim().replace(/\s+/g, ' ').slice(0, 40);
+    const text = (e.innerText ?? e.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 40);
     if ((s.overflowX === 'hidden' || s.overflow === 'hidden')
         && s.textOverflow !== 'ellipsis' && e.scrollWidth > e.clientWidth + 1) {
       out.clipped.push({sel: sel(e), text, why: 'cut'});
