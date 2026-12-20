@@ -1,5 +1,5 @@
-# 0142: The firewall hook is a managed hook in a root-owned drop-in
-<!-- Index: 0142 Managed firewall hooks || PreToolUse hook installed as managed settings, root-owned script; guard flags drift (#1617) -->
+# 0144: The firewall hook is a managed hook in a root-owned drop-in
+<!-- Index: 0144 Managed firewall hooks || PreToolUse hook installed as managed settings, root-owned script; guard flags drift (#1617) -->
 Topics: security
 Status: proposed (card #1617, P0 #1420; install waits for the user's yes)
 
@@ -22,7 +22,7 @@ What Claude Code does (code.claude.com/docs, settings and hooks pages, checked 2
 
 ## Choice
 
-Option 3. Hook `modules/agent-firewall/hooks/firewall-pretooluse.py` for WebFetch, WebSearch, Bash and Read: denies the raw fetches, allows loopback curl and the safe tools, screens downloaded files with the shared `scan()`; fails closed. Installer `modules/agent-firewall/install-managed-hooks.sh` (root, `--undo`); sudo plan in wiki/plans/security-guard-hooks.md. Until installed, and afterwards, the guard manifest hashes `/etc/claude-code` and the hook files (`if_readable`: a change or a vanished file is a finding), and `claude-settings` already hashes the user hooks.
+Option 3. Hook `modules/agent-firewall/hooks/firewall-pretooluse.py` for WebFetch, WebSearch, Bash and Read: denies the raw fetches, allows loopback curl (allowlisted flags only) and the safe tools installed beside the hook (exact path), screens downloaded files with the shared `scan()`; fails closed. Installer `modules/agent-firewall/install-managed-hooks.sh` (root, `--undo`); sudo plan in wiki/plans/security-guard-hooks.md. Until installed, and afterwards, the guard manifest hashes `/etc/claude-code` and the hook files (`if_readable`: a change or a vanished file is a finding), and `claude-settings` already hashes the user hooks.
 
 ## Why / limits
 

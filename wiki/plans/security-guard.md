@@ -129,7 +129,7 @@ chat that tries to move a security boundary without 2FA approval
 5. Agent activity (#1617, plan security-guard-hooks.md): the guard reads
    the agents' transcripts and logs (tool calls only), matches rule
    files in activity-rules/ (each with hit/miss tests), same chained
-   log. Built. The managed firewall hook (decision 0142) is built, not
+   log. Built. The managed firewall hook (decision 0144) is built, not
    installed: it waits for the sudo plan + user1 yes.
 
 ## Order
