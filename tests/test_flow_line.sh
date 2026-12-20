@@ -107,6 +107,29 @@ grep -q '"event": "fire"' "$T/flow-alarms.jsonl" && ok "event logged" || no "eve
 out=$(FLOW_NOW=$((N+3)) FLOW_GH=$T/gh2 FLOW_MEASURE=$T/measure ROUTE_WORKER_TICKS=$T/none "$F" row)
 [ -z "$out" ] && ok "a third bad row does not fire again" || no "refired: $out"
 
+# #1663: a steady alarm repeats its action every 15 min, not before
+rm -f "$T/ran"
+rp() { FLOW_ACTIONS_DIR=$T/act FLOW_NOW=$1 FLOW_GH=$T/gh2 FLOW_MEASURE=$T/measure ROUTE_WORKER_TICKS=$T/none "$F" row; }
+: >"$FLOW_FILE"; rm -f "$T/flow-alarms.jsonl"
+rp $((N+1)) >/dev/null; rp $((N+2)) >/dev/null
+out=$(rp $((N+600)))
+[ -z "$out" ] && ok "repeat: not after 10 min" || no "early repeat: $out"
+out=$(rp $((N+2+900)))
+echo "$out" | grep -q "ALARM open_prs repeat.*started" && ok "repeat: after 15 min" || no "no repeat: $out"
+out=$(rp $((N+2+960)))
+[ -z "$out" ] && ok "repeat: timer restarts" || no "double repeat: $out"
+# not installed -> runs on the next row once installed
+: >"$FLOW_FILE"; rm -f "$T/flow-alarms.jsonl" "$T/ran"
+mkdir -p "$T/empty"
+for i in 1 2; do FLOW_ACTIONS_DIR=$T/empty FLOW_NOW=$((N+i)) FLOW_GH=$T/gh2 FLOW_MEASURE=$T/measure ROUTE_WORKER_TICKS=$T/none "$F" row >/dev/null; done
+grep -q "not installed" "$T/flow-alarms.jsonl" || no "setup: not installed not logged"
+out=$(rp $((N+3)))
+echo "$out" | grep -q "open_prs repeat.*started" && [ -f "$T/ran" ] && ok "repeat: not installed runs once installed" || no "not-installed retry: $out"
+# still missing -> no repeat on later rows
+rm -f "$T/ran"; rm -f "$T/flow-alarms.jsonl"; : >"$FLOW_FILE"
+for i in 1 2 3 4 5; do out=$(FLOW_ACTIONS_DIR=$T/empty FLOW_NOW=$((N+i)) FLOW_GH=$T/gh2 FLOW_MEASURE=$T/measure ROUTE_WORKER_TICKS=$T/none "$F" row); [ "$i" -ge 3 ] && [ -n "$out" ] && no "missing action repeated at +$i: $out"; done
+grep -q '"event": "repeat"' "$T/flow-alarms.jsonl" && no "missing repeat logged" || ok "repeat: action still missing -> no repeat"
+
 # #1598 tick: the PR part (gh) only every 15 min; workers part every time
 printf '#!/bin/sh\necho x >>"%s/ghcalls"\nexec "%s/gh" "$@"\n' "$T" "$T" >"$T/ghc"; chmod +x "$T/ghc"
 : >"$FLOW_FILE"; rm -f "$T/ghcalls"
