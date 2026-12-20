@@ -90,7 +90,7 @@ before=$(calls)
 echo "[$(c 20 old),$(c 21 hello),$(c 22 one),$(c 23 two),$(c 24 three)]" > "$T/comments.json"; run
 echo "[$(c 20 old),$(c 21 hello),$(c 22 one),$(c 23 two),$(c 24 three),$(c 25 four)]" > "$T/comments.json"; run
 check "cap reached: no claude call" '[ "$(calls)" = "$before" ]'
-check "cap reply sent once" '[ "$(grep -c "desk is off for today, queued normally" "$T/sec.log")" = 1 ] && grep -q "^say #8 " "$T/sec.log"'
+check "cap reply sent once" '[ "$(grep -c "desk is off for today, queued normally" "$T/sec.log")" = 1 ] && grep -q "^say O/R#8 " "$T/sec.log"'
 export DESK_NOW=$((2000000+86400))
 echo "[$(c 20 old),$(c 21 hello),$(c 22 one),$(c 23 two),$(c 24 three),$(c 25 four),$(c 26 five)]" > "$T/comments.json"; run
 check "next day: turns run again" '[ "$(calls)" = $((before+1)) ]'
