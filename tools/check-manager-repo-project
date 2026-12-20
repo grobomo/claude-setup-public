@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Read-only check (#1711, part of #1420, ADR 0139): the manager repo's
+Project has the Status columns Queued, Now, Verify, Waiting on user, Done.
+
+Usage: check-manager-repo-project [--fixture FILE]
+  --fixture FILE  read the gh api graphql JSON from FILE (tests), no network.
+  default         ask gh for the Projects of MANAGER_REPO (see board_repo.py);
+                  with MANAGER_PROJECT=N only project number N is checked,
+                  else any project that has all columns passes.
+Exit 0 all columns present (or the live read was skipped: prints "skip:");
+exit 1 lists the missing columns; exit 2 bad input."""
+import json
+import os
+import subprocess
+import sys
+
+REQUIRED = ["Queued", "Now", "Verify", "Waiting on user", "Done"]
+QUERY = ("query($o:String!,$n:String!){repository(owner:$o,name:$n){projectsV2(first:20)"
+         "{nodes{number title field(name:\"Status\"){...on ProjectV2SingleSelectField"
+         "{options{name}}}}}}}")
+
+
+def projects(doc):
+    """[(label, [option names])] for each project node in the graphql JSON."""
+    nodes = (((doc.get("data") or {}).get("repository") or {}).get("projectsV2") or {}).get("nodes")
+    if nodes is None:
+        raise ValueError("no data.repository.projectsV2.nodes in input")
+    out = []
+    for n in nodes:
+        if not n:
+            continue
+        opts = ((n.get("field") or {}).get("options")) or []
+        out.append((f"project {n.get('number')}", [o.get("name") for o in opts]))
+    return out
+
+
+def live():
+    repo = os.environ.get("MANAGER_REPO")
+    if not repo:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        try:
+            import board_repo
+            repo = board_repo.manager_repo()
+        except Exception as e:  # no config on this host
+            print(f"skip: no manager repo configured ({type(e).__name__})")
+            sys.exit(0)
+    owner, _, name = repo.partition("/")
+    r = subprocess.run([os.environ.get("GH_BIN", "gh"), "api", "graphql", "-f", "query=" + QUERY,
+                        "-f", "o=" + owner, "-f", "n=" + name],
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode != 0:
+        print("skip: gh cannot read the manager repo Projects (no access or no such repo)")
+        sys.exit(0)
+    return json.loads(r.stdout)
+
+
+def main(argv):
+    if argv[:1] == ["--fixture"] and len(argv) == 2:
+        try:
+            with open(argv[1]) as f:
+                doc = json.load(f)
+        except (OSError, ValueError) as e:
+            print(f"error: cannot read fixture: {e}")
+            return 2
+    elif not argv:
+        doc = live()
+    else:
+        print(__doc__)
+        return 2
+    try:
+        projs = projects(doc)
+    except ValueError as e:
+        print(f"error: {e}")
+        return 2
+    want = os.environ.get("MANAGER_PROJECT")
+    if want:
+        projs = [p for p in projs if p[0] == f"project {want}"]
+    if not projs:
+        print("FAIL: no Project found on the manager repo")
+        return 1
+    best = None
+    for label, opts in projs:
+        missing = [c for c in REQUIRED if c not in opts]
+        if not missing:
+            print(f"ok: {label} has all columns: {', '.join(REQUIRED)}")
+            return 0
+        if best is None or len(missing) < len(best[1]):
+            best = (label, missing)
+    print(f"FAIL: {best[0]} is missing Status column(s): {', '.join(best[1])}")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

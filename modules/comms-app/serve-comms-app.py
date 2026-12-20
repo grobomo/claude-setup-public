@@ -28,6 +28,13 @@ CLAUDE_BIN, RECEPTION_DIR, WIKI_MD, SCOPE_CMD.
 import base64, bisect, calendar, datetime, getpass, html, http.server, urllib.parse, shlex, shutil, threading, time, json, os, re, secrets, sqlite3, subprocess, sys
 
 REPO = os.environ.get("COMMS_REPO", "")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools"))
+import board_repo  # noqa: E402  #1701: manager repo (ADR 0139)
+# #1701: manager cards live in MANAGER_REPO (board_repo). Same as the
+# worker repo (COMMS_REPO) or unset: "" and nothing changes.
+MGR_REPO = board_repo.manager_repo()
+MGR_REPO = MGR_REPO if MGR_REPO and MGR_REPO not in (REPO, board_repo.board_repo()) else ""
+KNOWN_N = {"w": set(), "m": set()}  # #1701: numbers seen in the last list
 SUM = "0" if os.environ.get("SUMMARIZE_LINKS") == "0" else "1"  # #220
 BIND = os.environ.get("BIND", "10.20.30.1")
 PORT = int(os.environ.get("PORT", "8080"))
@@ -3537,7 +3544,7 @@ def list_add_new_issue(old, issue):
 LIST_CACHE = {}  # #86: {"t": time, "asks": ..., "issues": ...}
 OPEN_PAGES = 30   # #824: at most 3000 open issues
 LIST_BODY = 120   # #925: list rows carry the first 120 chars of a body (search, no more)
-LIST_KEEP = ("n", "title", "status", "p", "b")  # #925: always sent
+LIST_KEEP = ("n", "ref", "title", "status", "p", "b")  # #925: always sent
 LIST_TTL = 30    # seconds (#1625: was 10; the page polls every 20 s, so 10 made every poll a GitHub read, ~34% CPU); board statuses are a local file, read every time
 
 
@@ -3975,6 +3982,10 @@ def issue_list(fresh=False, done=False):
                      "k": (group_key(s),  # #244: priority, then new
                            prio(i.get("labels", []), i), not new),
                      "u": i["updated_at"], "b": (i.get("body") or "")[:LIST_BODY]})
+    KNOWN_N["w"] = {i["number"] for i in issues if "pull_request" not in i}
+    for r in rows:
+        r["ref"] = f"{REPO}#{r['n']}"  # #1701: full ref, never a bare #N
+    rows += manager_rows()
     rows.sort(key=lambda r: r["u"], reverse=True)          # newest activity first ...
     # ... within: red dots first, by P (#108); the rest by column, then P
     rows.sort(key=lambda r: (GROUP_RANK[r["grp"]], r["k"][1]) if r["grp"] else (2,) + r["k"])
@@ -3998,7 +4009,40 @@ def issue_list(fresh=False, done=False):
                   "grp": "", "lc": 0, "p": prio(i.get("labels", []), i),
                   "new": False, "pin": False, "w": "", "z": "", "y": "", "q": False, "b": (i.get("body") or "")[:LIST_BODY]}
                  for i in closed_issues(fresh) if "pull_request" not in i]
-    return [{k: r[k] for k in ("n", "title", "status", "grp", "lc", "p", "new", "pin", "w", "z", "y", "b", "q")} for r in rows]
+    return [{k: r.get(k, "") for k in ("n", "ref", "title", "status", "grp", "lc", "p", "new", "pin", "w", "z", "y", "b", "q")} for r in rows]
+
+
+MGR_CACHE = {"t": 0, "d": []}
+
+
+def manager_rows():
+    """#1701: open manager-repo cards (one page, LIST_TTL cache) as list
+    rows with a full ref. A read error keeps the last copy."""
+    if not MGR_REPO:
+        return []
+    if time.time() - MGR_CACHE["t"] >= LIST_TTL:
+        try:
+            MGR_CACHE["d"] = [i for i in gh(f"repos/{MGR_REPO}/issues?state=open&per_page=100") or []
+                              if "pull_request" not in i]
+        except RuntimeError:
+            pass
+        MGR_CACHE["t"] = time.time()
+    KNOWN_N["m"] = {i["number"] for i in MGR_CACHE["d"]}
+    return [{"n": i["number"], "ref": f"{MGR_REPO}#{i['number']}", "title": i["title"],
+             "status": "Manager", "grp": "", "lc": 0, "p": prio(i.get("labels", []), i),
+             "new": False, "q": False, "pin": False, "w": "", "z": "", "y": "",
+             "k": (group_key("Manager"), prio(i.get("labels", []), i), True), "u": i.get("updated_at", ""), "b": (i.get("body") or "")[:LIST_BODY]}
+            for i in MGR_CACHE["d"]]
+
+
+def resolve_card(n):
+    """#1701: bare #N -> "w" (worker repo, COMMS_REPO), "m" (manager
+    repo) or "" (in both: refuse, never guess), on the numbers of the
+    last list. Same rule as board_repo.resolve_bare, but the worker repo
+    is COMMS_REPO. Unknown (closed, not listed yet): "w", as before."""
+    if not MGR_REPO or n not in KNOWN_N["m"]:
+        return "w"
+    return "" if n in KNOWN_N["w"] else "m"
 
 
 def list_json(rows):
@@ -4629,18 +4673,18 @@ def prefetch_issues(rows):
     threading.Thread(target=run, daemon=True).start()
 
 
-def issue_comments(n):
+def issue_comments(n, repo=None):
     """Every comment of #n, 100 a page, at most 20 pages."""
     cs, page = [], 1
     while True:
-        got = gh(f"repos/{REPO}/issues/{n}/comments?per_page=100&page={page}") or []
+        got = gh(f"repos/{repo or REPO}/issues/{n}/comments?per_page=100&page={page}") or []
         cs += got
         if len(got) < 100 or page >= 20:
             return cs
         page += 1
 
 
-def issue(n, show=5):
+def issue(n, show=5, repo=None):
     """Last `show` messages of #n (5..500; #124: the app loads earlier
     ones on scroll to the top). All comment pages are read."""
     show = max(5, min(500, show))
@@ -4650,13 +4694,13 @@ def issue(n, show=5):
 
     def read_issue():
         try:
-            got_i["d"] = gh(f"repos/{REPO}/issues/{n}")
+            got_i["d"] = gh(f"repos/{repo or REPO}/issues/{n}")
         except Exception as e:  # noqa: BLE001 - re-raised below
             got_i["e"] = e
     ti = threading.Thread(target=read_issue, daemon=True)
     ti.start()
     try:
-        cs = issue_comments(n)
+        cs = issue_comments(n, repo)
     finally:
         ti.join()
     if "e" in got_i:
@@ -6205,7 +6249,30 @@ class H(http.server.BaseHTTPRequestHandler):
                 if t is None:
                     return self.out(404, '{"error":"not found"}')
                 return self.out(200, json.dumps({"text": t}))
+            m = re.fullmatch(r"/api/issue/([\w.-]+/[\w.-]+)/(\d+)", p)  # #1701: full ref
+            if m:
+                if m.group(1) not in (REPO, MGR_REPO) or not m.group(1):
+                    return self.out(404, '{"error":"not a board repo"}')
+                if m.group(1) == REPO:
+                    p = f"/api/issue/{m.group(2)}"
+                else:  # manager card: read only, no cache (rarely opened)
+                    k = re.search(r"[?&]show=(\d{1,4})(&|$)", self.path)
+                    try:
+                        d = issue(int(m.group(2)), int(k.group(1)) if k else 5, MGR_REPO)
+                    except RuntimeError as e:
+                        return self.out(502, json.dumps({"error": str(e)[:200]}))
+                    d["ref"] = f"{MGR_REPO}#{m.group(2)}"
+                    return self.out(200, json.dumps(d))
             m = re.fullmatch(r"/api/issue/(\d+)", p)
+            if m and not resolve_card(int(m.group(1))):  # #1701: in both repos
+                return self.out(409, json.dumps({"error": f"#{m.group(1)} is in {REPO} and {MGR_REPO}: use OWNER/REPO/N",
+                                                 "refs": [f"{REPO}#{m.group(1)}", f"{MGR_REPO}#{m.group(1)}"]}))
+            if m and resolve_card(int(m.group(1))) == "m":
+                try:  # only in the manager repo
+                    d = issue(int(m.group(1)), 5, MGR_REPO)
+                except RuntimeError as e:
+                    return self.out(502, json.dumps({"error": str(e)[:200]}))
+                return self.out(200, json.dumps(dict(d, ref=f"{MGR_REPO}#{m.group(1)}")))
             if m:
                 k = re.search(r"[?&]show=(\d{1,4})(&|$)", self.path)
                 try:

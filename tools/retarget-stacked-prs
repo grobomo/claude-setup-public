@@ -17,6 +17,8 @@ base branch:
 - no PR for the base     -> log only
 - base PR merged:
   - the PR's worker runs a route for this card (routes.db) -> log only
+  - PR in a live batch token (or token read fails): log
+    'frozen, skipped', change nothing (#1707)
   - gh pr edit N --base main
   - rebase only the PR's own commits, in a temp worktree:
     git rebase --onto origin/main OLD_BASE_HEAD PR_HEAD
@@ -178,6 +180,19 @@ class Retarget:
             shutil.rmtree(tmp, ignore_errors=True)
             git(c, "worktree", "prune")
 
+    def held(self, n):
+        """True if PR n is in a live batch token, or the read fails
+        (fail closed, #1707). Same read as update-pr-branch-if-stale."""
+        rc, out = call(self.gh, "api", f"repos/{self.repo}/commits/{MAIN}", "--jq", ".sha")
+        msha = out.strip() if rc == 0 else ""
+        if not re.fullmatch(r"[0-9a-f]{40}", msha):
+            msha = ""  # unknown: token age alone decides
+        tok = env("BATCH_TOKENS_PY", os.path.join(HERE, "merge_batch_tokens.py"))
+        rc, out = call("python3 -I", tok, *([msha] if msha else []))
+        if rc:
+            return True
+        return any(ln.split(" ", 1)[0] == n for ln in out.splitlines())
+
     def one(self, pr):
         n, head = str(pr["number"]), pr.get("headRefOid") or ""
         branch, base = pr.get("headRefName") or "", pr.get("baseRefName") or ""
@@ -227,6 +242,9 @@ class Retarget:
             return
         if worker_running(worker, card):
             log(f"{who}: base PR {bn} merged, but {worker} is working on it now; next tick")
+            return
+        if self.held(n):
+            log(f"{who}: frozen, skipped")
             return
         if self.dry:
             log(f"{who}: base PR {bn} merged, would retarget to {MAIN} and rebase")

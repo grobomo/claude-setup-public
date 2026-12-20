@@ -1,0 +1,12 @@
+# modules/ files that fail tools/check-card-repo-audit (#1702).
+# One 'path: reason' per line. Remove a line when you convert the file.
+modules/claude/audit-manager-day/tests/test_audit_manager_day.sh: reads cards without board_repo (B9b follow-up)
+modules/claude/continuous-work/deny-raw-gh-comment.py: reads cards without board_repo (B9b follow-up)
+modules/claude/continuous-work/keep-working-on-stop.py: reads cards without board_repo (B9b follow-up)
+modules/claude/continuous-work/require-task-line.py: reads cards without board_repo (B9b follow-up)
+modules/claude/continuous-work/tests/test_deny_raw_gh_comment.sh: reads cards without board_repo (B9b follow-up)
+modules/claude/continuous-work/tests/test_require_task_line.sh: reads cards without board_repo (B9b follow-up)
+modules/claude/continuous-work/tests/test_run_secretary.sh: reads cards without board_repo (B9b follow-up)
+modules/claude/daily-reflection/install-daily-reflection.sh: reads cards without board_repo (B9b follow-up)
+modules/claude/daily-reflection/label-issue-types.py: reads cards without board_repo (B9b follow-up)
+modules/claude/gsu-run/post-sudo-audits-to-github.sh: reads cards without board_repo (B9b follow-up)

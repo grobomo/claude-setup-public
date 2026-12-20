@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""error-tick-report: name the causes of worker error ticks (#1706, B4 of #1420).
+
+Read-only. Reads the router tick rows (the file flow-line reads for
+error_min_h), groups state=error rows by the reason text (field "why"),
+and prints the top causes: minutes, minutes per worker per hour, and the
+first and last time seen. Same minute rule as flow-line: a row speaks
+until the next row of that worker, at most 15 min; lock-held rows are
+dropped.
+
+  error-tick-report [--hours N] [--top N] [--file PATH] [--now EPOCH]
+                    [--check [--max-min-per-hour X]]
+
+--check (#1709): exit 0 when error minutes per worker per hour (all causes
+together) are at most X (default 1), else print the top cause and exit 1.
+"""
+import argparse
+import json
+import os
+import sys
+import time
+
+GAP = 15 * 60
+
+
+def default_file():
+    s = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+    return os.environ.get("ROUTE_WORKER_TICKS") or os.path.join(
+        s, "claude-setup", "router-worker-ticks.jsonl")
+
+
+def read_rows(path):
+    rows = []
+    try:
+        with open(path) as f:
+            for ln in f:
+                try:
+                    r = json.loads(ln)
+                except ValueError:
+                    continue
+                if isinstance(r, dict) and isinstance(r.get("t"), (int, float)):
+                    rows.append(r)
+    except OSError:
+        pass
+    return rows
+
+
+def causes(rows, now, hours):
+    """-> (workers, {cause: {min, workers{w: min}, first, last}})"""
+    since = now - hours * 3600
+    ws = sorted({str(r["w"]) for r in rows if "w" in r})
+    out = {}
+    for w in ws:
+        mine = sorted((r for r in rows if str(r.get("w")) == w and r["t"] > since
+                       and str(r.get("why")) != "lock-held"), key=lambda r: r["t"])
+        for i, r in enumerate(mine):
+            if r.get("state") != "error":
+                continue
+            nxt = mine[i + 1]["t"] if i + 1 < len(mine) else min(now, r["t"] + GAP)
+            sec = max(0, min(nxt - r["t"], GAP))
+            why = " ".join(str(r.get("why") or "(no reason)").split())[:100]
+            c = out.setdefault(why, {"sec": 0.0, "w": {}, "first": r["t"], "last": r["t"]})
+            c["sec"] += sec
+            c["w"][w] = c["w"].get(w, 0) + sec
+            c["first"] = min(c["first"], r["t"])
+            c["last"] = max(c["last"], r["t"])
+    return ws, out
+
+
+def hhmm(t):
+    return time.strftime("%m-%d %H:%M", time.localtime(t))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--hours", type=float, default=24)
+    ap.add_argument("--top", type=int, default=5)
+    ap.add_argument("--file", default=default_file())
+    ap.add_argument("--now", type=float, default=None)
+    ap.add_argument("--check", action="store_true")
+    ap.add_argument("--max-min-per-hour", type=float, default=1.0)
+    a = ap.parse_args()
+    now = a.now if a.now is not None else time.time()
+    ws, out = causes(read_rows(a.file), now, a.hours)
+    n = max(len(ws), 1)
+    if a.check:
+        total = sum(c["sec"] for c in out.values()) / 60 / n / a.hours
+        if total <= a.max_min_per_hour:
+            print(f"ok: {total:.2f} error min/worker/h (max {a.max_min_per_hour:g})")
+            return 0
+        why, c = max(out.items(), key=lambda kv: kv[1]["sec"])
+        print(f"FAIL: {total:.2f} error min/worker/h (max {a.max_min_per_hour:g})")
+        print(f"top cause: {why} ({c['sec'] / 60:.0f} min)")
+        return 1
+    if not out or not any(c["sec"] > 0 for c in out.values()):
+        print("no error ticks")
+        return 0
+    print(f"error ticks, last {a.hours:g}h, {n} workers")
+    print("min  min/w/h  first-last  cause")
+    ranked = sorted(out.items(), key=lambda kv: -kv[1]["sec"])[:a.top]
+    for why, c in ranked:
+        m = c["sec"] / 60
+        print(f"{m:.0f}  {m / n / a.hours:.2f}  {hhmm(c['first'])} - {hhmm(c['last'])}  {why}")
+        worst = sorted(c["w"].items(), key=lambda kv: -kv[1])
+        print("   workers: " + ", ".join(f"{w} {s / 60:.0f}m" for w, s in worst))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
