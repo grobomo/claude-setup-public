@@ -10,6 +10,7 @@ Status: proposed 2026-12-19; supersedes [worker-flow-redesign.md](worker-flow-re
 - "The goal is that work gets done quickly, and takes advantage of all available workers".
 - "I'd rather the workers sit idle and focused on the P0 than ignore the P0" (P0-only standby stays).
 - "Stop patching things ... Analyze where you're missing metrics and add them".
+- "I'd rather wait a few minutes for you to check and then answer, rather than answer first and check later ... I'd rather things move slowly and correctly than fast and uncertain" (#1420 item 4339).
 
 ## What went wrong (measured 2026-12-19, CST)
 
@@ -91,7 +92,12 @@ Lane B (parallel, normal path):
   - **B9b. Readers.** Every tool that reads or writes cards takes the repo from the resolver, never a bare REPO: secretary (say, route-act, `#N` resolution), facts line, app, QA watch, read-card, check-queued-cards, write-qa-notes, unblock-cards, report-ci-health. A bare `#N` that exists in both repos is refused (as secretary does today, #761), and full `OWNER/REPO#N` refs are used. Test: a grep audit in CI fails on a tool that reads one hard-coded card repo; a fixture with the same number in both repos refuses the bare ref.
   - **B9c. One-time move.** Open manager-labelled cards are moved, each old number gets a link to the new one, and then the router's label hold is removed. Test: a re-run moves nothing twice; links are full refs.
 
-Acceptance (manager): after A3 and B1-B9, set the manager-off flag for 4 h and change nothing by hand. Done when the flow line meets every target for those 4 h and then for 24 h. If a target fails, the stage that missed it gets a fix card, and the test runs again.
+- **B10. Verify claims before posting** (#1420 item 4339: "make another rule to always verify claims before making them ... enforce this with hooks ... a haiku agent can scan for claims without citations ... and block you until you cite a claim and the haiku model opens your citation to scan and verify it actually provides proof"). Decision [0140](../decisions/0140-verify-claims-before-posting.md). Scope: text that gets published (`tools/secretary say`, `done ID "reply"`, `review-notes`), because GitHub is where the user reads. The chat is only a log. Two cards, in order:
+  - **B10a. Evidence gate (no model).** A PreToolUse hook on those commands refuses a reply that states a result (fixed, merged, passes, a number, a cause) unless it has an `Evidence:` or `Sources:` part. Each entry is a URL, a full `OWNER/REPO#N` ref, a commit sha, `path:line`, or a saved command output file (`tools/keep-output CMD` writes the command and its output under the state dir). The hook checks that each entry exists (gh, git, file), with no judgement. Refused -> the reason lists what is missing. Break-glass: B6's flag (reason, expiry, logged). Test: fixtures for an uncited claim (refused), a dead sha or missing file (refused), a good reply (allowed), and the flag (allowed and logged).
+  - **B10b. Haiku claim check.** After B10a passes, a script sends the reply text to Haiku (`claude -p`, model `claude-haiku-5-5`, no tools) to list each factual claim and the evidence entry it rests on. Then, for each pair, the script loads the evidence (gh for refs, the saved output file, a page fetch for URLs, size-capped) and asks Haiku whether it supports the claim: yes, no, or unclear. Any no or unclear, or a claim with no entry, -> refused with the list. The check fails closed: a model error or a timeout (90 s) refuses, and break-glass is the way out, so a check that is down can never leave me stuck in a loop (Stop hooks are also capped at 8 blocks in a row, per the hooks docs). Page and output text are passed as data, never as instructions. Metrics in flow.jsonl: checks, refusals, added seconds (p95 target < 60 s), break-glass uses. Test: a fake model in CI (fixed answers) for pass, refuse, timeout and an injection attempt in the evidence; one live smoke run by hand.
+  - The rule itself also goes in the global instructions (rule 3: verify first, then say it; never "answer now, check later").
+
+Acceptance (manager): after A3 and B1-B10, set the manager-off flag for 4 h and change nothing by hand. Done when the flow line meets every target for those 4 h and then for 24 h. If a target fails, the stage that missed it gets a fix card, and the test runs again.
 
 Simpler path, if lane B slips: lane A alone (reason log, one batch path with tier S, live-token freeze, narrowed guard) already removes the measured bottleneck. It is built first for that reason.
 
@@ -112,3 +118,6 @@ Simpler path, if lane B slips: lane A alone (reason log, one batch path with tie
 - Decisions 0110, 0124, 0125, 0128, 0133; [batch-merge-train.md](batch-merge-train.md).
 - [GitHub docs: schedule issue creation](https://docs.github.com/en/actions/tutorials/manage-your-work/schedule-issue-creation): scheduled cards, close the previous one, and runs lag at the top of the hour (B8).
 - Decision [0139](../decisions/0139-manager-cards-own-repo.md) (B9).
+- [Claude Code hooks reference](https://code.claude.com/docs/en/hooks) and [hooks guide](https://code.claude.com/docs/en/hooks-guide): `prompt` hooks (one model call, JSON verdict), `agent` hooks (can use tools, experimental), and the cap of 8 Stop blocks in a row (B10).
+- Prior art (search snippets only, not vetted): [veltiq/groundtruth](https://github.com/veltiq/groundtruth), [vnmoorthy/groundtruth](https://github.com/vnmoorthy/groundtruth), [spyrae/truthguard](https://github.com/spyrae/truthguard). Community opinion (Reddit, not docs): [rules that drift in long sessions moved into a Stop hook](https://reddit.com/r/ClaudeAI/comments/1yobmvr/) (B10).
+- Decision [0140](../decisions/0140-verify-claims-before-posting.md) (B10).
