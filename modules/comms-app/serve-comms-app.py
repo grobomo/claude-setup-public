@@ -3525,7 +3525,7 @@ LIST_CACHE = {}  # #86: {"t": time, "asks": ..., "issues": ...}
 OPEN_PAGES = 30   # #824: at most 3000 open issues
 LIST_BODY = 120   # #925: list rows carry the first 120 chars of a body (search, no more)
 LIST_KEEP = ("n", "title", "status", "p", "b")  # #925: always sent
-LIST_TTL = 10    # seconds; board statuses are a local file, read every time
+LIST_TTL = 30    # seconds (#1625: was 10; the page polls every 20 s, so 10 made every poll a GitHub read, ~34% CPU); board statuses are a local file, read every time
 
 
 OPEN_FULL_S = float(os.environ.get("OPEN_FULL_S", "1800"))  # #1508: full read at least this often (30 min: transfers, deletes; 0 = always)

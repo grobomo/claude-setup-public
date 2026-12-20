@@ -35,6 +35,13 @@ check("cold cache waits for the read", time.time() - t >= 0.5 and len(calls) == 
 t = time.time()
 app.github_lists()
 check("inside the TTL: no new read", time.time() - t < 0.1 and len(calls) == 1)
+# #1625: the page polls every 20 s; that must not start a GitHub read
+check("TTL is above the 20 s page poll", app.LIST_TTL > 20)
+app.LIST_CACHE["t"] -= 20
+app.github_lists()
+time.sleep(0.2)
+check("a 20 s old copy is not refreshed", len(calls) == 1)
+app.LIST_CACHE["t"] += 20
 app.LIST_CACHE["t"] -= app.LIST_TTL + 1
 t = time.time()
 _, iss = app.github_lists()
