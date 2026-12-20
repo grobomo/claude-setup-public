@@ -37,8 +37,6 @@ export ROUTE_MEMINFO=$T/meminfo ROUTE_LOADAVG=$T/loadavg
 printf 'MemTotal: 2000000 kB\nMemAvailable: 1000000 kB\n' >"$T/meminfo"
 echo "0.5 1.00 1.00 1/200 999" >"$T/loadavg"; : >"$T/limits.csv"
 
-# no card 5 route; its PR 12 is an orphan on claude2's branch
-cards() { printf '[{"number":9,"status":"Queued","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok"]}%s]' "$1" >"$T/cards.json"; }
 r() { OUT=$(python3 -I "$S" "$@" 2>&1); LOG=$(cat "$T/log"); }
 setup() {  # WORKER CHANGES FIX [P0CARDEXTRA]
   rm -rf "$T/routes.db" "$T/log" "$T/proc"/*; : >"$T/log"
@@ -65,4 +63,21 @@ chk "O3 other worker's PR -> no run" '[[ $LOG != *--fix* && $OUT != *standby-fix
 setup claude2 true ""
 r --dry-run
 chk "O4 dry run shows the line, starts nothing" '[[ $OUT == *"claude2: standby-fix orphan PR 12 (#5)"* && $LOG != *start* ]]'
+# #1649: approved + conflicting orphan PR, card 5 Queued with worker-ok
+q5=',{"number":5,"status":"Queued","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok"]}'
+cards() { printf '[{"number":9,"status":"Now","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok"]}%s]' "$1" >"$T/cards.json"; }
+mkdir -p "$T/rev"; okf=$T/rev/pr-12-h1h1h1h1h1h1.ok
+setc() { setup claude2 false conflict "$1"; sed -i 's/"h1"/"h1h1h1h1h1h1"/g' "$T/open.json" "$T/prs/5"; }
+setc "$q5"; : >"$okf"; r
+chk "A1 approved conflict, Queued worker-ok -> adopt + fix run" '[[ $LOG == *"start claude2 5 --fix u/pull/12"* && $OUT == *"adopt under P0: conflict rebase only (#1649)"* ]]'
+setc "$q5"; rm -f "$okf"; r
+chk "A2 not approved -> not adopted" '[[ $LOG != *--fix* && $OUT != *adopt* ]]'
+setc ""; : >"$okf"; r
+chk "A3 card not Queued -> not adopted" '[[ $LOG != *--fix* && $OUT != *adopt* ]]'
+setup claude2 false "ci: tests" "$q5"; sed -i 's/"h1"/"h1h1h1h1h1h1"/g' "$T/open.json" "$T/prs/5"; r
+chk "A4 red checks, approved -> held" '[[ $LOG != *--fix* && $OUT != *adopt* ]]'
+setc "$q5"
+printf '[{"number":9,"status":"Queued","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok"]}%s]' "$q5" >"$T/cards.json"; r
+chk "A5 P0 card startable -> P0 card wins" '[[ $LOG == *"start claude2 9"* && $OUT != *adopt* ]]'
+rm -f "$okf"
 echo "passed $P failed $F"; [ "$F" = 0 ]
