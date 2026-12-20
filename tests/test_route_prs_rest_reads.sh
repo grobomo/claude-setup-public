@@ -97,7 +97,7 @@ co 2026-12-15T01:00:00Z false >"$T/k.jsonl"; : >"$T/r.jsonl"
 cm me 2026-12-15T02:00:00Z "x\\n$ASK" >"$T/c.jsonl"
 cm me 2026-12-15T02:00:01Z "[L4 claude] Sent back: rebase" \
   >>"$T/c.jsonl"; run
-t "L1 later plain comment keeps changes" \
+t "P1 later plain comment keeps changes" \
   '[ "$(fld changes)" = True ] && [ "$(fld sent_back)" = True ]'
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
