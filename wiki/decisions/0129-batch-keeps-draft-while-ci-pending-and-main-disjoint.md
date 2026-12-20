@@ -1,4 +1,5 @@
 # 0129: the batch draft survives a disjoint main move while its CI runs
+<!-- Index: 0129 The batch draft survives a disjoint main move while its CI runs -->
 
 Status: accepted, 2026-12-19 (card #1529, manager decision for #1420). Same idea as 0127 (#1523): a main move that touches none of our files is not a reason to start over.
 

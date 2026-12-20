@@ -1,4 +1,5 @@
 # Plan: see and reduce Claude usage (#72)
+<!-- Index: Claude usage: see it, reduce it || #72 -->
 
 Status: building: step 2 built (#1087, switch ASLEEP_ENABLED=1 in claude-wake.env, not yet on) and step 3 (lower effort for routine work) left; step 1 done 2026-12-08, 120k compact window done (decision 0036). Accepted by the user on #72.
 

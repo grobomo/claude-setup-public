@@ -1,4 +1,5 @@
 # 0082: the app attaches PDF and text files, not only pictures (#774)
+<!-- Index: 0082: the app attaches PDF and text files, not only pictures (#774) || proposed -->
 
 Status: accepted 2026-12-16 (manager, on merge of PR 554); was proposed 2026-12-16 (claude5, card #774; manager accepts on merge). The rules below were decided by the manager on the card (#559).
 

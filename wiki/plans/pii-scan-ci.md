@@ -1,4 +1,5 @@
 # Plan: PII and secret scan before publishing (card #51)
+<!-- Index: PII and secret scan before publishing -->
 
 Status: done 2026-12-12 (all 3 parts built 2026-12-07; #222 trimmed the review; part 3 runs locally as a Haiku
 hook, see the last progress entry). Approved by user 2026-12-06

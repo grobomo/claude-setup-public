@@ -1,4 +1,5 @@
 # 0046: Private CA root key is made on the phone (#183)
+<!-- Index: 0046: Private CA root key is made on the phone (#183) || accepted -->
 
 Status: accepted 2026-12-12 (the user answered "a) iSH on phone" on #183).
 

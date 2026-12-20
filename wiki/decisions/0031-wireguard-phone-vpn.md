@@ -1,4 +1,5 @@
 # 0031: WireGuard for private phone access
+<!-- Index: 0031: WireGuard for private phone access -->
 
 Status: accepted 2026-12-08 (user, #74/#75: "Need to get wireguard set up
 first"; earlier #69 option A).

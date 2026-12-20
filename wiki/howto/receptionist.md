@@ -1,4 +1,5 @@
 # The receptionist: what it is, its limits, how to change it
+<!-- Index: The receptionist: limits and how to change it -->
 
 The chat in the phone app (comms-app, #80). Written for the
 receptionist itself (it reads this file) and for the user (#117).

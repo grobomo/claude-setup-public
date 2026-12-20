@@ -1,4 +1,5 @@
 # Plan: summarize a link with the receptionist (#220)
+<!-- Index: Summarize a link on long press (#220) || built (tap menu) -->
 
 Status: done 2026-12-14 (option B; see "As built"; summarize-url-quarantined and /api/lookup built). Optional long-press not built (needs a phone test). Audited 2026-12-16. Draft 2026-12-12. The user: when I long-press a URL, offer to have the receptionist summarize its content.
 

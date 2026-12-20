@@ -27,6 +27,33 @@ out=$(SC_URL_BASE=file://$T/m "$S" "$T/bin" 2>&1); rc=$?
 check "I2 wrong checksum: exit 1, nothing installed" '[ $rc -eq 1 ] && [[ "$out" == *"sha256 mismatch"* ]] && [ ! -e "$T/bin/shellcheck" ]'
 out=$(SC_URL_BASE=file://$T/none "$S" "$T/bin" 2>&1); rc=$?
 check "I3 download fails: exit non-0, nothing installed" '[ $rc -ne 0 ] && [ ! -e "$T/bin/shellcheck" ]'
+# I5: a server that answers 403 twice, then serves (#1375). Reaching
+# the checksum step proves the download succeeded on the 3rd try.
+mkdir -p "$T/srv"
+cat > "$T/srv/flaky.py" <<'PY'
+import http.server, sys, os
+root, n = sys.argv[1], [0]
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        n[0] += 1
+        open(os.path.join(sys.argv[2]), "w").write(str(n[0]))
+        if n[0] <= 2:
+            self.send_response(403); self.end_headers(); return
+        data = open(root + self.path, "rb").read()
+        self.send_response(200); self.end_headers()
+        self.wfile.write(data)
+    def log_message(self, *a): pass
+s = http.server.HTTPServer(("127.0.0.1", 0), H)
+print(s.server_port, flush=True)
+s.serve_forever()
+PY
+python3 -I "$T/srv/flaky.py" "$T/m" "$T/hits" > "$T/port" &
+srv=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$T/port" ] && break; sleep 0.3; done
+port=$(cat "$T/port")
+out=$(SC_RETRY_DELAY=1 SC_URL_BASE=http://127.0.0.1:$port "$S" "$T/bin" 2>&1); rc=$?
+kill "$srv" 2>/dev/null; wait "$srv" 2>/dev/null
+check "I5 two 403s then OK: retried, download reached checksum" '[[ "$out" == *"sha256 mismatch"* ]] && [ "$(cat "$T/hits")" = 3 ]'
 check "I4 pin is a plain version" '[[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]'
 echo "---"
 echo "passed $pass, failed $fail"

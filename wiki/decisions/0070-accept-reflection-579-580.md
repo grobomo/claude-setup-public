@@ -1,4 +1,5 @@
 # 0070: Accept reflection proposals #579 and #580
+<!-- Index: 0070: Accept reflection proposals #579, #580 -->
 
 Status: accepted (2026-12-15, manager)
 

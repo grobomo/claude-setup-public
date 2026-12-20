@@ -1,4 +1,5 @@
 # 0038: every bug fix needs a root cause analysis
+<!-- Index: 0038: every bug fix needs a root cause analysis -->
 
 Status: accepted 2026-12-10 CST (user asked for it on #128:
 "troubleshooting root causes not just patching the surface").

@@ -1,4 +1,5 @@
 # 0063 Pending approval status and one approval for many (#450, #459)
+<!-- Index: 0063 Pending approval status, one approval for many (#459) || accepted -->
 
 Status: accepted 2026-12-14 (user vision on #450; manager plan `wiki/plans/450-pending-approval-queue.md`)
 

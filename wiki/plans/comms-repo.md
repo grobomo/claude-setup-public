@@ -1,4 +1,5 @@
 # Plan: private repo becomes claude-comms (#64)
+<!-- Index: Private repo becomes claude-comms (#64) || superseded by three-repos.md -->
 
 Status: superseded 2026-12-07 by [three-repos.md](three-repos.md) (decision 0026). Steps 1-5, 8 were done; kept for history.
 

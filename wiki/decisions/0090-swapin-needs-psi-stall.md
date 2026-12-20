@@ -1,4 +1,5 @@
 # 0090: Swap-in holds a start only with a PSI stall (#945, part of #912)
+<!-- Index: 0090: swap-in holds a start only with a PSI stall (#945) || proposed -->
 
 Status: proposed.
 

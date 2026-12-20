@@ -1,4 +1,5 @@
 # 0020: router crashed on an empty usage percent
+<!-- Index: RCA 0020: router crashed on an empty usage percent -->
 
 Found: 2026-12-13 22:00 CST, by me (claude2 and claude3 idle while their PRs needed fixes).
 

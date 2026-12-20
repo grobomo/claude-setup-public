@@ -1,4 +1,5 @@
 # Plan: office watchdog (#332)
+<!-- Index: Office watchdog (#332) || reviewed; step 1 (dry-mode checker) built, module: modules/claude/office-watchdog -->
 
 Status: building: step 2 done 2026-12-17 (escalation on, decision 0107) and the CI job line (.github/workflows is protected) left. Steps 1, 3, 4, 5 built (#474, #476, #478, #471). Draft 2026-12-13 CST, revised after a fresh-subagent review (11 findings, folded in). From #262: a separate service (own timer, own log) that checks every Claude, manager and workers. Idle with work waiting -> wake it. No response after N wakes -> tell the router/secretary and post on the card. The user asked (#262) how it tracks everyone: one shared roster (see wiki/plans/vps2-workers.md).
 

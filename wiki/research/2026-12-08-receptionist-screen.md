@@ -1,4 +1,5 @@
 # Research: screening receptionist hand-overs (#80)
+<!-- Index: Screening receptionist hand-overs || #80 -->
 
 2026-12-08 20:10 CST, Claude. Web search only; Reddit NOT checked
 (reddit skill: interactive sessions only; this run was unattended).

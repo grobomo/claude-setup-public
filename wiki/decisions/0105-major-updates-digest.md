@@ -1,4 +1,5 @@
 # 0105: major updates: twice-daily digest, a Major level, outage push
+<!-- Index: 0105 Major updates: digest, Major level, outage push -->
 
 Status: accepted (card #1147; the user picked options 1 + 2 + 3 on 2026-12-17).
 

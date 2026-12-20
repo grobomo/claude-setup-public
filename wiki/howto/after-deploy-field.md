@@ -1,4 +1,5 @@
 # The "After deploy:" PR field (#1216)
+<!-- Index: After deploy: PR field (#1216) || lines deploy-main runs after a merge: tests or listed scripts only -->
 
 Plan: [deploy-agent.md](../plans/deploy-agent.md) card D. For a step a PR needs after the merge that is not root-owned (those stay gsu plans).
 

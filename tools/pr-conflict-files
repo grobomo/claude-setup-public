@@ -1,0 +1,9 @@
+#!/bin/bash
+# Print the files that conflict when PR N is merged into origin/main (#1579).
+# Read-only: git merge-tree writes objects only, no working tree change.
+set -u
+n=${1:?usage: pr-conflict-files PR_NUMBER}
+cd "$(dirname "$0")/.." || exit 1
+git fetch -q origin main "pull/$n/head" || exit 1
+git merge-tree --write-tree --name-only origin/main FETCH_HEAD 2>/dev/null \
+  | awk 'NR>1 && NF && !/^(CONFLICT|Auto-merging)/ {print}' | sort -u | tr '\n' ' '

@@ -1,4 +1,5 @@
 # 0067 App-pages check: browser and page target (#534)
+<!-- Index: 0067 App-pages check: browser and page target (#534) -->
 
 Status: accepted 2026-12-15 (manager, on merge of PR 344); was proposed 2026-12-15 (claude2, card #534; manager accepts on merge). Part of #224.
 

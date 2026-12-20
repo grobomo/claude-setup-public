@@ -1,0 +1,339 @@
+#!/usr/bin/env python3
+"""flow-line: one flow line for the pipeline (#1594, plan pipeline-rebuild-1420 B2).
+
+  flow-line row      collect the metrics, append ONE row to flow.jsonl, then
+                     check the alarms (run it once a minute from a timer)
+  flow-line tick     timer entry (every 5 min, #1598): workers part every time,
+                     the PR part (gh) only when the last row's is 15 min old
+  flow-line facts    print the session-facts line from the last row
+  flow-line alarms   print the alarms that are active now (exit 1 if any)
+
+File: $FLOW_FILE or ~/.local/state/claude-setup/flow.jsonl (this script is
+its only writer; kept to the last 10080 rows = 7 days). Alarm events go to
+flow-alarms.jsonl next to it.
+
+Row: {"t", "busy": {worker: % over 3 h}, "since_merge_min", "p95_min"
+(approved -> merged), "merges_h", "ci_min_per_merge", "batch_ratio",
+"startable", "free", "p0_no_startable_min", "error_min_h", "open_prs",
+"manager_actions"}. A metric with no source yet is null: it is never bad
+and never good, so it changes no alarm (ci_min_per_merge, batch_ratio and
+manager_actions have no source yet).
+
+Alarms (hysteresis, no state file: the state is replayed from the rows):
+fire after 2 bad rows in a row, clear after 3 good ones in a row. A null
+row is skipped. Each alarm names the automatic action it starts: when it
+fires, $FLOW_ACTIONS_DIR/ACTION is run if it is executable; the event
+line says "started" or "not installed". One bad row alone fires nothing.
+
+Env: FLOW_FILE, FLOW_ACTIONS_DIR, FLOW_NOW (epoch, tests), FLOW_GH (default
+gh), FLOW_MEASURE (default tools/measure-worker-busy), ROUTE_WORKER_TICKS
+(the router's tick rows, as in measure-worker-busy).
+"""
+import calendar
+import json
+import os
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+KEEP_ROWS = 10080
+FIRE_AFTER, CLEAR_AFTER = 2, 3
+TICK_MAX_GAP = 15 * 60
+PR_EVERY = 15 * 60  # tick: PR rates are re-read this often
+PR_KEYS = ("since_merge_min", "p95_min", "merges_h", "open_prs")
+
+
+def busy_min(r):
+    b = [v for v in (r.get("busy") or {}).values() if v is not None]
+    return min(b) if b else None
+
+
+def startable_gap(r):
+    """startable cards minus (free workers + 2): bad below 0."""
+    if r.get("startable") is None or r.get("free") is None:
+        return None
+    return r["startable"] - (r["free"] + 2)
+
+
+# name, label, value(row), bad(value), target text, automatic action
+ALARMS = [
+    ("busy", "busy share", busy_min, lambda v: v < 80, ">= 80%", "card-writer-tick"),
+    ("since_merge", "min since merge", lambda r: r.get("since_merge_min"),
+     lambda v: v > 30, "<= 30", "merger-run-now"),
+    ("p95", "approved->merged p95", lambda r: r.get("p95_min"),
+     lambda v: v > 60, "<= 60 min", "merger-run-now"),
+    ("merges_h", "merges/h", lambda r: r.get("merges_h"),
+     lambda v: v < 10, ">= 10", "merger-run-now"),
+    ("ci_min", "CI min/merge", lambda r: r.get("ci_min_per_merge"),
+     lambda v: v > 15, "<= 15", "shrink-batch"),
+    ("batches", "batches landed/built", lambda r: r.get("batch_ratio"),
+     lambda v: v < 0.8, ">= 80%", "shrink-batch"),
+    ("startable", "startable - (free+2)", startable_gap,
+     lambda v: v < 0, ">= 0", "card-writer-tick"),
+    ("p0_none", "P0 on, 0 startable (min)", lambda r: r.get("p0_no_startable_min"),
+     lambda v: v > 0, "0", "card-writer-p0"),
+    ("errors", "error min/worker/h", lambda r: r.get("error_min_h"),
+     lambda v: v > 1, "<= 1", "error-tick-report"),
+    ("open_prs", "open PRs", lambda r: r.get("open_prs"),
+     lambda v: v > 15, "<= 15", "merger-run-now"),
+    ("manager", "manager actions in path", lambda r: r.get("manager_actions"),
+     lambda v: v > 0, "0", "manager-action-card"),
+]
+
+
+def verdict(alarm, row):
+    """True = bad, False = good, None = no value (row skipped)."""
+    v = alarm[2](row)
+    return None if v is None else bool(alarm[3](v))
+
+
+def replay(rows, alarm):
+    """Hysteresis over rows, oldest first: True when the alarm is active."""
+    active, bad, good = False, 0, 0
+    for r in rows:
+        s = verdict(alarm, r)
+        if s is None:
+            continue
+        if s:
+            bad, good = bad + 1, 0
+            if bad >= FIRE_AFTER:
+                active = True
+        else:
+            good, bad = good + 1, 0
+            if good >= CLEAR_AFTER:
+                active = False
+    return active
+
+
+def state_dir():
+    return os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+
+
+def flow_file():
+    return os.environ.get("FLOW_FILE") or os.path.join(state_dir(), "claude-setup", "flow.jsonl")
+
+
+def read_rows(path):
+    rows = []
+    try:
+        with open(path) as f:
+            for ln in f:
+                try:
+                    r = json.loads(ln)
+                    if isinstance(r, dict):
+                        rows.append(r)
+                except ValueError:
+                    continue
+    except OSError:
+        pass
+    return rows
+
+
+def run_json(cmd):
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=120, cwd=ROOT)
+        return json.loads(p.stdout) if p.returncode == 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def iso(s):
+    try:
+        return calendar.timegm(time.strptime(s[:19], "%Y-%m-%dT%H:%M:%S"))
+    except (ValueError, TypeError):
+        return None
+
+
+def pr_metrics(now):
+    gh = os.environ.get("FLOW_GH", "gh")
+    out = {"since_merge_min": None, "p95_min": None, "merges_h": None, "open_prs": None}
+    op = run_json([gh, "pr", "list", "--state", "open", "--limit", "300", "--json", "number"])
+    if op is not None:
+        out["open_prs"] = len(op)
+    mg = run_json([gh, "pr", "list", "--state", "merged", "--limit", "100",
+                   "--json", "number,mergedAt,latestReviews"])
+    if mg is None:
+        return out
+    merged = sorted(t for t in (iso(p.get("mergedAt")) for p in mg) if t)
+    if merged:
+        out["since_merge_min"] = round((now - merged[-1]) / 60)
+    out["merges_h"] = sum(1 for t in merged if t > now - 3600)
+    waits = []
+    for p in mg:
+        m = iso(p.get("mergedAt"))
+        ap = [iso(x.get("submittedAt")) for x in p.get("latestReviews") or []
+              if x.get("state") == "APPROVED"]
+        ap = [a for a in ap if a]
+        if m and ap and m > now - 6 * 3600:
+            waits.append(max(0, (m - min(ap)) / 60))
+    if waits:
+        waits.sort()
+        out["p95_min"] = round(waits[min(len(waits) - 1, int(0.95 * len(waits)))])
+    return out
+
+
+def busy_metric():
+    cmd = os.environ.get("FLOW_MEASURE") or os.path.join(HERE, "measure-worker-busy")
+    res = run_json([cmd, "--hours", "3", "--json"])
+    if not res:
+        return {}
+    return {x["worker"]: x["busy"] for x in res if "busy" in x}
+
+
+def tick_metrics(now):
+    """startable, free, p0_no_startable_min, error_min_h from the router's tick rows."""
+    out = {"startable": None, "free": None, "p0_no_startable_min": None, "error_min_h": None}
+    path = os.environ.get("ROUTE_WORKER_TICKS") or os.path.join(
+        state_dir(), "claude-setup", "router-worker-ticks.jsonl")
+    rows = [r for r in read_rows(path) if isinstance(r.get("t"), (int, float))]
+    if not rows:
+        return out
+    last = max(r["t"] for r in rows)
+    if now - last > TICK_MAX_GAP:
+        return out  # the router is not ticking: no data, not a good value
+    cur = [r for r in rows if r["t"] == last]
+    out["startable"] = cur[0].get("queued_ok")
+    out["free"] = sum(1 for r in cur if r.get("state") != "busy")
+    # P0 with no startable card: trailing run of ticks where a worker waits for one
+    flagged = {}
+    for r in rows:
+        flagged[r["t"]] = flagged.get(r["t"], False) or (
+            r.get("state") == "p0-standby" and r.get("sub") == "none-startable")
+    start = None
+    for t in sorted(flagged, reverse=True):
+        if not flagged[t]:
+            break
+        start = t
+    out["p0_no_startable_min"] = round((last - start) / 60) if start is not None else 0
+    # error minutes per worker over the last hour: each row speaks until the next one
+    ws = sorted({r["w"] for r in rows if "w" in r})
+    err = 0.0
+    for w in ws:
+        mine = sorted((r for r in rows if r.get("w") == w and r["t"] > now - 3600),
+                      key=lambda r: r["t"])
+        for i, r in enumerate(mine):
+            nxt = mine[i + 1]["t"] if i + 1 < len(mine) else min(now, r["t"] + TICK_MAX_GAP)
+            if r.get("state") == "error":
+                err += min(nxt - r["t"], TICK_MAX_GAP)
+    out["error_min_h"] = round(err / 60 / len(ws), 1) if ws else None
+    return out
+
+
+def collect(now):
+    row = {"t": int(now), "busy": busy_metric(), "ci_min_per_merge": None,
+           "batch_ratio": None, "manager_actions": None}
+    row.update(pr_metrics(now))
+    row.update(tick_metrics(now))
+    return row
+
+
+def write_rows(path, rows):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    rows = rows[-KEEP_ROWS:]
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        f.write("".join(json.dumps(r, sort_keys=True) + "\n" for r in rows))
+    os.replace(tmp, path)
+
+
+def events(old, new):
+    """Alarm events between the row lists before and after one new row."""
+    ev = []
+    for a in ALARMS:
+        was, now = replay(old, a), replay(new, a)
+        if was != now:
+            ev.append((a, "fire" if now else "clear"))
+    return ev
+
+
+def do_events(path, ev, t):
+    d = os.environ.get("FLOW_ACTIONS_DIR")
+    lines = []
+    for a, kind in ev:
+        status = "-"
+        if kind == "fire":
+            act = os.path.join(d, a[5]) if d else None
+            if act and os.access(act, os.X_OK):
+                try:
+                    subprocess.run([act, a[0]], timeout=300, capture_output=True)
+                    status = "started"
+                except (OSError, subprocess.SubprocessError):
+                    status = "failed"
+            else:
+                status = "not installed"
+        lines.append({"t": t, "alarm": a[0], "event": kind, "action": a[5], "status": status})
+        print(f"ALARM {a[0]} {kind}: {a[1]} target {a[4]}; action {a[5]}: {status}")
+    if lines:
+        with open(os.path.join(os.path.dirname(path), "flow-alarms.jsonl"), "a") as f:
+            f.write("".join(json.dumps(x, sort_keys=True) + "\n" for x in lines))
+
+
+def collect_tick(now, old):
+    """Workers part fresh; PR part copied from the last row unless 15 min old."""
+    last = old[-1] if old else {}
+    if now - last.get("pr_t", 0) < PR_EVERY - 60:  # 60 s: timer jitter
+        row = {"t": int(now), "busy": busy_metric(), "ci_min_per_merge": None,
+               "batch_ratio": None, "manager_actions": None, "pr_t": last["pr_t"]}
+        row.update({k: last.get(k) for k in PR_KEYS})
+        row.update(tick_metrics(now))
+        return row
+    row = collect(now)
+    row["pr_t"] = int(now)
+    return row
+
+
+def cmd_row(tick=False):
+    path = flow_file()
+    now = float(os.environ.get("FLOW_NOW") or time.time())
+    old = read_rows(path)
+    row = collect_tick(now, old) if tick else collect(now)
+    new = old + [row]
+    write_rows(path, new)
+    do_events(path, events(old, new), int(now))
+    return 0
+
+
+def fmt(v, unit=""):
+    return "?" if v is None else f"{v}{unit}"
+
+
+def facts(rows):
+    if not rows:
+        return "flow: no data yet"
+    r = rows[-1]
+    act = [a for a in ALARMS if replay(rows, a)]
+    bm = busy_min(r)
+    s = (f"flow: busy>={fmt(bm, '%')} last-merge {fmt(r.get('since_merge_min'), 'm')} "
+         f"p95 {fmt(r.get('p95_min'), 'm')} merges/h {fmt(r.get('merges_h'))} "
+         f"open PRs {fmt(r.get('open_prs'))} startable {fmt(r.get('startable'))}/free {fmt(r.get('free'))} "
+         f"P0-none {fmt(r.get('p0_no_startable_min'), 'm')} errors {fmt(r.get('error_min_h'), 'm/h')}")
+    if act:
+        s += " | ALARMS " + ", ".join(f"{a[0]} (action {a[5]})" for a in act)
+    else:
+        s += " | no alarms"
+    return s
+
+
+def main(argv):
+    c = argv[0] if argv else ""
+    if c == "row" and len(argv) == 1:
+        return cmd_row()
+    if c == "tick" and len(argv) == 1:
+        return cmd_row(tick=True)
+    rows = read_rows(flow_file())
+    if c == "facts" and len(argv) == 1:
+        print(facts(rows))
+        return 0
+    if c == "alarms" and len(argv) == 1:
+        act = [a for a in ALARMS if replay(rows, a)]
+        for a in act:
+            print(f"ALARM {a[0]}: {a[1]} target {a[4]}; action {a[5]}")
+        return 1 if act else 0
+    print("usage: flow-line row|tick|facts|alarms", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -83,8 +83,17 @@ chk "C6 old review: no run, item queued" '[[ $LOG != *start* && $SEC == *"fix ca
 P0=$STATE_DIR/P0
 setup "$W,\"p0-of-9\"" 2; printf '{"card":9,"when":%s}' "$NOW" >"$P0"; pr conflict; r
 chk "C7 P0 conflict at cap -> run, n stays 2" '[[ $LOG == *"start claude2 5 --fix"* ]] && [[ $(fx) == "2:0 rb=1" ]]'
-for i in 2 3 4; do rm -rf "$T/proc"/*; r; : >"$T/log"; sql "update fixes set last=last-900"; r; done
-chk "C8 3 rebases used -> 4th blocked, item queued" '[[ $LOG != *start* && $(fx) == "2:1 rb=3" && $SEC == *"fix cap hit"* ]]'
+for i in 2 3 4 5 6; do rm -rf "$T/proc"/*; r; : >"$T/log"; sql "update fixes set last=last-900"; r; done
+chk "C8 P0: 6 rebases (3 + 3 P0) all run, n stays 2" '[[ $LOG == *"start claude2 5 --fix"* && $(fx) == "2:0 rb=6" && $OUT == *"rebase run 6 of 6"* ]]'
+rm -rf "$T/proc"/*; r; : >"$T/log"; sql "update fixes set last=last-900"; r
+chk "C8b P0 limit hit -> 7th blocked, item queued" '[[ $LOG != *start* && $(fx) == "2:1 rb=6" && $SEC == *"fix cap hit"* ]]'
+# #1579: the item names the conflicting files (fake helper)
+printf '#!/bin/bash\necho "wiki/README.md tools/x"\n' >"$T/bin/cf"; chmod +x "$T/bin/cf"
+setup "$W,\"p0-of-9\"" 2; sql "insert into rebases(pr,n) values('u/pull/12',6)"; pr conflict; ROUTE_CONFLICT_CMD=$T/bin/cf r
+chk "C8c P0 limit hit: item names the conflicting files" '[[ $SEC == *"Conflicting files: wiki/README.md tools/x."* ]]'
+# P0 label only (P0 file gone): still gets the P0 limit
+setup "$W,\"p0-of-9\"" 2; sql "insert into rebases(pr,n) values('u/pull/12',3)"; pr conflict; r
+chk "C8d p0-of label, 4th rebase -> run" '[[ $LOG == *"start claude2 5 --fix"* && $(fx) == "2:0 rb=4" ]]'
 
 # 4 (#667): conflict at cap on a non-P0 card: rebase runs too
 setup "$W" 2; pr conflict; r

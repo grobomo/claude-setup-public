@@ -1,4 +1,5 @@
 # 0110: every P0 stops all workers
+<!-- Index: 0110 Every P0 stops all workers -->
 
 Status: accepted, 2026-12-17 (card #1143). Decided by the user (comms #1143). Supersedes item 6 of [issue-process-alignment](../plans/issue-process-alignment.md) (the fixed interrupt list, #1123).
 

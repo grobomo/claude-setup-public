@@ -1,4 +1,5 @@
 # Draw a sketch, one shape at a time (#350)
+<!-- Index: Draw a sketch, one shape at a time || tools/sketch-draw: add a shape, redraw all, look, repeat (#350) -->
 
 For Claude: sketch an idea to show the user. Draw ONE shape, look at the whole picture, judge it, draw the next. `tools/sketch-draw` keeps the shapes as a list and redraws everything after each call, so every look is at the full sketch.
 
