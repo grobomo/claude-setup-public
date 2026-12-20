@@ -1,4 +1,5 @@
 # Research: several Claudes on one server (#107)
+<!-- Index: Several Claudes on one server || #107 -->
 
 2026-12-09 18:00 CST, Claude. Web search + checks on this server.
 Reddit: see Recommendation (quarantined, decision 0033). Coordination

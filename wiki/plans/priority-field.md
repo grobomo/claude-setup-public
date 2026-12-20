@@ -1,4 +1,5 @@
 # Plan: priority from the issue field, default P3 (#134)
+<!-- Index: Priority from the Project field, default P3 (#134) || building -->
 
 Status: done 2026-12-10 (all steps).
 

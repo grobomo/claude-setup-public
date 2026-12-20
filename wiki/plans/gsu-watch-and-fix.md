@@ -1,4 +1,5 @@
 # Plan: watch gsu runs, offer a fix (#97)
+<!-- Index: Watch gsu runs, offer a fix || built, #97 -->
 
 Status: done 2026-12-09 (steps 1-4 built; watch-gsu-runs.py live). Card: #97.
 

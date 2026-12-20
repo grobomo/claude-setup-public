@@ -1,4 +1,5 @@
 # 0112: consent page = one template + one profile file per access level (#1237)
+<!-- Index: 0112 Consent page = template + access profiles (#1237) -->
 
 Status: accepted (manager review of the PR; no boundary change: the no-billing terms are today's terms)
 

@@ -1,4 +1,5 @@
 # Plan: health checks from one manifest (#166)
+<!-- Index: Health checks from one manifest, staggered (#166) -->
 
 Status: built (#1037, 2026-12-17): `app-pages` on, every 6 h, TIMEOUT=90 (one real run: 29 s, one small Haiku call). Unit-file drift alert on (`unit-drift`). Built: manifest runner, stagger, timeouts, auto-fix + RCA, restart-app, run-timer-job, status-now, timers-overdue, --list.
 

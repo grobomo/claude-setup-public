@@ -79,5 +79,23 @@ check "S15 without GH_CALLER the code text is the name (the bug)" '! awk -F"\t" 
 out=$(GH_LIMIT_DIR=/proc/nope/x PATH=$P gh issue view 9); rc=$?
 check "S12 log failure does not break gh" '[ $rc = 0 ] && [ "$out" = "ARGS:issue view 9" ]'
 
+# #1588: secondary limit seen through the shim -> shared block; next caller waits / fails fast
+cat > "$T/real/gh" <<'STUB'
+#!/bin/sh
+echo x >> "$COUNT"
+echo "HTTP 403: You have exceeded a secondary rate limit. retry-after: 30" >&2
+exit 1
+STUB
+export COUNT=$T/count; : > "$COUNT"
+rm -f "$T/state/blocked-until"
+out=$(PATH=$P gh pr list 2>&1); rc=$?
+check "S20 limit answer passes through (rc 1, text kept) and writes the block mark" '[ $rc = 1 ] && echo "$out" | grep -q "secondary rate limit" && [ -s $T/state/blocked-until ] && [ "$(wc -l < $COUNT)" = 1 ]'
+out=$(PATH=$P GH_LIMIT_MAX_SLEEP=5 gh pr list 2>&1); rc=$?
+check "S21 second caller during the block (longer than cap): rc 75, real gh not called" '[ $rc = 75 ] && [ "$(wc -l < $COUNT)" = 1 ]'
+out=$(PATH=$P GH_LIMIT_SLEEP_LOG=$T/sl gh pr list 2>&1); rc=$?
+check "S22 second caller within the cap waits (sleep logged) then makes exactly one call" '[ -s $T/sl ] && [ "$(wc -l < $COUNT)" = 2 ]'
+rm -f "$T/state/blocked-until"
+out=$(PATH=$P GH_SHIM_SKIP=1 gh pr list 2>&1); rc=$?
+check "S23 inside gh_limit.run (GH_SHIM_SKIP): shim writes no block" '[ ! -e $T/state/blocked-until ]'
 echo "passed $pass, failed $fail"
 [ $fail = 0 ]

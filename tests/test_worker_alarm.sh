@@ -504,6 +504,8 @@ chk "RB3 both busy only 10 min: fleet line stays" 'has "LOW-BUSY fleet: claude2,
 rb; wt claude2 $((NOW-1200)) $((NOW-60)) busy; wt claude4 $((NOW-1200)) $((NOW-60)) busy; ALARM_LOWBUSY_RECOVER_MIN=0 run show
 chk "RB4 RECOVER_MIN=0: old behaviour, fleet line" 'has "LOW-BUSY fleet: claude2,claude4"'
 export ROUTE_WORKER_TICKS=$T/none
+reset; rm -f "$STATE_DIR"/*.busy; printf '[{"worker":"claude2","busy":40,"causes":[["p0-standby/in-review",100]]},{"worker":"claude4","busy":30,"causes":[["p0-standby/in-review",110]]}]' >"$T/busy.json"; lbn; run show; NOW=$((T0+11000)); lbn; run show
+chk "L15 #1572 in-review fleet line: waits on merges" 'has "LOW-BUSY fleet: claude2,claude4 p0-standby/in-review 210m: P0 work waits on merges" && [ "$(grep -c LOW-BUSY <<<"$OUT")" = 1 ]'
 export ROUTE_WORKERS=claude2
 : >"$T/busy.json"; rm -f "$STATE_DIR"/*.busy
 

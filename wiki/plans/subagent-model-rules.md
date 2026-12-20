@@ -1,4 +1,5 @@
 # Plan: subagent model rules per worker (#246)
+<!-- Index: Subagent model rules (#246) || task-to-model table, daily check -->
 
 Status: built (step 2 in #1090: `tools/sync-worker-rules` appends `modules/claude/subagent-models/worker-rules.md` to each worker CLAUDE.md; live homes get it on the next setup/deploy-main run). Steps 1, 3, 4 built (modules/claude/subagent-models, tools/report-subagent-models, #246). Audited 2026-12-16. Was: draft 2026-12-12. Split from #245. The user: each Claude worker should use Sonnet and Haiku subagents where they do the job well enough, to save tokens; needs a task-to-model list and a check that it is followed.
 

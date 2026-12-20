@@ -37,11 +37,15 @@ def blk(name, task="", idle=""):
 R = lambda **k: {602: dict(card=602, worker="claude4", **k)}
 why = app.now_why
 check("review row", why(602, "claude4", [blk("claude4", idle="13:12")],
-      R(state="review", pr="https://x/o/r/pull/414", user=False)) == "claude4: PR 414 waiting for review")
+      R(state="review", pr="https://x/o/r/pull/414", user=False)) == "claude4: PR 414 waits for review (idle since 13:12)")
 check("review row, protected PR: the manager's OK", why(602, "claude4", [], R(
-      state="review", pr="https://x/o/r/pull/414", user=True)) == "claude4: PR 414 waiting for the manager's OK")
-check("review row beats a busy block", why(602, "claude4", [blk("claude4", "#602 fixing")], R(
-      state="review", pr="u/pull/5", user=False)) == "claude4: PR 5 waiting for review")
+      state="review", pr="https://x/o/r/pull/414", user=True)) == "claude4: PR 414 waits for the manager's OK (free for other cards)")
+check("#1398 busy on the card beats a review row", why(602, "claude4", [blk("claude4", "#602 rebase")], R(
+      state="review", pr="u/pull/5", user=True)) == "")
+check("#1398 busy on another card: PR waits, worker free", why(602, "claude4", [blk("claude4", "#9 other")], R(
+      state="review", pr="u/pull/5", user=True)) == "claude4: PR 5 waits for the manager's OK (free for other cards)")
+check("#1398 idle worker + review: names PR and idle time", why(602, "claude4", [blk("claude4", idle="09:30")], R(
+      state="review", pr="u/pull/1066", user=True)) == "claude4: PR 1066 waits for the manager's OK (idle since 09:30)")
 check("new route, no task line on the card yet", why(602, "claude4", [blk("claude4", "#9 other")],
       R(state="running", pr="", user=False)) == "claude4: waiting to start")
 check("idle worker, no route row", why(602, "claude4", [blk("claude4", idle="13:12")], {}) == "claude4: idle since 13:12")
@@ -74,12 +78,12 @@ app.github_lists = lambda fresh=False: ({}, [iss(602), iss(603)])
 app.has_now_card = lambda n: True
 os.environ["CLAUDE_STATUS_DIRS"] = ""
 app.now_rule = lambda: type("R", (), {"now_numbers": staticmethod(lambda: [(602, "claude4"), (603, "claude3")])})
-status("claude4", "#602 waiting")
+status("claude4", "#9 other card")
 status("claude3", "#603 coding")
 beat([{"card": 602, "worker": "claude4", "state": "review", "pr": "u/pull/414", "user": True}])
 rows = {r["n"]: r for r in app.issue_list()}
 check("issue_list: review card has the reason, colored by its worker",
-      rows[602]["y"] == "claude4: PR 414 waiting for the manager's OK" and rows[602]["w"] == "claude4")
+      rows[602]["y"] == "claude4: PR 414 waits for the manager's OK (free for other cards)" and rows[602]["w"] == "claude4")
 check("issue_list: running card has no reason", rows[603]["y"] == "" and rows[603]["w"] == "claude3")
 beat([{"card": 602, "worker": "claude4", "state": "review", "pr": "u/pull/414", "user": True}], now - 1000)
 check("stale heartbeat: no reason rows", all(r["y"] == "" for r in app.issue_list()))

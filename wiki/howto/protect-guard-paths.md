@@ -1,4 +1,5 @@
 # Protect the guard paths (#285)
+<!-- Index: Protect the guard paths || CODEOWNERS list, the self-merge check, the branch rule (#285) -->
 
 Some files hold the guards that keep worker Claudes safe: gsu, scripts that write sudoers, routing and review tools, stop rules, CI. A PR that touches one of them is never self-merged. The manager reviews it (decision 0068). Decision: [0053](../decisions/0053-protected-paths-local-check.md).
 

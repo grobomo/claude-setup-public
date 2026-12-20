@@ -1,4 +1,5 @@
 # Plan: root maintenance that runs while Claude is stopped
+<!-- Index: Root maintenance while Claude is stopped -->
 
 Status: done 2026-12-12 (#5). Built as modules/system/maintenance/run-maintenance-while-claude-stopped.sh (with tests).
 

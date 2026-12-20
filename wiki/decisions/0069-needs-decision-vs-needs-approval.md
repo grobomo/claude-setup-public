@@ -1,4 +1,5 @@
 # 0069: "Needs decision" is the manager's; "Needs approval" is the user's
+<!-- Index: 0069 "Needs decision" is the manager's; "Needs approval" the user's (#559) || accepted -->
 
 Status: accepted (2026-12-15, user on #559)
 

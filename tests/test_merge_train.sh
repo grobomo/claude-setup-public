@@ -35,6 +35,7 @@ chmod +x "$T/bin/"*
 export PATH=$T/bin:$PATH PR_REPO=o/p REVIEW_DIR=$T/rv STATE_DIR=$T/st GH_LIMIT_DIR=$T/gl XDG_STATE_HOME=$T/xdg  # #1363: test-only merge lock
 export SECRETARY=$T/bin/secretary BOARD=$T/bin/board ACCEPT_CMD=$T/bin/accept
 export SELF_MERGE_CMD=$T/bin/self-merge ROUTE_PRS_CMD=$T/bin/route-prs
+export REFRESH_CAP=2  # train cases test refreshes; default 0 is in test_route_merge_green_prs (#1583)
 printf 'REPO=o/cards\n' >"$T/board.env"; export BOARD_CONFIG=$T/board.env
 unset PUBLIC_REPO
 SW=$T/tools/route-merge-green-prs

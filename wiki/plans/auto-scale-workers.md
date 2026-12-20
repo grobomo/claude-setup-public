@@ -1,4 +1,5 @@
 # Auto-scale workers to RAM (#636, phase A research)
+<!-- Index: Auto-scale workers to RAM: research and plan || draft, #636 -->
 
 Status: building: phase C enforcing (after shadow run) and phase E (app "waiting for RAM") left; A, B, D built (#639 #660 #661 #662). Decision draft:
 [0073](../decisions/0073-auto-scale-workers.md).

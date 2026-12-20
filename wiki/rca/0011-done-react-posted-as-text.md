@@ -1,4 +1,5 @@
 # 0011: `done --react` was posted as reply text
+<!-- Index: RCA 0011: `done --react` was posted as reply text -->
 
 Found: 2026-12-11 22:48 CST, by the user on #107 ("Your
 text wrote --react +1 but I'm guessing that was supposed

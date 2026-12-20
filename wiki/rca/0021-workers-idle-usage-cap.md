@@ -1,4 +1,5 @@
 # 0021: workers idle for hours at 91% weekly usage
+<!-- Index: RCA 0021: workers idle for hours at 91% weekly usage -->
 
 Found: 2026-12-15 ~10:55 CST, by the user (#611 "Only
 manager is working"), issue #612. Fix: decision
