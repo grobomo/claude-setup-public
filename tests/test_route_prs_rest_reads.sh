@@ -2,6 +2,7 @@
 # #1374: route-prs reads a PR's comments, reviews and head
 # commits over REST (gh api), never `gh pr view` (GraphQL).
 # #1541: merge commits (2 parents) do not move the reference time.
+# #1626: a later plain manager comment never hides a send-back.
 # RP=path overrides route-prs (mutation checks).
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
@@ -91,5 +92,12 @@ rv me old999 "Manager: OK on old999" >"$T/r.jsonl"; run
 t "S5 OK on an older head -> no ok_head" '[ "$(fld ok_head)" = False ]'
 rv other abc123 "Manager: OK on abc123" >"$T/r.jsonl"; run
 t "S6 OK by another login -> no ok_head" '[ "$(fld ok_head)" = False ]'
+# #1626: send-back, then a plain summary 1 s later (PR 1366)
+co 2026-12-15T01:00:00Z false >"$T/k.jsonl"; : >"$T/r.jsonl"
+cm me 2026-12-15T02:00:00Z "x\\n$ASK" >"$T/c.jsonl"
+cm me 2026-12-15T02:00:01Z "[L4 claude] Sent back: rebase" \
+  >>"$T/c.jsonl"; run
+t "P1 later plain comment keeps changes" \
+  '[ "$(fld changes)" = True ] && [ "$(fld sent_back)" = True ]'
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
