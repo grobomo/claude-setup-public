@@ -5,7 +5,8 @@ Usage: tools/report-pr-workflow-times
 
 Read-only. Reads the last 50 pull_request runs with
 gh run list --json and prints per workflow: count, median and max
-minutes (start to finish). Plain text, at most 38 columns.
+minutes (start to finish) of finished runs only; runs still in
+progress are left out and counted ("skipped N in progress", #1465). Plain text, at most 38 columns.
 Env: GH (gh command, default "gh"; tests use a fake).
 Exit 0, 2 usage.
 """
@@ -31,13 +32,17 @@ def main(argv):
     gh = shlex.split(os.environ.get("GH") or "gh")
     r = subprocess.run(gh + ["run", "list", "--event", "pull_request",
                              "--limit", str(LIMIT), "--json",
-                             "workflowName,startedAt,updatedAt"],
+                             "workflowName,startedAt,updatedAt,status"],
                        capture_output=True, text=True, timeout=120)
     if r.returncode != 0:
         print("cannot read runs (gh rc %d)" % r.returncode)
         return 0
     per = {}
+    skipped = 0
     for run in json.loads(r.stdout or "[]")[:LIMIT]:
+        if run.get("status") != "completed":
+            skipped += 1  # partial duration would lower the average
+            continue
         m = minutes(run)
         if m is not None:
             per.setdefault(run.get("workflowName") or "?", []).append(m)
@@ -48,6 +53,7 @@ def main(argv):
         print("  %3d  %6.1f  %6.1f" % (len(v), statistics.median(v), max(v)))
     if not per:
         print("no runs")
+    print("skipped %d in progress" % skipped)
     return 0
 
 
