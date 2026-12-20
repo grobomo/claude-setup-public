@@ -1089,6 +1089,12 @@ class Sweep:
             return set()
 
     def p0_cards(self):
+        """#1609: p0_cards_now once per sweep (one log line, one gh call)."""
+        if getattr(self, "_p0", None) is None:
+            self._p0 = self.p0_cards_now()
+        return self._p0
+
+    def p0_cards_now(self):
         """#1502: set of card numbers (str) that are P0 now: the card in
         STATE/P0 plus the cards labelled p0-of-N (one gh issue list
         call). Empty set: no P0 file, bad JSON, or the label lookup
