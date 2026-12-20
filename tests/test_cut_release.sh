@@ -81,4 +81,12 @@ out=$(cr patch); [ $? -eq 0 ] && ok "NOROOT files (.md, tests/) do not force maj
 # --apply refuses off main and with local edits
 git -C "$R" checkout -q -b side; out=$(cr patch --apply); [ $? -eq 1 ] && echo "$out" | grep -q 'runs on main' && ok "apply off main refused" || no "apply off main"
 git -C "$R" checkout -q main; echo x >> "$R/f.txt"; out=$(cr patch --apply); [ $? -eq 1 ] && echo "$out" | grep -q 'local edits' && ok "apply with local edits refused" || no "apply dirty"
+# detached HEAD (#1460): ok only at a fresh origin/main
+git clone -q --bare "$R" "$T/o.git"; git -C "$R" remote add origin "$T/o.git"
+git -C "$R" checkout -q main; git -C "$R" checkout -q -- f.txt
+git -C "$R" checkout -q --detach HEAD~1
+out=$(cr patch --apply); [ $? -eq 1 ] && echo "$out" | grep -q 'only at origin/main' && ok "detached elsewhere refused" || no "detached elsewhere: $out"
+git -C "$R" checkout -q --detach main
+out=$(cr patch --apply); [ $? -eq 0 ] && echo "$out" | grep -q 'git push origin HEAD:main v' && ok "detached at origin/main ok, HEAD:main hint" || no "detached ok: $out"
+git -C "$R" checkout -q main; git -C "$R" reset -q --hard origin/main
 exit $fail
