@@ -91,5 +91,23 @@ cc; check "real false claim still refused" '[ $? -eq 1 ] && grep -q "evidence sa
 lst "the build passed widget" '"tests/.cc-ev.tmp:1"'; rm -f "$LIST_FILE.calls" "$LIST_FILE.flaky"
 FAKE_MODE=flaky cc; check "flaky first answer: retried once, allow" '[ $? -eq 0 ]'
 check "flaky: first answer was the bad one" '[ -f "$LIST_FILE.flaky" ]'
+# #1661: a kept output that states the claim passes; the same claim on a changed file still says no
+FX=$ROOT/tests/fixtures/kept-output-pr-state.txt
+cp "$FX" "$ROOT/tests/.cc-ev.tmp"
+lst "PR 1440 MERGED" '"tests/.cc-ev.tmp"'
+cc; check "kept output with the claim line: allow" '[ $? -eq 0 ]'
+lst "PR 1439 CLOSED" '"tests/.cc-ev.tmp"'
+cc; check "kept output, closed range line: allow" '[ $? -eq 0 ]'
+sed 's/PR 1440 MERGED/PR 1440 OPEN/' "$FX" > "$ROOT/tests/.cc-ev.tmp"
+lst "PR 1440 MERGED" '"tests/.cc-ev.tmp"'
+cc; check "changed fixture (PR 1440 OPEN): still no" '[ $? -eq 1 ] && grep -q "evidence says no" "$T/err"'
+# long output: the result lines at the end must survive the 20 KB cap
+{ head -1 "$FX"; for i in $(seq 1 3000); do echo "noise line $i padding padding"; done; tail -n +2 "$FX"; } > "$ROOT/tests/.cc-ev.tmp"
+rm -f "$T"/st/claims-cache/*
+lst "PR 1440 MERGED" '"tests/.cc-ev.tmp"'
+cc; check "long kept output, claim at the end: allow (head+tail)" '[ $? -eq 0 ]'
+{ head -1 "$FX"; tail -n +2 "$FX" | sed 's/MERGED/OPEN/'; for i in $(seq 1 3000); do echo "noise line $i padding padding"; done; } > "$ROOT/tests/.cc-ev.tmp"
+lst "PR 1440 MERGED" '"tests/.cc-ev.tmp"'
+cc; check "long kept output, OPEN at the start: still no" '[ $? -eq 1 ] && grep -q "evidence says no" "$T/err"'
 CHECK_CLAIMS_ACTIVE=1 cc; check "recursion guard: allow, no model" '[ $? -eq 0 ]'
 echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]

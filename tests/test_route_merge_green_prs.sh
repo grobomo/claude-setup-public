@@ -585,10 +585,10 @@ t "#1523 replay: holder merges by tick 3 (was never)" 'merged && [ $n -le 3 ]'
 
 # #1363: one merge lock shared with hand-merge-pr
 hold() { mkdir -p "${LOCK%/*}"; flock "$LOCK" sleep "$1" & sleep 0.3; }
-reset; hold 3; go; wait
+reset; hold 3; SWEEP_LOCK_WAIT=0 go; wait  # #1660: wait 0 = old try-lock
 t "#1363 lock held: no merge" '[ $rc = 0 ] && ! merged'
-t "#1363 lock held: logs busy" 'grep -q "merge-sweep: PR 12: merge lock busy, next tick" <<<"$out"'
-reset; echo 3 >"$T/behind"; hold 3; go; wait
+t "#1363 lock held: logs busy" 'grep -q "merge-sweep: PR 12: merge lock busy after 0.0s, next tick" <<<"$out"'
+reset; echo 3 >"$T/behind"; hold 3; SWEEP_LOCK_WAIT=0 go; wait
 t "#1363 lock held, behind main: no update-branch" '! grep -q update-branch "$T/gh.log"'
 # #1441: flakes run once per pass, then not again within 10 min
 reset; rm -f "$T/flk.log"; touch "$T/flk.say"; go

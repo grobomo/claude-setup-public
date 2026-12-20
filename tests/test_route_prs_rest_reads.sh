@@ -18,6 +18,7 @@ cat >"$T/gh" <<EOF2
 echo "\$*" >>"$T/gh.log"
 case "\$1 \$2" in
   "pr list") echo '[{"number":5,"state":"OPEN","url":"u5","mergeable":"MERGEABLE","headRefName":"claude3/9-x","headRefOid":"abc123","mergedAt":null,"body":"","statusCheckRollup":[]}]' ;;
+  "pr view") echo '{"number":5,"mergeable":"MERGEABLE","statusCheckRollup":[]}' ;;
   "api --paginate")
     case "\$3" in
       repos/o/p/pulls/5/commits*) cat "$T/k.jsonl" ;;
@@ -45,8 +46,8 @@ run
 t "R1 newer change comment -> changes" '[ "$(fld changes)" = True ]'
 t "R2 ask text and time" \
   '[ "$(fld ask)" = "$ASK" ] && [ "$(fld ask_at)" = 1797300000 ]'
-t "R3 no pr view; per-PR reads are api only" \
-  '! grep -q "pr view" "$T/gh.log" && [ "$(grep -vc "^pr list" "$T/gh.log")" = 3 ] && ! grep -v "^pr list" "$T/gh.log" | grep -qv "^api "'
+t "R3 one pr view per PR (#1554); other per-PR reads are api only" \
+  '[ "$(grep -c "^pr view" "$T/gh.log")" = 1 ] && [ "$(grep -c "^pr list" "$T/gh.log")" = 2 ] && [ "$(grep -vc "^pr " "$T/gh.log")" = 3 ] && ! grep -v "^pr " "$T/gh.log" | grep -qv "^api "'
 cm me 2026-12-15T00:30:00Z "$ASK" >"$T/c.jsonl"; run
 t "R4 ask older than head -> no changes" '[ "$(fld changes)" = False ]'
 cm other 2026-12-15T02:00:00Z "$ASK" >"$T/c.jsonl"; run

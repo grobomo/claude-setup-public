@@ -18,10 +18,42 @@ SHARED_INDEX = ("wiki/README.md", "wiki/lessons/README.md",
 _EXT = re.compile(r"\.[A-Za-z0-9]{1,6}$")
 
 
+_FILES_HDR = re.compile(r"^[\s#>*_-]*files?[\s*_]*(?::[\s*_]*(.*))?$", re.I)
+_NOTOUCH = re.compile(r"do(?: not|n't)\s+(?:edit|change|touch|modify)|"
+                      r"not\s+touch|untouched|must\s+not\s+(?:edit|change)", re.I)
+_CLAUSE = re.compile(r"[;\n]|\.(?=\s)")
+
+
+def _files_block(text):
+    """Text of a 'Files:' line or '## Files' header, plus the bullet
+    lines after it; None when there is none."""
+    lines = (text or "").split("\n")
+    for i, ln in enumerate(lines):
+        m = _FILES_HDR.match(ln)
+        if m:
+            block = [m.group(1) or ""]
+            for nxt in lines[i + 1:]:
+                if not re.match(r"^\s*[-*]\s", nxt):
+                    break
+                block.append(nxt)
+            return "\n".join(block)
+    return None
+
+
 def plan_files(text):
-    """Sorted set of repo paths in text. A path is kept when it starts
+    """Sorted set of repo paths in text. A "Files:" line wins when it
+    names paths; else clauses saying "do not edit" are skipped. A path is kept when it starts
     with a known top directory (SHARED_INDEX paths are dropped), or has a file extension (tools/x is a
     script without one, so tools/ paths need no extension)."""
+    block = _files_block(text)
+    if block is not None and _paths(block):
+        return _paths(block)
+    # drop paths in a clause that says not to touch them (#1667)
+    return _paths("\n".join(c for c in _CLAUSE.split(text or "")
+                            if not _NOTOUCH.search(c)))
+
+
+def _paths(text):
     out = set()
     for m in _RX.finditer(text or ""):
         p = m.group(1).rstrip(".")

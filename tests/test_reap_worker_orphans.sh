@@ -66,6 +66,17 @@ for p in "\$@"; do
 done
 EOF
 chmod +x "$T/as-worker"
+# fake board: prints $T/board.json (absent: fails); fake route-stop: logs its args
+cat >"$T/board" <<EOF
+#!/bin/bash
+cat "$T/board.json" 2>/dev/null || exit 1
+EOF
+cat >"$T/route-stop" <<EOF
+#!/bin/bash
+echo "\$*" >>"$T/rs.log"
+EOF
+chmod +x "$T/board" "$T/route-stop"
+export REAP_BOARD_CMD=$T/board REAP_ROUTE_STOP=$T/route-stop
 export ROUTE_PROC=$T/proc ROUTE_WORKERS="claude3 claude9" REAP_WORKER_UIDS="claude3=2003" \
   AS_WORKER=$T/as-worker REAP_WAIT=1 ROUTE_HISTORY=$T/hist.jsonl
 unset ORPHAN_MIN_AGE ROUTE_REMOTE
@@ -107,6 +118,31 @@ chk "8 unknown option: usage, exit 2" '[ $rc = 2 ] && grep -q usage <<<"$out"'
 
 rm -rf "$T/proc"; out=$(python3 "$TOOL" 2>&1); rc=$?
 chk "9 no /proc: skipped, exit 0" '[ $rc = 0 ] && grep -q skipped <<<"$out"'
+
+# no-card runs (#1669): leader 700 is claude3's route-810, 3000 s old
+ST=$(( (UP - 3000) * $(getconf CLK_TCK) ))
+nocard() { build; rm -f "$T/rs.log" "$T/hist.jsonl"; printf '%s' "$1" >"$T/board.json"; shift
+  out=$(env "$@" python3 "$TOOL" 2>&1); }
+nocard '[{"number":811,"status":"Now"},{"number":810,"status":"Verify"}]' X=1
+chk "10 card not in Now: route-stop WORKER CARD PID START, one line, one history row" \
+  'grep -qx "claude3 810 700 $ST" "$T/rs.log" && [ "$(wc -l <"$T/rs.log")" = 1 ] && grep -q "no-card-stop stopped claude3 card #810 pid 700" <<<"$out" && grep -q "\"kind\": \"nocard-stop\", .*\"card\": 810" "$T/hist.jsonl"'
+nocard '[{"number":810,"status":"Now"}]' X=1
+chk "11 card in Now: nothing stopped" '[ ! -e "$T/rs.log" ] && ! grep -q no-card <<<"$out"'
+nocard '[]' X=1
+chk "12 board lists no Now card (looks like a failed read): nothing stopped" '[ ! -e "$T/rs.log" ]'
+nocard 'not json' X=1
+chk "12b board output is not JSON: nothing stopped" '[ ! -e "$T/rs.log" ]'
+build; rm -f "$T/rs.log" "$T/board.json"; out=$(python3 "$TOOL" 2>&1)
+chk "12c board command fails: nothing stopped" '[ ! -e "$T/rs.log" ]'
+nocard '[{"number":811,"status":"Now"}]' NOCARD_MIN_AGE=4000
+chk "13 leader younger than NOCARD_MIN_AGE: kept" '[ ! -e "$T/rs.log" ]'
+nocard '[{"number":811,"status":"Now"}]' ROUTE_WORKERS=claude9
+chk "14 leader of a worker not in the local list: kept" '[ ! -e "$T/rs.log" ]'
+build; rm -f "$T/rs.log" "$T/hist.jsonl"; echo '[{"number":811,"status":"Now"}]' >"$T/board.json"
+out=$(python3 "$TOOL" --dry-run 2>&1)
+chk "15 dry-run: prints no-card-stop dry-run, stops nothing, no history" \
+  '[ ! -e "$T/rs.log" ] && grep -q "no-card-stop dry-run claude3 card #810" <<<"$out" && [ ! -e "$T/hist.jsonl" ]'
+rm -f "$T/board.json"
 
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

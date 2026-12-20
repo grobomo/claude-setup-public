@@ -115,12 +115,14 @@ STATE_DIR (~/.local/state/claude-setup), REVIEW_DIR,
 SWEEP_BUDGET (seconds, default 280: the wake step kills at 300,
 counted from process start, #1497), SWEEP_TAIL (seconds kept free
 at the end for alerts and the final save, default 20),
-SWEEP_MAX_PRS (PRs per run, default 0 = no cap).
+SWEEP_MAX_PRS (PRs per run, default 0 = no cap), SWEEP_LOCK_WAIT
+(seconds to wait for merge.lock, default 20, #1660).
 Order (#1468): two groups, PRs with an OK file for their head and the
 rest, each rotating from after its own saved cursor (merge-sweep.json
 "cursor_ok", "cursor"), interleaved 1 rest : 2 OK. On
 budget, stop cleanly: "sweep: reached K of N PRs, cursor PR X", exit 0.
 """
+import contextlib
 import glob
 import json
 import os
@@ -945,9 +947,8 @@ class Sweep:
             log(f"{who}: {hold}")
             return
         args = ["--owner", worker, "--saved-review", n]
-        with merge_lock.hold(0) as held:  # #1363: never wait, never
-            if not held:                   # update-branch under another
-                log(f"merge-sweep: PR {n}: merge lock busy, next tick")
+        with self.lock(n) as held:  # #1363: update-branch only with it
+            if not held:
                 return
             if self.refresh_if_behind(who, n, head, args):
                 return
@@ -996,6 +997,37 @@ class Sweep:
                 self.alert_ok_comment(who, n, head)
                 self.alert_refused(who, n, head, reason(out))
             log(f"{who}: cannot decide yet ({reason(out)}), rc {rc}; next tick")
+
+    lock_busy_seen = False  # set after the first full wait in a pass
+    wait_until = None  # monotonic time after which lock() waits 0
+
+    @contextlib.contextmanager
+    def lock(self, n):
+        """#1660: wait up to SWEEP_LOCK_WAIT s (default 20) for the
+        merge lock: deploy-main holds it 6-8 s every 5 min. Busy: log,
+        save the PR in seen["busy"] so order() visits it first next
+        tick. Held: drop it from the list."""
+        t = time.monotonic()
+        wait = float(env("SWEEP_LOCK_WAIT", "20"))
+        if self.lock_busy_seen:  # one wait per pass: later PRs try once
+            wait = 0.0
+        elif self.wait_until is not None:  # never wait past budget - tail
+            wait = max(0.0, min(wait, self.wait_until - t))
+        with merge_lock.hold(wait) as held:
+            w = time.monotonic() - t
+            busy = [x for x in self.seen.get("busy", []) if x != int(n)]
+            if held:
+                if w >= 0.5:
+                    log(f"merge-sweep: PR {n}: waited {w:.1f}s for the merge lock")
+            else:
+                log(f"merge-sweep: PR {n}: merge lock busy after {w:.1f}s, next tick (first then)")
+                busy.append(int(n))
+                self.lock_busy_seen = True
+            if busy:
+                self.seen["busy"] = busy
+            else:
+                self.seen.pop("busy", None)
+            yield held
 
     def refresh_if_behind(self, who, n, head, args):
         """#1281: True if the PR was not merged because main moved
@@ -1065,9 +1097,8 @@ class Sweep:
         if (pr.get("isDraft") or pr.get("mergeStateStatus") == "DIRTY"
                 or pr.get("mergeable") == "CONFLICTING" or pending(pr)):
             return
-        with merge_lock.hold(0) as held:  # #1363
+        with self.lock(n) as held:  # #1363
             if not held:
-                log(f"merge-sweep: PR {n}: merge lock busy, next tick")
                 return
             rc, out = call(self.merge, *(["--dry-run"] if self.dry else []),
                            "--manager-pr", n)
@@ -1182,11 +1213,16 @@ class Sweep:
         run still visits the rest group (refused alert, CI-fail comment)
         every tick; leftovers of the longer group follow."""
         d, oks, rest, p0ok, p0rest = review_dir(), [], [], [], []
+        firsts = []  # #1660: PRs that met a busy merge lock last tick
+        busy = [x for x in self.seen.get("busy", []) if isinstance(x, int)]
         p0 = self.p0_cards()
         for pr in sorted(prs, key=lambda x: x.get("number", 0)):
             head = pr.get("headRefOid") or ""
             ok = head and os.path.exists(
                 os.path.join(d, f"pr-{pr.get('number')}-{head[:12]}.ok"))
+            if pr.get("number") in busy:
+                firsts.append((pr, None))
+                continue
             if is_p0_pr(pr, p0):
                 (p0ok if ok else p0rest).append((pr, None))
                 continue
@@ -1198,7 +1234,7 @@ class Sweep:
             return ([(p, key) for p in group if p.get("number", 0) > cur]
                     + [(p, key) for p in group if p.get("number", 0) <= cur])
         oks, rest = rot(oks, "cursor_ok"), rot(rest, "cursor")
-        out = p0ok + p0rest
+        out = firsts + p0ok + p0rest
         while oks or rest:
             out += rest[:1] + oks[:2]
             rest, oks = rest[1:], oks[2:]
@@ -1224,6 +1260,8 @@ class Sweep:
         tail = float(env("SWEEP_TAIL", "20"))  # #1497: kept for the end
         cap = int(env("SWEEP_MAX_PRS", "0") or 0)  # 0 = no cap (tests)
         start, done = T0, 0  # #1497: the list call above counts too
+        self.wait_until = start + budget - tail
+        self.lock_busy_seen = False
         self.slot_waits = 0  # #1500
         for pr, ckey in order:
             if time.monotonic() - start >= budget - tail or (cap and done >= cap):
@@ -1244,7 +1282,7 @@ class Sweep:
             self.alert_blockers({p.get("number") for p in prs})
             self.rerun_flakes(budget - (time.monotonic() - start))
         self.seen = {k: v for k, v in self.seen.items()
-                     if k in open_now or k in ("blockers", "blockers_at", "refresh", "trainred", "flakes_at", "cursor", "cursor_ok")
+                     if k in open_now or k in ("blockers", "blockers_at", "refresh", "trainred", "flakes_at", "cursor", "cursor_ok", "busy")
                      or (k.startswith("noroute:") and k[8:] in open_now)
                      or (k.startswith("hm:") and k[3:] in open_now)
                      or (k.startswith("ok:") and k[3:] in open_now)

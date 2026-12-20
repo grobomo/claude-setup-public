@@ -21,6 +21,7 @@ First check (#467): if neither the card nor an open `p0-of-N` card is startable 
 - Auto-split (#556): a worker with nothing to do on the P0 reads it and proposes sub-tasks; the router creates them as `p0-of-N` cards (label `p0-of-N`, title ends "(part of #N)"). At most 3 split runs per P0, one at a time. Turn off: `ROUTE_P0_SPLIT=off` in the router's environment.
 - P0 v2 (#544): no release. Workers stay on the P0 until it ends; a worker with nothing to do waits as `p0-standby`. Manager steps: [run-a-p0.md](run-a-p0.md).
 - Conflict rebases (#1498, [0126](../decisions/0126-p0-standby-rebases.md)): a worker in `p0-standby` still rebases its own conflicting PR, so approved PRs can merge. A startable P0 card always wins; red-check fixes stay held until the P0 ends.
+- Unrouted conflicts (#1649, [0145](../decisions/0145-p0-standby-adopts-unrouted-conflicts.md)): an approved, conflicting PR whose card is Queued with worker-ok and has no route row is adopted by its own worker in `p0-standby`: one rebase-only fix run, route row added, oldest PR first. Log: "adopt under P0: conflict rebase only (#1649)".
 - No update for 2 h on the card or its sub-issues: the router raises one FLAG on the P0 card.
 
 ## End P0

@@ -213,7 +213,6 @@ chk "V11 red PR: fix run, no review" '[[ $LOG != *review* ]] && [ -z "$(rv)" ]'
 RP=${RP:-"$D/tools/route-prs"}
 cat >"$T/bin/gh" <<'EOF2'
 #!/bin/bash
-if [ "$1 $2" = "pr view" ]; then echo "$*" >>"$RT/view-args"; exit 1; fi
 # #1374: route-prs reads comments, reviews, commits over REST;
 # served from the same view.json fixture (gh pr view shape)
 if [ "$1 $2" = "api --paginate" ]; then echo "$*" >>"$RT/view-args"
@@ -239,10 +238,16 @@ echo "$*" >>"$RT/gh-args"; echo "${GH_CALLER:-none}" >>"$RT/gh-caller"
 if [ -s "$RT/gh-fails" ]; then m=$(head -1 "$RT/gh-fails"); sed -i 1d "$RT/gh-fails"
   case $m in empty) exit 0;; cut) echo '[{"number":'; exit 0;;
   *) echo "HTTP 504: 504 Gateway Timeout" >&2; exit 1;; esac; fi
-if [ -e "$RT/gh.json" ]; then cat "$RT/gh.json"; exit; fi
-echo '[{"number":1,"state":"OPEN","url":"u1","headRefName":"claude2/185-x"},
+DEF='[{"number":1,"state":"OPEN","url":"u1","headRefName":"claude2/185-x"},
 {"number":2,"state":"MERGED","url":"u2","headRefName":"claude2/18-y","headRefOid":"h2","mergedAt":"2026-12-14T09:00:00Z"},
 {"number":3,"state":"OPEN","url":"u3","headRefName":"claude3/18-z"}]'
+if [ -e "$RT/gh.json" ]; then J=$(cat "$RT/gh.json"); else J=$DEF; fi
+# #1554: `pr view N` answers with the list entry of PR N
+if [ "$1 $2" = "pr view" ]; then
+  exec python3 -I -c 'import json,sys
+print(json.dumps([x for x in json.loads(sys.argv[1]) if str(x["number"]) == sys.argv[2]][0]))' "$J" "$3"
+fi
+echo "$J"
 EOF2
 chmod +x "$T/bin/gh"; echo "PUBLIC_REPO=OWNER/PUB" >"$T/board.env"
 export ROUTE_PRS_BACKOFF=0.01 ROUTE_PRS_CACHE_TTL=0 ROUTE_PRS_CACHE_DIR=$T/prs-cache
@@ -279,7 +284,7 @@ gj() { # MERGEABLE ROLLUP-JSON [STATE]: one PR, print its fix
 CR() { printf '{"__typename":"CheckRun","name":"%s","status":"%s","conclusion":"%s"}' "$@"; }
 SC() { printf '{"__typename":"StatusContext","context":"%s","state":"%s"}' "$@"; }
 gj MERGEABLE "[]"
-chk "P5 open PR -> last call: open PRs, mergeable, rollup" '[ "$(wc -l <"$T/gh-args")" = 3 ] && [[ $(tail -1 "$T/gh-args") == *"--state open"*mergeable,statusCheckRollup* ]]'
+chk "P5 open PR -> last call: pr view N, mergeable, rollup (#1554)" '[ "$(wc -l <"$T/gh-args")" = 3 ] && [[ $(tail -1 "$T/gh-args") == *"pr view 9 "*mergeable,statusCheckRollup* ]]'
 gj MERGEABLE "[$(CR lint COMPLETED FAILURE),$(CR test COMPLETED SUCCESS),$(CR build COMPLETED TIMED_OUT)]"
 chk "P6 red CheckRuns -> ci: sorted names" '[ "$OUT" = "ci: build, lint" ]'
 gj MERGEABLE "[$(SC ext ERROR)]"
@@ -425,7 +430,7 @@ chk "R2 cut-off JSON once -> retried, exit 0, says why" '[ $RC = 0 ] && [[ $OUT 
 gf 504 504 504; p claude2 18
 chk "R3 3 bad replies -> exit 1, 3 tries, no JSON" '[ $RC = 1 ] && [[ $OUT == *"try 3/3: HTTP 504"* ]] && [ "$(wc -l <"$T/gh-args")" = 3 ] && [[ $OUT != *\"fix\"* ]]'
 printf '%s\n' x 504 >"$T/gh-fails"; sed -i 1d "$T/gh-fails"; p claude2 18
-chk "R4 2nd call (open PRs) retried too" '[ $RC = 0 ] && [ "$(wc -l <"$T/gh-args")" = 4 ] && [[ $(tail -1 "$T/gh-args") == *"--state open"* ]]'
+chk "R4 pr view retried too" '[ $RC = 0 ] && [ "$(wc -l <"$T/gh-args")" = 4 ] && [[ $(tail -1 "$T/gh-args") == *"pr view"* ]]'
 gf 504 504; s=$(date +%s%N); ROUTE_PRS_BACKOFF=0.5 p claude2 18; s=$(( ($(date +%s%N)-s)/1000000 ))
 chk "R5 backoff grows: 0.5s + 1s waits" '[ $RC = 0 ] && [ "$s" -ge 1500 ]'
 rm -f "$T/gh.json" "$T/gh-fails"

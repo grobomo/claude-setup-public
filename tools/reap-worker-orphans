@@ -30,10 +30,23 @@ SIGKILL. A pid is signalled only while its start time is unchanged (a
 reused pid is left alone). One line per orphan to stdout and one row
 (kind "orphan-reap") to ROUTE_HISTORY. --dry-run prints only.
 
+No-card runs (#1669, part of #1420): a live route whose card is not in
+the board's Now column is stopped too. The route leader ("as-worker
+WORKER route-N", N a number) is old enough (NOCARD_MIN_AGE s, default
+900: Now lags the task lines) and card N has no row with status "Now"
+in `tools/board cards-json` (env REAP_BOARD_CMD). Such a run burns a
+worker for work nobody tracks. It is stopped with tools/route-stop
+(REAP_ROUTE_STOP; group, scope and orphans), one line "no-card-stop"
+to stdout and a history row (kind "nocard-stop"). Fails open: if the
+board read fails, is not a JSON list, or lists no Now card at all, no
+run is touched. --dry-run prints only. split-N runs are left alone.
+
 Exit 0 (also when a kill fails: the next tick tries again), 2 usage.
 Env: ROUTE_PROC (/proc), ROUTE_WORKERS (claude2), ROUTE_REMOTE,
 ROUTE_ROSTER, ORPHAN_MIN_AGE (600), REAP_WAIT (10), AS_WORKER,
 ROUTE_HISTORY (STATE_DIR/router-history.jsonl), STATE_DIR,
+REAP_BOARD_CMD (tools/board cards-json), REAP_ROUTE_STOP (tools/route-stop),
+NOCARD_MIN_AGE (900),
 REAP_WORKER_UIDS (tests: "claude3=2003 ..." instead of the passwd file).
 """
 import json
@@ -202,6 +215,58 @@ def clean(text):
     return "".join(c if " " <= c <= "~" else "?" for c in text)[:80]
 
 
+def now_cards():
+    """Set of card numbers whose status is Now, or None when unknown (fail open)."""
+    cmd = os.environ.get("REAP_BOARD_CMD") or os.path.join(HERE, "board") + " cards-json"
+    try:
+        r = subprocess.run(cmd.split(), capture_output=True, text=True, timeout=45)
+        rows = json.loads(r.stdout)
+        if r.returncode != 0 or not isinstance(rows, list):
+            return None
+        now = {int(x["number"]) for x in rows if isinstance(x, dict) and x.get("status") == "Now"}
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        return None
+    return now or None  # an empty Now looks like a failed read: touch nothing
+
+
+def find_nocard(ps, workers_, now_up, min_age, now):
+    """[(worker, card, leader, age)] for live route leaders whose card is not in Now."""
+    out = []
+    for p in ps.values():
+        w = route_worker(p["argv"])
+        m = re.fullmatch(r"route-(\d+)", p["argv"][-1]) if p["argv"] else None
+        # the route name is the last word of the leader's command line
+        if w not in workers_ or not m or int(m.group(1)) in now:
+            continue
+        age = now_up - p["start"] / CLK
+        if age >= min_age:
+            out.append((w, m.group(1), p, age))
+    return out
+
+
+def stop_nocard(dry, now_up):
+    now = now_cards()
+    if now is None:
+        return
+    ps = snapshot()
+    min_age = float(os.environ.get("NOCARD_MIN_AGE") or 900)
+    rs = os.environ.get("REAP_ROUTE_STOP") or os.path.join(HERE, "route-stop")
+    for w, card, p, age in find_nocard(ps, workers(), now_up, min_age, now):
+        result = "dry-run"
+        if not dry:
+            try:
+                subprocess.run([rs, w, card, str(p["pid"]), str(p["start"])],
+                               capture_output=True, timeout=60)
+                result = "stopped"
+            except (OSError, subprocess.SubprocessError):
+                result = "failed"  # the next tick tries again
+        print(f"reap-worker-orphans: no-card-stop {result} {w} card #{card} pid {p['pid']} "
+              f"age {int(age)}s: card is not in Now")
+        if not dry:
+            history({"kind": "nocard-stop", "time": int(time.time()), "worker": w,
+                     "card": int(card), "pid": p["pid"], "age_s": int(age), "result": result})
+
+
 def main(a):
     if a not in ([], ["--dry-run"]):
         print(__doc__.split("\n\n")[1], file=sys.stderr)
@@ -243,6 +308,7 @@ def main(a):
             history({"kind": "orphan-reap", "time": int(time.time()), "worker": w,
                      "pid": o["pid"], "age_s": int(age), "rss_mb": rss,
                      "children": len(group) - 1, "result": result, "cmd": cmd})
+    stop_nocard(dry, now_up)
     return 0
 
 

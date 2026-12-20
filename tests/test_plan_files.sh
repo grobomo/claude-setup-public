@@ -28,5 +28,14 @@ chk("F8 shared index not an overlap",
               p.plan_files("Add row to wiki/README.md, tools/b")), [])
 chk("F9 index globs dropped", p.plan_files("wiki/inventory/projects.md tools/local-tests.d/x.conf wiki/lessons/README.md wiki/plans/a.md"),
     ["wiki/plans/a.md"])
+R50 = ("Add a check.\n\nDo not edit [tools/board](https://github.com/o/r/blob/main/tools/board); PR 1662 changes it.\n"
+       "Do not edit [tools/flow-line](https://github.com/o/r/blob/main/tools/flow-line).\n"
+       "Files: [tools/plan_files.py](https://github.com/o/r/blob/main/tools/plan_files.py), tests/t.sh")
+chk("F10 run-50 body: Files: only", p.plan_files(R50), ["tests/t.sh", "tools/plan_files.py"])
+chk("F11 no Files: -> no-touch clause dropped",
+    p.plan_files("Edit tools/a. Do not edit tools/x; PR 9 owns it.\nAlso tools/b"), ["tools/a", "tools/b"])
+chk("F12 don't touch", p.plan_files("Don't change tools/x. Edit tools/y"), ["tools/y"])
+chk("F13 Files: section bullets", p.plan_files("## Files\n- tools/a\n- tests/b.sh\n\nDo not edit tools/c"),
+    ["tests/b.sh", "tools/a"])
 sys.exit(1 if bad else 0)
 PY

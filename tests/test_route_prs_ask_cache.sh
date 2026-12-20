@@ -17,6 +17,7 @@ cat >"$T/gh" <<EOF2
 echo "\$*" >>"$T/gh.log"
 case "\$1 \$2" in
   "pr list") echo '[{"number":5,"state":"OPEN","url":"u5","mergeable":"MERGEABLE","headRefName":"claude3/9-x","headRefOid":"'\$(cat "$T/head")'","mergedAt":null,"body":"","statusCheckRollup":[],"updatedAt":"'\$(cat "$T/upd")'"}]' ;;
+  "pr view") echo '{"number":5,"mergeable":"MERGEABLE","statusCheckRollup":[]}' ;;
   "api --paginate")
     case "\$3" in
       repos/o/p/pulls/5/commits*) echo '{"d":"2026-12-15T01:00:00Z","m":false}' ;;
