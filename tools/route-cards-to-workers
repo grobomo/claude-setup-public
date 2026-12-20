@@ -119,7 +119,11 @@ exits quietly, flock):
    it ends, this router creates the cards with tools/board add Queued
    (label p0-of-N, title "... (part of #N)", body
    "Plan: ..."). Limits: never while P0 is pending, one run at a time,
-   3 per P0 key, open p0-of-N cards fewer than the workers, duplicate
+   #1593 (card writer, plan pipeline-rebuild-1420 B1): it runs while
+   startable p0-of-N cards < p0-standby workers + 2, writes at most
+   ROUTE_CARD_CAP cards per hour (default 6, 0 = off; replaces the
+   SPLIT_MAX run cap), skips a card whose Plan names a file an open PR
+   changes (ROUTE_PR_FILES_CMD, gh failure = no cards), duplicate
    titles dropped, STOP-ALL/limits/room as for a start, local workers
    only, ROUTE_P0_SPLIT=off turns it off. A run of an ended P0 is
    stopped; --stop-all stops split runs too.
@@ -273,8 +277,9 @@ import traceback
 import zoneinfo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "modules", "comms-app"))
 sys.path.insert(0, HERE)
+import plan_files  # noqa: E402  #1593: overlap of new cards with open PRs
+sys.path.insert(0, os.path.join(HERE, "..", "modules", "comms-app"))
 import worker_card  # noqa: E402  #870: the shared held-back rule
 import flag_retry  # noqa: E402  #1326: retry a transient flag once
 try:  # #660: RAM admission control, shadow mode; never stops the router
@@ -324,8 +329,13 @@ SSH_DEFAULT = ("ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval
 NAME_RX = r"[a-z_][a-z0-9_-]{0,31}"
 HOST_RX = r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}"
 P0_STALE_S = 7200  # #382
-SPLIT_MAX = 3  # #556: split runs per P0 key per window
-SPLIT_WINDOW = 7200  # #1525: rolling window (s), env ROUTE_SPLIT_WINDOW
+# #1593 (plan pipeline-rebuild-1420 B1): the card writer keeps startable
+# P0 cards >= free (p0-standby) workers + SPLIT_SPARE. It writes at most
+# ROUTE_CARD_CAP cards per rolling hour (0 = off); this replaces the
+# run cap SPLIT_MAX of #556/#1525 (ADR 0128).
+SPLIT_SPARE = 2
+CARD_CAP = 6
+CARD_WINDOW = 3600
 SPLIT_BODY_MAX = 3000
 def quiet_stray(line):
     """#625: a worker's own user manager is not a stray: comm (last field of
@@ -1072,6 +1082,8 @@ def db():
     c.execute("CREATE TABLE IF NOT EXISTS splits(id INTEGER PRIMARY KEY AUTOINCREMENT,"
               " key TEXT, card INTEGER, worker TEXT, started INTEGER, pid INTEGER,"
               " st INTEGER, k INTEGER, state TEXT)")
+    if "made" not in [r[1] for r in c.execute("PRAGMA table_info(splits)")]:
+        c.execute("ALTER TABLE splits ADD COLUMN made INTEGER DEFAULT 0")  # #1593
     if "kind" not in [r[1] for r in c.execute("PRAGMA table_info(fixes)")]:
         c.execute("ALTER TABLE fixes ADD COLUMN kind TEXT")  # #1068: fix|rebase
     if "cap_head" not in [r[1] for r in c.execute("PRAGMA table_info(fixes)")]:
@@ -3200,8 +3212,11 @@ class Router:
             return
         label = f"p0-of-{n}"
         have = {" ".join(str(x.get("title") or "").lower().split()) for x in cards}
-        open_ = sum(1 for x in cards if label in x.get("labels", []) and x.get("state") == "OPEN")
-        room = max(0, min(k, len(self.workers) - open_))
+        room = max(0, min(k, self.cap_left(time.time())))  # #1593: cap, not open count
+        busy = self.open_pr_files()
+        if busy is None:  # fail closed: an unknown overlap is never written
+            print(f"split #{n}: open PR files unknown; no cards this run")
+            return
         made = []
         for it in items:
             if len(made) >= room:
@@ -3220,6 +3235,11 @@ class Router:
             body = clean(it["body"], SPLIT_BODY_MAX).strip()
             if not body.startswith("Plan:"):
                 body = "Plan: " + body
+            hit = sorted({f"{p} (PR {pr})" for pr, fs in busy.items()
+                          for p in plan_files.overlap(plan_files.plan_files(body), fs)})
+            if hit:  # #1593: two PRs in one file = a merge conflict later
+                print(f"split #{n}: overlap with an open PR, skipped: {title}: {', '.join(hit)}")
+                continue
             print(f"split #{n}: " + ("would add " if self.dry else "add ") + title)
             if self.dry:
                 made.append("?")
@@ -3232,6 +3252,8 @@ class Router:
             except RuntimeError as e:
                 print(f"  WARNING: card not created: {e}")
         if made and not self.dry:
+            self.c.execute("UPDATE splits SET made=? WHERE id=(SELECT max(id) FROM splits"
+                           " WHERE card=? AND worker=?)", (len(made), n, worker))
             self.act("note", n, f"{worker} split this P0 into: {' '.join(made)}")
             journal(f"split: #{n} by {worker}: {' '.join(made)}")
 
@@ -3278,8 +3300,8 @@ class Router:
             return
         try:
             run(env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary")), "add-local", "p0",
-                f"P0 #{n}: split cap reached; write P0 cards",
-                f"{SPLIT_MAX} split runs in {win // 60} min and {', '.join(idle)} still "
+                f"P0 #{n}: card cap reached; write P0 cards",
+                f"The card writer wrote ROUTE_CARD_CAP cards in {win // 60} min and {', '.join(idle)} still "
                 f"wait in p0-standby. Write p0-of-{n} cards with worker-ok (#1525).")
         except (RuntimeError, subprocess.SubprocessError, OSError) as e:
             print(f"split #{n}: p0 item not queued ({e})")
@@ -3288,11 +3310,41 @@ class Router:
             json.dump({key: now}, f)
         os.replace(path + ".tmp", path)
 
+    def card_cap(self):
+        """#1593: cards per CARD_WINDOW, env ROUTE_CARD_CAP; 0 = off."""
+        try:
+            return max(0, int(env("ROUTE_CARD_CAP", str(CARD_CAP))))
+        except ValueError:
+            return 0  # fail closed: a bad value writes nothing
+
+    def cap_left(self, now):
+        """#1593: cards the writer may still write in this rolling hour.
+        A running split counts its k (its cards are not written yet)."""
+        used = self.c.execute(
+            "SELECT coalesce(sum(CASE WHEN state='running' THEN k ELSE made END), 0)"
+            " FROM splits WHERE started>?", (now - CARD_WINDOW,)).fetchone()[0]
+        return self.card_cap() - used
+
+    def open_pr_files(self):
+        """#1593: {PR number: [paths]} of every open PR, once per tick;
+        None when gh fails (the caller writes nothing then)."""
+        if not hasattr(self, "_pr_files"):
+            try:
+                out = run(env("ROUTE_PR_FILES_CMD", "gh pr list --state open --limit 200"
+                              " --json number,files"))
+                self._pr_files = {p["number"]: [f["path"] for f in p.get("files") or []]
+                                  for p in json.loads(out or "[]")}
+            except (RuntimeError, ValueError, KeyError, TypeError,
+                    OSError, subprocess.SubprocessError) as e:
+                print(f"open PR files: lookup failed ({e})")
+                self._pr_files = None
+        return self._pr_files
+
     def split_start(self, cards, p0, now):
         """#556: a standby worker (assign found no P0 card for it) gets a
         split run of the P0. Never while P0 is pending (p0 is None then).
-        One at a time, SPLIT_MAX per P0 key, open p0-of-N cards fewer than
-        the workers, same STOP-ALL, limits and room checks as a start."""
+        One at a time, ROUTE_CARD_CAP cards per hour (#1593), startable cards
+        fewer than standby workers + 2, same STOP-ALL, limits and room checks as a start."""
         if not p0:
             return
         n, key = p0["card"], f"{p0['card']} {p0.get('when', '')}"
@@ -3308,12 +3360,12 @@ class Router:
             return
         # #1525: a rolling window, not a lifetime count: a long P0 keeps
         # feeding standby workers, runaway splits still stop.
-        win = int(env("ROUTE_SPLIT_WINDOW", str(SPLIT_WINDOW)))
-        used = self.c.execute("SELECT count(*) FROM splits WHERE key=? AND started>?",
-                              (key, now - win)).fetchone()[0]
-        if used >= SPLIT_MAX:
-            print(f"split #{n}: {used} runs in the last {win}s; wait")
-            self.split_cap_item(n, key, now, win)
+        # #1593: the cap counts cards written in the last hour (0 = off).
+        left = self.cap_left(now)
+        if left < 1:
+            print(f"split #{n}: card cap reached ({self.card_cap()} per {CARD_WINDOW}s); wait")
+            if self.card_cap():
+                self.split_cap_item(n, key, now, CARD_WINDOW)
             return
         # #1568: supply = startable Queued p0-of-N cards (assign's pool test).
         # Now cards are not counted: a Now card is on a busy worker (not idle)
@@ -3329,7 +3381,9 @@ class Router:
         if not idle:
             print(f"split #{n}: no worker in p0-standby; wait")
             return
-        k = len(idle) - supply
+        # #1593: target startable >= free + SPARE, so a worker that frees
+        # up next finds a card waiting; capped by the hourly card cap.
+        k = min(len(idle) + SPLIT_SPARE - supply, left)
         if k < 1:
             print(f"split #{n}: no room: {len(idle)} standby, {supply} startable p0 cards")
             return

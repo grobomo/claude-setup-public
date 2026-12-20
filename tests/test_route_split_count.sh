@@ -21,6 +21,8 @@ sh_ review 'echo "verdict: changes"'
 sh_ save 'echo saved'
 sh_ secretary 'echo "$*" >>"$RT/sec.log"'
 sh_ unblock 'exit 0'
+sh_ board 'echo "$*" >>"$RT/board.log"; echo "#777"'
+sh_ prfiles 'cat "$RT/prfiles.json"'
 chmod +x "$T"/bin/*
 export ROUTE_UNBLOCK_CMD=$T/bin/unblock XDG_STATE_HOME=$T/xdg
 export RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc STATE_DIR=$T/state
@@ -32,6 +34,8 @@ export ROUTE_ACT_CMD=$T/bin/act ROUTE_SECRETARY_CMD=$T/bin/secretary
 export REVIEW_DIR=$T/rev ROUTE_LIMITS=$T/limits.csv ROUTE_WORKERS="claude2 claude3"
 export ROUTE_OUT=$T/out PATH=$T/bin:$PATH ROUTE_EXAM_AUTO=off
 export ROUTE_P0_GRACE_S=0 ROUTE_PROPOSE_ADD_WORKER=off
+export ROUTE_BOARD_CMD=$T/bin/board ROUTE_PR_FILES_CMD=$T/bin/prfiles
+echo "[]" >"$T/prfiles.json"; mkdir -p "$T/xdg/claude-setup"
 export EXAM=$T/exam; mkdir -p "$EXAM/results"
 for w in claude2 claude3; do
   printf 's\t1\t%s\tpass=yes\t5s\tpassed 3 failed 0\n' "$w" >>"$EXAM/results/results.tsv"; done
@@ -58,11 +62,12 @@ mk 5 Queued ""; r
 chk "S2 5 startable p0 cards -> no split" '[[ $LOG != *"--split"* ]]'
 mk 28 Queued ',"blocked"'; r
 chk "S3 28 blocked p0 cards -> split starts" '[[ $LOG == *"--split 9"* ]]'
-# #1568: Now cards (waiting on a PR) are not supply; k = standby - startable Queued
+# #1568: Now cards (waiting on a PR) are not supply.
+# #1593: target startable >= standby + 2, so k = standby + 2 - startable Queued
 mk 7 Now ""; r
-chk "N1 7 Now p0 cards, 2 standby -> split k=2" '[[ $LOG == *"--split 9 2"* ]]'
+chk "N1 7 Now p0 cards, 2 standby -> split k=4" '[[ $LOG == *"--split 9 4"* ]]'
 mk 1 Queued ""; r
-chk "N2 1 startable Queued, 2 standby -> k=1" '[[ $LOG == *"--split 9 1"* ]]'
+chk "N2 1 startable Queued taken, 1 standby -> k=3" '[[ $LOG == *"--split 9 3"* ]]'
 mk 5 Queued ""; r
 chk "N3 workers took the cards -> reason line, no split" '[[ $OUT == *"split #9: no worker in p0-standby"* && $LOG != *"--split"* ]]'
 mk 0 Queued ""; : >"$T/log"; printf '{"card":9,"when":%s}' "$(date +%s)" >"$STATE_DIR/P0"
@@ -83,15 +88,29 @@ r; rm -rf "$T/proc"/*; : >"$T/sec.log"; echo '{}' >"$STATE_DIR/p0-standby-seen.j
 printf '{"result":"```json\\n{\\"cards\\": []}\\n```"}' >"$T/out/split-9.out"
 OUT=$(python3 -I "$S" 2>&1)
 chk "E3 empty split, no worker in p0-standby -> no item" '[[ $OUT == *"empty result, no worker"* ]] && ! grep -q "split found nothing" "$T/sec.log"'
-# #1525: SPLIT_MAX counts runs in a rolling window, not for ever
-seed() {  # AGE_S: 3 ended split runs of key "9 1000", AGE_S ago
+# #1593: a written card that names a file an open PR changes is skipped
+echo '[{"number":55,"files":[{"path":"tools/busy-tool"}]}]' >"$T/prfiles.json"
+r; : >"$T/board.log"
+end_split '{\"cards\": [{\"title\": \"A\", \"body\": \"Plan: edit tools/busy-tool\"}, {\"title\": \"B\", \"body\": \"Plan: edit tools/free-tool\"}]}'
+chk "O1 card overlapping open PR 55 is not written" '! grep -q "^add Queued A " "$T/board.log" && [[ $OUT == *"overlap with an open PR, skipped: A (part of #9): tools/busy-tool (PR 55)"* ]]'
+chk "O2 the disjoint card is written (p0-of-9)" 'grep -q "^add Queued B (part of #9) Plan: edit tools/free-tool --label p0-of-9" "$T/board.log"'
+echo "not json" >"$T/prfiles.json"; r; : >"$T/board.log"
+end_split '{\"cards\": [{\"title\": \"C\", \"body\": \"Plan: edit tools/free-tool\"}]}'
+chk "O3 open PR files unknown -> no card (fail closed)" '[ ! -s "$T/board.log" ] && [[ $OUT == *"open PR files unknown"* ]]'
+echo "[]" >"$T/prfiles.json"
+# #1593: ROUTE_CARD_CAP=0 is off: no run, so no card
+mk 0 Queued ""; : >"$T/log"; printf '{"card":9,"when":%s}' "$(date +%s)" >"$STATE_DIR/P0"
+rm -f "$T/routes.db"; : >"$T/board.log"; OUT=$(ROUTE_CARD_CAP=0 python3 -I "$S" 2>&1); LOG=$(cat "$T/log")
+chk "C1 cap 0 -> no split run, no card" '[[ $LOG != *"--split"* && ! -s "$T/board.log" && $OUT == *"card cap reached (0 per"* ]]'
+# #1593: the cap counts cards written in a rolling hour (6 by default)
+seed() {  # AGE_S: 3 ended split runs of key "9 1000" (2 cards each), AGE_S ago
   python3 -I - "$ROUTE_DB" "$1" <<'PY'
 import sqlite3, sys, time
 c = sqlite3.connect(sys.argv[1]); t = time.time() - int(sys.argv[2])
 c.execute("DELETE FROM splits")
 for _ in range(3):
-    c.execute("INSERT INTO splits(key, card, worker, started, pid, st, k, state)"
-              " VALUES('9 1000', 9, 'claude2', ?, 0, 0, 1, 'done')", (t,))
+    c.execute("INSERT INTO splits(key, card, worker, started, pid, st, k, state, made)"
+              " VALUES('9 1000', 9, 'claude2', ?, 0, 0, 1, 'done', 2)", (t,))
 c.commit()
 PY
 }
@@ -100,8 +119,8 @@ w() { rm -rf "$T/proc"/*; : >"$T/log"; printf '{"card":9,"when":1000}' >"$STATE_
 mk 27 Verify ""; sed -i 's/\]$/,{"number":300,"status":"Queued","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok","p0-of-9","blocked"]}]/' "$T/cards.json"
 rm -f "$T/routes.db" "$STATE_DIR/split-cap-item.json"; w
 seed 600; : >"$T/sec.log"; w; w
-chk "W1 3 runs inside the window -> no split run" '[[ $LOG != *"--split"* ]]'
-chk "W2 ... and one p0 item over 2 ticks" '[ "$(grep -c "^add-local p0 P0 #9: split cap reached" "$T/sec.log")" = 1 ]'
-seed 8000; w
-chk "W3 same 3 runs older than the window -> split starts" '[[ $LOG == *"--split 9"* ]]'
+chk "W1 6 cards inside the hour -> no split run" '[[ $LOG != *"--split"* ]]'
+chk "W2 ... and one p0 item over 2 ticks" '[ "$(grep -c "^add-local p0 P0 #9: card cap reached" "$T/sec.log")" = 1 ]'
+seed 4000; w
+chk "W3 same cards older than the hour -> split starts" '[[ $LOG == *"--split 9"* ]]'
 echo "passed $P failed $F"; [ "$F" = 0 ]
