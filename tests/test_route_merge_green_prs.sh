@@ -53,6 +53,7 @@ EOF
 chmod +x "$T/bin/"* "$T/tools/"*
 export PATH=$T/bin:$PATH PR_REPO=o/p REVIEW_DIR=$T/rv STATE_DIR=$T/st
 export GH_LIMIT_DIR=$T/gl
+export REFRESH_CAP=2  # old slot cases; #1583 block tests default 0
 export XDG_STATE_HOME=$T/xdg  # #1363: test-only merge lock
 LOCK=$T/xdg/claude-setup/merge.lock
 # the card repo (board.env REPO) differs from the PR repo (PR_REPO above)
@@ -628,6 +629,16 @@ t "#1549 priority: disjoint PR merges" 'merged'
 reset; pri 2760; echo tools/hot >"$T/prfiles.txt"; go
 t "#1549 priority 46 min old: ignored, merges, removed" 'merged && [ ! -e "$T/st/merge-batch/PRIORITY" ]'
 rm -rf "$T/st/merge-batch" "$T/prfiles.txt"
+
+# #1583: default REFRESH_CAP 0: behind + no shared file merges at once
+unset REFRESH_CAP
+reset; echo 3 >"$T/behind"; printf 'wiki/x.md\n' >"$T/mainf"; go
+t "#1583 cap 0 + disjoint: merged, no update" 'merged && ! upd 12'
+reset; echo 3 >"$T/behind"; printf 'tools/new-tool\n' >"$T/mainf"; go
+t "#1583 cap 0 + overlap: refresh" 'upd 12 && ! merged'
+reset; echo 3 >"$T/behind"; echo CAPPED >"$T/mainf"; go
+t "#1583 cap 0 + unreadable: refresh" 'upd 12 && ! merged'
+printf 'wiki/x.md\n' >"$T/mainf"; export REFRESH_CAP=2
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

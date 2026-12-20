@@ -1,4 +1,5 @@
 # When the router asks for another worker account (#662)
+<!-- Index: Router asks for another worker account (#662) -->
 
 Phase E of #636 (plan: [auto-scale-workers](../plans/auto-scale-workers.md)). Nothing here creates a user.
 

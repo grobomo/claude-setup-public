@@ -1,4 +1,5 @@
 # Plan: essence transfer tests (does a second Claude work like me?)
+<!-- Index: Essence transfer tests: does a second Claude work like me? || draft, #68 -->
 
 Status: building: step 4 (BARE/ESSENCE runs on the second Claude; runner built, no run result found) left; step 5 report skeleton written 2026-12-17 ([report](../reports/essence-transfer-report.md), #1029), scores wait for step 4. Draft 2026-12-08 22:45 CST; step 1 built earlier that evening
 (`modules/essence-tests`, now 24/24, break tests caught). Step 2 done

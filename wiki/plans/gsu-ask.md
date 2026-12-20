@@ -1,4 +1,5 @@
 # Plan: gsu steps that ask you questions (#107)
+<!-- Index: gsu-ask: answer sudo prompts on your screen (#107) || approved, needs a sudo install -->
 
 Ask (user, #107): gsu should run scripts that prompt for input, "however you need to make it work"; copying lines to run is tedious and error prone.
 

@@ -37,6 +37,8 @@
 #   Open PRs only; REST reads (#1374, not GraphQL): comments and
 #   reviews, plus the PR commit list only when a candidate ask
 #   exists (#1541): 2 or 3 per PR. gh error -> false.
+#   #1610: reused while updatedAt and head are unchanged (5 min max,
+#   STATE_DIR/route-prs-ask.json; ROUTE_PRS_ASK_TTL): 0 calls.
 # sent_back (#1575): a manager change request newer than the last
 #   real commit exists (as changes, but also when the worker body
 #   answers it or an .ok file crossed it): the router keeps the PR
@@ -245,8 +247,71 @@ def rest(path, jq):
                 out.append(l.strip())
     return out
 FLAGS = {}  # #1575: number -> {"sent_back", "ok_head"}
+# #1610: per-PR cache of the REST reads, keyed on (updatedAt, headRefOid).
+# A new comment bumps updatedAt (seen live); a review alone was not
+# proven to, so an entry also expires after ASK_TTL (default 5 min).
+# No updatedAt (or one under 5 s old: same-second race) -> no cache.
+ASK_TTL = float(os.environ.get("ROUTE_PRS_ASK_TTL") or 300)
+def ask_cache_file():
+    return os.path.join(state_dir(), "route-prs-ask.json")
+def ask_cache_load():
+    try:
+        with open(ask_cache_file(), encoding="utf-8") as h:
+            d = json.load(h)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+ASK_CACHE = ask_cache_load()  # read once; ask() runs in threads
+ASK_DIRTY = []
+def ask_cache_save():
+    """Merge the new entries of this run into the file (other runs may have
+    written since the load), drop expired ones; tmp + rename."""
+    now = time.time()
+    d = ask_cache_load()
+    d.update({n: ASK_CACHE[n] for n in ASK_DIRTY})
+    d = {k: v for k, v in d.items() if isinstance(v, dict)
+         and now - v.get("at", 0) < ASK_TTL}
+    f = ask_cache_file()
+    try:
+        os.makedirs(os.path.dirname(f), exist_ok=True)
+        t = f + ".%d" % os.getpid()
+        with open(t, "w", encoding="utf-8") as h:
+            json.dump(d, h)
+        os.replace(t, f)
+    except (OSError, TypeError):
+        pass  # no cache is only slower
 OK_PREFIX = "Manager: OK"  # same as guard-protected-merge.py
 def ask(x):
+    """#1610: ask_reads(x) (the REST part) reused while the PR is
+    unchanged; approved() is a local file check and always runs."""
+    if x.get("state") != "OPEN":
+        return None
+    n, up = str(x["number"]), x.get("updatedAt") or ""
+    head = x.get("headRefOid") or ""
+    c = ASK_CACHE
+    e = c.get(n)
+    if (up and isinstance(e, dict) and e.get("up") == up
+            and e.get("head") == head
+            and 0 <= time.time() - e.get("at", 0) < ASK_TTL):
+        FLAGS[x["number"]] = e["flags"]
+        r = e["result"]
+    else:
+        FLAGS.pop(x["number"], None)
+        r = ask_reads(x)
+        fl = FLAGS.get(x["number"])
+        try:
+            age = time.time() - when(up).timestamp()
+        except (ValueError, TypeError, AttributeError):
+            age = 0
+        # a failed read sets no FLAGS: never cached
+        if up and fl is not None and age > 5:
+            c[n] = {"up": up, "head": head, "at": time.time(),
+                    "flags": fl, "result": r}
+            ASK_DIRTY.append(n)
+    if r and approved(x):
+        return None
+    return tuple(r) if r else None
+def ask_reads(x):
     """(body, epoch) of the newest change request after the last non-merge commit, or None.
     #1575: also sets FLAGS[number]: sent_back (such a request exists,
     even if answered or crossed by an OK) and ok_head (a "Manager: OK"
@@ -290,10 +355,7 @@ def ask(x):
             return None
         t, body = max(hits, key=lambda h: h[0])
         FLAGS[n]["sent_back"] = True
-        # #879: the manager approved this head locally: the send-back
-        # crossed a worker push.
-        if approved(x):
-            return None
+        # #879 (approved(x)) is applied by ask(), after the cache.
         return body.strip()[:4000], int(t.timestamp())
     except (OSError, ValueError, KeyError, IndexError, TypeError,
             subprocess.SubprocessError):
@@ -374,7 +436,7 @@ if sys.argv[1] == "--batch":
     wc = [(w, int(c)) for w, c in rowsin]
 else:
     wc = [(sys.argv[1], int(sys.argv[2]))]
-_light = "number,state,url,headRefName,headRefOid,mergedAt,body"
+_light = "number,state,url,headRefName,headRefOid,mergedAt,body,updatedAt"
 _by = {x["number"]: x for x in gh_list(
     "pr", "list", "-R", R, "--state", "open", "-L", "100", "--json", _light)}
 for x in gh_list("pr", "list", "-R", R, "--state", "all", "-L", "100",
@@ -408,6 +470,8 @@ _open = {x["number"]: x for m in _mine.values() for x in m
          if x["state"] == "OPEN"}
 with ThreadPoolExecutor(max_workers=8) as ex:
     _ask = dict(zip(_open, ex.map(ask, _open.values())))
+if ASK_DIRTY:
+    ask_cache_save()
 def build(x):
     rr, rfix = rerun(x)
     a = _ask.get(x["number"])

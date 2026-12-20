@@ -1,4 +1,5 @@
 # Deploy main to the live tree (timer)
+<!-- Index: Deploy main to the live tree || tools/deploy-main: pull, health check, roll back (#289) -->
 
 `tools/deploy-main` (#289, plan [workers-do-all-work.md](../plans/workers-do-all-work.md) step 4c, decision [0052](../decisions/0052-workers-have-full-control.md)). Runs as the claude user, never root. The live tree must be a git clone first ([swap guide](swap-live-tree-to-git-clone.md)).
 

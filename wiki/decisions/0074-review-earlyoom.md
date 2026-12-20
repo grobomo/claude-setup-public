@@ -1,4 +1,5 @@
 # 0074: Rule 6 review of earlyoom (#661, phase D of #636)
+<!-- Index: 0074: rule 6 review of earlyoom (#661) || proposed -->
 
 Status: accepted (manager, 2026-12-15). Follows decision 0073
 (earlyoom, not systemd-oomd). Plan:

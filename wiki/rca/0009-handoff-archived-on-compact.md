@@ -1,4 +1,5 @@
 # 0009: compaction ate the restart handoff
+<!-- Index: RCA 0009: compaction ate the restart handoff -->
 
 Found: 2026-12-11 06:46 CST, by me: the
 planned restart refused ("write handoff.md

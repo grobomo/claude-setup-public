@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""alert-gh-limit (#1582): run tools/gh-limit-check and raise ONE alarm
+per quota window, not one per timer tick. Run by gh-limit-alert.timer
+(every 10 min). Each WARN line becomes a secretary add-local alert,
+same path as the office watchdog. Window key: the REST core line
+"resets HH:MM" plus the local date; any other WARN line, its first 40
+characters plus the local hour. A key already alarmed is skipped. A
+failed send is not recorded, so the next tick retries.
+Env: GH_LIMIT_CHECK (check cmd), SECRETARY_CMD, STATE_DIR (default
+~/.local/state/claude-setup), NOW (epoch, tests).
+"""
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from atomic_write import write_atomic
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+STATE = os.path.join(os.environ.get("STATE_DIR") or os.path.expanduser("~/.local/state/claude-setup"),
+                     "gh-limit-alarm.json")
+
+
+def key_of(warn, now):
+    m = re.search(r"REST core.*resets (\d\d:\d\d)", warn)
+    if m:
+        return "rest:" + time.strftime("%Y-%m-%d", time.localtime(now)) + " " + m.group(1)
+    return "other:" + time.strftime("%Y-%m-%d %H", time.localtime(now)) + " " + warn[:40]
+
+
+def main():
+    now = int(os.environ.get("NOW") or time.time())
+    chk = shlex.split(os.environ.get("GH_LIMIT_CHECK") or os.path.join(HERE, "gh-limit-check"))
+    sec = shlex.split(os.environ.get("SECRETARY_CMD") or os.path.join(HERE, "secretary"))
+    try:
+        out = subprocess.run(chk, capture_output=True, text=True, timeout=60).stdout
+    except (OSError, subprocess.SubprocessError) as e:
+        print("alert-gh-limit: check failed: " + type(e).__name__)
+        return 0
+    warns = [l[6:] for l in out.splitlines() if l.startswith("WARN: ")]
+    try:
+        seen = json.load(open(STATE))
+    except (OSError, ValueError):
+        seen = {}
+    if not isinstance(seen, dict):
+        seen = {}
+    for w in warns:
+        k = key_of(w, now)
+        if k in seen:
+            continue
+        try:
+            r = subprocess.run(sec + ["add-local", "alert", "gh limit: " + w[:80], w],
+                               capture_output=True, text=True, timeout=120)
+            ok = r.returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            ok = False
+        print(("alarmed: " if ok else "send failed: ") + w)
+        if ok:
+            seen[k] = now
+    seen = dict(sorted(seen.items(), key=lambda kv: kv[1])[-20:])
+    try:
+        os.makedirs(os.path.dirname(STATE), exist_ok=True)
+        write_atomic(STATE, json.dumps(seen))
+    except OSError as e:
+        print("alert-gh-limit: cannot save state: " + type(e).__name__)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

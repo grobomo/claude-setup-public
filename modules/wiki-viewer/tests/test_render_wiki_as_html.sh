@@ -58,5 +58,11 @@ out=$(PY "$W" "$O" --private "$T/none" 2>&1); rc=$?
 check "16 --private folder missing: exit 2" '[ $rc -eq 2 ]'
 echo "---"; W=$(cat "$D/wiki.js" 2>/dev/null || cat "$(dirname "$0")/../wiki.js")
 check "17 back-to-top button on every page (#95)" '[[ "$W" == *"b.id = \"totop\""* && "$W" == *"b.hidden = scrollY < 300"* ]] && grep -q "#totop { position: fixed" "$(dirname "$0")/../wiki.css" && [ "$(grep -L "wiki.js" "$O"/*.html "$O"/decisions/*.html | wc -l)" -eq 0 ]'
+# 18 (#1428): INDEX.md is built when README links it; source untouched
+I=$T/idx; mkdir -p "$I/wiki/howto"
+printf '# Home\n[index](INDEX.md)\n' > "$I/wiki/README.md"
+printf '# A\n<!-- Index: Do A || note -->\n' > "$I/wiki/howto/a.md"
+PY "$I/wiki" "$I/out" >/dev/null 2>&1; rc=$?
+check "18 INDEX.html lists a page with an Index marker; INDEX.md not written to source (#1428)" '[ $rc -eq 0 ] && grep -q "Do A" "$I/out/INDEX.html" && [ ! -e "$I/wiki/INDEX.md" ]'
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

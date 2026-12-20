@@ -1,4 +1,5 @@
 # 0030: gsu-run only: Claude never holds sudo
+<!-- Index: 0030: gsu-run only: Claude never holds sudo -->
 
 Status: accepted 2026-12-08 (user on claude-comms#70: "yes gsu only").
 Supersedes the `$ sudo` window part of [0013](0013-narrow-sudo-for-fixed-scripts.md)

@@ -1,4 +1,5 @@
 # 0002: log roles passed an empty CA path
+<!-- Index: RCA 0002: log roles passed an empty CA path -->
 
 Found: 2026-12-10 CST, by the new CI job log-forwarding-e2e
 (first run, ship 38a3980, #68). Never reached a real server.

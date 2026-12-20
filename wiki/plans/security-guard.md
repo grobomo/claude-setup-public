@@ -1,4 +1,5 @@
 # Plan: security-guard (#258)
+<!-- Index: Security guard (#258) || config manifest, drift check, hash-chained log; flag only -->
 
 Status: building: phase 1 and the heartbeat built (#258, check-security-drift.py,
 15-min timer, health check); phase 2 built for the receptionist chat log only;
