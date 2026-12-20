@@ -128,11 +128,16 @@ def main(argv):
     cmd = shlex.split(os.environ.get("ROUTE_BOARD_CMD") or os.path.join(HERE, "board"))
     r = subprocess.run(cmd + ["add", "Queued", it["title"], it["plan"], "--label", PRIO],
                        capture_output=True, text=True, timeout=120)
-    if r.returncode:
+    twin = r.returncode == 3 and re.search(r"#(\d+) looks like a twin", r.stderr + r.stdout)
+    if r.returncode and not twin:  # exit 3 = twin of open card #N (#1641): not a failure
         print(f"board add failed: {r.stderr.strip()[:200]}")
         return 1
     state[("backlog:" if backlog else "") + it["id"]] = now
-    m = re.search(r"#(\d+)", r.stdout)
+    m = twin or re.search(r"#(\d+)", r.stdout)
+    if twin:
+        save_state({**state, **({it["id"] + "@card": int(m.group(1))} if not backlog else {})})
+        print(f"filed {it['id']}: - filed: #{m.group(1)} (twin)")
+        return 0
     if m and not backlog:
         state[it["id"] + "@card"] = int(m.group(1))
     save_state(state)

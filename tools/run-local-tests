@@ -106,6 +106,15 @@ def conf_files():
     return found + [f for f in files if os.path.exists(f)]
 
 
+def prefix_matches(prefix, path):
+    """A prefix naming an existing regular file matches only that exact
+    path; any other prefix (a dir, a partial name) is a startswith (#1666:
+    `tools/cl` also selected the lock test for tools/claim_gate.py)."""
+    if os.path.isfile(os.path.join(ROOT, prefix)):
+        return path == prefix
+    return path.startswith(prefix)
+
+
 def commands(paths):
     cmds = []
     lines = []
@@ -121,7 +130,7 @@ def commands(paths):
         if not line.strip() or line.startswith("#") or "\t" not in line:
             continue
         prefix, cmd = line.split("\t", 1)
-        if any(p.startswith(prefix) for p in paths) and cmd not in cmds:
+        if any(prefix_matches(prefix, p) for p in paths) and cmd not in cmds:
             cmds.append(cmd)
     for t in copying_tests(paths):
         if "bash " + t not in cmds:

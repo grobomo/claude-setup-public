@@ -110,4 +110,18 @@ PLANNER_BACKLOG=$T/pb.md BACKLOG_LIST=$T/b9.md STANDING_LIST=$T/empty.md r --app
 chk "B10 backlog.md entry goes before a planner entry" '[[ $OUT == "filed j9"* ]]'
 PLANNER_BACKLOG=$T/pb.md BACKLOG_LIST=$T/b9.md STANDING_LIST=$T/empty.md r --apply
 chk "B11 then the planner entry is filed and recorded" '[[ $OUT == "filed pl1"* ]] && grep -q "\"backlog:pl1\"" "$T/st.json"'
+# #1641: board exit 3 = twin of open card #N: record it, file the next
+cat >"$T/board3" <<'XEOF'
+#!/bin/bash
+{ printf 'board'; printf ' [%s]' "$@"; echo; } >>"$RT/log"
+[[ $3 == "Job 2" ]] && { echo "board: #55 looks like a twin: x" >&2; exit 3; }
+echo "Queued: #901 $3"
+XEOF
+chmod +x "$T/board3"; rm -f "$T/st.json"; : >"$T/log"
+export ROUTE_BOARD_CMD=$T/board3
+STANDING_LIST=$T/empty.md r --apply
+chk "B12 exit 3 (twin): rc 0, recorded as filed #55 (twin)" '[ $RC = 0 ] && [[ $OUT == *"#55 (twin)"* ]] && grep -q "\"backlog:j2\"" "$T/st.json"'
+STANDING_LIST=$T/empty.md r --apply
+chk "B13 next run files j3, not j2 again" '[[ $OUT == "filed j3"* ]] && [ "$(grep -c "Job 2" "$T/log")" = 1 ]'
+export ROUTE_BOARD_CMD=$T/board
 echo "passed $P failed $F"; [ "$F" = 0 ]

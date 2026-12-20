@@ -88,6 +88,9 @@ elif a[:2] == ["issue", "create"]:
     n = str(len(st["issues"]) + 1); st["issues"][n] = {"title": arg("--title"), "state": "OPEN", "body": arg("--body"),
         "labels": [a[k + 1] for k, x in enumerate(a) if x == "--label"]}  # #423
     out = "https://github.com/OWNER/REPO/issues/" + n
+elif a[:2] == ["issue", "list"]:  # #1641: twin check reads open issues
+    out = json.dumps([{"number": int(n), "title": v.get("title", ""), "body": v.get("body", "")}
+                      for n, v in st["issues"].items() if v.get("state", "OPEN") == "OPEN"])
 elif a[:2] == ["issue", "edit"] and "--add-label" in a:  # #410
     st["issues"].setdefault(a[2], {"state": "OPEN"}).setdefault("labels", []).append(arg("--add-label"))
 elif a[:2] == ["issue", "edit"] and "--remove-label" in a:  # #655

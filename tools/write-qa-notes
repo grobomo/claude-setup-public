@@ -65,6 +65,7 @@ from zoneinfo import ZoneInfo
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from atomic_write import write_atomic  # noqa: E402  (#1102)
+import claim_gate  # noqa: E402  (#1652: notes must pass the evidence gate)
 BOARD_CMD = os.environ.get("WQN_BOARD", os.path.join(HERE, "board"))
 SEC = os.environ.get("WQN_SECRETARY", os.path.join(HERE, "secretary"))
 JOURNALCTL = os.environ.get("WQN_JOURNALCTL", "journalctl")
@@ -234,7 +235,7 @@ def pr_repo(conf):
             or conf.get("PUBLIC_REPO") or conf["REPO"])
 
 
-def deploy_time(repo, n):
+def deploy_time(repo, n, pr_out=None):
     """(epoch or None, text): when the card's merge went live (#1140).
     The merged PR whose title names #N, then the first deploy-main.log
     "deployed" line at or after its merge time (log time is local)."""
@@ -245,7 +246,10 @@ def deploy_time(repo, n):
     prs = [p for p in prs or [] if rx.search(p["title"]) and p.get("mergedAt")]
     if not prs:
         return None, "no merged PR found"
-    merged = max(epoch_of(p["mergedAt"]) for p in prs)
+    best = max(prs, key=lambda p: epoch_of(p["mergedAt"]))
+    merged = epoch_of(best["mergedAt"])
+    if pr_out is not None:
+        pr_out.append(f"{repo}#{best['number']}")
     try:
         with open(DEPLOY_LOG) as f:
             for line in f:
@@ -257,6 +261,21 @@ def deploy_time(repo, n):
     except OSError:
         pass
     return None, f"merged {cst(merged)}, no deploy logged yet"
+
+
+def keep_evidence(n, lines):
+    """Save the checks a note rests on, like tools/keep-output does (#1652);
+    returns the path, or None when it cannot be written."""
+    try:
+        d = claim_gate.kept_dir()
+        os.makedirs(d, exist_ok=True)
+        with tempfile.NamedTemporaryFile("w", dir=d, suffix=".txt", delete=False,
+                                         prefix=time.strftime("%Y%m%d-%H%M%S-")) as f:
+            f.write(f"$ tools/write-qa-notes (checks for #{n})\n"
+                    + "\n".join(lines) + "\nexit: 0\n")
+        return f.name
+    except OSError:
+        return None
 
 
 def journal_errors(unit, since):
@@ -309,8 +328,9 @@ def board_status():
 
 
 def note_text(n, hours, since, due, units, deploy="", errs=None, react=None,
-              fixed_bugs=(), fixed_follow=()):
+              fixed_bugs=(), fixed_follow=(), evidence=()):
     """Always 9 lines (the card: under 10), whatever the units.
+    evidence: entries for the closing "Evidence:" line (#1652, the gate).
     fixed_*: [(M, column)] bug / follow-up cards already in Verify or Done."""
     errs = errs or {}
     react = react or {}
@@ -320,8 +340,7 @@ def note_text(n, hours, since, due, units, deploy="", errs=None, react=None,
     def fixed(kind, items):
         return ", ".join(f"#{m} fixed (in {st})" for m, st in items) or "none"
     lines = [f"QA watch status note, {cst(now())} ({hours} h into the watch;"
-             f" it ends {cst(due)}).",
-             f"Checked since {cst(since)}:",
+             f" it ends {cst(due)}). Checked since {cst(since)}:",
              f"- Deploy: {deploy or 'unknown'}.",
              "- Comments from the user: none.",
              f"- Follow-up cards (body says \"(from #{n})\" or \"part of #{n}\"): {fixed('f', fixed_follow)}.",
@@ -329,6 +348,8 @@ def note_text(n, hours, since, due, units, deploy="", errs=None, react=None,
              f"- Reactions on the card: {rx}.",
              f"- Services: {svc}. Journal errors since deploy: {jr}.",
              "Nothing found; the watch goes on. (tools/write-qa-notes)"]
+    if evidence:
+        lines.append("Evidence: " + " ".join(evidence))
     return "\n".join(lines) + "\n"
 
 
@@ -419,7 +440,8 @@ def run(dry=False):
             continue
         units = [(u, *unit_state(u)) for u in card_units(card[0]["title"],
                                                          card[0]["body"] or "", known)]
-        when, dtext = deploy_time(prs_repo, n)
+        prref = []
+        when, dtext = deploy_time(prs_repo, n, prref)
         errs = {u: journal_errors(u, when or since) for u, _, _ in units}
         react = reactions(repo, n, since)
         bugs, fixed_bugs = split_fixed(open_bugs(n, issues), status)
@@ -441,9 +463,18 @@ def run(dry=False):
             print(f"#{n}: no note, {len(found)} finding(s)"
                   + ("" if new else " (alerted before)"))
             continue
+        checks = [f"card #{n}: watch since {cst(since)}, due {cst(due)}",
+                  f"deploy: {dtext}" + (f" (PR {prref[0]})" if prref else ""),
+                  f"user comments since: {len(comments)}",
+                  f"follow-up cards open: {len(fups)}; bugs open: {len(bugs)}",
+                  f"reactions: {react or 'none'}"]
+        checks += [f"systemctl is-active {u}: {w}; journal errors since deploy: {len(errs[u] or [])}"
+                   for u, _, w in units]
+        kept = keep_evidence(n, checks)
         text = note_text(n, hours, since, due, [(u, w) for u, _, w in units],
                          dtext, {u: len(e or []) for u, e in errs.items()}, react,
-                         fixed_bugs, fixed_fups)
+                         fixed_bugs, fixed_fups,
+                         ([kept] if kept else []) + prref)
         if dry:
             print(f"#{n}: would post:\n{text}")
             continue

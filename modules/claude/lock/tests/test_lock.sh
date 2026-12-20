@@ -30,6 +30,9 @@ EOF
 chmod +x "$CLAUDE_BIN"
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; fail=$((fail+1)); fi; }
+# worker sessions have no user systemd bus: the scope checks skip (#1666)
+case $(systemctl --user is-system-running 2>/dev/null) in
+  running|degraded|starting|initializing) BUS=1 ;; *) BUS=0 ;; esac
 cleanup() { systemctl --user stop "$CLAUDE_UNIT.scope" 2>/dev/null; pkill -f "$T/fake-claude" 2>/dev/null; jobs -p | xargs -r kill 2>/dev/null; }
 
 # 1. Lock free: interactive starts.
@@ -52,10 +55,12 @@ cleanup; wait 2>/dev/null; sleep 1
 
 # 5. Unattended running: interactive preempts it.
 "$TOOLS/claude-unattended" sleep 60 >/dev/null 2>&1 & sleep 2
+if [ $BUS = 1 ]; then
 check "5a unattended scope is active" 'systemctl --user is-active --quiet "$CLAUDE_UNIT.scope"'
 out=$("$TOOLS/cl" hello 2>&1); rc=$?
 check "5b interactive preempts and runs" '[ $rc -eq 0 ] && [[ "$out" == *"fake claude ran: hello"* ]]'
 check "5c unattended scope was stopped" '! systemctl --user is-active --quiet "$CLAUDE_UNIT.scope"'
+else echo "skip 5a: no user systemd bus"; fi
 cleanup; wait 2>/dev/null; sleep 1
 
 # 6. Crash: kill -9 the lock holder; lock frees itself.

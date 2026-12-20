@@ -443,7 +443,7 @@ if sys.argv[1] == "--open":  # #699
 if sys.argv[1] == "--manager":  # #1629
     out, me = [], owner()
     for x in gh_list("pr", "list", "-R", R, "--state", "open", "-L", "100",
-                     "--json", "number,url,headRefName,headRefOid,isDraft,author"):
+                     "--json", "number,url,headRefName,headRefOid,isDraft,author,state"):
         br = x.get("headRefName") or ""
         if x.get("isDraft") or re.fullmatch(r"claude[0-9]+/[0-9]+-.*", br):
             continue
@@ -454,6 +454,12 @@ if sys.argv[1] == "--manager":  # #1629
         out.append({"number": x["number"], "url": x["url"],
                     "head": x.get("headRefOid") or "", "branch": br,
                     "pending": pending(v)})
+        # #1655: ok_head/sent_back like build(), so the router wait()
+        # drops a manager PR with a "Manager: OK" on its head.
+        ask_reads(x)
+        fl = FLAGS.get(x["number"]) or {}
+        out[-1]["ok_head"] = bool(fl.get("ok_head"))
+        out[-1]["sent_back"] = bool(fl.get("sent_back"))
     print(json.dumps(out))
     sys.exit(0)
 # #1530: --batch reads "WORKER CARD" lines on stdin and answers all of

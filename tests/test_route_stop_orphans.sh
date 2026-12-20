@@ -69,4 +69,25 @@ echo "0::/x/session-1.scope" >"$T/proc/$L/cgroup"
 OUT=$("$R" claude2 1400 $L "$(stime $L)" 2>&1)
 chk "T4 older systemd child kept (started before the route)" '[ "$OUT" = stopped ] && alive_ $O'
 
+# T5 (#1448): scope case uses the scope only: a later systemd orphan (some
+# other route's) is kept even though it matches the fallback
+printf '#!/bin/bash\ntimeout -k 1 60 sleep 60 & echo $! >%s/burner\nsleep 61\n' "$T" >"$T/x/as-worker"
+start_leader "0::/route-1400-1.scope"
+printf '%s\n%s\n%s\n' "$L" "$B" "$BP" >"$T/cg/route-1400-1.scope/cgroup.procs"
+sleep 0.2; "$T/x/systemd" & S=$!; track "$S"; sleep 0.5; O=$(pgrep -P $S sleep); track "$O"
+OUT=$("$R" claude2 1400 $L "$(stime $L)" 2>&1); sleep 0.3
+chk "T5 scope: own members stopped, other orphan kept" '[ "$OUT" = "stopped
+extra 2" ] && ! alive_ $B && alive_ $O'
+kill $S 2>/dev/null
+
+# T6 (#1448): no-scope fallback skips an orphan in another route-*.scope
+start_leader "0::/user.slice/user-1.slice/session-1.scope"
+"$T/x/systemd" & S=$!; track "$S"; sleep 0.5; O=$(pgrep -P $S sleep)
+ALL="$ALL $O"; mkdir "$T/proc/$O"
+for f in stat cmdline; do ln -s "/proc/$O/$f" "$T/proc/$O/$f"; done
+echo "0::/route-1401-1.scope" >"$T/proc/$O/cgroup"
+OUT=$("$R" claude2 1400 $L "$(stime $L)" 2>&1); sleep 0.3
+chk "T6 fallback: orphan in another route's scope kept" '[ "$OUT" = stopped ] && alive_ $O'
+kill $S 2>/dev/null
+
 echo "pass=$P fail=$F"; [ "$F" = 0 ]

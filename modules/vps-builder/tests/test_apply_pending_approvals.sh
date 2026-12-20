@@ -67,17 +67,17 @@ check "one bad of two" 2 "[$D1,{\"kind\":\"x\"}]"
 # 5. The committed queue file is valid.
 python3 -I "$V" "$ROOT/wiki/queue/deploy-requests.json" > /dev/null 2>&1 &&
     ok || bad "wiki/queue/deploy-requests.json invalid"
-# #651: the tar deploy (#624) is queued: remote_workers tag, real
-# apply, card 651, no limit (the role skips hosts with no workers).
-# #827, #814 and #880 add entries: four in total.
-python3 -I "$V" "$ROOT/wiki/queue/deploy-requests.json" 2>/dev/null |
-    grep -qxF 'deploy=[{"tags":"remote_workers","limit":"","apply":true},{"tags":"remote_workers","limit":"","apply":true},{"tags":"remote_workers","limit":"","apply":true},{"tags":"remote_workers","limit":"","apply":true}]' &&
-    ok || bad "queue file lacks the #651 remote_workers deploy"
-grep -q '"card": 651' "$ROOT/wiki/queue/deploy-requests.json" &&
-    ok || bad "queue file lacks card 651"
-# #814: worker-launch with choom is redeployed (same tag, own card).
-grep -q '"card": 814' "$ROOT/wiki/queue/deploy-requests.json" &&
-    ok || bad "queue file lacks card 814"
+# Entry shape on a fixture, not the live queue (#1651): retire PRs
+# empty applied entries, so the live file may be [] or anything valid.
+W='{"kind":"deploy-fleet","tags":"remote_workers","apply":true'
+printf '[%s,"card":651},%s,"card":814}]' "$W" "$W" > "$T/fixture.json"
+python3 -I "$V" "$T/fixture.json" 2>/dev/null |
+    grep -qxF 'deploy=[{"tags":"remote_workers","limit":"","apply":true},{"tags":"remote_workers","limit":"","apply":true}]' &&
+    ok || bad "fixture lacks the remote_workers deploys"
+grep -q '"card":651' "$T/fixture.json" &&
+    ok || bad "fixture lacks card 651"
+grep -q '"card":814' "$T/fixture.json" &&
+    ok || bad "fixture lacks card 814"
 
 # 6. The loop (one gated job, spike 2): runs the REAL scripts with
 # a fake ansible-playbook and a throwaway CA. Needs ssh-keygen,

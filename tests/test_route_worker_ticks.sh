@@ -61,4 +61,27 @@ import json, sys
 r = [json.loads(x) for x in open(sys.argv[1])]
 assert [(x["w"], x["state"], x["why"]) for x in r] == [("w1", "error", "lock-held"), ("w2", "error", "lock-held")], r
 PY2
+
+# #1595: an error tick names the failed step(s)
+cat >"$T/e.py" <<PY
+import importlib.machinery, importlib.util
+ld = importlib.machinery.SourceFileLoader("r", "$D/tools/route-cards-to-workers")
+m = importlib.util.module_from_spec(importlib.util.spec_from_loader("r", ld))
+ld.exec_module(m)
+print(m.error_why(["assign: KeyError: 'x'", "cards: RuntimeError: a:b", "assign: again"]))
+print(m.error_why([]))
+PY
+python3 -I "$T/e.py" >"$T/e.out"
+[ "$(head -1 "$T/e.out")" = "assign,cards" ] && [ "$(tail -1 "$T/e.out")" = "no-step-error" ] \
+  && ok "error tick names failed steps" || no "error_why"
+# real tick: cards read returns junk -> row why=cards
+rm -f "$S/k.jsonl" "$S/hb.json"
+skip ROUTE_CARDS_CMD="echo notjson" python3 -I "$R" >"$T/o3" 2>&1
+python3 -I - "$S/k.jsonl" <<'PY2' && ok "failed cards read: row why=cards" || no "tick why: $(tail -5 "$T/o3")"
+import json, sys
+r = [json.loads(x) for x in open(sys.argv[1])]
+# other steps may also fail where gh is missing: why lists step names
+assert [(x["w"], x["state"]) for x in r] == [("w1", "error"), ("w2", "error")], r
+assert all("cards" in x["why"].split(",") for x in r), r
+PY2
 exit $fail

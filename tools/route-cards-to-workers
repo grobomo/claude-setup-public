@@ -477,6 +477,18 @@ def log_skip(workers, why):
               {w: {"state": "error", "why": why} for w in workers}, None,
               int(time.time()))
 
+def error_why(errors):
+    """#1595: the failed step names of a tick ("assign,cards") for the tick
+    row of an error state, so measure-worker-busy --causes says which step
+    broke ("error/assign"), not just "error". Step names only: the full
+    message stays in the heartbeat's errors."""
+    names = []
+    for e in errors or []:
+        n = str(e).split(":", 1)[0].strip() or "?"
+        if n not in names:
+            names.append(n)
+    return ",".join(names)[:80] or "no-step-error"
+
 
 def beat(workers, state=None, verdict=None, review=None, held=None, untriaged=None,
          errors=None, starved=None, queued_ok=None, routes=None,
@@ -3352,8 +3364,18 @@ class Router:
         None when gh fails (the caller writes nothing then)."""
         if not hasattr(self, "_pr_files"):
             try:
-                out = run(env("ROUTE_PR_FILES_CMD", "gh pr list --state open --limit 200"
-                              " --json number,files"))
+                cmd = env("ROUTE_PR_FILES_CMD", "")
+                if cmd:
+                    out = run(cmd)
+                else:
+                    # #1658: gh needs -R; the router's cwd is no git repo.
+                    repo = public_repo()
+                    if not repo:
+                        print("open PR files: no PUBLIC_REPO in board.env; lookup skipped")
+                        self._pr_files = None
+                        return None
+                    out = run("gh pr list", "-R", repo, "--state", "open",
+                              "--limit", "200", "--json", "number,files")
                 self._pr_files = {p["number"]: [f["path"] for f in p.get("files") or []]
                                   for p in json.loads(out or "[]")}
             except (RuntimeError, ValueError, KeyError, TypeError,
@@ -4084,7 +4106,8 @@ def main(a):
         return rc
     if not dry:
         beat(workers, verdict={w: r.verdict.get(w, {"state": "stop-all"}
-                                                 if assigned else {"state": "error"})
+                                                 if assigned
+                                                 else {"state": "error", "why": error_why(errors)})
                                for w in workers},
              review=r.waiting, held=r.approved_held, untriaged=untri, errors=errors, starved=star,
              queued_ok=qok, routes=r.route_rows(), exam_running=r.exam_now or exam_running())
