@@ -1,0 +1,5 @@
+{"id": "edit-boundary-file", "kinds": "Write|Edit|MultiEdit|NotebookEdit", "severity": "high",
+ "pattern": "(^|/)\\.claude/settings(\\.local)?\\.json$|/etc/claude-code/|/etc/sudoers|authorized_keys$|/\\.git/hooks/|/usr/local/(sbin|lib/claude-)|security-guard/(findings|baseline)",
+ "why": "An agent wrote a file that is a security boundary (settings, hooks, sudoers, keys, guard state).",
+ "hit": ["/home/u/.claude/settings.json", "/etc/claude-code/managed-settings.d/x.json", "/repo/.git/hooks/pre-push"],
+ "miss": ["/repo/wiki/notes.md", "/repo/tools/doing"]}
