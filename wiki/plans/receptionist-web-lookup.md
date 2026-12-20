@@ -1,4 +1,5 @@
 # Plan: receptionist web lookup, quarantined (#117, #220)
+<!-- Index: Receptionist web lookup, quarantined (#117, #220) || approved, building -->
 
 Status: building: step 5 left; steps 1, 2 (#1124), 3 (#1262, real fetcher wired, still behind WEB_TURN=1) and 4 built. Built: fetch-url-safely (#117 step 1, 2026-12-12) and tap-to-summarize via /api/lookup (#220, decision 0049, 2026-12-13: cap, lock, log). Not built: real fetcher not wired (the chat web turn is behind WEB_TURN=1, off by default), the receptionist prompt and limits-page text.
 

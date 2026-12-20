@@ -3,10 +3,12 @@
 
 Usage: check-plan-phases [--strict] [ROOT]
 Open = the planner's is_open() (#1443, #1446: planned, building, reviewed,
-accepted, proposed, reviewed draft). Every plan's first Status word must be in
-the planner's KNOWN set, else FAIL (always, exit 1), so a new word
-cannot hide a plan from the planner again. A missing Phases section
-FAILs under --strict for every open word (#1446). OK = the heading exists
+accepted, reviewed proposed, reviewed draft) plus every "proposed" (#1453:
+a proposed plan is about to be built, so it needs phases too). Every plan's
+first Status word must be in the planner's KNOWN set, else FAIL (always,
+exit 1), so a new word cannot hide a plan from the planner again. A missing
+Phases section FAILs under --strict for every open word (#1446, #1453).
+OK = the heading exists
 AND the section has a numbered list (the planner's own phases(), so
 "1b." counts) or at least one non-empty line (a prose-only section
 means "no worker card comes from it"). Default: misses WARN, exit 0.
@@ -17,6 +19,10 @@ import importlib.machinery, importlib.util, glob, os, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLANNER = os.path.join(HERE, "..", "modules", "claude", "role-agents",
                        "refill-backlog-from-plans.py")
+
+
+# Open here but not for the planner: no cards from a proposed plan yet.
+EXTRA_OPEN = {"proposed"}
 
 
 def load_planner():
@@ -53,7 +59,8 @@ def main(argv):
                 " ".join(sorted(pl.KNOWN))))
             bad += 1
             continue
-        if not pl.is_open(status)[0]:
+        if not (pl.is_open(status)[0] or
+                pl.status_word(status) in EXTRA_OPEN):
             continue
         for label, item in phases(text):
             if MARK.search(item) and not pl.BUILT.search(item):

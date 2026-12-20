@@ -1,0 +1,11 @@
+# Every 5 min after the last run ended: check workers; PR rates every 3rd run (#1598).
+[Unit]
+Description=Flow line every 5 min
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

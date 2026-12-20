@@ -1,4 +1,5 @@
 # 0041: one "Queued" column on the board
+<!-- Index: 0041: one Queued column (Inbox + Next) -->
 
 Status: accepted 2026-12-10 (user on claude-comms#141:
 "Maybe we can simplify and merge next and backlog too?",

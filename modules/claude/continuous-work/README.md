@@ -1,7 +1,7 @@
 # claude/continuous-work
 
 Directives and tools so Claude keeps working on its own until you interrupt it
-(plan: `wiki/plans/continuous-work.md`). Parts built so far: hooks (incl. `block-sudo-probes.py`, PreToolUse: refuses `sudo -n true` style window checks; `guard-protected-merge.py`, PreToolUse: a hand `gh pr merge` of a protected-path PR needs a "Manager: OK" review on its head commit, #578, and is then still denied: use `tools/hand-merge-pr N`, which merges and runs `board verify`, #716; `remind-secretary-midturn.py`, PostToolUse on every tool: after 30 min a count-only note that secretary items wait, at most one per 10 min, never GitHub text, #580; `require-task-line.py`, PreToolUse on Bash/Edit/Write/NotebookEdit/Agent: no work before `tools/doing` sets a task line, only card commands run, #571; #626: also denied when the board snapshot shows the task card outside Now/Queued, fails open on a stale snapshot; `deny-raw-gh-comment.py`, PreToolUse on Bash: the manager may not run `gh issue comment`, `gh pr comment` or POST `gh api .../comments`; use `tools/secretary say`, #605), the handoff, autostart + watchdog.
+(plan: `wiki/plans/continuous-work.md`). Parts built so far: hooks (incl. `block-sudo-probes.py`, PreToolUse: refuses `sudo -n true` style window checks; `guard-protected-merge.py`, PreToolUse: a hand `gh pr merge` of a protected-path PR needs a "Manager: OK" review on its head commit, #578, and is then still denied: use `tools/hand-merge-pr N`, which merges and runs `board verify`, #716; `remind-secretary-midturn.py`, PostToolUse on every tool: after 30 min a count-only note that secretary items wait, at most one per 10 min, never GitHub text, #580; `require-task-line.py`, PreToolUse on Bash/Edit/Write/NotebookEdit/Agent: no work before `tools/doing` sets a task line, only card commands run, #571; #626: also denied when the board snapshot shows the task card outside Now/Queued, fails open on a stale snapshot; `deny-raw-gh-comment.py`, PreToolUse on Bash: the manager may not run `gh issue comment`, `gh pr comment` or POST `gh api .../comments`; use `tools/secretary say`, #605), `deny-pipeline-actions.py`, PreToolUse on Bash: the manager session may not run `tools/hand-merge-pr`, `tools/approve-pr`, `gh pr merge` or `tools/board add ... --label worker-ok`, unless a break-glass flag file (reason + expiry, at most 4 h ahead) exists; each use is logged, #1597), the handoff, autostart + watchdog.
 
 - **Stop** (`keep-working-on-stop.py`): when Claude finishes a reply, it is told to keep
   going with the next task (`stop-message.txt`, edit freely). Claude may stop only when its
@@ -19,9 +19,17 @@ Ideas taken from hook-runner and context-reset (user's earlier projects); clutte
 
 The todo app's Wake button writes `~/.local/state/claude-setup/wake-request` and starts `claude-wake.service`. `wake-idle-claude.sh` reads and removes the file on every run; if it is under 10 minutes old and Claude is idle, it types "Wake button (automated wake-up): ..." even with an empty secretary queue. The usual guards still apply (STOP-ALL, idle file, user typing in the last 90 s). A request that finds Claude busy is dropped, not kept for later.
 
+## Merge sweep timer (#1553)
+
+`claude-merge-sweep.timer` runs `run-merge-sweep.sh` every 2 min: retarget stacked PRs, then merge green worker PRs (`MERGE_SWEEP_ENABLED=1` in `claude-wake.env`). It used to be a step of each wake run and took about 265 s of it, which delayed card hand-out (#1420). With the timer installed the wake run skips both steps; `MERGE_SWEEP_IN_WAKE=1` puts them back. Its log lines in `claude-work.log` start `merge-sweep: step`.
+
 ## Idle = asleep (#1087, off unless `ASLEEP_ENABLED=1` in `claude-wake.env`)
 
 An idle Claude re-reads its whole context on every wake-up. When the idle flag is older than `ASLEEP_AFTER_MIN` (30) and nothing waits (no user item, no worker PR to review, no Wake request), `wake-idle-claude.sh` types `/exit` once and writes `STATE_DIR/asleep`. `start-claude-work.sh` does not restart a slept session. Each timer tick (no AI) checks the same wake conditions; when one holds it removes `asleep`, writes `handoff.md` (counts only) and starts a fresh Claude. `start-work` by hand also wakes it. Compare usage before and after on `wiki/usage.md`.
+
+## Manager-off switch (#1596)
+
+`tools/manager-off MINUTES` (max 240; `--clear`, `--status`) writes `STATE_DIR/MANAGER-OFF` (the end, epoch seconds). While it holds, `wake-idle-claude.sh` types no wake line and starts no session (board refresh, router and sweeps still run). It expires by itself: the end is capped at file mtime + 4 h, an unreadable file counts as ended, and the next tick after the end removes it and wakes as usual. For the acceptance test of P0 #1420.
 
 ## Handoff
 
@@ -133,3 +141,6 @@ The installer backs up settings to `settings.json.bak-continuous-work`.
 ## Worker user units (#1202)
 
 `worker-user-units.txt` lists systemd user units every worker needs (format `BASENAME MODULE_DIR`). `install-worker-user-units.sh` runs before each worker run (tools/route-start): it copies `NAME.service`/`NAME.timer` to `~/.config/systemd/user/` when the content differs, runs `daemon-reload` once if anything changed, and `enable --now` the timer if not enabled. One line per unit on stderr (the run's .err file), e.g. `user-units: clean-own-tmp ok`. It never fails the run. Test: `bash tests/test_install_worker_user_units.sh`.
+
+## Env file comments (#1413)
+`claude-wake.env` is read by systemd `EnvironmentFile=`, which only treats a whole line starting with `#` or `;` as a comment. `A=1  # note` sets A to `1  # note`. Put comments on their own line. `tools/lint-env-files` finds the env files from the units and flags such lines; the wake tick logs them as `env lint:` and the installer runs it at the end.

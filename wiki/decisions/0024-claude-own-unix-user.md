@@ -1,4 +1,5 @@
 # 0024: Claude gets its own Unix user, no wheel, window = plan commands only
+<!-- Index: 0024 Claude gets its own Unix user; window = plan commands || (#8) -->
 
 Date: 2026-12-07. Status: accepted (user agreed on #8: own user, after
 SELinux permissive; setup script makes both accounts).

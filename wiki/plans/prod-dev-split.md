@@ -1,4 +1,5 @@
 # Plan: prod/dev split, phase 3a (#1435)
+<!-- Index: Prod/dev split, phase 3a (#1435) || state table, live-tree consumers, PROD_URL for the checks -->
 
 Status: planned 2026-12-18. Part of #1293 (see [versioning and releases](versioning-and-releases.md), phase 3). Nothing here changes behavior before the cutover.
 

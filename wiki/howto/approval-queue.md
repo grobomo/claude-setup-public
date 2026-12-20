@@ -1,4 +1,5 @@
 # Approval queue: one yes for many cards (#459)
+<!-- Index: Approval queue: one yes for many cards || (#459) -->
 
 For the user and the manager. Plan: [450-pending-approval-queue.md](../plans/450-pending-approval-queue.md). Why: [decision 0063](../decisions/0063-pending-approval-status.md).
 

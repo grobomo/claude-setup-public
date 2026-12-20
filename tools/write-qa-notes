@@ -55,6 +55,7 @@ import io
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -113,14 +114,37 @@ def epoch_of(ts):
         tzinfo=datetime.timezone.utc).timestamp()
 
 
-def gh_json(*args):
-    """gh via board's gh_limit wrapper; parsed JSON lines, or None on failure."""
-    r = B.gh_limit.run([B.GH, *args], timeout=60)
-    if r.returncode != 0:
-        print(f"write-qa-notes: gh {' '.join(args[:3])} failed: "
-              f"{(r.stderr or r.stdout).strip()[:200]}", file=sys.stderr)
-        return None
-    return [json.loads(l) for l in r.stdout.splitlines() if l.strip()]
+REF_RX = re.compile(r"\(from #\d+\)|\bpart of #\d+|#\d+", re.I)
+
+
+def slim_issue(i):
+    """#1624: keep of an issue body only the "#N" mentions (all that
+    followups and open_bugs look for), so 500 bodies are not held."""
+    if isinstance(i, dict) and "body" in i:
+        i["body"] = " ".join(REF_RX.findall(i["body"] or ""))
+    return i
+
+
+def gh_json(*args, slim=False):
+    """gh via board's gh_limit wrapper; parsed JSON lines, or None on failure.
+    slim: shrink each row at once (slim_issue), the raw output is freed."""
+    fd, path = tempfile.mkstemp(prefix="wqn-gh-", suffix=".json")
+    os.close(fd)
+    try:
+        r = B.gh_limit.run([B.GH, *args], timeout=60, out_path=path)
+        if r.returncode != 0:
+            with open(path) as f:
+                msg = (r.stderr or f.read(300)).strip()[:200]
+            print(f"write-qa-notes: gh {' '.join(args[:3])} failed: {msg}", file=sys.stderr)
+            return None
+        out = []
+        with open(path) as f:  # one line at a time: the big answer is never held
+            for l in f:
+                if l.strip():
+                    out.append(slim_issue(json.loads(l)) if slim else json.loads(l))
+        return out
+    finally:
+        os.remove(path)
 
 
 def due_cards():
@@ -268,24 +292,54 @@ def open_bugs(n, issues):
             and rx.search(f"{i['title']}\n{i.get('body') or ''}")]
 
 
-def note_text(n, hours, since, due, units, deploy="", errs=None, react=None):
-    """Always 9 lines (the card: under 10), whatever the units."""
+DONE_STATUS = ("Verify", "Done")  # #1341 (as #915): board columns that count as fixed
+
+
+def board_status():
+    """{card number: board column} from `board cards-json` (the shared copy,
+    #669; no call per card). {} when unreadable: every card then stays a
+    finding, as before #1341."""
+    cmd = shlex.split(os.environ.get("WQN_CARDS_CMD") or os.path.join(HERE, "board") + " cards-json")
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        rows = json.loads(r.stdout) if r.returncode == 0 else []
+        return {x["number"]: x.get("status") for x in rows}
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        return {}
+
+
+def note_text(n, hours, since, due, units, deploy="", errs=None, react=None,
+              fixed_bugs=(), fixed_follow=()):
+    """Always 9 lines (the card: under 10), whatever the units.
+    fixed_*: [(M, column)] bug / follow-up cards already in Verify or Done."""
     errs = errs or {}
     react = react or {}
     svc = ", ".join(f"{u} {w}" for u, w in units)
     jr = ", ".join(f"{u} {errs.get(u, 0)}" for u, _ in units)
     rx = ", ".join(f"{k} x{v}" for k, v in sorted(react.items())) or "none"
+    def fixed(kind, items):
+        return ", ".join(f"#{m} fixed (in {st})" for m, st in items) or "none"
     lines = [f"QA watch status note, {cst(now())} ({hours} h into the watch;"
              f" it ends {cst(due)}).",
              f"Checked since {cst(since)}:",
              f"- Deploy: {deploy or 'unknown'}.",
              "- Comments from the user: none.",
-             f"- Follow-up cards (body says \"(from #{n})\" or \"part of #{n}\"): none.",
-             "- Open bugs naming this card: none.",
+             f"- Follow-up cards (body says \"(from #{n})\" or \"part of #{n}\"): {fixed('f', fixed_follow)}.",
+             f"- Bugs naming this card: {fixed('b', fixed_bugs)}.",
              f"- Reactions on the card: {rx}.",
              f"- Services: {svc}. Journal errors since deploy: {jr}.",
              "Nothing found; the watch goes on. (tools/write-qa-notes)"]
     return "\n".join(lines) + "\n"
+
+
+def split_fixed(found, status):
+    """([(M, title)] still findings, [(M, column)] in Verify/Done); status is
+    a callable giving the board map, called only when found is not empty."""
+    if not found:
+        return [], []
+    col = status()
+    return ([(m, t) for m, t in found if col.get(m) not in DONE_STATUS],
+            [(m, col[m]) for m, _ in found if col.get(m) in DONE_STATUS])
 
 
 def short(text, k=80):
@@ -334,10 +388,16 @@ def run(dry=False):
     day = datetime.datetime.fromtimestamp(oldest, datetime.timezone.utc).strftime("%Y-%m-%d")
     issues = gh_json("issue", "list", "-R", repo, "--state", "all", "--limit", "500",
                      "--search", f"created:>={day}", "--json", "number,title,body,createdAt,state,labels",
-                     "--jq", ".[] | @json")
+                     "--jq", ".[] | @json", slim=True)
     if issues is None:
         return 1, 0  # without the follow-up search no card can be called clean
     follow = followups(cards, issues)
+    cols = []  # the board map, read at most once per run, and only if needed
+
+    def status():
+        if not cols:
+            cols.append(board_status())
+        return cols[0]
     known = known_units()
     alerted = load_alerted()
     alerts, keep = [], {}
@@ -362,11 +422,12 @@ def run(dry=False):
         when, dtext = deploy_time(prs_repo, n)
         errs = {u: journal_errors(u, when or since) for u, _, _ in units}
         react = reactions(repo, n, since)
-        bugs = open_bugs(n, issues)
+        bugs, fixed_bugs = split_fixed(open_bugs(n, issues), status)
+        fups, fixed_fups = split_fixed(follow[n], status)
         found = [(f"comment:{c['id']}", f"#{n}: comment {cst(epoch_of(c['created_at']))}:"
                   f" {short(c['body'])}") for c in comments]
         found += [(f"followup:{m}", f"#{n}: follow-up card #{m}: {short(t, 60)}")
-                  for m, t in follow[n]]
+                  for m, t in fups]
         found += [(f"bug:{m}", f"#{n}: open bug #{m}: {short(t, 60)}") for m, t in bugs]
         found += [(f"journal:{u}", f"#{n}: {len(e)} journal error(s) in {u}"
                    f" since deploy, last: {short(e[-1], 60)}")
@@ -381,7 +442,8 @@ def run(dry=False):
                   + ("" if new else " (alerted before)"))
             continue
         text = note_text(n, hours, since, due, [(u, w) for u, _, w in units],
-                         dtext, {u: len(e or []) for u, e in errs.items()}, react)
+                         dtext, {u: len(e or []) for u, e in errs.items()}, react,
+                         fixed_bugs, fixed_fups)
         if dry:
             print(f"#{n}: would post:\n{text}")
             continue

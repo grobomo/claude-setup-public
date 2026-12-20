@@ -1,4 +1,5 @@
 # 0023: the secretary stays a module of this repo (for now)
+<!-- Index: 0023 Secretary stays a module of this repo || (#6) -->
 
 Date: 2026-12-07. Status: accepted (Claude decided; user asked on #6
 whether it should be its own repo "if it gets more complex").

@@ -1,4 +1,5 @@
 # 0092: A starved worker gets standing work, filed by the router (#953, part of #946)
+<!-- Index: 0092: standing work for starved workers (#953) || proposed -->
 
 Status: proposed.
 

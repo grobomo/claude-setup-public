@@ -1,4 +1,5 @@
 # Plan: second-family plan reviewer (#259)
+<!-- Index: Second-family plan reviewer (#259) || research done, waits on user -->
 
 Status: waiting on user: #259 (paid second-vendor account or key, which vendor, OK to vet the CLI). Research done; tools/review-plan-second-family not built.
 

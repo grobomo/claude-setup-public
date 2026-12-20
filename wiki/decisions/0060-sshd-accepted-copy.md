@@ -1,4 +1,5 @@
 # 0060 Copy only sshd "Accepted" lines for the login alert (#370)
+<!-- Index: 0060 Copy only sshd Accepted lines for the login alert (#370) || proposed -->
 
 Status: proposed 2026-12-14 (needs one gsu window; the user approves the plan)
 

@@ -1,4 +1,5 @@
 # 0052: workers have full control; the manager audits after the fact
+<!-- Index: 0052 Workers have full control || accepted -->
 
 Status: accepted 2026-12-13 (user direction #275; plan reviewed). Supersedes the "workers never merge" guard and the deny-check refusal in [0050](0050-workers-plan-their-own-cards.md). Plan: [workers-do-all-work.md](../plans/workers-do-all-work.md).
 

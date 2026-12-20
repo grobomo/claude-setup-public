@@ -1,4 +1,5 @@
 # Plan: agent firewall (#80)
+<!-- Index: Agent firewall between agents (#83) || built -->
 
 Status: done 2026-12-08 (accepted by user #80). Community check (r/ClaudeAI, titles only): isolate untrusted text, scope credentials, disable unused MCP -- matches this design. Decision:
 [0033](../decisions/0033-agent-firewall.md).

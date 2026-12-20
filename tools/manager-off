@@ -1,0 +1,15 @@
+#!/bin/sh
+# manager-off MINUTES | --clear | --status  (#1596, P0 #1420 B5)
+# Stops claude-wake from starting or waking the manager session for
+# MINUTES (1..240; more is cut to 240). Writes STATE_DIR/MANAGER-OFF
+# (one line: the end, epoch seconds); it expires on its own.
+ST=${STATE_DIR:-$HOME/.local/state/claude-setup}
+F=$ST/MANAGER-OFF
+case "${1:-}" in
+  --clear) rm -f "$F"; echo "manager-off cleared"; exit 0 ;;
+  --status) if [ -e "$F" ]; then echo "manager-off until $(date -d "@$(head -n 1 "$F")" '+%F %T')"; else echo "manager-off not set"; fi; exit 0 ;;
+  ''|*[!0-9]*|0) echo "usage: manager-off MINUTES(1-240) | --clear | --status" >&2; exit 2 ;;
+esac
+m=$1; [ "${#m}" -le 6 ] && [ "$m" -le 240 ] || m=240
+mkdir -p "$ST" && echo $(( $(date +%s) + m * 60 )) > "$F" || exit 1
+echo "manager-off for $m min (until $(date -d "@$(head -n 1 "$F")" '+%F %T'))"

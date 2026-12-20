@@ -1,4 +1,5 @@
 # How to: create the normal admin user (setup phase 0, card #39)
+<!-- Index: Create the normal admin user || useradd, wheel, sudo check (#39) -->
 
 Claude Code runs as a normal user, never as root. That user may use
 `sudo` only when a human types the password (see

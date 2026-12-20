@@ -1,4 +1,5 @@
 # Plan: install prerequisites script
+<!-- Index: Install prerequisites script -->
 
 Status: phase 2 built (#1039): `--check` now covers step 1b (`dnf -q check-update`: 0 = PASS, 100 = updates pending, other = dnf error) and step 3 (`man -w sshd_config`), and step 2b runs the dev-tools module (`--dry-run` prints it, `--check` reports its packages). First cut was #1028. All tested without root by `tests/test_install_prereqs.sh` (fakes for dnf, man, rpm, gh, loginctl). Still open: a real-server run of the real mode (needs root, so it is a gsu step for the manager; never tried by a worker). Date: 2026-12-17. Open questions resolved.
 Why: see [decision 0002](../decisions/0002-prereqs-script.md).

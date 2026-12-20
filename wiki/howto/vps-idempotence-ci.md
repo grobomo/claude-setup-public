@@ -1,4 +1,5 @@
 # How to check that the VPS playbook is idempotent (#1274)
+<!-- Index: VPS idempotence check || apply the playbook twice, fail on change (#1274) -->
 
 Idempotent = running it again changes nothing. `modules/vps-builder/check-playbook-idempotent.sh PLAYBOOK` applies a playbook twice and fails if the first run fails or the second shows `changed` above 0 or `failed` above 0.
 

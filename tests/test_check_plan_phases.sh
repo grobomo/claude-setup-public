@@ -37,6 +37,13 @@ out=$(c --strict "$T"); rc=$?
 [ $rc -eq 1 ] && echo "$out" | grep -q 'FAIL wiki/plans/prop.md' && ok "proposed w/o Phases fails (strict)" || no "proposed w/o Phases fails (strict)"
 out=$(c "$T"); rc=$?
 [ $rc -eq 0 ] && echo "$out" | grep -q 'WARN wiki/plans/prop.md' && ok "proposed w/o Phases warns (default)" || no "proposed w/o Phases warns (default)"
+# #1453: unreviewed proposed is open too: no Phases fails --strict; built is not open
+printf 'Status: proposed x\n\n## Cards\n\n1. a\n' > "$P/prop2.md"
+printf 'Status: built x\n\nno phases\n' > "$P/built.md"
+out=$(c --strict "$T"); rc=$?
+[ $rc -eq 1 ] && echo "$out" | grep -q 'FAIL wiki/plans/prop2.md' && ok "unreviewed proposed w/o Phases fails (strict)" || no "unreviewed proposed w/o Phases fails (strict)"
+echo "$out" | grep -q built.md && no "built plan passes" || ok "built plan passes"
+rm "$P/prop2.md" "$P/built.md"
 printf 'Status: wip x\n' > "$P/wip.md"
 out=$(c "$T"); rc=$?
 [ $rc -eq 1 ] && echo "$out" | grep -q "FAIL wiki/plans/wip.md: unknown Status word 'wip'" && ok "Status: wip fails" || no "Status: wip fails"
@@ -60,6 +67,8 @@ echo "$out" | grep -q '^ok' && no "mark warn is not ok" || ok "mark warn is not 
 rm "$P/mark.md"
 M=$D/tools/run-mutation
 if [ -x "$M" ] && [ -z "$CPP_MUT" ]; then
+  r2=$("$M" tools/check-plan-phases.py 'EXTRA_OPEN = {"proposed"}' 'EXTRA_OPEN = set()' -- env CPP_MUT=1 bash tests/test_check_plan_phases.sh 2>&1)
+  echo "$r2" | grep -q '^CAUGHT' && ok "mutation: proposed rule caught" || no "mutation: proposed rule caught"
   r=$("$M" tools/check-plan-phases.py "(phases(text) or sec.group(1).strip())" "phases(text)" -- env CPP_MUT=1 bash tests/test_check_plan_phases.sh 2>&1)
   echo "$r" | grep -q '^CAUGHT' && ok "mutation: prose rule caught" || no "mutation: prose rule caught"
   r=$("$M" tools/check-plan-phases.py "if MARK.search(item) and not pl.BUILT.search(item):" "if False:" -- env CPP_MUT=1 bash tests/test_check_plan_phases.sh 2>&1)

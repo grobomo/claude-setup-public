@@ -17,8 +17,8 @@ cp "$D/modules/claude/continuous-work/guard-protected-merge.py" \
    "$D/modules/claude/continuous-work/block-sudo-probes.py" "$M/"
 cp "$D/tools/hand-merge-pr" "$D/tools/route-merge-green-prs" \
    "$D/tools/check-protected-paths" "$D/tools/gh_limit.py" \
-   "$D/tools/approve-pr" "$D/tools/steps-to-pending" "$D/tools/duty-ledger" \
-   "$D/tools/merge_lock.py" "$D/tools/atomic_write.py" "$D/tools/merge_batch_tokens.py" "$D/tools/merge_batch_sweep.py" "$D/tools/merge_batch_bisect.py" "$D/tools/atomic_write.py" "$T/tools/"
+   "$D/tools/approve-pr" "$D/tools/claim_gate.py" "$D/tools/steps-to-pending" "$D/tools/duty-ledger" \
+   "$D/tools/merge_lock.py" "$D/tools/refresh_slot.py" "$D/tools/atomic_write.py" "$D/tools/merge_batch_tokens.py" "$D/tools/merge_batch_sweep.py" "$D/tools/merge_priority.py" "$D/tools/merge_batch_bisect.py" "$D/tools/atomic_write.py" "$T/tools/"
 cp "$D/.github/CODEOWNERS" "$T/.github/"
 a=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 b=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
@@ -29,6 +29,8 @@ cat >"$T/bin/gh" <<GH
 #!/bin/bash
 echo "\$*" >>"$T/gh.log"
 S=$T/st
+# #1640: like real gh outside a clone: pr commands need -R o/r
+case "\$1" in pr) case " \$* " in *" -R o/r "*) ;; *) echo "fatal: not a git repository" >&2; exit 1 ;; esac ;; esac
 H=$h
 OK="[[{\"commit_id\":\"\$H\",\"body\":\"Manager: OK\",\"submitted_at\":\"2026-12-16T04:10:00Z\"}]]"
 if [ "\$1 \$2" = "pr view" ]; then
@@ -41,7 +43,7 @@ if [ "\$1 \$2" = "pr view" ]; then
   fi
   case "\$*" in
     *title*) echo "{\"title\":\"#10 Do a thing\",\"body\":\"no steps\",\"headRefOid\":\"\$H\",\"state\":\"OPEN\"}" ;;
-    *"json files"*) echo '{"files":[]}' ;;
+    *"json files"*) if [ -e \$S/files ]; then cat \$S/files; else echo '{"files":[]}'; fi ;;
     *) echo "{\"number\":\$n,\"headRefOid\":\"\$H\",\"url\":\"https://github.com/o/r/pull/\$n\"}" ;;
   esac
   exit 0
@@ -83,7 +85,7 @@ json.dump({"base":a,"prs":[{"n":1,"head":h,"tree":b},{"n":2,"head":h,"tree":c}],
  "tree":c,"branch":"batch/aaaa","pr":99},open(p,"w"))' "$a" "$b" "$c" "$h" "$T/tok.json"
 }
 t() { # name, expected rc, PR, [args]
-  out=$(REVIEW_DIR="$T/reviews" REPO=o/board PR_REPO=o/r PATH="$T/bin:$PATH" BOARD="$T/bin/board" \
+  out=$(cd "$T/st" && REVIEW_DIR="$T/reviews" REPO=o/board PR_REPO=o/r PATH="$T/bin:$PATH" BOARD="$T/bin/board" \
     SECRETARY="$T/bin/secretary" ACCEPT_CMD="$T/bin/accept" STEPS_PENDING_CMD="$T/bin/accept" \
     python3 -I "$T/tools/hand-merge-pr" "${@:3}" 2>&1); rc=$?
   echo "$out" >"$T/out.log"
@@ -171,5 +173,37 @@ t "--batch without a path" 4 1 --batch
 reset
 t "no --batch: step 1b as before" 0 1
 has "1b ran" gh.log "compare"
+# #1549: the priority hold (tools/merge_priority.py), not for --batch merges.
+PRI=$T/xdg/claude-setup/merge-batch/PRIORITY
+pri() { # age in seconds
+  mkdir -p "$(dirname "$PRI")"
+  printf '{"prs":[7,8],"files":["tools/hot"],"since":%s}' "$(( $(date +%s) - $1 ))" >"$PRI"
+}
+reset; pri 60; echo '{"files":[{"path":"tools/hot"}]}' >"$T/st/files"
+t "priority: overlapping PR waits (rc 3)" 3 1
+has "priority: says waits for batch" out.log "waits for batch \[7, 8\]"
+lacks "priority: no merge" gh.log "pr merge"
+echo '{"files":[{"path":"wiki/y.md"}]}' >"$T/st/files"
+t "priority: disjoint PR merges" 0 1
+has "priority disjoint: merged" gh.log "pr merge 1 --squash"
+reset; pri 60; echo '{"files":[{"path":"tools/hot"}]}' >"$T/st/files"
+t "priority: --batch merge is never held" 0 1 $B
+reset; pri 2760; echo '{"files":[{"path":"tools/hot"}]}' >"$T/st/files"
+t "priority 46 min old: ignored, merges" 0 1
+[ -e "$PRI" ] && { echo "FAIL old PRIORITY not removed"; fail=1; } || echo "ok   old PRIORITY removed"
+# #1590: single merger: a hold-all PRIORITY holds any serial PR, any files
+holdall() { mkdir -p "$(dirname "$PRI")"
+  printf '{"prs":[7,8],"files":["*"],"since":%s}' "$(( $(date +%s) - 60 ))" >"$PRI"; }
+reset; holdall; echo '{"files":[{"path":"wiki/y.md"}]}' >"$T/st/files"
+t "hold-all: serial PR with other files waits (rc 3)" 3 1
+has "hold-all: says in flight" out.log "in flight"
+lacks "hold-all: no merge" gh.log "pr merge"
+reset; holdall
+t "hold-all: --batch merge is never held" 0 1 $B
+rm -f "$PRI"
+# #1640: no repo known: refuse, never fall back to the cwd
+reset
+out=$(cd "$T/st" && env -u PR_REPO -u PUBLIC_REPO BOARD_CONFIG=/nonexistent PATH="$T/bin:$PATH" python3 -I "$T/tools/hand-merge-pr" 1 2>&1); rc=$?
+if [ "$rc" = 1 ] && echo "$out" | grep -q "no repo"; then echo "ok   no repo: refused"; else echo "FAIL no repo: rc $rc $out"; fail=1; fi
 echo "fail=$fail"
 [ "$fail" = 0 ]

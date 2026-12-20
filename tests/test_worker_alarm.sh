@@ -489,6 +489,23 @@ reset; rm -f "$STATE_DIR"/*.busy; lbfleet "host-busy"; lbn; run show; NOW=$((T0+
 chk "L13 2 fleet + 1 host-busy: fleet line + own line" 'has "LOW-BUSY fleet: claude2,claude4 p0-standby 210m" && has "LOW-BUSY claude5 20%" && [ "$(grep -c LOW-BUSY <<<"$OUT")" = 2 ]'
 reset; rm -f "$STATE_DIR"/*.busy; printf '[{"worker":"claude2","busy":40,"causes":[["merge-backlog/p0-standby",100]]},{"worker":"claude4","busy":30,"causes":[["merge-backlog/no-cards",110]]}]' >"$T/busy.json"; lbn; run show; NOW=$((T0+11000)); lbn; run show
 chk "L14 #1538 merge-backlog fleet line names the fix" 'has "LOW-BUSY fleet: claude2,claude4 merge-backlog 210m: workable cards wait on an open PR, fix MERGE BACKLOG first" && [ "$(grep -c LOW-BUSY <<<"$OUT")" = 1 ]'
+# #1573: a worker busy at every tick of the last 15 min drops out
+wt() { python3 -c 'import json,sys
+p,w,a,b,st=sys.argv[1:6]
+with open(p,"a") as f:
+    for t in range(int(a),int(b)+1,60): f.write(json.dumps({"t":t,"w":w,"state":st,"why":"","queued_ok":3})+"\n")' "$ROUTE_WORKER_TICKS" "$@"; }
+rb() { export ROUTE_WORKER_TICKS=$T/rticks.jsonl; rm -f "$ROUTE_WORKER_TICKS"; reset; rm -f "$STATE_DIR"/*.busy; printf '[{"worker":"claude2","busy":40,"causes":[["p0-standby/B",100]]},{"worker":"claude4","busy":30,"causes":[["p0-standby/C",110]]}]' >"$T/busy.json"; lbn; run show; NOW=$((T0+11000)); lbn; }
+rb; wt claude2 $((NOW-1200)) $((NOW-60)) busy; wt claude4 $((NOW-1200)) $((NOW-60)) busy; run show
+chk "RB1 both busy 20 min: no LOW-BUSY line, still logged" '! has LOW-BUSY && grep -q "LOW-BUSY fleet: claude2,claude4" "$STATE_DIR/worker-alarm.log"'
+rb; wt claude2 $((NOW-1200)) $((NOW-60)) busy; wt claude4 $((NOW-1200)) $((NOW-360)) busy; wt claude4 $((NOW-300)) $((NOW-300)) idle; wt claude4 $((NOW-240)) $((NOW-60)) busy; run show
+chk "RB2 claude4 idle 5 min ago: own line only" 'has "LOW-BUSY claude4 30%" && ! has fleet && [ "$(grep -c LOW-BUSY <<<"$OUT")" = 1 ]'
+rb; wt claude2 $((NOW-1200)) $((NOW-660)) idle; wt claude4 $((NOW-1200)) $((NOW-660)) idle; wt claude2 $((NOW-600)) $((NOW-60)) busy; wt claude4 $((NOW-600)) $((NOW-60)) busy; run show
+chk "RB3 both busy only 10 min: fleet line stays" 'has "LOW-BUSY fleet: claude2,claude4 p0-standby 210m"'
+rb; wt claude2 $((NOW-1200)) $((NOW-60)) busy; wt claude4 $((NOW-1200)) $((NOW-60)) busy; ALARM_LOWBUSY_RECOVER_MIN=0 run show
+chk "RB4 RECOVER_MIN=0: old behaviour, fleet line" 'has "LOW-BUSY fleet: claude2,claude4"'
+export ROUTE_WORKER_TICKS=$T/none
+reset; rm -f "$STATE_DIR"/*.busy; printf '[{"worker":"claude2","busy":40,"causes":[["p0-standby/in-review",100]]},{"worker":"claude4","busy":30,"causes":[["p0-standby/in-review",110]]}]' >"$T/busy.json"; lbn; run show; NOW=$((T0+11000)); lbn; run show
+chk "L15 #1572 in-review fleet line: waits on merges" 'has "LOW-BUSY fleet: claude2,claude4 p0-standby/in-review 210m: P0 work waits on merges" && [ "$(grep -c LOW-BUSY <<<"$OUT")" = 1 ]'
 export ROUTE_WORKERS=claude2
 : >"$T/busy.json"; rm -f "$STATE_DIR"/*.busy
 
@@ -535,6 +552,27 @@ fl; NOW=$((T0+5000)); fhb; slow 120; run
 chk "D3 exactly 120 s: quiet (over 2 min only)" '! has SLOW-DISPATCH'
 fl; NOW=$((T0+5000)); fhb; ticks $((NOW-3000)) $((NOW-2400)) 600 idle 0; ticks $((NOW-2000)) $((NOW-1000)) 500 idle 0; run
 chk "D4 free but no card queued: no wait, quiet" '! has SLOW-DISPATCH'
+# #1627: the admission gate's hold time is not a dispatch delay
+export ROUTE_HISTORY=$T/history.jsonl
+gate() { # FIRST LAST STEP ALLOW REASON: admission-shadow rows
+  python3 - "$ROUTE_HISTORY" "$@" <<'PY'
+import json, sys
+p, a, b, step, allow, why = sys.argv[1:7]
+with open(p, "a") as f:
+    for t in range(int(a), int(b) + 1, int(step)):
+        f.write(json.dumps({"kind": "admission-shadow", "time": t, "allow": allow == "yes", "reason": why}) + "\n")
+PY
+}
+fl; rm -f "$ROUTE_HISTORY"; NOW=$((T0+5000)); fhb; slow 300
+for b in 3000 2000 1000; do gate $((NOW-b)) $((NOW-b+300)) 30 no "settle: 100s since last start"; done; run
+chk "D5 #1627 300 s of settle hold per wait: quiet" '! has SLOW-DISPATCH'
+fl; rm -f "$ROUTE_HISTORY"; NOW=$((T0+5000)); fhb; slow 300
+for b in 3000 2000 1000; do gate $((NOW-b)) $((NOW-b+300)) 30 yes ok; done; run
+chk "D6 #1627 300 s free, startable card, gate allows: fires" 'has "SLOW-DISPATCH: free worker -> next card p95 300 s"  && ! has "mostly gate"'
+fl; rm -f "$ROUTE_HISTORY"; NOW=$((T0+5000)); fhb; slow 600
+for b in 3000 2000 1000; do gate $((NOW-b)) $((NOW-b+420)) 30 no "cpu: psi some avg300 30 >= 20"; gate $((NOW-b+450)) $((NOW-b+450)) 30 yes ok; done; run
+chk "D7 #1627 600 s wait, 450 s gate cpu: fires on the 150 s rest, names gate" 'has "p95 150 s" && has "mostly gate: cpu"'
+rm -f "$ROUTE_HISTORY"; unset ROUTE_HISTORY
 echo "== MERGE BACKLOG p95 (#1489)"
 okfile() { : >"$REVIEW_DIR/pr-$1-$2.ok"; touch -d "@$3" "$REVIEW_DIR/pr-$1-$2.ok"; }
 fl; NOW=$((T0+9000)); fhb

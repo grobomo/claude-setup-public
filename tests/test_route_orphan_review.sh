@@ -13,7 +13,8 @@ chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1)); else echo "FAIL  $1"; ec
 mkdir -p "$T/bin" "$T/proc" "$T/prs" "$T/state"
 sh_() { printf '#!/bin/bash\n%s\n' "$2" >"$T/bin/$1"; }
 sh_ cards 'cat "$RT/cards.json"'
-sh_ prs 'if [ "$1" = --open ]; then cat "$RT/open.json" 2>/dev/null || echo "[]"; exit; fi
+sh_ prs 'if [ "$1" = --manager ]; then cat "$RT/mgr.json" 2>/dev/null || echo "[]"; exit; fi
+if [ "$1" = --open ]; then cat "$RT/open.json" 2>/dev/null || echo "[]"; exit; fi
 cat "$RT/prs/$2" 2>/dev/null || echo "[]"'
 sh_ start 'echo "start $*" >>"$RT/log"; d=$RT/proc/4$2; mkdir -p "$d"
 printf "4$2 (a) b) S 1 4$2 4$2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 777\n" >"$d/stat"
@@ -102,6 +103,14 @@ setup; sql "update reviews set head='h0-t1'"; pr t2 $((NOW-1200)); r
 chk "B5 changes was on an older commit -> fix run" '[[ $LOG == *"start claude2 5 --fix"* ]]'
 setup; pr t2 $((NOW-1200)); r --dry-run
 chk "B6 dry-run: would review, writes nothing" '[[ $OUT == *"would auto-review PR 12"* && -z $LOG ]] && [ "$(q "select count(*) from reviews")" = 1 ]'
+# #1344: a manager send-back marker (ask_at) on the same head,
+# newer than the posted review, survives a body-only edit.
+setup; pr t2 $((NOW-1080)); r
+chk "B7 send-back 2 min after the review + body edit -> fix run" '[[ $LOG == *"start claude2 5 --fix"* && $LOG != *review* ]]'
+setup; sql "update reviews set posted_at=NULL"; pr t2 $((NOW-600)); r
+chk "B8 review never posted: send-back after its start -> fix run" '[[ $LOG == *"start claude2 5 --fix"* && $LOG != *review* ]]'
+setup; pr t2 $((NOW-1200+30)); r
+chk "B9 own post stamp skew (<60 s) still counts as answered" '[[ $LOG == *"review 12"* && $LOG != *start* ]]'
 
 # P (#747): posted_at is the real post time, not the tick start.
 # A slow post (fake act sleeps 2 s) must show up in posted_at.
@@ -140,5 +149,19 @@ nsetup; sql "update reviews set at=$((NOW-100))"; npr; r
 chk "N2 new head 100 s after the last review: waits" '[[ $LOG != *review* ]]'
 nsetup; sql "update reviews set head='h1-t1', rc=2, verdict=''"; npr; r
 chk "N3 same head, retry within 1 h: waits" '[[ $LOG != *review* ]]'
+
+# M (#1629): the manager's own PRs (no worker branch) reach the heartbeat
+# review list once CI is done; pending and approved ones do not.
+hb() { python3 -I -c 'import json,sys
+print(" ".join("%s:%s:%s" % (x["worker"], x["pr"], x["head"]) for x in json.load(open(sys.argv[1]))["review"]))' "$STATE_DIR/router-heartbeat.json"; }
+mgr() { printf '[{"number":%s,"url":"u/pull/%s","head":"hm%s000000000","branch":"manager/rca","pending":%s}]' "$1" "$1" "$1" "$2" >"$T/mgr.json"; }
+rm -f "$T/routes.db"; card Done ""; rm -f "$T/open.json"; mgr 80 false; r
+chk "M1 manager PR, CI done: in the heartbeat review list" '[[ $(hb) == *"manager:u/pull/80:hm80000000000"* ]]'
+mgr 80 true; r
+chk "M2 manager PR, CI pending: not listed" '[[ $(hb) != *u/pull/80* ]]'
+mkdir -p "$T/rev"; : >"$T/rev/pr-80-hm8000000000.ok"; mgr 80 false; r
+chk "M3 manager PR with an approve-pr .ok: not listed" '[[ $(hb) != *u/pull/80* ]]'
+rm -f "$T/rev/pr-80-hm8000000000.ok"; : >"$T/mgr.json"; r
+chk "M4 empty reply: nothing listed, no crash" '[[ $(hb) != *manager* ]]'
 
 echo "passed $P failed $F"; [ "$F" = 0 ]

@@ -8,7 +8,10 @@ Why: swap filled once and nothing recorded which process did it.
 When SwapFree < 20% of SwapTotal or MemAvailable < 300 MB, append ONE
 jsonl row to OUT: t (epoch), time (HH:MM), mem_avail_mb, swap_used_mb,
 top (8 processes by rss+swap: user, pid, comm, rss_mb, swap_mb) and
-slices (memory.current in MB per user slice). At most one row per 5 min;
+slices (memory.current in MB per user slice), slice_stat (per user
+slice: anon, file, shmem, kernel in MB from memory.stat: where the
+memory is when no process is big, #1614) and, in each top entry,
+oom_score (what earlyoom ranks by). At most one row per 5 min;
 the file rotates to OUT.1 at 1 MB. Read-only on /proc, no root.
 Env (tests): PROC, MEMINFO, SLICES, OUT, NOW, MAX_BYTES, MIN_GAP,
 SWAP_PCT, AVAIL_MB, FACT_AGE.
@@ -82,8 +85,13 @@ def processes():
             continue
         comm = s["Name"]
         rss, swap = mb(s.get("VmRSS", 0) or 0), mb(s.get("VmSwap", 0) or 0)
+        try:
+            oom = int(open("%s/%s/oom_score" % (PROC, n)).read())
+        except (OSError, ValueError):
+            oom = None
         out.append({"user": username(s.get("Uid", "?")), "pid": int(n),
-                    "comm": comm, "rss_mb": rss, "swap_mb": swap})
+                    "comm": comm, "rss_mb": rss, "swap_mb": swap,
+                    "oom_score": oom})
     out.sort(key=lambda p: -(p["rss_mb"] + p["swap_mb"]))
     return out[:8]
 
@@ -100,6 +108,35 @@ def slices():
                 d[n[5:-6]] = round(int(open("%s/%s/memory.current" % (SLICES, n)).read()) / 1048576)
             except (OSError, ValueError):
                 pass
+    return d
+
+
+def slice_stat():
+    """Per user slice: anon/file/shmem/kernel in MB from memory.stat.
+    Older kernels lack "kernel": use slab + kernel_stack + pagetables."""
+    d = {}
+    try:
+        names = sorted(os.listdir(SLICES))
+    except OSError:
+        return d
+    for n in names:
+        if not (n.startswith("user-") and n.endswith(".slice")):
+            continue
+        st = {}
+        try:
+            for line in open("%s/%s/memory.stat" % (SLICES, n)):
+                k, _, v = line.partition(" ")
+                if v.strip().isdigit():
+                    st[k] = int(v)
+        except OSError:
+            continue
+        kern = st.get("kernel")
+        if kern is None:
+            kern = sum(st.get(k, 0) for k in ("slab", "kernel_stack", "pagetables"))
+        d[n[5:-6]] = {"anon": round(st.get("anon", 0) / 1048576),
+                      "file": round(st.get("file", 0) / 1048576),
+                      "shmem": round(st.get("shmem", 0) / 1048576),
+                      "kernel": round(kern / 1048576)}
     return d
 
 
@@ -122,7 +159,8 @@ def main():
         return 0
     row = {"t": NOW, "time": time.strftime("%H:%M", time.localtime(NOW)),
            "mem_avail_mb": mb(av), "swap_used_mb": mb(st - sf),
-           "top": processes(), "slices": slices()}
+           "top": processes(), "slices": slices(),
+           "slice_stat": slice_stat()}
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     try:
         if os.path.getsize(OUT) >= MAX_BYTES:

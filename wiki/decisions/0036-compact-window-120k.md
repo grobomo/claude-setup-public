@@ -1,4 +1,5 @@
 # 0036: compact Claude's context at 120k tokens
+<!-- Index: 0036: compact context at 120k tokens -->
 
 Status: accepted 2026-12-10 CST (Claude; the user put me in
 charge of approach decisions, 2026-12-06). Easy to undo.

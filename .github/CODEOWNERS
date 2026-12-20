@@ -2,7 +2,9 @@
 # A PR that touches any path below is never self-merged by a worker:
 # the user reviews it. tools/check-protected-paths reads THIS file
 # (from the trusted main tree, never from the PR) and is the check the
-# self-merge step runs. The branch rule "require review from code
+# self-merge step runs. This is tier S (security boundary, #1552):
+# process tools (tier P) are in .github/protected-tier-p instead.
+# The branch rule "require review from code
 # owners" on main is a second layer: wiki/howto/protect-guard-paths.md.
 #
 # Syntax kept to a subset so the checker can parse it exactly:
@@ -25,26 +27,11 @@
 /tools/as-worker                                      @REPO-OWNER
 /tools/sync-worker-rules                              @REPO-OWNER
 
-# Routing, deny check, review and grading of worker PRs
-/tools/worker_card.py                                 @REPO-OWNER
-/tools/review-worker-pr                               @REPO-OWNER
-/tools/grade-worker-pr                                @REPO-OWNER
-/tools/route-*                                        @REPO-OWNER
-/wiki/processes/                                      @REPO-OWNER
-/wiki/howto/review-worker-prs.md                      @REPO-OWNER
-/modules/review-agent/                                @REPO-OWNER
-
-# Session guards: sudo-probe block and the stop rules
+# Session guards: sudo-probe block and the merge guard
 /modules/claude/continuous-work/block-sudo-probes.py  @REPO-OWNER
 /modules/claude/continuous-work/guard-protected-merge.py @REPO-OWNER
-/modules/claude/continuous-work/keep-working-on-stop.py @REPO-OWNER
-/modules/claude/continuous-work/stop-rules/           @REPO-OWNER
-/modules/claude/continuous-work/write-stop-rules-bundle.sh @REPO-OWNER
 
-# Alarm handling and the agent firewall (#1172)
-/modules/claude/office-watchdog/                      @REPO-OWNER
-/modules/claude/alarm-agent/                         @REPO-OWNER
-/tools/worker-alarm                                   @REPO-OWNER
+# The agent firewall and deploy hooks (#1172)
 /modules/agent-firewall/                              @REPO-OWNER
 /tools/board                                          @REPO-OWNER
 /tools/run-after-deploy                               @REPO-OWNER
@@ -68,6 +55,7 @@
 /tools/approve-pr                                     @REPO-OWNER
 /tools/carry-pr-ok                                    @REPO-OWNER
 /tools/merge_lock.py                                  @REPO-OWNER
+/tools/refresh_slot.py                                @REPO-OWNER
 /tools/build-merge-batch                              @REPO-OWNER
 /tools/deploy-main                                    @REPO-OWNER
 /tools/route-merge-green-prs                          @REPO-OWNER

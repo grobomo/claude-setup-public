@@ -1,0 +1,13 @@
+# Alarm when the GitHub REST/GraphQL quota runs low (#1582): runs
+# tools/gh-limit-check, one alarm per quota window. Triggered by
+# gh-limit-alert.timer. Installed by install-continuous-work.sh.
+[Unit]
+Description=Alarm when the GitHub API quota is nearly used up
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 -I %h/claude-setup/tools/alert-gh-limit
+Nice=10
+MemoryMax=100M
+TimeoutStartSec=3min

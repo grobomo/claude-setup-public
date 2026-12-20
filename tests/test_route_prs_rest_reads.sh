@@ -2,6 +2,7 @@
 # #1374: route-prs reads a PR's comments, reviews and head
 # commits over REST (gh api), never `gh pr view` (GraphQL).
 # #1541: merge commits (2 parents) do not move the reference time.
+# #1626: a later plain manager comment never hides a send-back.
 # RP=path overrides route-prs (mutation checks).
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
@@ -72,5 +73,31 @@ co 2026-12-15T03:00:00Z true >"$T/k.jsonl"
 cm me 2026-12-15T02:00:00Z "$ASK" >"$T/c.jsonl"; run
 t "M4 only merge commits -> newest counts" \
   '[ "$(fld changes)" = False ]'
+# #1575: sent_back and ok_head (review wake leaves these out)
+co 2026-12-15T01:00:00Z false >"$T/k.jsonl"
+cm me 2026-12-15T02:00:00Z "$ASK" >"$T/c.jsonl"; : >"$T/r.jsonl"; run
+t "S1 send-back after head -> sent_back" '[ "$(fld sent_back)" = True ]'
+co 2026-12-15T03:00:00Z false >>"$T/k.jsonl"; run
+t "S2 push after send-back -> not sent_back" \
+  '[ "$(fld sent_back)" = False ]'
+: >"$T/c.jsonl"; run
+t "S3 no send-back, no OK -> both false" \
+  '[ "$(fld sent_back)" = False ] && [ "$(fld ok_head)" = False ]'
+rv() { # LOGIN SHA BODY -> one review line
+  printf '{"login":"%s","body":"%s","at":"%s","sha":"%s"}\n' \
+    "$1" "$3" 2026-12-15T04:00:00Z "$2"; }
+rv me abc123 "Manager: OK on abc123" >"$T/r.jsonl"; run
+t "S4 OK review on head -> ok_head" '[ "$(fld ok_head)" = True ]'
+rv me old999 "Manager: OK on old999" >"$T/r.jsonl"; run
+t "S5 OK on an older head -> no ok_head" '[ "$(fld ok_head)" = False ]'
+rv other abc123 "Manager: OK on abc123" >"$T/r.jsonl"; run
+t "S6 OK by another login -> no ok_head" '[ "$(fld ok_head)" = False ]'
+# #1626: send-back, then a plain summary 1 s later (PR 1366)
+co 2026-12-15T01:00:00Z false >"$T/k.jsonl"; : >"$T/r.jsonl"
+cm me 2026-12-15T02:00:00Z "x\\n$ASK" >"$T/c.jsonl"
+cm me 2026-12-15T02:00:01Z "[L4 claude] Sent back: rebase" \
+  >>"$T/c.jsonl"; run
+t "P1 later plain comment keeps changes" \
+  '[ "$(fld changes)" = True ] && [ "$(fld sent_back)" = True ]'
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

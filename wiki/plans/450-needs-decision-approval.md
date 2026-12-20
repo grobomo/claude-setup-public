@@ -1,4 +1,5 @@
 # Plan: "Needs decision" and "Needs approval" (#450, #559)
+<!-- Index: Needs decision vs Needs approval || active, #450, #559 -->
 
 Status: done 2026-12-15 (phase A built in #582; B and C are manager practice; decision 0069).
 

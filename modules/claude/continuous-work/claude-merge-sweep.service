@@ -1,0 +1,14 @@
+# Merge sweep (#1553): retarget stacked PRs, merge green worker PRs.
+# Was a step of claude-wake; own unit so card hand-out is not delayed.
+# Triggered by claude-merge-sweep.timer. Installed by
+# install-continuous-work.sh into ~/.config/systemd/user/.
+[Unit]
+Description=Merge green worker PRs (merge sweep)
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# Same settings as claude-wake: MERGE_SWEEP_ENABLED=1 turns it on.
+EnvironmentFile=-%h/.config/claude-setup/claude-wake.env
+ExecStart=/bin/sh %h/claude-setup/modules/claude/continuous-work/run-merge-sweep.sh
+TimeoutStartSec=12min
