@@ -39,7 +39,7 @@ out=$(echo "PR 8 merged by hand: part of this card." | "$G" hand-merge-pr 2>&1);
 check "hand-merge-pr text without evidence refused (no exemption)" "[ $rc -eq 2 ]"
 out=$(printf 'PR 8 merged by hand: part of this card.\nEvidence: o/r#5\n' | "$G" hand-merge-pr 2>&1); rc=$?
 check "hand-merge-pr text with PR evidence allowed" "[ $rc -eq 0 ]"
-check "hand-merge-pr adds Evidence to both say lines" "[ \$(grep -c '{ev}' $ROOT/tools/hand-merge-pr) -ge 2 ]"
+check "hand-merge-pr adds Evidence to both say lines" "[ \$(grep -c '{ev}' $ROOT/tools/hand-merge-pr) -ge 2 ] && grep -qF 'Evidence: {env'  $ROOT/tools/hand-merge-pr"
 check "hand-merge-pr no longer sets the exemption" "! grep -q 'CLAIM_GATE_MACHINE' $ROOT/tools/hand-merge-pr"
 
 # route-prs only reads: it must not post anywhere
