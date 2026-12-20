@@ -142,6 +142,26 @@ def steps_pending(n):
 
 
 
+def board_public_repo():
+    p = env("BOARD_CONFIG", os.path.expanduser(
+        "~/.config/claude-setup/board.env"))
+    try:
+        for line in open(p, encoding="utf-8"):
+            if line.startswith("PUBLIC_REPO="):
+                return line.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    return ""
+
+
+def resolve_repo():
+    """#1640: the PR repo: PR_REPO, else PUBLIC_REPO (env, then
+    board.env), else "". Never the cwd: the sweep runs outside a git
+    clone, where gh without -R fails."""
+    r = env("PR_REPO", "") or env("PUBLIC_REPO", "") or board_public_repo()
+    return r if re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", r) else ""
+
+
 def repo_args():
     r = env("PR_REPO", "")
     return ["-R", r] if r else []
@@ -152,7 +172,7 @@ def ci_refusal(sweep, gh, n):
     (the sweep's own tests: SKIPPED/NEUTRAL are green), else the
     reason. Fails closed when the checks cannot be read."""
     rc, out = run(gh, "pr", "view", n, "--json", "statusCheckRollup",
-                  err=False)
+                  *repo_args(), err=False)
     try:
         pr = json.loads(out)
     except ValueError:
@@ -241,7 +261,7 @@ def slot_alert(guard, sec, n, h, head, s):
     if refresh_slot.alerted(s, head):
         return
     try:
-        guard.check(str(h), None, None)
+        guard.check(str(h), env("PR_REPO", ""), None)
         return
     except guard.Deny as e:
         why = str(e)[:200]
@@ -325,7 +345,7 @@ def batch_refusal(sweep, gh, tok, n, head):
             f" PR {prs[i - 1]['n']})"
     # CI of the batch itself, from the API: the draft PR's head is B
     rc, out = run(gh, "pr", "view", str(tok["pr"]), "--json",
-                  "headRefOid,statusCheckRollup", err=False)
+                  "headRefOid,statusCheckRollup", *repo_args(), err=False)
     try:
         bpr = json.loads(out)
         b = bpr["headRefOid"]
@@ -396,6 +416,12 @@ def main(argv):
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 4
     n = argv[0]
+    REPO = resolve_repo()  # #1640: fail closed, no cwd fallback
+    if not REPO:
+        print("not merged: no repo (set PR_REPO or PUBLIC_REPO)",
+              file=sys.stderr)
+        return 1
+    os.environ["PR_REPO"] = REPO  # every helper and gh call reads it
     tok = None
     if batch is not None:
         tok, why = load_token(batch)
@@ -409,9 +435,9 @@ def main(argv):
     sec = env("SECRETARY", os.path.join(HERE, "secretary"))
     guard._deadline[0] = guard.time.monotonic() + guard.BUDGET
     try:
-        guard.check(n, None, None)
+        guard.check(n, REPO, None)
         pr = guard.gh(["pr", "view", n, "--json",
-                       "title,body,headRefOid,state"], None) or {}
+                       "title,body,headRefOid,state", "-R", REPO], None) or {}
     except guard.Deny as e:
         # #1432: no local .ok bypass; the guard carries a formal OK
         # across update-branch by the carry-pr-ok rules (#1543).
@@ -504,7 +530,7 @@ def check_and_merge(sweep, gh, n, pr, tok=None, sec="", guard=None):
                           f" (rc {urc}); run it by hand"), file=sys.stderr)
         return 1
     rc, out = run(gh, "pr", "merge", n, "--squash", "--delete-branch",
-                  "--match-head-commit", pr["headRefOid"])
+                  "--match-head-commit", pr["headRefOid"], *repo_args())
     if rc:
         print(f"merge failed (rc {rc}): {out.strip()[:200]}", file=sys.stderr)
         return 2
