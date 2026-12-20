@@ -278,6 +278,16 @@ class WriteQaNotes(unittest.TestCase):
         self.assertTrue(prl)
         self.assertFalse([l for l in prl if "-R o/r " in l + " "])
 
+    def test_cards_read_in_worker_repo_with_split(self):
+        # B9b (#1692): QA-note cards are worker cards; MANAGER_REPO set
+        # must not move the card reads to the manager repo.
+        with open(self.p("board.env"), "a") as f:
+            f.write("MANAGER_REPO=o/mgr\n")
+        self.run_tool()
+        log = open(self.p("gh.log")).read()
+        self.assertIn("repos/o/r/issues/70", log)
+        self.assertNotIn("o/mgr", log)
+
     def test_pr_repo_env_wins(self):
         self.fix["pr_repo"] = "o/env"
         self.fix["prs"][0]["mergedAt"] = ts(self.now - 1 * 3600)
