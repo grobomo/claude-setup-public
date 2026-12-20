@@ -10,7 +10,7 @@ merge_batch_bisect.step; state is STATE_DIR/merge-batch/bisect.json
 one step and never waits for CI.
 
 Returns the set of PR numbers the sweep must leave alone this tick.
-Stops: merge-batch/STOP (hand-merge-pr writes it) or no state and fewer
+Stops: no state and fewer
 than 2 candidates -> nothing, the one-at-a-time refresh slot (#1357)
 runs. give_up and any failed step drop the state: serial path.
 
@@ -132,9 +132,11 @@ def _merge_group(ctx, st, group):
 
 
 def tick(ctx, cands):
+    # #1710: no self-STOP. hand-merge-pr may still write merge-batch/STOP; the
+    # sweep ignores it (a refused merge is logged with its reason and the
+    # next batch goes on; the live-token freeze guards the retarget steps).
     if os.path.exists(os.path.join(_dir(ctx), "STOP")):
-        ctx.log("batch: merge-batch/STOP set, no batch")
-        return set()
+        ctx.log("batch: merge-batch/STOP present, ignored (#1710)")
     if not ctx.dry:
         merge_priority.read(ctx.state_dir, log=ctx.log)  # drops an old one
     st = load(ctx)

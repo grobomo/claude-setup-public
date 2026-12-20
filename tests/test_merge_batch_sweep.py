@@ -98,7 +98,10 @@ r.append(check("4 with one red: 3 merged, 1 sent back, 5 CI runs",
 
 c = Ctx([1, 2, 3], stop=True)
 drive(c, [1, 2, 3])
-r.append(check("STOP file: no batch", c.nb == 0 and not c.merged_list))
+r.append(check("STOP file ignored: batch runs, 3 merges",
+               c.nb == 1 and c.merged_list == [1, 2, 3]))
+r.append(check("STOP file: a line is logged",
+               any("STOP present" in str(m) for m in getattr(c, "logs", []))))
 
 c = Ctx([1])
 res = merge_batch_sweep.tick(c, [1])
