@@ -220,7 +220,7 @@ def once():
         text = " ".join((c.get("body") or "").split())
         print(f"#{n} comment {c['id']}: {text}")
     if new:
-        lk = open(jpath(f"live-desk-{n}.lock"), "w")
+        lk = open(jpath(f"live-desk-{n}.lock"), "w")  # plain-write: lock file, no content
         try:
             fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
