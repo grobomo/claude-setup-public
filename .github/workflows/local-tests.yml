@@ -21,4 +21,5 @@ jobs:
         env:
           BASE: origin/${{ github.base_ref }}
           RUN_LOCAL_TESTS_WAIT: "0"
+          RUN_LOCAL_TESTS_JOBS: "4"  # #1565: 4 vCPUs
         run: tools/run-local-tests
