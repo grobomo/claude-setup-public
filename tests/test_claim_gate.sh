@@ -66,20 +66,20 @@ check "keep-output passes the exit code" "[ \$? -eq 1 ]"
 
 # break-glass
 now=$(date +%s)
-printf '{"reason":"test","expires":%s}' $((now+600)) >"$STATE_DIR/claim-gate-break-glass.json"
+printf 'reason: %s\nexpires: %s\n' 'test' $((now+600)) >"$STATE_DIR/break-glass-pipeline"
 out=$(gate bg "The bug is fixed.")
 check "flag allows" "[ \$? -eq 0 ]"
-check "flag use is logged" "grep -q '\"break-glass\".*\"reason\": \"test\"' $STATE_DIR/claim-gate.log"
-printf '{"reason":"test","expires":%s}' $((now-5)) >"$STATE_DIR/claim-gate-break-glass.json"
+check "flag use is logged" "grep -q 'break-glass used: claim_gate | reason: test' $STATE_DIR/break-glass.log"
+printf 'reason: %s\nexpires: %s\n' 'test' $((now-5)) >"$STATE_DIR/break-glass-pipeline"
 out=$(gate bg "The bug is fixed.")
 check "expired flag refused" "[ \$? -eq 2 ]"
-printf '{"reason":"","expires":%s}' $((now+600)) >"$STATE_DIR/claim-gate-break-glass.json"
+printf 'reason: %s\nexpires: %s\n' '' $((now+600)) >"$STATE_DIR/break-glass-pipeline"
 out=$(gate bg "The bug is fixed.")
 check "flag without reason refused" "[ \$? -eq 2 ]"
-printf '{"reason":"x","expires":%s}' $((now+999999)) >"$STATE_DIR/claim-gate-break-glass.json"
+printf 'reason: %s\nexpires: %s\n' 'x' $((now+999999)) >"$STATE_DIR/break-glass-pipeline"
 out=$(gate bg "The bug is fixed.")
 check "flag too far ahead refused" "[ \$? -eq 2 ]"
-rm "$STATE_DIR/claim-gate-break-glass.json"
+rm "$STATE_DIR/break-glass-pipeline"
 
 # B10b hook point
 printf '#!/bin/bash\ngrep -q BLOCKME "$1" && { echo no; exit 1; }\nexit 0\n' >"$T/hook"; chmod +x "$T/hook"

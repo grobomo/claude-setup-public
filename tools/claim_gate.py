@@ -8,10 +8,12 @@ A reply that states a result (TRIGGERS) must carry an "Evidence:" or
 path:line, or a file saved by tools/keep-output; each is checked to
 exist (gh, git, file). No model here: B10b adds that through the hook
 point tools/check-claims FILE (exit 0 = allow), called last.
-Break-glass: STATE_DIR/claim-gate-break-glass.json {reason, expires}
-(max 4 h), every use is logged to STATE_DIR/claim-gate.log.
+Break-glass: the shared B6 flag (#1597), BREAK_GLASS_FILE or
+STATE_DIR/break-glass-pipeline, lines "reason: WHY" and "expires: ISO
+time or epoch" (max 4 h). Every use is logged to STATE_DIR/break-glass.log.
 """
 import json, os, re, subprocess, tempfile, time
+from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAX_BREAK_GLASS = 4 * 3600
@@ -48,16 +50,30 @@ def log(event, **kw):
 
 
 def break_glass(poster):
-    """True if a valid flag (reason, unexpired, <= 4 h) is set; logs the use."""
+    """True if the shared flag is valid (reason, unexpired, <= 4 h); logs the use.
+    A use that cannot be logged is refused (no unlogged bypass)."""
+    path = os.environ.get("BREAK_GLASS_FILE") or os.path.join(
+        state_dir(), "break-glass-pipeline")
     try:
-        d = json.load(open(os.path.join(state_dir(), "claim-gate-break-glass.json")))
-        reason, exp = str(d["reason"]).strip(), float(d["expires"])
-    except (OSError, ValueError, KeyError, TypeError):
+        kv = {}
+        for ln in open(path, encoding="utf-8").read().splitlines():
+            k, sep, v = ln.partition(":")
+            if sep and k.strip().lower() in ("reason", "expires"):
+                kv.setdefault(k.strip().lower(), v.strip())
+        reason, raw = kv.get("reason", ""), kv.get("expires", "")
+        if re.fullmatch(r"\d+(?:\.\d+)?", raw):
+            exp = float(raw)
+        else:
+            exp = datetime.fromisoformat(raw.replace("Z", "+00:00")).timestamp()
+        now = time.time()
+        if not reason or exp <= now or exp > now + MAX_BREAK_GLASS:
+            return False
+        stamp = datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        os.makedirs(state_dir(), exist_ok=True)
+        with open(os.path.join(state_dir(), "break-glass.log"), "a", encoding="utf-8") as f:
+            f.write(f"{stamp} break-glass used: claim_gate | reason: {reason} | poster: {poster}\n")
+    except (OSError, ValueError, UnicodeDecodeError):
         return False
-    now = time.time()
-    if not reason or exp <= now or exp > now + MAX_BREAK_GLASS:
-        return False
-    log("break-glass", poster=poster, reason=reason)
     return True
 
 
