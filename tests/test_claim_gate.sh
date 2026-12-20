@@ -53,9 +53,9 @@ check "ask marker is not a claim" "[ \$? -eq 0 ]"
 
 # every trigger word needs evidence
 bad=0
-while IFS='|' read -r k txt; do
-  case $k in '#'*|'') continue;; esac
-  o=$(gate t "$txt"); [ $? -eq 2 ] || { bad=1; echo "not caught: $txt"; }
+while IFS="|" read -r kind txt; do
+  case $kind in '#'*|'') continue;; esac
+  gate t "$txt" >/dev/null; [ $? -eq 2 ] || { bad=1; echo "not caught: $txt"; }
 done <"$ROOT/tests/fixtures/claim-gate-triggers.txt"
 out=$bad; check "every trigger fixture is refused" "[ $bad -eq 0 ]"
 
