@@ -1,0 +1,11 @@
+# Every 2 min after the last run ended: merge sweep (#1553).
+[Unit]
+Description=Merge green worker PRs (merge sweep)
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=2min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

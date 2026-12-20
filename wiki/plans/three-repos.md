@@ -1,4 +1,5 @@
 # Plan: three repos (decision 0026, #64)
+<!-- Index: Three repos: setup public, setup private, comms (#64) || done, decision 0026 -->
 
 Status: done 2026-12-07 (all 6 steps verified, 22:15 CST). Replaces
 [comms-repo.md](comms-repo.md) (two repos), whose steps 1-5 were done.

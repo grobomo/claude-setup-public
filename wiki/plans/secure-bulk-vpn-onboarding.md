@@ -1,4 +1,5 @@
 # Plan (future): secure bulk VPN onboarding (#169)
+<!-- Index: Secure bulk VPN onboarding (#169) || future plan -->
 
 Status: parked: future idea (#169), no build planned; needs rule 7 research and a decision record first.
 

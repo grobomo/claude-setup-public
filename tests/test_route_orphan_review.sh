@@ -29,10 +29,14 @@ export ROUTE_UNBLOCK_CMD=$T/bin/unblock
 export RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc STATE_DIR=$T/state
 export ROUTE_CARDS_CMD=$T/bin/cards ROUTE_PRS_CMD=$T/bin/prs
 export ROUTE_START_CMD=$T/bin/start ROUTE_STOP_CMD=$T/bin/stop
+# #1487: reviews run detached; fast fakes finish in-tick
+export ROUTE_REVIEW_WAIT=10 ROUTE_REVIEW_JOBS=$T/jobs
 export ROUTE_REVIEW_CMD=$T/bin/review ROUTE_SAVE_CMD=$T/bin/save
 export ROUTE_ACT_CMD=$T/bin/act ROUTE_SECRETARY_CMD=$T/bin/secretary
 export REVIEW_DIR=$T/rev ROUTE_LIMITS=$T/limits.csv ROUTE_WORKERS=claude2
 export ROUTE_OUT=$T/out PATH=$T/bin:$PATH
+printf '#!/bin/bash\necho "nothing due"\n' >"$T/bin/nofile"; chmod +x "$T/bin/nofile"
+export ROUTE_STANDING_CMD=$T/bin/nofile ROUTE_PLANNER_CMD=$T/bin/nofile  # #1272: never the real filer
 export ROUTE_EXAM_AUTO=off  # #756: these tests do not sit exams
 export EXAM=$T/exam; mkdir -p "$EXAM/results" "$T/out"
 printf 's\t1\tclaude2\tpass=yes\t5s\tpassed 3 failed 0\n' >"$EXAM/results/results.tsv"
@@ -98,6 +102,14 @@ setup; sql "update reviews set head='h0-t1'"; pr t2 $((NOW-1200)); r
 chk "B5 changes was on an older commit -> fix run" '[[ $LOG == *"start claude2 5 --fix"* ]]'
 setup; pr t2 $((NOW-1200)); r --dry-run
 chk "B6 dry-run: would review, writes nothing" '[[ $OUT == *"would auto-review PR 12"* && -z $LOG ]] && [ "$(q "select count(*) from reviews")" = 1 ]'
+# #1344: a manager send-back marker (ask_at) on the same head,
+# newer than the posted review, survives a body-only edit.
+setup; pr t2 $((NOW-1080)); r
+chk "B7 send-back 2 min after the review + body edit -> fix run" '[[ $LOG == *"start claude2 5 --fix"* && $LOG != *review* ]]'
+setup; sql "update reviews set posted_at=NULL"; pr t2 $((NOW-600)); r
+chk "B8 review never posted: send-back after its start -> fix run" '[[ $LOG == *"start claude2 5 --fix"* && $LOG != *review* ]]'
+setup; pr t2 $((NOW-1200+30)); r
+chk "B9 own post stamp skew (<60 s) still counts as answered" '[[ $LOG == *"review 12"* && $LOG != *start* ]]'
 
 # P (#747): posted_at is the real post time, not the tick start.
 # A slow post (fake act sleeps 2 s) must show up in posted_at.
@@ -124,5 +136,17 @@ chk "R1 --open: worker branches only, card + body tag" '[ $RC = 0 ] && [ "$OUT" 
 chk "R2 --open: one light call, open PRs, no checks" '[[ $(cat "$T/gh-args") == *"-R OWNER/PUB --state open"* && $(cat "$T/gh-args") != *statusCheckRollup* ]]'
 OUT=$(GH=$T/bin/gh BOARD_CONFIG=$T/board.env "$RP" --open x 2>&1); RC=$?
 chk "R3 --open with an extra arg -> usage, exit 2" '[ $RC = 2 ]'
+
+# N (#1509): a new head is reviewed after 5 min, not 1 h
+# prior review (no "changes") of an older head, 10 min ago
+npr() { printf '[{"number":12,"state":"OPEN","url":"u/pull/12","head":"h1","fix":"","changes":false,"ask_at":0,"bodytag":"t1"}]' >"$T/prs/5"; }
+nsetup() { setup; sql "delete from reviews"
+  sql "insert into reviews(pr,head,card,at,rc,verdict,tries) values('u/pull/12','h0-t1',5,$((NOW-600)),0,'no-blocking-findings',1)"; }
+nsetup; npr; r
+chk "N1 new head after a manager send-back, 10 min later: review" '[[ $LOG == *"review 12"* ]]'
+nsetup; sql "update reviews set at=$((NOW-100))"; npr; r
+chk "N2 new head 100 s after the last review: waits" '[[ $LOG != *review* ]]'
+nsetup; sql "update reviews set head='h1-t1', rc=2, verdict=''"; npr; r
+chk "N3 same head, retry within 1 h: waits" '[[ $LOG != *review* ]]'
 
 echo "passed $P failed $F"; [ "$F" = 0 ]

@@ -1,4 +1,5 @@
 # The receptionist: what it is, its limits, how to change it
+<!-- Index: The receptionist: limits and how to change it -->
 
 The chat in the phone app (comms-app, #80). Written for the
 receptionist itself (it reads this file) and for the user (#117).
@@ -25,8 +26,25 @@ receptionist itself (it reads this file) and for the user (#117).
   with a `ROUTE:` line; Claude then handles them on GitHub.
 - It knows only what the files say. If they do not say, it does
   not know.
+- It cannot browse. It never starts a fetch and cannot search
+  the web. Only a link the user typed or long-pressed is read
+  (#117, plan receptionist-web-lookup).
 - A promise it makes in chat ("from now on I will...") does not
   last. Only a change to its standing instructions lasts.
+
+## Web links (a separate turn)
+- When a message holds a link, the app fetches that page with a
+  guarded fetcher and a tool-less summarizer (the receptionist
+  never sees the raw page), then runs one isolated turn: no
+  tools, no files, no earlier chat, no `ROUTE`. Nothing from the
+  page is routed or remembered.
+- The answer starts "(from the web, unverified)". If a screen
+  flagged the page it also says SUSPECT: treat it with care.
+- Limits: 20 lookups a day (`LOOKUP_DAILY_MAX`), one at a time,
+  http and https only, public addresses only, 1 MB, 20 s fetch.
+  Off unless the app runs with `WEB_TURN=1`.
+- To act on what the page said, say it again in a normal
+  message; that one is routed as usual.
 
 ## How its behavior changes
 1. Ask in chat. It routes the request (no need to ask it to).

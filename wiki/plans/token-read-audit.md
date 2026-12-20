@@ -1,4 +1,5 @@
 # Plan: log who reads token files (#99)
+<!-- Index: Log who reads token files (#99) -->
 
 Status: building: one step left (S). Built 2026-12-09: rules script, audit rules live (gsu 23:30, test read found), digest line "token reads by others" (tests 16-20). Left: account `claude` is not in wheel, so it cannot read /var/log/audit (root:wheel 0750) and its digest says "could not read" until a reader group is added (asked on #99).
 Started: user said "yes, write plan" on claude-comms#99.

@@ -15,6 +15,8 @@ cat >"$T/bin/gh" <<G
 #!/bin/bash
 echo "\$*" >>"$T/gh.log"
 case "\$*" in
+  "api "*) cat "$T/files.json" ;;
+  *"pr review "*) exit \${REVIEW_RC:-0} ;;
   *"-R x/pub "*|*"-R x/env "*|*"-R o/p "*)
     echo '{"state":"OPEN","headRefOid":"$H"}' ;;
   *) echo "GraphQL: Could not resolve to a PullRequest" >&2; exit 1 ;;
@@ -25,6 +27,7 @@ cat >"$T/bin/sec" <<G
 echo "\$*" >>"$T/sec.log"
 G
 chmod +x "$T/bin/"*
+echo '[[{"filename":"README.md"}]]' >"$T/files.json"
 printf 'REPO=o/cards\nPUBLIC_REPO=x/pub\n' >"$T/board.env"
 export PATH=$T/bin:$PATH SECRETARY=$T/bin/sec REVIEW_DIR=$T/rv
 export BOARD_CONFIG=$T/board.env
@@ -74,6 +77,22 @@ go2 479 --over-changes
 t "over-changes no reason: exit 4" '[ $rc = 4 ]'
 pre; rv changes "/$T/rv/pr-479-ffffffffffff-aaaaaaaa.md"; go2 479
 t "other head's changes review ignored" '[ $rc = 0 ]'
+
+# #1577: protected PR gets the "Manager: OK" review
+P='[[{"filename":"README.md"},{"filename":"modules/claude/gsu-run/x"}]]'
+pre; echo "$P" >"$T/files.json"; go2 479 "tested ok"
+t "protected: review with head12 + reason" '[ $rc = 0 ] && grep -q "^pr review 479 -R x/pub --comment -b Manager: OK on ${H:0:12}. tested ok$" "$T/gh.log" && grep -q "review posted" <<<"$out"'
+pre; echo '[[{"filename":"x","previous_filename":"modules/claude/gsu-run/x"}]]' >"$T/files.json"; go2 479
+t "protected by rename source: review" 'grep -q "^pr review 479" "$T/gh.log"'
+pre; echo '[[{"filename":"README.md"}]]' >"$T/files.json"; go2 479
+t "unprotected: no review, says so" '[ $rc = 0 ] && ! grep -q "^pr review" "$T/gh.log" && grep -q "not protected" <<<"$out"'
+pre; echo "$P" >"$T/files.json"; rv changes "$R-aaaaaaaa.md"; go2 479
+t "changes: refused, no review" '[ $rc = 5 ] && ! grep -q "^pr review" "$T/gh.log"'
+pre; echo "$P" >"$T/files.json"; REVIEW_RC=1 go2 479
+t "review post fails: exit 6" '[ $rc = 6 ]'
+pre; echo 'junk' >"$T/files.json"; go2 479
+t "files unreadable: fail closed exit 6, no review" '[ $rc = 6 ] && ! grep -q "^pr review" "$T/gh.log"'
+echo '[[{"filename":"README.md"}]]' >"$T/files.json"
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

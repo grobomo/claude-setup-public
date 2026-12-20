@@ -26,13 +26,18 @@ sh_ secretary 'if [ "$1" = add-local ]; then echo "$*" >>"$RT/sec.log"; exit 0; 
 sh_ unblock 'exit 0'
 chmod +x "$T"/bin/*
 export ROUTE_UNBLOCK_CMD=$T/bin/unblock
+export XDG_STATE_HOME=$T/xdg  # #1363: own merge lock
 export RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc STATE_DIR=$T/state
 export ROUTE_CARDS_CMD=$T/bin/cards ROUTE_PRS_CMD=$T/bin/prs
 export ROUTE_START_CMD=$T/bin/start ROUTE_STOP_CMD=$T/bin/stop
+# #1487: reviews run detached; fast fakes finish in-tick
+export ROUTE_REVIEW_WAIT=10 ROUTE_REVIEW_JOBS=$T/jobs
 export ROUTE_REVIEW_CMD=$T/bin/review ROUTE_SAVE_CMD=$T/bin/save
 export ROUTE_ACT_CMD=$T/bin/act ROUTE_SECRETARY_CMD=$T/bin/secretary
 export REVIEW_DIR=$T/rev ROUTE_LIMITS=$T/limits.csv ROUTE_WORKERS=claude2
 export ROUTE_OUT=$T/out PATH=$T/bin:$PATH
+printf '#!/bin/bash\necho "nothing due"\n' >"$T/bin/nofile"; chmod +x "$T/bin/nofile"
+export ROUTE_STANDING_CMD=$T/bin/nofile ROUTE_PLANNER_CMD=$T/bin/nofile  # #1272: never the real filer
 export ROUTE_EXAM_AUTO=off  # #756: these tests do not sit exams
 export EXAM=$T/exam; mkdir -p "$EXAM/results" "$T/out"
 printf 's\t1\tclaude2\tpass=yes\t5s\tpassed 3 failed 0\n' >"$EXAM/results/results.tsv"
@@ -78,8 +83,17 @@ chk "C6 old review: no run, item queued" '[[ $LOG != *start* && $SEC == *"fix ca
 P0=$STATE_DIR/P0
 setup "$W,\"p0-of-9\"" 2; printf '{"card":9,"when":%s}' "$NOW" >"$P0"; pr conflict; r
 chk "C7 P0 conflict at cap -> run, n stays 2" '[[ $LOG == *"start claude2 5 --fix"* ]] && [[ $(fx) == "2:0 rb=1" ]]'
-for i in 2 3 4; do rm -rf "$T/proc"/*; r; : >"$T/log"; sql "update fixes set last=last-900"; r; done
-chk "C8 3 rebases used -> 4th blocked, item queued" '[[ $LOG != *start* && $(fx) == "2:1 rb=3" && $SEC == *"fix cap hit"* ]]'
+for i in 2 3 4 5 6; do rm -rf "$T/proc"/*; r; : >"$T/log"; sql "update fixes set last=last-900"; r; done
+chk "C8 P0: 6 rebases (3 + 3 P0) all run, n stays 2" '[[ $LOG == *"start claude2 5 --fix"* && $(fx) == "2:0 rb=6" && $OUT == *"rebase run 6 of 6"* ]]'
+rm -rf "$T/proc"/*; r; : >"$T/log"; sql "update fixes set last=last-900"; r
+chk "C8b P0 limit hit -> 7th blocked, item queued" '[[ $LOG != *start* && $(fx) == "2:1 rb=6" && $SEC == *"fix cap hit"* ]]'
+# #1579: the item names the conflicting files (fake helper)
+printf '#!/bin/bash\necho "wiki/README.md tools/x"\n' >"$T/bin/cf"; chmod +x "$T/bin/cf"
+setup "$W,\"p0-of-9\"" 2; sql "insert into rebases(pr,n) values('u/pull/12',6)"; pr conflict; ROUTE_CONFLICT_CMD=$T/bin/cf r
+chk "C8c P0 limit hit: item names the conflicting files" '[[ $SEC == *"Conflicting files: wiki/README.md tools/x."* ]]'
+# P0 label only (P0 file gone): still gets the P0 limit
+setup "$W,\"p0-of-9\"" 2; sql "insert into rebases(pr,n) values('u/pull/12',3)"; pr conflict; r
+chk "C8d p0-of label, 4th rebase -> run" '[[ $LOG == *"start claude2 5 --fix"* && $(fx) == "2:0 rb=4" ]]'
 
 # 4 (#667): conflict at cap on a non-P0 card: rebase runs too
 setup "$W" 2; pr conflict; r
@@ -170,5 +184,15 @@ chk "K3 rebase run at n=3: n stays 3, rb=1" '[[ $LOG == *"start claude2 5 --fix"
 lim "You've hit your weekly limit - resets 7pm (America/Chicago)"
 chk "K4 rebase run handed back: rebases 0, fixes still 3" '[[ $(fx) == "3:0 rb=0" ]]'
 rm -rf "$T/out/5.out" "$STATE_DIR/LIMIT-ONE"
+
+# 8 (#1507): P0 on, a standby worker takes the rebase of a non-P0 PR
+setup "$W" 0; printf '{"card":9,"when":%s}' "$NOW" >"$P0"; pr conflict; r
+chk "SB1 P0 on, no P0 card, sent-back non-P0 PR -> rebase run on the standby worker" '[[ $LOG == *"start claude2 5 --fix u/pull/12"* && $OUT == *"standby-fix #5"* ]]'
+chk "SB2 tick note: state busy, why standby-fix #5" 'tail -1 "$STATE_DIR/router-worker-ticks.jsonl" | grep -q "\"state\": \"busy\".*\"why\": \"standby-fix #5\""'
+# a free P0 card goes first: the fix stays held
+setup "$W" 0; printf '{"card":9,"when":%s}' "$NOW" >"$P0"; pr conflict
+printf '[{"number":5,"status":"Now","prio":3,"pin":false,"state":"OPEN","labels":[%s]},{"number":9,"status":"Queued","prio":3,"pin":false,"state":"OPEN","labels":[%s]}]' "$W" "$W" >"$T/cards.json"; r
+chk "SB3 free P0 card -> P0 card wins, no fix run" '[[ $LOG == *"start claude2 9"* && $LOG != *"--fix"* ]]'
+rm -f "$P0"
 
 echo "passed $P failed $F"; [ "$F" = 0 ]

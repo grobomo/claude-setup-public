@@ -1,4 +1,5 @@
 # 0078 Playwright WebKit for iPhone repro: deferred (#741)
+<!-- Index: 0078: Playwright WebKit repro deferred (#741) -->
 
 Status: accepted 2026-12-16 (manager, on merge of PR 520); was proposed 2026-12-16 (claude3, card #741; manager accepts on merge).
 

@@ -1,4 +1,5 @@
 # 0113: auto-recall of notes: borrow the design, build our own (#1260)
+<!-- Index: 0113 Auto-recall: borrow the design, build (#1260) -->
 
 Status: accepted (manager review of the PR; nothing is installed, so no boundary change)
 

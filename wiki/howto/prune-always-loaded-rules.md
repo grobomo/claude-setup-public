@@ -1,4 +1,5 @@
 # Prune the always-loaded rules (#260)
+<!-- Index: Prune always-loaded rules || audit, sizes before/after, proposals (#260) -->
 
 Why: every rule is read every turn and crowds the context (#207, habit 5). Measure, then cut what is duplicated, stale or enforced elsewhere.
 

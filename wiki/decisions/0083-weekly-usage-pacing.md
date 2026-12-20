@@ -1,4 +1,5 @@
 # 0083: pace the manager by the weekly usage limit: ok, lean, triage (#783)
+<!-- Index: 0083: pace the manager by the weekly usage limit: ok, lean, triage (#783) || proposed -->
 
 Status: accepted 2026-12-16 (manager, on merge of PR 564); was proposed 2026-12-16 (claude2, card #783; manager accepts on merge). Built from the card's plan, agreed with the user. The thresholds come from the manager's decision on card #783 (comms repo), given in the PR #564 review.
 

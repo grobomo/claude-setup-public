@@ -1,4 +1,5 @@
 # Plan: refill the worker queue automatically (#976)
+<!-- Index: Refill the worker queue automatically (#976) || standing gate fix, backlog, alarm, planner agent, idle metric -->
 
 Status: planned 2026-12-17.
 
@@ -12,7 +13,7 @@ The standing-work filer (#953) exists but never fired: no `standing-filed.json`,
 
 ## Goal and test
 
-No worker is idle for more than 10 minutes (2 router runs past STARVE_MIN) because nothing routable is Queued. Measured as "empty-queue idle minutes per day"; target 0.
+0 empty-queue idle minutes: a worker never waits for a refill (#1272; was "no worker idle more than 10 minutes"). Measured as "empty-queue idle minutes per day"; target 0.
 
 ## Phases (each one worker-ok card, built in this order)
 
@@ -24,6 +25,7 @@ Review (fresh subagent, 2026-12-17) changed the order: the backlog and the alarm
 4. **Fill to the idle count** (built: #998). Up to one card per starved worker per run (standing first, then backlog). Test: 3 starved, 1 standing due, 5 backlog -> 3 cards.
 5. **Planner role agent** (built: #999, `modules/claude/role-agents/refill-backlog-from-plans.py`, a script, not an LLM; needs #978 phase 6 installed). Runs when the backlog has fewer open entries than 2x the worker count. Reads plans in `wiki/plans/` whose first `Status:` line starts "planned" or "building", and whose phases are a numbered list under a `## Phases` heading. A phase counts as built when the plan names a merged PR or closed card for it. It writes the first unbuilt phase as a backlog entry starting "Plan:" and naming its source plan. Uses the runner's caps and cooldown. Tests: a fixture plan with phase 2 unbuilt -> one entry for phase 2; Status "done" -> none; an entry already in the backlog -> none.
 6. **Metric** (built: #996, `tools/report-idle-minutes` and a scorecard line). The daily report shows empty-queue idle minutes per worker. Definition: for each pair of back-to-back router-history entries, if the worker was "no-cards" in the first, add the gap (capped at 10 min). Test: entries at 0, 5 and 10 min with "no-cards" at 0 and 5 -> 10 min; a gap of 60 min counts 10.
+7. **Keep a buffer** (built: #1272). Seen 2026-12-17: all 5 workers no-cards for 5-8 minutes, because the filer waited for the starved verdict. After assign the router counts routable cards (`Router.routable`: the assign pool, same skips: Queued, open, worker-ok, not blocked, not routed, not a parent of open sub-cards). Target = worker count (local + remote). Short by N -> the standing step files up to N cards now (journal "buffer: routable R < target T, filing N"); the starved path still drives the alarm. Not starved: the planner runs without `--starved`, so its cooldown holds. Tests BF1-BF6 in `tests/lib/route-parts/part3.sh`.
 
 ## Card order
 

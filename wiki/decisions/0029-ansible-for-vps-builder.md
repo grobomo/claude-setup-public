@@ -1,4 +1,5 @@
 # 0029: Ansible (distro packages only) for the VPS builder
+<!-- Index: 0029: Ansible (distro packages only) for the VPS builder -->
 
 Status: accepted 2026-12-08 (Claude decided: easy to undo, the user
 put Claude in charge of approach; card claude-comms#68).

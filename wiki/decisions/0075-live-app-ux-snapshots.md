@@ -1,4 +1,5 @@
 # 0075: live-app screenshots and a UX check inventory (#647)
+<!-- Index: 0075: live-app screenshots and a UX check inventory (#647) -->
 
 Status: accepted by the card (#647, from #626).
 

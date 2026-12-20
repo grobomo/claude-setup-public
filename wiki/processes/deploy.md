@@ -1,4 +1,5 @@
 # Process: deploy
+<!-- Index: Process: deploy v1, runbook for deploy cards (#1244) -->
 Version: 1
 Use when: the card is about a deploy: a dry run to judge, a deploy to check after a merge, or a failed live check.
 Single: yes
