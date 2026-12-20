@@ -107,6 +107,9 @@ def _build(ctx, st):
                 " they take the serial path")
     st["queue"][0] = kept
     st["token"], st["draft"] = tok, t.get("pr")
+    # #1590 single merger: from build to outcome no serial merge may
+    # move main, else hand-merge-pr --batch refuses (main != base).
+    merge_priority.write(ctx.state_dir, kept, [merge_priority.ALL])
     ctx.log(f"batch: built {kept} on {str(t['base'])[:12]}, waiting for CI")
     return True
 
@@ -178,27 +181,6 @@ def _wait_disjoint(ctx, st, old):
     return True
 
 
-def _count_rebuild(ctx, st, group):
-    """#1549: count rebuilds of the same PR set; at the third, write
-    PRIORITY (files of the draft about to be closed) so serial merges
-    stop moving main under the batch. A new set restarts the count."""
-    cur = sorted(int(n) for n in group)
-    r = st.get("rebuilds") or {}
-    n = r.get("n", 0) + 1 if r.get("set") == cur else 1
-    st["rebuilds"] = {"set": cur, "n": n}
-    if n < merge_priority.REBUILDS or not st.get("draft"):
-        return
-    if merge_priority.read(ctx.state_dir):
-        return  # already held
-    files = _batch_files(ctx, st["draft"])
-    if files is None:
-        ctx.log("batch: 3rd rebuild but draft files unreadable, no priority")
-        return
-    merge_priority.write(ctx.state_dir, cur, files)
-    ctx.log(f"batch: rebuilt {n} times, PRIORITY hold for {cur}: serial"
-            " merges of overlapping PRs wait")
-
-
 def _giveup(ctx, st):
     _close_draft(ctx, st)
     save(ctx, None)
@@ -218,7 +200,6 @@ def _step(ctx, st, group, release=lambda: None):
         if base != ctx.main():  # main moved: the build is stale
             if _wait_disjoint(ctx, st, base):
                 return _in_flight(st)
-            _count_rebuild(ctx, st, group)
             ctx.log("batch: main moved, rebuilding")
             _close_draft(ctx, st)
     if not st.get("token"):
@@ -232,17 +213,19 @@ def _step(ctx, st, group, release=lambda: None):
                 "batch: cannot read batch CI, next tick")
         return _in_flight(st)
     action, grp, new = bisect.step(st, res == "green")
-    merge_priority.clear(ctx.state_dir)  # #1549: the batch has an outcome
     new["token"], new["draft"] = st["token"], st["draft"]
     ctx.log(f"batch: CI {res} for {grp}: {action}")
     if action == "merge":
         release()
         ok = _merge_group(ctx, new, grp)
         _close_draft(ctx, new)
+        if not new["queue"] or not ok:
+            merge_priority.clear(ctx.state_dir)
         if not ok:
             return _giveup(ctx, new)
     elif action == "send_back":
         _close_draft(ctx, new)
+        merge_priority.clear(ctx.state_dir)
         ctx.send_back(grp[0], "Batch CI failed for this PR alone on the"
                       " newest main. Fix the failure and push.")
     elif action == "give_up":

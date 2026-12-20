@@ -1,9 +1,10 @@
 """merge_priority: the batch train's priority hold (#1549, P0 #1420).
 
 Serial merges move main about every 8 min, so a batch whose CI is longer
-was rebuilt on every new base and never merged. After REBUILDS rebuilds
-of the same PR set the sweep writes STATE_DIR/merge-batch/PRIORITY:
-{"prs": [...], "files": [...], "since": epoch}. While it exists and is
+was rebuilt on every new base and never merged. The sweep writes STATE_DIR/merge-batch/PRIORITY:
+{"prs": [...], "files": [...], "since": epoch}.
+From #1590 the sweep also writes it with files ["*"] at every batch
+build: while a batch is in flight no serial merge moves main (decision 0137; see wiki/decisions). While it exists and is
 younger than MAX_AGE (45 min), hand-merge-pr and the sweep's single-PR
 merge wait for any PR whose files overlap "files" (a PR in "prs" is the
 batch itself and is not held). The sweep removes it when the batch lands
@@ -18,7 +19,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 import atomic_write  # noqa: E402
 
-REBUILDS = 3
+ALL = "*"  # #1590: "files" value that holds every serial merge
 MAX_AGE = 45 * 60
 
 
@@ -66,10 +67,13 @@ def write(state_dir, prs, files, now=None):
 def waits_for(state_dir, n, files_fn, log=None):
     """Text 'waits for batch [..]' if PR n must wait, else None.
     files_fn() -> set of the PR's files, or None when unreadable (then
-    it waits: fail closed, the hold is short)."""
+    it waits: fail closed, the hold is short). ALL in "files" (#1590,
+    single merger): every PR outside "prs" waits, no file lookup."""
     p = read(state_dir, log=log)
     if not p or int(n) in p["prs"]:
         return None
+    if ALL in p["files"]:
+        return f"waits for batch {p['prs']} in flight (single merger)"
     files = files_fn()
     if files is not None and not files & set(p["files"]):
         return None
