@@ -214,7 +214,10 @@ def tick_metrics(now):
     ws = sorted({r["w"] for r in rows if "w" in r})
     err = 0.0
     for w in ws:
-        mine = sorted((r for r in rows if r.get("w") == w and r["t"] > now - 3600),
+        # a lock-held row says another pass is routing, not that the worker
+        # failed (#1679): drop it, so it neither counts nor ends a span
+        mine = sorted((r for r in rows if r.get("w") == w and r["t"] > now - 3600
+                       and str(r.get("why")) != "lock-held"),
                       key=lambda r: r["t"])
         for i, r in enumerate(mine):
             nxt = mine[i + 1]["t"] if i + 1 < len(mine) else min(now, r["t"] + TICK_MAX_GAP)
