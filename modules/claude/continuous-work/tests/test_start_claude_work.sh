@@ -77,6 +77,16 @@ kill $HOLD; wait $HOLD 2>/dev/null  # was a 5 s sleep out (#1356)
 printf '#!/bin/sh\nexit 0\n' > "$T/cl"
 out=$(sh "$S"); rc=$?
 check "8 Claude exits at once: error, exit 1" '[ $rc -eq 1 ] && [[ "$out" == *"ended at once"* ]]'
+check "8b died at start: log says so, with exit status and pane text" 'grep -q "DIED AT START: Claude ended with exit status 0 after [0-9]*s" $STATE_DIR/claude-work.log'
+printf '#!/bin/sh\necho OOM-STUB-LAST-LINE\nexit 7\n' > "$T/cl"
+sh "$S" >/dev/null
+check "8c exit status 7 and last pane line logged" 'grep -q "exit status 7 .*OOM-STUB-LAST-LINE" $STATE_DIR/claude-work.log'
+# the pane from 8c (status 7) is seen again after a claimed 500 s life:
+# "exited", not "DIED AT START"
+rm -f "$STATE_DIR/claude-work.starts"
+echo $(( $(date +%s) - 500 )) > "$STATE_DIR/claude-work.started"
+sh "$S" >/dev/null 2>&1
+check "8d lived 500 s then quit: logged as exited, not DIED AT START" 'grep -qE "exited: Claude ended with exit status 7 after [45][0-9][0-9]s" $STATE_DIR/claude-work.log'
 check "9 every run logged" '[ "$(wc -l < $STATE_DIR/claude-work.log)" -ge 8 ]'
 
 pkill -f "$T/cl" 2>/dev/null; tm kill-server 2>/dev/null; rm -f "$STATE_DIR/claude-work.starts"
