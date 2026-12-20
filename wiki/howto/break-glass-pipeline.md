@@ -1,4 +1,5 @@
 # Break-glass: manager pipeline actions (#1597)
+<!-- Index: Break-glass: manager pipeline actions (#1597) || hook refuses hand-merge, approve, gh pr merge, board add worker-ok -->
 
 The manager session has a PreToolUse hook (`modules/claude/continuous-work/deny-pipeline-actions.py`, plan step B6 of #1420) that refuses the pipeline's own jobs:
 
