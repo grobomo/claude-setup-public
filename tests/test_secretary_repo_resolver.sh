@@ -1,6 +1,7 @@
 #!/bin/bash
 # Tests (#1696, B9b): secretary say and route-act take the card repo
 # from board_repo; a bare #N in both repos is refused, a full ref works.
+# shellcheck disable=SC2034  # vars read in eval'd checks
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
 pass=0; fail=0
