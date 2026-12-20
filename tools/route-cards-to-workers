@@ -1704,6 +1704,26 @@ def exam_fail_why(w):
         return ""
 
 
+def assignment_check(cards):
+    """#1680 (#1427 S6a): run the report-only Now-vs-routes.db check on
+    the cards this tick already fetched (no extra gh call). Its one
+    line goes into the tick output; it also bumps
+    STATE/assignment-mismatch.count. A failure raises, so step() logs it."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        f = os.path.join(d, "cards.json")
+        with open(f, "w") as fh:  # plain-write: temp file, one run
+            json.dump(cards, fh)
+        e = dict(os.environ)
+        e.setdefault("STATE_DIR", STATE)
+        e.setdefault("ROUTE_DB", os.path.join(STATE, "routes.db"))
+        r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "check-assignment-consistency"),
+                            "--cards", f], capture_output=True, text=True, timeout=60, env=e)
+    if r.returncode:
+        raise RuntimeError("check-assignment-consistency rc=%d: %s" % (r.returncode, r.stderr.strip()[:120]))
+    print(r.stdout.strip())
+
+
 def exam_fail_card(w, dry):
     """#756: a failed exam posts ONE alert per result row (marker holds
     the stamp), so the manager looks; no repeat on the 6 h retry unless
@@ -4121,6 +4141,8 @@ def main(a):
         assigned, _ = step("assign", r.assign, cards, int(time.time()), p0)
         if assigned:
             step("split_start", r.split_start, cards, p0, int(time.time()))
+    if ok and not dry:  # #1680: report-only, never stops the tick
+        step("assignment_check", assignment_check, cards)
     star = []
     if assigned and p0:  # #597
         step("p0_standby", p0_standby_check, r.verdict, p0, int(time.time()), dry)
