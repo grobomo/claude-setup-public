@@ -32,7 +32,7 @@
 #    office-watchdog.service + .timer (every 5 min, log only, #476);
 #    task-line-writer.service + .timer (every 5 min: task line from
 #    the manager transcript, one Haiku call when it changed, #545);
-#    sweep-needs-you.service + .timer (hourly: flag the manager when
+#    sweep-needs-you.service + .timer (every 15 min: flag the manager when
 #    "Needs you" asks pile up, #575); queue-ask.service + .timer
 #    (every 10 min: approval-queue queue-ask, #683);
 #    archive-done-cards.service + .timer (daily: board archive-done, #802);

@@ -281,5 +281,37 @@ moved.clear(); said.clear()
 sw.main([], app, 70000, mv, sy)
 sw.main([], app, 70000 + 900, mv, sy)
 check("43 deploy entry, no runs: #35 not moved", 35 not in moved and f"{app.REPO}#35" not in said)
+# #1442: answer_now moves one Waiting card at once (no 2 sightings)
+real_gh, real_ic, real_board = app.gh, app.issue_comments, app.board
+CARDS = {61: iss(61), 62: iss(62), 63: iss(63), 64: iss(64)}
+FULL2 = {61: ["[claude] Ship?\n<!-- ask: yes | no -->", "[user1] yes, go on"],
+         62: ["[claude] Ship?\n<!-- ask: yes | no -->"],
+         63: ["[claude] How to test\n<!-- ask: ok | problem -->"],
+         64: ["[claude] Ship?\n<!-- ask: yes | no -->", "[user1] yes"]}
+app.issue_comments = lambda n: [{"body": x} for x in FULL2.get(n, [])]
+app.board = lambda full=False, raw=False: {61: "Waiting on user", 62: "Waiting on user",
+                                           63: "Waiting on user", 64: "Queued"}
+app.gh = lambda path, *a, **k: CARDS[int(path.rsplit("/", 1)[1])]
+moved.clear()
+mv2 = lambda n, d="Queued": moved.append((n, d)) or True
+check("44 answered, no marker: Queued at once", sw.answer_now(app, "61", mv2) == "Queued"
+      and moved == [(61, "Queued")])
+moved.clear()
+check("45 open ask: stays", sw.answer_now(app, "62", mv2) == "" and moved == [])
+check("46 open test prompt: Verify", sw.answer_now(app, "63", mv2) == "Verify"
+      and moved == [(63, "Verify")])
+moved.clear()
+check("47 not in Waiting: stays", sw.answer_now(app, "64", mv2) == "" and moved == [])
+def down(path, *a, **k):
+    raise RuntimeError("HTTP 502")
+app.gh = down
+check("48 gh read fails: nothing moves", sw.answer_now(app, "61", mv2) == "" and moved == [])
+app.gh = lambda path, *a, **k: CARDS[61]
+app.board = lambda full=False, raw=False: (_ for _ in ()).throw(RuntimeError("board down"))
+check("49 board read fails: nothing moves", sw.answer_now(app, "61", mv2) == "" and moved == [])
+app.board = lambda full=False, raw=False: {61: "Waiting on user"}
+check("50 main --card N moves it", sw.main(["--card", "61"], app, 1, mv2) == 0
+      and moved == [(61, "Queued")])
+app.gh, app.issue_comments, app.board = real_gh, real_ic, real_board
 print("failed", fails)
 sys.exit(1 if fails else 0)
