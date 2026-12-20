@@ -114,7 +114,7 @@ Lane A:
 | A3 | built | #1591 |
 
 - A1 reason log: d123f67a.
-- A2 single merger: tools/merge_batch_tokens.py:7 (freeze). Freeze checks built: tools/retarget-stacked-prs:247 (#1707, 6221ebf6) and tools/update-pr-branch-if-stale:39 (#1705, d0d81fe0) skip PRs in a live batch token. Left: remove merge-batch/STOP (#1710).
+- A2 single merger: tools/merge_batch_tokens.py:7 (freeze). Freeze checks built: tools/retarget-stacked-prs:247 (#1707, 6221ebf6) and tools/update-pr-branch-if-stale:39 (#1705, d0d81fe0) skip PRs in a live batch token. merge-batch/STOP removed from the sweep (#1710, #1716); left: the hand-merge-pr STOP writer (after #1698).
 - A3 auto-approve: tools/review-worker-pr:315 (AUTO_APPROVE), bb48cba2, revert card #1560.
 
 Lane B:
@@ -154,7 +154,7 @@ Left before the 4 h acceptance run (tools/check-manager-off-acceptance, #1681):
 1. ~~B4: fix the error ticks.~~ Done: #1706, #1709.
 2. B9b: convert the 7 tools, drop the stale lines.
 3. B9c: run the move, then remove the label hold.
-4. A2: ~~freeze check~~ done (#1705, #1707); remove merge-batch/STOP (#1710).
+4. A2: ~~freeze check~~ done (#1705, #1707); sweep no longer reads merge-batch/STOP (#1710, #1716); hand-merge-pr writer after #1698.
 5. B10: the raw gh post deny hook is tested (#1712); the global-rule wording is not verified here.
 
 ## Risks and rollback
@@ -164,7 +164,7 @@ Left before the 4 h acceptance run (tools/check-manager-off-acceptance, #1681):
 - The card-writer floods the board or writes overlapping cards. It has a cap per hour, writes only when startable cards < free + 2, and skips cards that overlap open PRs.
 - Alarms flap. Hysteresis: 2 bad rows to fire, 3 good to clear.
 - The manager-off switch hides a real outage. Alarms still reach the user through the secretary, and the switch expires after 4 h.
-- Each phase is one PR and can be reverted on its own. For the merger, `merge-batch/STOP` brings back today's path.
+- Each phase is one PR and can be reverted on its own. For the merger, revert its PR: the sweep no longer reads `merge-batch/STOP` (#1716), so that file is not a rollback.
 
 ## Sources
 
