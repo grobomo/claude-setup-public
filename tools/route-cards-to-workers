@@ -1661,7 +1661,7 @@ def assignment_check(cards):
     import tempfile
     with tempfile.TemporaryDirectory() as d:
         f = os.path.join(d, "cards.json")
-        with open(f, "w") as fh:
+        with open(f, "w") as fh:  # plain-write: temp file, one run
             json.dump(cards, fh)
         e = dict(os.environ)
         e.setdefault("STATE_DIR", STATE)
