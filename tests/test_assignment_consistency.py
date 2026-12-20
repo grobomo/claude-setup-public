@@ -5,6 +5,11 @@ TOOL = os.path.join(HERE, "..", "tools", "check-assignment-consistency")
 
 
 class T(unittest.TestCase):
+    def td(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        return t.name
+
     def run_check(self, cards, rows):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
@@ -18,10 +23,12 @@ class T(unittest.TestCase):
                       (n, w, now - age, st))
         c.commit(); c.close()
         cf = os.path.join(d.name, "cards.json")
-        json.dump(cards, open(cf, "w"))
+        with open(cf, "w") as f:
+            json.dump(cards, f)
         env = dict(os.environ, ROUTE_DB=db, STATE_DIR=d.name)
         r = subprocess.run([TOOL, "--cards", cf], env=env, capture_output=True, text=True)
-        cnt = open(os.path.join(d.name, "assignment-mismatch.count")).read()
+        with open(os.path.join(d.name, "assignment-mismatch.count")) as f:
+            cnt = f.read()
         return r, cnt, db, env, cf
 
     def test_ok(self):
@@ -48,12 +55,15 @@ class T(unittest.TestCase):
         r, cnt, db, env, cf = self.run_check([{"number": 1, "status": "Now"}], [])
         before = os.stat(db).st_mtime_ns
         subprocess.run([TOOL, "--cards", cf], env=env, capture_output=True)
-        c2 = open(os.path.join(env["STATE_DIR"], "assignment-mismatch.count")).read()
+        with open(os.path.join(env["STATE_DIR"], "assignment-mismatch.count")) as f:
+            c2 = f.read()
         self.assertIn("ticks=2 bad=2", c2)
         self.assertEqual(os.stat(db).st_mtime_ns, before)
 
     def test_missing_db_is_exit_2(self):
-        d = tempfile.mkdtemp(); cf = os.path.join(d, "c.json"); open(cf, "w").write("[]")
+        d = self.td(); cf = os.path.join(d, "c.json"); open(cf, "w").close()
+        with open(cf, "w") as f:
+            f.write("[]")
         r = subprocess.run([TOOL, "--cards", cf], env=dict(os.environ, ROUTE_DB=d + "/no", STATE_DIR=d),
                            capture_output=True, text=True)
         self.assertEqual(r.returncode, 2)
