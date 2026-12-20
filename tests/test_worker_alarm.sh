@@ -139,6 +139,13 @@ reset; hbq login-missing "5"; run show; NOW=$((T0+900)); hbq login-missing "5"; 
 chk "B2 login-missing: alarm names state and fix" 'has "claude2 NOT LOGGED IN" && has "gsu"'
 chk "B3 blocked is not ALL IDLE" '! has "ALL IDLE"'
 
+echo "== no cards only with a startable card (#1426)"
+hbs() { printf '{"time": %s, "workers": {"claude2": {"state": "no-cards"}}, "queued_ok": [5,6], "startable": [%s]}' \
+  "$NOW" "$1" >"$STATE_DIR/router-heartbeat.json"; }
+reset; hbs ""; run show; NOW=$((T0+900)); hbs ""; run
+chk "NS1 Queued but none startable: no NO CARDS" '! has "NO CARDS"'
+reset; hbs "5"; run show; NOW=$((T0+300)); hbs "5"; run
+chk "NS2 startable card + free worker: NO CARDS" 'has "router NO CARDS: 1 startable Queued, not started; free: claude2"'
 echo "== no cards: threshold, repeat, episode"
 reset; hb no-cards; run show; NOW=$((T0+300)); hb no-cards; run
 chk "N0 show records first sight (#707): check 5 min on fires" 'has "NO CARDS"'

@@ -190,6 +190,10 @@ chk "A8 limits high -> no start" '[[ $OUT == *"limits high"* ]] && [ -z "$LOG" ]
 chk "A8b limits beat lists the Queued worker-ok card (#614)" 'grep -q "\"queued_ok\": \[5\]" "$T/state/router-heartbeat.json"'
 echo "$(( $(date +%s) - 7200 )),85,10,0" >"$T/limits.csv"; r
 chk "A9 stale limit row ignored" '[[ $LOG == *"start claude2 5"* ]]'
+# #1426: "startable" = routable(): blocked, parent (sub-card in Now)
+# and manager cards are not startable, so NO CARDS stays quiet
+reset; cards "$(card 5 Queued 3 '"blocked","worker-ok"')" "$(tcard 6 Queued 3 "$W" OPEN parent)" "$(tcard 9 Now 3 "$MGR" OPEN 'sub (part of #6)')" "$(card 7 Queued 0 "$MGR")"; r
+chk "A8c only blocked/parent/manager Queued: startable [] (#1426)" 'grep -q "\"startable\": \[\]" "$T/state/router-heartbeat.json"'
 reset; cards "$(card 5 Queued 3 "$W")"; n=$(date +%s)
 printf '%s,85,10,0\n%s,,50,0\n' "$n" "$n" >"$T/limits.csv"; r
 chk "A9b empty percent at reset: last good row used (no crash)" '[[ $OUT == *"limits high"* ]] && [ -z "$LOG" ]'

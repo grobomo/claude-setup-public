@@ -9,7 +9,8 @@ what already exists and prints one actionable line per problem:
   ROUTER ERRORS  heartbeat lists failed steps for 3 ticks (#365)
   ALL IDLE     no worker running, startable cards Queued (any
                reason, also usage limits; #614)
-  NO CARDS     worker free, no startable card in Queued
+  NO CARDS     worker free and the router lists a startable
+               card (#1426; old heartbeat: any no-cards)
   START FAILS  worker free, every card failed to start
   EXAM FAILED  router verdict exam-failed: blocked, needs me (#927)
   NOT LOGGED IN  verdict login-missing: blocked, needs me (#927)
@@ -902,7 +903,18 @@ def active(now, seen=None, mode="check"):
             and all(now - seen.get(k, {}).get("first", now) >= a[k][0] for k in hb_keys):
         # one merged line, not two alarms for the same stall
         a["router:allidle"] = (ai[0], ai[1] + "; " + "; ".join(a.pop(k)[1] for k in hb_keys))
-    if nocards:
+    # #1426: a router that writes "startable" (its own routable() list)
+    # makes NO CARDS a fault alarm: a free worker AND a startable card.
+    # Queued with only blocked, parent or manager cards is supply, quiet.
+    # An older heartbeat without the key keeps the old alarm.
+    sok = hb.get("startable")
+    if nocards and isinstance(sok, list) and not sok:
+        nocards = []
+    if nocards and isinstance(sok, list):
+        a["router:nocards"] = (mins("ALARM_NOCARDS_MIN", 5),
+                               f"router NO CARDS: {len(sok)} startable Queued, "
+                               "not started; free: " + ", ".join(nocards))
+    elif nocards:
         # #1064: one fleet condition (every startable card is held), one alarm
         a["router:nocards"] = (mins("ALARM_NOCARDS_MIN", 5),
                                "router NO CARDS: no startable card in Queued; "
