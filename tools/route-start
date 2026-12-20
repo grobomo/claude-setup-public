@@ -889,6 +889,7 @@ def launch(worker, key, text, held_ids=""):
     scope = os.environ.get("ROUTE_SCOPE")
     if scope is None:
         scope = ("systemd-run --user --quiet --scope --collect"
+                 " --slice=claude-workers.slice"
                  f" --unit=route-{n}-{int(time.time())}")
     aw = os.environ.get("AS_WORKER") or os.path.join(HERE, "as-worker")
     cmd = shlex.split(scope) + [aw, worker, f"route-{n}",
