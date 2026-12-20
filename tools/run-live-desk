@@ -5,14 +5,32 @@ Phase 2: `run-live-desk --once` asks `tools/watching` which card the
 user has open, reads that card's new comments from GitHub, keeps only
 the user's (author_association OWNER, not a bot) and prints each one:
   #N comment ID: TEXT (newlines flattened)
-No Claude yet. No watched card -> no API call.
+No watched card -> no API call.
+
+Phase 3 (#1335): the new comments go to a per-card Claude session:
+  claude -p PROMPT --model sonnet --max-turns 10 --output-format json
+The first turn on a card sends the card title and body, the prompt file
+tools/live-desk-prompt.md and the comments; its session_id is stored in
+STATE_DIR/live-desk-sessions.json and later turns use --resume ID.
+- Lock: flock STATE_DIR/live-desk-N.lock. Busy -> do nothing; the
+  comments stay unseen and all go in the next turn together.
+- Comment ids are marked seen only after a turn that ended with rc 0.
+  A failed --resume drops the stored id (the next turn starts fresh).
+- Card switch: an id is kept 2 minutes after its card stops being
+  watched, then dropped. A new card starts its own session at once.
+- Cap: DESK_DAILY_TURNS (default 60) turns per day, counted in
+  STATE_DIR/live-desk-turns.json. At the cap one reply "desk is off
+  for today, queued normally" goes out via SECRETARY say (the comments
+  are marked seen: the normal route has them), then no more turns.
 
 Env (all optional): WATCHING_CMD (default tools/watching next to this
-file), GH (default gh), REPO (or REPO= in board.env), STATE_DIR (holds
-live-desk-seen.json: last seen comment id per card). The first time a
-card is seen its old comments are marked seen, not printed.
+file), GH (default gh), CLAUDE_CMD (default claude), SECRETARY (default
+tools/secretary), REPO (or REPO= in board.env), STATE_DIR (holds
+live-desk-seen.json: last seen comment id per card), DESK_NOW (fake
+clock, epoch seconds, tests). The first time a card is seen its old
+comments are marked seen, not printed.
 """
-import json, os, subprocess, sys
+import datetime, fcntl, json, os, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GH = os.environ.get("GH", "gh")
@@ -54,10 +72,18 @@ def watched():
     return None
 
 
-def seen_path():
+def state_dir():
     d = os.environ.get("STATE_DIR") or os.path.expanduser("~/.local/state/claude-setup")
     os.makedirs(d, exist_ok=True)
-    return os.path.join(d, "live-desk-seen.json")
+    return d
+
+
+def seen_path():
+    return os.path.join(state_dir(), "live-desk-seen.json")
+
+
+def now():
+    return float(os.environ.get("DESK_NOW") or time.time())
 
 
 def load_seen(p):
@@ -82,8 +108,109 @@ def is_user(c):
             and (c.get("user") or {}).get("type") != "Bot")
 
 
+KEEP_SECS = 120  # an old card's session id lives this long after it is unwatched
+CAP_TEXT = "desk is off for today, queued normally"
+
+
+def sessions_path():
+    return os.path.join(state_dir(), "live-desk-sessions.json")
+
+
+def expire_sessions(watched_n):
+    """Drop ids of cards unwatched for KEEP_SECS; stamp newly unwatched ones."""
+    p = sessions_path()
+    ss = load_seen(p)
+    t, changed = now(), False
+    for k in list(ss):
+        e = ss[k]
+        if k == str(watched_n):
+            if e.get("off") is not None:
+                e["off"], changed = None, True
+        elif e.get("off") is None:
+            e["off"], changed = t, True
+        elif t - e["off"] >= KEEP_SECS:
+            del ss[k]
+            changed = True
+    if changed:
+        save_seen(p, ss)
+
+
+def count_turn(cap):
+    """True if a turn may run today (and counts it); False at the cap.
+    Second value: True when the cap reply was not sent yet today."""
+    p = os.path.join(state_dir(), "live-desk-turns.json")
+    day = datetime.datetime.fromtimestamp(now(), datetime.timezone.utc).strftime("%Y-%m-%d")
+    d = load_seen(p)
+    if d.get("day") != day:
+        d = {"day": day, "n": 0, "said": False}
+    if d["n"] >= cap:
+        first = not d["said"]
+        d["said"] = True
+        save_seen(p, d)
+        return False, first
+    d["n"] += 1
+    save_seen(p, d)
+    return True, False
+
+
+def card_text(n):
+    r = subprocess.run([GH, "api", f"repos/{repo()}/issues/{n}"],
+                       capture_output=True, text=True)
+    try:
+        c = json.loads(r.stdout)
+        return f"Card #{n}: {c.get('title', '')}\n\n{c.get('body') or ''}"
+    except (ValueError, AttributeError):
+        return f"Card #{n}"
+
+
+def prompt_text():
+    try:
+        return open(os.path.join(HERE, "live-desk-prompt.md"), encoding="utf-8").read()
+    except OSError:
+        return "You are the live desk for one card. Reply briefly with tools/secretary say."
+
+
+def turn(n, lines):
+    """One Claude turn for card n. True if it ended with rc 0."""
+    p = sessions_path()
+    ss = load_seen(p)
+    sid = (ss.get(str(n)) or {}).get("id")
+    body = "New comment(s) from the user:\n" + "\n".join(lines)
+    if sid:
+        text, extra = body, ["--resume", sid]
+    else:
+        text, extra = prompt_text() + "\n\n" + card_text(n) + "\n\n" + body, []
+    cmd = [os.environ.get("CLAUDE_CMD") or "claude", "-p", text, "--model", "sonnet",
+           "--max-turns", "10", "--output-format", "json"] + extra
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        rc, out = r.returncode, r.stdout
+    except (OSError, subprocess.TimeoutExpired):
+        rc, out = 1, ""
+    ss = load_seen(p)
+    if rc != 0:
+        if sid:  # stale or broken session: start fresh next time
+            ss.pop(str(n), None)
+            save_seen(p, ss)
+        return False
+    try:
+        new = json.loads(out).get("session_id")
+    except (ValueError, AttributeError):
+        new = None
+    if new:
+        ss[str(n)] = {"id": new, "off": None}
+        save_seen(p, ss)
+    return True
+
+
+def say_capped(n):
+    sec = os.environ.get("SECRETARY") or os.path.join(HERE, "secretary")
+    subprocess.run([sec, "say", f"#{n}", CAP_TEXT], capture_output=True, text=True)
+
+
 def once():
     n = watched()
+    expire_sessions(n)
     if n is None:
         return 0
     r = subprocess.run([GH, "api", "--paginate", "--slurp",
@@ -107,12 +234,31 @@ def once():
         save_seen(p, seen)
         return 0
     last = seen[key]
+    lines = []
     for c in sorted(comments, key=lambda c: c["id"]):
         if c["id"] > last and is_user(c):
             text = " ".join((c.get("body") or "").split())
-            print(f"#{n} comment {c['id']}: {text}")
-    seen[key] = max(last, top)
-    save_seen(p, seen)
+            lines.append(f"#{n} comment {c['id']}: {text}")
+    if not lines:
+        seen[key] = max(last, top)
+        save_seen(p, seen)
+        return 0
+    with open(os.path.join(state_dir(), f"live-desk-{n}.lock"), "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return 0  # a turn is running: these comments wait, unseen
+        print("\n".join(lines))
+        ok, first = count_turn(int(os.environ.get("DESK_DAILY_TURNS") or 60))
+        if not ok:
+            if first:
+                say_capped(n)
+            ok = True  # the normal route has them
+        elif not turn(n, lines):
+            return 0  # failed: not marked seen
+        seen = load_seen(p)  # a turn may have taken a while
+        seen[key] = max(seen.get(key, 0), top)
+        save_seen(p, seen)
     return 0
 
 
