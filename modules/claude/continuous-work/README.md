@@ -141,3 +141,6 @@ The installer backs up settings to `settings.json.bak-continuous-work`.
 ## Worker user units (#1202)
 
 `worker-user-units.txt` lists systemd user units every worker needs (format `BASENAME MODULE_DIR`). `install-worker-user-units.sh` runs before each worker run (tools/route-start): it copies `NAME.service`/`NAME.timer` to `~/.config/systemd/user/` when the content differs, runs `daemon-reload` once if anything changed, and `enable --now` the timer if not enabled. One line per unit on stderr (the run's .err file), e.g. `user-units: clean-own-tmp ok`. It never fails the run. Test: `bash tests/test_install_worker_user_units.sh`.
+
+## Env file comments (#1413)
+`claude-wake.env` is read by systemd `EnvironmentFile=`, which only treats a whole line starting with `#` or `;` as a comment. `A=1  # note` sets A to `1  # note`. Put comments on their own line. `tools/lint-env-files` finds the env files from the units and flags such lines; the wake tick logs them as `env lint:` and the installer runs it at the end.
