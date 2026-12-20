@@ -417,7 +417,8 @@ NO_ACCESS_NOTE = """
 Screenshots the user attached to this card (#962): your account cannot read them (they are in the private repo, by design). Do not try to fetch them. The manager looked at each one; its description is inside the DATA block under "Manager saw:". Plan from that; if it is not enough, FLAG and say what you need to see.
 """
 # #962: a manager "Saw:" line, maybe a list item; group 1 = the text.
-SAW = re.compile(r"(?m)^[ \t]*(?:[-*][ \t]+)?Saw:[ \t]*(\S.*?)[ \t]*$")
+# #1650: one leading "[tag] " (the secretary's "[L4 claude] ") is allowed.
+SAW = re.compile(r"(?m)^[ \t]*(?:\[[^\]\n]*\][ \t]+)?(?:[-*][ \t]+)?Saw:[ \t]*(\S.*?)[ \t]*$")
 SAW_MAX = 500  # chars per line kept for the prompt
 HOLD_TITLE = "Write Saw: lines for card screenshots (workers wait)"
 
