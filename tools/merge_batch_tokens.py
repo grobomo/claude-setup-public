@@ -10,16 +10,25 @@ carries.
   live_prs(main_sha, state_dir, now=None)  -> set of PR numbers (int)
   main_sha None (unknown): age alone decides (fail toward not merging)
 
+  prune(sdir, now=None) -> names removed (#1644): token files over
+  24 h old. Only regular files named [0-9a-f]{12}.json (no symlinks);
+  never the token bisect.json names, never STOP, PRIORITY, bisect.json.
+  build-merge-batch calls it after it writes a token.
+
 Shell: python3 -I tools/merge_batch_tokens.py [MAIN_SHA] prints
 "N M12" lines, one per live PR (STATE_DIR env, as the other tools).
 """
 import glob
 import json
 import os
+import re
+import stat
 import sys
 import time
 
 MAX_AGE = 2 * 3600
+PRUNE_AGE = 24 * 3600
+TOKEN_RE = re.compile(r"[0-9a-f]{12}\.json")
 
 
 def state_dir():
@@ -46,6 +55,43 @@ def live(main_sha, sdir, now=None):
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue  # a broken token names nothing
     return out
+
+
+def _bisect_token(d):
+    """Basename of the token bisect.json names, or None."""
+    try:
+        with open(os.path.join(d, "bisect.json"), encoding="utf-8") as f:
+            t = json.load(f).get("token")
+        return os.path.basename(t) if isinstance(t, str) and t else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def prune(sdir, now=None):
+    """Delete token files over PRUNE_AGE old; return their names."""
+    now = time.time() if now is None else now
+    d = os.path.join(sdir, "merge-batch")
+    keep = _bisect_token(d)
+    gone = []
+    try:
+        names = sorted(os.listdir(d))
+    except OSError:
+        return gone
+    for name in names:
+        if not TOKEN_RE.fullmatch(name) or name == keep:
+            continue
+        p = os.path.join(d, name)
+        try:
+            st = os.lstat(p)
+            if not stat.S_ISREG(st.st_mode):
+                continue  # symlink, dir: never follow or remove
+            if now - st.st_mtime < PRUNE_AGE:
+                continue
+            os.unlink(p)
+            gone.append(name)
+        except OSError:
+            continue
+    return gone
 
 
 def live_prs(main_sha, sdir, now=None):
