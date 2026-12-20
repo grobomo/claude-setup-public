@@ -40,7 +40,7 @@ what already exists and prints one actionable line per problem:
                < free workers + 2 at every tick for 10 min
                (ALARM_SUPPLY_MIN); names the top 3 cause codes (#1489)
   SLOW-DISPATCH  free worker with a card waiting -> next busy tick:
-               p95 over 120 s (ALARM_DISPATCH_S) in the last 3 h
+               p95 over 240 s (ALARM_DISPATCH_S) in the last 3 h
                (ALARM_FLOW_H), needs 3 waits; data: the router tick
                rows ROUTE_WORKER_TICKS (#1489). #1627: time the
                admission gate held (admission-shadow rows of
@@ -531,6 +531,12 @@ def free(r):
     return str(r.get("state")) not in NOT_FREE
 
 
+def lock_held(r):
+    """#1668: the tick lost the router lock to a running tick: no verdict
+    (state "error", why "lock-held"), so it says nothing about idleness."""
+    return str(r.get("why")) == "lock-held"
+
+
 def low_supply(now, workers, rows):
     """#1489 LOW-SUPPLY: startable cards (queued_ok of the tick) < free
     workers + 2 at every tick of the last ALARM_SUPPLY_MIN (10) min,
@@ -540,7 +546,7 @@ def low_supply(now, workers, rows):
     win = int(env("ALARM_SUPPLY_MIN", "10")) * 60
     ticks = {}
     for r in rows:
-        if r["w"] in workers and int(r["t"]) >= now - win:
+        if r["w"] in workers and int(r["t"]) >= now - win and not lock_held(r):
             ticks.setdefault(int(r["t"]), []).append(r)
     if len(ticks) < 4 or now - max(ticks) > 300 or min(ticks) > now - win + 180:
         return {}
@@ -603,14 +609,14 @@ def gate_held(gate, a, b):
 def slow_dispatch(now, workers, rows, gate=()):
     """#1489 SLOW-DISPATCH: a free worker with a startable card waiting
     (queued_ok > 0) until its next busy tick, p95 over ALARM_DISPATCH_S
-    (120) s, from the router tick rows of the last ALARM_FLOW_H (3) h.
+    (240: settle 180 s + 60) s, from the router tick rows of the last ALARM_FLOW_H (3) h.
     A wait still going counts up to now. Needs 3 waits. A gap of over
     15 min between ticks (router down) ends a wait unmeasured.
     #1627: time the admission gate held (settle, cpu, swapin: `gate`,
     from gate_log) is cut from each wait; it shows as host-busy and is
     fixed at its cause. Only the rest counts. When gate time is over
     half of all wait the text says "mostly gate: REASON"."""
-    lim = int(env("ALARM_DISPATCH_S", "120"))
+    lim = int(env("ALARM_DISPATCH_S", "240"))
     waits, worst, why = [], ("", 0), {}
 
     def add(w, a, b):
@@ -629,7 +635,9 @@ def slow_dispatch(now, workers, rows, gate=()):
             if prev is not None and t - prev > 900:
                 start = None
             prev = t
-            if start is None:
+            if lock_held(r):  # #1668: not idle, a tick is running
+                start = None
+            elif start is None:
                 if free(r) and r["queued_ok"] > 0:
                     start = t
             elif str(r.get("state")) == "busy":
