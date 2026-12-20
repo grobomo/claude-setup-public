@@ -42,7 +42,10 @@ what already exists and prints one actionable line per problem:
   SLOW-DISPATCH  free worker with a card waiting -> next busy tick:
                p95 over 120 s (ALARM_DISPATCH_S) in the last 3 h
                (ALARM_FLOW_H), needs 3 waits; data: the router tick
-               rows ROUTE_WORKER_TICKS (#1489)
+               rows ROUTE_WORKER_TICKS (#1489). #1627: time the
+               admission gate held (admission-shadow rows of
+               ROUTE_HISTORY: settle, cpu, swapin) is not counted;
+               text adds "mostly gate: REASON" when it dominates
   UNREADABLE   host whose run log could not be read twice in a row
                (never LOW-BUSY from an unreadable host; #1404)
   OLD PR       open worker PR created over OLDPR_HOURS ago (4 h,
@@ -557,18 +560,66 @@ def low_supply(now, workers, rows):
                                   f"causes: {top}")}
 
 
-def slow_dispatch(now, workers, rows):
+def gate_log(now, hours):
+    """#1627: admission-shadow rows of router-history.jsonl of the last
+    `hours` h (plus 15 min before), [(t, held, reason word)] oldest first.
+    held = the gate said no (allow false, not a failsafe row). [] when
+    unreadable."""
+    p = env("ROUTE_HISTORY", os.path.join(st_dir(), "router-history.jsonl"))
+    out = []
+    try:
+        with open(p, encoding="ascii", errors="replace") as f:
+            for ln in f:
+                try:
+                    r = json.loads(ln)
+                    t = float(r["time"])
+                    if r.get("kind") == "admission-shadow" and \
+                            now - hours * 3600 - 900 <= t <= now:
+                        why = str(r.get("reason") or "?")
+                        out.append((t, r.get("allow") is False and not why.startswith("failsafe"),
+                                    re.split(r"[:\d]", why, 1)[0].strip() or "?"))
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    continue
+    except OSError:
+        return []
+    return sorted(out)
+
+
+def gate_held(gate, a, b):
+    """#1627: {reason: seconds} the admission gate held inside [a, b].
+    A row holds from its time to the next row (at most 900 s: router
+    down) or to b."""
+    out = {}
+    for i, (t, held, why) in enumerate(gate):
+        if not held:
+            continue
+        end = min(gate[i + 1][0] if i + 1 < len(gate) else b, t + 900, b)
+        sec = end - max(t, a)
+        if sec > 0:
+            out[why] = out.get(why, 0) + int(sec)
+    return out
+
+
+def slow_dispatch(now, workers, rows, gate=()):
     """#1489 SLOW-DISPATCH: a free worker with a startable card waiting
     (queued_ok > 0) until its next busy tick, p95 over ALARM_DISPATCH_S
     (120) s, from the router tick rows of the last ALARM_FLOW_H (3) h.
     A wait still going counts up to now. Needs 3 waits. A gap of over
-    15 min between ticks (router down) ends a wait unmeasured."""
+    15 min between ticks (router down) ends a wait unmeasured.
+    #1627: time the admission gate held (settle, cpu, swapin: `gate`,
+    from gate_log) is cut from each wait; it shows as host-busy and is
+    fixed at its cause. Only the rest counts. When gate time is over
+    half of all wait the text says "mostly gate: REASON"."""
     lim = int(env("ALARM_DISPATCH_S", "120"))
-    waits, worst = [], ("", 0)
+    waits, worst, why = [], ("", 0), {}
 
-    def add(w, s):
+    def add(w, a, b):
         nonlocal worst
-        waits.append(s)
+        h = gate_held(gate, a, b)
+        for k, v in h.items():
+            why[k] = why.get(k, 0) + v
+        s = max(0, b - a - sum(h.values()))
+        waits.append((s, b - a))
         if s > worst[1]:
             worst = (w, s)
     for w in sorted(workers):
@@ -582,23 +633,27 @@ def slow_dispatch(now, workers, rows):
                 if free(r) and r["queued_ok"] > 0:
                     start = t
             elif str(r.get("state")) == "busy":
-                add(w, t - start)
+                add(w, start, t)
                 start = None
             elif not free(r):
                 start = None
         if start is not None and prev is not None and now - prev <= 300:
-            add(w, now - start)
-    if len(waits) >= 3 and p95(waits) > lim:
-        return {"flow:slowdispatch": (0, f"SLOW-DISPATCH: free worker -> next card p95 "
-                                         f"{p95(waits)} s over {len(waits)} starts (limit "
-                                         f"{lim} s); worst {worst[0]} {worst[1]} s")}
+            add(w, start, now)
+    if len(waits) >= 3 and p95([s for s, _ in waits]) > lim:
+        txt = (f"SLOW-DISPATCH: free worker -> next card p95 "
+               f"{p95([s for s, _ in waits])} s over {len(waits)} starts (limit "
+               f"{lim} s); worst {worst[0]} {worst[1]} s")
+        if why and sum(why.values()) * 2 > sum(raw for _, raw in waits):
+            txt += f"; mostly gate: {max(sorted(why), key=why.get)}"
+        return {"flow:slowdispatch": (0, txt)}
     return {}
 
 
 def flow_alarms(now, workers, a):
     rows = tick_log(now, max(1, int(env("ALARM_FLOW_H", "3"))))
     a.update(low_supply(now, workers, rows))
-    a.update(slow_dispatch(now, workers, rows))
+    a.update(slow_dispatch(now, workers, rows,
+                           gate_log(now, max(1, int(env("ALARM_FLOW_H", "3"))))))
 
 
 def top_cpu():

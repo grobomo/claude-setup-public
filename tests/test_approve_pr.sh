@@ -94,5 +94,19 @@ pre; echo 'junk' >"$T/files.json"; go2 479
 t "files unreadable: fail closed exit 6, no review" '[ $rc = 6 ] && ! grep -q "^pr review" "$T/gh.log"'
 echo '[[{"filename":"README.md"}]]' >"$T/files.json"
 
+# #1591: exit codes of check-protected-paths (stub): 4 = tier P, not a failure
+printf '#!/bin/bash\ncat >/dev/null\necho "S: modules/x"\nexit "${STUB_RC:-0}"\n' >"$T/bin/cpp"
+chmod +x "$T/bin/cpp"
+echo "$P" >"$T/files.json"
+pre; STUB_RC=0 CHECK_PROTECTED=$T/bin/cpp go2 479
+t "stub exit 0: not protected, no review" '[ $rc = 0 ] && ! grep -q "^pr review" "$T/gh.log" && grep -q "not protected" <<<"$out"'
+pre; STUB_RC=1 CHECK_PROTECTED=$T/bin/cpp go2 479 "why"
+t "stub exit 1: review posted" '[ $rc = 0 ] && grep -q "^pr review 479" "$T/gh.log" && grep -q "review posted" <<<"$out"'
+pre; STUB_RC=4 CHECK_PROTECTED=$T/bin/cpp go2 479
+t "stub exit 4: tier P, exit 0, no review, approved" '[ $rc = 0 ] && ! grep -q "^pr review" "$T/gh.log" && grep -q "tier P" <<<"$out" && [ -f "$R.ok" ]'
+pre; STUB_RC=2 CHECK_PROTECTED=$T/bin/cpp go2 479
+t "stub exit 2: fail closed exit 6, no review" '[ $rc = 6 ] && ! grep -q "^pr review" "$T/gh.log" && grep -q "check failed" <<<"$out"'
+echo '[[{"filename":"README.md"}]]' >"$T/files.json"
+
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
