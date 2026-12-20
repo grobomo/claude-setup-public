@@ -80,6 +80,8 @@ skip ROUTE_CARDS_CMD="echo notjson" python3 -I "$R" >"$T/o3" 2>&1
 python3 -I - "$S/k.jsonl" <<'PY2' && ok "failed cards read: row why=cards" || no "tick why: $(tail -5 "$T/o3")"
 import json, sys
 r = [json.loads(x) for x in open(sys.argv[1])]
-assert [(x["w"], x["state"], x["why"]) for x in r] == [("w1", "error", "cards"), ("w2", "error", "cards")], r
+# other steps may also fail where gh is missing: why lists step names
+assert [(x["w"], x["state"]) for x in r] == [("w1", "error"), ("w2", "error")], r
+assert all("cards" in x["why"].split(",") for x in r), r
 PY2
 exit $fail
