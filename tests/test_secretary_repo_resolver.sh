@@ -21,7 +21,7 @@ esac
 exit 1
 G
 chmod +x "$T/gh"
-export GH=$T/gh GHLOG=$T/log BOARD_CONFIG=$T/board.env SECRETARY_DB=$T/s.db BOARD_CMD= STATE_DIR=$T SECRETARY_REPOS=$T/r.conf
+export GH=$T/gh GHLOG=$T/log BOARD_CONFIG=$T/board.env SECRETARY_DB=$T/s.db BOARD_CMD='' STATE_DIR=$T SECRETARY_REPOS=$T/r.conf
 printf 'o/work -\n' > "$T/r.conf"; : > "$GHLOG"
 out=$("$ROOT/tools/secretary" say --no-ask '#7' 'hi' 2>&1); rc=$?
 check "1 bare #7 in both repos is refused" '[ $rc -eq 2 ] && [[ "$out" == *"in both"* ]]'
