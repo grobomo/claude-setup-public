@@ -1,4 +1,5 @@
 # 0016: "[claude] reply" posted as a real comment
+<!-- Index: RCA 0016: "claude reply" posted as a real comment || (#235) -->
 
 Found: 2026-12-12 ~15:40 CST, by me, reading the comments on #48 and #235 before answering.
 

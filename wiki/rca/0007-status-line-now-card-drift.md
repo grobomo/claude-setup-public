@@ -1,4 +1,5 @@
 # 0007: status line and Now card named different issues
+<!-- Index: RCA 0007: status line and Now card named different issues -->
 
 Found: 2026-12-10 CST, by the user (#132: "the
 status line said issue #68 but the now group

@@ -1,0 +1,55 @@
+#!/usr/bin/python3 -I
+"""report-pr-workflow-times: minutes per workflow, last 50 PR runs (#1454).
+
+Usage: tools/report-pr-workflow-times
+
+Read-only. Reads the last 50 pull_request runs with
+gh run list --json and prints per workflow: count, median and max
+minutes (start to finish). Plain text, at most 38 columns.
+Env: GH (gh command, default "gh"; tests use a fake).
+Exit 0, 2 usage.
+"""
+import json, os, shlex, statistics, subprocess, sys
+from datetime import datetime
+
+LIMIT = 50
+
+
+def minutes(r):
+    try:
+        a = datetime.fromisoformat(r["startedAt"].replace("Z", "+00:00"))
+        b = datetime.fromisoformat(r["updatedAt"].replace("Z", "+00:00"))
+    except (KeyError, ValueError, AttributeError):
+        return None
+    return max(0.0, (b - a).total_seconds() / 60)
+
+
+def main(argv):
+    if argv:
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    gh = shlex.split(os.environ.get("GH") or "gh")
+    r = subprocess.run(gh + ["run", "list", "--event", "pull_request",
+                             "--limit", str(LIMIT), "--json",
+                             "workflowName,startedAt,updatedAt"],
+                       capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        print("cannot read runs (gh rc %d)" % r.returncode)
+        return 0
+    per = {}
+    for run in json.loads(r.stdout or "[]")[:LIMIT]:
+        m = minutes(run)
+        if m is not None:
+            per.setdefault(run.get("workflowName") or "?", []).append(m)
+    print("PR runs: n / median / max min")
+    for name in sorted(per):
+        v = per[name]
+        print(name[:38])
+        print("  %3d  %6.1f  %6.1f" % (len(v), statistics.median(v), max(v)))
+    if not per:
+        print("no runs")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

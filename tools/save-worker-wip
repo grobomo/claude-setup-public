@@ -10,7 +10,7 @@
 # they are counted in the output line); if the branch then has commits that are
 # not on its remote copy, push it (plain push, no force, no PR). The
 # next run on that card starts from the branch.
-# The whole thing is limited to SAVE_WIP_LIMIT seconds (default 20).
+# The whole thing is limited to SAVE_WIP_LIMIT seconds (default 60).
 # Prints one line: "clean", "saved: ..." or "failed: ...", with
 # ", N untracked not saved" added when untracked files were left.
 # Exit 0 = clean or saved; 1 = failed or timed out (the caller kills
@@ -23,14 +23,18 @@ set -u
 W=$1 C=$2
 HERE=$(cd "$(dirname "$0")" && pwd)
 AW=${AS_WORKER:-$HERE/as-worker}
-LIM=${SAVE_WIP_LIMIT:-20}
-[[ $LIM =~ ^[0-9]+$ ]] || LIM=20
+LIM=${SAVE_WIP_LIMIT:-60}
+[[ $LIM =~ ^[0-9]+$ ]] || LIM=60
 # the script that runs as the worker; $1 worker, $2 card (#630: a file,
 # so the remote worker-launch can run the same one)
 SCRIPT=$(cat "$HERE/save-worker-wip-run") || { echo "failed: no run script"; exit 1; }
+t0=$SECONDS
 out=$(timeout -k 2 "$LIM" "$AW" "$W" "wip-$C" bash -c "$SCRIPT" wip "$W" "$C" 2>&1)
 rc=$?
-if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
+# a kill can surface as 124, 137, or as-worker's own rc (e.g. 1 after
+# TERM): any failure that took the whole limit is a timeout (#1558)
+if [ "$rc" = 124 ] || [ "$rc" = 137 ] ||
+   { [ "$rc" != 0 ] && [ $((SECONDS-t0)) -ge "$LIM" ]; }; then
   echo "failed: timed out after ${LIM}s"; exit 1
 fi
 echo "$out" | tail -n 1

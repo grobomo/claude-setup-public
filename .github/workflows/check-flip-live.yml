@@ -1,0 +1,25 @@
+# check-flip-live (#1212, #1240): a PR labeled
+# flip-live may change only the one mode line.
+# The guard runs main's copy of the tool, not
+# the PR's, so a PR cannot edit its own guard.
+name: check-flip-live
+on:
+  pull_request:
+    types: [opened, synchronize, labeled, reopened]
+permissions:
+  contents: read
+jobs:
+  guard:
+    if: contains(github.event.pull_request.labels.*.name, 'flip-live')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Diff against base, check with base's tool
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          git show "origin/$BASE:tools/check-flip-live-diff" > "$RUNNER_TEMP/guard"
+          git diff -U0 --no-renames "origin/$BASE...HEAD" | python3 -I "$RUNNER_TEMP/guard"

@@ -1,4 +1,5 @@
 # 0080: sudo I/O logs are kept 90 days, then deleted (#754)
+<!-- Index: 0080: sudo I/O logs kept 90 days, then deleted (#754) || proposed -->
 
 Status: proposed (worker claude2, 2026-12-16). The user's tap on the gsu plan `wiki/queue/754.steps` accepts it. Narrows 0040: the I/O logs it turned on are no longer kept forever.
 

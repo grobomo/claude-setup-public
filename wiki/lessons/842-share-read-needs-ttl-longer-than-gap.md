@@ -1,4 +1,5 @@
 # Lesson: a shared read only helps if its TTL covers the gap (#842)
+<!-- Index: Lesson 842: a shared read needs a TTL longer than the gap -->
 
 Two tools read the same board copy (TTL 30 s) but ran minutes apart in one tick (the router sits between them), so each did its own read.
 

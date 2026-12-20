@@ -1,4 +1,5 @@
 # Live updates in the todo app
+<!-- Index: Live updates in the todo app (#126) || building -->
 
 Status: done 2026-12-10 (#126, polling every 20 s).
 

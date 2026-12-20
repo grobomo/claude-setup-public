@@ -1,4 +1,5 @@
 # Plan: SearXNG searches leave from home (#151)
+<!-- Index: SearXNG searches leave from home (#151) || draft, waiting on answers -->
 
 Status: waiting on user: #151 answers (which home box, slower search OK; no always-on box yet). Draft 2026-12-11; nothing built.
 

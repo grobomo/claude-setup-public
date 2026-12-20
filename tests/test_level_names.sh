@@ -14,7 +14,7 @@ HIST='^wiki/(decisions|plans|rca|reviews)/'
 HIST="$HIST|^wiki/lessons(-archive)?\.md:"
 HIST="$HIST|^wiki/glossary\.md:|^tests/test_level_names\.sh:"
 # Index lines that point old names to new ones.
-IDX='^wiki/README\.md:[0-9]+:(.*L1 = now L2|Levels: )'
+IDX='^wiki/(README|INDEX)\.md:[0-9]+:(.*L1 = now L2|Levels: )'
 # Not the old meaning: ids (L1=, $L1, L1_X, l1-x), test IDs
 # (check or chk "L1 ...", ok L1, heredoc L1), CIS L1, receptionist,
 # and old-marker readers tagged #267.

@@ -1,4 +1,5 @@
 # 0102: A tracked pre-push hook runs run-local-tests
+<!-- Index: 0102: pre-push hook runs run-local-tests || accepted -->
 
 Status: accepted
 

@@ -1,4 +1,5 @@
 # 0050: workers plan their own cards
+<!-- Index: 0050: workers plan their own cards (#275) || accepted, supersedes the 0048 start gate -->
 
 Status: accepted 2026-12-13. Supersedes the start gate in [0048](0048-l1-dispatches-worker-cards.md) (route-start needing a manager Plan or an L1 Brief). L1 still triages and may write a Brief; a Brief is now help, not a gate. Plan: [worker-autonomy.md](../plans/worker-autonomy.md).
 

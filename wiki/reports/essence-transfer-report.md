@@ -1,4 +1,5 @@
 # Report: essence transfer tests, step 5 (#1029)
+<!-- Index: Report: essence transfer tests, step 5 (#1029) -->
 
 Plan: [essence-transfer-tests](../plans/essence-transfer-tests.md). Ask: #68.
 Written 2026-12-17 from what the public repo holds. Results of runs are

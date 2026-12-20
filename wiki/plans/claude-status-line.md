@@ -1,4 +1,5 @@
 # Plan: "what is Claude doing" line in the todo app (#132)
+<!-- Index: Claude status line in the todo app (#132) || done (claude2 too) -->
 
 Status: done 2026-12-10 (steps 1-3 and task line via tools/doing; claude2 hook done too). Card #132.
 Howto: [howto/status-line.md](../howto/status-line.md).

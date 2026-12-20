@@ -1,4 +1,5 @@
 # 0100: CPU load follows Claude sessions; no more workers here
+<!-- Index: 0100: CPU load follows sessions || accepted -->
 
 Status: accepted
 

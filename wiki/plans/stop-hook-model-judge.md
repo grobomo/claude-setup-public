@@ -1,4 +1,5 @@
 # Plan: Stop hook rules judged by Haiku instead of regex
+<!-- Index: Stop hook rules judged by Haiku -->
 
 Status: done 2026-12-15 (judge rules live as modules/claude/continuous-work/stop-rules/*.yaml, 00-judge-canary to 06; I did not re-run the canary). Audited 2026-12-16. Was: built + installed 2026-12-07 01:44; live verification pending (first WAITING stop).
 Was: draft (Claude, 2026-12-07). User: "in the past we moved away

@@ -1,4 +1,5 @@
 # 0087: Every Queued card goes to workers unless labeled manager (#830, from #818)
+<!-- Index: 0087: every Queued card goes to workers unless labeled manager (#830) || proposed -->
 
 Status: proposed.
 

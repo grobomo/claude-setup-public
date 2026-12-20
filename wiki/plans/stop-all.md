@@ -1,4 +1,5 @@
 # Plan: Stop all button (#250)
+<!-- Index: Stop all button (#250) || one tap stops every Claude; Resume to restart -->
 
 Status: done 2026-12-15 (tools/stop-all-claude, save-worker-wip, STOP-ALL checks in starters and router, /api/stop-all and /api/resume, red button; remote workers #470). Audited 2026-12-16. Was: reviewed 2026-12-13 by a fresh subagent (10 findings, folded in below). The user approved the idea and the order (thumbs-up on #250: build after #262 step 1).
 

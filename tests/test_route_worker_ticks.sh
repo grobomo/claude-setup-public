@@ -23,7 +23,7 @@ import json, sys
 r = [json.loads(x) for x in open(sys.argv[1])]
 assert len(r) == 3, r
 assert set(r[0]) == {"t", "w", "state", "why", "queued_ok"}
-assert (r[0]["w"], r[0]["state"], r[0]["why"], r[0]["queued_ok"]) == ("w1", "no-cards", "A,B", 2)
+assert (r[0]["w"], r[0]["state"], r[0]["why"], r[0]["queued_ok"]) == ("w1", "no-cards", "A:2,B:1", 2)
 assert r[1]["why"] == "" and r[2]["state"] == "limits"
 PY
 # bounded: a huge file is cut to its newest half

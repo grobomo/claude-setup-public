@@ -1,4 +1,5 @@
 # Run the comms-app browser check before you push (#670)
+<!-- Index: Run the comms-app browser check before you push || tools/check-comms-app-browser: CI's Playwright check in the offline browser image (#670) -->
 
 CI runs `modules/comms-app/tests/take-screenshots.sh` (Playwright, ~2700 lines of checks) on every comms-app change. A worker has no Chrome, so fixes used to be blind: push, wait 7-20 min, read the FAIL line, push again, and the 2 fix runs (MAX_FIXES) were gone (PR 396, 411, 448, 2026-12-15).
 

@@ -1,4 +1,5 @@
 # 0009 Hardening baseline: OpenSCAP CIS profile from the distro
+<!-- Index: 0009 Hardening baseline: OpenSCAP CIS profile || (proposed) -->
 
 Date: 2026-12-06. Status: proposed.
 

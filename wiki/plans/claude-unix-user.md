@@ -1,4 +1,5 @@
 # Plan: Claude runs as its own Unix user (#8)
+<!-- Index: Claude as its own Unix user (#8) -->
 
 Status: building: step 6 left (changelog rows; sudo-window README Limits still says "todo"). Steps 1-5 done 2026-12-09 via claude-user-migration.md. Decision: [0024](../decisions/0024-claude-own-unix-user.md).
 

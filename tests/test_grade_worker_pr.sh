@@ -99,6 +99,20 @@ echo "$out" | grep -q 'counts ok' && ok "'$t' is no claim -> counts ok" || no "l
 done
 good; bodystat; echo "1 passed" >> "$T/body"; run
 echo "$out" | grep -q 'counts ok' && ok "no check helper -> counts skipped" || no "skip ($out)"
+# #1515: "PASS  R0 x" is no claim; mutation output is no claim; real claims still count
+cdiff; bodystat; printf 'PASS  R0 the add ran\nPASS  R1 the sub ran\n' >> "$T/body"; run
+echo "$out" | grep -q 'counts ok' && ok "'PASS  R0 x' is no claim (#1515)" || no "R0 ($out)"
+cdiff; bodystat; echo "passed: 3" >> "$T/body"; run
+echo "$out" | grep -q 'counts ok' && ok "'passed: 3' vs 3 checks -> counts ok" || no "passed 3 ($out)"
+cdiff; bodystat; echo "passed 2" >> "$T/body"; run
+echo "$out" | grep -q 'counts FAIL' && ok "'passed 2' vs 3 checks -> counts FAIL" || no "passed 2 ($out)"
+cdiff; bodystat; printf '## Mutation result\n\nmutant run: passed 2 failed 1\n\n## Next\n' >> "$T/body"; run
+echo "$out" | grep -q 'counts ok' && ok "mutation section 'passed 2 failed 1' ignored" || no "mutation ($out)"
+cdiff; bodystat; printf '## Mutation result\npassed 2\n## Tests\npassed 2\n' >> "$T/body"; run
+echo "$out" | grep -q 'counts FAIL' && ok "claim after the mutation section still counts" || no "after mut ($out)"
+M3="$T/mut3"; sed 's/\[ \\t:=\]{0,3}(\\d+)/\\D{0,3}(\\d+)/' "$G" > "$M3"
+cdiff; bodystat; printf 'PASS  R0 the add ran\n' >> "$T/body"
+out=$(python3 "$M3" --diff "$T/diff" --body "$T/body" --files "$T/files"); echo "$out" | grep -q 'counts FAIL' && ok "mutant: old regex -> R0 test catches" || no "R0 mutant survived"
 # mutants: each check disabled must break its test
 M="$T/mut"; sed 's/^        ("stat", not sp, sp),$/        ("stat", True, sp),/' "$G" > "$M"
 cdiff; bodystat; sed -i '/lessons.md |/d' "$T/body"

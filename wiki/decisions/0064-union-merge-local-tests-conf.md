@@ -1,4 +1,5 @@
 # 0064 Union merge for tools/local-tests.conf (#485)
+<!-- Index: 0064 Union merge for tools/local-tests.conf (#485) || superseded by 0065 -->
 
 Status: superseded by 0065 (2026-12-14)
 

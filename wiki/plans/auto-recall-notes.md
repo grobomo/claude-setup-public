@@ -1,4 +1,5 @@
 # Plan: auto-recall of lessons and decisions (#1147)
+<!-- Index: Auto-recall of lessons and decisions (#1147) || planned -->
 
 Status: planned (2026-12-17), reviewed by a fresh subagent; from the user's request on #1147: "build an agent that automatically fetches relevant decisions and lessons based on what you're doing ... status lines ... can be vague".
 
