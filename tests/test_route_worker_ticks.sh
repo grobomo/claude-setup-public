@@ -74,6 +74,12 @@ PY
 python3 -I "$T/e.py" >"$T/e.out"
 [ "$(head -1 "$T/e.out")" = "assign,cards" ] && [ "$(tail -1 "$T/e.out")" = "no-step-error" ] \
   && ok "error tick names failed steps" || no "error_why"
-grep -q '"state": "error", "why": error_why(errors)' "$D/tools/route-cards-to-workers" \
-  && ok "error verdict carries why" || no "error verdict wiring"
+# real tick: cards read returns junk -> row why=cards
+rm -f "$S/k.jsonl" "$S/hb.json"
+skip ROUTE_CARDS_CMD="echo notjson" python3 -I "$R" >"$T/o3" 2>&1
+python3 -I - "$S/k.jsonl" <<'PY2' && ok "failed cards read: row why=cards" || no "tick why: $(tail -5 "$T/o3")"
+import json, sys
+r = [json.loads(x) for x in open(sys.argv[1])]
+assert [(x["w"], x["state"], x["why"]) for x in r] == [("w1", "error", "cards"), ("w2", "error", "cards")], r
+PY2
 exit $fail
