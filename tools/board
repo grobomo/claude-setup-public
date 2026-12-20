@@ -2072,6 +2072,12 @@ def likely_twin(a, b):
     return bool(twin_paths(a[1]) & twin_paths(b[1])) and len(twin_terms(a[0]) & twin_terms(b[0])) >= 2
 
 
+def names_card(n, *texts):
+    """#1641: True when any text mentions "#N" (not "#N0"): a card that names
+    another is a planned follow-up of it, never its twin."""
+    return any(re.search(rf"#{n}(?!\d)", t or "") for t in texts)
+
+
 def open_issue_rows(repo):
     """#1641: open issues of REPO as {number, title, body}; one gh call."""
     rows = gh("issue", "list", "-R", repo, "--state", "open", "--limit", "500",
@@ -2091,6 +2097,8 @@ def find_twin(repo, title, body):
         print("board: twin check skipped (gh read failed)", file=sys.stderr)
         return None
     for r in rows:
+        if names_card(r["number"], title, body):
+            continue
         if likely_twin((title, body), (r.get("title"), r.get("body"))):
             return r["number"], r.get("title")
     return None
@@ -2188,6 +2196,8 @@ def lint(b, days=None, now=None):
             if (n1, n2) in seen_pairs:
                 continue
             r1, r2 = rows[n1], rows[n2]
+            if names_card(n1, r2["title"], r2["body"]) or names_card(n2, r1["title"], r1["body"]):
+                continue
             if likely_twin((r1["title"], r1["body"]), (r2["title"], r2["body"])):
                 out.append(f"#{n1} and #{n2} look like twins (same file, same key terms): "
                            f"{r1['title']!r} / {r2['title']!r}")

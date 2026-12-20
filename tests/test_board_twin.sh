@@ -58,8 +58,12 @@ add "Other tool: tier P exit 4 in deploy" "tools/deploy-main"
 check "5 shared path but 1 shared term: passes" '[ $rc = 0 ]'
 add "Deploy tool phase 3: reload units" "Edit tools/deploy-main."
 check "6 phase 2 vs phase 3 sibling passes" '[ $rc = 0 ]'
-add "Deploy tool reload units (part of #1700)" "Edit tools/deploy-main."
+add "Deploy tool reload units (same work)" "Edit tools/deploy-main."
 check "7 same words, no phase marker: refused" '[ $rc = 3 ]'
+add "Manager step from PR 1: #1591 approve-pr tier P exit 4" "tools/approve-pr"
+check "11 follow-up naming #1591 is not its twin" '[ $rc = 0 ]'
+add "approve-pr tier P exit 4 for #15910" "tools/approve-pr"
+check "12 #15910 does not count as naming #1591" '[ $rc = 3 ]'
 add "approve-pr tier P exit 4 again" "tools/approve-pr" --not-twin "#1591: other bug, merged"
 check "8 --not-twin passes" '[ $rc = 0 ]'
 check "9 reason is in the body" 'grep -q "Not a twin of #1591: other bug, merged" "$CALLS"'
