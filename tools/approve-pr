@@ -207,6 +207,9 @@ def main(a):
     else:
         body = f"Manager: OK on {head[:12]}."
         body += f" {over or reason}" if (over or reason) else ""
+        sys.path.insert(0, HERE)
+        import claim_gate  # #1607: evidence gate on the posted review
+        claim_gate.require(body, "approve-pr")
         r = subprocess.run(["gh", "pr", "review", n, "-R", repo,
                             "--comment", "-b", body])
         if r.returncode:

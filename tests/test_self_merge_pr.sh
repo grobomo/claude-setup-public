@@ -313,7 +313,7 @@ t "#633 .ok but no review and not refused: exit 2" '[ $rc = 2 ] && ! merged'
 rm -f "$RD"/*
 
 # #606: tools/approve-pr writes that file (0600), then a trail comment
-cp "$D/tools/approve-pr" "$T/tools/"
+cp "$D/tools/approve-pr" "$D/tools/claim_gate.py" "$T/tools/"
 printf '#!/bin/bash\necho "$*" >>"%s/say.log"\nexit $(cat "%s/say.rc")\n' "$T" "$T" >"$T/bin/fake-secretary"
 chmod +x "$T/bin/fake-secretary" "$T/tools/approve-pr"
 AP() { out=$(SECRETARY=$T/bin/fake-secretary "$T/tools/approve-pr" "$@" 2>&1); rc=$?; }

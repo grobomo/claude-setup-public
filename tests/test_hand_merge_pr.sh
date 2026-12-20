@@ -22,7 +22,7 @@ cp "$D/modules/claude/continuous-work/guard-protected-merge.py" \
    "$D/modules/claude/continuous-work/block-sudo-probes.py" "$M/"
 cp "$D/tools/hand-merge-pr" "$D/tools/route-merge-green-prs" \
    "$D/tools/check-protected-paths" "$D/tools/gh_limit.py" \
-   "$D/tools/approve-pr" "$D/tools/steps-to-pending" "$D/tools/duty-ledger" \
+   "$D/tools/approve-pr" "$D/tools/claim_gate.py" "$D/tools/steps-to-pending" "$D/tools/duty-ledger" \
    "$D/tools/merge_lock.py" "$D/tools/refresh_slot.py" "$D/tools/merge_batch_tokens.py" "$D/tools/merge_batch_sweep.py" "$D/tools/merge_priority.py" "$D/tools/merge_batch_bisect.py" "$D/tools/atomic_write.py" "$D/tools/atomic_write.py" "$T/tools/"
 cp "$D/.github/CODEOWNERS" "$T/.github/"
 cat >"$T/bin/gh" <<GH

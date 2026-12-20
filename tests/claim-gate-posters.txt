@@ -1,0 +1,20 @@
+# Every tool that posts to GitHub (#1607). FILE|KIND|NOTE
+# gated: file calls the claim gate. exempt: NOTE is the reason.
+# via-secretary: posts only through `secretary say|done`, gated there.
+# mention: only names a command in text, posts nothing.
+tools/secretary|gated|say, done, review-notes (via close); queue time
+tools/approve-pr|gated|gh pr review body, then secretary say
+tools/board|via-secretary|qa-note posts with secretary say -F
+tools/answer-flag|via-secretary|secretary say
+tools/hand-merge-pr|via-secretary|say --machine hand-merge-pr: fixed "PR N merged by hand" line, logged exempt
+tools/route-prs|mention|reads only; posts nothing
+tools/route-start|exempt|two_processes: fixed router text, no result claim
+tools/route-act|exempt|fixed "[auto-review] changes" text built by the script
+tools/deploy-main|exempt|fixed deploy notes, machine text
+tools/post-major-digest|exempt|fixed twice-daily digest, machine text
+tools/build-merge-batch|exempt|gh pr create with fixed batch body
+tools/approval-queue|exempt|gh pr create with fixed retire body
+tools/finish-deploy-requests|exempt|gh pr create with fixed retire body
+tools/grade-worker-pr|mention|help text only
+tools/dispatch-queued-cards|mention|comment text only
+tools/audit-manager-role|mention|comment text only

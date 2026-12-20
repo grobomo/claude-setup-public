@@ -1,0 +1,11 @@
+# TRIGGER|text that states a result. Each must need Evidence.
+fixed|The bug is fixed.
+merged|PR is merged
+passes|The test passes now
+passed|All checks passed
+passing|CI is passing
+done|It is done
+works|The button works
+number|Ran 12 tests
+number|Took 30 min
+because|It failed because of the cache
