@@ -39,21 +39,42 @@ def worker_states(lines, since, now, max_gap=MAX_GAP):
 
 
 def no_cards_causes(lines, since, now, max_gap=MAX_GAP):
-    """#939: ({cause: seconds}, no-cards seconds in all). A no-cards worker
-    row may carry "why": {cause: [count, [cards]]} (the router, #939); the
-    beat's time counts for every cause named there, so causes overlap and
-    may add up to more than the total. A row with no "why" (before #939)
-    counts as cause "?"."""
-    by, total = {}, 0
+    """#939, #1533: (by, total, seen). by = {cause: seconds}, total = no-cards
+    seconds in all, seen = {cause: seconds of beats where the cause appeared}.
+    A no-cards worker row may carry "why": {cause: [count, [cards]]} (the
+    router, #939). The beat's time is split across its causes by count, so
+    by adds up to total. If "A" (none queued) is present the whole beat
+    goes to A. A row with no "why" (before #939), or with no usable count,
+    goes to "?". seen is the old overlap figure: every cause named in a
+    beat gets the whole beat, so seen may add up to more than total."""
+    by, seen, total = {}, {}, 0
     for workers, gap in _beats(lines, since, now, max_gap):
         for v in workers.values():
             if not isinstance(v, dict) or v.get("state") != "no-cards":
                 continue
             total += gap
             why = v.get("why")
-            for c in (why if isinstance(why, dict) and why else {"?": 0}):
-                by[c] = by.get(c, 0) + gap
-    return by, total
+            if not (isinstance(why, dict) and why):
+                why = {"?": 0}
+            for c in why:
+                seen[c] = seen.get(c, 0) + gap
+            if "A" in why:
+                share = {"A": 1.0}
+            else:
+                cnt = {c: _count(x) for c, x in why.items()}
+                n = sum(cnt.values())
+                share = {c: k / n for c, k in cnt.items()}
+            for c, f in share.items():
+                by[c] = by.get(c, 0) + gap * f
+    return by, total, seen
+
+
+def _count(x):
+    """The router's count for one cause; 1 if missing or not a number > 0."""
+    k = x[0] if isinstance(x, (list, tuple)) and x else x
+    if isinstance(k, bool) or not isinstance(k, (int, float)) or k <= 0:
+        return 1
+    return k
 
 
 IDLE_CAP = 10 * 60  # #996: a gap counts for at most 10 min
