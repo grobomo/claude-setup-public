@@ -91,6 +91,14 @@ elif p.startswith("repos/o/r/issues?"):
       {"number": 3, "title": "a PR", "labels": [], "updated_at": "2026-01-03T00:00:00Z", "pull_request": {}},
       {"number": 4, "title": "P0 next", "labels": [{"name": "P0"}] + ([{"name": "pinned"}] if os.path.exists(os.environ.get("GH_NEW", "") + "_pin4") else []), "updated_at": "2026-01-01T00:00:00Z",
        "body": "Zebra details " + "x" * 3000}]))
+elif p.startswith("repos/o/m/issues?"):  # #1701: manager repo; 1 is also in o/r
+    print(json.dumps([{"number": n, "title": "manager card %d" % n, "labels": [], "comments": 0,
+                       "updated_at": "2026-01-01T00:00:00Z", "body": "m"} for n in (1, 50)]))
+elif p in ("repos/o/m/issues/1", "repos/o/m/issues/50"):
+    print(json.dumps({"title": "manager card " + p.split("/")[-1], "html_url": "https://github.com/" + p,
+                      "created_at": "2026-01-01T00:00:00Z", "body": "manager body"}))
+elif p.startswith("repos/o/m/issues/50/comments") or p.startswith("repos/o/m/issues/1/comments"):
+    print("[]")
 elif p.startswith("repos/o/r/labels"):
     print(json.dumps([{"name": "P2"}, {"name": "project:alpha"}, {"name": "project:beta"}, {"name": "bug"}]))
 elif p.startswith("repos/o/r/issues/comments?"):  # newest first
