@@ -517,6 +517,9 @@ def check_and_merge(sweep, gh, n, pr, tok=None, sec="", guard=None):
 
 def after_merge(n, pr, card, part, bad, over, sweep, board, sec):
     """3-4: board and decision steps, outside the lock."""
+    # #1607: these say lines are fixed text; the evidence gate exempts
+    # this poster by name (logged).
+    os.environ["CLAIM_GATE_MACHINE"] = "hand-merge-pr"
     if bad:
         run(sec, "say", "--no-ask", board_ref(card or part),
             f"PR {n} merged by hand over auto-review changes: {over}")

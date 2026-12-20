@@ -1,0 +1,160 @@
+"""claim_gate: the evidence gate on GitHub replies (#1607, B10a of #1420).
+
+One shared function for every poster of prose (decision 0140):
+  problems = claim_gate.check(text, poster)   # [] = allow
+
+A reply that states a result (TRIGGERS) must carry an "Evidence:" or
+"Sources:" part. Each entry must be a URL, OWNER/REPO#N, a commit sha,
+path:line, or a file saved by tools/keep-output; each is checked to
+exist (gh, git, file). No model here: B10b adds that through the hook
+point tools/check-claims FILE (exit 0 = allow), called last.
+Break-glass: STATE_DIR/claim-gate-break-glass.json {reason, expires}
+(max 4 h), every use is logged to STATE_DIR/claim-gate.log.
+"""
+import json, os, re, subprocess, tempfile, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+MAX_BREAK_GLASS = 4 * 3600
+
+# What counts as stating a result. Kept in tests/fixtures/claim-gate-triggers.txt
+# as examples; a word list here is the fast first filter only (B10b judges).
+TRIGGERS = re.compile(
+    r"\b(fixed|merged|passes|passed|passing|done|works|because)\b"
+    r"|\b\d+\s*(%|tests?|files?|lines?|PRs?|cards?|min(utes?)?|s|sec|"
+    r"seconds?|hours?|failures?|errors?|commits?)\b", re.I)
+SECTION = re.compile(r"(?im)^[ \t>*_-]*(evidence|sources)\s*:[ \t*_]*(.*)$")
+# Machine voices post fixed text; they are exempt (listed in
+# tests/claim-gate-posters.txt with the reason).
+EXEMPT_POSTERS = {"secretary say --as router", "secretary say --as service",
+                  "hand-merge-pr"}  # fixed "PR N merged by hand" lines
+
+
+def state_dir():
+    return (os.environ.get("STATE_DIR")
+            or os.path.expanduser("~/.local/state/claude-setup"))
+
+
+def kept_dir():
+    return os.path.join(state_dir(), "kept-output")
+
+
+def log(event, **kw):
+    try:
+        os.makedirs(state_dir(), exist_ok=True)
+        with open(os.path.join(state_dir(), "claim-gate.log"), "a") as f:
+            f.write(json.dumps(dict(t=int(time.time()), event=event, **kw)) + "\n")
+    except OSError:
+        pass
+
+
+def break_glass(poster):
+    """True if a valid flag (reason, unexpired, <= 4 h) is set; logs the use."""
+    try:
+        d = json.load(open(os.path.join(state_dir(), "claim-gate-break-glass.json")))
+        reason, exp = str(d["reason"]).strip(), float(d["expires"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    now = time.time()
+    if not reason or exp <= now or exp > now + MAX_BREAK_GLASS:
+        return False
+    log("break-glass", poster=poster, reason=reason)
+    return True
+
+
+def split(text):
+    """(body before the section, [entries]) -- entries None if no section."""
+    m = SECTION.search(text)
+    if not m:
+        return text, None
+    entries, rest = [], [m.group(2)]
+    for line in text[m.end():].splitlines():
+        if re.match(r"^\s*([-*]|\d+[.)])\s+\S", line) or (line.startswith((" ", "\t")) and line.strip()):
+            rest.append(line)
+        elif not line.strip() and len(rest) == 1 and not rest[0].strip():
+            continue
+        else:
+            break
+    for chunk in rest:
+        chunk = re.sub(r"^\s*([-*]|\d+[.)])\s+", "", chunk)
+        for e in re.split(r"[\s,]+", chunk.strip()):
+            e = e.strip("`*_()<>;")
+            if e:
+                entries.append(e)
+    return text[:m.start()], entries
+
+
+def _run(cmd, cwd=None):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=30, cwd=cwd).returncode
+    except (OSError, subprocess.TimeoutExpired):
+        return 99
+
+
+def entry_problem(e):
+    """None if the entry exists, else why not."""
+    root = os.environ.get("CLAIM_GATE_GIT_DIR") or os.path.dirname(HERE)
+    if re.fullmatch(r"https?://[^\s/]+\.[^\s/]+\S*", e):
+        return None  # shape only; B10b opens it
+    m = re.fullmatch(r"([\w.-]+/[\w.-]+)#(\d+)", e)
+    if m:
+        gh = os.environ.get("GH", "gh")
+        ok = _run([gh, "api", f"repos/{m.group(1)}/issues/{m.group(2)}", "--silent"]) == 0
+        return None if ok else f"{e}: not found on GitHub"
+    if re.fullmatch(r"[0-9a-f]{7,40}", e):
+        ok = _run(["git", "cat-file", "-e", e + "^{commit}"], cwd=root) == 0
+        return None if ok else f"{e}: no such commit"
+    m = re.fullmatch(r"([\w./-]+):(\d+)", e)
+    if m:
+        p = m.group(1) if os.path.isabs(m.group(1)) else os.path.join(root, m.group(1))
+        try:
+            n = sum(1 for _ in open(p, errors="replace"))
+        except OSError:
+            return f"{e}: file not found"
+        return None if 1 <= int(m.group(2)) <= n else f"{e}: file has {n} lines"
+    kd = os.path.realpath(kept_dir())
+    if os.path.isabs(e) and os.path.realpath(e).startswith(kd + os.sep):
+        return None if os.path.isfile(e) else f"{e}: saved output file missing"
+    return f"{e}: not a URL, OWNER/REPO#N, sha, path:line or keep-output file"
+
+
+def check(text, poster):
+    """[] = allow; else a list of what is missing (each line is a reason)."""
+    if poster in EXEMPT_POSTERS:
+        log("exempt", poster=poster)
+        return []
+    body, entries = split(text)
+    body = re.sub(r"(?s)<!--.*?-->", " ", body)  # ask buttons are not claims
+    if not TRIGGERS.search(body):
+        return []
+    if break_glass(poster):
+        return []
+    if entries is None:
+        return ["states a result (e.g. %r) but has no 'Evidence:' or 'Sources:' part"
+                % TRIGGERS.search(body).group(0)]
+    if not entries:
+        return ["'Evidence:'/'Sources:' part is empty"]
+    bad = [p for p in map(entry_problem, entries) if p]
+    if bad:
+        return bad
+    hook = os.environ.get("CLAIM_GATE_HOOK") or os.path.join(HERE, "check-claims")  # B10b hook point
+    if os.access(hook, os.X_OK):
+        with tempfile.NamedTemporaryFile("w", suffix=".txt") as f:
+            f.write(text)
+            f.flush()
+            r = subprocess.run([hook, f.name], capture_output=True, text=True)
+        if r.returncode:
+            return ["check-claims refused: " + (r.stdout + r.stderr).strip()[:500]]
+    return []
+
+
+def require(text, poster):
+    """For posters: raise SystemExit(2) with the reasons if refused."""
+    probs = check(text, poster)
+    if probs:
+        log("refused", poster=poster, n=len(probs))
+        import sys
+        print("refused by the evidence gate (#1607):\n  - "
+              + "\n  - ".join(probs)
+              + "\nAdd 'Evidence: ENTRY ...' (URL, OWNER/REPO#N,"
+              " sha, path:line, or tools/keep-output file).", file=sys.stderr)
+        raise SystemExit(2)

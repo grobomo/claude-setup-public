@@ -1,0 +1,14 @@
+#!/usr/bin/env python3
+"""claim-gate POSTER [FILE]: the evidence gate for shell posters (#1607).
+
+Reads the reply from FILE (or stdin). Exit 0 = allow; exit 2 = refused,
+reasons on stderr. Python posters import claim_gate instead.
+"""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import claim_gate
+
+if len(sys.argv) not in (2, 3):
+    sys.exit("usage: claim-gate POSTER [FILE]")
+text = open(sys.argv[2]).read() if len(sys.argv) == 3 else sys.stdin.read()
+claim_gate.require(text, sys.argv[1])
