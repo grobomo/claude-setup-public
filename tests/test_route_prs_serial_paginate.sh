@@ -16,6 +16,7 @@ case "\$1 \$2" in
   "pr list") python3 -I -c '
 import json
 print(json.dumps([{"number":n,"state":"OPEN","url":"u","mergeable":"MERGEABLE","headRefName":"claude3/9-x","headRefOid":"a","mergedAt":None,"body":"","statusCheckRollup":[],"updatedAt":""} for n in range(1,7)]))' ;;
+  "pr view") echo "{\"number\":\$3,\"mergeable\":\"MERGEABLE\",\"statusCheckRollup\":[]}" ;;
   "api --paginate")
     mkdir "$T/busy" 2>/dev/null || echo overlap >>"$T/ov"
     sleep 0.05
