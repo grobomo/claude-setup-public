@@ -96,14 +96,16 @@ echo '[[{"filename":"README.md"}]]' >"$T/files.json"
 
 # #1606: exit 4 (tier P) is not a failure; other codes stay fail closed
 for c in 4 2 3; do
-  printf '#!/bin/bash\ncat >/dev/null\necho "tier-p: tools/x"\nexit %s\n' $c >"$T/bin/cpp$c"
-  chmod +x "$T/bin/cpp$c"
+  mkdir -p "$T/fake$c"; cp "$AP" "$T/fake$c/approve-pr"
+  printf '#!/bin/bash\ncat >/dev/null\necho "tier-p: tools/x"\nexit %s\n' $c >"$T/fake$c/check-protected-paths"
+  chmod +x "$T/fake$c/check-protected-paths"
 done
-pre; echo "$P" >"$T/files.json"; CHECK_PROTECTED_PATHS=$T/bin/cpp4 go2 479
+# no env override exists: HERE (next to the copied tool) picks the fake
+pre; echo "$P" >"$T/files.json"; AP=$T/fake4/approve-pr go2 479
 t "tier P (exit 4): line, rc 0, .ok, no review" '[ $rc = 0 ] && [ -f "$R.ok" ] && ! grep -q "^pr review" "$T/gh.log" && grep -q "^tier P: sweep merges after the forced self-review (ADR 0133); no review posted$" <<<"$out"'
-pre; echo "$P" >"$T/files.json"; CHECK_PROTECTED_PATHS=$T/bin/cpp2 go2 479
+pre; echo "$P" >"$T/files.json"; AP=$T/fake2/approve-pr go2 479
 t "checker exit 2: fail closed, exit 6" '[ $rc = 6 ] && grep -q "protected check failed" <<<"$out" && ! grep -q "^pr review" "$T/gh.log"'
-pre; CHECK_PROTECTED_PATHS=$T/bin/cpp3 go2 479
+pre; AP=$T/fake3/approve-pr go2 479
 t "checker exit 3: fail closed, exit 6" '[ $rc = 6 ]'
 echo '[[{"filename":"README.md"}]]' >"$T/files.json"
 

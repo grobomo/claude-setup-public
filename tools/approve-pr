@@ -132,8 +132,7 @@ def protected_hits(repo, n):
         return None
     if not files:
         return None
-    chk = (os.environ.get("CHECK_PROTECTED_PATHS")
-           or os.path.join(HERE, "check-protected-paths"))
+    chk = os.path.join(HERE, "check-protected-paths")
     r = subprocess.run([chk],
                        input="\n".join(files) + "\n",
                        capture_output=True, text=True)
