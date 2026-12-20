@@ -114,7 +114,7 @@ Lane A:
 | A3 | built | #1591 |
 
 - A1 reason log: d123f67a.
-- A2 single merger: tools/merge_batch_tokens.py:7 (freeze). Left: confirm retarget-stacked-prs and update-pr-branch-if-stale respect it, then remove merge-batch/STOP (no card yet).
+- A2 single merger: tools/merge_batch_tokens.py:7 (freeze). Freeze checks built: tools/retarget-stacked-prs:247 (#1707, 6221ebf6) and tools/update-pr-branch-if-stale:39 (#1705, d0d81fe0) skip PRs in a live batch token. Left: remove merge-batch/STOP (#1710).
 - A3 auto-approve: tools/review-worker-pr:315 (AUTO_APPROVE), bb48cba2, revert card #1560.
 
 Lane B:
@@ -124,7 +124,7 @@ Lane B:
 | B1 | built | #1593 |
 | B2 | built | #1594 |
 | B3 | built | #1424 |
-| B4 | left | #1595 |
+| B4 | built | #1706, #1709 |
 | B5 | built | #1596 |
 | B6 | built | #1597 |
 | B7 | built | #1598 |
@@ -139,22 +139,22 @@ Lane B:
 - B1 card writer: tools/route-cards-to-workers:125.
 - B2 flow line: tools/flow-line.
 - B3 assignment: ADR 0124 (#1422), tools/assignment.
-- B4 error ticks: #1595 and #1630 only name the failed step. No fix, and no proof of <= 1 min/h.
+- B4 error ticks: tools/error-tick-report names the cause (#1706, f2c97c43); `--check` proves the limit (#1709, c7034766). Run on the live logs on 2026-12-20 it printed 'ok: 0.00 error min/worker/h (max 1)', kept by tools/keep-output in kept-output/20261220-071225-5yVVXI.txt (state dir).
 - B5 manager-off: tools/manager-off.
 - B6 hooks: modules/claude/continuous-work/deny-pipeline-actions.py:81.
 - B7 breach wake: modules/claude/continuous-work/wake-idle-claude.sh:285.
 - B8 reminders: tools/file-manager-reminders.
-- B9a: resolver at tools/board_repo.py:34, and `board add --manager`. The Project column check was not verified.
+- B9a: resolver at tools/board_repo.py:34, and `board add --manager`. Project column check: tools/check-manager-repo-project (#1711, 9d024b94). Run by a worker on 2026-12-20 it printed 'skip: gh cannot read the manager repo Projects' (kept-output/20261220-071225-ZmBnEd.txt): a worker token cannot read that repo, so the manager must run it to get a pass.
 - B9b: converted #1688, #1691, #1696, #1697. tools/card-repo-audit.allowlist still lists 7 tools with no board_repo: audit-manager-day, board, deploy-main, file-ux-walk-card, route-merge-green-prs, route-start, write-qa-notes. 4 more lines are stale (#1702).
 - B9c: tools/move-manager-cards exists. tools/route-cards-to-workers:85 still holds manager-labelled cards until the move has run.
 - B10a: tools/claim_gate.py. B10b: tools/check-claims.
 
 Left before the 4 h acceptance run (tools/check-manager-off-acceptance, #1681):
 
-1. B4: fix the error ticks.
+1. ~~B4: fix the error ticks.~~ Done: #1706, #1709.
 2. B9b: convert the 7 tools, drop the stale lines.
 3. B9c: run the move, then remove the label hold.
-4. A2: remove merge-batch/STOP after the freeze check.
+4. A2: ~~freeze check~~ done (#1705, #1707); remove merge-batch/STOP (#1710).
 5. B10: the rule in the global instructions is not verified here.
 
 ## Risks and rollback
