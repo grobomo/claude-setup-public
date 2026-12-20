@@ -74,7 +74,10 @@ Cards are issues in REPO; the column is the Project's Status field.
   board block N "WHY"               #410: #N truly waits (PR, other card):
                                     posts WHY (secretary say), adds the
                                     blocked label, tags its snapshot line
-                                    {blocked} so the Stop hook skips it now
+                                    {blocked} so the Stop hook skips it now.
+                                    #1675: WHY must name #M or PR M (bare
+                                    digits -> "waits on #M"); --manual
+                                    allows none ("(manual unblock)")
   board archive-done [--days N] [--dry-run]
                                     #802: archive Done cards whose issue is
                                     closed, last updated > N days ago (2);
@@ -138,6 +141,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from link_paths import linkify  # #418: same links as secretary comments
 from atomic_write import write_atomic  # noqa: E402  (#1102)
+import block_refs  # #1675: the refs unblock-cards can read
 import worker_card  # #1499: held_back is THE rule
 import gh_limit  # #669: call log + secondary-rate-limit backoff
 
@@ -1152,14 +1156,18 @@ class Board:
             text += f"\n\nTap ok if it works, problem if not. {TEST_ASK}"
         secretary_say(number, text, "the test steps (nothing moved)")
 
-    def block(self, number, why):
+    def block(self, number, why, manual=False):
         """#410: card truly waits (PR, other card): post why, add the
         blocked label, tag the snapshot line {blocked} at once. Without
         the tag the Stop hook listed the card until the wake timer's
-        next full `list` (15 min), so the manager looped on it."""
-        why = " ".join(why.split())
-        if not why:
-            die(f'#{number}: say why: board block {number} "waits on PR #M"', 2)
+        next full `list` (15 min), so the manager looped on it.
+        #1675: the reason must name #N or PR N (unblock-cards reads only
+        those); bare digits become "waits on #N"; --manual allows none."""
+        why = block_refs.block_note(why, manual)
+        if why is None:
+            die(f'#{number}: say what it waits on: board block {number} '
+                f'"waits on #M" or "waits on PR M" (--manual: a user wait '
+                f'with no ref)', 2)
         secretary_say(number, f"Blocked: {why}", "the reason (not blocked)")
         gh("issue", "edit", str(number), "-R", self.c["REPO"], "--add-label", BLOCKED_LABEL)
         snapshot_tag(number, BLOCKED_TAG)
@@ -2362,8 +2370,10 @@ def main(a):
     elif cmd == "verify" and len(a) >= 2 and a[1].lstrip("#").isdigit():
         note, steps, no_test = verify_args(a[2:])
         b.verify(a[1].lstrip("#"), note, steps, no_test)
-    elif cmd == "block" and len(a) == 3 and a[1].lstrip("#").isdigit():
-        b.block(a[1].lstrip("#"), a[2])
+    elif cmd == "block" and len(a) >= 3 and a[1].lstrip("#").isdigit() \
+            and len([x for x in a[2:] if x != "--manual"]) == 1:
+        b.block(a[1].lstrip("#"), [x for x in a[2:] if x != "--manual"][0],
+                manual="--manual" in a[2:])
     elif cmd == "archive-done":
         rest, days = a[1:], 2
         if rest[:1] == ["--days"] and len(rest) > 1 and rest[1].isdigit():

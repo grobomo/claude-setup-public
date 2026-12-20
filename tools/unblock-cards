@@ -40,6 +40,8 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from block_refs import REF, refs  # noqa: E402,F401  (#1675: shared with board block)
 GH = shlex.split(os.environ.get("GH") or "gh")
 SEC = shlex.split(os.environ.get("SECRETARY") or os.path.join(HERE, "secretary"))
 CARDS = shlex.split(os.environ.get("CARDS_CMD") or os.path.join(HERE, "board") + " cards-json")
@@ -47,19 +49,10 @@ BOARD = shlex.split(os.environ.get("BOARD_BIN") or os.path.join(HERE, "board"))
 LABEL = "blocked"
 HEAD = re.compile(r"^(?:\[[^\]\n]*\]\s*)?Blocked:", re.M)
 USED = re.compile(r"^(?:\[[^\]\n]*\]\s*)?Unblocked:", re.M)  # #1005
-REF = re.compile(r"\bPR\s*#?(\d+)|#(\d+)")
 AFTER = re.compile(r"^[ \t]*After:(.*)$", re.M | re.I)  # #1336
 CACHE = os.environ.get("UNBLOCK_AFTER_CACHE") or os.path.join(
     os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
     "claude-setup", "unblock-after.json")
-
-
-def refs(text):
-    """([issue numbers], [PR numbers]) named in text; a number named
-    as a PR is a PR, not a card."""
-    pr = {int(a) for a, _ in REF.findall(text) if a}
-    iss = {int(b) for _, b in REF.findall(text) if b}
-    return sorted(iss - pr), sorted(pr)
 
 
 def conf(key):
