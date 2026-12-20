@@ -155,7 +155,7 @@ Left before the 4 h acceptance run (tools/check-manager-off-acceptance, #1681):
 2. B9b: convert the 7 tools, drop the stale lines.
 3. B9c: run the move, then remove the label hold.
 4. A2: ~~freeze check~~ done (#1705, #1707); remove merge-batch/STOP (#1710).
-5. B10: the rule in the global instructions is not verified here.
+5. B10: the raw gh post deny hook is tested (#1712); the global-rule wording is not verified here.
 
 ## Risks and rollback
 
