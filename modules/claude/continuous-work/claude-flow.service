@@ -7,5 +7,7 @@ Description=Flow line: write one row to flow.jsonl
 [Service]
 Type=oneshot
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# Alarm actions (#1654): one script per action name.
+Environment=FLOW_ACTIONS_DIR=%h/claude-setup/modules/claude/continuous-work/flow-actions
 TimeoutStartSec=300
 ExecStart=/usr/bin/flock -n %t/claude-flow.lock /usr/bin/python3 -I %h/claude-setup/tools/flow-line tick

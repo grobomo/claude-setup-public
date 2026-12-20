@@ -117,4 +117,43 @@ tk $((N+300)); tk $((N+600)); n2=$(wc -l <"$T/ghcalls")
 tk $((N+900)); n3=$(wc -l <"$T/ghcalls")
 [ "$n3" -gt "$n2" ] && ok "tick: 15 min later gh is asked again" || no "tick: no PR refresh"
 [ "$(wc -l <"$FLOW_FILE")" = 4 ] && [ "$(sed -n 2p "$FLOW_FILE" | grep -c '"open_prs": 3')" = 1 ] && ok "tick: a row each time, PR part carried over" || no "tick rows"
+# #1654: the shipped actions (fake systemctl / systemd-run, no units)
+A=$D/modules/claude/continuous-work/flow-actions
+for n in card-writer-tick card-writer-p0 merger-run-now shrink-batch error-tick-report manager-action-card; do
+  [ -x "$A/$n" ] || no "action $n not shipped"
+done
+cat >"$T/sc" <<EOT
+#!/bin/sh
+echo "sc \$*" >>$T/calls
+case "\$*" in *is-active*) [ -f $T/busy ] ;; esac
+EOT
+printf '#!/bin/sh\necho "sr $*" >>%s/calls\n' "$T" >"$T/sr"
+printf '#!/bin/sh\necho "w1 error/assign 7"\n' >"$T/mb"
+chmod +x "$T/sc" "$T/sr" "$T/mb"
+echo ROUTE_ENABLED=1 >"$T/wenv"
+export FLOW_ACTION_SYSTEMCTL=$T/sc FLOW_ACTION_SYSTEMD_RUN=$T/sr FLOW_ACTION_BUSY=$T/mb FLOW_ACTION_ENV=$T/wenv
+L=$T/state/claude-setup/flow-actions.log
+: >"$FLOW_FILE"; rm -f "$T/calls"
+for i in 1 2; do
+  out=$(FLOW_ACTIONS_DIR=$A FLOW_NOW=$((N+i)) FLOW_GH=$T/gh2 FLOW_MEASURE=$T/measure ROUTE_WORKER_TICKS=$T/none "$F" row)
+done
+echo "$out" | grep -q "merger-run-now: started" && ok "shipped dir: fire event says started" || no "shipped fire: $out"
+grep -q "start --no-block claude-merge-sweep.service" "$T/calls" && ok "merger-run-now starts the sweep unit" || no "no sweep start"
+grep -q "merger-run-now (open_prs): started" "$L" && ok "action logs one line" || no "log: $(cat "$L")"
+touch "$T/busy"; : >"$T/calls"
+"$A/merger-run-now" x >/dev/null; r=$?
+[ $r = 0 ] && ! grep -q start "$T/calls" && ok "merger-run-now: no-op when the sweep runs" || no "busy sweep restarted"
+"$A/card-writer-tick" x >/dev/null
+tail -1 "$L" | grep -q "already runs" && ! grep -q "^sr" "$T/calls" && ok "card writer: no-op when its pass runs" || no "busy writer"
+rm -f "$T/busy"
+"$A/card-writer-p0" x >/dev/null
+grep -q "^sr --user --no-block --collect --unit=flow-card-writer .*tools/route-cards-to-workers$" "$T/calls" && ok "card writer: one router pass in its own unit" || no "writer: $(cat "$T/calls")"
+: >"$T/calls"; : >"$T/wenv"
+"$A/card-writer-tick" x >/dev/null
+! grep -q "^sr" "$T/calls" && tail -1 "$L" | grep -q "ROUTE_ENABLED" && ok "card writer: off when routing is off" || no "writer ran with routing off"
+"$A/error-tick-report" x >/dev/null
+tail -1 "$L" | grep -q "error/assign" && ok "error-tick-report logs the error causes" || no "err: $(tail -1 "$L")"
+for n in shrink-batch manager-action-card; do
+  "$A/$n" x >/dev/null && tail -1 "$L" | grep -q "no-op: .*no source" && ok "$n: logged no-op with reason" || no "$n"
+done
 exit $fail
