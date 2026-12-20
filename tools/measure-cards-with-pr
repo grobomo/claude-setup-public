@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""Cards moved to Now per hour, and the share that opened a PR (#1726, #1420).
+
+Usage: measure-cards-with-pr [--hours N] [--within H] [--now EPOCH] [--starts FILE]
+Read only. Counts, per hour of the last N hours (default 24), the cards
+moved to Now (rows {"t": epoch, "card": N} in FILE, default
+STATE_DIR/card-starts.jsonl; the board is private, so the start log is
+the source) and how many of them have a PR whose title starts with "#N"
+created within H hours (default 2) after the start. A start younger than
+H hours is "open": left out of the share, it may still get its PR.
+Prints JSON: {"hours":[{"h":0,"started":n,"with_pr":n,"open":n}],
+"started","with_pr","open","share"}; h=0 is the newest hour. share is
+with_pr / (started - open), or null with no closed start. Prints null
+when the start log is missing or gh fails or gives another shape (never
+a false 0).
+Source of PRs: gh pr list --state all --json number,title,createdAt.
+Env: FLOW_GH (default gh, tests), STATE_DIR. Exit: 0 printed, 2 usage.
+"""
+import calendar
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+
+def iso(s):
+    try:
+        return calendar.timegm(time.strptime(s[:19], "%Y-%m-%dT%H:%M:%S"))
+    except (ValueError, TypeError):
+        return None
+
+
+def load_starts(path):
+    """Newest start per card inside the file; None when unreadable."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return None
+    rows = []
+    for ln in lines:
+        try:
+            r = json.loads(ln)
+            rows.append((float(r["t"]), int(r["card"])))
+        except (ValueError, KeyError, TypeError):
+            continue
+    return rows
+
+
+def load_prs():
+    gh = os.environ.get("FLOW_GH", "gh")
+    try:
+        p = subprocess.run([gh, "pr", "list", "--state", "all", "--limit", "500",
+                            "--json", "number,title,createdAt"],
+                           capture_output=True, text=True, timeout=120)
+        prs = json.loads(p.stdout) if p.returncode == 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    if not isinstance(prs, list) or not all(isinstance(x, dict) for x in prs):
+        return None
+    out = {}  # card -> sorted PR creation times
+    for x in prs:
+        m = re.match(r"#(\d+)\b", str(x.get("title") or ""))
+        t = iso(x.get("createdAt"))
+        if m and t:
+            out.setdefault(int(m.group(1)), []).append(t)
+    return out
+
+
+def measure(starts, prs, now, hours, within):
+    rows = [{"h": h, "started": 0, "with_pr": 0, "open": 0} for h in range(hours)]
+    for t, card in starts:
+        h = int((now - t) // 3600)
+        if t > now or h >= hours:
+            continue
+        row = rows[h]
+        row["started"] += 1
+        if any(t <= p <= t + within * 3600 for p in prs.get(card, [])):
+            row["with_pr"] += 1
+        elif now - t < within * 3600:
+            row["open"] += 1
+    s = sum(r["started"] for r in rows)
+    w = sum(r["with_pr"] for r in rows)
+    o = sum(r["open"] for r in rows)
+    share = round(w / (s - o), 2) if s - o > 0 else None
+    return {"hours": rows, "started": s, "with_pr": w, "open": o, "share": share}
+
+
+def main(argv):
+    hours, within, now = 24, 2.0, time.time()
+    sdir = os.environ.get("STATE_DIR") or os.path.expanduser("~/.local/state/claude-setup")
+    path = os.path.join(sdir, "card-starts.jsonl")
+    args = list(argv)
+    try:
+        while args:
+            a = args.pop(0)
+            if a == "--hours":
+                hours = int(args.pop(0))
+            elif a == "--within":
+                within = float(args.pop(0))
+            elif a == "--now":
+                now = float(args.pop(0))
+            elif a == "--starts":
+                path = args.pop(0)
+            else:
+                raise ValueError(a)
+        if hours < 1 or within <= 0:
+            raise ValueError("range")
+    except (IndexError, ValueError):
+        print(__doc__, file=sys.stderr)
+        return 2
+    starts, prs = load_starts(path), load_prs()
+    if starts is None or prs is None:
+        print("null")
+        return 0
+    print(json.dumps(measure(starts, prs, now, hours, within)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
