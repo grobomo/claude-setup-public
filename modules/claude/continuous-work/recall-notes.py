@@ -28,7 +28,7 @@ Runs for `claude -p` workers too (they are the main users).
 Off switch: env RECALL_OFF=1 or the file STATE/recall/off.
 Hit log: STATE/recall/hits.jsonl {time, agent, event, query, notes}.
 Env (tests): STATE_DIR, RECALL_FIND (the search command),
-RECALL_MIN_SCORE, BOARD_SNAPSHOT, CLAUDE_STATUS_NAME.
+RECALL_MIN_SCORE, RECALL_SEARCH_S, BOARD_SNAPSHOT, CLAUDE_STATUS_NAME.
 """
 import getpass
 import importlib.util
@@ -45,6 +45,7 @@ EVENT = "PostToolUse"          # see the docstring: one place to switch
 MAX_CHARS = 1400
 QUERY_CHARS = 1500
 SEARCH_S = 5
+WARM_EVERY_S = 120
 
 
 def state():
@@ -124,12 +125,42 @@ def search(query, paths, min_score):
             "--limit-decisions", "2"]
     if paths:
         argv += ["--paths"] + paths
-    r = subprocess.run(argv, capture_output=True, text=True,
-                       timeout=SEARCH_S, stdin=subprocess.DEVNULL)
+    env = dict(os.environ, CLAUDE_SETUP_STATE=state())  # same STATE dir
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True, env=env,
+                           timeout=search_s(), stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        warm(cmd, env)  # the first run builds the index: do it aside
+        return []
     if r.returncode or not r.stdout.strip():
         return []
     return [h for h in json.loads(r.stdout)
             if float(h.get("score", 0)) >= min_score]
+
+
+def search_s():
+    try:
+        return float(os.environ.get("RECALL_SEARCH_S", SEARCH_S))
+    except ValueError:
+        return SEARCH_S
+
+
+def warm(cmd, env):
+    """Build the search index in a detached process, at most once per
+    WARM_EVERY_S, so a cold index (tens of seconds) never stalls a tool
+    call and the next call finds it cached."""
+    mark = os.path.join(state(), "recall", "warming")
+    try:
+        if time.time() - os.path.getmtime(mark) < WARM_EVERY_S:
+            return
+    except OSError:
+        pass
+    os.makedirs(os.path.dirname(mark), mode=0o700, exist_ok=True)
+    with open(mark, "w", encoding="utf-8") as f:
+        f.write("%d\n" % time.time())
+    subprocess.Popen([cmd, "index warm-up", "--json"], env=env,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
 
 
 def seen_path(session):

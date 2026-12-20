@@ -66,4 +66,9 @@ out=$(comp startup)
 check "16 SessionStart startup: silent" '[ -z "$out" ]'
 out=$(comp compact)
 check "17 SessionStart compact: re-recalled for the task" '[[ "$out" == *SessionStart* && "$out" == *"first lesson"* ]] && tail -1 "$T/find.log" | grep -q "Fix the frobnicator"'
+# slow (cold index): no stall, one detached warm-up, STATE passed on
+printf '#!/bin/sh\nprintf "%%s %%s\\n" "$1" "$CLAUDE_SETUP_STATE" >> "%s/warm.log"\n[ "$1" = "index warm-up" ] || sleep 3\n' "$T" > "$T/find"
+rm -f "$STATE_DIR/recall/warming" "$T/warm.log"
+out=$(RECALL_SEARCH_S=0.3 edit s9); out2=$(RECALL_SEARCH_S=0.3 edit s10); sleep 0.5
+check "18 slow search: silent, one detached warm-up per 2 min, same STATE" '[ -z "$out$out2" ] && [ "$(grep -c "^index warm-up" "$T/warm.log")" = 1 ] && grep -q "index warm-up $STATE_DIR" "$T/warm.log"'
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
