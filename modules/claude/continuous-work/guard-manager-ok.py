@@ -30,6 +30,10 @@ REVIEW = re.compile(r"(?<![\w.-])(?:\S*/)?gh\s+(?:-R\s+\S+\s+)?pr\s+"
 OK_ON = re.compile(r"Manager: OK on ([0-9a-f]{7,40})")
 OVERRIDE = re.compile(r"overrides auto-review:\s*\S")
 CHANGES = "[auto-review] changes"
+# Flags that take the next token as a value. -a/-c/-r (--approve,
+# --comment, --request-changes) take none: a PR number after them is
+# the PR (#1665: `--approve 1295` skipped the number, guard bypassed).
+VALUE_FLAGS = {"-b", "--body", "-F", "--body-file", "-R", "--repo"}
 
 
 def shell_text(command):
@@ -60,7 +64,7 @@ def reviews(command):
             elif t.startswith("--body-file="):
                 files.append(t.split("=", 1)[1])
             elif n is None and re.fullmatch(r"#?\d+", t) and (
-                    i == 0 or not toks[i - 1].startswith("-")):
+                    i == 0 or toks[i - 1] not in VALUE_FLAGS):
                 n = int(t.lstrip("#"))
         if n is not None:
             out.append((n, files))
