@@ -2475,22 +2475,34 @@ class Router:
         return bool(self.c.execute("SELECT 1 FROM routes WHERE worker=? AND state='running'",
                                    (w,)).fetchone())
 
-    def orphan_sendback(self, w, now):
+    def orphan_sendback(self, w, now, cards=()):
         """#1542: under P0 a p0-standby worker also runs the send-back fix
         of its OWN orphan PR (open PR on its branch, card has no route
-        row), as #1524 does for routed rows. Makes the route row so the
+        row), as #1524 does for routed rows. #1649: also the rebase of
+        an approved, conflicting orphan PR whose card is Queued with
+        worker-ok (oldest PR first). Makes the route row so the
         normal review/fix flow takes over. Returns the card or 0."""
         cmd = env("ROUTE_PRS_CMD", os.path.join(HERE, "route-prs"))
         routed = {c for (c,) in self.c.execute("SELECT card FROM routes")}
-        for o in json.loads(run(cmd, "--open") or "[]"):
+        queued = {c.get("number") for c in cards if c.get("status") == "Queued"
+                  and "worker-ok" in (c.get("labels") or [])}
+        opens = json.loads(run(cmd, "--open") or "[]")
+        for o in sorted(opens, key=lambda o: o.get("number") or 0):
             card = o.get("card")
             if o.get("worker") != w or not isinstance(card, int) or card in routed:
                 continue
             rows = json.loads(run(cmd, w, card) or "[]")
             p = next((x for x in rows if x.get("state") == "OPEN"
                       and x.get("number") == o.get("number")), None)
-            if not p or not p.get("changes") or p.get("fix"):
+            if not p:
                 continue
+            adopt = (p.get("fix") == "conflict" and card in queued
+                     and (p.get("ok_head") or self.has_ok(p["url"], p.get("head") or "")))
+            if not adopt and (not p.get("changes") or p.get("fix")):
+                continue
+            if adopt:
+                print(f"{w}: adopt under P0: conflict rebase only (#1649),"
+                      f" PR {p['number']} (#{card})")
             print(f"{w}: standby-fix orphan PR {p['number']} (#{card})")
             if self.dry:
                 print("  would start a fix run")
@@ -3793,7 +3805,7 @@ class Router:
                         v["why"] = f"standby-fix #{c_}"
                         continue
                 if p0 and not self.has_running(w):  # #1542: orphan PR send-back
-                    oc = self.orphan_sendback(w, now)
+                    oc = self.orphan_sendback(w, now, cards)
                     if oc:
                         v["state"] = "busy"
                         v["why"] = f"standby-fix orphan PR #{oc}"
