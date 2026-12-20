@@ -3,9 +3,15 @@
 (#1608, plan pipeline-rebuild-1420 B10b, decision 0140).
 
 Exit 0 = allow. Exit 1 = refuse, the reasons on stderr (one per line).
-Fails closed: a model error, a timeout (90 s), output that is not strict
-JSON (the first {...} object in the answer is taken; an answer that does
-not parse is retried once), a claim with no evidence entry, any "no" or "unclear" -> refuse.
+A claim with no evidence entry, unresolvable evidence, or a model "no" or
+"unclear" -> refuse. A model-CALL failure (timeout, exit code, bad
+envelope, no JSON object in the answer; the first {...} object is taken)
+is tried twice, each try with half of CHECK_CLAIMS_TIMEOUT. If the retry
+fails too, the post is allowed on the structural checks alone (an
+Evidence:/Sources: line whose entries all resolve) and logged
+"unchecked": true (decision 0146, #1670). Every failed try is kept in
+claims-raw/ in the state dir (stdout, stderr, exit code, seconds); the
+path is the "raw" field of the metric row.
 
 Steps: (1) one model call lists each claim, a verbatim quote of it (a
 claim whose quote is not in the reply is invented and dropped; requests
@@ -24,13 +30,15 @@ readthedocs.io; never a private or loopback address, no redirects).
 Env: CHECK_CLAIMS_MODEL (a command that reads the prompt on stdin and
 prints the answer; default: claude -p, claude-haiku-5-5, no tools),
 CHECK_CLAIMS_GH (default gh), CHECK_CLAIMS_STATE (cache and metrics dir,
-default ~/.local/state/claude-setup), CHECK_CLAIMS_TIMEOUT (default 90).
+default ~/.local/state/claude-setup), CHECK_CLAIMS_TIMEOUT (total per model call, default 90).
 CHECK_CLAIMS_ACTIVE=1 is set for the inner model call: hooks that see it
 must skip (recursion guard); if it is already set here, exit 0 at once.
 
 Metrics: one row per check in flow-claims.jsonl in the state dir
 (flow.jsonl has a single writer, tools/flow-line): t, refused, seconds,
-claims. Break-glass uses are logged by the B6 flag, not here.
+claims, outcome (allow|refuse|unchecked), unchecked, raw. `check-claims
+--counts [HOURS]` prints the outcome counts (default last 24 h).
+Break-glass uses are logged by the B6 flag, not here.
 """
 import hashlib
 import ipaddress
@@ -90,6 +98,13 @@ class Refuse(Exception):
     pass
 
 
+class ModelFail(Exception):
+    """The model call failed twice: not a verdict on the text (#1670)."""
+
+
+ATTEMPTS = []  # failed tries of this run: raw output kept for the log
+
+
 def model_cmd():
     custom = os.environ.get("CHECK_CLAIMS_MODEL")
     if custom:
@@ -100,38 +115,75 @@ def model_cmd():
             "--max-budget-usd", "0.3", "--output-format", "json"]
 
 
+def try_model(cmd, stdin, env):
+    """One try -> parsed JSON dict, or raise ValueError(reason)."""
+    t0 = time.time()
+    rec = {"cmd": cmd[0], "stdout": "", "stderr": "", "rc": None}
+    try:
+        try:
+            r = subprocess.run(cmd, input=stdin, capture_output=True,
+                               text=True, timeout=TIMEOUT / 2, env=env)
+        except subprocess.TimeoutExpired as e:
+            for k, v in (("stdout", e.stdout), ("stderr", e.stderr)):
+                rec[k] = v.decode("utf-8", "replace") if isinstance(
+                    v, bytes) else (v or "")
+            raise ValueError("model timed out")
+        except OSError as e:
+            raise ValueError("model could not start: %s" % e)
+        rec.update(stdout=r.stdout, stderr=r.stderr, rc=r.returncode)
+        if r.returncode != 0:
+            raise ValueError("model error (exit %d)" % r.returncode)
+        out = r.stdout
+        if not os.environ.get("CHECK_CLAIMS_MODEL"):
+            try:
+                env_ = json.loads(out)
+                if env_.get("is_error"):
+                    raise ValueError("model error")
+                out = env_["result"]
+            except (ValueError, KeyError, TypeError, AttributeError):
+                raise ValueError("model output is not the expected envelope")
+        d = first_object(out)
+        if d is None:
+            raise ValueError("model answer is not strict JSON")
+        return d
+    except ValueError as e:
+        rec.update(reason=str(e), seconds=round(time.time() - t0, 1))
+        ATTEMPTS.append(rec)
+        raise
+
+
 def call_model(system, data):
-    """One model call -> parsed strict JSON dict. Any problem -> Refuse."""
+    """One model call -> parsed JSON dict. Two tries; then ModelFail."""
     cmd = model_cmd()
     custom = bool(os.environ.get("CHECK_CLAIMS_MODEL"))
     if not custom:
         cmd += ["--append-system-prompt", system]
     stdin = data if not custom else system + "\n\n" + data
     env = dict(os.environ, CHECK_CLAIMS_ACTIVE="1")
-    for attempt in (1, 2):  # one retry, only when the answer does not parse
+    reason = ""
+    for _ in range(2):
         try:
-            r = subprocess.run(cmd, input=stdin, capture_output=True,
-                               text=True, timeout=TIMEOUT, env=env)
-        except subprocess.TimeoutExpired:
-            raise Refuse("model timed out")
-        except OSError as e:
-            raise Refuse("model could not start: %s" % e)
-        if r.returncode != 0:
-            raise Refuse("model error (exit %d)" % r.returncode)
-        out = r.stdout
-        if not custom:
-            try:
-                env_ = json.loads(out)
-                if env_.get("is_error"):
-                    raise Refuse("model error")
-                out = env_["result"]
-            except (ValueError, KeyError, TypeError, AttributeError):
-                raise Refuse("model output is not the expected envelope")
-        d = first_object(out)
-        if d is not None:
-            return d
-        if attempt == 2:
-            raise Refuse("model answer is not strict JSON")
+            return try_model(cmd, stdin, env)
+        except ValueError as e:
+            reason = str(e)
+    raise ModelFail(reason)
+
+
+def keep_raw():
+    """Write the failed tries to claims-raw/; -> path or None."""
+    if not ATTEMPTS:
+        return None
+    try:
+        d = os.path.join(STATE, "claims-raw")
+        os.makedirs(d, exist_ok=True)
+        path = os.path.join(d, "%d-%d.json" % (time.time(), os.getpid()))
+        cap = [dict(a, stdout=a["stdout"][:MAX_EVIDENCE],
+                    stderr=a["stderr"][:MAX_EVIDENCE]) for a in ATTEMPTS]
+        with open(path, "w") as f:
+            json.dump(cap, f, indent=1)
+        return path
+    except OSError:
+        return None
 
 
 def first_object(out):
@@ -158,11 +210,11 @@ def parse_claims(d, text):
     """Claims whose quote is really in TEXT; the rest are invented, dropped."""
     items = d.get("claims")
     if not isinstance(items, list):
-        raise Refuse("claim list missing")
+        raise ModelFail("claim list missing")
     out = []
     for it in items:
         if not isinstance(it, dict) or not isinstance(it.get("claim"), str):
-            raise Refuse("claim list malformed")
+            raise ModelFail("claim list malformed")
         q = it.get("quote")
         if not isinstance(q, str) or not norm(q) or norm(q) not in norm(text):
             continue
@@ -283,7 +335,7 @@ def judge(claim, evidence):
                    "CLAIM: %s\n%s\n%s\n%s\n" % (claim, BEGIN, evidence, END))
     v = d.get("verdict")
     if v not in VERDICTS or len(d) != 1:
-        raise Refuse("verdict is not strict yes|no|unclear")
+        raise ModelFail("verdict is not strict yes|no|unclear")
     if v == "yes":
         os.makedirs(os.path.dirname(cp), exist_ok=True)
         with open(cp, "w") as f:  # plain-write: cache marker, a torn file only costs one re-check
@@ -291,44 +343,111 @@ def judge(claim, evidence):
     return v
 
 
+def evidence_entries(text):
+    """Entries named on Evidence:/Sources: lines (structural fallback)."""
+    out = []
+    for line in text.splitlines():
+        m = re.match(r"\s*[*_>#-]*\s*(?:evidence|sources?)\s*[*_]*:\s*(.*)",
+                     line, re.I)
+        if m:
+            for tok in re.split(r"[\s,;]+", m.group(1)):
+                tok = tok.strip("`*_()[]<>'\".")
+                if tok and tok not in out:
+                    out.append(tok)
+    return out
+
+
+def structural(text):
+    """No model: Evidence entries are present and each resolves."""
+    entries = evidence_entries(text)
+    if not entries:
+        return ["model unavailable and the reply has no Evidence: entry"]
+    reasons = []
+    for e in entries:
+        try:
+            load_evidence(e)
+        except Refuse as x:
+            reasons.append("%s (%s)" % (x, e))
+    return reasons
+
+
 def check(text):
-    """-> (reasons, number of claims). Empty reasons = allow."""
+    """-> (reasons, number of claims, unchecked). Empty reasons = allow."""
     if len(text) > MAX_REPLY:
-        return ["reply too long to check (%d bytes)" % len(text)], 0
+        return ["reply too long to check (%d bytes)" % len(text)], 0, False
     if not text.strip():
-        return [], 0
-    pairs = parse_claims(call_model(
-        LIST_PROMPT, "%s\n%s\n%s\n" % (BEGIN, text, END)), text)
+        return [], 0, False
+    try:
+        pairs = parse_claims(call_model(
+            LIST_PROMPT, "%s\n%s\n%s\n" % (BEGIN, text, END)), text)
+    except ModelFail:
+        return structural(text), 0, True
     if len(pairs) > MAX_CLAIMS:
         return ["%d claims, the limit is %d: split the reply"
-                % (len(pairs), MAX_CLAIMS)], len(pairs)
-    reasons = []
+                % (len(pairs), MAX_CLAIMS)], len(pairs), False
+    reasons, unchecked = [], False
     for claim, entry in pairs:
         if not entry:
             reasons.append("no evidence entry: %s" % claim)
             continue
         try:
-            v = judge(claim, load_evidence(entry))
+            ev = load_evidence(entry)
         except Refuse as e:
             reasons.append("%s: %s (%s)" % (claim, e, entry))
             continue
+        if unchecked:  # the model failed twice already: do not wait again
+            continue
+        try:
+            v = judge(claim, ev)
+        except ModelFail:
+            unchecked = True  # evidence resolved: the structural pass
+            continue
         if v != "yes":
             reasons.append("evidence says %s: %s (%s)" % (v, claim, entry))
-    return reasons, len(pairs)
+    return reasons, len(pairs), unchecked
 
 
-def log_metric(refused, secs, n):
+def log_metric(outcome, secs, n, raw):
+    row = {"t": int(time.time()), "refused": outcome == "refuse",
+           "outcome": outcome, "unchecked": outcome == "unchecked",
+           "seconds": round(secs, 1), "claims": n}
+    if raw:
+        row["raw"] = raw
     try:
         os.makedirs(STATE, exist_ok=True)
         with open(os.path.join(STATE, "flow-claims.jsonl"), "a") as f:
-            f.write(json.dumps({"t": int(time.time()), "refused": refused,
-                                "seconds": round(secs, 1),
-                                "claims": n}) + "\n")
+            f.write(json.dumps(row) + "\n")
     except OSError:
         pass
 
 
+def counts(hours):
+    c = {"allow": 0, "refuse": 0, "unchecked": 0}
+    since = time.time() - hours * 3600
+    try:
+        with open(os.path.join(STATE, "flow-claims.jsonl")) as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                o = r.get("outcome") or (
+                    "refuse" if r.get("refused") else "allow")
+                if r.get("t", 0) >= since and o in c:
+                    c[o] += 1
+    except OSError:
+        pass
+    print("claim checks, last %g h: allow=%d refuse=%d unchecked=%d"
+          % (hours, c["allow"], c["refuse"], c["unchecked"]))
+
+
 def main(argv):
+    if argv and argv[0] == "--counts" and len(argv) <= 2:
+        try:
+            counts(float(argv[1]) if len(argv) == 2 else 24)
+        except ValueError:
+            return 2
+        return 0
     if len(argv) != 1:
         print(__doc__.split("\n\n")[0], file=sys.stderr)
         return 2
@@ -340,12 +459,14 @@ def main(argv):
     except OSError as e:
         print("refused: cannot read %s" % argv[0], file=sys.stderr)
         return 1
-    t0, n = time.time(), 0
+    t0, n, unchecked = time.time(), 0, False
     try:
-        reasons, n = check(text)
+        reasons, n, unchecked = check(text)
     except Refuse as e:
         reasons = ["check failed closed: %s" % e]
-    log_metric(bool(reasons), time.time() - t0, n)
+    outcome = "refuse" if reasons else (
+        "unchecked" if unchecked else "allow")
+    log_metric(outcome, time.time() - t0, n, keep_raw())
     for r in reasons:
         print("refused: " + r.replace("\n", " "), file=sys.stderr)
     return 1 if reasons else 0
