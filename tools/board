@@ -1085,6 +1085,8 @@ class Board:
                 snapshot_set(n, "Now", it.get("title"), it)
                 print(f"#{n} -> Now (focus)")
                 moved += 1
+        for n in held:  # #1662: the Stop judge skips a card in grace
+            snapshot_tag(n, GRACE_TAG)
         prior_save(prior)
         if not moved and not quiet:
             print(" ".join(f"#{n}" for n in numbers) + " already Now")
@@ -1901,6 +1903,7 @@ def snap_tags(item, p0=None):
     return tag
 
 
+GRACE_TAG = "{grace}"  # #1662: Now card held only by grace
 P0_TAG = "{p0-active}"  # #589: last tag of the active P0 card's line
 TAGS_RE = re.compile(r"( \{[^{}\s]+\})+$")  # trailing {tags} of a line
 
