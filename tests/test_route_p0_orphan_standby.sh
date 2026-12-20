@@ -37,8 +37,6 @@ export ROUTE_MEMINFO=$T/meminfo ROUTE_LOADAVG=$T/loadavg
 printf 'MemTotal: 2000000 kB\nMemAvailable: 1000000 kB\n' >"$T/meminfo"
 echo "0.5 1.00 1.00 1/200 999" >"$T/loadavg"; : >"$T/limits.csv"
 
-# no card 5 route; its PR 12 is an orphan on claude2's branch
-cards() { printf '[{"number":9,"status":"Queued","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok"]}%s]' "$1" >"$T/cards.json"; }
 r() { OUT=$(python3 -I "$S" "$@" 2>&1); LOG=$(cat "$T/log"); }
 setup() {  # WORKER CHANGES FIX [P0CARDEXTRA]
   rm -rf "$T/routes.db" "$T/log" "$T/proc"/*; : >"$T/log"
