@@ -1,4 +1,5 @@
 # How to: the 6-hourly GitHub review
+<!-- Index: The 6-hourly GitHub review -->
 
 Queued by `github-review.timer` (00, 06, 12, 18 local time) as one
 secretary item. Plan: [plans/secretary-multi-repo-and-review.md](../plans/secretary-multi-repo-and-review.md).

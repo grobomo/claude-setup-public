@@ -1,4 +1,5 @@
 # #258 security-guard: research (2026-12-12 CST)
+<!-- Index: Security guard research (#258) || reuse map, hook facts, similar projects -->
 Goal (user1, #258): service reviews chat, comments, activity
 logs; flags chat-driven security-boundary changes lacking 2FA
 (#249) approval; logs everything; restores boundary agreed at

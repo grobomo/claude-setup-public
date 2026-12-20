@@ -29,6 +29,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 import atomic_write  # noqa: E402
 import merge_batch_bisect as bisect  # noqa: E402
+import merge_priority  # noqa: E402
 
 MAX_BATCH = 4
 
@@ -61,6 +62,7 @@ def save(ctx, st):
             os.unlink(_path(ctx))
         except OSError:
             pass
+        merge_priority.clear(ctx.state_dir)  # #1549: the batch is over
         return
     atomic_write.write_atomic(_path(ctx), json.dumps(st, indent=1))
 
@@ -105,6 +107,9 @@ def _build(ctx, st):
                 " they take the serial path")
     st["queue"][0] = kept
     st["token"], st["draft"] = tok, t.get("pr")
+    # #1590 single merger: from build to outcome no serial merge may
+    # move main, else hand-merge-pr --batch refuses (main != base).
+    merge_priority.write(ctx.state_dir, kept, [merge_priority.ALL])
     ctx.log(f"batch: built {kept} on {str(t['base'])[:12]}, waiting for CI")
     return True
 
@@ -115,7 +120,11 @@ def _merge_group(ctx, st, group):
             continue
         rc, out = ctx.call(ctx.hand_cmd, n, "--batch", st["token"])
         if rc:
-            ctx.log(f"batch: merge of PR {n} refused (rc {rc}); serial path")
+            # #1585: say why (stderr's last line, else stdout's)
+            last = (out or "").strip().splitlines()[-1:]
+            why = getattr(ctx, "last_err", "") or (last[0][:200] if last else "")
+            ctx.log(f"batch: merge of PR {n} refused (rc {rc}); serial path"
+                    + (f": {why}" if why else ""))
             return False
         ctx.log(f"batch: PR {n} merged in train order")
         ctx.merged(n)
@@ -126,6 +135,8 @@ def tick(ctx, cands):
     if os.path.exists(os.path.join(_dir(ctx), "STOP")):
         ctx.log("batch: merge-batch/STOP set, no batch")
         return set()
+    if not ctx.dry:
+        merge_priority.read(ctx.state_dir, log=ctx.log)  # drops an old one
     st = load(ctx)
     if st is None:
         if len(cands) < 2:
@@ -208,10 +219,13 @@ def _step(ctx, st, group, release=lambda: None):
         release()
         ok = _merge_group(ctx, new, grp)
         _close_draft(ctx, new)
+        if not new["queue"] or not ok:
+            merge_priority.clear(ctx.state_dir)
         if not ok:
             return _giveup(ctx, new)
     elif action == "send_back":
         _close_draft(ctx, new)
+        merge_priority.clear(ctx.state_dir)
         ctx.send_back(grp[0], "Batch CI failed for this PR alone on the"
                       " newest main. Fix the failure and push.")
     elif action == "give_up":

@@ -93,4 +93,16 @@ echo "$o"
 echo "$o" | grep -q 'merge-backlog/p0-standby  *10m$' && ok "H dominates: merge-backlog" || no "H label"
 echo "$o" | grep -q 'no-cards/G,H  *10m$' && ok "G dominates: label kept" || no "G label"
 echo "$o" | grep -q 'p0-standby/H,G  ' && ok "no counts: label kept" || no "plain label"
+# #1572: the router's sub splits p0-standby into two causes, old total kept
+H2=$T/ticks2
+{
+printf '{"t":%s,"w":"lc","state":"p0-standby","why":"H:5","sub":"in-review"}\n' $((B+7200))
+printf '{"t":%s,"w":"lc","state":"p0-standby","why":"G:5","sub":"none-startable"}\n' $((B+7200+600))
+printf '{"t":%s,"w":"lc","state":"no-cards","why":"A"}\n' $((B+7200+1200))
+} >"$H2"
+o=$(ROUTE_WORKER_TICKS=$H2 python3 -I "$M" --hours 10 --causes)
+echo "$o"
+echo "$o" | grep -q 'p0-standby/in-review  *10m$' && ok "in-review cause" || no "in-review"
+echo "$o" | grep -q 'p0-standby/none-startable  *10m$' && ok "none-startable cause" || no "none-startable"
+echo "$o" | grep -q 'p0-standby (all)  *20m$' && ok "old total kept" || no "total"
 exit $fail

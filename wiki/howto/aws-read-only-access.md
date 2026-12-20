@@ -1,4 +1,5 @@
 # AWS read-only access for Claude (owner steps)
+<!-- Index: AWS read-only access via Roles Anywhere: owner steps (#1360) -->
 
 Gives Claude a view-only AWS role through IAM Roles Anywhere: a cert from our offline CA buys a 1 h session, no long-lived keys. Plan: [plans/cloud-credentials.md](../plans/cloud-credentials.md) (#1158 phase 1). Decision: ADR 0118 (#1099). Files: `modules/cloud-access/aws/`. The host side (helper user, leaf cert install, expiry alarm) is #1359.
 

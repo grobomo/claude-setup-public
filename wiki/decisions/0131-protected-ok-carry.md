@@ -1,4 +1,5 @@
 # 0131: A protected PR's "Manager: OK" review carries across clean main-merges
+<!-- Index: 0131 Protected OK carry || the Manager: OK review survives clean main-merges -->
 Topics: security workers
 
 Status: proposed (#1543). Extends 0068; supersedes nothing.

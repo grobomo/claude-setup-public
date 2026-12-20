@@ -1,4 +1,5 @@
 # 0034: Playwright for screenshots, in CI only
+<!-- Index: 0034: Playwright screenshots in CI only -->
 
 Status: accepted 2026-12-09. Plan: [visual QA](../plans/visual-qa-screenshots.md).
 

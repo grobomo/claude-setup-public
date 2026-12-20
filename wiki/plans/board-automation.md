@@ -1,4 +1,5 @@
 # Plan: board keeps itself current
+<!-- Index: Board keeps itself current -->
 
 Status: done 2026-12-06 (step 4 dropped; see the end).
 User: "whats the most resilient way to keep things clean and up to

@@ -1,4 +1,5 @@
 # Plan: worker idle alarm (#275)
+<!-- Index: Worker idle alarm (#275) || phase 1 built -->
 
 Status: done 2026-12-15 (#275, #504). `tools/worker-alarm`, router heartbeat, watchdog, Stop hook, session facts and the todo app row are built; decision [0051](../decisions/0051-alarm-reads-router-heartbeat.md). Later phases (auto-merge of green PRs) moved to workers-do-all-work.md.
 

@@ -257,7 +257,7 @@ echo "REPO=OWNER/BOARD" >"$T/act.env"
 OUT=$(T_GHACT=$T/gh-act.log GH=$T/bin/gh-act BOARD_CONFIG=$T/act.env tools/route-act unlabel 5 2>&1); RC=$?
 chk "P0a unlabel: removes worker-ok and adds manager (#830)" '[ $RC = 0 ] && grep -q "issue edit 5 .*--remove-label worker-ok --add-label manager" "$T/gh-act.log"'
 p claude2 18
-chk "P1 only WORKER/CARD- branches, mergedAt passed (#331)" '[ "$OUT" = "[{\"number\": 2, \"state\": \"MERGED\", \"url\": \"u2\", \"head\": \"h2\", \"fix\": \"\", \"pending\": false, \"changes\": false, \"ask\": \"\", \"ask_at\": 0, \"merged\": \"2026-12-14T09:00:00Z\", \"reddit\": [], \"bodytag\": \"e3b0c442\"}]" ]'
+chk "P1 only WORKER/CARD- branches, mergedAt passed (#331)" '[ "$OUT" = "[{\"number\": 2, \"state\": \"MERGED\", \"url\": \"u2\", \"head\": \"h2\", \"fix\": \"\", \"pending\": false, \"changes\": false, \"ask\": \"\", \"ask_at\": 0, \"sent_back\": false, \"ok_head\": false, \"merged\": \"2026-12-14T09:00:00Z\", \"reddit\": [], \"bodytag\": \"e3b0c442\"}]" ]'
 chk "P2 public repo, all states" '[[ $(cat "$T/gh-args") == *"-R OWNER/PUB --state all"* ]]'
 # #353: checks of all 100 PRs in one query -> GitHub 504
 chk "P2b all-PR list: no checks, no mergeable" '[[ $(head -1 "$T/gh-args") == *headRefOid*mergedAt* && $(head -1 "$T/gh-args") != *statusCheckRollup* && $(head -1 "$T/gh-args") != *mergeable* ]]'
@@ -377,6 +377,13 @@ chk "P25m speaker tag before marker line -> changes (#746)" '[ "$OUT" = True ]'
 CM="[$(cm 2026-12-14T06:00:00Z "[L4 claude] $MK
 Rename X.")]" gv 2026-12-14T05:40:00Z OPEN ask_at
 chk "P25n speaker tag before marker line -> ask_at set (#746)" '[ "$OUT" != 0 ]'
+# #1340: a send-back stands until a new commit; plain comments never cancel it
+CM="[$(cm 2026-12-14T06:00:00Z "[L4 claude] $MK
+Rename X."),$(cm 2026-12-14T06:10:00Z "noted; review when CI green")]" gv 2026-12-14T05:40:00Z
+chk "P26 marker then plain manager comment, same head -> changes (#1340)" '[ "$OUT" = True ]'
+CM="[$(cm 2026-12-14T06:00:00Z "$MK
+Rename X."),$(cm 2026-12-14T06:10:00Z "noted; review when CI green")]" gv 2026-12-14T06:20:00Z
+chk "P26b new head commit after the marker -> no changes (#1340)" '[ "$OUT" = False ]'
 CM="[$(cm 2026-12-14T06:00:00Z "see [a] [b] $MK")]" gv 2026-12-14T05:40:00Z
 chk "P25o two tags or text before marker -> no changes (#746)" '[ "$OUT" = False ]'
 CM="[$(cm 2026-12-14T06:00:00Z "$MK" stranger)]" gv 2026-12-14T05:40:00Z

@@ -26,7 +26,7 @@ a = sys.argv[1:]
 if c < int(os.environ.get("FAKE_LIMIT", "0")):
     print("gh: You have exceeded a secondary rate limit. Please wait a few minutes before you try again. (HTTP 403) " + os.environ.get("FAKE_HINT", ""), file=sys.stderr); sys.exit(1)
 if a[:2] == ["api", "rate_limit"]:
-    print(json.dumps({"resources": {"graphql": {"limit": 5000, "remaining": int(os.environ.get("FAKE_REMAIN", "4000"))}}}))
+    print(json.dumps({"resources": {"graphql": {"limit": 5000, "remaining": int(os.environ.get("FAKE_REMAIN", "4000"))}, "core": {"limit": 5000, "remaining": int(os.environ.get("FAKE_CORE", "4000")), "reset": 0}}}))
 elif a[:2] == ["api", "graphql"]:
     q = a[a.index("-f") + 1]
     if 'field(name:"Status")' in q:  # #751: the shared copy keeps the options
@@ -109,4 +109,15 @@ out=$("$ROOT/tools/gh-limit-check" --by-parent 10)
 check "GL21 --by-parent: calls/min per sub and parent; old rows show - <- ?" 'echo "$out" | grep -Eq "^ +0\.[0-9] +[0-9]+  board  api graphql  cards-json <- route-test-caller$" && echo "$out" | grep -q "old  api graphql  - <- ?"'
 out=$("$ROOT/tools/gh-limit-check" --by-parent 0); rc=$?
 check "GL22 --by-parent 0: usage, rc 2" '[ $rc = 2 ]'
+# #1581: REST core alarm under 10%, names the top caller; hourly report ranks callers
+reset; mkdir -p "$T/state"; now=$(date +%s)
+{ for i in 1 2 3; do printf '%s\tmerge-loop\tapi repos\n' "$now"; done; printf '%s\tqa-notes\tapi repos\n' "$now"; printf '%s\told\tapi repos\n' "$((now-7200))"; } > "$T/state/calls.tsv"
+out=$(FAKE_CORE=499 "$ROOT/tools/gh-limit-check" 2>&1); rc=$?
+check "GL23 core 499/5000 (<10%): WARN rc 1, names merge-loop (3 calls)" '[ $rc = 1 ] && echo "$out" | grep -q "REST core remaining 499 of 5000 (under 10%).*top caller last hour: merge-loop (3 calls)"'
+out=$(FAKE_CORE=500 "$ROOT/tools/gh-limit-check" 2>&1); rc=$?
+check "GL24 core 500/5000 (exactly 10%): no core WARN" '[ $rc = 0 ] && ! echo "$out" | grep -q "REST core remaining"'
+out=$("$ROOT/tools/gh-limit-check" --hourly 3)
+check "GL25 --hourly: this hour ranks merge-loop before qa-notes; old row in its own hour" 'echo "$out" | grep -Eq "^[0-9-]+ [0-9]+:00 +4  3 merge-loop, 1 qa-notes$" && echo "$out" | grep -Eq " +1  1 old$"'
+out=$("$ROOT/tools/gh-limit-check" --hourly x); rc=$?
+check "GL26 --hourly x: usage, rc 2" '[ $rc = 2 ]'
 echo "passed $pass failed $fail"; [ "$fail" = 0 ]

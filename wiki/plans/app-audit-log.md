@@ -1,4 +1,5 @@
 # Plan: app audit log -- who did what (#177)
+<!-- Index: App audit log: who did what (#177) -->
 
 Status: done 2026-12-12 (agreed on #177; built and tested).
 

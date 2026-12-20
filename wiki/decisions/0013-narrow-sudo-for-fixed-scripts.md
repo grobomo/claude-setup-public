@@ -1,4 +1,5 @@
 # 0013 Passwordless sudo for a few fixed, root-owned scripts only
+<!-- Index: 0013 Passwordless sudo for a few fixed scripts (proposed) -->
 
 Date: 2026-12-06. Status: **proposed** (security boundary: user decides). Options B and D can be combined. Amends 0002,
 which rejected passwordless sudo for the whole user; that rejection stands.

@@ -1,4 +1,5 @@
 # 0106: cloud credentials: certificate, short sessions, read-only first
+<!-- Index: 0106 Cloud credentials: certificate, short sessions, read-only first -->
 
 Status: accepted, provisional until phase 0 vetting (manager decision, card #1158; cards #1160, #1161; plan reviewed by a fresh subagent).
 

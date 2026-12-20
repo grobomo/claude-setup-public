@@ -1,4 +1,5 @@
 # Customer quickstart: set up Claude on your own server (#1203)
+<!-- Index: Customer quickstart (#1203) || set up Claude on your own server, step by step -->
 
 Read [the terms and risks](../legal/terms-and-risks.md) first. Setup starts only after you accept them: write the comment `I accept terms v1` on your setup issue page (the link we sent you), with the number from the "Version:" line at the top of that page instead of 1.
 

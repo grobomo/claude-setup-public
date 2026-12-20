@@ -1,4 +1,5 @@
 # 0097: open plans need a "## Phases" list (#976)
+<!-- Index: 0097: Open plans need a Phases list (#976) || accepted -->
 
 Status: accepted
 
