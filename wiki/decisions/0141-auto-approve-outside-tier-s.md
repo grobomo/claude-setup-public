@@ -1,4 +1,5 @@
 # 0141: The auto-review approves outside tier S
+<!-- Index: 0141 Auto-approve outside tier S || the review writes the .ok for tier P and none; tier S and merge path wait (#1592) -->
 Topics: workers
 Status: proposed (card #1592, P0 #1420 step A3)
 
