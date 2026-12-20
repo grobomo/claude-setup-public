@@ -3,6 +3,7 @@
 # claude session: first starts, later resumes, busy lock batches, switch
 # drops the old id after 2 min, daily cap replies once, failure is retried.
 # Stub claude, gh, watching, secretary. Usage: bash tests/test_run_live_desk_session.sh
+# shellcheck disable=SC2034  # id7, before are read inside eval strings of check()
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=${KEEPT:-$(mktemp -d)}
