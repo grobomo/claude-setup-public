@@ -473,6 +473,11 @@ reset; busy 49; lb ""; run show; NOW=$((T0+11000)); lb ""; run show
 chk "L6 cards not queued: none" '! has LOW-BUSY'
 reset; busy 49; lb 7; run show; NOW=$((T0+5000)); lb ""; run show; NOW=$((T0+11000)); lb 7; run show
 chk "L7 queue emptied in the window: none" '! has LOW-BUSY'
+# #1409: the empty queue is seen by a `check` run (not `show`), or while the router is stale/off
+reset; busy 49; lb 7; run show; NOW=$((T0+5000)); lb ""; run; NOW=$((T0+11000)); lb 7; run show
+chk "L7b queue emptied at a check run between two show runs: none (#1409)" '! has LOW-BUSY'
+reset; busy 49; lb 7; run show; NOW=$((T0+5000)); lb 7; ROUTE_ENABLED=0 run; NOW=$((T0+11000)); lb 7; run show
+chk "L7c router off between two show runs: stamp cleared, none (#1409)" '! has LOW-BUSY'
 # unreadable: never LOW-BUSY, two reads in a row -> one UNREADABLE line
 reset; printf '[{"worker":"claude2","host":"h1","unreadable":true}]' >"$T/busy.json"
 lb 7; run show
