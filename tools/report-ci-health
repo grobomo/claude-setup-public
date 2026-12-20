@@ -253,9 +253,10 @@ def file_card(res, rows, now):
                          "--label", "worker-ok")
         finally:
             os.unlink(path)
-        if r.returncode:
+        tw = r.returncode == 3 and re.search(r"#(\d+) looks like a twin", r.stderr + r.stdout)
+        if r.returncode and not tw:  # exit 3 = already filed as #N (#1641)
             raise RuntimeError("board add failed: " + (r.stderr or r.stdout).strip()[:200])
-        m = re.search(r"#(\d+)", r.stdout)
+        m = tw or re.search(r"#(\d+)", r.stdout)
         num = int(m.group(1)) if m else 0
         print(f"filed #{num}: {title}")
         rows.append({"t": now, "filed": {"key": key, "card": num,
