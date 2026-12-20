@@ -1,4 +1,5 @@
 # 0137: Single merger while a batch is in flight
+<!-- Index: 0137 Single merger while a batch is in flight (#1590) -->
 
 Topics: workers general
 Status: accepted (2026-12-19, card #1590)
