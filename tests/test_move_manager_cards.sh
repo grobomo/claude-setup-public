@@ -2,7 +2,7 @@
 # move-manager-cards (#1693): dry-run changes nothing, --apply moves each
 # card once and links it by full ref, a second --apply moves 0.
 set -u
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 mkdir "$T/bin"; echo 0 > "$T/next"
 # fixture: worker repo has 2 manager cards (1 with a body) and 1 other card
@@ -57,7 +57,7 @@ out=$($M --apply); rc=$?
 ok "second apply moves 0" '[ $rc -eq 0 ] && echo "$out" | grep -q "moved 0 card"'
 ok "second apply files nothing" '! grep -q "issue create\|issue comment" "$T/calls"'
 
-out=$(MANAGER_REPO=work/repo $M --apply 2>&1); rc=$?
+MANAGER_REPO=work/repo $M --apply >/dev/null 2>&1; rc=$?
 ok "no split: refuses (exit 2)" '[ $rc -eq 2 ]'
-out=$($M --bogus 2>&1); ok "bad arg exits 2" '[ $? -eq 2 ]'
+$M --bogus >/dev/null 2>&1; ok "bad arg exits 2" '[ $? -eq 2 ]'
 exit $fail
