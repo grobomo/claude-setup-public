@@ -42,6 +42,10 @@
 # refresh, router and sweeps still run). Max 4 h: an end later than the
 # file's mtime + 4 h counts as mtime + 4 h; an unreadable file counts as
 # ended. An ended file is removed, the next tick wakes as usual.
+# FLOW_CMD (default tools/flow-line, #1598): `alarms` lists the targets
+# that are broken now (flow.jsonl, written by claude-flow.timer). Only
+# then, and when nothing else waits, a wake line names each failing
+# metric. The same set is not typed again for FLOW_WAKE_REPEAT_MIN (60).
 # WORK_SESSION unset = the session where Claude runs (default work).
 set -u
 ST=${STATE_DIR:-$HOME/.local/state/claude-setup}
@@ -89,6 +93,12 @@ router_capture() {
 # Stop all (#250): the user stopped every Claude; do nothing at all
 # (not even the board refresh) until tools/stop-all-claude --resume.
 if [ -e "$ST/STOP-ALL" ]; then log "STOP-ALL set; skipping"; exit 0; fi
+# #1413: systemd keeps an inline "# comment" in an env value; name the
+# file and line in the log each tick. Never fails the tick.
+LE=${LINT_ENV_CMD-$P/tools/lint-env-files}
+if [ -n "$LE" ] && [ -x "$LE" ]; then
+  timeout -k 5 20 "$LE" 2>/dev/null | while IFS= read -r _l; do log "env lint: $_l" >/dev/null; done
+fi
 REQ=""
 line=""
 # #312: prints a wake line when the router heartbeat (ROUTE_HEARTBEAT,
@@ -267,6 +277,24 @@ if [ -e "$MOFF" ]; then
   fi
   rm -f "$MOFF"; log "manager-off ended; waking as usual"
 fi
+# #1598: sets line (empty = no breach, or the same set was typed lately)
+# and FLOWSIG (what flow_done stamps once the wake went out). Metric
+# names and targets are fixed text of tools/flow-line, never GitHub text.
+FLOWSTAMP=$ST/flow-woke
+FLOWSIG=""
+flow_breach() {
+  FC=${FLOW_CMD-$P/tools/flow-line}
+  [ -n "$FC" ] && [ -x "$FC" ] || return 0
+  fb=$(timeout -k 5 20 "$FC" alarms 2>/dev/null | sed -n 's/^ALARM \([a-z0-9_]*\): \(.*\) target \([^;]*\);.*/\1 (\2, target \3)/p' | paste -sd'|' | sed 's/|/, /g')
+  [ -n "$fb" ] || return 0
+  if [ "$(sed -n 1p "$FLOWSTAMP" 2>/dev/null)" = "$fb" ] &&
+     [ -n "$(find "$FLOWSTAMP" -mmin "-${FLOW_WAKE_REPEAT_MIN:-60}" 2>/dev/null)" ]; then
+    return 0
+  fi
+  FLOWSIG=$fb
+  line="flow target broken: $fb; run tools/flow-line facts and fix the cause"
+}
+flow_done() { [ -n "$FLOWSIG" ] && printf '%s\n' "$FLOWSIG" > "$FLOWSTAMP"; return 0; }
 # compute_line: sets M and line (empty = nothing to wake for).
 compute_line() {
   # Watchdog for the secretary (wiki/plans/github-secretary.md): items
@@ -301,8 +329,13 @@ compute_line() {
     # once when a worker is idle at its review cap.
     if [ -z "$line" ]; then
       line=$(review_wait "$GRACE")
-      [ -n "$line" ] || return 0
-      M="Review queue (automated wake-up)"
+      if [ -n "$line" ]; then
+        M="Review queue (automated wake-up)"
+      else
+        flow_breach
+        [ -n "$line" ] || return 0
+        M="Flow target (automated wake-up)"
+      fi
     fi
   fi
 }
@@ -316,7 +349,7 @@ ASLEEP=$ST/asleep
 if [ "${ASLEEP_ENABLED:-}" = 1 ] && [ -e "$ASLEEP" ]; then
   compute_line
   [ -n "$line" ] || exit 0
-  rm -f "$ASLEEP"
+  rm -f "$ASLEEP"; flow_done
   HF=$ST/handoff.md
   [ -e "$HF" ] || printf '%s\n' "Woken from sleep at $(date '+%F %H:%M'): $line." \
     "I ended the idle session because every card waited on the user. Start with that." > "$HF"
@@ -364,6 +397,6 @@ for i in 1 2 3; do
   log "wake: text still in input box, Enter again ($i)"
   tm send-keys -t "$S" Enter
 done
-rm -f "$IDLE"
+rm -f "$IDLE"; flow_done
 log "woke Claude: $(printf '%s' "$line" | cut -c1-120)"
 exit 0

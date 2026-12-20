@@ -8,6 +8,7 @@ Run: python3 -I tests/test_write_qa_notes.py
 import json
 import os
 import shutil
+import sys
 import subprocess
 import tempfile
 import time
@@ -15,6 +16,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOL = os.path.join(HERE, "..", "tools", "write-qa-notes")
+LIMIT_MB = 30  # #1624: new 19 MB, old 47 MB on the fixture
 
 # Fake gh: answers from $T/fix.json, logs each call (one line) to $T/gh.log.
 FAKE_GH = r"""#!/usr/bin/env python3
@@ -155,8 +157,10 @@ class WriteQaNotes(unittest.TestCase):
              "WQN_JOURNALCTL": self.p("journalctl"), "WQN_DEPLOY_LOG": self.p("deploy.log"), "WQN_STATE": self.p("state"),
              "BOARD_CONFIG": self.p("board.env"), "BOARD_QA": self.p("qa.tsv"),
              "SECRETARY_DB": self.p("none.db"), "CLAUDE_AGENT": "manager"}
+        wrap = env.pop("WRAP", None)
         e.update(env)
-        return subprocess.run([TOOL, *args], capture_output=True, text=True, env=e)
+        cmd = [sys.executable, "-I", "-c", wrap, TOOL, *args] if wrap else [TOOL, *args]
+        return subprocess.run(cmd, capture_output=True, text=True, env=e)
 
     def marked(self, n):
         try:
@@ -405,6 +409,34 @@ class WriteQaNotes(unittest.TestCase):
         r = self.run_tool()
         self.assertEqual((r.returncode, r.stdout), (0, ""))
         self.assertFalse(os.path.exists(self.p("gh.log")))
+
+
+    def test_memory_peak_with_big_issue_list(self):
+        """#1624: 500 issues with 20 kB bodies (10 MB of gh output) must
+        not push the tool's peak far above its bare start. The fake gh
+        for `issue list` is a plain `cat` so its own memory is tiny."""
+        rows = [{"number": 100 + i, "title": "t%d" % i, "body": "x" * 20000 + " (from #70)",
+                 "createdAt": ts(self.now - 3600), "state": "OPEN", "labels": []}
+                for i in range(500)]
+        with open(self.p("issues.txt"), "w") as f:
+            f.write("".join(json.dumps(r) + "\n" for r in rows))
+        os.rename(self.p("gh"), self.p("gh.py"))
+        with open(self.p("gh"), "w") as f:
+            f.write('#!/bin/sh\nD=$(dirname "$0")\n'
+                    'if [ "$1 $2" = "issue list" ]; then cat "$D/issues.txt"; exit 0; fi\n'
+                    'exec python3 "$D/gh.py" "$@"\n')
+        os.chmod(self.p("gh"), 0o755)
+        # a fresh process, so RUSAGE_CHILDREN is this run alone (it is a
+        # running maximum over everything the process ever waited for)
+        wrap = ("import resource,subprocess,sys;"
+                "r=subprocess.run(sys.argv[1:],capture_output=True,text=True);"
+                "sys.stdout.write(r.stdout);"
+                "sys.stderr.write('PEAK_KB=%d'%resource.getrusage("
+                "resource.RUSAGE_CHILDREN).ru_maxrss)")
+        r = self.run_tool("--dry-run", GH=self.p("gh"), WRAP=wrap)
+        self.assertIn("follow-up card #100", r.stdout)  # the slimmed body still matches
+        peak_mb = int(r.stderr.rsplit("PEAK_KB=", 1)[1]) / 1024
+        self.assertLess(peak_mb, LIMIT_MB, "peak %.0f MB" % peak_mb)
 
 
 if __name__ == "__main__":

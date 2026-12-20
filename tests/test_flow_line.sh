@@ -106,4 +106,15 @@ grep -q '"event": "fire"' "$T/flow-alarms.jsonl" && ok "event logged" || no "eve
 [ "$(wc -l <"$FLOW_FILE")" = 2 ] && ok "one row per call" || no "row count"
 out=$(FLOW_NOW=$((N+3)) FLOW_GH=$T/gh2 FLOW_MEASURE=$T/measure ROUTE_WORKER_TICKS=$T/none "$F" row)
 [ -z "$out" ] && ok "a third bad row does not fire again" || no "refired: $out"
+
+# #1598 tick: the PR part (gh) only every 15 min; workers part every time
+printf '#!/bin/sh\necho x >>"%s/ghcalls"\nexec "%s/gh" "$@"\n' "$T" "$T" >"$T/ghc"; chmod +x "$T/ghc"
+: >"$FLOW_FILE"; rm -f "$T/ghcalls"
+tk() { FLOW_NOW=$1 FLOW_GH=$T/ghc FLOW_MEASURE=$T/measure ROUTE_WORKER_TICKS=$T/ticks.jsonl "$F" tick >/dev/null; }
+tk $N; n1=$(wc -l <"$T/ghcalls")
+tk $((N+300)); tk $((N+600)); n2=$(wc -l <"$T/ghcalls")
+[ "$n1" -gt 0 ] && [ "$n2" = "$n1" ] && ok "tick: 5 and 10 min later gh is not asked again" || no "tick gh calls $n1 $n2"
+tk $((N+900)); n3=$(wc -l <"$T/ghcalls")
+[ "$n3" -gt "$n2" ] && ok "tick: 15 min later gh is asked again" || no "tick: no PR refresh"
+[ "$(wc -l <"$FLOW_FILE")" = 4 ] && [ "$(sed -n 2p "$FLOW_FILE" | grep -c '"open_prs": 3')" = 1 ] && ok "tick: a row each time, PR part carried over" || no "tick rows"
 exit $fail

@@ -16,6 +16,7 @@ claude/continuous-work/secretary claude/continuous-work/ux-walk claude/continuou
 claude/continuous-work/task-line-writer claude/continuous-work/sweep-needs-you
 claude/continuous-work/queue-ask claude/continuous-work/claude-route-now
 claude/continuous-work/claude-merge-sweep
+claude/continuous-work/claude-flow
 claude/continuous-work/archive-done-cards
 claude/continuous-work/log-memory-hogs claude/continuous-work/ci-health claude/continuous-work/qa-notes claude/continuous-work/gh-limit-alert
 claude/daily-reflection/daily-reflection claude/daily-reflection/label-issue-types claude/audit-manager-day/audit-manager-day

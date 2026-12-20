@@ -368,7 +368,8 @@ def run(cmd, *args, extra_env=None, stdin=None):
     t0 = time.monotonic()
     try:
         r = subprocess.run(shlex.split(cmd) + [str(a) for a in args],
-                           capture_output=True, text=True, timeout=120, input=stdin,
+                           capture_output=True, text=True,
+                           timeout=int(env("ROUTE_CMD_TIMEOUT", "120")), input=stdin,
                            env={**os.environ, **(extra_env or {})})
     finally:
         parts = shlex.split(cmd)[:1] + [str(a) for a in args[:1]]
@@ -379,6 +380,45 @@ def run(cmd, *args, extra_env=None, stdin=None):
     if r.returncode:
         raise RuntimeError(f"{cmd} {' '.join(map(str, args))}: rc={r.returncode} {r.stderr.strip()[:200]}")
     return r.stdout
+
+
+CARDS_CACHE_NAME = "cards-json-cache.json"
+CARDS_CACHE_MAX_S = 600  # #1586: a stale cards list older than this is not used
+
+
+def load_cards(cmd):
+    """#1586: parsed cards-json. A slow or failing board (GitHub rate
+    limit) falls back to the last good copy in STATE_DIR if it is at most
+    10 min old ("stale cards" line). Else raise CardsUnavailable: one
+    line, no traceback, tick skipped."""
+    cp = os.path.join(env("STATE_DIR", STATE), CARDS_CACHE_NAME)
+    try:
+        out = run(cmd)
+    except (RuntimeError, subprocess.TimeoutExpired) as e:
+        why = f"{type(e).__name__}: {str(e)[:120]}".replace("\n", " ")
+        try:
+            age = time.time() - os.path.getmtime(cp)
+            with open(cp) as f:
+                cached = json.load(f)
+        except (OSError, ValueError):
+            raise CardsUnavailable(f"cards-json failed, no cache: {why}")
+        if age > CARDS_CACHE_MAX_S:
+            raise CardsUnavailable(f"cards-json failed, cache {int(age)}s old: {why}")
+        print(f"stale cards: using cache {int(age)}s old ({why})")
+        return cached
+    cards = json.loads(out)  # unreadable output stays a failed step
+    try:
+        tmp = cp + f".{os.getpid()}"
+        with open(tmp, "w") as f:
+            f.write(out)
+        os.replace(tmp, cp)
+    except OSError:
+        pass  # the cache is a bonus
+    return cards
+
+
+class CardsUnavailable(Exception):
+    pass
 
 
 TICKS_NAME = "router-worker-ticks.jsonl"
@@ -1022,6 +1062,8 @@ def db():
               " st INTEGER, k INTEGER, state TEXT)")
     if "kind" not in [r[1] for r in c.execute("PRAGMA table_info(fixes)")]:
         c.execute("ALTER TABLE fixes ADD COLUMN kind TEXT")  # #1068: fix|rebase
+    if "cap_head" not in [r[1] for r in c.execute("PRAGMA table_info(fixes)")]:
+        c.execute("ALTER TABLE fixes ADD COLUMN cap_head TEXT")  # #1584: cap item sent on
     cols = {r[1] for r in c.execute("PRAGMA table_info(routes)")}
     for col in ("st", "miss"):  # step 3 columns
         if col not in cols:
@@ -2498,15 +2540,29 @@ class Router:
         rebase = (n >= MAX_FIXES and not extra and p.get("fix") == "conflict"
                   and rb < rb_max)
         if n >= MAX_FIXES and not extra and not rebase:
+            if self.has_ok(url, head) or p.get("ok_head"):
+                # #1584: a Manager OK on this head (or carried over clean
+                # main merges, #1317): no fix and no cap alert, it merges
+                print(f"#{card} {worker}: past the fix cap but approved; no alert (#1584)")
+                self.wait(card, worker, p, x, now)
+                return
             print(f"#{card} {worker}: PR still needs a fix after {n} fix runs")
-            if not noted:
+            cap_head = (self.c.execute("SELECT cap_head FROM fixes WHERE pr=?",
+                                       (url,)).fetchone() or [None])[0]
+            if not noted and cap_head == head:
+                # #1584: clear_noted() reset noted on a clean flip: the
+                # item for this head was already sent, only re-note it
+                if not self.dry:
+                    self.c.execute("UPDATE fixes SET noted=1 WHERE pr=?", (url,))
+            elif not noted:
                 self.act("note", card, f"{worker}'s PR {url} still needs help after"
                                        f" {n} fix runs: {clean(p.get('fix') or 'change asked')}")
                 if not self.dry:
                     self.cap_item(card, url, self.conflict_files(url)
                                   if p.get("fix") == "conflict" else "")
                 if not self.dry:
-                    self.c.execute("UPDATE fixes SET noted=1 WHERE pr=?", (url,))
+                    self.c.execute("UPDATE fixes SET noted=1, cap_head=? WHERE pr=?",
+                                   (head, url))
             # #312: fix runs are used up: the PR needs a manager decision
             self.wait(card, worker, p, x, now)
             return
@@ -3839,8 +3895,15 @@ def main(a):
         finally:
             timings.append((time.monotonic() - t0, name))
 
-    ok, cards = step("cards", lambda: json.loads(
-        run(env("ROUTE_CARDS_CMD", os.path.join(HERE, "board") + " cards-json"))))
+    try:
+        ok, cards = True, load_cards(env("ROUTE_CARDS_CMD", os.path.join(HERE, "board") + " cards-json"))
+    except CardsUnavailable as e:
+        print(f"tick skipped: {e}")  # #1586: one line, rc 0
+        return 0
+    except Exception as e:  # noqa: BLE001 - keep the old failure path
+        traceback.print_exc()
+        errors.append(f"cards: {type(e).__name__}: {e}"[:200])
+        ok, cards = False, None
     untri = []
     p0 = None
     if ok:

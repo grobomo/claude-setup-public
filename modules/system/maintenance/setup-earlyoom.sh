@@ -68,7 +68,7 @@ put() { # put FILE: write stdin to FILE (dry-run: show only)
 # Process names (comm, max 15 chars) earlyoom must not pick, and
 # those it should pick first. Test tools only: the workers' claude
 # processes are not named here (killing one loses a whole card).
-AVOID='^(sshd|systemd|systemd-journal|systemd-logind|dbus-broker|dbus-broker-lau|chronyd|NetworkManager|auditd|crond|earlyoom)$'
+AVOID='^(sshd|systemd|systemd-journal|systemd-logind|dbus-broker|dbus-broker-lau|chronyd|NetworkManager|auditd|crond|earlyoom|serve-comms-app)$'
 PREFER='^(pytest|shellcheck|chrome|chromium|headless_shell|playwright)$'
 args() {
   # -m 8,4: SIGTERM below 8% available memory, SIGKILL below 4%,

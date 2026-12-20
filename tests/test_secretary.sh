@@ -254,7 +254,9 @@ check "20 next gives the review with its steps" '[[ "$out" == "ITEM 1"*"review"*
 check "20c review starts on its card: tools/doing, no #N (#417)" '[[ "$out" == *"0. Run: tools/doing \"Deep GitHub review\""*"github-review-report"* ]]'
 $S "done" 1 "all checked" >/dev/null 2>&1; rc=$?; st=$($S status)
 check "20b done refused for a review, nothing queued (#1232)" '[ $rc = 2 ] && [[ "$st" == *"outbox 0"* ]]'
-$S defer 1 "test: free the queue" >/dev/null
+$S defer 1 "test: free the queue" >/dev/null 2>&1; rc=$?
+check "21a defer of a review is refused (#1419)" '[ $rc = 2 ]'
+python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE items SET status=\"done\" WHERE id=1"); c.commit()' "$SECRETARY_DB"
 check "21 after defer, the next review can be queued" '[ "$($S review-due)" = "review queued" ]'
 # #73: two comments in a row on one issue arrive together
 export SECRETARY_DB=$T/merge.db

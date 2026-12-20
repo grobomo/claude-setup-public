@@ -1,0 +1,33 @@
+#!/bin/bash
+# Offline test for tools/check-main-red (#1592): a red main after a PR
+# merge files one revert card; green, pending, non-PR head, repeat and
+# AUTO_REVERT_CARD=0 file nothing. M=path overrides the tool (mutations).
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
+D=$(cd "$(dirname "$0")/.." && pwd)
+M=${M:-"$D/tools/check-main-red"}
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+P=0; F=0
+chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1)); else echo "FAIL  $1"; echo "      out: $OUT"; F=$((F+1)); fi; }
+mkdir -p "$T/bin"
+echo "PUBLIC_REPO=o/p" >"$T/board.env"
+SHA=$(printf 'a%.0s' $(seq 40))
+printf '#!/bin/bash\necho "gh $*" >>"$RT/gh.log"\ncase "$2" in\n*check-runs*) printf "%%s\\n%%s\\n" $PEND $FAIL;;\n*commits/main) echo "$SHA $SUBJ";;\n*) exit 1;;\nesac\n' >"$T/bin/gh"
+printf '#!/bin/bash\necho "board $*" >>"$RT/board.log"\n' >"$T/bin/board"
+chmod +x "$T/bin/gh" "$T/bin/board"
+run() { # PEND FAIL SUBJECT [extra env]
+  : >"$T/board.log"
+  OUT=$(env RT="$T" BOARD_CONFIG="$T/board.env" STATE_DIR="$T/st" BOARD_CMD="$T/bin/board" \
+    PATH="$T/bin:$PATH" PEND="$1" FAIL="$2" SHA="$SHA" SUBJ="$3" "${4:-X=1}" bash "$M" 2>&1); RC=$?; BL=$(cat "$T/board.log"); }
+run 0 0 "Fix x (#7)"
+chk "green main: no card" '[ $RC = 0 ] && [ -z "$BL" ]'
+run 2 1 "Fix x (#7)"
+chk "pending checks: no card" '[ -z "$BL" ]'
+run 0 1 "direct push no pr"
+chk "head is not a PR merge: no card" '[ -z "$BL" ]'
+run 0 1 "Fix x (#7)" AUTO_REVERT_CARD=0
+chk "AUTO_REVERT_CARD=0: no card" '[ -z "$BL" ] && [[ $OUT == off:* ]]'
+run 0 2 "Fix x (#7)"
+chk "red after PR merge: one card naming PR 7" '[ $RC = 0 ] && [[ $BL == *"add Queued"*"PR 7"*"worker-ok"* ]] && [ "$(wc -l <"$T/board.log")" = 1 ]'
+run 0 2 "Fix x (#7)"
+chk "same head again: no second card" '[ -z "$BL" ] && [[ $OUT == *already* ]]'
+echo "$P passed, $F failed"; [ "$F" = 0 ]

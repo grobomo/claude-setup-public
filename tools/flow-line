@@ -3,6 +3,8 @@
 
   flow-line row      collect the metrics, append ONE row to flow.jsonl, then
                      check the alarms (run it once a minute from a timer)
+  flow-line tick     timer entry (every 5 min, #1598): workers part every time,
+                     the PR part (gh) only when the last row's is 15 min old
   flow-line facts    print the session-facts line from the last row
   flow-line alarms   print the alarms that are active now (exit 1 if any)
 
@@ -39,6 +41,8 @@ ROOT = os.path.dirname(HERE)
 KEEP_ROWS = 10080
 FIRE_AFTER, CLEAR_AFTER = 2, 3
 TICK_MAX_GAP = 15 * 60
+PR_EVERY = 15 * 60  # tick: PR rates are re-read this often
+PR_KEYS = ("since_merge_min", "p95_min", "merges_h", "open_prs")
 
 
 def busy_min(r):
@@ -266,11 +270,25 @@ def do_events(path, ev, t):
             f.write("".join(json.dumps(x, sort_keys=True) + "\n" for x in lines))
 
 
-def cmd_row():
+def collect_tick(now, old):
+    """Workers part fresh; PR part copied from the last row unless 15 min old."""
+    last = old[-1] if old else {}
+    if now - last.get("pr_t", 0) < PR_EVERY - 60:  # 60 s: timer jitter
+        row = {"t": int(now), "busy": busy_metric(), "ci_min_per_merge": None,
+               "batch_ratio": None, "manager_actions": None, "pr_t": last["pr_t"]}
+        row.update({k: last.get(k) for k in PR_KEYS})
+        row.update(tick_metrics(now))
+        return row
+    row = collect(now)
+    row["pr_t"] = int(now)
+    return row
+
+
+def cmd_row(tick=False):
     path = flow_file()
     now = float(os.environ.get("FLOW_NOW") or time.time())
     old = read_rows(path)
-    row = collect(now)
+    row = collect_tick(now, old) if tick else collect(now)
     new = old + [row]
     write_rows(path, new)
     do_events(path, events(old, new), int(now))
@@ -302,6 +320,8 @@ def main(argv):
     c = argv[0] if argv else ""
     if c == "row" and len(argv) == 1:
         return cmd_row()
+    if c == "tick" and len(argv) == 1:
+        return cmd_row(tick=True)
     rows = read_rows(flow_file())
     if c == "facts" and len(argv) == 1:
         print(facts(rows))
@@ -311,7 +331,7 @@ def main(argv):
         for a in act:
             print(f"ALARM {a[0]}: {a[1]} target {a[4]}; action {a[5]}")
         return 1 if act else 0
-    print("usage: flow-line row|facts|alarms", file=sys.stderr)
+    print("usage: flow-line row|tick|facts|alarms", file=sys.stderr)
     return 2
 
 

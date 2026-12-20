@@ -29,6 +29,9 @@ printf '#!/bin/sh\ncat "%s/secst" 2>/dev/null || echo "waiting 0, given 0, outbo
 export SECRETARY_CMD=$T/sec
 # never ask the real systemctl (#481 watchdog check: timer "off")
 export SYSTEMCTL_CMD=false
+# #1598: fake flow-line: `alarms` prints $T/flowout (empty = clean run)
+printf '#!/bin/sh\ncat "%s/flowout" 2>/dev/null\n[ -s "%s/flowout" ] && exit 1\nexit 0\n' "$T" "$T" > "$T/flow"; chmod +x "$T/flow"
+export FLOW_CMD=$T/flow
 q() { echo "waiting $1, given $2, outbox 0, failing $3, oldest $4 min" > "$T/secst"; }
 IDLE=$STATE_DIR/claude-idle
 
@@ -295,6 +298,24 @@ check "R5 heartbeat 1 h old (router stopped): no wake" '[ -f "$IDLE" ] && [ "$(r
 q 1 0 no 9; hb 10 busy "$(pr 600)"; out=$(sh "$S" 2>&1); sleep 0.2
 check "R6 user items and PRs both: secretary line wins" 'typed | grep -qF "1 item(s) from the user, oldest 9 min" && [ "$(rc_n)" = "$n" ]'
 rm -f "$HB" "$T/secst"
+# #1598 flow breach: wakes only on a broken target, names the metric
+echo "WAITING: x" > "$IDLE"; rm -f "$T/flowout"
+out=$(sh "$S" 2>&1); sleep 0.2
+check "F1 clean flow run: no wake" '[ -f "$IDLE" ] && ! tm capture-pane -pJ -t work | grep -q "flow target"'
+printf 'ALARM busy: busy share target >= 80%%; action card-writer-tick\nALARM open_prs: open PRs target <= 15; action merger-run-now\n' > "$T/flowout"
+out=$(sh "$S" 2>&1); sleep 0.2
+check "F2 breach: wakes, names both metrics and targets" 'tm capture-pane -pJ -t work | grep -qF "Flow target (automated wake-up): flow target broken: busy (busy share, target >= 80%), open_prs (open PRs, target <= 15);" && [ ! -f "$IDLE" ]'
+echo "WAITING: x" > "$IDLE"; n=$(tm capture-pane -pJ -t work | grep -c "flow target broken")
+out=$(sh "$S" 2>&1); sleep 0.2
+check "F3 same breach again within 60 min: not typed twice" '[ -f "$IDLE" ] && [ "$(tm capture-pane -pJ -t work | grep -c "flow target broken")" = "$n" ]'
+touch -d '61 minutes ago' "$STATE_DIR/flow-woke"; out=$(sh "$S" 2>&1); sleep 0.2
+check "F4 same breach after 60 min: wakes again" '[ ! -f "$IDLE" ]'
+echo "WAITING: x" > "$IDLE"; printf 'ALARM errors: error min/worker/h target <= 1; action error-tick-report\n' > "$T/flowout"
+out=$(sh "$S" 2>&1); sleep 0.2
+check "F5 a different breach wakes at once" '[ ! -f "$IDLE" ] && tm capture-pane -pJ -t work | grep -qF "broken: errors (error min/worker/h, target <= 1)"'
+echo "WAITING: x" > "$IDLE"; q 1 0 no 9; out=$(sh "$S" 2>&1); sleep 0.2
+check "F6 user item beats the flow line" 'tm capture-pane -pJ -t work | grep -qF "1 item(s) from the user, oldest 9 min"'
+rm -f "$T/secst" "$T/flowout" "$STATE_DIR/flow-woke"
 # #1087 idle = asleep: ends an idle session once; a user item starts a fresh one
 export ASLEEP_ENABLED=1 START_CMD=$T/start
 printf '#!/bin/sh\necho x >> "%s/starts"\n' "$T" > "$T/start"; chmod +x "$T/start"
@@ -344,6 +365,10 @@ STATE_DIR=$T/mo sh "$MOT" --clear >/dev/null
 check "M6 --clear removes it; bad arg exits 2" '[ ! -e "$T/mo/MANAGER-OFF" ] && { STATE_DIR=$T/mo sh "$MOT" abc 2>/dev/null; [ $? -eq 2 ]; }'
 # Office watchdog age: #481 replaced #476's check; tests are in
 # test_watchdog_age.sh.
+# #1413: an inline env comment is named in the log each tick
+printf '#!/bin/sh\necho "/h/x.env:3: A has an inline comment"\nexit 1\n' > "$T/le"; chmod +x "$T/le"
+out=$(LINT_ENV_CMD=$T/le sh "$S" 2>&1)
+check "E1 env lint hit is logged" 'grep -q "wake: env lint: /h/x.env:3: A has" "$STATE_DIR/claude-work.log"'
 # #338/#373: a plain timeout can hang on a child; always -k
 check "K1 every timeout has -k (kill after TERM)" '! grep -nE "\btimeout [0-9]" "$S"'
 tm kill-server 2>/dev/null; rm -rf "$T"
