@@ -306,6 +306,7 @@ MAX_FAILS = 2
 MAX_FIXES = 2  # fix runs per PR (step 3a)
 MAX_EXTRA = 3  # #1065: extra runs past MAX_FIXES for new manager asks (RCA 0029)
 MAX_REBASES = 3  # #547, #667: extra conflict runs per PR, any card (not in MAX_FIXES)
+MAX_P0_REBASES = 3  # #1579: more conflict-only rebases for a P0 card (N or p0-of-N)
 FIX_GAP = 600  # same head: wait this long before another fix run
 WAKE_GAP = 600  # #437: a wake run for the same card: at most one per this long
 REVIEW_GAP = 3600  # automatic review tries per card (step 3b)
@@ -2492,15 +2493,18 @@ class Router:
         # rebase: it does not use up MAX_FIXES; MAX_REBASES bounds it.
         # A new manager ask (extra) on a conflicting PR counts too (#667).
         rb = (self.c.execute("SELECT n FROM rebases WHERE pr=?", (url,)).fetchone() or [0])[0]
+        # #1579: a P0 card gets MAX_P0_REBASES more (main moves fast in P0)
+        rb_max = MAX_REBASES + (MAX_P0_REBASES if self.is_p0_work(x) else 0)
         rebase = (n >= MAX_FIXES and not extra and p.get("fix") == "conflict"
-                  and rb < MAX_REBASES)
+                  and rb < rb_max)
         if n >= MAX_FIXES and not extra and not rebase:
             print(f"#{card} {worker}: PR still needs a fix after {n} fix runs")
             if not noted:
                 self.act("note", card, f"{worker}'s PR {url} still needs help after"
                                        f" {n} fix runs: {clean(p.get('fix') or 'change asked')}")
                 if not self.dry:
-                    self.cap_item(card, url)
+                    self.cap_item(card, url, self.conflict_files(url)
+                                  if p.get("fix") == "conflict" else "")
                 if not self.dry:
                     self.c.execute("UPDATE fixes SET noted=1 WHERE pr=?", (url,))
             # #312: fix runs are used up: the PR needs a manager decision
@@ -2539,7 +2543,7 @@ class Router:
             return
         if rebase:
             print(f"#{card} {worker}: PR conflicts past the cap -> rebase run"
-                  f" {rb + 1} of {MAX_REBASES} (not counted in {MAX_FIXES}, #547)")
+                  f" {rb + 1} of {rb_max} (not counted in {MAX_FIXES}, #547)")
         else:
             print(f"#{card} {worker}: PR needs a fix -> fix run {n + 1} of {MAX_FIXES}"
                   + (" (extra: new manager ask, #374)" if extra else ""))
@@ -2625,12 +2629,30 @@ class Router:
             self.act("move", card, "Queued")
             self.free(card, worker)
 
+    def is_p0_work(self, x):
+        """#1579: card x is P0 work: card N or labelled p0-of-N (the label
+        counts even when the P0 file is gone, so a late rebase still runs)."""
+        return self.is_p0(x) or any(re.fullmatch(r"p0-of-\d+", l)
+                                    for l in (x or {}).get("labels", []))
+
+    def conflict_files(self, url):
+        """#1579: files that conflict with main, for the alert; "" if unknown."""
+        cmd = env("ROUTE_CONFLICT_CMD", "" if env("ROUTE_PRS_CMD") else
+                  os.path.join(HERE, "pr-conflict-files"))
+        m = re.search(r"/pull/(\d+)$", url)
+        if not cmd or cmd == "off" or not m:
+            return ""
+        try:
+            return " ".join(run(cmd, m.group(1)).split())[:300]
+        except (RuntimeError, subprocess.SubprocessError, OSError):
+            return ""
+
     def is_p0(self, x):
         """#547: card x is the P0 card or one of its p0-of-N cards."""
         p0 = read_p0()
         return bool(p0 and x and p0_card(x, p0))
 
-    def cap_item(self, card, url):
+    def cap_item(self, card, url, files=""):
         """#547: fix runs used up: one secretary item for the manager
         (the caller runs this once, when it sets noted=1)."""
         n = url.rstrip("/").rsplit("/", 1)[-1]
@@ -2648,6 +2670,8 @@ class Router:
                     f" {MAX_REBASES} rebase runs first). Review it, fix it, or post a new"
                     f" changes review (that starts one more run, up to {MAX_EXTRA}"
                     " extra; after that: take over or split the card, #1065).")
+        if files:  # #1579: say which files conflict
+            body += f" Conflicting files: {files}."
         try:
             run(sec, "add-local", "alert", title, body)
         except (RuntimeError, subprocess.SubprocessError, OSError) as e:
