@@ -291,7 +291,8 @@ def open_prs(now):
             int(env("ALARM_PRS_TTL", "300")):
         return c["prs"], None
     cmd = shlex.split(env("ALARM_PRS_CMD", "gh pr list --state open --limit 100 "
-                                           "--json number,createdAt,headRefName,headRefOid,statusCheckRollup"))
+                                           "--json number,createdAt,headRefName,headRefOid,statusCheckRollup,"
+                                           "mergeable"))
     if not os.environ.get("ALARM_PRS_CMD") and os.environ.get("PUBLIC_REPO"):
         cmd += ["-R", os.environ["PUBLIC_REPO"]]
     try:
@@ -414,6 +415,33 @@ def ci_green(p):
     return True
 
 
+def ci_failed(p):
+    """#1535: True when a check of the PR finished red (a running check
+    is not red)."""
+    for c in p.get("statusCheckRollup") or []:
+        if isinstance(c, dict) and (
+                c.get("state") in ("FAILURE", "ERROR") or c.get("conclusion") in
+                ("FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE")):
+            return True
+    return False
+
+
+def oldpr_reason(p, ok):
+    """#1535: one cause per OLD PR, from data the alarm already reads.
+    Order: the first cause a fix has to clear. ok-wait = approved, not
+    merged (shown only over 3 x the limit; under it the merge queue
+    waits silently, #1425)."""
+    if p.get("mergeable") == "CONFLICTING":
+        return "dirty"
+    if ci_failed(p):
+        return "ci-red"
+    if ok:
+        return "ok-wait"
+    if ok_since(p["number"]) is not None:
+        return "moved"
+    return "no-ok"
+
+
 def old_prs(now):
     """{key: (0, line)}: faults of open worker PRs (#1425, #1420 design 4).
     An approved PR (.ok on the head, or carried) waiting in the merge
@@ -435,16 +463,21 @@ def old_prs(now):
             m = WORKER_BRANCH.match(p.get("headRefName") or "")
             if not m:
                 continue
-            if approved(p["number"], p.get("headRefOid")):
+            made = calendar.timegm(time.strptime(p["createdAt"], "%Y-%m-%dT%H:%M:%SZ"))
+            age = now - int(made)
+            ok = approved(p["number"], p.get("headRefOid"))
+            if ok:
                 t = ok_since(p["number"])
                 if t is not None and ci_green(p):
                     queue.append((t, p["number"]))
-                continue
-            made = calendar.timegm(time.strptime(p["createdAt"], "%Y-%m-%dT%H:%M:%SZ"))
-            age = now - int(made)
+                if age <= 3 * lim:
+                    continue
             if age > lim:
+                why = oldpr_reason(p, ok)
+                esc = " ESCALATE (over 3x limit)" if age > 3 * lim else ""
                 out[f"oldpr:{p['number']}"] = (0, f"OLD PR: #{m.group(2)} PR {p['number']} open "
-                                                  f"{age // 3600} h (limit {lim // 3600})")
+                                                  f"{age // 3600} h (limit {lim // 3600}) "
+                                                  f"reason {why}{esc}")
         except (KeyError, TypeError, ValueError, AttributeError):
             continue
     if queue:
