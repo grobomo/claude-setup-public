@@ -8,7 +8,7 @@ ok() { echo "ok   $1"; }
 no() { echo "FAIL $1"; fail=1; }
 export FLOW_FILE=$T/flow.jsonl XDG_STATE_HOME=$T/state
 mkdir -p "$T/state"
-GOOD='{"t":1,"busy":{"w1":90,"w2":85},"since_merge_min":10,"p95_min":30,"merges_h":12,"ci_min_per_merge":10,"batch_ratio":0.9,"startable":5,"free":1,"p0_no_startable_min":0,"error_min_h":0,"open_prs":8,"manager_actions":0}'
+GOOD='{"t":1,"busy":{"w1":90,"w2":85},"since_merge_min":10,"p95_min":30,"merges_h":12,"ci_min_per_merge":10,"batch_ratio":0.9,"startable":5,"free":1,"p0_no_startable_min":0,"error_min_h":0,"open_prs":8,"manager_actions":0,"claims_p95_s":10}'
 # row FIELD JSON: the good row with one field replaced
 row() { python3 -I -c '
 import json, sys
@@ -38,6 +38,7 @@ p0_no_startable_min 12 p0_none
 error_min_h 7 errors
 open_prs 40 open_prs
 manager_actions 3 manager
+claims_p95_s 75 claims_p95
 EOL
 
 for v in 40 8 40 8 40; do row open_prs $v; done >"$FLOW_FILE"
@@ -192,4 +193,20 @@ tail -1 "$L" | grep -q "error/assign" && ok "error-tick-report logs the error ca
 for n in shrink-batch manager-action-card; do
   "$A/$n" x >/dev/null && tail -1 "$L" | grep -q "no-op: .*no source" && ok "$n: logged no-op with reason" || no "$n"
 done
+# claim-check numbers (#1700): fixture rows in a temp state dir
+C=$T/claims; mkdir -p "$C"; CN=1800000000
+cl() { FLOW_FILE=$C/flow.jsonl FLOW_NOW=$CN FLOW_GH=$T/gh2 FLOW_MEASURE=$T/measure ROUTE_WORKER_TICKS=$T/none "$F" row; }
+cf() { tail -1 "$C/flow.jsonl" | python3 -I -c 'import json,sys; r=json.load(sys.stdin); print(r["claims_checks"], r["claims_refused"], r["claims_p95_s"], r["claims_breakglass"])'; }
+cl >/dev/null; rc=$?
+[ "$rc" = 0 ] && [ "$(cf)" = "0 0 None 0" ] && ok "claims: no file gives zeros, exit 0" || no "claims missing: rc=$rc $(cf)"
+{ for s in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 75; do
+    echo "{\"t\":$((CN-60)),\"refused\":$([ "$s" -le 3 ] && echo true || echo false),\"seconds\":$s}"; done
+  echo "{\"t\":$((CN-4*3600)),\"refused\":true,\"seconds\":999}"; echo 'not json'; } >"$C/flow-claims.jsonl"
+old=$(date -u -d @$((CN-5*3600)) +%Y-%m-%dT%H:%M:%SZ); new=$(date -u -d @$((CN-600)) +%Y-%m-%dT%H:%M:%SZ)
+printf '%s break-glass used: claim_gate | reason: x\n' "$old" "$new" "$new" >"$C/break-glass.log"
+cl >/dev/null
+[ "$(cf)" = "20 3 75 2" ] && ok "claims: counts, p95 and break-glass in the 3 h window" || no "claims counts: $(cf)"
+out=$(cl)
+echo "$out" | grep -q "ALARM claims_p95 fire" && ok "claims: p95 75 s flagged as a breach" || no "claims p95 alarm: $out"
+FLOW_FILE=$C/flow.jsonl "$F" facts | grep -q "claims 20/refused 3 p95 75s break-glass 2" && ok "claims: in the facts line" || no "claims facts: $(FLOW_FILE=$C/flow.jsonl "$F" facts)"
 exit $fail
