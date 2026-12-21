@@ -106,11 +106,11 @@ def get(path):
 
 
 try:
-    c, b = get("/status")
-    check("/status 200 with lag and tick", c == 200 and "Sync lag: " in b and "Last tick: " in b)
-    c, b = get("/api/status")
+    c, b = get("/hub-status")
+    check("/hub-status 200 with lag and tick", c == 200 and "Sync lag: " in b and "Last tick: " in b)
+    c, b = get("/api/hub-status")
     j = json.loads(b) if c == 200 else {}
-    check("/api/status has lag", j.get("lag") == 125 and j.get("hub") == "up")
+    check("/api/hub-status has lag", j.get("lag") == 125 and j.get("hub") == "up")
 finally:
     p.terminate()
     p.wait(10)

@@ -6321,9 +6321,9 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(200, json.dumps(alerts_new(since)))
             if p == "/agents":  # #1220: read-only, one block per agent
                 return self.out(200, agents_page(), "text/html", csp=PAGE_CSP)
-            if p == "/status":  # #1842: hub alive? read-only
+            if p == "/hub-status":  # #1842: hub alive? read-only
                 return self.out(200, hub_status_page(), "text/html", csp=PAGE_CSP)
-            if p == "/api/status":  # #1842
+            if p == "/api/hub-status":  # #1842
                 return self.out(200, json.dumps(status_page.status_view(HUB_SOCKET, HUB_MIRROR)))
             if p == "/sw.js":  # #1730: service worker (root scope)
                 return self.out(200, PUSH_SW_JS, "text/javascript")
