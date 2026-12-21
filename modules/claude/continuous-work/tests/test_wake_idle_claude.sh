@@ -333,7 +333,7 @@ out=$(sh -x "$S" 2>&1); sleep 0.2
 for _ in $(seq 25); do typed | grep -qF "/exit" && break; sleep 0.2; done
 if ! typed | grep -qF "/exit"; then
   _g=$("$CUTOVER_CMD" is-new replies 2>&1); _grc=$?
-  out="Z2 diag: replies is-new rc=$_grc out=[$_g] CUTOVER_CMD=$CUTOVER_CMD ($([ -x "$CUTOVER_CMD" ] && echo executable || echo NOT executable)) CUTOVER_STATE=$CUTOVER_STATE ($(ls "$CUTOVER_STATE" 2>&1 | tr '\n' ' '))
+  out="Z2 diag: replies is-new rc=$_grc out=[$_g] CUTOVER_CMD=$CUTOVER_CMD ($([ -x "$CUTOVER_CMD" ] && echo executable || echo NOT executable)) CUTOVER_STATE=$CUTOVER_STATE ($(find "$CUTOVER_STATE" 2>&1 | tr '\n' ' '))
       session: $(tm has-session -t work 2>&1 && echo present || echo MISSING); idle file: $(ls -l --time-style=+%T "$IDLE" 2>&1)
       pane: $(typed | tr -s '\n' '|' | cut -c1-300)
       log: $(tail -n 8 "$STATE_DIR/claude-work.log" 2>&1 | tr '\n' '|')
