@@ -105,4 +105,35 @@ mk; printf 'Card #9: t\n\n[body, by u]\nb\n' >"$T/card.txt"; rm -f "$STATE_DIR/s
 tick; split_with '{\"cards\": []}'
 sed -i 's/"t": [0-9]*/"t": 1000/' "$STATE_DIR/split-empty.json"; tick; split_with '{\"cards\": []}'
 chk "C4 no Plan: two empty splits queue two items" '[ "$(grep -c "split found nothing" "$T/sec.log")" = 2 ]'
+# #1927 (a): a p0-of-N card done after the empty split ends the back-off, after a floor
+live='{"number":50,"title":"A (part of #9)","status":"Queued","prio":0,"pin":false,"state":"OPEN","labels":["p0-of-9"]}'
+now9='{"number":9,"status":"Now","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok"]}'
+echo "[$now9,$live]" >"$T/cards.json"; plan five; rm -f "$STATE_DIR/split-empty.json"; tick
+split_with '{\"cards\": []}'
+chk "D0 empty split stores the live p0-of-N cards" 'grep -q "\"live\": \[50\]" "$STATE_DIR/split-empty.json"'
+echo "[$now9]" >"$T/cards.json"; tick
+chk "D1 card done before the floor -> still waits" '[[ $LOG != *"--split"* ]]'
+NOW=$(date +%s); sed -i "s/\"t\": [0-9]*/\"t\": $((NOW-1000))/" "$STATE_DIR/split-empty.json"; tick
+chk "D2 card done after the floor -> split starts" '[[ $LOG == *"--split 9"* && $OUT == *"back-off over"* ]]'
+split_with '{\"cards\": []}'
+echo "[$now9,$live]" >"$T/cards.json"; tick; split_with '{\"cards\": []}'
+NOW=$(date +%s); sed -i "s/\"t\": [0-9]*/\"t\": $((NOW-1000))/" "$STATE_DIR/split-empty.json"; tick
+chk "D3 no card done, same Plan -> still waits" '[[ $LOG != *"--split"* ]]'
+# #1927 (b): the only p0-standby worker is remote; a free local worker runs the split
+sw() { python3 -I - "$S" "$1" "$2" "$3" <<'PY'
+import importlib.machinery as m, importlib.util as u, sys, sqlite3
+l = m.SourceFileLoader("r", sys.argv[1]); sp = u.spec_from_loader("r", l); r = u.module_from_spec(sp)
+sp.loader.exec_module(r)
+o = object.__new__(r.Router)
+o.workers = ["w1", "w2", "w3"]; o.host = {"w1": "r1.example", "w2": "local", "w3": "local"}
+o.c = sqlite3.connect(":memory:"); o.c.execute("CREATE TABLE routes(card, worker)")
+if sys.argv[4] == "busy": o.c.execute("INSERT INTO routes VALUES(5,'w2')")
+o.verdict = {"w1": {"state": "p0-standby"}, "w2": {"state": sys.argv[2]}, "w3": {"state": "exam-failed"}}
+print(o.split_worker(["w1"]))
+PY
+}
+OUT=$(sw no-cards - no);  chk "E1 remote-only standby, free local worker -> it runs the split" '[ "$OUT" = w2 ]'
+OUT=$(sw no-cards - busy); chk "E2 local worker with a route row is not used" '[ "$OUT" = None ]'
+OUT=$(sw busy - no); chk "E3 local worker busy in the verdict is not used" '[ "$OUT" = None ]'
+OUT=$(sw exam-failed - no); chk "E4 local worker with a failed exam is not used" '[ "$OUT" = None ]'
 echo "passed $P failed $F"; [ "$F" = 0 ]

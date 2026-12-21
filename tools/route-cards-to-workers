@@ -3496,6 +3496,7 @@ class Router:
         """#556: a running split run of an ended or moved P0 (or a P0 now
         pending) is stopped; one that ended is read and its cards made."""
         key = f"{p0['card']} {p0.get('when', '')}" if p0 else None
+        self.cards_seen = cards  # #1927: split_nothing stores the live p0-of-N cards
         self.stop_splits(keep=key)
         for id_, card, worker, pid, st, k in self.c.execute(
                 "SELECT id, card, worker, pid, st, k FROM splits WHERE state='running'").fetchall():
@@ -3621,7 +3622,8 @@ class Router:
     def split_nothing(self, n, worker):
         """#1745: a split that made no cards: remember the Plan comment it
         read, so no new split starts until that comment changes or
-        ROUTE_SPLIT_BACKOFF_S (60 min) pass; one item per Plan comment.
+        ROUTE_SPLIT_BACKOFF_S (60 min) pass or (#1927, after ROUTE_SPLIT_MIN_S,
+        15 min) a p0-of-N card live at that time is done; one item per Plan comment.
         Plan comments are found with any "[L4 ...]" tag (#1907). "none"
         (no Plan comment) is never stored as the asked item: each empty
         split with no Plan queues one item per back-off window."""
@@ -3630,22 +3632,38 @@ class Router:
         h = self.plan_hash(n)
         old = self.split_mem(n)
         self.split_mem(n, {"plan": h, "t": int(time.time()),
-                           "item": old.get("item")})
+                           "item": old.get("item"),
+                           "live": self.p0_live(getattr(self, "cards_seen", []), n)})
         if h not in (None, "none") and old.get("item") == h:
             print(f"split #{n} {worker}: found nothing again for this Plan comment; no new item")
             return
         if self.split_empty(n, worker) and h not in (None, "none"):
-            self.split_mem(n, {"plan": h, "t": int(time.time()), "item": h})
+            self.split_mem(n, {"plan": h, "t": int(time.time()), "item": h,
+                               "live": self.p0_live(getattr(self, "cards_seen", []), n)})
 
-    def split_backoff(self, n, now):
+    @staticmethod
+    def p0_live(cards, n):
+        """#1927: numbers of the open p0-of-N cards in Queued or Now."""
+        return sorted(x["number"] for x in cards
+                      if f"p0-of-{n}" in x.get("labels", []) and x.get("state") == "OPEN"
+                      and x.get("status") in ("Queued", "Now"))
+
+    def split_backoff(self, n, now, cards=()):
         """#1745: True while the last split of card n found nothing, its
-        newest Plan comment is unchanged and the back-off is not over."""
+        newest Plan comment is unchanged and the back-off is not over.
+        #1927: it also ends once ROUTE_SPLIT_MIN_S (15 min) have passed and
+        a p0-of-N card that was live at the empty split has left Queued/Now
+        (its PR merged and the card closed): that can unlock a next step."""
         m = self.split_mem(n)
         try:
             left = int(m.get("t", 0)) + int(env("ROUTE_SPLIT_BACKOFF_S", "3600")) - now
         except (TypeError, ValueError):
             return False
         if not m or left <= 0:
+            return False
+        gone = set(m.get("live") or []) - set(self.p0_live(cards, n))
+        if gone and now - int(m.get("t", 0)) >= int(env("ROUTE_SPLIT_MIN_S", "900")):
+            print(f"split #{n}: p0-of-{n} card(s) {sorted(gone)} done since the empty split; back-off over")
             return False
         cur = self.plan_hash(n)
         return cur is None or cur == m.get("plan")
@@ -3763,7 +3781,7 @@ class Router:
         if self.c.execute("SELECT 1 FROM splits WHERE state='running'").fetchone():
             print(f"split #{n}: a split run is running; wait")
             return
-        if self.split_backoff(n, now):  # #1745
+        if self.split_backoff(n, now, cards):  # #1745
             print(f"split #{n}: the last split found nothing, same Plan comment; wait")
             return
         # #1525: a rolling window, not a lifetime count: a long P0 keeps
@@ -3799,9 +3817,9 @@ class Router:
         if why or os.path.exists(stop_file()):
             print(f"split #{n}: not now ({why or 'STOP-ALL set'})")
             return
-        w = next((w for w in idle if not self.where(w) and not worker_stopped(w)), None)
-        if not w:  # remote workers have no split verb (worker-ctl keys runs by card)
-            print(f"split #{n}: standby workers are remote or stopped; no split verb")
+        w = self.split_worker(idle)
+        if not w:
+            print(f"split #{n}: standby workers are remote or stopped and no local worker is free; no split")
             return
         print(f"split #{n}: {w} standby -> split run, up to {k} cards")
         if self.dry:
@@ -3820,6 +3838,20 @@ class Router:
         except (RuntimeError, ValueError, subprocess.SubprocessError) as e:
             print(f"split #{n}: start failed: {e}")
             self.c.execute("UPDATE splits SET state='failed' WHERE id=?", (cur.lastrowid,))
+
+    def split_worker(self, idle):
+        """The worker to run a split: a local p0-standby worker, else (#1927)
+        any local worker with no run and no exam/login problem. Remote
+        workers have no split verb (worker-ctl keys runs by card), and the
+        split only reads and writes cards, which go to any worker."""
+        ok = lambda w: not self.where(w) and not worker_stopped(w)
+        w = next((w for w in idle if ok(w)), None)
+        if w:
+            return w
+        busy = {x for (x,) in self.c.execute("SELECT worker FROM routes")}
+        return next((w for w in self.workers if ok(w) and w not in busy and
+                     self.verdict.get(w, {}).get("state", "no-cards")
+                     in ("p0-standby", "no-cards", "start-fails")), None)
 
     def p0_pass(self, cards, p0, now):
         """#382: stop every running worker that is not on the P0 card or a
