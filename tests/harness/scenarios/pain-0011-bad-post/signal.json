@@ -1,0 +1,8 @@
+{
+ "source": "rca.0011",
+ "kind": "bad_post",
+ "severity": 2,
+ "subject": "issue comment",
+ "text": "done --react posted as reply text",
+ "evidence": "wiki/rca 0011: done --react posted as reply text"
+}

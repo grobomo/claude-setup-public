@@ -1,0 +1,8 @@
+{
+ "source": "rca.0023",
+ "kind": "verdict_invalid",
+ "severity": 2,
+ "subject": "PR review",
+ "text": "auto-review blind to a body-only fix",
+ "evidence": "wiki/rca 0023: auto-review blind to a body-only fix"
+}

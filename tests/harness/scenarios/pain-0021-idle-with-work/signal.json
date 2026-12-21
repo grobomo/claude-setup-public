@@ -1,0 +1,8 @@
+{
+ "source": "rca.0021",
+ "kind": "idle_with_work",
+ "severity": 2,
+ "subject": "workers",
+ "text": "workers idle for hours with cards queued",
+ "evidence": "wiki/rca 0021: workers idle for hours with cards queued"
+}

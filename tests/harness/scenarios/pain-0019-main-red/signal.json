@@ -1,0 +1,8 @@
+{
+ "source": "rca.0019",
+ "kind": "main_red",
+ "severity": 3,
+ "subject": "main CI",
+ "text": "main CI red after a merge (push-only workflow)",
+ "evidence": "wiki/rca 0019: main CI red after a merge (push-only workflow)"
+}

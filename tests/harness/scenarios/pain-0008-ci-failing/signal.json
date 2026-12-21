@@ -1,0 +1,8 @@
+{
+ "source": "rca.0008",
+ "kind": "ci_failing",
+ "severity": 2,
+ "subject": "job comms-app-browser",
+ "text": "a // comment cut chat.js short",
+ "evidence": "wiki/rca 0008: a // comment cut chat.js short"
+}

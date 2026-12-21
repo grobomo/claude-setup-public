@@ -1,0 +1,8 @@
+{
+ "source": "rca.0029",
+ "kind": "past_due",
+ "severity": 2,
+ "subject": "PR 674",
+ "text": "worker PR open 9.6 h, limit 4 h",
+ "evidence": "wiki/rca 0029: worker PR open 9.6 h, limit 4 h"
+}

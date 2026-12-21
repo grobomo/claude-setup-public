@@ -1,0 +1,8 @@
+{
+ "source": "rca.0018",
+ "kind": "tool_crash",
+ "severity": 2,
+ "subject": "tools/route-prs",
+ "text": "router stopped: rc 126, argument list too long",
+ "evidence": "wiki/rca 0018: router stopped: rc 126, argument list too long"
+}

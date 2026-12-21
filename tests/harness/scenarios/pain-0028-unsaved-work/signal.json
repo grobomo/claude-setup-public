@@ -1,0 +1,8 @@
+{
+ "source": "rca.0028",
+ "kind": "unsaved_work",
+ "severity": 3,
+ "subject": "remote worker",
+ "text": "stop-all did not save a remote worker's work",
+ "evidence": "wiki/rca 0028: stop-all did not save a remote worker's work"
+}

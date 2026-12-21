@@ -1,0 +1,8 @@
+{
+ "source": "rca.0007",
+ "kind": "state_mismatch",
+ "severity": 1,
+ "subject": "now card",
+ "text": "status line and Now card name different issues",
+ "evidence": "wiki/rca 0007: status line and Now card name different issues"
+}
