@@ -1,6 +1,8 @@
 # restore: VPS backup receiver (Phase 7)
 <!-- Index: restore module: receive-backup, ship-backup || Phase 7 steps 1a, 1b (#1811, #1834) -->
 
+`takeback` and `receive-backup-main` (#1845): after a drill the main host takes the hub back, behind a human `--go`; see the header of `takeback` and plan section 5.
+
 `receive-backup` stores hub backups on the VPS. It is an ssh forced command: the key can only hand it a backup (plan `wiki/plans/rebuild-phase-7.md` section 1, step 1a).
 
 ## Input
