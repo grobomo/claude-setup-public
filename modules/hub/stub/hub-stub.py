@@ -258,19 +258,33 @@ class Hub:
         return 200, dict(d)
 
     def r_post_pain(self, agent, a, q, b):
-        c = dict(b, id=self.nid("c"), state="open", opened_at=self.clock.now())
+        # v2 (#1763): one non-closed case per fingerprint; a repeat merges (store rule, not responder)
+        now, fp, subj = self.clock.now(), b.get("fingerprint"), b.get("subject")
+        ev = {"evidence": b["evidence"]} if "evidence" in b else {}
+        for c in self.cases.values():
+            if fp and c.get("fingerprint") == fp and c["state"] != "closed":
+                c["signal_count"] += 1
+                c["last_ts"] = now
+                if subj and subj not in c["subjects"]:
+                    c["subjects"].append(subj)
+                self.event("case.merged", agent, dict(ev, case_id=c["id"]))
+                return 201, dict(c, subjects=list(c["subjects"]))
+        c = {k: v for k, v in b.items() if k not in ("subject", "evidence")}
+        c.update(id=self.nid("c"), state="open", opened_at=now, signal_count=1,
+                 subjects=[subj] if subj else [], first_ts=now, last_ts=now, attempts=0)
         self.cases[c["id"]] = c
-        self.event("case.opened", agent, {"case_id": c["id"]})
-        return 201, dict(c)
+        self.event("case.opened", agent, dict(ev, case_id=c["id"]))
+        return 201, dict(c, subjects=list(c["subjects"]))
 
     def r_get_cases(self, agent, a, q, b):
-        return 200, {"cases": [dict(c) for c in self.cases.values()]}
+        return 200, {"cases": [dict(c, subjects=list(c["subjects"])) for c in self.cases.values()]}
 
     def r_post_cases_id_close(self, agent, a, q, b):
         c = self.get(self.cases, a["id"])
         if c["state"] == "closed":
             raise HubError("conflict")
         c["state"] = "closed"
+        c["last_ts"] = self.clock.now()
         self.event("case.closed", agent, {"case_id": c["id"], "resolution": b.get("resolution", "")})
         return 200, dict(c)
 

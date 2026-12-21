@@ -37,7 +37,11 @@ def validate(name, v, where=""):
             bad.append("%s.%s: not in enum" % (where, k))
         elif p["type"] == "array":
             for i, it in enumerate(x):
-                bad += validate(p["items"]["$ref"], it, "%s.%s[%d]" % (where, k, i))
+                w = "%s.%s[%d]" % (where, k, i)
+                if "$ref" in p["items"]:
+                    bad += validate(p["items"]["$ref"], it, w)
+                elif not isinstance(it, PY[p["items"]["type"]]):
+                    bad.append(w + ": wrong type")
     return bad
 
 
@@ -114,6 +118,35 @@ class Contract(unittest.TestCase):
         c = route("POST", "/pain", body={"kind": "k", "text": "x"})
         self.assertEqual(route("GET", "/cases")["cases"][0]["id"], c["id"])
         self.assertEqual(route("POST", "/cases/{id}/close", "/cases/%s/close" % c["id"], {"resolution": "r"})["state"], "closed")
+
+    def test_v2_pain_fields_and_open_fingerprint_unique(self):  # #1763
+        sig = {"kind": "stuck_pr", "text": "x", "source": "merge.sweep", "severity": 2,
+               "subject": "PR 1057", "evidence": "e", "fingerprint": "f1"}
+        c = route("POST", "/pain", body=sig)
+        self.assertEqual((c["signal_count"], c["subjects"], c["fingerprint"]), (1, ["PR 1057"], "f1"))
+        self.assertEqual(c["first_ts"], c["last_ts"])
+        m = route("POST", "/pain", body=dict(sig, subject="PR 1058"))
+        self.assertEqual((m["id"], m["signal_count"], m["subjects"]), (c["id"], 2, ["PR 1057", "PR 1058"]))
+        self.assertEqual(route("POST", "/pain", body=sig)["signal_count"], 3)
+        self.assertEqual([e["type"] for e in events()][-3:], ["case.opened", "case.merged", "case.merged"])
+        self.assertEqual(len(route("GET", "/cases")["cases"]), 1)
+        other = route("POST", "/pain", body=dict(sig, fingerprint="f2"))
+        self.assertNotEqual(other["id"], c["id"])
+        route("POST", "/cases/{id}/close", "/cases/%s/close" % c["id"], {})
+        again = route("POST", "/pain", body=sig)  # closed: a new case, not a reopen
+        self.assertNotIn(again["id"], (c["id"], other["id"]))
+        self.assertEqual(again["signal_count"], 1)
+        a, b = route("POST", "/pain", body={"kind": "k", "text": "x"}), route("POST", "/pain", body={"kind": "k", "text": "x"})
+        self.assertNotEqual(a["id"], b["id"])  # no fingerprint (v1 callers): never merged
+
+    def test_v2_concurrent_signals_one_case(self):
+        res = []
+        ths = [threading.Thread(target=lambda i=i: res.append(call("POST", "/pain", {"kind": "k", "text": "x", "fingerprint": "race"}, token="a%d" % i)[1]["id"]))
+               for i in range(10)]
+        [t.start() for t in ths]
+        [t.join() for t in ths]
+        self.assertEqual(len(set(res)), 1)
+        self.assertEqual(route("GET", "/cases")["cases"][0]["signal_count"], 10)
 
     def test_messages_verdicts_journal(self):
         m = route("POST", "/messages", body={"to": "bob", "type": "note", "body": "hi"})
