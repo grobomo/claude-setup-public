@@ -253,6 +253,21 @@ class Routes:
             return (200, case_out(cs)), {"case_id": cs["id"], "resolution": res}
         return self.write("case.closed", agent, fn)
 
+    def r_post_cases_id_state(self, agent, a, q, b):
+        # v3 (#1779): compare-and-set; 409 when the case is not in state `expect` (closing is /close)
+        cols = ("state", "owner", "runbook", "deadline", "attempts")
+        upd = {k: b[k] for k in cols if k in b}
+
+        def fn(c):
+            cs = self.one(c, 'SELECT * FROM "case" WHERE id=?', (a["id"],))
+            if cs["state"] != b["expect"]:
+                raise HubError("conflict")
+            sets = ", ".join("%s=?" % k for k in upd)
+            c.execute('UPDATE "case" SET %s WHERE id=?' % sets, tuple(upd.values()) + (cs["id"],))
+            cs.update(upd)
+            return (200, case_out(cs)), {"case_id": cs["id"], "state": cs["state"], "from": b["expect"]}
+        return self.write("case.state", agent, fn)
+
     # --- messages, verdicts, journal ---
     def r_post_messages(self, agent, a, q, b):
         def fn(c):
