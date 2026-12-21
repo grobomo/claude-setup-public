@@ -60,7 +60,7 @@ The count today is not stable (the repo holds 19 continuous-work timers; the liv
 
 Community advice (opinion, not docs; Reddit not checked, no access, see PR Reddit-query): systemd-devel and distro docs favor one timer with several `OnCalendar=` lines, or one timer starting several services, over many near-identical timers; keep separate timers only where accuracy, dependencies or failure tracking differ ([systemd-devel thread](https://lists.freedesktop.org/archives/systemd-devel/2024-July/050510.html), [SUSE timers guide](https://documentation.suse.com/sles/16.1/html/SLES-systemd-timers/)). A Git list post warns random delay does not stop overlap; use one lock per fold ([git list](https://public-inbox.org/git/ZgFtorXnGPm45oO0@framework/)). Our rule: fold only jobs of the same owner and cadence; keep `OnFailure=` pain on each.
 
-Strangler advice (opinion): keep the switch in one routing layer so rollback is a flag, run parallel before cutover, and retire the old part only after the new is validated ([Microsoft strangler fig](https://learn.microsoft.com/azure/architecture/patterns/strangler-fig), [Unleash](https://docs.getunleash.io/guides/feature-flags-for-migrations)). Caveat from the same search: writes made after cutover exist only in the new system, so a rollback needs a reverse sync ([PM Workspace Kit](https://hanfour.github.io/pm-workspace-kit/docs/concepts/strangler-fig)). Here that is cheap: the board is a projection, so a rollback means re-importing board state with the Phase 5 import (`modules/import`, once Phase 5 builds it; step 2 checks it exists), and the plan keeps that tool until step 9.
+Strangler advice (opinion): keep the switch in one routing layer so rollback is a flag, run parallel before cutover, and retire the old part only after the new is validated ([Microsoft strangler fig](https://learn.microsoft.com/azure/architecture/patterns/strangler-fig), [Unleash](https://docs.getunleash.io/guides/feature-flags-for-migrations)). Caveat from the same search: writes made after cutover exist only in the new system, so a rollback needs a reverse sync ([PM Workspace Kit](https://hanfour.github.io/pm-workspace-kit/docs/concepts/strangler-fig)). Here that is cheap: the board is a projection, so a rollback means re-importing board state with the Phase 5 import (`modules/ingest`, once Phase 5 builds it; step 2 checks it exists), and the plan keeps that tool until step 9.
 
 ### What it reuses
 
@@ -135,7 +135,7 @@ A fresh subagent reviewed the first draft (12 findings). All applied:
 7. Step 7 and step 3 were too big: split into 3a/3b and 7a/7b/7c.
 8. Timer fold had no step: 6a (inventory) and 6b (fold); needs Phase 5 step 17.
 9. Timer count rule undefined: X2 now counts installer-installed timer files, user and system.
-10. `modules/import` may not exist yet: marked "once Phase 5 builds it".
+10. `modules/ingest` may not exist yet: marked "once Phase 5 builds it".
 11. Wrong path and missing writers in the audit: fixed to `tools/board_repo.py` plus `doing`, `route-cards-to-workers`, `secretary`.
 12. Status lag and tick time untested, and `tools/board` retire undefined: X5 now seeds both; step 9 lists the writers and the open question decides the file.
 
