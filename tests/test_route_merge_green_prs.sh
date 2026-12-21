@@ -674,7 +674,7 @@ t "#1760 heal: dry run does nothing" '! grep -q "^verify" "$T/board.log" 2>/dev/
 
 # #1837: green CI + no files = change already on main: close once, verify
 reset; echo '[]' >"$T/files.json"; go
-t "#1837 empty PR: closed with a comment naming the merge base" '[ $rc = 0 ] && ! merged && grep -q "^pr close 12 -R o/p --comment Merge sweep: closed, already on main.*merge base abc1234def56" "$T/gh.log"'
+t "#1837 empty PR: comment via secretary naming the merge base, close has no --comment" '[ $rc = 0 ] && ! merged && grep -q "^say --no-ask --as L4 router o/p#12 Merge sweep: closed, already on main.*merge base abc1234def56" "$T/say.log" && grep -qx "pr close 12 -R o/p" "$T/gh.log"'
 t "#1837 empty PR: card goes to Verify like a merge" 'grep -q "^verify 324 " "$T/board.log"'
 t "#1837 empty PR: log line, not 'cannot decide'" 'grep -q "PR 12 (#324, claude3): empty diff, closed" <<<"$out" && ! grep -q "cannot decide" <<<"$out"'
 reset; echo '[]' >"$T/files.json"; go --dry-run
@@ -683,6 +683,8 @@ reset; echo '[]' >"$T/files.json"; ci failure; go
 t "#1837 empty PR, red CI: not closed" '! grep -q "^pr close" "$T/gh.log"'
 reset; echo '[]' >"$T/files.json"; touch "$T/close.rc"; go
 t "#1837 empty PR, close fails: no verify, retry next tick" '! grep -q "^verify" "$T/board.log" 2>/dev/null && grep -q "close failed" <<<"$out"'
+reset; echo '[]' >"$T/files.json"; SAY_RC=1 go
+t "#1837 empty PR, secretary fails: not closed, no verify" '! grep -q "^pr close" "$T/gh.log" && ! grep -q "^verify" "$T/board.log" 2>/dev/null && grep -q "comment failed" <<<"$out"'
 reset; echo 'not json' >"$T/files.json"; go
 t "#1837 unreadable files: rc 2 path, not closed (#1605)" '! grep -q "^pr close" "$T/gh.log" && ! grep -q "^verify" "$T/board.log" 2>/dev/null'
 

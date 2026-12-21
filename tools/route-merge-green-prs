@@ -517,7 +517,14 @@ class Sweep:
             return
         text = (f"Merge sweep: closed, already on main. This PR lists no files"
                 f" (empty diff) and CI is green; merge base {mb}.")
-        rc, _ = call(self.gh, "pr", "close", n, "-R", self.repo, "--comment", text)
+        # Post through the secretary so the comment is tagged as ours (not a
+        # user item for the manager); then close without --comment.
+        src, _ = call(self.sec, "say", "--no-ask", "--as", "L4 router",
+                      f"{self.repo}#{n}", text)
+        if src:
+            log(f"{who}: empty diff, comment failed (rc {src}); next tick")
+            return
+        rc, _ = call(self.gh, "pr", "close", n, "-R", self.repo)
         if rc:
             log(f"{who}: empty diff, close failed (rc {rc}); next tick")
             return
