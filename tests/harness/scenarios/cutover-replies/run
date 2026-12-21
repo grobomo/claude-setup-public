@@ -1,0 +1,25 @@
+#!/bin/bash
+# Scenario cutover-replies, first half (#1865, plan rebuild-phase-5
+# step 7): flip the replies switch old -> shadow -> new -> old and check
+# `secretary next` hands the queued item out only under old and shadow.
+# The second half (hub tasks, 72 h, break-glass) is step 8.
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../../../.." && pwd)
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+printf '#!/bin/bash\necho "{}"\n' >"$tmp/gh"; chmod +x "$tmp/gh"
+export CLAUDE_AGENT=claude GH=$tmp/gh REPO=o/r BOARD_CMD='' LINK_REPO=''
+export CUTOVER_STATE=$tmp/st SECRETARY_DB=$tmp/s.db
+S="python3 -I $repo/tools/secretary"
+$S remind '#6' 2099-01-01 "scenario item" >/dev/null 2>&1
+python3 -I -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("UPDATE items SET due=NULL"); c.commit()' "$SECRETARY_DB"
+"$repo/tools/cutover" replies new >/dev/null
+if $S next 2>&1 | grep -q "scenario item"; then
+  echo "FAIL: new gave an item"; exit 1
+fi
+for w in shadow old; do
+  "$repo/tools/cutover" replies "$w" >/dev/null
+  $S next 2>&1 | grep -q "scenario item" || {
+    echo "FAIL: $w gave no item"; exit 1; }
+done
+echo "PASS cutover-replies"
