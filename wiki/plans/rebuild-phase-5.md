@@ -1,8 +1,8 @@
 # Plan: rebuild Phase 5 (move the roles over in pairs) (#1796)
-<!-- Index: Rebuild Phase 5 sub-plan || draft, part of #1728: board import, three pairs of roles shadow, cut over, retire -->
+<!-- Index: Rebuild Phase 5 sub-plan || decided, part of #1728: board import, three pairs of roles shadow, cut over, retire -->
 Topics: board-and-github workers testing
 
-Status: draft. Start only if the manager accepts it on #1728.
+Status: decided, 2026-12-21: the manager accepted it on #1728, with one correction (no merge queue: decision 0157). Its cards come from the P0 split of #1728 (p0-of-1728), not the planner.
 
 Sub-plan for Phase 5 of wiki/plans/rebuild-master-plan.md (plain text: that plan is not on main yet, it is in PR 1547). Read its sections 6.8, 6.9, 6.10, 6.13, 7, 11, 12, 13 and 16 first. Part of #1728. Sibling sub-plans, on main: [Phase 1](rebuild-phase-1.md) (hub, harness), [Phase 2](rebuild-phase-2.md) (clock, deadman, repair run), [Phase 3](rebuild-phase-3.md) (pain), [Phase 4](rebuild-phase-4.md) (runner, hooks, ingest, session brief). The spike report is wiki/reports/rebuild-spike-1728.md.
 
