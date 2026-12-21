@@ -18,6 +18,9 @@ CANARY_CONFIG (config dir).
 import json, os, secrets, subprocess, sys, time
 from datetime import datetime, timezone
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from atomic_write import write_atomic  # noqa: E402
+
 LABEL = "canary"
 CONF = os.environ.get("CANARY_CONFIG") or os.path.expanduser(
     "~/.config/claude-setup")
@@ -77,8 +80,7 @@ def setup(repo):
                  "a reply naming the token must come in time.")
         n = url.rstrip("/").rsplit("/", 1)[-1]
     os.makedirs(CONF, exist_ok=True)
-    with open(ENV, "w") as f:
-        f.write("CANARY_REPO=%s\nCANARY_ISSUE=%s\n" % (repo, n))
+    write_atomic(ENV, "CANARY_REPO=%s\nCANARY_ISSUE=%s\n" % (repo, n))
     print("canary issue: #%s" % n)
 
 
@@ -91,9 +93,8 @@ def post(minutes):
             % (tok, iso(due)))
     cid = gh("api", "repos/%s/issues/%s/comments" % (repo, n),
              "-f", "body=" + body, "--jq", ".id")
-    with open(LAST, "w") as f:
-        json.dump({"token": tok, "posted": t, "due": due,
-                   "comment": cid}, f)
+    write_atomic(LAST, json.dumps({"token": tok, "posted": t,
+                                   "due": due, "comment": cid}))
     print("posted: %s\ndue:    %s" % (tok, iso(due)))
 
 
