@@ -2,6 +2,7 @@
 # run-scenario (#1755): run one harness scenario against the hub stub.
 #   tests/harness/run-scenario NAME            host-direct (default, no container)
 #   tests/harness/run-scenario --container NAME  same inside podman (opt-in)
+#   --target stub|hub|old-model  which server (default stub, env HUB_TARGET; #1792)
 # Exit 0 pass, 1 fail, 77 skip (no stub on this checkout yet; the stub is #1754).
 # Env: HUB_STUB (path to the stub, default modules/hub/stub/hub-stub.py),
 #      HARNESS_TIMEOUT (seconds, default 300), HARNESS_FREEZE_CLOCK=1 (mutation:
@@ -10,13 +11,21 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-container=0
+container=0 target=${HUB_TARGET:-stub}
 if [ "${1:-}" = "--container" ]; then container=1; shift; fi
-name=${1:?usage: run-scenario [--container] NAME}
+if [ "${1:-}" = "--target" ]; then target=${2:?}; shift 2; fi
+name=${1:?usage: run-scenario [--container] [--target stub|hub|old-model] NAME}
 scn=$here/scenarios/$name
 [ -d "$scn" ] || { echo "run-scenario: no scenario '$name'" >&2; exit 1; }
-stub=${HUB_STUB:-$repo/modules/hub/stub/hub-stub.py}
-[ -f "$stub" ] || { echo "skip run-scenario $name: no hub stub at ${stub#"$repo"/} (#1754)"; exit 77; }
+# --target (#1792): stub (default), hub (modules/hub/hub.py, real SQLite store in the
+# temp dir) or old-model (the scenario's old-model/model.py: the old behaviour, must fail)
+case $target in
+    stub) stub=${HUB_STUB:-$repo/modules/hub/stub/hub-stub.py} ;;
+    hub) stub=${HUB_REAL:-$repo/modules/hub/hub.py} ;;
+    old-model) stub=$scn/old-model/model.py ;;
+    *) echo "run-scenario: bad target '$target'" >&2; exit 1 ;;
+esac
+[ -f "$stub" ] || { echo "skip run-scenario $name: no $target at ${stub#"$repo"/} (#1754)"; exit 77; }
 limit=${HARNESS_TIMEOUT:-300}
 
 # A scenario takes a slot like any run (#1786): ask the runner's limiter. wait ->
@@ -39,14 +48,13 @@ if [ "$container" = 1 ]; then
     img=localhost/claude-harness:1755
     podman build -q -t "$img" -f "$here/Containerfile" "$here" >/dev/null || { echo "FAIL: podman build"; exit 1; }
     timeout "$limit" podman run --rm -e HARNESS_NO_SLOT=1 --network none --memory 256m \
-        -v "$repo:/repo:ro" -e HUB_STUB="/repo/${stub#"$repo"/}" -e HARNESS_FREEZE_CLOCK="${HARNESS_FREEZE_CLOCK:-0}" \
-        "$img" /repo/tests/harness/run-scenario "$name"
+        -v "$repo:/repo:ro" -e HUB_STUB="/repo/${stub#"$repo"/}" -e HUB_REAL="/repo/${stub#"$repo"/}" -e HARNESS_FREEZE_CLOCK="${HARNESS_FREEZE_CLOCK:-0}" \
+        "$img" /repo/tests/harness/run-scenario --target "$target" "$name"
     exit $?
 fi
 
 T=$(mktemp -d) || exit 1
-stub_pid=
-cleanup() { [ -n "$stub_pid" ] && kill "$stub_pid" 2>/dev/null; rm -rf "$T"; rm -f "$slot_dir/slots/scenario-$$.pid"; }
+cleanup() { [ -f "$T/hub.pid" ] && kill -9 "$(cat "$T/hub.pid")" 2>/dev/null; rm -rf "$T"; rm -f "$slot_dir/slots/scenario-$$.pid"; }
 trap cleanup EXIT
 export HUB_CLOCK_FILE=$T/clock HUB_SOCK=$T/hub.sock FAKE_GH_DIR=$scn FAKE_GH_LOG=$T/gh.log HARNESS_DIR=$here
 mkdir "$T/bin" && ln -s "$here/fake-gh" "$T/bin/gh" && ln -s "$here/fake-claude" "$T/bin/claude"
@@ -55,20 +63,20 @@ export PATH=$T/bin:$PATH
 . "$here/clock.sh"
 start=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1])).get("clock_start", 1700000000))' "$scn/setup.json" 2>/dev/null || echo 1700000000)
 clock_set "$start"
-python3 "$stub" --socket "$HUB_SOCK" >"$T/stub.log" 2>&1 &
-stub_pid=$!
-if ! python3 -I -c '
-import socket, sys, threading
-w = threading.Event()
-for _ in range(100):
-    s = socket.socket(socket.AF_UNIX)
-    try:
-        s.connect(sys.argv[1]); sys.exit(0)
-    except OSError:
-        w.wait(0.1)
-sys.exit(1)' "$HUB_SOCK"; then
-    echo "FAIL: stub did not start"; cat "$T/stub.log"; exit 1
+cmd=(python3 "$stub" --socket "$HUB_SOCK")
+[ "$target" = hub ] && cmd+=(--db "$T/hub.db" --test-mode)
+# $T/start-hub starts the server and waits for its socket; the steps verb "kill"
+# (#1792) SIGKILLs it and runs this again on the same db (fault injection).
+{ echo '#!/bin/bash'; echo "rm -f $(printf %q "$HUB_SOCK")"
+  printf '%q ' "${cmd[@]}"; echo ">>$(printf %q "$T/stub.log") 2>&1 &"
+  echo "echo \$! >$(printf %q "$T/hub.pid")"
+  printf 'exec python3 -I %q %q\n' "$here/waitsock.py" "$HUB_SOCK"; } >"$T/start-hub"
+chmod +x "$T/start-hub"
+export HUB_START=$T/start-hub
+if ! "$T/start-hub"; then
+    echo "FAIL: $target did not start"; cat "$T/stub.log"; exit 1
 fi
+stub_pid=$(cat "$T/hub.pid")
 export STUB_PID=$stub_pid REPO=$repo
 if [ -x "$scn/run" ]; then
     # a scenario with its own driver (#1773): it needs to stop the stub, so steps files cannot do it
