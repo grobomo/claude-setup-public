@@ -36,11 +36,15 @@ created() { grep '^issue create' "$LOG" | grep -o -- '-R [^ ]*' | head -1; }
 
 go --manager
 t "M1 unset: --manager -> worker repo" '[ "$(created)" = "-R o/worker" ]'
+t "M10 unset: --manager -> label manager" 'grep "^issue create" "$LOG" | grep -q -- "--label manager"'
+t "M11 unset: manager label created" 'grep -q "^label create manager -R o/worker" "$LOG"'
 go
+t "M12 unset, no flag: no manager label" '! grep "^issue create" "$LOG" | grep -q -- "--label manager"'
 t "M2 unset, no flag -> worker repo" '[ "$(created)" = "-R o/worker" ]'
 export MANAGER_REPO=o/manager
 go --manager
 t "M3 set: --manager -> manager repo" '[ "$(created)" = "-R o/manager" ]'
+t "M13 set: no manager label" '! grep -q -- "--label manager" "$LOG"'
 t "M4 set: no worker-repo issue call" '! grep -q -- "-R o/worker" "$LOG"'
 go
 t "M5 set, no flag -> worker repo" '[ "$(created)" = "-R o/worker" ]'

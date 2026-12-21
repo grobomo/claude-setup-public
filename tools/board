@@ -829,6 +829,12 @@ class Board:
     def add(self, status, title, body="", labels=(), quiet=False, manager=False):
         repo = board_card_repo.add_repo(manager, self.c["REPO"])  # #1689
         name, _ = self.option(status)
+        # #1951: --manager with no manager repo files in the worker repo;
+        # label it manager so the router (#830) never hands it to a worker
+        if manager and repo == board_card_repo.worker_repo(self.c["REPO"]) \
+                and MANAGER_LABEL not in labels:
+            ensure_label(repo, MANAGER_LABEL, "Held for the manager, never routed")
+            labels = (*labels, MANAGER_LABEL)
         # label by-claude: the secretary skips Claude's own issues
         gh("label", "create", "by-claude", "-R", repo, "--force",
            "-c", "C5DEF5", "-d", "Created by Claude (tools/board)")
