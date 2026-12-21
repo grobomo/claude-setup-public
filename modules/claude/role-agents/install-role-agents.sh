@@ -12,7 +12,10 @@ D=$(cd "$(dirname "$0")" && pwd)
 UNIT_DIR=${UNIT_DIR:-$HOME/.config/systemd/user}
 STATE_DIR=${STATE_DIR:-$HOME/.local/state/claude-setup}
 SYSTEMCTL=${SYSTEMCTL:-systemctl}
-NAMES="watch-ci-failures role-agent-ci role-agent-planner finish-deploy-requests"
+NAMES="role-agent-planner finish-deploy-requests"
+# Folded into ci-health.timer (#1889): an install over an old one
+# stops and removes these units (ci-health is install-continuous-work).
+RETIRED="watch-ci-failures role-agent-ci"
 # The shipped units point at ~/claude-setup; use this checkout instead.
 OLD='%h/claude-setup/modules/claude/role-agents'
 # finish-deploy-requests runs tools/ at the repo root (#1169): rewrite that too.
@@ -60,6 +63,13 @@ if [ "$mode" = install ]; then
       changed=1
       [ -n "$dry" ] || printf '%s\n' "$new" > "$dst"
     done
+  done
+  for n in $RETIRED; do
+    [ -f "$UNIT_DIR/$n.timer" ] || [ -f "$UNIT_DIR/$n.service" ] || continue
+    sc disable --now "$n.timer" || true
+    echo "remove: $UNIT_DIR/$n.timer $UNIT_DIR/$n.service"
+    [ -n "$dry" ] || rm -f "$UNIT_DIR/$n.timer" "$UNIT_DIR/$n.service"
+    changed=1
   done
   # Reload only when a unit file changed (a second install is a no-op).
   [ -z "$changed" ] || sc daemon-reload

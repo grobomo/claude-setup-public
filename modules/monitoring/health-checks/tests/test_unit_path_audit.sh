@@ -20,7 +20,7 @@ claude/continuous-work/claude-flow
 claude/continuous-work/archive-done-cards
 claude/continuous-work/log-memory-hogs claude/continuous-work/ci-health claude/continuous-work/qa-notes claude/continuous-work/gh-limit-alert
 claude/daily-reflection/label-issue-types claude/audit-manager-day/audit-manager-day
-claude/alarm-agent/alarm-agent claude/office-watchdog/office-watchdog claude/role-agents/watch-ci-failures review-agent/brief-manager-pr claude/role-agents/role-agent-ci
+claude/alarm-agent/alarm-agent claude/office-watchdog/office-watchdog review-agent/brief-manager-pr
 claude/role-agents/role-agent-planner claude/role-agents/finish-deploy-requests
 monitoring/health-checks/run-health-checks
 monitoring/heartbeat/send-heartbeat
