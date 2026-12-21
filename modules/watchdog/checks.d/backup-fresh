@@ -1,0 +1,15 @@
+#!/usr/bin/env python3
+"""Watchdog check (#1827): exit 0 if backup-ok in DEADMAN_DIR is under 35 min old.
+No backup-ok file = nothing shipped yet = ok (same as deadman-check)."""
+import os, sys, time
+
+d = os.environ.get("DEADMAN_DIR") or os.path.expanduser("~/deadman")
+f = os.environ.get("DEADMAN_CLOCK_FILE") or os.environ.get("HUB_CLOCK_FILE")
+now = int(open(f).read().strip()) if f else int(time.time())
+try:
+    last = int(open(os.path.join(d, "backup-ok")).read().strip())
+except (OSError, ValueError):
+    sys.exit(0)
+if now - last > 35 * 60:
+    print("backup-fresh: last good backup %d min ago" % ((now - last) // 60))
+    sys.exit(1)
