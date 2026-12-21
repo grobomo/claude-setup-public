@@ -839,6 +839,24 @@ cs = open(cards).read() if os.path.exists(cards) else ""
 check("31c a failing folded check raises its card",
       "app-from-other-host" in cs and "claude-code-verify" in cs, cs)
 
+# 32 #1890: office-watchdog and watch-verify from the REAL conf, fakes, failure -> card
+lines = [l for l in real if re.match(r"(office-watchdog|watch-verify) ", l)]
+for w in ("check-office.sh", "check-watch-verify.sh"):
+    shutil.copy(os.path.join(d, "checks", w), m + "/checks/" + w)
+open(t + "/fakeoffice", "w").write("import sys\nsys.exit(2)\n")
+open(t + "/fakewv", "w").write("import sys\nsys.exit(1)\n")
+os.environ.update(OFFICE_SCRIPT=t + "/fakeoffice", WATCH_VERIFY=t + "/fakewv")
+if os.path.exists(STATE): os.remove(STATE)
+if os.path.exists(cards): os.remove(cards)
+conf("\n".join(lines) + "\n")
+rc, out = run(1440 * 300 + max(slot("office-watchdog", 5), slot("watch-verify", 1)))
+check("32a real conf has both lines", len(lines) == 2, lines)
+check("32b both checks run from the runner and fail",
+      "office-watchdog: FAIL" in out and "watch-verify: FAIL" in out, out)
+cs = open(cards).read() if os.path.exists(cards) else ""
+check("32c a failing check raises its card",
+      "office-watchdog" in cs and "watch-verify" in cs, cs)
+
 print("---"); print("failed", fails)
 sys.exit(1 if fails else 0)
 PY

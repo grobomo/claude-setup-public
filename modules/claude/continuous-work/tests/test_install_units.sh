@@ -16,12 +16,8 @@ pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
 out=$(sh "$I" install 2>&1); rc=$?
 check "1 install exits 0" '[ $rc -eq 0 ]'
-check "2 watchdog service + timer copied" '[ -s "$U/office-watchdog.service" ] && [ -s "$U/office-watchdog.timer" ]'
 check "3 old units still installed" 'for n in claude-work claude-wake secretary github-review; do [ -s "$U/$n.service" ] && [ -s "$U/$n.timer" ] || exit 1; done'
-check "4 service path points at the real script, no %h/claude-setup left" 'grep -q "^ExecStart=.*/modules/claude/office-watchdog/check-office.py" "$U/office-watchdog.service" && [ -f "$(sed -n "s/.* \(\/[^ ]*check-office.py\)$/\1/p" "$U/office-watchdog.service")" ] && ! grep -q "%h/claude-setup" "$U/office-watchdog.service"'
-check "5 service runs under flock -n" 'grep -q "^ExecStart=/usr/bin/flock -n " "$U/office-watchdog.service"'
-check "6 timer every 5 min" 'grep -q "^OnUnitActiveSec=5min" "$U/office-watchdog.timer"'
-check "7 timer enabled with --now" 'grep -q "enable --now office-watchdog.timer" "$T/sysctl.log"'
+check "2a upgrade disables both folded timers, no unit left (#1890)" 'for n in office-watchdog watch-verify; do grep -q "disable --now $n.timer" "$T/sysctl.log" && [ ! -e "$U/$n.timer" ] && [ ! -e "$U/$n.service" ] && ! grep -q "enable --now $n.timer" "$T/sysctl.log" || exit 1; done'
 check "2b weekly note: job on in weekly-report.timer (#1864)" '[ -e "$T/.config/claude-setup/weekly-report.d/weekly-process-note" ] && [ -s "$U/weekly-report.timer" ] && [ ! -e "$U/weekly-process-note.timer" ] && grep -q "enable --now weekly-report.timer" "$T/sysctl.log"'
 check "2c task-line units copied, script path real, every 5 min, enabled (#545)" '[ -s "$U/task-line-writer.timer" ] && ! grep -q "%h/claude-setup" "$U/task-line-writer.service" && [ -f "$(sed -n "s/^ExecStart=\/usr\/bin\/python3 -I //p" "$U/task-line-writer.service")" ] && grep -q "^OnUnitActiveSec=5min" "$U/task-line-writer.timer" && grep -q "enable --now task-line-writer.timer" "$T/sysctl.log"'
 check "2d needs-you sweep units copied, script path real, hourly, enabled (#575)" '[ -s "$U/sweep-needs-you.timer" ] && ! grep -q "%h/claude-setup" "$U/sweep-needs-you.service" && [ -f "$(sed -n "s/^ExecStart=\/usr\/bin\/python3 -I //p" "$U/sweep-needs-you.service")" ] && grep -q "^OnUnitActiveSec=1h" "$U/sweep-needs-you.timer" && grep -q "enable --now sweep-needs-you.timer" "$T/sysctl.log"'
@@ -38,7 +34,7 @@ check "2l flow units: tool path real, tick, every 5 min, enabled (#1598)" '[ -s 
 check "2m flow actions dir set and real (#1654)" 'X=$(sed -n "s/^Environment=FLOW_ACTIONS_DIR=//p" "$U/claude-flow.service"); [ -x "$X/merger-run-now" ] && [ -x "$X/run-flow-action.sh" ]'
 out=$(sh "$I" undo 2>&1); rc=$?
 check "8 undo exits 0" '[ $rc -eq 0 ]'
-check "9 undo removes watchdog units and disables the timer" '[ ! -e "$U/office-watchdog.service" ] && [ ! -e "$U/office-watchdog.timer" ] && grep "disable --now" "$T/sysctl.log" | grep -q office-watchdog.timer'
+check "9 undo disables the old watchdog timer" 'grep "disable --now" "$T/sysctl.log" | grep -q office-watchdog.timer'
 check "9b undo turns the weekly note job off" '[ ! -e "$T/.config/claude-setup/weekly-report.d/weekly-process-note" ]'
 check "9c undo disables the task-line timer" 'grep "disable --now" "$T/sysctl.log" | grep -q task-line-writer.timer'
 check "9d undo disables the needs-you sweep timer" 'grep "disable --now" "$T/sysctl.log" | grep -q sweep-needs-you.timer'

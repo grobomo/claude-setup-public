@@ -25,14 +25,10 @@ Ready-made check: `tools/check-remote-worker-status` (#833, for #717). It runs `
 - `router-reason TEXT`: a router journal line (claude-work.log) containing TEXT, newer than the watch.
 
 ## What happens
-A user timer runs `tools/watch-verify check` every minute: only local reads, no gh calls. On the first match it captures once: time (server local, CST), the fact, `free -m`, load, the last router log lines, the worker roster (last row of router-history.jsonl) and a screenshot of the live app (`tools/snap-live-app --force --no-cards`; the comment names the PNG path in its state dir). Then one comment goes to the card with `tools/secretary say`; the manager judges pass or fail. A watch that expires posts one "condition never happened" comment. A failed post is retried with the saved evidence.
+The health check `watch-verify` (checks.conf, #1890; it was a user timer) runs `tools/watch-verify check` every minute: only local reads, no gh calls. On the first match it captures once: time (server local, CST), the fact, `free -m`, load, the last router log lines, the worker roster (last row of router-history.jsonl) and a screenshot of the live app (`tools/snap-live-app --force --no-cards`; the comment names the PNG path in its state dir). Then one comment goes to the card with `tools/secretary say`; the manager judges pass or fail. A watch that expires posts one "condition never happened" comment. A failed post is retried with the saved evidence.
 
-## Install (once, as the user)
-```
-cp modules/comms-app/watch-verify.service modules/comms-app/watch-verify.timer ~/.config/systemd/user/
-systemctl --user daemon-reload && systemctl --user enable --now watch-verify.timer
-```
-Log the change in the private server changelog.
+## Install
+Nothing to install: run-health-checks runs it. An old `watch-verify.timer` is disabled by install-continuous-work.sh (#1890).
 
 ## In How-to-test texts
 Write "auto-checked by watch" for a step the watch covers, so the user is not asked to catch it. First use: #797, `load>LIMIT`: claude5 still starts, local shows "local busy".
