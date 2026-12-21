@@ -18,3 +18,8 @@ Pure logic, no I/O: `reconcile(tasks, read, write)` projects hub tasks onto the 
 - A failed write is retried 3 times in the pass, then the card is returned in `failed` and the next pass retries it.
 - Not wired to GitHub or the hub yet (later steps); nothing live changes.
 - Test: `python3 -I tests/sync/test_sync.py`. Mutation: `tools/run-mutation modules/sync/sync.py OLD NEW -- env SYNC_DIR=modules/sync python3 -I tests/sync/test_sync.py`.
+
+## shadow.py: compare with the old writers (#1836, Phase 6 step 3b)
+
+`compare(tasks, read, old_writes, at)` returns Phase 5 ledger rows (pair `board`, key `card:N`): match, differs, missing (old wrote, sync would not), extra (sync would write, old did not), unsafe (sync would touch a label it does not own). Pure; not wired to a live feed yet.
+- Test: `python3 -I tests/sync/test_shadow.py`. Scenario X1: `tests/harness/run-scenario board-one-writer` (`ROGUE=1` adds a second writer and must fail). The `tools/board` half runs once step 3a has merged.
