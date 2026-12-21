@@ -1,6 +1,6 @@
 {
- "version": 2,
- "doc": "Hub API contract. Changes are additive only (new routes, new optional fields); each addition bumps version (v2: pain signal and case fields, unique open fingerprint, #1763); a breaking change needs a new file. Unknown fields and unknown query names get 400 {error:unknown_field,field:NAME}. Every route needs header X-Agent-Token except /health and /time. A write may carry Idempotency-Key. Rules 1-6: wiki/plans/rebuild-phase-1.md.",
+ "version": 3,
+ "doc": "Hub API contract. Changes are additive only (new routes, new optional fields); each addition bumps version (v2: pain signal and case fields, unique open fingerprint, #1763; v3: POST /cases/{id}/state, a compare-and-set on the case state, #1779); a breaking change needs a new file. Unknown fields and unknown query names get 400 {error:unknown_field,field:NAME}. Every route needs header X-Agent-Token except /health and /time. A write may carry Idempotency-Key. Rules 1-6: wiki/plans/rebuild-phase-1.md.",
  "transport": "HTTP/1.1 over a Unix socket, JSON bodies",
  "auth_header": "X-Agent-Token",
  "idempotency_header": "Idempotency-Key",
@@ -662,6 +662,41 @@
     "error"
    ],
    "additionalProperties": false
+  },
+  "CaseState": {
+   "type": "object",
+   "properties": {
+    "state": {
+     "type": "string",
+     "enum": [
+      "open",
+      "runbook",
+      "verifying",
+      "diagnosing",
+      "escalated"
+     ]
+    },
+    "expect": {
+     "type": "string"
+    },
+    "owner": {
+     "type": "string"
+    },
+    "runbook": {
+     "type": "string"
+    },
+    "deadline": {
+     "type": "integer"
+    },
+    "attempts": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "state",
+    "expect"
+   ],
+   "additionalProperties": false
   }
  },
  "routes": [
@@ -776,6 +811,14 @@
    "response": "Case",
    "status": 200,
    "event": "case.closed"
+  },
+  {
+   "method": "POST",
+   "path": "/cases/{id}/state",
+   "request": "CaseState",
+   "response": "Case",
+   "status": 200,
+   "event": "case.state"
   },
   {
    "method": "POST",
