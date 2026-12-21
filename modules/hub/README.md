@@ -24,3 +24,7 @@ In test mode the hub reads its time from the file named by the environment varia
 ## Store (#1761)
 
 `store.py` is the SQLite layer (WAL, `synchronous=FULL`, one locked writer connection, a read connection per thread). `migrations/NNN-name.sql` are applied in order, each in one transaction, tracked in `schema_version`; running them twice is a no-op. Never edit an applied file: add the next number. All changes go through `Store.write(event_type, agent, fn)`: it commits your changes and exactly one event together (rule 1), or rolls both back. No contract change: a handoff is a journal entry of type `handoff` (the existing `type` field). Tables `agent` and `run` come with the routes that need them (migration 002+). Test: `python3 -I tests/hub/test_store.py`.
+
+## Backup and crash safety (#1767)
+
+`backup.py backup SRC DST` copies the live database with SQLite's online backup API (a plain `cp` misses commits still in the -wal file). `backup.py restore BACKUP DST` restores to a path that must not exist. Both run `integrity_check` and publish the file by rename. Tests: `tests/hub/test_crash_safety.sh` (20 seeded kill -9 rounds), `tests/hub/test_backup_restore.sh`. Not wired into live settings (Phase 5).
