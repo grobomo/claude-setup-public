@@ -2,7 +2,7 @@
 # Scenario cutover-replies, first half (#1865, plan rebuild-phase-5
 # step 7): flip the replies switch old -> shadow -> new -> old and check
 # `secretary next` hands the queued item out only under old and shadow.
-# The second half (hub tasks, 72 h, break-glass) is step 8.
+# Second half (#1879, step 8): drive2.py (Wake, 72 h, break-glass).
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../../.." && pwd)
@@ -22,4 +22,5 @@ for w in shadow old; do
   $S next 2>&1 | grep -q "scenario item" || {
     echo "FAIL: $w gave no item"; exit 1; }
 done
+REPO=$repo PYTHONPATH='' python3 -I "$here/drive2.py" || exit 1
 echo "PASS cutover-replies"

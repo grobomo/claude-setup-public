@@ -9,6 +9,9 @@ Plan: wiki/plans/rebuild-phase-5.md, step 8. Three parts:
       "retired") writes. "old" and "shadow" write nothing here (the shadow
       draft is modules/phase5/replies_shadow.py's job, to its own dir).
   report_tasks(hub, now)          one reporter task per entry of report-tasks.json.
+  wake_dispatch(hub, after, run_pass)  a Wake tap (the comms app writes a
+      journal entry, task "wake": modules/comms-app/hub_wake.py) starts one
+      dispatch pass at once, only when the switch is new (#1879).
 Hub client: HubClient talks HTTP over the hub's Unix socket (contract:
 modules/hub/contract/hub-api.json). Tests inject a fake with the same post().
 Not wired into any live unit: the manager flips the switch.
@@ -44,7 +47,10 @@ class HubClient:
     def __init__(self, sock, token="replies-live"):
         self.sock, self.token = sock, token
 
-    def post(self, path, body, key=None):
+    def get(self, path):
+        return self.post(path, None, method="GET")
+
+    def post(self, path, body, key=None, method="POST"):
         sock = self.sock
 
         class C(http.client.HTTPConnection):
@@ -57,7 +63,7 @@ class HubClient:
             h["Idempotency-Key"] = key
         c = C("localhost")
         try:
-            c.request("POST", path, body=json.dumps(body), headers=h)
+            c.request(method, path, body=None if body is None else json.dumps(body), headers=h)
             r = c.getresponse()
             return r.status, json.loads(r.read() or b"{}")
         finally:
@@ -106,3 +112,29 @@ def report_tasks(hub, now, path=REPORT_TASKS):
             raise RuntimeError("hub refused report task %s: %s" % (r["name"], st))
         out.append(t)
     return out
+
+
+WAKE_TASK = "wake"  # modules/comms-app/hub_wake.py TASK
+
+
+def wake_dispatch(hub, after, run_pass, state=None):
+    """One look at the hub events after cursor `after`. If a Wake tap's
+    journal entry is among them and the switch is new, call run_pass()
+    once (a dispatch pass). Returns (new cursor, True if a pass ran).
+    Under old or shadow the cursor moves on and nothing runs: the old
+    wake path (wake-request file) owns the tap then."""
+    st, doc = hub.get("/events?after=%d" % after)
+    if st != 200:
+        return after, False
+    evs = doc.get("events", [])
+    if not evs:
+        return after, False
+    cur = max(e["id"] for e in evs)
+    added = {(e.get("data") or {}).get("entry_id") for e in evs if e["type"] == "journal.added"}
+    if not added or not cutover.is_new(PAIR, state):
+        return cur, False
+    st, j = hub.get("/journal?task=" + WAKE_TASK)
+    if st != 200 or not added & {e["id"] for e in j.get("entries", [])}:
+        return cur, False
+    run_pass()
+    return cur, True
