@@ -9,7 +9,7 @@ A user timer (modules/runner/runner.timer.draft) runs a pass. A pass:
  2 lists ready tasks (the call also makes the hub expire dead leases);
  3 per task, counts FAILED attempts from the journal (below); at the limit
    it raises pain `run.died` once and leaves the task alone;
- 4 asks the limiter (admit-all stub until step 9, limiter.py);
+ 4 asks the limiter (limiter.py: slots, RAM, usage wait; replies first);
  5 claims a lease (409 = another dispatcher won: skip), journals a
    `dispatch` entry (attempt number, why the last run failed), starts
    run-task detached. It waits for nothing and keeps nothing: a crash
@@ -31,14 +31,9 @@ import sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 import heartbeat  # noqa: E402
+import limiter  # noqa: E402
 
 MAX_ATTEMPTS = 3  # master Flow B
-
-
-def admit(request, state):
-    """Limiter stub: admit all. Step 9 (limiter.py) replaces it, same shape:
-    returns ("admit" | "wait" | "refuse", reason)."""
-    return "admit", ""
 
 
 def attempts(entries):
@@ -62,9 +57,7 @@ def attempts(entries):
     return failed, reason, gave_up, n
 
 
-def order(tasks):
-    return sorted(tasks, key=lambda t: (-int((t.get("payload") or {}).get("priority", 0)),
-                                        t.get("created_at", 0)))
+order = limiter.order
 
 
 def start_run_task(a, task, lease, role, seq):
@@ -110,7 +103,11 @@ def one_pass(a):
             out.append((tid, "gave up"))
             continue
         role = (task.get("payload") or {}).get("role") or a.role
-        verdict, why = admit({"task": task, "role": role}, {})
+        state = limiter.gather(a.state_dir)
+        verdict, why, pains = limiter.decide({"task": task, "role": role}, state)
+        for kind, text in pains:
+            hub("POST", "/pain", {"kind": kind, "source": "limiter", "task_id": tid, "text": text,
+                                  "fingerprint": kind, "severity": 2})
         if verdict != "admit":
             out.append((tid, "%s: %s" % (verdict, why)))
             continue

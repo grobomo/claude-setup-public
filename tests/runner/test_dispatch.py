@@ -55,8 +55,9 @@ class Attempts(unittest.TestCase):
               {"id": "c", "created_at": 0}]
         self.assertEqual([t["id"] for t in dispatch.order(ts)], ["b", "c", "a"])
 
-    def test_admit_all_stub(self):
-        self.assertEqual(dispatch.admit({}, {})[0], "admit")
+    def test_dispatch_uses_the_limiter(self):  # the admit-all stub is gone (#1786)
+        self.assertFalse(hasattr(dispatch, "admit"))
+        self.assertIs(dispatch.order, dispatch.limiter.order)
 
 
 class WithHub(unittest.TestCase):
