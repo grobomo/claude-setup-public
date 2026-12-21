@@ -8,7 +8,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../../.." && pwd)
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 printf '#!/bin/bash\necho "{}"\n' >"$tmp/gh"; chmod +x "$tmp/gh"
-export CLAUDE_AGENT=claude GH=$tmp/gh REPO=o/r BOARD_CMD= LINK_REPO=''
+export CLAUDE_AGENT=claude GH=$tmp/gh REPO=o/r BOARD_CMD='' LINK_REPO=''
 export CUTOVER_STATE=$tmp/st SECRETARY_DB=$tmp/s.db
 S="python3 -I $repo/tools/secretary"
 $S remind '#6' 2099-01-01 "scenario item" >/dev/null 2>&1

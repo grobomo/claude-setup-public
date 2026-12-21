@@ -9,7 +9,7 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
 printf '#!/bin/bash\necho "{}"\n' >"$T/gh"; chmod +x "$T/gh"
-export CLAUDE_AGENT=claude GH=$T/gh REPO=o/r BOARD_CMD= LINK_REPO=''
+export CLAUDE_AGENT=claude GH=$T/gh REPO=o/r BOARD_CMD='' LINK_REPO=''
 export CUTOVER_STATE=$T/st
 S="python3 -I $ROOT/tools/secretary"
 C="$ROOT/tools/cutover"
