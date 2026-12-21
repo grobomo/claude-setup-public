@@ -87,6 +87,21 @@ class Heartbeat(threading.Thread):
         self.follow()
         return True
 
+    def met(self, deadline_id):
+        """True when `tools/deadline done` journaled this deadline before firing it (#1917).
+
+        Unknown (hub error) counts as not met: a bell too many beats a missed one.
+        """
+        try:
+            st, out = call(self.sock, "GET", "/journal?task=deadline", None, self.token)
+        except OSError:
+            return False
+        if st != 200 or not out:
+            return False
+        return any(e.get("type") == "done" and isinstance(e.get("body"), dict)
+                   and e["body"].get("deadline_id") == deadline_id
+                   for e in out.get("entries", []))
+
     def follow(self):
         try:
             st, out = call(self.sock, "GET", "/events?after=%d" % self.after,
@@ -98,6 +113,8 @@ class Heartbeat(threading.Thread):
         changed = False
         for e in out.get("events", []):
             self.after = max(self.after, e["id"])
+            if e["type"] == "deadline.fired" and self.met((e.get("data") or {}).get("deadline_id")):
+                continue  # done -> fire: the deadline was met, not reached (#1917)
             if e["type"] in BELL_EVENTS:
                 if e["type"] == "message.sent":
                     self.bell["messages"] += 1
