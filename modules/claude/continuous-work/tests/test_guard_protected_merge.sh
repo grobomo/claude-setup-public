@@ -135,6 +135,11 @@ m=$(printf '%s' '{"tool_input":{"command":"gh pr merge 2"}}' \
   | PATH="$T/bin:$PATH" python3 -I "$M/guard-protected-merge.py" 2>&1)
 case "$m" in *"tools/hand-merge-pr 2"*) echo "ok   hint 2";;
   *) echo "FAIL hint 2: $m"; fail=1;; esac
+# #1545: another login's OK is no OK: asks for a review
+m=$(printf '%s' '{"tool_input":{"command":"gh pr merge 11"}}' \
+  | PATH="$T/bin:$PATH" python3 -I "$M/guard-protected-merge.py" 2>&1)
+case "$m" in *"Review it, then post"*) echo "ok   worker OK ignored";;
+  *) echo "FAIL worker OK: $m"; fail=1;; esac
 # #1545: no manager login configured -> denied, with the reason
 m=$(printf '%s' '{"tool_input":{"command":"gh pr merge 2"}}' \
   | env -u MANAGER_LOGIN PATH="$T/bin:$PATH" \
