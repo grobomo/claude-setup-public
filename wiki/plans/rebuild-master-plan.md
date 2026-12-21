@@ -402,7 +402,7 @@ Honest limit: the main host stays a single point of failure, in this plan and af
 
 If both hosts are down at once, nobody alerts. The Phase 7 sub-plan decides on a third watcher off both hosts: a hosted check (healthchecks.io, after a global rule 6 review) or a scheduled GitHub workflow.
 
-## 10. Phases
+## Phases (section 10)
 
 Each phase starts with its own reviewed sub-plan. Durations are targets and get revised after Phase 0. The freeze holds only cards that touch a part being rebuilt or retired; all other cards keep running. Its cost: the held cards wait about 3 weeks; Phase 0 lists them on #1728.
 
