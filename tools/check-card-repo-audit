@@ -8,34 +8,43 @@ set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 ROOT=${ROOT:-$D}
 ALLOW=${ALLOW:-$ROOT/tools/card-repo-audit.allowlist}
+# modules/ has its own allowlist (#1702)
+ALLOW_MOD=${ALLOW_MOD:-$ROOT/tools/card-repo-audit-modules.allowlist}
 OPS='gh +(issue +(view|list|comment|edit|create|close|reopen)|project|api +[^ ]*repos/[^ ]*/issues)'
 SAFE='board_repo|full_ref|manager_repo'
 LIT='-R +[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+|repos/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues'
 
 offenders() {
-  local f
-  for f in "$ROOT"/tools/*; do
-    [ -f "$f" ] && [ "$(basename "$f")" != check-card-repo-audit ] || continue
+  local f rel
+  while IFS= read -r f; do
+    rel=${f#"$ROOT"/}
+    [ "$(basename "$f")" != check-card-repo-audit ] || continue
+    case $rel in modules/*) [ -x "$f" ] || case $rel in *.py|*.sh) ;; *) continue;; esac;; esac
     # full-line comments do not count as calls
     code=$(grep -vE '^[[:space:]]*#' "$f" 2>/dev/null | grep -E "$OPS")
     [ -n "$code" ] || continue
     if grep -qE -e "$LIT" <<<"$code"; then
-      echo "tools/$(basename "$f")"
+      echo "$rel"
     elif ! grep -qE "$SAFE" "$f"; then
-      echo "tools/$(basename "$f")"
+      echo "$rel"
     fi
-  done | sort -u
+  done < <(find "$ROOT/tools" -maxdepth 1 -type f; find "$ROOT/modules" -type f 2>/dev/null) | sort -u
 }
 
 found=$(offenders)
 [ "${1:-}" = --list ] && { echo "$found"; exit 0; }
-listed=$(grep -vE '^[[:space:]]*(#|$)' "$ALLOW" 2>/dev/null | sed 's/:.*//' | sort -u)
 rc=0
-for p in $(comm -23 <(echo "$found") <(echo "$listed")); do
-  echo "FAIL new offender: $p (use board_repo.full_ref or the manager resolver)"; rc=1
-done
-for p in $(comm -13 <(echo "$found") <(echo "$listed")); do
-  echo "FAIL stale allowlist line: $p (no longer offends: remove it)"; rc=1
-done
+check() { # NAME-PREFIX ALLOWFILE
+  local listed p
+  listed=$(grep -vE '^[[:space:]]*(#|$)' "$2" 2>/dev/null | sed 's/:.*//' | sort -u)
+  for p in $(comm -23 <(grep "^$1/" <<<"$found") <(echo "$listed")); do
+    echo "FAIL new offender: $p (use board_repo.full_ref or the manager resolver)"; rc=1
+  done
+  for p in $(comm -13 <(grep "^$1/" <<<"$found") <(echo "$listed")); do
+    echo "FAIL stale allowlist line: $p (no longer offends: remove it)"; rc=1
+  done
+}
+check tools "$ALLOW"
+check modules "$ALLOW_MOD"
 [ $rc = 0 ] && echo "ok: $(echo "$found" | grep -c .) allowlisted offenders, none new"
 exit $rc

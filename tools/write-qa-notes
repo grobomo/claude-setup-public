@@ -303,13 +303,31 @@ def reactions(repo, n, since):
     return out
 
 
+def names_card(n, title, body):
+    """True when a bug's TITLE names #N, or a BODY line starts a reference to
+    it ("from #N", "Card: #N", "Verify card #N", "regression of #N", "part of
+    #N"). Skipped (#1547): "PR #N" / "PR N", and any #N inside a run of 3+
+    issue refs on one line (batch member lists, lists of past fixes)."""
+    num = r"#%s(?!\d)" % n
+    pr = re.compile(r"\bPRs?\s*#?%s(?!\d)" % n, re.I)
+
+    def counts(line):
+        if len(re.findall(r"#\d+", line)) >= 3:
+            return False
+        return bool(re.search(num, pr.sub("", line)))
+    if counts(title):
+        return True
+    lead = re.compile(r"^[\s>*\-]*(?:verify\s+)?(?:from|card:?|regression\s+of|part\s+of)\s*\(?%s" % num, re.I)
+    return any(lead.search(l) and counts(l) for l in body.splitlines())
+
+
 def open_bugs(n, issues):
-    """[(M, title)]: open issues labelled bug whose title or body names #N."""
-    rx = re.compile(r"#%s(?!\d)" % n)
+    """[(M, title)]: open issues labelled bug whose title or body names #N
+    (see names_card for what counts)."""
     return [(i["number"], i["title"]) for i in issues
             if i.get("state") == "OPEN" and i["number"] != int(n)
             and any(l.get("name") == "bug" for l in i.get("labels") or [])
-            and rx.search(f"{i['title']}\n{i.get('body') or ''}")]
+            and names_card(n, i["title"], i.get("body") or "")]
 
 
 DONE_STATUS = ("Verify", "Done")  # #1341 (as #915): board columns that count as fixed

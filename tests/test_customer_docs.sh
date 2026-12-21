@@ -22,6 +22,9 @@ awk 'function chk(){if(s&&!(d&&c&&x&&u))print "FAIL step lacks Does/You should s
 for w in 'iSH' 'Termux' 'F-Droid' 'apk add openssh-client' 'pkg install openssh'; do
   grep -qF -- "$w" "$Q" || bad "missing: $w"
 done
+# one paste-or-type rule, OWNER explained (#1313)
+grep -qF 'Always paste.' "$Q" || bad "no always-paste rule"
+grep -qF 'names the GitHub owner' "$Q" || bad "OWNER not explained"
 # no placeholder the reader must invent (#1313)
 grep -nE 'USER@SERVER|<[A-Z_]+>' "$Q" && bad "placeholder left"
 # #1318: the guide step fetches a pinned URL (never main), saves

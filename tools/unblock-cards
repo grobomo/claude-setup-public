@@ -41,6 +41,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import board_repo  # noqa: E402  (B9b, #1691)
 from block_refs import REF, refs  # noqa: E402,F401  (#1675: shared with board block)
 GH = shlex.split(os.environ.get("GH") or "gh")
 SEC = shlex.split(os.environ.get("SECRETARY") or os.path.join(HERE, "secretary"))
@@ -183,7 +184,7 @@ def main(argv):
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
     dry = bool(argv)
-    repo, public = conf("REPO"), conf("PUBLIC_REPO")
+    repo, public = board_repo.board_repo(), conf("PUBLIC_REPO")
     if not repo or not public:
         print("unblock-cards: no REPO / PUBLIC_REPO", file=sys.stderr)
         return 2
@@ -226,7 +227,7 @@ def unblock(todo, status, repo, public, dry):
                 print(f"#{n}: would unblock ({', '.join(names)} done)")
                 continue
             sh(GH + ["issue", "edit", str(n), "-R", repo, "--remove-label", LABEL])
-            sh(SEC + ["say", "--as", "L4 router", f"{repo}#{n}",
+            sh(SEC + ["say", "--as", "L4 router", board_repo.full_ref(n) or f"{repo}#{n}",
                       note])
             print(f"#{n}: unblocked ({', '.join(names)} done)")
         except (RuntimeError, ValueError, OSError, KeyError, subprocess.SubprocessError) as e:

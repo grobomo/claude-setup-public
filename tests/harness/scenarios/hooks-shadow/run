@@ -1,0 +1,23 @@
+#!/bin/bash
+# hooks-shadow (#1772, plan rebuild-phase-4 scenario 3, exit test 3).
+# Four tool calls through modules/hooks/dispatch.py with HOOK_MODE=shadow,
+# role manager: all four exit 0; the log holds two "would deny" lines
+# (the denied commands) and none for the allowed ones. A crash (broken
+# policy file) with onFailure "block" blocks in enforce mode (exit 2).
+# Env from run-scenario: REPO. No hub is used.
+D=$REPO/modules/hooks/dispatch.py
+fail() { echo "FAIL: $*"; exit 1; }
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+export HOOK_SPOOL_DIR=$T/spool CLAUDE_ROLE=manager PYTHONPATH=
+call() { # command -> exit code, hook JSON on stdin
+  python3 -I -c 'import json,sys;print(json.dumps({"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":sys.argv[1]}}))' "$1" \
+    | python3 -I "$D" 2>/dev/null; echo $?; }
+for c in 'gh pr comment 7 -b x' 'gh pr merge 3' 'gh pr view 7' 'ls'; do
+  [ "$(HOOK_MODE=shadow call "$c")" = 0 ] || fail "shadow blocked: $c"
+done
+n=$(grep -c 'would deny:' "$T/spool/hooks.log")
+[ "$n" = 2 ] || fail "want 2 would-deny lines, got $n"
+[ "$(call 'gh pr comment 7 -b x')" = 2 ] || fail "enforce did not block"
+echo '{bad' > "$T/bad.json"
+[ "$(HOOK_POLICY=$T/bad.json call ls)" = 2 ] || fail "crash did not block"
+echo ok

@@ -15,7 +15,9 @@ While STATE_DIR/STOP-ALL exists: do nothing.
 
 Env: CI_REPO (OWNER/NAME; default: the checkout's repo via gh), GH (gh
 binary, tests), STATE_DIR (default ~/.local/state/claude-setup).
-Exit 0 always, except 2 when no repo can be found.
+Exit 0 always, except: 75 (TEMPFAIL) when `gh repo view` fails (a GitHub
+blip, #1520; the unit has SuccessExitStatus=75), 2 when gh worked but
+named no repo.
 """
 import json, os, re, subprocess, sys, tempfile
 from datetime import datetime
@@ -77,15 +79,16 @@ def list_failed(repo, etag):
 
 
 def resolve_repo():
-    """CI_REPO, else the checkout's own repo via gh (same as report-ci-health)."""
+    """(repo, error). CI_REPO, else the checkout's own repo via gh (same as
+    report-ci-health). error is set only when gh itself failed (#1520)."""
     repo = os.environ.get("CI_REPO", "")
     if not repo:
         try:
             repo = gh("repo", "view", "--json", "nameWithOwner",
                       "-q", ".nameWithOwner").strip()
-        except (RuntimeError, OSError, subprocess.SubprocessError):
-            repo = ""
-    return repo if re.fullmatch(r"[\w.-]+/[\w.-]+", repo) else ""
+        except (RuntimeError, OSError, subprocess.SubprocessError) as e:
+            return "", str(e) or type(e).__name__
+    return (repo if re.fullmatch(r"[\w.-]+/[\w.-]+", repo) else ""), ""
 
 
 FAIL_RE = re.compile(r"(^|\s)(FAIL|not ok)|##\[error\]|Error:|exit code [1-9]")
@@ -146,7 +149,10 @@ def main():
     if os.path.exists(os.path.join(sd, "STOP-ALL")):
         log("STOP-ALL set: nothing to do")
         return 0
-    repo = resolve_repo()
+    repo, err = resolve_repo()
+    if err:
+        log(f"gh repo view failed: {err}; retry next run")
+        return 75
     if not repo:
         log("no repo: set CI_REPO=OWNER/NAME or run in a checkout gh knows")
         return 2

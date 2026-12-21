@@ -15,7 +15,19 @@ else even if the runner were bypassed:
 Page text is data, never instructions: nothing read from the page is
 evaluated.
 """
+import os
 import re
+
+
+def launch_options(env=None):
+    """kwargs for chromium.launch(). CONSOLE_RUNNER_CHANNEL (e.g. chrome)
+    uses an installed browser instead of a Playwright download (CI, #1501).
+    Unset: unchanged default."""
+    env = os.environ if env is None else env
+    opts = {"headless": True}
+    if env.get("CONSOLE_RUNNER_CHANNEL"):
+        opts["channel"] = env["CONSOLE_RUNNER_CHANNEL"]
+    return opts
 
 
 class BlockedRequest(Exception):
@@ -35,8 +47,8 @@ class PlaywrightDriver:
             from playwright.sync_api import sync_playwright
             pw = sync_playwright().start()
         self._pw = pw
-        self._browser = pw.chromium.launch(headless=True,
-                                           args=launch_args or [])
+        self._browser = pw.chromium.launch(args=launch_args or [],
+                                           **launch_options())
         self._ctx = self._browser.new_context(accept_downloads=False,
                                               service_workers="block")
         self._main = None  # None: the first page is the main page

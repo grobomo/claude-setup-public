@@ -61,6 +61,45 @@ Public repo safety: only heartbeat issues written by the repo OWNER
 count (a stranger's fake cannot hide a dead server); applying labels
 needs triage access anyway (GitHub docs, managing-labels).
 
+## Off-host app check (#1623, from #1620)
+`check-app-from-other-host` answers "does the comms app answer?" from a
+SECOND server. `check-app-port.sh` runs on the app's own host, so when
+RAM runs out both fail together and nobody is told. This one does not
+share that failure.
+- A user timer (every 1 min) curls the health URL with a 5 s timeout.
+- 2 fails in a row: ONE issue labelled `app-down` (GitHub notifies the
+  owner). Still down: no second issue. App back: comment and close.
+- A state dir (`~/.local/state/claude-setup/app-check`) holds the fail
+  count, so one blip (a flap) never opens an issue.
+- The URL lives in an untracked file, never in the repo.
+
+First-time steps, on the second server, as your normal user (needs
+`gh` logged in with issue rights on the repo):
+1. Write `~/.config/claude-setup/app-check.env`:
+
+       APP_CHECK_URL=http://H:P/health
+       APP_CHECK_REPO=OWNER/REPO
+       APP_CHECK_NOTIFY=YOUR-LOGIN
+
+   (`APP_CHECK_NOTIFY` is optional.)
+2. Create the label:
+
+       gh label create app-down \
+         -R OWNER/REPO
+3. Copy `check-app-from-other-host.service` and `.timer` to
+   `~/.config/systemd/user/` (the service expects this repo at
+   `~/claude-setup`), then:
+
+       systemctl --user daemon-reload
+       systemctl --user enable \
+         --now check-app-from\
+         -other-host.timer
+
+4. Test: set a wrong port in the env file, wait 2 min: an `app-down`
+   issue appears. Fix the port: it closes within a minute.
+Undo: `systemctl --user disable --now check-app-from-other-host.timer`.
+Test: `bash tests/test_check_app.sh` (fake curl and gh).
+
 ## Limits (GitHub docs, events-that-trigger-workflows, "schedule")
 - Scheduled runs can be late at busy times, and some can be dropped.
   Expect to hear within about 3-4 hours, not minutes.

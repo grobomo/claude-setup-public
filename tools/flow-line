@@ -13,11 +13,20 @@ its only writer; kept to the last 10080 rows = 7 days). Alarm events go to
 flow-alarms.jsonl next to it.
 
 Row: {"t", "busy": {worker: % over 3 h}, "since_merge_min", "p95_min"
-(approved -> merged), "merges_h", "ci_min_per_merge", "batch_ratio",
+(approved -> merged), "merges_h", "merges_h_4h", "ci_min_per_merge", "batch_ratio",
 "startable", "free", "p0_no_startable_min", "error_min_h", "open_prs",
-"manager_actions"}. A metric with no source yet is null: it is never bad
-and never good, so it changes no alarm (ci_min_per_merge, batch_ratio and
-manager_actions have no source yet).
+"manager_actions", "claims_checks", "claims_refused", "claims_p95_s",
+"claims_breakglass"}. The claims_* fields (#1700, B10) come from
+flow-claims.jsonl (rows by tools/check-claims) and break-glass.log, both
+next to flow.jsonl, over the last 3 h; no file = 0 (p95 null). A metric with no source yet is null: it is never bad
+and never good, so it changes no alarm (manager_actions has no source yet).
+batch_ratio comes from tools/measure-batch-ratio over the sweep log
+(claude-work.log next to flow.jsonl) and ci_min_per_merge from
+tools/measure-ci-per-merge (#1721); a failing tool gives null.
+merges_h_4h = merges in the last 4 h / 4; the merges_h alarm judges it
+(>= 8), not the noisy single hour (#1725).
+p95_min starts at the first APPROVED review; a merged PR with none (router
+merges) starts at createdAt instead (#1721).
 
 Alarms (hysteresis, no state file: the state is replayed from the rows):
 fire after 2 bad rows in a row, clear after 3 good ones in a row. A null
@@ -30,7 +39,8 @@ last run said "not installed" or "failed" (#1663).
 
 Env: FLOW_FILE, FLOW_ACTIONS_DIR, FLOW_NOW (epoch, tests), FLOW_GH (default
 gh), FLOW_MEASURE (default tools/measure-worker-busy), ROUTE_WORKER_TICKS
-(the router's tick rows, as in measure-worker-busy).
+(the router's tick rows, as in measure-worker-busy), FLOW_BATCH_CMD and
+FLOW_BATCH_LOG (batch ratio tool and its log), FLOW_CI_CMD (CI tool).
 """
 import calendar
 import json
@@ -45,7 +55,7 @@ KEEP_ROWS = 10080
 FIRE_AFTER, CLEAR_AFTER = 2, 3
 TICK_MAX_GAP = 15 * 60
 PR_EVERY = 15 * 60  # tick: PR rates are re-read this often
-PR_KEYS = ("since_merge_min", "p95_min", "merges_h", "open_prs")
+PR_KEYS = ("since_merge_min", "p95_min", "merges_h", "merges_h_4h", "open_prs")
 
 
 def busy_min(r):
@@ -67,8 +77,10 @@ ALARMS = [
      lambda v: v > 30, "<= 30", "merger-run-now"),
     ("p95", "approved->merged p95", lambda r: r.get("p95_min"),
      lambda v: v > 60, "<= 60 min", "merger-run-now"),
-    ("merges_h", "merges/h", lambda r: r.get("merges_h"),
-     lambda v: v < 10, ">= 10", "merger-run-now"),
+    # one hour is too noisy (1, 5, 9, 5, 9, 12, 15): judge the 4 h average
+    # (#1725, wiki/reports/1420-merge-rate.md); merges_h stays for display
+    ("merges_h", "merges/h (4 h avg)", lambda r: r.get("merges_h_4h"),
+     lambda v: v < 8, ">= 8", "merger-run-now"),
     ("ci_min", "CI min/merge", lambda r: r.get("ci_min_per_merge"),
      lambda v: v > 15, "<= 15", "shrink-batch"),
     ("batches", "batches landed/built", lambda r: r.get("batch_ratio"),
@@ -83,7 +95,10 @@ ALARMS = [
      lambda v: v > 15, "<= 15", "merger-run-now"),
     ("manager", "manager actions in path", lambda r: r.get("manager_actions"),
      lambda v: v > 0, "0", "manager-action-card"),
+    ("claims_p95", "claim-check p95 s", lambda r: r.get("claims_p95_s"),
+     lambda v: v > 60, "<= 60 s", "claims-slow-report"),
 ]
+CLAIMS_WINDOW = 3 * 3600
 
 
 def verdict(alarm, row):
@@ -151,24 +166,28 @@ def iso(s):
 
 def pr_metrics(now):
     gh = os.environ.get("FLOW_GH", "gh")
-    out = {"since_merge_min": None, "p95_min": None, "merges_h": None, "open_prs": None}
+    out = {"since_merge_min": None, "p95_min": None, "merges_h": None,
+           "merges_h_4h": None, "open_prs": None}
     op = run_json([gh, "pr", "list", "--state", "open", "--limit", "300", "--json", "number"])
     if op is not None:
         out["open_prs"] = len(op)
     mg = run_json([gh, "pr", "list", "--state", "merged", "--limit", "100",
-                   "--json", "number,mergedAt,latestReviews"])
+                   "--json", "number,createdAt,mergedAt,latestReviews"])
     if mg is None:
         return out
     merged = sorted(t for t in (iso(p.get("mergedAt")) for p in mg) if t)
     if merged:
         out["since_merge_min"] = round((now - merged[-1]) / 60)
     out["merges_h"] = sum(1 for t in merged if t > now - 3600)
+    # 4 h average (#1725); gh --limit 100 covers 4 h up to 25 merges/h
+    out["merges_h_4h"] = round(sum(1 for t in merged if t > now - 4 * 3600) / 4, 2)
     waits = []
     for p in mg:
         m = iso(p.get("mergedAt"))
         ap = [iso(x.get("submittedAt")) for x in p.get("latestReviews") or []
               if x.get("state") == "APPROVED"]
-        ap = [a for a in ap if a]
+        ap = [a for a in ap if a] or [iso(p.get("createdAt"))]
+        ap = [a for a in ap if a]  # no APPROVED review: from createdAt (#1721)
         if m and ap and m > now - 6 * 3600:
             waits.append(max(0, (m - min(ap)) / 60))
     if waits:
@@ -183,6 +202,20 @@ def busy_metric():
     if not res:
         return {}
     return {x["worker"]: x["busy"] for x in res if "busy" in x}
+
+
+def num(v):
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def measure_metrics():
+    """batch_ratio and ci_min_per_merge from the measure tools (#1721); null on failure."""
+    bcmd = os.environ.get("FLOW_BATCH_CMD") or os.path.join(HERE, "measure-batch-ratio")
+    blog = os.environ.get("FLOW_BATCH_LOG") or os.path.join(
+        os.path.dirname(flow_file()), "claude-work.log")
+    ccmd = os.environ.get("FLOW_CI_CMD") or os.path.join(HERE, "measure-ci-per-merge")
+    return {"batch_ratio": num(run_json([bcmd, blog])),
+            "ci_min_per_merge": num(run_json([ccmd]))}
 
 
 def tick_metrics(now):
@@ -227,11 +260,34 @@ def tick_metrics(now):
     return out
 
 
+def claims_metrics(now):
+    """Claim-check numbers over CLAIMS_WINDOW (#1700); never raises."""
+    d = os.path.dirname(flow_file())
+    since = now - CLAIMS_WINDOW
+    rows = [r for r in read_rows(os.path.join(d, "flow-claims.jsonl"))
+            if isinstance(r.get("t"), (int, float)) and since < r["t"] <= now]
+    secs = sorted(r["seconds"] for r in rows
+                  if isinstance(r.get("seconds"), (int, float)) and not isinstance(r["seconds"], bool))
+    p95 = secs[min(len(secs) - 1, int(0.95 * len(secs)))] if secs else None
+    bg = 0
+    try:
+        with open(os.path.join(d, "break-glass.log"), encoding="utf-8", errors="replace") as f:
+            for ln in f:
+                t = iso(ln[:19]) if "break-glass used" in ln else None
+                if t is not None and since < t <= now:
+                    bg += 1
+    except OSError:
+        pass
+    return {"claims_checks": len(rows), "claims_refused": sum(1 for r in rows if r.get("refused") is True),
+            "claims_p95_s": p95, "claims_breakglass": bg}
+
+
 def collect(now):
-    row = {"t": int(now), "busy": busy_metric(), "ci_min_per_merge": None,
-           "batch_ratio": None, "manager_actions": None}
+    row = {"t": int(now), "busy": busy_metric(), "manager_actions": None}
+    row.update(measure_metrics())
     row.update(pr_metrics(now))
     row.update(tick_metrics(now))
+    row.update(claims_metrics(now))
     return row
 
 
@@ -320,10 +376,11 @@ def collect_tick(now, old):
     """Workers part fresh; PR part copied from the last row unless 15 min old."""
     last = old[-1] if old else {}
     if now - last.get("pr_t", 0) < PR_EVERY - 60:  # 60 s: timer jitter
-        row = {"t": int(now), "busy": busy_metric(), "ci_min_per_merge": None,
-               "batch_ratio": None, "manager_actions": None, "pr_t": last["pr_t"]}
-        row.update({k: last.get(k) for k in PR_KEYS})
+        row = {"t": int(now), "busy": busy_metric(), "manager_actions": None,
+               "pr_t": last["pr_t"]}
+        row.update({k: last.get(k) for k in PR_KEYS + ("batch_ratio", "ci_min_per_merge")})
         row.update(tick_metrics(now))
+        row.update(claims_metrics(now))
         return row
     row = collect(now)
     row["pr_t"] = int(now)
@@ -355,9 +412,11 @@ def facts(rows):
     act = [a for a in ALARMS if replay(rows, a)]
     bm = busy_min(r)
     s = (f"flow: busy>={fmt(bm, '%')} last-merge {fmt(r.get('since_merge_min'), 'm')} "
-         f"p95 {fmt(r.get('p95_min'), 'm')} merges/h {fmt(r.get('merges_h'))} "
+         f"p95 {fmt(r.get('p95_min'), 'm')} merges/h {fmt(r.get('merges_h'))} (4h {fmt(r.get('merges_h_4h'))}) "
          f"open PRs {fmt(r.get('open_prs'))} startable {fmt(r.get('startable'))}/free {fmt(r.get('free'))} "
-         f"P0-none {fmt(r.get('p0_no_startable_min'), 'm')} errors {fmt(r.get('error_min_h'), 'm/h')}")
+         f"P0-none {fmt(r.get('p0_no_startable_min'), 'm')} errors {fmt(r.get('error_min_h'), 'm/h')} "
+         f"claims {fmt(r.get('claims_checks'))}/refused {fmt(r.get('claims_refused'))} "
+         f"p95 {fmt(r.get('claims_p95_s'), 's')} break-glass {fmt(r.get('claims_breakglass'))}")
     if act:
         s += " | ALARMS " + ", ".join(f"{a[0]} (action {a[5]})" for a in act)
     else:

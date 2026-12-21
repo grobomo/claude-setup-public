@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
-"""check-manager-off-acceptance --hours N [--flow-file F] [--flag-log F] (#1681)
+"""check-manager-off-acceptance --hours N [--flow-file F] [--flag-log F]
+  [--allow-no-data NAME]... (#1681, #1722)
 
 Acceptance step of plan pipeline-rebuild-1420: manager-off for 4 h, then
 every flow-line target met for 4 h, then 24 h. Prints one line per metric
 over the last N hours: met, missed or no data. Exit 0 only when no metric
-missed and the flag covered the whole window; 1 otherwise; 2 on bad usage.
+missed, none has no data, and the flag covered the whole window; 1
+otherwise; 2 on bad usage. --allow-no-data NAME (repeatable, NAME = the
+alarm key such as ci_min) exempts that metric when it has no data and
+prints "NAME: no data (exempt)" (#1722).
 
 Targets: loaded from tools/flow-line (ALARMS, read only). A metric is
 missed when any row in the window is bad; null in every row = no data.
-Flag: tools/manager-off keeps no history, so covered time = the current
-STATE_DIR/MANAGER-OFF file (mtime .. end) plus the lines "START END"
-(epoch seconds) of --flag-log (default STATE_DIR/manager-off.log). A gap
+Flag: covered time = the current STATE_DIR/MANAGER-OFF file (mtime ..
+end) plus the lines "START END" (epoch seconds) of --flag-log (default
+STATE_DIR/manager-off.log), which tools/manager-off appends when a span
+ends (#1714; end-to-end test: tests/test_manager_off_acceptance_log.sh,
+#1717). A gap
 over 120 s inside the window, or at either edge, = lapsed.
 Env: FLOW_FILE, STATE_DIR, CHECK_NOW (epoch, tests).
 """
@@ -80,6 +86,7 @@ def covered(iv, lo, hi):
 
 def main(argv):
     hours, ffile, flog = None, os.environ.get("FLOW_FILE"), None
+    allow = set()
     st = os.environ.get("STATE_DIR") or os.path.expanduser("~/.local/state/claude-setup")
     a = list(argv)
     try:
@@ -91,6 +98,8 @@ def main(argv):
                 ffile = a.pop(0)
             elif k == "--flag-log":
                 flog = a.pop(0)
+            elif k == "--allow-no-data":
+                allow.add(a.pop(0))
             else:
                 raise ValueError(k)
         if not hours or hours <= 0:
@@ -98,6 +107,7 @@ def main(argv):
     except (ValueError, IndexError):
         print("usage: check-manager-off-acceptance --hours N", file=sys.stderr)
         print("  [--flow-file F] [--flag-log F]", file=sys.stderr)
+        print("  [--allow-no-data NAME]...", file=sys.stderr)
         return 2
     ffile = ffile or os.path.join(st, "flow.jsonl")
     flog = flog or os.path.join(st, "manager-off.log")
@@ -109,7 +119,10 @@ def main(argv):
         vals = [al[2](r) for r in rows]
         vals = [v for v in vals if v is not None]
         if not vals:
-            state = "no data"
+            if al[0] in allow:
+                state = "no data (exempt)"
+            else:
+                state, bad = "no data", True
         elif any(al[3](v) for v in vals):
             state, bad = "missed", True
         else:

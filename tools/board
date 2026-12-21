@@ -3,7 +3,7 @@
 
 Cards are issues in REPO; the column is the Project's Status field.
   board now "TEXT"                  set the Doing-now card's title
-  board add STATUS "TITLE" [BODY|-F FILE] [--label L]...
+  board add STATUS "TITLE" [BODY|-F FILE] [--label L]... [--manager]
                                     #1641: a likely twin of an open card
                                     (shared tools/... path in both bodies
                                     + 2 key title terms) is refused, exit
@@ -141,6 +141,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from link_paths import linkify  # #418: same links as secretary comments
 from atomic_write import write_atomic  # noqa: E402  (#1102)
+import board_card_repo  # #1689: worker/manager repo
 import block_refs  # #1675: the refs unblock-cards can read
 import worker_card  # #1499: held_back is THE rule
 import gh_limit  # #669: call log + secondary-rate-limit backoff
@@ -250,6 +251,7 @@ def conf():
         die(f"no config {CONFIG} (needs REPO=OWNER/REPO)")
     if "/" not in c.get("REPO", ""):
         die(f"set REPO=OWNER/REPO in {CONFIG}")
+    c["REPO"] = board_card_repo.worker_repo(c["REPO"])  # #1689
     return c
 
 
@@ -822,23 +824,24 @@ class Board:
         gh("issue", "edit", self.c["DOING"], "-R", self.c["REPO"], "--title", title)
         print(title)
 
-    def add(self, status, title, body="", labels=(), quiet=False):
+    def add(self, status, title, body="", labels=(), quiet=False, manager=False):
+        repo = board_card_repo.add_repo(manager, self.c["REPO"])  # #1689
         name, _ = self.option(status)
         # label by-claude: the secretary skips Claude's own issues
-        gh("label", "create", "by-claude", "-R", self.c["REPO"], "--force",
+        gh("label", "create", "by-claude", "-R", repo, "--force",
            "-c", "C5DEF5", "-d", "Created by Claude (tools/board)")
         for l in labels:
-            if P0_OF_RE.fullmatch(l): ensure_label(self.c["REPO"], l)  # #456
+            if P0_OF_RE.fullmatch(l): ensure_label(repo, l)  # #456
             if l == "this-host":  # #1217: the label must exist (gh fails on a missing one)
-                ensure_label(self.c["REPO"], l, "Card about the manager host: local workers only")
-        url = gh("issue", "create", "-R", self.c["REPO"], "--title", title,
+                ensure_label(repo, l, "Card about the manager host: local workers only")
+        url = gh("issue", "create", "-R", repo, "--title", title,
                  "--label", "by-claude", *[x for l in labels for x in ("--label", l)],
                  "--body", f"{issue_tag()} " + linkify(body or "(added by Claude)"))
         item = gh("project", "item-add", self.c["PROJECT"], *self.p, "--url", url,
                   "--format", "json", parse=True)["id"]
         self.set_status(item, name)
         if name == "Done":
-            gh("issue", "close", "-R", self.c["REPO"], url)
+            gh("issue", "close", "-R", repo, url)
         n = url.rsplit('/', 1)[-1]
         if not quiet:
             print(f"{name}: #{n} {title}")
@@ -2244,19 +2247,22 @@ def lint(b, days=None, now=None):
 
 
 NOT_TWIN = None  # #1641: set by add_args
+ADD_MANAGER = False  # #1689: set by add_args (--manager)
 
 
 def add_args(a):
     """#224: STATUS TITLE [BODY] [--label L]... -> (positional, labels),
     or None when the shape is wrong (then main prints usage)."""
     pos, labels, i, fpath = [], [], 0, None
-    global NOT_TWIN
-    NOT_TWIN = None
+    global NOT_TWIN, ADD_MANAGER
+    NOT_TWIN, ADD_MANAGER = None, False
     while i < len(a):
         if a[i] == "--not-twin":  # #1641: "#N: reason"
             if i + 1 >= len(a) or not re.match(r"#?\d+:\s*\S", a[i + 1]) or NOT_TWIN:
                 return None
             NOT_TWIN = a[i + 1]; i += 2
+        elif a[i] == "--manager":  # #1689: file in the manager repo
+            ADD_MANAGER = True; i += 1
         elif a[i] == "--label":
             if i + 1 >= len(a) or not a[i + 1]:
                 return None
@@ -2368,11 +2374,11 @@ def main(a):
         if NOT_TWIN:  # #1641: the override and its reason stay on the card
             body = (body + "\n\n" if body else "") + f"Not a twin of {NOT_TWIN}"
         else:
-            tw = find_twin(b.c["REPO"], pos[1], body)
+            tw = find_twin(board_card_repo.add_repo(ADD_MANAGER, b.c["REPO"]), pos[1], body)
             if tw:
                 die(f"#{tw[0]} looks like a twin: {tw[1]} "
                     f"(override: --not-twin \"#{tw[0]}: reason\")", 3)
-        b.add(pos[0], pos[1], body, labels)
+        b.add(pos[0], pos[1], body, labels, manager=ADD_MANAGER)
     elif cmd == "ensure" and len(a) == 2 and a[1].strip():
         b.ensure(a[1])
     elif cmd == "answered" and len(a) == 2 and a[1].lstrip("#").isdigit():

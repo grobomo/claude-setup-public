@@ -1,0 +1,25 @@
+{
+ "notes": "Replay of test_deny_raw_gh_comment.sh and test_deny_pipeline_actions.sh (cases before the break-glass section). guard-protected-merge is not replayed: it needs PR state from gh, and the table denies every gh pr merge (the old hook allowed a clean PR; the live checks come in Phase 5). Same four commands as fixtures/known-gaps.json.",
+ "diffs": {
+  "tools/approve-pr 12 \"\"": {
+   "old": "deny",
+   "new": "allow",
+   "reason": "Old hook: shell-aware parse sees through quoted arguments. New table: the splitter blanks quoted text and splits there, so the row regex no longer matches. A real gap, found by this replay; the fix is a splitter change (follow-up card), not shadow mode."
+  },
+  "gh api \"repos/o/r/pulls/1/merge\" -X PUT": {
+   "old": "deny",
+   "new": "allow",
+   "reason": "Old hook: shell-aware parse sees through quoted arguments. New table: the splitter blanks quoted text and splits there, so the row regex no longer matches. A real gap, found by this replay; the fix is a splitter change (follow-up card), not shadow mode."
+  },
+  "tools/board add Now \"t\" \"b\" --label worker-ok": {
+   "old": "deny",
+   "new": "allow",
+   "reason": "Old hook: shell-aware parse sees through quoted arguments. New table: the splitter blanks quoted text and splits there, so the row regex no longer matches. A real gap, found by this replay; the fix is a splitter change (follow-up card), not shadow mode."
+  },
+  "tools/board add Next t --label \"worker-ok\"": {
+   "old": "deny",
+   "new": "allow",
+   "reason": "Old hook: shell-aware parse sees through quoted arguments. New table: the splitter blanks quoted text and splits there, so the row regex no longer matches. A real gap, found by this replay; the fix is a splitter change (follow-up card), not shadow mode."
+  }
+ }
+}

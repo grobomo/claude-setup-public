@@ -101,6 +101,63 @@ Acceptance (manager): after A3 and B1-B10, set the manager-off flag for 4 h and 
 
 Simpler path, if lane B slips: lane A alone (reason log, one batch path with tier S, live-token freeze, narrowed guard) already removes the measured bottleneck. It is built first for that reason.
 
+## Status (2026-12-20)
+
+Checked against origin/main with git log and git grep. Evidence is a merged PR or card, or a file.
+
+Lane A:
+
+| Phase | State | Evidence |
+|---|---|---|
+| A1 | built | #1585 |
+| A2 | built, part | #1590 |
+| A3 | built | #1591 |
+
+- A1 reason log: d123f67a.
+- A2 single merger: tools/merge_batch_tokens.py:7 (freeze). Freeze checks built: tools/retarget-stacked-prs:247 (#1707, 6221ebf6) and tools/update-pr-branch-if-stale:39 (#1705, d0d81fe0) skip PRs in a live batch token. merge-batch/STOP removed from the sweep (#1710, #1716); left: the hand-merge-pr STOP writer (after #1698).
+- A3 auto-approve: tools/review-worker-pr:315 (AUTO_APPROVE), bb48cba2, revert card #1560.
+
+Lane B:
+
+| Phase | State | Evidence |
+|---|---|---|
+| B1 | built | #1593 |
+| B2 | built | #1594 |
+| B3 | built | #1424 |
+| B4 | built | #1706, #1709 |
+| B5 | built | #1596 |
+| B6 | built | #1597 |
+| B7 | built | #1598 |
+| B8 | built | #1678 |
+| B9a | built, part | #1686 |
+| B9b | built, part | #1688, #1691, #1696, #1697, #1701 |
+| B9c | built, move not confirmed here | #1693, #1708 |
+| B10a | built | #1607 |
+| B10b | built | #1608 |
+| B10 metrics | built | #1700 |
+
+- B1 card writer: tools/route-cards-to-workers:125.
+- B2 flow line: tools/flow-line.
+- B3 assignment: ADR 0124 (#1422), tools/assignment.
+- B4 error ticks: tools/error-tick-report names the cause (#1706, f2c97c43); `--check` proves the limit (#1709, c7034766). Run on the live logs on 2026-12-20 it printed 'ok: 0.00 error min/worker/h (max 1)', kept by tools/keep-output in kept-output/20261220-071225-5yVVXI.txt (state dir).
+- B5 manager-off: tools/manager-off.
+- B6 hooks: modules/claude/continuous-work/deny-pipeline-actions.py:81.
+- B7 breach wake: modules/claude/continuous-work/wake-idle-claude.sh:285.
+- B8 reminders: tools/file-manager-reminders.
+- B9a: resolver at tools/board_repo.py:34, and `board add --manager`. Project column check: tools/check-manager-repo-project (#1711, 9d024b94). Run by a worker on 2026-12-20 it printed 'skip: gh cannot read the manager repo Projects' (kept-output/20261220-071225-ZmBnEd.txt): a worker token cannot read that repo, so the manager must run it to get a pass.
+- B9b: the comms app uses the resolver (#1701, 69a40509). Converted #1688, #1691, #1696, #1697. tools/card-repo-audit.allowlist still lists 7 tools with no board_repo: audit-manager-day, board, deploy-main, file-ux-walk-card, route-merge-green-prs, route-start, write-qa-notes. 4 more lines are stale (#1702).
+- B9c: tools/move-manager-cards (#1693). The label hold in tools/route-cards-to-workers lifts once the move has run (#1708, 4af54788). Whether the live move has run is not checked here.
+- B10a: tools/claim_gate.py. B10b: tools/check-claims.
+
+Left before the 4 h acceptance run (tools/check-manager-off-acceptance, #1681):
+
+1. ~~B4: fix the error ticks.~~ Done: #1706, #1709.
+2. B9b: convert the tools still in tools/card-repo-audit.allowlist (board, route-start, route-merge-green-prs, and the 4 others listed above), then drop their lines.
+3. B9c: ~~remove the label hold~~ done (#1708). The live move run is the manager's to confirm.
+4. A2: ~~freeze check~~ done (#1705, #1707); sweep no longer reads merge-batch/STOP (#1710, #1716); hand-merge-pr STOP writer after #1698 (tools/hand-merge-pr:286 still writes it).
+5. B10: the raw gh post deny hook is tested (#1712); the global-rule wording is open (#1718).
+6. Acceptance tools built: flag log (#1714), end-to-end test (#1717), dry run report (#1719), no data counts as not met (#1722), flow-line batch ratio and CI minutes (#1721), manager-action counts (#1724). Merge-rate report: #1723.
+
 ## Risks and rollback
 
 - Batches land trees that were not tested PR by PR. This was accepted in batch-merge-train.md: the end state is tested and each squash can be reverted.
@@ -108,7 +165,7 @@ Simpler path, if lane B slips: lane A alone (reason log, one batch path with tie
 - The card-writer floods the board or writes overlapping cards. It has a cap per hour, writes only when startable cards < free + 2, and skips cards that overlap open PRs.
 - Alarms flap. Hysteresis: 2 bad rows to fire, 3 good to clear.
 - The manager-off switch hides a real outage. Alarms still reach the user through the secretary, and the switch expires after 4 h.
-- Each phase is one PR and can be reverted on its own. For the merger, `merge-batch/STOP` brings back today's path.
+- Each phase is one PR and can be reverted on its own. For the merger, revert its PR: the sweep no longer reads `merge-batch/STOP` (#1716), so that file is not a rollback.
 
 ## Sources
 

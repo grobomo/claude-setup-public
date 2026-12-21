@@ -9,7 +9,8 @@ what already exists and prints one actionable line per problem:
   ROUTER ERRORS  heartbeat lists failed steps for 3 ticks (#365)
   ALL IDLE     no worker running, startable cards Queued (any
                reason, also usage limits; #614)
-  NO CARDS     worker free, no startable card in Queued
+  NO CARDS     worker free and the router lists a startable
+               card (#1426; old heartbeat: any no-cards)
   START FAILS  worker free, every card failed to start
   EXAM FAILED  router verdict exam-failed: blocked, needs me (#927)
   NOT LOGGED IN  verdict login-missing: blocked, needs me (#927)
@@ -690,6 +691,25 @@ def busy_cache_path():
     return env("ALARM_STATE", os.path.join(st_dir(), "worker-alarm.json")) + ".busy"
 
 
+def stamp_queue(now, qok):
+    """#1409: startable cards queued since NOW: set when the queue fills,
+    cleared the moment it is empty or unknown (router off, STOP-ALL, stale
+    heartbeat). Runs on every active() call, any mode, before any early
+    return, so a gap between two `show` calls cannot keep an old stamp."""
+    p = busy_cache_path()
+    c = load(p)
+    if not isinstance(c.get("rows"), list) or not isinstance(c.get("unread"), dict):
+        c = {"time": 0, "rows": [], "unread": {}, "since": 0}
+    since = 0 if not qok else (c.get("since") or now)
+    if c.get("since") == since:
+        return
+    c["since"] = since
+    try:
+        save(p, c)
+    except OSError:
+        pass
+
+
 def busy_rows(now, qok):
     """#1404: cache dict c, unreadable hosts, queued whole window. The
     measure run is cached, so two `show` calls are one read. Nothing
@@ -698,11 +718,6 @@ def busy_rows(now, qok):
     if not isinstance(c.get("rows"), list) or not isinstance(c.get("unread"), dict):
         c = {"time": 0, "rows": [], "unread": {}, "since": 0}
     hours = max(1, int(env("ALARM_LOWBUSY_H", "3")))
-    # startable cards queued since: reset the moment the queue is empty
-    if not qok:
-        c["since"] = 0
-    elif not c.get("since"):
-        c["since"] = now
     if now - int(c.get("time") or 0) >= int(env("ALARM_BUSY_TTL", "300")):
         cmd = env("ALARM_BUSY_CMD", "") or os.path.join(
             os.path.dirname(os.path.abspath(__file__)), "measure-worker-busy") + \
@@ -832,9 +847,11 @@ def active(now, seen=None, mode="check"):
     mode show adds LOW-BUSY lines (#1404)."""
     seen = seen or {}
     if not route_enabled():
+        stamp_queue(now, [])
         return {"router:off": (0, "router ROUTER OFF: ROUTE_ENABLED is not 1; "
                                   "no worker is being fed")}
     if os.path.exists(os.path.join(st_dir(), "STOP-ALL")):
+        stamp_queue(now, [])
         return {}
     a = {}
     workers = local_workers()
@@ -862,6 +879,7 @@ def active(now, seen=None, mode="check"):
     # purpose or working; no-cards has its own alarm.
     qok = [n for n in hb.get("queued_ok", []) if isinstance(n, int)] \
         if isinstance(hb.get("queued_ok"), list) else []
+    stamp_queue(now, qok if age is not None and age <= dead else [])
     running = {r[1] for r in rs if r[0] != "db" and r[5] == "running"}
     if qok and workers and age is not None and age <= dead and all(
             w not in running and (vs.get(w) or {}).get("state")
@@ -902,7 +920,18 @@ def active(now, seen=None, mode="check"):
             and all(now - seen.get(k, {}).get("first", now) >= a[k][0] for k in hb_keys):
         # one merged line, not two alarms for the same stall
         a["router:allidle"] = (ai[0], ai[1] + "; " + "; ".join(a.pop(k)[1] for k in hb_keys))
-    if nocards:
+    # #1426: a router that writes "startable" (its own routable() list)
+    # makes NO CARDS a fault alarm: a free worker AND a startable card.
+    # Queued with only blocked, parent or manager cards is supply, quiet.
+    # An older heartbeat without the key keeps the old alarm.
+    sok = hb.get("startable")
+    if nocards and isinstance(sok, list) and not sok:
+        nocards = []
+    if nocards and isinstance(sok, list):
+        a["router:nocards"] = (mins("ALARM_NOCARDS_MIN", 5),
+                               f"router NO CARDS: {len(sok)} startable Queued, "
+                               "not started; free: " + ", ".join(nocards))
+    elif nocards:
         # #1064: one fleet condition (every startable card is held), one alarm
         a["router:nocards"] = (mins("ALARM_NOCARDS_MIN", 5),
                                "router NO CARDS: no startable card in Queued; "

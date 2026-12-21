@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Print how many manager actions happened in the worker path, as JSON (#1724, #1420).
+
+Usage: measure-manager-actions [--hours N] [--now EPOCH] --manager LOGIN
+Target of the pipeline: the manager does nothing in the worker path (0).
+
+Counts, within the last N hours (default 3):
+  - merged PRs whose merger (mergedBy) is LOGIN, by mergedAt;
+  - APPROVED reviews by LOGIN (by submittedAt) on PRs with no tier S path
+    (tools/check-protected-paths: exit 1 = tier S; 0 and 4 = not tier S).
+A merge by the merger account or a review by anyone else counts 0.
+Prints a number, or null when gh fails, its JSON is not the expected shape,
+or the tier check cannot run (fail closed: never a false 0).
+
+Source: one call, gh pr list --state all --json
+number,mergedAt,mergedBy,reviews,files. Env: FLOW_GH (default gh, tests),
+CODEOWNERS_FILE (passed on to check-protected-paths, tests).
+Exit: 0 printed, 2 usage.
+"""
+import calendar
+import json
+import os
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+FIELDS = "number,mergedAt,mergedBy,reviews,files"
+
+
+def iso(s):
+    try:
+        return calendar.timegm(time.strptime(s[:19], "%Y-%m-%dT%H:%M:%S"))
+    except (ValueError, TypeError):
+        return None
+
+
+def login(x, key):
+    a = x.get(key)
+    return a.get("login") if isinstance(a, dict) else None
+
+
+def tier_s(paths):
+    """True/False, or None when the checker cannot decide."""
+    try:
+        p = subprocess.run([os.path.join(HERE, "check-protected-paths")],
+                           input="\n".join(paths) + "\n", capture_output=True,
+                           text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if p.returncode == 1:
+        return True
+    return False if p.returncode in (0, 4) else None
+
+
+def count(prs, manager, since):
+    n = 0
+    for pr in prs:
+        merged = iso(pr.get("mergedAt"))
+        if merged and merged >= since and login(pr, "mergedBy") == manager:
+            n += 1
+        appr = [r for r in pr.get("reviews") or []
+                if r.get("state") == "APPROVED" and login(r, "author") == manager
+                and (iso(r.get("submittedAt")) or 0) >= since]
+        if appr:
+            s = tier_s([f.get("path", "") for f in pr.get("files") or []])
+            if s is None:
+                return None
+            if not s:
+                n += len(appr)
+    return n
+
+
+def measure(manager, since):
+    gh = os.environ.get("FLOW_GH", "gh")
+    try:
+        p = subprocess.run([gh, "pr", "list", "--state", "all", "--limit", "200",
+                            "--json", FIELDS], capture_output=True, text=True, timeout=120)
+        prs = json.loads(p.stdout) if p.returncode == 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    if not isinstance(prs, list) or not all(isinstance(x, dict) for x in prs):
+        return None
+    return count(prs, manager, since)
+
+
+def main(argv):
+    hours, now, manager = 3.0, time.time(), None
+    args = list(argv)
+    try:
+        while args:
+            a = args.pop(0)
+            if a == "--hours":
+                hours = float(args.pop(0))
+            elif a == "--now":
+                now = float(args.pop(0))
+            elif a == "--manager":
+                manager = args.pop(0)
+            else:
+                raise ValueError(a)
+    except (IndexError, ValueError):
+        manager = None
+    if not manager:
+        print(__doc__, file=sys.stderr)
+        return 2
+    print(json.dumps(measure(manager, now - hours * 3600)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

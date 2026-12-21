@@ -101,5 +101,30 @@ check("7b finding key is ux:PAGE:RULE:ELEMENT, no spaces",
       f[0]["key"] == "ux:issue-1:tap44:#send" and f[0]["kind"] == "rule")
 check("7c title at most 100 chars", all(len(x["title"]) <= 100 for x in f))
 
+# 8. SVG text has no innerText (#1516): LAYOUT_JS must not call it bare.
+check("8 LAYOUT_JS never reads innerText without a fallback",
+      "e.innerText.trim" not in C.LAYOUT_JS and "innerText ??" in C.LAYOUT_JS)
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:
+    sync_playwright = None
+    print("skip 8b browser part: no playwright here")
+if sync_playwright:
+    with sync_playwright() as p:
+        cdp = os.environ.get("PW_CDP_URL")
+        b = (p.chromium.connect_over_cdp(cdp) if cdp
+             else p.chromium.launch(channel="chrome"))
+        page = b.new_context().new_page()
+        page.set_content('<p>hi</p><svg width="100" height="30">'
+                         '<text x="0" y="20">chart label</text></svg>')
+        try:
+            r = page.evaluate(C.LAYOUT_JS)
+            err = None
+        except Exception as ex:  # noqa: BLE001
+            r, err = None, str(ex)
+        b.close()
+    check("8b SVG <text> page runs LAYOUT_JS without error: %s" % err,
+          r is not None and "clipped" in r)
+
 print("%d failed check(s)" % len(fails))
 sys.exit(1 if fails else 0)

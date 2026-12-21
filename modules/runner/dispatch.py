@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Dispatcher (rebuild Phase 4-4, #1780): ONE pass, then exit.
+
+usage: dispatch.py --sock HUB_SOCKET [--state-dir DIR] [--role ROLE]
+                   [--ttl S] [--run-task PATH] [--roles-dir DIR] [--token T]
+
+A user timer (modules/runner/runner.timer.draft) runs a pass. A pass:
+ 1 takes a lock file in the state dir (one pass at a time; busy -> exit 0);
+ 2 lists ready tasks (the call also makes the hub expire dead leases);
+ 3 per task, counts FAILED attempts from the journal (below); at the limit
+   it raises pain `run.died` once and leaves the task alone;
+ 4 asks the limiter (admit-all stub until step 9, limiter.py);
+ 5 claims a lease (409 = another dispatcher won: skip), journals a
+   `dispatch` entry (attempt number, why the last run failed), starts
+   run-task detached. It waits for nothing and keeps nothing: a crash
+   loses nothing, the lease expires and the next pass retries.
+
+Attempt count (no contract change; the hub has no attempt field): a
+`dispatch` entry not followed by a `handoff` entry (before the next
+`dispatch`) is a failed run: run-task failure, kill -9 of the scope,
+lease expiry. A `continue` handoff is progress, not a failure, so a task
+that needs three runs stays on attempt 1. Attempt = failures + 1; at
+MAX_ATTEMPTS failures the task is given up. Stdlib only.
+"""
+import argparse
+import fcntl
+import os
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+import heartbeat  # noqa: E402
+
+MAX_ATTEMPTS = 3  # master Flow B
+
+
+def admit(request, state):
+    """Limiter stub: admit all. Step 9 (limiter.py) replaces it, same shape:
+    returns ("admit" | "wait" | "refuse", reason)."""
+    return "admit", ""
+
+
+def attempts(entries):
+    """(failed run count, reason of the newest failure, gave_up?, dispatch count)."""
+    failed, reason, open_run, n, gave_up = 0, "", False, 0, False
+    for e in entries:
+        t, b = e.get("type"), e.get("body") or {}
+        if t == "dispatch":
+            if open_run:
+                failed += 1
+            open_run, n = True, n + 1
+        elif t == "handoff":
+            open_run = False
+        elif t == "run_event" and b.get("outcome") == "failed":
+            reason = str(b.get("reason") or "")
+        elif t == "run_event" and b.get("outcome") == "gave_up":
+            gave_up = True
+    if open_run:  # newest run has no handoff; the caller only asks about ready tasks
+        failed += 1
+        reason = reason or "run ended with no handoff (killed, or the lease expired)"
+    return failed, reason, gave_up, n
+
+
+def order(tasks):
+    return sorted(tasks, key=lambda t: (-int((t.get("payload") or {}).get("priority", 0)),
+                                        t.get("created_at", 0)))
+
+
+def start_run_task(a, task, lease, role, seq):
+    runs = os.path.join(a.state_dir, "runs")
+    os.makedirs(runs, exist_ok=True)
+    run_dir = os.path.join(runs, "%s-%d" % (task["id"], seq))
+    argv = [sys.executable, "-I", a.run_task, "--task", task["id"], "--lease", lease["id"],
+            "--role", role, "--sock", a.sock, "--run-dir", run_dir, "--token", a.token,
+            "--roles-dir", a.roles_dir]
+    if a.ttl:
+        argv += ["--ttl", str(a.ttl)]
+    with open(run_dir + ".log", "ab") as log:
+        p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                             start_new_session=True)  # own group: a test can kill the scope
+    pid_dir = os.path.join(a.state_dir, "running")
+    os.makedirs(pid_dir, exist_ok=True)
+    with open(os.path.join(pid_dir, task["id"] + ".pid"), "w") as f:  # plain-write: one small file
+        f.write("%d\n" % p.pid)
+    return p.pid
+
+
+def one_pass(a):
+    """Returns a list of (task id, what happened)."""
+    def hub(m, p, b=None):
+        return heartbeat.call(a.sock, m, p, b, a.token)
+    out = []
+    st, body = hub("GET", "/tasks?state=ready")
+    if st != 200:
+        raise OSError("hub refused the task list: %s" % st)
+    for task in order(body["tasks"]):
+        tid = task["id"]
+        _, j = hub("GET", "/journal?task=" + tid)
+        failed, reason, gave_up, seq = attempts((j or {}).get("entries", []))
+        if gave_up:
+            continue
+        if failed >= MAX_ATTEMPTS:
+            hub("POST", "/pain", {"kind": "run.died", "source": "dispatcher", "task_id": tid,
+                                  "text": "task %s died %d times: %s" % (tid, failed, reason),
+                                  "fingerprint": "run.died:" + tid, "severity": 2,
+                                  "evidence": os.path.join(a.state_dir, "runs", tid + "-*")})
+            hub("POST", "/journal", {"task": tid, "type": "run_event",
+                                     "body": {"outcome": "gave_up", "failed_runs": failed}})
+            out.append((tid, "gave up"))
+            continue
+        role = (task.get("payload") or {}).get("role") or a.role
+        verdict, why = admit({"task": task, "role": role}, {})
+        if verdict != "admit":
+            out.append((tid, "%s: %s" % (verdict, why)))
+            continue
+        st, lease = hub("POST", "/tasks/%s/claim" % tid, {"ttl": a.ttl or 900})
+        if st == 409:
+            out.append((tid, "lost the claim"))
+            continue
+        if st != 201:
+            out.append((tid, "claim refused: %s" % st))
+            continue
+        hub("POST", "/journal", {"task": tid, "type": "dispatch", "body": {
+            "attempt": failed + 1, "run": seq + 1, "previous_failure": reason if failed else ""}})
+        start_run_task(a, task, lease, role, seq + 1)
+        out.append((tid, "started attempt %d" % (failed + 1)))
+    return out
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--sock", required=True)
+    ap.add_argument("--state-dir", default=os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "claude-runner"))
+    ap.add_argument("--role", default="builder")
+    ap.add_argument("--ttl", type=int)
+    ap.add_argument("--token", default="runner")
+    ap.add_argument("--run-task", default=os.path.join(HERE, "run-task"))
+    ap.add_argument("--roles-dir", default=os.path.join(HERE, "roles"))
+    a = ap.parse_args(argv)
+    if not a.role.isalnum():
+        ap.error("--role must be a plain name")
+    os.makedirs(a.state_dir, exist_ok=True)
+    lock = open(os.path.join(a.state_dir, "dispatch.lock"), "w")  # plain-write: lock file, no content
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print("dispatch: another pass is running")
+        return 0
+    try:
+        res = one_pass(a)
+    except OSError as e:
+        print("dispatch: hub down, nothing done: %s" % e, file=sys.stderr)
+        return 1
+    for tid, what in res:
+        print("%s: %s" % (tid, what))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
