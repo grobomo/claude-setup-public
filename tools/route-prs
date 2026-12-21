@@ -470,7 +470,7 @@ if sys.argv[1] == "--batch":
     wc = [(w, int(c)) for w, c in rowsin]
 else:
     wc = [(sys.argv[1], int(sys.argv[2]))]
-_light = "number,state,url,headRefName,headRefOid,mergedAt,body,updatedAt"
+_light = "number,state,url,title,headRefName,headRefOid,mergedAt,body,updatedAt"
 _by = {x["number"]: x for x in gh_list(
     "pr", "list", "-R", R, "--state", "open", "-L", "100", "--json", _light)}
 for x in gh_list("pr", "list", "-R", R, "--state", "all", "-L", "100",
@@ -527,6 +527,7 @@ def build(x):
             "sent_back": FLAGS.get(x["number"], {}).get("sent_back", False),
             "ok_head": FLAGS.get(x["number"], {}).get("ok_head", False),
             "merged": x.get("mergedAt") or "",
+            "title": x.get("title") or "",  # #1817: partial PRs
             "reddit": reddit(x.get("body")),
             "bodytag": body_tag(x.get("body"))}
 if sys.argv[1] == "--batch":

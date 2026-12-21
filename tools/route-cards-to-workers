@@ -367,6 +367,24 @@ CALL_TIMES = {}  # #1350: "tool arg" -> [calls, seconds] this tick
 TICK_T0 = [None]  # #1350: time.time() when this tick began
 
 
+def is_partial(title):
+    """#1817: True if a merged PR title leaves its card open. Reuses
+    skip_verify of route-merge-green-prs (one rule, not a copy)."""
+    global _skip_verify
+    if _skip_verify is None:
+        import importlib.machinery, importlib.util
+        ld = importlib.machinery.SourceFileLoader("route_merge_green_prs", os.path.join(
+            HERE, "route-merge-green-prs"))
+        mod = importlib.util.module_from_spec(importlib.util.spec_from_loader(ld.name, ld))
+        ld.exec_module(mod)
+        _skip_verify = mod.skip_verify
+    note = _skip_verify(title or "")
+    return bool(note) and "stays open" in note
+
+
+_skip_verify = None
+
+
 def prs_env():
     """#1350: route-prs caches its `gh pr list` replies for 20 s, but a
     tick runs for minutes and asks once per route row and per worker, so
@@ -4080,13 +4098,15 @@ class Router:
         # db reset) may already have an open worker PR. Adopt it
         # as a review row instead of a second run: 2026-12-13
         # claude2 opened PR 18 next to PR 16 for the same card.
-        merged = []
+        merged, partial = [], []
         for ow in self.workers:
             old = self.prs(ow, n, since=0)  # since=0: merged ones too (#333)
             if old is None:  # unknown: starting could duplicate a PR (#257)
                 print(f"#{n}: PR state unknown -> not started this tick")
                 return False
             merged += [p["url"] for p in old if p.get("state") == "MERGED"]
+            partial += [p["url"] for p in old if p.get("state") == "MERGED"
+                        and is_partial(p.get("title"))]
             old = [p for p in old if p.get("state") == "OPEN"]
             if old:
                 print(f"#{n}: has open PR {old[0]['url']} by {ow} -> review, not a new run")
@@ -4099,6 +4119,13 @@ class Router:
                 return False
         seen = {u for (u,) in self.c.execute("SELECT pr FROM done WHERE card=?", (n,))}
         new = sorted(set(merged) - seen)
+        # #1817: a partial PR ("(part of #N)", "(PR n of m)", n < m)
+        # leaves work on the card: record it, start the next run.
+        for u in [u for u in new if u in partial]:
+            print(f"#{n}: PR {u} merged (partial) -> next run")
+            if not self.dry:
+                self.c.execute("INSERT OR IGNORE INTO done VALUES(?,?)", (n, u))
+        new = [u for u in new if u not in partial]
         if new:
             # #333: 2026-12-14 cards 235, 283 were routed again after
             # their PR merged. A merged PR not seen before -> skip and
