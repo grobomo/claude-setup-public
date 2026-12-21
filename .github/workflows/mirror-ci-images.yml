@@ -1,6 +1,8 @@
 # #1369 (decision 0120): copy the pinned debian and alpine images from
 # ECR Public to our ghcr.io, so CI jobs do not pull anonymously from a
 # registry that meters per IP. Same digest in, same digest out.
+# #1899: the almalinux images from quay.io too (pulls there die with
+# "short read ... unexpected EOF").
 # To bump: change the digest here and in the jobs (sed), run this first.
 name: mirror-ci-images
 on:
@@ -20,11 +22,25 @@ jobs:
       matrix:
         include:
           - name: debian
+            src: public.ecr.aws/docker/library/debian
             tag: "12"
             digest: sha256:1d04200c2ece1d4d75a2a6f8e11ebce7d86a2ae28b34bb2c9cbb3ee9f4953e75
           - name: alpine
+            src: public.ecr.aws/docker/library/alpine
             tag: "3.20"
             digest: sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+          - name: almalinux
+            src: quay.io/almalinuxorg/almalinux
+            tag: "10"
+            digest: sha256:498b0b31dab82c3be22ac50efb8bf865adce85576495da20de8cedc48b29eec6
+          - name: almalinux
+            src: quay.io/almalinuxorg/almalinux
+            tag: "10.2"
+            digest: sha256:b98e425405322fb266d3ccd6bbd811ed6dd1e251598de8ee07efd1bd3e7b8943
+          - name: almalinux-10-init
+            src: quay.io/almalinuxorg/10-init
+            tag: "10"
+            digest: sha256:23e971919940bec58a6bd560691f1368ce103ecfb4776386acd5af0c3ad2a549
     steps:
       - name: log in to ghcr.io with GITHUB_TOKEN
         env:
@@ -32,7 +48,7 @@ jobs:
         run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
       - name: copy by digest and check the digest is unchanged
         env:
-          SRC: public.ecr.aws/docker/library/${{ matrix.name }}@${{ matrix.digest }}
+          SRC: ${{ matrix.src }}@${{ matrix.digest }}
           DST: ghcr.io/${{ github.repository_owner }}/ci-mirror/${{ matrix.name }}
           TAG: ${{ matrix.tag }}
           DIGEST: ${{ matrix.digest }}
