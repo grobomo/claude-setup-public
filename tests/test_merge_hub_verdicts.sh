@@ -164,5 +164,28 @@ v=[{\"sha\":\"old\",\"verdict\":\"approve\",\"at\":9}]
 sys.exit(0 if m.newest_answer(v,\"new\") is None and m.newest_answer(v,\"old\")==\"ok\" else 1)
 " "$D/modules/phase5/merge_hub.py"'
 
+# a hub that answers garbage: closed, and the sweep still merges (shadow)
+cat >"$T/garbage-hub.py" <<'PYE'
+import socket, sys
+s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(5)
+while True:
+    c, _ = s.accept()
+    try:
+        c.recv(4096); c.sendall(b"garbage\r\n\r\n")
+    except OSError:
+        pass
+    c.close()
+PYE
+python3 -I "$T/garbage-hub.py" "$T/bad.sock" & BADPID=$!
+python3 -I "$D/tests/harness/waitsock.py" "$T/bad.sock"
+t "garbage reply: hub_ok is False, no raise" 'python3 -I -c "
+import importlib.util,sys
+sp=importlib.util.spec_from_file_location(\"m\",sys.argv[1]); m=importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+sys.exit(0 if m.hub_ok(\"abc\", sys.argv[2]) is False else 1)
+" "$D/modules/phase5/merge_hub.py" "$T/bad.sock"'
+reset; word shadow; HUB_SOCKET=$T/bad.sock go
+t "shadow, hub sends garbage: sweep still merges" 'merged'
+kill $BADPID 2>/dev/null
+
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

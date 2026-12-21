@@ -64,7 +64,7 @@ def hub_answer(sha, sock=None):
         if r.status != 200:
             return None
         return newest_answer(json.loads(r.read()).get("verdicts"), sha)
-    except (OSError, ValueError, AttributeError):
+    except Exception:  # bad status line, truncated reply, anything: fail closed
         return None
     finally:
         c.close()
