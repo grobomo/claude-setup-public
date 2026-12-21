@@ -15,6 +15,7 @@ chk() { if eval "$2"; then ok "$1"; else no "$1"; fi; }
 export STATE_DIR=$T/state ROUTE_DB=$T/routes.db
 export ROUTE_PROC=$T/proc WORKER_STATUS_DIR=$T/ws
 export ROUTE_ENABLED=1 ROUTE_WORKERS=claude2
+export CUTOVER_STATE=$T/cut  # #1957: never the real switch
 # never read the tester's real wake env file (#937)
 export ALARM_ENV_FILE=$T/no-wake.env
 # #1067: open PRs come from a file, never from the real gh
@@ -657,6 +658,16 @@ chk "F3 free 170 s (settle is 180 s): quiet" '! has SLOW-DISPATCH'
 fl; NOW=$((T0+5000)); hb no-cards ""; sql "INSERT INTO routes VALUES(7,'claude2',$((NOW-7200)),0,'review','7',0,0)"
 run; NOW=$((NOW+1800)); hb no-cards ""; run
 chk "F4 only a Verify card, nothing queued: no STUCK/CRASHED/HUNG" '! has STUCK && ! has CRASHED && ! has HUNG'
+
+# #1957: builds cut over: stale router files are not a dead router
+reset; hb idle "" 3600; sql "INSERT INTO routes VALUES(9,'claude2',$((NOW-3000)),4242,'running','',1,0)"
+run
+chk "C1 builds old, stale heartbeat: ROUTER DEAD" 'has "ROUTER DEAD"'
+reset; hb idle "" 3600; sql "INSERT INTO routes VALUES(9,'claude2',$((NOW-3000)),4242,'running','',1,0)"
+mkdir -p "$CUTOVER_STATE/cutover"; echo new >"$CUTOVER_STATE/cutover/builds"
+run
+chk "C2 builds new, stale heartbeat + dead row: no router alarm" '! has "ROUTER DEAD" && ! has CRASHED && ! has HUNG'
+rm -rf "$CUTOVER_STATE"
 
 run bogus
 chk "X1 unknown mode: usage, rc 2" '[ $RC = 2 ] && has "Usage"'

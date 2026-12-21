@@ -20,6 +20,7 @@ export STATE_DIR="$T/st" STATUS_NOW_BOARD="$T/board"
 export STATUS_NOW_TIME=$NOW CLAUDE_STATUS_DIRS="$T/other"
 export BOARD_CONFIG="$T/none"
 export STATUS_NOW_PRS="$T/nogh"  # never call the real gh
+export CUTOVER_STATE="$T/cut"  # #1957: never the real switch
 export ROUTE_DB="$T/routes.db"  # absent unless a test makes it (#1080)
 fails=0
 # line DIR NAME AGE_S TASK: a task line whose step is AGE_S old
@@ -118,5 +119,10 @@ printf '#77 other\n#70 (part of #17)\n' > "$T/prs.txt"
 t "22 PR for other cards (#77, #17) -> fails" 1 "#7 in Now"
 printf '#!/bin/sh\nexit 1\n' > "$T/prs"
 t "23 PR lookup fails -> no exception" 1 "#7 in Now"
+# #1957: builds new: stale routes.db rows are not read
+route 7 review 827
+mkdir -p "$T/cut/cutover"; echo new > "$T/cut/cutover/builds"
+t "24 builds new: stale review row ignored (fail as no row)" 1 "#7 in Now"
+rm -rf "$T/cut"
 if [ "$fails" != 0 ]; then echo "$fails failed"; exit 1; fi
 echo "all passed"

@@ -462,6 +462,18 @@ def card_tag(x):
     return f"#{x['card']} " if x.get("card") else ""
 
 
+def builds_new():
+    """#1957: builds is cut over: the router files are stale, skip them."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "cutover"))
+    try:
+        import cutover
+        return cutover.is_new("builds")
+    except Exception:
+        return False
+    finally:
+        sys.path.pop(0)
+
+
 def reviews_waiting(sid):
     """#312: worker PRs waiting for my review, from the router heartbeat
     (no live gh call at stop time). Stale heartbeat (> REVIEW_HB_MAX_MIN,
@@ -469,6 +481,8 @@ def reviews_waiting(sid):
     blocked for the same PRs at the same heads (never loop)."""
     st = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
     p = os.environ.get("ROUTE_HEARTBEAT", os.path.join(st, "router-heartbeat.json"))
+    if builds_new():  # #1957: no router heartbeat after the cutover
+        return []
     try:
         with open(p, encoding="utf-8") as f:
             d = json.load(f)
@@ -511,6 +525,8 @@ def untriaged_waiting(key="untriaged"):
     missing heartbeat: []. #403: key "starved" gives [{worker, since}]."""
     st = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
     p = os.environ.get("ROUTE_HEARTBEAT", os.path.join(st, "router-heartbeat.json"))
+    if builds_new():  # #1957
+        return []
     try:
         with open(p, encoding="utf-8") as f:
             d = json.load(f)
