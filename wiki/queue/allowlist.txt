@@ -29,3 +29,9 @@ file-prefix /usr/local/lib/claude-maint/ 0755
 # folder it reads its 4 files from when run from /usr/local/sbin.
 /usr/local/sbin/claude-install-root-scan
 file-prefix /usr/local/share/claude-guard/ 0644
+# Folded login-alert root timer (#1869): the installer reads its
+# siblings from its own folder, so each folder is a prefix (#1880).
+file-prefix /usr/local/lib/claude-maint/ssh-login-alert/ 0755
+file-prefix /usr/local/lib/claude-maint/vpn-login-alert/ 0755
+/usr/local/lib/claude-maint/ssh-login-alert/install-sshd-accepted-copy.sh
+/usr/local/lib/claude-maint/ssh-login-alert/check-login-root-jobs.sh
