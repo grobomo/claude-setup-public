@@ -34,6 +34,8 @@
 # #1633: under a gh block doing returns in seconds: no gh sleep
 # (GH_LIMIT_MAX_SLEEP=0), sync-now capped at 20 s; "sync deferred
 # (rate limit)", exit 0, and the board timer syncs Now later.
+# #1835: board switch "new": the sync-now (a column write) is skipped,
+# logged; BREAK_GLASS=1 still syncs, logged. Task line still written.
 # Also refused: a blocked card whose Agent is not {claude}
 # ("#N is blocked; use --take"); the manager's own blocked
 # card (#742) stays allowed.
@@ -96,6 +98,8 @@ case $T in "#"[0-9]*)
 esac
 python3 -I "$D/$M/record-claude-status.py" --task "$T" || exit
 [ -n "$B" ] || exit 0
+"$D/tools/cutover" guard board tools/doing sync-now ||
+  { echo "doing: board switch is new, sync skipped" >&2; exit 0; }
 # #1633: a GitHub block (gh-limit/blocked-until) made sync-now sleep it out
 # (10+ min). Cap the sleep at 0 and the run at DOING_SYNC_TIMEOUT (20 s):
 # rc 75 / timeout / a limit message = "deferred"; the board timer syncs later.
