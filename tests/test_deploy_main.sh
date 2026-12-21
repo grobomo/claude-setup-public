@@ -395,6 +395,25 @@ mk; echo x >"$W/dev/a.sh"; push "#1505 no unit"; run
 chk "1505: no new unit: no installer, no log line" '[ ! -e $W/installer-ran ] && ! grep -q "installed new unit" $W/state/deploy-main.log'
 nu; printf '#!/bin/sh\n# nu-new\nexit 3\n' >"$W/dev/modules/m/install-nu.sh"; push "#1505 bad installer"; run
 chk "1505: failing installer only warns" '[ $RC = 0 ] && grep -q "WARN installer modules/m/install-nu.sh failed" $W/state/deploy-main.log && ! grep -q ALARM $W/log'
+# #1886: a changed installer is re-run once; opt-out, unchanged, failing
+ri2() { # $1 = installer body line; base commit has the installer
+  mk; mkdir -p "$W/dev/modules/m"
+  printf '#!/bin/sh\n%s\necho ran >>"%s/rerun-ran"\n' "$1" "$W" >"$W/dev/modules/m/install-rr.sh"
+  push "#1886 base installer"; run; rm -f "$W/rerun-ran"
+}
+ri2 ':'; echo '# upgrade step' >>"$W/dev/modules/m/install-rr.sh"; push "#1886 change installer"; run
+chk "1886 a: changed installer runs once, logged" '[ "$(wc -l <$W/rerun-ran)" = 1 ] && grep -q "re-ran installer modules/m/install-rr.sh (changed in commit)" $W/state/deploy-main.log'
+ri2 ':'; echo x >"$W/dev/a.sh"; push "#1886 other file"; run
+chk "1886 b: unchanged installer does not run" '[ ! -e $W/rerun-ran ]'
+ri2 '# deploy-rerun: no'; echo '# step' >>"$W/dev/modules/m/install-rr.sh"; push "#1886 opted out"; run
+chk "1886 c: opted-out installer does not run" '[ ! -e $W/rerun-ran ] && ! grep -q "re-ran installer" $W/state/deploy-main.log'
+mk; mkdir -p "$W/dev/modules/m"; printf '#!/bin/sh\n# nu-new\n:\n' >"$W/dev/modules/m/install-nu.sh"; push "#1886 base nu"; run
+printf '[Timer]\n' >"$W/dev/modules/m/nu-new.timer"; printf '[Service]\n' >"$W/dev/modules/m/nu-new.service"
+printf '#!/bin/sh\n# nu-new\nfor e in service timer; do cp "$(dirname "$0")/nu-new.$e" "$UNIT_DIR/"; done\necho ran >>"%s/installer-ran"\n' "$W" >"$W/dev/modules/m/install-nu.sh"
+push "#1886 add unit and change installer"; run
+chk "1886 d: installer run by install_new_units is not run twice" '[ "$(wc -l <$W/installer-ran)" = 1 ] && ! grep -q "re-ran installer modules/m/install-nu.sh" $W/state/deploy-main.log'
+ri2 ':'; printf '#!/bin/sh\nexit 3\n' >"$W/dev/modules/m/install-rr.sh"; push "#1886 failing"; run
+chk "1886 e: failing re-run only warns, deploy succeeds" '[ $RC = 0 ] && grep -q "WARN re-run of installer modules/m/install-rr.sh failed" $W/state/deploy-main.log && ! grep -q ALARM $W/log'
 # #1513: a check fails after the install: the new unit is removed
 nu; echo 'if then' >"$W/dev/a.sh"; push "#1513 new unit + bad syntax"; run
 chk "1513: new unit installed, check failed: rc 1, rolled back" '[ $RC = 1 ] && grep -q "ALARM.*rolled back" $W/log'

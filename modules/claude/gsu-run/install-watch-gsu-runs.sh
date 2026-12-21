@@ -1,4 +1,6 @@
 #!/bin/sh
+# deploy-rerun: no
+# (deploy-main re-renders its unit itself, #1144)
 # install-watch-gsu-runs.sh v1 (#97)
 # Runs watch-gsu-runs.py every minute as your user (no root): a
 # failed gsu step becomes a P1 secretary item, so Claude writes a
