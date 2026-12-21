@@ -10,6 +10,8 @@ The coordination hub of the rebuild (plan: wiki/plans/rebuild-phase-1.md, part o
 
 `GET /status` (v4, #1820) is a read-only summary for the status page: task counts by state, pending deadlines due in the next 24 h (overdue ones included), open (not closed) cases with owner, worker slots (busy = live leases, free = 3 minus busy; fixed until slots are configured), `last_tick_at` (time of the newest event) and `sync_lag`. A field with no value yet is left out, as everywhere in the contract (no NULLs): `sync_lag` stays out until sync exists. Test: `python3 -I tests/hub/test_status_route.py` (stub and hub).
 
+`hold` (v5, #1943) is an optional task field: a short reason why the task waits (e.g. "imported" for every task from the board import), absent = not held. Set it in `POST /tasks` or with `POST /tasks/{id}/hold {"hold": "REASON"}`; `POST /tasks/{id}/hold {}` clears it (event `task.hold`). The hub only stores it; claims are not refused (the cutover release reads it). Test: `python3 -I tests/hub/test_contract.py` (stub) and `bash tests/hub/test_contract_hub.sh` (hub).
+
 Check it: `python3 -I tests/hub/test_contract_schema.py`.
 
 ## Clock file

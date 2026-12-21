@@ -124,8 +124,8 @@ class Routes:
         def fn(c):
             tid = self.s.next_id(c, "t")
             p = json.dumps(b["payload"]) if "payload" in b else None
-            c.execute("INSERT INTO task(id, title, state, created_at, payload) VALUES (?,?,?,?,?)",
-                      (tid, b["title"], "ready", self.s.clock.now(), p))
+            c.execute("INSERT INTO task(id, title, state, created_at, payload, hold) VALUES (?,?,?,?,?,?)",
+                      (tid, b["title"], "ready", self.s.clock.now(), p, b.get("hold")))
             return (201, task_out(self.one(c, "SELECT * FROM task WHERE id=?", (tid,)))), {"task_id": tid}
         return self.write("task.created", agent, fn)
 
@@ -141,6 +141,14 @@ class Routes:
         else:
             rows = self.s.read("SELECT * FROM task ORDER BY rowid")
         return 200, {"tasks": [task_out(r) for r in rows]}
+
+    def r_post_tasks_id_hold(self, agent, a, q, b):  # v5 (#1943): {hold} sets, {} clears (NULL)
+        def fn(c):
+            self.one(c, "SELECT id FROM task WHERE id=?", (a["id"],))
+            c.execute("UPDATE task SET hold=? WHERE id=?", (b.get("hold"), a["id"]))
+            t = task_out(self.one(c, "SELECT * FROM task WHERE id=?", (a["id"],)))
+            return (200, t), {"task_id": t["id"], "hold": b.get("hold", "")}
+        return self.write("task.hold", agent, fn)
 
     def r_post_tasks_id_claim(self, agent, a, q, b):
         def fn(c):

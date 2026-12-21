@@ -159,6 +159,18 @@ class Contract(unittest.TestCase):
         self.assertEqual((st, err["error"], len(events())), (409, "conflict", n))
         self.assertEqual(call("POST", p, {"state": "closed", "expect": "runbook"})[0], 400)  # close is /close
 
+    def test_v5_task_hold_set_and_clear(self):  # #1943
+        t = self.new_task(hold="imported")
+        p = "/tasks/%s/hold" % t["id"]
+        self.assertEqual(route("GET", "/tasks/{id}", "/tasks/" + t["id"])["hold"], "imported")
+        self.assertNotIn("hold", self.new_task())  # absent = not held
+        self.assertNotIn("hold", route("POST", "/tasks/{id}/hold", p, {}))
+        self.assertNotIn("hold", route("GET", "/tasks/{id}", "/tasks/" + t["id"]))
+        self.assertEqual(events()[-1]["type"], "task.hold")
+        self.assertEqual(route("POST", "/tasks/{id}/hold", p, {"hold": "parked"})["hold"], "parked")
+        self.assertEqual(call("POST", p, {"hold": 1})[0], 400)
+        self.assertEqual(call("POST", "/tasks/t-999/hold", {})[0], 404)
+
     def test_status(self):  # v4 (#1820); details in tests/hub/test_status_route.py
         st = route("GET", "/status")
         self.assertEqual((st["tasks_ready"], st["slots_busy"], st["deadlines_due"]), (0, 0, []))
@@ -228,6 +240,7 @@ class Contract(unittest.TestCase):
         t = self.new_task()
         ls = self.claim(t["id"])
         route("POST", "/leases/{id}/release", "/leases/%s/release" % ls["id"], {})
+        route("POST", "/tasks/{id}/hold", "/tasks/%s/hold" % t["id"], {})
         d = route("POST", "/deadlines", body={"due_at": 1})
         route("POST", "/deadlines/{id}/fire", "/deadlines/%s/fire" % d["id"], {})
         c = route("POST", "/pain", body={"kind": "k", "text": "x"})
