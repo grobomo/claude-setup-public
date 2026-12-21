@@ -1,0 +1,4 @@
+# Lesson: folding two root jobs into one unit gives each job the union of rights; drop per job (#1873)
+Topics: security
+
+Folding the sshd copy job and the WireGuard snapshot into one unit (#1862) gave the journal reader CAP_NET_ADMIN, CAP_CHOWN and the host network. Fix: keep the union on the unit, then have each job drop to its own capability set with `setpriv --bounding-set=-all,+X` (needs CAP_SETPCAP on the unit, which the jobs lose). Unit-wide `RestrictAddressFamilies=AF_UNIX AF_NETLINK` replaces the old PrivateNetwork. Test the prefix without root: `unshare -rUm setpriv ... grep Cap /proc/self/status`. Check score with `systemd-analyze security --offline=true FILE`: 6.7 folded, 5.2 old copy unit, 3.8 after this change. Not proven here: AF_INET refusal under the real seccomp filter (no user bus to run systemd-run).
