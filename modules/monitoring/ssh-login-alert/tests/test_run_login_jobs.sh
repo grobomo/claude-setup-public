@@ -51,4 +51,21 @@ check "15 timers: user 1 min, root 30 s" 'grep -q "OnUnitActiveSec=1min" "$H/log
 if command -v systemd-analyze >/dev/null 2>&1; then
   out=$(systemd-analyze verify --man=no "$H/login-alerts.timer" 2>&1 | grep -iE "syntax|unknown|bad" ); check "16 systemd-analyze: no syntax errors" '[ -z "$out" ]'
 fi
+U=$H/login-root-jobs.service
+# Each job drops to its own capabilities (#1873). Run the exact copy-job
+# prefix from the unit in a user namespace (fake root, no real root needed).
+pref=$(grep -o '"copy-sshd-accepted [^"]*"' "$U" | grep -o 'setpriv [^/]*' | sed 's/ *$//')
+if command -v setpriv >/dev/null 2>&1 && unshare -rUm true 2>/dev/null; then
+  out=$(unshare -rUm $pref /bin/grep -E "Cap(Bnd|Eff|Prm|Amb)" /proc/self/status | tr -d "\t\n")
+  check "17 copy job: CapBnd/CapEff/CapPrm = only CAP_DAC_READ_SEARCH (0x4), CapAmb 0" '[ "$out" = "CapPrm:0000000000000004CapEff:0000000000000004CapBnd:0000000000000004CapAmb:0000000000000000" ]'
+  pref2=$(grep -o '"wg-handshakes-snapshot [^"]*"' "$U" | grep -o 'setpriv [^/]*' | sed 's/ *$//')
+  out=$(unshare -rUm $pref2 /bin/grep CapBnd /proc/self/status | tr -d "\t\n")
+  check "18 snapshot job: bounding set = NET_ADMIN + CHOWN only (0x1001)" '[ "$out" = "CapBnd:0000000000001001" ]'
+else echo "SKIP  17-18 (no setpriv or user namespaces here)"; fi
+check "19 unit forbids IP sockets (AF_UNIX AF_NETLINK only) and drops IP" 'grep -qx "RestrictAddressFamilies=AF_UNIX AF_NETLINK" "$U" && grep -qx "IPAddressDeny=any" "$U"'
+check "20 both jobs go through setpriv; unit bounding set has no more than the 3 job caps + SETPCAP" '[ "$(grep -c "exec /usr/bin/setpriv " "$U")" = 2 ] && grep -qx "CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_NET_ADMIN CAP_CHOWN CAP_SETPCAP" "$U"'
+if command -v systemd-analyze >/dev/null 2>&1; then
+  sc=$(systemd-analyze security --offline=true "$U" 2>&1 | tail -1 | grep -o "level for [^:]*: [0-9.]*" | grep -o "[0-9.]*$")
+  check "21 exposure of the folded unit ($sc) is not worse than the old copy unit (5.2)" '[ -z "$sc" ] || [ "$(echo "$sc <= 5.2" | bc 2>/dev/null || python3 -c "print(int($sc <= 5.2))")" = 1 ]'
+fi
 echo "passed $pass, failed $fail"; [ "$fail" = 0 ]

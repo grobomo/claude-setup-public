@@ -11,13 +11,19 @@ Environment=DIR=/var/lib/claude-sshd-accepted WG_IF=wg0 OUT=/run/wg-handshakes/l
 # every 60 s (cadence guard). The snapshot is skipped if its script is
 # not installed.
 ExecStart=/usr/local/lib/claude-setup/run-login-jobs /run/login-root-jobs/lock /var/lib/login-root-jobs \
-  "copy-sshd-accepted 0 - exec /usr/bin/python3 -I /usr/local/lib/claude-setup/copy-sshd-accepted.py" \
-  "wg-handshakes-snapshot 60 /usr/local/libexec/snapshot-wireguard-handshakes.sh exec /bin/sh /usr/local/libexec/snapshot-wireguard-handshakes.sh"
+  "copy-sshd-accepted 0 - exec /usr/bin/setpriv --bounding-set=-all,+dac_read_search --inh-caps=-all --ambient-caps=-all /usr/bin/python3 -I /usr/local/lib/claude-setup/copy-sshd-accepted.py" \
+  "wg-handshakes-snapshot 60 /usr/local/libexec/snapshot-wireguard-handshakes.sh exec /usr/bin/setpriv --bounding-set=-all,+net_admin,+chown --inh-caps=-all --ambient-caps=-all /bin/sh /usr/local/libexec/snapshot-wireguard-handshakes.sh"
 # Root reads the journal and the WireGuard state; only Accepted lines
-# and public keys with times leave them (READMEs). The union of the two
-# jobs' old sandboxes (the copy job had PrivateNetwork; the snapshot
-# needs the host network for netlink).
-CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_NET_ADMIN CAP_CHOWN
+# and public keys with times leave them (READMEs). The unit holds the
+# UNION of the two jobs' rights; each job drops to its own set with
+# setpriv (#1873): copy keeps CAP_DAC_READ_SEARCH, snapshot keeps
+# CAP_NET_ADMIN + CAP_CHOWN. CAP_SETPCAP is only for setpriv to drop
+# the bounding set; a job no longer holds it. No job needs IP sockets
+# (wg talks netlink), so the unit allows only AF_UNIX and AF_NETLINK
+# and the old PrivateNetwork of the copy job is replaced by that.
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_NET_ADMIN CAP_CHOWN CAP_SETPCAP
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+IPAddressDeny=any
 NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths=/var/lib/claude-sshd-accepted
@@ -27,3 +33,16 @@ RuntimeDirectoryMode=0755
 RuntimeDirectoryPreserve=yes
 ProtectHome=yes
 PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
