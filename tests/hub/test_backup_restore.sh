@@ -9,7 +9,7 @@ trap 'kill $W 2>/dev/null; rm -rf "$T"' EXIT
 fail() { echo "FAIL: $*"; exit 1; }
 python3 -I "$H/hub_writer.py" "$T/hub.db" > "$T/acks" &
 W=$!
-for i in $(seq 1 100); do
+for _ in $(seq 1 100); do
   [ "$(wc -l < "$T/acks")" -ge 300 ] && break
   sleep 0.1
 done
