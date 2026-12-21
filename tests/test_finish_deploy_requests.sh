@@ -60,7 +60,7 @@ chk "live: board move" "board move 651 Verify"
 chk "live: how-to-test comment" "ask: ok|problem"
 run bad2 cancelled failure
 DRY='' run live2 cancelled failure
-chk "live fail: note with run link" "say --no-ask o/board#651"
+chk "live fail: note with run link" "say --as L4 service --no-ask o/board#651"
 nochk "live fail: no board move" "board move"
 BREPO='' DRY='' run norepo cancelled failure
 chk "no repo: skip note" "no board repo"

@@ -624,7 +624,8 @@ def note(n, text):
     """A card note that must never block the move (#645): secretary
     refuses even --no-ask while the card has an open ask marker (it
     would hide the buttons). Say so on stderr and go on."""
-    if run(SECRETARY, "say", "--no-ask", f"{board_repo()}#{n}", text):
+    if run(SECRETARY, "say", "--no-ask", "--as", "L4 service",
+           f"{board_repo()}#{n}", text):
         print(f"#{n} note not posted (open ask?)", file=sys.stderr)
 
 
@@ -839,7 +840,8 @@ def queue_ask(run_url):
     try:
         with os.fdopen(fd, "w") as f:
             f.write(text)
-        p = subprocess.run([SECRETARY, "say", f"{repo}#{issue}", "-F", path],
+        p = subprocess.run([SECRETARY, "say", "--as", "L4 service",
+                            f"{repo}#{issue}", "-F", path],
                            capture_output=True, text=True)
     finally:
         os.unlink(path)
@@ -900,7 +902,7 @@ def main(a):
         if used:
             die(f"no ask: {used}")
         t = titles(plan)
-        body = [f"[L4 claude] Approval queue: gsu, {len(cards)} card(s). "
+        body = [f"[L4 service] Approval queue: gsu, {len(cards)} card(s). "
                 "One gsu run does all of them. Each card is one gate; "
                 "a failing card does not stop the others.", "",
                 "```text"]

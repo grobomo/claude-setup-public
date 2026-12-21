@@ -29,7 +29,7 @@ l.exec_module(m)
 m.note(7, "hello")
 P
 )
-t "AQ1 approval-queue note says o/board#7" 'grep -q "say --no-ask o/board#7 hello" "$SAYLOG"'
+t "AQ1 approval-queue note says o/board#7" 'grep -q "say --no-ask --as L4 service o/board#7 hello" "$SAYLOG"'
 rm -f "$SAYLOG"
 
 # approval-queue: no board repo known -> refuse, never a bare #N
