@@ -1,0 +1,108 @@
+"""Replies live path, hub side (rebuild Phase 5-8 part 1, #1872, part of #1728).
+
+Plan: wiki/plans/rebuild-phase-5.md, step 8. Three parts:
+  reply_task(hub, comment, now)   one hub reply task per inbound comment.
+      Idempotency-Key "reply-ID": a replay returns the same task, creates none.
+      Start by +10 min, due +30 min (in the payload; a deadline row too).
+  send_reply(...)                 the real outbox (modules/runner/outbox.py).
+      The switch is read at WRITE time, on every call: only "new" (or
+      "retired") writes. "old" and "shadow" write nothing here (the shadow
+      draft is modules/phase5/replies_shadow.py's job, to its own dir).
+  report_tasks(hub, now)          one reporter task per entry of report-tasks.json.
+Hub client: HubClient talks HTTP over the hub's Unix socket (contract:
+modules/hub/contract/hub-api.json). Tests inject a fake with the same post().
+Not wired into any live unit: the manager flips the switch.
+"""
+import http.client
+import importlib.util
+import json
+import os
+import socket
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load(name, *path):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(_HERE, *path))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+cutover = _load("cutover", "..", "cutover", "cutover.py")
+outbox = _load("outbox", "..", "runner", "outbox.py")
+
+PAIR = "replies"
+START_AFTER = 10 * 60
+DUE_AFTER = 30 * 60
+REPORT_TASKS = os.path.join(_HERE, "report-tasks.json")
+
+
+class HubClient:
+    """post(path, body, key) -> (status, json) over the hub's Unix socket."""
+
+    def __init__(self, sock, token="replies-live"):
+        self.sock, self.token = sock, token
+
+    def post(self, path, body, key=None):
+        sock = self.sock
+
+        class C(http.client.HTTPConnection):
+            def connect(c):
+                c.sock = socket.socket(socket.AF_UNIX)
+                c.sock.settimeout(10)
+                c.sock.connect(sock)
+        h = {"X-Agent-Token": self.token, "Content-Type": "application/json"}
+        if key:
+            h["Idempotency-Key"] = key
+        c = C("localhost")
+        try:
+            c.request("POST", path, body=json.dumps(body), headers=h)
+            r = c.getresponse()
+            return r.status, json.loads(r.read() or b"{}")
+        finally:
+            c.close()
+
+
+def reply_task(hub, comment, now):
+    """The hub reply task for one inbound comment {"id", "repo", "number", "text"}.
+    Returns the hub's Task. Same comment twice: the same task (idempotent)."""
+    cid = str(comment["id"])
+    payload = {"item": cid, "repo": comment.get("repo", ""), "number": comment.get("number", 0),
+               "start_by": now + START_AFTER, "due_at": now + DUE_AFTER, "role": "secretary"}
+    st, task = hub.post("/tasks", {"title": "reply to item " + cid, "payload": payload},
+                        key="reply-" + cid)
+    if st not in (200, 201):
+        raise RuntimeError("hub refused the reply task: %s" % st)
+    st, _ = hub.post("/deadlines", {"due_at": now + DUE_AFTER, "task_id": task["id"],
+                                    "note": "reply to item " + cid}, key="reply-dl-" + cid)
+    if st not in (200, 201):
+        raise RuntimeError("hub refused the deadline: %s" % st)
+    return task
+
+
+def send_reply(outbox_dir, task_id, step, text, post, lookup, state=None):
+    """Write one reply through the real outbox, only if the switch is new NOW.
+    Returns "skipped" (nothing written) or outbox.send's "posted"/"found"/"already"."""
+    if not cutover.is_new(PAIR, state):  # checked here, at write time, every call
+        return "skipped"
+    return outbox.send(outbox_dir, task_id, step, text, post, lookup)
+
+
+def load_reports(path=REPORT_TASKS):
+    with open(path) as f:
+        return json.load(f)["reports"]
+
+
+def report_tasks(hub, now, path=REPORT_TASKS):
+    """One reporter task per report (idempotent per report and day)."""
+    day = int(now // 86400)
+    out = []
+    for r in load_reports(path):
+        st, t = hub.post("/tasks", {"title": "report " + r["name"],
+                                    "payload": dict(r, role="reporter", due_at=now + DUE_AFTER)},
+                         key="report-%s-%d" % (r["name"], day))
+        if st not in (200, 201):
+            raise RuntimeError("hub refused report task %s: %s" % (r["name"], st))
+        out.append(t)
+    return out

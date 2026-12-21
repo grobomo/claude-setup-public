@@ -1,0 +1,20 @@
+{
+  "doc": "Reporter task list (#1872, Phase 5-8). One hub task per report. ref: a tools/ script (code-only report, runs under the runner with no model) or a timer unit name (a report whose old writer is a timer). every: the old timer's OnCalendar, copied; the task is due by that time.",
+  "reports": [
+    {"name": "admission-shadow", "kind": "code", "ref": "tools/report-admission-shadow"},
+    {"name": "ask-answers", "kind": "code", "ref": "tools/report-ask-answers"},
+    {"name": "card-flow", "kind": "code", "ref": "tools/report-card-flow"},
+    {"name": "ci-health", "kind": "code", "ref": "tools/report-ci-health", "timer": "ci-health.timer"},
+    {"name": "client-timeouts", "kind": "code", "ref": "tools/report-client-timeouts"},
+    {"name": "idle-minutes", "kind": "code", "ref": "tools/report-idle-minutes"},
+    {"name": "l1-dispatch", "kind": "code", "ref": "tools/report-l1-dispatch"},
+    {"name": "no-cards-causes", "kind": "code", "ref": "tools/report-no-cards-causes"},
+    {"name": "pr-workflow-times", "kind": "code", "ref": "tools/report-pr-workflow-times"},
+    {"name": "reflection-cost", "kind": "code", "ref": "tools/report-reflection-cost"},
+    {"name": "subagent-models", "kind": "code", "ref": "tools/report-subagent-models"},
+    {"name": "worker-signals", "kind": "code", "ref": "tools/report-worker-signals"},
+    {"name": "github-review", "kind": "llm", "ref": "tools/github-review-report", "timer": "github-review.timer"},
+    {"name": "qa-notes", "kind": "llm", "timer": "qa-notes.timer"},
+    {"name": "weekly-process-note", "kind": "llm", "timer": "weekly-process-note.timer"}
+  ]
+}
