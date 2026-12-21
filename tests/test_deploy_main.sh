@@ -393,6 +393,12 @@ mk; echo x >"$W/dev/a.sh"; push "#1505 no unit"; run
 chk "1505: no new unit: no installer, no log line" '[ ! -e $W/installer-ran ] && ! grep -q "installed new unit" $W/state/deploy-main.log'
 nu; printf '#!/bin/sh\n# nu-new\nexit 3\n' >"$W/dev/modules/m/install-nu.sh"; push "#1505 bad installer"; run
 chk "1505: failing installer only warns" '[ $RC = 0 ] && grep -q "WARN installer modules/m/install-nu.sh failed" $W/state/deploy-main.log && ! grep -q ALARM $W/log'
+# #1513: a check fails after the install: the new unit is removed
+nu; echo 'if then' >"$W/dev/a.sh"; push "#1513 new unit + bad syntax"; run
+chk "1513: new unit installed, check failed: rc 1, rolled back" '[ $RC = 1 ] && grep -q "ALARM.*rolled back" $W/log'
+chk "1513: rollback removed the new unit files" '[ ! -e $W/units/nu-new.timer ] && [ ! -e $W/units/nu-new.service ]'
+chk "1513: rollback disabled it and reloaded" 'grep -q "disable --now nu-new.timer" $W/log && grep -q "disable --now nu-new.service" $W/log && grep -q "rollback removed new units" $W/state/deploy-main.log'
+chk "1513: old unit kept" 'grep -qx old $W/units/u.service'
 # #1249: re-render prints no "unbound variable" and leaves no temp dir
 ri; mkdir "$W/tmp"; echo '# rename' >>"$W/dev/$GI/install-watch-gsu-runs.sh"; push ren; OUT=$(TMPDIR=$W/tmp "$S" 2>&1); RC=$?
 chk "1249: re-render: no unbound variable, rc 0, no temp dir left" '! grep -q "unbound variable" <<<"$OUT" && [ $RC = 0 ] && grep -q "$W/live/$GI/watch-gsu-runs.py" $U && [ -z "$(ls -A $W/tmp)" ]'
