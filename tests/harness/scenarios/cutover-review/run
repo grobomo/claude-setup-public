@@ -1,0 +1,77 @@
+#!/bin/bash
+# cutover-review (#1876, plan rebuild-phase-5 X2). The real merger
+# (route-merge-green-prs --dry-run, read only) from a temp copy, a real
+# hub stub, a fake gh. Steps: (1) switch old: a hub approve changes
+# nothing, the old path decides; (2) flip to new: the merger waits for a
+# hub verdict ok on the CURRENT head sha, then would merge; (3) a new
+# push (new sha): the old verdict does not cover it; (4) flip back to
+# old: the very next pass uses the old path again.
+# Env from run-scenario: REPO, HUB_SOCK.
+fail() { echo "FAIL: $*"; exit 1; }
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+D=$REPO
+H1=0123456789abcdef0123456789abcdef01234567
+H2=fedcba9876543210fedcba9876543210fedcba98
+mkdir -p "$T/bin" "$T/tools" "$T/.github" "$T/rv" "$T/st" "$T/modules"
+cp "$D"/tools/{route-merge-green-prs,self-merge-pr,check-protected-paths,gh_limit.py,atomic_write.py,merge_lock.py,refresh_slot.py,merge_batch_tokens.py,merge_batch_sweep.py,merge_priority.py,merge_batch_bisect.py,board_repo.py} "$T/tools/"
+cp "$D/.github/CODEOWNERS" "$T/.github/"
+cp -r "$D/modules/cutover" "$D/modules/phase5" "$T/modules/"
+printf '#!/bin/sh\nexit 2\n' >"$T/tools/review-worker-pr"
+cat >"$T/bin/gh" <<G
+#!/bin/bash
+echo "\$*" >>"$T/gh.log"
+case "\$1 \$2" in
+  "pr list") case "\$*" in *"state merged"*) echo '[]' ;; *) cat "$T/list.json" ;; esac ;;
+  "pr view") case "\$*" in *"json files"*) ;; *"json comments"*) echo '{}' ;; *"json body") echo '{}' ;; *comments*) echo '{"comments":[],"reviews":[]}' ;; *) cat "$T/view.json" ;; esac ;;
+  "issue list") echo '[]' ;;
+  "api --paginate") case "\$4" in *check-runs*) echo '[{"check_runs":[{"name":"t","status":"completed","conclusion":"success"}]}]' ;; *) echo '[[{"filename":"tools/new-tool"}]]' ;; esac ;;
+  "api repos/"*/status) echo '{"state":"pending","statuses":[]}' ;;
+  "api repos/"*/pulls/[0-9]*) cat "$T/view.json" ;;
+  "api --method") case "\$*" in *".files[]"*) ;; *"/reviews"*) echo 0 ;; *) echo 0 ;; esac ;;
+  "api repos/"*/compare/main...*) echo "abc1234def5678abc1234def5678abc1234def56" ;;
+  *) exit 1 ;;
+esac
+G
+for n in secretary board accept route-prs flk; do printf '#!/bin/sh\nexit 0\n' >"$T/bin/$n"; done
+printf '#!/bin/sh\necho "[{\\"number\\":12,\\"changes\\":false}]"\n' >"$T/bin/route-prs"
+chmod +x "$T/bin/"* "$T/tools/"*
+export PATH=$T/bin:$PATH PR_REPO=o/p REVIEW_DIR=$T/rv STATE_DIR=$T/st HUB_SOCKET=$HUB_SOCK
+export GH_LIMIT_DIR=$T/gl XDG_STATE_HOME=$T/xdg FILES_GIT_REMOTE=off REVIEW_GATE=block
+export SECRETARY=$T/bin/secretary BOARD=$T/bin/board ACCEPT_CMD=$T/bin/accept
+export ROUTE_PRS_CMD=$T/bin/route-prs RERUN_FLAKES_CMD=$T/bin/flk
+printf 'REPO=o/cards\n' >"$T/board.env"; export BOARD_CONFIG=$T/board.env
+unset PUBLIC_REPO
+push() {  # push SHA: the PR head moves; its saved review is for that sha
+  echo '[{"number":12,"headRefName":"claude3/324-x","headRefOid":"'"$1"'","isDraft":false,"mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS"}]}]' >"$T/list.json"
+  echo '{"state":"open","draft":false,"head":{"ref":"claude3/324-x","sha":"'"$1"'"}}' >"$T/view.json"
+  rm -f "$T/rv/"*
+  printf '[auto-review] no-blocking-findings (PR 12, head %s)\n' "${1:0:7}" >"$T/rv/pr-12-${1:0:12}-e3b0c442.md"
+}
+verdict() { python3 -I -c '
+import sys; sys.path.insert(0, sys.argv[4])
+import hubclient
+print(hubclient.call(sys.argv[1], "POST", "/verdicts", {"sha": sys.argv[2], "verdict": sys.argv[3]})[0])
+' "$HUB_SOCK" "$1" "$2" "$REPO/tests/harness" >/dev/null; }
+pass() { out=$("$T/tools/route-merge-green-prs" --dry-run 2>&1); }
+would() { grep -q "would merge" <<<"$out"; }
+waits() { grep -q "waiting for a hub verdict ok" <<<"$out"; }
+flip() { "$D/tools/cutover" review "$1" >/dev/null || fail "flip $1"; }
+export CUTOVER_STATE=$T/st CUTOVER_HUB_SOCKET=$HUB_SOCK
+
+push $H1; verdict $H1 reject
+flip old; pass
+would || fail "1: old, a hub reject must not matter: $out"
+waits && fail "1: old path asked the hub"
+verdict $H1 approve; flip new; pass
+would && ! waits || fail "2: new, approve for the head sha must pass: $out"
+push $H2; pass
+waits && ! would || fail "3: new push, old verdict must not cover it: $out"
+verdict $H2 approve; pass
+would || fail "3b: verdict for the new sha must pass: $out"
+H3=1111111111111111111111111111111111111111
+push $H3; pass
+waits || fail "4a: new, no verdict for the third sha: $out"
+flip old; pass
+would && ! waits || fail "4: back to old, old path decides at once: $out"
+grep -q 'pr merge' "$T/gh.log" && fail "a merge was called (dry-run)"
+echo "PASS cutover-review"
