@@ -246,7 +246,7 @@ def restore(backups, repo, state_parent, drill):
             cmd += ["--tokens", tok]
         clean = {k: v for k, v in os.environ.items() if k != "HUB_CLOCK_FILE"}
         proc = subprocess.Popen(cmd, env=clean, start_new_session=not drill,
-                                stdout=open(os.path.join(state, "hub.log"), "w"), stderr=subprocess.STDOUT)
+                                stdout=open(os.path.join(state, "hub.log"), "w"), stderr=subprocess.STDOUT)  # plain-write: log
         wait_socket(sock, proc)
         phase("start", "pid=%d socket=%s" % (proc.pid, sock))
         last = contract_reads(sock, token, hubdir, man.get("last_event_id"))
