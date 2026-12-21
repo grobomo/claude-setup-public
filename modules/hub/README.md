@@ -20,3 +20,7 @@ In test mode the hub reads its time from the file named by the environment varia
 - Any valid token (the header value) is accepted and becomes the agent name. A lease can only be changed by its agent (403 otherwise).
 - Contract tests: `python3 -I tests/hub/test_contract.py --target stub` (starts the stub itself). `--target SOCKET` runs the same tests on a running hub in test mode: the real hub (Phase 1b) must pass them unchanged. A last test fails if any contract route was never called.
 - Scenario: `tests/harness/run-scenario lease-expires`.
+
+## Store (#1761)
+
+`store.py` is the SQLite layer (WAL, `synchronous=FULL`, one locked writer connection, a read connection per thread). `migrations/NNN-name.sql` are applied in order, each in one transaction, tracked in `schema_version`; running them twice is a no-op. Never edit an applied file: add the next number. All changes go through `Store.write(event_type, agent, fn)`: it commits your changes and exactly one event together (rule 1), or rolls both back. No contract change: a handoff is a journal entry of type `handoff` (the existing `type` field). Tables `agent` and `run` come with the routes that need them (migration 002+). Test: `python3 -I tests/hub/test_store.py`.
