@@ -1,0 +1,20 @@
+# Draft (#1793): not installed. Phase 5 installs it, root-owned, with User= set to the Claude account
+# (needs a gsu run). No sudo for the account, no gsu: the run can only do what the account can.
+[Unit]
+Description=Repair run: one claude -p run over the failed checks
+# start-repair starts it with `systemctl start --no-block`; it holds repair.lock for its whole run.
+
+[Service]
+Type=oneshot
+User=claude
+Environment=CLAUDE_ROLE=repair WATCHDOG_STATE=/var/lib/watchdog
+ExecStart=/usr/bin/python3 -I /opt/claude-setup/modules/watchdog/repair-run
+# repair-run's own timeout is 1800 s + 60 s kill-after; TimeoutStartSec is the backstop above both (RuntimeMaxSec is ignored for oneshot).
+TimeoutStartSec=1900
+MemoryMax=2G
+TasksMax=200
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+# Only the spool (handoff drop directory) is writable; hooks, CLAUDE.md and the allow-list are not.
+ReadWritePaths=/home/claude/spool
