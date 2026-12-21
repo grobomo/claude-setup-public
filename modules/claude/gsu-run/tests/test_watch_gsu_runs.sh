@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2034  # old warnings in this file; only touched for SESSION_HEADLESS (#1833)
 # #1833: the hook skips under a claude -p ancestor (a worker runs these tests); force "not headless".
 export SESSION_HEADLESS=0
 # Tests watch-gsu-runs.py with a fake log root and a fake secretary.
