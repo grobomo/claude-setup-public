@@ -1,0 +1,4 @@
+# Manager joins group systemd-journal to read earlyoom kills (#1637, decision 0142)
+# Installs the fixed script of decision 0104, then runs it. Idempotent. Undo: claude-add-journal-reader --undo. Check after: tools/read-earlyoom-kills 24 does not say "not readable".
+gsu-file modules/monitoring/disk-monitor/add-journal-reader.sh /usr/local/sbin/claude-add-journal-reader d1774b1cedde42c7a855812fb960f32fdd0791c844629495240ff3b3b58329c0
+/usr/local/sbin/claude-add-journal-reader

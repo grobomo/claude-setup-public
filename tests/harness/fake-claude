@@ -3,14 +3,15 @@
 
 Env: FAKE_CLAUDE_SCRIPT (JSON list of steps), HUB_SOCK, HUB_CLOCK_FILE, HARNESS_DIR.
 Steps: {"say": TEXT} | {"hub": [METHOD, PATH, BODY?]} | {"advance": "15m"}
-       (wait on the fake clock only) | {"exit": N} | {"die": 143}.
+       (wait on the fake clock only) | {"block": true} (wait until killed,
+       for kill -9 scenarios, #1780) | {"exit": N} | {"die": 143}.
 Behaviour from the spike report (wiki/reports/rebuild-spike-1728.md):
  - with --output-format json a normal end prints one result object, exit 0;
  - {"exit": N} (N != 0) prints an error result (is_error true), exits N;
  - {"die": 143} is a SIGTERM kill: exit 143 and NO stdout;
  - a hub call that answers >= 400 does not stop the run (like a refused tool call).
 """
-import json, os, subprocess, sys
+import json, os, subprocess, sys, threading
 
 here = os.environ.get("HARNESS_DIR") or os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, here)
@@ -41,6 +42,8 @@ for s in steps:
             denials.append({"route": h[1], "status": st})
     elif "advance" in s:
         subprocess.run(["bash", "-c", 'source "$1/clock.sh"; clock_advance "$2"', "_", here, s["advance"]], check=True)
+    elif "block" in s:
+        threading.Event().wait(3600)
     elif "exit" in s:
         n = int(s["exit"])
         result(n, "success" if n == 0 else "error_during_execution", n != 0)

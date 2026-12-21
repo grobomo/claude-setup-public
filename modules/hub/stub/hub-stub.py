@@ -288,6 +288,15 @@ class Hub:
         self.event("case.closed", agent, {"case_id": c["id"], "resolution": b.get("resolution", "")})
         return 200, dict(c)
 
+    def r_post_cases_id_state(self, agent, a, q, b):
+        # v3 (#1779): compare-and-set; 409 when the case is not in state `expect` (closing is /close)
+        c = self.get(self.cases, a["id"])
+        if c["state"] != b["expect"]:
+            raise HubError("conflict")
+        c.update({k: v for k, v in b.items() if k != "expect"})
+        self.event("case.state", agent, {"case_id": c["id"], "state": c["state"], "from": b["expect"]})
+        return 200, dict(c, subjects=list(c["subjects"]))
+
     def r_post_messages(self, agent, a, q, b):
         m = dict(b, id=self.nid("m"), at=self.clock.now())
         m["from"] = agent

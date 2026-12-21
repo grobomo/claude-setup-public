@@ -91,7 +91,11 @@ chk "inbox: dry run queues nothing" '[ ! -e "$IN" ] && echo "$OUT" | grep -q "wo
 # the walker run advances LAST (#1066): real trigger, fake runner
 TR=$D/modules/claude/role-agents/trigger-role-agent.py
 printf '#!/bin/bash\ncat >/dev/null; exit "${FAKE_RC:-0}"\n' >"$T/runner"; chmod +x "$T/runner"
-trig() { OUT=$(STATE_DIR=$ST ROLE_RUNNER=$T/runner ROLE_FILER=/nonexistent PACE_CMD='' FAKE_RC=${1:-0} python3 -I "$TR" ux 2>&1); }
+# hermetic chain (a real flows run exits 3 on a low-RAM host, #1692): fake flows, agent, filer
+printf '#!/bin/bash\n[ "${FAKE_RC:-0}" = 0 ] || exit "$FAKE_RC"\nmkdir -p "$1"; echo "{\\"findings\\": []}" >"$1/findings.json"\n' >"$T/flows"
+printf '#!/bin/bash\necho "{}"\n' >"$T/agent"; printf '#!/bin/bash\ncat >/dev/null\n' >"$T/filer"
+chmod +x "$T/flows" "$T/agent" "$T/filer"
+trig() { OUT=$(STATE_DIR=$ST ROLE_RUNNER=$T/runner ROLE_FILER=/nonexistent UX_FLOWS=$T/flows UX_AGENT=$T/agent UX_FILER=$T/filer PACE_CMD='' FAKE_RC=${1:-0} python3 -I "$TR" ux 2>&1); }
 rm -rf "$ST/roles" "$ST/ux-walk-pending"; : >"$OPENF"
 git -C "$R" rev-parse HEAD >"$ST/ux-walk-last"
 lines 300; HEADC=$(git -C "$R" rev-parse HEAD)

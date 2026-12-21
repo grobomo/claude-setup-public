@@ -22,6 +22,7 @@ sh_ save 'echo saved'
 sh_ secretary 'echo "$*" >>"$RT/sec.log"'
 sh_ unblock 'exit 0'
 sh_ board 'echo "$*" >>"$RT/board.log"; echo "#777"'
+sh_ body 'cat "$RT/card.txt"'
 sh_ prfiles 'cat "$RT/prfiles.json"'
 chmod +x "$T"/bin/*
 export ROUTE_UNBLOCK_CMD=$T/bin/unblock XDG_STATE_HOME=$T/xdg
@@ -34,8 +35,8 @@ export ROUTE_ACT_CMD=$T/bin/act ROUTE_SECRETARY_CMD=$T/bin/secretary
 export REVIEW_DIR=$T/rev ROUTE_LIMITS=$T/limits.csv ROUTE_WORKERS="claude2 claude3"
 export ROUTE_OUT=$T/out PATH=$T/bin:$PATH ROUTE_EXAM_AUTO=off
 export ROUTE_P0_GRACE_S=0 ROUTE_PROPOSE_ADD_WORKER=off
-export ROUTE_BOARD_CMD=$T/bin/board ROUTE_PR_FILES_CMD=$T/bin/prfiles
-echo "[]" >"$T/prfiles.json"; mkdir -p "$T/xdg/claude-setup"
+export ROUTE_CARDBODY_CMD=$T/bin/body ROUTE_BOARD_CMD=$T/bin/board ROUTE_PR_FILES_CMD=$T/bin/prfiles
+echo "[]" >"$T/prfiles.json"; echo "x" >"$T/card.txt"; mkdir -p "$T/xdg/claude-setup"
 export EXAM=$T/exam; mkdir -p "$EXAM/results"
 for w in claude2 claude3; do
   printf 's\t1\t%s\tpass=yes\t5s\tpassed 3 failed 0\n' "$w" >>"$EXAM/results/results.tsv"; done
@@ -51,7 +52,7 @@ mk() {  # COUNT STATUS EXTRA_LABEL
   done
   echo "[${out#,}]" >"$T/cards.json"
 }
-r() { rm -rf "$T/routes.db" "$T/log" "$T/proc"/*; : >"$T/log"
+r() { rm -f "$STATE_DIR/split-empty.json"; rm -rf "$T/routes.db" "$T/log" "$T/proc"/*; : >"$T/log"
   printf '{"card":9,"when":%s}' "$(date +%s)" >"$STATE_DIR/P0"
   OUT=$(python3 -I "$S" 2>&1); LOG=$(cat "$T/log"); }
 
@@ -100,7 +101,7 @@ chk "O3 open PR files unknown -> no card (fail closed)" '[ ! -s "$T/board.log" ]
 echo "[]" >"$T/prfiles.json"
 # #1593: ROUTE_CARD_CAP=0 is off: no run, so no card
 mk 0 Queued ""; : >"$T/log"; printf '{"card":9,"when":%s}' "$(date +%s)" >"$STATE_DIR/P0"
-rm -f "$T/routes.db"; : >"$T/board.log"; OUT=$(ROUTE_CARD_CAP=0 python3 -I "$S" 2>&1); LOG=$(cat "$T/log")
+rm -f "$T/routes.db" "$STATE_DIR/split-empty.json"; : >"$T/board.log"; OUT=$(ROUTE_CARD_CAP=0 python3 -I "$S" 2>&1); LOG=$(cat "$T/log")
 chk "C1 cap 0 -> no split run, no card" '[[ $LOG != *"--split"* && ! -s "$T/board.log" && $OUT == *"card cap reached (0 per"* ]]'
 # #1593: the cap counts cards written in a rolling hour (6 by default)
 seed() {  # AGE_S: 3 ended split runs of key "9 1000" (2 cards each), AGE_S ago
@@ -114,7 +115,7 @@ for _ in range(3):
 c.commit()
 PY
 }
-w() { rm -rf "$T/proc"/*; : >"$T/log"; printf '{"card":9,"when":1000}' >"$STATE_DIR/P0"
+w() { rm -f "$STATE_DIR/split-empty.json"; rm -rf "$T/proc"/*; : >"$T/log"; printf '{"card":9,"when":1000}' >"$STATE_DIR/P0"
   OUT=$(python3 -I "$S" 2>&1); LOG=$(cat "$T/log"); }
 mk 27 Verify ""; sed -i 's/\]$/,{"number":300,"status":"Queued","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok","p0-of-9","blocked"]}]/' "$T/cards.json"
 rm -f "$T/routes.db" "$STATE_DIR/split-cap-item.json"; w

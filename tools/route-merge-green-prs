@@ -416,11 +416,17 @@ def part_of(title):
 
 def skip_verify(title):
     """#1760: a log note if a merged PR must not verify its card, else None.
-    "#M ... (part of #N)", M != N: a sub-card, verify M (None)."""
+    "#M ... (part of #N)", M != N: a sub-card, verify M (None).
+    #1756: "#N ... (PR n of m)" with n < m is partial for N."""
     part = part_of(title)
     lead = re.match(r"#([0-9]+)\b", title or "")
     if part and (not lead or lead.group(1) == part):
         return f" (part of #{part}: the card stays open)"
+    # #1756: "#N ... (PR n of m)", n < m: more PRs to come, N stays open.
+    pr = re.search(r"\(PR ([0-9]+) of ([0-9]+)\)", title or "", re.I)
+    if lead and pr and int(pr.group(1)) < int(pr.group(2)):
+        return (f" (PR {pr.group(1)} of {pr.group(2)}:"
+                f" #{lead.group(1)} stays open)")
     return None if lead else " (no leading #N in the title)"
 
 
@@ -793,7 +799,7 @@ class Sweep:
 
     def alert_protected(self, who, n, head, why):
         """#805: gate 3 stopped a PR the manager already approved (valid
-        .ok for this head): one alert per head says to hand-merge it.
+        .ok for this head): one alert per head names the approve-pr path (#1751).
         Without the .ok the old behaviour stays (no alert)."""
         key = f"protected:{n}"
         if not why.startswith("protected path") or self.seen.get(key) == head:
@@ -811,7 +817,8 @@ class Sweep:
         if self.dry:
             return
         arc, _ = call(self.sec, "add-local", "alert", f"PR {n}: approved but protected",
-                      f"PR {n}: approved but protected; run tools/hand-merge-pr {n}"
+                      f"PR {n}: approved but protected; run tools/approve-pr {n} REASON"
+                      " (a Manager: OK review), then the sweep merges it"
                       f" (head {head[:7]}){note}.")
         if arc:
             log(f"{who}: could not queue the protected alert (rc {arc})")

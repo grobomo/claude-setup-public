@@ -31,8 +31,7 @@ HOWTO = re.compile(r"(?ims)^[ \t#*_]*how to test\b.*?(?=^##[ \t]|\Z)")
 SECTION = re.compile(r"(?im)^[ \t>*_-]*(evidence|sources)\s*:[ \t*_]*(.*)$")
 # Machine voices post fixed text; they are exempt (listed in
 # tests/claim-gate-posters.txt with the reason).
-EXEMPT_POSTERS = {"secretary say --as router", "secretary say --as service",
-                  "hand-merge-pr"}  # fixed "PR N merged by hand" lines
+EXEMPT_POSTERS = {"secretary say --as router", "secretary say --as service"}
 
 
 def state_dir():

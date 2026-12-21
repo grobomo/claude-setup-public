@@ -143,6 +143,7 @@ t "#834 part-of, no leading #N" 0 8
 has "#834 part-only merged" gh.log "pr merge 8"
 lacks "#834 part-only: no verify (card stays open)" board.log "verify"
 has "#834 part-only: note on card 50" sec.log "say --no-ask o/board#50 PR 8 merged by hand"
+has "#1698 part-only note cites the PR as evidence" sec.log "Evidence: "
 t "#834 no card at all" 1 9
 lacks "#834 no card: no merge" gh.log "pr merge"
 lacks "#834 no card: no note" sec.log "say"

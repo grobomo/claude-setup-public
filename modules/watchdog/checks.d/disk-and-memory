@@ -1,0 +1,3 @@
+#!/bin/sh
+# Watchdog check (#1788): reuses the health-checks disk and RAM check.
+exec "$(dirname "$0")/../../monitoring/health-checks/checks/check-disk-and-memory.sh" 90 90

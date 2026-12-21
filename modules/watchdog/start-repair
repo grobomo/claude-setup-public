@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""start-repair (#1788, plan rebuild-phase-2 step 4): start one repair run, or say why not.
+
+  start-repair CHECK...     exit 0 started, 3 busy (lock held), 4 capped (fail ping sent), 1 error
+
+Lock: flock(2) LOCK_EX|LOCK_NB on STATE/repair.lock. A held lock means a run is going: no
+second one (E6). The repair run (step 5) holds the same lock for its whole run.
+Cap: at most CAP starts in any 24 h (rolling) in STATE/repair-starts.json (E5). Over it,
+the deadman gets `deadman-ping fail` instead of a start.
+env: WATCHDOG_STATE (default /var/lib/watchdog), REPAIR_START_CMD (default
+     systemctl start --no-block repair-run.service), DEADMAN_PING (path to deadman-ping),
+     HUB_CLOCK_FILE (fake clock, else the local clock).
+"""
+import fcntl, json, os, shlex, subprocess, sys, time
+
+CAP = 4
+DAY = 86400
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def now():
+    f = os.environ.get("HUB_CLOCK_FILE")
+    return int(open(f).read().strip()) if f else int(time.time())
+
+
+def write_atomic(path, text):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+def main(checks):
+    state = os.environ.get("WATCHDOG_STATE", "/var/lib/watchdog")
+    lock = open(os.path.join(state, "repair.lock"), "a")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print("start-repair: busy, a repair run holds the lock")
+        return 3
+    path = os.path.join(state, "repair-starts.json")
+    try:
+        starts = [int(s) for s in json.load(open(path))]
+    except (OSError, ValueError, TypeError):
+        starts = []
+    t = now()
+    starts = [s for s in starts if t - s < DAY]
+    if len(starts) >= CAP:
+        print("start-repair: capped, %d starts in 24 h; sending the fail ping" % len(starts))
+        ping = os.environ.get("DEADMAN_PING") or os.path.join(HERE, "..", "deadman", "deadman-ping")
+        subprocess.run([ping, "fail"])
+        return 4
+    cmd = shlex.split(os.environ.get("REPAIR_START_CMD", "systemctl start --no-block repair-run.service"))
+    write_atomic(os.path.join(state, "repair-checks"), "\n".join(checks) + "\n")  # root-owned: the run reads the names
+    r = subprocess.run(cmd)
+    if r.returncode != 0:
+        print("start-repair: start command exit %d" % r.returncode)
+        return 1
+    write_atomic(path, json.dumps(starts + [t]))
+    print("start-repair: started for %s" % " ".join(checks))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

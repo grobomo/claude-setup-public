@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""deadman-check (#1784): runs on the VPS every minute (timer comes in Phase 5).
+
+Reads ping.json (written by deadman-record). Problem = last ping older than 35 min,
+or `failed` set. A problem opens an outage: ONE alert on every channel. Recovery
+(fresh pings and failed cleared) sends ONE "recovered" note. A channel that
+failed to deliver is retried on the next run; the others are not sent again.
+`reset` file in the directory = manual clear of `failed` (the file is removed).
+After each run it pushes `vps-ok NOW` through DEADMAN_PUSH_CMD (if set) so the
+main host can see this check is alive (the watchdog's vps-alive).
+
+env: DEADMAN_DIR, DEADMAN_CHANNELS (see channels.py), DEADMAN_CLOCK_FILE or
+HUB_CLOCK_FILE (else local clock), DEADMAN_PUSH_CMD. Exit 0 ok, 1 a channel still pending.
+"""
+import json, os, shlex, subprocess, sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import channels  # noqa: E402
+
+STALE = 35 * 60
+
+
+def now():
+    f = os.environ.get("DEADMAN_CLOCK_FILE") or os.environ.get("HUB_CLOCK_FILE")
+    if f:
+        return int(open(f).read().strip())
+    import time
+    return int(time.time())
+
+
+def load(path, default):
+    try:
+        return json.load(open(path))
+    except (OSError, ValueError):
+        return default
+
+
+def check(directory, chans, t):
+    ping = load(os.path.join(directory, "ping.json"), None)
+    reset = os.path.join(directory, "reset")
+    if os.path.exists(reset):
+        os.remove(reset)
+        if ping:
+            ping["failed"] = False
+            channels.write_atomic(os.path.join(directory, "ping.json"), json.dumps(ping))
+    reason = None
+    if ping is None:
+        reason = None  # never pinged: nothing to compare yet (a fresh install is not an outage)
+    elif ping.get("failed"):
+        reason = "a fail ping came in (repair failed or capped) and is not cleared"
+    elif t - ping["at"] > STALE:
+        reason = "no ping for %d min (last at %d, now %d)" % ((t - ping["at"]) // 60, ping["at"], t)
+    spath = os.path.join(directory, "alert-state.json")
+    st = load(spath, {"open": False, "key": "", "kind": "", "text": "", "pending": []})
+    if reason and not st["open"]:
+        st = {"open": True, "key": str(t), "kind": "alert", "text": "DEADMAN: " + reason, "pending": [c.name for c in chans]}
+    elif not reason and st["open"] and ping is not None:
+        st = {"open": False, "key": st["key"], "kind": "recovered", "text": "DEADMAN: recovered, pings are fresh again", "pending": [c.name for c in chans]}
+    if st["pending"]:
+        res = channels.deliver(chans, st["kind"], st["text"], st["key"], only=set(st["pending"]))
+        for name, err in res.items():
+            if err:
+                print("deadman-check: %s failed: %s" % (name, err), file=sys.stderr)
+        st["pending"] = [n for n, err in res.items() if err] + [n for n in st["pending"] if n not in res]
+    os.makedirs(directory, exist_ok=True)
+    channels.write_atomic(spath, json.dumps(st))
+    return st
+
+
+def main():
+    d = os.environ.get("DEADMAN_DIR") or os.path.expanduser("~/deadman")
+    chans = channels.parse_channels(os.environ.get("DEADMAN_CHANNELS", ""))
+    t = now()
+    st = check(d, chans, t)
+    push = os.environ.get("DEADMAN_PUSH_CMD")
+    if push:
+        try:
+            subprocess.run(shlex.split(push), input="vps-ok %d\n" % t, text=True, capture_output=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            print("deadman-check: push failed: %s" % e, file=sys.stderr)
+    return 1 if st["pending"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

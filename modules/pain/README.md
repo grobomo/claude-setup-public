@@ -1,12 +1,14 @@
 # Pain: catalog and case table
-<!-- Index: Pain catalog and case table || Phase 3 step 1 (#1763) -->
+<!-- Index: Pain catalog, case table and runbooks || Phase 3 steps 1 and 4 (#1763, #1785) -->
 
 Phase 3 of the rebuild (plan: wiki/plans/rebuild-phase-3.md). Step 1 (#1763) adds the data only. Nothing here runs yet and nothing is in live settings: Phase 5 wires it.
 
 ## Files
 
 - `catalog.json`: the one place that says what a pain `kind` means: `owner` (a role), `runbook`, `sensor` (null until step 4), `settle_s`, `deadline_min`, `severity` (1-3), `groupable`. The `rcas` table maps every wiki/rca page to a kind, with `fixes_cause` (y/n): "n" means the runbook would only hide the symptom, so that kind uses `diagnose-only`. A kind not in the catalog gets `unknown_kind` (owner manager, diagnose-only). `storm` holds the storm threshold (5 cases in 10 min).
-- `runbooks/`: one script per runbook name. Now placeholders that change nothing and exit 3 ("not built"); step 4 builds them.
+- `runbooks/`: one script per runbook name (#1785), each a thin wrapper for `runbook.py`. All are idempotent (tests run each twice). They only add hub tasks with an Idempotency-Key, write flag files under `PAIN_CTL_DIR` (`merges.frozen`, `slots`, `resync/`, `handoff/`: Phase 5 wires the readers), or `systemctl --user try-restart` a validated unit name. `restore-handoff` copies the newest journal entry of type `handoff` back to a file (exit 4 if none). Nothing is in live settings.
+- `allowlist.txt`: the runbook names the responder may run; any other name is refused (case to `diagnosing`, signal `runbook_denied` to the self-pain spool).
+- `verify.py`: after a runbook the case is `verifying`; the kind's `sensor` (an executable in `PAIN_SENSOR_DIR`, exit 0 = pain gone) decides: cleared closes the case, anything else moves it to `diagnosing`. The runbook's exit code is ignored. A kind with `sensor` null stays in `verifying`: the real sensors read live data and are not built yet, so every `sensor` in `catalog.json` is still null.
 - Signal and case fields: hub contract v2 (modules/hub/contract/hub-api.json, types Pain and Case). The hub keeps at most one non-closed case per fingerprint: a repeat signal merges (`signal_count`, `subjects`, `last_ts`) and emits `case.merged`. A signal with no fingerprint always opens a new case (v1 callers keep working).
 
 ## Changes from the plan's first mapping
@@ -17,4 +19,12 @@ Checked against each RCA page's cause chain. Runbooks that would not fix the cau
 
 A new wiki/rca page needs a row in `catalog.json` `rcas`, in tests/pain/rca-signals.json, and in the owner list of tests/pain/test_catalog.py, or the test fails.
 
-Test: `python3 -I tests/pain/test_catalog.py`.
+Tests: `python3 -I tests/pain/test_catalog.py`, `python3 -I tests/pain/test_runbooks.py`.
+
+## Responder core (#1779, step 3)
+
+`responder.py`: a hub client, plain code. For a case in `open` it claims the case (a hub task `pain.case` and its lease), sets owner, runbook and deadline from the catalog and state `runbook` in one compare-and-set (`POST /cases/{id}/state`, contract v3), runs the runbook, then sets `verifying` (the sensor check is step 4). Repeats merge in the hub, so the responder skips a case already past `open`. A responder killed mid-runbook leaves its lease; when it expires the next responder resumes the case in `runbook` (runbooks are idempotent). Heartbeat: a leased task `pain.responder.heartbeat` per name; `stale_responders()` lists expired ones. Cases from `pain.responder` itself are never handled. Test: `python3 -I tests/pain/test_responder.py`.
+
+## Flood, storm, RCA card (#1794, step 6)
+
+`storm.py` runs before a signal goes to `POST /pain`: same fingerprint merges (the hub); a `groupable` kind joins an open case of the same kind, owner and source family by taking that case's fingerprint; more than `storm.threshold` cases of one family in `storm.window_min` minutes send the next signals to one `storm` case. `inhibited()` mutes escalation (a user message) for every case while a `hub_down` case is open, and for a storm's cases while it is open; `diagnose.process(mute=storm.mute_fn(...))` returns `muted` and leaves the case in `diagnosing`. `rca_card.py`: 3 cases of one fingerprint in 7 days make one `rca.request` message to the hub; dry run unless `PAIN_RCA_CARD=1` (then `gh issue create` in `PAIN_RCA_REPO`). Nothing calls these live yet: Phase 5 wires them. Tests: `python3 -I tests/pain/test_flood.py`, `python3 -I tests/pain/test_rca_card.py`.

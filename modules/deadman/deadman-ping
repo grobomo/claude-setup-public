@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""deadman-ping (#1784): the fixed interface the tick (step 1) and the watchdog (step 4) call.
+
+  deadman-ping ok|fail|repair-ok [--at SECONDS]   send a ping (default at: hub time)
+  deadman-ping vps-alive                          exit 0 if the VPS check was heard from in the last 35 min, else 1
+
+env: DEADMAN_SEND_CMD  the command that delivers stdin to deadman-record. Default:
+         ssh -T -o BatchMode=yes -o ConnectTimeout=10 $DEADMAN_HOST
+     (tests set it to the deadman-record path itself). DEADMAN_DIR (vps-alive: where
+     vps-last-ok lives), DEADMAN_CLOCK_FILE (fake clock) or HUB_CLOCK_FILE, else the local clock.
+A failed send exits 1 with one line on stderr and nothing else: the missing ping is the signal.
+"""
+import os, shlex, subprocess, sys, time
+
+STALE = 35 * 60
+
+
+def now():
+    f = os.environ.get("DEADMAN_CLOCK_FILE") or os.environ.get("HUB_CLOCK_FILE")
+    return int(open(f).read().strip()) if f else int(time.time())
+
+
+def send(line):
+    cmd = os.environ.get("DEADMAN_SEND_CMD")
+    argv = shlex.split(cmd) if cmd else ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", os.environ.get("DEADMAN_HOST", "deadman")]
+    try:
+        r = subprocess.run(argv, input=line + "\n", text=True, capture_output=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print("deadman-ping: send failed: %s" % e, file=sys.stderr)
+        return 1
+    if r.returncode != 0:
+        print("deadman-ping: send failed (exit %d)" % r.returncode, file=sys.stderr)
+        return 1
+    return 0
+
+
+def vps_alive():
+    d = os.environ.get("DEADMAN_DIR") or os.path.expanduser("~/deadman")
+    try:
+        last = int(open(os.path.join(d, "vps-last-ok")).read().strip())
+    except (OSError, ValueError):
+        print("vps-alive: no vps-last-ok")
+        return 1
+    age = now() - last
+    if age > STALE:
+        print("vps-alive: last ok %d min ago" % (age // 60))
+        return 1
+    return 0
+
+
+def main(argv):
+    if len(argv) == 1 and argv[0] == "vps-alive":
+        return vps_alive()
+    at = None
+    if len(argv) == 3 and argv[1] == "--at" and argv[2].isdigit():
+        at = int(argv[2])
+        argv = argv[:1]
+    if len(argv) != 1 or argv[0] not in ("ok", "fail", "repair-ok"):
+        print(__doc__.split("\n\n")[0], file=sys.stderr)
+        return 2
+    return send("ping %s %d" % (argv[0], now() if at is None else at))
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

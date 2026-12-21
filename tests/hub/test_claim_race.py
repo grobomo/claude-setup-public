@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Claim race (#1783): many claimers, one winner per task (rule 3).
+
+1. 1000 threads claim one task: exactly 1 lease (201), 999 times 409, one
+   task.claimed event, one lease row.
+2. 1000 tasks, 8 workers claim them all: each task has exactly one winner.
+3. A retried claim with the same Idempotency-Key gets the saved answer, no
+   second event.
+Runs a real hub on a unix socket in a temp dir. Stdlib only.
+"""
+import http.client, json, os, shutil, socket, subprocess, sys, tempfile, threading, time, unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+HUB = os.path.join(HERE, "..", "..", "modules", "hub", "hub.py")
+N = int(os.environ.get("CLAIM_RACE_N", "1000"))
+
+
+class Conn(http.client.HTTPConnection):
+    def __init__(self, sock):
+        super().__init__("localhost")
+        self.path_ = sock
+
+    def connect(self):
+        for _ in range(500):  # the listen queue is short: retry while it is full
+            s = socket.socket(socket.AF_UNIX)
+            s.settimeout(60)
+            try:
+                s.connect(self.path_)
+                self.sock = s
+                return
+            except (BlockingIOError, ConnectionRefusedError, socket.timeout):
+                s.close()
+                time.sleep(0.01)
+        raise OSError("hub unreachable")
+
+
+class T(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="hub-race-")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.sock = os.path.join(self.dir, "hub.sock")
+        self.proc = subprocess.Popen([sys.executable, HUB, "--socket", self.sock,
+                                      "--db", os.path.join(self.dir, "hub.db"), "--test-mode"])
+        self.addCleanup(lambda: (self.proc.kill(), self.proc.wait()))
+        for _ in range(200):
+            if os.path.exists(self.sock):
+                break
+            time.sleep(0.05)
+
+    def call(self, method, path, body=None, token="w", headers=None):
+        c = Conn(self.sock)
+        h = {"X-Agent-Token": token}
+        h.update(headers or {})
+        c.request(method, path, body=None if body is None else json.dumps(body), headers=h)
+        r = c.getresponse()
+        out = json.loads(r.read() or b"null")
+        c.close()
+        return r.status, out
+
+    def events(self, etype):
+        ev = self.call("GET", "/events?after=0")[1]["events"]
+        return [e for e in ev if e["type"] == etype]
+
+    def run_threads(self, jobs):
+        """jobs: list of callables; all start together. Returns their results in order."""
+        out, gate = [None] * len(jobs), threading.Barrier(len(jobs))
+
+        def run(i):
+            gate.wait()
+            out[i] = jobs[i]()
+        ts = [threading.Thread(target=run, args=(i,)) for i in range(len(jobs))]
+        [t.start() for t in ts]
+        [t.join() for t in ts]
+        return out
+
+    def test_one_task_one_winner(self):
+        tid = self.call("POST", "/tasks", {"title": "race"})[1]["id"]
+        res = self.run_threads([
+            (lambda k=k: self.call("POST", "/tasks/%s/claim" % tid, {"ttl": 600}, token="w%d" % (k % 8)))
+            for k in range(N)])
+        codes = sorted(s for s, _ in res)
+        self.assertEqual(codes.count(201), 1, codes.count(201))
+        self.assertEqual(codes.count(409), N - 1)
+        self.assertEqual(len(self.events("task.claimed")), 1)
+
+    def test_many_tasks_eight_workers(self):
+        tids = [self.call("POST", "/tasks", {"title": "t%d" % i})[1]["id"] for i in range(N)]
+        won = {t: [] for t in tids}
+
+        def worker(w):
+            for t in tids:
+                s, b = self.call("POST", "/tasks/%s/claim" % t, {"ttl": 600}, token="w%d" % w)
+                if s == 201:
+                    won[t].append(w)
+        self.run_threads([(lambda w=w: worker(w)) for w in range(8)])
+        self.assertEqual([t for t in tids if len(won[t]) != 1], [])
+        self.assertEqual(len(self.events("task.claimed")), N)
+
+    def test_idempotent_retry(self):
+        tid = self.call("POST", "/tasks", {"title": "idem"})[1]["id"]
+        h = {"Idempotency-Key": "k-1"}
+        a = self.call("POST", "/tasks/%s/claim" % tid, {"ttl": 600}, headers=h)
+        b = self.call("POST", "/tasks/%s/claim" % tid, {"ttl": 600}, headers=h)
+        self.assertEqual(a[0], 201)
+        self.assertEqual(a, b)
+        self.assertEqual(len(self.events("task.claimed")), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

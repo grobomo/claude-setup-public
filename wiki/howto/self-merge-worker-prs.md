@@ -64,6 +64,15 @@ PR 360 was merged with a hand `gh pr merge` and skipped gate 3. The manager may 
 2. runs `tools/check-protected-paths` on the list; no hit -> allow,
 3. a hit -> allow only if a PR review on that head commit has a body starting `Manager: OK`. A push after the OK needs a new OK.
 
+## The manager OK path (#1751)
+
+A tier S PR or a manager-branch PR needs the manager's OK. The path is:
+
+1. The manager reviews it and runs `tools/approve-pr N REASON`. That writes the `.ok` file for the head and, for a protected PR, posts the `Manager: OK on HEAD12. REASON` review. REASON keeps its line breaks, so an `Evidence:` list starts a line; the evidence gate runs before the `.ok` is written, so a refused review leaves nothing behind.
+2. The merge sweep (`tools/route-merge-green-prs`) sees the OK and merges it, through `tools/hand-merge-pr` for a protected PR (#1334).
+
+The manager never merges by hand: `deny-pipeline-actions.py` denies `tools/hand-merge-pr`, `gh pr merge` and the REST merge, also behind wrappers (PR 1551). The sweep's alert for an approved protected PR names this path.
+
 #716: even with the OK, a raw `gh pr merge` of a protected PR is denied with a hint. A raw merge skipped `board verify`: PRs 499 (#709) and 491 (#705) were merged by hand, their cards stayed Queued with worker-ok, and the router dry-run would have given them to a worker again. The hand-merge steps are now:
 
 1. Review the PR, post a PR review starting `Manager: OK` on the head commit.

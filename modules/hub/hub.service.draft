@@ -1,0 +1,27 @@
+# hub.service.draft (#1792, plan rebuild-phase-1 step 7): DRAFT, not installed.
+# Phase 5 wires it: a hub system user, paths and the token file need a gsu
+# approval (plan risk "Hub system user and unit install"). Checked in CI by
+# `systemd-analyze verify` (tests/test_harness_rca_1792.sh).
+[Unit]
+Description=claude-setup hub (tasks, leases, journal) on a Unix socket
+After=local-fs.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -I /opt/claude-hub/hub.py --socket %t/claude-hub/hub.sock --db %S/claude-hub/hub.db --tokens %E/claude-hub/tokens.json
+RuntimeDirectory=claude-hub
+StateDirectory=claude-hub
+ConfigurationDirectory=claude-hub
+Restart=on-failure
+RestartSec=2
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target
