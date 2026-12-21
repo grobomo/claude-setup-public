@@ -119,9 +119,27 @@ while IFS='|' read -r f kind note; do
   esac
 done <"$L"
 out=$bad; check "listed posters are gated or exempt with reason" "[ -z '$bad' ]"
-found=$(cd "$ROOT" && grep -rlIE '(gh|GH\}?)[" ,]+(issue|pr)[" ,]+(comment|create|review)|"(issue|pr)", "(comment|create|review)"|-X", "POST"' tools/ | grep -v '\.conf$')
-miss=""; for f in $found; do grep -q "^$f|" "$L" || miss="$miss $f"; done
-out=$miss; check "no unlisted poster in tools/" "[ -z '$miss' ]"
+# #1850: poster discovery over DIR (default tools/ and modules/): raw gh
+# posts, and callers of secretary say ("say" as an argument, or a
+# "secretary say" call line). Prints files the list L does not name.
+unlisted() {
+  (cd "$1" && grep -rlIE '(gh|GH\}?)[" ,]+(issue|pr)[" ,]+(comment|create|review)|"(issue|pr)", "(comment|create|review)"|-X", "POST"|"say"|(\$\{?(SEC|SECRETARY|SAY|say)[A-Z_]*\}?|/secretary|\bsecretary) +(say|done) [-"$'"'"'#]' tools modules --exclude-dir=tests --exclude-dir=.wt --exclude=*.md --exclude=*.conf --exclude=*.json 2>/dev/null) |
+  while read -r f; do grep -q "^$f|" "$L" || echo "$f"; done
+}
+miss=$(unlisted "$ROOT" | tr '\n' ' ')
+out=$miss; check "no unlisted poster in tools/ or modules/" "[ -z '$miss' ]"
+# the scan itself: an unlisted modules/ poster is found, a listed one is not
+mkdir -p "$T/fake/modules/x" "$T/fake/tools"
+printf 'run([SEC, "say", ref, text])\n' >"$T/fake/modules/x/poster.py"
+out=$(unlisted "$T/fake")
+check "scan finds an unlisted modules/ secretary-say poster" "[ \"\$out\" = modules/x/poster.py ]"
+printf 'modules/x/poster.py|exempt|test\n' >"$T/L2"; out=$(L=$T/L2 unlisted "$T/fake")
+check "scan: a listed poster is not reported" "[ -z \"\$out\" ]"
+# #1850: the watchdog's real voice passes the real gate_poster + gate
+sp=$(sed -n 's/^SPEAKER = "\([^"]*\)".*/\1/p' "$ROOT/modules/claude/office-watchdog/check-office.py")
+poster=$(python3 -I -c 'import re,sys;s=open(sys.argv[1]).read();exec(re.search(r"def gate_poster.*?\n\n\n",s,re.S).group(0));print(gate_poster("say",sys.argv[2]))' "$ROOT/tools/secretary" "$sp")
+out=$(gate "$poster" "Office watchdog: worker:claude2 stuck 201 min")
+check "#1850 watchdog escalation text (voice '$sp') passes the gate" "[ \$? -eq 0 ]"
 # secretary say/done really call the gate
 out=$(grep -c 'claim_gate.require' "$ROOT/tools/secretary")
 check "secretary gates say and done" "[ $out -ge 2 ]"
