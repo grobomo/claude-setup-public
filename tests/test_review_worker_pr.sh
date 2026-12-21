@@ -161,6 +161,11 @@ reset; echo 'not json' >"$T/claude.out"; run 12
 t "E4 not JSON -> 2" 'rc 2 && nofile'
 reset; prj CLOSED claude2/133-refresh tools/a; run 12
 t "E5 closed PR -> 2" 'rc 2 && nofile'
+# #1877: merged -> reviewed, no .ok; open -> .ok as before
+reset; prj MERGED claude2/133-refresh tools/a; out no-blocking-findings; run 12
+t "E5b merged PR -> review file, no .ok" 'rc 0 && [ -e "$F" ] && ! ls "$T"/out/*.ok >/dev/null 2>&1'
+reset; prj OPEN claude2/133-refresh tools/a; out no-blocking-findings; run 12
+t "E5c open PR still gets .ok" 'rc 0 && ls "$T"/out/*.ok >/dev/null 2>&1'
 for b in main claude1/133-x claude2/133 claude2/x-133 "claude2/133-a;b"; do
   reset; prj OPEN "$b" tools/a; run 12
   t "E6 branch '$b' -> 2" 'rc 2 && nofile'
