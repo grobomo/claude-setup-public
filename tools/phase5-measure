@@ -1,0 +1,55 @@
+#!/bin/bash
+# phase5-measure: Phase 5 targets and clean days (#1804). Read-only.
+# Usage: phase5-measure --targets [--events FILE] [--now T] [--slots N]
+#        phase5-measure --clean PAIR [--events FILE] [--now T] [--slots N]
+# PAIR: replies, review, builds. FILE: hub events, one JSON object per
+# line (default $PHASE5_EVENTS). T: epoch seconds (default: last event).
+# Targets use the last 24 h before T. Exit 0 = all targets hold / pair done.
+here=$(dirname "$(readlink -f "$0")")
+exec python3 -I - "$here/../modules/phase5" "$@" <<'PY'
+import json, os, sys
+sys.path.insert(0, sys.argv[1])
+import metrics as m
+a = sys.argv[2:]
+mode = a[0] if a else ""
+pair = a[1] if mode == "--clean" and len(a) > 1 else None
+opt = dict(zip(a[1:], a[2:])) if mode == "--targets" else dict(zip(a[2:], a[3:]))
+if mode not in ("--targets", "--clean") or (mode == "--clean" and pair not in m.ROLES):
+    sys.exit("usage: phase5-measure --targets | --clean PAIR [--events FILE] [--now T] [--slots N]")
+path = opt.get("--events") or os.environ.get("PHASE5_EVENTS")
+if not path:
+    sys.exit("phase5-measure: need --events FILE or PHASE5_EVENTS")
+ev = [json.loads(l) for l in open(path) if l.strip()]
+for e in ev:
+    e.setdefault("data", {})
+now = int(opt["--now"]) if "--now" in opt else max([e["at"] for e in ev] or [0])
+slots = int(opt.get("--slots", 3))
+if mode == "--clean":
+    days, streak, done = m.clean_days(ev, pair, now, slots)
+    if not days:
+        print("%s: no complete day since cut-over" % pair)
+    for i, (t, ok, why) in enumerate(days, 1):
+        print("day %d (start %d): %s%s" % (i, t, "clean" if ok else "dirty", "" if ok else " - " + "; ".join(why)))
+    print("%s: %d clean in a row, %s" % (pair, streak, "DONE" if done else "not done"))
+    sys.exit(0 if done else 1)
+w = m.window_metrics(ev, now - m.DAY, now, slots)
+bad = 0
+def show(name, r, limit):
+    global bad
+    if r["few"]:
+        print("%s: too few samples (n=%d, max=%s)" % (name, r["n"], r["max"])); bad += 1
+    else:
+        ok = r["p95"] < limit
+        bad += not ok
+        print("%s: p95=%d s (n=%d) target < %d s: %s" % (name, r["p95"], r["n"], limit, "ok" if ok else "FAIL"))
+show("reply", w["reply"], m.TARGETS["reply_p95"])
+show("ok-to-merged", w["merge"], m.TARGETS["merge_p95"])
+if w["busy"] is None:
+    print("busy: no ready task minutes"); bad += 1
+else:
+    ok = w["busy"] >= m.TARGETS["busy"]; bad += not ok
+    print("busy: %.1f%% over %d ready s, target >= 80%%: %s" % (w["busy"] * 100, w["ready_s"], "ok" if ok else "FAIL"))
+ok = w["user_age"] < m.TARGETS["user_age"]; bad += not ok
+print("oldest user item: %d s, target < 3600 s: %s" % (w["user_age"], "ok" if ok else "FAIL"))
+sys.exit(1 if bad else 0)
+PY

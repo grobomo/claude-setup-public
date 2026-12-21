@@ -1,0 +1,34 @@
+#!/bin/bash
+# Scenario measure-targets (X4, #1804): a seeded event log with known
+# numbers; phase5-measure must print them. A mean in place of p95 fails.
+# Also the 72 h fake-clock run: clean, dirty (break-glass), reset.
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../../../.." && pwd)
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+fail=0
+chk() { grep -q -- "$2" "$1" || { echo "FAIL: missing '$2'"; fail=1; }; }
+python3 -I - "$repo/tests/phase5" "$tmp" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+import gen_seed as g
+e, now = g.three_days()
+g.write(sys.argv[2] + "/clean.jsonl", e)
+e, now = g.three_days(1, "break_glass")
+g.write(sys.argv[2] + "/dirty.jsonl", e)
+PY
+M=$repo/tools/phase5-measure
+$M --targets --events "$tmp/clean.jsonl" --now 1700086400 >"$tmp/t.out"; rc=$?
+[ $rc = 0 ] || { echo "FAIL: targets exit $rc"; fail=1; }
+chk "$tmp/t.out" "reply: p95=1140 s (n=20)"
+chk "$tmp/t.out" "ok-to-merged: p95=1900 s (n=20)"
+chk "$tmp/t.out" "busy: 100.0%"
+chk "$tmp/t.out" "oldest user item: 600 s"
+$M --clean replies --events "$tmp/clean.jsonl" --now 1700259200 >"$tmp/c.out"; rc=$?
+[ $rc = 0 ] || { echo "FAIL: clean run exit $rc"; fail=1; }
+chk "$tmp/c.out" "replies: 3 clean in a row, DONE"
+$M --clean replies --events "$tmp/dirty.jsonl" --now 1700259200 >"$tmp/d.out"
+chk "$tmp/d.out" "day 2 (start 1700086400): dirty - break-glass use"
+chk "$tmp/d.out" "replies: 1 clean in a row, not done"
+[ $fail = 0 ] && echo "PASS measure-targets"
+exit $fail
