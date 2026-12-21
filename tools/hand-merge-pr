@@ -90,15 +90,31 @@ def load(path, name):
     return mod
 
 
-def run(cmd, *args, err=True):
-    """(rc, stdout + stderr); err=False: stdout only, for JSON (#1251:
-    gh prints "hint:" blocks on stderr)."""
+def run3(cmd, *args):
+    """(rc, stdout, stderr), kept apart (#1605: JSON needs stdout alone,
+    a refusal text needs gh's error line)."""
     try:
         r = subprocess.run(shlex.split(cmd) + [str(a) for a in args],
                            capture_output=True, text=True, timeout=300)
     except (OSError, subprocess.SubprocessError) as e:
-        return 127, str(e)
-    return r.returncode, r.stdout + (r.stderr if err else "")
+        return 127, "", str(e)
+    return r.returncode, r.stdout, r.stderr
+
+
+def run(cmd, *args, err=True):
+    """(rc, stdout + stderr); err=False: stdout only, for JSON (#1251:
+    gh prints "hint:" blocks on stderr)."""
+    rc, out, e = run3(cmd, *args)
+    return rc, out + (e if err else "")
+
+
+def err_line(out, err):
+    """Last short line of a failed call's text: stderr, else stdout."""
+    for text in (err, out):
+        lines = [x.strip() for x in str(text).splitlines() if x.strip()]
+        if lines:
+            return lines[-1][:200]
+    return "no output"
 
 
 def board_ref(n):
@@ -311,16 +327,22 @@ def load_token(path):
     return (tok, None) if ok else (None, "token malformed")
 
 
-def main_state(gh):
-    """(sha, tree) of main through the API, or None."""
+def main_state_err(gh):
+    """((sha, tree), None) for main through the API, else (None, why)."""
     repo = env("PR_REPO", "") or "{owner}/{repo}"
-    rc, out = run(gh, "api", "--method", "GET",
-                  f"repos/{repo}/commits/{env('MAIN_BRANCH', 'main')}",
-                  "--jq", '.sha + " " + .commit.tree.sha', err=False)
+    rc, out, e = run3(gh, "api", "--method", "GET",
+                      f"repos/{repo}/commits/{env('MAIN_BRANCH', 'main')}",
+                      "--jq", '.sha + " " + .commit.tree.sha')
     parts = out.split()
     if rc or len(parts) != 2:
-        return None
-    return parts[0], parts[1]
+        return None, (err_line(out, e) if rc else
+                      f"unexpected reply: {out.strip()[:80]!r}")
+    return (parts[0], parts[1]), None
+
+
+def main_state(gh):
+    """(sha, tree) of main through the API, or None."""
+    return main_state_err(gh)[0]
 
 
 def batch_refusal(sweep, gh, tok, n, head):
@@ -335,9 +357,9 @@ def batch_refusal(sweep, gh, tok, n, head):
     i = idx[0]
     if prs[i]["head"] != head:
         return None, f"PR {n} head moved since the batch was built"
-    cur = main_state(gh)
+    cur, why = main_state_err(gh)
     if cur is None:
-        return None, "cannot read main"
+        return None, f"cannot read main: {why}"
     if i == 0 and cur[0] != tok["base"]:
         return None, ("main moved outside the batch (not the token's base:"
                       f" main {cur[0][:12]},"
@@ -357,11 +379,15 @@ def batch_refusal(sweep, gh, tok, n, head):
         bpr = b = None
     if rc or not isinstance(bpr, dict) or not re.fullmatch(r"[0-9a-f]{40}", str(b)):
         return None, "batch CI state unreadable"
-    rc, out = run(gh, "api", "--method", "GET",
-                  f"repos/{env('PR_REPO', '') or '{owner}/{repo}'}/commits/{b}",
-                  "--jq", ".commit.tree.sha", err=False)
-    if rc or out.strip() != tok["tree"]:
-        return None, "batch commit tree is not the token's tree"
+    rc, out, e = run3(gh, "api", "--method", "GET",
+                      f"repos/{env('PR_REPO', '') or '{owner}/{repo}'}/commits/{b}",
+                      "--jq", ".commit.tree.sha")
+    if rc:
+        return None, f"cannot read batch commit: {err_line(out, e)}"
+    if out.strip() != tok["tree"]:
+        return None, ("batch commit tree is not the token's tree: got"
+                      f" {out.strip()[:12] or 'nothing'}, want"
+                      f" {str(tok['tree'])[:12]}")
     rows = bpr.get("statusCheckRollup") or []
     if not rows:
         return None, "batch has no CI checks"

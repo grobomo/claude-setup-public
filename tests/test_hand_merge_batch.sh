@@ -52,6 +52,11 @@ if [ "\$1 \$2" = "pr merge" ]; then
   [ -e "\$S/after.\$3" ] && cp "\$S/after.\$3" "\$S/main"
   exit 0
 fi
+# #1605: a failed API read, like the rate limit that hid PR 1069's cause
+case "\$4" in
+  repos/o/r/commits/main) [ -e \$S/fail.main ] && { echo "gh: API rate limit exceeded (HTTP 403)" >&2; exit 1; } ;;
+  repos/o/r/commits/$d) [ -e \$S/fail.btree ] && { echo "gh: API rate limit exceeded (HTTP 403)" >&2; exit 1; } ;;
+esac
 case "\$4" in
   repos/o/r/commits/main) cat \$S/main ;;
   repos/o/r/commits/$d) cat \$S/btree ;;
@@ -136,6 +141,16 @@ has "skip: names the tree" out.log "tree differs after PR 1: main aaaaaaaaaaaa"
 has "skip: names the skipped-PR cause" out.log "skipped earlier PR"
 lacks "skip: no merge" gh.log "pr merge"
 
+# #1605: a failed read names gh's error, not a bare "cannot read main"
+reset; : >"$T/st/fail.main"
+t "gh api fails for main" 1 1 $B
+has "read main: names the gh error" out.log "cannot read main: gh: API rate limit exceeded"
+lacks "read main: no merge" gh.log "pr merge"
+reset; : >"$T/st/fail.btree"
+t "gh api fails for the batch commit" 1 1 $B
+has "read B: names the gh error" out.log "cannot read batch commit: gh: API rate limit exceeded"
+lacks "read B: no merge" gh.log "pr merge"
+
 reset; echo "$d $d" >"$T/st/main"
 t "main moved between PR 1 and 2" 1 2 $B
 has "main tree: says so" out.log "main moved outside the batch"
@@ -154,6 +169,7 @@ has "no checks: says so" out.log "no CI checks"
 reset; echo "$d" >"$T/st/btree"
 t "batch commit has another tree" 1 1 $B
 has "B tree: says so" out.log "not the token's tree"
+has "B tree: names got and want" out.log "got dddddddddddd, want cccccccccccc"
 lacks "B tree: no merge" gh.log "pr merge"
 
 reset; echo "$d $d" >"$T/st/after.1"
