@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""fake-claude (#1755): acts as `claude -p` from a scenario script.
+
+Env: FAKE_CLAUDE_SCRIPT (JSON list of steps), HUB_SOCK, HUB_CLOCK_FILE, HARNESS_DIR.
+Steps: {"say": TEXT} | {"hub": [METHOD, PATH, BODY?]} | {"advance": "15m"}
+       (wait on the fake clock only) | {"exit": N} | {"die": 143}.
+Behaviour from the spike report (wiki/reports/rebuild-spike-1728.md):
+ - with --output-format json a normal end prints one result object, exit 0;
+ - {"exit": N} (N != 0) prints an error result (is_error true), exits N;
+ - {"die": 143} is a SIGTERM kill: exit 143 and NO stdout;
+ - a hub call that answers >= 400 does not stop the run (like a refused tool call).
+"""
+import json, os, subprocess, sys
+
+here = os.environ.get("HARNESS_DIR") or os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, here)
+import hubclient  # noqa: E402
+
+as_json = "json" in sys.argv and "--output-format" in sys.argv
+steps = json.load(open(os.environ["FAKE_CLAUDE_SCRIPT"]))
+text, turns, denials = [], 0, []
+
+def result(code, subtype, err):
+    if as_json:
+        print(json.dumps({"type": "result", "subtype": subtype, "is_error": err,
+                          "result": "".join(text), "num_turns": turns,
+                          "permission_denials": denials,
+                          "usage": {"input_tokens": 0, "output_tokens": 0}}))
+    else:
+        sys.stdout.write("".join(text))
+    sys.exit(code)
+
+for s in steps:
+    if "say" in s:
+        text.append(s["say"])
+    elif "hub" in s:
+        turns += 1
+        h = s["hub"]
+        st, _ = hubclient.call(os.environ["HUB_SOCK"], h[0], h[1], h[2] if len(h) > 2 else None)
+        if st >= 400:
+            denials.append({"route": h[1], "status": st})
+    elif "advance" in s:
+        subprocess.run(["bash", "-c", 'source "$1/clock.sh"; clock_advance "$2"', "_", here, s["advance"]], check=True)
+    elif "exit" in s:
+        n = int(s["exit"])
+        result(n, "success" if n == 0 else "error_during_execution", n != 0)
+    elif "die" in s:
+        sys.exit(int(s["die"]))
+    else:
+        print(f"fake-claude: unknown step {s}", file=sys.stderr)
+        sys.exit(2)
+result(0, "success", False)

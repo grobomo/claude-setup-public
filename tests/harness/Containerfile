@@ -1,0 +1,10 @@
+# Harness box (#1755, part of #1728). Opt-in: run-scenario --container.
+# Base pinned by digest, never a tag: the same reviewed AlmaLinux 10.3
+# image as modules/console-runner (wiki/inventory/dependencies.md).
+# The repo is mounted read-only at /repo; nothing is copied in.
+FROM docker.io/library/almalinux@sha256:ccf217024b3d5e268cc208d1edb384a1edee6359370cf6ea1ecbc42254e57375
+RUN dnf -y install python3 \
+ && dnf clean all \
+ && useradd -m -u 1000 harness
+USER harness
+WORKDIR /home/harness
