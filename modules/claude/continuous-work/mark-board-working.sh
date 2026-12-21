@@ -1,29 +1,71 @@
 #!/bin/sh
-# UserPromptSubmit hook: the user sent a message, so Claude is working.
+# UserPromptSubmit hook: a turn starts, so Claude is working.
 # Removes the idle flag (wake timer) and keeps the user's last 5
 # messages (state/user-messages.txt) for the Stop judge. Prints nothing
 # (stdout would go into Claude's context).
-# Source: https://code.claude.com/docs/en/hooks (UserPromptSubmit).
-# Env (tests): STATE_DIR.
+# #1744: every `claude -p` run of this Linux user also runs this hook,
+# so: the flag goes only when the prompt's session_id matches the one
+# the Stop hook wrote to claude-idle.sid (a flag with no .sid file,
+# from older code: any non-headless prompt removes it); a headless run
+# (-p/--print, found like keep-working-on-stop.py headless(), #84)
+# never writes user-messages.txt.
+# Source: https://code.claude.com/docs/en/hooks (UserPromptSubmit
+# input: session_id, prompt).
+# Env (tests): STATE_DIR, MARK_HEADLESS (1 = act as headless, 0 = not).
 ST=${STATE_DIR:-$HOME/.local/state/claude-setup}
 mkdir -p "$ST"
-# a turn starts: Claude is no longer idle (see wake-idle-claude.sh)
-rm -f "$ST/claude-idle"
-# keep the user's last 5 messages, one line each, for the Stop judge
 python3 -I -c '
-import json, sys, time
-p = sys.argv[1]
+import json, os, sys, time
+st = sys.argv[1]
+idle, sidf = os.path.join(st, "claude-idle"), os.path.join(st, "claude-idle.sid")
+def headless():
+    e = os.environ.get("MARK_HEADLESS")
+    if e in ("0", "1"):
+        return e == "1"
+    try:  # parent chain: python <- sh <- claude
+        pid = os.getppid()
+        for _ in range(8):
+            if pid <= 1:
+                return False
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                argv = f.read().decode(errors="replace").split("\0")
+            if any(os.path.basename(a) == "claude" for a in argv[:2]):
+                return "-p" in argv or "--print" in argv
+            with open(f"/proc/{pid}/stat") as f:
+                pid = int(f.read().rsplit(")", 1)[1].split()[1])
+    except (OSError, ValueError, IndexError):
+        pass
+    return False
 try:
-    msg = json.load(sys.stdin).get("prompt") or ""
+    data = json.load(sys.stdin)
 except ValueError:
+    data = {}
+if not isinstance(data, dict):
+    data = {}
+sid = str(data.get("session_id") or "")
+try:
+    owner = open(sidf, encoding="utf-8").read().strip() or None
+except OSError:
+    owner = None
+hl = headless()
+# a turn of the session that went idle starts: it is no longer idle
+if (owner is not None and sid and sid == owner) or (owner is None and not hl):
+    for p in (idle, sidf):
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+if hl:
     sys.exit(0)
-if not msg.strip():
+msg = data.get("prompt") or ""
+if not isinstance(msg, str) or not msg.strip():
     sys.exit(0)
 line = time.strftime("%H:%M ") + " / ".join(l.strip() for l in msg.splitlines() if l.strip())[:600]
+p = os.path.join(st, "user-messages.txt")
 try:
     old = open(p, encoding="utf-8").read().splitlines()
 except OSError:
     old = []
 open(p, "w", encoding="utf-8").write("\n".join((old + [line])[-5:]) + "\n")
-' "$ST/user-messages.txt" 2>/dev/null || true
+' "$ST" 2>/dev/null || true
 exit 0
