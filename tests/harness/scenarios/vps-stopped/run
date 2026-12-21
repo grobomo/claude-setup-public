@@ -1,0 +1,3 @@
+#!/bin/bash
+# vps-stopped (#1784, plan rebuild-phase-2): see ../deadman-stopped-clock/drive.py.
+exec python3 -I "$HARNESS_DIR/scenarios/deadman-stopped-clock/drive.py" vps-stopped
