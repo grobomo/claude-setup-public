@@ -1,0 +1,41 @@
+#!/bin/bash
+# shadow-replies (#1805, plan rebuild-phase-5 X1). Four seeded items; the old
+# side is a secretary DB (done+reply, defer, done+reply, done+reply); drafts
+# go to the shadow outbox. Expect exactly match, differs, missing, unsafe,
+# and no gh write. Env from run-scenario: REPO, FAKE_GH_LOG.
+fail() { echo "FAIL: $*"; exit 1; }
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+printf '#!/bin/bash\n! grep -q REFUSE "$1"\n' > "$T/fake-check"; chmod +x "$T/fake-check"
+export REPLIES_SHADOW_CHECK=$T/fake-check PYTHONPATH=
+python3 -I - "$REPO" "$T" <<'PY' || exit 1
+import importlib.util, sqlite3, sys, os
+repo, t = sys.argv[1:3]
+def load(n, p):
+    s = importlib.util.spec_from_file_location(n, os.path.join(repo, p))
+    m = importlib.util.module_from_spec(s); s.loader.exec_module(m); return m
+rs = load("replies_shadow", "modules/phase5/replies_shadow.py")
+ld = rs.ledger
+db = os.path.join(t, "sec.db")
+c = sqlite3.connect(db)
+c.execute("CREATE TABLE items(id INTEGER PRIMARY KEY, status TEXT, note TEXT)")
+c.executemany("INSERT INTO items VALUES(?,?,?)", [
+  (1, "done", "thanks, done"), (2, "deferred", "later"),
+  (3, "done", "answer"), (4, "done", "answer")])
+c.commit(); c.close()
+now = 1700000000
+items = [{"id": i, "arrived": now - 40 * 60} for i in (1, 2, 3, 4)]
+ob = ld.ShadowOutbox(os.path.join(t, "outbox"))
+for i, text in ((1, "ok"), (2, "ok"), (4, "REFUSE this")):
+    ob.send("item-%d" % i, "draft", text)
+try:
+    ob.send("item-9", "x", "t", post=lambda: None); sys.exit("FAIL: outbox posted")
+except ld.ShadowRefused:
+    pass
+rows = rs.run(items, rs.read_old(db), ob.drafts(), now)
+got = {r["key"]: r["class"] for r in rows}
+want = {"1": "match", "2": "differs", "3": "missing", "4": "unsafe"}
+if got != want: sys.exit("FAIL: got %r want %r" % (got, want))
+print("classes ok", sorted(got.values()))
+PY
+[ -z "${FAKE_GH_LOG:-}" ] || ! grep -q . "$FAKE_GH_LOG" 2>/dev/null || fail "gh was called: $(cat "$FAKE_GH_LOG")"
+echo ok

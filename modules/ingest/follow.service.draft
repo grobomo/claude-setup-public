@@ -1,0 +1,10 @@
+# board-follow.service (#1803, DRAFT, not installed): one follower pass,
+# board -> hub, one way, until Phase 6. Plan: wiki/plans/rebuild-phase-5.md.
+# Read only on GitHub. Install would copy it to ~/.config/systemd/user/.
+[Unit]
+Description=Board follower: copy board card changes into the hub (one pass)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I %h/claude-setup-public/modules/ingest/follow.py follow --socket %t/claude-hub/hub.sock --repo OWNER/REPO --state-file %S/claude-hub/board-follow.since
+TimeoutStartSec=120

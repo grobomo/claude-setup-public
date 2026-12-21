@@ -1,0 +1,6 @@
+#!/bin/bash
+# import-mid-create (#1803, exit test X0): a card is made (204) and another's label is
+# edited (202) after the import start T0. Without the catch-up verify reports exactly
+# those two; after it, zero. A second catch-up adds nothing. Env from run-scenario.
+export PYTHONPATH=
+exec python3 -I "$HARNESS_DIR/scenarios/import-mid-create/drive.py"

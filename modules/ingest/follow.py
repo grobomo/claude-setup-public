@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""follow.py: board catch-up pass and one-way board follower (#1803, Phase 5-3, part of #1728).
+Run: python3 -I follow.py catchup --socket HUB --repo OWNER/REPO --since T0
+     python3 -I follow.py follow  --socket HUB --repo OWNER/REPO --state-file FILE
+     python3 -I follow.py import  --socket HUB --export FILE.json   (a main pass from an export)
+Reads the board with `gh api` (read only, paged). A card changed after T0 is one whose
+updated_at is newer than T0 (a label edit leaves created_at old, so created_at would miss it).
+A pass imports new open cards and records changed fields of known cards as a journal entry
+of type board.update (the hub has no task-update route; the newest entry wins). Catch-up
+repeats until a pass finds nothing new; after MAX_PASSES it fails loudly (exit 2: the board
+is churning). Plan: wiki/plans/rebuild-phase-5.md, section "Board import"."""
+import argparse
+import calendar
+import json
+import os
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from import_board import HubError, call  # noqa: E402
+
+MAX_PASSES = 5
+PAGE = 100
+FIELDS = ("title", "column", "labels", "priority", "pr")
+PRIO = ("P0", "P1", "P2", "P3")
+
+
+class Churn(Exception):
+    pass
+
+
+def ts(iso):
+    """ISO 8601 UTC ('2026-12-21T10:00:00Z') -> epoch seconds."""
+    return calendar.timegm(time.strptime(iso, "%Y-%m-%dT%H:%M:%SZ"))
+
+
+def card_of(issue):
+    """One REST issue -> the fields the hub keeps. column and pr come from the project item
+    when the reader adds them (tools/board); a plain REST issue has neither (None)."""
+    labels = sorted(x["name"] if isinstance(x, dict) else x for x in issue.get("labels", []))
+    prio = next((x for x in labels if x in PRIO), None)
+    return {"number": issue["number"], "title": issue["title"], "state": issue.get("state", "open"),
+            "column": issue.get("column"), "labels": labels, "priority": prio,
+            "pr": issue.get("pr"), "updated_at": issue["updated_at"],
+            "created_at": issue.get("created_at", issue["updated_at"])}
+
+
+def read_board(repo, since=None):
+    """All issues (open only, or every state changed since T0), every page."""
+    q = "state=open" if since is None else "state=all&since=%s" % since
+    out, page = [], 1
+    while True:
+        r = subprocess.run(["gh", "api", "repos/%s/issues?%s&per_page=%d&page=%d" % (repo, q, PAGE, page)],
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            raise HubError("gh api page %d: %s" % (page, r.stderr.strip()[:200]))
+        items = json.loads(r.stdout or "[]")
+        out += [card_of(i) for i in items if "pull_request" not in i]
+        if len(items) < PAGE:
+            return out
+        page += 1
+
+
+def changed_since(cards, since):
+    """Cards made or changed after T0. Keyed on updated_at (#1803 mutation: created_at fails)."""
+    t0 = ts(since)
+    return [c for c in cards if ts(c["updated_at"]) > t0]
+
+
+def hub_view(sock):
+    """board card number -> {fields..., task, closed}: payload overlaid by board.update entries."""
+    out = {}
+    for t in call(sock, "GET", "/tasks")["tasks"]:
+        p = t.get("payload") or {}
+        n = p.get("board_card")
+        if n is None:
+            continue
+        v = {k: p.get(k) for k in FIELDS}
+        v["title"] = t["title"]
+        v.update(task=t["id"], closed=False, updated_at=p.get("updated_at"))
+        for e in call(sock, "GET", "/journal?task=%s" % t["id"])["entries"]:
+            if e["type"] == "board.update":
+                v.update(e.get("body") or {})
+        out[n] = v
+    return out
+
+
+def apply(sock, cards, view=None):
+    """Import or update cards. Returns the numbers that changed the hub (new or updated)."""
+    view = hub_view(sock) if view is None else view
+    done = []
+    for c in cards:
+        v = view.get(c["number"])
+        closed = c["state"] != "open"
+        if v is None:
+            if closed:
+                continue  # closed cards carry no work and are not imported (plan)
+            p = {"board_card": c["number"], "updated_at": c["updated_at"]}
+            p.update({k: c[k] for k in FIELDS if k != "title"})
+            call(sock, "POST", "/tasks", {"title": c["title"], "payload": p})
+            done.append(c["number"])
+            continue
+        body = {k: c[k] for k in FIELDS if v.get(k) != c[k]}
+        if closed != v["closed"]:
+            body["closed"] = closed
+        if body:
+            body["updated_at"] = c["updated_at"]
+            call(sock, "POST", "/journal", {"task": v["task"], "type": "board.update", "body": body})
+            done.append(c["number"])
+    return done
+
+
+def catchup(sock, repo, since, reader=read_board, passes=MAX_PASSES, log=print):
+    """Repeat passes over cards changed since T0 until one changes nothing; Churn after `passes`."""
+    for n in range(1, passes + 1):
+        got = apply(sock, changed_since(reader(repo, since), since))
+        log("catchup pass %d: %d changed%s" % (n, len(got), "".join(" #%s" % x for x in got)))
+        if not got:
+            return n
+    raise Churn("board churning: still changing after %d catch-up passes" % passes)
+
+
+def follow(sock, repo, state_file, reader=read_board):
+    """One follower tick: catch up from the newest updated_at seen last tick."""
+    try:
+        since = open(state_file).read().strip()
+    except OSError:
+        raise HubError("no state file %s: write the import T0 into it first" % state_file)
+    cards = reader(repo, since)
+    catchup(sock, repo, since, reader=lambda r, s: cards)
+    newest = max([since] + [c["updated_at"] for c in cards], key=ts)
+    with open(state_file + ".tmp", "w") as f:
+        f.write(newest + "\n")
+    os.replace(state_file + ".tmp", state_file)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("mode", choices=("catchup", "follow", "import"))
+    ap.add_argument("--socket", required=True)
+    ap.add_argument("--repo")
+    ap.add_argument("--since", help="T0, ISO UTC, e.g. 2026-12-21T10:00:00Z")
+    ap.add_argument("--state-file")
+    ap.add_argument("--export", help="import mode: a JSON file {cards: [issue...]}")
+    a = ap.parse_args(argv)
+    try:
+        if a.mode == "import":
+            with open(a.export) as f:
+                got = apply(a.socket, [card_of(i) for i in json.load(f)["cards"]])
+            print("import: %d changed" % len(got))
+        elif a.mode == "catchup":
+            catchup(a.socket, a.repo, a.since)
+        else:
+            follow(a.socket, a.repo, a.state_file)
+    except Churn as e:
+        print("FAIL follow.py: %s" % e, file=sys.stderr)
+        return 2
+    except (HubError, OSError, KeyError, ValueError, TypeError) as e:
+        print("FAIL follow.py: %s" % e, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
