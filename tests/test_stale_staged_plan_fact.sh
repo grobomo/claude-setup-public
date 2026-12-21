@@ -9,7 +9,7 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
 H=$ROOT/modules/claude/continuous-work/show-session-facts.sh
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
-facts() { PACE_CMD='' MEMHOGS_CMD='' STATE_DIR=$T/st HOME=$T PROJECT_DIR=$T/p SYSTEMCTL_CMD=true sh "$H" </dev/null 2>&1; }
+facts() { PACE_CMD='' MEMHOGS_CMD='' FLEET_BUSY_CMD='' STATE_DIR=$T/st HOME=$T PROJECT_DIR=$T/p SYSTEMCTL_CMD=true sh "$H" </dev/null 2>&1; }
 mkdir -p "$T/st/sudo-plans" "$T/p"
 echo x > "$T/st/sudo-plan.md"; echo x > "$T/st/sudo-plans/a.md"
 out=$(facts)
