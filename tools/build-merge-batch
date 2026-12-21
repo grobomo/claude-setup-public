@@ -79,13 +79,29 @@ def review_says_changes(n, head):
         return False
 
 
+
+def newest_runs(rows):
+    """#1781: one check run per name, the newest (startedAt), so an
+    older failed run on the same head (another check suite) does not
+    count. Status contexts pass through: one per context already."""
+    keep = {}
+    for i, c in enumerate(rows or []):
+        if "name" not in c:
+            keep[("s", i)] = c
+            continue
+        k = ("r", c.get("name"))
+        if k not in keep or (c.get("startedAt") or "") >= (keep[k].get("startedAt") or ""):
+            keep[k] = c
+    return list(keep.values())
+
+
 def ci_green(checks):
     """Finished and none failed. No checks at all is not green."""
     bad = {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED",
            "STARTUP_FAILURE"}
     if not checks:
         return False
-    for c in checks:
+    for c in newest_runs(checks):
         if "status" in c or c.get("__typename") == "CheckRun":
             if c.get("status") not in (None, "COMPLETED"):
                 return False

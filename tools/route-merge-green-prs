@@ -302,10 +302,26 @@ def files_overlap(gh, repo, head):
 pending = refresh_slot.pending
 
 
+
+def newest_runs(rows):
+    """#1781: one check run per name, the newest (startedAt), so an
+    older failed run on the same head (another check suite) does not
+    count. Status contexts pass through: one per context already."""
+    keep = {}
+    for i, c in enumerate(rows or []):
+        if "name" not in c:
+            keep[("s", i)] = c
+            continue
+        k = ("r", c.get("name"))
+        if k not in keep or (c.get("startedAt") or "") >= (keep[k].get("startedAt") or ""):
+            keep[k] = c
+    return list(keep.values())
+
+
 def ci_state(pr):
     """#1183: "red" if a finished check failed, else "green"."""
     bad = {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED"}
-    for c in pr.get("statusCheckRollup") or []:
+    for c in newest_runs(pr.get("statusCheckRollup")):
         if (c.get("conclusion") or c.get("state") or "").upper() in bad:
             return "red"
     return "green"

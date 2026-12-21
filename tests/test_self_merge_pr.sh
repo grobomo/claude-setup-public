@@ -359,5 +359,24 @@ reset; rm -f "$RD"/*; sed -i "s#$ME/286-x#mgr/286-x#" "$T/pr.json"; go --manager
 t "#948 --manager-pr still needs the .ok" '[ $rc = 3 ] && ! merged'
 export REVIEW_GATE=block
 
+# #1781: two runs of one name in two check suites; only the newest counts
+two() {  # two OLD NEW: lint at 08:10:13 (OLD), then 08:10:21 (NEW)
+  local a="" b="" x j
+  for x in "$1" "$2"; do
+    case $x in
+      pending) j='"status":"in_progress","conclusion":null' ;;
+      *) j='"status":"completed","conclusion":"'"$x"'"' ;;
+    esac
+    [ -z "$a" ] && a=$j || b=$j
+  done
+  echo '[{"check_runs":[{"name":"lint","id":2,"started_at":"2026-12-21T08:10:21Z",'"$b"'},{"name":"lint","id":1,"started_at":"2026-12-21T08:10:13Z",'"$a"'}]}]' >"$T/runs.json"
+}
+reset; two failure success; go 12
+t "#1781 old fail + newer success: merged" '[ $rc = 0 ] && merged'
+reset; two success failure; go 12
+t "#1781 old success + newer fail: red" '[ $rc = 1 ] && grep -q "lint=fail" <<<"$out" && ! merged'
+reset; two failure pending; go 12
+t "#1781 newer run in progress: pending" '[ $rc = 1 ] && grep -q "lint=pending" <<<"$out" && ! merged'
+
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
