@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""ship-backup (#1834, plan rebuild-phase-7 section 1, step 1b).
+
+The main-host end of a hub backup: take an online copy of the hub database
+(modules/hub/backup.py, never a plain file copy), wrap it with a manifest in
+a gzip tar, and send it on stdin to the VPS forced command (receive-backup).
+
+  ship-backup            ship now, wait; exit 0 shipped, 1 failed (one stderr line)
+  ship-backup --detach   start a shipper in its own session and return 0 at
+                         once; this is what the tick calls. Never fails a tick.
+
+env: HUB_DB (hub database, required), VPS_HOST (ssh target, default "vps"),
+SHIP_SEND_CMD (command that gets the tar on stdin; default
+  ssh -T -o BatchMode=yes -o ConnectTimeout=10 [-i $SHIP_SSH_KEY] $VPS_HOST),
+SHIP_TIMEOUT (seconds for the whole send, default 120; the send's whole
+process group is killed), SHIP_DIR (work dir and ship.log, default
+~/.local/state/ship-backup), SHIP_CLOCK_FILE or HUB_CLOCK_FILE (fake clock).
+"""
+import hashlib, importlib.util, io, json, os, shlex, signal, sqlite3
+import subprocess, sys, tarfile, tempfile, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_TIMEOUT = 120
+
+
+def now():
+    f = os.environ.get("SHIP_CLOCK_FILE") or os.environ.get("HUB_CLOCK_FILE")
+    return int(open(f).read().strip()) if f else int(time.time())
+
+
+def state_dir():
+    d = os.environ.get("SHIP_DIR") or os.path.expanduser("~/.local/state/ship-backup")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def log(text):
+    with open(os.path.join(state_dir(), "ship.log"), "a") as f:
+        f.write("%d %s\n" % (now(), text))
+
+
+def load_backup_module():
+    spec = importlib.util.spec_from_file_location(
+        "hub_backup", os.path.join(HERE, "..", "hub", "backup.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def commit():
+    try:
+        r = subprocess.run(["git", "-C", HERE, "rev-parse", "HEAD"], capture_output=True,
+                           text=True, timeout=10)
+        return r.stdout.strip() if r.returncode == 0 else "unknown"
+    except (OSError, subprocess.TimeoutExpired):
+        return "unknown"
+
+
+def build(db, work):
+    """Return (tick, tar bytes). Copy by the online backup API, then describe it."""
+    tick = now()
+    copy = os.path.join(work, "hub-%d.db" % tick)
+    last = load_backup_module().backup(db, copy)
+    with open(copy, "rb") as f:
+        data = f.read()
+    c = sqlite3.connect("file:%s?mode=ro" % copy, uri=True)
+    try:
+        ver = c.execute("SELECT COALESCE(MAX(version),0) FROM schema_version").fetchone()[0]
+    except sqlite3.Error:
+        ver = 0
+    finally:
+        c.close()
+    man = {"last_event_id": last, "sha256": hashlib.sha256(data).hexdigest(),
+           "size": len(data), "schema_version": ver, "hub_time": tick, "commit": commit()}
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as t:
+        for name, b in (("hub-%d.db" % tick, data),
+                        ("hub-%d.json" % tick, json.dumps(man, sort_keys=True).encode())):
+            ti = tarfile.TarInfo(name)
+            ti.size, ti.mode = len(b), 0o600
+            t.addfile(ti, io.BytesIO(b))
+    return tick, last, buf.getvalue()
+
+
+def send_argv():
+    cmd = os.environ.get("SHIP_SEND_CMD")
+    if cmd:
+        return shlex.split(cmd)
+    argv = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"]
+    if os.environ.get("SHIP_SSH_KEY"):
+        argv += ["-i", os.environ["SHIP_SSH_KEY"]]
+    return argv + [os.environ.get("VPS_HOST") or "vps"]
+
+
+def send(payload, timeout):
+    """Run the send command with a hard timeout; kill its whole process group."""
+    p = subprocess.Popen(send_argv(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, start_new_session=True)
+    try:
+        out, _ = p.communicate(payload, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        p.communicate()
+        raise RuntimeError("send timed out after %ss" % timeout)
+    except OSError as e:  # e.g. broken pipe: the far end quit early
+        p.kill()
+        p.wait()
+        raise RuntimeError("send failed: %s" % e)
+    if p.returncode != 0:
+        raise RuntimeError("send exit %d: %s" % (p.returncode,
+                           out.decode("utf-8", "replace").strip()[-120:].replace("\n", " ")))
+    return out.decode("utf-8", "replace").strip()
+
+
+def ship():
+    db = os.environ.get("HUB_DB")
+    if not db:
+        raise RuntimeError("HUB_DB is not set")
+    timeout = float(os.environ.get("SHIP_TIMEOUT") or DEFAULT_TIMEOUT)
+    with tempfile.TemporaryDirectory(dir=state_dir(), prefix=".work-") as work:
+        tick, last, payload = build(db, work)
+        reply = send(payload, timeout)
+    return tick, last, reply
+
+
+def run_now():
+    try:
+        tick, last, reply = ship()
+    except Exception as e:  # any failure: one line, exit 1
+        msg = "%s: %s" % (type(e).__name__, e) if not isinstance(e, RuntimeError) else str(e)
+        try:
+            log("ship-failed %s" % msg)
+        except OSError:
+            pass
+        print("ship-backup: failed: %s" % msg, file=sys.stderr)
+        return 1
+    log("ship-ok hub-%d last_event_id=%d %s" % (tick, last, reply))
+    print("ok hub-%d last_event_id=%d" % (tick, last))
+    return 0
+
+
+def run_detached():
+    """Start the shipper in a new session with no tty, return 0 whatever happens."""
+    try:
+        out = open(os.path.join(state_dir(), "ship.out"), "ab")
+        subprocess.Popen([sys.executable, os.path.abspath(__file__)], stdin=subprocess.DEVNULL,
+                         stdout=out, stderr=out, start_new_session=True, close_fds=True)
+    except OSError as e:
+        print("ship-backup: could not start: %s" % e, file=sys.stderr)
+    return 0
+
+
+def main(argv):
+    if argv[1:] == ["--detach"]:
+        return run_detached()
+    if len(argv) > 1:
+        print("usage: ship-backup [--detach]", file=sys.stderr)
+        return 2
+    return run_now()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
