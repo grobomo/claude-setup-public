@@ -16,7 +16,9 @@ The dispatcher (step 4) claims the lease and starts this. It:
    it (continue, blocked); ANY failure (exit 143, 137, timeout, invalid
    handoff, lease gone, self-fence) writes a run_event journal entry and
    releases the lease. A failure never completes it.
-Writing the handoff to the journal and the task state are step 3.
+Step 3 (outcome.py, #1776): the handoff becomes a `handoff` journal
+entry, pain a pain call, questions a user message, a failing done
+check turns `done` into `continue`; a session_state entry every run.
 Exit 0 run ok, 1 run failed, 2 not started. Stdlib only.
 """
 import argparse
@@ -33,6 +35,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 import brief  # noqa: E402
 import heartbeat  # noqa: E402
+import outcome  # noqa: E402
 
 HANDOFF_SCHEMA = {
     "type": "object",
@@ -98,6 +101,15 @@ def parse_handoff(stdout):
             or not isinstance(h.get("summary"), str):
         return None, "invalid handoff: needs status and summary"
     return h, None
+
+
+def session_id_of(stdout):
+    """session_id from the JSON result, or None (fake or broken output)."""
+    try:
+        sid = json.loads(stdout).get("session_id")
+    except (ValueError, AttributeError):
+        return None
+    return sid if isinstance(sid, str) else None
 
 
 def gather_brief(a, role, hub):
@@ -193,8 +205,9 @@ def main(argv=None):
     rd.join(5)
     code = p.returncode if p.returncode >= 0 else 128 - p.returncode
     handoff = None
+    stdout = "".join(c or "" for c in out_chunks)
     if reason is None:
-        handoff, reason = parse_handoff("".join(c or "" for c in out_chunks))
+        handoff, reason = parse_handoff(stdout)
         if code != 0 and handoff is not None:
             handoff, reason = None, "exit %d" % code
         if reason and code != 0:
@@ -206,6 +219,7 @@ def main(argv=None):
     if handoff is None:
         print("run-task: run %s failed: %s" % (run_id, reason), file=sys.stderr)
     try:
+        outcome.session_state(hub, a.task, run_id, session_id_of(stdout))
         if handoff is None:
             hub("POST", "/journal", {"task": a.task, "type": "run_event", "body": {
                 "run_id": run_id, "outcome": "failed", "reason": reason,
@@ -213,13 +227,10 @@ def main(argv=None):
             if not hb.lease_gone:
                 hub("POST", "/leases/%s/release" % a.lease, {})
             return 1
-        if handoff["status"] == "done":
-            st, _ = hub("POST", "/leases/%s/complete" % a.lease, {"result": {"handoff": handoff}})
-        else:
-            st, _ = hub("POST", "/leases/%s/release" % a.lease, {})
-        if st != 200:
-            print("run-task: hub refused the lease end (%s)" % st, file=sys.stderr)
-            return 1
+        rc, status = outcome.finish(hub, role, a.task, a.lease, run_id, handoff)
+        if rc:
+            return rc
+        handoff = dict(handoff, status=status)
     except OSError as e:
         print("run-task: hub down at the end, the lease will expire: %s" % e, file=sys.stderr)
         return 1

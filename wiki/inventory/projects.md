@@ -20,3 +20,5 @@ Not repos: **role-agents** and **ux-walker** are modules inside claude-setup-pub
 Other repos on the account (89 on 2026-12-06) are the user's older work: **read-only**
 unless the user names one.
 - **session-brief** (`modules/runner/session-brief`, public): brief for a hand-started session: hub, else local mirror, else says none; under 10,000 chars (#1773). Not wired into settings yet (Phase 5).
+- **runner outcome** (`modules/runner/outcome.py`, public): after a run, the handoff becomes a `handoff` journal entry, `pain` a pain call, questions a user message, a failing `done_check` turns `done` into `continue` (#1776, decision 0153). Not wired into settings yet (Phase 5).
+- **write-session-state.py** (`modules/claude/continuous-work/write-session-state.py`, public): ported from the user's context-reset; reused unchanged by the runner (`outcome.py` calls it with `--transcript` and `--out`) to fill a `session_state` journal entry (#1776).
