@@ -1,0 +1,34 @@
+#!/bin/bash
+# Check that rootless podman can exec a script from a bind mount
+# (#1926). run-scenario --container needs this. Worker sessions run
+# under sudo log_subcmds (decision 0040), whose seccomp exec trap
+# breaks execve of mounted files inside a container: crun says
+# "exec container process (missing dynamic library?) ...: No such
+# file or directory" before any scenario step runs.
+# Usage: tools/check-container-exec [IMAGE]
+# Exit: 0 ok, 1 broken (with the cause), 77 podman/image missing.
+set -u
+img=${1:-localhost/claude-harness:1755}
+pod=${CHECK_PODMAN:-podman}
+command -v "$pod" >/dev/null ||
+  { echo "skip check-container-exec: podman not installed"; exit 77; }
+"$pod" image exists "$img" ||
+  { echo "skip check-container-exec: no image $img"; exit 77; }
+d=$(mktemp -d) || exit 1
+trap 'rm -rf "$d"' EXIT
+chmod 755 "$d"
+printf '#!/bin/sh\necho container-exec-ok\n' >"$d/probe"
+chmod 755 "$d/probe"
+out=$(timeout 120 "$pod" run --rm --network none \
+  -v "$d:/probe:ro" "$img" /probe/probe 2>&1)
+if [ "$out" = container-exec-ok ]; then
+  echo "ok check-container-exec: podman runs mounted scripts"
+  exit 0
+fi
+echo "FAIL check-container-exec: podman cannot exec a mounted script"
+printf '%s\n' "$out" | head -5 | sed 's/^/  /'
+if grep -q 'Seccomp_filters:[[:space:]]*[1-9]' /proc/self/status; then
+  echo "  cause: this session runs under a seccomp filter (sudo"
+  echo "  log_subcmds, decision 0040); see #1926 for the fix."
+fi
+exit 1
