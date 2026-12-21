@@ -211,7 +211,23 @@ def journal(action, failed=False):
         print(f"journal not written: {e}", file=sys.stderr)
 
 
+def builds_is_new():
+    """#1942 (Phase 5 step 16, like #1923): pair "builds" is new or
+    retired -> the new manager plans; this planner files no card. A
+    missing, unreadable or unknown switch reads as old (today's
+    behavior). Checked before any lock, stamp or journal."""
+    try:
+        sys.path.insert(0, os.path.join(ROOT, "modules", "cutover"))
+        import cutover
+        return cutover.is_new("builds", state=STATE_DIR)
+    except Exception:
+        return False
+
+
 def main(argv):
+    if builds_is_new():
+        print("cut-over: builds is new, the planner does nothing")
+        return 0
     note = []
     rc = run(argv, note)
     if "--apply" in argv and note:  # dry runs and STOP-ALL write nothing
