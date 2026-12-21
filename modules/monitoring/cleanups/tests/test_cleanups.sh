@@ -10,11 +10,11 @@ t() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 t "service has one flock" '[ "$(grep -c "^ExecStart=/usr/bin/flock -n " "$D/cleanups.service")" = 1 ]'
 t "service has OnFailure=" 'grep -q "^OnFailure=cleanups-failed.service" "$D/cleanups.service"'
 t "timer is minutely" 'grep -q "^OnCalendar=minutely" "$D/cleanups.timer"'
-t "all 6 jobs listed" 'for j in check-disk-usage clean-claude-scratch prune-podman-images snapshot-disk-fill archive-done-cards log-memory-hogs; do grep -q "^$j " "$D/run-cleanups.sh" || exit 1; done'
+t "all 7 jobs listed (gh-limit-alert #1948)" 'for j in gh-limit-alert check-disk-usage clean-claude-scratch prune-podman-images snapshot-disk-fill archive-done-cards log-memory-hogs; do grep -q "^$j " "$D/run-cleanups.sh" || exit 1; done'
 # #1874: the REAL default job list, every timeout must be valid for GNU timeout
 # (s, m, h, d). "3min" is systemd syntax and made every job fail.
 real=$(awk '/^  cat <<JOBS/{f=1;next} /^JOBS/{f=0} f' "$D/run-cleanups.sh")
-t "real list has 6 jobs" '[ "$(printf "%s\n" "$real" | wc -l)" = 6 ]'
+t "real list has 7 jobs" '[ "$(printf "%s\n" "$real" | wc -l)" = 7 ]'
 t "real list: every timeout is valid for timeout(1)" 'printf "%s\n" "$real" | while read -r n p tmo c; do timeout "$tmo" true 2>/dev/null || { echo "bad $n $tmo"; exit 1; }; done'
 t "timeout rejects 3min (the guard is real)" '! timeout 3min true 2>/dev/null'
 cat >"$T/jobs" <<J
