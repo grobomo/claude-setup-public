@@ -1,0 +1,5 @@
+{
+ "kind": "guard_refused",
+ "owner": "ingest",
+ "runbook": "diagnose-only"
+}

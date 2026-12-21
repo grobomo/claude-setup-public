@@ -1,0 +1,8 @@
+{
+ "source": "rca.0003",
+ "kind": "duplicate_post",
+ "severity": 2,
+ "subject": "relay reply",
+ "text": "one reply posted twice",
+ "evidence": "wiki/rca 0003: one reply posted twice"
+}

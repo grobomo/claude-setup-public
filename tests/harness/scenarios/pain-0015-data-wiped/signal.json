@@ -1,0 +1,8 @@
+{
+ "source": "rca.0015",
+ "kind": "data_wiped",
+ "severity": 3,
+ "subject": "log receiver",
+ "text": "receiver stopped getting logs after step 4",
+ "evidence": "wiki/rca 0015: receiver stopped getting logs after step 4"
+}

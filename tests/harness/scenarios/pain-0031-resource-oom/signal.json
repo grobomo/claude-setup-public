@@ -1,0 +1,8 @@
+{
+ "source": "rca.0031",
+ "kind": "resource_oom",
+ "severity": 3,
+ "subject": "gh shim",
+ "text": "gh shim loop ate RAM",
+ "evidence": "wiki/rca 0031: gh shim loop ate RAM"
+}

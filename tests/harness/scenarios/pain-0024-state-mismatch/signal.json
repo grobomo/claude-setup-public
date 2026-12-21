@@ -1,0 +1,8 @@
+{
+ "source": "rca.0024",
+ "kind": "state_mismatch",
+ "severity": 1,
+ "subject": "status blocks",
+ "text": "status blocks vanish from Now cards",
+ "evidence": "wiki/rca 0024: status blocks vanish from Now cards"
+}
