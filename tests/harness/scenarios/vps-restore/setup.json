@@ -1,0 +1,4 @@
+{"clock_start": 1700000000,
+ "events_per_tick": 3,
+ "main_minutes": 120,
+ "manual_steps_s": {"notice_and_log_in": 600, "run_restore": 120, "point_agents_at_vps": 300}}
