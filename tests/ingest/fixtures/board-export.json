@@ -1,0 +1,8 @@
+{"cards": [
+ {"number": 101, "title": "Open card with deadline", "state": "open", "priority": "high",
+  "deadline": "2026-12-31", "links": ["#102", "#103"]},
+ {"number": 102, "title": "Closed card", "state": "closed", "priority": "low",
+  "deadline": null, "links": []},
+ {"number": 103, "title": "Open card no priority", "state": "open", "priority": null,
+  "deadline": null, "links": ["#101"]}
+]}
