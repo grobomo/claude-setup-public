@@ -1,0 +1,55 @@
+#!/bin/bash
+# manual-session (#1773, plan rebuild-phase-4 scenario 4, exit test 4).
+# Three runs of modules/runner/session-brief with CLAUDE_ROLE unset.
+# Run 1 hub up: source hub. Run 2 hub stopped, mirror written 7 min
+# earlier: source mirror, 7 min old. Run 3 neither: says so.
+# Env from run-scenario: HUB_SOCK HUB_CLOCK_FILE STUB_PID REPO HARNESS_DIR.
+SB=$REPO/modules/runner/session-brief
+export PYTHONPATH=
+fail() { echo "FAIL: $*"; exit 1; }
+api() { python3 -I -c '
+import json, sys
+sys.path.insert(0, sys.argv[1]); import hubclient
+st, a = hubclient.call(sys.argv[2], sys.argv[3], sys.argv[4], json.loads(sys.argv[5]) if len(sys.argv) > 5 else None)
+if st >= 400: sys.exit("HTTP %d %s" % (st, a))
+print(json.dumps(a))' "$HARNESS_DIR" "$HUB_SOCK" "$@"; }
+idof() { python3 -I -c 'import json,sys; print(json.load(sys.stdin)["id"])'; }
+brief() { env -u CLAUDE_ROLE HUB_SOCK="$1" MIRROR_PATH="$2" python3 -I "$SB"; }
+has() { grep -qF -- "$2" <<<"$1" || fail "output lacks: $2"; }
+
+api POST /pain '{"kind":"disk","text":"CASE-TEXT","fingerprint":"fp1","source":"scenario","severity":2}' >/dev/null || fail "seed case"
+t=$(api POST /tasks '{"title":"TASK-TITLE"}' | idof) || fail "seed task"
+api POST "/tasks/$t/claim" '{"ttl":3600}' >/dev/null || fail "claim"
+api POST /journal "{\"task\":\"$t\",\"type\":\"handoff\",\"body\":{\"summary\":\"HANDOFF-TEXT\"}}" >/dev/null || fail "seed handoff"
+api POST /messages '{"to":"user","type":"question","body":"USER-ITEM"}' >/dev/null || fail "seed message"
+
+D=$(mktemp -d)
+M=$D/mirror.json
+trap 'rm -rf "$D"' EXIT
+# the mirror, as the clock writes it (wiki/plans/rebuild-phase-2.md section 2): now - 7 min
+now=$(cat "$HUB_CLOCK_FILE")
+python3 -I -c '
+import json, sys
+now = int(sys.argv[2]); t = sys.argv[3]
+json.dump({"written_at": now - 420, "written_at_iso": "x", "hub": "up",
+  "open_cases": [{"id": "c1", "kind": "disk", "state": "open", "opened_at": now - 900, "text": "CASE-TEXT"}],
+  "running_tasks": [{"id": t, "title": "TASK-TITLE", "state": "claimed", "created_at": now - 900}],
+  "newest_journal": [{"id": "j1", "task": t, "type": "handoff", "agent": "a", "at": now - 500, "body": {"summary": "HANDOFF-TEXT"}}],
+  "waiting_user": [{"id": "m1", "from": "x", "to": "user", "type": "question", "body": "USER-ITEM", "at": now - 800}]},
+  open(sys.argv[1], "w"))' "$M" "$now" "$t"
+
+parts() { for w in "OPEN CASES (1)" "RUNNING TASKS (1)" "LAST HANDOFF" "WAITING FOR USER (1)" "RECENT JOURNAL" CASE-TEXT TASK-TITLE HANDOFF-TEXT USER-ITEM; do has "$1" "$w"; done; }
+
+o1=$(brief "$HUB_SOCK" "$M")
+parts "$o1"; has "$o1" "Source: hub, live"
+echo "run 1 ok (hub)"
+
+kill "$STUB_PID"; wait "$STUB_PID" 2>/dev/null
+o2=$(brief "$HUB_SOCK" "$M")
+parts "$o2"; has "$o2" "Source: mirror, 7 min old"
+echo "run 2 ok (mirror)"
+
+o3=$(brief "$HUB_SOCK" "$M.missing")
+has "$o3" "Source: none"
+grep -q "CASE-TEXT" <<<"$o3" && fail "run 3 shows state it does not have"
+echo "run 3 ok (none)"

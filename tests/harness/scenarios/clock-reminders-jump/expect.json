@@ -1,0 +1,26 @@
+[
+ {
+  "call": "GET /messages?to=t1",
+  "list": "messages",
+  "where": {
+   "type": "deadline-reminder"
+  },
+  "count": 3
+ },
+ {
+  "call": "GET /messages?to=user",
+  "list": "messages",
+  "where": {
+   "type": "deadline-late"
+  },
+  "count": 0
+ },
+ {
+  "call": "GET /cases",
+  "list": "cases",
+  "where": {
+   "kind": "deadline-late"
+  },
+  "count": 1
+ }
+]

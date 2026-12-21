@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Tests #1328: run-live-desk --once lists new user comments once,
 # skips bots and other authors, makes no API call when nothing is
-# watched. Stub gh and stub watching.
+# watched. Stub gh and stub watching. (claude is a no-op: see
+# tests/test_run_live_desk_session.sh for the sessions.)
 # Usage: bash tests/test_run_live_desk.sh
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT INT TERM
-export GH=$T/gh WATCHING_CMD=$T/watching STATE_DIR=$T/sd REPO=O/R
+export CLAUDE_CMD=/bin/true GH=$T/gh WATCHING_CMD=$T/watching STATE_DIR=$T/sd REPO=O/R
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
 cat > "$T/gh" <<'STUB'

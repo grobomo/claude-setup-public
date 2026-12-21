@@ -1,0 +1,20 @@
+{
+ "row": "raw-gh-comment",
+ "source": "test_deny_raw_gh_comment.sh",
+ "deny": [
+  "gh issue comment 5 --repo o/r --body hi",
+  "gh pr comment 7 -F /tmp/x",
+  "cd r && gh pr comment 7 -b x",
+  "echo hi | gh issue comment 5 -F -",
+  "GH_TOKEN=a /usr/bin/gh pr comment 7 -b y",
+  "gh pr review 7 --approve"
+ ],
+ "allow": [
+  "gh pr view 5 --comments",
+  "gh issue view 5",
+  "gh pr list",
+  "tools/secretary say '#5' -F /tmp/x",
+  "echo \"gh issue comment 5\"",
+  "grep 'gh pr comment' wiki/x.md"
+ ]
+}

@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""pain-standin (rebuild Phase 4-4, #1780): stand-in pain receiver.
+
+usage: pain-standin --sock HUB_SOCKET --spool FILE [--after N] [--once]
+
+Follows GET /events. For each `case.opened` event (the contract's name for
+a new pain case; a repeat merges and emits case.merged, which is ignored)
+it appends ONE line to the spool: "EVENT_ID CASE_ID KIND TEXT". Phase 3
+builds the real responder; when that merges, this file is deleted in the
+same PR (master Rule 10). --once: one poll, then exit (tests, timers).
+Exit 0; hub down -> exit 1. Stdlib only.
+"""
+import argparse
+import os
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+import heartbeat  # noqa: E402
+
+
+def poll(sock, after, token="pain-standin", wait=0):
+    """(new spool lines, newest event id)."""
+    st, body = heartbeat.call(sock, "GET", "/events?after=%d&wait=%d" % (after, wait),
+                              None, token, timeout=wait + 5)
+    if st != 200:
+        raise OSError("hub refused events: %s" % st)
+    lines = []
+    for ev in body["events"]:
+        after = max(after, ev["id"])
+        if ev["type"] != "case.opened":
+            continue
+        cid = ev["data"].get("case_id", "?")
+        _, cs = heartbeat.call(sock, "GET", "/cases", None, token)
+        c = next((x for x in (cs or {}).get("cases", []) if x["id"] == cid), {})
+        text = " ".join(str(c.get("text", "")).split())
+        lines.append("%d %s %s %s" % (ev["id"], cid, c.get("kind", "?"), text))
+    return lines, after
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--sock", required=True)
+    ap.add_argument("--spool", required=True)
+    ap.add_argument("--after", type=int, default=0)
+    ap.add_argument("--once", action="store_true")
+    a = ap.parse_args(argv)
+    after = a.after
+    while True:
+        try:
+            lines, after = poll(a.sock, after, wait=0 if a.once else 20)
+        except OSError as e:
+            print("pain-standin: hub down: %s" % e, file=sys.stderr)
+            return 1
+        if lines:
+            with open(a.spool, "a") as f:  # plain-write: append-only spool, one line per event
+                f.write("".join(ln + "\n" for ln in lines))
+        if a.once:
+            return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

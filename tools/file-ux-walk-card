@@ -65,7 +65,9 @@ open_titles() {
   if [ -n "${OPEN_CMD:-}" ]; then $OPEN_CMD
   else
     local repo
-    repo=$(sed -n 's/^REPO=//p' "$HOME/.config/claude-setup/board.env" 2>/dev/null | head -n1)
+    # B9b (#1692): "UX walk due" is a manager card: the manager repo
+    repo=$(BOARD_CONFIG=${BOARD_CONFIG:-$HOME/.config/claude-setup/board.env} \
+      python3 -I "$HERE/board_repo.py" manager 2>/dev/null)
     gh issue list -R "$repo" --label manager --state open --limit 200 \
       --json title -q '.[].title'
   fi

@@ -1,0 +1,16 @@
+# Draft (#1768): not installed. Phase 5 installs it (needs a gsu run).
+[Unit]
+Description=Clock tick: reminders, journal entry, local mirror
+OnFailure=clock-failed.service
+
+[Service]
+Type=oneshot
+Environment=HUB_SOCK=/run/hub/hub.sock
+Environment=HUB_MIRROR=/var/lib/clock/mirror.json
+Environment=HUB_TOKEN=clock
+ExecStart=/usr/bin/python3 -I /opt/claude-setup/modules/clock/tick.py
+TimeoutStartSec=120
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/clock

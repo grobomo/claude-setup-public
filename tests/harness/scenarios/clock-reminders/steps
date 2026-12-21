@@ -1,0 +1,25 @@
+# Clock reminders (#1762, plan rebuild-phase-2 E1). Deadline of 60 min, ticks every 15 min.
+call POST /deadlines {"due_at": 1700003600, "task_id": "t1"} -> dl
+tick
+advance 15m
+tick
+advance 15m
+tick
+advance 15m
+tick
+advance 15m
+tick
+advance 15m
+tick
+advance 15m
+tick
+advance 15m
+tick
+advance 15m
+tick
+advance 15m
+tick
+# three repeat ticks at the same time: the key must stop any new send
+tick
+tick
+tick

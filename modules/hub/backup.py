@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Online backup and restore of the hub database (#1767).
+
+Uses SQLite's online backup API (safe while a writer runs), never a plain
+file copy: in WAL mode the newest commits live in the -wal file.
+Usage: backup.py backup SRC DST | backup.py restore BACKUP DST
+"""
+import os, sqlite3, sys
+
+
+class BackupError(Exception):
+    pass
+
+
+def _fsync_path(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _copy(src, dst):
+    """Copy src to dst with the online backup API; dst appears only when complete and checked."""
+    if not os.path.exists(src):
+        raise BackupError("no such database: %s" % src)
+    tmp = "%s.tmp-%d" % (dst, os.getpid())
+    s = sqlite3.connect("file:%s?mode=ro" % src, uri=True, timeout=5)
+    d = sqlite3.connect(tmp)
+    try:
+        s.backup(d)
+        d.execute("PRAGMA journal_mode=DELETE")
+        res = d.execute("PRAGMA integrity_check").fetchone()[0]
+        if res != "ok":
+            raise BackupError("integrity_check failed: %s" % res)
+        last = d.execute("SELECT COALESCE(MAX(id),0) FROM event").fetchone()[0]
+    except BaseException:
+        d.close()
+        s.close()
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+    d.close()
+    s.close()
+    _fsync_path(tmp)
+    os.rename(tmp, dst)
+    _fsync_path(os.path.dirname(os.path.abspath(dst)))
+    return last
+
+
+def backup(src, dst):
+    """Returns the last event id in the copy."""
+    return _copy(src, dst)
+
+
+def restore(backup_file, dst):
+    """Restore into a path that does not exist yet (never overwrites a live db)."""
+    if os.path.exists(dst):
+        raise BackupError("refusing to overwrite %s" % dst)
+    return _copy(backup_file, dst)
+
+
+def main(argv):
+    if len(argv) != 4 or argv[1] not in ("backup", "restore"):
+        print(__doc__.strip().splitlines()[-1], file=sys.stderr)
+        return 2
+    try:
+        last = (backup if argv[1] == "backup" else restore)(argv[2], argv[3])
+    except BackupError as e:
+        print("backup.py: %s" % e, file=sys.stderr)
+        return 1
+    print("ok last_event_id=%d" % last)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
