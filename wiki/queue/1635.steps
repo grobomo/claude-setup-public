@@ -1,0 +1,6 @@
+# Update earlyoom avoid list: comms app (#1635, #1621)
+# Re-installs the fixed root-owned script (pinned sha256) with the PR 1399 avoid list (adds serve-comms-app), then re-runs install for the manager account, which rewrites /etc/default/earlyoom and restarts earlyoom. Check: status shows serve-comms-app in --avoid. The comms-app unit is a user unit: deploy-main already copied and reloaded it, no root step. Undo: same script with "rollback". Plan: wiki/decisions/0074-review-earlyoom.md
+gsu-file modules/system/maintenance/setup-earlyoom.sh /usr/local/sbin/claude-setup-earlyoom 6bfd15fbfee5c119bddd5fa647b0582043a91d2a9262391ae32279744e40a60a
+/usr/local/sbin/claude-setup-earlyoom install claude --dry-run
+/usr/local/sbin/claude-setup-earlyoom install claude
+/usr/local/sbin/claude-setup-earlyoom status
