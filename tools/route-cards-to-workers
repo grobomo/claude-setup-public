@@ -3586,14 +3586,15 @@ class Router:
 
     def plan_hash(self, n):
         """#1745: short hash of the newest comment of card n that starts
-        with "Plan:" (after an optional "[L4]" tag), read with read-card;
+        with "Plan:" (after an optional tag "[L4 ...]": "[L4]" or the
+        secretary's "[L4 claude]", #1907), read with read-card;
         "none" when it has no Plan comment, None when the read failed."""
         try:
             txt = run(env("ROUTE_CARDBODY_CMD", os.path.join(HERE, "read-card")), n)
         except (RuntimeError, subprocess.SubprocessError, OSError):
             return None
         blocks = re.split(r"(?m)^\[comment by [^\]\n]*\]\n", txt or "")[1:]
-        plans = [b for b in blocks if re.match(r"\s*(\[L4\]\s*)?Plan:", b)]
+        plans = [b for b in blocks if re.match(r"\s*(\[L4[^\]\n]*\]\s*)?Plan:", b)]
         if not plans:
             return "none"
         return hashlib.sha1(plans[-1].strip().encode("utf-8", "replace")).hexdigest()[:12]
@@ -3620,17 +3621,20 @@ class Router:
     def split_nothing(self, n, worker):
         """#1745: a split that made no cards: remember the Plan comment it
         read, so no new split starts until that comment changes or
-        ROUTE_SPLIT_BACKOFF_S (60 min) pass; one item per Plan comment."""
+        ROUTE_SPLIT_BACKOFF_S (60 min) pass; one item per Plan comment.
+        Plan comments are found with any "[L4 ...]" tag (#1907). "none"
+        (no Plan comment) is never stored as the asked item: each empty
+        split with no Plan queues one item per back-off window."""
         if self.dry:
             return
         h = self.plan_hash(n)
         old = self.split_mem(n)
         self.split_mem(n, {"plan": h, "t": int(time.time()),
                            "item": old.get("item")})
-        if h is not None and old.get("item") == h:
+        if h not in (None, "none") and old.get("item") == h:
             print(f"split #{n} {worker}: found nothing again for this Plan comment; no new item")
             return
-        if self.split_empty(n, worker) and h is not None:
+        if self.split_empty(n, worker) and h not in (None, "none"):
             self.split_mem(n, {"plan": h, "t": int(time.time()), "item": h})
 
     def split_backoff(self, n, now):
