@@ -33,7 +33,8 @@ Root part (any sudo user; the root installer of the SSH alert
 installs the folded root timer and the snapshot script, and sets
 GROUP to the user's group, #1862):
 
-    cd ~/claude-setup/modules/monitoring
+    cd ~/claude-setup
+    cd modules/monitoring
     cd ssh-login-alert
     I=install-sshd-accepted-copy.sh
     sudo sh $I YOURUSER
