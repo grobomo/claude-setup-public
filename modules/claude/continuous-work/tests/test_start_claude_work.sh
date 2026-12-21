@@ -13,6 +13,9 @@ T=$(mktemp -d)
 export CLAUDE_LOCK=$T/claude.lock STATE_DIR=$T/state PROJECT_DIR=$T TMUX_SOCKET=cwtest$$ WORK_SESSION=work
 # Fake Claude process name: the tests may run under a real Claude.
 export CLAUDE_COMM=cwfk$$
+# Fake package-manager name: a real apt/dnf run on the host (CI runners
+# run apt-daily) made every later "starts" check fail (PR #1555).
+export BUSY_PATTERN=cwpm$$
 # Boot tagging off unless a test sets BOOT_TIME.
 export BOOT_TIME=0
 # #1356: the script waits START_SETTLE (2 s) before it checks the session lives.
@@ -229,14 +232,14 @@ cat > "$T/cl" <<STUB
 printf '%s\n' "\${XDG_RUNTIME_DIR:-NONE}" "\$PATH" > "$T/env"
 exec sleep 600
 STUB
-out=$(env -i START_SETTLE="$START_SETTLE" PATH=/usr/bin:/bin HOME="$T/home" RUN_USER_DIR="$T/run" CLAUDE_LOCK="$CLAUDE_LOCK" STATE_DIR="$STATE_DIR" PROJECT_DIR="$T" TMUX_SOCKET="$TMUX_SOCKET" WORK_SESSION=work CL_CMD="$T/cl" CLAUDE_COMM="$CLAUDE_COMM" BOOT_TIME=0 sh "$S"); waitfor '[ -s "$T/env" ]'
+out=$(env -i START_SETTLE="$START_SETTLE" PATH=/usr/bin:/bin HOME="$T/home" RUN_USER_DIR="$T/run" CLAUDE_LOCK="$CLAUDE_LOCK" STATE_DIR="$STATE_DIR" PROJECT_DIR="$T" TMUX_SOCKET="$TMUX_SOCKET" WORK_SESSION=work CL_CMD="$T/cl" CLAUDE_COMM="$CLAUDE_COMM" BOOT_TIME=0 BUSY_PATTERN="$BUSY_PATTERN" sh "$S"); waitfor '[ -s "$T/env" ]'
 check "E1 env -i start: session has XDG_RUNTIME_DIR" '[ "$(sed -n 1p $T/env)" = "$T/run" ]'
 check "E2 env -i start: session PATH has ~/.local/bin once" '[ "$(sed -n 2p $T/env | tr : "\n" | grep -cx "$T/home/.local/bin")" = 1 ]'
 reset_tm
 
 # #308: a session takes the tmux SERVER's env, not the caller's. The server
 # below is born bare (like one from `sudo -iu`); the script runs with XDG set.
-envrun() { env -i START_SETTLE="$START_SETTLE" PATH=/usr/bin:/bin HOME="$T/home" XDG_RUNTIME_DIR="$T/run" CLAUDE_LOCK="$CLAUDE_LOCK" STATE_DIR="$STATE_DIR" PROJECT_DIR="$T" TMUX_SOCKET="$TMUX_SOCKET" WORK_SESSION=work CL_CMD="$T/cl" CLAUDE_COMM="$CLAUDE_COMM" BOOT_TIME=0 sh "$S"; }
+envrun() { env -i START_SETTLE="$START_SETTLE" PATH=/usr/bin:/bin HOME="$T/home" XDG_RUNTIME_DIR="$T/run" CLAUDE_LOCK="$CLAUDE_LOCK" STATE_DIR="$STATE_DIR" PROJECT_DIR="$T" TMUX_SOCKET="$TMUX_SOCKET" WORK_SESSION=work CL_CMD="$T/cl" CLAUDE_COMM="$CLAUDE_COMM" BOOT_TIME=0 BUSY_PATTERN="$BUSY_PATTERN" sh "$S"; }
 reset_tm; rm -f "$STATE_DIR/claude-work.starts" "$T/env"
 env -i PATH=/usr/bin:/bin tmux -L "$TMUX_SOCKET" new-session -d -s other sleep 600
 out=$(envrun); waitfor '[ -s "$T/env" ]'
