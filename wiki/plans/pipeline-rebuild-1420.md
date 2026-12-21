@@ -145,7 +145,7 @@ Lane B:
 - B7 breach wake: modules/claude/continuous-work/wake-idle-claude.sh:285.
 - B8 reminders: tools/file-manager-reminders.
 - B9a: resolver at tools/board_repo.py:34, and `board add --manager`. Project column check: tools/check-manager-repo-project (#1711, 9d024b94). Run by a worker on 2026-12-20 it printed 'skip: gh cannot read the manager repo Projects' (kept-output/20261220-071225-ZmBnEd.txt): a worker token cannot read that repo, so the manager must run it to get a pass.
-- B9b: the comms app uses the resolver (#1701, 69a40509). Converted #1688, #1691, #1696, #1697. tools/card-repo-audit.allowlist still lists 7 tools with no board_repo: audit-manager-day, board, deploy-main, file-ux-walk-card, route-merge-green-prs, route-start, write-qa-notes. 4 more lines are stale (#1702).
+- B9b: the comms app uses the resolver (#1701, 69a40509). Converted #1688, #1691, #1696, #1697. tools/card-repo-audit.allowlist: the 6 stale lines (audit-manager-day, deploy-main, file-ux-walk-card, route-merge-green-prs, route-start, write-qa-notes) are dropped (#1892); only board is left.
 - B9c: tools/move-manager-cards (#1693). The label hold in tools/route-cards-to-workers lifts once the move has run (#1708, 4af54788). Whether the live move has run is not checked here.
 - B10a: tools/claim_gate.py. B10b: tools/check-claims.
 
