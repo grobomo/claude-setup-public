@@ -20,7 +20,9 @@ rests on; (2) per pair, the evidence is loaded (size cap 20 KB) and a
 second call answers {"verdict": "yes"|"no"|"unclear"}. Evidence goes
 between fixed delimiters, the delimiter text is removed from it, and the
 model is told to ignore commands inside. At most 15 claims, so at most
-31 calls; a cached "yes" costs none.
+31 calls; a cached "yes" costs none. A claim whose quote is only a
+"..." string (20+ chars, optional "(evidence N)" tag) found verbatim in
+its evidence passes with no call, counted in "verbatim" (#1847).
 
 Evidence entry kinds: OWNER/REPO#N (gh), a commit sha (git, in this
 repo), a file path or path:line (inside the repo or the state dir), an
@@ -36,7 +38,7 @@ must skip (recursion guard); if it is already set here, exit 0 at once.
 
 Metrics: one row per check in flow-claims.jsonl in the state dir
 (flow.jsonl has a single writer, tools/flow-line): t, refused, seconds,
-claims, outcome (allow|refuse|unchecked), unchecked, raw. `check-claims
+claims, verbatim, outcome (allow|refuse|unchecked), unchecked, raw. `check-claims
 --counts [HOURS]` prints the outcome counts (default last 24 h).
 Break-glass uses are logged by the B6 flag, not here.
 """
@@ -202,6 +204,9 @@ def first_object(out):
     return None
 
 
+VERBATIM = 0  # claims passed by verbatim() in this run (#1847)
+
+
 def norm(t):
     return " ".join(t.split())
 
@@ -220,8 +225,21 @@ def parse_claims(d, text):
             continue
         ev = it.get("evidence")
         out.append((it["claim"].strip(),
-                    ev.strip() if isinstance(ev, str) else ""))
+                    ev.strip() if isinstance(ev, str) else "", q))
     return out
+
+
+# #1847: a line that is only "..." (20+ chars) plus an optional
+# "(evidence N)" tag, after an optional bullet. Smart quotes count too.
+PURE_QUOTE = re.compile(
+    r'\s*(?:[-*+]\s*)?["\u201c]([^"\u201c\u201d]{20,})["\u201d]'
+    r'\s*(?:\(evidence\s*\d+\))?\s*\.?\s*')
+
+
+def verbatim(quote, evidence):
+    """True if QUOTE is a pure quote whose text is in EVIDENCE (#1847)."""
+    m = PURE_QUOTE.fullmatch(quote)
+    return bool(m) and norm(m.group(1)) in norm(evidence)
 
 
 def public_host(host):
@@ -386,7 +404,8 @@ def check(text):
         return ["%d claims, the limit is %d: split the reply"
                 % (len(pairs), MAX_CLAIMS)], len(pairs), False
     reasons, unchecked = [], False
-    for claim, entry in pairs:
+    global VERBATIM
+    for claim, entry, quote in pairs:
         if not entry:
             reasons.append("no evidence entry: %s" % claim)
             continue
@@ -394,6 +413,9 @@ def check(text):
             ev = load_evidence(entry)
         except Refuse as e:
             reasons.append("%s: %s (%s)" % (claim, e, entry))
+            continue
+        if verbatim(quote, ev):  # copied from the evidence: no model call
+            VERBATIM += 1
             continue
         if unchecked:  # the model failed twice already: do not wait again
             continue
@@ -410,7 +432,7 @@ def check(text):
 def log_metric(outcome, secs, n, raw):
     row = {"t": int(time.time()), "refused": outcome == "refuse",
            "outcome": outcome, "unchecked": outcome == "unchecked",
-           "seconds": round(secs, 1), "claims": n}
+           "seconds": round(secs, 1), "claims": n, "verbatim": VERBATIM}
     if raw:
         row["raw"] = raw
     try:

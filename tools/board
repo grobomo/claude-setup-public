@@ -141,6 +141,8 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from link_paths import linkify  # #418: same links as secretary comments
 from atomic_write import write_atomic  # noqa: E402  (#1102)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "modules", "cutover"))
+import cutover  # #1835: the board switch
 import board_card_repo  # #1689: worker/manager repo
 import block_refs  # #1675: the refs unblock-cards can read
 import worker_card  # #1499: held_back is THE rule
@@ -2324,6 +2326,13 @@ def duty(tool, ref=""):
     os.environ["MANAGER_DUTY_NESTED"] = "1"
 
 
+# #1835: commands that write a card's column or labels. Creation (add, ensure)
+# stays: ingest may create. On switch "new" (only sync writes) they exit 0.
+COLUMN_LABEL_WRITES = {"now", "answered", "sync-now", "focus", "agent", "ensure-agent",
+                       "adopt", "move", "qa-backfill", "qa-close", "verify", "block",
+                       "archive-done"}
+
+
 def main(a):
     if not a or a[0] in ("-h", "--help"):
         print(__doc__)
@@ -2339,6 +2348,10 @@ def main(a):
         Board().time_read()
         return 0
     cmd = a[0]
+    if cmd in COLUMN_LABEL_WRITES and not cutover.guard("board", "tools/board", cmd):
+        print(f"board: switch is new, {cmd} skipped (sync writes; BREAK_GLASS=1 overrides)",
+              file=sys.stderr)
+        return 0
     gh_limit.SUB = cmd  # #819: the call log names the subcommand
     # #1186: no up-front stale_copy(): gh() marks it after a real write
     if cmd == "qa-due" and len(a) == 1:

@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Tests #1847: a pure-quote claim found verbatim in its evidence passes
+# with no verdict call; the verdict stub always answers "no".
+# Usage: bash tests/test_check_claims_verbatim.sh
+set -u
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d)
+EV="$ROOT/tests/.ccv-ev.$$.tmp"
+trap 'rm -rf "$T" "$EV"' EXIT INT TERM
+export CHECK_CLAIMS_STATE=$T/st CHECK_CLAIMS_TIMEOUT=4
+export CHECK_CLAIMS_MODEL="python3 -I $T/fake.py" LIST_FILE=$T/list.json
+cat > "$T/fake.py" <<'PY'
+import json, os, sys
+s = sys.stdin.read()
+if "list the factual claims" in s:
+    print(open(os.environ["LIST_FILE"]).read()); sys.exit(0)
+open(os.environ["LIST_FILE"] + ".verdicts", "a").write("x\n")
+print(json.dumps({"verdict": "no"}))
+PY
+REL=${EV#"$ROOT/"}
+: > "$EV"
+for i in $(seq 1 12); do echo "claude$i completed $((i*3)) cards this week, none reopened" >> "$EV"; done
+# Build reply + list from lines: each arg is one reply line (its own quote).
+mk() {
+  printf '%s\n' "$@" > "$T/reply"
+  python3 -I - "$REL" "$@" > "$LIST_FILE" <<'PY'
+import json, sys
+ev, lines = sys.argv[1], sys.argv[2:]
+print(json.dumps({"claims": [{"claim": "paraphrase of: " + l, "quote": l, "evidence": ev} for l in lines]}))
+PY
+  rm -f "$LIST_FILE.verdicts"
+}
+cc() { python3 -I "$ROOT/tools/check-claims" "$T/reply" 2>"$T/err"; }
+verdicts() { cat "$LIST_FILE.verdicts" 2>/dev/null | wc -l; }
+pass=0; fail=0
+check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1 (err: $(cat "$T/err"))"; fail=$((fail+1)); fi; }
+L=(); while IFS= read -r x; do L+=("- \"$x\" (evidence 1)"); done < "$EV"
+mk "${L[@]}"
+cc; check "12 pure quotes in the file: allow" '[ $? -eq 0 ]'
+check "12 pure quotes: no verdict call" '[ "$(verdicts)" = 0 ]'
+check "metric row counts 12 verbatim" 'tail -1 "$T/st/flow-claims.jsonl" | grep -q "\"verbatim\": 12"'
+mk "${L[@]:0:11}" '- "claude12 completed 99 cards this week, none reopened" (evidence 1)'
+cc; check "one quote not in the file: refuse" '[ $? -eq 1 ] && grep -q "evidence says no" "$T/err" && [ "$(grep -c refused "$T/err")" = 1 ]'
+mk "X is wrong: \"claude1 completed 3 cards this week, none reopened\""
+cc; check "sentence wrapping a found quote: goes to the model, refused" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
+mk '- "claude1 completed" (evidence 1)'
+cc; check "short quote (<20 chars): goes to the model" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
+mk "\"claude2 completed 6 cards this week, none reopened\""
+cc; check "bare quote, no bullet or tag: allow" '[ $? -eq 0 ] && [ "$(verdicts)" = 0 ]'
+echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]

@@ -1,0 +1,3 @@
+#!/bin/bash
+# vps-both-down (#1843, plan rebuild-phase-7 X4): see drive.py.
+exec python3 -I "$HARNESS_DIR/scenarios/vps-both-down/drive.py"

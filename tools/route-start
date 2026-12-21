@@ -287,7 +287,8 @@ def run_script(adj, eff=""):
     if eff:
         run += f" --effort {eff}"
     # #820: the gh shim logs the worker's gh calls (its own state dir)
-    head = ("cd ~/claude-setup-public && "
+    # #1833: a worker run is a work session: its SessionStart hook shows facts
+    head = ("export CLAUDE_WORK_SESSION=1; cd ~/claude-setup-public && "
             "PATH=$HOME/claude-setup-public/tools/gh-shim:$PATH && "
             # #1202: the worker installs its own user units (never fails)
             f"{{ [ ! -f {UNITS} ] || sh {UNITS} </dev/null >&2; }}; "

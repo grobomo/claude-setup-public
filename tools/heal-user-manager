@@ -1,0 +1,61 @@
+#!/bin/bash
+# heal-user-manager (#1815): probe the systemd user manager, and
+# repair the one known failure with no sudo.
+#   heal-user-manager --probe   exit 0 usable, 1 down (prints why)
+#   heal-user-manager           probe; if "systemctl --user" refuses
+#                               while the D-Bus bus answers, call
+#                               Reexecute ONCE, probe again, raise a
+#                               pain signal. Exit 0 ok/healed, 1 not.
+# Known failure (2026-12-21): a test replaced
+# /run/user/UID/systemd/private; every systemctl --user said
+# "Connection refused" for 68 min. Reexecute keeps running units.
+# No loop: one re-exec per run; failure alarms and stops.
+# Env (tests): SYSTEMCTL BUSCTL SCOPE_CMD PAIN_CMD ALARM_CMD
+#   SETTLE_S (wait after Reexecute, default 3).
+set -u
+SC=${SYSTEMCTL:-systemctl --user}
+BUSCTL=${BUSCTL:-busctl --user}
+SCOPE_CMD=${SCOPE_CMD:-systemd-run --user --scope true}
+PAIN_CMD=${PAIN_CMD:-$(dirname "$0")/pain-raise}
+ALARM_CMD=${ALARM_CMD:-}
+SETTLE_S=${SETTLE_S:-3}
+WHY=
+probe() {
+  local out
+  out=$(timeout 20 $SC is-system-running 2>&1)
+  case "$out" in
+    running|degraded|starting|initializing) ;;
+    *) WHY="is-system-running: ${out:-no answer}"; return 1 ;;
+  esac
+  timeout 20 $SCOPE_CMD >/dev/null 2>&1 \
+    || { WHY="scope probe failed"; return 1; }
+}
+if [ "${1:-}" = --probe ]; then
+  probe && exit 0
+  echo "$WHY"; exit 1
+fi
+probe && exit 0
+seen=$WHY
+signal() {  # $1 = what we did and the result
+  local msg="user manager: saw [$seen]; $1"
+  echo "heal-user-manager: $msg" >&2
+  [ -z "$ALARM_CMD" ] || "$ALARM_CMD" "$msg"
+  "$PAIN_CMD" --kind tool_crash --source heal-user-manager \
+    --subject user-manager --severity 2 --evidence "$msg" \
+    --retry-s 0 >/dev/null 2>&1 || true
+}
+case "$seen" in
+  *[Rr]efused*|*"Failed to connect"*) ;;
+  *) signal "not the known failure; did nothing"; exit 1 ;;
+esac
+if ! timeout 20 $BUSCTL status >/dev/null 2>&1; then
+  signal "bus does not answer either; did nothing"; exit 1
+fi
+# "Remote peer disconnected" is the normal reply: ignore the status.
+timeout 30 $BUSCTL call org.freedesktop.systemd1 /org/freedesktop/systemd1 \
+  org.freedesktop.systemd1.Manager Reexecute >/dev/null 2>&1 || true
+sleep "$SETTLE_S"
+if probe; then
+  signal "ran Reexecute once; manager answers again"; exit 0
+fi
+signal "ran Reexecute once; still down ($WHY); stopping"; exit 1

@@ -113,6 +113,12 @@ pre; echo "$P" >"$T/files.json"; CLAIM_GATE_HOOK=/nonexistent go2 479 "$(printf 
 t "two-line reason: Evidence starts a line" '[ $rc = 0 ] && grep -q "^Evidence: tools/approve-pr:1$" "$T/gh.log" && [ -f "$R.ok" ]'
 pre; echo "$P" >"$T/files.json"; go2 479 "all tests passed"
 t "gate refuses: exit 2, no .ok, no review" '[ $rc = 2 ] && [ ! -e "$R.ok" ] && ! grep -q "^pr review" "$T/gh.log" 2>/dev/null && grep -q "evidence gate" <<<"$out"'
+# #1853: the header is not judged; only the REASON is
+printf '#!/bin/sh\ngrep -q "Manager: OK" "$1" && { echo "no evidence entry: header"; exit 1; }\ngrep -q "bogus" "$1" && { echo "refused bogus"; exit 1; }\nexit 0\n' >"$T/hook"; chmod +x "$T/hook"
+pre; echo "$P" >"$T/files.json"; CLAIM_GATE_HOOK="$T/hook" go2 479 "$(printf 'tests passed\nEvidence: tools/approve-pr:1')"
+t "header not judged: good reason passes, .ok written" '[ $rc = 0 ] && [ -f "$R.ok" ] && grep -q "^pr review 479" "$T/gh.log"'
+pre; echo "$P" >"$T/files.json"; CLAIM_GATE_HOOK="$T/hook" go2 479 "$(printf 'bogus tests passed\nEvidence: tools/approve-pr:1')"
+t "header not judged: bad reason still refused" '[ $rc = 2 ] && [ ! -e "$R.ok" ] && ! grep -q "^pr review" "$T/gh.log" 2>/dev/null'
 echo '[[{"filename":"README.md"}]]' >"$T/files.json"
 
 echo "pass=$pass fail=$fail"

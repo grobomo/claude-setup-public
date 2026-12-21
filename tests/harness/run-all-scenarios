@@ -1,0 +1,42 @@
+#!/bin/bash
+# run-all-scenarios (#1849, Phase 6 step 7c): run every scenario, one line each.
+#   tests/harness/run-all-scenarios [--only GLOB] [run-scenario options]
+# Prints "PASS|FAIL|SKIP NAME Ns" per scenario, then "N scenarios: P pass, F fail, S skip".
+# Exit 1 if any scenario failed (or none matched), else 0. A skip (run-scenario
+# exit 77: no stub on this checkout) is not red. Options such as --container or
+# --target T go to run-scenario unchanged, so podman / host-direct is its choice.
+# Env: HARNESS_SCENARIOS_DIR (default: scenarios next to this file),
+#      HARNESS_RUN_SCENARIO (runner to call, default: run-scenario next to this file;
+#      the test points it at a fake).
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+dir=${HARNESS_SCENARIOS_DIR:-$here/scenarios}
+runner=${HARNESS_RUN_SCENARIO:-$here/run-scenario}
+glob='*' opts=()
+while [ $# -gt 0 ]; do
+    case $1 in
+        --only) [ $# -ge 2 ] || { echo "run-all-scenarios: --only needs a GLOB" >&2; exit 2; }
+                glob=$2; shift 2 ;;
+        *) opts+=("$1"); shift ;;   # --container, --target T: for run-scenario
+    esac
+done
+pass=0 fail=0 skip=0
+for d in "$dir"/$glob/; do
+    [ -d "$d" ] || continue
+    name=$(basename "$d")
+    t0=$SECONDS
+    out=$("$runner" "${opts[@]}" "$name" 2>&1); rc=$?
+    secs=$((SECONDS - t0))
+    case $rc in
+        0) word=PASS; pass=$((pass + 1)) ;;
+        77) word=SKIP; skip=$((skip + 1)) ;;
+        *) word=FAIL; fail=$((fail + 1)) ;;
+    esac
+    echo "$word $name ${secs}s"
+    # a red scenario's own output goes to stderr, so stdout stays one line each
+    [ "$word" = FAIL ] && printf '%s\n' "$out" | sed 's/^/    /' >&2
+done
+total=$((pass + fail + skip))
+echo "$total scenarios: $pass pass, $fail fail, $skip skip"
+[ "$total" -gt 0 ] || { echo "run-all-scenarios: no scenario matches '$glob' in $dir" >&2; exit 1; }
+[ "$fail" = 0 ]

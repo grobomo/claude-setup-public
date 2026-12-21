@@ -496,7 +496,7 @@ MGR_DOWN = ("manager:down", "manager:abandoned", "manager:noresponse")
 HOME_CARD = 262  # cards with no worker card (#262: the watchdog card)
 KEY_GAP = 6 * 3600
 DAY_MAX = 3
-SPEAKER = "L4 watchdog"
+SPEAKER = "L4 service"  # #1850: the gate exempts only router|service voices (#1607)
 
 
 def action(k, n, problems):

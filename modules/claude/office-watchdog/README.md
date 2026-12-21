@@ -60,7 +60,7 @@ after the plan's dry day (step 2) has been read.
   instead
 - level 3, manager down, or a `relay:*` key: one comment on the
   worker's card (`#N` in the key), else #262, through the
-  secretary outbox (`say --as "L4 watchdog"`)
+  secretary outbox (`say --as "L4 service"`)
 - relay down: `ALERT-watchdog` in the state dir instead (session
   facts shows it)
 

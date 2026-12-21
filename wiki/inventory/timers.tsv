@@ -11,3 +11,66 @@ clean-own-tmp.timer	keep	cleanups
 claude-usage-report.timer	keep	weekly-report
 claude-wake.timer	retire	manager-session
 claude-route-now.timer	retire	manager-session
+run-security-guard.timer	keep	security
+# --- fold groups (#1855, step 6b moves each job under its owner's timer) ---
+# fold into cleanups: same daily housekeeping (plan 6 section 5)
+archive-done-cards.timer	fold	cleanups
+log-memory-hogs.timer	fold	cleanups
+clean-claude-scratch.timer	fold	cleanups
+prune-podman-images.timer	fold	cleanups
+check-disk-usage.timer	fold	cleanups
+snapshot-disk-fill.timer	fold	cleanups
+# fold into clock tick: dispatcher work runs from the tick (plan 6 sec 5)
+claude-flow.timer	fold	clock
+queue-ask.timer	fold	clock
+secretary.timer	fold	clock
+deadline-tick.timer	fold	clock
+finish-deploy-requests.timer	fold	clock
+sweep-needs-you.timer	fold	clock
+manager-reminders.timer	fold	clock
+dry-run-reminder.timer	fold	clock
+label-issue-types.timer	fold	clock
+# fold into watchdog: checks become watchdog checks.conf entries
+run-health-checks.timer	fold	watchdog
+office-watchdog.timer	fold	watchdog
+check-app-from-other-host.timer	fold	watchdog
+claude-code-verify.timer	fold	watchdog
+watch-verify.timer	fold	watchdog
+# fold into ci: same owner as ci-health
+watch-ci-failures.timer	fold	ci
+role-agent-ci.timer	fold	ci
+# fold into weekly-report: reports and digests, one report owner
+weekly-process-note.timer	fold	weekly-report
+daily-reflection.timer	fold	weekly-report
+major-digest.timer	fold	weekly-report
+review-rcas.timer	fold	weekly-report
+post-security-digest.timer	fold	weekly-report
+# fold into security: boundary and login watchers, one owner
+scan-all-repos-for-leaks.timer	fold	security
+check-repo-fingerprints.timer	fold	security
+claude-guard-root-scan.timer	fold	security
+copy-sshd-accepted.timer	fold	security
+post-ssh-logins.timer	fold	security
+post-vpn-logins.timer	fold	security
+wg-handshakes-snapshot.timer	fold	security
+check-token-inventory.timer	fold	security
+check-cloud-cert-expiry.timer	fold	security
+renew-server-cert.timer	fold	security
+check-manager-session.timer	retire	manager-session
+# --- retire: the manager session and its helpers go (master plan 9) ---
+claude-work.timer	retire	manager-session
+task-line-writer.timer	retire	manager-session
+audit-manager-day.timer	retire	manager-session
+brief-manager-pr.timer	retire	manager-session
+alarm-agent.timer	retire	watchdog-repair-run-replaces
+role-agent-planner.timer	retire	hub-dispatcher-replaces
+github-review.timer	retire	hub-dispatcher-replaces
+qa-notes.timer	retire	no-owner-after-rebuild
+# retire: UX and app helpers run on demand, not on a timer
+ux-walk.timer	retire	on-demand-ux
+ux-walk-trigger.timer	retire	on-demand-ux
+snap-live-app.timer	retire	on-demand-ux
+social-secretary-today.timer	retire	on-demand-app
+render-private-wiki.timer	retire	on-demand-app
+forward-browser-log.timer	retire	on-demand-app
+save-personal-configs.timer	retire	hub-backup-replaces

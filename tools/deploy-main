@@ -127,6 +127,10 @@ alarm() {
   echo "deploy-main: ALARM $*" >&2
 }
 sc() { $SC "$@"; }
+# #1815: probe + self-heal the user manager first (one Reexecute).
+HEAL=${HEAL_CMD:-$(dirname "$0")/heal-user-manager}
+PROBE_CMD=${PROBE_CMD:-"$HEAL --probe"}
+ALARM_CMD=$ALARM_CMD "$HEAL" >>"$LOG" 2>&1 || log "WARN user manager not healed"
 if ! cd "$LIVE" 2>/dev/null || [ ! -e .git ]; then
   alarm "$LIVE is not a git clone"; exit 1
 fi
@@ -416,11 +420,23 @@ remove_new_units() {
   sc daemon-reload; log "rollback removed new units:$NEW_UNITS"
 }
 rollback() {
-  echo "$new" >>"$REJECTED"
+  # #1815: a dead user manager is the environment, not the commit:
+  # keep the head eligible and retry next tick.
+  if ! um=$($PROBE_CMD 2>&1); then
+    log "environment failure: user manager down, head not rejected ($um)"
+    UM_DOWN=1
+  else
+    echo "$new" >>"$REJECTED"
+  fi
   git reset -q --hard "$old"; sync_units "$old" "$files"; rerender_units "$files"
   remove_new_units
   restart_services
-  alarm "$1; rolled back to $old (rejected $new)"; exit 1
+  if [ -n "${UM_DOWN:-}" ]; then
+    alarm "environment failure: user manager down, head not rejected; $1; rolled back to $old, retry next tick"
+  else
+    alarm "$1; rolled back to $old (rejected $new)"
+  fi
+  exit 1
 }
 
 [ "$old" = "$new" ] || git merge -q --ff-only "$new" || { alarm "merge failed for $new"; exit 1; }
@@ -488,7 +504,12 @@ fi
 # ---- 7d live checks from the PR bodies (#1139); warn only ----
 LCK=${LIVE_CHECK_CMD:-$LIVE/tools/run-live-checks}
 if [ -x "$LCK" ]; then
-  "$LCK" "$last" "$new" >>"$LOG" 2>&1 || log "WARN live check failed"
+  # #1815: run-live-checks probes the user manager around each PR
+  lc=$(mktemp); LIVE_CHECK_PROBE_CMD=$PROBE_CMD "$LCK" "$last" "$new" >"$lc" 2>&1 \
+    || log "WARN live check failed"
+  cat "$lc" >>"$LOG"
+  while IFS= read -r l; do alarm "${l#ALARM }"; done < <(grep '^ALARM ' "$lc")
+  rm -f "$lc"
 fi
 # ---- 7e dry-run end dates from the PR bodies (#1197); warn only ----
 DRR=${DRY_RUN_CMD:-$LIVE/tools/dry-run-reminder}
