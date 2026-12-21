@@ -83,4 +83,26 @@ chk "B8 all dropped as duplicates -> backs off" '[[ $LOG != *"--split"* ]]'
 mk; plan four; rm -f "$STATE_DIR/split-empty.json"; tick
 split_with '{\"cards\": [{\"title\": \"Z\", \"body\": \"Plan: x\"}]}'
 chk "B9 cards made -> no back-off" '[[ $LOG == *"--split 9"* ]]'
+# #1907: the secretary tags its posts "[L4 claude]"
+sectag() { printf 'Card #9: t\n\n[body, by u]\nb\n\n[comment by u]\n[L4 claude] Plan: %s\n' "$1" >"$T/card.txt"; }
+hash_of() { python3 -I - "$S" <<'PY'
+import importlib.machinery as m, importlib.util as u, sys, os
+l = m.SourceFileLoader("r", sys.argv[1]); sp = u.spec_from_loader("r", l); r = u.module_from_spec(sp)
+sp.loader.exec_module(r)
+o = object.__new__(r.Router) if hasattr(r, "Router") else None
+print(r.Router.plan_hash(o, 9))
+PY
+}
+mk; sectag one; OUT=$(hash_of)
+chk "C1 [L4 claude] Plan comment gives a hash" '[[ $OUT =~ ^[0-9a-f]{12}$ ]]'
+H1=$OUT; sectag two; OUT=$(hash_of)
+chk "C2 changed secretary Plan -> other hash" '[[ $OUT =~ ^[0-9a-f]{12}$ && $OUT != "$H1" ]]'
+sectag one; rm -f "$STATE_DIR/split-empty.json"; tick; : >"$T/sec.log"; split_with '{\"cards\": []}'
+sectag two; tick
+chk "C3 new secretary Plan ends the backoff" '[[ $LOG == *"--split 9"* ]]'
+# no Plan comment: two empty splits one backoff apart queue two items
+mk; printf 'Card #9: t\n\n[body, by u]\nb\n' >"$T/card.txt"; rm -f "$STATE_DIR/split-empty.json"; : >"$T/sec.log"
+tick; split_with '{\"cards\": []}'
+sed -i 's/"t": [0-9]*/"t": 1000/' "$STATE_DIR/split-empty.json"; tick; split_with '{\"cards\": []}'
+chk "C4 no Plan: two empty splits queue two items" '[ "$(grep -c "split found nothing" "$T/sec.log")" = 2 ]'
 echo "passed $P failed $F"; [ "$F" = 0 ]
