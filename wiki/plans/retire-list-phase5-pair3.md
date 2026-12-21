@@ -62,6 +62,60 @@ The manager session itself, the flag files (`claude-idle`, `wake-request`), the 
 
 Each delete PR runs `tools/run-local-tests` and greps its removed names across the repo (must be empty outside wiki history and lessons). The units are removed from the server by the manager (a changelog row), as step 17 says. Write `tools/cutover builds retired` in PR-9, the last.
 
+## Wake jobs: new homes (#1956)
+
+Read from `wake-idle-claude.sh` (435 lines) and `run-merge-sweep.sh` (32 lines) on 2026-12-21. The merge-sweep timer runs only: retarget, merge sweep, main-red. Everything else in the wake tick has no second home yet. "MS" = a new step in `run-merge-sweep.sh`. "P6" = stays with the manager session, retire-list-phase6.md section B.
+
+```
+JOB               NOW IN MS?  HOME
+----------------  ----------  ------
+retarget stacked  yes         MS
+merge sweep       yes         MS
+main-red check    yes         MS
+queue check       no          MS
+reap orphans      no (1)      MS
+lint-env-files    no          MS
+board snapshot    no          MS (2)
+board lint daily  no          MS
+flow alarms       no          MS (3)
+watchdog alert    no          MS
+router run        no          step 17
+dispatch sweep    no          step 17
+router history    no          step 17
+STOP-ALL check    no          MS + P6
+secretary line    no          hub (4)
+review line       no          hub (4)
+Wake button       no          P6 (5)
+MANAGER-OFF       no          P6
+idle flag         no          P6 (6)
+asleep /exit      no          P6
+type line, start  no          P6
+```
+
+Notes:
+
+1. `reap-worker-orphans` runs only inside the `ROUTE_ENABLED` block (lines 242-245). When step 17 cuts the router out, it silently stops. It must move first.
+2. The snapshot is read by `show-session-facts.sh` in the manager session. MS keeps it fresh until P6 removes the readers.
+3. A flow alarm today wakes the manager with a line. In MS it files a secretary alert (`add-local alert`, as the watchdog alert does) and keeps the 60 min repeat stamp. The manager session reads it from there.
+4. Skipped already when `replies` or `review` is `new` (lines 317, 347). The code goes with the wake script, no new home needed.
+5. `hub_wake.py` in the comms app is a live feature: its own card (retire-list-phase6.md).
+6. The idle flag is written by the Stop hooks (`keep-working-on-stop.py`, `mark-board-working.sh`) and read by wake, `show-session-facts.sh`, `check-status-now.sh` and the comms app. Nothing in MS needs it. It lives and dies with the manager session.
+
+### The one PR that moves the missing jobs
+
+Proposed card: "Merge-sweep timer takes the wake jobs that are not the router". Edits `run-merge-sweep.sh` only, plus a test: new steps queue check, reap orphans, env lint, board snapshot, board lint, flow alarms, watchdog alert, each behind its own `*_ENABLED` flag copied from `claude-wake.env`, each with `timeout`. Keep the wake copies until it is live, then drop them in the step 17 PR. About 150 lines with the test. The manager files the card (a worker cannot).
+
+### claude-wake.timer: delete preconditions
+
+Step 17 does NOT delete the timer. Delete it only when all hold:
+
+1. The PR above is merged and live, and the merge-sweep log shows each new step at rc 0 for 3 days.
+2. `tools/cutover builds`, `replies` and `review` are all `new` (so the router, secretary and review lines are dead).
+3. Phase 6 has replaced the manager session wake: Wake button (`hub_wake.py`), idle flag readers, MANAGER-OFF, asleep, start-claude-work.
+4. `switch-claude-user.sh`, the installer loops and `worker-alarm` no longer name the unit (finding 3 list).
+
+Until 3 holds, step 17 only cuts the router, dispatch and planner calls out of the script.
+
 ## Phases
 
 No buildable steps here: this is a proposal list. The deletes are made by the PRs in section E, filed after approval.
