@@ -24,8 +24,6 @@ for s in rca-0014-many-writers rca-0009-handoff-lost; do
 done
 # the stub keeps state in memory: a kill loses the handoff, which proves kill restarts
 want stub rca-0009-handoff-lost 1
-for _ in; do
-done
 # each RCA scenario names its record, and the record exists
 for d in tests/harness/scenarios/rca-*/; do
     n=$(basename "$d" | cut -d- -f2)
@@ -39,4 +37,4 @@ if command -v systemd-analyze >/dev/null; then
 else
     echo "skip hub.service.draft: no systemd-analyze"
 fi
-[ "$fails" = 0 ] && echo "PASS test_harness_rca_1792" || { echo "FAILED $fails"; exit 1; }
+if [ "$fails" = 0 ]; then echo "PASS test_harness_rca_1792"; else echo "FAILED $fails"; exit 1; fi
