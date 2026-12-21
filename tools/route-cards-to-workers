@@ -1504,6 +1504,93 @@ def limits_high(now):
     return usage_high(now)
 
 
+# #1816: a launcher failure (systemd-run, as-worker, sudo) leaves an
+# empty CARD.out and an error line in CARD.err. It is "start failed",
+# not a parse error or a worker failure; after START_FAILS in a row one
+# alarm, and new starts wait (one probe per START_PROBE_S) until a run
+# produces output again. State: STATE/start-fails.json.
+START_FAILS, START_PROBE_S = 2, 600
+LAUNCHER_RX = re.compile(r"systemd-run|as-worker|sudo|scope bus|Failed to (?:connect|start)", re.I)
+
+
+def start_error(key):
+    """First launcher error line of run KEY (card or split-N) when its
+    .out is empty or missing, else None."""
+    d = env("ROUTE_OUT", os.path.join(STATE, "routes"))
+    try:
+        if os.path.getsize(os.path.join(d, f"{key}.out")) > 0:
+            return None
+    except OSError:
+        pass
+    try:
+        with open(os.path.join(d, f"{key}.err"), errors="replace") as f:
+            for ln in f:
+                if LAUNCHER_RX.search(ln):
+                    return clean(ln.strip(), 160)
+    except OSError:
+        pass
+    return None
+
+
+def start_state_path():
+    return os.path.join(env("STATE_DIR", STATE), "start-fails.json")
+
+
+def start_state():
+    try:
+        with open(start_state_path()) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def start_state_save(st, dry):
+    if dry:
+        return
+    p = start_state_path()
+    with open(p + ".tmp", "w") as f:
+        json.dump(st, f)
+    os.replace(p + ".tmp", p)
+
+
+def start_failed(key, err, now, dry):
+    """Count one start failure; the START_FAILS-th in a row alarms once."""
+    st = start_state()
+    st["n"] = st.get("n", 0) + 1
+    st["probe"] = now  # the wait runs from the last failure
+    print(f"{key}: start failed: {err} ({st['n']} in a row)")
+    if st["n"] >= START_FAILS and not st.get("alarmed"):
+        st["alarmed"] = True
+        if not dry:
+            run(env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary")), "add-local",
+                "alert", f"Starts failing: {err}"[:120],
+                f"{st['n']} run starts in a row failed in the launcher: {err}. New "
+                f"starts are held (one probe per {START_PROBE_S // 60} min) until "
+                "one works. Check the user manager (systemd-run --user).")
+    start_state_save(st, dry)
+
+
+def start_worked(dry):
+    """A run made output: the launcher works, lift the hold."""
+    if start_state():
+        start_state_save({}, dry)
+
+
+def start_hold(now, dry):
+    """Why new starts wait (after START_FAILS failures in a row), or
+    None. When the wait is over this call is the probe: it stamps the
+    time, so only one start per START_PROBE_S goes out."""
+    st = start_state()
+    if st.get("n", 0) < START_FAILS:
+        return None
+    if now - st.get("probe", 0) < START_PROBE_S:
+        return f"{st['n']} start failures in a row; next probe in {int(START_PROBE_S - (now - st.get('probe', 0)))} s"
+    st["probe"] = now
+    start_state_save(st, dry)
+    return None
+
+
+
 def limits_or_local_busy(now):
     """Account limits or local load: for work that always runs on this
     server (auto-reviews, split runs)."""
@@ -2431,6 +2518,16 @@ class Router:
                         self.c.execute("UPDATE routes SET state='review', pr=? WHERE card=?",
                                        (open_prs[0]["url"], card))
                     continue
+                err = start_error(card)
+                if err:  # #1816: launcher failed: not the card's fault
+                    start_failed(f"#{card} {worker}", err, now, self.dry)
+                    self.act("note", card, f"start failed: {err} (not counted as a"
+                                           " failure); card back to Queued")
+                    self.move_ended(card, worker, "Queued")
+                    self.free(card, worker)
+                    continue
+                if os.path.exists(os.path.join(env("ROUTE_OUT", os.path.join(STATE, "routes")), f"{card}.out")):
+                    start_worked(self.dry)
                 tmo = ""
                 rc = self.rcs.get(card)
                 if (started and now - started >= RUN_LIMIT_S - 60
@@ -3388,7 +3485,13 @@ class Router:
                 save_flag({"t": int(time.time()), "card": n, "worker": worker, "pr": "",
                            "kind": "flag" if q[0] != "done" else "done", "text": q[1], "full": q[2]})
             return
+        err = start_error(f"split-{n}")
+        if err:  # #1816: the launcher failed, the run never began
+            start_failed(f"split #{n}", err, time.time(), self.dry)
+            return
         res = last_message(f"split-{n}") or ""
+        if res:
+            start_worked(self.dry)
         blocks = re.findall(r"```json\s*(.*?)```", res, re.S)
         try:
             items = json.loads(blocks[-1])["cards"]
@@ -3666,6 +3769,10 @@ class Router:
             return
         print(f"split #{n}: {w} standby -> split run, up to {k} cards")
         if self.dry:
+            return
+        why = start_hold(now, self.dry)
+        if why:  # #1816
+            print(f"split #{n}: not started: {why}")
             return
         cur = self.c.execute("INSERT INTO splits(key, card, worker, started, pid, st, k, state)"
                              " VALUES(?,?,?,?,0,0,?,'running')", (key, n, w, now, k))
@@ -4146,6 +4253,10 @@ class Router:
             return False
         if self.dry:
             return True
+        why = start_hold(now, self.dry)
+        if why:  # #1816
+            print(f"#{n}: not started: {why}")
+            return False
         try:
             self.c.execute("INSERT INTO routes(card, worker, started, pid, state, pr, st, miss)"
                            " VALUES(?,?,?,0,'running','',0,0)", (n, w, now))
