@@ -76,7 +76,8 @@ systemctl --user list-timers cleanups
 J="journalctl --user -n 5 -u"
 $J cleanups
 M=modules/monitoring/disk-monitor
-python3 $M/clean-claude-scratch.py --dry-run
+P=$M/clean-claude-scratch.py
+python3 $P --dry-run
 ```
 `board` needs `gh` on PATH: the service sets `Environment=PATH=%h/.local/bin:...` (#531).
 
