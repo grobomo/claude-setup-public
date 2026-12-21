@@ -358,6 +358,7 @@ def make_server(path, hub):
 
     class S(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
         daemon_threads = True
+        request_queue_size = 128  # default 5: 10 racing clients got EAGAIN
 
         def get_request(self):
             req, _ = super().get_request()

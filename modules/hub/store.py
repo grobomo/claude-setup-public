@@ -103,6 +103,9 @@ class Store:
             try:
                 before = c.execute("SELECT COUNT(*) FROM event").fetchone()[0]
                 result, data = fn(c)
+                if isinstance(data, dict) and "_etype" in data:  # fn picks the event type
+                    data = dict(data)
+                    etype = data.pop("_etype")
                 if c.execute("SELECT COUNT(*) FROM event").fetchone()[0] != before:
                     raise StoreError("write function must not append events itself")
                 cur = c.execute("INSERT INTO event(type, at, agent, data) VALUES (?,?,?,?)",

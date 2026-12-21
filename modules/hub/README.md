@@ -28,3 +28,10 @@ In test mode the hub reads its time from the file named by the environment varia
 ## Backup and crash safety (#1767)
 
 `backup.py backup SRC DST` copies the live database with SQLite's online backup API (a plain `cp` misses commits still in the -wal file). `backup.py restore BACKUP DST` restores to a path that must not exist. Both run `integrity_check` and publish the file by rename. Tests: `tests/hub/test_crash_safety.sh` (20 seeded kill -9 rounds), `tests/hub/test_backup_restore.sh`. Not wired into live settings (Phase 5).
+
+## Real hub (#1766)
+
+- Run it: `python3 modules/hub/hub.py --socket PATH --db FILE --tokens FILE`. Tokens file: JSON `{"TOKEN": {"agent": "ID", "role": "ROLE"}}`; an unknown token gets 401. The socket is created owner-only (mode 0600). Nothing installs or starts it yet (Phase 5).
+- `--test-mode` adds `/_test/advance` and `/_test/reset`, reads `HUB_CLOCK_FILE` if set, and without `--tokens` takes the token as the agent name (like the stub).
+- `routes.py` has one method per contract route; every write runs in one `Store.write` transaction together with its event and its saved Idempotency-Key answer. One writer lock covers the idempotency check, lazy expiry and the write, so a claim is atomic.
+- Tests: `python3 -I tests/hub/test_contract.py --target hub` (the same file as the stub) and `python3 -I tests/hub/test_hub.py` (token file, no test routes outside test mode, data kept over a restart).
