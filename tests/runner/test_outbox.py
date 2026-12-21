@@ -40,7 +40,9 @@ class FakeGh:
 
 class T(unittest.TestCase):
     def setUp(self):
-        self.d = tempfile.mkdtemp()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.d = tmp.name
         self.gh = FakeGh()
 
     def send(self, task="t1", step="reply", text="hello", gh=None):
@@ -116,7 +118,8 @@ class T(unittest.TestCase):
         body = "hi\n\n<!-- outbox:t__s -->"
         self.assertFalse(lookup(body))
         post(body)
-        line = [l for l in open(log).read().splitlines() if " comment " in l][0]
+        with open(log) as f:
+            line = [l for l in f.read().splitlines() if " comment " in l][0]
         self.assertTrue(line.startswith("issue comment 5 --repo o/r --body hi"))
         with open(os.path.join(self.d, "comments.json"), "w") as f:
             json.dump({"comments": [{"body": body}]}, f)
