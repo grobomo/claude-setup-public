@@ -28,3 +28,13 @@ Unit drafts, not installed (Phase 5 installs them, a gsu run): `clock.service` (
 Section 16 check "start limits and OnFailure= for oneshot timers": closed. A throwaway user timer firing a failing oneshot built from the shipped `clock.service` every 2 s started the failed unit each time (systemd 257), even at a rate far above the real 15 min; the real slot rate cannot trip the default start limit (5 in 10 s). Run: `bash tests/clock/test_onfailure.sh`.
 
 Tests: `bash tests/test_clock_mirror.sh` (E3 unit tests, scenarios `clock-24h` and `clock-24h-jump` for E2, `systemd-analyze verify`, the OnFailure test, two mutations).
+
+## Jobs drop-dir (#1920, part of #1728)
+
+`jobs.py` lets timers fold into the tick. Set `CLOCK_JOBS_DIR` (and `CLOCK_STATE_DIR`, default `/var/lib/clock`); `tick.py` then runs due jobs after the tick and adds `jobs` to its JSON line. Unset = no jobs, nothing changes.
+
+Per job: an executable `NAME` plus optional manifest `NAME.json`: `{"every": N, "timeout": SECONDS}` (defaults 1 tick, 60 s). A counter file `STATE_DIR/ticks` counts ticks; a job is due when counter % every == 0. Jobs run one at a time, each under `flock` on `STATE_DIR/NAME.lock` and its own timeout.
+
+A job that exits non-zero, times out, has a bad manifest, or finds its lock held by a previous run raises one pain `clock-job-failed` (key `clock-job-NAME-TICK`) and is skipped. It never stops the tick or other jobs; `run_due` never raises, and a failed pain post is ignored. `tick.py --list-jobs` (or `jobs.py --list-jobs`) prints name, every, timeout.
+
+No timer or service was moved: that is the next card. Tests: `python3 -I tests/clock/test_jobs.py`.
