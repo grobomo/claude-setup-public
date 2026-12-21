@@ -2,7 +2,7 @@
 # Tests for the folded login-alert timers (#1862): run-login-jobs and
 # the two folded units. No root, no systemd needed (systemd-analyze
 # verify is run when present).
-# shellcheck disable=SC2016
+# shellcheck disable=SC2016,SC2034
 H=$(cd "$(dirname "$0")/.." && pwd)
 M=$(cd "$H/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
