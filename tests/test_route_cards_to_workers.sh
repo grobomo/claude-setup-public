@@ -304,6 +304,21 @@ echo '[{"number":11,"state":"MERGED","url":"u11","merged":"2020-01-01T00:00:00Z"
 : >"$T/log"; r
 chk "C3m merged PR before start -> unlabel, note says route-act relabel" '[[ $LOG == *"act unlabel 5"* && $LOG == *"not started: PR u11 for this card is merged."*"route-act relabel N"* && $LOG != *"Re-add worker-ok"* ]]'
 rm -f "$T/prs/5"
+# #1817: a merged partial PR is recorded and the next run starts
+done5() { python3 -I -c 'import sqlite3,sys
+print(*[r[0] for r in sqlite3.connect(sys.argv[1]).execute("select pr from done where card=5")])' "$T/routes.db"; }
+for t in "#5 a (part of #5)" "#5 a (PR 1 of 2)"; do
+reset; cards "$(card 5 Queued 3 "$W")"
+echo '[{"number":11,"state":"MERGED","url":"u11","title":"'"$t"'","merged":"2020-01-01T00:00:00Z"}]' >"$T/prs/5"
+: >"$T/log"; r
+chk "C3p partial '$t' -> next run, no unlabel" '[[ $OUT == *"PR u11 merged (partial) -> next run"* && $LOG == *"start claude2 5"* && $LOG != *"act unlabel 5"* ]] && [ "$(done5)" = u11 ]'
+done
+for t in "#5 a (PR 2 of 2)" "#5 plain"; do
+reset; cards "$(card 5 Queued 3 "$W")"
+echo '[{"number":11,"state":"MERGED","url":"u11","title":"'"$t"'","merged":"2020-01-01T00:00:00Z"}]' >"$T/prs/5"
+: >"$T/log"; r
+chk "C3f full '$t' -> held (#333)" '[[ $LOG == *"act unlabel 5"* && $OUT != *"(partial)"* && $LOG != *"start claude2 5"* ]]'
+done
 # #314: a refused note must not crash routing
 reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")" "$(card 6 Queued 3 "$W")"
 rm -rf "$T/proc/45"; : >"$T/log"; touch "$T/actfail-note"; r

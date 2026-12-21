@@ -35,7 +35,10 @@ if [ $rc -eq 0 ]; then
   rm -f "$FAILING"
   exit 0
 fi
-log "FAILED (exit $rc): $line"
+# #1823: keep the whole refused output; the log line names the file
+KEPT=$ST/kept-output; mkdir -p "$KEPT"
+kf=$(mktemp "$KEPT/queue-ask-XXXXXX.txt" 2>/dev/null) && printf '%s\n' "$out" > "$kf"
+log "FAILED (exit $rc): $line (full output: ${kf:-not kept})"
 if [ "$(cat "$FAILING" 2>/dev/null)" != "$line" ]; then
   body=$(printf 'approval-queue queue-ask exit %s.\n\n%s\n\nPending approval cards get no staged plan and no ask until this is fixed (log: %s).' "$rc" "$(printf '%s\n' "$out" | tail -n 15)" "$LOG")
   if python3 -I "$SEC" add-local alert "queue-ask failed: $line" "$body" >/dev/null 2>&1; then

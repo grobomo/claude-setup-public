@@ -424,7 +424,7 @@ def main(argv):
     try:
         target = "%s#%s" % (repo, digest_issue(repo))
         run([env("SECRETARY_CMD", os.path.join(HERE, "secretary")), "say",
-             "--no-ask", target, text])
+             "--no-ask", "--as", "L4 service", target, text])
     except (OSError, subprocess.SubprocessError) as e:
         print("post-major-digest: post failed: %s" % e, file=sys.stderr)
         return 1

@@ -1,5 +1,7 @@
 # restore: VPS backup receiver (Phase 7)
-<!-- Index: restore module: receive-backup || Phase 7 step 1a, #1811 -->
+<!-- Index: restore module: receive-backup, ship-backup || Phase 7 steps 1a, 1b (#1811, #1834) -->
+
+`takeback` and `receive-backup-main` (#1845): after a drill the main host takes the hub back, behind a human `--go`; see the header of `takeback` and plan section 5.
 
 `receive-backup` stores hub backups on the VPS. It is an ssh forced command: the key can only hand it a backup (plan `wiki/plans/rebuild-phase-7.md` section 1, step 1a).
 
@@ -10,7 +12,7 @@ stdin: a gzip tar with exactly two regular files, bare names, same TICK:
 - `hub-TICK.db`: the copy made by `modules/hub/backup.py`
 - `hub-TICK.json`: the manifest
 
-Manifest keys: `last_event_id`, `sha256`, `size`, `schema_version`, `hub_time`, `commit`. The receiver checks the first three; the rest are for `restore-hub` (step 3). The shipper (step 1b) does not exist yet; this README is its contract.
+Manifest keys: `last_event_id`, `sha256`, `size`, `schema_version`, `hub_time`, `commit`. The receiver checks the first three; the rest are for `restore-hub` (step 3). `ship-backup` (below) builds exactly this.
 
 ## What it does
 
@@ -48,3 +50,13 @@ authorized_keys line on the VPS, one key per sender:
     python3 -I test_receive_backup.py
 
 Backup size on the VPS: not measured yet (needs the VPS; step 7).
+
+## ship-backup (main host, step 1b, #1834)
+
+`ship-backup` takes an online copy of the hub database (`modules/hub/backup.py`), adds the manifest, and pipes the tar to the VPS over ssh (the forced-command key runs `receive-backup`).
+
+- `ship-backup`: ship now. Exit 0 shipped, 1 failed with one stderr line and a `ship-failed` line in `ship.log`.
+- `ship-backup --detach`: what the tick calls. Starts the shipper in its own session and returns 0 at once, so a failed or hung ship never fails or slows a tick.
+- The send has a hard timeout (`SHIP_TIMEOUT`, default 120 s); the whole process group is killed.
+- env: `HUB_DB`, `VPS_HOST`, `SHIP_SSH_KEY`, `SHIP_SEND_CMD` (tests: a directory transport), `SHIP_DIR`, `SHIP_CLOCK_FILE`.
+- Tests: `tests/restore/test_ship_backup.py`, and `tests/restore/test_ssh_forced_command.sh` (a real sshd on a high port with a test key; skips with a SKIP line if sshd is missing).
