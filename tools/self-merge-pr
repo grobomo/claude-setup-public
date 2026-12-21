@@ -176,7 +176,8 @@ def gate_ci(head, repo):
     """Check runs + commit statuses of the head commit, over REST (#1374).
     filter=latest (the default) is latest per check SUITE, so a check
     re-run on a later pull_request event is listed twice (#1781): keep
-    only the newest run per name. The combined status already has one
+    only the newest run per name;
+    a run not completed counts as newest. The combined status already has one
     entry per context. An empty list is not green."""
     pages = read_json(gh("api", "--paginate", "--slurp",
                          f"repos/{repo}/commits/{head}/check-runs?per_page=100"),
@@ -185,7 +186,9 @@ def gate_ci(head, repo):
     newest = {}
     for c in (c for p in pages if isinstance(p, dict)
               for c in p.get("check_runs") or []):
-        k = (c.get("started_at") or "", c.get("id") or 0)
+        # unfinished first: a queued run has no start time yet
+        k = (c.get("status") != "completed",
+             c.get("started_at") or "", c.get("id") or 0)
         if c.get("name") not in newest or k >= newest[c.get("name")][0]:
             newest[c.get("name")] = (k, c)
     checks = [(name, "pending" if c.get("status") != "completed"

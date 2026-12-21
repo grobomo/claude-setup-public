@@ -83,14 +83,19 @@ def review_says_changes(n, head):
 def newest_runs(rows):
     """#1781: one check run per name, the newest (startedAt), so an
     older failed run on the same head (another check suite) does not
-    count. Status contexts pass through: one per context already."""
+    count. A run not completed yet (queued: no or a 0001 start time)
+    is the newest of its name, so the name waits. Status contexts
+    pass through: one per context already."""
+    def rank(c):
+        return ((c.get("status") or "COMPLETED").upper() != "COMPLETED",
+                c.get("startedAt") or "")
     keep = {}
     for i, c in enumerate(rows or []):
         if "name" not in c:
             keep[("s", i)] = c
             continue
         k = ("r", c.get("name"))
-        if k not in keep or (c.get("startedAt") or "") >= (keep[k].get("startedAt") or ""):
+        if k not in keep or rank(c) >= rank(keep[k]):
             keep[k] = c
     return list(keep.values())
 

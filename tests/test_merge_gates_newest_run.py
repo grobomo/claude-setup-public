@@ -47,6 +47,16 @@ for order in (1, -1):  # list order must not matter
     t(f"batch ci_green old ok + new fail ({order})", not bb.ci_green(b))
     t(f"batch ci_green new in progress = not green ({order})",
       not bb.ci_green(c))
+# manager #1583: a queued run (no start time yet) is the newest
+for at in (None, "0001-01-01T00:00:00Z"):
+    for order in (1, -1):
+        q = run(at, None, "QUEUED")
+        okq = [run(OLD, "SUCCESS"), q][::order]
+        badq = [run(OLD, "FAILURE"), q][::order]
+        t(f"batch old ok + queued({at}) = not green ({order})",
+          not bb.ci_green(okq))
+        t(f"route old fail + queued({at}) = not red ({order})",
+          rm.ci_state({"statusCheckRollup": badq}) == "green")
 st = [{"__typename": "StatusContext", "context": "x", "state": "FAILURE"},
       run(NEW, "SUCCESS")]
 t("a failed status context still counts", not bb.ci_green(st)

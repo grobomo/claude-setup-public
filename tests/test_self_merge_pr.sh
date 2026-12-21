@@ -377,6 +377,13 @@ reset; two success failure; go 12
 t "#1781 old success + newer fail: red" '[ $rc = 1 ] && grep -q "lint=fail" <<<"$out" && ! merged'
 reset; two failure pending; go 12
 t "#1781 newer run in progress: pending" '[ $rc = 1 ] && grep -q "lint=pending" <<<"$out" && ! merged'
+# manager #1583: newer run queued, no start time yet (both orders)
+q='{"name":"lint","id":2,"started_at":null,"status":"queued","conclusion":null}'
+o='{"name":"lint","id":1,"started_at":"2026-12-21T08:10:13Z","status":"completed","conclusion":"success"}'
+reset; echo "[{\"check_runs\":[$o,$q]}]" >"$T/runs.json"; go 12
+t "#1781 old ok + queued (old first): pending" '[ $rc = 1 ] && grep -q "lint=pending" <<<"$out" && ! merged'
+reset; echo "[{\"check_runs\":[$q,$o]}]" >"$T/runs.json"; go 12
+t "#1781 old ok + queued (queued first): pending" '[ $rc = 1 ] && grep -q "lint=pending" <<<"$out" && ! merged'
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
