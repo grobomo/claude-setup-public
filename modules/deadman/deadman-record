@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""deadman-record (#1784): the receiving end of a ping. It is the forced command.
+
+authorized_keys line (one key per sender, nothing else allowed):
+  command="/opt/claude-setup/modules/deadman/deadman-record",restrict ssh-ed25519 AAAA... deadman-ping
+`restrict` turns off pty, forwarding, X11 and agent (sshd(8)). The command the
+client asks for (SSH_ORIGINAL_COMMAND) is never read: this script reads ONE
+line from stdin and does only what that line says, so a stolen key can only
+record pings.
+
+stdin line:  ping STATE AT     STATE ok|fail|repair-ok, AT integer hub seconds
+             vps-ok AT         the VPS check is alive (kept on the main host)
+env DEADMAN_DIR (default ~/deadman). Files: ping.json {at, state, failed},
+vps-last-ok. A fail latches `failed`; only repair-ok (or the manual file
+`reset`, handled by deadman-check) clears it; a plain ok does not (E8).
+Exit 0 recorded, 2 bad line.
+"""
+import json, os, sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from channels import write_atomic  # noqa: E402
+
+STATES = ("ok", "fail", "repair-ok")
+
+
+def record(directory, line):
+    parts = line.split()
+    os.makedirs(directory, exist_ok=True)
+    if len(parts) == 3 and parts[0] == "ping" and parts[1] in STATES and parts[2].isdigit():
+        state, at = parts[1], int(parts[2])
+        path = os.path.join(directory, "ping.json")
+        try:
+            old = json.load(open(path))
+        except (OSError, ValueError):
+            old = {"at": 0, "failed": False}
+        failed = old.get("failed", False)
+        if state == "fail":
+            failed = True
+        elif state == "repair-ok":
+            failed = False
+        write_atomic(path, json.dumps({"at": max(at, old.get("at", 0)), "state": state, "failed": failed}))
+        return True
+    if len(parts) == 2 and parts[0] == "vps-ok" and parts[1].isdigit():
+        write_atomic(os.path.join(directory, "vps-last-ok"), parts[1] + "\n")
+        return True
+    return False
+
+
+def main():
+    line = sys.stdin.readline(200)  # SSH_ORIGINAL_COMMAND is deliberately ignored
+    d = os.environ.get("DEADMAN_DIR") or os.path.expanduser("~/deadman")
+    if not record(d, line):
+        print("deadman-record: bad line", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
