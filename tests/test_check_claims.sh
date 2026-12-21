@@ -130,4 +130,14 @@ cc; check "long kept output, claim at the end: allow (head+tail)" '[ $? -eq 0 ]'
 lst "PR 1440 MERGED" '"tests/.cc-ev.tmp"'
 cc; check "long kept output, OPEN at the start: still no" '[ $? -eq 1 ] && grep -q "evidence says no" "$T/err"'
 CHECK_CLAIMS_ACTIVE=1 cc; check "recursion guard: allow, no model" '[ $? -eq 0 ]'
+# #1915: OWNER/REPO#N of an issue with no comments: --comments prints 0 bytes
+cat > "$T/gh" <<'G'
+#!/bin/sh
+[ "$1" = pr ] && exit 1
+case " $* " in *" --comments "*) exit 0;; esac
+echo "title: filed card gizmo"
+G
+chmod +x "$T/gh"
+lst "filed card gizmo" '"o/r#1914"'
+CHECK_CLAIMS_GH=$T/gh cc; check "no-comment issue: body is evidence" '[ $? -eq 0 ]'
 echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]
