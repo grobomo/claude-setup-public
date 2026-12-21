@@ -1,7 +1,7 @@
 # Plan: rebuild master plan (#1728)
 <!-- Index: Rebuild master plan (#1728) || Root causes, hub, clock, deadlines, pain, claude -p runner, continuity, phases -->
 
-Status: draft, 2026-12-20. The walkthrough goes on #1728 first, and nothing is built until the user agrees. Once accepted, this plan supersedes [pipeline-rebuild-1420.md](pipeline-rebuild-1420.md); the tools it built stay in use until a phase below retires them. A decision record follows the walkthrough. A fresh subagent reviewed this draft (15 findings, all applied).
+Status: draft, 2026-12-20. The walkthrough goes on #1728 first. Start only if the user agrees: nothing is built before that. Once accepted, this plan supersedes [pipeline-rebuild-1420.md](pipeline-rebuild-1420.md); the tools it built stay in use until a phase below retires them. A decision record follows the walkthrough. A fresh subagent reviewed this draft (15 findings, all applied).
 
 ## Summary
 
