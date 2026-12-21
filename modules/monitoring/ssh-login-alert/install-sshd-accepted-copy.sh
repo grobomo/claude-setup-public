@@ -6,9 +6,10 @@
 #   sh install-sshd-accepted-copy.sh USER
 # Makes /var/lib/claude-sshd-accepted (root:USER's group, 2750),
 # installs the copier to /usr/local/lib/claude-setup, installs and
-# starts a 30 s timer. Safe to re-run.
-# Undo: systemctl disable --now copy-sshd-accepted.timer
-#       rm /etc/systemd/system/copy-sshd-accepted.*
+# starts the folded 30 s timer login-root-jobs (sshd copy + WireGuard
+# snapshot, #1862). Safe to re-run.
+# Undo: systemctl disable --now login-root-jobs.timer
+#       rm /etc/systemd/system/login-root-jobs*
 # Env (tests): ROOT (prefix for all paths), SYSTEMCTL.
 set -eu
 U=${1:-}
@@ -27,9 +28,27 @@ chmod 2750 "$D"
 [ -n "${ROOT:-}" ] || chgrp "$G" "$D"
 chmod 2750 "$D"
 install -m 0755 "$HERE/copy-sshd-accepted.py" "$L/"
-install -m 0644 "$HERE/copy-sshd-accepted.service" \
-  "$HERE/copy-sshd-accepted.timer" "$S/"
+install -m 0755 "$HERE/run-login-jobs" "$L/"
+install -m 0644 "$HERE/login-root-jobs.service" \
+  "$HERE/login-root-jobs.timer" "$HERE/login-root-jobs-failed.service" "$S/"
+# #1862: the WireGuard snapshot job rides the same timer. Install its
+# script when the vpn module is next to this one; the job is skipped
+# while the script is missing.
+W=$HERE/../vpn-login-alert/snapshot-wireguard-handshakes.sh
+if [ -f "$W" ]; then
+  mkdir -p "$R/usr/local/libexec"
+  install -m 0755 "$W" "$R/usr/local/libexec/"
+fi
+# GROUP may read the snapshot (was a drop-in of wg-handshakes-snapshot).
+mkdir -p "$S/login-root-jobs.service.d"
+printf '[Service]\nEnvironment=GROUP=%s\n' "$G" \
+  > "$S/login-root-jobs.service.d/group.conf"
+# Old timers (#1862): replaced by the folded one.
+for o in copy-sshd-accepted wg-handshakes-snapshot; do
+  $SC disable --now "$o.timer" >/dev/null 2>&1 || true
+  rm -f "$S/$o.timer" "$S/$o.service"
+done
 $SC daemon-reload
-$SC enable --now copy-sshd-accepted.timer
-$SC start copy-sshd-accepted.service
+$SC enable --now login-root-jobs.timer
+$SC start login-root-jobs.service
 echo "Done: $U can read $D/accepted.jsonl"

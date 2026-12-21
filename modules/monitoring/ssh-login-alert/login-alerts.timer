@@ -1,5 +1,5 @@
 [Unit]
-Description=Snapshot WireGuard handshake times every minute
+Description=Post new SSH and VPN logins to GitHub every minute (claude-setup, #1862)
 
 [Timer]
 OnBootSec=1min
