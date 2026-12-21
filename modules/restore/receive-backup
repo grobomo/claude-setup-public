@@ -1,0 +1,228 @@
+#!/usr/bin/env python3
+"""receive-backup (#1811, plan rebuild-phase-7 section 1, step 1a).
+
+The VPS end of a hub backup. It is the forced command:
+  command="/opt/claude-setup/modules/restore/receive-backup",restrict ssh-ed25519 AAAA... ship-backup
+SSH_ORIGINAL_COMMAND is never read (same pattern as deadman-record): the
+only input is stdin, a gzip tar with exactly two regular files,
+hub-TICK.db and hub-TICK.json (the manifest). Members are read as bytes,
+never extracted, so names, links and paths in the tar cannot write anywhere.
+
+Checks, in order; any failure keeps every old copy and logs receive-failed:
+  disk below RECEIVE_DISK_MAX_PCT (80), sizes under RECEIVE_MAX_BYTES,
+  size and SHA-256 equal the manifest, PRAGMA integrity_check = ok on the
+  copy here, MAX(event.id) equals manifest last_event_id, the target name
+  is free (no file, no symlink). Then: rename into place, write backup-ok,
+  prune (keep the newest 8, plus the newest of each of the last 7 days).
+
+env: RECEIVE_DIR (~/backups), DEADMAN_DIR (~/deadman, gets backup-ok),
+RECEIVE_CLOCK_FILE or HUB_CLOCK_FILE (fake clock, else local time),
+RECEIVE_MAX_BYTES (268435456), RECEIVE_DISK_MAX_PCT (80),
+RECEIVE_FAKE_DISK_PCT (tests only). Exit 0 stored, 1 refused.
+"""
+import fcntl, hashlib, json, os, re, shutil, sqlite3, sys, tarfile
+
+NAME = re.compile(r"^hub-(\d{1,12})\.(db|json)$")
+KEEP_LAST, KEEP_DAYS, DAY = 8, 7, 86400
+MANIFEST_MAX = 65536
+
+
+class Refused(Exception):
+    pass
+
+
+def now():
+    f = os.environ.get("RECEIVE_CLOCK_FILE") or os.environ.get("HUB_CLOCK_FILE")
+    if f:
+        return int(open(f).read().strip())
+    import time
+    return int(time.time())
+
+
+def fsync_path(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def write_atomic(path, text):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+def disk_pct(d):
+    fake = os.environ.get("RECEIVE_FAKE_DISK_PCT")
+    if fake:
+        return float(fake)
+    u = shutil.disk_usage(d)
+    return 100.0 * u.used / u.total
+
+
+def read_stream(stream, d, cap):
+    """Return (tick, db_tmp_path, manifest dict). Bytes only, no extract."""
+    db_tmp, manifest, ticks = None, None, set()
+    try:
+        tar = tarfile.open(fileobj=stream, mode="r|gz")
+        for m in tar:
+            mt = NAME.match(m.name)  # bare name only: no "./", no dirs
+            if not m.isreg() or not mt:
+                raise Refused("bad member %r" % m.name[:80])
+            ticks.add(mt.group(1))
+            if mt.group(2) == "json":
+                if manifest is not None or m.size > MANIFEST_MAX:
+                    raise Refused("bad manifest member")
+                manifest = json.loads(tar.extractfile(m).read(MANIFEST_MAX + 1))
+            else:
+                if db_tmp is not None:
+                    raise Refused("two db members")
+                if m.size > cap:
+                    raise Refused("db too big: %d > %d" % (m.size, cap))
+                db_tmp = os.path.join(d, ".incoming-%d.db" % os.getpid())
+                src = tar.extractfile(m)
+                with open(db_tmp, "wb") as out:
+                    while True:
+                        b = src.read(1 << 20)
+                        if not b:
+                            break
+                        out.write(b)
+                    out.flush()
+                    os.fsync(out.fileno())
+        if db_tmp is None or manifest is None or len(ticks) != 1:
+            raise Refused("need hub-TICK.db and hub-TICK.json with one TICK")
+    except BaseException as e:
+        if db_tmp and os.path.exists(db_tmp):
+            os.unlink(db_tmp)
+        if isinstance(e, (tarfile.TarError, OSError, EOFError, ValueError)):
+            raise Refused("bad stream: %s" % str(e)[:80]) from None
+        raise
+    return int(ticks.pop()), db_tmp, manifest
+
+
+def check(db_tmp, manifest, cap):
+    if not isinstance(manifest, dict):
+        raise Refused("manifest is not an object")
+    size = manifest.get("size")
+    if not isinstance(size, int) or size > cap:
+        raise Refused("manifest size refused: %r" % size)
+    if os.path.getsize(db_tmp) != size:
+        raise Refused("size mismatch")
+    h = hashlib.sha256()
+    with open(db_tmp, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    if h.hexdigest() != manifest.get("sha256"):
+        raise Refused("sha256 mismatch")
+    try:
+        c = sqlite3.connect("file:%s?mode=ro" % db_tmp, uri=True, timeout=5)
+        try:
+            res = c.execute("PRAGMA integrity_check").fetchone()[0]
+            if res != "ok":
+                raise Refused("integrity_check: %s" % str(res)[:80])
+            last = c.execute("SELECT COALESCE(MAX(id),0) FROM event").fetchone()[0]
+        finally:
+            c.close()
+    except sqlite3.Error as e:
+        raise Refused("not a usable db: %s" % str(e)[:80]) from None
+    if last != manifest.get("last_event_id"):
+        raise Refused("event id %r != manifest %r" % (last, manifest.get("last_event_id")))
+
+
+def copies(d):
+    ticks = set()
+    for n in os.listdir(d):
+        m = NAME.match(n)
+        if m and m.group(2) == "db":
+            ticks.add(int(m.group(1)))
+    return sorted(ticks)
+
+
+def keep_set(ticks, t_now):
+    keep = set(ticks[-KEEP_LAST:])
+    day_now = t_now // DAY
+    newest_of_day = {}
+    for t in ticks:
+        newest_of_day[t // DAY] = t
+    for day, t in newest_of_day.items():
+        if day_now - KEEP_DAYS < day <= day_now:
+            keep.add(t)
+    return keep
+
+
+def prune(d, t_now):
+    ticks = copies(d)
+    keep = keep_set(ticks, t_now)
+    gone = []
+    for t in ticks:
+        if t not in keep:
+            for ext in ("db", "json"):
+                p = os.path.join(d, "hub-%d.%s" % (t, ext))
+                if os.path.lexists(p):
+                    os.unlink(p)
+            gone.append(t)
+    return gone
+
+
+def receive(stream, d, deadman_dir):
+    cap = int(os.environ.get("RECEIVE_MAX_BYTES") or 268435456)
+    limit = float(os.environ.get("RECEIVE_DISK_MAX_PCT") or 80)
+    pct = disk_pct(d)
+    if pct >= limit:
+        raise Refused("disk %.0f%% >= %.0f%%" % (pct, limit))
+    tick, db_tmp, manifest = read_stream(stream, d, cap)
+    try:
+        check(db_tmp, manifest, cap)
+        db = os.path.join(d, "hub-%d.db" % tick)
+        js = os.path.join(d, "hub-%d.json" % tick)
+        for p in (db, js):
+            if os.path.lexists(p):
+                raise Refused("%s exists%s" % (os.path.basename(p),
+                              " (symlink)" if os.path.islink(p) else ""))
+        write_atomic(js + ".incoming", json.dumps(manifest, sort_keys=True))
+        os.rename(db_tmp, db)
+        os.rename(js + ".incoming", js)
+        fsync_path(d)
+    finally:
+        for p in (db_tmp, os.path.join(d, "hub-%d.json.incoming" % tick)):
+            if os.path.exists(p):
+                os.unlink(p)
+    t = now()
+    os.makedirs(deadman_dir, exist_ok=True)
+    write_atomic(os.path.join(deadman_dir, "backup-ok"), "%d\n" % t)
+    gone = prune(d, t)
+    return tick, manifest["last_event_id"], gone
+
+
+def log(d, text):
+    with open(os.path.join(d, "receive.log"), "a") as f:
+        f.write("%d %s\n" % (now(), text))
+
+
+def main():
+    d = os.environ.get("RECEIVE_DIR") or os.path.expanduser("~/backups")
+    dd = os.environ.get("DEADMAN_DIR") or os.path.expanduser("~/deadman")
+    os.makedirs(d, exist_ok=True)
+    lock = open(os.path.join(d, ".lock"), "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    for n in os.listdir(d):  # left by a killed run; safe under the lock
+        if n.startswith(".incoming-") or n.endswith(".incoming") or n.endswith(".incoming.tmp"):
+            os.unlink(os.path.join(d, n))
+    try:
+        tick, last, gone = receive(sys.stdin.buffer, d, dd)
+    except Refused as e:
+        log(d, "receive-failed %s" % e)
+        print("receive-backup: refused: %s" % e, file=sys.stderr)
+        return 1
+    log(d, "receive-ok hub-%d last_event_id=%d pruned=%s" % (
+        tick, last, ",".join(map(str, gone)) or "-"))
+    print("ok hub-%d last_event_id=%d" % (tick, last))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
