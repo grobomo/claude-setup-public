@@ -115,7 +115,7 @@ printf '#!/bin/bash\n[ "$1" = o/board#11 ] && echo "<!-- ask: q1 -->"\nexit 0\n'
 printf '#!/bin/bash\nprintf "SAY %%s :: %%s\\n" "$1" "$2" >>"%s/log"\nexit 2\n' "$T" >"$T/say2"
 chmod +x "$T/oa" "$T/say2"
 : >"$T/log"; OPEN_ASK_CMD=$T/oa "$S" "$OLD" "$NEW" >/dev/null 2>&1
-chk "open ask: marker is the note's last line" '[ "$(grep -A1 "^SAY o/board#11 ::" $T/log | tail -1)" = "<!-- ask: q1 -->" ]'
+chk "open ask: marker is the note's last line" '[ "$(grep -A2 "^SAY o/board#11 ::" $T/log | sed -n 2p | grep -q "^Evidence: " && grep -A2 "^SAY o/board#11 ::" $T/log | tail -1)" = "<!-- ask: q1 -->" ]'
 chk "no open ask: message unchanged" '[ "$(grep -A1 "^SAY o/board#12 ::" $T/log | grep -c "ask:")" = 0 ]'
 git commit -q --allow-empty -m "#15 only pass (#105)"; P1=$(git rev-parse HEAD)
 cp "$T/b/101" "$T/b/105"
