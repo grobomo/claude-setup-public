@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""fake-gh (#1755): a gh that serves recorded answers and logs every call.
+
+Env: FAKE_GH_DIR (scenario dir; reads gh.json: {"argv joined by space": "stdout text"}
+and optional gh-writes-allowed: one joined argv per line), FAKE_GH_LOG (append file).
+A read with no recorded answer exits 1. Any write call exits 1 and is logged
+"WRITE-DENIED" unless listed in gh-writes-allowed (no-write mode, master plan 11).
+"""
+import json, os, sys
+
+args = sys.argv[1:]
+line = " ".join(args)
+d = os.environ.get("FAKE_GH_DIR", "")
+log = os.environ.get("FAKE_GH_LOG")
+
+def say(tag):
+    if log:
+        with open(log, "a") as f:
+            f.write(f"{tag} {line}\n")
+
+def is_write(a):
+    if len(a) >= 2 and a[0] in ("pr", "issue", "release", "label", "repo", "run", "workflow"):
+        return a[1] not in ("view", "list", "status", "diff", "checks", "download")
+    if a and a[0] == "api":
+        method = "GET"
+        for i, x in enumerate(a):
+            if x in ("-X", "--method") and i + 1 < len(a):
+                method = a[i + 1].upper()
+            if x in ("-f", "-F", "--field", "--raw-field", "--input") and method == "GET":
+                method = "POST"   # gh turns a field into a POST
+        return method != "GET"
+    return a[:1] not in (["search"], ["auth"])
+
+if is_write(args):
+    allowed = []
+    try:
+        allowed = open(os.path.join(d, "gh-writes-allowed")).read().splitlines()
+    except OSError:
+        pass
+    if line not in allowed:
+        say("WRITE-DENIED")
+        print(f"fake-gh: write call not allowed in this scenario: {line}", file=sys.stderr)
+        sys.exit(1)
+    say("WRITE-ALLOWED")
+    sys.exit(0)
+
+try:
+    answers = json.load(open(os.path.join(d, "gh.json")))
+except (OSError, ValueError):
+    answers = {}
+if line in answers:
+    say("READ")
+    sys.stdout.write(answers[line])
+    sys.exit(0)
+say("READ-UNKNOWN")
+print(f"fake-gh: no recorded answer for: {line}", file=sys.stderr)
+sys.exit(1)

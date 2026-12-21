@@ -1,0 +1,21 @@
+{
+ "row": "pipeline-hand-merge-pr",
+ "source": "test_deny_pipeline_actions.sh",
+ "deny": [
+  "tools/hand-merge-pr 12",
+  "cd r && tools/hand-merge-pr 12 --over-changes \"x\"",
+  "python3 tools/hand-merge-pr 12",
+  "tools/keep-output tools/hand-merge-pr 1540",
+  "timeout 60 tools/hand-merge-pr 1540",
+  "env X=1 tools/hand-merge-pr 1540",
+  "nice -n 5 tools/hand-merge-pr 1540",
+  "echo 1540 | xargs tools/hand-merge-pr",
+  "sudo -u claude1 tools/hand-merge-pr 1540",
+  "nohup tools/hand-merge-pr 1540"
+ ],
+ "allow": [
+  "cat tools/hand-merge-pr",
+  "grep 'hand-merge-pr' wiki/x.md",
+  "tools/board list"
+ ]
+}

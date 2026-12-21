@@ -72,3 +72,23 @@ def resolve_bare(n, exists):
     if inw and inm:
         return ""
     return f"{m}#{n}" if inm else (f"{w}#{n}" if inw else "")
+
+
+if __name__ == "__main__":
+    # Shell callers (B9b, #1692): board_repo.py repo|manager|full_ref N|
+    # manager_full_ref N. Prints the value; exit 1 and nothing if unknown.
+    import sys
+    _a = sys.argv[1:]
+    _f = {"repo": board_repo, "manager": manager_repo}
+    _g = {"full_ref": full_ref, "manager_full_ref": manager_full_ref}
+    if len(_a) == 1 and _a[0] in _f:
+        _v = _f[_a[0]]()
+    elif len(_a) == 2 and _a[0] in _g:
+        _v = _g[_a[0]](_a[1])
+    else:
+        print("usage: board_repo.py repo|manager|full_ref N|manager_full_ref N",
+              file=sys.stderr)
+        sys.exit(2)
+    if _v:
+        print(_v)
+    sys.exit(0 if _v else 1)

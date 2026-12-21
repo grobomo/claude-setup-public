@@ -279,10 +279,14 @@ def pace_mode():
         return "ok"
 
 
-def mark_idle(last):
-    """Idle flag for wake-idle-claude.sh (removed when a turn starts)."""
+def mark_idle(last, sid=""):
+    """Idle flag for wake-idle-claude.sh. #1744: claude-idle.sid keeps
+    the Stop input's session_id, so mark-board-working.sh removes the
+    flag only when THIS session's next turn starts (not on a claude -p
+    run of the same user)."""
     try:
         st = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
+        write_mark(os.path.join(st, "claude-idle.sid"), str(sid or "") + "\n")
         write_mark(os.path.join(st, "claude-idle"),
                    time.strftime("%Y-%m-%d %H:%M:%S ") + last.strip()[:300] + "\n")
     except OSError as e:
@@ -742,7 +746,7 @@ def main():
                 return 0
             log(f"{sid} allow: triage pace (weekly cap near), queues empty")
             ls = [l for l in msg.strip().splitlines() if l.strip()]
-            mark_idle(ls[-1] if ls else "triage pace")
+            mark_idle(ls[-1] if ls else "triage pace", data.get("session_id"))
             return 0
         lint = board_lint_once()
         if lint:  # daily board hygiene, shown once
@@ -833,7 +837,7 @@ def main():
             if blk:  # #358
                 log(f"{sid} allow: " + BLOCKED_NOTE.format(len(blk)))
             log(f"{sid} allow ({last.strip()[:60]})")
-            mark_idle(last)
+            mark_idle(last, data.get("session_id"))
             return 0
         with open(os.path.join(HERE, "stop-message.txt"), encoding="utf-8") as f:
             reason = f.read().strip()

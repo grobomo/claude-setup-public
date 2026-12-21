@@ -41,4 +41,23 @@ p=$'wiki/rca/0005-pr.md\nwiki/rca/0006-pr2.md\nwiki/decisions/0009-q.md\ntools/x
 w=$(FAKE_GH_FAIL=1 PATH="$T/bin:$PATH" bash "$D/tools/next-wiki-number" wiki/rca 2>&1 >/dev/null)
 echo "$w" | grep -q warning && ok "gh failure warns" || no "gh failure warns"
 bash "$D/tools/next-wiki-number" wiki/lessons >/dev/null 2>&1 && no "bad dir rejected" || ok "bad dir rejected"
+
+# --- check-wiki-numbers --open-prs (#1531): fake gh with two PR file lists
+cat > "$T/bin/gh" <<'G'
+#!/bin/bash
+[ -n "$FAKE_GH_FAIL" ] && exit 1
+[ "$2" = view ] && { echo "$FAKE_ME"; exit 0; }
+printf '%s' "$FAKE_GH_PATHS"
+G
+op() { PATH="$T/bin:$PATH" bash "$D/tools/check-wiki-numbers" --open-prs "$@"; }
+export FAKE_GH_PATHS=$'10 wiki/decisions/0127-old.md\n20 wiki/decisions/0127-new.md\n20 tools/x\n30 wiki/rca/0005-z.md\n'
+out=$(op 20); rc=$?
+[ $rc -eq 1 ] && echo "$out" | grep -q "older open PR #10" && echo "$out" | grep -q "Next free number: " && ok "newer PR fails, names older + next number" || no "newer PR fails"
+op 10 >/dev/null && ok "older PR passes" || no "older PR passes"
+op 30 >/dev/null && ok "other number passes" || no "other number passes"
+out=$(env -u GITHUB_REF -u PR_NUMBER FAKE_ME=20 bash -c "PATH=\"$T/bin:\$PATH\" bash \"$D/tools/check-wiki-numbers\" --open-prs"); [ $? -eq 1 ] && ok "number from gh pr view" || no "number from gh pr view"
+out=$(FAKE_GH_FAIL=1 op 20); rc=$?
+[ $rc -eq 0 ] && echo "$out" | grep -q "^skip" && ok "gh failure skips, exit 0" || no "gh failure skips"
+mkdir "$T/nogh"; for c in awk dirname git; do ln -s "$(command -v $c)" "$T/nogh/$c"; done
+out=$(PATH="$T/nogh" /bin/bash "$D/tools/check-wiki-numbers" --open-prs 20); [ $? -eq 0 ] && echo "$out" | grep -q "^skip: gh not found" && ok "no gh in PATH exits 0" || no "no gh in PATH"
 exit $fail

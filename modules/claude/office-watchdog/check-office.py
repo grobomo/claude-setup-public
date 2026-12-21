@@ -252,7 +252,16 @@ AGENT_RE = re.compile(r"^worker:\S+ (?:" + "|".join(AGENT_KINDS) + r"):")
 # count of "ALL IDLE: 7 worker-ok cards": a new key is a new alarm.
 LISTS = ((re.compile(r"(START FAILS:)(?: #\d+)+"), r"\1"),
          (re.compile(r"(ALL IDLE:) \d+"), r"\1"),
-         (re.compile(r"(MERGE BACKLOG:).*"), r"\1"))  # #1396
+         (re.compile(r"(MERGE BACKLOG:).*"), r"\1"),  # #1396
+         # #1537: lines whose numbers move while the alarm lasts (587 alarms
+         # a day from a few long ones): keep the kind and the worker only
+         (re.compile(r"(LOW-BUSY \S+) \d+%.*"), r"\1"),
+         (re.compile(r"(LOW-BUSY fleet: \S+ \S+) \d+m"), r"\1"),
+         (re.compile(r"(LOW-SUPPLY:).*"), r"\1"),
+         (re.compile(r"(SLOW-DISPATCH:).*"), r"\1"),
+         (re.compile(r"(HOST-BUSY \S+) \d+m.*"), r"\1"),
+         (re.compile(r"(NO CARDS:) \d+ startable.*"), r"\1"),
+         (re.compile(r"(MERGE STALLED: PR \d+) .*"), r"\1"))
 
 
 def norm(key):

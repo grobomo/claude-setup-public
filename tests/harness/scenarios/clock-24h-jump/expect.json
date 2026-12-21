@@ -1,0 +1,5 @@
+[
+{"call": "GET /journal?task=clock", "count": 4, "list": "entries", "where": {"type": "tick"}},
+{"call": "GET /journal?task=clock", "count": 1, "list": "entries", "where": {"at": 1700011700, "type": "tick"}},
+{"call": "GET /journal?task=clock", "count": 0, "list": "entries", "where": {"at": 1700001800, "type": "tick"}}
+]

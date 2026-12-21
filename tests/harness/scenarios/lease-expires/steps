@@ -1,0 +1,7 @@
+# Lease expires (#1755, plan rebuild-phase-1 "How each exit test runs").
+# Field names follow the contract of #1754; adjust here if it differs.
+call POST /tasks {"title": "lease-expires demo"} -> t
+call POST /tasks/{t.id}/claim {"ttl": 600} -> lease
+# a day on the fake clock is past any lease; any route call then expires it lazily
+advance 1d
+call GET /health

@@ -1,0 +1,4 @@
+[
+  {"call": "GET /tasks/{t.id}", "match": {"state": "ready"}},
+  {"call": "GET /events?after=0", "list": "events", "where": {"type": "lease.expired"}, "count": 1}
+]

@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""run-task (rebuild Phase 4-2, #1771): run ONE claimed task once.
+
+usage: run-task --task ID --lease ID --role ROLE --sock HUB_SOCKET
+                --run-dir DIR [--ttl S] [--token T] [--heartbeat-every S]
+
+The dispatcher (step 4) claims the lease and starts this. It:
+ 1 creates RUN_DIR with bell.json and settings.json; no RUN_DIR, no run;
+ 2 builds the brief (brief.py) from the hub;
+ 3 starts claude in a user scope with timeout (argv from roles/ROLE.json,
+   never hard-coded; no --bare, so deny hooks still run);
+ 4 heartbeats while it lives (heartbeat.py) and kills its own run when
+   the hub says "lease gone" or no heartbeat worked for one lease TTL
+   (the self-fence, on this host's monotonic clock);
+ 5 ends the lease: a valid handoff completes it (status done) or releases
+   it (continue, blocked); ANY failure (exit 143, 137, timeout, invalid
+   handoff, lease gone, self-fence) writes a run_event journal entry and
+   releases the lease. A failure never completes it.
+Step 3 (outcome.py, #1776): the handoff becomes a `handoff` journal
+entry, pain a pain call, questions a user message, a failing done
+check turns `done` into `continue`; a session_state entry every run.
+Exit 0 run ok, 1 run failed, 2 not started. Stdlib only.
+"""
+import argparse
+import json
+import os
+import signal
+import subprocess
+import sys
+import threading
+import time
+import uuid
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+import brief  # noqa: E402
+import heartbeat  # noqa: E402
+import outcome  # noqa: E402
+
+HANDOFF_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "status": {"type": "string", "enum": ["done", "continue", "blocked"]},
+        "summary": {"type": "string"},
+        "pain": {"type": "string"},
+        "questions": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["status", "summary"],
+}
+POLL = 0.1
+
+
+def load_role(roles_dir, role):
+    with open(os.path.join(roles_dir, role + ".json")) as f:
+        return json.load(f)
+
+
+def build_argv(role, brief_text, settings_path):
+    """The exact command. Pure, so a test pins it."""
+    d = role["diet"]
+    cl = ["claude", "-p", brief_text, "--output-format", "json",
+          "--json-schema", json.dumps(HANDOFF_SCHEMA),
+          "--settings", settings_path,
+          "--permission-mode", role["permission_mode"],
+          "--tools", ",".join(d["tools"]),
+          "--setting-sources", d["setting_sources"]]
+    if d.get("disable_slash_commands"):
+        cl.append("--disable-slash-commands")
+    if d.get("strict_mcp_config"):
+        cl += ["--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}']
+    if d.get("no_session_persistence"):
+        cl.append("--no-session-persistence")
+    if role.get("max_budget_usd"):
+        cl += ["--max-budget-usd", str(role["max_budget_usd"])]
+    argv = ["timeout", "--kill-after=%d" % role["kill_after_s"],
+            str(role["time_limit_s"])] + cl
+    if role.get("scope", True):
+        argv = ["systemd-run", "--user", "--scope", "--quiet",
+                "-p", "MemoryMax=%s" % role["memory_max"],
+                "-p", "TasksMax=%d" % role["tasks_max"], "--"] + argv
+    return argv
+
+
+def parse_handoff(stdout):
+    """Return (handoff, None) or (None, reason)."""
+    try:
+        out = json.loads(stdout)
+    except ValueError:
+        return None, "no JSON result"
+    if not isinstance(out, dict):
+        return None, "result is not an object"
+    if out.get("is_error"):
+        return None, "is_error: %s" % out.get("subtype", "?")
+    h = out.get("structured_output")
+    if h is None:
+        try:
+            h = json.loads(out.get("result") or "")
+        except ValueError:
+            return None, "invalid handoff: result is not JSON"
+    if not isinstance(h, dict) or h.get("status") not in ("done", "continue", "blocked") \
+            or not isinstance(h.get("summary"), str):
+        return None, "invalid handoff: needs status and summary"
+    return h, None
+
+
+def session_id_of(stdout):
+    """session_id from the JSON result, or None (fake or broken output)."""
+    try:
+        sid = json.loads(stdout).get("session_id")
+    except (ValueError, AttributeError):
+        return None
+    return sid if isinstance(sid, str) else None
+
+
+def gather_brief(a, role, hub):
+    st, now = hub("GET", "/time")
+    st2, task = hub("GET", "/tasks/" + a.task)
+    if st != 200 or st2 != 200:
+        raise OSError("hub refused time or task")
+    _, j = hub("GET", "/journal?task=" + a.task)
+    _, m = hub("GET", "/messages?to=" + a.task)
+    ents = [{"at": e.get("at", 0), "type": e.get("type"),
+             "text": json.dumps(e.get("body", {}))} for e in (j or {}).get("entries", [])]
+    return brief.build_brief({
+        "now": now["now"], "task": task, "role_rules": role.get("rules"),
+        "messages": [{"from": x.get("from"), "body": x.get("body")}
+                     for x in (m or {}).get("messages", [])],
+        "journal": ents})
+
+
+def kill_group(p, sig):
+    try:
+        os.killpg(p.pid, sig)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def stop_run(p, grace=5):
+    kill_group(p, signal.SIGTERM)
+    try:
+        p.wait(grace)
+    except subprocess.TimeoutExpired:
+        kill_group(p, signal.SIGKILL)
+        p.wait()
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    for k in ("task", "lease", "role", "sock", "run_dir"):
+        ap.add_argument("--" + k.replace("_", "-"), required=True)
+    ap.add_argument("--ttl", type=float)
+    ap.add_argument("--token", default="runner")
+    ap.add_argument("--heartbeat-every", type=float)
+    ap.add_argument("--roles-dir", default=os.path.join(HERE, "roles"))
+    a = ap.parse_args(argv)
+    if not a.role.isalnum():
+        ap.error("--role must be a plain name")
+    role = load_role(a.roles_dir, a.role)
+    ttl = a.ttl or role["lease_ttl_s"]
+    run_id = "r-" + uuid.uuid4().hex[:12]
+
+    def hub(method, path, body=None):
+        return heartbeat.call(a.sock, method, path, body, a.token)
+
+    try:
+        os.makedirs(a.run_dir)
+        heartbeat.write_bell(a.run_dir, {"bell": 0, "messages": 0, "task": a.task})
+        settings = os.path.join(a.run_dir, "settings.json")
+        with open(settings, "w") as f:  # plain-write: one-shot file in a new RUN_DIR
+            json.dump(role.get("settings", {}), f)
+    except OSError as e:
+        print("run-task: no RUN_DIR, run not started: %s" % e, file=sys.stderr)
+        return 2
+    try:
+        text = gather_brief(a, role, hub)
+    except (OSError, KeyError) as e:
+        print("run-task: cannot build brief, run not started: %s" % e, file=sys.stderr)
+        return 2
+    with open(os.path.join(a.run_dir, "brief.txt"), "w") as f:  # plain-write: one-shot file in a new RUN_DIR
+        f.write(text)
+
+    env = dict(os.environ, CLAUDE_ROLE=a.role, TASK_ID=a.task, RUN_ID=run_id,
+               HUB_SOCKET=a.sock, RUN_DIR=a.run_dir)
+    errf = open(os.path.join(a.run_dir, "stderr.log"), "w+")  # plain-write: run log
+    p = subprocess.Popen(build_argv(role, text, settings), env=env, stdout=subprocess.PIPE,
+                         stderr=errf, start_new_session=True, text=True)
+    hb = heartbeat.Heartbeat(a.sock, a.token, a.lease, a.task, ttl, a.run_dir,
+                             every=a.heartbeat_every)
+    hb.start()
+    reason = None
+    out_chunks = []
+    # read stdout in a thread so a chatty run cannot block on a full pipe
+    rd = threading.Thread(target=lambda: out_chunks.append(p.stdout.read()), daemon=True)
+    rd.start()
+    while p.poll() is None:
+        if hb.lease_gone:
+            reason = "lease gone"
+        elif hb.silent_for() > ttl:
+            reason = "self-fence: no heartbeat for %ds" % ttl
+        if reason:
+            stop_run(p)
+            break
+        time.sleep(POLL)
+    hb.stop()
+    rd.join(5)
+    code = p.returncode if p.returncode >= 0 else 128 - p.returncode
+    handoff = None
+    stdout = "".join(c or "" for c in out_chunks)
+    if reason is None:
+        handoff, reason = parse_handoff(stdout)
+        if code != 0 and handoff is not None:
+            handoff, reason = None, "exit %d" % code
+        if reason and code != 0:
+            reason = "exit %d (%s)" % (code, reason)
+    errf.seek(0)
+    tail = errf.read()[-2000:]
+    errf.close()
+
+    if handoff is None:
+        print("run-task: run %s failed: %s" % (run_id, reason), file=sys.stderr)
+    try:
+        outcome.session_state(hub, a.task, run_id, session_id_of(stdout))
+        if handoff is None:
+            hub("POST", "/journal", {"task": a.task, "type": "run_event", "body": {
+                "run_id": run_id, "outcome": "failed", "reason": reason,
+                "exit_code": code, "stderr_tail": tail}})
+            if not hb.lease_gone:
+                hub("POST", "/leases/%s/release" % a.lease, {})
+            return 1
+        rc, status = outcome.finish(hub, role, a.task, a.lease, run_id, handoff)
+        if rc:
+            return rc
+        handoff = dict(handoff, status=status)
+    except OSError as e:
+        print("run-task: hub down at the end, the lease will expire: %s" % e, file=sys.stderr)
+        return 1
+    print(json.dumps({"run_id": run_id, "status": handoff["status"]}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

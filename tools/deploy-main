@@ -59,9 +59,14 @@ SC=${SYSTEMCTL:-systemctl --user}
 HEALTH_CMD=${HEALTH_CMD:-}
 ALARM_CMD=${ALARM_CMD:-}
 CARD_REPO=${CARD_REPO:-}
+NEW_CARD_REPO=${NEW_CARD_REPO:-$CARD_REPO}
 BOARD_ENV=${BOARD_ENV:-$HOME/.config/claude-setup/board.env}
+# B9b (#1692): repos come from tools/board_repo.py. Notes on named cards
+# go to the worker repo, new cards to the manager repo (the same repo
+# when MANAGER_REPO is unset). CARD_REPO (tests) sets both.
 if [ -z "$CARD_REPO" ] && [ -z "${CARD_CMD:-}" ] && [ -r "$BOARD_ENV" ]; then
-  CARD_REPO=$(sed -n 's/^REPO=//p' "$BOARD_ENV" | head -n1)
+  CARD_REPO=$(BOARD_CONFIG=$BOARD_ENV python3 -I "$(dirname "$0")/board_repo.py" repo)
+  NEW_CARD_REPO=$(BOARD_CONFIG=$BOARD_ENV python3 -I "$(dirname "$0")/board_repo.py" manager)
 fi
 ALARM_FILE=$STATE_DIR/deploy-alarm.txt
 LOG=$STATE_DIR/deploy-main.log
@@ -277,9 +282,9 @@ $ask"
     done
     [ $ok = 0 ]
   elif [ -n "${CARD_CMD:-}" ]; then "$CARD_CMD" "$title" "$body"
-  elif [ -n "$CARD_REPO" ]; then
+  elif [ -n "$NEW_CARD_REPO" ]; then
     tag=$("$(dirname "$0")/board" tag 2>/dev/null) || tag="[L4]"  # #414
-    gh issue create -R "$CARD_REPO" --title "$title" --body "$tag $(python3 -I "$(dirname "$0")/link_paths.py" <<<"$body")" >/dev/null
+    gh issue create -R "$NEW_CARD_REPO" --title "$title" --body "$tag $(python3 -I "$(dirname "$0")/link_paths.py" <<<"$body")" >/dev/null
   else false; fi
   # shellcheck disable=SC2181  # status of the if-chain above
   if [ $? = 0 ]; then echo "$setid" >>"$CARDED"
