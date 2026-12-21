@@ -1,5 +1,6 @@
 # 0150: Phone alerts by Web Push, only for deadline events (#1730)
 <!-- Index: 0150 Phone alerts by Web Push, only for deadline events -->
+Topics: comms-app
 
 Status: accepted (manager, 2026-12-20; decision 0069: manager decides)
 

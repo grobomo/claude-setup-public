@@ -1,5 +1,6 @@
 # 0149: Rebuild master plan accepted (#1728)
 <!-- Index: 0149 Rebuild master plan accepted: strangler build of hub, clock, deadlines, pain, claude -p per task -->
+Topics: general workers
 
 Status: accepted (user, 2026-12-20 21:27 CST on #1728: "Ok sounds good to all")
 
