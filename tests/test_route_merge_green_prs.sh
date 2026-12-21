@@ -174,6 +174,8 @@ reset; echo '{"body":"## Plan\nx\n\n## How to test\n\nstep"}' >"$T/body.json"; e
 t "#911 no section: no card" 'merged && ! grep -q "^add " "$T/board.log"'
 reset; echo "$MB" >"$T/body.json"; echo '[]' >"$T/issues.json"; review changes; go
 t "#911 merge refused: no card" '! merged && ! grep -q "^add " "$T/board.log" 2>/dev/null'
+reset; echo '{"body":"## Plan\nx\n\n## Manager step (gsu)\n\nrun it\n\n## How to test\n\nstep"}' >"$T/body.json"; echo '[]' >"$T/issues.json"; go
+t "#1961 Manager step heading: one card" '[ "$(grep -c "^add Queued" "$T/board.log")" = 1 ] && grep -q -- "--label manager" "$T/board.log"'
 reset; echo '{"body":"# Needs the manager\nx"}' >"$T/body.json"; echo '[]' >"$T/issues.json"; go
 t "#911 one-hash heading: no card" '! grep -q "^add " "$T/board.log"'
 
