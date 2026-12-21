@@ -4,7 +4,6 @@
 # Run 1 hub up: source hub. Run 2 hub stopped, mirror written 7 min
 # earlier: source mirror, 7 min old. Run 3 neither: says so.
 # Env from run-scenario: HUB_SOCK HUB_CLOCK_FILE STUB_PID REPO HARNESS_DIR.
-here=$(cd "$(dirname "$0")" && pwd)
 SB=$REPO/modules/runner/session-brief
 export PYTHONPATH=
 fail() { echo "FAIL: $*"; exit 1; }
@@ -24,8 +23,9 @@ api POST "/tasks/$t/claim" '{"ttl":3600}' >/dev/null || fail "claim"
 api POST /journal "{\"task\":\"$t\",\"type\":\"handoff\",\"body\":{\"summary\":\"HANDOFF-TEXT\"}}" >/dev/null || fail "seed handoff"
 api POST /messages '{"to":"user","type":"question","body":"USER-ITEM"}' >/dev/null || fail "seed message"
 
-M=$(mktemp -d)/mirror.json
-trap 'rm -rf "$(dirname "$M")"' EXIT
+D=$(mktemp -d)
+M=$D/mirror.json
+trap 'rm -rf "$D"' EXIT
 # the mirror, as the clock writes it (wiki/plans/rebuild-phase-2.md section 2): now - 7 min
 now=$(cat "$HUB_CLOCK_FILE")
 python3 -I -c '
