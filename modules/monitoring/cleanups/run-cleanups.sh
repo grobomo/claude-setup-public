@@ -26,6 +26,7 @@ check-disk-usage 900 5m /usr/bin/python3 -I $R/modules/monitoring/disk-monitor/c
 archive-done-cards 86400 5m /usr/bin/python3 -I $R/tools/board archive-done
 clean-claude-scratch 86400 10m /usr/bin/python3 -I $R/modules/monitoring/disk-monitor/clean-claude-scratch.py
 prune-podman-images 604800 10m /usr/bin/podman image prune -f
+gh-limit-alert 600 3m /usr/bin/python3 -I $R/tools/alert-gh-limit
 JOBS
 }
 : >"$S/failed"

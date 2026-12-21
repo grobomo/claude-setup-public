@@ -62,6 +62,7 @@ S=$M/weekly-report.service
 t "9 one lock: one ExecStart, under flock" '[ "$(grep -c ^ExecStart= "$S")" = 1 ] && grep -q "^ExecStart=/usr/bin/flock -w [0-9]* %h/.cache/weekly-report.lock " "$S"'
 t "10 OnFailure= raises pain" 'grep -qx "OnFailure=weekly-report-failed.service" "$S" && [ -f "$M/weekly-report-failed.service" ]'
 t "11 timer keeps every old slot, persistent" 'grep -qx "OnCalendar=\*-\*-\* 05,08,18:00:00 America/Chicago" "$M/weekly-report.timer" && grep -qx "OnCalendar=\*-\*-\* 07:00:00" "$M/weekly-report.timer" && grep -qx "OnCalendar=Sun \*-\*-\* 09:00:00 America/Chicago" "$M/weekly-report.timer" && grep -qx Persistent=true "$M/weekly-report.timer"'
+t "13b usage job is listed hourly, env file loaded by the unit (#1948)" 'grep -q "^claude-usage-report" "$T/l" 2>/dev/null || /usr/bin/python3 -I "$P" --list | grep -q "^claude-usage-report"; grep -qx "EnvironmentFile=-%h/.config/claude-setup/usage-report.env" "$S" && grep -qx "OnCalendar=hourly" "$M/weekly-report.timer"'
 old='daily-reflection|major-digest|post-security-digest|review-rcas|weekly-process-note'
 t "12 old units gone from modules and installers" '[ -z "$(cd "$R/modules" && ls */*/*.timer */*/*.service | grep -E "/($old)\.(timer|service)$")" ] && ! grep -rqE "enable --now ($old)\.timer|cp .*($old)\.(timer|service)" "$R/modules" --include=*.sh'
 t "13 job commands are the old ones" '/usr/bin/python3 -I "$P" --list > "$T/l"; grep -q "run-daily-reflection.py" "$T/l" && grep -q "post-daily-reflection.py" "$T/l" && grep -q "report-worker-signals 7" "$T/l"'

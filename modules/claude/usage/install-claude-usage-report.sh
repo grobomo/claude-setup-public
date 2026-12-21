@@ -4,7 +4,7 @@
 # Usage:  sh install-claude-usage-report.sh OWNER/REPO#ISSUE
 # Also sets the status line (install-claude-statusline.sh), which
 # records the weekly %. Undo:
-#   systemctl --user disable --now claude-usage-report.timer
+#   sh ../weekly-report/install-weekly-report.sh --off claude-usage-report
 set -eu
 # A Claude Bash shell has no XDG_RUNTIME_DIR; systemctl/systemd-run --user
 # then cannot find the user bus (#315). RUN_USER_DIR: tests only.
@@ -17,8 +17,8 @@ sh "$HERE/install-claude-statusline.sh"
 E=$HOME/.config/claude-setup/usage-report.env
 mkdir -p "$(dirname "$E")" "$HOME/.config/systemd/user"
 printf 'USAGE_ALERT_TARGET=%s\n' "$T" > "$E"; chmod 600 "$E"
-cp "$HERE/claude-usage-report.service" "$HERE/claude-usage-report.timer" "$HOME/.config/systemd/user/"
-systemctl --user daemon-reload
-systemctl --user enable --now claude-usage-report.timer
-systemctl --user start claude-usage-report.service
-echo "usage report: timer on; page: ~/claude-setup-private/wiki/usage.md"
+# #1948: the hourly job lives in the shared weekly-report timer; the
+# installer also removes the old own timer.
+sh "$HERE/../weekly-report/install-weekly-report.sh" claude-usage-report
+systemctl --user start weekly-report.service
+echo "usage report: job on in weekly-report.timer; page: ~/claude-setup-private/wiki/usage.md"

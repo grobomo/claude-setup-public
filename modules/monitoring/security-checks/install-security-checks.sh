@@ -1,6 +1,6 @@
 #!/bin/sh
 # install-security-checks.sh: install the folded daily security timer and
-# switch off the four old timers it replaces (#1863). Run as your normal
+# switch off the old timers (four, plus renew-server-cert #1948) it replaces (#1863). Run as your normal
 # user. Safe to re-run. The per-job installers still write the env files.
 # Undo: systemctl --user disable --now security-checks.timer
 set -eu
@@ -10,7 +10,7 @@ U=$HOME/.config/systemd/user; mkdir -p "$U"
 cp "$HERE/security-checks.service" "$HERE/security-checks-failed.service" \
   "$HERE/security-checks.timer" "$U/"
 for old in check-cloud-cert-expiry check-repo-fingerprints \
-  check-token-inventory scan-all-repos-for-leaks; do
+  check-token-inventory scan-all-repos-for-leaks renew-server-cert; do
   systemctl --user disable --now "$old.timer" >/dev/null 2>&1 || true
   rm -f "$U/$old.timer" "$U/$old.service"
 done

@@ -25,7 +25,7 @@ check "3 report without #N: refused" '[ $rc -eq 1 ] && [ ! -e "$ENV" ]'
 out=$($I "$(printf 1%.0s $(seq 64))" o/r#1 2>&1); rc=$?
 check "4 anchor that is not the baseline hash: refused" '[ $rc -eq 1 ] && grep -q "not the anchor" <<<"$out" && [ ! -e "$ENV" ]'
 out=$($I "$A" o/r#1 2>&1); rc=$?
-check "5 good anchor: env + units written" '[ $rc -eq 0 ] && grep -q "^GUARD_ANCHOR=$A\$" "$ENV" && grep -q "^GUARD_REPORT=o/r#1\$" "$ENV" && [ -f $HOME/.config/systemd/user/run-security-guard.timer ] && [ -f $HOME/.config/systemd/user/run-security-guard.service ]'
+check "5 good anchor: env + units written" '[ $rc -eq 0 ] && grep -q "^GUARD_ANCHOR=$A\$" "$ENV" && grep -q "^GUARD_REPORT=o/r#1\$" "$ENV" && [ -f $HOME/.config/systemd/user/login-alerts.timer ] && [ ! -e $HOME/.config/systemd/user/run-security-guard.timer ]'
 check "6 env file is mode 600" '[ "$(stat -c %a "$ENV")" = 600 ]'
 out=$($I "$A" o/r#1 2>&1); rc=$?
 check "7 re-run is safe" '[ $rc -eq 0 ]'
@@ -35,9 +35,9 @@ check "8 no baseline: refused" '[ $rc -eq 1 ] && grep -q "no baseline" <<<"$out"
 echo '{"entries":{}}' > "$GUARD_STATE/baseline.json"
 
 # --- units are wired to the real script ---
-U=$D/run-security-guard.service
-check "9 service runs the checker with anchor env, chats, report" 'grep -q "^ExecStart=.*check-security-drift.py check --report \${GUARD_REPORT} --chats " "$U" && grep -q "^EnvironmentFile=.*security-guard.env" "$U"'
-check "10 timer fires every 15 min" 'grep -q "^OnCalendar=\*:0/15" $D/run-security-guard.timer'
+U=$D/../ssh-login-alert/login-alerts.service
+check "9 login-alerts runs the checker job with env, chats, report (#1948)" 'grep -q "run-security-guard 900 .*security-guard.env.*check-security-drift.py check --report .*GUARD_REPORT.* --chats " "$U" && grep -q "^OnFailure=" "$U"'
+check "10 job cadence is 15 min (900 s)" 'grep -q "\"run-security-guard 900 " "$U"'
 
 # --- heartbeat check ---
 export GUARD_ENV=$T/none
