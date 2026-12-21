@@ -58,15 +58,10 @@ mkdir -p "$C"; chmod 700 "$C"
 ( umask 077; printf 'REPO_OWNER=%s\nCOMMS_REPO=%s\n' \
   "$OWNER" "$COMMS" > "$C/leak-scan.env" )
 chmod 600 "$C/leak-scan.env"
-U=$HOME/.config/systemd/user; mkdir -p "$U"
-cp "$HERE/scan-all-repos-for-leaks.service" \
-  "$HERE/scan-all-repos-for-leaks.timer" "$U/"
-systemctl --user daemon-reload
-systemctl --user enable --now \
-  scan-all-repos-for-leaks.timer >/dev/null
+sh "$HERE/../security-checks/install-security-checks.sh" # folded timer (#1863)
 
 box "STEP 3 of 3: FIRST RUN"
-systemctl --user start scan-all-repos-for-leaks.service || true
-journalctl --user -u scan-all-repos-for-leaks -n 8 \
+systemctl --user start security-checks.service || true
+journalctl --user -u security-checks -n 8 \
   --no-pager -o cat
 box "DONE. 'clean' above = no findings."

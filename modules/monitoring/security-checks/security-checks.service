@@ -1,0 +1,20 @@
+[Unit]
+Description=Daily security checks: cloud cert, repo fingerprints, tokens, leak scan (#1863)
+OnFailure=security-checks-failed.service
+
+[Service]
+Type=oneshot
+# "-": a missing file is not an error; the runner skips that job (#1863).
+# Same files the four old units read (user-specific, not in the repo).
+# REPO_OWNER is shared by repo-fingerprints.env and leak-scan.env.
+EnvironmentFile=-%h/.config/claude-setup/repo-fingerprints.env
+EnvironmentFile=-%h/.config/claude-setup/token-inventory.env
+EnvironmentFile=-%h/.config/claude-setup/leak-scan.env
+Environment=GH=%h/.local/bin/gh
+Environment=GITLEAKS=%h/.local/lib/claude-setup/gitleaks
+Environment=CLAUDE_BIN=%h/.local/bin/claude
+# claude lives in ~/.local/bin (#535).
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# One lock inside the runner (flock); exit 1 of a job is "finding", not failure.
+ExecStart=%h/claude-setup/modules/monitoring/security-checks/run-security-checks.sh
+Nice=10

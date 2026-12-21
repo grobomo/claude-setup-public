@@ -26,9 +26,8 @@ claude/role-agents/role-agent-planner claude/role-agents/finish-deploy-requests
 monitoring/review-rcas/review-rcas monitoring/health-checks/run-health-checks
 monitoring/heartbeat/send-heartbeat
 monitoring/disk-monitor/check-disk-usage monitoring/cleanups/cleanups
-monitoring/token-inventory/check-token-inventory
-comms-app/snap-live-app comms-app/watch-verify system/dry-run-reminder system/manager-reminders
-security/cloud-cert/check-cloud-cert-expiry"
+monitoring/security-checks/security-checks
+comms-app/snap-live-app comms-app/watch-verify system/dry-run-reminder system/manager-reminders"
 OK="backup/config-snapshot/save-personal-configs
 social-secretary/social-secretary-today
 system/maintenance/clean-own-tmp
@@ -38,8 +37,7 @@ monitoring/heartbeat/check-manager-session
 monitoring/disk-monitor/clean-claude-scratch
 monitoring/disk-monitor/prune-podman-images
 monitoring/disk-monitor/snapshot-disk-fill
-monitoring/leak-scan/scan-all-repos-for-leaks
-monitoring/repo-fingerprints/check-repo-fingerprints
+monitoring/security-checks/security-checks-failed
 monitoring/security-digest/post-security-digest
 monitoring/security-guard/run-security-guard
 monitoring/security-guard/claude-guard-root-scan

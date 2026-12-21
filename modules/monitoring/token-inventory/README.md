@@ -40,7 +40,7 @@ plan wiki/plans/token-inventory.md.
        sh install-token-inventory.sh OWNER/PRIVATE-REPO
 
 ## Check it worked
-    systemctl --user list-timers check-token-inventory.timer
+    systemctl --user list-timers security-checks.timer
     journalctl --user -u check-token-inventory -n 5 --no-pager
 and the "Token alerts" issue has a "Token check" comment.
 
@@ -48,6 +48,6 @@ and the "Token alerts" issue has a "Token check" comment.
     bash tests/test_check_token_inventory.sh
 
 ## Undo
-    systemctl --user disable --now check-token-inventory.timer
+    systemctl --user disable --now security-checks.timer
     rm ~/.config/systemd/user/check-token-inventory.*
     rm ~/.config/claude-setup/token-inventory.env
