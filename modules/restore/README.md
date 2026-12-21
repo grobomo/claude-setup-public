@@ -44,7 +44,7 @@ authorized_keys line on the VPS, one key per sender:
 
 ## Test
 
-    T=tests/restore
-    python3 -I $T/test_receive_backup.py
+    cd tests/restore
+    python3 -I test_receive_backup.py
 
 Backup size on the VPS: not measured yet (needs the VPS; step 7).
