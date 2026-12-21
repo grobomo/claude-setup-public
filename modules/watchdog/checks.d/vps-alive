@@ -1,0 +1,4 @@
+#!/bin/sh
+# Watchdog check (#1788): the VPS deadman check pushed vps-ok in the last 35 min
+# (mutual watch, modules/deadman/README.md "Interface").
+exec "$(dirname "$0")/../../deadman/deadman-ping" vps-alive
