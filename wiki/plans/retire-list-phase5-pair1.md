@@ -2,7 +2,7 @@
 <!-- Index: Retire list, Phase 5 pair 1 || exact files, units, tests of the old replies and reports path, with a PR split (part of #1728) -->
 Topics: board-and-github workers testing
 
-Status: proposal for step 9 of wiki/plans/rebuild-phase-5.md (delete pair 1). Nothing is deleted here. Every path below was checked with `git ls-files` on origin/main on 2026-12-21; the "who references it" lines are `git grep -l` output, shortened.
+Status: proposed, for step 9 of wiki/plans/rebuild-phase-5.md (delete pair 1). Nothing is deleted here. Every path below was checked with `git ls-files` on origin/main on 2026-12-21; the "who references it" lines are `git grep -l` output, shortened.
 
 Key to the "safe" line: yes = delete once `tools/cutover replies` says `new` and 3 clean days passed. no = keep, or a prior step is needed. wait = an open PR or card (#1878) still edits the file: do not touch before it merges.
 
