@@ -134,14 +134,16 @@ def _save_released(ids, state=None):
     os.rename(tmp, os.path.join(d, RELEASED))
 
 
-def release_builds(held, free_slots, state=None):
+def release_builds(held, free_slots, state=None, record=True):
     """#1924 (Phase 5 step 16): ids of held `imported` cards to release now.
     Each id returned is recorded in cutover/builds-released.json and never
     returned again until rehold_builds, so a rerun cannot release a card twice.
     HELD: [{"id", "priority" (0 = P0, lower first), "hold", "live_router_run",
     "open_pr"}]. Only when builds is new/retired, hold is "imported", and the
     card has no live router run and no open PR. At most FREE_SLOTS ids, in
-    (priority, id) order. The caller removes the hold from each id."""
+    (priority, id) order. The caller removes the hold from each id.
+    record=False (#1944): pick only; release_pass records each id itself,
+    after the hub confirms the clear."""
     if not is_new("builds", state) or free_slots <= 0:
         return []
     done = set(_released(state))
@@ -153,12 +155,12 @@ def release_builds(held, free_slots, state=None):
     for c in ok:
         if len(ids) < free_slots and c["id"] not in ids:
             ids.append(c["id"])
-    if ids:
+    if ids and record:
         _save_released(done | set(ids), state)
     return ids
 
 
-def rehold_builds(held_now, state=None):
+def rehold_builds(held_now, state=None, record=True):
     """Switching builds back to old: ids to hold again with `imported`
     (released earlier and not held now; a card already held is skipped, so
     nothing is held twice). Clears the record, so a later `new` releases anew.
@@ -167,5 +169,103 @@ def rehold_builds(held_now, state=None):
         return []
     now = set(held_now)
     ids = [i for i in _released(state) if i not in now]
-    _save_released([], state)
+    if record:
+        _save_released([], state)
     return ids
+
+
+# --- #1944: the hub side of the release (tools/cutover builds new|old,
+# tools/cutover release-pass SLOTS). Ids are board card numbers
+# (payload.board_card, set by modules/ingest/import_board.py).
+HOLD = "imported"
+
+
+def _hub(sock, method, path, body=None):
+    """(status, parsed JSON or None); (0, None) if the hub is unreachable."""
+    class C(http.client.HTTPConnection):
+        def connect(c):
+            c.sock = socket.socket(socket.AF_UNIX)
+            c.sock.settimeout(10)
+            c.sock.connect(sock)
+    c = C("localhost")
+    try:
+        c.request(method, path, body=None if body is None else json.dumps(body),
+                  headers={"X-Agent-Token": "cutover", "Content-Type": "application/json"})
+        r = c.getresponse()
+        raw = r.read()
+        try:
+            return r.status, json.loads(raw) if raw else None
+        except ValueError:
+            return r.status, None
+    except OSError:
+        return 0, None
+    finally:
+        c.close()
+
+
+def _prio(v):
+    """0 = P0. An int stays; "P2" or "2" -> 2; anything else last (9)."""
+    if isinstance(v, int) and not isinstance(v, bool):
+        return v
+    s = str(v or "").strip().upper().lstrip("P")
+    return int(s) if s.isdigit() else 9
+
+
+def _tasks(sock):
+    """{card: task} for every hub task with a board card. OSError on a hub error."""
+    st, out = _hub(sock, "GET", "/tasks")
+    if st != 200 or not isinstance(out, dict):
+        raise OSError("hub GET /tasks: status %s" % st)
+    by_card = {}
+    for t in out.get("tasks", []):
+        n = (t.get("payload") or {}).get("board_card")
+        if isinstance(n, int):
+            by_card[n] = t
+    return by_card
+
+
+def _set_hold(sock, tid, hold):
+    """True only when the hub answered 200 and the task shows the new hold."""
+    st, t = _hub(sock, "POST", "/tasks/%s/hold" % tid, {"hold": hold} if hold else {})
+    return st == 200 and isinstance(t, dict) and t.get("hold") == hold
+
+
+def release_pass(sock, free_slots, busy, state=None):
+    """Release up to FREE_SLOTS held `imported` tasks, priority order.
+    BUSY: card numbers with a live router run or an open PR (skipped).
+    An id is recorded only after the hub confirms the clear (review nit on
+    #1702): a hub error leaves it unrecorded and the task held, so the
+    next pass tries it again. Returns (released, failed) card lists."""
+    held = {n: t for n, t in _tasks(sock).items() if t.get("hold") == HOLD}
+    cards = [{"id": n, "priority": _prio((t.get("payload") or {}).get("priority")),
+              "hold": HOLD, "live_router_run": n in busy} for n, t in held.items()]
+    released, failed = [], []
+    for n in release_builds(cards, free_slots, state, record=False):
+        if _set_hold(sock, held[n]["id"], None):
+            _save_released(set(_released(state)) | {n}, state)
+            released.append(n)
+        else:
+            failed.append(n)
+    return released, failed
+
+
+def rehold_pass(sock, state=None):
+    """builds back to old: hold again (with `imported`) each card released
+    earlier and not held now. An id leaves the record only after the hub
+    confirms the hold, so old/new/old/new never holds a card twice and a
+    hub error is retried on the next pass. Returns (reheld, failed)."""
+    if is_new("builds", state):
+        return [], []
+    by_card = _tasks(sock)
+    held = [n for n, t in by_card.items() if t.get("hold") == HOLD]
+    reheld, failed = [], []
+    for n in rehold_builds(held, state, record=False):
+        if n in by_card and _set_hold(sock, by_card[n]["id"], HOLD):
+            reheld.append(n)
+        elif n not in by_card:
+            reheld.append(n)  # no hub task (deleted): nothing to hold, drop it
+        else:
+            failed.append(n)
+    left = set(_released(state)) - set(reheld) - set(held)
+    _save_released(left, state)
+    return reheld, failed
