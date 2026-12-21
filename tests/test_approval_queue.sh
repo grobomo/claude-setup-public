@@ -160,7 +160,10 @@ g reset -q --hard "$old" && g update-ref refs/remotes/origin/main "$old"
 mkdir -p "$T/sudo-plans"; echo "# other" > "$T/sudo-plans/other.md"
 out=$($Q plan 10 2>&1); rc=$?
 t "41 plan refused while sudo-plans/ holds a plan" '[ $rc -eq 1 ] && [[ $out == *"other.md"* ]] && [[ $out != *"## #10"* ]]'
-rm -rf "$T/sudo-plans"
+echo "# stale" > "$T/sudo-plan.md"; rm -rf "$T/sudo-plans"
+out=$($Q plan 10 2>&1); rc=$?
+t "41b plan refused while sudo-plan.md exists (#1902)" '[ $rc -eq 1 ] && [[ $out == *"sudo-plan.md exists"* ]] && [[ $out != *"## #10"* ]]'
+rm -f "$T/sudo-plan.md"
 # step 7: limit line
 printf '# Long\n# limit 45\n%s s\n' "$T/bin/good" > "$R/wiki/queue/60.steps"
 printf '# Bad\n# limit 999\n%s s\n' "$T/bin/good" > "$R/wiki/queue/61.steps"

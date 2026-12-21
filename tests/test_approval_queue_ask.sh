@@ -177,6 +177,11 @@ t "18 manual plan staged (#861): exit 0, waiting line, no post, staged plan kept
 out=$($Q plan 10 2>&1); rc=$?
 t "18b plan by hand still refuses (#454 guard)" '[ $rc -eq 1 ] && [[ $out == *"holds other plans"* ]]'
 rm "$T/plans/other.md"
+# #1902: a staged sudo-plan.md (gsu runs it first) also blocks
+printf '# stale\n' > "$T/sudo-plan.md"
+n=$(n_comments); out=$($Q queue-ask 2>&1); rc=$?
+t "18c sudo-plan.md staged (#1902): queue-ask refuses, names it, no post" '[ $rc -eq 1 ] && [[ $out == *"sudo-plan.md exists"* ]] && [ "$(n_comments)" = "$n" ]'
+rm "$T/sudo-plan.md"
 # plan cannot be built (bad step): post nothing
 printf '# Bad\n/bin/false z\n' > "$R/wiki/queue/10.steps"
 g add -A && g commit -qm d && g push -q origin HEAD:main && g fetch -q
