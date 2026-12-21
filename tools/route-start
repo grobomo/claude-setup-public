@@ -283,7 +283,7 @@ def run_script(adj, eff=""):
     `choom -n ADJ --` (util-linux). No choom on the worker's PATH: start
     as before and write one line to the run's .err file (no failure).
     eff: a level from effort() adds `--effort LEVEL` (#1089)."""
-    run = f"timeout -k 10 {LIMIT_S} claude -p --output-format json"
+    run = f"CLAUDE_WORK_SESSION=1 timeout -k 10 {LIMIT_S} claude -p --output-format json"
     if eff:
         run += f" --effort {eff}"
     # #820: the gh shim logs the worker's gh calls (its own state dir)

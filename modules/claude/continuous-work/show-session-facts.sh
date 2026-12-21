@@ -5,6 +5,36 @@
 # max 10,000 characters). Source: https://code.claude.com/docs/en/hooks
 # (SessionStart; read 2026-12-06). Kept cheap: no dnf (memory-heavy).
 # Env: PROJECT_DIR (default: $CLAUDE_PROJECT_DIR, set by Claude Code, else $PWD), SNAPSHOT_LOG.
+# #1833: a `claude -p` helper run (claim judge, reviewers, digests) under
+# this user runs this hook too. It must not show or archive handoff.md,
+# session-state.md or maintenance-result.md (the next work session needs
+# them), and it does not need the facts (~15k tokens per judge run). So:
+# first claude ancestor started with -p/--print (like keep-working-on-stop.py
+# headless(), #84) -> print nothing, change nothing. A -p run that IS a work
+# session (route-start workers, the #1728 runner) sets CLAUDE_WORK_SESSION=1
+# and gets the facts as before. Env (tests): SESSION_HEADLESS (1/0 = force).
+if [ "${CLAUDE_WORK_SESSION:-}" != 1 ]; then
+  case "${SESSION_HEADLESS:-}" in
+    1) exit 0 ;;
+    0) ;;
+    *) python3 -I -c '
+import os, sys
+try:
+    pid = os.getppid()
+    for _ in range(8):
+        if pid <= 1:
+            break
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            argv = f.read().decode(errors="replace").split("\0")
+        if any(os.path.basename(a) == "claude" for a in argv[:2]):
+            sys.exit(0 if ("-p" in argv or "--print" in argv) else 1)
+        with open(f"/proc/{pid}/stat") as f:
+            pid = int(f.read().rsplit(")", 1)[1].split()[1])
+except (OSError, ValueError, IndexError):
+    pass
+sys.exit(1)' 2>/dev/null && exit 0 ;;
+  esac
+fi
 P=${PROJECT_DIR:-${CLAUDE_PROJECT_DIR:-$PWD}}
 SNAP=${SNAPSHOT_LOG:-$HOME/.cache/claude-setup/config-snapshot.log}
 

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# #1833: the hook skips under a claude -p ancestor (a worker runs these tests); force "not headless".
+export SESSION_HEADLESS=0
 # Tests #896: tools/log-memory-hogs. Fake /proc, meminfo and cgroup
 # files: threshold, top-8 order, rate limit, rotate, facts line.
 # Usage: bash tests/test_log_memory_hogs.sh

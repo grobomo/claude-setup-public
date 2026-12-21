@@ -1,4 +1,6 @@
 #!/bin/bash
+# #1833: the hook skips under a claude -p ancestor (a worker runs these tests); force "not headless".
+export SESSION_HEADLESS=0
 # Tests watch-gsu-runs.py with a fake log root and a fake secretary.
 # shellcheck disable=SC2016,SC2034  # checks are eval strings
 W=$(cd "$(dirname "$0")/.." && pwd)/watch-gsu-runs.py

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# #1833: the hook skips under a claude -p ancestor (a worker runs these tests); force "not headless".
+export SESSION_HEADLESS=0
 # Tests #751: `board list` reads the shared cards copy (#669) that
 # cards-json uses. Same output from the copy as from a fetch, no gh
 # call while fresh, a changing command drops it. Fake gh, no network.
