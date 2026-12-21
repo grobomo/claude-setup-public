@@ -13,9 +13,18 @@ set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 container=0 target=${HUB_TARGET:-}
-if [ "${1:-}" = "--container" ]; then container=1; shift; fi
-if [ "${1:-}" = "--target" ]; then target=${2:?}; shift 2; fi
-name=${1:?usage: run-scenario [--container] [--target stub|hub|old-model] NAME}
+# options in any order before NAME (#1971, lesson 1849); anything after NAME is refused
+name=
+while [ $# -gt 0 ]; do
+    case $1 in
+        --container) container=1; shift ;;
+        --target) target=${2:?usage: --target needs stub|hub|old-model}; shift 2 ;;
+        -*) echo "run-scenario: unknown option '$1'" >&2; exit 2 ;;
+        *) name=$1; shift; break ;;
+    esac
+done
+[ -n "$name" ] || { echo "usage: run-scenario [--container] [--target stub|hub|old-model] NAME" >&2; exit 2; }
+if [ $# -gt 0 ]; then echo "run-scenario: unexpected argument '$1' after NAME" >&2; exit 2; fi
 scn=$here/scenarios/$name
 [ -d "$scn" ] || { echo "run-scenario: no scenario '$name'" >&2; exit 1; }
 # no --target, no HUB_TARGET: the scenario may name its own (#1968: rca-0009
