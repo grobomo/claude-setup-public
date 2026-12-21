@@ -8,9 +8,9 @@ export HARNESS_NO_SLOT=1
 fails=0
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; fails=$((fails + 1)); }
-out=$(mktemp)
+T=$(mktemp -d); out=$T/out
 run() { tests/harness/run-scenario --target "$1" "$2" >"$out" 2>&1; echo $?; }
-trap 'rm -f "$out"' EXIT
+trap 'rm -rf "$T"' EXIT
 want() {  # want TARGET SCENARIO RC
     local rc; rc=$(run "$1" "$2")
     if [ "$rc" = "$3" ]; then ok "$2 on $1 -> $rc"; else bad "$2 on $1 -> $rc, wanted $3"; head -3 "$out"; fi
@@ -30,10 +30,8 @@ for d in tests/harness/scenarios/rca-*/; do
     if ls wiki/rca/"$n"-*.md >/dev/null 2>&1 && grep -q "wiki/rca/$n-" "$d/steps"; then ok "$(basename "$d") cites wiki/rca/$n"; else bad "$(basename "$d"): no wiki/rca/$n record cited"; fi
 done
 if command -v systemd-analyze >/dev/null; then
-    T=$(mktemp -d)
     cp modules/hub/hub.service.draft "$T/claude-hub.service"
     if out=$(systemd-analyze verify "$T/claude-hub.service" 2>&1) && [ -z "$out" ]; then ok "hub.service.draft verifies"; else bad "hub.service.draft: $out"; fi
-    rm -rf "$T"
 else
     echo "skip hub.service.draft: no systemd-analyze"
 fi
