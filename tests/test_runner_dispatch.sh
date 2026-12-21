@@ -14,10 +14,11 @@ for s in three-runs kill-9 kill-claude hub-down; do
 done
 if command -v systemd-analyze >/dev/null; then
   D=$(mktemp -d); U=$(mktemp -d)
+  trap 'rm -rf "$D" "$U"' EXIT
   cp modules/runner/runner.service.draft "$U/runner.service"
   cp modules/runner/runner.timer.draft "$U/runner.timer"
   XDG_RUNTIME_DIR=$D systemd-analyze --user verify "$U/runner.service" "$U/runner.timer"
-  rc=$?; rm -rf "$D" "$U"
+  rc=$?
   echo "systemd-analyze verify: rc=$rc"
   [ $rc = 0 ] || fails=$((fails + 1))
 fi
