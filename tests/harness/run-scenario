@@ -53,7 +53,13 @@ for _ in range(100):
 sys.exit(1)' "$HUB_SOCK"; then
     echo "FAIL: stub did not start"; cat "$T/stub.log"; exit 1
 fi
-timeout "$limit" python3 -I "$here/runsteps.py" "$scn"
+export STUB_PID=$stub_pid REPO=$repo
+if [ -x "$scn/run" ]; then
+    # a scenario with its own driver (#1773): it needs to stop the stub, so steps files cannot do it
+    timeout "$limit" "$scn/run"
+else
+    timeout "$limit" python3 -I "$here/runsteps.py" "$scn"
+fi
 rc=$?
 [ "$rc" = 124 ] && echo "FAIL: scenario $name over ${limit}s"
 if [ "$rc" = 0 ] && grep -q '^WRITE-DENIED' "$T/gh.log" 2>/dev/null; then

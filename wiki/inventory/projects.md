@@ -19,3 +19,4 @@ Not repos: **role-agents** and **ux-walker** are modules inside claude-setup-pub
 
 Other repos on the account (89 on 2026-12-06) are the user's older work: **read-only**
 unless the user names one.
+- **session-brief** (`modules/runner/session-brief`, public): brief for a hand-started session: hub, else local mirror, else says none; under 10,000 chars (#1773). Not wired into settings yet (Phase 5).
