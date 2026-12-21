@@ -9,7 +9,9 @@ failed to deliver is retried on the next run; the others are not sent again.
 After each run it pushes `vps-ok NOW` through DEADMAN_PUSH_CMD (if set) so the
 main host can see this check is alive (the watchdog's vps-alive).
 
-env: DEADMAN_DIR, DEADMAN_CHANNELS (see channels.py), DEADMAN_CLOCK_FILE or
+A backup-ok file older than 35 min is a second, separately latched alert (#1827).
+
+env: DEADMAN_RESTORE_CMD (text in that alert), DEADMAN_DIR, DEADMAN_CHANNELS (see channels.py), DEADMAN_CLOCK_FILE or
 HUB_CLOCK_FILE (else local clock), DEADMAN_PUSH_CMD. Exit 0 ok, 1 a channel still pending.
 """
 import json, os, shlex, subprocess, sys
@@ -67,18 +69,47 @@ def check(directory, chans, t):
     return st
 
 
+def check_backup(directory, chans, t):
+    """Own latch for a stale shipped backup (#1827), separate from the ping latch.
+    backup-ok (written by modules/restore/receive-backup) = time of the last good copy.
+    No file = no backup shipped yet: nothing to compare (not an outage)."""
+    try:
+        last = int(open(os.path.join(directory, "backup-ok")).read().strip())
+    except (OSError, ValueError):
+        return {"pending": []}
+    reason = None
+    if t - last > STALE:
+        cmd = os.environ.get("DEADMAN_RESTORE_CMD") or "modules/restore/restore-hub"
+        reason = "backup stale: no good copy for %d min (last at %d, now %d). Restore: %s" % ((t - last) // 60, last, t, cmd)
+    spath = os.path.join(directory, "backup-alert-state.json")
+    st = load(spath, {"open": False, "key": "", "kind": "", "text": "", "pending": []})
+    if reason and not st["open"]:
+        st = {"open": True, "key": "b" + str(t), "kind": "alert", "text": "DEADMAN: " + reason, "pending": [c.name for c in chans]}
+    elif not reason and st["open"]:
+        st = {"open": False, "key": st["key"], "kind": "recovered", "text": "DEADMAN: backup fresh again", "pending": [c.name for c in chans]}
+    if st["pending"]:
+        res = channels.deliver(chans, st["kind"], st["text"], st["key"], only=set(st["pending"]))
+        for name, err in res.items():
+            if err:
+                print("deadman-check: %s failed: %s" % (name, err), file=sys.stderr)
+        st["pending"] = [n for n, err in res.items() if err] + [n for n in st["pending"] if n not in res]
+    channels.write_atomic(spath, json.dumps(st))
+    return st
+
+
 def main():
     d = os.environ.get("DEADMAN_DIR") or os.path.expanduser("~/deadman")
     chans = channels.parse_channels(os.environ.get("DEADMAN_CHANNELS", ""))
     t = now()
     st = check(d, chans, t)
+    bst = check_backup(d, chans, t)
     push = os.environ.get("DEADMAN_PUSH_CMD")
     if push:
         try:
             subprocess.run(shlex.split(push), input="vps-ok %d\n" % t, text=True, capture_output=True, timeout=30)
         except (OSError, subprocess.TimeoutExpired) as e:
             print("deadman-check: push failed: %s" % e, file=sys.stderr)
-    return 1 if st["pending"] else 0
+    return 1 if st["pending"] or bst["pending"] else 0
 
 
 if __name__ == "__main__":
