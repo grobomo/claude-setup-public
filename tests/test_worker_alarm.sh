@@ -366,7 +366,7 @@ chk "O7 5 h, .ok for head: queue state, no alarm" '[ -z "$OUT" ]'
 rm "$REVIEW_DIR/pr-813-aaaaaaaaaaaa.ok"; reset; hb busy; prh 5 $H1; run
 chk "O8 5 h, no .ok: OLD PR" 'has "OLD PR: #1067 PR 813 open 5 h (limit 4)"'
 touch "$REVIEW_DIR/pr-813-aaaaaaaaaaaa.ok"; reset; hb busy; prh 13 $H1; run
-chk "O9 13 h, .ok: no alarm" '[ -z "$OUT" ]'
+chk "O9 13 h, .ok: escalated as ok-wait (#1535)" 'has "open 13 h (limit 4) reason ok-wait ESCALATE (over 3x limit)"'
 reset; hb busy; prh 5 $H0; run
 chk "O10 .ok is for an older head: OLD PR" 'has "open 5 h (limit 4)"'
 # #1522: .ok for an older head, same patch-id -> backlog; else OLD PR
@@ -387,8 +387,8 @@ printf '#!/bin/sh\n[ "$1" = ffffffffffff ]\n' >"$T/carry-newest"; chmod +x "$T/c
 reset; hb busy; prh 5 $H1; ALARM_CARRY_CMD="$T/carry-newest" run
 chk "O17 4+ old .ok, newest carries: no alarm" '[ -z "$OUT" ]'
 rm -f "$REVIEW_DIR"/*.ok; touch "$REVIEW_DIR/pr-813-aaaaaaaaaaaa.ok"
-reset; hb busy; prh 13 $H1; K1=$(WORKER_ALARM_CMD="python3 $S show" ALARM_NOW=$NOW python3 -I "$T/key.py" "$CO")
-NOW=$((T0+3600)); hb busy; prh 14 $H1
+reset; hb busy; prh 5 $H1; K1=$(WORKER_ALARM_CMD="python3 $S show" ALARM_NOW=$NOW python3 -I "$T/key.py" "$CO")
+NOW=$((T0+3600)); hb busy; prh 6 $H1
 K2=$(WORKER_ALARM_CMD="python3 $S show" ALARM_NOW=$NOW python3 -I "$T/key.py" "$CO")
 chk "O11 (no alarm while queued): empty key both times" '[ -z "$K1" ] && [ -z "$K2" ]'
 # two approved + one unapproved: only the unapproved one alarms
@@ -400,6 +400,34 @@ run
 chk "O12 2 approved + 1 not: one OLD PR only" '[ "$(grep -c . <<<"$OUT")" = 1 ] && has "OLD PR: #3 PR 3 open 5 h"'
 reset; hb busy; prh 3 $H1; run
 chk "O13 approved but under 4 h: quiet" '[ -z "$OUT" ]'
+# #1535: one reason per OLD PR line; ESCALATE over 3 x the limit
+# prx AGE_H EXTRA_JSON: PR 813 on head H1 with extra fields
+prx() { printf '[{"number":813,"headRefName":"claude4/1067-x","headRefOid":"%s","createdAt":"%s"%s}]' \
+  "$H1" "$(iso $((NOW-$1*3600)))" "$2" >"$T/prs.json"; }
+RED=',"statusCheckRollup":[{"status":"COMPLETED","conclusion":"FAILURE"}]'
+RUN=',"statusCheckRollup":[{"status":"IN_PROGRESS","conclusion":""}]'
+rm -f "$REVIEW_DIR"/*.ok
+reset; hb busy; prx 5 ""; run
+chk "R1 no .ok at all: reason no-ok" 'has "(limit 4) reason no-ok" && ! has ESCALATE'
+touch "$REVIEW_DIR/pr-813-$(echo $H0|cut -c1-12).ok"
+reset; hb busy; prx 5 ""; ALARM_CARRY_CMD="$T/carry-no" run
+chk "R2 .ok on an older head: reason moved" 'has "reason moved"'
+reset; hb busy; prx 5 "$RED"; ALARM_CARRY_CMD="$T/carry-no" run
+chk "R3 a check failed: reason ci-red" 'has "reason ci-red"'
+reset; hb busy; prx 5 "$RUN"; ALARM_CARRY_CMD="$T/carry-no" run
+chk "R4 a check still running: not ci-red (moved)" 'has "reason moved"'
+reset; hb busy; prx 5 "$RED"',"mergeable":"CONFLICTING"'; run
+chk "R5 conflict + red: reason dirty first" 'has "reason dirty"'
+rm -f "$REVIEW_DIR"/*.ok
+reset; hb busy; prx 12 ""; run
+chk "R6 exactly 12 h (3x): no ESCALATE yet" 'has "open 12 h" && ! has ESCALATE'
+reset; hb busy; prx 13 ""; run
+chk "R7 13 h unapproved: no-ok ESCALATE" 'has "open 13 h (limit 4) reason no-ok ESCALATE (over 3x limit)"'
+touch "$REVIEW_DIR/pr-813-aaaaaaaaaaaa.ok"
+reset; hb busy; prx 11 ""; run
+chk "R8 approved 11 h: still quiet (#1425)" '[ -z "$OUT" ]'
+reset; hb busy; ALARM_OLDPR_HOURS=2 prx 7 ""; ALARM_OLDPR_HOURS=2 run
+chk "R9 limit 2 h, approved 7 h: ok-wait ESCALATE" 'has "open 7 h (limit 2) reason ok-wait ESCALATE"'
 rm -f "$REVIEW_DIR"/*
 export REVIEW_DIR=$T/reviews0
 
