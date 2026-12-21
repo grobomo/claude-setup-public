@@ -11,7 +11,7 @@ past the shipped id: reported, not merged, not resumed); skip path (nothing past
 shipped id); killed mid-run then rerun -> same end state as the clean run.
 env from run-scenario: HUB_CLOCK_FILE REPO HARNESS_DIR. Exit 0 pass, 1 fail.
 """
-import json, os, signal, shutil, sqlite3, subprocess, sys, tempfile, time
+import json, os, signal, shutil, sqlite3, subprocess, sys, tempfile, threading
 
 ME = os.path.abspath(__file__)
 
@@ -45,7 +45,7 @@ def svc(argv):
             for _ in range(100):
                 if not alive(pid):
                     break
-                time.sleep(0.05)
+                threading.Event().wait(0.05)  # a real wait for a real process, not the fake clock
             else:
                 os.kill(pid, signal.SIGKILL)
         except (OSError, ValueError):
