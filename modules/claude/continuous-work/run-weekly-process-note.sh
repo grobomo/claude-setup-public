@@ -16,6 +16,12 @@ TITLE="Weekly process note draft: review and post on #239"
 mkdir -p "$ST" "$(dirname "$LOG")"
 log() { echo "$(date '+%F %T') weekly-note: $*" >> "$LOG"; }
 if [ -e "$ST/STOP-ALL" ]; then log "STOP-ALL set; skipped"; exit 0; fi
+# #1878 (Phase 5 step 7): pair "replies" is new -> the hub reporter owns
+# this report: post nothing. A missing or failing switch tool reads as old.
+CUT=${CUTOVER_CMD-$HERE/../../../tools/cutover}
+if [ -x "$CUT" ] && "$CUT" is-new replies >/dev/null 2>&1; then
+  log "replies switch new: skipped"; exit 0
+fi
 if [ "$(cat "$ST/weekly-note-week" 2>/dev/null)" = "$WEEK" ]; then
   log "$WEEK already handed over; skipped"; exit 0
 fi
