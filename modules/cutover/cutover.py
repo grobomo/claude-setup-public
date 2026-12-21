@@ -12,7 +12,7 @@ import os
 import socket
 import time
 
-PAIRS = ("replies", "review", "builds")
+PAIRS = ("replies", "review", "builds", "board")
 WORDS = ("old", "shadow", "new", "retired")
 SPOOL = "spool.jsonl"
 
@@ -92,3 +92,21 @@ def set_word(pair, word, state=None, sock=None):
         fcntl.flock(f, fcntl.LOCK_EX)
         f.write(json.dumps(entry, sort_keys=True) + "\n")
     return "spool"
+
+
+def guard(pair, who, what, state=None):
+    """#1835 (Phase 6 step 3a): may WHO do WHAT (a column or label write)?
+    Not new: True, no log (old behavior). New: BREAK_GLASS=1 -> True, logged
+    "break-glass"; else False, logged "skipped". Log: cutover/guard.log."""
+    if not is_new(pair, state):
+        return True
+    ok = os.environ.get("BREAK_GLASS") == "1"
+    try:
+        d = _dir(state)
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        with open(os.path.join(d, "guard.log"), "a") as f:
+            f.write("%d %s %s %s %s\n" % (time.time(), pair, who, what,
+                                          "break-glass" if ok else "skipped"))
+    except OSError:
+        pass
+    return ok
