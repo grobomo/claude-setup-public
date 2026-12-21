@@ -15,7 +15,7 @@ export ROUTE_WORKER_TICKS=$T/none
 mkdir -p "$STATE_DIR" "$ROUTE_PROC" "$WORKER_STATUS_DIR" "$REVIEW_DIR"
 echo '[]' >"$T/prs.json"; : >"$T/busy.json"
 NOW=1000000
-run() { OUT=$(ALARM_NOW=$NOW python3 "$S" "$@" 2>&1); }
+run() { OUT=$(ALARM_NOW=$NOW python3 "$S" 2>&1); }
 has() { grep -qF -- "$1" <<<"$OUT"; }
 stale() { # stale heartbeat (60 min) and a running row; fresh seen-state
   rm -f "$STATE_DIR"/* "$ROUTE_DB"
