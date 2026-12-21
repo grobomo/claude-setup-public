@@ -22,6 +22,14 @@ stderr and exit code, nothing buffered.
 - Stacked copies (#1613, RCA 0031): any file with this shim's marker
   text is skipped as "real gh", and GH_SHIM_ACTIVE=1 makes a second
   shim exec gh directly without logging.
+- Hint filter (#1473): gh prints a multi-line "hint: ... gh event listen
+  ..." block on stderr after some commands; it has no official off switch
+  (`gh help environment` lists none), so the shim drops that block
+  (HintFilter) and passes every other stderr byte through unchanged. A
+  "hint:" line plus the lines that follow it (indented, or "hint:" again)
+  is held until the block ends; it is dropped only if it mentions
+  "gh event listen", else written out as it was. Held text is written at
+  EOF. GH_SHIM_NO_FILTER=1 turns the filter off.
 - Logging never breaks a call: any error in it is ignored.
 """
 import os
@@ -96,6 +104,60 @@ def _limit():
         return None
 
 
+class HintFilter:
+    """Streaming stderr filter: drop the "gh event listen" hint block (#1473).
+
+    feed(bytes) returns the bytes safe to write now; finish() returns what is
+    still held. Works on any chunking: a partial line is kept until its
+    newline arrives. A block is a line starting "hint:" plus the lines after
+    it that start with a blank or "hint:".
+    """
+    NEEDLE = b"gh event listen"
+
+    def __init__(self):
+        self.part = b""   # incomplete last line
+        self.block = []   # complete lines of the hint block being held
+
+    @staticmethod
+    def _starts(line):
+        return line.startswith(b"hint:")
+
+    def _close(self):
+        blk, self.block = self.block, []
+        if any(self.NEEDLE in l for l in blk):
+            return b""
+        return b"".join(blk)
+
+    def _line(self, l):
+        """Handle one line (with its newline, or the unterminated last one)."""
+        out = b""
+        if self.block:
+            if l[:1] in (b" ", b"\t") or self._starts(l):
+                self.block.append(l)
+                return out
+            out = self._close()
+        if self._starts(l):
+            self.block.append(l)
+            return out
+        return out + l
+
+    def feed(self, data):
+        lines = (self.part + data).split(b"\n")
+        self.part = lines.pop()
+        return b"".join(self._line(l + b"\n") for l in lines)
+
+    def finish(self):
+        out = self._line(self.part) if self.part else b""
+        self.part = b""
+        return out + self._close()
+
+
+def _write_all(data):
+    while data:
+        n = os.write(2, data)
+        data = data[n:]
+
+
 def main():
     gh = real_gh()
     if not gh:
@@ -107,20 +169,25 @@ def main():
         os.execv(gh, [gh] + args)
     os.environ["GH_SHIM_ACTIVE"] = "1"
     gl = _limit()
-    if gl is None or not gl.ENABLED or os.environ.get("GH_SHIM_SKIP"):
+    # #1473: with the filter off and no limit work, gh just replaces us.
+    plain = gl is None or not gl.ENABLED or os.environ.get("GH_SHIM_SKIP")
+    filt = None if os.environ.get("GH_SHIM_NO_FILTER") else HintFilter()
+    if plain:
         log(args)
-        os.execv(gh, [gh] + args)
-    # #1588: honor the fleet-wide block; stay out of the way of a call that is
-    # already inside gh_limit.run (GH_SHIM_SKIP) or has state off.
-    cap = float(os.environ.get("GH_LIMIT_MAX_SLEEP", "120"))
-    b = gl.blocked_for()
-    if b > cap:
-        print(f"gh blocked by a GitHub secondary rate limit for {int(b)} more seconds",
-              file=sys.stderr)
-        return gl.RC_BLOCKED
-    if b > 0:
-        gl._sleep(b)
-    log(args)
+        if filt is None:
+            os.execv(gh, [gh] + args)
+    else:
+        # #1588: honor the fleet-wide block; stay out of the way of a call
+        # that is already inside gh_limit.run (GH_SHIM_SKIP) or has state off.
+        cap = float(os.environ.get("GH_LIMIT_MAX_SLEEP", "120"))
+        b = gl.blocked_for()
+        if b > cap:
+            print(f"gh blocked by a GitHub secondary rate limit for {int(b)} more seconds",
+                  file=sys.stderr)
+            return gl.RC_BLOCKED
+        if b > 0:
+            gl._sleep(b)
+        log(args)
     # stdout/stdin are inherited; stderr is copied through so a limit answer
     # can be seen and written to the shared block (no retry here: the caller
     # decides, and the next caller waits).
@@ -141,14 +208,16 @@ def main():
         chunk = os.read(r, 4096)
         if not chunk:
             break
-        os.write(2, chunk)
         buf = (buf + chunk)[-4096:]
+        _write_all(filt.feed(chunk) if filt else chunk)
+    if filt:
+        _write_all(filt.finish())
     os.close(r)
     _, st = os.waitpid(pid, 0)
     rc = os.waitstatus_to_exitcode(st)
     if rc < 0:  # killed by a signal: 128+N like a shell
         rc = 128 - rc
-    if rc != 0:
+    if rc != 0 and not plain:
         gl.note_hit(buf.decode("utf-8", "replace"), "shim", args)
     return rc
 

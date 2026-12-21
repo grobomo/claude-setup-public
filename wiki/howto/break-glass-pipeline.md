@@ -4,11 +4,14 @@
 The manager session has a PreToolUse hook (`modules/claude/continuous-work/deny-pipeline-actions.py`, plan step B6 of #1420) that refuses the pipeline's own jobs:
 
 - `tools/hand-merge-pr`
-- `tools/approve-pr`
-- `gh pr merge`
+- `gh pr merge` and the REST merge `gh api .../pulls/N/merge`
 - `tools/board add ... --label worker-ok`
 
-The router and the merge sweep do these; they run outside the hook. Workers never install the hook, so they are not affected.
+Wrappers do not hide them: `tools/keep-output`, `timeout`, `env`, `nice`, `xargs`, `sudo -u X` are skipped when the hook looks for the command (#1751).
+
+`tools/approve-pr N REASON` is NOT denied (#1751): it is how the manager gives the OK a tier S or manager-branch PR needs, and it never merges. A reason is required and `--over-changes` stays denied. Each allowed call is logged to `STATE_DIR/approve-pr.log`.
+
+The router and the merge sweep do the rest; they run outside the hook. Workers never install the hook, so they are not affected.
 
 ## Use it when a person decided the pipeline must be bypassed
 
