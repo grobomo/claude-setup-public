@@ -36,6 +36,10 @@ def validate(name, v, where=""):
             bad.append("%s.%s: not in enum" % (where, k))
         elif p["type"] == "array":
             for i, it in enumerate(x):
+                if "type" in p["items"]:
+                    if not isinstance(it, PY[p["items"]["type"]]):
+                        bad.append("%s.%s[%d]: wrong type" % (where, k, i))
+                    continue
                 bad += validate(p["items"]["$ref"], it, "%s.%s[%d]" % (where, k, i))
     return bad
 
@@ -101,6 +105,21 @@ class Contract(unittest.TestCase):
         t2 = self.new_task()
         l2 = self.claim(t2["id"])
         self.assertEqual(route("POST", "/leases/{id}/release", "/leases/%s/release" % l2["id"], {})["state"], "ready")
+
+    def test_pain_fields_and_unique_open_fingerprint(self):  # contract v2 (#1763)
+        sig = {"kind": "k", "text": "x", "source": "s.a", "severity": 2, "subject": "pr-1",
+               "evidence": "e", "fingerprint": "fp-test"}
+        c = route("POST", "/pain", body=sig)
+        self.assertEqual((c["fingerprint"], c["signal_count"], c["subjects"], c["attempts"]),
+                         ("fp-test", 1, ["pr-1"], 0))
+        self.assertEqual(call("POST", "/pain", sig)[0:2], (409, {"error": "conflict", "field": "fingerprint"}))
+        self.assertEqual(call("POST", "/pain", dict(sig, fingerprint="fp-other"))[0], 201)
+        route("POST", "/cases/{id}/close", "/cases/%s/close" % c["id"], {})
+        self.assertEqual(call("POST", "/pain", sig)[0], 201)  # closed: the fingerprint is free again
+        self.assertEqual(call("POST", "/pain", dict(sig, fingerprint="f3", severity=4))[0], 400)
+        self.assertEqual(call("POST", "/pain", dict(sig, fingerprint="f4", evidence="x" * 2001))[0], 400)
+        self.assertEqual(call("POST", "/pain", {"kind": "k", "text": "x"})[0], 201)  # v1 body still fine
+        self.assertEqual(call("POST", "/pain", {"kind": "k", "text": "x"})[0], 201)
 
     def test_deadlines(self):
         d = route("POST", "/deadlines", body={"due_at": 100, "note": "n"})

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Pain runbook slow-down: placeholder (#1763). The real script comes in
+# step 4 of wiki/plans/rebuild-phase-3.md. Exit 3 = not implemented.
+echo "pain runbook slow-down: not implemented yet" >&2
+exit 3

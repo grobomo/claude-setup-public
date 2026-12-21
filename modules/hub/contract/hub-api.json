@@ -1,6 +1,6 @@
 {
- "version": 1,
- "doc": "Hub API contract. Changes are additive only (new routes, new optional fields); a breaking change needs version 2 and a new file. Unknown fields and unknown query names get 400 {error:unknown_field,field:NAME}. Every route needs header X-Agent-Token except /health and /time. A write may carry Idempotency-Key. Rules 1-6: wiki/plans/rebuild-phase-1.md.",
+ "version": 2,
+ "doc": "Hub API contract. Changes are additive only (new routes, new optional fields); a breaking change needs version 2 and a new file. Unknown fields and unknown query names get 400 {error:unknown_field,field:NAME}. Every route needs header X-Agent-Token except /health and /time. A write may carry Idempotency-Key. Rules 1-6: wiki/plans/rebuild-phase-1.md. Version 2 (#1763): pain and case fields for the pain catalog (additive); at most one non-closed case per fingerprint (409 conflict).",
  "transport": "HTTP/1.1 over a Unix socket, JSON bodies",
  "auth_header": "X-Agent-Token",
  "idempotency_header": "Idempotency-Key",
@@ -191,6 +191,27 @@
     },
     "task_id": {
      "type": "string"
+    },
+    "source": {
+     "type": "string"
+    },
+    "severity": {
+     "type": "integer",
+     "enum": [
+      1,
+      2,
+      3
+     ]
+    },
+    "subject": {
+     "type": "string"
+    },
+    "evidence": {
+     "type": "string",
+     "max_length": 2000
+    },
+    "fingerprint": {
+     "type": "string"
     }
    },
    "required": [
@@ -212,7 +233,11 @@
      "type": "string",
      "enum": [
       "open",
-      "closed"
+      "closed",
+      "runbook",
+      "verifying",
+      "diagnosing",
+      "escalated"
      ]
     },
     "opened_at": {
@@ -222,6 +247,59 @@
      "type": "string"
     },
     "task_id": {
+     "type": "string"
+    },
+    "fingerprint": {
+     "type": "string"
+    },
+    "source": {
+     "type": "string"
+    },
+    "severity": {
+     "type": "integer",
+     "enum": [
+      1,
+      2,
+      3
+     ]
+    },
+    "subject": {
+     "type": "string"
+    },
+    "evidence": {
+     "type": "string"
+    },
+    "owner": {
+     "type": "string"
+    },
+    "runbook": {
+     "type": "string"
+    },
+    "deadline": {
+     "type": "integer"
+    },
+    "signal_count": {
+     "type": "integer"
+    },
+    "subjects": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "first_ts": {
+     "type": "integer"
+    },
+    "last_ts": {
+     "type": "integer"
+    },
+    "attempts": {
+     "type": "integer"
+    },
+    "escalated_at": {
+     "type": "integer"
+    },
+    "parent": {
      "type": "string"
     }
    },

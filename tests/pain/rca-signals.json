@@ -1,0 +1,482 @@
+[
+ {
+  "rca": 1,
+  "signal": {
+   "source": "ingest.sensor",
+   "kind": "cursor_stuck",
+   "severity": 2,
+   "subject": "rca-0001",
+   "evidence": "New GitHub comments did not reach the secretary queue, so a card the user had answered stayed in \"Waiting on user\"."
+  },
+  "expect": {
+   "kind": "cursor_stuck",
+   "owner": "ingest",
+   "runbook": "diagnose-only"
+  }
+ },
+ {
+  "rca": 2,
+  "signal": {
+   "source": "tests.sensor",
+   "kind": "ci_failing",
+   "severity": 2,
+   "subject": "rca-0002",
+   "evidence": "Both e2e legs failed at \"receiver role applies\": the rhel-system-roles logging role said \"tls is enabled in from_senders; you must specify logging_pki_files ca_cert_src and/or ca_cert\"."
+  },
+  "expect": {
+   "kind": "ci_failing",
+   "owner": "tests",
+   "runbook": "diagnose-only"
+  }
+ },
+ {
+  "rca": 3,
+  "signal": {
+   "source": "relay.sensor",
+   "kind": "duplicate_post",
+   "severity": 2,
+   "subject": "rca-0003",
+   "evidence": "One queued reply (outbox row 347) appeared twice on #68. The row had `tries=2` but one `sent_at`."
+  },
+  "expect": {
+   "kind": "duplicate_post",
+   "owner": "relay",
+   "runbook": "diagnose-only"
+  }
+ },
+ {
+  "rca": 4,
+  "signal": {
+   "source": "tests.sensor",
+   "kind": "ci_failing",
+   "severity": 2,
+   "subject": "rca-0004",
+   "evidence": "In the e2e test, rsyslogd on the receiver container cannot read its CA cert, cert or key (\"could not be accessed: Permission denied\"), then fails to apply capabilities (capng_apply=-4) and exits. Every role run that restarts rsyslog fails. The same image, packages and file modes run clean in a local"
+  },
+  "expect": {
+   "kind": "ci_failing",
+   "owner": "tests",
+   "runbook": "diagnose-only"
+  }
+ },
+ {
+  "rca": 5,
+  "signal": {
+   "source": "merger.sensor",
+   "kind": "unchecked_push",
+   "severity": 2,
+   "subject": "rca-0005",
+   "evidence": "Commit 9f05056 held a wiki page that linked to wiki/howto/status-line.md, but that page was not in the commit. It was written while ship was running."
+  },
+  "expect": {
+   "kind": "unchecked_push",
+   "owner": "merger",
+   "runbook": "diagnose-only"
+  }
+ },
+ {
+  "rca": 6,
+  "signal": {
+   "source": "sync.sensor",
+   "kind": "state_mismatch",
+   "severity": 1,
+   "subject": "rca-0006",
+   "evidence": "The todo app's list put 33 cards under \"Backlog\": 22 in Verify, 8 Parked, 3 real Backlog."
+  },
+  "expect": {
+   "kind": "state_mismatch",
+   "owner": "sync",
+   "runbook": "resync-from-hub"
+  }
+ },
+ {
+  "rca": 7,
+  "signal": {
+   "source": "sync.sensor",
+   "kind": "state_mismatch",
+   "severity": 1,
+   "subject": "rca-0007",
+   "evidence": "The todo app's status line said #68; the Now group on the board held #133."
+  },
+  "expect": {
+   "kind": "state_mismatch",
+   "owner": "sync",
+   "runbook": "resync-from-hub"
+  }
+ },
+ {
+  "rca": 8,
+  "signal": {
+   "source": "tests.sensor",
+   "kind": "ci_failing",
+   "severity": 2,
+   "subject": "rca-0008",
+   "evidence": "The #144 ship (public 345fb57) served a chat.js that does not parse: the chat page loads but shows nothing. The live app was not restarted, so the phone never got it."
+  },
+  "expect": {
+   "kind": "ci_failing",
+   "owner": "tests",
+   "runbook": "diagnose-only"
+  }
+ },
+ {
+  "rca": 9,
+  "signal": {
+   "source": "runner.sensor",
+   "kind": "handoff_missing",
+   "severity": 2,
+   "subject": "rca-0009",
+   "evidence": "restart-claude-work.sh found no handoff; it had been renamed handoff.md.done-* seconds after I wrote it. No restart."
+  },
+  "expect": {
+   "kind": "handoff_missing",
+   "owner": "runner",
+   "runbook": "restore-handoff"
+  }
+ },
+ {
+  "rca": 10,
+  "signal": {
+   "source": "hub-owner.sensor",
+   "kind": "store_locked",
+   "severity": 3,
+   "subject": "rca-0010",
+   "evidence": "Other secretary calls crashed with `sqlite3.OperationalError: database is locked`. Example in the user journal, 2026-12-11 11:16 CST: watch-gsu-runs -> `tools/secretary` -> `migrate()` -> UPDATE -> locked."
+  },
+  "expect": {
+   "kind": "store_locked",
+   "owner": "hub-owner",
+   "runbook": "restart-unit"
+  }
+ },
+ {
+  "rca": 11,
+  "signal": {
+   "source": "ingest.sensor",
+   "kind": "bad_post",
+   "severity": 2,
+   "subject": "rca-0011",
+   "evidence": "Six replies on 2026-12-11, 22:45-22:52 CST, ended with the literal text ` --react +1` (one with ` --react`). The intended +1 reactions on the user's comments never happened. Evidence: outbox rows 741-745 and 747 in secretary.db."
+  },
+  "expect": {
+   "kind": "bad_post",
+   "owner": "ingest",
+   "runbook": "diagnose-only"
+  }
+ },
+ {
+  "rca": 12,
+  "signal": {
+   "source": "tests.sensor",
+   "kind": "ci_failing",
+   "severity": 2,
+   "subject": "rca-0012",
+   "evidence": "Three ships in a row (about 20 min each) failed the CI job take-screenshots, each on a different check. The last failure, \"#176 Create below the fold\" (606.9 > 600 px), did not happen on the next run."
+  },
+  "expect": {
+   "kind": "ci_failing",
+   "owner": "tests",
+   "runbook": "diagnose-only"
+  }
+ },
+ {
+  "rca": 13,
+  "signal": {
+   "source": "ingest.sensor",
+   "kind": "bad_post",
+   "severity": 2,
+   "subject": "rca-0013",
+   "evidence": "A long reply typed in the app failed with \"bad json\", or reached GitHub cut short with no warning."
+  },
+  "expect": {
+   "kind": "bad_post",
+   "owner": "ingest",
+   "runbook": "diagnose-only"
+  }
+ },
+ {
+  "rca": 14,
+  "signal": {
+   "source": "sync.sensor",
+   "kind": "state_mismatch",
+   "severity": 1,
+   "subject": "rca-0014",
+   "evidence": "The status line named three issues; the app's Now group held two of them, or an old card."
+  },
+  "expect": {
+   "kind": "state_mismatch",
+   "owner": "sync",
+   "runbook": "resync-from-hub"
+  }
+ },
+ {
+  "rca": 15,
+  "signal": {
+   "source": "log-role.sensor",
+   "kind": "data_wiped",
+   "severity": 3,
+   "subject": "rca-0015",
+   "evidence": "On VPS2: nothing listened on port 6514, no /var/log/remote, and rsyslog said \"cannot connect to ...:6514: Connection refused\" every 10-20 s. VPS2 is both receiver and sender."
+  },
+  "expect": {
+   "kind": "data_wiped",
+   "owner": "log-role",
+   "runbook": "diagnose-only"
+  }
+ },
+ {
+  "rca": 16,
+  "signal": {
+   "source": "ingest.sensor",
+   "kind": "bad_post",
+   "severity": 2,
+   "subject": "rca-0016",
+   "evidence": "Two public issue comments said only \"[claude] reply\" (#48, #235). The user saw a meaningless message from me."
+  },
+  "expect": {
+   "kind": "bad_post",
+   "owner": "ingest",
+   "runbook": "diagnose-only"
+  }
+ },
+ {
+  "rca": 17,
+  "signal": {
+   "source": "ingest.sensor",
+   "kind": "bad_post",
+   "severity": 2,
+   "subject": "rca-0017",
+   "evidence": "On #177 I asked a question with an ask marker, but the comms app showed no answer buttons. The user had to type the answer."
+  },
+  "expect": {
+   "kind": "bad_post",
+   "owner": "ingest",
+   "runbook": "diagnose-only"
+  }
+ },
+ {
+  "rca": 18,
+  "signal": {
+   "source": "dispatcher.sensor",
+   "kind": "tool_crash",
+   "severity": 3,
+   "subject": "rca-0018",
+   "evidence": "`claude-work.log` 05:26:43: `route-prs claude2 248: rc=126 ... /usr/bin/python3: Argument list too long`, then `wake: router failed (rc 1)`. The router did nothing that tick: no shadow review, no new card, no fix runs."
+  },
+  "expect": {
+   "kind": "tool_crash",
+   "owner": "dispatcher",
+   "runbook": "diagnose-only"
+  }
+ },
+ {
+  "rca": 19,
+  "signal": {
+   "source": "merger.sensor",
+   "kind": "main_red",
+   "severity": 3,
+   "subject": "rca-0019",
+   "evidence": "The `take-screenshots` workflow's `comms-app` job failed on main and on every later PR: shellcheck SC2086 (unquoted `$TP`) and SC1091 (cannot follow `lib/free_port.sh`) in `modules/comms-app/tests/take-screenshots.sh`."
+  },
+  "expect": {
+   "kind": "main_red",
+   "owner": "merger",
+   "runbook": "freeze-merges"
+  }
+ },
+ {
+  "rca": 20,
+  "signal": {
+   "source": "dispatcher.sensor",
+   "kind": "tool_crash",
+   "severity": 3,
+   "subject": "rca-0020",
+   "evidence": "Every router tick from 21:53 to 22:00 CST failed: `ValueError: could not convert string to float: ''` in `limits_high` (tools/route-cards-to-workers). No worker got a fix run or a card for 8 minutes."
+  },
+  "expect": {
+   "kind": "tool_crash",
+   "owner": "dispatcher",
+   "runbook": "diagnose-only"
+  }
+ },
+ {
+  "rca": 21,
+  "signal": {
+   "source": "limiter.sensor",
+   "kind": "idle_with_work",
+   "severity": 2,
+   "subject": "rca-0021",
+   "evidence": "claude2, claude3 and claude4 did nothing with ~20 cards queued. The user had to come to the terminal to ask why."
+  },
+  "expect": {
+   "kind": "idle_with_work",
+   "owner": "limiter",
+   "runbook": "diagnose-only"
+  }
+ },
+ {
+  "rca": 22,
+  "signal": {
+   "source": "sync.sensor",
+   "kind": "state_mismatch",
+   "severity": 1,
+   "subject": "rca-0022",
+   "evidence": "The manager's task line named a card that was not in the Now column: once \"#394\", a PR / Verify card. The app then showed the manager working on nothing in Now."
+  },
+  "expect": {
+   "kind": "state_mismatch",
+   "owner": "sync",
+   "runbook": "resync-from-hub"
+  }
+ },
+ {
+  "rca": 23,
+  "signal": {
+   "source": "reviewer.sensor",
+   "kind": "verdict_invalid",
+   "severity": 2,
+   "subject": "rca-0023",
+   "evidence": "The auto-review asked for a PR-body change only (a lesson/source waiver sentence; grade-worker-pr said lesson FAIL). The worker edited the body and nothing else. No new review ran. The router kept starting fix runs until the cap (2 runs wasted) and the manager merged by hand."
+  },
+  "expect": {
+   "kind": "verdict_invalid",
+   "owner": "reviewer",
+   "runbook": "requeue-review"
+  }
+ },
+ {
+  "rca": 24,
+  "signal": {
+   "source": "sync.sensor",
+   "kind": "state_mismatch",
+   "severity": 1,
+   "subject": "rca-0024",
+   "evidence": "- After a refresh the Now cards had no status blocks at all. - The Manager block floated above the Now group naming a card in Verify, so Manager worked \"without a card in Now\"."
+  },
+  "expect": {
+   "kind": "state_mismatch",
+   "owner": "sync",
+   "runbook": "resync-from-hub"
+  }
+ },
+ {
+  "rca": 25,
+  "signal": {
+   "source": "ingest.sensor",
+   "kind": "unread_attachment",
+   "severity": 1,
+   "subject": "rca-0025",
+   "evidence": "58 screenshots posted since 12-10. Transcripts (complete since 12-05) show 2 ever opened, both by hand in #621. The user drew the picture to explain a problem and got a reply that ignored it."
+  },
+  "expect": {
+   "kind": "unread_attachment",
+   "owner": "ingest",
+   "runbook": "retry-task"
+  }
+ },
+ {
+  "rca": 26,
+  "signal": {
+   "source": "ingest.sensor",
+   "kind": "guard_refused",
+   "severity": 1,
+   "subject": "rca-0026",
+   "evidence": "The 05:07 run of the daily reflection did not post. `secretary say` refused: \"the user runs no commands except gsu: type open new closed\". The comment was re-posted by hand on #223."
+  },
+  "expect": {
+   "kind": "guard_refused",
+   "owner": "ingest",
+   "runbook": "diagnose-only"
+  }
+ },
+ {
+  "rca": 27,
+  "signal": {
+   "source": "merger.sensor",
+   "kind": "stuck_pr",
+   "severity": 2,
+   "subject": "rca-0027",
+   "evidence": "`review-worker-pr` refused (\"empty or too long fix\"). The merge sweep then got rc 2 \"no saved review ... (auto-review refused: ...)\" from `self-merge-pr --saved-review` on every tick, logged \"next tick\" and did nothing else. Nobody was told. The manager's \"Manager: OK\" did not help."
+  },
+  "expect": {
+   "kind": "stuck_pr",
+   "owner": "merger",
+   "runbook": "requeue-review"
+  }
+ },
+ {
+  "rca": 28,
+  "signal": {
+   "source": "runner.sensor",
+   "kind": "unsaved_work",
+   "severity": 3,
+   "subject": "rca-0028",
+   "evidence": "The journal said \"work: remote: not saved\" for a remote worker stopped by stop-all. Uncommitted work on the remote host was lost."
+  },
+  "expect": {
+   "kind": "unsaved_work",
+   "owner": "runner",
+   "runbook": "restore-handoff"
+  }
+ },
+ {
+  "rca": 29,
+  "signal": {
+   "source": "merger.sensor",
+   "kind": "past_due",
+   "severity": 2,
+   "subject": "rca-0029",
+   "evidence": "The daily scorecard said: oldest open worker PR #674 waits 9.6 h; limit 4. The scorecard is right: `oldest_pr()` in `modules/claude/daily-reflection/score-manager.py` takes `now - createdAt` of the oldest open PR on a `claudeN/` branch. Nothing is wrong with the timer or the limit."
+  },
+  "expect": {
+   "kind": "past_due",
+   "owner": "merger",
+   "runbook": "diagnose-only"
+  }
+ },
+ {
+  "rca": 30,
+  "signal": {
+   "source": "merger.sensor",
+   "kind": "verdict_stale",
+   "severity": 2,
+   "subject": "rca-0030",
+   "evidence": "Scorecard: oldest open worker PR #1015 waits 8.0 h; limit 4. The scorecard is right (createdAt, see lesson #1067)."
+  },
+  "expect": {
+   "kind": "verdict_stale",
+   "owner": "merger",
+   "runbook": "requeue-review"
+  }
+ },
+ {
+  "rca": 31,
+  "signal": {
+   "source": "limiter.sensor",
+   "kind": "resource_oom",
+   "severity": 3,
+   "subject": "rca-0031",
+   "evidence": "- Web app (comms-app) down from 19:18:54 CST. - Manager tmux pane dead; restarts at 19:22, 19:27, 19:32 died within seconds; the restart backoff stopped trying at 19:37. - Nobody answered the user for 45+ min."
+  },
+  "expect": {
+   "kind": "resource_oom",
+   "owner": "limiter",
+   "runbook": "slow-down"
+  }
+ },
+ {
+  "rca": 32,
+  "signal": {
+   "source": "merger.sensor",
+   "kind": "past_due",
+   "severity": 2,
+   "subject": "rca-0032",
+   "evidence": "Scorecard: oldest open worker PR #1057 waits 28.3 h; limit 4. The scorecard is right (createdAt, lesson #1067)."
+  },
+  "expect": {
+   "kind": "past_due",
+   "owner": "merger",
+   "runbook": "diagnose-only"
+  }
+ }
+]

@@ -1,0 +1,325 @@
+{
+ "version": 1,
+ "doc": "One row per pain kind (wiki/plans/rebuild-phase-3.md). fixes_cause n means the runbook cannot fix the cause, so the row uses diagnose-only. A kind not listed here opens a case with owner manager and runbook diagnose-only.",
+ "storm": {
+  "cases": 5,
+  "window_min": 10
+ },
+ "runbooks": [
+  "diagnose-only",
+  "freeze-merges",
+  "requeue-review",
+  "restart-unit",
+  "restore-handoff",
+  "resync-from-hub",
+  "retry-task",
+  "slow-down"
+ ],
+ "kinds": {
+  "cursor_stuck": {
+   "rcas": [
+    1
+   ],
+   "owner": "ingest",
+   "runbook": "diagnose-only",
+   "fixes_cause": "n",
+   "sensor": "check-ingest-mark-moves",
+   "settle_s": 0,
+   "deadline_min": 60,
+   "severity": 2,
+   "groupable": false
+  },
+  "ci_failing": {
+   "rcas": [
+    2,
+    4,
+    8,
+    12
+   ],
+   "owner": "tests",
+   "runbook": "diagnose-only",
+   "fixes_cause": "n",
+   "sensor": "check-ci-green",
+   "settle_s": 0,
+   "deadline_min": 240,
+   "severity": 2,
+   "groupable": true
+  },
+  "data_wiped": {
+   "rcas": [
+    15
+   ],
+   "owner": "log-role",
+   "runbook": "diagnose-only",
+   "fixes_cause": "n",
+   "sensor": "check-log-receiver-up",
+   "settle_s": 0,
+   "deadline_min": 60,
+   "severity": 3,
+   "groupable": false
+  },
+  "duplicate_post": {
+   "rcas": [
+    3
+   ],
+   "owner": "relay",
+   "runbook": "diagnose-only",
+   "fixes_cause": "n",
+   "sensor": "check-no-duplicate-post",
+   "settle_s": 0,
+   "deadline_min": 120,
+   "severity": 2,
+   "groupable": false
+  },
+  "unchecked_push": {
+   "rcas": [
+    5
+   ],
+   "owner": "merger",
+   "runbook": "diagnose-only",
+   "fixes_cause": "n",
+   "sensor": "check-pushed-tree-checked",
+   "settle_s": 0,
+   "deadline_min": 120,
+   "severity": 2,
+   "groupable": false
+  },
+  "state_mismatch": {
+   "rcas": [
+    6,
+    7,
+    14,
+    22,
+    24
+   ],
+   "owner": "sync",
+   "runbook": "resync-from-hub",
+   "fixes_cause": "y",
+   "sensor": "check-projection-matches-hub",
+   "settle_s": 60,
+   "deadline_min": 60,
+   "severity": 1,
+   "groupable": true
+  },
+  "handoff_missing": {
+   "rcas": [
+    9
+   ],
+   "owner": "runner",
+   "runbook": "restore-handoff",
+   "fixes_cause": "y",
+   "sensor": "check-handoff-present",
+   "settle_s": 30,
+   "deadline_min": 30,
+   "severity": 2,
+   "groupable": false
+  },
+  "store_locked": {
+   "rcas": [
+    10
+   ],
+   "owner": "hub-owner",
+   "runbook": "restart-unit",
+   "fixes_cause": "y",
+   "sensor": "check-store-writable",
+   "settle_s": 30,
+   "deadline_min": 30,
+   "severity": 3,
+   "groupable": false
+  },
+  "bad_post": {
+   "rcas": [
+    11,
+    13,
+    16,
+    17
+   ],
+   "owner": "ingest",
+   "runbook": "diagnose-only",
+   "fixes_cause": "n",
+   "sensor": "check-no-bad-post",
+   "settle_s": 0,
+   "deadline_min": 120,
+   "severity": 2,
+   "groupable": true
+  },
+  "guard_refused": {
+   "rcas": [
+    26
+   ],
+   "owner": "ingest",
+   "runbook": "diagnose-only",
+   "fixes_cause": "n",
+   "sensor": "check-reply-posted",
+   "settle_s": 0,
+   "deadline_min": 120,
+   "severity": 1,
+   "groupable": true
+  },
+  "tool_crash": {
+   "rcas": [
+    18,
+    20
+   ],
+   "owner": "dispatcher",
+   "runbook": "diagnose-only",
+   "fixes_cause": "n",
+   "sensor": "check-tool-runs",
+   "settle_s": 0,
+   "deadline_min": 30,
+   "severity": 3,
+   "groupable": false
+  },
+  "main_red": {
+   "rcas": [
+    19
+   ],
+   "owner": "merger",
+   "runbook": "freeze-merges",
+   "fixes_cause": "y",
+   "sensor": "check-main-green",
+   "settle_s": 300,
+   "deadline_min": 60,
+   "severity": 3,
+   "groupable": false
+  },
+  "idle_with_work": {
+   "rcas": [
+    21
+   ],
+   "owner": "limiter",
+   "runbook": "diagnose-only",
+   "fixes_cause": "n",
+   "sensor": "check-no-idle-with-work",
+   "settle_s": 0,
+   "deadline_min": 60,
+   "severity": 2,
+   "groupable": false
+  },
+  "verdict_invalid": {
+   "rcas": [
+    23
+   ],
+   "owner": "reviewer",
+   "runbook": "requeue-review",
+   "fixes_cause": "y",
+   "sensor": "check-verdict-valid",
+   "settle_s": 120,
+   "deadline_min": 120,
+   "severity": 2,
+   "groupable": true
+  },
+  "verdict_stale": {
+   "rcas": [
+    30
+   ],
+   "owner": "merger",
+   "runbook": "requeue-review",
+   "fixes_cause": "y",
+   "sensor": "check-verdict-fresh",
+   "settle_s": 120,
+   "deadline_min": 120,
+   "severity": 2,
+   "groupable": true
+  },
+  "unread_attachment": {
+   "rcas": [
+    25
+   ],
+   "owner": "ingest",
+   "runbook": "retry-task",
+   "fixes_cause": "y",
+   "sensor": "check-attachment-read",
+   "settle_s": 120,
+   "deadline_min": 120,
+   "severity": 1,
+   "groupable": true
+  },
+  "hook_deny_repeat": {
+   "rcas": [],
+   "owner": "runner",
+   "runbook": "retry-task",
+   "fixes_cause": "y",
+   "sensor": "check-no-repeat-deny",
+   "settle_s": 120,
+   "deadline_min": 60,
+   "severity": 2,
+   "groupable": true
+  },
+  "stuck_pr": {
+   "rcas": [
+    27
+   ],
+   "owner": "merger",
+   "runbook": "requeue-review",
+   "fixes_cause": "y",
+   "sensor": "check-pr-moving",
+   "settle_s": 120,
+   "deadline_min": 120,
+   "severity": 2,
+   "groupable": true
+  },
+  "unsaved_work": {
+   "rcas": [
+    28
+   ],
+   "owner": "runner",
+   "runbook": "restore-handoff",
+   "fixes_cause": "y",
+   "sensor": "check-work-saved",
+   "settle_s": 30,
+   "deadline_min": 60,
+   "severity": 3,
+   "groupable": false
+  },
+  "past_due": {
+   "rcas": [
+    29,
+    32
+   ],
+   "owner": "merger",
+   "runbook": "diagnose-only",
+   "fixes_cause": "n",
+   "sensor": "check-not-past-due",
+   "settle_s": 0,
+   "deadline_min": 240,
+   "severity": 2,
+   "groupable": true
+  },
+  "resource_oom": {
+   "rcas": [
+    31
+   ],
+   "owner": "limiter",
+   "runbook": "slow-down",
+   "fixes_cause": "y",
+   "sensor": "check-memory-free",
+   "settle_s": 300,
+   "deadline_min": 30,
+   "severity": 3,
+   "groupable": false
+  },
+  "hub_down": {
+   "rcas": [],
+   "owner": "hub-owner",
+   "runbook": "diagnose-only",
+   "fixes_cause": "n",
+   "sensor": "check-hub-health",
+   "settle_s": 0,
+   "deadline_min": 15,
+   "severity": 3,
+   "groupable": false
+  },
+  "storm": {
+   "rcas": [],
+   "owner": "manager",
+   "runbook": "diagnose-only",
+   "fixes_cause": "n",
+   "sensor": "check-storm-children-closed",
+   "settle_s": 0,
+   "deadline_min": 60,
+   "severity": 3,
+   "groupable": false
+  }
+ }
+}

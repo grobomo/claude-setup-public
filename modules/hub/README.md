@@ -6,7 +6,7 @@ The coordination hub of the rebuild (plan: wiki/plans/rebuild-phase-1.md, part o
 
 ## Contract
 
-`contract/hub-api.json` is the single source of truth: types (JSON Schema subset), routes, error codes. It has a `version` field. Changes are additive only: new routes and new optional fields. A breaking change needs a new version and a new file. Unknown fields are rejected with 400 `{"error":"unknown_field","field":NAME}`.
+`contract/hub-api.json` is the single source of truth: types (JSON Schema subset), routes, error codes. It has a `version` field. Changes are additive only: new routes and new optional fields. A breaking change needs a new version and a new file. An additive change bumps `version` (manager decision, #1763: now 2). Unknown fields are rejected with 400 `{"error":"unknown_field","field":NAME}`.
 
 Check it: `python3 -I tests/hub/test_contract_schema.py`.
 
@@ -20,3 +20,7 @@ In test mode the hub reads its time from the file named by the environment varia
 - Any valid token (the header value) is accepted and becomes the agent name. A lease can only be changed by its agent (403 otherwise).
 - Contract tests: `python3 -I tests/hub/test_contract.py --target stub` (starts the stub itself). `--target SOCKET` runs the same tests on a running hub in test mode: the real hub (Phase 1b) must pass them unchanged. A last test fails if any contract route was never called.
 - Scenario: `tests/harness/run-scenario lease-expires`.
+
+## Pain fields (contract version 2, #1763)
+
+`POST /pain` takes optional `source`, `severity` (1-3), `subject`, `evidence` (max 2000 chars, else 400), `fingerprint`; a case has more fields and states. At most one non-closed case per fingerprint: a second `POST /pain` with it gets 409 `conflict` (field `fingerprint`). See modules/pain/README.md.

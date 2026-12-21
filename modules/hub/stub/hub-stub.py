@@ -62,6 +62,8 @@ def check(schema, value, types):
         ok = isinstance(v, PY[p["type"]]) and not (p["type"] == "integer" and isinstance(v, bool))
         if not ok or ("enum" in p and v not in p["enum"]):
             raise HubError("wrong_type", k)
+        if "max_length" in p and len(v) > p["max_length"]:
+            raise HubError("bad_request", k)
 
 
 class Hub:
@@ -258,7 +260,14 @@ class Hub:
         return 200, dict(d)
 
     def r_post_pain(self, agent, a, q, b):
-        c = dict(b, id=self.nid("c"), state="open", opened_at=self.clock.now())
+        fp = b.get("fingerprint")
+        if fp and any(o.get("fingerprint") == fp and o["state"] != "closed" for o in self.cases.values()):
+            raise HubError("conflict", "fingerprint")  # at most one non-closed case per fingerprint
+        now = self.clock.now()
+        c = dict(b, id=self.nid("c"), state="open", opened_at=now)
+        if "kind" in b and ("fingerprint" in b or "subject" in b):  # pain-catalog signal (contract v2)
+            c.update(signal_count=1, attempts=0, first_ts=now, last_ts=now,
+                     subjects=[b["subject"]] if "subject" in b else [])
         self.cases[c["id"]] = c
         self.event("case.opened", agent, {"case_id": c["id"]})
         return 201, dict(c)
