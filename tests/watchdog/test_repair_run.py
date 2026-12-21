@@ -78,7 +78,9 @@ class RepairRun(unittest.TestCase):
     def test_blocked_result_sends_fail(self):
         open(self.env["REPAIR_CLAUDE"], "a").write("")
         fake = self.env["REPAIR_CLAUDE"]
-        open(fake, "w").write('#!/bin/sh\necho \'{"is_error": false, "result": "no\\nSTATUS: blocked"}\'\n')
+        # python, not sh: dash's echo (CI's /bin/sh) turns the \n inside the JSON into a real newline
+        open(fake, "w").write('#!/usr/bin/env python3\nimport json\n'
+                              'print(json.dumps({"is_error": False, "result": "no\\nSTATUS: blocked"}))\n')
         self.assertEqual(self.run_it().returncode, 1)
         self.assertEqual(open(self.log).read(), "fail\n")
 
