@@ -395,11 +395,17 @@ def part_of(title):
 
 def skip_verify(title):
     """#1760: a log note if a merged PR must not verify its card, else None.
-    "#M ... (part of #N)", M != N: a sub-card, verify M (None)."""
+    "#M ... (part of #N)", M != N: a sub-card, verify M (None).
+    #1756: "#N ... (PR n of m)" with n < m is partial for N."""
     part = part_of(title)
     lead = re.match(r"#([0-9]+)\b", title or "")
     if part and (not lead or lead.group(1) == part):
         return f" (part of #{part}: the card stays open)"
+    # #1756: "#N ... (PR n of m)", n < m: more PRs to come, N stays open.
+    pr = re.search(r"\(PR ([0-9]+) of ([0-9]+)\)", title or "", re.I)
+    if lead and pr and int(pr.group(1)) < int(pr.group(2)):
+        return (f" (PR {pr.group(1)} of {pr.group(2)}:"
+                f" #{lead.group(1)} stays open)")
     return None if lead else " (no leading #N in the title)"
 
 

@@ -1,0 +1,10 @@
+# RCA 0014 (wiki/rca/0014-now-column-four-writers.md): four writers each
+# put "their" card in Now; none checked the others, so the last write won.
+# On the hub a task has one owner: the first claim wins, the rest get 409.
+call POST /tasks {"title": "card in Now"} -> t
+call POST /tasks/{t.id}/claim {"ttl": 600} as=doing -> a
+call POST /tasks/{t.id}/claim {"ttl": 600} as=secretary status=409
+call POST /tasks/{t.id}/claim {"ttl": 600} as=board-news status=409
+# the owner dies; past the lease the card is free again, not stuck (clock jump)
+jump +1h
+call POST /tasks/{t.id}/claim {"ttl": 600} as=secretary -> b

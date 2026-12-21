@@ -1,0 +1,13 @@
+{
+  "_comment": "Limiter numbers (#1786). Every default is UNMEASURED until the Phase 0 measurements exist; a value moves out of 'unmeasured' only with its measurement. A test fails if a number is not listed.",
+  "unmeasured": ["ram_floor_mb", "gh_floor", "usage_unknown_wait_s", "slots"],
+  "ram_floor_mb": 256,
+  "gh_floor": 200,
+  "usage_unknown_wait_s": 3600,
+  "slots": [
+    {"slot": 1, "account": "claude2", "home": "~", "host": "local"},
+    {"slot": 2, "account": "claude3", "home": "~", "host": "local"},
+    {"slot": 3, "account": "claude4", "home": "~", "host": "local"},
+    {"slot": 4, "account": "claude5", "home": "~", "host": "local"}
+  ]
+}

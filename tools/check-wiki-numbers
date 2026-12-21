@@ -14,11 +14,17 @@ if [ "$1" = --open-prs ]; then
   me=${2:-$PR_NUMBER}
   [ -z "$me" ] && [[ "$GITHUB_REF" =~ ^refs/pull/([0-9]+)/ ]] && me=${BASH_REMATCH[1]}
   command -v gh >/dev/null || { echo "skip: gh not found, open PRs not checked"; exit 0; }
+  # #1790: -R always (the router's cwd is no git repo): PR_REPO, else
+  # PUBLIC_REPO, else GITHUB_REPOSITORY (CI), else board.env.
+  repo=${PR_REPO:-${PUBLIC_REPO:-$GITHUB_REPOSITORY}}
+  [ -n "$repo" ] || repo=$(sed -n 's/^PUBLIC_REPO=//p' \
+    "${BOARD_CONFIG:-$HOME/.config/claude-setup/board.env}" 2>/dev/null | tail -1)
+  [ -n "$repo" ] || { echo "skip: no repo (PR_REPO, PUBLIC_REPO), open PRs not checked"; exit 0; }
   # shellcheck disable=SC2016  # jq vars, not shell
-  all=$(gh pr list --state open --limit 200 --json number,files \
+  all=$(gh pr list -R "$repo" --state open --limit 200 --json number,files \
     --jq '.[] | .number as $n | .files[].path | "\($n) \(.)"' 2>/dev/null) \
     || { echo "skip: gh failed, open PRs not checked"; exit 0; }
-  [ -z "$me" ] && me=$(gh pr view --json number --jq .number 2>/dev/null)
+  [ -z "$me" ] && me=$(gh pr view -R "$repo" --json number --jq .number 2>/dev/null)
   if [ -n "$me" ]; then
     mine=$(printf '%s\n' "$all" | awk -v m="$me" '$1==m{print $2}')
   else

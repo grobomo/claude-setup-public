@@ -1,0 +1,14 @@
+# Draft (#1788): not installed. Phase 5 installs it (needs a gsu run).
+[Unit]
+Description=Watchdog: run the checks, start a repair run after 2 fails
+
+[Service]
+Type=oneshot
+Environment=WATCHDOG_STATE=/var/lib/watchdog
+ExecStart=/usr/bin/python3 -I /opt/claude-setup/modules/watchdog/watchdog.py
+TimeoutStartSec=240
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+StateDirectory=watchdog
+StateDirectoryMode=0700

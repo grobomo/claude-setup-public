@@ -1,0 +1,11 @@
+# RCA 0009 (wiki/rca/0009-handoff-archived-on-compact.md): the handoff was
+# shown once and archived, so a second session start (a compaction) ate it.
+# On the hub a handoff is a journal entry: reads never remove it, and it
+# survives a kill -9 of the hub and a clock jump back.
+call POST /tasks {"title": "planned restart"} -> t
+call POST /journal {"task": "{t.id}", "type": "handoff", "body": {"next": "resume"}}
+# session start reads it, then a compaction starts a session again
+call GET /journal?task={t.id}
+kill
+jump -2h
+call GET /journal?task={t.id}

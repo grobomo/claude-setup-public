@@ -1,0 +1,11 @@
+#!/bin/sh
+# Watchdog check (#1788): the clock's root-owned stamp (one integer, seconds) is
+# under 25 min old. Never reads the account-writable mirror (plan step 5 safety).
+stamp=${CLOCK_STAMP:-/var/lib/clock/last-tick}
+t=$(cat "$stamp" 2>/dev/null) || { echo "no tick stamp"; exit 1; }
+now=$(cat "${HUB_CLOCK_FILE:-/dev/null}" 2>/dev/null || date +%s)
+[ -n "$now" ] || now=$(date +%s)
+case $t in ''|*[!0-9]*) echo "bad tick stamp"; exit 1 ;; esac
+age=$(( (now - t) / 60 ))
+[ "$age" -lt 25 ] || { echo "last tick $age min ago"; exit 1; }
+echo "last tick $age min ago"
