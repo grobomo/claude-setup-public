@@ -355,6 +355,7 @@ rerender_units() {
 # verify-...-install.sh are not installers). The for-in loops split on
 # whitespace: they rely on file and unit names without spaces.
 NEW_UNITS=  # #1513: units install_new_units added in this run
+RAN_INST=   # installers install_new_units ran in this run
 install_new_units() {
   local f b stem i inst="" before after
   for f in $(git diff --diff-filter=A --name-only "$last" "$new"); do
@@ -365,6 +366,7 @@ install_new_units() {
       case " $inst " in *" $i "*) ;; *) inst="$inst $i" ;; esac
     done
   done
+  RAN_INST=$inst
   for i in $inst; do
     before=$(ls "$UNIT_DIR" 2>/dev/null)
     if (cd "$LIVE" && PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin sh "$LIVE/$i" install </dev/null) >>"$LOG" 2>&1; then
@@ -373,6 +375,24 @@ install_new_units() {
         log "installed new unit $b via $i"; NEW_UNITS="$NEW_UNITS $b"
       done
     else log "WARN installer $i failed for a new unit"; fi
+  done
+  return 0
+}
+# #1886: an installer CHANGED by the commit is re-run once, so its
+# upgrade steps (disable old timers, move files) reach live hosts.
+# Skipped: root's installers ($root), one install_new_units ran in
+# this run, and one with a line `# deploy-rerun: no`. A failure only
+# warns, like install_new_units.
+rerun_changed_installers() {
+  local i
+  for i in $(git diff --diff-filter=M --name-only "$last" "$new" -- ':(glob)modules/**/install*.sh'); do
+    echo "$root" | grep -qx "$i" && continue
+    case " $RAN_INST " in *" $i "*) continue ;; esac
+    [ -f "$LIVE/$i" ] || continue
+    grep -qE '^# deploy-rerun: no[[:space:]]*$' "$LIVE/$i" && continue
+    if (cd "$LIVE" && PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin sh "$LIVE/$i" install </dev/null) >>"$LOG" 2>&1; then
+      log "re-ran installer $i (changed in commit)"
+    else log "WARN re-run of installer $i failed"; fi
   done
   return 0
 }
@@ -444,6 +464,7 @@ exec 8>&-  # #1462: merge lock released; the checks below need no lock
 sync_units "$new" "$files" || rollback "unit install failed"
 rerender_units "$files" || rollback "unit re-render failed"
 install_new_units
+rerun_changed_installers
 # ---- 6 health ----
 # checker by extension, else by shebang (most of tools/ has no ext)
 check_syntax() {
