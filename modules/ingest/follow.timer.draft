@@ -1,0 +1,10 @@
+# board-follow.timer (#1803, DRAFT, not installed): a follower pass every 5 min.
+[Unit]
+Description=Board follower every 5 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target
