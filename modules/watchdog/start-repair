@@ -53,8 +53,7 @@ def main(checks):
         subprocess.run([ping, "fail"])
         return 4
     cmd = shlex.split(os.environ.get("REPAIR_START_CMD", "systemctl start --no-block repair-run.service"))
-    with open(os.path.join(state, "repair-checks"), "w") as f:  # root-owned: the run reads the names
-        f.write("\n".join(checks) + "\n")
+    write_atomic(os.path.join(state, "repair-checks"), "\n".join(checks) + "\n")  # root-owned: the run reads the names
     r = subprocess.run(cmd)
     if r.returncode != 0:
         print("start-repair: start command exit %d" % r.returncode)
