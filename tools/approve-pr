@@ -33,8 +33,10 @@ REASON keeps its line breaks (#1751), so an "Evidence:" list starts
 a line. The evidence gate (tools/claim_gate.py) runs before the .ok
 file is written: a refused review leaves nothing behind (exit 2).
 
-It does not refuse PRs that need no review: a worker PR whose saved
-auto-review says needs-main-review still needs the .ok for gate 4.
+It does not refuse PRs that need no review. Whether gate 4 of
+self-merge-pr waits for the .ok depends on the tier (exit 4 of
+check-protected-paths), REVIEW_GATE and --manager-pr, all decided
+in self-merge-pr; refusing here would mean repeating those checks.
 
 Exit: 0 approved, 1 PR not open or head unreadable, 2 file not
 written, 3 approved but the trail comment failed, 4 usage, 5 the
