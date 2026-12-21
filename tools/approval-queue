@@ -228,8 +228,16 @@ def other_plans(own=None):
         return []
 
 
+# gsu also runs this single plan, before sudo-plans/*.md (#1902: a
+# stale one joined a batch and gsu refused the whole run).
+SINGLE_PLAN = os.path.join(os.path.dirname(PLANS_DIR), "sudo-plan.md")
+
+
 def check_no_stacked_plans(own=None):
-    """Refuse while sudo-plans/ holds other plans."""
+    """Refuse while sudo-plan.md exists or sudo-plans/ holds other plans."""
+    if os.path.exists(SINGLE_PLAN):
+        die(f"{SINGLE_PLAN} exists: gsu would run it in this batch. "
+            "Remove or run it first")
     others = other_plans(own)
     if others:
         die(f"{PLANS_DIR} holds other plans ({', '.join(others)}): gsu "

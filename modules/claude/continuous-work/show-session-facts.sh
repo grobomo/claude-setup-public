@@ -56,6 +56,12 @@ if [ -n "$PC" ] && pl=$(timeout 5 "$PC" 2>/dev/null) && [ -n "$pl" ]; then
     *) echo "  Rule: normal work." ;;
   esac
 fi
+# #1902: gsu stacks sudo-plan.md and every sudo-plans/*.md into one
+# batch; a plan left over for a day joins (and can break) the next run.
+for f in "$ST/sudo-plan.md" "$ST"/sudo-plans/*.md; do
+  [ -f "$f" ] && [ -n "$(find "$f" -mmin +1440 2>/dev/null)" ] || continue
+  echo "- stale staged plan: $f, $(( ($(date +%s) - $(stat -c %Y "$f")) / 3600 )) h old (gsu runs it in the next batch; remove it if not wanted)"
+done
 # Swap/RAM low in the last hour (#896): who used the memory.
 # Env (tests): MEMHOGS_CMD (empty = off).
 MH=${MEMHOGS_CMD-$P/tools/log-memory-hogs}
