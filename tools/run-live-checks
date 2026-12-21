@@ -29,7 +29,11 @@ repeated as the note's last line, so the note keeps the buttons
 (#1193). A refused note on a pass is logged, not a failure.
 Limits: CHECK_TIMEOUT 60 s for curl/grep/test; CHECK_TEST_TIMEOUT
 300 s for bash tests/X.sh and python3 -I tests/X.py (#1566).
-Env (tests): CHECK_TEST_TIMEOUT PR_BODY_CMD SAY_CMD OPEN_ASK_CMD REPO PR_REPO CARD_CMD ROUTE_BOARD_CMD CHECK_TIMEOUT CARD_REPO
+Probe (#1815): LIVE_CHECK_PROBE_CMD (exit 0 = user manager usable) runs
+before the first PR and after each PR's checks; ok before and not now
+prints "ALARM live check of PR #N broke the user manager" (deploy-main
+turns each ALARM line into an alarm).
+Env (tests): LIVE_CHECK_PROBE_CMD CHECK_TEST_TIMEOUT PR_BODY_CMD SAY_CMD OPEN_ASK_CMD REPO PR_REPO CARD_CMD ROUTE_BOARD_CMD CHECK_TIMEOUT CARD_REPO
 """
 import os
 import re
@@ -299,6 +303,12 @@ def main(argv):
             return 1
         body_cmd = f"gh pr view -R {prr} --json body -q .body"
     bad = 0
+    probe_cmd = os.environ.get("LIVE_CHECK_PROBE_CMD")
+
+    def probe_ok():
+        return (not probe_cmd) or subprocess.run(
+            sh(probe_cmd), capture_output=True).returncode == 0
+    was_ok = probe_ok()
     for s in subj.splitlines():
         m = SUBJ.match(s)
         if not m:
@@ -316,6 +326,9 @@ def main(argv):
         ok, text = run_checks(lines)
         print(f"live check: PR #{pr} (card #{card}): {'pass' if ok else 'FAIL'}")
         bad |= report(card, pr, ok, text) != 0
+        if was_ok and not probe_ok():
+            print(f"ALARM live check of PR #{pr} broke the user manager")
+            was_ok = False
     return 1 if bad else 0
 
 
