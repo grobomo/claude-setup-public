@@ -1368,6 +1368,7 @@ import gsu_review  # noqa: E402  #563: swipe review of gsu steps
 import chat_threads  # noqa: E402  #794: step questions in the chat, unread badge
 import agents_view  # noqa: E402  #1220: read-only Agents status page
 import status_page  # noqa: E402  #1842: read-only hub status page
+import hub_wake  # noqa: E402  #1879: Wake tap also writes the hub event
 import session_restore  # noqa: E402  #1638: un-gzip a chat before --resume
 import deadline_push  # noqa: E402  #1730: deadline alerts (Web Push + app badge)
 LOGIN = login_gate.LoginGate(
@@ -3122,7 +3123,8 @@ def wake(name, now=None):
     even with an empty secretary queue; workers are woken by the router
     step of that same run (it starts any worker with a worker-ok card).
     Only an idle Claude (status_blocks), not while Stop all is on, once
-    per WAKE_GAP s per name. Returns (HTTP code, message)."""
+    per WAKE_GAP s per name. #1879: then also writes the hub Wake
+    event (hub_wake.py; best effort). Returns (HTTP code, message)."""
     now = time.time() if now is None else now
     if stop_state()["on"]:
         return 503, "paused (Stop all)"
@@ -3148,6 +3150,8 @@ def wake(name, now=None):
                          stderr=subprocess.DEVNULL, start_new_session=True)
     except OSError as e:
         return 502, f"could not start the wake: {e.strerror}"
+    # #1879: after today's action, so a hub that is down never blocks it
+    hub_wake.write_wake(HUB_SOCKET, name, now)
     return 202, "wake sent"
 
 
