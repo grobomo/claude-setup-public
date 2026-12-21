@@ -65,7 +65,7 @@ out=$(PATH="$T/nogh" /bin/bash "$D/tools/check-wiki-numbers" --open-prs 20); [ $
 
 # #1790: every gh call carries -R REPO; no repo at all skips with exit 0
 L=$T/gh.log; : >"$L"
-FAKE_GH_LOG=$L FAKE_ME=20 op >/dev/null
+PR_REPO=o/r FAKE_GH_LOG=$L FAKE_ME=20 op >/dev/null
 [ "$(grep -c -- '-R o/r' "$L")" = 2 ] && ok "both gh calls carry -R" || no "both gh calls carry -R"
 out=$(env -u PR_REPO -u PUBLIC_REPO -u GITHUB_REPOSITORY BOARD_CONFIG=/nonexistent PATH="$T/bin:$PATH" bash "$D/tools/check-wiki-numbers" --open-prs); rc=$?
 [ $rc -eq 0 ] && echo "$out" | grep -q "^skip: no repo" && ok "no repo skips, exit 0" || no "no repo skips"
