@@ -34,8 +34,10 @@ First steps: `bash tests/test_console_runner.sh`.
 Tests: `bash tests/test_console_runner_driver.sh`. Part A uses a
 stand-in for Playwright and always runs. Part B runs the same checks
 through the real Playwright and chromium and prints SKIP where they
-are not installed (not yet run on a server with a browser: do that
-before phase 2.4).
+are not installed. CI runs it for real (workflow console-runner-real,
+#1501) with CONSOLE_RUNNER_CHANNEL=chrome (use the installed Chrome,
+no Playwright download) and CONSOLE_RUNNER_REQUIRE_B=1 (a skip fails).
+Unset, the driver launches Playwright's own chromium as before.
 
 ## First-time steps
 

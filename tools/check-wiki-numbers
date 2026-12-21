@@ -2,6 +2,44 @@
 # #674: fail when two files in wiki/rca or wiki/decisions share
 # a NNNN- number prefix (two PRs picked the same next number).
 # Usage: tools/check-wiki-numbers [ROOT]   (default: repo root)
+# #1531: tools/check-wiki-numbers --open-prs [PR_NUMBER]
+#   Fail when an OLDER open PR (lower number) adds a numbered file in
+#   the same dir with the same NNNN as this branch. Prints the next free
+#   number. This PR = arg, else $PR_NUMBER, else GITHUB_REF refs/pull/N,
+#   else `gh pr view`, else none yet (every open PR is older). No gh or
+#   gh failure: prints "skip" and exits 0 (CI never goes red offline).
+#   Files of this branch: PR files from gh if the number is known, else
+#   git diff against $BASE (default origin/main).
+if [ "$1" = --open-prs ]; then
+  me=${2:-$PR_NUMBER}
+  [ -z "$me" ] && [[ "$GITHUB_REF" =~ ^refs/pull/([0-9]+)/ ]] && me=${BASH_REMATCH[1]}
+  command -v gh >/dev/null || { echo "skip: gh not found, open PRs not checked"; exit 0; }
+  # shellcheck disable=SC2016  # jq vars, not shell
+  all=$(gh pr list --state open --limit 200 --json number,files \
+    --jq '.[] | .number as $n | .files[].path | "\($n) \(.)"' 2>/dev/null) \
+    || { echo "skip: gh failed, open PRs not checked"; exit 0; }
+  [ -z "$me" ] && me=$(gh pr view --json number --jq .number 2>/dev/null)
+  if [ -n "$me" ]; then
+    mine=$(printf '%s\n' "$all" | awk -v m="$me" '$1==m{print $2}')
+  else
+    me=999999999
+    mine=$(git diff --name-only --diff-filter=A "${BASE:-origin/main}...HEAD" 2>/dev/null)
+  fi
+  bad=0
+  while IFS= read -r f; do
+    [[ "$f" =~ ^wiki/(rca|decisions)/([0-9]{4})-[^/]+$ ]] || continue
+    d=wiki/${BASH_REMATCH[1]}; n=${BASH_REMATCH[2]}
+    older=$(printf '%s\n' "$all" | awk -v m="$me" -v d="$d/$n-" -v f="$f" \
+      '$1<m && index($2,d)==1 && $2!=f {print "#" $1; exit}')
+    [ -n "$older" ] || continue
+    echo "FAIL $f: number $n already taken by older open PR $older"
+    echo "     Next free number: $(bash "$(dirname "$0")/next-wiki-number" "$d" 2>/dev/null)"
+    echo "     Rename your file (git mv) and fix its links."
+    bad=1
+  done <<< "$mine"
+  [ $bad -eq 0 ] && echo "ok: no number taken by an older open PR"
+  exit $bad
+fi
 R=${1:-$(cd "$(dirname "$0")/.." && pwd)}
 bad=0
 for d in rca decisions; do

@@ -22,6 +22,8 @@ export PACE_CMD=$T/pace
 export FLEET_BUSY_CMD=""  # #1484: off unless a test sets it
 export SHIP_PROC_ROOT="$T/proc"; mkdir -p "$T/proc"
 export STATE_DIR=$T/state; IDLE=$T/state/claude-idle
+# #1744: this test may run inside a claude -p (worker): not headless
+export MARK_HEADLESS=0
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; fail=$((fail+1)); fi; }
 # The hook walks up the parent processes to the first "claude" and skips
@@ -231,13 +233,31 @@ check "5l nothing waiting: WAITING allowed again" '[ -z "$out" ]'
 check "5n allowed WAITING: idle flag written (for the wake timer)" 'grep -q "WAITING: user" "$IDLE"'
 W=$HERE/mark-board-working.sh
 check "5r hook scripts: shell syntax valid (sh -n)" 'sh -n "$W" && sh -n "$HERE/show-session-facts.sh" && sh -n "$HERE/wake-idle-claude.sh"'
-: > "$T/board.log"; mkdir -p "$T/state"; echo "WAITING: z" > "$IDLE"
+: > "$T/board.log"; mkdir -p "$T/state"; echo "WAITING: z" > "$IDLE"; rm -f "$T/state/claude-idle.sid"
 out=$(echo '{"prompt":"hi"}' | sh "$W"); rc=$?; sleep 1
 check "5m user message: idle flag removed" '[ ! -e "$IDLE" ]'
 check "5h user message: no output, no board title update" '[ $rc -eq 0 ] && [ -z "$out" ] && ! grep -q "^now|" "$T/board.log"'
 for i in 1 2 3 4 5 6; do printf '{"prompt":"user msg %s\\nsecond line"}' $i | BOARD_CMD='' sh "$W"; done
 OM=$T/state/user-messages.txt
 check "5o user messages kept for the judge: last 5, one line each" '[ "$(grep -c "user msg" "$OM")" = 5 ] && ! grep -q "user msg 1 " "$OM" && grep -q "user msg 6 / second line" "$OM"'
+# #1744: only the session that went idle clears the flag; a headless
+# claude -p prompt never writes user-messages.txt
+SID=$T/state/claude-idle.sid
+echo "WAITING: a" > "$IDLE"; echo sessA > "$SID"
+echo '{"session_id":"sessB","prompt":"claim check"}' | MARK_HEADLESS=0 sh "$W"
+check "5s #1744: prompt from session B: A's idle flag stays" '[ -e "$IDLE" ] && [ -e "$SID" ]'
+echo '{"session_id":"sessB","prompt":"judge"}' | MARK_HEADLESS=1 sh "$W"
+check "5t #1744: headless prompt from B: flag stays" '[ -e "$IDLE" ]'
+echo '{"session_id":"sessA","prompt":"next"}' | MARK_HEADLESS=0 sh "$W"
+check "5u #1744: prompt from session A: flag and .sid removed" '[ ! -e "$IDLE" ] && [ ! -e "$SID" ]'
+cp "$OM" "$T/om.before"
+echo '{"session_id":"sessC","prompt":"headless secret"}' | MARK_HEADLESS=1 sh "$W"
+check "5v #1744: headless prompt: user-messages.txt unchanged" 'cmp -s "$OM" "$T/om.before"'
+echo "WAITING: old" > "$IDLE"; rm -f "$SID"
+echo '{"session_id":"x","prompt":"j"}' | MARK_HEADLESS=1 sh "$W"
+check "5w #1744: old flag (no .sid): headless keeps it" '[ -e "$IDLE" ]'
+echo '{"session_id":"x","prompt":"hi"}' | MARK_HEADLESS=0 sh "$W"
+check "5x #1744: old flag (no .sid): interactive prompt removes it" '[ ! -e "$IDLE" ]'
 out=$(echo '{}' | BOARD_CMD='' sh "$W"); rc=$?
 check "5i board off: nothing, exit 0" '[ $rc -eq 0 ] && [ -z "$out" ]'
 # installer, hooks only, into the fake home (twice: no duplicates)
@@ -245,7 +265,7 @@ mkdir -p "$T/.claude"; echo '{"permissions":{"allow":["Bash(ls)"]},"hooks":{"Sto
 SKIP_UNITS=1 sh "$HERE/install-continuous-work.sh" >/dev/null 2>&1; SKIP_UNITS=1 sh "$HERE/install-continuous-work.sh" >/dev/null 2>&1; rc=$?
 hk() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["hooks"]; print(" ".join(e + ":" + str(sum(len(g["hooks"]) for g in d[e])) for e in sorted(d)))' "$T/.claude/settings.json"; }
 out=$(hk)
-check "5j installer: hooks + judge, user hook kept, no duplicates" '[ $rc -eq 0 ] && [ "$out" = "PostToolUse:2 PreToolUse:8 SessionStart:1 Stop:3 UserPromptSubmit:1" ] && grep -q mark-board-working.sh "$T/.claude/settings.json"'
+check "5j installer: hooks + judge, user hook kept, no duplicates" '[ $rc -eq 0 ] && [ "$out" = "PostToolUse:3 PreToolUse:8 SessionStart:2 Stop:3 UserPromptSubmit:1" ] && grep -q mark-board-working.sh "$T/.claude/settings.json"'
 sm=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["hooks"]["PreToolUse"]; print([g.get("matcher") for g in d if "record-claude-status" in g["hooks"][0]["command"]])' "$T/.claude/settings.json")
 check "5x status hook: own matcher (main tools only)" '[ "$sm" = "['"'"'Bash|Edit|Write|Read|NotebookEdit|Agent|WebSearch|WebFetch'"'"']" ]'
 jg=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["hooks"]["Stop"]; a=[h for g in d for h in g["hooks"] if h.get("type")=="agent"]; print(len(a), a[0].get("model"), "/stop-rules.txt" in a[0]["prompt"], "$ARGUMENTS" in a[0]["prompt"])' "$T/.claude/settings.json")
@@ -256,7 +276,7 @@ check "5v judge + review may Read their 5 files only; user rule kept; bundle bui
 rv=$(python3 -c 'import json,sys; g=json.load(open(sys.argv[1]))["hooks"]["PostToolUse"]; h=g[0]["hooks"][0]; print(g[0].get("matcher"), h["type"], h["model"], h["if"], "ship-plan.txt" in h["prompt"] and "ship-plan-added.txt" in h["prompt"], "Never repeat the value" in h["prompt"], "at once and read nothing" in h["prompt"])' "$T/.claude/settings.json")
 check "5r privacy review: Bash matcher, agent on haiku, only on ship --plan (+ early exit: if cannot split heredocs), reads the plan, never echoes values" '[ "$rv" = "Bash agent haiku Bash(tools/ship --plan*) True True True" ]'
 JUDGE=0 SKIP_UNITS=1 sh "$HERE/install-continuous-work.sh" >/dev/null 2>&1; out=$(hk)
-check "5q JUDGE=0: judge and review removed, rest kept" '[ "$out" = "PostToolUse:1 PreToolUse:8 SessionStart:1 Stop:2 UserPromptSubmit:1" ]'
+check "5q JUDGE=0: judge and review removed, rest kept" '[ "$out" = "PostToolUse:2 PreToolUse:8 SessionStart:2 Stop:2 UserPromptSubmit:1" ]'
 out=$(pa)
 check "5w JUDGE=0: judge Read rules removed, user rule kept" '[ "$out" = "Bash(ls)" ]'
 L=$T/.cache/claude-setup/work-hooks.log

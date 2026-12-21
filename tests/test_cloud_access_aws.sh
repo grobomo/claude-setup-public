@@ -13,11 +13,40 @@ t() { if eval "$2"; then echo "ok   $1"; pass=$((pass+1)); else echo "FAIL $1"; 
 for f in trust-policy deny-policy revoke-before; do
   t "$f.json is valid JSON" "python3 -m json.tool '$A/$f.json' >/dev/null"
 done
-for a in secretsmanager:GetSecretValue 'ssm:GetParameter\*' \
-  kms:Decrypt lambda:GetFunction lambda:GetFunctionConfiguration \
-  s3:GetObject; do
-  t "deny has $a" "grep -q '\"$a\"' '$A/deny-policy.json'"
-done
+# Fixed list of all deny actions (#1458). A missing one fails and
+# is named; an extra one fails too (review it, then add it here).
+EXPECTED="secretsmanager:GetSecretValue
+secretsmanager:BatchGetSecretValue ssm:GetParameter*
+kms:Decrypt lambda:GetFunction lambda:GetFunctionConfiguration
+s3:GetObject s3:GetObjectVersion dynamodb:GetItem
+dynamodb:BatchGetItem dynamodb:Query dynamodb:Scan
+ec2:GetPasswordData"
+# check_deny FILE: print "missing X" / "extra X" lines.
+check_deny() {
+  set -f
+  # shellcheck disable=SC2086
+  python3 -I - "$1" $EXPECTED <<'PY'
+import json, sys
+have = set()
+for st in json.load(open(sys.argv[1]))["Statement"]:
+    a = st.get("Action", [])
+    have |= {a} if isinstance(a, str) else set(a)
+want = set(sys.argv[2:])
+for x in sorted(want - have): print("missing " + x)
+for x in sorted(have - want): print("extra " + x)
+PY
+  set +f
+}
+t "expected list has 13 actions" "[ \$(echo \$EXPECTED | wc -w) = 13 ]"
+t "deny has exactly the expected actions" "d=\$(check_deny '$A/deny-policy.json'); [ -z \"\$d\" ] || { echo \"\$d\" >&2; false; }"
+python3 -I -c "
+import json,sys
+p=json.load(open(sys.argv[1]))
+p['Statement'][0]['Action'].remove('s3:GetObjectVersion')
+p['Statement'][0]['Action'].append('iam:Foo')
+json.dump(p,open(sys.argv[2],'w'))" "$A/deny-policy.json" "$T/mut.json"
+t "mutant: missing action is named" "check_deny '$T/mut.json' | grep -qx 'missing s3:GetObjectVersion'"
+t "mutant: extra action is named" "check_deny '$T/mut.json' | grep -qx 'extra iam:Foo'"
 t "deny is Effect Deny only" "! grep -q '\"Allow\"' '$A/deny-policy.json'"
 for a in sts:AssumeRole sts:TagSession sts:SetSourceIdentity \
   rolesanywhere.amazonaws.com x509Subject/CN aws:SourceArn; do

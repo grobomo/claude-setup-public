@@ -1,0 +1,30 @@
+# modules/clock: the clock tick (#1762)
+<!-- Index: modules/clock README || tick function, thresholds, reminders; plan rebuild-phase-2 step 1 -->
+
+`tick.py` runs one tick against the hub. Plan: wiki/plans/rebuild-phase-2.md, section 1. Nothing here is installed or wired into live settings (Phase 5 does that).
+
+Run: `HUB_SOCK=PATH python3 -I modules/clock/tick.py` (token from `HUB_TOKEN`, default `clock`). It prints one JSON line. Exit 0 = tick done; exit 1 = hub down or hub error, so `OnFailure=` can fire.
+
+Per tick: `GET /time` (hub time only), a `tick` journal entry (task `clock`), scan pending deadlines, then for each one the share used = (now - created) / (due - created):
+
+| share | sends |
+|-------|-------|
+| 0.5, 0.8 | message to the task (`manager` if none) |
+| 1.0 | message + one pain `deadline-late` |
+| 2.0 | message to `user` |
+
+Why one per threshold: each send has Idempotency-Key `deadline-ID-PERCENT` (pain adds `-pain`), so a repeated or replayed tick sends nothing new. A clock jump sends every crossed threshold once.
+
+Decisions: created time comes from the `deadline.created` event (the contract has no created field). All pending deadlines are scanned, not `due_before`, because reminders come before the due time. A deadline with no usable start or due time raises one `bad-deadline` pain and is skipped. `tick(hub, mirror=fn)`: `fn(result)` runs last, even when the hub is down (step 2 plugs the mirror in).
+
+Tests: `bash tests/test_clock_tick.sh` (unit tests, scenarios `clock-reminders` and `clock-reminders-jump`, and the no-key mutation).
+
+## Mirror, timer and units (#1768, step 2)
+
+`mirror.py` writes the local mirror file each tick when `HUB_MIRROR=PATH` is set (`tick.py` then also exits 1 if the file cannot be written). Body: `written_at` (hub seconds), `written_at_iso`, `hub` (`up`/`down`), `open_cases`, `running_tasks`, `journal` (newest 20 clock entries), `user_waiting`. Written to a temp file in the same directory, fsync, `os.replace`: a reader never sees half a file. Hub down: the old body stays, `hub` is `down`, `written_at` stays old and `written_at_attempt` (local time, the hub clock is out of reach) is set. Left out for now: leases and handoffs (the hub has no list route for them yet; add with Phase 4).
+
+Unit drafts, not installed (Phase 5 installs them, a gsu run): `clock.service` (oneshot, `OnFailure=clock-failed.service`), `clock.timer` (`OnCalendar=*:0/15`, `Persistent=true`, `AccuracySec=1s`: a stopped host runs one catch-up tick at boot), `clock-failed.service` (logs for now; step 3 swaps in `deadman-ping fail`). Paths in them (`/run/hub`, `/var/lib/clock`, `/opt/claude-setup`) are placeholders for Phase 5.
+
+Section 16 check "start limits and OnFailure= for oneshot timers": closed. A throwaway user timer firing a failing oneshot built from the shipped `clock.service` every 2 s started the failed unit each time (systemd 257), even at a rate far above the real 15 min; the real slot rate cannot trip the default start limit (5 in 10 s). Run: `bash tests/clock/test_onfailure.sh`.
+
+Tests: `bash tests/test_clock_mirror.sh` (E3 unit tests, scenarios `clock-24h` and `clock-24h-jump` for E2, `systemd-analyze verify`, the OnFailure test, two mutations).

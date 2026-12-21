@@ -1,0 +1,5 @@
+#!/bin/sh
+# Pain runbook freeze-merges: placeholder (#1763). Step 4 of wiki/plans/rebuild-phase-3.md builds it.
+# Until then it changes nothing and exits 3 (not built), so a case goes on to diagnosis.
+echo "runbook freeze-merges: not built yet (step 4)" >&2
+exit 3

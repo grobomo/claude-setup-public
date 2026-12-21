@@ -3,13 +3,33 @@
 # Stops claude-wake from starting or waking the manager session for
 # MINUTES (1..240; more is cut to 240). Writes STATE_DIR/MANAGER-OFF
 # (one line: the end, epoch seconds); it expires on its own.
+# History (#1714): when a flag span ends (cleared, re-armed, or found
+# expired by any call) one line "START END" (epoch s; START = flag
+# mtime, END = now, or the flag's own end if that came first) is
+# appended to STATE_DIR/manager-off.log for
+# tools/check-manager-off-acceptance. The flag is renamed away first,
+# so a span is logged at most once even with two calls racing.
 ST=${STATE_DIR:-$HOME/.local/state/claude-setup}
 F=$ST/MANAGER-OFF
+LOG=$ST/manager-off.log
+close_span() { # $1 = only close if expired (1) or always (0)
+  [ -e "$F" ] || return 0
+  now=$(date +%s); end=$(head -n 1 "$F" 2>/dev/null)
+  case "$end" in ''|*[!0-9]*) end=$now ;; esac
+  [ "$1" = 1 ] && [ "$end" -gt "$now" ] && return 0
+  t=$F.closing.$$
+  mv "$F" "$t" 2>/dev/null || return 0
+  start=$(stat -c %Y "$t") && [ "$end" -gt "$now" ] && end=$now
+  # one printf = one write(2) with O_APPEND: whole line or none
+  printf '%s %s\n' "$start" "$end" >> "$LOG"
+  rm -f "$t"
+}
+close_span 1
 case "${1:-}" in
-  --clear) rm -f "$F"; echo "manager-off cleared"; exit 0 ;;
+  --clear) close_span 0; echo "manager-off cleared"; exit 0 ;;
   --status) if [ -e "$F" ]; then echo "manager-off until $(date -d "@$(head -n 1 "$F")" '+%F %T')"; else echo "manager-off not set"; fi; exit 0 ;;
   ''|*[!0-9]*|0) echo "usage: manager-off MINUTES(1-240) | --clear | --status" >&2; exit 2 ;;
 esac
 m=$1; [ "${#m}" -le 6 ] && [ "$m" -le 240 ] || m=240
-mkdir -p "$ST" && echo $(( $(date +%s) + m * 60 )) > "$F" || exit 1
+mkdir -p "$ST" && close_span 0 && echo $(( $(date +%s) + m * 60 )) > "$F" || exit 1
 echo "manager-off for $m min (until $(date -d "@$(head -n 1 "$F")" '+%F %T'))"

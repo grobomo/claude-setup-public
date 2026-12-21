@@ -314,6 +314,32 @@ class WriteQaNotes(unittest.TestCase):
         return {"number": n, "title": "broke after #70", "body": "", "state": "OPEN",
                 "labels": [{"name": "bug"}], "createdAt": ts(self.now - 3600)}
 
+    def flagged(self, title, body=""):
+        b = self.bug()
+        b["title"], b["body"] = title, body
+        self.fix["issues"] = [b]
+        self.run_tool()
+        return "#70: open bug #90" in self.alerts()
+
+    def test_passing_mentions_do_not_flag(self):  # #1547: the 4 real false flags
+        for title, body in (
+                ("fix-run ignores stat after PR #70 rebase", ""),
+                ("batch PR gate", "Batch PR members:\n- #68 #69 #70 #71"),
+                ("watchdog alarm repeats", "Past alarm fixes: #70, #66, #67"),
+                ("alarm streak", "see PR 70 and the earlier one"),
+                ("alarm streak", "we looked at #70 once")):
+            with self.subTest(title=title, body=body):
+                self.assertFalse(self.flagged(title, body))
+
+    def test_real_references_still_flag(self):  # #1547
+        for title, body in (("X broke again (#70)", ""),
+                            ("X broke", "text\nfrom #70\nmore"),
+                            ("X broke", "Card: #70"),
+                            ("X broke", "- Verify card #70"),
+                            ("X broke", "regression of #70")):
+            with self.subTest(title=title, body=body):
+                self.assertTrue(self.flagged(title, body))
+
     def test_bug_in_verify_is_fixed_not_a_finding(self):  # #1341
         self.fix["issues"] = [self.bug()]
         self.fix["board"] = {"90": "Verify"}

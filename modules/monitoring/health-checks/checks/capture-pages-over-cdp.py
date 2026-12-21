@@ -8,7 +8,8 @@ modules/browsing/control-browser.py) and saves DIR/PAGE.png for
 each page in PAGES. Last line: "N pages, peak RAM M MB" (the
 container's cgroup memory.peak). Exit 0 ok, 2 error.
 Env: CHROME (browser binary), SETTLE (s to wait after load, for
-the pages' own fetch() calls; default 1.5).
+the pages' own fetch() calls; default 1.5),
+FLOW_WAIT (s between reloads while Flow says loading; default 5).
 """
 import base64, importlib.util, os, shutil, subprocess, sys, tempfile, time
 
@@ -18,6 +19,11 @@ PAGES = {"list": "/", "chat": "/chat", "sketch": "/sketch",
 CHROME = os.environ.get("CHROME",
                         "/usr/lib64/chromium-browser/headless_shell")
 PORT = 9222
+# #1734: /stats fills its Flow panel in a background thread, so the
+# first load after a restart or cache expiry says "Flow: loading".
+# Reload until it is gone (FLOW_WAIT s apart, FLOW_TRIES at most).
+LOADING = "document.body.innerText.includes('Flow: loading')"
+FLOW_TRIES = 6
 LOADED = ("new Promise(r => document.readyState == 'complete'"
           " ? r() : addEventListener('load', () => r()))")
 
@@ -48,13 +54,20 @@ def connect(page_fn, tries=30):
     return page_fn()
 
 
-def shoot(page, base, out, settle):
+def shoot(page, base, out, settle, flow_wait=5.0):
     page.call("Emulation.setDeviceMetricsOverride", width=390,
               height=844, deviceScaleFactor=1, mobile=True)
     for name, path in PAGES.items():
         page.call("Page.navigate", url=base + path)
         page.js(LOADED)
         time.sleep(settle)
+        for _ in range(FLOW_TRIES):
+            if not page.js(LOADING):
+                break
+            time.sleep(flow_wait)
+            page.call("Page.navigate", url=base + path)
+            page.js(LOADED)
+            time.sleep(settle)
         data = page.call("Page.captureScreenshot")["data"]
         with open(os.path.join(out, name + ".png"), "wb") as f:
             f.write(base64.b64decode(data))
@@ -82,7 +95,8 @@ def main(argv, page_fn=None, start=start_chrome):
         if page_fn is None:
             page_fn = load_control().Page
         proc = start(profile)
-        n = shoot(connect(page_fn), base, out, settle)
+        n = shoot(connect(page_fn), base, out, settle,
+                 float(os.environ.get("FLOW_WAIT", "5")))
     except Exception as e:  # noqa: BLE001 -- one line for the card
         msg = (str(e).splitlines() or [type(e).__name__])[0]
         print("screenshot failed: %s" % msg[:120])

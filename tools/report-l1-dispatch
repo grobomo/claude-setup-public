@@ -21,6 +21,9 @@ import json
 import os
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import board_repo  # B9b (#1691)
+
 LOG = os.environ.get("L1_LOG") or os.path.expanduser(
     "~/.local/state/claude-setup/l1.log")
 
@@ -85,8 +88,10 @@ def main(argv, now=None):
             "#" + str(e.get("issue", "?")).rsplit("#", 1)[-1] for e in yes))
     for e in miss:
         n = str(e.get("issue", "?")).rsplit("#", 1)[-1]
+        # split repos: name the worker repo; no split: text as before
+        r = board_repo.board_repo() if board_repo.manager_repo() != board_repo.board_repo() else ""
         print(f"LABEL MISSING #{n} (Brief queued): "
-              f"gh issue edit {n} --add-label worker-ok"
+              f"gh issue edit {n}{' -R ' + r if r else ''} --add-label worker-ok"
               f" (held with manager: tools/route-act relabel {n})")
     return 0
 

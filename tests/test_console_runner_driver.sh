@@ -11,7 +11,7 @@ import os, sys, re, urllib.request, urllib.parse
 sys.path.insert(0, sys.argv[1])
 from console_runner import AuditLog, Runner, Stop, verify_chain
 from fake_console import FakeConsole, _P
-from pw_driver import PlaywrightDriver, BlockedRequest
+from pw_driver import PlaywrightDriver, BlockedRequest, launch_options
 from log_sender import SyslogSink, lines_from_syslog
 T = sys.argv[2]
 fails = 0
@@ -234,16 +234,26 @@ t("A11 a dropped middle line breaks the chain",
   not verify_chain(lines[1:]))
 drv.close(); c.close()
 
+# ---- A12/A13 launch options (#1501)
+t("A12 default launch has no channel",
+  launch_options({}) == {"headless": True})
+t("A13 CONSOLE_RUNNER_CHANNEL sets channel",
+  launch_options({"CONSOLE_RUNNER_CHANNEL": "chrome"})
+  == {"headless": True, "channel": "chrome"})
+
 # ---- part B: real Playwright, if installed
 try:
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
-        p.chromium.launch(headless=True).close()
+        p.chromium.launch(**launch_options()).close()
     have = True
 except Exception as e:
     have = False
     print("SKIP part B: real Playwright/chromium not usable:",
           type(e).__name__)
+    if os.environ.get("CONSOLE_RUNNER_REQUIRE_B"):
+        print("FAIL part B required (CONSOLE_RUNNER_REQUIRE_B) but skipped")
+        fails += 1
 if have:
     suite("B", real_drv)
 sys.exit(1 if fails else 0)

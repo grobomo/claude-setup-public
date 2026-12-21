@@ -1,0 +1,30 @@
+# Hub
+
+<!-- Index: Hub module README || API contract, clock file format (#1754) -->
+
+The coordination hub of the rebuild (plan: wiki/plans/rebuild-phase-1.md, part of #1728). A stub and the real hub both serve one contract.
+
+## Contract
+
+`contract/hub-api.json` is the single source of truth: types (JSON Schema subset), routes, error codes. It has a `version` field, bumped on each addition (v2: pain and case fields, one open case per fingerprint, #1763). Changes are additive only: new routes and new optional fields. A breaking change needs a new file. Unknown fields are rejected with 400 `{"error":"unknown_field","field":NAME}`.
+
+Check it: `python3 -I tests/hub/test_contract_schema.py`.
+
+## Clock file
+
+In test mode the hub reads its time from the file named by the environment variable `HUB_CLOCK_FILE`. The file holds one integer: Unix time in seconds, decimal ASCII, optional trailing newline, nothing else. The hub re-reads it on every use (never caches), so a harness advances time by writing a larger number. Not set: the hub uses the real clock. A missing, empty or non-integer file is an error at start, not a silent fallback to real time. Only the clock object reads it (rule 5); no code calls `time.time()` inline.
+
+## Stub and contract tests (#1757)
+
+- Run the stub: `python3 modules/hub/stub/hub-stub.py --socket PATH [--test-mode]`. In-memory, no durability, reads the contract file, so its routes cannot drift. `--test-mode` (or env `HUB_CLOCK_FILE`, the harness fake clock) turns on `POST /_test/advance` and `POST /_test/reset`.
+- Any valid token (the header value) is accepted and becomes the agent name. A lease can only be changed by its agent (403 otherwise).
+- Contract tests: `python3 -I tests/hub/test_contract.py --target stub` (starts the stub itself). `--target SOCKET` runs the same tests on a running hub in test mode: the real hub (Phase 1b) must pass them unchanged. A last test fails if any contract route was never called.
+- Scenario: `tests/harness/run-scenario lease-expires`.
+
+## Store (#1761)
+
+`store.py` is the SQLite layer (WAL, `synchronous=FULL`, one locked writer connection, a read connection per thread). `migrations/NNN-name.sql` are applied in order, each in one transaction, tracked in `schema_version`; running them twice is a no-op. Never edit an applied file: add the next number. All changes go through `Store.write(event_type, agent, fn)`: it commits your changes and exactly one event together (rule 1), or rolls both back. No contract change: a handoff is a journal entry of type `handoff` (the existing `type` field). Tables `agent` and `run` come with the routes that need them (migration 002+). Test: `python3 -I tests/hub/test_store.py`.
+
+## Backup and crash safety (#1767)
+
+`backup.py backup SRC DST` copies the live database with SQLite's online backup API (a plain `cp` misses commits still in the -wal file). `backup.py restore BACKUP DST` restores to a path that must not exist. Both run `integrity_check` and publish the file by rename. Tests: `tests/hub/test_crash_safety.sh` (20 seeded kill -9 rounds), `tests/hub/test_backup_restore.sh`. Not wired into live settings (Phase 5).

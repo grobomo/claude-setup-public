@@ -1,0 +1,63 @@
+{
+ "onFailure": "block",
+ "roles": {
+  "manager": [
+   {
+    "id": "raw-gh-comment",
+    "event": "PreToolUse",
+    "tool": "Bash",
+    "command": "^(?:\\w+=)?(?:\\$\\(|`|\\()?\\s*(?:\\w+=\\S*\\s+)*(?:(?:\\S*/)?(?:keep-output|timeout|env|nice|ionice|xargs|sudo|doas|command|exec|time|nohup|setsid|stdbuf|chronic|flock|unbuffer|builtin)\\s+(?:(?:-[ugnc]\\s+\\S+|-\\S+|\\d+[smhd]?|\\w+=\\S*)\\s+)*)*(?:(?:python3?|bash|sh)\\s+(?:-\\S+\\s+)*)?(?:\\S*/)?gh\\s+(?:(?:-R|--repo)(?:=|\\s+)\\S+\\s+)*(?:(?:issue|pr)\\s+comment|pr\\s+review)(?:\\s|$)",
+    "action": "deny",
+    "reason": "#605: raw gh comments carry no [L4 claude] tag. Use: tools/secretary say '#N' -F FILE."
+   },
+   {
+    "id": "raw-gh-api-comment",
+    "event": "PreToolUse",
+    "tool": "Bash",
+    "command": "^(?:\\w+=)?(?:\\$\\(|`|\\()?\\s*(?:\\w+=\\S*\\s+)*(?:(?:\\S*/)?(?:keep-output|timeout|env|nice|ionice|xargs|sudo|doas|command|exec|time|nohup|setsid|stdbuf|chronic|flock|unbuffer|builtin)\\s+(?:(?:-[ugnc]\\s+\\S+|-\\S+|\\d+[smhd]?|\\w+=\\S*)\\s+)*)*(?:(?:python3?|bash|sh)\\s+(?:-\\S+\\s+)*)?(?:\\S*/)?gh\\s+(?:(?:-R|--repo)(?:=|\\s+)\\S+\\s+)*api\\s+(?=.*\\S/comments(?:/\\d+)?(?:[?\\s]|$))(?=.*(?i:(?:^|\\s)(?:-[fF]\\b|--(?:raw-)?field\\b|--input\\b|(?:-X|--method)[=\\s]*(?:POST|PATCH|PUT)\\b)))",
+    "action": "deny",
+    "reason": "#605: a raw gh api comment POST carries no [L4 claude] tag. Use: tools/secretary say '#N' -F FILE."
+   },
+   {
+    "id": "pipeline-hand-merge-pr",
+    "event": "PreToolUse",
+    "tool": "Bash",
+    "command": "^(?:\\w+=)?(?:\\$\\(|`|\\()?\\s*(?:\\w+=\\S*\\s+)*(?:(?:\\S*/)?(?:keep-output|timeout|env|nice|ionice|xargs|sudo|doas|command|exec|time|nohup|setsid|stdbuf|chronic|flock|unbuffer|builtin)\\s+(?:(?:-[ugnc]\\s+\\S+|-\\S+|\\d+[smhd]?|\\w+=\\S*)\\s+)*)*(?:(?:python3?|bash|sh)\\s+(?:-\\S+\\s+)*)?(?:\\S*/)?hand-merge-pr(?:\\s|$)",
+    "action": "deny",
+    "reason": "#1597: a pipeline action; the router and the merge sweep do it, not the manager."
+   },
+   {
+    "id": "pipeline-approve-pr-no-reason",
+    "event": "PreToolUse",
+    "tool": "Bash",
+    "command": "^(?:\\w+=)?(?:\\$\\(|`|\\()?\\s*(?:\\w+=\\S*\\s+)*(?:(?:\\S*/)?(?:keep-output|timeout|env|nice|ionice|xargs|sudo|doas|command|exec|time|nohup|setsid|stdbuf|chronic|flock|unbuffer|builtin)\\s+(?:(?:-[ugnc]\\s+\\S+|-\\S+|\\d+[smhd]?|\\w+=\\S*)\\s+)*)*(?:(?:python3?|bash|sh)\\s+(?:-\\S+\\s+)*)?(?:\\S*/)?approve-pr(?:\\s+\\d+)?\\s*$|^(?:\\w+=)?(?:\\$\\(|`|\\()?\\s*(?:\\w+=\\S*\\s+)*(?:(?:\\S*/)?(?:keep-output|timeout|env|nice|ionice|xargs|sudo|doas|command|exec|time|nohup|setsid|stdbuf|chronic|flock|unbuffer|builtin)\\s+(?:(?:-[ugnc]\\s+\\S+|-\\S+|\\d+[smhd]?|\\w+=\\S*)\\s+)*)*(?:(?:python3?|bash|sh)\\s+(?:-\\S+\\s+)*)?(?:\\S*/)?approve-pr\\s+\\d+\\s+-|^(?:\\w+=)?(?:\\$\\(|`|\\()?\\s*(?:\\w+=\\S*\\s+)*(?:(?:\\S*/)?(?:keep-output|timeout|env|nice|ionice|xargs|sudo|doas|command|exec|time|nohup|setsid|stdbuf|chronic|flock|unbuffer|builtin)\\s+(?:(?:-[ugnc]\\s+\\S+|-\\S+|\\d+[smhd]?|\\w+=\\S*)\\s+)*)*(?:(?:python3?|bash|sh)\\s+(?:-\\S+\\s+)*)?(?:\\S*/)?approve-pr\\b.*--over-changes",
+    "action": "deny",
+    "reason": "#1751: tools/approve-pr needs a reason (tools/approve-pr N REASON); --over-changes is denied."
+   },
+   {
+    "id": "guard-protected-merge",
+    "event": "PreToolUse",
+    "tool": "Bash",
+    "command": "^(?:\\w+=)?(?:\\$\\(|`|\\()?\\s*(?:\\w+=\\S*\\s+)*(?:(?:\\S*/)?(?:keep-output|timeout|env|nice|ionice|xargs|sudo|doas|command|exec|time|nohup|setsid|stdbuf|chronic|flock|unbuffer|builtin)\\s+(?:(?:-[ugnc]\\s+\\S+|-\\S+|\\d+[smhd]?|\\w+=\\S*)\\s+)*)*(?:(?:python3?|bash|sh)\\s+(?:-\\S+\\s+)*)?(?:\\S*/)?gh\\s+(?:(?:-R|--repo)(?:=|\\s+)\\S+\\s+)*pr\\s+merge(?![\\w-])",
+    "action": "deny",
+    "reason": "#578, #716, #1597: no hand gh pr merge. The router merges; a protected PR needs 'Manager: OK' and tools/hand-merge-pr. The live checks (OK review, send-back) and break-glass are not in the table (Phase 5)."
+   },
+   {
+    "id": "pipeline-gh-api-merge",
+    "event": "PreToolUse",
+    "tool": "Bash",
+    "command": "^(?:\\w+=)?(?:\\$\\(|`|\\()?\\s*(?:\\w+=\\S*\\s+)*(?:(?:\\S*/)?(?:keep-output|timeout|env|nice|ionice|xargs|sudo|doas|command|exec|time|nohup|setsid|stdbuf|chronic|flock|unbuffer|builtin)\\s+(?:(?:-[ugnc]\\s+\\S+|-\\S+|\\d+[smhd]?|\\w+=\\S*)\\s+)*)*(?:(?:python3?|bash|sh)\\s+(?:-\\S+\\s+)*)?(?:\\S*/)?gh\\s+(?:(?:-R|--repo)(?:=|\\s+)\\S+\\s+)*api\\b.*\\bpulls?/[^\\s/]+/merge",
+    "action": "deny",
+    "reason": "#1597: a pipeline action; the router and the merge sweep do it, not the manager."
+   },
+   {
+    "id": "pipeline-board-worker-ok",
+    "event": "PreToolUse",
+    "tool": "Bash",
+    "command": "^(?:\\w+=)?(?:\\$\\(|`|\\()?\\s*(?:\\w+=\\S*\\s+)*(?:(?:\\S*/)?(?:keep-output|timeout|env|nice|ionice|xargs|sudo|doas|command|exec|time|nohup|setsid|stdbuf|chronic|flock|unbuffer|builtin)\\s+(?:(?:-[ugnc]\\s+\\S+|-\\S+|\\d+[smhd]?|\\w+=\\S*)\\s+)*)*(?:(?:python3?|bash|sh)\\s+(?:-\\S+\\s+)*)?(?:\\S*/)?board\\s+add\\b.*--label[=\\s]+worker-ok\\b",
+    "action": "deny",
+    "reason": "#1597: a pipeline action; the router and the merge sweep do it, not the manager."
+   }
+  ]
+ }
+}

@@ -145,7 +145,16 @@ if [ $apply = 0 ]; then
   exit 0
 fi
 
-[ "$(git branch --show-current)" = main ] || refuse "--apply runs on main (now: $(git branch --show-current))"
+branch=$(git branch --show-current)
+pushhint="git push origin main $tag"
+if [ -z "$branch" ]; then
+  # detached HEAD (temp worktree, #1460): only at a fresh origin/main
+  git fetch -q origin main 2>/dev/null || refuse "--apply on a detached HEAD needs 'git fetch origin main' to work"
+  [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || refuse "--apply on a detached HEAD runs only at origin/main (HEAD is elsewhere)"
+  pushhint="git push origin HEAD:main $tag"
+else
+  [ "$branch" = main ] || refuse "--apply runs on main or a detached origin/main (now: $branch)"
+fi
 [ -z "$(git status --porcelain --untracked-files=no)" ] || refuse "working tree has local edits"
 
 if [ -n "$tagnote" ]; then
@@ -158,4 +167,4 @@ else
   git commit -q -m "Release $tag" || exit 1
   git tag -a "$tag" -m "Release $tag" || exit 1
 fi
-echo "tagged $tag. Push is the manager's step: git push origin main $tag"
+echo "tagged $tag. Push is the manager's step: $pushhint"
