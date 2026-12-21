@@ -1,0 +1,16 @@
+# Runs the due report jobs in turn under one lock (#1864). Env files
+# of the five old units; each job's installer writes its own.
+[Unit]
+Description=Report jobs in turn (claude-setup #1864)
+OnFailure=weekly-report-failed.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-%h/.config/claude-setup/daily-reflection.env
+EnvironmentFile=-%h/.config/claude-setup/board.env
+EnvironmentFile=-%h/.config/claude-setup/security-digest.env
+EnvironmentFile=-%h/.config/claude-setup/review-rcas.env
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/flock -w 3600 %h/.cache/weekly-report.lock /usr/bin/python3 -I %h/claude-setup/modules/claude/weekly-report/run-weekly-report.py
+Nice=10
+TimeoutStartSec=2h

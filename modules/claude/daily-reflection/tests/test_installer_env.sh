@@ -27,5 +27,5 @@ grep -qx 'SIGNALS_ISSUE=o/r#7' "$E" && ok "SIGNALS_ISSUE kept" || bad "SIGNALS_I
 grep -qx 'REFLECTION_ISSUE=o/r#42' "$E" && grep -qx 'REFLECTION_REPO=o/r' "$E" \
   && [ "$(wc -l < "$E")" -eq 3 ] && ok "keys updated in place" || bad "keys not updated"
 [ "$(stat -c %a "$E")" = 600 ] && ok "mode 600 after re-run" || bad "mode after re-run"
-[ "$(ls "$T/home/.config/claude-setup" | wc -l)" -eq 1 ] && ok "no temp left" || bad "temp left"
+[ "$(ls "$T/home/.config/claude-setup" | grep -vcx weekly-report.d)" -eq 1 ] && ok "no temp left" || bad "temp left"
 exit $F

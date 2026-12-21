@@ -8,7 +8,9 @@
 #         Optional arg: issue that gets the weekly summary.
 #         Run as your normal user. Safe to re-run.
 # Undo:
-#   systemctl --user disable --now review-rcas.timer
+#   sh modules/claude/weekly-report/install-weekly-report.sh \
+#     --off review-rcas
+# (#1864: runs in the shared weekly-report.timer)
 # Screen text fits a 38-character-wide phone screen.
 set -eu
 LINE="======================================"
@@ -27,13 +29,9 @@ if [ -n "${1:-}" ]; then
     > "$HOME/.config/claude-setup/review-rcas.env"
   echo "summary target: $1"
 fi
-U=$HOME/.config/systemd/user; mkdir -p "$U"
-cp "$HERE/review-rcas.service" "$HERE/review-rcas.timer" "$U/"
 
 box "STEP 2 of 2: TIMER"
-systemctl --user daemon-reload
-systemctl --user enable --now review-rcas.timer >/dev/null 2>&1 \
-  || fail "Could not enable the timer."
+sh "$HERE/../../claude/weekly-report/install-weekly-report.sh" \
+  review-rcas >/dev/null 2>&1 || fail "Could not enable the timer."
 echo "timer enabled (Sun 09:00)"
-systemctl --user list-timers review-rcas.timer --no-pager 2>/dev/null | head -3 || true
 box "DONE."

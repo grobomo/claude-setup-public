@@ -12,7 +12,7 @@ It never edits files in the repo. While `STOP-ALL` exists it starts no Claude.
 State: `~/.local/state/claude-setup/review-rcas/` (one folder per day, `costs.log`, `proposed.json`).
 
 ## Files
-- `review-rcas.py`, `review-rcas.service`, `review-rcas.timer` (Sun 09:00 America/Chicago)
+- `review-rcas.py`: runs Sun 09:00 America/Chicago as a job of `weekly-report.timer` (#1864)
 - `install-review-rcas.sh`, `tests/test_install_review_rcas.sh`
 - `tests/test_review_rcas.sh`: fixture RCAs, fake claude and board.
 
@@ -21,7 +21,7 @@ State: `~/.local/state/claude-setup/review-rcas/` (one folder per day, `costs.lo
 cd modules/monitoring/review-rcas
 sh install-review-rcas.sh [ISSUE]
 ```
-Copies the unit files, enables `review-rcas.timer` (#1346: this was a manual copy step before and was never done). The optional argument ISSUE is OWNER/NAME#N, the summary issue.
+Turns on the review-rcas job of `weekly-report.timer` (#1864) (#1346: this was a manual copy step before and was never done). The optional argument ISSUE is OWNER/NAME#N, the summary issue.
 Same as the argument: write `REVIEW_ISSUE=OWNER/NAME#N` to `~/.config/claude-setup/review-rcas.env`.
 Dry run: `python3 -I modules/monitoring/review-rcas/review-rcas.py --out /tmp/rr` (makes cards for real).
-Undo: `systemctl --user disable --now review-rcas.timer`.
+Undo: `sh modules/claude/weekly-report/install-weekly-report.sh --off review-rcas`.

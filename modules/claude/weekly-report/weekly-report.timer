@@ -1,0 +1,17 @@
+# One timer for the report jobs (#1864, fold of 5 timers). Each line
+# is an old timer's slot; run-weekly-report.py runs only the jobs due.
+[Unit]
+Description=Report jobs: reflection, digests, RCA review, process note
+
+[Timer]
+# daily-reflection, major-digest (08 and 18), weekly-process-note (Mon 08)
+OnCalendar=*-*-* 05,08,18:00:00 America/Chicago
+# post-security-digest (server local time, as before)
+OnCalendar=*-*-* 07:00:00
+# review-rcas
+OnCalendar=Sun *-*-* 09:00:00 America/Chicago
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

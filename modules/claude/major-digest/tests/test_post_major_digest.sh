@@ -144,7 +144,7 @@ check "9b missing board: post works, retry later" '[ $rc -eq 0 ] && [ ! -e "$S/m
 # rule table
 check "7 routine kinds are not major" 'python3 -I -c "import sys; sys.path.insert(0,\"$R/tools\"); import major_digest_rules as r; sys.exit(0 if not r.is_major(\"worker_pr\") and not r.is_major(\"zzz\") and r.is_major(\"decision\") else 1)"'
 # timer text
-check "8 timer: OnCalendar, Persistent" 'grep -qx "OnCalendar=\*-\*-\* 08,18:00:00 America/Chicago" "$HERE/../major-digest.timer" && grep -qx "Persistent=true" "$HERE/../major-digest.timer"'
+check "8 job in weekly-report: 08 and 18 Chicago (#1864)" 'python3 -I "$R/modules/claude/weekly-report/run-weekly-report.py" --list | grep -q "^major-digest.(.America/Chicago., None, \[8, 18\])"'
 if command -v systemd-analyze >/dev/null; then
   check "8b timer expression is valid" 'systemd-analyze calendar "*-*-* 08,18:00:00 America/Chicago" >/dev/null'
 fi
