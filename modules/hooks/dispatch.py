@@ -11,6 +11,7 @@ lib/policy.py. Any crash (bad JSON, bad table, bug) follows
 if the file says so. Deny hits and errors append a line to
 HOOK_SPOOL_DIR/hooks.log (no hub call). Not wired into any live
 settings yet (Phase 5).
+HOOK_MODE=shadow (shadow.py): log "would deny: ROW", allow (#1772).
 """
 import json
 import os
@@ -20,6 +21,7 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from lib import policy as P  # noqa: E402
+import shadow  # noqa: E402
 
 DEFAULT_POLICY = os.path.join(HERE, "policy.json")
 
@@ -57,6 +59,9 @@ def main():
         action, row, reason, role = P.decide(pol, os.environ, data)
         spool("%s %s %s %s %s" % (role, data.get("hook_event_name"),
                                   data.get("tool_name"), action, row))
+        if action == "deny" and shadow.is_shadow(os.environ):
+            spool(shadow.would_deny(row))  # #1772: log, then allow
+            return 0
         if action == "deny":
             print(reason or "denied by " + row, file=sys.stderr)
             return 2
@@ -65,6 +70,9 @@ def main():
         return 0
     except Exception as e:  # noqa: BLE001 - the point is to catch all
         spool("ERROR %s: %s" % (type(e).__name__, e))
+        if shadow.is_shadow(os.environ):
+            spool(shadow.would_block(type(e).__name__))
+            return 0
         if on_failure == "allow":
             return 0
         print("hook dispatcher failed (%s): blocked" %
