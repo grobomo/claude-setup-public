@@ -11,4 +11,6 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 StateDirectory=watchdog
-StateDirectoryMode=0700
+# 0755: the repair run (the Claude account) reads repair-checks and takes repair.lock (flock needs
+# no write access). Everything in it is written by root only (#1793).
+StateDirectoryMode=0755
