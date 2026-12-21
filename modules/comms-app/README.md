@@ -264,3 +264,7 @@ action, blockers. Read-only. Cards filed comes from the journal key
 `cards_filed` (an integer) and shows n/a when absent:
 role agents must write that key (own card). Add an agent by adding one
 entry to `AGENTS` in `agents_view.py`. Tests: `tests/test_agents_view.py`, `tests/test_agents_route.py` (routes).
+
+## Deadline alerts (#1730, decision 0150)
+`tools/deadline add WHEN "TEXT" [--card N]`, `done ID`, `list` keep manager deadlines in STATE_DIR. `deadline-tick.timer` (every 3 min, install like render-private-wiki above) runs `deadline_push.py tick`: one Web Push when a deadline arrives, one when its task is marked done before it, nothing for anything else. The app badge counts those events; opening the app clears it (`/api/push-seen`). The Settings button asks for permission after a tap. Needs `STATE_DIR/vapid-private.pem` (the user approves it; without it events are recorded but no push is sent), HTTPS that iOS trusts, and a firewall rule for Apple's push service if one is needed. Code: own Web Push on python3-cryptography, see decision 0151. Tests: `tests/test_deadline_push.py`.
+
