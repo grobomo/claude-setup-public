@@ -1,6 +1,8 @@
 """Tests for modules/hooks/dispatch.py (#1758). Run: python3 -I FILE"""
+import atexit
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -13,6 +15,7 @@ sys.path.insert(0, os.path.join(ROOT, "modules", "hooks"))
 from lib import splitter  # noqa: E402
 
 TMP = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, TMP, True)
 BASH_DENY = {"id": "no-rm", "event": "PreToolUse", "tool": "Bash",
              "command": r"^rm\b", "action": "deny", "reason": "no rm"}
 POLICY = {"onFailure": "block", "roles": {
