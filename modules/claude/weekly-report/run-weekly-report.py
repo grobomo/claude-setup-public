@@ -24,6 +24,9 @@ import subprocess
 import sys
 from zoneinfo import ZoneInfo
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../tools"))
+from atomic_write import write_atomic  # noqa: E402
+
 H = os.path.expanduser("~")
 E = os.environ.get
 ROOT = E("WEEKLY_REPORT_ROOT", H + "/claude-setup")
@@ -125,8 +128,7 @@ def main(a):
             slot = last_slot(now, sched)
             if last is not None and (slot is None or slot.timestamp() <= last):
                 continue
-        with open(stamp, "w") as f:  # stamp first: a failure waits a slot
-            f.write(f"{now.timestamp():.0f}\n")
+        write_atomic(stamp, f"{now.timestamp():.0f}\n")  # first: a failure waits a slot
         if last is None and not only:
             print(f"{n}: first run, stamp only")
             continue
