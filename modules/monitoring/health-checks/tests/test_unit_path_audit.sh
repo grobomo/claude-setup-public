@@ -24,7 +24,7 @@ claude/major-digest/major-digest
 claude/alarm-agent/alarm-agent claude/office-watchdog/office-watchdog claude/role-agents/watch-ci-failures review-agent/brief-manager-pr claude/role-agents/role-agent-ci
 claude/role-agents/role-agent-planner claude/role-agents/finish-deploy-requests
 monitoring/review-rcas/review-rcas monitoring/health-checks/run-health-checks
-monitoring/heartbeat/send-heartbeat monitoring/heartbeat/check-app-from-other-host
+monitoring/heartbeat/send-heartbeat
 monitoring/disk-monitor/check-disk-usage monitoring/cleanups/cleanups
 monitoring/token-inventory/check-token-inventory
 comms-app/snap-live-app comms-app/watch-verify system/dry-run-reminder system/manager-reminders
@@ -32,7 +32,7 @@ security/cloud-cert/check-cloud-cert-expiry"
 OK="backup/config-snapshot/save-personal-configs
 social-secretary/social-secretary-today
 system/maintenance/clean-own-tmp
-claude/install/claude-code-verify claude/usage/claude-usage-report
+claude/usage/claude-usage-report
 comms-app/comms-app comms-app/comms-app-dev comms-app/render-private-wiki comms-app/deadline-tick
 monitoring/heartbeat/check-manager-session
 monitoring/disk-monitor/clean-claude-scratch

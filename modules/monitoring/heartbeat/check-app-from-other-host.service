@@ -1,9 +1,0 @@
-[Unit]
-Description=Check from this host that the comms app on the other host answers (claude-setup)
-
-[Service]
-Type=oneshot
-# Config (URL, repo): %h/.config/claude-setup/app-check.env, untracked.
-Environment=GH=%h/.local/bin/gh
-Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=/bin/sh %h/claude-setup/modules/monitoring/heartbeat/check-app-from-other-host

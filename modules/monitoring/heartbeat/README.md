@@ -66,7 +66,8 @@ needs triage access anyway (GitHub docs, managing-labels).
 SECOND server. `check-app-port.sh` runs on the app's own host, so when
 RAM runs out both fail together and nobody is told. This one does not
 share that failure.
-- A user timer (every 1 min) curls the health URL with a 5 s timeout.
+- A health check (`app-from-other-host`, every 1 min, #1870; it
+  skips itself on a host with no config file) curls the health URL with a 5 s timeout.
 - 2 fails in a row: ONE issue labelled `app-down` (GitHub notifies the
   owner). Still down: no second issue. App back: comment and close.
 - A state dir (`~/.local/state/claude-setup/app-check`) holds the fail
@@ -86,18 +87,18 @@ First-time steps, on the second server, as your normal user (needs
 
        gh label create app-down \
          -R OWNER/REPO
-3. Copy `check-app-from-other-host.service` and `.timer` to
-   `~/.config/systemd/user/` (the service expects this repo at
-   `~/claude-setup`), then:
+3. Nothing to install: the health-check runner runs it (line in
+   modules/monitoring/health-checks/checks.conf). An old
+   `check-app-from-other-host.timer` is disabled by
+   install-heartbeat.sh; or by hand:
 
-       systemctl --user daemon-reload
-       systemctl --user enable \
+       systemctl --user disable \
          --now check-app-from\
          -other-host.timer
 
 4. Test: set a wrong port in the env file, wait 2 min: an `app-down`
    issue appears. Fix the port: it closes within a minute.
-Undo: `systemctl --user disable --now check-app-from-other-host.timer`.
+Undo: remove the config file (the check then skips itself).
 Test: `bash tests/test_check_app.sh` (fake curl and gh).
 
 ## Limits (GitHub docs, events-that-trigger-workflows, "schedule")
