@@ -1,0 +1,16 @@
+{
+ "row": "pipeline-approve-pr-no-reason",
+ "source": "test_deny_pipeline_actions.sh",
+ "deny": [
+  "tools/approve-pr 12",
+  "tools/approve-pr 12 --over-changes \"x\"",
+  "tools/approve-pr 12 ok && tools/approve-pr 13",
+  "tools/approve-pr 12 ok --over-changes"
+ ],
+ "allow": [
+  "tools/approve-pr 1540 ok",
+  "tools/approve-pr 1540 \"reviewed, tier S wiki change\"",
+  "cd r && tools/keep-output tools/approve-pr 1540 ok",
+  "cat tools/approve-pr"
+ ]
+}
