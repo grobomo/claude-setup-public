@@ -1,12 +1,21 @@
 #!/usr/bin/env python3
-"""deny-pipeline-actions.py - Claude Code PreToolUse hook (Bash), manager (#1597).
+"""deny-pipeline-actions.py - Claude Code PreToolUse hook (Bash), manager (#1597, #1751).
 
 The manager session must not do the pipeline's own jobs by hand
 (plan wiki/plans/pipeline-rebuild-1420.md step B6, #1420 item 4285:
 rules a hook enforces, not rules the manager must remember). Refused:
-  tools/hand-merge-pr ...      tools/approve-pr ...
-  gh pr merge ...              tools/board add ... --label worker-ok
-The router and the merge sweep do these; they run outside this hook.
+  tools/hand-merge-pr ...      gh pr merge ...
+  gh api .../pulls/N/merge     tools/board add ... --label worker-ok
+also behind wrappers (tools/keep-output, timeout, env, nice, xargs,
+sudo -u X ...). The router and the merge sweep do these; they run
+outside this hook.
+
+tools/approve-pr N REASON is allowed (#1751): it is the manager's way
+to give the "Manager: OK" that the sweep needs for a tier S or
+manager-branch PR; it never merges. A reason is required (the log line
+says why) and --over-changes stays denied. Each allowed call appends
+"time | command" to STATE_DIR/approve-pr.log; if that cannot be
+written the call is denied.
 
 Break-glass: a flag file BREAK_GLASS_FILE (default
 STATE_DIR/break-glass-pipeline, STATE_DIR default
@@ -38,17 +47,44 @@ from datetime import datetime, timezone
 HERE = os.path.dirname(os.path.realpath(__file__))
 MAX_HOURS = 4
 SEGMENT = re.compile(r"&&|\|\||[;|&\n]")
-# command position: optional ( , VAR=value prefixes, an interpreter
-START = (r"^[(]*\s*(?:\w+=\S*\s+)*(?:(?:python3?|bash|sh)\s+(?:-\w+\s+)*)?"
-         r"(?:\S*/)?")
-RULES = [
-    ("tools/hand-merge-pr", re.compile(START + r"hand-merge-pr(?:\s|$)")),
-    ("tools/approve-pr", re.compile(START + r"approve-pr(?:\s|$)")),
-    ("gh pr merge", re.compile(
-        START + r"gh(?:\s+(?:-R|--repo)[=\s]\S+)?\s+pr\s+merge(?:\s|$)")),
-]
-BOARD_ADD = re.compile(START + r"board\s+add(?:\s|$)")
+# Words that run the next command: skipped (with their options) so the
+# real command is found (#1751). value-taking options: next word is data.
+WRAPPERS = {"keep-output", "timeout", "env", "nice", "ionice", "xargs",
+            "sudo", "doas", "command", "exec", "time", "nohup", "setsid",
+            "stdbuf", "chronic", "flock", "unbuffer", "builtin"}
+WRAP_ARG_OPTS = {"-u", "-g", "-n", "-c", "-s", "-i", "-I", "-L", "-P",
+                 "-C", "-D", "-U", "-o", "-e", "-S", "--user", "--group"}
+INTERPRETERS = {"python", "python3", "bash", "sh"}
+GH_REPO = re.compile(r"-R|--repo")
+APPROVE = "tools/approve-pr"
+# approve-pr N REASON: a number, then a reason that is not an option
+APPROVE_OK = re.compile(
+    r"approve-pr\s+\d+\s+(?:[\"'][^\"'\s]|[^\s\"'-])")
+REST_MERGE = re.compile(r"\bgh\b.*\bapi\b.*\bpulls?/[^\s/]+/merge")
 WORKER_OK = re.compile(r"--label[=\s]+[\"']?worker-ok\b")
+
+
+def command_words(seg):
+    """Words of one segment from the real command on: drops ( , VAR=x,
+    wrappers with their options, and an interpreter with its flags."""
+    w = seg.replace("(", " ").split()
+    i = 0
+    while i < len(w):
+        base = w[i].rsplit("/", 1)[-1]
+        if re.match(r"\w+=", w[i]):
+            i += 1
+        elif base in WRAPPERS:
+            i += 1
+            while i < len(w) and (w[i].startswith("-") or re.fullmatch(
+                    r"\d+(?:\.\d+)?[smhd]?", w[i]) or re.match(r"\w+=", w[i])):
+                i += 2 if w[i] in WRAP_ARG_OPTS else 1
+        elif base in INTERPRETERS:
+            i += 1
+            while i < len(w) and w[i].startswith("-"):
+                i += 1
+        else:
+            break
+    return w[i:]
 
 
 def shell_text(command):
@@ -59,18 +95,49 @@ def shell_text(command):
     return mod.shell_text(command)
 
 
-def hit(command):
-    """Name of the first pipeline action in command, or None."""
+def hits(command):
+    """Names of the pipeline actions in command, in order."""
     text = shell_text(command).replace("$(", ";").replace("`", ";")
+    found = []
     for seg in SEGMENT.split(text):
-        seg = seg.strip()
-        for name, rx in RULES:
-            if rx.match(seg):
-                return name
-        # quotes are blanked in text: read the label from the raw command
-        if BOARD_ADD.match(seg) and WORKER_OK.search(command):
-            return "tools/board add --label worker-ok"
+        w = command_words(seg)
+        if not w:
+            continue
+        cmd = w[0].rsplit("/", 1)[-1]
+        rest = w[1:]
+        if cmd == "hand-merge-pr":
+            found.append("tools/hand-merge-pr")
+        elif cmd == "approve-pr":
+            found.append(APPROVE)
+        elif cmd == "gh":
+            while rest and GH_REPO.fullmatch(rest[0].split("=")[0]):
+                rest = rest[1 if "=" in rest[0] else 2:]
+            if rest[:2] == ["pr", "merge"]:
+                found.append("gh pr merge")
+            elif rest[:1] == ["api"] and REST_MERGE.search(command):
+                found.append("gh api pulls/N/merge")
+        elif cmd == "board" and rest[:1] == ["add"]:
+            # quotes are blanked in text: read the label from the raw command
+            if WORKER_OK.search(command):
+                found.append("tools/board add --label worker-ok")
+    return found
+
+
+def hit(command):
+    """First denied pipeline action in command, or None. approve-pr
+    counts only without a reason (#1751)."""
+    for name in hits(command):
+        if name != APPROVE:
+            return name
+    if APPROVE in hits(command) and not approve_ok(command):
+        return APPROVE
     return None
+
+
+def approve_ok(command):
+    n = len(re.findall(r"approve-pr(?:\s|$)", command))
+    return n == len(APPROVE_OK.findall(command)) and n > 0 \
+        and "--over-changes" not in command
 
 
 def state_dir():
@@ -129,10 +196,26 @@ def log_use(now, reason, exp, action, command):
         f.write(line)
 
 
+def log_approve(now, command):
+    """One line per allowed approve-pr call: when, command (#1751)."""
+    stamp = datetime.fromtimestamp(now, timezone.utc).strftime(
+        "%Y-%m-%dT%H:%M:%SZ")
+    os.makedirs(state_dir(), exist_ok=True)
+    with open(os.path.join(state_dir(), "approve-pr.log"), "a",
+              encoding="utf-8") as f:
+        f.write(f"{stamp} approve-pr allowed | "
+                f"{' '.join(command.split())[:200]}\n")
+
+
 def decide(command, now):
     """(exit code, stderr message)."""
     action = hit(command)
     if action is None:
+        if APPROVE in hits(command):
+            try:
+                log_approve(now, command)
+            except Exception as e:  # no unlogged approve
+                return 2, f"#1751: approve-pr log not writable ({e})"
         return 0, ""
     try:
         flag, why = read_flag(now)
