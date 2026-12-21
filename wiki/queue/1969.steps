@@ -1,0 +1,27 @@
+# Phase 2 root install: clock, watchdog, repair-run units (#1969, part of #1728)
+# Steps 1, 2, 5, 6 of wiki/howto/install-clock-and-repair-run.md. Pins the files the units load into /opt/claude-setup (root-owned, 0755, not group or other writable), then install-phase2-units.sh makes /var/lib/clock and the account's spool, installs the units with the account in repair-run.service and enables clock.timer only (watchdog.timer waits for the deadman key: rerun with the word watchdog). Then the login check. Idempotent. Check: each gsu-file line is re-hashed after install; the installer ends 'Done:'; check-repair-login.sh ends 'ok: repair login check'. Undo: systemctl disable --now clock.timer watchdog.timer; rm /etc/systemd/system/clock* /etc/systemd/system/watchdog* /etc/systemd/system/repair-run*; systemctl daemon-reload; rm -rf /opt/claude-setup /var/lib/clock (spool: delete on purpose).
+gsu-file modules/clock/tick.py /opt/claude-setup/modules/clock/tick.py 8485e179ae97fd38fec528daf95bc76566a54d85b89a6f8c9296c17d595bad87
+gsu-file modules/clock/jobs.py /opt/claude-setup/modules/clock/jobs.py 472eb88629cfe590e5f5a87e5a28c5cf914c042801d7561ad2b63e7b6905eab7
+gsu-file modules/clock/mirror.py /opt/claude-setup/modules/clock/mirror.py ed0fa08996cdb71958240cf4f26dad30c7e3516d7afe11533c6fb6d6320c4d73
+gsu-file modules/clock/clock.service /opt/claude-setup/modules/clock/clock.service bf59a926b9a07ec1911f38bd51124a7c53625989129a9564b950d2a06da90595
+gsu-file modules/clock/clock.timer /opt/claude-setup/modules/clock/clock.timer 22cfcb325be1bdc0802d79bb673e4e786f1c65adb83d5d0cfa9a5d8f1a68a53d
+gsu-file modules/clock/clock-failed.service /opt/claude-setup/modules/clock/clock-failed.service 08bd69db19ca8855e20a0a63ed556c73ef98ded990b7e92a639a1e135fea0b14
+gsu-file modules/watchdog/watchdog.py /opt/claude-setup/modules/watchdog/watchdog.py 43754b90b6f145b05f885c3b1776671273dfead6e10fec3890bda5550e0e71df
+gsu-file modules/watchdog/dropdir.py /opt/claude-setup/modules/watchdog/dropdir.py 7d4ac720ba85e5cce4858155720f54997781ddcc4c1eff20e1b4edd6d1ba9a6c
+gsu-file modules/watchdog/start-repair /opt/claude-setup/modules/watchdog/start-repair 42709ebd61742dbf1ea7d1ee793ff064312eb0f3ee1145e8f44c3394dbbe688f
+gsu-file modules/watchdog/repair-run /opt/claude-setup/modules/watchdog/repair-run 388588b892800a4e3a2d92ea8a9f036be7be14728360e459757e87c9c4737bf6
+gsu-file modules/watchdog/repair-allowlist.txt /opt/claude-setup/modules/watchdog/repair-allowlist.txt f8b5679026e8d74a72dec2db760893f9b534b738050183f3bf66f0cdff83cf10
+gsu-file modules/watchdog/watchdog.service /opt/claude-setup/modules/watchdog/watchdog.service 16c20040e241e0b940b2baf5886d2f3c457ce1e3f6110188960316aaccf072e5
+gsu-file modules/watchdog/watchdog.timer /opt/claude-setup/modules/watchdog/watchdog.timer 2a7b5bfa22f236f892321e8d7179c635836fbdbe2be9d01a54ad39c8248dcac2
+gsu-file modules/watchdog/repair-run.service /opt/claude-setup/modules/watchdog/repair-run.service 96a6cd1ff4eb3eccce5de161766ca1a84e8797bf6f867d3d854a3d6e3e16e0f2
+gsu-file modules/watchdog/install-phase2-units.sh /opt/claude-setup/modules/watchdog/install-phase2-units.sh 8f752c51d45917644b0488f6d0b22028536fce12c1b2c1eb9b6416233d7f28fe
+gsu-file modules/watchdog/checks.d/backup-fresh /opt/claude-setup/modules/watchdog/checks.d/backup-fresh 258b74f8c4753bc42c8811fa87da4fe63a7b1d42b5608f14be289ac32e1b1a87
+gsu-file modules/watchdog/checks.d/disk-and-memory /opt/claude-setup/modules/watchdog/checks.d/disk-and-memory 4a15c33bf2836d905e39d6a7a4e98c3831d2aeb239cb20d3597c7d52cb453fa3
+gsu-file modules/watchdog/checks.d/last-tick /opt/claude-setup/modules/watchdog/checks.d/last-tick 83dd4b98dc5347e42767b4fc3bb32b8a6fda0a7e4550314055bfcb3d1c1fa12b
+gsu-file modules/watchdog/checks.d/seed-fault /opt/claude-setup/modules/watchdog/checks.d/seed-fault f33bc0e8726a6f9aa34f2d6dbe42d7a40568a789c78976316d87edcd09e9acc6
+gsu-file modules/watchdog/checks.d/vps-alive /opt/claude-setup/modules/watchdog/checks.d/vps-alive 680f992c44686c855e1b24d6ceccfe7f344eace0615c501ed07ade2d41215642
+gsu-file modules/deadman/deadman-ping /opt/claude-setup/modules/deadman/deadman-ping 746369cce12d3ece5de5f150d08458bb2a03f7e512f2097c33c074cf6a19d561
+gsu-file modules/monitoring/health-checks/checks/check-disk-and-memory.sh /opt/claude-setup/modules/monitoring/health-checks/checks/check-disk-and-memory.sh 47b204af26cea82eb7687daeff32ad40788e89b9db5dc28042151d8e972a3635
+gsu-file tests/live/check-repair-login.sh /opt/claude-setup/tests/live/check-repair-login.sh 01f741eb492f245045b8756c9316a61f72c2655596ffd0423d46f3780e41097a
+/opt/claude-setup/modules/watchdog/install-phase2-units.sh claude
+/opt/claude-setup/tests/live/check-repair-login.sh
