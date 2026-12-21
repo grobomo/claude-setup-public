@@ -350,6 +350,7 @@ rerender_units() {
 # pathspec keeps `*` from crossing `/` (tests/test_install_x.sh and
 # verify-...-install.sh are not installers). The for-in loops split on
 # whitespace: they rely on file and unit names without spaces.
+NEW_UNITS=  # #1513: units install_new_units added in this run
 install_new_units() {
   local f b stem i inst="" before after
   for f in $(git diff --diff-filter=A --name-only "$last" "$new"); do
@@ -364,7 +365,9 @@ install_new_units() {
     before=$(ls "$UNIT_DIR" 2>/dev/null)
     if (cd "$LIVE" && PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin sh "$LIVE/$i" install </dev/null) >>"$LOG" 2>&1; then
       after=$(ls "$UNIT_DIR" 2>/dev/null)
-      for b in $(comm -13 <(echo "$before") <(echo "$after")); do log "installed new unit $b via $i"; done
+      for b in $(comm -13 <(echo "$before") <(echo "$after")); do
+        log "installed new unit $b via $i"; NEW_UNITS="$NEW_UNITS $b"
+      done
     else log "WARN installer $i failed for a new unit"; fi
   done
   return 0
@@ -402,9 +405,20 @@ affected_services() {
 }
 svcs=
 restart_services() { local n; for n in $svcs; do sc restart "$n"; done; }
+# #1513: the old code does not know a unit installed in this run, so
+# it would fail on every tick: disable and remove it.
+remove_new_units() {
+  local b
+  [ -n "$NEW_UNITS" ] || return 0
+  for b in $NEW_UNITS; do
+    sc disable --now "$b" || true; rm -f "$UNIT_DIR/$b"
+  done
+  sc daemon-reload; log "rollback removed new units:$NEW_UNITS"
+}
 rollback() {
   echo "$new" >>"$REJECTED"
   git reset -q --hard "$old"; sync_units "$old" "$files"; rerender_units "$files"
+  remove_new_units
   restart_services
   alarm "$1; rolled back to $old (rejected $new)"; exit 1
 }
