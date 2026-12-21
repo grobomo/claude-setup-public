@@ -13,13 +13,13 @@ claude-wake.timer	retire	manager-session
 claude-route-now.timer	retire	manager-session
 run-security-guard.timer	keep	security
 # --- fold groups (#1855, step 6b moves each job under its owner's timer) ---
-# fold into cleanups: same daily housekeeping (plan 6 section 5)
-archive-done-cards.timer	fold	cleanups
-log-memory-hogs.timer	fold	cleanups
-clean-claude-scratch.timer	fold	cleanups
-prune-podman-images.timer	fold	cleanups
-check-disk-usage.timer	fold	cleanups
-snapshot-disk-fill.timer	fold	cleanups
+# folded into cleanups.timer (#1861); retire = disable the old one: same daily housekeeping (plan 6 section 5)
+archive-done-cards.timer	retire	cleanups
+log-memory-hogs.timer	retire	cleanups
+clean-claude-scratch.timer	retire	cleanups
+prune-podman-images.timer	retire	cleanups
+check-disk-usage.timer	retire	cleanups
+snapshot-disk-fill.timer	retire	cleanups
 # fold into clock tick: dispatcher work runs from the tick (plan 6 sec 5)
 claude-flow.timer	fold	clock
 queue-ask.timer	fold	clock
@@ -74,3 +74,4 @@ social-secretary-today.timer	retire	on-demand-app
 render-private-wiki.timer	retire	on-demand-app
 forward-browser-log.timer	retire	on-demand-app
 save-personal-configs.timer	retire	hub-backup-replaces
+cleanups.timer	keep	cleanups

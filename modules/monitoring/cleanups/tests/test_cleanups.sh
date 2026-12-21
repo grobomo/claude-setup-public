@@ -1,0 +1,30 @@
+#!/bin/bash
+# #1861: the folded cleanups unit: one lock, OnFailure=, each job
+# keeps its cadence, a failing job does not stop the rest.
+# shellcheck disable=SC2016
+set -u
+D=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+fail=0
+t() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
+t "service has one flock" '[ "$(grep -c "^ExecStart=/usr/bin/flock -n " "$D/cleanups.service")" = 1 ]'
+t "service has OnFailure=" 'grep -q "^OnFailure=cleanups-failed.service" "$D/cleanups.service"'
+t "timer is minutely" 'grep -q "^OnCalendar=minutely" "$D/cleanups.timer"'
+t "all 6 jobs listed" 'for j in check-disk-usage clean-claude-scratch prune-podman-images snapshot-disk-fill archive-done-cards log-memory-hogs; do grep -q "^$j " "$D/run-cleanups.sh" || exit 1; done'
+cat >"$T/jobs" <<J
+a 60 5s touch $T/a.ran
+b 60 5s false
+c 3600 5s touch $T/c.ran
+J
+run() { CLEANUPS_STATE=$T/s CLEANUPS_JOBS=$T/jobs bash "$D/run-cleanups.sh" 2>/dev/null; }
+run; rc=$?; export rc
+t "failing job gives exit 1" '[ $rc = 1 ]'
+t "job after the failure still ran" '[ -f "$T/c.ran" ]'
+t "failed list names b only" '[ "$(cat $T/s/failed)" = b ]'
+rm -f "$T/a.ran" "$T/c.ran"
+run
+t "second run at once: nothing due" '[ ! -f "$T/a.ran" ] && [ ! -f "$T/c.ran" ]'
+echo 1 >"$T/s/a.stamp"; echo 1 >"$T/s/c.stamp"
+run
+t "old stamps: both due again" '[ -f "$T/a.ran" ] && [ -f "$T/c.ran" ]'
+exit $fail

@@ -25,7 +25,7 @@ claude/alarm-agent/alarm-agent claude/office-watchdog/office-watchdog claude/rol
 claude/role-agents/role-agent-planner claude/role-agents/finish-deploy-requests
 monitoring/review-rcas/review-rcas monitoring/health-checks/run-health-checks
 monitoring/heartbeat/send-heartbeat monitoring/heartbeat/check-app-from-other-host
-monitoring/disk-monitor/check-disk-usage
+monitoring/disk-monitor/check-disk-usage monitoring/cleanups/cleanups
 monitoring/token-inventory/check-token-inventory
 comms-app/snap-live-app comms-app/watch-verify system/dry-run-reminder system/manager-reminders
 security/cloud-cert/check-cloud-cert-expiry"
@@ -49,7 +49,7 @@ monitoring/vpn-login-alert/post-vpn-logins
 monitoring/vpn-login-alert/wg-handshakes-snapshot
 network/private-ca/renew-server-cert
 browsing/forward-browser-log
-clock/clock clock/clock-failed watchdog/watchdog watchdog/repair-run"
+monitoring/cleanups/cleanups-failed clock/clock clock/clock-failed watchdog/watchdog watchdog/repair-run"
 fails=0
 for f in $(cd "$R/modules" && find . -name '*.service' | sed 's|^\./||;s|\.service$||' | sort); do
   file=$R/modules/$f.service

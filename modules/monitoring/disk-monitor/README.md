@@ -69,44 +69,22 @@ Also, in the same daily run (#1045):
 The 15-min samples miss a disk that fills and frees between runs, and /tmp is on /. A user timer runs `snapshot-disk-fill.py` every minute (one cheap `df`). At 90% or more, and at most once per 10 min, it writes `~/.local/state/claude-setup/disk-snapshots/snapshot-DATE-TIME.txt` (newest 20 kept): the 15 biggest entries under /tmp, /var/tmp and each /home/*/.cache (`du -x`), then the 10 biggest open files with pid and process name. Only readable paths and processes show; no root needed. Read it with `ls -t DIR | head -1` then `cat`: a big dir or open file names the culprit. A "was full" card (ENOSPC) names the newest snapshot, or says none was saved. Each snapshot also has `unaccounted: N MB` = df used minus the readable `du -xs /`: what this account could not see (#1221). Workers are other Linux users, so their private /tmp and processes are hidden from the manager: run the same timer under each worker with `modules/monitoring/disk-monitor/install-worker-snapshot-timers.sh [--dry-run] [USER...]` (default claude2..claude9; pipes the files through `tools/as-worker`, which needs a sudo-allowed path). The "was full" card then names the newest snapshot of every account whose dir the manager can read (a home that is not traversable is skipped; open it with `chmod o+x` on the home or the state dirs). Units: `snapshot-disk-fill.service` and `.timer`, installed like the others below.
 
 ## Install (user timers, no root)
-Run as the account whose disk junk it should clean (the manager).
-```
-cd ~/claude-setup
-M=modules/monitoring/disk-monitor
-U=~/.config/systemd/user
-A=check-disk-usage
-B=clean-claude-scratch
-C=prune-podman-images
-E=snapshot-disk-fill
-cp $M/*.service $M/*.timer $U/
-systemctl --user daemon-reload
-S="systemctl --user enable --now"
-$S $A.timer $B.timer $C.timer
-$S $E.timer
-```
+Since #1861 the four disk jobs run from ONE timer, `cleanups.timer` (module `modules/monitoring/cleanups`, also runs archive-done-cards and log-memory-hogs). It fires every minute under one flock; each job keeps its old cadence (snapshot 1 min, check 15 min, scratch daily, podman weekly). `install-continuous-work.sh install` installs it. The old `check-disk-usage`, `clean-claude-scratch`, `prune-podman-images` and `snapshot-disk-fill` timer files stay here only so `tools/inventory-timers --plan` can print their disable commands; do not enable them. Worker accounts still use `install-worker-snapshot-timers.sh`.
 Check:
 ```
-systemctl --user list-timers
-J="journalctl --user -n 3 -u"
-$J check-disk-usage
-$J clean-claude-scratch
-P=$M/clean-claude-scratch.py
-python3 $P --dry-run
+systemctl --user list-timers cleanups
+J="journalctl --user -n 5 -u"
+$J cleanups
+M=modules/monitoring/disk-monitor
+python3 $M/clean-claude-scratch.py --dry-run
 ```
 `board` needs `gh` on PATH: the service sets `Environment=PATH=%h/.local/bin:...` (#531).
 
 ## Undo
 ```
-U=~/.config/systemd/user
-A=check-disk-usage
-B=clean-claude-scratch
-C=prune-podman-images
 S="systemctl --user disable --now"
-$S $A.timer $B.timer $C.timer
-rm $U/$A.* $U/$B.* $U/$C.*
+$S cleanups.timer
 D=~/.local/state/claude-setup
+rm -r $D/cleanups
 rm $D/disk-monitor.json
 ```
-
-## Test
-`sh modules/monitoring/disk-monitor/tests/test_disk_monitor.sh` (fake df, du and card command; a temp scratch tree): threshold 10% -> one card, second run -> still one, below re-arm -> re-armed, levels, failed post retried, masking; jump vs trend (flat+step, steady 5 GB/h, drop, shrink); was-full from a fake journal (card, 6 h quiet, scan window, denied system journal, failed post retried); cleanup dry-run lists only old dirs and skips new, running, non-UUID and symlinked ones. Also run by `tools/run-local-tests`. `bash modules/monitoring/disk-monitor/tests/test_add_journal_reader.sh` tests the journal-reader script in a user namespace (adds once, second run no change, `--undo`, refuses root, unknown or odd names, a writable config and arguments).
