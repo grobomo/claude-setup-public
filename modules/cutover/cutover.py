@@ -110,3 +110,62 @@ def guard(pair, who, what, state=None):
     except OSError:
         pass
     return ok
+
+
+RELEASED = "builds-released.json"
+
+
+def _released(state=None):
+    try:
+        with open(os.path.join(_dir(state), RELEASED)) as f:
+            return [int(x) for x in json.load(f)]
+    except (OSError, ValueError, TypeError):
+        return []
+
+
+def _save_released(ids, state=None):
+    d = _dir(state)
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    tmp = os.path.join(d, ".%s.%d.tmp" % (RELEASED, os.getpid()))
+    with open(tmp, "w") as f:
+        json.dump(sorted(ids), f)
+        f.flush()
+        os.fsync(f.fileno())
+    os.rename(tmp, os.path.join(d, RELEASED))
+
+
+def release_builds(held, free_slots, state=None):
+    """#1924 (Phase 5 step 16): ids of held `imported` cards to release now.
+    Each id returned is recorded in cutover/builds-released.json and never
+    returned again until rehold_builds, so a rerun cannot release a card twice.
+    HELD: [{"id", "priority" (0 = P0, lower first), "hold", "live_router_run",
+    "open_pr"}]. Only when builds is new/retired, hold is "imported", and the
+    card has no live router run and no open PR. At most FREE_SLOTS ids, in
+    (priority, id) order. The caller removes the hold from each id."""
+    if not is_new("builds", state) or free_slots <= 0:
+        return []
+    done = set(_released(state))
+    ok = [c for c in held
+          if c.get("hold") == "imported" and c["id"] not in done
+          and not c.get("live_router_run") and not c.get("open_pr")]
+    ok.sort(key=lambda c: (c.get("priority", 9), c["id"]))
+    ids = []
+    for c in ok:
+        if len(ids) < free_slots and c["id"] not in ids:
+            ids.append(c["id"])
+    if ids:
+        _save_released(done | set(ids), state)
+    return ids
+
+
+def rehold_builds(held_now, state=None):
+    """Switching builds back to old: ids to hold again with `imported`
+    (released earlier and not held now; a card already held is skipped, so
+    nothing is held twice). Clears the record, so a later `new` releases anew.
+    Does nothing while builds is still new/retired. HELD_NOW: ids held now."""
+    if is_new("builds", state):
+        return []
+    now = set(held_now)
+    ids = [i for i in _released(state) if i not in now]
+    _save_released([], state)
+    return ids
