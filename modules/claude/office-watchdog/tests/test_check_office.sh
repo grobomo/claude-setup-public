@@ -274,7 +274,7 @@ run
 chk "ON level 2: one secretary item (add-local alert)" '[ "$(items)" = 1 ] && grep -q "^add-local|alert|watchdog: worker:claude2 NO CARDS: none|" "$T/sec.log"'
 chk "ON level 2: no comment yet" '[ "$(says)" = 0 ]'
 run
-chk "ON level 3: comment on #262 as L4 watchdog" 'grep -q "^say|--no-ask|--as|L4 watchdog|o/board#262|Office watchdog: " "$T/sec.log"'
+chk "ON level 3: comment on #262 as L4 service" 'grep -q "^say|--no-ask|--as|L4 service|o/board#262|Office watchdog: " "$T/sec.log"'
 chk "ON level 3: logged escalated" 'grep -q "\"event\": \"escalated\"" "$STATE_DIR/watchdog.log"'
 run; run
 chk "same key within 6 h: capped, still 1 comment, 1 item" '[ "$(says)" = 1 ] && [ "$(items)" = 1 ] && grep -q "\"why\": \"key 6h\"" "$STATE_DIR/watchdog.log"'
@@ -284,7 +284,7 @@ alarm 'exit 0'; run
 chk "clear: fixed logged, nothing sent" '[ "$(says)" = 2 ] && grep -q "\"event\": \"fixed\"" "$STATE_DIR/watchdog.log"'
 NOW=$OLDNOW
 esetup; alarm 'echo "w9 CRASHED: #77 process gone"'; run; run; run
-chk "worker key with #77: comment on the worker card" 'grep -q "^say|--no-ask|--as|L4 watchdog|o/board#77|" "$T/sec.log"'
+chk "worker key with #77: comment on the worker card" 'grep -q "^say|--no-ask|--as|L4 service|o/board#77|" "$T/sec.log"'
 # #768: no board repo known -> no say at all (never a bare #N), logged
 esetup; alarm 'echo "w9 CRASHED: #77 process gone"'
 REPO='' BOARD_CONFIG=$T/none run; REPO='' BOARD_CONFIG=$T/none run; REPO='' BOARD_CONFIG=$T/none run

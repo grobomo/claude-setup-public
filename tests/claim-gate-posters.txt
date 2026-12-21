@@ -19,3 +19,39 @@ tools/grade-worker-pr|mention|help text only
 tools/dispatch-queued-cards|mention|comment text only
 tools/audit-manager-role|mention|comment text only
 tools/move-manager-cards|exempt|fixed "Moved to REPO#N" link comment, no result claim
+# #1850: modules that post through `secretary say` (gated inside secretary).
+modules/claude/alarm-agent/run-alarm-agent.py|via-secretary|alarm text through say
+modules/claude/continuous-work/deny-raw-gh-comment.py|mention|hook message names the command; posts nothing
+modules/claude/continuous-work/sweep-needs-you.py|via-secretary|one fixed say per card
+modules/claude/daily-reflection/daily-reflection.service|via-secretary|weekly signals line through say
+modules/claude/daily-reflection/post-daily-reflection.py|via-secretary|reflection posted with say -F
+modules/claude/gsu-run/watch-gsu-runs.py|via-secretary|run notes through say
+modules/claude/office-watchdog/check-office.py|via-secretary|level-3 escalation; posts with the L4 service voice (#1850)
+modules/l1-support/triage-issue-with-l1|via-secretary|triage notes through say
+modules/monitoring/health-checks/run-health-checks.py|via-secretary|health alarms through say
+modules/monitoring/review-rcas/review-rcas.py|via-secretary|RCA review notes through say -F
+modules/monitoring/security-guard/check-security-drift.py|via-secretary|drift alarm through say
+modules/monitoring/vpn-login-alert/post-vpn-logins.py|via-secretary|login notes through say --as
+modules/pain/notify_gate.py|via-secretary|pain message through say
+# #1850: found by the widened scan (tools/ say callers, modules/ raw gh). Not yet verified for refusals; raw-gh posters skip the gate (follow-up: route them through secretary say).
+tools/unblock-cards|exempt|posts with the L4 router voice
+tools/route-merge-green-prs|exempt|posts with the L4 router voice
+tools/watch-verify|exempt|posts with the router voice
+tools/sketch-draw|via-secretary|sketch image link through say
+tools/report-ci-health|via-secretary|CI health note through say -F
+tools/run-live-desk|exempt|fixed CAP_TEXT, no result claim
+tools/claim_gate.py|mention|names the exempt poster strings; posts nothing
+modules/pain/rca_card.py|exempt|raw gh issue create, fixed card text (follow-up: use secretary)
+modules/comms-app/serve-comms-app.py|exempt|raw gh POST of the user's own typed reply from the app
+modules/claude/gsu-run/post-sudo-audits-to-github.sh|exempt|raw gh, fixed sudo audit text (follow-up: use secretary)
+modules/claude/continuous-work/guard-manager-ok.py|mention|hook that denies gh pr review; posts nothing
+modules/claude/daily-reflection/install-daily-reflection.sh|exempt|install-time issue create, fixed title
+modules/monitoring/heartbeat/install-heartbeat.sh|exempt|install-time issue create, fixed title
+modules/monitoring/heartbeat/check-heartbeat.py|exempt|raw gh heartbeat alert, fixed text (follow-up: use secretary)
+modules/monitoring/heartbeat/check-manager-session.py|exempt|raw gh session alert, fixed text (follow-up: use secretary)
+modules/monitoring/vpn-login-alert/install-vpn-login-alert.sh|exempt|install-time issue create, fixed title
+modules/monitoring/ssh-login-alert/install-ssh-login-alert.sh|exempt|install-time issue create, fixed title
+modules/monitoring/leak-scan/scan-all-repos-for-leaks.py|exempt|raw gh leak alarm, fixed text (follow-up: use secretary)
+modules/monitoring/token-inventory/install-token-inventory.sh|exempt|install-time issue create, fixed title
+modules/monitoring/security-digest/install-security-digest.sh|exempt|install-time issue create, fixed title
+modules/runner/outbox.py|exempt|raw gh comment of runner outbox text (follow-up: use secretary)
