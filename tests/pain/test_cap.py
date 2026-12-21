@@ -117,7 +117,7 @@ class Cap(unittest.TestCase):
         t.start()
         t.join(1)
         self.assertTrue(t.is_alive())  # fake clock has not moved: still running
-        self.advance(diagnose.LIMIT_S - 60)
+        self.advance(1800 - 60)
         t.join(1)
         self.assertTrue(t.is_alive())  # 29:00
         self.advance(120)
