@@ -1365,6 +1365,7 @@ import queue_order  # noqa: E402  #542: saved order of Queued cards
 import gsu_review  # noqa: E402  #563: swipe review of gsu steps
 import chat_threads  # noqa: E402  #794: step questions in the chat, unread badge
 import agents_view  # noqa: E402  #1220: read-only Agents status page
+import status_page  # noqa: E402  #1842: hub status page
 import session_restore  # noqa: E402  #1638: un-gzip a chat before --resume
 import deadline_push  # noqa: E402  #1730: deadline alerts (Web Push + app badge)
 LOGIN = login_gate.LoginGate(
@@ -3976,6 +3977,12 @@ def agents_page():
                               text=html.escape(agents_view.render_text(agents_view.agents_view(STATE))))
 
 
+
+def hub_page():
+    """#1842: read-only; GET /status from the hub, else the saved copy."""
+    return HUB_PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN),
+                           text=html.escape(status_page.render_text(*status_page.read_status(STATE))))
+
 PIN = "pinned"  # #145: label; pins follow the user to any device
 NOT_FOR_WORKERS = ("manager", "blocked")  # #875: the router skips these (decision 0087)
 
@@ -6020,6 +6027,13 @@ AGENTS_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <body data-token="{token}" class="dark stats"><h1>Agents</h1><a href="./">&lt; todos</a>
 <pre id="agents">{text}</pre>
 <script src="help.js"></script></body></html>"""
+HUB_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{csp}">
+<title>Hub status</title><link rel="stylesheet" href="app.css"></head>
+<body data-token="{token}" class="dark stats"><h1>Hub status</h1><a href="./">&lt; todos</a>
+<pre id="hubstatus">{text}</pre>
+<script src="help.js"></script></body></html>"""
 ACTIVITY_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
@@ -6301,6 +6315,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 since = (q.get("since") or [""])[0][:30]
                 return self.out(200, json.dumps(alerts_new(since)))
+            if p == "/hub":  # #1842: read-only hub status
+                return self.out(200, hub_page(), "text/html", csp=PAGE_CSP)
             if p == "/agents":  # #1220: read-only, one block per agent
                 return self.out(200, agents_page(), "text/html", csp=PAGE_CSP)
             if p == "/sw.js":  # #1730: service worker (root scope)

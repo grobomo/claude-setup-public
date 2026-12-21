@@ -265,6 +265,10 @@ action, blockers. Read-only. Cards filed comes from the journal key
 role agents must write that key (own card). Add an agent by adding one
 entry to `AGENTS` in `agents_view.py`. Tests: `tests/test_agents_view.py`, `tests/test_agents_route.py` (routes).
 
+## Hub status page (#1842)
+
+`/hub` shows the hub's `GET /status` (#1820) in 38 columns: whether the hub answers, the last clock tick (time and age, `STALE` after 15 min with no hub event), the board sync lag ("not set up" while the hub leaves the field out), tasks, worker slots, deadlines in the next 24 h and open cases. Read-only. Each good answer is saved as `hub-status.json` under the state dir; with the hub down the page shows that copy and its age. Env: `HUB_SOCKET` (socket path) and `HUB_TOKEN_FILE` (file with the `X-Agent-Token` value, never shown); unset, the page says "Hub not set up yet". Test: `tests/test_status_page.py` (X5 of wiki/plans/rebuild-phase-6.md).
+
 ## Deadline alerts (#1730, decision 0150)
 `tools/deadline add WHEN "TEXT" [--card N]`, `done ID`, `list` keep manager deadlines in STATE_DIR. `deadline-tick.timer` (every 3 min, install like render-private-wiki above) runs `deadline_push.py tick`: one Web Push when a deadline arrives, one when its task is marked done before it, nothing for anything else. The app badge counts those events; opening the app clears it (`/api/push-seen`). The Settings button asks for permission after a tap. Needs `STATE_DIR/vapid-private.pem` (the user approves it; without it events are recorded but no push is sent), HTTPS that iOS trusts, and a firewall rule for Apple's push service if one is needed. Code: own Web Push on python3-cryptography, see decision 0151. Tests: `tests/test_deadline_push.py`.
 
