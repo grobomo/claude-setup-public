@@ -226,6 +226,40 @@ def log(msg):
 
 PENDING_REVIEW_SECS = 3600  # #1868
 ALERT_EVERY_SECS = 86400  # #1868: one no-review alert a day
+REVIEW_TIMEOUT = int(os.environ.get("ROUTE_REVIEW_TIMEOUT") or 900)  # router's
+# #1931: as the router's REVIEW_SH: $1 job stem, $2 timeout, rest = command.
+REVIEW_SH = ('j=$1; t=$2; shift 2; timeout "$t" "$@" >"$j.out" 2>/dev/null;'
+             ' echo $? >"$j.rc"')
+
+
+def review_busy():
+    """#1931: why not to start a local review now, or None. Same inputs
+    and env as the router's limits_or_local_busy (usage-limits.csv, row
+    at most 1 h old; MemAvailable; 1-min load); unreadable = fine."""
+    try:
+        import csv
+        with open(env("ROUTE_LIMITS", os.path.join(state_dir(), "usage-limits.csv"))) as f:
+            rows = [r for r in csv.reader(f) if len(r) > 2 and r[0].isdigit()]
+        rows = [r for r in rows if r[1].strip() and r[2].strip()]
+        if rows and time.time() - int(rows[-1][0]) <= 3600:
+            h5, wk = float(rows[-1][1]), float(rows[-1][2])
+            if (h5 >= float(env("ROUTE_MAX_5H", "101"))
+                    or wk >= float(env("ROUTE_MAX_7D", "101"))):
+                return f"limits high (5h {h5:.0f}%, week {wk:.0f}%)"
+    except (OSError, ValueError):
+        pass
+    try:
+        with open(env("ROUTE_MEMINFO", "/proc/meminfo")) as f:
+            m = re.search(r"^MemAvailable:\s+(\d+) kB", f.read(), re.M)
+        with open(env("ROUTE_LOADAVG", "/proc/loadavg")) as f:
+            load = float(f.read().split()[0])
+    except (OSError, ValueError, IndexError):
+        return None
+    if m and int(m.group(1)) // 1024 < int(env("ROUTE_MIN_MEM_MB", "350")):
+        return "local busy: low on memory"
+    if load > float(env("ROUTE_MAX_LOAD", str(4 * (os.cpu_count() or 1)))):
+        return f"local busy: load high ({load:.1f})"
+    return None
 
 
 def call(cmd, *args, timeout=300):
@@ -666,6 +700,35 @@ class Sweep:
         else:
             log(f"{who}: review follow-up card opened ({len(fixes)} fixes)")
 
+    def start_review(self, who, n, head):
+        """#1931: start tools/review-worker-pr N detached (own session,
+        flock per PR+head, REVIEW_TIMEOUT) for a merged PR with no review;
+        the router reviews open PRs only. True if started. Guards as the
+        router: ROUTE_REVIEW=off, STOP-ALL, limits or local load."""
+        if env("ROUTE_REVIEW", "") == "off":
+            why = "ROUTE_REVIEW=off"
+        elif os.path.exists(os.path.join(state_dir(), "STOP-ALL")):
+            why = "STOP-ALL set"
+        else:
+            why = review_busy()
+        if why:
+            log(f"{who}: auto-review not started ({why})")
+            return False
+        d = os.path.join(state_dir(), "review-jobs")
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        job = os.path.join(d, f"merged-pr-{n}-{head[:12]}")
+        cmd = env("ROUTE_REVIEW_CMD", os.path.join(HERE, "review-worker-pr"))
+        try:
+            subprocess.Popen(["flock", "-n", job + ".lock", "sh", "-c", REVIEW_SH,
+                              "sh", job, str(REVIEW_TIMEOUT)] + shlex.split(cmd) + [n],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError as e:
+            log(f"{who}: auto-review not started: {e}")
+            return False
+        log(f"{who}: auto-review of the merged PR started in the background")
+        return True
+
     def followup(self, who, n, card, head):
         """#949: a merged PR whose saved review says changes gets one
         Queued card with the code/doc fixes, once per PR. #1868: no
@@ -675,12 +738,18 @@ class Sweep:
         if n in done:
             return
         text = self.review_text(n, head)
+        old = [e for e in self.state_list("review-pending.json")
+               if isinstance(e, dict) and str(e.get("pr")) == n]
         pend = [e for e in self.state_list("review-pending.json")
                 if isinstance(e, dict) and str(e.get("pr")) != n]
         if text is None:
             log(f"{who}: no auto-review file yet; follow-up waits (pending)")
-            pend.append({"pr": n, "card": card, "head": head,
-                         "at": self.now()})
+            row = {"pr": n, "card": card, "head": head, "at": self.now()}
+            if old and old[-1].get("head") == head:  # #1931: same head: keep
+                row = old[-1]
+            if "started" not in row and self.start_review(who, n, head):
+                row["started"] = self.now()  # never twice for one head
+            pend.append(row)
             self.save_list("review-pending.json", pend)
             return
         if text.startswith("[auto-review] changes"):
@@ -701,7 +770,10 @@ class Sweep:
             who = f"PR {n} (#{card}, pending review)"
             if self.review_text(n, head) is not None:
                 self.followup(who, n, card, head)
-            elif self.now() - float(e.get("at") or 0) >= PENDING_REVIEW_SECS:
+                continue
+            if "started" not in e:  # #1931: older or held row: start once
+                self.followup(who, n, card, head)
+            if self.now() - float(e.get("at") or 0) >= PENDING_REVIEW_SECS:
                 late.append((n, card, head))
         # Many merges never get a review (it refuses merged PRs), so send
         # at most one alert per 24 h listing all of them; until then they
