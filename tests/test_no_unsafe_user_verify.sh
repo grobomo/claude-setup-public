@@ -30,6 +30,49 @@ bad_run=$(grep -rnE --include='*.sh' "${r}[^;&|]*--user" "$root" 2>/dev/null |
     # a test that puts a fake systemd-run on PATH is safe
     grep -q 'bin/systemd-run' "${l%%:*}" || echo "$l"
   done)
+# Python tests (#1814): a call that starts systemd-analyze (verify,
+# --user) or systemd-run (--user) in a subprocess/os.system call, as one
+# string or as list tokens on nearby lines, needs env= in the same
+# call and XDG_RUNTIME_DIR in the file. Scratch dir only.
+bad_py=$(python3 -I - "$root" "$self" <<'PYEOF'
+import os, re, sys
+root, me = sys.argv[1], sys.argv[2]
+RUN = re.compile(r"subprocess\.|os\.system|os\.popen|Popen|check_output|check_call")
+for dp, dn, fn in os.walk(root):
+    dn[:] = [d for d in dn if d not in (".git", "node_modules")]
+    for f in fn:
+        if not f.endswith(".py") or f.startswith("block-user"):
+            continue
+        p = os.path.join(dp, f)
+        try:
+            L = open(p, errors="replace").read().split("\n")
+        except OSError:
+            continue
+        has_xdg = any("XDG_RUNTIME_DIR" in x for x in L)
+        for i, x in enumerate(L):
+            if x.lstrip().startswith("#"):
+                continue
+            ana = "systemd-analyze" in x
+            run = "systemd-run" in x and "/tests/" in p.replace("\\", "/")
+            if not (ana or run):
+                continue
+            pre = "\n".join(L[max(0, i - 2):i + 1])
+            win = "\n".join(L[i:i + 5])
+            if not RUN.search(pre):
+                continue
+            if "--user" not in win or (ana and "verify" not in win):
+                continue
+            if "ALLOW_LIVE_USER_BUS" in win:
+                continue
+            if not ("env=" in win and has_xdg):
+                print("%s:%d:%s" % (p, i + 1, x.strip()))
+PYEOF
+)
+if [ -n "$bad_py" ]; then
+  echo "FAIL: python test runs systemd-analyze verify --user or systemd-run --user without env= (scratch XDG_RUNTIME_DIR):"
+  echo "$bad_py"
+  exit 1
+fi
 if [ -n "$bad_run" ]; then
   echo "FAIL: test uses systemd-run --user on the live bus:"
   echo "$bad_run"
@@ -40,4 +83,4 @@ if [ -n "$bad" ]; then
   echo "$bad"
   exit 1
 fi
-echo "PASS: no unguarded systemd-analyze --user verify in *.sh, no live systemd-run --user in tests"
+echo "PASS: no unguarded systemd-analyze --user verify in *.sh or *.py, no live systemd-run --user in tests"
