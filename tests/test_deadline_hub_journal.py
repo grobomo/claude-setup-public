@@ -4,7 +4,8 @@ import os, sys, tempfile, time
 
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(R, "tools", "lib"))
-os.environ["STATE_DIR"] = tempfile.mkdtemp()
+_TMP = tempfile.TemporaryDirectory()
+os.environ["STATE_DIR"] = _TMP.name
 import deadline_hub as h  # noqa: E402
 
 fails = 0
