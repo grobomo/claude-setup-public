@@ -10,12 +10,15 @@ phone that is on the VPN but idle for over 1 h (no traffic, no
 keepalive) also counts as "back" when it next sends something.
 
 ## How it works
-- Root part: `login-root-jobs.timer` (system, 30 s; the snapshot job is guarded to every 60 s, #1862) runs
+- Root part: `login-root-jobs.timer`
+  (system, 30 s; snapshot job every
+  60 s, #1862) runs
   `snapshot-wireguard-handshakes.sh`: `wg show wg0
   latest-handshakes` (public keys and times, no secrets) to
   `/run/wg-handshakes/latest`, mode 0640, readable by GROUP only.
   No sudo rule: your user only reads one file.
-- User part: `login-alerts.timer` (1 min, shared with the SSH alert, #1862) runs
+- User part: `login-alerts.timer`
+  (1 min, shared with SSH alert, #1862) runs
   `post-vpn-logins.py`: compares with saved state, posts ONE
   comment per run, moves the state only after a good post.
   With `SAY` set (the unit sets it to tools/secretary) the
