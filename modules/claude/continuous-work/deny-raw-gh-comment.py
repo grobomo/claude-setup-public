@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """deny-raw-gh-comment.py - Claude Code PreToolUse hook (Bash), manager (#605).
 
-The manager must not post with `gh issue comment`, `gh pr comment` or
+The manager must not post with `gh issue comment`, `gh pr comment`, `gh pr review` or
 `gh api .../comments` (a POST): such a comment has no [L4 claude] tag,
 so the secretary queues it back as a user item (items 1626, 1694,
 1700, 1701). Use tools/secretary say '#N' -F FILE instead; for a
@@ -29,7 +29,7 @@ MSG = ("#605: raw gh comments carry no [L4 claude] tag, so the secretary "
 SEGMENT = re.compile(r"&&|\|\||[;|&\n]")
 # gh in command position: optional ( and VAR=value prefixes
 GH = r"^[(]*\s*(?:\w+=\S*\s+)*(?:\S*/)?gh\s+"
-COMMENT = re.compile(GH + r"(?:issue|pr)\s+comment(?:\s|$)")
+COMMENT = re.compile(GH + r"(?:(?:issue|pr)\s+comment|pr\s+review)(?:\s|$)")
 API = re.compile(GH + r"api(?:\s|$)")
 API_PATH = re.compile(r"\S*/comments(?:/\d+)?(?:[?\s]|$)")
 # a body field (-f -F --field --raw-field --input) or -X POST/--method

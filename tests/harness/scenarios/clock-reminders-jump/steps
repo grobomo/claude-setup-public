@@ -1,0 +1,8 @@
+# Clock reminders (#1762, plan rebuild-phase-2 E1). Jump case: deadline of 60 min, ticks every 15 min.
+# clock jumps from 10% straight to 130%: all reminders arrive once, none skipped
+call POST /deadlines {"due_at": 1700003600, "task_id": "t1"} -> dl
+advance 6m
+tick
+advance 72m
+tick
+tick

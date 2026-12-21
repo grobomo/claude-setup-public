@@ -15,12 +15,16 @@ out=$(run "$T/c.conf"); rc=$?
 case $out in *"--service-account-token-lifetime-seconds=3600"*) ok "lifetime 3600 set" ;; *) no "lifetime missing" ;; esac
 case $out in *"--role=roles/browser"*) ok "role is roles/browser" ;; *) no "role" ;; esac
 case $out in *roles/viewer*|*roles/editor*|*roles/owner*) no "a wider role is printed" ;; *) ok "no wider role" ;; esac
-case $out in *"credential-cert-path"*"providers/claude-x509"*|*"credential-cert-path"*) ok "cert flag used" ;; *) no "cert flag" ;; esac
+printf '%s\n' "$out" | grep -qE '^ *--credential-cert-path=' && ok "cert flag used" || no "cert flag"
 case $out in *"grep -q -- --credential-cert-path"*) ok "flag-exists check printed" ;; *) no "flag check" ;; esac
 # placeholders only: no real-looking key material or email
 case $out in *"BEGIN "*|*@gmail.*|*"AIza"*) no "real-looking secret in output" ;; *) ok "placeholders only" ;; esac
 # revoke steps printed
-case $out in *"--disabled"*"remove-iam-policy-binding"*"remove-iam-policy-binding"*) ok "revoke steps" ;; *) no "revoke steps" ;; esac
+# real command lines only (comment lines start with #), in order: two unbinds, then the provider disable
+printf '%s\n' "$out" | awk '
+  /^gcloud .* remove-iam-policy-binding / { n++ }
+  /^gcloud .* providers update-x509 .* --disabled/ && n == 2 { d = 1 }
+  END { exit !d }' && ok "revoke steps" || no "revoke steps"
 # the example file and script hold only placeholders
 grep -qE 'BEGIN|AIza|@gmail' "$EX" "$S" && no "secret-like text in tracked files" || ok "tracked files clean"
 # never runs gcloud: a fake gcloud on PATH must stay unused

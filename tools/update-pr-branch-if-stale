@@ -8,8 +8,11 @@
 #   - the base's CI is green on its head: at least one check run, all
 #     completed, each conclusion success, skipped or neutral
 # Exit 0 + "updated: ..." when it updated the branch;
+# A PR in a live merge-batch token is skipped (#1705): update-branch
+# would change the frozen head and fail the batch ("main moved").
+# If the token read fails, skip too (fail toward not touching).
 # exit 1 + "no update: REASON" otherwise (not behind, base red or
-# pending, gh error). Repo: PUBLIC_REPO in board.env.
+# pending, gh error, PR held by a live batch token). Repo: PUBLIC_REPO in board.env.
 set -u
 [[ $# -eq 1 && $1 =~ ^[0-9]+$ ]] || {
   echo "usage: update-pr-branch-if-stale PR_NUMBER" >&2; exit 2; }
@@ -25,6 +28,16 @@ pr=$(timeout 30 gh pr view "$N" -R "$R" \
 read -r base head <<<"$pr"
 [[ $base =~ ^[A-Za-z0-9._/-]+$ && $head =~ ^[0-9a-f]{7,40}$ ]] ||
   no "bad PR fields"
+HERE=$(cd "$(dirname "$0")" && pwd)
+TOK=${BATCH_TOKENS_PY:-$HERE/merge_batch_tokens.py}
+msha=$(timeout 30 gh api "repos/$R/commits/$base" --jq .sha \
+  2>/dev/null)
+[[ $msha =~ ^[0-9a-f]{40}$ ]] || msha=   # unknown: age alone decides
+held=$(timeout 30 python3 -I "$TOK" ${msha:+"$msha"} 2>/dev/null) ||
+  no "batch token read failed, skipped PR $N"
+if grep -q "^$N " <<<"$held"; then
+  no "PR $N is in live batch token, frozen"
+fi
 behind=$(timeout 30 gh api "repos/$R/compare/$base...$head" \
   --jq .behind_by) || no "compare failed"
 [[ $behind =~ ^[0-9]+$ ]] || no "bad compare reply"

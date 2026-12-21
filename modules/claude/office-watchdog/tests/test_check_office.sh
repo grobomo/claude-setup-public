@@ -27,7 +27,12 @@ reset() {
   # lock (no fixed sleep: 80 resets x 0.2 s was half the run, #1407)
   if [ -n "$HOLD" ] && kill -0 "$HOLD" 2>/dev/null; then return; fi
   flock "$CLAUDE_LOCK" sleep 600 & HOLD=$!
-  while flock -n "$CLAUDE_LOCK" true; do sleep 0.01; done
+  # bounded (#1409): fail after ~5 s (500 x 0.01 s) if the holder never locks
+  local i=0
+  while flock -n "$CLAUDE_LOCK" true; do
+    sleep 0.01; i=$((i+1))
+    [ "$i" -lt 500 ] || { echo "reset: lock holder never took $CLAUDE_LOCK" >&2; exit 1; }
+  done
 }
 # the lock holder is flock + a sleep child: kill both
 unhold() { [ -n "$HOLD" ] && { pkill -P "$HOLD"; kill "$HOLD"; wait "$HOLD"; } 2>/dev/null; HOLD=; }
@@ -375,6 +380,10 @@ chk "changed counts keep one streak" '[ "$(grep -c "\"streak\": 2" "$STATE_DIR/w
 esetup; alarm "printf '%s\n' 'claude2 START FAILS: #5 did not start; see log' 'router ALL IDLE: 7 worker-ok cards Queued, no worker running'"; run
 alarm "printf '%s\n' 'claude2 START FAILS: #5 #6 did not start; see log' 'router ALL IDLE: 9 worker-ok cards Queued, no worker running'"; run
 chk "START FAILS / ALL IDLE: changed lists keep one streak" '[ "$(grep -c "\"streak\": 2" "$STATE_DIR/watchdog.log")" = 2 ]'
+# #1537: numbers that move inside a line must not split a streak
+esetup; alarm "printf '%s\n' 'claude2 LOW-BUSY claude2 61% 3h (no-cards 40m)' 'flow SLOW-DISPATCH: free worker -> next card p95 300 s over 4 starts' 'flow LOW-SUPPLY: 1 startable cards for 2 free workers for 10 min; causes: a' 'claude2 HOST-BUSY claude2 12m load 9.1 top: x' 'MERGE STALLED: PR 5 approved, CI green, no merge for 2 h'"; run
+alarm "printf '%s\n' 'claude2 LOW-BUSY claude2 58% 3h (no-cards 55m)' 'flow SLOW-DISPATCH: free worker -> next card p95 410 s over 5 starts' 'flow LOW-SUPPLY: 0 startable cards for 3 free workers for 14 min; causes: b' 'claude2 HOST-BUSY claude2 13m load 8.0 top: y' 'MERGE STALLED: PR 5 approved, CI green, no merge for 3 h'"; run
+chk "moving numbers (LOW-BUSY, SLOW-DISPATCH, LOW-SUPPLY, HOST-BUSY, MERGE STALLED) keep one streak" '[ "$(grep -c "\"streak\": 2" "$STATE_DIR/watchdog.log")" = 5 ]'
 NCK="worker:claude2 NO CARDS: none"
 esetup; alarm "echo '$NC'"; presets "$NCK" 5; run
 chk "L4-only key at streak 6 -> no inbox line" '[ "$(ib)" = 0 ]'

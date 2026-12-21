@@ -492,7 +492,7 @@ def error_why(errors):
 
 def beat(workers, state=None, verdict=None, review=None, held=None, untriaged=None,
          errors=None, starved=None, queued_ok=None, routes=None,
-         exam_running=""):
+         exam_running="", startable=None):
     """#275: heartbeat for tools/worker-alarm: when the router last
     ran and why each worker is (not) working. One small file,
     replaced atomically; the alarm reads it, the router never does.
@@ -506,7 +506,10 @@ def beat(workers, state=None, verdict=None, review=None, held=None, untriaged=No
     #650: "routes" = every row of the routes table, [{card, worker,
     state, pr, user}]; the comms app says why a Now card has no running
     worker (user: the last auto-review said needs-main-review).
-    #756: "exam_running" = the worker whose automatic exam runs now, or ""."""
+    #756: "exam_running" = the worker whose automatic exam runs now, or "".
+    #1426: "startable" = Router.routable() after this tick (the same
+    pool and parent skips assign() uses): NO CARDS alarms only when it
+    is not empty, so blocked, parent and manager cards stay quiet."""
     p = env("ROUTE_HEARTBEAT", os.path.join(env("STATE_DIR", STATE),
                                             "router-heartbeat.json"))
     v = verdict or {w: {"state": state} for w in workers}
@@ -516,6 +519,7 @@ def beat(workers, state=None, verdict=None, review=None, held=None, untriaged=No
                        "review": review or [], "approved_held": held or [],
                        "untriaged": untriaged or [],
                        "starved": starved or [], "queued_ok": queued_ok or [],
+                       "startable": startable or [],
                        "routes": routes or [], "exam_running": exam_running,
                        "errors": errors or []}, f)
         os.replace(p + ".tmp", p)
@@ -1702,6 +1706,26 @@ def exam_fail_why(w):
             return "Not logged in" if re.search(r"not logged in", f.read(), re.I) else ""
     except OSError:
         return ""
+
+
+def assignment_check(cards):
+    """#1680 (#1427 S6a): run the report-only Now-vs-routes.db check on
+    the cards this tick already fetched (no extra gh call). Its one
+    line goes into the tick output; it also bumps
+    STATE/assignment-mismatch.count. A failure raises, so step() logs it."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        f = os.path.join(d, "cards.json")
+        with open(f, "w") as fh:  # plain-write: temp file, one run
+            json.dump(cards, fh)
+        e = dict(os.environ)
+        e.setdefault("STATE_DIR", STATE)
+        e.setdefault("ROUTE_DB", os.path.join(STATE, "routes.db"))
+        r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "check-assignment-consistency"),
+                            "--cards", f], capture_output=True, text=True, timeout=60, env=e)
+    if r.returncode:
+        raise RuntimeError("check-assignment-consistency rc=%d: %s" % (r.returncode, r.stderr.strip()[:120]))
+    print(r.stdout.strip())
 
 
 def exam_fail_card(w, dry):
@@ -4121,6 +4145,8 @@ def main(a):
         assigned, _ = step("assign", r.assign, cards, int(time.time()), p0)
         if assigned:
             step("split_start", r.split_start, cards, p0, int(time.time()))
+    if ok and not dry:  # #1680: report-only, never stops the tick
+        step("assignment_check", assignment_check, cards)
     star = []
     if assigned and p0:  # #597
         step("p0_standby", p0_standby_check, r.verdict, p0, int(time.time()), dry)
@@ -4148,13 +4174,15 @@ def main(a):
     rc = 1 if errors else 0
     print_timing(timings, time.monotonic() - t_start)
     qok = queued_ok_cards(cards) if ok else []
+    sok = r.routable(cards) if ok else []  # #1426
     for e in errors:
         print(f"step failed: {e}")
     if why:
         print(f"no new cards: {why}")
         if not dry:
             beat(workers, "limits", review=r.waiting, held=r.approved_held, untriaged=untri, errors=errors,
-                 queued_ok=qok, routes=r.route_rows(), exam_running=r.exam_now or exam_running())
+                 queued_ok=qok, routes=r.route_rows(), exam_running=r.exam_now or exam_running(),
+             startable=sok)
         return rc
     if not dry:
         beat(workers, verdict={w: r.verdict.get(w, {"state": "stop-all"}
@@ -4162,7 +4190,8 @@ def main(a):
                                                  else {"state": "error", "why": error_why(errors)})
                                for w in workers},
              review=r.waiting, held=r.approved_held, untriaged=untri, errors=errors, starved=star,
-             queued_ok=qok, routes=r.route_rows(), exam_running=r.exam_now or exam_running())
+             queued_ok=qok, routes=r.route_rows(), exam_running=r.exam_now or exam_running(),
+             startable=sok)
     return rc
 
 

@@ -9,8 +9,11 @@ the causes into each no-cards worker row ("why", #939):
 A none queued, B manager label, C blocked, D parent of open sub-cards,
 E hint and no exam, F file overlap, G P0 on, H taken or freed,
 J needs the browser check, host too small (#993).
-One beat can have several causes; each gets the full time, so the
-shares can add up to more than 100 %. "?" = rows from before #939.
+One beat can have several causes: its time is split across them by
+the router's count (#1533), so "share" adds up to 100 %. If A is
+there, A gets the whole beat. "seen" is the share of no-cards time
+in beats where the cause appeared at all (overlaps, may pass 100 %).
+"?" = rows from before #939.
 Env: ROUTER_HISTORY (STATE_DIR/router-history.jsonl), NOW (epoch, tests).
 Exit 0, 2 usage.
 """
@@ -30,14 +33,16 @@ NAMES = {"A": "none queued", "B": "manager label", "C": "blocked",
          "?": "no reason logged"}
 
 
-def table(by, total):
-    """38-column text table, biggest cause first."""
-    rows = ["cause                 hours  share", "-" * 38]
+def table(by, total, seen=None):
+    """38-column text table, biggest share first."""
+    seen = seen or {}
+    rows = ["cause            hours share seen", "-" * 38]
     for c, sec in sorted(by.items(), key=lambda x: (-x[1], x[0])):
-        name = f"{c} {NAMES.get(c, 'other')}"[:21]
-        rows.append(f"{name:<21} {sec / 3600:5.1f} {100 * sec / total:5.0f} %")
+        name = f"{c} {NAMES.get(c, 'other')}"[:15]
+        rows.append(f"{name:<15} {sec / 3600:5.1f} {100 * sec / total:4.0f}%"
+                    f" {100 * seen.get(c, 0) / total:4.0f}%")
     rows.append("-" * 38)
-    rows.append(f"{'no-cards total':<21} {total / 3600:5.1f}")
+    rows.append(f"{'no-cards total':<15} {total / 3600:5.1f}")
     return "\n".join(rows)
 
 
@@ -59,16 +64,16 @@ def main(argv):
     p = os.environ.get("ROUTER_HISTORY") or os.path.join(STATE, "router-history.jsonl")
     try:
         with open(p, encoding="utf-8") as f:
-            by, total = no_cards_causes(f, now - hours * 3600, now)
+            by, total, seen = no_cards_causes(f, now - hours * 3600, now)
     except OSError:
-        by, total = {}, 0
+        by, total, seen = {}, 0, {}
     print(f"## No-cards causes, last {hours} h")
     print()
     if not total:
         print("no no-cards time in the history")
         return 0
     print("```")
-    print(table(by, total))
+    print(table(by, total, seen))
     print("```")
     return 0
 

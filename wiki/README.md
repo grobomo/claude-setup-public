@@ -41,7 +41,7 @@ How the setup works today, in five points:
 
 ## Index
 
-Most pages are listed in the generated [INDEX.md](INDEX.md) (not committed; build it with `python3 -I tools/build-wiki-index.py`, #1428). **To add a page, put one line near its top: `<!-- Index: TITLE || NOTE -->` (NOTE optional). Do not edit this README for it.** Only the hand-kept entries below stay here.
+Most pages are listed in the generated index `INDEX.md`. It is not committed, so it is not a link here (a link would be a 404 on GitHub, #1492): open INDEX.html in the wiki viewer, or build it with `python3 -I tools/build-wiki-index.py` (#1428). **To add a page, put one line near its top: `<!-- Index: TITLE || NOTE -->` (NOTE optional). Do not edit this README for it.** Only the hand-kept entries below stay here.
 
 - [New lessons: one file each (#318)](lessons/README.md) -- list: `tools/list-lessons`
 - [Consent page for assisted console setup, draft (#1204)](legal/assisted-setup-consent.md) -- generated from a template + profile (#1237)

@@ -12,6 +12,7 @@ chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1)); else echo "FAIL  $1"; ec
 export XDG_STATE_HOME=$T/state ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc
 export ROUTE_ENABLED=1 ROUTE_REMOTE=0 ROUTE_ROSTER=$T/roster
 mkdir -p "$T/proc/4242"
+S=$XDG_STATE_HOME/claude-setup/route-now.json   # the stamp (r.STATE)
 # fake ssh (#1485): ROUTE_SSH prefix; prints $T/ssh.out, exits $T/ssh.rc, logs calls
 printf '#!/bin/bash\necho "$@" >>%s/ssh.log\ncat %s/ssh.out 2>/dev/null\nexit $(cat %s/ssh.rc 2>/dev/null || echo 0)\n' "$T" "$T" "$T" >"$T/fakessh"
 chmod +x "$T/fakessh"; export ROUTE_SSH=$T/fakessh
@@ -33,17 +34,18 @@ chk "T1 live run, a review row with a gone pid: no pass" '[ "$(passes)" = 0 ] &&
 echo "4242 (claude) S 1 4242 4242 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 999 0" >"$T/proc/4242/stat"
 OUT=$("$R" 2>&1)
 chk "T2 reused pid (other start time) = ended: one pass" '[ "$(passes)" = 1 ] && grep -q "10:4242" <<<"$OUT"'
+chk "T2b the pass wrote the stamp" '[ -s "$S" ]'
 
 OUT=$("$R" 2>&1)
 chk "T3 same ended run again within ROUTE_NOW_QUIET: no second pass" '[ "$(passes)" = 1 ] && grep -q "already passed" <<<"$OUT"'
 
-rm -rf "$T/proc/4242" "$XDG_STATE_HOME/route-now.json"; : >"$T/passes"
+rm -rf "$T/proc/4242" "$S"; : >"$T/passes"
 db "INSERT INTO routes VALUES(12,'claude2',1,6666,'running','',5,0);"
 "$R" >"$T/o1" 2>&1 & "$R" >"$T/o2" 2>&1 & wait
 OUT=$(cat "$T/o1" "$T/o2")
 chk "T4 two ended runs, two checks at once: one router pass" '[ "$(passes)" = 1 ]'
 
-: >"$T/passes"; rm -f "$XDG_STATE_HOME/route-now.json"
+: >"$T/passes"; rm -f "$S"
 OUT=$(ROUTE_ENABLED=0 "$R" 2>&1)
 chk "T5 ROUTE_ENABLED off: no pass" '[ "$(passes)" = 0 ] && grep -q "not 1" <<<"$OUT"'
 
@@ -62,7 +64,7 @@ db "UPDATE routes SET worker='claude2' WHERE card=10; INSERT INTO routes VALUES(
 OUT=$(ROUTE_REMOTE=1 ROUTE_NOW_REMOTE=0 "$R" 2>&1)
 chk "T10 remote check off: ended local run passes, remote skipped" '[ "$(passes)" = 1 ] && grep -q "10:4242" <<<"$OUT" && ! grep -q "14:8888" <<<"$OUT"'
 
-rm -f "$ROUTE_DB" "$XDG_STATE_HOME/route-now.json"; : >"$T/passes"
+rm -f "$ROUTE_DB" "$S"; : >"$T/passes"
 OUT=$("$R" 2>&1); export RC=$?
 chk "T8 no routes.db yet: no pass, rc 0" '[ $RC = 0 ] && [ "$(passes)" = 0 ]'
 

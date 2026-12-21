@@ -49,11 +49,27 @@ MANAGER = "manager"
 BLOCKED = "blocked"
 
 
+MOVED_MARK = "manager-cards-moved"
+
+
+def state_dir():
+    return os.environ.get("STATE_DIR") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser(
+            "~/.local/state"), "claude-setup")
+
+
+def manager_cards_moved():
+    """#1708 (B9c): move-manager-cards wrote its done marker in the
+    state dir, so the manager label no longer holds a card. Missing
+    marker: the hold stays."""
+    return os.path.isfile(os.path.join(state_dir(), MOVED_MARK))
+
+
 def held_back(names):
     """#870: why a card is not for workers ("" = it is). THE one rule:
     the router (offer) and route-start (start) both call it, so they
     cannot drift. names: label names. No worker-ok needed (#830)."""
-    if MANAGER in names:
+    if MANAGER in names and not manager_cards_moved():
         return MANAGER
     if BLOCKED in names:
         return BLOCKED

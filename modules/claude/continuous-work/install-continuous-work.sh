@@ -2,6 +2,8 @@
 # install-continuous-work.sh v4 (was install-work-hooks.sh)
 # 1. Adds Claude Code hooks to ~/.claude/settings.json:
 #    SessionStart -> show-session-facts.sh  (facts that change)
+#    SessionStart (compact), PostToolUse (Bash, Edit, Write) ->
+#      recall-notes.py (auto-recall of lessons and decisions, #1415)
 #    Stop         -> keep-working-on-stop.py (keep working until Esc)
 #    UserPromptSubmit -> mark-board-working.sh (board card: Working)
 #    PreToolUse (Bash) -> block-sudo-probes.py (no `sudo -n true`)
@@ -78,7 +80,9 @@ REVIEW_PROMPT = f"""Privacy review before a push (hook from {here}/). Hook input
 Also fine: literals listed in <repo folder>/tools/scan-allowlist.txt (reviewed false positives), and public SSH keys in keys/*.pub (published on purpose; private keys never are).
 3. Nothing found: {{"ok": true}}. Else {{"ok": false, "reason": "PRIVACY REVIEW: <path>:<line>: <kind of data> (fix or allow-list, then tools/ship --plan again)"}}, one line per finding. Never repeat the value itself."""
 STATUS_TOOLS = "Bash|Edit|Write|Read|NotebookEdit|Agent|WebSearch|WebFetch"
-want = {"SessionStart": [c(f'sh "{rel}/show-session-facts.sh"')],
+want = {"SessionStart": [c(f'sh "{rel}/show-session-facts.sh"'),
+                         # auto-recall again after a compaction (#1415)
+                         dict(c(f'python3 -I "{rel}/recall-notes.py"'), _matcher="compact")],
         "Stop": [c(f'python3 -I "{rel}/keep-working-on-stop.py"')],
         "UserPromptSubmit": [c(f'sh "{rel}/mark-board-working.sh"')],
         # blocks `sudo -n true` style window probes (lesson 18)
@@ -107,6 +111,9 @@ if judge != "0":
 # secretary items older than 30 min, told mid-turn (#580): every tool
 want.setdefault("PostToolUse", []).append(
     dict(c(f'python3 -I "{rel}/remind-secretary-midturn.py"'), _matcher=""))
+# auto-recall of lessons and decisions (#1415, wiki/plans/auto-recall-notes.md)
+want["PostToolUse"].append(
+    dict(c(f'python3 -I "{rel}/recall-notes.py"'), _matcher="Bash|Edit|Write"))
 MATCHER = {"PostToolUse": "Bash", "PreToolUse": "Bash"}
 def ours(h):
     t = h.get("command", "") + h.get("prompt", "")

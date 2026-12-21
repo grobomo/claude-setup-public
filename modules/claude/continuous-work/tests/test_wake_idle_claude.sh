@@ -369,6 +369,17 @@ check "M6 --clear removes it; bad arg exits 2" '[ ! -e "$T/mo/MANAGER-OFF" ] && 
 printf '#!/bin/sh\necho "/h/x.env:3: A has an inline comment"\nexit 1\n' > "$T/le"; chmod +x "$T/le"
 out=$(LINT_ENV_CMD=$T/le sh "$S" 2>&1)
 check "E1 env lint hit is logged" 'grep -q "wake: env lint: /h/x.env:3: A has" "$STATE_DIR/claude-work.log"'
+# #1744: a wake is wanted but no idle flag: one log line per reason
+rm -f "$IDLE" "$STATE_DIR/wake-noflag"; q 0 0 no 0; : > "$STATE_DIR/claude-work.log"
+touch "$STATE_DIR/wake-request"; sh "$S" >/dev/null 2>&1
+touch "$STATE_DIR/wake-request"; sh "$S" >/dev/null 2>&1
+n=$(grep -c "but no idle flag" "$STATE_DIR/claude-work.log")
+check "N1 #1744: Wake tap with no flag: logged once, not per tick" '[ "$n" = 1 ] && grep -q "Wake button.*no idle flag" "$STATE_DIR/claude-work.log"'
+q 2 0 no 9; sh "$S" >/dev/null 2>&1; sh "$S" >/dev/null 2>&1
+n=$(grep -c "but no idle flag" "$STATE_DIR/claude-work.log")
+check "N2 #1744: reason changes (queue due): one more line" '[ "$n" = 2 ] && grep -q "Secretary.*no idle flag" "$STATE_DIR/claude-work.log"'
+q 0 0 no 0; sh "$S" >/dev/null 2>&1
+check "N3 #1744: nothing wanted: no new line, state reset" '[ "$(grep -c "but no idle flag" "$STATE_DIR/claude-work.log")" = 2 ] && [ ! -e "$STATE_DIR/wake-noflag" ]'
 # #338/#373: a plain timeout can hang on a child; always -k
 check "K1 every timeout has -k (kill after TERM)" '! grep -nE "\btimeout [0-9]" "$S"'
 tm kill-server 2>/dev/null; rm -rf "$T"

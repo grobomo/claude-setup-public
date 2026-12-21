@@ -1,0 +1,9 @@
+# Clock 24 h, stopped host (#1768, E2 second case). Ticks run, the host stops for 3 h,
+# and on boot the timer's Persistent=true runs ONE catch-up tick, not 12.
+tick
+advance 15m
+tick
+advance 3h
+tick
+advance 15m
+tick
