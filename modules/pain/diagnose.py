@@ -49,8 +49,9 @@ def run_claude(call, case, cmd=None, poll=0.2):
     return "ok" if p.returncode == 0 else "failed"
 
 
-def process(call, case, catalog, sensor_dir=None, cmd=None, say=notify_gate.default_say, tz=None, poll=0.2):
-    """Returns closed, escalated-sent, escalated-held or skip."""
+def process(call, case, catalog, sensor_dir=None, cmd=None, say=notify_gate.default_say, tz=None, poll=0.2, mute=None):
+    """Returns closed, muted, escalated-sent, escalated-held or skip.
+    mute(case) truthy (storm.mute_fn, #1794): the case stays `diagnosing`, no message, a later pass retries."""
     if case["state"] != "diagnosing":
         return "skip"
     outcome = run_claude(call, case, cmd, poll)
@@ -59,6 +60,8 @@ def process(call, case, catalog, sensor_dir=None, cmd=None, say=notify_gate.defa
     if sensor and verify.cleared(sensor, case["id"], sdir):
         st, _ = call("POST", "/cases/%s/close" % case["id"], {"resolution": "fixed by diagnosis (%s)" % outcome})
         return "closed" if st == 200 else "skip"
+    if mute and mute(case):
+        return "muted"
     st, _ = call("POST", "/cases/%s/state" % case["id"], {"state": "escalated", "expect": "diagnosing"})
     if st != 200:
         return "skip"
