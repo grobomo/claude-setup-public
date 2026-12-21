@@ -1,0 +1,8 @@
+# Draft (#1768): not installed. Started by clock.service OnFailure=.
+# Phase 2 step 3 replaces the ExecStart with deadman-ping fail.
+[Unit]
+Description=Clock tick failed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/logger -p user.err -t clock-failed "clock tick failed (hub down or mirror not written)"

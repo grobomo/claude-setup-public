@@ -48,7 +48,8 @@ monitoring/ssh-login-alert/post-ssh-logins
 monitoring/vpn-login-alert/post-vpn-logins
 monitoring/vpn-login-alert/wg-handshakes-snapshot
 network/private-ca/renew-server-cert
-browsing/forward-browser-log"
+browsing/forward-browser-log
+clock/clock clock/clock-failed"
 fails=0
 for f in $(cd "$R/modules" && find . -name '*.service' | sed 's|^\./||;s|\.service$||' | sort); do
   file=$R/modules/$f.service
