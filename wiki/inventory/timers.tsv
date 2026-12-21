@@ -46,15 +46,11 @@ major-digest.timer	fold	weekly-report
 review-rcas.timer	fold	weekly-report
 post-security-digest.timer	fold	weekly-report
 # fold into security: boundary and login watchers, one owner
-scan-all-repos-for-leaks.timer	fold	security
-check-repo-fingerprints.timer	fold	security
-claude-guard-root-scan.timer	fold	security
+claude-guard-root-scan.timer	keep	security
 # folded in #1862: ssh+vpn post jobs (user), sshd copy + wg snapshot (root)
 login-alerts.timer	keep	security
 login-root-jobs.timer	keep	security
-check-token-inventory.timer	fold	security
-check-cloud-cert-expiry.timer	fold	security
-renew-server-cert.timer	fold	security
+renew-server-cert.timer	keep	security
 check-manager-session.timer	retire	manager-session
 # --- retire: the manager session and its helpers go (master plan 9) ---
 claude-work.timer	retire	manager-session
@@ -74,3 +70,4 @@ render-private-wiki.timer	retire	on-demand-app
 forward-browser-log.timer	retire	on-demand-app
 save-personal-configs.timer	retire	hub-backup-replaces
 cleanups.timer	keep	cleanups
+security-checks.timer	keep	security

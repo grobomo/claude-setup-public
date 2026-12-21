@@ -45,15 +45,10 @@ mkdir -p "$C"; chmod 700 "$C"
 ( umask 077; printf 'REPO_OWNER=%s\nREPO_BASELINE=%s\nCOMMS_REPO=%s\n' \
   "$OWNER" "$BASE" "$COMMS" > "$C/repo-fingerprints.env" )
 chmod 600 "$C/repo-fingerprints.env"
-U=$HOME/.config/systemd/user; mkdir -p "$U"
-cp "$HERE/check-repo-fingerprints.service" \
-  "$HERE/check-repo-fingerprints.timer" "$U/"
-systemctl --user daemon-reload
-systemctl --user enable --now \
-  check-repo-fingerprints.timer >/dev/null
+sh "$HERE/../security-checks/install-security-checks.sh" # folded timer (#1863)
 
 box "STEP 3 of 3: FIRST RUN"
-systemctl --user start check-repo-fingerprints.service || true
-journalctl --user -u check-repo-fingerprints -n 5 \
+systemctl --user start security-checks.service || true
+journalctl --user -u security-checks -n 5 \
   --no-pager -o cat
 box "DONE. No output above = no change."

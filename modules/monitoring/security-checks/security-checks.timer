@@ -1,5 +1,5 @@
 [Unit]
-Description=Daily leak scan of Claude-owned repos (claude-setup)
+Description=Daily security checks (#1863)
 
 [Timer]
 OnCalendar=daily

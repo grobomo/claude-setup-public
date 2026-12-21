@@ -1,0 +1,7 @@
+# Started by security-checks.service OnFailure= (#1863).
+[Unit]
+Description=Security checks failed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/logger -p user.err -t security-checks-failed "a security check job failed hard; see journalctl --user -u security-checks"
