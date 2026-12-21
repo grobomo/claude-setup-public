@@ -8,13 +8,11 @@ Placeholders: `ACCT` is the Claude account, `VPS` the VPS host, `USER` the VPS u
 
 ## What is installed, and what each test proves
 
-| part | host | file in the repo |
-|------|------|------------------|
-| clock tick, every 15 min | main | `modules/clock/clock.service`, `clock.timer`, `clock-failed.service` |
-| watchdog, every 5 min | main | `modules/watchdog/watchdog.service`, `watchdog.timer`, `checks.d/` |
-| repair run (one `claude -p`, started by the watchdog) | main | `modules/watchdog/repair-run.service` |
-| deadman ping | main | `modules/deadman/deadman-ping` (called by the tick, the repair run, `start-repair`) |
-| deadman check, every minute | VPS | `modules/deadman/deadman-check` |
+- Clock tick, every 15 min, main host: `clock.service`, `clock.timer` and `clock-failed.service` in `modules/clock/`.
+- Watchdog, every 5 min, main host: `watchdog.service`, `watchdog.timer` and `checks.d/` in `modules/watchdog/`.
+- Repair run (one `claude -p`, started by the watchdog), main host: `modules/watchdog/repair-run.service`.
+- Deadman ping, main host: `modules/deadman/deadman-ping` (called by the tick, the repair run and `start-repair`).
+- Deadman check, every minute, VPS: `modules/deadman/deadman-check`.
 
 - `tests/live/check-repair-login.sh` (#1793): login, memory limit and file owners of the repair unit.
 - `tests/live/seed-fault-repair.sh` (E9): a seeded fault starts exactly one real repair run, which leaves a handoff.
@@ -42,7 +40,16 @@ chown -R root:root R
 chmod -R go-w R
 ```
 
-Check: `stat -c '%U %a' R/modules/watchdog/repair-run R/modules/watchdog/repair-allowlist.txt` shows `root` and no write bit for group or other. Undo: `rm -rf R`.
+Check (shows `root` and no write bit for group or other):
+
+```
+W=R/modules/watchdog
+A=$W/repair-allowlist.txt
+stat -c '%U %a' $W/repair-run
+stat -c '%U %a' $A
+```
+
+Undo: `rm -rf R`.
 
 ### 2. State directories and spool (gsu)
 
@@ -57,7 +64,14 @@ install -d -o ACCT -m 0700 \
 
 The units say `User=claude` and `ReadWritePaths=/home/claude/spool`: edit both to the real account before the install (step 5), in the installed copy only.
 
-Check: `ls -ld /var/lib/clock /home/ACCT/spool`. Undo: remove both directories (handoffs hold repair text: delete on purpose).
+Check:
+
+```
+ls -ld /var/lib/clock
+ls -ld /home/ACCT/spool
+```
+
+Undo: remove both directories (handoffs hold repair text: delete on purpose).
 
 ### 3. Deadman key (VPS and main host)
 
@@ -77,9 +91,30 @@ deadman-record",restrict
 ssh-ed25519 AAAA... deadman-ping
 ```
 
-On the main host the units need `DEADMAN_SEND_CMD="ssh -T -i KEY -o BatchMode=yes USER@VPS"` (an `Environment=` line in the clock, watchdog and repair-run units; see Gaps).
+On the main host the units need this value for `DEADMAN_SEND_CMD` (the second line, with `$O` written out, on one line):
 
-Check: `ssh -i KEY -T USER@VPS </dev/null` opens no shell; `echo "ping ok $(date +%s)" | ssh -i KEY -T USER@VPS` then `cat ~/deadman/ping.json` on the VPS shows the time. Undo: delete the line from authorized_keys (the key stops at once) and `rm KEY KEY.pub`.
+```
+O="-o BatchMode=yes"
+ssh -T -i KEY $O USER@VPS
+```
+
+It goes in an `Environment=` line in the clock, watchdog and repair-run units; see Gaps).
+
+Check: the first line opens no shell; after the ping, `ping.json` on the VPS shows the time.
+
+```
+S="ssh -i KEY -T USER@VPS"
+$S </dev/null
+echo "ping ok $(date +%s)" | $S
+```
+
+On the VPS:
+
+```
+cat ~/deadman/ping.json
+```
+
+Undo: delete the line from authorized_keys (the key stops at once) and `rm KEY KEY.pub`.
 
 ### 4. VPS token and second-channel secret (the user or the manager)
 
@@ -122,9 +157,27 @@ The seeded-fault check is already in `checks.d/` of the clone. It is a no-op unt
 
 On the VPS the `deadman-check` timer is a user unit (needs `loginctl enable-linger USER` once, which needs root); no draft file for it exists yet (see Gaps).
 
-Check: `systemd-analyze verify /etc/systemd/system/clock.service /etc/systemd/system/watchdog.service /etc/systemd/system/repair-run.service`, `systemctl list-timers` shows both timers. After 15 min `cat /var/lib/clock/last-tick` is recent and the VPS has a fresh `~/deadman/ping.json`.
+Check: verify passes and both timers are listed. After 15 min `last-tick` is recent and the VPS has a fresh `~/deadman/ping.json`.
 
-Undo: `systemctl disable --now clock.timer watchdog.timer`, remove the files, `daemon-reload` (all sudo). Remove only after stopping the timers, or the watchdog's missing tick check starts repair runs.
+```
+U=/etc/systemd/system
+V="systemd-analyze verify"
+$V $U/clock.service
+$V $U/watchdog.service
+$V $U/repair-run.service
+systemctl list-timers
+cat /var/lib/clock/last-tick
+```
+
+Undo (all sudo): stop the timers, remove the files, reload.
+
+```
+systemctl disable --now clock.timer
+systemctl disable --now watchdog.timer
+systemctl daemon-reload
+```
+
+Remove only after stopping the timers, or the watchdog's missing tick check starts repair runs.
 
 ### 6. Login check (gsu, once)
 
