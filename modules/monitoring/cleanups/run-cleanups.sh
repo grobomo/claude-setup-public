@@ -5,6 +5,11 @@
 # last start is at least PERIOD seconds ago). A failing job never
 # stops the rest; the script exits 1 if any failed, so the service's
 # OnFailure= (cleanups-failed.service) raises the pain call.
+# Timeouts use GNU timeout syntax (s, m, h, d), not systemd's (3min).
+# The stamp is written before the run on purpose: a job that fails
+# fast must not retry every minute (a broken job would hammer the
+# host and re-raise the pain call 1440 times a day); it retries at
+# its next period.
 # Env (tests): CLEANUPS_STATE dir, CLEANUPS_ROOT repo root,
 #   CLEANUPS_JOBS file of "name period_s timeout cmd..." lines.
 set -u
@@ -15,12 +20,12 @@ SLACK=10
 jobs() {
   if [ -n "${CLEANUPS_JOBS:-}" ]; then cat "$CLEANUPS_JOBS"; return; fi
   cat <<JOBS
-snapshot-disk-fill 60 3min /usr/bin/python3 -I $R/modules/monitoring/disk-monitor/snapshot-disk-fill.py
-log-memory-hogs 120 1min /usr/bin/python3 -I $R/tools/log-memory-hogs
-check-disk-usage 900 5min /usr/bin/python3 -I $R/modules/monitoring/disk-monitor/check-disk-usage.py
-archive-done-cards 86400 5min /usr/bin/python3 -I $R/tools/board archive-done
-clean-claude-scratch 86400 10min /usr/bin/python3 -I $R/modules/monitoring/disk-monitor/clean-claude-scratch.py
-prune-podman-images 604800 10min /usr/bin/podman image prune -f
+snapshot-disk-fill 60 3m /usr/bin/python3 -I $R/modules/monitoring/disk-monitor/snapshot-disk-fill.py
+log-memory-hogs 120 1m /usr/bin/python3 -I $R/tools/log-memory-hogs
+check-disk-usage 900 5m /usr/bin/python3 -I $R/modules/monitoring/disk-monitor/check-disk-usage.py
+archive-done-cards 86400 5m /usr/bin/python3 -I $R/tools/board archive-done
+clean-claude-scratch 86400 10m /usr/bin/python3 -I $R/modules/monitoring/disk-monitor/clean-claude-scratch.py
+prune-podman-images 604800 10m /usr/bin/podman image prune -f
 JOBS
 }
 : >"$S/failed"

@@ -178,6 +178,14 @@ if [ "$CMD" = install ]; then
   done
   # worker scopes (route-start --slice=) run in this memory-capped slice (#1622)
   sh "$HERE/render-workers-slice.sh" > "$U/claude-workers.slice"
+  # upgrade (#1874): the six jobs folded into cleanups.timer must stop
+  # running on their own. Only this user's units; the per-worker
+  # snapshot timers (install-worker-snapshot-timers.sh) live in each
+  # worker account and are not touched.
+  for n in snapshot-disk-fill log-memory-hogs check-disk-usage archive-done-cards clean-claude-scratch prune-podman-images; do
+    systemctl --user disable --now "$n.timer" >/dev/null 2>&1 || true
+    rm -f "$U/$n.timer" "$U/$n.service"
+  done
   systemctl --user daemon-reload
   mkdir -p "$HOME/.local/bin"; ln -sfn "$HERE/start-work" "$HOME/.local/bin/start-work"
   for n in claude-work claude-wake secretary github-review office-watchdog weekly-process-note task-line-writer sweep-needs-you queue-ask cleanups ux-walk ux-walk-trigger ci-health alarm-agent qa-notes claude-route-now claude-merge-sweep gh-limit-alert claude-flow; do
