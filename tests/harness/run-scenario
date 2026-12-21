@@ -19,18 +19,34 @@ stub=${HUB_STUB:-$repo/modules/hub/stub/hub-stub.py}
 [ -f "$stub" ] || { echo "skip run-scenario $name: no hub stub at ${stub#"$repo"/} (#1754)"; exit 77; }
 limit=${HARNESS_TIMEOUT:-300}
 
+# A scenario takes a slot like any run (#1786): ask the runner's limiter. wait ->
+# retry up to HARNESS_SLOT_WAIT s; refuse (slots.json broken) -> fail, no run.
+# HARNESS_NO_SLOT=1 skips it (the limiter's own tests).
+slot_dir=${LIMITER_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/claude-runner}
+if [ "${HARNESS_NO_SLOT:-0}" != 1 ]; then
+    waited=0
+    while :; do
+        verdict=$(python3 -I "$repo/modules/runner/limiter.py" check --state-dir "$slot_dir" --pid $$ 2>&1); lrc=$?
+        [ "$lrc" = 75 ] || break
+        [ "$waited" -lt "${HARNESS_SLOT_WAIT:-300}" ] || { echo "FAIL: no slot for $name: $verdict"; exit 1; }
+        sleep 5; waited=$((waited + 5))
+    done
+    [ "$lrc" = 0 ] || { echo "FAIL: limiter refused $name: $verdict"; exit 1; }
+fi
+trap 'rm -f "$slot_dir/slots/scenario-$$.pid"' EXIT  # replaced by cleanup() below on the host path
 if [ "$container" = 1 ]; then
     command -v podman >/dev/null || { echo "skip run-scenario $name: podman not installed"; exit 77; }
     img=localhost/claude-harness:1755
     podman build -q -t "$img" -f "$here/Containerfile" "$here" >/dev/null || { echo "FAIL: podman build"; exit 1; }
-    exec timeout "$limit" podman run --rm --network none --memory 256m \
+    timeout "$limit" podman run --rm -e HARNESS_NO_SLOT=1 --network none --memory 256m \
         -v "$repo:/repo:ro" -e HUB_STUB="/repo/${stub#"$repo"/}" -e HARNESS_FREEZE_CLOCK="${HARNESS_FREEZE_CLOCK:-0}" \
         "$img" /repo/tests/harness/run-scenario "$name"
+    exit $?
 fi
 
 T=$(mktemp -d) || exit 1
 stub_pid=
-cleanup() { [ -n "$stub_pid" ] && kill "$stub_pid" 2>/dev/null; rm -rf "$T"; }
+cleanup() { [ -n "$stub_pid" ] && kill "$stub_pid" 2>/dev/null; rm -rf "$T"; rm -f "$slot_dir/slots/scenario-$$.pid"; }
 trap cleanup EXIT
 export HUB_CLOCK_FILE=$T/clock HUB_SOCK=$T/hub.sock FAKE_GH_DIR=$scn FAKE_GH_LOG=$T/gh.log HARNESS_DIR=$here
 mkdir "$T/bin" && ln -s "$here/fake-gh" "$T/bin/gh" && ln -s "$here/fake-claude" "$T/bin/claude"
