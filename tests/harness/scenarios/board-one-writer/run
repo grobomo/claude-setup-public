@@ -1,0 +1,49 @@
+#!/bin/bash
+# Scenario board-one-writer (#1836, X1 of plan rebuild-phase-6).
+# A card goes through Queued, Now, Verify, Done with the switch new. A fake
+# board records each write with its caller. Every write must be sync's.
+# tools/board move without BREAK_GLASS must write nothing once the board
+# switch (step 3a) is merged; before that this half is skipped.
+# ROGUE=1 adds a second writer: the scenario must then fail (mutation).
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../../../.." && pwd)
+python3 -I - "$repo" <<'PY'
+import importlib.util, os, sys
+repo = sys.argv[1]
+s = importlib.util.spec_from_file_location("sync_core", repo + "/modules/sync/sync.py")
+sync = importlib.util.module_from_spec(s); s.loader.exec_module(sync)
+board, log = {}, []
+def read(c): return board.get(c, {"column": None, "labels": []})
+def write_as(who):
+    def w(c, col, add, rem):
+        b = board.setdefault(c, {"column": None, "labels": []})
+        if col: b["column"] = col
+        b["labels"] = sorted((set(b["labels"]) | set(add)) - set(rem))
+        log.append((who, c)); return True
+    return w
+payloads = [("ready", {}), ("claimed", {}), ("done", {"verify": True}), ("done", {})]
+for state, extra in payloads:
+    sync.reconcile([{"state": state, "payload": dict(card=7, **extra)}],
+                   read, write_as("sync"))
+    if os.environ.get("ROGUE") == "1":
+        write_as("tools/board")(7, "Now", [], [])  # a second writer
+bad = [e for e in log if e[0] != "sync"]
+if bad: print("FAIL: writes by a caller other than sync:", bad); sys.exit(1)
+if len(log) != 4 or board[7]["column"] != "Done":
+    print("FAIL: expected 4 sync writes ending in Done, got", log, board); sys.exit(1)
+before = len(log)
+sync.reconcile([{"state": "done", "payload": {"card": 7}}], read, write_as("sync"))
+if len(log) != before: print("FAIL: replay wrote"); sys.exit(1)
+PY
+[ $? = 0 ] || exit 1
+if grep -q BREAK_GLASS "$repo/tools/board"; then
+  tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+  mkdir "$tmp/bin"; printf '#!/bin/bash\necho "$@" >>%q\n' "$tmp/gh.log" >"$tmp/bin/gh"; chmod +x "$tmp/bin/gh"
+  CUTOVER_STATE=$tmp/st PATH=$tmp/bin:$PATH "$repo/tools/cutover" board new >/dev/null
+  env -u BREAK_GLASS CUTOVER_STATE=$tmp/st PATH=$tmp/bin:$PATH "$repo/tools/board" move 7 Queued >/dev/null 2>&1
+  [ ! -s "$tmp/gh.log" ] || { echo "FAIL: tools/board wrote without BREAK_GLASS"; exit 1; }
+else
+  echo "note: tools/board has no switch yet (step 3a); that half skipped"
+fi
+echo "PASS board-one-writer"
