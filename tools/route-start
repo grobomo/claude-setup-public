@@ -418,17 +418,25 @@ def saved_branch(worker, n):
     return None
 
 
-def saved_wip(worker, n):
-    """#1544: name of a wip/WORKER/CARD-* backup ref (a rebased branch
-    save-worker-wip could not push to the PR branch), else None."""
+def saved_wip(worker, n, branch):
+    """#1544: "wip/BRANCH" if that backup ref exists (a rebased branch
+    save-worker-wip could not push to the PR branch) and holds work the
+    branch lacks, else None. Only for a resumed BRANCH (a fresh start or a
+    merged card gets none, #409). A branch that already contains the ref's
+    commit gets none: the work was pushed, the ref is stale."""
+    if not branch:
+        return None
+    ref = "wip/" + branch
+    repo = config("PUBLIC_REPO")
     try:
-        out = gh("api", f"repos/{config('PUBLIC_REPO')}/git/matching-refs/heads/wip/{worker}/{n}-",
-                 "--jq", ".[].ref")
+        out = gh("api", f"repos/{repo}/git/matching-refs/heads/{ref}", "--jq", ".[].ref")
+        if ("refs/heads/" + ref) not in out.split():
+            return None
+        st = gh("api", f"repos/{repo}/compare/{branch}...{ref}", "--jq", ".status").strip()
     except SystemExit:
         return None
-    rx = re.compile(r"refs/heads/(wip/" + re.escape(worker) + "/" + n + r"-[A-Za-z0-9._-]{1,80})")
-    names = sorted(m.group(1) for m in map(rx.fullmatch, out.split()) if m)
-    return names[0] if names else None
+    # "behind"/"identical": the branch holds the ref's commit already
+    return ref if st in ("ahead", "diverged") else None
 
 
 def pr_done(branch):
@@ -1031,8 +1039,9 @@ def main(a):
         update_holds(n, missing)  # #962: one manager card lists held cards
         if missing:
             die(f"waiting for manager Saw: on #{n} ({', '.join(missing)})", 4)
-        text = build_prompt(worker, n, issue, plan, saved_branch(worker, n),
-                            imgs, saw, readable, proc, saved_wip(worker, n))
+        sb = saved_branch(worker, n)
+        text = build_prompt(worker, n, issue, plan, sb,
+                            imgs, saw, readable, proc, saved_wip(worker, n, sb))
     os.makedirs(out, mode=0o700, exist_ok=True)
     # #290: a sensitive word is a hint, not a refusal (0052): N.hint
     # says "grade this PR first". The word comes from the fixed list

@@ -96,5 +96,11 @@ chk "16c wip diverged (rebased again): force-updated" '[ $RC = 0 ] && [ "$(rem w
 
 run claude4 abc; R1=$RC; run bob 260; R2=$RC; run claude4; R3=$RC
 chk "12 bad usage -> exit 2" '[ $R1$R2$R3 = 222 ]'
+# 17 (#1544): origin/B is an ancestor of HEAD but the PR branch push is
+# refused (hook): not a rebase, so no wip ref: rc 1, failed: push
+mkrepo $B; ( cd $T/co && echo c >c && git add c && git commit -q -m mine && git push -q origin $B && echo d >d && git add d && git commit -q -m next )
+printf '#!/bin/sh\nwhile read o n r; do [ "$r" = "refs/heads/%s" ] && exit 1; done; exit 0\n' "$B" >"$T/remote/hooks/pre-receive"; chmod +x "$T/remote/hooks/pre-receive"
+run claude4 260
+chk "17 ancestor but push refused: rc 1, failed: push, no wip ref" '[ $RC = 1 ] && [[ $OUT == *"failed: push"* ]] && [ -z "$(rem wip/$B)" ]'
 echo "---"; echo "passed $P, failed $F"
 [ $F = 0 ]
