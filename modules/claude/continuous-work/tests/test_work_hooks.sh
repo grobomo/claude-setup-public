@@ -190,6 +190,12 @@ hbu 1200 312; out=$(stop "$(js $'x\nWAITING: CI run')")
 check "5u4 heartbeat >15 min old: ignored" '[[ "$out" != *"block"* ]]'
 printf '{"time":%s,"workers":{},"review":[],"untriaged":"junk"}' "$(date +%s)" > "$HB"; out=$(stop "$(js $'x\nWAITING: CI run')")
 check "5u5 malformed untriaged key: fail open" '[[ "$out" != *"block"* ]]'
+mkdir -p "$T/cut/cutover"; echo new >"$T/cut/cutover/builds"
+hbu 30 312; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5u6 builds new: untriaged list not read (#1957)" '[[ "$out" != *"block"* ]]'
+rm -rf "$T/cut"
+hbu 30 312; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5u7 builds old again: untriaged blocks (#1957)" '[[ "$out" == *"untriaged"* ]]'
 # #403: starved workers (heartbeat key "starved")
 hbs() { # AGE-SECONDS WORKER...: heartbeat listing starved workers
   python3 -I -c 'import json,sys,time

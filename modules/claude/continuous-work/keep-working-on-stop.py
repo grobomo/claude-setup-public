@@ -525,7 +525,7 @@ def untriaged_waiting(key="untriaged"):
     missing heartbeat: []. #403: key "starved" gives [{worker, since}]."""
     st = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
     p = os.environ.get("ROUTE_HEARTBEAT", os.path.join(st, "router-heartbeat.json"))
-    if builds_new():  # #1957
+    if builds_new():  # #1957: no untriaged list after the cutover
         return []
     try:
         with open(p, encoding="utf-8") as f:

@@ -104,9 +104,13 @@ def open_pr_cards():  # #763: card numbers named by an open PR title
     except (OSError, subprocess.SubprocessError):
         return set()
 sys.path.insert(0, root + "/modules/cutover")
-import cutover  # #1957: builds new = routes.db is stale, skip it
+try:
+    import cutover  # #1957: builds new = routes.db is stale, skip it
+    def builds_new(): return cutover.is_new("builds")
+except Exception:  # missing or broken switch reads as old
+    def builds_new(): return False
 def routed_recently():  # #763: cards routed in the last 10 min
-    if cutover.is_new("builds"):
+    if builds_new():
         return set()
     p = os.environ.get("ROUTE_DB") or os.path.join(
         os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
@@ -123,7 +127,7 @@ def routed_recently():  # #763: cards routed in the last 10 min
     except (sqlite3.Error, OSError, ValueError, TypeError):
         return set()
 def waiting_for_review():  # #1080: cards whose PR waits, per routes.db
-    if cutover.is_new("builds"):
+    if builds_new():
         return set()
     p = os.environ.get("ROUTE_DB") or os.path.join(
         os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
