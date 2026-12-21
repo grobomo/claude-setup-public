@@ -3,6 +3,7 @@
 Run: python3 -I tests/sync/test_board_switch.py
 Fake gh logs every call: a column or label write shows as a logged call."""
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,7 @@ DOING = os.path.join(ROOT, "tools", "doing")
 class T(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
         self.st = os.path.join(self.d, "st")
         os.makedirs(os.path.join(self.st, "cutover"))
         self.calls = os.path.join(self.d, "calls")
