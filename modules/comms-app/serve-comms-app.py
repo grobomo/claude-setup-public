@@ -1369,6 +1369,8 @@ import chat_threads  # noqa: E402  #794: step questions in the chat, unread badg
 import agents_view  # noqa: E402  #1220: read-only Agents status page
 import status_page  # noqa: E402  #1842: read-only hub status page
 import hub_wake  # noqa: E402  #1879: Wake tap also writes the hub event
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cutover"))
+import cutover  # noqa: E402  #1914: replies switch (same guard as #1878)
 import session_restore  # noqa: E402  #1638: un-gzip a chat before --resume
 import deadline_push  # noqa: E402  #1730: deadline alerts (Web Push + app badge)
 LOGIN = login_gate.LoginGate(
@@ -3124,7 +3126,12 @@ def wake(name, now=None):
     step of that same run (it starts any worker with a worker-ok card).
     Only an idle Claude (status_blocks), not while Stop all is on, once
     per WAKE_GAP s per name. #1879: then also writes the hub Wake
-    event (hub_wake.py; best effort). Returns (HTTP code, message)."""
+    event (hub_wake.py; best effort). #1914: with the replies switch
+    "new" the hub event is the ONLY action (no wake-request, no unit): the
+    hub's journal.added consumer (replies_live.wake_dispatch) starts one
+    dispatch pass, which starts the manager's wake line and any worker with
+    a card, so no router kick is kept. A hub that refuses gives 502.
+    Returns (HTTP code, message)."""
     now = time.time() if now is None else now
     if stop_state()["on"]:
         return 503, "paused (Stop all)"
@@ -3140,6 +3147,12 @@ def wake(name, now=None):
         if left > 0:
             return 429, f"wait {left} s"
         WAKE_LAST[name] = now
+    if cutover.is_new("replies", STATE):  # #1914
+        if hub_wake.write_wake(HUB_SOCKET, name, now):
+            return 202, "wake sent"
+        with WAKE_LOCK:  # nothing was sent: let the next tap try at once
+            WAKE_LAST.pop(name, None)
+        return 502, "could not reach the hub, wake not sent"
     if name == manager_name():
         with open(os.path.join(STATE, "wake-request"), "w", encoding="utf-8") as f:
             json.dump({"name": name, "time": int(now)}, f)
