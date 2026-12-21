@@ -31,7 +31,7 @@ for d in tests/harness/scenarios/rca-*/; do
 done
 if command -v systemd-analyze >/dev/null; then
     cp modules/hub/hub.service.draft "$T/claude-hub.service"
-    if out=$(systemd-analyze verify "$T/claude-hub.service" 2>&1) && [ -z "$out" ]; then ok "hub.service.draft verifies"; else bad "hub.service.draft: $out"; fi
+    if v=$(systemd-analyze verify "$T/claude-hub.service" 2>&1) && [ -z "$v" ]; then ok "hub.service.draft verifies"; else bad "hub.service.draft: $v"; fi
 else
     echo "skip hub.service.draft: no systemd-analyze"
 fi
