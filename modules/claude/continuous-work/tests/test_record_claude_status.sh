@@ -1,4 +1,6 @@
 #!/bin/sh
+# #1833: the hook skips under a claude -p ancestor (a worker runs these tests); force "not headless".
+export SESSION_HEADLESS=0
 # Tests record-claude-status.py (#132): status file per instance.
 # shellcheck disable=SC2015  # ok/bad always return 0
 H=$(cd "$(dirname "$0")/.." && pwd)/record-claude-status.py

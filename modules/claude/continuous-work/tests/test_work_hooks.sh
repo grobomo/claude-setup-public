@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# #1833: the hook skips under a claude -p ancestor (a worker runs these tests); force "not headless".
+# shellcheck disable=SC2034  # eval-style checks use the vars (#1833 touched this file)
+export SESSION_HEADLESS=0
 # Tests for keep-working-on-stop.py and show-session-facts.sh.
 # Usage: bash tests/test_work_hooks.sh [STOP_SCRIPT]
 # Checks are strings run later by eval, so shellcheck cannot see that

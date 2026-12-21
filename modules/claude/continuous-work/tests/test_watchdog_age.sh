@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# #1833: the hook skips under a claude -p ancestor (a worker runs these tests); force "not headless".
+export SESSION_HEADLESS=0
 # Tests for #481 (office-watchdog design 7): wake-idle-claude.sh alarms
 # when the watchdog stopped; show-session-facts.sh shows its age.
 # Fake STATE_DIR, fake systemctl (SYSTEMCTL_CMD), fake secretary, HOME
