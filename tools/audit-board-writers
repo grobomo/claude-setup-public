@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""audit-board-writers: static audit, one writer per board field (#1822).
+
+Greps the tree for every call that writes a board column or label and
+checks each against an allow-list. Plan: wiki/plans/rebuild-phase-6.md
+section 2.
+
+  audit-board-writers [--root DIR]            exit 1 if any rogue
+  audit-board-writers --report [--root DIR]   list all, exit 0
+  audit-board-writers --compare SYNCLOG CHANGES [--window SEC]
+      runtime half: JSON lists; exit 1 if a board change has no
+      matching sync write (a `rogue` write)
+
+Output: FILE:LINE allowed|rogue  KIND  TEXT
+Allow-list: ALLOWED below (to be read from
+wiki/howto/board-field-owners.md by a later card).
+"""
+import json
+import os
+import re
+import sys
+
+# Path prefixes (relative to root) that may write columns or labels:
+# sync, the break-glass script, ingest at card creation.
+ALLOWED = ("modules/sync/", "tools/break-glass-board", "modules/ingest/")
+SCAN_DIRS = ("tools", "modules")
+SKIP_PARTS = ("local-tests.d", "/tests/", "__pycache__")
+SKIP_SUFFIX = (".md", ".txt", ".yaml", ".yml", ".conf", ".json")
+SKIP_FILES = ("tools/audit-board-writers",)
+
+# (kind, regex). Each matches one line of source.
+PATTERNS = (
+    ("label", re.compile(r"--(add|remove)-label")),
+    ("column", re.compile(r"\bitem-edit\b")),
+    ("column", re.compile(r"""(?i)\bboard\w*\b[^\n]{0,20}["' ](move|label)["' ]""")),
+    ("column", re.compile(r"""\bact\(\s*["']move["']""")),
+    ("column", re.compile(r"""(?i)\bboard\w*["}]*\s+(move|label)\s+["$\w]""")),
+    ("column", re.compile(r"board_repo\.\w*(set|write|edit|move|label)\w*\(")),
+)
+
+
+def is_allowed(rel):
+    return any(rel.startswith(p) for p in ALLOWED)
+
+
+def scan_file(path, rel):
+    out = []
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return out
+    for i, line in enumerate(lines, 1):
+        if line.lstrip().startswith("#"):
+            continue
+        for kind, rx in PATTERNS:
+            if rx.search(line):
+                out.append((rel, i, kind, line.strip()[:60]))
+                break
+    return out
+
+
+def scan_tree(root):
+    found = []
+    for d in SCAN_DIRS:
+        for dp, dns, fns in os.walk(os.path.join(root, d)):
+            dns.sort()
+            for fn in sorted(fns):
+                p = os.path.join(dp, fn)
+                rel = os.path.relpath(p, root)
+                if rel in SKIP_FILES or rel.endswith(SKIP_SUFFIX) or os.path.islink(p):
+                    continue
+                if any(s in "/" + rel for s in SKIP_PARTS):
+                    continue
+                found += scan_file(p, rel)
+    return found
+
+
+def rogue_writes(sync_log, changes, window=120):
+    """Runtime half. sync_log: [{card, field, time}] sync's writes.
+    changes: [{card, field, time, actor}] seen on the board.
+    A change with no sync write for the same card and field within
+    `window` seconds is rogue. Returns the rogue changes."""
+    rogue = []
+    for c in changes:
+        ok = any(s["card"] == c["card"] and s["field"] == c["field"]
+                 and abs(s["time"] - c["time"]) <= window for s in sync_log)
+        if not ok:
+            rogue.append(c)
+    return rogue
+
+
+def main(argv):
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    report = False
+    window = 120
+    args = list(argv)
+    cmp_files = None
+    while args:
+        a = args.pop(0)
+        if a == "--root" and args:
+            root = args.pop(0)
+        elif a == "--report":
+            report = True
+        elif a == "--window" and args:
+            window = int(args.pop(0))
+        elif a == "--compare" and len(args) >= 2:
+            cmp_files = (args.pop(0), args.pop(0))
+        else:
+            print(__doc__)
+            return 2
+    if cmp_files:
+        with open(cmp_files[0]) as f:
+            log = json.load(f)
+        with open(cmp_files[1]) as f:
+            ch = json.load(f)
+        bad = rogue_writes(log, ch, window)
+        for c in bad:
+            print("rogue card=%s field=%s actor=%s" % (
+                c["card"], c["field"], c.get("actor", "?")))
+        return 1 if bad else 0
+    rogue = 0
+    for rel, n, kind, text in scan_tree(root):
+        ok = is_allowed(rel)
+        rogue += 0 if ok else 1
+        print("%s:%d %s %s %s" % (rel, n, "allowed" if ok else "rogue", kind, text))
+    print("%d rogue" % rogue)
+    return 0 if report else (1 if rogue else 0)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
