@@ -343,7 +343,7 @@ reset; rm -f "$T/rv/"*; echo '[[{"filename":"tools/hand-merge-pr"}]]' >"$T/files
 t "#805 protected, no .ok: no alert" '[ "$(al)" = 0 ]'
 mok12() { echo "manager-ok #12 $HD" >"$T/rv/pr-12-${HD:0:12}.ok"; chmod 600 "$T/rv/pr-12-${HD:0:12}.ok"; }
 mok12; go
-t "#805 protected + .ok: one alert" '[ "$(al)" = 1 ] && grep -q "run tools/hand-merge-pr 12" "$T/say.log" && ! merged'
+t "#805 protected + .ok: one alert" '[ "$(al)" = 1 ] && grep -q "run tools/approve-pr 12 REASON" "$T/say.log" && ! merged'
 go; t "#805 same head: no 2nd alert" '[ "$(al)" = 1 ]'
 HD=$H2; pr; review no-blocking-findings; mok12; go
 t "#805 new head: alerts again" '[ "$(al)" = 2 ]'

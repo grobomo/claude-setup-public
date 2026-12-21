@@ -772,7 +772,7 @@ class Sweep:
 
     def alert_protected(self, who, n, head, why):
         """#805: gate 3 stopped a PR the manager already approved (valid
-        .ok for this head): one alert per head says to hand-merge it.
+        .ok for this head): one alert per head names the approve-pr path (#1751).
         Without the .ok the old behaviour stays (no alert)."""
         key = f"protected:{n}"
         if not why.startswith("protected path") or self.seen.get(key) == head:
@@ -790,7 +790,8 @@ class Sweep:
         if self.dry:
             return
         arc, _ = call(self.sec, "add-local", "alert", f"PR {n}: approved but protected",
-                      f"PR {n}: approved but protected; run tools/hand-merge-pr {n}"
+                      f"PR {n}: approved but protected; run tools/approve-pr {n} REASON"
+                      " (a Manager: OK review), then the sweep merges it"
                       f" (head {head[:7]}){note}.")
         if arc:
             log(f"{who}: could not queue the protected alert (rc {arc})")

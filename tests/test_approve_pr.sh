@@ -108,5 +108,12 @@ pre; STUB_RC=2 CHECK_PROTECTED=$T/bin/cpp go2 479
 t "stub exit 2: fail closed exit 6, no review" '[ $rc = 6 ] && ! grep -q "^pr review" "$T/gh.log" && grep -q "check failed" <<<"$out"'
 echo '[[{"filename":"README.md"}]]' >"$T/files.json"
 
+# #1751: REASON keeps line breaks; a gate refusal leaves no .ok
+pre; echo "$P" >"$T/files.json"; CLAIM_GATE_HOOK=/nonexistent go2 479 "$(printf 'tests passed\nEvidence: tools/approve-pr:1')"
+t "two-line reason: Evidence starts a line" '[ $rc = 0 ] && grep -q "^Evidence: tools/approve-pr:1$" "$T/gh.log" && [ -f "$R.ok" ]'
+pre; echo "$P" >"$T/files.json"; go2 479 "all tests passed"
+t "gate refuses: exit 2, no .ok, no review" '[ $rc = 2 ] && [ ! -e "$R.ok" ] && ! grep -q "^pr review" "$T/gh.log" 2>/dev/null && grep -q "evidence gate" <<<"$out"'
+echo '[[{"filename":"README.md"}]]' >"$T/files.json"
+
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
