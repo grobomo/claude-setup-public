@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""session-brief (#1773, rebuild Phase 4-11): brief for a session started by hand.
+
+Meant as a SessionStart hook (Phase 5 wires it; nothing here edits settings).
+Prints plain text to stdout and always exits 0: a broken brief must never
+block a session start.
+  CLAUDE_ROLE set (a runner run)   prints nothing (run-task builds its own brief)
+  hub answers on HUB_SOCK          source "hub", age 0
+  hub down, MIRROR_PATH readable   source "mirror", age from its written_at
+  neither                          says so
+First line after the title always names the source and its age (ux principle
+"A brief says where it came from and how old it is"). Output is capped at
+MAX_CHARS: oldest journal entries go first, and the brief says how many.
+Time: HUB_CLOCK_FILE (harness fake clock) else the wall clock. Stdlib only.
+"""
+import http.client, importlib.util, json, os, socket, sys, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+MAX_CHARS = 10000
+KEEP = 5
+RUNNING = ("claimed", "running")
+
+
+def _load_brief():
+    spec = importlib.util.spec_from_file_location("brief", os.path.join(HERE, "brief.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def now_epoch():
+    p = os.environ.get("HUB_CLOCK_FILE")
+    if p:
+        try:
+            with open(p) as f:
+                return int(f.read().strip())
+        except (OSError, ValueError):
+            pass
+    return int(time.time())
+
+
+class _Conn(http.client.HTTPConnection):
+    def __init__(self, path):
+        super().__init__("localhost", timeout=3)
+        self._path = path
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.settimeout(3)
+        self.sock.connect(self._path)
+
+
+def hub_get(sock, path):
+    c = _Conn(sock)
+    try:
+        c.request("GET", path, headers={"X-Agent-Token": os.environ.get("HUB_TOKEN", "session")})
+        r = c.getresponse()
+        raw = r.read()
+        if r.status != 200:
+            raise OSError("hub %s -> %d" % (path, r.status))
+        return json.loads(raw)
+    finally:
+        c.close()
+
+
+def read_hub(sock):
+    """The one reader for the live hub. Raises on any failure."""
+    cases = [c for c in hub_get(sock, "/cases").get("cases", []) if c.get("state") != "closed"]
+    tasks = [t for t in hub_get(sock, "/tasks").get("tasks", []) if t.get("state") in RUNNING]
+    waiting = hub_get(sock, "/messages?to=user").get("messages", [])
+    journal = []
+    for t in tasks:
+        journal += hub_get(sock, "/journal?task=" + t["id"]).get("entries", [])
+    return {"open_cases": cases, "running_tasks": tasks, "waiting_user": waiting,
+            "newest_journal": journal}
+
+
+def read_mirror(path):
+    """The one reader for the local mirror (format: wiki/plans/rebuild-phase-2.md,
+    section 2). Returns (body, written_at) or None. Extra keys are ignored."""
+    try:
+        with open(path) as f:
+            body = json.load(f)
+        at = int(body["written_at"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return (body, at) if isinstance(body, dict) else None
+
+
+def _line(label, items, fmt):
+    rows = "\n".join(fmt(i) for i in items) or "(none)"
+    return "== %s (%d) ==\n%s" % (label, len(items), rows)
+
+
+def _jtext(e):
+    b = e.get("body")
+    if isinstance(b, dict):
+        b = b.get("summary") or b.get("text") or json.dumps(b, sort_keys=True)
+    return "%s" % (b if b is not None else e.get("text", ""))
+
+
+def render(data, source, age_min, brief, max_chars=MAX_CHARS):
+    """Pure: data dict -> text under max_chars."""
+    cases = data.get("open_cases") or []
+    tasks = data.get("running_tasks") or []
+    waiting = data.get("waiting_user") or []
+    jr = sorted(data.get("newest_journal") or [], key=lambda e: e.get("at", 0))
+    handoffs = [e for e in jr if e.get("type") == "handoff"]
+    if handoffs:
+        h = handoffs[-1]
+        hand = brief.data_block("handoff", "[%s] %s" % (h.get("task", "?"), _jtext(h)))
+    else:
+        hand = "(none)"
+
+    def build(entries, dropped):
+        head = "== SESSION BRIEF ==\nSource: %s, %s" % (
+            source, "live" if source == "hub" else "%d min old" % age_min)
+        if source == "mirror":
+            head += " (hub not answering; may be stale)"
+        txt = lambda e: "[%s] %s" % (e.get("type", "?"), _jtext(e))
+        j = "== RECENT JOURNAL (last %d) ==" % KEEP
+        if dropped:
+            j += "\nTRUNCATED: %d older entries dropped, newest kept." % dropped
+        j += "\n" + brief.data_block("journal", "\n".join(txt(e) for e in entries) or "(none)")
+        return "\n\n".join([
+            head,
+            _line("OPEN CASES", cases, lambda c: "%s %s: %s" % (
+                c.get("id", "?"), c.get("kind", "?"), brief.data_block("case", c.get("text", "")))),
+            _line("RUNNING TASKS", tasks, lambda t: "%s: %s" % (
+                t.get("id", "?"), brief.data_block("task title", t.get("title", "")))),
+            "== LAST HANDOFF ==\n" + hand,
+            _line("WAITING FOR USER", waiting, lambda m: "from %s: %s" % (
+                m.get("from", "?"), brief.data_block("message", m.get("body", "")))),
+            j]) + "\n"
+
+    ents = jr[-KEEP:]
+    dropped = len(jr) - len(ents)
+    out = build(ents, dropped)
+    while len(out) > max_chars and ents:
+        ents = ents[1:]
+        dropped += 1
+        out = build(ents, dropped)
+    if len(out) > max_chars:  # non-journal parts too big: hard cut, say so
+        out = out[:max_chars - 40].rstrip() + "\n[CUT: brief over the size cap]\n"
+    return out
+
+
+def main():
+    if os.environ.get("CLAUDE_ROLE"):
+        return 0
+    brief = _load_brief()
+    now = now_epoch()
+    data = source = None
+    age = 0
+    sock = os.environ.get("HUB_SOCK")
+    if sock:
+        try:
+            data, source = read_hub(sock), "hub"
+        except Exception:
+            data = None
+    if data is None:
+        m = read_mirror(os.environ.get("MIRROR_PATH", ""))
+        if m:
+            data, source, age = m[0], "mirror", max(0, now - m[1]) // 60
+    if data is None:
+        sys.stdout.write("== SESSION BRIEF ==\nSource: none. The hub did not answer and there is no "
+                         "readable mirror file. No state to show; ask the user or check the hub.\n")
+        return 0
+    sys.stdout.write(render(data, source, age, brief))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception as e:  # never block a session start
+        print("== SESSION BRIEF ==\nSource: none. Brief failed: %s" % type(e).__name__)
+        sys.exit(0)
