@@ -478,5 +478,7 @@ rm -rf "$T/state/STOP-ONE"
 . "$(dirname "$0")/lib/route-parts/part5.sh"
 # shellcheck source=/dev/null  # CI runs shellcheck without -x
 . "$(dirname "$0")/lib/route-parts/part6.sh"
+# shellcheck source=/dev/null  # CI runs shellcheck without -x
+. "$(dirname "$0")/lib/route-parts/part-timeout.sh"
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]

@@ -31,3 +31,7 @@ Format: `## YYYY-MM-DD #card: short title`, then two bullets: "- Wrong:" (what w
 ## 2026-12-17 #1252: a big diff needs a split or a reason
 - Wrong: PR 987 changed 415 lines with no word on size; the grader's size check failed (`MAX_LINES, MAX_FILES = 400, 15` in tools/grade-worker-pr) and the review asked for a split after the merge (#1132).
 - Rule: over the limit, move docs, wiki and lesson changes into a second PR, or add a line `Size: one unit because REASON` to the PR body (e.g. code plus its test). Check with `tools/grade-worker-pr --preflight` before opening.
+
+## 2026-12-21 #1782: a run stops at 60 min
+- Wrong: a run that hit the 60 min limit left no output, and untracked new files were never saved (save-worker-wip does `git add -u`).
+- Rule: commit and push after each passing test. A new file is saved only once it is committed or `git add`ed. The router now saves a cut-off run's branch, but only what is committed or tracked.
