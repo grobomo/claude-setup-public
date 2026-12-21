@@ -38,6 +38,8 @@ case "\$1 \$2" in
   "api --method") case "\$*" in *".files[]"*) case "\$*" in *compare/main...*) cat "$T/prf" ;; *) cat "$T/mainf" ;; esac; exit 0 ;; *"/reviews"*) cat "$T/rev.count" 2>/dev/null || echo 0; exit 0 ;; esac; if [ -e "$T/behind.rc" ]; then exit 1; fi; cat "$T/behind" 2>/dev/null || echo 0 ;;
   "pr update-branch") exit "\${UPD_RC:-0}" ;;
   "pr merge") exit 0 ;;
+  "pr close") [ -e "$T/close.rc" ] && exit 1; exit 0 ;;
+  "api repos/"*/compare/main...*) echo "abc1234def5678abc1234def5678abc1234def56" ;;
   *) exit 1 ;;
 esac
 EOF
@@ -669,6 +671,20 @@ rm -f "$T/board.log"; python3 -I -c 'import json,sys;p=sys.argv[1];d=json.load(o
 t "#1760 heal: a second sweep does nothing" '! grep -q "^verify" "$T/board.log" 2>/dev/null && ! grep -q "self-heal" <<<"$out"'
 heal; go --dry-run
 t "#1760 heal: dry run does nothing" '! grep -q "^verify" "$T/board.log" 2>/dev/null'
+
+# #1837: green CI + no files = change already on main: close once, verify
+reset; echo '[]' >"$T/files.json"; go
+t "#1837 empty PR: closed with a comment naming the merge base" '[ $rc = 0 ] && ! merged && grep -q "^pr close 12 -R o/p --comment Merge sweep: closed, already on main.*merge base abc1234def56" "$T/gh.log"'
+t "#1837 empty PR: card goes to Verify like a merge" 'grep -q "^verify 324 " "$T/board.log"'
+t "#1837 empty PR: log line, not 'cannot decide'" 'grep -q "PR 12 (#324, claude3): empty diff, closed" <<<"$out" && ! grep -q "cannot decide" <<<"$out"'
+reset; echo '[]' >"$T/files.json"; go --dry-run
+t "#1837 empty PR, dry run: nothing closed or verified" '! grep -q "^pr close" "$T/gh.log" && ! grep -q "^verify" "$T/board.log" 2>/dev/null && grep -q "would close" <<<"$out"'
+reset; echo '[]' >"$T/files.json"; ci failure; go
+t "#1837 empty PR, red CI: not closed" '! grep -q "^pr close" "$T/gh.log"'
+reset; echo '[]' >"$T/files.json"; touch "$T/close.rc"; go
+t "#1837 empty PR, close fails: no verify, retry next tick" '! grep -q "^verify" "$T/board.log" 2>/dev/null && grep -q "close failed" <<<"$out"'
+reset; echo 'not json' >"$T/files.json"; go
+t "#1837 unreadable files: rc 2 path, not closed (#1605)" '! grep -q "^pr close" "$T/gh.log" && ! grep -q "^verify" "$T/board.log" 2>/dev/null'
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
