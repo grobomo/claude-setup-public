@@ -7,6 +7,7 @@ steps file, one per line (# comments, blank lines ok):
                                       {NAME.a.b} in later lines is replaced by the saved value
   advance 15m                         move the fake clock (the only way time passes)
   claude SCRIPT.json [exit=N]         run fake claude -p with that script; check its exit code
+  tick [exit=N]                       run modules/clock/tick.py once (real tick, hub time from the fake clock)
 expect.json: list of checks
   {"call": "GET /tasks/{t.id}", "match": {"state": "ready"}}        answer has these fields
   {"call": "GET /events?after=0", "list": "events", "where": {"type": "lease.expired"}, "count": 1}
@@ -77,6 +78,12 @@ for n, raw in enumerate(open(os.path.join(scn, "steps")), 1):
         r = subprocess.run([os.path.join(here, "fake-claude"), "-p", "--output-format", "json", "go"], env=env, capture_output=True)
         if r.returncode != want:
             fail(f"steps line {n}: claude exit {r.returncode}, wanted {want}")
+    elif verb == "tick":
+        want = int(rest.split("=")[1]) if rest.strip() else 0
+        tickpy = os.path.join(here, "..", "..", "modules", "clock", "tick.py")
+        r = subprocess.run([sys.executable, "-I", tickpy], env=dict(os.environ, HUB_TOKEN="clock"), capture_output=True)
+        if r.returncode != want:
+            fail(f"steps line {n}: tick exit {r.returncode}, wanted {want}: {r.stdout.decode()[-300:]} {r.stderr.decode()[-300:]}")
     else:
         fail(f"steps line {n}: unknown verb {verb}")
 
