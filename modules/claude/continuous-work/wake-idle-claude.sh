@@ -310,11 +310,17 @@ compute_line() {
   # (no Monitor watch since #72). If an item has waited GRACE min,
   # type a nudge. Only counts are typed, never GitHub text.
   M="Secretary (automated wake-up)"
-  if [ -n "$REQ" ]; then
+  # #1878 (Phase 5 step 7): pair "replies" is new -> the hub answers the
+  # user: type no secretary-queue line and no Wake-button line. A missing
+  # or failing switch tool reads as old. Review and flow lines stay.
+  RNEW=""
+  if [ -x "$CUT" ] && "$CUT" is-new replies >/dev/null 2>&1; then RNEW=1; fi
+  if [ -n "$REQ" ] && [ -z "$RNEW" ]; then
     M="Wake button (automated wake-up)"
     line="the user tapped Wake in the todo app; check the board and continue"
   else
     SEC=${SECRETARY_CMD-$P/tools/secretary}
+    [ -z "$RNEW" ] || SEC=""   # empty SEC: no status, so no reply line
     GRACE=${SECRETARY_GRACE_MIN:-5}   # cap: wake once the OLDEST item is this old
     QUIET=${SECRETARY_QUIET_MIN:-2}   # #78: or once the NEWEST is this old (burst over)
     st=""
