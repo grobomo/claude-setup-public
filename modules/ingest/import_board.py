@@ -5,7 +5,8 @@ Reads a JSON export ({"cards": [...]}); no gh call. Each card becomes one hub ta
 by payload.board_card, so a second run changes nothing. Prints a compare report (one line per
 difference, then a summary line). Exit 0 = zero differences, 1 = differences or error.
 Mapping: open -> ready, closed -> done (claim, then complete). Priority, deadline and links go
-in the task payload. Hub contract: modules/hub/contract/hub-api.json (POST /tasks, GET /tasks)."""
+in the task payload. Every created task gets hold "imported" (contract v5, #1943); a task that
+already exists is skipped, so a hold cleared since is not set again. Hub contract: modules/hub/contract/hub-api.json (POST /tasks, GET /tasks)."""
 import argparse
 import http.client
 import json
@@ -15,6 +16,7 @@ import sys
 TOKEN = "import-board"
 STATE_MAP = {"open": "ready", "closed": "done"}
 FIELDS = ("priority", "deadline", "links")
+HOLD = "imported"
 
 
 class HubError(Exception):
@@ -63,7 +65,7 @@ def want(card):
     payload = {"board_card": card["number"]}
     for k in FIELDS:
         payload[k] = card.get(k)
-    return {"title": card["title"], "payload": payload}, STATE_MAP[card["state"]]
+    return {"title": card["title"], "payload": payload, "hold": HOLD}, STATE_MAP[card["state"]]
 
 
 def existing(sock):
