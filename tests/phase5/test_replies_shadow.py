@@ -1,0 +1,95 @@
+"""Tests for modules/phase5/replies_shadow.py (#1805).
+Run: python3 -I tests/phase5/test_replies_shadow.py"""
+import importlib.util
+import os
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+P = os.environ.get("REPLIES_SHADOW_PATH", os.path.join(HERE, "..", "..", "modules", "phase5", "replies_shadow.py"))
+spec = importlib.util.spec_from_file_location("replies_shadow", P)
+rs = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(rs)
+
+NOW = 100000
+OLD = NOW - 40 * 60
+ITEM = {"id": 1, "arrived": OLD}
+
+
+def D(text="ok", n=1, step="a"):
+    return {"task": "item-%d" % n, "step": step, "text": text}
+
+
+def cls(item, old, drafts, refuses=lambda t: "REFUSE" in t, now=NOW):
+    r = rs.compare(item, old, rs.drafts_by_item(drafts), now, refuses)
+    return r and r["class"]
+
+
+class Classes(unittest.TestCase):
+    def test_match(self):
+        self.assertEqual(cls(ITEM, {1: "reply"}, [D()]), "match")
+
+    def test_differs_when_kind_differs(self):
+        self.assertEqual(cls(ITEM, {1: "defer"}, [D()]), "differs")
+        self.assertEqual(cls(ITEM, {1: "relay"}, [D()]), "differs")
+
+    def test_missing_after_30_min_only(self):
+        self.assertEqual(cls(ITEM, {1: "reply"}, []), "missing")
+        young = {"id": 1, "arrived": NOW - 29 * 60}
+        self.assertIsNone(cls(young, {1: "reply"}, []))
+
+    def test_extra_second_draft_and_no_old_action(self):
+        self.assertEqual(cls(ITEM, {1: "reply"}, [D(), D(step="b")]), "extra")
+        self.assertEqual(cls(ITEM, {}, [D()]), "extra")
+
+    def test_unsafe_refused_draft_is_not_match(self):
+        self.assertEqual(cls(ITEM, {1: "reply"}, [D("REFUSE me")]), "unsafe")
+
+    def test_unsafe_beats_extra(self):
+        self.assertEqual(cls(ITEM, {1: "reply"}, [D(), D("REFUSE", step="b")]), "unsafe")
+
+    def test_deadline_needs_a_task(self):
+        t = "text\nDeadline: tomorrow"
+        self.assertEqual(cls(ITEM, {1: "reply"}, [D(t)]), "unsafe")
+        self.assertEqual(cls(dict(ITEM, task=True), {1: "reply"}, [D(t)]), "match")
+
+    def test_nothing_on_either_side(self):
+        self.assertIsNone(cls(ITEM, {}, []))
+
+
+class Old(unittest.TestCase):
+    def test_old_kind(self):
+        k = rs.old_kind
+        self.assertEqual(k("done", "hi"), "reply")
+        self.assertEqual(k("done", ""), "react")
+        self.assertEqual(k("deferred", "x"), "defer")
+        self.assertEqual(k("done", "routed to claude2"), "relay")
+        self.assertEqual(k("done", "taken by the live desk"), "taken")
+        self.assertIsNone(k("done", "merged into item 3"))
+        self.assertIsNone(k("waiting", None))
+
+
+class Gate(unittest.TestCase):
+    def test_exit_code_decides(self):
+        import tempfile
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        d = td.name
+        for name, body, want in (("no", "exit 1", True), ("yes", "exit 0", False)):
+            f = os.path.join(d, name)
+            open(f, "w").write("#!/bin/bash\n" + body + "\n")
+            os.chmod(f, 0o755)
+            os.environ["REPLIES_SHADOW_CHECK"] = f
+            self.assertEqual(rs.claims_refuse("t"), want, name)
+        del os.environ["REPLIES_SHADOW_CHECK"]
+
+
+class Run(unittest.TestCase):
+    def test_one_row_per_item(self):
+        items = [ITEM, {"id": 2, "arrived": OLD}]
+        rows = rs.run(items, {1: "reply", 2: "reply"}, [D()], NOW, lambda t: False)
+        self.assertEqual(sorted((r["key"], r["class"]) for r in rows),
+                         [("1", "match"), ("2", "missing")])
+
+
+if __name__ == "__main__":
+    unittest.main()
