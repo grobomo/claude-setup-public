@@ -144,6 +144,9 @@ Section 16 checks this plan depends on:
 - Whether a hook can trigger the 70k handoff: step 8 (the hook is dropped if not; the budget flag plus a turn cap, and `timeout`, are the cap).
 - Which run cap works under our login: step 2 (`timeout` is the hard stop either way).
 - Whether the per-run memory scope works for worker accounts: steps 2, 9 and 13. The fallback is `ulimit -v` plus `timeout`, which is weaker; the limiter's RAM floor then matters more.
+  - Evidence (#1933, 2026-12-21): the scope works in the invoking account. Through `tools/as-worker` the manager saw exit 1, "Failed to connect to user scope bus via local transport: Connection refused". Seen from a worker shell without sudo: the worker's `bus`, `systemd/private` and `systemd/notify` sockets are all in LISTEN, its `systemd --user` and `dbus-broker` run, and linger is on. So it is not a stale socket file. Not checkable without root: sudo's PAM environment, the SELinux context of the sudo'd process (`ps -Z`, `ausearch`), the broker's log. Cause: unknown.
+  - Decision: step 2 builds the scope start behind one function with the `ulimit -v` plus `timeout` start as the default for a worker slot. A slot uses the scope only when a probe (`systemd-run --user --scope -q /usr/bin/true`, run once as that slot's account) exits 0. Step 13's live check re-runs the probe.
+  - Manager step (gsu, a root diagnosis, no change): as the worker account run `busctl --user status` and `journalctl --user -u dbus-broker -n 30`, and as root `ausearch -m avc -ts recent`. If `busctl` also fails, restart the worker's `dbus-broker` (`systemctl --user restart dbus-broker`) and re-run the probe.
 - The root-unit login check (HOME, credentials) is Phase 2's, not here: Phase 4 runs only as user units.
 
 Other risks:
