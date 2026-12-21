@@ -29,5 +29,10 @@ for i in 11 12 13; do
   : >"$T/m/a/k$i.timer"; printf 'k%s.timer\tkeep\trole%s\n' "$i" "$i" >>"$T/marks"
 done
 t "13 keep is over the limit" '[ "$(inv --count)" -gt 12 ]'
+# Ratchet on the real tree (#1948): X2 wants 12; the tree is at 13 until the
+# root-scan and clean-own-tmp folds (decision 0165 lists why). It must not grow.
+t "real tree keeps at most 13 timers (ratchet to 12)" '[ "$("$I" --count)" -le 13 ]'
+t "real tree: every timer is marked" '"$I" --strict >/dev/null 2>&1'
+t "real tree: folded hosts still have OnFailure=" 'for u in modules/monitoring/ssh-login-alert/login-alerts modules/monitoring/security-checks/security-checks modules/monitoring/cleanups/cleanups modules/claude/weekly-report/weekly-report; do grep -q "^OnFailure=" "$D/$u.service" || exit 1; done'
 t "real listing runs" '"$I" >/dev/null 2>&1'
 exit $fail

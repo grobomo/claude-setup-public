@@ -5,8 +5,7 @@
 #   when the user approved it. OWNER/REPO#N = where summaries go.
 # Run as your normal user, after the baseline exists. Safe to re-run.
 # Refuses to install when the saved baseline does not hash to ANCHOR.
-# Undo:
-#   systemctl --user disable --now run-security-guard.timer
+# Undo: delete the env file (the job is then skipped):
 #   rm ~/.config/claude-setup/security-guard.env
 # Env (tests): GUARD_STATE, GUARD_NO_SYSTEMCTL=1, HOME.
 set -eu
@@ -29,11 +28,19 @@ mkdir -p "$HOME/.config/claude-setup" "$HOME/.config/systemd/user"
 umask 077
 printf 'GUARD_ANCHOR=%s\nGUARD_REPORT=%s\n' "$A" "$R" \
   > "$HOME/.config/claude-setup/security-guard.env"
-cp "$HERE/run-security-guard.service" "$HERE/run-security-guard.timer" \
-  "$HOME/.config/systemd/user/"
+# #1948: the check is a job (every 15 min) of the shared login-alerts
+# timer; the old own timer and units are removed.
+L=$HERE/../ssh-login-alert
+U=$HOME/.config/systemd/user
+if [ "${GUARD_NO_SYSTEMCTL:-}" != 1 ]; then
+  systemctl --user disable --now run-security-guard.timer >/dev/null 2>&1 || true
+fi
+rm -f "$U/run-security-guard.timer" "$U/run-security-guard.service"
+cp "$L/login-alerts.service" "$L/login-alerts.timer" \
+  "$L/login-alerts-failed.service" "$U/"
 if [ "${GUARD_NO_SYSTEMCTL:-}" != 1 ]; then
   systemctl --user daemon-reload
-  systemctl --user enable --now run-security-guard.timer >/dev/null 2>&1 \
+  systemctl --user enable --now login-alerts.timer >/dev/null 2>&1 \
     || fail "could not enable the timer"
 fi
 echo "security-guard timer installed (every 15 min)"
