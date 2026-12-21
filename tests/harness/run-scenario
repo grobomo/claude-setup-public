@@ -2,7 +2,8 @@
 # run-scenario (#1755): run one harness scenario against the hub stub.
 #   tests/harness/run-scenario NAME            host-direct (default, no container)
 #   tests/harness/run-scenario --container NAME  same inside podman (opt-in)
-#   --target stub|hub|old-model  which server (default stub, env HUB_TARGET; #1792)
+#   --target stub|hub|old-model  which server (env HUB_TARGET; #1792). With
+#      neither, the scenario's setup.json "target" key, else stub (#1968).
 # Exit 0 pass, 1 fail, 77 skip (no stub on this checkout yet; the stub is #1754).
 # Env: HUB_STUB (path to the stub, default modules/hub/stub/hub-stub.py),
 #      HARNESS_TIMEOUT (seconds, default 300), HARNESS_FREEZE_CLOCK=1 (mutation:
@@ -11,12 +12,15 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-container=0 target=${HUB_TARGET:-stub}
+container=0 target=${HUB_TARGET:-}
 if [ "${1:-}" = "--container" ]; then container=1; shift; fi
 if [ "${1:-}" = "--target" ]; then target=${2:?}; shift 2; fi
 name=${1:?usage: run-scenario [--container] [--target stub|hub|old-model] NAME}
 scn=$here/scenarios/$name
 [ -d "$scn" ] || { echo "run-scenario: no scenario '$name'" >&2; exit 1; }
+# no --target, no HUB_TARGET: the scenario may name its own (#1968: rca-0009
+# needs the hub's store; on the stub it fails by design)
+[ -n "$target" ] || target=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1])).get("target", "stub"))' "$scn/setup.json" 2>/dev/null || echo stub)
 # --target (#1792): stub (default), hub (modules/hub/hub.py, real SQLite store in the
 # temp dir) or old-model (the scenario's old-model/model.py: the old behaviour, must fail)
 case $target in

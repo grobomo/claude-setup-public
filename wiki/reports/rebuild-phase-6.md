@@ -1,17 +1,15 @@
 # Phase 6 exit report (draft): one writer, fewer timers, X1 to X5 (#1949, part of #1728)
-<!-- Index: Report: rebuild Phase 6 exit tests X1-X5 with pasted dry runs (#1949) || draft: X4 red on one scenario, live run waiting for the manager -->
+<!-- Index: Report: rebuild Phase 6 exit tests X1-X5 with pasted dry runs (#1949) || draft: X1-X5 pass on the harness, live run waiting for the manager -->
 
-Status: **draft. X1 to X5 all pass on the harness (fixtures and fakes) except X4, and none passes live yet. X4 has one real red scenario on main (`rca-0009-handoff-lost`). Phase 6 is not done: the manager steps below, the delete (step 9) and the live run of `tests/live/phase6-exit.sh` are open.**
+Status: **draft. X1 to X5 all pass on the harness (fixtures and fakes), and none passes live yet. X4 was red on `rca-0009-handoff-lost`; that was a false red, fixed in #1968 (see X4). Phase 6 is not done: the manager steps below, the delete (step 9) and the live run of `tests/live/phase6-exit.sh` are open.**
 
-Plan: wiki/plans/rebuild-phase-6.md, step 10 and "How each exit test runs". Runs made on 2026-12-21 on a fresh checkout of main, host-direct, fake clock and fake gh. Nothing touched a real host or the real board. Output is pasted as printed; only the last lines are kept. I did not re-run the mutations here: each is in the PR that built the piece. The runs below are the unmutated ones.
+Plan: wiki/plans/rebuild-phase-6.md, step 10 and "How each exit test runs". Runs made on 2026-12-21 on a fresh checkout of main, host-direct, fake clock and fake gh. Nothing touched a real host or the real board. Output is pasted as printed; only the last lines are kept, and lines over 38 columns are wrapped with a two-space indent (#1959). I did not re-run the mutations here: each is in the PR that built the piece. The runs below are the unmutated ones.
 
-| Test | What | Harness result | Live |
-|---|---|---|---|
-| X1 | one writer per board field | pass on harness | waiting for the live run: the real tree still has 60 rogue writers until step 9 |
-| X2 | about 10 timers, at most 12 | pass on harness | waiting for the live run: the installers list 17 keep timers today |
-| X3 | no long-running claude | pass on harness | `tools/check-no-long-claude` exits 0 here, but the manager session has not been retired |
-| X4 | all scenarios green | **not green: 64 of 65 pass, 1 fails** | waiting for the live run |
-| X5 | status page from the hub | pass on harness | browser check skipped here (low RAM); waiting for the live run |
+- X1, one writer per board field: pass on harness. Live: waiting for the live run; the real tree still has 60 rogue writers until step 9.
+- X2, about 10 timers, at most 12: pass on harness. Live: waiting for the live run; the installers list 17 keep timers today.
+- X3, no long-running claude: pass on harness. Live: `tools/check-no-long-claude` exits 0 here, but the manager session has not been retired.
+- X4, all scenarios green: pass on harness (66 of 66, after #1968). Live: waiting for the live run.
+- X5, status page from the hub: pass on harness. Live: browser check skipped here (low RAM); waiting for the live run.
 
 ## X1: one writer per field
 
@@ -78,21 +76,22 @@ ok: no claude at the end of the day
 
 ## X4: all scenarios
 
-`tests/harness/run-all-scenarios` took 9 min 10 s; run it with a long timeout. The first run hit my 550 s cap while the last scenario was still queued; I ran the last two on their own (`--only 'w*'`: 2 pass). Totals across both: 65 scenarios, 64 pass, **1 fail**.
+First run (#1949): 65 scenarios, 64 pass, 1 fail: `rca-0009-handoff-lost`, "0 handoff entries" in the journal.
+
+Cause (#1968): a false red. `run-all-scenarios` ran every scenario on the default target, the hub stub. The stub keeps state in memory, so the scenario's kill loses the handoff; `tests/test_harness_rca_1792.sh` wants that fail on purpose (it proves kill restarts). On the real hub (`--target hub`) the scenario passes. It also failed at 527c840c^, so it was not a regression.
+
+Fix (#1968): a scenario can name its default target in `setup.json` (`"target": "hub"`); `run-scenario` uses it only when neither `--target` nor `HUB_TARGET` is given. rca-0009 sets it. Fresh `tests/harness/run-all-scenarios` (2026-12-21, host-direct, last lines):
 
 ```
-PASS pain-0032-past-due 2s
-FAIL rca-0009-handoff-lost 2s
-    FAIL: expect 1: GET /journal?task={t.id}: 0 items match {'type': 'handoff', 'body': {'next': 'resume'}}, wanted 1
-PASS rca-0014-many-writers 1s
-PASS vps-both-down 29s
-PASS vps-restore 156s
-PASS vps-stopped 49s
-PASS watchdog-lock 5s
-PASS watchdog-two-fails 7s
+PASS rca-0009-handoff-lost 1s
+PASS rca-0014-many-writers 0s
+PASS vps-restore 40s
+PASS watchdog-two-fails 2s
+66 scenarios: 66 pass, 0 fail,
+  0 skip
 ```
 
-The failure repeats (3 of 3 single runs), so it is not load. The scenario came with #1792; I did not find the cause (the `{t.id}` in the failure text looks like an unfilled template in the expect line, a place to start). This card touches no code, so I did not fix it. **A separate card is needed**; X4 stays red until it is fixed or the scenario is retired with a record. `tests/live/phase6-exit.sh` takes X4 from the exit code of `run-all-scenarios`, so it will report FAIL live for the same reason.
+`tests/live/phase6-exit.sh` takes X4 from the exit code of `run-all-scenarios`, so the live run now sees the same green.
 
 ## X5: status page
 
@@ -102,7 +101,8 @@ The failure repeats (3 of 3 single runs), so it is not load. The scenario came w
 PASS  hub down says so
 PASS  hub down shows mirror and age
 PASS  hub down no mirror
-PASS  /hub-status 200 with lag and tick
+PASS  /hub-status 200 with lag
+  and tick
 PASS  /api/hub-status has lag
 failed 0
 ```
@@ -110,7 +110,9 @@ failed 0
 `tools/check-comms-app-browser` here:
 
 ```
-skipped: MemAvailable 377 MB < 800 MB (RAM admission, #636); say so in the PR
+skipped: MemAvailable 377 MB
+  < 800 MB (RAM admission,
+  #636); say so in the PR
 ```
 
 So the browser half of X5 did not run in this report. The exit script's X5 line treats that as SKIP, not PASS.
@@ -143,4 +145,4 @@ Manager steps (plan, "Needs the manager"), none done yet:
 6. Fold the timers: run the commands `tools/inventory-timers --plan` prints (17 keep now, limit 12).
 7. After 3 clean days: merge step 9 (delete the old writers), run `deploy-main`, check the timer count.
 
-Other open items: fix or retire scenario `rca-0009-handoff-lost` (X4); then run `tests/live/phase6-exit.sh` on the real host and put its five lines on #1728; rerun the browser check on a host with enough RAM.
+Other open items: run `tests/live/phase6-exit.sh` on the real host and put its five lines on #1728; rerun the browser check on a host with enough RAM.
