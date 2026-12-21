@@ -245,8 +245,11 @@ def main(a):
     repo = os.environ.get("REPO") or RS.config("PUBLIC_REPO")
     pr = json.loads(gh("pr", "view", n, "-R", repo, "--json",
                        "number,title,body,headRefName,headRefOid,state,files"))
-    if pr.get("state") != "OPEN":
-        die(f"PR {n} is not open")
+    # #1877: a PR that merged on green before its review started still
+    # gets a review file (its follow-up findings must not be lost).
+    # CLOSED without a merge is still refused.
+    if pr.get("state") not in ("OPEN", "MERGED"):
+        die(f"PR {n} is not open or merged")
     m = re.fullmatch(RS.WORKER_RX + r"/([0-9]+)-[A-Za-z0-9._-]+", pr.get("headRefName") or "")
     if not m:
         die(f"PR {n}: branch is not a worker branch")
@@ -312,7 +315,9 @@ def main(a):
         f.write(body)
     os.replace(path + ".tmp", path)
     # a guarded PR has verdict needs-main-review, so it never gets here
-    if verdict == "no-blocking-findings" and os.environ.get("AUTO_APPROVE", "1") != "0":
+    # a merged PR has nothing left to merge: no .ok
+    if (verdict == "no-blocking-findings" and pr.get("state") == "OPEN"
+            and os.environ.get("AUTO_APPROVE", "1") != "0"):
         write_ok(n, head, out_dir)
     if os.path.exists(path[:-3] + ".refused"):
         os.remove(path[:-3] + ".refused")
