@@ -1,0 +1,11 @@
+# DRAFT (#1780). Not installed. Installing is a manager step:
+# copy both files to ~/.config/systemd/user/ without ".draft",
+# then: systemctl --user enable --now runner.timer
+[Unit]
+Description=Runner dispatcher: one pass over the ready tasks
+
+[Service]
+Type=oneshot
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -I %h/claude-setup-public/modules/runner/dispatch.py --sock %t/claude-hub/hub.sock
+TimeoutStartSec=120
