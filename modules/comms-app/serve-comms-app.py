@@ -39,6 +39,8 @@ SUM = "0" if os.environ.get("SUMMARIZE_LINKS") == "0" else "1"  # #220
 BIND = os.environ.get("BIND", "10.20.30.1")
 PORT = int(os.environ.get("PORT", "8080"))
 GH = os.environ.get("GH", "gh")
+HUB_SOCKET = os.environ.get("HUB_SOCKET", "")  # #1842: hub unix socket; empty = hub unknown
+HUB_MIRROR = os.environ.get("HUB_MIRROR", "")  # #1842: clock mirror file, shown when the hub is down
 STATE = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
 
 
@@ -1365,6 +1367,7 @@ import queue_order  # noqa: E402  #542: saved order of Queued cards
 import gsu_review  # noqa: E402  #563: swipe review of gsu steps
 import chat_threads  # noqa: E402  #794: step questions in the chat, unread badge
 import agents_view  # noqa: E402  #1220: read-only Agents status page
+import status_page  # noqa: E402  #1842: read-only hub status page
 import session_restore  # noqa: E402  #1638: un-gzip a chat before --resume
 import deadline_push  # noqa: E402  #1730: deadline alerts (Web Push + app badge)
 LOGIN = login_gate.LoginGate(
@@ -3976,6 +3979,14 @@ def agents_page():
                               text=html.escape(agents_view.render_text(agents_view.agents_view(STATE))))
 
 
+def hub_status_page():
+    """#1842: read-only; asks the hub, falls back to the mirror."""
+    v = status_page.status_view(HUB_SOCKET, HUB_MIRROR)
+    return HUB_STATUS_PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN),
+                                  text=html.escape(status_page.render_text(v)),
+                                  stale="1" if v["stale"] else "0")
+
+
 PIN = "pinned"  # #145: label; pins follow the user to any device
 NOT_FOR_WORKERS = ("manager", "blocked")  # #875: the router skips these (decision 0087)
 
@@ -6020,6 +6031,13 @@ AGENTS_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <body data-token="{token}" class="dark stats"><h1>Agents</h1><a href="./">&lt; todos</a>
 <pre id="agents">{text}</pre>
 <script src="help.js"></script></body></html>"""
+HUB_STATUS_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{csp}">
+<title>Hub status</title><link rel="stylesheet" href="app.css"></head>
+<body data-token="{token}" class="dark stats"><h1>Hub status</h1><a href="./">&lt; todos</a>
+<pre id="hubstatus" data-stale="{stale}">{text}</pre>
+<script src="help.js"></script></body></html>"""
 ACTIVITY_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
@@ -6303,6 +6321,10 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(200, json.dumps(alerts_new(since)))
             if p == "/agents":  # #1220: read-only, one block per agent
                 return self.out(200, agents_page(), "text/html", csp=PAGE_CSP)
+            if p == "/status":  # #1842: hub alive? read-only
+                return self.out(200, hub_status_page(), "text/html", csp=PAGE_CSP)
+            if p == "/api/status":  # #1842
+                return self.out(200, json.dumps(status_page.status_view(HUB_SOCKET, HUB_MIRROR)))
             if p == "/sw.js":  # #1730: service worker (root scope)
                 return self.out(200, PUSH_SW_JS, "text/javascript")
             if p == "/push.js":  # #1730
