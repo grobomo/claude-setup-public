@@ -81,7 +81,7 @@ for n, raw in enumerate(open(os.path.join(scn, "steps")), 1):
     elif verb == "tick":
         want = int(rest.split("=")[1]) if rest.strip() else 0
         tickpy = os.path.join(here, "..", "..", "modules", "clock", "tick.py")
-        r = subprocess.run([sys.executable, "-I", tickpy], env=dict(os.environ, HUB_TOKEN="clock"), capture_output=True)
+        r = subprocess.run([sys.executable, "-I", tickpy], env=dict(os.environ, HUB_TOKEN="clock", HUB_MIRROR=os.path.join(os.path.dirname(os.environ["HUB_CLOCK_FILE"]), "mirror.json")), capture_output=True)
         if r.returncode != want:
             fail(f"steps line {n}: tick exit {r.returncode}, wanted {want}: {r.stdout.decode()[-300:]} {r.stderr.decode()[-300:]}")
     else:

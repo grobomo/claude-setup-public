@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """tick (#1762, plan rebuild-phase-2 step 1): one clock tick against the hub.
 
-usage: tick.py          env: HUB_SOCK (Unix socket), HUB_TOKEN (default "clock")
+usage: tick.py          env: HUB_SOCK (Unix socket), HUB_TOKEN (default "clock"), HUB_MIRROR (mirror file, optional)
 Exit 0 tick done, 1 hub down or hub error (so OnFailure= fires, step 2).
 
 tick(hub, mirror=None) does, in order: record a tick journal entry, read hub
@@ -120,9 +120,15 @@ def main():
     if not sock:
         print("tick: HUB_SOCK not set", file=sys.stderr)
         return 1
-    res = tick(Hub(sock, os.environ.get("HUB_TOKEN", "clock")))
+    hub = Hub(sock, os.environ.get("HUB_TOKEN", "clock"))
+    mirror = None
+    if os.environ.get("HUB_MIRROR"):  # path of the mirror file (#1768); unset = no mirror
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import mirror as mirror_mod
+        mirror = mirror_mod.make_mirror(hub, os.environ["HUB_MIRROR"])
+    res = tick(hub, mirror=mirror)
     print(json.dumps(res))
-    return 0 if res["hub"] == "up" else 1
+    return 0 if res["hub"] == "up" and not res.get("mirror_error") else 1
 
 
 if __name__ == "__main__":

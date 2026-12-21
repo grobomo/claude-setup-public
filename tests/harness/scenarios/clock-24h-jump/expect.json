@@ -1,0 +1,28 @@
+[
+ {
+  "call": "GET /journal?task=clock",
+  "list": "entries",
+  "where": {
+   "type": "tick"
+  },
+  "count": 4
+ },
+ {
+  "call": "GET /journal?task=clock",
+  "list": "entries",
+  "where": {
+   "type": "tick",
+   "at": 1700011700
+  },
+  "count": 1
+ },
+ {
+  "call": "GET /journal?task=clock",
+  "list": "entries",
+  "where": {
+   "type": "tick",
+   "at": 1700001800
+  },
+  "count": 0
+ }
+]
