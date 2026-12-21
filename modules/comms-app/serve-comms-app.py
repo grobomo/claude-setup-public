@@ -4920,12 +4920,17 @@ PUSH_JS = """// #1730: app badge for deadline events; the permission is asked on
     post("api/push-seen", {}).catch(function () {});
     if (navigator.clearAppBadge) navigator.clearAppBadge().catch(function () {});
   }
-  clear();
+  // #1730: nothing here may run while the page loads (the browser check waits for network idle)
+  window.addEventListener("load", function () { setTimeout(clear, 2000); });
   document.addEventListener("visibilitychange", function () { if (!document.hidden) clear(); });
   var btn = document.getElementById("pushon"), msg = document.getElementById("pushmsg");
   if (!btn || !("serviceWorker" in navigator) || !("PushManager" in window)) return;
   function say(t) { msg.textContent = t; }
-  fetch("api/push-state").then(function (r) { return r.json(); }).then(function (st) {
+  var asked = false;
+  function offer() {  // only when Settings opens, not on every page load
+    if (asked) return;
+    asked = true;
+    fetch("api/push-state").then(function (r) { return r.json(); }).then(function (st) {
     if (!st.key) return;  // no key yet: nothing to offer
     btn.hidden = false;
     if (window.Notification && Notification.permission === "granted") btn.textContent = "Deadline alerts: on";
@@ -4947,6 +4952,9 @@ PUSH_JS = """// #1730: app badge for deadline events; the permission is asked on
       }).catch(function () { say("Could not turn on. Try again."); });
     });
   }).catch(function () {});
+  }
+  var gear = document.getElementById("gear");
+  if (gear) gear.addEventListener("click", offer);
 })();
 """
 

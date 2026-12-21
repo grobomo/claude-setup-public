@@ -19,7 +19,7 @@ CLI (also via tools/deadline):
   done ID | list | tick
 Web Push is own code on python3-cryptography (RFC 8291 aes128gcm, RFC 8292 VAPID).
 """
-import base64, json, os, struct, sys, time, urllib.parse, urllib.request
+import base64, json, os, struct, sys, time, urllib.error, urllib.parse, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "tools"))
