@@ -1,0 +1,352 @@
+{
+ "doc": "Pain catalog (#1763, plan wiki/plans/rebuild-phase-3.md). kinds: what each kind means (the responder has no kind-specific code). rcas: which kind each wiki/rca page maps to; fixes_cause n means the runbook would only hide the symptom, so the kind uses diagnose-only. sensor is null until step 4 builds the checks.",
+ "version": 1,
+ "storm": {
+  "threshold": 5,
+  "window_min": 10
+ },
+ "unknown_kind": {
+  "owner": "manager",
+  "runbook": "diagnose-only"
+ },
+ "runbooks": [
+  "retry-task",
+  "restart-unit",
+  "resync-from-hub",
+  "requeue-review",
+  "freeze-merges",
+  "restore-handoff",
+  "slow-down",
+  "diagnose-only"
+ ],
+ "kinds": {
+  "cursor_stuck": {
+   "owner": "ingest",
+   "runbook": "diagnose-only",
+   "sensor": null,
+   "settle_s": 120,
+   "deadline_min": 60,
+   "severity": 2,
+   "groupable": false
+  },
+  "ci_failing": {
+   "owner": "tests",
+   "runbook": "diagnose-only",
+   "sensor": null,
+   "settle_s": 120,
+   "deadline_min": 240,
+   "severity": 2,
+   "groupable": false
+  },
+  "data_wiped": {
+   "owner": "log-role",
+   "runbook": "diagnose-only",
+   "sensor": null,
+   "settle_s": 120,
+   "deadline_min": 60,
+   "severity": 3,
+   "groupable": false
+  },
+  "duplicate_post": {
+   "owner": "relay",
+   "runbook": "diagnose-only",
+   "sensor": null,
+   "settle_s": 120,
+   "deadline_min": 60,
+   "severity": 2,
+   "groupable": false
+  },
+  "unchecked_push": {
+   "owner": "merger",
+   "runbook": "diagnose-only",
+   "sensor": null,
+   "settle_s": 120,
+   "deadline_min": 60,
+   "severity": 3,
+   "groupable": false
+  },
+  "state_mismatch": {
+   "owner": "sync",
+   "runbook": "resync-from-hub",
+   "sensor": null,
+   "settle_s": 120,
+   "deadline_min": 30,
+   "severity": 1,
+   "groupable": true
+  },
+  "handoff_missing": {
+   "owner": "runner",
+   "runbook": "restore-handoff",
+   "sensor": null,
+   "settle_s": 120,
+   "deadline_min": 30,
+   "severity": 2,
+   "groupable": false
+  },
+  "store_locked": {
+   "owner": "hub-owner",
+   "runbook": "diagnose-only",
+   "sensor": null,
+   "settle_s": 120,
+   "deadline_min": 30,
+   "severity": 2,
+   "groupable": false
+  },
+  "bad_post": {
+   "owner": "ingest",
+   "runbook": "diagnose-only",
+   "sensor": null,
+   "settle_s": 120,
+   "deadline_min": 60,
+   "severity": 2,
+   "groupable": false
+  },
+  "guard_refused": {
+   "owner": "ingest",
+   "runbook": "diagnose-only",
+   "sensor": null,
+   "settle_s": 120,
+   "deadline_min": 60,
+   "severity": 1,
+   "groupable": false
+  },
+  "tool_crash": {
+   "owner": "dispatcher",
+   "runbook": "diagnose-only",
+   "sensor": null,
+   "settle_s": 120,
+   "deadline_min": 30,
+   "severity": 2,
+   "groupable": false
+  },
+  "main_red": {
+   "owner": "merger",
+   "runbook": "freeze-merges",
+   "sensor": null,
+   "settle_s": 120,
+   "deadline_min": 30,
+   "severity": 3,
+   "groupable": false
+  },
+  "idle_with_work": {
+   "owner": "limiter",
+   "runbook": "diagnose-only",
+   "sensor": null,
+   "settle_s": 120,
+   "deadline_min": 60,
+   "severity": 2,
+   "groupable": false
+  },
+  "verdict_invalid": {
+   "owner": "reviewer",
+   "runbook": "requeue-review",
+   "sensor": null,
+   "settle_s": 120,
+   "deadline_min": 60,
+   "severity": 2,
+   "groupable": true
+  },
+  "verdict_stale": {
+   "owner": "merger",
+   "runbook": "requeue-review",
+   "sensor": null,
+   "settle_s": 120,
+   "deadline_min": 60,
+   "severity": 2,
+   "groupable": true
+  },
+  "unread_attachment": {
+   "owner": "ingest",
+   "runbook": "diagnose-only",
+   "sensor": null,
+   "settle_s": 120,
+   "deadline_min": 60,
+   "severity": 2,
+   "groupable": false
+  },
+  "hook_deny_repeat": {
+   "owner": "runner",
+   "runbook": "retry-task",
+   "sensor": null,
+   "settle_s": 120,
+   "deadline_min": 30,
+   "severity": 1,
+   "groupable": true
+  },
+  "stuck_pr": {
+   "owner": "merger",
+   "runbook": "requeue-review",
+   "sensor": null,
+   "settle_s": 120,
+   "deadline_min": 240,
+   "severity": 2,
+   "groupable": true
+  },
+  "unsaved_work": {
+   "owner": "runner",
+   "runbook": "restore-handoff",
+   "sensor": null,
+   "settle_s": 120,
+   "deadline_min": 30,
+   "severity": 3,
+   "groupable": false
+  },
+  "past_due": {
+   "owner": "merger",
+   "runbook": "diagnose-only",
+   "sensor": null,
+   "settle_s": 120,
+   "deadline_min": 240,
+   "severity": 2,
+   "groupable": true
+  },
+  "resource_oom": {
+   "owner": "limiter",
+   "runbook": "diagnose-only",
+   "sensor": null,
+   "settle_s": 120,
+   "deadline_min": 15,
+   "severity": 3,
+   "groupable": false
+  },
+  "storm": {
+   "owner": "manager",
+   "runbook": "diagnose-only",
+   "sensor": null,
+   "settle_s": 120,
+   "deadline_min": 30,
+   "severity": 3,
+   "groupable": false
+  }
+ },
+ "rcas": {
+  "0001": {
+   "kind": "cursor_stuck",
+   "fixes_cause": "n"
+  },
+  "0002": {
+   "kind": "ci_failing",
+   "fixes_cause": "n"
+  },
+  "0003": {
+   "kind": "duplicate_post",
+   "fixes_cause": "n"
+  },
+  "0004": {
+   "kind": "ci_failing",
+   "fixes_cause": "n"
+  },
+  "0005": {
+   "kind": "unchecked_push",
+   "fixes_cause": "n"
+  },
+  "0006": {
+   "kind": "state_mismatch",
+   "fixes_cause": "y"
+  },
+  "0007": {
+   "kind": "state_mismatch",
+   "fixes_cause": "y"
+  },
+  "0008": {
+   "kind": "ci_failing",
+   "fixes_cause": "n"
+  },
+  "0009": {
+   "kind": "handoff_missing",
+   "fixes_cause": "y"
+  },
+  "0010": {
+   "kind": "store_locked",
+   "fixes_cause": "n"
+  },
+  "0011": {
+   "kind": "bad_post",
+   "fixes_cause": "n"
+  },
+  "0012": {
+   "kind": "ci_failing",
+   "fixes_cause": "n"
+  },
+  "0013": {
+   "kind": "bad_post",
+   "fixes_cause": "n"
+  },
+  "0014": {
+   "kind": "state_mismatch",
+   "fixes_cause": "y"
+  },
+  "0015": {
+   "kind": "data_wiped",
+   "fixes_cause": "n"
+  },
+  "0016": {
+   "kind": "bad_post",
+   "fixes_cause": "n"
+  },
+  "0017": {
+   "kind": "bad_post",
+   "fixes_cause": "n"
+  },
+  "0018": {
+   "kind": "tool_crash",
+   "fixes_cause": "n"
+  },
+  "0019": {
+   "kind": "main_red",
+   "fixes_cause": "y"
+  },
+  "0020": {
+   "kind": "tool_crash",
+   "fixes_cause": "n"
+  },
+  "0021": {
+   "kind": "idle_with_work",
+   "fixes_cause": "n"
+  },
+  "0022": {
+   "kind": "state_mismatch",
+   "fixes_cause": "y"
+  },
+  "0023": {
+   "kind": "verdict_invalid",
+   "fixes_cause": "y"
+  },
+  "0024": {
+   "kind": "state_mismatch",
+   "fixes_cause": "y"
+  },
+  "0025": {
+   "kind": "unread_attachment",
+   "fixes_cause": "n"
+  },
+  "0026": {
+   "kind": "guard_refused",
+   "fixes_cause": "n"
+  },
+  "0027": {
+   "kind": "stuck_pr",
+   "fixes_cause": "y"
+  },
+  "0028": {
+   "kind": "unsaved_work",
+   "fixes_cause": "y"
+  },
+  "0029": {
+   "kind": "past_due",
+   "fixes_cause": "n"
+  },
+  "0030": {
+   "kind": "verdict_stale",
+   "fixes_cause": "y"
+  },
+  "0031": {
+   "kind": "resource_oom",
+   "fixes_cause": "n"
+  },
+  "0032": {
+   "kind": "past_due",
+   "fixes_cause": "n"
+  }
+ }
+}

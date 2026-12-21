@@ -6,7 +6,7 @@ The coordination hub of the rebuild (plan: wiki/plans/rebuild-phase-1.md, part o
 
 ## Contract
 
-`contract/hub-api.json` is the single source of truth: types (JSON Schema subset), routes, error codes. It has a `version` field. Changes are additive only: new routes and new optional fields. A breaking change needs a new version and a new file. Unknown fields are rejected with 400 `{"error":"unknown_field","field":NAME}`.
+`contract/hub-api.json` is the single source of truth: types (JSON Schema subset), routes, error codes. It has a `version` field, bumped on each addition (v2: pain and case fields, one open case per fingerprint, #1763). Changes are additive only: new routes and new optional fields. A breaking change needs a new file. Unknown fields are rejected with 400 `{"error":"unknown_field","field":NAME}`.
 
 Check it: `python3 -I tests/hub/test_contract_schema.py`.
 
