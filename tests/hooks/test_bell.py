@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import shutil
 import tempfile
 import unittest
 
@@ -29,6 +30,7 @@ def put(path, obj):
 class Bell(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
 
     def call(self):
         return run(BELL, env={"RUN_DIR": self.d})
@@ -69,6 +71,7 @@ class Bell(unittest.TestCase):
 class Context(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
         self.tr = os.path.join(self.d, "t.jsonl")
 
     def transcript(self, *usages):

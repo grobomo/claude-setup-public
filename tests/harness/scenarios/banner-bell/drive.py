@@ -3,6 +3,8 @@ import json
 import os
 import subprocess
 import sys
+import atexit
+import shutil
 import tempfile
 import threading
 import time
@@ -63,6 +65,7 @@ print("banner ok")
 task = api("POST", "/tasks", {"title": "T"})["id"]
 lease = api("POST", "/tasks/%s/claim" % task, {"ttl": 7200})["id"]
 run_dir = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, run_dir, True)
 heartbeat.write_bell(run_dir, {"bell": 0, "messages": 0, "task": task})
 hb = heartbeat.Heartbeat(E["HUB_SOCK"], "harness", lease, task, 7200, run_dir, every=0.2)
 hb.start()
