@@ -10,6 +10,8 @@ under the single writer lock, so two claims give one lease and one 409 (rule 3).
 import json
 
 DEFAULT_TTL = 900
+WORKER_SLOTS = 3  # GET /status: fixed until slots are configured (#1820)
+DAY = 86400
 TABLES = ["event", "lease", "task",  # lease first: it references task
           "deadline", '"case"', "message", "verdict",
           "journal", "idempotency", "counter"]
@@ -326,6 +328,23 @@ class Routes:
 
     def r_get_time(self, agent, a, q, b):
         return 200, {"now": self.s.clock.now()}
+
+    def r_get_status(self, agent, a, q, b):
+        """Read-only summary (#1820). sync_lag stays absent until sync exists."""
+        now = self.s.clock.now()
+        out = {"now": now, "tasks_ready": 0, "tasks_claimed": 0, "tasks_done": 0}
+        for r in self.s.read("SELECT state, COUNT(*) AS n FROM task GROUP BY state"):
+            out["tasks_" + r["state"]] = r["n"]
+        out["deadlines_due"] = [clean(r) for r in self.s.read(
+            "SELECT * FROM deadline WHERE state='pending' AND due_at < ? ORDER BY due_at, rowid", (now + DAY,))]
+        out["cases_open"] = [case_out(r) for r in self.s.read(
+            'SELECT * FROM "case" WHERE state!=\'closed\' ORDER BY rowid')]
+        busy = self.s.read("SELECT COUNT(*) AS n FROM lease")[0]["n"]
+        out["slots_busy"], out["slots_free"] = busy, max(0, WORKER_SLOTS - busy)
+        last = self.s.read("SELECT MAX(at) AS at FROM event")[0]["at"]
+        if last is not None:
+            out["last_tick_at"] = last
+        return 200, out
 
     def r_post_expire(self, agent, a, q, b):
         return 200, {"expired": self.last_expired}  # the hub ran the sweep for this call
