@@ -134,9 +134,11 @@ class T(unittest.TestCase):
         c = S.connect(os.path.join(self.dir, "m.db"))
         first = S.migrate(c)
         again = S.migrate(c)
-        self.assertEqual(first, [1])
+        want = [n for n, _ in S.migration_files(S.MIGRATIONS)]  # every shipped file, once
+        self.assertEqual(first, want)
+        self.assertEqual(want[0], 1)
         self.assertEqual(again, [])
-        self.assertEqual(c.execute("SELECT COUNT(*) FROM schema_version").fetchone()[0], 1)
+        self.assertEqual(c.execute("SELECT COUNT(*) FROM schema_version").fetchone()[0], len(want))
 
     def test_reopen_existing_db(self):
         self.put("task")

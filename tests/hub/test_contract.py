@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Hub contract tests (#1757). usage: test_contract.py [--target stub|SOCKET_PATH] [unittest args]
+"""Hub contract tests (#1757). usage: test_contract.py [--target stub|hub|SOCKET_PATH] [unittest args]
 
 stub: starts modules/hub/stub/hub-stub.py --test-mode on a temp socket.
+hub: starts modules/hub/hub.py --test-mode on a temp socket and database (#1766).
 SOCKET_PATH: a running hub started in test mode (the real hub, Phase 1b).
 Checks every route in the contract, validates every answer against its type,
 and checks rules 1-6 of wiki/plans/rebuild-phase-1.md.
@@ -353,12 +354,14 @@ def main():
         target = argv[i + 1]
         del argv[i:i + 2]
     tmp = proc = None
-    if target == "stub":
+    if target in ("stub", "hub"):
         tmp = tempfile.mkdtemp()
         SOCK = os.path.join(tmp, "hub.sock")
         env = {k: v for k, v in os.environ.items() if k != "HUB_CLOCK_FILE"}
-        proc = subprocess.Popen([sys.executable, os.path.join(ROOT, "modules", "hub", "stub", "hub-stub.py"),
-                                 "--socket", SOCK, "--test-mode"], env=env)
+        cmd = {"stub": [os.path.join("stub", "hub-stub.py")],
+               "hub": ["hub.py", "--db", os.path.join(tmp, "hub.db")]}[target]  # hub: #1766
+        proc = subprocess.Popen([sys.executable, os.path.join(ROOT, "modules", "hub", cmd[0])] + cmd[1:]
+                                + ["--socket", SOCK, "--test-mode"], env=env)
         for _ in range(100):
             try:
                 s = socket.socket(socket.AF_UNIX)
