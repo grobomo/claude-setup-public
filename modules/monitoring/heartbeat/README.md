@@ -77,18 +77,22 @@ First-time steps, on the second server, as your normal user (needs
 `gh` logged in with issue rights on the repo):
 1. Write `~/.config/claude-setup/app-check.env`:
 
-       APP_CHECK_URL=http://APP-HOST:PORT/health
-       APP_CHECK_REPO=OWNER/YOUR-PUBLIC-FORK
+       APP_CHECK_URL=http://HOST:PORT/health
+       APP_CHECK_REPO=OWNER/REPO
        APP_CHECK_NOTIFY=YOUR-LOGIN
 
-   (`APP_CHECK_NOTIFY` is optional: mention and assign.)
-2. `gh label create app-down -R OWNER/REPO -c B60205`
+   (`APP_CHECK_NOTIFY` is optional.)
+2. Create the label:
+
+       gh label create app-down \
+         -R OWNER/REPO
 3. Copy `check-app-from-other-host.service` and `.timer` to
    `~/.config/systemd/user/` (the service expects this repo at
    `~/claude-setup`), then:
 
        systemctl --user daemon-reload
-       systemctl --user enable --now check-app-from-other-host.timer
+       systemctl --user enable --now \
+         check-app-from-other-host.timer
 
 4. Test: set a wrong port in the env file, wait 2 min: an `app-down`
    issue appears. Fix the port: it closes within a minute.
