@@ -1,4 +1,3 @@
-<!-- Index: Lesson 1850: a poster scan must cover every caller of the post path -->
 # Lesson: a poster inventory must scan every caller of the post path, not one directory (#1850)
 Topics: testing workers
 
