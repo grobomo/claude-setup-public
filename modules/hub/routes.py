@@ -35,7 +35,7 @@ def task_out(r):
 
 
 def case_out(r):
-    return clean(r, drop=("resolution",))
+    return clean(r, drop=("resolution",), json_cols=("subjects",))
 
 
 def msg_out(r):
@@ -211,11 +211,31 @@ class Routes:
 
     # --- pain and cases ---
     def r_post_pain(self, agent, a, q, b):
+        # v2 (#1763): one non-closed case per fingerprint; a repeat merges.
+        # Runs under the writer lock, so concurrent repeats see each other.
+        fp, subj = b.get("fingerprint"), b.get("subject")
+        ev = {"evidence": b["evidence"]} if "evidence" in b else {}
+
         def fn(c):
-            cid = self.s.next_id(c, "c")
-            c.execute('INSERT INTO "case"(id, kind, state, opened_at, text, task_id) VALUES (?,?,?,?,?,?)',
-                      (cid, b["kind"], "open", self.s.clock.now(), b["text"], b.get("task_id")))
-            return (201, case_out(self.one(c, 'SELECT * FROM "case" WHERE id=?', (cid,)))), {"case_id": cid}
+            now = self.s.clock.now()
+            old = fp and c.execute('SELECT * FROM "case" WHERE fingerprint=? AND state!=\'closed\'',
+                                   (fp,)).fetchone()
+            if old:
+                cs = dict(old)
+                subs = json.loads(cs["subjects"])
+                if subj and subj not in subs:
+                    subs.append(subj)
+                c.execute('UPDATE "case" SET signal_count=signal_count+1, last_ts=?, subjects=? WHERE id=?',
+                          (now, json.dumps(subs), cs["id"]))
+                cid, etype = cs["id"], "case.merged"
+            else:
+                cid, etype = self.s.next_id(c, "c"), "case.opened"
+                c.execute('INSERT INTO "case"(id, kind, state, opened_at, text, task_id, fingerprint, source,'
+                          ' severity, subjects, first_ts, last_ts) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+                          (cid, b["kind"], "open", now, b["text"], b.get("task_id"), fp, b.get("source"),
+                           b.get("severity"), json.dumps([subj] if subj else []), now, now))
+            out = case_out(self.one(c, 'SELECT * FROM "case" WHERE id=?', (cid,)))
+            return (201, out), dict(ev, case_id=cid, _etype=etype)
         return self.write("case.opened", agent, fn)
 
     def r_get_cases(self, agent, a, q, b):

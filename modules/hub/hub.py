@@ -166,6 +166,7 @@ def make_server(path, hub):
 
     class Srv(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
         daemon_threads = True
+        request_queue_size = 128  # default 5: concurrent agents got EAGAIN
 
         def get_request(self):
             req, _ = super().get_request()
