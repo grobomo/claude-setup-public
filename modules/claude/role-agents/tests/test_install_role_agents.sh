@@ -27,14 +27,12 @@ if [ ! -e "$LOG" ] && [ ! -e "$UNIT_DIR" ]; then r=0; else r=1; fi; ck "dry-run 
 sh "$S" >/dev/null
 cat > "$T/want" <<'W'
 --user daemon-reload
---user enable --now watch-ci-failures.timer
---user enable --now role-agent-ci.timer
 --user enable --now role-agent-planner.timer
 --user enable --now finish-deploy-requests.timer
 W
 if cmp -s "$LOG" "$T/want"; then r=0; else r=1; fi; ck "install order" $r
-if [ "$(ls "$UNIT_DIR" | wc -l)" -eq 8 ]; then r=0; else r=1; fi; ck "8 unit files" $r
-if grep -q "ExecStart=.*$D/watch-ci-failures.py" "$UNIT_DIR/watch-ci-failures.service"; then r=0; else r=1; fi; ck "path rewritten" $r
+if [ "$(ls "$UNIT_DIR" | wc -l)" -eq 4 ]; then r=0; else r=1; fi; ck "4 unit files" $r
+if grep -q "ExecStart=.*$D/refill-backlog-from-plans.py" "$UNIT_DIR/role-agent-planner.service"; then r=0; else r=1; fi; ck "path rewritten" $r
 if ! grep -q '%h/claude-setup/' "$UNIT_DIR"/*.service; then r=0; else r=1; fi; ck "no old path left" $r
 # #1006: no WorkingDirectory = cwd is $HOME, gh finds no repo
 for u in "$D"/*.service; do
@@ -56,11 +54,11 @@ ck "finish-deploy-requests timer 15min" $r
 
 # second install: files unchanged, no daemon-reload
 : > "$LOG"
-cp -p "$UNIT_DIR/role-agent-ci.timer" "$T/before"
+cp -p "$UNIT_DIR/role-agent-planner.timer" "$T/before"
 sleep 1
 sh "$S" >/dev/null
 if ! grep -q daemon-reload "$LOG"; then r=0; else r=1; fi; ck "2nd install: no reload" $r
-if [ -n "$(find "$UNIT_DIR/role-agent-ci.timer" -newer "$T/before")" ]; then r=1; else r=0; fi
+if [ -n "$(find "$UNIT_DIR/role-agent-planner.timer" -newer "$T/before")" ]; then r=1; else r=0; fi
 ck "2nd install: files untouched" $r
 
 # STOP-ALL blocks install, not uninstall
@@ -70,19 +68,36 @@ if [ ! -s "$LOG" ]; then r=0; else r=1; fi; ck "STOP-ALL: no calls" $r
 
 # uninstall dry run keeps files
 sh "$S" --uninstall --dry-run >/dev/null
-if [ "$(ls "$UNIT_DIR" | wc -l)" -eq 8 ] && [ ! -s "$LOG" ]; then r=0; else r=1; fi; ck "uninstall dry-run" $r
+if [ "$(ls "$UNIT_DIR" | wc -l)" -eq 4 ] && [ ! -s "$LOG" ]; then r=0; else r=1; fi; ck "uninstall dry-run" $r
 
 # uninstall: disable first, then remove, then reload
 sh "$S" --uninstall >/dev/null
 cat > "$T/want" <<'W'
---user disable --now watch-ci-failures.timer
---user disable --now role-agent-ci.timer
 --user disable --now role-agent-planner.timer
 --user disable --now finish-deploy-requests.timer
 --user daemon-reload
 W
 if cmp -s "$LOG" "$T/want"; then r=0; else r=1; fi; ck "uninstall order" $r
 if [ -z "$(ls "$UNIT_DIR")" ]; then r=0; else r=1; fi; ck "units removed" $r
+
+rm -f "$STATE_DIR/STOP-ALL"
+# #1889 upgrade: old watch-ci-failures and role-agent-ci units are
+# disabled and removed (folded into ci-health.timer)
+for n in watch-ci-failures role-agent-ci; do
+  echo old > "$UNIT_DIR/$n.timer"; echo old > "$UNIT_DIR/$n.service"
+done
+: > "$LOG"
+sh "$S" >/dev/null
+for n in watch-ci-failures role-agent-ci; do
+  if grep -qx -- "--user disable --now $n.timer" "$LOG"; then r=0; else r=1; fi
+  ck "upgrade disables $n.timer" $r
+  if [ ! -e "$UNIT_DIR/$n.timer" ] && [ ! -e "$UNIT_DIR/$n.service" ]; then r=0; else r=1; fi
+  ck "upgrade removes $n units" $r
+done
+if grep -q daemon-reload "$LOG" && [ "$(tail -1 "$LOG")" = "--user enable --now finish-deploy-requests.timer" ]; then r=0; else r=1; fi
+ck "upgrade reloads, then enables" $r
+: > "$LOG"; sh "$S" >/dev/null
+if ! grep -q 'disable' "$LOG"; then r=0; else r=1; fi; ck "next install: nothing to retire" $r
 
 # bad flag
 if ! t sh "$S" --bogus; then r=0; else r=1; fi; ck "bad flag rejected" $r

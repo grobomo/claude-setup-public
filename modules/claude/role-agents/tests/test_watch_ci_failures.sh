@@ -123,6 +123,6 @@ chk "gh repo view fails: exit 75, error text, no CI_REPO hint" '[ $RC = 75 ] && 
 printf '#!/bin/bash\nexit 0\n' >"$G2"
 OUT=$(env -u CI_REPO GH="$G2" python3 -I "$S" 2>&1); RC=$?; export RC OUT
 chk "gh prints no repo: exit 2 + CI_REPO hint" '[ $RC = 2 ] && grep -q "set CI_REPO" <<<"$OUT"'
-chk "unit: SuccessExitStatus=75" 'grep -q "^SuccessExitStatus=75" "$(dirname "$S")/watch-ci-failures.service"'
+chk "runner: exit 75 is ok (#1520, #1889)" 'grep -q "\[ \$rc != 75 \]" "$(dirname "$S")/../continuous-work/run-ci-health.sh"'
 
 echo "$P passed, $F failed"; [ "$F" = 0 ]

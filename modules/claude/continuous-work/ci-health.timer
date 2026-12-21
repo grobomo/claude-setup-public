@@ -1,11 +1,12 @@
-# Once a day at 06:30 local time. Persistent: a missed day runs at boot.
+# Every 5 min (#1889): run-ci-health.sh runs each job when due (the
+# watcher every 5 min, the CI role every 10, the report at 06:30).
 [Unit]
-Description=Daily CI health loop
+Description=CI jobs every 5 minutes
 
 [Timer]
-OnCalendar=*-*-* 06:30:00
-Persistent=true
-AccuracySec=5min
+OnBootSec=3min
+OnUnitActiveSec=5min
+AccuracySec=15s
 
 [Install]
 WantedBy=timers.target

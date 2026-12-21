@@ -1,13 +1,19 @@
-# Daily CI health loop (#960): measure, file the worst job as a card,
-# check closed CI cards. Triggered by ci-health.timer. Installed by
-# install-continuous-work.sh. Plan: wiki/plans/ci-health-loop.md
+# The CI jobs, in turn, under one lock (#1889 folds watch-ci-failures
+# and role-agent-ci in; #960 daily report). Triggered by
+# ci-health.timer. Installed by install-continuous-work.sh.
+# Plans: wiki/plans/ci-health-loop.md, wiki/plans/role-agents.md
 [Unit]
-Description=Report CI health and file a card for the worst job
+Description=CI jobs: failure watcher, CI role agent, daily health report
 
 [Service]
 Type=oneshot
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=/usr/bin/python3 -I %h/claude-setup/tools/report-ci-health --file
+# gh finds the repo from the working dir; the default is $HOME (#1006)
+WorkingDirectory=%h/claude-setup/modules/claude/role-agents
+# flock -n: a run that is still going makes the next tick exit at once
+ExecStart=/usr/bin/flock -n %h/.cache/ci-health-run.lock /bin/bash %h/claude-setup/modules/claude/continuous-work/run-ci-health.sh
+# No MemoryMax: the CI role agent runs claude under it (the old
+# role-agent-ci unit had no cap). No OnFailure=: none of the three
+# old units had one; a failed job is logged by run-ci-health.sh.
 Nice=10
-MemoryMax=200M
-TimeoutStartSec=10min
+TimeoutStartSec=50min

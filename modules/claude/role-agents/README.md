@@ -14,7 +14,7 @@ sh install-role-agents.sh
 ```
 
 1. `--dry-run` prints what it would do and changes nothing.
-2. The install copies the 8 units (watch-ci-failures, role-agent-ci, role-agent-planner and finish-deploy-requests, each .service + .timer) to `~/.config/systemd/user/`, rewriting the script path to this checkout, runs `systemctl --user daemon-reload`, then `enable --now` on the 4 timers.
+2. The install copies the 4 units (role-agent-planner and finish-deploy-requests, each .service + .timer; watch-ci-failures and role-agent-ci run from `ci-health.timer` since #1889, and an install over an old setup disables their old timers) to `~/.config/systemd/user/`, rewriting the script path to this checkout, runs `systemctl --user daemon-reload`, then `enable --now` on the 2 timers.
    `finish-deploy-requests.timer` runs `tools/finish-deploy-requests --latest`
    every 15 min (#1169); its paths are rewritten to the checkout root.
 3. Run twice: the second run changes no file and does not reload.
@@ -80,7 +80,7 @@ Uses a fake `CLAUDE_BIN`: good output, bad JSON, long title, @mention, unknown l
 
 Sees every failed CI run within about 10 minutes and queues it for a later triage run. It never calls Claude.
 
-Each run (every 5 min by `watch-ci-failures.timer`):
+Each run (every 5 min by `ci-health.timer`, via `continuous-work/run-ci-health.sh`, #1889):
 
 1. One call: `gh api repos/REPO/actions/runs -X GET -f status=failure -f per_page=50`.
 2. Run ids not in `STATE_DIR/roles/ci/seen.json` are new. For each: the failed job names (`.../runs/ID/jobs`) and a log tail (`gh run view ID --log-failed`), at most 150 lines and 20 KB.
@@ -108,7 +108,7 @@ Runs a role agent when its inbox has news (#989, phase 4).
 python3 -I trigger-role-agent.py ci
 ```
 
-Every 10 min (`role-agent-ci.timer`). Steps, in order:
+Every 10 min (a job of `ci-health.timer`, #1889). Steps, in order:
 
 1. Entries in `STATE_DIR/roles/NAME/inbox.jsonl` with no `triaged` mark are new. None: exit 0, no output.
 2. `STATE_DIR/STOP-ALL` exists: skip.
@@ -122,7 +122,7 @@ Per-role cooldown (#1057): `ROLE_COOLDOWN` in the script maps an inbox entry's `
 
 Env (tests): `ROLE_RUNNER`, `ROLE_FILER`, `PACE_CMD` (empty = no pace check), `TRIGGER_NOW`, `STATE_DIR`.
 
-The `role-agent-ci` units are installed by `install-role-agents.sh`.
+The `role-agent-ci` job runs from `ci-health.timer`, installed by `install-continuous-work.sh` (#1889).
 
 The role itself is `roles/ci.md` (decisions 4 and 5 of the plan).
 

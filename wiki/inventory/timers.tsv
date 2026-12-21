@@ -36,9 +36,9 @@ office-watchdog.timer	fold	watchdog
 check-app-from-other-host.timer	fold	watchdog
 claude-code-verify.timer	fold	watchdog
 watch-verify.timer	fold	watchdog
-# fold into ci: same owner as ci-health
-watch-ci-failures.timer	fold	ci
-role-agent-ci.timer	fold	ci
+# retired: folded into ci-health.timer (#1889)
+watch-ci-failures.timer	retire	ci
+role-agent-ci.timer	retire	ci
 # weekly-report: reports and digests, one report owner; folded #1864
 # (reflection, 2 digests, RCA review, process note: one timer)
 weekly-report.timer	keep	weekly-report
