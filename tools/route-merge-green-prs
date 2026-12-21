@@ -198,6 +198,9 @@ def log(msg):
     print(f"{time.strftime('%F %T')} merge-sweep: {msg}", flush=True)
 
 
+PENDING_REVIEW_SECS = 3600  # #1868
+
+
 def call(cmd, *args, timeout=300):
     """(rc, stdout) of a configured command; rc 127 if it cannot run."""
     try:
@@ -582,56 +585,138 @@ class Sweep:
             os.unlink(path)
         log(f"{who}: manager step card " + ("opened" if not arc else f"FAILED (rc {arc})"))
 
-    def followup(self, who, n, card, head):
-        """#949: a merged PR whose saved review says changes gets one
-        Queued card with the code/doc fixes, once per PR."""
-        path = os.path.join(state_dir(), "review-followups.json")
-        try:
-            with open(path, encoding="utf-8") as f:
-                done = json.load(f)
-            if not isinstance(done, list):
-                done = []
-        except (OSError, ValueError):
-            done = []
-        if n in done:
-            return
+    def review_text(self, n, head):
+        """Text of the newest saved review of this PR head, or None."""
         fs = sorted(glob.glob(os.path.join(glob.escape(review_dir()),
                                            f"pr-{n}-{head[:12]}-*.md")),
                     key=os.path.getmtime)
+        if not fs:
+            return None
         try:
-            text = open(fs[-1], encoding="utf-8", errors="replace").read() if fs else ""
+            return open(fs[-1], encoding="utf-8", errors="replace").read()
         except OSError:
-            text = ""
-        if text.startswith("[auto-review] changes"):
-            fixes = code_fixes(text)
-            if not fixes:
-                log(f"{who}: review said changes, PR body fixes only; no follow-up card")
-            else:
-                title = f"Review follow-up: PR {n} (part of #{card})"
-                fd, tmp = tempfile.mkstemp(prefix="merge-sweep-followup-")
-                try:
-                    with os.fdopen(fd, "w", encoding="utf-8") as f:
-                        f.write("Fixes from the auto-review of the merged PR"
-                                f" (head {head[:7]}):\n\n"
-                                + "".join(f"{i}. {x}\n" for i, x in enumerate(fixes, 1))
-                                + f"\nFrom https://github.com/{self.repo}/pull/{n}"
-                                " (merged; the review only advises, decision 0091).\n")
-                    arc, _ = call(self.board, "add", "Queued", title, "-F", tmp)
-                finally:
-                    os.unlink(tmp)
-                if arc:
-                    log(f"{who}: review follow-up card FAILED (rc {arc}); findings"
-                        f" are in the saved review of PR {n}")
-                    call(self.sec, "add-local", "alert", f"PR {n}: follow-up card failed",
-                         f"PR {n} merged with auto-review changes, but board add"
-                         f" failed (rc {arc}). Open the card by hand: {title}.")
-                else:
-                    log(f"{who}: review follow-up card opened ({len(fixes)} fixes)")
-        done.append(n)
+            return ""
+
+    def state_list(self, name):
+        try:
+            with open(os.path.join(state_dir(), name), encoding="utf-8") as f:
+                v = json.load(f)
+            return v if isinstance(v, list) else []
+        except (OSError, ValueError):
+            return []
+
+    def save_list(self, name, v):
+        path = os.path.join(state_dir(), name)
         os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
         with open(path + ".tmp", "w", encoding="utf-8") as f:
-            json.dump(done[-500:], f)
+            json.dump(v[-500:], f)
         os.replace(path + ".tmp", path)
+
+    def followup_card(self, who, n, card, head, text):
+        """Open the Queued card for the code fixes of a saved review."""
+        fixes = code_fixes(text)
+        if not fixes:
+            log(f"{who}: review said changes, PR body fixes only; no follow-up card")
+            return
+        title = f"Review follow-up: PR {n} (part of #{card})"
+        fd, tmp = tempfile.mkstemp(prefix="merge-sweep-followup-")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write("Fixes from the auto-review of the merged PR"
+                        f" (head {head[:7]}):\n\n"
+                        + "".join(f"{i}. {x}\n" for i, x in enumerate(fixes, 1))
+                        + f"\nFrom https://github.com/{self.repo}/pull/{n}"
+                        " (merged; the review only advises, decision 0091).\n")
+            arc, _ = call(self.board, "add", "Queued", title, "-F", tmp)
+        finally:
+            os.unlink(tmp)
+        if arc:
+            log(f"{who}: review follow-up card FAILED (rc {arc}); findings"
+                f" are in the saved review of PR {n}")
+            call(self.sec, "add-local", "alert", f"PR {n}: follow-up card failed",
+                 f"PR {n} merged with auto-review changes, but board add"
+                 f" failed (rc {arc}). Open the card by hand: {title}.")
+        else:
+            log(f"{who}: review follow-up card opened ({len(fixes)} fixes)")
+
+    def followup(self, who, n, card, head):
+        """#949: a merged PR whose saved review says changes gets one
+        Queued card with the code/doc fixes, once per PR. #1868: no
+        review file yet (it lands after the merge) -> not done: the PR
+        waits in review-pending.json for sweep_pending()."""
+        done = self.state_list("review-followups.json")
+        if n in done:
+            return
+        text = self.review_text(n, head)
+        pend = [e for e in self.state_list("review-pending.json")
+                if isinstance(e, dict) and str(e.get("pr")) != n]
+        if text is None:
+            log(f"{who}: no auto-review file yet; follow-up waits (pending)")
+            pend.append({"pr": n, "card": card, "head": head,
+                         "at": self.now()})
+            self.save_list("review-pending.json", pend)
+            return
+        if text.startswith("[auto-review] changes"):
+            self.followup_card(who, n, card, head, text)
+        done.append(n)
+        self.save_list("review-followups.json", done)
+        self.save_list("review-pending.json", pend)
+
+    def sweep_pending(self):
+        """#1868: re-check merged PRs that had no review at merge time:
+        the review landed -> normal follow-up; 60 min without one -> one
+        secretary alert, then done."""
+        pend = [e for e in self.state_list("review-pending.json")
+                if isinstance(e, dict)]
+        for e in pend:
+            n, card, head = str(e.get("pr")), str(e.get("card")), e.get("head") or ""
+            who = f"PR {n} (#{card}, pending review)"
+            if self.review_text(n, head) is not None:
+                self.followup(who, n, card, head)
+            elif self.now() - float(e.get("at") or 0) >= PENDING_REVIEW_SECS:
+                log(f"{who}: no auto-review after 60 min; alert")
+                call(self.sec, "add-local", "alert", f"PR {n} merged, no auto-review",
+                     f"PR {n} (card #{card}) merged {PENDING_REVIEW_SECS // 60} min"
+                     " ago and no auto-review file ever appeared (head"
+                     f" {head[:7]}).")
+                done = self.state_list("review-followups.json")
+                done.append(n)
+                self.save_list("review-followups.json", done)
+                self.save_list("review-pending.json",
+                               [x for x in self.state_list("review-pending.json")
+                                if str(x.get("pr")) != n])
+
+    def backfill_followups(self):
+        """#1868, once: merged PRs (7 days) marked done whose newest
+        review says changes but that have no follow-up card get one."""
+        if self.seen.get("backfill1868"):
+            return
+        rc, out = call(self.gh, "pr", "list", "-R", self.repo, "--state", "merged",
+                       "-L", "100", "--json", "number,headRefName,headRefOid,mergedAt")
+        rc2, cout = call(self.board, "cards-json")
+        try:
+            prs = json.loads(out) if rc == 0 else None
+            titles = [c.get("title") or "" for c in json.loads(cout)] if rc2 == 0 else None
+        except (ValueError, TypeError, AttributeError):
+            return
+        if prs is None or titles is None:
+            return  # unreadable: try next tick
+        self.seen["backfill1868"] = 1
+        done = self.state_list("review-followups.json")
+        for p in prs:
+            n, head = str(p.get("number")), p.get("headRefOid") or ""
+            try:
+                at = time.mktime(time.strptime(p["mergedAt"][:19], "%Y-%m-%dT%H:%M:%S")) - time.timezone
+                card = re.fullmatch(BRANCH_RX, p.get("headRefName") or "").group(2)
+            except (ValueError, KeyError, TypeError, AttributeError):
+                continue
+            text = self.review_text(n, head)
+            if (self.now() - at > 7 * 86400 or n not in done or not text
+                    or not text.startswith("[auto-review] changes")
+                    or any(t.startswith(f"Review follow-up: PR {n} ") for t in titles)):
+                continue
+            log(f"PR {n}: backfill (#1868): the follow-up card was lost")
+            self.followup_card(f"PR {n} (#{card})", n, card, head, text)
 
     def now(self):
         """Clock in seconds; SWEEP_NOW fixes it for tests."""
@@ -1392,11 +1477,13 @@ class Sweep:
         if not self.dry and time.monotonic() - start >= budget:
             log("sweep: no time left, skip alerts and flakes")
         elif not self.dry:
+            self.sweep_pending()
+            self.backfill_followups()
             self.alert_blockers({p.get("number") for p in prs})
             self.rerun_flakes(budget - (time.monotonic() - start))
             self.heal_part_of()
         self.seen = {k: v for k, v in self.seen.items()
-                     if k in open_now or k in ("blockers", "blockers_at", "refresh", "trainred", "flakes_at", "cursor", "cursor_ok", "busy", "healed", "heal_at")
+                     if k in open_now or k in ("blockers", "blockers_at", "refresh", "trainred", "flakes_at", "cursor", "cursor_ok", "busy", "healed", "heal_at", "backfill1868")
                      or (k.startswith("noroute:") and k[8:] in open_now)
                      or (k.startswith("hm:") and k[3:] in open_now)
                      or (k.startswith("ok:") and k[3:] in open_now)
