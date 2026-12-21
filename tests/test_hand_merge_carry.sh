@@ -7,6 +7,7 @@
 # .ok file is no stand-in for a "Manager: OK" review (decision 0068).
 # The guard alone carries a formal OK across a main merge (#1334).
 set -u
+export MANAGER_LOGIN=boss  # #1545
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT

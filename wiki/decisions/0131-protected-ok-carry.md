@@ -19,4 +19,4 @@ After a main-merge (merge-chain, update-branch) the head sha changes and the rev
 The reviewed change is the diff of OLD against main. An identical tree means HEAD = OLD plus main's own commits and nothing else: no own commit, no conflict edit, no moved line. What the manager read is what merges. Main's commits are already merged, so reviewed under their own PRs. Any doubt (git error, fetch failure, unreadable comments) refuses, and the manager posts a new OK as today.
 
 ## Open
-The review's author is not checked, as before (any review starting "Manager: OK"). Restricting it to the manager login needs that login in config: a separate card.
+Done in #1545: the guard counts an OK review only when its author is MANAGER_LOGIN (env, or board.env in the config dir). No login set = deny with a message.

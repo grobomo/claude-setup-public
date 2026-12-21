@@ -8,6 +8,7 @@
 # after merging PR N). One test per refusal, plus the happy path.
 # shellcheck disable=SC2016
 set -u
+export MANAGER_LOGIN=boss  # #1545
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
