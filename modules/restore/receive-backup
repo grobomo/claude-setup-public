@@ -207,7 +207,7 @@ def main():
     d = os.environ.get("RECEIVE_DIR") or os.path.expanduser("~/backups")
     dd = os.environ.get("DEADMAN_DIR") or os.path.expanduser("~/deadman")
     os.makedirs(d, exist_ok=True)
-    lock = open(os.path.join(d, ".lock"), "w")
+    lock = open(os.path.join(d, ".lock"), "w")  # plain-write: flock handle, never written
     fcntl.flock(lock, fcntl.LOCK_EX)
     for n in os.listdir(d):  # left by a killed run; safe under the lock
         if n.startswith(".incoming-") or n.endswith(".incoming") or n.endswith(".incoming.tmp"):
