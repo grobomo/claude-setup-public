@@ -4,11 +4,12 @@ OnFailure=security-checks-failed.service
 
 [Service]
 Type=oneshot
+# "-": a missing file is not an error; the runner skips that job (#1863).
 # Same files the four old units read (user-specific, not in the repo).
 # REPO_OWNER is shared by repo-fingerprints.env and leak-scan.env.
-EnvironmentFile=%h/.config/claude-setup/repo-fingerprints.env
-EnvironmentFile=%h/.config/claude-setup/token-inventory.env
-EnvironmentFile=%h/.config/claude-setup/leak-scan.env
+EnvironmentFile=-%h/.config/claude-setup/repo-fingerprints.env
+EnvironmentFile=-%h/.config/claude-setup/token-inventory.env
+EnvironmentFile=-%h/.config/claude-setup/leak-scan.env
 Environment=GH=%h/.local/bin/gh
 Environment=GITLEAKS=%h/.local/lib/claude-setup/gitleaks
 Environment=CLAUDE_BIN=%h/.local/bin/claude

@@ -32,4 +32,11 @@ t "exit 1 of a job alone is success" '[ $? = 0 ]'
 printf 'a\techo a >>%s/log\n' "$T" >"$T/jobs3"
 ( exec 8>"$T/lock"; flock -n 8; SEC_LOCK=$T/lock SEC_JOBS=$T/jobs3 "$R" >"$T/out" 2>&1; echo $? >"$T/rc" )
 t "held lock: skipped, exit 0, no job ran" '[ "$(cat "$T/rc")" = 0 ] && [ ! -s "$T/log" ] && grep -q skipping "$T/out"'
+# one missing env file: that job is skipped, the others still run
+: >"$T/log"
+printf 'a\techo a >>%s/log\t%s/missing.env\nb\techo b >>%s/log\t%s/here.env\nc\techo c >>%s/log\n' "$T" "$T" "$T" "$T" "$T" >"$T/jobs4"
+: >"$T/here.env"
+SEC_LOCK=$T/lock SEC_JOBS=$T/jobs4 "$R" >"$T/out" 2>&1; rc=$?
+t "missing env file: job skipped, others ran, exit 0" '[ $rc = 0 ] && [ "$(tr "\n" " " <"$T/log")" = "b c " ] && grep -q "a not installed" "$T/out"'
+t "service env files all have - prefix" '[ "$(grep -c "^EnvironmentFile=-" "$D/security-checks.service")" = 3 ] && ! grep -q "^EnvironmentFile=[^-]" "$D/security-checks.service"'
 exit $fail
