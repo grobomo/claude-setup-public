@@ -12,6 +12,7 @@ import argparse, http.server, json, os, re, socketserver, threading, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONTRACT = os.path.join(HERE, "..", "contract", "hub-api.json")
 DEFAULT_TTL = 900
+WORKER_SLOTS, DAY = 3, 86400  # GET /status (#1820)
 PY = {"string": str, "integer": int, "boolean": bool, "object": dict, "array": list}
 
 
@@ -330,6 +331,20 @@ class Hub:
 
     def r_get_time(self, agent, a, q, b):
         return 200, {"now": self.clock.now()}
+
+    def r_get_status(self, agent, a, q, b):  # read-only summary (#1820), same rules as routes.py
+        now, out = self.clock.now(), {}
+        for st in ("ready", "claimed", "done"):
+            out["tasks_" + st] = sum(1 for t in self.tasks.values() if t["state"] == st)
+        due = [d for d in self.deadlines.values() if d["state"] == "pending" and d["due_at"] < now + DAY]
+        out["deadlines_due"] = [dict(d) for d in sorted(due, key=lambda d: d["due_at"])]
+        out["cases_open"] = [dict(c) for c in self.cases.values() if c["state"] != "closed"]
+        out["slots_busy"] = len(self.leases)
+        out["slots_free"] = max(0, WORKER_SLOTS - len(self.leases))
+        out["now"] = now
+        if self.events:
+            out["last_tick_at"] = self.events[-1]["at"]
+        return 200, out
 
     def r_post_expire(self, agent, a, q, b):
         return 200, {"expired": self.last_expired}  # the sweep already ran for this call

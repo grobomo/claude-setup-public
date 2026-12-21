@@ -1,6 +1,6 @@
 {
- "version": 3,
- "doc": "Hub API contract. Changes are additive only (new routes, new optional fields); each addition bumps version (v2: pain signal and case fields, unique open fingerprint, #1763; v3: POST /cases/{id}/state, a compare-and-set on the case state, #1779); a breaking change needs a new file. Unknown fields and unknown query names get 400 {error:unknown_field,field:NAME}. Every route needs header X-Agent-Token except /health and /time. A write may carry Idempotency-Key. Rules 1-6: wiki/plans/rebuild-phase-1.md.",
+ "version": 4,
+ "doc": "Hub API contract. Changes are additive only (new routes, new optional fields); each addition bumps version (v2: pain signal and case fields, unique open fingerprint, #1763; v3: POST /cases/{id}/state, a compare-and-set on the case state, #1779; v4: GET /status, a read-only summary, #1820); a breaking change needs a new file. Unknown fields and unknown query names get 400 {error:unknown_field,field:NAME}. Every route needs header X-Agent-Token except /health and /time. A write may carry Idempotency-Key. Rules 1-6: wiki/plans/rebuild-phase-1.md.",
  "transport": "HTTP/1.1 over a Unix socket, JSON bodies",
  "auth_header": "X-Agent-Token",
  "idempotency_header": "Idempotency-Key",
@@ -697,6 +697,58 @@
     "expect"
    ],
    "additionalProperties": false
+  },
+  "Status": {
+   "type": "object",
+   "properties": {
+    "now": {
+     "type": "integer"
+    },
+    "tasks_ready": {
+     "type": "integer"
+    },
+    "tasks_claimed": {
+     "type": "integer"
+    },
+    "tasks_done": {
+     "type": "integer"
+    },
+    "deadlines_due": {
+     "type": "array",
+     "items": {
+      "$ref": "Deadline"
+     }
+    },
+    "cases_open": {
+     "type": "array",
+     "items": {
+      "$ref": "Case"
+     }
+    },
+    "slots_busy": {
+     "type": "integer"
+    },
+    "slots_free": {
+     "type": "integer"
+    },
+    "sync_lag": {
+     "type": "integer"
+    },
+    "last_tick_at": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "cases_open",
+    "deadlines_due",
+    "now",
+    "slots_busy",
+    "slots_free",
+    "tasks_claimed",
+    "tasks_done",
+    "tasks_ready"
+   ],
+   "additionalProperties": false
   }
  },
  "routes": [
@@ -902,6 +954,14 @@
    "path": "/time",
    "request": null,
    "response": "Time",
+   "status": 200,
+   "event": null
+  },
+  {
+   "method": "GET",
+   "path": "/status",
+   "request": null,
+   "response": "Status",
    "status": 200,
    "event": null
   },

@@ -159,6 +159,11 @@ class Contract(unittest.TestCase):
         self.assertEqual((st, err["error"], len(events())), (409, "conflict", n))
         self.assertEqual(call("POST", p, {"state": "closed", "expect": "runbook"})[0], 400)  # close is /close
 
+    def test_status(self):  # v4 (#1820); details in tests/hub/test_status_route.py
+        st = route("GET", "/status")
+        self.assertEqual((st["tasks_ready"], st["slots_busy"], st["deadlines_due"]), (0, 0, []))
+        self.assertNotIn("sync_lag", st)
+
     def test_messages_verdicts_journal(self):
         m = route("POST", "/messages", body={"to": "bob", "type": "note", "body": "hi"})
         self.assertEqual(m["from"], "alice")
