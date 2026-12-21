@@ -1,0 +1,276 @@
+#!/usr/bin/env python3
+"""takeback (#1845, plan rebuild-phase-7 section 5, step 5a).
+
+After a drill the main host takes the hub back. A human must say go:
+
+  takeback vps  --go --shipped-id N    freeze the VPS hub, ship the copy back
+  takeback main --go --shipped-id N    restore, compare, resume (on the main host)
+  takeback all  --go --shipped-id N    both, one after the other (tests, harness)
+
+N is the last event id the VPS hub was restored from (the id the main host
+had when it went down). Without --go nothing runs (exit 1).
+
+Steps, in order; each is idempotent and recorded in TAKEBACK_DIR/takeback.state
+(JSON), so a killed run continues where it stopped:
+  freeze   stop the clock, stop the hub, take a last backup and verify it
+           (integrity_check, last event id). If last id == N: path "skip".
+  ship     send the copy to the main host (ship-backup -> receive-backup-main).
+           Skipped on path skip.
+  restore  stop the main hub, move its db aside as DB.pre-takeback (never
+           deleted, never overwritten), put the copy in place, check it.
+           Skipped on path skip.
+  compare  main's old db had events past N: write takeback-diverged.txt,
+           merge nothing, stop (exit 4, clock stays stopped). Else go on.
+           Skipped on path skip.
+  resume   start the main hub and clock, send deadman-ping repair-ok.
+The path taken is printed ("path: skip|ship"). On `main`, the path comes
+from the state file or --path.
+
+env: TAKEBACK_DIR (~/takeback), HUB_DB (VPS hub db), MAIN_HUB_DB (main hub db),
+TAKEBACK_INBOX (~/takeback-in, where receive-backup-main stores),
+TAKEBACK_SEND_CMD (default: ssh -T -o BatchMode=yes $MAIN_HOST),
+and commands (split like a shell, run without a shell): TAKEBACK_STOP_CLOCK_CMD
+(systemctl stop claude-hub.timer), TAKEBACK_STOP_HUB_CMD (systemctl stop
+claude-hub.service), TAKEBACK_MAIN_STOP_CMD (same as hub stop),
+TAKEBACK_MAIN_START_CMD (systemctl start claude-hub.service),
+TAKEBACK_START_CLOCK_CMD (systemctl start claude-hub.timer),
+TAKEBACK_PING_CMD (modules/deadman/deadman-ping repair-ok).
+Exit: 0 done, 1 refused or bad usage, 2 a step failed, 4 diverged.
+"""
+import glob, hashlib, importlib.util, json, os, shlex, sqlite3, subprocess, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ORDER = ["freeze", "ship", "restore", "compare", "resume"]
+SIDES = {"vps": ["freeze", "ship"], "main": ["restore", "compare", "resume"], "all": ORDER}
+
+
+class Fail(Exception):
+    def __init__(self, code, msg):
+        super().__init__(msg)
+        self.code, self.msg = code, msg
+
+
+def env(k, d):
+    return os.environ.get(k) or d
+
+
+def say(s):
+    print(s, flush=True)
+
+
+def run_cmd(name, default, stdin=None):
+    argv = shlex.split(env(name, default))
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise Fail(2, "%s failed: %s" % (name, e))
+    if r.returncode != 0:
+        raise Fail(2, "%s exit %d: %s" % (name, r.returncode, (r.stderr or r.stdout).strip()[-150:]))
+
+
+class State:
+    def __init__(self, d):
+        self.path = os.path.join(d, "takeback.state")
+        try:
+            self.v = json.load(open(self.path))
+        except (OSError, ValueError):
+            self.v = {"done": []}
+
+    def save(self):
+        tmp = self.path + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(self.v, f, sort_keys=True)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, self.path)
+
+    def set(self, **kw):
+        self.v.update(kw)
+        self.save()
+
+    def done(self, step, note=""):
+        if step not in self.v["done"]:
+            self.v["done"].append(step)
+        self.save()
+        say("step %s done%s" % (step, " (" + note + ")" if note else ""))
+
+
+def sha256(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def inspect_db(p):
+    """integrity_check must be ok; return the last event id."""
+    c = sqlite3.connect("file:%s?mode=ro" % p, uri=True, timeout=5)
+    try:
+        if c.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+            raise Fail(2, "integrity_check failed on %s" % p)
+        return c.execute("SELECT COALESCE(MAX(id),0) FROM event").fetchone()[0]
+    finally:
+        c.close()
+
+
+def backup_mod():
+    spec = importlib.util.spec_from_file_location("hub_backup", os.path.join(HERE, "..", "hub", "backup.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def step_freeze(st, d, shipped):
+    run_cmd("TAKEBACK_STOP_CLOCK_CMD", "systemctl stop claude-hub.timer")
+    run_cmd("TAKEBACK_STOP_HUB_CMD", "systemctl stop claude-hub.service")
+    src = env("HUB_DB", "")
+    if not os.path.isfile(src):
+        raise Fail(2, "HUB_DB %r is not a file" % src)
+    last_copy = os.path.join(d, "last.db")
+    if os.path.lexists(last_copy):
+        os.unlink(last_copy)
+    last = backup_mod().backup(src, last_copy)
+    if inspect_db(last_copy) != last:
+        raise Fail(2, "last backup: event id differs from the source")
+    path = "skip" if last == shipped else "ship"
+    st.set(path=path, last=last)
+    st.done("freeze", "last event %d, shipped %d" % (last, shipped))
+
+
+def step_ship(st, d, shipped):
+    if st.v.get("path") == "skip":
+        return st.done("ship", "skipped: no events past the shipped id")
+    host = env("MAIN_HOST", "main")
+    e = dict(os.environ, HUB_DB=env("HUB_DB", ""), SHIP_DIR=os.path.join(d, "ship"),
+             SHIP_SEND_CMD=env("TAKEBACK_SEND_CMD", "ssh -T -o BatchMode=yes -o ConnectTimeout=10 " + host))
+    r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "ship-backup")], env=e,
+                       capture_output=True, text=True, timeout=300)
+    if r.returncode != 0:
+        raise Fail(2, "ship-backup: %s" % r.stderr.strip()[-150:])
+    st.done("ship")
+
+
+def newest_copy(inbox, st, shipped):
+    for db in sorted(glob.glob(os.path.join(inbox, "hub-*.db")), reverse=True,
+                     key=lambda p: int(os.path.basename(p)[4:-3])):
+        try:
+            man = json.load(open(db[:-3] + ".json"))
+        except (OSError, ValueError):
+            continue
+        if man.get("sha256") != sha256(db) or man.get("last_event_id", 0) <= shipped:
+            continue  # damaged, or a copy from an earlier drill
+        if st.v.get("last") not in (None, man["last_event_id"]):
+            continue
+        return db, man
+    raise Fail(2, "no checked copy past event %d in %s" % (shipped, inbox))
+
+
+def step_restore(st, d, shipped):
+    if st.v.get("path") == "skip":
+        return st.done("restore", "skipped: no events past the shipped id")
+    main = env("MAIN_HUB_DB", "")
+    old = main + ".pre-takeback"
+    copy, man = newest_copy(env("TAKEBACK_INBOX", os.path.expanduser("~/takeback-in")), st, shipped)
+    run_cmd("TAKEBACK_MAIN_STOP_CMD", env("TAKEBACK_STOP_HUB_CMD", "systemctl stop claude-hub.service"))
+    if os.path.lexists(main) and not os.path.lexists(old):
+        c = sqlite3.connect(main, timeout=5)  # fold any WAL in before the db is moved
+        try:
+            c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            old_max = c.execute("SELECT COALESCE(MAX(id),0) FROM event").fetchone()[0]
+        finally:
+            c.close()
+        st.set(old_max=old_max)  # recorded before the rename: a kill in between is safe
+        os.rename(main, old)
+        for ext in ("-wal", "-shm"):
+            if os.path.lexists(main + ext):
+                os.rename(main + ext, old + ext)
+    elif os.path.lexists(main) and os.path.lexists(old):
+        if inspect_db(main) != man["last_event_id"]:
+            raise Fail(2, "%s and %s both exist and %s is not the copy: not touching either" % (main, old, main))
+    if not os.path.lexists(main):
+        tmp = main + ".incoming"
+        if os.path.lexists(tmp):
+            os.unlink(tmp)
+        backup_mod().restore(copy, tmp)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, main)
+    if inspect_db(main) != man["last_event_id"]:
+        raise Fail(2, "restored db: event id differs from the manifest")
+    st.done("restore", "old db kept as %s" % os.path.basename(old))
+
+
+def step_compare(st, d, shipped):
+    if st.v.get("path") == "skip":
+        return st.done("compare", "skipped: no events past the shipped id")
+    old = env("MAIN_HUB_DB", "") + ".pre-takeback"
+    old_max = st.v.get("old_max", 0)
+    if old_max > shipped:
+        c = sqlite3.connect("file:%s?mode=ro" % old, uri=True, timeout=5)
+        try:
+            rows = c.execute("SELECT * FROM event WHERE id > ? ORDER BY id", (shipped,)).fetchall()
+        finally:
+            c.close()
+        rep = os.path.join(d, "takeback-diverged.txt")
+        with open(rep, "w") as f:  # plain-write: a report, rewritten whole on a re-run
+            f.write("Diverged: main wrote %d events after id %d. Nothing merged.\n"
+                    "Old db kept at %s. The manager decides.\n" % (len(rows), shipped, old))
+            for r in rows:
+                f.write("%s\n" % (tuple(str(x)[:80] for x in r),))
+        raise Fail(4, "diverged: %d main events past id %d, report %s, nothing merged" % (len(rows), shipped, rep))
+    st.done("compare", "no events on main past id %d" % shipped)
+
+
+def step_resume(st, d, shipped):
+    run_cmd("TAKEBACK_MAIN_START_CMD", "systemctl start claude-hub.service")
+    run_cmd("TAKEBACK_START_CLOCK_CMD", "systemctl start claude-hub.timer")
+    run_cmd("TAKEBACK_PING_CMD", "%s %s repair-ok" % (sys.executable, os.path.join(HERE, "..", "deadman", "deadman-ping")))
+    st.done("resume")
+
+
+STEPS = {"freeze": step_freeze, "ship": step_ship, "restore": step_restore,
+         "compare": step_compare, "resume": step_resume}
+
+
+def main(argv):
+    usage = "usage: takeback vps|main|all --go --shipped-id N [--path skip|ship]"
+    a = list(argv)
+    try:
+        side = a.pop(0)
+        go = "--go" in a
+        if go:
+            a.remove("--go")
+        opts = dict(zip(a[0::2], a[1::2]))
+        if side not in SIDES or len(a) % 2 or set(opts) - {"--shipped-id", "--path"}:
+            raise ValueError
+        shipped = int(opts["--shipped-id"])
+    except (IndexError, ValueError, KeyError):
+        print(usage, file=sys.stderr)
+        return 1
+    if not go:
+        print("takeback: refusing: a human must pass --go", file=sys.stderr)
+        return 1
+    d = os.path.expanduser(env("TAKEBACK_DIR", "~/takeback"))
+    os.makedirs(d, exist_ok=True)
+    st = State(d)
+    if "--path" in opts and opts["--path"] in ("skip", "ship"):
+        st.v.setdefault("path", opts["--path"])
+    try:
+        for step in SIDES[side]:
+            if step in st.v["done"]:
+                say("step %s already done" % step)
+            else:
+                if step not in ("freeze",) and "path" not in st.v:
+                    raise Fail(1, "path unknown: run the vps side first or pass --path")
+                STEPS[step](st, d, shipped)
+            if step == "freeze":
+                say("path: %s" % st.v["path"])
+    except Fail as e:
+        print("takeback: %s" % e.msg, file=sys.stderr)
+        return e.code
+    say("takeback %s done, path: %s" % (side, st.v.get("path")))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
