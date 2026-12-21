@@ -1,8 +1,8 @@
 # Plan: rebuild Phase 7 (restore on the VPS) (#1795)
-<!-- Index: Rebuild Phase 7 sub-plan || draft, backup to the VPS, restore drill, third watcher; part of #1728 -->
+<!-- Index: Rebuild Phase 7 sub-plan || decided (0161), backup to the VPS, restore drill, third watcher; part of #1728 -->
 Topics: deploy-and-services testing
 
-Status: draft. Start only if the manager accepts it on #1728.
+Status: decided, 2026-12-21: the manager accepted it on #1728 (#1798); the open choices are in decision 0161 (wiki/decisions/0161-phase7-second-channel-and-vps-key.md). Its cards come from the P0 split of #1728 (p0-of-1728), so the planner does not file them again.
 
 Sub-plan for Phase 7 of wiki/plans/rebuild-master-plan.md (plain text: that plan is not on main yet, PR 1547). It follows that plan's sections 6.1, 6.7, 9 and 16. Part of #1728. It builds on Phase 1 (wiki/plans/rebuild-phase-1.md, the hub and its online backup) and Phase 2 (wiki/plans/rebuild-phase-2.md, clock, deadman, watchdog). Nothing here changes the live system: installing anything on either host is a manager step (gsu run, VPS access), listed at the end.
 

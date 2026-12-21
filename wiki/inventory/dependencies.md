@@ -55,6 +55,7 @@ Everything we did not write. One row per component. A component is added only af
 | python3-websockets | 14.2-2.el10_0 | AlmaLinux AppStream | RPM GPG signature (dnf) | RPM signature (dnf) | browser image | [0043](../decisions/0043-browser-packages.md) |
 | google-cloud-cli (gcloud) | not installed; no minimum version for `create-cred-config --credential-cert-path` is documented | Google yum repo `cloud-sdk-el10-x86_64` (needs `libxcrypt-compat`) | not vetted; key URLs disagree (`rpm-package-key-v10.gpg` vs `rpm-package-key.gpg`), no fingerprint published: pin by fingerprint before install | todo | `modules/cloud-access/gcp` (prints commands only, #1362) | [howto](../howto/gcp-read-only-access.md); status: record only |
 | healthchecks.io hosted dead-man check | none installed; ping URL format hc-ping.com/UUID, reviewed 2026-12-21 | vendor service (SIA Monkey See Monkey Do); software BSD-3-Clause | docs read; account not yet created | none (nothing downloaded) | modules/deadman/third-watcher-ping | [0159](../decisions/0159-third-watcher.md) |
+| ntfy.sh hosted push (deadman second channel) | none installed; HTTPS POST to ntfy.sh/TOPIC, reviewed 2026-12-21 (project release v2.38.4) | vendor service; software github.com/binwiederhier/ntfy, Apache-2.0 | docs read; topic not yet made | none (nothing downloaded) | modules/deadman (step 3b, planned) | [0161](../decisions/0161-phase7-second-channel-and-vps-key.md) |
 
 ## How to check for known vulnerabilities
 
