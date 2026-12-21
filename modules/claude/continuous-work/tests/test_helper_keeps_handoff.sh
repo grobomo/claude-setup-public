@@ -1,5 +1,6 @@
 #!/bin/bash
 # #1833: a `claude -p` helper run must not show or archive handoff.md,
+# shellcheck disable=SC2034  # o is read inside the eval strings of check()
 # session-state.md or maintenance-result.md; a work session must, once.
 # The "claude" ancestor is a fake script named claude (same match as
 # headless() in keep-working-on-stop.py). Temp HOME (#776).
@@ -30,12 +31,12 @@ seed; o=$(run --print)
 check "2 --print ancestor: same" '[ -z "$o" ] && untouched'
 seed; o=$(run --model x)
 check "3 interactive ancestor: handoff + state shown, archived once" '[[ "$o" == *"restart notes"* && "$o" == *"SESSION STATE"* && "$o" == *"maint done"* ]] && [ ! -e "$ST/handoff.md" ] && [ ! -e "$ST/session-state.md" ] && [ ! -e "$ST/maintenance-result.md" ] && ls "$ST"/handoff.md.done-* >/dev/null'
-o=$(run --model x)
+run --model x >"$T/o3b"; o=$(cat "$T/o3b")
 check "3b second session: not shown again" '[[ "$o" != *"restart notes"* ]]'
 seed; o=$(CLAUDE_WORK_SESSION=1 run -p)
 check "4 -p work session (CLAUDE_WORK_SESSION=1): shows and archives" '[[ "$o" == *"restart notes"* ]] && [ ! -e "$ST/handoff.md" ] && [ ! -e "$ST/session-state.md" ]'
 seed; o=$(SESSION_HEADLESS=1 run --model x)
 check "5 SESSION_HEADLESS=1 forces skip" '[ -z "$o" ] && untouched'
 # route-start marks its -p worker runs as work sessions
-check "6 route-start sets CLAUDE_WORK_SESSION=1 on the worker run" 'grep -q "CLAUDE_WORK_SESSION=1 timeout" "$HERE/../../../../tools/route-start"'
+check "6 route-start sets CLAUDE_WORK_SESSION=1 on the worker run" 'grep -q "export CLAUDE_WORK_SESSION=1; cd" "$HERE/../../../../tools/route-start"'
 [ $fails -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }
