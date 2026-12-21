@@ -1,0 +1,77 @@
+#!/bin/sh
+# check-app-from-other-host (#1623, from #1620): run this on a SECOND
+# server, never on the one that runs the app. check-app-port.sh runs on
+# the app's own host, so when RAM runs out both die together and nobody
+# hears. This watcher asks the app's health URL from outside; on 2 fails
+# in a row it opens ONE GitHub issue labelled `app-down` (GitHub notifies
+# the owner), and it closes that issue when the app answers again.
+#
+# Config file (untracked; no hostnames in the repo), default
+# ~/.config/claude-setup/app-check.env, lines KEY=VALUE:
+#   APP_CHECK_URL=http://HOST:PORT/health     (required)
+#   APP_CHECK_REPO=OWNER/REPO                 (required)
+#   APP_CHECK_NOTIFY=LOGIN                    (optional: @mention + assign)
+# Env for tests: APP_CHECK_CONF, APP_CHECK_STATE (state dir), GH, CURL.
+# State: one file `fails` (count in a row) and `alerted` (issue is open
+# from us). A flap (one fail, then ok) never reaches gh.
+# Exit 0 always for a failed probe (that is the data); exit 1 on bad
+# config or a gh error (the unit shows failed, and the next run retries).
+set -eu
+CONF=${APP_CHECK_CONF:-$HOME/.config/claude-setup/app-check.env}
+STATE=${APP_CHECK_STATE:-$HOME/.local/state/claude-setup/app-check}
+GH=${GH:-gh}
+CURL=${CURL:-curl}
+LABEL=app-down
+NEED=2
+[ -r "$CONF" ] || { echo "check-app: no config $CONF" >&2; exit 1; }
+# Read KEY=VALUE lines without sourcing (no code from the file runs).
+APP_CHECK_URL=; APP_CHECK_REPO=; APP_CHECK_NOTIFY=
+while IFS='=' read -r k v; do
+  case "$k" in
+    APP_CHECK_URL) APP_CHECK_URL=$v ;;
+    APP_CHECK_REPO) APP_CHECK_REPO=$v ;;
+    APP_CHECK_NOTIFY) APP_CHECK_NOTIFY=$v ;;
+  esac
+done < "$CONF"
+[ -n "$APP_CHECK_URL" ] || { echo "check-app: APP_CHECK_URL missing" >&2; exit 1; }
+case "$APP_CHECK_REPO" in */*) ;; *) echo "check-app: APP_CHECK_REPO must be OWNER/REPO" >&2; exit 1 ;; esac
+mkdir -p "$STATE"
+
+open_issue() {  # number of the open app-down issue, or empty
+  "$GH" api "repos/$APP_CHECK_REPO/issues?labels=$LABEL&state=open&per_page=10" \
+    --jq '[.[] | select(has("pull_request") | not)][0].number // empty'
+}
+
+if "$CURL" -fsS -o /dev/null --max-time 5 "$APP_CHECK_URL" 2>/dev/null; then
+  rm -f "$STATE/fails"
+  if [ -f "$STATE/alerted" ]; then
+    n=$(open_issue)
+    if [ -n "$n" ]; then
+      "$GH" api "repos/$APP_CHECK_REPO/issues/$n/comments" -X POST \
+        -f "body=[L4 app-check] The app answers again. Closing." >/dev/null
+      "$GH" api "repos/$APP_CHECK_REPO/issues/$n" -X PATCH -f state=closed >/dev/null
+      echo "ok: closed alert #$n"
+    fi
+    rm -f "$STATE/alerted"
+  else
+    echo "ok"
+  fi
+  exit 0
+fi
+
+fails=$(cat "$STATE/fails" 2>/dev/null || echo 0)
+fails=$((fails + 1))
+echo "$fails" > "$STATE/fails"
+echo "fail $fails of $NEED"
+if [ "$fails" -ge "$NEED" ] && [ ! -f "$STATE/alerted" ]; then
+  n=$(open_issue)
+  if [ -z "$n" ]; then
+    set -- -f "title=App down? Health check failed $fails times in a row" \
+      -f "body=The comms app did not answer its health URL (5 s timeout) $fails times in a row, checked from a second server. The app or its host may be down. This issue closes itself when the app answers again.${APP_CHECK_NOTIFY:+ cc @$APP_CHECK_NOTIFY}" \
+      -f "labels[]=$LABEL"
+    [ -z "$APP_CHECK_NOTIFY" ] || set -- "$@" -f "assignees[]=$APP_CHECK_NOTIFY"
+    "$GH" api "repos/$APP_CHECK_REPO/issues" -X POST "$@" >/dev/null
+    echo "opened alert"
+  fi
+  : > "$STATE/alerted"
+fi
