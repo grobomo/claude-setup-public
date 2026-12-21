@@ -314,10 +314,16 @@ def load_evidence(entry):
     elif re.fullmatch(r"[\w.-]+/[\w.-]+#\d+", entry):
         repo, num = entry.split("#")
         raw = None
+        # #1915: --comments prints only the comments (0 bytes for a new
+        # card), so read the body view too and join both.
         for kind in ("pr", "issue"):
-            r = run([gh, kind, "view", num, "-R", repo, "--comments"])
-            if r and r.returncode == 0 and r.stdout:
-                raw = r.stdout
+            parts = []
+            for extra in ([], ["--comments"]):
+                r = run([gh, kind, "view", num, "-R", repo] + extra)
+                if r and r.returncode == 0 and r.stdout:
+                    parts.append(r.stdout)
+            if parts:
+                raw = b"\n".join(parts)
                 break
     elif re.fullmatch(r"[0-9a-f]{7,40}", entry):
         r = run(["git", "-C", ROOT, "show", "--stat", "--patch", entry])
