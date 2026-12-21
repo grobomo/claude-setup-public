@@ -1144,6 +1144,8 @@ def db():
     # #312: since when a worker PR waits for the manager's review
     # #1570: strays already reported, one line per (host, user pid start)
     c.execute("CREATE TABLE IF NOT EXISTS strays(k TEXT PRIMARY KEY)")
+    # #1756: since when a card sits in Now with no route row
+    c.execute("CREATE TABLE IF NOT EXISTS now_orphans(card INTEGER PRIMARY KEY, since INTEGER)")
     c.execute("CREATE TABLE IF NOT EXISTS waits(pr TEXT PRIMARY KEY, since INTEGER)")
     # #1486: a red PR updated from main at fix count n (once per n)
     c.execute("CREATE TABLE IF NOT EXISTS updates(pr TEXT PRIMARY KEY, n INTEGER)")
@@ -1939,6 +1941,36 @@ class Router:
                 if a[0] not in ("note", "prnote"):
                     raise
                 print(f"  WARNING: note refused, routing goes on: {e}")
+
+    def now_orphans(self, cards, now):
+        """#1756: a card in Now with no route row, no open PR and no
+        blocked/manager label for ORPHAN_GRACE_S goes back to Queued
+        (route-act move clears the Agent), so the router routes the rest
+        of its work. A PR lookup that fails keeps the card for now."""
+        grace = int(env("ORPHAN_GRACE_S", "900"))
+        have = {r[0] for r in self.c.execute("SELECT card FROM routes")}
+        cand = {x["number"]: x for x in cards
+                if x.get("status") == "Now" and x.get("number")
+                and x["number"] not in have
+                and not {BLOCKED, "manager"} & set(x.get("labels") or [])}
+        since = dict(self.c.execute("SELECT card, since FROM now_orphans"))
+        for n in set(since) - set(cand):
+            self.c.execute("DELETE FROM now_orphans WHERE card=?", (n,))
+        for n, x in sorted(cand.items()):
+            if n not in since:
+                self.c.execute("INSERT INTO now_orphans VALUES(?,?)", (n, now))
+                continue
+            if now - since[n] < grace:
+                continue
+            ws = list(dict.fromkeys(([x["agent"]] if x.get("agent") else []) + self.workers))
+            found = [self.prs(w, n) for w in ws]
+            if any(f is None or f for f in found):
+                continue  # an open PR (or a failed lookup): not an orphan
+            print(f"#{n}: in Now with no route, no open PR for {now - since[n]} s -> Queued (#1756)")
+            self.act("note", n, "in Now with no running route and no open PR;"
+                                " card back to Queued so the rest of its work is routed")
+            self.act("move", n, "Queued")
+            self.c.execute("DELETE FROM now_orphans WHERE card=?", (n,))
 
     def retry_flags(self, now):
         """#1326: once per tick, give each card whose transient flag is
@@ -4277,6 +4309,8 @@ def main(a):
         assigned, _ = step("assign", r.assign, cards, int(time.time()), p0)
         if assigned:
             step("split_start", r.split_start, cards, p0, int(time.time()))
+    if ok and not dry:  # #1756: after assign: a card it just routed has a row
+        step("now_orphans", r.now_orphans, cards, int(time.time()))
     if ok and not dry:  # #1680: report-only, never stops the tick
         step("assignment_check", assignment_check, cards)
     star = []

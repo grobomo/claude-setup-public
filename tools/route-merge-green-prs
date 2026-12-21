@@ -1010,7 +1010,7 @@ class Sweep:
             self.manager_step(who, n, pr.get("title") or "")
             self.followup(who, n, card, head)
             note = skip_verify(pr.get("title"))
-            if note and "part of" in note:
+            if note and ("part of" in note or " of " in note):  # #1756: and (PR n of m)
                 log(f"{who}: merged; no card verified{note}")
             else:
                 self.verify(who, n, card)
