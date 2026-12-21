@@ -1,0 +1,30 @@
+#!/bin/bash
+# Scenario shadow-builds (#1808, plan rebuild-phase-5 step 14).
+# One seeded tick: a blocked card picked is unsafe; a card with its own PR
+# waiting is extra; the router-only card is missing; a planner title
+# matches. The fourth full no-write run is refused. No hub, no network.
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../../../.." && pwd)
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+python3 -I - "$repo/modules/phase5" "$tmp" <<'PY' >"$tmp/out" || { echo "FAIL: script crashed"; exit 1; }
+import importlib.util, sys, os
+def load(n):
+    s = importlib.util.spec_from_file_location(n, os.path.join(sys.argv[1], n + ".py"))
+    m = importlib.util.module_from_spec(s); s.loader.exec_module(m); return m
+b, p = load("builds_shadow"), load("planner_shadow")
+facts = {2: {"labels": ["blocked"]}, 3: {"open_pr": True, "own_pr_waiting": True}}
+for r in b.compare_tick([1, 2, 3], [1, 9], facts, 4, 1700000000):
+    print(r["key"], r["class"])
+for r in p.compare_plan(["#5 Add X"], ["add x"], 1700000000):
+    print(r["key"], r["class"])
+bud = b.FullRunBudget(sys.argv[2] + "/budget")
+print("runs", [bud.take(i) for i in "abcd"])
+PY
+fail=0
+for want in "card:1 match" "card:2 unsafe" "card:3 extra" "card:9 missing" \
+            "plan:add x match" "runs \[True, True, True, False\]"; do
+  grep -q -- "$want" "$tmp/out" || { echo "FAIL: missing '$want'"; fail=1; }
+done
+[ $fail = 0 ] && echo "PASS shadow-builds"
+exit $fail
