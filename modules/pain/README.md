@@ -18,3 +18,9 @@ Checked against each RCA page's cause chain. Runbooks that would not fix the cau
 A new wiki/rca page needs a row in `catalog.json` `rcas`, in tests/pain/rca-signals.json, and in the owner list of tests/pain/test_catalog.py, or the test fails.
 
 Test: `python3 -I tests/pain/test_catalog.py`.
+
+## Raising a signal (#1775)
+
+`tools/pain-raise --source S --kind K --subject X [--severity 1-3] [--evidence T] [--key KEY]` sends one signal to the hub (env: `HUB_SOCKET`, `PAIN_SPOOL`). The fingerprint is `fingerprint.py`: sha256 of `source|kind|subject`, hashes then digits stripped from the subject. It sends with an Idempotency-Key and retries for 2 min; if the hub stays down it writes the signal to the spool (`spool.py`) and exits 0 ("spooled"). `tools/pain-raise --drain` sends the spool; the responder (step 3) calls the same `spool.drain`. Entries older than 24 h are dropped with a log line; a signal the hub refuses with a 4xx is kept as `.rejected`. No contract or stub change: v2 already merges by fingerprint and honours the key.
+
+Tests: `python3 -I tests/pain/test_fingerprint.py`, `python3 -I tests/pain/test_raise.py`.

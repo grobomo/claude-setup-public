@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""pain-raise: send one pain signal to the hub (#1775).
+
+usage: pain-raise --source S --kind K [--subject X] [--severity 1-3]
+                  [--evidence TEXT] [--text T] [--fingerprint F] [--key KEY]
+       pain-raise --drain
+Env: HUB_SOCKET (hub unix socket), PAIN_SPOOL (spool dir), PAIN_AGENT (name sent
+as X-Agent-Token, default pain-raise), HUB_CLOCK_FILE (fake clock, tests).
+Sends with an Idempotency-Key and retries for --retry-s (default 120). If the hub
+stays down the signal goes to the spool and the tool exits 0 ("spooled"): an
+OnFailure= helper must not fail on top of a failure. --drain sends the spool.
+Exit 0 sent or spooled, 1 bad input or the hub refused it. Stdlib only.
+"""
+import argparse, http.client, json, os, socket, sys, time, uuid
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "modules", "pain"))
+import fingerprint, spool  # noqa: E402
+
+EVIDENCE_MAX = 2000
+
+
+class Conn(http.client.HTTPConnection):
+    def __init__(self, path):
+        super().__init__("localhost", timeout=10)
+        self.path = path
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.settimeout(10)
+        self.sock.connect(self.path)
+
+
+def now():
+    p = os.environ.get("HUB_CLOCK_FILE")
+    if p:
+        with open(p) as f:
+            return int(f.read().strip())
+    return int(time.time())
+
+
+def post(sock, agent, key, body):
+    """POST /pain once. Returns the HTTP status; OSError if the hub is unreachable."""
+    c = Conn(sock)
+    try:
+        c.request("POST", "/pain", body=json.dumps(body),
+                  headers={"X-Agent-Token": agent, "Idempotency-Key": key})
+        r = c.getresponse()
+        r.read()
+        return r.status
+    except http.client.HTTPException as e:
+        raise OSError(str(e))
+    finally:
+        c.close()
+
+
+def build(a):
+    fp = a.fingerprint or fingerprint.compute(a.source, a.kind, a.subject or "")
+    body = {"kind": a.kind, "source": a.source, "severity": a.severity,
+            "text": a.text or ("%s %s" % (a.kind, a.subject or "")).strip(), "fingerprint": fp}
+    if a.subject:
+        body["subject"] = a.subject
+    if a.evidence:
+        body["evidence"] = a.evidence[:EVIDENCE_MAX]
+    return body
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="send one pain signal to the hub")
+    ap.add_argument("--source")
+    ap.add_argument("--kind")
+    ap.add_argument("--subject")
+    ap.add_argument("--severity", type=int, default=2, choices=(1, 2, 3))
+    ap.add_argument("--evidence")
+    ap.add_argument("--text")
+    ap.add_argument("--fingerprint")
+    ap.add_argument("--key", help="Idempotency-Key; default a fresh random one")
+    ap.add_argument("--retry-s", type=float, default=120)
+    ap.add_argument("--drain", action="store_true")
+    a = ap.parse_args(argv)
+    sock, spool_dir = os.environ.get("HUB_SOCKET"), os.environ.get("PAIN_SPOOL")
+    agent = os.environ.get("PAIN_AGENT", "pain-raise")
+    if not sock or not spool_dir:
+        print("pain-raise: set HUB_SOCKET and PAIN_SPOOL", file=sys.stderr)
+        return 1
+    if a.drain:
+        r = spool.drain(spool_dir, lambda k, b: post(sock, agent, k, b), now(),
+                        log=lambda m: print(m, file=sys.stderr))
+        print("drained: sent %(sent)d dropped %(dropped)d left %(left)d" % r)
+        return 0
+    if not a.source or not a.kind:
+        print("pain-raise: --source and --kind are required", file=sys.stderr)
+        return 1
+    body = build(a)
+    key = a.key or uuid.uuid4().hex
+    try:
+        spool._path(spool_dir, key)
+    except ValueError as e:
+        print("pain-raise: %s" % e, file=sys.stderr)
+        return 1
+    start, wait = time.monotonic(), 1.0
+    while True:
+        try:
+            st = post(sock, agent, key, body)
+        except OSError:
+            st = 503
+        if 200 <= st < 300:
+            print("sent")
+            return 0
+        if st < 500:
+            print("pain-raise: hub refused the signal (%d)" % st, file=sys.stderr)
+            return 1
+        if time.monotonic() - start + wait > a.retry_s:
+            break
+        time.sleep(wait)
+        wait = min(wait * 2, 10)
+    spool.add(spool_dir, key, body, now())
+    print("spooled")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
