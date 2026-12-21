@@ -31,6 +31,8 @@ An idle Claude re-reads its whole context on every wake-up. When the idle flag i
 
 `tools/manager-off MINUTES` (max 240; `--clear`, `--status`) writes `STATE_DIR/MANAGER-OFF` (the end, epoch seconds). While it holds, `wake-idle-claude.sh` types no wake line and starts no session (board refresh, router and sweeps still run). It expires by itself: the end is capped at file mtime + 4 h, an unreadable file counts as ended, and the next tick after the end removes it and wakes as usual. For the acceptance test of P0 #1420.
 
+Cut-over switch (#1859, Phase 6 step 7a-2): when `tools/cutover is-new board` is true, `wake-idle-claude.sh` logs one line and exits 0 at once: no flag read or written, no snapshot, no wake line, no claude. Old (or no switch tool) works as above. The comms app also writes `wake-request` (its Wake button); that is left to its own card.
+
 ## Handoff
 
 Before a planned restart or reboot, Claude writes `~/.local/state/claude-setup/handoff.md`

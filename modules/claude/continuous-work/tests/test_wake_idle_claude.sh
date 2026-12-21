@@ -380,6 +380,21 @@ n=$(grep -c "but no idle flag" "$STATE_DIR/claude-work.log")
 check "N2 #1744: reason changes (queue due): one more line" '[ "$n" = 2 ] && grep -q "Secretary.*no idle flag" "$STATE_DIR/claude-work.log"'
 q 0 0 no 0; sh "$S" >/dev/null 2>&1
 check "N3 #1744: nothing wanted: no new line, state reset" '[ "$(grep -c "but no idle flag" "$STATE_DIR/claude-work.log")" = 2 ] && [ ! -e "$STATE_DIR/wake-noflag" ]'
+# #1859: cut-over switch. Real tools/cutover on a private state dir.
+export CUTOVER_CMD=$HERE/../../../tools/cutover CUTOVER_STATE=$T/cut
+mkdir -p "$T/cut"
+: > "$STATE_DIR/claude-work.log"
+rm -f "$IDLE" "$STATE_DIR/wake-request" "$STATE_DIR/board-snapshot.txt" "$T/listcalls"
+touch "$IDLE" "$STATE_DIR/wake-request"; q 2 0 no 9
+"$CUTOVER_CMD" board new >/dev/null 2>&1
+before=$(typed); out=$(sh "$S" 2>&1); rc=$?
+check "WN1 #1859 board new: exit 0, no wake line typed" '[ $rc -eq 0 ] && [ "$(typed)" = "$before" ]'
+check "WN2 #1859 board new: flags untouched, no snapshot, no board call" '[ -e "$STATE_DIR/wake-request" ] && [ -e "$IDLE" ] && [ ! -e "$STATE_DIR/board-snapshot.txt" ] && [ ! -e "$T/listcalls" ]'
+check "WN3 #1859 board new: says so in the log" 'grep -q "board is new" "$STATE_DIR/claude-work.log"'
+"$CUTOVER_CMD" board old >/dev/null 2>&1
+out=$(sh "$S" 2>&1); rc=$?
+check "WN4 #1859 board old: works as before (snapshot, request read)" '[ $rc -eq 0 ] && [ -e "$STATE_DIR/board-snapshot.txt" ] && [ ! -e "$STATE_DIR/wake-request" ]'
+rm -f "$IDLE" "$STATE_DIR/wake-request"; q 0 0 no 0
 # #338/#373: a plain timeout can hang on a child; always -k
 check "K1 every timeout has -k (kill after TERM)" '! grep -nE "\btimeout [0-9]" "$S"'
 tm kill-server 2>/dev/null; rm -rf "$T"
