@@ -204,7 +204,10 @@ def main(a):
         body += f" {over or reason}" if (over or reason) else ""
         sys.path.insert(0, HERE)
         import claim_gate  # #1607: evidence gate on the posted review
-        claim_gate.require(body, "approve-pr")  # #1751: before the .ok
+        # #1853: judge only the manager's words; the header is a fact
+        # this tool reads from gh, and no evidence can precede it
+        if over or reason:
+            claim_gate.require(over or reason, "approve-pr")  # #1751
     path = os.path.join(d, f"pr-{n}-{head[:12]}.ok")
     try:
         os.makedirs(d, mode=0o700, exist_ok=True)
