@@ -1,0 +1,12 @@
+[Unit]
+Description=Cleanups: disk, scratch, podman, cards, memory (claude-setup #1861)
+OnFailure=cleanups-failed.service
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=GH=%h/.local/bin/gh
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=30min
+ExecStart=/usr/bin/flock -n %t/cleanups.lock /bin/bash %h/claude-setup/modules/monitoring/cleanups/run-cleanups.sh

@@ -1,0 +1,11 @@
+# cleanups: one timer for the housekeeping jobs
+<!-- Index: cleanups timer (#1861) || one minutely timer runs disk, scratch, podman, cards, memory jobs -->
+
+Phase 6 step 6b-1 (#1861, part of #1728). `cleanups.timer` fires every minute; `cleanups.service` runs `run-cleanups.sh` under one `flock -n`. The script runs each job whose cadence is due (stamp files in `~/.local/state/claude-setup/cleanups/`), one after the other. A failing job does not stop the rest; the script then exits 1 and `OnFailure=cleanups-failed.service` logs which jobs failed.
+
+Jobs and cadence: snapshot-disk-fill 1 min, log-memory-hogs 2 min, check-disk-usage 15 min, archive-done-cards daily, clean-claude-scratch daily, prune-podman-images weekly. Each has its own `timeout`.
+
+Changes from the old timers: no RandomizedDelaySec or Persistent= (a missed daily job runs at the next minute after a boot, because its stamp is old); per-job MemoryMax= is gone.
+
+Test: `bash modules/monitoring/cleanups/tests/test_cleanups.sh`.
+Undo: `systemctl --user disable --now cleanups.timer`.
