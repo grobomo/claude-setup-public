@@ -1,0 +1,43 @@
+#!/bin/sh
+# run-login-jobs v1 (#1862, part of #1728 step 6b): run several small
+# jobs in order under ONE lock, from ONE timer + service.
+# Usage: run-login-jobs LOCKFILE STATEDIR JOB...
+#   JOB = "NAME EVERY NEED CMD..."  (one argument per job)
+#     NAME   label for the log and the stamp file
+#     EVERY  least seconds between runs (0 = every tick); a cadence
+#            guard so a 30 s timer can carry a 60 s job
+#     NEED   a file that must be readable, or "-". Missing = the job
+#            is skipped with a log line (module not installed yet)
+#     CMD    run by sh -c
+# Every job runs even if an earlier one failed. A failed job is logged
+# ("job NAME failed rc=N") and the exit is 1, so the unit's OnFailure=
+# fires. Lock already held: the previous tick is still running, exit 0.
+# Env (tests): FLOCK, NOW (epoch s).
+set -u
+LOCK=${1:?lockfile}; STATE=${2:?statedir}; shift 2
+now=${NOW:-$(date +%s)}
+mkdir -p "$STATE" || exit 1
+exec 9>"$LOCK" || exit 1
+${FLOCK:-flock} -n 9 || { echo "locked: previous run still going"; exit 0; }
+rc=0
+for job in "$@"; do
+  name=${job%% *}; rest=${job#* }
+  every=${rest%% *}; rest=${rest#* }
+  need=${rest%% *}; cmd=${rest#* }
+  case $every in ''|*[!0-9]*) echo "job $name: bad EVERY"; rc=1; continue ;; esac
+  if [ "$need" != - ] && [ ! -r "$need" ]; then
+    echo "job $name skipped: $need not there"; continue
+  fi
+  stamp=$STATE/$name.ok
+  if [ "$every" -gt 0 ] && [ -f "$stamp" ]; then
+    last=$(cat "$stamp" 2>/dev/null); case $last in ''|*[!0-9]*) last=0 ;; esac
+    # 5 s slack: a 60 s job on a 30 s tick must not slip to 90 s
+    [ $((now - last)) -lt $((every - 5)) ] && continue
+  fi
+  if sh -c "$cmd"; then
+    echo "$now" > "$stamp.tmp" && mv -f "$stamp.tmp" "$stamp"
+  else
+    echo "job $name failed rc=$?"; rc=1
+  fi
+done
+exit $rc

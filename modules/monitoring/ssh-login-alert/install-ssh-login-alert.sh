@@ -11,7 +11,7 @@
 # Needs: gh logged in; your user can read sshd's journal (groups wheel,
 #   adm or systemd-journal; man journalctl).
 # Undo:
-#   systemctl --user disable --now post-ssh-logins.timer
+#   systemctl --user disable --now login-alerts.timer
 # Screen text fits a 38-character-wide phone screen.
 set -eu
 LINE="======================================"
@@ -53,15 +53,19 @@ box "STEP 2 of 3: TIMER"
 mkdir -p "$HOME/.config/claude-setup" "$HOME/.config/systemd/user"
 printf 'ALERT_REPO=%s\nALERT_ISSUE=%s\n' "$REPO" "$N" \
   > "$HOME/.config/claude-setup/ssh-login-alert.env"
-cp "$HERE/post-ssh-logins.service" "$HERE/post-ssh-logins.timer" \
-  "$HOME/.config/systemd/user/"
+# #1862: one folded timer carries the SSH and the VPN post job.
+cp "$HERE/login-alerts.service" "$HERE/login-alerts.timer" \
+  "$HERE/login-alerts-failed.service" "$HOME/.config/systemd/user/"
+systemctl --user disable --now post-ssh-logins.timer >/dev/null 2>&1 || true
+rm -f "$HOME/.config/systemd/user/post-ssh-logins.service" \
+  "$HOME/.config/systemd/user/post-ssh-logins.timer"
 systemctl --user daemon-reload
-systemctl --user enable --now post-ssh-logins.timer >/dev/null 2>&1 \
+systemctl --user enable --now login-alerts.timer >/dev/null 2>&1 \
   || fail "Could not enable the timer."
 echo "timer enabled (every minute)"
 
 box "STEP 3 of 3: FIRST RUN"
-systemctl --user start post-ssh-logins.service \
-  || fail "First run failed:" "journalctl --user -u" "post-ssh-logins"
-journalctl --user -u post-ssh-logins -n 1 -o cat --no-pager
+systemctl --user start login-alerts.service \
+  || fail "First run failed:" "journalctl --user -u" "login-alerts"
+journalctl --user -u login-alerts -n 1 -o cat --no-pager
 echo "Test: log in by SSH; within ~1 min a comment appears on #$N."

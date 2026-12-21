@@ -1,0 +1,29 @@
+[Unit]
+Description=Root login-alert jobs: copy sshd Accepted lines, snapshot WireGuard handshakes (claude-setup, #1862)
+OnFailure=login-root-jobs-failed.service
+
+[Service]
+Type=oneshot
+# GROUP: the group allowed to read the WireGuard snapshot (user-specific,
+# set in a drop-in by the installer, not in the repo).
+Environment=DIR=/var/lib/claude-sshd-accepted WG_IF=wg0 OUT=/run/wg-handshakes/latest
+# One lock, jobs in order. copy every tick (30 s); the snapshot only
+# every 60 s (cadence guard). The snapshot is skipped if its script is
+# not installed.
+ExecStart=/usr/local/lib/claude-setup/run-login-jobs /run/login-root-jobs/lock /var/lib/login-root-jobs \
+  "copy-sshd-accepted 0 - exec /usr/bin/python3 -I /usr/local/lib/claude-setup/copy-sshd-accepted.py" \
+  "wg-handshakes-snapshot 60 /usr/local/libexec/snapshot-wireguard-handshakes.sh exec /bin/sh /usr/local/libexec/snapshot-wireguard-handshakes.sh"
+# Root reads the journal and the WireGuard state; only Accepted lines
+# and public keys with times leave them (READMEs). The union of the two
+# jobs' old sandboxes (the copy job had PrivateNetwork; the snapshot
+# needs the host network for netlink).
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_NET_ADMIN CAP_CHOWN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/claude-sshd-accepted
+StateDirectory=login-root-jobs
+RuntimeDirectory=wg-handshakes login-root-jobs
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+ProtectHome=yes
+PrivateTmp=yes

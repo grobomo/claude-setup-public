@@ -10,12 +10,12 @@ phone that is on the VPN but idle for over 1 h (no traffic, no
 keepalive) also counts as "back" when it next sends something.
 
 ## How it works
-- Root part: `wg-handshakes-snapshot.timer` (system, 1 min) runs
+- Root part: `login-root-jobs.timer` (system, 30 s; the snapshot job is guarded to every 60 s, #1862) runs
   `snapshot-wireguard-handshakes.sh`: `wg show wg0
   latest-handshakes` (public keys and times, no secrets) to
   `/run/wg-handshakes/latest`, mode 0640, readable by GROUP only.
   No sudo rule: your user only reads one file.
-- User part: `post-vpn-logins.timer` (1 min) runs
+- User part: `login-alerts.timer` (1 min, shared with the SSH alert, #1862) runs
   `post-vpn-logins.py`: compares with saved state, posts ONE
   comment per run, moves the state only after a good post.
   With `SAY` set (the unit sets it to tools/secretary) the
@@ -26,24 +26,12 @@ keepalive) also counts as "back" when it next sends something.
   `PUBLIC_KEY NAME`. Unknown keys show their first 8 chars.
 
 ## First time
-Root part (any sudo user; GROUP = your
-user's group). Short names first:
+Root part (any sudo user; the root installer of the SSH alert
+installs the folded root timer and the snapshot script, and sets
+GROUP to the user's group, #1862):
 
-    cd ~/claude-setup
-    cd modules/monitoring
-    cd vpn-login-alert
-    S=snapshot-wireguard-handshakes.sh
-    L=/usr/local/libexec
-    U=wg-handshakes-snapshot
-    D=/etc/systemd/system
-    sudo install -Dm755 $S $L/$S
-    sudo install -m644 $U.* $D/
-    sudo systemctl edit $U.service
-
-In the editor add `[Service]` and `Environment=GROUP=YOURGROUP`.
-
-    C="sudo systemctl"
-    $C enable --now $U.timer
+    cd ~/claude-setup/modules/monitoring/ssh-login-alert
+    sudo sh install-sshd-accepted-copy.sh YOURUSER
 
 User part (same folder):
 
@@ -53,16 +41,13 @@ User part (same folder):
 ## Check it worked
     ls -l /run/wg-handshakes/latest
     J="journalctl --user"
-    $J -u post-vpn-logins -n 5
+    $J -u login-alerts -n 5
 
 ## Undo
-    U=wg-handshakes-snapshot
-    P=post-vpn-logins
-    C="systemctl --user"
-    $C disable --now $P.timer
-    C="sudo systemctl"
-    $C disable --now $U.timer
-Then remove the unit files and the script.
+    systemctl --user disable --now login-alerts.timer
+    sudo systemctl disable --now login-root-jobs.timer
+Then remove the unit files and the script. (This stops the SSH
+alert too: the timers are shared.)
 
 ## Tests
     bash tests/test_vpn_login_alert.sh

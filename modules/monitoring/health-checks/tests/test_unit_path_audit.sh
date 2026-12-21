@@ -43,10 +43,8 @@ monitoring/repo-fingerprints/check-repo-fingerprints
 monitoring/security-digest/post-security-digest
 monitoring/security-guard/run-security-guard
 monitoring/security-guard/claude-guard-root-scan
-monitoring/ssh-login-alert/copy-sshd-accepted
-monitoring/ssh-login-alert/post-ssh-logins
-monitoring/vpn-login-alert/post-vpn-logins
-monitoring/vpn-login-alert/wg-handshakes-snapshot
+monitoring/ssh-login-alert/login-alerts monitoring/ssh-login-alert/login-alerts-failed
+monitoring/ssh-login-alert/login-root-jobs monitoring/ssh-login-alert/login-root-jobs-failed
 network/private-ca/renew-server-cert
 browsing/forward-browser-log
 clock/clock clock/clock-failed watchdog/watchdog watchdog/repair-run"

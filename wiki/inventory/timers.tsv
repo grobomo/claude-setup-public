@@ -49,10 +49,9 @@ post-security-digest.timer	fold	weekly-report
 scan-all-repos-for-leaks.timer	fold	security
 check-repo-fingerprints.timer	fold	security
 claude-guard-root-scan.timer	fold	security
-copy-sshd-accepted.timer	fold	security
-post-ssh-logins.timer	fold	security
-post-vpn-logins.timer	fold	security
-wg-handshakes-snapshot.timer	fold	security
+# folded in #1862: ssh+vpn post jobs (user), sshd copy + wg snapshot (root)
+login-alerts.timer	keep	security
+login-root-jobs.timer	keep	security
 check-token-inventory.timer	fold	security
 check-cloud-cert-expiry.timer	fold	security
 renew-server-cert.timer	fold	security

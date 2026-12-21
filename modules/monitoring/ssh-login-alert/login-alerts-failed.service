@@ -1,0 +1,9 @@
+[Unit]
+Description=A login-alert job failed (claude-setup, #1862)
+
+[Service]
+Type=oneshot
+# Started by login-alerts.service OnFailure=. The pain route is the
+# health check check-login-alert-units, which reads the failed state
+# of login-alerts.service; this line puts the cause in the journal.
+ExecStart=/bin/sh -c 'echo "login-alerts.service failed: see journalctl --user -u login-alerts"'

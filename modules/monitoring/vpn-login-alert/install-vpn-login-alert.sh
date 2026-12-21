@@ -11,7 +11,7 @@
 # Needs: gh logged in; the root part installed (README), so
 #   /run/wg-handshakes/latest exists and your group can read it.
 # Undo:
-#   systemctl --user disable --now post-vpn-logins.timer
+#   systemctl --user disable --now login-alerts.timer
 # Screen text fits a 38-character-wide phone screen.
 set -eu
 LINE="======================================"
@@ -53,17 +53,23 @@ box "STEP 2 of 3: TIMER"
 mkdir -p "$HOME/.config/claude-setup" "$HOME/.config/systemd/user"
 printf 'ALERT_REPO=%s\nALERT_ISSUE=%s\n' "$REPO" "$N" \
   > "$HOME/.config/claude-setup/vpn-login-alert.env"
-cp "$HERE/post-vpn-logins.service" "$HERE/post-vpn-logins.timer" \
-  "$HOME/.config/systemd/user/"
+# #1862: one folded timer (files live in the ssh-login-alert module)
+# carries the SSH and the VPN post job.
+F=$HERE/../ssh-login-alert
+cp "$F/login-alerts.service" "$F/login-alerts.timer" \
+  "$F/login-alerts-failed.service" "$HOME/.config/systemd/user/"
+systemctl --user disable --now post-vpn-logins.timer >/dev/null 2>&1 || true
+rm -f "$HOME/.config/systemd/user/post-vpn-logins.service" \
+  "$HOME/.config/systemd/user/post-vpn-logins.timer"
 systemctl --user daemon-reload
-systemctl --user enable --now post-vpn-logins.timer >/dev/null 2>&1 \
+systemctl --user enable --now login-alerts.timer >/dev/null 2>&1 \
   || fail "Could not enable the timer."
 echo "timer enabled (every minute)"
 
 box "STEP 3 of 3: FIRST RUN"
-systemctl --user start post-vpn-logins.service \
-  || fail "First run failed:" "journalctl --user -u" "post-vpn-logins"
-journalctl --user -u post-vpn-logins -n 1 -o cat --no-pager
+systemctl --user start login-alerts.service \
+  || fail "First run failed:" "journalctl --user -u" "login-alerts"
+journalctl --user -u login-alerts -n 1 -o cat --no-pager
 NAMES=$HOME/.config/claude-setup/vpn-peer-names
 [ -f "$NAMES" ] || printf '# PUBLIC_KEY NAME (one per line)\n' > "$NAMES"
 echo "Name your devices in: $NAMES"
