@@ -20,13 +20,13 @@ claude/continuous-work/claude-flow
 claude/continuous-work/archive-done-cards
 claude/continuous-work/log-memory-hogs claude/continuous-work/ci-health claude/continuous-work/qa-notes claude/continuous-work/gh-limit-alert
 claude/daily-reflection/label-issue-types claude/audit-manager-day/audit-manager-day
-claude/alarm-agent/alarm-agent claude/office-watchdog/office-watchdog review-agent/brief-manager-pr
+claude/alarm-agent/alarm-agent review-agent/brief-manager-pr
 claude/role-agents/role-agent-planner claude/role-agents/finish-deploy-requests
 monitoring/health-checks/run-health-checks
 monitoring/heartbeat/send-heartbeat
 monitoring/disk-monitor/check-disk-usage monitoring/cleanups/cleanups
 monitoring/security-checks/security-checks
-comms-app/snap-live-app comms-app/watch-verify system/dry-run-reminder system/manager-reminders"
+comms-app/snap-live-app system/dry-run-reminder system/manager-reminders"
 OK="claude/weekly-report/weekly-report-failed backup/config-snapshot/save-personal-configs
 social-secretary/social-secretary-today
 system/maintenance/clean-own-tmp

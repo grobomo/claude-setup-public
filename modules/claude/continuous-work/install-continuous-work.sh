@@ -29,7 +29,7 @@
 #    enables the timer: autostart after boot + watchdog every 5 min;
 #    and claude-wake.service + .timer: every 2 min, wake an idle Claude
 #    when the user wrote on the board (wake-idle-claude.sh); and
-#    office-watchdog.service + .timer (every 5 min, log only, #476);
+#    (office-watchdog is a health check since #1890);
 #    task-line-writer.service + .timer (every 5 min: task line from
 #    the manager transcript, one Haiku call when it changed, #545);
 #    sweep-needs-you.service + .timer (hourly: flag the manager when
@@ -159,16 +159,13 @@ if [ "$CMD" = install ]; then
   mkdir -p "$U"
   # the unit runs the script from wherever this module lives
   ROOT=$(cd "$HERE/../../.." && pwd)
-  # office-watchdog (#476): its units live in its own module
-  OW=$ROOT/modules/claude/office-watchdog
   # alarm-agent (#1225): units in its own module; dry run (ALARM_AGENT_FILE=0)
   AA=$ROOT/modules/claude/alarm-agent
-  for n in claude-work claude-wake secretary github-review office-watchdog task-line-writer sweep-needs-you queue-ask cleanups ux-walk ux-walk-trigger ci-health alarm-agent qa-notes claude-route-now claude-merge-sweep gh-limit-alert claude-flow; do
-    D=$HERE; [ "$n" = office-watchdog ] && D=$OW
+  for n in claude-work claude-wake secretary github-review task-line-writer sweep-needs-you queue-ask cleanups ux-walk ux-walk-trigger ci-health alarm-agent qa-notes claude-route-now claude-merge-sweep gh-limit-alert claude-flow; do
+    D=$HERE
     [ "$n" = alarm-agent ] && D=$AA
     [ "$n" = cleanups ] && D=$ROOT/modules/monitoring/cleanups
     sed -e "s|%h/claude-setup/modules/claude/continuous-work|$HERE|" \
-        -e "s|%h/claude-setup/modules/claude/office-watchdog|$OW|" \
         -e "s|%h/claude-setup/modules/claude/alarm-agent|$AA|" \
         -e "s|%h/claude-setup/modules/claude/role-agents|$ROOT/modules/claude/role-agents|" \
         -e "s|%h/claude-setup/modules/monitoring/cleanups|$ROOT/modules/monitoring/cleanups|" \
@@ -188,9 +185,15 @@ if [ "$CMD" = install ]; then
     systemctl --user disable --now "$n.timer" >/dev/null 2>&1 || true
     rm -f "$U/$n.timer" "$U/$n.service"
   done
+  # upgrade (#1890): office-watchdog and watch-verify are checks of
+  # run-health-checks now (checks.conf); stop their old timers.
+  for n in office-watchdog watch-verify; do
+    systemctl --user disable --now "$n.timer" >/dev/null 2>&1 || true
+    rm -f "$U/$n.timer" "$U/$n.service"
+  done
   systemctl --user daemon-reload
   mkdir -p "$HOME/.local/bin"; ln -sfn "$HERE/start-work" "$HOME/.local/bin/start-work"
-  for n in claude-work claude-wake secretary github-review office-watchdog task-line-writer sweep-needs-you queue-ask cleanups ux-walk ux-walk-trigger ci-health alarm-agent qa-notes claude-route-now claude-merge-sweep gh-limit-alert claude-flow; do
+  for n in claude-work claude-wake secretary github-review task-line-writer sweep-needs-you queue-ask cleanups ux-walk ux-walk-trigger ci-health alarm-agent qa-notes claude-route-now claude-merge-sweep gh-limit-alert claude-flow; do
     systemctl --user enable --now "$n.timer" >/dev/null 2>&1
     echo "timer $n: $(systemctl --user is-enabled "$n.timer") / $(systemctl --user is-active "$n.timer")"
   done

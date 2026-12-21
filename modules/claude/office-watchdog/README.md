@@ -4,7 +4,7 @@ Checks every Claude (manager and workers) and logs what is
 wrong. Plan: [wiki/plans/office-watchdog.md](../../../wiki/plans/office-watchdog.md).
 
 **State: steps 1, 3 and 4.** It checks and logs. A user timer
-runs it every 5 minutes (`office-watchdog.timer`, installed by
+runs it every 5 minutes (the health check `office-watchdog` since #1890, was `office-watchdog.timer`, installed by
 `modules/claude/continuous-work/install-continuous-work.sh`; the
 service runs under `flock -n`, so runs never overlap). Escalation
 is built but OFF by default (below). It never types into tmux or
