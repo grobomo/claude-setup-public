@@ -3,7 +3,7 @@
 
 Status: E1, E2 and E3 pass, and `systemd-analyze verify` is clean on the unit draft. **Open items: the scenarios were run host-direct, not in podman (see "E1 limit"), and nothing is proven against the real hub or the live sensors.**
 
-Plan: [rebuild-phase-3.md](../plans/rebuild-phase-3.md), sections "Exit tests" and "How each exit test runs on the harness". All runs were made on 2026-12-21 on a fresh checkout of main (d71c0285), on the fake clock, with fakes for gh, claude and secretary, against the hub stub. Nothing touched the live system. Output is pasted as printed; warnings about unclosed files in the test code are dropped, the responder's own log lines are dropped, and the checkout path is replaced by REPO. No test failed, so nothing is reported as FAIL.
+Plan: [rebuild-phase-3.md](../plans/rebuild-phase-3.md), sections "Exit tests" and "How each exit test runs on the harness". All runs were made on 2026-12-21 on a fresh checkout of main (d71c0285), on the fake clock, with fakes for gh, claude and secretary, against the hub stub. Nothing touched the live system. Output is pasted as printed; warnings about unclosed files in the test code are dropped, the responder's own log lines are dropped, and the checkout path is replaced by REPO, and lines over 38 columns are wrapped by hand (continuation lines are indented). No test failed, so nothing is reported as FAIL.
 
 | Test | What | Result |
 |---|---|---|
@@ -18,7 +18,8 @@ Plan: [rebuild-phase-3.md](../plans/rebuild-phase-3.md), sections "Exit tests" a
 All 32 scenarios `tests/harness/scenarios/pain-*`, then the test that checks them (`PAIN_E2E=1` runs all 32 inside it), including the wrong-owner check (a wrong owner written into a copy of the catalog fails exactly that RCA's scenario and no other).
 
 ```
-$ tests/harness/run-all-scenarios --only 'pain-*'
+$ tests/harness/run-all-scenarios
+  --only 'pain-*'
 PASS pain-0001-cursor-stuck 2s
 PASS pain-0002-ci-failing 2s
 PASS pain-0003-duplicate-post 3s
@@ -55,14 +56,24 @@ PASS pain-0032-past-due 3s
 ```
 
 ```
-$ PAIN_E2E=1 python3 -I tests/pain/test_rca_cases.py -v
-test_all_pass (__main__.RcaCases.test_all_pass) ... ok
-test_generated_dirs_are_current (__main__.RcaCases.test_generated_dirs_are_current) ... ok
-test_one_scenario_passes (__main__.RcaCases.test_one_scenario_passes) ... ok
-test_one_scenario_per_rca (__main__.RcaCases.test_one_scenario_per_rca) ... ok
+$ PAIN_E2E=1 python3 -I
+  tests/pain/test_rca_cases.py -v
+test_all_pass
+  (__main__.RcaCases.test_all_pass)
+  ... ok
+test_generated_dirs_are_current (__mai
+  n__.RcaCases.test_generated_dirs_are
+  _current) ... ok
+test_one_scenario_passes (__main__.Rca
+  Cases.test_one_scenario_passes) ...
+  ok
+test_one_scenario_per_rca (__main__.Rc
+  aCases.test_one_scenario_per_rca)
+  ... ok
 ok
 
-----------------------------------------------------------------------
+--------------------------------------
+  --------------------------------
 Ran 5 tests in 130.362s
 
 OK
@@ -81,15 +92,33 @@ The scenarios inject the signal the sensor would emit (the table `tests/pain/rca
 Three shapes: the same fingerprint 100 times, 100 subjects of one groupable kind, and a storm of cases. Each ends with one runbook run per case and at most one user message. The test also checks that inhibition (`hub_down`) mutes escalation only.
 
 ```
-$ python3 -I tests/pain/test_flood.py -v
-test_group_needs_same_owner_family_and_a_groupable_kind (__main__.Flood.test_group_needs_same_owner_family_and_a_groupable_kind) ... ok
-test_inhibition_hub_down_mutes_escalation_only (__main__.Flood.test_inhibition_hub_down_mutes_escalation_only) ... ok
-test_shape_1_same_fingerprint_100_signals_one_case (__main__.Flood.test_shape_1_same_fingerprint_100_signals_one_case) ... ok
-test_shape_2_100_subjects_one_groupable_kind_one_case (__main__.Flood.test_shape_2_100_subjects_one_groupable_kind_one_case) ... ok
-test_shape_3_storm_attaches_after_threshold_and_ends_with_one_message (__main__.Flood.test_shape_3_storm_attaches_after_threshold_and_ends_with_one_message) ... 
+$ python3 -I tests/pain/test_flood.py
+  -v
+test_group_needs_same_owner_family_and
+  _a_groupable_kind (__main__.Flood.te
+  st_group_needs_same_owner_family_and
+  _a_groupable_kind) ... ok
+test_inhibition_hub_down_mutes_escalat
+  ion_only (__main__.Flood.test_inhibi
+  tion_hub_down_mutes_escalation_only)
+  ... ok
+test_shape_1_same_fingerprint_100_sign
+  als_one_case (__main__.Flood.test_sh
+  ape_1_same_fingerprint_100_signals_o
+  ne_case) ... ok
+test_shape_2_100_subjects_one_groupabl
+  e_kind_one_case (__main__.Flood.test
+  _shape_2_100_subjects_one_groupable_
+  kind_one_case) ... ok
+test_shape_3_storm_attaches_after_thre
+  shold_and_ends_with_one_message (__m
+  ain__.Flood.test_shape_3_storm_attac
+  hes_after_threshold_and_ends_with_on
+  e_message) ...
 ok
 
-----------------------------------------------------------------------
+--------------------------------------
+  --------------------------------
 Ran 5 tests in 6.999s
 
 OK
@@ -101,13 +130,27 @@ OK
 
 ```
 $ python3 -I tests/pain/test_cap.py -v
-test_count_survives_a_restart (__main__.Cap.test_count_survives_a_restart) ... ok
-test_diagnosis_stops_at_30_min_on_the_fake_clock (__main__.Cap.test_diagnosis_stops_at_30_min_on_the_fake_clock) ... ok
-test_no_fix_escalates_once_and_a_cleared_sensor_closes (__main__.Cap.test_no_fix_escalates_once_and_a_cleared_sensor_closes) ... ok
-test_three_sent_rest_held_digest_first_next_day_never_a_4th (__main__.Cap.test_three_sent_rest_held_digest_first_next_day_never_a_4th) ... ok
-test_time_zone_decides_the_day (__main__.Cap.test_time_zone_decides_the_day) ... ok
+test_count_survives_a_restart (__main_
+  _.Cap.test_count_survives_a_restart)
+  ... ok
+test_diagnosis_stops_at_30_min_on_the_
+  fake_clock (__main__.Cap.test_diagno
+  sis_stops_at_30_min_on_the_fake_cloc
+  k) ... ok
+test_no_fix_escalates_once_and_a_clear
+  ed_sensor_closes (__main__.Cap.test_
+  no_fix_escalates_once_and_a_cleared_
+  sensor_closes) ... ok
+test_three_sent_rest_held_digest_first
+  _next_day_never_a_4th (__main__.Cap.
+  test_three_sent_rest_held_digest_fir
+  st_next_day_never_a_4th) ... ok
+test_time_zone_decides_the_day (__main
+  __.Cap.test_time_zone_decides_the_da
+  y) ... ok
 
-----------------------------------------------------------------------
+--------------------------------------
+  --------------------------------
 Ran 5 tests in 5.994s
 
 OK
@@ -116,19 +159,36 @@ OK
 ## Resilience: kill -9 mid-runbook
 
 ```
-$ python3 -I tests/pain/test_responder.py -v
-test_kill_9_mid_runbook_resumes_without_a_second_case (__main__.Responder.test_kill_9_mid_runbook_resumes_without_a_second_case) ... ok
-test_repeat_merges (__main__.Responder.test_repeat_merges) ... 
+$ python3 -I
+  tests/pain/test_responder.py -v
+test_kill_9_mid_runbook_resumes_withou
+  t_a_second_case (__main__.Responder.
+  test_kill_9_mid_runbook_resumes_with
+  out_a_second_case) ... ok
+test_repeat_merges (__main__.Responder
+  .test_repeat_merges) ...
 ok
-test_self_pain_opens_no_work (__main__.Responder.test_self_pain_opens_no_work) ... ok
-test_signal_opens_one_case_with_owner_and_deadline (__main__.Responder.test_signal_opens_one_case_with_owner_and_deadline) ... 
+test_self_pain_opens_no_work (__main__
+  .Responder.test_self_pain_opens_no_w
+  ork) ... ok
+test_signal_opens_one_case_with_owner_
+  and_deadline (__main__.Responder.tes
+  t_signal_opens_one_case_with_owner_a
+  nd_deadline) ...
 ok
-test_stale_heartbeat_is_seen (__main__.Responder.test_stale_heartbeat_is_seen) ... ok
-test_two_responders_open_one_case (__main__.Responder.test_two_responders_open_one_case) ... ok
-test_unknown_kind_goes_to_manager (__main__.Responder.test_unknown_kind_goes_to_manager) ... 
+test_stale_heartbeat_is_seen (__main__
+  .Responder.test_stale_heartbeat_is_s
+  een) ... ok
+test_two_responders_open_one_case (__m
+  ain__.Responder.test_two_responders_
+  open_one_case) ... ok
+test_unknown_kind_goes_to_manager (__m
+  ain__.Responder.test_unknown_kind_go
+  es_to_manager) ...
 ok
 
-----------------------------------------------------------------------
+--------------------------------------
+  --------------------------------
 Ran 7 tests in 7.764s
 
 OK
@@ -139,12 +199,15 @@ OK
 `systemd-analyze` refuses a file that does not end in `.service`, so the draft was copied to a temp directory under that name first (run on the draft path directly it prints `Failed to prepare filename ... Invalid argument`). Installing the unit stays a manager step.
 
 ```
-$ cp modules/pain/pain-responder.service.draft TMP/pain-responder.service
-$ systemd-analyze verify TMP/pain-responder.service
+$ cp modules/pain/pain-responder.servi
+  ce.draft TMP/pain-responder.service
+$ systemd-analyze verify
+  TMP/pain-responder.service
 $ echo $?
 0
 $ systemd-analyze --version | head -1
-systemd 257 (257-33.el10.alma.2-ga3729bf)
+systemd 257
+  (257-33.el10.alma.2-ga3729bf)
 ```
 
 ## Still open
