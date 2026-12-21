@@ -14,7 +14,6 @@ tmo_run() { reset; rm -f "$T/tip"; cards "$(card "$1" Queued 3 "$W")"; r
 tmo_run 5 61; echo $(( $(date +%s) )) >"$T/tip"; r
 chk "TO1 cut off, branch gained commits -> saved first, Queued, no failure" '[[ $LOG == *"save claude2 5"*"note 5 claude2 timed out at the 60 min run limit; save: saved:"* && $LOG == *"move 5 Queued"* && $LOG != *unlabel* ]] && [ -z "$(sql "select n from fails")" ]'
 chk "TO1b progress is counted, worker freed" '[ -z "$(rows)" ] && python3 -I -c "import sqlite3;print(sqlite3.connect(\"$T/routes.db\").execute(\"select n from timeouts\").fetchone()[0])" | grep -qx 1'
-for i in 2 3; do sql "update timeouts set n=$i"; done
 tmo_run 5 61; echo 0 >"$T/tip"; r
 chk "TO2 cut off, nothing on origin -> failure with timeout + save line" '[[ $LOG == *"ended without a PR (failure 1"*"timed out at the 60 min run limit; save: saved:"* ]]'
 tmo_run 5 61; date +%s >"$T/tip"; r; sql "update timeouts set n=3"; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
@@ -25,3 +24,4 @@ chk "TO4 save fails -> note says failed, route still ends" '[[ $LOG == *"save: N
 rm -f "$T/save-fails"
 tmo_run 5 10; r
 chk "TO5 short run (10 min), no rc -> no save, plain failure" '[[ $LOG != *"save claude2"* && $LOG != *"timed out"* && $LOG == *"ended without a PR (failure 1"* ]]'
+unset ROUTE_TIP_CMD
