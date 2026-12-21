@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""receive-backup-main (#1845, plan rebuild-phase-7 section 5, step 2).
+
+The main host's end of the ship-back: a second forced-command receiver,
+  command="/opt/claude-setup/modules/restore/receive-backup-main",restrict ssh-ed25519 AAAA... takeback
+It reuses the checks of receive-backup (tar read as bytes, size, SHA-256,
+integrity_check, event id == manifest, target name free, disk) by loading
+that file. Unlike receive-backup it keeps every copy (no prune) and writes
+no backup-ok: the copy waits in TAKEBACK_INBOX for `takeback`.
+
+env: TAKEBACK_INBOX (~/takeback-in), RECEIVE_MAX_BYTES, RECEIVE_DISK_MAX_PCT,
+RECEIVE_FAKE_DISK_PCT (tests only). Exit 0 stored, 1 refused.
+"""
+import fcntl, importlib.machinery, importlib.util, json, os, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def load_receive():
+    path = os.path.join(HERE, "receive-backup")
+    loader = importlib.machinery.SourceFileLoader("receive_backup", path)
+    spec = importlib.util.spec_from_loader("receive_backup", loader)
+    m = importlib.util.module_from_spec(spec)
+    loader.exec_module(m)
+    return m
+
+
+def main():
+    rb = load_receive()
+    d = os.environ.get("TAKEBACK_INBOX") or os.path.expanduser("~/takeback-in")
+    os.makedirs(d, exist_ok=True)
+    lock = open(os.path.join(d, ".lock"), "w")  # plain-write: flock handle, never written
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    for n in os.listdir(d):  # left by a killed run
+        if n.startswith(".incoming-") or n.endswith(".incoming"):
+            os.unlink(os.path.join(d, n))
+    cap = int(os.environ.get("RECEIVE_MAX_BYTES") or 268435456)
+    limit = float(os.environ.get("RECEIVE_DISK_MAX_PCT") or 80)
+    try:
+        pct = rb.disk_pct(d)
+        if pct >= limit:
+            raise rb.Refused("disk %.0f%% >= %.0f%%" % (pct, limit))
+        tick, db_tmp, manifest = rb.read_stream(sys.stdin.buffer, d, cap)
+        try:
+            rb.check(db_tmp, manifest, cap)
+            db = os.path.join(d, "hub-%d.db" % tick)
+            js = os.path.join(d, "hub-%d.json" % tick)
+            for p in (db, js):
+                if os.path.lexists(p):
+                    raise rb.Refused("%s exists" % os.path.basename(p))
+            rb.write_atomic(js + ".incoming", json.dumps(manifest, sort_keys=True))
+            os.rename(db_tmp, db)
+            os.rename(js + ".incoming", js)
+            rb.fsync_path(d)
+        finally:
+            for p in (db_tmp, os.path.join(d, "hub-%d.json.incoming" % tick)):
+                if p and os.path.exists(p):
+                    os.unlink(p)
+    except rb.Refused as e:
+        print("receive-backup-main: refused: %s" % e, file=sys.stderr)
+        return 1
+    print("ok hub-%d last_event_id=%d" % (tick, manifest["last_event_id"]))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
