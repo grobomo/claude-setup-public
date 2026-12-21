@@ -49,6 +49,15 @@ t "6 a failed job: the next still runs, exit 1, FAIL named" '[ $rc = 1 ] && grep
 t "7 a job turned off does not run" '! grep -q post-security-digest "$LOG"'
 : > "$LOG"; WEEKLY_REPORT_NOW=2026-12-28T08:31:00-06:00 /usr/bin/python3 -I "$P" --now review-rcas >/dev/null 2>&1
 t "8 --now runs one job at once" '[ "$(ran)" = "review-rcas.py " ]'
+# installer first run (#1864 review): --now loads the unit's env files
+SD=$F/modules/monitoring/security-digest/post-security-digest.py
+printf 'import os\nopen(os.environ["LOG"],"a").write(os.environ.get("DIGEST_REPO","-")+" "+os.environ.get("DIGEST_ISSUE","-")+"\\n")\n' > "$SD"
+mkdir -p "$T/h/.config/claude-setup"
+printf 'DIGEST_REPO=o/r\nDIGEST_ISSUE=7\n' > "$T/h/.config/claude-setup/security-digest.env"
+: > "$LOG"; env -u DIGEST_REPO -u DIGEST_ISSUE HOME=$T/h /usr/bin/python3 -I "$P" --now post-security-digest >/dev/null 2>&1; rc=$?
+t "8b --now reads security-digest.env" '[ $rc = 0 ] && [ "$(cat "$LOG")" = "o/r 7" ]'
+: > "$LOG"; DIGEST_REPO=x/y HOME=$T/h /usr/bin/python3 -I "$P" --now post-security-digest >/dev/null 2>&1
+t "8c a set value wins over the file" '[ "$(cat "$LOG")" = "x/y 7" ]'
 S=$M/weekly-report.service
 t "9 one lock: one ExecStart, under flock" '[ "$(grep -c ^ExecStart= "$S")" = 1 ] && grep -q "^ExecStart=/usr/bin/flock -w [0-9]* %h/.cache/weekly-report.lock " "$S"'
 t "10 OnFailure= raises pain" 'grep -qx "OnFailure=weekly-report-failed.service" "$S" && [ -f "$M/weekly-report-failed.service" ]'

@@ -29,7 +29,8 @@ from atomic_write import write_atomic  # noqa: E402
 
 H = os.path.expanduser("~")
 E = os.environ.get
-ROOT = E("WEEKLY_REPORT_ROOT", H + "/claude-setup")
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = E("WEEKLY_REPORT_ROOT", os.path.realpath(HERE + "/../../.."))
 ON = E("WEEKLY_REPORT_ENABLE_DIR", H + "/.config/claude-setup/weekly-report.d")
 ST = E("WEEKLY_REPORT_STATE_DIR", H + "/.local/state/claude-setup/weekly-report")
 CT = "America/Chicago"
@@ -82,6 +83,32 @@ def last_slot(now, sched):
     return None
 
 
+def load_unit_env():
+    """--now: load the unit's EnvironmentFile= files, as systemd
+    would (#1864 review). Set values win; a missing file is skipped."""
+    try:
+        unit = open(os.path.join(HERE, "weekly-report.service")).read()
+    except OSError:
+        return
+    for line in unit.splitlines():
+        if not line.startswith("EnvironmentFile="):
+            continue
+        f = line.split("=", 1)[1].lstrip("-").replace("%h", H)
+        try:
+            rows = open(f).read().splitlines()
+        except OSError:
+            continue
+        for r in rows:
+            r = r.strip()
+            if not r or r.startswith("#") or "=" not in r:
+                continue
+            k, v = r.split("=", 1)
+            v = v.strip()
+            if len(v) > 1 and v[0] == v[-1] and v[0] in "'\"":
+                v = v[1:-1]
+            os.environ.setdefault(k.strip(), v)
+
+
 def run_job(name, timeout, steps):
     env = dict(os.environ, R=ROOT, M=DR, GH=H + "/.local/bin/gh",
                S=H + "/.local/state/claude-setup/reflection")
@@ -110,6 +137,8 @@ def main(a):
     if a and not only:
         print(__doc__, file=sys.stderr)
         return 2
+    if only:
+        load_unit_env()
     os.makedirs(ST, exist_ok=True)
     bad = []
     for n, sched, timeout, steps in JOBS:

@@ -119,10 +119,17 @@ else
   echo "- Office watchdog: not installed"
 fi
 # Major digest (#1153): last success older than DIGEST_MAX_H (13 h) is
-# an alarm, only when its job is on in weekly-report.timer (#1864).
+# an alarm when it is scheduled: its job is on in weekly-report.timer
+# (#1864), or the old major-digest.timer is still enabled (the time
+# between deploy and switch-over).
 # Env (tests): SYSTEMCTL_CMD, WEEKLY_REPORT_ENABLE_DIR.
-if [ -e "${WEEKLY_REPORT_ENABLE_DIR:-$HOME/.config/claude-setup/weekly-report.d}/major-digest" ] \
-  && timeout -k 5 5 "${SYSTEMCTL_CMD:-systemctl}" --user is-enabled -q weekly-report.timer >/dev/null 2>&1; then
+sc_on() {
+  timeout -k 5 5 "${SYSTEMCTL_CMD:-systemctl}" --user \
+    is-enabled -q "$1" >/dev/null 2>&1
+}
+WD=${WEEKLY_REPORT_ENABLE_DIR:-$HOME/.config/claude-setup/weekly-report.d}
+if sc_on major-digest.timer \
+  || { [ -e "$WD/major-digest" ] && sc_on weekly-report.timer; }; then
   DK=$ST/major-digest-ok
   if [ -f "$DK" ]; then
     da=$(( ($(date +%s) - $(date -r "$DK" +%s)) / 3600 ))
