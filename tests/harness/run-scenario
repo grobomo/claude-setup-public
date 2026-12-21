@@ -47,6 +47,7 @@ if [ "$container" = 1 ]; then
     command -v podman >/dev/null || { echo "skip run-scenario $name: podman not installed"; exit 77; }
     img=localhost/claude-harness:1755
     podman build -q -t "$img" -f "$here/Containerfile" "$here" >/dev/null || { echo "FAIL: podman build"; exit 1; }
+    "$repo/tools/check-container-exec" "$img" >&2 || { echo "FAIL: container cannot exec mounted scripts (#1926)"; exit 1; }
     timeout "$limit" podman run --rm -e HARNESS_NO_SLOT=1 --network none --memory 256m \
         -v "$repo:/repo:ro" -e HUB_STUB="/repo/${stub#"$repo"/}" -e HUB_REAL="/repo/${stub#"$repo"/}" -e HARNESS_FREEZE_CLOCK="${HARNESS_FREEZE_CLOCK:-0}" \
         "$img" /repo/tests/harness/run-scenario --target "$target" "$name"
