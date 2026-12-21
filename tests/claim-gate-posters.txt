@@ -11,10 +11,10 @@ tools/route-prs|mention|reads only; posts nothing
 tools/route-start|exempt|two_processes: fixed router text, no result claim
 tools/route-act|exempt|fixed "[auto-review] changes" text built by the script
 tools/deploy-main|exempt|fixed deploy notes, machine text
-tools/post-major-digest|exempt|fixed twice-daily digest, machine text
+tools/post-major-digest|exempt|fixed twice-daily digest, posts with the L4 service voice (#1823)
 tools/build-merge-batch|exempt|gh pr create with fixed batch body
-tools/approval-queue|exempt|gh pr create with fixed retire body
-tools/finish-deploy-requests|exempt|gh pr create with fixed retire body
+tools/approval-queue|exempt|queue ask and notes post with the L4 service voice (#1823); retire PR body fixed
+tools/finish-deploy-requests|exempt|notes post with the L4 service voice (#1823); retire PR body fixed
 tools/grade-worker-pr|mention|help text only
 tools/dispatch-queued-cards|mention|comment text only
 tools/audit-manager-role|mention|comment text only

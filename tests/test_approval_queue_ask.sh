@@ -39,6 +39,7 @@ a = sys.argv[1:]; S = os.environ["GHSTATE"]
 if a[0] == "add-local":  # #683: run-queue-ask.sh alert -> one line
     if os.environ.get("ALERT_FAILS"): sys.exit(1)
     open(f"{S}/alerts", "a").write(a[1] + " " + a[2] + "\n"); sys.exit(0)
+if a[:2] == ["say", "--as"]: a = ["say"] + a[3:]  # #1823 service voice
 if a[1] == "--no-ask":  # card note (#652): keep it, no comment
     open(f"{S}/notes", "a").write(" ".join(a[2:]).replace("\n", " ") + "\n"); sys.exit(0)
 assert a[0] == "say" and a[2] == "-F", a
@@ -252,6 +253,7 @@ rm "$T/plans/other.md"
 bad() { printf '# Steps on main\n/bin/false %s\n' "$1" > "$R/wiki/queue/40.steps"; g add -A && g commit -qm "b$1" && g push -q origin HEAD:main && g fetch -q; }
 bad 1; out=$(env -u REPO sh "$W" 2>&1); rc=$?
 t "W4b failure: exit 1, FAILED log line, ONE alert" '[ $rc -eq 1 ] && tail -n 1 "$WL" | grep -q "FAILED (exit 1): approval-queue: .*not on the allowlist" && [ "$(wc -l < "$T/st/alerts")" = 1 ] && grep -q "^alert queue-ask failed: " "$T/st/alerts"'
+t "W4c (#1823) log names a kept file with the full output" 'kf=$(tail -n 1 "$WL" | sed -n "s/.*full output: //;s/)\$//p"); [ -s "$kf" ] && grep -q "allowlist" "$kf"'
 out=$(env -u REPO sh "$W" 2>&1); rc=$?
 t "W5 same failure again: no second alert" '[ $rc -eq 1 ] && [ "$(wc -l < "$T/st/alerts")" = 1 ]'
 printf '# Steps on main\n/bin/true w\n' > "$R/wiki/queue/40.steps"; g add -A && g commit -qm fix && g push -q origin HEAD:main && g fetch -q
