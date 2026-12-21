@@ -8,7 +8,6 @@
 set -u
 export FILES_GIT_REMOTE=off  # #1587: these cases use the fake gh compare
 export REVIEW_GATE=block  # old cases; #948 block unsets it
-export ROUTE_REVIEW=off  # #1931: never start the real reviewer
 unset PUBLIC_REPO  # #777: the caller's PUBLIC_REPO beats board.env in the sweep
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
