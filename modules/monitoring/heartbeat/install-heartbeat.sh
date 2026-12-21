@@ -73,6 +73,12 @@ echo "timer enabled (every 15 min)"
 systemctl --user enable --now check-manager-session.timer \
   >/dev/null 2>&1 || fail "Could not enable" "check-manager-session.timer"
 echo "manager alarm on (every 5 min)"
+# #1870: the off-host app check is a health check now; drop the old timer.
+systemctl --user disable --now check-app-from-other-host.timer \
+  >/dev/null 2>&1 || true
+rm -f "$HOME/.config/systemd/user/check-app-from-other-host.timer" \
+  "$HOME/.config/systemd/user/check-app-from-other-host.service"
+systemctl --user daemon-reload
 
 box "STEP 3 of 3: FIRST HEARTBEAT"
 systemctl --user start send-heartbeat.service \

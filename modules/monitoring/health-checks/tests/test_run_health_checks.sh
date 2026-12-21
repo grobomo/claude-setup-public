@@ -814,6 +814,31 @@ check("30f --run unknown NAME: exit 2, says so, state untouched",
       rc == 2 and "unknown check: nosuch" in out
       and json.load(open(STATE))["flaky"]["last_min"] == b + 201, (rc, out))
 
+# 31 #1870: the folded app-from-other-host and claude-code-verify checks,
+# taken from the REAL checks.conf, run from the runner; failure -> card.
+import shutil
+real = open(os.path.join(d, "checks.conf")).read().splitlines()
+lines = [l for l in real if re.match(r"(app-from-other-host|claude-code-verify) ", l)]
+for w in ("check-app-from-other-host.sh", "check-claude-code-verify.sh"):
+    shutil.copy(os.path.join(d, "checks", w), m + "/checks/" + w)
+open(t + "/fakeapp", "w").write("#!/bin/sh\necho app probe\nexit 1\n")
+open(t + "/fakedaily", "w").write("#!/bin/sh\nexit 0\n")
+os.makedirs(t + "/vst", exist_ok=True)
+open(t + "/vst/ALERT-claude-binary", "w").write("binary mismatch\n")
+open(t + "/app.env", "w").write("APP_CHECK_URL=x\n")
+os.environ.update(APP_CHECK_CONF=t + "/app.env", APP_CHECK_SCRIPT=t + "/fakeapp",
+                  DAILY=t + "/fakedaily", STATE_DIR=t + "/vst")
+if os.path.exists(STATE): os.remove(STATE)
+if os.path.exists(cards): os.remove(cards)
+conf("\n".join(lines) + "\n")
+rc, out = run(1440 * 200 + max(slot("claude-code-verify", 1440), slot("app-from-other-host", 1)))
+check("31a real conf has both folded lines", len(lines) == 2, lines)
+check("31b both folded checks run from the runner and fail",
+      "app-from-other-host: FAIL" in out and "claude-code-verify: FAIL" in out, out)
+cs = open(cards).read() if os.path.exists(cards) else ""
+check("31c a failing folded check raises its card",
+      "app-from-other-host" in cs and "claude-code-verify" in cs, cs)
+
 print("---"); print("failed", fails)
 sys.exit(1 if fails else 0)
 PY

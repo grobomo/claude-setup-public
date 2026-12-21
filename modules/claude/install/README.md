@@ -23,9 +23,11 @@ Why not trust install.sh alone: it checks the SHA256 but not the
 manifest's GPG signature (read 2026-12-07), so a tampered download
 server could serve a matching pair.
 
-## Daily check (user timer)
-    sh install-claude-code-verify.sh        # undo: ... undo
-`claude-code-verify.timer` runs check-claude-code-daily.sh once a day
+## Daily check (health check, #1870)
+It was a user timer; it is now the `claude-code-verify` line in
+modules/monitoring/health-checks/checks.conf (every 24h, card on
+failure). `sh install-claude-code-verify.sh` only removes the old
+timer. The check runs check-claude-code-daily.sh once a day
 (auto-updates swap the binary). Verified: stamp in
 ~/.local/state/claude-setup/claude-code-verified. Mismatch: an
 `ALERT-claude-binary` file that every session start shows until it is
