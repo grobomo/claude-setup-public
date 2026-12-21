@@ -10,7 +10,7 @@ within 60 min of the alert on the fake clock, event id loss <= one tick of event
 integrity_check ok, restored hub answers /health and its newest event equals the copy's.
 env from run-scenario: HUB_CLOCK_FILE REPO HARNESS_DIR. Exit 0 pass, 1 fail.
 """
-import atexit, glob, hashlib, io, json, math, os, re, shutil, signal, sqlite3, subprocess, sys, tarfile, tempfile, time
+import atexit, glob, hashlib, io, json, math, os, re, shutil, signal, sqlite3, subprocess, sys, tarfile, tempfile
 
 REPO = os.environ["REPO"]
 HARNESS = os.environ["HARNESS_DIR"]
@@ -107,11 +107,7 @@ hub = subprocess.Popen([sys.executable, "-I", os.path.join(REPO, "modules", "hub
                         "--test-mode"], env=dict(os.environ, HUB_CLOCK_FILE=CLOCK), stdout=open(os.path.join(T, "hub.log"), "w"),
                        stderr=subprocess.STDOUT)
 pids.append(hub.pid)
-for _ in range(100):
-    if os.path.exists(SOCK):
-        break
-    time.sleep(0.1)
-else:
+if subprocess.run([sys.executable, "-I", os.path.join(HARNESS, "waitsock.py"), SOCK]).returncode != 0:
     fail("main hub did not start")
 
 # --- 2 h on main: writes, ping, backup shipped each minute
