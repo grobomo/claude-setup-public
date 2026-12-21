@@ -147,6 +147,17 @@ class Contract(unittest.TestCase):
         self.assertEqual(len(set(res)), 1)
         self.assertEqual(route("GET", "/cases")["cases"][0]["signal_count"], 10)
 
+    def test_v3_case_state_compare_and_set(self):  # #1779
+        c = route("POST", "/pain", body={"kind": "k", "text": "x", "fingerprint": "f"})
+        p = "/cases/%s/state" % c["id"]
+        out = route("POST", "/cases/{id}/state", p, {"state": "runbook", "expect": "open", "owner": "o", "deadline": 9})
+        self.assertEqual((out["state"], out["owner"], out["deadline"]), ("runbook", "o", 9))
+        self.assertEqual(events()[-1]["type"], "case.state")
+        n = len(events())
+        st, err = call("POST", p, {"state": "runbook", "expect": "open"})  # the loser of a race
+        self.assertEqual((st, err["error"], len(events())), (409, "conflict", n))
+        self.assertEqual(call("POST", p, {"state": "closed", "expect": "runbook"})[0], 400)  # close is /close
+
     def test_messages_verdicts_journal(self):
         m = route("POST", "/messages", body={"to": "bob", "type": "note", "body": "hi"})
         self.assertEqual(m["from"], "alice")
@@ -214,6 +225,7 @@ class Contract(unittest.TestCase):
         d = route("POST", "/deadlines", body={"due_at": 1})
         route("POST", "/deadlines/{id}/fire", "/deadlines/%s/fire" % d["id"], {})
         c = route("POST", "/pain", body={"kind": "k", "text": "x"})
+        route("POST", "/cases/{id}/state", "/cases/%s/state" % c["id"], {"state": "runbook", "expect": "open"})
         route("POST", "/cases/{id}/close", "/cases/%s/close" % c["id"], {})
         got = {e["type"] for e in events()}
         for r in CONTRACT["routes"]:

@@ -18,3 +18,7 @@ Checked against each RCA page's cause chain. Runbooks that would not fix the cau
 A new wiki/rca page needs a row in `catalog.json` `rcas`, in tests/pain/rca-signals.json, and in the owner list of tests/pain/test_catalog.py, or the test fails.
 
 Test: `python3 -I tests/pain/test_catalog.py`.
+
+## Responder core (#1779, step 3)
+
+`responder.py`: a hub client, plain code. For a case in `open` it claims the case (a hub task `pain.case` and its lease), sets owner, runbook and deadline from the catalog and state `runbook` in one compare-and-set (`POST /cases/{id}/state`, contract v3), runs the runbook, then sets `verifying` (the sensor check is step 4). Repeats merge in the hub, so the responder skips a case already past `open`. A responder killed mid-runbook leaves its lease; when it expires the next responder resumes the case in `runbook` (runbooks are idempotent). Heartbeat: a leased task `pain.responder.heartbeat` per name; `stale_responders()` lists expired ones. Cases from `pain.responder` itself are never handled. Test: `python3 -I tests/pain/test_responder.py`.
