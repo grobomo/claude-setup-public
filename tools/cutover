@@ -5,10 +5,16 @@
 #        cutover is-new PAIR exit 0 if new or retired, else 1
 #        cutover guard PAIR WHO WHAT  exit 0 = write, 1 = skip (logs
 #          when new; BREAK_GLASS=1 writes, #1835)
+#        cutover release-builds SLOTS  JSON list of held cards on
+#          stdin; prints ids to release, one per line (#1924)
+#        cutover rehold-builds  JSON list of held ids on stdin;
+#          prints ids to hold again (#1924)
 # PAIR: replies, review, builds, board. Env: STATE (or CUTOVER_STATE),
 # CUTOVER_HUB_SOCKET (journal; spool line if the hub is down).
 here=$(dirname "$(readlink -f "$0")")
-exec python3 -I - "$here/../modules/cutover" "$@" <<'PY'
+# The script goes in -c (not stdin) so release-builds can read JSON on stdin.
+py=$(cat <<'PY'
+import json
 import sys
 sys.path.insert(0, sys.argv[1])
 import cutover
@@ -18,6 +24,11 @@ try:
         print(cutover.get(a[1]))
     elif len(a) == 2 and a[0] == "is-new":
         sys.exit(0 if cutover.is_new(a[1]) else 1)
+    elif len(a) == 2 and a[0] == "release-builds":
+        print("\n".join(str(i) for i in cutover.release_builds(
+            json.load(sys.stdin), int(a[1]))))
+    elif len(a) == 1 and a[0] == "rehold-builds":
+        print("\n".join(str(i) for i in cutover.rehold_builds(json.load(sys.stdin))))
     elif len(a) == 4 and a[0] == "guard":
         sys.exit(0 if cutover.guard(a[1], a[2], a[3]) else 1)
     elif len(a) == 2:
@@ -27,3 +38,5 @@ try:
 except ValueError as e:
     sys.exit("cutover: %s" % e)
 PY
+)
+exec python3 -I -c "$py" "$here/../modules/cutover" "$@"
