@@ -2,6 +2,7 @@
 # Tests for the two folded checks (#1870): wrappers, checks.conf lines,
 # runner end-to-end is in test_run_health_checks.sh (31). Old timer units gone, installers disable them.
 D=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck disable=SC2034  # used inside eval strings
 R=$(cd "$D/../../.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 fails=0
