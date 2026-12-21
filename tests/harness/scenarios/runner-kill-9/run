@@ -1,0 +1,5 @@
+#!/bin/bash
+# runner-kill-9 (#1780, plan rebuild-phase-4 exit tests 1 and 2): see drive.py.
+# Env from run-scenario: HUB_SOCK HUB_CLOCK_FILE REPO HARNESS_DIR STUB_PID.
+export PYTHONPATH=
+exec python3 -I "$HARNESS_DIR/scenarios/runner-kill-9/drive.py"
