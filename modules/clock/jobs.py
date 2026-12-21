@@ -70,7 +70,7 @@ def run_job(job, state_dir, hub, tick_no):
         _pain(hub, name, tick_no, job["error"])
         return "bad"
     os.makedirs(state_dir, exist_ok=True)
-    lock = open(os.path.join(state_dir, name + ".lock"), "w")
+    lock = open(os.path.join(state_dir, name + ".lock"), "w")  # plain-write: empty flock file, no content
     try:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
