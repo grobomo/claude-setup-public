@@ -77,7 +77,7 @@ First-time steps, on the second server, as your normal user (needs
 `gh` logged in with issue rights on the repo):
 1. Write `~/.config/claude-setup/app-check.env`:
 
-       APP_CHECK_URL=http://H:PORT/health
+       APP_CHECK_URL=http://H:P/health
        APP_CHECK_REPO=OWNER/REPO
        APP_CHECK_NOTIFY=YOUR-LOGIN
 
