@@ -26,7 +26,9 @@ A ping that cannot be sent exits 1 with one line on stderr: the missing ping is 
 
 On the receiving host, one line per sender in `~/.ssh/authorized_keys` (OpenSSH `sshd(8)`, AUTHORIZED_KEYS FILE FORMAT):
 
-    command="/opt/claude-setup/modules/deadman/deadman-record",restrict ssh-ed25519 AAAA... deadman-ping
+- Options field: `command="/opt/claude-setup/modules/deadman/deadman-record",restrict`
+- Then the key type, the key and a comment, as usual: `ssh-ed25519 AAAA... deadman-ping`
+- All on one line, options first, one space before the key type.
 
 `restrict` switches off pty, port, agent and X11 forwarding. The command the client asks for (`SSH_ORIGINAL_COMMAND`) is never read. `deadman-record` reads one line from stdin: `ping ok|fail|repair-ok SECONDS` or `vps-ok SECONDS`; anything else exits 2 and writes nothing. The sender sets `DEADMAN_SEND_CMD` to `ssh -T -o BatchMode=yes HOST` (default, host from `DEADMAN_HOST`). A test (`tests/deadman/test_channels.py`) sets `SSH_ORIGINAL_COMMAND` to a shell command and shows it does not run.
 
