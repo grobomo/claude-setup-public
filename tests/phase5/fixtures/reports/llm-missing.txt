@@ -1,0 +1,2 @@
+free is 40G.
+Evidence: evidence/gone.txt
