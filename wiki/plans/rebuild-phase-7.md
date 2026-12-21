@@ -192,7 +192,7 @@ Official docs:
 
 Practitioner writing (opinion, from web search 2026-12-21):
 
-- No assurance on scheduled jobs: https://github.com/orgs/community/discussions/27130
+- No assurance on scheduled jobs: GitHub community discussion 27130
 - Hackernoon, a GitHub Actions cron job can disappear: https://hackernoon.com/your-github-actions-cron-job-can-disappear-without-failing
 - Keepalive for scheduled workflows: https://dev.to/gautamkrishnar/how-to-prevent-github-from-suspending-your-cronjob-based-triggers-knf
 - Uptime Kuma vs Healthchecks: https://selfhosting.sh/compare/uptime-kuma-vs-healthchecks/
