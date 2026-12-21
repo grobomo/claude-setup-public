@@ -1,5 +1,5 @@
-# 0165: Phase 5 pair 3 retire list: keep shared adapters, find a home for the wake jobs, prep the heartbeat readers (#1935)
-<!-- Index: 0165 Phase 5 pair 3 retire list: open questions 1-3 answered || accepted -->
+# 0166: Phase 5 pair 3 retire list: keep shared adapters, find a home for the wake jobs, prep the heartbeat readers (#1935)
+<!-- Index: 0166 Phase 5 pair 3 retire list: open questions 1-3 answered || accepted -->
 Topics: workers
 
 Status: accepted, 2026-12-21. Part of #1728. Answers the open questions in wiki/plans/retire-list-phase5-pair3.md (PR 1710).
