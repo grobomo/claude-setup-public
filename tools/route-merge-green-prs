@@ -199,6 +199,7 @@ def log(msg):
 
 
 PENDING_REVIEW_SECS = 3600  # #1868
+ALERT_EVERY_SECS = 86400  # #1868: one no-review alert a day
 
 
 def call(cmd, *args, timeout=300):
@@ -668,23 +669,34 @@ class Sweep:
         secretary alert, then done."""
         pend = [e for e in self.state_list("review-pending.json")
                 if isinstance(e, dict)]
+        late = []
         for e in pend:
             n, card, head = str(e.get("pr")), str(e.get("card")), e.get("head") or ""
             who = f"PR {n} (#{card}, pending review)"
             if self.review_text(n, head) is not None:
                 self.followup(who, n, card, head)
             elif self.now() - float(e.get("at") or 0) >= PENDING_REVIEW_SECS:
-                log(f"{who}: no auto-review after 60 min; alert")
-                call(self.sec, "add-local", "alert", f"PR {n} merged, no auto-review",
-                     f"PR {n} (card #{card}) merged {PENDING_REVIEW_SECS // 60} min"
-                     " ago and no auto-review file ever appeared (head"
-                     f" {head[:7]}).")
-                done = self.state_list("review-followups.json")
-                done.append(n)
-                self.save_list("review-followups.json", done)
-                self.save_list("review-pending.json",
-                               [x for x in self.state_list("review-pending.json")
-                                if str(x.get("pr")) != n])
+                late.append((n, card, head))
+        # Many merges never get a review (it refuses merged PRs), so send
+        # at most one alert per 24 h listing all of them; until then they
+        # stay pending and join the next alert.
+        last = self.seen.get("lastNoReviewAlert")
+        if not late or (last is not None
+                        and self.now() - float(last) < ALERT_EVERY_SECS):
+            return
+        log(f"{len(late)} PR(s) with no auto-review after 60 min; one alert")
+        lines = "\n".join(f"PR {n} (card #{c}, head {h[:7]})" for n, c, h in late)
+        call(self.sec, "add-local", "alert",
+             f"{len(late)} merged PR(s), no auto-review",
+             f"No auto-review file appeared {PENDING_REVIEW_SECS // 60} min"
+             f" after the merge of:\n{lines}")
+        self.seen["lastNoReviewAlert"] = self.now()
+        gone = {n for n, _, _ in late}
+        done = self.state_list("review-followups.json")
+        self.save_list("review-followups.json", done + sorted(gone - set(done)))
+        self.save_list("review-pending.json",
+                       [x for x in self.state_list("review-pending.json")
+                        if str(x.get("pr")) not in gone])
 
     def backfill_followups(self):
         """#1868, once: merged PRs (7 days) marked done whose newest
@@ -1483,7 +1495,7 @@ class Sweep:
             self.rerun_flakes(budget - (time.monotonic() - start))
             self.heal_part_of()
         self.seen = {k: v for k, v in self.seen.items()
-                     if k in open_now or k in ("blockers", "blockers_at", "refresh", "trainred", "flakes_at", "cursor", "cursor_ok", "busy", "healed", "heal_at", "backfill1868")
+                     if k in open_now or k in ("blockers", "blockers_at", "refresh", "trainred", "flakes_at", "cursor", "cursor_ok", "busy", "healed", "heal_at", "backfill1868", "lastNoReviewAlert")
                      or (k.startswith("noroute:") and k[8:] in open_now)
                      or (k.startswith("hm:") and k[3:] in open_now)
                      or (k.startswith("ok:") and k[3:] in open_now)

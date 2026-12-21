@@ -77,6 +77,26 @@ sw.sweep_pending()
 check("after alert: no second alert, done",
       count("sec") == 1 and "8" in sw.state_list("review-followups.json") and not pend())
 
+# three PRs time out in one tick: one alert listing all
+for k in ("21", "22", "23"):
+    sw.followup("PR " + k, k, "5", k * 20)
+clock[0] += 86400 + 3601  # past the 24 h alert window
+sw.sweep_pending()
+check("3 timeouts: one more alert", count("sec") == 2)
+body = [l for l in open(log) if l.startswith("sec") and "3 merged" in l]
+check("alert names all three", len(body) == 1
+      and all(f"PR {k} " in open(log).read() for k in ("21", "22", "23")))
+check("3 timeouts: all done, none pending", not pend()
+      and {"21", "22", "23"} <= set(sw.state_list("review-followups.json")))
+# a fourth within 24 h waits, then joins the next alert
+sw.followup("PR 24", "24", "5", "4" * 40)
+clock[0] += 3601
+sw.sweep_pending()
+check("within 24h: no alert, still pending", count("sec") == 2 and len(pend()) == 1)
+clock[0] += 86400
+sw.sweep_pending()
+check("after 24h: next alert", count("sec") == 3 and not pend())
+
 # backfill: PR 9 marked done with a changes review and no card
 sw.save_list("review-followups.json", ["9"])
 open(f"{T}/rv/pr-9-{'f' * 12}-1.md", "w").write(REVIEW)
