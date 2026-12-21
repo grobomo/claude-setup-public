@@ -1,0 +1,11 @@
+# Pain runbook allow-list (#1785): one runbook name per line, nothing else runs.
+# The responder refuses any other name (case goes to diagnosing). Keep in step
+# with "runbooks" in catalog.json (tests/pain/test_runbooks.py checks it).
+retry-task
+restart-unit
+resync-from-hub
+requeue-review
+freeze-merges
+restore-handoff
+slow-down
+diagnose-only

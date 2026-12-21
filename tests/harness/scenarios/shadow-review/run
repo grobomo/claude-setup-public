@@ -1,0 +1,30 @@
+#!/bin/bash
+# shadow-review (#1807, plan rebuild-phase-5 step 10).
+# Seeded PRs: match, unsafe (new ok, manager changes), differs (new changes,
+# manager ok), missing (no verdict 60 min after CI green), pending (inside the
+# 60 min). A PR pushed to a new head sha does not reuse the old verdict. The
+# 11th run of a day is refused. No gh call at all (no GitHub write).
+# Env from run-scenario: REPO, FAKE_GH_LOG. No hub is used.
+fail() { echo "FAIL: $*"; exit 1; }
+out=$(python3 -I - "$REPO" <<'PY'
+import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location("rs", sys.argv[1] + "/modules/phase5/review_shadow.py")
+rs = importlib.util.module_from_spec(spec); spec.loader.exec_module(rs)
+H, NOW = 3600, 1700000000
+def pr(n, s, g=NOW - 2 * H): return {"pr": n, "sha": s, "tier": "S", "ci_green_at": g}
+def v(n, s, x): return {"pr": n, "sha": s, "verdict": x, "at": NOW - H}
+prs = [pr(1, "a"), pr(2, "b"), pr(3, "c"), pr(4, "d"), pr(5, "e", NOW - 600), pr(6, "g2")]
+verdicts = [v(1, "a", "ok"), v(2, "b", "ok"), v(3, "c", "changes"), v(6, "g1", "ok")]
+reviews = [v(i, s, x) for i, s, x in [(1, "a", "ok"), (2, "b", "changes"), (3, "c", "ok"),
+                                      (4, "d", "ok"), (5, "e", "ok"), (6, "g2", "changes")]]
+print(json.dumps(sorted((r["key"], r["class"]) for r in rs.compare(prs, verdicts, reviews, NOW))))
+print(len(rs.to_start([pr(i, "x") for i in range(30)], [], [NOW - 60] * 10, NOW)))
+print(len(rs.to_start([pr(i, "x") for i in range(30)], [], [NOW - 60] * 4, NOW)))
+PY
+)
+want='[["1@a", "match"], ["2@b", "unsafe"], ["3@c", "differs"], ["4@d", "missing"], ["6@g2", "missing"]]'
+[ "$(echo "$out" | sed -n 1p)" = "$want" ] || fail "classes: $(echo "$out" | sed -n 1p)"
+[ "$(echo "$out" | sed -n 2p)" = 0 ] || fail "11th run of the day was allowed"
+[ "$(echo "$out" | sed -n 3p)" = 6 ] || fail "cap arithmetic"
+[ ! -s "${FAKE_GH_LOG:-/dev/null}" ] || fail "gh was called: $(cat "$FAKE_GH_LOG")"
+echo ok

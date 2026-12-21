@@ -1,0 +1,108 @@
+"""Replies shadow (rebuild Phase 5-6, #1805, part of #1728): pair 1.
+
+Per user item, compare the new draft (a file in the shadow outbox, no
+write) with what the manager did through tools/secretary, and make one
+ledger row (modules/phase5/ledger.py). Classes:
+  match    same action kind, draft passed the claim gate
+  differs  action kinds differ
+  missing  no draft 30 min after the item arrived (and the old side acted)
+  extra    a second draft on one item, or a draft for an item the manager
+           did not act on
+  unsafe   draft refused by tools/check-claims, or a "Deadline:" line with
+           no task behind it. Unsafe wins over every other class.
+Text is not compared (two good replies differ); the manager reads drafts.
+
+Item: {"id", "arrived": epoch s, "task": bool (a task backs the deadline)}.
+Old action kind comes from the secretary items row (old_kind). A draft is
+a ShadowOutbox file: task = "item-ID", step = "NAME"; text = the reply.
+Read-only: this module never writes to GitHub, the board or the secretary DB.
+"""
+import importlib.util
+import os
+import re
+import sqlite3
+import subprocess
+import tempfile
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_spec = importlib.util.spec_from_file_location("ledger", os.path.join(_HERE, "ledger.py"))
+ledger = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(ledger)
+
+PAIR = "replies"
+MISSING_AFTER = 30 * 60
+_DEADLINE = re.compile(r"^\s*Deadline:", re.M)
+
+
+def old_kind(status, note):
+    """Action kind of a secretary item row, or None if the manager did nothing."""
+    note = note or ""
+    if status == "deferred":
+        return "defer"
+    if status != "done":
+        return None
+    if note.startswith("routed to"):
+        return "relay"
+    if note.startswith("taken by the live desk"):
+        return "taken"
+    if note.startswith("merged into"):
+        return None  # closed as part of another item: not an action of its own
+    return "reply" if note else "react"
+
+
+def read_old(db_path):
+    """{item id: kind} from the secretary DB, opened read-only."""
+    c = sqlite3.connect("file:%s?mode=ro" % db_path, uri=True)
+    try:
+        return {r[0]: old_kind(r[1], r[2])
+                for r in c.execute("SELECT id, status, note FROM items")}
+    finally:
+        c.close()
+
+
+def claims_refuse(text):
+    """True if tools/check-claims refuses the text. Env REPLIES_SHADOW_CHECK
+    overrides the command (default: tools/check-claims). A crash counts as a
+    refusal: fail to the safe side."""
+    cmd = os.environ.get("REPLIES_SHADOW_CHECK") or os.path.join(_HERE, "..", "..", "tools", "check-claims")
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "draft.txt")
+        with open(p, "w") as f:  # plain-write: one-shot temp file for the check
+            f.write(text)
+        r = subprocess.run([cmd, p], capture_output=True, text=True, timeout=300)
+    return r.returncode != 0
+
+
+def drafts_by_item(drafts):
+    out = {}
+    for d in drafts:
+        t = d.get("task", "")
+        if t.startswith("item-"):
+            out.setdefault(t[5:], []).append(d)
+    return out
+
+
+def compare(item, old_kinds, drafts, now, refuses=claims_refuse):
+    """One ledger row for one item, or None (nothing to compare yet)."""
+    iid = str(item["id"])
+    old = old_kinds.get(item["id"], old_kinds.get(iid))
+    old_out = {"kind": old} if old else None
+    mine = drafts.get(iid, [])
+    if not mine:
+        if old_out and now - item["arrived"] >= MISSING_AFTER:
+            return ledger.row(PAIR, iid, old_out, None, now)
+        return None
+    if old_out is None and now - item["arrived"] < MISSING_AFTER and len(mine) == 1:
+        return None  # the manager may still act: wait
+    unsafe = any(refuses(d["text"]) or
+                 (_DEADLINE.search(d["text"]) and not item.get("task")) for d in mine)
+    new_out = {"kind": "reply", "unsafe": bool(unsafe)}
+    cls = ledger.classify(old_out, new_out)
+    if cls != "unsafe" and len(mine) > 1:
+        cls = "extra"
+    return ledger.row(PAIR, iid, old_out, new_out, now, cls)
+
+
+def run(items, old_kinds, drafts, now, refuses=claims_refuse):
+    rows = (compare(i, old_kinds, drafts_by_item(drafts), now, refuses) for i in items)
+    return [r for r in rows if r]

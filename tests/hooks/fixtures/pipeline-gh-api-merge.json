@@ -1,0 +1,13 @@
+{
+ "row": "pipeline-gh-api-merge",
+ "source": "test_deny_pipeline_actions.sh",
+ "deny": [
+  "gh api repos/o/r/pulls/1/merge -X PUT",
+  "gh api -X PUT repos/o/r/pulls/1/merge",
+  "timeout 9 gh api repos/o/r/pulls/1/merge -X PUT"
+ ],
+ "allow": [
+  "gh api repos/o/r/pulls/1",
+  "gh api repos/o/r/pulls/1/files"
+ ]
+}

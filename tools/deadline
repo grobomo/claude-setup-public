@@ -1,0 +1,4 @@
+#!/bin/sh
+# deadline: add / done / list manager deadlines; tick sends the two phone alerts (#1730).
+# See modules/comms-app/deadline_push.py. State in STATE_DIR.
+exec python3 -I "$(dirname "$0")/../modules/comms-app/deadline_push.py" "$@"

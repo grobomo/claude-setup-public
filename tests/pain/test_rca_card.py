@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""RCA card request on the hub stub (#1794).
+usage: python3 -I tests/pain/test_rca_card.py
+"""
+import json, os, sys, unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _stub  # noqa: E402
+import rca_card  # noqa: E402
+
+DAY = 86400
+
+
+class Rca(_stub.StubCase):
+    def case_for(self, fp="fp1", signals=1):
+        for _ in range(signals):
+            st, c = self.call("POST", "/pain", {"kind": "ci_failing", "text": "x", "fingerprint": fp})
+        self.call("POST", "/cases/%s/close" % c["id"], {})
+
+    def msgs(self):
+        return self.call("GET", "/messages?to=" + rca_card.TO)[1]["messages"]
+
+    def check(self, **kw):
+        self.ghs = getattr(self, "ghs", [])
+        return rca_card.check(self.call, "fp1", gh=lambda t, b: self.ghs.append((t, b)), **kw)
+
+    def test_three_cases_in_7_days_make_one_dry_run_request(self):
+        for _ in range(3):
+            self.case_for()
+            self.advance(DAY)
+        self.assertEqual(self.check(enabled=False), "requested")
+        self.assertEqual(self.check(enabled=False), "exists")  # once per fingerprint
+        body = json.loads(self.msgs()[0]["body"])
+        self.assertEqual((len(self.msgs()), len(body["cases"]), body["dry_run"]), (1, 3, True))
+        self.assertEqual(self.ghs, [])  # dry run: no gh call
+
+    def test_two_cases_or_merged_signals_do_not_count(self):
+        self.case_for(signals=9)  # 9 signals in one case count once
+        self.case_for()
+        self.assertEqual(self.check(enabled=False), "none")
+        self.assertEqual(self.msgs(), [])
+
+    def test_cases_older_than_7_days_do_not_count(self):
+        self.case_for()
+        self.advance(5 * DAY)
+        self.case_for()
+        self.advance(5 * DAY)  # the first case is now 10 days old
+        self.case_for()
+        self.assertEqual(self.check(enabled=False), "none")
+
+    def test_flag_calls_gh_once_and_dry_run_record_does_not_block_it(self):
+        for _ in range(3):
+            self.case_for()
+        self.assertEqual(self.check(enabled=False), "requested")
+        self.assertEqual(self.check(enabled=True), "requested")
+        self.assertEqual(self.check(enabled=True), "exists")
+        self.assertEqual(len(self.ghs), 1)
+        self.assertNotIn("http", self.ghs[0][1])
+
+    def test_default_flag_is_off(self):
+        for _ in range(3):
+            self.case_for()
+        os.environ.pop("PAIN_RCA_CARD", None)
+        self.assertEqual(rca_card.check(self.call, "fp1", gh=lambda t, b: self.fail("gh called")), "requested")
+
+
+if __name__ == "__main__":
+    unittest.main()

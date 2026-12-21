@@ -1,0 +1,33 @@
+{
+  "role": "planner",
+  "note": "Planner (#1808). Reads cards and the wiki, files cards; no code edits. Numbers are UNMEASURED defaults like builder.json.",
+  "unmeasured": [
+    "memory_max",
+    "tasks_max",
+    "time_limit_s",
+    "max_budget_usd"
+  ],
+  "scope": true,
+  "memory_max": "1G",
+  "tasks_max": 128,
+  "time_limit_s": 900,
+  "kill_after_s": 60,
+  "lease_ttl_s": 600,
+  "permission_mode": "default",
+  "max_budget_usd": "1",
+  "diet": {
+    "tools": [
+      "Bash",
+      "Read",
+      "Grep",
+      "Glob"
+    ],
+    "disable_slash_commands": true,
+    "strict_mcp_config": true,
+    "setting_sources": "project",
+    "no_session_persistence": false
+  },
+  "settings": {
+    "enabledPlugins": {}
+  }
+}

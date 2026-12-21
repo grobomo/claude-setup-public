@@ -29,6 +29,15 @@ auto-review for this head, REVIEW_DIR/pr-N-HEAD12-*.md, starts with
 purpose, --over-changes "reason" (reason required) approves and the
 trail reads "Manager: OK over auto-review changes: reason".
 
+REASON keeps its line breaks (#1751), so an "Evidence:" list starts
+a line. The evidence gate (tools/claim_gate.py) runs before the .ok
+file is written: a refused review leaves nothing behind (exit 2).
+
+It does not refuse PRs that need no review. Whether gate 4 of
+self-merge-pr waits for the .ok depends on the tier (exit 4 of
+check-protected-paths), REVIEW_GATE and --manager-pr, all decided
+in self-merge-pr; refusing here would mean repeating those checks.
+
 Exit: 0 approved, 1 PR not open or head unreadable, 2 file not
 written, 3 approved but the trail comment failed, 4 usage, 5 the
 head's auto-review says changes (no --over-changes), 6 approved but
@@ -153,7 +162,9 @@ def main(a):
         if not over:
             a = []
     elif len(a) == 2 and a[1] != "--over-changes":
-        reason = " ".join(a[1].split())[:200]
+        # #1751: keep line breaks so an "Evidence:" list starts a line
+        lines = (" ".join(x.split()) for x in a[1].splitlines())
+        reason = "\n".join(x for x in lines if x)[:1000]
         a = a[:1]
     if len(a) != 1 or not a[0].isdigit():
         print(__doc__.split("\n\n")[1], file=sys.stderr)
@@ -186,6 +197,14 @@ def main(a):
               f" changes: {bad[0]}\nfirst fix: {bad[1]}\n"
               "fix it, or: --over-changes \"reason\"")
         return 5
+    hits = protected_hits(repo, n)
+    body = ""
+    if isinstance(hits, list) and hits:
+        body = f"Manager: OK on {head[:12]}."
+        body += f" {over or reason}" if (over or reason) else ""
+        sys.path.insert(0, HERE)
+        import claim_gate  # #1607: evidence gate on the posted review
+        claim_gate.require(body, "approve-pr")  # #1751: before the .ok
     path = os.path.join(d, f"pr-{n}-{head[:12]}.ok")
     try:
         os.makedirs(d, mode=0o700, exist_ok=True)
@@ -195,7 +214,6 @@ def main(a):
         return 2
     print(f"approved: PR {n} head {head[:7]} ({path})")
     duty("approve-pr", n)
-    hits = protected_hits(repo, n)
     if hits is None:
         print("protected check failed: no review posted; run again")
         return 6
@@ -205,11 +223,6 @@ def main(a):
     elif not hits:
         print("not protected: no review posted")
     else:
-        body = f"Manager: OK on {head[:12]}."
-        body += f" {over or reason}" if (over or reason) else ""
-        sys.path.insert(0, HERE)
-        import claim_gate  # #1607: evidence gate on the posted review
-        claim_gate.require(body, "approve-pr")
         r = subprocess.run(["gh", "pr", "review", n, "-R", repo,
                             "--comment", "-b", body])
         if r.returncode:

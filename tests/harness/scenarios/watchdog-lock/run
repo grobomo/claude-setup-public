@@ -1,0 +1,3 @@
+#!/bin/bash
+# watchdog-lock (#1788, plan rebuild-phase-2 E6): see ../watchdog-two-fails/drive.py.
+exec python3 -I "$HARNESS_DIR/scenarios/watchdog-two-fails/drive.py" watchdog-lock

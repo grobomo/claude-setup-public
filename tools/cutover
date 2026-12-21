@@ -1,0 +1,25 @@
+#!/bin/bash
+# cutover: read or flip the per-pair cut-over switch (#1799).
+# Usage: cutover PAIR WORD   write (old|shadow|new|retired)
+#        cutover get PAIR    print the word (unknown reads old)
+#        cutover is-new PAIR exit 0 if new or retired, else 1
+# PAIR: replies, review, builds. Env: STATE (or CUTOVER_STATE),
+# CUTOVER_HUB_SOCKET (journal; spool line if the hub is down).
+here=$(dirname "$(readlink -f "$0")")
+exec python3 -I - "$here/../modules/cutover" "$@" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+import cutover
+a = sys.argv[2:]
+try:
+    if len(a) == 2 and a[0] == "get":
+        print(cutover.get(a[1]))
+    elif len(a) == 2 and a[0] == "is-new":
+        sys.exit(0 if cutover.is_new(a[1]) else 1)
+    elif len(a) == 2:
+        print("%s %s (%s)" % (a[0], a[1], cutover.set_word(a[0], a[1])))
+    else:
+        sys.exit(__doc__ or "usage: cutover PAIR WORD | get PAIR | is-new PAIR")
+except ValueError as e:
+    sys.exit("cutover: %s" % e)
+PY

@@ -1,0 +1,3 @@
+#!/bin/bash
+# repair-fail (#1793, plan rebuild-phase-2): see ../repair-timeout/drive.py.
+exec python3 -I "$HARNESS_DIR/scenarios/repair-timeout/drive.py" repair-fail

@@ -199,6 +199,17 @@ reset; cards "$(card 5 Queued)"; r; cards "$(card 5 Now)"
 rem claude5 5 'done' 1 ''; r
 chk "D2 any other rc without PR still counts" '[ "$(fails)" = 1 ]'
 
+# D3 (#1782): rc 137 after the whole 60 min limit is a timeout, not OOM
+printf '#!/bin/bash\ncat "$RT/tip" 2>/dev/null || echo 0\n' >"$T/bin/tip"; chmod +x "$T/bin/tip"
+export ROUTE_TIP_CMD=$T/bin/tip
+reset; cards "$(card 5 Queued)"; r; cards "$(card 5 Now)"
+rem claude5 5 'done' 137 ''; sql "update routes set started=started-3660"; date +%s >"$T/tip"; r
+chk "D3 137 after the limit: remote save sent, progress, no failure, not OOM" '[[ $SSH == *"save claude5 5"* && $LOG == *"timed out at the 60 min run limit; save: "*"act move 5 Queued"* && $OUT != *"exit 137"* ]] && [ "$(fails)" = 0 ] && [ -z "$(rows)" ]'
+reset; cards "$(card 5 Queued)"; r; cards "$(card 5 Now)"
+rem claude5 5 'done' 137 ''; sql "update routes set started=started-3660"; echo 0 >"$T/tip"; r
+chk "D4 137 after the limit, nothing pushed: failure with the timeout note" '[[ $OUT == *"ended with no PR (failure 1)"* && $LOG == *"timed out at the 60 min run limit"* ]] && [ "$(fails)" = 1 ]'
+rm -f "$T/tip"
+
 # E: host down mid-run, then back
 reset; cards "$(card 5 Queued)" "$(card 6 Queued)"; r
 cards "$(card 5 Now)" "$(card 6 Queued)"; touch "$T/ssh-down"; : >"$T/log"; r

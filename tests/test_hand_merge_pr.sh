@@ -24,7 +24,7 @@ cp "$D/modules/claude/continuous-work/guard-protected-merge.py" \
 cp "$D/tools/hand-merge-pr" "$D/tools/route-merge-green-prs" \
    "$D/tools/check-protected-paths" "$D/tools/gh_limit.py" \
    "$D/tools/approve-pr" "$D/tools/claim_gate.py" "$D/tools/steps-to-pending" "$D/tools/duty-ledger" \
-   "$D/tools/merge_lock.py" "$D/tools/refresh_slot.py" "$D/tools/merge_batch_tokens.py" "$D/tools/merge_batch_sweep.py" "$D/tools/merge_priority.py" "$D/tools/merge_batch_bisect.py" "$D/tools/atomic_write.py" "$D/tools/atomic_write.py" "$T/tools/"
+   "$D/tools/board_repo.py" "$D/tools/merge_lock.py" "$D/tools/refresh_slot.py" "$D/tools/merge_batch_tokens.py" "$D/tools/merge_batch_sweep.py" "$D/tools/merge_priority.py" "$D/tools/merge_batch_bisect.py" "$D/tools/atomic_write.py" "$D/tools/atomic_write.py" "$T/tools/"
 cp "$D/.github/CODEOWNERS" "$T/.github/"
 cat >"$T/bin/gh" <<GH
 #!/bin/bash
@@ -144,6 +144,7 @@ t "#834 part-of, no leading #N" 0 8
 has "#834 part-only merged" gh.log "pr merge 8"
 lacks "#834 part-only: no verify (card stays open)" board.log "verify"
 has "#834 part-only: note on card 50" sec.log "say --no-ask o/board#50 PR 8 merged by hand"
+has "#1698 part-only note cites the PR as evidence" sec.log "Evidence: "
 t "#834 no card at all" 1 9
 lacks "#834 no card: no merge" gh.log "pr merge"
 lacks "#834 no card: no note" sec.log "say"

@@ -1,0 +1,10 @@
+#!/bin/bash
+# banner-bell (#1777, plan rebuild-phase-4 scenario 5, exit test 5).
+# The brief starts with the banner (five fields). A real Heartbeat follow
+# loop writes bell.json; the PostToolUse hook modules/hooks/bell.py prints
+# the bell line once. Before the bell: nothing. After a deadline fires
+# (stand-in for the clock tick, which the stub does not write yet) and a
+# bounded poll of bell.json: one line. A second call: nothing.
+# Env from run-scenario: HUB_SOCK HUB_CLOCK_FILE REPO HARNESS_DIR.
+export PYTHONPATH=
+exec python3 -I "$HARNESS_DIR/scenarios/banner-bell/drive.py"

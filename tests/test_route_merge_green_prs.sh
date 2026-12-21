@@ -21,7 +21,7 @@ H2=fedcba9876543210fedcba9876543210fedcba98
 mkdir -p "$T/bin" "$T/tools" "$T/.github" "$T/rv" "$T/st"
 cp "$D/tools/route-merge-green-prs" "$D/tools/self-merge-pr" \
   "$D/tools/check-protected-paths" "$D/tools/gh_limit.py" "$D/tools/atomic_write.py" \
-  "$D/tools/merge_lock.py" "$D/tools/refresh_slot.py" "$D/tools/merge_batch_tokens.py" "$D/tools/merge_batch_sweep.py" "$D/tools/merge_priority.py" "$D/tools/merge_batch_bisect.py" "$D/tools/atomic_write.py" "$T/tools/"
+  "$D/tools/merge_lock.py" "$D/tools/refresh_slot.py" "$D/tools/merge_batch_tokens.py" "$D/tools/merge_batch_sweep.py" "$D/tools/merge_priority.py" "$D/tools/merge_batch_bisect.py" "$D/tools/atomic_write.py" "$D/tools/board_repo.py" "$T/tools/"
 cp "$D/.github/CODEOWNERS" "$T/.github/"
 # review-worker-pr must never run: the sweep reads saved reviews
 printf '#!/bin/sh\necho ran >>"%s/review.ran"\nexit 2\n' "$T" >"$T/tools/review-worker-pr"
@@ -29,7 +29,7 @@ cat >"$T/bin/gh" <<EOF
 #!/bin/bash
 echo "\$*" >>"$T/gh.log"
 case "\$1 \$2" in
-  "pr list") cat "$T/list.json" ;;
+  "pr list") case "\$*" in *"state merged"*) cat "$T/merged.json" 2>/dev/null || echo '[]' ;; *) cat "$T/list.json" ;; esac ;;
   "pr view") case "\$*" in *"json files"*) cat "$T/prfiles.txt" 2>/dev/null ;; *"json comments"*) cat "$T/ok.json" ;; *"json body") cat "$T/body.json" ;; *comments*) cat "$T/comments.json" ;; *) cat "$T/view.json" ;; esac ;;
   "issue list") cat "$T/issues.json" ;;
   "api --paginate") case "\$4" in *check-runs*) cat "$T/runs.json" ;; *) cat "$T/files.json" ;; esac ;;
@@ -82,7 +82,7 @@ pr() {
 ci() { echo '[{"check_runs":[{"name":"tests","status":"completed","conclusion":"'"$1"'"}]}]' >"$T/runs.json"; }
 review() { printf '[auto-review] %s (PR 12, head %s)\n' "$1" "${HD:0:7}" >"$T/rv/pr-12-${HD:0:12}-e3b0c442.md"; }
 reset() {
-  rm -f "$T/behind" "$T/behind.rc" "$T"/*.log "$T/review.ran" "$T/body.json" "$T/comments.json" "$T/steps.txt" "$T/rv/"*; rm -rf "$T/st/"*
+  rm -f "$T/merged.json" "$T/behind" "$T/behind.rc" "$T"/*.log "$T/review.ran" "$T/body.json" "$T/comments.json" "$T/steps.txt" "$T/rv/"*; rm -rf "$T/st/"*
   HD=$H; pr
   ci success
   echo '[[{"filename":"tools/new-tool"}]]' >"$T/files.json"
@@ -90,7 +90,7 @@ reset() {
   echo '{"comments":[],"reviews":[]}' >"$T/comments.json"
 }
 # no per-PR key in the state (blockers_at is the throttle stamp, #690)
-nopr() { python3 -I -c 'import json,sys;d=json.load(open(sys.argv[1]));d.pop("blockers_at",0);d.pop("flakes_at",0);d.pop("cursor",0);sys.exit(1 if d else 0)' "$T/st/merge-sweep.json"; }
+nopr() { python3 -I -c 'import json,sys;d=json.load(open(sys.argv[1]));d.pop("blockers_at",0);d.pop("flakes_at",0);d.pop("cursor",0);d.pop("heal_at",0);d.pop("healed",0);sys.exit(1 if d else 0)' "$T/st/merge-sweep.json"; }
 go() { out=$("$SW" "$@" 2>&1); rc=$?; }
 merged() { grep -q '^pr merge' "$T/gh.log" 2>/dev/null; }
 says() { [ "$( { wc -l <"$T/say.log"; } 2>/dev/null || echo 0)" -eq "$1" ]; }
@@ -343,7 +343,7 @@ reset; rm -f "$T/rv/"*; echo '[[{"filename":"tools/hand-merge-pr"}]]' >"$T/files
 t "#805 protected, no .ok: no alert" '[ "$(al)" = 0 ]'
 mok12() { echo "manager-ok #12 $HD" >"$T/rv/pr-12-${HD:0:12}.ok"; chmod 600 "$T/rv/pr-12-${HD:0:12}.ok"; }
 mok12; go
-t "#805 protected + .ok: one alert" '[ "$(al)" = 1 ] && grep -q "run tools/hand-merge-pr 12" "$T/say.log" && ! merged'
+t "#805 protected + .ok: one alert" '[ "$(al)" = 1 ] && grep -q "run tools/approve-pr 12 REASON" "$T/say.log" && ! merged'
 go; t "#805 same head: no 2nd alert" '[ "$(al)" = 1 ]'
 HD=$H2; pr; review no-blocking-findings; mok12; go
 t "#805 new head: alerts again" '[ "$(al)" = 2 ]'
@@ -411,8 +411,12 @@ mgr "#507 Fix thing"; mok; sed -i 's/"MERGEABLE"/"CONFLICTING"/' "$T/list.json";
 t "manager PR + .ok, conflict: not merged" '! merged'
 mgr "#507 Fix thing"; mok; sed -i 's/"isDraft":false,"mergeable"/"isDraft":true,"mergeable"/' "$T/list.json"; go
 t "manager PR + .ok, draft: not merged" '! merged'
+mgr "#601 Part two (part of #601)"; mok; go
+t "manager PR (part of #N), M == N: merged, no verify, note" 'merged && ! grep -q "^verify" "$T/board.log" 2>/dev/null && grep -q "part of #601" <<<"$out"'
+mgr "Part two (part of #601)"; mok; go
+t "#1760 manager PR (part of #N), no lead: no verify" 'merged && ! grep -q "^verify" "$T/board.log" 2>/dev/null && grep -q "part of #601" <<<"$out"'
 mgr "#600 Part two (part of #601)"; mok; go
-t "manager PR (part of #N): merged, no verify, note" 'merged && ! grep -q "^verify" "$T/board.log" 2>/dev/null && grep -q "part of #601" <<<"$out"'
+t "#1760 manager PR #M (part of #N): verify M only" 'merged && grep -q "^verify 600 " "$T/board.log" && ! grep -q "^verify 601" "$T/board.log"'
 mgr "#507 Fix thing"; mok; go --dry-run
 t "manager PR dry run: no merge, no verify" '! merged && ! grep -q "^verify" "$T/board.log" 2>/dev/null && grep -q "would merge" <<<"$out"'
 mgr "x"; mok; sed -i 's#fix-x#claude3/oddname#' "$T/list.json" "$T/view.json"; go
@@ -647,6 +651,24 @@ BOARD_RC=2 go
 t "#1646 verify fails: one verify-failed alert" '[ "$(grep -c "^add-local alert #324 merged, board verify failed " "$T/say.log")" = 1 ]'
 reset; echo '{"body":"## How to test\n\n1. Open the app."}' >"$T/body.json"; go
 t "#1646 verify ok: no alert" '! grep -q add-local "$T/say.log" 2>/dev/null'
+
+# #1760: worker sub-card PR "#M ... (part of #N)", M != N -> verify
+reset; sed -i 's|"number":12,|"number":12,"title":"#324 Sub step (part of #300)",|' "$T/list.json"; go
+t "#1760 worker #M (part of #N): verify M, not N" 'merged && grep -q "^verify 324 " "$T/board.log" && ! grep -q "^verify 300" "$T/board.log"'
+# #1760 self-heal: merged in 24 h under the old skip, card still open
+NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ); OLD=$(date -u -d "-30 hours" +%Y-%m-%dT%H:%M:%SZ)
+heal() {
+  reset; echo '[]' >"$T/list.json"
+  echo '[{"number":1557,"title":"#1755 A (part of #1728)","mergedAt":"'"$NOW"'"},{"number":1551,"title":"#1751 B (part of #1751)","mergedAt":"'"$NOW"'"},{"number":1559,"title":"#1757 C (part of #1728)","mergedAt":"'"$NOW"'"},{"number":1500,"title":"#1700 D (part of #1728)","mergedAt":"'"$OLD"'"},{"number":1560,"title":"#1758 E (part of #1728)","mergedAt":"'"$NOW"'"}]' >"$T/merged.json"
+  echo '[{"number":1755,"status":"Now"},{"number":1751,"status":"Now"},{"number":1757,"status":"Verify"},{"number":1700,"status":"Now"}]' >"$T/cards.json"
+}
+heal; go
+t "#1760 heal: open lead card verified, one log line" 'grep -q "^verify 1755 " "$T/board.log" && [ "$(grep -c "self-heal (#1760)" <<<"$out")" = 1 ]'
+t "#1760 heal: M == N, in Verify, >24 h, closed: untouched" '! grep -Eq "^verify (1751|1757|1700|1758)" "$T/board.log"'
+rm -f "$T/board.log"; python3 -I -c 'import json,sys;p=sys.argv[1];d=json.load(open(p));d["heal_at"]=0;json.dump(d,open(p,"w"))' "$T/st/merge-sweep.json"; go
+t "#1760 heal: a second sweep does nothing" '! grep -q "^verify" "$T/board.log" 2>/dev/null && ! grep -q "self-heal" <<<"$out"'
+heal; go --dry-run
+t "#1760 heal: dry run does nothing" '! grep -q "^verify" "$T/board.log" 2>/dev/null'
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

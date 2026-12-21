@@ -1,0 +1,11 @@
+# DRAFT (#1780). Not installed. See runner.service.draft.
+[Unit]
+Description=Run the runner dispatcher every minute
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

@@ -244,3 +244,14 @@ Test: [test_sched_fold.py](../modules/comms-app/tests/test_sched_fold.py) checks
 While a send runs, the Ask button is disabled, and it must look it: dimmed (opacity .45), `cursor:not-allowed`, and `aria-disabled="true"` next to the native `disabled` (one helper, `qbusy`, sets both so they never drift apart). A button that keeps its full color while it ignores taps reads as a missed tap (see "Every tap shows feedback", #145). Disabled controls are exempt from the contrast rule (#236).
 
 Test: [test_ask_disabled.py](../modules/comms-app/tests/test_ask_disabled.py) checks the CSS and that every change goes through `qbusy`; the 6d-chat-sending step in [take-screenshots.py](../modules/comms-app/tests/take-screenshots.py) (390 px) asserts aria-disabled, opacity < .7 and cursor not-allowed while the send is held.
+
+## A brief says where it came from and how old it is (#1773)
+A session started by hand gets a brief from the hub, or from the local mirror when the hub is down. The second line always names the source ("Source: hub, live" or "Source: mirror, 7 min old"), and when there is none it says "Source: none" and shows no state. A brief that hides its source looks fresh when it is not, and the reader acts on old facts. The brief stays under 10,000 characters (oldest journal entries go first, and it says how many), because a hook output that is too big pushes out the user's own context. Text from users or logs sits in a marked untrusted data block.
+
+Test: [test_session_brief.py](../tests/runner/test_session_brief.py) (source and age line, "none" case, cap, data block) and the scenario `manual-session` (hub up, hub stopped with a mirror 7 min old, neither). Mutation: ignoring the mirror FAILS.
+
+## Ask for a permission only after a tap, and badge only what was asked (#1730)
+iOS lets a Home Screen app ask for notification permission only from a user action, and a prompt on load is refused or dismissed by habit. The app shows a button ("Alert me when a deadline arrives") and calls `Notification.requestPermission()` only inside its click handler. The app badge counts only the events the user asked for (a deadline arrived, or its task is ready early); opening the app clears it. Nothing else may set it (decision 0150).
+
+Test: [test_deadline_push.py](../modules/comms-app/tests/test_deadline_push.py) checks that `requestPermission` appears only after the click listener in push.js, that the push service worker sets the badge, and that a pain-signal file alone sends no push.
+
