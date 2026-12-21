@@ -1,0 +1,8 @@
+{
+ "source": "rca.0027",
+ "kind": "stuck_pr",
+ "severity": 2,
+ "subject": "PR review",
+ "text": "refused auto-review left a PR stuck",
+ "evidence": "wiki/rca 0027: refused auto-review left a PR stuck"
+}

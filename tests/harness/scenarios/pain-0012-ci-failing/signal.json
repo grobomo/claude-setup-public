@@ -1,0 +1,8 @@
+{
+ "source": "rca.0012",
+ "kind": "ci_failing",
+ "severity": 2,
+ "subject": "job screenshot-check",
+ "text": "browser checks showed one failure per ship",
+ "evidence": "wiki/rca 0012: browser checks showed one failure per ship"
+}

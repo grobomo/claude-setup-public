@@ -1,0 +1,8 @@
+{
+ "source": "rca.0032",
+ "kind": "past_due",
+ "severity": 2,
+ "subject": "PR 1057",
+ "text": "worker PR open 28.3 h, limit 4 h",
+ "evidence": "wiki/rca 0032: worker PR open 28.3 h, limit 4 h"
+}

@@ -194,6 +194,32 @@ def review_dir():
         "claude-setup", "auto-reviews"))
 
 
+def review_word():
+    """#1866: the `review` cut-over switch. Any failure to read it (a
+    tools/ copy without modules/) is `old`: the sweep as it always was."""
+    try:
+        mod = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "modules")
+        sys.path.insert(0, os.path.join(mod, "cutover"))
+        import cutover
+        return cutover.get("review", state=state_dir())
+    except Exception:
+        return "old"
+
+
+def hub_mod():
+    """#1866: modules/phase5/merge_hub.py, loaded by path (None if absent)."""
+    import importlib.util
+    p = os.path.join(os.path.dirname(os.path.realpath(__file__)),
+                     "..", "modules", "phase5", "merge_hub.py")
+    try:
+        spec = importlib.util.spec_from_file_location("merge_hub", p)
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        return m
+    except Exception:
+        return None
+
+
 def log(msg):
     print(f"{time.strftime('%F %T')} merge-sweep: {msg}", flush=True)
 
@@ -1120,6 +1146,16 @@ class Sweep:
         if hold:
             log(f"{who}: {hold}")
             return
+        word = review_word()  # #1866: old | shadow | new | retired
+        hub, vok = (hub_mod() if word != "old" else None), False
+        if hub is None and word in ("new", "retired"):
+            log(f"{who}: review switch is {word} but the hub reader is missing; not merging")
+            return
+        if hub is not None:
+            vok = hub.hub_ok(head)
+            if word in ("new", "retired") and not vok:
+                log(f"{who}: waiting for a hub verdict ok on {head[:7]} (switch {word})")
+                return
         args = ["--owner", worker, "--saved-review", n]
         with self.lock(n) as held:  # #1363: update-branch only with it
             if not held:
@@ -1127,6 +1163,11 @@ class Sweep:
             if self.refresh_if_behind(who, n, head, args):
                 return
             rc, out = call(self.merge, *(["--dry-run"] if self.dry else []), *args)
+        if hub is not None and self.dry and rc in (0, 1):  # #1866: shadow ledger row, read only
+            r = hub.shadow_row(n, head, rc == 0, vok, int(time.time()))
+            if r:
+                hub.write_shadow(state_dir(), r)
+                log(f"{who}: shadow merge row: {r['class']}")
         if rc == 0:
             if self.dry:
                 log(f"{who}: all gates pass, would merge")

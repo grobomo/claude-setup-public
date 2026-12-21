@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""One harness scenario per RCA, checked against the pain catalog (#1911).
+usage: python3 -I tests/pain/test_rca_cases.py
+PAIN_E2E=1 also runs all 32 scenarios (about a minute); PAIN_E2E_TARGET=hub runs
+them on the real hub; PAIN_E2E_CONTAINER=1 runs them in podman.
+Default: the generated directories are current, plus one scenario and a mutation.
+"""
+import glob, json, os, re, shutil, subprocess, sys, tempfile, unittest
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+RUN = os.path.join(ROOT, "tests", "harness", "run-scenario")
+ALL = os.path.join(ROOT, "tests", "harness", "run-all-scenarios")
+E2E = os.environ.get("PAIN_E2E") == "1"
+ENV = dict(os.environ, HARNESS_NO_SLOT="1")
+
+
+def scenario(n):
+    return os.path.basename(glob.glob(os.path.join(ROOT, "tests", "harness", "scenarios", "pain-%s-*" % n))[0])
+
+
+def run(name, env=ENV, *opts):
+    return subprocess.run([RUN, *opts, name], env=env, capture_output=True, text=True, timeout=300)
+
+
+class RcaCases(unittest.TestCase):
+    def test_one_scenario_per_rca(self):
+        nums = sorted(re.match(r"(\d{4})-", os.path.basename(p)).group(1)
+                      for p in glob.glob(os.path.join(ROOT, "wiki", "rca", "[0-9][0-9][0-9][0-9]-*.md")))
+        dirs = sorted(os.path.basename(p) for p in glob.glob(os.path.join(ROOT, "tests", "harness", "scenarios", "pain-*")))
+        self.assertEqual([d.split("-")[1] for d in dirs], nums)
+
+    def test_generated_dirs_are_current(self):
+        r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tests", "pain", "gen_scenarios.py"), "--check"],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def mutated_copy(self, kind, owner):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        pain = os.path.join(tmp, "pain")
+        shutil.copytree(os.path.join(ROOT, "modules", "pain"), pain, ignore=shutil.ignore_patterns("__pycache__"))
+        p = os.path.join(pain, "catalog.json")
+        cat = json.load(open(p))
+        cat["kinds"][kind]["owner"] = owner
+        json.dump(cat, open(p, "w"))
+        return dict(ENV, PAIN_MODULE_DIR=pain)
+
+    def test_one_scenario_passes(self):
+        r = run(scenario("0009"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_wrong_owner_fails_that_rca_only(self):
+        # handoff_missing is only RCA 0009's kind: with a wrong owner 0009 is red, the rest stay green
+        env = self.mutated_copy("handoff_missing", "nobody")
+        names = [scenario(n) for n in sorted(json.load(open(os.path.join(ROOT, "tests", "pain", "rca-signals.json")))["rcas"])]
+        if not E2E:
+            names = [scenario("0009"), scenario("0014")]
+        red = [n for n in names if run(n, env).returncode != 0]
+        self.assertEqual(red, [scenario("0009")])
+
+    @unittest.skipUnless(E2E, "set PAIN_E2E=1 to run all 32")
+    def test_all_pass(self):
+        opts = []
+        if os.environ.get("PAIN_E2E_TARGET"):
+            opts += ["--target", os.environ["PAIN_E2E_TARGET"]]
+        if os.environ.get("PAIN_E2E_CONTAINER") == "1":
+            opts += ["--container"]
+        r = subprocess.run([ALL, "--only", "pain-*", *opts], env=ENV, capture_output=True, text=True, timeout=600)
+        self.assertEqual(r.returncode, 0, r.stdout[-2000:])
+        self.assertIn("32 scenarios: 32 pass", r.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)

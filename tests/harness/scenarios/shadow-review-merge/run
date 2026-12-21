@@ -1,0 +1,31 @@
+#!/bin/bash
+# shadow-review-merge (#1866, plan rebuild-phase-5 step 11).
+# Real hub stub, real modules/phase5/merge_hub.py. The merger's hub read:
+# ok only for an approve on the CURRENT head sha; a verdict for the old
+# sha, a reject, no verdict or a dead hub are all "not ok". Shadow rows:
+# match, unsafe (hub ok, sweep gates say no), missing (sweep merges, hub
+# silent), none when neither would merge. No gh call (no GitHub write).
+# Env from run-scenario: REPO, HUB_SOCK, FAKE_GH_LOG.
+fail() { echo "FAIL: $*"; exit 1; }
+out=$(python3 -I - "$REPO" "$HUB_SOCK" <<'PY'
+import importlib.util, sys
+repo, sock = sys.argv[1], sys.argv[2]
+sys.path.insert(0, repo + "/tests/harness")
+import hubclient
+spec = importlib.util.spec_from_file_location("mh", repo + "/modules/phase5/merge_hub.py")
+mh = importlib.util.module_from_spec(spec); spec.loader.exec_module(mh)
+def post(sha, v): return hubclient.call(sock, "POST", "/verdicts", {"sha": sha, "verdict": v})[0]
+assert post("aaa", "approve") == 201 and post("bbb", "reject") == 201
+print(mh.hub_ok("aaa", sock), mh.hub_ok("bbb", sock), mh.hub_ok("ccc", sock))
+print(mh.hub_ok("aaa2", sock))  # a new head sha: the old verdict is not reused
+print(mh.hub_ok("aaa", sock + ".dead"))
+print([ (mh.shadow_row(1, "s", o, n, 5) or {"class": None})["class"]
+        for o, n in [(1, 1), (0, 1), (1, 0), (0, 0)]])
+PY
+)
+[ "$(echo "$out" | sed -n 1p)" = "True False False" ] || fail "answers: $(echo "$out" | sed -n 1p)"
+[ "$(echo "$out" | sed -n 2p)" = False ] || fail "old verdict reused for a new sha"
+[ "$(echo "$out" | sed -n 3p)" = False ] || fail "dead hub did not fail closed"
+[ "$(echo "$out" | sed -n 4p)" = "['match', 'unsafe', 'missing', None]" ] || fail "rows: $(echo "$out" | sed -n 4p)"
+[ ! -s "${FAKE_GH_LOG:-/dev/null}" ] || fail "gh was called: $(cat "$FAKE_GH_LOG")"
+echo ok
