@@ -11,4 +11,9 @@ What passed:
 
 What failed: bare causal sentences ("X caused Y"), and a URL into a private repo. The gate fetches URLs without a login and refuses redirects (`fetch_url` in `tools/check-claims`), so it can never load a private page.
 
-Check: before `say`, every number and every "because" in the draft has "(evidence N)" or reads as "I think".
+Later, closing twin cards (#1337), three more:
+- A sentence tying one card to another ("I think this card is a duplicate of #1310", "I am closing this card in favor of #1310") passed on one card and was refused as "no evidence entry" on the next. The listing call runs fresh each time; only a "yes" verdict is cached (`judge()` in `tools/check-claims`). What passed: a neutral label, "Why I am closing this card:", then only quoted facts.
+- "git blame gives c68e6f0ef for it" came back "unclear". Each claim is checked alone, so "it" points at nothing; "for line 49 of .githooks/pre-push" passed.
+- Inline refs such as "(88108313)" outside the Evidence part count for nothing: the listing prompt takes entries only "from the reply's Evidence or Sources part". Put all facts in one kept-output file and quote it.
+
+Check: before `say`, every number and every "because" in the draft has "(evidence N)" or reads as "I think"; no claim uses "it" or "this" for something named in an earlier sentence; no sentence links two cards without a quoted fact.
