@@ -71,7 +71,9 @@ class Old(unittest.TestCase):
 class Gate(unittest.TestCase):
     def test_exit_code_decides(self):
         import tempfile
-        d = tempfile.mkdtemp()
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        d = td.name
         for name, body, want in (("no", "exit 1", True), ("yes", "exit 0", False)):
             f = os.path.join(d, name)
             open(f, "w").write("#!/bin/bash\n" + body + "\n")
