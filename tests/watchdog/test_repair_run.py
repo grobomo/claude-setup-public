@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Unit tests for modules/watchdog/repair-run, its unit, allow-list and dropdir (#1793)."""
-import fcntl, json, os, stat, subprocess, sys, tempfile, unittest
+import fcntl, json, os, subprocess, sys, tempfile, unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 W = os.path.join(REPO, "modules", "watchdog")
@@ -144,8 +144,10 @@ class Shipped(unittest.TestCase):
             self.assertNotIn(bad, rw[0])
 
     def test_repo_modes_not_writable_by_others(self):
+        # the modes git records (a checkout's own modes follow the umask: CI's 0002 makes 664)
         for n in ("repair-run", "repair-run.service", "repair-allowlist.txt", "dropdir.py"):
-            self.assertFalse(os.stat(os.path.join(W, n)).st_mode & (stat.S_IWGRP | stat.S_IWOTH), n)
+            out = subprocess.run(["git", "ls-files", "-s", "--", n], cwd=W, capture_output=True, text=True).stdout
+            self.assertIn(out.split(" ")[0], ("100644", "100755"), n)
 
 
 class Drop(unittest.TestCase):
