@@ -8,6 +8,8 @@ The coordination hub of the rebuild (plan: wiki/plans/rebuild-phase-1.md, part o
 
 `contract/hub-api.json` is the single source of truth: types (JSON Schema subset), routes, error codes. It has a `version` field, bumped on each addition (v2: pain and case fields, one open case per fingerprint, #1763). Changes are additive only: new routes and new optional fields. A breaking change needs a new file. Unknown fields are rejected with 400 `{"error":"unknown_field","field":NAME}`.
 
+`GET /status` (v4, #1820) is a read-only summary for the status page: task counts by state, pending deadlines due in the next 24 h (overdue ones included), open (not closed) cases with owner, worker slots (busy = live leases, free = 3 minus busy; fixed until slots are configured), `last_tick_at` (time of the newest event) and `sync_lag`. A field with no value yet is left out, as everywhere in the contract (no NULLs): `sync_lag` stays out until sync exists. Test: `python3 -I tests/hub/test_status_route.py` (stub and hub).
+
 Check it: `python3 -I tests/hub/test_contract_schema.py`.
 
 ## Clock file
