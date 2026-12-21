@@ -23,10 +23,10 @@ heartbeat.call = fake_call
 
 def rings(events, journal):
     EVENTS[:], JOURNAL[:] = events, journal
-    d = tempfile.mkdtemp()
-    hb = heartbeat.Heartbeat("x", "t", "l", "task", 60, d)
-    hb.follow()
-    return hb.bell["bell"]
+    with tempfile.TemporaryDirectory() as d:
+        hb = heartbeat.Heartbeat("x", "t", "l", "task", 60, d)
+        hb.follow()
+        return hb.bell["bell"]
 
 
 def fired(eid, did):
