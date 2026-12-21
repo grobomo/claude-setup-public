@@ -24,7 +24,7 @@ claude/major-digest/major-digest
 claude/alarm-agent/alarm-agent claude/office-watchdog/office-watchdog claude/role-agents/watch-ci-failures review-agent/brief-manager-pr claude/role-agents/role-agent-ci
 claude/role-agents/role-agent-planner claude/role-agents/finish-deploy-requests
 monitoring/review-rcas/review-rcas monitoring/health-checks/run-health-checks
-monitoring/heartbeat/send-heartbeat
+monitoring/heartbeat/send-heartbeat monitoring/heartbeat/check-app-from-other-host
 monitoring/disk-monitor/check-disk-usage
 monitoring/token-inventory/check-token-inventory
 comms-app/snap-live-app comms-app/watch-verify system/dry-run-reminder system/manager-reminders
