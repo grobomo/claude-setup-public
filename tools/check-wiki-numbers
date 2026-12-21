@@ -14,11 +14,12 @@ if [ "$1" = --open-prs ]; then
   me=${2:-$PR_NUMBER}
   [ -z "$me" ] && [[ "$GITHUB_REF" =~ ^refs/pull/([0-9]+)/ ]] && me=${BASH_REMATCH[1]}
   command -v gh >/dev/null || { echo "skip: gh not found, open PRs not checked"; exit 0; }
+  R=${GITHUB_REPOSITORY:-$(git remote get-url origin 2>/dev/null | sed -E 's#.*github.com[:/]##; s#\.git$##')}
   # shellcheck disable=SC2016  # jq vars, not shell
-  all=$(gh pr list --state open --limit 200 --json number,files \
+  all=$(gh pr list ${R:+-R "$R"} --state open --limit 200 --json number,files \
     --jq '.[] | .number as $n | .files[].path | "\($n) \(.)"' 2>/dev/null) \
     || { echo "skip: gh failed, open PRs not checked"; exit 0; }
-  [ -z "$me" ] && me=$(gh pr view --json number --jq .number 2>/dev/null)
+  [ -z "$me" ] && me=$(gh pr view ${R:+-R "$R"} --json number --jq .number 2>/dev/null)
   if [ -n "$me" ]; then
     mine=$(printf '%s\n' "$all" | awk -v m="$me" '$1==m{print $2}')
   else
