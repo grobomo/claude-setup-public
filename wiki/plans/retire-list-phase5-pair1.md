@@ -43,6 +43,10 @@ Key to the "safe" line: yes = delete once `tools/cutover replies` says `new` and
 
 Each delete PR runs `tools/run-local-tests` and greps its removed names across the repo (must be empty outside wiki history). The user units are removed on the server by the manager (gsu run, changelog row), as step 9 says.
 
+## Phases
+
+No buildable steps here: this is a proposal list. The deletes are made by the PRs in section C, filed after approval.
+
 ## Open questions
 
 1. Does the hub take over `collect` and `relay`? Without it PR-d cannot happen (finding 1).
