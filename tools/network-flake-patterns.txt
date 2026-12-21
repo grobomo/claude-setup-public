@@ -10,3 +10,4 @@ early EOF
 bad pack header
 Docker pull failed with exit code 1
 curl: \(7\)
+short read: expected .* bytes but got .*: unexpected EOF
