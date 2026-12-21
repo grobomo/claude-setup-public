@@ -17,11 +17,16 @@ State: `~/.local/state/claude-setup/review-rcas/` (one folder per day, `costs.lo
 - `tests/test_review_rcas.sh`: fixture RCAs, fake claude and board.
 
 ## Turn it on (the PR does not)
+Turns on the review-rcas job of `weekly-report.timer` (#1864) (#1346: this was a manual copy step before and was never done). The optional argument ISSUE is OWNER/NAME#N, the summary issue.
 ```
 cd modules/monitoring/review-rcas
 sh install-review-rcas.sh [ISSUE]
 ```
-Turns on the review-rcas job of `weekly-report.timer` (#1864) (#1346: this was a manual copy step before and was never done). The optional argument ISSUE is OWNER/NAME#N, the summary issue.
 Same as the argument: write `REVIEW_ISSUE=OWNER/NAME#N` to `~/.config/claude-setup/review-rcas.env`.
 Dry run: `python3 -I modules/monitoring/review-rcas/review-rcas.py --out /tmp/rr` (makes cards for real).
-Undo: `sh modules/claude/weekly-report/install-weekly-report.sh --off review-rcas`.
+Undo:
+```
+cd modules/claude/weekly-report
+I=install-weekly-report.sh
+sh $I --off review-rcas
+```

@@ -73,8 +73,8 @@ Creates and pins a "Daily reflection" issue once, writes `~/.config/claude-setup
 #786: if the secretary refuses the post because the log issue has an open ask (for example a QA "How to test" ask), the poster repeats that ask marker as the last line and retries once; any other refusal still alerts and exits 2. `board qa-backfill` and `qa-close` skip the issues named in `REFLECTION_ISSUE` and `SIGNALS_ISSUE` in that env file.
 
     cd modules/claude/weekly-report
-    J=daily-reflection
-    sh install-weekly-report.sh --off $J
+    I=install-weekly-report.sh
+    sh $I --off daily-reflection
 
 ## Test
 
