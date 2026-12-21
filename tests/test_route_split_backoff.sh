@@ -105,4 +105,28 @@ mk; printf 'Card #9: t\n\n[body, by u]\nb\n' >"$T/card.txt"; rm -f "$STATE_DIR/s
 tick; split_with '{\"cards\": []}'
 sed -i 's/"t": [0-9]*/"t": 1000/' "$STATE_DIR/split-empty.json"; tick; split_with '{\"cards\": []}'
 chk "C4 no Plan: two empty splits queue two items" '[ "$(grep -c "split found nothing" "$T/sec.log")" = 2 ]'
+# #1927: a merge ends the back-off, after a floor
+echo "[]" >"$T/prfiles.json"
+live='[{"number":9,"status":"Now","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok"]},{"number":60,"title":"A (part of #9)","status":"Queued","prio":0,"pin":false,"state":"OPEN","labels":["p0-of-9"]}'
+echo "$live]" >"$T/cards.json"; plan five; rm -f "$STATE_DIR/split-empty.json"
+tick; : >"$T/sec.log"; split_with '{\"cards\": []}'
+chk "D0 empty split stores the live p0 cards" 'grep -q "\"live\": \[60\]" "$STATE_DIR/split-empty.json"'
+mk  # card 60 merged: gone from Queued/Now
+tick
+chk "D1 merge before the floor -> waits" '[[ $LOG != *"--split"* && $OUT == *"found nothing, same Plan comment"* ]]'
+sed -i 's/"t": [0-9]*/"t": '"$(( $(date +%s) - 1000 ))"'/' "$STATE_DIR/split-empty.json"; tick
+chk "D2 merge after the floor -> split starts" '[[ $LOG == *"--split 9"* ]]'
+echo "$live]" >"$T/cards.json"; : >"$T/sec.log"; split_with '{\"cards\": []}'
+sed -i 's/"t": [0-9]*/"t": '"$(( $(date +%s) - 1000 ))"'/' "$STATE_DIR/split-empty.json"; tick
+chk "D3 no card left, floor passed -> still waits" '[[ $LOG != *"--split"* ]]'
+# #1927: only a remote worker in p0-standby: the split runs under a local worker
+sh_ fakessh 'echo "{\"user\":\"claude3\",\"routes\":[]}"'
+printf 'local claude2 2\nvps2 claude3 1\n' >"$T/roster"; chmod +x "$T/bin/fakessh"
+mk; plan six; rm -f "$STATE_DIR/split-empty.json"
+export ROUTE_REMOTE=1 ROUTE_ROSTER=$T/roster ROUTE_SSH=$T/bin/fakessh
+# claude2 starts card 70 (busy, not in p0-standby), so only claude3 (remote) is
+echo '[{"number":9,"status":"Now","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok"]},{"number":70,"status":"Queued","prio":0,"pin":false,"state":"OPEN","labels":["p0-of-9","worker-ok"]}]' >"$T/cards.json"
+tick
+chk "E1 remote-only standby -> split under a local worker" '[[ $LOG == *"start claude2 --split 9"* ]]'
+unset ROUTE_REMOTE ROUTE_ROSTER ROUTE_SSH
 echo "passed $P failed $F"; [ "$F" = 0 ]
