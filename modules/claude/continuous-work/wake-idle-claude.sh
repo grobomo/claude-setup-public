@@ -358,7 +358,20 @@ if [ "${ASLEEP_ENABLED:-}" = 1 ] && [ -e "$ASLEEP" ]; then
     || log "start after sleep failed (rc $?)"
   exit 0
 fi
-[ -f "$IDLE" ] || exit 0
+# #1744: a wake is wanted (Wake button, queue, review wait, flow) but
+# no idle flag: log it once per reason (NOFLAG keeps the last one),
+# not every tick, so a lost flag shows in the log.
+NOFLAG=$ST/wake-noflag
+if [ ! -f "$IDLE" ]; then
+  compute_line
+  if [ -z "$line" ]; then rm -f "$NOFLAG"
+  elif [ "$(cat "$NOFLAG" 2>/dev/null)" != "$M" ]; then
+    printf '%s\n' "$M" > "$NOFLAG"
+    log "wake wanted ($M) but no idle flag (Claude busy, or the flag was lost): not waking"
+  fi
+  exit 0
+fi
+rm -f "$NOFLAG"
 tm has-session -t "$S" 2>/dev/null || exit 0
 
 now=$(date +%s)

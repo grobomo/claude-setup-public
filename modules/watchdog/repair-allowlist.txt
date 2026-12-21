@@ -1,0 +1,10 @@
+# repair-allowlist.txt (#1793): the tools the repair run may use, one pattern per line.
+# Claude --allowedTools form. Names, never wildcards, for restarts (a test checks that).
+# Phase 4 replaces this flat file with the dispatcher's policy table.
+Read
+Edit
+Bash(systemctl --user status:*)
+Bash(journalctl --user:*)
+Bash(systemctl --user restart claude-runner.service)
+Bash(systemctl --user restart claude-clock.timer)
+Bash(systemctl --user reset-failed:*)

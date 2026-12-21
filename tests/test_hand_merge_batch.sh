@@ -8,6 +8,7 @@
 # after merging PR N). One test per refusal, plus the happy path.
 # shellcheck disable=SC2016
 set -u
+export MANAGER_LOGIN=boss  # #1545
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
@@ -18,7 +19,7 @@ cp "$D/modules/claude/continuous-work/guard-protected-merge.py" \
 cp "$D/tools/hand-merge-pr" "$D/tools/route-merge-green-prs" \
    "$D/tools/check-protected-paths" "$D/tools/gh_limit.py" \
    "$D/tools/approve-pr" "$D/tools/claim_gate.py" "$D/tools/steps-to-pending" "$D/tools/duty-ledger" \
-   "$D/tools/merge_lock.py" "$D/tools/refresh_slot.py" "$D/tools/atomic_write.py" "$D/tools/merge_batch_tokens.py" "$D/tools/merge_batch_sweep.py" "$D/tools/merge_priority.py" "$D/tools/merge_batch_bisect.py" "$D/tools/atomic_write.py" "$T/tools/"
+   "$D/tools/board_repo.py" "$D/tools/merge_lock.py" "$D/tools/refresh_slot.py" "$D/tools/atomic_write.py" "$D/tools/merge_batch_tokens.py" "$D/tools/merge_batch_sweep.py" "$D/tools/merge_priority.py" "$D/tools/merge_batch_bisect.py" "$D/tools/atomic_write.py" "$T/tools/"
 cp "$D/.github/CODEOWNERS" "$T/.github/"
 a=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 b=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
@@ -239,5 +240,43 @@ rm -f "$PRI"
 reset
 out=$(cd "$T/st" && env -u PR_REPO -u PUBLIC_REPO BOARD_CONFIG=/nonexistent PATH="$T/bin:$PATH" python3 -I "$T/tools/hand-merge-pr" 1 2>&1); rc=$?
 if [ "$rc" = 1 ] && echo "$out" | grep -q "no repo"; then echo "ok   no repo: refused"; else echo "FAIL no repo: rc $rc $out"; fail=1; fi
+# #1599: the sweep's _merge_group drives the REAL hand-merge-pr
+cat >"$T/drive.py" <<'PY'
+import subprocess, sys
+sys.path.insert(0, sys.argv[1] + "/tools")
+import merge_batch_sweep as m
+class C:
+    def __init__(self):
+        self.open_prs, self.logs, self.done = {"1", "2"}, [], []
+        self.last_err = "STALE"; self.hand_cmd = sys.argv[2]
+    def log(self, x): self.logs.append(x)
+    def merged(self, n): self.done.append(n)
+    def call(self, cmd, *a):
+        r = subprocess.run(["python3", "-I", cmd] + [str(x) for x in a],
+                           capture_output=True, text=True)
+        e = [x for x in r.stderr.splitlines() if x.strip()]
+        self.last_err = e[-1] if e else ""
+        return r.returncode, r.stdout
+c = C()
+ok = m._merge_group(c, {"token": sys.argv[3]}, [1, 2])
+print("RESULT", "ok" if ok else "refused", c.done)
+print("\n".join(c.logs))
+PY
+sweep() { rm -f "$T/drive.out"; (cd "$T/st" && REVIEW_DIR="$T/reviews" REPO=o/board PR_REPO=o/r PATH="$T/bin:$PATH" BOARD="$T/bin/board" \
+  SECRETARY="$T/bin/secretary" ACCEPT_CMD="$T/bin/accept" STEPS_PENDING_CMD="$T/bin/accept" \
+  python3 -I "$T/drive.py" "$T" "$T/tools/hand-merge-pr" "$T/tok.json" >"$T/drive.out" 2>&1) || cat "$T/drive.out"; }
+reset; sweep
+has "sweep: green batch of 2 merged" drive.out "RESULT ok \[1, 2\]"
+has "sweep: PR 1 logged in train order" drive.out "PR 1 merged in train order"
+has "sweep: PR 2 logged in train order" drive.out "PR 2 merged in train order"
+o1=$(grep -n "pr merge 1 " "$T/gh.log" | head -1 | cut -d: -f1)
+o2=$(grep -n "pr merge 2 " "$T/gh.log" | head -1 | cut -d: -f1)
+if [ -n "$o1" ] && [ -n "$o2" ] && [ "$o1" -lt "$o2" ]; then echo "ok   sweep: gh merged 1 before 2"; else echo "FAIL sweep: merge order"; fail=1; fi
+reset; echo '[{"__typename":"CheckRun","name":"unit","status":"COMPLETED","conclusion":"FAILURE"}]' >"$T/st/brollup"
+sweep
+has "sweep: refused batch -> serial" drive.out "RESULT refused \[\]"
+has "sweep: refusal reason logged" drive.out "refused (rc 1); serial path: not merged: batch CI failed (unit)"
+lacks "sweep: stale last_err not logged" drive.out "STALE"
+lacks "sweep: refused, no merge" gh.log "pr merge"
 echo "fail=$fail"
 [ "$fail" = 0 ]

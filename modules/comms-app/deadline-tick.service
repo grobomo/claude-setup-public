@@ -1,0 +1,7 @@
+[Unit]
+Description=Check manager deadlines and send the phone alerts (#1730)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/comms-app/deadline_push.py tick
+Nice=10

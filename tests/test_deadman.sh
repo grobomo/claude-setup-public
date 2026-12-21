@@ -1,0 +1,30 @@
+#!/bin/bash
+# Tests for modules/deadman (#1784): unit tests, scenarios E4 (deadman-stopped-clock) and
+# vps-stopped, and mutations that the tests must catch.
+cd "$(dirname "$0")/.." || exit 1
+fails=0
+python3 -I tests/deadman/test_channels.py 2>&1 | tail -n 3
+[ "${PIPESTATUS[0]}" = 0 ] || fails=$((fails + 1))
+for s in deadman-stopped-clock vps-stopped; do
+    out=$(tests/harness/run-scenario "$s"); rc=$?
+    echo "$s: rc=$rc $out"
+    [ $rc = 77 ] && continue
+    [ $rc = 0 ] || fails=$((fails + 1))
+done
+mut() {   # mut NAME FILE OLD NEW -- CMD...: the mutated copy must fail the command
+    local name=$1; shift
+    out=$(tools/run-mutation "$@" 2>&1 | head -n 1)
+    echo "mutation $name: $out"
+    case $out in CAUGHT*) ;; *) fails=$((fails + 1)) ;; esac
+}
+# 1: the channel loop stops at the first failure
+mut "one failure stops the rest" modules/deadman/channels.py '            result[ch.name] = "%s: %s" % (type(e).__name__, e)' '            raise' -- python3 -I tests/deadman/test_channels.py
+# 2: a plain ok ping clears the latched fail
+mut "ok clears fail" modules/deadman/deadman-record 'if state == "fail":' 'if state == "ok": failed = False
+        if state == "fail":' -- python3 -I tests/deadman/test_channels.py
+# 3: record runs the client's command
+mut "record runs the original command" modules/deadman/deadman-record '    line = sys.stdin.readline(200)  # SSH_ORIGINAL_COMMAND is deliberately ignored' '    line = sys.stdin.readline(200); os.system(os.environ.get("SSH_ORIGINAL_COMMAND", "true"))' -- python3 -I tests/deadman/test_channels.py
+# 4: the threshold is 30 min -> the scenario must fail
+mut "threshold 30 min" modules/deadman/deadman-check 'STALE = 35 * 60' 'STALE = 30 * 60' -- tests/harness/run-scenario deadman-stopped-clock
+[ $fails = 0 ] && echo "ok: deadman tests" || echo "FAIL: $fails"
+exit $((fails > 0))

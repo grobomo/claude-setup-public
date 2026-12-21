@@ -1,0 +1,11 @@
+# Draft (#1788): not installed. Every 5 min (master plan 6.7).
+[Unit]
+Description=Watchdog every 5 minutes
+
+[Timer]
+OnCalendar=*:0/5
+Persistent=true
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,12 @@
+# Draft (#1768): not installed. Every 15 min on the quarter hour; a stopped host
+# runs one catch-up tick at boot (Persistent=), not one per missed slot.
+[Unit]
+Description=Clock tick every 15 minutes
+
+[Timer]
+OnCalendar=*:0/15
+Persistent=true
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

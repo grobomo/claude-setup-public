@@ -1,0 +1,3 @@
+#!/bin/sh
+# Pain runbook resync-from-hub (#1785): idempotent; the work is in modules/pain/runbook.py.
+exec python3 -I "$(dirname "$0")/../runbook.py" resync-from-hub "$@"

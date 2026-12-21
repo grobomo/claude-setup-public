@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""pain-raise (#1775, Phase 3 step 2): send one pain signal to the hub.
+
+usage: pain-raise --kind KIND --source SRC [--subject S] [--severity 1-3]
+                  [--evidence TEXT] [--text TEXT] [--fingerprint FP]
+                  [--key KEY] [--socket PATH] [--retry-s 120]
+       pain-raise --drain [--socket PATH]
+
+Fingerprint: modules/pain/fingerprint.py unless --fingerprint. Every POST
+carries an idempotency key (--key, else a new random one), reused on each
+retry and on the spool replay, so a repeat stores once. Hub down: retry with
+backoff for --retry-s seconds, then spool (modules/pain/spool.py), exit 0.
+A successful raise also drains the spool. Socket: --socket or HUB_SOCKET.
+Exit: 0 stored or spooled, 2 bad args, 1 hub refused (4xx).
+Plan: wiki/plans/rebuild-phase-3.md. Nothing calls it live yet (Phase 5).
+"""
+import argparse, http.client, json, os, socket, sys, time, uuid
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+sys.path.insert(0, os.path.join(ROOT, "modules", "pain"))
+import fingerprint, spool  # noqa: E402
+
+MAX_EVIDENCE = 2000
+
+
+class _Conn(http.client.HTTPConnection):
+    def __init__(self, path):
+        super().__init__("localhost", timeout=10)
+        self._path = path
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.settimeout(10)
+        self.sock.connect(self._path)
+
+
+class Refused(Exception):
+    pass
+
+
+def post(sock, key, body):
+    """True when stored (2xx). False when the hub is unreachable or 5xx. Refused on 4xx."""
+    try:
+        c = _Conn(sock)
+        c.request("POST", "/pain", body=json.dumps(body), headers={
+            "X-Agent-Token": os.environ.get("HUB_AGENT_TOKEN", "pain-raise"),
+            "Idempotency-Key": key, "Content-Type": "application/json"})
+        r = c.getresponse()
+        raw = r.read().decode("utf-8", "replace")
+        c.close()
+    except (OSError, http.client.HTTPException):
+        return False
+    if 400 <= r.status < 500:
+        raise Refused("%d %s" % (r.status, raw[:200]))
+    return 200 <= r.status < 300
+
+
+def build(a):
+    body = {"kind": a.kind, "source": a.source,
+            "text": a.text or ("%s: %s" % (a.kind, a.subject or a.source))}
+    if a.subject:
+        body["subject"] = a.subject
+    if a.severity is not None:
+        body["severity"] = a.severity
+    if a.evidence:
+        body["evidence"] = a.evidence[:MAX_EVIDENCE]
+    body["fingerprint"] = a.fingerprint or fingerprint.fingerprint(a.source, a.kind, a.subject)
+    return body
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Send one pain signal to the hub.")
+    ap.add_argument("--kind")
+    ap.add_argument("--source")
+    ap.add_argument("--subject")
+    ap.add_argument("--severity", type=int, choices=(1, 2, 3))
+    ap.add_argument("--evidence")
+    ap.add_argument("--text")
+    ap.add_argument("--fingerprint")
+    ap.add_argument("--key")
+    ap.add_argument("--socket", default=os.environ.get("HUB_SOCKET"))
+    ap.add_argument("--retry-s", type=float, default=120)
+    ap.add_argument("--drain", action="store_true")
+    a = ap.parse_args(argv)
+    if not a.socket:
+        ap.error("--socket or HUB_SOCKET is required")
+    send = lambda k, b: post(a.socket, k, b)  # noqa: E731
+
+    def replay(k, b):  # a refused spooled signal is dropped with a log line, never retried forever
+        try:
+            return send(k, b)
+        except Refused as e:
+            print("pain-raise: spooled %s refused, dropped: %s" % (k, e), file=sys.stderr)
+            return True
+    if a.drain:
+        print("drained: sent %d, dropped %d, kept %d" % spool.drain(replay))
+        return 0
+    if not a.kind or not a.source:
+        ap.error("--kind and --source are required")
+    body, key = build(a), a.key or uuid.uuid4().hex
+    end, wait = time.monotonic() + a.retry_s, 1
+    try:
+        while not send(key, body):
+            if time.monotonic() + wait > end:
+                print("pain-raise: hub down, spooled to %s" % spool.append(key, body))
+                return 0
+            time.sleep(wait)
+            wait = min(wait * 2, 60)
+        print("pain-raise: stored %s" % body["fingerprint"][:12])
+        if not body["source"].startswith(spool.SELF_SOURCE):
+            spool.drain(replay)
+    except Refused as e:
+        print("pain-raise: hub refused: %s" % e, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

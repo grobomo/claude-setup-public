@@ -1,0 +1,20 @@
+# sync: hub task state to tools/board (#1809)
+<!-- Index: modules/sync README || interim board sync shim, Phase 5 step 15 -->
+
+`shim.py` follows `GET /events` and runs `tools/board move CARD COLUMN` once per task-state change (Queued, Now, Verify, Done). Nothing else. Phase 6 replaces it.
+
+First run (needs a hub socket): `python3 -I modules/sync/shim.py --socket SOCK --once`.
+
+- Acts only when pair `builds` is new (`tools/cutover is-new builds`).
+- Card = `payload.card` of the hub task. Mapping: created/released Queued, claimed Now, completed Done (Verify if `payload.verify` is true).
+- State file `sync-shim.json` (in the cutover state dir): last event id and `moves` (card -> column). Replays and repeat columns are skipped; the board follower reads `moves` to ignore these moves.
+- Gotcha: `tools/board move` refuses Now (use `tools/doing`, #219). That call fails, is logged and not recorded.
+- Test: `python3 -I tests/sync/test_shim.py`.
+
+## sync.py: the core (#1829, Phase 6 step 2)
+
+Pure logic, no I/O: `reconcile(tasks, read, write)` projects hub tasks onto the board. Column from task state (ready Queued, claimed Now, done Done or Verify); labels `blocked` and `manager` from payload flags. Only those two labels are managed; others are left alone.
+- Diff first: it reads the card and writes only the differing column and labels. A matching board gets no write, so replaying the same state writes nothing.
+- A failed write is retried 3 times in the pass, then the card is returned in `failed` and the next pass retries it.
+- Not wired to GitHub or the hub yet (later steps); nothing live changes.
+- Test: `python3 -I tests/sync/test_sync.py`. Mutation: `tools/run-mutation modules/sync/sync.py OLD NEW -- env SYNC_DIR=modules/sync python3 -I tests/sync/test_sync.py`.

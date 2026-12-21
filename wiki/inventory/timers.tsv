@@ -1,0 +1,13 @@
+# name<TAB>mark<TAB>owner  (marks: keep fold retire; #1828)
+# Unlisted timers show as UNMARKED until marked (step 6a/6b of #1728).
+clock.timer	keep	clock
+send-heartbeat.timer	keep	deadman
+watchdog.timer	keep	watchdog
+claude-merge-sweep.timer	keep	merger
+deploy-main.timer	keep	deployer
+ci-health.timer	keep	ci
+gh-limit-alert.timer	keep	alerts
+clean-own-tmp.timer	keep	cleanups
+claude-usage-report.timer	keep	weekly-report
+claude-wake.timer	retire	manager-session
+claude-route-now.timer	retire	manager-session

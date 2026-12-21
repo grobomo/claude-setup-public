@@ -1,0 +1,51 @@
+#!/bin/bash
+# inventory-timers: read-only list of every *.timer unit file in the
+# repo with owner, mark (keep/fold/retire) and last run (#1828).
+# Usage: inventory-timers [--dir D] [--marks F] [--plan] [--count]
+#                         [--strict]
+#  --count   print the number of "keep" timers only
+#  --plan    print the disable commands (never runs them)
+#  --strict  exit 1 if any timer is unmarked
+set -u
+R=$(cd "$(dirname "$0")/.." && pwd)
+DIR=$R/modules
+MARKS=$R/wiki/inventory/timers.tsv
+mode=list strict=0
+while [ $# -gt 0 ]; do
+  case $1 in
+    --dir) DIR=${2:?}; shift ;;
+    --marks) MARKS=${2:?}; shift ;;
+    --plan) mode=plan ;;
+    --count) mode=count ;;
+    --strict) strict=1 ;;
+    *) echo "usage: inventory-timers [--dir D] [--marks F] [--plan|--count] [--strict]" >&2; exit 2 ;;
+  esac
+  shift
+done
+[ -d "$DIR" ] || { echo "no dir: $DIR" >&2; exit 2; }
+[ -f "$MARKS" ] || { echo "no marks file: $MARKS" >&2; exit 2; }
+keep=0 unmarked=0
+while IFS= read -r f; do
+  n=$(basename "$f")
+  line=$(grep -v '^#' "$MARKS" | awk -F'\t' -v n="$n" '$1==n{print; exit}')
+  mark=${line#*$'\t'}; owner=${mark#*$'\t'}; mark=${mark%%$'\t'*}
+  if [ -z "$line" ]; then mark=UNMARKED owner=-; unmarked=$((unmarked+1)); fi
+  [ "$mark" = keep ] && keep=$((keep+1))
+  case $mode in
+    list)
+      last=-
+      if command -v systemctl >/dev/null 2>&1; then
+        l=$(systemctl --user show "$n" --property=LastTriggerUSec --value 2>/dev/null)
+        [ -n "$l" ] && [ "$l" != n/a ] && last=$l
+      fi
+      printf '%s\t%s\t%s\t%s\n' "$n" "$mark" "$owner" "$last" ;;
+    plan)
+      case $mark in
+        fold|retire) echo "systemctl --user disable --now $n" ;;
+      esac ;;
+  esac
+done < <(find "$DIR" -name '*.timer' -type f | sort)
+[ "$mode" = count ] && echo "$keep"
+[ "$mode" = list ] && echo "keep=$keep unmarked=$unmarked" >&2
+[ "$strict" = 1 ] && [ "$unmarked" -gt 0 ] && exit 1
+exit 0

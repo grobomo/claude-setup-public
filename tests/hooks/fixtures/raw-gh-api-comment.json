@@ -1,0 +1,15 @@
+{
+ "row": "raw-gh-api-comment",
+ "source": "test_deny_raw_gh_comment.sh",
+ "deny": [
+  "gh api repos/o/r/issues/5/comments -f body=hi",
+  "gh api -X POST repos/o/r/issues/5/comments --input f.json",
+  "gh api repos/o/r/pulls/5/comments --method POST -F body=@f"
+ ],
+ "allow": [
+  "gh api repos/o/r/issues/5/comments",
+  "gh api repos/o/r/issues/5/comments --jq \".[].body\"",
+  "gh api repos/o/r/issues/5/labels -f labels[]=x",
+  "gh api -X POST repos/o/r/pulls --input f.json"
+ ]
+}

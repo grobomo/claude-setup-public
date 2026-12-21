@@ -1,0 +1,118 @@
+"""Heartbeat and bell writer for one run (rebuild Phase 4-2, #1771).
+
+The runner, not the model, proves life: a thread sends the lease heartbeat
+every `every` seconds and writes RUN_DIR/bell.json for the bell hook (card
+B). It never kills anything itself; run-task reads its state:
+  lease_gone   the hub refused the heartbeat (404 or 403): stop now
+  silent_for() seconds since the last good heartbeat, on THIS host's
+               monotonic clock (never the hub's), for the self-fence
+Stdlib only.
+"""
+import http.client
+import json
+import os
+import socket
+import threading
+import time
+
+BELL_EVENTS = ("deadline.fired", "clock.tick", "message.sent")
+
+
+class _Conn(http.client.HTTPConnection):
+    def __init__(self, path, timeout):
+        super().__init__("localhost", timeout=timeout)
+        self._path = path
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(self._path)
+
+
+def call(sock, method, path, body=None, token="runner", timeout=5):
+    """(status, JSON or None). Raises OSError when the hub is down."""
+    c = _Conn(sock, timeout)
+    try:
+        c.request(method, path, body=None if body is None else json.dumps(body),
+                  headers={"X-Agent-Token": token,
+                           "Content-Type": "application/json"})
+        r = c.getresponse()
+        raw = r.read()
+    finally:
+        c.close()
+    try:
+        return r.status, json.loads(raw) if raw else None
+    except ValueError:
+        return r.status, None
+
+
+def write_bell(run_dir, bell):
+    """Atomic write, so the hook never reads half a file."""
+    tmp = os.path.join(run_dir, "bell.json.tmp")
+    with open(tmp, "w") as f:  # plain-write: temp file, os.replace below
+        json.dump(bell, f)
+    os.replace(tmp, os.path.join(run_dir, "bell.json"))
+
+
+class Heartbeat(threading.Thread):
+    def __init__(self, sock, token, lease_id, task_id, ttl, run_dir,
+                 every=None, clock=time.monotonic):
+        super().__init__(daemon=True)
+        self.sock, self.token, self.lease_id = sock, token, lease_id
+        self.task_id, self.ttl, self.run_dir = task_id, ttl, run_dir
+        self.every = every if every else max(1.0, ttl / 4.0)
+        self.clock = clock
+        self.last_ok = clock()
+        self.lease_gone = False
+        self.after = 0
+        self.bell = {"bell": 0, "messages": 0, "task": task_id}
+        self.stop_ev = threading.Event()
+
+    def silent_for(self):
+        return self.clock() - self.last_ok
+
+    def beat(self):
+        """One heartbeat plus one bell update. Returns True if the hub said yes."""
+        try:
+            st, _ = call(self.sock, "POST", "/leases/%s/heartbeat" % self.lease_id,
+                         {"ttl": int(self.ttl)}, self.token)
+        except OSError:
+            return False  # hub down: the self-fence decides, not us
+        if st in (403, 404):
+            self.lease_gone = True
+            return False
+        if st != 200:
+            return False
+        self.last_ok = self.clock()
+        self.follow()
+        return True
+
+    def follow(self):
+        try:
+            st, out = call(self.sock, "GET", "/events?after=%d" % self.after,
+                           None, self.token)
+        except OSError:
+            return
+        if st != 200 or not out:
+            return
+        changed = False
+        for e in out.get("events", []):
+            self.after = max(self.after, e["id"])
+            if e["type"] in BELL_EVENTS:
+                if e["type"] == "message.sent":
+                    self.bell["messages"] += 1
+                else:
+                    self.bell["bell"] = e["id"]
+                self.bell["at"] = e.get("at")
+                changed = True
+        if changed:
+            write_bell(self.run_dir, self.bell)
+
+    def run(self):
+        while not self.stop_ev.wait(self.every):
+            if self.lease_gone:
+                return
+            self.beat()
+
+    def stop(self):
+        self.stop_ev.set()

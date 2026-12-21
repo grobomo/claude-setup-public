@@ -1,0 +1,14 @@
+{
+ "row": "pipeline-board-worker-ok",
+ "source": "test_deny_pipeline_actions.sh",
+ "deny": [
+  "tools/keep-output tools/board add Now t --label worker-ok",
+  "env tools/board add Now t --label worker-ok",
+  "tools/board add Next t --label=worker-ok"
+ ],
+ "allow": [
+  "tools/board add Next t --label manager",
+  "tools/board list",
+  "grep 'board add' wiki/x.md"
+ ]
+}

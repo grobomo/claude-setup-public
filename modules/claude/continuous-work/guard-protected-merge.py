@@ -5,7 +5,8 @@ Denies a hand `gh pr merge N` of a PR that touches a protected path
 (tools/check-protected-paths, i.e. .github/CODEOWNERS of this tree;
 tier P only, exit 4, needs no OK: #1552)
 unless the PR's HEAD commit has a review whose body starts with
-"Manager: OK". PR 360 was merged by hand and skipped the gate (#578).
+"Manager: OK" by MANAGER_LOGIN
+(#1545; unset = deny). PR 360 was merged by hand and skipped the gate (#578).
 Decision 0068: the manager may merge protected PRs, after review; the
 user's gate is the gsu run.
 #716: even with the OK, a raw `gh pr merge` of a protected PR is
@@ -122,6 +123,29 @@ def when(ts):
         raise Deny(f"unreadable time {ts!r} on a review or comment")
 
 
+def manager_login():
+    """#1545: the manager's GitHub login, from env MANAGER_LOGIN or the
+    line MANAGER_LOGIN=... of ~/.config/claude-setup/board.env
+    (untracked config). Lower-cased (logins are case-insensitive).
+    Deny when missing: fail closed."""
+    v = os.environ.get("MANAGER_LOGIN", "").strip()
+    if not v:
+        conf = os.path.expanduser("~/.config/claude-setup/board.env")
+        try:
+            with open(conf, encoding="utf-8") as f:
+                for line in f:
+                    k, _, val = line.partition("=")
+                    if k.strip() == "MANAGER_LOGIN":
+                        v = val.strip().strip("\"'")
+        except OSError:
+            pass
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", v):
+        raise Deny("MANAGER_LOGIN is not set (env, or board.env in "
+                   "~/.config/claude-setup): cannot tell whose "
+                   "\"Manager: OK\" review counts (#1545)")
+    return v.lower()
+
+
 def carry_rules():
     """tools/carry-pr-ok as a module (#1543): one copy of the rules."""
     from importlib.machinery import SourceFileLoader
@@ -188,9 +212,14 @@ def check(sel, repo, cwd):
         raise Deny(f"check-protected-paths failed (rc {r.returncode})")
     hits = [x.split(": ", 1)[-1] for x in r.stdout.splitlines()]
     reviews = gh(["api", "--paginate", "--slurp", f"{api}/reviews"], cwd)
+    boss = manager_login()
+    # #1545: only the manager's own review counts, not the same text
+    # from a worker account.
     ok_reviews = [(when(rv.get("submitted_at")), rv.get("commit_id") or "")
                   for p in reviews or [] for rv in p
-                  if (rv.get("body") or "").lstrip().startswith(OK_PREFIX)]
+                  if (rv.get("body") or "").lstrip().startswith(OK_PREFIX)
+                  and ((rv.get("user") or {}).get("login") or ""
+                       ).lower() == boss]
     exact = [t for t, c in ok_reviews if c == head]
     carried = None
     if not exact:

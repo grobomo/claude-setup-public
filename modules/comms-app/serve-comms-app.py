@@ -1366,6 +1366,7 @@ import gsu_review  # noqa: E402  #563: swipe review of gsu steps
 import chat_threads  # noqa: E402  #794: step questions in the chat, unread badge
 import agents_view  # noqa: E402  #1220: read-only Agents status page
 import session_restore  # noqa: E402  #1638: un-gzip a chat before --resume
+import deadline_push  # noqa: E402  #1730: deadline alerts (Web Push + app badge)
 LOGIN = login_gate.LoginGate(
     os.environ.get("LOGIN_SECRET_FILE", ""), os.path.join(STATE, "login-sessions.json"),
     os.environ.get("TOTP_VERIFY") or os.path.join(
@@ -4894,24 +4895,87 @@ def dev_banner():
     return _DEV_BANNER
 
 
+PUSH_SW_JS = """// #1730: only two alerts ever arrive here: deadline arrived, task ready early.
+self.addEventListener("push", function (e) {
+  var d = {};
+  try { d = e.data.json(); } catch (x) { d = {title: "Deadline"}; }
+  var jobs = [self.registration.showNotification(d.title || "Deadline", {body: d.body || "", tag: "deadline"})];
+  if (self.navigator.setAppBadge && d.count) jobs.push(self.navigator.setAppBadge(d.count));
+  e.waitUntil(Promise.all(jobs));
+});
+self.addEventListener("notificationclick", function (e) {
+  e.notification.close();
+  e.waitUntil(self.clients.openWindow("./"));
+});
+"""
+
+PUSH_JS = """// #1730: app badge for deadline events; the permission is asked only after a tap.
+(function () {
+  var T = document.body.dataset.token;
+  function post(u, b) {
+    b.token = T;
+    return fetch(u, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(b)});
+  }
+  function clear() {  // opening the app clears the badge
+    post("api/push-seen", {}).catch(function () {});
+    if (navigator.clearAppBadge) navigator.clearAppBadge().catch(function () {});
+  }
+  // #1730: nothing here may run while the page loads (the browser check waits for network idle)
+  window.addEventListener("load", function () { setTimeout(clear, 2000); });
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) clear(); });
+  var btn = document.getElementById("pushon"), msg = document.getElementById("pushmsg");
+  if (!btn || !("serviceWorker" in navigator) || !("PushManager" in window)) return;
+  function say(t) { msg.textContent = t; }
+  var asked = false;
+  function offer() {  // only when Settings opens, not on every page load
+    if (asked) return;
+    asked = true;
+    fetch("api/push-state").then(function (r) { return r.json(); }).then(function (st) {
+    if (!st.key) return;  // no key yet: nothing to offer
+    btn.hidden = false;
+    if (window.Notification && Notification.permission === "granted") btn.textContent = "Deadline alerts: on";
+    btn.addEventListener("click", function () {
+      say("Asking...");
+      Notification.requestPermission().then(function (perm) {
+        if (perm !== "granted") { say("Not allowed. Change it in the phone settings."); return null; }
+        return navigator.serviceWorker.register("sw.js").then(function (reg) {
+          var k = atob(st.key.replace(/-/g, "+").replace(/_/g, "/"));
+          var a = new Uint8Array(k.length);
+          for (var i = 0; i < k.length; i++) a[i] = k.charCodeAt(i);
+          return reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: a});
+        }).then(function (sub) {
+          return post("api/push-sub", {sub: sub.toJSON()});
+        }).then(function (r) {
+          if (!r.ok) throw new Error("save");
+          btn.textContent = "Deadline alerts: on"; say("On.");
+        });
+      }).catch(function () { say("Could not turn on. Try again."); });
+    });
+  }).catch(function () {});
+  }
+  var gear = document.getElementById("gear");
+  if (gear) gear.addEventListener("click", offer);
+})();
+"""
+
 PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Claude todo</title><link rel="stylesheet" href="app.css"></head>
 <body data-token="{token}" data-sum="{sum}" class="dark list">@DEVBANNER@<h1><a id="home" href="./" title="Back to the todo list">Claude todo</a><span id="hicons"><button id="refresh" title="Refresh"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="8.4,4.1 11.9,4.1 11.9,0.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="new" title="New issue">+</button><button id="gear" title="Settings" hidden><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></span><div id="p0bar" role="status" hidden></div></h1><nav id="links"><a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a></nav>
-<div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label><input type="checkbox" id="shide"> Hide search bar while scrolling down</label><label><input type="checkbox" id="cexp"> Expand status rows</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button><label><input type="checkbox" id="searchdone"> Search finds done issues</label><label><input type="checkbox" id="showdone"> Show done issues at the end of the list</label><a id="actlink" href="activity">Activity log (who did what)</a><a id="alertlink" href="alerts">Alerts (SSH logins etc.)</a><a id="livelink" href="live">Browser live view</a>@LOGOUT@</div></div><div id="approve"></div><button id="usage" type="button" aria-expanded="false" aria-controls="sdet"></button><div id="sdet"><a id="ustats" href="stats">Usage stats</a><div id="vstat"></div><div id="stopslot"></div></div><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><div id="ubar"><button id="recent" type="button" aria-pressed="false" aria-label="Recent issues" title="Recent issues"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.2V8l2.6 1.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span class="ulb">Recent</span></button><button id="upd" type="button" aria-pressed="false" aria-label="Updates" title="Updates"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1.3 1.3H2.7z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6.5 14.3a1.6 1.6 0 0 0 3 0" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span class="ulb">Updates</span><span id="updn"></span></button><button id="unread" role="switch" aria-checked="false">Unread only</button></div><p id="unone" hidden>Nothing unread</p><div id="recv" hidden><ul id="recl"></ul><p id="rend"></p></div><div id="updv" hidden><button id="gsubtn" type="button" hidden>Review gsu plan</button><button id="vfbtn" type="button" hidden>Review Verify cards</button><div id="updl"></div><p id="uend"></p></div><div id="utoast" role="status" hidden><span id="utxt"></span><button id="uundo" type="button">Undo</button></div><section id="schedsec" aria-label="Scheduled tasks"><h2>Scheduled tasks</h2><ul id="schedl"></ul><p id="schedf" hidden></p><p id="schede">No scheduled task has run yet</p></section><ul id="nowl" hidden></ul><ul id="pins" hidden></ul><ul id="list"></ul>
+<div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><button id="pushon" hidden>Alert me when a deadline arrives</button><p id="pushmsg"></p><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label><input type="checkbox" id="shide"> Hide search bar while scrolling down</label><label><input type="checkbox" id="cexp"> Expand status rows</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button><label><input type="checkbox" id="searchdone"> Search finds done issues</label><label><input type="checkbox" id="showdone"> Show done issues at the end of the list</label><a id="actlink" href="activity">Activity log (who did what)</a><a id="alertlink" href="alerts">Alerts (SSH logins etc.)</a><a id="livelink" href="live">Browser live view</a>@LOGOUT@</div></div><div id="approve"></div><button id="usage" type="button" aria-expanded="false" aria-controls="sdet"></button><div id="sdet"><a id="ustats" href="stats">Usage stats</a><div id="vstat"></div><div id="stopslot"></div></div><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><div id="ubar"><button id="recent" type="button" aria-pressed="false" aria-label="Recent issues" title="Recent issues"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.2V8l2.6 1.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span class="ulb">Recent</span></button><button id="upd" type="button" aria-pressed="false" aria-label="Updates" title="Updates"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1.3 1.3H2.7z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6.5 14.3a1.6 1.6 0 0 0 3 0" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span class="ulb">Updates</span><span id="updn"></span></button><button id="unread" role="switch" aria-checked="false">Unread only</button></div><p id="unone" hidden>Nothing unread</p><div id="recv" hidden><ul id="recl"></ul><p id="rend"></p></div><div id="updv" hidden><button id="gsubtn" type="button" hidden>Review gsu plan</button><button id="vfbtn" type="button" hidden>Review Verify cards</button><div id="updl"></div><p id="uend"></p></div><div id="utoast" role="status" hidden><span id="utxt"></span><button id="uundo" type="button">Undo</button></div><section id="schedsec" aria-label="Scheduled tasks"><h2>Scheduled tasks</h2><ul id="schedl"></ul><p id="schedf" hidden></p><p id="schede">No scheduled task has run yet</p></section><ul id="nowl" hidden></ul><ul id="pins" hidden></ul><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><div id="mrow"><div id="meta"><select id="mp" aria-label="Priority" hidden><option value="0" disabled>P0</option><option value="1">P1</option><option value="2">P2</option><option value="3">P3</option><option value="4">P4</option></select><span id="ms"></span></div><span id="mpin"></span><a id="gh" target="_blank" rel="noopener">view in GitHub</a></div></div><div id="comments"></div><div id="ask"></div>
 <div id="foot"><div id="picprev" hidden></div><textarea id="text" rows="2" placeholder="Type an answer"></textarea>
 <div id="frow"><button id="pic" title="Add picture or file" aria-label="Add picture or file"><svg viewBox="0 0 24 24" width="1.4em" height="1.4em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg></button><input id="picf" type="file" accept="image/*,.pdf,.txt,.md,.log,.csv,.json,.yaml,.yml,.conf" multiple hidden><button id="send">Send</button></div><button id="back">&lt; Back</button><p id="msg"></p></div></div></div><button id="lbanner" type="button" role="status" hidden></button><button id="lbanner" type="button" role="status" hidden></button><div id="ftoast" role="status" hidden></div>
-<script src="help.js"></script><script src="deck.js"></script><script src="app.js"></script><script src="top.js"></script></body></html>"""
+<script src="help.js"></script><script src="deck.js"></script><script src="app.js"></script><script src="push.js"></script><script src="top.js"></script></body></html>"""
 
 CSS = """#ubar{display:flex;justify-content:flex-end;gap:.3em}#recent,#upd{min-width:44px;min-height:44px;background:none;border:0;border-radius:var(--r-s);color:var(--fg);display:flex;align-items:center;justify-content:center;padding:0}#recent.on,#upd.on{background:var(--chipon)}.ulb{font-size:var(--fs-s);margin-left:.3em}#updn:not(:empty){font-size:var(--fs-s);margin-left:.15em}body.srch #schedsec,body.upd #schedsec,body.upd #nowl,body.upd #pins,body.upd #list,body.upd #unone{display:none!important}.uhead{display:flex;align-items:center;justify-content:space-between}.uhead h3{margin:.4em 0;font-size:1em}#chatlog button.quote,#cpic,.uclr,.ubtns button,#tsreset{min-height:44px;min-width:64px;background:none;border:1px solid var(--line);border-radius:var(--r-s);color:var(--fg);font:inherit}.ucard{background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);margin:.4em 0;padding:.5em;touch-action:pan-y;transition:transform .2s}.ucard p{margin:.25em 0}.ubtns{display:flex;gap:.5em;justify-content:flex-end;margin-top:.3em}#uend{text-align:center;color:var(--muted)}#lbanner{position:fixed;top:.5em;left:.5em;right:.5em;z-index:60;min-height:44px;padding:.6em .9em;border:1px solid var(--line);border-radius:var(--r-m);background:var(--fg);color:var(--bg);font:inherit;text-align:left;animation:lbin .25s}#lbanner[hidden]{display:none}@keyframes lbin{from{transform:translateY(-100%)}}@media (prefers-reduced-motion:reduce){#lbanner{animation:none}}#utoast,#ftoast{position:fixed;left:50%;bottom:1em;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:0 .3em 0 .9em;border-radius:var(--r-m);display:flex;gap:.6em;align-items:center;z-index:50}#utoast[hidden],#ftoast[hidden]{display:none}#ftoast{padding:.7em 1em;width:max-content;max-width:90vw;box-sizing:border-box}#uundo{min-height:44px;min-width:64px;background:none;border:0;color:inherit;font:inherit;font-weight:bold;text-decoration:underline}@media (prefers-reduced-motion:reduce){.ucard{transition:none}}body.rec #schedsec,body.rec #nowl,body.rec #pins,body.rec #list,body.rec #unone{display:none!important}#recl li{padding:0;display:block}#recl button{display:block;width:100%;min-height:44px;background:none;border:0;color:var(--fg);font:inherit;text-align:left;padding:.6em .4em}#recl small{margin-top:.15em}#rend{text-align:center;color:var(--muted)}#unread{min-height:44px;background:none;border:0;color:var(--fg);font:inherit;display:flex;align-items:center;gap:.5em;padding:0 .2em}#unread::after{content:"";width:2.6em;height:1.5em;border-radius:var(--r-l);background:var(--line) radial-gradient(circle,var(--on-accent) 0 .5em,transparent .55em) no-repeat left .05em center/1.4em 1.4em}#unread.on::after{background-color:var(--stop);background-position:right .05em center}#unone{text-align:center;color:var(--muted)}#devbanner{margin:0 -.5em .3em;padding:.2em .5em;background:var(--stop);color:var(--on-accent);font-size:var(--fs-s);font-weight:bold;text-align:center}
 body{--on-accent:#fff;--paper:#fff;--accent:#2f4f7f;--bubble:#2f7cf6;--link:#6a9fe0;--gray:#6b6b6b;--danger:#d33;--danger-fg:#e55;--ok:#4c4;--ok-bg:#1d4d23;--ok-fg:#9d9;--chosen:#9bb;--shadow:#0005;--shadow-lg:#0008;--scrim:#0008;--scrim-full:#000d;--on-photo:#000a;--tap:#0004;--fs-2xs:.7em;--fs-xs:.75em;--fs-s:.85em;--fs-m:.9em;--fs-l:1.1em;--fs-xl:1.2em;--fs-2xl:1.6em;--fs-title:1.8em;--fs-up2pt:calc(1em + 2pt);--fs-input:max(16px,1em);--r-s:.4em;--r-m:.6em;--r-l:.8em;--r-pill:1.2em;--bg:#fff;--fg:#111;--muted:#666;--line:#ddd;--card:#fff;--claude:#f4f7ff;--chat:var(--claude);--chipon:#e6efff;--yes:#2e5e34;--mid:#7a5535;--no:#5c4033;--stop:#a32020;--w-gold:#fbf0c4;--w-gold-sh:#7a5c00;--w-blue:#e1ebfc;--w-blue-sh:#1a56b0;--w-green:#dff3e2;--w-green-sh:#22702b;--w-purple:#eee4fb;--w-purple-sh:#6a3aaf;--w-black:#f2f2f2;--w-black-sh:#111}
 body.dark{--bg:#15171a;--fg:#e4e6ea;--muted:#9aa0a8;--line:#33373d;--card:#1d2024;--claude:#1f2733;--chat:#2e3540;--chipon:#2a3a52;--w-gold:#3a3010;--w-gold-sh:#d9b43a;--w-blue:#1c2a40;--w-blue-sh:#4a86e0;--w-green:#1b3322;--w-green-sh:#45a552;--w-purple:#2e2342;--w-purple-sh:#9467d8;--w-black:#0b0b0b;--w-black-sh:#9aa0a8}
 html,body{overflow-x:clip;max-width:100%;touch-action:pan-y}
 input,textarea,select{font-size:var(--fs-input)!important}
-body{font:17px/1.4 sans-serif;margin:0;padding:.5em;background:var(--bg);color:var(--fg)}@supports (font:-apple-system-body){@media (hover:none){html{font:-apple-system-body}body{font-size:1em;font-family:sans-serif}}}#textsize{width:100%;min-height:44px}#tsreset,#cpic,#chatlog button.quote{padding:0 1em}
+body{font:17px/1.4 sans-serif;margin:0;padding:.5em;background:var(--bg);color:var(--fg)}@supports (font:-apple-system-body){@media (hover:none){html{font:-apple-system-body}body{font-size:1em;font-family:sans-serif}}}#textsize,#pushon{width:100%;min-height:44px}#tsreset,#cpic,#chatlog button.quote{padding:0 1em}
 body.lock{overflow:hidden;position:fixed;width:100%}
 #totop{position:fixed;right:1em;bottom:1.5em;z-index:5;width:2.6em;height:2.6em;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px var(--shadow);padding:0;display:flex;align-items:center;justify-content:center}#totop[hidden]{display:none}#totop span{display:none}#totop.wide{width:auto;padding:0 1em;border-radius:var(--r-pill)}#totop.wide span{display:inline;margin-right:.4em}body.list #totop{bottom:calc(1.5em + .5in)}body.list #totop>*{font-size:var(--fs-up2pt)}body.list{padding-top:0}body.list h1{position:sticky;top:0;z-index:4;background:var(--bg);margin:0 -.5em;padding:2px .5em .4em}/* #1042: the 2px sits in the sticky title, so the icons keep it when scrolled and ? stays level (#215) */body.hashelp.list h1{margin-right:-.5em;padding-right:max(3.4em,56px)}body.list #hicons{flex:1 1 auto;flex-wrap:wrap;gap:.9em .5em}/* #1042: icons wrap before they run under ? */body.list #sbar{position:sticky;top:calc(var(--hh,2.6em) + var(--lh,0px) + var(--ah,0px) + var(--uh,0px));z-index:4;background:var(--bg);margin:0 -.5em;padding:0 .5em .2em}body.list.shide:not(.sup) #sbar{position:relative}body.list #ubar{position:sticky;top:calc(var(--hh,2.6em) + var(--lh,0px) + var(--ah,0px) + var(--uh,0px) + var(--sh,0px));z-index:4;background:var(--bg);margin:0 -.5em;padding:0 .5em}body.list.shide:not(.sup) #ubar{top:calc(var(--hh,2.6em) + var(--lh,0px) + var(--ah,0px) + var(--uh,0px))}body.list #cstat:empty{padding:0}
 #help{position:fixed;top:.25em;right:.25em;z-index:11;width:1.4em;height:1.4em;font-size:var(--fs-2xl);line-height:1;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);font-weight:bold;box-shadow:0 2px 6px var(--shadow);padding:0}body.hashelp h1{margin-right:2.9em}body.hashelp:not(.list) #hicons{justify-content:flex-end}/* #217: one icon beside ? as on the list */
@@ -6239,6 +6303,12 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(200, json.dumps(alerts_new(since)))
             if p == "/agents":  # #1220: read-only, one block per agent
                 return self.out(200, agents_page(), "text/html", csp=PAGE_CSP)
+            if p == "/sw.js":  # #1730: service worker (root scope)
+                return self.out(200, PUSH_SW_JS, "text/javascript")
+            if p == "/push.js":  # #1730
+                return self.out(200, PUSH_JS, "text/javascript")
+            if p == "/api/push-state":  # #1730: badge count + the key to subscribe with
+                return self.out(200, json.dumps({"count": deadline_push.badge_count(), "key": deadline_push.public_key_b64u()}))
             if p == "/api/agents":  # #1220
                 return self.out(200, json.dumps(agents_view.agents_view(STATE)))
             if p == "/api/alerts":  # #402
@@ -6412,7 +6482,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if self.path not in ("/api/reply", "/api/react", "/api/new", "/api/sketch", "/api/chat",
                              "/api/edit", "/api/delete", "/api/picture", "/api/active", "/api/pin", "/api/prio", "/api/queue-order",
                              "/api/upload", "/api/unupload", "/api/feedread", "/api/feedsum", "/api/p0",
-                             "/api/gsu-sum", "/api/gsu-decide", "/api/gsu-plan-ok", "/api/chat-seen",
+                             "/api/gsu-sum", "/api/gsu-decide", "/api/gsu-plan-ok", "/api/chat-seen", "/api/push-sub", "/api/push-seen",
                              "/api/stop-all", "/api/resume", "/api/stop-one", "/api/resume-one", "/api/browser-tap",
                              "/api/browser-keys", "/api/lookup", "/api/wake", "/api/client-error", "/api/logout"):
             return self.out(404, '{"error":"not found"}')
@@ -6618,6 +6688,12 @@ class H(http.server.BaseHTTPRequestHandler):
             if code == 200:
                 self.audit("gsu-" + str(d.get("d")), res["n"])
             return self.out(code, json.dumps(res))
+        if self.path == "/api/push-sub":  # #1730: the browser's push subscription
+            if not deadline_push.subscribe(d.get("sub")):
+                return self.out(400, '{"error":"bad subscription"}')
+            return self.out(200, '{"ok":true}')
+        if self.path == "/api/push-seen":  # #1730: opening the app clears the badge
+            return self.out(200, json.dumps({"count": deadline_push.mark_seen()}))
         if self.path == "/api/chat-seen":  # #794: opening the chat clears its badge
             sid = d.get("sid")
             if not (isinstance(sid, str) and chat_threads.UUID.fullmatch(sid)):

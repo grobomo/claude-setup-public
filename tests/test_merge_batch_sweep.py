@@ -245,8 +245,12 @@ r.append(check("batch failed: hold removed",
 # a refused merge logs why (#1590, second cause of #1587 refusals)
 c = Ctx([1, 2])
 merge_batch_sweep.tick(c, [1, 2])
-c.last_err = "not merged: batch CI still running (unit)"
-c.call = lambda cmd, *a: (1, "") if cmd == "hand" else (0, "")
+def _hand_refuses(cmd, *a):  # like TrainCtx.call: sets last_err itself
+    if cmd == "hand":
+        c.last_err = "not merged: batch CI still running (unit)"
+        return 1, ""
+    return 0, ""
+c.call = _hand_refuses
 merge_batch_sweep.tick(c, [1, 2])
 r.append(check("refusal log names the cause",
                any("refused (rc 1)" in m and "batch CI still running" in m
@@ -295,6 +299,16 @@ drive(c, [1, 2])
 r.append(check("refused merge: stdout fallback when no stderr",
                any("serial path: not merged: stdout why" in m
                    for m in c.logs)))
+
+# #1599: a stale last_err from an earlier call is not this PR's reason
+c = RefuseCtx([1, 2])
+c.last_err = "STALE from an earlier call"
+c.call = lambda cmd, *a: (1, "not merged: fresh why\n") \
+    if cmd == "hand" else Ctx.call(c, cmd, *a)
+drive(c, [1, 2])
+r.append(check("refused merge: stale last_err is not logged",
+               any("serial path: not merged: fresh why" in m for m in c.logs)
+               and not any("STALE" in m for m in c.logs)))
 
 
 # #1657: all members merged/closed elsewhere -> prune empties the queue;

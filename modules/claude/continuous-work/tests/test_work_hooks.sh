@@ -22,6 +22,8 @@ export PACE_CMD=$T/pace
 export FLEET_BUSY_CMD=""  # #1484: off unless a test sets it
 export SHIP_PROC_ROOT="$T/proc"; mkdir -p "$T/proc"
 export STATE_DIR=$T/state; IDLE=$T/state/claude-idle
+# #1744: this test may run inside a claude -p (worker): not headless
+export MARK_HEADLESS=0
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; fail=$((fail+1)); fi; }
 # The hook walks up the parent processes to the first "claude" and skips
@@ -231,13 +233,31 @@ check "5l nothing waiting: WAITING allowed again" '[ -z "$out" ]'
 check "5n allowed WAITING: idle flag written (for the wake timer)" 'grep -q "WAITING: user" "$IDLE"'
 W=$HERE/mark-board-working.sh
 check "5r hook scripts: shell syntax valid (sh -n)" 'sh -n "$W" && sh -n "$HERE/show-session-facts.sh" && sh -n "$HERE/wake-idle-claude.sh"'
-: > "$T/board.log"; mkdir -p "$T/state"; echo "WAITING: z" > "$IDLE"
+: > "$T/board.log"; mkdir -p "$T/state"; echo "WAITING: z" > "$IDLE"; rm -f "$T/state/claude-idle.sid"
 out=$(echo '{"prompt":"hi"}' | sh "$W"); rc=$?; sleep 1
 check "5m user message: idle flag removed" '[ ! -e "$IDLE" ]'
 check "5h user message: no output, no board title update" '[ $rc -eq 0 ] && [ -z "$out" ] && ! grep -q "^now|" "$T/board.log"'
 for i in 1 2 3 4 5 6; do printf '{"prompt":"user msg %s\\nsecond line"}' $i | BOARD_CMD='' sh "$W"; done
 OM=$T/state/user-messages.txt
 check "5o user messages kept for the judge: last 5, one line each" '[ "$(grep -c "user msg" "$OM")" = 5 ] && ! grep -q "user msg 1 " "$OM" && grep -q "user msg 6 / second line" "$OM"'
+# #1744: only the session that went idle clears the flag; a headless
+# claude -p prompt never writes user-messages.txt
+SID=$T/state/claude-idle.sid
+echo "WAITING: a" > "$IDLE"; echo sessA > "$SID"
+echo '{"session_id":"sessB","prompt":"claim check"}' | MARK_HEADLESS=0 sh "$W"
+check "5s #1744: prompt from session B: A's idle flag stays" '[ -e "$IDLE" ] && [ -e "$SID" ]'
+echo '{"session_id":"sessB","prompt":"judge"}' | MARK_HEADLESS=1 sh "$W"
+check "5t #1744: headless prompt from B: flag stays" '[ -e "$IDLE" ]'
+echo '{"session_id":"sessA","prompt":"next"}' | MARK_HEADLESS=0 sh "$W"
+check "5u #1744: prompt from session A: flag and .sid removed" '[ ! -e "$IDLE" ] && [ ! -e "$SID" ]'
+cp "$OM" "$T/om.before"
+echo '{"session_id":"sessC","prompt":"headless secret"}' | MARK_HEADLESS=1 sh "$W"
+check "5v #1744: headless prompt: user-messages.txt unchanged" 'cmp -s "$OM" "$T/om.before"'
+echo "WAITING: old" > "$IDLE"; rm -f "$SID"
+echo '{"session_id":"x","prompt":"j"}' | MARK_HEADLESS=1 sh "$W"
+check "5w #1744: old flag (no .sid): headless keeps it" '[ -e "$IDLE" ]'
+echo '{"session_id":"x","prompt":"hi"}' | MARK_HEADLESS=0 sh "$W"
+check "5x #1744: old flag (no .sid): interactive prompt removes it" '[ ! -e "$IDLE" ]'
 out=$(echo '{}' | BOARD_CMD='' sh "$W"); rc=$?
 check "5i board off: nothing, exit 0" '[ $rc -eq 0 ] && [ -z "$out" ]'
 # installer, hooks only, into the fake home (twice: no duplicates)

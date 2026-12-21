@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+"""restore-hub (#1826, plan rebuild-phase-7 section 2, step 3).
+
+Runs on the VPS. Starts the hub from the newest usable backup in a FRESH
+state directory (never the receive directory: the copies stay as evidence).
+
+  restore-hub --preflight   check clone, disk, backup, secrets; start nothing
+  restore-hub --drill       restore into a temp dir, test mode, check, stop, clean up
+  restore-hub               real restore; the hub keeps running
+
+Phases, one line each with elapsed seconds:
+  select  newest copy whose SHA-256 and integrity_check pass, schema not newer than code
+  copy    SQLite online backup into STATE/hub.db
+  code    manifest commit's code if its schema equals the copy's, else the clone as is
+  start   hub.py on a Unix socket in STATE
+  check   /health, last event id == manifest, integrity_check, contract read routes
+Final line: restored event=N age=SEC.
+Exit: 0 restored and checked, 1 refused or bad usage, 2 no usable backup,
+3 a check failed. Never runs when the main host's state dir or socket exists.
+
+env (all optional): RESTORE_BACKUPS (~/backups), RESTORE_STATE_DIR
+(~/hub-restore), RESTORE_REPO (the clone this script is in), RESTORE_TOKENS
+(~/secrets/hub-tokens.json, real mode), RESTORE_MAIN_STATE_DIR
+(/var/lib/claude-hub), RESTORE_MAIN_SOCKET (/run/claude-hub/hub.sock),
+RESTORE_DISK_MAX_PCT (80), RESTORE_FAKE_DISK_PCT (tests only).
+The hub is a Unix-socket server, so there is no port to pick.
+"""
+import hashlib, http.client, json, os, re, shutil, socket, sqlite3, subprocess
+import sys, tempfile, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+T0 = time.monotonic()
+
+
+class Exit(Exception):
+    def __init__(self, code, msg):
+        super().__init__(msg)
+        self.code, self.msg = code, msg
+
+
+def env(name, default):
+    return os.environ.get(name) or default
+
+
+def phase(name, detail=""):
+    print("phase %-6s %5.1fs %s" % (name, time.monotonic() - T0, detail), flush=True)
+
+
+def refuse_on_main_host():
+    for p in (env("RESTORE_MAIN_STATE_DIR", "/var/lib/claude-hub"),
+              env("RESTORE_MAIN_SOCKET", "/run/claude-hub/hub.sock")):
+        if os.path.lexists(p):
+            raise Exit(1, "refusing: %s exists, this looks like the main host" % p)
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def db_schema(path):
+    c = sqlite3.connect("file:%s?mode=ro" % path, uri=True, timeout=5)
+    try:
+        if c.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+            raise ValueError("integrity_check failed")
+        return c.execute("SELECT COALESCE(MAX(version),0) FROM schema_version").fetchone()[0]
+    finally:
+        c.close()
+
+
+def migrations_in(directory):
+    return len([n for n in os.listdir(directory) if re.match(r"^\d{3}-.*\.sql$", n)]) if os.path.isdir(directory) else 0
+
+
+def git(repo, *args):
+    return subprocess.run(["git", "-C", repo] + list(args), capture_output=True, text=True, timeout=60)
+
+
+def candidates(backups, repo):
+    """Yield (tick, db, manifest, schema, skipped_reasons) newest first; usable ones only, skips are printed."""
+    ticks = sorted((int(m.group(1)) for n in os.listdir(backups)
+                    for m in [re.match(r"^hub-(\d+)\.db$", n)] if m), reverse=True)
+    code_schema = migrations_in(os.path.join(repo, "modules", "hub", "migrations"))
+    for t in ticks:
+        db, js = [os.path.join(backups, "hub-%d.%s" % (t, e)) for e in ("db", "json")]
+        try:
+            if os.path.islink(db) or os.path.islink(js):
+                raise ValueError("symlink")
+            man = json.load(open(js))
+            if sha256(db) != man.get("sha256") or os.path.getsize(db) != man.get("size"):
+                raise ValueError("sha256 or size differs from manifest")
+            schema = db_schema(db)
+            if schema > code_schema:
+                raise ValueError("schema %d is newer than the code (%d)" % (schema, code_schema))
+        except (OSError, ValueError, sqlite3.Error, AttributeError) as e:
+            print("skip hub-%d: %s" % (t, e), flush=True)
+            continue
+        yield t, db, man, schema
+
+
+def pick_code(repo, man, schema, state):
+    """Manifest commit's code when its schema equals the copy's, else the clone as it is."""
+    commit = man.get("commit")
+    if isinstance(commit, str) and re.match(r"^[0-9a-f]{7,40}$", commit):
+        if git(repo, "cat-file", "-e", commit + "^{commit}").returncode == 0:
+            tree = git(repo, "ls-tree", "--name-only", commit, "modules/hub/migrations/")
+            n = len([l for l in tree.stdout.split() if re.search(r"/\d{3}-[^/]*\.sql$", l)])
+            if n == schema:
+                dest = os.path.join(state, "code")
+                os.makedirs(dest)
+                a = subprocess.Popen(["git", "-C", repo, "archive", commit, "modules/hub"], stdout=subprocess.PIPE)
+                r = subprocess.run(["tar", "-x", "-C", dest], stdin=a.stdout, capture_output=True)
+                a.stdout.close()
+                if a.wait() == 0 and r.returncode == 0:
+                    return dest, "commit"
+                shutil.rmtree(dest, ignore_errors=True)
+    return repo, "main"
+
+
+def uds_get(sock, path, token):
+    class C(http.client.HTTPConnection):
+        def connect(self):
+            self.sock = socket.socket(socket.AF_UNIX)
+            self.sock.settimeout(15)
+            self.sock.connect(sock)
+    c = C("localhost")
+    try:
+        c.request("GET", path, headers={"X-Agent-Token": token})
+        r = c.getresponse()
+        return r.status, json.loads(r.read() or b"null")
+    finally:
+        c.close()
+
+
+def validate(types, name, v):
+    t = types[name]
+    if not isinstance(v, dict):
+        return "%s: not an object" % name
+    miss = [k for k in t["required"] if k not in v]
+    extra = [k for k in v if k not in t["properties"]]
+    return "%s: missing %s extra %s" % (name, miss, extra) if miss or extra else ""
+
+
+def contract_reads(sock, token, repo_hub, man_last):
+    contract = json.load(open(os.path.join(repo_hub, "contract", "hub-api.json")))
+    types = contract["types"]
+    out = {}
+    for path, tname in (("/health", "Health"), ("/time", "Time"), ("/status", "Status"), ("/events?after=0", "EventList")):
+        st, body = uds_get(sock, path, token)
+        if st != 200:
+            raise Exit(3, "GET %s -> %s" % (path, st))
+        bad = validate(types, tname, body)
+        if bad:
+            raise Exit(3, "contract read %s: %s" % (path, bad))
+        out[path] = body
+    evs = out["/events?after=0"]["events"]
+    last = max([e["id"] for e in evs] or [0])
+    if last != man_last:  # the event-id compare: the RUNNING hub must agree with the manifest
+        raise Exit(3, "event id %d from the hub != manifest %r" % (last, man_last))
+    return last
+
+
+def wait_socket(sock, proc):
+    for _ in range(150):
+        if proc.poll() is not None:
+            raise Exit(3, "hub exited with %s" % proc.returncode)
+        try:
+            s = socket.socket(socket.AF_UNIX)
+            s.connect(sock)
+            s.close()
+            return
+        except OSError:
+            time.sleep(0.1)
+    raise Exit(3, "hub did not open its socket in 15 s")
+
+
+def disk_check(path):
+    fake = os.environ.get("RESTORE_FAKE_DISK_PCT")
+    u = shutil.disk_usage(path)
+    pct = float(fake) if fake else 100.0 * u.used / u.total
+    return pct, float(env("RESTORE_DISK_MAX_PCT", "80"))
+
+
+def preflight(backups, repo, drill):
+    bad = []
+    def res(name, ok, why=""):
+        print("%s %s %s" % ("ok  " if ok else "FAIL", name, why), flush=True)
+        if not ok:
+            bad.append(name)
+    hub = os.path.join(repo, "modules", "hub", "hub.py")
+    res("clone", os.path.isfile(hub) and migrations_in(os.path.join(repo, "modules", "hub", "migrations")) > 0, repo)
+    res("backups-dir", os.path.isdir(backups), backups)
+    if os.path.isdir(backups):
+        pct, lim = disk_check(backups)
+        res("disk", pct < lim, "%.0f%% of %.0f%%" % (pct, lim))
+        first = next(candidates(backups, repo), None)
+        res("newest-backup", first is not None, "hub-%d" % first[0] if first else "no usable copy")
+    tok = env("RESTORE_TOKENS", os.path.expanduser("~/secrets/hub-tokens.json"))
+    res("tokens", drill or os.path.isfile(tok), "not needed in a drill" if drill else "")
+    return 1 if bad else 0
+
+
+def restore(backups, repo, state_parent, drill):
+    if not os.path.isdir(backups):
+        raise Exit(2, "no backup directory %s" % backups)
+    pct, lim = disk_check(backups)
+    if pct >= lim:
+        raise Exit(1, "refusing: disk %.0f%% >= %.0f%%" % (pct, lim))
+    first = next(candidates(backups, repo), None)
+    if first is None:
+        raise Exit(2, "no usable backup in %s" % backups)
+    tick, src_db, man, schema = first
+    phase("select", "hub-%d schema=%d commit=%s" % (tick, schema, str(man.get("commit"))[:12]))
+    os.makedirs(state_parent, exist_ok=True)
+    state = tempfile.mkdtemp(prefix="drill-" if drill else "restore-", dir=state_parent)
+    if os.path.realpath(state).startswith(os.path.realpath(backups) + os.sep) or os.path.realpath(state) == os.path.realpath(backups):
+        shutil.rmtree(state)
+        raise Exit(1, "refusing: state dir is inside the receive dir")
+    proc = None
+    keep = False
+    try:
+        code, which = pick_code(repo, man, schema, state)
+        phase("code", "%s schema=%s" % (which, "match" if migrations_in(os.path.join(code, "modules", "hub", "migrations")) == schema else "older, migrates on start"))
+        hubdir = os.path.join(code, "modules", "hub")
+        db = os.path.join(state, "hub.db")
+        r = subprocess.run([sys.executable, "-I", os.path.join(hubdir, "backup.py"), "restore", src_db, db],
+                           capture_output=True, text=True, timeout=300)
+        if r.returncode != 0:
+            raise Exit(3, "copy failed: %s" % r.stderr.strip()[:200])
+        os.chmod(db, 0o600)
+        phase("copy", "-> %s" % db)
+        sock = os.path.join(state, "hub.sock")
+        cmd = [sys.executable, "-I", os.path.join(hubdir, "hub.py"), "--socket", sock, "--db", db]
+        if drill:
+            cmd.append("--test-mode")
+            token = "restore-check"
+        else:
+            tok = env("RESTORE_TOKENS", os.path.expanduser("~/secrets/hub-tokens.json"))
+            try:
+                token = next(iter(json.load(open(tok))))
+            except (OSError, ValueError, StopIteration):
+                raise Exit(3, "no usable token file %s" % tok)
+            cmd += ["--tokens", tok]
+        clean = {k: v for k, v in os.environ.items() if k != "HUB_CLOCK_FILE"}
+        proc = subprocess.Popen(cmd, env=clean, start_new_session=not drill,
+                                stdout=open(os.path.join(state, "hub.log"), "w"), stderr=subprocess.STDOUT)  # plain-write: log
+        wait_socket(sock, proc)
+        phase("start", "pid=%d socket=%s" % (proc.pid, sock))
+        last = contract_reads(sock, token, hubdir, man.get("last_event_id"))
+        c = sqlite3.connect("file:%s?mode=ro" % db, uri=True, timeout=5)
+        try:
+            if c.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                raise Exit(3, "integrity_check failed on the restored db")
+        finally:
+            c.close()
+        phase("check", "health, events, integrity, contract reads ok")
+        age = int(time.time()) - int(man.get("hub_time") or 0)
+        print("restored event=%d age=%d" % (last, age), flush=True)
+        keep = not drill
+        return 0
+    finally:
+        if proc is not None and not keep:
+            proc.terminate()
+            try:
+                proc.wait(10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        if not keep:
+            shutil.rmtree(state, ignore_errors=True)
+
+
+def main(argv):
+    flags = [a for a in argv if a.startswith("-")]
+    if any(a not in ("--preflight", "--drill") for a in argv) or len(argv) > 1:
+        print(__doc__.strip().splitlines()[0] + "\nusage: restore-hub [--preflight | --drill]", file=sys.stderr)
+        return 1
+    backups = os.path.expanduser(env("RESTORE_BACKUPS", "~/backups"))
+    repo = os.path.abspath(env("RESTORE_REPO", os.path.join(HERE, "..", "..")))
+    state = os.path.expanduser(env("RESTORE_STATE_DIR", "~/hub-restore"))
+    try:
+        refuse_on_main_host()
+        if flags == ["--preflight"]:
+            return preflight(backups, repo, False)
+        drill = flags == ["--drill"]
+        return restore(backups, repo, tempfile.gettempdir() if drill else state, drill)
+    except Exit as e:
+        print("restore-hub: %s" % e.msg, file=sys.stderr)
+        return e.code
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

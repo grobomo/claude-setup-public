@@ -33,6 +33,8 @@ Exit 0 ok, 2 error.
 import datetime, glob, json, os, re, shlex, shutil, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import board_repo  # noqa: E402  (B9b, #1692)
 ROOT = os.path.dirname(HERE)
 GH = os.environ.get("GH", "gh")
 GIT = os.environ.get("GIT", "git")
@@ -103,6 +105,10 @@ def config():
     for k in c:
         if os.environ.get(k):
             c[k] = os.environ[k]
+    # B9b (#1692): the manager's comments and events are in the manager
+    # repo; with MANAGER_REPO unset it is REPO and nothing changes.
+    if board_repo.manager_repo() != board_repo.board_repo():
+        c["REPO"] = board_repo.manager_repo()
     return c
 
 

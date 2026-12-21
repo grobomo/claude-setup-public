@@ -18,6 +18,12 @@ if [ $# -lt 2 ] || ! [[ $1 =~ ^[0-9]+$ ]]; then
   sed -n 2,10p "$0" >&2; exit 2
 fi
 n=$1; shift
+# #1698: claim_gate (tools/claim-gate) gates the reply before anything is posted or relabelled
+if [ "${1:-}" = -F ] && [ $# -eq 2 ]; then
+  "$H/claim-gate" answer-flag "$2" || exit
+else
+  printf '%s\n' "$*" | "$H/claim-gate" answer-flag || exit
+fi
 # kind of the newest flag row for card n, or nothing
 kind=$(python3 -I - "$F" "$n" <<'PY'
 import json, sys

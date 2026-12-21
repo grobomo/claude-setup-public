@@ -5,6 +5,7 @@
 # send-back after the OK; O not fetchable; exact OK needs no git.
 # shellcheck disable=SC2034,SC2016
 set -u
+export MANAGER_LOGIN=boss  # #1545
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
@@ -32,7 +33,7 @@ cat >"$T/bin/gh" <<GH
 case "\$*" in
   "pr view"*) echo "{\"number\":7,\"headRefOid\":\"\$HEADSHA\",\"url\":\"https://github.com/o/r/pull/7\"}" ;;
   *"/files") echo '[[{"filename":"tools/hand-merge-pr"}]]' ;;
-  *"/reviews") echo "[[{\"commit_id\":\"\$OKSHA\",\"body\":\"Manager: OK\",\"submitted_at\":\"2026-12-18T10:00:00Z\"}]]" ;;
+  *"/reviews") echo "[[{\"commit_id\":\"\$OKSHA\",\"user\":{\"login\":\"boss\"},\"body\":\"Manager: OK\",\"submitted_at\":\"2026-12-18T10:00:00Z\"}]]" ;;
   *"/comments") echo "\$COMMENTS" ;;
 esac
 GH

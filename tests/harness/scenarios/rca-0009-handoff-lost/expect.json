@@ -1,0 +1,3 @@
+[
+  {"call": "GET /journal?task={t.id}", "list": "entries", "where": {"type": "handoff", "body": {"next": "resume"}}, "count": 1}
+]

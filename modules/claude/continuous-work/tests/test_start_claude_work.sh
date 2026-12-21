@@ -17,6 +17,9 @@ export CLAUDE_COMM=cwfk$$
 export BOOT_TIME=0
 # #1356: the script waits START_SETTLE (2 s) before it checks the session lives.
 export START_SETTLE=0.5
+# #1383: a real apt/rpm on a CI runner made every start stop with "package
+# manager running". Match a name nothing has, except where a test sets its own.
+export BUSY_PATTERN=cwnobusy$$
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      output: $out"; fail=$((fail+1)); fi; }
 tm() { tmux -L "$TMUX_SOCKET" "$@"; }
@@ -26,6 +29,9 @@ waitfor() { local i=0; while [ $i -lt "${2:-100}" ] && ! eval "$1" 2>/dev/null; 
 # reset_tm: kill stub + tmux, then WAIT until gone (a fixed sleep
 # was flaky under load: test 16 failed in a ship, 2026-12-10).
 reset_tm() { pkill -f "$T/cl" 2>/dev/null; tm kill-server 2>/dev/null; i=0; while [ $i -lt 50 ] && { tm has-session 2>/dev/null || pgrep -f "$T/cl" >/dev/null; }; do sleep 0.2; i=$((i+1)); done; }
+# killwait PID: kill, then WAIT until the process is gone (a plain kill
+# returns at once; a lingering fake Claude blocked the next start, #1383).
+killwait() { kill "$1" 2>/dev/null; waitfor "! kill -0 $1" 50; wait "$1" 2>/dev/null; return 0; }
 # Clean up even when interrupted (Lesson 28).
 trap 'pkill -f "$T/cl" 2>/dev/null; tm kill-server 2>/dev/null; kill $(jobs -p) 2>/dev/null; rm -rf "$T"' EXIT INT TERM
 # Stub "cl": takes the lock like tools/cl, records its arguments, sleeps.
@@ -73,7 +79,7 @@ rm -f "$STATE_DIR/claude-work.starts" "$STATE_DIR/ALERT-claude-work"; tm kill-se
 ( exec 9>"$CLAUDE_LOCK"; flock -n 9; : > "$T/held"; exec sleep 600 ) & HOLD=$!; waitfor '[ -e "$T/held" ]'
 out=$(sh "$S")
 check "7 interactive Claude elsewhere holds lock: no session made" '[[ "$out" == *"nothing to do"* ]] && ! tm has-session -t work 2>/dev/null'
-kill $HOLD; wait $HOLD 2>/dev/null  # was a 5 s sleep out (#1356)
+killwait $HOLD  # was a 5 s sleep out (#1356)
 printf '#!/bin/sh\nexit 0\n' > "$T/cl"
 out=$(sh "$S"); rc=$?
 check "8 Claude exits at once: error, exit 1" '[ $rc -eq 1 ] && [[ "$out" == *"ended at once"* ]]'
@@ -110,7 +116,7 @@ waitfor 'pgrep -x fakednf >/dev/null'
 pgrep -x fakednf >/dev/null || echo "      (setup problem: fake dnf not running)"
 out=$(BUSY_PATTERN=fakednf sh "$S")
 check "12 package manager running: not starting" '[[ "$out" == *"package manager running"* ]] && ! alive'
-kill $FD 2>/dev/null
+killwait $FD
 # Another Claude (fake name) running without the lock.
 cp "$(command -v bash)" "$T/$CLAUDE_COMM"
 "$T/$CLAUDE_COMM" -c 'sleep 30; true' >/dev/null 2>&1 & OC=$!
@@ -120,7 +126,7 @@ check "13 another Claude running (no lock): not starting" '[[ "$out" == *"anothe
 out=$(CLAUDE_UID=99999 sh "$S")
 check "13b other user's Claude: ignored, starts" '[[ "$out" == *STARTED* ]]'
 kill "$(stubpid)" 2>/dev/null; waitfor '! alive'
-kill $OC 2>/dev/null
+killwait $OC
 # Command line "cwfk daemon run", like the real one: bash runs the file
 # named daemon as its script.
 printf 'sleep 30; true\n' > "$T/daemon"
@@ -128,7 +134,7 @@ printf 'sleep 30; true\n' > "$T/daemon"
 waitfor '[ "$(cat /proc/$OC/comm)" = $CLAUDE_COMM ]'
 out=$(sh "$S")
 check "14 only a \"claude daemon\" running: starts" '[[ "$out" == *STARTED* ]]'
-kill $OC 2>/dev/null
+killwait $OC
 # First start after a boot: tagged "boot", not counted for back-off.
 reset_tm
 rm -f "$STATE_DIR/claude-work.starts" "$STATE_DIR/ALERT-claude-work"
@@ -206,7 +212,7 @@ cp "$(command -v bash)" "$T/$CLAUDE_COMM"
 waitfor '[ "$(cat /proc/$OC/comm)" = $CLAUDE_COMM ]'
 out=$("$T/bin/start-work" </dev/null)
 check "H5 lockless Claude running: hand start refuses, says kill PID" '[[ "$out" == *"kill $OC"* ]] && ! alive'
-kill $OC 2>/dev/null; rm -f "$STATE_DIR/claude-work.starts"
+killwait $OC; rm -f "$STATE_DIR/claude-work.starts"
 # The commands the user types (README) fit the 38-column phone.
 out=$(grep -E '^(sudo -iu claude )?start-work$' "$HERE/README.md")
 check "H6 README shows both start-work commands, each <= 38 cols" '[ "$(wc -l <<<"$out")" = 2 ] && ! awk "length>38" <<<"$out" | grep -q .'
@@ -229,14 +235,14 @@ cat > "$T/cl" <<STUB
 printf '%s\n' "\${XDG_RUNTIME_DIR:-NONE}" "\$PATH" > "$T/env"
 exec sleep 600
 STUB
-out=$(env -i START_SETTLE="$START_SETTLE" PATH=/usr/bin:/bin HOME="$T/home" RUN_USER_DIR="$T/run" CLAUDE_LOCK="$CLAUDE_LOCK" STATE_DIR="$STATE_DIR" PROJECT_DIR="$T" TMUX_SOCKET="$TMUX_SOCKET" WORK_SESSION=work CL_CMD="$T/cl" CLAUDE_COMM="$CLAUDE_COMM" BOOT_TIME=0 sh "$S"); waitfor '[ -s "$T/env" ]'
+out=$(env -i BUSY_PATTERN="$BUSY_PATTERN" START_SETTLE="$START_SETTLE" PATH=/usr/bin:/bin HOME="$T/home" RUN_USER_DIR="$T/run" CLAUDE_LOCK="$CLAUDE_LOCK" STATE_DIR="$STATE_DIR" PROJECT_DIR="$T" TMUX_SOCKET="$TMUX_SOCKET" WORK_SESSION=work CL_CMD="$T/cl" CLAUDE_COMM="$CLAUDE_COMM" BOOT_TIME=0 sh "$S"); waitfor '[ -s "$T/env" ]'
 check "E1 env -i start: session has XDG_RUNTIME_DIR" '[ "$(sed -n 1p $T/env)" = "$T/run" ]'
 check "E2 env -i start: session PATH has ~/.local/bin once" '[ "$(sed -n 2p $T/env | tr : "\n" | grep -cx "$T/home/.local/bin")" = 1 ]'
 reset_tm
 
 # #308: a session takes the tmux SERVER's env, not the caller's. The server
 # below is born bare (like one from `sudo -iu`); the script runs with XDG set.
-envrun() { env -i START_SETTLE="$START_SETTLE" PATH=/usr/bin:/bin HOME="$T/home" XDG_RUNTIME_DIR="$T/run" CLAUDE_LOCK="$CLAUDE_LOCK" STATE_DIR="$STATE_DIR" PROJECT_DIR="$T" TMUX_SOCKET="$TMUX_SOCKET" WORK_SESSION=work CL_CMD="$T/cl" CLAUDE_COMM="$CLAUDE_COMM" BOOT_TIME=0 sh "$S"; }
+envrun() { env -i BUSY_PATTERN="$BUSY_PATTERN" START_SETTLE="$START_SETTLE" PATH=/usr/bin:/bin HOME="$T/home" XDG_RUNTIME_DIR="$T/run" CLAUDE_LOCK="$CLAUDE_LOCK" STATE_DIR="$STATE_DIR" PROJECT_DIR="$T" TMUX_SOCKET="$TMUX_SOCKET" WORK_SESSION=work CL_CMD="$T/cl" CLAUDE_COMM="$CLAUDE_COMM" BOOT_TIME=0 sh "$S"; }
 reset_tm; rm -f "$STATE_DIR/claude-work.starts" "$T/env"
 env -i PATH=/usr/bin:/bin tmux -L "$TMUX_SOCKET" new-session -d -s other sleep 600
 out=$(envrun); waitfor '[ -s "$T/env" ]'

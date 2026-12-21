@@ -1,0 +1,22 @@
+{
+ "row": "guard-protected-merge",
+ "source": "test_deny_pipeline_actions.sh",
+ "deny": [
+  "gh pr merge 12 --squash",
+  "gh -R o/r pr merge 12",
+  "gh --repo=o/r pr merge 1",
+  "/usr/bin/gh pr merge 12",
+  "x=$(gh pr merge 12)",
+  "echo hi && gh pr merge 3",
+  "timeout 60 gh pr merge 1540",
+  "echo 1540 | xargs -n1 gh pr merge",
+  "timeout 60 tools/keep-output gh pr merge 1540"
+ ],
+ "allow": [
+  "gh pr view 12",
+  "gh pr list",
+  "gh -R o/r pr view 1",
+  "timeout 60 gh pr list",
+  "echo \"gh pr merge 12\""
+ ]
+}
