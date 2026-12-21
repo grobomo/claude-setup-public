@@ -395,6 +395,17 @@ check "WN3 #1859 board new: says so in the log" 'grep -q "board is new" "$STATE_
 out=$(sh "$S" 2>&1); rc=$?
 check "WN4 #1859 board old: works as before (snapshot, request read)" '[ $rc -eq 0 ] && [ -e "$STATE_DIR/board-snapshot.txt" ] && [ ! -e "$STATE_DIR/wake-request" ]'
 rm -f "$IDLE" "$STATE_DIR/wake-request"; q 0 0 no 0
+# #1871: cut-over switch for pair "review": new types no review line
+echo "WAITING: x" > "$IDLE"; hb 10 busy "$(pr 600)"; : > "$STATE_DIR/claude-work.log"
+for w in old shadow; do
+  "$CUTOVER_CMD" review $w >/dev/null 2>&1; echo "WAITING: x" > "$IDLE"
+  out=$(sh "$S" 2>&1); sleep 0.2
+  check "RC-$w #1871 review $w: review line typed as before" 'echo "$out" | grep -q "wait for review, oldest 10 min" && [ ! -f "$IDLE" ]'
+done
+"$CUTOVER_CMD" review new >/dev/null 2>&1; echo "WAITING: x" > "$IDLE"
+out=$(sh "$S" 2>&1); rc=$?; sleep 0.2
+check "RC-new #1871 review new: no review line typed, idle flag kept" '[ $rc -eq 0 ] && ! echo "$out" | grep -q "wait for review" && [ -f "$IDLE" ]'
+"$CUTOVER_CMD" review old >/dev/null 2>&1; rm -f "$IDLE"; hb 10 busy ""
 # #338/#373: a plain timeout can hang on a child; always -k
 check "K1 every timeout has -k (kill after TERM)" '! grep -nE "\btimeout [0-9]" "$S"'
 tm kill-server 2>/dev/null; rm -rf "$T"
