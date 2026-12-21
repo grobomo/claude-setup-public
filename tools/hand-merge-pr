@@ -339,10 +339,14 @@ def batch_refusal(sweep, gh, tok, n, head):
     if cur is None:
         return None, "cannot read main"
     if i == 0 and cur[0] != tok["base"]:
-        return None, "main moved outside the batch (not the token's base)"
+        return None, ("main moved outside the batch (not the token's base:"
+                      f" main {cur[0][:12]},"
+                      f" base {str(tok['base'])[:12]})")
     if i > 0 and cur[1] != prs[i - 1]["tree"]:
-        return None, "main moved outside the batch (tree differs after" \
-            f" PR {prs[i - 1]['n']})"
+        return None, ("main moved outside the batch (tree differs after"
+                      f" PR {prs[i - 1]['n']}: main {cur[0][:12]} tree"
+                      f" {cur[1][:12]}, want {str(prs[i - 1]['tree'])[:12]};"
+                      f" a skipped earlier PR gives this too)")
     # CI of the batch itself, from the API: the draft PR's head is B
     rc, out = run(gh, "pr", "view", str(tok["pr"]), "--json",
                   "headRefOid,statusCheckRollup", *repo_args(), err=False)

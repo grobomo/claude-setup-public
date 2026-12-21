@@ -118,6 +118,24 @@ t "main moved before PR 1" 1 1 $B
 has "main moved: says so" out.log "main moved outside the batch"
 lacks "main moved: no merge" gh.log "pr merge"
 
+# #1605: a move that touches the SAME file as the batch PR still refuses
+# (the check is on main's sha/tree, never on files; the fake PR 1 lists
+# wiki/x.md and the fake main commit is the one that moved).
+reset; echo "$d $a" >"$T/st/main"
+echo '{"files":[{"path":"wiki/x.md"}]}' >"$T/st/files"
+t "same-file move of main before PR 1" 1 1 $B
+has "same-file: says so" out.log "main moved outside the batch"
+has "same-file: names main and base" out.log "base aaaaaaaaaaaa"
+lacks "same-file: no merge" gh.log "pr merge"
+
+# #1605: PR 1 skipped (closed meanwhile): main == base, PR 2 refuses
+# with main's sha and tree in the text, so the log names the cause.
+reset
+t "PR 1 skipped, main == base, PR 2" 1 2 $B
+has "skip: names the tree" out.log "tree differs after PR 1: main aaaaaaaaaaaa"
+has "skip: names the skipped-PR cause" out.log "skipped earlier PR"
+lacks "skip: no merge" gh.log "pr merge"
+
 reset; echo "$d $d" >"$T/st/main"
 t "main moved between PR 1 and 2" 1 2 $B
 has "main tree: says so" out.log "main moved outside the batch"
