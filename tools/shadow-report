@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""shadow-report: counts and the gate result of one pair's shadow (#1800).
+
+  tools/shadow-report PAIR [--journal FILE] [--now EPOCH] [--min-items N]
+                           [--floor-hours H] [--min-match FRACTION]
+
+PAIR is replies, review or builds. FILE (default stdin) is the JSON a GET
+/journal?task=shadow-PAIR returns ({"entries": [...]}), or a bare list of
+entries. Read-only. Exit 0 when the gate passes, 1 when it does not.
+Rules: modules/phase5/ledger.py, wiki/plans/rebuild-phase-5.md.
+"""
+import argparse
+import importlib.util
+import json
+import os
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location(
+    "ledger", os.path.join(HERE, "..", "modules", "phase5", "ledger.py"))
+ledger = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ledger)
+
+
+def report(pair, entries, now, **gate_args):
+    rows = [r for r in ledger.from_journal(entries) if r.get("pair") == pair]
+    c = ledger.counts(rows)
+    ok, why = ledger.gate(rows, now, **gate_args)
+    lines = ["shadow %s: %d items" % (pair, sum(c.values()))]
+    lines += ["  %-8s %d" % (k, c[k]) for k in ledger.CLASSES]
+    lines.append("gate: PASS" if ok else "gate: FAIL (%s)" % "; ".join(why))
+    listed = [r for r in ledger.worst_once(rows) if r["class"] in ("differs", "missing", "invalid", "unsafe", "extra")]
+    lines += ["  %s %s" % (r["class"], r["key"]) for r in listed]
+    return ok, "\n".join(lines)
+
+
+def main(argv):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("pair")
+    ap.add_argument("--journal")
+    ap.add_argument("--now", type=int)
+    ap.add_argument("--min-items", type=int, default=20)
+    ap.add_argument("--floor-hours", type=float, default=24)
+    ap.add_argument("--min-match", type=float)
+    a = ap.parse_args(argv)
+    raw = json.load(open(a.journal) if a.journal else sys.stdin)
+    entries = raw["entries"] if isinstance(raw, dict) else raw
+    ok, text = report(a.pair, entries, a.now if a.now is not None else int(time.time()),
+                      min_items=a.min_items, floor_hours=a.floor_hours, min_match=a.min_match)
+    print(text)
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
