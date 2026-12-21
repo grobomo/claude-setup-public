@@ -328,6 +328,8 @@ out=$(sh "$S" 2>&1); sleep 0.2
 check "Z1 idle 0 min: not asleep yet" '[ -f "$IDLE" ] && [ ! -e "$STATE_DIR/asleep" ] && ! typed | grep -q "/exit"'
 touch -d '40 minutes ago' "$IDLE"
 out=$(sh "$S" 2>&1); sleep 0.2
+# #1878: each wake run now starts the switch tool (python); on a loaded CI box the pane lags, so wait up to 5 s for /exit
+for _ in $(seq 25); do typed | grep -qF "/exit" && break; sleep 0.2; done
 check "Z2 idle 40 min, nothing waits: /exit typed, asleep set, idle gone" 'typed | grep -qF "/exit" && [ -e "$STATE_DIR/asleep" ] && [ ! -f "$IDLE" ]'
 tm kill-server 2>/dev/null; tm new-session -d -s work -x 200 -y 20 cat; sleep 0.2
 out=$(sh "$S" 2>&1); sleep 0.2
