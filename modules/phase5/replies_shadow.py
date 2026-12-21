@@ -67,7 +67,7 @@ def claims_refuse(text):
     cmd = os.environ.get("REPLIES_SHADOW_CHECK") or os.path.join(_HERE, "..", "..", "tools", "check-claims")
     with tempfile.TemporaryDirectory() as d:
         p = os.path.join(d, "draft.txt")
-        with open(p, "w") as f:
+        with open(p, "w") as f:  # plain-write: one-shot temp file for the check
             f.write(text)
         r = subprocess.run([cmd, p], capture_output=True, text=True, timeout=300)
     return r.returncode != 0
