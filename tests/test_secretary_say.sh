@@ -435,5 +435,21 @@ out=$($S watch-run o/r 77 'old/pub#5' 2>&1); rc=$?
 check "R7 watch-run refuses it too" '[ $rc -eq 2 ] && [[ "$out" == *"redirects to o/board"* ]]'
 unset REDIRECT GH_LOG
 
+# #1442: relay asks the sweep to check the card after a reply without an ask marker
+printf '#!/bin/bash\necho "$@" >> %s/sweep.log\n' "$T" > "$T/sweep"; chmod +x "$T/sweep"
+export SWEEP_CMD=$T/sweep; : > "$T/sweep.log"
+$S say '#9' "got it, going ahead" >/dev/null 2>&1; $S relay >/dev/null 2>&1
+check "S1 reply without ask: sweep --card 9 runs after the post" 'grep -qx -- "--card 9" "$T/sweep.log"'
+: > "$T/sweep.log"
+$S say '#9' $'which one?\n<!-- ask: a | b -->' >/dev/null 2>&1; $S relay >/dev/null 2>&1
+check "S2 reply with an ask marker: sweep not called" '[ ! -s "$T/sweep.log" ]'
+: > "$T/sweep.log"
+$S say 'x/y#4' "other repo" >/dev/null 2>&1; $S relay >/dev/null 2>&1
+check "S3 reply on another repo: sweep not called" '[ ! -s "$T/sweep.log" ]'
+printf '#!/bin/bash\nexit 1\n' > "$T/sweep"
+sayout=$($S say "#91" "fourth note, different words" 2>&1); out="$($S relay 2>&1) $sayout"
+check "S4 sweep fails: relay still reports sent" 'echo "$out" | grep -q "relay: sent 1, failed 0"'
+unset SWEEP_CMD
+
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

@@ -35,7 +35,13 @@ for N), (c) an open ask of kind approval (a user action). None of
 them on 2 runs AUTO_MIN_S apart: `tools/board answered N` (Queued) and
 one secretary say. A read that fails moves nothing.
 
-Usage: sweep-needs-you.py [--dry-run]  (dry run: print, write nothing)
+Right after an answer (#1442): `--card N` checks that one card at once,
+with no 2-sighting wait, by the same waiting_no_ask rule. tools/secretary
+relay calls it after it posts a reply without an ask marker, so the card
+leaves "Needs decision" in seconds, not up to 2 h. A read that fails
+moves nothing (exit 1).
+
+Usage: sweep-needs-you.py [--dry-run] [--card N]  (dry run: print, write nothing)
 Env: STATE_DIR, ROUTE_FLAGS (flag file, as tools/route-cards-to-
 workers), COMMS_REPO and GH (as the app). Exit 0, or 1 when GitHub
 or the board cannot be read (no flag then).
@@ -316,8 +322,32 @@ def save_flag(row):
     write_atomic(p, "\n".join((rows + [json.dumps(row)])[-200:]) + "\n")
 
 
+def one_card(app, n, dry, move):
+    """#1442: move card n now if it is Waiting with no open ask. The
+    same waiting_no_ask rule as the sweep, on one issue. 0 or 1."""
+    try:
+        issue = app.gh(f"repos/{app.REPO}/issues/{n}")
+        if not isinstance(issue, dict) or issue.get("number") != n:
+            raise ValueError("issue not readable")
+        stale = waiting_no_ask(app, [issue], app.board(full=True))
+    except (RuntimeError, OSError, ValueError) as e:
+        print(f"sweep-needs-you: cannot read #{n}: {e}", file=sys.stderr)
+        return 1
+    dest = stale.get(n)
+    if dest and (dry or move(n, dest)):
+        print(f"sweep-needs-you: #{n} Waiting -> {dest} (answered)"
+              + (" [dry run]" if dry else ""))
+    return 0
+
+
 def main(argv, app=None, now=None, move=board_move, say=say_no_pending):
     dry = "--dry-run" in argv
+    if "--card" in argv:
+        i = argv.index("--card")
+        if not argv[i + 1:i + 2] or not argv[i + 1].isdigit():
+            print("sweep-needs-you: --card needs a number", file=sys.stderr)
+            return 2
+        return one_card(app or load_app(), int(argv[i + 1]), dry, move)
     now = time.time() if now is None else now
     app = app or load_app()
     sp = os.path.join(state_dir(), "needs-you-sweep.json")

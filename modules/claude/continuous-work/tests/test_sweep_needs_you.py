@@ -281,5 +281,32 @@ moved.clear(); said.clear()
 sw.main([], app, 70000, mv, sy)
 sw.main([], app, 70000 + 900, mv, sy)
 check("43 deploy entry, no runs: #35 not moved", 35 not in moved and f"{app.REPO}#35" not in said)
+
+# #1442: --card N moves one answered card at once (no 2-sighting wait)
+CARD = {"issue": iss(60, "answered"), "thread": [], "col": "Waiting on user", "fail": False}
+mv2 = []
+def gh1(path, *a, **k):
+    if CARD["fail"]:
+        raise RuntimeError("HTTP 502")
+    return CARD["issue"]
+app.gh = gh1
+app.board = lambda full=False, raw=False: {60: CARD["col"]}
+app.issue_comments = lambda n: [{"body": x} for x in CARD["thread"]]
+def run1(thread, col="Waiting on user", fail=False):
+    CARD.update(thread=thread, col=col, fail=fail)
+    mv2.clear()
+    rc = sw.main(["--card", "60"], app, 1, lambda n, d: mv2.append((n, d)) or True, None)
+    return rc
+rc = run1(["[claude] Ship it?\n<!-- ask: yes | no -->", "[user1] yes"])
+check("44 --card: answered, no open ask -> Queued at once", rc == 0 and mv2 == [(60, "Queued")])
+run1(["[claude] Ship it?\n<!-- ask: yes | no -->"])
+check("45 --card: open ask -> stays", mv2 == [])
+run1(["[claude] Try it\n<!-- ask: ok | problem -->"])
+check("46 --card: open test prompt -> Verify", mv2 == [(60, "Verify")])
+rc = run1([], fail=True)
+check("47 --card: read fails -> nothing moves, exit 1", rc == 1 and mv2 == [])
+run1(["[user1] yes"], col="Queued")
+check("48 --card: card not Waiting -> untouched", mv2 == [])
+check("49 --card without a number: exit 2", sw.main(["--card"], app, 1) == 2)
 print("failed", fails)
 sys.exit(1 if fails else 0)

@@ -254,6 +254,26 @@ def shots(page, mode):
     if not page.evaluate("document.getElementById('usage')"
                          ".classList.contains('drop')"):
         fail("reload: status lines did not drop")
+    # #1639: the panel opened last is in front (chat vs new issue).
+    def front_is(sel):
+        return page.evaluate(
+            "s=>{var r=document.querySelector(s).getBoundingClientRect();"
+            "var e=document.elementFromPoint(r.left+r.width/2,"
+            "r.top+r.height/2);return !!(e&&e.closest(s))}", sel)
+    page.evaluate("document.getElementById('chattab').click()")
+    page.evaluate("document.getElementById('new').click()")
+    if not front_is("#newmodal"):
+        fail("#1639 new issue form is behind the chat panel")
+    page.evaluate("document.getElementById('chatpanel')"
+                  ".dispatchEvent(new Event('pointerdown'))")
+    if not front_is("#chatpanel"):
+        fail("#1639 tapping the chat did not bring it to front")
+    page.evaluate("document.getElementById('newclose').click()")
+    page.evaluate("document.getElementById('new').click()")
+    if not front_is("#newmodal"):
+        fail("#1639 pressing + again did not put the form in front")
+    page.evaluate("document.getElementById('newclose').click()")
+    page.evaluate("document.getElementById('cpmin').click()")
     page.click("#new"); no_help_over("New issue"); snap("2-new-issue");     # #176: on a short phone screen (browser bars take ~240 px
     # of 844) Create shows without scrolling.
     page.set_viewport_size({"width": PHONE_W, "height": 600})
