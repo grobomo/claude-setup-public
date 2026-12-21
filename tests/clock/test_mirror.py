@@ -57,9 +57,9 @@ class MirrorTest(unittest.TestCase):
         doc = self.load()
         self.assertEqual([c["id"] for c in doc["open_cases"]], ["c1"])
         self.assertEqual([t["id"] for t in doc["running_tasks"]], ["t1"])
-        self.assertEqual(len(doc["journal"]), mirror.NEWEST)
-        self.assertEqual(doc["journal"][-1]["id"], "j29")
-        self.assertEqual(len(doc["user_waiting"]), 1)
+        self.assertEqual(len(doc["newest_journal"]), mirror.NEWEST)
+        self.assertEqual(doc["newest_journal"][-1]["id"], "j29")
+        self.assertEqual(len(doc["waiting_user"]), 1)
 
     def test_hub_down_keeps_body(self):
         self.run_tick(FakeHub(1700000000, cases=[{"id": "c1", "state": "open"}]))

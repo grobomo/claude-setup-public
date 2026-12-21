@@ -1,8 +1,9 @@
 #!/bin/bash
 # manual-session (#1773, plan rebuild-phase-4 scenario 4, exit test 4).
 # Three runs of modules/runner/session-brief with CLAUDE_ROLE unset.
-# Run 1 hub up: source hub. Run 2 hub stopped, mirror written 7 min
-# earlier: source mirror, 7 min old. Run 3 neither: says so.
+# Run 1 hub up: source hub. Run 2: the real clock tick (#1934) writes the
+# mirror from the live hub, the hub is SIGKILLed, the clock moves 7 min:
+# source mirror, 7 min old. Run 3 neither: says so.
 # Env from run-scenario: HUB_SOCK HUB_CLOCK_FILE STUB_PID REPO HARNESS_DIR.
 SB=$REPO/modules/runner/session-brief
 export PYTHONPATH=
@@ -26,25 +27,21 @@ api POST /messages '{"to":"user","type":"question","body":"USER-ITEM"}' >/dev/nu
 D=$(mktemp -d)
 M=$D/mirror.json
 trap 'rm -rf "$D"' EXIT
-# the mirror, as the clock writes it (wiki/plans/rebuild-phase-2.md section 2): now - 7 min
-now=$(cat "$HUB_CLOCK_FILE")
-python3 -I -c '
-import json, sys
-now = int(sys.argv[2]); t = sys.argv[3]
-json.dump({"written_at": now - 420, "written_at_iso": "x", "hub": "up",
-  "open_cases": [{"id": "c1", "kind": "disk", "state": "open", "opened_at": now - 900, "text": "CASE-TEXT"}],
-  "running_tasks": [{"id": t, "title": "TASK-TITLE", "state": "claimed", "created_at": now - 900}],
-  "newest_journal": [{"id": "j1", "task": t, "type": "handoff", "agent": "a", "at": now - 500, "body": {"summary": "HANDOFF-TEXT"}}],
-  "waiting_user": [{"id": "m1", "from": "x", "to": "user", "type": "question", "body": "USER-ITEM", "at": now - 800}]},
-  open(sys.argv[1], "w"))' "$M" "$now" "$t"
-
+export HUB_MIRROR=$M
 parts() { for w in "OPEN CASES (1)" "RUNNING TASKS (1)" "LAST HANDOFF" "WAITING FOR USER (1)" "RECENT JOURNAL" CASE-TEXT TASK-TITLE HANDOFF-TEXT USER-ITEM; do has "$1" "$w"; done; }
 
 o1=$(brief "$HUB_SOCK" "$M")
 parts "$o1"; has "$o1" "Source: hub, live"
 echo "run 1 ok (hub)"
 
-kill "$STUB_PID"; wait "$STUB_PID" 2>/dev/null
+# run 2 (#1934): the mirror is written by the real clock (modules/clock/tick.py,
+# HUB_MIRROR) from the live hub, then the hub is SIGKILLed and the clock moves 7 min
+python3 -I "$REPO/modules/clock/tick.py" >/dev/null || fail "clock tick did not write the mirror"
+grep -q '"hub": "up"' "$M" || fail "mirror not written by the tick"
+kill -9 "$STUB_PID"; wait "$STUB_PID" 2>/dev/null
+# shellcheck source=../../clock.sh
+. "$HARNESS_DIR/clock.sh"
+clock_advance 7m
 o2=$(brief "$HUB_SOCK" "$M")
 parts "$o2"; has "$o2" "Source: mirror, 7 min old"
 echo "run 2 ok (mirror)"

@@ -105,4 +105,21 @@ echo "$o"
 echo "$o" | grep -q 'p0-standby/in-review  *10m$' && ok "in-review cause" || no "in-review"
 echo "$o" | grep -q 'p0-standby/none-startable  *10m$' && ok "none-startable cause" || no "none-startable"
 echo "$o" | grep -q 'p0-standby (all)  *20m$' && ok "old total kept" || no "total"
+# #1966: a lock-held row takes no idle time
+H3=$T/ticks3
+{
+printf '{"t":%s,"w":"lc","state":"p0-standby","why":"G:5","sub":"none-startable"}\n' $((B+7200))
+printf '{"t":%s,"w":"lc","state":"error","why":"lock-held"}\n' $((B+7200+300))
+printf '{"t":%s,"w":"lc","state":"p0-standby","why":"G:5","sub":"none-startable"}\n' $((B+7200+600))
+printf '{"t":%s,"w":"lc","state":"no-cards","why":"A"}\n' $((B+7200+1200))
+} >"$H3"
+o=$(ROUTE_WORKER_TICKS=$H3 python3 -I "$M" --hours 10 --causes)
+echo "$o"
+echo "$o" | grep -q 'lock-held' && no "lock-held row kept" || ok "lock-held row skipped"
+echo "$o" | grep -q 'p0-standby/none-startable  *20m$' && ok "lock-held time to p0-standby" || no "p0-standby 20m"
+printf '{"t":%s,"w":"lc","state":"error","why":"lock-held"}\n' $((B+7200)) >"$T/ticks4"
+o=$(ROUTE_WORKER_TICKS=$T/ticks4 python3 -I "$M" --hours 10 --causes)
+echo "$o"
+echo "$o" | grep -q 'lock-held' && no "only lock-held: row kept" || ok "only lock-held: not a cause"
+echo "$o" | grep -q '^  no-data ' && ok "only lock-held: no-data" || no "no-data"
 exit $fail
