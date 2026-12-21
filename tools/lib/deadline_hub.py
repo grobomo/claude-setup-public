@@ -77,8 +77,14 @@ def sync(sock, now=None):
             sent += 1
         if it["done"] is not None and not it.get("hub_fired"):
             # journal first: the bell skips a fire with this entry (#1917)
-            call(sock, "POST", "/journal", {"task": "deadline", "type": "done",
-                                            "body": {"deadline_id": it["hub_id"]}})
+            try:
+                call(sock, "POST", "/journal", {"task": "deadline", "type": "done",
+                                                "body": {"deadline_id": it["hub_id"]}})
+            except HubError as e:
+                # no marker, no fire: the bell must never see a fire without it.
+                # hub_fired stays unset, so the next sync retries; go on with the rest.
+                print("deadline: journal failed, fire skipped (%s)" % e, file=sys.stderr)
+                continue
             try:
                 call(sock, "POST", "/deadlines/%s/fire" % it["hub_id"], {})
             except HubError as e:
