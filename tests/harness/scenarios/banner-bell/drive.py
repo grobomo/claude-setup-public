@@ -76,7 +76,7 @@ def bell_value():
         return json.load(f).get("bell", 0)
 
 
-def wait_for_bell(limit=5.0):  # bounded poll: no fake-clock sleep, at most `limit` real seconds
+def wait_for_bell(limit=5.0):  # bounded poll: the fake clock never waits, at most `limit` real seconds
     end = time.monotonic() + limit
     w = threading.Event()
     while time.monotonic() < end:
