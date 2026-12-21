@@ -119,7 +119,7 @@ def say(n, text, *flags):
     if not ref:
         print(f"#{n}: no board repo (REPO), comment skipped")
         return 1
-    rc, _ = call(SECRETARY, "say", *flags, ref, text)
+    rc, _ = call(SECRETARY, "say", "--as", "L4 service", *flags, ref, text)
     return rc
 
 
