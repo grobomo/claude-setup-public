@@ -1,13 +1,13 @@
 # Phase 3 exit report: the pain responder, E1 to E3 (#1965, part of #1728)
-<!-- Index: Report: rebuild Phase 3 exit tests E1-E3 with pasted runs (#1965) || E1 proven host-direct only, podman not installed -->
+<!-- Index: Report: rebuild Phase 3 exit tests E1-E3 with pasted runs (#1965) || E1 proven host-direct on stub and real hub; container run on stub (#1973) -->
 
-Status: E1, E2 and E3 pass, and `systemd-analyze verify` is clean on the unit draft. **Open items: the scenarios were run host-direct, not in podman (see "E1 limit"), and nothing is proven against the real hub or the live sensors.**
+Status: E1, E2 and E3 pass, and `systemd-analyze verify` is clean on the unit draft. **Open items: the container run in a worker account (#1926), and nothing is proven against the live sensors (see "E1 limit").**
 
 Plan: [rebuild-phase-3.md](../plans/rebuild-phase-3.md), sections "Exit tests" and "How each exit test runs on the harness". All runs were made on 2026-12-21 on a fresh checkout of main (d71c0285), on the fake clock, with fakes for gh, claude and secretary, against the hub stub. Nothing touched the live system. Output is pasted as printed; warnings about unclosed files in the test code are dropped, the responder's own log lines are dropped, and the checkout path is replaced by REPO, and lines over 38 columns are wrapped by hand (continuation lines are indented). No test failed, so nothing is reported as FAIL.
 
 | Test | What | Result |
 |---|---|---|
-| E1 | one case, right owner and runbook, for each of the 32 RCAs | pass (host-direct, stub) |
+| E1 | one case, right owner and runbook, for each of the 32 RCAs | pass (stub and hub) |
 | E2 | flood: three shapes, one runbook run per case, at most 1 user message | pass |
 | E3 | daily cap of 3, digest next day, count survives a restart | pass |
 | Resilience | kill -9 mid-runbook, restart, one case | pass |
@@ -85,7 +85,51 @@ sys	0m7.017s
 
 ### E1 limit
 
-The scenarios inject the signal the sensor would emit (the table `tests/pain/rca-signals.json`). They therefore do **not** prove that today's sensors emit that signal. A sensor that never calls `pain raise`, or calls it with another kind or fingerprint, passes every scenario here and still opens no case live. Closing that gap is Phase 5's work (wiring each sensor, then the shadow run). Also: podman is not installed on this host, so the container run (`--container`, one container with a 10 min cap) was not made; the 32 ran host-direct in about 2 minutes. The same scenarios run with `--target hub` once the hub is merged (not run here). Per the harness README the `--container` mode is unproven.
+The scenarios inject the signal the sensor would emit (the table `tests/pain/rca-signals.json`). They therefore do **not** prove that today's sensors emit that signal. A sensor that never calls `pain raise`, or calls it with another kind or fingerprint, passes every scenario here and still opens no case live. Closing that gap is Phase 5's work (wiring each sensor, then the shadow run). Container mode: podman is installed on the manager host (`podman-6.1.4-1.el10_3`); it fails only in worker accounts (#1926). The manager ran the container mode (`--container`) on the manager host, target stub: "total PASS: 32 of 32" at main 4f962a1b, 2026-12-21 15:05 CST. The container run in a worker account stays open (#1926).
+
+### E1 on the real hub
+
+The same 32 scenarios, host-direct, with `--target hub` (modules/hub/hub.py on a throwaway SQLite store, test mode). Run by a worker on 2026-12-21 17:51 CST at main 443b55d9 (#1973). No scenario failed, so there is no hub finding.
+
+```
+$ git rev-parse --short HEAD
+443b55d9
+$ tests/harness/run-all-scenarios \
+    --only 'pain-*' --target hub
+PASS pain-0001-cursor-stuck 1s
+PASS pain-0002-ci-failing 1s
+PASS pain-0003-duplicate-post 1s
+PASS pain-0004-ci-failing 0s
+PASS pain-0005-unchecked-push 1s
+PASS pain-0006-state-mismatch 1s
+PASS pain-0007-state-mismatch 0s
+PASS pain-0008-ci-failing 1s
+PASS pain-0009-handoff-missing 1s
+PASS pain-0010-store-locked 1s
+PASS pain-0011-bad-post 1s
+PASS pain-0012-ci-failing 1s
+PASS pain-0013-bad-post 1s
+PASS pain-0014-state-mismatch 0s
+PASS pain-0015-data-wiped 1s
+PASS pain-0016-bad-post 1s
+PASS pain-0017-bad-post 1s
+PASS pain-0018-tool-crash 0s
+PASS pain-0019-main-red 1s
+PASS pain-0020-tool-crash 1s
+PASS pain-0021-idle-with-work 1s
+PASS pain-0022-state-mismatch 1s
+PASS pain-0023-verdict-invalid 0s
+PASS pain-0024-state-mismatch 1s
+PASS pain-0025-unread-attachment 1s
+PASS pain-0026-guard-refused 1s
+PASS pain-0027-stuck-pr 2s
+PASS pain-0028-unsaved-work 0s
+PASS pain-0029-past-due 1s
+PASS pain-0030-verdict-stale 1s
+PASS pain-0031-resource-oom 1s
+PASS pain-0032-past-due 0s
+32 scenarios: 32 pass, 0 fail, 0 skip
+```
 
 ## E2: flood and grouping
 
@@ -212,6 +256,5 @@ systemd 257
 
 ## Still open
 
-- Run the 32 in podman once podman is installed here (E1 as the plan words it).
-- Run the same scenarios with `--target hub` after Phase 1b.
+- Run the 32 in a container from a worker account (#1926).
 - Prove each live sensor emits its signal (Phase 5).
