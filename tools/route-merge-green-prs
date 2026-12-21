@@ -449,8 +449,9 @@ def test_section(body):
 
 
 def manager_section(body):
-    """#911: the text under '## Needs the manager' (2+ hashes)."""
-    return section_of(body, r"needs the manager\b", 2)
+    """#911: the text under '## Needs the manager' (2+ hashes).
+    #1961: '## Manager step (gsu)' counts too (old wording)."""
+    return section_of(body, r"(needs the manager|manager step)\b", 2)
 
 
 def code_fixes(text):
