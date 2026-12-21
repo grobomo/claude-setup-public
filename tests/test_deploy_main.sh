@@ -31,6 +31,7 @@ mk() {
 #!/bin/bash
 echo "$*" >>"$W/log"
 case "$1" in
+  is-system-running) echo running ;;
   is-active) [ -e "$W/active/${@: -1}" ] ;;
   restart) [ ! -e "$W/crash/$2" ] || rm -f "$W/active/$2" ;;
 esac
@@ -41,6 +42,7 @@ EOS
   chmod +x "$W/sysctl" "$W/alarm" "$W/card" "$W/note"
   export W LIVE=$W/live REMOTE=origin STATE_DIR=$W/state
   export UNIT_DIR=$W/units SYSTEMCTL=$W/sysctl ALARM_CMD=$W/alarm
+  export SCOPE_CMD=true PAIN_CMD=true
   export CARD_CMD=$W/card NOTE_CMD=$W/note HEALTH_CMD=
 }
 push() { G add -A && G commit -qm "$1" && G push -q origin main; }
