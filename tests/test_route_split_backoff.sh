@@ -1,0 +1,86 @@
+#!/bin/bash
+# Offline tests for #1745: a split that made no cards backs off.
+# until the newest Plan comment changes or 60 min pass. S= overrides the router.
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
+D=$(cd "$(dirname "$0")/.." && pwd)
+S=${S:-"$D/tools/route-cards-to-workers"}
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+P=0; F=0
+chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1)); else echo "FAIL  $1"; echo "      out: $OUT"; F=$((F+1)); fi; }
+mkdir -p "$T/bin" "$T/proc" "$T/prs" "$T/state" "$T/out"
+sh_() { printf '#!/bin/bash\n%s\n' "$2" >"$T/bin/$1"; }
+sh_ cards 'cat "$RT/cards.json"'
+sh_ prs 'echo "[]"'
+sh_ start 'echo "start $*" >>"$RT/log"
+p=4${2//[^0-9]/}9; d=$RT/proc/$p; mkdir -p "$d"
+printf "$p (a) b) S 1 $p $p 0 0 0 0 0 0 0 0 0 0 0 0 0 0 777\n" >"$d/stat"
+printf "%s\0" bash /x/as-worker "$1" route-split-$3 >"$d/cmdline"; echo "$p 777"'
+sh_ stop 'rm -rf "$RT/proc/$3"'
+sh_ act 'true'
+sh_ review 'echo "verdict: changes"'
+sh_ save 'echo saved'
+sh_ secretary 'echo "$*" >>"$RT/sec.log"'
+sh_ unblock 'exit 0'
+sh_ board 'echo "$*" >>"$RT/board.log"; echo "#777"'
+sh_ body 'cat "$RT/card.txt"'
+sh_ prfiles 'cat "$RT/prfiles.json"'
+chmod +x "$T"/bin/*
+export ROUTE_UNBLOCK_CMD=$T/bin/unblock XDG_STATE_HOME=$T/xdg
+export RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc STATE_DIR=$T/state
+export ROUTE_CARDS_CMD=$T/bin/cards ROUTE_PRS_CMD=$T/bin/prs
+export ROUTE_START_CMD=$T/bin/start ROUTE_STOP_CMD=$T/bin/stop
+export ROUTE_REVIEW_WAIT=10 ROUTE_REVIEW_JOBS=$T/jobs
+export ROUTE_REVIEW_CMD=$T/bin/review ROUTE_SAVE_CMD=$T/bin/save
+export ROUTE_ACT_CMD=$T/bin/act ROUTE_SECRETARY_CMD=$T/bin/secretary
+export REVIEW_DIR=$T/rev ROUTE_LIMITS=$T/limits.csv ROUTE_WORKERS="claude2 claude3"
+export ROUTE_OUT=$T/out PATH=$T/bin:$PATH ROUTE_EXAM_AUTO=off
+export ROUTE_P0_GRACE_S=0 ROUTE_PROPOSE_ADD_WORKER=off
+export ROUTE_CARDBODY_CMD=$T/bin/body ROUTE_BOARD_CMD=$T/bin/board ROUTE_PR_FILES_CMD=$T/bin/prfiles
+echo "[]" >"$T/prfiles.json"; echo "x" >"$T/card.txt"; mkdir -p "$T/xdg/claude-setup"
+export EXAM=$T/exam; mkdir -p "$EXAM/results"
+for w in claude2 claude3; do
+  printf 's\t1\t%s\tpass=yes\t5s\tpassed 3 failed 0\n' "$w" >>"$EXAM/results/results.tsv"; done
+export ROUTE_MEMINFO=$T/meminfo ROUTE_LOADAVG=$T/loadavg
+printf 'MemTotal: 2000000 kB\nMemAvailable: 1000000 kB\n' >"$T/meminfo"
+echo "0.5 1.00 1.00 1/200 999" >"$T/loadavg"; : >"$T/limits.csv"
+
+
+mk() { echo '[{"number":9,"status":"Now","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok"]}]' >"$T/cards.json"; }
+plan() { printf 'Card #9: t\n\n[body, by u]\nb\n\n[comment by u]\n[L4] Plan: %s\n' "$1" >"$T/card.txt"; }
+tick() { rm -rf "$T/proc"/*; : >"$T/log"; printf '{"card":9,"when":1000}' >"$STATE_DIR/P0"
+  echo '{"claude3": 1}' >"$STATE_DIR/p0-standby-seen.json"
+  OUT=$(python3 -I "$S" 2>&1); LOG=$(cat "$T/log"); }
+# a split run is in flight (started by the last tick): end it with JSON list, read it
+split_with() {
+  rm -rf "$T/proc"/*; : >"$T/log"
+  printf '{"result":"```json\\n%s\\n```"}' "$1" >"$T/out/split-9.out"
+  OUT=$(python3 -I "$S" 2>&1); : >"$T/log"; OUT=$(python3 -I "$S" 2>&1); LOG=$(cat "$T/log"); }
+mk; plan one
+tick
+chk "B0 first tick: split starts" '[[ $LOG == *"--split 9"* ]]'
+: >"$T/sec.log"; split_with '{\"cards\": []}'
+chk "B1 empty split queues one item" '[ "$(grep -c "split found nothing" "$T/sec.log")" = 1 ]'
+tick
+chk "B2 same Plan comment -> no split" '[[ $LOG != *"--split"* && $OUT == *"found nothing, same Plan comment"* ]]'
+tick
+chk "B3 still none on the next tick" '[[ $LOG != *"--split"* ]]'
+plan two; tick
+chk "B4 new Plan comment -> split allowed" '[[ $LOG == *"--split 9"* ]]'
+: >"$T/sec.log"; split_with '{\"cards\": []}'
+chk "B5 empty again under plan two -> its own item" '[ "$(grep -c "split found nothing" "$T/sec.log")" = 1 ]'
+# same Plan comment, 61 min later: allowed, but no second item
+sed -i 's/"t": [0-9]*/"t": 1000/' "$STATE_DIR/split-empty.json"; tick
+chk "B6 60 min passed -> split allowed" '[[ $LOG == *"--split 9"* ]]'
+: >"$T/sec.log"; split_with '{\"cards\": []}'
+chk "B7 same Plan comment -> no second item" '! grep -q "split found nothing" "$T/sec.log"'
+# every card dropped (duplicate of an open card) counts as nothing
+sed -i 's/"t": [0-9]*/"t": 1000/' "$STATE_DIR/split-empty.json"; plan three
+echo '[{"number":9,"status":"Now","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok"]},{"number":50,"title":"A (part of #9)","status":"Queued","prio":0,"pin":false,"state":"OPEN","labels":[]}]' >"$T/cards.json"
+tick; split_with '{\"cards\": [{\"title\": \"A\", \"body\": \"Plan: x\"}]}'
+tick
+chk "B8 all dropped as duplicates -> backs off" '[[ $LOG != *"--split"* ]]'
+# a card made: no back-off
+mk; plan four; rm -f "$STATE_DIR/split-empty.json"; tick
+split_with '{\"cards\": [{\"title\": \"Z\", \"body\": \"Plan: x\"}]}'
+chk "B9 cards made -> no back-off" '[[ $LOG == *"--split 9"* ]]'
+echo "passed $P failed $F"; [ "$F" = 0 ]
