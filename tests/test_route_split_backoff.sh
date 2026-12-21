@@ -105,4 +105,43 @@ mk; printf 'Card #9: t\n\n[body, by u]\nb\n' >"$T/card.txt"; rm -f "$STATE_DIR/s
 tick; split_with '{\"cards\": []}'
 sed -i 's/"t": [0-9]*/"t": 1000/' "$STATE_DIR/split-empty.json"; tick; split_with '{\"cards\": []}'
 chk "C4 no Plan: two empty splits queue two items" '[ "$(grep -c "split found nothing" "$T/sec.log")" = 2 ]'
+# #1927 (a): a p0-of-N card leaving Queued/Now ends the back-off after the floor
+mk; plan five; rm -f "$STATE_DIR/split-empty.json"
+P0C='{"number":60,"title":"S","status":"Queued","prio":0,"pin":false,"state":"OPEN","labels":["p0-of-9"]}'
+echo "[$(cat <<<'{"number":9,"status":"Now","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok"]}'),$P0C]" >"$T/cards.json"
+tick; split_with '{\"cards\": []}'
+chk "D0 empty split stores the p0-of-N set" 'grep -q "\"sig\": \[60\]" "$STATE_DIR/split-empty.json"'
+mk; tick
+chk "D1 card merged, before the floor -> waits" '[[ $LOG != *"--split"* ]]'
+sed -i 's/"t": [0-9]*/"t": '$(( $(date +%s) - 1000 ))'/' "$STATE_DIR/split-empty.json"; tick
+chk "D2 card merged, after the floor -> split" '[[ $LOG == *"--split 9"* ]]'
+# no change in the set: still waits after the floor
+echo "[$(cat <<<'{"number":9,"status":"Now","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok"]}'),$P0C]" >"$T/cards.json"
+split_with '{\"cards\": []}'; sed -i 's/"t": [0-9]*/"t": '$(( $(date +%s) - 1000 ))'/' "$STATE_DIR/split-empty.json"; tick
+chk "D3 same set after the floor -> still waits" '[[ $LOG != *"--split"* ]]'
+# #1927 (b): the only standby worker is remote; a free local worker runs the split
+# (a stub Router: claude3 remote in p0-standby, claude2 local and free)
+mk; plan six; rm -f "$STATE_DIR/split-empty.json"
+split_remote() { python3 -I - "$S" "$1" <<'PYEND'
+import importlib.machinery as m, importlib.util as u, sys, sqlite3
+l = m.SourceFileLoader("r", sys.argv[1]); sp = u.spec_from_loader("r", l); r = u.module_from_spec(sp)
+sp.loader.exec_module(r)
+o = object.__new__(r.Router)
+o.c = sqlite3.connect(":memory:")
+o.c.execute("CREATE TABLE splits(id integer primary key, key, card, worker, started, pid, st, k, state)")
+o.c.execute("CREATE TABLE routes(card)")
+o.split_ended = False; o.freed = set(); o.dry = True
+o.workers = ["claude3", "claude2"]; o.host = {"claude3": "vps2"}
+o.verdict = {"claude3": {"state": "p0-standby"}, "claude2": {"state": sys.argv[2]}}
+o.cap_left = lambda now: 5
+r.open_parents = lambda cards: set()
+r.limits_or_local_busy = lambda now: ""
+cards = [{"number": 9, "state": "OPEN", "status": "Now", "labels": []}]
+o.split_start(cards, {"card": 9, "when": 1000}, 2000)
+PYEND
+}
+OUT=$(split_remote idle)
+chk "D4 remote standby, free local worker -> split under it" '[[ $OUT == *"split #9: claude2 standby -> split run"* ]]'
+OUT=$(split_remote busy)
+chk "D5 remote standby, local worker busy -> no split" '[[ $OUT == *"no free local worker"* ]]'
 echo "passed $P failed $F"; [ "$F" = 0 ]
