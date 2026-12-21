@@ -38,5 +38,25 @@ printf 'a\techo a >>%s/log\t%s/missing.env\nb\techo b >>%s/log\t%s/here.env\nc\t
 : >"$T/here.env"
 SEC_LOCK=$T/lock SEC_JOBS=$T/jobs4 "$R" >"$T/out" 2>&1; rc=$?
 t "missing env file: job skipped, others ran, exit 0" '[ $rc = 0 ] && [ "$(tr "\n" " " <"$T/log")" = "b c " ] && grep -q "a not installed" "$T/out"'
-t "service env files all have - prefix" '[ "$(grep -c "^EnvironmentFile=-" "$D/security-checks.service")" = 3 ] && ! grep -q "^EnvironmentFile=[^-]" "$D/security-checks.service"'
+t "service has no EnvironmentFile or job-only Environment (#1885)" '! grep -q "^EnvironmentFile=\|^Environment=CLAUDE_BIN\|^Environment=GITLEAKS" "$D/security-checks.service"'
+# per-job env files (#1885): each job sees only its own file
+printf '# c\nREPO_OWNER=alice\nONLY_A="two words"\n; x\nQ='"'"'sq'"'"'\nEVIL=$(touch %s/pwned)\n' "$T" >"$T/a.env"
+printf 'REPO_OWNER=bob\n' >"$T/b.env"
+printf 'a\techo "a:$REPO_OWNER:$ONLY_A:$Q:$EVIL" >>%s/e\t%s/a.env\nb\techo "b:$REPO_OWNER:${ONLY_A:-unset}" >>%s/e\t%s/b.env\nc\techo "c:${REPO_OWNER:-unset}:${ONLY_A:-unset}" >>%s/e\n' "$T" "$T" "$T" "$T" "$T" >"$T/jobs5"
+SEC_LOCK=$T/lock SEC_JOBS=$T/jobs5 "$R" >/dev/null 2>&1
+t "each job sees only its own REPO_OWNER" 'grep -q "^a:alice:two words:sq:" "$T/e" && grep -q "^b:bob:unset$" "$T/e" && grep -q "^c:unset:unset$" "$T/e"'
+t "env file is parsed, not sourced" '[ ! -e "$T/pwned" ] && grep -q "^a:alice:two words:sq:\$(touch" "$T/e"'
+# real jobs: CLAUDE_BIN unset, a fake claude on PATH is found by both
+mkdir -p "$T/bin" "$T/h/.config/claude-setup"
+printf '#!/bin/sh\necho fake\n' >"$T/bin/claude"; chmod +x "$T/bin/claude"
+t "token-inventory finds claude on PATH" 'PATH=$T/bin:$PATH python3 -I -c "
+import importlib.util as u,sys
+s=u.spec_from_file_location(\"m\",\"$D/../token-inventory/check-token-inventory.py\");m=u.module_from_spec(s);s.loader.exec_module(m)
+sys.exit(0 if m.CLAUDE==\"$T/bin/claude\" else 1)"'
+t "leak-scan finds claude on PATH" 'env -u CLAUDE_BIN PATH=$T/bin:$PATH python3 -I -c "
+import importlib.util as u,sys
+s=u.spec_from_file_location(\"m\",\"$D/../leak-scan/scan-all-repos-for-leaks.py\");m=u.module_from_spec(s);s.loader.exec_module(m)
+import shutil
+sys.exit(0 if shutil.which(m.CLAUDE)==\"$T/bin/claude\" else 1)"'
+t "no hard-coded .local/bin/claude in jobs" '! grep -q "local/bin/claude" "$D/security-checks.service" "$D/../leak-scan/scan-all-repos-for-leaks.py" "$D/../token-inventory/check-token-inventory.py"'
 exit $fail
