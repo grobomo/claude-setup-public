@@ -4339,6 +4339,21 @@ def print_timing(timings, total):
             print(f"timing: cmd {k} x{n} {sec:.1f}s")
 
 
+def builds_is_new():
+    """#1923 (Phase 5 step 16): pair "builds" is new -> the new manager
+    dispatches cards; this router does nothing (no worker started, no
+    card moved, no db). A missing, unreadable or unknown switch (or a
+    tools/ copy without modules/) reads as old: today's behavior.
+    --stop-all still works (it only stops workers)."""
+    try:
+        mod = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "modules", "cutover")
+        sys.path.insert(0, mod)
+        import cutover
+        return cutover.is_new("builds", state=env("STATE_DIR", STATE))
+    except Exception:
+        return False
+
+
 def main(a):
     dry = a == ["--dry-run"]
     one = a[1] if len(a) == 2 and a[0] == "--stop-one" and re.fullmatch(r"[a-z0-9_-]{1,20}", a[1]) else None
@@ -4346,6 +4361,9 @@ def main(a):
     if a and not (dry or stop_all):
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
+    if not stop_all and builds_is_new():
+        print("cut-over: builds is new, route-cards-to-workers does nothing")
+        return 0
     lock = open(db_path() + ".lock", "w")
     # --stop-all must not be skipped: wait for a running route (#250).
     wait = int(env("ROUTE_LOCK_WAIT", "150")) if stop_all else 0
