@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """fake-hosted-check (#1843, plan rebuild-phase-7 X4): a local stand-in for the hosted dead-man check.
 
-usage: fake-hosted-check --clock-file F --grace-min N --alert-dir D --channels a,b --port-file P
+usage: fake-hosted-check --clock-file F --grace-min N --alert-dir D --channels a,b
 A heartbeat is a GET to any path except /fail (a GET to .../fail counts as a failure ping and
 raises the alert at once). Time is the fake clock file, never the wall clock. Every request
 (a GET /status is the harness's "the vendor's timer ticks") first checks the grace: no ping for
 more than N min raises ONE alert, a file D/CHANNEL/alert-N.txt per channel; a ping after
 an alert writes recovered-N.txt per channel. GET /status answers JSON {pings, alerts, recovered}.
-Binds 127.0.0.1 on a free port and writes the port to P once it listens.
+Binds 127.0.0.1 on a free port and prints the port on stdout once it listens.
 """
 import argparse, http.server, json, os, threading
 
@@ -16,7 +16,6 @@ ap.add_argument("--clock-file", required=True)
 ap.add_argument("--grace-min", type=int, required=True)
 ap.add_argument("--alert-dir", required=True)
 ap.add_argument("--channels", required=True)
-ap.add_argument("--port-file", required=True)
 A = ap.parse_args()
 CH = [c for c in A.channels.split(",") if c]
 lock = threading.Lock()
@@ -74,7 +73,5 @@ class H(http.server.BaseHTTPRequestHandler):
 
 
 srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
-with open(A.port_file + ".tmp", "w") as f:
-    f.write("%d\n" % srv.server_address[1])
-os.replace(A.port_file + ".tmp", A.port_file)
+print(srv.server_address[1], flush=True)
 srv.serve_forever()

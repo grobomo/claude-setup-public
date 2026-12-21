@@ -7,16 +7,17 @@ choice is open). Phases: both ping (no alert); only the VPS stops (main pings: n
 main stops (VPS pings: no alert); both stop: exactly one alert per channel, just after the grace;
 a ping after that gives one recovered note. Env from run-scenario: HUB_CLOCK_FILE REPO HARNESS_DIR.
 """
-import atexit, glob, json, os, shutil, subprocess, sys, tempfile, time, urllib.request
+import atexit, glob, json, os, shutil, subprocess, sys, tempfile, urllib.request
 
 REPO, HD, CLOCK = os.environ["REPO"], os.environ["HARNESS_DIR"], os.environ["HUB_CLOCK_FILE"]
 CFG = json.load(open(os.path.join(HD, "scenarios", "vps-both-down", "setup.json")))
 GRACE, CHANNELS = CFG["grace_min"], CFG["channels"]
 T = tempfile.mkdtemp()
 atexit.register(shutil.rmtree, T, True)
-PORT_FILE, ALERTS, URL_FILE = (os.path.join(T, n) for n in ("port", "alerts", "url"))
+ALERTS, URL_FILE = (os.path.join(T, n) for n in ("alerts", "url"))
 srv = subprocess.Popen([os.path.join(HD, "fake-hosted-check"), "--clock-file", CLOCK, "--grace-min", str(GRACE),
-                        "--alert-dir", ALERTS, "--channels", ",".join(CHANNELS), "--port-file", PORT_FILE])
+                        "--alert-dir", ALERTS, "--channels", ",".join(CHANNELS)],
+                       stdout=subprocess.PIPE, text=True)
 atexit.register(srv.kill)
 
 
@@ -25,13 +26,10 @@ def fail(msg):
     sys.exit(1)
 
 
-for _ in range(100):
-    if os.path.exists(PORT_FILE):
-        break
-    time.sleep(0.05)
-else:
+port = srv.stdout.readline().strip()  # blocks until the server listens
+if not port.isdigit():
     fail("fake-hosted-check did not start")
-BASE = "http://127.0.0.1:%s/check-uuid" % open(PORT_FILE).read().strip()
+BASE = "http://127.0.0.1:%s/check-uuid" % port
 open(URL_FILE, "w").write(BASE + "\n")
 ENV = dict(os.environ, THIRD_WATCHER_URL_FILE=URL_FILE, THIRD_WATCHER_MAX_TIME="5")
 
