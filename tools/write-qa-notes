@@ -65,6 +65,7 @@ from zoneinfo import ZoneInfo
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from atomic_write import write_atomic  # noqa: E402  (#1102)
+import board_repo  # noqa: E402  (B9b, #1692)
 import claim_gate  # noqa: E402  (#1652: notes must pass the evidence gate)
 BOARD_CMD = os.environ.get("WQN_BOARD", os.path.join(HERE, "board"))
 SEC = os.environ.get("WQN_SECRETARY", os.path.join(HERE, "secretary"))
@@ -428,7 +429,8 @@ def run(dry=False):
     """(exit code, number of cards left for the next run)."""
     t0 = time.monotonic()
     conf = B.conf()
-    repo = conf["REPO"]
+    # B9b (#1692): QA-note cards are worker cards: the resolver's worker repo
+    repo = board_repo.board_repo() or conf["REPO"]
     prs_repo = pr_repo(conf)
     cards = due_cards()
     if not cards:
