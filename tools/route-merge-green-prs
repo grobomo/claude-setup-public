@@ -74,6 +74,12 @@ path with a valid .ok also queues one secretary alert per head, "run
 tools/hand-merge-pr N"). After the merge:
 a leading "#N" title gets board verify N like a worker PR; a title with
 "(part of #N)" gets a log note only.
+#1760: a title with both, "#M ... (part of #N)" with M != N, is a
+sub-card PR: verify M (N stays open), on both merge paths. Only
+"(part of #N)" with no lead or M == N skips the verify. Self-heal:
+merged PRs of the last 24 h that took the old skip get one verify of
+their lead card if it is still open outside Verify/Done (once per PR,
+seen["healed"]; at most once an hour).
 #949: after a worker PR merges, if its saved review of the merged
 head (REVIEW_DIR/pr-N-HEAD12-*.md, newest) starts "[auto-review]
 changes", one Queued card (no label needed, #1499) "Review follow-up: PR N (part
@@ -384,6 +390,19 @@ def part_of(title):
     """Card number N if the PR title says "(part of #N)": more work is left, so the card stays open."""
     m = re.search(r"\(part of #([0-9]+)\)", title or "")
     return m.group(1) if m else None
+
+
+def skip_verify(title):
+    """#1760: a log note if a merged PR must not verify its card, else None.
+    "#M ... (part of #N)", M != N: a sub-card, verify M (None)."""
+    part = part_of(title)
+    lead = re.match(r"#([0-9]+)\b", title or "")
+    if part and (not lead or lead.group(1) == part):
+        return f" (part of #{part}: the card stays open)"
+    return None if lead else " (no leading #N in the title)"
+
+
+HEAL_EVERY = 3600
 
 
 class Sweep:
@@ -961,9 +980,9 @@ class Sweep:
             self.accept(who, n)
             self.manager_step(who, n, pr.get("title") or "")
             self.followup(who, n, card, head)
-            part = part_of(pr.get("title"))
-            if part:
-                log(f"{who}: merged; no card verified (part of #{part}: the card stays open)")
+            note = skip_verify(pr.get("title"))
+            if note and "part of" in note:
+                log(f"{who}: merged; no card verified{note}")
             else:
                 self.verify(who, n, card)
             self.steps_pending(who, n)  # #1099: after verify, so it wins
@@ -1112,19 +1131,53 @@ class Sweep:
             self.accept(who, n)
             title = pr.get("title") or ""
             self.manager_step(who, n, title)
-            part = part_of(title)
-            lead = re.match(r"#([0-9]+)\b", title)
-            if part or not lead:
-                log(f"{who}: merged; no card verified"
-                    + (f" (part of #{part}: the card stays open)" if part
-                       else " (no leading #N in the title)"))
+            note = skip_verify(title)
+            if note:
+                log(f"{who}: merged; no card verified{note}")
             else:
-                self.verify(who, n, lead.group(1))
+                self.verify(who, n, re.match(r"#([0-9]+)", title).group(1))
             self.steps_pending(who, n)
         else:
             log(f"{who}: manager OK but not merged ({reason(out)}), rc {rc}; no comment")
             if not self.hand_merge_protected(who, n, reason(out), head):
                 self.alert_protected(who, n, head, reason(out))
+
+    def heal_part_of(self):
+        """#1760: verify the lead card of a sub-card PR merged in the
+        last 24 h under the old skip (once per PR, hourly at most)."""
+        now = time.time()
+        if now - self.seen.get("heal_at", 0) < HEAL_EVERY:
+            return
+        self.seen["heal_at"] = now
+        rc, out = call(self.gh, "pr", "list", "-R", self.repo, "--state", "merged",
+                       "-L", "50", "--json", "number,title,mergedAt")
+        try:
+            prs = json.loads(out) if rc == 0 else []
+            todo = []
+            for p in prs:
+                title, n = p.get("title") or "", str(p.get("number"))
+                at = time.mktime(time.strptime(p["mergedAt"][:19], "%Y-%m-%dT%H:%M:%S")) - time.timezone
+                if (now - at < 86400 and part_of(title) and not skip_verify(title)
+                        and n not in self.seen.get("healed", [])):
+                    todo.append((n, re.match(r"#([0-9]+)", title).group(1)))
+        except (ValueError, TypeError, KeyError, AttributeError):
+            return
+        if not todo:
+            return
+        rc, out = call(self.board, "cards-json")
+        try:
+            cols = {str(c["number"]): c.get("status") for c in json.loads(out)} if rc == 0 else None
+        except (ValueError, TypeError, KeyError):
+            cols = None
+        if cols is None:
+            return  # board unreadable: try again next hour
+        healed = self.seen.setdefault("healed", [])
+        for n, m in todo:
+            healed.append(n)
+            if m in cols and cols[m] not in ("Verify", "Done"):
+                log(f"PR {n} (#{m}): self-heal (#1760): verify the sub-card the old part-of skip left open")
+                self.verify(f"PR {n} (#{m})", n, m)
+        del healed[:-200]
 
     def batch_map(self):
         """#1462: {PR number: token name} for live batch tokens. A
@@ -1281,8 +1334,9 @@ class Sweep:
         elif not self.dry:
             self.alert_blockers({p.get("number") for p in prs})
             self.rerun_flakes(budget - (time.monotonic() - start))
+            self.heal_part_of()
         self.seen = {k: v for k, v in self.seen.items()
-                     if k in open_now or k in ("blockers", "blockers_at", "refresh", "trainred", "flakes_at", "cursor", "cursor_ok", "busy")
+                     if k in open_now or k in ("blockers", "blockers_at", "refresh", "trainred", "flakes_at", "cursor", "cursor_ok", "busy", "healed", "heal_at")
                      or (k.startswith("noroute:") and k[8:] in open_now)
                      or (k.startswith("hm:") and k[3:] in open_now)
                      or (k.startswith("ok:") and k[3:] in open_now)
