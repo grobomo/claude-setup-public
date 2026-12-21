@@ -336,7 +336,13 @@ compute_line() {
     # (router heartbeat): wake once the oldest waited GRACE min, or at
     # once when a worker is idle at its review cap.
     if [ -z "$line" ]; then
-      line=$(review_wait "$GRACE")
+      # #1871 (Phase 5 step 12): pair "review" is new -> the new reviewer
+      # owns the review queue: type no review line. Failing tool = old.
+      if [ -x "$CUT" ] && "$CUT" is-new review >/dev/null 2>&1; then
+        line=""
+      else
+        line=$(review_wait "$GRACE")
+      fi
       if [ -n "$line" ]; then
         M="Review queue (automated wake-up)"
       else
