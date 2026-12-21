@@ -31,7 +31,10 @@ for d in tests/harness/scenarios/rca-*/; do
 done
 if command -v systemd-analyze >/dev/null; then
     cp modules/hub/hub.service.draft "$T/claude-hub.service"
-    if v=$(systemd-analyze verify "$T/claude-hub.service" 2>&1) && [ -z "$v" ]; then ok "hub.service.draft verifies"; else bad "hub.service.draft: $v"; fi
+    # verify also loads host units; their warnings are not ours (#1792 fix)
+    rc=0; v=$(systemd-analyze verify "$T/claude-hub.service" 2>&1) || rc=$?
+    mine=$(printf '%s\n' "$v" | grep 'claude-hub' || true)
+    if [ "$rc" = 0 ] && [ -z "$mine" ]; then ok "hub.service.draft verifies"; else bad "hub.service.draft (rc $rc): ${mine:-$v}"; fi
 else
     echo "skip hub.service.draft: no systemd-analyze"
 fi
