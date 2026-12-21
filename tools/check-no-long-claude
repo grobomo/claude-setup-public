@@ -1,0 +1,13 @@
+#!/bin/bash
+# check-no-long-claude (#1848, plan rebuild-phase-6 exit test X3).
+# Lists claude processes older than 35 min: one line "pid=N age=Mm" each
+# (no args, no env: they can hold secrets). Read only (ps).
+# Exit 0 none, 1 at least one, 2 ps failed.
+# NO_LONG_CLAUDE_MAX_MIN=N changes the limit (default 35).
+max=${NO_LONG_CLAUDE_MAX_MIN:-35}
+case $max in '' | *[!0-9]*) echo "bad NO_LONG_CLAUDE_MAX_MIN" >&2; exit 2 ;; esac
+out=$(ps -eo pid=,etimes=,comm=) || { echo "ps failed" >&2; exit 2; }
+found=$(echo "$out" | awk -v max="$max" '$3 == "claude" && $2 > max * 60 { printf "pid=%d age=%dm\n", $1, $2 / 60 }')
+[ -z "$found" ] && exit 0
+echo "$found"
+exit 1
