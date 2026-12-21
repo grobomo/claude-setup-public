@@ -118,6 +118,7 @@ def _merge_group(ctx, st, group):
     for n in group:
         if str(n) not in ctx.open_prs:
             continue
+        ctx.last_err = ""  # #1599: the logged reason is this PR's own
         rc, out = ctx.call(ctx.hand_cmd, n, "--batch", st["token"])
         if rc:
             # #1585: say why (stderr's last line, else stdout's)
