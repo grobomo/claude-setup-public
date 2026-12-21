@@ -1,0 +1,23 @@
+{
+  "role": "reviewer",
+  "note": "Run flags per role (#1771). Read-only: it writes a verdict to the hub, never to GitHub (#1807). Numbers are UNMEASURED defaults until the Phase 0 spike measures them.",
+  "unmeasured": ["memory_max", "tasks_max", "time_limit_s", "max_budget_usd", "daily_runs"],
+  "scope": true,
+  "memory_max": "2G",
+  "tasks_max": 256,
+  "time_limit_s": 1800,
+  "kill_after_s": 60,
+  "lease_ttl_s": 900,
+  "permission_mode": "default",
+  "max_budget_usd": "3",
+  "daily_runs": 10,
+  "shadow_tiers": ["S"],
+  "diet": {
+    "tools": ["Bash", "Read", "Grep", "Glob"],
+    "disable_slash_commands": true,
+    "strict_mcp_config": true,
+    "setting_sources": "project",
+    "no_session_persistence": false
+  },
+  "settings": {"enabledPlugins": {}}
+}
