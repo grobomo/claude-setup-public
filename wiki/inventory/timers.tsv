@@ -39,12 +39,9 @@ watch-verify.timer	fold	watchdog
 # fold into ci: same owner as ci-health
 watch-ci-failures.timer	fold	ci
 role-agent-ci.timer	fold	ci
-# fold into weekly-report: reports and digests, one report owner
-weekly-process-note.timer	fold	weekly-report
-daily-reflection.timer	fold	weekly-report
-major-digest.timer	fold	weekly-report
-review-rcas.timer	fold	weekly-report
-post-security-digest.timer	fold	weekly-report
+# weekly-report: reports and digests, one report owner; folded #1864
+# (reflection, 2 digests, RCA review, process note: one timer)
+weekly-report.timer	keep	weekly-report
 # fold into security: boundary and login watchers, one owner
 claude-guard-root-scan.timer	keep	security
 # folded in #1862: ssh+vpn post jobs (user), sshd copy + wg snapshot (root)

@@ -23,7 +23,7 @@ tools/move-manager-cards|exempt|fixed "Moved to REPO#N" link comment, no result 
 modules/claude/alarm-agent/run-alarm-agent.py|via-secretary|alarm text through say
 modules/claude/continuous-work/deny-raw-gh-comment.py|mention|hook message names the command; posts nothing
 modules/claude/continuous-work/sweep-needs-you.py|via-secretary|one fixed say per card
-modules/claude/daily-reflection/daily-reflection.service|via-secretary|weekly signals line through say
+modules/claude/weekly-report/run-weekly-report.py|via-secretary|daily-reflection weekly signals line through say (#1864)
 modules/claude/daily-reflection/post-daily-reflection.py|via-secretary|reflection posted with say -F
 modules/claude/gsu-run/watch-gsu-runs.py|via-secretary|run notes through say
 modules/claude/office-watchdog/check-office.py|via-secretary|level-3 escalation; posts with the L4 service voice (#1850)

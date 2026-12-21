@@ -21,8 +21,8 @@ Plan: wiki/plans/logging-next.md (option 2).
 It posts the first digest right away.
 
 ## Check it worked
-    systemctl --user list-timers post-security-digest.timer
-    journalctl --user -u post-security-digest -n 5 --no-pager
+    systemctl --user list-timers weekly-report.timer
+    journalctl --user -u weekly-report -n 5 --no-pager
 and the "Security digest" issue has a new comment.
 
 ## Needs
@@ -39,5 +39,5 @@ and the "Security digest" issue has a new comment.
   digest holds IPs and usernames).
 
 ## Undo
-    systemctl --user disable --now post-security-digest.timer
-    rm ~/.config/systemd/user/post-security-digest.*
+    W=modules/claude/weekly-report
+    sh $W/install-weekly-report.sh --off post-security-digest

@@ -1,0 +1,8 @@
+# Started by weekly-report.service OnFailure= (#1864): one job failed.
+# The pain responder (Phase 5) swaps this for a pain signal.
+[Unit]
+Description=A report job failed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/logger -p user.err -t weekly-report-failed "report job failed: journalctl --user -u weekly-report"

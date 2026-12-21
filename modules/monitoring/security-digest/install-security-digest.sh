@@ -10,7 +10,9 @@
 # Needs: gh logged in; your user can read sshd's journal (groups wheel,
 #   adm or systemd-journal; man journalctl).
 # Undo:
-#   systemctl --user disable --now post-security-digest.timer
+#   sh modules/claude/weekly-report/install-weekly-report.sh \
+#     --off post-security-digest
+# (#1864: runs in the shared weekly-report.timer)
 # Screen text fits a 38-character-wide phone screen.
 set -eu
 LINE="======================================"
@@ -52,15 +54,12 @@ box "STEP 2 of 3: TIMER"
 mkdir -p "$HOME/.config/claude-setup" "$HOME/.config/systemd/user"
 printf 'DIGEST_REPO=%s\nDIGEST_ISSUE=%s\n' "$REPO" "$N" \
   > "$HOME/.config/claude-setup/security-digest.env"
-cp "$HERE/post-security-digest.service" "$HERE/post-security-digest.timer" \
-  "$HOME/.config/systemd/user/"
-systemctl --user daemon-reload
-systemctl --user enable --now post-security-digest.timer >/dev/null 2>&1 \
-  || fail "Could not enable the timer."
+WR=$HERE/../../claude/weekly-report
+sh "$WR/install-weekly-report.sh" post-security-digest \
+  >/dev/null 2>&1 || fail "Could not enable the timer."
 echo "timer enabled (daily 07:00)"
 
 box "STEP 3 of 3: FIRST DIGEST NOW"
-systemctl --user start post-security-digest.service \
-  || fail "First run failed:" "journalctl --user -u" "post-security-digest"
-journalctl --user -u post-security-digest -n 1 -o cat --no-pager
+python3 -I "$WR/run-weekly-report.py" --now post-security-digest \
+  || fail "First run failed:" "see the lines above"
 echo "Check: a digest comment is on #$N now."

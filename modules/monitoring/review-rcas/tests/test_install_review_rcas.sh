@@ -18,9 +18,10 @@ fail() { echo "FAIL: $1"; exit 1; }
 
 sh "$M/install-review-rcas.sh" o/r#5 >/dev/null || fail "install exited non-zero"
 U=$HOME/.config/systemd/user
-[ -f "$U/review-rcas.service" ] || fail "service not copied"
-[ -f "$U/review-rcas.timer" ] || fail "timer not copied"
-grep -q 'enable --now review-rcas.timer' "$FAKE_LOG" || fail "timer not enabled"
+[ -f "$U/weekly-report.service" ] || fail "service not copied"
+[ -f "$U/weekly-report.timer" ] || fail "timer not copied"
+[ -e "$HOME/.config/claude-setup/weekly-report.d/review-rcas" ] || fail "job not on"
+grep -q 'enable --now weekly-report.timer' "$FAKE_LOG" || fail "timer not enabled"
 grep -q 'daemon-reload' "$FAKE_LOG" || fail "no daemon-reload"
 grep -qx 'REVIEW_ISSUE=o/r#5' "$HOME/.config/claude-setup/review-rcas.env" \
   || fail "env file missing"

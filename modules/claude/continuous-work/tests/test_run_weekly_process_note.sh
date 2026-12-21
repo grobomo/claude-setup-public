@@ -31,13 +31,6 @@ check "5 draft prints nothing: alert, rc 1" '[ $rc -eq 1 ] && [ "$(n)" = 4 ] && 
 touch "$T/st/STOP-ALL"
 WEEK=2027-W02 sh "$W"; rc=$?
 check "6 STOP-ALL: nothing, rc 0" '[ $rc -eq 0 ] && [ "$(n)" = 4 ]'
-check "7 units: timer is Monday 08:00 Chicago, persistent" 'grep -q "^OnCalendar=Mon .*08:00:00 America/Chicago" $D/weekly-process-note.timer && grep -q "^Persistent=true" $D/weekly-process-note.timer'
-if command -v systemd-analyze >/dev/null; then
-  U=$T/u; mkdir -p "$U"
-  sed "s|%h/claude-setup/modules/claude/continuous-work|$D|" "$D/weekly-process-note.service" > "$U/weekly-process-note.service"
-  cp "$D/weekly-process-note.timer" "$U/"
-  out=$(systemd-analyze verify "$U/weekly-process-note.service" "$U/weekly-process-note.timer" 2>&1)
-  check "8 systemd-analyze verify clean" '! echo "$out" | grep -qi "weekly-process-note.*\(error\|invalid\|failed\)"'
-fi
+check "7 job in weekly-report: Monday 08:00 Chicago (#1864)" 'python3 -I $D/../weekly-report/run-weekly-report.py --list | grep -q "^weekly-process-note.(.America/Chicago., \[1\], \[8\]).*run-weekly-process-note.sh"'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

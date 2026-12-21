@@ -4,7 +4,9 @@
 # Creates and pins a "Daily reflection" issue in OWNER/NAME once
 # (reuses it on re-run), writes the private env file, turns the
 # timer on. Needs gh (logged in) and claude. Undo:
-#   systemctl --user disable --now daily-reflection.timer
+#   sh modules/claude/weekly-report/install-weekly-report.sh \
+#     --off daily-reflection
+# (#1864: runs in the shared weekly-report.timer)
 #   systemctl --user disable --now label-issue-types.timer
 set -eu
 R=${1:-}
@@ -34,11 +36,10 @@ chmod 600 "$TMP"
   END { if (!a) print "REFLECTION_REPO=" r
         if (!b) print "REFLECTION_ISSUE=" i }' > "$TMP"
 mv "$TMP" "$E"
-cp "$HERE/daily-reflection.service" "$HERE/daily-reflection.timer" \
-  "$HERE/label-issue-types.service" "$HERE/label-issue-types.timer" \
+cp "$HERE/label-issue-types.service" "$HERE/label-issue-types.timer" \
   "$HOME/.config/systemd/user/"
 systemctl --user daemon-reload
-systemctl --user enable --now daily-reflection.timer
+sh "$HERE/../weekly-report/install-weekly-report.sh" daily-reflection
 # #780: hourly type labels so new cards keep up (add-only)
 systemctl --user enable --now label-issue-types.timer
 echo "daily reflection: timer on; issue #$N"
