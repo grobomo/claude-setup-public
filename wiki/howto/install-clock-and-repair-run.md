@@ -27,8 +27,9 @@ Order: 1 files, 2 account state, 3 VPS key, 4 secrets, 5 units, 6 login check, 7
 Every step has a Check and an Undo. Sudo steps need a sudo plan first (the exact commands, written before the grant). Run the dry runs first, they touch nothing:
 
 ```
-bash tests/live/seed-fault-repair-dry-run.sh
-bash tests/live/deadman-real-alert-dry-run.sh
+T=tests/live
+bash $T/seed-fault-repair-dry-run.sh
+bash $T/deadman-real-alert-dry-run.sh
 ```
 
 ### 1. Files (gsu)
@@ -48,8 +49,10 @@ Check: `stat -c '%U %a' R/modules/watchdog/repair-run R/modules/watchdog/repair-
 `clock.service` writes `/var/lib/clock`; `watchdog.service` makes `/var/lib/watchdog` itself (`StateDirectory=`, mode 0755). The repair run writes handoffs into the account's spool:
 
 ```
-install -d -o root -m 0755 /var/lib/clock
-install -d -o ACCT -m 0700 /home/ACCT/spool
+install -d -o root -m 0755 \
+  /var/lib/clock
+install -d -o ACCT -m 0700 \
+  /home/ACCT/spool
 ```
 
 The units say `User=claude` and `ReadWritePaths=/home/claude/spool`: edit both to the real account before the install (step 5), in the installed copy only.
@@ -61,14 +64,17 @@ Check: `ls -ld /var/lib/clock /home/ACCT/spool`. Undo: remove both directories (
 One key for the ping, own forced command (decision 0161, key per job). On the main host, no passphrase:
 
 ```
-ssh-keygen -t ed25519 -N "" -f ~/.ssh/deadman-ping
-cat ~/.ssh/deadman-ping.pub
+K=~/.ssh/deadman-ping
+ssh-keygen -t ed25519 -N "" -f $K
+cat $K.pub
 ```
 
 On the VPS, one line in `~/.ssh/authorized_keys` of USER, all on one line:
 
 ```
-command="R/modules/deadman/deadman-record",restrict ssh-ed25519 AAAA... deadman-ping
+command="R/modules/deadman/
+deadman-record",restrict
+ssh-ed25519 AAAA... deadman-ping
 ```
 
 On the main host the units need `DEADMAN_SEND_CMD="ssh -T -i KEY -o BatchMode=yes USER@VPS"` (an `Environment=` line in the clock, watchdog and repair-run units; see Gaps).
@@ -85,7 +91,8 @@ Both are secrets: never print or paste them, and never write them into the repo.
 ```
 umask 077
 read -rs X
-printf %s "$X" > ~/.config/deadman/ntfy-topic
+printf %s "$X" \
+  > ~/.config/deadman/ntfy-topic
 unset X
 ```
 
@@ -97,10 +104,18 @@ Draft files, root-owned copies with the account edited in. Sudo plan (placeholde
 
 ```
 SUDO PLAN #NNNN (exact commands):
-install -m 0644 R/modules/clock/clock.service R/modules/clock/clock.timer R/modules/clock/clock-failed.service /etc/systemd/system/
-install -m 0644 R/modules/watchdog/watchdog.service R/modules/watchdog/watchdog.timer R/modules/watchdog/repair-run.service /etc/systemd/system/
+C=R/modules/clock
+W=R/modules/watchdog
+D=/etc/systemd/system
+install -m 0644 $C/clock.service \
+  $C/clock.timer \
+  $C/clock-failed.service $D/
+install -m 0644 $W/watchdog.service \
+  $W/watchdog.timer \
+  $W/repair-run.service $D/
 systemctl daemon-reload
-systemctl enable --now clock.timer watchdog.timer
+systemctl enable --now \
+  clock.timer watchdog.timer
 ```
 
 The seeded-fault check is already in `checks.d/` of the clone. It is a no-op until the marker file exists, and only root can create it.
@@ -114,7 +129,8 @@ Undo: `systemctl disable --now clock.timer watchdog.timer`, remove the files, `d
 ### 6. Login check (gsu, once)
 
 ```
-bash R/tests/live/check-repair-login.sh
+bash R/tests/live/\
+  check-repair-login.sh
 ```
 
 Check: ends `ok: repair login check`. If the login is not found, the plan's fallback applies (`Environment=HOME=` plus the credentials path; else a user unit through linger). Fix this before step 7.
@@ -124,14 +140,24 @@ Check: ends `ok: repair login check`. If the login is not found, the plan's fall
 Run in a quiet hour. It takes 10 to 40 min (two watchdog runs, then a real `claude -p`). One repair run counts against the daily cap of 4. Set (placeholders, each line a complete command):
 
 ```
-export SEED_CREATE_CMD="sudo touch /var/lib/watchdog/seed-fault"
-export SEED_REMOVE_CMD="sudo rm -f /var/lib/watchdog/seed-fault"
-export SEED_STARTS_CMD='journalctl -u repair-run.service --since "@$SEED_SINCE" --no-pager | grep -c "Started "'
-export SEED_MEMMAX_CMD="systemctl show -p MemoryMax --value repair-run.service"
+M=/var/lib/watchdog/seed-fault
+U=repair-run.service
+export SEED_CREATE_CMD="sudo touch $M"
+export SEED_REMOVE_CMD="sudo rm -f $M"
+export SEED_STARTS_CMD='journalctl \
+  -u repair-run.service --no-pager \
+  --since "@$SEED_SINCE" \
+  | grep -c "Started "'
+export SEED_MEMMAX_CMD="systemctl \
+  show -p MemoryMax --value $U"
 export SEED_MEM_EXPECT=2147483648
-export SEED_HANDOFF_DIR=/home/ACCT/spool
-export SEED_ALLOWLIST=R/modules/watchdog/repair-allowlist.txt
-bash R/tests/live/seed-fault-repair.sh
+export SEED_HANDOFF_DIR=\
+  /home/ACCT/spool
+W=R/modules/watchdog
+export SEED_ALLOWLIST=\
+  $W/repair-allowlist.txt
+bash R/tests/live/\
+  seed-fault-repair.sh
 ```
 
 `SEED_STARTS_CMD` may need the journal group or sudo; if `grep -c` prints 0 although a run started, check the unit's journal line text and adjust the grep. The seeded check fails while the marker exists; the marker is always removed by a `trap` (also on Ctrl-C). The script removes it itself once the handoff is there, so no second run follows.
@@ -145,18 +171,23 @@ Undo: if the trap says `REMOVE FAILED`, run the remove command by hand. The repa
 The test stops the pings for about 37 min, twice (about 100 min in all). Both rounds clear their own state with `DM_RESET_CMD`. Set:
 
 ```
-export DM_STOP_CMD="sudo systemctl stop clock.timer"
-export DM_START_CMD="sudo systemctl start clock.timer"
-export DM_LAST_PING_CMD="ssh USER@VPS cat ~/deadman/ping.json | python3 -I -c 'import json,sys;print(json.load(sys.stdin)[\"at\"])'"
-export DM_CHANNELS="ntfy=NTFY_CHECK_CMD
-github=GITHUB_CHECK_CMD"
+S="sudo systemctl"
+export DM_STOP_CMD=\
+  "$S stop clock.timer"
+export DM_START_CMD=\
+  "$S start clock.timer"
+export DM_LAST_PING_CMD="PING_CMD"
+export DM_CHANNELS="ntfy=NTFY_CMD
+github=GITHUB_CMD"
 export DM_BLOCK_CMD="BLOCK_CMD"
 export DM_UNBLOCK_CMD="UNBLOCK_CMD"
 export DM_RESET_CMD="RESET_CMD"
-bash R/tests/live/deadman-real-alert.sh
+bash R/tests/live/\
+  deadman-real-alert.sh
 ```
 
-- Each `*_CHECK_CMD` exits 0 once this outage's alert is visible on that channel, using `$DM_SINCE` (epoch seconds of the stop) to ignore old alerts: an ntfy poll for the topic (`curl -s ntfy.sh/TOPIC/json?poll=1&since=...`, the topic from the secret file, never typed into a shared place) and a `gh issue list` for the alert issue.
+- `PING_CMD` prints the epoch seconds of the last good ping: the `at` field of `~/deadman/ping.json` on the VPS, read over ssh.
+- Each `NTFY_CMD` and `GITHUB_CMD` exits 0 once this outage's alert is visible on that channel, using `$DM_SINCE` (epoch seconds of the stop) to ignore old alerts: an ntfy poll for the topic (`curl -s ntfy.sh/TOPIC/json?poll=1&since=...`, the topic from the secret file, never typed into a shared place) and a `gh issue list` for the alert issue.
 - The first channel is the one blocked in round 2. `BLOCK_CMD` and `UNBLOCK_CMD` make it fail and work again (for ntfy: point the topic file at an invalid host name and back, or set `DEADMAN_CHANNELS` in the check's unit without it and back).
 - `RESET_CMD` sends `ping repair-ok` and `ping ok` through the forced command, then waits for the "recovered" note (or removes `alert-state.json` on the VPS).
 
