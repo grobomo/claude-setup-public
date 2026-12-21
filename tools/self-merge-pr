@@ -47,7 +47,8 @@ The manager grades every merged PR afterwards (tools/grade-worker-pr).
 Output: "gate NAME: ok" per gate passed, then "merged: PR N" or
 "not merged: REASON". Exit: 0 merged (or dry run passed), 1 a gate
 said no, 2 could not decide (retry later), 3 skipped (--manager-pr
-without a valid .ok), 4 usage.
+without a valid .ok), 4 usage, 5 (#1837) CI is green but the PR lists
+no files: its change is on main already; the sweep closes it.
 Env: PR_REPO, else PUBLIC_REPO (env, then board.env); never
 REPO, which is the board's card repo (#714), REVIEW_DIR (default
 ~/.local/state/claude-setup/auto-reviews, as review-worker-pr).
@@ -208,12 +209,15 @@ def gate_paths(n, repo):
         raise Stop(1, "tools/check-protected-paths is missing (#285)")
     # --slurp: all pages as one list of pages. A rename lists both its
     # names, else moving a guard away would hide it.
-    pages = json.loads(gh("api", "--paginate", "--slurp",
-                          f"repos/{repo}/pulls/{n}/files") or "[]")
+    pages = read_json(gh("api", "--paginate", "--slurp",
+                         f"repos/{repo}/pulls/{n}/files") or "[]", list)
     files = [f.get(k) for p in pages for f in p
              for k in ("filename", "previous_filename") if f.get(k)]
     if not files:
-        raise Stop(2, f"PR {n} lists no files")
+        # #1837: a good read of an empty list = its diff is empty (the
+        # change is on main already). A failed read never gets here:
+        # gh() stops with 2 first (#1605).
+        raise Stop(5, f"PR {n} lists no files: empty diff, change already on main")
     r = run([CHECKER], input="\n".join(files) + "\n")
     if r.returncode == 1:
         hits = [x.split(": ", 1)[-1] for x in r.stdout.splitlines()]

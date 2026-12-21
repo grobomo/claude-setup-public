@@ -504,6 +504,35 @@ class Sweep:
             if arc:
                 log(f"{who}: could not queue the verify-failed alert (rc {arc})")
 
+    def close_empty(self, who, pr, n, card):
+        """#1837: green CI and no files: the change is on main already.
+        Close with a comment naming the merge base, then verify the
+        card as a merge does (#831). Once: a closed PR leaves the list."""
+        base = pr.get("baseRefName") or "main"
+        rc, out = call(self.gh, "api", f"repos/{self.repo}/compare/{base}...{pr.get('headRefOid')}",
+                       "--jq", ".merge_base_commit.sha")
+        mb = out.strip()[:12] if rc == 0 and re.fullmatch(r"[0-9a-f]{7,40}", out.strip()) else "unreadable"
+        if self.dry:
+            log(f"{who}: empty diff, would close (already on main)")
+            return
+        text = (f"Merge sweep: closed, already on main. This PR lists no files"
+                f" (empty diff) and CI is green; merge base {mb}.")
+        # Post through the secretary so the comment is tagged as ours (not a
+        # user item for the manager); then close without --comment.
+        src, _ = call(self.sec, "say", "--no-ask", "--as", "L4 router",
+                      f"{self.repo}#{n}", text)
+        if src:
+            log(f"{who}: empty diff, comment failed (rc {src}); next tick")
+            return
+        rc, _ = call(self.gh, "pr", "close", n, "-R", self.repo)
+        if rc:
+            log(f"{who}: empty diff, close failed (rc {rc}); next tick")
+            return
+        log(f"{who}: empty diff, closed (already on main, merge base {mb})")
+        self.seen.pop(n, None)
+        if "part of" not in (skip_verify(pr.get("title")) or ""):
+            self.verify(who, n, card)
+
     def steps_pending(self, who, n):
         """#1099: the PR added wiki/queue/M.steps: card M goes to Pending
         approval (after verify, so the move is the last word)."""
@@ -1016,6 +1045,8 @@ class Sweep:
                 self.verify(who, n, card)
             self.steps_pending(who, n)  # #1099: after verify, so it wins
             self.seen.pop(n, None)
+        elif rc == 5:
+            self.close_empty(who, pr, n, card)
         elif rc == 1:
             why = reason(out)
             if "needs-main-review" in why or why.startswith("protected path"):

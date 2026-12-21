@@ -39,7 +39,8 @@ if [ "\$1 \$2" = "pr view" ]; then
   n=\$3
   case \$n in 6) c=FAILURE;; *) c=SUCCESS;; esac
   h=\$(git --git-dir="$T/origin.git" rev-parse refs/pull/\$n/head)
-  echo "{\"number\":\$n,\"title\":\"#\$n title\",\"state\":\"OPEN\",\"isDraft\":false,\"headRefOid\":\"\$h\",\"statusCheckRollup\":[{\"__typename\":\"CheckRun\",\"status\":\"COMPLETED\",\"conclusion\":\"\$c\"}]}"
+  case \$n in 9) cf=0;; *) cf=1;; esac
+  echo "{\"number\":\$n,\"changedFiles\":\$cf,\"title\":\"#\$n title\",\"state\":\"OPEN\",\"isDraft\":false,\"headRefOid\":\"\$h\",\"statusCheckRollup\":[{\"__typename\":\"CheckRun\",\"status\":\"COMPLETED\",\"conclusion\":\"\$c\"}]}"
 elif [ "\$1 \$2" = "pr create" ]; then
   echo https://example.test/o/r/pull/99
 fi
@@ -50,6 +51,10 @@ B="$D/tools/build-merge-batch"
 M=$(git rev-parse origin/main)
 
 out=$("$B" --max 6 1 2 3 4 5 6 2>&1)
+# #1837: PR 9 is empty (changedFiles 0): skipped, even with an OK file
+git push -q origin p1:refs/pull/9/head; : >"$T/rev/pr-9-$(H 1 | cut -c1-12).ok"
+o9=$("$B" 9 2>&1)
+echo "$o9" | grep -q "skipped 9: empty diff" && ok empty-skipped || bad empty-skipped
 echo "$out" | grep -q "dropped 4: conflict" && ok conflict-dropped || bad conflict-dropped
 echo "$out" | grep -q "skipped 5: no manager OK" && ok no-ok-skipped || bad no-ok-skipped
 echo "$out" | grep -q "skipped 6: CI not green" && ok red-skipped || bad red-skipped

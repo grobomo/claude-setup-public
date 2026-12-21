@@ -191,7 +191,11 @@ t "#1552 tier P + tier S: refused as S" '[ $rc = 1 ] && ! merged && grep -q "pro
 reset; echo '[[{"filename":"tools/hand-merge-pr"}]]' >"$T/files.json"; REVIEW_GATE='' go 12
 t "#1552 tier S alone: still refused" '[ $rc = 1 ] && ! merged && ! reviewed'
 reset; echo '[]' >"$T/files.json"; go 12
-t "no files listed: exit 2" '[ $rc = 2 ] && ! merged'
+t "no files listed (#1837): exit 5, not merged" '[ $rc = 5 ] && ! merged && grep -q "already on main" <<<"$out"'
+reset; echo '[]' >"$T/files.json"; runs scan=failure; go 12
+t "#1837 empty PR, red CI: gate 2 says 1, not 5" '[ $rc = 1 ]'
+reset; echo 'garbage' >"$T/files.json"; go 12
+t "#1837 files read garbled: exit 2, not 5 (#1605)" '[ $rc = 2 ] && ! merged'
 reset; mv "$T/tools/check-protected-paths" "$T/ck"; go 12
 t "checker missing: exit 1" '[ $rc = 1 ] && ! merged'
 t "checker missing: says #285" 'grep -q "#285" <<<"$out"'
