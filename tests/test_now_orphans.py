@@ -1,9 +1,10 @@
 """#1756: a card in Now with no route row, no open PR and no blocked or
 manager label goes back to Queued after ORPHAN_GRACE_S (route-act move)."""
-import importlib.machinery, importlib.util, os, sys, tempfile
+import atexit, importlib.machinery, importlib.util, os, shutil, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 tmp = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, tmp, True)
 os.environ["XDG_STATE_HOME"] = tmp
 os.environ["ORPHAN_GRACE_S"] = "900"
 loader = importlib.machinery.SourceFileLoader("rc", os.path.join(HERE, "..", "tools", "route-cards-to-workers"))
