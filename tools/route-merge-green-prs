@@ -82,7 +82,7 @@ their lead card if it is still open outside Verify/Done (once per PR,
 seen["healed"]; at most once an hour).
 #949: after a worker PR merges, if its saved review of the merged
 head (REVIEW_DIR/pr-N-HEAD12-*.md, newest) starts "[auto-review]
-changes", one Queued card (no label needed, #1499) "Review follow-up: PR N (part
+changes", one Queued card (no label needed, #1499; a p0-of-N label of the parent is copied, #1952) "Review follow-up: PR N (part
 of #CARD)" gets the Fixes: list (decision 0091: the review only
 advises, its findings must not be lost). Fixes whose first sentence
 names the "PR body" are dropped (the body no longer matters); none
@@ -673,6 +673,24 @@ class Sweep:
             json.dump(v[-500:], f)
         os.replace(path + ".tmp", path)
 
+    def p0_labels(self, card):
+        """#1952: the p0-of-N labels of the parent card (sorted), so a
+        follow-up of a P0 card is not held back while the P0 runs.
+        Lookup fails -> none (one log line), as before."""
+        repo = board_repo.board_repo()
+        if not repo or not str(card).isdigit():
+            return []
+        rc, out = call(self.gh, "issue", "view", card, "-R", repo,
+                       "--json", "labels")
+        try:
+            if rc:
+                raise ValueError(rc)
+            names = [str(x["name"]) for x in json.loads(out)["labels"]]
+        except (ValueError, TypeError, KeyError):
+            log(f"card #{card}: cannot read labels; follow-up has none")
+            return []
+        return sorted(x for x in names if re.fullmatch(r"p0-of-\d+", x))
+
     def followup_card(self, who, n, card, head, text):
         """Open the Queued card for the code fixes of a saved review."""
         fixes = code_fixes(text)
@@ -688,7 +706,8 @@ class Sweep:
                         + "".join(f"{i}. {x}\n" for i, x in enumerate(fixes, 1))
                         + f"\nFrom https://github.com/{self.repo}/pull/{n}"
                         " (merged; the review only advises, decision 0091).\n")
-            arc, _ = call(self.board, "add", "Queued", title, "-F", tmp)
+            lab = [a for x in self.p0_labels(card) for a in ("--label", x)]
+            arc, _ = call(self.board, "add", "Queued", title, "-F", tmp, *lab)
         finally:
             os.unlink(tmp)
         if arc:
