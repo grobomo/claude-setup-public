@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Pain runbooks (#1785, Phase 3 step 4). usage: runbook.py NAME CASE_ID
+
+Each runbook is idempotent: run twice, the same result. They change only the
+hub (tasks, with an Idempotency-Key) and files under PAIN_CTL_DIR (flags that
+the merge router, the sync role and the runner read once Phase 5 wires them),
+except restart-unit (systemctl --user try-restart of a validated unit name).
+Exit: 0 done, 2 nothing valid to act on, 4 no handoff in the journal.
+Hub socket: PAIN_HUB_SOCKET (the responder sets it).
+"""
+import json, os, re, subprocess, sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import responder  # noqa: E402  (call)
+
+SUBJECT = re.compile(r"^[A-Za-z0-9._#:/ -]{1,80}$")
+UNIT = re.compile(r"^[a-z0-9@._-]{1,64}\.(service|timer)$")
+
+
+def ctl_dir():
+    base = os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state")
+    return os.environ.get("PAIN_CTL_DIR") or os.path.join(base, "pain", "ctl")
+
+
+def safe(s):
+    return re.sub(r"[^A-Za-z0-9._-]", "_", s)
+
+
+def put(path, text):
+    """Atomic write (temp file, rename): a kill -9 leaves the old or the new file."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = "%s.tmp%d" % (path, os.getpid())
+    with open(tmp, "w") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def hub(method, path, body=None, key=None):
+    st, out = responder.call(os.environ["PAIN_HUB_SOCKET"], method, path, body, key=key)
+    if st >= 300:
+        raise RuntimeError("hub %s %s: %s" % (method, path, st))
+    return out
+
+
+def subjects(case):
+    return [s for s in case.get("subjects", []) if SUBJECT.match(s)]
+
+
+def enqueue(prefix):
+    def run(case):
+        subs = subjects(case)
+        for s in subs:
+            hub("POST", "/tasks", {"title": "%s: %s" % (prefix, s), "payload": {"case_id": case["id"], "subject": s}},
+                key="pain-%s-%s-%s" % (prefix, case["id"], safe(s)))
+        return 0 if subs else 2
+    return run
+
+
+def restart_unit(case):
+    units = [s for s in case.get("subjects", []) if UNIT.match(s)]
+    for u in units:
+        subprocess.run(["systemctl", "--user", "try-restart", u], check=False, timeout=120)
+    return 0 if units else 2
+
+
+def resync(case):
+    subs = subjects(case)
+    for s in subs:
+        put(os.path.join(ctl_dir(), "resync", safe(s) + ".req"), "case %s\n" % case["id"])
+    return 0 if subs else 2
+
+
+def freeze(case):
+    put(os.path.join(ctl_dir(), "merges.frozen"), "case %s\n" % case["id"])
+    return 0
+
+
+def slow(case):
+    put(os.path.join(ctl_dir(), "slots"), "1\n")
+    return 0
+
+
+def restore_handoff(case):
+    """Newest journal entry of type `handoff` (contract JournalEntry) back to a file."""
+    subs, missing = subjects(case), False
+    for s in subs:
+        entries = hub("GET", "/journal?task=" + s.replace(" ", "%20"))["entries"]
+        hand = [e for e in entries if e["type"] == "handoff"]
+        if not hand:
+            missing = True
+            continue
+        last = max(hand, key=lambda e: (e["at"], e["id"]))
+        put(os.path.join(ctl_dir(), "handoff", safe(s) + ".md"), str(last.get("body", {}).get("text", "")))
+    return 4 if missing else (0 if subs else 2)
+
+
+RUNBOOKS = {"retry-task": enqueue("retry"), "requeue-review": enqueue("review"), "restart-unit": restart_unit,
+            "resync-from-hub": resync, "freeze-merges": freeze, "slow-down": slow,
+            "restore-handoff": restore_handoff, "diagnose-only": lambda case: 0}
+
+
+def main():
+    if len(sys.argv) != 3 or sys.argv[1] not in RUNBOOKS:
+        print("usage: runbook.py NAME CASE_ID", file=sys.stderr)
+        return 2
+    case = next((c for c in hub("GET", "/cases")["cases"] if c["id"] == sys.argv[2]), None)
+    if not case:
+        print("no such case", file=sys.stderr)
+        return 2
+    return RUNBOOKS[sys.argv[1]](case)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

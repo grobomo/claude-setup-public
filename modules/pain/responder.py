@@ -17,7 +17,7 @@ Plain code, not an LLM (plan: wiki/plans/rebuild-phase-3.md, "Responder").
 - Resume: a case in `runbook` (its responder died) runs the runbook again
   (runbooks are idempotent, step 4) and moves on. No state of its own: on start
   it reads GET /cases, then follows GET /events.
-- After the runbook: state `verifying`. The sensor re-check is step 4.
+- After the runbook: state `verifying`, then verify.py runs the kind's sensor: cleared closes the case, not cleared makes it `diagnosing`. A runbook not in allowlist.txt is never run (case to `diagnosing`, signal runbook_denied to the self-pain spool).
 - Heartbeat: a task "pain.responder.heartbeat" per responder name, leased with
   HB_TTL and renewed each loop. stale_responders() lists names whose lease
   expired (the Phase 2 clock reads it; until then the test scenario does).
@@ -28,6 +28,8 @@ Nothing runs it live yet: Phase 5 wires it.
 import argparse, http.client, json, os, re, socket, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import spool, verify  # noqa: E402
 TOKEN = "pain.responder"
 CASE_TTL, HB_TTL, RUNBOOK_TIMEOUT = 300, 120, 300
 HB_TITLE = "pain.responder.heartbeat"
@@ -65,6 +67,11 @@ def log(msg):
     print("pain-responder: %s" % msg, file=sys.stderr, flush=True)
 
 
+def read_allowlist(path):
+    with open(path) as f:
+        return {ln.strip() for ln in f if ln.strip() and not ln.startswith("#")}
+
+
 def stale_responders(sock):
     """Names of responders whose heartbeat lease expired (task back to ready)."""
     st, out = call(sock, "GET", "/tasks?state=ready")
@@ -72,11 +79,12 @@ def stale_responders(sock):
 
 
 class Responder:
-    def __init__(self, sock, name="r1", catalog=None, runbook_dir=None):
+    def __init__(self, sock, name="r1", catalog=None, runbook_dir=None, allowlist=None):
         self.sock, self.name = sock, name
         with open(catalog or os.path.join(HERE, "catalog.json")) as f:
             self.cat = json.load(f)
         self.runbook_dir = runbook_dir or os.environ.get("PAIN_RUNBOOK_DIR") or os.path.join(HERE, "runbooks")
+        self.allow = read_allowlist(allowlist or os.environ.get("PAIN_ALLOWLIST") or os.path.join(HERE, "allowlist.txt"))
         self.hb_lease = None
 
     def lease(self, title, payload, key, ttl):
@@ -111,12 +119,14 @@ class Responder:
     def run_runbook(self, case):
         name = case.get("runbook", "")
         path = os.path.join(self.runbook_dir, name)
-        if name not in self.cat["runbooks"] or not re.match(r"^[a-z-]+$", name) or not os.path.isfile(path):
-            log("case %s: runbook %r refused (not in the catalog)" % (case["id"], name))
-            return None
+        if (name not in self.allow or name not in self.cat["runbooks"] or not re.match(r"^[a-z-]+$", name)
+                or not os.path.isfile(path)):
+            log("case %s: runbook %r refused (not in the allow-list)" % (case["id"], name))
+            return "denied"
         try:
             p = subprocess.run(["timeout", str(RUNBOOK_TIMEOUT), path, case["id"]], capture_output=True,
-                               text=True, stdin=subprocess.DEVNULL)
+                               text=True, stdin=subprocess.DEVNULL,
+                               env=dict(os.environ, PAIN_HUB_SOCKET=self.sock))
         except OSError as e:
             log("case %s: runbook %s did not start: %s" % (case["id"], name, e))
             return None
@@ -137,8 +147,14 @@ class Responder:
                 case = self.set_state(case, "runbook", attempts=case.get("attempts", 0) + 1, **self.plan(case))
             else:
                 log("case %s: resuming in state runbook" % case["id"])
-            self.run_runbook(case)
-            self.set_state(case, "verifying")
+            if self.run_runbook(case) == "denied":
+                self.set_state(case, "diagnosing")  # never run it; step 5 diagnoses
+                spool.append("pain-denied-" + case["id"], {"kind": "runbook_denied", "source": "pain.responder",
+                             "text": "runbook %s refused for case %s" % (case.get("runbook"), case["id"])})
+            else:
+                case = self.set_state(case, "verifying")
+                row = self.cat["kinds"].get(case["kind"])
+                verify.check(lambda path, body: call(self.sock, "POST", path, body), case, row)
             call(self.sock, "POST", "/leases/%s/complete" % ls["id"], {})
             return "done"
         except RuntimeError as e:
