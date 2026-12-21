@@ -1,0 +1,5 @@
+#!/bin/bash
+# no-long-claude (#1848, plan rebuild-phase-6 exit test X3): see drive.py.
+# Env from run-scenario: HUB_SOCK HUB_CLOCK_FILE REPO HARNESS_DIR STUB_PID.
+export PYTHONPATH=
+exec python3 -I "$HARNESS_DIR/scenarios/no-long-claude/drive.py"
