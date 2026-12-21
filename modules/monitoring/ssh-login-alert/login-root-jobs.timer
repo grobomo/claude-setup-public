@@ -1,5 +1,5 @@
 [Unit]
-Description=Copy sshd Accepted lines every 30 s (claude-setup, #370)
+Description=Root login-alert jobs every 30 s (claude-setup, #1862)
 
 [Timer]
 OnBootSec=20s

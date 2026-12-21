@@ -25,6 +25,16 @@ if [ "$n" = 0 ]; then
 fi
 # --no-verify: the pre-push test suite would wait on the machine-wide
 # test lock (#1558); a WIP branch has no PR, the real push runs tests.
-git push -q --no-verify origin "HEAD:refs/heads/$b" 2>&1 | tail -n 2 | tr '\n' ' '
-[ "${PIPESTATUS[0]}" = 0 ] || { echo "failed: push"; exit 1; }
+po=$(git push -q --no-verify origin "HEAD:refs/heads/$b" 2>&1); rc=$?
+if [ $rc != 0 ]; then
+  # #1544: a rebased branch is refused as non-fast-forward. Save it to
+  # a backup ref instead; force only there, never on the PR branch.
+  if git rev-parse -q --verify "refs/remotes/origin/$b" >/dev/null &&
+     ! git merge-base --is-ancestor "origin/$b" HEAD &&
+     git push -q --no-verify --force origin "HEAD:refs/heads/wip/$b" >/dev/null 2>&1; then
+    echo "saved: ${what:+$what, }pushed to wip/$b (rebased; PR branch unchanged)$un"; exit 0
+  fi
+  echo "$po" | tail -n 2 | tr '\n' ' '
+  echo "failed: push"; exit 1
+fi
 echo "saved: ${what:+$what, }pushed $n commit(s) to $b$un"

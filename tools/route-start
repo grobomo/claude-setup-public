@@ -166,6 +166,11 @@ RESUME_BRANCH = ("git fetch; this card was stopped before and its work is saved 
                  " origin/main); if it is behind main, git -c core.commentChar=';' rebase origin/main."
                  " Push to the same branch.")
 
+# #1544: the rebased work is on a backup ref, the PR branch is older
+RESUME_WIP = (" Also: origin/{w} holds a rebased copy of the unpushed work (the stop could not"
+              " push it to the PR branch). Check it out, compare with the branch, keep the newer"
+              " work, push the PR branch with --force-with-lease.")
+
 # #1217: a this-host card; names the role, never a hostname (wiki rules)
 THIS_HOST_NOTE = ("\nThis card is about the manager host, the server you run on now. "
                   "Check this server only (its disk, services, timers, /tmp), never "
@@ -414,6 +419,27 @@ def saved_branch(worker, n):
     return None
 
 
+def saved_wip(worker, n, branch):
+    """#1544: "wip/BRANCH" if that backup ref exists (a rebased branch
+    save-worker-wip could not push to the PR branch) and holds work the
+    branch lacks, else None. Only for a resumed BRANCH (a fresh start or a
+    merged card gets none, #409). A branch that already contains the ref's
+    commit gets none: the work was pushed, the ref is stale."""
+    if not branch:
+        return None
+    ref = "wip/" + branch
+    repo = config("PUBLIC_REPO")
+    try:
+        out = gh("api", f"repos/{repo}/git/matching-refs/heads/{ref}", "--jq", ".[].ref")
+        if ("refs/heads/" + ref) not in out.split():
+            return None
+        st = gh("api", f"repos/{repo}/compare/{branch}...{ref}", "--jq", ".status").strip()
+    except SystemExit:
+        return None
+    # "behind"/"identical": the branch holds the ref's commit already
+    return ref if st in ("ahead", "diverged") else None
+
+
 def pr_done(branch):
     """#409: True if the branch has PRs and none is open (merged or closed:
     its work is on main already, resuming would duplicate it). The repo keeps
@@ -568,7 +594,7 @@ def images_note(imgs, readable):
 
 
 def build_prompt(worker, n, issue, plan, branch=None, images=(), saw=None,
-                 readable=None, proc=""):
+                 readable=None, proc="", wip=None):
     """plan: (label, text), or None: the worker writes its own (#275).
     branch: a saved branch to continue on (#382).
     images: from card_images_for, listed outside the DATA fence (#627).
@@ -590,6 +616,8 @@ def build_prompt(worker, n, issue, plan, branch=None, images=(), saw=None,
     if readable is None:
         readable = {rp: True for _, rp in images}
     bn = RESUME_BRANCH.format(b=branch) if branch else NEW_BRANCH.format(worker=worker, n=n)
+    if wip:
+        bn += RESUME_WIP.format(w=wip)
     host = THIS_HOST_NOTE if "this-host" in [x.get("name") for x in issue.get("labels", [])] else ""
     return (RULES.format(worker=worker, n=n, tag=tag, plan_note=note, body_note=body,
                          branch_note=bn)
@@ -1012,8 +1040,9 @@ def main(a):
         update_holds(n, missing)  # #962: one manager card lists held cards
         if missing:
             die(f"waiting for manager Saw: on #{n} ({', '.join(missing)})", 4)
-        text = build_prompt(worker, n, issue, plan, saved_branch(worker, n),
-                            imgs, saw, readable, proc)
+        sb = saved_branch(worker, n)
+        text = build_prompt(worker, n, issue, plan, sb,
+                            imgs, saw, readable, proc, saved_wip(worker, n, sb))
     os.makedirs(out, mode=0o700, exist_ok=True)
     # #290: a sensitive word is a hint, not a refusal (0052): N.hint
     # says "grade this PR first". The word comes from the fixed list

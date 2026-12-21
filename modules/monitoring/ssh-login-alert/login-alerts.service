@@ -1,0 +1,14 @@
+[Unit]
+Description=Post new SSH and VPN logins to private GitHub issues (claude-setup, #1862)
+OnFailure=login-alerts-failed.service
+
+[Service]
+Type=oneshot
+Environment=GH=%h/.local/bin/gh
+Environment=SAY=%h/claude-setup/tools/secretary
+# One lock, jobs in order. Each job reads its own env file
+# (ALERT_REPO and ALERT_ISSUE, user-specific, not in the repo); a job
+# whose env file is missing is skipped: that alert is not installed.
+ExecStart=%h/claude-setup/modules/monitoring/ssh-login-alert/run-login-jobs %t/login-alerts.lock %h/.local/state/claude-setup/login-alerts \
+  "post-ssh-logins 0 %h/.config/claude-setup/ssh-login-alert.env set -a; . %h/.config/claude-setup/ssh-login-alert.env; set +a; exec /usr/bin/python3 -I %h/claude-setup/modules/monitoring/ssh-login-alert/post-ssh-logins.py" \
+  "post-vpn-logins 0 %h/.config/claude-setup/vpn-login-alert.env set -a; . %h/.config/claude-setup/vpn-login-alert.env; set +a; exec /usr/bin/python3 -I %h/claude-setup/modules/monitoring/vpn-login-alert/post-vpn-logins.py"

@@ -62,5 +62,31 @@ PYEOF
 if [ "$out" = "yes" ]
 then ok "fix-run prompt tells the worker to refresh the stat after a rebase (#1536)"
 else no "fix-run prompt lacks --fix-stat after rebase: $out"; fi
+# #1544: wip ref line: resumed branch only, only if the branch lacks it
+out=$(python3 -I - <<'PYEOF'
+import importlib.machinery as m, importlib.util as u, sys
+sys.path.insert(0, "tools")
+l = m.SourceFileLoader("rs", "tools/route-start"); mod = u.module_from_spec(u.spec_from_loader("rs", l)); l.exec_module(mod)
+mod.config = lambda k: "o/r"
+B = "claude6/5-x"
+def fake(status, exists=True):
+    def g(*a):
+        if "matching-refs" in a[1]: return ("refs/heads/wip/" + B + "\n") if exists else ""
+        return status + "\n"
+    return g
+r = []
+mod.gh = fake("ahead");    r.append(mod.saved_wip("claude6", "5", B))
+mod.gh = fake("ahead");    r.append(mod.saved_wip("claude6", "5", None))
+mod.gh = fake("behind");   r.append(mod.saved_wip("claude6", "5", B))
+mod.gh = fake("identical"); r.append(mod.saved_wip("claude6", "5", B))
+mod.gh = fake("ahead", False); r.append(mod.saved_wip("claude6", "5", B))
+iss = {"title": "t", "body": "b", "labels": []}
+t = lambda br, w: "origin/wip/" in mod.build_prompt("claude6", 5, iss, None, br, wip=w)
+print(r[0], r[1], r[2], r[3], r[4], t(B, r[0]), t(None, r[1]))
+PYEOF
+)
+if [ "$out" = "wip/claude6/5-x None None None None True False" ]
+then ok "wip line: resumed+ahead only; fresh, merged-in, absent get none (#1544)"
+else no "wip line cases wrong: $out"; fi
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

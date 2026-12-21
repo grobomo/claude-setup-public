@@ -1,0 +1,7 @@
+[Unit]
+Description=A root login-alert job failed (claude-setup, #1862)
+
+[Service]
+Type=oneshot
+# Started by login-root-jobs.service OnFailure=. Puts the cause in the journal.
+ExecStart=/bin/sh -c 'echo "login-root-jobs.service failed: see journalctl -u login-root-jobs"'

@@ -69,6 +69,14 @@ if [ -z "$S" ]; then
   S=${S:-work}
 fi
 log() { echo "$(date '+%F %T') wake: $*" >> "$LOG" 2>/dev/null; echo "$*"; }
+# #1859 (Phase 6 7a-2): pair "board" is new -> the new manager runs the
+# board: this script does nothing (no flag, no wake, no claude). A missing
+# or failing switch tool reads as old, so the script works as before.
+CUT=${CUTOVER_CMD-$P/tools/cutover}
+if [ -x "$CUT" ] && "$CUT" is-new board >/dev/null 2>&1; then
+  log "cut-over: board is new, wake-idle-claude does nothing"
+  exit 0
+fi
 # #1350: one "step NAME: Ns rc N" log line per tick step, so a slow
 # tick (7-10 min seen) shows which step to cut. The line's own time is
 # the step's end; end minus N s is its start.

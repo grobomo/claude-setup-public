@@ -10,7 +10,7 @@
 # Test hooks: SYSTEMCTL (command), LOGIN_ALERT_STATE (marker dir),
 # LOGIN_ALERT_NOW (epoch s).
 set -eu
-units=${1:-"post-vpn-logins.service post-ssh-logins.service"}
+units=${1:-"login-alerts.service"}
 max=${2:-600}
 sctl=${SYSTEMCTL:-systemctl}
 dir=${LOGIN_ALERT_STATE:-$HOME/.local/state/claude-setup/login-alert-failed-since}

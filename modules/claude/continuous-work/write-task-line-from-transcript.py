@@ -277,7 +277,18 @@ def run(runner=subprocess.run, now=None):
     return write(line, cur=cur) + note
 
 
+def switched_off():
+    """#1858: Phase 6 retires this writer. Pair `board` new or
+    retired -> no-op. Unreadable switch reads old (cutover.get)."""
+    sys.path.insert(0, os.path.join(HERE, "..", "..", "cutover"))
+    import cutover
+    return cutover.is_new("board")
+
+
 def main():
+    if switched_off():
+        print("board switch is new; task-line writer off (#1858)")
+        return 0
     print(run())
     return 0
 

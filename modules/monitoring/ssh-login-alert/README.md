@@ -27,7 +27,7 @@ Then on GitHub: open the "SSH logins" issue and make sure you are
 subscribed, with GitHub Mobile notifications on (see the note above).
 
 ## Check it worked
-    systemctl --user list-timers post-ssh-logins.timer
+    systemctl --user list-timers login-alerts.timer
     journalctl --user -u post-ssh-logins -n 5 --no-pager
 Log in by SSH from another terminal; within about a minute a comment
 appears on the issue.
@@ -48,7 +48,7 @@ is readable again, those logins are posted once more from the journal.
 
 ## Key fingerprints without journal access (#370, decision 0060)
 Instead of giving the account the whole journal, a root timer
-(`copy-sshd-accepted.timer`, every 30 s) copies ONLY sshd "Accepted"
+(`login-root-jobs.timer`, every 30 s; one folded timer with the WireGuard snapshot job, #1862) copies ONLY sshd "Accepted"
 lines (3 fields: time, cursor, message) to
 `/var/lib/claude-sshd-accepted/accepted.jsonl`: root:GROUP, mode 0640,
 dir 2750, trimmed to the newest 2000 lines over 1 MiB. The alert reads
@@ -58,12 +58,12 @@ the #369 wtmp fallback and warning run as before.
 
 Install (root; in a gsu plan, one line):
     sh install-sshd-accepted-copy.sh USER
-Check: `systemctl status copy-sshd-accepted.timer`, then
+Check: `systemctl status login-root-jobs.timer`, then
 `tail -n 1 /var/lib/claude-sshd-accepted/accepted.jsonl` as USER.
-Undo: `systemctl disable --now copy-sshd-accepted.timer`, then
+Undo: `systemctl disable --now login-root-jobs.timer`, then
 `rm /etc/systemd/system/copy-sshd-accepted.*`.
 Tests: tests/test_copy_sshd_accepted.sh (fake journalctl, fake root).
 
 ## Undo
-    systemctl --user disable --now post-ssh-logins.timer
+    systemctl --user disable --now login-alerts.timer
     rm ~/.config/systemd/user/post-ssh-logins.*
