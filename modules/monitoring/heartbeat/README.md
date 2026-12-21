@@ -91,8 +91,9 @@ First-time steps, on the second server, as your normal user (needs
    `~/claude-setup`), then:
 
        systemctl --user daemon-reload
-       systemctl --user enable --now \
-         check-app-from-other-host.timer
+       systemctl --user enable \
+         --now check-app-from\
+         -other-host.timer
 
 4. Test: set a wrong port in the env file, wait 2 min: an `app-down`
    issue appears. Fix the port: it closes within a minute.
