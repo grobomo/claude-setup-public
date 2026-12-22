@@ -1,0 +1,8 @@
+{
+ "source": "rca.0033",
+ "kind": "session_overrun",
+ "severity": 2,
+ "subject": "claude process",
+ "text": "claude session running 150 min, limit 35",
+ "evidence": "wiki/rca 0033: claude session running 150 min, limit 35"
+}

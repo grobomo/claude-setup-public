@@ -27,7 +27,9 @@ cp "$T/ps" "$T/bin/ps"; : >"$T/pain.log"
 run
 chk "long claude: exit 1" '[ $RC = 1 ]'
 chk "long claude: one pain call" '[ "$(wc -l <$T/pain.log)" = 1 ]'
-chk "kind and source from the catalog" 'grep -q -- "--kind past_due --source rca.0029" $T/pain.log'
+chk "kind and source from the catalog" 'grep -q -- "--kind session_overrun --source rca.0033" $T/pain.log'
+chk "call matches hand-written catalog signal" 'python3 -I -c "import json,sys;s=json.load(open(sys.argv[1]))[\"rcas\"][\"0033\"][\"signal\"];a=open(sys.argv[2]).read();sys.exit(0 if \"--kind %s --source %s \"%(s[\"kind\"],s[\"source\"]) in a else 1)" $D/tests/pain/rca-signals.json $T/pain.log'
+chk "not the PR-age signal rca.0029" '! grep -q rca.0029 $T/pain.log'
 chk "stdout keeps pid line" 'echo "$OUT" | grep -q "pid=101 age=150m"'
 OUT=$(PAIN_CMD=$T/painfail "$C" 2>&1); RC=$?
 chk "pain failure: exit still 1" '[ $RC = 1 ]'
