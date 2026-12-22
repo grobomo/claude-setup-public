@@ -1,0 +1,20 @@
+#!/bin/bash
+# Run the PAIN_E2E=1 pain scenarios (#2137, part of #1728): in podman
+# when a mounted script can run there, else host-direct.
+# Probe: tools/check-container-exec (one trivial mounted script, #1926).
+#   exit 0  -> container run (PAIN_E2E_CONTAINER=1)
+#   exit 1  -> print the fallback line, run host-direct
+#   exit 77 -> no podman or image: host-direct, no noise
+# Env: CHECK_EXEC (probe path, tests), E2E_TEST (test file, tests).
+set -u
+repo=$(cd "$(dirname "$0")/.." && pwd)
+probe=${CHECK_EXEC:-$repo/tools/check-container-exec}
+test_py=${E2E_TEST:-$repo/tests/pain/test_rca_cases.py}
+"$probe" >/dev/null 2>&1; rc=$?
+case $rc in
+    0) echo "container exec ok: container run"; export PAIN_E2E_CONTAINER=1 ;;
+    1) echo "container exec blocked (#1926): host-direct run" ;;
+    *) echo "no podman or image: host-direct run" ;;
+esac
+cd "$repo" || exit 1
+PAIN_E2E=1 exec python3 -I "$test_py" "$@"

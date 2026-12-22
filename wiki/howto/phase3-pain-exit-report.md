@@ -62,21 +62,24 @@ PASS pain-0033-session-overrun 1s
 33 scenarios: 33 pass, 0 fail, 0 skip
 ```
 
-The PAIN_E2E=1 test (runs every scenario inside it, plus the wrong-owner check: a wrong owner in a catalog copy fails only that RCA's scenario):
+The PAIN_E2E=1 test (runs every scenario inside it, plus the wrong-owner check: a wrong owner in a catalog copy fails only that RCA's scenario). Run it with `tools/run-pain-e2e` (#2137). It probes first (`tools/check-container-exec`: one trivial mounted script in podman). Probe ok: container run. Probe blocked (#1926): it prints the fallback line and runs host-direct. No podman or image: host-direct. Paste from a worker session:
 
 ```
-$ PAIN_E2E=1 python3 -I \
-    tests/pain/test_rca_cases.py
+$ tools/run-pain-e2e
+container exec blocked (#1926):
+host-direct run
 ....
-----------------------------------
-Ran 5 tests in 49.109s
+--------------------------------
+Ran 5 tests in 70.433s
 
 OK
 ```
 
+The 5 tests include `test_all_pass`, which asserts "33 scenarios: 33 pass", and the wrong-owner check (only 0009 red). Test of the wrapper: `tests/test_run_pain_e2e.sh` (fake probes: ok -> container, blocked -> fallback line).
+
 Two findings, not hidden:
 - main now has 33 pain scenarios (0033 is new), while `tests/live/run-pain-scenarios-worker.sh` still wants 32 (`PAIN_SCENARIOS_WANT`), so it ends with "found 33 pain scenarios, wanted 32". Follow-up: raise the default to 33.
-- With podman present, that script runs `--container`, and in this worker session every scenario failed with "container cannot exec mounted scripts (#1926)" (seccomp filter from the sudo trace, decision 0040). So the container run is not proven here; the host-direct run above is.
+- With podman present, that script runs `--container`, and in this worker session every scenario failed with "container cannot exec mounted scripts (#1926)" (seccomp filter from the sudo trace, decision 0040). So the container run is not proven here; the host-direct run above is. Since #2137 the PAIN_E2E run falls back to host-direct on that error instead of 33 failures.
 
 ## E2: a flood of 100 signals opens 1 case
 
