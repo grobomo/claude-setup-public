@@ -136,5 +136,19 @@ out=$($S gsu-run bad 2>&1); check "G7 bad run name refused" '[ $? -ne 0 ] || ech
 out=$($S gsu-done 20261209-120000 maybe 2>&1)
 check "G8 gsu-done needs ok|failed" 'echo "$out" | grep -q usage'
 
+bodies() { python3 -I -c 'import sqlite3,sys; print("\n".join(r[0]+" || "+r[1] for r in sqlite3.connect(sys.argv[1]).execute("SELECT title,body FROM items WHERE kind=\"run\" ORDER BY id")))' "$SECRETARY_DB"; }
+# #2217: gsu-done --text: the item says what the run did
+$S gsu-run 20261220-120000 '#8' >/dev/null 2>&1
+$S gsu-done 20261220-120000 ok --text "stopped at a check: the check for #8 failed, 1 step(s) skipped" '#8' >/dev/null 2>&1
+check "G9 --text with a check stop: title says check failed, body has the text" 'bodies | grep -q "^gsu run 20261220-120000 finished: check failed || gsu run 20261220-120000 finished: stopped at a check: the check for #8"'
+$S gsu-run 20261221-120000 '#8' >/dev/null 2>&1
+$S gsu-done 20261221-120000 ok --text "every step passed" '#8' >/dev/null 2>&1
+check "G10 --text clean: title ok" 'bodies | grep -q "^gsu run 20261221-120000 finished: ok || .*every step passed"'
+$S gsu-run 20261222-120000 '#8' >/dev/null 2>&1
+out=$($S gsu-done 20261222-120000 ok --text "caf$(printf '\303\251')" '#8' 2>&1)
+check "G11 non-ASCII --text refused" '[ $? -ne 0 ] || echo "$out" | grep -q "ASCII"; ! bodies | grep -q 20261222'
+out=$($S gsu-done 20261222-120000 ok --text 2>&1)
+check "G12 --text without a value: usage" 'echo "$out" | grep -q usage'
+
 echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

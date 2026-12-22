@@ -112,7 +112,9 @@ printf '#!/bin/sh\ncase $1 in gsu-*) echo "$*" >> "$Q.g";; esac\n' > "$T/sec"
 mk 20261211-100000 '== step 1 (gsu-run): true\n'
 run; check "P1 unfinished run: gsu-run with its issue" 'grep -qx "gsu-run 20261211-100000 #8" "$Q.g"'
 mk 20261211-110000 '== step 1 (gsu-run): true\n== step 1 exit 0\n' done-marker
-run; check "P2 finished ok: gsu-done ok" 'grep -qx "gsu-done 20261211-110000 ok #8" "$Q.g"'
+run; check "P2 finished ok: gsu-done ok" 'grep -qx "gsu-done 20261211-110000 ok --text every step passed #8" "$Q.g"'
+mk 20261211-115000 '== step 1 (gsu-check): test -e x\n== step 1 exit 1\n== step 2 skipped (check was fail): y\n' done-marker
+run; check "P2b check failed: gsu-done gets the stopped-at-a-check text (#2217)" 'grep -q "^gsu-done 20261211-115000 ok --text stopped at a check: .*#8" "$Q.g"'
 mk 20261211-120000 '== step 1 (gsu-run): x\n== step 1 exit 3\n'
 run; check "P3 failed: gsu-done failed" 'grep -qx "gsu-done 20261211-120000 failed #8" "$Q.g"'
 
@@ -121,7 +123,7 @@ printf '#!/bin/sh\ncase $1 in gsu-*) echo "$*" >> "$Q.g"; exit 0;; esac\necho "r
 rm -rf "$T/log"; rm -f "$T/st/gsu-watch-seen"; : > "$Q.g"
 mk 20261215-100000 '== step 1 (gsu-run): true\n== step 1 exit 0\n' done-marker
 out=$(python3 -I "$W" 2>&1); rc=$?
-check "Q1 open-question refusal: rc 0, warning, seen, gsu-done sent" '[ $rc -eq 0 ] && [[ "$out" == *"note skipped: #8 has an open question"* ]] && grep -qx 20261215-100000#8 "$T/st/gsu-watch-seen" && grep -qx "gsu-done 20261215-100000 ok #8" "$Q.g"'
+check "Q1 open-question refusal: rc 0, warning, seen, gsu-done sent" '[ $rc -eq 0 ] && [[ "$out" == *"note skipped: #8 has an open question"* ]] && grep -qx 20261215-100000#8 "$T/st/gsu-watch-seen" && grep -qx "gsu-done 20261215-100000 ok --text every step passed #8" "$Q.g"'
 : > "$Q.g"; out=$(python3 -I "$W" 2>&1); rc=$?
 check "Q2 second pass: quiet, no retry" '[ $rc -eq 0 ] && [ -z "$out" ] && [ ! -s "$Q.g" ]'
 printf '#!/bin/sh\ncase $1 in gsu-*) exit 0;; esac\necho "refused: would hide the open question" >&2\nexit 1\n' > "$T/sec"

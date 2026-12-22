@@ -352,7 +352,7 @@ def main():
             if not close_covered(run, d, lines, None, seen, issues):
                 rc = 1
                 continue
-            sec("gsu-done", run, "ok", *issues.split())
+            sec("gsu-done", run, "ok", "--text", skip_text(lines), *issues.split())
             run_after(run, title)
             seen.add(run)
             continue
