@@ -56,7 +56,7 @@ except sqlite3.OperationalError as e: print("locked board", e)
 Q
 B
 chmod +x "$T/board"
-export CLAUDE_AGENT=claude GH=$T/gh FAKE=$T/fake.json REPO=o/r SECRETARY_DB=$T/s.db BOARD_CMD=$T/board
+export CLAUDE_AGENT=claude GH=$T/gh FAKE=$T/fake.json REPO=o/r SECRETARY_DB=$T/s.db BOARD_CMD=$T/board PAIN_CMD=true  # #2075: fake pain hub (stale-mark test)
 S="python3 -I $ROOT/tools/secretary"
 echo '{"issues":[],"comments":[],"posted":[]}' > "$FAKE"
 iss() {  # iss N TITLE BODY [label] [Bot]
