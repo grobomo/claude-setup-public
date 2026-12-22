@@ -1,0 +1,10 @@
+# User unit (#2163). Not installed yet: a later gsu card does that.
+[Unit]
+Description=Review shadow tick (no-op unless the switch is shadow)
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=-%h/.config/claude-vps/phase5-shadow.env
+ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/phase5/review_tick.py
+TimeoutStartSec=300
