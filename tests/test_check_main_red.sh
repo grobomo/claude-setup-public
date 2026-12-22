@@ -13,10 +13,11 @@ echo "PUBLIC_REPO=o/p" >"$T/board.env"
 SHA=$(printf 'a%.0s' $(seq 40))
 printf '#!/bin/bash\necho "gh $*" >>"$RT/gh.log"\ncase "$1" in\nissue) if [ "$2" = list ]; then [ -e "$RT/healed" ] || printf "5\\tRevert? main red after PR 3\\n"; else : >"$RT/healed"; fi; exit 0;;\nlabel) exit 0;;\nesac\ncase "$2" in\n*check-runs*) printf "%%s\\n%%s\\n" $PEND $FAIL;;\n*commits/main) echo "$SHA $SUBJ";;\n*) exit 1;;\nesac\n' >"$T/bin/gh"
 printf '#!/bin/bash\necho "board $*" >>"$RT/board.log"\n' >"$T/bin/board"
-chmod +x "$T/bin/gh" "$T/bin/board"
+printf '#!/bin/bash\nexit 0\n' >"$T/bin/pain"
+chmod +x "$T/bin/pain" "$T/bin/gh" "$T/bin/board"
 run() { # PEND FAIL SUBJECT [extra env]
   : >"$T/board.log"
-  OUT=$(env RT="$T" BOARD_CONFIG="$T/board.env" STATE_DIR="$T/st" BOARD_CMD="$T/bin/board" \
+  OUT=$(env RT="$T" BOARD_CONFIG="$T/board.env" STATE_DIR="$T/st" BOARD_CMD="$T/bin/board" PAIN_CMD="$T/bin/pain" \
     PATH="$T/bin:$PATH" PEND="$1" FAIL="$2" SHA="$SHA" SUBJ="$3" "${4:-X=1}" bash "$M" 2>&1); RC=$?; BL=$(cat "$T/board.log"); }
 run 0 0 "Fix x (#7)"
 chk "green main: no card" '[ $RC = 0 ] && [ -z "$BL" ]'
