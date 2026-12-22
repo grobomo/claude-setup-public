@@ -13,7 +13,7 @@ printf '#!/bin/bash\necho "act $*" >>%s/sec.log\n' "$T" >"$T/act"
 printf '#!/bin/bash\nexit 0\n' >"$T/hook"   # fake model: always agrees
 chmod +x "$T/gh" "$T/sec" "$T/act" "$T/hook"
 export GH=$T/gh CLAIM_GATE_HOOK=$T/hook SECRETARY=$T/sec ROUTE_ACT_CMD=$T/act
-export ROUTE_FLAGS=$T/flags
+export ROUTE_FLAGS=$T/flags REPO=own/board
 echo '{"card": 9, "kind": "flag"}' >"$T/flags"
 AF=$ROOT/tools/answer-flag
 
@@ -23,14 +23,14 @@ check "answer-flag: uncited claim refused" "[ $rc -eq 2 ]"
 check "answer-flag: refused means no post, no relabel" "[ ! -e $T/sec.log ]"
 out=$("$AF" 9 "Fixed.
 Evidence: o/r#5" 2>&1); rc=$?
-check "answer-flag: cited claim posts and relabels" "[ $rc -eq 0 ] && grep -q '^say #9' $T/sec.log && grep -q 'act relabel 9' $T/sec.log"
+check "answer-flag: cited claim posts and relabels" "[ $rc -eq 0 ] && grep -q '^say own/board#9' $T/sec.log && grep -q 'act relabel 9' $T/sec.log"
 rm -f "$T/sec.log"
 printf 'Fixed it.\n' >"$T/reply"
 out=$("$AF" 9 -F "$T/reply" 2>&1); rc=$?
 check "answer-flag -F: uncited refused" "[ $rc -eq 2 ] && [ ! -e $T/sec.log ]"
 printf 'reason: test\nexpires: %s\n' $(( $(date +%s) + 600 )) >"$T/bg"
 out=$(BREAK_GLASS_FILE=$T/bg "$AF" 9 "Fixed it." 2>&1); rc=$?
-check "answer-flag: break-glass allows" "[ $rc -eq 0 ] && grep -q '^say #9' $T/sec.log"
+check "answer-flag: break-glass allows" "[ $rc -eq 0 ] && grep -q '^say own/board#9' $T/sec.log"
 check "answer-flag: break-glass logged" "grep -q 'poster: answer-flag' $STATE_DIR/break-glass.log"
 
 # hand-merge-pr: its lines state "merged", so they need evidence

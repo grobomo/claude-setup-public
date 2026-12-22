@@ -14,6 +14,8 @@
 # router's same-flag stop rule counts flags after it. The
 # reply starts "Answer to your FLAG:": route-start puts the
 # newest one in the next worker's brief.
+# The reply goes to OWNER/NAME#N (board repo from env REPO or
+# board.env, tools/board_repo.py), never a bare #N (#2209, #761).
 # Env: SECRETARY, ROUTE_ACT_CMD, BOARD_VERIFY_CMD (default
 # tools/board), ROUTE_FLAGS (default
 # STATE_DIR/worker-flags.jsonl), STATE_DIR.
@@ -65,7 +67,13 @@ except OSError:
 print(k)
 PY
 )
-"$SEC" say "#$n" "$@" || exit
+# #2209: full form, so a public item with the same number never blocks it
+ref=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import board_repo; print(board_repo.full_ref(sys.argv[2]))' "$H" "$n")
+if [ -z "$ref" ]; then
+  echo "answer-flag: refused: no board repo configured (set REPO in the board config); nothing posted" >&2
+  exit 2
+fi
+"$SEC" say "$ref" "$@" || exit
 # #2179: mark the answer in the flag log (resets the same-flag count)
 python3 -I - "$F" "$n" <<'PY2' || echo "answer-flag: flag log not updated" >&2
 import json, sys, time
