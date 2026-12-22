@@ -132,10 +132,7 @@ unset X
 ```
 
 Then set the channels in the check's unit (one line, paths are examples; `U` is the user, see modules/deadman/README.md):
-
-```
-DEADMAN_CHANNELS=file:/var/lib/deadman/out,ntfy:/home/U/.config/deadman/ntfy-topic,github:/home/U/.config/deadman/gh-token:OWNER/REPO
-```
+ `DEADMAN_CHANNELS=file:/var/lib/deadman/out,ntfy:/home/U/.config/deadman/ntfy-topic,github:/home/U/.config/deadman/gh-token:OWNER/REPO`
 
 Check: `ls -l` shows `-rw-------`. Undo: delete the file; revoke the token on GitHub; use a new topic if it leaked.
 
