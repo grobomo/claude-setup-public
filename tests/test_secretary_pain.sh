@@ -3,7 +3,7 @@
 # (rca-0001 cursor_stuck) and a locked db (rca-0010 store_locked) each
 # call PAIN_CMD once, matching tests/pain/rca-signals.json; a fresh
 # mark raises nothing. S=path overrides the tool (mutations).
-# shellcheck disable=SC2016  # checks are eval strings
+# shellcheck disable=SC2016,SC2034  # eval strings
 D=$(cd "$(dirname "$0")/.." && pwd)
 S=${S:-"$D/tools/secretary"}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
