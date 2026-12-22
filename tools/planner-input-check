@@ -1,0 +1,3 @@
+#!/bin/sh
+# planner-input-check: see modules/phase5/planner_inputs.py (#2177).
+exec python3 -I "$(dirname "$(readlink -f "$0")")/../modules/phase5/planner_inputs.py" check "$@"
