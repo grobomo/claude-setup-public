@@ -216,12 +216,16 @@ def say_part(d, day, target, key, sections, st, runner):
         f.write(comment)
     r = runner([SECRETARY, "say", target, "-F", path])
     if r.returncode != 0 and "evidence gate" in r.stderr:
-        # #2089: drop only the Evidence entries the gate named as bad;
-        # the alert lists them, no silent drop.
+        # #2089/#2120: drop an Evidence entry only when the gate refused
+        # its FORM. One named on an "evidence says no|unclear" line is
+        # kept: dropping it breaks the other claims it supports.
+        doubted = " ".join(x for x in r.stderr.splitlines()
+                           if x.lstrip(" -").startswith("evidence says"))
         keep_lines, dropped = [], []
         for ln in open(path, encoding="utf-8").readlines():
             m = re.match(r"\d+\. (\S+)$", ln.strip())
-            if m and m.group(1) in r.stderr:
+            if (m and m.group(1) in r.stderr
+                    and m.group(1) not in doubted):
                 dropped.append(ln.strip())
             else:
                 keep_lines.append(ln)
@@ -240,6 +244,39 @@ def say_part(d, day, target, key, sections, st, runner):
         else:  # #850: was silent
             print(f"no open ask marker found on {target} (outbox, "
                   "GitHub); not retrying", file=sys.stderr)
+    if (r.returncode != 0 and "evidence gate" in r.stderr
+            and SPLIT not in r.stderr):
+        r = facts_only(d, day, target, key, path, r, st, runner)
+    return r
+
+
+def facts_only(d, day, target, key, path, refused, st, runner):
+    """#2120: a part the gate still refuses for its claims is posted as
+    facts only: facts.md as whole lines (the gate checks those without
+    a model, #2101) plus one line naming the file with the refused
+    prose. The #629 alert keeps the refused text. -> a CompletedProcess;
+    the refused one when the fallback is refused too."""
+    head = f"# Daily reflection {day}" + (f" (part {key})" if key else "")
+    kept = keep_facts(d, day, "")[:1]  # facts.md only
+    lines = [x.strip() for x in read(d, "facts.md").splitlines()
+             if x.strip()]
+    body = (head + "\n\nFacts only: the claim gate refused the prose "
+            f"of this part. It is in `{path}`.\n\n"
+            + "\n".join(f"- {x} (evidence 1)" for x in lines) + "\n"
+            + evidence_part(kept))
+    fb = comment_path(d, key + "-facts" if key else "facts-only")
+    with open(fb, "w", encoding="utf-8") as f:
+        f.write(body)
+    r = runner([SECRETARY, "say", target, "-F", fb])
+    if r.returncode != 0:
+        return refused
+    runner([SECRETARY, "add-local", "alert",
+            f"daily reflection {day}: posted facts only"[:200],
+            f"The gate refused the prose of part '{key or 'all'}' on "
+            f"{target}; the facts were posted instead. Refused: "
+            f"{refused.stderr.strip()[-600:]}\nThe prose is in {path}."
+            + ("\nRemoved Evidence lines: " + "; ".join(st["dropped"])
+               if st["dropped"] else "")])
     return r
 
 
