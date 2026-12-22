@@ -103,6 +103,11 @@ def make_handler(t):
                     code, out = 409, {"error": "stale_epoch", "epoch": f["epoch"]}
             else:
                 code, out = 404, {}
+            odd = t.odd(self.command, self.path)
+            if odd is not None:  # a misbehaving hub: raw bytes, then hang up
+                self.wfile.write(odd)
+                self.close_connection = True
+                return
             raw = json.dumps(out).encode()
             self.send_response(code)
             self.send_header("Content-Length", str(len(raw)))
@@ -137,6 +142,7 @@ class T(unittest.TestCase):
         with open(r + "/tokens.json", "w") as f:
             json.dump({"tok": "failover"}, f)
         self.fence = {"epoch": 4, "role": "standby", "since": 1, "lease_ok": True}
+        self.odd_replies = {}
         self.hub_last, self.calls, self.kill_on, self.killed = 9, [], None, False
         sock = r + "/hub.sock"
         self.srv = Hub(sock, make_handler(self))
@@ -150,6 +156,12 @@ class T(unittest.TestCase):
                  RESTORE_HUB=fk("restore"), PROMOTE_START_CLOCK_CMD=fk("clock"),
                  PROMOTE_STOP_CLOCK_CMD=fk("stopclock"), PROMOTE_PING_CMD=fk("ping"))
         self.e = e
+
+    def odd(self, cmd, path):
+        """Raw reply for a request once the hub is primary, when a test asks."""
+        if self.fence["role"] != "primary":
+            return None
+        return self.odd_replies.get((cmd, path))
 
     def up(self):
         return os.path.exists(self.d + "/hub-up")
@@ -190,6 +202,25 @@ class T(unittest.TestCase):
         self.assertEqual(self.go("--go", "--nope").returncode, 1)
         self.assertEqual(self.go("--go", "--old-host-off").returncode, 1)
         self.assertEqual(self.log(), [])
+
+    # --- hub misbehaves: exit 5, never a traceback (#2057) ---
+    def no_traceback(self, r, word):
+        self.assertEqual(r.returncode, 5, r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertIn(word, r.stderr)
+
+    def test_verify_fence_not_json_exits_5(self):
+        body = b"not json"
+        self.odd_replies[("GET", "/fence")] = b"HTTP/1.0 200 OK\r\nContent-Length: 8\r\n\r\n" + body
+        self.no_traceback(self.go("--go"), "verify")
+
+    def test_verify_bad_status_line_exits_5(self):
+        self.odd_replies[("GET", "/fence")] = b"garbage\r\n\r\n"
+        self.no_traceback(self.go("--go"), "verify")
+
+    def test_verify_health_json_list_exits_5(self):
+        self.odd_replies[("GET", "/health")] = b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\n[]"
+        self.no_traceback(self.go("--go"), "/health")
 
     # --- exit codes ---
     def test_exit0_promoted(self):
