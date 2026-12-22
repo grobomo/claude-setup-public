@@ -145,8 +145,8 @@ systemctl enable --now NAME.timer
 User units (VPS): needs `loginctl enable-linger USER` once, which needs root. The installer checks it, prints that one line if linger is off, and exits 1. As the VPS user (no sudo):
 
 ```
-cd ~/claude-setup
-modules/restore/install-vps-user-units.sh
+cd ~/claude-setup/modules/restore
+./install-vps-user-units.sh
 ```
 
 It copies five units to `~/.config/systemd/user/`, reloads and enables `deadman-check.timer` (1 min) and `restore-preflight.timer` (daily). Safe to repeat. Secrets go in optional files (the units read them with `EnvironmentFile=-`): `~/.config/claude-vps/deadman.env` (`DEADMAN_CHANNELS` etc.) and `restore.env`, mode 0600.
