@@ -47,17 +47,20 @@ def resolve_repos():
     REPO= in board.env. No name is hardcoded; fail clearly (#960)."""
     global REPO, BOARD_REPO
     ok = lambda x: bool(re.fullmatch(r"[\w.-]+/[\w.-]+", x or ""))
-    REPO = os.environ.get("CI_REPO", "")
+    REPO, err = os.environ.get("CI_REPO", ""), ""
     if not REPO:
         try:
             r = subprocess.run([os.environ.get("GH") or "gh", "repo", "view",
                                 "--json", "nameWithOwner", "-q", ".nameWithOwner"],
                                capture_output=True, text=True, cwd=HERE)
             REPO = r.stdout.strip() if r.returncode == 0 else ""
+            err = r.stderr.strip()[:200] if r.returncode else ""
         except OSError:
-            REPO = ""
+            REPO, err = "", ""
     if not ok(REPO):
-        raise RuntimeError("no repo: set CI_REPO=OWNER/NAME or run in a checkout gh knows")
+        # keep gh's stderr: main maps a blip in it to exit 75 (#2211)
+        raise RuntimeError("no repo: set CI_REPO=OWNER/NAME or run in a "
+                           "checkout gh knows" + (f" ({err})" if err else ""))
     b = board_repo.manager_repo()  # manager posts (B9b, #1697)
     BOARD_REPO = b if ok(b) else ""
 
