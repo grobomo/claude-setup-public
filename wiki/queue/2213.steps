@@ -1,0 +1,10 @@
+# Pain responder: stop the restart loop on a config error (#2213, part of #1728)
+# Pins (also the imports of responder.py: client_env, spool, verify) the unit, the new drop-in (RestartPreventExitStatus=78) and responder.py plus the installer into /opt/claude-setup/modules/pain (root-owned), then runs the installer: it copies the unit and drop-in, daemon-reloads, enables and restarts. Check: installer ends Done:; systemctl show pain-responder -p RestartPreventExitStatus shows 78. Undo: sh /opt/claude-setup/modules/pain/install-pain-responder.sh --undo.
+gsu-file modules/pain/pain-responder.service.draft /opt/claude-setup/modules/pain/pain-responder.service.draft 38e17f46a73722305d7a9671e7b94871656da275577cd9d04d78fcf2812b2af6
+gsu-file modules/pain/pain-responder-config-exit.conf /opt/claude-setup/modules/pain/pain-responder-config-exit.conf a9cc79661d40beff935776d4cc467e673fd2919fbff4036d30006ca3e15826b8
+gsu-file modules/pain/responder.py /opt/claude-setup/modules/pain/responder.py 915eb7a687eeb1c0ffca7cd95778a07ed05878dd126de913089f5ab5d87973eb
+gsu-file modules/pain/install-pain-responder.sh /opt/claude-setup/modules/pain/install-pain-responder.sh 9db2f7e0556e575375f984f0e8a5e79735309fb2fa045638b3183d25bb28e2ab
+gsu-file modules/hub/client_env.py /opt/claude-setup/modules/hub/client_env.py c82c343ce7d486910e406d0f0fed462b07489d195b23a9ceffc3de96b48edaf5
+gsu-file modules/pain/spool.py /opt/claude-setup/modules/pain/spool.py f5eab5f78d61a74c1acbe0d29278430225b2ae32aed85567091c80f3096f2c05
+gsu-file modules/pain/verify.py /opt/claude-setup/modules/pain/verify.py 8de27f458de66d8d399a36e0fa9867f70e977f909327fb526bf6492daa7d0d2c
+/opt/claude-setup/modules/pain/install-pain-responder.sh
