@@ -15,7 +15,11 @@ chk "O1 created 5 h ago, updated 1 min ago: OLD PR" 'has "OLD PR: #1067 PR 813 o
 reset; hb busy; prs 813 claude4/1067-x 3; run
 chk "O2 created 3 h ago: none" '! has "OLD PR"'
 reset; hb busy; prs 813 main-fix 9; run
-chk "O3 not a worker branch: none" '! has "OLD PR"'
+chk "O3 manager branch, 9 h, no .ok: manager OLD PR (#2027)" 'has "OLD PR: manager PR 813 open 9 h (limit 4) reason no-ok" && ! has "#"'
+reset; hb busy; prs 813 claude/2018-second-channel 9; run
+chk "O3b claude/NNN branch is the manager's too" 'has "OLD PR: manager PR 813 open 9 h"'
+reset; hb busy; prs 813 adr-0164-keep 3; run
+chk "O3c manager PR under the limit: none" '! has "OLD PR"'
 reset; hb busy; prs 813 claude4/1067-x 5; run
 FIRST=$OUT; NOW=$((T0+3600)); hb busy; prs 813 claude4/1067-x 6; run show
 chk "O4 hour later: text changed" '[ "$OUT" != "$FIRST" ] && has "open 6 h"'
@@ -69,6 +73,11 @@ reset; hb busy; prh 5 $H1; K1=$(WORKER_ALARM_CMD="python3 $S show" ALARM_NOW=$NO
 NOW=$((T0+3600)); hb busy; prh 6 $H1
 K2=$(WORKER_ALARM_CMD="python3 $S show" ALARM_NOW=$NOW python3 -I "$T/key.py" "$CO")
 chk "O11 (no alarm while queued): empty key both times" '[ -z "$K1" ] && [ -z "$K2" ]'
+# #2027: approved manager PR: queue state, no alarm
+reset; hb busy; printf '[{"number":813,"headRefName":"adr-0164-keep","headRefOid":"%s","createdAt":"%s"}]' "$H1" "$(iso $((NOW-5*3600)))" >"$T/prs.json"
+touch "$REVIEW_DIR/pr-813-aaaaaaaaaaaa.ok"; run
+chk "O3d manager PR 5 h with .ok: no alarm" '[ -z "$OUT" ]'
+rm -f "$REVIEW_DIR"/*.ok
 # two approved + one unapproved: only the unapproved one alarms
 touch "$REVIEW_DIR/pr-1-dddddddddddd.ok" "$REVIEW_DIR/pr-2-eeeeeeeeeeee.ok"
 reset; hb busy
