@@ -1,0 +1,3 @@
+#!/bin/bash
+# failover-stale-client (#2125): see tests/harness/failover_cases.py
+exec python3 -I "$HARNESS_DIR/failover_cases.py" failover-stale-client

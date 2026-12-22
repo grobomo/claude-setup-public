@@ -68,43 +68,62 @@ def cost(d):
 NOT_FACTS = {"comment.md", "posted", "cards.txt", "parts-posted"}
 
 
-def keep_facts(d, day, comment):
-    """#2089: the evidence gate (#1607) wants an 'Evidence:' part. Copy
-    each fact file the comment cites by name (facts.md always) into the
-    kept-output dir, like tools/keep-output. Returns [(name, path)]."""
+def fact_names(d, comment):
+    """facts.md, scorecard.md (both go into the post whole) and every
+    other fact file the comment names."""
     names = ["facts.md"] + [n for n in sorted(os.listdir(d))
                             if n not in NOT_FACTS and n != "facts.md"
                             and not n.startswith("comment-")
                             and os.path.isfile(os.path.join(d, n))
-                            and n in comment]
-    out = []
-    kd = claim_gate.kept_dir()
+                            and (n == "scorecard.md" or n in comment)]
+    return names
+
+
+def bundle_line(names):
+    return ("Evidence 1 is one kept file with: "
+            + ", ".join(f"`{n}`" for n in names) + ".")
+
+
+def keep_facts(d, day, comment, head=()):
+    """#2089, #2127: the evidence gate (#1607) wants an 'Evidence:'
+    part. Copy every fact file the post draws on (fact_names, plus the
+    day's costs.log line) into ONE kept-output file, like
+    tools/keep-output: the gate judges each claim against one entry
+    alone (lesson 1950), so one entry must hold all the facts. HEAD
+    lines go first; the reply copies them whole, so the gate passes
+    them with no model call (#2101). -> [("bundle", path)] or []."""
+    names = fact_names(d, comment)
+    parts = list(head) + [bundle_line(names), ""]
     try:
-        os.makedirs(kd, exist_ok=True)
         for n in names:
             with open(os.path.join(d, n), encoding="utf-8",
                       errors="replace") as f:
-                text = f.read()
-            fd, path = tempfile.mkstemp(
-                prefix=time.strftime("%Y%m%d-%H%M%S-"), suffix=".txt",
-                dir=kd)
-            with os.fdopen(fd, "w", encoding="utf-8") as f:  # plain-write: one-shot kept copy
-                f.write(f"$ cat {n}  (daily reflection {day})\n{text}\n"
-                        "exit: 0\n")
-            out.append((n, path))
+                parts += [f"$ cat {n}  (daily reflection {day})",
+                          f.read(), ""]
+        c = cost(d)
+        if c:
+            parts += [f"$ grep {day} costs.log", f"Cost: {c}", ""]
+        kd = claim_gate.kept_dir()
+        os.makedirs(kd, exist_ok=True)
+        fd, path = tempfile.mkstemp(
+            prefix=time.strftime("%Y%m%d-%H%M%S-"), suffix=".txt", dir=kd)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:  # plain-write: one-shot kept copy
+            f.write("\n".join(parts) + "\nexit: 0\n")
     except OSError:
-        pass
-    return out
+        return []
+    return [(bundle_line(names), path)]
 
 
 def evidence_part(kept):
-    """Comment tail: which file is which number, then the gate's list."""
+    """Comment tail: what the entry holds (a whole-line copy of the
+    bundle's first line, so no model call), then the gate's list."""
     if not kept:
         return ""
-    names = ", ".join(f"{i} = `{n}`" for i, (n, _) in enumerate(kept, 1))
-    return (f"\nFact files kept as evidence (number: file): {names}\n\n"
-            "Evidence:\n" + "".join(f"{i}. {p}\n"
-                                     for i, (_, p) in enumerate(kept, 1)))
+    return ("\n" + kept[0][0] + "\n\nEvidence:\n"
+            + "".join(f"{i}. {p}\n" for i, (_, p) in enumerate(kept, 1)))
+
+
+DOUBT = re.compile(r"evidence says (?:no|unclear):")  # tools/check-claims
 
 
 HIDE = "would hide the open question"
@@ -190,12 +209,12 @@ def post_part(d, day, target, key, sections, st, runner):
 
 def alert_refused(d, day, target, key, r, st, runner):
     path = comment_path(d, key)
-    print(f"error: say: {r.stderr.strip()[-200:]}", file=sys.stderr)
+    print(f"error: say: {r.stderr.strip()[-700:]}", file=sys.stderr)
     # #629: a refused say was only in the journal; nobody saw it.
     runner([SECRETARY, "add-local", "alert",
             f"daily reflection {day}: post refused"[:200],
             f"The reflection comment for {day} was not posted "
-            f"on {target}: {r.stderr.strip()[-300:]}\nThe text "
+            f"on {target}: {r.stderr.strip()[-700:]}\nThe text "
             f"is in {path}."
             + ("\nRemoved Evidence lines: " + "; ".join(st["dropped"])
                if st["dropped"] else "")])
@@ -219,8 +238,10 @@ def say_part(d, day, target, key, sections, st, runner):
         # #2089/#2120: drop an Evidence entry only when the gate refused
         # its FORM. One named on an "evidence says no|unclear" line is
         # kept: dropping it breaks the other claims it supports.
+        # #2127: check-claims lines are "refused: evidence says no: ..."
+        # inside the claim_gate "- check-claims refused: ..." line.
         doubted = " ".join(x for x in r.stderr.splitlines()
-                           if x.lstrip(" -").startswith("evidence says"))
+                           if DOUBT.search(x))
         keep_lines, dropped = [], []
         for ln in open(path, encoding="utf-8").readlines():
             m = re.match(r"\d+\. (\S+)$", ln.strip())
@@ -233,42 +254,65 @@ def say_part(d, day, target, key, sections, st, runner):
             st["dropped"] += dropped
             write_atomic(path, "".join(keep_lines))
             r = runner([SECRETARY, "say", target, "-F", path])
-    if r.returncode != 0 and HIDE in r.stderr:
-        # #786: an open ask (e.g. QA "How to test") on the log issue.
-        # Repeat its marker as the last line, once (secretary's advice).
-        m = open_marker(target, runner)
-        if m:
-            with open(path, "a", encoding="utf-8") as f:
-                f.write(f"\n{m}\n")
-            r = runner([SECRETARY, "say", target, "-F", path])
-        else:  # #850: was silent
-            print(f"no open ask marker found on {target} (outbox, "
-                  "GitHub); not retrying", file=sys.stderr)
+    r = retry_open_ask(r, target, path, runner)
     if (r.returncode != 0 and "evidence gate" in r.stderr
             and SPLIT not in r.stderr):
         r = facts_only(d, day, target, key, path, r, st, runner)
     return r
 
 
+def retry_open_ask(r, target, path, runner):
+    """#786: say `r` was refused for an open ask (e.g. QA "How to
+    test") on the log issue: repeat its marker as the last line of
+    `path` and say once more (secretary's advice). #2132: one helper,
+    so every say path (prose and facts-only) gets it. -> r or the
+    retry's result."""
+    # #2132: secretary wraps at 38 columns ("would hide the\nopen
+    # question"), so match with the whitespace folded.
+    if r.returncode == 0 or HIDE not in " ".join(r.stderr.split()):
+        return r
+    m = open_marker(target, runner)
+    if not m:  # #850: was silent
+        print(f"no open ask marker found on {target} (outbox, "
+              "GitHub); not retrying", file=sys.stderr)
+        return r
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(f"\n{m}\n")
+    return runner([SECRETARY, "say", target, "-F", path])
+
+
 def facts_only(d, day, target, key, path, refused, st, runner):
     """#2120: a part the gate still refuses for its claims is posted as
     facts only: facts.md as whole lines (the gate checks those without
     a model, #2101) plus one line naming the file with the refused
-    prose. The #629 alert keeps the refused text. -> a CompletedProcess;
-    the refused one when the fallback is refused too."""
+    prose. #2127: that line and the refusal are the first lines of the
+    kept bundle, so the line is a whole-line copy too. The #629 alert
+    keeps the refused text. -> a CompletedProcess; when the fallback is
+    refused too, one whose stderr holds both reasons."""
     head = f"# Daily reflection {day}" + (f" (part {key})" if key else "")
-    kept = keep_facts(d, day, "")[:1]  # facts.md only
+    intro = ("Facts only: the claim gate refused the prose of this "
+             f"part. It is in `{path}`.")
+    kept = keep_facts(d, day, "", head=[
+        intro, "", "$ secretary say (refused)",
+        refused.stderr.strip(), f"exit: {refused.returncode}", ""])
     lines = [x.strip() for x in read(d, "facts.md").splitlines()
              if x.strip()]
-    body = (head + "\n\nFacts only: the claim gate refused the prose "
-            f"of this part. It is in `{path}`.\n\n"
+    body = (head + "\n\n" + intro + " (evidence 1)\n\n"
             + "\n".join(f"- {x} (evidence 1)" for x in lines) + "\n"
             + evidence_part(kept))
     fb = comment_path(d, key + "-facts" if key else "facts-only")
     write_atomic(fb, body)
-    r = runner([SECRETARY, "say", target, "-F", fb])
+    r = retry_open_ask(runner([SECRETARY, "say", target, "-F", fb]),
+                       target, fb, runner)
     if r.returncode != 0:
-        return refused
+        # #2127: was `return refused`; the fallback's reason was lost.
+        why = r.stderr.strip()
+        print(f"error: facts-only fallback refused too: {why[-300:]}",
+              file=sys.stderr)
+        return subprocess.CompletedProcess(
+            r.args if hasattr(r, "args") else [], r.returncode, "",
+            f"prose: {refused.stderr.strip()[-300:]}\n"
+            f"facts-only fallback ({fb}): {why[-300:]}")
     runner([SECRETARY, "add-local", "alert",
             f"daily reflection {day}: posted facts only"[:200],
             f"The gate refused the prose of part '{key or 'all'}' on "

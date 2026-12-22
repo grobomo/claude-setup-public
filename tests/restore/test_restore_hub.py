@@ -153,17 +153,29 @@ class Schema(Base):
         self.assertRegex(r.stdout, r"phase code +\d+\.\ds main schema=match")
 
     def test_older_schema_is_migrated_on_start(self):
+        # A real older copy: the schema of every migration but the newest,
+        # found by number, so a new migration never breaks this (#2124).
         db = self.backup(1000)
-        c = sqlite3.connect(db)  # a real schema-3 copy: undo 004 (#2102)
-        c.execute("ALTER TABLE task DROP COLUMN hold")
-        c.execute("DELETE FROM schema_version WHERE version=4")
-        c.commit()
+        files = S.migration_files()
+        self.assertGreater(len(files), 1)
+        older = os.path.join(self.t.name, "older-migrations")
+        os.makedirs(older)
+        for _, path in files[:-1]:
+            shutil.copy(path, older)
+        os.remove(db)
+        st = S.Store(db, Clock(), migrations=older)
+        st.w.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        st.w.execute("PRAGMA journal_mode=DELETE")
+        st.w.close()
+        c = sqlite3.connect(db)
+        self.assertEqual(c.execute("SELECT MAX(version) FROM schema_version").fetchone()[0], len(files) - 1)
         c.close()
         with open(db, "rb") as f:
             data = f.read()
         with open(db[:-3] + ".json") as f:
             m = json.load(f)
-        m.update(sha256=hashlib.sha256(data).hexdigest(), size=len(data))
+        m.update(sha256=hashlib.sha256(data).hexdigest(), size=len(data), last_event_id=0,
+                 schema_version=len(files) - 1)
         with open(db[:-3] + ".json", "w") as f:
             json.dump(m, f)
         r = self.run_rh("--drill")

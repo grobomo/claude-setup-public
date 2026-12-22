@@ -230,17 +230,17 @@ open(os.path.join(d8, "unrelated.txt"), "w").write("z")
 seen = []
 check("#2089 real gate passes with the Evidence part",
       p.main([d8, T], gate_runner(seen)) == 0 and len(seen) == 1)
-check("#2089 Evidence lists facts, scorecard, ask-answers; not unrelated",
-      "1. " in seen[0] and "3. " in seen[0] and "4. " not in seen[0]
-      and "`scorecard.md`" in seen[0] and "unrelated" not in seen[0])
-kept = [l.split(". ", 1)[1] for l in seen[0].splitlines()
-        if l[:2] in ("1.", "2.", "3.")]
-check("#2089 kept files exist, hold the fact text",
-      len(kept) == 3 and all(os.path.isabs(k) and os.path.isfile(k)
-                             for k in kept)
-      and "All 12 tests" in open(kept[0]).read())
+check("#2089/#2127 one Evidence entry naming facts, scorecard, ask-answers",
+      "1. /" in seen[0] and "2. " not in seen[0]
+      and "`scorecard.md`" in seen[0] and "`ask-answers.txt`" in seen[0]
+      and "unrelated" not in seen[0])
+kept = [l.split(". ", 1)[1] for l in seen[0].splitlines() if l[:2] == "1."]
+check("#2089 kept bundle exists, holds the fact text",
+      len(kept) == 1 and os.path.isabs(kept[0]) and os.path.isfile(kept[0])
+      and "All 12 tests" in open(kept[0]).read()
+      and "- ok: x" in open(kept[0]).read())
 check("#2089 gate refuses the same comment without the Evidence part",
-      claim_gate.check(seen[0].split("\nFact files kept")[0],
+      claim_gate.check(seen[0].split("\nEvidence 1 is one kept")[0],
                        "secretary say") != [])
 # a stale entry: dropped, comment posted, alert lists it
 d9 = os.path.join(t, "2026-12-23"); os.makedirs(d9)
@@ -284,6 +284,34 @@ check("#2120 doubted claim: facts-only fallback, rc 0, alert",
       and any("facts only" in a[3] and "evidence says no" in a[4]
               for a in al10)
       and os.path.exists(os.path.join(d10, "posted")))
+# #2132: the facts-only fallback is refused for an open ask: it
+# repeats the marker and says once more, like say_part (#786)
+d11 = os.path.join(t, "2026-12-25"); os.makedirs(d11)
+open(os.path.join(d11, "facts.md"), "w").write("Fact A\n")
+for n in ("patterns.md", "proposals.md"):
+    open(os.path.join(d11, n), "w").write("Prose that is doubted.")
+say11 = []
+def doubt_ask(cmd, **kw):
+    if len(cmd) > 2 and cmd[1] == "open-ask":
+        return types.SimpleNamespace(returncode=0, stderr="",
+            stdout="<!-- ask: ok|problem -->\n")
+    if cmd[1] == "say":
+        txt = open(cmd[4]).read(); say11.append(txt)
+        if "Facts only" not in txt:
+            return types.SimpleNamespace(returncode=2, stdout="",
+                stderr="refused by the evidence gate (#1607):\n  - "
+                "evidence says unclear: X")
+        if "<!-- ask:" not in txt:
+            return types.SimpleNamespace(returncode=2, stdout="",
+                stderr="secretary: refused: would hide the\n"
+                "open question on o/r#9")
+    return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+check("#2132 fallback refused for open ask -> marker, 2nd say, rc 0",
+      p.main([d11, T], doubt_ask) == 0 and len(say11) == 3
+      and "<!-- ask:" not in say11[1]
+      and say11[2].rstrip().splitlines()[-1]
+      == "<!-- ask: ok|problem -->"
+      and os.path.exists(os.path.join(d11, "posted")))
 # a malformed-entry refusal still drops only that entry
 # #2098: twin refusal and other board errors do not stop the post
 def mixed(kind):
@@ -386,5 +414,68 @@ check("#2112 re-run posts only the missing parts",
       and sent and not set(first) & {k for k, _ in sent}
       and "comment-ab.md" in [k for k, _ in sent]
       and os.path.exists(os.path.join(dr, "posted")))
+# #2127 tests: the real check-claims refusal lines (card #2127)
+import importlib.machinery
+cc = importlib.machinery.SourceFileLoader("cc", os.path.join(
+    d, "..", "..", "..", "tools", "check-claims")).load_module()
+def mkday(name, facts="The watchdog raised 57 alarms today.\n"):
+    dd = os.path.join(t, name); os.makedirs(dd)
+    open(os.path.join(dd, "facts.md"), "w").write(facts)
+    for n in ("patterns.md", "proposals.md"):
+        open(os.path.join(dd, n), "w").write("Prose that is doubted.")
+    return dd
+def doubter(says, als, fb_err=None):
+    def runner(cmd, **kw):
+        if cmd[1] == "add-local":
+            als.append(cmd)
+        if cmd[1] == "say":
+            txt = open(cmd[4]).read(); says.append(txt)
+            ev = [l.split(". ", 1)[1] for l in txt.splitlines()
+                  if l[:2] == "1."]
+            if "Facts only" not in txt:
+                return types.SimpleNamespace(returncode=2, stdout="",
+                    stderr="refused by the evidence gate (#1607):\n  - "
+                    "check-claims refused: refused: evidence says no: The "
+                    f"watchdog raised 57 alarms. ({ev[0] if ev else '-'})")
+            if fb_err:
+                return types.SimpleNamespace(returncode=2, stdout="",
+                                             stderr=fb_err)
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+    return runner
+# bug 1: a doubted entry (real line format) is kept, not dropped
+s1, a1 = [], []
+dd = mkday("2027-01-01")
+check("#2127 bug 1: doubted entry kept (no 2nd prose say, no removal)",
+      p.main([dd, T], doubter(s1, a1)) == 0
+      and len([x for x in s1 if "Facts only" not in x]) == 1
+      and not any("evidence lines removed" in a[3] for a in a1))
+# bug 2: the fallback intro line is a whole-line copy of its evidence
+fb = s1[-1]
+ev = open([l.split(". ", 1)[1] for l in fb.splitlines()
+           if l[:2] == "1."][0]).read()
+intro = [l for l in fb.splitlines() if l.startswith("Facts only")][0]
+check("#2127 bug 2: fallback intro line passes check-claims whole-line",
+      cc.whole_line_copy(intro, ev, fb)
+      and "evidence says no: The watchdog" in ev
+      and all(cc.whole_line_copy(l, ev, fb)
+              for l in fb.splitlines() if l.startswith("- ")))
+# bug 3: fallback refused -> rc 2, alert names both reasons
+s3, a3 = [], []
+dd = mkday("2027-01-02")
+check("#2127 bug 3: fallback refusal reason in the alert, rc 2",
+      p.main([dd, T], doubter(s3, a3, "refused: FALLBACK-WHY")) == 2
+      and any("FALLBACK-WHY" in a[4] and "evidence says no" in a[4]
+              for a in a3))
+# bug 4: the bundle holds scorecard and cost, though unnamed
+dd = mkday("c4/2026-12-12")
+open(os.path.join(t, "c4", "costs.log"), "w").write(
+    "2026-12-12 05:00:00 sonnet 0.7 opus 0.9\n")
+open(os.path.join(dd, "scorecard.md"), "w").write("- OVER: 9 of 5")
+k = p.keep_facts(dd, "2026-12-12", "no file named here")
+bt = open(k[0][1]).read() if k else ""
+check("#2127 bug 4: one bundle with facts, scorecard and cost",
+      len(k) == 1 and "57 alarms" in bt and "- OVER: 9 of 5" in bt
+      and "sonnet 0.7 opus 0.9" in bt
+      and "`scorecard.md`" in k[0][0])
 sys.exit(1 if fails else 0)
 EOF
