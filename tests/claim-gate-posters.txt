@@ -7,6 +7,7 @@ tools/approve-pr|gated|gh pr review body, then secretary say
 tools/board|via-secretary|qa-note posts with secretary say -F
 tools/answer-flag|gated|claim-gate before the post (#1698), then secretary say
 tools/hand-merge-pr|via-secretary|"merged by hand" lines cite Evidence: REPO#N, gated in secretary (#1698)
+tools/write-qa-notes|exempt|fixed 24 h QA note, machine text, posts with the L4 service voice (#2013)
 tools/route-prs|mention|reads only; posts nothing
 tools/route-start|exempt|two_processes: fixed router text, no result claim
 tools/route-act|exempt|fixed "[auto-review] changes" text built by the script
