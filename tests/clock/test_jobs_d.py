@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Tests for modules/clock/jobs.d (#2094): the repo's
 clock jobs ship-backup and third-watcher-ping."""
-import os, shutil, sqlite3, subprocess, sys, tempfile
+import json
+import os
+import re, shutil, sqlite3, subprocess, sys, tempfile
 import time, unittest
 
 ROOT = os.path.abspath(os.path.join(
@@ -77,7 +79,7 @@ class JobsDir(unittest.TestCase):
         self.assertEqual(res, {"ship-backup": "ok",
                                "third-watcher-ping": "ok"})
         self.assertEqual(hub.pains, [])
-        for _ in range(200):  # detached: wait for it
+        for _ in range(200):
             if os.path.exists(self.sends):
                 break
             time.sleep(0.1)
@@ -91,6 +93,34 @@ class JobsDir(unittest.TestCase):
             capture_output=True, text=True, timeout=30)
         self.assertEqual((r.returncode, r.stdout,
                           r.stderr), (0, "", ""))
+
+    def test_no_job_backgrounds_work(self):
+        import re
+        bad = re.compile(
+            r"--detach|setsid|nohup|&\s*$|"
+            r"start_new_session|\bdisown\b", re.M)
+        for n in os.listdir(JD):
+            if n.endswith(".json"):
+                continue
+            with open(os.path.join(JD, n)) as f:
+                body = [ln for ln in f
+                        if not ln.lstrip().startswith("#")]
+            self.assertIsNone(bad.search("".join(body)), n)
+
+    def test_timeouts_fit_unit(self):
+        d = os.path.join(ROOT, "modules", "clock",
+                         "clock.service.d", "jobs.conf")
+        with open(d) as f:
+            s = f.read()
+        unit = int(re.search(
+            r"^TimeoutStartSec=(\d+)", s, re.M).group(1))
+        tot = 0
+        for n in os.listdir(JD):
+            if n.endswith(".json"):
+                with open(os.path.join(JD, n)) as f:
+                    tot += json.load(f)["timeout"]
+        self.assertLess(tot + 30, unit + 1)
+        self.assertIn("SHIP_TIMEOUT=50", s)
 
     def test_dropin_points_at_jobs_d(self):
         p = os.path.join(ROOT, "modules", "clock",

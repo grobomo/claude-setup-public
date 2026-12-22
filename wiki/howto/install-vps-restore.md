@@ -8,7 +8,7 @@ Placeholders: `USER` is the VPS user, `VPS` the VPS host name, `MAIN` the main h
 
 ## What each part does
 
-- `ship-backup` (main host): online copy of the hub db, adds a manifest, sends a tar over ssh. The tick calls `ship-backup --detach`.
+- `ship-backup` (main host): online copy of the hub db, adds a manifest, sends a tar over ssh. The tick calls `ship-backup` in the foreground (#2107).
 - `receive-backup` (VPS, ssh forced command): checks size, SHA-256, `integrity_check`, event id; keeps 8 copies plus 7 daily; writes `backup-ok`.
 - `deadman-record` and `deadman-check` (VPS): record pings, alert after 35 min of silence or a stale `backup-ok`.
 - `restore-hub` (VPS): starts the hub from the newest good copy in a fresh state dir. `--preflight` checks first. Final line `restored event=N age=SEC`.
@@ -156,7 +156,7 @@ Check: `systemctl list-timers` (or `--user`) shows the next run; `systemd-analyz
 
 Undo: `systemctl disable --now NAME.timer`, remove the file, `daemon-reload` (sudo for system units).
 
-The tick runs both through its job drop-dir `modules/clock/jobs.d/` (#2094), every tick: `ship-backup --detach` (the 35-min backup-stale rule needs a copy each 15-min tick) and `third-watcher-ping` (silent when its URL file is missing). The drop-in `modules/clock/clock.service.d/jobs.conf` (a draft, copy it to `/etc/systemd/system/clock.service.d/`) sets `CLOCK_JOBS_DIR` and reads host values (`HUB_DB`, `VPS_HOST`, `SHIP_SSH_KEY`) from the optional `/etc/clock/jobs.env`. The unit runs as root, so the ping URL file is root's default path (step 5) unless `jobs.env` sets `THIRD_WATCHER_URL_FILE`.
+The tick runs both through its job drop-dir `modules/clock/jobs.d/` (#2094), every tick: `ship-backup`, in the foreground (a detached child dies with the oneshot tick, #2107; the 35-min backup-stale rule needs a copy each 15-min tick) and `third-watcher-ping` (silent when its URL file is missing). The drop-in `modules/clock/clock.service.d/jobs.conf` (a draft, copy it to `/etc/systemd/system/clock.service.d/`) sets `CLOCK_JOBS_DIR` and reads host values (`HUB_DB`, `VPS_HOST`, `SHIP_SSH_KEY`) from the optional `/etc/clock/jobs.env`. The unit runs as root, so the ping URL file is root's default path (step 5) unless `jobs.env` sets `THIRD_WATCHER_URL_FILE`.
 
 ### 5. Third watcher account and secret
 
