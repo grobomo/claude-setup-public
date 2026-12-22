@@ -1,5 +1,7 @@
 # 0178: Pre-push runs the fast checks and local-only suites
 <!-- Index: 0178: pre-push fast checks, CI runs the map || accepted -->
+Topics: testing workers ci
+
 
 Status: accepted. Supersedes only the "run every mapped suite" part of 0102; 0102's orphan-test and shellcheck checks stay in the hook.
 
