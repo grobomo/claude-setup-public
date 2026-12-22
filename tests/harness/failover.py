@@ -6,8 +6,8 @@ Real scripts: modules/failover/{promote,epoch-authority}, modules/restore/takeba
 modules/hub (real store, tasks, leases). No ssh, no systemd.
 
 `hub` mode runs the real Hub with its v6 fence routes (GET /fence, POST /fence/promote,
-/fence/demote) and 409 stale_epoch (#2134, #2152). Two test hooks only: die_after (fault
-injection) and last_event_id in /health (promote's verify reads it; the real hub lacks it).
+/fence/demote) and 409 stale_epoch (#2134, #2152). One test hook only: die_after (fault
+injection); promote's verify reads the real GET /events (#2162).
 Fence calls use token "failover" (in --test-mode the token name is the role).
 
 Helper modes (same file): hub SOCK DB (the wrapped hub), proc start|stop W SIDE,
@@ -35,7 +35,7 @@ def me(*a):
 
 # ---------------------------------------------------------------- the wrapped hub
 def serve_hub(sock, db):
-    """The real Hub (v6 fence routes, 409 stale_epoch). Two test hooks only: die_after and last_event_id."""
+    """The real Hub (v6 fence routes, 409 stale_epoch). One test hook only: die_after."""
     sys.path.insert(0, os.path.join(REPO, "modules", "hub"))
     import hub as H, store as S
     contract = json.load(open(H.CONTRACT))
@@ -44,9 +44,6 @@ def serve_hub(sock, db):
     class FHub(H.Hub):
         def handle(self, method, path, query, headers, raw):
             out = super().handle(method, path, query, headers, raw)
-            if path == "/health" and out[0] == 200:       # promote's verify reads it; not in the real hub yet
-                top_id = store.w.execute("SELECT COALESCE(MAX(id),0) FROM event").fetchone()[0]
-                out = (200, dict(out[1], last_event_id=top_id))
             self.die_after(method, path)
             return out
 
@@ -265,7 +262,7 @@ class World:
 
 
 STEP_KILLS = ["check", "fence", "epoch", "restore", "clock", "announce"]
-HUB_KILLS = {"hubfence": "POST /fence/promote", "verify": "GET /health"}
+HUB_KILLS = {"hubfence": "POST /fence/promote", "verify": "GET /events"}  # verify reads /events (#2162)
 
 
 def no_lower_epoch(w, side, since_epoch, label):
