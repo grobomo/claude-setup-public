@@ -66,7 +66,9 @@ class Rca(_stub.StubCase):
     def test_default_gh_is_board_add_queued(self):
         """#1854: the live card goes through board add, not raw gh."""
         import tempfile
-        d = tempfile.mkdtemp()
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        d = td.name
         fake = os.path.join(d, "board")
         with open(fake, "w") as f:
             f.write('#!/bin/sh\nprintf "%%s|" "$@" > %s/out\n' % d)
