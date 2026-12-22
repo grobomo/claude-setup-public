@@ -5,14 +5,16 @@ Step 7 of wiki/plans/rebuild-phase-7.md, run on a dev clone (not the live host) 
 
 ## Summary
 
-| X | What | Result |
-|---|------|--------|
-| X1 | alert within 37 min | PASS (scenario) |
-| X2 | restore within 60 min | PASS (scenario) |
-| X3 | receiver safety | FAIL on this host (disk 83%) |
-| X4 | third watcher | PASS (scenario) |
-| X5 | takeback | PASS (scenario) |
-| X6 | real drill | waiting for the manager |
+- X1: alert within 37 min: PASS
+  (scenario)
+- X2: restore within 60 min: PASS
+  (scenario)
+- X3: receiver safety: FAIL on this
+  host (disk 83%)
+- X4: third watcher: PASS (scenario)
+- X5: takeback: PASS (scenario)
+- X6: real drill: waiting for the
+  manager
 
 ## X1, X2: scenario vps-restore
 
@@ -26,7 +28,7 @@ manual 1020 s), lost 3 of 3 events,
 integrity ok
 ```
 
-Alert at 36 min is inside the "at most 37 min" rule. Restore plus manual steps is 1021 s, under 3600 s. "lost 3 of 3" is the assertion `lost <= EV` (at most one tick of events), so it passes.
+Alert at 36 min is inside the "at most 37 min" rule. Restore plus manual steps is 1021 s, under 3600 s. "lost 3 of 3" meets the target because the assertion `lost <= EV` allows losing up to EV events, and here EV is 3 (one tick of events). The rule bounds the loss to one tick; it does not mean all events pass.
 
 ## X4: scenario vps-both-down
 
