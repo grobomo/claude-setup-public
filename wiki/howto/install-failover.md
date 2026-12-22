@@ -74,13 +74,13 @@ Check: from the key's host, `ssh fence@VPS get` prints `1`; `ssh fence@VPS id` i
 
 ### 3. Main host: fence-self
 
-The VPS calls `fence-self` to stop the old hub. A gsu run on the main host adds one line to its `authorized_keys` (the key lives on the VPS) and a unit drop-in so the dedicated user may stop the two units:
+Install path: the steps file `wiki/queue/2147.steps` (#2147). After its merge the card goes to Pending approval; the approval runs the pinned plan. It pins `fence-self` and `install-failover.sh` into `/opt/claude-setup/modules/failover` (root-owned) and runs the installer. The installer makes the system user `claude-fence` and `/etc/sudoers.d/claude-fence` (checked with `visudo -cf`): that user may run only `fence-self` as root. The user has no key yet, so nobody can log in.
 
-```
-sudo systemctl edit claude-hub
-```
+Then the key (a public key, not a secret, but it comes from the VPS): on the VPS make the key the main host's fence call uses (`ssh-keygen -t ed25519 -N ""`), copy its `.pub` line to the main host as a file, and make a second sudo plan with one line: `/opt/claude-setup/modules/failover/install-failover.sh PUBKEY_FILE`. The installer writes `command="sudo -n .../fence-self",restrict KEY` into a root-owned `authorized_keys`. Re-running with another key replaces the line. Only `ssh-ed25519` and `ecdsa-sha2-nistp256` lines without options are accepted.
 
-Write the sudo plan first: the exact line, the drop-in text, the two units. Check: from the VPS, `ssh -T MAIN` stops the units and `fence.role` reads `fenced`. Undo: delete the line and the drop-in.
+Write the sudo plan first (the exact lines). Check: the installer ends `Done:`; `sudo visudo -c` is ok; from the VPS, `ssh -T claude-fence@MAIN` stops the two units and `fence.role` reads `fenced`; any other command over that key does the same one thing. Undo: `install-failover.sh --undo` (sudoers, key, user, home).
+
+On SELinux enforcing hosts sshd must be able to read an `authorized_keys` file under `/var/lib`. The live ssh test above is the check; if it is refused, look at `ausearch -m avc -ts recent`.
 
 ### 4. Provider console power-off
 

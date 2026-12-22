@@ -419,6 +419,24 @@ class T(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertFalse(os.path.exists(self.d + "/fs"))
 
+    def test_fence_self_as_root_ignores_env_overrides(self):
+        import importlib.machinery, importlib.util
+        from unittest import mock
+        loader = importlib.machinery.SourceFileLoader("fence_self_mod", FENCE_SELF)
+        mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("fence_self_mod", loader))
+        loader.exec_module(mod)
+        db = self.make_db()
+        env = {"FENCE_STOP_CLOCK_CMD": "touch %s/pwned1" % self.d,
+               "FENCE_STOP_HUB_CMD": "touch %s/pwned2" % self.d, "FENCE_DB": db}
+        seen = []
+        fake = mock.Mock(returncode=0, stdout="", stderr="")
+        with mock.patch.dict(os.environ, env), mock.patch.object(mod.os, "geteuid", return_value=0), \
+             mock.patch.object(mod.subprocess, "run", side_effect=lambda a, **k: seen.append(a) or fake), \
+             mock.patch.object(mod, "set_fenced", side_effect=lambda d: seen.append(d)):
+            self.assertEqual(mod.main([]), 0)
+        self.assertEqual(seen, [["systemctl", "stop", "clock.timer"],
+                                ["systemctl", "stop", "claude-hub.service"], "/var/lib/claude-hub/hub.db"])
+
 
 if __name__ == "__main__":
     unittest.main()
