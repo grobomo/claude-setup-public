@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2016  # checks are eval strings
 # show-session-facts.sh raises pain (#1991, rca-0009): a fresh start that
 # finds the HANDOFF-EXPECTED stamp but no handoff calls PAIN_CMD once with
 # the kind, source and fingerprint of tests/pain/rca-signals.json 0009.
@@ -11,6 +12,7 @@ P=0; F=0
 chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1)); else echo "FAIL  $1"; echo "      pain: $(cat "$T/pain.log")"; F=$((F+1)); fi; }
 printf '#!/usr/bin/python3 -I\nimport json,sys\nopen(sys.argv[0]+".log","a").write(json.dumps(sys.argv[1:])+"\\n")\n' >"$T/pain"
 chmod +x "$T/pain"
+# shellcheck disable=SC2034,SC2016  # out is read by the eval strings in chk
 run() { # SOURCE STAMP(1/0) HANDOFF(none|empty|text)
   rm -rf "$T/st"; mkdir -p "$T/st" "$T/p"; : >"$T/pain.log"
   [ "$2" = 1 ] && touch "$T/st/HANDOFF-EXPECTED"
