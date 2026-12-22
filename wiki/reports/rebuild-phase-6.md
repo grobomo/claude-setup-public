@@ -59,7 +59,6 @@ ok   real tree: folded hosts still
   have OnFailure=
 ok   real listing runs
 ```
-
 Exit 0. The 12 above is the new limit.
 
 Timer count, no longer open on the harness. `tools/inventory-timers --count` on main 7f13a67e (2026-12-22, #2060) prints `12`. (`tools/inventory-timers` prints `keep=12 unmarked=0`.) It was 17 before the fold (#1948, step 6b) and 13 in the 2026-12-21 draft. The limit is 12, so the installers are at it, and the test ratchet is now "real tree keeps at most 12 timers". The 12 kept: ci-health, claude-merge-sweep, deploy-main, weekly-report, clock, cleanups, send-heartbeat, security-checks, claude-guard-root-scan, login-alerts, login-root-jobs, watchdog. `clean-own-tmp` folded into cleanups since the draft. `tools/inventory-timers --plan` prints 39 disable commands for the retired and folded timers (manager step 6 below); after them, manager step 7 checks `systemctl list-timers`. X2 live still waits for those two manager steps: the real host lists timers, not the tree.
