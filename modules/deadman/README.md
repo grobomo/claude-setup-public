@@ -34,10 +34,12 @@ On the receiving host, one line per sender in `~/.ssh/authorized_keys` (OpenSSH 
 
 ## Channels (`channels.py`)
 
-One interface, `Channel.send(kind, text, key)`. Three backends, set in `DEADMAN_CHANNELS` (comma separated):
+One interface, `Channel.send(kind, text, key)`. Four backends, set in `DEADMAN_CHANNELS` (comma separated):
 
-Example (one line in the unit): `DEADMAN_CHANNELS=file:/var/lib/deadman/out,ntfy:/home/U/.config/deadman/ntfy-topic,github:/home/U/.config/deadman/gh-token:OWNER/REPO`.
+Example (one line in the unit): `DEADMAN_CHANNELS=file:/var/lib/deadman/out,hc:/home/U/.config/deadman/hc-url,github:/home/U/.config/deadman/gh-token:OWNER/REPO`.
 
-`file:DIR` writes a file per alert. `ntfy:TOPIC_FILE` POSTs the text to `DEADMAN_NTFY_URL` (default `https://ntfy.sh`) with `Title` and `Priority` headers (alert high, recovered default). `github:TOKEN_FILE:OWNER/REPO` opens one issue per key (a hidden marker in the body stops a retry opening a twin); recovered comments and closes it. It uses the REST API through urllib, base `DEADMAN_GITHUB_API` (default `https://api.github.com`). Secret files are read at send time and refused if a symlink, not owned by the running user, or group/other readable; the secret never appears in an error. Each HTTP call times out at 10 s. One failing backend never stops the others (`deliver()`).
+`file:DIR` writes a file per alert. `ntfy:TOPIC_FILE` POSTs the text to `DEADMAN_NTFY_URL` (default `https://ntfy.sh`) with `Title` and `Priority` headers (alert high, recovered default). `github:TOKEN_FILE:OWNER/REPO` opens one issue per key (a hidden marker in the body stops a retry opening a twin); recovered comments and closes it. It uses the REST API through urllib, base `DEADMAN_GITHUB_API` (default `https://api.github.com`). `hc:URL_FILE` (the deadman's email channel, decision 0168) uses Healthchecks: URL_FILE (mode 0600, outside the repo) holds the project ping URL `https://hc-ping.com/PING_KEY`. Each alert key gets its own check, slug = key lowercased with anything outside `[a-z0-9-]` turned into `-`, auto-created with `?create=1`. Alert: POST `URL/SLUG/fail` with the text (cut to 100000 bytes), so Healthchecks emails "down"; recovered: POST `URL/SLUG`, which clears only that check. A ping cannot set period or grace, so an auto-created check (1 day + 1 h) would later email "late"; to stop that, every `deadman-check` run sends a success ping to each known check whose alert is closed (list in `DEADMAN_DIR/hc-slugs.json`). Test base: `DEADMAN_HC_URL` replaces scheme and host. `ntfy:` stays for anyone who uses the app.
+
+Secret files are read at send time and refused if a symlink, not owned by the running user, or group/other readable; the secret never appears in an error. Each HTTP call times out at 10 s. One failing backend never stops the others (`deliver()`).
 
 Tests: `bash tests/test_deadman.sh` (unit tests, scenarios `deadman-stopped-clock` for E4 and `vps-stopped`, two mutations).

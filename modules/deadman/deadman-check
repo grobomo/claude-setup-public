@@ -103,6 +103,10 @@ def main():
     t = now()
     st = check(d, chans, t)
     bst = check_backup(d, chans, t)
+    open_keys = [x["key"] for x in (st, bst) if x.get("open")]
+    for name, err in channels.tick(chans, open_keys).items():
+        if err:
+            print("deadman-check: %s tick failed: %s" % (name, err), file=sys.stderr)
     push = os.environ.get("DEADMAN_PUSH_CMD")
     if push:
         try:
