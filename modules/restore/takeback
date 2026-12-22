@@ -245,7 +245,7 @@ def take_epoch(st, d):
         new = cur  # a killed run bumped but did not record it
     else:
         raise Fail(2, "epoch is %d, expected %d or %d: someone else moved it" % (cur, vps, vps + 1))
-    with open(os.path.join(d, "vps-fenced.txt"), "w") as f:
+    with open(os.path.join(d, "vps-fenced.txt"), "w") as f:  # plain-write: a note, rewritten whole on a re-run
         f.write("VPS copy at epoch %d is fenced: the epoch is now %d.\n" % (vps, new))
     st.set(epoch_new=new)
     say("epoch %d -> %d, VPS copy fenced" % (vps, new))
