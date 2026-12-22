@@ -641,10 +641,21 @@ def run(cmd, *args):
 def note(n, text):
     """A card note that must never block the move (#645): secretary
     refuses even --no-ask while the card has an open ask marker (it
-    would hide the buttons). Say so on stderr and go on."""
-    if run(SECRETARY, "say", "--no-ask", "--as", "L4 service",
-           f"{board_repo()}#{n}", text):
-        print(f"#{n} note not posted (open ask?)", file=sys.stderr)
+    would hide the buttons). Say why on stderr (#2040: the rc and the
+    first stderr line) and go on."""
+    if not SECRETARY:
+        return
+    try:
+        r = subprocess.run([SECRETARY, "say", "--no-ask", "--as", "L4 service",
+                            f"{board_repo()}#{n}", text],
+                           capture_output=True, text=True)
+    except OSError as e:
+        print(f"#{n} note not posted: cannot run secretary: {e}", file=sys.stderr)
+        return
+    if r.returncode:
+        lines = (r.stderr or "").strip().splitlines()
+        why = lines[0] if lines else "no stderr"
+        print(f"#{n} note not posted: rc={r.returncode}: {why}", file=sys.stderr)
 
 
 def retire_steps(cards):
@@ -808,12 +819,17 @@ def queue_ask(run_url):
             # #652: `after` never ran for these (gh was down, run already
             # marked seen): move them now, and keep them out of the ask,
             # which would otherwise list a card the plan does not hold.
+            moved = []
             for n, _ in passed:
                 if run(BOARD, "move", str(n), "Queued") == 0:
+                    moved.append(n)
                     note(n, "gsu batch: your steps passed. Back to you.")
                 else:
                     print(f"#{n} move to Queued failed: retry next run",
                           file=sys.stderr)
+            # #2040: as `after` does (#760): a moved card's steps are
+            # done; only cards whose move worked (a failed move retries).
+            retire_steps(moved)
             gone = {n for n, _ in passed}
             cards = [c for c in cards if c[0] not in gone]
     issues = gh_api("--paginate", f"repos/{repo}/issues?state=open&per_page=100")
