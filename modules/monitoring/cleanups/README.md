@@ -5,6 +5,8 @@ Phase 6 step 6b-1 (#1861, part of #1728). `cleanups.timer` fires every minute; `
 
 Jobs and cadence: snapshot-disk-fill 1 min, log-memory-hogs 2 min, check-disk-usage 15 min, archive-done-cards daily, clean-claude-scratch daily, prune-podman-images weekly. Each has its own `timeout`.
 
+A failed job is due again after min(period, 3600 s) (#2001).
+
 Changes from the old timers: no RandomizedDelaySec or Persistent= (a missed daily job runs at the next minute after a boot, because its stamp is old); per-job MemoryMax= is gone.
 
 Test: `bash modules/monitoring/cleanups/tests/test_cleanups.sh`.
