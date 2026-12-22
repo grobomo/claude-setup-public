@@ -1,8 +1,8 @@
 # 0169: Phase 8 failover plan: epoch fence, manual promotion, no replication tool (#2039)
-<!-- Index: 0169 Phase 8 failover plan choices || proposed, awaits the manager -->
+<!-- Index: 0169 Phase 8 failover plan choices || accepted -->
 Topics: deploy-and-services security
 
-Status: proposed, 2026-12-22. Part of #1728. Nothing is built. The manager accepts or changes it on #1728; an accepted record is replaced by a new one, not edited.
+Status: accepted, 2026-12-22 (the manager, on PR 1792). Part of #1728. Nothing is built. Change it only with a new record that supersedes this one.
 
 ## Context
 wiki/plans/rebuild-phase-8.md plans failover after Phase 7's restore drill: how a standby takes over without a second writer.
@@ -12,10 +12,12 @@ wiki/plans/rebuild-phase-8.md plans failover after Phase 7's restore drill: how 
 - Who promotes: a person or the manager; or the deadman automatically.
 - Replication: keep per-tick backups, or add Litestream.
 
-## Choice (proposed)
+## Choice (accepted)
 - A, with C as an optional switch, off by default.
 - A person or the manager promotes; the deadman only alerts.
 - Keep per-tick backups; no Litestream now.
+
+Manager decisions on the open choices (plan section 9): 1 only the manager promotes, no automatic promotion; 2 no promotion until the old host is confirmed off by console; 3 self-fence lease off; 4 wait for X6 before card 1; 5 no Litestream review for now.
 
 ## Why
 - B leaves a returning old host or a stale client free to write; A refuses them in the write transaction.

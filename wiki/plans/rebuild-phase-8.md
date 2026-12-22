@@ -1,8 +1,8 @@
 # Plan: rebuild Phase 8 (failover: epoch fence and promotion runbook) (#2039)
-<!-- Index: Rebuild Phase 8 sub-plan || proposed (0169), epoch fence on hub writes, promotion runbook; part of #1728 -->
+<!-- Index: Rebuild Phase 8 sub-plan || accepted (0169), epoch fence on hub writes, promotion runbook; part of #1728 -->
 Topics: deploy-and-services security
 
-Status: proposed, 2026-12-22. Nothing here is built or installed. The open choices are in section 9 and decision 0169 (wiki/decisions/0169-phase8-failover-plan.md). Phase 8 starts only after Phase 7's real drill (X6) has run and its numbers are on #1728.
+Status: accepted, 2026-12-22. Nothing here is built or installed. The manager's decisions are in section 9 and decision 0169 (wiki/decisions/0169-phase8-failover-plan.md). Phase 8 starts only after Phase 7's real drill (X6) has run and its numbers are on #1728.
 
 Sub-plan for Phase 8 of wiki/plans/rebuild-master-plan.md (section 10 lists Phase 8 as later and outside the dates). It builds on wiki/plans/rebuild-phase-1.md (the hub, its contract and backup) and wiki/plans/rebuild-phase-7.md (backup to the VPS, restore, takeback). Part of #1728. Facts about the code below were read on main on 2026-12-22.
 
@@ -13,6 +13,17 @@ Phase 7 gives an alert plus a tested restore that a person starts. Phase 8 adds 
 Exit (proposed): with the main host stopped, the VPS alerts within 37 min of the last ping (the master's 35 min, read as in Phase 7), a person promotes the VPS, and the hub takes writes on the VPS within 60 min of the alert, with at most one tick (15 min) of data lost. After that, every write with an old epoch is refused (409), on the VPS and on a returning main host. The proof is harness scenarios (section 4) plus one live drill.
 
 Not in scope: automatic promotion (section 3, a manager choice), a third host, replication tools (section 7), running the runner or workers on the VPS (as in Phase 7, the promoted hub answers reads and takes writes, and nothing dispatches runs until the manager says so).
+
+## Phases
+
+Build in this order (details and files in section 8). Each is one card.
+
+1. Hub fence table and epoch check in the write path (card 1; starts after X6).
+2. Hub contract v6 (card 2) and the epoch-authority script (card 4), side by side.
+3. Backup carries the epoch (card 3).
+4. Promote script and abort (card 5), then takeback bumps the epoch (card 6).
+5. Failover harness scenarios (card 7).
+6. Install how-to, drill script, exit report (card 8).
 
 ## 1. Why a standby needs a fence
 
@@ -191,7 +202,7 @@ sudo systemctl edit claude-hub
 
 ## 7. Community advice and existing projects
 
-Labelled opinion and docs, from web search on 2026-12-22. Reddit could not be read by this run (blocked); the PR body asks the quarantined reader. Stack Exchange threads did not come up in the search either, so none is cited: a fix run may add them.
+Labelled opinion and docs, from web search on 2026-12-22. Reddit could not be read by this run (blocked). The router's reader also returned no usable summary (it could not fetch Reddit), so no Reddit opinion is counted. Stack Exchange threads did not come up in the search either, so none is cited: a fix run may add them.
 
 Official or primary:
 
@@ -226,13 +237,13 @@ Each is one PR under about 400 changed lines (wiki/worker-notes.md); a card over
 
 Order: 1, then 2 and 4 side by side, then 3, 5, 6, then 7, then 8. Card 2 edits the contract, so it runs on one worker (Phase 1 rule). Hub cards come before any worker uses the header; the header is optional for one release.
 
-## 9. Open choices (manager)
+## 9. Decided (manager, 2026-12-22)
 
-1. Who may promote: a person or the manager only (proposed), or automatic after a third vote later.
-2. Rule: no promotion unless the old host is confirmed off by console (proposed: yes).
-3. Self-fence lease: off (proposed), or on at 20 min.
-4. Whether to wait for X6 before card 1 (proposed: yes, since the budget depends on it).
-5. Whether Litestream is worth a rule 6 review later (proposed: no, until the 15-min loss is a problem).
+1. Who may promote: the manager only; no automatic promotion.
+2. No promotion until the old host is confirmed off by console: yes.
+3. Self-fence lease: off.
+4. Wait for X6 before card 1: yes.
+5. Litestream rule 6 review: not for now.
 
 ## Sources
 
@@ -251,4 +262,4 @@ Docs and opinion (labelled in section 7):
 - Fencing a Postgres primary (ClickHouse blog): https://clickhouse.com/zh/blog/fencing-a-postgres-primary-that-might-still-be-alive
 - Split brain and fencing tokens (codemia): https://codemia.io/archive/split-brain-and-fencing-tokens
 
-Community (Reddit): not read by this run; asked through the PR body.
+Community (Reddit): not read; the router's reader could not fetch it either.
