@@ -48,6 +48,18 @@ def _copy(src, dst):
     return last
 
 
+def read_epoch(db):
+    """Epoch from the hub's fence table (#2070); 0 while the table is absent."""
+    c = sqlite3.connect("file:%s?mode=ro" % db, uri=True, timeout=5)
+    try:
+        row = c.execute("SELECT epoch FROM fence").fetchone()
+        return int(row[0]) if row else 0
+    except sqlite3.Error:
+        return 0
+    finally:
+        c.close()
+
+
 def backup(src, dst):
     """Returns the last event id in the copy."""
     return _copy(src, dst)

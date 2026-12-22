@@ -12,7 +12,8 @@ Checks, in order; any failure keeps every old copy and logs receive-failed:
   disk below RECEIVE_DISK_MAX_PCT (80), sizes under RECEIVE_MAX_BYTES,
   size and SHA-256 equal the manifest, PRAGMA integrity_check = ok on the
   copy here, MAX(event.id) equals manifest last_event_id, the target name
-  is free (no file, no symlink). Then: rename into place, write backup-ok,
+  is free (no file, no symlink), manifest epoch (missing = 0, #2070) not
+  lower than the highest epoch among the held manifests. Then: rename into place, write backup-ok,
   prune (keep the newest 8, plus the newest of each of the last 7 days).
 
 env: RECEIVE_DIR (~/backups), DEADMAN_DIR (~/deadman, gets backup-ok),
@@ -133,6 +134,26 @@ def check(db_tmp, manifest, cap):
         raise Refused("event id %r != manifest %r" % (last, manifest.get("last_event_id")))
 
 
+def epoch_of(manifest):
+    """Epoch in a manifest; a missing one (Phase 7 backup) is 0, junk is refused."""
+    e = manifest.get("epoch", 0)
+    if not isinstance(e, int) or isinstance(e, bool) or e < 0:
+        raise Refused("bad manifest epoch: %r" % (e,))
+    return e
+
+
+def newest_epoch(d):
+    """Highest epoch among the held manifests; unreadable ones count as 0."""
+    best = 0
+    for t in copies(d):
+        try:
+            with open(os.path.join(d, "hub-%d.json" % t)) as f:
+                best = max(best, epoch_of(json.load(f)))
+        except (OSError, ValueError, Refused, AttributeError):
+            pass
+    return best
+
+
 def copies(d):
     ticks = set()
     for n in os.listdir(d):
@@ -177,6 +198,9 @@ def receive(stream, d, deadman_dir):
     tick, db_tmp, manifest = read_stream(stream, d, cap)
     try:
         check(db_tmp, manifest, cap)
+        ep, held = epoch_of(manifest), newest_epoch(d)
+        if ep < held:
+            raise Refused("stale epoch %d < %d held" % (ep, held))
         db = os.path.join(d, "hub-%d.db" % tick)
         js = os.path.join(d, "hub-%d.json" % tick)
         for p in (db, js):

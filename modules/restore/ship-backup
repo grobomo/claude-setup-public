@@ -63,6 +63,7 @@ def build(db, work):
     last = load_backup_module().backup(db, copy)
     with open(copy, "rb") as f:
         data = f.read()
+    epoch = load_backup_module().read_epoch(copy)
     c = sqlite3.connect("file:%s?mode=ro" % copy, uri=True)
     try:
         ver = c.execute("SELECT COALESCE(MAX(version),0) FROM schema_version").fetchone()[0]
@@ -71,7 +72,7 @@ def build(db, work):
     finally:
         c.close()
     man = {"last_event_id": last, "sha256": hashlib.sha256(data).hexdigest(),
-           "size": len(data), "schema_version": ver, "hub_time": tick, "commit": commit()}
+           "size": len(data), "schema_version": ver, "epoch": epoch, "hub_time": tick, "commit": commit()}
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as t:
         for name, b in (("hub-%d.db" % tick, data),
