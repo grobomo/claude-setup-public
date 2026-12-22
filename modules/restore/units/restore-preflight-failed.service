@@ -1,0 +1,10 @@
+# Runs only through OnFailure= of restore-preflight.service (no timer).
+# Sends one alert on every deadman channel (same env file as the check).
+[Unit]
+Description=Tell a person that the restore preflight failed
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=-%h/.config/claude-vps/deadman.env
+ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/restore/alert-preflight-failed
