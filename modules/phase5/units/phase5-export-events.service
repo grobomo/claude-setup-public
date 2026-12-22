@@ -1,0 +1,11 @@
+# User unit (#2159). Writes the events file phase5-measure reads.
+[Unit]
+Description=Export phase 5 events (hub journal, secretary DB and log)
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=-%h/.config/claude-vps/phase5-shadow.env
+ExecStart=%h/claude-setup/tools/phase5-export-events
+TimeoutStartSec=120
+Nice=10
