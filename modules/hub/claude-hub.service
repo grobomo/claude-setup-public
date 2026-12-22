@@ -1,0 +1,30 @@
+# claude-hub.service (#1792 draft, installed by install-hub.sh #1983).
+# Static user and group claude-hub: group members (the accounts on
+# the installer line) may connect; the folder is 0750, socket 0660.
+# Checked in CI by `systemd-analyze verify`
+# (tests/test_harness_rca_1792.sh, tests/test_install_hub.sh).
+[Unit]
+Description=claude-setup hub (tasks, leases, journal) on a Unix socket
+After=local-fs.target
+
+[Service]
+Type=simple
+User=claude-hub
+Group=claude-hub
+ExecStart=/usr/bin/python3 -I /opt/claude-setup/modules/hub/hub.py --socket %t/claude-hub/hub.sock --socket-mode 0660 --db %S/claude-hub/hub.db --tokens %E/claude-hub/tokens.json
+RuntimeDirectory=claude-hub
+RuntimeDirectoryMode=0750
+StateDirectory=claude-hub
+StateDirectoryMode=0700
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

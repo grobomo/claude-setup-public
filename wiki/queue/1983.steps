@@ -1,0 +1,15 @@
+# Phase 5 hub install: unit, socket group, tokens (#1983, part of #1728)
+# Pins the hub and its unit into /opt/claude-setup/modules/hub (root-owned), then install-hub.sh makes the system user and group claude-hub, adds the manager account to the group, writes one token per account (/etc/claude-hub/tokens.d/ACCOUNT, owner the account, 0400; map tokens.json owner claude-hub, 0400; never printed), installs claude-hub.service and starts it. Workers are added later by re-running the installer with their accounts (tokens kept). Idempotent. Check: each gsu-file is re-hashed; the installer ends 'Done:'; check-hub-socket.sh ends 'ok: hub socket check' (member reaches /health, nobody is refused). Undo: systemctl disable --now claude-hub.service; rm /etc/systemd/system/claude-hub.service; systemctl daemon-reload; rm -rf /opt/claude-setup/modules/hub /etc/claude-hub /var/lib/claude-hub (deletes the DB); userdel claude-hub.
+gsu-file modules/hub/hub.py /opt/claude-setup/modules/hub/hub.py 8e7d116817683cac863c5b7089036aa8f4bfebd2dbc79bea45e201721b42dabd
+gsu-file modules/hub/routes.py /opt/claude-setup/modules/hub/routes.py 47c028c0d8b5ef327e22e7a313e2c4531bcbdec26256e1578a6208073f1ea63b
+gsu-file modules/hub/store.py /opt/claude-setup/modules/hub/store.py 83065b994f6859533f42f1d7f28190a788a202e222bfcee79d4223a754d1943a
+gsu-file modules/hub/contract/hub-api.json /opt/claude-setup/modules/hub/contract/hub-api.json fe0fc7ea2e7c2f80cbfc6eca04abed28a1fb54b41b336f9116bb22db7d374568
+gsu-file modules/hub/migrations/001-init.sql /opt/claude-setup/modules/hub/migrations/001-init.sql 1b26cb6cffa11b63b28e7b327430a2011914441e9f469b42d543e710f7bfd837
+gsu-file modules/hub/migrations/002-case-v2.sql /opt/claude-setup/modules/hub/migrations/002-case-v2.sql b2abbb5d9785ceb50e1caf29635835e52d20a33dabe1cec45d99e90f2c7b71f4
+gsu-file modules/hub/migrations/003-case-v3.sql /opt/claude-setup/modules/hub/migrations/003-case-v3.sql 55093a0eda4829ed7f502747ce4cce9eefff4c9a98e565e6de371ae7b09c9a89
+gsu-file modules/hub/migrations/004-task-hold.sql /opt/claude-setup/modules/hub/migrations/004-task-hold.sql 4a3d0ee47f367aabaa8e1ddce7c625f4c4ebe23f97a7005535b8167ca51ae87d
+gsu-file modules/hub/claude-hub.service /opt/claude-setup/modules/hub/claude-hub.service 992b49d09002f042b31785d702964159894feed1249fa09163646cba32fdb2d1
+gsu-file modules/hub/install-hub.sh /opt/claude-setup/modules/hub/install-hub.sh ad4c8a1c46d678aa9af7025af7e186e0c02df00a99f56f22b3b4de85bb6a8d8f
+gsu-file tests/live/check-hub-socket.sh /opt/claude-setup/tests/live/check-hub-socket.sh b9a9486d79cea561fbd9858a3490a42b86697561094b65ac87177819c9445910
+/opt/claude-setup/modules/hub/install-hub.sh claude
+/opt/claude-setup/tests/live/check-hub-socket.sh claude

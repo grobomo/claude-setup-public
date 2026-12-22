@@ -30,12 +30,12 @@ for d in tests/harness/scenarios/rca-*/; do
     if ls wiki/rca/"$n"-*.md >/dev/null 2>&1 && grep -q "wiki/rca/$n-" "$d/steps"; then ok "$(basename "$d") cites wiki/rca/$n"; else bad "$(basename "$d"): no wiki/rca/$n record cited"; fi
 done
 if command -v systemd-analyze >/dev/null; then
-    cp modules/hub/hub.service.draft "$T/claude-hub.service"
+    cp modules/hub/claude-hub.service "$T/claude-hub.service"
     # verify also loads host units; their warnings are not ours (#1792 fix)
     rc=0; v=$(systemd-analyze verify "$T/claude-hub.service" 2>&1) || rc=$?
     mine=$(printf '%s\n' "$v" | grep 'claude-hub' || true)
-    if [ "$rc" = 0 ] && [ -z "$mine" ]; then ok "hub.service.draft verifies"; else bad "hub.service.draft (rc $rc): ${mine:-$v}"; fi
+    if [ "$rc" = 0 ] && [ -z "$mine" ]; then ok "claude-hub.service verifies"; else bad "claude-hub.service (rc $rc): ${mine:-$v}"; fi
 else
-    echo "skip hub.service.draft: no systemd-analyze"
+    echo "skip claude-hub.service: no systemd-analyze"
 fi
 if [ "$fails" = 0 ]; then echo "PASS test_harness_rca_1792"; else echo "FAILED $fails"; exit 1; fi

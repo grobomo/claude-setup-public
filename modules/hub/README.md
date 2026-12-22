@@ -35,7 +35,11 @@ In test mode the hub reads its time from the file named by the environment varia
 
 ## Real hub (#1766)
 
-- Run it: `python3 modules/hub/hub.py --socket PATH --db FILE --tokens FILE`. Tokens file: JSON `{"TOKEN": {"agent": "ID", "role": "ROLE"}}`; an unknown token gets 401. The socket is created owner-only (mode 0600). Nothing installs or starts it yet (Phase 5).
+- Run it: `python3 modules/hub/hub.py --socket PATH --db FILE --tokens FILE`. Tokens file: JSON `{"TOKEN": {"agent": "ID", "role": "ROLE"}}`; an unknown token gets 401. The socket is created owner-only (mode 0600); `--socket-mode 0660` opens it to the group (the unit uses it, #1983).
 - `--test-mode` adds `/_test/advance` and `/_test/reset`, reads `HUB_CLOCK_FILE` if set, and without `--tokens` takes the token as the agent name (like the stub).
 - `routes.py` has one method per contract route; every write runs in one `Store.write` transaction together with its event and its saved Idempotency-Key answer. One writer lock covers the idempotency check, lazy expiry and the write, so a claim is atomic.
 - Tests: `python3 -I tests/hub/test_contract.py --target hub` (the same file as the stub) and `python3 -I tests/hub/test_hub.py` (token file, no test routes outside test mode, data kept over a restart).
+
+## Install (Phase 5, #1983)
+
+`claude-hub.service` runs the hub as the static system user and group `claude-hub` from a pinned copy in `/opt/claude-setup/modules/hub`. `install-hub.sh MANAGER [WORKER...]` (root, via gsu: `wiki/queue/1983.steps`) makes the user, adds each account to the group (members may connect: `/run/claude-hub` is 0750, the socket 0660), writes one token per account to `/etc/claude-hub/tokens.d/ACCOUNT` (owner the account, 0400) and the hub's map `/etc/claude-hub/tokens.json` (owner claude-hub, 0400), and starts the unit. Test: `bash tests/test_install_hub.sh`. Live check: `tests/live/check-hub-socket.sh USER`.

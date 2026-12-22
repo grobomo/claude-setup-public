@@ -122,7 +122,7 @@ Undo: delete the line from authorized_keys (key stops working at once). `ssh -i 
 
 ### 4. Units
 
-Gap: no real unit file for these is on main. The clock and hub units are drafts (`modules/clock/clock.service`, `clock.timer`, `modules/hub/hub.service.draft`, "not installed"). No unit exists for `deadman-check` (1-min timer) or the daily `restore-hub --preflight`. Write them in the build step, from the drafts. What is needed and where:
+Gap: no real unit file for these is on main. The clock and hub units are drafts (`modules/clock/clock.service`, `clock.timer`, `modules/hub/claude-hub.service`, installed by `wiki/queue/1983.steps`, #1983). No unit exists for `deadman-check` (1-min timer) or the daily `restore-hub --preflight`. Write them in the build step, from the drafts. What is needed and where:
 
 | unit | host | kind |
 |------|------|------|
