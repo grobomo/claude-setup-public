@@ -17,9 +17,12 @@ import importlib.util
 import os
 import sqlite3
 import subprocess
+import sys
 import time
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(_HERE, "..", "..", "tools"))
+from atomic_write import write_atomic  # noqa: E402
 
 
 def _load(name, f):
@@ -113,8 +116,7 @@ def tick(hub, db_path, outbox_dir, now, state=None):
         else:
             tries[key] = tries.get(key, 0) + 1
             os.makedirs(os.path.dirname(tp) or ".", exist_ok=True)
-            with open(tp, "w") as f:
-                json.dump(tries, f)
+            write_atomic(tp, json.dumps(tries))
     old = shadow.read_old(db_path)
     rows = shadow.run([i for i, _ in items], old, box.drafts(), now)
     new = []
