@@ -55,9 +55,8 @@ class Base(unittest.TestCase):
         self.good = make_db(os.path.join(self.t.name, "src.db"), 5)
         self.env = dict(os.environ, RECEIVE_DIR=self.d, DEADMAN_DIR=self.dd,
                         RECEIVE_CLOCK_FILE=self.clock, PYTHONPATH="")
-        for k in ("RECEIVE_MAX_BYTES", "HUB_CLOCK_FILE"):
+        for k in ("RECEIVE_FAKE_DISK_PCT", "RECEIVE_MAX_BYTES", "HUB_CLOCK_FILE"):
             self.env.pop(k, None)
-        self.env["RECEIVE_FAKE_DISK_PCT"] = "1"  # not the host's disk (#2070)
 
     def set_clock(self, t):
         with open(self.clock, "w") as f:
