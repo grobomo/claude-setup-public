@@ -12,7 +12,9 @@ no gh call, no hub call. In shadow it
 Matching is by (pr, sha), never by PR number alone.
 Never writes to GitHub, the board or the secretary DB. gh_json refuses any
 command that is not `pr list` or `pr view`.
-Env: PHASE5_MANAGER_LOGIN (only that account's reviews count; unset = all).
+Env: PHASE5_PR_REPO (OWNER/NAME, required: every gh call gets -R, because
+the unit runs in the home dir, not in a git checkout);
+PHASE5_MANAGER_LOGIN (only that account's reviews count; unset = all).
 """
 import calendar
 import importlib.util
@@ -44,11 +46,14 @@ def _epoch(iso):
     return calendar.timegm(time.strptime(iso, "%Y-%m-%dT%H:%M:%SZ"))
 
 
-def gh_json(args):
+def gh_json(args, repo):
     """Run a read-only gh command; JSON out. Anything else is refused."""
     if tuple(args[:2]) not in READ_ONLY:
         raise ValueError("gh: only pr list / pr view are allowed: %r" % (args[:2],))
-    r = subprocess.run(["gh"] + list(args), capture_output=True, text=True, timeout=60)
+    if not repo:
+        raise ValueError("gh: repo (-R) is required")
+    cmd = ["gh"] + list(args[:2]) + ["-R", repo] + list(args[2:])
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
     if r.returncode != 0:
         raise RuntimeError("gh failed: %s" % r.stderr.strip()[:200])
     return json.loads(r.stdout or "null")
@@ -93,13 +98,13 @@ def review_answers(pr, reviews, login=None):
     return out
 
 
-def read_github(login=None, gh=gh_json):
+def read_github(login=None, gh=gh_json, repo=None):
     """(prs, reviews) for the open PRs. GET only."""
     prs, reviews = [], []
-    for p in gh(["pr", "list", "--state", "open", "--limit", "100", "--json", "number"]) or []:
+    for p in gh(["pr", "list", "--state", "open", "--limit", "100", "--json", "number"], repo) or []:
         n = p["number"]
         d = gh(["pr", "view", str(n), "--json",
-                "headRefOid,files,reviews,statusCheckRollup"]) or {}
+                "headRefOid,files,reviews,statusCheckRollup"], repo) or {}
         sha = d.get("headRefOid")
         if not sha:
             continue
@@ -126,11 +131,11 @@ def read_verdicts(hub, prs):
     return out
 
 
-def tick(hub, now, state=None, gh=gh_json, login=None):
+def tick(hub, now, state=None, gh=gh_json, login=None, repo=None):
     """Returns the rows newly written ([] when the switch is not shadow)."""
     if live.cutover.get(rs.PAIR, state) != "shadow":
         return []
-    prs, reviews = read_github(login, gh)
+    prs, reviews = read_github(login, gh, repo)
     rows = rs.compare(prs, read_verdicts(hub, prs), reviews, now)
     new = []
     for r in rows:
@@ -144,10 +149,15 @@ def tick(hub, now, state=None, gh=gh_json, login=None):
 
 
 def main():
+    repo = os.environ.get("PHASE5_PR_REPO")
+    if not repo:
+        print("review shadow tick: PHASE5_PR_REPO (OWNER/NAME) is not set; "
+              "add it to phase5-shadow.env", file=sys.stderr)
+        return 2
     if live.cutover.get(rs.PAIR) != "shadow":
         return 0
     hub = live.HubClient(os.environ["HUB_SOCKET"], token="review-shadow")
-    rows = tick(hub, int(time.time()), login=os.environ.get("PHASE5_MANAGER_LOGIN"))
+    rows = tick(hub, int(time.time()), login=os.environ.get("PHASE5_MANAGER_LOGIN"), repo=repo)
     print("review shadow tick: %d new ledger rows" % len(rows))
     return 0
 

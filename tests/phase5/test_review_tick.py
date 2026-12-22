@@ -30,8 +30,9 @@ def iso(t):
 FAKE_GH = """#!/bin/sh
 # fake gh: GET-like reads only (pr list, pr view); anything else is logged and fails
 echo "$*" >> "$FAKE_GH_DIR/calls"
+if [ "$3" != "-R" ] || [ "$4" != "o/r" ]; then echo "no -R: $*" >&2; exit 98; fi
 if [ "$1 $2" = "pr list" ]; then cat "$FAKE_GH_DIR/list.json"; exit 0; fi
-if [ "$1 $2" = "pr view" ]; then cat "$FAKE_GH_DIR/view-$3.json"; exit 0; fi
+if [ "$1 $2" = "pr view" ]; then cat "$FAKE_GH_DIR/view-$5.json"; exit 0; fi
 echo "WRITE $*" >> "$FAKE_GH_DIR/writes"
 exit 99
 """
@@ -111,7 +112,7 @@ class Tick(unittest.TestCase):
             f.write(word + "\n")
 
     def tick(self):
-        return rt.tick(self.hub, NOW, self.state)
+        return rt.tick(self.hub, NOW, self.state, repo="o/r")
 
     def writes(self):
         return os.path.exists(os.path.join(self.gd, "writes"))
@@ -149,8 +150,23 @@ class Tick(unittest.TestCase):
                 self.assertTrue(line.startswith(("pr list", "pr view")), line)
         for bad in (["pr", "review", "1"], ["api", "-X", "POST", "x"], ["pr", "merge", "1"]):
             with self.assertRaises(ValueError):
-                rt.gh_json(bad)
+                rt.gh_json(bad, "o/r")
         self.assertFalse(self.writes())  # refused before gh ran
+
+    def test_every_gh_call_has_repo(self):
+        self.switch("shadow")
+        self.tick()
+        with open(os.path.join(self.gd, "calls")) as f:
+            lines = f.read().splitlines()
+        self.assertTrue(lines)
+        for line in lines:
+            self.assertEqual(line.split()[2:4], ["-R", "o/r"], line)
+        with self.assertRaises(ValueError):
+            rt.gh_json(["pr", "list"], None)
+
+    def test_main_without_repo_exits_nonzero(self):
+        os.environ.pop("PHASE5_PR_REPO", None)
+        self.assertEqual(rt.main(), 2)
 
 
 if __name__ == "__main__":
