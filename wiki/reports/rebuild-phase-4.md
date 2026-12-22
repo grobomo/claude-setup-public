@@ -87,11 +87,12 @@ run 3 ok (none)
 
 First run (#1955): blocker. `modules/clock/mirror.py` wrote `user_waiting` and `journal` while `session-brief` read `waiting_user` and `newest_journal`, so the brief lost the user items and the handoff. #1934 changed the writer to the reader's names (and keeps handoffs of running tasks) and changed `manual-session` run 2 to write its mirror with `modules/clock/tick.py` (`HUB_MIRROR`) against the live hub, so the format is tested, not assumed.
 
-Rerun on main 43137c18: `tests/harness/run-scenario --target hub manual-session` (exit 0): run 1 ok (hub), run 2 ok (mirror), run 3 ok (none). Run 2 asserts every part below. To show the brief, I ran a throwaway copy of the scenario (not committed) that also prints run 2's brief, hub killed and clock moved 7 min (exit 0, lines cut to 60 columns):
+Rerun on main 43137c18: `tests/harness/run-scenario --target hub manual-session` (exit 0): run 1 ok (hub), run 2 ok (mirror), run 3 ok (none). Run 2 asserts every part below. To show the brief, I ran a throwaway copy of the scenario (not committed) that also prints run 2's brief, hub killed and clock moved 7 min (exit 0, lines wrapped to 38 columns):
 
 ```
 == SESSION BRIEF ==
-Source: mirror, 7 min old (hub not answering; may be stale)
+Source: mirror, 7 min old (hub not
+  answering; may be stale)
 
 == OPEN CASES (1) ==
 c-1 disk: <<<UNTRUSTED-DATA case
@@ -109,7 +110,8 @@ UNTRUSTED-DATA>>>
 UNTRUSTED-DATA>>>
 
 == WAITING FOR USER (1) ==
-from harness: <<<UNTRUSTED-DATA message
+from harness: <<<UNTRUSTED-DATA
+message
 USER-ITEM
 UNTRUSTED-DATA>>>
 
