@@ -1,14 +1,14 @@
 # Phase 1 exit report: hub and harness (#1953, part of #1728)
-<!-- Index: Report: rebuild Phase 1 exit tests with pasted runs (#1953) || podman path fails in worker sessions, cause named -->
+<!-- Index: Report: rebuild Phase 1 exit tests with pasted runs (#1953) || container path passes in the manager account, fails in worker sessions (#1926) -->
 
-Status: every Phase 1 exit test passes host-direct on the stub and the real hub. **One item still fails: the podman (container) path of the harness fails in worker sessions (seccomp filter from sudo log_subcmds, #1926); it is untested where the filter is absent.**
+Status: every Phase 1 exit test passes host-direct on the stub and the real hub. **The podman (container) path passes in the manager account (no seccomp filter) and fails in worker sessions (seccomp filter from sudo log_subcmds, #1926).**
 
 Plan: wiki/plans/rebuild-phase-1.md, sections "Scope and exit" and "How each exit test runs". All runs below were made on 2026-12-21 on a fresh checkout of main (commit 10358383), host-direct, on the fake clock. Output is pasted as printed; only the last lines are kept.
 
 | Test | What | Result |
 |---|---|---|
 | E1 | contract tests on the stub | pass |
-| E2 | lease scenario on the skeleton | pass host-direct; podman fails (worker session) |
+| E2 | lease scenario on the skeleton | pass host-direct; podman passes in manager account, fails in worker sessions (#1926) |
 | E3 | contract tests on the real hub | pass |
 | E4 | first RCA scenarios | pass on hub, fail on old model |
 | E5 | 1000 parallel claims | pass |
@@ -34,7 +34,7 @@ OK
 ok: all steps and checks passed
 ```
 
-Container path, `tests/harness/run-scenario --container NAME`, rerun 2026-12-22 on main (commit a1b9869d) in a worker session, for `lease-expires`, `rca-0009-handoff-lost` and `rca-0014-many-writers`. All three print the same and exit 1 before any step:
+Container path in a worker session, `tests/harness/run-scenario --container NAME`, rerun 2026-12-22 on main (commit a1b9869d) in a worker session, for `lease-expires`, `rca-0009-handoff-lost` and `rca-0014-many-writers`. All three print the same and exit 1 before any step:
 
 ```
   {
@@ -53,7 +53,16 @@ FAIL: container cannot exec mounted
 exit 1
 ```
 
-Cause: grep Seccomp /proc/self/status shows Seccomp: 2 and Seccomp_filters: 1 here. The #2008 and #2014 fixes (git in the image) are not the blocker; the probe tools/check-container-exec fails first, on a script bind-mounted into the container (lesson 1926). The same command passes in an account without the filter (the manager's shell has 0 filters), so a pasted passing run needs that account. Not a worker job: the fix is a sudo/policy change. Host-direct (above) is the plan's stated fallback. Fewer lines are shown than printed; only the last lines are kept, with line breaks added for width.
+Cause: grep Seccomp /proc/self/status shows Seccomp: 2 and Seccomp_filters: 1 here. The #2008 and #2014 fixes (git in the image) are not the blocker; the probe tools/check-container-exec fails first, on a script bind-mounted into the container (lesson 1926). The same command passes in an account without the filter: see the pasted run below. Not a worker job: the fix is a sudo/policy change. Host-direct (above) is the plan's stated fallback. Fewer lines are shown than printed; only the last lines are kept, with line breaks added for width.
+
+Container path, manager account (no seccomp filter): 2026-12-22 on main (commit a1b9869d), `Seccomp_filters: 0`. For each of `lease-expires`, `rca-0009-handoff-lost` and `rca-0014-many-writers`, `tests/harness/run-scenario --container NAME` printed:
+
+```
+ok check-container-exec: podman runs
+  mounted scripts
+ok: all steps and checks passed
+exit 0
+```
 
 ## E3: contract tests, real hub
 
