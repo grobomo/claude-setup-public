@@ -79,7 +79,7 @@ export ALARM_AGENT_FILE=1
 reset; inbox "$KEY"; go
 chk "live: one card with 3 labels" '[ "$(n board.log)" = 1 ] && has board.log "worker-ok" && has board.log "alarm" && has board.log "P1"'
 chk "card body: fixed Plan, L2 check, key marker" 'has body.copy "^Plan: fix alarm" && has body.copy "L2 check: wrong: WHY" && has body.copy "alarm-key: worker:claude2"'
-chk "comment: L2 dispatch, wrapped data" 'has sec.log "say --no-ask --as L2 dispatch o/board#900 Brief: <untrusted-data"'
+chk "comment: L2 dispatch, wrapped data" 'has sec.log "say --no-ask --as L2 dispatch o/board#900 Brief: alarm key: " && has sec.log "^My reading, I think: <untrusted-data"'
 chk "brief carries its own Evidence part, kept file exists (#2165)" 'has sec.log "Evidence: .*kept-output/alarm-" && [ -n "$(ls $STATE_DIR/kept-output/alarm-*.txt 2>/dev/null)" ]'
 chk "handoff file has key -> card" 'python3 -c "import json,sys;sys.exit(json.load(open(sys.argv[1])).get(sys.argv[2])!=900)" $STATE_DIR/alarm-handoffs.json "$(python3 -c "print(\"$KEY\")")"'
 touch "$T/open"; inbox 'worker:claude2 STUCK PR: #700 PR #55 still needs a fix'
@@ -141,5 +141,36 @@ chk "tier P path in L2 plan is allowed (0134)" '[ "$(ev l4)" = 0 ] && [ "$(ev fi
 reset; touch "$T/sec.refuse"; inbox "$KEY"; go
 chk "refused brief: say_refused logged with err and text" '[ "$(ev say_refused)" = 1 ] && grep say_refused "$L" | grep -q "GATEMARK" && grep say_refused "$L" | grep -q "Brief: "'
 rm -f "$T/sec.refuse"
+
+# #2178: the Evidence file holds what L2 was given, not its answer.
+# Fake gate: each line before "My reading, I think:" must be in the file.
+cat >"$T/gate.py" <<'PY'
+import re, sys
+t = open(sys.argv[1]).read()
+m = re.search(r"Evidence: (\S+)", t)
+ev = open(m.group(1)).read() if m else ""
+bad = []
+for ln in t.split("My reading, I think:")[0].splitlines():
+    ln = re.sub(r"^Brief: ", "", ln).strip()
+    if ln and ln not in ev:
+        bad.append(ln)
+if bad:
+    print("evidence says no: " + "; ".join(bad), file=sys.stderr)
+    sys.exit(2)
+PY
+mk sec 'echo "$@" >>'"$T"'/sec.log
+for a; do last=$a; done
+printf "%s" "$last" >'"$T"'/brief.copy
+python3 -I '"$T"'/gate.py '"$T"'/brief.copy; exit $?'
+reset; inbox "$KEY"; go
+EV=$(ls "$STATE_DIR"/kept-output/alarm-*.txt | head -1)
+chk "gate passes: brief quotes an input line" '[ "$(ev filed)" = 1 ] && [ "$(ev say_refused)" = 0 ]'
+chk "evidence file has the inputs (key, runbook, log)" 'grep -q "^alarm key: worker:claude2" "$EV" && grep -q "fix runs used up" "$EV"'
+chk "evidence file holds no model output" '! grep -q "flaky test\|Check the failing job log\|tests/x.sh" "$EV"'
+chk "brief puts the cause under My reading, I think:" 'tr "\n" " " <"$T/brief.copy" | grep -q "My reading, I think: .*flaky test"'
+printf 'Brief: alarm key: made up\nMy reading, I think: x\nEvidence: %s\n' "$EV" >"$T/bad.copy"
+chk "gate refuses a line the inputs cannot back" '! python3 -I "$T/gate.py" "$T/bad.copy" 2>/dev/null'
+printf 'Brief: Cause: flaky test\nEvidence: %s\n' "$EV" >"$T/bad2.copy"
+chk "gate refuses a model cause stated as fact" '! python3 -I "$T/gate.py" "$T/bad2.copy" 2>/dev/null'
 
 echo "$P passed, $F failed"; [ "$F" = 0 ]
