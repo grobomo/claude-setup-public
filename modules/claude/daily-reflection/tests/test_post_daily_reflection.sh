@@ -142,8 +142,8 @@ check("#325 retry: no duplicate scorecard cards",
 d3 = os.path.join(t, "2026-12-14"); os.makedirs(d3)
 for n in ("facts.md", "patterns.md", "proposals.md"):
     open(os.path.join(d3, n), "w").write("## 1. X\n\ny")
-check("board fails -> 2",
-      p.main([d3, T], fake(fail_board=True)) == 2)
+check("#2098 board fails -> comment still posted, rc 0",
+      p.main([d3, T], fake(fail_board=True)) == 0)
 
 # #786: say refused for an open ask: repost once with its marker
 d5 = os.path.join(t, "2026-12-16"); os.makedirs(d5)
@@ -256,5 +256,59 @@ check("#2089 bad evidence line: 2nd say without it, rc 0, alert lists it",
       p.main([d9, T], runner2) == 0 and len(seen) == 2
       and "/nonexistent" in seen[0] and "/nonexistent" not in seen[1]
       and len(al) == 1 and "/nonexistent/kept.txt" in al[0][4])
+# #2098: twin refusal and other board errors do not stop the post
+def mixed(kind):
+    n = [500]; sent = []
+    def runner(cmd, **kw):
+        if cmd[1] == "add":
+            if cmd[3].endswith("Alpha"):
+                msg = ("board: #77 looks like a twin: x" if kind ==
+                       "twin" else "board: boom")
+                return types.SimpleNamespace(returncode=1, stdout="",
+                                             stderr=msg)
+            n[0] += 1
+            return types.SimpleNamespace(returncode=0,
+                stdout=f"board: #{n[0]} {cmd[3]}\n", stderr="")
+        if cmd[1] == "say":
+            sent.append(open(cmd[4]).read())
+        elif cmd[1] == "add-local":
+            sent.append("ALERT " + cmd[4])
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+    return runner, sent
+for kind in ("twin", "err"):
+    dd = os.path.join(t, "2026-12-3" + ("1" if kind == "twin" else "2"))
+    os.makedirs(dd)
+    for n in ("facts.md", "patterns.md"):
+        open(os.path.join(dd, n), "w").write("Done.")
+    open(os.path.join(dd, "proposals.md"), "w").write(
+        open(os.path.join(day, "proposals.md")).read())
+    rn, sent = mixed(kind)
+    check(f"#2098 {kind}: rc 0, comment posted",
+          p.main([dd, T], rn) == 0
+          and any("Daily reflection" in x for x in sent))
+    com = [x for x in sent if x.startswith("# Daily")][0]
+    if kind == "twin":
+        check("#2098 twin listed as already filed, no alert",
+              "- #77 Alpha (already filed)" in com
+              and "- #501 Beta" in com and "Not filed" not in com
+              and not any(x.startswith("ALERT") for x in sent))
+        check("#2098 cards.txt keeps it",
+              "- #77 Alpha (already filed)" in
+              open(os.path.join(dd, "cards.txt")).read())
+        os.remove(os.path.join(dd, "posted"))
+        rn, sent = mixed(kind)
+        calls.clear()
+        check("#2098 re-run files nothing twice",
+              p.main([dd, T], lambda c, **k: (calls.append(c),
+                                              rn(c, **k))[1]) == 0
+              and not [c for c in calls if c[1] == "add"]
+              and "- #77 Alpha (already filed)" in "".join(sent))
+    else:
+        check("#2098 other error: Not filed list + one alert",
+              "Not filed:\n- Alpha: board: boom" in com
+              and "- #501 Beta" in com
+              and sum(x.startswith("ALERT") for x in sent) == 1)
+        check("#2098 failed card not in cards.txt (re-run retries)",
+              "Alpha" not in open(os.path.join(dd, "cards.txt")).read())
 sys.exit(1 if fails else 0)
 EOF
