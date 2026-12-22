@@ -132,15 +132,11 @@ The clock and hub units are drafts (`modules/clock/clock.service`, `clock.timer`
 | preflight timer (daily) | VPS | user |
 | restore-hub (on demand) | VPS | none, run by hand |
 
-System units (main host) need a sudo plan (placeholder):
+System units (main host, #2146): the installer `modules/restore/install-main-host-units.sh` (root, idempotent) installs the clock drop-in `jobs.conf` so the tick runs `ship-backup` and the third-watcher ping, makes `/var/lib/clock/jobs` and `/var/lib/clock/ship-backup`, daemon-reloads and enables `clock.timer`. The deadman and preflight units are VPS user units (below), not main-host ones. The sudo plan is `wiki/queue/2146.steps`: eleven pinned `gsu-file` lines (ship-backup, `hub/backup.py`, the clock tick, jobs and drop-in, the installer) and one installer call. Needs the allowlist prefixes of that card first.
 
-```
-SUDO PLAN #NNNN (exact cmds):
-install -m 0644 FILE.service \
-  /etc/systemd/system/
-systemctl daemon-reload
-systemctl enable --now NAME.timer
-```
+Check: each gsu-file is re-hashed, the installer ends `Done:`, `systemctl cat clock.service` shows `jobs.conf`. Undo: `sh /opt/claude-setup/modules/restore/install-main-host-units.sh --undo`.
+
+Secrets stay manual (Needs the manager): `HUB_DB`, `VPS_HOST`, `SHIP_SSH_KEY` in `/etc/clock/jobs.env` (root, 0600).
 
 User units (VPS): needs `loginctl enable-linger USER` once, which needs root. The installer checks it, prints that one line if linger is off, and exits 1. As the VPS user (no sudo):
 
