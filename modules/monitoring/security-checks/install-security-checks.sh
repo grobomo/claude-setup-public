@@ -1,9 +1,11 @@
 #!/bin/sh
+# deploy-rerun: run
 # install-security-checks.sh: install the folded daily security timer and
 # switch off the old timers (four, plus renew-server-cert #1948) it replaces (#1863). Run as your normal
 # user. Safe to re-run. The per-job installers still write the env files.
 # Undo: systemctl --user disable --now security-checks.timer
 set -eu
+case "${1:-}" in --dry-run) echo "(dry run: would install security-checks.timer; nothing changed)"; exit 0 ;; esac
 [ "$(id -u)" != 0 ] || { echo "Run as your normal user."; exit 1; }
 HERE=$(cd "$(dirname "$0")" && pwd)
 U=$HOME/.config/systemd/user; mkdir -p "$U"
