@@ -1,3 +1,4 @@
+# path-audit: ok audited in #535, no bare ~/.local/bin tool
 [Unit]
 Description=Copy the browser action log to the host (#892)
 

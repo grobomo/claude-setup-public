@@ -1,3 +1,4 @@
+# path-audit: ok audited in #535, no bare ~/.local/bin tool
 [Unit]
 Description=Root login-alert jobs: copy sshd Accepted lines, snapshot WireGuard handshakes (claude-setup, #1862)
 OnFailure=login-root-jobs-failed.service

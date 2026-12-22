@@ -1,3 +1,4 @@
+# path-audit: ok audited in #535, no bare ~/.local/bin tool
 # Draft (#1788): not installed. Phase 5 installs it (needs a gsu run).
 [Unit]
 Description=Watchdog: run the checks, start a repair run after 2 fails

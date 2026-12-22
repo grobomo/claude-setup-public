@@ -1,3 +1,4 @@
+# path-audit: ok audited in #535, no bare ~/.local/bin tool
 # Draft (#1768): not installed. Started by clock.service OnFailure=.
 # Phase 2 step 3 replaces the ExecStart with deadman-ping fail.
 [Unit]

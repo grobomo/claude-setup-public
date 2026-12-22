@@ -1,3 +1,4 @@
+# path-audit: needs
 [Unit]
 Description=Daily security checks: cloud cert, repo fingerprints, tokens, leak scan (#1863)
 OnFailure=security-checks-failed.service

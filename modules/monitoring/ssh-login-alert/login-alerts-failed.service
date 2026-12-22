@@ -1,3 +1,4 @@
+# path-audit: ok audited in #535, no bare ~/.local/bin tool
 [Unit]
 Description=A login-alert job failed (claude-setup, #1862)
 

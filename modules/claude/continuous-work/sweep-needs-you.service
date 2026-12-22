@@ -1,3 +1,4 @@
+# path-audit: needs
 # Flag the manager when "Needs you" asks pile up (#575).
 # Triggered by sweep-needs-you.timer. Reads GitHub and the
 # board; writes only worker-flags.jsonl and its own state.

@@ -1,3 +1,4 @@
+# path-audit: ok audited in #535, no bare ~/.local/bin tool
 # Started by weekly-report.service OnFailure= (#1864): one job failed.
 # The pain responder (Phase 5) swaps this for a pain signal.
 [Unit]

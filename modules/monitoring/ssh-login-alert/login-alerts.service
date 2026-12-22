@@ -1,3 +1,4 @@
+# path-audit: ok audited in #535, no bare ~/.local/bin tool
 [Unit]
 Description=Post new SSH and VPN logins to private GitHub issues (claude-setup, #1862)
 OnFailure=login-alerts-failed.service

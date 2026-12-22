@@ -1,3 +1,4 @@
+# path-audit: ok audited in #535, no bare ~/.local/bin tool
 [Unit]
 Description=Save a disk snapshot when / is 90% full (claude-setup #1198)
 

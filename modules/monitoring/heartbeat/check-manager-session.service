@@ -1,3 +1,4 @@
+# path-audit: ok audited in #535, no bare ~/.local/bin tool
 [Unit]
 Description=Alarm when the manager Claude session is gone >15 min (claude-setup)
 

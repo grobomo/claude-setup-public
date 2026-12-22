@@ -1,3 +1,4 @@
+# path-audit: needs
 # The CI jobs, in turn, under one lock (#1889 folds watch-ci-failures
 # and role-agent-ci in; #960 daily report). Triggered by
 # ci-health.timer. Installed by install-continuous-work.sh.

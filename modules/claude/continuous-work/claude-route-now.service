@@ -1,3 +1,4 @@
+# path-audit: needs
 # Router-only pass when a local worker run ended (#1464): the next
 # card starts within ~1 min, not at the next claude-wake run.
 # Cheap /proc + routes.db check first; the router's own flock on

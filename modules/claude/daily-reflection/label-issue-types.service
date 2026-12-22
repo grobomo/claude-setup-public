@@ -1,3 +1,4 @@
+# path-audit: needs
 [Unit]
 Description=Type labels for new issues, hourly (claude-setup #780)
 
