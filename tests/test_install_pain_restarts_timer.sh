@@ -40,7 +40,7 @@ ok "symlinked unit dir refused" '! run "$H2" >/dev/null 2>&1 && [ -z "$(ls -A "$
 if command -v systemd-analyze >/dev/null; then
   C=$T/v; mkdir -p "$C"
   for u in pain-restarts.service pain-restarts.timer; do cp "$D/modules/pain/$u.draft" "$C/$u"; done
-  v=$(systemd-analyze verify --user "$C/pain-restarts.service" "$C/pain-restarts.timer" 2>&1 | grep pain-restarts)
+  mkdir -p "$T/xdg"; v=$(XDG_RUNTIME_DIR=$T/xdg systemd-analyze verify --user "$C/pain-restarts.service" "$C/pain-restarts.timer" 2>&1 | grep pain-restarts)
   ok "systemd-analyze verify clean ($v)" '[ -z "$v" ]'
 else
   echo "skip: no systemd-analyze"
