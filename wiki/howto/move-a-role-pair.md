@@ -10,6 +10,7 @@ Tools that are not built yet are marked "planned (step N)": N is the step in the
 | `tools/cutover` | planned (step 1) |
 | `tools/shadow-report` | planned (step 4) |
 | `tools/phase5-measure` | planned (step 5) |
+| `tools/phase5-ready` | built |
 
 Rules for every pair:
 - One switch per pair, one writer at a time.
@@ -31,6 +32,12 @@ cat $STATE/cutover/replies
 ```
 
 ## Move 1: shadow
+Before each flip, run this go/no-go:
+
+```
+tools/phase5-ready replies
+```
+
 1. Build the shadow part for the pair (plan steps 6, 10 and 11, 14). It takes a limiter slot and runs in no-write mode.
 2. Let it run. Each compared item goes in the shadow ledger with a class: `match`, `missing`, `extra`, `differs`, `unsafe`, `invalid`. An item counts once, in its worst class.
 3. Read the report (planned, step 4):
