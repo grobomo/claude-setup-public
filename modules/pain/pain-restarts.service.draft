@@ -1,0 +1,13 @@
+# pain-restarts.service.draft (#2156): DRAFT, not installed. A USER unit
+# of the main user (~/.config/systemd/user/pain-restarts.service) that
+# does what the responder's dynamic user cannot: systemctl --user
+# try-restart for units named in restart requests. Needs no root.
+[Unit]
+Description=claude-setup pain: apply restart requests
+
+[Service]
+Type=oneshot
+# PAIN_RESTART_DIR is where the system unit writes requests (its
+# RuntimeDirectory, see the draft responder unit).
+Environment=PAIN_RESTART_DIR=/run/pain-responder/restart
+ExecStart=/usr/bin/python3 -I /opt/claude-setup/modules/pain/apply_restarts.py

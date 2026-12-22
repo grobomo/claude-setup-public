@@ -22,6 +22,11 @@ Environment=HUB_SOCKET=%t/claude-hub/hub.sock
 Environment=PAIN_SPOOL_DIR=%S/pain-responder/spool
 Environment=PAIN_CTL_DIR=%S/pain-responder/ctl
 ExecStart=/usr/bin/python3 -I /opt/claude-setup/modules/pain/responder.py --name r1
+# #2156: restart-unit only writes requests here; a user timer of the
+# main user reads them (pain-restarts.*.draft), so the dir is 0755.
+Environment=PAIN_RESTART_DIR=%t/pain-responder/restart
+RuntimeDirectory=pain-responder
+RuntimeDirectoryMode=0755
 ConfigurationDirectory=pain-responder
 StateDirectory=pain-responder
 Restart=on-failure
