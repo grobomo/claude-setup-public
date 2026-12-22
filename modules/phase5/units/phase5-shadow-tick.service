@@ -7,4 +7,5 @@ Type=oneshot
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 EnvironmentFile=-%h/.config/claude-vps/phase5-shadow.env
 ExecStart=%h/claude-setup/tools/run-phase5-shadow-tick
-TimeoutStartSec=120
+# 3 drafts x 210 s (shadow_tick.py) = 630 s + margin; test checks it
+TimeoutStartSec=900

@@ -21,6 +21,10 @@ RULES = (
     "text only, no preface. The item follows.\n\n---\n")
 
 
+# Shadow limit (#2169): tick x 3 drafts must fit the unit timeout.
+DRAFT_TIMEOUT_S = 200
+
+
 def build_argv(role, prompt):
     d = role["diet"]
     a = ["claude", "-p", prompt, "--output-format", "text",
@@ -47,7 +51,7 @@ def main():
             role = json.load(f)
         r = subprocess.run(build_argv(role, RULES + text),
                            capture_output=True, text=True,
-                           timeout=int(role.get("time_limit_s", 900)))
+                           timeout=min(DRAFT_TIMEOUT_S, int(role.get("time_limit_s", 900))))
     except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
         return 1
     out = r.stdout.strip()
