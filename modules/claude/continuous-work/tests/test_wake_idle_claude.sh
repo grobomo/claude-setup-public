@@ -25,6 +25,16 @@ trap 'tm kill-server 2>/dev/null; rm -rf "$T"' EXIT INT TERM
 # fake board: "news" prints $T/news once (like the real one, marks it seen)
 printf '#!/bin/sh\n[ "$1" = sync-now ] && echo sync >> "%s/order"\n[ "$1" = list ] && echo list >> "%s/order" && echo x >> "%s/listcalls" && { cat "%s/listout" 2>/dev/null || echo "#1 [Now] card one"; }\n[ "$1" = lint ] && echo x >> "%s/lintcalls" && echo "#9 [Now] untouched 5 days: x"\n[ "$1" = news ] && [ -f "%s/news" ] && cat "%s/news" && rm -f "%s/news"\nexit 0\n' "$T" "$T" "$T" "$T" "$T" "$T" "$T" "$T" > "$T/board"
 chmod +x "$T/board"
+# #2005: a new tmux server for a case. kill-server returns before the
+# old server exits; on exit it unlinks its socket path, which may by then
+# be the new server's (Z2/Z3 saw "no server running"). So each restart
+# gets its own socket name: the dying server can only unlink its own.
+nserv=0
+fresh_server() {
+  tm kill-server 2>/dev/null; nserv=$((nserv+1))
+  export TMUX_SOCKET=wake$$-$nserv
+  tm new-session -d -s work -x 200 -y 20 cat; sleep 0.2
+}
 typed() { tm capture-pane -p -t work 2>/dev/null; }
 # fake secretary: `status` prints $T/secst (or an empty queue)
 printf '#!/bin/sh\ncat "%s/secst" 2>/dev/null || echo "waiting 0, given 0, outbox 0, failing no, oldest 0 min"\n' "$T" > "$T/sec"; chmod +x "$T/sec"
@@ -321,7 +331,7 @@ rm -f "$T/secst" "$T/flowout" "$STATE_DIR/flow-woke"
 # #1087 idle = asleep: ends an idle session once; a user item starts a fresh one
 export ASLEEP_ENABLED=1 START_CMD=$T/start
 printf '#!/bin/sh\necho x >> "%s/starts"\n' "$T" > "$T/start"; chmod +x "$T/start"
-tm kill-server 2>/dev/null; tm new-session -d -s work -x 200 -y 20 cat; sleep 0.2
+fresh_server
 q 0 0 no 0; rm -f "$HB" "$STATE_DIR/handoff.md"
 echo "WAITING: user answers" > "$IDLE"
 out=$(sh "$S" 2>&1); sleep 0.2
@@ -340,7 +350,7 @@ if ! typed | grep -qF "/exit"; then
       trace tail: $(printf '%s' "$out" | tail -n 40)"
 fi
 check "Z2 idle 40 min, nothing waits: /exit typed, asleep set, idle gone" 'typed | grep -qF "/exit" && [ -e "$STATE_DIR/asleep" ] && [ ! -f "$IDLE" ]'
-tm kill-server 2>/dev/null; tm new-session -d -s work -x 200 -y 20 cat; sleep 0.2
+fresh_server
 out=$(sh "$S" 2>&1); sleep 0.2
 check "Z3 asleep, nothing new: no second /exit, no start" '! typed | grep -q "/exit" && [ ! -e "$T/starts" ] && [ -e "$STATE_DIR/asleep" ]'
 q 1 0 no 9
