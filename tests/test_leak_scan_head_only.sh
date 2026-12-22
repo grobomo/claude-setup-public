@@ -5,8 +5,12 @@
 set -eu
 V=8.30.1
 SHA=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
-# The opts the workflow passes (no quotes inside, gitleaks issue 1153).
-OPTS="--full-history --diff-filter=tuxdb HEAD"
+# Read the opts from the workflow itself (no quotes inside, gl 1153),
+# so the test fails if the workflow loses --log-opts (#2034).
+W=$(dirname "$0")/../.github/workflows/scan-for-leaks.yml
+OPTS=$(grep -- '--log-opts=' "$W" | head -n1 \
+  | sed -n 's/.*--log-opts="\([^"]*\)".*/\1/p')
+[ -n "$OPTS" ] || { echo "FAIL: no --log-opts in $W"; exit 1; }
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 G=${GITLEAKS:-}
 if [ -z "$G" ]; then
