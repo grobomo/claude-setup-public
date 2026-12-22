@@ -1,0 +1,8 @@
+#!/bin/bash
+# fail-loud-pain-raise: stand-in for tools/pain-raise in tests (#1999).
+# tools/run-local-tests exports it as PAIN_CMD. A test that reaches the
+# pain hub without setting its own PAIN_CMD fake leaves a file in the
+# suite TMPDIR, so the leak check (#1097) FAILs that suite by name.
+echo "fail-loud-pain-raise: real pain call in a test: $*" >&2
+: >"${TMPDIR:-/tmp}/UNFAKED-PAIN-CALL-$$"
+exit 1

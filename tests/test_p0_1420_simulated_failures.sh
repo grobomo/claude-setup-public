@@ -24,8 +24,11 @@ export ROUTE_WORKER_TICKS=$T/ticks.jsonl ROUTE_HISTORY=$T/router-history.jsonl
 export ROUTER_HISTORY=$ROUTE_HISTORY
 mkdir -p "$STATE_DIR" "$ROUTE_PROC" "$WORKER_STATUS_DIR" "$REVIEW_DIR"
 NOW=1000000
+# #1999: a logging fake, never the real tools/pain-raise
+printf '#!/bin/bash\necho "$*" >>"%s/pain.log"\n' "$T" >"$T/pain-fake"
+chmod +x "$T/pain-fake"; export PAIN_CMD=$T/pain-fake
 alarm() { OUT=$(ALARM_NOW=$NOW python3 "$D/tools/worker-alarm" 2>&1); RC=$?; }
-fresh() { rm -f "$STATE_DIR"/* "$ROUTE_WORKER_TICKS" "$ROUTE_HISTORY"; }
+fresh() { rm -f "$T/pain.log" "$STATE_DIR"/* "$ROUTE_WORKER_TICKS" "$ROUTE_HISTORY"; }
 hbq() { printf '{"time": %s, "workers": {"claude2": {"state": "%s"}}, "queued_ok": [%s]}' \
   "$NOW" "$1" "$2" >"$STATE_DIR/router-heartbeat.json"; }
 ticks() { # FROM TO STEP STATE QUEUED [WHY]
@@ -46,9 +49,10 @@ echo "== (a) idle worker, cards queued"
 fresh; NOW=1000000; hbq error "5,6"; alarm
 NOW=1000600; hbq error "5,6"; alarm
 chk "a1 free worker, 2 cards queued, 10 min: ALL IDLE" 'has "ALL IDLE: 2 startable cards Queued"'
+chk "a1 pain: exactly one rca.0021 idle_with_work call" '[ "$(wc -l <"$T/pain.log")" = 1 ] && grep -q -- "--kind idle_with_work --source rca.0021" "$T/pain.log"'
 fresh; NOW=1000000; hbq error "5,6"; alarm
 NOW=1000300; hbq error "5,6"; alarm
-chk "a2 only 5 min: not yet" '! has "ALL IDLE"'
+chk "a2 only 5 min: not yet" '! has "ALL IDLE" && [ ! -s "$T/pain.log" ]'
 fresh; B=1796857200; NOW=1796860800
 hist $B no-cards; hist $((B+300)) no-cards; hist $((B+600)) busy
 OUT=$(NOW=$NOW python3 -I "$D/tools/report-idle-minutes" --hours 2)
@@ -57,7 +61,7 @@ chk "a3 history: no-cards for 10 min counts 10 idle minutes" 'has "a: 10 min" &&
 echo "== (b) lock-held ticks: no false alarm"
 fresh; NOW=1005000; hbq no-cards ""
 ticks $((NOW-660)) $((NOW-60)) 120 error 0 lock-held; alarm
-chk "b1 10 min of lock-held ticks: no LOW-SUPPLY" '! has LOW-SUPPLY && [ $RC = 0 ]'
+chk "b1 10 min of lock-held ticks: no LOW-SUPPLY" '! has LOW-SUPPLY && [ $RC = 0 ] && [ ! -s "$T/pain.log" ]'
 fresh; NOW=1005000; hbq no-cards ""
 ticks $((NOW-3000)) $((NOW-3000)) 1 idle 2; ticks $((NOW-2900)) $((NOW-2400)) 100 error 0 lock-held
 ticks $((NOW-2300)) $((NOW-2300)) 1 busy 2

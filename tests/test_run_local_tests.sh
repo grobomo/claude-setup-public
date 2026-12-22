@@ -231,4 +231,14 @@ RT=$D0/tools/run-local-tests; r --list tools/claim_gate.py
 check "T53 tools/claim_gate.py does not select the lock test" '! grep -q test_lock.sh "$T/o"'
 r --list tools/cl
 check "T54 tools/cl still selects the lock test" 'grep -q test_lock.sh "$T/o"'
+# T55-T57 (#1999): a suite that raises real pain fails loud
+printf 'p/\t$PAIN_CMD --kind x\n' > "$T/confpain"
+LOCAL_TESTS_CONF=$T/confpain r p/f
+check "T55 default PAIN_CMD: suite FAILs (message shown)" '[ $rc = 1 ] && grep -q "real pain call" "$T/o"'
+printf 'p/\tPAIN_CMD=/bin/true; $PAIN_CMD --kind x\n' > "$T/confpain"
+LOCAL_TESTS_CONF=$T/confpain r p/f
+check "T56 suite with its own PAIN_CMD fake passes" '[ $rc = 0 ]'
+printf 'p/\tPAIN_CMD=/bin/true; $PAIN_CMD\n' > "$T/confpain"
+PAIN_CMD=/bin/true LOCAL_TESTS_CONF=$T/confpain r p/f
+check "T57 an exported PAIN_CMD is kept, not overwritten" '[ $rc = 0 ]'
 echo "passed $pass, failed $fail"; [ "$fail" = 0 ]
