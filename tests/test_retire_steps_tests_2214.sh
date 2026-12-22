@@ -26,7 +26,7 @@ printf 'wiki/queue/8.steps\tbash tests/test_queue_8_steps.sh\n' > "$R/tools/loca
 git init -q --bare "$T/o.git"
 g init -q -b main && g remote add origin "$T/o.git"
 g add -A && g commit -qm base && g push -q origin HEAD:main && g fetch -q
-printf '#!/bin/sh\necho "gh $*" >> %s/calls\n' "$T" > "$T/gh"; chmod +x "$T/gh"
+printf '#!/bin/sh\necho "gh $*" >> %s/calls\n[ "$1 $2" = "pr list" ] && echo "[]"\nexit 0\n' "$T" > "$T/gh"; chmod +x "$T/gh"
 export APPROVAL_QUEUE_TEST=1 REPO_DIR=$R REF=origin/main GH=$T/gh REPO=OWNER/NAME
 python3 -I - "$Q" <<'PY'
 import importlib.machinery, importlib.util, sys
