@@ -14,6 +14,8 @@ cat > "$T/gh" <<'G'
 # fake gh api: read-only; --paginate prints one JSON array per page of 100
 import json, os, sys
 a = sys.argv[2:]; S = os.environ["GHSTATE"]
+if sys.argv[1:3] == ["pr", "create"]:  # #2040: the retire PR
+    open(f"{S}/prs", "a").write(" ".join(sys.argv[1:]).replace("\n", " ") + "\n"); print("https://example.invalid/pr/1"); sys.exit(0)
 def load(f, d):
     try: return json.load(open(f"{S}/{f}"))
     except OSError: return d
@@ -208,6 +210,7 @@ printf '%s\n' '#10 [Pending approval] TOTP install' '#11 [Pending approval] Seco
 n=$(n_comments); out=$($Q queue-ask 2>&1); body=$(last); : "$body"
 t "22 passed card 10 moved to Queued with the note" 'grep -qx "10 Queued" "$T/st/moves" && grep -q "#10 gsu batch: your steps passed. Back to you." "$T/st/notes"'
 t "23 ask lists only 11, plan holds only 11" '[ "$(n_comments)" = $((n+1)) ] && [[ $body == *"#11 gsu"* ]] && [[ $body != *"#10 "* ]] && grep -q "^## #11 " "$PF" && ! grep -q "^## #10 " "$PF"'
+t "22b #2040: the rescue opens ONE retire PR for 10 only; 11 keeps its steps" '[ "$(wc -l < "$T/st/prs")" = 1 ] && grep -q "pr create --head retire-steps-10-[0-9]* " "$T/st/prs" && RB=$(git -C "$T/origin.git" branch --list "retire-steps-10-*" | tr -d " *" | head -1) && ! git -C "$T/origin.git" show $RB:wiki/queue/10.steps >/dev/null 2>&1 && git -C "$T/origin.git" show $RB:wiki/queue/11.steps >/dev/null'
 # every card passed: nothing left, ask withdrawn, no plan-less ask
 printf '%s\n' '#10 [Pending approval] TOTP install' > "$T/list"; rm -f "$T/st/moves"
 n=$(n_comments); out=$($Q queue-ask 2>&1); body=$(last); : "$body"
@@ -221,9 +224,10 @@ t "25 changed steps: not moved, planned and asked" '[ ! -e "$T/st/moves" ] && gr
 # board move fails: still no plan-less ask, retried next run
 printf '# TOTP\n/bin/true x\n' > "$R/wiki/queue/10.steps"
 g add -A && g commit -qm g && g push -q origin HEAD:main && g fetch -q
-printf '%s\n' '#10 [Pending approval] TOTP install' > "$T/list"; rm -f "$T/st/notes"
+printf '%s\n' '#10 [Pending approval] TOTP install' > "$T/list"; rm -f "$T/st/notes" "$T/st/prs"
 out=$(MOVE_FAILS=1 $Q queue-ask 2>&1)
 t "26 move fails: stderr says so, no note, card stays listed" '[[ $out == *"#10 move to Queued failed"* ]] && [ ! -e "$T/st/notes" ] && grep -q "^#10 " "$T/list"'
+t "26b #2040: a failed move retires nothing" '[ ! -e "$T/st/prs" ]'
 
 # --- #965: the secretary's "already answered" is not a failure ---
 printf '# New\n/bin/true n\n' > "$R/wiki/queue/12.steps"

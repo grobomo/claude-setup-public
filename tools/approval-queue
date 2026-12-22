@@ -808,12 +808,17 @@ def queue_ask(run_url):
             # #652: `after` never ran for these (gh was down, run already
             # marked seen): move them now, and keep them out of the ask,
             # which would otherwise list a card the plan does not hold.
+            moved = []
             for n, _ in passed:
                 if run(BOARD, "move", str(n), "Queued") == 0:
+                    moved.append(n)
                     note(n, "gsu batch: your steps passed. Back to you.")
                 else:
                     print(f"#{n} move to Queued failed: retry next run",
                           file=sys.stderr)
+            # #2040: as `after` does (#760): a moved card's steps are
+            # done; only cards whose move worked (a failed move retries).
+            retire_steps(moved)
             gone = {n for n, _ in passed}
             cards = [c for c in cards if c[0] not in gone]
     issues = gh_api("--paginate", f"repos/{repo}/issues?state=open&per_page=100")
