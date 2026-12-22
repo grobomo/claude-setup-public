@@ -107,11 +107,11 @@ Set the variables (placeholders; the header of the script explains each):
 
 ```
 export DRILL_STOP_CMD="sudo \
-systemctl stop claude-hub.timer \
-claude-hub"
+systemctl stop clock.timer \
+claude-hub.service"
 export DRILL_START_CMD="sudo \
-systemctl start claude-hub \
-claude-hub.timer"
+systemctl start claude-hub.service \
+clock.timer"
 ```
 
 Then `DRILL_LAST_PING_CMD`, `DRILL_EPOCH_CMD` (`ssh fence@VPS get`), `DRILL_PROMOTE_CMD` (`ssh promote@VPS promote --go --old-host-off WHO`), `DRILL_STALE_CMD` (one write with the old epoch, must be refused) and `DRILL_ALERT_DIRS`. Run `bash tests/live/failover-drill.sh`.

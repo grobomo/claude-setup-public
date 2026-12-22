@@ -211,7 +211,7 @@ def step_hubfence(st, a):
 
 
 def step_clock(st, a):
-    r = run("PROMOTE_START_CLOCK_CMD", "systemctl start claude-hub.timer")
+    r = run("PROMOTE_START_CLOCK_CMD", "systemctl start clock.timer")
     if r[0] != 0:
         raise Fail(5, "start clock exit %d: %s" % (r[0], tail(r)))
     st.done("clock")
@@ -261,7 +261,7 @@ def abort(st):
         raise Fail(5, "abort: hub refused /fence/demote (%s)" % code)
     else:
         say("abort: VPS hub fenced")
-    r = run("PROMOTE_STOP_CLOCK_CMD", "systemctl stop claude-hub.timer")
+    r = run("PROMOTE_STOP_CLOCK_CMD", "systemctl stop clock.timer")
     if r[0] != 0:
         raise Fail(5, "abort: stop clock exit %d: %s" % (r[0], tail(r)))
     if os.path.exists(st.path):
