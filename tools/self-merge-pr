@@ -283,7 +283,41 @@ def manager_ok(n, head):
                 or st.st_mode & 0o022):
             return False
         first = f.readline(200).strip()
-    return first == f"manager-ok #{n} {head}"
+    if first != f"manager-ok #{n} {head}":
+        return False
+    gate_send_back(n, st.st_mtime)  # #2204
+    return True
+
+
+SEND_BACK = "<!-- manager: changes -->"
+
+
+def gate_send_back(n, ok_mtime):
+    """#2204: refuse when the newest "[L4 claude]" comment of the PR
+    ends with the changes marker and is newer than the .ok file. This
+    covers an .ok written after a send-back by a review that began
+    before it (PR 1873). Comments unreadable: refuse (fail closed)."""
+    repo = (os.environ.get("PR_REPO") or os.environ.get("PUBLIC_REPO")
+            or public_repo())
+    r = run(["gh", "api", "--paginate", "--slurp",
+             f"repos/{repo}/issues/{n}/comments?per_page=100"])
+    try:
+        pages = json.loads(r.stdout)
+        items = [c for pg in pages for c in pg]
+        if r.returncode or not all(isinstance(c, dict) for c in items):
+            raise ValueError
+    except (ValueError, TypeError):
+        raise Stop(2, "cannot read the PR comments to check for a send-back (#2204)")
+    mine = [c for c in items
+            if (c.get("body") or "").startswith("[L4 claude]")]
+    if not mine:
+        return
+    last = max(mine, key=lambda c: c.get("created_at") or "")
+    body = (last.get("body") or "").strip()
+    cut = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ok_mtime))
+    if body.endswith(SEND_BACK) and (last.get("created_at") or "") > cut:
+        raise Stop(1, f"the manager sent PR {n} back ({last.get('created_at')})"
+                   " after its OK; approve the new head again (#2204)")
 
 
 def stderr_tail(text, lines=3, width=200):
