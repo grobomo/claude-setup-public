@@ -31,6 +31,7 @@ Trust rules (review findings of the plan):
   title or body on the card is never read for steps: workers and the
   manager share one GitHub login, so text on a card proves nothing.
 - A step is "PATH ARG..." where PATH is a line of wiki/queue/allowlist.txt
+  or of wiki/queue/allowlist.d/*.txt (#2172)
   (same ref) and every ARG is plain (letters, digits, . _ / = : @ , + -).
   No quotes, $, ;, |, &, <, >, backticks. gsu-run-private is not a
   step kind here: a batch never hides output.
@@ -244,13 +245,31 @@ def check_no_stacked_plans(own=None):
             "would run them in this batch. Remove or run them first")
 
 
-def allowlist():
-    """(set of allowed script paths, {file prefix: mode})."""
+def allowlist_texts():
+    """Texts of wiki/queue/allowlist.txt, then every regular
+    wiki/queue/allowlist.d/*.txt on REF, sorted (#2172: one file per
+    card, so two gsu PRs never touch the same path). A symlink there is
+    refused; other names are ignored."""
     t = from_ref("wiki/queue/allowlist.txt")
     if t is None:
         die(f"no wiki/queue/allowlist.txt in {REF}: nothing is allowed")
+    texts = [t]
+    p = git("ls-tree", "-z", REF, "wiki/queue/allowlist.d/")
+    ents = [e for e in p.stdout.split("\0") if e] if p.returncode == 0 else []
+    for e in sorted(ents, key=lambda e: e.split("\t", 1)[-1]):
+        meta, name = e.split("\t", 1)
+        if not re.fullmatch(r"wiki/queue/allowlist\.d/[A-Za-z0-9._-]+\.txt", name):
+            continue
+        if meta.split()[0] not in ("100644", "100755"):
+            die(f"{name} is not a regular file (mode {meta.split()[0]}): refused")
+        texts.append(from_ref(name) or "")
+    return texts
+
+
+def allowlist():
+    """(set of allowed script paths, {file prefix: mode})."""
     paths, prefixes = set(), {}
-    for x in t.splitlines():
+    for x in "\n".join(allowlist_texts()).splitlines():
         x = x.strip()
         if not x or x.startswith("#"):
             continue

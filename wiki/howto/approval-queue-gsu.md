@@ -4,7 +4,7 @@
 Cards waiting on a root step sit in "Pending approval". `tools/approval-queue` turns them into ONE gsu plan, so the user types gsu once.
 
 ## Put a card in the queue (manager, by PR)
-1. Add `wiki/queue/N.steps` in a PR (protected path: the manager reviews it). Line 1 `# Title`, then one step per line: a path from `wiki/queue/allowlist.txt` and plain arguments.
+1. Add `wiki/queue/N.steps` in a PR (protected path: the manager reviews it). Line 1 `# Title`, then one step per line: a path from `wiki/queue/allowlist.txt` or `wiki/queue/allowlist.d/*.txt` and plain arguments. A card that needs a NEW allowed script adds `wiki/queue/allowlist.d/N.txt` (one path per line, same format; never append to allowlist.txt: two PRs then conflict, decision 0176). A symlink there is refused.
    To install a fixed script first, add a `gsu-file SRC DEST SHA256` line (#462, details in approval-queue.md). Example: `wiki/queue/6.steps` (#494). Editing the script means a new sha256 in the steps file; `tests/test_approval_queue.sh` test 30 fails until it matches.
 2. Move the card to Pending approval. Card text, titles and comments are never read for steps: all of us post from one GitHub login, so text proves nothing.
 
