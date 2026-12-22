@@ -180,6 +180,99 @@ class T(unittest.TestCase):
         self.assertTrue(os.path.isfile(self.dir + "/last.db"))
         self.assertIn("freeze", self.state()["done"])
 
+    def epoch_env(self, start=2):
+        """A wrapper around the real epoch-authority on a temp file; logs each call."""
+        r = self.t.name
+        ef = r + "/epoch"
+        EA = os.path.join(ROOT, "modules", "failover", "epoch-authority")
+        subprocess.run([sys.executable, "-I", EA, "init", str(start)], env=dict(os.environ, EPOCH_FILE=ef),
+                       check=True, capture_output=True)
+        w = r + "/ea"
+        with open(w, "w") as f:
+            f.write('#!/bin/sh\necho "epoch $@" >> %s\n[ -e %s ] && [ "$1" = "$KILLON" ] && exit 1\n'
+                    'EPOCH_FILE=%s exec %s -I %s "$@"\n' % (self.log, self.fail + ".ea", ef, sys.executable, EA))
+        os.chmod(w, 0o755)
+        self.e.update(TAKEBACK_EPOCH_CMD=w, KILLON="")
+        return ef
+
+    def epoch(self, ef):
+        with open(ef) as f:
+            return int(f.read())
+
+    def test_resume_bumps_epoch_and_fences_vps_copy(self):
+        ef = self.epoch_env(2)  # N+1 = 2 is the VPS copy's epoch
+        self.scenario(5, 3)
+        r = self.go("all", "--go", "--shipped-id", "3")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.epoch(ef), 3)  # N+2
+        self.assertEqual((self.state()["epoch_vps"], self.state()["epoch_new"]), (2, 3))
+        with open(self.dir + "/vps-fenced.txt") as f:
+            self.assertIn("epoch 2 is fenced", f.read())
+        ln = self.lines()
+        self.assertLess(ln.index("epoch bump --from 2"), ln.index("main-start"))
+
+    def test_promote_cmd_gets_both_epochs(self):
+        self.epoch_env(2)
+        self.e["TAKEBACK_PROMOTE_CMD"] = self.e["TAKEBACK_PING_CMD"].replace("ping repair-ok", "promote")
+        self.scenario(5, 3)
+        self.go("all", "--go", "--shipped-id", "3")
+        ln = self.lines()
+        self.assertIn("promote --from 2 --to 3", ln)
+        self.assertLess(ln.index("main-start"), ln.index("promote --from 2 --to 3"))
+
+    def test_rerun_never_bumps_twice(self):
+        ef = self.epoch_env(2)
+        self.scenario(5, 3)
+        open(self.fail, "w").close()  # resume fails after the bump
+        r = self.go("all", "--go", "--shipped-id", "3", FAILON="clock-start")
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(self.epoch(ef), 3)
+        os.unlink(self.fail)
+        self.assertEqual(self.go("all", "--go", "--shipped-id", "3").returncode, 0)
+        self.assertEqual(self.epoch(ef), 3)
+        self.assertEqual(self.lines().count("epoch bump --from 2"), 1)
+        self.assertEqual(self.go("all", "--go", "--shipped-id", "3").returncode, 0)
+        self.assertEqual(self.epoch(ef), 3)
+
+    def test_kill_after_bump_before_state_saved(self):
+        ef = self.epoch_env(2)
+        self.scenario(5, 3)
+        self.go("all", "--go", "--shipped-id", "3")
+        st = self.state()
+        st["done"] = [x for x in st["done"] if x != "resume"]
+        del st["epoch_new"]  # the bump happened, the record did not
+        self.put_state(st)
+        r = self.go("all", "--go", "--shipped-id", "3")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.epoch(ef), 3)
+        self.assertEqual(self.state()["epoch_new"], 3)
+
+    def test_epoch_moved_by_someone_else_stops(self):
+        ef = self.epoch_env(2)
+        self.scenario(5, 3)
+        self.go("vps", "--go", "--shipped-id", "3")
+        st = self.state()
+        st["epoch_vps"] = 1  # we saw 1, now the file says 2+: not our bump
+        self.put_state(st)
+        with open(ef, "w") as f:
+            f.write("5\n")
+        r = self.go("main", "--go", "--shipped-id", "3")
+        self.assertEqual(r.returncode, 2)
+        self.assertNotIn("main-start", self.lines())
+
+    def test_diverged_does_not_touch_epoch(self):
+        ef = self.epoch_env(2)
+        self.scenario(5, 4)
+        r = self.go("all", "--go", "--shipped-id", "3")
+        self.assertEqual(r.returncode, 4)
+        self.assertEqual(self.epoch(ef), 2)
+        self.assertFalse(os.path.exists(self.dir + "/vps-fenced.txt"))
+
+    def test_no_epoch_cmd_means_no_epoch_step(self):
+        self.scenario(5, 3)
+        self.go("all", "--go", "--shipped-id", "3")
+        self.assertNotIn("epoch_new", self.state())
+
     def test_receiver_refuses_a_bad_stream(self):
         r = subprocess.run([sys.executable, "-I", RBM], input=b"junk", env=self.e, capture_output=True)
         self.assertEqual(r.returncode, 1)
