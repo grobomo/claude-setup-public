@@ -61,7 +61,7 @@ DEADMAN_CHANNELS="" python3 -I modules/restore/alert-preflight-failed 2>"$T/e"; 
 ck "no channel configured: exit 1, says so" "[ $rc = 1 ] && grep -q 'nobody was told' $T/e"
 
 if command -v systemd-analyze >/dev/null; then
-  X=$(mktemp -d)
+  X=$(mktemp -d); trap 'rm -rf "$T" "$X"' EXIT
   for f in $U/*.service $U/*.timer; do
     o=$(XDG_RUNTIME_DIR=$X systemd-analyze --user verify "$f" 2>&1 | grep -v 'not found\|No such file' )
     ck "verify $(basename $f)" "[ -z \"\$o\" ]"
