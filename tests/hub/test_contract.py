@@ -15,6 +15,7 @@ CONTRACT = json.load(open(os.path.join(ROOT, "modules", "hub", "contract", "hub-
 TYPES = CONTRACT["types"]
 PY = {"string": str, "integer": int, "boolean": bool, "object": dict, "array": list}
 SOCK = None
+HEADERS = {}  # response headers of the last call (v6: X-Hub-Epoch)
 SEEN = set()  # (METHOD, contract path) of every route exercised
 ROUTES = {(r["method"], r["path"]): r for r in CONTRACT["routes"]}
 
@@ -61,6 +62,8 @@ def call(method, path, body=None, token="alice", headers=None, raw=None, contrac
     c.request(method, path, body=data, headers=h)
     r = c.getresponse()
     txt = r.read()
+    HEADERS.clear()
+    HEADERS.update(r.getheaders())
     c.close()
     if contract_path:
         SEEN.add((method, contract_path))
@@ -246,6 +249,8 @@ class Contract(unittest.TestCase):
         c = route("POST", "/pain", body={"kind": "k", "text": "x"})
         route("POST", "/cases/{id}/state", "/cases/%s/state" % c["id"], {"state": "runbook", "expect": "open"})
         route("POST", "/cases/{id}/close", "/cases/%s/close" % c["id"], {})
+        route("POST", "/fence/promote", body={"from_epoch": 0, "to_epoch": 1}, token="operator")
+        route("POST", "/fence/demote", body={"to_role": "standby"}, token="failover")
         got = {e["type"] for e in events()}
         for r in CONTRACT["routes"]:
             if r.get("event") and r["event"] not in ("task.completed", "lease.heartbeat", "message.sent",
@@ -356,6 +361,72 @@ class Contract(unittest.TestCase):
             pub = "%s %s" % (r["method"], r["path"]) in CONTRACT["public_routes"]
             st, _ = call(r["method"], r["path"].replace("{id}", "x"), {} if r["method"] == "POST" else None, token=None)
             self.assertEqual(st == 401, not pub, r["path"])
+
+    # --- v6: epoch fence (#2134, wiki/plans/rebuild-phase-8.md section 2) ---
+    def promote(self, frm, to, token="operator"):
+        return call("POST", "/fence/promote", {"from_epoch": frm, "to_epoch": to}, token=token)
+
+    def test_v6_fence_health_and_epoch_header(self):
+        f = route("GET", "/fence", token=None)  # public, like /health
+        self.assertEqual((f["epoch"], f["role"], f["lease_ok"]), (0, "primary", True))
+        h = route("GET", "/health", token=None)
+        self.assertEqual((h["epoch"], h["role"]), (0, "primary"))
+        self.assertEqual(HEADERS.get("X-Hub-Epoch"), "0")
+        self.new_task()
+        self.assertEqual([e["epoch"] for e in events()], [0])  # every event row carries the epoch
+
+    def test_v6_promote_needs_role_and_from_epoch(self):
+        self.assertEqual(self.promote(0, 1, token="alice"), (403, {"error": "forbidden"}))
+        self.assertEqual(events(), [])
+        f = route("POST", "/fence/promote", body={"from_epoch": 0, "to_epoch": 2}, token="operator")
+        self.assertEqual((f["epoch"], f["role"]), (2, "primary"))
+        self.assertEqual(HEADERS.get("X-Hub-Epoch"), "2")
+        self.assertEqual(events()[-1]["type"], "fence.promoted")
+        for frm, to in [(0, 3), (2, 2), (2, 1)]:  # wrong from_epoch, or not upwards
+            self.assertEqual(self.promote(frm, to), (409, {"error": "stale_epoch", "field": "from_epoch", "epoch": 2}))
+        self.assertEqual(len(events()), 1)
+        self.assertEqual(route("GET", "/health", token=None)["epoch"], 2)
+
+    def test_v6_promote_twice_one_winner(self):
+        res = []
+        ths = [threading.Thread(target=lambda: res.append(self.promote(0, 1)[0])) for _ in range(6)]
+        [x.start() for x in ths]
+        [x.join() for x in ths]
+        self.assertEqual(sorted(res), [200] + [409] * 5)
+        self.assertEqual([e["type"] for e in events()], ["fence.promoted"])
+
+    def test_v6_stale_write_409_no_event(self):
+        self.promote(0, 2)
+        n = len(events())
+        st, out = call("POST", "/tasks", {"title": "x"}, headers={"X-Hub-Epoch": "1"})
+        self.assertEqual((st, out), (409, {"error": "stale_epoch", "field": "X-Hub-Epoch", "epoch": 2}))
+        self.assertEqual(validate("Error", out), [])
+        self.assertEqual(len(events()), n)  # rule 1: no write, no event
+        self.assertEqual(call("POST", "/tasks", {"title": "x"}, headers={"X-Hub-Epoch": "x"})[0], 400)
+        self.assertEqual(call("POST", "/tasks", {"title": "x"}, headers={"X-Hub-Epoch": "2"})[0], 201)
+        self.assertEqual(call("POST", "/tasks", {"title": "x"})[0], 201)  # missing = the hub's own
+        self.assertEqual(call("GET", "/tasks", headers={"X-Hub-Epoch": "1"})[0], 200)  # reads never refused
+        self.assertEqual(events()[-1]["epoch"], 2)
+
+    def test_v6_higher_epoch_fences_the_hub(self):
+        ls = self.claim(self.new_task()["id"], ttl=10)
+        st, out = call("POST", "/tasks", {"title": "x"}, headers={"X-Hub-Epoch": "5"})
+        self.assertEqual((st, out["error"], out["epoch"]), (409, "stale_epoch", 0))
+        self.assertEqual(route("GET", "/fence", token=None)["role"], "fenced")
+        self.assertEqual(events()[-1]["type"], "fence.superseded")
+        n = len(events())
+        self.assertEqual(call("POST", "/tasks/%s/claim" % ls["task_id"], {"ttl": 5})[:2],
+                         (409, {"error": "stale_epoch", "field": "X-Hub-Epoch", "epoch": 0}))  # not 500
+        call("POST", "/tasks", {"title": "x"}, headers={"X-Hub-Epoch": "6"})  # fenced once, one event
+        route("POST", "/_test/advance", body={"seconds": 60})
+        self.assertEqual(call("GET", "/tasks/" + ls["task_id"])[1]["state"], "claimed")  # no expiry write
+        self.assertEqual(len(events()), n)
+        d = route("POST", "/fence/demote", body={"to_role": "standby"}, token="operator")
+        self.assertEqual(d["role"], "standby")
+        self.assertEqual(events()[-1]["type"], "fence.demoted")
+        self.assertEqual(call("POST", "/fence/demote", {"to_role": "primary"}, token="operator")[0], 400)
+        self.assertEqual(self.promote(0, 6)[0], 200)
+        self.assertEqual(call("POST", "/tasks", {"title": "x"}, headers={"X-Hub-Epoch": "6"})[0], 201)
 
 
 class ZLast(unittest.TestCase):
