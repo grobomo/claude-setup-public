@@ -54,5 +54,32 @@ cards2 = [card(1760)]
 r.now_orphans(cards2, 5000); acts.clear()
 r.now_orphans(cards2, 9000)
 check("failed PR lookup: card kept", acts == [])
+# #2065: merged PRs
+FULL = {"state": "MERGED", "url": "u/1", "title": "#1770 Fix it", "mergedAt": "2026-12-22T00:00:00Z"}
+PART = {"state": "MERGED", "url": "u/2", "title": "#1771 Fix it (part of #1771)"}
+r.prs = lambda w, n, since=None, fresh=False: {1770: [FULL], 1771: [PART]}.get(n, []) if since is not None else []
+cards3 = [card(1770), card(1771)]
+r.now_orphans(cards3, 20000); acts.clear()
+r.now_orphans(cards3, 21000)
+check("(a) merged full PR: verify-merged, no move",
+      ("verify-merged", 1770, "u/1") in acts and not [a for a in acts if a[0] == "move" and a[1] == 1770])
+check("(b) merged partial PR only: back to Queued", ("move", 1771, "Queued") in acts
+      and not [a for a in acts if a[0] == "verify-merged" and a[1] == 1771])
+acts.clear()
+r.prs = lambda w, n, since=None, fresh=False: None
+cards4 = [card(1780)]
+r.now_orphans(cards4, 30000); acts.clear()
+r.now_orphans(cards4, 31000)
+check("(c) lookup fails: no action", acts == [])
+def boom(*a):
+    acts.append(a)
+    if a[0] == "verify-merged":
+        raise RuntimeError("rc 2")
+r.act = boom
+r.prs = lambda w, n, since=None, fresh=False: [FULL] if since is not None else []
+cards5 = [card(1790)]
+r.now_orphans(cards5, 40000); acts.clear()
+r.now_orphans(cards5, 41000)
+check("(d) verify fails: kept in Now, no move", not [a for a in acts if a[0] == "move"])
 print("FAILED" if fails else "ok")
 sys.exit(1 if fails else 0)
