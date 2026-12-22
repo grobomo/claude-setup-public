@@ -72,6 +72,7 @@ mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("m2", ld))
 ld.exec_module(mod)
 d = T + "/st/review-jobs/"
 open(d + "merged-pr-8-" + H[:12] + ".lock", "w").close()
+os.utime(d + "merged-pr-8-" + H[:12] + ".lock", (1, 1))  # #2218: old
 check("lock, no rc, no holder: dead", mod.review_job_dead("8", H))
 check("finished job (rc) is not dead", not mod.review_job_dead("7", H))
 import fcntl
