@@ -53,3 +53,7 @@ file-prefix /opt/claude-setup/modules/hub/contract/ 0644
 file-prefix /opt/claude-setup/modules/hub/migrations/ 0644
 /opt/claude-setup/modules/hub/install-hub.sh
 /opt/claude-setup/tests/live/check-hub-socket.sh
+file-prefix /opt/claude-setup/modules/restore/ 0755
+file-prefix /opt/claude-setup/modules/clock/jobs.d/ 0755
+file-prefix /opt/claude-setup/modules/clock/clock.service.d/ 0644
+/opt/claude-setup/modules/restore/install-main-host-units.sh
