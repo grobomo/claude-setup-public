@@ -381,7 +381,7 @@ chk "unit not installed: not created" '[ ! -e "$U" ]'
 nu() { # new unit nu-new.timer + service, an installer for it, an installed old unit
   mk; mkdir -p "$W/dev/modules/m"
   printf '[Timer]\n' >"$W/dev/modules/m/nu-new.timer"; printf '[Service]\n' >"$W/dev/modules/m/nu-new.service"
-  printf '#!/bin/sh\nfor e in service timer; do cp "$(dirname "$0")/nu-new.$e" "$UNIT_DIR/"; done\nsystemctl_enable=1\necho ran >>"$W/installer-ran"\n' >"$W/dev/modules/m/install-nu.sh"
+  printf '#!/bin/sh\n# deploy-rerun: run\nfor e in service timer; do cp "$(dirname "$0")/nu-new.$e" "$UNIT_DIR/"; done\nsystemctl_enable=1\necho ran >>"$W/installer-ran"\n' >"$W/dev/modules/m/install-nu.sh"
 }
 nu; mkdir -p "$W/dev/modules/m/tests"; printf '#!/bin/sh\n# nu-new\necho t >>"%s/test-ran"\n' "$W" >"$W/dev/modules/m/tests/test_install_nu.sh"; printf '#!/bin/sh\n# nu-new\necho v >>"%s/test-ran"\n' "$W" >"$W/dev/modules/m/verify-install.sh"
 push "#1505 add unit"; run
@@ -393,26 +393,32 @@ nu; echo x >"$W/dev/modules/m/nu-new.service"; cp "$W/dev/modules/m/nu-new.timer
 chk "1505: unit already installed: installer not run" '[ ! -e $W/installer-ran ]'
 mk; echo x >"$W/dev/a.sh"; push "#1505 no unit"; run
 chk "1505: no new unit: no installer, no log line" '[ ! -e $W/installer-ran ] && ! grep -q "installed new unit" $W/state/deploy-main.log'
-nu; printf '#!/bin/sh\n# nu-new\nexit 3\n' >"$W/dev/modules/m/install-nu.sh"; push "#1505 bad installer"; run
+nu; printf '#!/bin/sh\n# deploy-rerun: run\n# nu-new\nexit 3\n' >"$W/dev/modules/m/install-nu.sh"; push "#1505 bad installer"; run
 chk "1505: failing installer only warns" '[ $RC = 0 ] && grep -q "WARN installer modules/m/install-nu.sh failed" $W/state/deploy-main.log && ! grep -q ALARM $W/log'
 # #1886: a changed installer is re-run once; opt-out, unchanged, failing
 ri2() { # $1 = installer body line; base commit has the installer
   mk; mkdir -p "$W/dev/modules/m"
-  printf '#!/bin/sh\n%s\necho ran >>"%s/rerun-ran"\n' "$1" "$W" >"$W/dev/modules/m/install-rr.sh"
+  printf '#!/bin/sh\n%s\necho "ran $*" >>"%s/rerun-ran"\n' "$1" "$W" >"$W/dev/modules/m/install-rr.sh"
   push "#1886 base installer"; run; rm -f "$W/rerun-ran"
 }
-ri2 ':'; echo '# upgrade step' >>"$W/dev/modules/m/install-rr.sh"; push "#1886 change installer"; run
+ri2 '# deploy-rerun: run'; echo '# upgrade step' >>"$W/dev/modules/m/install-rr.sh"; push "#1886 change installer"; run
 chk "1886 a: changed installer runs once, logged" '[ "$(wc -l <$W/rerun-ran)" = 1 ] && grep -q "re-ran installer modules/m/install-rr.sh (changed in commit)" $W/state/deploy-main.log'
-ri2 ':'; echo x >"$W/dev/a.sh"; push "#1886 other file"; run
+ri2 '# deploy-rerun: run'; echo x >"$W/dev/a.sh"; push "#1886 other file"; run
 chk "1886 b: unchanged installer does not run" '[ ! -e $W/rerun-ran ]'
+ri2 '# deploy-rerun: run'; echo '# step' >>"$W/dev/modules/m/install-rr.sh"; push "#1900 no args"; run
+chk "1900 a: marker 'run' passes no argument" 'grep -qx "ran " $W/rerun-ran'
+ri2 '# deploy-rerun: run --dry-run X'; echo '# step' >>"$W/dev/modules/m/install-rr.sh"; push "#1900 args"; run
+chk "1900 b: marker args are passed, not install" 'grep -qx "ran --dry-run X" $W/rerun-ran'
+ri2 '# no marker'; echo '# step' >>"$W/dev/modules/m/install-rr.sh"; push "#1900 unmarked"; run
+chk "1900 c: unmarked installer is not run" '[ ! -e $W/rerun-ran ]'
 ri2 '# deploy-rerun: no'; echo '# step' >>"$W/dev/modules/m/install-rr.sh"; push "#1886 opted out"; run
 chk "1886 c: opted-out installer does not run" '[ ! -e $W/rerun-ran ] && ! grep -q "re-ran installer" $W/state/deploy-main.log'
 mk; mkdir -p "$W/dev/modules/m"; printf '#!/bin/sh\n# nu-new\n:\n' >"$W/dev/modules/m/install-nu.sh"; push "#1886 base nu"; run
 printf '[Timer]\n' >"$W/dev/modules/m/nu-new.timer"; printf '[Service]\n' >"$W/dev/modules/m/nu-new.service"
-printf '#!/bin/sh\n# nu-new\nfor e in service timer; do cp "$(dirname "$0")/nu-new.$e" "$UNIT_DIR/"; done\necho ran >>"%s/installer-ran"\n' "$W" >"$W/dev/modules/m/install-nu.sh"
+printf '#!/bin/sh\n# deploy-rerun: run\n# nu-new\nfor e in service timer; do cp "$(dirname "$0")/nu-new.$e" "$UNIT_DIR/"; done\necho ran >>"%s/installer-ran"\n' "$W" >"$W/dev/modules/m/install-nu.sh"
 push "#1886 add unit and change installer"; run
 chk "1886 d: installer run by install_new_units is not run twice" '[ "$(wc -l <$W/installer-ran)" = 1 ] && ! grep -q "re-ran installer modules/m/install-nu.sh" $W/state/deploy-main.log'
-ri2 ':'; printf '#!/bin/sh\nexit 3\n' >"$W/dev/modules/m/install-rr.sh"; push "#1886 failing"; run
+ri2 ':'; printf '#!/bin/sh\n# deploy-rerun: run\nexit 3\n' >"$W/dev/modules/m/install-rr.sh"; push "#1886 failing"; run
 chk "1886 e: failing re-run only warns, deploy succeeds" '[ $RC = 0 ] && grep -q "WARN re-run of installer modules/m/install-rr.sh failed" $W/state/deploy-main.log && ! grep -q ALARM $W/log'
 # #1513: a check fails after the install: the new unit is removed
 nu; echo 'if then' >"$W/dev/a.sh"; push "#1513 new unit + bad syntax"; run

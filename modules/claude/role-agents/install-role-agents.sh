@@ -1,4 +1,5 @@
 #!/bin/sh
+# deploy-rerun: run
 # Install (or roll back) the role-agent systemd user timers (#991).
 # User level, no root. Plan: wiki/plans/role-agents.md (phase 6).
 #
