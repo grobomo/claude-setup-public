@@ -8,15 +8,20 @@
 # Timeouts use GNU timeout syntax (s, m, h, d), not systemd's (3min).
 # The stamp is written before the run on purpose: a job that fails
 # fast must not retry every minute (a broken job would hammer the
-# host and re-raise the pain call 1440 times a day); it retries at
-# its next period.
+# host and re-raise the pain call 1440 times a day).
+# Retry rule (#2001): a failed job is due again after
+# min(period, RETRY) seconds (RETRY default 3600), so a slow job
+# (daily, weekly) is not hidden for a whole period by one failure;
+# a job that fails every time runs at most once per RETRY.
 # Env (tests): CLEANUPS_STATE dir, CLEANUPS_ROOT repo root,
+#   CLEANUPS_RETRY seconds (default 3600),
 #   CLEANUPS_JOBS file of "name period_s timeout cmd..." lines.
 set -u
 R=${CLEANUPS_ROOT:-$(cd "$(dirname "$0")/../../.." && pwd)}
 S=${CLEANUPS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/claude-setup/cleanups}
 mkdir -p "$S" || exit 1
 SLACK=10
+RETRY=${CLEANUPS_RETRY:-3600}
 jobs() {
   if [ -n "${CLEANUPS_JOBS:-}" ]; then cat "$CLEANUPS_JOBS"; return; fi
   cat <<JOBS
@@ -41,6 +46,9 @@ while read -r name period tmo cmd; do
   if ! timeout "$tmo" $cmd; then
     echo "cleanups: job $name failed" >&2
     echo "$name" >>"$S/failed"
+    # back-date the stamp so the job is due after RETRY, not period
+    [ "$period" -le "$RETRY" ] ||
+      echo $((now + RETRY - period + SLACK)) >"$S/$name.stamp"
     bad=1
   fi
 done < <(jobs)

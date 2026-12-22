@@ -33,4 +33,22 @@ t "second run at once: nothing due" '[ ! -f "$T/a.ran" ] && [ ! -f "$T/c.ran" ]'
 echo 1 >"$T/s/a.stamp"; echo 1 >"$T/s/c.stamp"
 run
 t "old stamps: both due again" '[ -f "$T/a.ran" ] && [ -f "$T/c.ran" ]'
+# #2001: a failed slow job retries after RETRY, not a period
+printf '#!/bin/sh\necho x >>"%s/d.runs"\nexit 1\n' "$T" >"$T/fail.sh"
+printf '#!/bin/sh\necho x >>"%s/e.runs"\n' "$T" >"$T/pass.sh"
+cat >"$T/j2" <<J
+d 86400 5s sh $T/fail.sh
+e 86400 5s sh $T/pass.sh
+J
+run2() { CLEANUPS_RETRY=100 CLEANUPS_STATE=$T/s2 CLEANUPS_JOBS=$T/j2 bash "$D/run-cleanups.sh" 2>/dev/null; }
+runs() { wc -l <"$T/$1.runs" 2>/dev/null || echo 0; }
+run2; run2
+t "failing daily job ran once, not every minute" '[ "$(runs d)" = 1 ]'
+t "passing daily job waits its period" '[ "$(runs e)" = 1 ]'
+st=$(cat "$T/s2/d.stamp"); echo $((st - 90)) >"$T/s2/d.stamp"
+run2; t "failed job not due before RETRY" '[ "$(runs d)" = 1 ]'
+echo $((st - 110)) >"$T/s2/d.stamp"
+run2
+t "failed job due after RETRY" '[ "$(runs d)" = 2 ]'
+t "passing job still not due after RETRY" '[ "$(runs e)" = 1 ]'
 exit $fail
