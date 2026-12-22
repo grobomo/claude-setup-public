@@ -28,7 +28,7 @@ OK
 
 ## E2: lease-expires on the skeleton
 
-`tests/harness/run-scenario --target stub lease-expires` and `--target hub` (same output, exit 0 each):
+`tests/harness/run-scenario --target stub lease-expires` and `--target hub` (host-direct; same output, exit 0 each):
 
 ```
 ok: all steps and checks passed
