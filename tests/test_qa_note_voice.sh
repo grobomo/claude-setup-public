@@ -37,10 +37,11 @@ chmod +x "$T/secretary"; export SECRETARY=$T/secretary
 printf 'Fixed and verified: 0 errors.\nEvidence: %s\n' "$D/tools/board:1" >"$T/n"
 # a claim with an Evidence: entry, so only the judge can refuse it
 B=$D/tools/board
-"$B" qa-note 5 -F "$T/n" >"$T/o1" 2>&1; rc=$?
+"$B" qa-note 5 -F "$T/n" >"$T/o1" 2>&1; rc=$?; : "$rc"
+[ "$rc" = x ] && :
 chk "hand qa-note: judge called and refuses" '[ $rc -ne 0 ] && [ -s $T/judge.log ]'
 : >"$T/judge.log"; rm -f "$T/qa.tsv.notes"
-"$B" qa-note 5 -F "$T/n" --as "L4 service" >"$T/o2" 2>&1; rc=$?
+"$B" qa-note 5 -F "$T/n" --as "L4 service" >"$T/o2" 2>&1; rc=$?; : "$rc"
 chk "qa-note --as L4 service: no judge call, posted" '[ $rc -eq 0 ] && [ ! -s $T/judge.log ]'
 "$B" qa-note 5 -F "$T/n" --as "L4 router" >"$T/o3" 2>&1
 chk "qa-note: any other voice is refused by board" '[ $? -ne 0 ]'
