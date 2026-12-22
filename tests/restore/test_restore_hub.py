@@ -50,7 +50,8 @@ class Base(unittest.TestCase):
         self.env.update(RESTORE_BACKUPS=self.bk, RESTORE_REPO=self.repo, TMPDIR=self.tmpdir,
                         RESTORE_STATE_DIR=os.path.join(self.t.name, "state"),
                         RESTORE_MAIN_STATE_DIR=os.path.join(self.t.name, "no-main-state"),
-                        RESTORE_MAIN_SOCKET=os.path.join(self.t.name, "no-main.sock"))
+                        RESTORE_MAIN_SOCKET=os.path.join(self.t.name, "no-main.sock"),
+                        RESTORE_FAKE_DISK_PCT="10")  # not the host disk (#2102)
 
     def backup(self, tick, events=4, schema_row=None, manifest=None, commit=None):
         db = os.path.join(self.bk, "hub-%d.db" % tick)
@@ -153,8 +154,9 @@ class Schema(Base):
 
     def test_older_schema_is_migrated_on_start(self):
         db = self.backup(1000)
-        c = sqlite3.connect(db)  # make it look like a schema-2 copy: drop the v3 marker
-        c.execute("DELETE FROM schema_version WHERE version=3")
+        c = sqlite3.connect(db)  # a real schema-3 copy: undo 004 (#2102)
+        c.execute("ALTER TABLE task DROP COLUMN hold")
+        c.execute("DELETE FROM schema_version WHERE version=4")
         c.commit()
         c.close()
         with open(db, "rb") as f:
