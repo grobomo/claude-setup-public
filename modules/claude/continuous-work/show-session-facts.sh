@@ -163,6 +163,21 @@ fi
 # Not on compaction (same session): a handoff written for the coming
 # restart would be archived before the restart reads it (2026-12-11).
 H=${HANDOFF_FILE:-$HOME/.local/state/claude-setup/handoff.md}
+# #1991 (rca 0009): restart-claude-work.sh leaves $ST/HANDOFF-EXPECTED.
+# A fresh start (not compaction) that finds the stamp but no handoff
+# raises pain handoff_missing (key = stamp time: once per restart), then
+# clears the stamp. Silent; a failing pain call changes nothing.
+# Env (tests): PAIN_CMD (empty = off).
+HE=$ST/HANDOFF-EXPECTED
+if [ -e "$HE" ] && [ "$src" != compact ]; then
+  if [ ! -s "$H" ]; then
+    PAIN_CMD=${PAIN_CMD-$P/tools/pain-raise}
+    if [ -n "$PAIN_CMD" ] && [ -x "$PAIN_CMD" ]; then
+      timeout 10 "$PAIN_CMD" --kind handoff_missing --source rca.0009 --subject "restart handoff" --severity 2 --key "handoff-missing-$(stat -c %Y "$HE" 2>/dev/null)" --retry-s 0 --text "fresh session after a planned restart found no handoff.md" --evidence "stamp $HE present, $H missing or empty" >/dev/null 2>&1 || :
+    fi
+  fi
+  rm -f "$HE"
+fi
 if [ -s "$H" ] && [ "$src" != compact ]; then
   echo "- HANDOFF from the previous session (read this first; written"
   echo "  $(date -r "$H" '+%Y-%m-%d %H:%M %Z')):"
