@@ -13,6 +13,9 @@ chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1))
 export STATE_DIR=$T/state TMUX_SOCKET=$SOCK WORK_SESSION=work
 export ROUTE_CMD=$T/route SYSTEMCTL=$T/sysctl PROC=$T/proc
 export CLAUDE_LOCK=$T/lock STEP_SLEEP=0.1 SHIP_WAIT=1 LEADER_WAIT=1 LOCK_WAIT=1 RT=$T
+# #2064: wait for the tool to be in its ship wait (a fixed sleep
+# raced the start-up time on a busy runner)
+inwait() { for _ in $(seq 600); do grep -q "${1:-ship finishing}" "$STATE_DIR/stop-all.status" "$STATE_DIR/STOP-ONE/boss.status" 2>/dev/null && return; sleep 0.05; done; }
 # fake router: logs what it saw when called
 cat >"$T/route" <<'X'
 #!/bin/bash
@@ -31,7 +34,9 @@ chmod +x "$T/route" "$T/sysctl"
 proc() { d=$T/proc/$1; mkdir -p "$d"; shift; printf '%s\0' "$@" >"$d/cmdline"; }
 reset() { rm -rf "$T/proc" "$T/log" "$T/route.rc" "$T/sys.rc" "$STATE_DIR"
   mkdir -p "$T/proc" "$STATE_DIR"; tmux -L $SOCK kill-server 2>/dev/null
-  tmux -L $SOCK new-session -d -s work sleep 600; }
+  for _ in $(seq 100); do tmux -L $SOCK ls >/dev/null 2>&1 || break; sleep 0.05; done
+  tmux -L $SOCK new-session -d -s work sleep 600
+  for _ in $(seq 100); do alive && break; sleep 0.05; done; }
 run() { OUT=$(python3 -I "$S" "$@" 2>&1); RC=$?; LOG=$(cat "$T/log" 2>/dev/null); }
 st() { python3 -I -c 'import json,sys;d=json.load(open(sys.argv[1]));print(d["state"],d.get("by",""))' "$STATE_DIR/stop-all.status"; }
 alive() { tmux -L $SOCK has-session -t work 2>/dev/null; }
@@ -47,7 +52,7 @@ reset; proc 77 bash /x/as-worker claude3 route-9; run
 chk "A5 leftover leader -> exit 1, session kept" '[ $RC = 1 ] && alive && [[ $OUT == *"leader(s) left: [77]"* ]]'
 reset; proc 78 grep as-worker route-9; proc 79 /usr/bin/python3 -I /x/tools/ship; run
 chk "A6 ship over SHIP_WAIT -> exit 1, Claude kept" '[ $RC = 1 ] && alive && [[ $OUT == *"ship still running"* ]]'
-reset; proc 79 /usr/bin/python3 -I /x/tools/ship; (sleep 0.5; rm -rf "$T/proc/79") & SHIP_WAIT=5 run; wait
+reset; proc 79 /usr/bin/python3 -I /x/tools/ship; (inwait; sleep 0.3; rm -rf "$T/proc/79") & SHIP_WAIT=5 run; wait
 chk "A7 ship that ends: waited, then stopped" '[ $RC = 0 ] && ! alive && [[ $OUT == *"ship finishing"* ]]'
 reset; proc 80 grep tools/ship; proc 81 less /x/tools/ship; proc 82 python3 x.py tools/ship; run
 chk "A8 grep for ship is not a ship" '[ $RC = 0 ] && [[ $OUT != *"ship finishing"* ]]'
@@ -65,7 +70,7 @@ chk "R2 resume starts claude-work once" '[ "$LOG" = "sysctl start --no-block cla
 chk "R2b resume is a line in claude-work.log (#326)" 'grep -q "stop-all: resumed by phone" "$STATE_DIR/claude-work.log"'
 # #275: Resume during a ship is queued, not refused
 reset; : >"$STATE_DIR/STOP-ALL"; proc 79 /usr/bin/python3 -I /x/tools/ship
-(sleep 0.4; [ -e "$STATE_DIR/STOP-ALL" ] && echo on >"$T/mid"; [ -e "$T/log" ] && echo started >>"$T/mid"; rm -rf "$T/proc/79") &
+(inwait "resume queued"; sleep 0.1; [ -e "$STATE_DIR/STOP-ALL" ] && echo on >"$T/mid"; [ -e "$T/log" ] && echo started >>"$T/mid"; rm -rf "$T/proc/79") &
 run --resume --by phone; wait
 chk "R3 resume during ship: switch off at once" '[ ! -e "$T/mid" ] && [ $RC = 0 ]'
 chk "R3b queued, then starts claude-work after ship" '[[ $OUT == *"resume queued"* ]] && [ "$LOG" = "sysctl start --no-block claude-work.service" ] && [ "$(st)" = "resumed phone" ]'
@@ -73,7 +78,7 @@ reset; : >"$STATE_DIR/STOP-ALL"; proc 79 /usr/bin/python3 -I /x/tools/ship; RESU
 chk "R3c ship outlasts RESUME_WAIT -> failed, switch off, no start" '[ $RC = 1 ] && [ ! -e "$STATE_DIR/STOP-ALL" ] && [ -z "$LOG" ] && [[ $OUT == *"tap Resume again"* ]]'
 # #275: a stop waiting on a ship stands down after Resume
 reset; proc 79 /usr/bin/python3 -I /x/tools/ship
-(sleep 0.4; rm -f "$STATE_DIR/STOP-ALL"; sleep 0.2; rm -rf "$T/proc/79") &
+(inwait; rm -f "$STATE_DIR/STOP-ALL"; sleep 0.3; rm -rf "$T/proc/79") &
 SHIP_WAIT=5 run; wait
 chk "A10 Resume during stop's ship wait -> Claude kept" '[ $RC = 0 ] && alive && [ "$(st)" = "resumed cli" ] && [[ $LOG != *"scope"* ]]'
 reset; : >"$STATE_DIR/STOP-ALL"; echo 5 >"$T/sys.rc"; run --resume
@@ -96,7 +101,7 @@ reset; run --only boss --by phone
 chk "O5 manager: no router, session killed, lock free" '[ $RC = 0 ] && ! alive && [[ $LOG != *route* && $LOG == *"scope"* ]] && [ "$(sto boss)" = "stopped phone" ]'
 reset; proc 79 /usr/bin/python3 -I /x/tools/ship; run --only boss
 chk "O6 manager: ship over SHIP_WAIT -> exit 1, session kept" '[ $RC = 1 ] && alive && [[ $OUT == *"ship still running"* ]]'
-reset; proc 79 /usr/bin/python3 -I /x/tools/ship; (sleep 0.5; rm -rf "$T/proc/79") & SHIP_WAIT=5 run --only boss; wait
+reset; proc 79 /usr/bin/python3 -I /x/tools/ship; (inwait; sleep 0.3; rm -rf "$T/proc/79") & SHIP_WAIT=5 run --only boss; wait
 chk "O7 manager: waits for the ship, then stops" '[ $RC = 0 ] && ! alive && [[ $OUT == *"ship finishing"* ]]'
 reset; echo 1 >"$T/route.rc"; run --only claude3
 chk "O8 router fails -> exit 1" '[ $RC = 1 ] && [ "$(sto claude3)" = "failed cli" ]'
