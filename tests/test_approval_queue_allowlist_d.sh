@@ -34,6 +34,11 @@ out=$($Q plan 4 2>&1); ok "non-.txt file in allowlist.d ignored" '[ $? != 0 ] &&
 ln -s ../../../../etc/passwd "$R/wiki/queue/allowlist.d/8.txt"
 g add -A && g commit -qm link && g push -q origin HEAD:main && g fetch -q
 out=$($Q plan 1 2>&1); ok "symlink in allowlist.d refused" '[ $? != 0 ] && [[ $out == *"not a regular file"* ]]'
+# a bad file-prefix line names its real file (#2181)
+g rm -q -f wiki/queue/allowlist.d/8.txt
+printf 'file-prefix nope 0644\n' > "$R/wiki/queue/allowlist.d/x.txt"
+g add -A && g commit -qm bad && g push -q origin HEAD:main && g fetch -q
+out=$($Q plan 1 2>&1); ok "bad file-prefix names allowlist.d/x.txt" '[ $? != 0 ] && [[ $out == *"in wiki/queue/allowlist.d/x.txt:"* ]]'
 # protected paths: every list naming allowlist.txt also covers allowlist.d
 out=$(grep -n "^/wiki/queue/" "$D/.github/CODEOWNERS"); ok "CODEOWNERS covers wiki/queue/ (so allowlist.d)" '[ -n "$out" ]'
 bad=""

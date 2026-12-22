@@ -246,14 +246,14 @@ def check_no_stacked_plans(own=None):
 
 
 def allowlist_texts():
-    """Texts of wiki/queue/allowlist.txt, then every regular
+    """(file name, text) of wiki/queue/allowlist.txt, then every regular
     wiki/queue/allowlist.d/*.txt on REF, sorted (#2172: one file per
     card, so two gsu PRs never touch the same path). A symlink there is
     refused; other names are ignored."""
     t = from_ref("wiki/queue/allowlist.txt")
     if t is None:
         die(f"no wiki/queue/allowlist.txt in {REF}: nothing is allowed")
-    texts = [t]
+    texts = [("wiki/queue/allowlist.txt", t)]
     p = git("ls-tree", "-z", REF, "wiki/queue/allowlist.d/")
     ents = [e for e in p.stdout.split("\0") if e] if p.returncode == 0 else []
     for e in sorted(ents, key=lambda e: e.split("\t", 1)[-1]):
@@ -262,14 +262,15 @@ def allowlist_texts():
             continue
         if meta.split()[0] not in ("100644", "100755"):
             die(f"{name} is not a regular file (mode {meta.split()[0]}): refused")
-        texts.append(from_ref(name) or "")
+        texts.append((name, from_ref(name) or ""))
     return texts
 
 
 def allowlist():
     """(set of allowed script paths, {file prefix: mode})."""
     paths, prefixes = set(), {}
-    for x in "\n".join(allowlist_texts()).splitlines():
+    lines = [(f, x) for f, t in allowlist_texts() for x in t.splitlines()]
+    for fname, x in lines:
         x = x.strip()
         if not x or x.startswith("#"):
             continue
@@ -277,7 +278,7 @@ def allowlist():
         if w[0] == "file-prefix":
             if (len(w) != 3 or not re.fullmatch(r"/[A-Za-z0-9._/-]*/", w[1])
                     or ".." in w[1] or not re.fullmatch(r"0[0-7]{3}", w[2])):
-                die(f"bad file-prefix line in allowlist.txt: {x}")
+                die(f"bad file-prefix line in {fname}: {x}")
             prefixes[w[1]] = w[2]
         else:
             paths.add(x)
