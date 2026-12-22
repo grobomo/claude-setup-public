@@ -35,7 +35,7 @@ Ran 6 tests in 0.003s
 OK
 ```
 
-`tests/harness/run-scenario board-one-writer`:
+`tests/harness/run-scenario board-one-writer` (main 7f13a67e):
 
 ```
 PASS board-one-writer
