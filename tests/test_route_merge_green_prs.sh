@@ -387,6 +387,12 @@ t "#1444 approved protected behind: holds the slot" 'grep -q "\"pr\": \"12\", \"
 echo 0 >"$T/rev.count"
 reset; rm -f "$T/rv/"* "$T/hm.log"; echo 3 >"$T/behind"; echo '[[{"filename":"tools/hand-merge-pr"}]]' >"$T/files.json"; go
 t "#1444 unapproved protected behind: no update-branch" '! grep -q update-branch "$T/gh.log" && ! merged && grep -q "protected path" <<<"$out"'
+# #2074: a wait (rc 6) is retried on the next tick and the refusal is logged; a hard refusal marks the head
+printf '#!/bin/sh\necho "$@" >>"%s/hm.log"\nif [ ! -e "%s/hm.once" ]; then touch "%s/hm.once"; echo "not merged: behind main, waits for the refresh slot (held by PR 9); re-run later" >&2; exit 6; fi\nexit 0\n' "$T" "$T" "$T" >"$T/bin/hm2"; chmod +x "$T/bin/hm2"
+echo 1 >"$T/rev.count"
+reset; rm -f "$T/rv/"* "$T/hm.log" "$T/hm.once"; mok12; echo '[[{"filename":"tools/hand-merge-pr"}]]' >"$T/files.json"
+HAND_MERGE_CMD=$T/bin/hm2 go; first=$out; HAND_MERGE_CMD=$T/bin/hm2 go
+t "#2074 rc 6 once, then 0: second tick merges, first refusal logged" '[ "$(wc -l <"$T/hm.log")" = 2 ] && grep -q "refused (rc 6): not merged: behind main, waits for the refresh slot" <<<"$first" && grep -q "merged by hand-merge-pr" <<<"$out"'
 unset HAND_MERGE_CMD; rm -f "$T/rev.count"
 
 # #732: manager branch PRs merge only with a valid .ok for the head

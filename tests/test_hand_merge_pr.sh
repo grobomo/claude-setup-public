@@ -44,6 +44,8 @@ if [ "\$1 \$2" = "pr view" ]; then
       11) echo '{"statusCheckRollup":[{"__typename":"CheckRun","name":"lint","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"continuous-work","status":"IN_PROGRESS","conclusion":""}]}' ;;
       12) echo '{"statusCheckRollup":[{"__typename":"CheckRun","name":"unit","status":"COMPLETED","conclusion":"FAILURE"}]}' ;;
       13) echo '{"statusCheckRollup":[{"__typename":"CheckRun","name":"a","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"b","status":"COMPLETED","conclusion":"SKIPPED"},{"__typename":"CheckRun","name":"c","status":"COMPLETED","conclusion":"NEUTRAL"}]}' ;;
+      14) echo '{"statusCheckRollup":[{"__typename":"CheckRun","name":"lint","workflowName":"lint-live-check","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-12-22T08:43:00Z"},{"__typename":"CheckRun","name":"lint","workflowName":"lint-live-check","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-12-22T09:15:00Z"}]}' ;;
+      15) echo '{"statusCheckRollup":[{"__typename":"CheckRun","name":"lint","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-12-22T08:43:00Z"},{"__typename":"CheckRun","name":"lint","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-12-22T09:15:00Z"}]}' ;;
       *) echo '{"statusCheckRollup":[]}' ;;
     esac
     exit 0
@@ -160,6 +162,11 @@ has "#1239 names the pending check" out.log "CI still running (continuous-work)"
 t "#1239 CI failed" 1 12
 lacks "#1239 failed: no merge" gh.log "pr merge"
 has "#1239 names the failed check" out.log "CI failed (unit)"
+t "#2074 old FAILURE then newer SUCCESS: green" 0 14
+has "#2074 old failure ignored: merged" gh.log "pr merge 14"
+t "#2074 old SUCCESS then newer FAILURE: refused" 1 15
+lacks "#2074 newer failure: no merge" gh.log "pr merge"
+has "#2074 names the failed check" out.log "CI failed (lint)"
 t "#1239 green + skipped + neutral" 0 13
 has "#1239 green: merged" gh.log "pr merge 13"
 echo 2 >"$T/behind"
