@@ -20,6 +20,6 @@ A worker task must run a container scenario itself (for example `lease-expires -
 
 ## Sources
 - `man sudoers` on this server, `intercept_type` (dso, trace, default).
-- PR 1704 "Needs the manager" section: https://github.com/grobomo/claude-setup-public/pull/1704
+- PR 1704, "Needs the manager" section
 - Community (forum, not docs): the sudo.conf sample exempts ptrace tools with `!intercept, !log_subcmds`: https://forums.truenas.com/t/how-to-permit-ptrace-for-strace-gdb-etc-as-root/32126/2
 - Reddit r/sysadmin "sudo log_subcmds": no relevant thread (via the quarantined summarizer).
