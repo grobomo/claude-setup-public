@@ -19,7 +19,15 @@ time.sleep(float(sys.argv[2]))
 s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(2)
 while True:
     c,_=s.accept(); c.recv(64); c.sendall(b"HTTP/1.0 200 OK\r\n\r\n"); c.close()'
-run() { PATH=$B:$PATH HUB_CHECK_SOCK=$1 HUB_CHECK_WAIT=$2 sh "$D/tests/live/check-hub-socket.sh" claude 2>&1; }
+# The shipped script keeps SOCK and WAIT as constants (no env reads: it runs
+# as root). run() runs a copy with the two constant lines set to test values.
+S=$D/tests/live/check-hub-socket.sh
+run() {
+  sed -e "s|^SOCK=.*|SOCK=$1|" -e "s|^WAIT=[0-9]*|WAIT=$2|" "$S" > "$T/check.sh"
+  PATH=$B:$PATH sh "$T/check.sh" claude 2>&1
+}
+ok "shipped script has no HUB_CHECK_ env read" '! grep -q HUB_CHECK_ "$S"'
+ok "shipped script has SOCK and WAIT constants" 'grep -q "^SOCK=/run/claude-hub/hub.sock$" "$S" && grep -q "^WAIT=15 " "$S"'
 python3 -I -c "$SRV" "$T/late.sock" 2 & 
 out=$(run "$T/late.sock" 15); rc=$?
 ok "socket appearing after 2 s passes (rc $rc)" '[ $rc = 0 ] && echo "$out" | grep -q "^ok: hub socket check"'

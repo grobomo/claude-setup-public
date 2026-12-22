@@ -6,8 +6,8 @@ set -eu
 U=${1:-}
 case $U in ""|*[!a-z0-9_-]*) echo "Usage: $0 USER" >&2; exit 2;; esac
 [ "$(id -u)" = 0 ] || { echo "Run as root." >&2; exit 1; }
-SOCK=${HUB_CHECK_SOCK:-/run/claude-hub/hub.sock}
-WAIT=${HUB_CHECK_WAIT:-15}   # seconds; Type=simple is "active" before hub.py binds (#2011)
+SOCK=/run/claude-hub/hub.sock
+WAIT=15   # seconds; Type=simple is "active" before hub.py binds (#2011)
 P='import socket,sys
 s=socket.socket(socket.AF_UNIX)
 s.connect(sys.argv[1])
