@@ -22,7 +22,9 @@ between fixed delimiters, the delimiter text is removed from it, and the
 model is told to ignore commands inside. At most 15 claims, so at most
 31 calls; a cached "yes" costs none. A claim whose quote is only a
 "..." string (20+ chars, optional "(evidence N)" tag) found verbatim in
-its evidence passes with no call, counted in "verbatim" (#1847).
+its evidence passes with no call, counted in "verbatim" (#1847). So does
+a reply line that is a whole copy of a line in its evidence, 20+ chars
+after a bullet and "(evidence N)" are stripped (#2101).
 
 Evidence entry kinds: OWNER/REPO#N (gh), a commit sha (git, in this
 repo), a file path or path:line (inside the repo or the state dir), an
@@ -240,10 +242,32 @@ PURE_QUOTE = re.compile(
     r'\s*(?:\(evidence\s*\d+\))?\s*\.?\s*')
 
 
-def verbatim(quote, evidence):
-    """True if QUOTE is a pure quote whose text is in EVIDENCE (#1847)."""
+LINE_TAG = re.compile(r'\s*\(evidence\s*\d+\)\s*$')
+LINE_BULLET = re.compile(r'\s*[-*+]\s+')
+
+
+def whole_line_copy(quote, evidence, text):
+    """True if every reply line holding QUOTE, minus a bullet and a
+    "(evidence N)" tag, is 20+ chars and is in EVIDENCE whole (#2101).
+    Whole line only: a sub-span could drop a "not" (lesson 1617)."""
+    q, ev = norm(quote), norm(evidence)
+    lines = [l for l in text.splitlines() if q and q in norm(l)]
+    if not lines:
+        return False
+    for l in lines:
+        l = LINE_TAG.sub("", LINE_BULLET.sub("", l, count=1))
+        if len(norm(l)) < 20 or norm(l) not in ev:
+            return False
+    return True
+
+
+def verbatim(quote, evidence, text=""):
+    """True if QUOTE is a pure quote whose text is in EVIDENCE (#1847),
+    or its whole reply line is copied from EVIDENCE (#2101)."""
     m = PURE_QUOTE.fullmatch(quote)
-    return bool(m) and norm(m.group(1)) in norm(evidence)
+    if m and norm(m.group(1)) in norm(evidence):
+        return True
+    return whole_line_copy(quote, evidence, text)
 
 
 def public_host(host):
@@ -424,7 +448,7 @@ def check(text):
         except Refuse as e:
             reasons.append("%s: %s (%s)" % (claim, e, entry))
             continue
-        if verbatim(quote, ev):  # copied from the evidence: no model call
+        if verbatim(quote, ev, text):  # copied from the evidence: no model call
             VERBATIM += 1
             continue
         if unchecked:  # the model failed twice already: do not wait again
