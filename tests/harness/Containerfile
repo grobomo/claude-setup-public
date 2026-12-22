@@ -3,7 +3,7 @@
 # image as modules/console-runner (wiki/inventory/dependencies.md).
 # The repo is mounted read-only at /repo; nothing is copied in.
 FROM docker.io/library/almalinux@sha256:ccf217024b3d5e268cc208d1edb384a1edee6359370cf6ea1ecbc42254e57375
-RUN dnf -y install python3 \
+RUN dnf -y install python3 git \
  && dnf clean all \
  && useradd -m -u 1000 harness
 USER harness

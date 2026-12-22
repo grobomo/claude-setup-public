@@ -6,7 +6,7 @@ Plan: wiki/plans/rebuild-phase-1.md, section "Harness". Run `tests/harness/run-s
 - `clock.sh`: `clock_advance 15m` is the only way time moves. No scenario uses sleep.
 - `fake-gh`: serves `gh.json` answers, logs each call, refuses every write unless listed in `gh-writes-allowed`.
 - `fake-claude`: plays a JSON script as `claude -p` would (exit codes and JSON as in wiki/reports/rebuild-spike-1728.md).
-- `--container`: same run in podman (image `Containerfile`, base pinned by digest, repo mounted read-only, no network, 256 MB). Opt-in; not proven by CI. Not runnable in worker sessions here (#2008): see "Podman status" below.
+- `--container`: same run in podman (image `Containerfile`, base pinned by digest, repo mounted read-only, no network, 256 MB). Opt-in; not run by CI. Proven from the manager shell, 2026-12-21 (#2014). Not runnable in worker sessions here (#2008): see "Podman status" below.
 - Mutation: `HARNESS_FREEZE_CLOCK=1` makes `advance` do nothing, so a lease never expires and `lease-expires` must fail. `HUB_STUB=PATH` runs a different stub (for a mutated copy).
 - Assumed stub interface (adjust with #1754): `python3 STUB --socket PATH`, env `HUB_CLOCK_FILE`, routes from the plan; scenario field names (`state`, `lease.expired`) follow the plan.
 - `run-all-scenarios [--only GLOB] [--target T] [--container]` (#1849): runs every scenario, prints `PASS|FAIL|SKIP NAME Ns` per scenario and a count line, exits 1 if any is red. `HARNESS_SCENARIOS_DIR` and `HARNESS_RUN_SCENARIO` redirect it (for its test).
@@ -29,3 +29,5 @@ Plan: wiki/plans/rebuild-phase-1.md, section "Harness". Run `tests/harness/run-s
 Cause: worker sessions run under sudo `log_subcmds` (decision 0040), which installs a seccomp filter (`Seccomp_filters: 1` in /proc/self/status; manager shell: 0). The filter is inherited by podman and the container and breaks execve of files that exist only in the container's mounts (lesson 1926). A seccomp filter cannot be removed by the process it is attached to, so no change to the Containerfile or run-scenario fixes it. Every scenario fails the same way, `lease-expires` included.
 
 To prove `--container`, run it from a shell with `Seccomp_filters: 0` (the manager account) and paste the output here. Host-direct runs (no flag) are the tested path.
+
+Manager result, 2026-12-21 (#2014), shell with `Seccomp_filters: 0`: `run-all-scenarios --container` gave 65 pass, 2 fail of 67. The two fails (`cutover-review`, `vps-restore`) were `FileNotFoundError: 'git'`: the image had no git. Fixed by adding `git` to the Containerfile; `tests/test_harness_containerfile_tools_2014.py` now checks every tool the harness runs through subprocess is installed. Frozen-clock mutant (`HARNESS_FREEZE_CLOCK=1 ... --container lease-expires`): `FAIL: expect 1`, exit 1 (caught). Still to rerun by the manager: `--only cutover-review` and `--only vps-restore` with `--container`.
