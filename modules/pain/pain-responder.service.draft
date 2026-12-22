@@ -10,9 +10,17 @@ Wants=claude-hub.service
 
 [Service]
 Type=simple
+# #2003: without a user it ran as root, and the spool and ctl paths
+# fell under /root, read-only by ProtectSystem=strict. A dynamic
+# user in group claude-hub reaches the 0660 socket; both dirs live
+# in the StateDirectory.
+DynamicUser=yes
+SupplementaryGroups=claude-hub
 # HUB_AGENT_TOKEN comes from the env file (mode 0600, Phase 5 writes it).
 EnvironmentFile=-%E/pain-responder/env
 Environment=HUB_SOCKET=%t/claude-hub/hub.sock
+Environment=PAIN_SPOOL_DIR=%S/pain-responder/spool
+Environment=PAIN_CTL_DIR=%S/pain-responder/ctl
 ExecStart=/usr/bin/python3 -I /opt/claude-setup/modules/pain/responder.py --name r1
 ConfigurationDirectory=pain-responder
 StateDirectory=pain-responder
