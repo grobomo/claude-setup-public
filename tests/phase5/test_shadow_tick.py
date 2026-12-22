@@ -153,6 +153,26 @@ class Ration(unittest.TestCase):
         self.assertEqual(self.calls(), 10)
         self.assertEqual(len(os.listdir(self.box)) if os.path.isdir(self.box) else 0, 0)
 
+    def test_killed_tick_still_counts_the_try(self):
+        for n in range(st.MAX_TRIES + 1):
+            pid = os.fork()
+            if pid == 0:
+                st.make_draft = lambda text: os._exit(9)
+                try:
+                    st.tick(self.hub, self.db, self.box, NOW, self.state)
+                finally:
+                    os._exit(0)
+            os.waitpid(pid, 0)
+        self.fake(True)
+        self.tick()
+        # item 1 died twice (never drafted again); item 2 once
+        self.assertEqual(self.calls(), 3)
+        self.assertEqual(self.draft_count(), 3)
+        self.assertEqual(st._read_tries(st._tries_path(self.box)).get('item-1'), 2)
+
+    def draft_count(self):
+        return len(os.listdir(self.box)) if os.path.isdir(self.box) else 0
+
 
 if __name__ == "__main__":
     unittest.main()
