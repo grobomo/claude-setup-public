@@ -31,3 +31,18 @@ Cause: worker sessions run under sudo `log_subcmds` (decision 0040), which insta
 To prove `--container`, run it from a shell with `Seccomp_filters: 0` (the manager account) and paste the output here. Host-direct runs (no flag) are the tested path.
 
 Manager result, 2026-12-21 (#2014), shell with `Seccomp_filters: 0`: `run-all-scenarios --container` gave 65 pass, 2 fail of 67. The two fails (`cutover-review`, `vps-restore`) were `FileNotFoundError: 'git'`: the image had no git. Fixed by adding `git` to the Containerfile; `tests/test_harness_containerfile_tools_2014.py` now checks every tool the harness runs through subprocess is installed. Frozen-clock mutant (`HARNESS_FREEZE_CLOCK=1 ... --container lease-expires`): `FAIL: expect 1`, exit 1 (caught). Still to rerun by the manager: `--only cutover-review` and `--only vps-restore` with `--container`.
+
+## Failover scenarios, part B (#2126, plan rebuild-phase-8 section 4)
+
+Six scenarios, all run by `tests/harness/failover.py` (one driver; each `scenarios/failover-NAME/run` calls it with its name). They run the real `modules/failover/promote`, `epoch-authority`, `modules/restore/takeback` and the real hub store; the one fake is a wrapper that adds the hub's `/fence` routes (not built yet). Each host has its own fake clock file. `bash tests/test_failover_scenarios_b_2126.sh` runs the six and one mutation each.
+
+| scenario | what it proves | mutation that fails it |
+|----------|----------------|------------------------|
+| `failover-double-promote` | two promoters at once: one exit 0, one exit 4 | no flock in `epoch-authority` |
+| `failover-promote-kill` | promote killed at each of 8 steps, re-run: same end state | promote does not adopt its own bump |
+| `failover-vps-dies` | VPS hub killed after promotion, restarted: epoch and events kept | events not stamped with the epoch |
+| `failover-rollback` | abort before VPS writes; takeback after them | abort leaves the VPS primary |
+| `failover-clock-jump` | clock steps +1d then back: lease and event times from the hub clock, epoch fence unmoved | event time not from the hub clock |
+| `failover-full-cycle` | alert at +40 min (refused at +10), promote, takeback to N+2, old DB kept | takeback without the epoch bump |
+
+Part A (stale client, old-returns, partition, self-fence, no-fence-confirm, epoch-lost, late-backup) is a separate card.

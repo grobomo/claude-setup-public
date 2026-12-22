@@ -126,7 +126,7 @@ def proc(act, w, side):
 def step(name, cmd):
     rc = subprocess.run(cmd).returncode
     mark = os.path.join(os.environ["FO_DIR"], "killed-" + name)
-    if os.environ.get("FO_KILL_AT") == name and not os.path.exists(mark):
+    if os.environ.get("FO_KILL_AT") == name and not os.path.exists(mark) and (name != "epoch" or "bump" in cmd):  # epoch: die after the bump
         open(mark, "w").close()
         os.kill(os.getppid(), signal.SIGKILL)
         time.sleep(5)
@@ -308,6 +308,7 @@ def double_promote():
         ps = [w.promote(tag=t, wait=False, hold=1) for t in "ab"]
         rcs = sorted(p.wait(timeout=60) for p in ps)
         need(rcs == [0, 4], "two promoters exited %s, want one winner (0) and one refused (4)" % rcs)
+        need(any("someone else bumped" in p.stdout.read() for p in ps), "the loser was not refused by the compare-and-set")
         need(w.authority() == 1, "authority is %d, want 1 (one bump)" % w.authority())
         need(w.fence("vps") == (1, "primary"), "vps fence %s" % (w.fence("vps"),))
         need(w.write("vps", 0)[0] == 409 and w.write("vps", 1)[0] == 201, "old epoch not refused or new epoch refused")
