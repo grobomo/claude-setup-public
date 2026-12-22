@@ -48,6 +48,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import tempfile
 import re
 import shlex
 import subprocess
@@ -406,10 +407,32 @@ def is_open(n):
     return run(env("BOARD_CMD", tool("board")), ["is-open", str(n)])[0] == 0
 
 
-def say(card, text):
+def say(card, text, voice=None):
+    """voice None: gated model text (TAG). A refusal is logged WITH the
+    text, never dropped silently (#2165)."""
     ref = full_ref(card)  # OWNER/NAME#N: a bare #N could be the wrong repo (#768)
-    return bool(ref) and run(env("SECRETARY_CMD", tool("secretary")),
-                             ["say", "--no-ask", "--as", TAG, ref, text])[0] == 0
+    if not ref:
+        log(event="say_no_ref", card=card, text=text[:2000])
+        return False
+    rc, _, err = run(env("SECRETARY_CMD", tool("secretary")),
+                     ["say", "--no-ask", "--as", voice or TAG, ref, text])
+    if rc:
+        log(event="say_refused", card=card, rc=rc, err=err[-300:], text=text[:2000])
+    return rc == 0
+
+
+def keep_facts(key, v):
+    """#2165: save what the brief states (cause, plan, files) where the
+    claim gate accepts it as evidence; returns the path, or None."""
+    d = os.path.join(os.environ.get("STATE_DIR") or os.path.expanduser("~/.local/state/claude-setup"), "kept-output")
+    try:
+        os.makedirs(d, exist_ok=True)
+        fd, path = tempfile.mkstemp(suffix=".txt", prefix="alarm-", dir=d)
+        with os.fdopen(fd, "w") as f:
+            f.write(f"alarm key: {key}\ncause: {v['cause']}\nplan: {v['plan']}\nfiles: {', '.join(v['files'])}\n")
+        return path
+    except OSError:
+        return None
 
 
 def file_card(key, v, st, handoffs):
@@ -431,6 +454,9 @@ def file_card(key, v, st, handoffs):
     card = int(m.group(1))
     st["open"][key] = card
     handoffs[key] = card
+    kept = keep_facts(key, v)
+    if kept:  # lesson 2089: model prose carries its own Evidence part
+        brief += "\n\nEvidence: " + kept
     if not say(card, brief):
         log(event="comment_failed", key=key, card=card)
     log(event="filed", key=key, card=card)
@@ -515,7 +541,7 @@ def main(argv):
             log(event="skipped", key=key, why="handled in 24 h")
         elif key in st["open"]:
             if filing():
-                say(st["open"][key], "alarm is back: " + clean(key, 200))
+                say(st["open"][key], "alarm is back: " + clean(key, 200), "L4 service")
             log(event="comment", key=key, card=st["open"][key], live=filing())
             st["handled"][key] = now()
         else:

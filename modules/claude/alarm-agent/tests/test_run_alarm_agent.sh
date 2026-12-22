@@ -34,7 +34,8 @@ case "$1" in
  add) cp "$5" '"$T"'/body.copy; echo "#900" ;;
  is-open) [ -e '"$T"'/open ] ;;
 esac'
-mk sec 'echo "$@" >>'"$T"'/sec.log'
+mk sec 'echo "$@" >>'"$T"'/sec.log
+[ -e '"$T"'/sec.refuse ] && { echo "refused: GATEMARK" >&2; exit 2; }; exit 0'
 mk pace 'cat '"$T"'/pacetext'
 mk flake 'cat '"$T"'/flakeout 2>/dev/null; exit 0'
 mk claude 'cat >'"$T"'/stdin; echo x >>'"$T"'/claude.calls
@@ -79,10 +80,12 @@ reset; inbox "$KEY"; go
 chk "live: one card with 3 labels" '[ "$(n board.log)" = 1 ] && has board.log "worker-ok" && has board.log "alarm" && has board.log "P1"'
 chk "card body: fixed Plan, L2 check, key marker" 'has body.copy "^Plan: fix alarm" && has body.copy "L2 check: wrong: WHY" && has body.copy "alarm-key: worker:claude2"'
 chk "comment: L2 dispatch, wrapped data" 'has sec.log "say --no-ask --as L2 dispatch o/board#900 Brief: <untrusted-data"'
+chk "brief carries its own Evidence part, kept file exists (#2165)" 'has sec.log "Evidence: .*kept-output/alarm-" && [ -n "$(ls $STATE_DIR/kept-output/alarm-*.txt 2>/dev/null)" ]'
 chk "handoff file has key -> card" 'python3 -c "import json,sys;sys.exit(json.load(open(sys.argv[1])).get(sys.argv[2])!=900)" $STATE_DIR/alarm-handoffs.json "$(python3 -c "print(\"$KEY\")")"'
 touch "$T/open"; inbox 'worker:claude2 STUCK PR: #700 PR #55 still needs a fix'
 export AGENT_NOW=1800200000; go
 chk "repeat key: comment, no 2nd card" '[ "$(n board.log)" = 2 ] && has sec.log "alarm is back"'
+chk "alarm is back uses the exempt L4 service voice (#2165)" 'has sec.log "as L4 service o/board#900 alarm is back"'
 export AGENT_NOW=1800000000
 
 reset; for i in 1 2 3 4; do inbox "worker:claude2 HUNG: #70$i"; done; go
@@ -133,5 +136,10 @@ chk "dry run: logged, no card" '[ "$(ev would_revert)" = 1 ] && [ ! -e $T/board.
 reset; python3 -c 'import json;print(json.dumps({"cause":"c","title":"t","plan":"edit tools/route-prs","files":[]}))' >"$T/answer"
 inbox "$KEY"; go
 chk "tier P path in L2 plan is allowed (0134)" '[ "$(ev l4)" = 0 ] && [ "$(ev filed)" = 1 ]'
+
+# #2165: a refused brief is logged with its text, not dropped
+reset; touch "$T/sec.refuse"; inbox "$KEY"; go
+chk "refused brief: say_refused logged with err and text" '[ "$(ev say_refused)" = 1 ] && grep say_refused "$L" | grep -q "GATEMARK" && grep say_refused "$L" | grep -q "Brief: "'
+rm -f "$T/sec.refuse"
 
 echo "$P passed, $F failed"; [ "$F" = 0 ]
