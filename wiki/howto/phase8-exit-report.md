@@ -10,12 +10,8 @@ Step 6 (card 8) of wiki/plans/rebuild-phase-8.md, run on a dev clone (not the li
   cases): PASS
 - Unit tests tests/failover,
   fence store, receive epoch: PASS
-- 13 harness scenarios (section 4):
-  waiting, not written yet; owner:
-  plan card 7 ("Harness: failover
-  scenarios"), routed by the manager
-- Takeback bumps the epoch: waiting,
-  not built; owner: plan card 6
+- Harness failover scenarios (section 4): PASS, all written: part A #2125 (53ca261c), part B #2126 (86c06657). Full run on main fa28532b, 2026-12-22: 80 scenarios, 80 pass, 0 fail, 0 skip (#2131, section "All harness scenarios on main").
+- Takeback bumps the epoch: built, #2071 (6d44e85c); its scenario runs in part B (#2126).
 - X-F6 real drill: waiting for
   Phase 7 X6 and the manager
 
@@ -112,3 +108,17 @@ OK
 - Route plan cards 6 and 7.
 - The forced-command key lines, the fence-self drop-in and the provider power-off check (install-failover.md, steps 2 to 4).
 - The real drill X-F6 (`tests/live/failover-drill.sh`): **waiting for Phase 7 X6 and the manager**; the phase is not done until it runs.
+
+## All harness scenarios on main (#2131)
+
+Worker clone at main fa28532b, host-direct (no `--container`, see tests/harness/README.md "Podman status"), 2026-12-22, wall time 4 min 19 s:
+
+```
+$ tests/harness/run-all-scenarios
+...one PASS line per scenario...
+80 scenarios: 80 pass, 0 fail,
+  0 skip
+```
+
+The full 80 lines are in the PR of #2131.
+
