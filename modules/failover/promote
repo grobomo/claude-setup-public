@@ -127,7 +127,7 @@ class Hub:
                 return r.status, json.loads(raw or b"null")
             except ValueError:
                 return r.status, None
-        except OSError:
+        except (OSError, http.client.HTTPException):
             return None, None
         finally:
             c.close()
@@ -220,14 +220,16 @@ def step_clock(st, a):
 def step_verify(st, a):
     h, n = Hub(), st.v["epoch"]
     code, f = h.call("GET", "/fence")
-    if code != 200 or f.get("epoch") != n or f.get("role") != "primary":
-        raise Fail(5, "verify: /fence is %s, wanted epoch %d primary" % (f, n))
+    if code != 200 or not isinstance(f, dict) or f.get("epoch") != n or f.get("role") != "primary":
+        raise Fail(5, "verify: /fence is %s %r, wanted epoch %d primary" % (code, f, n))
     code, _ = h.call("POST", "/journal", {"text": "promote-probe"}, epoch=n - 1)
     if code != 409:
         raise Fail(5, "verify: a write with the old epoch %d answered %s, wanted 409" % (n - 1, code))
     code, hl = h.call("GET", "/health")
-    last = (hl or {}).get("last_event_id") if code == 200 else None
     want = st.v.get("backup_event")
+    if code == 200 and not isinstance(hl, dict) and want is not None:
+        raise Fail(5, "verify: /health sent %r, not a JSON object" % (hl,))
+    last = hl.get("last_event_id") if code == 200 and isinstance(hl, dict) else None
     if want is not None and (last is None or last < want):
         raise Fail(5, "verify: hub last event %s is below the backup's %s" % (last, want))
     st.done("verify")
