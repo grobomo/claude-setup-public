@@ -277,6 +277,10 @@ out=$($Q plan 11 2>&1); t "46 plan: a card that FAILED is planned again" '[ $? -
 printf '#!/bin/sh\necho "say $*" >> %s/calls\nexit 2\n' "$T" > "$T/sec"
 : > "$T/calls"; out=$($Q after 20261215-050636 2>&1)
 t "47 after: note refused -> cards still moved, stderr says so" 'grep -q "^board move 10 Queued" "$T/calls" && grep -q "^board move 12 Queued" "$T/calls" && [[ $out == *"#10 note not posted"* ]]'
+# #2040: the line names the rc and the first stderr line of the refusal
+printf '#!/bin/sh\necho "say $*" >> %s/calls\necho "refused: open ask on card" >&2\necho "second line" >&2\nexit 3\n' "$T" > "$T/sec"
+: > "$T/calls"; out=$($Q after 20261215-050636 2>&1)
+t "47b after: failed note -> '#N note not posted: rc=3: FIRST stderr line'" '[[ $out == *"#10 note not posted: rc=3: refused: open ask on card"* ]] && [[ $out != *"second line"* ]] && grep -q "^board move 10 Queued" "$T/calls"'
 
 # #775: the fetch takes deploy-main's lock and retries once
 mkdir -p "$STATE_DIR"
