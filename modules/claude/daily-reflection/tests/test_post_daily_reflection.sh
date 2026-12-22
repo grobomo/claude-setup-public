@@ -284,6 +284,34 @@ check("#2120 doubted claim: facts-only fallback, rc 0, alert",
       and any("facts only" in a[3] and "evidence says no" in a[4]
               for a in al10)
       and os.path.exists(os.path.join(d10, "posted")))
+# #2132: the facts-only fallback is refused for an open ask: it
+# repeats the marker and says once more, like say_part (#786)
+d11 = os.path.join(t, "2026-12-25"); os.makedirs(d11)
+open(os.path.join(d11, "facts.md"), "w").write("Fact A\n")
+for n in ("patterns.md", "proposals.md"):
+    open(os.path.join(d11, n), "w").write("Prose that is doubted.")
+say11 = []
+def doubt_ask(cmd, **kw):
+    if len(cmd) > 2 and cmd[1] == "open-ask":
+        return types.SimpleNamespace(returncode=0, stderr="",
+            stdout="<!-- ask: ok|problem -->\n")
+    if cmd[1] == "say":
+        txt = open(cmd[4]).read(); say11.append(txt)
+        if "Facts only" not in txt:
+            return types.SimpleNamespace(returncode=2, stdout="",
+                stderr="refused by the evidence gate (#1607):\n  - "
+                "evidence says unclear: X")
+        if "<!-- ask:" not in txt:
+            return types.SimpleNamespace(returncode=2, stdout="",
+                stderr="secretary: refused: would hide the\n"
+                "open question on o/r#9")
+    return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+check("#2132 fallback refused for open ask -> marker, 2nd say, rc 0",
+      p.main([d11, T], doubt_ask) == 0 and len(say11) == 3
+      and "<!-- ask:" not in say11[1]
+      and say11[2].rstrip().splitlines()[-1]
+      == "<!-- ask: ok|problem -->"
+      and os.path.exists(os.path.join(d11, "posted")))
 # a malformed-entry refusal still drops only that entry
 # #2098: twin refusal and other board errors do not stop the post
 def mixed(kind):
