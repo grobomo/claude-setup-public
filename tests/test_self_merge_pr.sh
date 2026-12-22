@@ -53,7 +53,7 @@ case "\$1 \$2" in
   "api repos/"*/pulls/[0-9]*) cat "$T/pr.json"; if [ -f "$T/view.err" ]; then cat "$T/view.err" >&2; exit 1; fi ;;
   "pr view") python3 -I -c 'import json,sys;t=open(sys.argv[1]).read();d=json.loads(t) if t.startswith("{") else 0;print(json.dumps({"state":d["state"].upper(),"headRefOid":d["head"]["sha"]}) if d else t)' "$T/pr.json" ;;
   "api user") cat "$T/login" ;;
-  "api --paginate") case "\$4" in *check-runs*) cat "$T/runs.json" ;; *) cat "$T/files.json" ;; esac ;;
+  "api --paginate") case "\$4" in */comments*) cat "$T/issuecomments.json" 2>/dev/null || echo "[[]]" ;; *check-runs*) cat "$T/runs.json" ;; *) cat "$T/files.json" ;; esac ;;
   "pr merge") exit \$(cat "$T/merge.rc") ;;
   *) exit 1 ;;
 esac
@@ -297,6 +297,18 @@ t "#606 .ok 0644 (read-only to others): merged" '[ $rc = 0 ] && merged'
 nmr; okf; mv "$RD/pr-12-${H:0:12}.ok" "$T/real.ok"; ln -s "$T/real.ok" "$RD/pr-12-${H:0:12}.ok"; go --owner claude7 --saved-review 12
 t "#606 .ok is a symlink: not merged" '[ $rc = 1 ] && ! merged'
 rm -f "$T/real.ok"
+# #2204: a send-back newer than the .ok refuses the merge
+sb() { printf '[[{"body":"%s","created_at":"%s"},{"body":"[L4 claude] note\\n<!-- manager: changes -->","created_at":"%s"}]]' "$1" "$2" "$3" >"$T/issuecomments.json"; }
+nmr; okf; rm -f "$T/issuecomments.json"; touch -d '2026-12-22 19:06:25Z' "$RD/pr-12-${H:0:12}.ok"
+sb '[L4 claude] ok' 2026-12-22T19:00:00Z 2026-12-22T19:06:51Z; go --owner claude7 --saved-review 12
+t "#2204 send-back newer than the .ok: not merged, reason printed" '[ $rc = 1 ] && ! merged && grep -q "sent PR 12 back" <<<"$out"'
+sb '[L4 claude] ok' 2026-12-22T19:00:00Z 2026-12-22T19:05:00Z; go --owner claude7 --saved-review 12
+t "#2204 send-back older than the .ok: merged" '[ $rc = 0 ] && merged'
+printf '[[{"body":"[L4 claude] note\\n<!-- manager: changes -->","created_at":"2026-12-22T19:06:51Z"},{"body":"[L4 claude] fixed","created_at":"2026-12-22T19:07:00Z"}]]' >"$T/issuecomments.json"; go --owner claude7 --saved-review 12
+t "#2204 newest [L4 claude] comment is not a send-back: merged" '[ $rc = 0 ] && merged'
+echo 'junk' >"$T/issuecomments.json"; go --owner claude7 --saved-review 12
+t "#2204 comments unreadable: not merged" '[ $rc = 2 ] && grep -q "cannot read the PR comments" <<<"$out"'
+rm -f "$T/issuecomments.json"
 # owner: chown needs root, so run the gate with getuid faked
 nmr; okf; out=$(python3 -c 'import os,runpy,sys; u=os.getuid()+1; os.getuid=lambda:u; sys.argv=sys.argv[1:]; runpy.run_path(sys.argv[0], run_name="__main__")' "$SM" --owner claude7 --saved-review 12 2>&1); rc=$?
 t "#606 .ok owned by another uid: not merged" '[ $rc = 1 ] && ! merged'
