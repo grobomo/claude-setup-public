@@ -18,7 +18,7 @@ not json
 J
 printf '#!/bin/bash\necho "board $*" >>%s\n' "$L" >"$T/brd"
 chmod +x "$T/brd"
-export SECRETARY=$T/sec ROUTE_ACT_CMD=$T/act ROUTE_FLAGS=$T/flags
+export REPO=own/board SECRETARY=$T/sec ROUTE_ACT_CMD=$T/act ROUTE_FLAGS=$T/flags
 export BOARD_VERIFY_CMD=$T/brd
 # offline claim gate: fake hook, no model call
 printf '#!/bin/bash\nexit 0\n' >"$T/hook"
@@ -32,18 +32,18 @@ check() { # NAME WANT
 }
 "$H/tools/answer-flag" 1529 "go on" >/dev/null
 check "flagged card -> reply then relabel" \
-  "say #1529 Answer to your FLAG: go on
+  "say own/board#1529 Answer to your FLAG: go on
 act relabel 1529"
 "$H/tools/answer-flag" 1600 "noted" >/dev/null
-check "manager-own card keeps manager" "say #1600 Answer to your FLAG: noted"
+check "manager-own card keeps manager" "say own/board#1600 Answer to your FLAG: noted"
 "$H/tools/answer-flag" 77 "asked" >/dev/null
-check "FLAG USER card keeps manager" "say #77 Answer to your FLAG: asked"
+check "FLAG USER card keeps manager" "say own/board#77 Answer to your FLAG: asked"
 WHY=$(printf "met.\nEvidence: tools/answer-flag:1")
 # #2179: --done: reply, then verify with the steps; no relabel
 echo "1. open the card" >"$T/steps"
 "$H/tools/answer-flag" 1529 --done "$WHY" --test "$T/steps" >/dev/null
 check "--done -> reply, board verify, no relabel" \
-  "say #1529 Answer to your FLAG: done, no change: met.
+  "say own/board#1529 Answer to your FLAG: done, no change: met.
 Evidence: tools/answer-flag:1
 board verify 1529 met.
 Evidence: tools/answer-flag:1 --test $T/steps"
@@ -63,7 +63,7 @@ then echo "ok: answer row written"
 else echo "FAIL: no answer row"; fail=1; fi
 "$H/tools/answer-flag" 1529 "again" >/dev/null
 check "newest row is an answer: flag kind still found" \
-  "say #1529 Answer to your FLAG: again
+  "say own/board#1529 Answer to your FLAG: again
 act relabel 1529"
 printf '#!/bin/bash\nexit 1\n' >"$T/sec"
 "$H/tools/answer-flag" 1529 "x" >/dev/null 2>&1
@@ -71,4 +71,10 @@ check "reply refused -> no relabel" ""
 "$H/tools/answer-flag" abc x >/dev/null 2>&1
 if [ $? -eq 2 ]; then echo "ok: bad card -> usage"
 else echo "FAIL: bad card"; fail=1; fi
+# #2209: no board repo -> refuse, post nothing
+BOARD_CONFIG=$T/none REPO= "$H/tools/answer-flag" 1867 "x" >/dev/null 2>&1
+rc=$?
+check "no board repo -> nothing posted" ""
+if [ $rc -eq 2 ]; then echo "ok: no board repo -> exit 2"
+else echo "FAIL: no board repo rc=$rc"; fail=1; fi
 exit $fail
