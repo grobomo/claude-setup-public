@@ -142,6 +142,24 @@ GATE_REFUSED = "refused by the evidence gate"
 VOICE = ("--as", "L4 service")
 
 
+# #2226: `secretary gsu-done --text` refuses more than 300 chars.
+TEXT_MAX = 300
+
+
+def gsu_done(run, *args):
+    """#2226: send gsu-done; on failure say why. -> sent?"""
+    try:
+        r = run_sec("gsu-done", run, *args)
+    except OSError as e:
+        why = str(e)
+    else:
+        if r.returncode == 0:
+            return True
+        why = (r.stderr or r.stdout or "").strip() or f"exit {r.returncode}"
+    print("watch-gsu-runs: gsu-done failed:", why, file=sys.stderr)
+    return False
+
+
 def skip_text(lines):
     """#2023: "(check was ok)" skips are the normal other branch of a
     gate; only a "(check was fail)" skip means a check stopped a card."""
@@ -153,9 +171,17 @@ def skip_text(lines):
     n = sum(1 for l in lines if SKIP.match(l) and "(check was fail)" in l)
     if not n:
         return "every step passed"
-    what = ("the check for " + " ".join(failed) + " failed") if failed \
-        else "a check failed"
-    return f"stopped at a check: {what}, {n} step(s) skipped, nothing else failed"
+    def text(k):  # name the first k cards, "and N more" for the rest
+        if not failed:
+            what = "a check failed"
+        else:
+            more = f" and {len(failed) - k} more" if k < len(failed) else ""
+            what = "the check for " + " ".join(failed[:k]) + more + " failed"
+        return f"stopped at a check: {what}, {n} step(s) skipped, nothing else failed"
+    k = len(failed)
+    while k > 0 and len(text(k)) > TEXT_MAX:  # #2226: secretary limit
+        k -= 1
+    return text(k)
 
 
 def post_ok(run, d, lines, seen):
@@ -352,7 +378,9 @@ def main():
             if not close_covered(run, d, lines, None, seen, issues):
                 rc = 1
                 continue
-            sec("gsu-done", run, "ok", "--text", skip_text(lines), *issues.split())
+            if not gsu_done(run, "ok", "--text", skip_text(lines), *issues.split()):
+                rc = 1  # #2226: not seen, so the next pass sends it again
+                continue
             run_after(run, title)
             seen.add(run)
             continue
@@ -361,14 +389,18 @@ def main():
                 "Write the next round's sudo plan (fix + check), post it on the issue "
                 "and ask for a new yes. Never run it yourself.\n\nLast log lines:\n"
                 + "\n".join(lines[-TAIL:]))
-        r = run_sec("add-local", "gsu-fail", f"gsu run {run} failed: {bad}", body)
-        if r.returncode != 0:
-            print("watch-gsu-runs: queue failed:", r.stderr.strip(), file=sys.stderr)
+        if run + "queued" not in seen:  # #2226: a gsu-done retry never re-queues
+            r = run_sec("add-local", "gsu-fail", f"gsu run {run} failed: {bad}", body)
+            if r.returncode != 0:
+                print("watch-gsu-runs: queue failed:", r.stderr.strip(), file=sys.stderr)
+                rc = 1
+                continue
+            print(r.stdout.strip())
+            seen.add(run + "queued")
+        close_covered(run, d, lines, bad, seen, issues)  # comment only
+        if not gsu_done(run, "failed", *issues.split()):
             rc = 1
             continue
-        print(r.stdout.strip())
-        close_covered(run, d, lines, bad, seen, issues)  # comment only
-        sec("gsu-done", run, "failed", *issues.split())
         run_after(run, title)
         seen.add(run)
     os.makedirs(os.path.dirname(STATE), exist_ok=True)
