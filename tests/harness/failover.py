@@ -5,10 +5,10 @@ One driver, six cases: python3 -I failover.py CASE (called by scenarios/failover
 Real scripts: modules/failover/{promote,epoch-authority}, modules/restore/takeback,
 modules/hub (real store, tasks, leases). No ssh, no systemd.
 
-The one fake is the fence door of the hub: the real hub has the fence table and the
-check in Store.write (#2069) but no /fence routes yet, so `hub` mode here wraps the real
-Hub with GET /fence, POST /fence/promote and /fence/demote on the real fence table, the
-X-Hub-Epoch header check and last_event_id in /health. Replace it when those routes land.
+`hub` mode runs the real Hub with its v6 fence routes (GET /fence, POST /fence/promote,
+/fence/demote) and 409 stale_epoch (#2134, #2152). Two test hooks only: die_after (fault
+injection) and last_event_id in /health (promote's verify reads it; the real hub lacks it).
+Fence calls use token "failover" (in --test-mode the token name is the role).
 
 Helper modes (same file): hub SOCK DB (the wrapped hub), proc start|stop W SIDE,
 step NAME CMD... (run CMD, then SIGKILL the caller once if FO_KILL_AT == NAME),
@@ -35,50 +35,18 @@ def me(*a):
 
 # ---------------------------------------------------------------- the wrapped hub
 def serve_hub(sock, db):
+    """The real Hub (v6 fence routes, 409 stale_epoch). Two test hooks only: die_after and last_event_id."""
     sys.path.insert(0, os.path.join(REPO, "modules", "hub"))
-    import hub as H, routes as R, store as S
+    import hub as H, store as S
     contract = json.load(open(H.CONTRACT))
     store = S.Store(db, H.Clock(os.environ["HUB_CLOCK_FILE"]))
-    raw_write = store.write
-
-    def write(*a, **k):
-        try:
-            return raw_write(*a, **k)
-        except S.FencedError:           # the real check in Store.write answered
-            raise R.HubError("conflict")
-    store.write = write
 
     class FHub(H.Hub):
         def handle(self, method, path, query, headers, raw):
-            c = store.w
-            if path.startswith("/fence"):
-                with store.lock:
-                    c.execute("BEGIN IMMEDIATE")
-                    try:
-                        e, role = c.execute("SELECT epoch, role FROM fence WHERE id=1").fetchone()
-                        out = (200, {"epoch": e, "role": role})
-                        if method == "POST":
-                            b = json.loads(raw or "{}")
-                            if path == "/fence/promote" and b["from_epoch"] == e and b["to_epoch"] > e:
-                                c.execute("UPDATE fence SET epoch=?, role='primary' WHERE id=1", (b["to_epoch"],))
-                                out = (200, {"epoch": b["to_epoch"], "role": "primary"})
-                            elif path == "/fence/demote":
-                                c.execute("UPDATE fence SET role=? WHERE id=1", (b["to_role"],))
-                                out = (200, {"epoch": e, "role": b["to_role"]})
-                            else:
-                                out = (409, {"error": "conflict"})
-                        c.execute("COMMIT")
-                    except BaseException:
-                        c.execute("ROLLBACK")
-                        raise
-                self.die_after(method, path)
-                return out
-            hdr = headers.get("X-Hub-Epoch")
-            if method == "POST" and hdr is not None and int(hdr) < c.execute("SELECT epoch FROM fence").fetchone()[0]:
-                return 409, {"error": "conflict"}
             out = super().handle(method, path, query, headers, raw)
-            if path == "/health" and out[0] == 200:       # promote's verify reads it (contract v6, not in the real hub yet)
-                out = (200, dict(out[1], last_event_id=c.execute("SELECT COALESCE(MAX(id),0) FROM event").fetchone()[0]))
+            if path == "/health" and out[0] == 200:       # promote's verify reads it; not in the real hub yet
+                top_id = store.w.execute("SELECT COALESCE(MAX(id),0) FROM event").fetchone()[0]
+                out = (200, dict(out[1], last_event_id=top_id))
             self.die_after(method, path)
             return out
 
@@ -134,7 +102,8 @@ def step(name, cmd):
 
 
 def hubpromote(w, side, frm, to):
-    st, _ = call(os.path.join(w, side + ".sock"), "POST", "/fence/promote", {"from_epoch": int(frm), "to_epoch": int(to)})
+    st, _ = call(os.path.join(w, side + ".sock"), "POST", "/fence/promote", {"from_epoch": int(frm), "to_epoch": int(to)},
+                 token="failover")
     return 0 if st == 200 else 1
 
 
@@ -147,9 +116,9 @@ sys.path.insert(0, HERE)
 import hubclient  # noqa: E402
 
 
-def call(sock, method, path, body=None, epoch=None):
+def call(sock, method, path, body=None, epoch=None, token="harness"):
     c = hubclient._Conn(sock)
-    h = {"X-Agent-Token": "harness", "Content-Type": "application/json"}
+    h = {"X-Agent-Token": token, "Content-Type": "application/json"}
     if epoch is not None:
         h["X-Hub-Epoch"] = str(epoch)
     c.request(method, path, body=None if body is None else json.dumps(body), headers=h)
@@ -165,6 +134,11 @@ def db_rows(path, sql):
         return c.execute(sql).fetchall()
     finally:
         c.close()
+
+
+def data_events(path):
+    """Events that are not fence.* (the real hub logs each promote and demote, #2152)."""
+    return db_rows(path, "SELECT COUNT(*) FROM event WHERE type NOT LIKE 'fence.%'")[0][0]
 
 
 def top(path):
@@ -248,7 +222,7 @@ class World:
                  PROMOTE_START_CLOCK_CMD="%s -I %s step clock true" % (PY, ME),
                  PROMOTE_STOP_CLOCK_CMD="true", PROMOTE_PING_CMD="%s -I %s step announce true" % (PY, ME),
                  PROMOTE_HUB_SOCK=self.sock("vps"), PROMOTE_TOKENS=os.path.join(self.d, "tokens.json"))
-        open(e["PROMOTE_TOKENS"], "w").write('{"harness": {}}')
+        open(e["PROMOTE_TOKENS"], "w").write('{"failover": {}}')
         if kill:
             e["FO_KILL_AT" if kill in STEP_KILLS else "FO_KILL_ON"] = kill if kill in STEP_KILLS else HUB_KILLS[kill]
         if hold:
@@ -298,7 +272,8 @@ def no_lower_epoch(w, side, since_epoch, label):
     """After the promotion no event has an epoch below the promoted one, and epochs never go down."""
     ev, eps = w.events(side), [e[2] for e in w.events(side)]
     need(eps == sorted(eps), "%s: event epochs go down: %s" % (label, eps))
-    need(all(e[2] >= since_epoch for e in ev[SHIP:]), "%s: an event after the promotion has epoch < %d: %s" % (label, since_epoch, ev[SHIP:]))
+    # fence.promoted is the switch itself: the real hub stamps it with the epoch it leaves (#2152)
+    need(all(e[2] >= since_epoch for e in ev[SHIP:] if e[3] != "fence.promoted"), "%s: an event after the promotion has epoch < %d: %s" % (label, since_epoch, ev[SHIP:]))
 
 
 # ---------------------------------------------------------------- cases
@@ -378,10 +353,10 @@ def rollback():
         r = w.takeback()
         need(r.returncode == 0, "takeback exit %d: %s" % (r.returncode, r.stdout[-300:] + r.stderr[-300:]))
         need(os.path.exists(w.db("main") + ".pre-takeback"), "old main db not kept")
-        need(top(w.db("main")) == SHIP + 2 and w.authority() == 2 and w.fence("main") == (2, "primary"), "after takeback: top %d authority %d fence %s" % (top(w.db("main")), w.authority(), w.fence("main")))
+        need(data_events(w.db("main")) == SHIP + 2 and w.authority() == 2 and w.fence("main") == (2, "primary"), "after takeback: data events %d authority %d fence %s" % (data_events(w.db("main")), w.authority(), w.fence("main")))
         need(w.write("main", 1)[0] == 409 and w.write("main", 2)[0] == 201, "VPS-era epoch accepted by main")
         no_lower_epoch(w, "main", 1, "rollback")
-        return "before VPS writes: VPS fenced, epoch stays 1, main adopts it; after: takeback ships %d events, epoch 2, old db kept" % (SHIP + 2)
+        return "before VPS writes: VPS fenced, epoch stays 1, main adopts it; after: takeback ships %d events (plus fence events), epoch 2, old db kept" % (SHIP + 2)
     finally:
         w.close()
 
@@ -426,7 +401,7 @@ def full_cycle():
         r = w.takeback()
         need(r.returncode == 0, "takeback exit %d: %s" % (r.returncode, r.stdout[-300:] + r.stderr[-300:]))
         need(w.authority() == 2 and w.fence("main") == (2, "primary"), "authority %d, main fence %s, want 2 primary" % (w.authority(), w.fence("main")))
-        need(os.path.exists(w.db("main") + ".pre-takeback") and top(w.db("main")) == SHIP + 2, "old db kept and VPS events shipped")
+        need(os.path.exists(w.db("main") + ".pre-takeback") and data_events(w.db("main")) == SHIP + 2, "old db kept and VPS events shipped")
         need(w.write("main", 1)[0] == 409 and w.write("main", 2)[0] == 201, "the VPS-era epoch is accepted by main after takeback")
         no_lower_epoch(w, "main", 1, "full-cycle")
         return "alert at +40 min (refused at +10), promote to epoch 1, takeback to epoch 2, old db kept"
