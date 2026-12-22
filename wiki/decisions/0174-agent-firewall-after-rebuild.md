@@ -1,7 +1,7 @@
 # 0174: The agent firewall after the rebuild: hub ingest wraps, managed hook stays outside the role table
 <!-- Index: 0174 Agent firewall after the rebuild || hub ingest wraps outside text once; 0144 hook not in the role table (#2092) -->
 Topics: security
-Status: proposed (card #2092, part of #1728; the manager reviews this draft)
+Status: accepted (card #2092, part of #1728; reviewed by the manager)
 
 ## Context
 
