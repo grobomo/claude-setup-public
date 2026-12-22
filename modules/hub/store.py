@@ -16,6 +16,10 @@ class StoreError(Exception):
     pass
 
 
+class FencedError(StoreError):
+    """The hub's role is not primary (#2069): no write is taken."""
+
+
 def migration_files(directory=MIGRATIONS):
     files = sorted(glob.glob(os.path.join(directory, "[0-9][0-9][0-9]-*.sql")))
     nums = [int(os.path.basename(f)[:3]) for f in files]
@@ -101,6 +105,10 @@ class Store:
             c = self.w
             c.execute("BEGIN IMMEDIATE")
             try:
+                # Fence (#2069): read inside this transaction, so no role change can slip in before COMMIT.
+                epoch, role = c.execute("SELECT epoch, role FROM fence WHERE id=1").fetchone()
+                if role != "primary":
+                    raise FencedError("stale_epoch: hub role is %s (epoch %d), writes refused" % (role, epoch))
                 before = c.execute("SELECT COUNT(*) FROM event").fetchone()[0]
                 result, data = fn(c)
                 if isinstance(data, dict) and "_etype" in data:  # fn picks the event type
@@ -108,8 +116,8 @@ class Store:
                     etype = data.pop("_etype")
                 if c.execute("SELECT COUNT(*) FROM event").fetchone()[0] != before:
                     raise StoreError("write function must not append events itself")
-                cur = c.execute("INSERT INTO event(type, at, agent, data) VALUES (?,?,?,?)",
-                                (etype, self.clock.now(), agent, json.dumps(data or {})))
+                cur = c.execute("INSERT INTO event(type, at, agent, data, epoch) VALUES (?,?,?,?,?)",
+                                (etype, self.clock.now(), agent, json.dumps(data or {}), epoch))
                 c.execute("COMMIT")
                 return result, cur.lastrowid
             except BaseException:

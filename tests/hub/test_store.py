@@ -185,7 +185,7 @@ class T(unittest.TestCase):
         c = S.connect(os.path.join(self.dir, "t.db"))
         S.migrate(c)
         names = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        data = names - {"event", "schema_version", "idempotency", "counter", "sqlite_sequence"}
+        data = names - {"event", "schema_version", "idempotency", "counter", "sqlite_sequence", "fence"}
         self.assertEqual(data, set(DOMAIN))
 
 
