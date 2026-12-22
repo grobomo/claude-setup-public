@@ -15,7 +15,10 @@ cat >"$T/flags" <<'J'
 {"card": 77, "kind": "user", "text": "y"}
 not json
 J
+printf '#!/bin/bash\necho "board $*" >>%s\n' "$L" >"$T/brd"
+chmod +x "$T/brd"
 export SECRETARY=$T/sec ROUTE_ACT_CMD=$T/act ROUTE_FLAGS=$T/flags
+export BOARD_VERIFY_CMD=$T/brd
 fail=0
 check() { # NAME WANT
   got=$(cat "$L" 2>/dev/null); rm -f "$L"
@@ -24,12 +27,33 @@ check() { # NAME WANT
 }
 "$H/tools/answer-flag" 1529 "go on" >/dev/null
 check "flagged card -> reply then relabel" \
-  "say #1529 go on
+  "say #1529 Answer to your FLAG: go on
 act relabel 1529"
 "$H/tools/answer-flag" 1600 "noted" >/dev/null
-check "manager-own card keeps manager" "say #1600 noted"
+check "manager-own card keeps manager" "say #1600 Answer to your FLAG: noted"
 "$H/tools/answer-flag" 77 "asked" >/dev/null
-check "FLAG USER card keeps manager" "say #77 asked"
+check "FLAG USER card keeps manager" "say #77 Answer to your FLAG: asked"
+WHY=$(printf "met.\nEvidence: tools/answer-flag:1")
+# #2179: --done: reply, then verify with the steps; no relabel
+echo "1. open the card" >"$T/steps"
+"$H/tools/answer-flag" 1529 --done "$WHY" --test "$T/steps" >/dev/null
+check "--done -> reply, board verify, no relabel" \
+  "say #1529 Answer to your FLAG: done, no change: met.
+Evidence: tools/answer-flag:1
+board verify 1529 met.
+Evidence: tools/answer-flag:1 --test $T/steps"
+"$H/tools/answer-flag" 1529 --done "x" >/dev/null 2>&1
+if [ $? -eq 2 ]; then echo "ok: --done without --test -> usage"
+else echo "FAIL: --done without --test"; fail=1; fi
+check "--done without --test posts nothing" ""
+# every answer leaves an answer row; it does not change the kind
+if [ "$(tail -n1 "$T/flags" | grep -c '"kind": "answer"')" = 1 ]
+then echo "ok: answer row written"
+else echo "FAIL: no answer row"; fail=1; fi
+"$H/tools/answer-flag" 1529 "again" >/dev/null
+check "newest row is an answer: flag kind still found" \
+  "say #1529 Answer to your FLAG: again
+act relabel 1529"
 printf '#!/bin/bash\nexit 1\n' >"$T/sec"
 "$H/tools/answer-flag" 1529 "x" >/dev/null 2>&1
 check "reply refused -> no relabel" ""

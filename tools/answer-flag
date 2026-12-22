@@ -6,7 +6,16 @@
 # manager off, worker-ok on). A card with no flag row (the
 # manager's own card), or a FLAG USER / DONE ALREADY row, keeps
 # the manager label: only the reply is posted.
-# Env: SECRETARY, ROUTE_ACT_CMD, ROUTE_FLAGS (default
+# answer-flag N --done "REASON" --test FILE (#2179): the card
+# is met: post the answer, then board verify N with the test
+# steps (to Verify). No relabel. REASON needs a line "Evidence:
+# OWNER/REPO#N" (claim gate: any "done" claim).
+# Every answer adds an "answer" row to the flag log: the
+# router's same-flag stop rule counts flags after it. The
+# reply starts "Answer to your FLAG:": route-start puts the
+# newest one in the next worker's brief.
+# Env: SECRETARY, ROUTE_ACT_CMD, BOARD_VERIFY_CMD (default
+# tools/board), ROUTE_FLAGS (default
 # STATE_DIR/worker-flags.jsonl), STATE_DIR.
 set -u
 H=$(cd "$(dirname "$0")" && pwd)
@@ -15,15 +24,28 @@ ACT=${ROUTE_ACT_CMD:-$H/route-act}
 ST=${STATE_DIR:-$HOME/.local/state/claude-setup}
 F=${ROUTE_FLAGS:-$ST/worker-flags.jsonl}
 if [ $# -lt 2 ] || ! [[ $1 =~ ^[0-9]+$ ]]; then
-  sed -n 2,10p "$0" >&2; exit 2
+  sed -n 2,20p "$0" >&2; exit 2
 fi
 n=$1; shift
-# #1698: claim_gate (tools/claim-gate) gates the reply before anything is posted or relabelled
-if [ "${1:-}" = -F ] && [ $# -eq 2 ]; then
-  "$H/claim-gate" answer-flag "$2" || exit
-else
-  printf '%s\n' "$*" | "$H/claim-gate" answer-flag || exit
+BRD=${BOARD_VERIFY_CMD:-$H/board}
+done_why=""; test_file=""
+if [ "${1:-}" = --done ]; then
+  if [ $# -ne 4 ] || [ "$3" != --test ] || [ -z "$2" ] \
+     || [ ! -r "$4" ]; then
+    echo 'usage: answer-flag N --done "REASON" --test FILE' >&2
+    exit 2
+  fi
+  done_why=$2; test_file=$4
+  set -- "done, no change: $done_why"
 fi
+PRE="Answer to your FLAG:"
+if [ "${1:-}" = -F ] && [ $# -eq 2 ]; then
+  set -- "$PRE $(cat "$2")"
+else
+  set -- "$PRE $*"
+fi
+# #1698: claim_gate (tools/claim-gate) gates the reply before anything is posted or relabelled
+printf '%s\n' "$*" | "$H/claim-gate" answer-flag || exit
 # kind of the newest flag row for card n, or nothing
 kind=$(python3 -I - "$F" "$n" <<'PY'
 import json, sys
@@ -35,7 +57,8 @@ try:
             r = json.loads(line)
         except ValueError:
             continue
-        if isinstance(r, dict) and r.get("card") == n:
+        if (isinstance(r, dict) and r.get("card") == n
+                and r.get("kind") != "answer"):
             k = str(r.get("kind", ""))
 except OSError:
     pass
@@ -43,7 +66,17 @@ print(k)
 PY
 )
 "$SEC" say "#$n" "$@" || exit
-if [ "$kind" = flag ]; then
+# #2179: mark the answer in the flag log (resets the same-flag count)
+python3 -I - "$F" "$n" <<'PY2' || echo "answer-flag: flag log not updated" >&2
+import json, sys, time
+with open(sys.argv[1], "a") as f:
+    f.write(json.dumps({"t": int(time.time()), "card": int(sys.argv[2]),
+                        "kind": "answer", "text": "answered"}) + "\n")
+PY2
+if [ -n "$done_why" ]; then
+  "$BRD" verify "$n" "$done_why" --test "$test_file" || exit
+  echo "answer-flag: #$n done, in Verify (no relabel)"
+elif [ "$kind" = flag ]; then
   "$ACT" relabel "$n" || exit
   echo "answer-flag: #$n back to workers (relabel)"
 else

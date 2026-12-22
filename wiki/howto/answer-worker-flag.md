@@ -16,3 +16,18 @@ It keeps the manager label when N has no flag row (the manager's own card) or th
 Do not answer a flag with plain `secretary say`: the card stays labelled manager and idle workers cannot take it (#1529, P0 #1420).
 
 Check: the tool prints "back to workers (relabel)"; the card shows worker-ok and no manager label.
+
+## The work is already met: --done (#2179)
+
+When the flag is answered by "nothing to build" (the card is re-scoped, or already done), do NOT relabel: a worker would pick it up and flag again (card 2160: three flags, about 10 min each). Close it instead:
+
+```
+tools/answer-flag N --done "WHY
+Evidence: OWNER/REPO#M" --test FILE
+```
+
+It posts the answer, then runs `board verify N` with the steps in FILE. The card goes to Verify; no worker gets it. The reason needs an "Evidence:" line (the claim gate, #1607).
+
+Safety nets (#2179):
+- A plain answer starts "Answer to your FLAG:". route-start puts the newest one in the next worker's brief, inside the DATA fence, with "do not flag the same thing again".
+- Two workers flag the same "can't do" and nobody answered: the router stops handing the card out (manager label) and raises ONE secretary item. An answer (any `answer-flag`) resets the count.

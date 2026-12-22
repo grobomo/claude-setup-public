@@ -1382,6 +1382,68 @@ def flag_start(card, n=60):
     return text[:n]
 
 
+REPEAT_FLAGS = 2  # #2179: this many same flags, no answer between: stop
+
+
+def repeat_flag(card):
+    """#2179: (count, text start, epoch of the newest) when card has at
+    least REPEAT_FLAGS flag rows with the same "can't do" start since the
+    last manager answer row (tools/answer-flag), else None."""
+    p = env("ROUTE_FLAGS", os.path.join(STATE, "worker-flags.jsonl"))
+    rows = []
+    try:
+        with open(p) as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(r, dict) and r.get("card") == card:
+                    if r.get("kind") == "answer":
+                        rows = []
+                    elif r.get("kind") == "flag":
+                        rows.append(r)
+    except OSError:
+        return None
+    if not rows:
+        return None
+    key = " ".join(str(rows[-1].get("text", "")).lower().split())[:60]
+    if not re.match(r"flag:\**\s*can.?t do", key):
+        return None
+    same = [r for r in rows
+            if " ".join(str(r.get("text", "")).lower().split())[:60] == key]
+    if len(same) < REPEAT_FLAGS:
+        return None
+    return len(same), key, int(same[-1].get("t") or 0)
+
+
+def repeat_flag_item(card, hit, dry):
+    """#2179: one secretary item per card and newest flag (marker file
+    STATE/flag-repeat), not one per flag."""
+    n, key, t = hit
+    mark = os.path.join(env("STATE_DIR", STATE), "flag-repeat")
+    try:
+        with open(mark) as f:
+            done = set(f.read().split())
+    except OSError:
+        done = set()
+    k = f"{card}:{t}"
+    if k in done or dry:
+        return
+    try:
+        run(env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary")),
+            "add-local", "alert", f"#{card} flagged {n}x: {key}"[:120],
+            f"#{card}: {n} workers flagged the same thing and nobody answered. "
+            f"The router stopped handing it out. Answer with tools/answer-flag "
+            f"{card} TEXT, or close it with tools/answer-flag {card} --done "
+            f"REASON --test FILE.")
+    except (RuntimeError, subprocess.SubprocessError, OSError) as e:
+        print(f"#{card}: repeat-flag item not queued ({e}); retry next tick")
+        return
+    with open(mark, "a") as f:
+        f.write(k + "\n")
+
+
 def needs_pr(card):
     """#1416: N when a line of the worker's last message starts with
     "FLAG: can't do" and names "PR N" (the card waits on that PR), else
@@ -4404,6 +4466,13 @@ class Router:
     def start(self, w, x, now):
         """True if worker w started on card x."""
         n = x["number"]
+        hit = repeat_flag(n)
+        if hit:  # #2179: same flag twice, no answer: not handed out again
+            print(f"#{n}: flagged {hit[0]}x the same, no answer -> not started, manager")
+            self.act("unlabel", n)
+            repeat_flag_item(n, hit, self.dry)
+            self.adopted.add(n)  # not a failed start
+            return False
         print(f"{w}: gets #{n}")
         # #257: a card whose route row was lost (cleared by hand,
         # db reset) may already have an open worker PR. Adopt it
