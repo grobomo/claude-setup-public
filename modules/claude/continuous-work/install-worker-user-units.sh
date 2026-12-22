@@ -1,4 +1,5 @@
 #!/bin/sh
+# deploy-rerun: run
 # install-worker-user-units.sh (#1202): each worker installs its own
 # systemd user units from worker-user-units.txt. Idempotent: copies
 # NAME.service / NAME.timer to ~/.config/systemd/user/ only when the
@@ -8,6 +9,8 @@
 # caller: exit 0 always; problems are "FAIL" lines.
 # Run by route-start before each worker run. By hand: run it as the
 # worker. Env (tests): REPO (clone root), SYSTEMCTL (systemctl).
+# --dry-run (#1987): deploy-main's marker test calls this; change nothing.
+case "${1:-}" in --dry-run) echo "user-units: dry run, nothing changed"; exit 0 ;; esac
 REPO=${REPO:-$(cd "$(dirname "$0")/../../.." && pwd)}
 LIST=$REPO/modules/claude/continuous-work/worker-user-units.txt
 U=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user

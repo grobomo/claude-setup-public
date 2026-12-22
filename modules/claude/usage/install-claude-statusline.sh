@@ -1,4 +1,5 @@
 #!/bin/sh
+# deploy-rerun: no (edits ~/.claude/settings.json, owns no unit)
 # install-claude-statusline.sh: sets Claude Code's status line to
 # show-claude-statusline.py (model, 5-hour %, weekly %; logs the
 # limits for wiki/usage.md). Backs up settings.json first. Refuses to
