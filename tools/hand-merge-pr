@@ -608,9 +608,14 @@ def after_merge(n, pr, card, part, bad, over, sweep, board, sec):
     else:
         vrc, vout = run(board, "verify", card, "--no-test",
                         "hand merge: PR has no How to test section")
-        run(sec, "add-local", "alert", f"#{card} merged, needs test steps",
-            f"PR {n} was merged by hand without a 'How to test' section. "
-            f"Post them: board verify {card} --test FILE.")
+        arc, aout, aerr = run3(sec, "add-local", "alert",
+                               f"#{card} merged, needs test steps",
+                               f"PR {n} was merged by hand without a 'How to"
+                               f" test' section. Post them: board verify"
+                               f" {card} --test FILE.")
+        if arc:  # #2054: name the cause
+            print(f"could not queue the test-steps alert (rc {arc}): "
+                  f"{err_line(aout, aerr)}", file=sys.stderr)
     if vrc:
         print(f"merged, but board verify #{card} failed (rc {vrc}): "
               f"{vout.strip()[:200]}", file=sys.stderr)
