@@ -19,7 +19,10 @@ Plan: wiki/plans/rebuild-phase-1.md, section "Harness". Run `tests/harness/run-s
 
 `run-scenario --container` cannot run in a worker session on this host. Checked 2026-12-22 with podman 6.1.4: the image builds, `podman run IMAGE echo hi` works, but any file from a bind mount fails to exec:
 
-    exec container process (missing dynamic library?) `/probe/probe`: No such file or directory
+    exec container process
+    (missing dynamic library?)
+    `/probe/probe`:
+    No such file or directory
 
 (`tools/check-container-exec` prints this; with `--security-opt seccomp=unconfined` the message becomes `crun: ... exists but it is not executable: Operation not permitted`.)
 
