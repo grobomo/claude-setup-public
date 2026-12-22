@@ -132,7 +132,7 @@ The clock and hub units are drafts (`modules/clock/clock.service`, `clock.timer`
 | preflight timer (daily) | VPS | user |
 | restore-hub (on demand) | VPS | none, run by hand |
 
-System units need a sudo plan (placeholder):
+System units (main host) need a sudo plan (placeholder):
 
 ```
 SUDO PLAN #NNNN (exact commands):
