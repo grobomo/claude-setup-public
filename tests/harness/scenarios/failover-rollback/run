@@ -1,0 +1,3 @@
+#!/bin/bash
+# failover-rollback (#2126, plan rebuild-phase-8 section 4): see tests/harness/failover.py.
+exec python3 -I "$HARNESS_DIR/failover.py" failover-rollback
