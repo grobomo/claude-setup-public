@@ -38,13 +38,23 @@ Manager result, 2026-12-21 (#2014), shell with `Seccomp_filters: 0`: `run-all-sc
 
 Six scenarios, all run by `tests/harness/failover.py` (one driver; each `scenarios/failover-NAME/run` calls it with its name). They run the real `modules/failover/promote`, `epoch-authority`, `modules/restore/takeback` and the real hub store; the one fake is a wrapper that adds the hub's `/fence` routes (not built yet). Each host has its own fake clock file. `bash tests/test_failover_scenarios_b_2126.sh` runs the six and one mutation each.
 
-| scenario | what it proves | mutation that fails it |
-|----------|----------------|------------------------|
-| `failover-double-promote` | two promoters at once: one exit 0, one exit 4 | no flock in `epoch-authority` |
-| `failover-promote-kill` | promote killed at each of 8 steps, re-run: same end state | promote does not adopt its own bump |
-| `failover-vps-dies` | VPS hub killed after promotion, restarted: epoch and events kept | events not stamped with the epoch |
-| `failover-rollback` | abort before VPS writes; takeback after them | abort leaves the VPS primary |
-| `failover-clock-jump` | clock steps +1d then back: lease and event times from the hub clock, epoch fence unmoved | event time not from the hub clock |
-| `failover-full-cycle` | alert at +40 min (refused at +10), promote, takeback to N+2, old DB kept | takeback without the epoch bump |
+- `failover-double-promote`
+  - Proves: two promoters at once: one exit 0, one exit 4
+  - Mutation: no flock in `epoch-authority`
+- `failover-promote-kill`
+  - Proves: promote killed at each of 8 steps, re-run: same end state
+  - Mutation: promote does not adopt its own bump
+- `failover-vps-dies`
+  - Proves: VPS hub killed after promotion, restarted: epoch and events kept
+  - Mutation: events not stamped with the epoch
+- `failover-rollback`
+  - Proves: abort before VPS writes; takeback after them
+  - Mutation: abort leaves the VPS primary
+- `failover-clock-jump`
+  - Proves: clock steps +1d then back: lease and event times from the hub clock, epoch fence unmoved
+  - Mutation: event time not from the hub clock
+- `failover-full-cycle`
+  - Proves: alert at +40 min (refused at +10), promote, takeback to N+2, old DB kept
+  - Mutation: takeback without the epoch bump
 
 Part A (stale client, old-returns, partition, self-fence, no-fence-confirm, epoch-lost, late-backup) is a separate card.
