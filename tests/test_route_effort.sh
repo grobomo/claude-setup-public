@@ -29,6 +29,7 @@ G
 cat > "$T/aw" <<'G'
 #!/bin/bash
 shift 2
+printf '%s\n' "$*" >> "$AWLOG"
 exec "$@"
 G
 chmod +x "$T"/bin/* "$T/aw"
@@ -38,7 +39,7 @@ echo '{"state":"OPEN","title":"t","body":"b","labels":[],"comments":[]}' \
 export HOME=$T/home GH=$T/bin/gh BOARD_CONFIG=$T/board.env \
   BOARD_CMD="" ROUTE_OUT=$T/ro ROUTE_OWNER=owner STATE_DIR=$T/st \
   SECRETARY_DB=$T/none.db ROUTE_SCOPE="" AS_WORKER=$T/aw \
-  ROUTE_OOM_ADJ=0
+  ROUTE_OOM_ADJ=0 AWLOG=$T/aw.log
 unset ROUTE_EFFORT ROUTE_PROMPT_ONLY
 PY=$(command -v python3)
 P=$T/bin:$PATH
@@ -70,5 +71,8 @@ check "junk (shell text) (E5): no flag, logged, no injection" \
 go ROUTE_EFFORT=xhigh ROUTE_OOM_ADJ=
 check "xhigh, choom off (E6): --effort xhigh" \
   'grep -q -- "--effort xhigh\$" "$A"'
+go
+check "start script runs clean-own-tmp.sh (#1986)" \
+  'grep -q "clean-own-tmp.sh" "$T/aw.log"'
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
