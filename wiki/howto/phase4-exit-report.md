@@ -14,7 +14,7 @@ Commands are shortened: run-scenario is tests/harness/run-scenario. Each run use
 | 3 | hooks-shadow | PASS | PASS |
 | 4 | manual-session | PASS | PASS |
 | 5 | banner-bell | PASS | PASS |
-| L1-L3 | live checks, one worker account | - | waiting for the manager |
+| C1-C3 | live checks, one worker account | - | waiting for the manager |
 
 All ten runs exited 0 (not 77, so none was skipped).
 
@@ -88,9 +88,9 @@ These cannot be proven in the harness or by a worker: this account has no sudo (
 
 | # | Check | Owner | State |
 |---|-------|-------|-------|
-| L1 | sudo strips the environment: `tools/as-worker claude2 2116-live env` shows `CLAUDE_ROLE`, `RUN_ID`, `HUB_SOCKET`, `RUN_DIR` only when passed as `env VAR=... cmd` | manager (needs gsu) | waiting for the manager |
-| L2 | linger for a user manager: `tools/as-worker claude2 2116-live systemd-run --user --scope true` exits 0; if not, the account needs linger (a host change, server-changelog row) and the fallback `ulimit -v` plus `timeout` stays the default (plan, risks) | manager (needs sudo and a changelog row) | waiting for the manager |
-| L3 | socket permissions: hub socket and RUN_DIR readable and writable by both accounts (`ls -ld`, then `tools/as-worker claude2 2116-live test -w PATH`) | manager (needs gsu; a mode change is a host change) | waiting for the manager |
+| C1 | sudo strips the environment: `tools/as-worker claude2 2116-live env` shows `CLAUDE_ROLE`, `RUN_ID`, `HUB_SOCKET`, `RUN_DIR` only when passed as `env VAR=... cmd` | manager (needs gsu) | waiting for the manager |
+| C2 | linger for a user manager: `tools/as-worker claude2 2116-live systemd-run --user --scope true` exits 0; if not, the account needs linger (a host change, server-changelog row) and the fallback `ulimit -v` plus `timeout` stays the default (plan, risks) | manager (needs sudo and a changelog row) | waiting for the manager |
+| C3 | socket permissions: hub socket and RUN_DIR readable and writable by both accounts (`ls -ld`, then `tools/as-worker claude2 2116-live test -w PATH`) | manager (needs gsu; a mode change is a host change) | waiting for the manager |
 
 ## Not run
 
