@@ -35,3 +35,14 @@ file-prefix /usr/local/lib/claude-maint/ssh-login-alert/ 0755
 file-prefix /usr/local/lib/claude-maint/vpn-login-alert/ 0755
 /usr/local/lib/claude-maint/ssh-login-alert/install-sshd-accepted-copy.sh
 /usr/local/lib/claude-maint/ssh-login-alert/check-login-root-jobs.sh
+# Phase 2 clock, watchdog, repair run (#1969): the units run from
+# /opt/claude-setup; -D makes a folder only when it is a prefix, so
+# each folder the units load from is one.
+file-prefix /opt/claude-setup/modules/clock/ 0755
+file-prefix /opt/claude-setup/modules/watchdog/ 0755
+file-prefix /opt/claude-setup/modules/watchdog/checks.d/ 0755
+file-prefix /opt/claude-setup/modules/deadman/ 0755
+file-prefix /opt/claude-setup/modules/monitoring/health-checks/checks/ 0755
+file-prefix /opt/claude-setup/tests/live/ 0755
+/opt/claude-setup/modules/watchdog/install-phase2-units.sh
+/opt/claude-setup/tests/live/check-repair-login.sh
