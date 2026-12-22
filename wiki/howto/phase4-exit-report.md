@@ -7,14 +7,14 @@ Commands are shortened: run-scenario is tests/harness/run-scenario. Each run use
 
 ## Summary
 
-| # | Scenario | Stub | Real hub |
-|---|----------|------|----------|
-| 1 | runner-three-runs | PASS | PASS |
-| 2 | runner-kill-9 | PASS | PASS |
-| 3 | hooks-shadow | PASS | PASS |
-| 4 | manual-session | PASS | PASS |
-| 5 | banner-bell | PASS | PASS |
-| C1-C3 | live checks, one worker account | - | waiting for the manager |
+|#| Scenario | Stub | Hub |
+|-|----------|------|-----|
+|1| runner-three-runs | PASS | PASS |
+|2| runner-kill-9 | PASS | PASS |
+|3| hooks-shadow | PASS | PASS |
+|4| manual-session | PASS | PASS |
+|5| banner-bell | PASS | PASS |
+|C1-C3| live checks | - | waiting |
 
 All ten runs exited 0 (not 77, so none was skipped).
 
@@ -86,11 +86,20 @@ exit=0
 
 These cannot be proven in the harness or by a worker: this account has no sudo (`sudo: a password is required`), so `tools/as-worker` cannot run. As a worker shell here, `systemd-run --user --scope -q /usr/bin/true` exits 1 (`$DBUS_SESSION_BUS_ADDRESS and $XDG_RUNTIME_DIR not defined`); that is a non-login shell, not the answer for the account. Commands are in wiki/howto/run-a-task-through-the-runner.md section 2. Step id `2116-live`, a worker such as claude2.
 
-| # | Check | Owner | State |
-|---|-------|-------|-------|
-| C1 | sudo strips the environment: `tools/as-worker claude2 2116-live env` shows `CLAUDE_ROLE`, `RUN_ID`, `HUB_SOCKET`, `RUN_DIR` only when passed as `env VAR=... cmd` | manager (needs gsu) | waiting for the manager |
-| C2 | linger for a user manager: `tools/as-worker claude2 2116-live systemd-run --user --scope true` exits 0; if not, the account needs linger (a host change, server-changelog row) and the fallback `ulimit -v` plus `timeout` stays the default (plan, risks) | manager (needs sudo and a changelog row) | waiting for the manager |
-| C3 | socket permissions: hub socket and RUN_DIR readable and writable by both accounts (`ls -ld`, then `tools/as-worker claude2 2116-live test -w PATH`) | manager (needs gsu; a mode change is a host change) | waiting for the manager |
+- C1: sudo strips the environment.
+  - Run: `tools/as-worker claude2 2116-live env`
+  - Expect: `CLAUDE_ROLE`, `RUN_ID`, `HUB_SOCKET`, `RUN_DIR` only when passed as `env VAR=... cmd`.
+  - Owner: manager (needs gsu)
+  - State: waiting for the manager
+- C2: linger for a user manager.
+  - Run: `tools/as-worker claude2 2116-live systemd-run --user --scope true`
+  - Expect: exit 0. If not, the account needs linger (a host change, server-changelog row); fallback `ulimit -v` plus `timeout` stays the default (plan, risks).
+  - Owner: manager (needs sudo and a changelog row)
+  - State: waiting for the manager
+- C3: socket permissions.
+  - Check: hub socket and RUN_DIR readable and writable by both accounts (`ls -ld`, then `tools/as-worker claude2 2116-live test -w PATH`).
+  - Owner: manager (needs gsu; a mode change is a host change)
+  - State: waiting for the manager
 
 ## Not run
 
