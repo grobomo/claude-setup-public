@@ -26,6 +26,7 @@ rebuilt". A failed save (disk full) keeps the old state, exit 1.
 Exit: 0 ok, 1 post failed, 2 config error, 3 snapshot missing/stale.
 """
 import json, os, re, subprocess, sys, time
+VOICE = "L4 service"  # #2165: fixed machine text; the claim gate exempts this voice (#1607)
 TAG = "[L4 vpn-login-alert]"  # #434: own speaker tag (board tag L4 vpn-login-alert)
 
 
@@ -162,7 +163,7 @@ def main():
         body = f"{TAG} {head}" + "\n".join(logins)
         say = os.environ.get("SAY", "")
         if say:  # outbox -> Updates bell (#169)
-            r = subprocess.run([say, "say", "--as", TAG[1:-1], f"{repo}#{issue}", body],
+            r = subprocess.run([say, "say", "--as", VOICE, f"{repo}#{issue}", body],
                                capture_output=True, text=True, timeout=60)
         else:
             r = subprocess.run([gh, "api", f"repos/{repo}/issues/{issue}/comments",

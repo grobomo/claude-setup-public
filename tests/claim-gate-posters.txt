@@ -21,18 +21,18 @@ tools/dispatch-queued-cards|mention|comment text only
 tools/audit-manager-role|mention|comment text only
 tools/move-manager-cards|exempt|fixed "Moved to REPO#N" link comment, no result claim
 # #1850: modules that post through `secretary say` (gated inside secretary).
-modules/claude/alarm-agent/run-alarm-agent.py|via-secretary|alarm text through say (gated-voice-todo: gated voice, own card)
+modules/claude/alarm-agent/run-alarm-agent.py|via-secretary|brief is model prose: gated voice + own Evidence part, refusal logged with text; fixed "alarm is back" uses the L4 service voice (gated-voice-ok, #2165)
 modules/claude/continuous-work/deny-raw-gh-comment.py|mention|hook message names the command; posts nothing
 modules/claude/continuous-work/sweep-needs-you.py|via-secretary|one fixed say per card
 modules/claude/weekly-report/run-weekly-report.py|via-secretary|daily-reflection weekly signals line through say (#1864)
 modules/claude/daily-reflection/post-daily-reflection.py|via-secretary|reflection posted with say -F
 modules/claude/gsu-run/watch-gsu-runs.py|exempt|fixed machine run notes post with the L4 service voice (#1823, #2010)
 modules/claude/office-watchdog/check-office.py|via-secretary|level-3 escalation; posts with the L4 service voice (#1850)
-modules/l1-support/triage-issue-with-l1|via-secretary|triage notes through say (gated-voice-todo: gated voice, own card)
+modules/l1-support/triage-issue-with-l1|via-secretary|L2 prose: gated voice + own Evidence part (the card), refusal kept in l1-unsent.jsonl (gated-voice-ok, #2165)
 modules/monitoring/health-checks/run-health-checks.py|via-secretary|health alarms through say with the L4 service voice (#2153)
 modules/monitoring/review-rcas/review-rcas.py|via-secretary|RCA review notes through say -F
 modules/monitoring/security-guard/check-security-drift.py|via-secretary|drift alarm through say
-modules/monitoring/vpn-login-alert/post-vpn-logins.py|via-secretary|login notes through say --as (gated-voice-todo: gated voice, own card)
+modules/monitoring/vpn-login-alert/post-vpn-logins.py|via-secretary|fixed login notes through say --as L4 service (#2165)
 modules/pain/notify_gate.py|via-secretary|pain message through say
 # #1850: found by the widened scan (tools/ say callers, modules/ raw gh). Not yet verified for refusals; raw-gh posters skip the gate (#1854: the ones that can, now go through secretary say or board add).
 tools/unblock-cards|exempt|posts with the L4 router voice
