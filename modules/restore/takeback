@@ -22,7 +22,12 @@ Steps, in order; each is idempotent and recorded in TAKEBACK_DIR/takeback.state
   compare  main's old db had events past N: write takeback-diverged.txt,
            merge nothing, stop (exit 4, clock stays stopped). Else go on.
            Skipped on path skip.
-  resume   start the main hub and clock, send deadman-ping repair-ok.
+  resume   take the next epoch (#2071), start the main hub and clock,
+           send deadman-ping repair-ok. With TAKEBACK_EPOCH_CMD set: read the
+           epoch (N+1, the VPS copy's), `bump --from N+1` (N+2), record both in
+           the state file and write vps-fenced.txt (the VPS copy is the fenced
+           one), then start the hub and run TAKEBACK_PROMOTE_CMD "--from N+1
+           --to N+2" if set. A re-run never bumps twice. Unset: no epoch step.
 The path taken is printed ("path: skip|ship"). On `main`, the path comes
 from the state file or --path.
 
@@ -34,7 +39,9 @@ and commands (split like a shell, run without a shell): TAKEBACK_STOP_CLOCK_CMD
 claude-hub.service), TAKEBACK_MAIN_STOP_CMD (same as hub stop),
 TAKEBACK_MAIN_START_CMD (systemctl start claude-hub.service),
 TAKEBACK_START_CLOCK_CMD (systemctl start claude-hub.timer),
-TAKEBACK_PING_CMD (modules/deadman/deadman-ping repair-ok).
+TAKEBACK_PING_CMD (modules/deadman/deadman-ping repair-ok),
+TAKEBACK_EPOCH_CMD (the epoch-authority command, e.g. an ssh to the VPS; get and
+bump --from N are appended; unset = no epoch step), TAKEBACK_PROMOTE_CMD.
 Exit: 0 done, 1 refused or bad usage, 2 a step failed, 4 diverged.
 """
 import glob, hashlib, importlib.util, json, os, shlex, sqlite3, subprocess, sys
@@ -58,14 +65,15 @@ def say(s):
     print(s, flush=True)
 
 
-def run_cmd(name, default, stdin=None):
-    argv = shlex.split(env(name, default))
+def run_cmd(name, default, extra=(), out=False):
+    argv = shlex.split(env(name, default)) + list(extra)
     try:
         r = subprocess.run(argv, capture_output=True, text=True, timeout=300)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise Fail(2, "%s failed: %s" % (name, e))
     if r.returncode != 0:
         raise Fail(2, "%s exit %d: %s" % (name, r.returncode, (r.stderr or r.stdout).strip()[-150:]))
+    return r.stdout
 
 
 class State:
@@ -221,8 +229,33 @@ def step_compare(st, d, shipped):
     st.done("compare", "no events on main past id %d" % shipped)
 
 
+def take_epoch(st, d):
+    """Move the epoch N+1 -> N+2 once, however often this runs (#2071)."""
+    if not env("TAKEBACK_EPOCH_CMD", ""):
+        return
+    if "epoch_new" in st.v:
+        return
+    cur = int(run_cmd("TAKEBACK_EPOCH_CMD", "", ["get"]).strip())
+    if "epoch_vps" not in st.v:
+        st.set(epoch_vps=cur)  # recorded before the bump: a kill after it is seen on re-run
+    vps = st.v["epoch_vps"]
+    if cur == vps:
+        new = int(run_cmd("TAKEBACK_EPOCH_CMD", "", ["bump", "--from", str(vps)]).strip())
+    elif cur == vps + 1:
+        new = cur  # a killed run bumped but did not record it
+    else:
+        raise Fail(2, "epoch is %d, expected %d or %d: someone else moved it" % (cur, vps, vps + 1))
+    with open(os.path.join(d, "vps-fenced.txt"), "w") as f:
+        f.write("VPS copy at epoch %d is fenced: the epoch is now %d.\n" % (vps, new))
+    st.set(epoch_new=new)
+    say("epoch %d -> %d, VPS copy fenced" % (vps, new))
+
+
 def step_resume(st, d, shipped):
+    take_epoch(st, d)
     run_cmd("TAKEBACK_MAIN_START_CMD", "systemctl start claude-hub.service")
+    if "epoch_new" in st.v and env("TAKEBACK_PROMOTE_CMD", ""):
+        run_cmd("TAKEBACK_PROMOTE_CMD", "", ["--from", str(st.v["epoch_vps"]), "--to", str(st.v["epoch_new"])])
     run_cmd("TAKEBACK_START_CLOCK_CMD", "systemctl start claude-hub.timer")
     run_cmd("TAKEBACK_PING_CMD", "%s %s repair-ok" % (sys.executable, os.path.join(HERE, "..", "deadman", "deadman-ping")))
     st.done("resume")
