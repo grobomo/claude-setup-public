@@ -81,7 +81,7 @@ out=$(cd "$R2" && "$RM" a.txt 'a=1' 'a=9' -- grep -q a=1 a.txt 2>&1); rc=$?
   && ok "deleted last file skipped" || no "deleted last ($rc: $out)"
 # #640: copy errors name the real cause (stderr not hidden)
 B=$T/bin; mkdir -p "$B"
-for c in git python3 bash sh cat tr head cut mktemp rm kill cp xargs readlink tail sed grep; do
+for c in git python3 bash sh cat tr head cut mktemp rm kill cp xargs readlink tail sed grep timeout; do
   ln -s "$(command -v $c)" "$B/$c"; done
 # #659: no tar on the host must still work
 out=$(PATH=$B "$RM" f.txt 'e=5' 'x' -- sh -c 'grep -q e=5 f.txt' 2>&1); rc=$?
@@ -103,4 +103,15 @@ out=$(PATH=$B "$RM" f.txt 'e=5' 'x' -- true 2>&1); rc=$?
   && ok "cp error shown" || no "cp err ($rc: $out)"
 [ "$(left)" = 0 ] && ok "temp removed after copy fail" \
   || no "temp left after copy fail"
+# #2144: hard time limit
+out=$(RUN_MUTATION_TIMEOUT=2 "$RM" f.txt 'e=5' 'x' -- sleep 30 2>&1); rc=$?
+[ $rc = 3 ] && echo "$out" | grep -q 'timed out after 2 s: run one test file' \
+  && ok "slow test ends at limit, rc 3" || no "timeout ($rc: $out)"
+SECONDS=0
+out=$(RUN_MUTATION_TIMEOUT=4 "$RM" f.txt 'e=5' 'x' -- sh -c 'sleep 2; false' 2>&1); rc=$?
+[ $rc = 0 ] && echo "$out" | grep -q '^CAUGHT' && [ $SECONDS -lt 20 ] \
+  && ok "env override raises limit" || no "override ($rc: $out)"
+out=$(RUN_MUTATION_TIMEOUT=abc "$RM" f.txt 'e=5' 'x' -- true 2>&1); rc=$?
+[ $rc = 2 ] && ok "bad limit -> rc 2" || no "bad limit ($rc)"
+[ "$(left)" = 0 ] && ok "temp removed after timeout" || no "temp left"
 exit $fail

@@ -10,11 +10,18 @@
 # MUTANTS: one per line, FILE<TAB>OLD<TAB>NEW.
 # Prints CAUGHT (tests failed) or NOT CAUGHT (tests passed),
 # then the last lines of test output.
-# Exit: 0 caught (all caught), 1 not caught, 2 usage/OLD problem.
+# A mutation runs ONE test file, never a router suite (#2097).
+# Hard time limit per test run: RUN_MUTATION_TIMEOUT seconds
+# (default 270, under the 10 min tool cap, #2144). On timeout it
+# prints "timed out after N s: run one test file" and exits 3.
+# Exit: 0 caught (all caught), 1 not caught, 2 usage/OLD problem,
+# 3 test run timed out (in --file mode counted as an error, exit 2).
 set -u
 me=$(readlink -f "$0")
 die() { echo "run-mutation: $*" >&2; exit 2; }
 
+limit=${RUN_MUTATION_TIMEOUT:-270}
+case $limit in ''|*[!0-9]*|0) die "RUN_MUTATION_TIMEOUT must be seconds > 0";; esac
 mutants=
 if [ "${1:-}" = --file ]; then
   [ $# -ge 2 ] || die "--file needs a MUTANTS path"
@@ -67,7 +74,7 @@ trap 'exit 143' INT TERM HUP
 # Copy: tracked + untracked (not ignored) files, current content.
 # Keep stderr of every stage: a bare "copy failed" hid the real
 # cause (#640). pipefail so a failing first stage is not missed.
-for t in git cp xargs python3; do
+for t in git cp xargs python3 timeout; do
   command -v "$t" >/dev/null 2>&1 \
     || die "needs $t, not found in PATH=$PATH"
 done
@@ -103,10 +110,15 @@ open(p, "w", encoding="utf-8", newline="").write(
 
 log="$tmp.log"
 trap 'cleanup; rm -f "$log" "$err"' EXIT
-(cd "$tmp" && exec "$@") > "$log" 2>&1 &
+(cd "$tmp" && exec timeout -k 5 "$limit" "$@") > "$log" 2>&1 &
 pid=$!
 wait "$pid"; rc=$?
 pid=
+if [ $rc -eq 124 ]; then
+  echo "timed out after $limit s: run one test file"
+  tail -n 5 "$log" | cut -c1-38 | sed 's/^/  /'
+  exit 3
+fi
 if [ $rc -eq 0 ]; then echo "NOT CAUGHT"; res=1
 else echo "CAUGHT"; res=0; fi
 tail -n 5 "$log" | cut -c1-38 | sed 's/^/  /'
