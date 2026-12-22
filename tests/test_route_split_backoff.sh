@@ -144,4 +144,31 @@ OUT=$(split_remote idle)
 chk "D4 remote standby, free local worker -> split under it" '[[ $OUT == *"split #9: claude2 standby -> split run"* ]]'
 OUT=$(split_remote busy)
 chk "D5 remote standby, local worker busy -> no split" '[[ $OUT == *"no free local worker"* ]]'
+# #2047: no p0-standby worker -> split_start returns before read-card
+cnt() { printf '#!/bin/bash\necho x >>"$RT/reads"; cat "$RT/card.txt"\n' >"$T/bin/cbody"; chmod +x "$T/bin/cbody"; }
+split_idle() { : >"$T/reads"; ROUTE_CARDBODY_CMD=$T/bin/cbody python3 -I - "$S" "$1" <<'PYEND'
+import importlib.machinery as m, importlib.util as u, sys, sqlite3, time
+l = m.SourceFileLoader("r", sys.argv[1]); sp = u.spec_from_loader("r", l); r = u.module_from_spec(sp)
+sp.loader.exec_module(r)
+o = object.__new__(r.Router)
+o.c = sqlite3.connect(":memory:")
+o.c.execute("CREATE TABLE splits(id integer primary key, key, card, worker, started, pid, st, k, state)")
+o.c.execute("CREATE TABLE routes(card)")
+o.split_ended = False; o.freed = set(); o.dry = True
+o.workers = ["claude2"]; o.host = {}
+o.verdict = {"claude2": {"state": sys.argv[2]}}
+o.cap_left = lambda now: 5
+r.open_parents = lambda cards: set()
+r.limits_or_local_busy = lambda now: ""
+now = int(time.time())
+o.split_mem(9, {"plan": o.plan_hash(9), "t": now, "item": None})
+open(r.os.environ["RT"] + "/reads", "w").close()
+o.split_start([{"number": 9, "state": "OPEN", "status": "Now", "labels": []}], {"card": 9, "when": 1000}, now)
+PYEND
+}
+cnt; plan seven
+OUT=$(split_idle busy); R=$(wc -l <"$T/reads")
+chk "E1 no standby worker -> zero read-card calls" '[[ $R = 0 && $OUT == *"no worker in p0-standby"* ]]'
+OUT=$(split_idle p0-standby); R=$(wc -l <"$T/reads")
+chk "E2 standby under back-off -> same wait, one read" '[[ $R = 1 && $OUT == *"found nothing, same Plan comment"* ]]'
 echo "passed $P failed $F"; [ "$F" = 0 ]
