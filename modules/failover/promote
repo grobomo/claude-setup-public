@@ -1,0 +1,317 @@
+#!/usr/bin/env python3
+"""promote (#2045, plan rebuild-phase-8 section 3).
+
+Runs on the VPS. A human must say go; nothing runs without --go (exit 1).
+
+  promote --go [--old-host-off WHO]   run the steps; a re-run continues
+  promote --go --abort                fence the VPS hub (role fenced), stop the clock
+
+Steps, in order; each idempotent, recorded in PROMOTE_DIR/promote.state (JSON):
+  check    PROMOTE_CHECK_CMD (required; the alert text carries it) exits 0 when the
+           alert is real (stale ping and no answer from the old host); output is printed
+  fence    PROMOTE_FENCE_CMD stops the old host (ssh to its fence-self). If that
+           fails, --old-host-off WHO (the console power-off, confirmed by WHO,
+           recorded) is the only way on. Otherwise exit 3.
+  epoch    EPOCH_AUTHORITY get -> N, then bump --from N -> N+1. The intent
+           (from N) is saved before the bump, so a kill in between is adopted
+           on the re-run (authority at N+1). A refused bump or a damaged
+           authority: exit 4, someone else promoted, stop and report.
+  restore  RESTORE_HUB (skipped if the hub already answers). Exit 2 from it:
+           no usable backup; any other failure: exit 5.
+  hubfence POST /fence/promote {from_epoch: hub's epoch, to_epoch: N+1}
+  clock    PROMOTE_START_CLOCK_CMD (runner and workers stay off)
+  verify   GET /fence is N+1 primary; a write sent with epoch N is refused (409);
+           last event id >= the restored backup's. Else exit 5.
+  announce PROMOTE_PING_CMD (a failed ping is a warning) and timeline.txt.
+
+Exit: 0 promoted and checked, 1 refused or bad usage, 2 no usable backup,
+3 old host not confirmed off, 4 epoch bump refused, 5 a check failed.
+The epoch never goes down; a rollback is a second promotion (plan section 3).
+
+env: PROMOTE_DIR (~/promote), EPOCH_AUTHORITY, RESTORE_HUB (commands, split like
+a shell, run without one), PROMOTE_HUB_SOCK (RESTORE_STATE_DIR/hub.sock),
+PROMOTE_TOKENS (RESTORE_TOKENS, first key is the token), PROMOTE_CHECK_CMD,
+PROMOTE_FENCE_CMD (ssh -T -o BatchMode=yes $MAIN_HOST), PROMOTE_START_CLOCK_CMD,
+PROMOTE_STOP_CLOCK_CMD, PROMOTE_PING_CMD (deadman-ping repair-ok).
+"""
+import fcntl, http.client, json, os, shlex, socket, subprocess, sys, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+STEPS = ["check", "fence", "epoch", "restore", "hubfence", "clock", "verify", "announce"]
+
+
+class Fail(Exception):
+    def __init__(self, code, msg):
+        super().__init__(msg)
+        self.code, self.msg = code, msg
+
+
+def env(k, d):
+    return os.environ.get(k) or d
+
+
+def say(s):
+    print(s, flush=True)
+
+
+def run(name, default, extra=()):
+    """Run a configured command. Returns (exit code, stdout, stderr)."""
+    argv = shlex.split(env(name, default)) + list(extra)
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=1800)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 127, "", "%s: %s" % (name, e)
+    return r.returncode, r.stdout, r.stderr
+
+
+def tail(r):
+    return (r[2] or r[1]).strip()[-150:]
+
+
+class State:
+    def __init__(self, d):
+        self.dir, self.path = d, os.path.join(d, "promote.state")
+        try:
+            self.v = json.load(open(self.path))
+        except (OSError, ValueError):
+            self.v = {"done": []}
+
+    def save(self):
+        tmp = self.path + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(self.v, f, sort_keys=True)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, self.path)
+
+    def set(self, **kw):
+        self.v.update(kw)
+        self.save()
+
+    def done(self, step, note=""):
+        if step not in self.v["done"]:
+            self.v["done"].append(step)
+            self.v.setdefault("times", {})[step] = int(time.time())
+        self.save()
+        say("step %s done%s" % (step, " (" + note + ")" if note else ""))
+
+
+class Hub:
+    def __init__(self):
+        self.sock = env("PROMOTE_HUB_SOCK", os.path.join(
+            os.path.expanduser(env("RESTORE_STATE_DIR", "~/hub-restore")), "hub.sock"))
+        tok = os.path.expanduser(env("PROMOTE_TOKENS", env("RESTORE_TOKENS", "~/secrets/hub-tokens.json")))
+        try:
+            self.token = next(iter(json.load(open(tok))))
+        except (OSError, ValueError, StopIteration):
+            self.token = ""
+
+    def call(self, method, path, body=None, epoch=None):
+        """Return (status, json) or (None, None) when the hub does not answer."""
+        sock = self.sock
+
+        class C(http.client.HTTPConnection):
+            def connect(self):
+                self.sock = socket.socket(socket.AF_UNIX)
+                self.sock.settimeout(15)
+                self.sock.connect(sock)
+        h = {"X-Agent-Token": self.token, "Content-Type": "application/json"}
+        if epoch is not None:
+            h["X-Hub-Epoch"] = str(epoch)
+        c = C("localhost")
+        try:
+            c.request(method, path, body=json.dumps(body) if body is not None else None, headers=h)
+            r = c.getresponse()
+            raw = r.read()
+            try:
+                return r.status, json.loads(raw or b"null")
+            except ValueError:
+                return r.status, None
+        except OSError:
+            return None, None
+        finally:
+            c.close()
+
+
+def authority(*args):
+    return run("EPOCH_AUTHORITY", "epoch-authority", args)
+
+
+def step_check(st, a):
+    if not os.environ.get("PROMOTE_CHECK_CMD"):
+        raise Fail(5, "PROMOTE_CHECK_CMD is not set: the alert text carries the command that proves the alert")
+    r = run("PROMOTE_CHECK_CMD", "")
+    for line in (r[1] + r[2]).strip().splitlines()[-5:]:
+        say("check: " + line)
+    if r[0] != 0:
+        raise Fail(5, "the alert is not confirmed (check exit %d): not promoting" % r[0])
+    st.done("check")
+
+
+def step_fence(st, a):
+    r = run("PROMOTE_FENCE_CMD", "ssh -T -o BatchMode=yes -o ConnectTimeout=10 " + env("MAIN_HOST", "main"))
+    if r[0] == 0:
+        st.set(fenced_by="ssh")
+        return st.done("fence", "old host stopped by fence-self")
+    say("fence: ssh failed: %s" % tail(r))
+    if not a["old_off"]:
+        raise Fail(3, "old host not confirmed off: stop it from the provider console, then re-run with --old-host-off WHO")
+    st.set(fenced_by="console:" + a["old_off"])
+    st.done("fence", "console power-off confirmed by %s" % a["old_off"])
+
+
+def step_epoch(st, a):
+    if "epoch" in st.v:
+        return st.done("epoch", "%d -> %d (kept)" % (st.v["from"], st.v["epoch"]))
+    resumed = "from" in st.v
+    if not resumed:
+        r = authority("get")
+        if r[0] != 0 or not r[1].strip().isdigit():
+            raise Fail(4, "epoch authority unusable (exit %d): %s" % (r[0], tail(r)))
+        st.set(**{"from": int(r[1].strip())})  # intent saved before the bump
+    n = st.v["from"]
+    r = authority("bump", "--from", str(n))
+    if not (r[0] == 0 and r[1].strip() == str(n + 1)):
+        g = authority("get")
+        if resumed and g[0] == 0 and g[1].strip() == str(n + 1):
+            # killed after our bump, before it was saved: adopt it (one promoter, flock'd dir)
+            say("epoch: authority already at %d, adopting" % (n + 1))
+        else:
+            raise Fail(4, "epoch bump refused (from %d): someone else promoted or the file is damaged: %s" % (n, tail(r)))
+    st.set(epoch=n + 1)
+    st.done("epoch", "%d -> %d" % (n, n + 1))
+
+
+def step_restore(st, a):
+    code, _ = Hub().call("GET", "/fence")
+    if code == 200:
+        return st.done("restore", "hub already answers, skipped")
+    r = run("RESTORE_HUB", "restore-hub")
+    if r[0] == 2:
+        raise Fail(2, "no usable backup: %s" % tail(r))
+    if r[0] != 0:
+        raise Fail(5, "restore-hub exit %d: %s" % (r[0], tail(r)))
+    for line in r[1].splitlines():
+        if line.startswith("restored event="):
+            st.set(backup_event=int(line.split("=")[1].split()[0]))
+    st.done("restore")
+
+
+def step_hubfence(st, a):
+    h, n = Hub(), st.v["epoch"]
+    code, f = h.call("GET", "/fence")
+    if code != 200 or not isinstance(f, dict):
+        raise Fail(5, "hub /fence answered %s" % code)
+    if f.get("epoch") == n and f.get("role") == "primary":
+        return st.done("hubfence", "already epoch %d primary" % n)
+    code, f = h.call("POST", "/fence/promote", {"from_epoch": f.get("epoch"), "to_epoch": n})
+    if code not in (200, 201):
+        raise Fail(5, "hub refused /fence/promote (%s)" % code)
+    st.done("hubfence", "hub at epoch %d" % n)
+
+
+def step_clock(st, a):
+    r = run("PROMOTE_START_CLOCK_CMD", "systemctl start claude-hub.timer")
+    if r[0] != 0:
+        raise Fail(5, "start clock exit %d: %s" % (r[0], tail(r)))
+    st.done("clock")
+
+
+def step_verify(st, a):
+    h, n = Hub(), st.v["epoch"]
+    code, f = h.call("GET", "/fence")
+    if code != 200 or f.get("epoch") != n or f.get("role") != "primary":
+        raise Fail(5, "verify: /fence is %s, wanted epoch %d primary" % (f, n))
+    code, _ = h.call("POST", "/journal", {"text": "promote-probe"}, epoch=n - 1)
+    if code != 409:
+        raise Fail(5, "verify: a write with the old epoch %d answered %s, wanted 409" % (n - 1, code))
+    code, hl = h.call("GET", "/health")
+    last = (hl or {}).get("last_event_id") if code == 200 else None
+    want = st.v.get("backup_event")
+    if want is not None and (last is None or last < want):
+        raise Fail(5, "verify: hub last event %s is below the backup's %s" % (last, want))
+    st.done("verify")
+
+
+def step_announce(st, a):
+    r = run("PROMOTE_PING_CMD", "%s %s repair-ok" % (sys.executable, os.path.join(HERE, "..", "deadman", "deadman-ping")))
+    if r[0] != 0:
+        say("announce: warning: ping failed: %s" % tail(r))
+    t = st.v.get("times", {})
+    lines = ["promotion to epoch %d" % st.v["epoch"], "fenced by: %s" % st.v.get("fenced_by")]
+    lines += ["%-9s %d" % (s, t[s]) for s in STEPS if s in t]
+    with open(os.path.join(st.dir, "timeline.txt"), "w") as f:  # plain-write: a report, rewritten whole
+        f.write("\n".join(lines) + "\n")
+    st.done("announce")
+
+
+FN = {s: globals()["step_" + s] for s in STEPS}
+
+
+def abort(st):
+    h = Hub()
+    code, _ = h.call("POST", "/fence/demote", {"to_role": "fenced"})
+    if code is None:
+        say("abort: no hub answers, nothing to fence")
+    elif code not in (200, 201):
+        raise Fail(5, "abort: hub refused /fence/demote (%s)" % code)
+    else:
+        say("abort: VPS hub fenced")
+    r = run("PROMOTE_STOP_CLOCK_CMD", "systemctl stop claude-hub.timer")
+    if r[0] != 0:
+        raise Fail(5, "abort: stop clock exit %d: %s" % (r[0], tail(r)))
+    if os.path.exists(st.path):
+        os.replace(st.path, st.path + ".aborted")  # the next promotion starts clean
+    say("abort done: tell the manager; the main host adopts the epoch at its next start")
+
+
+def parse(argv):
+    a, rest = {"go": False, "abort": False, "old_off": ""}, list(argv)
+    while rest:
+        x = rest.pop(0)
+        if x == "--go":
+            a["go"] = True
+        elif x == "--abort":
+            a["abort"] = True
+        elif x == "--old-host-off" and rest and not rest[0].startswith("-"):
+            a["old_off"] = rest.pop(0)
+        else:
+            return None
+    return a
+
+
+def main(argv):
+    a = parse(argv)
+    if a is None:
+        print("usage: promote --go [--old-host-off WHO] | promote --go --abort", file=sys.stderr)
+        return 1
+    if not a["go"]:
+        print("promote: refusing: a human must pass --go", file=sys.stderr)
+        return 1
+    d = os.path.expanduser(env("PROMOTE_DIR", "~/promote"))
+    os.makedirs(d, exist_ok=True)
+    lock = open(os.path.join(d, "lock"), "w")  # plain-write: lock file, no content
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print("promote: another promote is running", file=sys.stderr)
+        return 1
+    st = State(d)
+    try:
+        if a["abort"]:
+            abort(st)
+            return 0
+        for s in STEPS:
+            if s in st.v["done"]:
+                say("step %s already done" % s)
+            else:
+                FN[s](st, a)
+    except Fail as e:
+        print("promote: %s" % e.msg, file=sys.stderr)
+        return e.code
+    say("promoted to epoch %d" % st.v["epoch"])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
