@@ -149,7 +149,7 @@ With tools/run-mutation (a temp copy; the tree is not touched).
 - Plain file copy instead of the backup API (backup.py), test_backup_restore.sh: `CAUGHT`
 - Read-then-write claim: the state read through the reader connection BEFORE the write lock, the in-lock check removed, test_claim_race.py: `NOT CAUGHT` (Ran 3 tests in 19.491s, OK).
 
-New gap: the original check (PR #1589) only removed the state check (caught), and said a read outside the lock was not tried. A true read-outside-lock claim passes the test: the read and the commit are so fast that the 1000 threads did not overlap in that window. The hub is not affected (its check is inside the lock and the transaction), but the test cannot prove that. A try with a 50 ms sleep in the window ran too long (over 6 min) and was stopped. Follow-up: a small race test with a forced window (for example a test-mode hook), not the 1000-claim test.
+New gap: the original check (PR #1589) only removed the state check (caught), and said a read outside the lock was not tried. A true read-outside-lock claim passes the test: the read and the commit are so fast that the 1000 threads did not overlap in that window. The hub is not affected (its check is inside the lock and the transaction), but the test cannot prove that. A try with a 50 ms sleep in the window ran too long (over 6 min) and was stopped. Follow-up done (#2129): tests/hub/test_claim_window.py patches the store read from the test so two claims both read before either writes; this mutant is `CAUGHT` there (0.2 s), while test_claim_race.py still says `NOT CAUGHT`.
 
 ### 3. lease-expires old model
 
