@@ -205,8 +205,14 @@ epoch: before 7, after 8
 step: send one write with the old
 epoch
 timeline (seconds after the last
-good ping): last good ping      +0     epoch
-100000 main units stopped  +60 alert on TMP/chA  +2160 alert on TMP/chB  +2160 promote started     +2160 promote finished    +3060
+good ping):
+  last good ping      +0     epoch
+100000
+  main units stopped  +60
+  alert on TMP/chA  +2160
+  alert on TMP/chB  +2160
+  promote started     +2160
+  promote finished    +3060
 alert delay 2160s
 promotion took 900s after the alert
 DRILL PASSED
