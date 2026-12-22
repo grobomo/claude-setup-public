@@ -135,7 +135,7 @@ The clock and hub units are drafts (`modules/clock/clock.service`, `clock.timer`
 System units (main host) need a sudo plan (placeholder):
 
 ```
-SUDO PLAN #NNNN (exact commands):
+SUDO PLAN #NNNN (exact cmds):
 install -m 0644 FILE.service \
   /etc/systemd/system/
 systemctl daemon-reload
