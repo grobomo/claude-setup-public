@@ -254,21 +254,31 @@ def say_part(d, day, target, key, sections, st, runner):
             st["dropped"] += dropped
             write_atomic(path, "".join(keep_lines))
             r = runner([SECRETARY, "say", target, "-F", path])
-    if r.returncode != 0 and HIDE in r.stderr:
-        # #786: an open ask (e.g. QA "How to test") on the log issue.
-        # Repeat its marker as the last line, once (secretary's advice).
-        m = open_marker(target, runner)
-        if m:
-            with open(path, "a", encoding="utf-8") as f:
-                f.write(f"\n{m}\n")
-            r = runner([SECRETARY, "say", target, "-F", path])
-        else:  # #850: was silent
-            print(f"no open ask marker found on {target} (outbox, "
-                  "GitHub); not retrying", file=sys.stderr)
+    r = retry_open_ask(r, target, path, runner)
     if (r.returncode != 0 and "evidence gate" in r.stderr
             and SPLIT not in r.stderr):
         r = facts_only(d, day, target, key, path, r, st, runner)
     return r
+
+
+def retry_open_ask(r, target, path, runner):
+    """#786: say `r` was refused for an open ask (e.g. QA "How to
+    test") on the log issue: repeat its marker as the last line of
+    `path` and say once more (secretary's advice). #2132: one helper,
+    so every say path (prose and facts-only) gets it. -> r or the
+    retry's result."""
+    # #2132: secretary wraps at 38 columns ("would hide the\nopen
+    # question"), so match with the whitespace folded.
+    if r.returncode == 0 or HIDE not in " ".join(r.stderr.split()):
+        return r
+    m = open_marker(target, runner)
+    if not m:  # #850: was silent
+        print(f"no open ask marker found on {target} (outbox, "
+              "GitHub); not retrying", file=sys.stderr)
+        return r
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(f"\n{m}\n")
+    return runner([SECRETARY, "say", target, "-F", path])
 
 
 def facts_only(d, day, target, key, path, refused, st, runner):
@@ -292,7 +302,8 @@ def facts_only(d, day, target, key, path, refused, st, runner):
             + evidence_part(kept))
     fb = comment_path(d, key + "-facts" if key else "facts-only")
     write_atomic(fb, body)
-    r = runner([SECRETARY, "say", target, "-F", fb])
+    r = retry_open_ask(runner([SECRETARY, "say", target, "-F", fb]),
+                       target, fb, runner)
     if r.returncode != 0:
         # #2127: was `return refused`; the fallback's reason was lost.
         why = r.stderr.strip()
