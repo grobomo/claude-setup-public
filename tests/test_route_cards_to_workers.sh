@@ -205,7 +205,7 @@ cards "$(card 5 Queued 3 "$W")" "$(card 6 Now 1 "$W")"; r
 chk "A5 busy worker gets nothing more" '[ "$(grep -c "^start" "$T/log")" = 1 ]'
 
 reset; cards "$(card 5 Queued 3 "$W")"; r --dry-run
-chk "A6 dry-run: prints, starts nothing, no row" '[[ $OUT == *"gets #5"* ]] && [ -z "$LOG" ] && [ -z "$(rows)" ]'
+chk "A6 dry-run: prints, starts nothing, no row" '[[ $OUT == *"gets #5"* ]] && [ -z "$LOG" ] && [ -z "$(rows)" ] && ! tail -1 "$T/state/flags.jsonl" | grep -q refused'
 
 reset; cards "$(card 5 Now 3 "$W")" "$(card 8 Queued 3 "$W" CLOSED)"; r
 chk "A7 only Queued+open cards" '[[ $OUT == *"no startable card"* ]] && [ -z "$LOG" ]'
@@ -419,9 +419,9 @@ chk "E7 FLAG with an open PR -> flag wins, no review row" '[[ $OUT == *"FLAG for
 done_run() { reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"; rm -rf "$T/proc/45"
   printf '{"result":"%s"}' "$1" >"$T/out/5.out"; : >"$T/log"; r; }
 done_run 'DONE ALREADY: merged in #12. Evidence: tools/route-act:1'
-chk "E8a DONE ALREADY, gate passes -> note, verify once, no unlabel" '[[ $LOG == *"gate route-done: DONE ALREADY"* && $LOG == *"act note 5 claude2: "* && $LOG == *"act verify 5"* && $LOG != *"act unlabel"* && $LOG != *"act move"* && $LOG == *"act release 5"* ]] && [ "$(grep -c "act verify" <<<"$LOG")" = 1 ] && [ -z "$(rows)" ]'
+chk "E8a DONE ALREADY, gate passes (row has no refusal, #2076) -> note, verify once, no unlabel" '[[ $LOG == *"gate route-done: DONE ALREADY"* && $LOG == *"act note 5 claude2: "* && $LOG == *"act verify 5"* && $LOG != *"act unlabel"* && $LOG != *"act move"* && $LOG == *"act release 5"* ]] && [ "$(grep -c "act verify" <<<"$LOG")" = 1 ] && [ -z "$(rows)" ]'
 touch "$T/gate-refuse"; done_run 'DONE ALREADY: merged in #12.'
-chk "E8b DONE ALREADY, gate refuses -> label kept (unlabel), no verify, refusal in note" '[[ $LOG == *"act unlabel 5"* && $LOG != *"act verify"* && $LOG == *"claim gate refused: refused by the evidence gate"* && $LOG == *"act note 5"* ]] && grep -q "\"kind\": \"done\"" "$T/state/flags.jsonl"'
+chk "E8b DONE ALREADY, gate refuses (refusal saved in row, #2076) -> label kept (unlabel), no verify, refusal in note" '[[ $LOG == *"act unlabel 5"* && $LOG != *"act verify"* && $LOG == *"claim gate refused: refused by the evidence gate"* && $LOG == *"act note 5"* ]] && grep -q "\"kind\": \"done\"" "$T/state/flags.jsonl" && tail -1 "$T/state/flags.jsonl" | grep -q "refused by the evidence gate"'
 done_run 'FLAG: needs a decision'
 chk "E8c plain FLAG does not call the gate or verify" '[[ $LOG != *"gate route-done"* && $LOG != *"act verify"* && $LOG == *"act unlabel 5"* && $LOG == *"act move 5 Queued"* ]]'
 rm -f "$T/gate-refuse"
