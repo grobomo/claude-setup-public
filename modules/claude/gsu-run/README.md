@@ -37,6 +37,11 @@ How a window works:
                               gsu-ask 5: #231)
    A failing check is not a failure. One level, no nesting. Over its
    limit a step is killed and the rest skipped (exit 4).
+   Approval queue (#2216): a steps file may hold "# needs switch
+   NAME=VALUE" (a-z, 0-9, -). Until `cutover get NAME` prints VALUE the
+   card is held: left out of plan, count and the queue ask, one stderr
+   line "#N held: switch NAME reads X, needs VALUE". A bad line or a
+   failed read holds it too. It stays in Pending approval.
    Watch: Claude's group can READ the run log live
    (/var/log/claude-sudo-window/<time>/run.log), never write it.
    Stop: Claude runs `touch ~/.local/state/claude-setup/gsu-stop`;
