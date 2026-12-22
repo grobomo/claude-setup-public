@@ -37,7 +37,10 @@ mut "github dedupe off" modules/deadman/channels.py '            if num is None:
 # 7: recovered does not close
 mut "recovered keeps issue open" modules/deadman/channels.py '{"state": "closed"}' '{"state": "open"}' -- python3 -I tests/deadman/test_backends.py
 mut "hc alert without /fail" modules/deadman/channels.py '"/fail" if kind == "alert" else ""' '""' -- python3 -I tests/deadman/test_hc.py
-mut "hc tick pings open keys" modules/deadman/channels.py 'if state == "closed" and slug not in skip:' 'if True:' -- python3 -I tests/deadman/test_hc.py
+mut "hc tick pings open keys" modules/deadman/channels.py 'or state != "closed" or slug in skip:' 'or state != "closed":' -- python3 -I tests/deadman/test_hc.py
+mut "hc slug from key again" modules/deadman/channels.py 'return hc_slug("deadman-" + topic) if topic else hc_slug(key)' 'return hc_slug(key)' -- python3 -I tests/deadman/test_hc.py
+mut "hc tick without hourly gate" modules/deadman/channels.py 'if isinstance(last, int) and 0 <= t - last < HC_TICK_EVERY:' 'if False:' -- python3 -I tests/deadman/test_hc.py
+mut "hc tick skips on any open alert" modules/deadman/channels.py 'or state != "closed" or slug in skip:' 'or state != "closed" or open_keys or open_topics:' -- python3 -I tests/deadman/test_hc.py
 mut "hc key not scrubbed" modules/deadman/channels.py '.replace(url, "***").replace(key, "***")' '' -- python3 -I tests/deadman/test_hc.py
 mut "hc body not cut" modules/deadman/channels.py '[:HC_BODY_MAX]' '' -- python3 -I tests/deadman/test_hc.py
 [ $fails = 0 ] && echo "ok: deadman tests" || echo "FAIL: $fails"
