@@ -1055,8 +1055,6 @@ def pain(k, line, now):
     ALL IDLE line. Kind, source, subject, severity: tests/pain/rca-signals.json
     0029, 0027, 0021. Key per event so a repeat line stores once. Best
     effort: a failing call never changes the output or exit code."""
-    if env("ALARM_NOW", "") and not os.environ.get("PAIN_CMD"):
-        return  # test clock: never the real pain hub unless a test asks
     PAIN_CMD = env("PAIN_CMD", os.path.join(os.path.dirname(os.path.abspath(__file__)), "pain-raise"))
     m = re.fullmatch(r"oldpr:(\d+)", k)
     s = re.search(r"STUCK PR: #\d+ (\d+)", line) if ":stuck:" in k else None
