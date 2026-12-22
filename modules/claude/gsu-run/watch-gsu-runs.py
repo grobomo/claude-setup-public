@@ -300,7 +300,7 @@ def run_after(run, title):
     tries = done.count(run + ":fail") + (rc != 0)
     mark = [run + ":fail"] if rc != 0 else [run]
     if rc != 0 and tries >= AFTER_TRIES:
-        r = run_sec("add-local", "gsu-after-fail",
+        r = run_sec("add-local", "alert",
                     f"gsu run {run}: approval-queue after failed {tries} times",
                     f"`approval-queue after {run}` exit {rc} {tries} times; "
                     "passed cards may still sit in Pending approval.\n"

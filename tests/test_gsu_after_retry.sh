@@ -48,11 +48,11 @@ mk 20261221-205818
 python3 -I "$W" 2>/dev/null
 t "2 first pass: after ran once, not marked done, run note sent" '[ "$(grep -c "^aq after" "$T/calls")" = 1 ] && ! grep -qx 20261221-205818 "$T/state/gsu-after-seen"'
 python3 -I "$W" 2>/dev/null
-t "2b second pass retries" '[ "$(grep -c "^aq after" "$T/calls")" = 2 ] && ! grep -q "gsu-after-fail" "$T/calls"'
+t "2b second pass retries" '[ "$(grep -c "^aq after" "$T/calls")" = 2 ] && ! grep -q "add-local alert" "$T/calls"'
 python3 -I "$W" 2>/dev/null
-t "2c third failure raises one secretary item" '[ "$(grep -c "^aq after" "$T/calls")" = 3 ] && [ "$(grep -c "add-local gsu-after-fail" "$T/calls")" = 1 ]'
+t "2c third failure raises one secretary item" '[ "$(grep -c "^aq after" "$T/calls")" = 3 ] && [ "$(grep -c "add-local alert" "$T/calls")" = 1 ]'
 python3 -I "$W" 2>/dev/null; python3 -I "$W" 2>/dev/null
-t "2d then it stops: no 4th try, no second item" '[ "$(grep -c "^aq after" "$T/calls")" = 3 ] && [ "$(grep -c "add-local gsu-after-fail" "$T/calls")" = 1 ]'
+t "2d then it stops: no 4th try, no second item" '[ "$(grep -c "^aq after" "$T/calls")" = 3 ] && [ "$(grep -c "add-local alert" "$T/calls")" = 1 ]'
 # success path: marked done on exit 0, no retry
 mk 20261221-210000; cp "$GSU_LOGROOT/20261221-205818/run.log" "$GSU_LOGROOT/20261221-210000/"
 touch "$T/aqok"; : > "$T/calls"
