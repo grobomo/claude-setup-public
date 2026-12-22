@@ -5,11 +5,12 @@ raises on failure. kind is "alert" or "recovered"; key names the outage, so a
 repeated send of the same message is harmless. topic is the alert TYPE ("ping",
 "backup"); only hc: uses it (one check per type, #2046), the others ignore it. Only the file backend exists
 here (a directory of files: tests, and a last-resort local record). The
-ntfy and GitHub backends (step 3b, #1993) plug into parse_channels().
+GitHub, hc and webpush backends plug into parse_channels(). ntfy was removed
+(decision 0171): "ntfy:" is refused with an error.
 
 Spec string (env DEADMAN_CHANNELS): comma separated entries:
   file:DIR
-  ntfy:TOPIC_FILE              (base URL: env DEADMAN_NTFY_URL, default https://ntfy.sh)
+  webpush:SUBS_FILE:KEY_FILE   (the app's push-subs.json copy and the VAPID private key PEM)
   github:TOKEN_FILE:OWNER/REPO (base URL: env DEADMAN_GITHUB_API, default https://api.github.com)
   hc:URL_FILE                  (URL_FILE: https://hc-ping.com/PING_KEY; env DEADMAN_HC_URL replaces
                                 scheme and host, for tests; state: DEADMAN_DIR/hc-slugs.json)
@@ -92,19 +93,51 @@ def http(method, url, headers, body, secret):
     return json.loads(raw) if raw.strip() else None
 
 
-class NtfyChannel(Channel):
-    """POST the text to BASE/TOPIC. Headers per the ntfy publish docs: Title, Priority."""
+def _deadline_push():
+    """The Web Push code of the comms app (decision 0150), reused, not copied (0171)."""
+    import sys
+    d = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "comms-app")
+    if d not in sys.path:
+        sys.path.insert(0, d)
+    import deadline_push
+    return deadline_push
 
-    def __init__(self, topic_file):
-        self.topic_file = topic_file
-        self.name = "ntfy:" + topic_file
+
+class WebPushChannel(Channel):
+    """One Web Push per send to every subscription in SUBS_FILE (the app's
+    push-subs.json, copied from the main host), signed with the VAPID key in
+    KEY_FILE. Sent from the VPS, so it works while the main host is down (0171).
+    404/410 = dead subscription: reported as the error; the file is left alone
+    (the main host owns the list)."""
+
+    TITLES = {"alert": "Deadman alert", "recovered": "Deadman recovered"}
+
+    def __init__(self, subs_file, key_file):
+        self.subs_file, self.key_file = subs_file, key_file
+        self.name = "webpush:%s:%s" % (subs_file, key_file)
 
     def send(self, kind, text, key, topic=None):
-        topic = read_secret(self.topic_file)
-        base = os.environ.get("DEADMAN_NTFY_URL", "https://ntfy.sh").rstrip("/")
-        url = base + "/" + urllib.parse.quote(topic, safe="")
-        headers = {"Title": "deadman " + kind, "Priority": "high" if kind == "alert" else "default"}
-        http("POST", url, headers, text.encode("utf-8"), topic)
+        pem = read_secret(self.key_file).encode() + b"\n"
+        try:
+            subs = json.loads(read_secret(self.subs_file))
+        except ValueError:
+            raise RuntimeError("subs file %s: not JSON" % self.subs_file) from None
+        if not isinstance(subs, list) or not subs:
+            raise RuntimeError("subs file %s: no subscription" % self.subs_file)
+        dp = _deadline_push()
+        msg = json.dumps({"title": self.TITLES.get(kind, "Deadman"), "body": text}).encode()
+        bad = []
+        for i, sub in enumerate(subs):
+            try:
+                code = dp.send_push(sub, msg, pem)
+            except (KeyError, TypeError, ValueError) as e:
+                code = "bad entry (%s)" % type(e).__name__
+            if code in (404, 410):
+                bad.append("sub %d: HTTP %d (dead subscription)" % (i, code))
+            elif not (isinstance(code, int) and 200 <= code < 300):
+                bad.append("sub %d: %s" % (i, "network error" if code == 0 else code))
+        if bad:
+            raise RuntimeError("; ".join(bad))
 
 
 class GithubChannel(Channel):
@@ -264,8 +297,13 @@ def parse_channels(spec):
         scheme, _, arg = part.partition(":")
         if scheme == "file" and arg:
             out.append(FileChannel(arg))
-        elif scheme == "ntfy" and arg:
-            out.append(NtfyChannel(arg))
+        elif scheme == "ntfy":
+            raise ValueError("ntfy channel %r removed (decision 0171): use webpush:SUBS_FILE:KEY_FILE" % part)
+        elif scheme == "webpush":
+            subs, _, keyf = arg.partition(":")
+            if not subs or not keyf:
+                raise ValueError("bad webpush channel %r (want webpush:SUBS_FILE:KEY_FILE)" % part)
+            out.append(WebPushChannel(subs, keyf))
         elif scheme == "hc" and arg:
             out.append(HcChannel(arg))
         elif scheme == "github":

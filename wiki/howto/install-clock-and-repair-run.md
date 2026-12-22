@@ -124,7 +124,9 @@ Both are secrets: never print or paste them, and never write them into the repo.
 - Healthchecks ping URL (decision 0168): the project ping URL of the account from 0159, in a file on the VPS, mode 0600. The account is the user's (sign-up with their email on the phone browser); its email integration is the push. No phone app.
 - Healthchecks read-only API key, for the live test only (step 8 reads the alert check's state), in a second 0600 file.
 
-Then set `DEADMAN_CHANNELS` in the check's unit to three entries joined by commas: `file:DIR`, `github:TOKEN_FILE:OWNER/REPO` and `hc:URL_FILE` (the two files from this step; full example in modules/deadman/README.md).
+- Web Push to the home-screen app (decision 0171), a gsu step the user approves: copy the app's VAPID private key (`vapid-private.pem` in the comms app state dir) to a 0600 file on the VPS, and a copy of `push-subs.json` next to it (0600). Never print the key. Until the automatic copy of `push-subs.json` exists (follow-up of #2067), copy it again after the user taps Allow on a new phone.
+
+Then set `DEADMAN_CHANNELS` in the check's unit to four entries joined by commas: `file:DIR`, `webpush:SUBS_FILE:KEY_FILE`, `github:TOKEN_FILE:OWNER/REPO` and `hc:URL_FILE` (the two files from this step; full example in modules/deadman/README.md).
 
 ```
 umask 077
@@ -253,7 +255,7 @@ Undo: the trap starts the clock timer again (and undoes a block). If it says `ST
 
 ## Gaps between the plan and the merged files
 
-- No `hc:` backend exists yet (`modules/deadman/channels.py` has file, ntfy and github; decision 0168, card part of #1728). Step 8 cannot pass on real channels until it is built. Until then run it with two file channels to prove the script's logic: the dry run does exactly that.
+- No `hc:` backend exists yet (see decision 0168). Step 8 cannot pass on real channels until it is built. Until then run it with two file channels to prove the script's logic: the dry run does exactly that.
 - `clock-failed.service` still only logs; its own header says a later step replaces `ExecStart` with `deadman-ping fail`. A stopped or failed tick therefore alerts through the missing ping only.
 - No `Environment=DEADMAN_SEND_CMD` or `DEADMAN_HOST` in `clock.service`, `watchdog.service` or `repair-run.service`: the ping falls back to `ssh deadman` (a host alias). Set the variable in the installed copies (step 3).
 - No unit for `deadman-check` (VPS, 1-min timer) and none for the hub (`clock.service` expects `/run/hub/hub.sock`). Write them from the drafts before step 5 works end to end.
