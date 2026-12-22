@@ -12,13 +12,17 @@ In shadow, for each recent secretary item (read-only DB):
 Never writes to GitHub, the board or the secretary DB.
 """
 import calendar
+import json
 import importlib.util
 import os
 import sqlite3
 import subprocess
+import sys
 import time
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(_HERE, "..", "..", "tools"))
+from atomic_write import write_atomic  # noqa: E402
 
 
 def _load(name, f):
@@ -61,8 +65,33 @@ def make_draft(text):
     cmd = os.environ.get("PHASE5_DRAFT_CMD")
     if not cmd:
         return None
-    r = subprocess.run([cmd], input=text, capture_output=True, text=True, timeout=300)
+    try:
+        r = subprocess.run([cmd], input=text, capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
     return r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else None
+
+
+def _max_drafts():
+    try:
+        return int(os.environ.get("PHASE5_DRAFT_MAX", "3"))
+    except ValueError:
+        return 3
+
+
+MAX_TRIES = 2  # an item whose draft failed is tried at most twice in total
+
+
+def _tries_path(outbox_dir):
+    return outbox_dir.rstrip("/") + ".draft-tries.json"
+
+
+def _read_tries(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
 
 
 def tick(hub, db_path, outbox_dir, now, state=None):
@@ -71,12 +100,23 @@ def tick(hub, db_path, outbox_dir, now, state=None):
         return []
     box = ledger.ShadowOutbox(outbox_dir)
     items = read_items(db_path, now)
+    tp = _tries_path(outbox_dir)
+    tries, budget = _read_tries(tp), _max_drafts()
     for item, text in items:
         live.reply_task(hub, {"id": item["id"], "repo": item["repo"], "number": item["number"]}, now)
-        d = make_draft(text) if not any(
-            x["task"] == "item-%s" % item["id"] for x in box.drafts()) else None
+        key = "item-%s" % item["id"]
+        if any(x["task"] == key for x in box.drafts()):
+            continue
+        if budget <= 0 or tries.get(key, 0) >= MAX_TRIES:
+            continue
+        budget -= 1  # cost rule: every attempt counts, failed or not
+        d = make_draft(text)
         if d:
-            box.send("item-%s" % item["id"], "draft", d)
+            box.send(key, "draft", d)
+        else:
+            tries[key] = tries.get(key, 0) + 1
+            os.makedirs(os.path.dirname(tp) or ".", exist_ok=True)
+            write_atomic(tp, json.dumps(tries))
     old = shadow.read_old(db_path)
     rows = shadow.run([i for i, _ in items], old, box.drafts(), now)
     new = []
