@@ -155,7 +155,7 @@ end5 'Done. Merged PR 12 earlier.'
 chk "X4c PR number but no FLAG -> normal failure, no block" '[[ $LOG != *"act block"* && $LOG == *"without a PR (failure 1"* ]]'
 reset; cards "$(card 5 Queued 3 "$W")" "$(card 6 Queued 3 "$W")"
 echo '[{"state":"MERGED","url":"u/pull/60","merged":"2026-12-13T09:00:00Z"}]' >"$T/prs/5"; r
-chk "X5 merged PR -> not started, flag, note, unlabel; next card starts" '[[ $LOG != *"start claude2 5"* && $LOG == *"act unlabel 5"* && $LOG == *"act note 5 not started: PR u/pull/60"* && $LOG == *"start claude2 6"* ]] && grep -q "\"card\": 5.*\"kind\": \"done\"" "$T/state/flags.jsonl"'
+chk "X5 merged PR -> not started, flag, verify (#2019); next card starts" '[[ $LOG != *"start claude2 5"* && $LOG == *"act verify-merged 5 u/pull/60"* && $LOG != *"act unlabel 5"* && $LOG == *"act note 5 PR u/pull/60 for this card is merged: moved to Verify"* && $LOG == *"start claude2 6"* ]] && grep -q "\"card\": 5.*\"kind\": \"done\"" "$T/state/flags.jsonl"'
 rm -rf "$T/proc"/*; sql "delete from routes"; cards "$(card 5 Queued 3 "$W")"; : >"$T/log"; r
 chk "X6 re-labelled, same merged PR -> starts (manager override)" '[[ $LOG == *"start claude2 5"* && $LOG != *"unlabel"* ]]'
 reset; cards "$(card 5 Queued 3 "$W")"
@@ -163,7 +163,7 @@ echo '[{"state":"MERGED","url":"u/pull/60"},{"state":"OPEN","url":"u/pull/61"}]'
 chk "X7 merged + open PR -> adopted for review, no skip flag" '[ "$(rows)" = "5:claude2:review" ] && [[ $LOG != *unlabel* ]]'
 reset; cards "$(card 5 Queued 3 "$W")"
 echo '[{"state":"MERGED","url":"u/pull/60"}]' >"$T/prs/5"; r --dry-run
-chk "X8 dry-run: skip printed, nothing written" '[[ $OUT == *"already merged"* && $OUT == *"would unlabel 5"* ]] && [ -z "$LOG" ] && [ ! -e "$T/state/flags.jsonl" ]'
+chk "X8 dry-run: skip printed, nothing written" '[[ $OUT == *"already merged"* && $OUT == *"would verify-merged 5"* ]] && [ -z "$LOG" ] && [ ! -e "$T/state/flags.jsonl" ]'
 # Y: #343 Queued P0-P2 cards without worker-ok are named; old and
 # ownerless ones go into the heartbeat "untriaged" (Stop hook)
 SEEN=$T/state/untriaged-seen.json
