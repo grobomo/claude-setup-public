@@ -41,7 +41,7 @@ def main():
         except OSError:
             continue
         subprocess.run(["systemctl", "--user", "try-restart", unit], check=False, timeout=120)
-        open(mark, "w").close()
+        open(mark, "w").close()  # plain-write: empty mark, only its mtime counts
     return 0
 
 
