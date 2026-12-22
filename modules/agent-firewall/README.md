@@ -4,6 +4,10 @@ Screens text one agent passes to another (#83, plan
 wiki/plans/agent-firewall.md, decision 0033). Stdlib Python only.
 Flags, never blocks: callers decide.
 
+After the rebuild (decision 0174): the hub ingest step wraps
+all outside text once, before any role reads it; callers stop
+wrapping by hand. What it scans does not change.
+
 - `agent_firewall.py`: `scan(text)` -> list of rule names
   (instructions, hidden unicode, base64 blob, shell pipe, url, fake
   envelope); `wrap(text, source)` -> data envelope with a random

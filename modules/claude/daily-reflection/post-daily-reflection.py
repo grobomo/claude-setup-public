@@ -108,6 +108,9 @@ HIDE = "would hide the open question"
 MARK = re.compile(r"<!--\s*ask:[^>]*-->")
 
 
+FILED = " (already filed)"  # #2098
+
+
 def open_marker(target, runner):
     """#786, #850: the ask marker of the open question on TARGET, or ''.
     First the secretary outbox (what `say` checks: an ask not yet
@@ -165,17 +168,27 @@ def main(argv, runner=run):
               f"{day}, manager scorecard (#325):\n\n{x}\n\nFind why "
               "it went over the limit and fix the cause.\n")
              for x in over_lines(score)]
+    not_filed = []  # #2098: other board errors; posted, then alerted
     for title, column, text in todo:
-        if any(x.endswith(" " + title) for x in cards):
+        if any(x.removesuffix(FILED).endswith(" " + title)
+               for x in cards):
             continue
         r = runner([BOARD, "add", column,
                     f"Reflection: {title}"[:120], text])
         m = re.search(r": #(\d+) ", r.stdout)
-        if r.returncode != 0 or not m:
-            print(f"error: board add: {r.stderr.strip()[-200:]}",
+        tw = re.search(r"#(\d+) looks like a twin",
+                       (r.stderr or "") + (r.stdout or ""))
+        if r.returncode != 0 and tw:
+            # #2098: the twin check is right; do not die on it.
+            cards.append(f"- #{tw.group(1)} {title}{FILED}")
+        elif r.returncode != 0 or not m:
+            print(f"error: board add: {(r.stderr or '').strip()[-200:]}",
                   file=sys.stderr)
-            return 2
-        cards.append(f"- #{m.group(1)} {title}")
+            not_filed.append(f"- {title}: "
+                             f"{(r.stderr or '').strip()[-120:]}")
+            continue
+        else:
+            cards.append(f"- #{m.group(1)} {title}")
         with open(made, "a") as f:
             f.write(cards[-1] + "\n")
     c = cost(d)
@@ -183,6 +196,8 @@ def main(argv, runner=run):
                + (f"{score}\n\n" if score else "") + f"{pat}\n\n"
                "## Cards (for the manager)\n\n"
                + ("\n".join(cards) or "None today.")
+               + ("\n\nNot filed:\n" + "\n".join(not_filed)
+                  if not_filed else "")
                + (f"\n\nCost: {c}" if c else "") + "\n")
     path = os.path.join(d, "comment.md")
     kept = keep_facts(d, day, comment)
@@ -229,6 +244,12 @@ def main(argv, runner=run):
         return 2
     with open(mark, "w") as f:
         f.write("\n".join(cards) + "\n")
+    if not_filed:
+        runner([SECRETARY, "add-local", "alert",
+                f"daily reflection {day}: cards not filed"[:200],
+                "board add refused these proposals (comment posted "
+                f"on {target}; a re-run retries them):\n"
+                + "\n".join(not_filed)])
     if dropped:
         runner([SECRETARY, "add-local", "alert",
                 f"daily reflection {day}: evidence lines removed"[:200],
