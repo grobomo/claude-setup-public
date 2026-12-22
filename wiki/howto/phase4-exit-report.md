@@ -21,10 +21,14 @@ All ten runs exited 0 (not 77, so none was skipped).
 ## 1. runner-three-runs
 
 ```
-$ run-scenario --target hub runner-three-runs
-ok: brief of run 2 holds the summary of run 1
-ok: brief of run 3 holds the summary of run 2
-ok: claims and ends alternate: no run overlapped another
+$ run-scenario --target hub \
+    runner-three-runs
+ok: brief of run 2 holds the
+  summary of run 1
+ok: brief of run 3 holds the
+  summary of run 2
+ok: claims and ends alternate:
+  no run overlapped another
 ok: the lease is released
 exit=0
 ```
@@ -34,8 +38,10 @@ The stub run ended with the same lines, plus: the task is `done` after run 3, a 
 ## 2. runner-kill-9
 
 ```
-$ run-scenario --target hub runner-kill-9
-ok: attempts recorded 1, 2, 3 (no fourth)
+$ run-scenario --target hub \
+    runner-kill-9
+ok: attempts recorded 1, 2, 3
+  (no fourth)
 ok: one run.died case, raised once
 ok: the stand-in receiver exits 0
 ok: the spool shows run.died once
@@ -47,7 +53,8 @@ Stub run: the same final lines, and "one lease.expired per dead lease, none extr
 ## 3. hooks-shadow
 
 ```
-$ run-scenario --target hub hooks-shadow
+$ run-scenario --target hub \
+    hooks-shadow
 ok
 exit=0
 ```
@@ -55,7 +62,8 @@ exit=0
 ## 4. manual-session
 
 ```
-$ run-scenario --target hub manual-session
+$ run-scenario --target hub \
+    manual-session
 run 1 ok (hub)
 run 2 ok (mirror)
 run 3 ok (none)
@@ -67,7 +75,8 @@ Run 2 on the real hub: the scenario writes the mirror with the real clock code (
 ## 5. banner-bell
 
 ```
-$ run-scenario --target hub banner-bell
+$ run-scenario --target hub \
+    banner-bell
 banner ok
 bell once ok
 exit=0
