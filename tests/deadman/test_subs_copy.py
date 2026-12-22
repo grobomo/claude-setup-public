@@ -4,7 +4,7 @@ deadman-subs-record (VPS forced command) and send-push-subs (main host).
 The sender's ssh command is replaced by the recorder itself, so the whole
 path runs here; the copy must pass the webpush: backend's read_secret.
 """
-import json, os, stat, subprocess, sys, tempfile, unittest
+import json, os, shutil, stat, subprocess, sys, tempfile, unittest
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 DM = os.path.join(ROOT, "modules", "deadman")
@@ -29,6 +29,7 @@ def rec(data, path, extra_env=None):
 class Record(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
         self.f = os.path.join(self.d, "vps", "push-subs.json")
 
     def test_good_list_written_0600_and_readable_by_backend(self):
@@ -70,6 +71,7 @@ class Record(unittest.TestCase):
 class Send(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
         self.src = os.path.join(self.d, "push-subs.json")
         self.dst = os.path.join(self.d, "vps", "push-subs.json")
         self.calls = os.path.join(self.d, "calls")

@@ -69,5 +69,5 @@ check "watch-verify: tool fails -> rc 1" '[ $? -eq 1 ]'
 check "old units removed" \
   '! ls "$R"/modules/claude/office-watchdog/office-watchdog.{service,timer} "$R"/modules/comms-app/watch-verify.{service,timer} 2>/dev/null | grep -q .'
 check "installer disables both old timers" \
-  'grep -q "for n in office-watchdog watch-verify; do" "$R/modules/claude/continuous-work/install-continuous-work.sh"'
+  'L="$R/modules/claude/continuous-work/retired-units.txt"; grep -q "^office-watchdog " "$L" && grep -q "^watch-verify " "$L" && grep -q "retired-units.txt" "$R/modules/claude/continuous-work/install-continuous-work.sh"'
 echo "failed $fails"; [ "$fails" -eq 0 ]
