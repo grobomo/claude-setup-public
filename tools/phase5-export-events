@@ -1,0 +1,28 @@
+#!/bin/bash
+# phase5-export-events: write the hub events file phase5-measure reads (#2151).
+# Usage: phase5-export-events [--journal FILE] [--log FILE] [--out FILE]
+# Journal: --journal FILE (JSON {"entries": [...]}) or the hub socket
+# ($HUB_SOCKET, token $HUB_AGENT_TOKEN). Log: STATE/secretary-routed.log.
+# Out: $PHASE5_EVENTS or STATE/phase5-events.jsonl. Safe to re-run.
+here=$(dirname "$(readlink -f "$0")")
+exec python3 -I - "$here/../modules/phase5" "$@" <<'PY'
+import json, os, sys
+sys.path.insert(0, sys.argv[1])
+import events_export as x
+a = sys.argv[2:]
+opt = dict(zip(a[::2], a[1::2]))
+if len(a) % 2 or set(opt) - {"--journal", "--log", "--out"}:
+    sys.exit("usage: phase5-export-events [--journal FILE] [--log FILE] [--out FILE]")
+if "--journal" in opt:
+    entries = json.load(open(opt["--journal"]))["entries"]
+else:
+    import replies_live
+    st, body = replies_live.HubClient(os.environ["HUB_SOCKET"], os.environ.get("HUB_AGENT_TOKEN", "phase5-export")).get("/journal?task=" + x.JOURNAL_TASK)
+    if st != 200:
+        sys.exit("phase5-export-events: hub said %s" % st)
+    entries = body["entries"]
+log = opt.get("--log") or os.path.join(x.state_dir(), "secretary-routed.log")
+lines = open(log, encoding="utf-8", errors="replace").read().splitlines() if os.path.exists(log) else []
+out = opt.get("--out") or x.default_path()
+print("%s: %d events" % (out, x.export(out, entries, lines)))
+PY

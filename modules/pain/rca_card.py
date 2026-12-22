@@ -9,7 +9,7 @@ per fingerprint per 7 days. The request is a hub message to "pain.rca" (type
 cannot make two.
 Dry run is the default: only the hub message (dry_run true), no gh call. The
 flag PAIN_RCA_CARD=1 (or enabled=True) also calls gh(title, body); the default
-gh needs PAIN_RCA_REPO. A dry-run record does not block the live one.
+gh is `board add` (env BOARD). A dry-run record does not block the live one.
 Nothing calls this live yet: Phase 5 wires it.
 """
 import json, os, subprocess
@@ -19,11 +19,9 @@ WINDOW, NEEDED = 7 * 86400, 3
 
 
 def default_gh(title, body):
-    repo = os.environ.get("PAIN_RCA_REPO")
-    if not repo:
-        raise OSError("PAIN_RCA_REPO is not set")
-    subprocess.run(["gh", "issue", "create", "--repo", repo, "--title", title, "--body", body],
-                   check=True, timeout=120)
+    """#1854: a new card through `board add` (not raw gh), so it is on the board."""
+    board = os.environ.get("BOARD") or "board"
+    subprocess.run([board, "add", "Queued", title, body], check=True, timeout=120)
 
 
 def check(call, fingerprint, now=None, enabled=None, gh=default_gh):

@@ -222,7 +222,7 @@ def step_verify(st, a):
     code, f = h.call("GET", "/fence")
     if code != 200 or not isinstance(f, dict) or f.get("epoch") != n or f.get("role") != "primary":
         raise Fail(5, "verify: /fence is %s %r, wanted epoch %d primary" % (code, f, n))
-    code, _ = h.call("POST", "/journal", {"text": "promote-probe"}, epoch=n - 1)
+    code, _ = h.call("POST", "/journal", {"task": "promote-probe", "type": "note"}, epoch=n - 1)  # a valid body: else 400 before the epoch check (#2152)
     if code != 409:
         raise Fail(5, "verify: a write with the old epoch %d answered %s, wanted 409" % (n - 1, code))
     code, hl = h.call("GET", "/health")
