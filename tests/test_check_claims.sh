@@ -6,6 +6,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT INT TERM
 export CHECK_CLAIMS_STATE=$T/st CHECK_CLAIMS_TIMEOUT=2
+export PAIN_CMD=true
 export CHECK_CLAIMS_MODEL="python3 -I $T/fake.py"
 export LIST_FILE=$T/list.json
 cat > "$T/fake.py" <<'PY'

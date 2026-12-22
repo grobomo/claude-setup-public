@@ -6,3 +6,4 @@ Context: a weekly note was 12 lines of `- "LINE" (evidence 1)`, each LINE copied
 Rule: a deterministic check beats a model whenever one exists. A pure quote (only a 20+ char "..." string, optional tag) that is a substring of the loaded evidence is allowed with no model call; anything wrapped in other words still goes to the model, because the extra words are the claim.
 
 Check: tests/test_check_claims_verbatim.sh uses a verdict stub that always says no: the 12-line note is allowed, a changed number is refused, a sentence wrapping a found quote is refused.
+Update #2101: a whole reply line copied from one evidence line (bullet and "(evidence N)" stripped, 20+ chars) also skips the model; never a sub-span, it could drop a "not".

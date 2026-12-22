@@ -8,6 +8,7 @@ T=$(mktemp -d)
 EV="$ROOT/tests/.ccv-ev.$$.tmp"
 trap 'rm -rf "$T" "$EV"' EXIT INT TERM
 export CHECK_CLAIMS_STATE=$T/st CHECK_CLAIMS_TIMEOUT=4
+export PAIN_CMD=true
 export CHECK_CLAIMS_MODEL="python3 -I $T/fake.py" LIST_FILE=$T/list.json
 cat > "$T/fake.py" <<'PY'
 import json, os, sys
@@ -47,4 +48,20 @@ mk '- "claude1 completed" (evidence 1)'
 cc; check "short quote (<20 chars): goes to the model" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
 mk "\"claude2 completed 6 cards this week, none reopened\""
 cc; check "bare quote, no bullet or tag: allow" '[ $? -eq 0 ] && [ "$(verdicts)" = 0 ]'
+# #2101: a whole line copied from the evidence, no quote marks
+SC="- ok: workers idle 3 min while worker-ok cards were queued (claude2 1, claude4 2); limit 30"
+printf '%s\n' "# Scorecard" "" "$SC" "- ok: other line that is long enough" > "$EV"
+mk "$SC (evidence 1)"
+cc; check "whole line copied: allow, no model call" '[ $? -eq 0 ] && [ "$(verdicts)" = 0 ]'
+check "whole line counted as verbatim" 'tail -1 "$T/st/flow-claims.jsonl" | grep -q "\"verbatim\": 1"'
+mk "- Idle: workers idle 3 min while worker-ok cards were NOT queued (evidence 1)"
+cc; check "line with an extra word: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
+printf '%s\n' "- ok: short line 1234" > "$EV"
+mk "- ok: short line 1234 (evidence 1)"
+cc; check "short line (<20 after strip): judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
+printf '%s\n' "$SC" > "$EV"; EV2=$ROOT/tests/.ccv-ev2.$$.tmp
+printf '%s\n' "unrelated text only here" > "$EV2"; trap 'rm -rf "$T" "$EV" "$EV2"' EXIT
+printf '%s\n' "$SC" > "$T/reply"
+python3 -I -c 'import json,sys;print(json.dumps({"claims":[{"claim":"c","quote":sys.argv[2],"evidence":sys.argv[1]}]}))' "${EV2#"$ROOT/"}" "$SC" > "$LIST_FILE"; rm -f "$LIST_FILE.verdicts"
+cc; check "line only in a different entry: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
 echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]
