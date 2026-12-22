@@ -18,6 +18,9 @@ ck "install: exit 0, ends Done:" "[ $rc = 0 ] && tail -n1 $T/out | grep -q '^Don
 ck "drop-in installed, 0644, same bytes" "cmp -s $D/jobs.conf modules/clock/clock.service.d/jobs.conf && [ \$(stat -c %a $D/jobs.conf) = 644 ]"
 ck "ship state folder 0700" "[ \$(stat -c %a $T/root/var/lib/clock/ship-backup) = 700 ]"
 ck "reload before enable clock.timer" "[ \"\$(cat $T/log)\" = \"\$(printf 'systemctl daemon-reload\nsystemctl enable --now clock.timer')\" ]"
+ck "no jobs.env: warning before Done:" "[ \$(grep -n '^jobs.env missing: ship-backup will fail each tick' $T/out | cut -d: -f1) = \$(( \$(wc -l < $T/out) - 1 )) ]"
+mkdir -p "$T/root/etc/clock"; : > "$T/root/etc/clock/jobs.env"
+run > "$T/out2" 2>&1; ck "jobs.env present: no warning, still installs" "! grep -q 'jobs.env missing' $T/out2 && tail -n1 $T/out2 | grep -q '^Done:'"
 cp "$D/jobs.conf" "$T/first"; run >/dev/null 2>&1
 ck "idempotent: second run, same file" "cmp -s $T/first $D/jobs.conf"
 run --undo > "$T/out" 2>&1; rc=$?

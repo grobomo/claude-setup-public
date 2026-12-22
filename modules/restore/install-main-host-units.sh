@@ -55,4 +55,7 @@ install -d -m 0700 "$R/var/lib/clock/ship-backup"
 install -m 0644 "$REPO/modules/clock/clock.service.d/jobs.conf" "$D/jobs.conf"
 $SC daemon-reload
 $SC enable --now clock.timer
+if [ ! -f "$R/etc/clock/jobs.env" ]; then
+  echo "jobs.env missing: ship-backup will fail each tick until it exists ($R/etc/clock/jobs.env)"
+fi
 echo "Done: installed $D/jobs.conf; host values go in /etc/clock/jobs.env (0600)"
