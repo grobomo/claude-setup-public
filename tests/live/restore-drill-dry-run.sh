@@ -65,7 +65,7 @@ setup_case() {   # fresh clock, ping at clock, no alerts
     "$W/adv" 60   # the units stop a minute after the last ping
 }
 drill() {
-    exec env DRILL_STOP_CMD="$W/stop" DRILL_START_CMD="$W/start" DRILL_LAST_PING_CMD="$W/lastping" \
+    exec env RESTORE_FAKE_DISK_PCT=10 DRILL_STOP_CMD="$W/stop" DRILL_START_CMD="$W/start" DRILL_LAST_PING_CMD="$W/lastping" \
     DRILL_MAIN_EVENT_CMD="$W/mainevent" DRILL_RESTORE_CMD="$W/restore" \
     DRILL_ALERT_DIRS="$W/chA $W/chB" DRILL_NOW_CMD="$W/now" DRILL_SLEEP_CMD="$W/nap" \
     DRILL_TICK_CMD="$W/tick" "$@" bash "$R/tests/live/restore-drill.sh"
