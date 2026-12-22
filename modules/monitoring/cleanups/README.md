@@ -3,7 +3,7 @@
 
 Phase 6 step 6b-1 (#1861, part of #1728). `cleanups.timer` fires every minute; `cleanups.service` runs `run-cleanups.sh` under one `flock -n`. The script runs each job whose cadence is due (stamp files in `~/.local/state/claude-setup/cleanups/`), one after the other. A failing job does not stop the rest; the script then exits 1 and `OnFailure=cleanups-failed.service` logs which jobs failed.
 
-Jobs and cadence: snapshot-disk-fill 1 min, log-memory-hogs 2 min, check-disk-usage 15 min, archive-done-cards daily, clean-claude-scratch daily, prune-podman-images weekly. Each has its own `timeout`.
+Jobs and cadence: snapshot-disk-fill 1 min, log-memory-hogs 2 min, check-disk-usage 15 min, archive-done-cards daily, clean-claude-scratch daily, prune-podman-images weekly, clean-own-tmp daily (#1986: the claude user's own /tmp; workers run it at each run start from route-start). Each has its own `timeout`.
 
 A failed job is due again after min(period, 3600 s) (#2001).
 

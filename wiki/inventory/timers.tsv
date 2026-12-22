@@ -7,7 +7,7 @@ claude-merge-sweep.timer	keep	merger
 deploy-main.timer	keep	deployer
 ci-health.timer	keep	ci
 gh-limit-alert.timer	fold	cleanups
-clean-own-tmp.timer	keep	cleanups
+clean-own-tmp.timer	fold	cleanups
 claude-usage-report.timer	fold	weekly-report
 claude-wake.timer	retire	manager-session
 claude-route-now.timer	retire	manager-session
