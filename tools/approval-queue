@@ -73,7 +73,9 @@ and keeps ONE ask there (created with `board add`, posted with
 `secretary say`; reads page with --paginate). State is the issue itself: the newest comment
 carries <!-- queue-ask:HASH -->; same cards -> no new comment; cards
 changed -> a new ask; queue empty -> one "withdrawn" comment (no ask
-marker, so the app's buttons go away). Each card has a kind (below).
+marker, so the app's buttons go away); rebuilt plan already ran ->
+one "already ran" withdraw (mark used-HASH, once per plan) and exit 1
+(#2223). Each card has a kind (below).
 Per-card asks are untouched (follow-up).
 
 Kinds (#550): "gsu" if wiki/queue/N.steps is in REF; "deploy" if
@@ -1006,7 +1008,7 @@ def queue_ask(run_url):
                       f"repos/{repo}/issues/{issue}/comments?per_page=100")
     last = ""
     for c in comments:  # newest comment that carries our state mark
-        m = re.search(rf"<!-- {QMARK}(\w+) -->", c.get("body") or "")
+        m = re.search(rf"<!-- {QMARK}([\w-]+) -->", c.get("body") or "")
         if m:
             last = m.group(1)
     if cards:
@@ -1023,7 +1025,30 @@ def queue_ask(run_url):
     used = plan and plan_used_before()
     if used:
         unstage_plan()
+        # #2223: take down the ask that is still up, once per plan
+        u = "used-" + hashlib.sha256(plan.encode()).hexdigest()[:16]
+        if u != last:
+            w = re.search(r"window ([^)\s]+)", used)
+            w = f" (window {w.group(1)})" if w else ""
+            say_text(repo, issue,
+                     f"This plan already ran{w}: no gsu needed now.\n"
+                     "The ask is withdrawn; a new ask follows when a card "
+                     f"gets new steps.\n<!-- {QMARK}{u} -->\n")
         die(f"no ask: {used}")
+    p = say_text(repo, issue, text)
+    err = (p.stderr or p.stdout).strip()
+    if p.returncode != 0 and "already asked and answered" in err:
+        # #965: the user answered this exact ask; not a failure, no alert
+        print(f"no change ({h}): already asked and answered")
+        return 0
+    if p.returncode != 0:  # outbox, [L4] tag, re-ask check: secretary's job
+        die(f"secretary say refused: {err[:200]}")
+    print(f"posted on #{issue}: {h}")
+    return 0
+
+
+def say_text(repo, issue, text):
+    """Post text on repo#issue via secretary say; returns the process."""
     fd, path = tempfile.mkstemp(suffix=".md")  # say -F: text from a file
     try:
         with os.fdopen(fd, "w") as f:
@@ -1033,15 +1058,7 @@ def queue_ask(run_url):
                            capture_output=True, text=True)
     finally:
         os.unlink(path)
-    err = (p.stderr or p.stdout).strip()
-    if p.returncode != 0 and "already asked and answered" in err:
-        # #965: the user answered this exact ask; not a failure, no alert
-        print(f"no change ({h}): already asked and answered")
-        return 0
-    if p.returncode != 0:  # outbox, [L4] tag, re-ask check: secretary's job
-        die(f"secretary say refused: {(p.stderr or p.stdout).strip()[:200]}")
-    print(f"posted on #{issue}: {h}")
-    return 0
+    return p
 
 
 def list_steps(cards):
