@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the ntfy and GitHub deadman backends (#1993). Local fake HTTP server, no network."""
+"""Tests for the GitHub deadman backend (#1993) and channel parsing. Local fake HTTP server, no network."""
 import io, json, os, sys, tempfile, threading, unittest, contextlib
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -49,7 +49,6 @@ class T(unittest.TestCase):
         ISSUES.clear(); LOG.clear()
         self.t = tempfile.TemporaryDirectory(); self.addCleanup(self.t.cleanup)
         self.f = self.secret("tok", SECRET)
-        os.environ["DEADMAN_NTFY_URL"] = self.url
         os.environ["DEADMAN_GITHUB_API"] = self.url
 
     def secret(self, name, val, mode=0o600):
@@ -62,17 +61,10 @@ class T(unittest.TestCase):
         return channels.parse_channels("github:%s:o/r" % self.f)[0]
 
     def test_parse(self):
-        c = channels.parse_channels("file:/x,ntfy:/n,github:/t:o/r")
-        self.assertEqual([type(x).__name__ for x in c], ["FileChannel", "NtfyChannel", "GithubChannel"])
-        for bad in ("github:/t", "github:/t:norepo", "ntfy:", "github::o/r"):
+        c = channels.parse_channels("file:/x,webpush:/s:/k,github:/t:o/r")
+        self.assertEqual([type(x).__name__ for x in c], ["FileChannel", "WebPushChannel", "GithubChannel"])
+        for bad in ("github:/t", "github:/t:norepo", "ntfy:", "ntfy:/n", "github::o/r", "webpush:/s", "webpush::/k"):
             with self.assertRaises(ValueError): channels.parse_channels(bad)
-
-    def test_ntfy_shape(self):
-        ch = channels.parse_channels("ntfy:" + self.secret("topic", "my-topic"))[0]
-        ch.send("alert", "clock stopped", "k1"); ch.send("recovered", "back", "k1")
-        (m, p, h, b), (_, _, h2, b2) = LOG
-        self.assertEqual((m, p, b, h["Title"], h["Priority"]), ("POST", "/my-topic", "clock stopped", "deadman alert", "high"))
-        self.assertEqual((b2, h2["Priority"]), ("back", "default"))
 
     def test_github_alert_dedupe_recover(self):
         ch = self.gh()
@@ -95,18 +87,16 @@ class T(unittest.TestCase):
         link = os.path.join(self.t.name, "link"); os.symlink(real, link)
         loose = self.secret("loose", SECRET, 0o640)
         for p in (link, loose, os.path.join(self.t.name, "missing")):
-            for spec in ("ntfy:" + p, "github:%s:o/r" % p):
+            for spec in ("webpush:%s:%s" % (p, real), "webpush:%s:%s" % (real, p), "github:%s:o/r" % p):
                 with self.assertRaises(RuntimeError) as cm: channels.parse_channels(spec)[0].send("alert", "x", "k")
                 self.assertNotIn(SECRET, str(cm.exception))
         self.assertEqual(LOG, [])
 
     def test_secret_not_in_errors_or_output(self):
-        os.environ["DEADMAN_NTFY_URL"] = self.url + "/fail"
         os.environ["DEADMAN_GITHUB_API"] = "http://127.0.0.1:1"
-        topic = self.secret("topic", SECRET)
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-            r = channels.deliver(channels.parse_channels("ntfy:%s,github:%s:o/r" % (topic, self.f)), "alert", "x", "k")
+            r = channels.deliver(channels.parse_channels("github:%s:o/r" % self.f), "alert", "x", "k")
         self.assertTrue(all(r.values()))
         self.assertNotIn(SECRET, json.dumps(r) + out.getvalue())
 
