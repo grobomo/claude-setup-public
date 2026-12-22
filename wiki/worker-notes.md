@@ -35,3 +35,7 @@ Format: `## YYYY-MM-DD #card: short title`, then two bullets: "- Wrong:" (what w
 ## 2026-12-21 #1782: a run stops at 60 min
 - Wrong: a run that hit the 60 min limit left no output, and untracked new files were never saved (save-worker-wip does `git add -u`).
 - Rule: commit and push after each passing test. A new file is saved only once it is committed or `git add`ed. The router now saves a cut-off run's branch, but only what is committed or tracked.
+
+## 2026-12-21 #2005: repeat runs overloaded the shared host
+- Wrong: a flake proof ran 20-50 test copies in parallel (PR 1773 reports "load ~26"); the host has 2 CPUs and other workers, and the router held two of them back as host-busy meanwhile.
+- Rule: repeat runs go one after another under `nice -n 10`, at most 2 at a time; for many tries, shrink the repro (a micro-repro loop) instead of running the full test in parallel.
