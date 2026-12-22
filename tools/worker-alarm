@@ -175,6 +175,21 @@ def st_dir():
     return env("STATE_DIR", STATE)
 
 
+def builds_new():
+    """#1957: the builds pair is cut over: the router no longer writes
+    its heartbeat or routes.db, so their checks are skipped (a stale
+    file is not a dead router). Unreadable switch reads as old."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)),
+                                    "..", "modules", "cutover"))
+    try:
+        import cutover
+        return cutover.is_new("builds")
+    except Exception:
+        return False
+    finally:
+        sys.path.pop(0)
+
+
 def mins(k, d):
     try:
         return int(env(k, str(d))) * 60
@@ -888,6 +903,10 @@ def active(now, seen=None, mode="check"):
         return {}
     a = {}
     workers = local_workers()
+    if builds_new():  # #1957: no router heartbeat or routes.db to read
+        a.update(old_prs(now))
+        flow_alarms(now, workers, a)
+        return a
     hb = load(env("ROUTE_HEARTBEAT", os.path.join(st_dir(), "router-heartbeat.json")))
     try:
         age = now - int(hb["time"])

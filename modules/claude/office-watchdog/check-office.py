@@ -109,6 +109,18 @@ GRACE_DEFAULT = 5
 WINDOW = 3600  # only look at wakes and starts this recent
 
 
+def builds_new():
+    """#1957: builds is cut over: the router files are stale, skip them."""
+    sys.path.insert(0, os.path.join(HERE, "..", "..", "cutover"))
+    try:
+        import cutover
+        return cutover.is_new("builds")
+    except Exception:
+        return False
+    finally:
+        sys.path.pop(0)
+
+
 def env(k, d):
     return os.environ.get(k) or d
 
@@ -371,7 +383,10 @@ def host_status(rt, host):
 
 
 def running_rows():
-    """(card, worker, pid, st, started) of every running route row."""
+    """(card, worker, pid, st, started) of every running route row.
+    #1957: none once builds is cut over (routes.db is stale)."""
+    if builds_new():
+        return []
     p = env("ROUTE_DB", os.path.join(state_dir(), "routes.db"))
     if not os.path.exists(p):
         return []

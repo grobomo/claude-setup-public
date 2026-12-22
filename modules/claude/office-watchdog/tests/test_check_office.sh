@@ -16,6 +16,7 @@ export WATCHDOG_STATUS=$T/state/status/claude.json
 NOW=$(date +%s)
 alarm() { printf '#!/bin/sh\n%s\n' "$1" >"$T/alarm"; chmod +x "$T/alarm"; }
 export WORKER_ALARM_CMD=$T/alarm
+export CUTOVER_STATE=$T/cut  # #1957: never the real switch
 # never the real secretary, even if a test turns escalation on
 export SECRETARY_CMD=$T/fakesec REPO=o/board
 reset() {
@@ -144,6 +145,11 @@ x = u.module_from_spec(s); l.exec_module(x)
 sys.exit(not (\"BatchMode=yes\" in x.SSH_DEFAULT and \"ConnectTimeout=10\" in x.SSH_DEFAULT))" "$D/tools/route-cards-to-workers"'
 fakessh "$DEAD"; run
 chk "remote run not running -> CRASHED, same line as local" 'has "worker:w9 CRASHED: #77 process gone, router did not clean up"'
+# #1957: builds new: routes.db is stale, no remote CRASHED from it
+mkdir -p "$T/cut/cutover"; echo new >"$T/cut/cutover/builds"; run
+chk "builds new: stale routes.db row, no CRASHED" '! has CRASHED'
+rm -rf "$T/cut"
+
 fakessh 'echo "{\"user\":\"w9\",\"routes\":[],\"status\":null}"'; run
 chk "remote route missing from status -> CRASHED" 'has "w9 CRASHED: #77"'
 fakessh 'echo "{\"user\":\"w9\",\"routes\":[{\"card\":77,\"pid\":9,\"start\":555,\"state\":\"running\"}]}"'; run
