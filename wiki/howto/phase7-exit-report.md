@@ -103,8 +103,10 @@ $ nice python3 -I -m unittest \
     -p 'test_*.py'
 Ran 72 tests in 40.791s
 OK
-$ bash tests/live/restore-drill-dry-run.sh
-alert delay 2160s (under the 37 min limit)
+$ bash tests/live/\
+    restore-drill-dry-run.sh
+alert delay 2160s (under the
+37 min limit)
 ok: restore drill dry run
 ```
 
