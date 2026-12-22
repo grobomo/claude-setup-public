@@ -20,6 +20,10 @@ printf '#!/bin/bash\necho "board $*" >>%s\n' "$L" >"$T/brd"
 chmod +x "$T/brd"
 export SECRETARY=$T/sec ROUTE_ACT_CMD=$T/act ROUTE_FLAGS=$T/flags
 export BOARD_VERIFY_CMD=$T/brd
+# offline claim gate: fake hook, no model call
+printf '#!/bin/bash\nexit 0\n' >"$T/hook"
+chmod +x "$T/hook"
+export CLAIM_GATE_HOOK=$T/hook
 fail=0
 check() { # NAME WANT
   got=$(cat "$L" 2>/dev/null); rm -f "$L"
@@ -43,6 +47,12 @@ check "--done -> reply, board verify, no relabel" \
 Evidence: tools/answer-flag:1
 board verify 1529 met.
 Evidence: tools/answer-flag:1 --test $T/steps"
+# gate refuses (exit 1): nothing posted, no board verify
+printf '#!/bin/bash\nexit 1\n' >"$T/hook1"
+chmod +x "$T/hook1"
+CLAIM_GATE_HOOK=$T/hook1 "$H/tools/answer-flag" 1529 \
+  --done "$WHY" --test "$T/steps" >/dev/null 2>&1
+check "--done refused by gate -> nothing posted" ""
 "$H/tools/answer-flag" 1529 --done "x" >/dev/null 2>&1
 if [ $? -eq 2 ]; then echo "ok: --done without --test -> usage"
 else echo "FAIL: --done without --test"; fail=1; fi
