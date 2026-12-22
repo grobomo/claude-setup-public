@@ -3722,7 +3722,6 @@ class Router:
         if made and not self.dry:
             self.c.execute("UPDATE splits SET made=? WHERE id=(SELECT max(id) FROM splits"
                            " WHERE card=? AND worker=?)", (len(made), n, worker))
-            self.act("note", n, f"{worker} split this P0 into: {' '.join(made)}")
             journal(f"split: #{n} by {worker}: {' '.join(made)}")
 
     def plan_hash(self, n):
