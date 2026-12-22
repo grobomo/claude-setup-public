@@ -5,7 +5,12 @@
 # Env (tests): SAVE_WIP_CHECKOUT.
 cd "${SAVE_WIP_CHECKOUT:-$HOME/claude-setup-public}" 2>/dev/null || { echo "failed: no checkout"; exit 1; }
 b=$(git branch --show-current)
-case $b in "$1/$2-"*) ;; *) echo "clean (branch '$b' is not $1/$2-*)"; exit 0;; esac
+# #2229: any owner prefix with this card number; "$2-" ends at the dash
+# (card 207 is not 2076-x); exactly one "OWNER/" (not wip/OWNER/...).
+own=${b%%/*}; rest=${b#*/}
+case $b in */*) case $rest in "$2-"*) ok=1;; esac;; esac
+[ -n "$ok" ] || { echo "clean (branch '$b' is not */$2-*)"; exit 0; }
+of=; [ "$own" != "$1" ] && of=" (branch of $own)"
 what=
 u=$(git ls-files --others --exclude-standard | wc -l)
 un=; [ "$u" -gt 0 ] && un=", $u untracked not saved"
@@ -37,4 +42,4 @@ if [ $rc != 0 ]; then
   echo "$po" | tail -n 2 | tr '\n' ' '
   echo "failed: push"; exit 1
 fi
-echo "saved: ${what:+$what, }pushed $n commit(s) to $b$un"
+echo "saved: ${what:+$what, }pushed $n commit(s) to $b$of$un"
