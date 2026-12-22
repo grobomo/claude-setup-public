@@ -91,7 +91,7 @@ body = open(say[0][4]).read()
 check("comment: facts, patterns, cards, cost",
       "F" in body and "P" in body and "- #301 Alpha" in body
       and "- #302 Beta" in body and "sonnet 0.1 opus 0.4" in body
-      and "9" not in body.split("Cost:")[1])
+      and "9" not in body.split("Cost:")[1].splitlines()[0])
 
 calls.clear()
 check("3rd run: already posted -> 0",
@@ -310,5 +310,52 @@ for kind in ("twin", "err"):
               and sum(x.startswith("ALERT") for x in sent) == 1)
         check("#2098 failed card not in cards.txt (re-run retries)",
               "Alpha" not in open(os.path.join(dd, "cards.txt")).read())
+# #2112: a stub gate that refuses any reply over 15 claim lines
+def claims_runner(sent, refuse_key=None):
+    def runner(cmd, **kw):
+        if cmd[1] == "say":
+            text = open(cmd[4]).read()
+            n = sum(1 for l in text.splitlines() if l.startswith("- C"))
+            key = os.path.basename(cmd[4])
+            if n > 15:
+                return types.SimpleNamespace(returncode=2, stdout="",
+                    stderr=f"refused: {n} claims, the limit is 15: "
+                    "split the reply")
+            if key == refuse_key:
+                return types.SimpleNamespace(returncode=2, stdout="",
+                    stderr="refused: something else")
+            sent.append((key, text))
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+    return runner
+dc = os.path.join(t, "2026-12-40"); os.makedirs(dc)
+open(os.path.join(dc, "facts.md"), "w").write(
+    "\n\n".join(f"- C fact {i}" for i in range(19)))
+open(os.path.join(dc, "patterns.md"), "w").write("- C pattern 1")
+open(os.path.join(dc, "proposals.md"), "w").write("No changes.")
+sent = []
+check("#2112 19-claim day posts in parts, rc 0",
+      p.main([dc, T], claims_runner(sent)) == 0 and len(sent) >= 2
+      and os.path.exists(os.path.join(dc, "posted")))
+allc = "".join(x for _, x in sent)
+check("#2112 every claim posted once, each part has Evidence",
+      all(allc.count(f"- C fact {i}\n") == 1 for i in range(19))
+      and all("Evidence:" in x for _, x in sent)
+      and "None today." in allc)
+check("#2112 part log removed once done",
+      not os.path.exists(os.path.join(dc, "parts-posted")))
+dr = os.path.join(t, "2026-12-41"); os.makedirs(dr)
+for n in ("facts.md", "patterns.md", "proposals.md"):
+    open(os.path.join(dr, n), "w").write(open(os.path.join(dc, n)).read())
+sent = []
+check("#2112 part ab refused -> rc 2, not marked posted",
+      p.main([dr, T], claims_runner(sent, "comment-ab.md")) == 2
+      and not os.path.exists(os.path.join(dr, "posted")))
+first = [k for k, _ in sent]
+sent = []
+check("#2112 re-run posts only the missing parts",
+      p.main([dr, T], claims_runner(sent)) == 0
+      and sent and not set(first) & {k for k, _ in sent}
+      and "comment-ab.md" in [k for k, _ in sent]
+      and os.path.exists(os.path.join(dr, "posted")))
 sys.exit(1 if fails else 0)
 EOF

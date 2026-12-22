@@ -10,7 +10,9 @@ proposals.md: one card in "Queued", for the manager to decide
 a card in Queued too, for the manager.
 Then one comment on the pinned issue OWNER/NAME#N: facts,
 scorecard, patterns, links to the new cards, cost. Writes DIR/posted so a
-second run posts nothing. Exit 0 ok (or already posted), 2 error.
+second run posts nothing. #2112: a reply the claim gate refuses as
+too many claims is posted in parts (halves, again if needed); each
+posted part is in DIR/parts-posted, so a re-run posts only the rest. Exit 0 ok (or already posted), 2 error.
 Plan: wiki/plans/daily-reflection.md
 """
 import json, os, re, subprocess, sys, tempfile, time
@@ -63,7 +65,7 @@ def cost(d):
     return lines[-1].split(" ", 2)[2].strip() if lines else ""
 
 
-NOT_FACTS = {"comment.md", "posted", "cards.txt"}
+NOT_FACTS = {"comment.md", "posted", "cards.txt", "parts-posted"}
 
 
 def keep_facts(d, day, comment):
@@ -72,6 +74,7 @@ def keep_facts(d, day, comment):
     kept-output dir, like tools/keep-output. Returns [(name, path)]."""
     names = ["facts.md"] + [n for n in sorted(os.listdir(d))
                             if n not in NOT_FACTS and n != "facts.md"
+                            and not n.startswith("comment-")
                             and os.path.isfile(os.path.join(d, n))
                             and n in comment]
     out = []
@@ -134,6 +137,112 @@ def open_marker(target, runner):
     return ""
 
 
+SPLIT = "split the reply"  # tools/check-claims, MAX_CLAIMS (#2112)
+PARTS = "parts-posted"  # one posted part key per line (#2112)
+
+
+def posted_parts(d):
+    try:
+        return set(open(os.path.join(d, PARTS)).read().split())
+    except OSError:
+        return set()
+
+
+def halves(sections):
+    """#2112: two smaller part bodies, or None when it cannot shrink.
+    Several sections: split the list; one: split its paragraphs."""
+    if len(sections) > 1:
+        h = (len(sections) + 1) // 2
+        return sections[:h], sections[h:]
+    paras = re.split(r"\n\s*\n", sections[0].strip())
+    if len(paras) < 2:
+        return None
+    h = (len(paras) + 1) // 2
+    return ["\n\n".join(paras[:h])], ["\n\n".join(paras[h:])]
+
+
+def post_part(d, day, target, key, sections, st, runner):
+    """#2112: post SECTIONS as one comment; on "split the reply" post
+    two halves (keys KEY+'a', KEY+'b'). Posted keys are in DIR/PARTS,
+    so a re-run posts only the missing parts. -> True when all done."""
+    if (key or "all") in st["done"]:
+        return True
+    started = any(k.startswith(key) and k != "all" and len(k) > len(key)
+                  for k in st["done"])
+    if not started:
+        r = say_part(d, day, target, key, sections, st, runner)
+        if r.returncode == 0:
+            with open(os.path.join(d, PARTS), "a") as f:
+                f.write((key or "all") + "\n")
+            st["done"].add(key or "all")
+            return True
+        two = halves(sections) if SPLIT in r.stderr else None
+        if not two:
+            alert_refused(d, day, target, key, r, st, runner)
+            return False
+    else:
+        two = halves(sections)
+    ok = True
+    for k, part in zip("ab", two):
+        ok = post_part(d, day, target, key + k, part, st, runner) and ok
+    return ok
+
+
+def alert_refused(d, day, target, key, r, st, runner):
+    path = comment_path(d, key)
+    print(f"error: say: {r.stderr.strip()[-200:]}", file=sys.stderr)
+    # #629: a refused say was only in the journal; nobody saw it.
+    runner([SECRETARY, "add-local", "alert",
+            f"daily reflection {day}: post refused"[:200],
+            f"The reflection comment for {day} was not posted "
+            f"on {target}: {r.stderr.strip()[-300:]}\nThe text "
+            f"is in {path}."
+            + ("\nRemoved Evidence lines: " + "; ".join(st["dropped"])
+               if st["dropped"] else "")])
+
+
+def comment_path(d, key):
+    return os.path.join(d, f"comment-{key}.md" if key else "comment.md")
+
+
+def say_part(d, day, target, key, sections, st, runner):
+    """One `secretary say` with the #2089 evidence drop and the #786
+    open-ask retry. -> the last CompletedProcess."""
+    head = f"# Daily reflection {day}" + (f" (part {key})" if key else "")
+    comment = head + "\n\n" + "\n\n".join(sections) + "\n"
+    path = comment_path(d, key)
+    comment += evidence_part(keep_facts(d, day, comment))
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(comment)
+    r = runner([SECRETARY, "say", target, "-F", path])
+    if r.returncode != 0 and "evidence gate" in r.stderr:
+        # #2089: drop only the Evidence entries the gate named as bad;
+        # the alert lists them, no silent drop.
+        keep_lines, dropped = [], []
+        for ln in open(path, encoding="utf-8").readlines():
+            m = re.match(r"\d+\. (\S+)$", ln.strip())
+            if m and m.group(1) in r.stderr:
+                dropped.append(ln.strip())
+            else:
+                keep_lines.append(ln)
+        if dropped:
+            st["dropped"] += dropped
+            write_atomic(path, "".join(keep_lines))
+            r = runner([SECRETARY, "say", target, "-F", path])
+    if r.returncode != 0 and HIDE in r.stderr:
+        # #786: an open ask (e.g. QA "How to test") on the log issue.
+        # Repeat its marker as the last line, once (secretary's advice).
+        m = open_marker(target, runner)
+        if m:
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(f"\n{m}\n")
+            r = runner([SECRETARY, "say", target, "-F", path])
+        else:  # #850: was silent
+            print(f"no open ask marker found on {target} (outbox, "
+                  "GitHub); not retrying", file=sys.stderr)
+    return r
+
+
 def main(argv, runner=run):
     if len(argv) != 2 or not re.fullmatch(r"[\w.-]+/[\w.-]+#\d+",
                                           argv[1]):
@@ -192,58 +301,22 @@ def main(argv, runner=run):
         with open(made, "a") as f:
             f.write(cards[-1] + "\n")
     c = cost(d)
-    comment = (f"# Daily reflection {day}\n\n{facts}\n\n"
-               + (f"{score}\n\n" if score else "") + f"{pat}\n\n"
-               "## Cards (for the manager)\n\n"
-               + ("\n".join(cards) or "None today.")
-               + ("\n\nNot filed:\n" + "\n".join(not_filed)
-                  if not_filed else "")
-               + (f"\n\nCost: {c}" if c else "") + "\n")
-    path = os.path.join(d, "comment.md")
-    kept = keep_facts(d, day, comment)
-    comment += evidence_part(kept)
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(comment)
-    r = runner([SECRETARY, "say", target, "-F", path])
-    dropped = []
-    if r.returncode != 0 and "evidence gate" in r.stderr:
-        # #2089: drop only the Evidence entries the gate named as bad;
-        # the alert below lists them, no silent drop.
-        keep_lines, lines = [], open(path, encoding="utf-8").readlines()
-        for ln in lines:
-            m = re.match(r"\d+\. (\S+)$", ln.strip())
-            if m and m.group(1) in r.stderr:
-                dropped.append(ln.strip())
-            else:
-                keep_lines.append(ln)
-        if dropped:
-            write_atomic(path, "".join(keep_lines))
-            r = runner([SECRETARY, "say", target, "-F", path])
-    if r.returncode != 0 and HIDE in r.stderr:
-        # #786: an open ask (e.g. QA "How to test") on the log issue.
-        # Repeat its marker as the last line, once (secretary's advice).
-        m = open_marker(target, runner)
-        if m:
-            with open(path, "a", encoding="utf-8") as f:
-                f.write(f"\n{m}\n")
-            r = runner([SECRETARY, "say", target, "-F", path])
-        else:  # #850: was silent
-            print(f"no open ask marker found on {target} (outbox, "
-                  "GitHub); not retrying", file=sys.stderr)
-    if r.returncode != 0:
-        print(f"error: say: {r.stderr.strip()[-200:]}",
-              file=sys.stderr)
-        # #629: a refused say was only in the journal; nobody saw it.
-        runner([SECRETARY, "add-local", "alert",
-                f"daily reflection {day}: post refused"[:200],
-                f"The reflection comment for {day} was not posted "
-                f"on {target}: {r.stderr.strip()[-300:]}\nThe text "
-                f"is in {path}."
-                + ("\nRemoved Evidence lines: " + "; ".join(dropped)
-                   if dropped else "")])
+    sections = [facts + (f"\n\n{score}" if score else ""), pat,
+                "## Cards (for the manager)\n\n"
+                + ("\n".join(cards) or "None today.")
+                + ("\n\nNot filed:\n" + "\n".join(not_filed)
+                   if not_filed else "")
+                + (f"\n\nCost: {c}" if c else "")]
+    st = {"dropped": [], "done": posted_parts(d)}
+    if not post_part(d, day, target, "", sections, st, runner):
         return 2
+    dropped = st["dropped"]
     with open(mark, "w") as f:
         f.write("\n".join(cards) + "\n")
+    try:  # all parts posted: DIR/posted is the done mark now
+        os.remove(os.path.join(d, PARTS))
+    except OSError:
+        pass
     if not_filed:
         runner([SECRETARY, "add-local", "alert",
                 f"daily reflection {day}: cards not filed"[:200],
