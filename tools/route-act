@@ -16,6 +16,8 @@
 #                     and mark N ended for WORKER (#778)
 #   block N WHY       [router, #1416] board block N WHY: the card
 #                     waits on a PR; the router skips it
+#   verify N          [router, #2017] board verify N: a worker's DONE
+#                     ALREADY passed the claim gate; Verify, QA closes later
 #   unlabel N         remove worker-ok, add manager (#830):
 #                     the card goes back to the manager
 #   relabel N         undo unlabel: remove manager, add worker-ok
@@ -244,6 +246,10 @@ PY
   block)
     [ $# -eq 3 ] || usage
     "$BOARD" block "$n" "$3" ;;
+  verify)
+    [ $# -eq 2 ] || usage
+    "$BOARD" verify "$n" "DONE ALREADY passed the claim gate" \
+      --no-test "router: the worker found nothing to build; the gate checked its evidence" ;;
   unlabel)
     [ $# -eq 2 ] || usage; repo
     ${GH:-gh} label create manager -R "$R" \
