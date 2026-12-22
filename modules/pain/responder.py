@@ -199,7 +199,10 @@ def main():
     try:
         _TOKEN[:] = [client_env.token()]
     except client_env.ClientEnvError as e:
-        sys.exit("responder: %s" % e)
+        # #2213: 78 = EX_CONFIG. The unit's drop-in sets
+        # RestartPreventExitStatus=78, so no restart loop.
+        print("responder: %s" % e, file=sys.stderr)
+        sys.exit(78)
     Responder(a.socket, a.name).run(once=a.once)
 
 

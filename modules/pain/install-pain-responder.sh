@@ -10,6 +10,7 @@
 # /etc/systemd/system/pain-responder.service (0644, root-owned, so the
 # responder cannot edit its own unit), daemon-reload, enable and
 # restart (restart also starts a stopped unit and applies a new copy).
+# Also installs the drop-in pain-responder-config-exit.conf (#2213).
 # Safe to re-run. --undo keeps the state dir (the self-pain spool).
 # Env (tests): ROOT (prefix for all paths), SYSTEMCTL.
 set -eu
@@ -26,9 +27,12 @@ SC=${SYSTEMCTL:-systemctl}
 HERE=$(cd "$(dirname "$0")" && pwd)
 U=pain-responder.service
 S=$R/etc/systemd/system
+DD=$S/$U.d
+DI=pain-responder-config-exit.conf
 if [ "$MODE" = --undo ]; then
   if [ -e "$S/$U" ]; then $SC disable --now "$U"; fi
-  rm -f "$S/$U"
+  rm -f "$S/$U" "$DD/10-config-exit.conf"
+  rmdir "$DD" 2>/dev/null || true
   $SC daemon-reload
   echo "Done: $U removed (state dir kept)"
   exit 0
@@ -38,6 +42,11 @@ mkdir -p "$S"
 # Copy to a temp name, then rename: never a half-written unit.
 install -m 0644 "$HERE/$U.draft" "$S/$U.tmp"
 mv "$S/$U.tmp" "$S/$U"
+# #2213: drop-in (the unit is hash-pinned): exit 78 = no restart.
+[ -f "$HERE/$DI" ] || { echo "Missing $HERE/$DI" >&2; exit 1; }
+mkdir -p "$DD"
+install -m 0644 "$HERE/$DI" "$DD/10-config-exit.conf.tmp"
+mv "$DD/10-config-exit.conf.tmp" "$DD/10-config-exit.conf"
 $SC daemon-reload
 $SC enable "$U"
 $SC restart "$U"

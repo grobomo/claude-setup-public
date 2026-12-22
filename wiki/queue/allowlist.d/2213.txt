@@ -1,0 +1,4 @@
+# Pain responder config-exit drop-in (#2213): one prefix, files pinned by wiki/queue/2213.steps.
+file-prefix /opt/claude-setup/modules/pain/ 0755
+file-prefix /opt/claude-setup/modules/hub/ 0755
+/opt/claude-setup/modules/pain/install-pain-responder.sh

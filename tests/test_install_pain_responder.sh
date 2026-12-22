@@ -17,6 +17,9 @@ run() { ROOT=$R SYSTEMCTL=$T/sc sh "$I" "$@"; }
 out=$(run 2>&1); rc=$?
 ok "install exits 0 ($out)" '[ $rc = 0 ]'
 ok "unit is the draft" 'cmp -s "$F" "$D/modules/pain/pain-responder.service.draft"'
+DF=$F.d/10-config-exit.conf
+ok "drop-in installed (#2213)" 'cmp -s "$DF" "$D/modules/pain/pain-responder-config-exit.conf"'
+ok "drop-in 0644" '[ "$(stat -c %a "$DF")" = 644 ]'
 ok "unit 0644" '[ "$(stat -c %a "$F")" = 644 ]'
 ok "no temp file left" '[ ! -e "$F.tmp" ]'
 want=$(printf 'daemon-reload\nenable pain-responder.service\nrestart pain-responder.service')
@@ -27,6 +30,7 @@ ok "re-run same calls" '[ "$(cat "$T/sc.log")" = "$want" ]'
 : > "$T/sc.log"
 ok "undo exits 0" 'run --undo >/dev/null 2>&1'
 ok "undo removed unit" '[ ! -e "$F" ]'
+ok "undo removed drop-in dir" '[ ! -e "$F.d" ]'
 uw=$(printf 'disable --now pain-responder.service\ndaemon-reload')
 ok "undo calls" '[ "$(cat "$T/sc.log")" = "$uw" ]'
 : > "$T/sc.log"
