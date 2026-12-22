@@ -1,0 +1,3 @@
+# Measure the root disk, read-only: which place grows (#2058, part of #1728)
+# Runs the installed claude-measure-disk, which only reads: du -sx of /var/log/*, sudo-io, audit, /home/*, /tmp and /var/tmp, written to /var/log/claude-disk/measure.txt (readable by group claude). Compare it with the 2026-12-17 numbers on the card to name the grower. Check: the script ends without error and measure.txt has a new timestamp. Undo: nothing to undo, read-only.
+/usr/local/sbin/claude-measure-disk claude
