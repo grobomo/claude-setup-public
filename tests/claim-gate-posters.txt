@@ -34,7 +34,7 @@ modules/monitoring/review-rcas/review-rcas.py|via-secretary|RCA review notes thr
 modules/monitoring/security-guard/check-security-drift.py|via-secretary|drift alarm through say
 modules/monitoring/vpn-login-alert/post-vpn-logins.py|via-secretary|login notes through say --as
 modules/pain/notify_gate.py|via-secretary|pain message through say
-# #1850: found by the widened scan (tools/ say callers, modules/ raw gh). Not yet verified for refusals; raw-gh posters skip the gate (follow-up: route them through secretary say).
+# #1850: found by the widened scan (tools/ say callers, modules/ raw gh). Not yet verified for refusals; raw-gh posters skip the gate (#1854: the ones that can, now go through secretary say or board add).
 tools/unblock-cards|exempt|posts with the L4 router voice
 tools/route-merge-green-prs|exempt|posts with the L4 router voice
 tools/watch-verify|exempt|posts with the router voice
@@ -42,17 +42,20 @@ tools/sketch-draw|via-secretary|sketch image link through say
 tools/report-ci-health|via-secretary|CI health note through say -F
 tools/run-live-desk|exempt|fixed CAP_TEXT, no result claim
 tools/claim_gate.py|mention|names the exempt poster strings; posts nothing
-modules/pain/rca_card.py|exempt|raw gh issue create, fixed card text (follow-up: use secretary)
+modules/pain/rca_card.py|exempt|card made by `board add`, fixed text (#1854)
 modules/comms-app/serve-comms-app.py|exempt|raw gh POST of the user's own typed reply from the app
-modules/claude/gsu-run/post-sudo-audits-to-github.sh|exempt|raw gh, fixed sudo audit text (follow-up: use secretary)
+modules/claude/gsu-run/post-sudo-audits-to-github.sh|exempt|raw gh issue create/comment/close with a label, fixed audit text; say only comments (#1854)
 modules/claude/continuous-work/guard-manager-ok.py|mention|hook that denies gh pr review; posts nothing
 modules/claude/daily-reflection/install-daily-reflection.sh|exempt|install-time issue create, fixed title
 modules/monitoring/heartbeat/install-heartbeat.sh|exempt|install-time issue create, fixed title
-modules/monitoring/heartbeat/check-heartbeat.py|exempt|raw gh heartbeat alert, fixed text (follow-up: use secretary)
-modules/monitoring/heartbeat/check-manager-session.py|exempt|raw gh session alert, fixed text (follow-up: use secretary)
+modules/monitoring/heartbeat/check-heartbeat.py|exempt|raw gh alert; runs on GitHub Actions, where there is no secretary (#1854)
+modules/monitoring/heartbeat/check-manager-session.py|exempt|raw gh alert issue with labels and assignee for a phone push, fixed text; say only comments (#1854)
 modules/monitoring/vpn-login-alert/install-vpn-login-alert.sh|exempt|install-time issue create, fixed title
 modules/monitoring/ssh-login-alert/install-ssh-login-alert.sh|exempt|install-time issue create, fixed title
-modules/monitoring/leak-scan/scan-all-repos-for-leaks.py|exempt|raw gh leak alarm, fixed text (follow-up: use secretary)
+modules/monitoring/leak-scan/scan-all-repos-for-leaks.py|via-secretary|card by board add; review note through say --as L4 service (#1854)
 modules/monitoring/token-inventory/install-token-inventory.sh|exempt|install-time issue create, fixed title
 modules/monitoring/security-digest/install-security-digest.sh|exempt|install-time issue create, fixed title
-modules/runner/outbox.py|exempt|raw gh comment of runner outbox text (follow-up: use secretary)
+modules/runner/outbox.py|exempt|raw gh comment, idempotent by exact-body lookup; say tags the body and queues it, so the lookup would miss (#1854)
+# #1854: two posters from later PRs the scan found unlisted on main.
+tools/canary|exempt|fixed probe text on a private test issue, no result claim (#1896)
+modules/phase5/verdict_mirror.py|exempt|fixed "Manager: OK on SHA" review, posted only after a hub ok verdict (#1875)

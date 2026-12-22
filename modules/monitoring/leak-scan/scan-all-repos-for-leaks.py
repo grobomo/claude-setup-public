@@ -254,8 +254,11 @@ def post_comment(card, text):
         print("review: no COMMS_REPO; comment not posted",
               file=sys.stderr)
         return False
-    r = run([GH, "issue", "comment", str(card), "-R", repo,
-             "--body", text])
+    # #1854: through secretary say, so the claim gate sees the post.
+    # The service voice tags it, so the text carries no tag of its own.
+    sec = os.environ.get("SECRETARY") or "secretary"
+    r = run([sec, "say", "--no-ask", "--as", "L4 service",
+             f"{repo}#{card}", text.removeprefix(TAG).lstrip()])
     if r.returncode:
         print("review: comment failed: " + r.stderr.strip()[:200],
               file=sys.stderr)

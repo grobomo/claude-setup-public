@@ -63,6 +63,23 @@ class Rca(_stub.StubCase):
         os.environ.pop("PAIN_RCA_CARD", None)
         self.assertEqual(rca_card.check(self.call, "fp1", gh=lambda t, b: self.fail("gh called")), "requested")
 
+    def test_default_gh_is_board_add_queued(self):
+        """#1854: the live card goes through board add, not raw gh."""
+        import tempfile
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        d = td.name
+        fake = os.path.join(d, "board")
+        with open(fake, "w") as f:
+            f.write('#!/bin/sh\nprintf "%%s|" "$@" > %s/out\n' % d)
+        os.chmod(fake, 0o755)
+        os.environ["BOARD"] = fake
+        try:
+            rca_card.default_gh("T", "B")
+        finally:
+            del os.environ["BOARD"]
+        self.assertEqual(open(d + "/out").read(), "add|Queued|T|B|")
+
 
 if __name__ == "__main__":
     unittest.main()
