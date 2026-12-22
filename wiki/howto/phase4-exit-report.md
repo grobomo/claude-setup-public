@@ -101,8 +101,28 @@ These cannot be proven in the harness or by a worker: this account has no sudo (
   - Owner: manager (needs gsu; a mode change is a host change)
   - State: waiting for the manager
 
+## Runner unit tests
+
+Run on 2026-12-22 (#2140), host load about 3-4, each file alone: `timeout 120 python3 -I tests/runner/FILE`. The files are written to run one by one this way; the header of each says so.
+
+```
+file                    rc  time   tests
+test_bell_met_deadline  0   0.1s   3
+test_brief              0   0.1s   10
+test_dispatch           0   6.0s   11
+test_limiter            0   0.6s   17
+test_outbox             0   0.4s   8
+test_outcome            0   4.5s   11
+test_run_task           0   8.4s   12
+test_session_brief      0   1.8s   10
+```
+
+All 8 pass. Whole directory, one file after another: 14 s (under the 6 min goal).
+
+Cause of the earlier "did not finish in 6 min": not reproduced; no file hangs. The three slowest files (run_task 8 s, dispatch 6 s, outcome 4 s) start real child processes and a stub socket server, plus a few short sleeps (0.5 s waits in test_dispatch and test_run_task; one `sleep 30` stand-in in test_run_task is killed by the test). Nothing needs a fake clock. The likely cause of the overrun is a different way of running them: `python3 -m unittest discover` puts all files in one process, where the files collide (80 tests, 2 failures, 24 errors in 6.6 s here), and a loaded host with several workers adds more. Gap: no single command runs the whole directory; use the per-file loop, as tools/local-tests.d does.
+
 ## Not run
 
-The unit tests under tests/runner and tests/hooks were not part of this card (the exit tests are the scenarios); a full run of tests/runner did not finish in 6 min here, so no result is claimed for them.
+The unit tests under tests/hooks were not part of this card (the exit tests are the scenarios). The tests under tests/runner are in the next section.
 
 Nothing is installed or retired, so no server-changelog row.
