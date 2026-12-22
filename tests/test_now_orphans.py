@@ -76,7 +76,7 @@ def boom(*a):
     if a[0] == "verify-merged":
         raise RuntimeError("rc 2")
 r.act = boom
-r.prs = lambda w, n, since=None, fresh=False: [FULL] if since is not None else []
+r.prs = lambda w, n, since=None, fresh=False: [dict(FULL, title="#1790 Fix it")] if since is not None else []
 cards5 = [card(1790)]
 r.now_orphans(cards5, 40000); acts.clear()
 r.now_orphans(cards5, 41000)
