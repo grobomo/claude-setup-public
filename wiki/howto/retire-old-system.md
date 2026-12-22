@@ -6,6 +6,10 @@ Source: section "Needs the manager" of [rebuild-phase-6](../plans/rebuild-phase-
 
 Do the steps in order. Each has the command, the check, the undo. Every live step gets a row in the private server changelog (`tools/log-server-change`, [log a server change](log-server-changes.md)) when it is done.
 
+## One batch instead (#2148)
+
+Steps 3, 4, 5 (hook part) and 6 are also one gsu batch: [wiki/queue/2148.steps](../queue/2148.steps) pins `modules/cutover/retire-old-system.sh` and its inputs into `/opt/claude-setup`, then runs it with `--dry-run` and for real. The script refuses (exit 1, nothing changed) unless `tools/cutover get board` prints `new` and `tools/phase5-measure --clean builds` (Phase 5's last pair) shows 3 clean days. It prints one line per unit, is idempotent, and `--undo` re-enables only what it disabled and restores the settings backup. Ending the manager session (step 5.2) stays a hand step. The timer list is `modules/cutover/retire-timers.txt`; a test keeps it equal to `tools/inventory-timers --plan`. The batch is not run by the card that built it: the manager approves it after steps 1 and 2 and the clean days. Check the result with [tests/live/phase6-exit.sh](../../tests/live/phase6-exit.sh) (X1 to X5). The manual steps below stay the reference and the undo.
+
 ## Who runs it, and gsu
 
 All seven steps run as the service user that owns the manager session and its user units (`systemctl --user`, its `~/.claude/settings.json`, its state dir). None of them writes a root path, so none needs root by itself. A gsu run (with a sudo plan, see [gsu approval queue](approval-queue-gsu.md)) is needed only when you are not logged in as that user: then wrap the step in the plan as `gsu-ask runuser -l USER -c 'COMMAND'`, one plan per step, and check the result in the run log. Steps 3, 4 and 6 also run from a worker card (they only touch user units).
