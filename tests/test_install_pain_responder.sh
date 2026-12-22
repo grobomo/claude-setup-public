@@ -7,9 +7,7 @@
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 I=$D/modules/pain/install-pain-responder.sh
-# .draft until the allowlist has the pain prefix (manager step);
-# then renamed to 2145.steps. Q picks whichever exists.
-Q=$D/wiki/queue/2145.steps; [ -f "$Q" ] || Q=$Q.draft
+Q=${STEPS_FILE:-$D/wiki/queue/2145.steps}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 printf '#!/bin/sh\necho "$*" >> %s/sc.log\n' "$T" > "$T/sc"; chmod +x "$T/sc"
 fails=0
@@ -49,6 +47,38 @@ while read -r w src _dest sum; do
   ok "pin $src" '[ "$got" = "$sum" ]'
 done < "$Q"
 ok "pins found ($n)" '[ "$n" -gt 0 ]'
+# Every repo file a pinned file loads is pinned too: python
+# imports (ast; sibling, parent or modules/*/NAME.py) and literal
+# ../NAME.py paths, e.g. a runbook exec'ing ../runbook.py.
+unp=$(python3 -I - "$D" "$Q" <<'PY'
+import ast, glob, os, re, sys
+D, Q = sys.argv[1], sys.argv[2]
+pins = [l.split()[1] for l in open(Q) if l.startswith("gsu-file ")]
+def found(src, name):
+    d = os.path.dirname(src)
+    c = [d + "/" + name + ".py", os.path.dirname(d) + "/" + name + ".py"]
+    c += sorted(os.path.relpath(p, D)
+                for p in glob.glob(D + "/modules/*/" + name + ".py"))
+    return next((x for x in c if os.path.isfile(D + "/" + x)), None)
+for src in pins:
+    txt = open(D + "/" + src, errors="replace").read()
+    loads = set()
+    try:
+        for n in ast.walk(ast.parse(txt)):
+            if isinstance(n, ast.Import):
+                loads |= {found(src, a.name.split(".")[0]) for a in n.names}
+            elif isinstance(n, ast.ImportFrom) and n.module and not n.level:
+                loads.add(found(src, n.module.split(".")[0]))
+    except SyntaxError:
+        pass  # shell runbooks: only the ../NAME.py rule applies
+    for m in re.findall(r"\.\./([\w-]+\.py)", txt):
+        x = os.path.normpath(os.path.dirname(src) + "/../" + m)
+        loads.add(x if os.path.isfile(D + "/" + x) else None)
+    for x in sorted(loads - {None} - set(pins)):
+        print(src, "loads", x)
+PY
+)
+ok "loaded files pinned (${unp:-none missing})" '[ -z "$unp" ]'
 P=/opt/claude-setup/modules/pain
 ok "installer pinned" 'grep -q "^gsu-file modules/pain/install-pain-responder.sh $P/install-pain-responder.sh " "$Q"'
 ok "installer called" 'grep -qx "$P/install-pain-responder.sh" "$Q"'

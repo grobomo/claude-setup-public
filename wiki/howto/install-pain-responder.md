@@ -14,7 +14,7 @@ Draft fix (#2003): the draft had no `User=`, so it ran as root, and the spool pa
 
 ## Sudo plan (gsu)
 
-The gsu batch is the steps file wiki/queue/2145.steps (#2145; wiki/queue/2145.steps.draft until the manager adds the pain prefix to wiki/queue/allowlist.txt and renames it): it pins the responder files and modules/pain/install-pain-responder.sh into `/opt/claude-setup/modules/pain`, then runs the installer, which does the three commands below (safe to re-run). Undo is `install-pain-responder.sh --undo`. The commands, for reference:
+The gsu batch is the steps file wiki/queue/2145.steps (#2145): it pins the responder files and modules/pain/install-pain-responder.sh into `/opt/claude-setup/modules/pain`, then runs the installer, which does the three commands below (safe to re-run). Undo is `install-pain-responder.sh --undo`. The commands, for reference:
 
 Write it as a sudo plan before the grant. Each line is one command:
 
