@@ -16,7 +16,7 @@ export STATE_DIR=$T/state ROUTE_DB=$T/routes.db
 export ROUTE_PROC=$T/proc WORKER_STATUS_DIR=$T/ws
 export ROUTE_ENABLED=1 ROUTE_WORKERS=claude2
 # never read the tester's real wake env file (#937)
-export ALARM_ENV_FILE=$T/no-wake.env PAIN_CMD=true
+export ALARM_ENV_FILE=$T/no-wake.env
 # #1067: open PRs come from a file, never from the real gh
 export ALARM_PRS_CMD="cat $T/prs.json"
 # #1404: measure-worker-busy output is a fake file, never the real logs
