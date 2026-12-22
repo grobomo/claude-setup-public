@@ -13,8 +13,8 @@ Checks, in order; any failure keeps every old copy and logs receive-failed:
   size and SHA-256 equal the manifest, PRAGMA integrity_check = ok on the
   copy here, MAX(event.id) equals manifest last_event_id, the target name
   is free (no file, no symlink), manifest epoch (missing = 0, #2070) not
-  lower than the highest epoch among the held manifests. Then: rename into place, write backup-ok,
-  prune (keep the newest 8, plus the newest of each of the last 7 days).
+  lower than the highest epoch among the held manifests. Then: rename into
+  place, write backup-ok, prune (keep the newest 8, plus the newest of each of the last 7 days).
 
 env: RECEIVE_DIR (~/backups), DEADMAN_DIR (~/deadman, gets backup-ok),
 RECEIVE_CLOCK_FILE or HUB_CLOCK_FILE (fake clock, else local time),

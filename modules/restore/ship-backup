@@ -72,7 +72,8 @@ def build(db, work):
     finally:
         c.close()
     man = {"last_event_id": last, "sha256": hashlib.sha256(data).hexdigest(),
-           "size": len(data), "schema_version": ver, "epoch": epoch, "hub_time": tick, "commit": commit()}
+           "size": len(data), "schema_version": ver, "epoch": epoch, "hub_time": tick,
+           "commit": commit()}
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as t:
         for name, b in (("hub-%d.db" % tick, data),
