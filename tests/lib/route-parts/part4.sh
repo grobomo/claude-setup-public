@@ -3,6 +3,9 @@
 # the linter use 300+ MB. Same shell and variables; it sees
 # each part alone, so SC2154 (unassigned variable) is off.
 # shellcheck disable=SC2016,SC2034,SC2154
+# #2187: own setup, so this part runs alone: 5 and 7 running, no P0 yet
+reset; rm -f "$PP" "$SL" "$P0F"
+cards "$(card 5 Queued 3 "$W")" "$(card 7 Queued 3 "$W")"; two; p0 9
 # worker-ok added on 9 -> P0 mode on the next tick
 cards "$(card 5 Now 3 "$W")" "$(card 7 Now 3 "$W")" "$(card 9 Queued 0 "$W")"; : >"$T/log"; two
 chk "Z24 worker-ok added: P0 mode (stop + hand out)" '[[ $LOG == *"stop claude2 5"* && $LOG == *"stop claude3 7"* && $LOG == *"start claude2 9"* ]]'
@@ -244,8 +247,6 @@ nclean
 GF=$STATE_DIR/P0-grace/claude2
 gracej() { python3 -I -c 'import json,sys;d=json.load(open(sys.argv[1]));print(d["card"],d["until"]-d["started"]>0)' "$GF"; }
 gpast() { python3 -I -c 'import json,sys;d=json.load(open(sys.argv[1]));d["until"]=1;json.dump(d,open(sys.argv[1],"w"))' "$GF"; }
-nfail() { python3 -I -c 'import sqlite3,sys
-print(sqlite3.connect(sys.argv[1]).execute("select count(*) from fails").fetchone()[0])' "$T/routes.db"; }
 g60() { ROUTE_P0_GRACE_S=60 r "$@"; }
 # claude2 runs 5; P0 9 starts: notice + grace file, no stop yet
 nclean; reset; rm -rf "$STATE_DIR/P0-grace"; cards "$(card 5 Queued 3 "$W")"; r

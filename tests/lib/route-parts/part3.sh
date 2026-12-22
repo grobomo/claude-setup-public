@@ -24,10 +24,6 @@ reset; cards "$(card 33 Queued 1 "$W")"
 echo '[{"state":"CLOSED","url":"u/pull/8","fix":""}]' >"$T/prs/33"; r
 chk "D4 closed PR only -> normal start" '[[ $LOG == *"start claude2 33"* ]]'
 # H: heartbeat for tools/worker-alarm (#275)
-HB=$T/state/router-heartbeat.json
-hb() { python3 -I -c 'import json,sys
-d=json.load(open(sys.argv[1])); v=d["workers"]["claude2"]
-print(v["state"], ",".join(map(str, v.get("cards", []))))' "$HB"; }
 reset; rm -f "$HB"; cards "$(card 5 Now 3 "$W")"; r
 chk "H1 no worker-ok card -> no-cards" '[ "$(hb)" = "no-cards " ]'
 reset; cards "$(card 5 Queued 3 "$W")"; r
@@ -62,7 +58,6 @@ for n in 5 6 7; do echo '[{"state":"OPEN","url":"u/pull/9","fix":""}]' >"$T/prs/
 r
 chk "W4 review rows counted in idle line" '[[ $OUT == *"(Queued: 3 have open PR (review))"* ]]'
 # #445: blocked cards do not start; unblock-cards output lifts the label
-BL='"worker-ok","blocked"'
 reset; cards "$(card 5 Queued 1 "$BL")"; r
 chk "W4 blocked card is not started; line names it" '[[ $LOG != *"start claude2 5"* && $OUT == *"(Queued: #5 blocked)"* ]]'
 reset; echo "#5: unblocked (#3 done)" >"$T/unblock-out"; cards "$(card 5 Queued 1 "$BL")"; r
@@ -188,7 +183,6 @@ chk "Y5 owner tag (Agent field): named in output, not in the heartbeat" '[[ $OUT
 echo "{\"7\": $(( $(date +%s) - 700 ))}" >"$SEEN"; cards "$(card 7 Queued 1 "$MGR")" "$(card 6 Waiting 1 "$MGR")" "$(card 5 Queued 1 "$MGR" CLOSED)"; r --dry-run
 chk "Y6 dry-run: line printed, seen file and heartbeat untouched; other statuses ignored" '[[ $OUT == *"#7 P1 held"* && $OUT != *"#6 P"* && $OUT != *"#5 P"* ]] && grep -q "\"7\": " "$SEEN" && [ "$(ut)" = "[]" ]'
 # S: #403 a worker in no-cards for STARVE_MIN min goes into "starved"
-SS=$T/state/starved-seen.json
 sv() { python3 -I -c 'import json,sys
 print(" ".join(x["worker"] for x in json.load(open(sys.argv[1]))["starved"]))' "$HB"; }
 sage() { echo "{\"claude2\": $(( $(date +%s) - $1 ))}" >"$SS"; }
@@ -221,7 +215,6 @@ chk "ST2 not starved yet, queue empty: buffer files 1 (#1272)" '[ "$(grep -c "^s
 sage 360; reset; cards "$(card 5 Now 3 "$W")"; r --dry-run
 chk "ST3 dry run: not called" '[[ $LOG != *standing* ]]'
 # #994: the gate is the starved verdict only; blocked cards and parents no longer hide it
-WL=$T/state/claude-work.log
 sage 360; reset; cards "$(card 5 Now 3 "$W")" "$(card 6 Queued 3 "$W,\"blocked\"")"; r
 chk "ST4 a blocked worker-ok card is Queued: still called, journal says filed #900" '[ "$(grep -c "^standing --apply" <<<"$LOG")" = 1 ] && grep -q "standing: filed #900" "$WL"'
 # the 2026-12-17 board: 828 and 843 blocked, 867 a parent with an open sub-card, starved worker
@@ -350,11 +343,7 @@ reset; cards "$(card 5 Queued 3 "$W")"; zr none
 chk "Z-ok: every step ran, rc 0, empty errors" '[[ $OUT == *"RAN $ALL RC 0"* && $(zhb) == "[]" ]]'
 
 # Z: #382 P0 all-hands gate (plan: wiki/plans/p0-all-hands.md)
-P0F=$STATE_DIR/P0; rm -rf "$STATE_DIR/P0-release" "$P0F"
-p0() { printf '{"card":%s,"old":1,"who":"u","when":%s}' "$1" "${2:-$(date +%s)}" >"$P0F"; }
-lab() { echo "$W,\"p0-of-$1\""; }
 # #1272 (#976 phase 7): buffer of routable cards, target = workers
-W5="claude2 claude3 claude4 claude5 claude6"
 Q7=(); for n in 11 12 13 14 15 16 17; do Q7+=("$(card "$n" Queued 3 "$W")"); done
 bf() { reset; : >"$WL"; rm -f "$T/n" "$SS"; cards "$@"; ROUTE_WORKERS="$W5" ROUTE_STANDING_CMD=$T/bin/standing-n r; }
 bf "$(card 5 Now 3 "$W")"
@@ -370,7 +359,6 @@ chk "BF5 filer says nothing due: stop (planner once, 2 asks), no loop" '[ "$(gre
 reset; rm -f "$T/n" "$SS"; cards "$(card 5 Now 3 "$W")"; ROUTE_WORKERS="$W5" ROUTE_STANDING_CMD=$T/bin/standing-n r --dry-run
 chk "BF6 dry run: no filing" '[[ $LOG != *standing* ]]'
 export ROUTE_STANDING_CMD=$T/bin/nofile ROUTE_PLANNER_CMD=$T/bin/nofile  # later parts: no filing
-two() { ROUTE_WORKERS="claude2 claude3" r; }
 # two workers busy on 5 and 6; no P0 file = today's behaviour
 reset; cards "$(card 5 Queued 3 "$W")" "$(card 6 Queued 3 "$W")"
 two; two
@@ -433,7 +421,6 @@ reset; cards "$(card 5 Queued 3 "$W")"; p0 9; : >"$STATE_DIR/STOP-ALL"; r
 chk "Z14 STOP-ALL set: no P0 pass, no start" '[[ $OUT == *"STOP-ALL set"* && -z "$LOG" ]]'
 rm -f "$STATE_DIR/STOP-ALL"
 # stale check: flag once per P0
-SF=$STATE_DIR/flags.jsonl
 reset; rm -f "$STATE_DIR/P0-stale"; cards "$(card 9 Now 0 "$W")"; p0 9 "$(( $(date +%s) - 600 ))"; r
 chk "Z15 fresh P0: no flag" '[ ! -s "$SF" ]'
 p0 9 "$(( $(date +%s) - 8000 ))"; r
@@ -446,7 +433,6 @@ cards "{\"number\":9,\"status\":\"Now\",\"prio\":0,\"pin\":false,\"state\":\"OPE
 chk "Z18 a recent update on the card counts: no flag" '[ ! -s "$SF" ]'
 rm -f "$P0F" "$STATE_DIR/P0-stale"
 # #467: P0 card without worker-ok = pending: no stops, normal routing
-PP=$STATE_DIR/P0-pending; SL=$T/sec.log
 # claude2 busy on 5, claude3 idle
 reset; rm -f "$PP" "$SL"; cards "$(card 5 Queued 3 "$W")"; r
 cards "$(card 5 Now 3 "$W")" "$(card 7 Queued 3 "$W")" "$(card 9 Queued 0 '"P0","manager"')"
