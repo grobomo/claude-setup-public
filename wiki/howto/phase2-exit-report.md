@@ -127,10 +127,12 @@ $ shellcheck -S warning \
     tests/live/seed-fault-repair.sh \
     tests/live/deadman-real-alert.sh
 (no output, exit 0)
-$ bash tests/live/seed-fault-repair-dry-run.sh
+$ bash tests/live/\
+    seed-fault-repair-dry-run.sh
 ...
 ok: seed fault dry run
-$ bash tests/live/deadman-real-alert-dry-run.sh
+$ bash tests/live/\
+    deadman-real-alert-dry-run.sh
 ...
 ok: deadman real alert dry run
 ```
