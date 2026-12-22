@@ -9,7 +9,13 @@
 # one token per account (MANAGER role manager, the rest worker), never
 # printed: /etc/claude-hub/tokens.d/ACCOUNT (the account, 0400) and
 # the hub's map /etc/claude-hub/tokens.json (claude-hub, 0400).
-# Re-runs keep existing tokens. Installs the unit from its own folder
+# Also one worker token each for the system services clock and
+# pain-responder (#2212): /etc/claude-hub/service-env/NAME.env (root,
+# 0600; PID 1 reads EnvironmentFile= as root, so a DynamicUser needs no
+# access) plus a drop-in NAME.service.d/10-hub-token.conf that points
+# the unit at it (HUB_TOKEN for clock, HUB_AGENT_TOKEN for the
+# responder; the file overrides Environment=HUB_TOKEN=clock, man
+# systemd.exec EnvironmentFile=). Re-runs keep existing tokens. Installs the unit from its own folder
 # and enables it. A member's open login sessions get the group only
 # after a new login.
 # Undo: systemctl disable --now claude-hub.service
@@ -52,6 +58,14 @@ nolink() {
 nolink "$E" "$TD" "$E/tokens.json" "$E/tokens.json.tmp" \
   "$S/$H.service" "$S/$H.service.tmp" "$R/var/lib/$H"
 for U in "$@"; do nolink "$TD/$U" "$TD/$U.tmp"; done
+SE=$E/service-env
+SVC="clock:HUB_TOKEN pain-responder:HUB_AGENT_TOKEN"
+nolink "$SE"
+for sv in $SVC; do
+  n=${sv%%:*}
+  nolink "$SE/$n.env" "$SE/$n.env.tmp" "$S/$n.service.d" \
+    "$S/$n.service.d/10-hub-token.conf" "$S/$n.service.d/10-hub-token.conf.tmp"
+done
 if [ -n "$R" ] || ! getent passwd "$H" >/dev/null; then
   acct useradd --system --user-group --no-create-home \
     --home-dir /var/lib/$H --shell /sbin/nologin "$H"
@@ -81,6 +95,26 @@ for U in "$@"; do
   sep=', '
   role=worker
 done
+# Service tokens (#2212): kept on re-run; never printed.
+mkdir -p "$SE"
+chmod 0700 "$SE"
+for sv in $SVC; do
+  n=${sv%%:*}; var=${sv#*:}
+  f=$SE/$n.env
+  t=
+  if [ -s "$f" ]; then t=$(sed -n "s/^$var=//p" "$f"); fi
+  if [ -z "$t" ]; then t=$(newtok); fi
+  case $t in *[!0-9a-f]*|"") echo "Bad token file: $f" >&2; exit 1;; esac
+  printf '%s=%s\n' "$var" "$t" > "$f.tmp"
+  chmod 0600 "$f.tmp"
+  mv "$f.tmp" "$f"
+  mkdir -p "$S/$n.service.d"
+  printf '[Service]\nEnvironmentFile=/etc/claude-hub/service-env/%s.env\n' "$n" > "$S/$n.service.d/10-hub-token.conf.tmp"
+  chmod 0644 "$S/$n.service.d/10-hub-token.conf.tmp"
+  mv "$S/$n.service.d/10-hub-token.conf.tmp" "$S/$n.service.d/10-hub-token.conf"
+  printf '%s"%s": {"agent": "%s", "role": "worker"}' "$sep" "$t" "$n" >> "$map"
+  sep=', '
+done
 printf '}\n' >> "$map"
 python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$map"
 chmod 0400 "$map"
@@ -91,4 +125,11 @@ mv "$S/$H.service.tmp" "$S/$H.service"
 $SC daemon-reload
 $SC enable "$H.service"
 $SC restart "$H.service"
+# New token files: a running responder restarts only if it runs
+# (try-restart); the clock runs once so its mirror says "up". A
+# failure there never fails the hub install.
+$SC try-restart pain-responder.service || echo "Warning: pain-responder restart failed" >&2
+if [ -e "$S/clock.service" ]; then
+  $SC start clock.service || echo "Warning: clock start failed" >&2
+fi
 echo "Done: $H.service on, $# account(s) in group $H"

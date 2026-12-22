@@ -67,6 +67,7 @@ sys.path.insert(0, HERE)
 from atomic_write import write_atomic  # noqa: E402  (#1102)
 import board_repo  # noqa: E402  (B9b, #1692)
 import claim_gate  # noqa: E402  (#1652: notes must pass the evidence gate)
+from tail_error import error_tail  # noqa: E402  (#2068)
 BOARD_CMD = os.environ.get("WQN_BOARD", os.path.join(HERE, "board"))
 SEC = os.environ.get("WQN_SECRETARY", os.path.join(HERE, "secretary"))
 JOURNALCTL = os.environ.get("WQN_JOURNALCTL", "journalctl")
@@ -562,7 +563,7 @@ def run(dry=False):
             r = subprocess.run([SEC, "add-local", "alert", title, body],
                                capture_output=True, text=True)
             if r.returncode:
-                print(f"alert not queued: {(r.stderr or r.stdout).strip()[:200]}")
+                print(f"alert not queued: {error_tail(r.stderr, r.stdout)}")
                 return 1, left  # keys not saved: the next run tries again
             print(r.stdout.strip())  # "alert queued: item N"
     if not dry:
