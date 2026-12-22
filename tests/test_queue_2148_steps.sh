@@ -12,7 +12,7 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 R=$T/repo; mkdir -p "$R"
 fails=0
 ok() { if eval "$2"; then echo "ok: $1"; else echo "FAIL: $1"; fails=$((fails+1)); fi; }
-for f in $S wiki/queue/allowlist.txt $(awk '$1=="gsu-file"{print $2}' "$D/$S"); do
+for f in $S wiki/queue/allowlist.txt wiki/queue/allowlist.d/2148.txt $(awk '$1=="gsu-file"{print $2}' "$D/$S"); do
   mkdir -p "$R/$(dirname "$f")"; cp -p "$D/$f" "$R/$f"
 done
 g() { git -C "$R" "$@"; }
