@@ -7,7 +7,10 @@
 # completed with one failure. One card per head sha (marker file in
 # STATE_DIR/main-red/). Pending, green or no checks: nothing.
 # Red: also raises pain main_red (rca.0019, #1974) via PAIN_CMD.
-# Rollback: AUTO_REVERT_CARD=0. Env: BOARD_CONFIG, STATE_DIR, BOARD_CMD,
+# #2055: while a P0 is active (STATE_DIR/P0, the file the router reads) the
+# card gets label p0-of-N and the title suffix "(part of #N)", else a
+# worker never takes it; each tick also heals open revert cards that lack
+# it. Rollback: AUTO_REVERT_CARD=0. Env: BOARD_CONFIG, STATE_DIR, BOARD_CMD,
 # PAIN_CMD (default tools/pain-raise).
 # Exit 0 always except usage/config errors (2); output = one line.
 set -u
@@ -21,6 +24,25 @@ BOARD=${BOARD_CMD:-$HERE/board}
 PAIN_CMD=${PAIN_CMD:-$HERE/pain-raise}
 SD=${STATE_DIR:-$HOME/.local/state/claude-setup}/main-red
 quiet() { echo "ok: $*"; exit 0; }
+# Active P0 card number (same file and keys as route-cards-to-workers read_p0).
+p0=$(python3 -I -c 'import json,sys
+try: print(int(json.load(open(sys.argv[1]))["card"]))
+except Exception: pass' "${STATE_DIR:-$HOME/.local/state/claude-setup}/P0" 2>/dev/null)
+[[ $p0 =~ ^[0-9]+$ ]] || p0=
+lab=; sfx=
+if [ -n "$p0" ]; then # heal open revert cards lacking p0-of-N (idempotent)
+  lab="p0-of-$p0"; sfx=" (part of #$p0)"
+  timeout 30 gh label create "$lab" -R "$R" --force >/dev/null 2>&1
+  while IFS=$'\t' read -r n t; do
+    [[ $n =~ ^[0-9]+$ ]] || continue
+    timeout 30 gh issue edit "$n" -R "$R" --add-label "$lab" \
+      --title "${t% (part of #*)}$sfx" >/dev/null 2>&1 && echo "healed: #$n" >&2
+  done < <(timeout 30 gh issue list -R "$R" --state open --limit 100 \
+    --search "Revert? main red after PR in:title" --json number,title,labels \
+    --jq '.[] | select(.title | startswith("Revert? main red after PR"))
+    | select(([.labels[].name] | index("'"$lab"'")) | not)
+    | "\(.number)\t\(.title)"' 2>/dev/null)
+fi
 c=$(timeout 30 gh api "repos/$R/commits/main" \
   --jq '.sha + " " + (.commit.message | split("\n")[0])') || quiet "gh commit failed"
 sha=${c%% *}; subj=${c#* }
@@ -49,7 +71,7 @@ Main went red after the merge of PR $pr (commit ${sha:0:12}): $failed check run(
 
 Check the cause first. If PR $pr caused it, revert that squash commit in a new PR; if the failure is a flake or an older fault, close this card with the reason. Filed by tools/check-main-red (#1592).
 B
-timeout 60 "$BOARD" add Queued "Revert? main red after PR $pr" -F "$body" \
-  --label worker-ok --label P1 >/dev/null 2>&1 || quiet "card not filed (board failed)"
+timeout 60 "$BOARD" add Queued "Revert? main red after PR $pr$sfx" -F "$body" \
+  --label worker-ok --label P1 ${lab:+--label "$lab"} >/dev/null 2>&1 || quiet "card not filed (board failed)"
 mkdir -p "$SD" && : >"$SD/$sha"
 echo "carded: main red after PR $pr ($sha)"

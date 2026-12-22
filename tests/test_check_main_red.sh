@@ -11,7 +11,7 @@ chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1)); else echo "FAIL  $1"; ec
 mkdir -p "$T/bin"
 echo "PUBLIC_REPO=o/p" >"$T/board.env"
 SHA=$(printf 'a%.0s' $(seq 40))
-printf '#!/bin/bash\necho "gh $*" >>"$RT/gh.log"\ncase "$2" in\n*check-runs*) printf "%%s\\n%%s\\n" $PEND $FAIL;;\n*commits/main) echo "$SHA $SUBJ";;\n*) exit 1;;\nesac\n' >"$T/bin/gh"
+printf '#!/bin/bash\necho "gh $*" >>"$RT/gh.log"\ncase "$1" in\nissue) if [ "$2" = list ]; then [ -e "$RT/healed" ] || printf "5\\tRevert? main red after PR 3\\n"; else : >"$RT/healed"; fi; exit 0;;\nlabel) exit 0;;\nesac\ncase "$2" in\n*check-runs*) printf "%%s\\n%%s\\n" $PEND $FAIL;;\n*commits/main) echo "$SHA $SUBJ";;\n*) exit 1;;\nesac\n' >"$T/bin/gh"
 printf '#!/bin/bash\necho "board $*" >>"$RT/board.log"\n' >"$T/bin/board"
 chmod +x "$T/bin/gh" "$T/bin/board"
 run() { # PEND FAIL SUBJECT [extra env]
@@ -30,4 +30,13 @@ run 0 2 "Fix x (#7)"
 chk "red after PR merge: one card naming PR 7" '[ $RC = 0 ] && [[ $BL == *"add Queued"*"PR 7"*"worker-ok"* ]] && [ "$(wc -l <"$T/board.log")" = 1 ]'
 run 0 2 "Fix x (#7)"
 chk "same head again: no second card" '[ -z "$BL" ] && [[ $OUT == *already* ]]'
+# #2055: P0 active -> p0-of-N label + title suffix; heal once.
+mkdir -p "$T/st"; rm -rf "$T/st/main-red"; echo '{"card": 99}' >"$T/st/P0"
+run 0 2 "Fix x (#7)"
+chk "(a) P0: new card has label p0-of-99 and suffix" '[[ $BL == *"PR 7 (part of #99)"* ]] && [[ $BL == *"--label p0-of-99"* ]]'
+chk "(c) heal: open revert card gets label and suffix" '[[ $(cat "$T/gh.log") == *"issue edit 5"*"--add-label p0-of-99"*"PR 3 (part of #99)"* ]]'
+: >"$T/gh.log"; run 0 2 "Fix x (#7)"
+chk "(c) second run: no edit" '! grep -q "issue edit" "$T/gh.log"'
+rm -rf "$T/st" "$T/healed" "$T/gh.log"; run 0 2 "Fix x (#7)"
+chk "(b) no P0: plain title, no p0-of label" '[[ $BL != *"part of"* ]] && [[ $BL != *p0-of* ]] && ! grep -q "issue edit" "$T/gh.log"'
 echo "$P passed, $F failed"; [ "$F" = 0 ]
