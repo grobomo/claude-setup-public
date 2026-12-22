@@ -225,13 +225,15 @@ def step_verify(st, a):
     code, _ = h.call("POST", "/journal", {"task": "promote-probe", "type": "note"}, epoch=n - 1)  # a valid body: else 400 before the epoch check (#2152)
     if code != 409:
         raise Fail(5, "verify: a write with the old epoch %d answered %s, wanted 409" % (n - 1, code))
-    code, hl = h.call("GET", "/health")
     want = st.v.get("backup_event")
-    if code == 200 and not isinstance(hl, dict) and want is not None:
-        raise Fail(5, "verify: /health sent %r, not a JSON object" % (hl,))
-    last = hl.get("last_event_id") if code == 200 and isinstance(hl, dict) else None
-    if want is not None and (last is None or last < want):
-        raise Fail(5, "verify: hub last event %s is below the backup's %s" % (last, want))
+    if want is not None:  # newest event via GET /events, no contract change (lesson 1762, #2162)
+        code, ev = h.call("GET", "/events?after=%d" % max(int(want) - 1, 0))
+        evs = ev.get("events") if code == 200 and isinstance(ev, dict) else None
+        if not isinstance(evs, list):
+            raise Fail(5, "verify: /events answered %s %r" % (code, ev))
+        last = max((e.get("id", 0) for e in evs if isinstance(e, dict)), default=None)
+        if last is None or last < want:
+            raise Fail(5, "verify: hub last event %s is below the backup's %s" % (last, want))
     st.done("verify")
 
 
