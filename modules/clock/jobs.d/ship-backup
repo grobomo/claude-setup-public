@@ -1,7 +1,10 @@
 #!/bin/bash
-# Clock job (#2094): ship a hub backup each tick.
-# --detach returns 0 at once; the shipper logs to
-# $SHIP_DIR/ship.log. Env: HUB_DB, VPS_HOST,
-# SHIP_SSH_KEY (see modules/restore/ship-backup).
+# Clock job (#2094, #2107): ship a hub backup
+# each tick, in the foreground. No --detach:
+# clock.service is Type=oneshot and systemd
+# kills leftover children when the tick exits.
+# SHIP_TIMEOUT (jobs.conf) bounds the send.
+# Env: HUB_DB, VPS_HOST, SHIP_SSH_KEY (see
+# modules/restore/ship-backup).
 here=$(cd "$(dirname "$0")" && pwd)
-exec "$here/../../restore/ship-backup" --detach
+exec "$here/../../restore/ship-backup"
