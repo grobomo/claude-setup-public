@@ -81,11 +81,30 @@ class Hub:
     def agent_of(self, token):
         if not token:
             raise R.HubError("unauthorized")
-        if self.tokens is None:  # test mode without a token file
-            return token
+        if self.tokens is None:  # test mode without a token file: the name is also the role
+            return token, token
         if token not in self.tokens:
             raise R.HubError("unauthorized")
-        return self.tokens[token]["agent"]
+        return self.tokens[token]["agent"], self.tokens[token].get("role")
+
+    def epoch(self):
+        with self.routes.cond:
+            return self.routes.s.fence()[0]
+
+    def check_epoch(self, headers):
+        """v6 (#2134): a POST's X-Hub-Epoch. Missing = the hub's own. Call under the writer lock."""
+        raw = headers.get(self.c["epoch_header"])
+        if raw is None:
+            return
+        try:
+            n = int(raw)
+        except ValueError:
+            raise R.HubError("wrong_type", self.c["epoch_header"])
+        epoch, role, _ = self.routes.s.fence()
+        if n > epoch and role != "fenced":
+            self.routes.supersede(n)  # a newer hub exists: stop taking writes here
+        if n != epoch:
+            raise R.HubError("stale_epoch", self.c["epoch_header"], epoch)
 
     def handle(self, method, path, query, headers, raw):
         """Return (status, body). Never raises."""
@@ -95,7 +114,12 @@ class Hub:
             body = {"error": e.code}
             if e.field:
                 body["field"] = e.field
+            if e.epoch is not None:
+                body["epoch"] = e.epoch
             return self.c["error_codes"][e.code], body
+        except S.FencedError:  # the store refused: this hub is not primary (#2134: 409, not 500)
+            body = {"error": "stale_epoch", "field": self.c["epoch_header"], "epoch": self.epoch()}
+            return self.c["error_codes"]["stale_epoch"], body
         except Exception as e:
             sys.stderr.write("hub: internal error: %r\n" % e)
             return 500, {"error": "internal"}
@@ -109,9 +133,12 @@ class Hub:
                 break
         if not route:
             raise R.HubError("not_found")
-        agent = "anonymous"
+        agent, role = "anonymous", None
         if "%s %s" % (method, route["path"]) not in self.c["public_routes"]:
-            agent = self.agent_of(headers.get(self.c["auth_header"], ""))
+            agent, role = self.agent_of(headers.get(self.c["auth_header"], ""))
+        fence_route = route["path"].startswith("/fence/")
+        if fence_route and role not in self.c["fence_roles"]:
+            raise R.HubError("forbidden")
         qspec = route.get("query", {})
         for k in query:
             if k not in qspec:
@@ -135,6 +162,8 @@ class Hub:
                 saved = self.routes.saved_answer(agent, key)
                 if saved:
                     return saved
+            if method == "POST" and not fence_route and not route.get("test_only"):
+                self.check_epoch(headers)
             self.routes.last_expired = self.routes.expire()  # rule 4: lazy expiry on every call
             self.routes.idem_key = key
             try:
@@ -159,6 +188,7 @@ def make_server(path, hub, mode=None):
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
+            self.send_header(hub.c["epoch_header"], str(hub.epoch()))
             self.end_headers()
             self.wfile.write(data)
 

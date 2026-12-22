@@ -98,7 +98,7 @@ class Store:
                      "ON CONFLICT(prefix) DO UPDATE SET n = n + 1", (prefix,))
         return "%s-%d" % (prefix, conn.execute("SELECT n FROM counter WHERE prefix=?", (prefix,)).fetchone()[0])
 
-    def write(self, etype, agent, fn):
+    def write(self, etype, agent, fn, fence_route=False):
         """Rule 1. fn(conn) does the changes and returns (result, event_data).
         Returns (result, event_id). All of it commits together or not at all."""
         with self.lock:
@@ -107,7 +107,7 @@ class Store:
             try:
                 # Fence (#2069): read inside this transaction, so no role change can slip in before COMMIT.
                 epoch, role = c.execute("SELECT epoch, role FROM fence WHERE id=1").fetchone()
-                if role != "primary":
+                if role != "primary" and not fence_route:  # /fence/* may change a fenced hub (#2134)
                     raise FencedError("stale_epoch: hub role is %s (epoch %d), writes refused" % (role, epoch))
                 before = c.execute("SELECT COUNT(*) FROM event").fetchone()[0]
                 result, data = fn(c)
@@ -125,10 +125,14 @@ class Store:
                 raise
 
     def events_after(self, after=0):
-        rows = self.read("SELECT id, type, at, agent, data FROM event WHERE id > ? ORDER BY id", (after,))
+        rows = self.read("SELECT id, type, at, agent, data, epoch FROM event WHERE id > ? ORDER BY id", (after,))
         for r in rows:
             r["data"] = json.loads(r["data"])
         return rows
+
+    def fence(self):
+        """(epoch, role, since) of the one fence row (#2134). Read on the writer: callers hold the lock."""
+        return tuple(self.w.execute("SELECT epoch, role, since FROM fence WHERE id=1").fetchone())
 
     def integrity_ok(self):
         return self.w.execute("PRAGMA integrity_check").fetchone()[0] == "ok"

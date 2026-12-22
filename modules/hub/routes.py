@@ -18,8 +18,8 @@ TABLES = ["event", "lease", "task",  # lease first: it references task
 
 
 class HubError(Exception):
-    def __init__(self, code, field=None):
-        self.code, self.field = code, field
+    def __init__(self, code, field=None, epoch=None):
+        self.code, self.field, self.epoch = code, field, epoch
 
 
 def clean(row, rename=None, drop=(), json_cols=()):
@@ -54,7 +54,7 @@ class Routes:
         self.idem_key = None  # set by the hub while it holds the writer lock
 
     # --- plumbing ---
-    def write(self, etype, agent, fn):
+    def write(self, etype, agent, fn, fence_route=False):
         """fn(conn) -> ((status, body), event_data). Saves the idempotency answer in the same transaction."""
         key = self.idem_key
 
@@ -65,7 +65,7 @@ class Routes:
                           (agent, key, answer[0], json.dumps(answer[1])))
             return answer, data
         with self.cond:
-            answer, _ = self.s.write(etype, agent, tx)
+            answer, _ = self.s.write(etype, agent, tx, fence_route)
             self.cond.notify_all()
         return answer
 
@@ -84,6 +84,8 @@ class Routes:
         """Rule 4: release every lease past expires_at, one event each. Returns the count."""
         n = 0
         with self.cond:
+            if self.s.fence()[1] != "primary":
+                return 0  # a fenced hub writes nothing, not even expiry; reads still work (#2134)
             now = self.s.clock.now()
             ids = [r[0] for r in self.s.w.execute(
                 "SELECT id FROM lease WHERE expires_at <= ? ORDER BY id", (now,))]
@@ -108,6 +110,7 @@ class Routes:
                 for t in TABLES:
                     c.execute("DELETE FROM %s" % t)
                 c.execute("DELETE FROM sqlite_sequence")
+                c.execute("UPDATE fence SET epoch=0, role='primary', since='' WHERE id=1")
                 c.execute("COMMIT")
             except BaseException:
                 c.execute("ROLLBACK")
@@ -332,7 +335,42 @@ class Routes:
                 self.cond.wait(left)
 
     def r_get_health(self, agent, a, q, b):
-        return 200, {"ok": True, "contract_version": self.c["version"]}
+        epoch, role, _ = self.s.fence()
+        return 200, {"ok": True, "contract_version": self.c["version"], "epoch": epoch, "role": role}
+
+    # --- fence (v6, #2134; wiki/plans/rebuild-phase-8.md section 2) ---
+    def fence_out(self, row=None):
+        epoch, role, since = row or self.s.fence()
+        return {"epoch": epoch, "role": role, "since": int(since or 0), "lease_ok": True}  # self-fence off
+
+    def set_fence(self, etype, agent, data, new):
+        """new(epoch, role) -> (epoch, role), or raises. One write, one event (rule 1)."""
+        def fn(c):
+            epoch, role = c.execute("SELECT epoch, role FROM fence WHERE id=1").fetchone()
+            e2, r2 = new(epoch, role)
+            now = str(self.s.clock.now())
+            c.execute("UPDATE fence SET epoch=?, role=?, since=? WHERE id=1", (e2, r2, now))
+            return (200, self.fence_out((e2, r2, now))), dict(data, epoch=e2, role=r2, was_epoch=epoch, was_role=role)
+        return self.write(etype, agent, fn, fence_route=True)
+
+    def r_get_fence(self, agent, a, q, b):
+        return 200, self.fence_out()
+
+    def r_post_fence_promote(self, agent, a, q, b):
+        def new(epoch, role):  # compare-and-set: two promotes with the same numbers give one winner
+            if b["from_epoch"] != epoch or b["to_epoch"] <= epoch:
+                raise HubError("stale_epoch", "from_epoch", epoch)
+            return b["to_epoch"], "primary"
+        return self.set_fence("fence.promoted", agent, {}, new)
+
+    def r_post_fence_demote(self, agent, a, q, b):
+        return self.set_fence("fence.demoted", agent, {}, lambda e, r: (e, b["to_role"]))
+
+    def supersede(self, client_epoch):
+        """A client saw a newer hub: fence this one (event fence.superseded)."""
+        def new(epoch, role):
+            return epoch, "fenced"
+        self.set_fence("fence.superseded", "hub", {"client_epoch": client_epoch}, new)
 
     def r_get_time(self, agent, a, q, b):
         return 200, {"now": self.s.clock.now()}

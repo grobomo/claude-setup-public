@@ -43,8 +43,8 @@ def handler_name(r):
 
 
 class HubError(Exception):
-    def __init__(self, code, field=None):
-        self.code, self.field = code, field
+    def __init__(self, code, field=None, epoch=None):
+        self.code, self.field, self.epoch = code, field, epoch
 
 
 def check(schema, value, types):
@@ -82,6 +82,7 @@ class Hub:
         self.n = 0
         self.tasks, self.leases, self.deadlines, self.cases = {}, {}, {}, {}
         self.messages, self.verdicts, self.journal, self.events, self.idem = [], [], [], [], {}
+        self.fence = {"epoch": 0, "role": "primary", "since": 0, "lease_ok": True}  # v6 (#2134)
 
     def nid(self, p):
         self.n += 1
@@ -89,11 +90,13 @@ class Hub:
 
     def event(self, typ, agent, data):  # rule 1: every write appends exactly one event
         self.events.append({"id": len(self.events) + 1, "type": typ, "at": self.clock.now(),
-                            "agent": agent, "data": data})
+                            "agent": agent, "data": data, "epoch": self.fence["epoch"]})
         self.lock.notify_all()
 
     def expire(self):  # rule 4: lazy expiry on every call
         now, n = self.clock.now(), 0
+        if self.fence["role"] != "primary":
+            return 0  # a fenced hub writes nothing (#2134)
         for lid, ls in sorted(self.leases.items()):
             if ls["expires_at"] <= now:
                 del self.leases[lid]
@@ -113,6 +116,8 @@ class Hub:
             body = {"error": e.code}
             if e.field:
                 body["field"] = e.field
+            if e.epoch is not None:
+                body["epoch"] = e.epoch
             return code, body
         except Exception as e:  # pragma: no cover
             return 500, {"error": "internal"}
@@ -133,6 +138,9 @@ class Hub:
             agent = headers.get(self.c["auth_header"], "")
             if not agent:
                 raise HubError("unauthorized")
+        fence_route = route["path"].startswith("/fence/")
+        if fence_route and agent not in self.c["fence_roles"]:  # the stub's token name is its role
+            raise HubError("forbidden")
         qspec = route.get("query", {})
         for k in query:
             if k not in qspec:
@@ -155,12 +163,45 @@ class Hub:
                     return self.idem[ik]
             if route["path"] == "/events":
                 return 200, self.events_poll(query)
+            if method == "POST" and not fence_route and not route.get("test_only"):
+                self.check_epoch(headers)
             self.last_expired = self.expire()
             fn = getattr(self, handler_name(route))
             status, out = fn(agent, args, query, body)
             if key and method == "POST":
                 self.idem[(agent, key)] = (status, out)
             return status, out
+
+    def check_epoch(self, headers):
+        """v6 (#2134): same rule as modules/hub/hub.py check_epoch, plus the role check."""
+        hn, f = self.c["epoch_header"], self.fence
+        raw = headers.get(hn)
+        try:
+            n = f["epoch"] if raw is None else int(raw)
+        except ValueError:
+            raise HubError("wrong_type", hn)
+        if n > f["epoch"] and f["role"] != "fenced":
+            self.set_fence("fence.superseded", "hub", f["epoch"], "fenced", {"client_epoch": n})
+        if n != f["epoch"] or f["role"] != "primary":
+            raise HubError("stale_epoch", hn, f["epoch"])
+
+    def set_fence(self, typ, agent, epoch, role, data):
+        old = dict(self.fence)
+        self.fence.update(epoch=epoch, role=role, since=self.clock.now())
+        self.event(typ, agent, dict(data, epoch=epoch, role=role, was_epoch=old["epoch"], was_role=old["role"]))
+        return 200, dict(self.fence)
+
+    def r_get_fence(self, agent, a, q, b):
+        return 200, dict(self.fence)
+
+    def r_post_fence_promote(self, agent, a, q, b):
+        e = self.fence["epoch"]
+        if b["from_epoch"] != e or b["to_epoch"] <= e:
+            raise HubError("stale_epoch", "from_epoch", e)
+        return self.set_fence("fence.promoted", agent, b["to_epoch"], "primary", {})
+
+    def r_post_fence_demote(self, agent, a, q, b):
+        return self.set_fence("fence.demoted", agent, self.fence["epoch"], b["to_role"], {})
 
     def intq(self, query, k, default):
         if k not in query:
@@ -336,7 +377,8 @@ class Hub:
         return 200, {"entries": [dict(j) for j in self.journal if j["task"] == q["task"]]}
 
     def r_get_health(self, agent, a, q, b):
-        return 200, {"ok": True, "contract_version": self.c["version"]}
+        return 200, {"ok": True, "contract_version": self.c["version"],
+                     "epoch": self.fence["epoch"], "role": self.fence["role"]}
 
     def r_get_time(self, agent, a, q, b):
         return 200, {"now": self.clock.now()}
@@ -384,6 +426,7 @@ def make_server(path, hub):
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
+            self.send_header(hub.c["epoch_header"], str(hub.fence["epoch"]))
             self.end_headers()
             self.wfile.write(data)
 
