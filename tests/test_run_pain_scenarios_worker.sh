@@ -30,4 +30,14 @@ out=$(tests/live/run-pain-scenarios-worker.sh 2>&1); rc=$?
 ck "wrong count exits 1" "$rc" 1
 out=$(PAIN_SCENARIOS_WANT=1 tests/live/run-pain-scenarios-worker.sh --wrong-owner no_such_kind 2>&1); rc=$?
 ck "unknown kind exits 2" "$rc" 2
+# #2037: default want = RCAs in the catalog
+mk() { python3 -I -c 'import json,sys; json.dump({"rcas":{str(i):{} for i in range(int(sys.argv[1]))}},open(sys.argv[2],"w"))' "$1" "$2"; }
+mkdir -p "$T/s/pain-0002-b" "$T/s/pain-0003-c"; rm -f "$T"/s/*/fail-me "$T"/s/*/skip-me
+mk 3 "$T/c3.json"; mk 4 "$T/c4.json"
+out=$(env -u PAIN_SCENARIOS_WANT PAIN_RCA_SIGNALS=$T/c3.json tests/live/run-pain-scenarios-worker.sh 2>&1); rc=$?
+ck "3 RCAs, 3 dirs, no WANT: pass" "$rc" 0
+out=$(env -u PAIN_SCENARIOS_WANT PAIN_RCA_SIGNALS=$T/c4.json tests/live/run-pain-scenarios-worker.sh 2>&1); rc=$?
+ck "4 RCAs, 3 dirs: fails on count" "$rc" 1
+out=$(env -u PAIN_SCENARIOS_WANT PAIN_RCA_SIGNALS=$T/none.json tests/live/run-pain-scenarios-worker.sh 2>&1); rc=$?
+ck "unreadable catalog exits 2" "$rc" 2
 exit "$bad"

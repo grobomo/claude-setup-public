@@ -1,20 +1,27 @@
 #!/bin/bash
-# run-pain-scenarios-worker.sh (#1980, part of #1728): run all 32 pain scenarios
+# run-pain-scenarios-worker.sh (#1980, part of #1728): run all pain scenarios
 # (tests/harness/scenarios/pain-*) from a worker account.
 #   tests/live/run-pain-scenarios-worker.sh [--wrong-owner KIND] [--target stub|hub]
 # Uses podman (run-scenario --container) when podman is installed, else runs
 # host-direct on the stub hub. Prints "ok NAME Ns" or "FAIL NAME Ns" per scenario,
-# then "N scenarios: P ok, F FAIL". Exit 0 only if exactly 32 ran and all are ok;
+# then "N scenarios: P ok, F FAIL". Exit 0 only if exactly as many ran as the catalog has RCAs and all are ok;
 # a skip (exit 77) counts as FAIL: a skipped scenario proves nothing.
 #   --wrong-owner KIND  proof of the check: runs on a temp copy of modules/pain whose
 #                       catalog gives KIND the owner "nobody"; only that RCA must fail.
-# Env: PAIN_SCENARIOS_WANT (default 32), HARNESS_SCENARIOS_DIR (the test uses it).
+# Env: PAIN_SCENARIOS_WANT (default: the number of RCAs in
+# tests/pain/rca-signals.json, #2037), PAIN_RCA_SIGNALS (catalog path), HARNESS_SCENARIOS_DIR
+# (the test uses the last two).
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 dir=${HARNESS_SCENARIOS_DIR:-$repo/tests/harness/scenarios}
 runner=${HARNESS_RUN_SCENARIO:-$repo/tests/harness/run-scenario}
-want=${PAIN_SCENARIOS_WANT:-32}
+signals=${PAIN_RCA_SIGNALS:-$repo/tests/pain/rca-signals.json}
+want=${PAIN_SCENARIOS_WANT:-}
+if [ -z "$want" ]; then
+    want=$(python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["rcas"]))' "$signals" 2>/dev/null) \
+        || { echo "FAIL: cannot count the RCAs in $signals" >&2; exit 2; }
+fi
 kind='' opts=()
 while [ $# -gt 0 ]; do
     case $1 in
