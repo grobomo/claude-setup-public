@@ -44,6 +44,21 @@ run "$(at '2026-12-21 23:00')"
 t "same day again: no report" '[ ! -f $T/d.ran ] && [ -f $T/r.ran ]'
 run "$(at '2026-12-22 06:35')"
 t "next day: report again" '[ -f $T/d.ran ]'
+# #2207: a daily job that exits 75 (GitHub blip) retries next tick,
+# at most 6 runs a day; one that exits 0 does not run again.
+printf 'b @06:30 5s %s/job %s/b.ran 75\n' "$T" "$T" >"$T/jobs"
+rb() { CI_HEALTH_STATE=$T/sb CI_HEALTH_JOBS=$T/jobs CI_HEALTH_NOW=$(at "2026-12-21 $1") bash "$D/run-ci-health.sh" 2>/dev/null; }
+rb 06:31; rm -f "$T"/b.ran; rb 06:36
+t "daily blip: runs again next tick" '[ -f $T/b.ran ]'
+for m in 41 46 51 56; do rm -f "$T"/b.ran; rb 06:$m; done
+t "daily blip: 6th run happened" '[ -f $T/b.ran ]'
+rm -f "$T"/b.ran; rb 07:01
+t "daily blip: no 7th run today" '[ ! -f $T/b.ran ]'
+CI_HEALTH_STATE=$T/sb CI_HEALTH_JOBS=$T/jobs CI_HEALTH_NOW=$(at "2026-12-22 06:31") bash "$D/run-ci-health.sh" 2>/dev/null
+t "daily blip: next day runs again" '[ -f $T/b.ran ]'
+printf 'g @06:30 5s %s/job %s/g.ran 0\n' "$T" "$T" >"$T/jobs"
+rb 06:31; rm -f "$T"/g.ran; rb 06:36
+t "daily ok: no second run" '[ ! -f $T/g.ran ]'
 # real job list with fake python: all three jobs start
 mkdir -p "$T/fake"
 sed -e "s|/usr/bin/python3|$T/fake/py|" "$D/run-ci-health.sh" >"$T/run.sh"

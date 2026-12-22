@@ -16,7 +16,7 @@ export GH=$T/gh BOARD=$T/board SECRETARY=$T/secretary BLOG=$T/blog
 # fake gh: runs list, or the jobs of run N
 cat > "$T/gh" <<'X'
 #!/bin/bash
-[ -n "${GH_FAIL:-}" ] && { echo "boom" >&2; exit 1; }
+[ -n "${GH_FAIL:-}" ] && { echo "${GH_FAIL/#1/boom}" >&2; exit 1; }
 if [[ "$*" =~ runs/([0-9]+)/jobs ]]; then cat "$FIX/jobs-${BASH_REMATCH[1]}.json"; else cat "$FIX/runs.json"; fi
 X
 # fake board: list prints $T/cards; add logs and prints the new card; is-open by file
@@ -113,5 +113,12 @@ has p90 "[('p90', 901"
 # 7 gh failure, bad usage
 OUT=$(GH_FAIL=1 "$S" 2>&1); rc=$?; [ "$rc" = 1 ] && ok || bad "gh fail rc $rc"
 has msg "gh failed: boom"
+# 7b a GitHub blip exits 75 (the runner retries); auth stays 1 (#2207)
+OUT=$(GH_FAIL="gh: Server Error (HTTP 502)" "$S" 2>&1); rc=$?
+[ "$rc" = 75 ] && ok || bad "HTTP 502 rc $rc: $OUT"
+OUT=$(GH_FAIL="dial tcp: i/o timeout" "$S" 2>&1); rc=$?
+[ "$rc" = 75 ] && ok || bad "timeout rc $rc: $OUT"
+OUT=$(GH_FAIL="gh: Bad credentials (HTTP 401)" "$S" 2>&1); rc=$?
+[ "$rc" = 1 ] && ok || bad "HTTP 401 rc $rc: $OUT"
 "$S" --foo >/dev/null 2>&1; [ $? = 2 ] && ok || bad "usage rc"
 echo "passed $pass, failed $fail"; [ "$fail" = 0 ]
