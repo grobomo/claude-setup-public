@@ -61,3 +61,8 @@ file-prefix /opt/claude-setup/modules/clock/clock.service.d/ 0644
 file-prefix /opt/claude-setup/modules/pain/ 0755
 file-prefix /opt/claude-setup/modules/pain/runbooks/ 0755
 /opt/claude-setup/modules/pain/install-pain-responder.sh
+
+
+# Phase 8 failover (#2147): fence-self and its installer.
+file-prefix /opt/claude-setup/modules/failover/ 0755
+/opt/claude-setup/modules/failover/install-failover.sh
