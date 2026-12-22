@@ -1,7 +1,7 @@
 #!/bin/sh
 # install-pain-responder.sh: root install of the pain responder unit
 # (#2145, part of #1728). The gsu step of
-# wiki/howto/install-pain-responder.md (steps file wiki/queue/2145.steps).
+# wiki/howto/install-pain-responder.md (steps file wiki/queue/2145.steps, .draft until allowlisted).
 #
 # Usage (as root, a gsu-run plan line):
 #   sh install-pain-responder.sh          install, enable, (re)start

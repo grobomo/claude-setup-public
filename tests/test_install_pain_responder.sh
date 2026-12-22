@@ -7,7 +7,9 @@
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 I=$D/modules/pain/install-pain-responder.sh
-Q=$D/wiki/queue/2145.steps
+# .draft until the allowlist has the pain prefix (manager step);
+# then renamed to 2145.steps. Q picks whichever exists.
+Q=$D/wiki/queue/2145.steps; [ -f "$Q" ] || Q=$Q.draft
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 printf '#!/bin/sh\necho "$*" >> %s/sc.log\n' "$T" > "$T/sc"; chmod +x "$T/sc"
 fails=0
