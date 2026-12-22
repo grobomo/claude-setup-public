@@ -123,6 +123,8 @@ Both are secrets: never print or paste them, and never write them into the repo.
 - GitHub token for the GitHub channel (an issue in the project repo): a fine-grained token, issues write only, in a file on the VPS, mode 0600.
 - ntfy topic (decision 0161): a long random topic name in a file on the VPS, mode 0600. The phone app subscribes to the topic.
 
+Then set `DEADMAN_CHANNELS` in the check's unit to three entries joined by commas: `file:DIR`, `ntfy:TOPIC_FILE` and `github:TOKEN_FILE:OWNER/REPO` (the two files from this step; full example in modules/deadman/README.md).
+
 ```
 umask 077
 read -rs X
@@ -130,8 +132,6 @@ printf %s "$X" \
   > ~/.config/deadman/ntfy-topic
 unset X
 ```
-
-Then set `DEADMAN_CHANNELS` in the check's unit to three entries joined by commas: `file:DIR`, `ntfy:TOPIC_FILE` and `github:TOKEN_FILE:OWNER/REPO` (the two files from this step; full example in modules/deadman/README.md).
 
 Check: `ls -l` shows `-rw-------`. Undo: delete the file; revoke the token on GitHub; use a new topic if it leaked.
 
