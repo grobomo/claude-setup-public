@@ -109,7 +109,7 @@ ENVX="env ROUTE_OWNER=owner"
 cat >"$T/bin/gh3" <<EOF
 #!/bin/bash
 case \$1 in
-  api) case \$2 in *matching-refs*) [ -e "$T/refs-fail" ] && exit 1; cat "$T/refs" 2>/dev/null; exit 0;; *) echo owner;; esac ;;
+  api) case \$2 in graphql) [ -e "$T/refs-fail" ] && exit 1; sed 's|^refs/heads/||' "$T/refs" 2>/dev/null; exit 0;; *) echo owner;; esac ;;
   pr) [ -e "$T/prs-fail" ] && exit 1; cat "$T/prs.\$(echo \$6 | tr / _)" 2>/dev/null; exit 0 ;;
   *) $T/bin/gh "\$@" ;;
 esac
@@ -123,9 +123,11 @@ t "RB1 no saved branch: branch from origin/main" '[ $RC = 0 ] && [[ $OUT == *"br
 echo "refs/heads/claude2/5-fix-thing" >"$T/refs"; rs claude2 5
 t "RB2 saved branch: continue on it, no fresh branch" '[[ $OUT == *"saved on branch claude2/5-fix-thing"* && $OUT != *"SHORT-NAME"* ]]'
 printf 'refs/heads/claude2/5-b\nrefs/heads/claude2/5-a\n' >"$T/refs"; rs claude2 5
-t "RB3 two branches: the first by name" '[[ $OUT == *"saved on branch claude2/5-a."* ]]'
+t "RB3 two branches: the newest (GitHub's first) wins (#1782)" '[[ $OUT == *"saved on branch claude2/5-b."* ]]'
 printf 'refs/heads/claude3/5-x\nrefs/heads/claude2/5-x;rm\nrefs/heads/claude2/50-x\n' >"$T/refs"; rs claude2 5
-t "RB4 other worker, odd name, other card: not used" '[[ $OUT == *"SHORT-NAME"* && $OUT != *"saved on"* ]]'
+t "RB4 other worker's branch used (#1782); odd name, other card: not" '[[ $OUT == *"saved on branch claude3/5-x."* ]]'
+printf 'refs/heads/claude2/5-x;rm\nrefs/heads/claude2/50-x\n' >"$T/refs"; rs claude2 5
+t "RB4b odd name, other card: not used" '[[ $OUT == *"SHORT-NAME"* && $OUT != *"saved on"* ]]'
 echo "refs/heads/claude2/5-x" >"$T/refs"; : >"$T/refs-fail"; rs claude2 5
 t "RB5 lookup fails: fresh start, not an error" '[ $RC = 0 ] && [[ $OUT == *"SHORT-NAME"* ]]'
 # #409: a branch whose PR is merged or closed is not resumed
