@@ -48,6 +48,9 @@ STATE = os.path.join(os.environ.get("STATE_DIR", os.path.expanduser(
 STEP = re.compile(r"^== step (\d+) \(([\w-]+)[^)]*\): ")
 EXIT = re.compile(r"^== step (\d+) exit (\d+)")
 SKIP = re.compile(r"^== step \d+ skipped")
+SKIP_FAIL = re.compile(r"^== step \d+ skipped \(check was fail\): "
+                       r"echo QUEUE-RESULT (\d+)\b")  # #2023
+AFTER_TRIES = int(os.environ.get("GSU_AFTER_TRIES", "3"))
 DONE = re.compile(r'^Script done .*COMMAND_EXIT_CODE="(\d+)"')
 STALE = int(os.environ.get("GSU_STALE_SECS", "300"))
 PROC = os.environ.get("GSU_PROC", "claude-sudo-window grant")
@@ -139,15 +142,29 @@ GATE_REFUSED = "refused by the evidence gate"
 VOICE = ("--as", "L4 service")
 
 
+def skip_text(lines):
+    """#2023: "(check was ok)" skips are the normal other branch of a
+    gate; only a "(check was fail)" skip means a check stopped a card."""
+    failed = []
+    for l in lines:
+        m = SKIP_FAIL.match(l)
+        if m and "#" + m.group(1) not in failed:
+            failed.append("#" + m.group(1))
+    other = sum(1 for l in lines if SKIP.match(l) and "(check was fail)" in l)
+    if not failed and not other:
+        return "every step passed"
+    names = " ".join(failed) if failed else "a card"
+    return (f"every step that ran passed; the check for {names} failed, "
+            "so its steps were skipped")
+
+
 def post_ok(run, d, lines, seen):
     """#231: a finished run with no failure -> one short note on each
     issue its plan names. A per-issue mark ("RUN#N") in the seen file
     stops repeats; a failed post is retried next pass. -> all posted?"""
     title, issues = plan_info(os.path.join(d, "plan.md"))
     when = f"{run[:4]}-{run[4:6]}-{run[6:8]} {run[9:11]}:{run[11:13]}"
-    sk = sum(1 for l in lines if SKIP.match(l))
-    res = (f"stopped at a check: {sk} step(s) skipped, nothing failed" if sk
-           else "every step passed")
+    res = skip_text(lines)
     ok = True
     for n in issues.split():
         if run + n in seen:
@@ -265,11 +282,12 @@ def is_queue_plan(title):
 def run_after(run, title):
     """#645: `approval-queue after RUN` once per run (state file): ok
     cards leave Pending approval without the manager. Output goes to
-    stderr (the timer's log). Marked even on failure: the run is "seen"
-    right after, so no retry would come; the manager can rerun by hand."""
+    stderr (the timer's log). #2023: marked done only on exit 0. A failure
+    is counted ("RUN:fail" lines) and retried on the next passes; after
+    AFTER_TRIES failures one secretary item is raised and it stops."""
     if not is_queue_plan(title):
         return
-    done = set(open(AFTER_STATE).read().split()) if os.path.exists(AFTER_STATE) else set()
+    done = open(AFTER_STATE).read().split() if os.path.exists(AFTER_STATE) else []
     if run in done:
         return
     try:
@@ -279,9 +297,21 @@ def run_after(run, title):
     except (OSError, subprocess.TimeoutExpired) as e:
         out, rc = str(e), 1
     print(f"watch-gsu-runs: after {run} exit {rc}: {out}", file=sys.stderr)
+    tries = done.count(run + ":fail") + (rc != 0)
+    mark = [run + ":fail"] if rc != 0 else [run]
+    if rc != 0 and tries >= AFTER_TRIES:
+        r = run_sec("add-local", "gsu-after-fail",
+                    f"gsu run {run}: approval-queue after failed {tries} times",
+                    f"`approval-queue after {run}` exit {rc} {tries} times; "
+                    "passed cards may still sit in Pending approval.\n"
+                    f"Last output:\n{out[-1500:]}")
+        if r.returncode != 0:  # not raised: keep counting, raise next pass
+            print("watch-gsu-runs: queue failed:", r.stderr.strip(), file=sys.stderr)
+            return
+        mark = [run + ":fail", run]  # give up: no more tries
     os.makedirs(os.path.dirname(AFTER_STATE), exist_ok=True)
     with open(AFTER_STATE, "a") as f:
-        f.write(run + "\n")
+        f.write("\n".join(mark) + "\n")
 
 
 def main():
@@ -292,9 +322,11 @@ def main():
     seen = set(open(STATE).read().split()) if os.path.exists(STATE) else set()
     rc = 0
     for run in runs[-3:]:  # only recent runs; older ones were seen or unreadable
-        if run in seen:
-            continue
         d = os.path.join(ROOT, run)
+        if run in seen:
+            # #2023: a failed `after` is retried on later passes
+            run_after(run, plan_info(os.path.join(d, "plan.md"))[0])
+            continue
         try:
             lines = open(os.path.join(d, "run.log"), encoding="utf-8",
                          errors="replace").read().splitlines()

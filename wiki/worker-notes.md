@@ -39,3 +39,7 @@ Format: `## YYYY-MM-DD #card: short title`, then two bullets: "- Wrong:" (what w
 ## 2026-12-21 #2005: repeat runs overloaded the shared host
 - Wrong: a flake proof ran 20-50 test copies in parallel (PR 1773 reports "load ~26"); the host has 2 CPUs and other workers, and the router held two of them back as host-busy meanwhile.
 - Rule: repeat runs go one after another under `nice -n 10`, at most 2 at a time; for many tries, shrink the repro (a micro-repro loop) instead of running the full test in parallel.
+
+## 2026-12-21 #2023: read step output as text, not ASCII
+- Wrong: `approval-queue` read run.log as strict ASCII, so one UTF-8 byte in step output made `after` die and left passed cards in Pending approval; the watcher then marked the run done anyway, and its note called a "(check was ok)" skip "stopped at a check".
+- Rule: only plan.md is strict ASCII; read run.log with `errors="replace"`. A watcher marks work done only on success (retry, cap, then alert), and a note text covers every branch of the log it summarises.

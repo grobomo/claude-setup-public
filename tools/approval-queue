@@ -442,8 +442,7 @@ def passed_before(n, section):
         try:
             plan = open(os.path.join(SUDO_LOG_DIR, d, "plan.md"),
                         encoding="ascii").read()
-            log = undent(open(os.path.join(SUDO_LOG_DIR, d, "run.log"),
-                              encoding="ascii").read())
+            log = undent(read_log(os.path.join(SUDO_LOG_DIR, d, "run.log")))
         except (OSError, UnicodeDecodeError):
             continue
         if section in plan and results(plan, log).get(n) == "ok":
@@ -529,6 +528,14 @@ def read(path):
         die(f"cannot read {path}: {e}")
 
 
+def read_log(path):
+    """run.log text. Step output is any text (a UTF-8 byte is normal, #2023),
+    so decode loosely; results() trusts only gsu's own ASCII step headers.
+    Raises OSError."""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
 def sha(text):
     return hashlib.sha256(text.encode("ascii")).hexdigest()
 
@@ -593,7 +600,10 @@ def inputs(args):
             die("RUNID: letters, digits, . _ - only", 2)
         d = os.path.join(SUDO_LOG_DIR, args[0])
         args = [os.path.join(d, "plan.md"), os.path.join(d, "run.log")]
-    return args[0], undent(read(args[1]))
+    try:
+        return args[0], undent(read_log(args[1]))
+    except OSError as e:
+        die(f"cannot read {args[1]}: {e}")
 
 
 def results(plan, log):
