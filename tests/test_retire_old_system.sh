@@ -25,7 +25,7 @@ esac
 FAKE
 chmod +x "$F/tools/phase5-measure" "$T/sysctl" "$F/modules/cutover/retire-old-system.sh"
 reset() {
-  rm -f "$T"/calls "$T"/st/retire-old-system.disabled "$T"/home/.claude/settings.json.bak-retire
+  rm -f "$T/home/.claude/settings.json" "$T"/calls "$T"/st/retire-old-system.disabled "$T"/home/.claude/settings.json.bak-retire
   echo enabled >"$T/units/wake.timer"; echo enabled >"$T/units/route.timer"
   echo disabled >"$T/units/old.timer"; rm -f "$T/units/gone.timer"
   cat >"$T/home/.claude/settings.json" <<'J'
@@ -67,6 +67,28 @@ out=$(R 'a;b'); rc=$?
 check "bad user: usage, rc 2" '[ $rc = 2 ]'
 out=$(RETIRE_NO_ROOT_CHECK=0 R "$U"); rc=$?
 [ "$(id -u)" = 0 ] || check "non-root refused" '[ $rc = 1 ] && echo "$out" | grep -q "run as root"'
+
+# as root: every RETIRE_* name is refused (faked root; names only in output)
+reset
+out=$(RETIRE_FAKE_ROOT=1 R "$U"); rc=$?
+check "root: RETIRE_* variables refused, no change" '[ $rc = 1 ] && echo "$out" | grep -q "refused: test variables" && echo "$out" | grep -q RETIRE_SYSCTL && [ ! -f "$T/calls" ] && grep -q keep-working "$RETIRE_SETTINGS"'
+out=$(env -i PATH="$PATH" RETIRE_FAKE_ROOT=1 "$F/modules/cutover/retire-old-system.sh" "$U" 2>&1); rc=$?
+check "root: a lone RETIRE_FAKE_ROOT is refused too" '[ $rc = 1 ] && echo "$out" | grep -q "refused: test variables"'
+# symlinks at settings, backup, ledger are refused
+reset; mv "$RETIRE_SETTINGS" "$T/real.json"; ln -s "$T/real.json" "$RETIRE_SETTINGS"
+out=$(R "$U"); rc=$?
+check "symlink at settings refused" '[ $rc = 1 ] && echo "$out" | grep -q "is a symlink" && [ ! -f "$T/calls" ]'
+reset; ln -s "$T/target" "$RETIRE_SETTINGS.bak-retire"
+out=$(R "$U"); rc=$?
+check "dangling symlink at backup refused, target not created" '[ $rc = 1 ] && echo "$out" | grep -q "is a symlink" && [ ! -e "$T/target" ]'
+out=$(R --undo "$U"); rc=$?
+check "symlink at backup refused on undo too" '[ $rc = 1 ] && [ ! -e "$T/target" ]'
+reset; ln -s "$T/target" "$T/st/retire-old-system.disabled"
+out=$(R "$U"); rc=$?
+check "symlink at ledger refused" '[ $rc = 1 ] && [ ! -e "$T/target" ] && [ ! -f "$T/calls" ]'
+reset
+out=$(R "$U"); rc=$?
+check "settings written by temp file and move: no temp left, mode kept" '[ $rc = 0 ] && [ "$(ls "$T"/home/.claude | wc -l)" = 2 ]'
 
 # the pinned list is the inventory's fold/retire set
 inv=$("$ROOT/tools/inventory-timers" --plan | sed 's/.*now //' | sort)
