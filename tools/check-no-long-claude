@@ -4,10 +4,17 @@
 # (no args, no env: they can hold secrets). Read only (ps).
 # Exit 0 none, 1 at least one, 2 ps failed.
 # NO_LONG_CLAUDE_MAX_MIN=N changes the limit (default 35).
+# Exit 1 also raises one pain signal (#1975): kind past_due, source
+# rca.0029 (a worker over its time limit; tests/pain/rca-signals.json).
+# PAIN_CMD overrides tools/pain-raise (tests). A pain failure never
+# changes the exit code.
 max=${NO_LONG_CLAUDE_MAX_MIN:-35}
 case $max in '' | *[!0-9]*) echo "bad NO_LONG_CLAUDE_MAX_MIN" >&2; exit 2 ;; esac
 out=$(ps -eo pid=,etimes=,comm=) || { echo "ps failed" >&2; exit 2; }
 found=$(echo "$out" | awk -v max="$max" '$3 == "claude" && $2 > max * 60 { printf "pid=%d age=%dm\n", $1, $2 / 60 }')
 [ -z "$found" ] && exit 0
 echo "$found"
+"${PAIN_CMD:-$(dirname "$0")/pain-raise}" --kind past_due --source rca.0029 \
+  --subject "claude process" --severity 2 --evidence "$found" \
+  --retry-s 0 >/dev/null 2>&1 || true
 exit 1
