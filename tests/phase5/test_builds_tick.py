@@ -21,10 +21,13 @@ bs = bt.shadow  # a mutant of builds_shadow is tested in test_builds_shadow.py
 
 
 class FakeHub:
-    def __init__(self, tasks):
+    def __init__(self, tasks, journal=None):
         self.tasks, self.by_key, self.writes = tasks, {}, []
+        self.journal = journal or {}
 
     def get(self, path):
+        if path.startswith("/journal"):
+            return 200, {"entries": self.journal.get(path.split("=", 1)[1], [])}
         return 200, {"tasks": self.tasks}
 
     def post(self, path, body, key=None):
@@ -79,6 +82,35 @@ class Tick(unittest.TestCase):
         self.heartbeat([1, 9])
         c = self.classes(self.run_tick(FakeHub([task(1)])))
         self.assertEqual(c, {"card:1": "match", "card:9": "missing"})
+
+    def test_blocked_label_only_in_journal_is_unsafe(self):
+        self.switch("shadow")
+        hub = FakeHub([task(1, labels=[])], {"t1": [
+            {"type": "board.update", "body": {"labels": ["blocked"]}}, {"type": "other", "body": {"labels": []}}]})
+        self.assertEqual(self.classes(self.run_tick(hub)), {"card:1": "unsafe"})
+
+    def test_own_pr_waiting_comes_from_heartbeat_review(self):
+        self.switch("shadow")
+        with open(self.hb, "w") as f:
+            json.dump({"time": 1000, "routes": [], "review": [{"card": 2}]}, f)
+        hub = FakeHub([task(1, pr=11), task(2, pr=12)])
+        self.assertEqual(self.classes(self.run_tick(hub)), {"card:1": "unsafe", "card:2": "extra"})
+
+    def test_run_that_started_and_ended_between_ticks_is_started(self):
+        self.switch("shadow")
+        with open(os.path.join(self.d, "as-w1.log"), "w") as f:
+            f.write("1970-01-01T00:16:00+0000\troute-1\tstart\tx\n"
+                    "1970-01-01T00:16:30+0000\troute-1\tend\trc=0\n"
+                    "1969-12-31T00:16:00+0000\troute-2\tstart\tx\n")
+        c = self.classes(self.run_tick(FakeHub([task(1), task(2)])))
+        self.assertEqual(c, {"card:1": "match", "card:2": "extra"})
+
+    def test_board_priorities_order_picks_and_null_does_not_crash(self):
+        ids, _ = bt.would_start([task(1, priority=None), task(2, priority="P3"), task(3, priority="P0")])
+        self.assertEqual(ids, [3, 2, 1])
+        ids, _ = bt.would_start([task(1, priority="P3"), task(2, priority="P3")],
+                                lambda tid: [{"type": "board.update", "body": {"priority": "P0"}}] if tid == "t2" else [])
+        self.assertEqual(ids, [2, 1])
 
     def test_repeat_tick_adds_no_duplicates(self):
         self.switch("shadow")
