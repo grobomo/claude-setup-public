@@ -10,6 +10,8 @@ Spec string (env DEADMAN_CHANNELS): comma separated entries:
   file:DIR
   ntfy:TOPIC_FILE              (base URL: env DEADMAN_NTFY_URL, default https://ntfy.sh)
   github:TOKEN_FILE:OWNER/REPO (base URL: env DEADMAN_GITHUB_API, default https://api.github.com)
+  hc:URL_FILE                  (URL_FILE: https://hc-ping.com/PING_KEY; env DEADMAN_HC_URL replaces
+                                scheme and host, for tests; state: DEADMAN_DIR/hc-slugs.json)
 Secret files are read at send time and must be regular files (no symlink), owned
 by the running user, mode 0600 or stricter. The secret never goes into an error.
 """
@@ -141,6 +143,85 @@ class GithubChannel(Channel):
             post("PATCH", "%s/%d" % (base, num), {"state": "closed"})
 
 
+HC_BODY_MAX = 100000  # Healthchecks stores the first 100 kB of a ping body (docs/http_api)
+
+
+def hc_slug(key):
+    """Alert key -> check slug: lowercase, [a-z0-9-], anything else becomes '-'."""
+    return re.sub(r"[^a-z0-9-]", "-", str(key).lower()) or "-"
+
+
+class HcChannel(Channel):
+    """One Healthchecks check per alert key (slug URLs, auto-created with ?create=1).
+    alert: POST URL/SLUG/fail with the text; recovered: POST URL/SLUG (success).
+    A ping cannot set period or grace (docs/autoprovisioning), so an auto-created
+    check (1 day + 1 h) would alert as late once recovered. tick() therefore sends
+    a success ping, each run, to every known slug whose alert is closed."""
+
+    def __init__(self, url_file):
+        self.url_file = url_file
+        self.name = "hc:" + url_file
+
+    def _state(self):
+        d = os.environ.get("DEADMAN_DIR") or os.path.expanduser("~/deadman")
+        return os.path.join(d, "hc-slugs.json")
+
+    def _load(self):
+        try:
+            with open(self._state()) as f:
+                v = json.load(f)
+            return v if isinstance(v, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _save(self, known):
+        os.makedirs(os.path.dirname(self._state()), exist_ok=True)
+        write_atomic(self._state(), json.dumps(known, sort_keys=True))
+
+    def _ping(self, slug, suffix, text):
+        url = read_secret(self.url_file).rstrip("/")
+        parts = urllib.parse.urlsplit(url)
+        key = parts.path.strip("/").rsplit("/", 1)[-1]
+        if not key or not parts.scheme:
+            raise RuntimeError("hc url file %s: want https://hc-ping.com/PING_KEY" % self.url_file)
+        base = os.environ.get("DEADMAN_HC_URL", "").rstrip("/") or (parts.scheme + "://" + parts.netloc)
+        full = "%s%s/%s%s?create=1" % (base, parts.path.rstrip("/"), slug, suffix)
+        body = text.encode("utf-8")[:HC_BODY_MAX]
+        try:
+            http("POST", full, {"Content-Type": "text/plain; charset=utf-8"}, body, url)
+        except Exception as e:  # noqa: BLE001 - the ping key is in the URL: scrub it from any error
+            raise RuntimeError(str(e).replace(url, "***").replace(key, "***")) from None
+
+    def send(self, kind, text, key):
+        slug = hc_slug(key)
+        self._ping(slug, "/fail" if kind == "alert" else "", text)
+        known = self._load()
+        known[slug] = "open" if kind == "alert" else "closed"
+        self._save(known)
+
+    def tick(self, open_keys):
+        """Success ping for each known closed slug, so it never goes late."""
+        skip = {hc_slug(k) for k in open_keys}
+        for slug, state in sorted(self._load().items()):
+            if state == "closed" and slug not in skip:
+                self._ping(slug, "", "deadman: no open alert for this key")
+
+
+def tick(channels, open_keys):
+    """Quiet-tick hook for backends that need it (hc). Never raises; returns {name: error}."""
+    result = {}
+    for ch in channels:
+        fn = getattr(ch, "tick", None)
+        if fn is None:
+            continue
+        try:
+            fn(open_keys)
+            result[ch.name] = None
+        except Exception as err:  # noqa: BLE001 - a failed tick never fails the run
+            result[ch.name] = "%s: %s" % (type(err).__name__, err)
+    return result
+
+
 def parse_channels(spec):
     out = []
     for part in (spec or "").split(","):
@@ -152,6 +233,8 @@ def parse_channels(spec):
             out.append(FileChannel(arg))
         elif scheme == "ntfy" and arg:
             out.append(NtfyChannel(arg))
+        elif scheme == "hc" and arg:
+            out.append(HcChannel(arg))
         elif scheme == "github":
             path, _, repo = arg.rpartition(":")
             if not path or not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):

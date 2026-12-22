@@ -7,6 +7,8 @@ python3 -I tests/deadman/test_channels.py 2>&1 | tail -n 3
 [ "${PIPESTATUS[0]}" = 0 ] || fails=$((fails + 1))
 python3 -I tests/deadman/test_backends.py 2>&1 | tail -n 3
 [ "${PIPESTATUS[0]}" = 0 ] || fails=$((fails + 1))
+python3 -I tests/deadman/test_hc.py 2>&1 | tail -n 3
+[ "${PIPESTATUS[0]}" = 0 ] || fails=$((fails + 1))
 for s in deadman-stopped-clock vps-stopped; do
     out=$(tests/harness/run-scenario "$s"); rc=$?
     echo "$s: rc=$rc $out"
@@ -34,5 +36,9 @@ mut "loose secret mode accepted" modules/deadman/channels.py 'if st.st_mode & 0o
 mut "github dedupe off" modules/deadman/channels.py '            if num is None:' '            if True:' -- python3 -I tests/deadman/test_backends.py
 # 7: recovered does not close
 mut "recovered keeps issue open" modules/deadman/channels.py '{"state": "closed"}' '{"state": "open"}' -- python3 -I tests/deadman/test_backends.py
+mut "hc alert without /fail" modules/deadman/channels.py '"/fail" if kind == "alert" else ""' '""' -- python3 -I tests/deadman/test_hc.py
+mut "hc tick pings open keys" modules/deadman/channels.py 'if state == "closed" and slug not in skip:' 'if True:' -- python3 -I tests/deadman/test_hc.py
+mut "hc key not scrubbed" modules/deadman/channels.py '.replace(url, "***").replace(key, "***")' '' -- python3 -I tests/deadman/test_hc.py
+mut "hc body not cut" modules/deadman/channels.py '[:HC_BODY_MAX]' '' -- python3 -I tests/deadman/test_hc.py
 [ $fails = 0 ] && echo "ok: deadman tests" || echo "FAIL: $fails"
 exit $((fails > 0))
