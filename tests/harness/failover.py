@@ -16,7 +16,7 @@ hubpromote W SIDE --from N --to M, stale W (alert: ping older than 35 min on the
 Each host has its own fake clock file W/SIDE.clock. HARNESS_FREEZE_CLOCK=1 stops time.
 Exit 0 pass, 1 fail.
 """
-import json, os, shlex, signal, sqlite3, subprocess, sys, tempfile, threading, time
+import json, os, shlex, shutil, signal, sqlite3, subprocess, sys, tempfile, threading, time
 
 ME = os.path.abspath(__file__)
 PY = sys.executable
@@ -287,7 +287,7 @@ class World:
                     os.kill(int(open(os.path.join(self.d, f)).read()), signal.SIGKILL)
                 except (OSError, ValueError):
                     pass
-        subprocess.run(["rm", "-rf", self.d])
+        shutil.rmtree(self.d, True)
 
 
 STEP_KILLS = ["check", "fence", "epoch", "restore", "clock", "announce"]

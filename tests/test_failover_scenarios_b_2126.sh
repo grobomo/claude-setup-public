@@ -10,7 +10,7 @@ mut() {   # mut SCENARIO FILE OLD NEW: the mutated copy must fail SCENARIO
     case $out in CAUGHT*) ;; *) fails=$((fails + 1)) ;; esac
 }
 for n in double-promote promote-kill vps-dies rollback clock-jump full-cycle; do
-    out=$(tests/harness/run-scenario failover-$n 2>&1 | grep -E "^(ok|FAIL):"); rc=$?
+    out=$(tests/harness/run-scenario failover-$n 2>&1 | grep -E "^(ok|FAIL):")
     echo "failover-$n: $out"
     case $out in "ok: "*) ;; *) fails=$((fails + 1)) ;; esac
 done
