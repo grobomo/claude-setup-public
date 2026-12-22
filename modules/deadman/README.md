@@ -34,6 +34,10 @@ On the receiving host, one line per sender in `~/.ssh/authorized_keys` (OpenSSH 
 
 ## Channels (`channels.py`)
 
-One interface, `Channel.send(kind, text, key)`. Built here: the file backend (`DEADMAN_CHANNELS=file:DIR,file:DIR2`), used by the tests. Open (step 3b, depends on the manager's pick on #1728): the GitHub backend (issue in the project repo, needs the VPS token) and the second channel, ntfy recommended. The ntfy pick still needs a decision record and a rule 6 review; neither is written here.
+One interface, `Channel.send(kind, text, key)`. Three backends, set in `DEADMAN_CHANNELS` (comma separated):
+
+Example (one line in the unit): `DEADMAN_CHANNELS=file:/var/lib/deadman/out,ntfy:/home/U/.config/deadman/ntfy-topic,github:/home/U/.config/deadman/gh-token:OWNER/REPO`.
+
+`file:DIR` writes a file per alert. `ntfy:TOPIC_FILE` POSTs the text to `DEADMAN_NTFY_URL` (default `https://ntfy.sh`) with `Title` and `Priority` headers (alert high, recovered default). `github:TOKEN_FILE:OWNER/REPO` opens one issue per key (a hidden marker in the body stops a retry opening a twin); recovered comments and closes it. It uses the REST API through urllib, base `DEADMAN_GITHUB_API` (default `https://api.github.com`). Secret files are read at send time and refused if a symlink, not owned by the running user, or group/other readable; the secret never appears in an error. Each HTTP call times out at 10 s. One failing backend never stops the others (`deliver()`).
 
 Tests: `bash tests/test_deadman.sh` (unit tests, scenarios `deadman-stopped-clock` for E4 and `vps-stopped`, two mutations).

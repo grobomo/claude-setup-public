@@ -5,6 +5,8 @@ cd "$(dirname "$0")/.." || exit 1
 fails=0
 python3 -I tests/deadman/test_channels.py 2>&1 | tail -n 3
 [ "${PIPESTATUS[0]}" = 0 ] || fails=$((fails + 1))
+python3 -I tests/deadman/test_backends.py 2>&1 | tail -n 3
+[ "${PIPESTATUS[0]}" = 0 ] || fails=$((fails + 1))
 for s in deadman-stopped-clock vps-stopped; do
     out=$(tests/harness/run-scenario "$s"); rc=$?
     echo "$s: rc=$rc $out"
@@ -26,5 +28,11 @@ mut "ok clears fail" modules/deadman/deadman-record 'if state == "fail":' 'if st
 mut "record runs the original command" modules/deadman/deadman-record '    line = sys.stdin.readline(200)  # SSH_ORIGINAL_COMMAND is deliberately ignored' '    line = sys.stdin.readline(200); os.system(os.environ.get("SSH_ORIGINAL_COMMAND", "true"))' -- python3 -I tests/deadman/test_channels.py
 # 4: the threshold is 30 min -> the scenario must fail
 mut "threshold 30 min" modules/deadman/deadman-check 'STALE = 35 * 60' 'STALE = 30 * 60' -- tests/harness/run-scenario deadman-stopped-clock
+# 5: a group-readable secret file is accepted
+mut "loose secret mode accepted" modules/deadman/channels.py 'if st.st_mode & 0o077:' 'if False:' -- python3 -I tests/deadman/test_backends.py
+# 6: a retry opens a twin issue
+mut "github dedupe off" modules/deadman/channels.py '            if num is None:' '            if True:' -- python3 -I tests/deadman/test_backends.py
+# 7: recovered does not close
+mut "recovered keeps issue open" modules/deadman/channels.py '{"state": "closed"}' '{"state": "open"}' -- python3 -I tests/deadman/test_backends.py
 [ $fails = 0 ] && echo "ok: deadman tests" || echo "FAIL: $fails"
 exit $((fails > 0))
