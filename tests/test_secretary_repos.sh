@@ -33,7 +33,7 @@ G
 chmod +x "$T/gh"
 mkdir -p "$T/home/.config/claude-setup"; echo "REPO=o/a" > "$T/home/.config/claude-setup/board.env"
 printf '#!/bin/sh\necho "$*" >> "%s/board.log"\n' "$T" > "$T/board"; chmod +x "$T/board"
-export HOME=$T/home GH=$T/gh FAKE=$T/fake.json SECRETARY_DB=$T/s.db BOARD_CMD=$T/board DISCOVER_MIN=0
+export HOME=$T/home GH=$T/gh FAKE=$T/fake.json SECRETARY_DB=$T/s.db BOARD_CMD=$T/board DISCOVER_MIN=0 PAIN_CMD=true
 unset REPO
 S="python3 -I $ROOT/tools/secretary"
 C=$T/home/.config/claude-setup/repos.conf
