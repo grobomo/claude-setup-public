@@ -118,6 +118,14 @@ class T(unittest.TestCase):
         channels.tick([self.ch], ["b2"], ["backup"])
         self.assertEqual(self.paths(), ["/%s/deadman-ping?create=1" % KEY])
 
+    def test_open_alert_not_yet_sent_is_not_pinged(self):
+        """The slug is still 'closed' (alert delivery pending) but deadman-check says the type is open."""
+        self.clock(10000)
+        self.ch.send("alert", "p", "1", topic="ping"); self.ch.send("recovered", "ok", "1", topic="ping")
+        LOG.clear()
+        channels.tick([self.ch], ["2"], ["ping"])
+        self.assertEqual(LOG, [])
+
     def test_tick_once_an_hour(self):
         self.clock(50000)
         self.ch.send("alert", "p", "1", topic="ping"); self.ch.send("recovered", "ok", "1", topic="ping")
