@@ -1,4 +1,4 @@
-# Lesson: receive-backup tests fail on a host above 80% disk; set RECEIVE_DISK_MAX_PCT (#2070)
+# Lesson: receive-backup tests pin the disk with RECEIVE_FAKE_DISK_PCT=1 so a full host cannot fail them (#2070)
 Topics: testing
 
-Test_receive_backup.py, test_ship_backup.py and test_ssh_forced_command.sh do not fake the disk, so on a worker host at 82% disk they fail with "disk 82% >= 80%" before any change. Run them with RECEIVE_DISK_MAX_PCT=99 (test_disk_full then fails by design). They stay unchanged (#2108): pinning the disk in them is its own card. Check main first to tell your failures from the host's.
+Receive-backup refuses a write at 80% disk or more. On a worker host at 82% disk the restore tests would fail with "disk 82% >= 80%" before any change. So test_receive_backup.py, test_ship_backup.py and test_ssh_forced_command.sh pin RECEIVE_FAKE_DISK_PCT=1 (the same idea as RESTORE_FAKE_DISK_PCT in test_restore_hub.py, #2102). test_disk_full sets its own RECEIVE_FAKE_DISK_PCT=80 and still passes. A new test that runs receive-backup must set the pin too (#2108).
