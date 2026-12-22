@@ -9,7 +9,7 @@ transaction, so it never calls that read: one wins (201), one is refused
 (HubError conflict). A claim that reads first and trusts it lets both win.
 Calls Routes directly (the hub's request lock would hide the race). Stdlib only.
 """
-import os, sys, tempfile, threading, unittest
+import os, shutil, sys, tempfile, threading, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HUBDIR = os.path.join(HERE, "..", "..", "modules", "hub")
@@ -20,6 +20,7 @@ import hub, routes, store  # noqa: E402
 class T(unittest.TestCase):
     def test_two_claims_in_forced_window(self):
         d = tempfile.mkdtemp(prefix="hub-window-")
+        self.addCleanup(shutil.rmtree, d, True)
         s = store.Store(os.path.join(d, "hub.db"), hub.Clock())
         r = routes.Routes(s, threading.Condition(s.lock), None)
         tid = r.r_post_tasks("w", {}, {}, {"title": "x"})[1]["id"]
