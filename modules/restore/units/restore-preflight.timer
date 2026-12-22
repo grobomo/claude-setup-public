@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the restore preflight once a day
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target
