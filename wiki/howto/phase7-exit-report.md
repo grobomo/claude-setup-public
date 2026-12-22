@@ -85,12 +85,30 @@ ok: restore drill dry run
 
 With the disk limit raised, the dry run passes: case 1 meets all targets, case 2 (slow restore, 4000 s) fails as it must, case 3 (kill while waiting) restarts the units. The real X6 is **waiting for the manager**.
 
-## Gaps found (not fixed here)
+## Gaps found
 
-1. Disk guard makes tests/restore and the drill dry run host dependent: both fail on a host above 80% disk. Fix: tests set `RESTORE_FAKE_DISK_PCT` and `RECEIVE_FAKE_DISK_PCT` (the dry run too). Note the unit tests overwrite `RECEIVE_DISK_MAX_PCT` themselves, so raising it from outside does not help.
-2. The card and plan name pytest, which is not installed; run the tests with unittest or install pytest.
-3. The dry run prints "over the 35 min limit" for an alert at 36 min, while the pass rule is 37 min (wording only).
-4. After the disk fix, tests/restore needs a re-run on a host with room, to show X3 passing.
+1. Disk guard makes tests/restore and the drill dry run host dependent. Fixed in #2102 (fake disk env vars).
+
+## Fixed (#2136)
+
+2. pytest: the plan (wiki/plans/rebuild-phase-7.md) has no pytest command left; the tests run with unittest (below).
+3. Dry run wording: it now prints the limit from the pass rule ("under the 37 min limit", from `ALERT_MAX`, 2220 s), not a fixed "35 min".
+4. X3 re-run on this host (disk above 80%) with the fake disk vars, under nice: PASS.
+
+```
+$ export RESTORE_FAKE_DISK_PCT=10
+$ export RECEIVE_FAKE_DISK_PCT=10
+$ nice python3 -I -m unittest \
+    discover -s tests/restore \
+    -p 'test_*.py'
+Ran 72 tests in 40.791s
+OK
+$ bash tests/live/\
+    restore-drill-dry-run.sh
+alert delay 2160s (under the
+37 min limit)
+ok: restore drill dry run
+```
 
 ## Open items (manager)
 

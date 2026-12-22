@@ -112,8 +112,8 @@ done
 
 if [ -n "$t_alert" ]; then
     delay=$((t_alert - t_ping))
-    side=over; [ "$delay" -le 2100 ] && side=under
-    echo "alert delay ${delay}s ($side the 35 min limit)"
+    side=over; [ "$delay" -le "$ALERT_MAX" ] && side=under
+    echo "alert delay ${delay}s ($side the $((ALERT_MAX / 60)) min limit)"
     [ "$delay" -le "$ALERT_MAX" ] || miss "alert came ${delay}s after the last ping (max $ALERT_MAX)"
     took=$((t_done - t_alert))
     echo "restore took ${took}s after the alert"
