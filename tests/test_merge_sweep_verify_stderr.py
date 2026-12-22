@@ -5,10 +5,11 @@
 (b) a refused verify logs the refusal's stderr line;
 (c) the verify-failed alert queues in a real secretary db (rc 0).
 Fake gh, temp db; never the live board."""
-import contextlib, io, importlib.machinery, importlib.util, os, sys, tempfile
+import atexit, shutil, contextlib, io, importlib.machinery, importlib.util, os, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 T = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, T, True)
 fails = 0
 
 
@@ -42,7 +43,8 @@ gh = script("gh", "#!/bin/sh\ncase \"$*\" in *full_name*) echo o/r;;"
 sec = script("sec", f"#!/bin/sh\nexec python3 -I {ROOT}/tools/secretary \"$@\"\n")
 os.environ.update(GH=gh, REPO="o/r", SECRETARY_DB=os.path.join(T, "s.db"),
                   LINK_REPO="", BOARD_CMD="", CLAUDE_AGENT="claude",
-                  SECRETARY=sec, STATE_DIR=T, CLAIM_GATE_HOOK="/nonexistent")
+                  SECRETARY=sec, STATE_DIR=T, CLAIM_GATE_HOOK="/nonexistent",
+                  PAIN_CMD="true")
 sweep = load("sweep", os.path.join(ROOT, "tools", "route-merge-green-prs"))
 board = load("board", os.path.join(ROOT, "tools", "board"))
 board.conf = lambda: {"REPO": "o/r"}

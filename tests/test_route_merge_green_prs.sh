@@ -8,6 +8,7 @@
 set -u
 export FILES_GIT_REMOTE=off  # #1587: these cases use the fake gh compare
 export REVIEW_GATE=block  # old cases; #948 block unsets it
+export PAIN_CMD=true  # #2054: secretary raises pain (#1989); no real call
 unset PUBLIC_REPO  # #777: the caller's PUBLIC_REPO beats board.env in the sweep
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
