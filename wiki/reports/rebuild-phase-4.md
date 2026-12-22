@@ -1,7 +1,7 @@
 # Phase 4 exit report: runner, hooks and manual session on the real hub (#1955, part of #1728)
-<!-- Index: Report: rebuild Phase 4 exit tests with pasted runs on the real hub (#1955) || real mirror and brief disagree on field names; worker-account check is a manager step -->
+<!-- Index: Report: rebuild Phase 4 exit tests with pasted runs on the real hub (#1955) || 4b mirror field names fixed and rerun; worker-account check is a manager step -->
 
-Status: all five exit scenarios pass unchanged on the real hub. **Two items are open: (1) with the mirror written by the real Phase 2 clock code, the session brief loses the user items and the handoff (field-name mismatch, below); (2) the live worker-account check is a manager step, not run.**
+Status: all five exit scenarios pass on the real hub, including 4b with the mirror written by the real clock code (rerun on main 43137c18, 2026-12-21, after #1934). **One item is open: the live worker-account check is a manager step, not run.** The field-name mismatch found in the first run is fixed (section 4b).
 
 Plan: wiki/plans/rebuild-phase-4.md, "How each exit test runs" and step 13. How-to: wiki/howto/run-a-task-through-the-runner.md. All runs on 2026-12-21, fresh checkout of main, host-direct (podman is not installed here), `--target hub` (modules/hub/hub.py, real SQLite store in a temp dir), fake clock. Output is pasted as printed; only the last lines are kept.
 
@@ -11,7 +11,7 @@ Plan: wiki/plans/rebuild-phase-4.md, "How each exit test runs" and step 13. How-
 | 2 | runner-kill-9 | pass |
 | 3 | hooks-shadow | pass |
 | 4 | manual-session | pass |
-| 4b | hub stopped, real mirror | blocker |
+| 4b | hub stopped, real mirror | pass (rerun, was blocker) |
 | 5 | banner-bell | pass |
 | - | worker account | manager step |
 
@@ -83,22 +83,44 @@ run 2 ok (mirror)
 run 3 ok (none)
 ```
 
-### 4b. Real hub stopped, mirror from the real clock code: blocker
+### 4b. Real hub stopped, mirror from the real clock code: pass (rerun)
 
-The plan asks to repeat run 2 with the mirror written by Phase 2's real clock code. I ran a throwaway copy of the scenario (not committed) that calls `modules/clock/tick.py` with `HUB_MIRROR` set against the real hub, advances the fake clock 7 min, kills the hub, then runs `modules/runner/session-brief`:
+First run (#1955): blocker. `modules/clock/mirror.py` wrote `user_waiting` and `journal` while `session-brief` read `waiting_user` and `newest_journal`, so the brief lost the user items and the handoff. #1934 changed the writer to the reader's names (and keeps handoffs of running tasks) and changed `manual-session` run 2 to write its mirror with `modules/clock/tick.py` (`HUB_MIRROR`) against the live hub, so the format is tested, not assumed.
+
+Rerun on main 43137c18: `tests/harness/run-scenario --target hub manual-session` (exit 0): run 1 ok (hub), run 2 ok (mirror), run 3 ok (none). Run 2 asserts every part below. To show the brief, I ran a throwaway copy of the scenario (not committed) that also prints run 2's brief, hub killed and clock moved 7 min (exit 0, lines cut to 60 columns):
 
 ```
 == SESSION BRIEF ==
-Source: mirror, 7 min old (hub not
-  answering; may be stale)
+Source: mirror, 7 min old (hub not answering; may be stale)
 
-FAIL: output lacks: WAITING FOR
-  USER (1)
+== OPEN CASES (1) ==
+c-1 disk: <<<UNTRUSTED-DATA case
+CASE-TEXT
+UNTRUSTED-DATA>>>
+
+== RUNNING TASKS (1) ==
+t-1: <<<UNTRUSTED-DATA task title
+TASK-TITLE
+UNTRUSTED-DATA>>>
+
+== LAST HANDOFF ==
+<<<UNTRUSTED-DATA handoff
+[t-1] HANDOFF-TEXT
+UNTRUSTED-DATA>>>
+
+== WAITING FOR USER (1) ==
+from harness: <<<UNTRUSTED-DATA message
+USER-ITEM
+UNTRUSTED-DATA>>>
+
+== RECENT JOURNAL (last 5) ==
+<<<UNTRUSTED-DATA journal
+[tick] {"now": 1700000000}
+[handoff] HANDOFF-TEXT
+UNTRUSTED-DATA>>>
 ```
 
-Cause (read from the code): `modules/clock/mirror.py` `read_body` writes the keys `user_waiting` and `journal` (and only `task=clock` entries), while `session-brief` `render` reads `waiting_user` and `newest_journal`. The scenario's hand-written mirror uses the reader's names, so it passes and hides the gap. Effect: with the hub down, a hand-started session sees cases and running tasks but no waiting user items and no last handoff. Source and age are right.
-
-Fix (next card, not done here: this card touches only this report): pick one set of names, change the writer or the reader, and make `manual-session` run 2 write its mirror with `tick.py` so the format is tested, not assumed. The journal part also needs the writer to keep handoffs, not only clock entries.
+Source and age are right, and the waiting user item and the last handoff are present.
 
 ## 5. Banner and bell
 
