@@ -278,4 +278,32 @@ rm -f "$STATE_DIR/queue-ask-failing"; printf 'garbage\n' > "$BOARD_CONFIG"
 out=$(env -u REPO ALERT_FAILS=1 sh "$W" 2>&1); rc=$?
 t "W9 alert refused: logged, state not set (retried next run)" '[ $rc -eq 1 ] && tail -n 1 "$WL" | grep -q "alert not queued" && [ ! -e "$STATE_DIR/queue-ask-failing" ]'
 
+# #2216: "# needs switch NAME=VALUE" holds a card until the switch reads it
+printf '# Retire\n# needs switch board=new\n/bin/true r\n' > "$R/wiki/queue/50.steps"
+g add -A && g commit -qm sw && g push -q origin HEAD:main && g fetch -q
+cat > "$T/cutover" <<'C'
+#!/bin/sh
+[ "$1 $2" = "get board" ] || exit 2
+[ -n "${SW_FAILS:-}" ] && exit 1
+echo "${SW:-shadow}"
+C
+chmod +x "$T/cutover"; export CUTOVER_CMD=$T/cutover
+printf '%s\n' '#50 [Pending approval] Retire old' > "$T/list"
+out=$(SW=shadow $Q queue-ask 2>&1)
+t "S1 switch reads shadow: held, no ask, one stderr line" '[[ $out == *"#50 held: switch board reads shadow, needs new"* ]] && ! grep -q "#50 gsu" "$T/st/comments"'
+out=$(printf '#50 x\n' | SW=shadow $Q count 2>&1)
+t "S2 count leaves the held card out" '[[ $out == *"held"* ]] && [ "$(printf "%s\n" "$out" | tail -n 1)" = 0 ]'
+out=$(printf '#50 x\n' | SW=shadow $Q plan 2>&1)
+t "S3 plan refuses: no gsu card left" '[[ $out == *"no gsu cards"* ]]'
+out=$(SW_FAILS=1 $Q queue-ask 2>&1)
+t "S4 cutover fails: held (fail closed)" '[[ $out == *"#50 held: switch board reads ?"* ]] && ! grep -q "#50 gsu" "$T/st/comments"'
+out=$(printf '#50 x\n' | SW=new $Q count 2>&1)
+t "S5 switch reads new: counted" '[ "$out" = 1 ]'
+out=$(SW=new $Q queue-ask 2>&1)
+t "S6 switch reads new: offered, one new ask" 'grep -q "#50 gsu: Retire old" "$T/st/comments"'
+printf '# Retire\n# needs switch Board=new\n/bin/true r\n' > "$R/wiki/queue/50.steps"
+g add -A && g commit -qm bad && g push -q origin HEAD:main && g fetch -q
+out=$(printf '#50 x\n' | SW=new $Q count 2>&1)
+t "S7 bad line (capital): held even when the switch reads new" '[[ $out == *"#50 held: bad line"* ]]'
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
