@@ -116,6 +116,10 @@ def tick(hub, mirror=None):
 
 
 def main():
+    if sys.argv[1:] == ["--list-jobs"]:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import jobs
+        return jobs.main(sys.argv)
     sock = os.environ.get("HUB_SOCK")
     if not sock:
         print("tick: HUB_SOCK not set", file=sys.stderr)
@@ -127,6 +131,11 @@ def main():
         import mirror as mirror_mod
         mirror = mirror_mod.make_mirror(hub, os.environ["HUB_MIRROR"])
     res = tick(hub, mirror=mirror)
+    if os.environ.get("CLOCK_JOBS_DIR"):  # job drop-dir (#1920); unset = no jobs
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import jobs
+        res["jobs"] = jobs.run_due(hub, os.environ["CLOCK_JOBS_DIR"],
+                                   os.environ.get("CLOCK_STATE_DIR", "/var/lib/clock"))
     print(json.dumps(res))
     return 0 if res["hub"] == "up" and not res.get("mirror_error") else 1
 

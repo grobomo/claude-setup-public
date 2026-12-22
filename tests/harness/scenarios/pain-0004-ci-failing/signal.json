@@ -1,0 +1,8 @@
+{
+ "source": "rca.0004",
+ "kind": "ci_failing",
+ "severity": 2,
+ "subject": "job log-e2e",
+ "text": "log e2e fails only on the CI runner",
+ "evidence": "wiki/rca 0004: log e2e fails only on the CI runner"
+}

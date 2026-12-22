@@ -40,6 +40,8 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
+import time
 
 TIMEOUT = int(os.environ.get("CHECK_TIMEOUT", "60"))
 # a whole test file (bash tests/X.sh) gets the same limit as
@@ -48,6 +50,7 @@ TEST_TIMEOUT = int(os.environ.get("CHECK_TEST_TIMEOUT", "300"))
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, TOOLS)
 from board_repo import REPO_RE, board_repo, full_ref  # noqa: E402
+import claim_gate  # noqa: E402  (#1901: notes must pass the evidence gate)
 SUBJ = re.compile(r"^#(\d+) .* \(#(\d+)\)$")
 URL = re.compile(r"^https?://(127\.0\.0\.1|localhost)(:\d+)?(/|$)")
 META = re.compile(r"[;&|<>$`\\\n]")
@@ -248,6 +251,22 @@ def file_deploy_card(card, pr, text, kind="Live check"):
     return subprocess.run(add, stdout=subprocess.DEVNULL).returncode
 
 
+def keep_text(card, pr, kind, text):
+    """#1901: save the check output like tools/keep-output does and return
+    its absolute path, for the note's "Evidence:" line (the gate, #1607).
+    None if it cannot be saved."""
+    try:
+        d = claim_gate.kept_dir()
+        os.makedirs(d, exist_ok=True)
+        fd, path = tempfile.mkstemp(prefix=time.strftime("%Y%m%d-%H%M%S-"),
+                                    suffix=".txt", dir=d)
+        with os.fdopen(fd, "w") as f:
+            f.write(f"$ {kind} for card #{card}, PR #{pr}\n{text}\n")
+        return path
+    except OSError:
+        return None
+
+
 def report(card, pr, ok, text, kind="Live check", ok_msg=None):
     say = os.environ.get("SAY_CMD") or f"{TOOLS}/secretary say"
     ref = full_ref(card)  # OWNER/NAME#N; secretary refuses a bare #N (#766)
@@ -259,6 +278,9 @@ def report(card, pr, ok, text, kind="Live check", ok_msg=None):
         msg = ok_msg or f"{kind} passed after deploy (PR {prr}#{pr}): {text.count(chr(10)) + 1} check(s) ok."
     else:
         msg = f"{kind} FAILED after deploy (PR {prr}#{pr}):\n{text}"
+    kept = keep_text(card, pr, kind, text)
+    if kept:
+        msg += "\nEvidence: " + kept  # #1901: the gate refuses a result without it
     marker = open_ask(ref)
     if marker:
         msg += "\n" + marker  # keep the open ask's buttons (#1193)

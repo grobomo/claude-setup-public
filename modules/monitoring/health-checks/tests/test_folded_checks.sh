@@ -43,4 +43,31 @@ check "verify installer disables old name" \
   'grep -q "disable --now claude-code-verify.timer" "$R/modules/claude/install/install-claude-code-verify.sh"'
 check "heartbeat installer disables old app timer" \
   'grep -q "disable --now check-app-from-other-host.timer" "$R/modules/monitoring/heartbeat/install-heartbeat.sh"'
+
+# #1890: office-watchdog and watch-verify
+check "conf: office-watchdog 5m card" \
+  'grep -Eq "^office-watchdog +5m +card +- +check-office.sh" "$D/checks.conf"'
+check "conf: watch-verify 1m card" \
+  'grep -Eq "^watch-verify +1m +card +- +check-watch-verify.sh" "$D/checks.conf"'
+check "both scripts exist, executable" \
+  '[ -x "$D/checks/check-office.sh" ] && [ -x "$D/checks/check-watch-verify.sh" ]'
+printf '#!/usr/bin/env python3\nprint("fake office")\n' > "$T/fo.py"
+OFFICE_SCRIPT=$T/fo.py sh "$D/checks/check-office.sh" >"$T/o" 2>&1
+check "office: script ok -> rc 0" '[ $? -eq 0 ] && grep -q "fake office" "$T/o"'
+printf 'import sys\nsys.exit(3)\n' > "$T/fo.py"
+OFFICE_SCRIPT=$T/fo.py sh "$D/checks/check-office.sh" >"$T/o" 2>&1
+check "office: script fails -> rc 1" '[ $? -eq 1 ]'
+printf 'import os\nprint("esc", os.environ.get("WATCHDOG_ESCALATE"))\n' > "$T/fo.py"
+OFFICE_SCRIPT=$T/fo.py sh "$D/checks/check-office.sh" >"$T/o" 2>&1
+check "office: escalation on by default" 'grep -q "esc 1" "$T/o"'
+printf 'import sys\nprint("wv", sys.argv[1])\n' > "$T/wv.py"
+WATCH_VERIFY=$T/wv.py sh "$D/checks/check-watch-verify.sh" >"$T/o" 2>&1
+check "watch-verify: runs 'check', rc 0" '[ $? -eq 0 ] && grep -q "wv check" "$T/o"'
+printf 'import sys\nsys.exit(1)\n' > "$T/wv.py"
+WATCH_VERIFY=$T/wv.py sh "$D/checks/check-watch-verify.sh" >"$T/o" 2>&1
+check "watch-verify: tool fails -> rc 1" '[ $? -eq 1 ]'
+check "old units removed" \
+  '! ls "$R"/modules/claude/office-watchdog/office-watchdog.{service,timer} "$R"/modules/comms-app/watch-verify.{service,timer} 2>/dev/null | grep -q .'
+check "installer disables both old timers" \
+  'grep -q "for n in office-watchdog watch-verify; do" "$R/modules/claude/continuous-work/install-continuous-work.sh"'
 echo "failed $fails"; [ "$fails" -eq 0 ]

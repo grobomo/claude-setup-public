@@ -1,0 +1,28 @@
+# pain-responder.service.draft (#1918, plan rebuild-phase-3 step 8):
+# DRAFT, not installed. Installing it is a gsu approval and a manager
+# step (Phase 5 wires pain). Same layout as modules/hub/hub.service.draft:
+# it talks to the hub only on the hub's Unix socket. Check with
+# `systemd-analyze verify` on a copy named pain-responder.service.
+[Unit]
+Description=claude-setup pain responder (runbook, verify, escalate)
+After=claude-hub.service
+Wants=claude-hub.service
+
+[Service]
+Type=simple
+# HUB_AGENT_TOKEN comes from the env file (mode 0600, Phase 5 writes it).
+EnvironmentFile=-%E/pain-responder/env
+Environment=HUB_SOCKET=%t/claude-hub/hub.sock
+ExecStart=/usr/bin/python3 -I /opt/claude-setup/modules/pain/responder.py --name r1
+ConfigurationDirectory=pain-responder
+StateDirectory=pain-responder
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

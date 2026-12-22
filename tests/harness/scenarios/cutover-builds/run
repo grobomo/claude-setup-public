@@ -1,0 +1,45 @@
+#!/bin/bash
+# cutover-builds (#1944, plan rebuild-phase-5 step 16). The real
+# tools/cutover against the hub stub, a fake route-prs, a temp
+# routes.db. 5 tasks held `imported` (P0..P3, one P0 with an open PR),
+# 2 free slots: `cutover builds new` clears the holds of the P0 and P1
+# cards on the hub (not the busy one); a rerun pass releases the next;
+# `builds old` holds them again; old/new/old/new holds no card twice.
+# Env from run-scenario: REPO, HUB_SOCK.
+fail() { echo "FAIL: $*"; exit 1; }
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+D=$REPO
+hub() { python3 -I -c '
+import json, sys; sys.path.insert(0, sys.argv[1])
+import hubclient
+b = json.loads(sys.argv[4]) if len(sys.argv) > 4 else None
+print(json.dumps(hubclient.call(sys.argv[2], sys.argv[3].split()[0], sys.argv[3].split()[1], b)[1]))
+' "$D/tests/harness" "$HUB_SOCK" "$@"; }
+for c in "1 P2" "2 P0" "3 P3" "4 P1" "5 P0"; do
+  set -- $c
+  hub "POST /tasks" '{"title":"card '"$1"'","hold":"imported","payload":{"board_card":'"$1"',"priority":"'"$2"'"}}' >/dev/null
+done
+held() { hub "GET /tasks" | python3 -I -c '
+import json, sys
+print(" ".join(str(t["payload"]["board_card"]) for t in sorted(json.load(sys.stdin)["tasks"], key=lambda t: t["payload"]["board_card"]) if t.get("hold") == "imported"))'; }
+[ "$(held)" = "1 2 3 4 5" ] || fail "setup: $(held)"
+printf '#!/bin/sh\necho %s\n' "'[{\"number\":9,\"card\":5}]'" >"$T/route-prs"
+chmod +x "$T/route-prs"
+export CUTOVER_STATE=$T/st CUTOVER_HUB_SOCKET=$HUB_SOCK ROUTE_PRS_CMD=$T/route-prs
+export ROUTE_DB=$T/routes.db CUTOVER_FREE_SLOTS=2
+cut() { out=$("$D/tools/cutover" "$@" 2>&1); }
+
+cut builds new; grep -q "released: 2 4" <<<"$out" || fail "1: $out"
+[ "$(held)" = "1 3 5" ] || fail "1: hub holds $(held)"
+cut release-pass 1; grep -q "released: 1" <<<"$out" || fail "2: $out"
+[ "$(held)" = "3 5" ] || fail "2: hub holds $(held)"
+cut builds old; grep -q "held again: 1 2 4" <<<"$out" || fail "3: $out"
+[ "$(held)" = "1 2 3 4 5" ] || fail "3: hub holds $(held)"
+cut rehold-pass; grep -q "held again: none" <<<"$out" || fail "3b: $out"
+cut builds new; cut builds old; cut builds new
+grep -q "released: 2 4" <<<"$out" || fail "4: $out"
+[ "$(held)" = "1 3 5" ] || fail "4: hub holds $(held)"
+n=$(hub "GET /events" | grep -o '"task.hold"' | wc -l)
+# 6 in steps 1-3, then 2+2+2; a double hold adds one
+[ "$n" = 12 ] || fail "4: $n hold events, want 12 (no double hold)"
+echo "PASS cutover-builds"

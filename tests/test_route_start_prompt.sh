@@ -24,6 +24,9 @@ else no "prompt lacks --fix-stat"; fi
 if grep -qF 'git push` with Bash run_in_background: true' "$P"
 then ok "prompt: push in background (#1504)"
 else no "prompt lacks background push"; fi
+if grep -qF 'secrets, deploy, a decision) goes under ## Needs the manager' "$P"
+then ok "prompt names the manager heading (#1961)"
+else no "prompt lacks the manager heading"; fi
 # #1217: a this-host card says "manager host" (a role, never a hostname)
 out=$(python3 -I - <<'PYEOF'
 import importlib.machinery as m, importlib.util as u, sys

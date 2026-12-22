@@ -1,0 +1,7 @@
+#!/bin/sh
+# Watchdog check (#1910): fails while the seeded-fault marker exists. Only tests/live/seed-fault-repair.sh
+# creates it (a root step, so the Claude account cannot make the watchdog start repair runs).
+# Existence test only: never reads or runs anything from the marker.
+m=${SEED_FAULT_MARKER:-/var/lib/watchdog/seed-fault}
+[ -e "$m" ] && { echo "seeded fault marker present"; exit 1; }
+echo "no seeded fault"

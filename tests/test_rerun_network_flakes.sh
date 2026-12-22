@@ -63,6 +63,10 @@ echo '[{"message":"Canceling since a higher priority waiting request for check-w
 add 65 b65 cancelled 1
 add 63 b63 cancelled 1 2026-12-16T11:00:00Z
 add 64 b63 success 1 2026-12-16T11:30:00Z
+# 70: real quay.io short-read errors (#1729, #1891)
+log 70 packages "##[error]docker: short read: expected 69125779 bytes but got 8388608: unexpected EOF"
+log 70 e2e "##[error]docker: short read: expected 71922128 bytes but got 67108864: unexpected EOF"
+add 70 b70 failure 1
 echo "{\"workflow_runs\":[$R]}" > "$T/runs.json"
 
 OUT=$("$S" 2>&1); rc=$?
@@ -71,6 +75,8 @@ for i in $(seq 1 $n); do
   grep -qx "run rerun $i --failed --repo example/ci" "$T/calls" \
     && ok || bad "pattern run $i not rerun: $OUT"
 done
+grep -qx "run rerun 70 --failed --repo example/ci" "$T/calls" \
+  && ok || bad "quay short read run 70 not rerun: $OUT"
 has real "real: run 50 b50 ci: unit: AssertionError"
 has mixed "real: run 51 b51 ci: unit: not ok 3"
 has attempt "skip: run 52 b52 ci: attempt 3"
@@ -82,7 +88,7 @@ grep -q '^run rerun 65 ' "$T/calls" && bad "65 reran" || ok
 grep -q '^run rerun 60 ' "$T/calls" && ok || bad "60 not rerun"
 grep -q '^run rerun 6[123] ' "$T/calls" && bad "61-63 reran" || ok
 grep -q 'runs/63/' "$T/calls" && bad "superseded cancel 63 judged" || ok
-reruns=$(grep -c '^run rerun' "$T/calls"); reruns=$((reruns-1))
+reruns=$(grep -c '^run rerun' "$T/calls"); reruns=$((reruns-2))
 [ "$reruns" = "$n" ] && ok || bad "reruns $reruns, want $n"
 grep -q '^run view 53 ' "$T/calls" && bad "superseded run 53 read" || ok
 grep -q 'created=%3E%3D2026-12-15T' "$T/calls" && ok || bad "default since"

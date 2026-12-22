@@ -10,6 +10,8 @@ OnCalendar=*-*-* 05,08,18:00:00 America/Chicago
 OnCalendar=*-*-* 07:00:00
 # review-rcas
 OnCalendar=Sun *-*-* 09:00:00 America/Chicago
+# claude-usage-report (hourly, #1948)
+OnCalendar=hourly
 Persistent=true
 AccuracySec=1min
 

@@ -10,13 +10,14 @@ fail=0
 ok() { echo "ok   $1"; }
 no() { echo "FAIL $1"; fail=1; }
 t() { if eval "$2"; then ok "$1"; else no "$1"; fi; }
+export SEC_STATE=$T/st0
 t "service has OnFailure=" 'grep -q "^OnFailure=security-checks-failed.service" "$D/security-checks.service"'
 t "failed unit exists" 'grep -q "^ExecStart=" "$D/security-checks-failed.service"'
 t "exactly one flock in runner" '[ "$(grep -c "flock -n" "$R")" = 1 ]'
 t "service runs exactly one ExecStart" '[ "$(grep -c "^ExecStart=" "$D/security-checks.service")" = 1 ]'
 t "timer is daily" 'grep -q "^OnCalendar=daily" "$D/security-checks.timer"'
 t "no old fold timer files left" '! ls "$D"/../../security/cloud-cert/*.timer "$D"/../repo-fingerprints/*.timer "$D"/../token-inventory/*.timer "$D"/../leak-scan/*.timer 2>/dev/null | grep -q .'
-t "runner lists the four jobs in order" '[ "$(grep -o "check-cloud-cert-expiry.sh\|check-repo-fingerprints.py\|check-token-inventory.py\|scan-all-repos-for-leaks.py" "$R" | tr "\n" " ")" = "check-cloud-cert-expiry.sh check-repo-fingerprints.py check-token-inventory.py scan-all-repos-for-leaks.py " ]'
+t "runner lists the jobs in order, renew-server-cert last (#1948)" '[ "$(grep -o "check-cloud-cert-expiry.sh\|check-repo-fingerprints.py\|check-token-inventory.py\|scan-all-repos-for-leaks.py\|renew-server-cert.sh" "$R" | tr "\n" " ")" = "check-cloud-cert-expiry.sh check-repo-fingerprints.py check-token-inventory.py scan-all-repos-for-leaks.py renew-server-cert.sh " ]'
 # behaviour with fake jobs
 printf 'a\techo a >>%s/log; exit 1\nb\techo b >>%s/log; exit 2\nc\techo c >>%s/log\n' "$T" "$T" "$T" >"$T/jobs"
 SEC_LOCK=$T/lock SEC_JOBS=$T/jobs "$R" >/dev/null 2>"$T/err"; rc=$?
@@ -59,4 +60,13 @@ s=u.spec_from_file_location(\"m\",\"$D/../leak-scan/scan-all-repos-for-leaks.py\
 import shutil
 sys.exit(0 if shutil.which(m.CLAUDE)==\"$T/bin/claude\" else 1)"'
 t "no hard-coded .local/bin/claude in jobs" '! grep -q "local/bin/claude" "$D/security-checks.service" "$D/../leak-scan/scan-all-repos-for-leaks.py" "$D/../token-inventory/check-token-inventory.py"'
+# every_s cadence (#1948): a job with a 4th column runs only when its last success is old
+printf 'slow\techo slow >>%s/slowlog\t-\t100000\n' "$T" >"$T/jobs6"
+SEC_LOCK=$T/lock SEC_STATE=$T/st SEC_JOBS=$T/jobs6 "$R" >/dev/null 2>&1
+SEC_LOCK=$T/lock SEC_STATE=$T/st SEC_JOBS=$T/jobs6 "$R" >/dev/null 2>&1
+t "cadence: second run inside the window skips the job" '[ "$(wc -l <"$T/slowlog")" = 1 ]'
+echo 1 >"$T/st/slow.ok"
+SEC_LOCK=$T/lock SEC_STATE=$T/st SEC_JOBS=$T/jobs6 "$R" >/dev/null 2>&1
+t "cadence: an old stamp runs the job again" '[ "$(wc -l <"$T/slowlog")" = 2 ]'
+
 exit $fail

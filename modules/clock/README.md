@@ -21,10 +21,20 @@ Tests: `bash tests/test_clock_tick.sh` (unit tests, scenarios `clock-reminders` 
 
 ## Mirror, timer and units (#1768, step 2)
 
-`mirror.py` writes the local mirror file each tick when `HUB_MIRROR=PATH` is set (`tick.py` then also exits 1 if the file cannot be written). Body: `written_at` (hub seconds), `written_at_iso`, `hub` (`up`/`down`), `open_cases`, `running_tasks`, `journal` (newest 20 clock entries), `user_waiting`. Written to a temp file in the same directory, fsync, `os.replace`: a reader never sees half a file. Hub down: the old body stays, `hub` is `down`, `written_at` stays old and `written_at_attempt` (local time, the hub clock is out of reach) is set. Left out for now: leases and handoffs (the hub has no list route for them yet; add with Phase 4).
+`mirror.py` writes the local mirror file each tick when `HUB_MIRROR=PATH` is set (`tick.py` then also exits 1 if the file cannot be written). Body: `written_at` (hub seconds), `written_at_iso`, `hub` (`up`/`down`), `open_cases`, `running_tasks`, `newest_journal` (newest 20 entries of the clock and of running tasks, by time; the names are what `modules/runner/session-brief` reads, #1934), `waiting_user`. Written to a temp file in the same directory, fsync, `os.replace`: a reader never sees half a file. Hub down: the old body stays, `hub` is `down`, `written_at` stays old and `written_at_attempt` (local time, the hub clock is out of reach) is set. Left out for now: leases.
 
 Unit drafts, not installed (Phase 5 installs them, a gsu run): `clock.service` (oneshot, `OnFailure=clock-failed.service`), `clock.timer` (`OnCalendar=*:0/15`, `Persistent=true`, `AccuracySec=1s`: a stopped host runs one catch-up tick at boot), `clock-failed.service` (logs for now; step 3 swaps in `deadman-ping fail`). Paths in them (`/run/hub`, `/var/lib/clock`, `/opt/claude-setup`) are placeholders for Phase 5.
 
 Section 16 check "start limits and OnFailure= for oneshot timers": closed. A throwaway user timer firing a failing oneshot built from the shipped `clock.service` every 2 s started the failed unit each time (systemd 257), even at a rate far above the real 15 min; the real slot rate cannot trip the default start limit (5 in 10 s). Run: `bash tests/clock/test_onfailure.sh`.
 
 Tests: `bash tests/test_clock_mirror.sh` (E3 unit tests, scenarios `clock-24h` and `clock-24h-jump` for E2, `systemd-analyze verify`, the OnFailure test, two mutations).
+
+## Jobs drop-dir (#1920, part of #1728)
+
+`jobs.py` lets timers fold into the tick. Set `CLOCK_JOBS_DIR` (and `CLOCK_STATE_DIR`, default `/var/lib/clock`); `tick.py` then runs due jobs after the tick and adds `jobs` to its JSON line. Unset = no jobs, nothing changes.
+
+Per job: an executable `NAME` plus optional manifest `NAME.json`: `{"every": N, "timeout": SECONDS}` (defaults 1 tick, 60 s). A counter file `STATE_DIR/ticks` counts ticks; a job is due when counter % every == 0. Jobs run one at a time, each under `flock` on `STATE_DIR/NAME.lock` and its own timeout.
+
+A job that exits non-zero, times out, has a bad manifest, or finds its lock held by a previous run raises one pain `clock-job-failed` (key `clock-job-NAME-TICK`) and is skipped. It never stops the tick or other jobs; `run_due` never raises, and a failed pain post is ignored. `tick.py --list-jobs` (or `jobs.py --list-jobs`) prints name, every, timeout.
+
+No timer or service was moved: that is the next card. Tests: `python3 -I tests/clock/test_jobs.py`.

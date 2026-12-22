@@ -9,6 +9,8 @@ HERE=$(cd "$(dirname "$0")/.." && pwd)
 S=${1:-$HERE/wake-idle-claude.sh}
 T=$(mktemp -d)
 export STATE_DIR=$T/state TMUX_SOCKET=wake$$ WORK_SESSION=work BOARD_CMD=$T/board IDLE_QUIET_SECS=90
+# #1878: the switch tool reads a private state dir from the first case on (not the host's), so no case depends on the real switch.
+export CUTOVER_CMD=$HERE/../../../tools/cutover CUTOVER_STATE=$T/cut
 # #1553: no merge timer unless a test makes one (not the host's file)
 export MERGE_TIMER_FILE=$T/merge-sweep.timer
 # #1356: short Enter pause (default 1 s) and settle time; each case waited ~3 s.
@@ -325,7 +327,18 @@ echo "WAITING: user answers" > "$IDLE"
 out=$(sh "$S" 2>&1); sleep 0.2
 check "Z1 idle 0 min: not asleep yet" '[ -f "$IDLE" ] && [ ! -e "$STATE_DIR/asleep" ] && ! typed | grep -q "/exit"'
 touch -d '40 minutes ago' "$IDLE"
-out=$(sh "$S" 2>&1); sleep 0.2
+# #1878: Z2 failed in CI with an empty out and no reason. Trace this run (sh -x) and, if /exit is
+# not typed, put the guard's decision, the session state and the wake log in out (shown on FAIL only).
+out=$(sh -x "$S" 2>&1); sleep 0.2
+for _ in $(seq 25); do typed | grep -qF "/exit" && break; sleep 0.2; done
+if ! typed | grep -qF "/exit"; then
+  _g=$("$CUTOVER_CMD" is-new replies 2>&1); _grc=$?
+  out="Z2 diag: replies is-new rc=$_grc out=[$_g] CUTOVER_CMD=$CUTOVER_CMD ($([ -x "$CUTOVER_CMD" ] && echo executable || echo NOT executable)) CUTOVER_STATE=$CUTOVER_STATE ($(find "$CUTOVER_STATE" 2>&1 | tr '\n' ' '))
+      session: $(tm has-session -t work 2>&1 && echo present || echo MISSING); idle file: $(ls -l --time-style=+%T "$IDLE" 2>&1)
+      pane: $(typed | tr -s '\n' '|' | cut -c1-300)
+      log: $(tail -n 8 "$STATE_DIR/claude-work.log" 2>&1 | tr '\n' '|')
+      trace tail: $(printf '%s' "$out" | tail -n 40)"
+fi
 check "Z2 idle 40 min, nothing waits: /exit typed, asleep set, idle gone" 'typed | grep -qF "/exit" && [ -e "$STATE_DIR/asleep" ] && [ ! -f "$IDLE" ]'
 tm kill-server 2>/dev/null; tm new-session -d -s work -x 200 -y 20 cat; sleep 0.2
 out=$(sh "$S" 2>&1); sleep 0.2

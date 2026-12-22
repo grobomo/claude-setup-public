@@ -151,6 +151,11 @@ hbw() { # AGE-SECONDS HEAD...: heartbeat listing one PR per head
 t=int(time.time())-int(sys.argv[2])
 r=[{"card":5,"worker":"claude2","pr":"u/pull/%d"%i,"head":h,"since":t-600} for i,h in enumerate(sys.argv[3:])]
 json.dump({"time":t,"workers":{},"review":r},open(sys.argv[1],"w"))' "$HB" "$@"; }
+export CUTOVER_STATE=$T/cut
+mkdir -p "$T/cut/cutover"; echo new >"$T/cut/cutover/builds"
+hbw 30 hX; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5pr0 builds new: heartbeat review list not read (#1957)" '[[ "$out" != *"worker PR(s) wait"* ]]'
+rm -rf "$T/cut"
 hbw 30 h1; out=$(stop "$(js $'x\nWAITING: CI run')")
 check "5pr1 worker PR waits: WAITING blocked, PR named (#312)" '[[ "$out" == *"\"block\""* && "$out" == *"1 worker PR(s) wait for review"* && "$out" == *"u/pull/0"* && "$out" == *"10 min"* ]]'
 out=$(stop "$(js $'x\nWAITING: CI run')")
@@ -185,6 +190,12 @@ hbu 1200 312; out=$(stop "$(js $'x\nWAITING: CI run')")
 check "5u4 heartbeat >15 min old: ignored" '[[ "$out" != *"block"* ]]'
 printf '{"time":%s,"workers":{},"review":[],"untriaged":"junk"}' "$(date +%s)" > "$HB"; out=$(stop "$(js $'x\nWAITING: CI run')")
 check "5u5 malformed untriaged key: fail open" '[[ "$out" != *"block"* ]]'
+mkdir -p "$T/cut/cutover"; echo new >"$T/cut/cutover/builds"
+hbu 30 312; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5u6 builds new: untriaged list not read (#1957)" '[[ "$out" != *"block"* ]]'
+rm -rf "$T/cut"
+hbu 30 312; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5u7 builds old again: untriaged blocks (#1957)" '[[ "$out" == *"untriaged"* ]]'
 # #403: starved workers (heartbeat key "starved")
 hbs() { # AGE-SECONDS WORKER...: heartbeat listing starved workers
   python3 -I -c 'import json,sys,time

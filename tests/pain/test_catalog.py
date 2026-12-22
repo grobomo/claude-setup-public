@@ -21,7 +21,7 @@ OWNERS = {
     "0016": "ingest", "0017": "ingest", "0018": "dispatcher", "0019": "merger", "0020": "dispatcher",
     "0021": "limiter", "0022": "sync", "0023": "reviewer", "0024": "sync", "0025": "ingest",
     "0026": "ingest", "0027": "merger", "0028": "runner", "0029": "merger", "0030": "merger",
-    "0031": "limiter", "0032": "merger",
+    "0031": "limiter", "0032": "merger", "0033": "runner",
 }
 
 
@@ -33,7 +33,7 @@ def rca_numbers():
 class Catalog(unittest.TestCase):
     def test_every_rca_has_rows(self):
         nums = rca_numbers()
-        self.assertGreaterEqual(len(nums), 32)
+        self.assertGreaterEqual(len(nums), 33)
         for table, rows in (("catalog rcas", CAT["rcas"]), ("rca-signals", SIG), ("OWNERS", OWNERS)):
             self.assertEqual([n for n in nums if n not in rows], [], "missing in " + table)
             self.assertEqual([n for n in rows if n not in nums], [], "stale in " + table)

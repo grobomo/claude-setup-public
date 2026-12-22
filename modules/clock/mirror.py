@@ -50,13 +50,18 @@ def read_body(hub):
     """The hub's current picture. Raises HubError-like exceptions to the caller."""
     cases = hub.call("GET", "/cases").get("cases", [])
     tasks = hub.call("GET", "/tasks").get("tasks", [])
+    tasks = [t for t in tasks if t.get("state") in ("running", "claimed")]
     journal = hub.call("GET", "/journal?task=clock").get("entries", [])
+    for t in tasks:  # handoffs of running tasks: what session-brief shows (#1934)
+        journal += hub.call("GET", "/journal?task=" + t["id"]).get("entries", [])
+    journal.sort(key=lambda e: e.get("at", 0))  # stable: equal times keep hub order
     waiting = hub.call("GET", "/messages?to=user").get("messages", [])
+    # key names are what modules/runner/session-brief reads (#1934)
     return {
         "open_cases": [c for c in cases if c.get("state") != "closed"],
-        "running_tasks": [t for t in tasks if t.get("state") in ("running", "claimed")],
-        "journal": journal[-NEWEST:],
-        "user_waiting": waiting,
+        "running_tasks": tasks,
+        "newest_journal": journal[-NEWEST:],
+        "waiting_user": waiting,
     }
 
 

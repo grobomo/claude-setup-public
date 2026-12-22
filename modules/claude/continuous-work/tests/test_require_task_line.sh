@@ -9,6 +9,7 @@ H=$D/require-task-line.py
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 export STATE_DIR=$T CLAUDE_STATUS_NAME=mgr TASK_LINE_HEADLESS=0
+export CUTOVER_STATE=$T/cs  # #1925: never read the live switch
 mkdir -p "$T/status"
 fail=0
 run() { # want tool input-json
@@ -57,6 +58,21 @@ bash_ 0 'ls /'
 # headless, no task
 rm "$T/status/mgr.task"
 TASK_LINE_HEADLESS=1 run 0 Edit '{"file_path":"/x"}'
+# #1925: board switch new/retired -> no task line needed; old, no
+# file or an unreadable word keeps the rules
+mkdir -p "$T/cs/cutover"
+echo new > "$T/cs/cutover/board"
+bash_ 0 'ls /'
+run 0 Edit '{"file_path":"/x"}'
+echo retired > "$T/cs/cutover/board"
+run 0 Agent '{"prompt":"x"}'
+echo old > "$T/cs/cutover/board"
+bash_ 2 'ls /'
+run 2 Edit '{"file_path":"/x"}'
+echo garbage > "$T/cs/cutover/board"
+bash_ 2 'ls /'
+rm -rf "$T/cs"
+bash_ 2 'ls /'
 # bad hook input -> fail open
 got=0; echo 'not json' | python3 -I "$H" 2>/dev/null || got=$?
 if [ "$got" = 0 ]; then echo "ok   bad input"

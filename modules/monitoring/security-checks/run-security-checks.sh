@@ -6,7 +6,9 @@
 # "finding, card already opened" (as SuccessExitStatus=1 did), not a failure.
 #   run-security-checks.sh
 # Env (test hooks): SEC_LOCK lock file, SEC_JOBS jobs file (one command per
-# line, "name<TAB>command[<TAB>envfile]"), HOME. Each job's env file is loaded
+# line, "name<TAB>command[<TAB>envfile[<TAB>every_s]]"), SEC_STATE stamp dir,
+# HOME. every_s (#1948): run the job only when its last success is that many
+# seconds old (1 h slack), so a daily tick carries the 20-day cert renewal. Each job's env file is loaded
 # here, inside that job's subshell only (#1885): jobs never see each other's
 # variables (REPO_OWNER differs per file). A job whose envfile is missing is
 # skipped ("not installed", exit 0 for that job), so empty ${VAR} words never
@@ -36,6 +38,8 @@ if [ -z "$jobs" ]; then
       "$m/monitoring/token-inventory/check-token-inventory.py" "$ec/token-inventory.env"
     printf 'leak-scan\t: "${GITLEAKS:=$HOME/.local/lib/claude-setup/gitleaks}"; export GITLEAKS; /usr/bin/python3 -I %s ${REPO_OWNER} --card %s\t%s\n' \
       "$m/monitoring/leak-scan/scan-all-repos-for-leaks.py" "$repo/tools/board" "$ec/leak-scan.env"
+    printf 'renew-server-cert\t/bin/sh %s "${TLS_VPN_IP}" && systemctl --user try-restart comms-app.service\t%s\t%s\n' \
+      "$m/network/private-ca/renew-server-cert.sh" "$ec/private-ca.env" 1728000
   } >"$jobs"
 fi
 # load_envfile FILE: parse systemd EnvironmentFile format (KEY=VALUE, lines
@@ -60,16 +64,26 @@ load_envfile() {
   done <"$1"
 }
 bad=0
-while IFS=$'\t' read -r name cmd envfile; do
+state=${SEC_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/claude-setup/security-checks}
+mkdir -p "$state" || exit 1
+while IFS=$'\t' read -r name cmd envfile every; do
   [ -n "$name" ] || continue
+  [ "$envfile" = - ] && envfile=   # "-" = no env file (tab runs collapse in read)
   if [ -n "$envfile" ] && [ ! -f "$envfile" ]; then
     echo "security-checks: $name not installed (no $envfile), skipping"
     continue
+  fi
+  stamp=$state/$name.ok
+  if [ -n "${every:-}" ] && [ -f "$stamp" ]; then
+    last=$(cat "$stamp" 2>/dev/null); case $last in ''|*[!0-9]*) last=0 ;; esac
+    [ $(( $(date +%s) - last )) -lt $((every - 3600)) ] && continue
   fi
   # ${VAR} words come from this job's own env file, loaded in the subshell.
   ( [ -z "$envfile" ] || load_envfile "$envfile"; eval "$cmd" ); rc=$?
   if [ $rc -gt 1 ]; then
     echo "security-checks: $name failed (exit $rc)" >&2; bad=1
+  elif [ -n "${every:-}" ]; then
+    date +%s >"$stamp"
   fi
 done <"$jobs"
 exit $bad

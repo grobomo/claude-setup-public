@@ -174,7 +174,9 @@ def tick_rows(path, w):
             for ln in f:
                 try:
                     r = json.loads(ln)
-                    if r["w"] == w:
+                    # a lock-held row says another router pass held the
+                    # lock, not what the worker did (#1966, as flow-line)
+                    if r["w"] == w and str(r.get("why")) != "lock-held":
                         out.append((float(r["t"]), tick_label(r["state"], r.get("why"), r.get("sub"))))
                 except (ValueError, KeyError, TypeError):
                     continue

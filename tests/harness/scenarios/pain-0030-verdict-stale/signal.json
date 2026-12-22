@@ -1,0 +1,8 @@
+{
+ "source": "rca.0030",
+ "kind": "verdict_stale",
+ "severity": 2,
+ "subject": "PR 1015",
+ "text": "approval went stale after the head moved",
+ "evidence": "wiki/rca 0030: approval went stale after the head moved"
+}

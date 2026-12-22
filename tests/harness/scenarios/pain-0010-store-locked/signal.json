@@ -1,0 +1,8 @@
+{
+ "source": "rca.0010",
+ "kind": "store_locked",
+ "severity": 2,
+ "subject": "secretary db",
+ "text": "secretary calls died: database is locked",
+ "evidence": "wiki/rca 0010: secretary calls died: database is locked"
+}

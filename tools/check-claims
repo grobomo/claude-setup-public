@@ -40,6 +40,10 @@ Metrics: one row per check in flow-claims.jsonl in the state dir
 (flow.jsonl has a single writer, tools/flow-line): t, refused, seconds,
 claims, verbatim, outcome (allow|refuse|unchecked), unchecked, raw. `check-claims
 --counts [HOURS]` prints the outcome counts (default last 24 h).
+A refusal also raises one pain signal (#1975): kind bad_post, source
+rca.0016 (a reply that should not be posted; tests/pain/rca-signals.json),
+through PAIN_CMD (default tools/pain-raise; failure ignored, exit code
+unchanged). Allow and unchecked raise nothing.
 Break-glass uses are logged by the B6 flag, not here.
 """
 import hashlib
@@ -314,10 +318,16 @@ def load_evidence(entry):
     elif re.fullmatch(r"[\w.-]+/[\w.-]+#\d+", entry):
         repo, num = entry.split("#")
         raw = None
+        # #1915: --comments prints only the comments (0 bytes for a new
+        # card), so read the body view too and join both.
         for kind in ("pr", "issue"):
-            r = run([gh, kind, "view", num, "-R", repo, "--comments"])
-            if r and r.returncode == 0 and r.stdout:
-                raw = r.stdout
+            parts = []
+            for extra in ([], ["--comments"]):
+                r = run([gh, kind, "view", num, "-R", repo] + extra)
+                if r and r.returncode == 0 and r.stdout:
+                    parts.append(r.stdout)
+            if parts:
+                raw = b"\n".join(parts)
                 break
     elif re.fullmatch(r"[0-9a-f]{7,40}", entry):
         r = run(["git", "-C", ROOT, "show", "--stat", "--patch", entry])
@@ -463,6 +473,19 @@ def counts(hours):
           % (hours, c["allow"], c["refuse"], c["unchecked"]))
 
 
+def raise_pain(reasons):
+    """One pain signal for a refusal (#1975); never changes the exit code."""
+    cmd = os.environ.get("PAIN_CMD") or os.path.join(HERE, "pain-raise")
+    ev = "; ".join(r.replace("\n", " ") for r in reasons)[:1500]
+    try:
+        subprocess.run([cmd, "--kind", "bad_post", "--source", "rca.0016",
+                        "--subject", "issue comment", "--severity", "2",
+                        "--evidence", ev, "--retry-s", "0"],
+                       capture_output=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
 def main(argv):
     if argv and argv[0] == "--counts" and len(argv) <= 2:
         try:
@@ -491,6 +514,8 @@ def main(argv):
     log_metric(outcome, time.time() - t0, n, keep_raw())
     for r in reasons:
         print("refused: " + r.replace("\n", " "), file=sys.stderr)
+    if reasons:
+        raise_pain(reasons)
     return 1 if reasons else 0
 
 

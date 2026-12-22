@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""plan-missing-files: list plan step files that are absent at a git ref (#1921).
+
+Usage: tools/plan-missing-files [--ref REF] [--repo DIR] [--plans GLOB] [--json]
+
+Reads wiki/plans/rebuild-phase-*.md (in the working tree of --repo, default
+the current directory). For each line that starts with a step number
+("3. ..."), takes the backticked paths and prints the ones that do not
+exist at REF (default origin/main), one per line: "PLAN step N, PATH".
+Read-only. Exit 0 always when it ran (a missing file is a result, not an
+error); exit 2 on a bad ref or usage.
+
+What counts as a path: a backticked token without spaces that has a "/"
+inside it (bare names are relative to an unnamed dir: not checked). Skipped: a leading "/" (HTTP route), a VAR/ prefix,
+placeholders (NNN, {..}, *, $, <..>), URLs, options. A trailing "/" means
+a directory: it must exist as a directory at REF. A path in a sentence
+that says deleted, delete, retired, retire or removed is skipped (it is
+meant to be gone).
+
+--json prints a list of {"plan","step","path"} objects (plan is the file
+name without .md).
+"""
+import argparse
+import glob
+import json
+import os
+import re
+import subprocess
+import sys
+
+TICK = re.compile(r"`([^`\n]+)`")
+STEP = re.compile(r"^\s*(\d+)[.)]\s")
+BAD = re.compile(r"[\s*$<>{}=|;,()\\]|NNN|^https?:|^-|^/|^~")
+GONE = re.compile(r"\b(delete[sd]?|retire[sd]?|removed?)\b", re.I)
+
+
+def is_path(tok):
+    if BAD.search(tok) or ".." in tok.split("/"):
+        return False
+    # A repo path has a "/" inside it. Bare names ("bell.json", "old-model/")
+    # are relative to a directory named elsewhere in the step: not checkable.
+    return "/" in tok.rstrip("/") and not re.match(r"^[A-Z_]+/", tok)
+
+
+def step_paths(line):
+    """Yield paths in one step line, skipping sentences about deletions."""
+    for sent in re.split(r"(?<=[.;:])\s+", line):
+        if GONE.search(sent):
+            continue
+        for tok in TICK.findall(sent):
+            if is_path(tok):
+                yield tok
+
+
+def tree(repo, ref):
+    r = subprocess.run(["git", "-C", repo, "ls-tree", "-r", "--name-only", ref],
+                       capture_output=True, text=True)
+    if r.returncode:
+        sys.exit("plan-missing-files: bad ref %s: %s" % (ref, r.stderr.strip()))
+    files = set(r.stdout.splitlines())
+    dirs = set()
+    for f in files:
+        parts = f.split("/")
+        for i in range(1, len(parts)):
+            dirs.add("/".join(parts[:i]))
+    return files, dirs
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--ref", default="origin/main")
+    ap.add_argument("--repo", default=".")
+    ap.add_argument("--plans", default="wiki/plans/rebuild-phase-*.md")
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args()
+    files, dirs = tree(a.repo, a.ref)
+    out = []
+    for pf in sorted(glob.glob(os.path.join(a.repo, a.plans))):
+        name = os.path.basename(pf)[:-3]
+        with open(pf, encoding="utf-8") as fh:
+            for line in fh:
+                m = STEP.match(line)
+                if not m:
+                    continue
+                seen = set()
+                for p in step_paths(line):
+                    if p in seen:
+                        continue
+                    seen.add(p)
+                    if p.endswith("/"):
+                        ok = p.rstrip("/") in dirs
+                    else:
+                        ok = p in files or p in dirs
+                    if not ok:
+                        out.append({"plan": name, "step": int(m.group(1)), "path": p})
+    if a.json:
+        print(json.dumps(out))
+    else:
+        for o in out:
+            print("%s step %d, %s" % (o["plan"], o["step"], o["path"]))
+
+
+if __name__ == "__main__":
+    main()

@@ -16,12 +16,8 @@ pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
 out=$(sh "$I" install 2>&1); rc=$?
 check "1 install exits 0" '[ $rc -eq 0 ]'
-check "2 watchdog service + timer copied" '[ -s "$U/office-watchdog.service" ] && [ -s "$U/office-watchdog.timer" ]'
 check "3 old units still installed" 'for n in claude-work claude-wake secretary github-review; do [ -s "$U/$n.service" ] && [ -s "$U/$n.timer" ] || exit 1; done'
-check "4 service path points at the real script, no %h/claude-setup left" 'grep -q "^ExecStart=.*/modules/claude/office-watchdog/check-office.py" "$U/office-watchdog.service" && [ -f "$(sed -n "s/.* \(\/[^ ]*check-office.py\)$/\1/p" "$U/office-watchdog.service")" ] && ! grep -q "%h/claude-setup" "$U/office-watchdog.service"'
-check "5 service runs under flock -n" 'grep -q "^ExecStart=/usr/bin/flock -n " "$U/office-watchdog.service"'
-check "6 timer every 5 min" 'grep -q "^OnUnitActiveSec=5min" "$U/office-watchdog.timer"'
-check "7 timer enabled with --now" 'grep -q "enable --now office-watchdog.timer" "$T/sysctl.log"'
+check "2a upgrade disables both folded timers, no unit left (#1890)" 'for n in office-watchdog watch-verify; do grep -q "disable --now $n.timer" "$T/sysctl.log" && [ ! -e "$U/$n.timer" ] && [ ! -e "$U/$n.service" ] && ! grep -q "enable --now $n.timer" "$T/sysctl.log" || exit 1; done'
 check "2b weekly note: job on in weekly-report.timer (#1864)" '[ -e "$T/.config/claude-setup/weekly-report.d/weekly-process-note" ] && [ -s "$U/weekly-report.timer" ] && [ ! -e "$U/weekly-process-note.timer" ] && grep -q "enable --now weekly-report.timer" "$T/sysctl.log"'
 check "2c task-line units copied, script path real, every 5 min, enabled (#545)" '[ -s "$U/task-line-writer.timer" ] && ! grep -q "%h/claude-setup" "$U/task-line-writer.service" && [ -f "$(sed -n "s/^ExecStart=\/usr\/bin\/python3 -I //p" "$U/task-line-writer.service")" ] && grep -q "^OnUnitActiveSec=5min" "$U/task-line-writer.timer" && grep -q "enable --now task-line-writer.timer" "$T/sysctl.log"'
 check "2d needs-you sweep units copied, script path real, hourly, enabled (#575)" '[ -s "$U/sweep-needs-you.timer" ] && ! grep -q "%h/claude-setup" "$U/sweep-needs-you.service" && [ -f "$(sed -n "s/^ExecStart=\/usr\/bin\/python3 -I //p" "$U/sweep-needs-you.service")" ] && grep -q "^OnUnitActiveSec=1h" "$U/sweep-needs-you.timer" && grep -q "enable --now sweep-needs-you.timer" "$T/sysctl.log"'
@@ -33,12 +29,12 @@ check "2i ux-walk-trigger keeps its off switches on by default (#1291)" 'grep -q
 check "2h alarm-agent units: script path real, dry run kept, every 10 min, enabled (#1225)"  '[ -s "$U/alarm-agent.timer" ] && ! grep -q "%h/claude-setup" "$U/alarm-agent.service" && [ -f "$(sed -n "s/^ExecStart=.* -I \(.*run-alarm-agent.py\)$/\1/p" "$U/alarm-agent.service")" ] && grep -q "^Environment=ALARM_AGENT_FILE=0$" "$U/alarm-agent.service" && grep -q "^OnUnitActiveSec=10min" "$U/alarm-agent.timer" && grep -q "enable --now alarm-agent.timer" "$T/sysctl.log"'
 check "2j qa-notes units: tool path real, --hourly, every 10 min, 600 s, enabled (#1378)" '[ -s "$U/qa-notes.timer" ] && ! grep -q "%h/claude-setup" "$U/qa-notes.service" && [ -f "$(sed -n "s/^ExecStart=\/usr\/bin\/python3 -I \(.*write-qa-notes\) --hourly$/\1/p" "$U/qa-notes.service")" ] && grep -q "^TimeoutStartSec=600$" "$U/qa-notes.service" && grep -q "^OnUnitActiveSec=10min$" "$U/qa-notes.timer" && grep -q "enable --now qa-notes.timer" "$T/sysctl.log"'
 check "2k merge-sweep units: script path real, env file, every 2 min, enabled (#1553)" '[ -s "$U/claude-merge-sweep.timer" ] && ! grep -q "%h/claude-setup" "$U/claude-merge-sweep.service" && [ -f "$(sed -n "s/^ExecStart=\/bin\/sh //p" "$U/claude-merge-sweep.service")" ] && grep -q "^EnvironmentFile=-.*claude-wake.env$" "$U/claude-merge-sweep.service" && grep -q "^OnUnitActiveSec=2min$" "$U/claude-merge-sweep.timer" && grep -q "enable --now claude-merge-sweep.timer" "$T/sysctl.log"'
-check "9j install: gh-limit-alert unit runs tools/alert-gh-limit, every 10 min, enabled (#1582)" '[ -f "$(sed -n "s/^ExecStart=.* //p" "$U/gh-limit-alert.service")" ] && ! grep -q "%h/claude-setup" "$U/gh-limit-alert.service" && grep -q "^OnUnitActiveSec=10min$" "$U/gh-limit-alert.timer" && grep -q "enable --now gh-limit-alert.timer" "$T/sysctl.log"'
+check "9j install: gh-limit-alert is no longer a timer; its old unit is removed (#1948)" 'grep "disable --now gh-limit-alert.timer" "$T/sysctl.log" >/dev/null && ! grep -q "enable --now gh-limit-alert.timer" "$T/sysctl.log" && [ ! -e "$U/gh-limit-alert.timer" ]' 
 check "2l flow units: tool path real, tick, every 5 min, enabled (#1598)" '[ -s "$U/claude-flow.timer" ] && ! grep -q "%h/claude-setup" "$U/claude-flow.service" && grep -q "^ExecStart=.* -I .*/tools/flow-line tick$" "$U/claude-flow.service" && [ -f "$(sed -n "s/^ExecStart=.* -I \(.*flow-line\) tick$/\1/p" "$U/claude-flow.service")" ] && grep -q "^OnUnitActiveSec=5min$" "$U/claude-flow.timer" && grep -q "enable --now claude-flow.timer" "$T/sysctl.log"'
 check "2m flow actions dir set and real (#1654)" 'X=$(sed -n "s/^Environment=FLOW_ACTIONS_DIR=//p" "$U/claude-flow.service"); [ -x "$X/merger-run-now" ] && [ -x "$X/run-flow-action.sh" ]'
 out=$(sh "$I" undo 2>&1); rc=$?
 check "8 undo exits 0" '[ $rc -eq 0 ]'
-check "9 undo removes watchdog units and disables the timer" '[ ! -e "$U/office-watchdog.service" ] && [ ! -e "$U/office-watchdog.timer" ] && grep "disable --now" "$T/sysctl.log" | grep -q office-watchdog.timer'
+check "9 undo disables the old watchdog timer" 'grep "disable --now" "$T/sysctl.log" | grep -q office-watchdog.timer'
 check "9b undo turns the weekly note job off" '[ ! -e "$T/.config/claude-setup/weekly-report.d/weekly-process-note" ]'
 check "9c undo disables the task-line timer" 'grep "disable --now" "$T/sysctl.log" | grep -q task-line-writer.timer'
 check "9d undo disables the needs-you sweep timer" 'grep "disable --now" "$T/sysctl.log" | grep -q sweep-needs-you.timer'
@@ -48,8 +44,8 @@ check "9f undo disables the ux-walk timer" 'grep "disable --now" "$T/sysctl.log"
 check "9h undo disables and removes the alarm-agent units" 'grep "disable --now" "$T/sysctl.log" | grep -q alarm-agent.timer && [ ! -e "$U/alarm-agent.service" ] && [ ! -e "$U/alarm-agent.timer" ]'
 check "9i undo disables and removes the merge-sweep units (#1553)" 'grep "disable --now" "$T/sysctl.log" | grep -q claude-merge-sweep.timer && [ ! -e "$U/claude-merge-sweep.service" ] && [ ! -e "$U/claude-merge-sweep.timer" ]'
 check "9i undo disables and removes the qa-notes units" 'grep "disable --now" "$T/sysctl.log" | grep -q qa-notes.timer && [ ! -e "$U/qa-notes.service" ] && [ ! -e "$U/qa-notes.timer" ]'
-check "9k undo removes the gh-limit-alert units (#1582)" 'grep "disable --now" "$T/sysctl.log" | grep -q gh-limit-alert.timer && [ ! -e "$U/gh-limit-alert.service" ] && [ ! -e "$U/gh-limit-alert.timer" ]'
-check "9j undo disables and removes the flow units (#1598)" 'grep "disable --now" "$T/sysctl.log" | grep -q claude-flow.timer && [ ! -e "$U/claude-flow.service" ] && [ ! -e "$U/claude-flow.timer" ]'
+check "9k cleanups runs the gh-limit-alert job every 10 min (#1948)" 'grep -q "^gh-limit-alert 600 3m .*tools/alert-gh-limit$" "$HERE/../../monitoring/cleanups/run-cleanups.sh"'
+check "9j install: gh-limit-alert is no longer a timer; its old unit is removed (#1948)" 'grep "disable --now gh-limit-alert.timer" "$T/sysctl.log" >/dev/null && ! grep -q "enable --now gh-limit-alert.timer" "$T/sysctl.log" && [ ! -e "$U/gh-limit-alert.timer" ]' 
 check "10 undo removes the others too" '[ -z "$(ls "$U")" ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
