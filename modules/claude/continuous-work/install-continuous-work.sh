@@ -177,23 +177,15 @@ if [ "$CMD" = install ]; then
   sh "$ROOT/modules/claude/weekly-report/install-weekly-report.sh" weekly-process-note
   # worker scopes (route-start --slice=) run in this memory-capped slice (#1622)
   sh "$HERE/render-workers-slice.sh" > "$U/claude-workers.slice"
-  # upgrade (#1874): the six jobs folded into cleanups.timer must stop
-  # running on their own. Only this user's units; the per-worker
-  # snapshot timers (install-worker-snapshot-timers.sh) live in each
-  # worker account and are not touched.
-  for n in snapshot-disk-fill log-memory-hogs check-disk-usage archive-done-cards clean-claude-scratch prune-podman-images; do
+  # upgrade (#1874, #1890, #1948): jobs folded into cleanups.timer or
+  # run-health-checks must stop running on their own. The list lives in
+  # retired-units.txt (also read by tools/write-qa-notes, #2050). Only
+  # this user's units; per-worker snapshot timers are not touched.
+  grep -v '^#' "$HERE/retired-units.txt" | while read -r n _new _card; do
+    [ -n "$n" ] || continue
     systemctl --user disable --now "$n.timer" >/dev/null 2>&1 || true
     rm -f "$U/$n.timer" "$U/$n.service"
   done
-  # upgrade (#1890): office-watchdog and watch-verify are checks of
-  # run-health-checks now (checks.conf); stop their old timers.
-  for n in office-watchdog watch-verify; do
-    systemctl --user disable --now "$n.timer" >/dev/null 2>&1 || true
-    rm -f "$U/$n.timer" "$U/$n.service"
-  done
-  # #1948: gh-limit-alert is a job of cleanups.timer now; drop the old own timer
-  systemctl --user disable --now gh-limit-alert.timer >/dev/null 2>&1 || true
-  rm -f "$U/gh-limit-alert.timer" "$U/gh-limit-alert.service"
   systemctl --user daemon-reload
   mkdir -p "$HOME/.local/bin"; ln -sfn "$HERE/start-work" "$HOME/.local/bin/start-work"
   for n in claude-work claude-wake secretary github-review task-line-writer sweep-needs-you queue-ask cleanups ux-walk ux-walk-trigger ci-health alarm-agent qa-notes claude-route-now claude-merge-sweep claude-flow; do
