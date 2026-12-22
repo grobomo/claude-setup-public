@@ -5,6 +5,7 @@ OnFailure=restore-preflight-failed.service
 
 [Service]
 Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 EnvironmentFile=-%h/.config/claude-vps/restore.env
 ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/restore/restore-hub --preflight
 TimeoutStartSec=300

@@ -4,6 +4,7 @@ Description=Deadman check: alert when pings or backups go stale
 
 [Service]
 Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 EnvironmentFile=-%h/.config/claude-vps/deadman.env
 ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/deadman/deadman-check
 TimeoutStartSec=50

@@ -49,7 +49,7 @@ ck "deadman timer is 1 min, preflight daily" "grep -q 'OnUnitActiveSec=1min' $U/
 
 # alert route: a failing preflight (bad backup dir) -> the alert reaches the file channel
 A=$T/alerts; mkdir -p "$A"
-out=$(HOME=$T/home RESTORE_BACKUPS=$T/none python3 -I modules/restore/restore-hub --preflight 2>&1); rc=$?
+HOME=$T/home RESTORE_BACKUPS=$T/none python3 -I modules/restore/restore-hub --preflight >/dev/null 2>&1; rc=$?
 ck "preflight fails when there is no backup (rc != 0)" "[ $rc != 0 ]"
 DEADMAN_CHANNELS=file:$A python3 -I modules/restore/alert-preflight-failed 2>"$T/e"; rc=$?
 ck "alert script exit 0 with a file channel" "[ $rc = 0 ]"
@@ -57,7 +57,7 @@ ck "alert file written and names the preflight" "grep -rlq 'PREFLIGHT FAILED' $A
 touch "$T/afile"
 DEADMAN_CHANNELS=file:$T/afile/sub python3 -I modules/restore/alert-preflight-failed 2>"$T/e"; rc=$?
 ck "a failing channel: exit 1, named on stderr" "[ $rc = 1 ] && grep -q failed $T/e"
-DEADMAN_CHANNELS= python3 -I modules/restore/alert-preflight-failed 2>"$T/e"; rc=$?
+DEADMAN_CHANNELS="" python3 -I modules/restore/alert-preflight-failed 2>"$T/e"; rc=$?
 ck "no channel configured: exit 1, says so" "[ $rc = 1 ] && grep -q 'nobody was told' $T/e"
 
 if command -v systemd-analyze >/dev/null; then
