@@ -434,7 +434,7 @@ class T(unittest.TestCase):
              mock.patch.object(mod.subprocess, "run", side_effect=lambda a, **k: seen.append(a) or fake), \
              mock.patch.object(mod, "set_fenced", side_effect=lambda d: seen.append(d)):
             self.assertEqual(mod.main([]), 0)
-        self.assertEqual(seen, [["systemctl", "stop", "claude-hub.timer"],
+        self.assertEqual(seen, [["systemctl", "stop", "clock.timer"],
                                 ["systemctl", "stop", "claude-hub.service"], "/var/lib/claude-hub/hub.db"])
 
 
