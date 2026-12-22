@@ -258,6 +258,6 @@ Undo: the trap starts the clock timer again (and undoes a block). If it says `ST
 - No `hc:` backend exists yet (see decision 0168). Step 8 cannot pass on real channels until it is built. Until then run it with two file channels to prove the script's logic: the dry run does exactly that.
 - `clock-failed.service` still only logs; its own header says a later step replaces `ExecStart` with `deadman-ping fail`. A stopped or failed tick therefore alerts through the missing ping only.
 - No `Environment=DEADMAN_SEND_CMD` or `DEADMAN_HOST` in `clock.service`, `watchdog.service` or `repair-run.service`: the ping falls back to `ssh deadman` (a host alias). Set the variable in the installed copies (step 3).
-- No unit for `deadman-check` (VPS, 1-min timer) and none for the hub (`clock.service` expects `/run/hub/hub.sock`). Write them from the drafts before step 5 works end to end.
+- No unit for `deadman-check` (VPS, 1-min timer) and none for `deadman-check`. Write it from the draft before step 5 works end to end. The hub unit exists (`modules/hub/claude-hub.service`); `clock.service` calls its socket `/run/claude-hub/hub.sock` (#2073).
 - Unit paths use `/opt/claude-setup` and `User=claude`; the real account and path differ.
 - The exit report on #1728 (E1 to E10, one pasted run each, E9 and the live alert marked "waiting for the manager's install") is not part of this page.
