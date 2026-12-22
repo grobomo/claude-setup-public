@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests for modules/clock/jobs.d (#2094): the repo's
 clock jobs ship-backup and third-watcher-ping."""
-import os, sqlite3, subprocess, sys, tempfile
+import os, shutil, sqlite3, subprocess, sys, tempfile
 import time, unittest
 
 ROOT = os.path.abspath(os.path.join(
@@ -34,6 +34,7 @@ def make_hub_db(path):
 class JobsDir(unittest.TestCase):
     def setUp(self):
         self.t = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.t, True)
         self.sends = os.path.join(self.t, "sends")
         send = os.path.join(self.t, "send")
         with open(send, "w") as f:
