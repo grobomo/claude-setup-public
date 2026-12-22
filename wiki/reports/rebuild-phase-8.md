@@ -5,28 +5,34 @@ Status: every scenario, test and mutation below passes. **X-F6 (the real drill) 
 
 Plan: wiki/plans/rebuild-phase-8.md, step 8 ("an exit report lists each scenario run"). All runs were made on 2026-12-22 on a fresh checkout of main, host-direct, on the fake clock, under `nice -n 10`, one after another. Nothing touched a real host. Output is pasted as printed, with long lines wrapped to 36 columns and temp directory names replaced by TMP. Two scenarios not named on the card (stale-client, vps-dies) are in the same test files, so they are run and listed too.
 
-| Item | What | Result |
-|---|---|---|
-| failover-clock-jump | clock +1d then -1d | pass, mutation caught |
-| failover-double-promote | two promotes, one winner | pass, mutation caught |
-| failover-epoch-lost | epoch file emptied | pass, mutation caught |
-| failover-full-cycle | alert, promote, takeback | pass, mutation caught |
-| failover-late-backup | late old-epoch backup | pass, mutation caught |
-| failover-no-fence-confirm | old host not confirmed off | pass, mutation caught |
-| failover-old-returns | old hub comes back | pass, mutation caught |
-| failover-partition | partition then heal | pass, mutation caught |
-| failover-promote-kill | kill at each promote step | pass, mutation caught |
-| failover-rollback | abort before VPS writes | pass, mutation caught |
-| failover-self-fence | self-fence path | pass, mutation caught |
-| failover-stale-client | old host alive after promote | pass, mutation caught |
-| failover-vps-dies | VPS hub killed, restarted | pass, mutation caught |
-| tests/failover/ (3 files) | epoch authority, fence-self, promote | pass |
-| test_fence_store.py | hub fence store | pass |
-| test_receive_epoch.py | receiver epoch check | pass |
-| test_takeback.py | takeback | pass |
-| failover-drill-dry-run.sh | drill logic on fakes | pass |
-| shellcheck failover-drill.sh | lint | pass |
-| X-F6 | real drill | waiting for the manager |
+Drills (failover-NAME), all "pass, mutation caught":
+
+- clock-jump: clock +1d then -1d
+- double-promote: two promotes, one winner
+- epoch-lost: epoch file emptied
+- full-cycle: alert, promote, takeback
+- late-backup: late old-epoch backup
+- no-fence-confirm: old host not confirmed off
+- old-returns: old hub comes back
+- partition: partition then heal
+- promote-kill: kill at each promote step
+- rollback: abort before VPS writes
+- self-fence: self-fence path
+- stale-client: old host alive after promote
+- vps-dies: VPS hub killed, restarted
+
+Unit tests and lint, all "pass":
+
+- tests/failover/ (3 files): epoch authority, fence-self, promote
+- test_fence_store.py: hub fence store
+- test_receive_epoch.py: receiver epoch check
+- test_takeback.py: takeback
+- failover-drill-dry-run.sh: drill logic on fakes
+- shellcheck failover-drill.sh
+
+Waiting for the manager:
+
+- X-F6: real drill
 
 ## Scenarios 1: part A (7 scenarios, each with its mutation)
 
@@ -199,14 +205,8 @@ epoch: before 7, after 8
 step: send one write with the old
 epoch
 timeline (seconds after the last
-good ping):
-  last good ping      +0     epoch
-100000
-  main units stopped  +60
-  alert on TMP/chA  +2160
-  alert on TMP/chB  +2160
-  promote started     +2160
-  promote finished    +3060
+good ping): last good ping      +0     epoch
+100000 main units stopped  +60 alert on TMP/chA  +2160 alert on TMP/chB  +2160 promote started     +2160 promote finished    +3060
 alert delay 2160s
 promotion took 900s after the alert
 DRILL PASSED
