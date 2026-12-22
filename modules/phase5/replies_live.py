@@ -14,7 +14,7 @@ Plan: wiki/plans/rebuild-phase-5.md, step 8. Three parts:
       dispatch pass at once, only when the switch is new (#1879).
 Hub client: HubClient talks HTTP over the hub's Unix socket (contract:
 modules/hub/contract/hub-api.json). Tests inject a fake with the same post().
-Not wired into any live unit: the manager flips the switch.
+Run by tools/run-phase5-shadow-tick (timer, #2150) in shadow only.
 """
 import http.client
 import importlib.util
