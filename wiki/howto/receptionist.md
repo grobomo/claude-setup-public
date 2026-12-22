@@ -55,3 +55,8 @@ receptionist itself (it reads this file) and for the user (#117).
 
 Changes so far: routes answers and test results to their issue
 without being asked (#80).
+
+## After the rebuild
+The receptionist stays its own role (live chat, read-only, cheap
+model). Only its hand-offs change: each one becomes a hub message
+that makes a secretary task with a due time (decision 0173, Phase 5).

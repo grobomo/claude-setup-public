@@ -262,7 +262,7 @@ Each `claude -p` run is briefed from the hub journal plus its task's last handof
 
 Base cost per run, the context diet (measured 2026-12-20, about 18:20 CST): a fresh session started at about 45k tokens (44,991 on the first turn in this repo); with unused tools, skills and plugins off it is 17.8k, about 21k with the SessionStart facts. Evidence: kept-output/20261220-181257-Y28TdM.txt. Workers get the same settings through the Phase 4 sub-plan.
 
-Roles that use an LLM: secretary (replies), reviewer, builder, planner, diagnosis, repair (6.7), reporter, and operator (a session the user starts by hand, 6.13). Plain code: merger, sync, clock, dispatcher, and responder steps 1-3. The manager's jobs (reply, review, plan, decide) become task types; decisions still get decision records.
+Roles that use an LLM: secretary (replies), receptionist (live chat, read-only, Haiku; decision 0173), reviewer, builder, planner, diagnosis, repair (6.7), reporter, and operator (a session the user starts by hand, 6.13). Plain code: merger, sync, clock, dispatcher, and responder steps 1-3. The manager's jobs (reply, review, plan, decide) become task types; decisions still get decision records.
 
 Slots: each slot runs as a worker account (the Phase 4 sub-plan maps them). About 3 slots on this host, measured in Phase 0; VPS slots register with the hub.
 
@@ -347,6 +347,8 @@ Flow A, a user comment:
 3. The run reads the thread, replies through the secretary tool, and returns a handoff.
 4. Not started in 10 min: the clock raises pain, and the responder checks the limiter and slots. Past due: the user hears why.
 
+A chat hand-off follows the same path (decision 0173): the receptionist answers at once, and when the chat needs work it writes a hub message, which makes a secretary task with a due time from its priority. Nothing waits on a manager session.
+
 Flow B, a run dies:
 
 1. Heartbeats stop; the lease expires at the next hub call or tick.
@@ -422,6 +424,7 @@ Target dates from 2026-12-20 (each day of delay moves them a day): Phase 0 12-21
   - Phase 3, pain. Exit: each RCA scenario written so far opens one case with the right owner and runbook; a flood of 100 signals opens 1 case; the 3-a-day cap holds.
   - Phase 4, runner, journal, continuity layer, limiter, role hooks, ingest, the manual-session hook (6.13), the time banner and the bell hook (6.2). Exit: a task that needs 3 runs finishes through the journal and handoffs; kill -9 on a run leads to lease expiry on the next hub call, a retry, then a signal to a stand-in pain receiver (Phase 3 builds the real responder beside it); the hook policy tests pass in shadow mode; a session started by hand prints the brief, from the mirror when the hub is stopped; a run's brief starts with the time banner, and a bell during a run shows on its next tool call.
 - Phase 5, move the roles over in pairs (11 days). Its first day also does a one-time import of the board into the hub (exit: the imported cards match the board). Pairs, in order: replies and reports; review and OK, and merges; builds and planning. Each pair: shadow, cut over, retire the old parts, then 3 clean days; the next pair's shadow runs during those 3 days. That is a day to shadow the first pair, then 3 days per pair (cut over and retire on the first of them), and a last day to measure the targets: 11 days. Targets: reply p95 under 30 min, OK to merged p95 under 60 min, workers busy 80% or more, no user item older than 60 min.
+  - Phase 5 card: "receptionist hand-off writes a hub message" (moves with the secretary pair, replies and reports). Today it calls `add-local`; after the move it posts a hub message that makes a secretary task. Exit: a chat hand-off shows as a task with a due time, and no manager session is needed.
 - Phase 7, restore on the VPS (2 days, beside Phase 5). Exit: with the main host stopped, the VPS alerts within 35 min, and a restore drill brings the hub back on the VPS within 60 min of the alert.
 - Phase 6, board as a projection; retire the old system (2 days). Retire the manager session, flag files, wake timer, router, task-line files and most timers. Exit: one writer per field (audited), about 10 timers, no long-running claude, all scenarios green.
 - Phase 8, failover (later, its own plan after Phase 7's drill; not in the dates above): an epoch fence on hub writes and a promotion runbook.
