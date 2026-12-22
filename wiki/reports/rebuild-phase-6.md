@@ -28,7 +28,7 @@ Ran 4 tests in 14.296s
 OK
 ```
 
-`python3 -I tests/sync/test_shadow.py`:
+`python3 -I tests/sync/test_shadow.py` (main 7f13a67e):
 
 ```
 Ran 6 tests in 0.003s
