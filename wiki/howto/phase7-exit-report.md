@@ -16,8 +16,10 @@ Step 7 of wiki/plans/rebuild-phase-7.md, run on a dev clone (not the live host) 
 
 ## X1, X2: scenario vps-restore
 
+Commands are shortened: run-scenario is tests/harness/run-scenario; the dry run is tests/live/restore-drill-dry-run.sh.
+
 ```
-$ tests/harness/run-scenario vps-restore
+$ run-scenario vps-restore
 ok vps-restore: alert at 36 min, hub
 up 1021 s after it (restore 0.4 s +
 manual 1020 s), lost 3 of 3 events,
@@ -29,7 +31,7 @@ Alert at 36 min is inside the "at most 37 min" rule. Restore plus manual steps i
 ## X4: scenario vps-both-down
 
 ```
-$ tests/harness/run-scenario vps-both-down
+$ run-scenario vps-both-down
 ok vps-both-down: no alert while one
 host pings; one alert on ['second-a',
 'second-b'] at minute 71 (grace 70);
@@ -39,7 +41,7 @@ one recovered
 ## X5: scenario main-takeback
 
 ```
-$ tests/harness/run-scenario main-takeback
+$ run-scenario main-takeback
 ok main-takeback: refuse, ship (6 ->
 10 events, old db kept), diverged
 reported (+2), skip, kill+rerun same
@@ -71,11 +73,11 @@ tests/restore: FAIL here. The cause I found: this clone's disk is 83% full, and 
 ## X6: drill dry run on the fakes
 
 ```
-$ bash tests/live/restore-drill-dry-run.sh
+$ bash restore-drill-dry-run.sh
 (default: case 1 FAILED, restore-hub
 refused: disk 82% >= 80%)
 $ RESTORE_DISK_MAX_PCT=95 bash \
-    tests/live/restore-drill-dry-run.sh
+    restore-drill-dry-run.sh
 ok: restore drill dry run
 ```
 
