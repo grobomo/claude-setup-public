@@ -294,6 +294,13 @@ def report(card, pr, ok, text, kind="Live check", ok_msg=None):
     return rc
 
 
+# #2097: full test files too slow for a live check (timeout every
+# time); CI and the pre-push hook run them already.
+SLOW = {"tests/test_route_cards_to_workers.sh":
+        "full router test, always times out live; use a grep on "
+        "the live file or one fast test (#2097)"}
+
+
 def lint(body):
     """(ok, text): allowed() on each Live check line; nothing runs.
     HTML comments (the template's hint) are not lines (#1306)."""
@@ -304,7 +311,11 @@ def lint(body):
         return False, "FAIL Live check section is empty: add lines or delete it"
     bad = [f"FAIL {ln}: {allowed(ln)[1]}" for ln in lines
            if allowed(ln)[0] is None]
-    return not bad, "\n".join(bad) or f"{len(lines)} Live check line(s) ok"
+    # #2097: a warning, not a refusal: these always pass 300 s live
+    warn = [f"WARN {ln}: {SLOW[t]}" for ln in lines for t in SLOW
+            if t in ln]
+    ok_text = f"{len(lines)} Live check line(s) ok"
+    return not bad, "\n".join(bad + warn) or ok_text
 
 
 def main(argv):
