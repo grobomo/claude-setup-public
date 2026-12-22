@@ -51,8 +51,9 @@ DATA with an unguessable tag, after the fixed rules.
 
 #382: if origin already has a branch WORKER/CARD-* (a run stopped for P0
 saved its work there, save-worker-wip), the prompt says "continue on
-that branch" instead of "branch from origin/main". Looked up with
-gh api matching-refs; a failed lookup means a fresh start.
+that branch" instead of "branch from origin/main". #1782: any
+worker's branch for the card counts, the newest commit wins (one
+gh api graphql call); a failed lookup means a fresh start.
 
 --split CARD MAX (#556, plan p0-all-hands.md "P0 v2" step 5): a read-only
 run that proposes up to MAX sub-tasks of the P0 card as a JSON block in
@@ -401,20 +402,27 @@ def plan_of(comments, owner):
     return None
 
 
+REFS_Q = ("query($o:String!,$r:String!,$q:String!){repository(owner:$o,name:$r){"
+          "refs(refPrefix:\"refs/heads/\",query:$q,first:50,"
+          "orderBy:{field:TAG_COMMIT_DATE,direction:DESC}){nodes{name}}}}")
+
+
 def saved_branch(worker, n):
     """#382: name of a WORKER/CARD-* branch on origin whose PR is not merged
-    or closed (#409), else None. The name
-    comes from GitHub (worker-shaped text), so only a plain name passes;
-    a failed lookup means a fresh start (never blocks the run)."""
+    or closed (#409), else None. #1782: from ANY worker (a retry on
+    another worker continues the saved work), newest commit first.
+    The name comes from GitHub (worker-shaped text), so only a plain
+    name passes; a failed lookup means a fresh start (never blocks)."""
+    owner, _, repo = config("PUBLIC_REPO").partition("/")
     try:
-        out = gh("api", f"repos/{config('PUBLIC_REPO')}/git/matching-refs/heads/{worker}/{n}-",
-                 "--jq", ".[].ref")
+        out = gh("api", "graphql", "-f", "query=" + REFS_Q, "-F", "o=" + owner,
+                 "-F", "r=" + repo, "-F", f"q=/{n}-",
+                 "--jq", ".data.repository.refs.nodes[].name")
     except SystemExit:  # gh() dies on error
         return None
-    rx = re.compile(r"refs/heads/(" + re.escape(worker) + "/" + n + r"-[A-Za-z0-9._-]{1,80})")
-    names = sorted(m.group(1) for m in map(rx.fullmatch, out.split()) if m)
-    for name in names:
-        if not pr_done(name):
+    rx = re.compile(r"[a-z][a-z0-9_-]{0,30}/" + str(n) + r"-[A-Za-z0-9._-]{1,80}")
+    for name in out.split():  # newest first (GitHub's order)
+        if rx.fullmatch(name) and not pr_done(name):
             return name
     return None
 
