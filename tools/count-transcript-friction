@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""count-transcript-friction (#2224, part of #1728): count hook blocks
+and error streaks in the running user's Claude Code transcripts.
+
+usage: count-transcript-friction [--dir D] [--hours N] [--json] [--raise]
+
+Reads D/*/*.jsonl (default ~/.claude/projects) changed in the last N hours
+(default 24). Read-only. Per session file and in total:
+  results  tool results (message.content items of type tool_result)
+  errors   results with is_error true
+  blocks   errors that say "hook error" (hook), "refused by" (gate) or
+           start with "<tool_use_error>Blocked:" (harness)
+  streaks  runs of 2+ errors in a row that end in a success; longest run
+  reasons  the 5 commonest block texts, first 60 characters
+Never prints more transcript text than those 60-char reasons.
+--raise: a session with blocks >= 5 or a streak run >= 3 gets one
+PAIN_CMD (default tools/pain-raise) call, source "friction", kind
+"hook-blocks" or "error-streak", subject the session id.
+Exit: 0 ok, 2 bad args.
+"""
+import argparse, collections, glob, json, os, subprocess, sys, textwrap, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+KINDS = ("hook", "gate", "harness")
+RAISE_BLOCKS, RAISE_RUN = 5, 3
+
+
+def result_text(c):
+    if isinstance(c, str):
+        return c
+    if isinstance(c, list):
+        return " ".join(i.get("text", "") for i in c
+                        if isinstance(i, dict) and isinstance(i.get("text"), str))
+    return ""
+
+
+def block_kind(text):
+    t = text.lstrip()
+    if t.startswith("<tool_use_error>Blocked:"):
+        return "harness"
+    low = t.lower()
+    if "hook error" in low:
+        return "hook"
+    if "refused by" in low:
+        return "gate"
+    return None
+
+
+def tool_results(path):
+    """Yield (is_error, text) in file order; broken lines are skipped."""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            msg = rec.get("message") if isinstance(rec, dict) else None
+            content = msg.get("content") if isinstance(msg, dict) else None
+            if not isinstance(content, list):
+                continue
+            for item in content:
+                if isinstance(item, dict) and item.get("type") == "tool_result":
+                    yield bool(item.get("is_error")), result_text(item.get("content"))
+
+
+def count_file(path):
+    s = {"session": os.path.basename(path)[:-len(".jsonl")], "results": 0,
+         "errors": 0, "blocks": 0, "kinds": dict.fromkeys(KINDS, 0),
+         "streaks": 0, "longest": 0, "reasons": collections.Counter()}
+    run = 0
+    for is_err, text in tool_results(path):
+        s["results"] += 1
+        if is_err:
+            s["errors"] += 1
+            run += 1
+            s["longest"] = max(s["longest"], run)
+            k = block_kind(text)
+            if k:
+                s["blocks"] += 1
+                s["kinds"][k] += 1
+                s["reasons"][" ".join(text.split())[:60]] += 1
+        else:
+            if run >= 2:
+                s["streaks"] += 1
+            run = 0
+    return s
+
+
+def total(sessions):
+    t = {"session": "TOTAL", "results": 0, "errors": 0, "blocks": 0,
+         "kinds": dict.fromkeys(KINDS, 0), "streaks": 0, "longest": 0,
+         "reasons": collections.Counter()}
+    for s in sessions:
+        for k in ("results", "errors", "blocks", "streaks"):
+            t[k] += s[k]
+        t["longest"] = max(t["longest"], s["longest"])
+        for k in KINDS:
+            t["kinds"][k] += s["kinds"][k]
+        t["reasons"].update(s["reasons"])
+    return t
+
+
+def public(s):
+    d = dict(s)
+    d["reasons"] = [[n, r] for r, n in s["reasons"].most_common(5)]
+    return d
+
+
+def table(sessions, t):
+    out = ["%-8s %5s %4s %4s %4s %4s" % ("session", "res", "err", "blk", "str", "max")]
+    for s in sessions + [t]:
+        out.append("%-8s %5d %4d %4d %4d %4d" % (
+            s["session"][:8], s["results"], s["errors"], s["blocks"],
+            s["streaks"], s["longest"]))
+    out.append("blocks: hook %d gate %d harness %d" % tuple(t["kinds"][k] for k in KINDS))
+    for r, n in t["reasons"].most_common(5):
+        out.extend(textwrap.wrap("%dx %s" % (n, r), 38, subsequent_indent="  ")
+                   or ["%dx" % n])
+    return "\n".join(out)
+
+
+def raise_pain(s):
+    cmd = os.environ.get("PAIN_CMD") or os.path.join(HERE, "pain-raise")
+    raised = []
+    for kind, hit in (("hook-blocks", s["blocks"] >= RAISE_BLOCKS),
+                      ("error-streak", s["longest"] >= RAISE_RUN)):
+        if not hit:
+            continue
+        ev = "blocks %d, longest error run %d" % (s["blocks"], s["longest"])
+        try:
+            subprocess.run([cmd, "--kind", kind, "--source", "friction",
+                            "--subject", s["session"], "--severity", "1",
+                            "--evidence", ev, "--retry-s", "0"],
+                           capture_output=True, timeout=60)
+            raised.append("raised %s %s" % (kind, s["session"]))
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raised.append("raise failed %s %s: %s" % (kind, s["session"], type(e).__name__))
+    return raised
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(description="count transcript friction")
+    ap.add_argument("--dir", default=os.path.expanduser("~/.claude/projects"))
+    ap.add_argument("--hours", type=float, default=24.0)
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--raise", dest="do_raise", action="store_true")
+    a = ap.parse_args(argv)
+    cutoff = time.time() - a.hours * 3600
+    files = sorted(p for p in glob.glob(os.path.join(a.dir, "*", "*.jsonl"))
+                   if os.path.getmtime(p) >= cutoff)
+    sessions = []
+    for p in files:
+        try:
+            sessions.append(count_file(p))
+        except OSError:
+            continue
+    t = total(sessions)
+    if a.json:
+        for s in sessions + [t]:
+            print(json.dumps(public(s), sort_keys=True))
+    else:
+        print(table(sessions, t))
+    if a.do_raise:
+        for s in sessions:
+            for line in raise_pain(s):
+                print(line)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
