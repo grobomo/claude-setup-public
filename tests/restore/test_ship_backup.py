@@ -37,7 +37,8 @@ class Base(unittest.TestCase):
             f.write("1700000000\n")
         self.env = dict(os.environ, HUB_DB=self.db, SHIP_DIR=self.ship, SHIP_CLOCK_FILE=self.clock,
                         RECEIVE_DIR=self.recv, DEADMAN_DIR=os.path.join(self.t, "dm"),
-                        RECEIVE_CLOCK_FILE=self.clock, SHIP_SEND_CMD=RB, PYTHONPATH="")
+                        RECEIVE_CLOCK_FILE=self.clock, SHIP_SEND_CMD=RB, PYTHONPATH="",
+                        RECEIVE_FAKE_DISK_PCT="1")
         for k in ("SHIP_TIMEOUT", "HUB_CLOCK_FILE"):
             self.env.pop(k, None)
 
