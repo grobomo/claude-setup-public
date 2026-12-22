@@ -20,7 +20,7 @@ fail() { echo "FAIL: $*"; [ -f "$T/sshd.log" ] && tail -5 "$T/sshd.log"; exit 1;
 ssh-keygen -q -t ed25519 -N "" -f "$T/host" || fail host key
 ssh-keygen -q -t ed25519 -N "" -f "$T/client" || fail client key
 PORT=$((20000 + RANDOM % 20000))
-printf 'command="RECEIVE_FAKE_DISK_PCT=1 RECEIVE_DIR=%s/backups DEADMAN_DIR=%s/dm %s/modules/restore/receive-backup",restrict %s\n' \
+printf 'command="RECEIVE_DIR=%s/backups DEADMAN_DIR=%s/dm %s/modules/restore/receive-backup",restrict %s\n' \
     "$T" "$T" "$R" "$(cat "$T/client.pub")" > "$T/authorized_keys"
 cat > "$T/sshd_config" <<CFG
 Port $PORT
