@@ -71,6 +71,8 @@ mkrepo main; echo b >"$T/co/f"; run claude5 2076
 chk "18e main: clean" '[[ $OUT == clean* ]]'
 mkrepo wip/$O; echo b >"$T/co/f"; run claude5 2076
 chk "18f wip/OWNER/CARD-x is not a card branch: clean" '[[ $OUT == clean* ]]'
+mkrepo claude6/207-x; echo b >"$T/co/f"; ok=1 run claude5 2076
+chk "18g stray ok=1 in env: still clean, no commit" '[[ $OUT == "clean (branch"* ]] && [ -z "$(rem claude6/207-x)" ] && [ "$(git -C $T/co rev-list --count main..HEAD)" = 0 ]'
 
 cat >"$T/slow" <<'X'
 #!/bin/bash
