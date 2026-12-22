@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""deadman-subs-record (#2078, decision 0171): the VPS end of the push-subs.json
+copy. It is an ssh forced command with its OWN key (one key per job, 0161):
+  command="/opt/claude-setup/modules/deadman/deadman-subs-record",restrict ssh-ed25519 AAAA... deadman-subs
+SSH_ORIGINAL_COMMAND is never read. stdin: one JSON list (at most MAX_BYTES),
+1..MAX_SUBS entries, each exactly {"endpoint": "https://...", "keys":
+{"p256dh": B64URL, "auth": B64URL}}. All valid -> the file is replaced
+atomically (mode 0600, the webpush: backend's read_secret checks). Anything
+else -> exit 2, the old file stays. An empty list is refused: it would
+silence the push.
+env DEADMAN_SUBS_FILE (default ~/deadman/push-subs.json).
+"""
+import json, os, re, sys
+
+MAX_BYTES = 64 * 1024
+MAX_SUBS = 20            # the app keeps the last 20 (deadline_push.subscribe)
+MAX_ENDPOINT = 1000
+B64URL = re.compile(r"^[A-Za-z0-9_-]{8,200}={0,2}$")
+
+
+def check(raw):
+    """Return the clean list, or raise ValueError with the reason."""
+    if len(raw) > MAX_BYTES:
+        raise ValueError("input over %d bytes" % MAX_BYTES)
+    subs = json.loads(raw.decode("utf-8"))
+    if not isinstance(subs, list) or not 1 <= len(subs) <= MAX_SUBS:
+        raise ValueError("want a list of 1..%d subscriptions" % MAX_SUBS)
+    out = []
+    for i, s in enumerate(subs):
+        k = s.get("keys") if isinstance(s, dict) else None
+        ep = s.get("endpoint") if isinstance(s, dict) else None
+        ok = (isinstance(s, dict) and set(s) == {"endpoint", "keys"}
+              and isinstance(ep, str) and ep.startswith("https://")
+              and len(ep) <= MAX_ENDPOINT and ep.isprintable() and " " not in ep
+              and isinstance(k, dict) and set(k) == {"p256dh", "auth"}
+              and all(isinstance(k[n], str) and B64URL.match(k[n]) for n in k))
+        if not ok:
+            raise ValueError("entry %d: bad shape" % i)
+        out.append({"endpoint": ep, "keys": {"p256dh": k["p256dh"], "auth": k["auth"]}})
+    return out
+
+
+def write_private(path, text):
+    """0600 temp file (no symlink follow), fsync, rename."""
+    tmp = path + ".tmp"
+    try:
+        os.unlink(tmp)
+    except FileNotFoundError:
+        pass
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+def main():
+    raw = sys.stdin.buffer.read(MAX_BYTES + 1)  # SSH_ORIGINAL_COMMAND is deliberately ignored
+    path = os.environ.get("DEADMAN_SUBS_FILE") or os.path.expanduser("~/deadman/push-subs.json")
+    try:
+        subs = check(raw)
+    except (ValueError, UnicodeDecodeError) as e:
+        print("deadman-subs-record: refused: %s" % e, file=sys.stderr)
+        return 2
+    os.makedirs(os.path.dirname(path) or ".", mode=0o700, exist_ok=True)
+    write_private(path, json.dumps(subs) + "\n")
+    print("deadman-subs-record: ok %d" % len(subs))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

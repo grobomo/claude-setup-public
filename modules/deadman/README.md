@@ -12,6 +12,8 @@ Plan: wiki/plans/rebuild-phase-2.md, sections 4 and "Phases" step 3. Stdlib Pyth
 | `deadman-ping repair-ok` | main host, after a repair run succeeded | clears the latch |
 | `deadman-ping vps-alive` | main host, watchdog check | exit 0 if the VPS check pushed `vps-ok` in the last 35 min, else 1 |
 | `deadman-record` | VPS (and main host for `vps-ok`), the forced command | stores one stdin line; see below |
+| `deadman-subs-record` | VPS, its own forced command (#2078) | replaces the `webpush:` SUBS_FILE copy from one checked JSON list on stdin |
+| `send-push-subs` | main host, `.path` + hourly `.timer` (drafts) | sends the app's `push-subs.json` when its sha256 changed |
 | `deadman-check` | VPS, timer each minute | alerts or recovers, then pushes `vps-ok NOW` |
 
 A ping that cannot be sent exits 1 with one line on stderr: the missing ping is the signal. `--at SECONDS` overrides the time (default: hub time from `HUB_CLOCK_FILE` or the local clock).
@@ -31,6 +33,8 @@ On the receiving host, one line per sender in `~/.ssh/authorized_keys` (OpenSSH 
 - All on one line, options first, one space before the key type.
 
 `restrict` switches off pty, port, agent and X11 forwarding. The command the client asks for (`SSH_ORIGINAL_COMMAND`) is never read. `deadman-record` reads one line from stdin: `ping ok|fail|repair-ok SECONDS` or `vps-ok SECONDS`; anything else exits 2 and writes nothing. The sender sets `DEADMAN_SEND_CMD` to `ssh -T -o BatchMode=yes HOST` (default, host from `DEADMAN_HOST`). A test (`tests/deadman/test_channels.py`) sets `SSH_ORIGINAL_COMMAND` to a shell command and shows it does not run.
+
+Second key, second forced command (`deadman-subs-record`, decision 0171): reads at most 64 KiB, a JSON list of 1..20 entries of exactly `{endpoint: https://..., keys: {p256dh, auth}}` (base64url). Anything else exits 2 and the old file stays; an empty list is refused because it would silence the push. The file is written 0600 through a fresh temp file that never follows a symlink. Tests: `tests/deadman/test_subs_copy.py`.
 
 ## Channels (`channels.py`)
 
