@@ -192,6 +192,10 @@ $D clean-own-tmp.timer
 $D manager-reminders.timer
 ```
 
-7. After 3 clean days: merge step 9 (delete the old writers), run `deploy-main`, check the timer count (`systemctl list-timers`; 12 expected).
+7. After 3 clean days: merge step 9
+   (delete the old writers), run
+   `deploy-main`, check the timer
+   count (`systemctl list-timers`;
+   12 expected).
 
 Other open items: run `tests/live/phase6-exit.sh` on the real host and put its five lines on #1728; rerun the browser check on a host with enough RAM.
