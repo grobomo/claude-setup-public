@@ -3,9 +3,11 @@
 
 For each RCA in tests/pain/rca-signals.json, which file under tools/ or
 modules/ calls pain-raise with that signal's source and kind? An RCA with no
-such file is "uncovered": no sensor emits it yet. Prints the report. Fails only
-if the uncovered count is above tests/pain/sensor-coverage-baseline.txt (one
-integer). When the count falls, lower the baseline in the same change.
+such file is "uncovered": no sensor emits it yet. Prints the report. Each
+uncovered RCA has an empty file tests/pain/uncovered.d/NNNN (#1995; one file
+per RCA, so parallel sensor PRs never conflict). Fails when an RCA is
+uncovered without a file (coverage dropped) or has a file but is covered
+(stale: delete it).
 A call is a line (after joining backslash continuations) that names pain-raise
 or PAIN_CMD and has --kind K and --source S. Test files and tests/ are skipped.
 """
@@ -13,7 +15,7 @@ import json, os, re, sys, tempfile, unittest
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 SIG_PATH = os.path.join(ROOT, "tests", "pain", "rca-signals.json")
-BASE_PATH = os.path.join(ROOT, "tests", "pain", "sensor-coverage-baseline.txt")
+UNC_DIR = os.path.join("tests", "pain", "uncovered.d")
 CALL = re.compile(r"pain-raise|PAIN_CMD")
 KIND = re.compile(r"--kind[\"',\s=]+([\w.-]+)")
 SOURCE = re.compile(r"--source[\"',\s=]+([\w.-]+)")
@@ -54,26 +56,27 @@ def report(cov):
     return "\n".join(out)
 
 
-def over_baseline(cov, base):
-    return uncovered(cov) > base
-
-
-def uncovered(cov):
-    return sum(1 for f in cov.values() if not f)
+def problems(root, cov):
+    """Failure messages: uncovered RCA without a file, or a file for a covered RCA."""
+    d = os.path.join(root, UNC_DIR)
+    have = set(os.listdir(d)) if os.path.isdir(d) else set()
+    out = []
+    for n, files in cov.items():
+        if not files and n not in have:
+            out.append("coverage dropped: %s is uncovered and has no file %s/%s" % (n, UNC_DIR, n))
+        if files and n in have:
+            out.append("stale entry: delete %s/%s" % (UNC_DIR, n))
+    return out
 
 
 SIG = json.load(open(SIG_PATH))["rcas"]
 
 
 class Coverage(unittest.TestCase):
-    def test_real_tree_not_below_baseline(self):
+    def test_real_tree_matches_uncovered_d(self):
         cov = coverage(ROOT, SIG)
         print(report(cov))
-        base = int(open(BASE_PATH).read().split()[0])
-        self.assertFalse(over_baseline(cov, base),
-                         "coverage dropped: %d uncovered, baseline %d" % (uncovered(cov), base))
-        if uncovered(cov) < base:
-            print("NOTE: coverage improved; lower %s to %d" % (os.path.relpath(BASE_PATH, ROOT), uncovered(cov)))
+        self.assertEqual(problems(ROOT, cov), [])
 
     def _tree(self, body):
         td = tempfile.TemporaryDirectory()
@@ -95,9 +98,16 @@ class Coverage(unittest.TestCase):
         self.assertEqual(coverage(self._tree(call.replace(s["kind"], "other")), one), {"0001": []})
         self.assertEqual(coverage(self._tree(call.replace(s["source"], "other")), one), {"0001": []})
 
-    def test_baseline_check_catches_a_drop(self):
-        self.assertTrue(over_baseline({"0001": [], "0002": []}, 1))
-        self.assertFalse(over_baseline({"0001": [], "0002": ["x"]}, 1))
+    def test_uncovered_without_file_fails(self):
+        r = self._tree("true\n")
+        self.assertEqual(problems(r, {"0001": []}), ["coverage dropped: 0001 is uncovered and has no file %s/0001" % UNC_DIR])
+
+    def test_covered_with_file_is_stale_only(self):
+        r = self._tree("true\n")
+        os.makedirs(os.path.join(r, UNC_DIR))
+        open(os.path.join(r, UNC_DIR, "0001"), "w").close()
+        self.assertEqual(problems(r, {"0001": ["tools/sensor"]}), ["stale entry: delete %s/0001" % UNC_DIR])
+        self.assertEqual(problems(r, {"0001": []}), [])
 
 
 if __name__ == "__main__":
