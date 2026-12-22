@@ -375,7 +375,8 @@ def ask_l2(key, clean, secret):
              "route log tail:\n" + (tail(env("ROUTE_LOG", os.path.join(state_dir(), "route.log"))) or "(none)")]
     if sp:
         facts.append("failing checks: " + ", ".join(j for j, _ in failing_checks(sp[1])))
-    data = fw.wrap(clean("\n\n".join(facts), 6000), "alarm facts")
+    given = clean("\n\n".join(facts), 6000)  # kept as evidence (#2178)
+    data = fw.wrap(given, "alarm facts")
     triage = load_mod("triage_l1", os.path.join(ROOT, "modules", "l1-support", "triage-issue-with-l1"))
     try:
         v = triage.run_model(PROMPT, data)
@@ -386,6 +387,7 @@ def ask_l2(key, clean, secret):
         return None, "model output is not the expected JSON"
     out = {k: v[k].strip()[:n] for k, n in CAPS.items()}
     out["files"] = [str(x)[:120] for x in v.get("files", [])[:10]]
+    out["inputs"] = given  # what L2 was given: never its answer
     text = "\n".join([out[k] for k in CAPS] + out["files"])
     if clean(text, 10000) != text[:10000] or secret.search(text):
         return None, "secret or private data in L2 output"
@@ -421,15 +423,17 @@ def say(card, text, voice=None):
     return rc == 0
 
 
-def keep_facts(key, v):
-    """#2165: save what the brief states (cause, plan, files) where the
-    claim gate accepts it as evidence; returns the path, or None."""
+def keep_inputs(v):
+    """#2178: save what ask_l2 was GIVEN (alarm key, runbook, wiki
+    matches, log tail, failing checks), never the model's answer: the
+    claim gate checks the brief against this file, so a copy of the
+    brief would make every brief pass. Returns the path, or None."""
     d = os.path.join(os.environ.get("STATE_DIR") or os.path.expanduser("~/.local/state/claude-setup"), "kept-output")
     try:
         os.makedirs(d, exist_ok=True)
         fd, path = tempfile.mkstemp(suffix=".txt", prefix="alarm-", dir=d)
         with os.fdopen(fd, "w") as f:
-            f.write(f"alarm key: {key}\ncause: {v['cause']}\nplan: {v['plan']}\nfiles: {', '.join(v['files'])}\n")
+            f.write(v["inputs"] + "\n")
         return path
     except OSError:
         return None
@@ -437,8 +441,11 @@ def keep_facts(key, v):
 
 def file_card(key, v, st, handoffs):
     import agent_firewall as fw
-    brief = ("Brief: " + fw.wrap(f"Cause: {v['cause']}\n{v['plan']}\nFiles: "
-                                 + ", ".join(v["files"]), "L2 alarm brief"))
+    # #2178: the cause is a guess, so it sits under "My reading, I think:"
+    # (an opinion, not a claim); only the key line is checked by the gate.
+    brief = (f"Brief: alarm key: {key}\nMy reading, I think: "
+             + fw.wrap(f"Cause: {v['cause']}\n{v['plan']}\nFiles: "
+                       + ", ".join(v["files"]), "L2 alarm brief"))
     if not filing():
         log(event="would_file", key=key, title=v["title"], cause=v["cause"])
         return True
@@ -454,7 +461,7 @@ def file_card(key, v, st, handoffs):
     card = int(m.group(1))
     st["open"][key] = card
     handoffs[key] = card
-    kept = keep_facts(key, v)
+    kept = keep_inputs(v)
     if kept:  # lesson 2089: model prose carries its own Evidence part
         brief += "\n\nEvidence: " + kept
     if not say(card, brief):

@@ -21,7 +21,7 @@ tools/dispatch-queued-cards|mention|comment text only
 tools/audit-manager-role|mention|comment text only
 tools/move-manager-cards|exempt|fixed "Moved to REPO#N" link comment, no result claim
 # #1850: modules that post through `secretary say` (gated inside secretary).
-modules/claude/alarm-agent/run-alarm-agent.py|via-secretary|brief is model prose: gated voice + own Evidence part, refusal logged with text; fixed "alarm is back" uses the L4 service voice (gated-voice-ok, #2165)
+modules/claude/alarm-agent/run-alarm-agent.py|via-secretary|brief is model prose: gated voice + Evidence = what L2 was given (#2178), refusal logged with text; fixed "alarm is back" uses the L4 service voice (gated-voice-ok, #2165)
 modules/claude/continuous-work/deny-raw-gh-comment.py|mention|hook message names the command; posts nothing
 modules/claude/continuous-work/sweep-needs-you.py|via-secretary|one fixed say per card
 modules/claude/weekly-report/run-weekly-report.py|via-secretary|daily-reflection weekly signals line through say (#1864)
