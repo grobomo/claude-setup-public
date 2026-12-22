@@ -156,7 +156,7 @@ Check: `systemctl list-timers` (or `--user`) shows the next run; `systemd-analyz
 
 Undo: `systemctl disable --now NAME.timer`, remove the file, `daemon-reload` (sudo for system units).
 
-Gap: the tick on main does not call `ship-backup --detach` or `third-watcher-ping` yet (no reference in `modules/clock/tick.py`). Until a change adds them, run `ship-backup` by hand or from a timer.
+The tick runs both through its job drop-dir `modules/clock/jobs.d/` (#2094), every tick: `ship-backup --detach` (the 35-min backup-stale rule needs a copy each 15-min tick) and `third-watcher-ping` (silent when its URL file is missing). The drop-in `modules/clock/clock.service.d/jobs.conf` (a draft, copy it to `/etc/systemd/system/clock.service.d/`) sets `CLOCK_JOBS_DIR` and reads host values (`HUB_DB`, `VPS_HOST`, `SHIP_SSH_KEY`) from the optional `/etc/clock/jobs.env`. The unit runs as root, so the ping URL file is root's default path (step 5) unless `jobs.env` sets `THIRD_WATCHER_URL_FILE`.
 
 ### 5. Third watcher account and secret
 
@@ -233,7 +233,6 @@ Undo: if the trap says `START FAILED`, run the start command by hand. Then `modu
 - Units: only drafts for the hub and clock; none for `deadman-check` or the daily preflight (step 4).
 - `takeback` defaults to `claude-hub.service` and `claude-hub.timer`; the drafts are named `hub.service`-style and `clock.timer`. Set the `TAKEBACK_*_CMD` variables to the real unit names.
 - The hub draft runs `/opt/claude-hub/hub.py`; the plan and forced-command lines use `/opt/claude-setup`. Pick one path.
-- `tick.py` does not call `ship-backup --detach` or `third-watcher-ping`.
 - Plan step 7 lists "exit report X1-X6" on #1728: not part of this page.
 - The plan's daily `restore-verify` is not a separate script; `restore-hub --preflight` and `--drill` cover it.
 - Open choices (second channel, key location) were still open in the plan; defaults used here: ntfy-style file channels, a key per job.
