@@ -28,16 +28,6 @@ chk "SA16 normal run with lock held: quiet exit 0" '[ $RC = 0 ]'
 wait $HP; rm -f "$T/locked"
 
 # G: fix runs on a red or conflicting worker PR (plan step 3a)
-pr5() { # STATE HEAD FIX
-  printf '[{"number":12,"state":"%s","url":"u12","head":"%s","fix":"%s"}]' \
-    "$1" "$2" "$3" >"$T/prs/5"; }
-fx() { python3 -I -c 'import sqlite3,sys
-c=sqlite3.connect(sys.argv[1])
-print(" ".join("%s:%s:%s"%r for r in c.execute("select n,noted,head from fixes")))' "$T/routes.db"; }
-review() { # FIX [HEAD]: route card 5 into review on PR u12
-  reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
-  rm -rf "$T/proc/45"; pr5 OPEN "${2:-h1}" "$1"; r; : >"$T/log"; }
-ended() { rm -rf "$T/proc/45"; r; : >"$T/log"; } # fix run ends, PR open
 review "ci: build"
 chk "G0 setup: route in review" '[ "$(rows)" = "5:claude2:review" ]'
 r

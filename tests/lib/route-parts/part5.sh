@@ -52,7 +52,6 @@ chk "QO4 queue_order missing: router runs, old order (45, 42, 43), stderr note" 
 rm -f "$STATE_DIR/queue-order.json"
 
 # #597: P0 auto-release: all sub-cards Verify/Done -> normal routing + one alert
-PA=$STATE_DIR/P0-alert; SL=$T/sec.log
 pclean() { rm -f "$P0F" "$PA" "$SL" "$STATE_DIR/p0-standby-seen.json" "$STATE_DIR/P0-pending"; }
 pclean; reset; cards "$(card 5 Queued 3 "$W")"; r
 cards "$(card 5 Now 3 "$W")" "$(card 7 Queued 3 "$W")" "$(card 9 Now 0 '"P0"')" "$(card 8 Verify 0 "$(lab 9)")" "$(card 6 Done 0 "$(lab 9)" CLOSED)"

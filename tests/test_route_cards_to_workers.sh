@@ -2,6 +2,8 @@
 # Offline tests for tools/route-cards-to-workers (#239). Board,
 # PRs, worker start/stop and /proc are fakes in a temp dir.
 # S=path overrides the script (mutation checks).
+# ROUTE_TEST_ONLY=part3 runs one part (main part2..part6 timeout);
+# unset runs all. Each part prints its seconds (#2187).
 # shellcheck disable=SC2016,SC2034  # checks are eval strings
 D=$(cd "$(dirname "$0")/.." && pwd)
 S=${S:-"$D/tools/route-cards-to-workers"}
@@ -9,6 +11,9 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 P=0; F=0
 ok() { echo "PASS  $1"; P=$((P+1)); }
 no() { echo "FAIL  $1"; echo "      out: $2"; F=$((F+1)); }
+want() { [ -z "${ROUTE_TEST_ONLY:-}" ] || [ "$ROUTE_TEST_ONLY" = "$1" ]; }
+RAN=""; tm=$SECONDS
+stamp() { want "$1" && { RAN="$RAN $1"; echo "TIME  $1 $((SECONDS-tm))s"; }; }
 chk() { if eval "$2"; then ok "$1"; else no "$1" "$OUT"; fi; }
 
 mkdir -p "$T/bin" "$T/proc" "$T/prs"
@@ -179,6 +184,10 @@ sql() { python3 -I -c 'import sqlite3,sys
 c=sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2]); c.commit()' "$T/routes.db" "$1"; }
 age() { sql "update routes set started=started-700"; }
 
+# shellcheck source=/dev/null  # CI runs shellcheck without -x
+. "$(dirname "$0")/lib/route-parts/common.sh"
+if want main; then  # #2187: ROUTE_TEST_ONLY=main runs this block only
+tm=$SECONDS
 # A: assignment
 # #1708: the done marker of move-manager-cards lifts the hold
 reset; cards "$(card 7 Queued 0 "$MGR")"; : >"$STATE_DIR/manager-cards-moved"
@@ -241,16 +250,7 @@ EOF
 python3 -I "$S" >"$T/o1" 2>&1 & python3 -I "$S" >"$T/o2" 2>&1; wait
 OUT=$(cat "$T/o1" "$T/o2")
 chk "B1 parallel runs: one start" '[ "$(grep -c "^start" "$T/log")" = 1 ] && [[ $OUT == *"another route run"* ]]'
-cat >"$T/bin/start" <<'EOF'
-#!/bin/bash
-echo "start $*" >>"$RT/log"
-[ -e "$RT/start-fails" ] && exit 1
-if [ "$2" = --split ]; then  # #556: split run, own key
-  [ -e "$RT/split-start-fails" ] && exit 1
-  mkproc "7$3" 888 "7$3" bash /x/as-worker "$1" "route-split-$3"; echo "7$3 888"; exit 0; fi
-[ -e "$RT/fail-$2" ] && exit 2
-mkproc "4$2" 777 "4$2" bash /x/as-claude2 "route-$2"; echo "4$2 777"
-EOF
+write_final_start  # #2187: also run before each part (common.sh)
 
 # C: life cycle of a route
 reset; cards "$(card 5 Queued 3 "$W")" "$(card 9 Queued 3 "$W")"; r
@@ -508,18 +508,25 @@ ROUTE_WORKERS="claude2 claude3" r --stop-one claude3
 chk "SO4 --stop-one runs while another worker is stopped; keeps its run" '[ $RC = 0 ] && [[ $LOG != *stop* ]] && [ "$(rows)" = "21:claude2:running" ]'
 rm -rf "$T/state/STOP-ONE"
 
+fi; stamp main
+
+write_final_start
+# #2187: what part2 exports for every later part, so each runs alone
+export ROUTE_PRS_BACKOFF=0.01 ROUTE_PRS_CACHE_TTL=0 ROUTE_PRS_CACHE_DIR=$T/prs-cache
 # Sections 2..6 live in lib/route-parts (#1048, shellcheck memory).
 # shellcheck source=/dev/null  # CI runs shellcheck without -x
-. "$(dirname "$0")/lib/route-parts/part2.sh"
+if want part2; then tm=$SECONDS; . "$(dirname "$0")/lib/route-parts/part2.sh"; fi; stamp part2
 # shellcheck source=/dev/null  # CI runs shellcheck without -x
-. "$(dirname "$0")/lib/route-parts/part3.sh"
+if want part3; then tm=$SECONDS; . "$(dirname "$0")/lib/route-parts/part3.sh"; fi; stamp part3
 # shellcheck source=/dev/null  # CI runs shellcheck without -x
-. "$(dirname "$0")/lib/route-parts/part4.sh"
+if want part4; then tm=$SECONDS; . "$(dirname "$0")/lib/route-parts/part4.sh"; fi; stamp part4
 # shellcheck source=/dev/null  # CI runs shellcheck without -x
-. "$(dirname "$0")/lib/route-parts/part5.sh"
+if want part5; then tm=$SECONDS; . "$(dirname "$0")/lib/route-parts/part5.sh"; fi; stamp part5
 # shellcheck source=/dev/null  # CI runs shellcheck without -x
-. "$(dirname "$0")/lib/route-parts/part6.sh"
+if want part6; then tm=$SECONDS; . "$(dirname "$0")/lib/route-parts/part6.sh"; fi; stamp part6
 # shellcheck source=/dev/null  # CI runs shellcheck without -x
-. "$(dirname "$0")/lib/route-parts/part-timeout.sh"
+if want timeout; then tm=$SECONDS; . "$(dirname "$0")/lib/route-parts/part-timeout.sh"; fi; stamp timeout
+case " $RAN " in *" ${ROUTE_TEST_ONLY:-$RAN} "*) ;; *) echo "FAIL  unknown ROUTE_TEST_ONLY=$ROUTE_TEST_ONLY"; F=$((F+1));; esac
+echo "parts run: ${RAN# }"
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]
