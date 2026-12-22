@@ -64,7 +64,10 @@ case "$1" in
        [ -n "$FAKE_SAY_FAIL" ] && { echo "refused: fake" >&2; exit 2; }
        [ -n "$FAKE_SAY_SLEEP" ] && sleep "$FAKE_SAY_SLEEP"
        n=${2##*#}; cat "$4" > "$T/said.$n"; printf '%s' "$v" > "$T/voice.$n"; echo "reply queued" ;;
-  add-local) printf '%s\n%s\n' "$3" "$4" >> "$T/alerts.log"; echo "alert queued: item 7" ;;
+  add-local) [ -n "$FAKE_TRACEBACK" ] && { echo 'Traceback (most recent call last):' >&2
+       i=0; while [ $i -lt 28 ]; do echo "  File \"/x/tools/secretary\", line $i, in m" >&2; i=$((i+1)); done
+       echo 'sqlite3.OperationalError: database is locked' >&2; exit 1; }
+       printf '%s\n%s\n' "$3" "$4" >> "$T/alerts.log"; echo "alert queued: item 7" ;;
 esac
 """
 
@@ -461,6 +464,14 @@ class WriteQaNotes(unittest.TestCase):
         self.units = {}
         self.run_tool()
         self.assertIn("#70: comms-app.service is not installed here", self.alerts())
+
+    def test_failed_secretary_logs_traceback_last_line(self):  # #2068
+        self.comment("70", "hello?")
+        r = self.run_tool(FAKE_TRACEBACK="1")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("alert not queued", r.stdout)
+        self.assertIn("sqlite3.OperationalError: database is locked", r.stdout)
+        self.assertNotIn("alert queued", r.stdout)
 
     def test_alert_once_per_finding(self):
         self.comment("70", "hello?")

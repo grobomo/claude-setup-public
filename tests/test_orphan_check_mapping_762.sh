@@ -23,4 +23,10 @@ if env D="$T" bash "$D/tests/test_no_orphan_tests.sh" 2>&1 | grep -q "orphan tes
 # a Python test file is checked too (#801)
 mkdir -p "$T/modules/m/tests"; echo > "$T/modules/m/tests/test_py.py"
 if env D="$T" bash "$D/tests/test_no_orphan_tests.sh" 2>&1 | grep -q "orphan test: modules/m/tests/test_py.py"; then echo "ok   python orphan caught"; else echo "FAIL python orphan missed"; fail=1; fi
+# #2214: only tests/test_queue_N_steps.sh may read a NNNN steps file
+S=wiki/queue/1234; echo "cat $S.steps" > "$T/tests/test_other.sh"
+echo "cat $S.steps" > "$T/tests/test_queue_1234_steps.sh"
+echo 'cat wiki/queue/12.steps' > "$T/tests/test_short.sh"
+out=$(env D="$T" bash "$D/tests/test_no_orphan_tests.sh" 2>&1)
+if grep -q "steps reader: tests/test_other.sh" <<<"$out" && ! grep -q "steps reader: tests/test_queue_1234_steps.sh" <<<"$out" && ! grep -q "steps reader: tests/test_short.sh" <<<"$out"; then echo "ok   steps reader caught, own test and short number allowed"; else echo "FAIL steps reader rule: $out"; fail=1; fi
 exit $fail

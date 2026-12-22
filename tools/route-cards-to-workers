@@ -279,6 +279,7 @@ import zoneinfo
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import plan_files  # noqa: E402  #1593: overlap of new cards with open PRs
+from tail_error import error_tail  # noqa: E402  (#2068)
 sys.path.insert(0, os.path.join(HERE, "..", "modules", "comms-app"))
 import worker_card  # noqa: E402  #870: the shared held-back rule
 import flag_retry  # noqa: E402  #1326: retry a transient flag once
@@ -411,7 +412,7 @@ def run(cmd, *args, extra_env=None, stdin=None):
         c[0] += 1
         c[1] += time.monotonic() - t0
     if r.returncode:
-        raise RuntimeError(f"{cmd} {' '.join(map(str, args))}: rc={r.returncode} {r.stderr.strip()[:200]}")
+        raise RuntimeError(f"{cmd} {' '.join(map(str, args))}: rc={r.returncode} {error_tail(r.stderr, r.stdout)}")
     return r.stdout
 
 
@@ -4224,7 +4225,7 @@ class Router:
                     if BLOCKED not in x.get("labels", []):
                         x["labels"] = list(x.get("labels", [])) + [BLOCKED]
         if r.returncode:
-            raise RuntimeError(f"unblock-cards rc={r.returncode} {r.stderr.strip()[:200]}")
+            raise RuntimeError(f"unblock-cards rc={r.returncode} {error_tail(r.stderr, r.stdout)}")
 
     def idle_why(self, w, cards, pool, taken, p0, parents=None):
         """#445: why an idle worker sees "no card" while cards wait in

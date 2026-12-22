@@ -446,5 +446,41 @@ out=$($S watch-run o/r 77 'old/pub#5' 2>&1); rc=$?
 check "R7 watch-run refuses it too" '[ $rc -eq 2 ] && [[ "$out" == *"redirects to o/board"* ]]'
 unset REDIRECT GH_LOG
 
+# #2204: a send-back on a PR revokes its merge approval (.ok)
+cat > "$T/gh2" <<'G'
+#!/usr/bin/env python3
+import os, sys
+a = sys.argv[1:]
+path = ([x for x in a if x.startswith("repos/")] or [""])[0]
+if "POST" in a:
+    print("{}"); sys.exit(0)
+if "--jq" in a and a[a.index("--jq") + 1] == ".pull_request != null":
+    print("true" if path in os.environ.get("PRS", "").split() else "false"); sys.exit(0)
+if path.count("/") == 2:
+    print(path[6:]); sys.exit(0)
+print("[]")
+G
+chmod +x "$T/gh2"
+GH=$T/gh2 REVIEW_DIR="$T/rd"; export GH REVIEW_DIR
+export PRS="repos/o/r/issues/7"
+mkdir -p "$REVIEW_DIR"
+mk() { rm -f "$REVIEW_DIR"/*; touch "$REVIEW_DIR/pr-7-abc.ok" "$REVIEW_DIR/pr-7-def.ok" "$REVIEW_DIR/pr-70-abc.ok" "$REVIEW_DIR/pr-8-abc.ok"; }
+M='<!-- manager: changes -->'
+
+mk; out=$($S say '#7' "$(printf 'fix the test\n%s' "$M")" 2>&1)
+check "send-back on a PR removes every pr-7-*.ok" '[ ! -e "$REVIEW_DIR/pr-7-abc.ok" ] && [ ! -e "$REVIEW_DIR/pr-7-def.ok" ]'
+check "prints revoked: for each" 'grep -q "^revoked: pr-7-abc.ok" <<<"$out" && grep -q "^revoked: pr-7-def.ok" <<<"$out"'
+check "other PRs (8, 70) keep their .ok" '[ -e "$REVIEW_DIR/pr-8-abc.ok" ] && [ -e "$REVIEW_DIR/pr-70-abc.ok" ]'
+mk; out=$($S say '#7' "just a note" 2>&1)
+check "say without the marker keeps the .ok" '[ -e "$REVIEW_DIR/pr-7-abc.ok" ] && ! grep -q revoked <<<"$out"'
+mk; out=$($S say '#7' "$(printf '%s\nmore text' "$M")" 2>&1)
+check "marker not on the last line keeps the .ok" '[ -e "$REVIEW_DIR/pr-7-abc.ok" ]'
+mk; out=$($S say '#9' "$(printf 'fix\n%s' "$M")" 2>&1)
+check "send-back on an issue keeps the .ok" '[ -e "$REVIEW_DIR/pr-7-abc.ok" ] && [ -e "$REVIEW_DIR/pr-8-abc.ok" ]'
+mk; out=$($S say '#9' "$(printf 'fix\n%s' "$M")" 2>&1)
+mk; PRS="" out=$($S say '#8' "$(printf 'fix\n%s' "$M")" 2>&1)
+check "issue #8 (not a PR) keeps pr-8-abc.ok" '[ -e "$REVIEW_DIR/pr-8-abc.ok" ]'
+
+
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

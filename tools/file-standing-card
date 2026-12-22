@@ -27,6 +27,8 @@ a job whose last-filed card is still open is skipped, #994). Never uses the mana
 import json, os, re, shlex, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from tail_error import error_tail  # noqa: E402  (#2068)
 LIST = os.environ.get("STANDING_LIST") or os.path.join(HERE, "..", "wiki", "plans", "standing-work.md")
 STATE_DIR = os.environ.get("STATE_DIR") or os.path.join(
     os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "claude-setup")
@@ -130,7 +132,7 @@ def main(argv):
                        capture_output=True, text=True, timeout=120)
     twin = r.returncode == 3 and re.search(r"#(\d+) looks like a twin", r.stderr + r.stdout)
     if r.returncode and not twin:  # exit 3 = twin of open card #N (#1641): not a failure
-        print(f"board add failed: {r.stderr.strip()[:200]}")
+        print(f"board add failed: {error_tail(r.stderr, r.stdout)}")
         return 1
     state[("backlog:" if backlog else "") + it["id"]] = now
     m = twin or re.search(r"#(\d+)", r.stdout)

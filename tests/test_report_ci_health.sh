@@ -120,5 +120,11 @@ OUT=$(GH_FAIL="dial tcp: i/o timeout" "$S" 2>&1); rc=$?
 [ "$rc" = 75 ] && ok || bad "timeout rc $rc: $OUT"
 OUT=$(GH_FAIL="gh: Bad credentials (HTTP 401)" "$S" 2>&1); rc=$?
 [ "$rc" = 1 ] && ok || bad "HTTP 401 rc $rc: $OUT"
+# 7c a blip in the repo lookup (CI_REPO unset) retries too; auth stays 1 (#2211)
+OUT=$(env -u CI_REPO GH_FAIL="gh: Server Error (HTTP 502)" "$S" 2>&1); rc=$?
+[ "$rc" = 75 ] && ok || bad "lookup 502 rc $rc: $OUT"
+OUT=$(env -u CI_REPO GH_FAIL="gh: Bad credentials (HTTP 401)" "$S" 2>&1); rc=$?
+[ "$rc" = 1 ] && ok || bad "lookup 401 rc $rc: $OUT"
+has lookup401 "no repo: set CI_REPO"
 "$S" --foo >/dev/null 2>&1; [ $? = 2 ] && ok || bad "usage rc"
 echo "passed $pass, failed $fail"; [ "$fail" = 0 ]

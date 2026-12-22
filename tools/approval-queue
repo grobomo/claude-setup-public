@@ -95,6 +95,13 @@ Hardening (#465, audit 2026-12-15 steps 4, 5, 7):
   alert; it proceeds after the next gsu has run the manual plan.
 - A steps file may hold a line "# limit N" (minutes, 1-120): the plan
   puts "$ gsu-limit N" before that card's check (default 10 min).
+- A steps file may hold a line "# needs switch NAME=VALUE" (both
+  [a-z0-9-]+, #2216). Until `cutover get NAME` (read as this user) prints
+  VALUE the card is held: left out of plan, count, steps and queue-ask,
+  one stderr line "#N held: switch NAME reads X, needs VALUE". A bad
+  line or a failed read holds it too (fail closed). It stays in Pending
+  approval; nothing is posted on the card. Cards named on the command
+  line are not held.
 - None of this is enforced by root. The gate is the user reading the
   plan on the gsu screen.
 
@@ -119,6 +126,8 @@ REPO_DIR = (TESTING and os.environ.get("REPO_DIR")) or os.path.join(HERE, "..")
 REF = (TESTING and os.environ.get("REF")) or "origin/main"
 PLANS_DIR = (TESTING and os.environ.get("PLANS_DIR")) or os.path.expanduser(
     "~/.local/state/claude-setup/sudo-plans")
+CUTOVER = (TESTING and os.environ.get("CUTOVER_CMD")) or os.path.join(
+    HERE, "cutover")
 BOARD = os.environ.get("BOARD_CMD", os.path.join(HERE, "board"))
 SECRETARY = os.environ.get("SECRETARY_CMD", os.path.join(HERE, "secretary"))
 MAX_CARDS = 5
@@ -440,8 +449,46 @@ def kinds(cards):
             else "deploy" if n in dep else "you" for n in cards}
 
 
+def switch_wait(n):
+    """None if card n may go on; else the stderr line saying why it is
+    held (#2216): its steps file has '# needs switch NAME=VALUE' and the
+    switch does not read VALUE. A bad line or failed read: held."""
+    t = from_ref(f"wiki/queue/{n}.steps") or ""
+    for x in t.splitlines():
+        if not re.match(r"# needs switch\b", x):
+            continue
+        m = re.fullmatch(r"# needs switch ([a-z0-9-]+)=([a-z0-9-]+)", x.rstrip())
+        if not m:
+            return f"#{n} held: bad line '{x[:60]}'"
+        name, want = m.groups()
+        try:
+            p = subprocess.run([CUTOVER, "get", name], capture_output=True,
+                               text=True, timeout=30)
+            got = p.stdout.strip() if p.returncode == 0 else "?"
+        except (OSError, subprocess.SubprocessError):
+            got = "?"
+        if got != want:
+            return (f"#{n} held: switch {name} reads "
+                    f"{re.sub(r'[^a-z0-9?-]', '', got)[:30] or '?'}, "
+                    f"needs {want}")
+    return None
+
+
+def unheld(cards):
+    """Card numbers whose needed switch (if any) reads its value."""
+    out = []
+    for n in cards:
+        why = switch_wait(n)
+        if why:
+            print(why, file=sys.stderr)
+        else:
+            out.append(n)
+    return out
+
+
 def gsu_only(cards, quiet=False):
     """The gsu cards; one stderr line per skipped card."""
+    cards = unheld(cards)
     k = kinds(cards)
     for n in cards:
         if k[n] != "gsu" and not quiet:
@@ -678,6 +725,37 @@ def note(n, text):
         print(f"#{n} note not posted: rc={r.returncode}: {why}", file=sys.stderr)
 
 
+def retire_tests(wt, n):
+    """#2214: the files to also drop for card n in worktree wt: its
+    tests/test_queue_N_steps.sh (the one test that may read the steps
+    file) and every tools/local-tests.d line that maps the steps file
+    or runs that test. A .conf left with no line is removed too.
+    Returns (paths to git rm, paths to git add)."""
+    t = f"tests/test_queue_{n}_steps.sh"
+    rm, add = [], []
+    if os.path.isfile(os.path.join(wt, t)):
+        rm.append(t)
+    d = os.path.join(wt, "tools", "local-tests.d")
+    for name in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        if not name.endswith(".conf"):
+            continue
+        rel = f"tools/local-tests.d/{name}"
+        with open(os.path.join(d, name), encoding="utf-8", errors="replace") as f:
+            lines = f.read().splitlines(True)
+        keep = [l for l in lines
+                if l.split("\t")[0] != f"wiki/queue/{n}.steps"
+                and not (len(l.split("\t", 1)) > 1 and t in l.split("\t", 1)[1])]
+        if len(keep) == len(lines):
+            continue
+        if any(l.strip() and not l.lstrip().startswith("#") for l in keep):
+            with open(os.path.join(d, name), "w", encoding="utf-8") as f:  # plain-write: one-shot edit of a throwaway worktree file
+                f.writelines(keep)
+            add.append(rel)
+        else:
+            rm.append(rel)
+    return rm, add
+
+
 def retire_steps(cards):
     """#760: a card whose steps all passed no longer needs its
     wiki/queue/N.steps. git rm them on a branch cut from REF (a
@@ -689,11 +767,22 @@ def retire_steps(cards):
     tmp = tempfile.mkdtemp(prefix="retire-steps-")
     wt, br = os.path.join(tmp, "wt"), "retire-steps-" + "-".join(map(str, cards)) + time.strftime("-%Y%m%d%H%M%S")
     try:
-        steps = [["worktree", "add", "-q", "--detach", wt, REF],
-                 ["-C", wt, "rm", "-q", *[f"wiki/queue/{n}.steps" for n in cards]],
-                 ["-C", wt, "commit", "-q", "-m",
+        p = git("worktree", "add", "-q", "--detach", wt, REF)
+        if p.returncode:
+            print(f"retire steps: git worktree failed: {p.stderr.strip()[:200]}",
+                  file=sys.stderr)
+            return
+        rm, add = [f"wiki/queue/{n}.steps" for n in cards], []
+        for n in cards:
+            r, a = retire_tests(wt, n)
+            rm += r
+            add += a
+        steps = [["-C", wt, "rm", "-q", *dict.fromkeys(rm)]]
+        if add:
+            steps.append(["-C", wt, "add", *dict.fromkeys(add)])
+        steps += [["-C", wt, "commit", "-q", "-m",
                   "Retire applied gsu steps: " + ", ".join(f"#{n}" for n in cards)],
-                 ["-C", wt, "push", "-q", "origin", f"HEAD:refs/heads/{br}"]]
+                  ["-C", wt, "push", "-q", "origin", f"HEAD:refs/heads/{br}"]]
         for a in steps:
             p = git(*a)
             if p.returncode:
@@ -704,7 +793,8 @@ def retire_steps(cards):
         # opener in the body (wiki/queue is protected); PR 599 stalled.
         body = ("Protected path: needs the manager's OK\n\n"
                 "Their gsu steps all passed, so the steps files are no "
-                "longer needed (#760).\n\n" +
+                "longer needed (#760). The tests that read them and "
+                "their local-tests.d lines go too (#2214).\n\n" +
                 "\n".join(f"- #{n}" for n in cards))
         p = subprocess.run([GH, "pr", "create", "--head", br,
                             "--title", "Retire applied gsu steps: " +
@@ -820,6 +910,8 @@ def queue_text(cards, run, plan=None):
 def queue_ask(run_url):
     repo = os.environ.get("REPO") or die("set REPO=OWNER/NAME", 2)
     cards = queue_cards()
+    ok = set(unheld([n for n, _ in cards]))  # #2216: held cards left out
+    cards = [c for c in cards if c[0] in ok]
     # Stage first, post later: no plan -> no post (#576). The plan is
     # the same one `plan` builds from the board list.
     plan = None
