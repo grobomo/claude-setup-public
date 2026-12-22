@@ -108,4 +108,4 @@ bash $M/install-pain-restarts-timer.sh
 ```
 
   It copies the two drafts to `~/.config/systemd/user/` (0644, refuses symlinks), reloads only when a unit changed, and enables the timer; a re-run changes nothing. Test: tests/test_install_pain_restarts_timer.sh. Check: `systemctl --user list-timers` shows `pain-restarts.timer`. The live end-to-end check (request file readable by the main user in the 0755 runtime dir) is a manager step after the gsu install, see PR of #2170.
-- The token file `/etc/pain-responder/env` is a secret step (Phase 5 writes it); without it the hub answers 401 when it runs with a tokens file.
+- The token file `/etc/pain-responder/env` is a secret step (Phase 5 writes it); without it `client_env.token()` raises and the responder exits 1 every 5 s (a restart loop; no request reaches the hub, so no 401). Since #2212 install-hub.sh writes the token to `/etc/claude-hub/service-env/pain-responder.env` (root, 0600, outside the ConfigurationDirectory that systemd may chown to the dynamic user) and a drop-in `pain-responder.service.d/10-hub-token.conf` points the unit at it.
