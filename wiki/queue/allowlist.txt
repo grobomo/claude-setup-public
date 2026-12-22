@@ -57,3 +57,7 @@ file-prefix /opt/claude-setup/modules/restore/ 0755
 file-prefix /opt/claude-setup/modules/clock/jobs.d/ 0755
 file-prefix /opt/claude-setup/modules/clock/clock.service.d/ 0644
 /opt/claude-setup/modules/restore/install-main-host-units.sh
+# Pain responder (#2145): runbooks are exec'd directly, so 0755.
+file-prefix /opt/claude-setup/modules/pain/ 0755
+file-prefix /opt/claude-setup/modules/pain/runbooks/ 0755
+/opt/claude-setup/modules/pain/install-pain-responder.sh

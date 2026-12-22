@@ -1,0 +1,20 @@
+# Install the pain responder unit (#2145, part of #1728)
+# Pins the responder, its runtime files and the unit draft into /opt/claude-setup/modules/pain (root-owned; ExecStart runs responder.py from there, which also loads ../hub/client_env.py; the runbooks load ../runbook.py), then install-pain-responder.sh copies pain-responder.service.draft to /etc/systemd/system/pain-responder.service (0644, so the responder cannot edit its own unit), runs daemon-reload, enable and restart. Needs the hub first (#1983: group claude-hub, /run/claude-hub/hub.sock). Safe to re-run. Check: each gsu-file is re-hashed; the installer ends 'Done:'; systemctl is-active pain-responder.service says active; the spool and socket check in wiki/howto/install-pain-responder.md. Undo: /opt/claude-setup/modules/pain/install-pain-responder.sh --undo (stops, disables, removes the unit, daemon-reload; keeps /var/lib/private/pain-responder); then rm -rf /opt/claude-setup/modules/pain and /opt/claude-setup/modules/hub/client_env.py.
+gsu-file modules/pain/install-pain-responder.sh /opt/claude-setup/modules/pain/install-pain-responder.sh eeac4295e88e8a56430db1735d19f847443b93c8ccc1965efe749f53dde7fb8c
+gsu-file modules/pain/pain-responder.service.draft /opt/claude-setup/modules/pain/pain-responder.service.draft 38e17f46a73722305d7a9671e7b94871656da275577cd9d04d78fcf2812b2af6
+gsu-file modules/pain/responder.py /opt/claude-setup/modules/pain/responder.py 9adbb489d7849d88918b3bc5c64b3c36bc7e642defb2fe06c8bc1e934cbb623c
+gsu-file modules/pain/spool.py /opt/claude-setup/modules/pain/spool.py f5eab5f78d61a74c1acbe0d29278430225b2ae32aed85567091c80f3096f2c05
+gsu-file modules/pain/verify.py /opt/claude-setup/modules/pain/verify.py 8de27f458de66d8d399a36e0fa9867f70e977f909327fb526bf6492daa7d0d2c
+gsu-file modules/pain/runbook.py /opt/claude-setup/modules/pain/runbook.py c0a655e23f059a053acb40c09a1a4c35426f4fe9c0e6e95348355de8bb3faea7
+gsu-file modules/pain/catalog.json /opt/claude-setup/modules/pain/catalog.json 3689b429e8448690765ba7edc92b302049bb070124cd0d94df0a5f55be28dad9
+gsu-file modules/pain/allowlist.txt /opt/claude-setup/modules/pain/allowlist.txt ab5a335f853a73b6f2a2ff1afb3fab72173983983b6ebe5c5407dede7258c95e
+gsu-file modules/pain/runbooks/diagnose-only /opt/claude-setup/modules/pain/runbooks/diagnose-only dcb27e704afc9745e7b3de10ef8aeaf1ba0139802a604d4a2a9fff9801b11af0
+gsu-file modules/pain/runbooks/freeze-merges /opt/claude-setup/modules/pain/runbooks/freeze-merges 8a440c3a1339140c9bc3baa9509a14c4a00b9d22f416676267c12e5f13e3ab21
+gsu-file modules/pain/runbooks/requeue-review /opt/claude-setup/modules/pain/runbooks/requeue-review f71fcb1961a4ba861a85efe9bc7b9a1f7aee0a1fce95ea36befcc55627b3bb54
+gsu-file modules/pain/runbooks/restart-unit /opt/claude-setup/modules/pain/runbooks/restart-unit ea4b30226f9212d10dc355bc87ff49da48b97351a207e6dfae67ee3a7996dab9
+gsu-file modules/pain/runbooks/restore-handoff /opt/claude-setup/modules/pain/runbooks/restore-handoff e9aec51fb228a36a04498ee088c027bd896c0bfb29ecba6463f7214749cebbd3
+gsu-file modules/pain/runbooks/resync-from-hub /opt/claude-setup/modules/pain/runbooks/resync-from-hub 3118153cace83587ad1bb782c8825d8dcc47bf4ab063a8c33e97831aaeff9482
+gsu-file modules/pain/runbooks/retry-task /opt/claude-setup/modules/pain/runbooks/retry-task d2164502e6782e93f0740dc07c8ea9ad51f01732f58ebb5252a1578add50438d
+gsu-file modules/pain/runbooks/slow-down /opt/claude-setup/modules/pain/runbooks/slow-down 52b484943f2c145f0b7a4450cce0c530fedcef4390b01cbb8a3bcb799cc52bf1
+gsu-file modules/hub/client_env.py /opt/claude-setup/modules/hub/client_env.py c82c343ce7d486910e406d0f0fed462b07489d195b23a9ceffc3de96b48edaf5
+/opt/claude-setup/modules/pain/install-pain-responder.sh
