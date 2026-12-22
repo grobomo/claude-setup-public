@@ -27,5 +27,15 @@ out=$("$D/tools/approval-queue" plan 2148 2>&1); rc=$?
 ok "plan builds (rc $rc)" '[ $rc = 0 ]' || printf '%s\n' "$out" | tail -5
 ok "the timer list is pinned" 'printf "%s\n" "$out" | grep -q "retire-timers.txt"'
 ok "the dry-run step is planned" 'printf "%s\n" "$out" | grep -q "retire-old-system.sh --dry-run claude"'
+# the pinned files alone must run the two gate tools (they run from /opt)
+G=$T/gsu; mkdir -p "$G/st"
+while read -r f; do
+  mkdir -p "$G/$(dirname "$f")"; cp -p "$D/$f" "$G/$f"
+done < <(awk '$1=="gsu-file"{print $2}' "$D/$S")
+: >"$G/events.jsonl"
+out=$(CUTOVER_STATE=$G/st "$G/tools/cutover" get board 2>&1); rc=$?
+ok "pinned files: cutover get board runs (rc $rc)" '[ $rc = 0 ] && ! printf "%s" "$out" | grep -q "Traceback\|Error"'
+out=$(CUTOVER_STATE=$G/st PHASE5_EVENTS=$G/events.jsonl "$G/tools/phase5-measure" --clean builds 2>&1); rc=$?
+ok "pinned files: phase5-measure --clean builds runs, no import error (rc $rc)" '[ $rc -le 1 ] && ! printf "%s" "$out" | grep -q "Traceback\|Error"'
 [ $fails = 0 ] && echo PASS || echo "FAIL: $fails"
 exit $((fails > 0))

@@ -56,7 +56,7 @@ check "refuses when board is shadow" '[ $rc = 1 ] && echo "$out" | grep -q "^ref
 rm -f "$T/st/cutover/board"; out=$(R "$U"); rc=$?
 check "refuses when board is unset (reads old)" '[ $rc = 1 ] && echo "$out" | grep -q "reads .old."'
 reset; rm "$T/clean"; out=$(R "$U"); rc=$?
-check "refuses without 3 clean days" '[ $rc = 1 ] && echo "$out" | grep -q "no 3 clean days" && [ ! -f "$T/calls" ]'
+check "refuses without 3 clean days" '[ $rc = 1 ] && echo "$out" | grep -q "builds gate failed" && [ ! -f "$T/calls" ]'
 out=$(R --dry-run "$U"); rc=$?
 check "dry-run is gated too" '[ $rc = 1 ]'
 out=$(R --undo "$U"); rc=$?

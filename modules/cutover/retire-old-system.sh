@@ -51,6 +51,7 @@ asu() {
   if [ "$uid" = 0 ] && [ "$(id -u)" = 0 ]; then runuser -u "$user" -- "$@"; else "$@"; fi
 }
 home=$(getent passwd "$user" | cut -d: -f6)
+if [ -z "$home" ]; then echo "refused: no home directory for user '$user' (getent)" >&2; exit 1; fi
 state=${RETIRE_STATE:-$home/.local/state/claude}
 settings=${RETIRE_SETTINGS:-$home/.claude/settings.json}
 timers=${RETIRE_TIMERS:-$here/retire-timers.txt}
@@ -69,10 +70,10 @@ done
 if [ "$mode" != undo ]; then
   sw=$(asu env "CUTOVER_STATE=$state" "$root/tools/cutover" get board 2>&1)
   if [ "$sw" != new ]; then
-    echo "refused: board switch reads '$sw', not 'new'" >&2; exit 1
+    echo "refused: board switch reads '$(printf '%s\n' "$sw" | tail -n 1 | cut -c1-300)', not 'new'" >&2; exit 1
   fi
-  if ! asu env "CUTOVER_STATE=$state" "PHASE5_EVENTS=$PHASE5_EVENTS" "$root/tools/phase5-measure" --clean builds >/dev/null 2>&1; then
-    echo "refused: builds has no 3 clean days (tools/phase5-measure --clean builds)" >&2; exit 1
+  if ! out=$(asu env "CUTOVER_STATE=$state" "PHASE5_EVENTS=$PHASE5_EVENTS" "$root/tools/phase5-measure" --clean builds 2>&1); then
+    echo "refused: builds gate failed (tools/phase5-measure --clean builds): $(printf '%s\n' "$out" | tail -n 1 | cut -c1-300)" >&2; exit 1
   fi
   echo "gates ok: board new, builds 3 clean days"
 fi
