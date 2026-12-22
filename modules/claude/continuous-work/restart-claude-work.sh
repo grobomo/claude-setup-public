@@ -10,6 +10,8 @@
 # Before ending Claude it touches $STATE/RESTART-HANDOFF: start-claude-work.sh
 # then tags the start "handoff", which does not count as a crash for the
 # back-off (#1411; a marker older than 10 min is ignored).
+# It also stamps $ST/HANDOFF-EXPECTED: show-session-facts.sh raises pain
+# handoff_missing (rca 0009, #1991) if the fresh start finds no handoff.
 # The fresh session's start hook shows handoff + state + facts.
 # Run by Claude itself (via Bash) at a logical break. No sudo.
 # Env (tests): CLAUDE_LOCK, STATE_DIR, START_CMD,
@@ -75,4 +77,5 @@ else
 fi
 log "handoff ok, state written, fresh start in ${D}s; ending Claude pid $pid"
 touch "$ST/RESTART-HANDOFF"
+touch "$ST/HANDOFF-EXPECTED"
 kill -TERM "$pid"
