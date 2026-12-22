@@ -54,7 +54,7 @@ mkdm() {
   G add -A; G commit -qm "#88 gsu step"; G push -q origin main
 }
 dm() { env XDG_STATE_HOME=$T/xdg LIVE=$W/live REMOTE=origin STATE_DIR=$W/state UNIT_DIR=$W/units \
-  SYSTEMCTL=$W/sysctl ALARM_CMD=/bin/true HEALTH_CMD= BOARD_ENV=$T/$1.env BOARD_CONFIG=$T/$1.env \
+  SYSTEMCTL=$W/sysctl HEAL_CMD=/bin/true ALARM_CMD=/bin/true HEALTH_CMD= BOARD_ENV=$T/$1.env BOARD_CONFIG=$T/$1.env \
   "$D/tools/deploy-main" >/dev/null 2>&1; }
 for v in split single; do
   mkdm; : >"$T/log"; dm $v
