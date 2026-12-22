@@ -7,8 +7,8 @@ Source: #2177 (part of #1728), tick from #2166, code in modules/phase5/planner_i
 Without these two values the planner tick (modules/phase5/planner_tick.py) measures nothing. Add to `~/.config/claude-vps/phase5-shadow.env` (a manager step; the file is never written by a worker). `R` is the deployed clone, `T` is `R/tools`:
 
 ```
-PLANNER_FILED_CMD=T/planner-filed-cards
-PLANNER_WOULD_FILE=%h/.cache/pw.json
+PLANNER_FILED_CMD=T/planner-filed
+PLANNER_WOULD_FILE=%h/pw.json
 ```
 
 1. `PLANNER_FILED_CMD`: prints the cards the OLD planner filed in the last 24 h as JSON `[{"title", "created"}]`. It lists issues with label `P4` (gh GET only) and keeps those whose body starts `Plan: `: the two marks of tools/file-standing-card and refill-backlog-from-plans. A hand-filed card, a P3 card or an `[L4] Plan:` card is left out. Repo: `PLANNER_REPO`, else `REPO` from board.env. Limit: a hand-filed P4 card whose body starts `Plan: ` would count.

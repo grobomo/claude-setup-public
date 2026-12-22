@@ -1,7 +1,7 @@
 """Inputs of the planner shadow tick (#2177, part of #1728; tick: #2166).
 
 The tick reads PLANNER_FILED_CMD and PLANNER_WOULD_FILE. This file makes both:
-  filed   -> tools/planner-filed-cards: the cards the OLD planner filed in the
+  filed   -> tools/planner-filed: the cards the OLD planner filed in the
              last 24 h, JSON [{"title", "created" epoch}]. Read only (gh GET).
   would   -> tools/planner-would-file: titles of the next cards the planner
              path would file, from the existing dry runs, no claude call (cost 0).
