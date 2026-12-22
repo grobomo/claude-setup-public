@@ -4,6 +4,7 @@
 # queue. Fake gh keeps issues and comments in files (stateful), fake
 # board prints the Pending-approval list from a file. No network.
 set -u
+export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
 D=$(cd "$(dirname "$0")/.." && pwd)
 Q=$D/tools/approval-queue
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
