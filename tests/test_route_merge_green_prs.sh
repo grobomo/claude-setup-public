@@ -152,7 +152,7 @@ t "#803 worker plain title: merged and verified" 'merged && grep -q "^verify 324
 
 # #1099: after a merge the sweep runs steps-to-pending --pr N (after verify);
 # not when nothing merged
-printf '#!/bin/sh\necho "$*" >>"%s/sp.log"\n[ "$STEPS_RC" ] && exit "$STEPS_RC"\necho "#324: has steps, moved"\n' "$T" >"$T/bin/steps-to-pending"
+printf '#!/bin/sh\necho "$*" >>"%s/sp.log"\n[ "$STEPS_RC" ] && exit "$STEPS_RC"\ncase "$*" in --scan*) [ "$SCAN_SAY" ] && echo "#2058: moved"; exit 0;; esac\necho "#324: has steps, moved"\n' "$T" >"$T/bin/steps-to-pending"
 chmod +x "$T/bin/steps-to-pending"; export STEPS_PENDING_CMD=$T/bin/steps-to-pending  # stays set: the #2079 hourly scan calls it
 reset; rm -f "$T/sp.log"; go
 t "#1099 merged: steps-to-pending --pr 12 -R o/p" 'merged && grep -qx -- "--pr 12 -R o/p" "$T/sp.log" && grep -q "PR 12 (#324, claude3): #324: has steps, moved" <<<"$out"'
@@ -675,7 +675,7 @@ heal() {
   echo '[{"number":1557,"title":"#1755 A (part of #1728)","mergedAt":"'"$NOW"'"},{"number":1551,"title":"#1751 B (part of #1751)","mergedAt":"'"$NOW"'"},{"number":1559,"title":"#1757 C (part of #1728)","mergedAt":"'"$NOW"'"},{"number":1500,"title":"#1700 D (part of #1728)","mergedAt":"'"$OLD"'"},{"number":1560,"title":"#1758 E (part of #1728)","mergedAt":"'"$NOW"'"},{"number":1561,"title":"#1759 F (part of #1728)","mergedAt":"'"$NOW"'"},{"number":1562,"title":"#1761 G (part of #1728)","mergedAt":"'"$NOW"'"}]' >"$T/merged.json"
   echo '[{"number":1755,"status":"Now"},{"number":1751,"status":"Now"},{"number":1757,"status":"Verify"},{"number":1700,"status":"Now"},{"number":1759,"status":"Pending approval"},{"number":1761,"status":"Waiting on user"}]' >"$T/cards.json"
 }
-heal; go
+heal; SCAN_SAY=1 go
 t "#1760 heal: open lead card verified, one log line" 'grep -q "^verify 1755 " "$T/board.log" && [ "$(grep -c "self-heal (#1760)" <<<"$out")" = 1 ]'
 t "#1760 heal: M == N, in Verify, >24 h, closed: untouched" '! grep -Eq "^verify (1751|1757|1700|1758)" "$T/board.log"'
 t "#2079 heal: Pending approval / Waiting on user: no verify" '! grep -Eq "^verify (1759|1761)" "$T/board.log"'
