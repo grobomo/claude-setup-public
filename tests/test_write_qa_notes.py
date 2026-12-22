@@ -196,6 +196,36 @@ class WriteQaNotes(unittest.TestCase):
         self.assertTrue(self.marked("70"))
         self.assertEqual(self.alerts(), "")
 
+    def retired_card(self):  # #2050: card names a unit #1874 retired
+        p = os.path.join(self.t, "modules", "disk", "check-disk-usage.timer")
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        open(p, "w").close()
+        self.fix["cards"]["70"]["body"] = "fix check-disk-usage.timer"
+
+    def test_retired_unit_ok_when_cleanups_active(self):  # #2050 (a)
+        self.retired_card()
+        self.units["cleanups.timer"] = ["active", ""]
+        r = self.run_tool()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        note = read(self.p("said.70"))
+        self.assertIn("runs inside cleanups.timer (#1874)", note)
+        self.assertEqual(self.alerts(), "")
+
+    def test_retired_unit_flagged_when_cleanups_missing(self):  # (b)
+        self.retired_card()
+        self.run_tool()
+        self.assertFalse(os.path.exists(self.p("said.70")))
+        self.assertIn("runs inside cleanups.timer (#1874): not installed here",
+                      self.alerts())
+
+    def test_unknown_unit_still_not_installed(self):  # #2050 (c)
+        p = os.path.join(self.t, "modules", "x", "nobody.timer")
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        open(p, "w").close()
+        self.fix["cards"]["70"]["body"] = "nobody.timer"
+        self.run_tool()
+        self.assertIn("nobody.timer is not installed here", self.alerts())
+
     def test_user_reply_alerts_no_note(self):
         self.comment("70", "this broke again on my phone")
         r = self.run_tool()

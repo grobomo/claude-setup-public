@@ -54,6 +54,7 @@ if [ "\$1 \$2" = "pr view" ]; then
       [ "\$n" = 3 ] && t="#10 Part one (part of #50)"
       [ "\$n" = 4 ] && b="no steps"
       [ "\$n" = 8 ] && t="Plan title: one worker (part of #50)"
+      [ "\$n" = 31 ] && { t="#10 Part (part of #50)"; b="no steps"; }
       [ "\$n" = 9 ] && t="Plan title: no card"
       s=OPEN; [ "\$n" = 7 ] && s=CLOSED
       python3 -I -c 'import json,sys;print(json.dumps(dict(zip(["title","body","headRefOid","state"],sys.argv[1:]))))' "\$t" "\$b" "\$H" "\$s" ;;
@@ -127,7 +128,12 @@ lacks "no merge without OK" gh.log "pr merge"
 lacks "no verify without OK" board.log "verify"
 t "part of" 0 3
 has "part-of merged" gh.log "pr merge 3"
-lacks "part-of: no verify" board.log "verify"
+has "#2052 #N (part of #M): card 10 verified with steps" board.log "verify 10 --test"
+lacks "#2052 card 50 (the part) is not verified" board.log "verify 50"
+t "#2052 #N (part of #M), no steps" 0 31
+has "#2052 no steps: verify 10 --no-test" board.log "verify 10 --no-test"
+has "#2052 no steps: alert" sec.log "add-local alert"
+has "#2052 no steps: note on 50" sec.log "say --no-ask o/board#50"
 has "part-of: note on parent card 50 (full form, #766)" sec.log "say --no-ask o/board#50"
 t "clean PR, no steps" 0 4
 lacks "#1099 PR without steps file: no move" board.log "move"
