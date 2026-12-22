@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""epoch-authority: the failover epoch in one root-free state file (#2044).
+
+Usage:
+  epoch-authority get
+  epoch-authority bump --from N     (file must say N; prints N+1)
+  epoch-authority init N            (local only: first file, never overwrites)
+
+Forced-command use (authorized_keys command=...,restrict): sshd sets
+SSH_ORIGINAL_COMMAND to what the client asked for. Only "get" and
+"bump --from N" are accepted; anything else is refused, never run.
+
+State file: $EPOCH_FILE, else ~/epoch-authority/epoch. Exit codes:
+0 ok, 2 bad usage or refused command, 3 file lost/empty/damaged,
+4 compare-and-set failed (file does not say N).
+"""
+import fcntl
+import os
+import re
+import sys
+import time
+
+E_USAGE, E_LOST, E_CAS = 2, 3, 4
+
+
+def die(code, msg):
+    print("epoch-authority: " + msg, file=sys.stderr)
+    sys.exit(code)
+
+
+def state_path():
+    return os.environ.get("EPOCH_FILE") or os.path.join(
+        os.path.expanduser("~"), "epoch-authority", "epoch")
+
+
+def read_epoch(path):
+    try:
+        with open(path) as f:
+            text = f.read()
+    except OSError:
+        die(E_LOST, "epoch file missing or unreadable; restore it by hand")
+    if not re.fullmatch(r"[0-9]+\n?", text):
+        die(E_LOST, "epoch file empty or damaged; restore it by hand")
+    return int(text)
+
+
+def write_epoch(path, n):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        f.write("%d\n" % n)
+        f.flush()
+        os.fsync(f.fileno())
+    os.rename(tmp, path)
+    fd = os.open(os.path.dirname(path) or ".", os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def locked(path):
+    """Exclusive flock on a side file (the state file is replaced)."""
+    try:
+        fd = os.open(path + ".lock", os.O_CREAT | os.O_RDWR, 0o600)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+    except OSError:
+        die(E_LOST, "epoch lock file missing or unreadable; "
+            "restore it by hand")
+    return fd
+
+
+def hold_seconds():
+    """Test-only knob; a bad value fails closed (code 2), never a traceback."""
+    raw = os.environ.get("EPOCH_HOLD_SECONDS", "0")
+    try:
+        v = float(raw)
+    except ValueError:
+        v = -1.0
+    if not 0 <= v <= 3600:      # also rejects nan and inf
+        die(E_USAGE, "EPOCH_HOLD_SECONDS must be a number 0..3600")
+    return v
+
+
+def cmd_get(path):
+    print(read_epoch(path))
+
+
+def cmd_bump(path, n):
+    hold = hold_seconds()       # checked before any lock or state is touched
+    locked(path)
+    cur = read_epoch(path)
+    # test-only knob: widen the race window inside the critical section
+    time.sleep(hold)
+    if cur != n:
+        die(E_CAS, "epoch is %d, not %d; someone else bumped" % (cur, n))
+    try:
+        write_epoch(path, cur + 1)
+    except OSError:
+        die(E_LOST, "epoch file not writable; restore it by hand")
+    print(cur + 1)
+
+
+def cmd_init(path, n):
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    locked(path)
+    if os.path.exists(path):
+        die(E_USAGE, "epoch file already exists; never overwritten")
+    write_epoch(path, n)
+    print(n)
+
+
+def parse(argv):
+    """Return (name, number-or-None) or die. Strict allowlist."""
+    if argv == ["get"]:
+        return "get", None
+    if len(argv) == 3 and argv[0] == "bump" and argv[1] == "--from" \
+            and re.fullmatch(r"[0-9]{1,15}", argv[2]):
+        return "bump", int(argv[2])
+    if len(argv) == 2 and argv[0] == "init" \
+            and re.fullmatch(r"[0-9]{1,15}", argv[1]):
+        return "init", int(argv[1])
+    die(E_USAGE, "usage: get | bump --from N | init N")
+
+
+def main():
+    forced = os.environ.get("SSH_ORIGINAL_COMMAND")
+    if forced is not None:
+        # words only; shell characters never reach a shell, just fail parse
+        name, n = parse(forced.split())
+        if name == "init":
+            die(E_USAGE, "init is not allowed over ssh")
+    else:
+        name, n = parse(sys.argv[1:])
+    path = state_path()
+    if name == "get":
+        cmd_get(path)
+    elif name == "bump":
+        cmd_bump(path, n)
+    else:
+        cmd_init(path, n)
+
+
+if __name__ == "__main__":
+    main()

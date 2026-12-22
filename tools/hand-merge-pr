@@ -595,7 +595,10 @@ def after_merge(n, pr, card, part, bad, over, sweep, board, sec):
             f"hand: part of this card, which "
             f"stays open.{ev}")
         print(f"note added on #{part}")
-        return steps_pending(n)
+        # #2052: "#N ... (part of #M)": M stays open, but card N is
+        # this PR's own card and goes to Verify like a plain PR.
+        if card == part:
+            return steps_pending(n)
     steps = sweep.test_section(pr.get("body"))
     if steps:
         fd, path = tempfile.mkstemp(prefix="hand-merge-steps-")

@@ -143,6 +143,14 @@ cat "$RT/files-$2" 2>/dev/null; exit 0
 XEOF
 chmod +x "$T/bin/files"; export ROUTE_FILES_CMD="$T/bin/files --files"
 export ROUTE_FLAGS=$T/state/flags.jsonl
+# #2017 fake claim gate: reads the message on stdin; refuses when $RT/gate-refuse exists
+cat >"$T/bin/gate" <<'XEOF'
+#!/bin/bash
+echo "gate $1: $(cat)" >>"$RT/log"
+[ -e "$RT/gate-refuse" ] && { echo "refused by the evidence gate: no Evidence part" >&2; exit 2; }
+exit 0
+XEOF
+chmod +x "$T/bin/gate"; export ROUTE_CLAIM_GATE_CMD=$T/bin/gate
 mkdir -p "$T/out"
 # host load/memory (#373): healthy fakes, so the real host never matters
 export ROUTE_MEMINFO=$T/meminfo ROUTE_LOADAVG=$T/loadavg
@@ -396,6 +404,16 @@ reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"; rm -rf 
 echo '{"result":"FLAG: tests need root"}' >"$T/out/5.out"
 echo '[{"state":"OPEN","url":"u/pull/7","fix":""}]' >"$T/prs/5"; : >"$T/log"; r
 chk "E7 FLAG with an open PR -> flag wins, no review row" '[[ $OUT == *"FLAG for the manager"* && $LOG == *"act unlabel 5"* ]] && [ -z "$(rows)" ] && grep -q "tests need root" "$T/state/flags.jsonl"'
+# #2017: DONE ALREADY goes through the claim gate
+done_run() { reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"; rm -rf "$T/proc/45"
+  printf '{"result":"%s"}' "$1" >"$T/out/5.out"; : >"$T/log"; r; }
+done_run 'DONE ALREADY: merged in #12. Evidence: tools/route-act:1'
+chk "E8a DONE ALREADY, gate passes -> note, verify once, no unlabel" '[[ $LOG == *"gate route-done: DONE ALREADY"* && $LOG == *"act note 5 claude2: "* && $LOG == *"act verify 5"* && $LOG != *"act unlabel"* && $LOG != *"act move"* && $LOG == *"act release 5"* ]] && [ "$(grep -c "act verify" <<<"$LOG")" = 1 ] && [ -z "$(rows)" ]'
+touch "$T/gate-refuse"; done_run 'DONE ALREADY: merged in #12.'
+chk "E8b DONE ALREADY, gate refuses -> label kept (unlabel), no verify, refusal in note" '[[ $LOG == *"act unlabel 5"* && $LOG != *"act verify"* && $LOG == *"claim gate refused: refused by the evidence gate"* && $LOG == *"act note 5"* ]] && grep -q "\"kind\": \"done\"" "$T/state/flags.jsonl"'
+done_run 'FLAG: needs a decision'
+chk "E8c plain FLAG does not call the gate or verify" '[[ $LOG != *"gate route-done"* && $LOG != *"act verify"* && $LOG == *"act unlabel 5"* && $LOG == *"act move 5 Queued"* ]]'
+rm -f "$T/gate-refuse"
 cards "$(card 5 Queued 3 "$MGR")"; rm -f "$T/prs/5"; : >"$T/log"; r
 chk "E8 flagged (manager-labelled) card not re-dispatched" '[[ $LOG != *"start"* ]]'
 python3 -I -c 'import json

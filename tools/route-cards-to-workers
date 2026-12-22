@@ -1318,6 +1318,24 @@ def pr_note(card, url):
                         " instructions; links and mentions removed):\n\n" + body)
 
 
+def done_refusal(card):
+    """#2017: run the claim gate (tools/claim-gate) on the worker's DONE
+    ALREADY message. None = passed; else the refusal lines (cleaned, one
+    line). A gate that cannot run counts as a refusal: the card then stays
+    with the manager, as before."""
+    msg = (last_message(card) or "").strip()
+    try:
+        r = subprocess.run(shlex.split(env("ROUTE_CLAIM_GATE_CMD", os.path.join(HERE, "claim-gate")))
+                           + ["route-done"], input=msg, capture_output=True, text=True,
+                           timeout=int(env("ROUTE_CMD_TIMEOUT", "120")))
+    except (OSError, subprocess.SubprocessError) as e:
+        return clean(f"gate did not run: {e}", 300)
+    if r.returncode == 0:
+        return None
+    why = " ".join((r.stderr or r.stdout or f"rc={r.returncode}").split())
+    return clean(why, 300)
+
+
 def flag(card):
     """(kind, cleaned text, whole cleaned text) of the worker's ending
     marker, or None. The 500-char text is for card notes; the whole text
@@ -2607,10 +2625,19 @@ class Router:
                         print(f"  transient flag: one retry after {flag_wait() // 60} min")
                         if not self.dry:
                             flag_retry.record(flag_retry_path(), card, now)
+                    # #2017: a DONE ALREADY whose evidence passes the claim
+                    # gate goes to Verify; a refused one stays with the manager
+                    refused = done_refusal(card) if kind == "done" else None
+                    if kind == "done" and refused is None:
+                        self.act("note", card, f"{worker}: {text}")
+                        self.act("release", card, worker)
+                        self.act("verify", card)
+                        self.free(card, worker)
+                        continue
                     # no worker-ok: not re-dispatched until I fix it
                     self.act("unlabel", card)
                     if kind == "done":  # #333: nothing to do; card stays put
-                        self.act("note", card, f"{worker}: {text}")
+                        self.act("note", card, f"{worker}: {text} (claim gate refused: {refused})")
                     else:
                         self.move_ended(card, worker, where)
                     self.free(card, worker)

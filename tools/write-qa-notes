@@ -208,9 +208,34 @@ def card_units(title, body, known):
     return named or [DEFAULT_UNIT]
 
 
+RETIRED = os.environ.get("WQN_RETIRED", os.path.join(
+    HERE, "..", "modules", "claude", "continuous-work", "retired-units.txt"))
+
+
+def retired_units():
+    """#2050: {OLD.timer/OLD.service: (NEW unit, card)} from the list the
+    installer also reads, so a unit retired on purpose is not 'missing'."""
+    out = {}
+    try:
+        with open(RETIRED) as f:
+            for line in f:
+                w = line.split()
+                if len(w) >= 3 and not w[0].startswith("#"):
+                    for ext in (".timer", ".service"):
+                        out[w[0] + ext] = (w[1], w[2])
+    except OSError:
+        pass
+    return out
+
+
 def unit_state(unit):
     """(ok, words): long-running service active, oneshot not failed,
-    timer active. User manager first, then the system one."""
+    timer active. User manager first, then the system one. A unit retired
+    on purpose (#2050) is judged by the unit that runs its job now."""
+    new = retired_units().get(unit)
+    if new:
+        ok, w = unit_state(new[0])
+        return ok, f"runs inside {new[0]} (#{new[1]}): {w}"
     for scope in (["--user"], []):
         r = subprocess.run([SYSTEMCTL, *scope, "show", unit, "-p", "LoadState",
                             "-p", "ActiveState", "-p", "Type"],
