@@ -20,6 +20,7 @@ Full steps: [approval-queue-gsu.md](approval-queue-gsu.md).
 - You type gsu. It shows the same plan. Each card has its own gate, so one failure does not stop the rest.
 - After: cards that passed go back to Queued. Failed ones get the output.
 - Retire (#760): `after` also opens one PR that `git rm`s the `N.steps` of every card that passed. A failed or partial run keeps its file. Review and merge that PR; a card needing root again gets a new steps file.
+- Tests and steps files (#2214): only `tests/test_queue_N_steps.sh` may read `wiki/queue/N.steps` (`tests/test_no_orphan_tests.sh` fails any other test that names one). The retire PR also `git rm`s that test and drops its `tools/local-tests.d` lines (a `.conf` left empty is removed), so the PR passes `run-local-tests`. Put new steps-file checks in that one test.
 
 ## Step kinds (wiki/queue/N.steps)
 One step per line, plain words only. Two kinds:
