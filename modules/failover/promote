@@ -290,7 +290,7 @@ def main(argv):
         return 1
     d = os.path.expanduser(env("PROMOTE_DIR", "~/promote"))
     os.makedirs(d, exist_ok=True)
-    lock = open(os.path.join(d, "lock"), "w")
+    lock = open(os.path.join(d, "lock"), "w")  # plain-write: lock file, no content
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
