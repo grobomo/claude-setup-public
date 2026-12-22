@@ -2858,8 +2858,14 @@ class Router:
                 continue
             adopt = (p.get("fix") == "conflict" and card in queued
                      and (p.get("ok_head") or self.has_ok(p["url"], p.get("head") or "")))
-            if not adopt and (not p.get("changes") or p.get("fix")):
+            # #1791: a send-back that also conflicts gets its fix run
+            # (rebase first, then the review items); red CI stays held
+            both = p.get("changes") and p.get("fix") == "conflict"
+            if not adopt and not both and (not p.get("changes") or p.get("fix")):
                 continue
+            if both:
+                print(f"{w}: standby-fix orphan PR {p['number']} (#{card}):"
+                      " conflict and changes")
             if adopt:
                 print(f"{w}: adopt under P0: conflict rebase only (#1649),"
                       f" PR {p['number']} (#{card})")

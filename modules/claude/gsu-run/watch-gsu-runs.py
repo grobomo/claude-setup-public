@@ -133,6 +133,10 @@ def sec(*args):
 
 # #541: what `secretary say` prints when it will not bury a question.
 REFUSED = "would hide the open question"
+# #2010: what it prints when the claim gate refuses the text. Permanent too.
+GATE_REFUSED = "refused by the evidence gate"
+# #2010: fixed machine text: post with the voice the gate exempts (#1823).
+VOICE = ("--as", "L4 service")
 
 
 def post_ok(run, d, lines, seen):
@@ -154,7 +158,7 @@ def post_ok(run, d, lines, seen):
                   file=sys.stderr)
             ok = False
             continue
-        r = run_sec("say", ref,
+        r = run_sec("say", *VOICE, ref,
                     f"gsu run {when} finished ({title}): {res}. "
                     "The audit record follows.")
         if r.returncode == 2 and REFUSED in r.stderr:
@@ -163,6 +167,13 @@ def post_ok(run, d, lines, seen):
             # audit record still reach the user.
             print(f"watch-gsu-runs: note skipped: {n} has an open question",
                   file=sys.stderr)
+            seen.add(run + n)
+            continue
+        if r.returncode == 2 and GATE_REFUSED in r.stderr:
+            # #2010: the same text is refused again every minute and
+            # `after` never ran. Log it, count it as posted.
+            print("watch-gsu-runs: note skipped (gate):", n,
+                  r.stderr.strip(), file=sys.stderr)
             seen.add(run + n)
             continue
         if r.returncode != 0:
@@ -229,10 +240,13 @@ def close_covered(run, d, lines, bad, seen, issues):
                   file=sys.stderr)
             ok = False
             continue
-        r = run_sec("say", "--no-ask", ref, text)
+        r = run_sec("say", "--no-ask", *VOICE, ref, text)
         if r.returncode == 2 and REFUSED in r.stderr:
             print(f"watch-gsu-runs: note skipped: {n} has an open question",
                   file=sys.stderr)
+        elif r.returncode == 2 and GATE_REFUSED in r.stderr:
+            print("watch-gsu-runs: note skipped (gate):", n,
+                  r.stderr.strip(), file=sys.stderr)
         elif r.returncode != 0:
             print("watch-gsu-runs: note failed:", n, r.stderr.strip(),
                   file=sys.stderr)
