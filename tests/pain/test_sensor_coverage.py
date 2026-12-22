@@ -76,7 +76,9 @@ class Coverage(unittest.TestCase):
             print("NOTE: coverage improved; lower %s to %d" % (os.path.relpath(BASE_PATH, ROOT), uncovered(cov)))
 
     def _tree(self, body):
-        t = tempfile.mkdtemp()
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        t = td.name
         os.makedirs(os.path.join(t, "tools"))
         with open(os.path.join(t, "tools", "sensor"), "w") as f:
             f.write(body)
