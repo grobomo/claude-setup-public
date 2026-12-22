@@ -71,4 +71,11 @@ json.dump(c,open(sys.argv[1],"w"))
 PY
 r
 chk "H6 worker not in p0-standby -> none" '[ "$(cnt)" = 0 ]'
+# #2035: status other than Queued/Now is not held by a flag
+setup "$L"; flag 1766000000 flag
+# card 7 (Queued, manager, no flag) keeps P0 open, so the card 5 status is what decides
+sed -i 's/"number":5,"status":"Queued"/"number":5,"status":"Verify"/;s/}]$/},{"number":7,"status":"Queued","prio":1,"pin":false,"state":"OPEN","labels":["p0-of-9","manager"]}]/' "$T/cards.json"; r
+chk "H7 Verify card with newest flag row -> no item, no line" '[ "$(cnt)" = 0 ] && ! grep -q "^#5 held" <<<"$OUT"'
+sed -i 's/"number":5,"status":"Verify"/"number":5,"status":"Queued"/' "$T/cards.json"; r
+chk "H8 same card back in Queued -> raised" '[ "$(cnt)" = 1 ]'
 echo "passed $P failed $F"; [ "$F" = 0 ]

@@ -1099,12 +1099,15 @@ def p0_unlabeled_check(verdict, cards, p0, dry):
 
 def p0_flag_held(cards, p0):
     """#2016: open p0-of-N cards with the manager label whose newest
-    worker-flags row is kind "flag": [(card, flag epoch)], sorted."""
+    worker-flags row is kind "flag": [(card, flag epoch)], sorted.
+    #2035: only status Queued or Now; Verify, Waiting on user, Pending
+    approval and Done are not waiting on a flag answer."""
     n = p0["card"]
     lab = f"p0-of-{n}"
     held = {x["number"] for x in cards
             if x.get("state") == "OPEN" and lab in x.get("labels", [])
-            and "manager" in x.get("labels", [])}
+            and "manager" in x.get("labels", [])
+            and x.get("status") in ("Queued", "Now")}  # #2035
     last = {}
     try:
         with open(env("ROUTE_FLAGS", os.path.join(STATE, "worker-flags.jsonl"))) as f:
