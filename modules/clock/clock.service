@@ -1,11 +1,12 @@
-# Draft (#1768): not installed. Phase 5 installs it (needs a gsu run).
+# Installed by modules/watchdog/install-phase2-units.sh (#1969). The socket
+# must equal the hub unit's (tests/test_hub_socket_paths.sh, #2073).
 [Unit]
 Description=Clock tick: reminders, journal entry, local mirror
 OnFailure=clock-failed.service
 
 [Service]
 Type=oneshot
-Environment=HUB_SOCK=/run/hub/hub.sock
+Environment=HUB_SOCK=/run/claude-hub/hub.sock
 Environment=HUB_MIRROR=/var/lib/clock/mirror.json
 Environment=HUB_TOKEN=clock
 ExecStart=/usr/bin/python3 -I /opt/claude-setup/modules/clock/tick.py
