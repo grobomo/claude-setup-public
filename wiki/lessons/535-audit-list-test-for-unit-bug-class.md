@@ -4,4 +4,4 @@ After two PATH bugs (#525, #531) a per-unit test (test 29) would only guard one 
 
 Check: `sh modules/monitoring/health-checks/tests/test_unit_path_audit.sh`; add a dummy `.service` and it must fail.
 
-Update (#2174): the lists are gone. Each `.service` starts with `# path-audit: needs` or `# path-audit: ok REASON`; an unmarked unit fails. Per-unit markers avoid merge conflicts between unit PRs (decision 0178, as 0065).
+Update (#2174): the lists are gone. Each `.service` starts with `# path-audit: needs` or `# path-audit: ok REASON`; an unmarked unit fails. Per-unit markers avoid merge conflicts between unit PRs (decision 0179, as 0065).

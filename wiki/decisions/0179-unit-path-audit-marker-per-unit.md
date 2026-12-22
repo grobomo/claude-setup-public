@@ -1,5 +1,5 @@
-# 0178 Unit PATH audit: a marker line in each unit (#2174)
-<!-- Index: 0178 Unit PATH audit: a marker line in each unit (#2174) || accepted -->
+# 0179 Unit PATH audit: a marker line in each unit (#2174)
+<!-- Index: 0179 Unit PATH audit: a marker line in each unit (#2174) || accepted -->
 
 Status: accepted 2026-12-22.
 
