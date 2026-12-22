@@ -31,7 +31,7 @@ print(mod.passed_before('1635','# Approval queue: 1 card(s) (#450)') or 'none')"
 t "1b last-run finder does not skip a run with a non-ASCII byte" '[ "$out" != "" ]'
 
 # --- watcher fixtures
-export GSU_LOGROOT=$T/wlog STATE_DIR=$T/state REPO=OWNER/NAME BOARD_CMD= GSU_STALE_SECS=0
+export GSU_LOGROOT=$T/wlog STATE_DIR=$T/state REPO=OWNER/NAME BOARD_CMD="" GSU_STALE_SECS=0
 export SECRETARY=$T/sec APPROVAL_QUEUE_CMD=$T/aq SEC_TIMEOUT=10
 printf '#!/bin/sh\necho "sec $*" >> %s/calls\n' "$T" > "$T/sec"
 printf '#!/bin/sh\necho "aq $*" >> %s/calls\n[ -e %s/aqok ] && exit 0\necho boom >&2; exit 1\n' "$T" "$T" > "$T/aq"
