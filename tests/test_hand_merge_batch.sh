@@ -161,7 +161,10 @@ reset; echo '[{"__typename":"CheckRun","name":"unit","status":"COMPLETED","concl
 t "batch CI red" 1 1 $B
 has "red: says so" out.log "batch CI failed (unit)"
 lacks "red: no merge" gh.log "pr merge"
-echo '[{"__typename":"CheckRun","name":"unit","status":"IN_PROGRESS","conclusion":""}]' >"$T/st/brollup"
+reset; echo '[{"__typename":"CheckRun","name":"unit","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-12-22T08:43:00Z"},{"__typename":"CheckRun","name":"unit","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-12-22T09:15:00Z"}]' >"$T/st/brollup"
+t "batch CI: old FAILURE, newer SUCCESS of one name" 0 1 $B
+has "newest run: merges" gh.log "pr merge"
+reset; echo '[{"__typename":"CheckRun","name":"unit","status":"IN_PROGRESS","conclusion":""}]' >"$T/st/brollup"
 t "batch CI running" 1 1 $B
 has "running: says so" out.log "batch CI still running"
 echo '[]' >"$T/st/brollup"

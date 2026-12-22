@@ -195,7 +195,10 @@ def ci_refusal(sweep, gh, n):
         pr = None
     if rc or not isinstance(pr, dict):
         return "CI state unreadable"
-    rows = pr.get("statusCheckRollup") or []
+    # #2074: judge the whole rollup with the sweep's own newest_runs (an
+    # old failed run of a name that later passed is not red); a row
+    # wrapped alone always looked like the newest of its name.
+    rows = sweep.newest_runs(pr.get("statusCheckRollup") or [])
     for want, msg in ((sweep.pending, "CI still running"),
                       (sweep.ci_state, "CI failed")):
         for c in rows:
@@ -388,7 +391,7 @@ def batch_refusal(sweep, gh, tok, n, head):
         return None, ("batch commit tree is not the token's tree: got"
                       f" {out.strip()[:12] or 'nothing'}, want"
                       f" {str(tok['tree'])[:12]}")
-    rows = bpr.get("statusCheckRollup") or []
+    rows = sweep.newest_runs(bpr.get("statusCheckRollup") or [])
     if not rows:
         return None, "batch has no CI checks"
     for want, msg in ((sweep.pending, "batch CI still running"),

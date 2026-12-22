@@ -423,6 +423,14 @@ pending = refresh_slot.pending
 
 
 
+# #2074: hand-merge-pr refusals that can clear on the same head: the
+# priority hold (3), the refresh slot (6), a failed merge call (2), no
+# run at all (127), or a wait named in its last stderr line.
+HM_RETRY_RC = (2, 3, 6, 127)
+HM_RETRY_RX = re.compile(r"CI still running|merge lock busy|unreadable"
+                         r"|cannot tell if main moved|main moved|refresh slot")
+
+
 def newest_runs(rows):
     """#1781: one check run per name, the newest (startedAt), so an
     older failed run on the same head (another check suite) does not
@@ -1099,12 +1107,18 @@ class Sweep:
         key = f"hm:{n}"
         if self.seen.get(key) == head or not self.has_ok_review(n):
             return False
-        self.seen[key] = head  # at most one hand-merge-pr call per head
-        rc, _ = call(self.hand_merge, n)
+        rc, _, err = call_err(self.hand_merge, n)
         if rc == 0:
             log(f"{who}: protected, manager OK (exact or carried), merged by hand-merge-pr")
             self.seen.pop(n, None)
             return True
+        # #2074: say why. Only a refusal that cannot change on this head
+        # marks it tried; waits (CI running, lock, slot, hold) retry next tick.
+        tail = (": " + err) if err else ""
+        log(f"{who}: hand-merge-pr refused (rc {rc}){tail}")
+        if rc in HM_RETRY_RC or HM_RETRY_RX.search(err):
+            return False
+        self.seen[key] = head
         return False
 
     def raise_stale_pain(self, n, head):
