@@ -32,7 +32,7 @@ cat $STATE/cutover/replies
 ```
 
 ## Move 1: shadow
-0. Before the flip to `shadow` (plan steps 6, 10, 14), run the go/no-go. It is read-only and prints one line per check; flip only on exit 0:
+Step before each flip (plan steps 6, 10, 14): the read-only go/no-go. Flip only on exit 0.
 
 ```
 tools/phase5-ready replies
