@@ -44,6 +44,8 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from tail_error import error_tail  # noqa: E402  (#2221)
 KEEP = 20            # newest PNGs kept
 SLOW_SECS = 6 * 3600  # no card in Verify
 FAST_SECS = 30 * 60   # a comms-app card in Verify
@@ -271,7 +273,7 @@ def file_cards(bad, png, d, board=None):
             known[name] = int(m.group(1))
             made.append(name)
         else:
-            print("snap-live-app: card for %s failed: %s" % (name, r.stderr.strip()[:200]),
+            print("snap-live-app: card for %s failed: %s" % (name, error_tail(r.stderr, r.stdout)),
                   file=sys.stderr)
     tmp = path + ".tmp"
     with open(tmp, "w") as f:

@@ -30,6 +30,7 @@ import sys
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, TOOLS)
 from board_repo import REPO_RE, full_ref  # noqa: E402
+from tail_error import error_tail  # noqa: E402  (#2221)
 SUBJ = re.compile(r"^#(\d+) .* \(#(\d+)\)$")
 STATE = os.environ.get("DRY_RUN_STATE") or os.path.join(
     os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
@@ -154,7 +155,7 @@ def due():
         if r.returncode == 3 and "looks like a twin" in r.stderr + r.stdout:
             r.returncode = 0  # already filed as another card (#1641): no retry
         if r.returncode:
-            print(f"dry run: board add failed for {key}: {r.stderr.strip()[:200]}")
+            print(f"dry run: board add failed for {key}: {error_tail(r.stderr, r.stdout)}")
             bad = 1
             continue
         e["filed"] = True

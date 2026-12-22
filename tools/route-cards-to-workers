@@ -2035,7 +2035,7 @@ def assignment_check(cards):
         r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "check-assignment-consistency"),
                             "--cards", f], capture_output=True, text=True, timeout=60, env=e)
     if r.returncode:
-        raise RuntimeError("check-assignment-consistency rc=%d: %s" % (r.returncode, r.stderr.strip()[:120]))
+        raise RuntimeError("check-assignment-consistency rc=%d: %s" % (r.returncode, error_tail(r.stderr, r.stdout)))
     print(r.stdout.strip())
 
 
@@ -2405,7 +2405,7 @@ class Router:
         prompt = run(cmd, w, n, *extra, extra_env={"ROUTE_PROMPT_ONLY": "1"})
         r = self.ssh(h, f"start {w} {n}", data=prompt)
         if r.returncode:
-            raise RuntimeError(f"remote start rc={r.returncode} {r.stderr.strip()[:200]}")
+            raise RuntimeError(f"remote start rc={r.returncode} {error_tail(r.stderr, r.stdout)}")
         return map(int, r.stdout.split()[-2:])
 
     def running_on(self, host):
@@ -2546,7 +2546,7 @@ class Router:
         r = subprocess.run([env("AS_WORKER", os.path.join(HERE, "as-worker")), worker, step, *cmd],
                            input=data, capture_output=True, text=True, timeout=60)
         if r.returncode:
-            raise RuntimeError(f"as-worker {worker} {step}: rc={r.returncode} {r.stderr.strip()[:150]}")
+            raise RuntimeError(f"as-worker {worker} {step}: rc={r.returncode} {error_tail(r.stderr, r.stdout)}")
 
     def notice_sweep(self, cards, p0):
         """#554: clear every notice that no longer applies: no P0 (ended,
