@@ -68,21 +68,27 @@ def changed_since(cards, since):
     return [c for c in cards if ts(c["updated_at"]) > t0]
 
 
+def overlay(task, entries):
+    """One task + its journal entries -> the fields the hub keeps now: the payload,
+    then each board.update body on top (the newest entry wins). Pure."""
+    p = task.get("payload") or {}
+    v = {k: p.get(k) for k in FIELDS}
+    v["title"] = task["title"]
+    v.update(task=task["id"], closed=False, updated_at=p.get("updated_at"))
+    for e in entries or ():
+        if e.get("type") == "board.update":
+            v.update(e.get("body") or {})
+    return v
+
+
 def hub_view(sock):
     """board card number -> {fields..., task, closed}: payload overlaid by board.update entries."""
     out = {}
     for t in call(sock, "GET", "/tasks")["tasks"]:
-        p = t.get("payload") or {}
-        n = p.get("board_card")
+        n = (t.get("payload") or {}).get("board_card")
         if n is None:
             continue
-        v = {k: p.get(k) for k in FIELDS}
-        v["title"] = t["title"]
-        v.update(task=t["id"], closed=False, updated_at=p.get("updated_at"))
-        for e in call(sock, "GET", "/journal?task=%s" % t["id"])["entries"]:
-            if e["type"] == "board.update":
-                v.update(e.get("body") or {})
-        out[n] = v
+        out[n] = overlay(t, call(sock, "GET", "/journal?task=%s" % t["id"])["entries"])
     return out
 
 

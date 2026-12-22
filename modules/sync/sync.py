@@ -16,6 +16,14 @@ One direction: hub state -> board. It never changes the hub.
 - read(card) -> {"column": str, "labels": iterable}; write(card, column,
   add, remove) -> True on success (column None: leave the column alone).
 """
+import importlib.util
+import os
+
+_s = importlib.util.spec_from_file_location(
+    "taskcard", os.path.join(os.path.dirname(os.path.abspath(__file__)), "taskcard.py"))
+taskcard = importlib.util.module_from_spec(_s)
+_s.loader.exec_module(taskcard)
+
 STATE_COLUMN = {"ready": "Queued", "claimed": "Now", "done": "Done"}
 OWNED = ("blocked", "manager")
 RETRIES = 3
@@ -24,8 +32,8 @@ RETRIES = 3
 def want(task):
     """(card, column, labels frozenset) for a hub task, or None."""
     payload = (task or {}).get("payload") or {}
-    card = payload.get("card")
-    if not isinstance(card, int) or isinstance(card, bool) or card <= 0:
+    card = taskcard.card_of(payload)
+    if card is None:
         return None
     col = STATE_COLUMN.get((task or {}).get("state"))
     if not col:
