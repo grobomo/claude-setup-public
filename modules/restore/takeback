@@ -35,10 +35,10 @@ env: TAKEBACK_DIR (~/takeback), HUB_DB (VPS hub db), MAIN_HUB_DB (main hub db),
 TAKEBACK_INBOX (~/takeback-in, where receive-backup-main stores),
 TAKEBACK_SEND_CMD (default: ssh -T -o BatchMode=yes $MAIN_HOST),
 and commands (split like a shell, run without a shell): TAKEBACK_STOP_CLOCK_CMD
-(systemctl stop claude-hub.timer), TAKEBACK_STOP_HUB_CMD (systemctl stop
+(systemctl stop clock.timer), TAKEBACK_STOP_HUB_CMD (systemctl stop
 claude-hub.service), TAKEBACK_MAIN_STOP_CMD (same as hub stop),
 TAKEBACK_MAIN_START_CMD (systemctl start claude-hub.service),
-TAKEBACK_START_CLOCK_CMD (systemctl start claude-hub.timer),
+TAKEBACK_START_CLOCK_CMD (systemctl start clock.timer),
 TAKEBACK_PING_CMD (modules/deadman/deadman-ping repair-ok),
 TAKEBACK_EPOCH_CMD (the epoch-authority command, e.g. an ssh to the VPS; get and
 bump --from N are appended; unset = no epoch step), TAKEBACK_PROMOTE_CMD.
@@ -130,7 +130,7 @@ def backup_mod():
 
 
 def step_freeze(st, d, shipped):
-    run_cmd("TAKEBACK_STOP_CLOCK_CMD", "systemctl stop claude-hub.timer")
+    run_cmd("TAKEBACK_STOP_CLOCK_CMD", "systemctl stop clock.timer")
     run_cmd("TAKEBACK_STOP_HUB_CMD", "systemctl stop claude-hub.service")
     src = env("HUB_DB", "")
     if not os.path.isfile(src):
@@ -256,7 +256,7 @@ def step_resume(st, d, shipped):
     run_cmd("TAKEBACK_MAIN_START_CMD", "systemctl start claude-hub.service")
     if "epoch_new" in st.v and env("TAKEBACK_PROMOTE_CMD", ""):
         run_cmd("TAKEBACK_PROMOTE_CMD", "", ["--from", str(st.v["epoch_vps"]), "--to", str(st.v["epoch_new"])])
-    run_cmd("TAKEBACK_START_CLOCK_CMD", "systemctl start claude-hub.timer")
+    run_cmd("TAKEBACK_START_CLOCK_CMD", "systemctl start clock.timer")
     run_cmd("TAKEBACK_PING_CMD", "%s %s repair-ok" % (sys.executable, os.path.join(HERE, "..", "deadman", "deadman-ping")))
     st.done("resume")
 

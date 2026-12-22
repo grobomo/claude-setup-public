@@ -230,7 +230,6 @@ Undo: if the trap says `START FAILED`, run the start command by hand. Then `modu
 ## Gaps between the plan and the merged scripts
 
 - Units: only drafts for the hub and clock; none for `deadman-check` or the daily preflight (step 4).
-- `takeback` defaults to `claude-hub.service` and `claude-hub.timer`; the drafts are named `hub.service`-style and `clock.timer`. Set the `TAKEBACK_*_CMD` variables to the real unit names.
 - The hub draft runs `/opt/claude-hub/hub.py`; the plan and forced-command lines use `/opt/claude-setup`. Pick one path.
 - Plan step 7 lists "exit report X1-X6" on #1728: not part of this page.
 - The plan's daily `restore-verify` is not a separate script; `restore-hub --preflight` and `--drill` cover it.
