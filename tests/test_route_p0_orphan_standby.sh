@@ -80,4 +80,9 @@ setc "$q5"
 printf '[{"number":9,"status":"Queued","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok"]}%s]' "$q5" >"$T/cards.json"; r
 chk "A5 P0 card startable -> P0 card wins" '[[ $LOG == *"start claude2 9"* && $OUT != *adopt* ]]'
 rm -f "$okf"
+# #1791: send-back + conflict on an orphan PR, no worker-ok, no approval
+setup claude2 true conflict; r
+chk "C1 changes + conflict -> fix run + log" '[[ $LOG == *"start claude2 5 --fix u/pull/12"* && $OUT == *"standby-fix orphan PR 12 (#5): conflict and changes"* ]]'
+setup claude3 true conflict; r
+chk "C2 changes + conflict, other worker -> no run" '[[ $LOG != *--fix* && $OUT != *standby-fix* ]]'
 echo "passed $P failed $F"; [ "$F" = 0 ]
