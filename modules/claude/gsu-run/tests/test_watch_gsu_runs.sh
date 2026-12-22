@@ -25,7 +25,7 @@ run; check "W1c next pass: no second note" '[ "$(wc -l < "$T/q")" = 1 ]'
 : > "$T/q"
 
 mk 20261209-110000 '== step 1 (gsu-check): test -e x\n== step 1 exit 1\n== step 2 skipped (check was fail): y\n' done-marker
-run; check "W2 failed gsu-check is a gate: no fail item, note says skipped" '! grep -q gsu-fail "$T/q" && grep -q "^o/board#8|.*1 step(s) skipped, nothing failed" "$T/q"'
+run; check "W2 failed gsu-check is a gate: no fail item, note says skipped" '! grep -q gsu-fail "$T/q" && grep -q "^o/board#8|.*a check failed, 1 step(s) skipped" "$T/q"'
 : > "$T/q"
 
 mk 20261209-120000 '== step 1 (gsu-run): true\n== step 1 exit 0\n== step 2 (gsu-run): nosuch\nsh: nosuch: not found\n== step 2 exit 127\n'
@@ -101,8 +101,10 @@ printf '#!/bin/sh\ncase $1 in gsu-*) echo "$*" >> "$Q.g"; exit 0;; esac\n[ "$2" 
 # the kind (#80 whitelist). Run the real one with it.
 R=$(cd "$(dirname "$W")/../../.." && pwd)/tools/secretary
 K=$(grep -o '"add-local", "[a-z-]*"' "$W" | cut -d'"' -f4)
-out=$(SECRETARY_DB=$T/s.db BOARD_CMD='' python3 -I "$R" add-local "$K" t b 2>&1)
-check "C1 real secretary takes kind $K" '[[ "$out" == *"queued: item"* ]]'
+for K in $K; do  # one or more kinds (#2023: gsu-fail and alert)
+  out=$(SECRETARY_DB=$T/s.db BOARD_CMD='' python3 -I "$R" add-local "$K" t b 2>&1)
+  check "C1 real secretary takes kind $K" '[[ "$out" == *"queued: item"* ]]'
+done
 
 # #430: pending steps are reported to the secretary
 printf '#!/bin/sh\ncase $1 in gsu-*) echo "$*" >> "$Q.g";; esac\n' > "$T/sec"
