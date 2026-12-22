@@ -347,11 +347,11 @@ check "V3 no marker -> board untouched" '[ ! -s "$T/board.log" ]'
 iid() { python3 -I -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT id FROM items WHERE gh_key=?",(sys.argv[2],)).fetchone()[0])' "$SECRETARY_DB" "$1"; }
 : > "$T/board.log"
 item k790 790 hi 2099-01-01T00:00:00Z
-BOARD_CMD=$T/board $S done "$(iid k790)" 'How to test #790: rn board list <!-- ask: ok|problem -->' >/dev/null 2>&1
+BOARD_CMD=$T/board $S 'done' "$(iid k790)" 'How to test #790: rn board list <!-- ask: ok|problem -->' >/dev/null 2>&1
 check "V4 done with ok|problem -> board verify (#2075)" 'grep -q "^verify 790 --no-test " "$T/board.log" && ! grep -q "^move" "$T/board.log"'
 : > "$T/board.log"
 item k791 791 hi 2099-01-01T00:00:00Z
-BOARD_CMD=$T/board $S done "$(iid k791)" 'Pick a shade. <!-- ask: teal|plum -->' >/dev/null 2>&1
+BOARD_CMD=$T/board $S 'done' "$(iid k791)" 'Pick a shade. <!-- ask: teal|plum -->' >/dev/null 2>&1
 check "V5 done with a choice -> Waiting on user (#2075)" 'grep -qx "move 791 Waiting on user" "$T/board.log" && ! grep -q "^verify" "$T/board.log"'
 
 # #431: with no --as, the default tag follows the account: a worker
