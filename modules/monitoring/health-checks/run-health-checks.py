@@ -103,6 +103,10 @@ unknown --run NAME. --run NAME: 0 passed, 1 failed.
 import fcntl, json, os, re, shlex, signal, subprocess, sys, time, zlib
 # #434: own speaker tag; board add writes it as the body prefix
 BOARD_AS = "L4 health-checks"
+# #2153: the claim gate (#1607) exempts only router|service voices, and
+# the alert text ("failed again at ...: <check output>") looks like a
+# result claim. Say with the service voice, or every re-fail alert is refused.
+SAY_AS = "L4 service"
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
@@ -506,8 +510,9 @@ def reuse_card(c, st, text):
         return False
     env = os.environ.get
     board = shlex.split(env("HEALTH_BOARD_CMD") or "") or [os.path.join(ROOT, "tools", "board")]
-    say = shlex.split(env("HEALTH_SAY_CMD") or "") or [
-        os.path.join(ROOT, "tools", "secretary"), "say", "--no-ask", "--as", BOARD_AS]
+    head = shlex.split(env("HEALTH_SAY_CMD") or "") or [
+        os.path.join(ROOT, "tools", "secretary"), "say"]
+    say = head + ["--no-ask", "--as", SAY_AS]
     kw = dict(capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
               env=dict(os.environ, BOARD_AS=BOARD_AS))
     when = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())
@@ -533,9 +538,7 @@ def reuse_card(c, st, text):
             # of Verify. If the withdraw fails too, retry next run.
             print(f"{c['name']}: card #{n} has an open question; "
                   "withdrawing it with the alert (#1014)", file=sys.stderr)
-            head = shlex.split(env("HEALTH_SAY_CMD") or "") or [
-                os.path.join(ROOT, "tools", "secretary"), "say"]
-            r = subprocess.run(head + ["--withdraw", ref, "--no-ask", "--as", BOARD_AS, msg], **kw)
+            r = subprocess.run(head + ["--withdraw", ref, "--no-ask", "--as", SAY_AS, msg], **kw)
         if r.returncode != 0:
             raise OSError(f"comment exit {r.returncode}: {r.stderr.strip()[:100]}")
         r = subprocess.run(board + ["move", n, "Queued"], **kw)
