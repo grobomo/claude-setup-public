@@ -43,7 +43,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import board_repo  # noqa: E402  (B9b, #1691)
 from tail_error import error_tail  # noqa: E402  (#2068)
-from block_refs import REF, refs  # noqa: E402,F401  (#1675: shared with board block)
+from block_refs import REF, refs, split_evidence  # noqa: E402,F401  (#1675: shared with board block)
 GH = shlex.split(os.environ.get("GH") or "gh")
 SEC = shlex.split(os.environ.get("SECRETARY") or os.path.join(HERE, "secretary"))
 CARDS = shlex.split(os.environ.get("CARDS_CMD") or os.path.join(HERE, "board") + " cards-json")
@@ -86,7 +86,8 @@ def blockers(comments):
             return [], []  # #1005: newest reason already used; new one pending
         m = HEAD.search(c.get("body") or "")
         if m:
-            return refs(c["body"][m.end():])
+            # #2225: refs in the Evidence: part are proof, not blockers
+            return refs(split_evidence(c["body"][m.end():])[0])
     return [], []
 
 

@@ -49,6 +49,8 @@ reset; cm 9 "$(c 'Blocked: waits on #3'),$(c 'Blocked: now waits on #4')"; st is
 t "U6 only the NEWEST Blocked: comment counts" '[ "$(edits)" = 0 ]'
 reset; cm 9 "$(c 'Blocked: waits on #3'),$(c 'Blocked: now waits on #4')"; st issue 3 OPEN; st issue 4 CLOSED; go
 t "U7 older (stale) blocker open is ignored" '[ "$(edits)" = 1 ]'
+reset; cm 9 "$(c 'Blocked: waits on #3\n\nEvidence:\n1. o/r#99 PR 98')"; st issue 3 CLOSED; go
+t "U2225 Evidence refs are not blockers (#2225)" '[ "$(edits)" = 1 ] && ! grep -q "99\\|98" "$T/gh.log"'
 reset; cm 9 "$(c 'Blocked: waits on PR #7')"; st pr 7 MERGED; go
 t "U8 'PR #N' is looked up as a PR, not a card" '[ "$(edits)" = 1 ] && grep -q "^pr view 7 -R o/code" "$T/gh.log" && ! grep -q "^issue view 7" "$T/gh.log"'
 reset; cm 9 "$(c 'Blocked: waits on #3')"; go

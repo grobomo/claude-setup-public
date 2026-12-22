@@ -8,6 +8,18 @@ import re
 
 REF = re.compile(r"\bPR\s*#?(\d+)|#(\d+)")
 BARE = re.compile(r"#?\d+(?:[\s,]+#?\d+)*")
+# #2225: the claim gate (#1607) needs "Evidence:" at a line start
+SECTION = re.compile(r"^[ \t]*(?:Evidence|Sources):", re.M)
+
+
+def split_evidence(text):
+    """(reason, section): section starts at the first line that begins
+    with Evidence: or Sources: ("" if none). Its refs are proof, not
+    blockers (#2225)."""
+    m = SECTION.search(text)
+    if not m:
+        return text, ""
+    return text[:m.start()], text[m.start():].strip("\n").rstrip()
 
 
 def refs(text):
@@ -21,8 +33,15 @@ def refs(text):
 def block_note(why, manual=False):
     """The reason `board block` may post, or None when unreadable.
     Only digits -> "waits on #N". No #N / PR N -> None, unless manual
-    (a user wait): then "(manual unblock)" is appended."""
-    why = " ".join(why.split())
+    (a user wait): then "(manual unblock)" is appended. An Evidence: or
+    Sources: section is kept as is after a blank line (#2225); the
+    checks see only the reason before it."""
+    why, ev = split_evidence(why)
+    note = _reason(" ".join(why.split()), manual)
+    return note + "\n\n" + ev if note and ev else note
+
+
+def _reason(why, manual):
     if not why:
         return None
     if BARE.fullmatch(why):

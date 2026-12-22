@@ -47,4 +47,11 @@ for w in 1666 "1661 1666" "waits on PR 12" "x #7"; do
 done
 go 5 "the user" --manual
 t "B11 manual note has no ref (stays until a human lifts it)" '[ "$(posted | seen)" = "([], [])" ]'
+# #2225: an Evidence:/Sources: section is kept on its own lines
+go 5 $'waits on PR 1: x\n  (evidence 1).\n\nEvidence:\n1. /a/b.txt'
+t "B12 Evidence section kept, reason still one line" '[ $RC = 0 ] && [ "$(posted)" = $'"'"'Blocked: waits on PR 1: x (evidence 1).\n\nEvidence:\n1. /a/b.txt'"'"' ]'
+go 5 $'the user\nSources:\n- o/r#99'
+t "B13 ref only in Sources -> rc 2, nothing posted" '[ $RC = 2 ] && [ ! -e "$T/say.log" ]'
+go 5 $'1666\nEvidence: x'
+t "B14 bare digits before Evidence still rewritten" '[ "$(posted)" = $'"'"'Blocked: waits on #1666\n\nEvidence: x'"'"' ]'
 echo "$pass passed, $fail failed"; [ "$fail" = 0 ]
