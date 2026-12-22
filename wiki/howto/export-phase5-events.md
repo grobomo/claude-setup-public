@@ -14,7 +14,7 @@ Sources, one per event type:
 
 The DB is opened read-only (`mode=ro`), never written. Path: `--db FILE`, else `$SECRETARY_DB`, else `STATE/secretary.db`. No DB: those events are skipped.
 
-Not covered: waits in the board column "Pending approval" (only the board records them). Waits in "Waiting on user" are covered through the ask row above.
+- `user_wait` / `user_done` `{item=pN-T}`: cards in the board column "Pending approval" (#2168). Nothing kept enter and leave times (board-snapshot.txt has only the current column, board-prior.json only the pre-focus column), so `modules/phase5/pending_moves.py` appends `{card, column, move, at}` to `STATE/pending-moves.jsonl` when the snapshot changes (tools/board `snapshot_set` and the wake script's full list; no extra GitHub call). Enter = wait, leave = done (N = card, T = enter time, so a second wait gets its own key). `--moves FILE` overrides the path. Waits in "Waiting on user" come from the ask row above. Moves made before the log existed are not seen.
 
 Timer: `modules/phase5/install-export-timer.sh` copies `modules/phase5/units/phase5-export-events.{service,timer}` to `~/.config/systemd/user` and enables it (every 5 min; uses the same env file as the shadow tick for the hub socket). Not installed by the card; the manager runs it once.
 
@@ -22,4 +22,4 @@ Re-running is safe: the old file is merged with the new rows, each distinct line
 
 Check: `tools/phase5-export-events` prints "FILE: N events"; `tools/phase5-measure --targets` then runs with no flags.
 
-Open: the board-column waits above. No root needed.
+No root needed.

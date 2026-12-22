@@ -1957,6 +1957,19 @@ P0_TAG = "{p0-active}"  # #589: last tag of the active P0 card's line
 TAGS_RE = re.compile(r"( \{[^{}\s]+\})+$")  # trailing {tags} of a line
 
 
+def pending_moves_log(old_text, new_text, snap_path):
+    """#2168: log moves into/out of "Pending approval" (phase5 waits),
+    next to the snapshot. Never fails."""
+    try:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(
+            __file__)), "..", "modules", "phase5"))
+        import pending_moves
+        pending_moves.log_moves(old_text, new_text, os.path.join(
+            os.path.dirname(snap_path), "pending-moves.jsonl"))
+    except Exception:
+        pass
+
+
 def snapshot_set(number, status, title=None, item=None):
     """Keep board-snapshot.txt current after Claude's own move/add, so the
     Stop hook (which reads only the snapshot) sees it at once. Updates an
@@ -1983,9 +1996,11 @@ def snapshot_set(number, status, title=None, item=None):
     # #589: the P0 tag comes from STATE/P0 now, never a stale old line
     tags = tags.replace(" " + P0_TAG, "")
     tags += " " + P0_TAG if str(read_p0(warn=False)) == str(number) else ""
+    old_text = "\n".join(lines)
     lines = [l for l in lines if l.split(" ", 1)[0] != f"#{number}"]
     if status in SNAP_STATUSES and title is not None:
         lines.append(f"#{number} [{status}] {title}{tags}")
+    pending_moves_log(old_text, "\n".join(lines), path)
     try:
         with open(path + ".tmp", "w") as f:
             f.write("\n".join(lines) + ("\n" if lines else ""))
