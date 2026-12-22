@@ -560,6 +560,7 @@ def skip_verify(title):
 
 
 HEAL_EVERY = 3600
+HEAL_COLUMNS = ("Now", "Review", "Queued")  # #2079
 
 
 class Sweep:
@@ -1564,10 +1565,27 @@ class Sweep:
         healed = self.seen.setdefault("healed", [])
         for n, m in todo:
             healed.append(n)
-            if m in cols and cols[m] not in ("Verify", "Done"):
+            # #2079: only the columns the old part-of skip left a card in.
+            # Verify, Done and the later merge-path steps (Pending
+            # approval, Waiting on user) are left alone.
+            if m in cols and cols[m] in HEAL_COLUMNS:
                 log(f"PR {n} (#{m}): self-heal (#1760): verify the sub-card the old part-of skip left open")
                 self.verify(f"PR {n} (#{m})", n, m)
         del healed[:-200]
+
+    def scan_steps(self):
+        """#2079: hourly, move every open card that has wiki/queue/N.steps
+        on main to Pending approval (#831), whatever put it elsewhere."""
+        now = time.time()
+        if now - self.seen.get("steps_scan_at", 0) < HEAL_EVERY:
+            return
+        self.seen["steps_scan_at"] = now
+        cmd = env("STEPS_PENDING_CMD", os.path.join(HERE, "steps-to-pending"))
+        rc, out = call(cmd, "--scan", "--fix", "-R", self.repo)
+        for line in out.splitlines():
+            log(f"steps scan (#2079): {line}")
+        if rc:
+            log(f"steps scan (#2079): steps-to-pending failed (rc {rc})")
 
     def batch_map(self):
         """#1462: {PR number: token name} for live batch tokens. A
@@ -1727,8 +1745,9 @@ class Sweep:
             self.alert_blockers({p.get("number") for p in prs})
             self.rerun_flakes(budget - (time.monotonic() - start))
             self.heal_part_of()
+            self.scan_steps()
         self.seen = {k: v for k, v in self.seen.items()
-                     if k in open_now or k in ("blockers", "blockers_at", "refresh", "trainred", "flakes_at", "cursor", "cursor_ok", "busy", "healed", "heal_at", "backfill1868", "lastNoReviewAlert")
+                     if k in open_now or k in ("blockers", "blockers_at", "refresh", "trainred", "flakes_at", "cursor", "cursor_ok", "busy", "healed", "heal_at", "steps_scan_at", "backfill1868", "lastNoReviewAlert")
                      or (k.startswith("noroute:") and k[8:] in open_now)
                      or (k.startswith("hm:") and k[3:] in open_now)
                      or (k.startswith("ok:") and k[3:] in open_now)

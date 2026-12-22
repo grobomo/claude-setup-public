@@ -94,7 +94,7 @@ reset() {
   echo '{"comments":[],"reviews":[]}' >"$T/comments.json"
 }
 # no per-PR key in the state (blockers_at is the throttle stamp, #690)
-nopr() { python3 -I -c 'import json,sys;d=json.load(open(sys.argv[1]));d.pop("blockers_at",0);d.pop("flakes_at",0);d.pop("cursor",0);d.pop("heal_at",0);d.pop("healed",0);sys.exit(1 if d else 0)' "$T/st/merge-sweep.json"; }
+nopr() { python3 -I -c 'import json,sys;d=json.load(open(sys.argv[1]));d.pop("blockers_at",0);d.pop("flakes_at",0);d.pop("cursor",0);d.pop("heal_at",0);d.pop("steps_scan_at",0);d.pop("healed",0);sys.exit(1 if d else 0)' "$T/st/merge-sweep.json"; }
 go() { out=$("$SW" "$@" 2>&1); rc=$?; }
 merged() { grep -q '^pr merge' "$T/gh.log" 2>/dev/null; }
 says() { [ "$( { wc -l <"$T/say.log"; } 2>/dev/null || echo 0)" -eq "$1" ]; }
@@ -152,15 +152,14 @@ t "#803 worker plain title: merged and verified" 'merged && grep -q "^verify 324
 
 # #1099: after a merge the sweep runs steps-to-pending --pr N (after verify);
 # not when nothing merged
-printf '#!/bin/sh\necho "$*" >>"%s/sp.log"\n[ "$STEPS_RC" ] && exit "$STEPS_RC"\necho "#324: has steps, moved"\n' "$T" >"$T/bin/steps-to-pending"
-chmod +x "$T/bin/steps-to-pending"; export STEPS_PENDING_CMD=$T/bin/steps-to-pending
+printf '#!/bin/sh\necho "$*" >>"%s/sp.log"\n[ "$STEPS_RC" ] && exit "$STEPS_RC"\ncase "$*" in --scan*) [ "$SCAN_SAY" ] && echo "#2058: moved"; exit 0;; esac\necho "#324: has steps, moved"\n' "$T" >"$T/bin/steps-to-pending"
+chmod +x "$T/bin/steps-to-pending"; export STEPS_PENDING_CMD=$T/bin/steps-to-pending  # stays set: the #2079 hourly scan calls it
 reset; rm -f "$T/sp.log"; go
 t "#1099 merged: steps-to-pending --pr 12 -R o/p" 'merged && grep -qx -- "--pr 12 -R o/p" "$T/sp.log" && grep -q "PR 12 (#324, claude3): #324: has steps, moved" <<<"$out"'
 reset; rm -f "$T/sp.log"; go --dry-run
 t "#1099 dry run: no steps-to-pending" '[ ! -e "$T/sp.log" ]'
 reset; rm -f "$T/sp.log"; STEPS_RC=2 go
 t "#1099 helper fails: merge still counts, logged" 'merged && grep -q "steps-to-pending failed (rc 2)" <<<"$out"'
-unset STEPS_PENDING_CMD
 
 # #911: "Needs the manager" section -> one manager card after merge
 MB='{"body":"## Plan\nx\n\n## Needs the manager\n\nApply the patch below.\n\n### Patch\nYAML\n\n## How to test\n\nstep"}'
@@ -672,13 +671,15 @@ t "#1760 worker #M (part of #N): verify M, not N" 'merged && grep -q "^verify 32
 # #1760 self-heal: merged in 24 h under the old skip, card still open
 NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ); OLD=$(date -u -d "-30 hours" +%Y-%m-%dT%H:%M:%SZ)
 heal() {
-  reset; echo '[]' >"$T/list.json"
-  echo '[{"number":1557,"title":"#1755 A (part of #1728)","mergedAt":"'"$NOW"'"},{"number":1551,"title":"#1751 B (part of #1751)","mergedAt":"'"$NOW"'"},{"number":1559,"title":"#1757 C (part of #1728)","mergedAt":"'"$NOW"'"},{"number":1500,"title":"#1700 D (part of #1728)","mergedAt":"'"$OLD"'"},{"number":1560,"title":"#1758 E (part of #1728)","mergedAt":"'"$NOW"'"}]' >"$T/merged.json"
-  echo '[{"number":1755,"status":"Now"},{"number":1751,"status":"Now"},{"number":1757,"status":"Verify"},{"number":1700,"status":"Now"}]' >"$T/cards.json"
+  reset; echo '[]' >"$T/list.json"; rm -f "$T/sp.log"
+  echo '[{"number":1557,"title":"#1755 A (part of #1728)","mergedAt":"'"$NOW"'"},{"number":1551,"title":"#1751 B (part of #1751)","mergedAt":"'"$NOW"'"},{"number":1559,"title":"#1757 C (part of #1728)","mergedAt":"'"$NOW"'"},{"number":1500,"title":"#1700 D (part of #1728)","mergedAt":"'"$OLD"'"},{"number":1560,"title":"#1758 E (part of #1728)","mergedAt":"'"$NOW"'"},{"number":1561,"title":"#1759 F (part of #1728)","mergedAt":"'"$NOW"'"},{"number":1562,"title":"#1761 G (part of #1728)","mergedAt":"'"$NOW"'"}]' >"$T/merged.json"
+  echo '[{"number":1755,"status":"Now"},{"number":1751,"status":"Now"},{"number":1757,"status":"Verify"},{"number":1700,"status":"Now"},{"number":1759,"status":"Pending approval"},{"number":1761,"status":"Waiting on user"}]' >"$T/cards.json"
 }
-heal; go
+heal; SCAN_SAY=1 go
 t "#1760 heal: open lead card verified, one log line" 'grep -q "^verify 1755 " "$T/board.log" && [ "$(grep -c "self-heal (#1760)" <<<"$out")" = 1 ]'
 t "#1760 heal: M == N, in Verify, >24 h, closed: untouched" '! grep -Eq "^verify (1751|1757|1700|1758)" "$T/board.log"'
+t "#2079 heal: Pending approval / Waiting on user: no verify" '! grep -Eq "^verify (1759|1761)" "$T/board.log"'
+t "#2079 scan: hourly steps-to-pending --scan --fix, logged" 'grep -qx -- "--scan --fix -R o/p" "$T/sp.log" && grep -q "steps scan (#2079)" <<<"$out"'
 rm -f "$T/board.log"; python3 -I -c 'import json,sys;p=sys.argv[1];d=json.load(open(p));d["heal_at"]=0;json.dump(d,open(p,"w"))' "$T/st/merge-sweep.json"; go
 t "#1760 heal: a second sweep does nothing" '! grep -q "^verify" "$T/board.log" 2>/dev/null && ! grep -q "self-heal" <<<"$out"'
 heal; go --dry-run
