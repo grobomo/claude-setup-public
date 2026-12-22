@@ -1,8 +1,9 @@
 """Deadman alert channels (#1784, plan rebuild-phase-2 step 3).
 
-One interface: Channel.send(kind, text, key) returns normally on success and
+One interface: Channel.send(kind, text, key, topic=None) returns normally on success and
 raises on failure. kind is "alert" or "recovered"; key names the outage, so a
-repeated send of the same message is harmless. Only the file backend exists
+repeated send of the same message is harmless. topic is the alert TYPE ("ping",
+"backup"); only hc: uses it (one check per type, #2046), the others ignore it. Only the file backend exists
 here (a directory of files: tests, and a last-resort local record). The
 ntfy and GitHub backends (step 3b, #1993) plug into parse_channels().
 
@@ -18,11 +19,13 @@ by the running user, mode 0600 or stricter. The secret never goes into an error.
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
 TIMEOUT = 10  # seconds per HTTP call
+HC_TICK_EVERY = 3600  # hc: a success ping per closed slug at most this often (seconds)
 
 
 def write_atomic(path, text):
@@ -38,7 +41,7 @@ def write_atomic(path, text):
 class Channel:
     name = "channel"
 
-    def send(self, kind, text, key):
+    def send(self, kind, text, key, topic=None):
         raise NotImplementedError
 
 
@@ -49,7 +52,7 @@ class FileChannel(Channel):
         self.dir = directory
         self.name = "file:" + directory
 
-    def send(self, kind, text, key):
+    def send(self, kind, text, key, topic=None):
         os.makedirs(self.dir, exist_ok=True)
         path = os.path.join(self.dir, "%s-%s.txt" % (kind, key))
         write_atomic(path, text + "\n")
@@ -96,7 +99,7 @@ class NtfyChannel(Channel):
         self.topic_file = topic_file
         self.name = "ntfy:" + topic_file
 
-    def send(self, kind, text, key):
+    def send(self, kind, text, key, topic=None):
         topic = read_secret(self.topic_file)
         base = os.environ.get("DEADMAN_NTFY_URL", "https://ntfy.sh").rstrip("/")
         url = base + "/" + urllib.parse.quote(topic, safe="")
@@ -123,7 +126,7 @@ class GithubChannel(Channel):
                 break
         return None
 
-    def send(self, kind, text, key):
+    def send(self, kind, text, key, topic=None):
         token = read_secret(self.token_file)
         api = os.environ.get("DEADMAN_GITHUB_API", "https://api.github.com").rstrip("/")
         hdr = {"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json",
@@ -152,11 +155,16 @@ def hc_slug(key):
 
 
 class HcChannel(Channel):
-    """One Healthchecks check per alert key (slug URLs, auto-created with ?create=1).
-    alert: POST URL/SLUG/fail with the text; recovered: POST URL/SLUG (success).
+    """One Healthchecks check per alert TYPE (slug "deadman-" + topic, e.g. deadman-ping,
+    deadman-backup), not per outage, so the account never fills up with one check per
+    outage (#2046). Without a topic the slug comes from the key (old behaviour).
+    Auto-created with ?create=1. alert: POST URL/SLUG/fail with the text;
+    recovered: POST URL/SLUG (success).
     A ping cannot set period or grace (docs/autoprovisioning), so an auto-created
     check (1 day + 1 h) would alert as late once recovered. tick() therefore sends
-    a success ping, each run, to every known slug whose alert is closed."""
+    a success ping to every known slug whose alert is closed, at most once an hour
+    each (last ping time kept in hc-slugs.json under "_pinged"), so the run
+    interval of deadman-check never matters for rate limits."""
 
     def __init__(self, url_file):
         self.url_file = url_file
@@ -192,22 +200,47 @@ class HcChannel(Channel):
         except Exception as e:  # noqa: BLE001 - the ping key is in the URL: scrub it from any error
             raise RuntimeError(str(e).replace(url, "***").replace(key, "***")) from None
 
-    def send(self, kind, text, key):
-        slug = hc_slug(key)
+    @staticmethod
+    def slug_for(key, topic=None):
+        return hc_slug("deadman-" + topic) if topic else hc_slug(key)
+
+    def send(self, kind, text, key, topic=None):
+        slug = self.slug_for(key, topic)
         self._ping(slug, "/fail" if kind == "alert" else "", text)
         known = self._load()
         known[slug] = "open" if kind == "alert" else "closed"
         self._save(known)
 
-    def tick(self, open_keys):
-        """Success ping for each known closed slug, so it never goes late."""
-        skip = {hc_slug(k) for k in open_keys}
-        for slug, state in sorted(self._load().items()):
-            if state == "closed" and slug not in skip:
-                self._ping(slug, "", "deadman: no open alert for this key")
+    def tick(self, open_keys, open_topics=()):
+        """Success ping for each known closed slug (once an hour each), so it never goes late.
+        A slug is skipped only if its own alert is open."""
+        skip = {hc_slug(k) for k in open_keys} | {self.slug_for(None, t) for t in open_topics}
+        known = self._load()
+        pinged = known.get("_pinged")
+        if not isinstance(pinged, dict):
+            pinged = known["_pinged"] = {}
+        t = clock_now()
+        for slug, state in sorted(known.items()):
+            if slug == "_pinged" or state != "closed" or slug in skip:
+                continue
+            last = pinged.get(slug)
+            if isinstance(last, int) and 0 <= t - last < HC_TICK_EVERY:
+                continue
+            self._ping(slug, "", "deadman: no open alert for this check")
+            pinged[slug] = t
+            self._save(known)
 
 
-def tick(channels, open_keys):
+def clock_now():
+    """Seconds now; DEADMAN_CLOCK_FILE or HUB_CLOCK_FILE (tests) replace the local clock."""
+    f = os.environ.get("DEADMAN_CLOCK_FILE") or os.environ.get("HUB_CLOCK_FILE")
+    if f:
+        with open(f) as fh:
+            return int(fh.read().strip())
+    return int(time.time())
+
+
+def tick(channels, open_keys, open_topics=()):
     """Quiet-tick hook for backends that need it (hc). Never raises; returns {name: error}."""
     result = {}
     for ch in channels:
@@ -215,7 +248,7 @@ def tick(channels, open_keys):
         if fn is None:
             continue
         try:
-            fn(open_keys)
+            fn(open_keys, open_topics)
             result[ch.name] = None
         except Exception as err:  # noqa: BLE001 - a failed tick never fails the run
             result[ch.name] = "%s: %s" % (type(err).__name__, err)
@@ -245,7 +278,7 @@ def parse_channels(spec):
     return out
 
 
-def deliver(channels, kind, text, key, only=None):
+def deliver(channels, kind, text, key, only=None, topic=None):
     """Send on every channel (or only the names in `only`); one failure never
     stops the others. Returns {name: error text or None}."""
     result = {}
@@ -253,7 +286,10 @@ def deliver(channels, kind, text, key, only=None):
         if only is not None and ch.name not in only:
             continue
         try:
-            ch.send(kind, text, key)
+            if topic is None:
+                ch.send(kind, text, key)  # a backend written before topic keeps working
+            else:
+                ch.send(kind, text, key, topic=topic)
             result[ch.name] = None
         except Exception as e:  # noqa: BLE001 - any failure must leave the other channels alone
             result[ch.name] = "%s: %s" % (type(e).__name__, e)
