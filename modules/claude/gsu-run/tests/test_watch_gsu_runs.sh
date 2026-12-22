@@ -273,5 +273,27 @@ for t in oldonly newonly; do
   check "P9 show-session-facts sees run in $t tree" '[[ $out == *"gsu run IN PROGRESS: $T/$t/var/log/"* ]]'
 done
 
+# --- #2226: gsu-done text capped at 300; a failed gsu-done is retried ---
+printf '#!/bin/sh\ncase $1 in gsu-done) printf "%%s\\n" "$5" >> "$Q.txt"; echo "$1 $2 $3" >> "$Q.g"; [ -e "$T/gfail" ] && { rm -f "$T/gfail"; echo "too long" >&2; exit 2; }; exit 0;; gsu-*) exit 0;; esac\n[ "$2" = --as ] && shift 2\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\necho "gsu-fail queued: item 1"\n' > "$T/sec"
+rm -rf "$T/log"; rm -f "$T/st/gsu-watch-seen" "$Q.txt"; : > "$Q.g"; : > "$T/q"
+L='== step 1 (gsu-check): test -e x\n== step 1 exit 1\n'
+for i in $(seq 1000 1059); do L="$L== step 2 skipped (check was fail): echo QUEUE-RESULT $i\n"; done
+mk 20261222-100000 "$L" done-marker
+run
+x=$(cat "$Q.txt" 2>/dev/null); n=$(printf '%s' "$x" | grep -o '#1[0-9]*' | wc -l)
+check "G1 60 failed-check skips: text <= 300, ends with the right 'and N more'" '[ ${#x} -le 300 ] && [ "$n" -gt 0 ] && [[ "$x" == *" and $((60-n)) more failed, 60 step(s) skipped, nothing else failed" ]]'
+mk 20261222-110000 '== step 1 (gsu-run): true\n== step 1 exit 0\n' done-marker
+touch "$T/gfail"; : > "$Q.g"; : > "$T/q"
+out=$(python3 -I "$W" 2>&1); rc=$?
+check "G2 gsu-done fails (ok path): rc 1, reason on stderr, run not seen" '[ $rc -eq 1 ] && [[ "$out" == *"watch-gsu-runs: gsu-done failed: too long"* ]] && ! grep -qx 20261222-110000 "$T/st/gsu-watch-seen" && [ "$(grep -c "^o/board#8|" "$T/q")" = 1 ]'
+run; rc=$?
+check "G3 next pass: gsu-done sent again, no second note, seen" '[ $rc -eq 0 ] && [ "$(grep -c "gsu-done 20261222-110000 ok" "$Q.g")" = 2 ] && [ "$(grep -c "^o/board#8|" "$T/q")" = 1 ] && grep -qx 20261222-110000 "$T/st/gsu-watch-seen"'
+mk 20261222-120000 '== step 1 (gsu-run): x\n== step 1 exit 3\n' done-marker
+touch "$T/gfail"; : > "$Q.g"; : > "$T/q"
+out=$(python3 -I "$W" 2>&1); rc=$?
+check "G4 gsu-done fails (failed path): rc 1, run not seen" '[ $rc -eq 1 ] && [[ "$out" == *"gsu-done failed: too long"* ]] && ! grep -qx 20261222-120000 "$T/st/gsu-watch-seen"'
+run; rc=$?
+check "G5 next pass: gsu-done failed sent again, fail item queued once, seen" '[ $rc -eq 0 ] && [ "$(grep -c "gsu-done 20261222-120000 failed" "$Q.g")" = 2 ] && [ "$(grep -c "gsu run 20261222-120000 failed" "$T/q")" = 1 ] && grep -qx 20261222-120000 "$T/st/gsu-watch-seen"'
+
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
