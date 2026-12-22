@@ -8,6 +8,7 @@ T=$(mktemp -d)
 EV="$ROOT/tests/.ccv-ev.$$.tmp"
 trap 'rm -rf "$T" "$EV"' EXIT INT TERM
 export CHECK_CLAIMS_STATE=$T/st CHECK_CLAIMS_TIMEOUT=4
+export PAIN_CMD=true
 export CHECK_CLAIMS_MODEL="python3 -I $T/fake.py" LIST_FILE=$T/list.json
 cat > "$T/fake.py" <<'PY'
 import json, os, sys
