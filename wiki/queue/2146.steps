@@ -3,6 +3,7 @@
 gsu-file modules/restore/ship-backup /opt/claude-setup/modules/restore/ship-backup 9ffcee6a6b8efb5783669148c79f409a5926bf7234ad9c34611089cc38fae63c
 gsu-file modules/hub/backup.py /opt/claude-setup/modules/hub/backup.py a5e904470e20e58257659924eaa375ab0ac481ee1f072a3bebb06da49ece36f8
 gsu-file modules/clock/tick.py /opt/claude-setup/modules/clock/tick.py 8485e179ae97fd38fec528daf95bc76566a54d85b89a6f8c9296c17d595bad87
+gsu-file modules/clock/mirror.py /opt/claude-setup/modules/clock/mirror.py ed0fa08996cdb71958240cf4f26dad30c7e3516d7afe11533c6fb6d6320c4d73
 gsu-file modules/clock/jobs.py /opt/claude-setup/modules/clock/jobs.py 472eb88629cfe590e5f5a87e5a28c5cf914c042801d7561ad2b63e7b6905eab7
 gsu-file modules/clock/jobs.d/ship-backup /opt/claude-setup/modules/clock/jobs.d/ship-backup 673f96f70b5f26e118ad97a528d95bb2cbf461068e31c466e93393b20c019426
 gsu-file modules/clock/jobs.d/ship-backup.json /opt/claude-setup/modules/clock/jobs.d/ship-backup.json 30fec9366aab0bf08aad361116672a4f2cd005a23da81fe5f0f932b7ff22381c
