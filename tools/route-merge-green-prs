@@ -1041,6 +1041,25 @@ class Sweep:
             return True
         return False
 
+    def raise_stale_pain(self, n, head):
+        """#1990: pain verdict_stale (rca.0030, tests/pain/rca-signals.json):
+        the OK is for an older head. Key per PR + head, so a repeat tick
+        stores once. Best effort: never stops or delays a merge."""
+        if self.dry:
+            return
+        try:
+            PAIN_CMD = env("PAIN_CMD", "") or os.path.join(HERE, "pain-raise")
+            subprocess.run(
+                [PAIN_CMD, "--kind", "verdict_stale", "--source", "rca.0030",
+                 "--subject", f"PR {n}", "--severity", "2",
+                 "--key", f"verdict-stale-{n}-{head[:12]}", "--retry-s", "0",
+                 "--text", "approval went stale after the head moved",
+                 "--evidence", f"PR {n}: OK is for an older head than {head[:7]}"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, timeout=30)
+        except Exception:  # noqa: BLE001  pain must never block a merge
+            pass
+
     def alert_protected(self, who, n, head, why):
         """#805: gate 3 stopped a PR the manager already approved (valid
         .ok for this head): one alert per head names the approve-pr path (#1751).
@@ -1055,6 +1074,7 @@ class Sweep:
             # #1367: approved at an older head, then the manager pushed
             # (a workflow file): nobody was alerted and PR 1015 sat 8 h.
             note = " (the head moved after your OK; re-check the new commits)"
+            self.raise_stale_pain(n, head)
         else:
             return
         log(f"{who}: approved but protected; alerting once")
