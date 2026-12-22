@@ -1,4 +1,4 @@
-# name<TAB>mark<TAB>owner  (marks: keep fold retire; #1828)
+# name<TAB>mark<TAB>owner[<TAB>host]  (marks: keep fold retire; #1828; host main (default) or vps: the keep cap counts main only, decision 0177)
 # Unlisted timers show as UNMARKED until marked (step 6a/6b of #1728).
 clock.timer	keep	clock
 send-heartbeat.timer	keep	deadman
@@ -76,10 +76,10 @@ phase5-review-tick.timer	retire	hub-dispatcher-replaces
 phase5-shadow-tick.timer	retire	hub-dispatcher-replaces
 # phase5-export-events feeds tools/phase5-measure for the 3-clean-day gate (howto export-phase5-events); retire when the last pair has cut over
 phase5-export-events.timer	retire	hub-dispatcher-replaces
-# deadman-check must keep alerting on the VPS (plan phase 7, plan phase 2 step 3): the alert stays, but 6b runs it from the deadman's one timer (count max 12 needs it)
-deadman-check.timer	fold	deadman
+# deadman-check stays on the VPS: it must run on a different host from the one it watches (decision 0177)
+deadman-check.timer	keep	deadman	vps
 # send-push-subs: hourly copy of push-subs.json (modules/deadman/README.md); step 6b folds it into the clock tick
 send-push-subs.timer	fold	clock
-# restore-preflight: daily restore check on the VPS (howto install-vps-restore); step 6b makes it a watchdog check
-restore-preflight.timer	fold	watchdog
-# Note (6b): with all 8 marked keep=12 (max 12). Step 6b folds deadman-check into the deadman's single timer; if it cannot, fold login-alerts into security-checks instead.
+# restore-preflight: daily restore check on the VPS (howto install-vps-restore); stays on the VPS (decision 0177)
+restore-preflight.timer	keep	restore	vps
+# Cap: at most 12 keep timers on the main host; VPS timers count apart (decision 0177).
