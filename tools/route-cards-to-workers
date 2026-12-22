@@ -1097,6 +1097,69 @@ def p0_unlabeled_check(verdict, cards, p0, dry):
     return nums
 
 
+def p0_flag_held(cards, p0):
+    """#2016: open p0-of-N cards with the manager label whose newest
+    worker-flags row is kind "flag": [(card, flag epoch)], sorted."""
+    n = p0["card"]
+    lab = f"p0-of-{n}"
+    held = {x["number"] for x in cards
+            if x.get("state") == "OPEN" and lab in x.get("labels", [])
+            and "manager" in x.get("labels", [])}
+    last = {}
+    try:
+        with open(env("ROUTE_FLAGS", os.path.join(STATE, "worker-flags.jsonl"))) as f:
+            for line in f:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(row, dict) and row.get("card") in held:
+                    last[row["card"]] = row
+    except OSError:
+        return []
+    return sorted((c, int(r.get("t") or 0)) for c, r in last.items()
+                  if r.get("kind") == "flag")
+
+
+def p0_flag_held_check(verdict, cards, p0, dry):
+    """#2016: while a worker waits in p0-standby, a P0 sub-card held by an
+    unanswered worker FLAG is a line each tick and one secretary p0 item
+    per flag (STATE/P0-flag-held holds "P0card:card:t" keys; a new flag
+    row has a new t, so it raises again). The Stop hook shows a flag once
+    and a session restart loses it; this item stays until answered."""
+    if not p0 or not any((v or {}).get("state") == "p0-standby" for v in verdict.values()):
+        return []
+    n = p0["card"]
+    held = p0_flag_held(cards, p0)
+    for c, t in held:
+        print(f"#{c} held by a worker FLAG under #{n}")
+    mark = os.path.join(p0_dir(), "P0-flag-held")
+    try:
+        with open(mark) as f:
+            done = set(f.read().split())
+    except OSError:
+        done = set()
+    new = [(c, t) for c, t in held if f"{n}:{c}:{t}" not in done]
+    if not new or dry:
+        return held
+    sec = env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary"))
+    for c, t in new:
+        when = time.strftime("%H:%M %Z", time.localtime(t))
+        try:
+            run(sec, "add-local", "p0",
+                f"P0 #{n}: #{c} held by a worker FLAG since {when}",
+                f"P0 #{n}: #{c} held by a worker FLAG since {when}; answer "
+                f"with tools/answer-flag {c} TEXT")
+        except (RuntimeError, subprocess.SubprocessError, OSError) as e:
+            print(f"#{c}: flag-held item not queued ({e}); retry next tick")
+            continue
+        done.add(f"{n}:{c}:{t}")
+        with open(mark + ".tmp", "w") as f:
+            f.write("\n".join(sorted(done)) + "\n")
+        os.replace(mark + ".tmp", mark)
+    return held
+
+
 def p0_mark(p0, pending, dry):
     """#467: STATE/P0-pending exists while the P0 has no startable card
     (the comms app shows "waiting for plan"). The first pending tick of
@@ -4509,6 +4572,7 @@ def main(a):
     if assigned and p0:  # #597
         step("p0_standby", p0_standby_check, r.verdict, p0, int(time.time()), dry)
         step("p0_unlabeled", p0_unlabeled_check, r.verdict, cards, p0, dry)  # #1677
+        step("p0_flag_held", p0_flag_held_check, r.verdict, cards, p0, dry)  # #2016
     if assigned:  # verdicts are fresh only after a full assign
         ok_s, sv = step("starved", starved, r.verdict, int(time.time()), dry)
         star = sv if ok_s else []
