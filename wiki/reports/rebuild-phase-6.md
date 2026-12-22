@@ -45,15 +45,9 @@ Live half, for honesty: `tools/audit-board-writers` on the real tree today exits
 
 ## X2: about 10 timers
 
-`bash tests/test_timer_count.sh` (fixture sets; 13 keep fails, 10 passes; real tree at most 12):
+`bash tests/test_timer_count.sh` (fixture sets; 13 keep fails, 10 passes; real tree at most 12; the last lines):
 
 ```
-ok   count is 10 keep
-ok   strict passes when all marked
-ok   plan lists only the retired one
-ok   each fixture timer has an owner
-ok   unmarked timer fails strict
-ok   unmarked timer shown
 ok   13 keep is over the limit
 ok   real tree keeps at most 12
   timers
