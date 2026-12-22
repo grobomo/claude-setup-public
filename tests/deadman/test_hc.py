@@ -88,6 +88,60 @@ class T(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual([p for _, p, _ in LOG], ["/%s/old?create=1" % KEY])
 
+    # --- one check per alert type (#2046) ---
+    def clock(self, t):
+        p = os.path.join(self.t.name, "clock")
+        with open(p, "w") as f: f.write(str(t))
+        os.environ["DEADMAN_CLOCK_FILE"] = p
+        self.addCleanup(os.environ.pop, "DEADMAN_CLOCK_FILE", None)
+
+    def paths(self):
+        return [p for _, p, _ in LOG]
+
+    def test_two_outages_one_slug(self):
+        self.ch.send("alert", "a", "100", topic="ping"); self.ch.send("recovered", "ok", "100", topic="ping")
+        self.ch.send("alert", "b", "900", topic="ping"); self.ch.send("recovered", "ok", "900", topic="ping")
+        self.assertEqual(set(self.paths()), {"/%s/deadman-ping/fail?create=1" % KEY, "/%s/deadman-ping?create=1" % KEY})
+        with open(os.path.join(os.environ["DEADMAN_DIR"], "hc-slugs.json")) as f:
+            self.assertEqual(list(json.load(f)), ["deadman-ping"])
+
+    def test_open_ping_alert_backup_still_ticks(self):
+        self.clock(10000)
+        self.ch.send("alert", "p", "1", topic="ping"); self.ch.send("alert", "b", "b1", topic="backup")
+        self.ch.send("recovered", "ok", "b1", topic="backup")
+        LOG.clear()
+        channels.tick([self.ch], ["1"], ["ping"])
+        self.assertEqual(self.paths(), ["/%s/deadman-backup?create=1" % KEY])
+        # and the other way round
+        self.ch.send("recovered", "ok", "1", topic="ping"); self.ch.send("alert", "b", "b2", topic="backup")
+        self.clock(10000 + 7200); LOG.clear()
+        channels.tick([self.ch], ["b2"], ["backup"])
+        self.assertEqual(self.paths(), ["/%s/deadman-ping?create=1" % KEY])
+
+    def test_tick_once_an_hour(self):
+        self.clock(50000)
+        self.ch.send("alert", "p", "1", topic="ping"); self.ch.send("recovered", "ok", "1", topic="ping")
+        LOG.clear()
+        for t, want in ((50000, 1), (50060, 1), (53599, 1), (53600, 2), (53700, 2), (57200, 3)):
+            self.clock(t); channels.tick([self.ch], [], [])
+            self.assertEqual(len(LOG), want, "at %d" % t)
+
+    def test_check_passes_topics_and_keeps_keys(self):
+        """deadman-check end to end: file backend keeps keys, hc gets type slugs."""
+        d = os.environ["DEADMAN_DIR"]; out = os.path.join(self.t.name, "out")
+        os.makedirs(d)
+        with open(os.path.join(d, "ping.json"), "w") as f: json.dump({"at": 1000, "failed": False}, f)
+        with open(os.path.join(d, "backup-ok"), "w") as f: f.write("1000")
+        self.clock(1000 + 40 * 60)
+        env = dict(os.environ, DEADMAN_CHANNELS="file:%s,hc:%s" % (out, self.f))
+        env.pop("DEADMAN_PUSH_CMD", None)
+        r = subprocess.run([sys.executable, "-I", os.path.join(MOD, "deadman-check")], env=env,
+                           capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(sorted(os.listdir(out)), ["alert-3400.txt", "alert-b3400.txt"])
+        self.assertEqual(sorted(self.paths()), ["/%s/deadman-backup/fail?create=1" % KEY,
+                                                "/%s/deadman-ping/fail?create=1" % KEY])
+
     def test_secret_never_in_output(self):
         STATUS[0] = 500
         out = io.StringIO()
