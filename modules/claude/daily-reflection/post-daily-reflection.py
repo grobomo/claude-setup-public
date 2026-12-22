@@ -19,6 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..", "..")
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import claim_gate  # noqa: E402
+from atomic_write import write_atomic  # noqa: E402
 BOARD = os.path.join(ROOT, "tools", "board")
 SECRETARY = os.path.join(ROOT, "tools", "secretary")
 DECIDE = ("Manager decides: accept (spec it, worker-ok) or reject "
@@ -201,8 +202,7 @@ def main(argv, runner=run):
             else:
                 keep_lines.append(ln)
         if dropped:
-            with open(path, "w", encoding="utf-8") as f:
-                f.write("".join(keep_lines))
+            write_atomic(path, "".join(keep_lines))
             r = runner([SECRETARY, "say", target, "-F", path])
     if r.returncode != 0 and HIDE in r.stderr:
         # #786: an open ask (e.g. QA "How to test") on the log issue.
