@@ -28,5 +28,9 @@ ok "watchdog arg enables it" 'grep -qx "enable --now watchdog.timer" "$T/sc.log"
 ok "bad 2nd arg refused" '! ROOT=$T/r SYSTEMCTL=$T/sc sh "$I" "$U" rm >/dev/null 2>&1'
 ok "bad user refused" '! ROOT=$T/r SYSTEMCTL=$T/sc sh "$I" "a;b" >/dev/null 2>&1'
 ok "no user: usage" '! sh "$I" >/dev/null 2>&1'
+# Symlinked spool (#1737): refused, target mode unchanged.
+V=$T/victim; mkdir -m 0755 "$V"; rm -rf "$T/r$H/spool"; ln -s "$V" "$T/r$H/spool"
+ok "symlink spool refused" '! ROOT=$T/r SYSTEMCTL=$T/sc sh "$I" "$U" >/dev/null 2>&1'
+ok "symlink target mode unchanged" '[ "$(stat -c %a "$V")" = 755 ]'
 [ $fails = 0 ] && echo "PASS" || echo "FAIL: $fails"
 exit $((fails > 0))

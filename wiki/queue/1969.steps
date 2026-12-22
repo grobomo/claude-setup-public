@@ -14,7 +14,7 @@ gsu-file modules/watchdog/repair-allowlist.txt /opt/claude-setup/modules/watchdo
 gsu-file modules/watchdog/watchdog.service /opt/claude-setup/modules/watchdog/watchdog.service 16c20040e241e0b940b2baf5886d2f3c457ce1e3f6110188960316aaccf072e5
 gsu-file modules/watchdog/watchdog.timer /opt/claude-setup/modules/watchdog/watchdog.timer 2a7b5bfa22f236f892321e8d7179c635836fbdbe2be9d01a54ad39c8248dcac2
 gsu-file modules/watchdog/repair-run.service /opt/claude-setup/modules/watchdog/repair-run.service 96a6cd1ff4eb3eccce5de161766ca1a84e8797bf6f867d3d854a3d6e3e16e0f2
-gsu-file modules/watchdog/install-phase2-units.sh /opt/claude-setup/modules/watchdog/install-phase2-units.sh 8f752c51d45917644b0488f6d0b22028536fce12c1b2c1eb9b6416233d7f28fe
+gsu-file modules/watchdog/install-phase2-units.sh /opt/claude-setup/modules/watchdog/install-phase2-units.sh afef00c585527a80f150b5c87da3173b48e9f6dbc36b5c5c9c2ef80c692ea02f
 gsu-file modules/watchdog/checks.d/backup-fresh /opt/claude-setup/modules/watchdog/checks.d/backup-fresh 258b74f8c4753bc42c8811fa87da4fe63a7b1d42b5608f14be289ac32e1b1a87
 gsu-file modules/watchdog/checks.d/disk-and-memory /opt/claude-setup/modules/watchdog/checks.d/disk-and-memory 4a15c33bf2836d905e39d6a7a4e98c3831d2aeb239cb20d3597c7d52cb453fa3
 gsu-file modules/watchdog/checks.d/last-tick /opt/claude-setup/modules/watchdog/checks.d/last-tick 83dd4b98dc5347e42767b4fc3bb32b8a6fda0a7e4550314055bfcb3d1c1fa12b

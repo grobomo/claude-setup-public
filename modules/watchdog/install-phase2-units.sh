@@ -22,7 +22,13 @@ WD=${2:-}
 case $WD in ""|watchdog) ;; *) echo "Bad 2nd arg: $WD" >&2; exit 2;; esac
 case $U in *[!a-z0-9_-]*) echo "Bad user: $U" >&2; exit 2;; esac
 id -u "$U" >/dev/null 2>&1 || { echo "No such user: $U" >&2; exit 1; }
-[ "$(id -u)" = 0 ] || [ -n "${ROOT:-}" ] || { echo "Run as root." >&2; exit 1; }
+if [ "$(id -u)" = 0 ]; then
+  # Second net: gsu runs steps with env -i, but never let test
+  # hooks redirect a root run (#1737).
+  [ -z "${ROOT:-}${SYSTEMCTL:-}" ] || { echo "ROOT/SYSTEMCTL refused as root" >&2; exit 1; }
+else
+  [ -n "${ROOT:-}" ] || { echo "Run as root." >&2; exit 1; }
+fi
 R=${ROOT:-}
 SC=${SYSTEMCTL:-systemctl}
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -30,11 +36,17 @@ C=$HERE/../clock
 S=$R/etc/systemd/system
 HOMED=$(getent passwd "$U" | cut -d: -f6)
 SP=$R$HOMED/spool
+# The spool is in a home the account controls: a symlink there would
+# make root chmod/chown its target (#1737). Refuse it, and let root
+# never write there: the account itself creates the folder.
+[ ! -L "$SP" ] || { echo "Refused: $SP is a symlink" >&2; exit 1; }
 mkdir -p "$S" "$R/var/lib/clock"
 chmod 0755 "$R/var/lib/clock"
-mkdir -p "$SP"
-chmod 0700 "$SP"
-[ -n "${ROOT:-}" ] || chown "$U:" "$SP"
+if [ -n "${ROOT:-}" ]; then
+  install -d -m 0700 "$SP"
+else
+  runuser -u "$U" -- install -d -m 0700 "$SP"
+fi
 install -m 0644 "$C/clock.service" "$C/clock.timer" \
   "$C/clock-failed.service" "$HERE/watchdog.service" \
   "$HERE/watchdog.timer" "$S/"
