@@ -34,7 +34,7 @@ export APPROVAL_QUEUE_TEST=1 PLANS_DIR=$T/sudo-plans
 export REPO_DIR=$R REF=origin/main BOARD_CMD=$T/board SECRETARY_CMD=$T/sec
 printf '#!/bin/sh\necho "board $*" >> %s/calls\n' "$T" > "$T/board"
 printf '#!/bin/sh\necho "say $*" | tr "\\n" " " >> %s/calls; echo >> %s/calls\n' "$T" "$T" > "$T/sec"
-printf '#!/bin/sh\necho "gh $*" >> %s/calls\n' "$T" > "$T/gh"
+printf '#!/bin/sh\necho "gh $*" >> %s/calls\n[ "$1 $2" = "pr list" ] && echo "[]"\nexit 0\n' "$T" > "$T/gh"
 chmod +x "$T/board" "$T/sec" "$T/gh"; export GH=$T/gh
 export REPO=OWNER/NAME  # CI has no board.env (#775)
 

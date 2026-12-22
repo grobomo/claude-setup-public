@@ -15,6 +15,8 @@ cat > "$T/gh" <<'G'
 # fake gh api: read-only; --paginate prints one JSON array per page of 100
 import json, os, sys
 a = sys.argv[2:]; S = os.environ["GHSTATE"]
+if sys.argv[1:3] == ["pr", "list"]:  # #2219: no open retire PR
+    print("[]"); sys.exit(0)
 if sys.argv[1:3] == ["pr", "create"]:  # #2040: the retire PR
     open(f"{S}/prs", "a").write(" ".join(sys.argv[1:]).replace("\n", " ") + "\n"); print("https://example.invalid/pr/1"); sys.exit(0)
 def load(f, d):

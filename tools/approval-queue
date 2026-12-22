@@ -756,12 +756,54 @@ def retire_tests(wt, n):
     return rm, add
 
 
+def open_retire_prs():
+    """#2219: {card: PR number} for the cards an open retire PR already
+    covers (head retire-steps-N-M-...-TIMESTAMP), so a pass that finds
+    a passed card again opens no second PR. None when gh fails: then
+    open no PR (fail closed; a missed pass is retried, a flood is not)."""
+    try:
+        p = subprocess.run([GH, "pr", "list", "--state", "open", "--limit",
+                            "200", "--json", "number,headRefName"],
+                           capture_output=True, text=True, cwd=REPO_DIR)
+        prs = json.loads(p.stdout) if p.returncode == 0 else None
+    except (OSError, ValueError):
+        prs = None
+    if not isinstance(prs, list):
+        print("retire steps: gh pr list failed, no retire PR this pass",
+              file=sys.stderr)
+        return None
+    out = {}
+    for pr in prs:
+        head = str(pr.get("headRefName", ""))
+        if not head.startswith("retire-steps-"):
+            continue
+        # card numbers, then the 14-digit timestamp
+        for part in head[len("retire-steps-"):].split("-"):
+            if len(part) == 14 or not part.isdigit():
+                break
+            out.setdefault(part, pr.get("number"))
+    return out
+
+
 def retire_steps(cards):
     """#760: a card whose steps all passed no longer needs its
     wiki/queue/N.steps. git rm them on a branch cut from REF (a
     throwaway worktree, the clone is untouched), push it, open a PR
     for review. Never fatal: the cards are already moved."""
     cards = [n for n in cards if from_ref(f"wiki/queue/{n}.steps")]
+    if not cards:
+        return
+    open_prs = open_retire_prs()
+    if open_prs is None:
+        return
+    keep = []
+    for n in cards:
+        if str(n) in open_prs:
+            print(f"#{n} retire PR already open: PR {open_prs[str(n)]}",
+                  file=sys.stderr)
+        else:
+            keep.append(n)
+    cards = keep
     if not cards:
         return
     tmp = tempfile.mkdtemp(prefix="retire-steps-")
