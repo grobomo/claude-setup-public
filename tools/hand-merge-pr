@@ -195,7 +195,10 @@ def ci_refusal(sweep, gh, n):
         pr = None
     if rc or not isinstance(pr, dict):
         return "CI state unreadable"
-    rows = pr.get("statusCheckRollup") or []
+    # #2074: judge the whole rollup with the sweep's own newest_runs (an
+    # old failed run of a name that later passed is not red); a row
+    # wrapped alone always looked like the newest of its name.
+    rows = sweep.newest_runs(pr.get("statusCheckRollup") or [])
     for want, msg in ((sweep.pending, "CI still running"),
                       (sweep.ci_state, "CI failed")):
         for c in rows:
