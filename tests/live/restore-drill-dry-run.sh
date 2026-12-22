@@ -78,6 +78,7 @@ echo "$out"
 [ $rc = 0 ] || bad "case 1: drill exit $rc, wanted 0"
 case $out in *"DRILL PASSED"*"") ;; *) bad "case 1: no DRILL PASSED" ;; esac
 case $out in *"restored hub answers"*) ;; *) bad "case 1: no timeline" ;; esac
+case $out in *"under the 37 min limit"*) ;; *) bad "case 1: no 37 min wording (#2141)" ;; esac
 [ "$(cat "$W/log")" = "$(printf 'stop\nstart')" ] || bad "case 1: units not stopped then started"
 
 echo "== case 2: slow restore (4000 s) must fail"
