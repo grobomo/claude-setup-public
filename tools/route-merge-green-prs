@@ -226,6 +226,7 @@ def log(msg):
 
 
 PENDING_REVIEW_SECS = 3600  # #1868
+MAX_RETRIES_PER_SWEEP = 3  # #2218: dead-job retries started per run
 ALERT_EVERY_SECS = 86400  # #1868: one no-review alert a day
 REVIEW_TIMEOUT = int(os.environ.get("ROUTE_REVIEW_TIMEOUT") or 900)  # router's
 # #1931: as the router's REVIEW_SH: $1 job stem, $2 timeout, rest = command.
@@ -258,10 +259,16 @@ def launch_detached(argv, unit):
 
 def review_job_dead(n, head):
     """#2048: a job with a .lock, no .rc and nobody holding the lock
-    died before it finished (killed): True."""
+    died before it finished (killed): True. #2218: and its newest file
+    (.out or .lock) is older than REVIEW_TIMEOUT, so a job that only
+    just started (lock not yet taken) is never called dead."""
     import fcntl
     job = os.path.join(state_dir(), "review-jobs", f"merged-pr-{n}-{head[:12]}")
     if os.path.exists(job + ".rc") or not os.path.exists(job + ".lock"):
+        return False
+    age = time.time() - max(os.path.getmtime(p) for p in
+                            (job + ".out", job + ".lock") if os.path.exists(p))
+    if age <= REVIEW_TIMEOUT:
         return False
     try:
         with open(job + ".lock") as f:
@@ -851,7 +858,7 @@ class Sweep:
         secretary alert, then done."""
         pend = [e for e in self.state_list("review-pending.json")
                 if isinstance(e, dict)]
-        late = []
+        late, dropped, retries = [], [], 0
         for e in pend:
             n, card, head = str(e.get("pr")), str(e.get("card")), e.get("head") or ""
             who = f"PR {n} (#{card}, pending review)"
@@ -860,16 +867,29 @@ class Sweep:
                 continue
             if "started" not in e:  # #1931: older or held row: start once
                 self.followup(who, n, card, head)
-            elif (not e.get("retried") and self.now() - float(e["started"]) > 60
+            elif e.get("retried") and review_job_dead(n, head):
+                # #2218: the retry died too: give up loudly, no alert row
+                log(f"PR {n}: review job died twice; no post-merge review")
+                dropped.append(n)
+                continue
+            elif (not e.get("retried") and retries < MAX_RETRIES_PER_SWEEP
                   and review_job_dead(n, head)):
-                # #2048: killed before it wrote .rc: retry once (the
-                # 60 min alert below reports it if it dies again)
-                e["retried"] = self.now()
-                self.save_list("review-pending.json", pend)
+                # #2048/#2218: killed before it wrote .rc: retry once,
+                # at most 3 per sweep; "retried" only if it started
                 log(f"{who}: review job died without .rc; retrying once")
-                self.start_review(who, n, head)
+                if self.start_review(who, n, head):
+                    retries += 1
+                    e["retried"] = self.now()
+                    self.save_list("review-pending.json", pend)
             if self.now() - float(e.get("at") or 0) >= PENDING_REVIEW_SECS:
                 late.append((n, card, head))
+        if dropped:
+            done = self.state_list("review-followups.json")
+            self.save_list("review-followups.json",
+                           done + sorted(set(dropped) - set(done)))
+            self.save_list("review-pending.json",
+                           [x for x in self.state_list("review-pending.json")
+                            if str(x.get("pr")) not in dropped])
         # Many merges never get a review (it refuses merged PRs), so send
         # at most one alert per 24 h listing all of them; until then they
         # stay pending and join the next alert.
