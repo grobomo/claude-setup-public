@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""alert-preflight-failed (#2093): the OnFailure= target of restore-preflight.service.
+
+Sends ONE alert on every deadman channel (env DEADMAN_CHANNELS, see
+modules/deadman/channels.py), so a failing daily preflight reaches a person.
+The restore command in the text comes from DEADMAN_RESTORE_CMD (default
+modules/restore/restore-hub). Exit 0 sent on all channels, 1 a channel failed
+or none is configured (the unit then shows failed in systemctl --user).
+"""
+import os, sys, time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "deadman"))
+import channels  # noqa: E402
+
+
+def main():
+    chans = channels.parse_channels(os.environ.get("DEADMAN_CHANNELS", ""))
+    if not chans:
+        print("alert-preflight-failed: no DEADMAN_CHANNELS set, nobody was told", file=sys.stderr)
+        return 1
+    cmd = os.environ.get("DEADMAN_RESTORE_CMD") or "modules/restore/restore-hub"
+    text = "RESTORE PREFLIGHT FAILED on the VPS: a restore may not work. Run %s --preflight and read the output." % cmd
+    res = channels.deliver(chans, "alert", text, "preflight-%d" % int(time.time()))
+    bad = {n: e for n, e in res.items() if e}
+    for n, e in bad.items():
+        print("alert-preflight-failed: %s failed: %s" % (n, e), file=sys.stderr)
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

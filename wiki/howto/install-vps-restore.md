@@ -122,7 +122,7 @@ Undo: delete the line from authorized_keys (key stops working at once). `ssh -i 
 
 ### 4. Units
 
-Gap: no real unit file for these is on main. The clock and hub units are drafts (`modules/clock/clock.service`, `clock.timer`, `modules/hub/claude-hub.service`, installed by `wiki/queue/1983.steps`, #1983). No unit exists for `deadman-check` (1-min timer) or the daily `restore-hub --preflight`. Write them in the build step, from the drafts. What is needed and where:
+The clock and hub units are drafts (`modules/clock/clock.service`, `clock.timer`, `modules/hub/claude-hub.service`, installed by `wiki/queue/1983.steps`, #1983). The two VPS user units are real (#2093): `modules/restore/units/` with the installer `modules/restore/install-vps-user-units.sh`. What is needed and where:
 
 | unit | host | kind |
 |------|------|------|
@@ -142,19 +142,22 @@ systemctl daemon-reload
 systemctl enable --now NAME.timer
 ```
 
-User units (VPS, needs `loginctl enable-linger USER` once, which also needs root): files in `~/.config/systemd/user/`, then:
+User units (VPS): needs `loginctl enable-linger USER` once, which needs root. The installer checks it, prints that one line if linger is off, and exits 1. As the VPS user (no sudo):
 
 ```
-systemctl --user daemon-reload
-systemctl --user enable --now \
-  NAME.timer
+cd ~/claude-setup
+modules/restore/install-vps-user-units.sh
 ```
+
+It copies five units to `~/.config/systemd/user/`, reloads and enables `deadman-check.timer` (1 min) and `restore-preflight.timer` (daily). Safe to repeat. Secrets go in optional files (the units read them with `EnvironmentFile=-`): `~/.config/claude-vps/deadman.env` (`DEADMAN_CHANNELS` etc.) and `restore.env`, mode 0600.
+
+A failing daily preflight starts `restore-preflight-failed.service` (OnFailure), which runs `modules/restore/alert-preflight-failed`: one alert on every deadman channel. With no channel set it exits 1 and says so.
 
 The restore itself stays a person's command (no automatic failover): the alert text carries `modules/restore/restore-hub`.
 
-Check: `systemctl list-timers` (or `--user`) shows the next run; `systemd-analyze verify FILE`.
+Check: `systemctl --user list-timers` shows both timers; `systemctl --user start restore-preflight.service` runs the preflight now.
 
-Undo: `systemctl disable --now NAME.timer`, remove the file, `daemon-reload` (sudo for system units).
+Undo: `modules/restore/install-vps-user-units.sh --undo` (user units); for system units `systemctl disable --now NAME.timer`, remove the file, `daemon-reload` (sudo).
 
 The tick runs both through its job drop-dir `modules/clock/jobs.d/` (#2094), every tick: `ship-backup --detach` (the 35-min backup-stale rule needs a copy each 15-min tick) and `third-watcher-ping` (silent when its URL file is missing). The drop-in `modules/clock/clock.service.d/jobs.conf` (a draft, copy it to `/etc/systemd/system/clock.service.d/`) sets `CLOCK_JOBS_DIR` and reads host values (`HUB_DB`, `VPS_HOST`, `SHIP_SSH_KEY`) from the optional `/etc/clock/jobs.env`. The unit runs as root, so the ping URL file is root's default path (step 5) unless `jobs.env` sets `THIRD_WATCHER_URL_FILE`.
 

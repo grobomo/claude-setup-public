@@ -1,0 +1,10 @@
+# User unit for the VPS (#2093). A failing preflight runs the OnFailure unit.
+[Unit]
+Description=Restore preflight: check clone, disk, backup, secrets (starts nothing)
+OnFailure=restore-preflight-failed.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-%h/.config/claude-vps/restore.env
+ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/restore/restore-hub --preflight
+TimeoutStartSec=300
