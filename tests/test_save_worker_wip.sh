@@ -55,6 +55,23 @@ chk "9 card 26 branch is not card 260" '[[ $OUT == clean* ]] && [ -n "$(git -C $
 mkrepo claude5/260-x; echo b >"$T/co/new"; run claude4 260
 chk "10 another worker's branch: untouched" '[[ $OUT == clean* ]]'
 
+# 18 (#2229): another worker's branch of the same card is saved
+O=claude6/2076-x
+mkrepo $O; ( cd $T/co && echo c >c && git add c && git commit -q -m theirs && git push -q origin $O && echo d >d && git add d && git commit -q -m mine )
+run claude5 2076
+chk "18a other owner, new commit: pushed, names owner" '[ $RC = 0 ] && [ "$(rem $O)" = mine ] && [[ $OUT == "saved: pushed 1 commit(s) to $O (branch of claude6)" ]]'
+mkrepo $O; ( cd $T/co && echo c >c && git add c && git commit -q -m theirs && git push -q origin $O && git reset -q --hard main && echo e >e && git add e && git commit -q -m rebased ); R0=$(git -C $T/remote rev-parse $O)
+run claude5 2076
+chk "18b other owner, rebased: wip/, branch unchanged" '[ $RC = 0 ] && [ "$(rem wip/$O)" = rebased ] && [ "$(git -C $T/remote rev-parse $O)" = $R0 ]'
+mkrepo $O; echo b >"$T/co/f"; run claude5 207
+chk "18c card 207 is not 2076-x: clean, nothing pushed" '[[ $OUT == clean* ]] && [ -z "$(rem $O)" ]'
+mkrepo claude6/207-x; echo b >"$T/co/f"; run claude5 2076
+chk "18d branch of card 207, card 2076: clean" '[[ $OUT == clean* ]] && [ -z "$(rem claude6/207-x)" ]'
+mkrepo main; echo b >"$T/co/f"; run claude5 2076
+chk "18e main: clean" '[[ $OUT == clean* ]]'
+mkrepo wip/$O; echo b >"$T/co/f"; run claude5 2076
+chk "18f wip/OWNER/CARD-x is not a card branch: clean" '[[ $OUT == clean* ]]'
+
 cat >"$T/slow" <<'X'
 #!/bin/bash
 sleep 30
