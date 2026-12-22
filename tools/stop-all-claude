@@ -107,6 +107,8 @@ def remote_stop():
     """#470: stop every remote worker of the roster (ROUTE_REMOTE=1).
     Fills HOSTS; returns (down, refused): any host unreachable, any
     worker-ctl refusal."""
+    if env("ROUTE_REMOTE") != "1":  # roster() would say None: skip the big import (#2064)
+        return False, False
     rt = router()
     ro = rt.roster()
     if not ro:
