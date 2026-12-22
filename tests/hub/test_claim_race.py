@@ -13,6 +13,7 @@ import http.client, json, os, shutil, socket, subprocess, sys, tempfile, threadi
 HERE = os.path.dirname(os.path.abspath(__file__))
 HUB = os.path.join(HERE, "..", "..", "modules", "hub", "hub.py")
 N = int(os.environ.get("CLAIM_RACE_N", "1000"))
+CONNECT_S = float(os.environ.get("HUB_RACE_CONNECT_S", "90"))
 
 
 class Conn(http.client.HTTPConnection):
@@ -21,7 +22,10 @@ class Conn(http.client.HTTPConnection):
         self.path_ = sock
 
     def connect(self):
-        for _ in range(500):  # the listen queue is short: retry while it is full
+        # The listen queue is short (128): retry until a deadline, not a fixed
+        # count, so a loaded host that drains it slowly still passes (#2104).
+        end, wait = time.monotonic() + CONNECT_S, 0.01
+        while True:
             s = socket.socket(socket.AF_UNIX)
             s.settimeout(60)
             try:
@@ -30,8 +34,10 @@ class Conn(http.client.HTTPConnection):
                 return
             except (BlockingIOError, ConnectionRefusedError, socket.timeout):
                 s.close()
-                time.sleep(0.01)
-        raise OSError("hub unreachable")
+                if time.monotonic() >= end:
+                    raise OSError("hub unreachable after %s s" % CONNECT_S)
+                time.sleep(wait)
+                wait = min(wait * 2, 0.2)
 
 
 class T(unittest.TestCase):
