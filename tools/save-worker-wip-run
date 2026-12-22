@@ -8,6 +8,7 @@ b=$(git branch --show-current)
 # #2229: any owner prefix with this card number; "$2-" ends at the dash
 # (card 207 is not 2076-x); exactly one "OWNER/" (not wip/OWNER/...).
 own=${b%%/*}; rest=${b#*/}
+ok=
 case $b in */*) case $rest in "$2-"*) ok=1;; esac;; esac
 [ -n "$ok" ] || { echo "clean (branch '$b' is not */$2-*)"; exit 0; }
 of=; [ "$own" != "$1" ] && of=" (branch of $own)"
