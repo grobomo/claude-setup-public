@@ -30,6 +30,23 @@ ok "map: token -> account, manager" 'python3 -I -c "import json,sys; m=json.load
 ok "enabled and restarted" 'grep -qx "enable claude-hub.service" "$T/sc.log" && grep -qx "restart claude-hub.service" "$T/sc.log"'
 run "$U" >/dev/null 2>&1
 ok "re-run keeps the token" '[ "$(cat "$E/tokens.d/$U")" = "$tok" ]'
+# Service tokens (#2212): clock and pain-responder, kept on re-run.
+SE=$E/service-env
+svt() { sed -n "s/^$2=//p" "$SE/$1.env"; }
+ct=$(svt clock HUB_TOKEN); pt=$(svt pain-responder HUB_AGENT_TOKEN)
+ok "service env files 0600, folder 0700" '[ "$(stat -c %a "$SE/clock.env")$(stat -c %a "$SE/pain-responder.env")$(stat -c %a "$SE")" = 600600700 ]'
+ok "service tokens are 64 hex and differ" '[ ${#ct} = 64 ] && [ ${#pt} = 64 ] && [ "$ct" != "$pt" ] && [ -z "${ct//[0-9a-f]/}" ]'
+ok "map has both service agents as worker" 'python3 -I -c "import json,sys; m=json.load(open(sys.argv[1])); assert m[sys.argv[2]]=={\"agent\":\"clock\",\"role\":\"worker\"}; assert m[sys.argv[3]]=={\"agent\":\"pain-responder\",\"role\":\"worker\"}" "$E/tokens.json" "$ct" "$pt"'
+ok "drop-ins point at the env files" 'grep -qx "EnvironmentFile=/etc/claude-hub/service-env/clock.env" "$R/etc/systemd/system/clock.service.d/10-hub-token.conf" && grep -qx "EnvironmentFile=/etc/claude-hub/service-env/pain-responder.env" "$R/etc/systemd/system/pain-responder.service.d/10-hub-token.conf"'
+ok "no service token in output" '! printf "%s" "$out" | grep -qF -e "$ct" -e "$pt"'
+run "$U" >/dev/null 2>&1
+ok "re-run keeps service tokens" '[ "$(svt clock HUB_TOKEN)" = "$ct" ] && [ "$(svt pain-responder HUB_AGENT_TOKEN)" = "$pt" ]'
+ok "re-run keeps them in the map" 'grep -qF "$ct" "$E/tokens.json" && grep -qF "$pt" "$E/tokens.json"'
+ok "responder try-restarted" 'grep -qx "try-restart pain-responder.service" "$T/sc.log"'
+ok "no clock start without its unit" '! grep -qx "start clock.service" "$T/sc.log"'
+mkdir -p "$R/etc/systemd/system"; : > "$R/etc/systemd/system/clock.service"
+run "$U" >/dev/null 2>&1
+ok "clock started when its unit exists" 'grep -qx "start clock.service" "$T/sc.log"'
 ok "bad user refused" '! run "a;b" >/dev/null 2>&1'
 ok "claude-hub as account refused" '! run claude-hub >/dev/null 2>&1'
 ok "no user: usage" '! sh "$I" >/dev/null 2>&1'
