@@ -4,11 +4,13 @@
 Each runbook is idempotent: run twice, the same result. They change only the
 hub (tasks, with an Idempotency-Key) and files under PAIN_CTL_DIR (flags that
 the merge router, the sync role and the runner read once Phase 5 wires them),
-except restart-unit (systemctl --user try-restart of a validated unit name).
+and restart-unit, which only writes a request file (restart/UNIT.req, validated
+unit name; #2156). The responder runs as a dynamic user with no user manager,
+so a job of the main user (apply_restarts.py) does the systemctl --user call.
 Exit: 0 done, 2 nothing valid to act on, 4 no handoff in the journal.
 Hub socket: PAIN_HUB_SOCKET (the responder sets it).
 """
-import json, os, re, subprocess, sys
+import json, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import responder  # noqa: E402  (call)
@@ -56,10 +58,15 @@ def enqueue(prefix):
     return run
 
 
+def restart_dir():
+    return os.environ.get("PAIN_RESTART_DIR") or os.path.join(ctl_dir(), "restart")
+
+
 def restart_unit(case):
+    """Ask for a restart: one request file per valid unit (rewritten, so its mtime is the request time)."""
     units = [s for s in case.get("subjects", []) if UNIT.match(s)]
     for u in units:
-        subprocess.run(["systemctl", "--user", "try-restart", u], check=False, timeout=120)
+        put(os.path.join(restart_dir(), u + ".req"), "case %s\n" % case["id"])
     return 0 if units else 2
 
 

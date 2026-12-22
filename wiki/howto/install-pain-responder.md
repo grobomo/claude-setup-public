@@ -98,5 +98,20 @@ Check: `systemctl status pain-responder.service` says "could not be found". The 
 
 ## Gaps
 
-- The runbook `restart-unit` calls `systemctl --user try-restart`; a system unit's dynamic user has no user manager, so that runbook cannot work here yet. Phase 5 decides (a user unit through linger, or a system restart helper).
+- The runbook `restart-unit` (#2156) only writes request files to `/run/pain-responder/restart` (the draft's `RuntimeDirectory`, mode 0755). Nothing restarts until the main user installs the user timer, no root needed (not done here):
+
+```
+D=~/.config/systemd/user
+M=/opt/claude-setup/modules/pain
+mkdir -p $D
+cp $M/pain-restarts.service.draft \
+  $D/pain-restarts.service
+cp $M/pain-restarts.timer.draft \
+  $D/pain-restarts.timer
+systemctl --user daemon-reload
+systemctl --user enable --now \
+  pain-restarts.timer
+```
+
+  Check: `systemctl --user list-timers` shows `pain-restarts.timer`. Not yet run against the live units; the 0755 runtime dir needs a test on the real host.
 - The token file `/etc/pain-responder/env` is a secret step (Phase 5 writes it); without it the hub answers 401 when it runs with a tokens file.

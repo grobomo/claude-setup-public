@@ -105,9 +105,6 @@ class Runbooks(Base):
         for name in NAMES:
             first = (self.run_rb(name, c["id"]), self.snapshot())
             second = (self.run_rb(name, c["id"]), self.snapshot())
-            # restart-unit logs one more systemctl line per run (a restart is a repeatable act, not a state)
-            if name == "restart-unit":
-                first, second = (first[0], first[1][:2]), (second[0], second[1][:2])
             self.assertEqual(first, second, name)
             # restore-handoff reports 4 here: "card 12" has no handoff; the others succeed
             self.assertEqual(first[0], 4 if name == "restore-handoff" else 0, name)
@@ -132,6 +129,21 @@ class Runbooks(Base):
         self.assertEqual(self.run_rb("restart-unit", c["id"]), 2)
         self.assertEqual(self.snapshot()[2], "")
         self.assertEqual(self.run_rb("freeze-merges", "c-none"), 2)
+
+    def test_restart_unit_writes_one_request_per_unit_and_never_calls_systemctl(self):
+        c = self.raise_(("pain-x.service", "evil.service; rm -rf x", "b.timer"))
+        for _ in range(2):
+            self.assertEqual(self.run_rb("restart-unit", c["id"]), 0)
+        self.assertEqual(sorted(os.listdir(os.path.join(self.ctl, "restart"))), ["b.timer.req", "pain-x.service.req"])
+        self.assertEqual(self.snapshot()[2], "")  # the system unit has no user manager: no systemctl at all
+        with open(os.path.join(self.ctl, "restart", "b.timer.req")) as f:
+            self.assertEqual(f.read(), "case %s\n" % c["id"])
+
+    def test_no_systemctl_in_runbook_code(self):
+        with open(os.path.join(PAIN, "runbook.py")) as f:
+            code = "".join(f.read().split('"""')[2::2])  # outside the docstrings
+        self.assertNotIn("systemctl", code)
+        self.assertNotIn("subprocess", code)
 
     def test_allowlist_matches_catalog_and_scripts(self):
         allow = responder.read_allowlist(os.path.join(PAIN, "allowlist.txt"))
@@ -209,6 +221,40 @@ class Verify(Base):
         [c] = self.cases()
         self.assertEqual((c["state"], c["attempts"]), ("closed", 1))
         self.assertEqual(open(self.log).read().split("\n").count("end " + c["id"]), 1)
+
+
+class ApplyRestarts(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.req, self.done, self.bin = [os.path.join(self.tmp, n) for n in ("req", "done", "bin")]
+        os.mkdir(self.req)
+        os.mkdir(self.bin)
+        script(os.path.join(self.bin, "systemctl"), '#!/bin/sh\necho "$@" >> "%s/log"\n' % self.tmp)
+        self.env = dict(os.environ, PAIN_RESTART_DIR=self.req, PAIN_RESTART_DONE=self.done, PATH=self.bin + ":" + os.environ["PATH"])
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def run_job(self):
+        p = subprocess.run([sys.executable, "-I", os.path.join(PAIN, "apply_restarts.py")], env=self.env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        log = os.path.join(self.tmp, "log")
+        return open(log).read().splitlines() if os.path.exists(log) else []
+
+    def test_restarts_only_valid_names_once_until_requested_again(self):
+        for n in ("a.service.req", "b.timer.req", "evil.service;rm.req", "--user.req", "c.service", "d.txt.req"):
+            open(os.path.join(self.req, n), "w").close()
+        two = ["--user try-restart a.service", "--user try-restart b.timer"]
+        self.assertEqual(self.run_job(), two)
+        self.assertEqual(self.run_job(), two)  # second run: no new lines
+        p = os.path.join(self.req, "a.service.req")
+        st = os.stat(p)
+        os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))  # asked again
+        self.assertEqual(self.run_job()[2:], ["--user try-restart a.service"])
+
+    def test_missing_request_dir_is_fine(self):
+        shutil.rmtree(self.req)
+        self.assertEqual(self.run_job(), [])
 
 
 if __name__ == "__main__":
