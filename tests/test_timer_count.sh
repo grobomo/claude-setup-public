@@ -29,6 +29,17 @@ for i in 11 12 13; do
   : >"$T/m/a/k$i.timer"; printf 'k%s.timer\tkeep\trole%s\n' "$i" "$i" >>"$T/marks"
 done
 t "13 keep is over the limit" '[ "$(inv --count)" -gt 12 ]'
+# Per host (#2215): VPS keep timers are counted apart.
+mkdir -p "$T/h/a"; : >"$T/hm"
+for i in $(seq 1 12); do : >"$T/h/a/m$i.timer"; printf 'm%s.timer\tkeep\tr\n' "$i" >>"$T/hm"; done
+for i in 1 2; do : >"$T/h/a/v$i.timer"; printf 'v%s.timer\tkeep\tr\tvps\n' "$i" >>"$T/hm"; done
+hinv() { "$I" --dir "$T/h" --marks "$T/hm" "$@"; }
+t "12 main + 2 vps: --count is 12 (passes the cap)" '[ "$(hinv --count)" -le 12 ] && [ "$(hinv --count)" = 12 ]'
+t "12 main + 2 vps: --count-host vps is 2" '[ "$(hinv --count-host vps)" = 2 ]'
+t "12 main + 2 vps: --count-host main is 12" '[ "$(hinv --count-host main)" = 12 ]'
+: >"$T/h/a/m13.timer"; printf 'm13.timer\tkeep\tr\n' >>"$T/hm"
+t "13 main keep fails the cap" '[ "$(hinv --count)" -gt 12 ]'
+t "real tree: deadman-check and restore-preflight are keep on vps" '[ "$("$I" --count-host vps)" = 2 ]'
 # Ratchet on the real tree (#1986): X2 limit 12 reached; it must not grow.
 t "real tree keeps at most 12 timers" '[ "$("$I" --count)" -le 12 ]'
 t "clean-own-tmp is folded and in the plan" '"$I" --plan | grep -qx "systemctl --user disable --now clean-own-tmp.timer"'

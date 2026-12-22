@@ -3,22 +3,25 @@
 # repo with owner, mark (keep/fold/retire) and last run (#1828).
 # Usage: inventory-timers [--dir D] [--marks F] [--plan] [--count]
 #                         [--strict]
-#  --count   print the number of "keep" timers only
+#  --count   print the number of "keep" timers on the main host only
+#  --count-host HOST  same, for one host (main, vps); the X2 cap of 12
+#            counts main only (decision 0177)
 #  --plan    print the disable commands (never runs them)
 #  --strict  exit 1 if any timer is unmarked
 set -u
 R=$(cd "$(dirname "$0")/.." && pwd)
 DIR=$R/modules
 MARKS=$R/wiki/inventory/timers.tsv
-mode=list strict=0
+mode=list strict=0 HOST=main
 while [ $# -gt 0 ]; do
   case $1 in
     --dir) DIR=${2:?}; shift ;;
     --marks) MARKS=${2:?}; shift ;;
     --plan) mode=plan ;;
     --count) mode=count ;;
+    --count-host) mode=count HOST=${2:?}; shift ;;
     --strict) strict=1 ;;
-    *) echo "usage: inventory-timers [--dir D] [--marks F] [--plan|--count] [--strict]" >&2; exit 2 ;;
+    *) echo "usage: inventory-timers [--dir D] [--marks F] [--plan|--count|--count-host HOST] [--strict]" >&2; exit 2 ;;
   esac
   shift
 done
@@ -28,9 +31,10 @@ keep=0 unmarked=0
 while IFS= read -r f; do
   n=$(basename "$f")
   line=$(grep -v '^#' "$MARKS" | awk -F'\t' -v n="$n" '$1==n{print; exit}')
-  mark=${line#*$'\t'}; owner=${mark#*$'\t'}; mark=${mark%%$'\t'*}
+  IFS=$'\t' read -r _ mark owner host _ <<<"$line"
+  [ -n "$host" ] || host=main
   if [ -z "$line" ]; then mark=UNMARKED owner=-; unmarked=$((unmarked+1)); fi
-  [ "$mark" = keep ] && keep=$((keep+1))
+  [ "$mark" = keep ] && [ "$host" = "$HOST" ] && keep=$((keep+1))
   case $mode in
     list)
       last=-
