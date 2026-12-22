@@ -1,0 +1,17 @@
+#!/bin/bash
+# run-phase5-shadow-tick: one tick of the replies shadow (#2150).
+# Does nothing unless `tools/cutover get replies` says shadow.
+# Env: HUB_SOCKET, SECRETARY_DB, SHADOW_OUTBOX, PHASE5_DRAFT_CMD.
+here=$(dirname "$(readlink -f "$0")")
+[ "$("$here/cutover" get replies)" = shadow ] || exit 0
+exec python3 -I - "$here/.." <<'PY'
+import os, sys, time
+sys.path.insert(0, os.path.join(sys.argv[1], "modules", "phase5"))
+import shadow_tick as t
+st = os.path.expanduser("~/.local/state/claude-setup")
+hub = t.live.HubClient(os.environ["HUB_SOCKET"])
+rows = t.tick(hub, os.environ.get("SECRETARY_DB") or st + "/secretary.db",
+              os.environ.get("SHADOW_OUTBOX") or st + "/shadow-outbox/replies",
+              int(time.time()))
+print("shadow tick: %d new ledger rows" % len(rows))
+PY
