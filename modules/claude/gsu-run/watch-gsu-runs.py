@@ -240,7 +240,7 @@ def close_covered(run, d, lines, bad, seen, issues):
                   file=sys.stderr)
             ok = False
             continue
-        r = run_sec("say", *VOICE, "--no-ask", ref, text)
+        r = run_sec("say", "--no-ask", *VOICE, ref, text)
         if r.returncode == 2 and REFUSED in r.stderr:
             print(f"watch-gsu-runs: note skipped: {n} has an open question",
                   file=sys.stderr)
