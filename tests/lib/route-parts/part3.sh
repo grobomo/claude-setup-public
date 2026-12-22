@@ -146,7 +146,8 @@ end5() { reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
 end5 'FLAG USER: which domain name?'
 chk "X1 FLAG USER -> unlabel, Waiting on user, no failure" '[[ $LOG == *"act unlabel 5"* && $LOG == *"act move 5 Waiting on user"* && $LOG != *"move 5 Queued"* && $LOG != *"without a PR"* ]] && [ -z "$(rows)" ] && [ -z "$(sql "select n from fails")" ]'
 chk "X2 FLAG USER: flag row kind user, no direct ask" '[[ $LOG != *"act ask"* ]] && grep -q "\"kind\": \"user\".*which domain" "$T/state/flags.jsonl"'
-end5 'DONE ALREADY: merged in PR 60'
+touch "$T/gate-refuse"  # #2017: refused -> the old path
+end5 'DONE ALREADY: merged in PR 60'; rm -f "$T/gate-refuse"
 chk "X3 DONE ALREADY -> note, unlabel, not moved, no failure" '[[ $LOG == *"act note 5 claude2: DONE ALREADY: merged in PR 60"* && $LOG == *"act unlabel 5"* && $LOG != *"act move"* && $LOG != *"without a PR"* ]] && [ -z "$(rows)" ] && grep -q "\"kind\": \"done\"" "$T/state/flags.jsonl"'
 end5 '**FLAG:** tests need root'
 chk "X4 markdown bold FLAG still a flag" '[[ $LOG == *"move 5 Queued"* && $LOG != *"without a PR"* ]] && grep -q "\"kind\": \"flag\"" "$T/state/flags.jsonl"'
