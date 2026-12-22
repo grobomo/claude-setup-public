@@ -47,3 +47,7 @@ Format: `## YYYY-MM-DD #card: short title`, then two bullets: "- Wrong:" (what w
 ## 2026-12-22 #2062: ask fresh before "ended without a PR"
 - Wrong: the run-end check used the tick's route-prs snapshot (prs_env keeps it for the whole tick, #1350), so a PR opened minutes before the run ended was missed and counted as a failure (card 1900, PR 1681).
 - Rule: before a verdict that counts a failure on "no PR", ask again with the cache off (`prs(..., fresh=True)`).
+
+## 2026-12-22 #2019: a merged full PR on a Queued card -> Verify
+- Wrong: the start path saw a merged PR (card 1900, PR 1681 merged by hand-merge-pr) and unlabelled the card to the manager, so nothing moved it to Verify.
+- Rule: a merged full PR means done (a partial title, #1817, means more work): run `route-act verify-merged N PR` (board verify with the PR's How to test). Unlabel only if that fails.

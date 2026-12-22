@@ -30,5 +30,15 @@ bash "$RA" now 5 w1 >/dev/null 2>&1
 check "4 quick repeat of same card adds none" '[ "$(rows)" = 1 ]'
 bash "$RA" now 6 w1 >/dev/null 2>&1
 check "5 another card adds a row" '[ "$(rows)" = 2 ]'
+# #2019: verify-merged runs board verify with the PR's test steps
+printf '#!/bin/sh\necho "$@" >> %s/board.log\n' "$T" > "$T/board"
+printf '#!/bin/sh\n[ -e %s/nobody ] && exit 0\nprintf "x\\n\\n## How to test\\n1. Open it.\\nTap ok if it works, problem if not.\\n"\n' "$T" > "$T/gh"
+bash "$RA" verify-merged 5 u/pull/60 >/dev/null 2>&1
+check "6 verify-merged -> board verify --test" 'grep -q "^verify 5 --test" "$T/board.log"'
+touch "$T/nobody"; : > "$T/board.log"
+bash "$RA" verify-merged 5 u/pull/60 >/dev/null 2>&1
+check "7 no How to test -> --no-test" 'grep -q "^verify 5 --no-test" "$T/board.log"'
+: > "$T/board.log"; bash "$RA" verify-merged 5 nopr >/dev/null 2>&1; rc=$?
+check "8 bad PR url -> refused" '[ $rc -ne 0 ] && [ ! -s "$T/board.log" ]'
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

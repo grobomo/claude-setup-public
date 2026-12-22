@@ -20,6 +20,9 @@
 #                     ALREADY passed the claim gate; Verify, QA closes later
 #   unlabel N         remove worker-ok, add manager (#830):
 #                     the card goes back to the manager
+#   verify-merged N PR_URL [router, #2019] the PR of card N is
+#                     merged: board verify N with the PR's "How to
+#                     test" steps (--no-test if it has none)
 #   relabel N         undo unlabel: remove manager, add worker-ok
 #                     (one retry of a transient flag, #1326)
 #   reviewpost PR FILE [router, #432] post an auto-review FILE with
@@ -257,6 +260,25 @@ PY
       >/dev/null 2>&1 || true
     ${GH:-gh} issue edit "$n" -R "$R" --remove-label worker-ok \
       --add-label manager >/dev/null ;;
+  verify-merged)
+    [ $# -eq 3 ] && [[ $3 =~ ^.*/([0-9]+)$ ]] || usage
+    PRN=${BASH_REMATCH[1]}
+    PR_REPO=$(sed -n 's/^PUBLIC_REPO=//p' "$C" 2>/dev/null | tail -1)
+    [ -n "$PR_REPO" ] || { echo "route-act: no PUBLIC_REPO in $C" >&2; exit 2; }
+    BODY=$(${GH:-gh} pr view "$PRN" -R "$PR_REPO" --json body -q .body) || exit 1
+    SF=$(mktemp "${TMPDIR:-/tmp}/verify-merged-XXXXXX")
+    trap 'rm -f "$SF"' EXIT
+    printf '%s' "$BODY" | python3 -I -c '
+import importlib.machinery as m, importlib.util as u, sys
+ld = m.SourceFileLoader("rm", sys.argv[1] + "/route-merge-green-prs")
+mod = u.module_from_spec(u.spec_from_loader(ld.name, ld))
+ld.exec_module(mod)
+sys.stdout.write(mod.test_section(sys.stdin.read()) or "")' "$H" >"$SF" || exit 1
+    if [ -s "$SF" ]; then
+      "$BOARD" verify "$n" --test "$SF"
+    else
+      "$BOARD" verify "$n" --no-test "router: merged PR, no How to test section"
+    fi ;;
   relabel)
     [ $# -eq 2 ] || usage; repo
     ${GH:-gh} issue edit "$n" -R "$R" --remove-label manager \
