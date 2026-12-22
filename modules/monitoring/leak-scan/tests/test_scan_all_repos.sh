@@ -160,6 +160,17 @@ t("haiku, no tools, 1 turn, budget cap", "claude-haiku-5-5" in cmd
   and cmd[cmd.index("--tools") + 1] == ""
   and cmd[cmd.index("--max-turns") + 1] == "1"
   and "--max-budget-usd" in cmd and "--restricted" in cmd)
+# #1854: the comment goes through secretary say, service voice
+fake = os.path.join(os.environ["CACHE"], "fake-sec")
+os.makedirs(os.environ["CACHE"], exist_ok=True)
+open(fake, "w").write('#!/bin/sh\nprintf "%s|" "$@" > "$0.out"\n')
+os.chmod(fake, 0o755)
+os.environ["SECRETARY"] = fake; os.environ["COMMS_REPO"] = "o/r"
+with contextlib.redirect_stderr(io.StringIO()):
+    good = m.post_comment(7, m.TAG + " hello")
+got = open(fake + ".out").read()
+t("comment via secretary say --no-ask, L4 service voice, no raw gh",
+  good and got == "say|--no-ask|--as|L4 service|o/r#7|hello|")
 t("bad args -> 2", run([], sf) == 2
   and run(["O", "--card"], sf) == 2)
 print(f"passed {ok}, failed {bad}")
