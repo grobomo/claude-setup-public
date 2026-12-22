@@ -256,6 +256,35 @@ check("#2089 bad evidence line: 2nd say without it, rc 0, alert lists it",
       p.main([d9, T], runner2) == 0 and len(seen) == 2
       and "/nonexistent" in seen[0] and "/nonexistent" not in seen[1]
       and len(al) == 1 and "/nonexistent/kept.txt" in al[0][4])
+# #2120: gate doubts a claim ("evidence says no"): keep every Evidence
+# entry, post facts only, alert, rc 0
+d10 = os.path.join(t, "2026-12-24"); os.makedirs(d10)
+open(os.path.join(d10, "facts.md"), "w").write(
+    "Verify 29.2 hours median (28 cards)\n")
+for n in ("patterns.md", "proposals.md"):
+    open(os.path.join(d10, n), "w").write("Prose that is doubted.")
+say10, al10 = [], []
+def doubt(cmd, **kw):
+    if cmd[1] == "add-local":
+        al10.append(cmd)
+    if cmd[1] == "say":
+        txt = open(cmd[4]).read(); say10.append(txt)
+        ev = [l.split(". ", 1)[1] for l in txt.splitlines()
+              if l[:2] == "1."][0]
+        if "Facts only" not in txt:
+            return types.SimpleNamespace(returncode=2, stdout="",
+                stderr="refused by the evidence gate (#1607):\n  - "
+                f"evidence says no: X ({ev})")
+    return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+check("#2120 doubted claim: facts-only fallback, rc 0, alert",
+      p.main([d10, T], doubt) == 0 and len(say10) == 2
+      and "1. /" in say10[0] and "1. /" in say10[1]
+      and "Verify 29.2 hours median (28 cards) (evidence 1)" in say10[1]
+      and "Prose that is doubted" not in say10[1]
+      and any("facts only" in a[3] and "evidence says no" in a[4]
+              for a in al10)
+      and os.path.exists(os.path.join(d10, "posted")))
+# a malformed-entry refusal still drops only that entry
 # #2098: twin refusal and other board errors do not stop the post
 def mixed(kind):
     n = [500]; sent = []

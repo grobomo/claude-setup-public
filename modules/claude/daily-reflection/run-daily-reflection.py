@@ -59,6 +59,9 @@ PATTERNS = (
     "wiki/rca/README.md and the RCA files before concluding. List up to 5 recurring problems. For each: one "
     "line naming it, then the evidence (file and line, or issue "
     "#N). Only problems seen at least twice. If none, say so. "
+    "Cite every fact sentence as (evidence N): facts.md is evidence "
+    "1, other files you name are 2, 3 in alphabetical order. Put "
+    "inferences under a line \"My reading, I think:\" (no citation). "
     + WIDTH)
 PROPOSALS = (
     "You propose process changes for an unattended Claude Code "
