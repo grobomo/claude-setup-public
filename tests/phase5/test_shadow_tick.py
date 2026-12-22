@@ -4,7 +4,7 @@ Env SHADOW_TICK_PATH points at a mutant copy (tools/run-mutation)."""
 import importlib.util
 import os
 import sqlite3
-import stat
+import shutil
 import tempfile
 import time
 import unittest
@@ -41,6 +41,7 @@ class FakeHub:
 class Tick(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
         self.state = os.path.join(self.d, "state")
         os.makedirs(os.path.join(self.state, "cutover"))
         self.db = os.path.join(self.d, "s.db")
