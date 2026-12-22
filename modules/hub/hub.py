@@ -143,7 +143,7 @@ class Hub:
                 self.routes.idem_key = None
 
 
-def make_server(path, hub):
+def make_server(path, hub, mode=None):
     class H(http.server.BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -176,9 +176,12 @@ def make_server(path, hub):
         os.unlink(path)
     old = os.umask(0o077)  # socket is owner-only: the token is not the only lock
     try:
-        return Srv(path, H)
+        srv = Srv(path, H)
     finally:
         os.umask(old)
+    if mode is not None:  # the unit opens it to the socket group (#1983)
+        os.chmod(path, mode)
+    return srv
 
 
 def main():
@@ -187,6 +190,8 @@ def main():
     ap.add_argument("--db", required=True)
     ap.add_argument("--tokens")
     ap.add_argument("--test-mode", action="store_true")
+    ap.add_argument("--socket-mode", type=lambda v: int(v, 8),
+                    help="octal mode set on the socket after bind, e.g. 0660 (default 0600)")
     a = ap.parse_args()
     if not a.tokens and not a.test_mode:
         ap.error("--tokens FILE is required outside --test-mode")
@@ -198,7 +203,7 @@ def main():
     with open(CONTRACT) as f:
         contract = json.load(f)
     hub = Hub(contract, S.Store(a.db, clock), tokens, a.test_mode)
-    make_server(a.socket, hub).serve_forever()
+    make_server(a.socket, hub, a.socket_mode).serve_forever()
 
 
 if __name__ == "__main__":

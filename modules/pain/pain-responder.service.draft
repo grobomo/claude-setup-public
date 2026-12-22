@@ -1,6 +1,6 @@
 # pain-responder.service.draft (#1918, plan rebuild-phase-3 step 8):
 # DRAFT, not installed. Installing it is a gsu approval and a manager
-# step (Phase 5 wires pain). Same layout as modules/hub/hub.service.draft:
+# step (Phase 5 wires pain). Same layout as modules/hub/claude-hub.service:
 # it talks to the hub only on the hub's Unix socket. Check with
 # `systemd-analyze verify` on a copy named pain-responder.service.
 [Unit]
