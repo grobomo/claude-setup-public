@@ -272,6 +272,23 @@ def call(cmd, *args, timeout=300):
     return r.returncode, r.stdout
 
 
+def call_err(cmd, *args, timeout=300):
+    """#2054: (rc, stdout, first stderr line) for calls whose failure
+    must name its cause in the log (lesson 704: a bare rc loses it)."""
+    try:
+        r = subprocess.run(shlex.split(cmd) + [str(a) for a in args],
+                           capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as e:
+        return 127, "", str(e)[:200]
+    first = next((x.strip() for x in r.stderr.splitlines() if x.strip()), "")
+    return r.returncode, r.stdout, first[:200]
+
+
+def why(err):
+    """': TEXT' for a log line, '' when there is no stderr."""
+    return f": {err}" if err else ""
+
+
 def is_p0_pr(pr, p0):
     """#1502, #1609: the PR title leads with "#N" or says "(part of #N)"
     and N is in the P0 card set p0."""
@@ -545,29 +562,32 @@ class Sweep:
             try:
                 with os.fdopen(fd, "w", encoding="utf-8") as f:
                     f.write(steps + "\n")
-                vrc, _ = call(self.board, "verify", card, "--test", path)
+                vrc, _, verr = call_err(self.board, "verify", card, "--test", path)
             finally:
                 os.unlink(path)
         else:
-            vrc, _ = call(self.board, "verify", card, "--no-test",
+            vrc, _, verr = call_err(self.board, "verify", card, "--no-test",
                           "router: merged PR, no How to test section (alert queued)")
             title = f"#{card} merged, needs test steps"
             body = (f"PR {n} for card #{card} was merged by the router but its body"
                     f" has no 'How to test' section, so the card is in Verify"
                     f" without test steps. Post them: board verify {card} --test FILE.")
-            arc, _ = call(self.sec, "add-local", "alert", title, body)
+            arc, _, aerr = call_err(self.sec, "add-local", "alert", title, body)
             if arc:
-                log(f"{who}: could not queue the test-steps alert (rc {arc})")
+                log(f"{who}: could not queue the test-steps alert"
+                    f" (rc {arc}){why(aerr)}")
         if vrc:
-            log(f"{who}: merged, but board verify #{card} failed (rc {vrc})")
+            log(f"{who}: merged, but board verify #{card} failed"
+                f" (rc {vrc}){why(verr)}")
             # #1646: a failed verify strands the card in Queued; say so.
-            arc, _ = call(self.sec, "add-local", "alert",
+            arc, _, aerr = call_err(self.sec, "add-local", "alert",
                           f"#{card} merged, board verify failed",
                           f"PR {n} for card #{card} was merged but board verify"
                           f" failed (rc {vrc}), so the card did not move. Run:"
-                          f" board verify {card} --test FILE.")
+                          f" board verify {card} --test FILE.{why(verr)}")
             if arc:
-                log(f"{who}: could not queue the verify-failed alert (rc {arc})")
+                log(f"{who}: could not queue the verify-failed alert"
+                    f" (rc {arc}){why(aerr)}")
 
     def close_empty(self, who, pr, n, card):
         """#1837: green CI and no files: the change is on main already.

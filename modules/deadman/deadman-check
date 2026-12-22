@@ -59,7 +59,7 @@ def check(directory, chans, t):
     elif not reason and st["open"] and ping is not None:
         st = {"open": False, "key": st["key"], "kind": "recovered", "text": "DEADMAN: recovered, pings are fresh again", "pending": [c.name for c in chans]}
     if st["pending"]:
-        res = channels.deliver(chans, st["kind"], st["text"], st["key"], only=set(st["pending"]))
+        res = channels.deliver(chans, st["kind"], st["text"], st["key"], only=set(st["pending"]), topic="ping")
         for name, err in res.items():
             if err:
                 print("deadman-check: %s failed: %s" % (name, err), file=sys.stderr)
@@ -88,7 +88,7 @@ def check_backup(directory, chans, t):
     elif not reason and st["open"]:
         st = {"open": False, "key": st["key"], "kind": "recovered", "text": "DEADMAN: backup fresh again", "pending": [c.name for c in chans]}
     if st["pending"]:
-        res = channels.deliver(chans, st["kind"], st["text"], st["key"], only=set(st["pending"]))
+        res = channels.deliver(chans, st["kind"], st["text"], st["key"], only=set(st["pending"]), topic="backup")
         for name, err in res.items():
             if err:
                 print("deadman-check: %s failed: %s" % (name, err), file=sys.stderr)
@@ -104,7 +104,8 @@ def main():
     st = check(d, chans, t)
     bst = check_backup(d, chans, t)
     open_keys = [x["key"] for x in (st, bst) if x.get("open")]
-    for name, err in channels.tick(chans, open_keys).items():
+    open_topics = [n for n, x in (("ping", st), ("backup", bst)) if x.get("open")]
+    for name, err in channels.tick(chans, open_keys, open_topics).items():
         if err:
             print("deadman-check: %s tick failed: %s" % (name, err), file=sys.stderr)
     push = os.environ.get("DEADMAN_PUSH_CMD")

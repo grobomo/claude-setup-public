@@ -1099,12 +1099,15 @@ def p0_unlabeled_check(verdict, cards, p0, dry):
 
 def p0_flag_held(cards, p0):
     """#2016: open p0-of-N cards with the manager label whose newest
-    worker-flags row is kind "flag": [(card, flag epoch)], sorted."""
+    worker-flags row is kind "flag": [(card, flag epoch)], sorted.
+    #2035: only status Queued or Now; Verify, Waiting on user, Pending
+    approval and Done are not waiting on a flag answer."""
     n = p0["card"]
     lab = f"p0-of-{n}"
     held = {x["number"] for x in cards
             if x.get("state") == "OPEN" and lab in x.get("labels", [])
-            and "manager" in x.get("labels", [])}
+            and "manager" in x.get("labels", [])
+            and x.get("status") in ("Queued", "Now")}  # #2035
     last = {}
     try:
         with open(env("ROUTE_FLAGS", os.path.join(STATE, "worker-flags.jsonl"))) as f:
@@ -3912,6 +3915,12 @@ class Router:
         if self.c.execute("SELECT 1 FROM splits WHERE state='running'").fetchone():
             print(f"split #{n}: a split run is running; wait")
             return
+        # #2047: the cheap idle test first: split_backoff runs read-card
+        # on the P0 card (41 s for a long thread).
+        idle = [w for w in self.workers if self.verdict.get(w, {}).get("state") == "p0-standby"]
+        if not idle:
+            print(f"split #{n}: no worker in p0-standby; wait")
+            return
         if self.split_backoff(n, now, cards):  # #1745
             print(f"split #{n}: the last split found nothing, same Plan comment; wait")
             return
@@ -3934,10 +3943,6 @@ class Router:
                      and x.get("state") == "OPEN" and x.get("status") == "Queued"
                      and for_workers(x) and BLOCKED not in x.get("labels", [])
                      and x["number"] not in taken and x["number"] not in parents)
-        idle = [w for w in self.workers if self.verdict.get(w, {}).get("state") == "p0-standby"]
-        if not idle:
-            print(f"split #{n}: no worker in p0-standby; wait")
-            return
         # #1593: target startable >= free + SPARE, so a worker that frees
         # up next finds a card waiting; capped by the hourly card cap.
         k = min(len(idle) + SPLIT_SPARE - supply, left)
