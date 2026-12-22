@@ -64,13 +64,7 @@ ok   real tree: folded hosts still
 ok   real listing runs
 ```
 
-Open item, the timer count. `tools/inventory-timers --count` on main 43137c18 (2026-12-21, #1978):
-
-```
-13
-```
-
-(`tools/inventory-timers` prints `keep=13 unmarked=0`.) It was 17 before the fold (#1948, step 6b). The limit is 12, so the installers are still one over: one more keep timer has to fold or retire before X2 can pass live. The test ratchets at 13 for now ("real tree keeps at most 13 timers (ratchet to 12)"). The 13 kept: ci-health, claude-merge-sweep, deploy-main, weekly-report, clock, cleanups, send-heartbeat, security-checks, claude-guard-root-scan, login-alerts, login-root-jobs, clean-own-tmp, watchdog. `tools/inventory-timers --plan` prints 38 disable commands for the retired and folded timers (manager step 6 below); after them, manager step 7 checks `systemctl list-timers`.
+Open item, the timer count. `tools/inventory-timers --count` on main 43137c18 (2026-12-21, #1978) prints `13`. (`tools/inventory-timers` prints `keep=13 unmarked=0`.) It was 17 before the fold (#1948, step 6b). The limit is 12, so the installers are still one over: one more keep timer has to fold or retire before X2 can pass live. The test ratchets at 13 for now ("real tree keeps at most 13 timers (ratchet to 12)"). The 13 kept: ci-health, claude-merge-sweep, deploy-main, weekly-report, clock, cleanups, send-heartbeat, security-checks, claude-guard-root-scan, login-alerts, login-root-jobs, clean-own-tmp, watchdog. `tools/inventory-timers --plan` prints 38 disable commands for the retired and folded timers (manager step 6 below); after them, manager step 7 checks `systemctl list-timers`.
 
 ## X3: no long-running claude
 
