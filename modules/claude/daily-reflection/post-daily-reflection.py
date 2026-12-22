@@ -265,8 +265,7 @@ def facts_only(d, day, target, key, path, refused, st, runner):
             + "\n".join(f"- {x} (evidence 1)" for x in lines) + "\n"
             + evidence_part(kept))
     fb = comment_path(d, key + "-facts" if key else "facts-only")
-    with open(fb, "w", encoding="utf-8") as f:
-        f.write(body)
+    write_atomic(fb, body)
     r = runner([SECRETARY, "say", target, "-F", fb])
     if r.returncode != 0:
         return refused
