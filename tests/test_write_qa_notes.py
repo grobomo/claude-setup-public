@@ -89,7 +89,12 @@ import json, os, sys
 T = os.path.dirname(os.path.abspath(__file__))
 a = sys.argv[1:]
 open(os.path.join(T, "journal.log"), "a").write(" ".join(a) + "\\n")
+since = float(a[a.index("--since") + 1].lstrip("@")) if "--since" in a else 0
 for l in json.load(open(os.path.join(T, "journal.json"))).get(a[a.index("-u") + 1], []):
+    if isinstance(l, list):  # [epoch, text]: honour --since (#2220)
+        if l[0] < since:
+            continue
+        l = l[1]
     print(l)
 """
 
@@ -346,6 +351,32 @@ class WriteQaNotes(unittest.TestCase):
         self.assertFalse(os.path.exists(self.p("said.70")))
         self.assertIn("-p err", read(self.p("journal.log")))
         self.assertIn("--since @", read(self.p("journal.log")))
+
+    def noted(self, age_h):
+        with open(self.p("qa.tsv.notes"), "w") as f:
+            f.write(f"70\t{int(self.now - age_h * 3600)}\n")
+
+    def test_error_before_last_note_does_not_block(self):  # #2220
+        self.noted(12)  # last note 12 h ago, after the deploy (19 h)
+        self.journal = {"comms-app.service": [[self.now - 15 * 3600, "old boom"]]}
+        r = self.run_tool(QA_NOTE_HOURS="10")
+        note = read(self.p("said.70"))
+        self.assertIn("Journal errors since the last note: comms-app.service 0", note)
+        self.assertEqual(self.alerts(), "", r.stdout)
+
+    def test_error_after_last_note_still_alerts(self):  # #2220
+        self.noted(12)
+        self.journal = {"comms-app.service": [[self.now - 2 * 3600, "new boom"]]}
+        self.run_tool(QA_NOTE_HOURS="10")
+        self.assertIn("1 journal error(s) in comms-app.service since the last note",
+                      self.alerts())
+        self.assertFalse(os.path.exists(self.p("said.70")))
+
+    def test_no_last_note_counts_since_deploy(self):  # #2220: old behaviour
+        self.journal = {"comms-app.service": [[self.now - 18 * 3600, "boom"]]}
+        self.run_tool()
+        self.assertIn("1 journal error(s) in comms-app.service since deploy",
+                      self.alerts())
 
     def test_open_bug_naming_card_alerts(self):
         self.fix["issues"] = [

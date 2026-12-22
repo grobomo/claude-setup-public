@@ -373,7 +373,7 @@ def board_status():
 
 
 def note_bullets(n, units, deploy="", errs=None, react=None,
-                 fixed_bugs=(), fixed_follow=()):
+                 fixed_bugs=(), fixed_follow=(), jsince="deploy"):
     """The "- X: ..." lines of a note. keep_evidence writes the same lines
     to the kept file, so the #1607 gate finds every claim there (#1676).
     fixed_*: [(M, column)] bug / follow-up cards already in Verify or Done."""
@@ -390,7 +390,7 @@ def note_bullets(n, units, deploy="", errs=None, react=None,
             f"- Follow-up cards (body says \"(from #{n})\" or \"part of #{n}\"): {fixed(fixed_follow)}.",
             f"- Bugs naming this card: {fixed(fixed_bugs)}.",
             f"- Reactions on the card: {rx}.",
-            f"- Services: {svc}. Journal errors since deploy: {jr}."]
+            f"- Services: {svc}. Journal errors since {jsince}: {jr}."]
 
 
 def watch_claim(hours, due):
@@ -398,12 +398,13 @@ def watch_claim(hours, due):
 
 
 def note_text(n, hours, since, due, units, deploy="", errs=None, react=None,
-              fixed_bugs=(), fixed_follow=(), evidence=()):
+              fixed_bugs=(), fixed_follow=(), evidence=(), jsince="deploy"):
     """Always 9 lines (the card: under 10), whatever the units.
     evidence: entries for the closing "Evidence:" line (#1652, the gate)."""
     lines = [f"QA watch status note, {cst(now())} ({watch_claim(hours, due)})."
              f" Checked since {cst(since)}:"]
-    lines += note_bullets(n, units, deploy, errs, react, fixed_bugs, fixed_follow)
+    lines += note_bullets(n, units, deploy, errs, react, fixed_bugs, fixed_follow,
+                          jsince)
     lines.append("Nothing found; the watch goes on. (tools/write-qa-notes)")
     if evidence:
         lines.append("Evidence: " + " ".join(evidence))
@@ -501,7 +502,11 @@ def run(dry=False):
                                                          card[0]["body"] or "", known)]
         prref = []
         when, dtext = deploy_time(prs_repo, n, prref)
-        errs = {u: journal_errors(u, when or since) for u, _, _ in units}
+        # #2220: count errors since the last note (or deploy, if later),
+        # so an error a note already covered does not block every note.
+        start = max(when or 0, since)
+        jsince = "the last note" if when and since > when else "deploy"
+        errs = {u: journal_errors(u, start) for u, _, _ in units}
         react = reactions(repo, n, since)
         bugs, fixed_bugs = split_fixed(open_bugs(n, issues), status)
         fups, fixed_fups = split_fixed(follow[n], status)
@@ -511,7 +516,7 @@ def run(dry=False):
                   for m, t in fups]
         found += [(f"bug:{m}", f"#{n}: open bug #{m}: {short(t, 60)}") for m, t in bugs]
         found += [(f"journal:{u}", f"#{n}: {len(e)} journal error(s) in {u}"
-                   f" since deploy, last: {short(e[-1], 60)}")
+                   f" since {jsince}, last: {short(e[-1], 60)}")
                   for u, e in errs.items() if e]
         found += [(f"service:{u}:{w}", f"#{n}: {u} is {w}") for u, ok, w in units if not ok]
         if found:
@@ -527,18 +532,18 @@ def run(dry=False):
                   f"user comments since: {len(comments)}",
                   f"follow-up cards open: {len(fups)}; bugs open: {len(bugs)}",
                   f"reactions: {react or 'none'}"]
-        checks += [f"systemctl is-active {u}: {w}; journal errors since deploy: {len(errs[u] or [])}"
+        checks += [f"systemctl is-active {u}: {w}; journal errors since {jsince}: {len(errs[u] or [])}"
                    for u, _, w in units]
         short_units = [(u, w) for u, _, w in units]
         errn = {u: len(e or []) for u, e in errs.items()}
         checks += ["- Watch: " + watch_claim(hours, due) + "."]
         checks += note_bullets(n, short_units, dtext, errn, react,
-                               fixed_bugs, fixed_fups)
+                               fixed_bugs, fixed_fups, jsince)
         kept = keep_evidence(n, checks)
         text = note_text(n, hours, since, due, short_units,
                          dtext, errn, react,
                          fixed_bugs, fixed_fups,
-                         ([kept] if kept else []) + prref)
+                         ([kept] if kept else []) + prref, jsince)
         if dry:
             print(f"#{n}: would post:\n{text}")
             continue
