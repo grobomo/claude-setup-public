@@ -418,7 +418,8 @@ def post_note(n, text):
     with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
         f.write(text)
     try:
-        r = subprocess.run([BOARD_CMD, "qa-note", n, "-F", f.name],
+        r = subprocess.run([BOARD_CMD, "qa-note", n, "-F", f.name,
+                            "--as", "L4 service"],  # #2013: fixed text, exempt voice
                            capture_output=True, text=True)
     finally:
         os.remove(f.name)

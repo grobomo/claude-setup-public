@@ -58,7 +58,8 @@ else:
 FAKE_SEC = r"""#!/bin/sh
 T=$(dirname "$0")
 case "$1" in
-  say) [ -n "$FAKE_SAY_FAIL" ] && { echo "refused: fake" >&2; exit 2; }
+  say) [ "$2" = "--as" ] && { echo "$3" > "$T/said.voice"; shift 2; }  # #2013
+       [ -n "$FAKE_SAY_FAIL" ] && { echo "refused: fake" >&2; exit 2; }
        [ -n "$FAKE_SAY_SLEEP" ] && sleep "$FAKE_SAY_SLEEP"
        n=${2##*#}; cat "$4" > "$T/said.$n"; echo "reply queued" ;;
   add-local) printf '%s\n%s\n' "$3" "$4" >> "$T/alerts.log"; echo "alert queued: item 7" ;;
@@ -228,6 +229,58 @@ class WriteQaNotes(unittest.TestCase):
         self.assertIn("#70: follow-up card #80", self.alerts())
         self.assertNotIn("#81", self.alerts())
         self.assertNotIn("#82", self.alerts())
+
+    def real_secretary(self, *argv):
+        """#2013: board qa-note through the REAL secretary and its claim
+        gate; the judge hook is a fake that counts its calls and refuses
+        ("unclear"), as the live one did. Returns (result, judge calls)."""
+        hook = self.p("judge")
+        with open(hook, "w") as f:
+            f.write("#!/bin/sh\necho x >> %s\necho unclear >&2\nexit 1\n" % self.p("judge.log"))
+        os.chmod(hook, 0o755)
+        with open(self.p("fix.json"), "w") as f:
+            json.dump(self.fix, f)
+        with open(self.p("note.txt"), "w") as f:
+            f.write("QA watch status note: merged 20 h ago, 0 journal errors since deploy.\n"
+                    "Evidence: o/code#5\n")
+        os.makedirs(self.p("state"), exist_ok=True)
+        e = {"PATH": os.environ["PATH"], "HOME": self.t, "GH": self.p("gh"),
+             "SECRETARY": os.path.join(HERE, "..", "tools", "secretary"),
+             "STATE_DIR": self.p("state"), "SECRETARY_DB": self.p("sec.db"),
+             "CLAIM_GATE_HOOK": hook, "BOARD_CONFIG": self.p("board.env"),
+             "BOARD_QA": self.p("qa.tsv"), "CLAUDE_AGENT": "manager"}
+        r = subprocess.run([os.path.join(HERE, "..", "tools", "board"), "qa-note", "70",
+                            "-F", self.p("note.txt"), *argv],
+                           capture_output=True, text=True, env=e)
+        try:
+            n = len(read(self.p("judge.log")).splitlines())
+        except OSError:
+            n = 0
+        return r, n
+
+    def test_service_voice_skips_judge_hand_note_does_not(self):  # #2013
+        r, n = self.real_secretary("--as", "L4 service")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(n, 0, "the judge must not be called for write-qa-notes")
+        self.assertTrue(self.marked("70"))
+        os.remove(self.p("qa.tsv.notes"))
+        r, n = self.real_secretary()  # a hand qa-note stays gated
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(n, 1)
+        self.assertIn("check-claims refused", r.stderr)
+        self.assertFalse(self.marked("70"))
+
+    def test_tool_posts_with_service_voice(self):  # #2013
+        r = self.run_tool()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(read(self.p("said.voice")).strip(), "L4 service")
+
+    def test_other_voice_refused_by_board(self):  # #2013: not a way round the gate
+        r, n = self.real_secretary("--as", "L1")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("usage", r.stderr)  # refused by board, secretary never ran
+        self.assertFalse(os.path.exists(self.p("sec.db")))
+        self.assertFalse(self.marked("70"))
 
     def test_note_passes_evidence_gate(self):  # #1652
         sys.path.insert(0, os.path.dirname(TOOL))

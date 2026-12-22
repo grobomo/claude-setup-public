@@ -4,7 +4,8 @@
 # mention: only names a command in text, posts nothing.
 tools/secretary|gated|say, done, review-notes (via close); queue time
 tools/approve-pr|gated|gh pr review body, then secretary say
-tools/board|via-secretary|qa-note posts with secretary say -F
+tools/board|via-secretary|qa-note posts with secretary say -F; a hand note is gated, write-qa-notes passes --as L4 service (#2013)
+tools/write-qa-notes|exempt|fixed machine text (checked-since list), posts with the L4 service voice (#2013)
 tools/answer-flag|gated|claim-gate before the post (#1698), then secretary say
 tools/hand-merge-pr|via-secretary|"merged by hand" lines cite Evidence: REPO#N, gated in secretary (#1698)
 tools/route-prs|mention|reads only; posts nothing

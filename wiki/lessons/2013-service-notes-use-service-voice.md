@@ -1,0 +1,5 @@
+# Lesson: a poster of fixed machine text must pass the exempt service voice, or the LLM judge refuses it on wording (#2013)
+Topics: testing
+<!-- Index: Lesson 2013: fixed machine notes need the service voice || write-qa-notes was judged "unclear" 56 times a day -->
+
+write-qa-notes posted its 24 h note through `board qa-note`, which called `secretary say` with the default voice, so the claim judge read it. The judge answered "unclear" on "0 journal errors since deploy" against evidence "journal errors since deploy: 0" (same fact, other words), the run exited 1 and the notes stayed due. The note is fixed text built by the script, so it now posts with `--as "L4 service"` (as approval-queue, #1823); board accepts only that one voice, so a hand `board qa-note` stays gated. Rule: when a poster is listed exempt in tests/claim-gate-posters.txt, its test runs the real secretary with a counting judge and shows 0 calls for the poster and 1 for the hand path (lesson 1901). Mutation: drop the voice and the test fails.
