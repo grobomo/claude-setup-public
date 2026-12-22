@@ -8,7 +8,7 @@ H=$(cd "$(dirname "$0")/.." && pwd)
 S=$H/install-worker-user-units.sh
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/repo/modules/claude/continuous-work" "$T/repo/m/x" "$T/bin" "$T/home"
-cp "$H/worker-user-units.txt" "$T/repo/modules/claude/continuous-work/"
+echo "clean-own-tmp modules/system/maintenance" >"$T/repo/modules/claude/continuous-work/worker-user-units.txt"
 mkdir -p "$T/repo/modules/system/maintenance"
 for e in service timer; do echo "$e v1" >"$T/repo/modules/system/maintenance/clean-own-tmp.$e"; done
 cat >"$T/bin/systemctl" <<G
@@ -22,7 +22,7 @@ chk() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fails=$((fails+1
 run() { : >"$T/sc.log"; HOME=$T/home XDG_CONFIG_HOME='' REPO=$T/repo SYSTEMCTL=$T/bin/systemctl sh "$S" >"$T/out"; echo $? >"$T/rc"; }
 export U=$T/home/.config/systemd/user
 run
-chk "real list names clean-own-tmp" 'grep -q "^clean-own-tmp " "$H/worker-user-units.txt"'
+chk "real list no longer installs the folded clean-own-tmp (#1986)" '! grep -q "^clean-own-tmp " "$H/worker-user-units.txt"'
 chk "first run: both files copied" 'cmp -s "$U/clean-own-tmp.timer" "$T/repo/modules/system/maintenance/clean-own-tmp.timer" && test -f "$U/clean-own-tmp.service"'
 chk "first run: reload + enable --now timer" 'grep -q "daemon-reload" "$T/sc.log" && grep -q "enable --now clean-own-tmp.timer" "$T/sc.log"'
 chk "first run: one log line" '[ "$(cat "$T/out")" = "user-units: clean-own-tmp enabled clean-own-tmp.timer (copied clean-own-tmp.service,clean-own-tmp.timer)" ]'

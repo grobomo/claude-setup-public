@@ -298,6 +298,9 @@ def run_script(adj, eff=""):
             "PATH=$HOME/claude-setup-public/tools/gh-shim:$PATH && "
             # #1202: the worker installs its own user units (never fails)
             f"{{ [ ! -f {UNITS} ] || sh {UNITS} </dev/null >&2; }}; "
+            # #1986: clean my old /tmp entries (was a daily user timer)
+            "{ nice -n 10 sh modules/system/maintenance/clean-own-tmp.sh "
+            "</dev/null >&2 & }; "
             # #1412: one stderr line if the run goes quiet (the exec
             # below keeps this shell's pid, so the watcher tracks claude)
             f"{{ tools/silent-watch $$ {SILENT_MIN} </dev/null >&2 & }}; ")
