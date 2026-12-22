@@ -43,3 +43,7 @@ Format: `## YYYY-MM-DD #card: short title`, then two bullets: "- Wrong:" (what w
 ## 2026-12-21 #2023: read step output as text, not ASCII
 - Wrong: `approval-queue` read run.log as strict ASCII, so one UTF-8 byte in step output made `after` die and left passed cards in Pending approval; the watcher then marked the run done anyway, and its note called a "(check was ok)" skip "stopped at a check".
 - Rule: only plan.md is strict ASCII; read run.log with `errors="replace"`. A watcher marks work done only on success (retry, cap, then alert), and a note text covers every branch of the log it summarises.
+
+## 2026-12-22 #2062: ask fresh before "ended without a PR"
+- Wrong: the run-end check used the tick's route-prs snapshot (prs_env keeps it for the whole tick, #1350), so a PR opened minutes before the run ended was missed and counted as a failure (card 1900, PR 1681).
+- Rule: before a verdict that counts a failure on "no PR", ask again with the cache off (`prs(..., fresh=True)`).

@@ -16,7 +16,7 @@ r = rc.Router(False)
 r.workers = ["claude5"]
 acts, prs = [], {}
 r.act = lambda *a: acts.append(a)
-r.prs = lambda w, n, since=None: prs.get(n, [])
+r.prs = lambda w, n, since=None, fresh=False: prs.get(n, [])
 
 
 def card(n, **kw):
@@ -49,7 +49,7 @@ check("running route, blocked, manager, open PR, Queued: kept", len(moves) == 1)
 acts.clear()
 r.now_orphans(cards, 3000)
 check("moved card starts a new grace if still listed in Now", acts == [])
-r.prs = lambda w, n, since=None: None
+r.prs = lambda w, n, since=None, fresh=False: None
 cards2 = [card(1760)]
 r.now_orphans(cards2, 5000); acts.clear()
 r.now_orphans(cards2, 9000)
