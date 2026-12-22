@@ -1,0 +1,90 @@
+# Phase 4 exit report: runner exit scenarios (#1728)
+<!-- Index: Phase 4 exit report: runner exit scenarios (#1728) || pasted runs of the five Phase 4 exit scenarios on the stub and the real hub, and three live checks waiting for the manager (#2116) -->
+
+Step 13 of wiki/plans/rebuild-phase-4.md, run on a dev clone (not the live host) by worker claude5 on 2026-12-22. Scenarios are defined in the plan section "How each exit test runs on the harness". How to run them: wiki/howto/run-a-task-through-the-runner.md. Model: wiki/howto/phase7-exit-report.md. No code was changed.
+
+Commands are shortened: run-scenario is tests/harness/run-scenario. Each run used `nice -n 10`, one after another. Output is the last lines of each run (the rest are more `ok:` lines).
+
+## Summary
+
+| # | Scenario | Stub | Real hub |
+|---|----------|------|----------|
+| 1 | runner-three-runs | PASS | PASS |
+| 2 | runner-kill-9 | PASS | PASS |
+| 3 | hooks-shadow | PASS | PASS |
+| 4 | manual-session | PASS | PASS |
+| 5 | banner-bell | PASS | PASS |
+| L1-L3 | live checks, one worker account | - | waiting for the manager |
+
+All ten runs exited 0 (not 77, so none was skipped).
+
+## 1. runner-three-runs
+
+```
+$ run-scenario --target hub runner-three-runs
+ok: brief of run 2 holds the summary of run 1
+ok: brief of run 3 holds the summary of run 2
+ok: claims and ends alternate: no run overlapped another
+ok: the lease is released
+exit=0
+```
+
+The stub run ended with the same lines, plus: the task is `done` after run 3, a fourth pass finds nothing, attempt stays 1, three handoffs kept.
+
+## 2. runner-kill-9
+
+```
+$ run-scenario --target hub runner-kill-9
+ok: attempts recorded 1, 2, 3 (no fourth)
+ok: one run.died case, raised once
+ok: the stand-in receiver exits 0
+ok: the spool shows run.died once
+exit=0
+```
+
+Stub run: the same final lines, and "one lease.expired per dead lease, none extra".
+
+## 3. hooks-shadow
+
+```
+$ run-scenario --target hub hooks-shadow
+ok
+exit=0
+```
+
+## 4. manual-session
+
+```
+$ run-scenario --target hub manual-session
+run 1 ok (hub)
+run 2 ok (mirror)
+run 3 ok (none)
+exit=0
+```
+
+Run 2 on the real hub: the scenario writes the mirror with the real clock code (`modules/clock/tick.py`, `HUB_MIRROR`), then SIGKILLs the hub and moves the clock 7 min; it checks "Source: mirror, 7 min old". So the plan's step 13 ask (real mirror, real hub stopped) is met.
+
+## 5. banner-bell
+
+```
+$ run-scenario --target hub banner-bell
+banner ok
+bell once ok
+exit=0
+```
+
+## Live checks for one worker account (waiting for the manager)
+
+These cannot be proven in the harness or by a worker: this account has no sudo (`sudo: a password is required`), so `tools/as-worker` cannot run. As a worker shell here, `systemd-run --user --scope -q /usr/bin/true` exits 1 (`$DBUS_SESSION_BUS_ADDRESS and $XDG_RUNTIME_DIR not defined`); that is a non-login shell, not the answer for the account. Commands are in wiki/howto/run-a-task-through-the-runner.md section 2. Step id `2116-live`, a worker such as claude2.
+
+| # | Check | Owner | State |
+|---|-------|-------|-------|
+| L1 | sudo strips the environment: `tools/as-worker claude2 2116-live env` shows `CLAUDE_ROLE`, `RUN_ID`, `HUB_SOCKET`, `RUN_DIR` only when passed as `env VAR=... cmd` | manager (needs gsu) | waiting for the manager |
+| L2 | linger for a user manager: `tools/as-worker claude2 2116-live systemd-run --user --scope true` exits 0; if not, the account needs linger (a host change, server-changelog row) and the fallback `ulimit -v` plus `timeout` stays the default (plan, risks) | manager (needs sudo and a changelog row) | waiting for the manager |
+| L3 | socket permissions: hub socket and RUN_DIR readable and writable by both accounts (`ls -ld`, then `tools/as-worker claude2 2116-live test -w PATH`) | manager (needs gsu; a mode change is a host change) | waiting for the manager |
+
+## Not run
+
+The unit tests under tests/runner and tests/hooks were not part of this card (the exit tests are the scenarios); a full run of tests/runner did not finish in 6 min here, so no result is claimed for them.
+
+Nothing is installed or retired, so no server-changelog row.
