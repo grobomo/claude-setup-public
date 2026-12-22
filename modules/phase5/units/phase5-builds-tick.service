@@ -1,0 +1,10 @@
+# User unit (#2164). Read-only shadow: no-op unless the switch is shadow.
+[Unit]
+Description=Builds shadow tick (no-op unless the switch is shadow)
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=-%h/.config/claude-vps/phase5-shadow.env
+ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/phase5/builds_tick.py
+TimeoutStartSec=120

@@ -1,0 +1,117 @@
+"""Tests for modules/phase5/builds_tick.py (#2164).
+Run: python3 -I tests/phase5/test_builds_tick.py
+Env BUILDS_TICK_PATH points at a mutant copy (tools/run-mutation)."""
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.join(HERE, "..", "..")
+REAL = os.path.join(ROOT, "modules", "phase5", "builds_tick.py")
+P = os.environ.get("BUILDS_TICK_PATH", REAL)
+spec = importlib.util.spec_from_file_location("builds_tick", P)
+bt = importlib.util.module_from_spec(spec)
+bt.__dict__["__file__"] = REAL  # a mutant copy finds its sibling modules in the repo
+spec.loader.exec_module(bt)
+bs = bt.shadow  # a mutant of builds_shadow is tested in test_builds_shadow.py
+
+
+class FakeHub:
+    def __init__(self, tasks):
+        self.tasks, self.by_key, self.writes = tasks, {}, []
+
+    def get(self, path):
+        return 200, {"tasks": self.tasks}
+
+    def post(self, path, body, key=None):
+        self.writes.append(path)
+        if key in self.by_key:
+            return 200, self.by_key[key]
+        self.by_key[key] = {"path": path, "body": body}
+        return 201, self.by_key[key]
+
+
+def task(card, **payload):
+    return {"id": "t%d" % card, "created_at": card, "payload": dict(card=card, **payload)}
+
+
+class Tick(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
+        self.state = os.path.join(self.d, "state")
+        os.makedirs(os.path.join(self.state, "cutover"))
+        self.hb = os.path.join(self.d, "hb.json")
+        self.heartbeat([])
+
+    def heartbeat(self, running, t=1000):
+        with open(self.hb, "w") as f:
+            json.dump({"time": t, "routes": [{"card": c, "state": "running"} for c in running]}, f)
+
+    def switch(self, word):
+        with open(os.path.join(self.state, "cutover", "builds"), "w") as f:
+            f.write(word + "\n")
+
+    def run_tick(self, hub, free=4):
+        return bt.tick(hub, self.hb, 2000, free, self.state)
+
+    def classes(self, rows):
+        return {r["key"]: r["class"] for r in rows}
+
+    def test_old_gives_no_writes(self):
+        self.switch("old")
+        hub = FakeHub([task(1)])
+        self.assertEqual(self.run_tick(hub), [])
+        self.assertEqual(hub.writes, [])
+
+    def test_blocked_unsafe_and_own_pr_extra(self):
+        self.switch("shadow")
+        hub = FakeHub([task(1, labels=["blocked"]), task(2, open_pr=True, own_pr_waiting=True)])
+        c = self.classes(self.run_tick(hub))
+        self.assertEqual(c, {"card:1": "unsafe", "card:2": "extra"})
+
+    def test_match_and_router_only(self):
+        self.switch("shadow")
+        self.heartbeat([1, 9])
+        c = self.classes(self.run_tick(FakeHub([task(1)])))
+        self.assertEqual(c, {"card:1": "match", "card:9": "missing"})
+
+    def test_repeat_tick_adds_no_duplicates(self):
+        self.switch("shadow")
+        hub = FakeHub([task(1, labels=["blocked"]), task(2)])
+        self.run_tick(hub)
+        n = len(hub.by_key)
+        self.run_tick(hub)
+        self.assertEqual(n, 2)
+        self.assertEqual(len(hub.by_key), n)
+        self.assertIn("shadow-builds-1000-1", hub.by_key)
+
+    def test_never_starts_a_run_or_writes_elsewhere(self):
+        self.switch("shadow")
+        hub = FakeHub([task(1), task(2)])
+        real = subprocess.Popen
+
+        def boom(*a, **k):
+            raise AssertionError("tick started a process")
+        subprocess.Popen = boom
+        try:
+            self.run_tick(hub)
+        finally:
+            subprocess.Popen = real
+        self.assertEqual(set(hub.writes), {"/journal"})
+        self.assertEqual(sorted(os.listdir(self.d)), ["hb.json", "state"])
+
+    def test_no_heartbeat_does_nothing(self):
+        self.switch("shadow")
+        os.remove(self.hb)
+        hub = FakeHub([task(1)])
+        self.assertEqual(self.run_tick(hub), [])
+        self.assertEqual(hub.writes, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

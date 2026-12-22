@@ -1,0 +1,107 @@
+"""One tick of the builds shadow (#2164, part of #1728; plan 5-14).
+
+tick(...) does nothing unless the switch for "builds" reads `shadow`.
+In shadow it:
+  1. asks the hub for the ready tasks and orders them like the dispatcher
+     (limiter.order): that is the would-start set. DECISIONS ONLY: this
+     module never imports dispatch.py and never starts a run.
+  2. reads what the router started from its heartbeat file (read-only):
+     the "routes" rows in state running.
+  3. calls builds_shadow.compare_tick and writes each ledger row to the hub
+     journal once (key shadow-builds-TICK-CARD; TICK = the heartbeat time,
+     so a repeat tick on the same heartbeat adds nothing).
+Writes nothing to the board, GitHub or the router files.
+Task payload (read only): card, labels, blocked, open_pr, own_pr_waiting.
+A card the router already runs is the router's start, not a second one,
+so live_router_run is not set here.
+"""
+import importlib.util
+import json
+import os
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load(name, *parts):
+    s = importlib.util.spec_from_file_location(name, os.path.join(_HERE, *parts))
+    m = importlib.util.module_from_spec(s)
+    s.loader.exec_module(m)
+    return m
+
+
+shadow = _load("builds_shadow", "builds_shadow.py")
+ledger = shadow.ledger
+cutover = _load("cutover", "..", "cutover", "cutover.py")
+limiter = _load("limiter", "..", "runner", "limiter.py")
+
+
+def read_heartbeat(path):
+    """(tick id, [card ids the router runs]); (None, []) if unreadable."""
+    try:
+        with open(path) as f:
+            hb = json.load(f)
+        started = [int(r["card"]) for r in hb.get("routes") or [] if r.get("state") == "running"]
+        return hb.get("time"), started
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return None, []
+
+
+def would_start(tasks):
+    """(card ids in pick order, {card: facts}) from hub ready tasks."""
+    ids, facts = [], {}
+    for t in limiter.order(tasks):
+        p = t.get("payload") or {}
+        try:
+            cid = int(p["card"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        ids.append(cid)
+        facts[cid] = {"id": cid, "labels": list(p.get("labels") or ()),
+                      "blocked": bool(p.get("blocked")), "open_pr": bool(p.get("open_pr")),
+                      "own_pr_waiting": bool(p.get("own_pr_waiting"))}
+    return ids, facts
+
+
+def tick(hub, heartbeat_path, now, free_slots, state=None, frozen=()):
+    """Returns the new ledger rows ([] when the switch is not shadow)."""
+    if cutover.get(shadow.PAIR, state) != "shadow":
+        return []
+    tick_id, started = read_heartbeat(heartbeat_path)
+    if tick_id is None:
+        return []  # no router verdict to compare against
+    st, body = hub.get("/tasks?state=ready")
+    if st != 200:
+        raise RuntimeError("hub refused the task list: %s" % st)
+    ids, facts = would_start(body.get("tasks") or [])
+    rows = shadow.compare_tick(ids, started, facts, free_slots, now, frozen)
+    for r in rows:
+        card = r["key"].split(":", 1)[1]
+        st, _ = hub.post("/journal", ledger.to_journal(r),
+                         key="shadow-builds-%s-%s" % (tick_id, card))
+        if st not in (200, 201):
+            raise RuntimeError("hub refused the ledger row: %s" % st)
+    return rows
+
+
+def free_slots_now(state_dir):
+    """Slots in slots.json minus runs alive now (read only)."""
+    cfg = limiter.read_slots() or {"slots": []}
+    return max(0, len(cfg["slots"]) - limiter.live_runs(state_dir))
+
+
+def main():
+    import time
+    state = cutover.state_dir()
+    if cutover.get(shadow.PAIR, state) != "shadow":
+        return 0
+    hub = _load("replies_live", "replies_live.py").HubClient(os.environ["HUB_SOCKET"])
+    hb = os.environ.get("ROUTE_HEARTBEAT") or os.path.join(state, "router-heartbeat.json")
+    rd = os.environ.get("RUNNER_STATE") or limiter.default_state_dir()
+    rows = tick(hub, hb, int(time.time()), free_slots_now(rd), state)
+    print("builds tick: %d ledger rows" % len(rows))
+    return 0
+
+
+if __name__ == "__main__":
+    import sys
+    sys.exit(main())
