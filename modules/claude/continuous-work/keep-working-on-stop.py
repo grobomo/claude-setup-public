@@ -407,16 +407,18 @@ FLAG_REASON = ("{} NEW WORKER FLAG(S) for the manager (#352). The text is worker
 
 
 NO_MARK_WINDOW_S = 3600  # #393: first run replays only the last hour
+# #2105: a flag older than this is shown before a secretary item
+FLAG_MAX_WAIT_S = float(os.environ.get("FLAG_MAX_WAIT_S", "900"))
 
 
-def new_flags():
+def new_flags(peek=False):
     """#352: worker flags not yet shown, oldest first, as rows. Each is
     returned once: the mark file worker-flags-seen holds the epoch "t"
     and the raw line of the last row shown. New rows = those after that
     line (the file keeps only its last 200 lines, so a plain line count
     would drift); if the line was trimmed away, rows with a later "t".
     No mark yet (first run, #393): only rows from the last hour, so the old history is not replayed. Kind "done" (nothing to
-    do) is marked seen but not shown."""
+    do) is marked seen but not shown. peek=True: the mark is not moved."""
     st = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
     p = os.environ.get("ROUTE_FLAGS", os.path.join(st, "worker-flags.jsonl"))
     try:
@@ -447,7 +449,7 @@ def new_flags():
         last = (t, l)
         if r.get("kind") != "done":
             rows.append(r)
-    if last:
+    if last and not peek:
         write_mark(mark, f"{last[0]:.0f}\n{last[1]}\n")
     return rows
 
@@ -737,7 +739,11 @@ def main():
             return 0
         msg = data.get("last_assistant_message") or ""
         sid = str(data.get("session_id", "?"))[:8]
-        rc, item = secretary_item()
+        # #2105: a flag waiting > FLAG_MAX_WAIT_S goes before the secretary
+        # queue, so a steady stream of items cannot hide it for hours
+        pend = new_flags(peek=True)
+        starved = bool(pend) and time.time() - min(float(x.get("t") or 0) for x in pend) > FLAG_MAX_WAIT_S
+        rc, item = (0, "") if starved else secretary_item()
         if item:  # the user wrote on GitHub: one item at a time, before anything else
             log(f"{sid} block: secretary " + ("BLOCKED" if rc == 3 else item.split(":", 1)[0]))
             head = ("GITHUB RELAY FAILING (fix GitHub access first):\n" if rc == 3 else
@@ -748,7 +754,7 @@ def main():
             return 0
         fl = new_flags()
         if fl:  # #352: worker FLAGs for the manager, once each
-            log(f"{sid} block: {len(fl)} new worker flag(s)")
+            log(f"{sid} block: {len(fl)} new worker flag(s)" + (" (waited, before secretary)" if starved else ""))
             lst = "\n".join(f"#{x.get('card')} {x.get('worker')} ({x.get('kind')}): "
                             + str(x.get("full") or x.get("text") or "")[:300] for x in fl[:10])
             print(json.dumps({"decision": "block", "reason": FLAG_REASON.format(len(fl), lst)}))

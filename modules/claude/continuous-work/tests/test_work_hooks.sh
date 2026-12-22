@@ -508,6 +508,17 @@ check "22a no mark, only old flags: no block" '[[ "$out" != *"WORKER FLAG"* ]]'
 fl 302 "fresh" 0 >> "$ROUTE_FLAGS"
 out=$(stop "$(js 'working')")
 check "22b old flags + a new one: only new blocks" '[[ "$out" == *"#302"* && "$out" != *"#300"* && "$out" != *"#301"* ]]'
+# #2105: a flag waiting > 15 min goes before a secretary item
+echo "ITEM 77: user text" > "$T/sec-out"
+fl 310 "young" -60 >> "$ROUTE_FLAGS"
+out=$(stop "$(js 'working')")
+check "22c 1-min flag + secretary item: item first" '[[ "$out" == *"ITEM 77"* && "$out" != *"#310"* ]]'
+fl 311 "starved" -1200 >> "$ROUTE_FLAGS"
+out=$(stop "$(js 'working')")
+check "22d 20-min flag + item: flags first" '[[ "$out" == *"WORKER FLAG"* && "$out" == *"#310"* && "$out" == *"#311"* && "$out" != *"ITEM 77"* ]]'
+out=$(stop "$(js 'working')")
+check "22e flag shown once: item next" '[[ "$out" == *"ITEM 77"* && "$out" != *"WORKER FLAG"* ]]'
+rm -f "$T/sec-out"
 unset ROUTE_FLAGS
 
 # #586: commits or board moves this turn need a fresh doing line.
