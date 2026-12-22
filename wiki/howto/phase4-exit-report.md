@@ -106,15 +106,15 @@ These cannot be proven in the harness or by a worker: this account has no sudo (
 Run on 2026-12-22 (#2140), host load about 3-4, each file alone: `timeout 120 python3 -I tests/runner/FILE`. The files are written to run one by one this way; the header of each says so.
 
 ```
-file                    rc  time   tests
-test_bell_met_deadline  0   0.1s   3
-test_brief              0   0.1s   10
-test_dispatch           0   6.0s   11
-test_limiter            0   0.6s   17
-test_outbox             0   0.4s   8
-test_outcome            0   4.5s   11
-test_run_task           0   8.4s   12
-test_session_brief      0   1.8s   10
+file                    rc time tests
+test_bell_met_deadline 0 0.1s 3
+test_brief 0 0.1s 10
+test_dispatch 0 6.0s 11
+test_limiter 0 0.6s 17
+test_outbox 0 0.4s 8
+test_outcome 0 4.5s 11
+test_run_task 0 8.4s 12
+test_session_brief 0 1.8s 10
 ```
 
 All 8 pass. Whole directory, one file after another: 14 s (under the 6 min goal).
