@@ -394,6 +394,15 @@ def newest(comments, owner, head):
     return None
 
 
+ANSWER = MARK + " Answer to your FLAG:"  # tools/answer-flag (#2179)
+
+
+def answer_of(comments, owner):
+    """#2179: text of the newest manager answer to a worker FLAG (posted
+    by tools/answer-flag), or None. The next worker reads it first."""
+    return newest(comments, owner, ANSWER)
+
+
 def plan_of(comments, owner):
     """(label, text): an agreed Plan wins over an L2 Brief; None if neither."""
     plan = newest(comments, owner, PLAN)
@@ -605,7 +614,7 @@ def images_note(imgs, readable):
 
 
 def build_prompt(worker, n, issue, plan, branch=None, images=(), saw=None,
-                 readable=None, proc="", wip=None):
+                 readable=None, proc="", wip=None, answer=None):
     """plan: (label, text), or None: the worker writes its own (#275).
     branch: a saved branch to continue on (#382).
     images: from card_images_for, listed outside the DATA fence (#627).
@@ -620,6 +629,11 @@ def build_prompt(worker, n, issue, plan, branch=None, images=(), saw=None,
         note, body = PLAN_GIVEN.format(label=plan[0]), ""
     else:
         note, body = NO_PLAN, NO_PLAN_BODY
+    if answer:  # #2179: before you flag again, read this
+        data += ("\nManager answer to an earlier FLAG on this card (read it "
+                 "first; if it says the card is met or re-scoped, follow it, "
+                 "do not flag the same thing again):\n"
+                 f"{answer}\n")
     if saw and any(saw.values()):
         data += "\nManager saw (the manager's description of each screenshot):\n" + "".join(
             f"- {nm}: {t}\n" for nm, ts in saw.items() for t in ts)
@@ -1053,7 +1067,8 @@ def main(a):
             die(f"waiting for manager Saw: on #{n} ({', '.join(missing)})", 4)
         sb = saved_branch(worker, n)
         text = build_prompt(worker, n, issue, plan, sb,
-                            imgs, saw, readable, proc, saved_wip(worker, n, sb))
+                            imgs, saw, readable, proc, saved_wip(worker, n, sb),
+                            answer_of(issue.get("comments", []), owner))
     os.makedirs(out, mode=0o700, exist_ok=True)
     # #290: a sensitive word is a hint, not a refusal (0052): N.hint
     # says "grade this PR first". The word comes from the fixed list

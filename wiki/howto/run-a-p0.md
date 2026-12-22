@@ -21,6 +21,7 @@ The `p0` secretary item prints the same steps (P0_GUIDE in `tools/secretary`).
 - Keep your session; P0 never stops the manager.
 - Plan N at once: small card -> make sure N has no `manager` or `blocked` label; big card -> split it, or let the router split it and add sub-issues it missed.
 - Drop all other work: reply to the user, review and merge P0 PRs, improve the P0 automation.
+- A worker FLAG whose work is already met: `tools/answer-flag N --done "WHY\nEvidence: ..." --test FILE` closes the card to Verify; plain `answer-flag N TEXT` sends it back to a worker (#2179, see answer-worker-flag.md).
 - Do not release workers (`STATE/P0-release` is the old v1 way).
 
 ## End it
