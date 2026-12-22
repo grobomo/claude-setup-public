@@ -100,7 +100,7 @@ Check: `systemctl status pain-responder.service` says "could not be found". The 
 
 ## Gaps
 
-- The runbook `restart-unit` (#2156) only writes request files to `/run/pain-responder/restart` (the draft's `RuntimeDirectory`, mode 0755). Nothing restarts until the main user installs the user timer, no root needed. As the main user (#2170):
+- The runbook `restart-unit` (#2156) only writes request files to `/run/pain-responder/restart` (the draft's `RuntimeDirectory`, mode 0755). Nothing restarts until the main user installs the user timer, no root needed. As the main user (#2170; the token gap is the last bullet, #2212):
 
 ```
 M=/opt/claude-setup/modules/pain
