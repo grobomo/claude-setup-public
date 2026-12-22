@@ -8,7 +8,7 @@ gsu-file modules/hub/migrations/001-init.sql /opt/claude-setup/modules/hub/migra
 gsu-file modules/hub/migrations/002-case-v2.sql /opt/claude-setup/modules/hub/migrations/002-case-v2.sql b2abbb5d9785ceb50e1caf29635835e52d20a33dabe1cec45d99e90f2c7b71f4
 gsu-file modules/hub/migrations/003-case-v3.sql /opt/claude-setup/modules/hub/migrations/003-case-v3.sql 55093a0eda4829ed7f502747ce4cce9eefff4c9a98e565e6de371ae7b09c9a89
 gsu-file modules/hub/migrations/004-task-hold.sql /opt/claude-setup/modules/hub/migrations/004-task-hold.sql 4a3d0ee47f367aabaa8e1ddce7c625f4c4ebe23f97a7005535b8167ca51ae87d
-gsu-file modules/hub/claude-hub.service /opt/claude-setup/modules/hub/claude-hub.service 992b49d09002f042b31785d702964159894feed1249fa09163646cba32fdb2d1
+gsu-file modules/hub/claude-hub.service /opt/claude-setup/modules/hub/claude-hub.service bc0e91ee4c16bff57e3d592a26cc006caf68b437cbf73a0683869a0bccb1e587
 gsu-file modules/hub/install-hub.sh /opt/claude-setup/modules/hub/install-hub.sh ad4c8a1c46d678aa9af7025af7e186e0c02df00a99f56f22b3b4de85bb6a8d8f
 gsu-file tests/live/check-hub-socket.sh /opt/claude-setup/tests/live/check-hub-socket.sh b9a9486d79cea561fbd9858a3490a42b86697561094b65ac87177819c9445910
 /opt/claude-setup/modules/hub/install-hub.sh claude

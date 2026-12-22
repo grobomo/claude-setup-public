@@ -6,6 +6,10 @@
 [Unit]
 Description=claude-setup hub (tasks, leases, journal) on a Unix socket
 After=local-fs.target
+# 5 starts in 5 min, then stop (systemd.unit(5)); Restart=always
+# because a SIGTERM exit is clean and on-failure skips it (#1615).
+StartLimitIntervalSec=300
+StartLimitBurst=5
 
 [Service]
 Type=simple
@@ -16,7 +20,7 @@ RuntimeDirectory=claude-hub
 RuntimeDirectoryMode=0750
 StateDirectory=claude-hub
 StateDirectoryMode=0700
-Restart=on-failure
+Restart=always
 RestartSec=2
 NoNewPrivileges=yes
 ProtectSystem=strict
