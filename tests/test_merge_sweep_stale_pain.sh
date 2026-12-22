@@ -1,5 +1,5 @@
 #!/bin/bash
-# shellcheck disable=SC2016,SC2034  # checks are eval strings
+# shellcheck disable=SC2016,SC2034,SC2119,SC2120  # eval strings; pr args
 # tools/route-merge-green-prs raises pain (#1990, rca-0030): a protected
 # PR whose .ok is for an older head calls PAIN_CMD once with the kind,
 # source and fingerprint of tests/pain/rca-signals.json 0030; a current
