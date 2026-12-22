@@ -128,7 +128,7 @@ $J
 rm -rf "$T/proc/79"; : >"$T/log"; three
 chk "SP4 run ended: cards from the JSON block, claude identity, p0-of-9 label only (#1490: no worker-ok)" '[[ $LOG == *"board [add] [Queued] [Part A (part of #9)] [Plan: do A. see [link removed] bob] [--label] [p0-of-9]"* && $LOG != *"[Part A (part of #9)] "*"[worker-ok]"* ]]'
 chk "SP5 duplicate title dropped, missing Plan: prefixed, 3 of k=4 written" '[[ $LOG == *"[Part B (part of #9)] [Plan: no prefix]"* && $LOG == *"Part C"* && $LOG != *"[dup]"* ]] && [ "$(grep -c "^board" "$T/log")" = 3 ]'
-chk "SP6 note on the P0 card, row done, no second run in the same tick" '[[ $LOG == *"act note 9 claude3 split this P0 into"* ]] && [ "$(nsplit)" = "claude3:done" ] && [[ $LOG != *"--split"* ]]'
+chk "SP6 no note on the P0 card (#2066), row done, no second run in the same tick" '[[ $LOG != *"act note 9 claude3 split this P0 into"* ]] && [ "$(nsplit)" = "claude3:done" ] && [[ $LOG != *"--split"* ]]'
 rm -f "$T/out/split-9.out"
 # #1593: the cap counts cards written per hour (6), any P0 key
 reset; rm -f "$P0F" "$T"/out/split-9.out; P9; p0 9; three
