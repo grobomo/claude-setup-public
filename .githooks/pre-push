@@ -1,6 +1,8 @@
 #!/bin/bash
-# pre-push (#1106): run tools/run-local-tests on the files the push adds,
-# so orphan tests and shellcheck warnings fail here, not in CI.
+# pre-push (#1106): run tools/run-local-tests --pre-push on the files the
+# push adds, so orphan tests and shellcheck warnings fail here, not in CI.
+# --pre-push (#2228): only the static checks and the "# local-only"
+# suites; CI's local-tests job runs the rest of the map and gates the merge.
 # Turn on: tools/enable-pre-push-hook (git config core.hooksPath .githooks).
 # Emergency bypass: git push --no-verify (git skips the hook, so it
 # cannot log that; the PR checks still run the same tests).
@@ -47,7 +49,7 @@ fi
 # #1358: git gives a hook GIT_DIR (in a worktree too); tests that `git init`
 # a scratch repo then commit into THIS clone and move its branch and origin/main
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX
-out=$("$RUNNER" "${files[@]}" 2>&1); rc=$?
+out=$("$RUNNER" --pre-push "${files[@]}" 2>&1); rc=$?
 if [ "$rc" -ne 0 ]; then
   printf '%s\n' "$out" | grep -v -E '^(ok|skip) ' | head -40 >&2  # FAIL lines and their detail
   echo "pre-push: tests failed (exit $rc), push refused. Fix them, or in an emergency: git push --no-verify" >&2
