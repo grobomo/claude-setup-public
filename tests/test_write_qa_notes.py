@@ -58,9 +58,12 @@ else:
 FAKE_SEC = r"""#!/bin/sh
 T=$(dirname "$0")
 case "$1" in
-  say) [ -n "$FAKE_SAY_FAIL" ] && { echo "refused: fake" >&2; exit 2; }
+  say) shift; v=
+       [ "$1" = --as ] && { v=$2; shift 2; }  # #2013: the voice
+       set -- say "$@"
+       [ -n "$FAKE_SAY_FAIL" ] && { echo "refused: fake" >&2; exit 2; }
        [ -n "$FAKE_SAY_SLEEP" ] && sleep "$FAKE_SAY_SLEEP"
-       n=${2##*#}; cat "$4" > "$T/said.$n"; echo "reply queued" ;;
+       n=${2##*#}; cat "$4" > "$T/said.$n"; printf '%s' "$v" > "$T/voice.$n"; echo "reply queued" ;;
   add-local) printf '%s\n%s\n' "$3" "$4" >> "$T/alerts.log"; echo "alert queued: item 7" ;;
 esac
 """
@@ -228,6 +231,10 @@ class WriteQaNotes(unittest.TestCase):
         self.assertIn("#70: follow-up card #80", self.alerts())
         self.assertNotIn("#81", self.alerts())
         self.assertNotIn("#82", self.alerts())
+
+    def test_note_posts_with_service_voice(self):  # #2013
+        self.run_tool()
+        self.assertEqual(read(self.p("voice.70")), "L4 service")
 
     def test_note_passes_evidence_gate(self):  # #1652
         sys.path.insert(0, os.path.dirname(TOOL))
