@@ -1,7 +1,9 @@
 #!/bin/sh
+# deploy-rerun: run
 # Install the 1-minute log forwarding timer (#892).
 # Undo: systemctl --user disable --now forward-browser-log.timer
 set -eu
+case "${1:-}" in --dry-run) echo "(dry run: would install forward-browser-log.timer; nothing changed)"; exit 0 ;; esac
 R=${RUN_USER_DIR:-/run/user/$(id -u)}
 if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -d "$R" ]; then XDG_RUNTIME_DIR=$R; export XDG_RUNTIME_DIR; fi
 HERE=$(cd "$(dirname "$0")" && pwd)

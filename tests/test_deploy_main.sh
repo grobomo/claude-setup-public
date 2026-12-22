@@ -395,6 +395,11 @@ mk; echo x >"$W/dev/a.sh"; push "#1505 no unit"; run
 chk "1505: no new unit: no installer, no log line" '[ ! -e $W/installer-ran ] && ! grep -q "installed new unit" $W/state/deploy-main.log'
 nu; printf '#!/bin/sh\n# deploy-rerun: run\n# nu-new\nexit 3\n' >"$W/dev/modules/m/install-nu.sh"; push "#1505 bad installer"; run
 chk "1505: failing installer only warns" '[ $RC = 0 ] && grep -q "WARN installer modules/m/install-nu.sh failed" $W/state/deploy-main.log && ! grep -q ALARM $W/log'
+# #1987: the new-unit call site passes the marker ARGS, never "install"
+nu; printf '#!/bin/sh\n# deploy-rerun: run\n# nu-new\necho "args $*" >>"%s/nu-args"\n' "$W" >"$W/dev/modules/m/install-nu.sh"; push "#1987 no args"; run
+chk "1987 a: new-unit installer gets no argument" 'grep -qx "args " $W/nu-args'
+nu; printf '#!/bin/sh\n# deploy-rerun: run X Y\n# nu-new\necho "args $*" >>"%s/nu-args"\n' "$W" >"$W/dev/modules/m/install-nu.sh"; push "#1987 args"; run
+chk "1987 b: new-unit installer gets marker ARGS" 'grep -qx "args X Y" $W/nu-args'
 # #1886: a changed installer is re-run once; opt-out, unchanged, failing
 ri2() { # $1 = installer body line; base commit has the installer
   mk; mkdir -p "$W/dev/modules/m"
