@@ -7,6 +7,8 @@ trap 'rm -rf "$T"' EXIT
 python3 -I - "$D" "$T" <<'EOF'
 import importlib.util, os, sys, types
 d, t = sys.argv[1], sys.argv[2]
+os.environ["STATE_DIR"] = os.path.join(t, "state")  # kept-output, gate log
+os.environ["CLAIM_GATE_HOOK"] = "/nonexistent"  # no model call in tests
 spec = importlib.util.spec_from_file_location(
     "p", os.path.join(d, "post-daily-reflection.py"))
 p = importlib.util.module_from_spec(spec)
@@ -140,8 +142,8 @@ check("#325 retry: no duplicate scorecard cards",
 d3 = os.path.join(t, "2026-12-14"); os.makedirs(d3)
 for n in ("facts.md", "patterns.md", "proposals.md"):
     open(os.path.join(d3, n), "w").write("## 1. X\n\ny")
-check("board fails -> 2",
-      p.main([d3, T], fake(fail_board=True)) == 2)
+check("#2098 board fails -> comment still posted, rc 0",
+      p.main([d3, T], fake(fail_board=True)) == 0)
 
 # #786: say refused for an open ask: repost once with its marker
 d5 = os.path.join(t, "2026-12-16"); os.makedirs(d5)
@@ -199,5 +201,114 @@ check("#850 marker only in the outbox -> retry with it, exit 0",
       and os.path.exists(os.path.join(d7, "posted")))
 check("#850 asked the secretary outbox first",
       [c for c in calls if len(c) > 2 and c[1] == "open-ask"])
+
+# #2089: a fake secretary that runs the real claim gate on the comment
+sys.path.insert(0, os.path.join(d, "..", "..", "..", "tools"))
+import claim_gate
+def gate_runner(seen, bad=None):
+    def runner(cmd, **kw):
+        if cmd[1] == "say":
+            if bad and not seen:  # a stale entry the gate cannot find
+                open(cmd[4], "a").write(bad)
+            text = open(cmd[4]).read()
+            seen.append(text)
+            probs = claim_gate.check(text, "secretary say")
+            if probs:
+                return types.SimpleNamespace(returncode=2, stdout="",
+                    stderr="refused by the evidence gate (#1607):\n  - "
+                    + "\n  - ".join(probs))
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+    return runner
+d8 = os.path.join(t, "2026-12-22"); os.makedirs(d8)
+open(os.path.join(d8, "facts.md"), "w").write("All 12 tests passed. Done.")
+open(os.path.join(d8, "patterns.md"), "w").write(
+    "See `scorecard.md` line 8 and `ask-answers.txt` lines 1-9.")
+open(os.path.join(d8, "proposals.md"), "w").write("No changes.")
+open(os.path.join(d8, "scorecard.md"), "w").write("- ok: x")
+open(os.path.join(d8, "ask-answers.txt"), "w").write("a")
+open(os.path.join(d8, "unrelated.txt"), "w").write("z")
+seen = []
+check("#2089 real gate passes with the Evidence part",
+      p.main([d8, T], gate_runner(seen)) == 0 and len(seen) == 1)
+check("#2089 Evidence lists facts, scorecard, ask-answers; not unrelated",
+      "1. " in seen[0] and "3. " in seen[0] and "4. " not in seen[0]
+      and "`scorecard.md`" in seen[0] and "unrelated" not in seen[0])
+kept = [l.split(". ", 1)[1] for l in seen[0].splitlines()
+        if l[:2] in ("1.", "2.", "3.")]
+check("#2089 kept files exist, hold the fact text",
+      len(kept) == 3 and all(os.path.isabs(k) and os.path.isfile(k)
+                             for k in kept)
+      and "All 12 tests" in open(kept[0]).read())
+check("#2089 gate refuses the same comment without the Evidence part",
+      claim_gate.check(seen[0].split("\nFact files kept")[0],
+                       "secretary say") != [])
+# a stale entry: dropped, comment posted, alert lists it
+d9 = os.path.join(t, "2026-12-23"); os.makedirs(d9)
+for n in ("facts.md", "patterns.md", "proposals.md"):
+    open(os.path.join(d9, n), "w").write("Done. 3 tests passed.")
+seen, al = [], []
+inner = gate_runner(seen, bad="9. /nonexistent/kept.txt\n")
+def runner2(cmd, **kw):
+    if cmd[1] == "add-local":
+        al.append(cmd)
+    return inner(cmd, **kw)
+check("#2089 bad evidence line: 2nd say without it, rc 0, alert lists it",
+      p.main([d9, T], runner2) == 0 and len(seen) == 2
+      and "/nonexistent" in seen[0] and "/nonexistent" not in seen[1]
+      and len(al) == 1 and "/nonexistent/kept.txt" in al[0][4])
+# #2098: twin refusal and other board errors do not stop the post
+def mixed(kind):
+    n = [500]; sent = []
+    def runner(cmd, **kw):
+        if cmd[1] == "add":
+            if cmd[3].endswith("Alpha"):
+                msg = ("board: #77 looks like a twin: x" if kind ==
+                       "twin" else "board: boom")
+                return types.SimpleNamespace(returncode=1, stdout="",
+                                             stderr=msg)
+            n[0] += 1
+            return types.SimpleNamespace(returncode=0,
+                stdout=f"board: #{n[0]} {cmd[3]}\n", stderr="")
+        if cmd[1] == "say":
+            sent.append(open(cmd[4]).read())
+        elif cmd[1] == "add-local":
+            sent.append("ALERT " + cmd[4])
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+    return runner, sent
+for kind in ("twin", "err"):
+    dd = os.path.join(t, "2026-12-3" + ("1" if kind == "twin" else "2"))
+    os.makedirs(dd)
+    for n in ("facts.md", "patterns.md"):
+        open(os.path.join(dd, n), "w").write("Done.")
+    open(os.path.join(dd, "proposals.md"), "w").write(
+        open(os.path.join(day, "proposals.md")).read())
+    rn, sent = mixed(kind)
+    check(f"#2098 {kind}: rc 0, comment posted",
+          p.main([dd, T], rn) == 0
+          and any("Daily reflection" in x for x in sent))
+    com = [x for x in sent if x.startswith("# Daily")][0]
+    if kind == "twin":
+        check("#2098 twin listed as already filed, no alert",
+              "- #77 Alpha (already filed)" in com
+              and "- #501 Beta" in com and "Not filed" not in com
+              and not any(x.startswith("ALERT") for x in sent))
+        check("#2098 cards.txt keeps it",
+              "- #77 Alpha (already filed)" in
+              open(os.path.join(dd, "cards.txt")).read())
+        os.remove(os.path.join(dd, "posted"))
+        rn, sent = mixed(kind)
+        calls.clear()
+        check("#2098 re-run files nothing twice",
+              p.main([dd, T], lambda c, **k: (calls.append(c),
+                                              rn(c, **k))[1]) == 0
+              and not [c for c in calls if c[1] == "add"]
+              and "- #77 Alpha (already filed)" in "".join(sent))
+    else:
+        check("#2098 other error: Not filed list + one alert",
+              "Not filed:\n- Alpha: board: boom" in com
+              and "- #501 Beta" in com
+              and sum(x.startswith("ALERT") for x in sent) == 1)
+        check("#2098 failed card not in cards.txt (re-run retries)",
+              "Alpha" not in open(os.path.join(dd, "cards.txt")).read())
 sys.exit(1 if fails else 0)
 EOF

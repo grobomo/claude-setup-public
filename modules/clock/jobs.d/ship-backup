@@ -1,0 +1,7 @@
+#!/bin/bash
+# Clock job (#2094): ship a hub backup each tick.
+# --detach returns 0 at once; the shipper logs to
+# $SHIP_DIR/ship.log. Env: HUB_DB, VPS_HOST,
+# SHIP_SSH_KEY (see modules/restore/ship-backup).
+here=$(cd "$(dirname "$0")" && pwd)
+exec "$here/../../restore/ship-backup" --detach

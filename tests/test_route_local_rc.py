@@ -54,7 +54,7 @@ r = rc.Router(False)
 r.workers = ["claude4"]
 acts, seen = [], []
 r.act = lambda *a: acts.append(a)
-r.prs = lambda w, n, since=None: []
+r.prs = lambda w, n, since=None, fresh=False: []
 r.where = lambda w: None
 r.reap_left = lambda *a: None
 r.timed_out = lambda card, worker, h, pid, started, now: seen.append(r.rcs.get(card)) or " (timed out)"

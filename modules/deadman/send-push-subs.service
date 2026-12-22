@@ -1,0 +1,10 @@
+# Draft (#2078): not installed. Started by send-push-subs.path
+# and .timer. Replace R, STATE_DIR, KEY, USER, VPS at install.
+[Unit]
+Description=Copy push-subs.json to the VPS (decision 0171)
+
+[Service]
+Type=oneshot
+Environment=PUSH_SUBS_FILE=STATE_DIR/push-subs.json
+Environment="DEADMAN_SUBS_SEND_CMD=ssh -T -i KEY -o BatchMode=yes USER@VPS"
+ExecStart=R/modules/deadman/send-push-subs

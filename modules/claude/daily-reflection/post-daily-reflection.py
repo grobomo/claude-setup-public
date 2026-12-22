@@ -13,10 +13,13 @@ scorecard, patterns, links to the new cards, cost. Writes DIR/posted so a
 second run posts nothing. Exit 0 ok (or already posted), 2 error.
 Plan: wiki/plans/daily-reflection.md
 """
-import json, os, re, subprocess, sys
+import json, os, re, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..", "..")
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import claim_gate  # noqa: E402
+from atomic_write import write_atomic  # noqa: E402
 BOARD = os.path.join(ROOT, "tools", "board")
 SECRETARY = os.path.join(ROOT, "tools", "secretary")
 DECIDE = ("Manager decides: accept (spec it, worker-ok) or reject "
@@ -60,8 +63,52 @@ def cost(d):
     return lines[-1].split(" ", 2)[2].strip() if lines else ""
 
 
+NOT_FACTS = {"comment.md", "posted", "cards.txt"}
+
+
+def keep_facts(d, day, comment):
+    """#2089: the evidence gate (#1607) wants an 'Evidence:' part. Copy
+    each fact file the comment cites by name (facts.md always) into the
+    kept-output dir, like tools/keep-output. Returns [(name, path)]."""
+    names = ["facts.md"] + [n for n in sorted(os.listdir(d))
+                            if n not in NOT_FACTS and n != "facts.md"
+                            and os.path.isfile(os.path.join(d, n))
+                            and n in comment]
+    out = []
+    kd = claim_gate.kept_dir()
+    try:
+        os.makedirs(kd, exist_ok=True)
+        for n in names:
+            with open(os.path.join(d, n), encoding="utf-8",
+                      errors="replace") as f:
+                text = f.read()
+            fd, path = tempfile.mkstemp(
+                prefix=time.strftime("%Y%m%d-%H%M%S-"), suffix=".txt",
+                dir=kd)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:  # plain-write: one-shot kept copy
+                f.write(f"$ cat {n}  (daily reflection {day})\n{text}\n"
+                        "exit: 0\n")
+            out.append((n, path))
+    except OSError:
+        pass
+    return out
+
+
+def evidence_part(kept):
+    """Comment tail: which file is which number, then the gate's list."""
+    if not kept:
+        return ""
+    names = ", ".join(f"{i} = `{n}`" for i, (n, _) in enumerate(kept, 1))
+    return (f"\nFact files kept as evidence (number: file): {names}\n\n"
+            "Evidence:\n" + "".join(f"{i}. {p}\n"
+                                     for i, (_, p) in enumerate(kept, 1)))
+
+
 HIDE = "would hide the open question"
 MARK = re.compile(r"<!--\s*ask:[^>]*-->")
+
+
+FILED = " (already filed)"  # #2098
 
 
 def open_marker(target, runner):
@@ -121,17 +168,27 @@ def main(argv, runner=run):
               f"{day}, manager scorecard (#325):\n\n{x}\n\nFind why "
               "it went over the limit and fix the cause.\n")
              for x in over_lines(score)]
+    not_filed = []  # #2098: other board errors; posted, then alerted
     for title, column, text in todo:
-        if any(x.endswith(" " + title) for x in cards):
+        if any(x.removesuffix(FILED).endswith(" " + title)
+               for x in cards):
             continue
         r = runner([BOARD, "add", column,
                     f"Reflection: {title}"[:120], text])
         m = re.search(r": #(\d+) ", r.stdout)
-        if r.returncode != 0 or not m:
-            print(f"error: board add: {r.stderr.strip()[-200:]}",
+        tw = re.search(r"#(\d+) looks like a twin",
+                       (r.stderr or "") + (r.stdout or ""))
+        if r.returncode != 0 and tw:
+            # #2098: the twin check is right; do not die on it.
+            cards.append(f"- #{tw.group(1)} {title}{FILED}")
+        elif r.returncode != 0 or not m:
+            print(f"error: board add: {(r.stderr or '').strip()[-200:]}",
                   file=sys.stderr)
-            return 2
-        cards.append(f"- #{m.group(1)} {title}")
+            not_filed.append(f"- {title}: "
+                             f"{(r.stderr or '').strip()[-120:]}")
+            continue
+        else:
+            cards.append(f"- #{m.group(1)} {title}")
         with open(made, "a") as f:
             f.write(cards[-1] + "\n")
     c = cost(d)
@@ -139,11 +196,29 @@ def main(argv, runner=run):
                + (f"{score}\n\n" if score else "") + f"{pat}\n\n"
                "## Cards (for the manager)\n\n"
                + ("\n".join(cards) or "None today.")
+               + ("\n\nNot filed:\n" + "\n".join(not_filed)
+                  if not_filed else "")
                + (f"\n\nCost: {c}" if c else "") + "\n")
     path = os.path.join(d, "comment.md")
+    kept = keep_facts(d, day, comment)
+    comment += evidence_part(kept)
     with open(path, "w", encoding="utf-8") as f:
         f.write(comment)
     r = runner([SECRETARY, "say", target, "-F", path])
+    dropped = []
+    if r.returncode != 0 and "evidence gate" in r.stderr:
+        # #2089: drop only the Evidence entries the gate named as bad;
+        # the alert below lists them, no silent drop.
+        keep_lines, lines = [], open(path, encoding="utf-8").readlines()
+        for ln in lines:
+            m = re.match(r"\d+\. (\S+)$", ln.strip())
+            if m and m.group(1) in r.stderr:
+                dropped.append(ln.strip())
+            else:
+                keep_lines.append(ln)
+        if dropped:
+            write_atomic(path, "".join(keep_lines))
+            r = runner([SECRETARY, "say", target, "-F", path])
     if r.returncode != 0 and HIDE in r.stderr:
         # #786: an open ask (e.g. QA "How to test") on the log issue.
         # Repeat its marker as the last line, once (secretary's advice).
@@ -163,10 +238,24 @@ def main(argv, runner=run):
                 f"daily reflection {day}: post refused"[:200],
                 f"The reflection comment for {day} was not posted "
                 f"on {target}: {r.stderr.strip()[-300:]}\nThe text "
-                f"is in {path}."])
+                f"is in {path}."
+                + ("\nRemoved Evidence lines: " + "; ".join(dropped)
+                   if dropped else "")])
         return 2
     with open(mark, "w") as f:
         f.write("\n".join(cards) + "\n")
+    if not_filed:
+        runner([SECRETARY, "add-local", "alert",
+                f"daily reflection {day}: cards not filed"[:200],
+                "board add refused these proposals (comment posted "
+                f"on {target}; a re-run retries them):\n"
+                + "\n".join(not_filed)])
+    if dropped:
+        runner([SECRETARY, "add-local", "alert",
+                f"daily reflection {day}: evidence lines removed"[:200],
+                f"The gate refused these Evidence lines; the comment on "
+                f"{target} was posted without them:\n"
+                + "\n".join(dropped)])
     print(f"{d}: posted {len(cards)} card(s) + comment on {target}")
     return 0
 

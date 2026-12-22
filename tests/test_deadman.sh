@@ -11,6 +11,8 @@ python3 -I tests/deadman/test_hc.py 2>&1 | tail -n 3
 [ "${PIPESTATUS[0]}" = 0 ] || fails=$((fails + 1))
 python3 -I tests/deadman/test_webpush.py 2>&1 | tail -n 3
 [ "${PIPESTATUS[0]}" = 0 ] || fails=$((fails + 1))
+python3 -I tests/deadman/test_subs_copy.py 2>&1 | tail -n 3
+[ "${PIPESTATUS[0]}" = 0 ] || fails=$((fails + 1))
 for s in deadman-stopped-clock vps-stopped; do
     out=$(tests/harness/run-scenario "$s"); rc=$?
     echo "$s: rc=$rc $out"
@@ -52,5 +54,17 @@ mut "webpush kind ignored" modules/deadman/channels.py 'self.TITLES.get(kind, "D
 mut "webpush error swallowed" modules/deadman/channels.py '            raise RuntimeError("; ".join(bad))' '            pass' -- python3 -I tests/deadman/test_webpush.py
 mut "ntfy skipped silently" modules/deadman/channels.py '            raise ValueError("ntfy channel %r removed' '            continue; raise ValueError("ntfy channel %r removed' -- python3 -I tests/deadman/test_webpush.py
 mut "webpush skips secret checks" modules/deadman/channels.py 'pem = read_secret(self.key_file).encode()' 'pem = open(self.key_file).read().strip().encode()' -- python3 -I tests/deadman/test_webpush.py
+mut "subs empty list accepted" modules/deadman/deadman-subs-record 'not 1 <= len(subs) <= MAX_SUBS' 'not 0 <= len(subs) <= MAX_SUBS' -- python3 -I tests/deadman/test_subs_copy.py
+mut "subs http endpoint accepted" modules/deadman/deadman-subs-record 'ep.startswith("https://")' 'ep.startswith("http")' -- python3 -I tests/deadman/test_subs_copy.py
+mut "subs extra fields kept" modules/deadman/deadman-subs-record 'set(s) == {"endpoint", "keys"}' 'True' -- python3 -I tests/deadman/test_subs_copy.py
+mut "subs size limit off" modules/deadman/deadman-subs-record '    if len(raw) > MAX_BYTES:' '    if False:' -- python3 -I tests/deadman/test_subs_copy.py
+mut "subs file mode 0644" modules/deadman/deadman-subs-record 'os.O_NOFOLLOW, 0o600)' 'os.O_NOFOLLOW, 0o644)' -- python3 -I tests/deadman/test_subs_copy.py
+mut "subs tmp symlink followed" modules/deadman/deadman-subs-record '    try:
+        os.unlink(tmp)
+    except FileNotFoundError:
+        pass
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)' '    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)' -- python3 -I tests/deadman/test_subs_copy.py
+mut "sender resends unchanged" modules/deadman/send-push-subs 'if open(sent).read().strip() == digest:' 'if False:' -- python3 -I tests/deadman/test_subs_copy.py
+mut "sender marks a failed send" modules/deadman/send-push-subs '    if r.returncode != 0:' '    if False:' -- python3 -I tests/deadman/test_subs_copy.py
 [ $fails = 0 ] && echo "ok: deadman tests" || echo "FAIL: $fails"
 exit $((fails > 0))

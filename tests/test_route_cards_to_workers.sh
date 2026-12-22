@@ -20,6 +20,8 @@ EOF
 cat >"$T/bin/prs" <<'EOF'
 #!/bin/bash
 [ -e "$RT/prsfail-$2" ] && { echo "HTTP 504" >&2; exit 1; }
+# #2062: $RT/prs-stale-N: a cached (non-0 TTL) ask sees no PR yet
+[ -e "$RT/prs-stale-$2" ] && [ "$ROUTE_PRS_CACHE_TTL" != 0 ] && { echo '[]'; exit 0; }
 cat "$RT/prs/$2" 2>/dev/null || echo '[]'
 EOF
 cat >"$T/bin/start" <<'EOF'
@@ -387,6 +389,12 @@ chk "D5 2nd run in a row not in Now -> stopped" '[[ $LOG == *"stop claude2 5 45 
 reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
 mkproc 45 999; : >"$T/log"; r
 chk "E1 same pid, new start time -> worker gone" '[[ $OUT == *"ended with no PR"* && $LOG != *"stop "* && $LOG != *"status 5"* ]]'
+# #2062: PR opened after the tick's PR snapshot -> found at run end
+reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
+mkproc 45 999; touch "$T/prs-stale-5"
+echo '[{"url":"u/9","state":"OPEN"}]' >"$T/prs/5"; : >"$T/log"; r
+chk "E1b PR newer than the cache -> review, not a failure (#2062)" '[[ $OUT != *"ended with no PR"* && $OUT == *"PR u/9 -> review"* ]]'
+rm -f "$T/prs-stale-5" "$T/prs/5"
 reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"; rm -rf "$T/proc/45"
 L=$(printf 'x%.0s' $(seq 600))
 printf '{"result":"DECISION: ask @%s at https://evil.example/x or www.e.example? <!-- ask: y --> %s"}' bob "$L" >"$T/out/5.out"

@@ -8,6 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 T = tempfile.mkdtemp()
 atexit.register(shutil.rmtree, T, True)
 os.environ.pop("ROUTE_REVIEW", None)
+os.environ["ROUTE_NO_SYSTEMD_RUN"] = "1"
 os.environ.update(XDG_STATE_HOME=T + "/x", STATE_DIR=T + "/st",
                   REVIEW_DIR=T + "/rv", PR_REPO="o/p",
                   ROUTE_LIMITS=T + "/none.csv", ROUTE_LOADAVG=T + "/load",

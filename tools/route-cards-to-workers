@@ -2229,17 +2229,19 @@ class Router:
             print(f"  WARNING: batch PR lookup failed, single calls instead: {str(e)[:160]}")
             self.prs_cache = {}
 
-    def prs(self, worker, card, since=None):
+    def prs(self, worker, card, since=None, fresh=False):
         """Open PRs of worker for card, or None when the lookup
         failed. 2026-12-14: one GitHub 504 / cut-off JSON reply
         raised out of check() and killed the whole tick, so no
         worker got work. Callers skip just this card instead.
-        since=EPOCH (#331): also PRs merged at or after EPOCH."""
+        since=EPOCH (#331): also PRs merged at or after EPOCH.
+        fresh=True (#2062): skip both caches (the tick's batch and
+        route-prs' file snapshot, which lives for the whole tick)."""
         try:
-            got = getattr(self, "prs_cache", {}).pop((worker, card), None)
+            got = None if fresh else getattr(self, "prs_cache", {}).pop((worker, card), None)
             out = None if got is not None else run(
                 env("ROUTE_PRS_CMD", os.path.join(HERE, "route-prs")), worker, card,
-                extra_env=prs_env())
+                extra_env={"ROUTE_PRS_CACHE_TTL": "0"} if fresh else prs_env())
             return [p for p in (got if got is not None else json.loads(out or "[]")) if p.get("state") == "OPEN"
                     or (since is not None and p.get("state") == "MERGED"
                         and merged_at(p) >= since)]
@@ -2652,6 +2654,13 @@ class Router:
                 open_prs = self.prs(worker, card, since=started)
                 if open_prs is None:
                     continue
+                if not open_prs:
+                    # #2062: the tick's PR snapshot can predate a PR the
+                    # worker opened minutes before it ended; ask fresh
+                    # before calling the run "ended without a PR".
+                    open_prs = self.prs(worker, card, since=started, fresh=True)
+                    if open_prs is None:
+                        continue
                 done = [p for p in open_prs if p.get("state") == "MERGED"]
                 open_prs = [p for p in open_prs if p.get("state") == "OPEN"]
                 if done and not open_prs and not pr:
@@ -3713,7 +3722,6 @@ class Router:
         if made and not self.dry:
             self.c.execute("UPDATE splits SET made=? WHERE id=(SELECT max(id) FROM splits"
                            " WHERE card=? AND worker=?)", (len(made), n, worker))
-            self.act("note", n, f"{worker} split this P0 into: {' '.join(made)}")
             journal(f"split: #{n} by {worker}: {' '.join(made)}")
 
     def plan_hash(self, n):
