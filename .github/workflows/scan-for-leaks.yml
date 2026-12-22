@@ -10,8 +10,10 @@
 #       secrets:
 #         denylist: ${{ secrets.PII_DENYLIST }}
 # Steps: deny-list scanner (tools/scan-for-private-data.py, fetched
-# at tools_sha), gitleaks on files, gitleaks on full history (an
-# old commit with a leak fails too). Reviewed false positives: the
+# at tools_sha), gitleaks on files, gitleaks on the full history
+# of the checked-out ref only (an old commit with a leak fails
+# too; other branches are the daily monitor's job, #2029, see
+# modules/monitoring/leak-scan). Reviewed false positives: the
 # caller's .gitleaksignore and tools/scan-allowlist.txt.
 # gitleaks: pinned release binary, SHA-256 checked (decision 0021).
 name: scan-for-leaks
@@ -75,4 +77,8 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$F" -C "$RUNNER_TEMP" gitleaks
           G="$RUNNER_TEMP/gitleaks"
           "$G" dir --no-banner --redact --exit-code 1 -i repo repo
-          "$G" git --no-banner --redact --exit-code 1 -i repo repo
+          # #2029: HEAD only; with --log-opts gitleaks adds no
+          # defaults, so repeat them. No quotes inside (gl 1153).
+          "$G" git --no-banner --redact --exit-code 1 \
+            --log-opts="--full-history --diff-filter=tuxdb HEAD" \
+            -i repo repo
