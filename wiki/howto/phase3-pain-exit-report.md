@@ -62,7 +62,7 @@ PASS pain-0033-session-overrun 1s
 33 scenarios: 33 pass, 0 fail, 0 skip
 ```
 
-The PAIN_E2E=1 test (runs every scenario inside it, plus the wrong-owner check: a wrong owner in a catalog copy fails only that RCA's scenario). Run it with `tools/run-pain-e2e` (#2137). It probes first (`tools/check-container-exec`: one trivial mounted script in podman). Probe ok: container run. Probe blocked (#1926): it prints the fallback line and runs host-direct. No podman or image: host-direct. Paste from a worker session:
+The PAIN_E2E=1 test (runs every scenario inside it, plus the wrong-owner check: a wrong owner in a catalog copy fails only that RCA's scenario):
 
 ```
 $ tools/run-pain-e2e
@@ -74,6 +74,8 @@ Ran 5 tests in 70.433s
 
 OK
 ```
+
+Run it with `tools/run-pain-e2e` (#2137). It probes first (`tools/check-container-exec`: one trivial mounted script in podman). Probe ok: container run. Probe blocked (#1926): it prints the fallback line above and runs host-direct. No podman or image: host-direct.
 
 The 5 tests include `test_all_pass`, which asserts "33 scenarios: 33 pass", and the wrong-owner check (only 0009 red). Test of the wrapper: `tests/test_run_pain_e2e.sh` (fake probes: ok -> container, blocked -> fallback line).
 
