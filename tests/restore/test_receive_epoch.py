@@ -42,7 +42,9 @@ class Epoch(T.Base):
 class ShipCarriesEpoch(unittest.TestCase):
     def test_manifest_has_epoch(self):
         import json, subprocess, tarfile, io, tempfile
-        t = tempfile.mkdtemp()
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        t = td.name
         db = os.path.join(t, "h.db")
         c = sqlite3.connect(db)
         c.execute("CREATE TABLE event (id INTEGER PRIMARY KEY)")
