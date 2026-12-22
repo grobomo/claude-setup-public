@@ -2,6 +2,7 @@
 Run: python3 -I tests/phase5/test_events_export.py"""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -53,6 +54,7 @@ def run(*a, env=None):
 class T(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
         self.j, self.l = seed(self.d)
         self.out = os.path.join(self.d, "state", "phase5-events.jsonl")
 
