@@ -199,6 +199,15 @@ elif timeout -k 10 20 "$B" sync-now >/dev/null 2>&1   # #219: Now = task lines
     rm -f "$ST/board-snapshot.txt.tmp"
     log "board list had no tags; kept the tagged snapshot (#390)" >/dev/null
   else
+    # #2168: log Pending approval enter/leave (needs an old snapshot)
+    [ -s "$ST/board-snapshot.txt" ] && python3 -I -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+import pending_moves as p
+r = lambda f: open(f, encoding="utf-8", errors="replace").read()
+p.log_moves(r(sys.argv[2]), r(sys.argv[3]), sys.argv[4])' \
+      "$(dirname "$0")/../../phase5" "$ST/board-snapshot.txt" \
+      "$ST/board-snapshot.txt.tmp" "$ST/pending-moves.jsonl" 2>/dev/null
     mv -f "$ST/board-snapshot.txt.tmp" "$ST/board-snapshot.txt"
     touch "$SF"
   fi

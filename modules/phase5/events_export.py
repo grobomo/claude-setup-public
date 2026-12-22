@@ -11,7 +11,10 @@ builds that file from what already exists:
       user_wait{item="oID"} at the sent time of an ask (outbox row with
       an "<!-- ask:" marker); user_done{item} at the first items row
       on the same repo+issue created after the ask (the user answered).
-      Pending-approval waits are not in the DB: not exported.
+  pending-moves.jsonl (STATE, written by pending_moves.py, #2168): a card
+      entering the board column "Pending approval" = user_wait{item=
+      "p<card>-<enter time>"}; leaving = user_done with the same item.
+      No leave line yet: the wait stays open.
   secretary-routed.log lines "TS routed item ID (kind) on #N to W":
       msg_in{key=ID} at TS (the inbound item the reply is measured from).
 Re-running never duplicates: the file is merged with its old lines and each
@@ -89,6 +92,27 @@ def from_secretary_db(db_path):
     return out
 
 
+def from_pending_moves(lines):
+    """user_wait / user_done from pending-moves.jsonl lines (#2168)."""
+    out, open_at = [], {}
+    rows = []
+    for l in lines:
+        try:
+            r = json.loads(l)
+            rows.append((int(r["at"]), r["move"] == "leave", int(r["card"])))
+        except (ValueError, KeyError, TypeError):
+            continue
+    for at, leave, card in sorted(rows):
+        if not leave:
+            open_at[card] = at
+            out.append({"type": "user_wait", "at": at,
+                        "data": {"item": "p%d-%d" % (card, at)}})
+        elif card in open_at:
+            k = "p%d-%d" % (card, open_at.pop(card))
+            out.append({"type": "user_done", "at": at, "data": {"item": k}})
+    return out
+
+
 def _line(e):
     return json.dumps(e, sort_keys=True, separators=(",", ":"))
 
@@ -100,9 +124,10 @@ def merge(old_lines, events):
     return sorted(seen, key=lambda l: (json.loads(l)["at"], l))
 
 
-def export(path, entries, log_lines, db_path=None):
+def export(path, entries, log_lines, db_path=None, move_lines=()):
     old = open(path, encoding="utf-8").read().splitlines() if os.path.exists(path) else []
-    lines = merge(old, from_journal(entries) + from_secretary_log(log_lines) + from_secretary_db(db_path))
+    lines = merge(old, from_journal(entries) + from_secretary_log(log_lines) + from_secretary_db(db_path)
+                  + from_pending_moves(move_lines))
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
