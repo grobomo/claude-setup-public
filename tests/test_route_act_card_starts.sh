@@ -38,7 +38,7 @@ check "6 verify-merged -> board verify --test" 'grep -q "^verify 5 --test" "$T/b
 touch "$T/nobody"; : > "$T/board.log"
 bash "$RA" verify-merged 5 u/pull/60 >/dev/null 2>&1
 check "7 no How to test -> --no-test" 'grep -q "^verify 5 --no-test" "$T/board.log"'
-: > "$T/board.log"; bash "$RA" verify-merged 5 nopr >/dev/null 2>&1; rc=$?
-check "8 bad PR url -> refused" '[ $rc -ne 0 ] && [ ! -s "$T/board.log" ]'
+: > "$T/board.log"
+check "8 bad PR url -> refused" '! bash "$RA" verify-merged 5 nopr >/dev/null 2>&1 && [ ! -s "$T/board.log" ]'
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
