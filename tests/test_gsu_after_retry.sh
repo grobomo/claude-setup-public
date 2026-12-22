@@ -60,7 +60,7 @@ python3 -I "$W" 2>/dev/null; python3 -I "$W" 2>/dev/null
 t "2e exit 0: one call, marked done" '[ "$(grep -c "^aq after 20261221-210000" "$T/calls")" = 1 ] && grep -qx 20261221-210000 "$T/state/gsu-after-seen"'
 
 # --- 3: note text
-t "3 note: no 'nothing failed'; names #1983; ok-skips not counted as a stop" 'grep -q "say --as L4 service OWNER/NAME#450 .*the check for #1983 failed" "$T/calls" && ! grep -q "nothing failed" "$T/calls"'
+t "3 note: no 'nothing failed'; names #1983, counts 1 skip; ok-skips not counted as a stop" 'grep -q "say --as L4 service OWNER/NAME#450 .*the check for #1983 failed, 1 step(s) skipped" "$T/calls" && ! grep -q "1635\|nothing failed: " "$T/calls"'
 mk 20261221-220000; printf '== step 3 skipped (check was ok): echo QUEUE-RESULT 1 FAILED\n' > "$GSU_LOGROOT/20261221-220000/run.log"
 : > "$T/calls"; python3 -I "$W" 2>/dev/null
 t "3b only (check was ok) skips -> every step passed" 'grep -q "finished (Approval queue: 5 card(s) (#450)): every step passed" "$T/calls"'

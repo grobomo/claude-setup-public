@@ -150,12 +150,12 @@ def skip_text(lines):
         m = SKIP_FAIL.match(l)
         if m and "#" + m.group(1) not in failed:
             failed.append("#" + m.group(1))
-    other = sum(1 for l in lines if SKIP.match(l) and "(check was fail)" in l)
-    if not failed and not other:
+    n = sum(1 for l in lines if SKIP.match(l) and "(check was fail)" in l)
+    if not n:
         return "every step passed"
-    names = " ".join(failed) if failed else "a card"
-    return (f"every step that ran passed; the check for {names} failed, "
-            "so its steps were skipped")
+    what = ("the check for " + " ".join(failed) + " failed") if failed \
+        else "a check failed"
+    return f"stopped at a check: {what}, {n} step(s) skipped, nothing else failed"
 
 
 def post_ok(run, d, lines, seen):
