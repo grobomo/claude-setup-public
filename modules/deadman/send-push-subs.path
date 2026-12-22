@@ -1,0 +1,11 @@
+# Draft (#2078): not installed. Main host user unit. Starts
+# send-push-subs.service when the app's push-subs.json changes
+# (systemd.path(5) PathChanged=). Set STATE_DIR at install.
+[Unit]
+Description=Copy push-subs.json to the VPS when it changes
+
+[Path]
+PathChanged=STATE_DIR/push-subs.json
+
+[Install]
+WantedBy=default.target

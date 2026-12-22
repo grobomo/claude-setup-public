@@ -43,7 +43,7 @@ monitoring/ssh-login-alert/login-alerts monitoring/ssh-login-alert/login-alerts-
 monitoring/ssh-login-alert/login-root-jobs monitoring/ssh-login-alert/login-root-jobs-failed
 network/private-ca/renew-server-cert
 browsing/forward-browser-log
-monitoring/cleanups/cleanups-failed clock/clock clock/clock-failed watchdog/watchdog watchdog/repair-run"
+monitoring/cleanups/cleanups-failed clock/clock clock/clock-failed watchdog/watchdog watchdog/repair-run deadman/send-push-subs"
 fails=0
 for f in $(cd "$R/modules" && find . -name '*.service' | sed 's|^\./||;s|\.service$||' | sort); do
   file=$R/modules/$f.service

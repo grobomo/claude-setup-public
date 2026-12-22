@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""send-push-subs (#2078, decision 0171): main host end of the push-subs.json
+copy. Started by send-push-subs.path when the app's push-subs.json changes
+(and hourly by its timer, as a retry). Sends the file on stdin to
+DEADMAN_SUBS_SEND_CMD (e.g. "ssh -T -i KEY -o BatchMode=yes USER@VPS", the
+key whose forced command is deadman-subs-record). It sends only when the
+content differs from the last copy the VPS accepted (sha256 kept in
+SENT_FILE), so the hourly run costs nothing when nothing changed.
+env PUSH_SUBS_FILE   the app's push-subs.json (required)
+    DEADMAN_SUBS_SEND_CMD (required)
+    SENT_FILE        default PUSH_SUBS_FILE + ".sent"
+Exit 0 sent or unchanged, 1 send failed (retried next run), 2 bad setup.
+"""
+import hashlib, os, shlex, subprocess, sys
+
+
+def main():
+    src = os.environ.get("PUSH_SUBS_FILE")
+    cmd = shlex.split(os.environ.get("DEADMAN_SUBS_SEND_CMD", ""))
+    if not src or not cmd:
+        print("send-push-subs: set PUSH_SUBS_FILE and DEADMAN_SUBS_SEND_CMD", file=sys.stderr)
+        return 2
+    sent = os.environ.get("SENT_FILE") or src + ".sent"
+    try:
+        data = open(src, "rb").read()
+    except OSError as e:
+        print("send-push-subs: cannot read %s: %s" % (src, e.strerror), file=sys.stderr)
+        return 2
+    digest = hashlib.sha256(data).hexdigest()
+    try:
+        if open(sent).read().strip() == digest:
+            print("send-push-subs: unchanged")
+            return 0
+    except OSError:
+        pass
+    try:
+        r = subprocess.run(cmd, input=data, capture_output=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print("send-push-subs: send failed: %s" % type(e).__name__, file=sys.stderr)
+        return 1
+    if r.returncode != 0:
+        err = r.stderr.decode("utf-8", "replace").strip()[:300]
+        print("send-push-subs: VPS refused (rc %d): %s" % (r.returncode, err), file=sys.stderr)
+        return 1
+    with open(sent + ".tmp", "w") as f:
+        f.write(digest + "\n")
+    os.replace(sent + ".tmp", sent)
+    print("send-push-subs: sent")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
