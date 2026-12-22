@@ -68,3 +68,18 @@ forward-browser-log.timer	retire	on-demand-app
 save-personal-configs.timer	retire	hub-backup-replaces
 cleanups.timer	keep	cleanups
 security-checks.timer	keep	security
+# --- #2208: the last 8 unmarked timers (step 6a of #1728) ---
+# phase5 shadow ticks: the hub runs the work after each pair cut-over, so the old shadow tick goes (howto cutover-builds-pair, cutover-review-pair, cutover-replies-pair)
+phase5-builds-tick.timer	retire	hub-dispatcher-replaces
+phase5-planner-tick.timer	retire	hub-dispatcher-replaces
+phase5-review-tick.timer	retire	hub-dispatcher-replaces
+phase5-shadow-tick.timer	retire	hub-dispatcher-replaces
+# phase5-export-events feeds tools/phase5-measure for the 3-clean-day gate (howto export-phase5-events); retire when the last pair has cut over
+phase5-export-events.timer	retire	hub-dispatcher-replaces
+# deadman-check must keep alerting on the VPS (plan phase 7, plan phase 2 step 3): the alert stays, but 6b runs it from the deadman's one timer (count max 12 needs it)
+deadman-check.timer	fold	deadman
+# send-push-subs: hourly copy of push-subs.json (modules/deadman/README.md); step 6b folds it into the clock tick
+send-push-subs.timer	fold	clock
+# restore-preflight: daily restore check on the VPS (howto install-vps-restore); step 6b makes it a watchdog check
+restore-preflight.timer	fold	watchdog
+# Note (6b): with all 8 marked keep=12 (max 12). Step 6b folds deadman-check into the deadman's single timer; if it cannot, fold login-alerts into security-checks instead.
