@@ -3,7 +3,8 @@
 # Usage: phase5-measure --targets [--events FILE] [--now T] [--slots N]
 #        phase5-measure --clean PAIR [--events FILE] [--now T] [--slots N]
 # PAIR: replies, review, builds. FILE: hub events, one JSON object per
-# line (default $PHASE5_EVENTS). T: epoch seconds (default: last event).
+# line (default $PHASE5_EVENTS, else
+# STATE/phase5-events.jsonl from tools/phase5-export-events). T: epoch seconds (default: last event).
 # Targets use the last 24 h before T. Exit 0 = all targets hold / pair done.
 here=$(dirname "$(readlink -f "$0")")
 exec python3 -I - "$here/../modules/phase5" "$@" <<'PY'
@@ -16,9 +17,10 @@ pair = a[1] if mode == "--clean" and len(a) > 1 else None
 opt = dict(zip(a[1:], a[2:])) if mode == "--targets" else dict(zip(a[2:], a[3:]))
 if mode not in ("--targets", "--clean") or (mode == "--clean" and pair not in m.ROLES):
     sys.exit("usage: phase5-measure --targets | --clean PAIR [--events FILE] [--now T] [--slots N]")
-path = opt.get("--events") or os.environ.get("PHASE5_EVENTS")
-if not path:
-    sys.exit("phase5-measure: need --events FILE or PHASE5_EVENTS")
+import events_export
+path = opt.get("--events") or events_export.default_path()
+if not os.path.exists(path):
+    sys.exit("phase5-measure: no events file %s (run tools/phase5-export-events)" % path)
 ev = [json.loads(l) for l in open(path) if l.strip()]
 for e in ev:
     e.setdefault("data", {})
