@@ -1,3 +1,4 @@
+# path-audit: ok audited in #535, no bare ~/.local/bin tool
 [Unit]
 Description=Comms web app on the WireGuard address (claude-setup #74)
 After=network-online.target

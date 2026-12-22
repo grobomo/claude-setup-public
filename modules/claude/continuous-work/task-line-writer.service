@@ -1,3 +1,4 @@
+# path-audit: needs
 # Set the task line from the manager's transcript (#545).
 # Triggered by task-line-writer.timer. Read-only on the
 # session; one Haiku call at most, only when it changed.

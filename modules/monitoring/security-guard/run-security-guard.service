@@ -1,3 +1,4 @@
+# path-audit: ok audited in #535, no bare ~/.local/bin tool
 [Unit]
 Description=Security guard: compare security boundaries with the approved baseline (#258)
 

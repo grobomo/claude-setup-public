@@ -2,8 +2,8 @@
 # A && B || C below: A is only tests (or ok, which
 # returns 0), so C runs only when a test fails.
 # shellcheck disable=SC2015
-# Tests for private-ca scripts (#183). Needs openssl; run in
-# the test container. Temp dirs only. Doc IPs (RFC 5737).
+# Tests for private-ca scripts (#183). Needs the host's distro openssl.
+# Temp dirs only. Doc IPs (RFC 5737).
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export TLS_DIR="$T"/tls ROOT_CA_DIR="$T"/root ROOT_PASS=testpass
