@@ -14,6 +14,7 @@ RESP = os.path.join(ROOT, "modules", "pain", "responder.py")
 sys.path.insert(0, os.path.join(ROOT, "tests", "harness"))
 sys.path.insert(0, os.path.join(ROOT, "modules", "pain"))
 import hubclient, responder  # noqa: E402
+os.environ["HUB_AGENT_TOKEN"] = "pain.responder"  # in-process calls; subprocesses inherit it (#1992)
 
 CAT = json.load(open(os.path.join(ROOT, "modules", "pain", "catalog.json")))
 # spelled out, not read back from the catalog: a catalog edit shows as a red test
@@ -75,7 +76,7 @@ class Responder(unittest.TestCase):
             return f.read().split()[0::2]
 
     def spawn(self, name, once=True):
-        env = dict(os.environ, PAIN_RUNBOOK_DIR=self.rb)
+        env = dict(os.environ, PAIN_RUNBOOK_DIR=self.rb, HUB_AGENT_TOKEN="pain.responder")
         p = subprocess.Popen([sys.executable, "-I", RESP, "--socket", self.sock, "--name", name]
                              + (["--once"] if once else []), env=env, stderr=subprocess.DEVNULL, start_new_session=True)
         self.procs.append(p)

@@ -32,6 +32,7 @@ if [ -n "$kind" ]; then
     tmp=$(mktemp -d) || exit 1
     trap 'rm -rf "$tmp"' EXIT
     cp -r "$repo/modules/pain" "$tmp/pain" && rm -rf "$tmp/pain/__pycache__"
+    mkdir "$tmp/hub" && cp "$repo/modules/hub/client_env.py" "$tmp/hub/"  # responder needs it (#1992)
     python3 -I - "$tmp/pain/catalog.json" "$kind" <<'PY' || { echo "FAIL: no kind '$kind' in the catalog" >&2; exit 2; }
 import json, sys
 p, k = sys.argv[1:3]

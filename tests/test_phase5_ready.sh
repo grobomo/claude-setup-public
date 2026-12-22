@@ -18,7 +18,7 @@ mkdir -p "$T/root"
   mkdir -p "$T/root/$(dirname "$p")"; : >"$T/root/$p"; done)
 setup() { rm -f "$T"/cut-bad "$T"/down-*; echo "{\"written_at\": $((NOW-60))}" >"$T/mirror.json"; }
 # shellcheck disable=SC2034  # RC is read inside chk eval strings
-run() { OUT=$(HUB_SOCKET=$T/hub.sock HUB_MIRROR=$T/mirror.json PHASE5_CUTOVER=$T/cutover \
+run() { OUT=$(HUB_AGENT_TOKEN=phase5-ready HUB_SOCKET=$T/hub.sock HUB_MIRROR=$T/mirror.json PHASE5_CUTOVER=$T/cutover \
   PHASE5_SYSTEMCTL=$T/systemctl PHASE5_ROOT=$T/root PHASE5_NOW=$NOW python3 "$S" "$@" 2>&1); RC=$?; }
 has() { grep -qF -- "$1" <<<"$OUT"; }
 setup

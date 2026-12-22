@@ -14,6 +14,7 @@ here = os.path.dirname(os.path.realpath(__file__))
 root = os.path.join(here, "..", "..")
 sys.path.insert(0, here)
 import hubclient  # noqa: E402
+os.environ.setdefault("HUB_AGENT_TOKEN", "pain.responder")  # test hub token (#1992)
 
 pain = os.environ.get("PAIN_MODULE_DIR") or os.path.join(root, "modules", "pain")  # a test points it at a mutated copy
 scn, sock = sys.argv[1], os.environ["HUB_SOCK"]

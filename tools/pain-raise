@@ -10,7 +10,9 @@ Fingerprint: modules/pain/fingerprint.py unless --fingerprint. Every POST
 carries an idempotency key (--key, else a new random one), reused on each
 retry and on the spool replay, so a repeat stores once. Hub down: retry with
 backoff for --retry-s seconds, then spool (modules/pain/spool.py), exit 0.
-A successful raise also drains the spool. Socket: --socket or HUB_SOCKET.
+A successful raise also drains the spool. Socket and token: modules/hub/client_env.py
+(--socket, else HUB_SOCKET, else /run/claude-hub/hub.sock; a missing socket
+file is "hub down").
 Exit: 0 stored or spooled, 2 bad args, 1 hub refused (4xx).
 Plan: wiki/plans/rebuild-phase-3.md. Nothing calls it live yet (Phase 5).
 """
@@ -18,7 +20,8 @@ import argparse, http.client, json, os, socket, sys, time, uuid
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, os.path.join(ROOT, "modules", "pain"))
-import fingerprint, spool  # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, "modules", "hub"))
+import client_env, fingerprint, spool  # noqa: E402
 
 MAX_EVIDENCE = 2000
 
@@ -38,12 +41,12 @@ class Refused(Exception):
     pass
 
 
-def post(sock, key, body):
+def post(sock, key, body, tok):
     """True when stored (2xx). False when the hub is unreachable or 5xx. Refused on 4xx."""
     try:
         c = _Conn(sock)
         c.request("POST", "/pain", body=json.dumps(body), headers={
-            "X-Agent-Token": os.environ.get("HUB_AGENT_TOKEN", "pain-raise"),
+            "X-Agent-Token": tok,
             "Idempotency-Key": key, "Content-Type": "application/json"})
         r = c.getresponse()
         raw = r.read().decode("utf-8", "replace")
@@ -78,13 +81,16 @@ def main(argv=None):
     ap.add_argument("--text")
     ap.add_argument("--fingerprint")
     ap.add_argument("--key")
-    ap.add_argument("--socket", default=os.environ.get("HUB_SOCKET"))
+    ap.add_argument("--socket", default=client_env.socket_path())
     ap.add_argument("--retry-s", type=float, default=120)
     ap.add_argument("--drain", action="store_true")
     a = ap.parse_args(argv)
-    if not a.socket:
-        ap.error("--socket or HUB_SOCKET is required")
-    send = lambda k, b: post(a.socket, k, b)  # noqa: E731
+    try:
+        tok = client_env.token()
+    except client_env.ClientEnvError as e:
+        print("pain-raise: %s" % e, file=sys.stderr)
+        return 2
+    send = lambda k, b: post(a.socket, k, b, tok)  # noqa: E731
 
     def replay(k, b):  # a refused spooled signal is dropped with a log line, never retried forever
         try:

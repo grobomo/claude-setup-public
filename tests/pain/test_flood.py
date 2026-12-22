@@ -7,6 +7,7 @@ import json, os, sys, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _stub  # noqa: E402
 import diagnose, responder, storm  # noqa: E402
+os.environ.setdefault("HUB_AGENT_TOKEN", "pain.responder")  # test hub token (#1992)
 
 CAT = json.load(open(os.path.join(_stub.PAIN, "catalog.json")))
 # spelled out, not read back from the catalog

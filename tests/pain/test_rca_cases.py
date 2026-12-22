@@ -39,6 +39,8 @@ class RcaCases(unittest.TestCase):
         self.addCleanup(shutil.rmtree, tmp, True)
         pain = os.path.join(tmp, "pain")
         shutil.copytree(os.path.join(ROOT, "modules", "pain"), pain, ignore=shutil.ignore_patterns("__pycache__"))
+        os.mkdir(os.path.join(tmp, "hub"))  # responder imports ../hub/client_env.py (#1992)
+        shutil.copy(os.path.join(ROOT, "modules", "hub", "client_env.py"), os.path.join(tmp, "hub"))
         p = os.path.join(pain, "catalog.json")
         cat = json.load(open(p))
         cat["kinds"][kind]["owner"] = owner
