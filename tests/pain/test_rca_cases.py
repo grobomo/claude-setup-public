@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One harness scenario per RCA, checked against the pain catalog (#1911).
 usage: python3 -I tests/pain/test_rca_cases.py
-PAIN_E2E=1 also runs all 32 scenarios (about a minute); PAIN_E2E_TARGET=hub runs
+PAIN_E2E=1 also runs all 33 scenarios (about a minute); PAIN_E2E_TARGET=hub runs
 them on the real hub; PAIN_E2E_CONTAINER=1 runs them in podman.
 Default: the generated directories are current, plus one scenario and a mutation.
 """
@@ -67,7 +67,7 @@ class RcaCases(unittest.TestCase):
             opts += ["--container"]
         r = subprocess.run([ALL, "--only", "pain-*", *opts], env=ENV, capture_output=True, text=True, timeout=600)
         self.assertEqual(r.returncode, 0, r.stdout[-2000:])
-        self.assertIn("32 scenarios: 32 pass", r.stdout)
+        self.assertIn("33 scenarios: 33 pass", r.stdout)
 
 
 if __name__ == "__main__":
