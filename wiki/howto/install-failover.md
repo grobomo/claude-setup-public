@@ -80,6 +80,8 @@ Then the key (a public key, not a secret, but it comes from the VPS): on the VPS
 
 Write the sudo plan first (the exact lines). Check: the installer ends `Done:`; `sudo visudo -c` is ok; from the VPS, `ssh -T claude-fence@MAIN` stops the two units and `fence.role` reads `fenced`; any other command over that key does the same one thing. Undo: `install-failover.sh --undo` (sudoers, key, user, home).
 
+On SELinux enforcing hosts sshd must be able to read an `authorized_keys` file under `/var/lib`. The live ssh test above is the check; if it is refused, look at `ausearch -m avc -ts recent`.
+
 ### 4. Provider console power-off
 
 Confirm that the main host can be powered off from the VPS provider's panel or API, and write the steps here (no secrets, no host names). This is the only fence that works on a partitioned host. Test it once in a quiet hour. Promotion waits for `--old-host-off WHO` when ssh cannot reach the old host (decided 2026-12-22: no promotion until the old host is confirmed off).

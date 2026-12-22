@@ -16,12 +16,23 @@ missing db is a warning, not a failure: the stopped units are the real fence.
 env: FENCE_STOP_CLOCK_CMD (systemctl stop claude-hub.timer), FENCE_STOP_HUB_CMD
 (systemctl stop claude-hub.service), FENCE_DB (/var/lib/claude-hub/hub.db).
 Commands are split like a shell and run without one.
+As root (the sudo case) these env vars are ignored with a warning: the
+defaults are used, so a caller cannot choose the commands or the db.
 """
 import os, shlex, sqlite3, subprocess, sys
 
 
+def env_or(name, default):
+    """Env override for tests; refused when running as root."""
+    v = os.environ.get(name)
+    if v and os.geteuid() == 0:
+        print("fence-self: warning: %s ignored as root" % name, file=sys.stderr)
+        return default
+    return v or default
+
+
 def run_cmd(name, default):
-    argv = shlex.split(os.environ.get(name) or default)
+    argv = shlex.split(env_or(name, default))
     try:
         r = subprocess.run(argv, capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.TimeoutExpired) as e:
@@ -57,7 +68,7 @@ def main(argv):
         return 1
     errs = [run_cmd("FENCE_STOP_CLOCK_CMD", "systemctl stop claude-hub.timer"),
             run_cmd("FENCE_STOP_HUB_CMD", "systemctl stop claude-hub.service"),
-            set_fenced(os.environ.get("FENCE_DB") or "/var/lib/claude-hub/hub.db")]
+            set_fenced(env_or("FENCE_DB", "/var/lib/claude-hub/hub.db"))]
     errs = [e for e in errs if e]
     for e in errs:
         print("fence-self: %s" % e, file=sys.stderr)
