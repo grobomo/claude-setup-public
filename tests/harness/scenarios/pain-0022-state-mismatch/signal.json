@@ -1,0 +1,8 @@
+{
+ "source": "rca.0022",
+ "kind": "state_mismatch",
+ "severity": 1,
+ "subject": "manager task line",
+ "text": "task line named a card not in Now",
+ "evidence": "wiki/rca 0022: task line named a card not in Now"
+}

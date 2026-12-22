@@ -11,4 +11,5 @@ Environment=SAY=%h/claude-setup/tools/secretary
 # whose env file is missing is skipped: that alert is not installed.
 ExecStart=%h/claude-setup/modules/monitoring/ssh-login-alert/run-login-jobs %t/login-alerts.lock %h/.local/state/claude-setup/login-alerts \
   "post-ssh-logins 0 %h/.config/claude-setup/ssh-login-alert.env set -a; . %h/.config/claude-setup/ssh-login-alert.env; set +a; exec /usr/bin/python3 -I %h/claude-setup/modules/monitoring/ssh-login-alert/post-ssh-logins.py" \
-  "post-vpn-logins 0 %h/.config/claude-setup/vpn-login-alert.env set -a; . %h/.config/claude-setup/vpn-login-alert.env; set +a; exec /usr/bin/python3 -I %h/claude-setup/modules/monitoring/vpn-login-alert/post-vpn-logins.py"
+  "post-vpn-logins 0 %h/.config/claude-setup/vpn-login-alert.env set -a; . %h/.config/claude-setup/vpn-login-alert.env; set +a; exec /usr/bin/python3 -I %h/claude-setup/modules/monitoring/vpn-login-alert/post-vpn-logins.py" \
+  "run-security-guard 900 %h/.config/claude-setup/security-guard.env set -a; . %h/.config/claude-setup/security-guard.env; set +a; /usr/bin/python3 -I %h/claude-setup/modules/monitoring/security-guard/check-security-drift.py check --report \"$$GUARD_REPORT\" --chats %h/.local/state/claude-setup/receptionist-chats.jsonl --activity %h/.claude/projects:%h/.local/state/claude-setup/firewall-hook.log; [ $$? -le 1 ]"

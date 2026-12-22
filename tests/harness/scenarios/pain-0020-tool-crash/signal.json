@@ -1,0 +1,8 @@
+{
+ "source": "rca.0020",
+ "kind": "tool_crash",
+ "severity": 2,
+ "subject": "tools/route-cards-to-workers",
+ "text": "router crashed on an empty usage percent",
+ "evidence": "wiki/rca 0020: router crashed on an empty usage percent"
+}

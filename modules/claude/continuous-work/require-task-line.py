@@ -14,6 +14,11 @@ Done, a PR: not in the snapshot) the same commands only. A
 secretary hand-off line is exempt. Fails open when the snapshot is
 missing or older than SNAP_MAX_S (a stale board must not block).
 
+#1925: once the board switch is new (tools/cutover is-new board) the
+task-line files are no longer written (#1858), so a missing task line
+cannot deny: exit 0. old, or a switch that cannot be read, keeps the
+rules above. Env (tests): CUTOVER_STATE.
+
 Skipped: headless `claude -p` runs (keep-working-on-stop.py
 headless()). Workers do not run install-continuous-work.sh, so they
 never get this hook.
@@ -141,12 +146,22 @@ def allowed_command(command):
         for s in segs)
 
 
+def switched_off():
+    """#1925: board switch new or retired -> no task line is written,
+    so none is required. Unreadable switch reads old (cutover.get)."""
+    sys.path.insert(0, os.path.join(HERE, "..", "..", "cutover"))
+    import cutover
+    return cutover.is_new("board")
+
+
 def main():
     try:
         data = json.load(sys.stdin)
     except (ValueError, OSError):
         return 0
     try:
+        if switched_off():
+            return 0
         task = task_line()
         why = off_now(task) if task else MSG
         if why is None or headless():

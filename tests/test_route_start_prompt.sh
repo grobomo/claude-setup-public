@@ -24,6 +24,9 @@ else no "prompt lacks --fix-stat"; fi
 if grep -qF 'git push` with Bash run_in_background: true' "$P"
 then ok "prompt: push in background (#1504)"
 else no "prompt lacks background push"; fi
+if grep -qF 'secrets, deploy, a decision) goes under ## Needs the manager' "$P"
+then ok "prompt names the manager heading (#1961)"
+else no "prompt lacks the manager heading"; fi
 # #1217: a this-host card says "manager host" (a role, never a hostname)
 out=$(python3 -I - <<'PYEOF'
 import importlib.machinery as m, importlib.util as u, sys
@@ -88,5 +91,25 @@ PYEOF
 if [ "$out" = "wip/claude6/5-x None None None None True False" ]
 then ok "wip line: resumed+ahead only; fresh, merged-in, absent get none (#1544)"
 else no "wip line cases wrong: $out"; fi
+# #1782: saved branch from any worker, newest first, done PRs skipped
+out=$(python3 -I - <<'PYEOF'
+import importlib.machinery as m, importlib.util as u, sys
+sys.path.insert(0, "tools")
+l = m.SourceFileLoader("rs", "tools/route-start"); mod = u.module_from_spec(u.spec_from_loader("rs", l)); l.exec_module(mod)
+mod.config = lambda k: "o/r"
+names = "claude4/7-new\nclaude5/7-old\nevil/7-x;rm\nclaude2/77-y\n"
+mod.gh = lambda *a: names if "graphql" in a else ""
+r = []
+mod.pr_done = lambda b: False;               r.append(mod.saved_branch("claude5", "7"))
+mod.pr_done = lambda b: b == "claude4/7-new"; r.append(mod.saved_branch("claude5", "7"))
+mod.pr_done = lambda b: True;                r.append(mod.saved_branch("claude5", "7"))
+def die(*a): raise SystemExit(1)
+mod.gh = die;                                r.append(mod.saved_branch("claude5", "7"))
+print(*r)
+PYEOF
+)
+if [ "$out" = "claude4/7-new claude5/7-old None None" ]
+then ok "saved branch: any worker, newest wins, done/odd skipped (#1782)"
+else no "saved branch lookup wrong: $out"; fi
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

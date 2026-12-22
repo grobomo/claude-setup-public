@@ -1,0 +1,8 @@
+{
+ "source": "rca.0009",
+ "kind": "handoff_missing",
+ "severity": 2,
+ "subject": "restart handoff",
+ "text": "handoff archived on compaction",
+ "evidence": "wiki/rca 0009: handoff archived on compaction"
+}

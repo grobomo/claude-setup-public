@@ -132,6 +132,24 @@ else:
                    "Working; no step reported yet"})
 PY
 }
+# card_start N: #2009 one row {"t": epoch, "card": N} per start in
+# STATE_DIR/card-starts.jsonl, the source of tools/measure-cards-with-pr.
+# A repeat of the same card within 10 min adds no row (actions repeat).
+# Never fails the action: a log problem only warns.
+card_start() {
+  local f t last
+  f=$(dirname "$S")/card-starts.jsonl
+  t=$(date +%s)
+  last=$(tail -n 1 "$f" 2>/dev/null)
+  case $last in
+    "{\"t\": "*", \"card\": $1}")
+      last=${last#\{\"t\": }; last=${last%%,*}
+      [[ $last =~ ^[0-9]+$ ]] && [ $((t - last)) -lt 600 ] && return 0 ;;
+  esac
+  printf '{"t": %s, "card": %s}\n' "$t" "$1" >>"$f" ||
+    echo "route-act: #$1 card-starts.jsonl not written" >&2
+  return 0
+}
 case $act in
   note)
     [ $# -ge 3 ] || usage; repo
@@ -159,6 +177,7 @@ case $act in
   now)
     [ $# -eq 3 ] || usage; worker "$3"
     status "$n" "$3" start
+    card_start "$n"
     # #1555: the router waits on this call, and board agent +
     # sync-now took ~64 s. The task line (Now's one way in, #219)
     # is already written; sync-now runs detached and its focus

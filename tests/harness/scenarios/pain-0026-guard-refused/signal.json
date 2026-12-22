@@ -1,0 +1,8 @@
+{
+ "source": "rca.0026",
+ "kind": "guard_refused",
+ "severity": 1,
+ "subject": "daily reflection",
+ "text": "comment refused: bare code fence",
+ "evidence": "wiki/rca 0026: comment refused: bare code fence"
+}

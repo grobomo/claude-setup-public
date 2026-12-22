@@ -1,4 +1,6 @@
 #!/bin/sh
+# deploy-rerun: no
+# (installs worker units for whoever runs it: route-start runs it as each worker, not deploy-main)
 # install-worker-user-units.sh (#1202): each worker installs its own
 # systemd user units from worker-user-units.txt. Idempotent: copies
 # NAME.service / NAME.timer to ~/.config/systemd/user/ only when the

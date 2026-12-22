@@ -10,6 +10,7 @@ PAIN = os.path.join(ROOT, "modules", "pain")
 sys.path.insert(0, os.path.join(ROOT, "tests", "harness"))
 sys.path.insert(0, PAIN)
 import hubclient, responder  # noqa: E402
+os.environ.setdefault("HUB_AGENT_TOKEN", "pain.responder")  # test hub token (#1992)
 
 CAT = json.load(open(os.path.join(PAIN, "catalog.json")))
 NAMES = ["retry-task", "restart-unit", "resync-from-hub", "requeue-review", "freeze-merges", "restore-handoff",

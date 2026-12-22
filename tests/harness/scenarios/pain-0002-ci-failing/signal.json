@@ -1,0 +1,8 @@
+{
+ "source": "rca.0002",
+ "kind": "ci_failing",
+ "severity": 2,
+ "subject": "job e2e-log",
+ "text": "logging role failed: ca_cert path empty",
+ "evidence": "wiki/rca 0002: logging role failed: ca_cert path empty"
+}

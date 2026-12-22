@@ -1097,6 +1097,69 @@ def p0_unlabeled_check(verdict, cards, p0, dry):
     return nums
 
 
+def p0_flag_held(cards, p0):
+    """#2016: open p0-of-N cards with the manager label whose newest
+    worker-flags row is kind "flag": [(card, flag epoch)], sorted."""
+    n = p0["card"]
+    lab = f"p0-of-{n}"
+    held = {x["number"] for x in cards
+            if x.get("state") == "OPEN" and lab in x.get("labels", [])
+            and "manager" in x.get("labels", [])}
+    last = {}
+    try:
+        with open(env("ROUTE_FLAGS", os.path.join(STATE, "worker-flags.jsonl"))) as f:
+            for line in f:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(row, dict) and row.get("card") in held:
+                    last[row["card"]] = row
+    except OSError:
+        return []
+    return sorted((c, int(r.get("t") or 0)) for c, r in last.items()
+                  if r.get("kind") == "flag")
+
+
+def p0_flag_held_check(verdict, cards, p0, dry):
+    """#2016: while a worker waits in p0-standby, a P0 sub-card held by an
+    unanswered worker FLAG is a line each tick and one secretary p0 item
+    per flag (STATE/P0-flag-held holds "P0card:card:t" keys; a new flag
+    row has a new t, so it raises again). The Stop hook shows a flag once
+    and a session restart loses it; this item stays until answered."""
+    if not p0 or not any((v or {}).get("state") == "p0-standby" for v in verdict.values()):
+        return []
+    n = p0["card"]
+    held = p0_flag_held(cards, p0)
+    for c, t in held:
+        print(f"#{c} held by a worker FLAG under #{n}")
+    mark = os.path.join(p0_dir(), "P0-flag-held")
+    try:
+        with open(mark) as f:
+            done = set(f.read().split())
+    except OSError:
+        done = set()
+    new = [(c, t) for c, t in held if f"{n}:{c}:{t}" not in done]
+    if not new or dry:
+        return held
+    sec = env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary"))
+    for c, t in new:
+        when = time.strftime("%H:%M %Z", time.localtime(t))
+        try:
+            run(sec, "add-local", "p0",
+                f"P0 #{n}: #{c} held by a worker FLAG since {when}",
+                f"P0 #{n}: #{c} held by a worker FLAG since {when}; answer "
+                f"with tools/answer-flag {c} TEXT")
+        except (RuntimeError, subprocess.SubprocessError, OSError) as e:
+            print(f"#{c}: flag-held item not queued ({e}); retry next tick")
+            continue
+        done.add(f"{n}:{c}:{t}")
+        with open(mark + ".tmp", "w") as f:
+            f.write("\n".join(sorted(done)) + "\n")
+        os.replace(mark + ".tmp", mark)
+    return held
+
+
 def p0_mark(p0, pending, dry):
     """#467: STATE/P0-pending exists while the P0 has no startable card
     (the comms app shows "waiting for plan"). The first pending tick of
@@ -2795,8 +2858,14 @@ class Router:
                 continue
             adopt = (p.get("fix") == "conflict" and card in queued
                      and (p.get("ok_head") or self.has_ok(p["url"], p.get("head") or "")))
-            if not adopt and (not p.get("changes") or p.get("fix")):
+            # #1791: a send-back that also conflicts gets its fix run
+            # (rebase first, then the review items); red CI stays held
+            both = p.get("changes") and p.get("fix") == "conflict"
+            if not adopt and not both and (not p.get("changes") or p.get("fix")):
                 continue
+            if both:
+                print(f"{w}: standby-fix orphan PR {p['number']} (#{card}):"
+                      " conflict and changes")
             if adopt:
                 print(f"{w}: adopt under P0: conflict rebase only (#1649),"
                       f" PR {p['number']} (#{card})")
@@ -3533,7 +3602,7 @@ class Router:
             print(f"split #{n} {worker}: no usable JSON block ({type(e).__name__}); no cards")
             return
         if not items:
-            self.split_nothing(n, worker)
+            self.split_nothing(n, worker, cards)
             return
         label = f"p0-of-{n}"
         have = {" ".join(str(x.get("title") or "").lower().split()) for x in cards}
@@ -3577,7 +3646,7 @@ class Router:
             except RuntimeError as e:
                 print(f"  WARNING: card not created: {e}")
         if not made:  # #1745: all dropped or over the cap
-            self.split_nothing(n, worker)
+            self.split_nothing(n, worker, cards)
         if made and not self.dry:
             self.c.execute("UPDATE splits SET made=? WHERE id=(SELECT max(id) FROM splits"
                            " WHERE card=? AND worker=?)", (len(made), n, worker))
@@ -3586,14 +3655,15 @@ class Router:
 
     def plan_hash(self, n):
         """#1745: short hash of the newest comment of card n that starts
-        with "Plan:" (after an optional "[L4]" tag), read with read-card;
+        with "Plan:" (after an optional tag "[L4 ...]": "[L4]" or the
+        secretary's "[L4 claude]", #1907), read with read-card;
         "none" when it has no Plan comment, None when the read failed."""
         try:
             txt = run(env("ROUTE_CARDBODY_CMD", os.path.join(HERE, "read-card")), n)
         except (RuntimeError, subprocess.SubprocessError, OSError):
             return None
         blocks = re.split(r"(?m)^\[comment by [^\]\n]*\]\n", txt or "")[1:]
-        plans = [b for b in blocks if re.match(r"\s*(\[L4\]\s*)?Plan:", b)]
+        plans = [b for b in blocks if re.match(r"\s*(\[L4[^\]\n]*\]\s*)?Plan:", b)]
         if not plans:
             return "none"
         return hashlib.sha1(plans[-1].strip().encode("utf-8", "replace")).hexdigest()[:12]
@@ -3617,25 +3687,40 @@ class Router:
             json.dump(mem, f)
         os.replace(path + ".tmp", path)
 
-    def split_nothing(self, n, worker):
+    def split_sig(self, n, cards):
+        """#1927: the open p0-of-N cards in Queued/Now. A merged p0-of-N PR
+        closes its card, so the set changes when work lands or starts."""
+        return sorted(x["number"] for x in cards or []
+                      if f"p0-of-{n}" in x.get("labels", []) and x.get("state") == "OPEN"
+                      and x.get("status") in ("Queued", "Now"))
+
+    def split_nothing(self, n, worker, cards=None):
         """#1745: a split that made no cards: remember the Plan comment it
         read, so no new split starts until that comment changes or
-        ROUTE_SPLIT_BACKOFF_S (60 min) pass; one item per Plan comment."""
+        ROUTE_SPLIT_BACKOFF_S (60 min) pass; one item per Plan comment.
+        Plan comments are found with any "[L4 ...]" tag (#1907). "none"
+        (no Plan comment) is never stored as the asked item: each empty
+        split with no Plan queues one item per back-off window."""
         if self.dry:
             return
         h = self.plan_hash(n)
         old = self.split_mem(n)
+        sig = self.split_sig(n, cards)
         self.split_mem(n, {"plan": h, "t": int(time.time()),
-                           "item": old.get("item")})
-        if h is not None and old.get("item") == h:
+                           "item": old.get("item"), "sig": sig})
+        if h not in (None, "none") and old.get("item") == h:
             print(f"split #{n} {worker}: found nothing again for this Plan comment; no new item")
             return
-        if self.split_empty(n, worker) and h is not None:
-            self.split_mem(n, {"plan": h, "t": int(time.time()), "item": h})
+        if self.split_empty(n, worker) and h not in (None, "none"):
+            self.split_mem(n, {"plan": h, "t": int(time.time()), "item": h,
+                               "sig": sig})
 
-    def split_backoff(self, n, now):
+    def split_backoff(self, n, now, cards=None):
         """#1745: True while the last split of card n found nothing, its
-        newest Plan comment is unchanged and the back-off is not over."""
+        newest Plan comment is unchanged and the back-off is not over.
+        #1927: it also ends when the open p0-of-N cards changed (a merge or
+        a start can unlock a next step), but not before ROUTE_SPLIT_FLOOR_S
+        (15 min), so a busy main does not split every tick."""
         m = self.split_mem(n)
         try:
             left = int(m.get("t", 0)) + int(env("ROUTE_SPLIT_BACKOFF_S", "3600")) - now
@@ -3644,7 +3729,15 @@ class Router:
         if not m or left <= 0:
             return False
         cur = self.plan_hash(n)
-        return cur is None or cur == m.get("plan")
+        if not (cur is None or cur == m.get("plan")):
+            return False
+        if cards is not None and "sig" in m and self.split_sig(n, cards) != m["sig"]:
+            try:
+                floor = int(env("ROUTE_SPLIT_FLOOR_S", "900"))
+            except ValueError:
+                floor = 900
+            return now - int(m.get("t", 0)) < floor
+        return True
 
     def split_empty(self, n, worker):
         """#1517: a split run that proposed no cards while workers still
@@ -3759,7 +3852,7 @@ class Router:
         if self.c.execute("SELECT 1 FROM splits WHERE state='running'").fetchone():
             print(f"split #{n}: a split run is running; wait")
             return
-        if self.split_backoff(n, now):  # #1745
+        if self.split_backoff(n, now, cards):  # #1745
             print(f"split #{n}: the last split found nothing, same Plan comment; wait")
             return
         # #1525: a rolling window, not a lifetime count: a long P0 keeps
@@ -3796,8 +3889,14 @@ class Router:
             print(f"split #{n}: not now ({why or 'STOP-ALL set'})")
             return
         w = next((w for w in idle if not self.where(w) and not worker_stopped(w)), None)
-        if not w:  # remote workers have no split verb (worker-ctl keys runs by card)
-            print(f"split #{n}: standby workers are remote or stopped; no split verb")
+        if not w:
+            # #1927: remote workers have no split verb (worker-ctl keys runs
+            # by card). The cards it writes go to any worker, so run the split
+            # under a free local worker instead.
+            w = next((w for w in self.workers if not self.where(w) and not worker_stopped(w)
+                      and self.verdict.get(w, {}).get("state") not in ("busy", "error", "stop-all")), None)
+        if not w:
+            print(f"split #{n}: no free local worker for the split (standby ones are remote or stopped)")
             return
         print(f"split #{n}: {w} standby -> split run, up to {k} cards")
         if self.dry:
@@ -4335,6 +4434,21 @@ def print_timing(timings, total):
             print(f"timing: cmd {k} x{n} {sec:.1f}s")
 
 
+def builds_is_new():
+    """#1923 (Phase 5 step 16): pair "builds" is new -> the new manager
+    dispatches cards; this router does nothing (no worker started, no
+    card moved, no db). A missing, unreadable or unknown switch (or a
+    tools/ copy without modules/) reads as old: today's behavior.
+    --stop-all still works (it only stops workers)."""
+    try:
+        mod = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "modules", "cutover")
+        sys.path.insert(0, mod)
+        import cutover
+        return cutover.is_new("builds", state=env("STATE_DIR", STATE))
+    except Exception:
+        return False
+
+
 def main(a):
     dry = a == ["--dry-run"]
     one = a[1] if len(a) == 2 and a[0] == "--stop-one" and re.fullmatch(r"[a-z0-9_-]{1,20}", a[1]) else None
@@ -4342,6 +4456,9 @@ def main(a):
     if a and not (dry or stop_all):
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
+    if not stop_all and builds_is_new():
+        print("cut-over: builds is new, route-cards-to-workers does nothing")
+        return 0
     lock = open(db_path() + ".lock", "w")
     # --stop-all must not be skipped: wait for a running route (#250).
     wait = int(env("ROUTE_LOCK_WAIT", "150")) if stop_all else 0
@@ -4455,6 +4572,7 @@ def main(a):
     if assigned and p0:  # #597
         step("p0_standby", p0_standby_check, r.verdict, p0, int(time.time()), dry)
         step("p0_unlabeled", p0_unlabeled_check, r.verdict, cards, p0, dry)  # #1677
+        step("p0_flag_held", p0_flag_held_check, r.verdict, cards, p0, dry)  # #2016
     if assigned:  # verdicts are fresh only after a full assign
         ok_s, sv = step("starved", starved, r.verdict, int(time.time()), dry)
         star = sv if ok_s else []

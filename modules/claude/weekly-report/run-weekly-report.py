@@ -61,6 +61,12 @@ JOBS = [
     ("review-rcas", (CT, [7], [9]), 1800, [
         (False, ["/usr/bin/python3", "-I", ROOT +
                  "/modules/monitoring/review-rcas/review-rcas.py"])]),
+    # Hourly usage page + weekly-limit alerts (#1948, was claude-usage-report.timer).
+    # USAGE_ALERT_TARGET comes from usage-report.env (EnvironmentFile= in the unit).
+    ("claude-usage-report", (None, None, list(range(24))), 600, [
+        (False, ["/bin/sh", "-c", 'exec /usr/bin/python3 -I "$R"/modules/claude/usage/'
+                 'report-claude-usage.py "$HOME"/claude-setup-private/wiki '
+                 '--alert "$USAGE_ALERT_TARGET"'])]),
 ]
 
 

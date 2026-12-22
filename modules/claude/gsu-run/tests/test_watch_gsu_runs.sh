@@ -8,7 +8,7 @@ W=$(cd "$(dirname "$0")/.." && pwd)/watch-gsu-runs.py
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
-printf '#!/bin/sh\ncase $1 in gsu-*) echo "$*" >> "$Q.g"; exit 0;; esac\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\necho "gsu-fail queued: item 1"\n' > "$T/sec"
+printf '#!/bin/sh\ncase $1 in gsu-*) echo "$*" >> "$Q.g"; exit 0;; esac\n[ "$2" = --as ] && shift 2\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\necho "gsu-fail queued: item 1"\n' > "$T/sec"
 chmod +x "$T/sec"
 export GSU_PROC=no-such-gsu-proc-$$ GSU_LOGROOT=$T/log SECRETARY=$T/sec STATE_DIR=$T/st Q=$T/q REPO=o/board
 mk() {  # mk RUN LOGTEXT [done]
@@ -46,7 +46,7 @@ run; rc=$?
 check "W7 queue fails: exit 1, run not marked seen" '[ $rc -eq 1 ] && ! grep -q 20261209-150000 "$T/st/gsu-watch-seen"'
 
 # #231: a run killed mid-step writes no step result.
-printf '#!/bin/sh\ncase $1 in gsu-*) echo "$*" >> "$Q.g"; exit 0;; esac\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\necho "gsu-fail queued: item 1"\n' > "$T/sec"
+printf '#!/bin/sh\ncase $1 in gsu-*) echo "$*" >> "$Q.g"; exit 0;; esac\n[ "$2" = --as ] && shift 2\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\necho "gsu-fail queued: item 1"\n' > "$T/sec"
 : > "$T/q"
 mk 20261209-160000 '== step 1 (gsu-ask): login\nScript done on 2026-12-09 16:01:00-06:00 [COMMAND_EXIT_CODE="1"]\n'
 run; check "W8 ask killed (Script done 1, no step exit): queued" 'grep -q "20261209-160000 failed: run ended during step 1 (exit 1" "$T/q"'
@@ -88,14 +88,14 @@ out=$(UNIT_DIR=$U NO_SYSTEMCTL=1 sh "$I" undo 2>&1)
 check "I5 undo removes both units" '[ ! -e "$U/$N.service" ] && [ ! -e "$U/$N.timer" ]'
 
 # #231: a failed note is retried, and only for the issue it missed
-printf '#!/bin/sh\ncase $1 in gsu-*) echo "$*" >> "$Q.g"; exit 0;; esac\n[ "$2" = "o/board#9" ] && [ ! -e "$T/ok9" ] && exit 1\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\n' > "$T/sec"
+printf '#!/bin/sh\ncase $1 in gsu-*) echo "$*" >> "$Q.g"; exit 0;; esac\n[ "$2" = --as ] && shift 2\n[ "$2" = "o/board#9" ] && [ ! -e "$T/ok9" ] && exit 1\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\n' > "$T/sec"
 : > "$T/q"; mk 20261209-210000 '== step 1 (gsu-run): true\n== step 1 exit 0\n' done-marker
 printf '# Sudo plan: a (#8)\n# Sudo plan: b (#9)\n' > "$T/log/20261209-210000/plan.md"
 export T; run; rc=$?
 check "W20 one note fails: exit 1, run not seen, the other posted" '[ $rc -eq 1 ] && ! grep -qx 20261209-210000 "$T/st/gsu-watch-seen" && grep -q "^o/board#8|" "$T/q"'
 touch "$T/ok9"; run
 check "W21 retry posts only the missed issue" '[ "$(grep -c "^o/board#8|" "$T/q")" = 1 ] && [ "$(grep -c "^o/board#9|" "$T/q")" = 1 ] && grep -qx 20261209-210000 "$T/st/gsu-watch-seen"'
-printf '#!/bin/sh\ncase $1 in gsu-*) echo "$*" >> "$Q.g"; exit 0;; esac\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\necho "gsu-fail queued: item 1"\n' > "$T/sec"
+printf '#!/bin/sh\ncase $1 in gsu-*) echo "$*" >> "$Q.g"; exit 0;; esac\n[ "$2" = --as ] && shift 2\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\necho "gsu-fail queued: item 1"\n' > "$T/sec"
 
 # #138: the fake secretary hid that the real one refused
 # the kind (#80 whitelist). Run the real one with it.
@@ -157,7 +157,7 @@ run; check "W23 queue plan FAILED run: after RUNID called once, run seen" 'grep 
 run; check "W23b failed run seen again: no second after" '[ "$(grep -c 20261215-120000 "$Q.after")" = 1 ]'
 
 # --- #703: "Covers: #N" cards: ok run moves them, others comment ---
-printf '#!/bin/sh\ncase $1 in gsu-*) exit 0;; esac\nprintf "%%s|%%s|%%s\\n" "$2" "$3" "$4" >> "$Q.c"\n' > "$T/sec"
+printf '#!/bin/sh\ncase $1 in gsu-*) exit 0;; esac\nprintf "%%s\\n" "$@" >> "$Q.argv"; echo --END-- >> "$Q.argv"\nshift; n=; [ "$1" = --no-ask ] && { n=--no-ask; shift; }\n[ "$1" = --as ] && shift 2\n[ -n "$n" ] && printf "%%s|%%s|%%s\\n" "$n" "$1" "$2" >> "$Q.c" || printf "%%s|%%s|\\n" "$1" "$2" >> "$Q.c"\n' > "$T/sec"
 printf '#!/bin/sh\necho "$*" >> "$Q.mv"\n' > "$T/bd"; chmod +x "$T/bd"
 export BOARD_CMD=$T/bd
 rm -rf "$T/log"; rm -f "$T/st/gsu-watch-seen" "$Q.c" "$Q.mv"; : > "$Q.c"; : > "$Q.mv"
@@ -177,7 +177,6 @@ run; check "V2 failed run: comment on the card, no move" '! grep -q . "$Q.mv" &&
 mk 20261216-120000 '== step 1 (gsu-check): test -e x\n== step 1 exit 1\n== step 2 skipped (check was fail): y\n' done-marker
 printf '# Sudo plan: hooks\nCovers: #41\n' > "$T/log/20261216-120000/plan.md"
 run; check "V3 stopped at a check: comment, no move" '! grep -q . "$Q.mv" && grep -q "^--no-ask|o/board#41|.*stopped at a check" "$Q.c"'
-
 : > "$Q.c"; : > "$Q.mv"
 mk 20261216-130000 '== step 1 (gsu-run): true\n== step 1 exit 0\n' done-marker
 printf '# Sudo plan: hooks\n' > "$T/log/20261216-130000/plan.md"
@@ -223,7 +222,41 @@ gp none log;    check "P4 neither: old name (no change before rename)" '[ "$out"
 gp newonly conf; check "P5 conf, neither: old name" '[ "$out" = "$T/newonly/etc/claude-sudo-window.conf" ]'
 gp newonly bin; check "P6 bin kind works" '[ "$out" = "$T/newonly/usr/local/sbin/claude-sudo-window" ]'
 out=$(sh "$G" bogus 2>&1); rc=$?; check "P7 unknown kind: exit 2" '[ $rc -eq 2 ]'
-printf '#!/bin/sh\ncase $1 in gsu-*) exit 0;; esac\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\n' > "$T/sec"
+# --- #2010: the gate refuses any say without the service voice ---
+cat > "$T/sec" <<'EOS'
+#!/bin/sh
+case $1 in gsu-*) exit 0;; esac
+[ "$1" = say ] && { printf "%s\n" "$@" >> "$Q.voice.argv"; echo --END-- >> "$Q.voice.argv"; }
+[ "$1" = say ] && [ "$2" = --as ] && [ "$3" = "L4 service" ] && { echo "$4" >> "$Q.voice"; exit 0; }
+echo "refused by the evidence gate (#1607): states a result" >&2; exit 2
+EOS
+mk 20261221-100000 '== step 1 (gsu-run): x\n== step 1 exit 0\n' done-marker
+echo "# Approval queue: 4 card(s) (#450)" > "$T/log/20261221-100000/plan.md"
+run; check "W30 service voice posted (not skipped), after called, run seen" 'grep -qx "o/board#450" "$Q.voice" && grep -qx "after 20261221-100000" "$Q.after" && grep -qx 20261221-100000 "$T/st/gsu-watch-seen"'
+# A gate refusal is permanent: count as posted, still reach after.
+printf '#!/bin/sh\ncase $1 in gsu-*) exit 0;; esac\necho "refused by the evidence gate (#1607)" >&2; exit 2\n' > "$T/sec"
+mk 20261221-110000 '== step 1 (gsu-run): x\n== step 1 exit 0\n' done-marker
+echo "# Approval queue: 1 card(s) (#451)" > "$T/log/20261221-110000/plan.md"
+run; check "W31 gate refusal is permanent: after called, run seen" 'grep -qx "after 20261221-110000" "$Q.after" && grep -qx 20261221-110000 "$T/st/gsu-watch-seen"'
+# #2010: the fake drops --as, so it cannot see argv order. Replay every recorded
+# say argv (close_covered here; post_ok from W30) through the REAL secretary.
+check "C2 real secretary parses every say argv the watcher sends" 'python3 -I - "$R" "$Q.argv" "$Q.voice.argv" "$T/s2.db" <<'"'"'PY'"'"'
+import os, subprocess, sys
+R, db = sys.argv[1], sys.argv[4]
+n = 0
+for f in sys.argv[2:4]:
+    if not os.path.exists(f): continue
+    for rec in open(f).read().split("--END--\n"):
+        argv = rec.rstrip("\n").split("\n") if rec.strip() else []
+        if not argv: continue
+        n += 1
+        env = dict(os.environ, SECRETARY_DB=db, BOARD_CMD="")
+        r = subprocess.run(["python3", "-I", R] + argv, capture_output=True, text=True, env=env, timeout=30)
+        if "issue must be" in r.stderr + r.stdout or "--as must be" in r.stderr + r.stdout or "usage" in (r.stderr + r.stdout).lower():
+            print("PARSE FAIL", argv, r.stdout, r.stderr); sys.exit(1)
+sys.exit(0 if n >= 2 else 1)
+PY'
+printf '#!/bin/sh\ncase $1 in gsu-*) exit 0;; esac\n[ "$2" = --as ] && shift 2\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\n' > "$T/sec"
 for t in oldonly newonly; do
   rm -f "$T/st/gsu-watch-seen"; : > "$T/q"
   out=$(env -u GSU_LOGROOT GSU_PATH_PREFIX="$T/$t" python3 -I "$W" 2>&1)

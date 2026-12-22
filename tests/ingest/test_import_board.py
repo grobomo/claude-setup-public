@@ -73,6 +73,21 @@ class T(unittest.TestCase):
         self.assertIn("imported=0 cards=3 differences=0", r.stdout)
         self.assertEqual(self.tasks(), before)
 
+    def test_every_imported_task_is_held(self):  # #1943
+        self.run_import()
+        self.assertEqual({n: t.get("hold") for n, t in self.tasks().items()},
+                         {101: "imported", 102: "imported", 103: "imported"})
+
+    def test_second_run_does_not_rehold_a_cleared_task(self):  # #1943
+        self.run_import()
+        tid = self.tasks()[101]["id"]
+        st, out = hubclient.call(self.sock, "POST", "/tasks/%s/hold" % tid, {})
+        self.assertEqual(st, 200)
+        r = self.run_import()
+        self.assertIn("imported=0 cards=3 differences=0", r.stdout)
+        self.assertNotIn("hold", self.tasks()[101])
+        self.assertEqual(self.tasks()[102]["hold"], "imported")
+
     def test_report_shows_a_difference(self):
         self.run_import()
         d = json.load(open(FIX))

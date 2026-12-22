@@ -26,6 +26,7 @@
   "unsaved_work": {"owner": "runner", "runbook": "restore-handoff", "sensor": null, "settle_s": 120, "deadline_min": 30, "severity": 3, "groupable": false},
   "past_due": {"owner": "merger", "runbook": "diagnose-only", "sensor": null, "settle_s": 120, "deadline_min": 240, "severity": 2, "groupable": true},
   "resource_oom": {"owner": "limiter", "runbook": "diagnose-only", "sensor": null, "settle_s": 120, "deadline_min": 15, "severity": 3, "groupable": false},
+  "session_overrun": {"owner": "runner", "runbook": "diagnose-only", "sensor": null, "settle_s": 120, "deadline_min": 60, "severity": 2, "groupable": true},
   "storm": {"owner": "manager", "runbook": "diagnose-only", "sensor": null, "settle_s": 120, "deadline_min": 30, "severity": 3, "groupable": false}
  },
  "rcas": {
@@ -60,6 +61,7 @@
   "0029": {"kind": "past_due", "fixes_cause": "n"},
   "0030": {"kind": "verdict_stale", "fixes_cause": "y"},
   "0031": {"kind": "resource_oom", "fixes_cause": "n"},
-  "0032": {"kind": "past_due", "fixes_cause": "n"}
+  "0032": {"kind": "past_due", "fixes_cause": "n"},
+  "0033": {"kind": "session_overrun", "fixes_cause": "n"}
  }
 }

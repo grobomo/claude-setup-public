@@ -6,7 +6,9 @@
 # subject ends in "(#N)" (a PR merge) and every check run has
 # completed with one failure. One card per head sha (marker file in
 # STATE_DIR/main-red/). Pending, green or no checks: nothing.
-# Rollback: AUTO_REVERT_CARD=0. Env: BOARD_CONFIG, STATE_DIR, BOARD_CMD.
+# Red: also raises pain main_red (rca.0019, #1974) via PAIN_CMD.
+# Rollback: AUTO_REVERT_CARD=0. Env: BOARD_CONFIG, STATE_DIR, BOARD_CMD,
+# PAIN_CMD (default tools/pain-raise).
 # Exit 0 always except usage/config errors (2); output = one line.
 set -u
 [ "${AUTO_REVERT_CARD:-1}" = 0 ] && { echo "off: AUTO_REVERT_CARD=0"; exit 0; }
@@ -16,6 +18,7 @@ R=$(sed -n 's/^PUBLIC_REPO=//p' "$C" 2>/dev/null | tail -1)
 export GH_CALLER=check-main-red
 HERE=$(cd "$(dirname "$0")" && pwd)
 BOARD=${BOARD_CMD:-$HERE/board}
+PAIN_CMD=${PAIN_CMD:-$HERE/pain-raise}
 SD=${STATE_DIR:-$HOME/.local/state/claude-setup}/main-red
 quiet() { echo "ok: $*"; exit 0; }
 c=$(timeout 30 gh api "repos/$R/commits/main" \
@@ -33,6 +36,13 @@ r=$(timeout 30 gh api "repos/$R/commits/$sha/check-runs?per_page=100" \
 read -r -d '' pending failed <<<"$r"
 [[ ${pending:-x} =~ ^[0-9]+$ && ${failed:-x} =~ ^[0-9]+$ ]] || quiet "bad reply"
 if [ "$pending" != 0 ] || [ "$failed" -eq 0 ]; then quiet "main not red ($pending pending, $failed failed)"; fi
+# Pain signal per tests/pain/rca-signals.json 0019; key per sha so a
+# repeat tick stores once. Best effort: never blocks the card.
+"$PAIN_CMD" --kind main_red --source rca.0019 --subject "main CI" \
+  --severity 3 --key "main-red-$sha" --retry-s 0 \
+  --text "main CI red after the merge of PR $pr" \
+  --evidence "$failed check run(s) failed on ${sha:0:12}" \
+  >/dev/null 2>&1 || true
 body=$(mktemp); trap 'rm -f "$body"' EXIT
 cat >"$body" <<B
 Main went red after the merge of PR $pr (commit ${sha:0:12}): $failed check run(s) failed.

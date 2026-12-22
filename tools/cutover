@@ -5,25 +5,119 @@
 #        cutover is-new PAIR exit 0 if new or retired, else 1
 #        cutover guard PAIR WHO WHAT  exit 0 = write, 1 = skip (logs
 #          when new; BREAK_GLASS=1 writes, #1835)
+#        cutover release-builds SLOTS  JSON list of held cards on
+#          stdin; prints ids to release, one per line (#1924)
+#        cutover rehold-builds  JSON list of held ids on stdin;
+#          prints ids to hold again (#1924)
+#        cutover release-pass SLOTS  clear the hub hold of up to SLOTS
+#          held `imported` tasks, priority order; skips a card with a
+#          running routes.db row or an open PR (route-prs --open) (#1944)
+#        cutover rehold-pass  builds is old: hold released cards again
+#   `cutover builds new` runs a release pass (CUTOVER_FREE_SLOTS, default
+#   0: nothing released until a release-pass); `builds old` a rehold pass.
 # PAIR: replies, review, builds, board. Env: STATE (or CUTOVER_STATE),
-# CUTOVER_HUB_SOCKET (journal; spool line if the hub is down).
+# CUTOVER_HUB_SOCKET (journal; spool line if the hub is down; the
+# hold passes need it), ROUTE_DB, ROUTE_PRS_CMD (busy cards, #1944).
 here=$(dirname "$(readlink -f "$0")")
-exec python3 -I - "$here/../modules/cutover" "$@" <<'PY'
+# The script goes in -c (not stdin) so release-builds can read JSON on stdin.
+py=$(cat <<'PY'
+import json
+import os
+import sqlite3
+import subprocess
 import sys
 sys.path.insert(0, sys.argv[1])
 import cutover
 a = sys.argv[2:]
+here = sys.argv[1]
+
+
+def busy():
+    """#1944: cards with a running router row or an open PR. Raises on a
+    read error: no busy list means no release (fail closed)."""
+    db = os.environ.get("ROUTE_DB") or os.path.join(cutover.state_dir(), "routes.db")
+    out = set()
+    if os.path.exists(db):
+        c = sqlite3.connect("file:%s?mode=ro" % db, uri=True)
+        try:
+            out |= {r[0] for r in c.execute("SELECT card FROM routes WHERE state='running'")}
+        finally:
+            c.close()
+    cmd = os.environ.get("ROUTE_PRS_CMD") or os.path.join(here, "..", "..", "tools", "route-prs")
+    r = subprocess.run([cmd, "--open"], capture_output=True, text=True, timeout=120)
+    if r.returncode:
+        raise OSError("route-prs --open: exit %d" % r.returncode)
+    out |= {int(p["card"]) for p in json.loads(r.stdout or "[]") if p.get("card")}
+    return out
+
+
+def sock():
+    s = os.environ.get("CUTOVER_HUB_SOCKET")
+    if not s:
+        raise OSError("CUTOVER_HUB_SOCKET is not set")
+    return s
+
+
+def release(slots):
+    try:
+        done, bad = cutover.release_pass(sock(), slots, busy())
+    except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError) as e:
+        print("release: nothing released (%s); run cutover release-pass later" % e)
+        return 1
+    print("released: %s" % (" ".join(map(str, done)) or "none"))
+    if bad:
+        print("hub refused, still held: %s" % " ".join(map(str, bad)))
+    return 1 if bad else 0
+
+
+def rehold():
+    try:
+        done, bad = cutover.rehold_pass(sock())
+    except (OSError, ValueError) as e:
+        print("rehold: nothing held (%s); run cutover rehold-pass later" % e)
+        return 1
+    print("held again: %s" % (" ".join(map(str, done)) or "none"))
+    if bad:
+        print("hub refused, still released: %s" % " ".join(map(str, bad)))
+    return 1 if bad else 0
+
+
 try:
     if len(a) == 2 and a[0] == "get":
         print(cutover.get(a[1]))
     elif len(a) == 2 and a[0] == "is-new":
         sys.exit(0 if cutover.is_new(a[1]) else 1)
+    elif len(a) == 2 and a[0] == "release-builds":
+        print("\n".join(str(i) for i in cutover.release_builds(
+            json.load(sys.stdin), int(a[1]))))
+    elif len(a) == 1 and a[0] == "rehold-builds":
+        print("\n".join(str(i) for i in cutover.rehold_builds(json.load(sys.stdin))))
     elif len(a) == 4 and a[0] == "guard":
         sys.exit(0 if cutover.guard(a[1], a[2], a[3]) else 1)
+    elif len(a) == 2 and a[0] == "release-pass":
+        sys.exit(release(int(a[1])))
+    elif len(a) == 1 and a[0] == "rehold-pass":
+        sys.exit(rehold())
     elif len(a) == 2:
         print("%s %s (%s)" % (a[0], a[1], cutover.set_word(a[0], a[1])))
+        # The switch is written: a hub problem only prints a note (exit 0),
+        # so a switch-back is never blocked; the pass commands retry.
+        slots = int(os.environ.get("CUTOVER_FREE_SLOTS") or 0)
+        if a[0] != "builds" or not os.environ.get("CUTOVER_HUB_SOCKET"):
+            if a[0] == "builds":
+                print("no hub socket: run cutover %s later" % (
+                    "release-pass SLOTS" if cutover.is_new("builds") else "rehold-pass"))
+        elif cutover.is_new("builds"):
+            if slots > 0:
+                release(slots)
+            else:
+                print("no free slots given: run cutover release-pass SLOTS")
+        else:
+            rehold()
     else:
         sys.exit(__doc__ or "usage: cutover PAIR WORD | get PAIR | is-new PAIR")
 except ValueError as e:
     sys.exit("cutover: %s" % e)
 PY
+)
+exec python3 -I -c "$py" "$here/../modules/cutover" "$@"

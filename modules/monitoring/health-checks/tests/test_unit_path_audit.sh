@@ -27,7 +27,7 @@ monitoring/heartbeat/send-heartbeat
 monitoring/disk-monitor/check-disk-usage monitoring/cleanups/cleanups
 monitoring/security-checks/security-checks
 comms-app/snap-live-app system/dry-run-reminder system/manager-reminders"
-OK="claude/weekly-report/weekly-report-failed backup/config-snapshot/save-personal-configs
+OK="hub/claude-hub claude/weekly-report/weekly-report-failed backup/config-snapshot/save-personal-configs
 social-secretary/social-secretary-today
 system/maintenance/clean-own-tmp
 claude/usage/claude-usage-report

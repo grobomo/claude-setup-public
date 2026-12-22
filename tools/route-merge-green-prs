@@ -82,7 +82,7 @@ their lead card if it is still open outside Verify/Done (once per PR,
 seen["healed"]; at most once an hour).
 #949: after a worker PR merges, if its saved review of the merged
 head (REVIEW_DIR/pr-N-HEAD12-*.md, newest) starts "[auto-review]
-changes", one Queued card (no label needed, #1499) "Review follow-up: PR N (part
+changes", one Queued card (no label needed, #1499; a p0-of-N label of the parent is copied, #1952) "Review follow-up: PR N (part
 of #CARD)" gets the Fixes: list (decision 0091: the review only
 advises, its findings must not be lost). Fixes whose first sentence
 names the "PR body" are dropped (the body no longer matters); none
@@ -194,12 +194,72 @@ def review_dir():
         "claude-setup", "auto-reviews"))
 
 
+def review_word():
+    """#1866: the `review` cut-over switch. Any failure to read it (a
+    tools/ copy without modules/) is `old`: the sweep as it always was."""
+    try:
+        mod = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "modules")
+        sys.path.insert(0, os.path.join(mod, "cutover"))
+        import cutover
+        return cutover.get("review", state=state_dir())
+    except Exception:
+        return "old"
+
+
+def hub_mod():
+    """#1866: modules/phase5/merge_hub.py, loaded by path (None if absent)."""
+    import importlib.util
+    p = os.path.join(os.path.dirname(os.path.realpath(__file__)),
+                     "..", "modules", "phase5", "merge_hub.py")
+    try:
+        spec = importlib.util.spec_from_file_location("merge_hub", p)
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        return m
+    except Exception:
+        return None
+
+
 def log(msg):
     print(f"{time.strftime('%F %T')} merge-sweep: {msg}", flush=True)
 
 
 PENDING_REVIEW_SECS = 3600  # #1868
 ALERT_EVERY_SECS = 86400  # #1868: one no-review alert a day
+REVIEW_TIMEOUT = int(os.environ.get("ROUTE_REVIEW_TIMEOUT") or 900)  # router's
+# #1931: as the router's REVIEW_SH: $1 job stem, $2 timeout, rest = command.
+REVIEW_SH = ('j=$1; t=$2; shift 2; timeout "$t" "$@" >"$j.out" 2>/dev/null;'
+             ' echo $? >"$j.rc"')
+
+
+def review_busy():
+    """#1931: why not to start a local review now, or None. Same inputs
+    and env as the router's limits_or_local_busy (usage-limits.csv, row
+    at most 1 h old; MemAvailable; 1-min load); unreadable = fine."""
+    try:
+        import csv
+        with open(env("ROUTE_LIMITS", os.path.join(state_dir(), "usage-limits.csv"))) as f:
+            rows = [r for r in csv.reader(f) if len(r) > 2 and r[0].isdigit()]
+        rows = [r for r in rows if r[1].strip() and r[2].strip()]
+        if rows and time.time() - int(rows[-1][0]) <= 3600:
+            h5, wk = float(rows[-1][1]), float(rows[-1][2])
+            if (h5 >= float(env("ROUTE_MAX_5H", "101"))
+                    or wk >= float(env("ROUTE_MAX_7D", "101"))):
+                return f"limits high (5h {h5:.0f}%, week {wk:.0f}%)"
+    except (OSError, ValueError):
+        pass
+    try:
+        with open(env("ROUTE_MEMINFO", "/proc/meminfo")) as f:
+            m = re.search(r"^MemAvailable:\s+(\d+) kB", f.read(), re.M)
+        with open(env("ROUTE_LOADAVG", "/proc/loadavg")) as f:
+            load = float(f.read().split()[0])
+    except (OSError, ValueError, IndexError):
+        return None
+    if m and int(m.group(1)) // 1024 < int(env("ROUTE_MIN_MEM_MB", "350")):
+        return "local busy: low on memory"
+    if load > float(env("ROUTE_MAX_LOAD", str(4 * (os.cpu_count() or 1)))):
+        return f"local busy: load high ({load:.1f})"
+    return None
 
 
 def call(cmd, *args, timeout=300):
@@ -389,8 +449,9 @@ def test_section(body):
 
 
 def manager_section(body):
-    """#911: the text under '## Needs the manager' (2+ hashes)."""
-    return section_of(body, r"needs the manager\b", 2)
+    """#911: the text under '## Needs the manager' (2+ hashes).
+    #1961: '## Manager step (gsu)' counts too (old wording)."""
+    return section_of(body, r"(needs the manager|manager step)\b", 2)
 
 
 def code_fixes(text):
@@ -613,6 +674,24 @@ class Sweep:
             json.dump(v[-500:], f)
         os.replace(path + ".tmp", path)
 
+    def p0_labels(self, card):
+        """#1952: the p0-of-N labels of the parent card (sorted), so a
+        follow-up of a P0 card is not held back while the P0 runs.
+        Lookup fails -> none (one log line), as before."""
+        repo = board_repo.board_repo()
+        if not repo or not str(card).isdigit():
+            return []
+        rc, out = call(self.gh, "issue", "view", card, "-R", repo,
+                       "--json", "labels")
+        try:
+            if rc:
+                raise ValueError(rc)
+            names = [str(x["name"]) for x in json.loads(out)["labels"]]
+        except (ValueError, TypeError, KeyError):
+            log(f"card #{card}: cannot read labels; follow-up has none")
+            return []
+        return sorted(x for x in names if re.fullmatch(r"p0-of-\d+", x))
+
     def followup_card(self, who, n, card, head, text):
         """Open the Queued card for the code fixes of a saved review."""
         fixes = code_fixes(text)
@@ -628,7 +707,8 @@ class Sweep:
                         + "".join(f"{i}. {x}\n" for i, x in enumerate(fixes, 1))
                         + f"\nFrom https://github.com/{self.repo}/pull/{n}"
                         " (merged; the review only advises, decision 0091).\n")
-            arc, _ = call(self.board, "add", "Queued", title, "-F", tmp)
+            lab = [a for x in self.p0_labels(card) for a in ("--label", x)]
+            arc, _ = call(self.board, "add", "Queued", title, "-F", tmp, *lab)
         finally:
             os.unlink(tmp)
         if arc:
@@ -640,6 +720,35 @@ class Sweep:
         else:
             log(f"{who}: review follow-up card opened ({len(fixes)} fixes)")
 
+    def start_review(self, who, n, head):
+        """#1931: start tools/review-worker-pr N detached (own session,
+        flock per PR+head, REVIEW_TIMEOUT) for a merged PR with no review;
+        the router reviews open PRs only. True if started. Guards as the
+        router: ROUTE_REVIEW=off, STOP-ALL, limits or local load."""
+        if env("ROUTE_REVIEW", "") == "off":
+            why = "ROUTE_REVIEW=off"
+        elif os.path.exists(os.path.join(state_dir(), "STOP-ALL")):
+            why = "STOP-ALL set"
+        else:
+            why = review_busy()
+        if why:
+            log(f"{who}: auto-review not started ({why})")
+            return False
+        d = os.path.join(state_dir(), "review-jobs")
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        job = os.path.join(d, f"merged-pr-{n}-{head[:12]}")
+        cmd = env("ROUTE_REVIEW_CMD", os.path.join(HERE, "review-worker-pr"))
+        try:
+            subprocess.Popen(["flock", "-n", job + ".lock", "sh", "-c", REVIEW_SH,
+                              "sh", job, str(REVIEW_TIMEOUT)] + shlex.split(cmd) + [n],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError as e:
+            log(f"{who}: auto-review not started: {e}")
+            return False
+        log(f"{who}: auto-review of the merged PR started in the background")
+        return True
+
     def followup(self, who, n, card, head):
         """#949: a merged PR whose saved review says changes gets one
         Queued card with the code/doc fixes, once per PR. #1868: no
@@ -649,12 +758,18 @@ class Sweep:
         if n in done:
             return
         text = self.review_text(n, head)
+        old = [e for e in self.state_list("review-pending.json")
+               if isinstance(e, dict) and str(e.get("pr")) == n]
         pend = [e for e in self.state_list("review-pending.json")
                 if isinstance(e, dict) and str(e.get("pr")) != n]
         if text is None:
             log(f"{who}: no auto-review file yet; follow-up waits (pending)")
-            pend.append({"pr": n, "card": card, "head": head,
-                         "at": self.now()})
+            row = {"pr": n, "card": card, "head": head, "at": self.now()}
+            if old and old[-1].get("head") == head:  # #1931: same head: keep
+                row = old[-1]
+            if "started" not in row and self.start_review(who, n, head):
+                row["started"] = self.now()  # never twice for one head
+            pend.append(row)
             self.save_list("review-pending.json", pend)
             return
         if text.startswith("[auto-review] changes"):
@@ -675,7 +790,10 @@ class Sweep:
             who = f"PR {n} (#{card}, pending review)"
             if self.review_text(n, head) is not None:
                 self.followup(who, n, card, head)
-            elif self.now() - float(e.get("at") or 0) >= PENDING_REVIEW_SECS:
+                continue
+            if "started" not in e:  # #1931: older or held row: start once
+                self.followup(who, n, card, head)
+            if self.now() - float(e.get("at") or 0) >= PENDING_REVIEW_SECS:
                 late.append((n, card, head))
         # Many merges never get a review (it refuses merged PRs), so send
         # at most one alert per 24 h listing all of them; until then they
@@ -923,6 +1041,25 @@ class Sweep:
             return True
         return False
 
+    def raise_stale_pain(self, n, head):
+        """#1990: pain verdict_stale (rca.0030, tests/pain/rca-signals.json):
+        the OK is for an older head. Key per PR + head, so a repeat tick
+        stores once. Best effort: never stops or delays a merge."""
+        if self.dry:
+            return
+        try:
+            PAIN_CMD = env("PAIN_CMD", "") or os.path.join(HERE, "pain-raise")
+            subprocess.run(
+                [PAIN_CMD, "--kind", "verdict_stale", "--source", "rca.0030",
+                 "--subject", f"PR {n}", "--severity", "2",
+                 "--key", f"verdict-stale-{n}-{head[:12]}", "--retry-s", "0",
+                 "--text", "approval went stale after the head moved",
+                 "--evidence", f"PR {n}: OK is for an older head than {head[:7]}"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, timeout=30)
+        except Exception:  # noqa: BLE001  pain must never block a merge
+            pass
+
     def alert_protected(self, who, n, head, why):
         """#805: gate 3 stopped a PR the manager already approved (valid
         .ok for this head): one alert per head names the approve-pr path (#1751).
@@ -937,6 +1074,7 @@ class Sweep:
             # #1367: approved at an older head, then the manager pushed
             # (a workflow file): nobody was alerted and PR 1015 sat 8 h.
             note = " (the head moved after your OK; re-check the new commits)"
+            self.raise_stale_pain(n, head)
         else:
             return
         log(f"{who}: approved but protected; alerting once")
@@ -1120,6 +1258,16 @@ class Sweep:
         if hold:
             log(f"{who}: {hold}")
             return
+        word = review_word()  # #1866: old | shadow | new | retired
+        hub, vok = (hub_mod() if word != "old" else None), False
+        if hub is None and word in ("new", "retired"):
+            log(f"{who}: review switch is {word} but the hub reader is missing; not merging")
+            return
+        if hub is not None:
+            vok = hub.hub_ok(head)
+            if word in ("new", "retired") and not vok:
+                log(f"{who}: waiting for a hub verdict ok on {head[:7]} (switch {word})")
+                return
         args = ["--owner", worker, "--saved-review", n]
         with self.lock(n) as held:  # #1363: update-branch only with it
             if not held:
@@ -1127,6 +1275,11 @@ class Sweep:
             if self.refresh_if_behind(who, n, head, args):
                 return
             rc, out = call(self.merge, *(["--dry-run"] if self.dry else []), *args)
+        if hub is not None and self.dry and rc in (0, 1):  # #1866: shadow ledger row, read only
+            r = hub.shadow_row(n, head, rc == 0, vok, int(time.time()))
+            if r:
+                hub.write_shadow(state_dir(), r)
+                log(f"{who}: shadow merge row: {r['class']}")
         if rc == 0:
             if self.dry:
                 log(f"{who}: all gates pass, would merge")

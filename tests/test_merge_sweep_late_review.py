@@ -7,7 +7,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 T = tempfile.mkdtemp()
 atexit.register(shutil.rmtree, T, True)
 os.environ.update(XDG_STATE_HOME=T + "/x", STATE_DIR=T + "/st",
-                  REVIEW_DIR=T + "/rv", PR_REPO="o/p")
+                  REVIEW_DIR=T + "/rv", PR_REPO="o/p",
+                  ROUTE_REVIEW="off")  # #1931: no real reviewer
 os.makedirs(T + "/rv")
 sys.path.insert(0, os.path.join(HERE, "..", "tools"))
 path = os.path.join(HERE, "..", "tools", "route-merge-green-prs")

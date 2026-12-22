@@ -29,8 +29,10 @@ import argparse, http.client, json, os, re, socket, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import spool, verify  # noqa: E402
-TOKEN = "pain.responder"
+sys.path.insert(0, os.path.join(HERE, "..", "hub"))
+import client_env, spool, verify  # noqa: E402
+TOKEN = "pain.responder"  # source-name prefix; the hub token comes from client_env
+_TOKEN = []  # cached client_env.token(), read on first call
 CASE_TTL, HB_TTL, RUNBOOK_TIMEOUT = 300, 120, 300
 HB_TITLE = "pain.responder.heartbeat"
 
@@ -48,7 +50,9 @@ class _Conn(http.client.HTTPConnection):
 
 def call(sock, method, path, body=None, key=None):
     """(status, JSON). Raises OSError when the hub is unreachable."""
-    h = {"X-Agent-Token": os.environ.get("HUB_AGENT_TOKEN", TOKEN), "Content-Type": "application/json"}
+    if not _TOKEN:
+        _TOKEN.append(client_env.token())
+    h = {"X-Agent-Token": _TOKEN[0], "Content-Type": "application/json"}
     if key:
         h["Idempotency-Key"] = key
     c = _Conn(sock)
@@ -188,12 +192,14 @@ class Responder:
 
 def main():
     ap = argparse.ArgumentParser(description="Pain responder core (#1779).")
-    ap.add_argument("--socket", default=os.environ.get("HUB_SOCKET"))
+    ap.add_argument("--socket", default=client_env.socket_path())
     ap.add_argument("--name", default="r1")
     ap.add_argument("--once", action="store_true", help="one heartbeat and scan, then exit")
     a = ap.parse_args()
-    if not a.socket:
-        ap.error("--socket or HUB_SOCKET is needed")
+    try:
+        _TOKEN[:] = [client_env.token()]
+    except client_env.ClientEnvError as e:
+        sys.exit("responder: %s" % e)
     Responder(a.socket, a.name).run(once=a.once)
 
 

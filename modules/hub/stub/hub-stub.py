@@ -190,8 +190,9 @@ class Hub:
     # --- routes: r_METHOD_path. Each returns (status, body) ---
     def r_post_tasks(self, agent, a, q, b):
         t = {"id": self.nid("t"), "title": b["title"], "state": "ready", "created_at": self.clock.now()}
-        if "payload" in b:
-            t["payload"] = b["payload"]
+        for k in ("payload", "hold"):
+            if k in b:
+                t[k] = b[k]
         self.tasks[t["id"]] = t
         self.event("task.created", agent, {"task_id": t["id"]})
         return 201, dict(t)
@@ -202,6 +203,14 @@ class Hub:
     def r_get_tasks(self, agent, a, q, b):
         st = q.get("state")
         return 200, {"tasks": [dict(t) for t in self.tasks.values() if st in (None, t["state"])]}
+
+    def r_post_tasks_id_hold(self, agent, a, q, b):  # v5 (#1943): {hold} sets, {} clears
+        t = self.get(self.tasks, a["id"])
+        t.pop("hold", None)
+        if "hold" in b:
+            t["hold"] = b["hold"]
+        self.event("task.hold", agent, {"task_id": t["id"], "hold": b.get("hold", "")})
+        return 200, dict(t)
 
     def r_post_tasks_id_claim(self, agent, a, q, b):
         t = self.get(self.tasks, a["id"])
