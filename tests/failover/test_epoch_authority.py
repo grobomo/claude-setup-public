@@ -53,6 +53,24 @@ class T(unittest.TestCase):
             with open(self.f) as fh:
                 self.assertEqual(fh.read(), bad)
 
+    def test_missing_dir_is_3_no_traceback(self):
+        self.env["EPOCH_FILE"] = os.path.join(self.d.name, "nodir", "epoch")
+        for args in (("bump", "--from", "0"), ("get",)):
+            r = self.run_(*args)
+            self.assertEqual(r.returncode, 3)
+            self.assertNotIn("Traceback", r.stderr)
+            self.assertIn("restore it by hand", r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.d.name, "nodir")))
+
+    def test_bad_hold_seconds_is_2(self):
+        self.write("4\n")
+        for bad in ("x", "", "nan", "inf", "-1"):
+            r = self.run_("bump", "--from", "4",
+                          env=dict(self.env, EPOCH_HOLD_SECONDS=bad))
+            self.assertEqual(r.returncode, 2, bad)
+            self.assertNotIn("Traceback", r.stderr)
+            self.assertEqual(self.run_("get").stdout.strip(), "4")
+
     def test_init_never_overwrites(self):
         self.write("9\n")
         self.assertEqual(self.run_("init", "0").returncode, 2)
