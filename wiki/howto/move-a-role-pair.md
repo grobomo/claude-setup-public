@@ -10,7 +10,7 @@ Tools that are not built yet are marked "planned (step N)": N is the step in the
 | `tools/cutover` | planned (step 1) |
 | `tools/shadow-report` | planned (step 4) |
 | `tools/phase5-measure` | planned (step 5) |
-| `tools/phase5-ready` | built (#1984) |
+| `tools/phase5-ready` | built |
 
 Rules for every pair:
 - One switch per pair, one writer at a time.
@@ -32,7 +32,7 @@ cat $STATE/cutover/replies
 ```
 
 ## Move 1: shadow
-Step before each flip (plan steps 6, 10, 14): the read-only go/no-go. Flip only on exit 0.
+Before each flip, run this go/no-go:
 
 ```
 tools/phase5-ready replies
