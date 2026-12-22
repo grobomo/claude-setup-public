@@ -94,5 +94,65 @@ class Tick(unittest.TestCase):
         self.assertEqual(len(os.listdir(self.box)), 1)
 
 
+class Ration(unittest.TestCase):
+    """Cost rule (#2158): cap per tick, two tries per failing item."""
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
+        self.state = os.path.join(self.d, "state")
+        os.makedirs(os.path.join(self.state, "cutover"))
+        with open(os.path.join(self.state, "cutover", "replies"), "w") as f:
+            f.write("shadow\n")
+        self.db = os.path.join(self.d, "s.db")
+        c = sqlite3.connect(self.db)
+        c.execute("CREATE TABLE items(id INTEGER PRIMARY KEY, gh_key TEXT, kind TEXT, issue INTEGER,"
+                  " title TEXT, body TEXT, created TEXT, status TEXT, note TEXT, repo TEXT)")
+        ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 40 * 60))
+        for i in range(1, 6):
+            c.execute("INSERT INTO items VALUES(?,'k','comment',5,'t','hello',?,'done','a reply','o/r')", (i, ts))
+        c.commit()
+        c.close()
+        self.box = os.path.join(self.d, "box")
+        self.log = os.path.join(self.d, "calls")
+        self.cmd = os.path.join(self.d, "draft")
+        os.environ["REPLIES_SHADOW_CHECK"] = "true"
+        os.environ.pop("PHASE5_DRAFT_MAX", None)
+        self.hub = FakeHub()
+
+    def fake(self, ok):
+        with open(self.cmd, "w") as f:
+            f.write("#!/bin/sh\necho x >> %s\n%s\n" % (self.log, "echo draft" if ok else "exit 1"))
+        os.chmod(self.cmd, 0o755)
+        os.environ["PHASE5_DRAFT_CMD"] = self.cmd
+
+    def calls(self):
+        return len(open(self.log).read().split()) if os.path.exists(self.log) else 0
+
+    def tick(self):
+        return st.tick(self.hub, self.db, self.box, NOW, self.state)
+
+    def test_cap_per_tick(self):
+        self.fake(True)
+        self.tick()
+        self.assertEqual(self.calls(), 3)
+        self.tick()
+        self.assertEqual(self.calls(), 5)  # 2 left, the first 3 are done
+
+    def test_cap_env(self):
+        self.fake(True)
+        os.environ["PHASE5_DRAFT_MAX"] = "1"
+        self.addCleanup(os.environ.pop, "PHASE5_DRAFT_MAX", None)
+        self.tick()
+        self.assertEqual(self.calls(), 1)
+
+    def test_failing_item_two_tries_over_5_ticks(self):
+        self.fake(False)
+        for _ in range(5):
+            self.tick()
+        # 5 items x 2 tries = 10 calls at most, 3 per tick: ticks 1-4 use it up
+        self.assertEqual(self.calls(), 10)
+        self.assertEqual(len(os.listdir(self.box)) if os.path.isdir(self.box) else 0, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

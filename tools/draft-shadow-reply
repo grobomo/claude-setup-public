@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""draft-shadow-reply: one draft reply for the replies shadow (#2158).
+
+Item text on stdin, one draft on stdout, exit 0. Any failure: no
+stdout, exit 1. Runs ONE `claude -p` with the diet flags read from
+modules/runner/roles/secretary.json. Draft only: it never posts.
+Env: DRAFT_ROLE_FILE (test override of the role file).
+"""
+import json
+import os
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROLE = os.environ.get("DRAFT_ROLE_FILE") or os.path.join(
+    HERE, "..", "modules", "runner", "roles", "secretary.json")
+RULES = (
+    "You are drafting a reply for a shadow comparison. DRAFT ONLY. "
+    "Never post anything. Never run gh, tools/secretary or tools/board "
+    "write commands, and never write any file. Answer with the reply "
+    "text only, no preface. The item follows.\n\n---\n")
+
+
+def build_argv(role, prompt):
+    d = role["diet"]
+    a = ["claude", "-p", prompt, "--output-format", "text",
+         "--permission-mode", role["permission_mode"],
+         "--tools", ",".join(d["tools"]),
+         "--setting-sources", d["setting_sources"]]
+    if d.get("disable_slash_commands"):
+        a.append("--disable-slash-commands")
+    if d.get("strict_mcp_config"):
+        a += ["--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}']
+    if d.get("no_session_persistence"):
+        a.append("--no-session-persistence")
+    if role.get("max_budget_usd"):
+        a += ["--max-budget-usd", str(role["max_budget_usd"])]
+    return a
+
+
+def main():
+    text = sys.stdin.read()
+    if not text.strip():
+        return 1
+    try:
+        with open(ROLE) as f:
+            role = json.load(f)
+        r = subprocess.run(build_argv(role, RULES + text),
+                           capture_output=True, text=True,
+                           timeout=int(role.get("time_limit_s", 900)))
+    except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
+        return 1
+    out = r.stdout.strip()
+    if r.returncode != 0 or not out:
+        return 1
+    print(out)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
