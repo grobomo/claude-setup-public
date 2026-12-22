@@ -391,7 +391,7 @@ def batch_refusal(sweep, gh, tok, n, head):
         return None, ("batch commit tree is not the token's tree: got"
                       f" {out.strip()[:12] or 'nothing'}, want"
                       f" {str(tok['tree'])[:12]}")
-    rows = bpr.get("statusCheckRollup") or []
+    rows = sweep.newest_runs(bpr.get("statusCheckRollup") or [])
     if not rows:
         return None, "batch has no CI checks"
     for want, msg in ((sweep.pending, "batch CI still running"),

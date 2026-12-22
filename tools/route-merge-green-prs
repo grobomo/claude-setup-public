@@ -1068,7 +1068,8 @@ class Sweep:
             return True
         # #2074: say why. Only a refusal that cannot change on this head
         # marks it tried; waits (CI running, lock, slot, hold) retry next tick.
-        log(f"{who}: hand-merge-pr refused (rc {rc}){": " + err if err else ""}")
+        tail = (": " + err) if err else ""
+        log(f"{who}: hand-merge-pr refused (rc {rc}){tail}")
         if rc in HM_RETRY_RC or HM_RETRY_RX.search(err):
             return False
         self.seen[key] = head
