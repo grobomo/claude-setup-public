@@ -34,7 +34,7 @@ while IFS= read -r line; do
     || bad "step $num: no Undo line"
 done <<< "$steps"
 
-# shellcheck the scripted block (the one with a shebang)
+# Lint the scripted block (the one with a shebang)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 awk -v d="$T" '/^```/{if(o){o=0;close(f)}else{o=1;k++;f=d"/b"k}
   next} o{print > f}' "$HOWTO"
