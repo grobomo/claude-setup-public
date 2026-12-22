@@ -5,7 +5,8 @@ PAIR: replies, review, builds. One line per check, "ok NAME" or
 "missing NAME: why"; exit 0 only if all are ok, 1 if any missing,
 2 on bad args. Read-only: one GET to the hub, `cutover get`, file
 and unit tests, a read of the clock mirror. Never writes.
-Env: HUB_SOCKET (hub Unix socket), HUB_AGENT_TOKEN (this account's
+Env: HUB_SOCKET (hub Unix socket, default /run/claude-hub/hub.sock),
+HUB_AGENT_TOKEN or HUB_TOKEN_FILE (modules/hub/client_env.py; this account's
 token), HUB_MIRROR (clock mirror file), PHASE5_CUTOVER (cutover
 tool), PHASE5_SYSTEMCTL (default systemctl), PHASE5_ROOT (repo),
 PHASE5_NOW (test clock). Parts: plan rebuild-phase-5, "Needs".
@@ -17,6 +18,9 @@ import socket
 import subprocess
 import sys
 import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "modules", "hub"))
+import client_env  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAX_AGE = 20 * 60
@@ -52,13 +56,15 @@ class _Conn(http.client.HTTPConnection):
 
 
 def check_hub():
-    path = os.environ.get("HUB_SOCKET")
-    if not path:
-        return "HUB_SOCKET not set"
+    path = client_env.socket_path()
+    try:
+        tok = client_env.token()
+    except client_env.ClientEnvError as e:
+        return str(e)
     c = _Conn(path)
     try:
         c.request("GET", "/tasks", headers={
-            "X-Agent-Token": os.environ.get("HUB_AGENT_TOKEN", "phase5-ready")})
+            "X-Agent-Token": tok})
         r = c.getresponse()
         r.read()
     except (OSError, http.client.HTTPException) as e:

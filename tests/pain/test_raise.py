@@ -49,7 +49,7 @@ class Raise(unittest.TestCase):
             self.proc = None
 
     def run_tool(self, *args):
-        env = dict(os.environ, PAIN_SPOOL_DIR=self.spool, HUB_SOCKET=self.sock)
+        env = dict(os.environ, PAIN_SPOOL_DIR=self.spool, HUB_SOCKET=self.sock, HUB_AGENT_TOKEN="pain-raise")
         return subprocess.run([sys.executable, "-I", TOOL, "--retry-s", "0"] + list(args),
                               env=env, capture_output=True, text=True, timeout=60)
 
@@ -122,7 +122,7 @@ class Raise(unittest.TestCase):
         self.start()
         r = self.run_tool("--kind", "k", "--source", "s", "--severity", "2", "--text", "")
         self.assertEqual(r.returncode, 0, r.stderr)  # empty text falls back to the default
-        env = dict(os.environ, PAIN_SPOOL_DIR=self.spool, HUB_SOCKET=self.sock)
+        env = dict(os.environ, PAIN_SPOOL_DIR=self.spool, HUB_SOCKET=self.sock, HUB_AGENT_TOKEN="pain-raise")
         r = subprocess.run([sys.executable, "-I", TOOL, "--kind", "k"], env=env, capture_output=True, text=True)
         self.assertEqual(r.returncode, 2)
 
