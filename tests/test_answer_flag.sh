@@ -72,7 +72,7 @@ check "reply refused -> no relabel" ""
 if [ $? -eq 2 ]; then echo "ok: bad card -> usage"
 else echo "FAIL: bad card"; fail=1; fi
 # #2209: no board repo -> refuse, post nothing
-BOARD_CONFIG=$T/none REPO= "$H/tools/answer-flag" 1867 "x" >/dev/null 2>&1
+BOARD_CONFIG=$T/none REPO='' "$H/tools/answer-flag" 1867 "x" >/dev/null 2>&1
 rc=$?
 check "no board repo -> nothing posted" ""
 if [ $rc -eq 2 ]; then echo "ok: no board repo -> exit 2"
