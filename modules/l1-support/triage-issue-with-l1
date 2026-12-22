@@ -223,6 +223,23 @@ def sec_run(args):
         raise subprocess.CalledProcessError(r.returncode, r.args, stderr=r.stderr)
 
 
+def say_l2(tag, ref, text):
+    """#2165: L2 prose goes out under a gated voice, so it carries its own
+    Evidence part: the card it is about (the gate checks it exists). A
+    refusal keeps the text in the unsent log, then is raised as before."""
+    text += f"\n\nEvidence: {ref}"
+    try:
+        sec_run(["say", "--as", tag, ref, text])
+    except subprocess.CalledProcessError as e:
+        os.makedirs(STATE, exist_ok=True)
+        fd = os.open(os.path.join(STATE, "l1-unsent.jsonl"),
+                     os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S %Z"), "ref": ref,
+                                "voice": tag, "error": err_text(e), "text": text}) + "\n")
+        raise
+
+
 def err_text(e):
     """"exit N: STDERR" (first STDERR_MAX chars) for a failed command.
     str(e) would name the whole command, comment text included, and the
@@ -356,8 +373,7 @@ def process_label(rp, num, ref, owner, name, why):
         subprocess.run([GH, "issue", "edit", str(num), "-R", rp,
                         "--add-label", name], check=True, timeout=60,
                        capture_output=True)
-        sec_run(["say", "--as", TAG_SUPPORT, ref,
-                 f"L2: process {name} (why: {why})"])
+        say_l2(TAG_SUPPORT, ref, f"L2: process {name} (why: {why})")
     return act("process_label", ref, run, name)
 
 
@@ -687,9 +703,9 @@ def dispatch(rp, num, ref):
     # a Brief without the label (report-l1-dispatch lists those).
     errs = (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError)
     try:
-        act("reply", ref, lambda: sec_run(
-            ["say", "--as", TAG_DISPATCH, ref, "Brief: " + brief
-             + "\n\n(L2 summary, not agreed by the user.)"]), "brief")
+        act("reply", ref, lambda: say_l2(
+            TAG_DISPATCH, ref, "Brief: " + brief
+            + "\n\n(L2 summary, not agreed by the user.)"), "brief")
     except errs as e:
         no(f"say: {err_text(e)}")
         return 5
@@ -809,8 +825,8 @@ def main(argv):
     if in_flags:
         lines.append("Input screen: " + ", ".join(in_flags))
     try:
-        act("reply", ref, lambda: sec_run(
-            ["say", "--as", TAG_SUPPORT, ref, "\n".join(lines)]), mode)
+        act("reply", ref, lambda: say_l2(
+            TAG_SUPPORT, ref, "\n".join(lines)), mode)
         if v["urgent"]:
             # remind refuses past times; "now" cut to the minute is past
             when = (datetime.datetime.now() + datetime.timedelta(minutes=1)

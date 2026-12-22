@@ -85,7 +85,10 @@ def make_handler(t):
             if self.command == "GET" and self.path == "/fence":
                 out = dict(f)
             elif self.command == "GET" and self.path == "/health":
-                out = {"ok": True, "contract_version": 5, "last_event_id": t.hub_last}
+                out = {"ok": True, "contract_version": 6}
+            elif self.command == "GET" and self.path.startswith("/events?after="):  # #2162
+                after = int(self.path.split("=")[1])
+                out = {"events": [{"id": i} for i in range(after + 1, t.hub_last + 1)]}
             elif self.path == "/fence/promote":
                 if body["from_epoch"] != f["epoch"] or t.flagged("promote-refused"):
                     code, out = 409, {"error": "stale_epoch"}
@@ -218,9 +221,13 @@ class T(unittest.TestCase):
         self.odd_replies[("GET", "/fence")] = b"garbage\r\n\r\n"
         self.no_traceback(self.go("--go"), "verify")
 
-    def test_verify_health_json_list_exits_5(self):
-        self.odd_replies[("GET", "/health")] = b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\n[]"
-        self.no_traceback(self.go("--go"), "/health")
+    def test_verify_events_json_list_exits_5(self):
+        self.odd_replies[("GET", "/events?after=6")] = b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\n[]"
+        self.no_traceback(self.go("--go"), "/events")
+
+    def test_exit0_hub_exactly_at_backup(self):  # #2162: boundary, last == want passes
+        self.hub_last = 7
+        self.assertEqual(self.go("--go").returncode, 0)
 
     # --- exit codes ---
     def test_exit0_promoted(self):
@@ -282,8 +289,10 @@ class T(unittest.TestCase):
         self.assertIn("old epoch", r.stderr)
 
     def test_exit5_hub_behind_backup(self):
-        self.hub_last = 3
-        self.assertEqual(self.go("--go").returncode, 5)
+        self.hub_last = 6  # one below the backup's event 7 (#2162)
+        r = self.go("--go")
+        self.assertEqual(r.returncode, 5)
+        self.assertIn("below the backup", r.stdout + r.stderr)
 
     def test_exit5_alert_not_real(self):
         self.flag("check-fails")

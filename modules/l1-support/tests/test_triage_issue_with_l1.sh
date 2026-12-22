@@ -68,6 +68,7 @@ iss "How to join the VPN" "ISSUEMARK where are the steps?"
 echo '{"related":[5],"priority":"P2","urgent":false,"answer":"See wiki/howto/join-the-vpn.md"}' > "$T/answer"
 run '#9'
 check "easy: exit 0, one [L2 support] say on #9" '[ $rc = 0 ] && [ "$(grep -c "^say|" "$T/sec.log")" = 1 ] && grep -q "^say|--as|L2 support|o/r#9|Suggested priority P2" "$T/sec.log"'
+check "easy: say carries its own Evidence part, the card (#2165)" 'grep -q "^say|--as|L2 support|o/r#9|" "$T/sec.log" && grep -q "^Evidence: o/r#9|" "$T/sec.log"'
 check "answer + related posted" 'grep -q "Related: #5" "$T/sec.log" && grep -q "join-the-vpn.md" "$T/sec.log"'
 check "W0 no source given: no wiki stamp" '! grep -q "From the wiki:" "$T/sec.log"'
 
@@ -115,7 +116,7 @@ run '#9'
 check "field already set: reply only suggests, shows yours" '[ $rc = 0 ] && grep -q "Suggested priority P2 (kept yours: P1)" "$T/sec.log"'
 echo "error: x" > "$T/prio.out"; echo 1 > "$T/prio.rc"
 run '#9'
-check "helper error: plain suggestion, still posted" '[ $rc = 0 ] && grep -q "Suggested priority P2\.|" "$T/sec.log"'
+check "helper error: plain suggestion, still posted" '[ $rc = 0 ] && grep -q "Suggested priority P2\." "$T/sec.log"'
 L1_SET_PRIO=0 run '#9'
 check "L1_SET_PRIO=0: helper not called" '[ $rc = 0 ] && [ ! -e "$T/prio.log" ]'
 run ask '#9'
@@ -318,6 +319,7 @@ iss "Watchdog failed" "[L4] watchdog failed"
 echo '{"related":[],"priority":"P2","urgent":false,"answer":null}' > "$T/answer"
 touch "$T/sec.refuse"; run '#31'
 check "R1 refused say: exit 1, stderr text in the log error" '[ $rc = 1 ] && tail -1 "$T/st/l1.log" | grep -q "\"error\": \"secretary: exit 2: refused: REFUSEMARK text check\""'
+check "R1b refused L2 text is kept in l1-unsent.jsonl with the Evidence part (#2165)" 'grep -q REFUSEMARK "$T/st/l1-unsent.jsonl" && grep -q "Evidence: o/r#31" "$T/st/l1-unsent.jsonl"'
 check "R2 log error has no command text" '! tail -1 "$T/st/l1.log" | grep -q "Suggested priority"'
 GH_BIN="$T/ghp" run pending
 check "R3 one refusal: still pending (one retry)" '[ "$out" = "$(printf "#30\n#31")" ]'
@@ -498,7 +500,7 @@ pcard() { # author labels-json
 pans() { echo "{\"related\":[],\"priority\":\"P2\",\"urgent\":false,\"answer\":null,\"process\":$1,\"process_why\":\"it is a deploy\"}" > "$T/answer"; }
 prun() { rm -f "$AL" "$T/gh.log"; run '#9'; }
 pcard boss '[]'; pans '"deploy"'; prun
-check "P6 fits: label added, comment says why" '[ $rc = 0 ] && grep -q "issue edit 9 -R o/r --add-label deploy" "$T/gh.log" && grep -q "^say|--as|L2 support|o/r#9|L2: process deploy (why: it is a deploy)|" "$T/sec.log"'
+check "P6 fits: label added, comment says why" '[ $rc = 0 ] && grep -q "issue edit 9 -R o/r --add-label deploy" "$T/gh.log" && grep -q "^say|--as|L2 support|o/r#9|L2: process deploy (why: it is a deploy)" "$T/sec.log"'
 check "P6 fits: log line process_label ok with name" 'grep -q "\"action\": \"process_label\", \"issue\": \"o/r#9\", \"ok\": true, \"detail\": \"deploy\"" "$AL"'
 check "P6 model sees the Use when line as data" 'grep -q "deploy: ship a merged change" "$T/stdin" && grep -q "available.processes" "$T/stdin"'
 pans 'null'; prun

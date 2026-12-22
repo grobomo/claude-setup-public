@@ -61,12 +61,19 @@ def read_items(db_path, now):
         c.close()
 
 
+# Time budget (#2169): tools/draft-shadow-reply stops itself at 200 s;
+# this is the outer limit. DRAFT_MAX (3) x 210 s = 630 s, below the
+# unit's TimeoutStartSec (900 s).
+DRAFT_CALL_TIMEOUT_S = 210
+
+
 def make_draft(text):
     cmd = os.environ.get("PHASE5_DRAFT_CMD")
     if not cmd:
         return None
     try:
-        r = subprocess.run([cmd], input=text, capture_output=True, text=True, timeout=300)
+        r = subprocess.run([cmd], input=text, capture_output=True, text=True,
+                           timeout=DRAFT_CALL_TIMEOUT_S)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else None
@@ -110,13 +117,14 @@ def tick(hub, db_path, outbox_dir, now, state=None):
         if budget <= 0 or tries.get(key, 0) >= MAX_TRIES:
             continue
         budget -= 1  # cost rule: every attempt counts, failed or not
+        # Count the try BEFORE the paid call: if systemd kills the tick
+        # mid-call, the next tick must still see it (#2169).
+        tries[key] = tries.get(key, 0) + 1
+        os.makedirs(os.path.dirname(tp) or ".", exist_ok=True)
+        write_atomic(tp, json.dumps(tries))
         d = make_draft(text)
         if d:
             box.send(key, "draft", d)
-        else:
-            tries[key] = tries.get(key, 0) + 1
-            os.makedirs(os.path.dirname(tp) or ".", exist_ok=True)
-            write_atomic(tp, json.dumps(tries))
     old = shadow.read_old(db_path)
     rows = shadow.run([i for i, _ in items], old, box.drafts(), now)
     new = []

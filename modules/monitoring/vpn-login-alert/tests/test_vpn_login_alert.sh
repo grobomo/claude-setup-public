@@ -61,7 +61,7 @@ chmod +x "$T/say"
 export SAID=$T/said FSAYFAIL=$T/sayfail
 snap $((now+40000)) $((now+9000))
 out=$(SAY=$T/say $P); rc=$?
-check "15 SAY set: outbox gets it as [L4 vpn-login-alert], gh not used (#434)" '[ $rc -eq 0 ] && [ "$(posts)" = 4 ] && grep -q "^say --as L4 vpn-login-alert o/priv#3 \[L4 vpn-login-alert\] @o 1 VPN login" "$SAID" && grep -q "$((now+40000))" "$STATE"'
+check "15 SAY set: outbox gets it with the exempt L4 service voice (#2165), gh not used (#434)" '[ $rc -eq 0 ] && [ "$(posts)" = 4 ] && grep -q "^say --as L4 service o/priv#3 \[L4 vpn-login-alert\] @o 1 VPN login" "$SAID" && grep -q "$((now+40000))" "$STATE"'
 snap $((now+60000)) $((now+9000))
 touch "$FSAYFAIL"; out=$(SAY=$T/say $P 2>&1); rc=$?
 check "16 outbox fails: exit 1, state not moved" '[ $rc -eq 1 ] && ! grep -q "$((now+60000))" "$STATE"'

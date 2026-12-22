@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""check-steps-pins [--root DIR] [STEPS...]  (#2175, part of #1728)
+
+For each wiki/queue/*.steps, the gsu-file SRC paths are the only files
+that reach /opt. Fail if a pinned python file imports a repo module that
+is not pinned, or a pinned shell file sources/execs a repo file that is
+not pinned. Reads code with ast / text only; runs nothing.
+Exit 0 all pass, 1 any fail, 2 usage.
+"""
+import ast, os, re, sys
+
+STD = set(sys.stdlib_module_names)
+
+
+def pins(steps):
+    out = set()
+    for line in open(steps, encoding="utf-8"):
+        w = line.split()
+        if len(w) >= 3 and w[0] == "gsu-file":
+            out.add(w[1])
+    return out
+
+
+def repo_files(root, name):
+    """Repo files a python import NAME could mean."""
+    hits = []
+    for top in ("tools", "modules"):
+        for d, _dirs, files in os.walk(os.path.join(root, top)):
+            rel = os.path.relpath(d, root)
+            if name + ".py" in files:
+                hits.append(os.path.join(rel, name + ".py"))
+            if os.path.basename(d) == name and "__init__.py" in files:
+                hits.append(os.path.join(rel, "__init__.py"))
+    return hits
+
+
+def py_missing(root, src, pinned):
+    try:
+        tree = ast.parse(open(os.path.join(root, src), encoding="utf-8").read())
+    except (SyntaxError, UnicodeDecodeError):
+        return
+    names = set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import):
+            names |= {a.name.split(".")[0] for a in n.names}
+        elif isinstance(n, ast.ImportFrom) and n.level == 0 and n.module:
+            names.add(n.module.split(".")[0])
+    for nm in sorted(names - STD):
+        hits = repo_files(root, nm)
+        if hits and not any(h in pinned for h in hits):
+            yield f"{src}: import {nm} -> {hits[0]} not pinned"
+
+
+SRC_RE = re.compile(r"^\s*(?:exec\s+|source\s+|\.\s+)([^\s;|&]+)")
+
+
+def sh_missing(root, src, pinned):
+    d = os.path.dirname(src)
+    for line in open(os.path.join(root, src), encoding="utf-8", errors="replace"):
+        m = SRC_RE.match(line)
+        if not m:
+            continue
+        tok = m.group(1).strip("\"'")
+        if "$" in tok:
+            tok = re.sub(r"^\$\{?\w+\}?/", "", tok)
+            if "$" in tok:
+                continue
+        for cand in (os.path.normpath(os.path.join(d, tok)), os.path.normpath(tok)):
+            if os.path.isfile(os.path.join(root, cand)):
+                if cand not in pinned:
+                    yield f"{src}: sources/execs {cand} not pinned"
+                break
+
+
+def check(root, steps):
+    pinned = pins(steps)
+    bad = []
+    for src in sorted(pinned):
+        path = os.path.join(root, src)
+        if not os.path.isfile(path):
+            continue
+        head = open(path, encoding="utf-8", errors="replace").readline()
+        if src.endswith(".py") or ("python" in head and head.startswith("#!")):
+            bad += list(py_missing(root, src, pinned))
+        elif src.endswith(".sh") or ("sh" in head and head.startswith("#!")):
+            bad += list(sh_missing(root, src, pinned))
+    return bad
+
+
+def main(argv):
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    if argv[:1] == ["--root"]:
+        if len(argv) < 2:
+            return 2
+        root, argv = argv[1], argv[2:]
+    root = os.path.abspath(root)
+    files = argv or sorted(
+        os.path.join(root, "wiki/queue", f)
+        for f in os.listdir(os.path.join(root, "wiki/queue")) if f.endswith(".steps"))
+    failed = 0
+    for s in files:
+        bad = check(root, s)
+        name = os.path.basename(s)
+        if bad:
+            failed += 1
+            print(f"FAIL: {name}")
+            for b in bad:
+                print("  " + b)
+        else:
+            print(f"PASS: {name}")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

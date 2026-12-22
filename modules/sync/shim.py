@@ -22,6 +22,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..")
 sys.path.insert(0, os.path.join(ROOT, "modules", "cutover"))
 import cutover  # noqa: E402
+sys.path.insert(0, HERE)
+import taskcard  # noqa: E402
 
 TOKEN = "sync.shim"
 PAIR = "builds"
@@ -63,8 +65,8 @@ def wanted(ev, task):
     if not col:
         return None
     payload = (task or {}).get("payload") or {}
-    card = payload.get("card")
-    if not isinstance(card, int) or isinstance(card, bool) or card <= 0:
+    card = taskcard.card_of(payload)
+    if card is None:
         return None
     if col == "Done" and payload.get("verify") is True:
         col = "Verify"
