@@ -1,14 +1,14 @@
 # Phase 1 exit report: hub and harness (#1953, part of #1728)
-<!-- Index: Report: rebuild Phase 1 exit tests with pasted runs (#1953) || podman path waiting on #1926 -->
+<!-- Index: Report: rebuild Phase 1 exit tests with pasted runs (#1953) || podman path fails in worker sessions, cause named -->
 
-Status: every Phase 1 exit test passes host-direct on the stub and the real hub. **One item waits: the podman (container) path of the harness is blocked by #1926; owner: the manager.**
+Status: every Phase 1 exit test passes host-direct on the stub and the real hub. **One item still fails: the podman (container) path of the harness fails in worker sessions (seccomp filter from sudo log_subcmds, #1926); it is untested where the filter is absent.**
 
 Plan: wiki/plans/rebuild-phase-1.md, sections "Scope and exit" and "How each exit test runs". All runs below were made on 2026-12-21 on a fresh checkout of main (commit 10358383), host-direct, on the fake clock. Output is pasted as printed; only the last lines are kept.
 
 | Test | What | Result |
 |---|---|---|
 | E1 | contract tests on the stub | pass |
-| E2 | lease scenario on the skeleton | pass host-direct; podman waits |
+| E2 | lease scenario on the skeleton | pass host-direct; podman fails (worker session) |
 | E3 | contract tests on the real hub | pass |
 | E4 | first RCA scenarios | pass on hub, fail on old model |
 | E5 | 1000 parallel claims | pass |
@@ -34,9 +34,16 @@ OK
 ok: all steps and checks passed
 ```
 
-Waiting: `run-scenario --container lease-expires` (the plan's primary path) fails before the scenario starts:
+Container path, `tests/harness/run-scenario --container NAME`, rerun 2026-12-22 on main (commit a1b9869d) in a worker session, for `lease-expires`, `rca-0009-handoff-lost` and `rca-0014-many-writers`. All three print the same and exit 1 before any step:
 
 ```
+  {
+    "msg": "exec container process
+  (missing dynamic library?)
+  `/probe/probe`: No such file or
+  directory",
+    "level": "error",
+  }
   cause: this session runs under a
   seccomp filter (sudo log_subcmds,
   decision 0040); see #1926 for
@@ -45,7 +52,7 @@ FAIL: container cannot exec mounted
   scripts (#1926)
 ```
 
-Owner: the manager (#1926 needs a sudo/policy change, not a worker job). The host-direct path is the plan's stated fallback.
+Cause: `grep Seccomp /proc/self/status` shows `Seccomp: 2` and `Seccomp_filters: 1` here. The #2008 and #2014 fixes (git in the image) are not the blocker; the probe `tools/check-container-exec` fails first, on a script bind-mounted into the container (lesson 1926). The same command passes in an account without the filter (the manager's shell has 0 filters), so a pasted passing run needs that account. Not a worker job: the fix is a sudo/policy change. Host-direct (above) is the plan's stated fallback. Fewer lines are shown than printed; only the last lines are kept, with line breaks added for width.
 
 ## E3: contract tests, real hub
 
