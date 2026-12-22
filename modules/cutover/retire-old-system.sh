@@ -6,6 +6,7 @@
 # unit: "NAME disabled | already disabled | absent" (undo: enabled).
 # Refuses (exit 1, nothing changed) unless the board switch reads 'new'
 # and Phase 5's last pair (builds) has 3 clean days (phase5-measure --clean).
+# Also refuses (all modes, nothing changed) when USER's systemd user manager is unreachable.
 # Steps: disable the timers in retire-timers.txt (incl. wake and route-now),
 # take the keep-working-on-stop hook out of USER's Claude settings (backup
 # kept). Ending the manager session stays a hand step (printed at the end).
@@ -78,6 +79,12 @@ if [ "$mode" != undo ]; then
   echo "gates ok: board new, builds 3 clean days"
 fi
 
+# One call that must work, before any change, in every mode: when USER's
+# systemd manager is unreachable every unit would read "absent" and the run
+# would look like a clean retire while the old timers keep running.
+if ! sctl list-unit-files --type=timer >/dev/null 2>&1; then
+  echo "refused: cannot reach $user's systemd user manager" >&2; exit 1
+fi
 asu mkdir -p "$state" 2>/dev/null
 while IFS= read -r t; do
   case $t in '' | '#'*) continue ;; esac

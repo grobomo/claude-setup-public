@@ -17,7 +17,7 @@ cat >"$T/sysctl" <<FAKE
 #!/bin/bash
 u=$T/units
 case \$1 in
-  list-unit-files) [ -f "\$u/\$2" ] && echo "\$2 enabled" ;;
+  list-unit-files) case \$2 in --*) exit 0 ;; esac; [ -f "\$u/\$2" ] && echo "\$2 enabled" ;;
   is-enabled) cat "\$u/\$2" ;;
   disable) echo disabled >"\$u/\$3"; echo "disable \$3" >>$T/calls ;;
   enable) echo enabled >"\$u/\$3"; echo "enable \$3" >>$T/calls ;;
@@ -89,6 +89,16 @@ check "symlink at ledger refused" '[ $rc = 1 ] && [ ! -e "$T/target" ] && [ ! -f
 reset
 out=$(R "$U"); rc=$?
 check "settings written by temp file and move: no temp left, mode kept" '[ $rc = 0 ] && [ "$(ls "$T"/home/.claude | wc -l)" = 2 ]'
+
+# systemd user manager unreachable: refuse in every mode, nothing changed
+printf '#!/bin/bash\necho "Failed to connect to user scope bus" >&2\nexit 1\n' >"$T/sysctl-down"
+chmod +x "$T/sysctl-down"
+for m in "" --dry-run --undo; do
+  reset
+  # shellcheck disable=SC2086
+  out=$(RETIRE_SYSCTL=$T/sysctl-down R $m "$U"); rc=$?
+  check "manager unreachable ($m run): refused, nothing changed" '[ $rc = 1 ] && echo "$out" | grep -q "^refused: cannot reach .*systemd user manager" && ! echo "$out" | grep -q absent && [ ! -f "$T/st/retire-old-system.disabled" ] && [ ! -f "$T/calls" ] && grep -q keep-working "$RETIRE_SETTINGS" && [ ! -e "$RETIRE_SETTINGS.bak-retire" ]'
+done
 
 # the pinned list is the inventory's fold/retire set
 inv=$("$ROOT/tools/inventory-timers" --plan | sed 's/.*now //' | sort)
