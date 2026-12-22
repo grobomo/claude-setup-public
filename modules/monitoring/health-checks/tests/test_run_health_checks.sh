@@ -657,11 +657,16 @@ open(t + "/res", "w").write("ok"); vrun(201)
 open(t + "/res", "w").write("bad"); out = vrun(202)
 check("28a fail, pass, fail: exactly one card", cardn() == 1, lines(cards))
 check("28b one comment on #77 naming the check",
-      len(lines(t + "/slog")) == 1 and lines(t + "/slog")[0].startswith("o/board#77|")
+      len(lines(t + "/slog")) == 1 and "o/board#77|" in lines(t + "/slog")[0]
       and "fl failed again" in lines(t + "/slog")[0], lines(t + "/slog"))
 check("28c one move of #77 back to Queued",
       [l for l in lines(t + "/blog") if l.startswith("move|")] == ["move|77|Queued|"],
       lines(t + "/blog"))
+# #2153: the gate exempts only a voice whose last word is router|service
+sl0 = lines(t + "/slog")[0].split("|")
+voice = sl0[sl0.index("--as") + 1] if "--as" in sl0 else ""
+check("28c2 the alert is posted with an exempt voice (#2153)",
+      voice.split()[-1:] in (["service"], ["router"]), sl0)
 vrun(203)
 check("28d still failing: no more comments, cards or moves",
       cardn() == 1 and len(lines(t + "/slog")) == 1, (cardn(), lines(t + "/slog")))
