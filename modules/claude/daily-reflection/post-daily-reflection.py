@@ -85,7 +85,7 @@ def keep_facts(d, day, comment):
             fd, path = tempfile.mkstemp(
                 prefix=time.strftime("%Y%m%d-%H%M%S-"), suffix=".txt",
                 dir=kd)
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:  # plain-write: one-shot kept copy
                 f.write(f"$ cat {n}  (daily reflection {day})\n{text}\n"
                         "exit: 0\n")
             out.append((n, path))
