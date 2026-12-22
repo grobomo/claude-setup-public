@@ -9,7 +9,7 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 P=0; F=0
 chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1)); else echo "FAIL  $1"; echo "      out: $OUT"; F=$((F+1)); fi; }
 mkdir -p "$T/bin"
-echo "PUBLIC_REPO=o/p" >"$T/board.env"
+printf "PUBLIC_REPO=o/p\nREPO=o/board\n" >"$T/board.env"
 SHA=$(printf 'a%.0s' $(seq 40))
 printf '#!/bin/bash\necho "gh $*" >>"$RT/gh.log"\ncase "$1" in\nissue) if [ "$2" = list ]; then [ -e "$RT/healed" ] || printf "5\\tRevert? main red after PR 3\\n"; else : >"$RT/healed"; fi; exit 0;;\nlabel) exit 0;;\nesac\ncase "$2" in\n*check-runs*) printf "%%s\\n%%s\\n" $PEND $FAIL;;\n*commits/main) echo "$SHA $SUBJ";;\n*) exit 1;;\nesac\n' >"$T/bin/gh"
 printf '#!/bin/bash\necho "board $*" >>"$RT/board.log"\n' >"$T/bin/board"
@@ -35,9 +35,15 @@ chk "same head again: no second card" '[ -z "$BL" ] && [[ $OUT == *already* ]]'
 mkdir -p "$T/st"; rm -rf "$T/st/main-red"; echo '{"card": 99}' >"$T/st/P0"
 run 0 2 "Fix x (#7)"
 chk "(a) P0: new card has label p0-of-99 and suffix" '[[ $BL == *"PR 7 (part of #99)"* ]] && [[ $BL == *"--label p0-of-99"* ]]'
-chk "(c) heal: open revert card gets label and suffix" '[[ $(cat "$T/gh.log") == *"issue edit 5"*"--add-label p0-of-99"*"PR 3 (part of #99)"* ]]'
+chk "(c) heal: open revert card gets label and suffix" '[[ $(cat "$T/gh.log") == *"issue edit 5 -R o/board --add-label p0-of-99"*"PR 3 (part of #99)"* ]]'
 : >"$T/gh.log"; run 0 2 "Fix x (#7)"
 chk "(c) second run: no edit" '! grep -q "issue edit" "$T/gh.log"'
+chk "(a2) heal calls name the board repo, not the public one" '[ "$(grep -c "^gh \(issue\|label\).*-R o/board" "$T/gh.log")" = 2 ] && ! grep -E "^gh (issue|label)" "$T/gh.log" | grep -q "o/p"'
+chk "(b2) check-runs call still names PUBLIC_REPO" 'grep -q "^gh api repos/o/p/commits/" "$T/gh.log"'
+# REPO missing: no heal, rc 0
+printf "PUBLIC_REPO=o/p\n" >"$T/board2.env"; rm -rf "$T/st/main-red" "$T/healed"; : >"$T/gh.log"
+OUT=$(env RT="$T" BOARD_CONFIG="$T/board2.env" STATE_DIR="$T/st" BOARD_CMD="$T/bin/board" PAIN_CMD="$T/bin/pain" PATH="$T/bin:$PATH" PEND=0 FAIL=2 SHA="$SHA" SUBJ="Fix x (#7)" bash "$M" 2>&1); RC=$?
+chk "(c2) REPO missing: no issue edit or list, rc 0" '[ $RC = 0 ] && ! grep -qE "^gh (issue|label)" "$T/gh.log"'
 rm -rf "$T/st" "$T/healed" "$T/gh.log"; run 0 2 "Fix x (#7)"
 chk "(b) no P0: plain title, no p0-of label" '[[ $BL != *"part of"* ]] && [[ $BL != *p0-of* ]] && ! grep -q "issue edit" "$T/gh.log"'
 echo "$P passed, $F failed"; [ "$F" = 0 ]
