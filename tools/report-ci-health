@@ -18,7 +18,8 @@ Default is read-only. With --file (the daily timer) it also
 Env: CI_REPO (default: the checkout's repo, via gh), REPO (board repo for
 say; else board.env), GH, BOARD, SECRETARY, STATE_DIR, NOW (epoch, tests),
 CI_MAX_RUNS (jobs are fetched per run; default 300).
-Exit 0, 1 gh failed, 2 usage.
+Exit 0, 1 gh failed (auth, 4xx, other), 2 usage, 75 (TEMPFAIL) a GitHub
+blip: HTTP 5xx or a network/timeout error (#2207); the runner retries it.
 """
 import json, math, os, re, statistics, subprocess, sys, tempfile, time
 from datetime import datetime, timezone
@@ -59,6 +60,11 @@ def resolve_repos():
         raise RuntimeError("no repo: set CI_REPO=OWNER/NAME or run in a checkout gh knows")
     b = board_repo.manager_repo()  # manager posts (B9b, #1697)
     BOARD_REPO = b if ok(b) else ""
+
+
+# gh's text for a server error or a lost connection (#2207)
+BLIP = re.compile(r"HTTP 5\d\d|timed? ?out|connection (refused|reset)|"
+                  r"no such host|unexpected EOF|TLS handshake", re.I)
 
 
 def gh_json(*args):
@@ -317,7 +323,7 @@ def main(argv):
         res = stats(fetch(now, int(os.environ.get("CI_MAX_RUNS") or 300)))
     except (RuntimeError, OSError, ValueError) as e:
         print(f"report-ci-health: gh failed: {e}", file=sys.stderr)
-        return 1
+        return 75 if BLIP.search(str(e)) else 1
     rows = read_hist()
     print(table(res, last_week(rows, now), top))
     if not do_file:
