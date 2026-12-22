@@ -42,10 +42,12 @@ ok "symlink target untouched" '[ "$(stat -c %a "$V")$(cat "$V")" = 644keep ]'
 rm -f "$E/tokens.d/$U" "$E/tokens.json"; ln -s "$T/v2" "$E/tokens.json"
 ok "symlinked map refused" '! run "$U" >/dev/null 2>&1 && [ ! -e "$T/v2" ]'
 rm -f "$E/tokens.json"
-# Unit verifies (empty output).
+# Unit verifies: no line about our unit
+# (verify also warns on unrelated host
+# units, e.g. on the CI runner).
 if command -v systemd-analyze >/dev/null; then
-  v=$(systemd-analyze verify "$D/modules/hub/claude-hub.service" 2>&1)
-  ok "systemd-analyze verify empty ($v)" '[ -z "$v" ]'
+  v=$(systemd-analyze verify "$D/modules/hub/claude-hub.service" 2>&1 | grep 'claude-hub')
+  ok "systemd-analyze verify clean ($v)" '[ -z "$v" ]'
 else
   echo "skip: no systemd-analyze"
 fi
