@@ -4,10 +4,9 @@
 One file, one function per scenario: `failover_cases.py NAME`. Real parts, no ssh, no sudo:
 modules/hub/hub.py (real fence table and Store.write check), backup.py, epoch-authority,
 fence-self, promote (steps check, fence, epoch only), receive-backup. The fake clock file
-comes from run-scenario. Gaps in the hub today, so the cases stand in for them:
-  - POST /fence/promote does not exist yet: "the new hub is promoted" = UPDATE fence SET
-    epoch=N+1 on the restored copy before it starts.
-  - a fenced write answers 500 (no 409 stale_epoch mapping yet): a case only asks "not 201".
+comes from run-scenario. Hub contract v6 (#2134): "the new hub is promoted" = POST
+/fence/promote on the restored copy (token "failover"), and a fenced write must answer
+409 {error: stale_epoch} (#2152).
 env from run-scenario: REPO HARNESS_DIR. Exit 0 pass, 1 fail.
 """
 import hashlib, io, json, os, shutil, signal, sqlite3, subprocess, sys, tarfile, tempfile
@@ -67,9 +66,14 @@ def stop_hub(pid):
 
 def write(name, n=1):
     """Post n journal writes; return the last status."""
+    return write_full(name, n)[0]
+
+
+def write_full(name, n=1):
+    """Post n journal writes; return the last (status, body)."""
     st = None
     for k in range(n):
-        st, _ = hubclient.call(os.path.join(T, name + ".sock"), "POST", "/journal",
+        st = hubclient.call(os.path.join(T, name + ".sock"), "POST", "/journal",
                                {"task": name, "type": "note", "body": {"k": k}})
     return st
 
@@ -106,17 +110,22 @@ def world(old_events=3):
 
 
 def promote_new():
-    """Backup old.db to new.db, take epoch 1, mark the copy epoch 1 (what /fence/promote will do), start it."""
+    """Backup old.db to new.db, take epoch 1, start the copy, promote it with POST /fence/promote."""
     r = sh([PY, "-I", os.path.join(REPO, "modules", "hub", "backup.py"), "backup",
             os.path.join(T, "old.db"), os.path.join(T, "new.db")])
     check(r.returncode == 0, "backup.py: " + r.stderr)
     r = authority("bump", "--from", "0")
     check(r.returncode == 0 and r.stdout.strip() == "1", "bump 0 -> 1: " + r.stdout + r.stderr)
-    c = sqlite3.connect(os.path.join(T, "new.db"))
-    c.execute("UPDATE fence SET epoch=1, role='primary'")
-    c.commit()
-    c.close()
     start_hub("new")
+    st, f = hubclient.call(os.path.join(T, "new.sock"), "POST", "/fence/promote",
+                           {"from_epoch": 0, "to_epoch": 1}, token="failover")
+    check(st == 200 and f["epoch"] == 1 and f["role"] == "primary", "POST /fence/promote: %s %s" % (st, f))
+
+
+def refused(name):
+    """A fenced write: 409 stale_epoch, nothing else (#2152)."""
+    st, b = write_full(name)
+    return st == 409 and (b or {}).get("error") == "stale_epoch"
 
 
 def one_winner(old_may_write):
@@ -125,8 +134,10 @@ def one_winner(old_may_write):
     check(write("new") == 201, "new hub refused a write")
     after = events("new")[top:]
     check(after and all(ep == 1 for _id, ep in after), "new hub event after promotion not at epoch 1: %s" % after)
-    st = write("old")
-    check((st == 201) == old_may_write, "old hub write status %s, may write %s" % (st, old_may_write))
+    if old_may_write:
+        check(write("old") == 201, "old hub refused a write it may make")
+    else:
+        check(refused("old"), "old hub write not 409 stale_epoch: %s" % (write_full("old"),))
 
 
 def stale_client():
@@ -199,7 +210,7 @@ def partition():
     check(r.returncode == 1 and b"stale epoch" in r.stderr and stored() == ["hub-1001.db"],
           "old-epoch backup not refused: exit %d %s %s" % (r.returncode, r.stderr[-80:], stored()))
     check(fence_old().returncode == 0, "heal: fence-self")  # the link is back and the fence arrives
-    check(write("old") != 201, "old hub still writing after the heal")
+    check(refused("old"), "old hub write after the heal not 409 stale_epoch")
     return "partition: old hub kept writing %d events at epoch 0 (listed, never merged); its backup was refused; heal fenced it" % len(stale)
 
 
