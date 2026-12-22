@@ -58,8 +58,11 @@ class T(unittest.TestCase):
         self.j, self.l = seed(self.d)
         self.out = os.path.join(self.d, "state", "phase5-events.jsonl")
 
+    db = None
+
     def export(self):
-        r = run(EXPORT, "--journal", self.j, "--log", self.l, "--out", self.out)
+        r = run(EXPORT, "--journal", self.j, "--log", self.l, "--out", self.out,
+                "--db", self.db or os.path.join(self.d, "no.db"))
         self.assertEqual(r.returncode, 0, r.stderr)
         return r
 
@@ -97,6 +100,83 @@ class T(unittest.TestCase):
         self.assertIn("reply: p95=60 s (n=", r.stdout)
         r = run(MEASURE, "--clean", "replies", env={"STATE_DIR": os.path.dirname(self.out)})
         self.assertIn("clean in a row", r.stdout)  # no flag, no env: STATE default path
+
+    def make_db(self, wrong_key=False):
+        import sqlite3
+        p = os.path.join(self.d, "secretary.db")
+        c = sqlite3.connect(p)
+        c.executescript("""
+        CREATE TABLE items(id INTEGER PRIMARY KEY, issue INTEGER, created TEXT, repo TEXT);
+        CREATE TABLE outbox(id INTEGER PRIMARY KEY, item INTEGER, issue INTEGER,
+          body TEXT, created TEXT, sent_at TEXT, repo TEXT);""")
+        for n in range(1, 4):  # routed log keys c1.. are text; here plain ids 7, 8
+            pass
+        t = T0 + 100
+        c.execute("INSERT INTO items VALUES(7,5,?,'r')", (iso(t),))
+        c.execute("INSERT INTO items VALUES(8,5,?,'r')", (iso(t + 500),))
+        c.execute("INSERT INTO outbox VALUES(1,?,5,'ok',?,?,'r')",
+                  (8 if wrong_key else 7, iso(t + 10), iso(t + 70)))
+        c.execute("INSERT INTO outbox VALUES(2,NULL,5,'q <!-- ask: ok|problem -->',?,?,'r')",
+                  (iso(t + 100), iso(t + 120)))
+        c.execute("INSERT INTO outbox VALUES(3,NULL,6,'q <!-- ask: ok -->',?,?,'r')",
+                  (iso(t + 100), iso(t + 130)))   # never answered
+        c.execute("INSERT INTO outbox VALUES(4,NULL,5,'plain comment',?,?,'r')",
+                  (iso(t), iso(t + 1)))           # not an ask
+        c.execute("INSERT INTO outbox VALUES(5,9,5,'unsent',?,NULL,'r')", (iso(t),))
+        c.commit()
+        c.close()
+        self.db = p
+        return t
+
+    def events(self):
+        return [json.loads(l) for l in open(self.out)]
+
+    def test_db_events_exact(self):
+        t = self.make_db()
+        open(self.l, "w").write("%s routed item 7 (comment) on #5 to w\n" % iso(t))
+        self.j2 = self.j
+        json.dump({"entries": []}, open(self.j, "w"))
+        self.export()
+        got = sorted((e["type"], e["at"], json.dumps(e["data"], sort_keys=True)) for e in self.events())
+        self.assertEqual(got, sorted([
+            ("msg_in", t, '{"key": "7"}'),
+            ("reply_sent", t + 70, '{"key": "7"}'),
+            ("user_wait", t + 120, '{"item": "o2"}'),
+            ("user_done", t + 500, '{"item": "o2"}'),
+            ("user_wait", t + 130, '{"item": "o3"}'),
+        ]))
+        first = open(self.out).read()
+        self.export()
+        self.assertEqual(open(self.out).read(), first)
+
+    def test_wrong_reply_key_is_caught(self):
+        t = self.make_db(wrong_key=True)  # reply goes to item 8, not 7
+        open(self.l, "w").write("%s routed item 7 (comment) on #5 to w\n" % iso(t))
+        json.dump({"entries": []}, open(self.j, "w"))
+        self.export()
+        keys = {e["data"]["key"] for e in self.events() if e["type"] == "reply_sent"}
+        self.assertNotEqual(keys, {"7"})
+
+    def test_measure_gives_reply_p95_from_db(self):
+        import sqlite3
+        p = os.path.join(self.d, "s.db")
+        c = sqlite3.connect(p)
+        c.executescript("CREATE TABLE outbox(id INTEGER PRIMARY KEY, item INTEGER, issue INTEGER,"
+                        " body TEXT, created TEXT, sent_at TEXT, repo TEXT);")
+        log = []
+        for n in range(1, 31):
+            t = T0 + n * 600
+            log.append("%s routed item %d (comment) on #5 to w" % (iso(t), n))
+            c.execute("INSERT INTO outbox VALUES(?,?,5,'x',?,?,'r')", (n, n, iso(t), iso(t + 60)))
+        c.commit()
+        c.close()
+        open(self.l, "w").write("\n".join(log) + "\n")
+        json.dump({"entries": []}, open(self.j, "w"))
+        self.db = p
+        self.export()
+        r = run(MEASURE, "--targets", "--now", str(T0 + DAY), env={"PHASE5_EVENTS": self.out})
+        self.assertIn("reply: p95=60 s", r.stdout)
+        self.assertNotIn("too few", r.stdout.split("reply:")[1].splitlines()[0])
 
     def test_measure_without_file_says_how(self):
         r = run(MEASURE, "--clean", "replies", env={"STATE_DIR": self.d + "/none", "PHASE5_EVENTS": ""})
