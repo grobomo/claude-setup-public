@@ -1,0 +1,7 @@
+# Phase 6 retire the old system (#2148): the script, the cutover and
+# measure tools it calls, and the timer list it reads. One prefix per
+# folder (-D makes a folder only when it is a prefix, #1969).
+file-prefix /opt/claude-setup/modules/cutover/ 0755
+file-prefix /opt/claude-setup/modules/phase5/ 0755
+file-prefix /opt/claude-setup/tools/ 0755
+/opt/claude-setup/modules/cutover/retire-old-system.sh
