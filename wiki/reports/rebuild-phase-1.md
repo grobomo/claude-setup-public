@@ -52,7 +52,7 @@ FAIL: container cannot exec mounted
   scripts (#1926)
 ```
 
-Cause: `grep Seccomp /proc/self/status` shows `Seccomp: 2` and `Seccomp_filters: 1` here. The #2008 and #2014 fixes (git in the image) are not the blocker; the probe `tools/check-container-exec` fails first, on a script bind-mounted into the container (lesson 1926). The same command passes in an account without the filter (the manager's shell has 0 filters), so a pasted passing run needs that account. Not a worker job: the fix is a sudo/policy change. Host-direct (above) is the plan's stated fallback. Fewer lines are shown than printed; only the last lines are kept, with line breaks added for width.
+Cause: grep Seccomp /proc/self/status shows Seccomp: 2 and Seccomp_filters: 1 here. The #2008 and #2014 fixes (git in the image) are not the blocker; the probe tools/check-container-exec fails first, on a script bind-mounted into the container (lesson 1926). The same command passes in an account without the filter (the manager's shell has 0 filters), so a pasted passing run needs that account. Not a worker job: the fix is a sudo/policy change. Host-direct (above) is the plan's stated fallback. Fewer lines are shown than printed; only the last lines are kept, with line breaks added for width.
 
 ## E3: contract tests, real hub
 
