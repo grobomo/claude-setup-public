@@ -52,7 +52,7 @@ L.check(len(cases) == 1 and cases[0]["signal_count"] == 1, "one run.died case, r
 
 spool = os.path.join(L.TMP, "pain.spool")
 r = subprocess.run([sys.executable, "-I", os.path.join(L.RUNNER, "pain-standin"),
-                    "--sock", os.environ["HUB_SOCK"], "--spool", spool, "--once"],
+                    "--sock", os.environ["HUB_SOCK"], "--spool", spool, "--after", "0", "--once"],
                    capture_output=True, text=True, timeout=30)
 L.check(r.returncode == 0, "the stand-in receiver exits 0")
 with open(spool) as f:
