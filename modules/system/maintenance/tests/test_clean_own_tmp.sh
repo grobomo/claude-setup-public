@@ -25,6 +25,13 @@ setup() {
   ln -s "$T/outside" "$T/tmp/link"
   git init -q "$T/repo" && git -C "$T/repo" commit -q --allow-empty -m i
   git -C "$T/repo" worktree add -q "$T/tmp/wtlive" 2>/dev/null
+  echo u > "$T/tmp/wtlive/untracked"      # dirty: never removed
+  # #2448: worktrees inside the clone
+  for w in a b c d; do
+    git -C "$T/repo" worktree add -q -b "br$w" "$T/repo/.wt$w" 2>/dev/null
+  done
+  echo u > "$T/repo/.wtb/untracked"
+  find "$T/repo/.wta" "$T/repo/.wtb" "$T/repo/.wtd" -exec touch -h -t "$OLD" {} +
   mkdir "$T/tmp/wtdead"
   git -C "$T/repo" worktree add -q "$T/tmp/wtgone" 2>/dev/null
   rm -rf "$T/tmp/wtgone"                  # stale record: prune drops it
@@ -34,12 +41,17 @@ setup() {
 export CLEAN_TMP_DIRS="$T/tmp" CLEAN_TMP_REPOS="$T/repo"
 setup
 (cd "$T/tmp/busy" && exec sleep 300) & pids="$pids $!"
+(cd "$T/repo/.wtd" && exec sleep 300) & pids="$pids $!"
 sleep 0.2; touch -t "$OLD" "$T/tmp/busy"
 out=$(sh "$S" --dry-run 2>&1)
 chk "dry run lists old dir" '[[ $out == *"would delete"*"/olddir"* ]]'
 chk "dry run lists old file" '[[ $out == *"/oldfile"* ]]'
 chk "dry run prints total" '[[ $out == *"would delete 4 entries"* ]]'
 chk "dry run deletes nothing" '[ -d "$T/tmp/olddir" ] && [ -f "$T/tmp/oldfile" ]'
+chk "dry run lists old clean worktree" '[[ $out == *"would remove worktree"*"/.wta"* ]]'
+chk "dry run worktree total" '[[ $out == *"would remove 1 worktrees, 0 MB; kept 4"* ]]'
+chk "dry run removes no worktree" '[ -d "$T/repo/.wta" ]'
+chk "(b) dirty worktree not listed" '[[ $out != *"/.wtb"* ]]'
 out=$(sh "$S" 2>&1)
 chk "old dir deleted" '[ ! -e "$T/tmp/olddir" ]'
 chk "old file deleted" '[ ! -e "$T/tmp/oldfile" ]'
@@ -51,6 +63,12 @@ chk "unregistered old dir deleted" '[ ! -e "$T/tmp/wtdead" ]'
 chk "symlink removed as link" '[ ! -L "$T/tmp/link" ]'
 chk "symlink target untouched" '[ -f "$T/outside/precious" ]'
 chk "stale worktree pruned" '! git -C "$T/repo" worktree list | grep -q wtgone'
+chk "(a) old clean worktree removed" '[ ! -e "$T/repo/.wta" ]'
+chk "(a) its branch stays" 'git -C "$T/repo" rev-parse -q --verify bra >/dev/null'
+chk "(b) worktree with untracked file kept" '[ -f "$T/repo/.wtb/untracked" ]'
+chk "(c) fresh worktree kept" '[ -d "$T/repo/.wtc" ]'
+chk "(d) worktree held by a cwd kept" '[ -d "$T/repo/.wtd" ]'
+chk "main worktree kept" '[ -d "$T/repo/.git" ]'
 out=$(sh "$S" --days x 2>&1); rc=$?
 chk "bad --days exits 2" '[ $rc = 2 ]'
 echo "passed $pass, failed $fail"
