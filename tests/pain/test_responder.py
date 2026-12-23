@@ -162,6 +162,33 @@ class Responder(unittest.TestCase):
         n = len([e for e in evs if e.get("type", e.get("kind")) == "lease.heartbeat"])
         self.assertLessEqual(n, 2, "heartbeat renewed %d times in 10 s" % n)
 
+    def test_start_at_newest_event_not_zero(self):
+        """A fresh loop asks for no old events, then gets new ones (#2357)."""
+        evs = [{"id": i} for i in range(1, 1001)]
+        asked = []
+
+        def fake(sock, method, path, body=None, key=None):
+            asked.append(path)
+            if path == "/events?limit=0":
+                return 200, {"events": [], "last_id": 1000}
+            after = int(path.split("after=")[1].split("&")[0])
+            if after >= 1001:
+                raise KeyboardInterrupt
+            return 200, {"events": [e for e in evs if e["id"] > after], "last_id": evs[-1]["id"]}
+        r = responder.Responder(self.sock, "r9")
+        r.heartbeat = r.scan = lambda: None
+        evs.append({"id": 1001})  # the one new event
+        real, responder.call = responder.call, fake
+        try:
+            with self.assertRaises(KeyboardInterrupt):
+                r.run()
+        finally:
+            responder.call = real
+        polls = [p for p in asked if "after=" in p]
+        self.assertIn("after=1000", polls[0])
+        self.assertIn("after=1001", polls[1])
+        self.assertNotIn("after=0", " ".join(polls))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)
