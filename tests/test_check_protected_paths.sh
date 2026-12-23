@@ -52,7 +52,8 @@ for f in tools/worker_card.py tools/review-worker-pr \
   modules/claude/continuous-work/write-stop-rules-bundle.sh \
   modules/claude/office-watchdog/x modules/claude/alarm-agent/y \
   tools/worker-alarm ./tools/worker_card.py tools/../tools/route-act \
-  tools/check-claims tools/secretary tools/keep-output; do
+  tools/check-claims tools/secretary tools/keep-output \
+  tools/claim_gate.py tools/claim-gate; do
   r "$f"
   if [ $rc = 4 ] && grep -q "^tier-p: " "$T/o" &&
     ! grep -q "^protected: " "$T/o"; then
