@@ -14,3 +14,4 @@ office-watchdog run-health-checks.timer 1890
 watch-verify run-health-checks.timer 1890
 gh-limit-alert cleanups.timer 1948
 renew-server-cert security-checks.timer 1948
+label-issue-types cleanups.timer 2526

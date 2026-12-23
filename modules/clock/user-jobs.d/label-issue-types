@@ -1,0 +1,19 @@
+#!/bin/bash
+# Clock user job (#2526): type labels for new issues,
+# every 4th tick (about hourly; was label-issue-types.timer,
+# #780). Add-only, never removes a label.
+# REFLECTION_REPO=OWNER/NAME comes from the env file the
+# installer writes. Exit 0 if it is missing.
+here=$(cd "$(dirname "$0")" && pwd)
+E=${REFLECTION_ENV:-$HOME/.config/claude-setup/daily-reflection.env}
+if [ -r "$E" ]; then
+  set -a
+  # shellcheck source=/dev/null
+  . "$E"
+  set +a
+fi
+[ -n "${REFLECTION_REPO:-}" ] || exit 0
+PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
+S=$here/../../claude/daily-reflection
+exec python3 -I "$S/label-issue-types.py" \
+  "$REFLECTION_REPO" --max 300
