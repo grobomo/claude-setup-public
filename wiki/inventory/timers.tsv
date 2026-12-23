@@ -83,3 +83,5 @@ send-push-subs.timer	fold	clock
 # restore-preflight: daily restore check on the VPS (howto install-vps-restore); stays on the VPS (decision 0177)
 restore-preflight.timer	keep	restore	vps
 # Cap: at most 12 keep timers on the main host; VPS timers count apart (decision 0177).
+post-daily-briefing.timer	fold	clock
+planner-run.timer	fold	clock
