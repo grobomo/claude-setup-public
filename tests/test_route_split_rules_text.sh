@@ -26,4 +26,6 @@ chk "adds that file's bullet to the README" \
   "rule b: new part gets README bullet"
 chk "never write 'do not edit' for that README" \
   "rule b: no 'do not edit'"
+chk "skip it and name that file or decision" \
+  "rule c: skip a timer fold already done"
 exit "$fail"
