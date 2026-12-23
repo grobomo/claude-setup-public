@@ -46,7 +46,7 @@ touch "$f"; rm -f "$f"
 echo good > "$f"
 # Without an inputs dir nothing changes: the sensor runs on the caller's env.
 echo good > "$T/own"
-[ "$(IN= PAIN_DEADLINES_FILE=$T/own run past-due)" = True ] && ok "no inputs dir: old behaviour" || no "no inputs dir: old behaviour"
+[ "$(IN="" PAIN_DEADLINES_FILE=$T/own run past-due)" = True ] && ok "no inputs dir: old behaviour" || no "no inputs dir: old behaviour"
 # A sensor with no input file gets PAIN_MEMINFO_FILE (default /proc/meminfo).
 [ "$(run resource-oom)" = True ] && [ "$(cat "$T/seen")" = /proc/meminfo ] && ok "meminfo path default" || no "meminfo path default"
 # The table matches the plan: every sensor input has a max age there.
