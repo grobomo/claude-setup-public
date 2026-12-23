@@ -2,6 +2,13 @@
 
 Turn a phone video (iPhone HEVC or H.264) into still frames Claude can look at (#229). ffmpeg comes from RPM Fusion and runs only inside a throwaway rootless podman container: no network, no capabilities, read-only, and only the one video plus an output folder mounted. Why: [decision 0047](../../wiki/decisions/0047-video-frames-container.md).
 
+## Parts
+
+- `Containerfile`: the image recipe (ffmpeg from RPM Fusion).
+- `build-video-frames-image.sh`: builds the image. Run: `sh build-video-frames-image.sh`.
+- `extract-video-frames.sh`: turns a video into frames. Run: `sh extract-video-frames.sh VIDEO OUTDIR`.
+- `tests/`: `test_extract_video_frames.sh`.
+
 ## First-time setup
 Needs rootless podman (`podman info` works as your user). About 0.85 GB of disk.
 
