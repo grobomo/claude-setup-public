@@ -1,0 +1,20 @@
+#!/usr/bin/env python3
+"""Producer for sensor verdict-invalid (#2298). Prints the PAIN_VERDICTS_FILE
+JSON: {"verdicts": [{"pr", "changed", "looked", "text"}]}.
+Read only, timeout, writes no file. Source: PAIN_VERDICTS_CMD prints that
+object (recent review verdict records). It is checked for shape only; a blind
+verdict is the sensor's job to find, not ours to hide. PAIN_PRODUCER_TIMEOUT
+(20 s). Unset command, failure or bad shape -> exit 1, no output."""
+import json, os, subprocess, sys
+
+try:
+    c = os.environ["PAIN_VERDICTS_CMD"]
+    r = subprocess.run(c, shell=True, capture_output=True, text=True, timeout=float(os.environ.get("PAIN_PRODUCER_TIMEOUT", "20")))
+    if r.returncode:
+        sys.exit(1)
+    d = json.loads(r.stdout)
+    for v in d["verdicts"]:
+        v["pr"], v["changed"], v["looked"], v["text"]
+except (KeyError, OSError, subprocess.SubprocessError, ValueError, TypeError):
+    sys.exit(1)
+print(json.dumps({"verdicts": d["verdicts"]}))
