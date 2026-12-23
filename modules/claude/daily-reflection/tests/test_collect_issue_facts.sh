@@ -42,17 +42,14 @@ t("old move ignored", sum(f["moves"].values()) == 2)
 f7 = c.facts(I, NOW, 10)
 t("window 10d", f7["moves"]["Queued"] == 2)
 m = c.markdown(f)
-t("38 cols in blocks", all(len(x) <= 38 for x in m.splitlines()))
-t("no label row", "none" in m)
-sys.path.insert(0, os.path.join(os.path.dirname(sys.argv[1]), "..", "..", "comms-app"))
-import ask_rules
-t("#629 facts pass the #440 guard", ask_rules.bad_commands(m) == [])
-t("#629 bare fence would be refused",
-  ask_rules.bad_commands(m.replace("```text", "```")) != [])
-t("#629 no bare opening fence", all(
-  x.strip() == "```" or x.startswith("```text") or
-  not x.startswith("```") for x in m.splitlines())
-  and m.count("```text") == m.count("```") // 2)
+t("#2406 no code fence, each line 20+ chars", "```" not in m
+  and all(len(x) >= 20 for x in m.splitlines()))
+t("#2406 labelled lines", "Type none: open 1, new 0, closed 0" in m
+  and "Median hours in Queued: 2.0 (1 moves)" in m
+  and "Reopened in the last 1 day(s): #2" in m
+  and "Open cards with no type label: #3" in m)
+t("#2406 reopened none is labelled", "Reopened in the last 1 day(s): none"
+  in c.markdown(c.facts(I[:1], NOW, 1)))
 t("bad args->2", c.main(["x"], lambda r: I, NOW) == 2)
 t("bad days->2", c.main(["o/r", "--days"], lambda r: I, NOW) == 2)
 def boom(r): raise OSError("no gh")
