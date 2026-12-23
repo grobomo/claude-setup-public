@@ -20,13 +20,13 @@ for k in HUB_SOCKET ROUTE_HEARTBEAT PLANNER_WOULD_FILE PLANNER_FILED_CMD; do
 done
 ck "env no placeholder" "! grep -q '%' $E"
 ck "follower reads board.env" "grep -q 'board.env' $U/board-follow.service"
-ck "no repo name in units" "! grep -rq 'OWNER/REPO\|grobomo' $U"
+ck "no repo name in units" "! grep -rq 'OWNER/REPO\|github.com/' $U"
 echo X=1 > "$E"; bash "$ROOT/modules/phase5/install-phase5-units.sh" >/dev/null
 ck "env kept" "[ \"\$(cat $E)\" = X=1 ]"
 if command -v systemd-analyze >/dev/null; then
-  mkdir -p "$T/bin"; printf '#!/bin/sh\nexit 0\n' > "$T/bin/sg"; chmod +x "$T/bin/sg"
+  mkdir -p "$T/bin" "$T/xdg"; chmod 700 "$T/xdg"; printf '#!/bin/sh\nexit 0\n' > "$T/bin/sg"; chmod +x "$T/bin/sg"
   for f in "$U"/*.service "$U"/*.timer; do
-    if systemd-analyze --user verify "$f" 2>&1 | grep -v 'sg\|board.env\|python3\|\.py\|\.target' | grep -q .; then
+    if XDG_RUNTIME_DIR=$T/xdg systemd-analyze --user verify "$f" 2>&1 | grep -v 'sg\|board.env\|python3\|\.py\|\.target' | grep -q .; then
       echo "FAIL verify $(basename "$f")"; fail=1
     else echo "ok verify $(basename "$f")"; fi
   done
