@@ -6,14 +6,18 @@ builds that file from what already exists:
       data, at = entry at. Units record facts (reply_sent, user_wait,
       user_done, switch_flip, break_glass, ...) with POST /journal.
   secretary.db (opened read-only, never written; #2159):
-      reply_sent{key=outbox.item} at outbox.sent_at (item = the id the
-      routed log gives as msg_in key; asks with item NULL are skipped);
-      user_wait{item="oID"} at the sent time of an ask (outbox row with
-      an "<!-- ask:" marker); user_done{item} at the first items row
+      each items row of a USER_KINDS kind (the user wrote to us, #2254):
+      msg_in{key=ID} and user_wait{item="iID"} at created, user_done at
+      closed_at. Other kinds (alert, review, reminder...) are the system's.
+      reply_sent{key=outbox.item} at outbox.sent_at (asks with item NULL
+      are skipped);
+      ask_wait{item="oID"} at the sent time of an ask (outbox row with
+      an "<!-- ask:" marker); ask_done{item} at the first items row
       on the same repo+issue created after the ask (the user answered).
+      Asks are the system waiting on the user: not in user_age (#2254).
   pending-moves.jsonl (STATE, written by pending_moves.py, #2168): a card
-      entering the board column "Pending approval" = user_wait{item=
-      "p<card>-<enter time>"}; leaving = user_done with the same item.
+      entering the board column "Pending approval" = ask_wait{item=
+      "p<card>-<enter time>"}; leaving = ask_done with the same item.
       No leave line yet: the wait stays open.
   secretary-routed.log lines "TS routed item ID (kind) on #N to W":
       msg_in{key=ID} at TS (the inbound item the reply is measured from).
@@ -30,6 +34,10 @@ import sqlite3
 import time
 
 JOURNAL_TASK = "phase5-events"
+# Item kinds the user writes (tools/secretary): GitHub issue/comment/edit,
+# comms-app chat and sketch. The rest of LOCAL_KINDS, review and reminder
+# are made by the system. A new user kind must be added here (#2254).
+USER_KINDS = ("issue", "comment", "edit", "chat", "sketch")
 ROUTED_RX = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) routed item (\S+) ")
 
 
@@ -70,6 +78,18 @@ def from_secretary_db(db_path):
     c = sqlite3.connect("file:%s?mode=ro" % db_path, uri=True)
     out = []
     try:
+        q = ",".join("?" * len(USER_KINDS))
+        for iid, created, closed in c.execute(
+                "SELECT id, created, closed_at FROM items WHERE kind IN (%s) ORDER BY id" % q,
+                USER_KINDS).fetchall():
+            at = _iso(created)
+            if at is None:
+                continue
+            out.append({"type": "msg_in", "at": at, "data": {"key": str(iid)}})
+            out.append({"type": "user_wait", "at": at, "data": {"item": "i%d" % iid}})
+            done = _iso(closed)
+            if done is not None:
+                out.append({"type": "user_done", "at": max(done, at), "data": {"item": "i%d" % iid}})
         for oid, item, issue, body, created, sent, repo in c.execute(
                 "SELECT id, item, issue, body, created, sent_at, repo FROM outbox"
                 " WHERE sent_at IS NOT NULL ORDER BY id").fetchall():
@@ -80,20 +100,20 @@ def from_secretary_db(db_path):
                 out.append({"type": "reply_sent", "at": at, "data": {"key": str(item)}})
             elif "<!-- ask:" in (body or ""):
                 k = "o%d" % oid
-                out.append({"type": "user_wait", "at": at, "data": {"item": k}})
+                out.append({"type": "ask_wait", "at": at, "data": {"item": k}})
                 r = c.execute("SELECT MIN(created) FROM items WHERE issue=? AND created>?"
                               " AND COALESCE(repo,'')=COALESCE(?,'')",
                               (issue, created, repo)).fetchone()
                 done = _iso(r[0]) if r and r[0] else None
                 if done is not None:
-                    out.append({"type": "user_done", "at": max(done, at), "data": {"item": k}})
+                    out.append({"type": "ask_done", "at": max(done, at), "data": {"item": k}})
     finally:
         c.close()
     return out
 
 
 def from_pending_moves(lines):
-    """user_wait / user_done from pending-moves.jsonl lines (#2168)."""
+    """ask_wait / ask_done from pending-moves.jsonl lines (#2168)."""
     out, open_at = [], {}
     rows = []
     for l in lines:
@@ -105,11 +125,11 @@ def from_pending_moves(lines):
     for at, leave, card in sorted(rows):
         if not leave:
             open_at[card] = at
-            out.append({"type": "user_wait", "at": at,
+            out.append({"type": "ask_wait", "at": at,
                         "data": {"item": "p%d-%d" % (card, at)}})
         elif card in open_at:
             k = "p%d-%d" % (card, open_at.pop(card))
-            out.append({"type": "user_done", "at": at, "data": {"item": k}})
+            out.append({"type": "ask_done", "at": at, "data": {"item": k}})
     return out
 
 
