@@ -1,0 +1,14 @@
+# Deploy main's hub, pain and clock code to /opt (#2360, part of #1728)
+# Pins main's hub (routes, store, hub-api contract), pain (responder, spool, verify, catalog) and clock (tick) files into /opt/claude-setup (root-owned), plus the modules they import (client_env, jobs, mirror: same as /opt today, pinned so check-steps-pins proves the set is whole). Not pinned: modules/cutover, tools/cutover, modules/phase5 (2148.steps) and the .service files (they differ only by a comment). Then install-hub.sh restarts the hub and try-restarts the pain responder. Schema: migrations 002/003 are already in /opt. Check: systemctl shows claude-hub and pain-responder active with NRestarts not rising over 2 min, and GET /events?limit=1 on the hub answers. Undo: re-pin the previous /opt copies (git show of the last /opt-matching commit) and run install-hub.sh claude again.
+gsu-file modules/clock/tick.py /opt/claude-setup/modules/clock/tick.py 162fb899b3aeba9242ea8791f9e0d6b1a7eda01cf0509d5777c1580ef4afe059
+gsu-file modules/clock/jobs.py /opt/claude-setup/modules/clock/jobs.py 472eb88629cfe590e5f5a87e5a28c5cf914c042801d7561ad2b63e7b6905eab7
+gsu-file modules/clock/mirror.py /opt/claude-setup/modules/clock/mirror.py ed0fa08996cdb71958240cf4f26dad30c7e3516d7afe11533c6fb6d6320c4d73
+gsu-file modules/hub/routes.py /opt/claude-setup/modules/hub/routes.py df9e633cdb401b858daaaca99f008cf96a4c8a4321159f13aa713b3f26014041
+gsu-file modules/hub/store.py /opt/claude-setup/modules/hub/store.py a0cde95a45d00d9064673b9c184bb195c5901c342193efdf56b8286980633f8a
+gsu-file modules/hub/client_env.py /opt/claude-setup/modules/hub/client_env.py c82c343ce7d486910e406d0f0fed462b07489d195b23a9ceffc3de96b48edaf5
+gsu-file modules/hub/contract/hub-api.json /opt/claude-setup/modules/hub/contract/hub-api.json 20054821fbaeeea8b5dc59d3ef78149a7736e211ff1f4ff93bc96c50c245f629
+gsu-file modules/pain/catalog.json /opt/claude-setup/modules/pain/catalog.json 9ba346464c5b395aa04b5d164b84531c38fd55cfcb868f1fe5d5c447ab974cf0
+gsu-file modules/pain/responder.py /opt/claude-setup/modules/pain/responder.py cb1d4101ab52a0f12a0d3dfe9f77f425eb27c2c64fe362aacb8ee35374f0573e
+gsu-file modules/pain/spool.py /opt/claude-setup/modules/pain/spool.py 695a3cdc962346c63cc09f997d22e68d26e42976496192f2cf230cbf21c4aa83
+gsu-file modules/pain/verify.py /opt/claude-setup/modules/pain/verify.py 001c9e284c4da128bb84275d8b367cf94937b93d2699fc25c0088713d77156e8
+/opt/claude-setup/modules/hub/install-hub.sh claude
