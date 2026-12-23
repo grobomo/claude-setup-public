@@ -14,6 +14,9 @@ for m in network system; do
       echo "FAIL: $m README does not name $n"; fail=1
     fi
   done
+  # #2382: code lines (4-space indent) fit the 38-column phone.
+  w=$(awk '/^    /&&length>38{print NR": "$0}' "$F")
+  [ -z "$w" ] || { echo "FAIL: $m README code over 38 cols: $w"; fail=1; }
 done
-[ $fail = 0 ] && echo "ok: network and system READMEs name every part"
+[ $fail = 0 ] && echo "ok: network and system READMEs name every part, code fits 38 cols"
 exit $fail
