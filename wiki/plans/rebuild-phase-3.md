@@ -2,7 +2,7 @@
 <!-- Index: Rebuild Phase 3 sub-plan || draft, pain signals, cases, responder, runbooks; part of #1728 -->
 Topics: board-and-github testing
 
-Status: draft. Start only if the manager accepts it on #1728.
+Status: accepted on #1728 (by 2026-12-21, the date of its exit report). Built: pain responder, pain sensor producers, exit report ../reports/rebuild-phase-3.md (#1789, #1994, #2009, #2016). Partly: no live sensor is proven on the real host; container run in a worker account (#1926). Waiting on: nothing.
 
 Sub-plan for Phase 3 of wiki/plans/rebuild-master-plan.md (plain text: that plan is not on main yet, PR 1547). It follows that plan's sections 4 (RCA map), 6.4 (Pain), 7 (flows B, D, E), 9 and 16. Part of #1728. Phase 1a (contract, stub, harness skeleton, see wiki/plans/rebuild-phase-1.md) must be done first. Phase 1b (real hub), Phase 2 (clock) and Phase 4 (runner) run beside this phase, so Phase 3 codes against the stub and stand-ins.
 

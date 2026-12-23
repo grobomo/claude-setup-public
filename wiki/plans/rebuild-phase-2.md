@@ -2,7 +2,7 @@
 <!-- Index: Rebuild Phase 2 sub-plan || draft, clock, deadlines, deadman, repair run; part of #1728 -->
 Topics: board-and-github testing
 
-Status: draft. Start only if the manager accepts it on #1728.
+Status: accepted on #1728 (by 2026-12-21, the date of its exit report). Built: clock, deadline, deadman and repair run, install how-to, exit report ../reports/rebuild-phase-2.md (#1709, #1737, #1849). Partly: E9 and the live alert test wait for the manager's install. Waiting on: that install.
 
 Sub-plan for Phase 2 of wiki/plans/rebuild-master-plan.md (plain text: that plan is not on main yet, PR 1547). It follows that plan's sections 6.2, 6.3, 6.7, 6.10, 7, 9 and 16. Part of #1728. Phase 1a (contract, stub, harness skeleton) must be done first; Phase 1b (real hub) runs beside this phase.
 

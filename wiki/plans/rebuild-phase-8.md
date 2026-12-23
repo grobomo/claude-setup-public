@@ -2,7 +2,7 @@
 <!-- Index: Rebuild Phase 8 sub-plan || accepted (0169), epoch fence on hub writes, promotion runbook; part of #1728 -->
 Topics: deploy-and-services security
 
-Status: accepted, 2026-12-22. Nothing here is built or installed. The manager's decisions are in section 9 and decision 0169 (wiki/decisions/0169-phase8-failover-plan.md). Phase 8 starts only after Phase 7's real drill (X6) has run and its numbers are on #1728.
+Status: accepted, 2026-12-22 (decision 0169). Built: epoch fence, failover installer and gsu steps file, 80 harness scenarios, exit report ../reports/rebuild-phase-8.md (#1874, #1904, #1950). Partly: X-F6, the real drill, is left. Waiting on: Phase 7's real drill (X6), then the manager.
 
 Sub-plan for Phase 8 of wiki/plans/rebuild-master-plan.md (section 10 lists Phase 8 as later and outside the dates). It builds on wiki/plans/rebuild-phase-1.md (the hub, its contract and backup) and wiki/plans/rebuild-phase-7.md (backup to the VPS, restore, takeback). Part of #1728. Facts about the code below were read on main on 2026-12-22.
 

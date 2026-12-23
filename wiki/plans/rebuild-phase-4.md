@@ -2,7 +2,7 @@
 <!-- Index: Rebuild Phase 4 sub-plan || draft, part of #1728: runner, journal, limiter, role hooks, ingest, manual session -->
 Topics: workers testing
 
-Status: draft. Start only if the manager accepts it on #1728.
+Status: accepted on #1728 (by 2026-12-21, the date of its exit report). Built: runner, journal, hooks, manual session, exit report ../reports/rebuild-phase-4.md (#1731, #1854, #1871). Partly: the live worker-account check is a manager step. Waiting on: that check.
 
 Sub-plan for Phase 4 of wiki/plans/rebuild-master-plan.md (plain text: that plan is not on main yet, it is in PR 1547). Read its sections 5, 6.2, 6.5, 6.6, 6.8, 6.12, 6.13, 7 and 16 first. Part of #1728. Sibling sub-plans: Phase 1 (#1747, hub and harness) and Phase 2 (#1748); the Phase 3 card is not numbered yet when this is written. Their files are not on main yet, so they are named here in plain text.
 
