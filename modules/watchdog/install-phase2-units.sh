@@ -8,6 +8,8 @@
 # Reads the units from its own clone (../clock, ./), puts USER in
 # repair-run.service (User=, spool path), makes /var/lib/clock and
 # USER's spool (0700), installs the units, enables clock.timer.
+# QA notes skip it while its gate is open:
+# modules/claude/continuous-work/off-until-units.txt
 # watchdog.timer is enabled only with the word "watchdog": before the
 # deadman key exists (step 3) its vps-alive check fails every run and
 # would spend the 4 repair runs a day on nothing. Safe to re-run.
