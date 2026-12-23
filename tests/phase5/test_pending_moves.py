@@ -35,16 +35,16 @@ class T(unittest.TestCase):
 
     def test_enter_leave_still_waiting_skip(self):
         pm.log_moves(snap((1, "Now"), (2, P)), snap((1, P), (2, P), (3, "Now")), self.log, 100)
-        self.assertEqual(self.ev(), [("user_wait", 100, "p1-100")])  # 2 still waits; 3 skips
+        self.assertEqual(self.ev(), [("ask_wait", 100, "p1-100")])  # 2 still waits; 3 skips
         pm.log_moves(snap((1, P), (2, P)), snap((2, P)), self.log, 160)
-        self.assertEqual(self.ev(), [("user_wait", 100, "p1-100"), ("user_done", 160, "p1-100")])
+        self.assertEqual(self.ev(), [("ask_wait", 100, "p1-100"), ("ask_done", 160, "p1-100")])
 
     def test_reenter_gets_new_key(self):
         for old, new, t in ((snap(), snap((1, P)), 10), (snap((1, P)), snap(), 20),
                             (snap(), snap((1, P)), 30)):
             pm.log_moves(old, new, self.log, t)
-        self.assertEqual(self.ev(), [("user_wait", 10, "p1-10"), ("user_done", 20, "p1-10"),
-                                     ("user_wait", 30, "p1-30")])
+        self.assertEqual(self.ev(), [("ask_wait", 10, "p1-10"), ("ask_done", 20, "p1-10"),
+                                     ("ask_wait", 30, "p1-30")])
 
     def test_no_change_writes_nothing(self):
         self.assertEqual(pm.log_moves(snap((2, P)), snap((2, P)), self.log, 5), 0)
@@ -65,7 +65,7 @@ class T(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         got = [json.loads(l) for l in open(out)]
         self.assertEqual([(e["type"], e["at"]) for e in got],
-                         [("user_wait", 1700000000), ("user_done", 1700000600)])
+                         [("ask_wait", 1700000000), ("ask_done", 1700000600)])
 
     def test_board_snapshot_set_logs(self):
         sn = os.path.join(self.d, "board-snapshot.txt")

@@ -76,7 +76,8 @@ class Sensors(unittest.TestCase):
 
     def test_catalog_names_them_and_verify_runs_them(self):
         cat = json.load(open(os.path.join(ROOT, "modules", "pain", "catalog.json")))["kinds"]
-        self.assertEqual({k: v["sensor"] for k, v in cat.items() if v["sensor"]}, BUILT)
+        named = {k: v["sensor"] for k, v in cat.items() if v["sensor"]}
+        self.assertEqual({k: named.get(k) for k in BUILT}, BUILT)  # full map: test_sensor_pairing.py
         for name in BUILT.values():
             p = os.path.join(SDIR, name)
             self.assertTrue(os.access(p, os.X_OK), name)
