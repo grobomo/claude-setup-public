@@ -13,11 +13,27 @@ printf 'X = 1\n' > "$T/modules/m/helper.py"
 printf 'import os, json\n' > "$T/modules/m/std.py"
 printf '#!/bin/sh\n. ./lib.sh\n' > "$T/modules/m/run.sh"
 printf 'x=1\n' > "$T/modules/m/lib.sh"
+# load by path (#2376), like modules/pain/sensors/state-mismatch
+mkdir -p "$T/modules/pain/sensors" "$T/modules/sync"
+cat > "$T/modules/pain/sensors/sm" <<'PY'
+#!/usr/bin/env python3
+import importlib.util, os
+HERE = os.path.dirname(os.path.abspath(__file__))
+_s = importlib.util.spec_from_file_location("sync", os.path.join(HERE, "..", "..", "sync", "sync.py"))
+_t = importlib.util.spec_from_file_location("x", os.path.join(HERE, name))
+PY
+printf 'X = 1\n' > "$T/modules/sync/sync.py"
 pin() { echo "gsu-file $1 /opt/claude-setup/$1 $(printf 0%.0s $(seq 64))"; }
 pin modules/m/main.py > "$T/wiki/queue/miss.steps"
 { pin modules/m/main.py; pin modules/m/helper.py; } > "$T/wiki/queue/full.steps"
 pin modules/m/std.py > "$T/wiki/queue/std.steps"
 pin modules/m/run.sh > "$T/wiki/queue/sh.steps"
+pin modules/pain/sensors/sm > "$T/wiki/queue/pmiss.steps"
+{ pin modules/pain/sensors/sm; pin modules/sync/sync.py; } > "$T/wiki/queue/pfull.steps"
+o=$($C --root "$T" "$T/wiki/queue/pmiss.steps"); ok $? 1 "unpinned load by path fails"
+echo "$o" | grep -q 'loads modules/sync/sync.py by path -> not pinned'; ok $? 0 "names the path-loaded file"
+o=$($C --root "$T" "$T/wiki/queue/pfull.steps"); ok $? 0 "pinned load by path passes"
+echo "$o" | grep -q 'could not be resolved, skipped'; ok $? 0 "unresolved load is reported as skipped"
 $C --root "$T" "$T/wiki/queue/miss.steps" >/dev/null; ok $? 1 "missing import fails"
 $C --root "$T" "$T/wiki/queue/full.steps" >/dev/null; ok $? 0 "full set passes"
 $C --root "$T" "$T/wiki/queue/std.steps" >/dev/null; ok $? 0 "stdlib import ignored"

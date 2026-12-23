@@ -3,7 +3,9 @@
 
 For each wiki/queue/*.steps, the gsu-file SRC paths are the only files
 that reach /opt. Fail if a pinned python file imports a repo module that
-is not pinned, or a pinned shell file sources/execs a repo file that is
+is not pinned (by import, or by path via
+importlib.util.spec_from_file_location(NAME, os.path.join(HERE, ...))
+with HERE the file's own folder, #2376), or a pinned shell file sources/execs a repo file that is
 not pinned. Reads code with ast / text only; runs nothing.
 Exit 0 all pass, 1 any fail, 2 usage.
 """
@@ -49,6 +51,45 @@ def py_missing(root, src, pinned):
         hits = repo_files(root, nm)
         if hits and not any(h in pinned for h in hits):
             yield f"{src}: import {nm} -> {hits[0]} not pinned"
+    for rel in path_loads(tree):
+        if rel is None:
+            yield f"note: {src}: a load by path could not be resolved, skipped"
+            continue
+        dest = os.path.normpath(os.path.join(os.path.dirname(src), rel))
+        if os.path.isfile(os.path.join(root, dest)) and dest not in pinned:
+            yield f"{src}: loads {dest} by path -> not pinned"
+
+
+def _is_file_dir(n):
+    """os.path.dirname(__file__) or os.path.dirname(os.path.abspath/realpath(__file__))."""
+    def attr(n, name):
+        return isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) \
+            and n.func.attr == name and len(n.args) == 1
+    if not attr(n, "dirname"):
+        return False
+    a = n.args[0]
+    if attr(a, "abspath") or attr(a, "realpath"):
+        a = a.args[0]
+    return isinstance(a, ast.Name) and a.id == "__file__"
+
+
+def path_loads(tree):
+    """Relative paths (from the file's folder) given to spec_from_file_location;
+    None for a call that cannot be resolved."""
+    here = {t.id for n in ast.walk(tree) if isinstance(n, ast.Assign) and _is_file_dir(n.value)
+            for t in n.targets if isinstance(t, ast.Name)}
+    for n in ast.walk(tree):
+        f = getattr(n, "func", None)
+        name = getattr(f, "attr", getattr(f, "id", None))
+        if not isinstance(n, ast.Call) or name != "spec_from_file_location":
+            continue
+        a = n.args[1] if len(n.args) > 1 else None
+        if isinstance(a, ast.Call) and getattr(a.func, "attr", None) == "join" and a.args \
+                and isinstance(a.args[0], ast.Name) and a.args[0].id in here \
+                and all(isinstance(x, ast.Constant) and isinstance(x.value, str) for x in a.args[1:]):
+            yield os.path.join(".", *[x.value for x in a.args[1:]])
+        else:
+            yield None
 
 
 SRC_RE = re.compile(r"^\s*(?:exec\s+|source\s+|\.\s+)([^\s;|&]+)")
@@ -73,6 +114,7 @@ def sh_missing(root, src, pinned):
 
 
 def check(root, steps):
+    """(problems, notes) for one steps file."""
     pinned = pins(steps)
     bad = []
     for src in sorted(pinned):
@@ -84,7 +126,8 @@ def check(root, steps):
             bad += list(py_missing(root, src, pinned))
         elif src.endswith(".sh") or ("sh" in head and head.startswith("#!")):
             bad += list(sh_missing(root, src, pinned))
-    return bad
+    return [b for b in bad if not b.startswith("note: ")], \
+        [b for b in bad if b.startswith("note: ")]
 
 
 def main(argv):
@@ -99,7 +142,7 @@ def main(argv):
         for f in os.listdir(os.path.join(root, "wiki/queue")) if f.endswith(".steps"))
     failed = 0
     for s in files:
-        bad = check(root, s)
+        bad, notes = check(root, s)
         name = os.path.basename(s)
         if bad:
             failed += 1
@@ -108,6 +151,8 @@ def main(argv):
                 print("  " + b)
         else:
             print(f"PASS: {name}")
+        for b in notes:
+            print("  " + b)
     return 1 if failed else 0
 
 
