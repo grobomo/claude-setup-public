@@ -9,7 +9,7 @@ wiki/topics.map is the back-fill for old records (read-only now), one
 line "PATH: topic topic" (PATH = lessons/318-x). A record in both: the
 file line wins. Pages (wiki/topics/, not committed) are built on
 demand and in the Pages workflow: TOPIC.md and README.md.
---check exits 1 for a record with no topic in either place, and for a map line whose record has its own Topics: line (map is frozen).
+--check exits 1 for a Topics: name that is on no map line (#2485; names on the right of topics.map or in the frozen topics.legacy), for a record with no topic in either place, and for a map line whose record has its own Topics: line (map is frozen).
 """
 import os, re, sys
 
@@ -67,6 +67,14 @@ def read_map(w):
     return m, bad
 
 
+def legacy_names(w):
+    """Names used in Topics: lines before the check existed (#2485): wiki/topics.legacy, frozen."""
+    p = os.path.join(w, "topics.legacy")
+    if not os.path.exists(p):
+        return set()
+    return {x for line in open(p, encoding="utf-8") if not line.startswith("#") for x in line.split()}
+
+
 def title(w, rec):
     with open(os.path.join(w, rec + ".md"), encoding="utf-8") as f:
         t = f.readline().strip().lstrip("#").strip()
@@ -107,6 +115,10 @@ def check(w):
         k = line.partition(":")[0].strip()
         if not line.startswith("#") and k in m and os.path.exists(os.path.join(w, k + ".md")) and own_topics(w, k):
             out.append(f"topics.map line {i}: {k} has a Topics: line; drop this map line")
+    known = {x for ts in m.values() for x in ts} | legacy_names(w)
+    for r in records(w):
+        out += [f"unknown topic {x} in {r}.md: use a name from the right side of wiki/topics.map"
+                for x in (own_topics(w, r) or []) if x not in known]
     out += [f"no topic: {r}: add a line 'Topics: a b' (names from wiki/topics.map)"
             for r in records(w) if r not in t]
     return out

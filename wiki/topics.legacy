@@ -1,0 +1,8 @@
+# Topic names used in Topics: lines before build-wiki-topics --check refused unknown names (#2485).
+# Frozen: do not add to it. A new record uses a name from the right side of topics.map.
+approval-queue approvals bash board ci claims clock comms continuous-work 
+deadman deploy dispatcher docs failover gh-shim git git-and-github github gsu 
+guards hooks hub ingest leaks measure memory merge monitoring ops outbox pain 
+phase5 phone-ux planner plans python qa queue release releases reliability 
+restore review review-and-merge router routing runner secretary systemd tools 
+wiki 

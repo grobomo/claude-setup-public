@@ -1,5 +1,5 @@
 # Lesson: one test that globs modules/*/README.md beats a copy per batch (#2451)
-Topics: tests
+Topics: testing
 
 <!-- Index: One README test for all modules (#2451) -->
 
