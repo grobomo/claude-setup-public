@@ -192,6 +192,22 @@ echo "$out" | grep -q 'width ok' && ok "mutant: indented check off -> caught" ||
 MJ="$T/mutJ"; sed 's/ and not in_list:/:/' "$G" > "$MJ"
 mdd "- item" "" "    $L64 continued" "" "Plain"; out=$(python3 "$MJ" --diff "$T/diff" --body "$T/body" --files "$T/files")
 echo "$out" | grep -q 'width FAIL' && ok "mutant: list guard off -> caught" || no "list mutant survived"
+# #1982: a hunk that starts inside a fence reads the fence state
+# from the new file (git show HEAD:path), so prose after it is prose
+R="$T/repo"; mkdir -p "$R/wiki"; git -C "$R" init -q
+printf '%s\n' "Intro" "$F" "echo a" "echo b" "$F" "After $L64" > "$R/wiki/n.md"
+git -C "$R" add -A; git -C "$R" -c user.name=t -c user.email=t@example.org commit -qm x
+hk() { # GRADER [CODELINE]: hunk from line 4 (inside the fence)
+  printf 'diff --git a/wiki/n.md b/wiki/n.md\n--- a/wiki/n.md\n+++ b/wiki/n.md\n@@ -3,3 +4,3 @@\n+%s\n %s\n+After %s\n' "${2:-echo b}" "$F" "$L64" > "$T/diff"
+  out=$(cd "$R" && python3 "$1" --diff "$T/diff" --body "$T/body" --files "$T/files")
+}
+hk "$G"
+echo "$out" | grep -q 'width ok' && ok "hunk inside fence: prose after -> ok" || no "hunk fence ($out)"
+hk "$G" "$L64"
+echo "$out" | grep -q 'width FAIL' && ok "hunk inside fence: wide code -> FAIL" || no "hunk code ($out)"
+MK="$T/mutK"; sed 's/^\( *\)fence = src is not None and .*/\1fence = False/' "$G" > "$MK"
+hk "$MK"
+echo "$out" | grep -q 'width FAIL' && ok "mutant: old hunk logic -> caught" || no "hunk mutant survived"
 # size waiver (#1266)
 big() { good; for i in $(seq 410); do echo "+l$i" >> "$T/diff"; done; }
 big; run
