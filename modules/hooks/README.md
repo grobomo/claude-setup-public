@@ -13,6 +13,7 @@ One Claude Code hook dispatcher for every role, plus two PostToolUse hooks for r
 - `lib/__init__.py`: makes `lib` a package. Empty.
 - `lib/policy.py`: pure decision code for `dispatch.py`: loads a table, matches rows, holds the safe default for unknown roles.
 - `lib/splitter.py`: command splitter for `lib/policy.py`, loaded from the old hook in modules/claude/continuous-work.
+- `lib/README.md`: what each file in `lib/` does and how it is tested.
 
 ## First time
 
