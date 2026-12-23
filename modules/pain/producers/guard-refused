@@ -1,18 +1,47 @@
 #!/usr/bin/env python3
-"""Producer for sensor guard-refused (#2299). Usage: guard-refused LOG [N]
-LOG: the guard refusal log, one JSON object per line
-{"subject", "ts", "status": "refused"|"accepted"}. Prints
-{"posts": [last N valid rows]} (N default 200). Lines that are not
-JSON are skipped. Missing LOG -> exit 1. Read only, writes no file."""
-import json, sys
+"""Producer for sensor guard-refused (#2299, #2316).
+Usage: guard-refused [LOG [N]]
+No args: reads the claim gate's log flow-claims.jsonl in the state dir
+($PAIN_STATE_DIR, else $XDG_STATE_HOME/claude-setup, else
+~/.local/state/claude-setup). Rows {"t", "outcome": allow|refuse|
+unchecked} (tools/check-claims log_metric) map to subject "claim gate",
+ts = t, status refused for "refuse", accepted for "allow" and
+"unchecked" (unchecked lets the post through, fail open, ADR 0146).
+LOG (test override): one JSON object per line
+{"subject", "ts", "status": "refused"|"accepted"}.
+Prints {"posts": [last N valid rows]} (N default 200). Lines that are
+not JSON are skipped. Missing LOG -> exit 1. Read only, writes no file."""
+import json, os, sys
+
+OUTCOME = {"refuse": "refused", "allow": "accepted", "unchecked": "accepted"}
+
+
+def state_dir():
+    d = os.environ.get("PAIN_STATE_DIR")
+    if d:
+        return d
+    base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+    return os.path.join(base, "claude-setup")
+
+
+def num(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
 try:
+    claims = len(sys.argv) < 2
+    log = (os.path.join(state_dir(), "flow-claims.jsonl") if claims else sys.argv[1])
     n = int(sys.argv[2]) if len(sys.argv) > 2 else 200
     rows = []
-    for ln in open(sys.argv[1], encoding="utf-8", errors="replace"):
+    for ln in open(log, encoding="utf-8", errors="replace"):
         try:
             r = json.loads(ln)
-            if (r["status"] in ("refused", "accepted") and isinstance(r["subject"], str)
-                    and not isinstance(r["ts"], bool) and isinstance(r["ts"], (int, float))):
+            if claims:
+                if r["outcome"] in OUTCOME and num(r["t"]):
+                    rows.append({"subject": "claim gate", "ts": r["t"],
+                                 "status": OUTCOME[r["outcome"]]})
+            elif (r["status"] in ("refused", "accepted") and isinstance(r["subject"], str)
+                    and num(r["ts"])):
                 rows.append({"subject": r["subject"], "ts": r["ts"], "status": r["status"]})
         except (ValueError, KeyError, TypeError):
             pass
