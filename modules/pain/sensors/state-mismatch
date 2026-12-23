@@ -22,13 +22,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 _s = importlib.util.spec_from_file_location("sync", os.path.join(HERE, "..", "..", "sync", "sync.py"))
 sync = importlib.util.module_from_spec(_s)
 
-# One pain-raise subject per RCA: the coverage test reads these lines.
-SUBJECTS = {
-    "0006": "todo list columns",
-    "0007": "now card",
-    "0014": "now column",
-    "0022": "manager task line",
-    "0024": "status blocks",
+# One PAIN_CMD arg list per RCA, literal: the coverage test reads these lines.
+ARGS = {
+    "0006": ["--kind", "state_mismatch", "--source", "rca.0006", "--subject", "todo list columns"],  # PAIN_CMD
+    "0007": ["--kind", "state_mismatch", "--source", "rca.0007", "--subject", "now card"],  # PAIN_CMD
+    "0014": ["--kind", "state_mismatch", "--source", "rca.0014", "--subject", "now column"],  # PAIN_CMD
+    "0022": ["--kind", "state_mismatch", "--source", "rca.0022", "--subject", "manager task line"],  # PAIN_CMD
+    "0024": ["--kind", "state_mismatch", "--source", "rca.0024", "--subject", "status blocks"],  # PAIN_CMD
 }
 
 
@@ -38,8 +38,8 @@ def raise_pain(rca, evidence):
         return
     cmd = os.environ.get("PAIN_CMD") or os.path.join(HERE, "..", "..", "..", "tools", "pain-raise")
     try:
-        subprocess.run([cmd, "--kind", "state_mismatch", "--source", "rca." + rca, "--retry-s", "0",
-                        "--subject", SUBJECTS[rca], "--severity", "1", "--evidence", evidence],
+        subprocess.run([cmd] + ARGS[rca] + ["--retry-s", "0", "--severity", "1",
+                                            "--evidence", evidence],
                        capture_output=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
         pass
