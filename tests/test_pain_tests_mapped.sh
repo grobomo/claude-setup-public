@@ -10,26 +10,7 @@ HERE=$(cd "$(dirname "$0")/.." && pwd)
 
 KNOWN_UNMAPPED="
   test_detector_dedupe.py
-  test_rca_cases.py
-  test_runbooks.py
-  test_sensor_bad_post.py
-  test_sensor_ci_failing.py
-  test_sensor_data_wiped.py
-  test_sensor_duplicate_post.py
-  test_sensor_emits_catalog_kind.py
-  test_sensor_guard_refused.py
-  test_sensor_idle_with_work.py
-  test_sensor_main_red.py
   test_sensor_raise_oom_state_prstale.py
-  test_sensor_raise_unsaved_heartbeat.py
-  test_sensor_resource_oom.py
-  test_sensor_state_mismatch.py
-  test_sensor_tool_crash.py
-  test_sensor_unchecked_push.py
-  test_sensor_unread_attachment.py
-  test_sensor_verdict_invalid.py
-  test_sensor_worker_pr_stale.py
-  test_sensor_worker_unsaved.py
   test_spool_dedupe.py
 "
 
