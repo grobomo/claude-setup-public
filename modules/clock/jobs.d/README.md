@@ -1,0 +1,23 @@
+<!-- Index: clock/jobs.d README || the shipped clock jobs and how to add one (#2456) -->
+# Clock jobs
+
+The job drop-dir the clock tick runs after each tick (#1920, #2094). `jobs.py` reads it from `CLOCK_JOBS_DIR`; see [../README.md](../README.md). Each job is an executable plus a `.json` manifest of the same name.
+
+- `ship-backup`: ships a hub backup in the foreground (#2107). Env: HUB_DB, VPS_HOST, SHIP_SSH_KEY.
+- `ship-backup.json`: manifest, `{"every": 1, "timeout": 60}`: run every tick, kill after 60 s.
+- `third-watcher-ping`: sends one heartbeat to the third watcher. Silent, exit 0 if its URL file is missing.
+- `third-watcher-ping.json`: manifest, same values.
+
+## Add a job
+
+1. Write `NAME`: a bash script that execs the real tool. Exit 0 on success. `chmod +x NAME`.
+2. Write `NAME.json` with `every` (run each N ticks) and `timeout` (seconds). Keep the sum of timeouts below the unit's TimeoutStartSec (see [../clock.service.d/README.md](../clock.service.d/README.md)).
+3. Check it:
+
+```
+bash -n NAME
+python3 -m json.tool NAME.json
+python3 -I tests/clock/test_jobs.py
+```
+
+The last line is run from the repo root. It works if there is no failure.
