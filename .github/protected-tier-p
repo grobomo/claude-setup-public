@@ -27,3 +27,8 @@
 /modules/claude/office-watchdog/
 /modules/claude/alarm-agent/
 /tools/worker-alarm
+
+# Claim gate, secretary, kept output (#1728)
+/tools/check-claims
+/tools/secretary
+/tools/keep-output
