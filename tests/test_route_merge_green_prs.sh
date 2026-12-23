@@ -612,7 +612,7 @@ t "#1523 replay: holder merges by tick 3 (was never)" 'merged && [ $n -le 3 ]'
 
 # #1363: one merge lock shared with hand-merge-pr
 # #2466: hold the lock until go ends (a release file), not for a fixed time; 60 s cap
-hold() { mkdir -p "${LOCK%/*}"; rm -f "$T/rel"; flock "$LOCK" bash -c 'for _ in $(seq 1200); do [ -e "$1" ] && break; sleep 0.05; done' _ "$T/rel" & sleep 0.3; }
+hold() { mkdir -p "${LOCK%/*}"; rm -f "$T/rel" "$T/held"; flock "$LOCK" bash -c 'touch "$2"; for _ in $(seq 1200); do [ -e "$1" ] && break; sleep 0.05; done' _ "$T/rel" "$T/held" & for _ in $(seq 1200); do [ -e "$T/held" ] && break; sleep 0.05; done; }
 reset; hold; SWEEP_LOCK_WAIT=0 go; touch "$T/rel"; wait  # #1660: wait 0 = old try-lock
 t "#1363 lock held: no merge" '[ $rc = 0 ] && ! merged'
 t "#1363 lock held: logs busy" 'grep -q "merge-sweep: PR 12: merge lock busy after 0.0s, next tick" <<<"$out"'
