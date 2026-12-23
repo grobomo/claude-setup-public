@@ -89,6 +89,24 @@ class T(unittest.TestCase):
         self.assertEqual(self.call("POST", "/tasks/%s/claim" % t["id"], {"ttl": 600})[0], 409)
         self.assertEqual(len(self.call("GET", "/events?after=0")[1]["events"]), 2)
 
+    def test_events_limit_on_10000_events(self):
+        """#2352: one answer holds at most the limit; limit=0 gives only the newest id."""
+        import sqlite3
+        self.start("--tokens", self.tokens)
+        self.stop()
+        db = sqlite3.connect(os.path.join(self.dir, "hub.db"))
+        db.executemany("INSERT INTO event(type, at, agent, data, epoch) VALUES ('x.y', 1, 'a', '{}', 1)",
+                       [()] * 10000)
+        db.commit()
+        db.close()
+        self.start("--tokens", self.tokens)
+        doc = self.call("GET", "/events?after=0")[1]
+        self.assertEqual((len(doc["events"]), doc["last_id"]), (100, 10000))
+        self.assertEqual(len(self.call("GET", "/events?after=0&limit=99999")[1]["events"]), 1000)
+        self.assertEqual(self.call("GET", "/events?after=0&limit=0&wait=30")[1], {"events": [], "last_id": 10000})
+        tail = self.call("GET", "/events?after=9990")[1]["events"]
+        self.assertEqual([e["id"] for e in tail], list(range(9991, 10001)))
+
     def test_refuses_to_start_without_tokens(self):
         r = subprocess.run([sys.executable, HUB, "--socket", self.sock, "--db", os.path.join(self.dir, "x.db")],
                            capture_output=True, text=True, timeout=20)

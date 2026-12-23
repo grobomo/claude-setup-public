@@ -124,11 +124,20 @@ class Store:
                 c.execute("ROLLBACK")
                 raise
 
-    def events_after(self, after=0):
-        rows = self.read("SELECT id, type, at, agent, data, epoch FROM event WHERE id > ? ORDER BY id", (after,))
+    def events_after(self, after=0, limit=None):
+        """Events with id > after, oldest first; at most `limit` (None: all)."""
+        sql = "SELECT id, type, at, agent, data, epoch FROM event WHERE id > ? ORDER BY id"
+        args = (after,)
+        if limit is not None:
+            sql, args = sql + " LIMIT ?", (after, limit)
+        rows = self.read(sql, args)
         for r in rows:
             r["data"] = json.loads(r["data"])
         return rows
+
+    def last_event_id(self):
+        """Newest event id, 0 on an empty hub (#2352)."""
+        return self.read("SELECT COALESCE(MAX(id), 0) AS n FROM event")[0]["n"]
 
     def fence(self):
         """(epoch, role, since) of the one fence row (#2134). Read on the writer: callers hold the lock."""

@@ -59,11 +59,15 @@ def _pct(t):
 
 def _created_times(hub):
     """deadline id -> hub time of its deadline.created event (the contract has no created_at)."""
-    out = {}
-    for e in hub.call("GET", "/events?after=0").get("events", []):
-        if e.get("type") == "deadline.created":
-            out[(e.get("data") or {}).get("deadline_id")] = e["at"]
-    return out
+    out, after = {}, 0
+    while True:  # GET /events answers one page (#2352): read them all
+        evs = hub.call("GET", "/events?after=%d&limit=1000" % after).get("events", [])
+        for e in evs:
+            if e.get("type") == "deadline.created":
+                out[(e.get("data") or {}).get("deadline_id")] = e["at"]
+        if len(evs) < 1000:  # a short page is the last one
+            return out
+        after = evs[-1]["id"]
 
 
 def _remind(hub, d, t, pct):
