@@ -53,15 +53,15 @@ grep -q "asks waiting 2" <<<"$OUT"; ok "open asks" $?
 [ ! -e "$POSTS" ]; ok "dry run posts nothing" $?
 
 $P --now $NOW >/dev/null
-[ "$(grep -c "^say" "$POSTS")" = 1 ]; ok "first call posts" $?
+N=$(grep -c "^say" "$POSTS"); [ "$N" = 1 ]; ok "first call posts" $?
 $P --now 2026-12-20T18:00 | grep -q already
 ok "same day: says already" $?
-[ "$(grep -c "^say" "$POSTS")" = 1 ]; ok "same day posts nothing" $?
+N=$(grep -c "^say" "$POSTS"); [ "$N" = 1 ]; ok "same day posts nothing" $?
 $P --now 2026-12-21T12:00 >/dev/null
-[ "$(grep -c "^say" "$POSTS")" = 2 ]; ok "next day posts again" $?
+N=$(grep -c "^say" "$POSTS"); [ "$N" = 2 ]; ok "next day posts again" $?
 
 $P --now 2026-12-21T13:00 --force >/dev/null
-[ "$(grep -c "^say" "$POSTS")" = 3 ]; ok "--force posts again" $?
+N=$(grep -c "^say" "$POSTS"); [ "$N" = 3 ]; ok "--force posts again" $?
 
 rm "$STATE_DIR/daily-briefing.last"
 printf '#!/bin/bash\nexit 1\n' > "$T/sec"
