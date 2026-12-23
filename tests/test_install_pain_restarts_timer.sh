@@ -26,6 +26,23 @@ out=$(run "$H" 2>&1); rc=$?
 ok "second run exits 0" '[ $rc = 0 ]'
 ok "second run copies nothing" '[ "$(stat -c %Y.%i "$U"/pain-restarts.*)" = "$m1" ] && ! printf "%s" "$out" | grep -q installed:'
 ok "second run no reload" '! grep -q daemon-reload "$T/sc.log"'
+# Draft unit: three ExecStart lines in order, "-" on the two new ones,
+# a timeout and the env vars (#2303).
+S=${PAIN_SERVICE_DRAFT:-$D/modules/pain/pain-restarts.service.draft}
+ex=$(grep '^ExecStart=' "$S")
+ok "three ExecStart lines" '[ "$(printf "%s\n" "$ex" | wc -l)" = 3 ]'
+ok "ExecStart order" '[ "$(printf "%s\n" "$ex" | sed -n 1p | grep -c apply_restarts.py)" = 1 ] && printf "%s\n" "$ex" | sed -n 2p | grep -q "^ExecStart=-.*tools/fill-pain-inputs$" && printf "%s\n" "$ex" | sed -n 3p | grep -q "^ExecStart=-.*tools/run-pain-detectors$"'
+ok "apply_restarts has no - prefix" 'printf "%s\n" "$ex" | sed -n 1p | grep -q "^ExecStart=/usr/bin/python3"'
+ok "TimeoutStartSec set" 'grep -Eq "^TimeoutStartSec=[0-9]+" "$S"'
+for v in PAIN_INPUTS_DIR PAIN_OUTBOX_DIR PAIN_GH_TIMEOUT; do
+  ok "env $v" 'grep -q "^Environment=$v=" "$S"'
+done
+# Missing dirs are reported; present dirs are said ok.
+out=$(HOME=$H PAIN_INPUTS_DIR=$T/nope PAIN_OUTBOX_DIR=$T/nope/o SYSTEMCTL=$T/sc bash "$I" 2>&1)
+ok "missing dirs reported" 'printf "%s" "$out" | grep -q "missing dir: $T/nope" && printf "%s" "$out" | grep -q "missing dir: $T/nope/o"'
+mkdir -p "$T/in/outbox"
+out=$(HOME=$H PAIN_INPUTS_DIR=$T/in PAIN_OUTBOX_DIR=$T/in/outbox SYSTEMCTL=$T/sc bash "$I" 2>&1)
+ok "present dirs ok" 'printf "%s" "$out" | grep -q "dir ok: $T/in" && ! printf "%s" "$out" | grep -q "missing dir"'
 # Symlinked unit file: refused, target untouched.
 V=$T/victim; echo keep > "$V"
 rm "$U/pain-restarts.timer"; ln -s "$V" "$U/pain-restarts.timer"
