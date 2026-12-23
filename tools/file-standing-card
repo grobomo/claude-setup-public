@@ -118,7 +118,7 @@ def main(argv):
     """#2419: one run at a time (flock): two overlapping router ticks
     both read the state before either saved it."""
     os.makedirs(os.path.dirname(STATE), exist_ok=True)
-    with open(STATE + ".lock", "w") as lk:
+    with open(STATE + ".lock", "w") as lk:  # plain-write: empty flock lock file, no data
         fcntl.flock(lk, fcntl.LOCK_EX)
         return run_once(argv)
 
