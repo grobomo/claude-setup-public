@@ -56,9 +56,9 @@ cc; check "whole line copied: allow, no model call" '[ $? -eq 0 ] && [ "$(verdic
 check "whole line counted as verbatim" 'tail -1 "$T/st/flow-claims.jsonl" | grep -q "\"verbatim\": 1"'
 mk "- Idle: workers idle 3 min while worker-ok cards were NOT queued (evidence 1)"
 cc; check "line with an extra word: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
-printf '%s\n' "- ok: short line 1234" > "$EV"
-mk "- ok: short line 1234 (evidence 1)"
-cc; check "short line (<20 after strip): judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
+printf '%s\n' "- ok: 1234" > "$EV"
+mk "- ok: 1234 (evidence 1)"
+cc; check "short line (<10 after strip): judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
 printf '%s\n' "$SC" > "$EV"; EV2=$ROOT/tests/.ccv-ev2.$$.tmp
 printf '%s\n' "unrelated text only here" > "$EV2"; trap 'rm -rf "$T" "$EV" "$EV2"' EXIT
 printf '%s\n' "$SC" > "$T/reply"
@@ -74,4 +74,12 @@ SQ=${SC#- }
 printf '%s\n' "- \"$SQ\" (evidence 1)" > "$T/reply"
 python3 -I -c 'import json,sys;print(json.dumps({"claims":[{"claim":"c","quote":sys.argv[2],"evidence":sys.argv[1]}]}))' "$REL" "$SQ" > "$LIST_FILE"; rm -f "$LIST_FILE.verdicts"
 cc; check "whole line in quote marks: allow, no model" '[ $? -eq 0 ] && [ "$(verdicts)" = 0 ]'
+# #2468: 10+ chars pass if a whole evidence line, 20+ for a part
+printf '%s\n' "passed 25, failed 0" "other" > "$EV"
+mk '- "passed 25, failed 0" (evidence 1)'
+cc; check "short whole-line quote: allow, no model" '[ $? -eq 0 ] && [ "$(verdicts)" = 0 ]'
+mk '- "failed 0" (evidence 1)'
+cc; check "8 char quote: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
+mk '- "25, failed 0" (evidence 1)'
+cc; check "13 char part of a line: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
 echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]

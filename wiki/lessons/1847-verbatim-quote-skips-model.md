@@ -7,3 +7,4 @@ Rule: a deterministic check beats a model whenever one exists. A pure quote (onl
 
 Check: tests/test_check_claims_verbatim.sh uses a verdict stub that always says no: the 12-line note is allowed, a changed number is refused, a sentence wrapping a found quote is refused.
 Update #2101: a whole reply line copied from one evidence line (bullet and "(evidence N)" stripped, 20+ chars) also skips the model; never a sub-span, it could drop a "not".
+Update #2468: a quote equal to one whole evidence line passes from 10 chars (a part of a line still needs 20).
