@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Sensor bad_post (#2279). Exit 0 = no recent reply is a bad post.
+Reads PAIN_COMMENTS_FILE: JSON list of recent comments, oldest first, each
+{"issue": N, "author": "claude"|"user", "body": TEXT}. Read only. Missing or
+bad input -> exit 1 (the pain cannot be shown gone). Arg 1 is ignored.
+Rules, one per RCA (wiki/rca/NNNN); the line shows what raises it:
+  0011 reply holds a flag word like --react (a flag posted as text)
+  0013 reply cut mid-sentence, or exactly at a size cap
+  0016 reply is only a placeholder word (reply, why, text, ...)
+  0017 plain note right after an ask, no user comment between"""
+import json, os, re, sys
+
+RAISE = {
+    "0011": "pain-raise --kind bad_post --source rca.0011",
+    "0013": "pain-raise --kind bad_post --source rca.0013",
+    "0016": "pain-raise --kind bad_post --source rca.0016",
+    "0017": "pain-raise --kind bad_post --source rca.0017",
+}
+CAPS = {9000, 10000, 20000, 60000}  # slice sizes of the old cuts + REPLY_MAX
+PLACEHOLDERS = {"reply", "why", "text", "..."}  # as tools/secretary
+FLAG = re.compile(r"(?:^|\s)--react\b")
+ASK = re.compile(r"<!--\s*ask:")
+MARK = re.compile(r"^\s*\[claude\]\s*", re.I)
+
+
+def rules(body):
+    """RCA numbers this claude reply breaks on its own."""
+    hit = []
+    if FLAG.search(body):
+        hit.append("0011")
+    t = body.rstrip()
+    if len(body) in CAPS or (len(t) >= 100 and re.search(r"[\w,;]$", t)):
+        hit.append("0013")
+    if MARK.sub("", body).strip().strip("\"'") in PLACEHOLDERS:
+        hit.append("0016")
+    return hit
+
+
+try:
+    with open(os.environ["PAIN_COMMENTS_FILE"]) as f:
+        rows = json.load(f)
+    found, asking = [], {}
+    for c in rows:
+        body, issue = c["body"], c["issue"]
+        if c["author"] != "claude":
+            asking[issue] = False
+            continue
+        hit = rules(body)
+        if asking.get(issue) and not ASK.search(body):
+            hit.append("0017")
+        asking[issue] = bool(ASK.search(body))
+        found += [(n, issue) for n in hit]
+except (KeyError, OSError, ValueError, TypeError):
+    sys.exit(1)
+for n, issue in found:
+    print("bad post on #%s: rca %s: %s" % (issue, n, RAISE[n]))
+sys.exit(1 if found else 0)
