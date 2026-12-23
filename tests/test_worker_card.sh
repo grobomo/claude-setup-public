@@ -101,5 +101,16 @@ nb "B8 comms app, no UI" no \
   "comms app server log rotation" "b"
 nb "B9 browser alone" no "x" "open a browser tab"
 nb "B10 no title or body" no "" ""
+# #2405: docs in the module folder need no browser
+nb "B11 module README" no "x" "b" \
+  "edit modules/comms-app/README.md"
+nb "B12 module .py" yes "x" "b" \
+  "edit modules/comms-app/server.py"
+nb "B13 module .js" yes "x" "b" \
+  "edit modules/comms-app/app.js"
+nb "B14 bare module folder" yes "x" \
+  "see modules/comms-app for it"
+nb "B15 README then .js" yes "x" \
+  "modules/comms-app/README.md, modules/comms-app/a.js"
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

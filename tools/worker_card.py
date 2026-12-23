@@ -138,7 +138,8 @@ def hint(issue, extra=""):
 # #993: the browser check (tools/check-comms-app-browser) needs RAM
 _BROWSER_RX = re.compile(
     r"check-comms-app-browser|browser[ -]check|comms[ -]app[ -](?:ui|web ?page)\b"
-    r"|modules/comms-app/", re.I)
+    # #2405: a .md path in the module folder is docs only, no browser
+    r"|modules/comms-app(?!/[\w./-]*\.md(?!\w))(?![\w-])", re.I)
 
 
 def needs_browser(issue, extra=""):
