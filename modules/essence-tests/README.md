@@ -45,7 +45,7 @@ Offline tests first (no second Claude needed):
 cd modules/essence-tests
 bash tests/test_compare_claude_runs.sh
 bash tests/test_check_task_result.sh
-./compare-claude-runs base.jsonl r.jsonl
+./compare-claude-runs b.jsonl r.jsonl
 ```
 
 ## First-time use
