@@ -25,6 +25,7 @@ import json, math, os, re, statistics, subprocess, sys, tempfile, time
 from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from tail_error import error_tail  # noqa: E402  (#2221)
 import board_repo  # noqa: E402
 
 # Thresholds: the only place (#960). A job over any of them gets a card.
@@ -223,7 +224,7 @@ def run_tool(name, *args):
 def open_titles():
     r = run_tool("board", "list")
     if r.returncode:
-        raise RuntimeError("board list failed: " + (r.stderr or r.stdout).strip()[:200])
+        raise RuntimeError("board list failed: " + error_tail(r.stderr, r.stdout))
     return [ln.lower() for ln in r.stdout.splitlines() if "[done]" not in ln.lower()]
 
 
@@ -259,7 +260,7 @@ def file_card(res, rows, now):
             os.unlink(path)
         tw = r.returncode == 3 and re.search(r"#(\d+) looks like a twin", r.stderr + r.stdout)
         if r.returncode and not tw:  # exit 3 = already filed as #N (#1641)
-            raise RuntimeError("board add failed: " + (r.stderr or r.stdout).strip()[:200])
+            raise RuntimeError("board add failed: " + error_tail(r.stderr, r.stdout))
         m = tw or re.search(r"#(\d+)", r.stdout)
         num = int(m.group(1)) if m else 0
         print(f"filed #{num}: {title}")

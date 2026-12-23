@@ -123,6 +123,8 @@ import tempfile
 import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+from tail_error import error_tail  # noqa: E402  (#2221)
 TESTING = os.environ.get("APPROVAL_QUEUE_TEST") == "1"
 REPO_DIR = (TESTING and os.environ.get("REPO_DIR")) or os.path.join(HERE, "..")
 REF = (TESTING and os.environ.get("REF")) or "origin/main"
@@ -879,7 +881,7 @@ def queue_cards():
     p = subprocess.run([BOARD, "list", "Pending approval"],
                        capture_output=True, text=True)
     if p.returncode != 0:
-        die(f"board list failed: {p.stderr.strip()[:200]}")
+        die(f"board list failed: {error_tail(p.stderr, p.stdout)}")
     return [(int(n), re.sub(r"\s*\{[^}]*\}\s*$", "", t).strip())
             for n, t in re.findall(r"^#(\d+) \[[^\]]*\] (.*)$", p.stdout, re.M)]
 
@@ -1002,7 +1004,7 @@ def queue_ask(run_url):
                            capture_output=True, text=True)
         m = re.search(r"#(\d+)", p.stdout)
         if p.returncode != 0 or not m:
-            die(f"board add failed: {(p.stderr or p.stdout).strip()[:200]}")
+            die(f"board add failed: {error_tail(p.stderr, p.stdout)}")
         issue = int(m.group(1))
     comments = gh_api("--paginate",
                       f"repos/{repo}/issues/{issue}/comments?per_page=100")
@@ -1042,7 +1044,7 @@ def queue_ask(run_url):
         print(f"no change ({h}): already asked and answered")
         return 0
     if p.returncode != 0:  # outbox, [L4] tag, re-ask check: secretary's job
-        die(f"secretary say refused: {err[:200]}")
+        die(f"secretary say refused: {error_tail(p.stderr, p.stdout)}")
     print(f"posted on #{issue}: {h}")
     return 0
 

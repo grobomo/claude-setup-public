@@ -43,6 +43,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from tail_error import error_tail  # noqa: E402  (#2221)
 import board_repo  # B9b (#1691): the repo comes from the resolver
 import worker_card  # #1499
 
@@ -121,7 +122,7 @@ def adopt(cards, issues, dry):
             print(f"adopt #{n}: {e}", file=sys.stderr)
             continue
         if r.returncode:
-            print(f"adopt #{n}: rc {r.returncode} {r.stderr.strip()[:200]}",
+            print(f"adopt #{n}: rc {r.returncode} {error_tail(r.stderr, r.stdout)}",
                   file=sys.stderr)
         else:
             print(f"adopted #{n}")

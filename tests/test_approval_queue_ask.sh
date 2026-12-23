@@ -246,6 +246,10 @@ n=$(n_comments); out=$(REFUSE="refused: this question was already asked and answ
 t "27 answered refusal: exit 0, no comment" '[ $rc -eq 0 ] && [[ $out == *"already asked and answered"* ]] && [ "$(n_comments)" = "$n" ]'
 out=$(REFUSE="refused: no ask marker" $Q queue-ask 2>&1); rc=$?
 t "28 other refusal still fails" '[ $rc -eq 1 ] && [[ $out == *"secretary say refused"* ]]'
+# #2221: a 30-line traceback keeps its LAST line (not the head)
+TB=$(for i in $(seq 1 29); do echo "  File \"x$i.py\", line $i, in f"; done; echo "sqlite3.OperationalError: database is locked")
+out=$(REFUSE="$TB" $Q queue-ask 2>&1); rc=$?
+t "28b traceback: last line kept, exit 1" '[ $rc -eq 1 ] && [[ $out == *"database is locked"* ]]'
 
 # --- #683: run-queue-ask.sh, the timer's wrapper (REPO from board.env)
 W=$D/modules/claude/continuous-work/run-queue-ask.sh
