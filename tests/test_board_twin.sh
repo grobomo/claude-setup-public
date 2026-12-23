@@ -28,7 +28,11 @@ if a[:2] == ["issue", "list"]:
       {"number": 1591, "title": "approve-pr: tier P exit 4 on a clean PR",
        "body": "Bug in tools/approve-pr: tier P gives exit 4."},
       {"number": 1700, "title": "Deploy tool phase 2: reload units",
-       "body": "Edit tools/deploy-main."}]))
+       "body": "Edit tools/deploy-main."},
+      {"number": 2227, "title": "Secretary digest: approval queue summary line",
+       "body": "The digest reads tools/approval-queue output.\nFiles: tools/secretary, tests/test_secretary.sh"},
+      {"number": 1800, "title": "Router claim gate: stale lock retry",
+       "body": "Files: tools/route-start, tests/test_route_start.sh"}]))
 elif a[:2] == ["issue", "create"]:
     print("https://example.invalid/O/R/issues/99")
 elif a[:2] == ["project", "item-add"]:
@@ -69,4 +73,12 @@ check "8 --not-twin passes" '[ $rc = 0 ]'
 check "9 reason is in the body" 'grep -q "Not a twin of #1591: other bug, merged" "$CALLS"'
 add "x" "y" --not-twin "#1591"
 check "10 --not-twin without reason: usage" '[ $rc = 2 ] || echo "$out" | grep -qi usage'
+# #2446: when both cards have a Files line, compare planned paths only
+add "Approval queue: digest of stale approvals" "Mentions tools/approval-queue in passing.
+Files: tools/approve-pr, tests/test_approve.sh"
+check "13 Files lines share no path (#2444 vs #2227): passes" '[ $rc = 0 ]'
+add "Router claim gate: stale lock timeout" "Files: tests/test_route_start.sh, tools/board"
+check "14 Files lines share a path + 2 terms: refused" '[ $rc = 3 ]'
+add "Secretary digest: approval queue wording" "Reword the line in tools/approval-queue."
+check "15 no Files line: matches by text paths" '[ $rc = 3 ]'
 echo "passed $pass failed $fail"; [ "$fail" = 0 ]
