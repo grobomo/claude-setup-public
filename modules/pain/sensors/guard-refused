@@ -2,13 +2,28 @@
 """Sensor guard_refused (RCA 0026, #2284). Exit 0 = no refusal is left standing.
 Reads PAIN_GUARD_FILE: JSON {"posts": [{"subject", "ts": EPOCH,
 "status": "refused"|"accepted"}]} (the ask guard's record of each post
-attempt). Read only. Exit 1 when a subject has a refused post and no accepted
+attempt). Exit 1 when a subject has a refused post and no accepted
 post after it. Missing or bad input (also an unknown status) -> exit 1 (the
 pain cannot be shown gone). Arg 1 is ignored.
-Raise call (run by the responder, not here):
+Read only, unless PAIN_RAISE=1 (the detector run): then it raises the
+pain signal below through PAIN_CMD (default tools/pain-raise).
   pain-raise --source rca.0026 --kind guard_refused --subject "daily reflection"
 """
-import json, os, sys
+import json, os, subprocess, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAIN_CMD = os.environ.get("PAIN_CMD") or os.path.join(HERE, "..", "..", "..", "tools", "pain-raise")
+
+
+def raise_pain(args):
+    """Only the detector run (PAIN_RAISE=1) raises; a plain run is read only."""
+    if os.environ.get("PAIN_RAISE") != "1":
+        return
+    try:
+        subprocess.run([PAIN_CMD] + args + ["--retry-s", "0"], capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
 
 try:
     with open(os.environ["PAIN_GUARD_FILE"]) as f:
@@ -22,5 +37,7 @@ except (KeyError, OSError, ValueError, TypeError):
     sys.exit(1)
 if stuck:
     print("guard refused, no accepted post after: " + ", ".join(sorted(stuck))[:500])
+    raise_pain(["--kind", "guard_refused", "--source", "rca.0026", "--subject", "daily reflection",
+                "--severity", "1", "--evidence", "guard refused: " + ", ".join(sorted(stuck))[:400]])
     sys.exit(1)
 sys.exit(0)

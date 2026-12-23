@@ -1,13 +1,28 @@
 #!/usr/bin/env python3
 """Sensor duplicate_post (RCA 0003, #2278). Exit 0 = no duplicate post.
 Reads PAIN_POSTS_FILE: JSON {"posts": [{"task", "step", "issue", "body"}]}
-(a hub journal or outbox listing). Read only. Exit 1 when two posts share
+(a hub journal or outbox listing). Exit 1 when two posts share
 one idempotency key (task + step) or one body on the same issue. Missing or
 bad input -> exit 1 (the pain cannot be shown gone). Arg 1 is ignored.
-Raise call (run by the responder, not here):
+Read only, unless PAIN_RAISE=1 (the detector run): then it raises the
+pain signal below through PAIN_CMD (default tools/pain-raise).
   pain-raise --source rca.0003 --kind duplicate_post --subject "relay reply"
 """
-import json, os, sys
+import json, os, subprocess, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAIN_CMD = os.environ.get("PAIN_CMD") or os.path.join(HERE, "..", "..", "..", "tools", "pain-raise")
+
+
+def raise_pain(args):
+    """Only the detector run (PAIN_RAISE=1) raises; a plain run is read only."""
+    if os.environ.get("PAIN_RAISE") != "1":
+        return
+    try:
+        subprocess.run([PAIN_CMD] + args + ["--retry-s", "0"], capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
 
 try:
     with open(os.environ["PAIN_POSTS_FILE"]) as f:
@@ -23,5 +38,7 @@ except (KeyError, OSError, ValueError, TypeError):
     sys.exit(1)
 if dup:
     print("duplicate post: " + " ".join(dup)[:500])
+    raise_pain(["--kind", "duplicate_post", "--source", "rca.0003", "--subject", "relay reply",
+                "--severity", "2", "--evidence", "duplicate post: " + " ".join(dup)[:400]])
     sys.exit(1)
 sys.exit(0)
