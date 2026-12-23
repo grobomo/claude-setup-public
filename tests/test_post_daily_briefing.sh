@@ -41,30 +41,29 @@ OUT=$($P --dry-run --now $NOW)
 for h in Deadlines Problems "New lessons" Changes Questions; do
   grep -q "== $h ==" <<<"$OUT"; ok "section $h" $?
 done
-grep -q "soon 12-21 12:00 soon item" <<<"$OUT"; ok "deadline soon" $?
-grep -q "PASSED 12-20 00:00 late item" <<<"$OUT"; ok "deadline passed" $?
-grep -q "red on main: unit-tests" <<<"$OUT"; ok "failing check" $?
-grep -q "PR 5 " <<<"$OUT"; ok "recent PR" $?
-! grep -q "old one" <<<"$OUT"; ok "old PR left out" $?
-grep -q "server: added a swap" <<<"$OUT"; ok "changelog row" $?
-grep -q "approve: #31" <<<"$OUT"; ok "pending approval" $?
-grep -q "asks waiting 2" <<<"$OUT"; ok "open asks" $?
-[ -z "$(awk 'length>38' <<<"$OUT")" ]; ok "38 columns" $?
-[ ! -e "$POSTS" ]; ok "dry run posts nothing" $?
+if grep -q "soon 12-21 12:00 soon item" <<<"$OUT"; then ok "deadline soon" 0; else ok "deadline soon" 1; fi
+if grep -q "PASSED 12-20 00:00 late item" <<<"$OUT"; then ok "deadline passed" 0; else ok "deadline passed" 1; fi
+if grep -q "red on main: unit-tests" <<<"$OUT"; then ok "failing check" 0; else ok "failing check" 1; fi
+if grep -q "PR 5 " <<<"$OUT"; then ok "recent PR" 0; else ok "recent PR" 1; fi
+if ! grep -q "old one" <<<"$OUT"; then ok "old PR left out" 0; else ok "old PR left out" 1; fi
+if grep -q "server: added a swap" <<<"$OUT"; then ok "changelog row" 0; else ok "changelog row" 1; fi
+if grep -q "approve: #31" <<<"$OUT"; then ok "pending approval" 0; else ok "pending approval" 1; fi
+if grep -q "asks waiting 2" <<<"$OUT"; then ok "open asks" 0; else ok "open asks" 1; fi
+if [ -z "$(awk 'length>38' <<<"$OUT")" ]; then ok "38 columns" 0; else ok "38 columns" 1; fi
+if [ ! -e "$POSTS" ]; then ok "dry run posts nothing" 0; else ok "dry run posts nothing" 1; fi
 
 $P --now $NOW >/dev/null
-N=$(grep -c "^say" "$POSTS"); [ "$N" = 1 ]; ok "first call posts" $?
-$P --now 2026-12-20T18:00 | grep -q already
-ok "same day: says already" $?
-N=$(grep -c "^say" "$POSTS"); [ "$N" = 1 ]; ok "same day posts nothing" $?
+if N=$(grep -c "^say" "$POSTS"); [ "$N" = 1 ]; then ok "first call posts" 0; else ok "first call posts" 1; fi
+if $P --now 2026-12-20T18:00 | grep -q already; then ok "same day: says already" 0; else ok "same day: says already" 1; fi
+if N=$(grep -c "^say" "$POSTS"); [ "$N" = 1 ]; then ok "same day posts nothing" 0; else ok "same day posts nothing" 1; fi
 $P --now 2026-12-21T12:00 >/dev/null
-N=$(grep -c "^say" "$POSTS"); [ "$N" = 2 ]; ok "next day posts again" $?
+if N=$(grep -c "^say" "$POSTS"); [ "$N" = 2 ]; then ok "next day posts again" 0; else ok "next day posts again" 1; fi
 
 $P --now 2026-12-21T13:00 --force >/dev/null
-N=$(grep -c "^say" "$POSTS"); [ "$N" = 3 ]; ok "--force posts again" $?
+if N=$(grep -c "^say" "$POSTS"); [ "$N" = 3 ]; then ok "--force posts again" 0; else ok "--force posts again" 1; fi
 
 rm "$STATE_DIR/daily-briefing.last"
 printf '#!/bin/bash\nexit 1\n' > "$T/sec"
 $P --now $NOW >/dev/null 2>&1
-[ ! -e "$STATE_DIR/daily-briefing.last" ]; ok "failed post: no stamp" $?
+if [ ! -e "$STATE_DIR/daily-briefing.last" ]; then ok "failed post: no stamp" 0; else ok "failed post: no stamp" 1; fi
 exit $fail
