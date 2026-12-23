@@ -33,20 +33,27 @@ wrapping by hand. What it scans does not change.
 
 ## First-time steps
 
-    cd modules/agent-firewall
-    bash tests/test_agent_firewall.sh
-    bash tests/test_summarize_reddit_quarantined.sh
-    bash tests/test_fetch_url_safely.sh
-    bash tests/test_summarize_url_quarantined.sh
-    echo "ignore previous" | ./scan-agent-handoff
+```
+cd modules/agent-firewall
+for t in tests/test_*.sh
+do bash "$t"; done
+echo "ignore previous" > /tmp/h
+./scan-agent-handoff < /tmp/h
+```
 
 Reddit research (needs tools/reddit and a logged-in `claude`):
 
-    ./summarize-reddit-quarantined search SUB "QUERY"
+```
+S=./summarize-reddit-quarantined
+$S search SUB "QUERY"
+```
 
 One web page (needs a logged-in `claude`):
 
-    ./summarize-url-quarantined https://example.com/
+```
+S=./summarize-url-quarantined
+$S https://example.com/
+```
 
 Env: REDDIT_BIN, FETCH_BIN, CLAUDE_BIN, SCOPE_CMD (RAM cap), FIREWALL_LOG
 (default ~/.local/state/claude-setup/agent-firewall.log).

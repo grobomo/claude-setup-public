@@ -64,9 +64,15 @@ on 10.20.30.1:8080 only (BIND), and refuses to listen on all addresses.
 
 ## First-time steps
 
-    printf 'COMMS_REPO=OWNER/REPO\n' > ~/.config/claude-setup/comms-app.env
-    cp comms-app.service ~/.config/systemd/user/
-    systemctl --user enable --now comms-app
+```
+C=~/.config/claude-setup
+E=$C/comms-app.env
+echo COMMS_REPO=OWNER/REPO > $E
+U=~/.config/systemd/user
+cp comms-app.service $U/
+S="systemctl --user"
+$S enable --now comms-app
+```
 
 Phone (WireGuard on): http://claude.internal:8080/
 (name from dnsmasq, set up by modules/network/wireguard; #89)
@@ -110,7 +116,12 @@ view shows the name; you can edit only your own messages.
 Tests: `tests/test_serve_comms_app.sh` (fake gh, 127.0.0.1; CI). It also runs `tests/check-app-css-tokens.py` (no raw colors outside tokens, #217) and `tests/check-worker-colors.py` (worker card colors pass contrast in light and dark, #265; reads the CSS from serve-comms-app.py, #952).
 
 Approve buttons (#68): set in comms-app.env
-    APPROVE_REPOS=OWNER/REPO[,OWNER/REPO2]
+
+```
+APPROVE_REPOS=OWNER/REPO
+```
+
+(more repos: comma-separated, OWNER/REPO,OWNER/REPO2)
 and the list shows "Approve: WORKFLOW" for each Actions run there
 waiting for a required reviewer. It opens the run on GitHub; tap
 "Review deployments" there (approving stays a GitHub login step).
@@ -224,9 +235,16 @@ The copy also shows the private wiki (~/<private repo>/wiki: this
 server's state and open gaps, decision 0032), under "Private".
 
 Install the re-render timer (user units):
-    mkdir -p ~/claude-setup-private/wiki
-    cp render-private-wiki.service render-private-wiki.timer ~/.config/systemd/user/
-    systemctl --user enable --now render-private-wiki.timer
+
+```
+mkdir -p ~/claude-setup-private/wiki
+U=~/.config/systemd/user
+for f in render-private-wiki.*
+do cp "$f" $U/; done
+S="systemctl --user"
+T=render-private-wiki.timer
+$S enable --now $T
+```
 
 Live-app UX snapshots (#647): `snap-live-app.timer` (copy both units like above) runs `tools/snap-live-app` every 30 min; it snaps at 390x844 when 6 h passed (30 min while a `ux` card is in Verify), runs the checks of [wiki/ux-check-inventory.md](../../wiki/ux-check-inventory.md), opens a `ux` card per failed check and keeps the newest 20 PNGs. The browser runs in a throwaway podman container of the #187 image (`localhost/claude-browser`) with the pinned Playwright venv mounted read-only (#653); set both up once with `tools/check-comms-app-browser --setup`. Without them the tool prints `skipped: ...` and exits 3. It also skips (exit 3, no last-run stamp, so the next 30-min tick retries) when MemAvailable is below `SNAP_MIN_MB` (default 800), the same RAM admission as `tools/check-comms-app-browser` (#636, #868). The container reaches the app on the host's loopback through pasta `--map-host-loopback`. The snap URL is `http://BIND:PORT/`: `comms-app.env` first, else the BIND/PORT defaults read from `serve-comms-app.py` (the WireGuard address; `0.0.0.0` is dialled as loopback). A non-loopback address is passed to the container unchanged and routed out through pasta, so no extra map is needed (#882). Tests: `tests/test_snap_live_app.py`.
 

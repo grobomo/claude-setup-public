@@ -49,8 +49,14 @@ Gotcha: check unit files with a scratch runtime folder, or `systemd-analyze` bre
 (an inline `$(mktemp -d)` leaves a folder in /tmp every run, #1016)
 
 ## Restore on a new server (card #41)
-    python3 restore-personal-configs.py           # dry run: lists changes
-    python3 restore-personal-configs.py --apply   # writes, keeps .bak-TIME
+Dry run (lists changes), then apply
+(writes, keeps .bak-TIME):
+
+```
+P=restore-personal-configs.py
+python3 $P
+python3 $P --apply
+```
 Uses the save script's MAP in reverse: <snapshot>/claude/* ->
 ~/.claude/, tmux.conf -> ~/.tmux.conf, bashrc.d/personal.sh
 -> ~/.bashrc.d/ (claude-setup.sh comes from modules/claude/lock) (files a module installs are left to that module). In settings.json, `~/` becomes
@@ -64,9 +70,13 @@ Your private setup repo (e.g. OWNER/claude-setup-private; decision
 0026), never the public project: the project is published, your
 configs are not. ~/.config/claude-setup/snapshot.env:
 
-    SNAPSHOT_REPO=OWNER/claude-setup-private
-    SNAPSHOT_LOCAL_ROOT=~/claude-setup-private/server   (absolute path)
-    SNAPSHOT_REPO_PATH=server
+```
+SNAPSHOT_REPO=OWNER/PRIVATE_REPO
+SNAPSHOT_LOCAL_ROOT=/ABS/PATH/server
+SNAPSHOT_REPO_PATH=server
+```
+
+PRIVATE_REPO is e.g. claude-setup-private; SNAPSHOT_LOCAL_ROOT is an absolute path, e.g. your home + /claude-setup-private/server.
 
 A snapshot only adds or changes files under server/, client/, wiki/ and people/ (it
 builds on the repo's current tree), so the repo's other files stay.
@@ -102,12 +112,14 @@ The nightly snapshot runs as the Claude login, which cannot read your home (mode
 
 In iSH, fetch the scripts from the public repo (HOST = your SSH alias, OWNER = the GitHub account that hosts the public repo):
 
-    R=https://raw.githubusercontent.com
-    R=$R/OWNER/claude-setup-public
-    R=$R/main/modules/backup
-    R=$R/config-snapshot
-    wget $R/send-client-configs.sh
-    sh send-client-configs.sh HOST
+```
+R=https://raw.githubusercontent.com
+R=$R/OWNER/claude-setup-public
+R=$R/main/modules/backup
+R=$R/config-snapshot
+wget $R/send-client-configs.sh
+sh send-client-configs.sh HOST
+```
 
 More files any time: `sh send-client-configs.sh HOST .profile .vimrc`
 
