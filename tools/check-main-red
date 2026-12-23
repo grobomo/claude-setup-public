@@ -20,9 +20,10 @@ R=$(sed -n 's/^PUBLIC_REPO=//p' "$C" 2>/dev/null | tail -1)
 [ -n "$R" ] || { echo "no PUBLIC_REPO in $C" >&2; exit 2; }
 # #2063: revert cards are filed by tools/board, so they live on the board repo
 # (REPO), not the public repo. Missing REPO: skip the heal, never fail.
-BR=$(sed -n 's/^REPO=//p' "$C" 2>/dev/null | tail -1)
 export GH_CALLER=check-main-red
 HERE=$(cd "$(dirname "$0")" && pwd)
+# #2342: same REPO, through board_repo (the card-repo audit, #1687)
+BR=$(BOARD_CONFIG=$C python3 -I "$HERE/board_repo.py" repo 2>/dev/null)
 BOARD=${BOARD_CMD:-$HERE/board}
 PAIN_CMD=${PAIN_CMD:-$HERE/pain-raise}
 SD=${STATE_DIR:-$HOME/.local/state/claude-setup}/main-red

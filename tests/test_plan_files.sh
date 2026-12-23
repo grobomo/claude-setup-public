@@ -37,5 +37,7 @@ chk("F11 no Files: -> no-touch clause dropped",
 chk("F12 don't touch", p.plan_files("Don't change tools/x. Edit tools/y"), ["tools/y"])
 chk("F13 Files: section bullets", p.plan_files("## Files\n- tools/a\n- tests/b.sh\n\nDo not edit tools/c"),
     ["tests/b.sh", "tools/a"])
+chk("F14 do-not-touch inside Files: line", p.plan_files("Files: tools/x.py. Do not touch tests/y.py"), ["tools/x.py"])
+chk("F15 Files: all in no-touch -> whole-text rule", p.plan_files("Files: Do not touch tests/y.py\nEdit tools/z"), ["tools/z"])
 sys.exit(1 if bad else 0)
 PY

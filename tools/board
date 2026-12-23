@@ -145,6 +145,19 @@ from atomic_write import write_atomic  # noqa: E402  (#1102)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "modules", "cutover"))
 import cutover  # #1835: the board switch
 import board_card_repo  # #1689: worker/manager repo
+import board_repo  # #2342 (B9b): per-card repo via resolve_bare
+
+
+def card_repo(number, default):
+    """#2342: the repo card NUMBER lives in. One repo (MANAGER_REPO
+    unset or equal): REPO, no gh call. Split: resolve_bare asks both
+    repos; missing or in both -> default (the worker repo, as before)."""
+    def exists(repo, n):
+        r = subprocess.run([GH, "issue", "view", n, "-R", repo, "--json", "number"],
+                           capture_output=True, text=True)
+        return r.returncode == 0
+    ref = board_repo.resolve_bare(number, exists)
+    return ref.split("#", 1)[0] if ref else default
 import block_refs  # #1675: the refs unblock-cards can read
 import worker_card  # #1499: held_back is THE rule
 import gh_limit  # #669: call log + secondary-rate-limit backoff
@@ -888,7 +901,7 @@ class Board:
             return
         p = m.group(1)
         try:
-            have = gh("issue", "view", p, "-R", self.c["REPO"], "--json",
+            have = gh("issue", "view", p, "-R", card_repo(p, self.c["REPO"]), "--json",
                       "labels", "-q", ".labels[].name").split()
             if WORKER_LABEL not in have:
                 return
@@ -896,7 +909,7 @@ class Board:
             if pr:
                 print(f"parent #{p} kept: open PR {pr}")
                 return
-            gh("issue", "edit", p, "-R", self.c["REPO"], "--remove-label", WORKER_LABEL)
+            gh("issue", "edit", p, "-R", card_repo(p, self.c["REPO"]), "--remove-label", WORKER_LABEL)
             print(f"parent #{p}: worker-ok removed (sub-card owns the work)")
         except SystemExit:
             print(f"board: could not take worker-ok off #{p}; do it by hand", file=sys.stderr)
@@ -908,7 +921,7 @@ class Board:
         card is already made: a failure only warns."""
         for p in dict.fromkeys(PART_OF_RE.findall(title)):
             try:
-                have = gh("issue", "view", p, "-R", self.c["REPO"], "--json",
+                have = gh("issue", "view", p, "-R", card_repo(p, self.c["REPO"]), "--json",
                           "labels", "-q", ".labels[].name").split()
                 if WORKER_LABEL not in have:
                     continue
@@ -916,7 +929,7 @@ class Board:
                 if pr:
                     print(f"parent #{p} kept: open PR {pr}")
                     continue
-                gh("issue", "edit", p, "-R", self.c["REPO"], "--remove-label", WORKER_LABEL)
+                gh("issue", "edit", p, "-R", card_repo(p, self.c["REPO"]), "--remove-label", WORKER_LABEL)
                 secretary_say(p, f"worker-ok removed: #{n} was split off this card "
                                  f"(part of #{p}). The router skips a card while "
                                  f"its sub-cards are open; put worker-ok back "
@@ -955,13 +968,13 @@ class Board:
             return
         tag = ""
         if manager_labels():
-            have = gh("issue", "view", number, "-R", self.c["REPO"], "--json",
+            have = gh("issue", "view", number, "-R", card_repo(number, self.c["REPO"]), "--json",
                       "labels", "-q", ".labels[].name").split()
             if not worker_card.held_back(have):  # #1499
-                gh("issue", "edit", number, "-R", self.c["REPO"],
+                gh("issue", "edit", number, "-R", card_repo(number, self.c["REPO"]),
                    "--add-label", MANAGER_LABEL)
                 tag = ", manager"
-        url = f"https://github.com/{self.c['REPO']}/issues/{number}"
+        url = f"https://github.com/{card_repo(number, self.c['REPO'])}/issues/{number}"
         item = gh("project", "item-add", self.c["PROJECT"], *self.p, "--url", url,
                   "--format", "json", parse=True)["id"]
         self.set_status(item, QUEUED)
@@ -1168,7 +1181,7 @@ class Board:
         # (19 redundant reopens in 30 min). No state in the item: call as before.
         want = "CLOSED" if name == "Done" else "OPEN"
         if it.get("state") != want:
-            gh("issue", "close" if name == "Done" else "reopen", "-R", self.c["REPO"], str(number))
+            gh("issue", "close" if name == "Done" else "reopen", "-R", card_repo(number, self.c["REPO"]), str(number))
         if say:
             print(f"#{number} -> {name}")
         snapshot_set(number, name, it.get("title"), it)
@@ -1211,7 +1224,7 @@ class Board:
                 f'"waits on #M" or "waits on PR M" (--manual: a user wait '
                 f'with no ref)', 2)
         secretary_say(number, f"Blocked: {why}", "the reason (not blocked)")
-        gh("issue", "edit", str(number), "-R", self.c["REPO"], "--add-label", BLOCKED_LABEL)
+        gh("issue", "edit", str(number), "-R", card_repo(number, self.c["REPO"]), "--add-label", BLOCKED_LABEL)
         snapshot_tag(number, BLOCKED_TAG)
         print(f"#{number} blocked: {why}")
 

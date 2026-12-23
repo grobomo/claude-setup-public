@@ -3,6 +3,8 @@
 
 usage: pain-standin --sock HUB_SOCKET --spool FILE [--after N] [--once]
 
+Without --after it starts at the newest event (GET /events?limit=0, #2359):
+a restart does not replay old events into the spool. --after N wins.
 Follows GET /events. For each `case.opened` event (the contract's name for
 a new pain case; a repeat merges and emits case.merged, which is ignored)
 it appends ONE line to the spool: "EVENT_ID CASE_ID KIND TEXT". Phase 3
@@ -42,10 +44,20 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--sock", required=True)
     ap.add_argument("--spool", required=True)
-    ap.add_argument("--after", type=int, default=0)
+    ap.add_argument("--after", type=int, default=None)
     ap.add_argument("--once", action="store_true")
     a = ap.parse_args(argv)
     after = a.after
+    if after is None:  # no --after: skip old events, follow from the newest (#2359)
+        try:
+            st, out = heartbeat.call(a.sock, "GET", "/events?limit=0", None, "pain-standin")
+        except OSError as e:
+            print("pain-standin: hub down: %s" % e, file=sys.stderr)
+            return 1
+        if st != 200:
+            print("pain-standin: hub refused events: %s" % st, file=sys.stderr)
+            return 1
+        after = out["last_id"]
     while True:
         try:
             lines, after = poll(a.sock, after, wait=0 if a.once else 20)

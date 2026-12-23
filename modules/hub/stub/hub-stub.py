@@ -12,6 +12,8 @@ import argparse, http.server, json, os, re, socketserver, threading, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONTRACT = os.path.join(HERE, "..", "contract", "hub-api.json")
 DEFAULT_TTL = 900
+EVENTS_LIMIT = 100  # GET /events default page size (#2352)
+EVENTS_MAX = 1000  # largest page a caller may ask for
 WORKER_SLOTS, DAY = 3, 86400  # GET /status (#1820)
 PY = {"string": str, "integer": int, "boolean": bool, "object": dict, "array": list}
 
@@ -213,12 +215,16 @@ class Hub:
 
     def events_poll(self, query):
         after, wait = self.intq(query, "after", 0), self.intq(query, "wait", 0)
+        limit = max(0, min(self.intq(query, "limit", EVENTS_LIMIT), EVENTS_MAX))
+        if limit == 0:  # a new follower: no old events, only the newest id (#2352)
+            return {"events": [], "last_id": len(self.events)}
         deadline = time.monotonic() + min(wait, 60)  # real seconds: a long-poll is I/O, not hub time
         self.expire()
         while len(self.events) <= after and time.monotonic() < deadline:
             self.lock.wait(deadline - time.monotonic())
             self.expire()
-        return {"events": [e for e in self.events if e["id"] > after]}
+        return {"events": [e for e in self.events if e["id"] > after][:limit],
+                "last_id": len(self.events)}
 
     def r_get_events(self, *a):  # dispatched in _handle, listed so every route has a handler
         raise NotImplementedError

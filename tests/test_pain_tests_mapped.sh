@@ -9,7 +9,6 @@ set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 
 KNOWN_UNMAPPED="
-  test_sensor_raise_oom_state_prstale.py
 "
 
 KNOWN_FLAT=$(printf %s "$KNOWN_UNMAPPED" | tr '\n' ' ')

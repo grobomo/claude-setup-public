@@ -46,11 +46,18 @@ def plan_files(text):
     with a known top directory (SHARED_INDEX paths are dropped), or has a file extension (tools/x is a
     script without one, so tools/ paths need no extension)."""
     block = _files_block(text)
-    if block is not None and _paths(block):
-        return _paths(block)
+    if block is not None:
+        got = _paths(_keep_edits(block))  # same filter inside a block (#2348)
+        if got:
+            return got
     # drop paths in a clause that says not to touch them (#1667)
-    return _paths("\n".join(c for c in _CLAUSE.split(text or "")
-                            if not _NOTOUCH.search(c)))
+    return _paths(_keep_edits(text))
+
+
+def _keep_edits(text):
+    """text without the clauses that say "do not edit"."""
+    return "\n".join(c for c in _CLAUSE.split(text or "")
+                     if not _NOTOUCH.search(c))
 
 
 def _paths(text):

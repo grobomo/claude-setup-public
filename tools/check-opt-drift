@@ -1,0 +1,30 @@
+#!/bin/bash
+# check-opt-drift: read-only compare of modules/ in a git ref with a
+# deployed tree (#2363, part of #1728). No sudo, no writes.
+# Run: tools/check-opt-drift [--ref REF] [--root DIR]
+# Prints "DRIFT path" (content differs, sha256) or "MISSING path"
+# per file. Exit 1 if any line printed, 0 if none, 2 on bad usage.
+set -u
+ref=origin/main
+root=/opt/claude-setup
+while [ $# -gt 0 ]; do
+  case $1 in
+    --ref) ref=${2:?--ref needs a value}; shift 2 ;;
+    --root) root=${2:?--root needs a value}; shift 2 ;;
+    *) echo "usage: check-opt-drift [--ref REF] [--root DIR]" >&2; exit 2 ;;
+  esac
+done
+cd "$(dirname "$0")/.." || exit 2
+git rev-parse --verify -q "$ref^{commit}" >/dev/null \
+  || { echo "bad ref: $ref" >&2; exit 2; }
+bad=0
+while IFS= read -r -d '' p; do
+  f=$root/$p
+  if [ ! -f "$f" ]; then
+    echo "MISSING $p"; bad=1; continue
+  fi
+  a=$(git show "$ref:$p" | sha256sum | cut -d' ' -f1)
+  b=$(sha256sum <"$f" | cut -d' ' -f1)
+  if [ "$a" != "$b" ]; then echo "DRIFT $p"; bad=1; fi
+done < <(git ls-tree -r -z --name-only "$ref" -- modules/)
+exit "$bad"
