@@ -17,8 +17,8 @@ Tools for a second Claude account on the same server (#107).
   one-call login check. Run from a gsu plan, as that user:
   `$ gsu-ask runuser -l USER -c PATH/login-claude-with-setup-token.sh`
 
-Tests: `sh tests/test_login_github_with_token.sh` (fake gh),
-`sh tests/test_login_claude_with_setup_token.sh` (fake claude).
+- `tests/`: `sh tests/test_login_github_with_token.sh` (fake gh),
+  `sh tests/test_login_claude_with_setup_token.sh` (fake claude).
 
 Same rules for both agents: `tools/sync-worker-rules` compares
 my `~/.claude/CLAUDE.md` with claude2's (via `tools/as-claude2`).

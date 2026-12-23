@@ -17,7 +17,17 @@ See and limit Claude Code usage (#72). Plan: wiki/plans/claude-usage.md.
   that cut tokens per reply: compact window 120k (decision
   wiki/decisions/0036-compact-window-120k.md). FORCE=1 replaces a
   different value.
-- `tools/usage-pace` (repo root, #783): reads the newest CSV row and
+- `claude-usage-report.service`: the user unit that runs
+  `report-claude-usage.py`.
+- `claude-usage-report.timer`: starts that unit hourly.
+- `install-claude-usage-report.sh`: installs and starts those two units
+  (first-time steps below).
+- `install-claude-statusline.sh`: sets `statusLine` in
+  ~/.claude/settings.json to `show-claude-statusline.py` (backup
+  settings.json.bak-statusline).
+- `tests/`: fakes only, no network (CI).
+
+`tools/usage-pace` (repo root, #783) reads the newest CSV row and
   prints `ok|lean|triage weekly=N% elapsed=M%`; the start and Stop
   hooks and the daily reflection follow it (decision
   wiki/decisions/0083-weekly-usage-pacing.md). Nothing to install.

@@ -6,7 +6,12 @@ wiki/plans/subagent-model-rules.md.
 - `install-subagent-models.sh`: run as the account itself. Adds the
   Haiku `scan-files` agent (read-only) and sets
   `CLAUDE_CODE_SUBAGENT_MODEL=sonnet` in settings.json.
-- `tools/report-subagent-models`: tallies agent type x model that
+- `scan-files.md`: the Haiku `scan-files` agent definition that the
+  installer copies to ~/.claude/agents/.
+- `worker-rules.md`: the shortened rules block (see Rules below).
+- `tests/`: fakes only.
+
+`tools/report-subagent-models` tallies agent type x model that
   really ran; flags Opus and rule breaks. Runs inside the usage
   report timer; its section lands in wiki/usage.md.
 
@@ -33,5 +38,3 @@ deploy-main re-runs that when the block changes. Nothing to add by hand.
 
 Undo: delete ~/.claude/agents/scan-files.md; restore
 settings.json.bak-subagent-model.
-
-Tests: `tests/*.sh` (fakes only).
