@@ -414,6 +414,53 @@ check("#2112 re-run posts only the missing parts",
       and sent and not set(first) & {k for k, _ in sent}
       and "comment-ab.md" in [k for k, _ in sent]
       and os.path.exists(os.path.join(dr, "posted")))
+# #2453: stray evidence numbers are rewritten; one facts list per day
+import re as _re
+def cites_gate(sent, refuse_prose=False, split_first=False):
+    def runner(cmd, **kw):
+        if cmd[1] != "say":
+            return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        text = open(cmd[4]).read()
+        base = os.path.basename(cmd[4])
+        sent.append((base, text))
+        bad = [m for m in _re.findall(r"\(evidence (\d+)", text)
+               if int(m) > 1]
+        if bad:
+            return types.SimpleNamespace(returncode=2, stdout="",
+                stderr="refused by the evidence gate (#1607):\n  - "
+                f"claim cites evidence {bad[0]}, not in the list")
+        if split_first and base == "comment.md":
+            return types.SimpleNamespace(returncode=2, stdout="",
+                stderr="evidence gate: refused: 20 claims, split the reply")
+        if refuse_prose and "Facts only" not in text:
+            return types.SimpleNamespace(returncode=2, stdout="",
+                stderr="refused by the evidence gate (#1607):\n  - "
+                "evidence says no: X")
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+    return runner
+d53 = os.path.join(t, "2026-12-50"); os.makedirs(d53)
+open(os.path.join(d53, "facts.md"), "w").write(
+    "- Fact one is long enough here\n- Fact two is long enough here\n")
+open(os.path.join(d53, "patterns.md"), "w").write(
+    "Pattern A (evidence 3). Pattern B (evidence 6).")
+open(os.path.join(d53, "proposals.md"), "w").write("No changes.")
+sent53 = []
+check("#2453 draft citing evidence 3 and 6 goes out citing 1 only",
+      p.main([d53, T], cites_gate(sent53)) == 0 and sent53
+      and not [m for _, x in sent53
+               for m in _re.findall(r"\(evidence (\d+)", x) if m != "1"]
+      and "Pattern A (evidence 1)" in sent53[0][1]
+      and "Pattern B (evidence 1)" in sent53[0][1])
+d54 = os.path.join(t, "2026-12-51"); os.makedirs(d54)
+for n in ("facts.md", "patterns.md", "proposals.md"):
+    open(os.path.join(d54, n), "w").write(open(os.path.join(d53, n)).read())
+sent54 = []
+check("#2453 two refused parts post one facts list",
+      p.main([d54, T], cites_gate(sent54, True, True)) == 0
+      and sum(x.count("- Fact one is long enough here") for b, x in sent54
+              if "Facts only" in x) == 1
+      and sum("Facts only" in x for _, x in sent54) == 2
+      and os.path.exists(os.path.join(d54, "posted")))
 # #2127 tests: the real check-claims refusal lines (card #2127)
 import importlib.machinery
 cc = importlib.machinery.SourceFileLoader("cc", os.path.join(
