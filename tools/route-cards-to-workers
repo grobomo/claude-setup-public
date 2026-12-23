@@ -269,6 +269,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -1931,6 +1932,45 @@ def review_job(url, head):
     return os.path.join(d, hashlib.sha1(f"{url} {head}".encode()).hexdigest()[:16])
 
 
+KEEP_ENV = ("PATH", "PR_REPO", "REVIEW_DIR", "STATE_DIR", "XDG_STATE_HOME",
+            "ROUTE_REVIEW_CMD", "ROUTE_REVIEW_JOBS", "HOME")
+
+
+def launch_detached(argv, unit, extra_env=None, log=None):
+    """#2513 (copy of route-merge-green-prs, #2048): run argv so it
+    outlives this tick. claude-wake and route-now are units with
+    KillMode=control-group: leftovers in their cgroup die when they end,
+    and setsid does not leave the cgroup. In a unit (INVOCATION_ID) start
+    a transient user unit and WAIT for systemd-run (a Popen'd one dies
+    before it registers). Else, or if it fails: Popen. log: path for
+    stdout+stderr (default /dev/null). Raises OSError like Popen."""
+    extra_env = extra_env or {}
+    sr = shutil.which("systemd-run")
+    if (sr and os.environ.get("INVOCATION_ID")
+            and env("ROUTE_NO_SYSTEMD_RUN", "") != "1"):
+        keep = [f"--setenv={k}={os.environ[k]}" for k in KEEP_ENV if k in os.environ]
+        keep += [f"--setenv={k}={v}" for k, v in extra_env.items()]
+        cmd = argv if not log else ["sh", "-c", 'l=$1; shift; exec "$@" >"$l" 2>&1',
+                                    "sh", log] + argv
+        try:
+            r = subprocess.run([sr, "--user", "--collect", "--quiet", "--unit=" + unit]
+                               + keep + ["--"] + cmd, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               timeout=30)
+            if r.returncode == 0:
+                return
+        except subprocess.TimeoutExpired:
+            pass
+    out = open(log, "w") if log else subprocess.DEVNULL
+    try:
+        subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out,
+                         stderr=subprocess.STDOUT if log else subprocess.DEVNULL,
+                         start_new_session=True, env={**os.environ, **extra_env})
+    finally:
+        if log:
+            out.close()
+
+
 def lock_held(path):
     """#1487: True while some process holds the flock on path."""
     try:
@@ -2014,16 +2054,13 @@ def exam_start(w, dry):
         f.write(w + "\n")
     open(os.path.join(d, "tried-" + w), "w").close()
     os.utime(os.path.join(d, "tried-" + w))
-    log = open(os.path.join(d, "last.log"), "w")
-    try:
-        subprocess.Popen(["flock", "-n", os.path.join(d, "lock")] + shlex.split(cmd) + [item],
-                         stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                         start_new_session=True, env={**os.environ, "EXAM_WORKER": w})
+    try:  # #2513: own unit, so the exam outlives the wake tick
+        launch_detached(["flock", "-n", os.path.join(d, "lock")] + shlex.split(cmd) + [item],
+                        f"claude-exam-{w}-{int(time.time())}", {"EXAM_WORKER": w},
+                        os.path.join(d, "last.log"))
     except OSError as e:
         print(f"{w}: exam not started: {e}")
         return False
-    finally:
-        log.close()
     return True
 
 
@@ -3440,10 +3477,10 @@ class Router:
             except OSError:
                 pass
         try:
-            subprocess.Popen(["flock", "-n", job + ".lock", "sh", "-c", REVIEW_SH, "sh", job,
-                              str(REVIEW_TIMEOUT)] + shlex.split(cmd) + [str(num)],
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, start_new_session=True)
+            # #2513: own user unit, so the review outlives the wake tick
+            launch_detached(["flock", "-n", job + ".lock", "sh", "-c", REVIEW_SH, "sh", job,
+                             str(REVIEW_TIMEOUT)] + shlex.split(cmd) + [str(num)],
+                            f"claude-review-pr-{num}-{os.path.basename(job)}")
         except OSError as e:
             print(f"#{card}: auto-review not started: {e}")
             self.c.execute("UPDATE reviews SET verdict='' WHERE pr=? AND head=?", (url, head))
