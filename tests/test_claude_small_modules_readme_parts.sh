@@ -1,8 +1,11 @@
 #!/bin/bash
-# #2516 (part of #1728): the READMEs of modules/claude/{office-watchdog,
-# hide-pr-attribution,install,weekly-report,major-digest} name every tracked
-# top-level part (dirs with a trailing slash) as a bullet head, and no stale part.
-# ROOT overrides the repo root (mutation tests).
+# #2516 (part of #1728): the READMEs
+# of the modules/claude modules below
+# name every tracked top-level part
+# (dirs with a trailing slash) as a
+# bullet head, and no stale part.
+# ROOT overrides the repo root
+# (mutation tests).
 D=${ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 fail=0
 for m in office-watchdog hide-pr-attribution install weekly-report major-digest; do
