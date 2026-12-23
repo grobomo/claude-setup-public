@@ -6,11 +6,17 @@
 2. 1000 tasks, 8 workers claim them all: each task has exactly one winner.
 3. A retried claim with the same Idempotency-Key gets the saved answer, no
    second event.
+4. Forced window (#2236): the store read is patched so two claims both read
+   before either writes. A claim that reads the state outside the lock lets
+   both win; the real one gives 201 + conflict. (1000 threads alone cannot
+   see this: the read/commit window is too small to overlap.)
 Runs a real hub on a unix socket in a temp dir. Stdlib only.
 """
 import http.client, json, os, shutil, socket, subprocess, sys, tempfile, threading, time, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "modules", "hub"))
+import hub, routes, store  # noqa: E402
 HUB = os.path.join(HERE, "..", "..", "modules", "hub", "hub.py")
 N = int(os.environ.get("CLAIM_RACE_N", "1000"))
 CONNECT_S = float(os.environ.get("HUB_RACE_CONNECT_S", "90"))
@@ -110,6 +116,32 @@ class T(unittest.TestCase):
         self.assertEqual(a[0], 201)
         self.assertEqual(a, b)
         self.assertEqual(len(self.events("task.claimed")), 1)
+
+    def test_forced_window_two_claims(self):
+        s = store.Store(os.path.join(self.dir, "win.db"), hub.Clock())
+        r = routes.Routes(s, threading.Condition(s.lock), None)
+        tid = r.r_post_tasks("w", {}, {}, {"title": "x"})[1]["id"]
+        gate, orig = threading.Barrier(2), s.read
+
+        def slow_read(sql, args=()):
+            rows = orig(sql, args)  # read first, then wait for the other read
+            try:
+                gate.wait(timeout=3)
+            except threading.BrokenBarrierError:
+                pass  # a claim that does not read never gets here
+            return rows
+        s.read = slow_read
+        out = [None, None]
+
+        def claim(i):
+            try:
+                out[i] = r.r_post_tasks_id_claim("w%d" % i, {"id": tid}, {}, {"ttl": 600})[0]
+            except routes.HubError as e:
+                out[i] = e.code
+        ts = [threading.Thread(target=claim, args=(i,)) for i in range(2)]
+        [t.start() for t in ts]
+        [t.join() for t in ts]
+        self.assertEqual(sorted(map(str, out)), ["201", "conflict"], out)
 
 
 if __name__ == "__main__":
