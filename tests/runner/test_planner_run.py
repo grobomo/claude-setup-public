@@ -1,0 +1,105 @@
+"""Tests for modules/runner/start-planner-run (#2266).
+Run: python3 -I tests/runner/test_planner_run.py
+A fake board, planner and secretary are shell commands set by env."""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
+START = os.path.join(REPO, "modules", "runner", "start-planner-run")
+
+ITEMS = [
+    {"step": "B20", "title": "long-term fix", "files": ["tools/a"],
+     "accept": "test a passes", "bleed": False},
+    {"step": "B21", "title": "stop the leak", "files": ["tools/b"],
+     "accept": "test b passes", "bleed": True},
+    {"step": "B22", "title": "has an open card", "files": ["tools/c"],
+     "accept": "c", "bleed": True},
+    {"step": "B23", "title": "already on main", "files": ["tools/d"],
+     "accept": "d", "bleed": True},
+    {"step": "B24", "title": "no acceptance", "files": ["tools/e"]},
+    {"step": "B25", "title": "fifth", "files": ["tools/f"], "accept": "f"},
+    {"step": "B26", "title": "sixth", "files": ["tools/g"], "accept": "g"},
+]
+STARVED = [
+    {"number": 1728, "state": "OPEN", "status": "Now", "labels": ["P0"],
+     "title": "P0 pipeline"},
+    {"number": 2300, "state": "OPEN", "status": "Queued",
+     "labels": ["p0-of-1728", "blocked"], "title": "B22: has an open card"},
+    {"number": 2301, "state": "OPEN", "status": "Queued",
+     "labels": ["p0-of-1728", "manager"], "title": "x"},
+]
+
+
+class T(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.posts = os.path.join(self.d, "posts")
+        self.cards = self.write("cards.json", json.dumps(STARVED))
+        self.items = self.write("items.json", json.dumps(ITEMS))
+        self.log = self.write("log", "Plan B23: already on main (#1)\n")
+        post = self.write("post", "#!/bin/sh\n"
+                          f"cat \"$5\" >> {self.posts}\necho \"$@\" >> {self.posts}\n")
+        os.chmod(post, 0o755)
+        self.env = dict(os.environ, PLANNER_CARDS_CMD=f"cat {self.cards}",
+                        PLANNER_DRAFT_CMD=f"cat {self.items}",
+                        PLANNER_MAIN_LOG_CMD=f"cat {self.log}",
+                        PLANNER_POST_CMD=post)
+
+    def write(self, name, text):
+        p = os.path.join(self.d, name)
+        with open(p, "w") as f:
+            f.write(text)
+        return p
+
+    def tick(self, *extra):
+        return subprocess.run([sys.executable, "-I", START, "--state-dir",
+                               os.path.join(self.d, "st"), *extra],
+                              env=self.env, capture_output=True, text=True)
+
+    def posted(self):
+        return open(self.posts).read() if os.path.exists(self.posts) else ""
+
+    def test_starved_posts_once_then_quiet_for_30_min(self):
+        r = self.tick()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("posted 3 item(s) on #1728", r.stdout)
+        p = self.posted()
+        self.assertIn("--as L4 planner #1728 -F", p)
+        self.assertTrue(p.startswith("Plan: no p0-of-1728 card is startable"))
+        r2 = self.tick()
+        self.assertIn("skip: posted", r2.stdout)
+        self.assertEqual(self.posted(), p)
+
+    def test_items_filtered_ordered_capped(self):
+        out = self.tick("--dry-run").stdout
+        self.assertTrue(out.startswith("[L4 planner] Plan:"))
+        self.assertLess(out.index("B21"), out.index("B20"))  # bleed first
+        for gone in ("B22", "B23", "B24", "B26"):  # open card, main, no accept, cap
+            self.assertNotIn(gone, out)
+        self.assertIn("Files: tools/b", out)
+        self.assertIn("Acceptance: test b passes", out)
+        self.assertEqual(self.posted(), "")  # dry run posts nothing
+        self.assertIn("posted", self.tick().stdout)  # and writes no stamp
+
+    def test_startable_card_means_no_post(self):
+        cards = STARVED + [{"number": 2302, "state": "OPEN", "status": "Queued",
+                            "labels": ["p0-of-1728"], "title": "y"}]
+        self.write("cards.json", json.dumps(cards))
+        r = self.tick()
+        self.assertIn("not starved: startable #2302", r.stdout)
+        self.assertEqual(self.posted(), "")
+
+    def test_failed_board_is_an_error_not_a_post(self):
+        self.env["PLANNER_CARDS_CMD"] = "false"
+        r = self.tick()
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(self.posted(), "")
+
+
+if __name__ == "__main__":
+    unittest.main()
