@@ -146,6 +146,16 @@ SUDO_LOG_DIR = (TESTING and os.environ.get("SUDO_LOG_DIR")) or \
 RUNID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
+def back_to_queued(n):
+    """The ONE place approval-queue moves a card to Queued (#2250, decision
+    0182). Switch `board` new: clear the hub hold; sync (the only board
+    writer) moves the card, this writes nothing to the board. Old: the
+    board tool, as before. Returns the exit code (0 = done)."""
+    if run(CUTOVER, "is-new", "board") == 0:
+        return run(CUTOVER, "clear-hold", str(n))
+    return run(BOARD, "move", str(n), "Queued")
+
+
 def board_repo():
     """The board repo OWNER/NAME for `secretary say` (#766): a bare #N is
     refused when another watched repo has an item with that number.
@@ -979,7 +989,7 @@ def queue_ask(run_url):
             # which would otherwise list a card the plan does not hold.
             moved = []
             for n, _ in passed:
-                if run(BOARD, "move", str(n), "Queued") == 0:
+                if back_to_queued(n) == 0:
                     moved.append(n)
                     note(n, "gsu batch: your steps passed. Back to you.")
                 else:
@@ -1142,12 +1152,12 @@ def main(a):
         part = not_run_in(plan)
         for n, r in res.items():
             if r == "ok" and n in part:  # #563 (c): keep N.steps
-                run(BOARD, "move", str(n), "Queued")
+                back_to_queued(n)
                 note(n, "gsu batch: your approved steps passed. Step "
                      f"{part[n]} was denied in the app and not run. "
                      "Back to you.")
             elif r == "ok":
-                run(BOARD, "move", str(n), "Queued")
+                back_to_queued(n)
                 note(n, "gsu batch: your steps passed. Back to you.")
             elif r == "FAILED":
                 tail = "\n".join(blocks.get(n, "").splitlines()[-15:])
