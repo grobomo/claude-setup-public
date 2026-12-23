@@ -71,6 +71,10 @@ group is killed and the runner prints "FAIL timeout: SUITE" (a
 stalled suite on the small host used to hold the lock for 45 min).
 A passing suite's "skip ..." lines are shown (a suite that skips
 itself, e.g. the full lint outside CI, says so).
+Pre-check (#2329): before any suite, tests/test_no_unsafe_user_verify.sh
+runs on the tree; if it fails its lines are printed, nothing else runs
+(not even shellcheck) and the exit is 1. Not run for --list or when
+there is nothing to run.
 Output: "ok|FAIL COMMAND", then for a FAIL the exit code and why. Exit: 0 all passed or none to run, 1 a
 test failed, 2 usage or git/conf error.
 """
@@ -445,6 +449,31 @@ def run_one(c, tlog):
     return 1, out
 
 
+UNSAFE_CHECK = "tests/test_no_unsafe_user_verify.sh"
+
+
+def unsafe_precheck():
+    """Run the unsafe-verify scan on the tree before any suite (#2329): a
+    script that runs `systemd-analyze --user verify` on the live bus breaks
+    the user's systemd, so a suite must never get to run it. Returns 0
+    (clean, or the scan is absent) or 1 (its output is printed)."""
+    if not os.path.isfile(os.path.join(ROOT, UNSAFE_CHECK)):
+        return 0
+    cmd = "bash " + UNSAFE_CHECK
+    with tempfile.TemporaryDirectory(prefix="rlt-home-") as home, \
+            tempfile.TemporaryDirectory(prefix="rlt-tmp-") as tmp:
+        rc, text, timed_out = run_suite(cmd, suite_env(home, tmp))
+    if rc == 0 and not timed_out:
+        print("ok   " + cmd, flush=True)
+        return 0
+    print("FAIL " + cmd + (": timeout" if timed_out else f": exit {rc}"), flush=True)
+    for l in text.splitlines():
+        print("       " + l[:300], flush=True)
+    print("run-local-tests: unsafe user-bus verify found; no suite was run (#2329)",
+          flush=True)
+    return 1
+
+
 def suite_jobs():
     """RUN_LOCAL_TESTS_JOBS: suites at once (#1565); default 1 = serial,
     so the shared dev host keeps its CPU (#622). CI sets it higher."""
@@ -505,6 +534,8 @@ def main(argv):
     if only_list:
         for c in static + cmds:
             print(c)
+    elif (static or cmds) and unsafe_precheck():
+        return 1
     else:
         bad += run_all(static, tlog) + run_all(cmds, tlog)
     if only_list:

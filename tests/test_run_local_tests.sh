@@ -249,4 +249,21 @@ check "T58 --pre-push: only the local-only suite runs" '[ $rc = 0 ] && grep -q "
 check "T59 --pre-push: says 1 left to CI" 'grep -q "pre-push: 1 mapped suite(s) left to CI" "$T/o"'
 RT=$PP/tools/run-local-tests LOCAL_TESTS_CONF=$T/confpp r q/f
 check "T60 no flag: both suites run, as before" 'grep -q "^ok   echo CI-SUITE" "$T/o" && grep -q "^ok   echo HOST-SUITE" "$T/o"'
+# T61-T64 (#2329): the unsafe-verify scan runs first; on a fail no suite runs
+U=$T/u; mkdir -p "$U/tools" "$U/tests" "$U/q"; cp "$D0/tools/run-local-tests" "$U/tools/"
+cp "$D0/tests/test_no_unsafe_user_verify.sh" "$U/tests/"
+printf 'q/\ttouch "$RLT_MARK"\n' > "$T/confu"
+export RLT_MARK=$T/mark
+SA=system'd-analyze'  # split: the scan must not flag this file
+printf '#!/bin/bash\n%s --user verify x.service\n' "$SA" > "$U/q/bad.sh"
+rm -f "$RLT_MARK"
+RT=$U/tools/run-local-tests LOCAL_TESTS_CONF=$T/confu RUN_LOCAL_TESTS_SHELLCHECK=0 r q/f
+check "T61 unsafe line: exit 1, its line printed" '[ $rc = 1 ] && grep -q "^FAIL bash tests/test_no_unsafe_user_verify.sh" "$T/o" && grep -q "q/bad.sh:2" "$T/o"'
+check "T62 unsafe line: the marker suite did not run" '[ ! -e "$RLT_MARK" ]'
+rm "$U/q/bad.sh"
+RT=$U/tools/run-local-tests LOCAL_TESTS_CONF=$T/confu RUN_LOCAL_TESTS_SHELLCHECK=0 r q/f
+check "T63 clean tree: scan ok, marker suite runs" '[ $rc = 0 ] && grep -q "^ok   bash tests/test_no_unsafe_user_verify.sh" "$T/o" && [ -e "$RLT_MARK" ]'
+printf '#!/bin/bash\n%s --user verify x.service\n' "$SA" > "$U/q/bad.sh"
+RT=$U/tools/run-local-tests LOCAL_TESTS_CONF=$T/confu r --list q/f
+check "T64 --list does not run the scan" '[ $rc = 0 ] && ! grep -q unsafe "$T/o"'
 echo "passed $pass, failed $fail"; [ "$fail" = 0 ]
