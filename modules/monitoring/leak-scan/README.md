@@ -30,6 +30,12 @@ Output is locations and rule names, never the found values.
 Old repos (not Claude's) are not scanned: they are
 fingerprinted by `../repo-fingerprints` instead (#205).
 
+## Parts
+
+- `install-leak-scan.sh`: installs gitleaks, the env file and the timer.
+- `scan-all-repos-for-leaks.py`: the daily scan of every repo.
+- `tests/`: fake repos, scanners and board.
+
 ## First time
 
     sh install-leak-scan.sh OWNER

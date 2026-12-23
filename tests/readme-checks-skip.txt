@@ -20,11 +20,7 @@ modules/comms-app/README.md	checked by tests/test_comms_app_readme_parts.sh
 modules/comms-app/tests/fonts/README.md	vendored font files; their names and hashes are pinned by SHA256SUMS, checked by ../test_local_ci_font.py
 modules/essence-tests/tasks/README.md	its bullets name the runner scripts in ../, not the five task-N files here; each task file's format is read by check-task-result
 modules/hub/README.md	checked by tests/test_clock_hub_readme.sh
-modules/monitoring/leak-scan/README.md	3 of 3 parts are not a bullet head (install-leak-scan.sh, scan-all-repos-for-leaks.py, tests/), so the LIST check would fail; README describes them in prose
 modules/monitoring/README.md	checked by tests/test_monitoring_readme.sh
-modules/monitoring/repo-fingerprints/README.md	3 of 3 parts are not a bullet head (check-repo-fingerprints.py, install-repo-fingerprints.sh, tests/), so the LIST check would fail; README describes them in prose
-modules/monitoring/review-rcas/README.md	1 of 3 parts are not a bullet head (tests/), so the LIST check would fail; README describes them in prose
-modules/monitoring/scheduled-jobs/README.md	2 of 2 parts are not a bullet head (list-scheduled-jobs.py, tests/), so the LIST check would fail; README describes them in prose
 modules/monitoring/security-checks/README.md	1 of 6 parts are not a bullet head (tests/), so the LIST check would fail; README describes them in prose
 modules/monitoring/security-digest/README.md	4 of 4 parts are not a bullet head (install-security-digest.sh, post-security-digest.py, setup-audit-log-reader-group.sh, ...), so the LIST check would fail; README describes them in prose
 modules/monitoring/security-guard/README.md	15 of 15 parts are not a bullet head (activity-rules/, activity_scan.py, check-security-drift.py, ...), so the LIST check would fail; README describes them in prose

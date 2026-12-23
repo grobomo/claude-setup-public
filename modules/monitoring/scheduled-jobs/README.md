@@ -7,6 +7,11 @@ and did it work?" without reading 20 unit files (#193).
 
 Plan: [schedule-view](../../../wiki/plans/schedule-view.md)
 
+## Parts
+
+- `list-scheduled-jobs.py`: the timer view (text and `--json`).
+- `tests/`: fake `systemctl`, `journalctl` and runner tests.
+
 ## Use
 
 ```sh
