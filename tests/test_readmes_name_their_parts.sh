@@ -25,11 +25,17 @@ modules/claude/install/README.md	top	modules/claude/install
 modules/claude/weekly-report/README.md	top	modules/claude/weekly-report
 modules/hardening/README.md	gtop	modules/hardening
 modules/security/README.md	gtop	modules/security
+modules/security/cloud-cert/README.md	top	modules/security/cloud-cert
+modules/security/totp/README.md	top	modules/security/totp
 modules/ingest/README.md	gtop	modules/ingest
 modules/briefing/README.md	gbase	modules/briefing
 modules/hooks/README.md	gall	modules/hooks
 modules/network/README.md	top	modules/network
+modules/network/private-ca/README.md	top	modules/network/private-ca
+modules/network/wireguard/README.md	top	modules/network/wireguard
 modules/system/README.md	top	modules/system
+modules/system/maintenance/README.md	top	modules/system/maintenance
+modules/system/updates/README.md	top	modules/system/updates
 modules/runner/README.md	top	modules/runner
 modules/sync/README.md	top	modules/sync
 modules/watchdog/README.md	top	modules/watchdog

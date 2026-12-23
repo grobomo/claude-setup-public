@@ -5,6 +5,20 @@ package installs and scans run only after Claude has exited. The user
 just starts a gsu run. Plan:
 `wiki/plans/maintenance-while-claude-stopped.md`.
 
+## Parts
+
+- `install-claude-maintenance.sh`: installs root-owned copies of the scripts in `/usr/local/lib/claude-maint`.
+- `run-maintenance-while-claude-stopped.sh`: the runner (see Flow).
+- `enable-kernel-psi.sh`: turns on kernel PSI (see its section).
+- `setup-earlyoom.sh`: installs earlyoom (see its section).
+- `measure-disk.sh`: read-only disk measure (see Disk).
+- `setup-log-rotation.sh`: caps `sudo.log` and `/var/log/secure` (see Disk).
+- `setup-sudo-no-syslog.sh`: stops sudo's duplicate syslog copy.
+- `prune-sudo-io-logs.sh`: deletes old sudo I/O log sessions.
+- `clean-own-tmp.sh`: deletes a worker's own old temp entries.
+- `clean-own-tmp.service`, `clean-own-tmp.timer`: kept only as a `fold` mark (see its section).
+- `tests/`: the tests named in each section.
+
 ## Jobs
 - `updates`: `apply-system-updates.sh apply` (unattended)
 - `dev-tools`: `install-dev-tools.sh` (ShellCheck, gnupg2, git-core)

@@ -8,6 +8,10 @@ Apply pending OS updates safely, from a phone.
   shows the counts, asks you to type `yes`, installs everything, logs to
   `/var/log/apply-system-updates.log`, and says whether to reboot. Never reboots itself.
 
+Parts:
+- `apply-system-updates.sh`: the script above.
+- `tests/`: the tests run in CI on AlmaLinux, Debian and Alpine.
+
 Works with dnf, apt and apk. Tested in CI on AlmaLinux 10.2 (behind, so updates are really
 applied), Debian 12 and Alpine 3.20.
 

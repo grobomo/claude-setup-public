@@ -9,6 +9,17 @@ Three layers, each limited:
 - **Intermediate CA**: key on the server (mode 600), 1 year, may not make further CAs (pathlen 0).
 - **Server cert**: 30 days, renewed every 20 days by a timer.
 
+## Parts
+
+- `make-intermediate-request.sh`: server; makes the intermediate key (mode 600) and prints the signing request.
+- `make-root-and-sign.sh`: phone (iSH); makes the root CA on first run and signs the request.
+- `install-intermediate.sh`: server; checks the signed certificates and installs them.
+- `renew-server-cert.sh`: makes the 30-day server cert for the VPN address.
+- `renew-server-cert.service`: runs `renew-server-cert.sh`.
+- `renew-server-cert.timer`: starts the service every 20 days.
+- `make-phone-profile.py`: writes the `.mobileconfig` that installs the root on the phone.
+- `tests/`: `test-private-ca.sh` (see Tests).
+
 ## First-time steps
 
 Needs the `openssl` command on the server (`dnf install openssl`) and in iSH (`apk add openssl`).

@@ -23,13 +23,7 @@ modules/hub/README.md	checked by tests/test_clock_hub_readme.sh
 modules/monitoring/README.md	checked by tests/test_monitoring_readme.sh
 modules/monitoring/security-guard/README.md	15 of 15 parts are not a bullet head (activity-rules/, activity_scan.py, check-security-drift.py, ...), so the LIST check would fail; README describes them in prose
 modules/monitoring/ssh-login-alert/README.md	13 of 13 parts are not a bullet head (check-login-root-jobs.sh, copy-sshd-accepted.py, install-sshd-accepted-copy.sh, ...), so the LIST check would fail; README describes them in prose
-modules/network/private-ca/README.md	8 of 8 parts are not a bullet head (install-intermediate.sh, make-intermediate-request.sh, make-phone-profile.py, ...), so the LIST check would fail; README describes them in prose
-modules/network/wireguard/README.md	3 of 3 parts are not a bullet head (manage-wireguard-peers.sh, setup-wireguard-server.sh, tests/), so the LIST check would fail; README describes them in prose
 modules/README.md	checked by tests/test_modules_readme.sh
-modules/security/cloud-cert/README.md	4 of 5 parts are not a bullet head (check-cloud-cert-expiry.sh, cloud-cert-helper.py, install-cloud-leaf-cert.sh, ...), so the LIST check would fail; README describes them in prose
-modules/security/totp/README.md	1 of 4 parts are not a bullet head (tests/), so the LIST check would fail; README describes them in prose
-modules/system/maintenance/README.md	10 of 12 parts are not a bullet head (clean-own-tmp.service, clean-own-tmp.sh, clean-own-tmp.timer, ...), so the LIST check would fail; README describes them in prose
-modules/system/updates/README.md	2 of 2 parts are not a bullet head (apply-system-updates.sh, tests/), so the LIST check would fail; README describes them in prose
 modules/vps-builder/files/README.md	parts named by tests/test_vps_builder_sub_readmes.sh (loop over roles files group_vars); path is built from a variable, so "checked by" cannot match it
 modules/vps-builder/group_vars/README.md	parts named by tests/test_vps_builder_sub_readmes.sh (loop over roles files group_vars); path is built from a variable, so "checked by" cannot match it
 modules/vps-builder/README.md	parts named by tests/test_vps_builder_readme.sh (top entries and every role); path is built from a variable, so "checked by" cannot match it
