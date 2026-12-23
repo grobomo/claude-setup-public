@@ -62,8 +62,15 @@ check "14 hand-overs: batch = 1, open skipped; medians wait 6, 2500k" '[ $rc -eq
 check "15 hand-over text fits 38 columns" '[ "$(sed -n "/^## Hand-overs/,/^Weekly/{/^Weekly/!p}" "$T/out/usage.md" | awk "length>38" | wc -l)" -eq 0 ]'
 rm -f "$T/q.db"; out=$(python3 -I "$S" "$T/out" 2>&1); rc=$?
 check "16 no queue database: page without the section" '[ $rc -eq 0 ] && ! grep -q "Hand-overs" "$T/out/usage.md"'
-SVC=$(dirname "$S")/claude-usage-report.service
-check "17 service writes outside the live tree (#391)" '! grep "^ExecStart=" "$SVC" | grep -q "report-claude-usage.py %h/claude-setup/"'
-check "18 service writes to the private wiki (#391)" 'grep "^ExecStart=" "$SVC" | grep -q "report-claude-usage.py %h/claude-setup-private/wiki "'
+# #2540: the job runs from weekly-report.timer; its old own units are gone.
+M=$(dirname "$S")
+J=$(python3 -I "$M/../weekly-report/run-weekly-report.py" --list | grep "^claude-usage-report")
+check "17 job writes outside the live tree (#391)" '[ -n "$J" ] && ! grep -q "claude-setup/wiki" "$M/../weekly-report/run-weekly-report.py"'
+check "18 job writes to the private wiki (#391)" 'grep -q "report-claude-usage.py \"\$HOME\"/claude-setup-private/wiki " "$M/../weekly-report/run-weekly-report.py"'
+H=$T/home; U=$H/.config/systemd/user; mkdir -p "$U" "$T/bin"
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/systemctl"; chmod +x "$T/bin/systemctl"
+: > "$U/claude-usage-report.timer"; : > "$U/claude-usage-report.service"
+out=$(HOME=$H PATH=$T/bin:$PATH sh "$M/../weekly-report/install-weekly-report.sh" claude-usage-report 2>&1); rc=$?
+check "19 old timer not shipped, install removes it (#2540)" '[ $rc -eq 0 ] && [ ! -e "$M/claude-usage-report.timer" ] && [ ! -e "$M/claude-usage-report.service" ] && [ ! -e "$U/claude-usage-report.timer" ] && [ ! -e "$U/claude-usage-report.service" ] && [ -e "$U/weekly-report.timer" ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
