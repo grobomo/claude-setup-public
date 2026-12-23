@@ -217,6 +217,50 @@ class T(unittest.TestCase):
         self.assertIn("reply: p95=60 s (n=25", r.stdout)
         self.assertIn("oldest user item: 60 s", r.stdout)
 
+    def test_pr_repo_needs_user_tag(self):
+        """#2254: worker PR reports are untagged owner comments on the PR
+        repo; only "[user" bodies there are the user's (live DB, PR 1962)."""
+        rows = [  # kind, repo, body, user's?
+            ("comment", "o/pub", "worker report item 5430 Done: E2", False),
+            ("issue", "o/pub", "no tag", False),
+            ("edit", "o/pub", "x [user] later", False),
+            ("comment", "o/pub", "[user] please fix", True),
+            ("issue", "o/pub", "  [user via app] new", True),
+            ("edit", "o/pub", "[user] edited", True),
+            ("comment", "o/board", "no tag", True),
+            ("issue", "o/board", "no tag", True),
+            ("chat", "o/pub", "no tag", True),
+            ("sketch", None, None, True),
+            ("alert", "o/board", "[user] x", False),
+        ]
+        for kind, repo, body, want in rows:
+            self.assertEqual(x.is_user_item(kind, repo, body, "o/pub"), want, (kind, repo, body))
+        self.assertTrue(x.is_user_item("comment", "o/pub", "no tag", ""))  # no PUBLIC_REPO
+
+    def test_pr_repo_rule_in_db_export(self):
+        import sqlite3
+        p = os.path.join(self.d, "t.db")
+        c = sqlite3.connect(p)
+        c.executescript("CREATE TABLE items(id INTEGER PRIMARY KEY, kind TEXT, issue INTEGER,"
+                        " body TEXT, created TEXT, closed_at TEXT, repo TEXT);"
+                        "CREATE TABLE outbox(id INTEGER PRIMARY KEY, item INTEGER, issue INTEGER,"
+                        " body TEXT, created TEXT, sent_at TEXT, repo TEXT);")
+        c.execute("INSERT INTO items VALUES(1,'comment',5,'worker report',?,NULL,'o/pub')", (iso(T0),))
+        c.execute("INSERT INTO items VALUES(2,'comment',5,'[user] hi',?,NULL,'o/pub')", (iso(T0),))
+        c.execute("INSERT INTO items VALUES(3,'comment',5,'hi',?,NULL,'o/board')", (iso(T0),))
+        c.commit()
+        c.close()
+        env = dict(PUBLIC_REPO="o/pub", BOARD_CONFIG=os.path.join(self.d, "none.env"))
+        old = {k: os.environ.get(k) for k in env}
+        os.environ.update(env)
+        try:
+            ev = x.from_secretary_db(p)
+        finally:
+            for k, v in old.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+        waits = sorted(e["data"]["item"] for e in ev if e["type"] == "user_wait")
+        self.assertEqual(waits, ["i2", "i3"])
+
     def test_user_kinds_table(self):
         self.assertEqual(set(x.USER_KINDS), {"issue", "comment", "edit", "chat", "sketch"})
 

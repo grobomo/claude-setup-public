@@ -8,7 +8,8 @@ builds that file from what already exists:
   secretary.db (opened read-only, never written; #2159):
       each items row of a USER_KINDS kind (the user wrote to us, #2254):
       msg_in{key=ID} and user_wait{item="iID"} at created, user_done at
-      closed_at. Other kinds (alert, review, reminder...) are the system's.
+      closed_at. On the PR repo (PUBLIC_REPO) an issue/comment/edit counts
+      only with a "[user" body tag (worker reports are untagged). Other kinds (alert, review, reminder...) are the system's.
       reply_sent{key=outbox.item} at outbox.sent_at (asks with item NULL
       are skipped);
       ask_wait{item="oID"} at the sent time of an ask (outbox row with
@@ -38,6 +39,32 @@ JOURNAL_TASK = "phase5-events"
 # comms-app chat and sketch. The rest of LOCAL_KINDS, review and reminder
 # are made by the system. A new user kind must be added here (#2254).
 USER_KINDS = ("issue", "comment", "edit", "chat", "sketch")
+# On the PR repo (PUBLIC_REPO, board.env) worker PR reports land as untagged
+# owner comments: there an issue/comment/edit is the user's only when its
+# body starts with a "[user" tag. Board-repo items, chat, sketch: as is.
+PR_REPO_KINDS = ("issue", "comment", "edit")
+USER_TAG = "[user"
+
+
+def public_repo():
+    """PUBLIC_REPO from env, else from $BOARD_CONFIG (board.env); "" = none."""
+    r = os.environ.get("PUBLIC_REPO", "")
+    p = os.environ.get("BOARD_CONFIG", os.path.expanduser("~/.config/claude-setup/board.env"))
+    try:
+        for line in open(p, encoding="utf-8"):
+            if not r and line.startswith("PUBLIC_REPO="):
+                r = line.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    return r
+
+
+def is_user_item(kind, repo, body, pr_repo):
+    if kind not in USER_KINDS:
+        return False
+    if pr_repo and repo == pr_repo and kind in PR_REPO_KINDS:
+        return (body or "").lstrip().startswith(USER_TAG)
+    return True
 ROUTED_RX = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) routed item (\S+) ")
 
 
@@ -79,9 +106,15 @@ def from_secretary_db(db_path):
     out = []
     try:
         q = ",".join("?" * len(USER_KINDS))
-        for iid, created, closed in c.execute(
-                "SELECT id, created, closed_at FROM items WHERE kind IN (%s) ORDER BY id" % q,
-                USER_KINDS).fetchall():
+        cols = [r[1] for r in c.execute("PRAGMA table_info(items)")]
+        body = "body" if "body" in cols else "NULL"
+        rcol = "repo" if "repo" in cols else "NULL"  # v1 queues: no repo
+        pr = public_repo()
+        for iid, created, closed, kind, repo, text in c.execute(
+                "SELECT id, created, closed_at, kind, %s, %s FROM items WHERE kind IN (%s)"
+                " ORDER BY id" % (rcol, body, q), USER_KINDS).fetchall():
+            if not is_user_item(kind, repo, text, pr):
+                continue
             at = _iso(created)
             if at is None:
                 continue
