@@ -3,7 +3,7 @@
 
 One case per RCA (0006, 0007, 0014, 0022, 0024): a fixture with that pain
 exits 1, names the RCA, and raises with its source; the fixed fixture exits 0.
-Also: no input exits 1, and without PAIN_CMD nothing is raised.
+Also: no input exits 1, and without PAIN_RAISE=1 nothing is raised.
 """
 import json, os, subprocess, sys, tempfile, unittest
 
@@ -53,6 +53,7 @@ class StateMismatch(unittest.TestCase):
                 f.write('#!/bin/sh\necho "$@" >> %s\n' % log)
             os.chmod(stub, 0o755)
             env["PAIN_CMD"] = stub
+            env["PAIN_RAISE"] = "1"
         r = subprocess.run([SENSOR, "c1"], env=env, capture_output=True, text=True, timeout=30)
         raised = ""
         if os.path.exists(log):
