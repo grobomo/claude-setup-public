@@ -13,7 +13,14 @@ Backs up the Claude state and the personal configs, checks the backups, and logs
 
 1. Read the plan above.
 2. Make a config file with the repo and password file paths (see the header of `restic/backup-claude-state.sh`). Default: `~/.config/claude-setup/backup.conf`.
-3. Make the repo once: `restic init`.
+3. Make the repo once. Use the two values from the config file: `REPO` is `RESTIC_REPOSITORY`, `PWFILE` is `RESTIC_PASSWORD_FILE`.
+
+   ```
+   restic init \
+     --repo "$REPO" \
+     --password-file "$PWFILE"
+   ```
+
 4. Back up by hand:
 
    ```
