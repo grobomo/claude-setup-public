@@ -11,6 +11,11 @@
 # - no process of mine has its cwd in it;
 # - it is not (and holds no) git worktree still registered in one of
 #   my repos (git worktree prune runs first, so dead ones go).
+# Then each registered worktree of my repos other than the main one
+# (#2448: .wtN dirs inside clones fill the disk) is removed with
+# `git worktree remove` (never --force; the branch stays) when ALL
+# hold: nothing in it is newer than N days, no process of mine has
+# its cwd in it, and `git status --porcelain` is empty.
 # A symlink entry is removed as a link; its target is never touched.
 # --dry-run prints what it would delete and the total, deletes nothing.
 # Exit 0 (also when an rm fails: next run tries again), 2 usage.
@@ -53,9 +58,20 @@ for r in $repos; do
 $wl
 EOT
 done
+cwds=
 for c in "$PROC"/[0-9]*/cwd; do
-  p=$(readlink "$c" 2>/dev/null) && keep="$keep${p% (deleted)}$nl"
+  p=$(readlink "$c" 2>/dev/null) && cwds="$cwds${p% (deleted)}$nl"
 done
+keep="$keep$cwds"
+cwd_in() { # cwd_in DIR: true if a live cwd of mine is DIR or inside it
+  while IFS= read -r k; do
+    [ -n "$k" ] || continue
+    case $k in "$1"|"$1"/*) return 0 ;; esac
+  done <<EOT
+$cwds
+EOT
+  return 1
+}
 held() { # held ENTRY: true if a kept path is ENTRY or inside it
   while IFS= read -r k; do
     [ -n "$k" ] || continue
@@ -94,4 +110,36 @@ EOT
 done
 verb=deleted; [ "$dry" = 1 ] && verb="would delete"
 echo "clean-own-tmp: $verb $n entries, $((total/1024)) MB; kept $skipped (in use)"
+
+# Finished worktrees (#2448). The first line of the list is the main
+# worktree: never touched.
+wtotal=0 wn=0 wkept=0
+for r in $repos; do
+  wl=$(git -C "$r" worktree list --porcelain 2>/dev/null) || continue
+  first=1
+  while IFS= read -r l; do
+    case $l in "worktree "*) ;; *) continue ;; esac
+    w=${l#worktree }
+    if [ "$first" = 1 ]; then first=0; continue; fi
+    [ -d "$w" ] || continue
+    if cwd_in "$w" ||
+       [ -n "$(find -P "$w" -mtime -"$((days+1))" -print -quit 2>/dev/null)" ] ||
+       ! st=$(git -C "$w" status --porcelain 2>/dev/null) || [ -n "$st" ]; then
+      wkept=$((wkept+1)); continue
+    fi
+    kb=$(du -sk -P "$w" 2>/dev/null | cut -f1); kb=${kb:-0}
+    if [ "$dry" = 1 ]; then
+      echo "would remove worktree ${kb}K $w"
+    elif git -C "$r" worktree remove "$w" 2>/dev/null; then
+      echo "removed worktree ${kb}K $w"
+    else
+      echo "clean-own-tmp: git worktree remove refused $w"; continue
+    fi
+    wtotal=$((wtotal+kb)) wn=$((wn+1))
+  done <<EOT
+$wl
+EOT
+done
+verb=removed; [ "$dry" = 1 ] && verb="would remove"
+echo "clean-own-tmp: $verb $wn worktrees, $((wtotal/1024)) MB; kept $wkept"
 exit 0
