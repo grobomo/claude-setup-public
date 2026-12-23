@@ -40,12 +40,25 @@ def _files_block(text):
     return None
 
 
+_INLINE = re.compile(r"\bfiles:[ \t]*([^\n]*)", re.I)
+_SENT_END = re.compile(r"\.(?=\s|$)")
+
+
+def _inline_files(text):
+    """Text of an inline 'Files: ...' clause, up to the end of its
+    sentence or line; None when there is none (#2498)."""
+    m = _INLINE.search(text or "")
+    return _SENT_END.split(m.group(1), 1)[0] if m else None
+
+
 def plan_files(text):
     """Sorted set of repo paths in text. A "Files:" line wins when it
     names paths; else clauses saying "do not edit" are skipped. A path is kept when it starts
     with a known top directory (SHARED_INDEX paths are dropped), or has a file extension (tools/x is a
     script without one, so tools/ paths need no extension)."""
     block = _files_block(text)
+    if block is None:
+        block = _inline_files(text)  # line-start rule first (#2498)
     if block is not None:
         got = _paths(_keep_edits(block))  # same filter inside a block (#2348)
         if got:
