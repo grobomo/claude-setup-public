@@ -208,6 +208,24 @@ echo "$out" | grep -q 'width FAIL' && ok "hunk inside fence: wide code -> FAIL" 
 MK="$T/mutK"; sed 's/^\( *\)fence = src is not None and .*/\1fence = False/' "$G" > "$MK"
 hk "$MK"
 echo "$out" | grep -q 'width FAIL' && ok "mutant: old hunk logic -> caught" || no "hunk mutant survived"
+# #2326: PR mode reads the file at the PR head sha (stub gh)
+SB="$T/bin"; mkdir -p "$SB"
+cat > "$SB/gh" <<'EOS'
+#!/bin/sh
+case "$1 $2" in
+"pr diff") cat "$GT/diff" ;;
+"pr view") case "$*" in *headRefOid*) echo abc123 ;; *) cat "$GT/body" ;; esac ;;
+"api -H") [ -n "$GH_FAIL" ] && exit 1
+  case "$*" in *'?ref=abc123') cat "$GT/src" ;; *) exit 1 ;; esac ;;
+*) exit 1 ;;
+esac
+EOS
+chmod +x "$SB/gh"; cp "$R/wiki/n.md" "$T/src"
+pm() { hk "$G"; out=$(GT=$T PATH="$SB:$PATH" REPO=o/r python3 "$1" 7); }
+pm "$G"
+echo "$out" | grep -q 'width ok' && ok "PR mode: hunk in fence -> ok" || no "PR fence ($out)"
+GH_FAIL=1; export GH_FAIL; pm "$G"; unset GH_FAIL
+echo "$out" | grep -q 'width FAIL' && ok "PR mode: read fails -> as before" || no "PR fail ($out)"
 # size waiver (#1266)
 big() { good; for i in $(seq 410); do echo "+l$i" >> "$T/diff"; done; }
 big; run
