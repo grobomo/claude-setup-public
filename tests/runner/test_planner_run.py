@@ -88,6 +88,13 @@ class T(unittest.TestCase):
         self.assertEqual(self.posted(), "")  # dry run posts nothing
         self.assertIn("posted", self.tick().stdout)  # and writes no stamp
 
+    def test_named_matches_whole_step_id(self):
+        from importlib.machinery import SourceFileLoader
+        mod = SourceFileLoader("spr", START).load_module()
+        self.assertFalse(mod.named("B2", ["#9 B21: fix it"]))
+        self.assertTrue(mod.named("B2", ["#9 B2: fix it"]))
+        self.assertTrue(mod.named("b2", ["Plan B2, part"]))
+
     def test_startable_card_means_no_post(self):
         cards = STARVED + [{"number": 2302, "state": "OPEN", "status": "Queued",
                             "labels": ["p0-of-1728"], "title": "y"}]
