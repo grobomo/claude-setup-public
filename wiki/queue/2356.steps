@@ -1,0 +1,4 @@
+# Root disk: read-only measure one level deep (#2356, part of #1728)
+# Finds which directory fills / (92% used, #2051 howto). Step 1 installs measure-disk.sh v2 as the fixed root-owned /usr/local/sbin/claude-measure-disk (sha256 pinned). Step 2 runs it: it writes /var/log/claude-disk/measure.txt with du -sh and, in "## du -xm -d1", MB per subdirectory of the other workers' homes, /var/lib, /var/log/sudo-io, /var/log/audit and /var/tmp. No du runs as root from this file. Check: the file has a "## du -xm -d1" part. Undo: delete the installed script.
+gsu-file modules/system/maintenance/measure-disk.sh /usr/local/sbin/claude-measure-disk 957143fd6fd09690a6bb17cecfb12ddd08cf8249724ac7b41aa37899805b6fbf
+/usr/local/sbin/claude-measure-disk claude
