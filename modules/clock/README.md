@@ -38,3 +38,7 @@ Per job: an executable `NAME` plus optional manifest `NAME.json`: `{"every": N, 
 A job that exits non-zero, times out, has a bad manifest, or finds its lock held by a previous run raises one pain `clock-job-failed` (key `clock-job-NAME-TICK`) and is skipped. It never stops the tick or other jobs; `run_due` never raises, and a failed pain post is ignored. `tick.py --list-jobs` (or `jobs.py --list-jobs`) prints name, every, timeout.
 
 No timer or service was moved: that is the next card. Tests: `python3 -I tests/clock/test_jobs.py`.
+
+## Parts (#2381, part of #1728)
+
+Every tracked top-level part of this module (a test checks the list): `tick.py` runs one tick; `mirror.py` writes the mirror file; `jobs.py` runs the job drop-dir; `jobs.d/` holds the shipped jobs (`ship-backup`, `third-watcher-ping`, each with a `.json` manifest); `clock.service` is the oneshot unit; `clock.timer` fires it every 15 min; `clock-failed.service` is the `OnFailure=` unit; `clock.service.d/` holds the `jobs.conf` drop-in that points the tick at `jobs.d/`. Test: `bash tests/test_clock_hub_readme.sh`.
