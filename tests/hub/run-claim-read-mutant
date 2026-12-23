@@ -1,7 +1,7 @@
 #!/bin/bash
 # Mutant: claim reads the task state before the write lock (#2235).
 # Usage: tests/hub/run-claim-read-mutant TEST_FILE
-# e.g. tests/hub/test_claim_window.py (CAUGHT) or test_claim_race.py (survives).
+# e.g. tests/hub/test_claim_window.py (CAUGHT) or test_claim_race.py (now CAUGHT, #2236).
 set -eu
 cd "$(dirname "$0")/../.."
 q='t = self.one(c, "SELECT * FROM task WHERE id=?", (a["id"],))'
