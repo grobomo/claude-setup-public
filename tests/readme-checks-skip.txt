@@ -4,7 +4,7 @@ modules/claude/continuous-work/README.md	71 of 74 parts (units, hooks, timers) a
 modules/claude/gsu-run/README.md	13 of 13 parts are not a bullet head (add-gsu-workers.sh, check-sudo-plan-fresh.sh, claude-sudo-window.sh, ...), so the LIST check would fail; README describes them in prose
 modules/claude/lock/README.md	5 of 5 parts are not a bullet head (bashrc.d/, cl, claude-unattended, ...), so the LIST check would fail; README describes them in prose
 modules/claude/research/README.md	4 of 5 parts are not a bullet head (install-research.sh, skills/, tests/, ...), so the LIST check would fail; README describes them in prose
-modules/claude/role-agents/README.md	13 of 13 parts are not a bullet head (file-role-cards.py, finish-deploy-requests.service, finish-deploy-requests.timer, ...), so the LIST check would fail; README describes them in prose
+modules/claude/role-agents/README.md	13 of 13 parts are not a bullet head (file-role-cards.py, ...), so the LIST check would fail; README describes them in prose
 modules/claude/role-agents/ux-walker/README.md	4 of 7 parts are not a bullet head (facts.py, flows.py, run-ux-walker-agent.py, ...), so the LIST check would fail; README describes them in prose
 modules/claude/second-claude-user/README.md	1 of 3 parts are not a bullet head (tests/), so the LIST check would fail; README describes them in prose
 modules/claude/subagent-models/README.md	3 of 4 parts are not a bullet head (scan-files.md, tests/, worker-rules.md), so the LIST check would fail; README describes them in prose
