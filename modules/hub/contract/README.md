@@ -15,9 +15,9 @@ Changes are additive only: new routes and new optional fields, with `version` bu
 ## Check it
 
 ```
-python3 -I tests/hub/test_contract_schema.py
-python3 -I tests/hub/test_contract.py \
-  --target stub
+T=tests/hub
+python3 -I $T/test_contract_schema.py
+python3 -I $T/test_contract.py --target stub
 ```
 
 Run both from the repo root.
