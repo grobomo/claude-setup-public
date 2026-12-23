@@ -11,5 +11,9 @@ for p in "$R"/*; do
     echo "FAIL: README does not name $n"; fail=1
   fi
 done
+# #2396: code lines (fenced or 4-space indent) in the module READMEs fit 38 columns.
+for f in "$R"/*/README.md; do
+  awk -v F="${f#"$D"/}" '/^```/{c=!c;next} (c||/^    /) && length>38 {print "FAIL: "F":"FNR": code line over 38 columns"; bad=1} END{exit bad}' "$f" || fail=1
+done
 [ $fail = 0 ] && echo "ok: monitoring README names every part"
 exit $fail

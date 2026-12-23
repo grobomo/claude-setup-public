@@ -16,13 +16,17 @@ missing digest means the digest itself is broken.
 Plan: wiki/plans/logging-next.md (option 2).
 
 ## First time
-    cd ~/claude-setup/modules/monitoring/security-digest
-    sh install-security-digest.sh OWNER/PRIVATE-REPO
+    cd ~/claude-setup/modules
+    cd monitoring/security-digest
+    R=OWNER/PRIVATE-REPO
+    sh install-security-digest.sh $R
 It posts the first digest right away.
 
 ## Check it worked
-    systemctl --user list-timers weekly-report.timer
-    journalctl --user -u weekly-report -n 5 --no-pager
+    S="systemctl --user"
+    J="journalctl --user --no-pager"
+    $S list-timers weekly-report.timer
+    $J -u weekly-report -n 5
 and the "Security digest" issue has a new comment.
 
 ## Needs
@@ -33,11 +37,12 @@ and the "Security digest" issue has a new comment.
   (auditd.conf log_group; man auditd.conf). Otherwise those lines
   say "could not read the audit log".
   To grant it (as root, once; then log in again or reboot):
-      sudo sh setup-audit-log-reader-group.sh USER
+      sudo sh setup-audit-*.sh USER
   (group auditread, read only; no sudo rights for USER).
 - The repo must be PRIVATE (the installer refuses a public one: the
   digest holds IPs and usernames).
 
 ## Undo
     W=modules/claude/weekly-report
-    sh $W/install-weekly-report.sh --off post-security-digest
+    I=$W/install-weekly-report.sh
+    sh $I --off post-security-digest

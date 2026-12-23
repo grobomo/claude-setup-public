@@ -51,7 +51,8 @@ disk use % and queue health (no hostname, IP or username).
    GitHub docs, disabling-and-enabling-a-workflow).
 2. On the server, as your normal user:
 
-       sh install-heartbeat.sh OWNER/YOUR-PUBLIC-FORK
+       R=OWNER/YOUR-PUBLIC-FORK
+       sh install-heartbeat.sh $R
 
 3. Test the alert: run the workflow by hand with max_age_min 0
    (Actions tab, or `gh workflow run check-heartbeat -f max_age_min=0`),
@@ -85,16 +86,16 @@ First-time steps, on the second server, as your normal user (needs
    (`APP_CHECK_NOTIFY` is optional.)
 2. Create the label:
 
-       gh label create app-down \
-         -R OWNER/REPO
+       R=OWNER/REPO
+       gh label create app-down -R $R
 3. Nothing to install: the health-check runner runs it (line in
    modules/monitoring/health-checks/checks.conf). An old
    `check-app-from-other-host.timer` is disabled by
    install-heartbeat.sh; or by hand:
 
-       systemctl --user disable \
-         --now check-app-from\
-         -other-host.timer
+       S="systemctl --user"
+       T=check-app-from-other-host
+       $S disable --now $T.timer
 
 4. Test: set a wrong port in the env file, wait 2 min: an `app-down`
    issue appears. Fix the port: it closes within a minute.
@@ -112,9 +113,14 @@ Test: `bash tests/test_check_app.sh` (fake curl and gh).
 
 ## Undo
 
-    systemctl --user disable --now send-heartbeat.timer
-    systemctl --user disable --now check-manager-session.timer
+    S="systemctl --user"
+    T=send-heartbeat
+    $S disable --now $T.timer
+    T=check-manager-session
+    $S disable --now $T.timer
 
 ## Tests
 
-    bash tests/test_heartbeat.sh   # fake gh, no network
+    bash tests/test_heartbeat.sh
+
+It uses a fake gh and no network.

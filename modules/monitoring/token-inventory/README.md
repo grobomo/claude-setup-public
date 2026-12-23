@@ -21,11 +21,11 @@ plan wiki/plans/token-inventory.md.
    ~/claude-setup-private/wiki/token-inventory.md
    (or set TOKEN_INVENTORY):
 
-       | name | kind | path | check | expires | can do | used by | rotate |
-       |---|---|---|---|---|---|---|---|
-       | Claude login | cred | ~/.claude/.credentials.json | claude-auth | auto | ... | ... | claude auth login |
-       | GitHub CLI | cred | ~/.config/gh/hosts.yml | gh-auth | unknown | ... | ... | gh auth refresh |
-       | tool config | ignore | ~/.config/myapp/*.env | none | - |
+   | name | kind | path | check | expires | can do | used by | rotate |
+   |---|---|---|---|---|---|---|---|
+   | Claude login | cred | ~/.claude/.credentials.json | claude-auth | auto | ... | ... | claude auth login |
+   | GitHub CLI | cred | ~/.config/gh/hosts.yml | gh-auth | unknown | ... | ... | gh auth refresh |
+   | tool config | ignore | ~/.config/myapp/*.env | none | - |
 
    kind: `cred` or `ignore` (a glob the scan skips).
    check: `none`, `claude-auth`, `gh-auth` (a fixed list; the
@@ -33,21 +33,30 @@ plan wiki/plans/token-inventory.md.
    unknown, or auto (from the check).
 2. Try it:
 
-       python3 -I check-token-inventory.py --all
+       P="python3 -I"
+       $P check-token-*.py --all
 
 3. Install the timer:
 
-       sh install-token-inventory.sh OWNER/PRIVATE-REPO
+       R=OWNER/PRIVATE-REPO
+       sh install-token-*.sh $R
 
 ## Check it worked
-    systemctl --user list-timers security-checks.timer
-    journalctl --user -u check-token-inventory -n 5 --no-pager
+    S="systemctl --user"
+    J="journalctl --user --no-pager"
+    T=security-checks.timer
+    $S list-timers $T
+    $J -u check-token-inventory -n 5
 and the "Token alerts" issue has a "Token check" comment.
 
 ## Tests
-    bash tests/test_check_token_inventory.sh
+    bash tests/test_check_token_*.sh
 
 ## Undo
-    systemctl --user disable --now security-checks.timer
-    rm ~/.config/systemd/user/check-token-inventory.*
-    rm ~/.config/claude-setup/token-inventory.env
+    S="systemctl --user"
+    T=security-checks.timer
+    $S disable --now $T
+    cd ~/.config/systemd/user
+    rm check-token-inventory.*
+    cd ~/.config/claude-setup
+    rm token-inventory.env
