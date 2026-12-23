@@ -4,7 +4,8 @@
 # (tmpfiles.d) of decision 0186, owned by USER (the main user).
 # Runs as root via gsu (wiki/queue/2309.steps). Idempotent: a conf
 # file whose content is unchanged is not rewritten. Refuses a symlink
-# at each conf file, its folder and each dir. Exits non-zero unless
+# at each conf file, its folder and each dir. Makes a missing conf
+# folder (0755). Exits non-zero unless
 # both dirs show USER:pain-inputs 2750.
 # Test hooks (ignored as root): SYSUSERS_D, TMPFILES_D, GETENT,
 # SYSTEMD_SYSUSERS, SYSTEMD_TMPFILES, STAT, PAIN_INPUTS_DIR.
@@ -42,6 +43,13 @@ sf=$sd/pain-inputs.conf
 tf=$td/pain-inputs.conf
 for p in "$base" "$base/outbox"; do
   [ -L "$p" ] && die "$p is a symlink"
+done
+# A fresh host may lack /etc/sysusers.d (#2482: the responder
+# restart-looped, status 216). Make a missing conf dir; a symlink
+# there is still refused.
+for d in "$sd" "$td"; do
+  [ -L "$d" ] && die "$d is a symlink"
+  [ -d "$d" ] || install -d -m 0755 "$d"
 done
 put_conf "$sf" "g pain-inputs -"
 "$su_bin" "$sf"

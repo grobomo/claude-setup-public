@@ -45,5 +45,13 @@ ok "symlinked conf refused" '[ $rc != 0 ] && [ ! -e "$T/target" ]'
 rm "$T/tf/pain-inputs.conf"
 mv "$T/run/p/outbox" "$T/ob"; ln -s "$T/ob" "$T/run/p/outbox"
 out=$("$S" alice 2>&1); ok "symlinked dir refused" '[ $? != 0 ]'
+# #2482: conf dirs that do not exist yet are made, both files written.
+mv "$T/ob" "$T/ob2"; rm "$T/run/p/outbox"; mkdir "$T/run/p/outbox"
+export SYSUSERS_D=$T/new/su TMPFILES_D=$T/new/tf
+out=$("$S" alice 2>&1); rc=$?
+ok "missing conf dirs made (rc $rc)" '[ $rc = 0 ] && [ -f "$T/new/su/pain-inputs.conf" ] && [ -f "$T/new/tf/pain-inputs.conf" ]' || echo "$out"
+ok "made dir is 0755" '[ "$(stat -c %a "$T/new/su")" = 755 ]'
+mkdir "$T/real"; ln -s "$T/real" "$T/lnk"; export SYSUSERS_D=$T/lnk
+out=$("$S" alice 2>&1); ok "symlinked conf dir refused" '[ $? != 0 ] && [ ! -e "$T/real/pain-inputs.conf" ]'
 [ $fails = 0 ] && echo PASS || echo "FAIL: $fails"
 exit $((fails > 0))
