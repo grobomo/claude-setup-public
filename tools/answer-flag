@@ -38,16 +38,21 @@ if [ "${1:-}" = --done ]; then
     exit 2
   fi
   done_why=$2; test_file=$4
-  set -- "done, no change: $done_why"
+  set -- "$done_why"
 fi
-PRE="Answer to your FLAG:"
 if [ "${1:-}" = -F ] && [ $# -eq 2 ]; then
-  set -- "$PRE $(cat "$2")"
+  body=$(cat "$2")
 else
-  set -- "$PRE $*"
+  body="$*"
 fi
-# #1698: claim_gate (tools/claim-gate) gates the reply before anything is posted or relabelled
-printf '%s\n' "$*" | "$H/claim-gate" answer-flag || exit
+# #1698: claim_gate (tools/claim-gate) gates the reply before
+# anything is posted or relabelled. #2253: it judges only the
+# caller's text: the tool's own prefixes ("Answer to your FLAG:",
+# "done, no change:") are not claims and stay out of it.
+printf '%s\n' "$body" | "$H/claim-gate" answer-flag || exit
+tag="Answer to your FLAG:"
+[ -n "$done_why" ] && tag="$tag done, no change:"
+set -- "$tag $body"
 # kind of the newest flag row for card n, or nothing
 kind=$(python3 -I - "$F" "$n" <<'PY'
 import json, sys

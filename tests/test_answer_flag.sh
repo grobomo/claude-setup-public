@@ -50,8 +50,10 @@ Evidence: tools/answer-flag:1 --test $T/steps"
 # gate refuses (exit 1): nothing posted, no board verify
 printf '#!/bin/bash\nexit 1\n' >"$T/hook1"
 chmod +x "$T/hook1"
+# #2253: the gate judges only REASON, so it needs a claim word
+WHY2=$(printf "fixed in main.\nEvidence: tools/answer-flag:1")
 CLAIM_GATE_HOOK=$T/hook1 "$H/tools/answer-flag" 1529 \
-  --done "$WHY" --test "$T/steps" >/dev/null 2>&1
+  --done "$WHY2" --test "$T/steps" >/dev/null 2>&1
 check "--done refused by gate -> nothing posted" ""
 "$H/tools/answer-flag" 1529 --done "x" >/dev/null 2>&1
 if [ $? -eq 2 ]; then echo "ok: --done without --test -> usage"
