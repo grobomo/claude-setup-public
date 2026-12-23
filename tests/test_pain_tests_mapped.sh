@@ -9,8 +9,6 @@ set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 
 KNOWN_UNMAPPED="
-  test_detector_dedupe.py
-  test_spool_dedupe.py
 "
 
 KNOWN_FLAT=$(printf %s "$KNOWN_UNMAPPED" | tr '\n' ' ')
