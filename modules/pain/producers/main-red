@@ -1,0 +1,15 @@
+#!/bin/bash
+# Producer for sensor main-red (#2296). Prints on stdout the JSON that
+# PAIN_MAIN_RUNS_FILE holds: gh run list --branch main, as
+# [{"conclusion","createdAt","status"}]. Writes no file. gh error or
+# timeout -> exit non-zero and print nothing.
+set -o pipefail
+out=$(timeout "${PAIN_GH_TIMEOUT:-60}" gh run list --branch main --limit 20 \
+  --json conclusion,createdAt,status) || exit 1
+printf '%s\n' "$out" | python3 -I -c '
+import json, sys
+rows = json.load(sys.stdin)
+if not isinstance(rows, list):
+    raise SystemExit(1)
+print(json.dumps(rows))
+'
