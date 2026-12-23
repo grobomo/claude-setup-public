@@ -171,7 +171,8 @@ class Responder:
         return {c["id"]: self.handle(c) for c in out["cases"] if c["state"] != "closed"}
 
     def run(self, once=False, wait=30):
-        cursor, backoff, hb_due = 0, 1, 0.0
+        backoff, hb_due = 1, 0.0
+        cursor = None  # set from the hub's newest event id; old events are not replayed (#2357)
         while True:
             try:
                 # Renew only when half of HB_TTL has passed: the renewal writes a
@@ -179,6 +180,11 @@ class Responder:
                 if once or time.monotonic() >= hb_due:
                     self.heartbeat()
                     hb_due = time.monotonic() + HB_TTL / 2
+                if cursor is None and not once:
+                    # Before the scan: an event after this point is followed, and
+                    # the scan covers every case from before it.
+                    st, out = call(self.sock, "GET", "/events?limit=0")
+                    cursor = out["last_id"]
                 self.scan()
                 if once:
                     return
