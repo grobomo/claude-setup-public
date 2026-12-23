@@ -25,6 +25,13 @@ sleep 1 & p=$!
 out=$("$SW" $p 10 2>&1 >/dev/null)
 check "short run: no line, exits" '[ -z "$out" ]'
 wait
+# #2355: the run ends during the last sleep, just before the limit:
+# no line. A fake kill lets the run "end" exactly while sleeping.
+# BASH_ENV loads a kill that says "alive" 5 times, then "gone": with
+# tick 1 and limit 3 the 6th call is the check after the last sleep.
+printf 'kill() { c=$(cat %s 2>/dev/null || echo 0); echo $((c+1)) >%s; [ "$c" -lt 5 ]; }\n' "$T/kills" "$T/kills" >"$T/fakekill"
+out=$(BASH_ENV=$T/fakekill "$SW" 1 10 2>&1 >/dev/null)
+check "run ends during last sleep: no line" '[ -z "$out" ]'
 out=$("$SW" x 1 2>&1); check "bad args: usage, rc 2" '[ $? -eq 2 ] || echo "$out" | grep -q usage'
 
 # the router note carries the line

@@ -18,14 +18,18 @@ pid=${1:-} min=${2:-}
 dir=${SILENT_WATCH_DIR:-$HOME/.claude/projects}
 tick=${SILENT_WATCH_TICK:-30}
 limit=${SILENT_WATCH_SECS:-$((min * 60))}
-last=$(date +%s)
+last=$(date +%s.%N)
 while kill -0 "$pid" 2>/dev/null; do
   sleep "$tick"
-  now=$(date +%s)
+  # The run may have ended during the sleep: no line then (#2355).
+  kill -0 "$pid" 2>/dev/null || exit 0
+  now=$(date +%s.%N)
   new=$(find "$dir" -type f -newermt "@$last" -printf '%T@\n' 2>/dev/null |
     sort -n | tail -1)
-  [ -z "$new" ] || last=${new%.*}
-  if [ $((now - last)) -ge "$limit" ]; then
+  # Keep the whole file time (with fraction): cutting it at the dot
+  # could lose a second (#2355). awk compares the fractions.
+  [ -z "$new" ] || last=$new
+  if awk -v n="$now" -v l="$last" -v m="$limit" 'BEGIN{exit !(n-l>=m)}'; then
     echo "silent-watch: no claude activity for $((limit / 60)) min (run $pid still alive; 0 bytes of output is normal until it ends)" >&2
     exit 0
   fi
