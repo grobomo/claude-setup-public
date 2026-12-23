@@ -20,7 +20,7 @@ plan wiki/plans/token-inventory.md.
 - `check-token-inventory.py`: the checker (files, expiry, live logins, unlisted files); posts when the problem list changes.
 - `install-token-inventory.sh`: installs the systemd user timer and env file.
 - `make-token-audit-rules.py`: makes the audit rules that log reads of the listed token files.
-- `tests/`: tests for the checker.
+- `tests/`: `test_check_token_inventory.sh` tests `check-token-inventory.py` (fake HOME, claude and gh); `test_make_token_audit_rules.sh` tests `make-token-audit-rules.py` (fake HOME and inventory).
 
 ## First time
 1. Write the inventory (private, mode 600), default path
