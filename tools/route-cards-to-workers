@@ -3919,7 +3919,14 @@ class Router:
         if not m or left <= 0:
             return False
         cur = self.plan_hash(n)
-        if not (cur is None or cur == m.get("plan")):
+        self.split_read_failed = cur is None
+        if cur is None:  # #2489: no read, so no proof the Plan is unchanged
+            try:
+                floor = int(env("ROUTE_SPLIT_FLOOR_S", "900"))
+            except ValueError:
+                floor = 900
+            return now - int(m.get("t", 0)) < floor
+        if cur != m.get("plan"):
             return False
         if cards is not None and "sig" in m and self.split_sig(n, cards) != m["sig"]:
             try:
@@ -4055,7 +4062,10 @@ class Router:
             print(f"split #{n}: no worker in p0-standby; wait")
             return
         if self.split_backoff(n, now, cards):  # #1745
-            print(f"split #{n}: the last split found nothing, same Plan comment; wait")
+            if getattr(self, "split_read_failed", False):  # #2489
+                print(f"split #{n}: the Plan comment read failed; wait for the floor")
+            else:
+                print(f"split #{n}: the last split found nothing, same Plan comment; wait")
             return
         # #1525: a rolling window, not a lifetime count: a long P0 keeps
         # feeding standby workers, runaway splits still stop.
