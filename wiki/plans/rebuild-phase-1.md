@@ -2,7 +2,7 @@
 <!-- Index: Rebuild Phase 1 sub-plan || draft, part of #1728 -->
 Topics: board-and-github testing
 
-Status: draft. Start only if the manager accepts it on #1728.
+Status: accepted on #1728 (by 2026-12-21, the date of its first exit report). Built: hub and harness, exit report ../reports/rebuild-phase-1.md (#1847, #1942, #1956). Partly: the container path fails in worker sessions (#1926, decision 0175). Waiting on: nothing.
 
 Sub-plan for Phases 1a and 1b of wiki/plans/rebuild-master-plan.md (plain text: that plan is not on main yet). Read its sections 6.1, 6.11, 7, 9, 11 and 16 first. Part of #1728.
 
