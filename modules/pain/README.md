@@ -133,6 +133,7 @@ Top level:
 - `install-pain-restarts-timer.sh`: installs the restarts timer.
 
 Runbooks (`runbooks/NAME`, wrappers of `runbook.py`):
+- `runbooks/README.md`: the runbook contract (idempotent, no systemctl, exit code ignored).
 - `runbooks/diagnose-only`: only records the case for diagnosis.
 - `runbooks/freeze-merges`: writes the `merges.frozen` flag.
 - `runbooks/requeue-review`: adds a hub task to review again.
@@ -163,6 +164,7 @@ Producers (`producers/NAME`, see the section above): `producers/_comments.py` is
 - `producers/worker-unsaved`: worker journal without saved work.
 
 Sensors (`sensors/NAME`, exit 0 = pain gone; the first six are described above):
+- `sensors/README.md`: the sensor contract (read-only, one input file, exit 0 = pain gone).
 - `sensors/bad-post`: no bad post left.
 - `sensors/ci-failing`: no failing CI run.
 - `sensors/data-wiped`: data is not wiped against the baseline.
