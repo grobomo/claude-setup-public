@@ -1,5 +1,11 @@
 #!/bin/bash
 # Clock job (#2525): the hourly needs-you sweep
 # (every 4 ticks). Replaces sweep-needs-you.timer.
+# The old unit set PATH, GH and comms-app.env; the
+# clock unit does not (#2532): default PATH and GH
+# here, and put the comms-app.env values (e.g.
+# COMMS_REPO) in /etc/clock/jobs.env.
 here=$(cd "$(dirname "$0")" && pwd)
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+export GH="${GH:-$HOME/.local/bin/gh}"
 exec python3 -I "$here/../../claude/continuous-work/sweep-needs-you.py"
