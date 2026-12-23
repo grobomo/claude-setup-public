@@ -3,6 +3,18 @@
 
 Plan: wiki/plans/rebuild-phase-2.md, sections 4 and "Phases" step 3. Stdlib Python. Nothing here is installed or wired into live settings (Phase 5 does that; step 7 lists the manager's install steps).
 
+## Parts
+- `deadman-ping`: main host, sends a ping or a failure.
+- `deadman-record`: VPS forced command, stores one ping line.
+- `deadman-subs-record`: VPS forced command, stores the push subscriptions.
+- `deadman-check`: VPS timer job, alerts or recovers.
+- `channels.py`: the alert backends (file, webpush, github, hc).
+- `send-push-subs`: main host, sends the push subscriptions when they change.
+- `send-push-subs.service`: draft unit that runs it once.
+- `send-push-subs.path`: draft unit that starts it when the file changes.
+- `send-push-subs.timer`: draft unit that starts it each hour.
+- `third-watcher-ping`: heartbeat to the hosted third watcher.
+
 ## Interface (fixed here; the tick, the failed-unit and the watchdog use it)
 
 | call | where | does |
