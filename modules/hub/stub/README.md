@@ -12,7 +12,7 @@ Part of the [hub module](../README.md) (plan: wiki/plans/rebuild-phase-1.md, par
 
 ```
 S=modules/hub/stub/hub-stub.py
-python3 $S --socket /tmp/s.sock --test-mode
+python3 $S --socket /tmp/s --test-mode
 ```
 
 `--test-mode` (or the env var `HUB_CLOCK_FILE`) turns on `/_test/advance` and `/_test/reset`. Any valid token is accepted and becomes the agent name.
@@ -21,7 +21,8 @@ python3 $S --socket /tmp/s.sock --test-mode
 
 ```
 T=tests/hub
-python3 -I $T/test_contract.py --target stub
+C=$T/test_contract.py
+python3 -I $C --target stub
 ```
 
 The test starts the stub itself. The real hub must pass the same file.
