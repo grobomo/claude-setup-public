@@ -1244,6 +1244,8 @@ def db():
               " st INTEGER, k INTEGER, state TEXT)")
     if "made" not in [r[1] for r in c.execute("PRAGMA table_info(splits)")]:
         c.execute("ALTER TABLE splits ADD COLUMN made INTEGER DEFAULT 0")  # #1593
+    if "plan" not in [r[1] for r in c.execute("PRAGMA table_info(splits)")]:
+        c.execute("ALTER TABLE splits ADD COLUMN plan TEXT")  # #2497: Plan hash at start
     if "kind" not in [r[1] for r in c.execute("PRAGMA table_info(fixes)")]:
         c.execute("ALTER TABLE fixes ADD COLUMN kind TEXT")  # #1068: fix|rebase
     if "cap_head" not in [r[1] for r in c.execute("PRAGMA table_info(fixes)")]:
@@ -3893,7 +3895,11 @@ class Router:
         split with no Plan queues one item per back-off window."""
         if self.dry:
             return
-        h = self.plan_hash(n)
+        # #2497: the Plan the run read (saved at start), not the one now;
+        # an old row (no plan column value) is read as before
+        row = self.c.execute("SELECT plan FROM splits WHERE id=(SELECT max(id) FROM splits"
+                             " WHERE card=? AND worker=?)", (n, worker)).fetchone()
+        h = row[0] if row and row[0] else self.plan_hash(n)
         old = self.split_mem(n)
         sig = self.split_sig(n, cards)
         self.split_mem(n, {"plan": h, "t": int(time.time()),
@@ -3912,6 +3918,7 @@ class Router:
         a start can unlock a next step), but not before ROUTE_SPLIT_FLOOR_S
         (15 min), so a busy main does not split every tick."""
         m = self.split_mem(n)
+        self.split_seen_plan = None  # #2497: split_start saves it, no second read
         try:
             left = int(m.get("t", 0)) + int(env("ROUTE_SPLIT_BACKOFF_S", "3600")) - now
         except (TypeError, ValueError):
@@ -3919,6 +3926,7 @@ class Router:
         if not m or left <= 0:
             return False
         cur = self.plan_hash(n)
+        self.split_seen_plan = cur
         self.split_read_failed = cur is None
         if cur is None:  # #2489: no read, so no proof the Plan is unchanged
             try:
@@ -4113,8 +4121,10 @@ class Router:
         if why:  # #1816
             print(f"split #{n}: not started: {why}")
             return
-        cur = self.c.execute("INSERT INTO splits(key, card, worker, started, pid, st, k, state)"
-                             " VALUES(?,?,?,?,0,0,?,'running')", (key, n, w, now, k))
+        # #2497: the Plan this run reads, so an empty end backs off on it
+        ph = getattr(self, "split_seen_plan", None) or self.plan_hash(n)
+        cur = self.c.execute("INSERT INTO splits(key, card, worker, started, pid, st, k, state,"
+                             " plan) VALUES(?,?,?,?,0,0,?,'running',?)", (key, n, w, now, k, ph))
         try:
             pid, st = map(int, run(env("ROUTE_START_CMD", os.path.join(HERE, "route-start")),
                                    w, "--split", n, k).split()[-2:])
