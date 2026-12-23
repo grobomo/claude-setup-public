@@ -74,6 +74,10 @@ Backup size on the VPS: not measured yet (needs the VPS; step 7).
 
 ## Other files
 
+- `receive-backup`: the VPS end of a backup, an ssh forced command (above).
+- `receive-backup-main`: the main host's end of the ship-back, a second forced-command receiver (#1845).
+- `takeback`: after a drill the main host takes the hub back, behind a human `--go` (#1845).
+- `units/`: the systemd user units, listed below; `units/README.md` says what each does.
 - `alert-preflight-failed`: the OnFailure= target of the
   preflight unit; sends one alert on every deadman channel (#2093).
 - `restore-hub`: starts the hub from the newest usable backup

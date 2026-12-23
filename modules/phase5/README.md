@@ -20,7 +20,10 @@ Shadow compares (pure, no write):
 - `planner_shadow.py`: the cards the new planner would file against what the old one filed.
 
 Ticks (one pass each, do nothing unless the pair's switch reads `shadow`):
-- `shadow_tick.py`: replies. `review_tick.py`: review. `builds_tick.py`: builds. `planner_tick.py`: planner.
+- `shadow_tick.py`: the replies tick.
+- `review_tick.py`: the review tick.
+- `builds_tick.py`: the builds tick.
+- `planner_tick.py`: the planner tick.
 - `planner_inputs.py`: makes the two inputs of the planner tick, and the daily "invalid" row when they are unset.
 
 Live path after the flip:
@@ -30,7 +33,9 @@ Live path after the flip:
 - `report-tasks.json`: the reporter task definitions.
 
 Install:
-- `install-phase5-units.sh`: installs the user units and the env file (no root). `install-export-timer.sh` and `install-shadow-timer.sh`: install the single export and shadow timers.
+- `install-phase5-units.sh`: installs the user units and the env file (no root).
+- `install-export-timer.sh`: installs the single events export timer (#2159).
+- `install-shadow-timer.sh`: installs the single replies shadow timer (#2150).
 - `phase5-shadow.env.template`: the env file copied once, never overwritten.
 - `units/`: the systemd user units, a service (one pass) and a timer (when) each:
   - `phase5-shadow-tick.service`, `phase5-shadow-tick.timer`: the replies tick, every 5 min.
