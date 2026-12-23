@@ -6,7 +6,7 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 fail=0
 ck() { if eval "$2"; then echo "ok $1"; else echo "FAIL $1"; fail=1; fi; }
 export HOME=$T SKIP_SYSTEMCTL=1
-out=$(bash "$ROOT/modules/phase5/install-phase5-units.sh")
+bash "$ROOT/modules/phase5/install-phase5-units.sh" >/dev/null
 U=$T/.config/systemd/user
 for u in phase5-builds-tick phase5-planner-tick phase5-review-tick board-follow; do
   ck "$u.service" "[ -f $U/$u.service ]"
@@ -21,13 +21,14 @@ done
 ck "env no placeholder" "! grep -q '%' $E"
 ck "follower reads board.env" "grep -q 'board.env' $U/board-follow.service"
 ck "no repo name in units" "! grep -rq 'OWNER/REPO\|grobomo' $U"
-echo X=1 > $E; bash "$ROOT/modules/phase5/install-phase5-units.sh" >/dev/null
+echo X=1 > "$E"; bash "$ROOT/modules/phase5/install-phase5-units.sh" >/dev/null
 ck "env kept" "[ \"\$(cat $E)\" = X=1 ]"
 if command -v systemd-analyze >/dev/null; then
   mkdir -p "$T/bin"; printf '#!/bin/sh\nexit 0\n' > "$T/bin/sg"; chmod +x "$T/bin/sg"
   for f in "$U"/*.service "$U"/*.timer; do
-    r=$(systemd-analyze --user verify "$f" 2>&1 | grep -v 'sg\|board.env\|python3\|\.py\|\.target')
-    ck "verify $(basename $f)" "[ -z \"\$r\" ]"
+    if systemd-analyze --user verify "$f" 2>&1 | grep -v 'sg\|board.env\|python3\|\.py\|\.target' | grep -q .; then
+      echo "FAIL verify $(basename "$f")"; fail=1
+    else echo "ok verify $(basename "$f")"; fi
   done
 else echo "skip verify: no systemd-analyze"; fi
 exit $fail
