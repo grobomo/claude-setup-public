@@ -51,6 +51,7 @@ cat >"$T/bin/board" <<EOF
 echo "\$*" >>"$T/board.log"
 [ "\$3" = --test ] && cp "\$4" "$T/steps.txt"
 [ "\$1" = add ] && [ "\$4" = -F ] && cp "\$5" "$T/mstep.txt"
+[ "\$1" = add ] && [ -n "\${BOARD_ERR:-}" ] && echo "\$BOARD_ERR" >&2
 [ "\$1" = cards-json ] && cat "$T/cards.json"
 exit "\${BOARD_RC:-0}"
 EOF
@@ -505,6 +506,10 @@ reset; fixes '1. In the PR body, replace the stat line.\n2. Add a line to the PR
 t "#949 body-only fixes: no card, log says why" '! grep -q "Review follow-up" "$T/board.log" && grep -q "PR body fixes only; no follow-up card" <<<"$out"'
 reset; fixes "$FX"; BOARD_RC=1 go
 t "#949 board add fails: logged, alert, merge still counted" '[ $rc = 0 ] && grep -q "review follow-up card FAILED (rc 1)" <<<"$out" && grep -q "^add-local alert PR 12: follow-up card failed" "$T/say.log" && grep -q "all gates passed, merged" <<<"$out"'
+reset; fixes "$FX"; BOARD_RC=1 BOARD_ERR="board: no repo" go
+t "#2320 other rc: alert names the stderr line" 'grep -q "FAILED (rc 1): board: no repo" <<<"$out" && grep -q "^add-local alert PR 12: follow-up card failed.*board: no repo" "$T/say.log"'
+reset; fixes "$FX"; BOARD_RC=3 BOARD_ERR="board: #77 looks like a twin: x (override: y)" go
+t "#2320 twin: one comment on the twin, no alert" '[ "$(grep -c "^say --no-ask --as L4 router #77 " "$T/say.log")" = 1 ] && ! grep -q "follow-up .* failed" "$T/say.log" && grep -q "twin of #77" <<<"$out"'
 export REVIEW_GATE=block
 reset; fixes "$FX"; echo '[]' >"$T/issues.json"; go
 t "#949 REVIEW_GATE=block refuses changes: no merge, no card" '! merged && ! grep -q "Review follow-up" "$T/board.log" 2>/dev/null'
