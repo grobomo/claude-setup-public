@@ -11,6 +11,14 @@ First run (needs a hub socket): `python3 -I modules/sync/shim.py --socket SOCK -
 - Gotcha: `tools/board move` refuses Now (use `tools/doing`, #219). That call fails, is logged and not recorded.
 - Test: `python3 -I tests/sync/test_shim.py`.
 
+## Parts
+
+- `shim.py`: interim follower, hub events to `tools/board move` (above).
+- `sync.py`: pure reconcile of hub tasks onto board columns and labels.
+- `shadow.py`: compares sync's writes with the old writers, ledger rows.
+- `taskcard.py`: `card_of(payload)`, the board card number of a hub task (#2173).
+- Test: `bash tests/test_sync_module_readme.sh` fails if a part is missing here (#2378).
+
 ## sync.py: the core (#1829, Phase 6 step 2)
 
 Pure logic, no I/O: `reconcile(tasks, read, write)` projects hub tasks onto the board. Column from task state (ready Queued, claimed Now, done Done or Verify); labels `blocked` and `manager` from payload flags. Only those two labels are managed; others are left alone.
