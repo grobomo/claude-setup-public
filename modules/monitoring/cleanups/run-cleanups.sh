@@ -18,7 +18,8 @@
 #   CLEANUPS_JOBS file of "name period_s timeout cmd..." lines.
 set -u
 R=${CLEANUPS_ROOT:-$(cd "$(dirname "$0")/../../.." && pwd)}
-S=${CLEANUPS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/claude-setup/cleanups}
+B=${XDG_STATE_HOME:-$HOME/.local/state}
+S=${CLEANUPS_STATE:-$B/claude-setup/cleanups}
 mkdir -p "$S" || exit 1
 SLACK=10
 RETRY=${CLEANUPS_RETRY:-3600}
@@ -33,6 +34,7 @@ clean-claude-scratch 86400 10m /usr/bin/python3 -I $R/modules/monitoring/disk-mo
 prune-podman-images 604800 10m /usr/bin/podman image prune -f
 gh-limit-alert 600 3m /usr/bin/python3 -I $R/tools/alert-gh-limit
 clean-own-tmp 86400 5m /bin/sh $R/modules/system/maintenance/clean-own-tmp.sh
+clock-user-jobs 900 10m /usr/bin/env CLOCK_JOBS_DIR=$R/modules/clock/user-jobs.d CLOCK_STATE_DIR=$B/claude-setup/clock-user-jobs /usr/bin/python3 -I $R/modules/clock/jobs.py --run-due
 JOBS
 }
 : >"$S/failed"

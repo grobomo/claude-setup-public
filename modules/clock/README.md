@@ -51,6 +51,7 @@ Every tracked top-level part of this module (a test checks the list):
 - `clock.timer`: fires `clock.service` every 15 min.
 - `clock-failed.service`: the `OnFailure=` unit.
 - `clock.service.d/`: the `jobs.conf` drop-in that points the tick at `jobs.d/`. Has its own README.
+- `user-jobs.d/`: jobs that run as the claude account, by `jobs.py --run-due` from `cleanups.timer` (#2536). Has its own README.
 
 Tests: `bash tests/test_clock_hub_readme.sh`, `bash tests/test_infra_readme_parts.sh`.
 
@@ -65,3 +66,6 @@ python3 -I modules/clock/tick.py
 ```
 
 It worked if one JSON line prints and the exit code is 0. Exit 1 means the hub is down. Then run `bash tests/test_clock_tick.sh`.
+
+## User-account jobs (#2536)
+Jobs that need the claude account go in `user-jobs.d/` ([README](user-jobs.d/README.md)); root jobs stay in `jobs.d/`. `cleanups.timer` runs user-jobs.d: its job `clock-user-jobs` calls `jobs.py --run-due` every 15 min (decision 0190).

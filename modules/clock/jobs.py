@@ -11,7 +11,7 @@ counter % every == 0. Jobs run one at a time, each under its own flock
 (STATE_DIR/NAME.lock) and timeout. A failure, timeout, bad manifest or a lock
 held by a previous run raises one pain signal and never stops the other jobs.
 
-usage: jobs.py --list-jobs   env: CLOCK_JOBS_DIR, CLOCK_STATE_DIR
+usage: jobs.py --list-jobs | --run-due   env: HUB_SOCK, CLOCK_JOBS_DIR, CLOCK_STATE_DIR
 """
 import datetime, fcntl, json, os, re, subprocess, sys
 from zoneinfo import ZoneInfo
@@ -160,6 +160,36 @@ def run_due(hub, jobs_dir, state_dir, now=None):
     return results
 
 
+class StderrHub:
+    """Stand-in when no hub answers: each pain call is one stderr line."""
+
+    def call(self, method, path, body=None, key=None):
+        if path == "/pain":
+            print("clock-user-jobs: pain: %s" % (body or {}).get("text", ""), file=sys.stderr)
+        return {}
+
+
+def run_due_cli(jobs_dir, state_dir):
+    """--run-due (#2536): run due user-account jobs (cleanups.timer calls it).
+    Pain goes to the hub at HUB_SOCK if it answers, else to stderr.
+    Always exit 0: a failed job is reported, never a crash of the runner."""
+    sock = os.environ.get("HUB_SOCK", "/run/claude-hub/hub.sock")
+    hub = None
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I drops the script dir
+        import tick
+        hub = tick.Hub(sock, os.environ.get("HUB_TOKEN", "clock"))
+        hub.call("GET", "/time")
+    except Exception as e:
+        print("clock-user-jobs: pain: hub not answering at %s (%s); pain goes to stderr"
+              % (sock, e), file=sys.stderr)
+        hub = StderrHub()
+    res = run_due(hub, jobs_dir, state_dir)
+    if "_error" in res:
+        print("clock-user-jobs: pain: runner error: %s" % res["_error"], file=sys.stderr)
+    return 0
+
+
 def main(argv):
     jobs_dir = os.environ.get("CLOCK_JOBS_DIR", "jobs.d")
     if argv[1:] == ["--list-jobs"]:
@@ -168,7 +198,9 @@ def main(argv):
             print("%s\t%s\ttimeout=%g%s" % (j["name"], when, j["timeout"],
                   "\tERROR " + j["error"] if j["error"] else ""))
         return 0
-    print("usage: jobs.py --list-jobs", file=sys.stderr)
+    if argv[1:] == ["--run-due"]:
+        return run_due_cli(jobs_dir, os.environ.get("CLOCK_STATE_DIR", "state"))
+    print("usage: jobs.py --list-jobs | --run-due", file=sys.stderr)
     return 2
 
 
