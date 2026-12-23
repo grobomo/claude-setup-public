@@ -83,6 +83,10 @@ chk "B8 all dropped as duplicates -> backs off" '[[ $LOG != *"--split"* ]]'
 mk; plan four; rm -f "$STATE_DIR/split-empty.json"; tick
 split_with '{\"cards\": [{\"title\": \"Z\", \"body\": \"Plan: x\"}]}'
 chk "B9 cards made -> no back-off" '[[ $LOG == *"--split 9"* ]]'
+# #2393: three backticks inside a card body do not end the JSON block
+mk; plan tick2393; rm -f "$STATE_DIR/split-empty.json"; tick
+split_with '{\"cards\": [{\"title\": \"Y\", \"body\": \"Plan: run\\\\n```\\\\nx\\\\n```\"}]}'
+chk "B10 backticks in a body -> cards read" '[[ $OUT != *"no usable JSON"* && $OUT == *"split #9"* ]]'
 # #1907: the secretary tags its posts "[L4 claude]"
 sectag() { printf 'Card #9: t\n\n[body, by u]\nb\n\n[comment by u]\n[L4 claude] Plan: %s\n' "$1" >"$T/card.txt"; }
 hash_of() { python3 -I - "$S" <<'PY'
