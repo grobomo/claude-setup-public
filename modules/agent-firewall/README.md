@@ -18,18 +18,23 @@ wrapping by hand. What it scans does not change.
 - `summarize-reddit-quarantined`: code fetches Reddit; a Haiku with
   no tools (and `--restricted`, so no user hooks) summarizes; both
   raw text and summary are scanned. Prints only the wrapped summary.
-- `fetch-url-safely URL`: code (no LLM) fetches one page for the
+- `fetch-url-safely` URL: code (no LLM) fetches one page for the
   receptionist (#117, plan wiki/plans/receptionist-web-lookup.md).
   SSRF guards: http/https on 80/443, no user:pass@, one DNS
   lookup where every address must be global and not this host's
   own, connect to the checked address (no rebinding), no proxies,
   each redirect re-checked (max 3), text/markdown, text/html or text/plain only,
   1 MB cap, 20 s total. Page text on stdout, JSON meta on stderr.
-- `summarize-url-quarantined URL`: fetch-url-safely, then the same
+- `summarize-url-quarantined` URL: fetch-url-safely, then the same
   Haiku quarantine as Reddit (#220). Prints "raw screen: ..." and
   the wrapped summary. Used by the todo app's link Summarize.
 - `quarantine.py`: the shared Haiku + scan step both summarizers
   use (decision 0033).
+- `hooks/`: `firewall-pretooluse.py`, the PreToolUse hook.
+- `managed-settings-firewall.json`: managed settings that
+  switch the hook on.
+- `install-managed-hooks.sh`: installs those settings and hook.
+- `tests/`: one `test_*.sh` per script and hook.
 
 ## First-time steps
 

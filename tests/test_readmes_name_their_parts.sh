@@ -35,6 +35,8 @@ config/README.md	gall	config
 modules/failover/README.md	top	modules/failover
 modules/review-agent/README.md	top	modules/review-agent
 modules/pain/README.md	gall	modules/pain
+modules/agent-firewall/README.md	top	modules/agent-firewall
+modules/l1-support/README.md	top	modules/l1-support
 '
 D=${ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 names() { # MODE DIR
