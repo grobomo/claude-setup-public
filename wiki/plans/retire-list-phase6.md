@@ -125,12 +125,13 @@ The `recall-notes.py` check (section A):
 
 ```
 $ cd CW
-$ git grep -n -iE "task-line|status/" \
+$ git grep -n -iE "task-line|status/"\
 >   -- recall-notes.py | cut -c1-38
 recall-notes.py:13:  write-task-line-
 recall-notes.py:88:    mod = load("wri
 $ git grep -l write-task-line-from \
->   -- ../../.. ':!*.md' | sed 's|.*/||'
+>   -- ../../.. ':!*.md' \
+>   | sed 's|.*/||'
 recall-notes.py
 task-line-writer.service
 test_task_line_now_626.sh
@@ -144,7 +145,7 @@ Line 88 loads the writer script and calls `steps()`.
 The `tools/board` counts (section D):
 
 ```
-$ git grep -hoE "tools/board [a-z-]+" \
+$ git grep -hoE "tools/board [a-z-]+"\
 >   -- modules tools ':!*test*' \
 >   ':!tests' | sort | uniq -c \
 >   | sort -rn | head -10
