@@ -6,13 +6,18 @@
 
 PAIR is replies, review or builds. FILE (default stdin) is the JSON a GET
 /journal?task=shadow-PAIR returns ({"entries": [...]}), or a bare list of
-entries. Read-only. Exit 0 when the gate passes, 1 when it does not.
+entries. With no --journal and stdin a terminal, the journal is read from
+the hub (GET /journal?task=shadow-PAIR, socket and token from
+modules/hub/client_env). Read-only. Exit 0 when the gate passes, 1 when it
+does not, 2 when there is no journal JSON (#2555).
 Rules: modules/phase5/ledger.py, wiki/plans/rebuild-phase-5.md.
 """
 import argparse
+import http.client
 import importlib.util
 import json
 import os
+import socket
 import sys
 import time
 
@@ -35,6 +40,40 @@ def report(pair, entries, now, **gate_args):
     return ok, "\n".join(lines)
 
 
+NO_JOURNAL = ("shadow-report: no journal JSON "
+              "(use --journal FILE or pipe GET /journal?task=shadow-PAIR)")
+
+
+class _Conn(http.client.HTTPConnection):
+    def __init__(self, path):
+        super().__init__("hub", timeout=10)
+        self._path = path
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.settimeout(10)
+        self.sock.connect(self._path)
+
+
+def hub_journal(pair):
+    """The text of GET /journal?task=shadow-PAIR from the hub."""
+    spec = importlib.util.spec_from_file_location(
+        "client_env", os.path.join(HERE, "..", "modules", "hub", "client_env.py"))
+    ce = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ce)
+    c = _Conn(ce.socket_path())
+    try:
+        c.request("GET", "/journal?task=shadow-" + pair,
+                  headers={"X-Agent-Token": ce.token()})
+        r = c.getresponse()
+        raw = r.read().decode("utf-8", "replace")
+        if r.status >= 300:
+            raise OSError("hub answered %d" % r.status)
+        return raw
+    finally:
+        c.close()
+
+
 def main(argv):
     ap = argparse.ArgumentParser()
     ap.add_argument("pair")
@@ -44,8 +83,20 @@ def main(argv):
     ap.add_argument("--floor-hours", type=float, default=24)
     ap.add_argument("--min-match", type=float)
     a = ap.parse_args(argv)
-    raw = json.load(open(a.journal) if a.journal else sys.stdin)
-    entries = raw["entries"] if isinstance(raw, dict) else raw
+    try:
+        if a.journal:
+            text = open(a.journal).read()
+        elif sys.stdin.isatty():
+            text = hub_journal(a.pair)
+        else:
+            text = sys.stdin.read()
+        raw = json.loads(text)
+        entries = raw["entries"] if isinstance(raw, dict) else raw
+        if not isinstance(entries, list):
+            raise ValueError("not a list")
+    except Exception as e:  # one line, never a traceback; the token is never in e
+        print(NO_JOURNAL + ("" if isinstance(e, ValueError) else " [%s]" % type(e).__name__), file=sys.stderr)
+        return 2
     ok, text = report(a.pair, entries, a.now if a.now is not None else int(time.time()),
                       min_items=a.min_items, floor_hours=a.floor_hours, min_match=a.min_match)
     print(text)
