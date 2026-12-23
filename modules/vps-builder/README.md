@@ -6,10 +6,16 @@ role per component. Plan: wiki/plans/vps-builder.md. Decision: 0029.
 Needs on the control machine (AlmaLinux AppStream packages):
 `ansible-core` and `rhel-system-roles`. Target: python3.
 
-    cp inventory.example.yml ~/.config/claude-setup/vps-inventory.yml
-    ansible-playbook site.yml --check --diff   (dry run)
-    ansible-playbook site.yml                  (apply)
-    ansible-playbook site.yml --tags firewall  (one component)
+Copy the inventory, then dry run, apply,
+or apply one component:
+
+    I=~/.config/claude-setup
+    F=$I/vps-inventory.yml
+    cp inventory.example.yml $F
+    A=ansible-playbook
+    $A site.yml --check --diff
+    $A site.yml
+    $A site.yml --tags firewall
 
 Built and tested on vps2 (AlmaLinux 10.2, 2026-12-08): updates,
 timezone, journald, auditd, firewall, selinux (to permissive). A
