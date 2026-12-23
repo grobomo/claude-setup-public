@@ -2,13 +2,16 @@
 """run-task (rebuild Phase 4-2, #1771): run ONE claimed task once.
 
 usage: run-task --task ID --lease ID --role ROLE --sock HUB_SOCKET
-                --run-dir DIR [--ttl S] [--token T] [--heartbeat-every S]
+                --run-dir DIR [--ttl S] [--token T] [--heartbeat-every S] [--account claude2..9]
 
 The dispatcher (step 4) claims the lease and starts this. It:
  1 creates RUN_DIR with bell.json and settings.json; no RUN_DIR, no run;
  2 builds the brief (brief.py) from the hub;
  3 starts claude in a user scope with timeout (argv from roles/ROLE.json,
    never hard-coded; no --bare, so deny hooks still run);
+ 3b --account: claude starts through tools/as-worker as that account;
+   env goes as arguments, no hub socket reaches it (run-task, on the
+   manager account, makes every hub call); limit prlimit --as + timeout;
  4 heartbeats while it lives (heartbeat.py) and kills its own run when
    the hub says "lease gone" or no heartbeat worked for one lease TTL
    (the self-fence, on this host's monotonic clock);
@@ -55,8 +58,23 @@ def load_role(roles_dir, role):
         return json.load(f)
 
 
-def build_argv(role, brief_text, settings_path):
-    """The exact command. Pure, so a test pins it."""
+AS_WORKER = os.environ.get("RUN_TASK_AS_WORKER") or os.path.join(HERE, "..", "..", "tools", "as-worker")
+WORKER_ENV_KEYS = ("CLAUDE_ROLE", "TASK_ID", "RUN_ID", "RUN_DIR")
+
+
+def mem_bytes(text):
+    """'2G' -> bytes (K, M, G suffixes; plain number = bytes)."""
+    mult = {"K": 1 << 10, "M": 1 << 20, "G": 1 << 30}
+    t = str(text).strip().upper()
+    return int(t[:-1]) * mult[t[-1]] if t[-1:] in mult else int(t)
+
+
+def build_argv(role, brief_text, settings_path, worker=None, env=None):
+    """The exact command. Pure, so a test pins it.
+    worker=(account, step): start through tools/as-worker (#2270). sudo
+    strips the env, so it is passed as `env K=V` arguments; the hub socket
+    is never passed. No user bus for worker accounts, so the limit is
+    prlimit --as (address space) plus timeout, not systemd-run."""
     d = role["diet"]
     cl = ["claude", "-p", brief_text, "--output-format", "json",
           "--json-schema", json.dumps(HANDOFF_SCHEMA),
@@ -74,6 +92,12 @@ def build_argv(role, brief_text, settings_path):
         cl += ["--max-budget-usd", str(role["max_budget_usd"])]
     argv = ["timeout", "--kill-after=%d" % role["kill_after_s"],
             str(role["time_limit_s"])] + cl
+    if worker:
+        account, step = worker
+        pairs = ["%s=%s" % (k, (env or {})[k]) for k in WORKER_ENV_KEYS
+                 if k in (env or {})]
+        return [os.path.realpath(AS_WORKER), account, step, "env"] + pairs + \
+            ["prlimit", "--as=%d" % mem_bytes(role["memory_max"])] + argv
     if role.get("scope", True):
         argv = ["systemd-run", "--user", "--scope", "--quiet",
                 "-p", "MemoryMax=%s" % role["memory_max"],
@@ -151,6 +175,7 @@ def main(argv=None):
     ap.add_argument("--ttl", type=float)
     ap.add_argument("--token", default="runner")
     ap.add_argument("--heartbeat-every", type=float)
+    ap.add_argument("--account", help="run claude as this worker account (claude2..9)")
     ap.add_argument("--roles-dir", default=os.path.join(HERE, "roles"))
     a = ap.parse_args(argv)
     if not a.role.isalnum():
@@ -182,7 +207,10 @@ def main(argv=None):
     env = dict(os.environ, CLAUDE_ROLE=a.role, TASK_ID=a.task, RUN_ID=run_id,
                HUB_SOCKET=a.sock, RUN_DIR=a.run_dir)
     errf = open(os.path.join(a.run_dir, "stderr.log"), "w+")  # plain-write: run log
-    p = subprocess.Popen(build_argv(role, text, settings), env=env, stdout=subprocess.PIPE,
+    worker = (a.account, "run-" + run_id) if a.account else None
+    if worker:
+        env.pop("HUB_SOCKET", None)  # the worker run gets no hub socket
+    p = subprocess.Popen(build_argv(role, text, settings, worker, env), env=env, stdout=subprocess.PIPE,
                          stderr=errf, start_new_session=True, text=True)
     hb = heartbeat.Heartbeat(a.sock, a.token, a.lease, a.task, ttl, a.run_dir,
                              every=a.heartbeat_every)

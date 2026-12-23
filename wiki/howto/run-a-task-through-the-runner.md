@@ -26,3 +26,7 @@ Run as the manager, one line each, with a worker such as claude2 and step id `19
 - Permissions: the hub socket and RUN_DIR must be read and writable by both accounts: check with `ls -ld` on each, and `tools/as-worker claude2 1919-live test -w PATH`.
 
 Any host change this needs (linger, directory mode) is a manager step with a row in the private server changelog.
+
+## 3. Run a slot as its worker account (#2270)
+
+`run-task ... --account claude2` starts `claude -p` through `tools/as-worker` as that account. sudo strips the env, so `CLAUDE_ROLE`, `TASK_ID`, `RUN_ID` and `RUN_DIR` go as `env K=V` arguments. The worker run gets no hub socket: `run-task`, on the manager account, makes every hub call. The user bus does not work for worker accounts, so the limit is `prlimit --as=` (the role's `memory_max` as address space) plus `timeout`, not `systemd-run`. `RUN_DIR` must be readable and writable by the worker (see section 2). Test: `bash tests/runner/test_run_task_as_worker.sh`.
