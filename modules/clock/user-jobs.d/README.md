@@ -11,5 +11,7 @@ No hub answering: each pain is one stderr line (in the cleanups journal) and the
 
 - `dry-run-reminder`: files a card for each ended dry run (`tools/dry-run-reminder due`), replacing its daily timer (#2539).
 - `dry-run-reminder.json`: manifest, `{"at": "09:00", "timeout": 120}`: once a day, on the first run at or after 09:00, kill after 120 s.
+- `clean-own-tmp`: deletes the claude user's old /tmp entries (`modules/system/maintenance/clean-own-tmp.sh`), replacing its timer and the cleanups job (#2545).
+- `clean-own-tmp.json`: `{"at": "03:00", "timeout": 300}`: once a day from 03:00.
 
 More jobs move here in later cards.

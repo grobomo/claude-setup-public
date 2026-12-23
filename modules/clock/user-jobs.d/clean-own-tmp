@@ -1,0 +1,5 @@
+#!/bin/bash
+# Clock user job (#2545): delete this account's own old
+# /tmp and /var/tmp entries, once a day.
+here=$(cd "$(dirname "$0")" && pwd)
+exec /bin/sh "$here/../../system/maintenance/clean-own-tmp.sh"
