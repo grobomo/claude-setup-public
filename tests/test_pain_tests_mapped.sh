@@ -10,7 +10,6 @@ HERE=$(cd "$(dirname "$0")/.." && pwd)
 
 KNOWN_UNMAPPED="
   test_detector_dedupe.py
-  test_sensor_raise_oom_state_prstale.py
   test_spool_dedupe.py
 "
 
