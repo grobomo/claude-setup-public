@@ -32,7 +32,12 @@ Live path after the flip:
 Install:
 - `install-phase5-units.sh`: installs the user units and the env file (no root). `install-export-timer.sh` and `install-shadow-timer.sh`: install the single export and shadow timers.
 - `phase5-shadow.env.template`: the env file copied once, never overwritten.
-- `units/`: the systemd user units (service and timer) of the ticks and the export.
+- `units/`: the systemd user units, a service (one pass) and a timer (when) each:
+  - `phase5-shadow-tick.service`, `phase5-shadow-tick.timer`: the replies tick, every 5 min.
+  - `phase5-review-tick.service`, `phase5-review-tick.timer`: the review tick, every 5 min.
+  - `phase5-builds-tick.service`, `phase5-builds-tick.timer`: the builds tick, every 5 min.
+  - `phase5-planner-tick.service`, `phase5-planner-tick.timer`: the planner tick, every 10 min.
+  - `phase5-export-events.service`, `phase5-export-events.timer`: the events export, every 5 min.
 
 ## How a clean day is measured
 
