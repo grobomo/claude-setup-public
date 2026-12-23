@@ -114,4 +114,25 @@ out=$(RUN_MUTATION_TIMEOUT=4 "$RM" f.txt 'e=5' 'x' -- sh -c 'sleep 2; false' 2>&
 out=$(RUN_MUTATION_TIMEOUT=abc "$RM" f.txt 'e=5' 'x' -- true 2>&1); rc=$?
 [ $rc = 2 ] && ok "bad limit -> rc 2" || no "bad limit ($rc)"
 [ "$(left)" = 0 ] && ok "temp removed after timeout" || no "temp left"
+# #2328: untracked nested repo skipped, tracked files kept
+R3=$T/repo3; mkdir -p "$R3/inner"
+( cd "$R3/inner" && git init -q && echo x > in.txt \
+  && git add . && git -c user.name=t -c user.email=t@t commit -qm i
+  cd "$R3" && git init -q && echo 'a=1' > a.txt && echo k > k.txt ) >/dev/null
+out=$(cd "$R3" && "$RM" a.txt 'a=1' 'a=9' -- sh -c \
+  'test -f k.txt && test -f a.txt && ! test -e inner' 2>&1); rc=$?
+[ $rc = 1 ] && echo "$out" | grep -q '^NOT CAUGHT' \
+  && ok "nested repo not copied, files kept" || no "nested ($rc: $out)"
+# #2328: unsafe user-bus line -> refuse before the mutant runs
+a=analyze; R4=$T/repo4; mkdir -p "$R4/tests"
+cp "$D/tests/test_no_unsafe_user_verify.sh" "$R4/tests/"
+( cd "$R4" && git init -q && echo 'a=1' > a.txt \
+  && echo "systemd-$a --user verify x.service" > bad.sh ) >/dev/null
+out=$(cd "$R4" && "$RM" a.txt 'a=1' 'a=9' -- sh -c 'echo ran' 2>&1); rc=$?
+[ $rc = 2 ] && echo "$out" | grep -q 'bad.sh' \
+  && ! echo "$out" | grep -q '^ran' \
+  && ok "unsafe line -> rc 2, mutant not run" || no "unsafe ($rc: $out)"
+rm -f "$R4/bad.sh"
+out=$(cd "$R4" && "$RM" a.txt 'a=1' 'a=9' -- true 2>&1); rc=$?
+[ $rc = 1 ] && ok "clean tree with check runs" || no "clean ($rc: $out)"
 exit $fail
