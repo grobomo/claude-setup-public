@@ -19,7 +19,7 @@ Canary (#1896): `tools/canary setup OWNER/REPO` finds or creates the test issue 
 
 ## Tools A-G
 
-Every file or folder in tools/ whose name starts with a to g, one line each (#2386, part of #1728). Test: tests/test_tools_readme_a_g.sh.
+Every file or folder in tools/ whose name starts with a to g, one line each (#2386, part of #1728). Test: tests/test_tools_readme.sh.
 
 - `accept-merged-decisions`: flip "accepts on merge" decision records to accepted once their PR is merged
 - `after-deploy-allowlist.txt`: the scripts a PR's "After deploy:" line may run
@@ -110,3 +110,131 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `gh-shim/`: a stand-in `gh` for tests
 - `github-review-report`: the mechanical part of the 6-hourly GitHub review
 - `grade-worker-pr`: score a worker's PR on the rules a machine can check
+
+## Tools H-Z
+
+Every file or folder in tools/ whose name starts with h to z, one line each (#2387, #2394, part of #1728). Test: tests/test_tools_readme.sh.
+
+- `hand-merge-pr`: the manager's merge of a protected-path PR
+- `heal-user-manager`: probe the systemd user manager and repair its one known failure without sudo
+- `install-shellcheck`: put the one pinned shellcheck into a folder
+- `inventory-timers`: read-only list of every timer unit in the repo with owner, mark and last run
+- `keep-output`: run a command and save its output as a file to cite as evidence
+- `lib/`: shared Python helpers for the tools (deadline hub, doing notes)
+- `link_paths.py`: turn bare repo paths in text into GitHub links
+- `lint-env-files`: flag inline comments in systemd env files
+- `lint-gh-needs-repo`: a gh pr/issue/run call in tools/ must name its repo
+- `lint-gh-needs-repo.allow`: tools allowed to call gh without a repo, with the reason
+- `lint-processes`: check the process pages in wiki/processes
+- `list-lessons`: print the index of wiki/lessons
+- `list-wiki-review-pages.py`: pick the pages for the nightly wiki review
+- `live-desk-prompt.md`: the prompt for the live issue desk
+- `local-tests.d/`: per-card configs mapping changed files to the local tests they need
+- `login-remote-worker`: set up and log in one worker account on a remote host
+- `log-memory-hogs`: record who uses memory when RAM or swap runs low
+- `log-server-change`: add one row to the server changelog repo
+- `major_digest_rules.py`: the rule table of what counts as a major event
+- `manager-off`: stop claude-wake from starting the manager for a while
+- `measure-batch-ratio`: the merge batch train's landed/built ratio as JSON
+- `measure-cards-with-pr`: cards moved to Now per hour and the share that opened a PR
+- `measure-ci-per-merge`: CI minutes per merge
+- `measure-manager-actions`: how many manager actions happened in the worker path
+- `measure-merge-wait`: how long approved PRs wait to merge
+- `measure-reply-wait`: reply time and age of the user's items
+- `measure-worker-busy`: busy percent per worker on every host
+- `merge_batch_bisect.py`: what to do after a merge batch's CI result
+- `merge_batch_sweep.py`: the merge sweep's batch step
+- `merge_batch_tokens.py`: which PRs a live batch token names
+- `merge_lock.py`: the one merge lock every merger shares
+- `merge_priority.py`: the batch train's priority hold on other merges
+- `move-manager-cards`: one-time move of manager cards to the manager repo
+- `network-flake-patterns.txt`: regexes for errors that mean the network was down, not a real failure
+- `next-wiki-number`: the next free number for a numbered wiki folder, checking main and open PRs
+- `pain-raise`: send one pain signal to the hub
+- `phase5-export-events`: write the hub events file that phase5-measure reads
+- `phase5-measure`: Phase 5 targets and clean days, read-only
+- `phase5-ready`: go/no-go checks before a Phase 5 shadow flip
+- `plan_files.py`: the repo file paths named in a card's plan
+- `plan-missing-files`: list plan step files that are absent at a git ref
+- `planner-filed`: what the planner filed (wrapper for modules/phase5/planner_inputs.py)
+- `planner-input-check`: check the planner's inputs (wrapper for modules/phase5/planner_inputs.py)
+- `planner-would-file`: what the planner would file (wrapper for modules/phase5/planner_inputs.py)
+- `post-daily-briefing`: build the daily briefing and post it once a day
+- `post-major-digest`: the twice-daily digest of major events
+- `pr-conflict-files`: the files that conflict when a PR is merged into main
+- `promote-release`: move prod to a release tag
+- `propose-add-worker`: size the worker pool from RAM and ask for one more account when needed
+- `read-card`: print a card like a person reads it, with reactions
+- `read-earlyoom-kills`: print earlyoom's kill lines from the journal
+- `reap-worker-orphans`: stop worker processes that lost their parent
+- `reddit`: old path to the Reddit reader in modules/claude/research
+- `refresh_slot.py`: the one branch-refresh slot the merge sweep and hand-merge-pr share
+- `render-consent`: fill the consent template from one access profile
+- `report-admission-shadow`: the RAM admission gate's shadow decisions
+- `report-ask-answers`: how the user answers button questions
+- `report-card-flow`: how fast cards move and where workers wait
+- `report-ci-health`: the CI health loop report
+- `report-client-timeouts`: fetches the phone app gave up on, by hour
+- `report-idle-minutes`: empty-queue idle minutes per worker
+- `report-l1-dispatch`: what L2 dispatch did, for the daily reflection
+- `report-no-cards-causes`: why workers sat with no cards
+- `report-pr-workflow-times`: minutes per workflow over the last 50 PR runs
+- `report-reflection-cost`: daily reflection cost against its caps
+- `report-subagent-models`: which model each subagent really ran on
+- `report-worker-signals`: the weekly signals line per worker
+- `rerun-network-flakes`: rerun CI runs that failed only on network errors
+- `retarget-stacked-prs`: point stacked worker PRs at main once their base PR is merged
+- `review-worker-pr`: an automatic review of a worker's PR
+- `route-act`: board and GitHub side effects for the router
+- `route_admission.py`: RAM admission control for the router
+- `route-cards-to-workers`: give each idle worker its next card
+- `route-if-run-ended`: start a router pass as soon as a local worker run ends
+- `route-merge-green-prs`: merge green worker PRs on each timer tick
+- `route-prs`: list a worker's PRs for a card as JSON
+- `route-start`: start a worker on one card
+- `route-stop`: stop a worker started by route-start
+- `run-after-deploy`: run each merged PR's "After deploy:" lines and report on its card
+- `run-capped`: run a command under a memory and time cap and report its peak
+- `run-deep-review`: deep review of a frozen rc tag, one subagent per module
+- `run-deep-review-agent`: one fresh read-only reviewer for one module
+- `run-live-checks`: run each merged PR's "Live check:" lines and report on its card
+- `run-live-desk`: the live issue desk
+- `run-local-tests`: run the local tests for the files a branch changed
+- `run-mutation`: a mutation check in a temp copy of the tree
+- `run-pain-e2e`: run the pain end-to-end scenarios
+- `run-phase5-shadow-tick`: one tick of the replies shadow
+- `run-quickstart-blocks`: run every command block of a how-to page in one shell
+- `run-release-audit`: the release audit list as one command
+- `run-runner-tests`: run each runner test file in its own process
+- `run-worker-exam`: run one worker exam item
+- `save-worker-wip`: push a worker run's work before it is killed
+- `save-worker-wip-run`: the part of save-worker-wip that runs as the worker
+- `scan-allowlist.txt`: reviewed false positives for the private-data scan
+- `scan-for-private-data.py`: find secrets and personal data before publishing
+- `secretary`: feed Claude GitHub updates one at a time and relay replies
+- `select-ci-jobs`: which test-module CI jobs a change needs
+- `self-merge-pr`: a worker merges its own PR when every gate passes
+- `set-issue-priority`: set an issue's Priority field, only if empty
+- `setup-worker-account`: give a new worker account its setup
+- `shadow-report`: counts and the gate result of one pair's shadow
+- `shellcheck-all-shell-files`: lint every tracked shell file at warning level
+- `shellcheck-ci`: run shellcheck at the project severity
+- `silent-watch`: flag a silent worker run early
+- `sketch-draw`: draw a sketch one shape at a time
+- `snap-live-app`: screenshot the live comms-app and run the UX checks
+- `steps-to-pending`: move a card with a steps file on main to Pending approval
+- `stop-all-claude`: stop or resume every Claude on the server
+- `summarize-cpu-load`: load against Claude sessions and test runs
+- `swap-live-tree`: replace the live tree by a clone of main
+- `sync-worker-rules`: check a worker has the same global rules file as the manager
+- `tail_error.py`: the useful part of a failed command's output
+- `unblock-cards`: lift blocked from cards whose blockers are done
+- `update-pr-branch-if-stale`: merge main into a red PR's branch before a fix run
+- `usage-pace`: how hard the manager may work, given the weekly usage limit
+- `watching`: list the cards the user has open right now
+- `watch-verify`: verify a card when its trigger condition happens
+- `worker-alarm`: alarm when a worker sits idle or stuck
+- `worker_card.py`: checks on a card before a worker takes it
+- `write-browser-tar-env`: print the browser pin file check-comms-app-browser reads
+- `write-gsu-install-plan`: print a gsu plan that installs or updates gsu
+- `write-qa-notes`: post the 24 h QA status notes that are due
