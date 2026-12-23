@@ -60,3 +60,20 @@ Backup size on the VPS: not measured yet (needs the VPS; step 7).
 - The send has a hard timeout (`SHIP_TIMEOUT`, default 120 s); the whole process group is killed.
 - env: `HUB_DB`, `VPS_HOST`, `SHIP_SSH_KEY`, `SHIP_SEND_CMD` (tests: a directory transport), `SHIP_DIR`, `SHIP_CLOCK_FILE`.
 - Tests: `tests/restore/test_ship_backup.py`, and `tests/restore/test_ssh_forced_command.sh` (a real sshd on a high port with a test key; skips with a SKIP line if sshd is missing).
+
+## Other files
+
+- `alert-preflight-failed`: the OnFailure= target of the
+  preflight unit; sends one alert on every deadman channel (#2093).
+- `restore-hub`: starts the hub from the newest usable backup
+  (`--preflight`, `--drill`, or a real restore; #1826).
+- `install-vps-user-units.sh`: installs the VPS user units below
+  as the VPS user; `--undo` removes them (#2093).
+- `install-main-host-units.sh`: root install of the main-host
+  clock drop-in that runs `ship-backup`; `--undo` (#2146).
+- `units/deadman-check.service` and `units/deadman-check.timer`:
+  the deadman check, every minute.
+- `units/restore-preflight.service` and
+  `units/restore-preflight.timer`: the daily restore preflight.
+- `units/restore-preflight-failed.service`: runs only through
+  OnFailure= of the preflight; calls `alert-preflight-failed`.
