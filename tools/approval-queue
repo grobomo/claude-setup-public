@@ -647,7 +647,10 @@ def build_plan(cards, explicit=True, own=None, empty_ok=False, passed=None):
         # run.log (step output has "| " in front, so only a step prints it)
         pre = [f'grep -qxF "| {RESULT} {m} ok" "${{GSU_FILES%/*}}/run.log"'
                for m in needs_of(n)
-               if m not in met and not ok_before(m)
+               if m not in met
+               # #2487: an in-plan M must pass in this run; an older
+               # pass counts only when M is not in this plan
+               and (m in cards or not ok_before(m))
                and from_ref(f"wiki/queue/{m}.steps") is not None]
         check = "$ gsu-check " + " && ".join(pre + steps)
         fail = f"echo {RESULT} {n} FAILED"

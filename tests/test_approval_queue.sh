@@ -390,5 +390,10 @@ rm -rf "$T/run8"; mkdir -p "$T/run8"; : > "$T/run8/run.log"; cp "$T/plan81.md" "
 out=$($Q audit "$T/plan81.md" "$T/run8/run.log")
 t "67 needs: 81 needs 90 -> 90 goes first, audit says both ok" '[ "$(grep -o "^## #[0-9]*" "$T/plan81.md" | tr "\n" " ")" = "## #90 ## #81 " ] && echo "$out" | grep -q "^#90 ok" && echo "$out" | grep -q "^#81 ok"'
 out=$($Q plan 82 83 2>&1); t "68 needs: 82 and 83 need each other -> plan refused" '[ $? -ne 0 ] && [[ $out == *"needs cycle"* ]] && [[ $out != *"## #82"* ]]'
+# #2487 review: 75 passed an older version; new steps put it in the plan
+printf '# E ok v2\n%s e75b\n' "$T/bin/good" > "$R/wiki/queue/75.steps"
+g add -A && g commit -qm e2 && g push -q origin HEAD:main && g fetch -q
+$Q plan 75 80 > "$T/plan7580.md" 2>&1
+t "69 needs: 75 in plan with new steps -> 80 still greps 75 ok" 'grep -q "^## #75" "$T/plan7580.md" && grep "^\$ gsu-check" "$T/plan7580.md" | grep "f80" | grep -q "QUEUE-RESULT 75 ok"'
 rm -f "$STATE_DIR/gsu-review.json"
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
