@@ -52,7 +52,7 @@ fi
 printf '%s\n' "$body" | "$H/claim-gate" answer-flag || exit
 tag="Answer to your FLAG:"
 [ -n "$done_why" ] && tag="$tag done, no change:"
-set -- "$tag $body"
+set -- --prefix "$tag" "$body"  # #2481: secretary adds it after its gate
 # kind of the newest flag row for card n, or nothing
 kind=$(python3 -I - "$F" "$n" <<'PY'
 import json, sys

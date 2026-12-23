@@ -9,7 +9,10 @@ H=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 mkdir "$T/tmp"; export TMPDIR=$T/tmp
 L=$T/log; J=$T/judged
-printf '#!/bin/bash\necho "$*" >>%s\n' "$L" >"$T/sec"
+cat >"$T/sec" <<S2
+#!/bin/bash
+a="\$*"; echo "\${a/ --prefix / }" >>$L
+S2
 printf '#!/bin/bash\necho "board $1" >>%s\n' "$L" >"$T/brd"
 cat >"$T/hook" <<H2
 #!/bin/bash
@@ -40,4 +43,22 @@ rm -f "$L"
   >/dev/null 2>&1 && no "unbacked claim passed" \
   || ok "unbacked claim in REASON fails"
 [ ! -s "$L" ] && ok "refused: nothing posted" || no "posted"
+# #2481: the REAL secretary say, hook refuses any "done, no change"
+sed -n '/^cat > "\$T\/gh" <<.G.$/,/^G$/p' "$H/tests/test_secretary_say.sh" \
+  | sed '1d;$d' >"$T/gh"
+chmod +x "$T/gh"
+S=$T/s.db; export GH=$T/gh POSTS=$T/posts SECRETARY_DB=$S LINK_REPO=''
+export CLAUDE_AGENT=claude BOARD_CMD= ; : >"$POSTS"
+unset SECRETARY
+body() { python3 -I -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT body FROM outbox ORDER BY rowid DESC LIMIT 1").fetchone()[0])' "$S"; }
+rm -f "$L"
+"$H/tools/answer-flag" 5 --done "nothing to do here" --test "$T/steps" \
+  >"$T/out" 2>&1 && ok "real say: --done posts" || { no "real say refused"; cat "$T/out"; }
+body | grep -q 'Answer to your FLAG: done, no change: nothing to do' \
+  && ok "real say: comment starts with the prefix" || no "no prefix: $(body)"
+"$H/tools/secretary" say o/r#9 --prefix "done, no change:" "x" >/dev/null 2>&1 \
+  && no "prefix off the list passed" || ok "prefix off the list refused"
+"$H/tools/secretary" say o/r#9 "done, no change: mine" >/dev/null 2>&1 \
+  && no "caller text with the prefix passed the gate" \
+  || ok "caller's own text is still judged"
 exit $fail

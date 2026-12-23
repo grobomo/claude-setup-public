@@ -8,7 +8,10 @@ H=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 L=$T/log
 mkdir "$T/tmp"; export TMPDIR=$T/tmp  # claim-gate leaves a folder (#2179)
-printf '#!/bin/bash\necho "$*" >>%s\n' "$L" >"$T/sec"
+cat >"$T/sec" <<S2
+#!/bin/bash
+a="\$*"; echo "\${a/ --prefix / }" >>$L
+S2
 printf '#!/bin/bash\necho "act $*" >>%s\n' "$L" >"$T/act"
 chmod +x "$T/sec" "$T/act"
 cat >"$T/flags" <<'J'
