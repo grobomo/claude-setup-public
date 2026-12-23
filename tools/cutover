@@ -97,8 +97,15 @@ try:
     elif len(a) == 4 and a[0] == "guard":
         sys.exit(0 if cutover.guard(a[1], a[2], a[3]) else 1)
     elif len(a) == 2 and a[0] == "clear-hold":
+        # #2289: check the card number before the socket, so a typo
+        # prints a usage line and never reaches the hub.
+        n = a[1].lstrip("#")
+        if not n.isdigit():
+            print("usage: cutover clear-hold N (card number, e.g. 123 or #123)",
+                  file=sys.stderr)
+            sys.exit(2)
         try:
-            ok = cutover.clear_ask_hold(sock(), int(a[1].lstrip("#")))
+            ok = cutover.clear_ask_hold(sock(), int(n))
         except OSError as e:
             print("clear-hold: %s" % e)
             ok = False
