@@ -454,6 +454,11 @@ a = sys.argv[1:]
 path = ([x for x in a if x.startswith("repos/")] or [""])[0]
 if "POST" in a:
     print("{}"); sys.exit(0)
+if a[:2] == ["pr", "view"]:
+    st = os.environ.get("PRSTATE", "OPEN")
+    if st == "FAIL":
+        sys.stderr.write("boom\n"); sys.exit(1)
+    print('{"state":"%s","mergedAt":"%s"}' % (st, "2026-12-22T10:00:00Z" if st == "MERGED" else "")); sys.exit(0)
 if "--jq" in a and a[a.index("--jq") + 1] == ".pull_request != null":
     print("true" if path in os.environ.get("PRS", "").split() else "false"); sys.exit(0)
 if path.count("/") == 2:
@@ -481,6 +486,18 @@ mk; out=$($S say '#9' "$(printf 'fix\n%s' "$M")" 2>&1)
 mk; PRS="" out=$($S say '#8' "$(printf 'fix\n%s' "$M")" 2>&1)
 check "issue #8 (not a PR) keeps pr-8-abc.ok" '[ -e "$REVIEW_DIR/pr-8-abc.ok" ]'
 
+# #2542: refuse a send-back on a merged/closed PR
+PRS="repos/o/r/issues/7"
+for st in MERGED CLOSED FAIL; do
+  # shellcheck disable=SC2034  # b is read inside check
+  mk; b=$(rows 7 o/r); out=$(PRSTATE=$st $S say '#7' "$(printf 'fix\n%s' "$M")" 2>&1); rc=$?
+  check "$st PR: refused, .ok kept, nothing queued" '[ $rc -eq 2 ] && [ -e "$REVIEW_DIR/pr-7-abc.ok" ] && [ "$(rows 7 o/r)" = "$b" ]'
+done
+check "MERGED message names the time" 'PRSTATE=MERGED $S say "#7" "$(printf "fix\n%s" "$M")" 2>&1 | grep -q "merged at 2026-12-22T10:00:00Z: file a follow-up card"'
+mk
+# shellcheck disable=SC2034
+b=$(rows 7 o/r); out=$(PRSTATE=OPEN $S say '#7' "$(printf 'fix\n%s' "$M")" 2>&1)
+check "OPEN PR: queued and .ok removed" '[ ! -e "$REVIEW_DIR/pr-7-abc.ok" ] && [ "$(rows 7 o/r)" = "$((b+1))" ]'
 
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
