@@ -223,7 +223,7 @@ Last message otherwise: what you did, minutes spent. Also post it as a PR commen
 SPLIT_RULES = """You are {worker}, a developer on this project. Card #{n} is the P0 (top priority); the whole team works on it and you have nothing else to do. Your job now is ONLY to split it into sub-tasks that other workers can do in parallel. The user and the manager are away: use your own judgement, work alone, finish.
 
 How:
-- First read wiki/worker-notes.md, then the card below, its plan, the code and wiki pages it touches (git fetch; read origin/main). Decide only after reading them.
+- First run git fetch, then git switch --detach origin/main before reading anything: the tree may still be on the last PR branch, and a stale branch makes you propose work main already has (#2430). If the switch fails (local changes), read only with git show origin/main:PATH and git grep PATTERN origin/main, and say so in your last message. Then read wiki/worker-notes.md, the card below, its plan, the code and wiki pages it touches. Decide only after reading them.
 - Below the card: the sub-cards of #{n} in progress (Now or Queued), each with the files its open PR touches. Do not repeat them, and do not propose work that touches those files.
 - The done sub-cards (Verify: waiting for the user's check) are listed apart. They do not block new work on the same area; only do not repeat them.
 - {k} workers are idle now. Propose at least one sub-task and at most {k}. Propose none only if you give, for each area of the plan, the reason it cannot be done now in parallel without conflicts. Each one: a small PR a worker can do alone, files that no other sub-task touches, a clear "done when".
