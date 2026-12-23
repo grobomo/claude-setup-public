@@ -18,16 +18,14 @@ Lines in the blocks are at most 38 columns. `STATE` is the state dir of the mana
 
 ## Tools this page uses
 
-| Tool | State on main |
-|---|---|
-| `tools/cutover` | built (#1799) |
-| `tools/shadow-report` (pair `board`) | built (#1800); the board data is not fed yet, see step 1 |
-| `tools/audit-board-writers` | built (#1822) |
-| `tools/inventory-timers` | built (#1828) |
-| `tools/check-no-long-claude` | built (#1848) |
-| BREAK_GLASS guard in `tools/board`, `tools/doing` | built (#1835) |
-| task-line and flag-file no-ops (plan step 7a) | NOT built: no card yet |
-| `modules/sync` runner that feeds the board shadow | NOT built: no card yet |
+- `tools/cutover`: built (#1799)
+- `tools/shadow-report` (pair `board`): built (#1800); board data not fed yet, see step 1
+- `tools/audit-board-writers`: built (#1822)
+- `tools/inventory-timers`: built (#1828)
+- `tools/check-no-long-claude`: built (#1848)
+- BREAK_GLASS guard in `tools/board`, `tools/doing`: built (#1835)
+- task-line and flag-file no-ops (plan step 7a): NOT built, no card yet
+- `modules/sync` runner feeding the board shadow: NOT built, no card yet
 
 A step that needs a part marked NOT built says "after" and the part. Until then do not run it.
 
