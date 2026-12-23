@@ -16,7 +16,13 @@
 # The installers are named in unit-installers.list beside them (#1144;
 # tools/deploy-main reads the same list).
 # Test hooks: HOME (user dir root), DRIFT_MODULES (dir of units),
-# DRIFT_INSTALLERS (dir of the installers + list), DRIFT_RENDER_PATH.
+# DRIFT_INSTALLERS (dir of the installers + list), DRIFT_RENDER_PATH,
+# DRIFT_ALLOW (allow file).
+# Also (#2496): a regular unit file directly in the user dir that no
+# module ships, no listed installer renders and the allow file
+# (check-unit-drift.allow: one name per line, # comments) does not
+# name is an orphan: "orphan unit: NAME (no repo source)". Alert
+# only: nothing is disabled or deleted.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 mods=${DRIFT_MODULES:-$here/../../..}
@@ -66,5 +72,17 @@ while read -r i; do
     cmp -s "$f" "$udir/$u" || { echo "$u differs from $i"; bad=1; }
   done
 done <"$list"
-[ $bad = 0 ] && echo "unit drift: $n installed module units match, no drop-ins"
+allow=${DRIFT_ALLOW:-$here/check-unit-drift.allow}
+known=$( { printf '%s\n' "$names"
+  find "$rt" -type f -exec basename {} \;
+  [ -f "$allow" ] && sed 's/#.*//; s/[[:space:]]//g; /^$/d' "$allow"
+} | sort -u)
+for f in "$udir"/*.service "$udir"/*.timer "$udir"/*.path \
+  "$udir"/*.socket "$udir"/*.target; do
+  if [ ! -f "$f" ] || [ -L "$f" ]; then continue; fi
+  u=$(basename "$f")
+  printf '%s\n' "$known" | grep -qxF -- "$u" && continue
+  echo "orphan unit: $u (no repo source)"; bad=1
+done
+[ $bad = 0 ] && echo "unit drift: $n installed module units match, no drop-ins, no orphans"
 exit $bad

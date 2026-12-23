@@ -75,4 +75,17 @@ t "14 gh shim first on caller PATH -> ok" 0 "5 installed"
 PATH=$OLD
 [ ! -e "$T/home/.local/state" ] && [ ! -e "$T/home/.config/claude-setup" ] \
   && echo "ok   15 renderer touched no state/config" || { echo "FAIL 15"; fails=$((fails+1)); }
+# --- orphan units (#2496): fresh install = shipped + rendered units
+printf 'ok.timer  # comment\n# z.timer\n' > "$T/allow"
+export DRIFT_ALLOW="$T/allow"
+fresh; printf '[Timer]\n' > "$U/z.timer"
+t "16 orphan unit -> named, fails" 1 "^orphan unit: z.timer (no repo source)\$"
+fresh; printf '[Timer]\n' > "$U/ok.timer"
+t "17 allowed unit -> ok" 0 "no orphans"
+fresh; ln -s /dev/null "$U/masked.service"; mkdir "$U/sub.target"
+mkdir "$U/timers.target.wants"; ln -s ../x.timer "$U/timers.target.wants/x.timer"
+t "18 symlink, subdir -> ok" 0 "no orphans"
+fresh; printf '[Timer]\n' > "$U/z.timer"; printf '[Path]\n' > "$U/y.path"
+t "19 two orphans, two lines" 1 "^orphan unit: y.path"
+[ "$(printf %s "$out" | grep -c '^orphan unit:')" = 2 ] && echo "ok   19b both named" || { echo "FAIL 19b: $out"; fails=$((fails+1)); }
 [ "$fails" = 0 ] && echo "all ok" || { echo "$fails failed"; exit 1; }
