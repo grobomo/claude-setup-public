@@ -48,4 +48,12 @@ cc; check "two blank lines then list: entries read" '[ $? -eq 0 ] && eval "$V"'
 printf '%s\n' "$Q" 'Evidence:' 'see below' "1. tools/doing" "2. $REL" > "$T/reply"
 cc; check "text line between: list not read" '[ $? -eq 0 ] && ! eval "$V"'
 unset REWORD
+# #2468: a short quote equal to a whole line passes the prepass
+printf '%s\n' "passed 25, failed 0" "x passed 25, failed 0 y" > "$EV"
+REWORD=1; export REWORD
+printf '%s\n' '- "passed 25, failed 0" (evidence 1)' "Evidence: $REL" > "$T/reply"
+cc; check "short whole-line quote, reworded: allow" '[ $? -eq 0 ]'
+printf '%s\n' "x passed 25, failed 0 y" > "$EV"
+unset REWORD
+cc; check "short quote that is part of a line: refused" '[ $? -eq 1 ]'
 echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]

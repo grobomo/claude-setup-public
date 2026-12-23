@@ -88,3 +88,4 @@ Backup size on the VPS: not measured yet (needs the VPS; step 7).
   `units/restore-preflight.timer`: the daily restore preflight.
 - `units/restore-preflight-failed.service`: runs only through
   OnFailure= of the preflight; calls `alert-preflight-failed`.
+- `units/README.md`: what each unit in that folder does.

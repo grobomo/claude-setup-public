@@ -260,9 +260,42 @@ def gate_open(repo, gate, issues, cache):
     return cache[gate]
 
 
+NOT_INSTALLED = os.environ.get("WQN_NOT_INSTALLED", os.path.join(
+    HERE, "..", "modules", "claude", "continuous-work", "not-installed-units.txt"))
+
+
+def not_installed_units():
+    """#2469: {UNIT: (card, why)} from not-installed-units.txt (UNIT CARD
+    REASON per line): units left uninstalled on purpose until CARD ships."""
+    out = {}
+    try:
+        with open(NOT_INSTALLED) as f:
+            for line in f:
+                w = line.split(None, 2)
+                if len(w) >= 3 and not w[0].startswith("#"):
+                    out[w[0]] = (w[1], w[2].strip())
+    except OSError:
+        pass
+    return out
+
+
+def card_state(repo, n, issues, cache):
+    """#2469: OPEN, CLOSED or None (unreadable). Issues list first, then
+    one api read per card, like gate_open."""
+    if n not in cache:
+        st = [i.get("state") for i in issues if str(i.get("number")) == n]
+        if not st:
+            r = gh_json("api", f"repos/{repo}/issues/{n}", "--jq", "{state} | @json")
+            st = [r[0].get("state")] if r else []
+        cache[n] = str(st[0]).upper() if st and st[0] else None
+    return cache[n]
+
+
 def unit_state(unit):
     """(ok, words): long-running service active, oneshot not failed,
-    timer active. User manager first, then the system one. A unit retired
+    timer active. A unit listed in not-installed-units.txt (#2469) is
+    not flagged for being absent while its card is open (see main loop).
+    User manager first, then the system one. A unit retired
     on purpose (#2050) is judged by the unit that runs its job now."""
     new = retired_units().get(unit)
     if new:
@@ -512,6 +545,7 @@ def run(dry=False):
         return cols[0]
     known = known_units()
     off_until, gates = off_until_units(), {}
+    waits, wstate = not_installed_units(), {}
     alerted = load_alerted()
     alerts, keep = [], {}
     for n, hours, since, due in cards:
@@ -537,6 +571,14 @@ def run(dry=False):
             if (not ok and w == "inactive" and gate
                     and gate_open(repo, gate[0], issues, gates)):
                 units[k] = (u, True, f"off on purpose until #{gate[0]} ({gate[1]})")
+        for k, (u, ok, w) in enumerate(units):  # #2469: not installed on purpose
+            wait = waits.get(u)
+            if not ok and w == "not installed here" and wait:
+                cs = card_state(repo, wait[0], issues, wstate)
+                if cs == "OPEN":
+                    units[k] = (u, True, f"not installed on purpose (waits on #{wait[0]})")
+                elif cs == "CLOSED":
+                    units[k] = (u, False, f"not installed here; listed as waiting on #{wait[0]}, which is closed")
         prref = []
         when, dtext = deploy_time(prs_repo, n, prref)
         # #2220: count errors since the last note (or deploy, if later),

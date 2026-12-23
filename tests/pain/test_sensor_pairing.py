@@ -43,6 +43,8 @@ def problems(cat, sensor_dir=SENSORS, unpaired=UNPAIRED):
         elif not os.access(p, os.X_OK):
             out.append("%s: sensor %s is not executable" % (kind, s))
     for f in sorted(os.listdir(sensor_dir)):
+        if f == "README.md":  # docs, not a sensor (#2454)
+            continue
         if f in named and f in unpaired:
             out.append("%s: named by %s, drop it from UNPAIRED" % (f, named[f]))
         elif f not in named and f not in unpaired:
