@@ -13,7 +13,8 @@ sys.path.insert(0, os.path.join(ROOT, "modules", "pain"))
 import verify  # noqa: E402
 
 BUILT = {"past_due": "past-due", "unsaved_work": "unsaved-work",
-         "session_overrun": "session-overrun"}
+         "session_overrun": "session-overrun",
+         "data_wiped": "data-wiped", "unchecked_push": "unchecked-push"}
 
 
 def run(name, env):
