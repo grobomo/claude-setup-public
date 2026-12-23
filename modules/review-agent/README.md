@@ -35,7 +35,7 @@ This folder is protected (CODEOWNERS and the auto-review guard): a PR that chang
 - `brief-manager-pr.timer`: runs the service every 5 min.
 - `tests/`: the test, `tests/test_brief_manager_pr.sh`.
 
-## First-time steps
+## First steps
 
 1. `cp modules/review-agent/brief-manager-pr.{service,timer} ~/.config/systemd/user/`
 2. `systemctl --user daemon-reload`
