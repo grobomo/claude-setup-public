@@ -3,7 +3,7 @@
 
 A systemd drop-in for `clock.service` (#2094). It is a drop-in so the unit pinned by wiki/queue/2073.steps stays byte-equal. A draft: not installed. Install target: `/etc/systemd/system/clock.service.d/`.
 
-- `jobs.conf`: sets `CLOCK_JOBS_DIR` (the repo's [../jobs.d/](../jobs.d/README.md)), `CLOCK_STATE_DIR`, `SHIP_DIR` and `SHIP_TIMEOUT`; reads host values (HUB_DB, VPS_HOST, SHIP_SSH_KEY, THIRD_WATCHER_URL_FILE) from the optional root-owned `/etc/clock/jobs.env`, never from the repo; raises `TimeoutStartSec` to 180.
+- `jobs.conf`: sets `CLOCK_JOBS_DIR` (the repo's [../jobs.d/](../jobs.d/README.md)), `CLOCK_STATE_DIR`, `SHIP_DIR` and `SHIP_TIMEOUT`; reads host values (HUB_DB, VPS_HOST, SHIP_SSH_KEY, THIRD_WATCHER_URL_FILE, PUSH_SUBS_FILE, DEADMAN_SUBS_SEND_CMD) from the optional root-owned `/etc/clock/jobs.env`, never from the repo; raises `TimeoutStartSec` to 240.
 
 ## Change it
 

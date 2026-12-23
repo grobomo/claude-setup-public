@@ -1,0 +1,9 @@
+#!/bin/bash
+# Clock job (#2524): hourly retry of the push-subs.json
+# copy to the VPS (was send-push-subs.timer). A run with
+# no change sends nothing (modules/deadman/send-push-subs).
+# Off (silent, exit 0) until /etc/clock/jobs.env sets
+# PUSH_SUBS_FILE and DEADMAN_SUBS_SEND_CMD.
+[ -n "$PUSH_SUBS_FILE" ] && [ -n "$DEADMAN_SUBS_SEND_CMD" ] || exit 0
+here=$(cd "$(dirname "$0")" && pwd)
+exec "$here/../../deadman/send-push-subs"

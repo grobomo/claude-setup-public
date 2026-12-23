@@ -69,7 +69,8 @@ class JobsDir(unittest.TestCase):
         names = [ln.split("\t")[0]
                  for ln in r.stdout.splitlines()]
         self.assertEqual(names,
-                         ["ship-backup", "third-watcher-ping"])
+                         ["send-push-subs", "ship-backup",
+                          "third-watcher-ping"])
         self.assertNotIn("ERROR", r.stdout)
 
     def test_one_tick_ships_once_ping_silent(self):
