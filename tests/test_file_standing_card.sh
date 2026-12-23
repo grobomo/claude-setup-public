@@ -124,4 +124,29 @@ chk "B12 exit 3 (twin): rc 0, recorded as filed #55 (twin)" '[ $RC = 0 ] && [[ $
 STANDING_LIST=$T/empty.md r --apply
 chk "B13 next run files j3, not j2 again" '[[ $OUT == "filed j3"* ]] && [ "$(grep -c "Job 2" "$T/log")" = 1 ]'
 export ROUTE_BOARD_CMD=$T/board
+export BACKLOG_LIST=$T/none
+# #2419: 12-22 twins: same title filed twice (planner entry back under
+# a new id; a body with no file path passes the board twin check)
+cat >"$T/pl1.md" <<'XEOF'
+## p1
+- title: Same job
+Plan: do it
+XEOF
+sed 's/^## p1/## p1b/' "$T/pl1.md" >"$T/pl2.md"
+rm -f "$T/st.json"; : >"$T/log"
+STANDING_LIST=$T/empty.md PLANNER_BACKLOG=$T/pl1.md r --apply
+STANDING_LIST=$T/empty.md PLANNER_BACKLOG=$T/pl2.md STANDING_NOW=1000075 r --apply
+chk "D1 second run, same title, new id: one card" '[ "$(grep -c "Same job" "$T/log")" = 1 ]'
+STANDING_LIST=$T/empty.md PLANNER_BACKLOG=$T/pl2.md STANDING_NOW=1009000 STANDING_OPEN=900 r --apply
+chk "D2 an hour later, card 900 still open: still one card" '[ "$(grep -c "Same job" "$T/log")" = 1 ]'
+STANDING_LIST=$T/empty.md PLANNER_BACKLOG=$T/pl2.md STANDING_NOW=1009000 r --apply
+chk "D3 card closed: the title may be filed again" '[ "$(grep -c "Same job" "$T/log")" = 2 ]'
+# lock: two runs at once, slow board -> one card
+cat >"$T/slow" <<'XEOF'
+#!/bin/bash
+sleep 1; exec "$RT/board" "$@"
+XEOF
+chmod +x "$T/slow"; rm -f "$T/st.json"; : >"$T/log"
+for i in 1 2; do ROUTE_BOARD_CMD=$T/slow STANDING_LIST=$T/empty.md PLANNER_BACKLOG=$T/pl1.md python3 -I "$S" --apply >/dev/null 2>&1 & done; wait
+chk "D4 two runs at once: one card per title" '[ "$(grep -c "Same job" "$T/log")" = 1 ]'
 echo "passed $P failed $F"; [ "$F" = 0 ]

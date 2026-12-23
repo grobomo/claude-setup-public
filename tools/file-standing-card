@@ -24,7 +24,7 @@ Env (tests fake these): STANDING_LIST (the list), BACKLOG_LIST, PLANNER_BACKLOG,
 (default tools/board), STANDING_OPEN (comma list of open card numbers:
 a job whose last-filed card is still open is skipped, #994). Never uses the manager label (decision 0087).
 """
-import json, os, re, shlex, subprocess, sys, tempfile, time
+import fcntl, json, os, re, shlex, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -73,7 +73,8 @@ def parse_backlog(text, state=()):
 def load_state():
     try:
         with open(STATE, encoding="utf-8") as f:
-            return {str(k): int(v) for k, v in json.load(f).items()}
+            return {str(k): (v if k.startswith("title:") else int(v))
+                for k, v in json.load(f).items()}
     except (OSError, ValueError, AttributeError):
         return {}
 
@@ -90,6 +91,21 @@ def due(items, state, now, open_cards=()):
     return None
 
 
+RECENT_S = 3600  # #2419: a title filed this recently counts as open
+
+
+def title_taken(state, title, now, open_cards):
+    """#2419: a card with this exact title is open (its number is in
+    open_cards) or was filed < RECENT_S ago (the open list can lag).
+    Catches planner entries that come back under a new id, and bodies
+    with no file path (the board twin check needs one, #1641)."""
+    rec = state.get("title:" + title.strip().lower())
+    if not isinstance(rec, list) or len(rec) != 2:
+        return False
+    card, when = rec
+    return card in open_cards or now - when < RECENT_S
+
+
 def save_state(state):
     os.makedirs(os.path.dirname(STATE), exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(STATE))
@@ -99,6 +115,15 @@ def save_state(state):
 
 
 def main(argv):
+    """#2419: one run at a time (flock): two overlapping router ticks
+    both read the state before either saved it."""
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    with open(STATE + ".lock", "w") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        return run_once(argv)
+
+
+def run_once(argv):
     apply = "--apply" in argv
     now = int(os.environ.get("STANDING_NOW") or time.time())
     try:
@@ -109,14 +134,16 @@ def main(argv):
         return 1
     state = load_state()
     open_cards = {int(x) for x in re.findall(r"\d+", os.environ.get("STANDING_OPEN", ""))}
-    it = due(items, state, now, open_cards)
+    free = [i for i in items if not title_taken(state, i["title"], now, open_cards)]
+    it = due(free, state, now, open_cards)
     backlog = False
     if not it:
         todo = []
         for path in (BACKLOG, PLANNER):  # #999: hand-written first
             try:
                 with open(path, encoding="utf-8") as f:
-                    todo += parse_backlog(f.read(), state)
+                    todo += [i for i in parse_backlog(f.read(), state)
+                             if not title_taken(state, i["title"], now, open_cards)]
             except OSError:
                 pass
         if not todo:
@@ -136,6 +163,8 @@ def main(argv):
         return 1
     state[("backlog:" if backlog else "") + it["id"]] = now
     m = twin or re.search(r"#(\d+)", r.stdout)
+    if m:
+        state["title:" + it["title"].strip().lower()] = [int(m.group(1)), now]
     if twin:
         save_state({**state, **({it["id"] + "@card": int(m.group(1))} if not backlog else {})})
         print(f"filed {it['id']}: - filed: #{m.group(1)} (twin)")
