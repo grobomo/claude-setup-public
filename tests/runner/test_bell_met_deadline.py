@@ -11,6 +11,8 @@ EVENTS = []
 
 
 def fake_call(sock, method, path, body=None, token="runner", timeout=5):
+    if path.startswith("/events?limit=0"):
+        return 200, {"events": [], "last_id": 0}
     if path.startswith("/events"):
         return 200, {"events": EVENTS}
     if path.startswith("/journal"):
