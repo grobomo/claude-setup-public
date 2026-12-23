@@ -17,6 +17,18 @@ router here --ssh--> ctl@SERVER
   `measure-worker-busy` reads it. It counts run steps only (not du or rules-sync), ends a crash-open run at the next start, and `--causes` prints idle minutes per router state from `router-worker-ticks.jsonl` (one row per worker per tick, bounded to 1 MB).
 - `worker-launch`: runs as the worker (through one sudo rule). It owns all of the worker's route files, so the control account never reads a worker's home. One run per worker at a time (a lock held for the whole run). It starts claude through `choom -n 600 --` (#814, util-linux) so a remote OOM kill hits a worker, not the manager; `ROUTE_OOM_ADJ` 0 or empty turns it off, no choom means a plain start plus a line in CARD.err. Check: `cat /proc/PID/oom_score_adj` for the claude PID. Changes reach the host by a deploy-fleet request in `wiki/queue/deploy-requests.json` (tag `remote_workers`).
 
+## First steps
+
+Read the script header, then run the safe tests (no root needed):
+
+```
+cd modules/remote-workers
+sed -n 1,40p worker-ctl
+T=tests
+bash $T/test_worker_launch_status.sh
+bash $T/test_worker_launch_oom_adj.sh
+```
+
 ## First-time install (step 3, as root)
 
 Preferred: the vps-builder role `vps_remote_workers` (tag `remote_workers`, run by the deploy-fleet workflow; decision 0062) does all of this. Manual steps, for reference:

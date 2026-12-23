@@ -62,7 +62,7 @@ Test: `tests/test_dev_app.sh` (both apps at once, separate state, a chat sent on
 Reachable only over WireGuard (modules/network/wireguard): it listens
 on 10.20.30.1:8080 only (BIND), and refuses to listen on all addresses.
 
-## First-time steps
+## First steps
 
 ```
 C=~/.config/claude-setup

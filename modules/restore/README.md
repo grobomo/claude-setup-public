@@ -5,6 +5,17 @@
 
 `receive-backup` stores hub backups on the VPS. It is an ssh forced command: the key can only hand it a backup (plan `wiki/plans/rebuild-phase-7.md` section 1, step 1a).
 
+## First steps
+
+Read the receiver header, then run its test:
+
+```
+cd modules/restore
+sed -n 1,30p receive-backup
+cd ../../tests/restore
+python3 -I test_receive_backup.py
+```
+
 ## Input
 
 stdin: a gzip tar with exactly two regular files, bare names, same TICK:
