@@ -2,6 +2,21 @@
 
 Flags drift of security boundaries (receptionist tool limits, Claude settings and hooks, listening ports, timers, token file modes) against a baseline the user approved. Flag only: it never reverts anything. Plan: [wiki/plans/security-guard.md](../../../wiki/plans/security-guard.md).
 
+## Parts
+- `check-security-drift.py`: the guard itself: `snapshot`, `baseline`, `check`, `intent`, `activity`, `verify-log`.
+- `manifest.json`: the list of boundaries to hash (see Manifest below).
+- `read-repo-visibility.py`: feeds the `repo-visibility` entry (listed vs actual repo visibility).
+- `activity_scan.py`: pure matcher that turns agent transcripts and log files into actions and checks them against the rules; the state and log are kept by `check-security-drift.py activity`.
+- `activity-rules/`: the JSON rule files `activity_scan.py` reads (its own README lists them).
+- `claude-guard-root-scan.py`: the root scan (phase 3), run as root from a system timer.
+- `claude-guard-root-scan.service`, `claude-guard-root-scan.timer`: the system units that run the root scan every 15 min.
+- `claude-guard.rules`: auditd rules that watch sudoers, `/usr/local/sbin` and sshd config for the root scan.
+- `install-root-scan.sh`: root installer (and `--undo`) for the root scan.
+- `claude-guard-approve-anchor.py`: root tool that records a TOTP-approved baseline anchor (phase 4).
+- `install-security-guard.sh`: user installer: env file, units and timer.
+- `run-security-guard.service`, `run-security-guard.timer`: the user units that run `check` every 15 min.
+- `tests/`: offline tests (see Tests below) and the helper `run-guard-with-anchor.py`.
+
 ## First time
 ```
 cd modules/monitoring/security-guard

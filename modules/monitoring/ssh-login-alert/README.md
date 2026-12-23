@@ -20,6 +20,19 @@ Safe by design: nothing changes in sshd or PAM, so it cannot block or
 break a login. Alerts hold IPs and usernames: the installer refuses a
 public repo.
 
+## Parts
+- `post-ssh-logins.py`: reads sshd's journal since a cursor and posts one comment per run.
+- `install-ssh-login-alert.sh`: user installer: units and timer for the alert.
+- `login-alerts.service`, `login-alerts.timer`: the user units that run the alert every minute.
+- `login-alerts-failed.service`: started when `login-alerts.service` fails; leaves the cause for the health check.
+- `copy-sshd-accepted.py`: root job that copies only sshd "Accepted" lines to a file the alert can read.
+- `install-sshd-accepted-copy.sh`: root installer for the copier and the folded root timer.
+- `run-login-jobs`: runs several small jobs in order under one lock, from one timer and service.
+- `login-root-jobs.service`, `login-root-jobs.timer`: the root units (every 30 s) that run the copier and the WireGuard snapshot.
+- `login-root-jobs-failed.service`: started when `login-root-jobs.service` fails; writes the cause to the journal.
+- `check-login-root-jobs.sh`: read-only check that the root timer is active, after the root install.
+- `tests/`: offline tests for the scripts above.
+
 ## First time
     cd ~/claude-setup/modules
     cd monitoring/ssh-login-alert

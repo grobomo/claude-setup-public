@@ -3,6 +3,15 @@
 Daily snapshot of your Claude Code configs into a **private** GitHub repo, so a new server
 can get them back. Only files that changed are committed, with history.
 
+## Parts
+- `save-personal-configs.py`: makes the snapshot: copies the files, scans them, commits changes.
+- `save-personal-configs.service`, `save-personal-configs.timer`: the user units that run it daily.
+- `install-config-snapshot.sh`: checks everything, installs the timer and runs one snapshot.
+- `restore-personal-configs.py`: puts a snapshot back on a new server (dry run, then `--apply`).
+- `send-client-configs.sh`: runs on the client device and copies its files to the server.
+- `send-client-configs-daily.sh`: wrapper that sends once a day from the client's profile.
+- `tests/`: offline tests for these scripts.
+
 ## What is saved
 
 From your home folder: `~/.claude/settings.json`, `~/.claude/CLAUDE.md`,

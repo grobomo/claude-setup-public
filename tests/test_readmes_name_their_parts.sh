@@ -76,6 +76,8 @@ modules/claude/continuous-work/stop-rules/README.md	top	modules/claude/continuou
 modules/claude/continuous-work/flow-actions/README.md	top	modules/claude/continuous-work/flow-actions	any
 modules/claude/role-agents/roles/README.md	top	modules/claude/role-agents/roles	any
 modules/monitoring/security-guard/activity-rules/README.md	top	modules/monitoring/security-guard/activity-rules	any
+modules/monitoring/security-guard/README.md	top	modules/monitoring/security-guard
+modules/monitoring/ssh-login-alert/README.md	top	modules/monitoring/ssh-login-alert
 modules/monitoring/cleanups/README.md	top	modules/monitoring/cleanups
 modules/monitoring/disk-monitor/README.md	top	modules/monitoring/disk-monitor
 modules/monitoring/health-checks/README.md	top	modules/monitoring/health-checks
@@ -92,6 +94,7 @@ modules/claude/gsu-run/shell/README.md	top	modules/claude/gsu-run/shell	any
 modules/claude/lock/bashrc.d/README.md	top	modules/claude/lock/bashrc.d	any
 modules/claude/research/skills/README.md	top	modules/claude/research/skills	any
 modules/watchdog/checks.d/README.md	top	modules/watchdog/checks.d	any
+modules/backup/config-snapshot/README.md	top	modules/backup/config-snapshot
 modules/backup/restic/README.md	gtop	modules/backup/restic
 modules/clock/clock.service.d/README.md	gtop	modules/clock/clock.service.d
 modules/clock/jobs.d/README.md	gtop	modules/clock/jobs.d
