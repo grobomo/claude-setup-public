@@ -15,6 +15,10 @@ using the scanner and rules your distro ships. **Scan only: changes no settings.
 Supported: RHEL family with dnf (content file `ssg-<id><major>-ds.xml`). Tested in CI on
 AlmaLinux 10. Why this content and not a GitHub hardening script: decision 0009.
 
+## Parts
+- `scan-cis-compliance.sh`: installs the scanner if missing, runs the benchmark scan and saves the results.
+- `tests/`: test of the scan script.
+
 ## First-time steps
 
 Close Claude first on small servers. Then:
