@@ -106,37 +106,48 @@ Delete in step 9 (the `COLUMN_LABEL_WRITES` set): `now`, `answered`, `sync-now`,
 
 ## Verification
 
-Run on main when edited (2026-12-22). Real output:
+Run on main when edited (2026-12-22). Output is cut to 38 columns
+(`cut -c1-38`) for the page width rule. `CW` is
+`modules/claude/continuous-work`.
 
-Path check: every backticked file name on this page is in `git ls-files`:
+Path check: every backticked file name on this page is in
+`git ls-files` (each name tested with a loop, one OK or
+MISSING per name, counted):
 
 ```
-$ for p in <each backticked *.py *.sh *.service *.timer *.conf name>; do
->   git ls-files | grep -qE "(^|/)$(basename $p)$" && echo "OK $p" || echo "MISSING $p"; done | cut -d' ' -f1 | sort | uniq -c
+$ ... | cut -d' ' -f1 | sort | uniq -c
      41 OK
 ```
 
 (no MISSING line)
 
-The `recall-notes.py` check:
+The `recall-notes.py` check (section A):
 
 ```
-$ git grep -n -iE "task-line|task_line|status/" -- '*recall-notes.py'
-modules/claude/continuous-work/recall-notes.py:13:  write-task-line-from-transcript.py: Bash descriptions, base names,
-modules/claude/continuous-work/recall-notes.py:88:    mod = load("write-task-line-from-transcript.py")
-$ git grep -l "write-task-line-from-transcript" -- . ':!wiki' ':!*.md'
-modules/claude/continuous-work/recall-notes.py
-modules/claude/continuous-work/task-line-writer.service
-modules/claude/continuous-work/tests/test_task_line_now_626.sh
-modules/claude/continuous-work/tests/test_task_line_writer_switch.sh
-modules/claude/continuous-work/tests/test_write_task_line.sh
-tools/local-tests.d/task-line-switch-1728.conf
+$ cd CW
+$ git grep -n -iE "task-line|status/" \
+>   -- recall-notes.py | cut -c1-38
+recall-notes.py:13:  write-task-line-
+recall-notes.py:88:    mod = load("wri
+$ git grep -l write-task-line-from \
+>   -- ../../.. ':!*.md' | sed 's|.*/||'
+recall-notes.py
+task-line-writer.service
+test_task_line_now_626.sh
+test_task_line_writer_switch.sh
+test_write_task_line.sh
+task-line-switch-1728.conf
 ```
+
+Line 88 loads the writer script and calls `steps()`.
 
 The `tools/board` counts (section D):
 
 ```
-$ git grep -hoE "tools/board [a-z-]+" -- modules tools ':!*test*' ':!tests' | sort | uniq -c | sort -rn | head -10
+$ git grep -hoE "tools/board [a-z-]+" \
+>   -- modules tools ':!*test*' \
+>   ':!tests' | sort | uniq -c \
+>   | sort -rn | head -10
      15 tools/board add
       6 tools/board move
       5 tools/board cards-json
@@ -147,26 +158,24 @@ $ git grep -hoE "tools/board [a-z-]+" -- modules tools ':!*test*' ':!tests' | so
       2 tools/board snapshot
       2 tools/board runs
       2 tools/board ensure
-$ git grep -l "tools/board" | wc -l
+$ git grep -l tools/board | wc -l
 232
 $ wc -l tools/board
 2475 tools/board
-$ git grep -n "COLUMN_LABEL_WRITES" tools/board | head -2
-tools/board:2355:COLUMN_LABEL_WRITES = {"now", "answered", "sync-now", "focus", "agent", "ensure-agent",
-tools/board:2375:    if cmd in COLUMN_LABEL_WRITES and not cutover.guard("board", "tools/board", cmd):
+$ git grep -n COLUMN_LABEL_WRITES \
+>   tools/board | cut -c1-38 | head -2
+tools/board:2355:COLUMN_LABEL_WRITES =
+tools/board:2375:    if cmd in COLUMN_
 ```
 
 Timers (section C):
 
 ```
-$ tools/inventory-timers | tail -4
-dry-run-reminder.timer	fold	clock	-
-clean-own-tmp.timer	fold	cleanups	-
-manager-reminders.timer	fold	clock	-
-watchdog.timer	keep	watchdog	-
-$ tools/inventory-timers 2>&1 >/dev/null | head -1   # summary is on stderr
+$ tools/inventory-timers 2>&1 \
+>   >/dev/null | head -1
 keep=12 unmarked=2
-$ tools/inventory-timers 2>/dev/null | cut -f2 | sort | uniq -c
+$ tools/inventory-timers 2>/dev/null \
+>   | cut -f2 | sort | uniq -c
       2 UNMARKED
      16 fold
      14 keep
