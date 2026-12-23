@@ -21,10 +21,13 @@ Server upkeep: OS updates, packages, root maintenance jobs and two reminder time
 
 ## Run the tests
 
-    bash modules/system/updates/tests/test_apply_system_updates.sh
-    bash modules/system/packages/tests/test_install_dev_tools.sh
-    bash modules/system/packages/tests/test_install_podman_and_man_pages.sh
-    for t in modules/system/maintenance/tests/test_*.sh; do bash "$t"; done
-    bash tests/test_network_system_readme.sh   # this README names every part
+    cd modules/system/updates/tests
+    bash test_apply_system_updates.sh
+    cd ../../packages/tests
+    for t in test_*; do bash $t; done
+    cd ../../maintenance/tests
+    for t in test_*; do bash $t; done
+    cd ../../../../tests
+    bash test_network_system_readme.sh
 
 Or run them all with `tools/run-local-tests`.

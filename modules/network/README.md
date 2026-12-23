@@ -15,9 +15,11 @@ VPN and private HTTPS for the server. Each part has its own README with the step
 
 ## Run the tests
 
-    bash modules/network/wireguard/tests/test_setup_wireguard_server.sh
-    bash modules/network/wireguard/tests/test_manage_wireguard_peers.sh
-    bash modules/network/private-ca/tests/test-private-ca.sh
-    bash tests/test_network_system_readme.sh   # this README names every part
+    cd modules/network/wireguard/tests
+    for t in test_*; do bash $t; done
+    cd ../../private-ca/tests
+    bash test-private-ca.sh
+    cd ../../../../tests
+    bash test_network_system_readme.sh
 
 Or run them all with `tools/run-local-tests`.
