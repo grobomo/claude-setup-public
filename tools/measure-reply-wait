@@ -7,7 +7,9 @@ Read-only (gh api GET only). Reads the card repo's comments of the
 last N hours (default 168) and the open cards. The user is the repo
 owner (ROUTE_OWNER, else the owner part of REPO). A user comment
 starts a wait; the first later comment on that card by anyone else
-ends it. Prints:
+ends it. An owner post that is ours (a speaker tag or a "How to
+test #N" post, tools/secretary ours(), #2260) is not the user's: it
+ends a wait and never starts one. Prints:
   reply: waits, in minutes, of answered user comments
   waiting: age now, in minutes, of user comments on open cards
            that nobody has answered yet
@@ -21,6 +23,18 @@ import json, math, os, shlex, subprocess, sys, time
 from datetime import datetime, timezone
 
 MIN_SAMPLES = 20
+
+
+def load_ours():
+    """tools/secretary ours(), loaded read-only (#2260): one rule
+    for "is this post ours", no copy to drift."""
+    import importlib.machinery as im, importlib.util as iu
+    p = os.path.join(os.path.dirname(os.path.realpath(__file__)),
+                     "secretary")
+    ld = im.SourceFileLoader("secretary_ro", p)
+    m = iu.module_from_spec(iu.spec_from_loader(ld.name, ld))
+    ld.exec_module(m)
+    return m.ours
 
 
 def ts(s):
@@ -75,21 +89,23 @@ def line(name, s):
         name, s["n"], s["p95"], s["max"])
 
 
-def waits(comments, owner, open_cards, now):
+def waits(comments, owner, open_cards, now, ours=None):
     """(reply minutes, waiting-now minutes). One wait per run of
     owner comments: it starts at the first, which is the longest."""
+    ours = ours or load_ours()
     by = {}
     for c in comments:
         u = c.get("issue_url") or ""
         t = ts(c.get("created_at"))
         if t is not None and u:
             by.setdefault(u.rsplit("/", 1)[-1], []).append(
-                (t, (c.get("user") or {}).get("login", "")))
+                (t, (c.get("user") or {}).get("login", ""),
+                 c.get("body") or ""))
     replies, waiting = [], []
     for num, cs in by.items():
         start = None
-        for t, who in sorted(cs):
-            if who == owner:
+        for t, who, body in sorted(cs):
+            if who == owner and not ours(body):
                 start = start if start is not None else t
             elif start is not None:
                 replies.append((t - start) / 60)
