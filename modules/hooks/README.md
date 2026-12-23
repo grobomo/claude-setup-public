@@ -1,0 +1,37 @@
+<!-- Index: modules/hooks README || what each hook file does, how to test it (#2369) -->
+# Hooks
+
+One Claude Code hook dispatcher for every role, plus two PostToolUse hooks for runner sessions. Not wired into any live settings yet (Phase 5). Plan context: [wiki/reports/rebuild-spike-1728.md](../../wiki/reports/rebuild-spike-1728.md).
+
+## Files
+
+- `dispatch.py`: the hook for every role. Reads the hook JSON on stdin and `CLAUDE_ROLE`, looks the role up in `policy.json` and answers allow (exit 0), deny (exit 2), context or count. Called by Claude Code as a hook command (not wired yet).
+- `policy.json`: the role table: one list of rows per role, plus `onFailure` (default block). `HOOK_POLICY` points `dispatch.py` at another file.
+- `shadow.py`: shadow mode (`HOOK_MODE=shadow`): `dispatch.py` logs "would deny" and allows. Imported by `dispatch.py`.
+- `bell.py`: PostToolUse hook in a runner session: tells the model about a new bell file the runner heartbeat wrote.
+- `context-size.py`: PostToolUse hook in a runner session: logs the context size and stops the run for a handoff when it is too big.
+- `lib/__init__.py`: makes `lib` a package. Empty.
+- `lib/policy.py`: pure decision code for `dispatch.py`: loads a table, matches rows, holds the safe default for unknown roles.
+- `lib/splitter.py`: command splitter for `lib/policy.py`, loaded from the old hook in modules/claude/continuous-work.
+
+## First time
+
+Nothing to install: Python 3 standard library only. Each script has its usage in its top docstring. Try one decision by hand:
+
+    H=modules/hooks
+    E=hook_event_name
+    J='{"'$E'":"PreToolUse"}'
+    P="python3 -I $H/dispatch.py"
+    echo "$J" | $P
+    echo "exit $?"
+
+## Tests
+
+    T=tests/hooks
+    python3 -I $T/test_dispatch.py
+    python3 -I $T/test_policy.py
+    python3 -I $T/test_replay.py
+    bash tests/test_hooks_bell.sh
+    bash tests/test_hooks_readme.sh
+
+`tools/run-local-tests` runs them when a file here changes. `tests/test_hooks_readme.sh` fails if a file git tracks here is not named above.
