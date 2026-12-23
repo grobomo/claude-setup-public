@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Producer for sensor tool-crash (#2299). Usage: tool-crash TOOL RC [LOGFILE]
+"""Producer for sensor tool-crash (#2299). No periodic source (#2317): TOOL and RC come from the
+caller, so it stays argument-only. Usage: tool-crash TOOL RC [LOGFILE]
 Prints {"tool", "rc", "log": last 2000 chars of LOGFILE} (the unit's
 last exit status and output). RC must be an integer; a missing LOGFILE
 that was named -> exit 1. Read only, writes no file."""
