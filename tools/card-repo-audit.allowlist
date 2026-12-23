@@ -1,3 +1,2 @@
 # Tools that fail tools/check-card-repo-audit today (#1687).
 # One 'path: reason' per line. Remove a line when you convert the tool.
-tools/board: reads cards without board_repo (B9b follow-up)
