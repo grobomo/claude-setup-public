@@ -117,6 +117,94 @@ Pending approval check (#1115): a card in "Pending approval" must have a pending
 
 `archive-done-cards.timer` (daily) runs `tools/board archive-done` (#802, decision 0084): Done cards whose issue is closed and older than 2 days are archived on the project, which keeps `board cards-json` short. Archive only, never deletes. Try it: `tools/board archive-done --dry-run`. Test: `tests/test_board_archive_done.sh`.
 
+## Parts
+
+Every tracked top-level file or folder, one bullet each (checked by `tests/test_claude_continuous_work_readme_parts.sh`).
+
+Hooks (Claude Code):
+- `block-sudo-probes.py`: PreToolUse; refuses `sudo -n true` window checks.
+- `block-user-systemd-verify.py`: PreToolUse; refuses `systemd-analyze --user verify` without its own XDG_RUNTIME_DIR.
+- `deny-pipeline-actions.py`: PreToolUse; the manager may not merge or approve by hand.
+- `deny-raw-gh-comment.py`: PreToolUse; the manager comments through `tools/secretary say`.
+- `guard-manager-ok.py`: guards the "Manager: OK" review.
+- `guard-protected-merge.py`: PreToolUse; a hand merge of a protected-path PR is denied.
+- `keep-working-on-stop.py`: Stop hook; tells Claude to go on.
+- `mark-board-working.sh`: UserPromptSubmit; a turn starts, so Claude is working.
+- `recall-notes.py`: auto-recall of lessons and decisions.
+- `record-claude-status.py`: PreToolUse; saves what Claude does now for the status line.
+- `remind-secretary-midturn.py`: PostToolUse; a count-only note that secretary items wait.
+- `require-task-line.py`: PreToolUse; no work before `tools/doing`.
+- `worker-p0-notice.py`: worker PreToolUse; delivers a P0 notice once.
+
+Scripts and data:
+- `install-continuous-work.sh`: installs hooks and units; `undo` removes them.
+- `install-worker-user-units.sh`: installs the worker user units before each run.
+- `worker-user-units.txt`: units every worker needs (`BASENAME MODULE_DIR`).
+- `not-installed-units.txt`: units not installed on purpose until a card ships.
+- `off-until-units.txt`: units left off until a gate card closes.
+- `retired-units.txt`: old units the installer removes.
+- `fleet-busy-fact.py`: formats the fleet busy fact for the session facts.
+- `render-workers-slice.sh`: prints `claude-workers.slice`, sized from RAM.
+- `restart-claude-work.sh`: planned restart with a handoff.
+- `run-ci-health.sh`: runs the CI health jobs under one lock.
+- `run-merge-sweep.sh`: retargets stacked PRs, merges green worker PRs.
+- `run-queue-ask.sh`: stages the approval queue ask.
+- `run-secretary.sh`: collect, qa-close, relay, triage.
+- `run-weekly-process-note.sh`: the weekly process note.
+- `show-session-facts.sh`: SessionStart; facts that change between sessions.
+- `start-claude-work.sh`: the watchdog start of the manager session.
+- `start-work`: starts the manager by hand.
+- `stop-message.txt`: the text the Stop hook sends.
+- `sweep-needs-you.py`: the needs-you sweep.
+- `wake-idle-claude.sh`: wakes an idle Claude.
+- `write-session-state.py`: writes a summary of the current session.
+- `write-stop-rules-bundle.sh`: joins `stop-rules/*.yaml` into one file.
+- `write-task-line-from-transcript.py`: sets the task line from the transcript.
+
+Systemd units (each timer starts the service of the same name):
+- `archive-done-cards.service`: archives old Done cards.
+- `archive-done-cards.timer`: daily.
+- `ci-health.service`: the CI health jobs.
+- `ci-health.timer`: starts ci-health.service.
+- `claude-flow.service`: the flow line.
+- `claude-flow.timer`: starts claude-flow.service.
+- `claude-merge-sweep.service`: the merge sweep.
+- `claude-merge-sweep.timer`: every 2 min.
+- `claude-route-now.service`: routes cards now.
+- `claude-route-now.timer`: starts claude-route-now.service.
+- `claude-wake.service`: the wake tick.
+- `claude-wake.timer`: starts claude-wake.service.
+- `claude-work.service`: the manager autostart.
+- `claude-work.timer`: boot + every 5 min.
+- `deploy-main.service`: deploys main after a merge.
+- `deploy-main.timer`: starts deploy-main.service.
+- `gh-limit-alert.service`: alerts near the GitHub rate limit.
+- `gh-limit-alert.timer`: starts gh-limit-alert.service.
+- `github-review.service`: queues the 6-hourly GitHub review.
+- `github-review.timer`: starts github-review.service.
+- `log-memory-hogs.service`: logs who fills swap.
+- `log-memory-hogs.timer`: starts log-memory-hogs.service.
+- `qa-notes.service`: writes the QA notes.
+- `qa-notes.timer`: every 10 min.
+- `queue-ask.service`: the approval queue ask.
+- `queue-ask.timer`: every 10 min.
+- `secretary.service`: the secretary run.
+- `secretary.timer`: every 2 min.
+- `sweep-needs-you.service`: the needs-you sweep.
+- `sweep-needs-you.timer`: hourly.
+- `task-line-writer.service`: the task line writer.
+- `task-line-writer.timer`: every 5 min.
+- `ux-walk.service`: the UX walk.
+- `ux-walk.timer`: starts ux-walk.service.
+- `ux-walk-trigger.service`: starts a UX walk.
+- `ux-walk-trigger.timer`: starts ux-walk-trigger.service.
+
+Folders and docs:
+- `README.md`: this page.
+- `flow-actions/`: actions the flow line starts on an alarm (own README).
+- `stop-rules/`: rules the Stop judge checks (own README).
+- `tests/`: tests of the hooks and scripts above.
+
 ## Safety
 
 - **Esc always wins:** Stop hooks do not run when you interrupt.

@@ -6,6 +6,7 @@ When an alarm of tools/flow-line fires, it runs `$FLOW_ACTIONS_DIR/ACTION ALARM`
 Each action starts its stage without waiting, does nothing if the stage already runs, exits 0 and logs one line to `~/.local/state/claude-setup/flow-actions.log`.
 
 ## Files
+- `README.md`: this page.
 - `run-flow-action.sh`: the real code, one case per action. Test hooks: FLOW_ACTION_SYSTEMCTL, FLOW_ACTION_SYSTEMD_RUN, FLOW_ACTION_BUSY, FLOW_ACTION_ENV.
 - `card-writer-tick`: starts one router pass (tools/route-cards-to-workers) as the transient unit flow-card-writer; skipped unless ROUTE_ENABLED=1 in claude-wake.env.
 - `card-writer-p0`: the same router pass, for the P0 alarm.
@@ -19,5 +20,5 @@ Each action starts its stage without waiting, does nothing if the stage already 
 2. Add a case for it in `run-flow-action.sh` that ends in `say`, so it always logs and exits 0.
 
 ## Check it worked
-- `bash tests/test_flow_line.sh` (from the repo root) passes.
+- Run `bash tests/test_flow_line.sh` (from the repo root): it passes.
 - After an alarm, the log above has a line `ACTION (ALARM): ...`.
