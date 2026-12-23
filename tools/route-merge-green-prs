@@ -783,15 +783,34 @@ class Sweep:
                         + f"\nFrom https://github.com/{self.repo}/pull/{n}"
                         " (merged; the review only advises, decision 0091).\n")
             lab = [a for x in self.p0_labels(card) for a in ("--label", x)]
-            arc, _ = call(self.board, "add", "Queued", title, "-F", tmp, *lab)
+            arc, _, aerr = call_err(self.board, "add", "Queued", title,
+                                    "-F", tmp, *lab)
+            fixtext = open(tmp, encoding="utf-8").read()
         finally:
             os.unlink(tmp)
-        if arc:
-            log(f"{who}: review follow-up card FAILED (rc {arc}); findings"
-                f" are in the saved review of PR {n}")
+        twin = re.search(r"#(\d+) looks like a twin", aerr)
+        if arc == 3 and twin:
+            # board add refused a twin: the fixes go on that card, no alert
+            crc, _, cerr = call_err(self.sec, "say", "--no-ask", "--as",
+                                    "L4 router", f"#{twin.group(1)}",
+                                    "Review follow-up (twin of this card):\n\n"
+                                    + fixtext)
+            if crc:
+                log(f"{who}: twin #{twin.group(1)} comment FAILED (rc {crc})"
+                    f"{why(cerr)}")
+                call(self.sec, "add-local", "alert",
+                     f"PR {n}: follow-up comment failed",
+                     f"Twin #{twin.group(1)} refused the card; comment failed"
+                     f" (rc {crc}){why(cerr)}. Fixes: {title}.")
+            else:
+                log(f"{who}: follow-up is a twin of #{twin.group(1)};"
+                    f" fixes posted there ({len(fixes)} fixes)")
+        elif arc:
+            log(f"{who}: review follow-up card FAILED (rc {arc}){why(aerr)};"
+                f" findings are in the saved review of PR {n}")
             call(self.sec, "add-local", "alert", f"PR {n}: follow-up card failed",
                  f"PR {n} merged with auto-review changes, but board add"
-                 f" failed (rc {arc}). Open the card by hand: {title}.")
+                 f" failed (rc {arc}){why(aerr)}. Open the card by hand: {title}.")
         else:
             log(f"{who}: review follow-up card opened ({len(fixes)} fixes)")
 
