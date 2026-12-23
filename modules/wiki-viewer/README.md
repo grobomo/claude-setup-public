@@ -34,3 +34,14 @@ with textContent.
 How to reach the pages from a phone: still open (plan, question 1).
 
 Tests: `tests/test_render_wiki_as_html.sh` (CI, AlmaLinux 10).
+
+## First steps
+
+```
+sudo dnf install python3-markdown
+cd modules/wiki-viewer
+P=render-wiki-as-html.py
+python3 -I $P ../../wiki ~/wiki-html
+```
+
+It worked if `~/wiki-html/index.html` exists and the exit code is 0. Then run `bash modules/wiki-viewer/tests/test_render_wiki_as_html.sh`.

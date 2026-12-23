@@ -31,3 +31,15 @@ Pure logic, no I/O: `reconcile(tasks, read, write)` projects hub tasks onto the 
 
 `compare(tasks, read, old_writes, at)` returns Phase 5 ledger rows (pair `board`, key `card:N`): match, differs, missing (old wrote, sync would not), extra (sync would write, old did not), unsafe (sync would touch a label it does not own). Pure; not wired to a live feed yet.
 - Test: `python3 -I tests/sync/test_shadow.py`. Scenario X1: `tests/harness/run-scenario board-one-writer` (`ROGUE=1` adds a second writer and must fail). The `tools/board` half runs once step 3a has merged.
+
+## First steps
+
+Not wired in yet: `shim.py` is interim and runs only when pair `builds` is new. To try one pass (needs a hub socket):
+
+```
+S=/run/hub/hub.sock
+python3 -I modules/sync/shim.py \
+  --socket $S --once
+```
+
+It worked if it exits 0 and `sync-shim.json` in the cutover state dir lists the moves. Then run `python3 -I tests/sync/test_shim.py`.
