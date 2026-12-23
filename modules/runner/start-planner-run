@@ -23,6 +23,7 @@ Exit 0 ok (posted, skipped or nothing to post), 1 error. Stdlib only.
 import argparse
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -60,8 +61,11 @@ def startable(cards, p0):
 
 
 def named(step, texts):
-    s = step.lower()
-    return any(s in t.lower() for t in texts)
+    """True if a text names the step as a whole word: B2 is not
+    named by a title about B21 (#2275)."""
+    pat = re.compile(r"(?<![a-z0-9])" + re.escape(step.lower())
+                     + r"(?![a-z0-9])")
+    return any(pat.search(t.lower()) for t in texts)
 
 
 def pick(items, cards, main_log):
