@@ -17,5 +17,7 @@ No hub answering: each pain is one stderr line (in the cleanups journal) and the
 - `label-issue-types.json`: manifest, `{"every": 4, "timeout": 120}`: every 4th tick (about hourly), kill after 120 s.
 - `finish-deploy-requests`: after a good apply run, moves request cards to Verify (`tools/finish-deploy-requests --latest`, under `flock -n`), replacing its 15-minute timer (#2529).
 - `finish-deploy-requests.json`: manifest, `{"every": 1, "timeout": 60}`: every cleanups run (about 15 min, the 900 s job interval), kill after 60 s.
+- `queue-ask`: stages the gsu plan and keeps one ask for the Pending approval cards (`run-queue-ask.sh`), replacing `queue-ask.timer` (#2528).
+- `queue-ask.json`: manifest, `{"every": 1, "timeout": 30}`: every cleanups run (about 15 min, the 900 s job interval), kill after 30 s.
 
 More jobs move here in later cards.

@@ -3,7 +3,7 @@
 # moved to Pending approval gets its gsu plan staged and ONE ask on
 # the "Approval queue" issue without anyone calling it by hand
 # (#671: queue-ask had no caller; the user typed gsu, "No sudo plan").
-# Run by queue-ask.timer every 10 min. queue-ask itself compares the
+# Run by the clock user job queue-ask (#2528), each cleanups run. queue-ask itself compares the
 # card-set hash with the last ask: same set -> no new comment.
 # Logs one line per run to $STATE_DIR/queue-ask.log. A failure gets
 # ONE secretary alert (local item); the next alert only when the

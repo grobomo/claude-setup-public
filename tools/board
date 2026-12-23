@@ -1777,7 +1777,7 @@ def qa_due():
 
 def queue_hint(number):
     """#683: say what happens to a card moved to Pending approval. A
-    steps file on origin/main -> queue-ask.timer stages it (every 10
+    steps file on origin/main -> the queue-ask clock job stages it (every 15
     min); only in the work tree -> not yet (#671: "plan queued", but
     nothing staged it). Read-only: no fetch, no queue-ask run."""
     repo = os.environ.get("BOARD_QUEUE_REPO") or os.path.join(  # tests
@@ -1788,7 +1788,7 @@ def queue_hint(number):
                              capture_output=True).returncode == 0
     if on_main:
         return (f"#{number}: {path} is on main: queue-ask will stage it "
-                "(queue-ask.timer, every 10 min; now: "
+                "(clock job queue-ask, every 15 min; now: "
                 "modules/claude/continuous-work/run-queue-ask.sh)")
     if os.path.exists(os.path.join(repo, path)):
         return (f"#{number}: {path} is not on origin/main yet: merge its "
