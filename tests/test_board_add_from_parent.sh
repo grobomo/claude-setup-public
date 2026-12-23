@@ -99,10 +99,10 @@ def c(n, t, l, st="OPEN", col="Queued"):
 for line in b.p0_label_gaps([c(54, "Parent", ["p0-of-54"]),
         c(60, "A (part of #54)", []), c(61, "B (part of #54)", ["p0-of-54"]),
         c(62, "C (part of #54)", [], "CLOSED", "Done"), c(63, "D (part of #51)", []),
-        c(51, "Other", [])]):
+        c(51, "Other", [])], "O/R"):
     print(line)
 PY
 )
-check "12 lint names #60 only" '[ "$out" = "#60 is part of #54 but lacks p0-of-54: gh issue edit 60 --add-label p0-of-54" ]'
+check "12 lint names #60 only" '[ "$out" = "#60 is part of #54 but lacks p0-of-54: gh issue edit 60 -R O/R --add-label p0-of-54" ]'
 
 echo "$pass passed, $fail failed"; [ "$fail" = 0 ]

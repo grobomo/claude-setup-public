@@ -1580,7 +1580,7 @@ def parent_p0_labels(repo, title, labels):
     return got
 
 
-def p0_label_gaps(every):
+def p0_label_gaps(every, repo="OWNER/REPO"):
     """#2310 lint: open cards titled "(part of #N)" whose parent N has a
     p0-of-M label they lack."""
     labs = {i["content"]["number"]: i.get("labels") or [] for i in every}
@@ -1596,7 +1596,7 @@ def p0_label_gaps(every):
             if want:
                 n = i["content"]["number"]
                 out.append(f"#{n} is part of #{p} but lacks {want[0]}: "
-                           f"gh issue edit {n} --add-label {want[0]}")
+                           f"gh issue edit {n} -R {repo} --add-label {want[0]}")
                 break
     return out
 
@@ -2310,7 +2310,7 @@ def lint(b, days=None, now=None):
             if likely_twin((r1["title"], r1["body"]), (r2["title"], r2["body"])):
                 out.append(f"#{n1} and #{n2} look like twins (same file, same key terms): "
                            f"{r1['title']!r} / {r2['title']!r}")
-    out += p0_label_gaps(every)  # #2310
+    out += p0_label_gaps(every, b.c["REPO"])  # #2310
     for line in out:
         print(line)
 
