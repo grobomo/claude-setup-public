@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""Sensor duplicate_post (RCA 0003, #2278). Exit 0 = no duplicate post.
+Reads PAIN_POSTS_FILE: JSON {"posts": [{"task", "step", "issue", "body"}]}
+(a hub journal or outbox listing). Read only. Exit 1 when two posts share
+one idempotency key (task + step) or one body on the same issue. Missing or
+bad input -> exit 1 (the pain cannot be shown gone). Arg 1 is ignored.
+Raise call (run by the responder, not here):
+  pain-raise --source rca.0003 --kind duplicate_post --subject "relay reply"
+"""
+import json, os, sys
+
+try:
+    with open(os.environ["PAIN_POSTS_FILE"]) as f:
+        rows = json.load(f)["posts"]
+    seen, dup = set(), []
+    for p in rows:
+        keys = [("key", p["task"], p["step"]), ("body", p["issue"], p["body"])]
+        hit = [k for k in keys if k in seen]
+        seen.update(keys)
+        if hit:
+            dup.append("%s/%s" % (p["task"], p["step"]))
+except (KeyError, OSError, ValueError, TypeError):
+    sys.exit(1)
+if dup:
+    print("duplicate post: " + " ".join(dup)[:500])
+    sys.exit(1)
+sys.exit(0)
