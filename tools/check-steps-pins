@@ -4,7 +4,8 @@
 For each wiki/queue/*.steps, the gsu-file SRC paths are the only files
 that reach /opt. Fail if a pinned python file imports a repo module that
 is not pinned (by import, or by path via
-importlib.util.spec_from_file_location(NAME, os.path.join(HERE, ...))
+importlib.util.spec_from_file_location or
+importlib.machinery.SourceFileLoader(NAME, os.path.join(HERE, ...)),
 with HERE the file's own folder, #2376), or a pinned shell file sources/execs a repo file that is
 not pinned. Reads code with ast / text only; runs nothing.
 Exit 0 all pass, 1 any fail, 2 usage.
@@ -56,7 +57,9 @@ def py_missing(root, src, pinned):
             yield f"note: {src}: a load by path could not be resolved, skipped"
             continue
         dest = os.path.normpath(os.path.join(os.path.dirname(src), rel))
-        if os.path.isfile(os.path.join(root, dest)) and dest not in pinned:
+        if dest.split(os.sep)[0] == "..":
+            yield f"{src}: loads {dest} by path -> outside the repo"
+        elif os.path.isfile(os.path.join(root, dest)) and dest not in pinned:
             yield f"{src}: loads {dest} by path -> not pinned"
 
 
@@ -73,15 +76,19 @@ def _is_file_dir(n):
     return isinstance(a, ast.Name) and a.id == "__file__"
 
 
+LOADERS = ("spec_from_file_location", "SourceFileLoader")  # #2383
+
+
 def path_loads(tree):
-    """Relative paths (from the file's folder) given to spec_from_file_location;
+    """Relative paths (from the file's folder) given to spec_from_file_location
+    or importlib.machinery.SourceFileLoader (#2383);
     None for a call that cannot be resolved."""
     here = {t.id for n in ast.walk(tree) if isinstance(n, ast.Assign) and _is_file_dir(n.value)
             for t in n.targets if isinstance(t, ast.Name)}
     for n in ast.walk(tree):
         f = getattr(n, "func", None)
         name = getattr(f, "attr", getattr(f, "id", None))
-        if not isinstance(n, ast.Call) or name != "spec_from_file_location":
+        if not isinstance(n, ast.Call) or name not in LOADERS:
             continue
         a = n.args[1] if len(n.args) > 1 else None
         if isinstance(a, ast.Call) and getattr(a.func, "attr", None) == "join" and a.args \

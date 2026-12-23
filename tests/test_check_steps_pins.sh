@@ -34,6 +34,21 @@ o=$($C --root "$T" "$T/wiki/queue/pmiss.steps"); ok $? 1 "unpinned load by path 
 echo "$o" | grep -q 'loads modules/sync/sync.py by path -> not pinned'; ok $? 0 "names the path-loaded file"
 o=$($C --root "$T" "$T/wiki/queue/pfull.steps"); ok $? 0 "pinned load by path passes"
 echo "$o" | grep -q 'could not be resolved, skipped'; ok $? 0 "unresolved load is reported as skipped"
+# SourceFileLoader (#2383)
+cat > "$T/modules/m/sfl.py" <<'PY'
+import importlib.machinery, os
+HERE = os.path.dirname(__file__)
+L = importlib.machinery.SourceFileLoader("h", os.path.join(HERE, "helper.py"))
+PY
+printf 'import importlib.machinery, os\nHERE = os.path.dirname(__file__)\nL = importlib.machinery.SourceFileLoader("o", os.path.join(HERE, "..", "..", "..", "outside.py"))\n' > "$T/modules/m/out.py"
+pin modules/m/sfl.py > "$T/wiki/queue/smiss.steps"
+{ pin modules/m/sfl.py; pin modules/m/helper.py; } > "$T/wiki/queue/sfull.steps"
+pin modules/m/out.py > "$T/wiki/queue/out.steps"
+o=$($C --root "$T" "$T/wiki/queue/smiss.steps"); ok $? 1 "unpinned SourceFileLoader load fails"
+echo "$o" | grep -q 'loads modules/m/helper.py by path -> not pinned'; ok $? 0 "names the SourceFileLoader file"
+$C --root "$T" "$T/wiki/queue/sfull.steps" >/dev/null; ok $? 0 "pinned SourceFileLoader load passes"
+o=$($C --root "$T" "$T/wiki/queue/out.steps"); ok $? 1 "load outside the repo fails"
+echo "$o" | grep -q 'outside the repo'; ok $? 0 "names the outside load"
 $C --root "$T" "$T/wiki/queue/miss.steps" >/dev/null; ok $? 1 "missing import fails"
 $C --root "$T" "$T/wiki/queue/full.steps" >/dev/null; ok $? 0 "full set passes"
 $C --root "$T" "$T/wiki/queue/std.steps" >/dev/null; ok $? 0 "stdlib import ignored"
