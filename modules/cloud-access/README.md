@@ -17,9 +17,10 @@ View-only access to AWS, Azure and GCP for the assistant. Each dir has templates
 
 ## Tests
 
+From the `tests/` dir:
+
 ```
-bash tests/test_cloud_access_aws.sh
-bash tests/test_cloud_access_azure.sh
-bash tests/test_cloud_access_gcp.sh
-bash tests/test_backup_cloud_access_readme.sh
+bash test_cloud_access_aws.sh
+bash test_cloud_access_azure.sh
+bash test_cloud_access_gcp.sh
 ```

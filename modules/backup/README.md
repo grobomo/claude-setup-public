@@ -17,10 +17,11 @@ Backs up the Claude state and the personal configs, checks the backups, and logs
 
 ## Tests
 
+From the `tests/` dir:
+
 ```
-bash tests/test_backup_claude_state.sh
-bash tests/test_maintain_backup_repo.sh
-bash tests/test_verify_backup_restore.sh
-bash tests/test_log_network_traffic.sh
-bash tests/test_backup_cloud_access_readme.sh
+bash test_backup_claude_state.sh
+bash test_maintain_backup_repo.sh
+bash test_verify_backup_restore.sh
+bash test_log_network_traffic.sh
 ```
