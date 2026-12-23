@@ -37,6 +37,17 @@ Plan: [essence-transfer-tests](../../wiki/plans/essence-transfer-tests.md)
   its sha256 so a gsu step can pin it. No secret: exit 1.
   Over `MAX_BYTES` (default 10 MB, the gsu-file limit): exit 1.
 
+## First steps
+
+Offline tests first (no second Claude needed):
+
+```
+cd modules/essence-tests
+bash tests/test_compare_claude_runs.sh
+bash tests/test_check_task_result.sh
+./compare-claude-runs base.jsonl r.jsonl
+```
+
 ## First-time use
 1. Baseline: your own run, cut out of the session transcript
    (`~/.claude/projects/<project>/<session>.jsonl`) by two standalone

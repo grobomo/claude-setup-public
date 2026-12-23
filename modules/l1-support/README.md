@@ -42,6 +42,18 @@ Hook: `modules/claude/continuous-work/run-secretary.sh` runs it
 for each "new issue" that `secretary collect` reports, after the
 relay. Turn it off with `L1=` (empty) in the unit's environment.
 
+## First steps
+
+```
+cd modules/l1-support
+bash tests/test_triage_issue_with_l1.sh
+./triage-issue-with-l1 capped
+./triage-issue-with-l1 '#1'
+tail ~/.local/state/claude-setup/l1.log
+```
+
+Run the test first; `capped` prints why L2 is skipped, if it is.
+
 ## First-time steps
 
 ```
