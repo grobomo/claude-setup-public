@@ -21,12 +21,8 @@ modules/comms-app/tests/fonts/README.md	vendored font files; their names and has
 modules/essence-tests/tasks/README.md	its bullets name the runner scripts in ../, not the five task-N files here; each task file's format is read by check-task-result
 modules/hub/README.md	checked by tests/test_clock_hub_readme.sh
 modules/monitoring/README.md	checked by tests/test_monitoring_readme.sh
-modules/monitoring/security-checks/README.md	1 of 6 parts are not a bullet head (tests/), so the LIST check would fail; README describes them in prose
-modules/monitoring/security-digest/README.md	4 of 4 parts are not a bullet head (install-security-digest.sh, post-security-digest.py, setup-audit-log-reader-group.sh, ...), so the LIST check would fail; README describes them in prose
 modules/monitoring/security-guard/README.md	15 of 15 parts are not a bullet head (activity-rules/, activity_scan.py, check-security-drift.py, ...), so the LIST check would fail; README describes them in prose
 modules/monitoring/ssh-login-alert/README.md	13 of 13 parts are not a bullet head (check-login-root-jobs.sh, copy-sshd-accepted.py, install-sshd-accepted-copy.sh, ...), so the LIST check would fail; README describes them in prose
-modules/monitoring/token-inventory/README.md	4 of 4 parts are not a bullet head (check-token-inventory.py, install-token-inventory.sh, make-token-audit-rules.py, ...), so the LIST check would fail; README describes them in prose
-modules/monitoring/vpn-login-alert/README.md	4 of 4 parts are not a bullet head (install-vpn-login-alert.sh, post-vpn-logins.py, snapshot-wireguard-handshakes.sh, ...), so the LIST check would fail; README describes them in prose
 modules/network/private-ca/README.md	8 of 8 parts are not a bullet head (install-intermediate.sh, make-intermediate-request.sh, make-phone-profile.py, ...), so the LIST check would fail; README describes them in prose
 modules/network/wireguard/README.md	3 of 3 parts are not a bullet head (manage-wireguard-peers.sh, setup-wireguard-server.sh, tests/), so the LIST check would fail; README describes them in prose
 modules/README.md	checked by tests/test_modules_readme.sh

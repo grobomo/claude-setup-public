@@ -15,6 +15,12 @@ logs, but not yesterday's digest. A quiet day still posts "0", so a
 missing digest means the digest itself is broken.
 Plan: wiki/plans/logging-next.md (option 2).
 
+## Files
+- `install-security-digest.sh`: installs the daily timer and posts the first digest. Refuses a public repo.
+- `post-security-digest.py`: builds the digest from the journal and audit log and posts it as an issue comment.
+- `setup-audit-log-reader-group.sh`: root, once: creates group auditread so your user can read /var/log/audit.
+- `tests/`: tests for the digest.
+
 ## First time
     cd ~/claude-setup/modules
     cd monitoring/security-digest
