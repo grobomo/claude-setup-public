@@ -34,3 +34,29 @@ unless the user names one.
 - **phase 8 failover** (`modules/failover/`, `tests/failover/`, public): `promote` (VPS, resumable runbook, abort) and `fence-self` (main host forced command); plan `wiki/plans/rebuild-phase-8.md` card 5 (#2045); not installed.
 - **phase5 events export** (`modules/phase5/events_export.py`, `tools/phase5-export-events`, public): writes the hub events file phase5-measure reads from journal entries (task `phase5-events`) and the secretary routed log; idempotent merge, default `STATE/phase5-events.jsonl` (#2151). Not on a timer yet.
 - **pain producers and input writer** (`modules/pain/producers/`, `tools/fill-pain-inputs`, public): 17 read-only producer scripts print each pain sensor's input on stdout; the writer saves them to `PAIN_INPUTS_DIR` when stale (atomic, per-input stamp, heartbeat) for `verify.py` (#2295-#2299, table in `modules/pain/README.md`, #2307). Not wired into the timer yet (Phase 5).
+- **agent-firewall** (`modules/agent-firewall`, public): screens text one agent passes to another (#83).
+- **backup** (`modules/backup`, public): backs up the Claude state and personal configs, checks the backups, logs traffic against the quota (#2371).
+- **briefing** (`modules/briefing`, public): the daily briefing timer, runs `tools/post-daily-briefing` once a day (#2365).
+- **browsing** (`modules/browsing`, public): a sandboxed headless Chromium in a rootless Podman container that Claude drives (#187).
+- **clock** (`modules/clock`, public): the clock tick, one tick against the hub (#1762, Phase 2). Not installed (Phase 5).
+- **cloud-access** (`modules/cloud-access`, public): view-only AWS, Azure and GCP access templates; nothing calls the cloud (#2371).
+- **comms-app** (`modules/comms-app`, public): phone todo list for the comms repo's GitHub issues (#74).
+- **console-runner** (`modules/console-runner`, public): audited runner for a provider console (plan phase 2.3).
+- **cutover** (`modules/cutover`, public): the per-pair cut-over switch of the rebuild's Phase 5 (#1728).
+- **essence-tests** (`modules/essence-tests`, public): checks a second Claude works like the first on the same task.
+- **hooks** (`modules/hooks`, public): one Claude Code hook dispatcher for every role, plus two PostToolUse hooks for runner sessions (#2369). Not wired in (Phase 5).
+- **hub** (`modules/hub`, public): the coordination hub of the rebuild, a stub and the real hub on one contract (#1728, Phase 1).
+- **ingest** (`modules/ingest`, public): board and secretary queue into the hub (#2365, Phases 4-5).
+- **l1-support** (`modules/l1-support`, public): Level 2 (L2) support agent (#172).
+- **monitoring** (`modules/monitoring`, public): timer watchers for disk, health checks, logins, leaks, tokens, security drift (#2374).
+- **network** (`modules/network`, public): VPN and private HTTPS for the server (#2373).
+- **remote-workers** (`modules/remote-workers`, public): drive workers on a second server (#319). Not installed yet.
+- **review-agent** (`modules/review-agent`, public): briefs for PRs that wait on the manager (#1183, #1184); ships in dry run.
+- **security** (`modules/security`, public): parts that keep Claude from changing the server or reading secrets on its own (#2372).
+- **social-secretary** (`modules/social-secretary`, public): social-secretary core logic (#191).
+- **sync** (`modules/sync`, public): hub task state to tools/board (#1809); Phase 6 replaces it.
+- **system** (`modules/system`, public): server upkeep: OS updates, packages, root maintenance jobs, two reminder timers (#2373).
+- **video-frames** (`modules/video-frames`, public): turns a phone video into still frames in a throwaway container (#229).
+- **vps-builder** (`modules/vps-builder`, public): secures a new server to the claude-setup standard with Ansible (work in progress).
+- **watchdog** (`modules/watchdog`, public): checks and repair run (#1788, #1793, Phase 2). Drafts, not installed (Phase 5).
+- **wiki-viewer** (`modules/wiki-viewer`, public): turns the wiki into a static website.
