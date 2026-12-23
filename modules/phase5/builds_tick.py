@@ -113,6 +113,8 @@ def would_start(tasks, entries=None, review=()):
     The priority is read the same fresh way (a board.update can change it)."""
     seen, facts = [], {}
     for t in tasks:
+        if t.get("hold") and t["hold"] != "imported":
+            continue  # held (#2267): the dispatcher never starts it; "imported" only marks router-owned cards
         cid = taskcard.card_of(t.get("payload"))
         if cid is None:
             continue
