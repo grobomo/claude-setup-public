@@ -45,3 +45,7 @@ In test mode the hub reads its time from the file named by the environment varia
 ## Install (Phase 5, #1983)
 
 `claude-hub.service` runs the hub as the static system user and group `claude-hub` from a pinned copy in `/opt/claude-setup/modules/hub`. `install-hub.sh MANAGER [WORKER...]` (root, via gsu: `wiki/queue/1983.steps`) makes the user, adds each account to the group (members may connect: `/run/claude-hub` is 0750, the socket 0660), writes one token per account to `/etc/claude-hub/tokens.d/ACCOUNT` (owner the account, 0400) and the hub's map `/etc/claude-hub/tokens.json` (owner claude-hub, 0400), and starts the unit. Test: `bash tests/test_install_hub.sh`. Live check: `tests/live/check-hub-socket.sh USER`.
+
+## Parts (#2381, part of #1728)
+
+Every tracked top-level part of this module (a test checks the list): `hub.py` is the real hub server (run it as shown above); `routes.py` has the route methods; `store.py` is the SQLite layer; `migrations/` holds the numbered SQL files; `contract/` holds `hub-api.json`; `stub/` holds `hub-stub.py`, the in-memory twin; `backup.py` backs up and restores the database; `client_env.py` gives clients the socket path and token; `claude-hub.service` is the unit; `install-hub.sh` is the root install script. Test: `bash tests/test_clock_hub_readme.sh`.
