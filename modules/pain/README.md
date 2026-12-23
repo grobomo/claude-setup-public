@@ -33,6 +33,7 @@ Tests: `python3 -I tests/pain/test_catalog.py`, `python3 -I tests/pain/test_runb
 
 `sensors/`: one read-only executable per kind, exit 0 = pain gone, 1 = still there or input missing. Names use hyphens: `verify.py` only runs `^[a-z0-9-]+$`. Each reads state from a path in an env var (the caller fills it; no network, no writes):
 - `past-due` (past_due): `PAIN_DEADLINES_FILE`, a hub `GET /deadlines` body; pain = a `pending` deadline with `due_at` before now.
+- `resource-oom` (resource_oom, RCA 0031): `PAIN_MEMINFO_FILE`, /proc/meminfo format; pain = MemAvailable under `PAIN_MEM_MIN_PCT` (default 8) of MemTotal.
 - `unsaved-work` (unsaved_work): `PAIN_HANDOFF_FILE` and `PAIN_LAST_RUN_FILE`; cleared = the handoff exists and its mtime is newer than the last-run marker.
 - `session-overrun` (session_overrun): `PAIN_PS_FILE`, lines of `ps -eo pid=,etimes=,comm=`; pain = a `claude` process older than `PAIN_SESSION_MAX_MIN` (default 60).
 Other kinds keep `sensor` null. Who writes those input files is Phase 5 wiring. Test: `python3 -I tests/pain/test_sensors.py`.
