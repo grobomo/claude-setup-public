@@ -2,6 +2,7 @@
 Run: python3 -I tests/runner/test_planner_run.py
 A fake board, planner and secretary are shell commands set by env."""
 import json
+from importlib.machinery import SourceFileLoader
 import os
 import shutil
 import subprocess
@@ -102,6 +103,28 @@ class T(unittest.TestCase):
         r = self.tick()
         self.assertIn("not starved: startable #2302", r.stdout)
         self.assertEqual(self.posted(), "")
+
+    def test_only_now_cards_count_as_starved(self):
+        cards = STARVED + [{"number": 2302, "state": "OPEN",
+                            "status": "Now", "labels": ["p0-of-1728"],
+                            "title": "y"}]
+        self.write("cards.json", json.dumps(cards))
+        r = self.tick()
+        self.assertIn("posted 3 item(s)", r.stdout)
+
+    def test_draft_output_with_prose_is_parsed(self):
+        mod = SourceFileLoader("spr2", START).load_module()
+        self.assertEqual(mod.parse_items('ok [x] done\n[{"step": "A"}]\n'),
+                         [{"step": "A"}])
+        with self.assertRaises(ValueError):
+            mod.parse_items("no list")
+
+    def test_default_draft_is_read_only(self):
+        mod = SourceFileLoader("spr3", START).load_module()
+        c = mod.default_draft(1728)
+        self.assertIn("--tools Read,Grep,Glob", c)
+        for bad in ("Bash", "Write", "Edit", "Web"):
+            self.assertNotIn(bad, c)
 
     def test_failed_board_is_an_error_not_a_post(self):
         self.env["PLANNER_CARDS_CMD"] = "false"
