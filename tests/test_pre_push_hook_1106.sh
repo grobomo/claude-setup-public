@@ -68,14 +68,14 @@ echo m >main-only.txt; git add -A; git commit -qm main2
 git update-ref refs/remotes/origin/main HEAD
 git cherry-pick "$old" >/dev/null
 rm -f "$T/seen"; push "$old"
-t "rebase force push: only own files" '[ "$(cat $T/seen)" = b.txt ]'
+t "rebase force push: only own files" '[ "$(cat $T/seen)" = "--pre-push b.txt" ]'
 reset
 echo 2 >c.txt; git add -A; git commit -qm new
 rm -f "$T/seen"; push
-t "new branch: files since origin/main" '[ "$(cat $T/seen)" = c.txt ]'
+t "new branch: files since origin/main" '[ "$(cat $T/seen)" = "--pre-push c.txt" ]'
 old=$(git rev-parse HEAD); echo 3 >d.txt; git add -A; git commit -qm ff
 rm -f "$T/seen"; push "$old"
-t "fast-forward: only the new commit" '[ "$(cat $T/seen)" = d.txt ]'
+t "fast-forward: only the new commit" '[ "$(cat $T/seen)" = "--pre-push d.txt" ]'
 unset PRE_PUSH_RUNNER
 reset
 
@@ -96,6 +96,13 @@ printf '#!/bin/bash\necho "dir=${GIT_DIR:-none}" >"%s"\n' "$T/seen" >"$T/stub"
 printf 'x\n' >tests/test_zz.sh; git add -A; git commit -qm zz
 GIT_DIR="$R/.git" PRE_PUSH_RUNNER=$T/stub bash -c 'echo "refs/heads/b $(git rev-parse HEAD) refs/heads/b $(git rev-parse origin/main)" | .githooks/pre-push'
 t "hook: runner runs without GIT_DIR" '[ "$(cat "$T/seen")" = dir=none ]'
+reset
+
+# #2228: the hook calls the runner in its fast mode
+printf '#!/bin/bash\necho "$*" >"%s"\n' "$T/args" >"$T/stub2"; chmod +x "$T/stub2"
+printf 'x\n' >tools/zz; git add -A; git commit -qm zz2
+PRE_PUSH_RUNNER=$T/stub2 push
+t "hook passes --pre-push to the runner" '[ "$(cat "$T/args")" = "--pre-push tools/zz" ]'
 reset
 
 t "enable: sets core.hooksPath" 'tools/enable-pre-push-hook "$R" >/dev/null && [ "$(git config --local core.hooksPath)" = .githooks ]'

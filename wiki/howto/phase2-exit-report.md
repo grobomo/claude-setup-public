@@ -76,7 +76,17 @@ Ran 51 tests in 39.8s
 OK (skipped=6)
 ```
 
-The 6 skips include the webpush crypto tests (python3-cryptography is not installed on this clone).
+The 6 skips are the webpush crypto tests (python3-cryptography is not installed on this host). They run in a podman container with the distro package instead (#2232):
+
+```
+$ bash tests/test_deadman_webpush_
+    container.sh
+Ran 6 tests in 0.744s
+OK
+Ran 6 tests in 2.273s
+OK
+ok webpush tests: 0 skips in podman
+```
 
 ## E5, E6: watchdog scenarios
 
@@ -152,4 +162,3 @@ Paste both runs here when done. Phase 2 is not done until then.
 
 - E2 real 24 h soak: not run; after the install.
 - E7 real 30 min: not waited for.
-- Webpush crypto tests skipped here (missing package).

@@ -241,4 +241,12 @@ check "T56 suite with its own PAIN_CMD fake passes" '[ $rc = 0 ]'
 printf 'p/\tPAIN_CMD=/bin/true; $PAIN_CMD\n' > "$T/confpain"
 PAIN_CMD=/bin/true LOCAL_TESTS_CONF=$T/confpain r p/f
 check "T57 an exported PAIN_CMD is kept, not overwritten" '[ $rc = 0 ]'
+# T58-T60 (#2228): --pre-push runs only "# local-only" suites
+PP=$T/pp; mkdir -p "$PP/tools"; cp "$D0/tools/run-local-tests" "$PP/tools/"
+printf 'q/\techo CI-SUITE\nq/\techo HOST-SUITE  # local-only\n' > "$T/confpp"
+RT=$PP/tools/run-local-tests LOCAL_TESTS_CONF=$T/confpp r --pre-push q/f
+check "T58 --pre-push: only the local-only suite runs" '[ $rc = 0 ] && grep -q "^ok   echo HOST-SUITE$" "$T/o" && ! grep -q CI-SUITE "$T/o"'
+check "T59 --pre-push: says 1 left to CI" 'grep -q "pre-push: 1 mapped suite(s) left to CI" "$T/o"'
+RT=$PP/tools/run-local-tests LOCAL_TESTS_CONF=$T/confpp r q/f
+check "T60 no flag: both suites run, as before" 'grep -q "^ok   echo CI-SUITE" "$T/o" && grep -q "^ok   echo HOST-SUITE" "$T/o"'
 echo "passed $pass, failed $fail"; [ "$fail" = 0 ]

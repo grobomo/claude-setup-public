@@ -4,6 +4,16 @@
   tools/run-local-tests            # files changed vs origin/main
   tools/run-local-tests FILE...    # or the given paths (from repo root)
   tools/run-local-tests --list ... # print the commands, run nothing
+  tools/run-local-tests --pre-push FILE...  # the git hook's fast mode
+
+Pre-push (#2228, decision record 0102 superseded in part): the hook runs
+only the static checks (shellcheck of the changed shell files,
+tests/test_no_orphan_tests.sh, tools/check-test-tool-copies) and the
+mapped suites whose map line ends with the tag "# local-only" (they
+need this host: real podman, a user systemd bus). It prints
+"pre-push: N mapped suite(s) left to CI (local-tests job)": CI runs
+the full map 4 jobs wide and gates the merge. Only local-only suites
+take the lock. No flag: the full map, as before.
 
 Replaces the test step of tools/ship (retired, #287). Run it before
 opening a PR: many of these tests are not in CI (they need a user
@@ -118,6 +128,11 @@ def prefix_matches(prefix, path):
     return path.startswith(prefix)
 
 
+LOCAL_TAG = re.compile(r"\s+#\s*local-only\s*$")
+STATIC = ("bash tests/test_no_orphan_tests.sh", "python3 -I tools/check-test-tool-copies")
+LOCAL = set()  # suites tagged "# local-only" on any map line (#2228)
+
+
 def commands(paths):
     cmds = []
     lines = []
@@ -133,6 +148,9 @@ def commands(paths):
         if not line.strip() or line.startswith("#") or "\t" not in line:
             continue
         prefix, cmd = line.split("\t", 1)
+        if LOCAL_TAG.search(cmd):
+            cmd = LOCAL_TAG.sub("", cmd)
+            LOCAL.add(cmd)
         if any(prefix_matches(prefix, p) for p in paths) and cmd not in cmds:
             cmds.append(cmd)
     for t in copying_tests(paths):
@@ -451,12 +469,19 @@ def run_all(cmds, tlog):
 
 def main(argv):
     only_list = "--list" in argv
-    paths = [a for a in argv if a != "--list"]
+    pre_push = "--pre-push" in argv
+    paths = [a for a in argv if a not in ("--list", "--pre-push")]
     if any(a.startswith("-") for a in paths):
         print(__doc__, file=sys.stderr)
         return 2
     paths = paths or changed()
     cmds = commands(paths)
+    static = []
+    if pre_push:
+        left = [c for c in cmds if c not in LOCAL and c not in STATIC]
+        cmds = [c for c in cmds if c in LOCAL]
+        static = [c for c in STATIC if os.path.isfile(os.path.join(ROOT, c.split()[-1]))]
+        print(f"pre-push: {len(left)} mapped suite(s) left to CI (local-tests job)", flush=True)
     sh = shell_files(paths)
     bad = 0
     if cmds and not only_list:
@@ -478,10 +503,10 @@ def main(argv):
               + (f"~{eta:.0f}s" + (f" (+{miss} untimed)" if miss else "")
                  if known else "unknown (no timing log yet)"), flush=True)
     if only_list:
-        for c in cmds:
+        for c in static + cmds:
             print(c)
     else:
-        bad += run_all(cmds, tlog)
+        bad += run_all(static, tlog) + run_all(cmds, tlog)
     if only_list:
         if sh and os.environ.get("RUN_LOCAL_TESTS_SHELLCHECK") != "0":
             print("shellcheck " + " ".join(sh))
