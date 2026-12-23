@@ -4,8 +4,25 @@ main did not fail. Reads PAIN_MAIN_RUNS_FILE: JSON shaped like
 gh run list --branch main --json conclusion,createdAt,status. Read only, no
 network. Missing or bad input -> exit 1. Arg 1 (case id) is ignored.
 Raise on pain: pain-raise --source rca.0019 --kind main_red"""
-import json, os, sys
+import json, os, subprocess, sys
 from datetime import datetime
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAIN_CMD = os.environ.get("PAIN_CMD") or os.path.join(HERE, "..", "..", "..", "tools", "pain-raise")
+
+
+def raise_pain(kind, sources, subject, evidence, severity="2"):
+    """Only when PAIN_RAISE=1 (the detector run); a plain run stays read only."""
+    if os.environ.get("PAIN_RAISE") != "1":
+        return
+    for src in sources:
+        try:
+            subprocess.run([PAIN_CMD, "--kind", kind, "--source", src, "--retry-s", "0",
+                            "--subject", subject, "--severity", severity,
+                            "--evidence", evidence], capture_output=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
 
 try:
     with open(os.environ["PAIN_MAIN_RUNS_FILE"]) as f:
@@ -23,5 +40,6 @@ if done:
     t, c = max(done)
     if c == "failure":
         print("main red: newest completed run on main failed")
+        raise_pain("main_red", ["rca.0019"], "main CI", "newest completed run on main failed", "3")
         sys.exit(1)
 sys.exit(0)
