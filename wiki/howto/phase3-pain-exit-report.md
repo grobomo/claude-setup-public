@@ -80,7 +80,15 @@ Run it with `tools/run-pain-e2e` (#2137). It probes first (`tools/check-containe
 The 5 tests include `test_all_pass`, which asserts "33 scenarios: 33 pass", and the wrong-owner check (only 0009 red). Test of the wrapper: `tests/test_run_pain_e2e.sh` (fake probes: ok -> container, blocked -> fallback line).
 
 Two findings, not hidden:
-- main now has 33 pain scenarios (0033 is new), while `tests/live/run-pain-scenarios-worker.sh` still wants 32 (`PAIN_SCENARIOS_WANT`), so it ends with "found 33 pain scenarios, wanted 32". Follow-up: raise the default to 33.
+- CLOSED (#2237): `tests/live/run-pain-scenarios-worker.sh` no longer wants a fixed 32; it derives the count from tests/pain/rca-signals.json. Rerun of `bash tests/test_run_pain_scenarios_worker.sh`, 2026-12-22 (tail):
+```
+ok: total line
+ok: all ok exits 0
+ok: wrong count exits 1
+ok: 3 RCAs, 3 dirs, no WANT: pass
+ok: 4 RCAs, 3 dirs: fails on count
+ok: unreadable catalog exits 2
+```
 - With podman present, that script runs `--container`, and in this worker session every scenario failed with "container cannot exec mounted scripts (#1926)" (seccomp filter from the sudo trace, decision 0040). So the container run is not proven here; the host-direct run above is. Since #2137 the PAIN_E2E run falls back to host-direct on that error instead of 33 failures.
 
 ## E2: a flood of 100 signals opens 1 case
