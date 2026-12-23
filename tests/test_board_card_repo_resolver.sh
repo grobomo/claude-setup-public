@@ -27,7 +27,7 @@ S
 chmod +x "$T/bin/sec"
 export GH=$T/bin/gh LOG=$T/gh.log BOARD_SNAPSHOT=$T/snap BOARD_CARDS_TTL=0
 export GH_LIMIT_DIR=$T/gl SECRETARY_DB=$T/none.db STATE_DIR=$T/sd
-export REFLECT_ENV=$T/none.env LINK_REPO= SECRETARY=$T/bin/sec
+export REFLECT_ENV=$T/none.env LINK_REPO='' SECRETARY=$T/bin/sec
 export BOARD_CONFIG=$T/board.env BOARD_SEEN=$T/seen
 : >"$T/snap"
 unset REPO MANAGER_REPO
