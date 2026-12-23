@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""start-planner-run (#2266, part of #1728): draft P0 cards when workers
+starve.
+
+usage: start-planner-run [--dry-run] [--p0 N] [--state-dir DIR]
+
+One tick:
+ 1 reads the board (PLANNER_CARDS_CMD, default tools/board cards-json);
+   a startable p0-of-N card (open, Queued or Now, not manager, not
+   blocked) -> "not starved", nothing else happens;
+ 2 at most one post per 30 min (STATE_DIR/planner-last-post);
+ 3 runs the planner (PLANNER_DRAFT_CMD; it prints a JSON list of items
+   {step, title, files, accept, bleed}); the default goes through
+   modules/runner/run-task with role planner and planner-brief.md;
+ 4 keeps an item only if it has files and an acceptance line, no
+   commit subject on main names its step (PLANNER_MAIN_LOG_CMD) and no
+   open card title names it; stop-the-bleeding (bleed: true) first;
+   at most 3;
+ 5 posts "[L4 planner] Plan: ..." on #N through tools/secretary say
+   (PLANNER_POST_CMD), or prints it with --dry-run (no state write).
+Exit 0 ok (posted, skipped or nothing to post), 1 error. Stdlib only.
+"""
+import argparse
+import json
+import os
+import shlex
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
+sys.path.insert(0, os.path.join(REPO, "tools"))
+from atomic_write import write_atomic  # noqa: E402
+WINDOW_S = 1800
+MAX_ITEMS = 3
+SPEAKER = "L4 planner"
+
+
+def env(k, d):
+    return os.environ.get(k) or d
+
+
+def run(cmd, stdin=None):
+    p = subprocess.run(shlex.split(cmd), input=stdin, capture_output=True,
+                       text=True, timeout=900)
+    if p.returncode:
+        raise RuntimeError(f"{cmd.split()[0]} exit {p.returncode}: "
+                           f"{p.stderr.strip()[:200]}")
+    return p.stdout
+
+
+def startable(cards, p0):
+    lab = f"p0-of-{p0}"
+    return [c["number"] for c in cards
+            if c.get("state") == "OPEN" and lab in c.get("labels", [])
+            and c.get("status") in ("Queued", "Now")
+            and not {"manager", "blocked"} & set(c.get("labels", []))]
+
+
+def named(step, texts):
+    s = step.lower()
+    return any(s in t.lower() for t in texts)
+
+
+def pick(items, cards, main_log):
+    """The items worth posting, bleed first, at most MAX_ITEMS."""
+    open_titles = [c.get("title", "") for c in cards if c.get("state") == "OPEN"]
+    keep = []
+    for it in items:
+        step = (it.get("step") or it.get("title") or "").strip()
+        if not (step and it.get("title") and it.get("files") and it.get("accept")):
+            continue
+        if named(step, main_log) or named(step, open_titles):
+            continue
+        keep.append(it)
+    keep.sort(key=lambda it: not it.get("bleed"))
+    return keep[:MAX_ITEMS]
+
+
+def render(items, p0):
+    out = [f"Plan: no p0-of-{p0} card is startable. Draft cards,"
+           " stop-the-bleeding first:", ""]
+    for i, it in enumerate(items, 1):
+        tag = " (stop the bleeding)" if it.get("bleed") else ""
+        out += [f"{i}. {it['step']}: {it['title']}{tag}" if it.get("step")
+                else f"{i}. {it['title']}{tag}",
+                "Files: " + ", ".join(it["files"]),
+                "Acceptance: " + it["accept"], ""]
+    return "\n".join(out).rstrip() + "\n"
+
+
+def default_draft(p0):
+    sock = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run/user/0"),
+                        "claude-hub", "hub.sock")
+    rd = os.path.join(env("PLANNER_STATE_DIR", REPO), "planner-run")
+    return (f"python3 -I {HERE}/run-task --task planner-{p0} --lease planner-{p0}"
+            f" --role planner --sock {sock} --run-dir {rd}")
+
+
+def tick(p0, state_dir, dry, now=None):
+    now = time.time() if now is None else now
+    cards = json.loads(run(env("PLANNER_CARDS_CMD", f"{REPO}/tools/board cards-json")))
+    ok = startable(cards, p0)
+    if ok:
+        print(f"not starved: startable #{ok[0]}")
+        return 0
+    stamp = os.path.join(state_dir, "planner-last-post")
+    try:
+        age = now - float(open(stamp).read().strip())
+    except (OSError, ValueError):
+        age = None
+    if age is not None and age < WINDOW_S:
+        print(f"skip: posted {int(age)}s ago (once per {WINDOW_S}s)")
+        return 0
+    items = json.loads(run(env("PLANNER_DRAFT_CMD", default_draft(p0))))
+    log = run(env("PLANNER_MAIN_LOG_CMD",
+                  f"git -C {REPO} log origin/main --format=%s -n 2000")).splitlines()
+    items = pick(items, cards, log)
+    if not items:
+        print("nothing to post: every step has code on main or an open card")
+        return 0
+    text = render(items, p0)
+    if dry:
+        print(f"[{SPEAKER}] {text}", end="")
+        return 0
+    with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as f:
+        f.write(text)
+    try:
+        post = env("PLANNER_POST_CMD", f"{REPO}/tools/secretary say")
+        run(f"{post} --as {shlex.quote(SPEAKER)} #{p0} -F {f.name}")
+    finally:
+        os.unlink(f.name)
+    os.makedirs(state_dir, exist_ok=True)
+    write_atomic(stamp, f"{now}\n")
+    print(f"posted {len(items)} item(s) on #{p0}")
+    return 0
+
+
+def main():
+    a = argparse.ArgumentParser()
+    a.add_argument("--dry-run", action="store_true")
+    a.add_argument("--p0", type=int, default=1728)
+    a.add_argument("--state-dir", default=env("PLANNER_STATE_DIR",
+                   os.path.expanduser("~/.local/state/planner-run")))
+    o = a.parse_args()
+    try:
+        return tick(o.p0, o.state_dir, o.dry_run)
+    except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired) as e:
+        print(f"start-planner-run: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
