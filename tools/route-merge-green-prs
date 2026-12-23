@@ -693,6 +693,9 @@ class Sweep:
             text = ""
         if not text:
             return
+        if re.match(r"(nothing|none|no manager step)\b", text, re.I):
+            log(f"{who}: manager section says nothing to do; no card")  # #2354
+            return
         card_repo = board_repo.manager_repo()  # #1690: manager step
         if not card_repo:
             log(f"{who}: has a manager step but no card repo is set; no card")

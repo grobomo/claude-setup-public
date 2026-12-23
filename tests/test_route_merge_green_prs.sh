@@ -178,6 +178,11 @@ reset; echo "$MB" >"$T/body.json"; echo '[]' >"$T/issues.json"; review changes; 
 t "#911 merge refused: no card" '! merged && ! grep -q "^add " "$T/board.log" 2>/dev/null'
 reset; echo '{"body":"## Plan\nx\n\n## Manager step (gsu)\n\nrun it\n\n## How to test\n\nstep"}' >"$T/body.json"; echo '[]' >"$T/issues.json"; go
 t "#1961 Manager step heading: one card" '[ "$(grep -c "^add Queued" "$T/board.log")" = 1 ] && grep -q -- "--label manager" "$T/board.log"'
+# #2354: a section that says Nothing/None opens no card
+for W in "Nothing. One note: see PR" "None" "No manager step needed"; do
+reset; echo '{"body":"## Needs the manager\n\n'"$W"'\n\n## Diff\nstat"}' >"$T/body.json"; echo '[]' >"$T/issues.json"; go
+t "#2354 section '$W': no card, one log line" '! grep -q "^add Queued" "$T/board.log" 2>/dev/null && [ "$(grep -c "no card" <<<"$out")" = 1 ]'
+done
 reset; echo '{"body":"# Needs the manager\nx"}' >"$T/body.json"; echo '[]' >"$T/issues.json"; go
 t "#911 one-hash heading: no card" '! grep -q "^add " "$T/board.log"'
 
