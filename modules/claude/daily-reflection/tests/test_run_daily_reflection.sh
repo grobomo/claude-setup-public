@@ -162,5 +162,12 @@ check("pace ok: runs as before (#783)", r.main(["o/r"], fake(), now) == 0)
 r.PACE = os.path.join(t, "no-such-pace")
 check("pace tool missing: runs as before (#783)", r.main(["o/r"], fake(), now) == 0)
 r.PACE = ""
+# #2452: the poster keeps one bundle = Evidence 1; never number 2, 3
+allp = " ".join(v for k, v in vars(r).items()
+                if k.isupper() and isinstance(v, str))
+check("#2452 no prompt numbers evidence 2 or higher",
+      "evidence 2" not in allp and "2, 3 in alphabetical" not in allp)
+check("#2452 prompt cites (evidence 1: FILE line N)",
+      "(evidence 1: FILE line N)" in r.PATTERNS)
 sys.exit(1 if fails else 0)
 EOF
