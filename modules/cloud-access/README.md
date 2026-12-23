@@ -5,9 +5,9 @@ View-only access to AWS, Azure and GCP for the assistant. Each dir has templates
 
 ## Files
 
-- `aws/`: IAM Roles Anywhere role: trust and deny policies, `render-aws-cloud-access.sh`. Has its own README. Guide: [wiki/howto/aws-read-only-access.md](../../wiki/howto/aws-read-only-access.md).
-- `azure/`: `render-azure-cloud-access.sh` and an example config. Guide: [wiki/howto/azure-read-only-access.md](../../wiki/howto/azure-read-only-access.md).
-- `gcp/`: `render-gcp-cloud-access.sh` and an example config. Guide: [wiki/howto/gcp-read-only-access.md](../../wiki/howto/gcp-read-only-access.md).
+- `aws/`: IAM Roles Anywhere role: `trust-policy.json`, `deny-policy.json`, `revoke-before.json`, the example config `cloud-access.conf.example`, and `render-aws-cloud-access.sh`. Has its own README. Guide: [wiki/howto/aws-read-only-access.md](../../wiki/howto/aws-read-only-access.md).
+- `azure/`: `render-azure-cloud-access.sh` and the example config `azure-cloud-access.conf.example`. Guide: [wiki/howto/azure-read-only-access.md](../../wiki/howto/azure-read-only-access.md).
+- `gcp/`: `render-gcp-cloud-access.sh` and the example config `gcp-cloud-access.conf.example`. Guide: [wiki/howto/gcp-read-only-access.md](../../wiki/howto/gcp-read-only-access.md).
 
 ## First time
 
