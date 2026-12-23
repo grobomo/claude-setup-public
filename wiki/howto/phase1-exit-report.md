@@ -107,7 +107,18 @@ PASS: backup under load, restore, read
 2. `lease-expires` has no `old-model/`, so `--target old-model` skips (exit 77). Its "fails on a mutated expiry" proof lives in the step 2 card, not in this run.
 3. Not rerun: the mutation checks (event skipped, read-then-write claim, `synchronous=OFF`, plain file copy) and the 10 claim runs in a row. Each ran once.
    Rerun: wiki/reports/phase1-mutation-rerun.md (#2231): 3 of 4 mutants caught, the read-then-write claim survives test_claim_race.py; 10 of 10 claim runs pass, 60 to 75 s.
-4. `systemd-analyze verify` of the hub unit was not run (step 7 item, no sudo-free proof here).
+4. CLOSED (#2245): `systemd-analyze verify` of the hub unit was not run (step 7 item, no sudo-free proof here). Now proven without sudo: tests/test_install_hub.sh runs it on modules/hub/claude-hub.service. Passing run, 2026-12-22, main 7acc5d5d, `bash tests/test_install_hub.sh` (tail):
+
+```
+ok: systemd-analyze verify clean ()
+ok: socket 0660
+ok: socket group is the hub's group
+ok: own token accepted
+ok: unknown token 401
+ok: contract tests on unit-style
+    hub (rc 0)
+PASS
+```
 5. The plan's open questions (handoff as journal entry; 8 workers x 1000 claims in CI) are not answered in the repo.
 
 ## Open items
