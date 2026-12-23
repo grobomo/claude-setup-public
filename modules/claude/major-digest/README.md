@@ -19,5 +19,10 @@ card moves) are left out. Plan: wiki/plans/major-updates-digest.md
   `major-digest-ok` (last success; the session-facts hook alarms when
   it is over 13 h old and the timer is enabled).
 
+Parts:
+
+- `install-major-digest.sh`: installs the timer and service for the digest.
+- `tests/`: tests for the digest and its rules.
+
 First-time steps: `sh install-major-digest.sh`, then check with
 `tools/post-major-digest --dry-run`. Tests: `tests/`.

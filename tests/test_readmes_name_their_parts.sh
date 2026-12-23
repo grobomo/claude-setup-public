@@ -18,6 +18,11 @@ LIST='
 modules/backup/README.md	top	modules/backup
 modules/cloud-access/README.md	top	modules/cloud-access
 modules/claude/README.md	top	modules/claude
+modules/claude/hide-pr-attribution/README.md	top	modules/claude/hide-pr-attribution
+modules/claude/major-digest/README.md	top	modules/claude/major-digest
+modules/claude/office-watchdog/README.md	top	modules/claude/office-watchdog
+modules/claude/install/README.md	top	modules/claude/install
+modules/claude/weekly-report/README.md	top	modules/claude/weekly-report
 modules/hardening/README.md	gtop	modules/hardening
 modules/security/README.md	gtop	modules/security
 modules/ingest/README.md	gtop	modules/ingest
