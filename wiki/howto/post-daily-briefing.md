@@ -17,10 +17,11 @@ sections still print. Each section shows at most 6 lines.
 
 ## Use
 ```
-tools/post-daily-briefing --dry-run
-tools/post-daily-briefing --now 2026-12-20
-tools/post-daily-briefing
-tools/post-daily-briefing --force
+B=tools/post-daily-briefing
+$B --dry-run
+$B --now 2026-12-20
+$B
+$B --force
 ```
 Dry run prints only. `--now` fixes the clock. The plain call
 posts once per day (STATE_DIR/daily-briefing.last holds the
