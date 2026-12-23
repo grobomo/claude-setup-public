@@ -16,6 +16,8 @@ Plan: wiki/plans/rebuild-phase-2.md, sections 4 and "Phases" step 3. Stdlib Pyth
 | `send-push-subs` | main host, `.path` + hourly `.timer` (drafts) | sends the app's `push-subs.json` when its sha256 changed |
 | `deadman-check` | VPS, timer each minute | alerts or recovers, then pushes `vps-ok NOW` |
 
+Other files: `send-push-subs.service` runs `send-push-subs` once; `send-push-subs.path` starts it when `push-subs.json` changes, `send-push-subs.timer` each hour (drafts, not installed). `third-watcher-ping [ok|fail]` (#1812) sends one heartbeat to the hosted third watcher; its URL is read from a file and it is off when the file is missing, and it always exits 0 so it never fails the tick.
+
 A ping that cannot be sent exits 1 with one line on stderr: the missing ping is the signal. `--at SECONDS` overrides the time (default: hub time from `HUB_CLOCK_FILE` or the local clock).
 
 ## Rules of the check
