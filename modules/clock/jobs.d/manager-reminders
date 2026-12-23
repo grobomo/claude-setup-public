@@ -1,0 +1,6 @@
+#!/bin/bash
+# Clock job (#2527): file manager reminder cards
+# that are due (tools/file-manager-reminders).
+# A tick that is not due does nothing.
+here=$(cd "$(dirname "$0")" && pwd)
+exec "$here/../../../tools/file-manager-reminders"

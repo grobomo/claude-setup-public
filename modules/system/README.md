@@ -10,8 +10,7 @@ Server upkeep: OS updates, packages, root maintenance jobs and two reminder time
 - `maintenance/`: root jobs that run while Claude is stopped (updates, package installs, log rotation, earlyoom, tmp cleanup). Started by one gsu run. See [maintenance/README.md](maintenance/README.md).
 - `dry-run-reminder.service`: user unit; files a card for each ended dry run (`tools/dry-run-reminder due`).
 - `dry-run-reminder.timer`: runs that service once a day.
-- `manager-reminders.service`: user unit; files manager reminder cards that are due (`tools/file-manager-reminders`).
-- `manager-reminders.timer`: runs that service every 10 minutes.
+- Manager reminders (`tools/file-manager-reminders`) now run as a clock job (`modules/clock/jobs.d/manager-reminders`, #2527), not as units here.
 
 ## First steps
 
