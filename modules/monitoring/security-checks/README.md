@@ -21,9 +21,10 @@ Per job exit code: 0 = pass. 1 = finding (a card is already opened; not a failur
 From the repo root:
 
 ```
-modules/monitoring/security-checks/run-security-checks.sh
+D=modules/monitoring/security-checks
+$D/run-security-checks.sh
 echo "exit $?"
-bash modules/monitoring/security-checks/tests/test_security_checks.sh
+bash $D/tests/test_security_checks.sh
 ```
 
 See the last run: `journalctl --user -u security-checks`.
