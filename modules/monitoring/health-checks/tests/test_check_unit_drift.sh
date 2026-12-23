@@ -88,4 +88,12 @@ t "18 symlink, subdir -> ok" 0 "no orphans"
 fresh; printf '[Timer]\n' > "$U/z.timer"; printf '[Path]\n' > "$U/y.path"
 t "19 two orphans, two lines" 1 "^orphan unit: y.path"
 [ "$(printf %s "$out" | grep -c '^orphan unit:')" = 2 ] && echo "ok   19b both named" || { echo "FAIL 19b: $out"; fails=$((fails+1)); }
+# --- retire list (#2534)
+mkdir -p "$T/mods/cutover"; printf 'r.timer # old\n' > "$T/mods/cutover/retire-timers.txt"
+fresh; printf '[Timer]\n' > "$U/r.timer"; printf '[Service]\n' > "$U/r.service"
+t "20 retire-listed timer+service -> info, ok" 0 "^waits on Phase 6 retire (#2148): r\$"
+[ "$(printf %s "$out" | grep -c 'waits on')" = 1 ] && echo "ok   20b one info line" || { echo "FAIL 20b: $out"; fails=$((fails+1)); }
+fresh; printf '[Timer]\n' > "$U/r.timer"; printf '[Timer]\n' > "$U/z.timer"
+t "21 unlisted orphan still fails" 1 "^orphan unit: z.timer"
+rm -rf "$T/mods/cutover"
 [ "$fails" = 0 ] && echo "all ok" || { echo "$fails failed"; exit 1; }

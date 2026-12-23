@@ -23,6 +23,9 @@
 # (check-unit-drift.allow: one name per line, # comments) does not
 # name is an orphan: "orphan unit: NAME (no repo source)". Alert
 # only: nothing is disabled or deleted.
+# Also (#2534): a NAME.timer listed in modules/cutover/retire-timers.txt
+# (DRIFT_RETIRE overrides the path), and its NAME.service, wait on the
+# Phase 6 retire, not an orphan: one info line, no failure.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 mods=${DRIFT_MODULES:-$here/../../..}
@@ -77,11 +80,21 @@ known=$( { printf '%s\n' "$names"
   find "$rt" -type f -exec basename {} \;
   [ -f "$allow" ] && sed 's/#.*//; s/[[:space:]]//g; /^$/d' "$allow"
 } | sort -u)
+retire=${DRIFT_RETIRE:-$mods/cutover/retire-timers.txt}
+waited=
 for f in "$udir"/*.service "$udir"/*.timer "$udir"/*.path \
   "$udir"/*.socket "$udir"/*.target; do
   if [ ! -f "$f" ] || [ -L "$f" ]; then continue; fi
   u=$(basename "$f")
   printf '%s\n' "$known" | grep -qxF -- "$u" && continue
+  nm=${u%.*}
+  if [ -f "$retire" ] && sed 's/#.*//; s/[[:space:]]//g' "$retire" \
+    | grep -qxF -- "$nm.timer"; then
+    case " $waited " in *" $nm "*) ;; *)
+      echo "waits on Phase 6 retire (#2148): $nm"; waited="$waited $nm" ;;
+    esac
+    continue
+  fi
   echo "orphan unit: $u (no repo source)"; bad=1
 done
 [ $bad = 0 ] && echo "unit drift: $n installed module units match, no drop-ins, no orphans"
