@@ -3,6 +3,21 @@
 Time-limited passwordless sudo for Claude, with a plan and an audit.
 Decision: wiki/decisions/0013 (B + D, user-approved 2026-12-06).
 
+## Parts
+- `claude-sudo-window.sh`: the root program (`gsu`): grant, expire, status, install; runs the plan and writes the audit.
+- `install-claude-sudo-window.sh`: installs it and its timer and cleanup units as root-owned copies; `undo` removes them.
+- `gsu-path`: prints the root-owned path of one run part (new `gsu-run` name, else the old `sudo-window` one).
+- `add-gsu-workers.sh`: lists the worker accounts for a run (installed as `claude-add-gsu-workers`).
+- `check-sudo-plan-fresh.sh`: exit 1 if a staged plan already ran.
+- `retire-ran-sudo-plans.sh`: moves plans that fully ran to `sudo-plans-done/`.
+- `post-sudo-audits-to-github.sh`: posts each new audit as a closed issue in a private repo.
+- `install-sudo-audit-github-record.sh`: installs the user path unit that runs the poster.
+- `watch-gsu-runs.py`: reads run logs, queues failed runs, and moves covered cards.
+- `install-watch-gsu-runs.sh`: installs the user timer for the watcher.
+- `unit-installers.list`: installers that write user units from a heredoc, read by `check-unit-drift.sh` and `tools/deploy-main`.
+- `shell/`: root-owned shell snippets for the user's `gsu` commands and shortcuts (own README).
+- `tests/`: the tests for this module, one per part.
+
 How a window works:
 1. Claude writes ~/.local/state/claude-setup/sudo-plan.md: why, files,
    and every command as a `$ sudo ...` line.
