@@ -110,6 +110,8 @@ Hardening (#465, audit 2026-12-15 steps 4, 5, 7):
   (retired = done), or passed in an earlier run. Else its check never
   runs and the run prints "QUEUE-RESULT n SKIPPED (needs M)"; audit says
   SKIPPED and the card stays in Pending approval. A bad line is refused.
+  A card's section comes after the cards it needs in the same plan
+  (else number order); a needs cycle is refused (#2487).
 - None of this is enforced by root. The gate is the user reading the
   plan on the gsu screen.
 
@@ -556,6 +558,43 @@ def passed_before(n, section):
     return None
 
 
+def ok_before(n):
+    """#2487: did any earlier gsu run in SUDO_LOG_DIR show card n ok
+    (any steps)? Used for '# needs:' only, so a card that passed in an
+    earlier run counts as met. Unreadable run folders count as no."""
+    try:
+        runs = sorted(d for d in os.listdir(SUDO_LOG_DIR) if RUNID.match(d))
+    except OSError:
+        return False
+    for d in reversed(runs):
+        try:
+            plan = open(os.path.join(SUDO_LOG_DIR, d, "plan.md"),
+                        encoding="ascii").read()
+            log = undent(read_log(os.path.join(SUDO_LOG_DIR, d, "run.log")))
+        except (OSError, UnicodeDecodeError):
+            continue
+        if results(plan, log).get(n) == "ok":
+            return True
+    return False
+
+
+def needs_order(cards):
+    """#2487: a card comes after every card it needs that is in the same
+    plan; else the given order stays. A needs cycle is refused."""
+    left, order = list(cards), []
+    while left:
+        for n in left:
+            if not any(m in left for m in needs_of(n)):  # n itself too
+                break
+        else:
+            die("needs cycle among " + ", ".join(f"#{n}" for n in left)
+                + ": no order runs each card after the ones it needs: "
+                "refused")
+        left.remove(n)
+        order.append(n)
+    return order
+
+
 SUDO_WINDOW = os.path.join(HERE, "..", "modules", "claude", "gsu-run",
                            "claude-sudo-window.sh")
 
@@ -587,7 +626,7 @@ def build_plan(cards, explicit=True, own=None, empty_ok=False, passed=None):
     allowed, prefixes = allowlist()
     skip = review_skips()
     triggers = totp_triggers()
-    cards = cards[:MAX_CARDS]
+    cards = needs_order(cards[:MAX_CARDS])
     out = [f"# Approval queue: {len(cards)} card(s) (#450)",
            "Why: one gsu run for every card waiting on a root step.",
            "Steps come only from wiki/queue/N.steps on main. Each card",
@@ -608,7 +647,11 @@ def build_plan(cards, explicit=True, own=None, empty_ok=False, passed=None):
         # run.log (step output has "| " in front, so only a step prints it)
         pre = [f'grep -qxF "| {RESULT} {m} ok" "${{GSU_FILES%/*}}/run.log"'
                for m in needs_of(n)
-               if m not in met and from_ref(f"wiki/queue/{m}.steps") is not None]
+               if m not in met
+               # #2487: an in-plan M must pass in this run; an older
+               # pass counts only when M is not in this plan
+               and (m in cards or not ok_before(m))
+               and from_ref(f"wiki/queue/{m}.steps") is not None]
         check = "$ gsu-check " + " && ".join(pre + steps)
         fail = f"echo {RESULT} {n} FAILED"
         if pre:
