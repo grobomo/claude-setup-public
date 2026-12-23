@@ -12,7 +12,7 @@ Plan: wiki/plans/rebuild-phase-2.md, sections 4 and "Phases" step 3. Stdlib Pyth
 - `send-push-subs`: main host, sends the push subscriptions when they change.
 - `send-push-subs.service`: draft unit that runs it once.
 - `send-push-subs.path`: draft unit that starts it when the file changes.
-- `send-push-subs.timer`: draft unit that starts it each hour.
+- clock job `modules/clock/jobs.d/send-push-subs`: runs it every 4 ticks (about 1 h, #2524).
 - `third-watcher-ping`: heartbeat to the hosted third watcher.
 
 ## Interface (fixed here; the tick, the failed-unit and the watchdog use it)
@@ -25,10 +25,10 @@ Plan: wiki/plans/rebuild-phase-2.md, sections 4 and "Phases" step 3. Stdlib Pyth
 | `deadman-ping vps-alive` | main host, watchdog check | exit 0 if the VPS check pushed `vps-ok` in the last 35 min, else 1 |
 | `deadman-record` | VPS (and main host for `vps-ok`), the forced command | stores one stdin line; see below |
 | `deadman-subs-record` | VPS, its own forced command (#2078) | replaces the `webpush:` SUBS_FILE copy from one checked JSON list on stdin |
-| `send-push-subs` | main host, `.path` + hourly `.timer` (drafts) | sends the app's `push-subs.json` when its sha256 changed |
+| `send-push-subs` | main host, `.path` (draft) + hourly clock job | sends the app's `push-subs.json` when its sha256 changed |
 | `deadman-check` | VPS, timer each minute | alerts or recovers, then pushes `vps-ok NOW` |
 
-Other files: `send-push-subs.service` runs `send-push-subs` once; `send-push-subs.path` starts it when `push-subs.json` changes, `send-push-subs.timer` each hour (drafts, not installed). `third-watcher-ping [ok|fail]` (#1812) sends one heartbeat to the hosted third watcher; its URL is read from a file and it is off when the file is missing, and it always exits 0 so it never fails the tick.
+Other files: `send-push-subs.service` runs `send-push-subs` once; `send-push-subs.path` starts it when `push-subs.json` changes (drafts, not installed); the clock job `send-push-subs` retries it each hour (#2524). `third-watcher-ping [ok|fail]` (#1812) sends one heartbeat to the hosted third watcher; its URL is read from a file and it is off when the file is missing, and it always exits 0 so it never fails the tick.
 
 A ping that cannot be sent exits 1 with one line on stderr: the missing ping is the signal. `--at SECONDS` overrides the time (default: hub time from `HUB_CLOCK_FILE` or the local clock).
 
