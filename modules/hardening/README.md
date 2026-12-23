@@ -21,6 +21,7 @@ Scripts that make a fresh server safer, one topic per directory. Each has its ow
 
 Each part keeps its tests in its own `tests/` directory. Run one directly, for example:
 
-    bash modules/hardening/firewall/tests/test_manage_firewall.sh
+    bash modules/hardening/firewall/\
+      tests/test_manage_firewall.sh
 
 All of them run with `tools/run-local-tests`. The test `tests/test_hardening_security_readme.sh` checks that this README names every directory above.

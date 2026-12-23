@@ -12,12 +12,13 @@ Parts that keep Claude from changing the server or reading secrets on its own. E
 
 1. Read the README in the directory you want.
 2. Both parts install as root, so a manager runs the install step; a worker only runs the tests.
-3. After install, run the part's check (`--check` for `cloud-cert/`, a test approval for `totp/`).
+3. After install, run the part's check (its README says which).
 
 ## Tests
 
 Each part keeps its tests in its own `tests/` directory. Run one directly, for example:
 
-    bash modules/security/totp/tests/test_totp_verify.sh
+    bash modules/security/totp/\
+      tests/test_totp_verify.sh
 
 All of them run with `tools/run-local-tests`. The test `tests/test_hardening_security_readme.sh` checks that this README names every directory above.
