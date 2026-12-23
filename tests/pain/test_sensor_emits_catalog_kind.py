@@ -26,8 +26,7 @@ UNPAIRED = {
 }
 NO_RAISE = "emits no signal: the raise call is only in its docstring or printed"
 KNOWN_MISMATCH = {k: NO_RAISE for k in (
-    "bad_post", "data_wiped", "duplicate_post", "guard_refused",
-    "unchecked_push", "unread_attachment", "unsaved_work", "verdict_invalid")}
+    "bad_post", "data_wiped", "duplicate_post", "guard_refused")}
 
 # sensor -> list of runs; each run is {input file name: content}. Each run
 # makes the sensor fail and should raise every RCA the sensor serves.
@@ -49,6 +48,14 @@ FIXTURES = {
     "past-due": [{"past-due": json.dumps({"deadlines": [
         {"id": "d1", "state": "pending", "due_at": 1}]})}],
     "session-overrun": [{"session-overrun": "123 99999 claude\n"}],
+    "unchecked-push": [{"unchecked-push": json.dumps({
+        "pushes": [{"tree": "a1"}], "checks": [{"tree": "b2", "ok": True}]})}],
+    "unread-attachment": [{"unread-attachment": json.dumps({
+        "now": 100000, "hours": 1, "messages": [{"id": "m1", "ts": 0, "attachments": ["a.png"]}],
+        "opened": []})}],
+    "unsaved-work": [{"unsaved-work-handoff": "x", "unsaved-work-last-run": "x"}],
+    "verdict-invalid": [{"verdict-invalid": json.dumps({"verdicts": [
+        {"pr": 1, "changed": ["a"], "looked": ["b"], "text": "ok"}]})}],
 }
 STUB = "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$PAIN_STUB_LOG\"\n"
 
@@ -129,6 +136,27 @@ class Emits(unittest.TestCase):
         for d in (UNPAIRED, KNOWN_MISMATCH):
             for k, why in d.items():
                 self.assertTrue(why.strip(), k)
+
+    def test_plain_run_raises_nothing(self):
+        for name in ("unchecked-push", "unread-attachment", "unsaved-work", "verdict-invalid"):
+            with tempfile.TemporaryDirectory() as tmp:
+                stub, log = os.path.join(tmp, "pain-raise"), os.path.join(tmp, "log")
+                with open(stub, "w") as f:
+                    f.write(STUB)
+                os.chmod(stub, stat.S_IRWXU)
+                ind = os.path.join(tmp, "in")
+                os.mkdir(ind)
+                for k, v in FIXTURES[name][0].items():
+                    with open(os.path.join(ind, k), "w") as f:
+                        f.write(v)
+                old = dict(os.environ)
+                os.environ.pop("PAIN_RAISE", None)
+                os.environ.update(PAIN_CMD=stub, PAIN_STUB_LOG=log)
+                try:
+                    self.assertFalse(verify.cleared(name, "c1", SENSORS, inputs_dir=ind))
+                finally:
+                    os.environ.clear(); os.environ.update(old)
+                self.assertFalse(os.path.exists(log), name)
 
     def test_wrong_kind_fails(self):
         with tempfile.TemporaryDirectory() as d:

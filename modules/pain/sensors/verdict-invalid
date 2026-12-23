@@ -2,14 +2,30 @@
 """Sensor verdict_invalid (RCA 0023, #2283). Exit 0 = reviews are sound.
 Reads PAIN_VERDICTS_FILE: JSON {"verdicts": [{"pr", "changed", "looked",
 "text"}]}: per review verdict, the files the PR changed in its last push,
-the files the review looked at, and the verdict text. Read only. Exit 1
+the files the review looked at, and the verdict text. Read only, unless PAIN_RAISE=1 (the detector run: raises through PAIN_CMD, default tools/pain-raise). Exit 1
 when a review looked at none of the changed files (blind, e.g. to a
 body-only fix) or its text is empty. Missing or bad input -> exit 1.
 Arg 1 is ignored.
-Raise call (run by the responder, not here):
-  pain-raise --source rca.0023 --kind verdict_invalid --subject "PR review"
 """
-import json, os, sys
+import json, os, subprocess, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAIN_CMD = os.environ.get("PAIN_CMD") or os.path.join(HERE, "..", "..", "..", "tools", "pain-raise")
+
+
+RAISE = [PAIN_CMD, "--kind", "verdict_invalid", "--source", "rca.0023", "--retry-s", "0"]
+
+
+def raise_pain(subject, severity, evidence):
+    """Only the detector run (PAIN_RAISE=1) raises; a plain run stays read only."""
+    if os.environ.get("PAIN_RAISE") != "1":
+        return
+    try:
+        subprocess.run(RAISE + ["--subject", subject, "--severity", str(severity),
+                        "--evidence", evidence], capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
 
 try:
     with open(os.environ["PAIN_VERDICTS_FILE"]) as f:
@@ -26,5 +42,6 @@ except (KeyError, OSError, ValueError, TypeError):
     sys.exit(1)
 if bad:
     print("invalid verdict: PR " + " ".join(bad)[:500])
+    raise_pain("PR review", 2, "invalid verdict: PR " + " ".join(bad)[:200])
     sys.exit(1)
 sys.exit(0)

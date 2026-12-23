@@ -2,14 +2,30 @@
 """Sensor unread_attachment (RCA 0025, #2284). Exit 0 = no attachment is unread.
 Reads PAIN_ATTACHMENTS_FILE: JSON {"now": EPOCH, "hours": N,
 "messages": [{"id", "ts": EPOCH, "attachments": [NAME, ...]}],
-"opened": [{"message": ID, "attachment": NAME}]}. Read only. Exit 1 when an
+"opened": [{"message": ID, "attachment": NAME}]}. Read only, unless PAIN_RAISE=1 (the detector run: raises through PAIN_CMD, default tools/pain-raise). Exit 1 when an
 inbound message older than N hours lists an attachment that no task opened
 (younger messages get the grace period). Missing or bad input -> exit 1 (the
 pain cannot be shown gone). Arg 1 is ignored.
-Raise call (run by the responder, not here):
-  pain-raise --source rca.0025 --kind unread_attachment --subject "issue screenshots"
 """
-import json, os, sys
+import json, os, subprocess, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAIN_CMD = os.environ.get("PAIN_CMD") or os.path.join(HERE, "..", "..", "..", "tools", "pain-raise")
+
+
+RAISE = [PAIN_CMD, "--kind", "unread_attachment", "--source", "rca.0025", "--retry-s", "0"]
+
+
+def raise_pain(subject, severity, evidence):
+    """Only the detector run (PAIN_RAISE=1) raises; a plain run stays read only."""
+    if os.environ.get("PAIN_RAISE") != "1":
+        return
+    try:
+        subprocess.run(RAISE + ["--subject", subject, "--severity", str(severity),
+                        "--evidence", evidence], capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
 
 try:
     with open(os.environ["PAIN_ATTACHMENTS_FILE"]) as f:
@@ -26,5 +42,6 @@ except (KeyError, OSError, ValueError, TypeError):
     sys.exit(1)
 if late:
     print("unread attachment: " + " ".join(late)[:500])
+    raise_pain("issue screenshots", 2, "unread attachment: " + " ".join(late)[:200])
     sys.exit(1)
 sys.exit(0)
