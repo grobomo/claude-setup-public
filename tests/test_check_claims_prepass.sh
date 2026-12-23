@@ -32,4 +32,9 @@ check "counted as verbatim" 'tail -1 "$T/st/flow-claims.jsonl" | grep -q "\"verb
 unset REWORD
 printf '%s\n' '- "claude9 completed 3 cards this week, none reopened" (evidence 1)' "Evidence: $REL" > "$T/reply"
 cc; check "quote not in entry 1: refused" '[ $? -eq 1 ]'
+printf '%s\n' '- "claude1 completed 3 cards this week, none reopened" (evidence 2)' 'Evidence:' "1. tools/doing" "2. $REL" > "$T/reply"
+REWORD=1; export REWORD
+cc; check "numbered list, quote in entry 2: allow" '[ $? -eq 0 ]'
+check "numbered list: counted verbatim" 'tail -1 "$T/st/flow-claims.jsonl" | grep -q "\"verbatim\": 1"'
+unset REWORD
 echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]
