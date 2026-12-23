@@ -611,11 +611,12 @@ for i in 1 2 3 4 5; do merged && break; n=$i; go; HD=$H; sed -i 's/"head_after":
 t "#1523 replay: holder merges by tick 3 (was never)" 'merged && [ $n -le 3 ]'
 
 # #1363: one merge lock shared with hand-merge-pr
-hold() { mkdir -p "${LOCK%/*}"; flock "$LOCK" sleep "$1" & sleep 0.3; }
-reset; hold 3; SWEEP_LOCK_WAIT=0 go; wait  # #1660: wait 0 = old try-lock
+# #2466: hold the lock until go ends (a release file), not for a fixed time; 60 s cap
+hold() { mkdir -p "${LOCK%/*}"; rm -f "$T/rel" "$T/held"; flock "$LOCK" bash -c 'touch "$2"; for _ in $(seq 1200); do [ -e "$1" ] && break; sleep 0.05; done' _ "$T/rel" "$T/held" & for _ in $(seq 1200); do [ -e "$T/held" ] && break; sleep 0.05; done; }
+reset; hold; SWEEP_LOCK_WAIT=0 go; touch "$T/rel"; wait  # #1660: wait 0 = old try-lock
 t "#1363 lock held: no merge" '[ $rc = 0 ] && ! merged'
 t "#1363 lock held: logs busy" 'grep -q "merge-sweep: PR 12: merge lock busy after 0.0s, next tick" <<<"$out"'
-reset; echo 3 >"$T/behind"; hold 3; SWEEP_LOCK_WAIT=0 go; wait
+reset; echo 3 >"$T/behind"; hold; SWEEP_LOCK_WAIT=0 go; touch "$T/rel"; wait
 t "#1363 lock held, behind main: no update-branch" '! grep -q update-branch "$T/gh.log"'
 # #1441: flakes run once per pass, then not again within 10 min
 reset; rm -f "$T/flk.log"; touch "$T/flk.say"; go

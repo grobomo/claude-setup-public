@@ -4784,7 +4784,7 @@ def main(a):
             step("split_start", r.split_start, cards, p0, int(time.time()))
     if ok and not dry:  # #1756: after assign: a card it just routed has a row
         step("now_orphans", r.now_orphans, cards, int(time.time()))
-    if ok and not dry:  # #1680: report-only, never stops the tick
+    if ok and not dry and env("ROUTE_ASSIGNMENT_CHECK") != "off":  # #1680: report-only; #2466: tests skip the spawn
         step("assignment_check", assignment_check, cards)
     star = []
     if assigned and p0:  # #597
