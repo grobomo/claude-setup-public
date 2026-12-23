@@ -125,3 +125,41 @@ exists only in secret `FLEET_LOG_CA_KEY` (fleet environment, no local
 copy). If the key is lost or leaked: make a new CA, replace both
 secrets and the file, and rerun `--tags log_forward` on every host
 (hosts re-sign because their cert no longer matches the CA).
+
+## Layout: what each part is and how to run it
+Run all from `modules/vps-builder`. Playbooks: `ansible-playbook NAME`.
+- `site.yml`: the main playbook, all roles (see the top).
+- `idempotence-check.yml`: the container-safe roles; run it through `check-playbook-idempotent.sh`.
+- `log-sender-local.yml`: make this host a log sender; run it through `install-log-sender-local.sh`.
+- `inventory.example.yml`: copy it to the private inventory and edit.
+- `ansible.cfg`: Ansible settings for this directory (read automatically).
+- `group_vars/`: `all.yml` holds the defaults for every server; override per host in the inventory.
+- `files/`: `fleet-log-ca.crt`, the public fleet log CA cert.
+- `tests/`: one script per role or script, run as `bash tests/NAME.sh` from this directory (CI runs them).
+- `check-playbook-idempotent.sh`: run a playbook twice, fail if the second run changes anything.
+- `run-fleet-deploy.sh`: CI entry for the fleet deploy.
+- `make-log-request.sh`: run on a host to make a log cert request.
+- `sign-log-cert.sh`: sign a log cert request with the fleet CA.
+- `install-log-sender-local.sh`: put a pre-signed cert in place on this host (root).
+- `validate-approval-requests.py`: check queued deploy requests before approval.
+- `apply-approval-requests.py`: apply the queued deploy requests in one gated job.
+
+### Roles (`roles/`)
+Run one with `ansible-playbook site.yml --tags TAG`.
+- `vps_updates`: all package updates, reboot only if needed.
+- `vps_timezone`: set the time zone.
+- `vps_journald`: persistent journal.
+- `vps_auditd`: audit watch rules.
+- `vps_firewall`: firewall on, ssh allowed.
+- `vps_selinux`: set the SELinux mode.
+- `vps_admin_user`: the admin account.
+- `vps_deploy_user`: the deploy account, key limited to the builder.
+- `vps_ssh_root_off`: close root ssh login.
+- `vps_cis_baseline`: OpenSCAP and the CIS baseline scan tools.
+- `vps_claude_code`: install Claude Code from the signed repo.
+- `vps_claude_ro_user`: read-only `claude-ro` login.
+- `vps_remote_workers`: remote worker users and the `ctl` account.
+- `vps_monitoring`: heartbeat timer.
+- `vps_log_cert`: host log key and signed cert.
+- `vps_log_receiver`: the log host.
+- `vps_log_sender`: send logs over TLS.
