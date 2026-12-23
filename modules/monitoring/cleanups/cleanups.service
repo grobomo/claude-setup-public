@@ -1,3 +1,4 @@
+# path-audit: needs
 [Unit]
 Description=Cleanups: disk, scratch, podman, cards, memory (claude-setup #1861)
 OnFailure=cleanups-failed.service

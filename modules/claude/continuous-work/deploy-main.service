@@ -1,3 +1,4 @@
+# path-audit: needs
 # Apply merged main to the live tree, roll back on a failed check (#289).
 # Installed by hand for now into ~/.config/systemd/user/.
 [Unit]

@@ -1,3 +1,4 @@
+# path-audit: needs
 # L2 triage of watchdog alarms; files cards only when ALARM_AGENT_FILE=1 (#1180).
 # Plan: wiki/plans/alarm-agent.md. Dry run (log only) until card C merges.
 [Unit]

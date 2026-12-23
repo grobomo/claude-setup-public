@@ -1,3 +1,4 @@
+# path-audit: needs
 # Queue the 6-hourly deep GitHub review as ONE secretary item; the
 # running Claude takes it (no second Claude: RAM). Triggered by
 # github-review.timer. Installed by install-continuous-work.sh.

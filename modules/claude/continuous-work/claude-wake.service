@@ -1,3 +1,4 @@
+# path-audit: needs
 # Types one line into tmux session "work" when Claude is idle and the
 # user wrote on the board. Triggered by claude-wake.timer.
 # Installed by install-continuous-work.sh into ~/.config/systemd/user/.

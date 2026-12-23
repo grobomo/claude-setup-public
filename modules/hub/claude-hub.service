@@ -1,3 +1,4 @@
+# path-audit: ok audited in #535, no bare ~/.local/bin tool
 # claude-hub.service (#1792 draft, installed by install-hub.sh #1983).
 # Static user and group claude-hub: group members (the accounts on
 # the installer line) may connect; the folder is 0750, socket 0660.

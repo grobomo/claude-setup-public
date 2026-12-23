@@ -1,3 +1,4 @@
+# path-audit: ok audited in #535, no bare ~/.local/bin tool
 [Unit]
 Description=Delete Claude session scratch dirs older than 2 days (claude-setup #720)
 

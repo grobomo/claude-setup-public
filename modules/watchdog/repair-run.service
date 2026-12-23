@@ -1,3 +1,4 @@
+# path-audit: ok audited in #535, no bare ~/.local/bin tool
 # Draft (#1793): not installed. Phase 5 installs it, root-owned, with User= set to the Claude account
 # (needs a gsu run). No sudo for the account, no gsu: the run can only do what the account can.
 [Unit]
