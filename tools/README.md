@@ -45,6 +45,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `build-wiki-index.py`: build or check wiki/INDEX.md from the pages
 - `build-wiki-topics.py`: build or check the wiki topic pages
 - `canary`: live probe on a private test issue
+- `card_blocked.py`: tell if a card carries the blocked label (merge gate)
 - `card_images.py`: find and download screenshots attached to cards
 - `card-repo-audit.allowlist`: tools that fail check-card-repo-audit today
 - `card-repo-audit-modules.allowlist`: modules/ files that fail check-card-repo-audit
