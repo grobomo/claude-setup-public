@@ -1,0 +1,23 @@
+#!/usr/bin/env python3
+"""Sensor unchecked_push (RCA 0005, #2282). Exit 0 = every push was checked.
+Reads PAIN_PUSHES_FILE: JSON {"pushes": [{"tree": SHA}], "checks":
+[{"tree": SHA, "ok": true|false}]} (ship/push records and check results).
+Pain: a pushed tree sha with no passing check for that same sha (RCA 0005:
+push-folder re-read the live tree after the guard ran). Read only.
+Missing or bad input -> exit 1. Arg 1 (case id) is ignored.
+Raise call (run by the responder, not here):
+  pain-raise --source rca.0005 --kind unchecked_push --subject "ship push"
+"""
+import json, os, sys
+
+try:
+    with open(os.environ["PAIN_PUSHES_FILE"]) as f:
+        d = json.load(f)
+    passed = {str(c["tree"]) for c in d["checks"] if c["ok"] is True}
+    bad = [str(p["tree"]) for p in d["pushes"] if str(p["tree"]) not in passed]
+except (KeyError, OSError, ValueError, TypeError):
+    sys.exit(1)
+if bad:
+    print("unchecked push: " + " ".join(bad)[:500])
+    sys.exit(1)
+sys.exit(0)
