@@ -1,5 +1,5 @@
 #!/bin/bash
-# Clock job (#2529): after a good apply run, move
+# Clock user job (#2529): after a good apply run, move
 # request cards to Verify (tools/finish-deploy-requests
 # --latest). flock -n: a run still going makes this
 # tick exit 0 at once. gh finds the repo from the cwd.

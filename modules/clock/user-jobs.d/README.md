@@ -15,5 +15,7 @@ No hub answering: each pain is one stderr line (in the cleanups journal) and the
 - `clean-own-tmp.json`: `{"at": "03:00", "timeout": 300}`: once a day from 03:00.
 - `label-issue-types`: adds type labels to new issues (`label-issue-types.py`), replacing its hourly timer (#2526). Loads `~/.config/claude-setup/daily-reflection.env` when readable.
 - `label-issue-types.json`: manifest, `{"every": 4, "timeout": 120}`: every 4th tick (about hourly), kill after 120 s.
+- `finish-deploy-requests`: after a good apply run, moves request cards to Verify (`tools/finish-deploy-requests --latest`, under `flock -n`), replacing its 1-minute timer (#2529).
+- `finish-deploy-requests.json`: manifest, `{"every": 1, "timeout": 60}`: every run of this dir (15 min), kill after 60 s.
 
 More jobs move here in later cards.
