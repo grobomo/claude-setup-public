@@ -9,13 +9,34 @@
 # sees units and gh calls die with no named cause. Needs group
 # systemd-journal (decision 0142: the existing claude-add-journal-reader
 # step, decision 0104). Without it: one line saying so, exit 2.
-# Env (tests): JOURNALCTL_CMD (default journalctl).
+# Env (tests): JOURNALCTL_CMD (default journalctl). READ_EARLYOOM_SG is
+# the re-run guard (set by this script, never by hand).
 H=${1:-24}
 case "$H" in ''|*[!0-9]*) echo "usage: read-earlyoom-kills [HOURS]" >&2; exit 64 ;; esac
 J=${JOURNALCTL_CMD:-journalctl}
 out=$($J --system -u earlyoom --since "-${H}h" -o short-iso --no-pager 2>&1) || true
 case "$out" in
   *"not seeing messages"*|*"not permitted"*|*"Permission denied"*|*"No journal files"*)
+    # Listed in /etc/group but the running process lacks the group (it
+    # only arrives at next login): re-run once under sg. The env guard
+    # stops a loop (#2499).
+    if [ -z "${READ_EARLYOOM_SG:-}" ]; then
+      me=$(id -un 2>/dev/null)
+      members=$(getent group systemd-journal 2>/dev/null | cut -d: -f4)
+      case ",$members," in
+        *",$me,"*)
+          case " $(id -nG 2>/dev/null) " in
+            *" systemd-journal "*) ;;
+            *) if sgout=$(READ_EARLYOOM_SG=1 sg systemd-journal -c "sh '$0' $H" 2>&1); then
+                 printf '%s\n' "$sgout"; exit 0
+               else
+                 rc=$?; case "$rc" in 2) printf '%s\n' "$sgout"; exit 2 ;; esac
+               fi
+               echo "earlyoom journal not readable: this account needs group systemd-journal (decision 0142)"
+               echo "log out and in, or reboot, to pick up the group"; exit 2 ;;
+          esac ;;
+      esac
+    fi
     echo "earlyoom journal not readable: this account needs group systemd-journal (decision 0142)"; exit 2 ;;
 esac
 printf '%s\n' "$out" | grep -E 'sending SIG|low memory|kill failed|process .* exited' || echo "no earlyoom kills in the last ${H}h"

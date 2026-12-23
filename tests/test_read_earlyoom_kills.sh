@@ -27,4 +27,23 @@ out=$(sh "$R"); rc=$?
 check "no kills: says so, exit 0" '[ $rc = 0 ] && [[ "$out" == "no earlyoom kills in the last 24h" ]]'
 out=$(sh "$R" "1;rm" 2>&1); rc=$?
 check "bad hours refused" '[ $rc = 64 ]' # rc read by eval
+# #2499: listed in /etc/group, process lacks it -> one sg re-run
+B=$T/bin; mkdir "$B"; export SGLOG=$T/sglog; : > "$SGLOG"
+printf '#!/bin/sh\necho "systemd-journal:x:190:me,bob"\n' > "$B/getent"
+printf '#!/bin/sh\n[ "$1" = -un ] && echo me || echo "me wheel"\n' > "$B/id"
+printf '#!/bin/sh\necho sg >> "$SGLOG"\necho "SG-OUT"\n' > "$B/sg"
+chmod +x "$B"/*
+fake 'echo "Hint: You are currently not seeing messages from other users and the system."; exit 1'
+out=$(PATH=$B:$PATH sh "$R"); rc=$?
+check "listed but lacking: one sg run, output passes" '[ $rc = 0 ] && [ "$out" = SG-OUT ] && [ "$(wc -l < "$SGLOG")" = 1 ]'
+: > "$SGLOG"
+out=$(READ_EARLYOOM_SG=1 PATH=$B:$PATH sh "$R"); rc=$?
+check "guard set: no second sg, old hint" '[ $rc = 2 ] && [ ! -s "$SGLOG" ] && [[ "$out" == *"needs group systemd-journal"* ]]'
+printf '#!/bin/sh\necho "systemd-journal:x:190:bob"\n' > "$B/getent"
+out=$(PATH=$B:$PATH sh "$R"); rc=$?
+check "not listed: old hint, no sg" '[ $rc = 2 ] && [ ! -s "$SGLOG" ] && [[ "$out" == *"needs group"* ]]'
+printf '#!/bin/sh\necho "systemd-journal:x:190:me"\n' > "$B/getent"
+printf '#!/bin/sh\nexit 1\n' > "$B/sg"
+out=$(PATH=$B:$PATH sh "$R"); rc=$?
+check "sg fails: hint plus log out and in" '[ $rc = 2 ] && [[ "$out" == *"log out and in"* ]]'
 echo "passed $pass, failed $fail"; [ "$fail" = 0 ]
