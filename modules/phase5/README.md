@@ -49,3 +49,14 @@ Install:
 - `tools/phase5-measure --clean PAIR` exits 0 when the pair is done.
 - Shadow rows show in the hub journal as task `shadow-PAIR`.
 - Switch back at any time with `tools/cutover PAIR old`.
+
+## First steps
+
+Install the user units and env file (no root):
+
+```
+M=modules/phase5
+bash $M/install-phase5-units.sh
+```
+
+Then edit the env file it prints (`phase5-shadow.env`). Nothing acts until a pair's switch reads `shadow` (`tools/cutover PAIR shadow`). It worked if `systemctl --user list-timers` shows the `phase5-*-tick` timers and `tools/shadow-report PAIR` prints counts.

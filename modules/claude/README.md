@@ -24,11 +24,22 @@ Setup parts for running Claude Code unattended on a server. Each directory has i
 - `usage/`: usage report and status line for Claude Code limits.
 - `weekly-report/`: one timer that runs the report jobs.
 
-## First-time steps
+## First steps
 
 1. Read the README in the directory you want.
 2. Run its `install-*.sh` (most are idempotent; `claude-user/` and `gsu-run/` need root, so go through the gsu flow).
 3. Run its tests (below) to check it worked.
+
+For Claude Code itself, start in `install/`:
+
+```
+sh modules/claude/install/\
+install-claude-code.sh
+sh modules/claude/install/\
+verify-claude-code-install.sh
+```
+
+The second command prints whether the `claude` binary matches Anthropic's signed release (exit 0 = verified).
 
 ## Tests
 

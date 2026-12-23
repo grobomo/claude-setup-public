@@ -10,7 +10,9 @@
 
 Exit codes: 0 ok, 2 bad usage or refused command, 3 file lost, empty or damaged (never reset to 0; restore by hand from the newest backup's epoch plus one), 4 compare-and-set failed.
 
-## First-time steps (on the VPS, as the dedicated user)
+## First steps
+Nothing else is installed yet (see "promote and fence-self" below). The one part you can set up and check now is `epoch-authority`, on the VPS as the dedicated user:
+
 1. Copy the script: `install -m 755 epoch-authority ~/bin/`
 2. Create the file: `~/bin/epoch-authority init 0` (state in `~/epoch-authority/epoch`, or set `EPOCH_FILE`).
 3. Check: `~/bin/epoch-authority get` prints 0.

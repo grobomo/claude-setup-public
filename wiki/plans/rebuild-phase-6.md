@@ -2,7 +2,7 @@
 <!-- Index: Rebuild Phase 6 sub-plan || draft, sync as the only board writer, status page, retire order; part of #1728 -->
 Topics: board-and-github workers testing
 
-Status: draft. Start only if the manager accepts it on #1728, and only after Phase 5's last pair has 3 clean days.
+Status: accepted on #1728 (by 2026-12-22, the date of its exit report), and only after Phase 5's last pair has 3 clean days. Built: retire steps file, timer marks, exit report ../reports/rebuild-phase-6.md (#1879, #1910, #1951). Partly: X1 to X5 pass on the harness only; the live run is left. Waiting on: Phase 5's clean days, then the manager's live run.
 
 Sub-plan for Phase 6 of wiki/plans/rebuild-master-plan.md (plain text: that plan may not be on main yet). It follows sections 6.10, 10, 11, 12, 13 and 15. Part of #1728. Siblings: [Phase 5](rebuild-phase-5.md) (roles move; it leaves the sync shim, `tools/board`, the manager session, flag files and task-line files for this phase), [Phase 7](rebuild-phase-7.md) (VPS restore, which must carry the sync state).
 

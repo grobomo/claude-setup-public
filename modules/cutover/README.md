@@ -29,3 +29,15 @@ Every flip is written to the hub journal (a line goes to a local spool if the hu
 - `tools/cutover is-new PAIR` exits 0 for `new` or `retired`.
 - The `switch_flip` event shows in the hub journal.
 - Tests: `bash tests/test_cutover_phase5_readme.sh` (this README names every file); the switch itself has its own tests under tests/.
+
+## First steps
+
+Nothing to install: `tools/cutover` runs the code here. Read a pair, then set it:
+
+```
+tools/cutover get builds
+tools/cutover builds shadow
+tools/cutover get builds
+```
+
+It worked if the last line prints `shadow`. Undo with `tools/cutover builds old`. Retiring the old timers is a manager admin step: try `modules/cutover/retire-old-system.sh --dry-run USER` first, it changes nothing.
