@@ -1,0 +1,28 @@
+# Pain responder: ship the catalog, the sensors and the inputs group (#2367, part of #1728)
+# Apply after wiki/queue/2309.steps (pain-inputs group and /run/pain-inputs) and 2360.steps (verify.py with PAIN_INPUTS_DIR). Pins catalog.json, every sensor in modules/pain/sensors/ and the files a sensor loads at run time (state-mismatch loads modules/sync/sync.py, which loads taskcard.py; lesson 2145) into /opt/claude-setup (root-owned), plus the drop-in and its installer. Sudo plan: gsu-file each pin; then the installer runs install -m 0644 pain-responder-inputs.conf /etc/systemd/system/pain-responder.service.d/50-pain-inputs.conf (a new name, never an overwrite), systemctl daemon-reload, systemctl restart pain-responder. Why: the responder runs as a dynamic user whose only extra group is claude-hub, so it cannot read /run/pain-inputs, and /opt has no sensors yet. Check: the installer prints systemctl is-active pain-responder (active) and systemctl show -p SupplementaryGroups -p Environment, which list pain-inputs and PAIN_INPUTS_DIR=/run/pain-inputs. Undo: sh /opt/claude-setup/modules/pain/install-pain-inputs-dropin.sh --undo (rm the drop-in, daemon-reload, restart).
+gsu-file modules/pain/catalog.json /opt/claude-setup/modules/pain/catalog.json 9ba346464c5b395aa04b5d164b84531c38fd55cfcb868f1fe5d5c447ab974cf0
+gsu-file modules/pain/sensors/bad-post /opt/claude-setup/modules/pain/sensors/bad-post 63c6cebc8e96e2888b64f72e27025e9be9efe0575642efbabf56b98f6c05f075
+gsu-file modules/pain/sensors/ci-failing /opt/claude-setup/modules/pain/sensors/ci-failing 6e800850dcd86c2dba4e1b7b89be708b5add3f524f327a7bc621bbc776ef8ca9
+gsu-file modules/pain/sensors/data-wiped /opt/claude-setup/modules/pain/sensors/data-wiped 24bc7db472cd990945d31e6b6b814c85d57c61f0cba6eaa77e7437ede597045f
+gsu-file modules/pain/sensors/duplicate-post /opt/claude-setup/modules/pain/sensors/duplicate-post a2e183fc4ec3d54ee8f0bf3730ef12bd2b802e916e5d147f555d7802390909f9
+gsu-file modules/pain/sensors/guard-refused /opt/claude-setup/modules/pain/sensors/guard-refused 37a4fe5d32318b44f0df63869ba58b1c1098229945283d70f71a5101b8566a06
+gsu-file modules/pain/sensors/hook-deny-repeat /opt/claude-setup/modules/pain/sensors/hook-deny-repeat f9dcb441b2d2624c70e5666b656868ebdd8a755422f4e66e274dbe51f288d812
+gsu-file modules/pain/sensors/idle-with-work /opt/claude-setup/modules/pain/sensors/idle-with-work 5af6d758b52bcc98a2f6bc021a27b54f67723b5a5e3b716b236419474f37f8d0
+gsu-file modules/pain/sensors/main-red /opt/claude-setup/modules/pain/sensors/main-red 3ccd6a9706828826ee51e12e9843c04fa19ea848a749ab789584cdb35c371dda
+gsu-file modules/pain/sensors/past-due /opt/claude-setup/modules/pain/sensors/past-due b42d8b649e999745ad4b811aa756167f95bead225bd3754c620edd8645269b37
+gsu-file modules/pain/sensors/producer-heartbeat /opt/claude-setup/modules/pain/sensors/producer-heartbeat e2d09c4fd21fe9b5f96adfffe3e3914edb731cff169aaf6d89b339cf1ab3d54b
+gsu-file modules/pain/sensors/resource-oom /opt/claude-setup/modules/pain/sensors/resource-oom 9bb1e09d873ecee01852f1503fcabd8b37245ac3b990707c9357ef2102f54ed3
+gsu-file modules/pain/sensors/session-overrun /opt/claude-setup/modules/pain/sensors/session-overrun 02d4fe1fd76987f2717e80a84cc78d789c28e63b414ad9a53af70a046449366d
+gsu-file modules/pain/sensors/state-mismatch /opt/claude-setup/modules/pain/sensors/state-mismatch 08562eb1ce9eedbbfd743effaa47a4943ec75c6bbdf68c2ad7acf71ee4120a4c
+gsu-file modules/pain/sensors/tool-crash /opt/claude-setup/modules/pain/sensors/tool-crash 3c242f299bcf4ece16b71f9d5449bdcaf306e144d768f7783fdc1ae702da2d06
+gsu-file modules/pain/sensors/unchecked-push /opt/claude-setup/modules/pain/sensors/unchecked-push 7ad0b2e6980857e9033b7f655d223317243d4af2f5565073a65ac6fe33013c86
+gsu-file modules/pain/sensors/unread-attachment /opt/claude-setup/modules/pain/sensors/unread-attachment 7068cbe044d61ca5f4459c13807ea37b7556c43ee4589acc882ed3ec774b12b8
+gsu-file modules/pain/sensors/unsaved-work /opt/claude-setup/modules/pain/sensors/unsaved-work 02acde2dc62bc1557970c9dfea4815ef4a3f190670e03f27717544ee658389c8
+gsu-file modules/pain/sensors/verdict-invalid /opt/claude-setup/modules/pain/sensors/verdict-invalid 9feec40a3cb630434e6577b5b0c881cb23fbb660f45c17f03c6d581434a49524
+gsu-file modules/pain/sensors/worker-pr-stale /opt/claude-setup/modules/pain/sensors/worker-pr-stale 91e3b2f67d247047843451047e400ef987e04f6c888ec8c5e4ed773f7afcf341
+gsu-file modules/pain/sensors/worker-unsaved /opt/claude-setup/modules/pain/sensors/worker-unsaved 0fd5271b8c3644a0a8f5e8df65e54628cdfba18a262a68b5e8719e30558fd96d
+gsu-file modules/sync/sync.py /opt/claude-setup/modules/sync/sync.py 008ed9b26ea0133fe8f488179737dc9a53481e56c3122d4b7d54e8096e2a1678
+gsu-file modules/sync/taskcard.py /opt/claude-setup/modules/sync/taskcard.py 5143ea86666b9949c3255ff9d029a143f16f4b1ae79ce5b655a7b44de3d15b60
+gsu-file modules/pain/pain-responder-inputs.conf /opt/claude-setup/modules/pain/pain-responder-inputs.conf fd60f61907c7ddf541427515981fd91cc3b95220d96d46a6084c3774763726b7
+gsu-file modules/pain/install-pain-inputs-dropin.sh /opt/claude-setup/modules/pain/install-pain-inputs-dropin.sh 3e8a3cd0e1bb20762bb52fb7c5d1c347ff8cf910b133f35cb10749c1e1f8cc2f
+/opt/claude-setup/modules/pain/install-pain-inputs-dropin.sh
