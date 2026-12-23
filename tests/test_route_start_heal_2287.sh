@@ -34,7 +34,7 @@ l.exec_module(m)
 print(m.run_script(0, ""))
 P
 )
-HOME=$T PATH=$T/bin:$PATH SETTLE_S=0 timeout 60 bash -c "$s" </dev/null >"$T/out" 2>&1
+HOME=$T PATH=$T/bin:$PATH PAIN_CMD=true SETTLE_S=0 timeout 60 bash -c "$s" </dev/null >"$T/out" 2>&1
 ok "heal ran Reexecute once" '[ "$(grep -c reexec "$T/calls")" = 1 ]'
 ok "heal before claude" '[ "$(head -1 "$T/calls")" = reexec ]'
 ok "claude still started" 'grep -q claude-ran "$T/calls"'
