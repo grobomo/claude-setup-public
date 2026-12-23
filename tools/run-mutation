@@ -92,18 +92,27 @@ trap 'cleanup; rm -f "${log:-}" "$err"' EXIT
 set -o pipefail
 # cp --parents, not tar: a worker had no tar (#659). Files
 # deleted in the tree but still listed by git are skipped.
+# The filter is one python process: a bash `read -d ""` loop on a
+# pipe reads one byte per syscall and was most of the CPU (#2480).
 { git ls-files -z -c -o --exclude-standard \
-    | while IFS= read -r -d '' f; do
-        # An untracked nested repo is listed as "dir/": skip it (#2328).
-        case $f in */) continue;; esac
-        if [ -e "$f" ] || [ -L "$f" ]; then printf '%s\0' "$f"; fi
-      done \
-    | xargs -0 -r cp -a --parents -t "$tmp"; } 2> "$err" \
+    | python3 -I -c '
+import os, sys
+# An untracked nested repo is listed as "dir/": skip it (#2328).
+out = sys.stdout.buffer
+for f in sys.stdin.buffer.read().split(b"\0"):
+    if f and not f.endswith(b"/") and os.path.lexists(f):
+        out.write(f + b"\0")
+' \
+    | xargs -0 -r cp -a --no-preserve=xattr,context --parents -t "$tmp"; } 2> "$err" \
   || { cut -c1-200 "$err" | head -n 5 >&2
        die "copy failed (git/cp error above)"; }
 set +o pipefail
 # Own git repo so tests that call git ls-files still work.
-git -C "$tmp" init -q && git -C "$tmp" add -A >/dev/null 2>&1
+# --info-only: index entries without writing blob objects (#2480).
+git -C "$tmp" init -q \
+  && git -C "$tmp" ls-files -z --others \
+    | git -C "$tmp" update-index -z --add --info-only --stdin \
+    >/dev/null 2>&1
 
 # Replace exactly one occurrence (python: no regex, no escaping).
 RM_FILE="$tmp/$file" RM_OLD=$old RM_NEW=$new python3 -I -c '
