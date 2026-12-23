@@ -7,18 +7,13 @@ modules/claude/claude-user/README.md	8 of 8 parts are not a bullet head (claude-
 modules/claude/continuous-work/README.md	71 of 74 parts (units, hooks, timers) are not bullet heads; README is grouped by flow, a full list would be a rewrite of its own card
 modules/claude/daily-reflection/README.md	10 of 10 parts are not a bullet head (collect-issue-facts.py, install-daily-reflection.sh, label-issue-types.py, ...), so the LIST check would fail; README describes them in prose
 modules/claude/gsu-run/README.md	13 of 13 parts are not a bullet head (add-gsu-workers.sh, check-sudo-plan-fresh.sh, claude-sudo-window.sh, ...), so the LIST check would fail; README describes them in prose
-modules/claude/hide-pr-attribution/README.md	2 of 2 parts are not a bullet head (install-hide-pr-attribution.sh, tests/), so the LIST check would fail; README describes them in prose
-modules/claude/install/README.md	5 of 5 parts are not a bullet head (check-claude-code-daily.sh, install-claude-code.sh, install-claude-code-verify.sh, ...), so the LIST check would fail; README describes them in prose
 modules/claude/lock/README.md	5 of 5 parts are not a bullet head (bashrc.d/, cl, claude-unattended, ...), so the LIST check would fail; README describes them in prose
-modules/claude/major-digest/README.md	2 of 2 parts are not a bullet head (install-major-digest.sh, tests/), so the LIST check would fail; README describes them in prose
-modules/claude/office-watchdog/README.md	2 of 2 parts are not a bullet head (check-office.py, tests/), so the LIST check would fail; README describes them in prose
 modules/claude/research/README.md	4 of 5 parts are not a bullet head (install-research.sh, skills/, tests/, ...), so the LIST check would fail; README describes them in prose
 modules/claude/role-agents/README.md	13 of 13 parts are not a bullet head (file-role-cards.py, finish-deploy-requests.service, finish-deploy-requests.timer, ...), so the LIST check would fail; README describes them in prose
 modules/claude/role-agents/ux-walker/README.md	4 of 7 parts are not a bullet head (facts.py, flows.py, run-ux-walker-agent.py, ...), so the LIST check would fail; README describes them in prose
 modules/claude/second-claude-user/README.md	1 of 3 parts are not a bullet head (tests/), so the LIST check would fail; README describes them in prose
 modules/claude/subagent-models/README.md	3 of 4 parts are not a bullet head (scan-files.md, tests/, worker-rules.md), so the LIST check would fail; README describes them in prose
 modules/claude/usage/README.md	5 of 8 parts are not a bullet head (claude-usage-report.service, claude-usage-report.timer, install-claude-statusline.sh, ...), so the LIST check would fail; README describes them in prose
-modules/claude/weekly-report/README.md	6 of 6 parts are not a bullet head (install-weekly-report.sh, run-weekly-report.py, tests/, ...), so the LIST check would fail; README describes them in prose
 modules/clock/README.md	checked by tests/test_clock_hub_readme.sh
 modules/cloud-access/aws/README.md	5 of 5 parts are not a bullet head (cloud-access.conf.example, deny-policy.json, render-aws-cloud-access.sh, ...), so the LIST check would fail; README describes them in prose
 modules/comms-app/README.md	checked by tests/test_comms_app_readme_parts.sh
