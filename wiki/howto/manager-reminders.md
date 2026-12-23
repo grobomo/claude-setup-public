@@ -19,15 +19,8 @@ Purpose: the manager checks the flow log on a schedule even when no alarm fires 
 - The body is the checklist plus the latest row of flow.jsonl.
 - Every filing, skip and error is a line in `~/.local/state/claude-setup/manager-reminders.log`. State: `manager-reminders.json` in the same folder.
 
-## Install (user units, no sudo)
+## Install
 
-    U=~/.config/systemd/user
-    cd modules/system
-    cp manager-reminders.* $U/
-    systemctl --user daemon-reload
-    systemctl --user enable --now \
-      manager-reminders.timer
-
-The unit expects the checkout at `~/claude-setup`. The timer ticks every 10 minutes at minute 7, 17, ... ; a tick that is not due does nothing. Check: `tools/file-manager-reminders` by hand, then the log.
+No unit of its own (#2527). The clock job `modules/clock/jobs.d/manager-reminders` runs the tool on every clock tick; a tick that is not due does nothing. The old user timer (every 10 minutes) is retired. Check: `tools/file-manager-reminders` by hand, then the log.
 
 Test: `bash tests/test_manager_reminders.sh` (fixture clock, fake board).
