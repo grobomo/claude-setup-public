@@ -10,8 +10,10 @@ An idle SSH session dropped. On reconnect, the old Claude was gone from view.
 ## Diagnose: did the server drop you?
 
 ```
-loginctl list-sessions     # is the old session still listed?
-who                        # same, by terminal
+# is the old session still listed?
+loginctl list-sessions
+# same, by terminal
+who
 ```
 
 If the old session is still listed, **the server did not disconnect you**. The connection
@@ -55,9 +57,11 @@ Its programs keep running with nowhere to send output. Two remedies:
 - **Use tmux from now on.** It keeps the terminal alive on the server:
 
 ```
-tmux new -s main       # start, then run claude inside
-tmux attach -t main    # after reconnecting
-# Ctrl+b then d        # detach on purpose
+# start, then run claude inside
+tmux new -s main
+# after reconnecting
+tmux attach -t main
+# detach on purpose: Ctrl+b then d
 ```
 
 For the manager Claude (continuous work) do not start `claude` in tmux by hand: run `start-work` instead. It takes the watchdog's lock and session `work`, so the watchdog and the manager-down alarm see it (#305, [README](../../modules/claude/continuous-work/README.md)).

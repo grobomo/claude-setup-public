@@ -43,11 +43,14 @@ Parts:
 Run from an up-to-date main checkout after this is merged. Fill each SHA with `sha256sum FILE`; PATH placeholders as in plan 279.
 
 ```
-$ gsu-file inst SHA PATH/install-totp-approve.sh
+$ F=$GSU_FILES
+$ I=PATH/install-totp-approve.sh
+$ gsu-file inst SHA $I
 $ gsu-file tv SHA PATH/totp-verify.py
 $ gsu-file ap SHA PATH/approve.py
-$ gsu-run-private sh $GSU_FILES/inst $GSU_FILES/tv $GSU_FILES/ap
-$ gsu-pause Add the secret to the app now
+$ A="$F/inst $F/tv $F/ap"
+$ gsu-run-private sh $A
+$ gsu-pause Add the secret in the app
 ```
 
 - gsu-run-private: the secret is shown to the user only, never saved to run.log, so Claude never sees it.

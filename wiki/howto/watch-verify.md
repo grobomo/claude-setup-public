@@ -5,12 +5,14 @@ For a Verify test that needs a rare condition (server busy, RAM high, a worker p
 
 ## Register
 ```
-tools/watch-verify add 797 --when 'load>4' --for 24h
-tools/watch-verify add 800 --when 'ram>90%'
-tools/watch-verify add 801 --when 'worker-paused claude3'
-tools/watch-verify add 802 --when 'router-reason local busy'
-tools/watch-verify list
-tools/watch-verify cancel 797
+W=tools/watch-verify
+$W add 797 --when 'load>4' --for 24h
+$W add 800 --when 'ram>90%'
+$W add 801 --when 'worker-paused x'
+R='router-reason local busy'
+$W add 802 --when "$R"
+$W list
+$W cancel 797
 ```
 `--for` takes 30m, 24h, 2d (default 24h). A second live watch with the same card and condition is refused.
 
