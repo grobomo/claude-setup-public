@@ -2,7 +2,8 @@
 # phase5-export-events: write the hub events file phase5-measure reads (#2151).
 # Usage: phase5-export-events [--journal FILE] [--log FILE] [--db FILE] [--moves FILE] [--out FILE]
 # Journal: --journal FILE (JSON {"entries": [...]}) or the hub socket
-# ($HUB_SOCKET, token $HUB_AGENT_TOKEN). Log: STATE/secretary-routed.log.
+# (default /run/claude-hub/hub.sock or $HUB_SOCKET; token from
+# modules/hub/client_env.py: HUB_AGENT_TOKEN, HUB_TOKEN_FILE, else tokens.d/ACCOUNT). Log: STATE/secretary-routed.log.
 # DB: --db or $SECRETARY_DB or STATE/secretary.db (read-only: reply_sent, user waits).
 # Moves: --moves or STATE/pending-moves.jsonl (Pending approval waits, #2168).
 # Out: $PHASE5_EVENTS or STATE/phase5-events.jsonl. Safe to re-run.
@@ -19,7 +20,17 @@ if "--journal" in opt:
     entries = json.load(open(opt["--journal"]))["entries"]
 else:
     import replies_live
-    st, body = replies_live.HubClient(os.environ["HUB_SOCKET"], os.environ.get("HUB_AGENT_TOKEN", "phase5-export")).get("/journal?task=" + x.JOURNAL_TASK)
+    sys.path.insert(0, os.path.join(sys.argv[1], "..", "hub"))
+    import client_env
+    try:
+        tok = client_env.token()
+    except client_env.ClientEnvError as e:
+        sys.exit("phase5-export-events: %s" % e)
+    sock = client_env.socket_path()
+    try:
+        st, body = replies_live.HubClient(sock, tok).get("/journal?task=" + x.JOURNAL_TASK)
+    except OSError as e:
+        sys.exit("phase5-export-events: hub socket %s: %s" % (sock, e.strerror or e))
     if st != 200:
         sys.exit("phase5-export-events: hub said %s" % st)
     entries = body["entries"]
