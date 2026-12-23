@@ -352,5 +352,22 @@ rm -rf "$T/run3"; mkdir -p "$T/run3"; : > "$T/run3/run.log"; cp "$T/plan40.md" "
 ( . "$T/lib.sh"; run_steps "$T/run3" ) > /dev/null 2>&1
 : > "$T/calls"; $Q after "$T/plan40.md" "$T/run3/run.log" >/dev/null
 t "60 after: s1 and s3 ran, s2 not; card to Queued, note names step 2, N.steps kept" 'grep -q "good ran s1" "$T/run3/run.log" && grep -q "good ran s3" "$T/run3/run.log" && ! grep -q "ran s2" "$T/run3/run.log" && grep -q "board move 40 Queued" "$T/calls" && grep -q "Step 2 was denied" "$T/calls" && ! grep -q "^gh pr create" "$T/calls"'
+# #2483: "# needs: N" skips a card whose prerequisite did not pass in the run
+printf '# A fails\n%s a70\n%s b70\n' "$T/bin/good" "$T/bin/bad" > "$R/wiki/queue/70.steps"
+printf '# B needs A\n# needs: 70\n%s b71\n' "$T/bin/good" > "$R/wiki/queue/71.steps"
+printf '# C ok\n%s c72\n' "$T/bin/good" > "$R/wiki/queue/72.steps"
+printf '# D needs C\n# needs: 72\n%s d73\n' "$T/bin/good" > "$R/wiki/queue/73.steps"
+g add -A && g commit -qm needs && g push -q origin HEAD:main && g fetch -q
+$Q plan 70 71 72 73 > "$T/plan7.md" 2>&1
+rm -rf "$T/run7"; mkdir -p "$T/run7"; : > "$T/run7/run.log"; cp "$T/plan7.md" "$T/run7/plan.md"
+( . "$T/lib.sh"; run_steps "$T/run7" ) > /dev/null 2>&1
+out=$($Q audit "$T/plan7.md" "$T/run7/run.log")
+t "61 needs: B skipped after A failed, its check never ran" 'echo "$out" | grep -q "^#70 FAILED" && echo "$out" | grep -q "^#71 SKIPPED" && ! grep -q "ran b71" "$T/run7/run.log" && grep -q "QUEUE-RESULT 71 SKIPPED (needs 70)" "$T/run7/run.log"'
+t "62 needs: D runs after C passed" 'echo "$out" | grep -q "^#72 ok" && echo "$out" | grep -q "^#73 ok" && grep -q "ran d73" "$T/run7/run.log"'
+: > "$T/calls"; $Q after "$T/plan7.md" "$T/run7/run.log" >/dev/null
+t "63 after: skipped card gets a note, is not moved" 'grep -q "skipped, a card it needs" "$T/calls" && ! grep -q "board move 71" "$T/calls"'
+printf '# bad\n# needs: x\n%s z\n' "$T/bin/good" > "$R/wiki/queue/74.steps"
+g add -A && g commit -qm bad && g push -q origin HEAD:main && g fetch -q
+out=$($Q plan 74 2>&1); t "64 a bad needs line is refused" '[ $? -ne 0 ] && [[ $out == *"bad needs line"* ]]'
 rm -f "$STATE_DIR/gsu-review.json"
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

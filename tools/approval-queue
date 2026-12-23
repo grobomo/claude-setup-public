@@ -11,7 +11,7 @@
   approval-queue audit RUNID           same, from the gsu run's own dir
                                        $SUDO_LOG_DIR/RUNID/{plan.md,run.log}
   approval-queue audit PLAN RUNLOG     one result per card: ok | FAILED |
-                                       unknown (stopped inside) | not run
+                                       SKIPPED | unknown | not run
   approval-queue after RUNID | PLAN RUNLOG
                                        ok cards back to Queued and a PR
                                        retires their N.steps (#760); failed
@@ -104,6 +104,12 @@ Hardening (#465, audit 2026-12-15 steps 4, 5, 7):
   line or a failed read holds it too (fail closed). It stays in Pending
   approval; nothing is posted on the card. Cards named on the command
   line are not held.
+- A steps file may hold a line "# needs: N M" (card numbers, #2483).
+  Its check runs only if each needed card printed "QUEUE-RESULT N ok"
+  earlier in the same run.log, or has no wiki/queue/N.steps on REF
+  (retired = done), or passed in an earlier run. Else its check never
+  runs and the run prints "QUEUE-RESULT n SKIPPED (needs M)"; audit says
+  SKIPPED and the card stays in Pending approval. A bad line is refused.
 - None of this is enforced by root. The gate is the user reading the
   plan on the gsu screen.
 
@@ -493,6 +499,20 @@ def switch_wait(n):
     return None
 
 
+def needs_of(n):
+    """Cards that card n needs (#2483): its steps file's one line
+    '# needs: N M'. A bad line is refused. [] if none."""
+    out = []
+    for x in (from_ref(f"wiki/queue/{n}.steps") or "").splitlines():
+        if not re.match(r"# needs:", x):
+            continue
+        m = re.fullmatch(r"# needs:((?: \d{1,7})+)", x.rstrip())
+        if not m:
+            die(f"#{n}.steps: bad needs line '{x[:60]}': refused")
+        out += [int(v) for v in m.group(1).split()]
+    return out
+
+
 def unheld(cards):
     """Card numbers whose needed switch (if any) reads its value."""
     out = []
@@ -572,7 +592,7 @@ def build_plan(cards, explicit=True, own=None, empty_ok=False, passed=None):
            "Why: one gsu run for every card waiting on a root step.",
            "Steps come only from wiki/queue/N.steps on main. Each card",
            "is one gate: a failing card does not stop the others.", ""]
-    sections = []
+    sections, met = [], set()  # met: passed in an earlier run
     for n in cards:
         title, pins, steps, limit, left = read_steps(n, allowed, prefixes, skip)
         if not steps:
@@ -584,12 +604,21 @@ def build_plan(cards, explicit=True, own=None, empty_ok=False, passed=None):
             sec.append(NOT_RUN + ", ".join(map(str, left)))
         if limit:
             sec.append(f"$ gsu-limit {limit}")
-        check = "$ gsu-check " + " && ".join(steps)
+        # #2483: a needed card must have printed its ok earlier in this
+        # run.log (step output has "| " in front, so only a step prints it)
+        pre = [f'grep -qxF "| {RESULT} {m} ok" "${{GSU_FILES%/*}}/run.log"'
+               for m in needs_of(n)
+               if m not in met and from_ref(f"wiki/queue/{m}.steps") is not None]
+        check = "$ gsu-check " + " && ".join(pre + steps)
+        fail = f"echo {RESULT} {n} FAILED"
+        if pre:
+            fail = (" && ".join(pre) + f" && {fail} || echo \"{RESULT} {n} "
+                    f"SKIPPED (needs {' '.join(map(str, needs_of(n)))})\"")
         if triggers.search(check):  # boundary step: code first (#1241)
             sec.append(f"$ gsu-totp #{n} {title}")
         sec += [*pins, check,
                 f"$ gsu-if-ok echo {RESULT} {n} ok",
-                f"$ gsu-if-fail echo {RESULT} {n} FAILED", ""]
+                f"$ gsu-if-fail {fail}", ""]
         text = "\n".join(sec)
         prev = passed_before(n, text)
         if prev:  # no double run (#645): `after` moves it to Queued
@@ -597,6 +626,7 @@ def build_plan(cards, explicit=True, own=None, empty_ok=False, passed=None):
                   "(same steps)", file=sys.stderr)
             if passed is not None:
                 passed.append((n, prev))
+            met.add(n)
             continue
         sections.append(text)
     if not sections:
@@ -708,6 +738,12 @@ def results(plan, log):
             if any(k == kind and c == want and e and re.match(r"0\b", e)
                    for _, k, c, _, e in done):
                 res[n] = word
+        # #2483: the if-fail of a card with needs says FAILED or SKIPPED
+        for _, k, c, o, e in done:
+            if (k == "gsu-if-fail" and e and re.match(r"0\b", e)
+                    and f"echo {RESULT} {n} FAILED || echo" in c):
+                skipped = f"| {RESULT} {n} SKIPPED (needs" in o
+                res[n] = "SKIPPED" if skipped else "FAILED"
     return res
 
 
@@ -1164,6 +1200,9 @@ def main(a):
             elif r == "ok":
                 back_to_queued(n)
                 note(n, "gsu batch: your steps passed. Back to you.")
+            elif r == "SKIPPED":
+                note(n, "gsu batch: skipped, a card it needs did not pass "
+                     "in this run. Still in Pending approval.")
             elif r == "FAILED":
                 tail = "\n".join(blocks.get(n, "").splitlines()[-15:])
                 note(n,

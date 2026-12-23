@@ -1,4 +1,5 @@
 # Pain responder: ship the catalog, the sensors and the inputs group (#2367, part of #1728)
+# needs: 2309 2360
 # Apply after wiki/queue/2309.steps (pain-inputs group and /run/pain-inputs) and 2360.steps (verify.py with PAIN_INPUTS_DIR). Pins catalog.json, every sensor in modules/pain/sensors/ and the files a sensor loads at run time (state-mismatch loads modules/sync/sync.py, which loads taskcard.py; lesson 2145) into /opt/claude-setup (root-owned), plus the drop-in and its installer. Sudo plan: gsu-file each pin; then the installer runs install -m 0644 pain-responder-inputs.conf /etc/systemd/system/pain-responder.service.d/50-pain-inputs.conf (a new name, never an overwrite), systemctl daemon-reload, systemctl restart pain-responder. Why: the responder runs as a dynamic user whose only extra group is claude-hub, so it cannot read /run/pain-inputs, and /opt has no sensors yet. Check: the installer prints systemctl is-active pain-responder (active) and systemctl show -p SupplementaryGroups -p Environment, which list pain-inputs and PAIN_INPUTS_DIR=/run/pain-inputs. Undo: sh /opt/claude-setup/modules/pain/install-pain-inputs-dropin.sh --undo (rm the drop-in, daemon-reload, restart).
 gsu-file modules/pain/catalog.json /opt/claude-setup/modules/pain/catalog.json 9ba346464c5b395aa04b5d164b84531c38fd55cfcb868f1fe5d5c447ab974cf0
 gsu-file modules/pain/sensors/bad-post /opt/claude-setup/modules/pain/sensors/bad-post 63c6cebc8e96e2888b64f72e27025e9be9efe0575642efbabf56b98f6c05f075
@@ -26,3 +27,4 @@ gsu-file modules/sync/taskcard.py /opt/claude-setup/modules/sync/taskcard.py 514
 gsu-file modules/pain/pain-responder-inputs.conf /opt/claude-setup/modules/pain/pain-responder-inputs.conf fd60f61907c7ddf541427515981fd91cc3b95220d96d46a6084c3774763726b7
 gsu-file modules/pain/install-pain-inputs-dropin.sh /opt/claude-setup/modules/pain/install-pain-inputs-dropin.sh 3e8a3cd0e1bb20762bb52fb7c5d1c347ff8cf910b133f35cb10749c1e1f8cc2f
 /opt/claude-setup/modules/pain/install-pain-inputs-dropin.sh
+gsu-file modules/pain/sensors/README.md /opt/claude-setup/modules/pain/sensors/README.md 3aaf87fc00cb11448b3e114c608278bb01427b09bef97a501f1afb13ca0a2439
