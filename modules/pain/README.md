@@ -5,10 +5,10 @@ Phase 3 of the rebuild (plan: wiki/plans/rebuild-phase-3.md). Step 1 (#1763) add
 
 ## First steps
 
-Nothing here is live yet. The install scripts run as root, in a gsu plan (a manager step), and each takes `--undo`:
+Nothing here is live yet. The dirs, drop-in and responder installers run as root, in a gsu plan (a manager step). The drop-in and responder installers take `--undo`; the dirs installer takes the main user's name (`USER`) and has no undo. The restarts timer installs as the main user, with no root:
 
 1. Check the data and the runbooks: `python3 -I tests/pain/test_catalog.py` and `python3 -I tests/pain/test_runbooks.py`.
-2. Create the inputs directories: `sh modules/pain/install-pain-inputs-dirs.sh`.
+2. Create the inputs directories: `sh modules/pain/install-pain-inputs-dirs.sh USER` (USER is the main user).
 3. Install the inputs drop-in: `sh modules/pain/install-pain-inputs-dropin.sh`.
 4. Install the responder unit: `sh modules/pain/install-pain-responder.sh`.
 5. Install the restarts timer (a user timer): `sh modules/pain/install-pain-restarts-timer.sh`.
