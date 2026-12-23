@@ -4,7 +4,9 @@
 # writes, #2156). No root. Idempotent: an unchanged unit is not
 # copied again. Refuses a symlinked unit dir or unit file, so a
 # planted link cannot redirect the copy (#1737).
-# Env for tests: SYSTEMCTL (default systemctl), HOME.
+# Reports (does not fail on) missing /run dirs of decision 0186.
+# Env for tests: SYSTEMCTL (default systemctl), HOME, PAIN_INPUTS_DIR,
+# PAIN_OUTBOX_DIR (default /run/pain-inputs[/outbox]).
 set -eu
 here=$(dirname "$(readlink -f "$0")")
 sc=${SYSTEMCTL:-systemctl}
@@ -25,4 +27,8 @@ for u in pain-restarts.service pain-restarts.timer; do
   echo "installed: $t"; changed=1
 done
 if [ "$changed" = 1 ]; then "$sc" --user daemon-reload; fi
+for pd in "${PAIN_INPUTS_DIR:-/run/pain-inputs}" "${PAIN_OUTBOX_DIR:-/run/pain-inputs/outbox}"; do
+  if [ -d "$pd" ]; then echo "dir ok: $pd"
+  else echo "missing dir: $pd (needs root: see wiki/decisions/0186-pain-inputs-dir.md)" >&2; fi
+done
 "$sc" --user enable --now pain-restarts.timer
