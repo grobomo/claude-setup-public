@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""Producer for sensor past-due (#2298). Prints a hub GET /deadlines style body
+({"deadlines": [{"id", "state", "due_at"}]}) built from `deadline list`.
+Read only, one timeout, writes no file (the step 6 writer saves stdout).
+env: DEADLINE_CMD (default tools/deadline), PAIN_PRODUCER_TIMEOUT (s, 20).
+List line: ID  YYYY-MM-DD HH:MM  open|done  TEXT (local time). Exit 1 and no
+output on any failure, so the writer keeps the old file."""
+import json, os, re, subprocess, sys, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+cmd = os.environ.get("DEADLINE_CMD") or os.path.join(HERE, "..", "..", "..", "tools", "deadline")
+try:
+    r = subprocess.run([cmd, "list"], capture_output=True, text=True, timeout=float(os.environ.get("PAIN_PRODUCER_TIMEOUT", "20")))
+    if r.returncode:
+        sys.exit(1)
+    rows = []
+    for line in r.stdout.splitlines():
+        m = re.match(r"(\d+)\s+(\d{4}-\d\d-\d\d \d\d:\d\d)\s+(open|done)\b", line)
+        if not m:
+            if line.strip():
+                sys.exit(1)
+            continue
+        due = time.mktime(time.strptime(m.group(2), "%Y-%m-%d %H:%M"))
+        rows.append({"id": int(m.group(1)), "state": "pending" if m.group(3) == "open" else "done", "due_at": due})
+except (OSError, subprocess.SubprocessError, ValueError):
+    sys.exit(1)
+print(json.dumps({"deadlines": rows}))

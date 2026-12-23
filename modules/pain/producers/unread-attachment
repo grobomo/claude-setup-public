@@ -1,0 +1,23 @@
+#!/usr/bin/env python3
+"""Producer for sensor unread-attachment (#2298). Prints the
+PAIN_ATTACHMENTS_FILE JSON: {"now", "hours", "messages", "opened"}.
+Read only, timeout, writes no file. Source: PAIN_ATTACHMENTS_CMD prints
+{"messages": [...], "opened": [...]} (inbound messages with attachment names,
+and what tasks opened). This adds "now" (this host's clock) and "hours"
+(PAIN_ATTACH_HOURS, default 24) when the source has none. PAIN_PRODUCER_TIMEOUT
+(20 s). Unset command, failure or bad shape -> exit 1, no output."""
+import json, os, subprocess, sys, time
+
+try:
+    c = os.environ["PAIN_ATTACHMENTS_CMD"]
+    r = subprocess.run(c, shell=True, capture_output=True, text=True, timeout=float(os.environ.get("PAIN_PRODUCER_TIMEOUT", "20")))
+    if r.returncode:
+        sys.exit(1)
+    d = json.loads(r.stdout)
+    if not isinstance(d["messages"], list) or not isinstance(d["opened"], list):
+        sys.exit(1)
+    d.setdefault("now", time.time())
+    d.setdefault("hours", float(os.environ.get("PAIN_ATTACH_HOURS", "24")))
+except (KeyError, OSError, subprocess.SubprocessError, ValueError, TypeError):
+    sys.exit(1)
+print(json.dumps(d))
