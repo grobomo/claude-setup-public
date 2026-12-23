@@ -110,7 +110,6 @@ One line per tracked file. tests/test_readmes_name_their_parts.sh fails if one i
 
 Top level:
 - `catalog.json`: pain kinds, owners, runbooks, sensors, RCA table.
-- `producers/README.md`: one line per producer: the pain it feeds, when it runs, where its output goes (#2459).
 - `allowlist.txt`: runbook names the responder may run.
 - `responder.py`: hub client that claims a case and runs its runbook.
 - `runbook.py`: shared code of the runbook wrappers.
