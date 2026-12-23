@@ -11,9 +11,16 @@ S=${SKIP:-$D/tests/readme-checks-skip.txt}
 T=$D/tests/test_readmes_name_their_parts.sh
 listed=$(awk "/^LIST='/{f=1;next} /^'\$/{f=0} f{print \$1}" "$T" | sort -u)
 fail=0 n=0
+CONF=$D/tools/local-tests.d/every-readme-checked-1728.conf
+prefixes=$(awk -F'\t' '$2 ~ /test_every_readme_is_checked/ && $1!=""{print $1}' "$CONF" 2>/dev/null)
 while IFS= read -r r; do
   [ -n "$r" ] || continue
   n=$((n+1))
+  ok=0
+  while IFS= read -r pf; do
+    [ -n "$pf" ] && [ "${r#"$pf"}" != "$r" ] && { ok=1; break; }
+  done <<<"$prefixes"
+  [ $ok = 1 ] || { echo "FAIL: $r matches no prefix in tools/local-tests.d/every-readme-checked-1728.conf (a change to it would not run this test)"; fail=1; }
   if grep -qxF -- "$r" <<<"$listed"; then continue; fi
   line=$(awk -F'\t' -v p="$r" '$1==p{print; exit}' "$S" 2>/dev/null)
   if [ -z "$line" ]; then
