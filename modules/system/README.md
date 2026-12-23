@@ -13,7 +13,7 @@ Server upkeep: OS updates, packages, root maintenance jobs and two reminder time
 - `manager-reminders.service`: user unit; files manager reminder cards that are due (`tools/file-manager-reminders`).
 - `manager-reminders.timer`: runs that service every 10 minutes.
 
-## First-time steps
+## First steps
 
 1. Read `updates/README.md`, then run `apply-system-updates.sh status` (changes nothing).
 2. Follow `maintenance/README.md` for the root jobs.

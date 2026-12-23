@@ -3,6 +3,17 @@
 
 Phase 3 of the rebuild (plan: wiki/plans/rebuild-phase-3.md). Step 1 (#1763) adds the data only. Nothing here runs yet and nothing is in live settings: Phase 5 wires it.
 
+## First steps
+
+Nothing here is live yet. The install scripts run as root, in a gsu plan (a manager step), and each takes `--undo`:
+
+1. Check the data and the runbooks: `python3 -I tests/pain/test_catalog.py` and `python3 -I tests/pain/test_runbooks.py`.
+2. Create the inputs directories: `sh modules/pain/install-pain-inputs-dirs.sh`.
+3. Install the inputs drop-in: `sh modules/pain/install-pain-inputs-dropin.sh`.
+4. Install the responder unit: `sh modules/pain/install-pain-responder.sh`.
+5. Install the restarts timer (a user timer): `sh modules/pain/install-pain-restarts-timer.sh`.
+6. Check: `systemctl status pain-responder` shows the unit, and `systemctl --user list-timers` shows `pain-restarts`.
+
 ## Files
 
 - `catalog.json`: the one place that says what a pain `kind` means: `owner` (a role), `runbook`, `sensor` (null until step 4), `settle_s`, `deadline_min`, `severity` (1-3), `groupable`. The `rcas` table maps every wiki/rca page to a kind, with `fixes_cause` (y/n): "n" means the runbook would only hide the symptom, so that kind uses `diagnose-only`. A kind not in the catalog gets `unknown_kind` (owner manager, diagnose-only). `storm` holds the storm threshold (5 cases in 10 min).
