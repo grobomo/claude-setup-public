@@ -4,9 +4,15 @@ A headless Chromium in a rootless Podman container. Claude drives it over the De
 
 ## Parts
 - `Containerfile`: the image (Chromium plus the scripts).
-- `start-browser.sh` and `stop-browser.sh`: start, and kill switch.
-- `control-browser.py`: Claude's commands. `input-browser.py`: taps and keys from the login view.
-- `forward-browser-log.sh`: copies the log to the host. `install-forward-browser-log.sh`: installs its user units `forward-browser-log.service` and `forward-browser-log.timer`.
+- `start-browser.sh`: starts the container.
+- `stop-browser.sh`: the kill switch.
+- `control-browser.py`: Claude's commands.
+- `input-browser.py`: taps and keys from the login view.
+- `forward-browser-log.sh`: copies the log to the host.
+- `install-forward-browser-log.sh`: installs the two user units below.
+- `forward-browser-log.service`: runs the copy once.
+- `forward-browser-log.timer`: starts the service on a schedule.
+- `README.md`: this page.
 - `tests/`: the tests, all with fakes except one real-container click test.
 
 ## Safety

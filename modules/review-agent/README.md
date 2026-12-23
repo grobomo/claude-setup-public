@@ -8,7 +8,7 @@ This folder is protected (CODEOWNERS and the auto-review guard): a PR that chang
 
 ## How it works (card A)
 
-- `tools/route-merge-green-prs` appends `{pr, head, why, ci, at}` to `~/.local/state/claude-setup/review-agent/inbox.jsonl` once per (PR, head) when the gate says needs-main-review or protected path, or the auto-review is refused.
+- The router (`tools/route-merge-green-prs`) appends `{pr, head, why, ci, at}` to `~/.local/state/claude-setup/review-agent/inbox.jsonl` once per (PR, head) when the gate says needs-main-review or protected path, or the auto-review is refused.
 - `brief-manager-pr` (timer every 5 min) reads new lines and logs "would brief". Gates: STOP-ALL, a lock, `tools/usage-pace` not ok, 10 a day. Handled lines go to `done.jsonl`.
 - Hold: only when `review-agent/briefing-on` exists (card B creates it when live), the sweep holds its refused alert 30 min; a marker `review-agent/briefed/pr-N-HEAD12` means the brief went out and replaces the alert.
 
@@ -34,6 +34,7 @@ This folder is protected (CODEOWNERS and the auto-review guard): a PR that chang
 - `brief-manager-pr.service`: systemd user unit that runs it once.
 - `brief-manager-pr.timer`: runs the service every 5 min.
 - `tests/`: the test, `tests/test_brief_manager_pr.sh`.
+- `README.md`: this page.
 
 ## First steps
 
