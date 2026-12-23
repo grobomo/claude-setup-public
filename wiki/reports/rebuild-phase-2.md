@@ -5,19 +5,17 @@ Status: E1 to E8 and E10 pass. **E9 (the seeded fault on the live system) and th
 
 Plan: wiki/plans/rebuild-phase-2.md, sections "Exit tests" and "How each exit test runs". All runs were made on 2026-12-21 on a fresh checkout of main, on the fake clock, with fakes for claude, systemd and the channels. Nothing touched the live system. Output is pasted as printed; only the last lines are kept, and temp paths are replaced by TMP.
 
-| Test | What | Result |
-|---|---|---|
-| E1 | one reminder per threshold, one pain signal | pass |
-| E2 | 4 ticks an hour for 24 h | pass (fake clock) |
-| E3 | mirror carries its write time | pass |
-| E4 | stopped clock, deadman alert | pass |
-| E5 | two fails start one repair, cap holds | pass |
-| E6 | lock: no second run | pass |
-| E7 | run past the limit is stopped | pass (scaled) |
-| E8 | failed repair brings an alert | pass |
-| E9 | seeded fault on the live system | waiting for the manager's install |
-| E10 | deadlines in the hub | pass |
-| live alert | real GitHub issue and ntfy message | waiting for the manager's install |
+- E1: one reminder per threshold, one pain signal. pass
+- E2: 4 ticks an hour for 24 h. pass (fake clock)
+- E3: mirror carries its write time. pass
+- E4: stopped clock, deadman alert. pass
+- E5: two fails start one repair, cap holds. pass
+- E6: lock, no second run. pass
+- E7: run past the limit is stopped. pass (scaled)
+- E8: failed repair brings an alert. pass
+- E9: seeded fault on the live system. waiting for the manager's install
+- E10: deadlines in the hub. pass
+- Live alert: real GitHub issue and ntfy message. waiting for the manager's install
 
 ## E1: scenarios `clock-reminders`, `clock-reminders-jump`
 
