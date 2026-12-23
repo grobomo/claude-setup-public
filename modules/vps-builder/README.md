@@ -3,6 +3,19 @@
 Secures a new server to the claude-setup standard with Ansible, one
 role per component. Plan: wiki/plans/vps-builder.md. Decision: 0029.
 
+## First steps
+
+```
+cd modules/vps-builder
+ansible-playbook --version
+I=~/.config/claude-setup
+mkdir -p $I
+F=$I/vps-inventory.yml
+cp inventory.example.yml $F
+```
+
+Then edit the copy and run the dry run below.
+
 Needs on the control machine (AlmaLinux AppStream packages):
 `ansible-core` and `rhel-system-roles`. Target: python3.
 
