@@ -22,15 +22,17 @@ chk "job listed by jobs.py" \
 # Run the job against a copy of the tree whose tool only records its call.
 mkdir -p "$T/r/modules/clock/user-jobs.d" "$T/r/tools" "$T/home"
 cp "$J/finish-deploy-requests" "$T/r/modules/clock/user-jobs.d/"
-printf '#!/bin/bash\necho "ran $*" >> "%s/calls"\nsleep "${HOLD:-0}"\n' "$T" > "$T/r/tools/finish-deploy-requests"
+printf '#!/bin/bash\necho "ran $*" >> "%s/calls"\n' "$T" > "$T/r/tools/finish-deploy-requests"
 chmod +x "$T/r/tools/finish-deploy-requests"
 chk "job passes --latest to the tool" \
   "HOME='$T/home' '$T/r/modules/clock/user-jobs.d/finish-deploy-requests' && grep -qx 'ran --latest' '$T/calls'"
 : >"$T/calls"
-(HOME="$T/home" HOLD=3 "$T/r/modules/clock/user-jobs.d/finish-deploy-requests" &) ; sleep 1
+# Hold the lock in this shell, then tick: no background job, no sleep.
+mkdir -p "$T/home/.cache"
+exec 9>"$T/home/.cache/finish-deploy-requests-run.lock"; flock -n 9
 chk "tick while a run holds the lock: exit 0" \
   "HOME='$T/home' '$T/r/modules/clock/user-jobs.d/finish-deploy-requests'"
-chk "tick while a run holds the lock: tool not started twice" "[ \$(wc -l < '$T/calls') = 1 ]"
-sleep 3
+chk "tick while a run holds the lock: tool not started" "[ \$(wc -l < '$T/calls') = 0 ]"
+exec 9>&-
 echo "passed $P, failed $F"
 [ "$F" = 0 ]
