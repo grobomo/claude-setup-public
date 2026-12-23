@@ -15,8 +15,7 @@ Three layers, each limited:
 - `make-root-and-sign.sh`: phone (iSH); makes the root CA on first run and signs the request.
 - `install-intermediate.sh`: server; checks the signed certificates and installs them.
 - `renew-server-cert.sh`: makes the 30-day server cert for the VPN address.
-- `renew-server-cert.service`: runs `renew-server-cert.sh`.
-- `renew-server-cert.timer`: starts the service every 20 days.
+- No unit of its own: the security-checks job `renew-server-cert` (every 20 days) runs `renew-server-cert.sh` (#1948, #2520).
 - `make-phone-profile.py`: writes the `.mobileconfig` that installs the root on the phone.
 - `tests/`: `test-private-ca.sh` (see Tests).
 

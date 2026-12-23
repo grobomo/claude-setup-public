@@ -76,4 +76,6 @@ check "old units removed" \
   '! ls "$R"/modules/claude/office-watchdog/office-watchdog.{service,timer} "$R"/modules/comms-app/watch-verify.{service,timer} 2>/dev/null | grep -q .'
 check "installer disables both old timers" \
   'L="$R/modules/claude/continuous-work/retired-units.txt"; grep -q "^office-watchdog " "$L" && grep -q "^watch-verify " "$L" && grep -q "retired-units.txt" "$R/modules/claude/continuous-work/install-continuous-work.sh"'
+check "renew-server-cert retired into security-checks, units gone" \
+  'grep -q "^renew-server-cert security-checks.timer " "$R/modules/claude/continuous-work/retired-units.txt" && ! ls "$R"/modules/network/private-ca/renew-server-cert.{service,timer} 2>/dev/null | grep -q .'
 echo "failed $fails"; [ "$fails" -eq 0 ]
