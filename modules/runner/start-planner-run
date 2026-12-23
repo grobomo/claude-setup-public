@@ -31,6 +31,8 @@ import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
+sys.path.insert(0, os.path.join(REPO, "tools"))
+from atomic_write import write_atomic  # noqa: E402
 WINDOW_S = 1800
 MAX_ITEMS = 3
 SPEAKER = "L4 planner"
@@ -131,8 +133,7 @@ def tick(p0, state_dir, dry, now=None):
     finally:
         os.unlink(f.name)
     os.makedirs(state_dir, exist_ok=True)
-    with open(stamp, "w") as s:
-        s.write(f"{now}\n")
+    write_atomic(stamp, f"{now}\n")
     print(f"posted {len(items)} item(s) on #{p0}")
     return 0
 

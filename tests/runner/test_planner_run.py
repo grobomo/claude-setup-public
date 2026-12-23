@@ -3,6 +3,7 @@ Run: python3 -I tests/runner/test_planner_run.py
 A fake board, planner and secretary are shell commands set by env."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -38,6 +39,7 @@ STARVED = [
 class T(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
         self.posts = os.path.join(self.d, "posts")
         self.cards = self.write("cards.json", json.dumps(STARVED))
         self.items = self.write("items.json", json.dumps(ITEMS))
