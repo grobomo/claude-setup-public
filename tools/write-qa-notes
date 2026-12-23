@@ -279,6 +279,26 @@ def not_installed_units():
     return out
 
 
+TIMERS = os.environ.get("WQN_TIMERS", os.path.join(
+    HERE, "..", "wiki", "inventory", "timers.tsv"))
+
+
+def vps_units():
+    """#2535: the units timers.tsv puts on the VPS (4th column), the timer
+    and its paired .service. They are not installed on the main host."""
+    out = set()
+    try:
+        with open(TIMERS) as f:
+            for line in f:
+                w = line.rstrip("\n").split("\t")
+                if len(w) >= 4 and not w[0].startswith("#") and w[3].strip() == "vps":
+                    base = w[0][:-6] if w[0].endswith(".timer") else w[0]
+                    out.update((base + ".timer", base + ".service"))
+    except OSError:
+        pass
+    return out
+
+
 def card_state(repo, n, issues, cache):
     """#2469: OPEN, CLOSED or None (unreadable). Issues list first, then
     one api read per card, like gate_open."""
@@ -579,6 +599,10 @@ def run(dry=False):
                     units[k] = (u, True, f"not installed on purpose (waits on #{wait[0]})")
                 elif cs == "CLOSED":
                     units[k] = (u, False, f"not installed here; listed as waiting on #{wait[0]}, which is closed")
+        vps = vps_units()
+        for k, (u, ok, w) in enumerate(units):  # #2535: runs on the VPS
+            if not ok and w == "not installed here" and u in vps:
+                units[k] = (u, True, "runs on the VPS (timers.tsv)")
         prref = []
         when, dtext = deploy_time(prs_repo, n, prref)
         # #2220: count errors since the last note (or deploy, if later),
