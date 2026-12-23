@@ -16,7 +16,6 @@ just starts a gsu run. Plan:
 - `setup-sudo-no-syslog.sh`: stops sudo's duplicate syslog copy.
 - `prune-sudo-io-logs.sh`: deletes old sudo I/O log sessions.
 - `clean-own-tmp.sh`: deletes a worker's own old temp entries.
-- `clean-own-tmp.service`, `clean-own-tmp.timer`: kept only as a `fold` mark (see its section).
 - `tests/`: the tests named in each section.
 
 ## Jobs
@@ -152,4 +151,4 @@ Sources: sudoers(5) on this machine (sudo-1.9.17): `iolog_dir` (default /var/log
 
 ## clean-own-tmp.sh (#1142)
 
-Run as each worker (no root): deletes the worker's own top-level entries in /tmp and /var/tmp older than 2 days. Keeps anything with content newer than that, a live cwd of the worker's processes, or a git worktree still registered in one of the worker's repos (`git worktree prune` runs first). Symlinks are never followed. Since #2448 it also runs `git worktree remove` (never --force; the branch stays) on each registered worktree of those repos other than the main one, such as the `.wtN` dirs inside a clone, when nothing in it is newer than 2 days, no process of the worker has its cwd in it, and `git status --porcelain` is empty. `--dry-run` lists entries and the total. Since #1986 there is no timer of its own: the claude user runs it daily from the cleanups timer (job `clean-own-tmp`), and each worker runs it in the background at every run start (`tools/route-start`). `clean-own-tmp.timer` stays in the repo only as a `fold` mark in `wiki/inventory/timers.tsv`; disable it with `tools/inventory-timers --plan`. By hand: `sh clean-own-tmp.sh --dry-run`. Test: `bash tests/test_clean_own_tmp.sh`.
+Run as each worker (no root): deletes the worker's own top-level entries in /tmp and /var/tmp older than 2 days. Keeps anything with content newer than that, a live cwd of the worker's processes, or a git worktree still registered in one of the worker's repos (`git worktree prune` runs first). Symlinks are never followed. Since #2448 it also runs `git worktree remove` (never --force; the branch stays) on each registered worktree of those repos other than the main one, such as the `.wtN` dirs inside a clone, when nothing in it is newer than 2 days, no process of the worker has its cwd in it, and `git status --porcelain` is empty. `--dry-run` lists entries and the total. Since #2545 there is no timer of its own: the clock runs it daily at 03:00 as the claude user (`modules/clock/user-jobs.d/clean-own-tmp`), and each worker runs it in the background at every run start (`tools/route-start`). By hand: `sh clean-own-tmp.sh --dry-run`. Test: `bash tests/test_clean_own_tmp.sh`.

@@ -33,7 +33,6 @@ archive-done-cards 86400 5m /usr/bin/python3 -I $R/tools/board archive-done
 clean-claude-scratch 86400 10m /usr/bin/python3 -I $R/modules/monitoring/disk-monitor/clean-claude-scratch.py
 prune-podman-images 604800 10m /usr/bin/podman image prune -f
 gh-limit-alert 600 3m /usr/bin/python3 -I $R/tools/alert-gh-limit
-clean-own-tmp 86400 5m /bin/sh $R/modules/system/maintenance/clean-own-tmp.sh
 clock-user-jobs 900 10m /usr/bin/env CLOCK_JOBS_DIR=$R/modules/clock/user-jobs.d CLOCK_STATE_DIR=$B/claude-setup/clock-user-jobs /usr/bin/python3 -I $R/modules/clock/jobs.py --run-due
 JOBS
 }

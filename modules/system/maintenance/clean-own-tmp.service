@@ -1,9 +1,0 @@
-# path-audit: ok audited in #535, no bare ~/.local/bin tool
-[Unit]
-Description=Delete my old entries in /tmp and /var/tmp (#1142)
-
-[Service]
-Type=oneshot
-ExecStart=%h/claude-setup-public/modules/system/maintenance/clean-own-tmp.sh
-Nice=10
-IOSchedulingClass=idle
