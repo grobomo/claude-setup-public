@@ -9,11 +9,26 @@ Backs up the Claude state and the personal configs, checks the backups, and logs
 - `config-snapshot/`: saves and restores personal configs, and sends client configs. Has its own README.
 - `log-network-traffic.sh`: daily traffic log from /proc/net/dev and a quota alert. Run once a day by a timer.
 
-## First time
+## First steps
 
 1. Read the plan above.
-2. Make a config file with the repo and password file paths (see the header of `restic/backup-claude-state.sh`).
-3. Run `restic/backup-claude-state.sh` by hand once, then `restic/verify-backup-restore.sh`.
+2. Make a config file with the repo and password file paths (see the header of `restic/backup-claude-state.sh`). Default: `~/.config/claude-setup/backup.conf`.
+3. Make the repo once: `restic init`.
+4. Back up by hand:
+
+   ```
+   bash modules/backup/restic/\
+   backup-claude-state.sh
+   ```
+
+5. Check it restores:
+
+   ```
+   bash modules/backup/restic/\
+   verify-backup-restore.sh
+   ```
+
+   Exit 0 means the check passed.
 
 ## Tests
 
