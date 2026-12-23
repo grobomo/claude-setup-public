@@ -6,6 +6,7 @@ One direction: hub state -> board. It never changes the hub.
 
 - want(task) -> (card, column, labels) or None. Column from task state
   (ready Queued, claimed Now, done Done or Verify when payload.verify).
+  A hold "approval" -> Pending approval, "user" -> Waiting on user (#2250).
   Labels from payload flags: blocked, manager. Only OWNED labels are managed;
   any other label on the card is left alone.
 - reconcile(tasks, read, write) reads each card, diffs, and writes only the
@@ -25,6 +26,9 @@ taskcard = importlib.util.module_from_spec(_s)
 _s.loader.exec_module(taskcard)
 
 STATE_COLUMN = {"ready": "Queued", "claimed": "Now", "done": "Done"}
+# #2250: a task hold shows as a column (the hold beats the state column;
+# any other hold, e.g. "imported", leaves the state column alone).
+HOLD_COLUMN = {"approval": "Pending approval", "user": "Waiting on user"}
 OWNED = ("blocked", "manager")
 RETRIES = 3
 
@@ -40,6 +44,8 @@ def want(task):
         return None
     if col == "Done" and payload.get("verify") is True:
         col = "Verify"
+    if (task or {}).get("hold") in HOLD_COLUMN and col != "Done":
+        col = HOLD_COLUMN[task["hold"]]
     labels = frozenset(n for n in OWNED if payload.get(n) is True)
     return card, col, labels
 

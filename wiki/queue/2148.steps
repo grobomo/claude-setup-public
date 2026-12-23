@@ -2,9 +2,9 @@
 # needs switch board=new
 # Pins the retire script, its timer list and the two tools it calls and the modules they import into /opt/claude-setup (root-owned), then runs it twice: --dry-run (checks the gates, changes nothing), then for real. The script refuses unless the board switch reads 'new' and builds has 3 clean days (phase5-measure --clean builds); a refusal ends the batch. It disables the timers in retire-timers.txt (claude-wake, claude-route-now and the fold/retire set of wiki/inventory/timers.tsv) as the manager account and removes the keep-working-on-stop hook from its Claude settings (backup settings.json.bak-retire). One line per unit; units already off or absent are said so. Ending the manager session stays a hand step. Check: tests/live/phase6-exit.sh from the checkout (X1 to X5). Undo: re-run the script with --undo (re-enables only what it disabled, restores the settings backup); a delete PR is a later step.
 gsu-file modules/cutover/retire-old-system.sh /opt/claude-setup/modules/cutover/retire-old-system.sh 3a922976388f74337098f0901690dec8e9069760e9f4b4750e66e5dfbefb3f3a
-gsu-file modules/cutover/retire-timers.txt /opt/claude-setup/modules/cutover/retire-timers.txt 00b6c36e2f987e32586923d449442ef25979733d98afb79d5928a3e430997468
-gsu-file modules/cutover/cutover.py /opt/claude-setup/modules/cutover/cutover.py a8a79797f858aec97f8b6cfb1ff52a12e6c960adaa1c49ab4f0d267684412e76
-gsu-file tools/cutover /opt/claude-setup/tools/cutover d815dc6021206969e428a73942cbb5d76685fc0a2716081b60e441253603ec7e
+gsu-file modules/cutover/retire-timers.txt /opt/claude-setup/modules/cutover/retire-timers.txt ec411071b04b8dcf56ac00fe7a710b285ec1f7151858e7fdb6fd514cc335a4a7
+gsu-file modules/cutover/cutover.py /opt/claude-setup/modules/cutover/cutover.py 60f97753d0d3e326610f7478051805d3cc38b7cda911ae90819b8143c6f40b21
+gsu-file tools/cutover /opt/claude-setup/tools/cutover 998591ad2b16f653793947c542574eba31301c928746af9a5596e21c20f28b81
 gsu-file tools/phase5-measure /opt/claude-setup/tools/phase5-measure 1af8313c31306f11d5b6a368eac41cfef0fe2a33f9dfc2c1b9c66b78e624edce
 gsu-file modules/phase5/metrics.py /opt/claude-setup/modules/phase5/metrics.py 18f6173a563dbc42986e77f26f7ea533d53df65fbdaca11378deee98d1fd4dec
 gsu-file modules/phase5/events_export.py /opt/claude-setup/modules/phase5/events_export.py 4228621cb10eb25680b90f7e2b85ead1348fab06869876a98494a8f76792e50d
