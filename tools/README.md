@@ -22,6 +22,7 @@ Canary (#1896): `tools/canary setup OWNER/REPO` finds or creates the test issue 
 Every file or folder in tools/ whose name starts with a to g, one line each (#2386, part of #1728). Test: tests/test_tools_readme.sh.
 
 - `accept-merged-decisions`: flip "accepts on merge" decision records to accepted once their PR is merged
+- `report-fold-progress`: list each fold row in wiki/inventory/timers.tsv as done or open (job file or runner line); read-only
 - `after-deploy-allowlist.txt`: the scripts a PR's "After deploy:" line may run
 - `alert-gh-limit`: raise one alarm per GitHub quota window from gh-limit-check
 - `answer-flag`: answer a worker's FLAG on a card and hand it back to the workers
