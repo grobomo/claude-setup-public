@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Sensor hook_deny_repeat (#2335, part of #1728). Exit 0 = no task is
+stuck on a hook. Reads PAIN_HOOK_DENIALS_FILE: JSON {"denials":
+[{"task", "hook", "count"}]}: per task and hook, how many times in a row
+that hook denied that task (fed later by the Phase 4 hook counter,
+wiki/plans/rebuild-phase-3.md). Read only, unless PAIN_RAISE=1 (the
+detector run: raises through PAIN_CMD, default tools/pain-raise). Exit 1
+when a count is 3 or more; raises once per such task. Missing or bad
+input -> exit 1. Arg 1 is ignored.
+"""
+import json, os, subprocess, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAIN_CMD = os.environ.get("PAIN_CMD") or os.path.join(HERE, "..", "..", "..", "tools", "pain-raise")
+THRESHOLD = 3
+
+RAISE = [PAIN_CMD, "--kind", "hook_deny_repeat", "--source", "runner.hook-deny", "--retry-s", "0"]
+
+
+def raise_pain(subject, severity, evidence):
+    """Only the detector run (PAIN_RAISE=1) raises; a plain run stays read only."""
+    if os.environ.get("PAIN_RAISE") != "1":
+        return
+    try:
+        subprocess.run(RAISE + ["--subject", subject, "--severity", str(severity),
+                        "--evidence", evidence], capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+try:
+    with open(os.environ["PAIN_HOOK_DENIALS_FILE"]) as f:
+        rows = json.load(f)["denials"]
+    stuck = {}  # task -> first hook seen at or over the threshold
+    for d in rows:
+        task, hook, count = d["task"], d["hook"], d["count"]
+        if (not isinstance(task, str) or not isinstance(hook, str)
+                or not isinstance(count, int) or isinstance(count, bool)):
+            raise TypeError
+        if count >= THRESHOLD and task not in stuck:
+            stuck[task] = (hook, count)
+except (KeyError, OSError, ValueError, TypeError):
+    sys.exit(1)
+if stuck:
+    for task, (hook, count) in stuck.items():
+        msg = "hook %s denied task %s %d times in a row" % (hook, task, count)
+        print(msg[:500])
+        raise_pain("task " + task[:100], 1, msg[:200])
+    sys.exit(1)
+sys.exit(0)
