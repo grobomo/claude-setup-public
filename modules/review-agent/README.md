@@ -28,6 +28,13 @@ This folder is protected (CODEOWNERS and the auto-review guard): a PR that chang
 2. Check `verdicts.jsonl` for the baseline minutes.
 3. `touch ~/.local/state/claude-setup/review-agent/briefing-on`.
 
+## Files
+
+- `brief-manager-pr`: the agent script (run by the timer; dry run until `briefing-on` exists).
+- `brief-manager-pr.service`: systemd user unit that runs it once.
+- `brief-manager-pr.timer`: runs the service every 5 min.
+- `tests/`: the test, `tests/test_brief_manager_pr.sh`.
+
 ## First-time steps
 
 1. `cp modules/review-agent/brief-manager-pr.{service,timer} ~/.config/systemd/user/`
