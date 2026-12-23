@@ -27,6 +27,20 @@ F
 chmod +x "$T/gh" "$T/board" "$T/sec"
 export BRIEF_GH=$T/gh BRIEF_BOARD=$T/board BRIEF_SECRETARY=$T/sec
 export POSTS=$T/posts
+printf '#!/bin/bash\necho "[{\\"worker\\":\\"a\\",\\"busy\\":${BUSY:-90}}]"\n' > "$T/busy"
+chmod +x "$T/busy"
+export BRIEF_BUSY=$T/busy
+# lesson repo: origin/main with one old and one new lesson
+R=$T/repo
+git init -q "$R" && cd "$R" && mkdir -p wiki/lessons
+git config user.email a@b && git config user.name n
+echo "# Lesson: old one (#1)" > wiki/lessons/1-old.md
+git add . && GIT_COMMITTER_DATE="2026-12-18T10:00:00Z" git commit -qm a --date=2026-12-18T10:00:00Z
+echo "# Lesson: new one (#2)" > wiki/lessons/2-new.md
+git add . && GIT_COMMITTER_DATE="2026-12-20T10:00:00Z" git commit -qm b --date=2026-12-20T10:00:00Z
+git update-ref refs/remotes/origin/main HEAD
+cd "$OLDPWD" || exit 1
+export BRIEF_LESSON_REPO=$R
 cat > "$STATE_DIR/deadlines.json" <<'F'
 {"next":3,"items":[
 {"id":1,"when":1797854400,"text":"soon item","done":null},
@@ -49,7 +63,29 @@ if ! grep -q "old one" <<<"$OUT"; then ok "old PR left out" 0; else ok "old PR l
 if grep -q "server: added a swap" <<<"$OUT"; then ok "changelog row" 0; else ok "changelog row" 1; fi
 if grep -q "approve: #31" <<<"$OUT"; then ok "pending approval" 0; else ok "pending approval" 1; fi
 if grep -q "asks waiting 2" <<<"$OUT"; then ok "open asks" 0; else ok "open asks" 1; fi
-if [ -z "$(awk 'length>38' <<<"$OUT")" ]; then ok "38 columns" 0; else ok "38 columns" 1; fi
+LONG="a prose line well past thirty-eight columns wide"
+printf '| 2026-12-20 | me | %s | x | yes |\n' "$LONG" > "$T/cl2.md"
+if BRIEF_CHANGELOG=$T/cl2.md $P --dry-run --now $NOW | grep -qF "server: $LONG"; then ok "long prose kept whole" 0; else ok "long prose kept whole" 1; fi
+if ! grep -q '\.\.$' <<<"$OUT"; then ok "no .. cut" 0; else ok "no .. cut" 1; fi
+for a in --help --bogus "--now"; do
+  $P $a >/dev/null 2>&1; rc=$?
+  if [ "$rc" = 2 ]; then ok "arg $a exits 2" 0; else ok "arg $a exits 2" 1; fi
+done
+if [ ! -e "$POSTS" ] && [ ! -e "$STATE_DIR/daily-briefing.last" ]; then ok "bad args post nothing" 0; else ok "bad args post nothing" 1; fi
+# lessons window: no state -> 24h (only new); old since -> both
+if grep -q "new one" <<<"$OUT" && ! grep -q "old one" <<<"$OUT"; then ok "lessons: 24h default" 0; else ok "lessons: 24h default" 1; fi
+echo 1797000000 > "$STATE_DIR/daily-briefing.since"
+O2=$($P --dry-run --now $NOW)
+if grep -q "new one" <<<"$O2" && grep -q "old one" <<<"$O2"; then ok "lessons: since old post" 0; else ok "lessons: since old post" 1; fi
+echo 1797753600 > "$STATE_DIR/daily-briefing.since"
+O3=$($P --dry-run --now $NOW)
+if grep -q "new one" <<<"$O3"; then ok "lessons: since 12-20 06:00" 0; else ok "lessons: since 12-20 06:00" 1; fi
+echo 1797764400 > "$STATE_DIR/daily-briefing.since"
+O3=$($P --dry-run --now $NOW)
+if ! grep -q "new one" <<<"$O3"; then ok "lessons: already reported" 0; else ok "lessons: already reported" 1; fi
+rm "$STATE_DIR/daily-briefing.since"
+if ! grep -q "fleet busy" <<<"$OUT"; then ok "busy fleet: no problem" 0; else ok "busy fleet: no problem" 1; fi
+if BUSY=40 $P --dry-run --now $NOW | grep -q "fleet busy 40%"; then ok "low busy under Problems" 0; else ok "low busy under Problems" 1; fi
 if [ ! -e "$POSTS" ]; then ok "dry run posts nothing" 0; else ok "dry run posts nothing" 1; fi
 
 $P --now $NOW >/dev/null

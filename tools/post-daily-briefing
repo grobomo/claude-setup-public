@@ -9,10 +9,14 @@ Five sections: deadlines, problems, new lessons, changes, questions.
 Each source that fails prints "(unavailable)", never stops the rest.
 Posts to the Daily briefing card with `secretary say`; the date goes in
 STATE_DIR/daily-briefing.last only after a good post, so a failed post
-is retried by the next call. Lines are cut to 38 columns (phone).
+is retried by the next call. Prose lines stay whole (#157: the phone
+reflows them). Unknown args and --help print usage, exit 2, post nothing.
+New lessons: only those added since the last post (daily-briefing.since).
+Problems also names a fleet under 60% busy (measure-worker-busy --json).
 Env: STATE_DIR, BRIEF_CARD (skip the card lookup), BRIEF_GH,
 BRIEF_BOARD, BRIEF_SECRETARY (command overrides, for tests),
-BRIEF_CHANGELOG (server changelog file), BRIEF_PAIN_SPOOL.
+BRIEF_CHANGELOG (server changelog file), BRIEF_PAIN_SPOOL,
+BRIEF_BUSY (busy command override), BRIEF_LESSON_REPO (git dir, tests).
 Howto: wiki/howto/post-daily-briefing.md
 """
 import calendar, json, os, re, subprocess, sys, time
@@ -37,13 +41,13 @@ def board_repo():
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", r):
         sys.exit("set REPO=OWNER/NAME (env or board.env)")
     return r
-W = 38
 H = 3600
+BUSY_MIN = 60
 MAXN = 6  # lines per section
 
 
-def run(cmd, timeout=60):
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=ROOT)
+def run(cmd, timeout=60, cwd=ROOT):
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=cwd)
     if p.returncode != 0:
         raise RuntimeError((p.stderr or p.stdout).strip()[:80] or "exit %d" % p.returncode)
     return p.stdout
@@ -51,10 +55,6 @@ def run(cmd, timeout=60):
 
 def cmd_of(env, default):
     return os.environ.get(env, default).split()
-
-
-def cut(s):
-    return s if len(s) <= W else s[:W - 2] + ".."
 
 
 def parse_now(s):
@@ -90,6 +90,13 @@ def sec_deadlines(now):
     return out
 
 
+def fleet_busy():
+    """Mean busy % of the readable workers, or None (no data)."""
+    j = json.loads(run(cmd_of("BRIEF_BUSY", "tools/measure-worker-busy") + ["--json"]) or "[]")
+    v = [w["busy"] for w in j if not w.get("unreadable") and "busy" in w]
+    return sum(v) / len(v) if v else None
+
+
 def sec_problems(now):
     gh = cmd_of("BRIEF_GH", "gh")
     j = json.loads(run(gh + ["run", "list", "--branch", "main", "--limit", "10",
@@ -98,17 +105,26 @@ def sec_problems(now):
     spool = os.path.expanduser(os.environ.get("BRIEF_PAIN_SPOOL", "~/.local/state/pain/spool"))
     if os.path.isdir(spool) and os.listdir(spool):
         out.append("pain unsent: %d" % len(os.listdir(spool)))
+    busy = fleet_busy()
+    if busy is not None and busy < BUSY_MIN:
+        out.append("fleet busy %d%% (under %d%%)" % (busy, BUSY_MIN))
     return out
 
 
 def sec_lessons(now):
-    names = run(["git", "log", "--since=@%d" % int(now - 24 * H), "--until=@%d" % int(now),
+    repo = os.environ.get("BRIEF_LESSON_REPO", ROOT)
+    since = now - 24 * H
+    try:
+        since = float(open(os.path.join(state_dir(), "daily-briefing.since")).read())
+    except (OSError, ValueError):
+        pass
+    names = run(["git", "log", "--since=@%d" % int(since), "--until=@%d" % int(now),
                  "--diff-filter=A", "--name-only", "--pretty=format:", "origin/main",
-                 "--", "wiki/lessons"]).split()
+                 "--", "wiki/lessons"], cwd=repo).split()
     out = []
     for n in sorted({n for n in names if n.endswith(".md") and not n.endswith("README.md")}):
         try:
-            t = run(["git", "show", "origin/main:" + n]).splitlines()[0]
+            t = run(["git", "show", "origin/main:" + n], cwd=repo).splitlines()[0]
         except Exception:
             t = n
         out.append(t.replace("# Lesson: ", ""))
@@ -161,11 +177,31 @@ def build(now):
             items = ["(unavailable: %s)" % e]
         if len(items) > MAXN:
             items = items[:MAXN] + ["+%d more" % (len(items) - MAXN)]
-        lines += [cut("- " + i) for i in items] or ["- none"]
+        lines += ["- " + i for i in items] or ["- none"]
     return "\n".join(lines) + "\n"
 
 
+USAGE = "usage: post-daily-briefing [--dry-run] [--now DATE] [--force]"
+
+
+def bad_args(argv):
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--now":
+            i += 1
+            if i >= len(argv):
+                return True
+        elif a not in ("--dry-run", "--force"):
+            return True
+        i += 1
+    return False
+
+
 def main(argv):
+    if bad_args(argv):
+        print(USAGE, file=sys.stderr)
+        return 2
     now = parse_now(argv[argv.index("--now") + 1] if "--now" in argv else None)
     text = build(now)
     if "--dry-run" in argv:
@@ -181,6 +217,7 @@ def main(argv):
     ref = board_repo() + "#" + card.lstrip("#")
     run(cmd_of("BRIEF_SECRETARY", "tools/secretary") + ["say", "--no-ask", ref, text])
     os.makedirs(state_dir(), exist_ok=True)
+    write_atomic(os.path.join(state_dir(), "daily-briefing.since"), "%d\n" % int(now))
     write_atomic(last, day(now) + "\n")
     print("posted for " + day(now))
     return 0
