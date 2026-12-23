@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests #1208: `board add` with a title ending "(from #N)" takes worker-ok
 # off the parent #N (the sub-card owns the work). Fake gh, no network.
+# #2310: a "(part of #N)" card gets N's p0-of-M label; lint names one without.
 # Usage: bash tests/test_board_add_from_parent.sh
 # shellcheck disable=SC2016,SC2034  # checks are eval'd strings
 set -u
@@ -26,7 +27,10 @@ open(os.environ["CALLS"], "a").write(" ".join(a) + "\n")
 if a[:2] == ["issue", "create"]:
     print("https://example.invalid/O/R/issues/99")
 elif a[:2] == ["issue", "view"]:
-    print("worker-ok\nby-claude" if a[2] in ("50", "52", "53") else "by-claude")
+    if a[2] == "54":
+        print("p0-of-54\nby-claude")
+    else:
+        print("worker-ok\nby-claude" if a[2] in ("50", "52", "53") else "by-claude")
 elif a[:2] == ["pr", "list"]:
     print(json.dumps([{"number": 7, "title": "#50 Rework thing"},
                       {"number": 8, "title": "#501 other"},
@@ -74,5 +78,31 @@ check "7 part of #52 with a (part of) PR: kept" '! grep -q "^issue edit" "$CALLS
 : > "$CALLS"
 out=$($B add Queued "Part (part of #53)" 2>&1)
 check "8 part of #53 no PR: removed" 'grep -q "^issue edit 53 .*--remove-label worker-ok" "$CALLS"'
+
+: > "$CALLS"
+out=$($B add Queued "Phase (part of #54)" 2>&1)
+check "9 part of a p0-of-54 parent: label copied" 'grep -q "^issue create .*--label p0-of-54" "$CALLS"'
+
+: > "$CALLS"
+out=$($B add Queued "Phase (part of #54)" "" --label p0-of-9 2>&1)
+check "10 caller's p0-of label kept, parent's not added" '! grep -q "p0-of-54" "$CALLS" && grep -q "^issue create .*--label p0-of-9" "$CALLS"'
+
+: > "$CALLS"
+out=$($B add Queued "Phase (part of #51)" 2>&1)
+check "11 parent without p0-of: no p0 label" '! grep -q "^issue create .*p0-of" "$CALLS"'
+
+out=$(python3 -I - "$ROOT/tools/board" <<'PY'
+import importlib.machinery, sys
+b = importlib.machinery.SourceFileLoader("board", sys.argv[1]).load_module()
+def c(n, t, l, st="OPEN", col="Queued"):
+    return {"content": {"number": n}, "title": t, "labels": l, "state": st, "status": col}
+for line in b.p0_label_gaps([c(54, "Parent", ["p0-of-54"]),
+        c(60, "A (part of #54)", []), c(61, "B (part of #54)", ["p0-of-54"]),
+        c(62, "C (part of #54)", [], "CLOSED", "Done"), c(63, "D (part of #51)", []),
+        c(51, "Other", [])]):
+    print(line)
+PY
+)
+check "12 lint names #60 only" '[ "$out" = "#60 is part of #54 but lacks p0-of-54: gh issue edit 60 --add-label p0-of-54" ]'
 
 echo "$pass passed, $fail failed"; [ "$fail" = 0 ]
