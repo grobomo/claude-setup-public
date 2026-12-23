@@ -50,8 +50,15 @@ def seed(d):
 
 
 def run(*a, env=None):
-    e = dict(os.environ, **(env or {}))
-    return subprocess.run(["bash"] + list(a), capture_output=True, text=True, env=e)
+    # Never read the host's state: default STATE_DIR/BOARD_CONFIG to a
+    # throwaway dir (#2293); callers may override.
+    tmp = tempfile.mkdtemp()
+    try:
+        e = dict(os.environ, STATE_DIR=tmp, BOARD_CONFIG=os.path.join(tmp, "none.env"))
+        e.update(env or {})
+        return subprocess.run(["bash"] + list(a), capture_output=True, text=True, env=e)
+    finally:
+        shutil.rmtree(tmp, True)
 
 
 class T(unittest.TestCase):

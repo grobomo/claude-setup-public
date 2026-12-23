@@ -7,7 +7,7 @@ full list) call log_moves(old, new, path) before replacing it. It compares the
 two snapshots and appends one JSON line per change:
   {"card": N, "column": "Pending approval", "move": "enter"|"leave", "at": T}
 No GitHub call. Never raises (a log failure must not break a board move).
-events_export.from_pending_moves turns the lines into user_wait / user_done.
+events_export.from_pending_moves turns the lines into ask_wait / ask_done.
 """
 import json
 import re
