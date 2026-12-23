@@ -39,5 +39,11 @@ chk("F13 Files: section bullets", p.plan_files("## Files\n- tools/a\n- tests/b.s
     ["tests/b.sh", "tools/a"])
 chk("F14 do-not-touch inside Files: line", p.plan_files("Files: tools/x.py. Do not touch tests/y.py"), ["tools/x.py"])
 chk("F15 Files: all in no-touch -> whole-text rule", p.plan_files("Files: Do not touch tests/y.py\nEdit tools/z"), ["tools/z"])
+B16 = ("Plan: rewrite one bullet. Files: modules/a/README.md, modules/b/README.md. "
+       "Done when: tests/test_x.sh passes, tools/run-local-tests passes.")
+chk("F16 inline Files: clause only", p.plan_files(B16), ["modules/a/README.md", "modules/b/README.md"])
+chk("F17 inline clause ends at line", p.plan_files("Plan: x. Files: tools/a\nDone: tests/t.sh"), ["tools/a"])
+chk("F18 no Files part: whole text", p.plan_files("Edit tools/a and tests/b.sh."), ["tests/b.sh", "tools/a"])
+chk("F19 line-start Files: wins over inline", p.plan_files("Files: tools/a\nNote Files: tools/b."), ["tools/a"])
 sys.exit(1 if bad else 0)
 PY
