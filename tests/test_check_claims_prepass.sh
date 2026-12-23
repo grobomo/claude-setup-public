@@ -37,6 +37,7 @@ REWORD=1; export REWORD
 cc; check "numbered list, quote in entry 2: allow" '[ $? -eq 0 ]'
 check "numbered list: counted verbatim" 'tail -1 "$T/st/flow-claims.jsonl" | grep -q "\"verbatim\": 1"'
 unset REWORD
+# shellcheck disable=SC2034  # used by eval in check
 V='tail -1 "$T/st/flow-claims.jsonl" | grep -q "\"verbatim\": 1"'
 Q='- "claude1 completed 3 cards this week, none reopened" (evidence 2)'
 REWORD=1; export REWORD
