@@ -39,3 +39,53 @@ Tests: `python3 -I tests/pain/test_catalog.py`, `python3 -I tests/pain/test_runb
 - `session-overrun` (session_overrun): `PAIN_PS_FILE`, lines of `ps -eo pid=,etimes=,comm=`; pain = a `claude` process older than `PAIN_SESSION_MAX_MIN` (default 60).
 - `producer-heartbeat` (producer_stale, #2301): `PAIN_HEARTBEAT_FILE`, the stamp tools/fill-pain-inputs touches; exit 0 = mtime within `PAIN_HEARTBEAT_MAX_MIN` (default 10) minutes, 2 = older (pain), 1 = file missing or bad setting.
 Other kinds keep `sensor` null. Who writes those input files is Phase 5 wiring. Test: `python3 -I tests/pain/test_sensors.py`.
+
+## Producers and inputs (#2307)
+
+`producers/`: one read-only script per input. It prints the input on stdout and writes no file. `tools/fill-pain-inputs` (the writer, #2295) runs a producer when its input is stale and saves the output to `PAIN_INPUTS_DIR/NAME` (temp file + rename), then touches `.heartbeat`. `verify.py` refuses an input older than the max age. Checked against `INPUT_FILES` in verify.py and the scripts, not copied from the plan. `_comments.py` is a helper of bad-post and duplicate-post, not a producer.
+
+Each row: producer (sensor, file under INPUTS), env var, max age.
+
+```
+ci-failing        5m
+  PAIN_CI_RUNS_FILE
+main-red          5m
+  PAIN_MAIN_RUNS_FILE
+bad-post          5m
+  PAIN_COMMENTS_FILE
+duplicate-post    5m
+  PAIN_POSTS_FILE
+unchecked-push    5m
+  PAIN_PUSHES_FILE
+worker-pr-stale   5m
+  PAIN_PRS_FILE
+past-due          10m
+  PAIN_DEADLINES_FILE
+state-mismatch    5m
+  PAIN_BOARD_FILE
+  PAIN_HUB_TASKS_FILE
+unread-attachment 5m
+  PAIN_ATTACHMENTS_FILE
+verdict-invalid   5m
+  PAIN_VERDICTS_FILE
+idle-with-work    2m
+  PAIN_IDLE_FILE
+session-overrun   2m
+  PAIN_PS_FILE
+guard-refused     5m
+  PAIN_GUARD_FILE
+unsaved-work      5m
+  PAIN_HANDOFF_FILE
+  PAIN_LAST_RUN_FILE
+worker-unsaved    5m
+  PAIN_JOURNAL_FILE
+tool-crash        2m
+  PAIN_TOOL_RESULT_FILE
+data-wiped-baseline 24h
+  PAIN_BASELINE_FILE
+```
+
+- `state-mismatch` and `unsaved-work` feed two inputs (files `state-mismatch-board`, `state-mismatch-hub-tasks`, `unsaved-work-handoff`, `unsaved-work-last-run`); the writer looks for a producer named like the file, so those four have no matching producer name yet (it skips a missing one).
+- `heartbeat`: no producer. The writer itself touches `.heartbeat` (`PAIN_HEARTBEAT_FILE`, sensor `producer-heartbeat`, 10 min).
+- `resource-oom` needs no producer: it reads /proc/meminfo.
+- Settings (`PAIN_*_MIN`, `_PCT`, `_H`) are not inputs.
