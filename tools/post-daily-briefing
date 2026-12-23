@@ -215,7 +215,7 @@ def main(argv):
     if not card:
         card = run(cmd_of("BRIEF_BOARD", "tools/board") + ["ensure", "Daily briefing"]).strip()
     ref = board_repo() + "#" + card.lstrip("#")
-    run(cmd_of("BRIEF_SECRETARY", "tools/secretary") + ["say", "--no-ask", ref, text])
+    run(cmd_of("BRIEF_SECRETARY", "tools/secretary") + ["say", "--no-ask", "--as", "L4 service", ref, text])
     os.makedirs(state_dir(), exist_ok=True)
     write_atomic(os.path.join(state_dir(), "daily-briefing.since"), "%d\n" % int(now))
     write_atomic(last, day(now) + "\n")

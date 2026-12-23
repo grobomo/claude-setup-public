@@ -90,6 +90,7 @@ if [ ! -e "$POSTS" ]; then ok "dry run posts nothing" 0; else ok "dry run posts 
 
 $P --now $NOW >/dev/null
 if N=$(grep -c "^say" "$POSTS"); [ "$N" = 1 ]; then ok "first call posts" 0; else ok "first call posts" 1; fi
+if grep -q "^say --no-ask --as L4 service o/board#77 " "$POSTS"; then ok "posts as L4 service before the card ref" 0; else ok "posts as L4 service before the card ref" 1; fi
 if $P --now 2026-12-20T18:00 | grep -q already; then ok "same day: says already" 0; else ok "same day: says already" 1; fi
 if N=$(grep -c "^say" "$POSTS"); [ "$N" = 1 ]; then ok "same day posts nothing" 0; else ok "same day posts nothing" 1; fi
 $P --now 2026-12-21T12:00 >/dev/null
