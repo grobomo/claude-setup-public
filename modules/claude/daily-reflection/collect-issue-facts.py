@@ -7,7 +7,7 @@ window, and the median hours a card spent in each board column
 wiki/plans/daily-reflection.md
 
 Usage: collect-issue-facts.py OWNER/REPO [--days N] [--json]
-Prints markdown (code blocks fit 38 columns). Exit 0 ok, 2 error.
+Prints markdown: one self-labelled line of 20+ chars per fact. Exit 0 ok, 2 error.
 Env GH: path of gh (default: gh on PATH).
 """
 import datetime, json, os, statistics, subprocess, sys
@@ -91,22 +91,22 @@ def facts(issues, now, days=1):
 
 
 def markdown(f):
-    rows = ["type      open  new  closed"]
+    """#2406: no code fences, and every line is 20+ chars with its own
+    label, so the facts-only fallback (one bullet per line) is a set of
+    whole-line copies the claim gate proves without a model."""
+    d = f["days"]
+    out = [f"Facts, last {d} day(s)"]
     for t, c in f["counts"].items():
         if t == "none" and not any(c.values()):
             continue
-        rows.append(f"{t:<9}{c['open']:>5}{c['new']:>5}{c['closed']:>8}")
-    out = [f"Facts, last {f['days']} day(s)", "```text", *rows, "```"]
-    if f["median_hours"]:
-        out += ["Median hours in a column before", "a move (moves):",
-                "```text"]
-        out += [f"{s[:20]:<20}{h:>8} ({f['moves'][s]})"
-                for s, h in f["median_hours"].items()]
-        out.append("```")
-    out.append("Reopened: " + (", ".join(f"#{n}" for n in f["reopened"])
-                               or "none"))
+        out.append(f"Type {t}: open {c['open']}, new {c['new']}, "
+                   f"closed {c['closed']}")
+    for s, h in f["median_hours"].items():
+        out.append(f"Median hours in {s}: {h} ({f['moves'][s]} moves)")
+    out.append(f"Reopened in the last {d} day(s): "
+               + (", ".join(f"#{n}" for n in f["reopened"]) or "none"))
     if f["unlabelled"]:
-        out.append("No type label: " + ", ".join(
+        out.append("Open cards with no type label: " + ", ".join(
             f"#{n}" for n in f["unlabelled"]))
     return "\n".join(out)
 

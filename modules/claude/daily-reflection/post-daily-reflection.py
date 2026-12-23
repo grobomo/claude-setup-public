@@ -295,8 +295,9 @@ def facts_only(d, day, target, key, path, refused, st, runner):
     kept = keep_facts(d, day, "", head=[
         intro, "", "$ secretary say (refused)",
         refused.stderr.strip(), f"exit: {refused.returncode}", ""])
+    # #2406: a code fence marker is no fact (and under 20 chars)
     lines = [x.strip() for x in read(d, "facts.md").splitlines()
-             if x.strip()]
+             if x.strip() and not x.strip().startswith("```")]
     body = (head + "\n\n" + intro + " (evidence 1)\n\n"
             + "\n".join(f"- {x} (evidence 1)" for x in lines) + "\n"
             + evidence_part(kept))

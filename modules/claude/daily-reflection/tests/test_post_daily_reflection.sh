@@ -477,5 +477,52 @@ check("#2127 bug 4: one bundle with facts, scorecard and cost",
       len(k) == 1 and "57 alarms" in bt and "- OVER: 9 of 5" in bt
       and "sonnet 0.7 opus 0.9" in bt
       and "`scorecard.md`" in k[0][0])
+# #2406: the facts-only fallback is whole-line copies the gate proves
+# with no model: no code fence line, each bullet 20+ chars
+import importlib.machinery as im
+cc = im.SourceFileLoader("cc", os.path.join(
+    d, "..", "..", "..", "tools", "check-claims")).load_module()
+fs = importlib.util.spec_from_file_location(
+    "cf", os.path.join(d, "collect-issue-facts.py"))
+cf = importlib.util.module_from_spec(fs); fs.loader.exec_module(cf)
+def node(n, lab, st, cr, evs=()):
+    return {"number": n, "title": "t", "state": st, "createdAt": cr,
+            "closedAt": None, "labels": {"nodes": [{"name": x} for x in lab]},
+            "timelineItems": {"nodes": list(evs)}}
+mv = {"__typename": "ProjectV2ItemStatusChangedEvent",
+      "createdAt": "2026-12-12T02:00:00Z", "previousStatus": "Queued",
+      "status": "Now"}
+real = cf.markdown(cf.facts(
+    [node(1, ["ux"], "OPEN", "2026-12-12T00:00:00Z", [mv]),
+     node(2, [], "OPEN", "2026-12-12T00:00:00Z")],
+    cf.datetime.datetime(2026, 12, 12, 12, tzinfo=cf.datetime.timezone.utc)))
+old = ("Facts, last 1 day(s)\n```text\ntype      open  new  closed\n"
+       "ux           1    1       0\n```\nReopened: none\n")
+for nm, txt in (("real", real), ("old fenced", old)):
+    d12 = os.path.join(t, "f" + nm.split()[0]); dd12 = os.path.join(d12, "2026-12-26")
+    os.makedirs(dd12)
+    open(os.path.join(dd12, "facts.md"), "w").write(txt)
+    for n in ("patterns.md", "proposals.md"):
+        open(os.path.join(dd12, n), "w").write("Prose that is doubted.")
+    body12 = []
+    def doubt12(cmd, **kw):
+        if cmd[1] == "say":
+            tx = open(cmd[4]).read()
+            if "Facts only" not in tx:
+                return types.SimpleNamespace(returncode=2, stdout="",
+                    stderr="refused by the evidence gate (#1607):\n  - x")
+            body12.append(tx)
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+    rc12 = p.main([dd12, T], doubt12)
+    tx = body12[0] if body12 else ""
+    ev12 = open([l.split(". ", 1)[1] for l in tx.splitlines()
+                 if l[:2] == "1."][0]).read() if tx else ""
+    bl = [l for l in tx.splitlines() if l.startswith("- ")]
+    texts = [cc.LINE_TAG.sub("", l[2:]).strip() for l in bl]
+    check(f"#2406 {nm} facts: fallback bullets all whole-line copies",
+          rc12 == 0 and len(bl) >= 3
+          and not any(x.startswith("```") for x in texts)
+          and (nm != "real" or (all(len(x) >= 20 for x in texts)
+               and all(cc.whole_line_copy(x, ev12, tx) for x in texts))))
 sys.exit(1 if fails else 0)
 EOF
