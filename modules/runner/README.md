@@ -36,14 +36,17 @@ dispatch -> limiter -> run-task -> outcome -> outbox
 
 Each script has its usage in its top docstring. Run one dispatcher pass against a hub socket:
 
-    python3 -I modules/runner/dispatch.py \
+    R=modules/runner
+    python3 -I $R/dispatch.py \
       --sock HUB_SOCKET
 
 Run one claimed task (the dispatcher normally does this):
 
-    python3 -I modules/runner/run-task \
-      --task ID --lease ID --role builder \
-      --sock HUB_SOCKET --run-dir DIR
+    python3 -I $R/run-task \
+      --task ID --lease ID \
+      --role builder \
+      --sock HUB_SOCKET \
+      --run-dir DIR
 
 The how-to above has the five exit scenarios and the tests.
 
