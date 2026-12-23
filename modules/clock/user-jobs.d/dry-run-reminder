@@ -1,0 +1,7 @@
+#!/bin/bash
+# Clock user job (#2539): file "Dry run over" cards for
+# ended dry runs (tools/dry-run-reminder due), once a day.
+# Needs the claude account's gh login, so it lives here.
+here=$(cd "$(dirname "$0")" && pwd)
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+exec "$here/../../../tools/dry-run-reminder" due
