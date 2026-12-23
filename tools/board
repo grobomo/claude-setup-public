@@ -2191,7 +2191,26 @@ def likely_twin(a, b):
     0.73/0.61/0.57 on the lint ratio). Planned siblings never match."""
     if sibling_titles(a[0] or "", b[0] or ""):
         return False
-    return bool(twin_paths(a[1]) & twin_paths(b[1])) and len(twin_terms(a[0]) & twin_terms(b[0])) >= 2
+    return bool(twin_shared_paths(a[1], b[1])) and len(twin_terms(a[0]) & twin_terms(b[0])) >= 2
+
+
+def planned_paths(body):
+    """#2446: paths of a body's Files line / '## Files' block, or None
+    when it has none (or it names no path)."""
+    from plan_files import _files_block, _keep_edits, _paths
+    block = _files_block(body or "")
+    got = set(_paths(_keep_edits(block))) if block is not None else set()
+    return got or None
+
+
+def twin_shared_paths(x, y):
+    """#2446: when both bodies plan Files, compare only those (a path
+    named in passing is not shared work, #2444 vs #2227); else every
+    path in the text."""
+    px, py = planned_paths(x), planned_paths(y)
+    if px is not None and py is not None:
+        return px & py
+    return twin_paths(x) & twin_paths(y)
 
 
 def names_card(n, *texts):
