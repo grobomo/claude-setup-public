@@ -119,6 +119,27 @@ class T(unittest.TestCase):
         self.assertNotEqual(run("nope", "new").returncode, 0)
         self.assertNotEqual(run("replies", "bogus").returncode, 0)
 
+    def test_clear_hold_bad_card_prints_usage(self):
+        """#2289: a non-number card exits 2 with usage, before any hub call:
+        the socket path is set but missing, so a hub call would say so."""
+        env = dict(os.environ, CUTOVER_STATE=self.st,
+                   CUTOVER_HUB_SOCKET=os.path.join(self.st, "no-hub.sock"))
+        tool = os.path.join(ROOT, "tools", "cutover")
+        def run(*a):
+            return subprocess.run([tool] + list(a), env=env, capture_output=True, text=True)
+        for bad in ("abc", "#", "#12x", "-5"):
+            r = run("clear-hold", bad)
+            self.assertEqual(r.returncode, 2, (bad, r.stdout, r.stderr))
+            self.assertIn("usage: cutover clear-hold N", r.stderr)
+            self.assertNotIn("no-hub.sock", r.stdout + r.stderr)
+            self.assertNotIn("Traceback", r.stderr)
+        # A valid number passes the check and reaches the (missing) hub.
+        for good in ("123", "#123"):
+            r = run("clear-hold", good)
+            self.assertEqual(r.returncode, 1, (good, r.stdout, r.stderr))
+            self.assertIn("clear-hold:", r.stdout)
+            self.assertNotIn("usage:", r.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
