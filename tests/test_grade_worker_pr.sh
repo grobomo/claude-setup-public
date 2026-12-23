@@ -215,7 +215,8 @@ cat > "$SB/gh" <<'EOS'
 case "$1 $2" in
 "pr diff") cat "$GT/diff" ;;
 "pr view") case "$*" in *headRefOid*) echo abc123 ;; *) cat "$GT/body" ;; esac ;;
-"api -H") [ -n "$GH_FAIL" ] && exit 1; cat "$GT/src" ;;
+"api -H") [ -n "$GH_FAIL" ] && exit 1
+  case "$*" in *'?ref=abc123') cat "$GT/src" ;; *) exit 1 ;; esac ;;
 *) exit 1 ;;
 esac
 EOS
