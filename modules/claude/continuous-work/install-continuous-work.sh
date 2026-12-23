@@ -32,7 +32,7 @@
 #    (office-watchdog is a health check since #1890);
 #    task-line-writer.service + .timer (every 5 min: task line from
 #    the manager transcript, one Haiku call when it changed, #545);
-#    sweep-needs-you.service + .timer (hourly: flag the manager when
+#    (sweep-needs-you is a clock job since #2525; it flags the manager when
 #    "Needs you" asks pile up, #575); queue-ask.service + .timer
 #    (every 10 min: approval-queue queue-ask, #683);
 #    cleanups.service + .timer (every minute: runs archive-done, log-memory-hogs,
@@ -161,7 +161,7 @@ if [ "$CMD" = install ]; then
   ROOT=$(cd "$HERE/../../.." && pwd)
   # alarm-agent (#1225): units in its own module; dry run (ALARM_AGENT_FILE=0)
   AA=$ROOT/modules/claude/alarm-agent
-  for n in claude-work claude-wake secretary github-review task-line-writer sweep-needs-you queue-ask cleanups ux-walk ux-walk-trigger ci-health alarm-agent qa-notes claude-route-now claude-merge-sweep claude-flow; do
+  for n in claude-work claude-wake secretary github-review task-line-writer queue-ask cleanups ux-walk ux-walk-trigger ci-health alarm-agent qa-notes claude-route-now claude-merge-sweep claude-flow; do
     D=$HERE
     [ "$n" = alarm-agent ] && D=$AA
     [ "$n" = cleanups ] && D=$ROOT/modules/monitoring/cleanups
@@ -188,7 +188,7 @@ if [ "$CMD" = install ]; then
   done
   systemctl --user daemon-reload
   mkdir -p "$HOME/.local/bin"; ln -sfn "$HERE/start-work" "$HOME/.local/bin/start-work"
-  for n in claude-work claude-wake secretary github-review task-line-writer sweep-needs-you queue-ask cleanups ux-walk ux-walk-trigger ci-health alarm-agent qa-notes claude-route-now claude-merge-sweep claude-flow; do
+  for n in claude-work claude-wake secretary github-review task-line-writer queue-ask cleanups ux-walk ux-walk-trigger ci-health alarm-agent qa-notes claude-route-now claude-merge-sweep claude-flow; do
     systemctl --user enable --now "$n.timer" >/dev/null 2>&1
     echo "timer $n: $(systemctl --user is-enabled "$n.timer") / $(systemctl --user is-active "$n.timer")"
   done

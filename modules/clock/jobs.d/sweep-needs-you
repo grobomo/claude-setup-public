@@ -1,0 +1,5 @@
+#!/bin/bash
+# Clock job (#2525): the hourly needs-you sweep
+# (every 4 ticks). Replaces sweep-needs-you.timer.
+here=$(cd "$(dirname "$0")" && pwd)
+exec python3 -I "$here/../../claude/continuous-work/sweep-needs-you.py"
