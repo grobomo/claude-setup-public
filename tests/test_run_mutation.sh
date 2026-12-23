@@ -135,4 +135,15 @@ out=$(cd "$R4" && "$RM" a.txt 'a=1' 'a=9' -- sh -c 'echo ran' 2>&1); rc=$?
 rm -f "$R4/bad.sh"
 out=$(cd "$R4" && "$RM" a.txt 'a=1' 'a=9' -- true 2>&1); rc=$?
 [ $rc = 1 ] && ok "clean tree with check runs" || no "clean ($rc: $out)"
+# #2480: the copy's git index lists untracked files (tests call
+# git ls-files), and a call stays cheap: user+sys CPU under 3 s on
+# this tree (was about 6.8 s with the bash read loop and git add).
+out=$(cd "$R3" && "$RM" a.txt 'a=1' 'a=9' -- sh -c \
+  'git ls-files | grep -qx k.txt && git ls-files | grep -qx a.txt' 2>&1); rc=$?
+[ $rc = 1 ] && ok "copy index lists untracked files" \
+  || no "copy index ($rc: $out)"
+cpu=$( cd "$D" && { TIMEFORMAT="%U %S"; time "$RM" tools/run-mutation 'set -u' 'set -u' -- true >/dev/null 2>&1; } 2>&1 \
+  | awk '{printf "%d", ($1+$2)*1000}')
+[ "${cpu:-99999}" -lt 3000 ] && ok "CPU per call ${cpu} ms < 3000" \
+  || no "CPU per call ${cpu} ms (limit 3000)"
 exit $fail

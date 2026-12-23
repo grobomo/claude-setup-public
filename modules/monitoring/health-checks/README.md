@@ -2,6 +2,15 @@
 
 One manifest, one timer (#224, plan: [wiki/plans/health-checks.md](../../../wiki/plans/health-checks.md)). `checks.conf` lists each check, how often it runs and what a failure does. `run-health-checks.timer` fires every minute and runs only the checks that are due. A check that starts failing opens one P1 card on the board (`tools/board add Queued ... --label P1`); it opens no more cards until it has passed once. No twins (#737): the runner keeps the card number after it moves the card to Verify. When the check fails again and `board is-open N` says the card is still open, it posts a comment on N (time and check text) and moves it back to Queued instead of adding a card. Card closed: a new one is opened. `gh` failing: nothing changes and the next run retries (tests stub `HEALTH_BOARD_CMD` and `HEALTH_SAY_CMD`).
 
+## Parts
+- `checks.conf`: the manifest of checks, their period and fix.
+- `checks/`: the check scripts (exit 0 = ok).
+- `run-health-checks.py`: the runner (stagger, timeout, lock, state).
+- `run-health-checks.service`: runs the runner once.
+- `run-health-checks.timer`: fires every minute.
+- `timer-jobs.allow`: timers `run-timer-job` may start late (shipped empty).
+- `tests/`: the runner and check tests.
+
 ## Re-check after a fix (#1025)
 A failed check does not wait for its next slot: while its status is `fail` it is also due 60 minutes after its last run (or after its own period, if that is shorter), until it passes. So a fix clears a daily check's alert within the hour, and the pass moves its card to Verify as usual. Cost: a failing slow check (e.g. `worker-setup-drift`, timeout 600 s) runs hourly instead of daily until fixed; other checks wait while it runs, as they already do at its slot.
 

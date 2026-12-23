@@ -18,6 +18,11 @@ LIST='
 modules/backup/README.md	top	modules/backup
 modules/cloud-access/README.md	top	modules/cloud-access
 modules/claude/README.md	top	modules/claude
+modules/claude/hide-pr-attribution/README.md	top	modules/claude/hide-pr-attribution
+modules/claude/major-digest/README.md	top	modules/claude/major-digest
+modules/claude/office-watchdog/README.md	top	modules/claude/office-watchdog
+modules/claude/install/README.md	top	modules/claude/install
+modules/claude/weekly-report/README.md	top	modules/claude/weekly-report
 modules/hardening/README.md	gtop	modules/hardening
 modules/security/README.md	gtop	modules/security
 modules/ingest/README.md	gtop	modules/ingest
@@ -65,6 +70,10 @@ modules/claude/continuous-work/stop-rules/README.md	top	modules/claude/continuou
 modules/claude/continuous-work/flow-actions/README.md	top	modules/claude/continuous-work/flow-actions	any
 modules/claude/role-agents/roles/README.md	top	modules/claude/role-agents/roles	any
 modules/monitoring/security-guard/activity-rules/README.md	top	modules/monitoring/security-guard/activity-rules	any
+modules/monitoring/cleanups/README.md	top	modules/monitoring/cleanups
+modules/monitoring/disk-monitor/README.md	top	modules/monitoring/disk-monitor
+modules/monitoring/health-checks/README.md	top	modules/monitoring/health-checks
+modules/monitoring/heartbeat/README.md	top	modules/monitoring/heartbeat
 modules/claude/gsu-run/shell/README.md	top	modules/claude/gsu-run/shell	any
 modules/claude/lock/bashrc.d/README.md	top	modules/claude/lock/bashrc.d	any
 modules/claude/research/skills/README.md	top	modules/claude/research/skills	any
