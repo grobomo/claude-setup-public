@@ -288,3 +288,31 @@ entry to `AGENTS` in `agents_view.py`. Tests: `tests/test_agents_view.py`, `test
 
 
 `/hub-status` (and `/api/hub-status`, #1842; `/api/status` is the older todo status line) show whether the hub is alive: sync lag, last tick time ("STALE" after 30 min), tasks, deadlines, workers, open cases. It reads the hub's `GET /status` over the unix socket in `HUB_SOCKET`; if the hub does not answer it shows the clock mirror (`HUB_MIRROR`) and its age. Read-only. Tests: `tests/test_status_page.py`.
+
+## Parts
+
+- `README.md`: this page.
+- `serve-comms-app.py`: the web server.
+- `status_page.py`: the hub status page (#1842).
+- `agents_view.py`: the agents page.
+- `ask_rules.py`: rules for answer buttons.
+- `chat_threads.py`: comment threads.
+- `client_errors.py`: phone error reports.
+- `deadline_push.py`: deadline and approval Web Push.
+- `gsu_review.py`: gsu plan review.
+- `hub_wake.py`: wakes the hub.
+- `login_gate.py`: login check.
+- `queue_order.py`: card order in the list.
+- `repeat_ids.py`: repeated card ids.
+- `session_restore.py`: session restore.
+- `deck.js`: the phone page script.
+- `pin-browser-tar.sh`: pins the browser image tar.
+- `comms-app.service`: the live app unit.
+- `comms-app-dev.service`: the dev app unit.
+- `deadline-tick.service`: runs the deadline tick.
+- `deadline-tick.timer`: its 3 min timer.
+- `render-private-wiki.service`: renders the private wiki.
+- `render-private-wiki.timer`: its timer.
+- `snap-live-app.service`: snaps the live app.
+- `snap-live-app.timer`: its timer.
+- `tests/`: tests and screenshot scripts.
