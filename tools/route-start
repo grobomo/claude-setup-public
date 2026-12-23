@@ -306,6 +306,14 @@ def run_script(adj, eff=""):
             # #1986: clean my old /tmp entries (was a daily user timer)
             "{ nice -n 10 sh modules/system/maintenance/clean-own-tmp.sh "
             "</dev/null >&2 & }; "
+            # #2449: gzip my old transcripts, at most once per 24 h
+            # (stamp file); the stamp is set first, so a failing
+            # cleaner is not retried every run
+            "{ S=$HOME/.local/state/claude-setup/scratch-gzip.stamp; "
+            "[ -n \"$(find \"$S\" -mmin -1440 2>/dev/null)\" ] || "
+            "{ mkdir -p \"${S%/*}\" && touch \"$S\" && "
+            "nice -n 10 python3 -I modules/monitoring/disk-monitor/"
+            "clean-claude-scratch.py </dev/null >&2 & }; }; "
             # #1412: one stderr line if the run goes quiet (the exec
             # below keeps this shell's pid, so the watcher tracks claude)
             f"{{ tools/silent-watch $$ {SILENT_MIN} </dev/null >&2 & }}; ")
