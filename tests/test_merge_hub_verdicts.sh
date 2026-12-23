@@ -20,13 +20,14 @@ H2=fedcba9876543210fedcba9876543210fedcba98
 mkdir -p "$T/bin" "$T/tools" "$T/.github" "$T/rv" "$T/st"
 cp "$D/tools/route-merge-green-prs" "$D/tools/self-merge-pr" \
   "$D/tools/check-protected-paths" "$D/tools/gh_limit.py" "$D/tools/atomic_write.py" \
-  "$D/tools/merge_lock.py" "$D/tools/refresh_slot.py" "$D/tools/merge_batch_tokens.py" "$D/tools/merge_batch_sweep.py" "$D/tools/merge_priority.py" "$D/tools/merge_batch_bisect.py" "$D/tools/atomic_write.py" "$D/tools/board_repo.py" "$T/tools/"
+  "$D/tools/merge_lock.py" "$D/tools/refresh_slot.py" "$D/tools/merge_batch_tokens.py" "$D/tools/merge_batch_sweep.py" "$D/tools/merge_priority.py" "$D/tools/merge_batch_bisect.py" "$D/tools/atomic_write.py" "$D/tools/board_repo.py" "$D/tools/card_blocked.py" "$T/tools/"
 cp "$D/.github/CODEOWNERS" "$T/.github/"
 # review-worker-pr must never run: the sweep reads saved reviews
 printf '#!/bin/sh\necho ran >>"%s/review.ran"\nexit 2\n' "$T" >"$T/tools/review-worker-pr"
 cat >"$T/bin/gh" <<EOF
 #!/bin/bash
 echo "\$*" >>"$T/gh.log"
+case "\$*" in "api repos/"*"/labels?per_page=100") cat "$T/labels.json" 2>/dev/null || echo '[]'; exit 0 ;; *"issues?labels=blocked&"*) echo '[]'; exit 0 ;; esac  # #2541
 case "\$1 \$2" in
   "pr list") case "\$*" in *"state merged"*) cat "$T/merged.json" 2>/dev/null || echo '[]' ;; *) cat "$T/list.json" ;; esac ;;
   "pr view") case "\$*" in *"json files"*) cat "$T/prfiles.txt" 2>/dev/null ;; *"json comments"*) cat "$T/ok.json" ;; *"json body") cat "$T/body.json" ;; *comments*) cat "$T/comments.json" ;; *) cat "$T/view.json" ;; esac ;;
@@ -77,7 +78,7 @@ export RP_JSON='[{"number":12,"changes":false}]'
 # pr LIST_EXTRA: one open PR 12 on claude3/324-x, head $HD
 pr() {
   echo '[{"number":12,"headRefName":"claude3/324-x","headRefOid":"'"$HD"'","isDraft":false,"mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS"}]'"${1:-}"'}]' >"$T/list.json"
-  echo '{"state":"open","draft":false,"head":{"ref":"claude3/324-x","sha":"'"$HD"'"}}' >"$T/view.json"
+  echo '{"title":"#324 x","state":"open","draft":false,"head":{"ref":"claude3/324-x","sha":"'"$HD"'"}}' >"$T/view.json"
 }
 # ci CONCLUSION: one REST check-runs page for the head (#1374)
 ci() { echo '[{"check_runs":[{"name":"tests","status":"completed","conclusion":"'"$1"'"}]}]' >"$T/runs.json"; }

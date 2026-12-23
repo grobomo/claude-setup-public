@@ -149,6 +149,7 @@ import merge_batch_tokens  # #1462: PRs a live batch token names
 import merge_batch_sweep  # #1496: batch step of the sweep
 import merge_priority  # #1549: priority hold of a starved batch
 import board_repo  # #1690: the repo resolver (B9b)
+import card_blocked  # #2541: skip PRs of blocked cards
 try:
     import gh_limit  # #669: secondary-rate-limit backoff
 except ImportError:
@@ -1659,6 +1660,8 @@ class Sweep:
                     or not os.path.exists(os.path.join(
                         review_dir(), f"pr-{pr['number']}-{head[:12]}.ok"))):
                 continue
+            if Sweep.is_blocked(self, pr):  # self may be a TrainCtx stub
+                continue
             if (behind_main(self.gh, self.repo, head) or 0) > 0:
                 out.append(int(pr["number"]))
         first = [n for n in out if is_p0_pr(byn[n], p0)]
@@ -1671,6 +1674,21 @@ class Sweep:
         except Exception as e:  # the serial path must keep working
             log(f"batch: train error {e!r}; serial path")
             return set()
+
+    def is_blocked(self, pr):
+        """#2541: True (and one log line per sweep) when the PR's card
+        is labelled blocked, so it takes no slot. One gh call per
+        sweep; a failed read skips nothing (merge tools fail closed)."""
+        if getattr(self, "_blocked", None) is None:
+            self._blocked = card_blocked.blocked_cards(self.gh) or set()
+            self._blocked_logged = set()
+        card = card_blocked.card_of(pr.get("title"))
+        if not card or card not in self._blocked:
+            return False
+        if pr.get("number") not in self._blocked_logged:
+            self._blocked_logged.add(pr.get("number"))
+            log(f"PR {pr.get('number')}: card #{card} blocked, skipped")
+        return True
 
     def p0_cards(self):
         """#1609: p0_cards_now once per sweep (one log line, one gh call)."""
@@ -1769,6 +1787,8 @@ class Sweep:
         for pr, ckey in order:
             if time.monotonic() - start >= budget - tail or (cap and done >= cap):
                 break
+            if self.is_blocked(pr):
+                continue
             self.one(pr)
             done += 1
             if ckey:  # P0 group: no cursor

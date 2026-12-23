@@ -16,7 +16,7 @@ no() { echo "FAIL $1"; fail=$((fail+1)); }
 t() { if eval "$2"; then ok "$1"; else no "$1"; fi; }
 H=0123456789abcdef0123456789abcdef01234567
 mkdir -p "$T/bin" "$T/tools" "$T/.github"
-cp "$D/tools/self-merge-pr" "$T/tools/"
+cp "$D/tools/self-merge-pr" "$D/tools/card_blocked.py" "$D/tools/board_repo.py" "$T/tools/"
 CK=$D/tools/check-protected-paths
 if [ -x "$CK" ] && [ -f "$D/.github/CODEOWNERS" ]; then
   cp "$CK" "$T/tools/"
@@ -47,10 +47,11 @@ EOF
 cat >"$T/bin/gh" <<EOF
 #!/bin/bash
 echo "\$*" >>"$T/gh.log"
+case "\$*" in "api repos/"*"/labels?per_page=100") cat "$T/labels.json" 2>/dev/null || echo '[]'; exit 0 ;; esac
 case "\$1 \$2" in
   "api repos/"*/check-runs*) cat "$T/runs.json" ;;
   "api repos/"*/status) cat "$T/status.json" ;;
-  "api repos/"*/pulls/[0-9]*) cat "$T/pr.json"; if [ -f "$T/view.err" ]; then cat "$T/view.err" >&2; exit 1; fi ;;
+  "api repos/"*/pulls/[0-9]*) sed 's/^{/{"title":"#286 x",/' "$T/pr.json"; if [ -f "$T/view.err" ]; then cat "$T/view.err" >&2; exit 1; fi ;;
   "pr view") python3 -I -c 'import json,sys;t=open(sys.argv[1]).read();d=json.loads(t) if t.startswith("{") else 0;print(json.dumps({"state":d["state"].upper(),"headRefOid":d["head"]["sha"]}) if d else t)' "$T/pr.json" ;;
   "api user") cat "$T/login" ;;
   "api --paginate") case "\$4" in */comments*) cat "$T/issuecomments.json" 2>/dev/null || echo "[[]]" ;; *check-runs*) cat "$T/runs.json" ;; *) cat "$T/files.json" ;; esac ;;
@@ -60,7 +61,7 @@ esac
 EOF
 chmod +x "$T/bin/"* "$T/tools/"*
 export STATE_DIR=$T/state
-export PATH=$T/bin:$PATH PR_REPO=o/p LOGNAME=intruder USER=intruder
+export REPO=o/board BOARD_CONFIG=/dev/null PATH=$T/bin:$PATH PR_REPO=o/p LOGNAME=intruder USER=intruder
 ME=$(id -un)  # the real uid counts, never LOGNAME/USER
 SM=$T/tools/self-merge-pr
 
@@ -95,11 +96,18 @@ go() { out=$("$SM" "$@" 2>&1); rc=$?; }
 merged() { grep -q '^pr merge' "$T/gh.log" 2>/dev/null; }
 reviewed() { [ -f "$T/review.args" ]; }
 
+reset; echo '[{"name":"blocked"}]' >"$T/labels.json"; go 12
+t "#2541 blocked card: exit 1" '[ $rc = 1 ]'
+t "#2541 blocked card: says so" 'grep -q "not merged: card #286 is blocked, not merged" <<<"$out"'
+t "#2541 blocked card: no pr merge" '! merged'
+reset; echo 'junk' >"$T/labels.json"; go 12
+t "#2541 unreadable labels: refused" 'grep -q "cannot read its labels (fail closed)" <<<"$out" && ! merged'
+rm -f "$T/labels.json"
 reset; go 12
 t "green: exit 0" '[ $rc = 0 ]'
 t "green: merged" 'grep -q "^merged: PR 12" <<<"$out"'
 t "green: squash + head pinned" 'grep -qx "pr merge 12 -R o/p --squash --match-head-commit $H" "$T/gh.log"'
-t "green: four gates ok" '[ "$(grep -c "^gate .*: ok" <<<"$out")" = 4 ]'
+t "green: five gates ok (#2541 card-blocked)" '[ "$(grep -c "^gate .*: ok" <<<"$out")" = 5 ]'
 t "green: review got REPO" 'grep -qx "12 REPO=o/p" "$T/review.args"'
 t "green: names the grade" 'grep -q "grade-worker-pr 12" <<<"$out"'
 
