@@ -31,9 +31,14 @@ wrapping by hand. What it scans does not change.
 - `quarantine.py`: the shared Haiku + scan step both summarizers
   use (decision 0033).
 - `hooks/`: `firewall-pretooluse.py`, the PreToolUse hook.
-- `managed-settings-firewall.json`: managed settings that
-  switch the hook on.
-- `install-managed-hooks.sh`: installs those settings and hook.
+- `managed-settings-firewall.json`: the managed PreToolUse
+  setting (matcher WebFetch, WebSearch, Bash, Read; runs the
+  hook with python3 -I; blocks on hook failure).
+- `install-managed-hooks.sh`: run as root only (a security
+  boundary, needs the user's yes). Copies the hook and scripts
+  to a root-owned dir and writes the settings as a managed
+  drop-in. `--undo` removes, `--print-pins` shows sha256,
+  `--dest DIR` (tests) writes under DIR without root.
 - `tests/`: one `test_*.sh` per script and hook.
 
 ## First-time steps
