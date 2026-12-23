@@ -1,7 +1,7 @@
 #!/bin/bash
 # #2407: one test for the "README names every part" shape (folds
 # many tests/test_*readme*.sh, part of #1728). Each LIST line:
-#   README <TAB> MODE <TAB> DIR
+#   README <TAB> MODE <TAB> DIR [<TAB> MATCH]
 # MODE says how the old test got the names:
 #   top  entries of DIR on disk (dirs get a trailing /)
 #   gtop git ls-files DIR, first path part (dirs get a trailing /)
@@ -10,7 +10,9 @@
 # Each name must be in the head of a bullet line: the text of a
 # line starting "- " up to its first colon, as `NAME` in backticks.
 # So a dropped bullet, or a name moved into the prose after the
-# colon, fails.
+# colon, fails. MATCH "any" (#2427, folded per-module tests) is
+# looser: `NAME` anywhere, then a backtick, a space (args) or
+# the line end; a dropped bullet still fails.
 # ROOT overrides the repo root (mutation tests).
 LIST='
 modules/backup/README.md	top	modules/backup
@@ -37,6 +39,19 @@ modules/review-agent/README.md	top	modules/review-agent
 modules/pain/README.md	gall	modules/pain
 modules/agent-firewall/README.md	top	modules/agent-firewall
 modules/l1-support/README.md	top	modules/l1-support
+modules/cutover/README.md	gtop	modules/cutover	any
+modules/deadman/README.md	gtop	modules/deadman	any
+modules/essence-tests/README.md	gall	modules/essence-tests	any
+modules/restore/README.md	gall	modules/restore	any
+modules/network/README.md	gbase	modules/network	any
+modules/cloud-access/README.md	gbase	modules/cloud-access	any
+modules/phase5/README.md	gbase	modules/phase5	any
+modules/remote-workers/README.md	gtop	modules/remote-workers	any
+modules/remote-workers/README.md	gbase	modules/remote-workers/tests	any
+modules/console-runner/README.md	gtop	modules/console-runner	any
+modules/console-runner/README.md	gbase	modules/console-runner/tests	any
+modules/social-secretary/README.md	gtop	modules/social-secretary	any
+modules/browsing/README.md	gtop	modules/browsing	any
 '
 D=${ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 names() { # MODE DIR
@@ -51,14 +66,19 @@ names() { # MODE DIR
   esac | grep -vxF README.md | grep -v '__pycache__'
 }
 fail=0 total=0
-while IFS=$'\t' read -r R mode dir; do
+while IFS=$'\t' read -r R mode dir match; do
   [ -n "$R" ] || continue
   [ -f "$D/$R" ] || { echo "FAIL: no $R"; fail=1; continue; }
   n=0
   while IFS= read -r name; do
     n=$((n+1))
-    awk -v want="\`$name\`" '/^- /{h=$0; sub(/:.*/,"",h); if(index(h,want))f=1} END{exit !f}' \
-      "$D/$R" || { echo "FAIL: $R has no bullet head naming \`$name\`"; fail=1; }
+    if [ "$match" = any ]; then
+      awk -v want="\`$name" '{l=$0; while((i=index(l,want))){c=substr(l,i+length(want),1); if(c=="`"||c==" "||c=="")f=1; l=substr(l,i+1)}} END{exit !f}' \
+        "$D/$R" || { echo "FAIL: $R does not name \`$name\`"; fail=1; }
+    else
+      awk -v want="\`$name\`" '/^- /{h=$0; sub(/:.*/,"",h); if(index(h,want))f=1} END{exit !f}' \
+        "$D/$R" || { echo "FAIL: $R has no bullet head naming \`$name\`"; fail=1; }
+    fi
   done < <(names "$mode" "$dir")
   [ $n -gt 0 ] || { echo "FAIL: $R: no names found"; fail=1; }
   total=$((total+n))
