@@ -1,0 +1,7 @@
+# Pain responder sensors, catalog and inputs drop-in (#2367): prefixes
+# for the sensor folder and the sync module state-mismatch loads, and
+# the pinned drop-in installer.
+file-prefix /opt/claude-setup/modules/pain/ 0755
+file-prefix /opt/claude-setup/modules/pain/sensors/ 0755
+file-prefix /opt/claude-setup/modules/sync/ 0644
+/opt/claude-setup/modules/pain/install-pain-inputs-dropin.sh
