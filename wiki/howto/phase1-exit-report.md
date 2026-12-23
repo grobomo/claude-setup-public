@@ -106,6 +106,7 @@ PASS: backup under load, restore, read
 1. Claim race took 65 s, above the 30 s mark in the plan's risks. The host has about 1 GB RAM and shared load, so it may be the host. Decide: accept, or tune before Phase 4.
 2. `lease-expires` has no `old-model/`, so `--target old-model` skips (exit 77). Its "fails on a mutated expiry" proof lives in the step 2 card, not in this run.
 3. Not rerun: the mutation checks (event skipped, read-then-write claim, `synchronous=OFF`, plain file copy) and the 10 claim runs in a row. Each ran once.
+   Rerun: wiki/reports/phase1-mutation-rerun.md (#2231): 3 of 4 mutants caught, the read-then-write claim survives test_claim_race.py; 10 of 10 claim runs pass, 60 to 75 s.
 4. `systemd-analyze verify` of the hub unit was not run (step 7 item, no sudo-free proof here).
 5. The plan's open questions (handoff as journal entry; 8 workers x 1000 claims in CI) are not answered in the repo.
 
