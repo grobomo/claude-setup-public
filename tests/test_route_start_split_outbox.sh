@@ -1,5 +1,5 @@
 #!/bin/bash
-# shellcheck disable=SC2034  # vars are read in eval'd check strings
+# shellcheck disable=SC2034,SC2016  # vars are read in eval'd check strings
 # #2497: a split start waits (rc 4) while the secretary outbox holds an
 # unsent post on the P0 card (its Plan: comment), so the split never
 # reads the card without its Plan. Fake gh, temp DB, no network.
@@ -25,7 +25,7 @@ chmod +x "$T/bin/gh" "$T/bin/board" "$T/bin/aw"
 printf 'REPO=o/r\nPUBLIC_REPO=o/p\n' > "$T/board.env"
 echo '{"state":"OPEN","title":"t","body":"b","labels":[],"comments":[]}' > "$T/issue.json"
 export GH=$T/bin/gh BOARD_CONFIG=$T/board.env BOARD_CMD="" \
-  ROUTE_START_BOARD_CMD=$T/bin/board AS_WORKER=$T/bin/aw ROUTE_SCOPE= \
+  ROUTE_START_BOARD_CMD=$T/bin/board AS_WORKER=$T/bin/aw ROUTE_SCOPE='' \
   ROUTE_OUT=$T/ro ROUTE_OWNER=owner STATE_DIR=$T/st
 DB=$T/s.db
 rs() { : >"$T/gh.log"; : >"$T/launch.log"; rm -f "$T/ro/split-7.prompt"; SECRETARY_DB=$DB python3 -I "$ROOT/tools/route-start" claude2 --split 7 3 2>&1; }
