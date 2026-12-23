@@ -9,8 +9,8 @@ Plan: [essence-transfer-tests](../../wiki/plans/essence-transfer-tests.md)
 
 ## Files
 - `compare-claude-runs`: scores runs against a baseline run.
-- `tests/`: offline tests (fake transcripts), one script per tool, run as `bash tests/NAME.sh`.
-- `tasks/`: the five tasks (prompt and checks each): lookup-cite, vet-software, fix-and-prove, reply-on-issue, decide-and-record. See `tasks/README.md`.
+- `tests/`: offline tests (fake transcripts), one script per tool, run as `bash tests/NAME.sh`: `tests/test_compare_claude_runs.sh`, `tests/test_check_task_result.sh`, `tests/test_make_essence_bundle.sh`, `tests/test_pack_essence_runs_for_local_user.sh`, `tests/test_run_task_on_remote_claude.sh`.
+- `tasks/`: the five tasks (prompt and checks each): `tasks/task-1-lookup-cite.md`, `tasks/task-2-vet-software.md`, `tasks/task-3-fix-and-prove.md`, `tasks/task-4-reply-on-issue.md`, `tasks/task-5-decide-and-record.md`. See `tasks/README.md`.
 - `prepare-task-3-scratch.sh`: `prepare-task-3-scratch.sh DIR` copies agent-firewall to DIR and plants the task-3 bug.
 - `check-task-result`: `check-task-result TASK.md RUN.jsonl` gives pass/fail per check in `tasks/task-N-*.md` (kinds: answer, command, read, wrote, method).
 - `make-essence-bundle.sh`: `make-essence-bundle.sh OUT_DIR` copies the essence (global CLAUDE.md, settings, skills, project memory, private wiki) for a second Claude; a secret scan deletes it on any hit (exit 1). Never copies transcripts, ~/.ssh, gh auth or the ME results.
