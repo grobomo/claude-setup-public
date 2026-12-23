@@ -91,3 +91,83 @@ data-wiped-baseline 24h
 - `heartbeat`: no producer. The writer itself touches `.heartbeat` (`PAIN_HEARTBEAT_FILE`, sensor `producer-heartbeat`, 10 min).
 - `resource-oom` needs no producer: it reads /proc/meminfo.
 - Settings (`PAIN_*_MIN`, `_PCT`, `_H`) are not inputs.
+
+## Parts index (#2390)
+
+One line per tracked file. tests/test_pain_module_readme.sh fails if one is missing here.
+
+Top level:
+- `catalog.json`: pain kinds, owners, runbooks, sensors, RCA table.
+- `allowlist.txt`: runbook names the responder may run.
+- `responder.py`: hub client that claims a case and runs its runbook.
+- `runbook.py`: shared code of the runbook wrappers.
+- `verify.py`: runs the kind's sensor after a runbook.
+- `diagnose.py`: handles a case that needs diagnosis (muting, escalation).
+- `fingerprint.py`: builds the fingerprint that merges repeat signals.
+- `spool.py`: the signal spool (self-pain and outbox).
+- `outbox_intake.py`: reads signals from the outbox into the pipeline.
+- `notify_gate.py`: gate before a user message is sent.
+- `storm.py`: flood and storm grouping before a signal is posted.
+- `rca_card.py`: asks for an RCA card after 3 cases of one fingerprint.
+- `apply_restarts.py`: applies `restart/UNIT.req` files with `systemctl --user try-restart`.
+- `pain-responder-config-exit.conf`: systemd drop-in for the responder config exit.
+- `pain-responder-inputs.conf`: systemd drop-in that sets `PAIN_INPUTS_DIR`.
+- `pain-responder.service.draft`: draft unit of the responder (not installed).
+- `pain-restarts.service.draft`: draft unit that runs `apply_restarts.py` (not installed).
+- `pain-restarts.timer.draft`: draft user timer for that unit (not installed).
+- `install-pain-inputs-dirs.sh`: creates the inputs directories.
+- `install-pain-inputs-dropin.sh`: installs the inputs drop-in.
+- `install-pain-responder.sh`: installs the responder unit.
+- `install-pain-restarts-timer.sh`: installs the restarts timer.
+
+Runbooks (`runbooks/NAME`, wrappers of `runbook.py`):
+- `runbooks/diagnose-only`: only records the case for diagnosis.
+- `runbooks/freeze-merges`: writes the `merges.frozen` flag.
+- `runbooks/requeue-review`: adds a hub task to review again.
+- `runbooks/restart-unit`: writes a restart request for a unit.
+- `runbooks/restore-handoff`: copies the newest handoff entry back to a file.
+- `runbooks/resync-from-hub`: writes a resync request.
+- `runbooks/retry-task`: adds a hub task to retry the work.
+- `runbooks/slow-down`: lowers the slots flag.
+
+Producers (`producers/NAME`, see the section above): `producers/_comments.py` is a helper; the rest print one input each.
+- `producers/_comments.py`: shared comment reader of bad-post and duplicate-post.
+- `producers/bad-post`: comments that break the posting rules.
+- `producers/ci-failing`: failing CI runs.
+- `producers/data-wiped-baseline`: baseline of data sizes.
+- `producers/duplicate-post`: repeated posts.
+- `producers/guard-refused`: refusals by a guard.
+- `producers/idle-with-work`: idle worker with queued work.
+- `producers/main-red`: red CI runs on main.
+- `producers/past-due`: hub deadlines.
+- `producers/session-overrun`: process list of `claude` sessions.
+- `producers/state-mismatch`: board against hub tasks.
+- `producers/tool-crash`: a crashed tool, its exit code and log.
+- `producers/unchecked-push`: pushes without a check.
+- `producers/unread-attachment`: attachments not read.
+- `producers/unsaved-work`: handoff and last-run files.
+- `producers/verdict-invalid`: invalid review verdicts.
+- `producers/worker-pr-stale`: stale worker PRs.
+- `producers/worker-unsaved`: worker journal without saved work.
+
+Sensors (`sensors/NAME`, exit 0 = pain gone; the first six are described above):
+- `sensors/bad-post`: no bad post left.
+- `sensors/ci-failing`: no failing CI run.
+- `sensors/data-wiped`: data is not wiped against the baseline.
+- `sensors/duplicate-post`: no duplicate post.
+- `sensors/guard-refused`: no recent guard refusal.
+- `sensors/hook-deny-repeat`: no repeated hook denial.
+- `sensors/idle-with-work`: no idle worker with work queued.
+- `sensors/main-red`: main is green.
+- `sensors/past-due`: no pending deadline past due.
+- `sensors/producer-heartbeat`: the inputs writer is alive.
+- `sensors/resource-oom`: memory is above the minimum.
+- `sensors/session-overrun`: no overlong session.
+- `sensors/state-mismatch`: board and hub agree.
+- `sensors/tool-crash`: no recent tool crash.
+- `sensors/unchecked-push`: no unchecked push.
+- `sensors/unread-attachment`: no unread attachment.
+- `sensors/unsaved-work`: handoff is newer than the last run.
+- `sensors/verdict-invalid`: no invalid verdict.
+- `sensors/worker-pr-stale`: no stale worker PR.
+- `sensors/worker-unsaved`: no worker work left unsaved.
