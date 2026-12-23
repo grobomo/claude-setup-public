@@ -6,12 +6,13 @@ Run every minute by a user timer. Cheap path: one `df`. At or above
 after the last snapshot, write one text file to the snapshot dir:
 top 15 `du -x` entries under /tmp, /var/tmp and every home's cache
 dirs, plus the top 10 processes by size of open regular files.
-Only what the user can read is listed. Keeps the newest 20 files.
+Also the running user's own home (depth 2, minus ~/.cache: it has
+its own section) (#2450). Only what the user can read is listed. Keeps the newest 20 files.
 "unaccounted: N MB" = df used minus the readable `du -xs` of the
 path (#1221): what this account could not see. Run the same timer
 under each worker account (install-worker-snapshot-timers.sh).
 Env for tests: DISK_DF, DISK_DU, DISK_DU_TOTAL, DISK_NOW, SNAP_PROC,
-SNAP_ROOTS.
+SNAP_ROOTS, SNAP_HOME.
 """
 import argparse, glob, os, shlex, subprocess, sys, time
 
@@ -49,7 +50,7 @@ def roots():
     return ["/tmp", "/var/tmp"] + sorted(glob.glob("/home/*/.cache"))
 
 
-def top_du(root, n=15):
+def top_du(root, n=15, skip=None):
     cmd = shlex.split(os.environ.get("DISK_DU", "du -xk -d 2")) + [root]
     try:
         out = subprocess.run(cmd, capture_output=True, text=True,
@@ -59,7 +60,7 @@ def top_du(root, n=15):
     rows = []
     for line in out.splitlines():
         k, _, p = line.partition("\t")
-        if k.isdigit():
+        if k.isdigit() and not (skip and (p == skip or p.startswith(skip + "/"))):
             rows.append((int(k), p))
     rows.sort(reverse=True)
     return [f"{k // 1024:>8} MB  {p}" for k, p in rows[:n]] or ["(nothing readable)"]
@@ -114,6 +115,9 @@ def main():
              unaccounted(a.path, used), ""]
     for r in roots():
         lines += [f"== biggest under {r} (du -x)"] + top_du(r) + [""]
+    home = os.environ.get("SNAP_HOME") or os.path.expanduser("~")
+    lines += [f"== biggest under {home} (du -x, own home, no .cache)"]
+    lines += top_du(home, skip=os.path.join(home, ".cache")) + [""]
     lines += ["== open files by size (readable processes only)"]
     lines += open_files()
     os.makedirs(a.dir, exist_ok=True)
