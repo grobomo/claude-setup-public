@@ -37,4 +37,14 @@ REWORD=1; export REWORD
 cc; check "numbered list, quote in entry 2: allow" '[ $? -eq 0 ]'
 check "numbered list: counted verbatim" 'tail -1 "$T/st/flow-claims.jsonl" | grep -q "\"verbatim\": 1"'
 unset REWORD
+V='tail -1 "$T/st/flow-claims.jsonl" | grep -q "\"verbatim\": 1"'
+Q='- "claude1 completed 3 cards this week, none reopened" (evidence 2)'
+REWORD=1; export REWORD
+printf '%s\n' "$Q" 'Evidence:' '' "1. tools/doing" "2. $REL" > "$T/reply"
+cc; check "blank line then list: entries read" '[ $? -eq 0 ] && eval "$V"'
+printf '%s\n' "$Q" 'Evidence:' '' '' "1. tools/doing" "2. $REL" > "$T/reply"
+cc; check "two blank lines then list: entries read" '[ $? -eq 0 ] && eval "$V"'
+printf '%s\n' "$Q" 'Evidence:' 'see below' "1. tools/doing" "2. $REL" > "$T/reply"
+cc; check "text line between: list not read" '[ $? -eq 0 ] && ! eval "$V"'
+unset REWORD
 echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]
