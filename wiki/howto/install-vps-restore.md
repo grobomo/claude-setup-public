@@ -73,8 +73,8 @@ Check:
 ```
 cd $R && git log -1 --oneline
 ls -ld ~/backups ~/secrets
-$R/modules/restore/restore-hub \
-  --preflight
+H=$R/modules/restore/restore-hub
+$H --preflight
 ```
 
 Preflight prints one line per check and starts nothing.
@@ -92,8 +92,8 @@ R=/opt/claude-setup
 A=~/.ssh/authorized_keys
 C=$R/modules/restore/receive-backup
 P=$(cat ship-backup.pub)
-printf '%s\n' \
-  "command=\"$C\",restrict $P" >> $A
+L="command=\"$C\",restrict $P"
+printf '%s\n' "$L" >> $A
 ```
 
 On the VPS, deadman pings (key: main host `deadman-ping.pub`):
@@ -101,8 +101,8 @@ On the VPS, deadman pings (key: main host `deadman-ping.pub`):
 ```
 C=$R/modules/deadman/deadman-record
 P=$(cat deadman-ping.pub)
-printf '%s\n' \
-  "command=\"$C\",restrict $P" >> $A
+L="command=\"$C\",restrict $P"
+printf '%s\n' "$L" >> $A
 ```
 
 On the main host, takeback to receive-backup-main (key: VPS `takeback.pub`; set `R` and `A` there too):
@@ -111,11 +111,11 @@ On the main host, takeback to receive-backup-main (key: VPS `takeback.pub`; set 
 M=$R/modules
 C=$M/restore/receive-backup-main
 P=$(cat takeback.pub)
-printf '%s\n' \
-  "command=\"$C\",restrict $P" >> $A
+L="command=\"$C\",restrict $P"
+printf '%s\n' "$L" >> $A
 ```
 
-The result is one line like `command="/opt/claude-setup/modules/restore/receive-backup",restrict ssh-ed25519 AAAA... comment`. The `\` at a line end is shell continuation, not part of the file.
+The result is one line like `command="/opt/claude-setup/modules/restore/receive-backup",restrict ssh-ed25519 AAAA... comment`.
 
 Set on the main host (tick env file): `HUB_DB`, `VPS_HOST=VPS`, `SHIP_SSH_KEY=~/.ssh/ship-backup`. On the VPS for `takeback`: `MAIN_HOST=USERSERVER` and its key.
 
@@ -195,8 +195,8 @@ Account email and address stay out of the repo.
 On the VPS:
 
 ```
-$R/modules/restore/restore-hub \
-  --preflight
+H=$R/modules/restore/restore-hub
+$H --preflight
 ```
 
 Check: exit 0 and all lines ok. Undo: nothing to undo (starts nothing).
