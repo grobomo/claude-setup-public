@@ -7,6 +7,13 @@ Plan: [alarm-agent](../../../wiki/plans/alarm-agent.md), Design 4-8 (card B).
 agent asks L2 and logs what it WOULD do; it files nothing, reruns
 nothing, sends nothing. Turn filing on (`=1`) only after card C merges.
 
+## Parts
+
+- `run-alarm-agent.py`: the agent itself (gates, dedup, L2 triage, card filing).
+- `alarm-agent.service`: the systemd user unit that runs it; sets `ALARM_AGENT_FILE=0` (dry run).
+- `alarm-agent.timer`: starts the service 5 min after boot, then every 10 min.
+- `tests/`: `test_run_alarm_agent.sh`, with fakes for everything outside.
+
 ## First run
 
     D=modules/claude/alarm-agent

@@ -5,6 +5,17 @@ admin, no sudo rule, no password, private home. Root work happens
 only through gsu runs the admin approves (decision 0030). Plan:
 wiki/plans/claude-unix-user.md.
 
+## Parts
+
+- `create-claude-user.sh`: makes the account and checks it stays unprivileged.
+- `copy-claude-files-to-user.sh`: copies Claude's files from the admin's home to the account.
+- `switch-claude-user.sh`: moves the background units to the account, or back.
+- `remove-admin-claude-copies.sh`: removes the admin's old copies (`check`, then `apply`).
+- `prepare-claude-first-run.sh`: pre-answers Claude Code's first-run screens.
+- `claude-user-items.txt`: the list of what moves, shared by the copy and removal scripts.
+- `templates/`: the default dotfiles for a new account.
+- `tests/`: one test per script, plus the throwaway-host run (see Tests).
+
 ## First-time steps (as the admin)
 
     S=create-claude-user.sh
