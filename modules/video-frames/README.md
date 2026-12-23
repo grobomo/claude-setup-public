@@ -17,7 +17,11 @@ Needs rootless podman (`podman info` works as your user). About 0.85 GB of disk.
 The build checks the RPM Fusion signing key's fingerprint before importing it, and stops if it does not match.
 
 ## Use
-    sh extract-video-frames.sh VIDEO OUTDIR
+
+```
+S=extract-video-frames.sh
+sh $S VIDEO OUTDIR
+```
 
 It decodes 1 frame per second and keeps the first frame, every frame where the picture changed, and 1 every 10 s. Files are named by second: `frame_0042.jpg` is 0:42.
 
@@ -27,7 +31,11 @@ Settings (environment):
 - `IMAGE`: the image name.
 
 ## Test
-    sh tests/test_extract_video_frames.sh
+
+```
+T=test_extract_video_frames.sh
+sh tests/$T
+```
 
 It makes an HEVC sample (15 s red, then 15 s blue) and expects exactly frames 0, 10, 15 and 20. It also checks that bad input is refused. It skips if the image is not built (CI does not build it).
 

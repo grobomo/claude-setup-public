@@ -25,7 +25,8 @@ modules/
   integrations/  outside services
   backup/        backup + restore
   monitoring/    alerts to your phone
-tools/         run-local-tests, secretary, board, scanners
+tools/         run-local-tests, board,
+               secretary, scanners
 wiki/          knowledge base
 ```
 

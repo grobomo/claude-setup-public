@@ -42,9 +42,12 @@ relay. Turn it off with `L1=` (empty) in the unit's environment.
 
 ## First-time steps
 
-    cd modules/l1-support
-    bash tests/test_triage_issue_with_l1.sh
-    ./triage-issue-with-l1 '#1'
+```
+cd modules/l1-support
+T=test_triage_issue_with_l1.sh
+bash tests/$T
+./triage-issue-with-l1 '#1'
+```
 
 Env: REPO, GH_BIN, CLAUDE_BIN, SECRETARY_BIN, SCOPE_CMD, WIKI_DIR,
 STATE_DIR, L1_DAILY_MAX.

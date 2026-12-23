@@ -10,19 +10,33 @@ Files:
   @HOME@ with your home first)
 
 First time (as your user, with sudo):
-    L=modules/hardening/logging
-    sed "s|@HOME@|$HOME|" $L/50-claude-setup-watch.rules.in > /tmp/w.rules
-    sudo mkdir -p /etc/systemd/journald.conf.d
-    sudo install -m 0644 $L/10-claude-setup-persistent.conf /etc/systemd/journald.conf.d/
-    sudo systemctl restart systemd-journald
-    sudo journalctl --flush
-    sudo install -m 0640 /tmp/w.rules /etc/audit/rules.d/50-claude-setup-watch.rules
-    sudo augenrules --load
 
-Check it worked:
-    journalctl --header | grep 'File path' | head -1   (-> /var/log/journal)
-    sudo auditctl -l | grep -c claude                   (or: | wc -l, 13 rules)
-    sudo ausearch -k rootcmd -ts recent -i              (your sudo commands)
+```
+cd modules/hardening/logging
+W=50-claude-setup-watch.rules
+H="s|@HOME@|$HOME|"
+sed "$H" $W.in > /tmp/w
+J=/etc/systemd/journald.conf.d
+sudo mkdir -p $J
+P=10-claude-setup-persistent.conf
+sudo install -m 0644 $P $J/
+J2=systemd-journald
+sudo systemctl restart $J2
+sudo journalctl --flush
+A=/etc/audit/rules.d
+sudo install -m 0640 /tmp/w $A/$W
+sudo augenrules --load
+```
+
+Check it worked: the first line shows a path under /var/log/journal, the second counts the claude rules (or use `| wc -l`: 13 rules), the third lists your sudo commands.
+
+```
+journalctl --header > /tmp/jh
+grep -m1 'File path' /tmp/jh
+sudo auditctl -l | grep -c claude
+K="-k rootcmd -ts recent"
+sudo ausearch $K -i
+```
 
 Undo: remove the two files, `sudo systemctl restart systemd-journald`,
 `sudo augenrules --load`.
