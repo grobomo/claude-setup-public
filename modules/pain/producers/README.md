@@ -1,0 +1,36 @@
+# Pain producers
+<!-- Index: Pain producers || One line per producer: pain, when, where (#2459) -->
+
+One read-only script per sensor input (#2307). A producer prints the input on stdout and writes no file. On any failure it exits non-zero and prints nothing, so the old input stays. Parent page: modules/pain/README.md (sensors, verify.py).
+
+## When they run and where the output goes
+
+- When: `tools/fill-pain-inputs` (#2295) runs each producer only when its input file is older than the max age in its `TABLE` (the same ages as `INPUT_FILES` in modules/pain/verify.py). Exception: `tool-crash`, run by the caller that saw the crash.
+- Where: the writer saves stdout to `PAIN_INPUTS_DIR/NAME` (temp file + rename), then touches `PAIN_INPUTS_DIR/.heartbeat`. verify.py hands that file to the sensor as its `PAIN_*_FILE`.
+- Nothing here is live yet: Phase 5 wires the writer.
+
+## Files
+
+Each line: file (pain kind it feeds): source; when (max age); output file under `PAIN_INPUTS_DIR`.
+
+- `bad-post` (bad_post): comment bodies from `gh api` issue comments, cut to the text the sensor matches; every 5 min; `bad-post` (`PAIN_COMMENTS_FILE`).
+- `ci-failing` (ci_failing): `gh run list`, all workflows and branches; every 5 min; `ci-failing` (`PAIN_CI_RUNS_FILE`).
+- `data-wiped-baseline` (data_wiped): file and byte counts of `PAIN_DATA_DIR`, never below the last baseline; every 24 h; `data-wiped-baseline` (`PAIN_BASELINE_FILE`).
+- `duplicate-post` (duplicate_post): claude replies from issue comments, body as a sha256; every 5 min; `duplicate-post` (`PAIN_POSTS_FILE`).
+- `guard-refused` (guard_refused): the claim gate log `flow-claims.jsonl` in the state dir; every 5 min; `guard-refused` (`PAIN_GUARD_FILE`).
+- `idle-with-work` (idle_with_work): the router tick log `router-worker-ticks.jsonl`; every 2 min; `idle-with-work` (`PAIN_IDLE_FILE`).
+- `main-red` (main_red): `gh run list --branch main`; every 5 min; `main-red` (`PAIN_MAIN_RUNS_FILE`).
+- `past-due` (past_due): `tools/deadline` list, as a hub `GET /deadlines` body; every 10 min; `past-due` (`PAIN_DEADLINES_FILE`).
+- `session-overrun` (session_overrun): claude lines of `ps -eo pid=,etimes=,comm=`; every 2 min; `session-overrun` (`PAIN_PS_FILE`).
+- `state-mismatch` (state_mismatch): board and hub task status, one JSON object the writer splits; every 5 min; `state-mismatch-board` (`PAIN_BOARD_FILE`) and `state-mismatch-hub-tasks` (`PAIN_HUB_TASKS_FILE`).
+- `tool-crash` (tool_crash): TOOL, RC and the log tail, given as arguments; no timer, the crashed unit's caller runs it and writes the file itself (max age 2 min); `tool-crash` (`PAIN_TOOL_RESULT_FILE`).
+- `unchecked-push` (unchecked_push): last 20 commits on main and their CI runs; every 5 min; `unchecked-push` (`PAIN_PUSHES_FILE`).
+- `unread-attachment` (unread_attachment): `PAIN_ATTACHMENTS_CMD` output plus the host clock; every 5 min; `unread-attachment` (`PAIN_ATTACHMENTS_FILE`).
+- `unsaved-work` (unsaved_work): handoff and last-run mtimes, as one object the writer splits; every 5 min; `unsaved-work-handoff` (`PAIN_HANDOFF_FILE`) and `unsaved-work-last-run` (`PAIN_LAST_RUN_FILE`).
+- `verdict-invalid` (verdict_invalid): `PAIN_VERDICTS_CMD` review verdict records, shape-checked; every 5 min; `verdict-invalid` (`PAIN_VERDICTS_FILE`).
+- `worker-pr-stale` (past_due, RCA 0032): open worker PRs from `gh pr list`; every 5 min; `worker-pr-stale` (`PAIN_PRS_FILE`).
+- `worker-unsaved` (unsaved_work, RCA 0028): last 2000 lines of the router journal `claude-work.log`; every 5 min; `worker-unsaved` (`PAIN_JOURNAL_FILE`).
+- `_comments.py`: not a producer. Shared filter of `bad-post` and `duplicate-post`, so full comment bodies never leave the script.
+- `README.md`: this page.
+
+Tests: tests/test_pain_producers_*.sh (gh, host, board, runs, default sources, unsaved/wiped), tests/test_fill_pain_inputs.sh, tests/test_pain_inputs_e2e.sh.
