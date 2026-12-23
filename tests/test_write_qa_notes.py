@@ -318,6 +318,18 @@ class WriteQaNotes(unittest.TestCase):
         self.run_tool(WQN_NOT_INSTALLED=self.p("ni.txt"))
         self.assertIn("dev-app.service is not installed here", self.alerts())
 
+    def test_vps_unit_ok_main_unit_flagged(self):  # #2535
+        for u in ("vps-chk.timer", "vps-chk.service", "main-chk.timer"):
+            p = os.path.join(self.t, "modules", "dev", u)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            open(p, "w").close()
+        with open(self.p("timers.tsv"), "w") as f:
+            f.write("# h\nvps-chk.timer\tkeep\tx\tvps\nmain-chk.timer\tkeep\ty\n")
+        self.fix["cards"]["70"]["body"] = "vps-chk.timer vps-chk.service main-chk.timer"
+        self.run_tool(WQN_TIMERS=self.p("timers.tsv"))
+        self.assertIn("main-chk.timer is not installed here", self.alerts())
+        self.assertNotIn("vps-chk", self.alerts())
+
     def test_user_reply_alerts_no_note(self):
         self.comment("70", "this broke again on my phone")
         r = self.run_tool()
