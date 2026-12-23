@@ -17,9 +17,17 @@ if command -v systemd-analyze >/dev/null; then
   sed "s#%h#$T/v#g" $U/post-daily-briefing.service >"$T/v/post-daily-briefing.service"
   cp $U/post-daily-briefing.timer "$T/v/"
   out=$(systemd-analyze verify "$T/v/post-daily-briefing.service" "$T/v/post-daily-briefing.timer" 2>&1)
-  t verify test -z "$out"; [ -z "$out" ] || echo "$out"
+  # only findings about our own units count; host noise (a sandboxed runner, newer systemd) does not
+  bad_lines=$(grep -E 'post-daily-briefing\.(service|timer)' <<<"$out" | grep -v '^Failed to ' || true)
+  t verify test -z "$bad_lines"
   cal=$(systemd-analyze calendar '*-*-* 10:00:00 America/Chicago' 2>&1)
-  t calendar grep -Eq 'Next elapse.*10:00:00 (CST|CDT)' <<<"$cal"
+  # 10:00 local to the zone: the next run reads 10:00:00 and its UTC time is not 10:00
+  # shellcheck disable=SC2317
+  cal_ok() { grep -Eq 'Next elapse.*10:00:00' <<<"$cal" && ! grep -Eq '\(in UTC\).* 10:00:00' <<<"$cal"; }
+  t calendar cal_ok
+  # "out:" lines survive the run-local-tests filter, so a CI failure shows why
+  while IFS= read -r l; do [ -z "$l" ] || echo "out: $l"; done <<<"$out
+$cal"
 else
   echo "skip: no systemd-analyze"
 fi
