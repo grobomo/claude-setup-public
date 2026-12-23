@@ -19,7 +19,14 @@
 set -u
 here=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 
-# NAME MAX_AGE_SECONDS: from the plan's Inputs list.
+# NAME MAX_AGE_SECONDS [PRODUCER KEY]: from the plan's Inputs list. A row with
+# PRODUCER and KEY (#2318) takes that key of the JSON object the producer
+# prints, so one producer can feed several files (state-mismatch,
+# unsaved-work). Each file keeps its own stale check. A value with "age"
+# (seconds) gets the file mtime now-age: the sensor compares the two
+# mtimes, and verify.py refuses an old file, so only the order is kept.
+# tool-crash has no row: it needs TOOL RC LOGFILE from the caller (the unit
+# that crashed), so that caller runs it and writes the file itself.
 TABLE='ci-failing 300
 main-red 300
 bad-post 300
@@ -27,17 +34,16 @@ duplicate-post 300
 unchecked-push 300
 worker-pr-stale 300
 past-due 600
-state-mismatch-board 300
-state-mismatch-hub-tasks 300
+state-mismatch-board 300 state-mismatch board
+state-mismatch-hub-tasks 300 state-mismatch hub_tasks
 unread-attachment 300
 verdict-invalid 300
 idle-with-work 120
 session-overrun 120
 guard-refused 300
-unsaved-work-handoff 300
-unsaved-work-last-run 300
+unsaved-work-handoff 300 unsaved-work handoff
+unsaved-work-last-run 300 unsaved-work last_run
 worker-unsaved 300
-tool-crash 120
 data-wiped-baseline 86400'
 
 inputs=${PAIN_INPUTS_DIR:-}
@@ -56,10 +62,25 @@ done
 mkdir -p "$inputs/.stamps" || exit 2
 chmod 0755 "$inputs" 2>/dev/null
 
+# pick_key FILE KEY: no KEY = keep FILE. Else replace FILE by the JSON of
+# that key (fails if missing); a value with "age" sets FILE's mtime.
+pick_key() {
+  [ -n "$2" ] || return 0
+  python3 -I -c '
+import json, os, sys, time
+f, k = sys.argv[1:3]
+v = json.load(open(f))[k]
+open(f, "w").write(json.dumps(v))
+if isinstance(v, dict) and "age" in v:
+    t = time.time() - float(v["age"])
+    os.utime(f, (t, t))
+' "$1" "$2" 2>/dev/null
+}
+
 now=$(date +%s)
 rc=0
-while read -r name max; do
-  p=$prod/$name
+while read -r name max pname key; do
+  p=$prod/${pname:-$name}
   [ -x "$p" ] || { echo "skip $name: no producer"; continue; }
   out=$inputs/$name stamp=$inputs/.stamps/$name
   # Stale = no output, no stamp, stamp in the future, or stamp too old.
@@ -70,7 +91,7 @@ while read -r name max; do
     fi
   fi
   tmp=$(mktemp "$inputs/.$name.XXXXXX") || { rc=1; continue; }
-  if timeout 60 "$p" >"$tmp" 2>/dev/null </dev/null; then
+  if timeout 60 "$p" >"$tmp" 2>/dev/null </dev/null && pick_key "$tmp" "$key"; then
     if chmod 0644 "$tmp" && mv -f "$tmp" "$out" && touch "$stamp"; then
       echo "filled $name"
     else

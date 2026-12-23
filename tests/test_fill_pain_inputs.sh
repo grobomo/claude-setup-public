@@ -83,5 +83,41 @@ t "failed first run makes no file" '! [ -e $I/worker-unsaved ]'
 t "no inputs dir is exit 2" '"$F" --producers-dir "$P" >/dev/null 2>&1; [ $? = 2 ]'
 t "env inputs dir works" 'PAIN_INPUTS_DIR=$T/in2 PAIN_PRODUCERS_DIR=$P "$F" >/dev/null; [ "$(cat $T/in2/main-red)" = red-D ]'
 
+# Two-file inputs with the real producers (#2318): stub data in, four "filled".
+RP=$D/modules/pain/producers RS=$D/modules/pain/sensors
+R=$T/real RI=$T/rin
+mkdir -p "$R"
+echo '{"tasks": []}' >"$R/hub.json"
+echo '[{"number": 7, "status": "Queued", "labels": []}]' >"$R/board.json"
+echo 7 >"$R/blocks"
+echo old >"$R/last"; echo new >"$R/hand"
+touch -d '2 hours ago' "$R/last"; touch -d '1 hour ago' "$R/hand"
+realrun() {
+  env PAIN_HUB_TASKS_CMD="cat $R/hub.json" PAIN_BOARD_CMD="cat $R/board.json" \
+    PAIN_STATUS_BLOCKS_CMD="cat $R/blocks" PAIN_HANDOFF_SRC="$R/hand" \
+    PAIN_LAST_RUN_SRC="$R/last" "$F" --inputs-dir "$RI" --producers-dir "$RP" \
+    >"$T/rout" 2>&1
+}
+realrun
+t "four two-file inputs filled" '[ "$(grep -c "^filled \(state-mismatch\|unsaved-work\)" $T/rout)" = 4 ]'
+t "no skip for the four" '! grep -q "skip \(state-mismatch\|unsaved-work\)" $T/rout'
+t "board file has cards" 'python3 -I -c "import json,sys;d=json.load(open(sys.argv[1]));sys.exit(d[\"cards\"][0][\"card\"]!=7)" $RI/state-mismatch-board'
+t "hub file has tasks" 'python3 -I -c "import json,sys;sys.exit(\"tasks\" not in json.load(open(sys.argv[1])))" $RI/state-mismatch-hub-tasks'
+t "handoff newer than last run" '[ $RI/unsaved-work-handoff -nt $RI/unsaved-work-last-run ]'
+t "unsaved sensor sees cleared" 'PAIN_HANDOFF_FILE=$RI/unsaved-work-handoff PAIN_LAST_RUN_FILE=$RI/unsaved-work-last-run python3 -I $RS/unsaved-work'
+t "mtime offset is small" '[ "$(( $(date +%s) - $(stat -c %Y $RI/unsaved-work-handoff) ))" -lt 10 ]'
+# Stale check is per file.
+touch -d '2 hours ago' "$RI/.stamps/state-mismatch-board"
+echo '[{"number": 8, "status": "Queued", "labels": []}]' >"$R/board.json"
+realrun
+t "only the stale file refills" 'grep -q "^filled state-mismatch-board" $T/rout && grep -q "^fresh state-mismatch-hub-tasks" $T/rout'
+# Handoff older than last run: sensor says pain.
+touch -d '1 hour ago' "$R/last"; touch -d '2 hours ago' "$R/hand"
+touch -d '2 hours ago' "$RI/.stamps/unsaved-work-handoff" "$RI/.stamps/unsaved-work-last-run"
+realrun
+t "older handoff stays pain" '! PAIN_HANDOFF_FILE=$RI/unsaved-work-handoff PAIN_LAST_RUN_FILE=$RI/unsaved-work-last-run python3 -I $RS/unsaved-work'
+# A producer that cannot give the key fails that file only.
+t "tool-crash is not in the table" '! grep -q "^tool-crash" "$F"'
+
 [ $fail = 0 ] && echo "all ok"
 exit $fail

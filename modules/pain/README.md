@@ -85,7 +85,9 @@ data-wiped-baseline 24h
   PAIN_BASELINE_FILE
 ```
 
-- `state-mismatch` and `unsaved-work` feed two inputs (files `state-mismatch-board`, `state-mismatch-hub-tasks`, `unsaved-work-handoff`, `unsaved-work-last-run`); the writer looks for a producer named like the file, so those four have no matching producer name yet (it skips a missing one).
+- `state-mismatch` and `unsaved-work` feed two files each. Their rows in the writer's TABLE name the producer and a JSON key (`state-mismatch-board` = `state-mismatch` key `board`, and so on), each file keeps its own stale check. A value with `age` gets the file mtime now-age, so only the handoff/last-run order survives (verify.py refuses an old file).
+- `tool-crash` has no row in the writer's TABLE: it needs the crashed unit's tool, exit code and log (`tool-crash TOOL RC [LOGFILE]`), so that unit's wrapper runs it and writes `tool-crash` in the inputs dir (max age 2m).
+- Default sources (env vars the writer's caller sets): `state-mismatch` reads `PAIN_HUB_TASKS_CMD`, `PAIN_BOARD_CMD`, `PAIN_STATUS_BLOCKS_CMD`, optional `PAIN_TASK_LINE_CMD`; `unsaved-work` reads `PAIN_HANDOFF_SRC` and `PAIN_LAST_RUN_SRC` (or two args). The other producers' sources are in each script's header.
 - `heartbeat`: no producer. The writer itself touches `.heartbeat` (`PAIN_HEARTBEAT_FILE`, sensor `producer-heartbeat`, 10 min).
 - `resource-oom` needs no producer: it reads /proc/meminfo.
 - Settings (`PAIN_*_MIN`, `_PCT`, `_H`) are not inputs.
