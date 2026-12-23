@@ -23,12 +23,15 @@ setup() {
   mkdir "$T/tmp/oldtop-newinside"; echo x > "$T/tmp/oldtop-newinside/fresh"
   mkdir "$T/tmp/busy"
   ln -s "$T/outside" "$T/tmp/link"
-  git init -q "$T/repo" && git -C "$T/repo" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m i
+  git init -q "$T/repo" || exit 1
+  git -C "$T/repo" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m i \
+    || { echo "SETUP FAIL: commit"; exit 1; }
   git -C "$T/repo" worktree add -q "$T/tmp/wtlive" 2>/dev/null
   echo u > "$T/tmp/wtlive/untracked"      # dirty: never removed
   # #2448: worktrees inside the clone
   for w in a b c d; do
-    git -C "$T/repo" worktree add -q -b "br$w" "$T/repo/.wt$w" 2>/dev/null
+    git -C "$T/repo" worktree add -q -b "br$w" "$T/repo/.wt$w" \
+      || { echo "SETUP FAIL: .wt$w"; exit 1; }
   done
   echo u > "$T/repo/.wtb/untracked"
   find "$T/repo/.wta" "$T/repo/.wtb" "$T/repo/.wtd" -exec touch -h -t "$OLD" {} +
