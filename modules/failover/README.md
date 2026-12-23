@@ -34,3 +34,7 @@ Nothing here is installed or run yet (plan `wiki/plans/rebuild-phase-8.md`, sect
 - `epoch-authority` (card 4) and `restore-hub` are called through `EPOCH_AUTHORITY` and `RESTORE_HUB`, so the tests use fakes. `PROMOTE_CHECK_CMD` (the alert text carries it) has no default: the plan's check (stale ping plus an ssh probe) needs the real hosts.
 - Known edge: a kill between the epoch bump and its save is adopted on the re-run (authority at the saved "from" + 1). That is safe because one promoter runs under a lock on one VPS.
 - Tests: `tests/failover/test_promote.py` (fake ssh, fake restore, fake hub on a Unix socket; SIGKILL at every step).
+
+## install-failover.sh (#2147)
+
+- `install-failover.sh`: root part on the main host (run as a gsu-run plan line). `sh install-failover.sh [PUBKEY_FILE]` makes the `claude-fence` user and a sudoers drop-in that allows only `fence-self`, and with a key file installs the forced-command key. `sh install-failover.sh --undo` removes all of it. Re-runs are safe.
