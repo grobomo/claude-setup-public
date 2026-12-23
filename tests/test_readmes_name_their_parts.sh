@@ -52,6 +52,9 @@ modules/console-runner/README.md	gtop	modules/console-runner	any
 modules/console-runner/README.md	gbase	modules/console-runner/tests	any
 modules/social-secretary/README.md	gtop	modules/social-secretary	any
 modules/browsing/README.md	gtop	modules/browsing	any
+modules/hub/contract/README.md	gbase	modules/hub/contract	any
+modules/hub/migrations/README.md	gbase	modules/hub/migrations	any
+modules/hub/stub/README.md	gbase	modules/hub/stub	any
 '
 D=${ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 names() { # MODE DIR
