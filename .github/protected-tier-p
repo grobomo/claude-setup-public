@@ -32,3 +32,5 @@
 /tools/check-claims
 /tools/secretary
 /tools/keep-output
+/tools/claim_gate.py
+/tools/claim-gate
