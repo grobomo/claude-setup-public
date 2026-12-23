@@ -41,7 +41,18 @@ No timer or service was moved: that is the next card. Tests: `python3 -I tests/c
 
 ## Parts (#2381, part of #1728)
 
-Every tracked top-level part of this module (a test checks the list): `tick.py` runs one tick; `mirror.py` writes the mirror file; `jobs.py` runs the job drop-dir; `jobs.d/` holds the shipped jobs (`ship-backup`, `third-watcher-ping`, each with a `.json` manifest); `clock.service` is the oneshot unit; `clock.timer` fires it every 15 min; `clock-failed.service` is the `OnFailure=` unit; `clock.service.d/` holds the `jobs.conf` drop-in that points the tick at `jobs.d/`. Test: `bash tests/test_clock_hub_readme.sh`.
+Every tracked top-level part of this module (a test checks the list):
+
+- `tick.py`: runs one tick against the hub.
+- `mirror.py`: writes the local mirror file each tick.
+- `jobs.py`: runs the job drop-dir after the tick.
+- `jobs.d/`: the shipped jobs (`ship-backup`, `third-watcher-ping`, each with a `.json` manifest). Has its own README.
+- `clock.service`: the oneshot unit that runs the tick.
+- `clock.timer`: fires `clock.service` every 15 min.
+- `clock-failed.service`: the `OnFailure=` unit.
+- `clock.service.d/`: the `jobs.conf` drop-in that points the tick at `jobs.d/`. Has its own README.
+
+Tests: `bash tests/test_clock_hub_readme.sh`, `bash tests/test_infra_readme_parts.sh`.
 
 ## First steps
 

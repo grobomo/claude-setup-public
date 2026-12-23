@@ -4,10 +4,11 @@ Keeps logs across reboots and records security-relevant changes.
 Why and alternatives: wiki/decisions/0015-security-logging.md.
 
 Files:
-- `10-claude-setup-persistent.conf` -> /etc/systemd/journald.conf.d/
-  (Storage=persistent, SystemMaxUse=1G)
-- `50-claude-setup-watch.rules.in` -> /etc/audit/rules.d/ (replace
-  @HOME@ with your home first)
+- `10-claude-setup-persistent.conf`: goes to
+  /etc/systemd/journald.conf.d/ (Storage=persistent,
+  SystemMaxUse=1G)
+- `50-claude-setup-watch.rules.in`: goes to /etc/audit/rules.d/
+  (replace @HOME@ with your home first)
 
 First time (as your user, with sudo):
 
