@@ -116,7 +116,15 @@ ok: failover-stale-client
 ok: failover-vps-dies
 ```
 2. CLOSED (#2237): takeback bumps the epoch since #2071 (6d44e85c). `git grep -c epoch modules/restore/takeback` gives `modules/restore/takeback:18`.
-3. `python3 -I -m unittest tests/hub/test_fence_store.py` gives an import error; it passes with `discover -s tests/hub` (the -I flag drops the test folder from the import path). Wording for later reports only.
+3. CLOSED (#2243): a test file path after `-m unittest` fails under `-I` (it drops the test folder from the import path). The working form is `discover -s DIR -p 'test_*.py'`; the unit-test section above already uses it, and no wiki page shows the failing form (`git grep -n 'unittest tests/' -- wiki` finds nothing). Run on 2026-12-22:
+
+```
+$ python3 -I -m unittest discover \
+    -s tests/hub \
+    -p 'test_fence_store.py'
+Ran 6 tests in 0.528s
+OK
+```
 
 ## Open items (manager)
 
