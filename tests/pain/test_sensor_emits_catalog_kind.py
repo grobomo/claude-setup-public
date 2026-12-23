@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+"""Every sensor with a producer emits its catalog kind (#2312, part of #1728).
+usage: python3 -I tests/pain/test_sensor_emits_catalog_kind.py
+
+For each kind in modules/pain/catalog.json whose sensor is in
+modules/pain/sensors/ and has a producer in modules/pain/producers/: write a
+fixture input that makes the sensor fail, run it through verify.cleared with
+PAIN_RAISE=1 and PAIN_CMD set to a stub pain-raise, and check every emitted
+--kind equals the catalog kind and every --source is a row of
+tests/pain/rca-signals.json with that kind. A kind with no producer goes in
+UNPAIRED; a sensor that emits nothing or the wrong kind goes in
+KNOWN_MISMATCH. Both need a reason; a stale entry fails.
+"""
+import json, os, stat, sys, tempfile, unittest
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+PAIN = os.path.join(ROOT, "modules", "pain")
+SENSORS = os.path.join(PAIN, "sensors")
+PRODUCERS = os.path.join(PAIN, "producers")
+sys.path.insert(0, PAIN)
+import verify  # noqa: E402
+
+UNPAIRED = {
+    "resource_oom": "reads /proc/meminfo directly, no producer",
+    "producer_stale": "reads the producer's own heartbeat, no producer",
+}
+NO_RAISE = "emits no signal: the raise call is only in its docstring or printed"
+KNOWN_MISMATCH = {k: NO_RAISE for k in (
+    "bad_post", "data_wiped", "duplicate_post", "guard_refused",
+    "idle_with_work", "main_red", "past_due", "session_overrun",
+    "unchecked_push", "unread_attachment", "unsaved_work", "verdict_invalid")}
+
+# sensor -> list of runs; each run is {input file name: content}. Each run
+# makes the sensor fail and should raise every RCA the sensor serves.
+FIXTURES = {
+    "ci-failing": [{"ci-failing": json.dumps([
+        {"name": n, "branch": "main", "event": "push", "conclusion": "failure"}
+        for n in ("e2e-log", "log-e2e", "comms-app-browser", "screenshot-check")])}],
+    "tool-crash": [{"tool-crash": json.dumps({"tool": "tools/" + n, "rc": 1, "log": "x"})}
+                   for n in ("route-prs", "route-cards-to-workers")],
+    "state-mismatch": [{
+        "state-mismatch-hub-tasks": json.dumps({"tasks": [
+            {"id": "t1", "state": "claimed", "payload": {"card": 1}}]}),
+        "state-mismatch-board": json.dumps({"task_line": "#1 x", "cards": [
+            {"card": 1, "column": "Later", "labels": [], "status_block": True}]})}],
+}
+STUB = "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$PAIN_STUB_LOG\"\n"
+
+
+def load(name):
+    with open(os.path.join(PAIN, name) if name == "catalog.json"
+              else os.path.join(ROOT, "tests", "pain", name)) as f:
+        return json.load(f)
+
+
+def has_producer(sensor):
+    files = [f for _, f, _ in verify.INPUT_FILES.get(sensor, [])]
+    return any(os.path.exists(os.path.join(PRODUCERS, n)) for n in [sensor] + files)
+
+
+def emitted(sensor, runs, sensor_dir=SENSORS):
+    """[(kind, source)] from the stub log over all fixture runs."""
+    out = []
+    with tempfile.TemporaryDirectory() as tmp:
+        stub, log = os.path.join(tmp, "pain-raise"), os.path.join(tmp, "log")
+        with open(stub, "w") as f:
+            f.write(STUB)
+        os.chmod(stub, stat.S_IRWXU)
+        old = dict(os.environ)
+        os.environ.update(PAIN_RAISE="1", PAIN_CMD=stub, PAIN_STUB_LOG=log)
+        try:
+            for run in runs:
+                ind = tempfile.mkdtemp(dir=tmp)
+                for name, text in run.items():
+                    with open(os.path.join(ind, name), "w") as f:
+                        f.write(text)
+                if verify.cleared(sensor, "c1", sensor_dir, inputs_dir=ind):
+                    out.append(("CLEARED", "fixture did not make it fail"))
+        finally:
+            os.environ.clear(); os.environ.update(old)
+        if os.path.exists(log):
+            with open(log) as f:
+                lines = f.read().splitlines()
+            for line in lines:
+                a = line.split()
+                get = lambda o: a[a.index(o) + 1] if o in a[:-1] else None
+                out.append((get("--kind"), get("--source")))
+    return out
+
+
+def problems(cat, sig, sensor_dir=SENSORS, mismatch=KNOWN_MISMATCH):
+    rows = {v["signal"]["source"]: v["signal"]["kind"] for v in sig["rcas"].values()}
+    out = []
+    for kind, row in sorted(cat["kinds"].items()):
+        s = row.get("sensor")
+        if s is None:
+            continue
+        if not has_producer(s):
+            if kind not in UNPAIRED:
+                out.append("%s: no producer; add it to UNPAIRED" % kind)
+            continue
+        if kind in UNPAIRED:
+            out.append("%s: has a producer, drop it from UNPAIRED" % kind)
+        got = emitted(s, FIXTURES.get(s, [{}]), sensor_dir)
+        bad = [g for g in got if g[0] != kind or rows.get(g[1]) != kind]
+        if not got:
+            bad = [(None, None)]
+        if kind in mismatch:
+            if not bad:
+                out.append("%s: emits its kind, drop it from KNOWN_MISMATCH" % kind)
+        else:
+            out += ["%s: sensor %s emitted kind %s source %s" % (kind, s, k, src)
+                    for k, src in bad]
+    return out
+
+
+class Emits(unittest.TestCase):
+    def test_main(self):
+        self.assertEqual(problems(load("catalog.json"), load("rca-signals.json")), [])
+
+    def test_reasons(self):
+        for d in (UNPAIRED, KNOWN_MISMATCH):
+            for k, why in d.items():
+                self.assertTrue(why.strip(), k)
+
+    def test_wrong_kind_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(SENSORS, "tool-crash")) as f:
+                src = f.read()
+            p = os.path.join(d, "tool-crash")
+            with open(p, "w") as f:
+                f.write(src.replace('"tool_crash"', '"main_red"').replace(
+                    'os.path.dirname(os.path.abspath(__file__))', repr(SENSORS)))
+            os.chmod(p, stat.S_IRWXU)
+            got = emitted("tool-crash", FIXTURES["tool-crash"], d)
+        self.assertIn(("main_red", "rca.0018"), got)
+
+
+if __name__ == "__main__":
+    unittest.main()
