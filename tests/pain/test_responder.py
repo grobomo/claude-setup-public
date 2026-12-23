@@ -155,6 +155,13 @@ class Responder(unittest.TestCase):
         self.assertEqual(self.spawn("r7").wait(30), 0)  # it comes back: fresh again
         self.assertEqual(responder.stale_responders(self.sock), [])
 
+    def test_loop_renews_heartbeat_only_when_due(self):
+        self.spawn("r8", once=False)
+        threading.Event().wait(10)
+        evs = hubclient.call(self.sock, "GET", "/events?after=0")[1]["events"]
+        n = len([e for e in evs if e.get("type", e.get("kind")) == "lease.heartbeat"])
+        self.assertLessEqual(n, 2, "heartbeat renewed %d times in 10 s" % n)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

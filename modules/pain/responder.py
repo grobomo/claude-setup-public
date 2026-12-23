@@ -19,7 +19,7 @@ Plain code, not an LLM (plan: wiki/plans/rebuild-phase-3.md, "Responder").
   it reads GET /cases, then follows GET /events.
 - After the runbook: state `verifying`, then verify.py runs the kind's sensor: cleared closes the case, not cleared makes it `diagnosing`. A runbook not in allowlist.txt is never run (case to `diagnosing`, signal runbook_denied to the self-pain spool).
 - Heartbeat: a task "pain.responder.heartbeat" per responder name, leased with
-  HB_TTL and renewed each loop. stale_responders() lists names whose lease
+  HB_TTL and renewed every HB_TTL/2. stale_responders() lists names whose lease
   expired (the Phase 2 clock reads it; until then the test scenario does).
 - Self-pain: a case whose source starts with "pain.responder" is never
   handled here (spool.py sends those to the clock's file).
@@ -171,14 +171,19 @@ class Responder:
         return {c["id"]: self.handle(c) for c in out["cases"] if c["state"] != "closed"}
 
     def run(self, once=False, wait=30):
-        cursor, backoff = 0, 1
+        cursor, backoff, hb_due = 0, 1, 0.0
         while True:
             try:
-                self.heartbeat()
+                # Renew only when half of HB_TTL has passed: the renewal writes a
+                # lease.heartbeat event that would end our own /events wait (#2349).
+                if once or time.monotonic() >= hb_due:
+                    self.heartbeat()
+                    hb_due = time.monotonic() + HB_TTL / 2
                 self.scan()
                 if once:
                     return
-                st, out = call(self.sock, "GET", "/events?after=%d&wait=%d" % (cursor, wait))
+                left = max(1, int(hb_due - time.monotonic() + 0.999))
+                st, out = call(self.sock, "GET", "/events?after=%d&wait=%d" % (cursor, min(wait, left)))
                 if out["events"]:
                     cursor = out["events"][-1]["id"]
                 backoff = 1
