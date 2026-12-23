@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """#2076: the Stop hook shows a done flag row only when the router saved a
 claim-gate refusal in it, and shows it once."""
-import importlib.util, json, os, sys, tempfile, time, unittest
+import importlib.util, json, os, shutil, sys, tempfile, time, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "..", "modules", "claude", "continuous-work", "keep-working-on-stop.py")
@@ -17,6 +17,7 @@ def load():
 class T(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
         os.environ["STATE_DIR"] = self.d
         os.environ["ROUTE_FLAGS"] = os.path.join(self.d, "flags.jsonl")
         self.m = load()
