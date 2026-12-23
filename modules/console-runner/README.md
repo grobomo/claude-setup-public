@@ -39,7 +39,7 @@ are not installed. CI runs it for real (workflow console-runner-real,
 no Playwright download) and CONSOLE_RUNNER_REQUIRE_B=1 (a skip fails).
 Unset, the driver launches Playwright's own chromium as before.
 
-## First-time steps
+## First steps
 
 1. Check without root: `CR_ROOT=$(mktemp -d) sh install-console-runner.sh --dry-run`
    (prints the plan, writes nothing).

@@ -19,8 +19,6 @@ bash test-private-ca.sh
 
 The tests change nothing on the server. Then follow the steps below.
 
-## First-time steps
-
 1. Set up the VPN first: follow `wireguard/README.md` ("First phone").
 2. Then HTTPS: follow `private-ca/README.md` ("First-time steps").
 
