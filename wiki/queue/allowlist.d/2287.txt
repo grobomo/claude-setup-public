@@ -1,3 +1,0 @@
-# Worker user-bus repair (#2287): one prefix and the script, pinned by wiki/queue/2287.steps.
-file-prefix /opt/claude-setup/modules/workers/ 0755
-/opt/claude-setup/modules/workers/repair-worker-user-bus.sh

@@ -1,5 +1,0 @@
-# Repair the worker accounts' user bus (#2287, item 5 of #1728)
-# Pins one root-owned script into /opt/claude-setup and runs it twice: --dry-run (only asks each account's user bus and prints "ACCOUNT ok" or "ACCOUNT would-restart"), then for real: for an account whose bus refuses it restarts dbus-broker.service in that account's user manager and asks again. One line per account: ok / repaired / still-failing. Nothing else changes: no linger, no unit edits. Why: the #1728 evidence showed "Failed to connect to user scope bus via local transport: Connection refused" for a worker account, so its user timers and worker runs cannot work. Check: busctl --user status as each account succeeds (the run's lines say ok or repaired). Undo: none needed; restarting a user bus is safe.
-gsu-file modules/workers/repair-worker-user-bus.sh /opt/claude-setup/modules/workers/repair-worker-user-bus.sh 51c1e16fe192b35edfcdb5a5d2e57752db886d3a0b894bfcac6d6b91db81ddd8
-/opt/claude-setup/modules/workers/repair-worker-user-bus.sh --dry-run claude2 claude3 claude4 claude5
-/opt/claude-setup/modules/workers/repair-worker-user-bus.sh claude2 claude3 claude4 claude5
