@@ -22,8 +22,9 @@
 #       rm /etc/systemd/system/claude-hub.service; systemctl daemon-reload
 #       rm -rf /etc/claude-hub /var/lib/claude-hub (deletes the DB)
 #       userdel claude-hub (removes the group and its members)
-# Env (tests): ROOT (prefix for all paths; account commands are then
-# logged to ROOT/accounts.log, not run), SYSTEMCTL.
+# Env (tests): ROOT (prefix for all paths, also ROOT/etc/group and
+# ROOT/proc; account commands are then logged to ROOT/accounts.log,
+# not run), SYSTEMCTL.
 set -eu
 [ $# -ge 1 ] || { echo "Usage: $0 MANAGER [WORKER...]" >&2; exit 2; }
 for U in "$@"; do
@@ -132,4 +133,30 @@ $SC try-restart pain-responder.service || echo "Warning: pain-responder restart 
 if [ -e "$S/clock.service" ]; then
   $SC start clock.service || echo "Warning: clock start failed" >&2
 fi
+# A running user manager keeps the groups it started with (#2553):
+# usermod reaches it only after a restart of userUID.service, so the
+# account's services would get Errno 13 on the socket. Restart it only
+# when the hub gid is missing; still missing -> reboot (ADR 0192;
+# never loginctl terminate-user, Launchpad bug 1811295).
+if [ -n "$R" ]; then
+  gid=$(awk -F: -v g="$H" '$1==g{print $3}' "$R/etc/group" 2>/dev/null || true)
+else
+  gid=$(getent group "$H" | cut -d: -f3)
+fi
+mpid() { p=$($SC show -p MainPID --value "user@$1.service" 2>/dev/null) || p=0; echo "${p:-0}"; }
+hasgid() {  # PID: 0 (no manager) counts as fine
+  [ "$1" = 0 ] && return 0
+  awk -v g="$gid" '$1=="Groups:"{for(i=2;i<=NF;i++)if($i==g)f=1}END{exit !f}' "$R/proc/$1/status" 2>/dev/null
+}
+for U in "$@"; do
+  [ -n "$gid" ] || break
+  uid=$(id -u "$U")
+  hasgid "$(mpid "$uid")" && continue
+  echo "restart user@$uid: group $H not active"
+  $SC restart "user@$uid.service"
+  if ! hasgid "$(mpid "$uid")"; then
+    echo "group $H still not active for $U: reboot" >&2
+    exit 1
+  fi
+done
 echo "Done: $H.service on, $# account(s) in group $H"
