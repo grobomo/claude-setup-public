@@ -29,6 +29,14 @@ for i in 11 12 13; do
   : >"$T/m/a/k$i.timer"; printf 'k%s.timer\tkeep\trole%s\n' "$i" "$i" >>"$T/marks"
 done
 t "13 keep is over the limit" '[ "$(inv --count)" -gt 12 ]'
+# Heredoc timers (#2546): an installer that writes $N.timer counts too.
+mkdir -p "$T/m/b"
+printf '#!/bin/bash\nN=foo\ncat > "$UD/$N.timer" <<EOF\n[Timer]\nEOF\n' >"$T/m/b/install-foo.sh"
+rm -f "$T/m/a/new.timer" "$T/m/a/k11.timer" "$T/m/a/k12.timer" "$T/m/a/k13.timer"
+t "heredoc foo.timer with no row is unmarked" 'inv 2>/dev/null | grep -q "^foo.timer.UNMARKED" && ! inv --strict >/dev/null 2>&1'
+printf 'foo.timer\tfold\tclock\n' >>"$T/marks"
+t "heredoc foo.timer with a fold row passes" 'inv --strict >/dev/null 2>&1'
+t "gsu timers are marked fold" 'grep -qx "claude-watch-gsu-runs.timer.fold.clock" "$D/wiki/inventory/timers.tsv" && grep -qx "claude-sudo-audit-post.timer.fold.clock" "$D/wiki/inventory/timers.tsv"'
 # Per host (#2215): VPS keep timers are counted apart.
 mkdir -p "$T/h/a"; : >"$T/hm"
 for i in $(seq 1 12); do : >"$T/h/a/m$i.timer"; printf 'm%s.timer\tkeep\tr\n' "$i" >>"$T/hm"; done
