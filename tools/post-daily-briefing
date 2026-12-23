@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""post-daily-briefing: build the daily briefing, post it once a day (#2257).
+
+usage: post-daily-briefing [--dry-run] [--now DATE] [--force]
+  --dry-run  print the text only: no post, no state change
+  --now D    fixed clock: YYYY-MM-DD or YYYY-MM-DDTHH:MM (local)
+  --force    post even if today's briefing went out
+Five sections: deadlines, problems, new lessons, changes, questions.
+Each source that fails prints "(unavailable)", never stops the rest.
+Posts to the Daily briefing card with `secretary say`; the date goes in
+STATE_DIR/daily-briefing.last only after a good post, so a failed post
+is retried by the next call. Lines are cut to 38 columns (phone).
+Env: STATE_DIR, BRIEF_CARD (skip the card lookup), BRIEF_GH,
+BRIEF_BOARD, BRIEF_SECRETARY (command overrides, for tests),
+BRIEF_CHANGELOG (server changelog file), BRIEF_PAIN_SPOOL.
+Howto: wiki/howto/post-daily-briefing.md
+"""
+import calendar, json, os, re, subprocess, sys, time
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from atomic_write import write_atomic  # noqa: E402
+
+
+def board_repo():
+    """OWNER/NAME for `secretary say` (a bare #N can be refused, #766).
+    Env REPO, else REPO= in board.env."""
+    r = os.environ.get("REPO", "")
+    if not r:
+        try:
+            for line in open(os.path.expanduser(
+                    "~/.config/claude-setup/board.env"), encoding="utf-8"):
+                if line.startswith("REPO="):
+                    r = line.split("=", 1)[1].strip().strip('"')
+        except OSError:
+            pass
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", r):
+        sys.exit("set REPO=OWNER/NAME (env or board.env)")
+    return r
+W = 38
+H = 3600
+MAXN = 6  # lines per section
+
+
+def run(cmd, timeout=60):
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=ROOT)
+    if p.returncode != 0:
+        raise RuntimeError((p.stderr or p.stdout).strip()[:80] or "exit %d" % p.returncode)
+    return p.stdout
+
+
+def cmd_of(env, default):
+    return os.environ.get(env, default).split()
+
+
+def cut(s):
+    return s if len(s) <= W else s[:W - 2] + ".."
+
+
+def parse_now(s):
+    if not s:
+        return time.time()
+    fmt = "%Y-%m-%dT%H:%M" if "T" in s else "%Y-%m-%d"
+    return time.mktime(time.strptime(s, fmt))
+
+
+def day(t):
+    return time.strftime("%Y-%m-%d", time.localtime(t))
+
+
+def state_dir():
+    return os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
+
+
+def sec_deadlines(now):
+    try:
+        items = json.load(open(os.path.join(state_dir(), "deadlines.json")))["items"]
+    except FileNotFoundError:
+        return []
+    out = []
+    for it in sorted(items, key=lambda i: i["when"]):
+        if it.get("done") is not None:
+            continue
+        w = it["when"]
+        stamp = time.strftime("%m-%d %H:%M", time.localtime(w))
+        if now <= w <= now + 48 * H:
+            out.append("soon %s %s" % (stamp, it["text"]))
+        elif now - 24 * H <= w < now:
+            out.append("PASSED %s %s" % (stamp, it["text"]))
+    return out
+
+
+def sec_problems(now):
+    gh = cmd_of("BRIEF_GH", "gh")
+    j = json.loads(run(gh + ["run", "list", "--branch", "main", "--limit", "10",
+                             "--json", "conclusion,name"]) or "[]")
+    out = ["red on main: " + n for n in sorted({r["name"] for r in j if r.get("conclusion") == "failure"})]
+    spool = os.path.expanduser(os.environ.get("BRIEF_PAIN_SPOOL", "~/.local/state/pain/spool"))
+    if os.path.isdir(spool) and os.listdir(spool):
+        out.append("pain unsent: %d" % len(os.listdir(spool)))
+    return out
+
+
+def sec_lessons(now):
+    names = run(["git", "log", "--since=@%d" % int(now - 24 * H), "--until=@%d" % int(now),
+                 "--diff-filter=A", "--name-only", "--pretty=format:", "origin/main",
+                 "--", "wiki/lessons"]).split()
+    out = []
+    for n in sorted({n for n in names if n.endswith(".md") and not n.endswith("README.md")}):
+        try:
+            t = run(["git", "show", "origin/main:" + n]).splitlines()[0]
+        except Exception:
+            t = n
+        out.append(t.replace("# Lesson: ", ""))
+    return out
+
+
+def sec_changes(now):
+    out = []
+    gh = cmd_of("BRIEF_GH", "gh")
+    j = json.loads(run(gh + ["pr", "list", "--state", "merged", "--limit", "50",
+                             "--json", "number,title,mergedAt"]) or "[]")
+    for p in j:
+        t = calendar.timegm(time.strptime(p["mergedAt"], "%Y-%m-%dT%H:%M:%SZ"))
+        if now - 24 * H <= t <= now:
+            out.append("PR %s %s" % (p["number"], p["title"]))
+    cl = os.path.expanduser(os.environ.get(
+        "BRIEF_CHANGELOG", "~/claude-setup-private/wiki/server-changelog.md"))
+    if os.path.isfile(cl):
+        days = (day(now), day(now - 24 * H))
+        for ln in open(cl, errors="replace"):
+            cells = [c.strip() for c in ln.split("|")]
+            if len(cells) > 3 and cells[1][:10] in days:
+                out.append("server: " + cells[3])
+    return out
+
+
+def sec_questions(now):
+    board = cmd_of("BRIEF_BOARD", "tools/board")
+    out = ["approve: " + ln.strip() for ln in
+           run(board + ["list", "Pending approval"]).splitlines() if ln.strip()]
+    sec = cmd_of("BRIEF_SECRETARY", "tools/secretary")
+    for ln in run(sec + ["status"]).splitlines():
+        if ln.strip().startswith("waiting"):
+            out.append("asks " + ln.strip())
+    return out
+
+
+SECTIONS = [("Deadlines", sec_deadlines), ("Problems", sec_problems),
+            ("New lessons", sec_lessons), ("Changes", sec_changes),
+            ("Questions", sec_questions)]
+
+
+def build(now):
+    lines = ["Daily briefing " + day(now)]
+    for title, fn in SECTIONS:
+        lines += ["", "== %s ==" % title]
+        try:
+            items = fn(now)
+        except Exception as e:
+            items = ["(unavailable: %s)" % e]
+        if len(items) > MAXN:
+            items = items[:MAXN] + ["+%d more" % (len(items) - MAXN)]
+        lines += [cut("- " + i) for i in items] or ["- none"]
+    return "\n".join(lines) + "\n"
+
+
+def main(argv):
+    now = parse_now(argv[argv.index("--now") + 1] if "--now" in argv else None)
+    text = build(now)
+    if "--dry-run" in argv:
+        sys.stdout.write(text)
+        return 0
+    last = os.path.join(state_dir(), "daily-briefing.last")
+    if "--force" not in argv and os.path.isfile(last) and open(last).read().strip() == day(now):
+        print("already posted for " + day(now))
+        return 0
+    card = os.environ.get("BRIEF_CARD")
+    if not card:
+        card = run(cmd_of("BRIEF_BOARD", "tools/board") + ["ensure", "Daily briefing"]).strip()
+    ref = board_repo() + "#" + card.lstrip("#")
+    run(cmd_of("BRIEF_SECRETARY", "tools/secretary") + ["say", "--no-ask", ref, text])
+    os.makedirs(state_dir(), exist_ok=True)
+    write_atomic(last, day(now) + "\n")
+    print("posted for " + day(now))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
