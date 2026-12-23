@@ -9,11 +9,19 @@ View-only access to AWS, Azure and GCP for the assistant. Each dir has templates
 - `azure/`: `render-azure-cloud-access.sh` and the example config `azure-cloud-access.conf.example`. Guide: [wiki/howto/azure-read-only-access.md](../../wiki/howto/azure-read-only-access.md).
 - `gcp/`: `render-gcp-cloud-access.sh` and the example config `gcp-cloud-access.conf.example`. Guide: [wiki/howto/gcp-read-only-access.md](../../wiki/howto/gcp-read-only-access.md).
 
-## First time
+## First steps
 
-1. Pick the cloud and read its guide above.
-2. Copy the `.conf.example` in its dir, fill in your values.
-3. Run the render script with that config and review what it prints.
+Pick the cloud, read its guide above, then (Azure shown):
+
+```
+cd modules/cloud-access/azure
+C=azure-cloud-access.conf
+cp $C.example ~/$C
+# edit ~/$C: fill in your values
+bash render-azure-cloud-access.sh ~/$C
+```
+
+It prints the steps and runs none. Review them, then run them yourself.
 
 ## Tests
 

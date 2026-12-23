@@ -15,7 +15,8 @@ A headless Chromium in a rootless Podman container. Claude drives it over the De
 - Every action is logged as a JSON line (UTC time); text typed into password fields is logged as `***`.
 - Kill switch: `stop-browser.sh` stops and removes the container (a stopped one would pin its image, #750) in under a second and locks it; `start-browser.sh` refuses until `--unlock`.
 
-## First-time setup
+## First steps
+Build the image and start the browser (needs podman):
 ```
 cd modules/browsing
 I=localhost/claude-browser
