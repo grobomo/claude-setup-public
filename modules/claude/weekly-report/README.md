@@ -17,4 +17,13 @@ Install: each job's own installer calls `install-weekly-report.sh JOB`: copies t
 
 Dropped on purpose: `RandomizedDelaySec` of three old timers (one run at a time now, so jitter has no load to spread).
 
+Parts:
+
+- `weekly-report.timer`: fires at every old slot.
+- `weekly-report.service`: runs the runner under one `flock`.
+- `weekly-report-failed.service`: `OnFailure=` unit; logs a failed run.
+- `run-weekly-report.py`: the runner; runs each job that is due.
+- `install-weekly-report.sh`: copies the units and adds or removes one job.
+- `tests/`: tests for the runner and installer.
+
 Test: `bash modules/claude/weekly-report/tests/test_weekly_report.sh`.

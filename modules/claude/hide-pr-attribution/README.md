@@ -6,6 +6,11 @@ requests for one Claude user (#538). Sets
 The commit trailer stays. Docs:
 https://code.claude.com/docs/en/settings-reference.md#attribution
 
+Parts:
+
+- `install-hide-pr-attribution.sh`: sets `attribution.pr` to `""` in the user's settings.
+- `tests/`: the test for it (`test_hide_pr_attribution.sh`).
+
 ## First-time steps
 
 Run as each Claude user (manager and workers):

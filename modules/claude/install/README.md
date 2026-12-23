@@ -68,6 +68,14 @@ does neither.
 Package installs do not auto-update: `sudo dnf upgrade claude-code`
 (or apt/apk).
 
+## Parts
+
+- `verify-claude-code-install.sh`: checks the installed binary against Anthropic's signed manifest.
+- `install-claude-code.sh`: installs Claude Code (package first, native installer as fallback).
+- `check-claude-code-daily.sh`: the daily verify run by the `claude-code-verify` health check.
+- `install-claude-code-verify.sh`: only removes the old daily timer.
+- `tests/`: offline tests for the three scripts above.
+
 ## Tests
 
 - tests/test_install_claude_code.sh: stub package managers (no root,

@@ -16,6 +16,11 @@ alert item when `office-watchdog.timer` is enabled and `watchdog.json`
 is over 15 min old or missing (once per 6 h; #481). Session facts
 show its age.
 
+Parts:
+
+- `check-office.py`: the check itself; prints one line per problem and writes the logs.
+- `tests/`: tests for it (`test_check_office.sh`).
+
 ## First run
 
     cd modules/claude/office-watchdog
