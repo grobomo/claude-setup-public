@@ -23,7 +23,7 @@ setup() {
   mkdir "$T/tmp/oldtop-newinside"; echo x > "$T/tmp/oldtop-newinside/fresh"
   mkdir "$T/tmp/busy"
   ln -s "$T/outside" "$T/tmp/link"
-  git init -q "$T/repo" && git -C "$T/repo" commit -q --allow-empty -m i
+  git init -q "$T/repo" && git -C "$T/repo" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m i
   git -C "$T/repo" worktree add -q "$T/tmp/wtlive" 2>/dev/null
   echo u > "$T/tmp/wtlive/untracked"      # dirty: never removed
   # #2448: worktrees inside the clone
