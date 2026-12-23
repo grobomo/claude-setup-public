@@ -4,6 +4,7 @@
 # verdict gets a review, not a fix run (#658, #635).
 # S=path overrides the router, RP=path route-prs (mutation checks).
 # shellcheck disable=SC2016,SC2034  # checks are eval strings
+export ROUTE_NO_SYSTEMD_RUN=1  # #2513: no real units in tests
 D=$(cd "$(dirname "$0")/.." && pwd)
 S=${S:-"$D/tools/route-cards-to-workers"}
 RP=${RP:-"$D/tools/route-prs"}

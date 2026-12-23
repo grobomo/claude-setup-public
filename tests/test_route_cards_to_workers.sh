@@ -5,6 +5,7 @@
 # ROUTE_TEST_ONLY=part3 runs one part (main part2..part6 timeout);
 # unset runs all. Each part prints its seconds (#2187).
 # shellcheck disable=SC2016,SC2034  # checks are eval strings
+export ROUTE_NO_SYSTEMD_RUN=1  # #2513: no real units in tests
 D=$(cd "$(dirname "$0")/.." && pwd)
 S=${S:-"$D/tools/route-cards-to-workers"}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
