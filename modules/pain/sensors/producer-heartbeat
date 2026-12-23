@@ -3,8 +3,26 @@
 (tools/fill-pain-inputs) touches PAIN_HEARTBEAT_FILE each run; a dead
 producer leaves old input files that would keep cases open. Exit 0 = the
 stamp's mtime is at most PAIN_HEARTBEAT_MAX_MIN (default 10) minutes old,
-2 = older (pain), 1 = file missing or setting bad. Read only, no network."""
-import os, sys, time
+2 = older (pain), 1 = file missing or setting bad. Read only, no network,
+unless PAIN_RAISE=1 (the detector run: raises kind producer_stale, source
+pain.producer-heartbeat, through PAIN_CMD, default tools/pain-raise)."""
+import os, subprocess, sys, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAIN_CMD = os.environ.get("PAIN_CMD") or os.path.join(HERE, "..", "..", "..", "tools", "pain-raise")
+
+
+def raise_pain(subject, severity, evidence):
+    """Only the detector run (PAIN_RAISE=1) raises; a plain run stays read only."""
+    if os.environ.get("PAIN_RAISE") != "1":
+        return
+    try:
+        subprocess.run([PAIN_CMD, "--kind", "producer_stale", "--source", "pain.producer-heartbeat",
+                        "--retry-s", "0", "--subject", subject, "--severity", str(severity),
+                        "--evidence", evidence], capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
 
 try:
     limit = int(os.environ.get("PAIN_HEARTBEAT_MAX_MIN", "10")) * 60
@@ -14,6 +32,8 @@ except (KeyError, OSError, ValueError):
 if limit < 0:
     sys.exit(1)
 if age > limit:
-    print("producer stamp %d min old" % (age // 60))
+    msg = "producer stamp %d min old" % (age // 60)
+    print(msg)
+    raise_pain("pain inputs producer", 2, msg)
     sys.exit(2)
 sys.exit(0)

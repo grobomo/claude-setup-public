@@ -3,12 +3,27 @@
 router journal says a worker's work was lost. Reads PAIN_JOURNAL_FILE:
 the journal as text. Pain = a line with "NOT SAVED" (a failed save,
 "NOT SAVED (why)") or the old placeholder "remote: not saved" (#356).
-Prints the first such line. Read only. Missing or bad input -> exit 1.
-Arg 1 is ignored.
-Raise call (run by the responder, not here):
-  pain-raise --source rca.0028 --kind unsaved_work --subject "remote worker"
+Prints the first such line. Read only, unless PAIN_RAISE=1 (the detector
+run: raises kind unsaved_work, source rca.0028, through PAIN_CMD, default
+tools/pain-raise). Missing or bad input -> exit 1, no raise. Arg 1 is ignored.
 """
-import os, re, sys
+import os, re, subprocess, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAIN_CMD = os.environ.get("PAIN_CMD") or os.path.join(HERE, "..", "..", "..", "tools", "pain-raise")
+
+
+def raise_pain(subject, severity, evidence):
+    """Only the detector run (PAIN_RAISE=1) raises; a plain run stays read only."""
+    if os.environ.get("PAIN_RAISE") != "1":
+        return
+    try:
+        subprocess.run([PAIN_CMD, "--kind", "unsaved_work", "--source", "rca.0028",
+                        "--retry-s", "0", "--subject", subject, "--severity", str(severity),
+                        "--evidence", evidence], capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
 
 PAIN = re.compile(r"NOT SAVED|remote: not saved")
 try:
@@ -18,5 +33,6 @@ except (KeyError, OSError, ValueError):
     sys.exit(1)
 if hits:
     print("work not saved: " + hits[0][:500])
+    raise_pain("remote worker", 3, hits[0][:500])
     sys.exit(1)
 sys.exit(0)
