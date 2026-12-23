@@ -163,7 +163,9 @@ Run all from `modules/vps-builder`. Playbooks: `ansible-playbook NAME`.
 - `validate-approval-requests.py`: check queued deploy requests before approval.
 - `apply-approval-requests.py`: apply the queued deploy requests in one gated job.
 
-### Roles (`roles/`)
+### Roles
+- `roles/`: one directory per component, listed below.
+
 Run one with `ansible-playbook site.yml --tags TAG`.
 - `vps_updates`: all package updates, reboot only if needed.
 - `vps_timezone`: set the time zone.
