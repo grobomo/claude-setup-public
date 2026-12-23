@@ -3799,6 +3799,7 @@ class Router:
             print(f"split #{n}: open PR files unknown; no cards this run")
             return
         made = []
+        refused = []  # #2447: (title, twin number) the board refused as a twin
         for it in items:
             if len(made) >= room:
                 break
@@ -3832,8 +3833,11 @@ class Router:
                 made.append("#" + m.group(1) if m else "?")
             except RuntimeError as e:
                 print(f"  WARNING: card not created: {e}")
+                tw = re.search(r"#(\d+) looks like a twin", str(e))
+                if tw:
+                    refused.append((title, tw.group(1)))
         if not made:  # #1745: all dropped or over the cap
-            self.split_nothing(n, worker, cards)
+            self.split_nothing(n, worker, cards, refused, len(items))
         if made and not self.dry:
             self.c.execute("UPDATE splits SET made=? WHERE id=(SELECT max(id) FROM splits"
                            " WHERE card=? AND worker=?)", (len(made), n, worker))
@@ -3880,7 +3884,7 @@ class Router:
                       if f"p0-of-{n}" in x.get("labels", []) and x.get("state") == "OPEN"
                       and x.get("status") in ("Queued", "Now"))
 
-    def split_nothing(self, n, worker, cards=None):
+    def split_nothing(self, n, worker, cards=None, refused=(), asked=0):
         """#1745: a split that made no cards: remember the Plan comment it
         read, so no new split starts until that comment changes or
         ROUTE_SPLIT_BACKOFF_S (60 min) pass; one item per Plan comment.
@@ -3897,7 +3901,7 @@ class Router:
         if h not in (None, "none") and old.get("item") == h:
             print(f"split #{n} {worker}: found nothing again for this Plan comment; no new item")
             return
-        if self.split_empty(n, worker) and h not in (None, "none"):
+        if self.split_empty(n, worker, refused, asked) and h not in (None, "none"):
             self.split_mem(n, {"plan": h, "t": int(time.time()), "item": h,
                                "sig": sig})
 
@@ -3925,7 +3929,7 @@ class Router:
             return now - int(m.get("t", 0)) < floor
         return True
 
-    def split_empty(self, n, worker):
+    def split_empty(self, n, worker, refused=(), asked=0):
         """#1517: a split run that proposed no cards while workers still
         wait in p0-standby queues one secretary p0 item for the manager.
         Called once per ended run (split_check marks it done first).
@@ -3944,9 +3948,15 @@ class Router:
         if self.dry:
             return False
         try:
+            head, why = f"P0 #{n}: split found nothing; write P0 cards", ""
+            if refused:  # #2447: say what the board refused, not "found nothing"
+                lst = "; ".join(f"{t} refused as twin of #{w}" for t, w in refused)
+                head = f"P0 #{n}: split made 0 of {asked}: {lst}"[:200]
+                why = (f"The board refused as a twin: {lst}. Check the twin, then "
+                       f"file with --not-twin or drop it. ")
             run(env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary")), "add-local", "p0",
-                f"P0 #{n}: split found nothing; write P0 cards",
-                f"The split run of {worker} proposed no cards while {', '.join(idle)} "
+                head,
+                f"{why}The split run of {worker} proposed no cards while {', '.join(idle)} "
                 f"wait in p0-standby with no P0 card to start. Read the P0 plan and "
                 f"write p0-of-{n} cards with worker-ok (#1517).")
         except (RuntimeError, subprocess.SubprocessError, OSError) as e:
