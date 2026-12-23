@@ -12,6 +12,8 @@ import json
 DEFAULT_TTL = 900
 WORKER_SLOTS = 3  # GET /status: fixed until slots are configured (#1820)
 DAY = 86400
+EVENTS_LIMIT = 100  # GET /events default page size (#2352)
+EVENTS_MAX = 1000  # largest page a caller may ask for
 TABLES = ["event", "lease", "task",  # lease first: it references task
           "deadline", '"case"', "message", "verdict",
           "journal", "idempotency", "counter"]
@@ -321,17 +323,23 @@ class Routes:
 
     # --- events, health, time, sweeps ---
     def r_get_events(self, agent, a, q, b):
-        """Long-poll: wait up to `wait` real seconds (I/O, not hub time) for an event after `after`."""
+        """Long-poll: wait up to `wait` real seconds (I/O, not hub time) for an event after `after`.
+        At most `limit` events (default EVENTS_LIMIT, cap EVENTS_MAX); `last_id` is the newest
+        event id, so limit=0 lets a new follower start at the newest without old events (#2352)."""
         import time
         after, wait = self.intq(q, "after") or 0, self.intq(q, "wait") or 0
+        limit = self.intq(q, "limit")
+        limit = EVENTS_LIMIT if limit is None else max(0, min(limit, EVENTS_MAX))
+        if limit == 0:
+            return 200, {"events": [], "last_id": self.s.last_event_id()}
         end = time.monotonic() + min(wait, 60)
         with self.cond:
             while True:
                 self.expire()
-                evs = self.s.events_after(after)
+                evs = self.s.events_after(after, limit)
                 left = end - time.monotonic()
                 if evs or left <= 0:
-                    return 200, {"events": evs}
+                    return 200, {"events": evs, "last_id": self.s.last_event_id()}
                 self.cond.wait(left)
 
     def r_get_health(self, agent, a, q, b):

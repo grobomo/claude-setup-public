@@ -197,6 +197,16 @@ class Contract(unittest.TestCase):
         self.assertEqual(len(route("GET", "/events", "/events?after=0")["events"]), 1)
         self.assertEqual(route("GET", "/events", "/events?after=1&wait=0")["events"], [])
 
+    def test_events_limit_and_newest(self):
+        """#2352: a page holds at most `limit`; limit=0 starts a follower at the newest id."""
+        for _ in range(105):
+            self.new_task()
+        doc = route("GET", "/events", "/events?after=0")
+        self.assertEqual((len(doc["events"]), doc["last_id"]), (100, 105))
+        self.assertEqual([e["id"] for e in route("GET", "/events", "/events?after=2&limit=3")["events"]], [3, 4, 5])
+        self.assertEqual(route("GET", "/events", "/events?limit=0&wait=30"), {"events": [], "last_id": 105})
+        self.assertEqual(len(route("GET", "/events", "/events?after=100")["events"]), 5)
+
     def test_events_long_poll_wakes(self):
         out = []
         th = threading.Thread(target=lambda: out.append(call("GET", "/events?after=0&wait=10")[1]))
