@@ -282,7 +282,8 @@ test_pain_verify_inputs.sh rc=0
   ok   table tool-crash:120
 test_pain_sensor_heartbeat.sh rc=0
   ok bad-setting
-test_install_pain_restarts_timer.sh rc=0
+test_install_pain_restarts_timer
+.sh rc=0
   PASS
 test_pain_inputs_e2e.sh rc=0
   PASS test_pain_inputs_e2e

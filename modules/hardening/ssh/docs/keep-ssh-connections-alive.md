@@ -28,7 +28,9 @@ Its programs keep running with nowhere to send output. Two remedies:
 - **Use tmux from now on.** It keeps the terminal alive on the server:
 
 ```
-tmux new -s main       # start, then run claude inside
-tmux attach -t main    # after reconnecting
-# Ctrl+b then d        # detach on purpose
+# start, then run claude inside
+tmux new -s main
+# after reconnecting
+tmux attach -t main
+# detach on purpose: Ctrl+b then d
 ```
