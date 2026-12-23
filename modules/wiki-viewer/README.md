@@ -5,6 +5,13 @@ looks like Wikipedia: serif titles, sidebar with every page, a
 Contents box, search, phone-friendly menu. Plan: wiki/plans/
 wiki-viewer.md (card #69).
 
+Parts:
+
+- `render-wiki-as-html.py`: the renderer. Run: `python3 -I render-wiki-as-html.py WIKI OUT`.
+- `wiki.css`: the Wikipedia-like look, copied next to the pages.
+- `wiki.js`: sidebar, Contents box, search and phone menu, copied next to the pages.
+- `tests/`: `test_render_wiki_as_html.sh`.
+
 Needs: `python3-markdown` (AlmaLinux BaseOS). Nothing else.
 
     sudo dnf install python3-markdown

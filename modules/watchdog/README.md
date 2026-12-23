@@ -9,6 +9,7 @@ Plan: wiki/plans/rebuild-phase-2.md, sections 5 and 6. All files are drafts: not
 - `repair-run.service` (root-owned, `User=` the Claude account): runs `repair-run` once. `Type=oneshot`, `MemoryMax`, `TasksMax`, `NoNewPrivileges`, `ProtectSystem=strict`, `PrivateTmp`, and only the spool in `ReadWritePaths`. `RuntimeMaxSec` is ignored for oneshot units, so the backstop is `TimeoutStartSec=1900` (above 1800 s + 60 s kill-after).
 - `repair-run`: takes `repair.lock` (held to the end), reads the failed check names from `repair-checks`, builds the brief, runs `timeout --kill-after=60 1800 claude -p BRIEF --output-format json --allowedTools ...` with `CLAUDE_ROLE=repair`, writes `spool/handoff-RUN.json`, then pings the deadman: `fail` on a non-zero exit, a timeout or `STATUS: blocked`, else `repair-ok`. The limit is the one constant `LIMIT`; tests scale it with `REPAIR_LIMIT`.
 - `repair-allowlist.txt`: one `--allowedTools` pattern per line. Restarts name their unit; no sudo, no gsu. `repair-run --check-tool 'Bash(...)'` answers whether a call is permitted. Phase 4 replaces the file with the dispatcher's policy table.
+- `install-phase2-units.sh`: Phase 2 root install of the units (a gsu-run plan line). Run: `sh install-phase2-units.sh USER [watchdog]`.
 - `dropdir.py`: how a root step may open a handoff file: regular file, owned by the account, under 1 MB, `O_NOFOLLOW`, `fstat` on the open fd. Nothing calls it yet; the hub reads handoffs as data later.
 
 ## The brief
