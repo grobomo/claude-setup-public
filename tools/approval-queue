@@ -227,16 +227,21 @@ def fetch_origin():
 
 def check_main_is_remote_main():
     """Fetch, then refuse unless local origin/main is the remote's main
-    (a local ref can be moved with `git update-ref`)."""
-    f = fetch_origin()
-    if f.returncode:
-        die(f"git fetch failed: {f.stderr.strip()}: refused")
-    r = git("ls-remote", "origin", "main")
-    remote = r.stdout.split()[0] if r.returncode == 0 and r.stdout else ""
-    local = git("rev-parse", "refs/remotes/origin/main").stdout.strip()
-    if not remote or remote != local:
-        die("origin/main differs from the remote's main "
-            f"({local[:8] or '?'} vs {remote[:8] or '?'}): refused")
+    (a local ref can be moved with `git update-ref`). One re-fetch on a
+    mismatch covers a merge landing in between (#2444)."""
+    for _ in range(2):
+        # #2444: a merge between the fetch and ls-remote is a race, not
+        # a moved ref: fetch once more, refuse only if still different.
+        f = fetch_origin()
+        if f.returncode:
+            die(f"git fetch failed: {f.stderr.strip()}: refused")
+        r = git("ls-remote", "origin", "main")
+        remote = r.stdout.split()[0] if r.returncode == 0 and r.stdout else ""
+        local = git("rev-parse", "refs/remotes/origin/main").stdout.strip()
+        if remote and remote == local:
+            return
+    die("origin/main differs from the remote's main "
+        f"({local[:8] or '?'} vs {remote[:8] or '?'}): refused")
 
 
 QUEUE_PLAN = "450-approval-queue.md"  # the plan queue-ask stages (#576)
