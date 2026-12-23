@@ -34,4 +34,16 @@ chk "changed service: copied + reload" 'grep -q "service v2" "$U/clean-own-tmp.s
 printf 'nope m/x\nevil ../../etc\n' >>"$T/repo/modules/claude/continuous-work/worker-user-units.txt"
 run
 chk "missing unit and bad path: FAIL lines, exit 0" 'grep -q "FAIL nope" "$T/out" && grep -q "FAIL bad line evil" "$T/out" && [ "$(cat "$T/rc")" = 0 ]'
+# #2548: retire units on retired-units.txt; others stay
+RL=$T/repo/modules/claude/continuous-work/retired-units.txt
+printf '# OLD NEW CARD\nold-job cleanups.timer 2548\n' >"$RL"
+sed -i '/^nope\|^evil/d' "$T/repo/modules/claude/continuous-work/worker-user-units.txt"
+for e in service timer; do echo x >"$U/old-job.$e"; echo y >"$U/keep-job.$e"; done
+run
+chk "retire: disable --now logged" 'grep -q "disable --now old-job.timer" "$T/sc.log" && grep -q daemon-reload "$T/sc.log"'
+chk "retire: both files gone" '! test -e "$U/old-job.timer" && ! test -e "$U/old-job.service"'
+chk "retire: one log line" '[ "$(grep -c "old-job" "$T/out")" = 1 ] && grep -qx "user-units: old-job retired (#2548)" "$T/out"'
+chk "retire: unit not on list stays" 'test -f "$U/keep-job.timer" && test -f "$U/keep-job.service" && ! grep -q keep-job "$T/sc.log"'
+run
+chk "retire: second run prints nothing for it, no reload" '! grep -q old-job "$T/out" && ! grep -q "old-job\|daemon-reload" "$T/sc.log"'
 [ "$fails" = 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }
