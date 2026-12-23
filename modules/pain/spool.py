@@ -5,6 +5,7 @@ When the hub is down, `tools/pain-raise` writes the signal here; the next raise
 idempotency key, so a replay cannot store a signal twice. Entries older than
 24 h are dropped with a log line. Signals from `pain.responder` go to a separate
 file (self-pain, read by the clock, never drained into a case by the responder).
+A body with the same fingerprint as a live entry is not added again (#2319).
 One JSON object per line: {"key", "body", "spooled_at"}. A lock file guards writes.
 """
 import fcntl, json, os, sys, time
@@ -58,12 +59,17 @@ def _write(path, entries):
 
 
 def append(key, body, d=None, now=None):
+    """Skip a body whose fingerprint is already spooled and not expired (#2319): the hub
+    merges repeats into one case anyway, so a long outage must not grow the file per raise."""
     path = path_for(body, d)
+    now = int(now if now is not None else time.time())
+    fp = body.get("fingerprint")
     with _Locked(path):
+        if fp and any(e.get("body", {}).get("fingerprint") == fp and now - e.get("spooled_at", 0) <= MAX_AGE
+                      for e in _read(path)):
+            return path
         with open(path, "a") as f:
-            f.write(json.dumps({"key": key, "body": body,
-                                "spooled_at": int(now if now is not None else time.time())},
-                               sort_keys=True) + "\n")
+            f.write(json.dumps({"key": key, "body": body, "spooled_at": now}, sort_keys=True) + "\n")
     return path
 
 
