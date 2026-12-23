@@ -7,7 +7,7 @@
 #   sh modules/claude/weekly-report/install-weekly-report.sh \
 #     --off daily-reflection
 # (#1864: runs in the shared weekly-report.timer)
-#   systemctl --user disable --now label-issue-types.timer
+#   (type labels run in the clock, #2526)
 set -eu
 R=${1:-}
 case "$R" in */*) ;; *) echo "Usage: sh $0 OWNER/NAME"; exit 2 ;; esac
@@ -36,10 +36,6 @@ chmod 600 "$TMP"
   END { if (!a) print "REFLECTION_REPO=" r
         if (!b) print "REFLECTION_ISSUE=" i }' > "$TMP"
 mv "$TMP" "$E"
-cp "$HERE/label-issue-types.service" "$HERE/label-issue-types.timer" \
-  "$HOME/.config/systemd/user/"
 systemctl --user daemon-reload
 sh "$HERE/../weekly-report/install-weekly-report.sh" daily-reflection
-# #780: hourly type labels so new cards keep up (add-only)
-systemctl --user enable --now label-issue-types.timer
 echo "daily reflection: timer on; issue #$N"

@@ -8,8 +8,7 @@ Status: stages 1-3, posting and the daily timer built.
 
 - `collect-issue-facts.py`: stage 1, the counts and times (no model).
 - `label-issue-types.py`: gives open issues a type label.
-- `label-issue-types.service`: runs the labeller (`--max 300`).
-- `label-issue-types.timer`: starts that service hourly.
+- Run hourly by the clock job `modules/clock/jobs.d/label-issue-types` (`--max 300`, #2526).
 - `run-daily-reflection.py`: stages 2-3, the patterns and proposals.
 - `post-daily-reflection.py`: posts the cards and the comment.
 - `score-manager.py`: the manager scorecard.
@@ -31,7 +30,7 @@ Counts per type label (ux, process, infra, research, bug), closed and reopened c
 
 Gives open issues with no type label one of ux, process, infra, research, bug, so the counts above are real. Never replaces a label: it skips any issue that has a type label and only runs `gh issue edit --add-label`. Title keywords first (free, e.g. `crash|fails|broke` gives bug), then Haiku calls (`claude-haiku-5-5`, no tools, 50 issues per call, each capped at $0.3; the run stops after the first failed call) for the rest; an answer that is not exactly `N TYPE` with one of the 5 types is skipped. At most 300 issues per run (`--max N`, #1060). The reflection run calls it first and keeps its output in DATE/labels.txt; a failure there never stops the run. The 5 labels must exist in the repo (plan step 1); a missing one shows as a `fail #N` line. Exit 0 ok, 2 error.
 
-Hourly run (#780): `label-issue-types.timer` (`OnCalendar=hourly`, `RandomizedDelaySec=300`) starts `label-issue-types.service`, which runs the script with `--max 300` and the same default `SCOPE_CMD` memory limit. The daily call stays. Add-only, so labels people set are safe. Installed by `install-daily-reflection.sh`. Output: `journalctl --user -u label-issue-types`; look for "model failed" lines. Undo: `systemctl --user disable --now label-issue-types.timer`.
+Hourly run (#780, #2526): the clock job `modules/clock/jobs.d/label-issue-types` (every 4 ticks) reads REFLECTION_REPO from the installer's env file and runs the script with `--max 300`. The old timer and service are gone. The daily call stays. Add-only, so labels people set are safe. Output: the clock log; look for "model failed" lines.
 
 ## Stages 2-3: patterns and proposals (models)
 
