@@ -1,0 +1,15 @@
+#!/usr/bin/env python3
+"""Producer for sensor unsaved-work (#2299). Usage: unsaved-work HANDOFF LAST_RUN
+The sensor compares the mtimes of two files, so a copy must keep them.
+This producer writes no file: it prints JSON
+{"handoff": {"path", "mtime"}, "last_run": {"path", "mtime"}}
+and the step 6 writer copies each file with `cp -p` (or touches the
+copy to that mtime). Either file missing -> exit 1."""
+import json, os, sys
+try:
+    out = {}
+    for key, p in (("handoff", sys.argv[1]), ("last_run", sys.argv[2])):
+        out[key] = {"path": p, "mtime": os.stat(p).st_mtime}
+except (IndexError, OSError):
+    sys.exit(1)
+print(json.dumps(out))
