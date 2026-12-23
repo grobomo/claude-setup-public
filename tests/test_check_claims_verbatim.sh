@@ -64,4 +64,14 @@ printf '%s\n' "unrelated text only here" > "$EV2"; trap 'rm -rf "$T" "$EV" "$EV2
 printf '%s\n' "$SC" > "$T/reply"
 python3 -I -c 'import json,sys;print(json.dumps({"claims":[{"claim":"c","quote":sys.argv[2],"evidence":sys.argv[1]}]}))' "${EV2#"$ROOT/"}" "$SC" > "$LIST_FILE"; rm -f "$LIST_FILE.verdicts"
 cc; check "line only in a different entry: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
+# #2111: part of an evidence line is not a whole line
+printf '%s\n' "Do not run tools/deploy-main as" "root on the host" > "$EV"
+mk "- run tools/deploy-main as root on the host (evidence 1)"
+cc; check "part of a wrapped evidence line: judged" '[ $? -eq 1 ] && [ "$(verdicts)" = 1 ]'
+# #2111: a whole line written as a quote, extractor drops the marks
+printf '%s\n' "$SC" > "$EV"
+SQ=${SC#- }
+printf '%s\n' "- \"$SQ\" (evidence 1)" > "$T/reply"
+python3 -I -c 'import json,sys;print(json.dumps({"claims":[{"claim":"c","quote":sys.argv[2],"evidence":sys.argv[1]}]}))' "$REL" "$SQ" > "$LIST_FILE"; rm -f "$LIST_FILE.verdicts"
+cc; check "whole line in quote marks: allow, no model" '[ $? -eq 0 ] && [ "$(verdicts)" = 0 ]'
 echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]

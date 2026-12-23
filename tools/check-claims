@@ -251,15 +251,21 @@ LINE_BULLET = re.compile(r'\s*[-*+]\s+')
 
 def whole_line_copy(quote, evidence, text):
     """True if every reply line holding QUOTE, minus a bullet and a
-    "(evidence N)" tag, is 20+ chars and is in EVIDENCE whole (#2101).
+    "(evidence N)" tag, is 20+ chars and equals one whole EVIDENCE line (#2101, #2111);
+    one pair of quote marks around it is dropped.
     Whole line only: a sub-span could drop a "not" (lesson 1617)."""
-    q, ev = norm(quote), norm(evidence)
+    q = norm(quote)
+    ev = {norm(LINE_TAG.sub("", LINE_BULLET.sub("", e, count=1)))
+          for e in evidence.splitlines()}
     lines = [l for l in text.splitlines() if q and q in norm(l)]
     if not lines:
         return False
     for l in lines:
         l = LINE_TAG.sub("", LINE_BULLET.sub("", l, count=1))
-        if len(norm(l)) < 20 or norm(l) not in ev:
+        l = norm(l)
+        if l[:1] in "\"\u201c" and l[-1:] in "\"\u201d" and len(l) > 1:
+            l = l[1:-1].strip()  # one pair of quote marks
+        if len(l) < 20 or l not in ev:
             return False
     return True
 
