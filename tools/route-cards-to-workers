@@ -3776,9 +3776,13 @@ class Router:
         res = last_message(f"split-{n}") or ""
         if res:
             start_worked(self.dry)
-        blocks = re.findall(r"```json\s*(.*?)```", res, re.S)
+        # #2393: raw_decode from the last fence, so ``` inside a JSON
+        # string does not end the block (a non-greedy regex did)
+        at = res.rfind("```json")
         try:
-            items = json.loads(blocks[-1])["cards"]
+            if at < 0:
+                raise IndexError("no json fence")
+            items = json.JSONDecoder().raw_decode(res[at + 7:].lstrip())[0]["cards"]
             if not isinstance(items, list):
                 raise TypeError("cards is not a list")
         except (IndexError, ValueError, KeyError, TypeError) as e:
