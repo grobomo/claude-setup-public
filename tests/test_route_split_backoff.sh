@@ -175,4 +175,14 @@ OUT=$(split_idle busy); R=$(wc -l <"$T/reads")
 chk "E1 no standby worker -> zero read-card calls" '[[ $R = 0 && $OUT == *"no worker in p0-standby"* ]]'
 OUT=$(split_idle p0-standby); R=$(wc -l <"$T/reads")
 chk "E2 standby under back-off -> same wait, one read" '[[ $R = 1 && $OUT == *"found nothing, same Plan comment"* ]]'
+# #2489: a failed Plan read holds the back-off at most the floor
+mk; plan eight; rm -f "$STATE_DIR/split-empty.json"; tick; split_with '{\"cards\": []}'
+printf '#!/bin/bash\nexit 1\n' >"$T/bin/body"
+tick
+chk "F1 read failed, inside floor -> waits, says so" '[[ $LOG != *"--split"* && $OUT == *"Plan comment read failed"* && $OUT != *"same Plan comment"* ]]'
+sed -i 's/"t": [0-9]*/"t": '$(( $(date +%s) - 1000 ))'/' "$STATE_DIR/split-empty.json"; tick
+chk "F2 read failed, past the floor -> split" '[[ $LOG == *"--split 9"* ]]'
+sh_ body 'cat "$RT/card.txt"'; chmod +x "$T/bin/body"; split_with '{\"cards\": []}'
+sed -i 's/"t": [0-9]*/"t": '$(( $(date +%s) - 1000 ))'/' "$STATE_DIR/split-empty.json"; tick
+chk "F3 good read, same Plan, past the floor -> still waits" '[[ $LOG != *"--split"* && $OUT == *"same Plan comment"* ]]'
 echo "passed $P failed $F"; [ "$F" = 0 ]
