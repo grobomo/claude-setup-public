@@ -1,0 +1,4 @@
+# UNIT CARD REASON  (#2469)
+# Units not installed on purpose until CARD ships. tools/write-qa-notes
+# reads "not installed here" as ok while CARD is open, a flag once closed.
+comms-app-dev.service 1300 dev app waits on the prod/dev split
