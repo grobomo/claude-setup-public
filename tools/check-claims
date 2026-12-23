@@ -441,6 +441,8 @@ def evidence_entries(text):
             # numbered list: position N is entry N, so no dedupe
             out.append(n.group(1).strip("`*_()[]<>'\".,;"))
             continue
+        if not line.strip():
+            continue  # blank lines keep a numbered list open
         listing = bool(m)
         if m:
             for tok in re.split(r"[\s,;]+", m.group(1)):
