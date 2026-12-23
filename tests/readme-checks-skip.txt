@@ -19,10 +19,6 @@ modules/cloud-access/aws/README.md	5 of 5 parts are not a bullet head (cloud-acc
 modules/comms-app/README.md	checked by tests/test_comms_app_readme_parts.sh
 modules/comms-app/tests/fonts/README.md	vendored font files; their names and hashes are pinned by SHA256SUMS, checked by ../test_local_ci_font.py
 modules/essence-tests/tasks/README.md	its bullets name the runner scripts in ../, not the five task-N files here; each task file's format is read by check-task-result
-modules/hardening/firewall/README.md	2 of 2 parts are not a bullet head (manage-firewall.sh, tests/), so the LIST check would fail; README describes them in prose
-modules/hardening/openscap/README.md	2 of 2 parts are not a bullet head (scan-cis-compliance.sh, tests/), so the LIST check would fail; README describes them in prose
-modules/hardening/selinux/README.md	3 of 3 parts are not a bullet head (export-selinux-denials.sh, set-selinux-mode.sh, tests/), so the LIST check would fail; README describes them in prose
-modules/hardening/ssh/README.md	6 of 6 parts are not a bullet head (docs/, enable-ssh-key-only-login.sh, .github/, ...), so the LIST check would fail; README describes them in prose
 modules/hub/README.md	checked by tests/test_clock_hub_readme.sh
 modules/monitoring/leak-scan/README.md	3 of 3 parts are not a bullet head (install-leak-scan.sh, scan-all-repos-for-leaks.py, tests/), so the LIST check would fail; README describes them in prose
 modules/monitoring/README.md	checked by tests/test_monitoring_readme.sh

@@ -8,6 +8,10 @@ server: wiki/decisions/0019-firewall-public-zone-ssh-only.md.
 Firewall in plain words: a list of doors that are open to the
 internet. Fewer open doors, fewer ways in.
 
+## Parts
+- `manage-firewall.sh`: preflight, plan, apply, status and undo for the default firewalld zone.
+- `tests/`: tests of the script against a fake `firewall-cmd`, plus a container test.
+
 ## First-time steps (RHEL family: AlmaLinux, Rocky, Fedora)
 
 Have your provider's web console ready (the way back in).

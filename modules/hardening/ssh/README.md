@@ -13,6 +13,14 @@ Tested on every change (see Actions): client on Alpine, Debian, Fedora, AlmaLinu
 server on Alpine, Debian, Fedora, AlmaLinux (containers) and Ubuntu (systemd VM), with a
 real SSH server and real logins.
 
+## Parts
+- `setup-client-ssh-keys.sh`: step 1, runs on your device; makes and installs the keys.
+- `enable-ssh-key-only-login.sh`: steps 2 and 3, runs on the server; key-only login and SSH hardening, each with a trial.
+- `docs/`: extra guides (keeping idle SSH connections alive).
+- `tests/`: tests of both scripts (see Tests below).
+- `.github/`: the CI workflow used when this folder is published as its own repo.
+- `LICENSE`: the MIT license.
+
 ## Before you start
 
 - You can log in to the server with a **password**, as a normal user with **sudo**.
