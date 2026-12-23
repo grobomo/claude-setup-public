@@ -4923,7 +4923,7 @@ def dev_banner():
     return _DEV_BANNER
 
 
-PUSH_SW_JS = """// #1730: only two alerts ever arrive here: deadline arrived, task ready early.
+PUSH_SW_JS = """// #1730: only three alerts arrive here: deadline arrived, ready early, card needs approval.
 self.addEventListener("push", function (e) {
   var d = {};
   try { d = e.data.json(); } catch (x) { d = {title: "Deadline"}; }
