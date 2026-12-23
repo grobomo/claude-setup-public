@@ -35,3 +35,14 @@ Nothing to install: Python 3 standard library only. Each script has its usage in
     bash tests/test_readmes_name_their_parts.sh
 
 `tools/run-local-tests` runs them when a file here changes. `tests/test_readmes_name_their_parts.sh` fails if a file git tracks here is not named above.
+
+## First steps
+
+Nothing to install. Run the policy test first:
+
+```
+python3 -I tests/hooks/test_policy.py
+```
+
+Expected: the tests end with "OK". Then
+try the hand example under First time.

@@ -23,3 +23,15 @@ Nothing here runs by itself. `ingest.py` and `import_board.py` are run by hand o
 
 ## Reads and writes
 Reads: a copy of the secretary queue, a board export file, the board through `gh api` (read only). Writes: the hub only, over its socket, each write with an idempotency key so a repeat adds nothing. The follower keeps a state file with the last time it saw. Nothing is written to GitHub.
+
+## First steps
+
+Nothing runs by itself. Run the
+ingest test first:
+
+```
+python3 -I tests/ingest/test_ingest.py
+```
+
+Expected: it ends with "OK". Then
+read How to check it works.
