@@ -15,17 +15,16 @@ First time (as your user, with sudo):
 cd modules/hardening/logging
 W=50-claude-setup-watch.rules
 H="s|@HOME@|$HOME|"
-sed "$H" $W.in > /tmp/w.rules
+sed "$H" $W.in > /tmp/w
 J=/etc/systemd/journald.conf.d
 sudo mkdir -p $J
 P=10-claude-setup-persistent.conf
 sudo install -m 0644 $P $J/
-R="systemctl restart"
-sudo $R systemd-journald
+J2=systemd-journald
+sudo systemctl restart $J2
 sudo journalctl --flush
 A=/etc/audit/rules.d
-I="install -m 0640"
-sudo $I /tmp/w.rules $A/$W
+sudo install -m 0640 /tmp/w $A/$W
 sudo augenrules --load
 ```
 

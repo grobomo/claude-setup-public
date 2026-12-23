@@ -44,8 +44,8 @@ relay. Turn it off with `L1=` (empty) in the unit's environment.
 
 ```
 cd modules/l1-support
-T=tests/test_triage_issue_with_l1
-bash $T.sh
+T=test_triage_issue_with_l1.sh
+bash tests/$T
 ./triage-issue-with-l1 '#1'
 ```
 

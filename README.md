@@ -25,7 +25,8 @@ modules/
   integrations/  outside services
   backup/        backup + restore
   monitoring/    alerts to your phone
-tools/         scripts: tests, board
+tools/         run-local-tests, board,
+               secretary, scanners
 wiki/          knowledge base
 ```
 
