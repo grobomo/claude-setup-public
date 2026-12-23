@@ -3,7 +3,7 @@
 PAIN_RAISE=1 (#2334, part of #1728). usage: python3 -I tests/pain/test_sensor_raise_unsaved_heartbeat.py
 A stub PAIN_CMD records its argv. Bad input + PAIN_RAISE=1 -> one call with
 the catalog kind; PAIN_RAISE unset or good input -> no call; exit codes same."""
-import json, os, subprocess, sys, tempfile, time, unittest
+import json, os, shutil, subprocess, sys, tempfile, time, unittest
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 SENS = os.path.join(ROOT, "modules", "pain", "sensors")
@@ -13,6 +13,7 @@ CAT = json.load(open(os.path.join(ROOT, "modules", "pain", "catalog.json")))["ki
 class T(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
         self.log = os.path.join(self.d, "argv")
         self.stub = os.path.join(self.d, "stub")
         with open(self.stub, "w") as f:
