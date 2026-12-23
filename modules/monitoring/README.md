@@ -33,3 +33,15 @@ Each part keeps its tests in `PART/tests/`. Run one:
     bash $T/test_scan_all_repos.sh
 
 `tools/run-local-tests` runs the ones that match the changed files. `tests/test_monitoring_readme.sh` checks this page names every part.
+
+## First steps
+
+Pick one part, read its README, then
+run its test. Start with the leak scan:
+
+```
+M=modules/monitoring/leak-scan
+bash $M/tests/test_scan_all_repos.sh
+```
+
+Expected: the last line says "failed 0".

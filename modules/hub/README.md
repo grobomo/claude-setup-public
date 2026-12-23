@@ -49,3 +49,17 @@ In test mode the hub reads its time from the file named by the environment varia
 ## Parts (#2381, part of #1728)
 
 Every tracked top-level part of this module (a test checks the list): `hub.py` is the real hub server (run it as shown above); `routes.py` has the route methods; `store.py` is the SQLite layer; `migrations/` holds the numbered SQL files; `contract/` holds `hub-api.json`; `stub/` holds `hub-stub.py`, the in-memory twin; `backup.py` backs up and restores the database; `client_env.py` gives clients the socket path and token; `claude-hub.service` is the unit; `install-hub.sh` is the root install script. Test: `bash tests/test_clock_hub_readme.sh`.
+
+## First steps
+
+Nothing runs by itself. Check the
+contract first:
+
+```
+T=tests/hub
+python3 -I $T/test_contract_schema.py
+```
+
+Expected: it ends with "OK". Then
+run the stub tests under Stub and contract
+tests.

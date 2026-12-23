@@ -51,3 +51,15 @@ Example (one line in the unit): `DEADMAN_CHANNELS=file:/var/lib/deadman/out,hc:/
 Secret files are read at send time and refused if a symlink, not owned by the running user, or group/other readable; the secret never appears in an error. Each HTTP call times out at 10 s. One failing backend never stops the others (`deliver()`).
 
 Tests: `bash tests/test_deadman.sh` (unit tests, scenarios `deadman-stopped-clock` for E4 and `vps-stopped`, two mutations).
+
+## First steps
+
+Nothing is installed. Run the check first:
+
+```
+T=tests/deadman
+python3 -I $T/test_channels.py
+```
+
+Expected: the tests end with "OK". Then
+read the interface table above.
