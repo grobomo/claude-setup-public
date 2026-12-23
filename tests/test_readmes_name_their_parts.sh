@@ -18,6 +18,10 @@ LIST='
 modules/backup/README.md	top	modules/backup
 modules/cloud-access/README.md	top	modules/cloud-access
 modules/claude/README.md	top	modules/claude
+modules/claude/alarm-agent/README.md	gtop	modules/claude/alarm-agent
+modules/claude/audit-manager-day/README.md	gtop	modules/claude/audit-manager-day
+modules/claude/claude-user/README.md	gtop	modules/claude/claude-user
+modules/claude/daily-reflection/README.md	gtop	modules/claude/daily-reflection
 modules/claude/hide-pr-attribution/README.md	top	modules/claude/hide-pr-attribution
 modules/claude/major-digest/README.md	top	modules/claude/major-digest
 modules/claude/office-watchdog/README.md	top	modules/claude/office-watchdog

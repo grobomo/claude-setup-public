@@ -1,10 +1,6 @@
 # README<TAB>reason. Listed READMEs are in tests/test_readmes_name_their_parts.sh (#2465).
 keys/README.md	one data file (vps2.pub); the README states the NAME.pub rule for any key, not a list of parts
-modules/claude/alarm-agent/README.md	4 of 4 parts are not a bullet head (alarm-agent.service, alarm-agent.timer, run-alarm-agent.py, ...), so the LIST check would fail; README describes them in prose
-modules/claude/audit-manager-day/README.md	4 of 4 parts are not a bullet head (audit-manager-day.service, audit-manager-day.timer, install-audit-manager-day.sh, ...), so the LIST check would fail; README describes them in prose
-modules/claude/claude-user/README.md	8 of 8 parts are not a bullet head (claude-user-items.txt, copy-claude-files-to-user.sh, create-claude-user.sh, ...), so the LIST check would fail; README describes them in prose
 modules/claude/continuous-work/README.md	71 of 74 parts (units, hooks, timers) are not bullet heads; README is grouped by flow, a full list would be a rewrite of its own card
-modules/claude/daily-reflection/README.md	10 of 10 parts are not a bullet head (collect-issue-facts.py, install-daily-reflection.sh, label-issue-types.py, ...), so the LIST check would fail; README describes them in prose
 modules/claude/gsu-run/README.md	13 of 13 parts are not a bullet head (add-gsu-workers.sh, check-sudo-plan-fresh.sh, claude-sudo-window.sh, ...), so the LIST check would fail; README describes them in prose
 modules/claude/lock/README.md	5 of 5 parts are not a bullet head (bashrc.d/, cl, claude-unattended, ...), so the LIST check would fail; README describes them in prose
 modules/claude/research/README.md	4 of 5 parts are not a bullet head (install-research.sh, skills/, tests/, ...), so the LIST check would fail; README describes them in prose

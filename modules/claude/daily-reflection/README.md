@@ -4,6 +4,19 @@ Daily reflection on the issues (#206). Plan: [daily-reflection.md](../../../wiki
 
 Status: stages 1-3, posting and the daily timer built.
 
+## Parts
+
+- `collect-issue-facts.py`: stage 1, the counts and times (no model).
+- `label-issue-types.py`: gives open issues a type label.
+- `label-issue-types.service`: runs the labeller (`--max 300`).
+- `label-issue-types.timer`: starts that service hourly.
+- `run-daily-reflection.py`: stages 2-3, the patterns and proposals.
+- `post-daily-reflection.py`: posts the cards and the comment.
+- `score-manager.py`: the manager scorecard.
+- `router_history.py`: shared reader for `router-history.jsonl`.
+- `install-daily-reflection.sh`: creates the issue and env file, turns the job on.
+- `tests/`: one test per script, plus the installer, timer and service env checks.
+
 ## Stage 1: facts (no model)
 
     S=collect-issue-facts.py

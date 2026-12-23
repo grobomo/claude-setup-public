@@ -2,6 +2,13 @@
 
 Daily read-only auditor of the manager's work (#1156, phase 4 of [major-updates-digest.md](../../../wiki/plans/major-updates-digest.md), #1147).
 
+## Parts
+
+- `audit-manager-day.service`: the systemd user unit that runs `tools/audit-manager-day`.
+- `audit-manager-day.timer`: starts the service daily at 17:30 America/Chicago.
+- `install-audit-manager-day.sh`: writes the env file and turns the timer on (see Install).
+- `tests/`: `test_audit_manager_day.sh`, with fake gh, git and claude.
+
 ## What it does
 
 At 17:30 America/Chicago, `tools/audit-manager-day` gathers the last 24 h of manager work into `input.md`: merged PRs and their reviews, the manager's comments and issue events on the board, and new wiki/decisions and wiki/plans files on main. A source it cannot read shows as a "could not read" line. It copies the rules (global and project CLAUDE.md, the memory index and its files) into `rules/` next to it, then starts one fresh `claude -p` session.
