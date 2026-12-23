@@ -1,0 +1,17 @@
+#!/bin/bash
+# Producer for sensor worker-pr-stale (#2297). Prints on stdout the JSON
+# that PAIN_PRS_FILE holds: gh pr list --json number,createdAt,isDraft,
+# labels, open worker PRs only (head branch claudeN/..., N 2-9, as the
+# worker accounts in tools/secretary). Writes no file. gh error or
+# timeout -> exit non-zero and print nothing.
+set -o pipefail
+out=$(timeout "${PAIN_GH_TIMEOUT:-60}" gh pr list --state open --limit 200 \
+  --json number,createdAt,isDraft,labels,headRefName) || exit 1
+printf '%s\n' "$out" | python3 -I -c '
+import json, re, sys
+rows = json.load(sys.stdin)
+if not isinstance(rows, list):
+    raise SystemExit(1)
+print(json.dumps([{k: p[k] for k in ("number", "createdAt", "isDraft", "labels")}
+                  for p in rows if re.match(r"claude[2-9]/", p["headRefName"])]))
+'
