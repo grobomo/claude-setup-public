@@ -1,0 +1,29 @@
+#!/usr/bin/env python3
+"""Sensor worker_pr_stale (#2286, RCA 0032). Exit 0 = no non-draft worker PR
+is open longer than PAIN_PR_LIMIT_H hours (default 4). Reads PAIN_PRS_FILE:
+JSON shaped like gh pr list --json number,createdAt,isDraft,labels. Read only,
+no network. Missing or bad input -> exit 1. Arg 1 (case id) is ignored.
+Raise on pain: pain-raise --source rca.0032 --kind past_due"""
+import json, os, sys, time
+from datetime import datetime
+
+try:
+    limit = float(os.environ.get("PAIN_PR_LIMIT_H", "4"))
+    with open(os.environ["PAIN_PRS_FILE"]) as f:
+        rows = json.load(f)
+    if not isinstance(rows, list):
+        raise TypeError
+    now = time.time()
+    old = []
+    for p in rows:
+        if p["isDraft"] is True:
+            continue
+        t = datetime.fromisoformat(p["createdAt"].replace("Z", "+00:00")).timestamp()
+        if (now - t) / 3600 > limit:
+            old.append(p["number"])
+except (KeyError, OSError, ValueError, TypeError, AttributeError):
+    sys.exit(1)
+if old:
+    print("worker PR stale: " + " ".join(map(str, old))[:500])
+    sys.exit(1)
+sys.exit(0)
