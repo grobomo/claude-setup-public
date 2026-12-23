@@ -24,13 +24,24 @@ UNPAIRED = {
     "resource_oom": "reads /proc/meminfo directly, no producer",
     "producer_stale": "reads the producer's own heartbeat, no producer",
 }
-NO_RAISE = "emits no signal: the raise call is only in its docstring or printed"
-KNOWN_MISMATCH = {k: NO_RAISE for k in (
-    "bad_post", "data_wiped", "duplicate_post", "guard_refused")}
+KNOWN_MISMATCH = {}
 
 # sensor -> list of runs; each run is {input file name: content}. Each run
 # makes the sensor fail and should raise every RCA the sensor serves.
+# A name "env:VAR" is no file: VAR is set to a new empty dir (data-wiped).
 FIXTURES = {
+    "bad-post": [{"bad-post": json.dumps([
+        {"issue": 1, "author": "claude", "body": "done --react"},
+        {"issue": 2, "author": "claude", "body": "x" * 9000},
+        {"issue": 3, "author": "claude", "body": "reply"},
+        {"issue": 4, "author": "claude", "body": "pick one <!-- ask: a -->"},
+        {"issue": 4, "author": "claude", "body": "Closing note."}])}],
+    "data-wiped": [{"data-wiped-baseline": json.dumps({"files": 3, "bytes": 30}),
+                    "env:PAIN_DATA_DIR": ""}],
+    "duplicate-post": [{"duplicate-post": json.dumps({"posts": [
+        {"task": "t1", "step": "s1", "issue": 1, "body": "hi"}] * 2})}],
+    "guard-refused": [{"guard-refused": json.dumps({"posts": [
+        {"subject": "daily reflection", "ts": 1, "status": "refused"}]})}],
     "ci-failing": [{"ci-failing": json.dumps([
         {"name": n, "branch": "main", "event": "push", "conclusion": "failure"}
         for n in ("e2e-log", "log-e2e", "comms-app-browser", "screenshot-check")])}],
@@ -86,6 +97,10 @@ def emitted(sensor, runs, sensor_dir=SENSORS):
                 ind = os.path.join(tmp, "in%d" % i)
                 os.mkdir(ind)
                 for name, text in run.items():
+                    if name.startswith("env:"):
+                        os.environ[name[4:]] = os.path.join(ind, name[4:])
+                        os.mkdir(os.environ[name[4:]])
+                        continue
                     with open(os.path.join(ind, name), "w") as f:
                         f.write(text)
                 if verify.cleared(sensor, "c1", sensor_dir, inputs_dir=ind):
