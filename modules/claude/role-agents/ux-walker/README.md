@@ -2,6 +2,19 @@
 
 UX walker role agent (plan: [wiki/plans/ux-walker.md](../../../../wiki/plans/ux-walker.md), #914). Walks the todo app like a user on a phone-sized view and files a few UX cards. This folder holds the parts built so far: phase 1 (#1044) page facts, phase 2 (#1055) layout checks, phase 7 (#1051) the LLM step, phase 8 (#1050) filing and memory.
 
+## Parts
+
+One bullet per file or folder here.
+
+- `README.md`: this page.
+- `checks_layout.py`: layout rules over page facts (Layout checks below).
+- `checks_look.py`: look rules over page facts (Look checks below).
+- `facts.py`: page facts at 390x844 (phase 1 below).
+- `file-ux-cards.py`: files findings as cards (Files above).
+- `flows.py`: walks the flows and saves findings (Flows below).
+- `run-ux-walker-agent.py`: the LLM step on a folder of screenshots.
+- `tests/`: the Python tests named in each section.
+
 ## Files
 
 - `file-ux-cards.py`: files the walker's findings as cards. Input is the

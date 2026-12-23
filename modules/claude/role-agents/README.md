@@ -4,6 +4,25 @@ Role agents with memory (#978). Plan: wiki/plans/role-agents.md (PR 739, not on 
 
 Status: phase 1, the CI failure watcher (#983); phases 2 and 3, the runner with memory (#984, #986); phase 4, the trigger (#989); phase 5, board filing (#988, below); phase 6, the install script (#991, First-time setup below). Also the planner (#999, phase 5 of wiki/plans/auto-refill-queue.md, below).
 
+## Parts
+
+One bullet per file or folder here.
+
+- `README.md`: this page.
+- `file-role-cards.py`: files a role agent's cards on the board (Filing below).
+- `finish-deploy-requests.service`: runs `tools/finish-deploy-requests --latest`.
+- `finish-deploy-requests.timer`: starts that service every 15 min.
+- `install-role-agents.sh`: installs and uninstalls the units (First-time setup).
+- `refill-backlog-from-plans.py`: the planner, no LLM (Planner below).
+- `role-agent-planner.service`: runs the planner once.
+- `role-agent-planner.timer`: starts the planner every 30 min.
+- `roles/`: the prompt of each role (`ci.md`, `ux.md`, `example.md`).
+- `run-role-agent.py`: the runner with memory (Runner below).
+- `tests/`: the shell tests named in each section.
+- `trigger-role-agent.py`: runs a role when its inbox has news (Trigger below).
+- `ux-walker/`: the UX walker role agent, see its README.
+- `watch-ci-failures.py`: the CI failure watcher, no LLM (below).
+
 ## First-time setup
 
 User level, no root. Run from this checkout.
