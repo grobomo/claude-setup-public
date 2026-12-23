@@ -55,6 +55,10 @@ modules/browsing/README.md	gtop	modules/browsing	any
 modules/hub/contract/README.md	gbase	modules/hub/contract	any
 modules/hub/migrations/README.md	gbase	modules/hub/migrations	any
 modules/hub/stub/README.md	gbase	modules/hub/stub	any
+modules/phase5/units/README.md	top	modules/phase5/units	any
+modules/restore/units/README.md	top	modules/restore/units	any
+modules/briefing/units/README.md	top	modules/briefing/units	any
+modules/watchdog/checks.d/README.md	top	modules/watchdog/checks.d	any
 '
 D=${ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 names() { # MODE DIR
