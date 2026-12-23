@@ -1,0 +1,13 @@
+#!/bin/bash
+# Producer for sensor duplicate-post (#2297). Prints on stdout the JSON that
+# PAIN_POSTS_FILE holds: {"posts": [{"task","step","issue","id","body"}]} with
+# claude replies only; body is a sha256, step the comment id.
+# Source: gh api issues/comments of PAIN_REPO (default: this repo), the
+# 100 most recently updated. Writes no file. gh error, timeout or bad
+# JSON -> exit non-zero and print nothing.
+set -o pipefail
+R=${PAIN_REPO:-"{owner}/{repo}"}
+out=$(timeout "${PAIN_GH_TIMEOUT:-60}" gh api \
+  "repos/$R/issues/comments?sort=updated&direction=desc&per_page=100") \
+  || exit 1
+printf '%s\n' "$out" | python3 -I "$(dirname "$0")/_comments.py" duplicate-post
