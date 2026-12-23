@@ -17,7 +17,7 @@ First run (needs a hub socket): `python3 -I modules/sync/shim.py --socket SOCK -
 - `sync.py`: pure reconcile of hub tasks onto board columns and labels.
 - `shadow.py`: compares sync's writes with the old writers, ledger rows.
 - `taskcard.py`: `card_of(payload)`, the board card number of a hub task (#2173).
-- Test: `bash tests/test_sync_module_readme.sh` fails if a part is missing here (#2378).
+- Test: `bash tests/test_readmes_name_their_parts.sh` fails if a part is missing here (#2378).
 
 ## sync.py: the core (#1829, Phase 6 step 2)
 

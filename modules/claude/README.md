@@ -32,4 +32,4 @@ Setup parts for running Claude Code unattended on a server. Each directory has i
 
 ## Tests
 
-Each module keeps tests in its own `tests/` directory. Run everything with `tools/run-local-tests`. This page's own test: `bash tests/test_claude_module_readme.sh` (fails if a top-level entry is not named above).
+Each module keeps tests in its own `tests/` directory. Run everything with `tools/run-local-tests`. This page's own test: `bash tests/test_readmes_name_their_parts.sh` (fails if a top-level entry is not named above).

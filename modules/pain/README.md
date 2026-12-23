@@ -94,7 +94,7 @@ data-wiped-baseline 24h
 
 ## Parts index (#2390)
 
-One line per tracked file. tests/test_pain_module_readme.sh fails if one is missing here.
+One line per tracked file. tests/test_readmes_name_their_parts.sh fails if one is missing here.
 
 Top level:
 - `catalog.json`: pain kinds, owners, runbooks, sensors, RCA table.
