@@ -299,7 +299,8 @@ def run_script(adj, eff=""):
             "PATH=$HOME/claude-setup-public/tools/gh-shim:$PATH && "
             # #2287: heal my own user manager first (Reexecute over my
             # bus, no root, lesson 41); the units install needs it
-            "{ tools/heal-user-manager </dev/null >&2 || true; }; "
+            "{ [ ! -f tools/heal-user-manager ] || "
+            "tools/heal-user-manager </dev/null >&2 || true; }; "
             # #1202: the worker installs its own user units (never fails)
             f"{{ [ ! -f {UNITS} ] || sh {UNITS} </dev/null >&2; }}; "
             # #1986: clean my old /tmp entries (was a daily user timer)
