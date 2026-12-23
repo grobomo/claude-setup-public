@@ -10,8 +10,8 @@ Measured 2026-12-22 01:40-02:05 CST on the manager host only, as a worker (no ro
 - /tmp: 2.5 GB, static since 12-17 to 12-21 (three read-only `tmp.*` trees of one worker, 2.4 GB). Not growing; owner-only cleanup, see below.
 - /var/log/sudo.log: +1.45 MB/min = 87 MB/h gross (346 MB to 348 MB in 60 s). Rotation (size 200M, hourly) holds it at about 350 MB plus 7 gz files, so it is capped: not net growth.
 - Journal 1.0 GB, capped at 1G. Not it.
-- Snapshot from 2026-12-22T20:05Z (root measure, `du -sh`): / is 87% (25G of 29G). Worker home 1: 7.0G. Worker home 2: 5.6G. Worker home 3: 3.2G. Worker home 4: 1.8G. /tmp: 3.1G. /var/log/journal: 1.1G. /var/log/sudo-io: 165M. /var/tmp: 51M. /var/log/audit: 35M.
-- So the worker homes (17.6G together) and /tmp are the big ones. sudo-io is small, so it is not the top suspect (the earlier guess, from the sudo line rate, was wrong).
+- Snapshot from 2026-12-22T20:05Z (root measure, `du -sh`): / is 87% (25G of 29G). Manager home: 5.6G. Worker home 1: 7.0G. Worker home 2: 3.2G. Worker home 3: 1.8G. /tmp: 3.1G. /var/log/journal: 1.1G. /var/log/sudo-io: 165M. /var/tmp: 51M. /var/log/audit: 35M.
+- So the homes (17.6G together, the manager's included) and /tmp are the big ones. sudo-io is small, so it is not the top suspect (the earlier guess, from the sudo line rate, was wrong).
 - Next check: `du` one level deep inside the homes (the card #2356 measure), to see which folders in each home grow.
 
 ## Manager: confirm (read-only, via gsu)
