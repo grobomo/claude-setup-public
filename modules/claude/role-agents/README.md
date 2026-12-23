@@ -10,8 +10,6 @@ One bullet per file or folder here.
 
 - `README.md`: this page.
 - `file-role-cards.py`: files a role agent's cards on the board (Filing below).
-- `finish-deploy-requests.service`: runs `tools/finish-deploy-requests --latest`.
-- `finish-deploy-requests.timer`: starts that service every 15 min.
 - `install-role-agents.sh`: installs and uninstalls the units (First-time setup).
 - `refill-backlog-from-plans.py`: the planner, no LLM (Planner below).
 - `role-agent-planner.service`: runs the planner once.
@@ -33,9 +31,7 @@ sh install-role-agents.sh
 ```
 
 1. `--dry-run` prints what it would do and changes nothing.
-2. The install copies the 4 units (role-agent-planner and finish-deploy-requests, each .service + .timer; watch-ci-failures and role-agent-ci run from `ci-health.timer` since #1889, and an install over an old setup disables their old timers) to `~/.config/systemd/user/`, rewriting the script path to this checkout, runs `systemctl --user daemon-reload`, then `enable --now` on the 2 timers.
-   `finish-deploy-requests.timer` runs `tools/finish-deploy-requests --latest`
-   every 15 min (#1169); its paths are rewritten to the checkout root.
+2. The install copies the 2 units (role-agent-planner, .service + .timer; watch-ci-failures and role-agent-ci run from `ci-health.timer` since #1889 and finish-deploy-requests from the clock since #2529 (`modules/clock/jobs.d/finish-deploy-requests`, every tick), and an install over an old setup disables their old timers) to `~/.config/systemd/user/`, rewriting the script path to this checkout, runs `systemctl --user daemon-reload`, then `enable --now` on the timer.
 3. Run twice: the second run changes no file and does not reload.
 4. It refuses while `STATE_DIR/STOP-ALL` exists.
 

@@ -1,0 +1,10 @@
+#!/bin/bash
+# Clock job (#2529): after a good apply run, move
+# request cards to Verify (tools/finish-deploy-requests
+# --latest). flock -n: a run still going makes this
+# tick exit 0 at once. gh finds the repo from the cwd.
+here=$(cd "$(dirname "$0")" && pwd)
+root=$here/../../..
+mkdir -p "$HOME/.cache"
+cd "$root" || exit 1
+exec /usr/bin/flock -n -E 0 "$HOME/.cache/finish-deploy-requests-run.lock" "$root/tools/finish-deploy-requests" --latest
