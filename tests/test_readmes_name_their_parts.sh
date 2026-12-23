@@ -78,6 +78,10 @@ modules/monitoring/leak-scan/README.md	top	modules/monitoring/leak-scan
 modules/monitoring/repo-fingerprints/README.md	top	modules/monitoring/repo-fingerprints
 modules/monitoring/review-rcas/README.md	top	modules/monitoring/review-rcas
 modules/monitoring/scheduled-jobs/README.md	top	modules/monitoring/scheduled-jobs
+modules/monitoring/security-checks/README.md	top	modules/monitoring/security-checks
+modules/monitoring/security-digest/README.md	top	modules/monitoring/security-digest
+modules/monitoring/token-inventory/README.md	top	modules/monitoring/token-inventory
+modules/monitoring/vpn-login-alert/README.md	top	modules/monitoring/vpn-login-alert
 modules/claude/gsu-run/shell/README.md	top	modules/claude/gsu-run/shell	any
 modules/claude/lock/bashrc.d/README.md	top	modules/claude/lock/bashrc.d	any
 modules/claude/research/skills/README.md	top	modules/claude/research/skills	any

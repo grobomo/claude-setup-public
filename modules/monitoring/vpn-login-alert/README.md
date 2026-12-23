@@ -9,6 +9,12 @@ WireGuard keeps no connect log, so a "login" is a handshake. A
 phone that is on the VPN but idle for over 1 h (no traffic, no
 keepalive) also counts as "back" when it next sends something.
 
+## Files
+- `install-vpn-login-alert.sh`: installs the user part (timer and state).
+- `post-vpn-logins.py`: compares handshakes with saved state and posts the comment.
+- `snapshot-wireguard-handshakes.sh`: root job that writes the handshake snapshot.
+- `tests/`: tests for the alert.
+
 ## How it works
 - Root part: `login-root-jobs.timer`
   (system, 30 s; snapshot job every

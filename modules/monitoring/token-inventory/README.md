@@ -16,6 +16,12 @@ reports when Claude's own login has expired.
 Why: research wiki/research/2026-12-09-token-management.md,
 plan wiki/plans/token-inventory.md.
 
+## Files
+- `check-token-inventory.py`: the checker (files, expiry, live logins, unlisted files); posts when the problem list changes.
+- `install-token-inventory.sh`: installs the systemd user timer and env file.
+- `make-token-audit-rules.py`: makes the audit rules that log reads of the listed token files.
+- `tests/`: tests for the checker.
+
 ## First time
 1. Write the inventory (private, mode 600), default path
    ~/claude-setup-private/wiki/token-inventory.md

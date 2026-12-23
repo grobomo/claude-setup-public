@@ -14,7 +14,7 @@ Per job exit code: 0 = pass. 1 = finding (a card is already opened; not a failur
 - `security-checks.service`: oneshot that runs the runner. Fail = runner exit 1, which fires the unit below.
 - `security-checks-failed.service`: logs "a security check job failed hard" at error level (tag `security-checks-failed`). Seeing that line = a job failed.
 - `security-checks.timer`: daily, up to 1 h random delay, catches up after downtime.
-- `tests/test_security_checks.sh`: tests the runner with fake jobs. Pass = exits 0 with no FAIL line.
+- `tests/`: holds `test_security_checks.sh`: tests the runner with fake jobs. Pass = exits 0 with no FAIL line.
 
 ## Run by hand
 
