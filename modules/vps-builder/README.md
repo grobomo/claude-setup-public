@@ -5,6 +5,9 @@ role per component. Plan: wiki/plans/vps-builder.md. Decision: 0029.
 
 ## First steps
 
+Needs on the control machine (AlmaLinux AppStream packages):
+`ansible-core` and `rhel-system-roles`. Target: python3.
+
 ```
 cd modules/vps-builder
 ansible-playbook --version
@@ -15,9 +18,6 @@ cp inventory.example.yml $F
 ```
 
 Then edit the copy and run the dry run below.
-
-Needs on the control machine (AlmaLinux AppStream packages):
-`ansible-core` and `rhel-system-roles`. Target: python3.
 
 Copy the inventory, then dry run, apply,
 or apply one component:
