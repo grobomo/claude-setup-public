@@ -1,0 +1,11 @@
+# path-audit: needs
+# User unit (#2259). Posts the daily briefing; tools/post-daily-briefing is built by another card.
+[Unit]
+Description=Post the daily briefing
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/claude-setup/tools/post-daily-briefing
+TimeoutStartSec=300
+Nice=10
