@@ -1,0 +1,3 @@
+# Pain inputs dirs (#2309, #2331): the pinned installer only.
+file-prefix /opt/claude-setup/modules/pain/ 0755
+/opt/claude-setup/modules/pain/install-pain-inputs-dirs.sh

@@ -1,0 +1,4 @@
+# Pain inputs dirs: the pain-inputs group and /run/pain-inputs (#2309, #2331, part of #1728)
+# Pins the installer into /opt/claude-setup (root-owned), then runs it for the main user. It writes /etc/sysusers.d/pain-inputs.conf (g pain-inputs -) and runs systemd-sysusers on it, writes /etc/tmpfiles.d/pain-inputs.conf (the two d lines of decision 0186) and runs systemd-tmpfiles --create on it, then prints the owner, group and mode of both dirs and fails unless both are USER:pain-inputs 2750 (decision 0187). Idempotent: unchanged files are not rewritten. Check: the script's stat lines, plus getent group pain-inputs. Undo: remove the two conf files, rmdir /run/pain-inputs/outbox /run/pain-inputs, groupdel pain-inputs.
+gsu-file modules/pain/install-pain-inputs-dirs.sh /opt/claude-setup/modules/pain/install-pain-inputs-dirs.sh ebfed6492da20896a588544d3abe54a10044defb00340b7813673fe2aa766283
+/opt/claude-setup/modules/pain/install-pain-inputs-dirs.sh claude
