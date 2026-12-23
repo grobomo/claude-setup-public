@@ -84,6 +84,10 @@ modules/clock/jobs.d/README.md	gtop	modules/clock/jobs.d
 modules/cloud-access/azure/README.md	gtop	modules/cloud-access/azure
 modules/cloud-access/gcp/README.md	gtop	modules/cloud-access/gcp
 modules/hardening/logging/README.md	gtop	modules/hardening/logging
+modules/hardening/firewall/README.md	gtop	modules/hardening/firewall
+modules/hardening/openscap/README.md	gtop	modules/hardening/openscap
+modules/hardening/selinux/README.md	gtop	modules/hardening/selinux
+modules/hardening/ssh/README.md	gtop	modules/hardening/ssh
 modules/pain/producers/README.md	gtop	modules/pain/producers
 modules/runner/roles/README.md	gtop	modules/runner/roles
 modules/runner/units/README.md	gtop	modules/runner/units

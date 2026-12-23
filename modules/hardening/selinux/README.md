@@ -7,6 +7,11 @@ SELinux in plain words: a second lock on every file and process. In
 **permissive** mode it only logs what it would block; in
 **enforcing** mode it blocks it.
 
+## Parts
+- `set-selinux-mode.sh`: status, permissive, denials, enforcing trial, confirm and undo.
+- `export-selinux-denials.sh`: copies the SELinux denial records since a date into a file Claude can read (run as root by the approval queue).
+- `tests/`: test of `set-selinux-mode.sh` against fake SELinux tools.
+
 ## First-time steps (RHEL family: AlmaLinux, Rocky, Fedora)
 
 Have your provider's web console ready (the way back in).
