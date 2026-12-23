@@ -19,7 +19,7 @@ Nothing here runs by itself. `ingest.py` and `import_board.py` are run by hand o
 - `python3 -I tests/ingest/test_ingest.py`
 - `python3 -I tests/ingest/test_import_board.py`
 - `python3 -I tests/ingest/test_verify_follow.py`
-- `bash tests/test_ingest_briefing_readme.sh` (this README names every file)
+- `bash tests/test_readmes_name_their_parts.sh` (this README names every file)
 
 ## Reads and writes
 Reads: a copy of the secretary queue, a board export file, the board through `gh api` (read only). Writes: the hub only, over its socket, each write with an idempotency key so a repeat adds nothing. The follower keeps a state file with the last time it saw. Nothing is written to GitHub.

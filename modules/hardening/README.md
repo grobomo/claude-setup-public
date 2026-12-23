@@ -24,4 +24,4 @@ Each part keeps its tests in its own `tests/` directory. Run one directly, for e
     bash modules/hardening/firewall/\
       tests/test_manage_firewall.sh
 
-All of them run with `tools/run-local-tests`. The test `tests/test_hardening_security_readme.sh` checks that this README names every directory above.
+All of them run with `tools/run-local-tests`. The test `tests/test_readmes_name_their_parts.sh` checks that this README names every directory above.

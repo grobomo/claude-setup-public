@@ -1,6 +1,6 @@
 # .github: CI workflows and review rules
 
-What each file in this folder does and when it runs. `tests/test_github_dir_readme.sh` fails when a file here is not named below (#2389), so add a line when you add a file.
+What each file in this folder does and when it runs. `tests/test_readmes_name_their_parts.sh` fails when a file here is not named below (#2389), so add a line when you add a file.
 
 ## Review and PR files
 

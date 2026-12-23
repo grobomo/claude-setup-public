@@ -14,7 +14,7 @@ Run `bash modules/briefing/install-briefing-timer.sh` once as the normal user. A
 ## How to check it works
 - `systemctl --user list-timers post-daily-briefing.timer` shows the next run.
 - `bash tests/test_install_briefing_timer.sh` and `bash tests/test_post_daily_briefing.sh`.
-- `bash tests/test_ingest_briefing_readme.sh` (this README names every file).
+- `bash tests/test_readmes_name_their_parts.sh` (this README names every file).
 
 ## Reads and writes
 Reads nothing itself. Writes the two units into the user systemd directory. The tool it starts reads local state and posts one comment to the Daily briefing card.

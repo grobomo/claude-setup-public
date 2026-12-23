@@ -1,0 +1,65 @@
+#!/bin/bash
+# #2407: one test for the "README names every part" shape (folds
+# many tests/test_*readme*.sh, part of #1728). Each LIST line:
+#   README <TAB> MODE <TAB> DIR
+# MODE says how the old test got the names:
+#   top  entries of DIR on disk (dirs get a trailing /)
+#   gtop git ls-files DIR, first path part (dirs get a trailing /)
+#   gall git ls-files DIR, full path below DIR
+#   gbase git ls-files DIR, file name only (any depth)
+# Each name must be in the head of a bullet line: the text of a
+# line starting "- " up to its first colon, as `NAME` in backticks.
+# So a dropped bullet, or a name moved into the prose after the
+# colon, fails.
+# ROOT overrides the repo root (mutation tests).
+LIST='
+modules/backup/README.md	top	modules/backup
+modules/cloud-access/README.md	top	modules/cloud-access
+modules/claude/README.md	top	modules/claude
+modules/hardening/README.md	gtop	modules/hardening
+modules/security/README.md	gtop	modules/security
+modules/ingest/README.md	gtop	modules/ingest
+modules/briefing/README.md	gbase	modules/briefing
+modules/hooks/README.md	gall	modules/hooks
+modules/network/README.md	top	modules/network
+modules/system/README.md	top	modules/system
+modules/runner/README.md	top	modules/runner
+modules/sync/README.md	top	modules/sync
+modules/watchdog/README.md	top	modules/watchdog
+modules/wiki-viewer/README.md	top	modules/wiki-viewer
+modules/video-frames/README.md	top	modules/video-frames
+.github/README.md	gbase	.github
+scripts/README.md	gall	scripts
+config/README.md	gall	config
+.githooks/README.md	gall	.githooks
+modules/failover/README.md	top	modules/failover
+modules/review-agent/README.md	top	modules/review-agent
+modules/pain/README.md	gall	modules/pain
+'
+D=${ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
+names() { # MODE DIR
+  case $1 in
+    top) for p in "$D/$2"/*; do
+           n=${p##*/}; case $n in __pycache__|README.md) continue;; esac
+           [ -d "$p" ] && n=$n/; echo "$n"; done ;;
+    gtop) git -C "$D" ls-files "$2" | sed "s|^$2/||" |
+           awk -F/ '{print (NF>1)?$1"/":$1}' | sort -u ;;
+    gbase) git -C "$D" ls-files "$2" | sed 's|.*/||' ;;
+    gall) git -C "$D" ls-files "$2" | sed "s|^$2/||" ;;
+  esac | grep -vxF README.md | grep -v '__pycache__'
+}
+fail=0 total=0
+while IFS=$'\t' read -r R mode dir; do
+  [ -n "$R" ] || continue
+  [ -f "$D/$R" ] || { echo "FAIL: no $R"; fail=1; continue; }
+  n=0
+  while IFS= read -r name; do
+    n=$((n+1))
+    awk -v want="\`$name\`" '/^- /{h=$0; sub(/:.*/,"",h); if(index(h,want))f=1} END{exit !f}' \
+      "$D/$R" || { echo "FAIL: $R has no bullet head naming \`$name\`"; fail=1; }
+  done < <(names "$mode" "$dir")
+  [ $n -gt 0 ] || { echo "FAIL: $R: no names found"; fail=1; }
+  total=$((total+n))
+done <<< "$LIST"
+[ $fail = 0 ] && echo "ok: all READMEs name each of $total names"
+exit $fail

@@ -32,6 +32,6 @@ Nothing to install: Python 3 standard library only. Each script has its usage in
     python3 -I $T/test_policy.py
     python3 -I $T/test_replay.py
     bash tests/test_hooks_bell.sh
-    bash tests/test_hooks_readme.sh
+    bash tests/test_readmes_name_their_parts.sh
 
-`tools/run-local-tests` runs them when a file here changes. `tests/test_hooks_readme.sh` fails if a file git tracks here is not named above.
+`tools/run-local-tests` runs them when a file here changes. `tests/test_readmes_name_their_parts.sh` fails if a file git tracks here is not named above.
