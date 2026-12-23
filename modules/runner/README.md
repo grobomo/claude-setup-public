@@ -3,6 +3,14 @@
 
 Runs one hub task at a time as a `claude -p` session, with a lease, a heartbeat and an outcome. Plan: [wiki/plans/rebuild-phase-4.md](../../wiki/plans/rebuild-phase-4.md). Walk-through: [wiki/howto/run-a-task-through-the-runner.md](../../wiki/howto/run-a-task-through-the-runner.md).
 
+## First steps
+
+Nothing is installed (see Units and status), so start with the tests and one pass by hand:
+
+1. Run the tests: `python3 -I tests/runner/test_limiter.py` and `python3 -I tests/runner/test_dispatch.py`.
+2. Read `slots.json`, then run one dispatcher pass as shown under "Run one task by hand".
+3. Check: the pass prints what it did and exits; no output about a lease means no task was ready.
+
 ## Files
 
 - `dispatch.py`: one pass over the ready tasks, then exit. Claims a lease and starts `run-task`.
