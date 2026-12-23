@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Producer for sensor state-mismatch (#2298). Prints ONE JSON object:
 {"board": {...PAIN_BOARD_FILE...}, "hub_tasks": {...PAIN_HUB_TASKS_FILE...}}.
-NOTE: the step 6 writer splits it into PAIN_BOARD_FILE and PAIN_HUB_TASKS_FILE.
+tools/fill-pain-inputs splits it into the two files (TABLE keys board, hub_tasks).
 Read only, each call has a timeout, no file is written. Sources (commands):
   PAIN_HUB_TASKS_CMD  prints the hub GET /tasks body ({"tasks": [...]})
   PAIN_BOARD_CMD      prints board cards-json: [{number, status, labels, ...}]
