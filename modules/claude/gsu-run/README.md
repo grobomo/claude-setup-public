@@ -60,7 +60,12 @@ How a window works:
    in a "!! IMPORTANT" box before "Type yes" and again after the run
    (or when the window opens). Claude must add one to every plan
    that breaks something for you: what changes, why, what you do.
-       $ gsu-important Set VPN DNS to
+       $ gsu-important After gsu:
+       $ gsu-important set VPN DNS
+       $ gsu-important to 203.0.113.1
+       $ gsu-important because the
+       $ gsu-important todo and wiki
+       $ gsu-important move there.
        $ gsu-important why: DNS moved
    v10 (#99): the audit names the command behind a change to
    /etc/group, gshadow, passwd or shadow ("changed (planned:

@@ -72,9 +72,13 @@ Package installs do not auto-update: `sudo dnf upgrade claude-code`
 
 - tests/test_install_claude_code.sh: stub package managers (no root,
   no network, no containers: dnf in a container needs too much RAM here).
-    cd tests
-    bash test_*verify*.sh
-    bash test_*daily*.sh
+  ```
+  cd tests
+  T=test_verify_claude_code_install.sh
+  bash $T
+  T=test_check_claude_code_daily.sh
+  bash $T
+  ```
 Offline: two throwaway keys, file:// downloads; good release,
 changed binary, edited manifest, attacker key, attacker signature,
 missing signature, wrong platform. CI: AlmaLinux, Debian, Alpine.
