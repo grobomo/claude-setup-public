@@ -27,7 +27,6 @@ UNPAIRED = {
 NO_RAISE = "emits no signal: the raise call is only in its docstring or printed"
 KNOWN_MISMATCH = {k: NO_RAISE for k in (
     "bad_post", "data_wiped", "duplicate_post", "guard_refused",
-    "idle_with_work", "main_red", "past_due", "session_overrun",
     "unchecked_push", "unread_attachment", "unsaved_work", "verdict_invalid")}
 
 # sensor -> list of runs; each run is {input file name: content}. Each run
@@ -43,6 +42,13 @@ FIXTURES = {
             {"id": "t1", "state": "claimed", "payload": {"card": 1}}]}),
         "state-mismatch-board": json.dumps({"task_line": "#1 x", "cards": [
             {"card": 1, "column": "Later", "labels": [], "status_block": True}]})}],
+    "idle-with-work": [{"idle-with-work": json.dumps({"startable": 2, "idle": [
+        {"slot": "w1", "idleSince": "2020-01-01T00:00:00Z"}]})}],
+    "main-red": [{"main-red": json.dumps([
+        {"conclusion": "failure", "createdAt": "2026-01-01T00:00:00Z", "status": "completed"}])}],
+    "past-due": [{"past-due": json.dumps({"deadlines": [
+        {"id": "d1", "state": "pending", "due_at": 1}]})}],
+    "session-overrun": [{"session-overrun": "123 99999 claude\n"}],
 }
 STUB = "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$PAIN_STUB_LOG\"\n"
 

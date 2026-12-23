@@ -3,7 +3,24 @@
 than PAIN_SESSION_MAX_MIN (default 60). PAIN_PS_FILE: a file with
 `ps -eo pid=,etimes=,comm=` lines (the same columns as
 tools/check-no-long-claude). Read only. Missing or bad -> exit 1."""
-import os, sys
+import os, subprocess, sys
+
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAIN_CMD = os.environ.get("PAIN_CMD") or os.path.join(HERE, "..", "..", "..", "tools", "pain-raise")
+
+
+def raise_pain(kind, sources, subject, evidence, severity="2"):
+    """Only when PAIN_RAISE=1 (the detector run); a plain run stays read only."""
+    if os.environ.get("PAIN_RAISE") != "1":
+        return
+    for src in sources:
+        try:
+            subprocess.run([PAIN_CMD, "--kind", kind, "--source", src, "--retry-s", "0",
+                            "--subject", subject, "--severity", severity,
+                            "--evidence", evidence], capture_output=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            pass
 
 try:
     limit = int(os.environ.get("PAIN_SESSION_MAX_MIN", "60")) * 60
@@ -14,5 +31,6 @@ except (KeyError, OSError, ValueError, IndexError):
     sys.exit(1)
 if old:
     print("pid " + " ".join(old)[:500])
+    raise_pain("session_overrun", ["rca.0033"], "claude process", "claude pid " + " ".join(old)[:200])
     sys.exit(1)
 sys.exit(0)

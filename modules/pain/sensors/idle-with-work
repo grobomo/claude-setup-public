@@ -5,8 +5,25 @@ are queued. Reads PAIN_IDLE_FILE: JSON
 {"startable": N, "idle": [{"slot": "w1", "idleSince": ISO-8601}, ...]}.
 Read only, no network. Missing or bad input -> exit 1. Arg 1 is ignored.
 Raise on pain: pain-raise --source rca.0021 --kind idle_with_work"""
-import json, os, sys, time
+import json, os, subprocess, sys, time
 from datetime import datetime
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAIN_CMD = os.environ.get("PAIN_CMD") or os.path.join(HERE, "..", "..", "..", "tools", "pain-raise")
+
+
+def raise_pain(kind, sources, subject, evidence, severity="2"):
+    """Only when PAIN_RAISE=1 (the detector run); a plain run stays read only."""
+    if os.environ.get("PAIN_RAISE") != "1":
+        return
+    for src in sources:
+        try:
+            subprocess.run([PAIN_CMD, "--kind", kind, "--source", src, "--retry-s", "0",
+                            "--subject", subject, "--severity", severity,
+                            "--evidence", evidence], capture_output=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
 
 try:
     limit = float(os.environ.get("PAIN_IDLE_LIMIT_MIN", "20"))
@@ -25,5 +42,6 @@ except (KeyError, OSError, ValueError, TypeError, AttributeError):
     sys.exit(1)
 if long_idle and n > 0:
     print(("idle with work: %d startable, idle %s" % (n, " ".join(long_idle)))[:500])
+    raise_pain("idle_with_work", ["rca.0021"], "workers", "idle %s with %d startable" % (" ".join(long_idle), n))
     sys.exit(1)
 sys.exit(0)

@@ -3,7 +3,24 @@
 Reads PAIN_DEADLINES_FILE: a hub GET /deadlines body ({"deadlines": [...]},
 contract type DeadlineList). Read only. Missing or bad input -> exit 1
 (the pain cannot be shown gone). Arg 1 (case id) is ignored."""
-import json, os, sys, time
+import json, os, subprocess, sys, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAIN_CMD = os.environ.get("PAIN_CMD") or os.path.join(HERE, "..", "..", "..", "tools", "pain-raise")
+
+
+def raise_pain(kind, sources, subject, evidence, severity="2"):
+    """Only when PAIN_RAISE=1 (the detector run); a plain run stays read only."""
+    if os.environ.get("PAIN_RAISE") != "1":
+        return
+    for src in sources:
+        try:
+            subprocess.run([PAIN_CMD, "--kind", kind, "--source", src, "--retry-s", "0",
+                            "--subject", subject, "--severity", severity,
+                            "--evidence", evidence], capture_output=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
 
 try:
     with open(os.environ["PAIN_DEADLINES_FILE"]) as f:
@@ -14,5 +31,6 @@ except (KeyError, OSError, ValueError, TypeError):
     sys.exit(1)
 if late:
     print("past due: " + " ".join(map(str, late))[:500])
+    raise_pain("past_due", ["rca.0029", "rca.0032"], "hub deadlines", "past due: " + " ".join(map(str, late))[:200])
     sys.exit(1)
 sys.exit(0)
