@@ -432,10 +432,16 @@ def judge(claim, evidence):
 
 def evidence_entries(text):
     """Entries named on Evidence:/Sources: lines (structural fallback)."""
-    out = []
+    out, listing = [], False
     for line in text.splitlines():
         m = re.match(r"\s*[*_>#-]*\s*(?:evidence|sources?)\s*[*_]*:\s*(.*)",
                      line, re.I)
+        n = re.match(r"\s*\d+[.)]\s+(\S+)", line)
+        if listing and n and not m:
+            # numbered list: position N is entry N, so no dedupe
+            out.append(n.group(1).strip("`*_()[]<>'\".,;"))
+            continue
+        listing = bool(m)
         if m:
             for tok in re.split(r"[\s,;]+", m.group(1)):
                 tok = tok.strip("`*_()[]<>'\".")
