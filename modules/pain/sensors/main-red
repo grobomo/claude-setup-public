@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""Sensor main_red (#2288, RCA 0019). Exit 0 = the newest completed run on
+main did not fail. Reads PAIN_MAIN_RUNS_FILE: JSON shaped like
+gh run list --branch main --json conclusion,createdAt,status. Read only, no
+network. Missing or bad input -> exit 1. Arg 1 (case id) is ignored.
+Raise on pain: pain-raise --source rca.0019 --kind main_red"""
+import json, os, sys
+from datetime import datetime
+
+try:
+    with open(os.environ["PAIN_MAIN_RUNS_FILE"]) as f:
+        rows = json.load(f)
+    if not isinstance(rows, list):
+        raise TypeError
+    done = []
+    for r in rows:
+        t = datetime.fromisoformat(r["createdAt"].replace("Z", "+00:00")).timestamp()
+        if r["status"] == "completed":
+            done.append((t, r["conclusion"]))
+except (KeyError, OSError, ValueError, TypeError, AttributeError):
+    sys.exit(1)
+if done:
+    t, c = max(done)
+    if c == "failure":
+        print("main red: newest completed run on main failed")
+        sys.exit(1)
+sys.exit(0)
