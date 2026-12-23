@@ -2700,17 +2700,20 @@ class Router:
                     where = {"flag": "Queued", "user": "Waiting on user"}.get(kind)
                     print(f"#{card} {worker}: FLAG for the manager ({kind}) -> unlabel,"
                           f" {where or 'not moved'}")
+                    # #2017: a DONE ALREADY whose evidence passes the claim
+                    # gate goes to Verify; a refused one stays with the manager
+                    refused = done_refusal(card) if kind == "done" else None
                     if not self.dry:
-                        save_flag({"t": int(now), "card": card, "worker": worker,
-                                   "pr": pr, "kind": kind, "text": text, "full": full})
+                        row = {"t": int(now), "card": card, "worker": worker,
+                               "pr": pr, "kind": kind, "text": text, "full": full}
+                        if refused:  # #2076: the Stop hook shows a refused done
+                            row["refused"] = refused
+                        save_flag(row)
                     if kind == "flag" and flag_retry.is_transient(full):
                         # #1326: first transient flag only (record keeps it)
                         print(f"  transient flag: one retry after {flag_wait() // 60} min")
                         if not self.dry:
                             flag_retry.record(flag_retry_path(), card, now)
-                    # #2017: a DONE ALREADY whose evidence passes the claim
-                    # gate goes to Verify; a refused one stays with the manager
-                    refused = done_refusal(card) if kind == "done" else None
                     if kind == "done" and refused is None:
                         self.act("note", card, f"{worker}: {text}")
                         self.act("release", card, worker)

@@ -418,7 +418,9 @@ def new_flags(peek=False):
     line (the file keeps only its last 200 lines, so a plain line count
     would drift); if the line was trimmed away, rows with a later "t".
     No mark yet (first run, #393): only rows from the last hour, so the old history is not replayed. Kind "done" (nothing to
-    do) is marked seen but not shown. peek=True: the mark is not moved."""
+    do) is marked seen but not shown, unless the router saved a claim-gate
+    refusal in it ("refused", #2076): then the manager must look.
+    peek=True: the mark is not moved."""
     st = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
     p = os.environ.get("ROUTE_FLAGS", os.path.join(st, "worker-flags.jsonl"))
     try:
@@ -447,7 +449,7 @@ def new_flags(peek=False):
         if seen_line not in lines and t <= seen_t:
             continue
         last = (t, l)
-        if r.get("kind") != "done":
+        if r.get("kind") != "done" or r.get("refused"):  # #2076: a refused done needs me
             rows.append(r)
     if last and not peek:
         write_mark(mark, f"{last[0]:.0f}\n{last[1]}\n")
@@ -756,7 +758,9 @@ def main():
         if fl:  # #352: worker FLAGs for the manager, once each
             log(f"{sid} block: {len(fl)} new worker flag(s)" + (" (waited, before secretary)" if starved else ""))
             lst = "\n".join(f"#{x.get('card')} {x.get('worker')} ({x.get('kind')}): "
-                            + str(x.get("full") or x.get("text") or "")[:300] for x in fl[:10])
+                            + str(x.get("full") or x.get("text") or "")[:300]
+                            + (f" [claim gate refused: {x['refused']}]" if x.get("refused") else "")
+                            for x in fl[:10])
             print(json.dumps({"decision": "block", "reason": FLAG_REASON.format(len(fl), lst)}))
             return 0
         if pace_mode() == "triage":  # #783: near the weekly cap, triage only
