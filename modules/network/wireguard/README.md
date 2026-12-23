@@ -2,6 +2,12 @@
 
 WireGuard VPN for phones (#75, decision 0031), one key per person (#169).
 
+## Parts
+
+- `setup-wireguard-server.sh`: sets up the server and the first phone (see First phone).
+- `manage-wireguard-peers.sh`: `add`, `list`, `remove` and `sync-names` for more people.
+- `tests/`: two tests with a fake `wg` (see Tests).
+
 ## First phone
 
     S=setup-wireguard-server.sh

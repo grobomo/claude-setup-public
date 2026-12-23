@@ -8,6 +8,7 @@ Status: built, tested, installed (part 2); gsu calls it with `gsu-totp` (#1241).
 - `totp-verify.py`: RFC 6238 check (6 digits, 30 s, window +-1). A code works once. 5 wrong = 15 min lock. `new-secret` makes a secret.
 - `approve.py`: `request` (asks, optional push), `confirm` (hidden terminal prompt for the code), `check [--consume]` (exit 0 only for a fresh record of the same text).
 - `install-totp-approve.sh`: root install into root-owned dirs; `undo` removes it.
+- `tests/`: shell tests for both tools (no root, no network).
 
 ## First-time steps
 1. Run the tests (no root, no network):
