@@ -13,7 +13,7 @@ Plan: [essence-transfer-tests](../../wiki/plans/essence-transfer-tests.md)
 - `tasks/task-1-lookup-cite.md`, `tasks/task-2-vet-software.md`,
   `tasks/task-3-fix-and-prove.md`, `tasks/task-4-reply-on-issue.md`,
   `tasks/task-5-decide-and-record.md`: the five tasks (prompt and
-  checks each).
+  checks each). See `tasks/README.md`.
 - `prepare-task-3-scratch.sh DIR`: copies agent-firewall to DIR and
   plants the task-3 bug.
 - `check-task-result TASK.md RUN.jsonl`: pass/fail per check in
