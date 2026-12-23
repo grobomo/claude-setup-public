@@ -11,3 +11,10 @@ Changes from the old timers: no RandomizedDelaySec or Persistent= (a missed dail
 
 Test: `bash modules/monitoring/cleanups/tests/test_cleanups.sh`.
 Undo: `systemctl --user disable --now cleanups.timer`.
+
+## Parts
+- `cleanups.timer`: fires every minute.
+- `cleanups.service`: runs `run-cleanups.sh` under one flock.
+- `cleanups-failed.service`: raises a pain call when a job fails (#1861).
+- `run-cleanups.sh`: runs each job whose cadence is due, one by one.
+- `tests/`: `test_cleanups.sh`, the module test.

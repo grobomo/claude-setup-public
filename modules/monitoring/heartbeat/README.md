@@ -42,6 +42,18 @@ on GitHub.
 - Alerts @mention and assign the repo owner (GitHub Mobile can push
   on mentions/assignments).
 
+## Parts
+- `send-heartbeat.sh`: writes the time and queue health into the heartbeat issue.
+- `send-heartbeat.service`: runs the sender once.
+- `send-heartbeat.timer`: fires every 15 min.
+- `check-heartbeat.py`: runs on GitHub, opens an issue when the heartbeat is old.
+- `check-manager-session.py`: opens `claude-stuck` when no manager session runs for 15 min.
+- `check-manager-session.service`: runs that check once.
+- `check-manager-session.timer`: fires every 5 min.
+- `check-app-from-other-host`: asks the app's health URL from a second server.
+- `install-heartbeat.sh`: installs the sender and the session check.
+- `tests/`: the heartbeat and off-host check tests.
+
 ## First-time setup
 The check runs in your PUBLIC fork of the setup repo (free CI;
 decision 0026). The heartbeat issue is public: it holds only times,

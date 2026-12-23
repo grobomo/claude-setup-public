@@ -6,6 +6,22 @@ Keeps an eye on the root disk and clears the junk Claude leaves behind (#720, st
 - `clean-claude-scratch`, daily: old session scratch dirs.
 - `prune-podman-images`, weekly: dangling images.
 
+## Parts
+- `check-disk-usage.py`: posts a card at 70/80/90% full, and when the disk was full between runs.
+- `check-disk-usage.service`: runs the check once.
+- `check-disk-usage.timer`: old per-job timer, now replaced by `cleanups.timer`.
+- `clean-claude-scratch.py`: deletes old session scratch dirs, gzips old transcripts, purges the pip cache.
+- `clean-claude-scratch.service`: runs the scratch cleanup once.
+- `clean-claude-scratch.timer`: old per-job timer, now replaced by `cleanups.timer`.
+- `prune-podman-images.service`: runs `podman image prune -f`.
+- `prune-podman-images.timer`: old per-job timer, now replaced by `cleanups.timer`.
+- `snapshot-disk-fill.py`: writes a snapshot file when the disk is at 90% or more.
+- `snapshot-disk-fill.service`: runs the snapshot once.
+- `snapshot-disk-fill.timer`: old per-job timer, now replaced by `cleanups.timer`.
+- `install-worker-snapshot-timers.sh`: installs the snapshot timer under each worker account (#1221).
+- `add-journal-reader.sh`: root step that adds the timer's account to group `systemd-journal` (#1101).
+- `tests/`: tests for the checks, cleanups and installers.
+
 ## Disk monitor: check-disk-usage.py
 One `df -P /` per run. Levels: 70% warn, 80% urgent, 90% critical. A board card is posted (`tools/board add Queued`, speaker `L4 disk-monitor`) only when the level goes up: "Disk at 72%", "Urgent: Disk at 83%" (label P1), "Critical: Disk at 91%" (label P1). The level is kept in `~/.local/state/claude-setup/disk-monitor.json` and drops back to 0 ("re-armed") only below 65%, so a disk that hovers near 70% gives one card, not one every 15 minutes. A failed post keeps the old level: the next run tries again.
 
