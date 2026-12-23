@@ -19,15 +19,18 @@ One Claude Code hook dispatcher for every role, plus two PostToolUse hooks for r
 Nothing to install: Python 3 standard library only. Each script has its usage in its top docstring. Try one decision by hand:
 
     H=modules/hooks
-    J='{"hook_event_name":"PreToolUse"}'
-    echo "$J" | python3 -I $H/dispatch.py
+    E=hook_event_name
+    J='{"'$E'":"PreToolUse"}'
+    P="python3 -I $H/dispatch.py"
+    echo "$J" | $P
     echo "exit $?"
 
 ## Tests
 
-    python3 -I tests/hooks/test_dispatch.py
-    python3 -I tests/hooks/test_policy.py
-    python3 -I tests/hooks/test_replay.py
+    T=tests/hooks
+    python3 -I $T/test_dispatch.py
+    python3 -I $T/test_policy.py
+    python3 -I $T/test_replay.py
     bash tests/test_hooks_bell.sh
     bash tests/test_hooks_readme.sh
 
