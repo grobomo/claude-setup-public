@@ -5,7 +5,7 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
-export TZ=UTC STATE_DIR=$T/state BRIEF_CARD=77
+export REPO=o/board TZ=UTC STATE_DIR=$T/state BRIEF_CARD=77
 export BRIEF_CHANGELOG=$T/cl.md BRIEF_PAIN_SPOOL=$T/nospool
 mkdir -p "$STATE_DIR"
 P=${POST_BRIEFING:-tools/post-daily-briefing}

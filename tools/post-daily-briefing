@@ -15,9 +15,28 @@ BRIEF_BOARD, BRIEF_SECRETARY (command overrides, for tests),
 BRIEF_CHANGELOG (server changelog file), BRIEF_PAIN_SPOOL.
 Howto: wiki/howto/post-daily-briefing.md
 """
-import calendar, json, os, subprocess, sys, time
+import calendar, json, os, re, subprocess, sys, time
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from atomic_write import write_atomic  # noqa: E402
+
+
+def board_repo():
+    """OWNER/NAME for `secretary say` (a bare #N can be refused, #766).
+    Env REPO, else REPO= in board.env."""
+    r = os.environ.get("REPO", "")
+    if not r:
+        try:
+            for line in open(os.path.expanduser(
+                    "~/.config/claude-setup/board.env"), encoding="utf-8"):
+                if line.startswith("REPO="):
+                    r = line.split("=", 1)[1].strip().strip('"')
+        except OSError:
+            pass
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", r):
+        sys.exit("set REPO=OWNER/NAME (env or board.env)")
+    return r
 W = 38
 H = 3600
 MAXN = 6  # lines per section
@@ -159,9 +178,10 @@ def main(argv):
     card = os.environ.get("BRIEF_CARD")
     if not card:
         card = run(cmd_of("BRIEF_BOARD", "tools/board") + ["ensure", "Daily briefing"]).strip()
-    run(cmd_of("BRIEF_SECRETARY", "tools/secretary") + ["say", "--no-ask", "#" + card.lstrip("#"), text])
+    ref = board_repo() + "#" + card.lstrip("#")
+    run(cmd_of("BRIEF_SECRETARY", "tools/secretary") + ["say", "--no-ask", ref, text])
     os.makedirs(state_dir(), exist_ok=True)
-    open(last, "w").write(day(now) + "\n")
+    write_atomic(last, day(now) + "\n")
     print("posted for " + day(now))
     return 0
 
