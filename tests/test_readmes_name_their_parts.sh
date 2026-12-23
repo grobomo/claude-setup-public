@@ -61,6 +61,9 @@ modules/hub/stub/README.md	gbase	modules/hub/stub	any
 modules/phase5/units/README.md	top	modules/phase5/units	any
 modules/restore/units/README.md	top	modules/restore/units	any
 modules/briefing/units/README.md	top	modules/briefing/units	any
+modules/claude/continuous-work/stop-rules/README.md	top	modules/claude/continuous-work/stop-rules	any
+modules/claude/continuous-work/flow-actions/README.md	top	modules/claude/continuous-work/flow-actions	any
+modules/claude/role-agents/roles/README.md	top	modules/claude/role-agents/roles	any
 modules/watchdog/checks.d/README.md	top	modules/watchdog/checks.d	any
 modules/backup/restic/README.md	gtop	modules/backup/restic
 modules/clock/clock.service.d/README.md	gtop	modules/clock/clock.service.d
