@@ -14,6 +14,7 @@ echo "/dev/x 100 20480 50 $(cat "$PCT_FILE")% /"
 E
 cat > "$T/du" <<'E'
 #!/bin/sh
+[ "$1" = /h ] && printf '7340032\t/h/clone\n9999999\t/h/.cache\n8888888\t/h/.cache/pip\n' && exit 0
 printf '5242880\t%s/big\n1024\t%s/small\n' "$1" "$1"
 E
 chmod +x "$T/df" "$T/du"
@@ -24,7 +25,7 @@ E2
 chmod +x "$T/dutot"
 export DISK_DU_TOTAL="$T/dutot -xsk"
 export PCT_FILE="$T/pct" DISK_DF="$T/df" DISK_DU="$T/du" TZ=UTC
-export SNAP_ROOTS="/r1:/r2"
+export SNAP_ROOTS="/r1:/r2" SNAP_HOME=/h
 S="$D/snapshot-disk-fill.py"
 SD="$T/snaps"
 run() { python3 -I "$S" --dir "$SD"; }
@@ -43,6 +44,10 @@ check "90%: one snapshot" '[ "$(n)" = 1 ]'
 f=$(ls "$SD"/snapshot-*.txt)
 check "has du rows, biggest first, per root" \
   'grep -q "5120 MB  /r1/big" "$f" && grep -q "under /r2" "$f"'
+check "own home section lists big dir" \
+  'grep -q "7168 MB  /h/clone" "$f"'
+check "home section skips .cache" \
+  '! grep -q "/h/.cache" "$f"'
 check "unaccounted = used 20 MB - du 10 MB" \
   'grep -qx "unaccounted: 10 MB" "$f"'
 check "has open file row (3 MB, pid 42)" 'grep -q "3 MB  pid 42 .*held" "$f"'
