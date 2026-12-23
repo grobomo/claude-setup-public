@@ -1,6 +1,6 @@
 #!/bin/bash
 # inventory-timers: read-only list of every *.timer unit file in the
-# repo with owner, mark (keep/fold/retire) and last run (#1828).
+# repo (and each one an installer writes from a heredoc) with owner, mark (keep/fold/retire) and last run (#1828).
 # Usage: inventory-timers [--dir D] [--marks F] [--plan] [--count]
 #                         [--strict]
 #  --count   print the number of "keep" timers on the main host only
@@ -28,6 +28,16 @@ done
 [ -d "$DIR" ] || { echo "no dir: $DIR" >&2; exit 2; }
 [ -f "$MARKS" ] || { echo "no marks file: $MARKS" >&2; exit 2; }
 keep=0 unmarked=0
+# Timers an installer writes from a heredoc (cat > "$UD/$N.timer" <<EOF)
+# have no .timer file in the tree; name them from the N= line (#2546).
+list_heredoc_timers() {
+  local f n
+  while IFS= read -r f; do
+    grep -qE 'cat >+ *"?\$[A-Za-z_]+/\$N\.timer"? *<<' "$f" || continue
+    n=$(sed -n 's/^N=\([A-Za-z0-9_.@-]*\)$/\1/p' "$f" | head -1)
+    [ -n "$n" ] && echo "$DIR/$n.timer"
+  done < <(find "$DIR" -name '*.sh' -type f)
+}
 while IFS= read -r f; do
   n=$(basename "$f")
   line=$(grep -v '^#' "$MARKS" | awk -F'\t' -v n="$n" '$1==n{print; exit}')
@@ -48,7 +58,7 @@ while IFS= read -r f; do
         fold|retire) echo "systemctl --user disable --now $n" ;;
       esac ;;
   esac
-done < <(find "$DIR" -name '*.timer' -type f | sort)
+done < <({ find "$DIR" -name '*.timer' -type f; list_heredoc_timers; } | awk -F/ '!seen[$NF]++' | sort)
 [ "$mode" = count ] && echo "$keep"
 [ "$mode" = list ] && echo "keep=$keep unmarked=$unmarked" >&2
 [ "$strict" = 1 ] && [ "$unmarked" -gt 0 ] && exit 1

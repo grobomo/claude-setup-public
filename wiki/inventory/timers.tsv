@@ -85,3 +85,5 @@ restore-preflight.timer	keep	restore	vps
 # Cap: at most 12 keep timers on the main host; VPS timers count apart (decision 0177).
 post-daily-briefing.timer	fold	clock
 planner-run.timer	fold	clock
+claude-watch-gsu-runs.timer	fold	clock
+claude-sudo-audit-post.timer	fold	clock
