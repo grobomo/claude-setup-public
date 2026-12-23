@@ -37,6 +37,7 @@ Cards waiting on a root step sit in "Pending approval". `tools/approval-queue` t
 - One gsu-check gate per card: a failing card does not stop the others (gsu counts a failed check as a result, not a failed run). Inside a card, `&&` stops at the first bad step.
 - Only allowlisted root-owned scripts, plain arguments, never gsu-run-private.
 - A long step (a dnf update) can say `# limit N` (minutes, 1-120) on the line after the title in its steps file: the plan puts `$ gsu-limit N` before that card's check. Default is 10 minutes.
+- A card that depends on another can say `# needs: N M` (card numbers; #2483). Its check runs only if each needed card passed earlier in the same run (or its steps file is already retired). Else the run prints `QUEUE-RESULT n SKIPPED (needs M)` and the card stays in Pending approval.
 - The ask names the plan hash; gsu does not show it yet.
 
 ## Not done here (needs the manager)
