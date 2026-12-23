@@ -7,6 +7,8 @@ The job drop-dir the clock tick runs after each tick (#1920, #2094). `jobs.py` r
 - `ship-backup.json`: manifest, `{"every": 1, "timeout": 60}`: run every tick, kill after 60 s.
 - `third-watcher-ping`: sends one heartbeat to the third watcher. Silent, exit 0 if its URL file is missing.
 - `third-watcher-ping.json`: manifest, same values.
+- `send-push-subs`: copies push-subs.json to the VPS (#2524, was send-push-subs.timer); no change sends nothing. Off until /etc/clock/jobs.env sets PUSH_SUBS_FILE and DEADMAN_SUBS_SEND_CMD.
+- `send-push-subs.json`: manifest, `{"every": 4, "timeout": 60}`: run every 4th tick, kill after 60 s.
 
 ## Add a job
 
