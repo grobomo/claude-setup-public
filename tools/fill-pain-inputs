@@ -59,8 +59,11 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$inputs" ] || { echo "fill-pain-inputs: no inputs dir (--inputs-dir or PAIN_INPUTS_DIR)" >&2; exit 2; }
+# Only a dir made by this run gets 0755; an existing dir keeps its mode
+# (decision 0187: /run/pain-inputs is 2750).
+[ -d "$inputs" ] && had_dir=1 || had_dir=0
 mkdir -p "$inputs/.stamps" || exit 2
-chmod 0755 "$inputs" 2>/dev/null
+[ "$had_dir" = 1 ] || chmod 0755 "$inputs" 2>/dev/null
 
 # pick_key FILE KEY: no KEY = keep FILE. Else replace FILE by the JSON of
 # that key (fails if missing); a value with "age" sets FILE's mtime.

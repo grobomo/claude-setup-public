@@ -22,9 +22,16 @@ mk main-red 'echo red-A'
 run
 t "missing input is filled" '[ "$(cat $I/ci-failing)" = run-A ] && [ "$(cat $I/main-red)" = red-A ]'
 t "mode 0644" '[ "$(stat -c %a $I/ci-failing)" = 644 ]'
+t "new dir ends 0755" '[ "$(stat -c %a $I)" = 755 ]'
 t "heartbeat written" '[ -f $I/.heartbeat ]'
 t "missing producer is skipped, exit 0" 'rc 0 && ! [ -e $I/bad-post ]'
 t "no temp files left" '[ -z "$(ls -A $I | grep -v "^ci-failing$\|^main-red$\|^.stamps$\|^.heartbeat$")" ]'
+
+# An existing dir keeps its mode (#2377).
+chmod 2750 "$I"
+run
+t "existing 2750 dir keeps its mode" '[ "$(stat -c %a $I)" = 2750 ]'
+chmod 0755 "$I"
 
 # Fresh input is not refilled.
 mk ci-failing 'echo run-B'
