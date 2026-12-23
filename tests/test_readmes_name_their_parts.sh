@@ -38,6 +38,9 @@ modules/failover/README.md	top	modules/failover
 modules/review-agent/README.md	top	modules/review-agent
 modules/pain/README.md	gall	modules/pain
 modules/agent-firewall/README.md	top	modules/agent-firewall
+modules/hooks/lib/README.md	top	modules/hooks/lib
+modules/agent-firewall/hooks/README.md	top	modules/agent-firewall/hooks
+modules/system/packages/README.md	top	modules/system/packages
 modules/l1-support/README.md	top	modules/l1-support
 modules/cutover/README.md	gtop	modules/cutover	any
 modules/deadman/README.md	gtop	modules/deadman	any
