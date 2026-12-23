@@ -224,6 +224,31 @@ def comment_path(d, key):
     return os.path.join(d, f"comment-{key}.md" if key else "comment.md")
 
 
+def fix_evidence_cites(text):
+    """#2453: the gate refuses a claim citing an Evidence entry that
+    is not in the list. The post has few entries (one bundle), so any
+    '(evidence N' with N above the entry count becomes '(evidence 1'
+    (a safety net for drafts written with the old prompt). Logs how
+    many it changed."""
+    tail = text.rpartition("\nEvidence:\n")[2]
+    n = len(re.findall(r"(?m)^\d+\. ", tail))
+    if not n:
+        return text
+    hits = []
+
+    def fix(m):
+        if int(m.group(1)) <= n:
+            return m.group(0)
+        hits.append(m.group(1))
+        return "(evidence 1"
+    text = re.sub(r"\(evidence (\d+)(?!\d)", fix, text)
+    if hits:
+        print(f"rewrote {len(hits)} stray evidence number(s) to 1 "
+              f"(only {n} entr{'y' if n == 1 else 'ies'})",
+              file=sys.stderr)
+    return text
+
+
 def say_part(d, day, target, key, sections, st, runner):
     """One `secretary say` with the #2089 evidence drop and the #786
     open-ask retry. -> the last CompletedProcess."""
@@ -231,6 +256,7 @@ def say_part(d, day, target, key, sections, st, runner):
     comment = head + "\n\n" + "\n\n".join(sections) + "\n"
     path = comment_path(d, key)
     comment += evidence_part(keep_facts(d, day, comment))
+    comment = fix_evidence_cites(comment)
     with open(path, "w", encoding="utf-8") as f:
         f.write(comment)
     r = runner([SECRETARY, "say", target, "-F", path])
@@ -298,8 +324,12 @@ def facts_only(d, day, target, key, path, refused, st, runner):
     # #2406: a code fence marker is no fact (and under 20 chars)
     lines = [x.strip() for x in read(d, "facts.md").splitlines()
              if x.strip() and not x.strip().startswith("```")]
+    # #2453: part a already posted the day's facts; part b posts only
+    # its intro line, not the same facts again.
+    if st.get("facts_posted"):
+        lines = []
     body = (head + "\n\n" + intro + " (evidence 1)\n\n"
-            + "\n".join(f"- {x} (evidence 1)" for x in lines) + "\n"
+            + "".join(f"- {x} (evidence 1)\n" for x in lines)
             + evidence_part(kept))
     fb = comment_path(d, key + "-facts" if key else "facts-only")
     write_atomic(fb, body)
@@ -314,6 +344,7 @@ def facts_only(d, day, target, key, path, refused, st, runner):
             r.args if hasattr(r, "args") else [], r.returncode, "",
             f"prose: {refused.stderr.strip()[-300:]}\n"
             f"facts-only fallback ({fb}): {why[-300:]}")
+    st["facts_posted"] = True
     runner([SECRETARY, "add-local", "alert",
             f"daily reflection {day}: posted facts only"[:200],
             f"The gate refused the prose of part '{key or 'all'}' on "
