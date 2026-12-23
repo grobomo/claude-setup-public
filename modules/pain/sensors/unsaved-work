@@ -1,0 +1,13 @@
+#!/usr/bin/env python3
+"""Sensor unsaved_work (#2261). Exit 0 = the handoff file exists and is
+newer than the last run. PAIN_HANDOFF_FILE: the handoff file.
+PAIN_LAST_RUN_FILE: a marker whose mtime is the last run's end.
+Read only (stat). Either missing -> exit 1. Arg 1 is ignored."""
+import os, sys
+
+try:
+    hand = os.stat(os.environ["PAIN_HANDOFF_FILE"]).st_mtime
+    last = os.stat(os.environ["PAIN_LAST_RUN_FILE"]).st_mtime
+except (KeyError, OSError):
+    sys.exit(1)
+sys.exit(0 if hand > last else 1)

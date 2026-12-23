@@ -103,6 +103,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from tail_error import error_tail  # noqa: E402  (#2221)
 import worker_card  # noqa: E402  shared deny check (#264, 0048)
 import card_images  # noqa: E402  #627: screenshots
 import plan_files  # noqa: E402  #877: paths in a Plan
@@ -296,6 +297,9 @@ def run_script(adj, eff=""):
     # #1833: a worker run is a work session: its SessionStart hook shows facts
     head = ("export CLAUDE_WORK_SESSION=1; cd ~/claude-setup-public && "
             "PATH=$HOME/claude-setup-public/tools/gh-shim:$PATH && "
+            # #2287: heal my own user manager first (Reexecute over my
+            # bus, no root, lesson 41); the units install needs it
+            "{ tools/heal-user-manager </dev/null >&2 || true; }; "
             # #1202: the worker installs its own user units (never fails)
             f"{{ [ ! -f {UNITS} ] || sh {UNITS} </dev/null >&2; }}; "
             # #1986: clean my old /tmp entries (was a daily user timer)
@@ -588,7 +592,7 @@ def update_holds(n, missing):
                            text=True, timeout=60)
         m = re.search(r"[0-9]+", r.stdout)
         if r.returncode or not m:
-            raise RuntimeError(r.stderr.strip()[:200] or "no card number")
+            raise RuntimeError(error_tail(r.stderr, r.stdout) or "no card number")
         gh("issue", "edit", m.group(0), "-R", board_repo.board_repo(), "--body", body,
            "--add-label", worker_card.MANAGER)
     except (OSError, subprocess.SubprocessError, RuntimeError) as e:
@@ -708,7 +712,7 @@ def wake_prompt(worker, n, url, proc=""):
     pr, head = own_pr(worker, n, url, "--wake")
     r = secretary("answers", worker, "--card", n, "--peek")
     if r.returncode:
-        die(f"--wake: secretary answers failed: {r.stderr.strip()[:200]}", 1)
+        die(f"--wake: secretary answers failed: {error_tail(r.stderr, r.stdout)}", 1)
     body, _, last = r.stdout.rstrip("\n").rpartition("\n")
     if re.fullmatch(r"ITEMS [0-9,]*", last):
         ids = last[6:]
@@ -728,7 +732,7 @@ def close_held(worker, n, ids):
         return
     try:
         r = secretary("answers", worker, "--card", n, "--close", ids)
-        bad = r.returncode and r.stderr.strip()[:200]
+        bad = r.returncode and error_tail(r.stderr, r.stdout)
     except (OSError, subprocess.SubprocessError) as e:
         bad = str(e)[:200]
     if bad:
@@ -741,7 +745,7 @@ def fix_prompt(worker, n, url, proc=""):
     prs = os.environ.get("ROUTE_PRS_CMD") or os.path.join(HERE, "route-prs")
     r = subprocess.run(shlex.split(prs) + [worker, n], capture_output=True, text=True, timeout=120)
     if r.returncode:
-        die(f"--fix: route-prs failed: {r.stderr.strip()[:200]}", 1)
+        die(f"--fix: route-prs failed: {error_tail(r.stderr, r.stdout)}", 1)
     me = next((p for p in json.loads(r.stdout or "[]") if p.get("url") == url), {})
     fix = me.get("fix") or ""
     why = FIX_WHY.get(fix.split(":")[0])

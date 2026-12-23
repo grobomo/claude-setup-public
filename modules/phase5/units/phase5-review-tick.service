@@ -1,4 +1,5 @@
-# User unit (#2163). Not installed yet: a later gsu card does that.
+# path-audit: needs
+# User unit (#2163). Installed by install-phase5-units.sh (#2268).
 [Unit]
 Description=Review shadow tick (no-op unless the switch is shadow)
 
@@ -6,5 +7,5 @@ Description=Review shadow tick (no-op unless the switch is shadow)
 Type=oneshot
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 EnvironmentFile=-%h/.config/claude-vps/phase5-shadow.env
-ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/phase5/review_tick.py
+ExecStart=/usr/bin/sg claude-hub -c "exec /usr/bin/python3 -I %h/claude-setup/modules/phase5/review_tick.py"
 TimeoutStartSec=300

@@ -26,10 +26,18 @@ Every step has a Check and an Undo. Sudo steps need a sudo plan first (the exact
 
 Three ed25519 keys, one per job and direction. No passphrase (unattended), mode 0600.
 
-On the main host (ship, and the deadman ping):
+On the main host (ship):
 
 ```
 K=~/.ssh/ship-backup
+ssh-keygen -t ed25519 -N "" -f $K
+cat $K.pub
+```
+
+On the main host (deadman ping to the VPS):
+
+```
+K=~/.ssh/deadman-ping
 ssh-keygen -t ed25519 -N "" -f $K
 cat $K.pub
 ```
@@ -42,11 +50,9 @@ ssh-keygen -t ed25519 -N "" -f $K
 cat $K.pub
 ```
 
-Check: `ls -l` shows mode `-rw-------` for the private files, and `ssh-keygen -lf KEY.pub` prints a fingerprint.
+Check (each of the three keys): `ls -l` shows mode `-rw-------` for the private files, and `ssh-keygen -lf KEY.pub` prints a fingerprint.
 
-Undo: `rm KEY KEY.pub` and remove the matching authorized_keys line (step 3).
-
-Gap: the plan's deadman ping also needs its own key for `deadman-record` (Phase 2); it is the same pattern, a third line in step 3.
+Undo (each key, deadman-ping too): `rm KEY KEY.pub` and remove the matching authorized_keys line (step 3).
 
 ### 2. VPS clone, state dirs, secrets
 
@@ -67,8 +73,8 @@ Check:
 ```
 cd $R && git log -1 --oneline
 ls -ld ~/backups ~/secrets
-$R/modules/restore/restore-hub \
-  --preflight
+H=$R/modules/restore/restore-hub
+$H --preflight
 ```
 
 Preflight prints one line per check and starts nothing.
@@ -77,35 +83,39 @@ Undo: `rm -rf $R ~/backups ~/deadman ~/hub-restore`, and `shred -u ~/secrets/hub
 
 ### 3. ssh forced-command lines (both directions)
 
-One line per key in `~/.ssh/authorized_keys`, each on ONE line in the real file (shown wrapped here). `restrict` turns off pty, forwarding and agent; the client's own command is never read (https://man.openbsd.org/sshd.8).
+One line per key in `~/.ssh/authorized_keys`, each on ONE line in the real file. Each command below appends exactly one such line (a `printf`), so nothing is wrapped by hand. `restrict` turns off pty, forwarding and agent; the client's own command is never read (https://man.openbsd.org/sshd.8). Copy the `.pub` file to the host that holds `authorized_keys` first.
 
 On the VPS, ship-backup to receive-backup (key: main host `ship-backup.pub`):
 
 ```
-command="/opt/claude-setup/
-modules/restore/receive-backup",
-restrict ssh-ed25519 AAAA... 
-ship-backup
+R=/opt/claude-setup
+A=~/.ssh/authorized_keys
+C=$R/modules/restore/receive-backup
+P=$(cat ship-backup.pub)
+L="command=\"$C\",restrict $P"
+printf '%s\n' "$L" >> $A
 ```
 
-On the VPS, deadman pings (a separate key):
+On the VPS, deadman pings (key: main host `deadman-ping.pub`):
 
 ```
-command="/opt/claude-setup/
-modules/deadman/deadman-record",
-restrict ssh-ed25519 AAAA...
-deadman-ping
+C=$R/modules/deadman/deadman-record
+P=$(cat deadman-ping.pub)
+L="command=\"$C\",restrict $P"
+printf '%s\n' "$L" >> $A
 ```
 
-On the main host, takeback to receive-backup-main (key: VPS `takeback.pub`):
+On the main host, takeback to receive-backup-main (key: VPS `takeback.pub`; set `R` and `A` there too):
 
 ```
-command="/opt/claude-setup/
-modules/restore/
-receive-backup-main",
-restrict ssh-ed25519 AAAA...
-takeback
+M=$R/modules
+C=$M/restore/receive-backup-main
+P=$(cat takeback.pub)
+L="command=\"$C\",restrict $P"
+printf '%s\n' "$L" >> $A
 ```
+
+The result is one line like `command="/opt/claude-setup/modules/restore/receive-backup",restrict ssh-ed25519 AAAA... comment`.
 
 Set on the main host (tick env file): `HUB_DB`, `VPS_HOST=VPS`, `SHIP_SSH_KEY=~/.ssh/ship-backup`. On the VPS for `takeback`: `MAIN_HOST=USERSERVER` and its key.
 
@@ -124,13 +134,11 @@ Undo: delete the line from authorized_keys (key stops working at once). `ssh -i 
 
 The clock and hub units are drafts (`modules/clock/clock.service`, `clock.timer`, `modules/hub/claude-hub.service`, installed by `wiki/queue/1983.steps`, #1983). The two VPS user units are real (#2093): `modules/restore/units/` with the installer `modules/restore/install-vps-user-units.sh`. What is needed and where:
 
-| unit | host | kind |
-|------|------|------|
-| hub service | main | system |
-| clock timer (15 min) | main | system |
-| deadman-check timer (1 min) | VPS | user |
-| preflight timer (daily) | VPS | user |
-| restore-hub (on demand) | VPS | none, run by hand |
+- hub service: main host, system unit.
+- clock timer (15 min): main host, system.
+- deadman-check timer (1 min): VPS, user.
+- preflight timer (daily): VPS, user.
+- restore-hub (on demand): VPS, no unit, run by hand.
 
 System units (main host, #2146): the installer `modules/restore/install-main-host-units.sh` (root, idempotent) installs the clock drop-in `jobs.conf` so the tick runs `ship-backup` and the third-watcher ping, makes `/var/lib/clock/jobs` and `/var/lib/clock/ship-backup`, daemon-reloads and enables `clock.timer`. The deadman and preflight units are VPS user units (below), not main-host ones. The sudo plan is `wiki/queue/2146.steps`: eleven pinned `gsu-file` lines (ship-backup, `hub/backup.py`, the clock tick, jobs and drop-in, the installer) and one installer call. Needs the allowlist prefixes of that card first. Order: the hub install (#1983) and the clock socket fix (#2073) first, then `/etc/clock/jobs.env`, then this plan. If `jobs.env` is missing the installer still installs and prints `jobs.env missing: ship-backup will fail each tick until it exists`; the job then fails loudly on every tick and posts a pain until the file exists.
 
@@ -187,8 +195,8 @@ Account email and address stay out of the repo.
 On the VPS:
 
 ```
-$R/modules/restore/restore-hub \
-  --preflight
+H=$R/modules/restore/restore-hub
+$H --preflight
 ```
 
 Check: exit 0 and all lines ok. Undo: nothing to undo (starts nothing).

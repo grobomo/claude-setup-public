@@ -1,3 +1,4 @@
+# path-audit: needs
 # Appends one row to flow.jsonl (workers every run, PR rates every 15 min)
 # and runs the alarm actions (#1598). No AI. claude-wake reads the alarms.
 # Installed by install-continuous-work.sh into ~/.config/systemd/user/.

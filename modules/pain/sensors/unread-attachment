@@ -1,0 +1,30 @@
+#!/usr/bin/env python3
+"""Sensor unread_attachment (RCA 0025, #2284). Exit 0 = no attachment is unread.
+Reads PAIN_ATTACHMENTS_FILE: JSON {"now": EPOCH, "hours": N,
+"messages": [{"id", "ts": EPOCH, "attachments": [NAME, ...]}],
+"opened": [{"message": ID, "attachment": NAME}]}. Read only. Exit 1 when an
+inbound message older than N hours lists an attachment that no task opened
+(younger messages get the grace period). Missing or bad input -> exit 1 (the
+pain cannot be shown gone). Arg 1 is ignored.
+Raise call (run by the responder, not here):
+  pain-raise --source rca.0025 --kind unread_attachment --subject "issue screenshots"
+"""
+import json, os, sys
+
+try:
+    with open(os.environ["PAIN_ATTACHMENTS_FILE"]) as f:
+        d = json.load(f)
+    now, hours = float(d["now"]), float(d["hours"])
+    opened = {(str(o["message"]), o["attachment"]) for o in d["opened"]}
+    late = []
+    for m in d["messages"]:
+        if now - float(m["ts"]) < hours * 3600:
+            continue
+        late += ["%s/%s" % (m["id"], a) for a in m["attachments"]
+                 if (str(m["id"]), a) not in opened]
+except (KeyError, OSError, ValueError, TypeError):
+    sys.exit(1)
+if late:
+    print("unread attachment: " + " ".join(late)[:500])
+    sys.exit(1)
+sys.exit(0)

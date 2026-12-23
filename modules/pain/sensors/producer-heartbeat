@@ -1,0 +1,19 @@
+#!/usr/bin/env python3
+"""Sensor producer_stale (#2301, Phase 3 step 7). The producer
+(tools/fill-pain-inputs) touches PAIN_HEARTBEAT_FILE each run; a dead
+producer leaves old input files that would keep cases open. Exit 0 = the
+stamp's mtime is at most PAIN_HEARTBEAT_MAX_MIN (default 10) minutes old,
+2 = older (pain), 1 = file missing or setting bad. Read only, no network."""
+import os, sys, time
+
+try:
+    limit = int(os.environ.get("PAIN_HEARTBEAT_MAX_MIN", "10")) * 60
+    age = time.time() - os.stat(os.environ["PAIN_HEARTBEAT_FILE"]).st_mtime
+except (KeyError, OSError, ValueError):
+    sys.exit(1)
+if limit < 0:
+    sys.exit(1)
+if age > limit:
+    print("producer stamp %d min old" % (age // 60))
+    sys.exit(2)
+sys.exit(0)

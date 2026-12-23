@@ -8,6 +8,9 @@ import sys
 import tempfile
 import unittest
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "modules", "phase5"))
+import events_export as x  # noqa: E402
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..")
 EXPORT = os.path.join(ROOT, "tools", "phase5-export-events")
@@ -47,8 +50,15 @@ def seed(d):
 
 
 def run(*a, env=None):
-    e = dict(os.environ, **(env or {}))
-    return subprocess.run(["bash"] + list(a), capture_output=True, text=True, env=e)
+    # Never read the host's state: default STATE_DIR/BOARD_CONFIG to a
+    # throwaway dir (#2293); callers may override.
+    tmp = tempfile.mkdtemp()
+    try:
+        e = dict(os.environ, STATE_DIR=tmp, BOARD_CONFIG=os.path.join(tmp, "none.env"))
+        e.update(env or {})
+        return subprocess.run(["bash"] + list(a), capture_output=True, text=True, env=e)
+    finally:
+        shutil.rmtree(tmp, True)
 
 
 class T(unittest.TestCase):
@@ -106,14 +116,16 @@ class T(unittest.TestCase):
         p = os.path.join(self.d, "secretary.db")
         c = sqlite3.connect(p)
         c.executescript("""
-        CREATE TABLE items(id INTEGER PRIMARY KEY, issue INTEGER, created TEXT, repo TEXT);
+        CREATE TABLE items(id INTEGER PRIMARY KEY, issue INTEGER, created TEXT, repo TEXT,
+          kind TEXT DEFAULT 'comment', closed_at TEXT);
         CREATE TABLE outbox(id INTEGER PRIMARY KEY, item INTEGER, issue INTEGER,
           body TEXT, created TEXT, sent_at TEXT, repo TEXT);""")
         for n in range(1, 4):  # routed log keys c1.. are text; here plain ids 7, 8
             pass
         t = T0 + 100
-        c.execute("INSERT INTO items VALUES(7,5,?,'r')", (iso(t),))
-        c.execute("INSERT INTO items VALUES(8,5,?,'r')", (iso(t + 500),))
+        c.execute("INSERT INTO items VALUES(7,5,?,'r','comment',?)", (iso(t), iso(t + 70)))
+        c.execute("INSERT INTO items VALUES(8,5,?,'r','comment',NULL)", (iso(t + 500),))
+        c.execute("INSERT INTO items VALUES(9,0,?,NULL,'alert',NULL)", (iso(t),))  # system kind
         c.execute("INSERT INTO outbox VALUES(1,?,5,'ok',?,?,'r')",
                   (8 if wrong_key else 7, iso(t + 10), iso(t + 70)))
         c.execute("INSERT INTO outbox VALUES(2,NULL,5,'q <!-- ask: ok|problem -->',?,?,'r')",
@@ -139,11 +151,15 @@ class T(unittest.TestCase):
         self.export()
         got = sorted((e["type"], e["at"], json.dumps(e["data"], sort_keys=True)) for e in self.events())
         self.assertEqual(got, sorted([
-            ("msg_in", t, '{"key": "7"}'),
+            ("msg_in", t, '{"key": "7"}'),  # routed log and items row: one line
+            ("user_wait", t, '{"item": "i7"}'),
+            ("user_done", t + 70, '{"item": "i7"}'),
+            ("msg_in", t + 500, '{"key": "8"}'),
+            ("user_wait", t + 500, '{"item": "i8"}'),
             ("reply_sent", t + 70, '{"key": "7"}'),
-            ("user_wait", t + 120, '{"item": "o2"}'),
-            ("user_done", t + 500, '{"item": "o2"}'),
-            ("user_wait", t + 130, '{"item": "o3"}'),
+            ("ask_wait", t + 120, '{"item": "o2"}'),
+            ("ask_done", t + 500, '{"item": "o2"}'),
+            ("ask_wait", t + 130, '{"item": "o3"}'),
         ]))
         first = open(self.out).read()
         self.export()
@@ -161,7 +177,9 @@ class T(unittest.TestCase):
         import sqlite3
         p = os.path.join(self.d, "s.db")
         c = sqlite3.connect(p)
-        c.executescript("CREATE TABLE outbox(id INTEGER PRIMARY KEY, item INTEGER, issue INTEGER,"
+        c.executescript("CREATE TABLE items(id INTEGER PRIMARY KEY, kind TEXT, created TEXT,"
+                        " closed_at TEXT);"
+                        "CREATE TABLE outbox(id INTEGER PRIMARY KEY, item INTEGER, issue INTEGER,"
                         " body TEXT, created TEXT, sent_at TEXT, repo TEXT);")
         log = []
         for n in range(1, 31):
@@ -177,6 +195,81 @@ class T(unittest.TestCase):
         r = run(MEASURE, "--targets", "--now", str(T0 + DAY), env={"PHASE5_EVENTS": self.out})
         self.assertIn("reply: p95=60 s", r.stdout)
         self.assertNotIn("too few", r.stdout.split("reply:")[1].splitlines()[0])
+
+    def test_reply_p95_from_items_without_routed_log(self):
+        """#2254: most user items are never routed to a worker; msg_in must
+        come from items, else reply has n=0 (live phase5-measure)."""
+        import sqlite3
+        p = os.path.join(self.d, "u.db")
+        c = sqlite3.connect(p)
+        c.executescript("CREATE TABLE items(id INTEGER PRIMARY KEY, kind TEXT, issue INTEGER,"
+                        " created TEXT, closed_at TEXT, repo TEXT);"
+                        "CREATE TABLE outbox(id INTEGER PRIMARY KEY, item INTEGER, issue INTEGER,"
+                        " body TEXT, created TEXT, sent_at TEXT, repo TEXT);")
+        for n in range(1, 26):
+            t = T0 + n * 600
+            c.execute("INSERT INTO items VALUES(?,?,5,?,?,'r')",
+                      (n, x.USER_KINDS[n % len(x.USER_KINDS)], iso(t), iso(t + 60)))
+            c.execute("INSERT INTO outbox VALUES(?,?,5,'x',?,?,'r')", (n, n, iso(t), iso(t + 60)))
+        c.execute("INSERT INTO items VALUES(99,'alert',0,?,NULL,NULL)", (iso(T0),))  # not the user's
+        c.execute("INSERT INTO outbox VALUES(99,NULL,5,'q <!-- ask: ok -->',?,?,'r')",
+                  (iso(T0), iso(T0)))  # open ask: not a user item
+        c.commit()
+        c.close()
+        open(self.l, "w").write("")  # no routed log at all
+        json.dump({"entries": []}, open(self.j, "w"))
+        self.db = p
+        self.export()
+        r = run(MEASURE, "--targets", "--now", str(T0 + DAY), env={"PHASE5_EVENTS": self.out})
+        self.assertIn("reply: p95=60 s (n=25", r.stdout)
+        self.assertIn("oldest user item: 60 s", r.stdout)
+
+    def test_pr_repo_needs_user_tag(self):
+        """#2254: worker PR reports are untagged owner comments on the PR
+        repo; only "[user" bodies there are the user's (live DB, PR 1962)."""
+        rows = [  # kind, repo, body, user's?
+            ("comment", "o/pub", "worker report item 5430 Done: E2", False),
+            ("issue", "o/pub", "no tag", False),
+            ("edit", "o/pub", "x [user] later", False),
+            ("comment", "o/pub", "[user] please fix", True),
+            ("issue", "o/pub", "  [user via app] new", True),
+            ("edit", "o/pub", "[user] edited", True),
+            ("comment", "o/board", "no tag", True),
+            ("issue", "o/board", "no tag", True),
+            ("chat", "o/pub", "no tag", True),
+            ("sketch", None, None, True),
+            ("alert", "o/board", "[user] x", False),
+        ]
+        for kind, repo, body, want in rows:
+            self.assertEqual(x.is_user_item(kind, repo, body, "o/pub"), want, (kind, repo, body))
+        self.assertTrue(x.is_user_item("comment", "o/pub", "no tag", ""))  # no PUBLIC_REPO
+
+    def test_pr_repo_rule_in_db_export(self):
+        import sqlite3
+        p = os.path.join(self.d, "t.db")
+        c = sqlite3.connect(p)
+        c.executescript("CREATE TABLE items(id INTEGER PRIMARY KEY, kind TEXT, issue INTEGER,"
+                        " body TEXT, created TEXT, closed_at TEXT, repo TEXT);"
+                        "CREATE TABLE outbox(id INTEGER PRIMARY KEY, item INTEGER, issue INTEGER,"
+                        " body TEXT, created TEXT, sent_at TEXT, repo TEXT);")
+        c.execute("INSERT INTO items VALUES(1,'comment',5,'worker report',?,NULL,'o/pub')", (iso(T0),))
+        c.execute("INSERT INTO items VALUES(2,'comment',5,'[user] hi',?,NULL,'o/pub')", (iso(T0),))
+        c.execute("INSERT INTO items VALUES(3,'comment',5,'hi',?,NULL,'o/board')", (iso(T0),))
+        c.commit()
+        c.close()
+        env = dict(PUBLIC_REPO="o/pub", BOARD_CONFIG=os.path.join(self.d, "none.env"))
+        old = {k: os.environ.get(k) for k in env}
+        os.environ.update(env)
+        try:
+            ev = x.from_secretary_db(p)
+        finally:
+            for k, v in old.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+        waits = sorted(e["data"]["item"] for e in ev if e["type"] == "user_wait")
+        self.assertEqual(waits, ["i2", "i3"])
+
+    def test_user_kinds_table(self):
+        self.assertEqual(set(x.USER_KINDS), {"issue", "comment", "edit", "chat", "sketch"})
 
     def test_measure_without_file_says_how(self):
         r = run(MEASURE, "--clean", "replies", env={"STATE_DIR": self.d + "/none", "PHASE5_EVENTS": ""})

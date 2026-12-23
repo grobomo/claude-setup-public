@@ -115,6 +115,23 @@ class T(unittest.TestCase):
         self.assertEqual([cutover._prio(v) for v in (0, "P2", "3", None, "high", True)],
                          [0, 2, 3, 9, 9, 9])
 
+    def test_clear_ask_hold(self):
+        """#2250: approval/user hold cleared; imported and no-task left alone."""
+        self.hub.tasks["t10"]["hold"] = "approval"
+        self.assertTrue(cutover.clear_ask_hold("s", 10))
+        self.assertNotIn("hold", self.hub.tasks["t10"])
+        self.hub.writes.clear()
+        self.assertTrue(cutover.clear_ask_hold("s", 12))  # imported: not an ask hold
+        self.assertEqual(self.hub.writes, [])
+        self.assertEqual(self.hub.tasks["t12"]["hold"], "imported")
+        self.assertFalse(cutover.clear_ask_hold("s", 99))  # no hub task
+
+    def test_clear_ask_hold_hub_error(self):
+        self.hub.tasks["t10"]["hold"] = "user"
+        self.hub.fail = {"t10"}
+        self.assertFalse(cutover.clear_ask_hold("s", 10))
+        self.assertEqual(self.hub.tasks["t10"]["hold"], "user")
+
 
 if __name__ == "__main__":
     unittest.main()

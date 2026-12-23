@@ -104,7 +104,8 @@ Cards are issues in REPO; the column is the Project's Status field.
   board news                        user's new comments + cards new on the board
   board lint                        stale cards (LINT_DAYS, 3), likely duplicates,
                                     issue state vs column (closed but not Done),
-                                    Verify cards with no QA watch (#593)
+                                    Verify cards with no QA watch (#593),
+                                    (part of #N) cards missing N's p0-of-M (#2310)
                                     since the last call (then marks them seen)
 
 Claude's own comments start with "[claude]", "[router]" or
@@ -838,6 +839,7 @@ class Board:
         # label by-claude: the secretary skips Claude's own issues
         gh("label", "create", "by-claude", "-R", repo, "--force",
            "-c", "C5DEF5", "-d", "Created by Claude (tools/board)")
+        labels = (*labels, *parent_p0_labels(repo, title, labels))  # #2310
         for l in labels:
             if P0_OF_RE.fullmatch(l): ensure_label(repo, l)  # #456
             if l == "this-host":  # #1217: the label must exist (gh fails on a missing one)
@@ -1559,6 +1561,46 @@ def manager_labels():
     return () if re.fullmatch(r"claude[2-9]", me) else (MANAGER_LABEL,)
 
 
+def parent_p0_labels(repo, title, labels):
+    """#2310: a "(part of #N)" card gets card N's p0-of-M label, else the
+    router holds it back. None when the caller passed a p0-of label.
+    add and ensure (which calls add) share it. Failure only warns."""
+    if any(P0_OF_RE.fullmatch(l) for l in labels):
+        return []
+    got = []
+    for p in dict.fromkeys(PART_OF_RE.findall(title)):
+        try:
+            have = gh("issue", "view", p, "-R", repo, "--json",
+                      "labels", "-q", ".labels[].name").split()
+        except SystemExit:
+            print(f"board: could not read #{p} labels; add its p0-of label by hand",
+                  file=sys.stderr)
+            continue
+        got += [l for l in have if P0_OF_RE.fullmatch(l) and l not in got]
+    return got
+
+
+def p0_label_gaps(every, repo="OWNER/REPO"):
+    """#2310 lint: open cards titled "(part of #N)" whose parent N has a
+    p0-of-M label they lack."""
+    labs = {i["content"]["number"]: i.get("labels") or [] for i in every}
+    out = []
+    for i in every:
+        if i.get("state") != "OPEN" or i.get("status") == "Done":
+            continue
+        mine = i.get("labels") or []
+        if any(P0_OF_RE.fullmatch(l) for l in mine):
+            continue
+        for p in dict.fromkeys(PART_OF_RE.findall(i.get("title") or "")):
+            want = [l for l in labs.get(int(p), []) if P0_OF_RE.fullmatch(l)]
+            if want:
+                n = i["content"]["number"]
+                out.append(f"#{n} is part of #{p} but lacks {want[0]}: "
+                           f"gh issue edit {n} -R {repo} --add-label {want[0]}")
+                break
+    return out
+
+
 def ensure_label(repo, name, desc="P0 sub-issue (tools/board)"):
     """#456: gh issue create fails on a missing label. Create it; an
     existing one ("already exists") is fine, any other error stops."""
@@ -2268,6 +2310,7 @@ def lint(b, days=None, now=None):
             if likely_twin((r1["title"], r1["body"]), (r2["title"], r2["body"])):
                 out.append(f"#{n1} and #{n2} look like twins (same file, same key terms): "
                            f"{r1['title']!r} / {r2['title']!r}")
+    out += p0_label_gaps(every, b.c["REPO"])  # #2310
     for line in out:
         print(line)
 

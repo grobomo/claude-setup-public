@@ -1,0 +1,17 @@
+#!/usr/bin/env python3
+"""Producer for sensor tool-crash (#2299). No periodic source (#2317): TOOL and RC come from the
+caller, so it stays argument-only. Usage: tool-crash TOOL RC [LOGFILE]
+Prints {"tool", "rc", "log": last 2000 chars of LOGFILE} (the unit's
+last exit status and output). RC must be an integer; a missing LOGFILE
+that was named -> exit 1. Read only, writes no file."""
+import json, sys
+try:
+    rc = int(sys.argv[2])
+    log = ""
+    if len(sys.argv) > 3:
+        with open(sys.argv[3], encoding="utf-8", errors="replace") as f:
+            log = f.read()[-2000:]
+    tool = sys.argv[1]
+except (IndexError, OSError, ValueError):
+    sys.exit(1)
+print(json.dumps({"tool": tool, "rc": rc, "log": log}))

@@ -1,0 +1,22 @@
+#!/bin/bash
+# Run every runner test file in its own process (#2238). One
+# `python3 -m unittest discover` mixes the files in one process and
+# fails (80 tests, 2 failures, 24 errors); each file is written to
+# run alone. Prints one line per file and one summary line.
+# Usage: run-runner-tests [DIR]   (default tests/runner)
+# Exit 0 only if every file passes and at least one file ran.
+cd "$(dirname "$0")/.." || exit 1
+dir=${1:-tests/runner}
+n=0; bad=0
+for f in "$dir"/test_*.py; do
+  [ -e "$f" ] || continue
+  n=$((n + 1))
+  out=$(timeout 120 python3 -I "$f" 2>&1); rc=$?
+  if [ $rc != 0 ]; then
+    bad=$((bad + 1)); echo "FAIL rc=$rc $f"
+    echo "$out" | tail -n 5
+  fi
+done
+if [ $n = 0 ]; then echo "FAIL: no test files in $dir"; exit 1; fi
+if [ $bad = 0 ]; then echo "ok: $n runner test files passed"; exit 0; fi
+echo "FAIL: $bad of $n runner test files failed"; exit 1

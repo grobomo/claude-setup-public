@@ -1,0 +1,23 @@
+#!/usr/bin/env python3
+"""Producer for sensor unsaved-work (#2299). Usage: unsaved-work HANDOFF LAST_RUN
+The sensor compares the mtimes of two files, so a copy must keep them.
+This producer writes no file: it prints JSON
+{"handoff": {"path", "mtime"}, "last_run": {"path", "mtime"}}
+plus an "age" in each (0 for the newer file, 2 for the older one, 0 for
+both when equal): tools/fill-pain-inputs writes each file with that
+mtime offset, so the sensor's comparison holds even though verify.py
+refuses an old file. Without args, the paths come from PAIN_HANDOFF_SRC
+and PAIN_LAST_RUN_SRC (how the writer calls it). Either file missing
+-> exit 1."""
+import json, os, sys
+try:
+    a = sys.argv[1:3] or [os.environ["PAIN_HANDOFF_SRC"], os.environ["PAIN_LAST_RUN_SRC"]]
+    out = {}
+    for key, p in (("handoff", a[0]), ("last_run", a[1])):
+        out[key] = {"path": p, "mtime": os.stat(p).st_mtime}
+except (IndexError, KeyError, OSError):
+    sys.exit(1)
+h, l = out["handoff"]["mtime"], out["last_run"]["mtime"]
+out["handoff"]["age"] = 2 if h < l else 0
+out["last_run"]["age"] = 2 if l < h else 0
+print(json.dumps(out))

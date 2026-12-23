@@ -21,6 +21,8 @@ S=/tmp/x/h.sock
 export HUB_SOCKET=$S
 tools/pain-raise --kind ci_failing \
   --source sensor.ci --subject pr-12
+tools/pain-raise --kind ci_failing \
+  --source sensor.ci --subject pr-12
 ```
 
 Output, both times (the same fingerprint):

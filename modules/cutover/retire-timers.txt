@@ -15,8 +15,8 @@ queue-ask.timer
 secretary.timer
 sweep-needs-you.timer
 task-line-writer.timer
-ux-walk-trigger.timer
 ux-walk.timer
+ux-walk-trigger.timer
 label-issue-types.timer
 finish-deploy-requests.timer
 role-agent-planner.timer
@@ -24,6 +24,7 @@ claude-usage-report.timer
 deadline-tick.timer
 render-private-wiki.timer
 snap-live-app.timer
+send-push-subs.timer
 check-disk-usage.timer
 clean-claude-scratch.timer
 prune-podman-images.timer
@@ -32,6 +33,11 @@ run-health-checks.timer
 check-manager-session.timer
 run-security-guard.timer
 renew-server-cert.timer
+phase5-builds-tick.timer
+phase5-export-events.timer
+phase5-planner-tick.timer
+phase5-review-tick.timer
+phase5-shadow-tick.timer
 brief-manager-pr.timer
 social-secretary-today.timer
 dry-run-reminder.timer

@@ -3,62 +3,26 @@
 # PATH bug class (#525, #531): a script runs a tool that lives in
 # ~/.local/bin (claude, gh) by bare name, and systemd's default
 # user PATH lacks that directory.
-#  NEEDS: must have the PATH line exactly once.
-#  OK:    audited, does not need it (reason in the PR for #535).
-# A new .service in neither list fails: audit it, then list it.
+# Each .service carries its own marker line (#2174, 0065 style):
+#  # path-audit: needs      PATH line exactly once.
+#  # path-audit: ok REASON  audited, does not need it.
+# A .service with no marker fails: audit it, then mark it.
 # Usage: sh modules/monitoring/health-checks/tests/test_unit_path_audit.sh
 set -eu
 R=${REPO_ROOT:-$(cd "$(dirname "$0")/../../../.." && pwd)}
 WANT='Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin'
-NEEDS="phase5/units/phase5-shadow-tick phase5/units/phase5-builds-tick phase5/units/phase5-review-tick phase5/units/phase5-export-events phase5/units/phase5-planner-tick restore/units/deadman-check restore/units/restore-preflight restore/units/restore-preflight-failed claude/weekly-report/weekly-report claude/continuous-work/claude-wake claude/continuous-work/claude-work
-claude/continuous-work/deploy-main claude/continuous-work/github-review
-claude/continuous-work/secretary claude/continuous-work/ux-walk claude/continuous-work/ux-walk-trigger
-claude/continuous-work/task-line-writer claude/continuous-work/sweep-needs-you
-claude/continuous-work/queue-ask claude/continuous-work/claude-route-now
-claude/continuous-work/claude-merge-sweep
-claude/continuous-work/claude-flow
-claude/continuous-work/archive-done-cards
-claude/continuous-work/log-memory-hogs claude/continuous-work/ci-health claude/continuous-work/qa-notes claude/continuous-work/gh-limit-alert
-claude/daily-reflection/label-issue-types claude/audit-manager-day/audit-manager-day
-claude/alarm-agent/alarm-agent review-agent/brief-manager-pr
-claude/role-agents/role-agent-planner claude/role-agents/finish-deploy-requests
-monitoring/health-checks/run-health-checks
-monitoring/heartbeat/send-heartbeat
-monitoring/disk-monitor/check-disk-usage monitoring/cleanups/cleanups
-monitoring/security-checks/security-checks
-comms-app/snap-live-app system/dry-run-reminder system/manager-reminders"
-OK="hub/claude-hub claude/weekly-report/weekly-report-failed backup/config-snapshot/save-personal-configs
-social-secretary/social-secretary-today
-system/maintenance/clean-own-tmp
-claude/usage/claude-usage-report
-comms-app/comms-app comms-app/comms-app-dev comms-app/render-private-wiki comms-app/deadline-tick
-monitoring/heartbeat/check-manager-session
-monitoring/disk-monitor/clean-claude-scratch
-monitoring/disk-monitor/prune-podman-images
-monitoring/disk-monitor/snapshot-disk-fill
-monitoring/security-checks/security-checks-failed
-monitoring/security-guard/run-security-guard
-monitoring/security-guard/claude-guard-root-scan
-monitoring/ssh-login-alert/login-alerts monitoring/ssh-login-alert/login-alerts-failed
-monitoring/ssh-login-alert/login-root-jobs monitoring/ssh-login-alert/login-root-jobs-failed
-network/private-ca/renew-server-cert
-browsing/forward-browser-log
-monitoring/cleanups/cleanups-failed clock/clock clock/clock-failed watchdog/watchdog watchdog/repair-run deadman/send-push-subs"
 fails=0
 for f in $(cd "$R/modules" && find . -name '*.service' | sed 's|^\./||;s|\.service$||' | sort); do
   file=$R/modules/$f.service
   n=$(grep -cxF "$WANT" "$file" || true)
-  if echo "$NEEDS" | tr ' ' '\n' | grep -qxF "$f"; then
+  m=$(grep -m1 '^# path-audit: ' "$file" | sed 's/^# path-audit: //' || true)
+  case $m in
+  needs)
     if [ "$n" = 1 ]; then echo "ok   $f has PATH once"
-    else echo "FAIL $f needs the PATH line once, has $n"; fails=$((fails+1)); fi
-  elif echo "$OK" | tr ' ' '\n' | grep -qxF "$f"; then
-    echo "ok   $f audited, no PATH needed"
-  else
-    echo "FAIL $f is not audited: add it to NEEDS or OK"; fails=$((fails+1))
-  fi
-done
-for f in $(echo "$NEEDS $OK" | tr ' ' '\n'); do
-  [ -f "$R/modules/$f.service" ] || { echo "FAIL listed but missing: $f"; fails=$((fails+1)); }
+    else echo "FAIL $f needs the PATH line once, has $n"; fails=$((fails+1)); fi ;;
+  "ok "?*) echo "ok   $f audited, no PATH needed" ;;
+  *) echo "FAIL $f is not audited: add '# path-audit: needs' or '# path-audit: ok REASON'"; fails=$((fails+1)) ;;
+  esac
 done
 echo "failed $fails"
 [ "$fails" = 0 ]

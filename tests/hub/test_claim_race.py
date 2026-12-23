@@ -3,16 +3,26 @@
 
 1. 1000 threads claim one task: exactly 1 lease (201), 999 times 409, one
    task.claimed event, one lease row.
-2. 1000 tasks, 8 workers claim them all: each task has exactly one winner.
+2. 8 workers claim every task of a list: each task has exactly one winner.
+   Default 50 tasks (CI size); CLAIM_RACE_BIG=1 runs 1000 tasks (by hand,
+   60-75 s on this host, #2264).
 3. A retried claim with the same Idempotency-Key gets the saved answer, no
    second event.
+4. Forced window (#2236): the store read is patched so two claims both read
+   before either writes. A claim that reads the state outside the lock lets
+   both win; the real one gives 201 + conflict. (1000 threads alone cannot
+   see this: the read/commit window is too small to overlap.)
 Runs a real hub on a unix socket in a temp dir. Stdlib only.
 """
 import http.client, json, os, shutil, socket, subprocess, sys, tempfile, threading, time, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "modules", "hub"))
+import hub, routes, store  # noqa: E402
 HUB = os.path.join(HERE, "..", "..", "modules", "hub", "hub.py")
 N = int(os.environ.get("CLAIM_RACE_N", "1000"))
+BIG = os.environ.get("CLAIM_RACE_BIG") == "1"
+TASKS = int(os.environ.get("CLAIM_RACE_TASKS", "1000" if BIG else "50"))
 CONNECT_S = float(os.environ.get("HUB_RACE_CONNECT_S", "90"))
 
 
@@ -48,6 +58,7 @@ class T(unittest.TestCase):
         self.proc = subprocess.Popen([sys.executable, HUB, "--socket", self.sock,
                                       "--db", os.path.join(self.dir, "hub.db"), "--test-mode"])
         self.addCleanup(lambda: (self.proc.kill(), self.proc.wait()))
+        self.t0 = time.monotonic()
         for _ in range(200):
             if os.path.exists(self.sock):
                 break
@@ -79,6 +90,10 @@ class T(unittest.TestCase):
         [t.join() for t in ts]
         return out
 
+    def tearDown(self):
+        print("\n%s: %.1f s" % (self.id().split(".")[-1], time.monotonic() - self.t0),
+              file=sys.stderr)
+
     def test_one_task_one_winner(self):
         tid = self.call("POST", "/tasks", {"title": "race"})[1]["id"]
         res = self.run_threads([
@@ -90,7 +105,7 @@ class T(unittest.TestCase):
         self.assertEqual(len(self.events("task.claimed")), 1)
 
     def test_many_tasks_eight_workers(self):
-        tids = [self.call("POST", "/tasks", {"title": "t%d" % i})[1]["id"] for i in range(N)]
+        tids = [self.call("POST", "/tasks", {"title": "t%d" % i})[1]["id"] for i in range(TASKS)]
         won = {t: [] for t in tids}
 
         def worker(w):
@@ -100,7 +115,7 @@ class T(unittest.TestCase):
                     won[t].append(w)
         self.run_threads([(lambda w=w: worker(w)) for w in range(8)])
         self.assertEqual([t for t in tids if len(won[t]) != 1], [])
-        self.assertEqual(len(self.events("task.claimed")), N)
+        self.assertEqual(len(self.events("task.claimed")), TASKS)
 
     def test_idempotent_retry(self):
         tid = self.call("POST", "/tasks", {"title": "idem"})[1]["id"]
@@ -110,6 +125,32 @@ class T(unittest.TestCase):
         self.assertEqual(a[0], 201)
         self.assertEqual(a, b)
         self.assertEqual(len(self.events("task.claimed")), 1)
+
+    def test_forced_window_two_claims(self):
+        s = store.Store(os.path.join(self.dir, "win.db"), hub.Clock())
+        r = routes.Routes(s, threading.Condition(s.lock), None)
+        tid = r.r_post_tasks("w", {}, {}, {"title": "x"})[1]["id"]
+        gate, orig = threading.Barrier(2), s.read
+
+        def slow_read(sql, args=()):
+            rows = orig(sql, args)  # read first, then wait for the other read
+            try:
+                gate.wait(timeout=3)
+            except threading.BrokenBarrierError:
+                pass  # a claim that does not read never gets here
+            return rows
+        s.read = slow_read
+        out = [None, None]
+
+        def claim(i):
+            try:
+                out[i] = r.r_post_tasks_id_claim("w%d" % i, {"id": tid}, {}, {"ttl": 600})[0]
+            except routes.HubError as e:
+                out[i] = e.code
+        ts = [threading.Thread(target=claim, args=(i,)) for i in range(2)]
+        [t.start() for t in ts]
+        [t.join() for t in ts]
+        self.assertEqual(sorted(map(str, out)), ["201", "conflict"], out)
 
 
 if __name__ == "__main__":

@@ -99,9 +99,32 @@ OK
 
 ## Gaps found (not fixed here)
 
-1. No `failover-*` scenario exists in tests/harness/scenarios/ yet, so none of the section 4 cases (stale client, old host returns, partition, self-fence, double promote, promote kill, no fence confirm, epoch lost, late backup, VPS dies, rollback, clock jump, full cycle) has a run. Owner: plan card 7. The plan's exit needs them before the phase is done.
-2. modules/restore/takeback has no epoch handling yet (`grep -c epoch` gives 0). Owner: plan card 6.
-3. `python3 -I -m unittest tests/hub/test_fence_store.py` gives an import error; it passes with `discover -s tests/hub` (the -I flag drops the test folder from the import path). Wording for later reports only.
+1. CLOSED (#2237): failover-* scenarios now exist (13 in tests/harness/scenarios/, written in #2125 and #2126; they cover the section 4 cases). Rerun on the stub, 2026-12-22, one `tests/harness/run-scenario NAME` each:
+```
+ok: failover-clock-jump
+ok: failover-double-promote
+ok failover-epoch-lost
+ok: failover-full-cycle
+ok failover-late-backup
+ok failover-no-fence-confirm
+ok failover-old-returns
+ok failover-partition
+ok: failover-promote-kill
+ok: failover-rollback
+ok failover-self-fence
+ok: failover-stale-client
+ok: failover-vps-dies
+```
+2. CLOSED (#2237): takeback bumps the epoch since #2071 (6d44e85c). `git grep -c epoch modules/restore/takeback` gives `modules/restore/takeback:18`.
+3. CLOSED (#2243). Passing run:
+
+```
+$ python3 -I -m unittest discover \
+    -s tests/hub \
+    -p 'test_fence_store.py'
+Ran 6 tests in 0.528s
+OK
+```
 
 ## Open items (manager)
 

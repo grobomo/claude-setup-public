@@ -1,0 +1,105 @@
+#!/bin/bash
+# Shared writer for the pain sensor input files (#2295, part of #1728).
+# Plan: wiki/plans/rebuild-phase-3-sensor-inputs.md (step 1).
+#
+# Producer contract: each input NAME has an executable producer at
+#   $PAIN_PRODUCERS_DIR/NAME   (default: modules/pain/producers)
+# that prints the input to stdout, exits 0 on success, and writes no file.
+# This tool runs a producer only when its input is stale, then writes the
+# output to $PAIN_INPUTS_DIR/NAME (temp file + rename, mode 0644). A producer
+# that fails (non-zero, timeout, no output file made) leaves the old file and
+# its stamp alone and does not stop the other producers. A missing producer is
+# skipped (not built yet). A last-run stamp per input is kept in
+# $PAIN_INPUTS_DIR/.stamps/NAME (its mtime); after a run the heartbeat file
+# $PAIN_INPUTS_DIR/.heartbeat is touched, whatever the producers did.
+#
+# Usage: fill-pain-inputs [--inputs-dir DIR] [--producers-dir DIR]
+# The inputs dir has no default yet (step 6 sets it): give the option or
+# PAIN_INPUTS_DIR. Exit: 0 all fine, 1 some producer failed, 2 usage.
+set -u
+here=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+
+# NAME MAX_AGE_SECONDS [PRODUCER KEY]: from the plan's Inputs list. A row with
+# PRODUCER and KEY (#2318) takes that key of the JSON object the producer
+# prints, so one producer can feed several files (state-mismatch,
+# unsaved-work). Each file keeps its own stale check. A value with "age"
+# (seconds) gets the file mtime now-age: the sensor compares the two
+# mtimes, and verify.py refuses an old file, so only the order is kept.
+# tool-crash has no row: it needs TOOL RC LOGFILE from the caller (the unit
+# that crashed), so that caller runs it and writes the file itself.
+TABLE='ci-failing 300
+main-red 300
+bad-post 300
+duplicate-post 300
+unchecked-push 300
+worker-pr-stale 300
+past-due 600
+state-mismatch-board 300 state-mismatch board
+state-mismatch-hub-tasks 300 state-mismatch hub_tasks
+unread-attachment 300
+verdict-invalid 300
+idle-with-work 120
+session-overrun 120
+guard-refused 300
+unsaved-work-handoff 300 unsaved-work handoff
+unsaved-work-last-run 300 unsaved-work last_run
+worker-unsaved 300
+data-wiped-baseline 86400'
+
+inputs=${PAIN_INPUTS_DIR:-}
+prod=${PAIN_PRODUCERS_DIR:-$here/modules/pain/producers}
+while [ $# -gt 0 ]; do
+  case $1 in
+    --inputs-dir) [ $# -ge 2 ] || { echo "usage: --inputs-dir DIR" >&2; exit 2; }
+      inputs=$2; shift 2;;
+    --producers-dir) [ $# -ge 2 ] || { echo "usage: --producers-dir DIR" >&2; exit 2; }
+      prod=$2; shift 2;;
+    *) echo "usage: fill-pain-inputs [--inputs-dir DIR] [--producers-dir DIR]" >&2
+      exit 2;;
+  esac
+done
+[ -n "$inputs" ] || { echo "fill-pain-inputs: no inputs dir (--inputs-dir or PAIN_INPUTS_DIR)" >&2; exit 2; }
+mkdir -p "$inputs/.stamps" || exit 2
+chmod 0755 "$inputs" 2>/dev/null
+
+# pick_key FILE KEY: no KEY = keep FILE. Else replace FILE by the JSON of
+# that key (fails if missing); a value with "age" sets FILE's mtime.
+pick_key() {
+  [ -n "$2" ] || return 0
+  python3 -I -c '
+import json, os, sys, time
+f, k = sys.argv[1:3]
+v = json.load(open(f))[k]
+open(f, "w").write(json.dumps(v))
+if isinstance(v, dict) and "age" in v:
+    t = time.time() - float(v["age"])
+    os.utime(f, (t, t))
+' "$1" "$2" 2>/dev/null
+}
+
+now=$(date +%s)
+rc=0
+while read -r name max pname key; do
+  p=$prod/${pname:-$name}
+  [ -x "$p" ] || { echo "skip $name: no producer"; continue; }
+  out=$inputs/$name stamp=$inputs/.stamps/$name
+  # Stale = no output, no stamp, stamp in the future, or stamp too old.
+  if [ -f "$out" ] && [ -f "$stamp" ]; then
+    age=$((now - $(stat -c %Y "$stamp")))
+    if [ "$age" -ge 0 ] && [ "$age" -lt "$max" ]; then
+      echo "fresh $name"; continue
+    fi
+  fi
+  tmp=$(mktemp "$inputs/.$name.XXXXXX") || { rc=1; continue; }
+  if timeout 60 "$p" >"$tmp" 2>/dev/null </dev/null && pick_key "$tmp" "$key"; then
+    if chmod 0644 "$tmp" && mv -f "$tmp" "$out" && touch "$stamp"; then
+      echo "filled $name"
+    else
+      rm -f "$tmp"; echo "FAIL $name: write"; rc=1
+    fi
+  else
+    rm -f "$tmp"; echo "FAIL $name: producer failed"; rc=1
+  fi
+done <<<"$TABLE"
+touch "$inputs/.heartbeat"
+exit $rc

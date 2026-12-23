@@ -8,5 +8,8 @@
 here=$(cd "$(dirname "$0")" && pwd)
 conf=${APP_CHECK_CONF:-$HOME/.config/claude-setup/app-check.env}
 [ -r "$conf" ] || { echo "skipped: no $conf (not the watcher host)"; exit 0; }
+# The old service set PATH and GH; the runner may not (#1897).
+PATH=$HOME/.local/bin:$PATH; export PATH
+GH=${GH:-$HOME/.local/bin/gh}; [ -x "$GH" ] || GH=gh; export GH
 s=${APP_CHECK_SCRIPT:-$here/../../heartbeat/check-app-from-other-host}
 exec sh "$s"

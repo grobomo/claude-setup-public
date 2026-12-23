@@ -1,3 +1,4 @@
+# path-audit: needs
 [Unit]
 Description=Run the health checks from checks.conf (claude-setup #224)
 

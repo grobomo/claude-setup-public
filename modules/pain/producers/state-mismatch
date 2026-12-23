@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""Producer for sensor state-mismatch (#2298). Prints ONE JSON object:
+{"board": {...PAIN_BOARD_FILE...}, "hub_tasks": {...PAIN_HUB_TASKS_FILE...}}.
+tools/fill-pain-inputs splits it into the two files (TABLE keys board, hub_tasks).
+Read only, each call has a timeout, no file is written. Sources (commands):
+  PAIN_HUB_TASKS_CMD  prints the hub GET /tasks body ({"tasks": [...]})
+  PAIN_BOARD_CMD      prints board cards-json: [{number, status, labels, ...}]
+  PAIN_STATUS_BLOCKS_CMD  prints the card numbers (one per line) that have a status block
+  PAIN_TASK_LINE_CMD  optional: prints the manager task line ("#N phrase")
+  PAIN_PRODUCER_TIMEOUT   seconds per call (20)
+Unset required command, failed call or bad JSON -> exit 1, no output. Never
+guesses a status block: a wrong False would raise a false pain."""
+import json, os, subprocess, sys
+
+T = float(os.environ.get("PAIN_PRODUCER_TIMEOUT", "20"))
+
+
+def run(name, required=True):
+    c = os.environ.get(name)
+    if not c:
+        if required:
+            sys.exit(1)
+        return ""
+    r = subprocess.run(c, shell=True, capture_output=True, text=True, timeout=T)
+    if r.returncode:
+        sys.exit(1)
+    return r.stdout
+
+
+try:
+    hub = json.loads(run("PAIN_HUB_TASKS_CMD"))
+    cards = json.loads(run("PAIN_BOARD_CMD"))
+    blocks = {int(x) for x in run("PAIN_STATUS_BLOCKS_CMD").split()}
+    line = run("PAIN_TASK_LINE_CMD", False).strip()
+    if not isinstance(hub.get("tasks"), list) or not isinstance(cards, list):
+        sys.exit(1)
+    board = {"task_line": line, "cards": [
+        {"card": int(c["number"]), "column": c["status"], "labels": list(c.get("labels") or []),
+         "status_block": int(c["number"]) in blocks} for c in cards]}
+except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError):
+    sys.exit(1)
+print(json.dumps({"board": board, "hub_tasks": hub}))

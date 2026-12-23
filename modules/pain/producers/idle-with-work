@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Producer for sensor idle-with-work (#2299, #2316).
+Usage: idle-with-work [STARTABLE_N WORKERS_FILE]
+No args: reads the router's tick log router-worker-ticks.jsonl in the
+state dir ($PAIN_STATE_DIR, else $XDG_STATE_HOME/claude-setup, else
+~/.local/state/claude-setup). Rows {"t", "w", "state", "queued_ok"}
+(route-cards-to-workers log_ticks). startable = queued_ok of the newest
+tick; a worker whose last row is not "busy" is idle (as flow-line's
+"free"); idleSince = the first t of its trailing run of non-busy rows.
+Args (test override): WORKERS_FILE lines SLOT STATE ISO-TIME (STATE
+idle or busy). Prints {"startable": N, "idle": [{"slot", "idleSince"}]}.
+Read only, writes no file. Missing or bad input -> exit 1."""
+import json, os, sys
+from datetime import datetime, timezone
+
+
+def state_dir():
+    d = os.environ.get("PAIN_STATE_DIR")
+    if d:
+        return d
+    base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+    return os.path.join(base, "claude-setup")
+
+
+def from_ticks(path):
+    rows = []
+    for ln in open(path, encoding="utf-8", errors="replace"):
+        try:
+            r = json.loads(ln)
+            if (isinstance(r.get("t"), (int, float)) and not isinstance(r["t"], bool)
+                    and isinstance(r.get("w"), str)):
+                rows.append(r)
+        except ValueError:
+            pass
+    if not rows:
+        raise ValueError("no tick rows")
+    rows.sort(key=lambda r: r["t"])
+    last_t = rows[-1]["t"]
+    n = next((r.get("queued_ok") for r in rows if r["t"] == last_t), 0)
+    if not isinstance(n, int) or isinstance(n, bool):
+        raise ValueError("queued_ok")
+    since, last = {}, {}
+    for r in rows:
+        w = r["w"]
+        if r.get("state") == "busy":
+            since.pop(w, None)
+        else:
+            since.setdefault(w, r["t"])
+        last[w] = r.get("state")
+    idle = [{"slot": w, "idleSince": datetime.fromtimestamp(
+        since[w], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+        for w in sorted(last) if last[w] != "busy" and w in since]
+    return n, idle
+
+
+def from_args(n, path):
+    idle = []
+    for ln in open(path):
+        if not ln.strip():
+            continue
+        slot, state, since = ln.split()
+        datetime.fromisoformat(since.replace("Z", "+00:00"))
+        if state == "idle":
+            idle.append({"slot": slot, "idleSince": since})
+        elif state != "busy":
+            raise ValueError(state)
+    return n, idle
+
+
+try:
+    if len(sys.argv) > 1:
+        n, idle = from_args(int(sys.argv[1]), sys.argv[2])
+    else:
+        n, idle = from_ticks(os.path.join(state_dir(), "router-worker-ticks.jsonl"))
+except (IndexError, OSError, ValueError):
+    sys.exit(1)
+print(json.dumps({"startable": n, "idle": idle}))

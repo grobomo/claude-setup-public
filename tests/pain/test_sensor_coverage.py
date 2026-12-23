@@ -21,6 +21,27 @@ KIND = re.compile(r"--kind[\"',\s=]+([\w.-]+)")
 SOURCE = re.compile(r"--source[\"',\s=]+([\w.-]+)")
 
 
+DOC = re.compile(r'^\s*[rRbBuUfF]{0,2}("""|\'\'\')')
+
+
+def code_lines(text, py):
+    """Lines that are code: no whole-line comments; for Python also no docstring lines (#2321)."""
+    delim = None
+    for line in re.sub(r"\\\n", " ", text).splitlines():
+        if delim:
+            if delim in line:
+                delim = None
+            continue
+        m = DOC.match(line) if py else None
+        if m:
+            if line.count(m.group(1)) % 2:
+                delim = m.group(1)
+            continue
+        if line.lstrip().startswith("#"):
+            continue
+        yield line
+
+
 def calls(root):
     """Yield (relpath, source, kind) for each pain-raise call under tools/ and modules/."""
     for top in ("tools", "modules"):
@@ -34,7 +55,7 @@ def calls(root):
                     text = open(p, encoding="utf-8").read()
                 except (UnicodeDecodeError, OSError):
                     continue
-                for line in re.sub(r"\\\n", " ", text).splitlines():
+                for line in code_lines(text, f.endswith(".py")):
                     k, s = KIND.search(line), SOURCE.search(line)
                     if CALL.search(line) and k and s:
                         yield os.path.relpath(p, root), s.group(1), k.group(1)
@@ -78,12 +99,12 @@ class Coverage(unittest.TestCase):
         print(report(cov))
         self.assertEqual(problems(ROOT, cov), [])
 
-    def _tree(self, body):
+    def _tree(self, body, name="sensor"):
         td = tempfile.TemporaryDirectory()
         self.addCleanup(td.cleanup)
         t = td.name
         os.makedirs(os.path.join(t, "tools"))
-        with open(os.path.join(t, "tools", "sensor"), "w") as f:
+        with open(os.path.join(t, "tools", name), "w") as f:
             f.write(body)
         return t
 
@@ -97,6 +118,19 @@ class Coverage(unittest.TestCase):
         # wrong kind or wrong source does not count
         self.assertEqual(coverage(self._tree(call.replace(s["kind"], "other")), one), {"0001": []})
         self.assertEqual(coverage(self._tree(call.replace(s["source"], "other")), one), {"0001": []})
+
+    def test_comment_or_docstring_call_does_not_count(self):
+        one = {"0001": SIG["0001"]}
+        s = SIG["0001"]["signal"]
+        c = "pain-raise --kind %s --source %s" % (s["kind"], s["source"])
+        sh = self._tree("#!/bin/sh\n# %s\n  # %s\ntrue\n" % (c, c))
+        self.assertEqual(coverage(sh, one), {"0001": []})
+        for body in ('"""\n%s\n"""\nx = 1\n' % c, '\'\'\'%s\n more\n\'\'\'\n' % c, '"""one line %s"""\n' % c):
+            r = self._tree(body, "sensor.py")
+            self.assertEqual(coverage(r, one), {"0001": []}, body)
+        # a real call after a closed docstring still counts
+        r = self._tree('"""doc"""\nrun("%s")\n' % c, "sensor.py")
+        self.assertEqual(coverage(r, one), {"0001": ["tools/sensor.py"]})
 
     def test_uncovered_without_file_fails(self):
         r = self._tree("true\n")

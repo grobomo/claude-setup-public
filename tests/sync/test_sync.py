@@ -96,6 +96,22 @@ class T(unittest.TestCase):
         sync.reconcile([task(1, "ready"), task(1, "ready")], b.read, b.write)
         self.assertEqual(len(b.log), 1)
 
+    def test_hold_picks_the_column(self):
+        """#2250: hold approval/user beats the state column; imported does not."""
+        for hold, col in (("approval", "Pending approval"), ("user", "Waiting on user"),
+                          ("imported", "Queued")):
+            t = dict(task(7, "ready"), hold=hold)
+            self.assertEqual(sync.want(t)[1], col, hold)
+
+    def test_cleared_hold_goes_back_to_state_column(self):
+        b = Board({7: {"column": "Pending approval", "labels": []}})
+        sync.reconcile([task(7, "ready")], b.read, b.write)
+        self.assertEqual(b.cards[7]["column"], "Queued")
+
+    def test_hold_does_not_hide_done(self):
+        t = dict(task(7, "done"), hold="approval")
+        self.assertEqual(sync.want(t)[1], "Done")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,18 @@
+#!/usr/bin/env python3
+"""Producer for sensor session-overrun (#2299). Usage: session-overrun [PS_FILE]
+Prints the claude lines of `ps -eo pid=,etimes=,comm=` (the columns the
+sensor reads). PS_FILE replaces the ps call (tests). Read only; the
+only child is ps. A ps failure -> exit 1 (never an empty "healthy")."""
+import subprocess, sys
+try:
+    if len(sys.argv) > 1:
+        text = open(sys.argv[1]).read()
+    else:
+        text = subprocess.run(["ps", "-eo", "pid=,etimes=,comm="], capture_output=True,
+                              text=True, timeout=20, check=True).stdout
+except (OSError, subprocess.SubprocessError):
+    sys.exit(1)
+for ln in text.splitlines():
+    p = ln.split()
+    if len(p) == 3 and p[2] == "claude" and p[0].isdigit() and p[1].isdigit():
+        print(ln.strip())

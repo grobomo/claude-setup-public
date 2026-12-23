@@ -5,6 +5,8 @@
 #        cutover is-new PAIR exit 0 if new or retired, else 1
 #        cutover guard PAIR WHO WHAT  exit 0 = write, 1 = skip (logs
 #          when new; BREAK_GLASS=1 writes, #1835)
+#        cutover clear-hold N  clear the approval/user hub hold of
+#          card N: sync puts it back in its state column (#2250)
 #        cutover release-builds SLOTS  JSON list of held cards on
 #          stdin; prints ids to release, one per line (#1924)
 #        cutover rehold-builds  JSON list of held ids on stdin;
@@ -94,6 +96,20 @@ try:
         print("\n".join(str(i) for i in cutover.rehold_builds(json.load(sys.stdin))))
     elif len(a) == 4 and a[0] == "guard":
         sys.exit(0 if cutover.guard(a[1], a[2], a[3]) else 1)
+    elif len(a) == 2 and a[0] == "clear-hold":
+        # #2289: check the card number before the socket, so a typo
+        # prints a usage line and never reaches the hub.
+        n = a[1].lstrip("#")
+        if not n.isdigit():
+            print("usage: cutover clear-hold N (card number, e.g. 123 or #123)",
+                  file=sys.stderr)
+            sys.exit(2)
+        try:
+            ok = cutover.clear_ask_hold(sock(), int(n))
+        except OSError as e:
+            print("clear-hold: %s" % e)
+            ok = False
+        sys.exit(0 if ok else 1)
     elif len(a) == 2 and a[0] == "release-pass":
         sys.exit(release(int(a[1])))
     elif len(a) == 1 and a[0] == "rehold-pass":

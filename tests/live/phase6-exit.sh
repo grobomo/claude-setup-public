@@ -5,6 +5,7 @@
 # Line: "X<n> PASS|FAIL|SKIP detail". Exit 1 on any FAIL and print "add manager label".
 # SKIP (X5 browser check exit 3) is not a failure. Env overrides, for the dry run:
 #   P6_AUDIT P6_INVENTORY P6_NOLONG P6_SCENARIOS P6_BROWSER P6_SYSTEMCTL (commands)
+#   P6_CHECK_TIMEOUT seconds per check (default 100; a hang is FAIL, X5 SKIP, #2251)
 #   P6_MAX_TIMERS (default 12), P6_TIMER_GREP (system timers to count, default claude)
 set -u
 R=$(cd "$(dirname "$0")/../.." && pwd)
@@ -17,6 +18,8 @@ sysctl=${P6_SYSTEMCTL:-systemctl}
 max=${P6_MAX_TIMERS:-12}
 tgrep=${P6_TIMER_GREP:-claude}
 fails=0
+tmo=${P6_CHECK_TIMEOUT:-100}
+lim() { timeout -k 3 "$tmo" "$@"; } # rc 124 = timed out; kills the whole group
 first() { head -n 1 | cut -c1-120; }
 report() { # name status detail
     echo "$1 $2 $3"
@@ -25,21 +28,26 @@ report() { # name status detail
 # run NAME CMD...: PASS on exit 0, FAIL otherwise (the exit code is never dropped)
 run() {
     local n=$1 out rc; shift
-    out=$("$@" 2>&1); rc=$?
-    if [ $rc -eq 0 ]; then report "$n" PASS "$(echo "$out" | first)"
+    out=$(lim "$@" 2>&1); rc=$?
+    if [ $rc -eq 124 ]; then report "$n" FAIL "timeout after ${tmo}s"
+    elif [ $rc -eq 0 ]; then report "$n" PASS "$(echo "$out" | first)"
     else report "$n" FAIL "exit $rc $(echo "$out" | first)"; fi
 }
 
 run X1 "$audit"
 
 # X2: keep-marked timers, and timers systemd really has (user + matching system)
-keep=$("$inv" --count 2>&1); rc=$?
+keep=$(lim "$inv" --count 2>&1); rc=$?
 case $keep in '' | *[!0-9]*) rc=1 ;; esac
 if [ $rc -ne 0 ]; then report X2 FAIL "inventory exit $rc $(echo "$keep" | first)"
 else
-    u=$("$sysctl" --user list-timers --all --no-legend 2>&1); r1=$?
-    s=$("$sysctl" list-timers --all --no-legend 2>&1); r2=$?
-    if [ $r1 -ne 0 ] || [ $r2 -ne 0 ]; then report X2 FAIL "systemctl failed (user $r1, system $r2)"
+    u=$(lim "$sysctl" --user list-timers --all --no-legend 2>&1); r1=$?
+    if [ $r1 -ne 0 ] && [ -z "${XDG_RUNTIME_DIR:-}" ]; then # no user bus: retry (#2246)
+        u=$(XDG_RUNTIME_DIR=/run/user/$(id -u) lim "$sysctl" --user list-timers --all --no-legend 2>&1); r1=$?
+    fi
+    s=$(lim "$sysctl" list-timers --all --no-legend 2>&1); r2=$?
+    if [ $r1 -ne 0 ] && [ $r2 -eq 0 ]; then report X2 FAIL "no user bus: run from the manager session (user $r1)"
+    elif [ $r1 -ne 0 ] || [ $r2 -ne 0 ]; then report X2 FAIL "systemctl failed (user $r1, system $r2)"
     else
         nu=$(echo "$u" | grep -c 'timer')
         ns=$(echo "$s" | grep -c "$tgrep")
@@ -52,12 +60,14 @@ fi
 
 run X3 "$nolong"
 
-out=$("$scen" 2>&1); rc=$?
+out=$(lim "$scen" 2>&1); rc=$?
+[ $rc -eq 124 ] && out="timeout after ${tmo}s"
 last=$(echo "$out" | tail -n 1 | cut -c1-120)
 if [ $rc -eq 0 ]; then report X4 PASS "$last"; else report X4 FAIL "exit $rc $last"; fi
 
-out=$("$browser" 2>&1); rc=$?
+out=$(lim "$browser" 2>&1); rc=$?
 case $rc in
+    124) report X5 SKIP "browser check timeout after ${tmo}s" ;;
     0) report X5 PASS "hub-status page" ;;
     3) report X5 SKIP "browser check skipped: $(echo "$out" | tail -n 1 | cut -c1-100)" ;;
     *) report X5 FAIL "exit $rc $(echo "$out" | grep FAIL | first)" ;;

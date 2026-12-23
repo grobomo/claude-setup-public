@@ -1,3 +1,4 @@
+# path-audit: ok audited in #535, no bare ~/.local/bin tool
 [Unit]
 Description=Comms web app, DEV copy: own state, ports and banner (claude-setup #1436, plan wiki/plans/versioning-and-releases.md)
 After=network-online.target

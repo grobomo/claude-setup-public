@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""Sensor tool_crash (#2281). Exit 0 = the last run of a router or dispatch
+tool did not crash. Reads PAIN_TOOL_RESULT_FILE: JSON {"tool": "tools/route-prs",
+"rc": 0, "log": "last output"} (a unit result or run-log summary). Crash = rc
+nonzero or a Python traceback in the log. Only tools/route-* and
+tools/dispatch* count; any other tool -> exit 0. Missing or bad input -> exit 1
+(the pain cannot be shown gone). Arg 1 (case id) is ignored.
+Read only, unless PAIN_RAISE=1 (the detector run): then a crash raises one
+pain signal with the RCA's source (PAIN_CMD overrides tools/pain-raise)."""
+import json, os, subprocess, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAIN_CMD = os.environ.get("PAIN_CMD") or os.path.join(HERE, "..", "..", "..", "tools", "pain-raise")
+# one call per RCA: the coverage test reads --kind and --source off the line
+RAISE = {
+    "route-prs": [PAIN_CMD, "--kind", "tool_crash", "--source", "rca.0018", "--retry-s", "0"],
+    "route-cards-to-workers": [PAIN_CMD, "--kind", "tool_crash", "--source", "rca.0020", "--retry-s", "0"],
+}
+
+try:
+    with open(os.environ["PAIN_TOOL_RESULT_FILE"]) as f:
+        r = json.load(f)
+    tool = r["tool"]
+    rc = int(r["rc"])
+    log = str(r.get("log", ""))
+    if not isinstance(tool, str):
+        raise TypeError
+except (KeyError, OSError, ValueError, TypeError, AttributeError):
+    sys.exit(1)
+name = os.path.basename(tool)
+if not (name.startswith("route-") or name.startswith("dispatch")):
+    sys.exit(0)
+if rc == 0 and "Traceback (most recent call last)" not in log:
+    sys.exit(0)
+why = "rc %d" % rc if rc else "traceback"
+print("%s crashed: %s" % (tool, why))
+if os.environ.get("PAIN_RAISE") == "1":
+    cmd = RAISE.get(name)
+    if cmd:
+        try:
+            subprocess.run(cmd + ["--subject", tool, "--severity", "2", "--evidence", (why + ": " + log)[-1000:]],
+                           capture_output=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            pass
+sys.exit(1)

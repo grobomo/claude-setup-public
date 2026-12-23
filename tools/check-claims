@@ -24,7 +24,10 @@ model is told to ignore commands inside. At most 15 claims, so at most
 "..." string (20+ chars, optional "(evidence N)" tag) found verbatim in
 its evidence passes with no call, counted in "verbatim" (#1847). So does
 a reply line that is a whole copy of a line in its evidence, 20+ chars
-after a bullet and "(evidence N)" are stripped (#2101).
+after a bullet and "(evidence N)" are stripped (#2101). Before the model runs, code drops each reply line that is only
+such a quote plus "(evidence N)", when the quote is word for word in
+entry N of the Evidence:/Sources: lines; the extractor never sees it, so
+it cannot reword it (#2252).
 
 Evidence entry kinds: OWNER/REPO#N (gh), a commit sha (git, in this
 repo), a file path or path:line (inside the repo or the state dir), an
@@ -248,15 +251,21 @@ LINE_BULLET = re.compile(r'\s*[-*+]\s+')
 
 def whole_line_copy(quote, evidence, text):
     """True if every reply line holding QUOTE, minus a bullet and a
-    "(evidence N)" tag, is 20+ chars and is in EVIDENCE whole (#2101).
+    "(evidence N)" tag, is 20+ chars and equals one whole EVIDENCE line (#2101, #2111);
+    one pair of quote marks around it is dropped.
     Whole line only: a sub-span could drop a "not" (lesson 1617)."""
-    q, ev = norm(quote), norm(evidence)
+    q = norm(quote)
+    ev = {norm(LINE_TAG.sub("", LINE_BULLET.sub("", e, count=1)))
+          for e in evidence.splitlines()}
     lines = [l for l in text.splitlines() if q and q in norm(l)]
     if not lines:
         return False
     for l in lines:
         l = LINE_TAG.sub("", LINE_BULLET.sub("", l, count=1))
-        if len(norm(l)) < 20 or norm(l) not in ev:
+        l = norm(l)
+        if l[:1] in "\"\u201c" and l[-1:] in "\"\u201d" and len(l) > 1:
+            l = l[1:-1].strip()  # one pair of quote marks
+        if len(l) < 20 or l not in ev:
             return False
     return True
 
@@ -268,6 +277,32 @@ def verbatim(quote, evidence, text=""):
     if m and norm(m.group(1)) in norm(evidence):
         return True
     return whole_line_copy(quote, evidence, text)
+
+
+PRE_TAG = re.compile(r'\(evidence\s*(\d+)\)')
+
+
+def prepass(text):
+    """-> (TEXT without the pure-quote lines proven in code, count).
+    A line that is only a 20+ char "..." quote and "(evidence N)", whose
+    quote is word for word in entry N of the Evidence:/Sources: lines,
+    needs no model: the extractor must not reword it into a claim
+    (#2252). Anything else, or unresolvable evidence, stays in TEXT."""
+    entries, keep, n, cache = evidence_entries(text), [], 0, {}
+    for line in text.splitlines():
+        m, t = PURE_QUOTE.fullmatch(line), PRE_TAG.search(line)
+        i = int(t.group(1)) if t else 0
+        if m and t and 1 <= i <= len(entries):
+            if i not in cache:
+                try:
+                    cache[i] = load_evidence(entries[i - 1])
+                except Refuse:
+                    cache[i] = None
+            if cache[i] is not None and norm(m.group(1)) in norm(cache[i]):
+                n += 1
+                continue
+        keep.append(line)
+    return "\n".join(keep), n
 
 
 def public_host(host):
@@ -429,6 +464,9 @@ def check(text):
         return ["reply too long to check (%d bytes)" % len(text)], 0, False
     if not text.strip():
         return [], 0, False
+    global VERBATIM
+    text, pre = prepass(text)
+    VERBATIM += pre
     try:
         pairs = parse_claims(call_model(
             LIST_PROMPT, "%s\n%s\n%s\n" % (BEGIN, text, END)), text)
@@ -438,7 +476,6 @@ def check(text):
         return ["%d claims, the limit is %d: split the reply"
                 % (len(pairs), MAX_CLAIMS)], len(pairs), False
     reasons, unchecked = [], False
-    global VERBATIM
     for claim, entry, quote in pairs:
         if not entry:
             reasons.append("no evidence entry: %s" % claim)

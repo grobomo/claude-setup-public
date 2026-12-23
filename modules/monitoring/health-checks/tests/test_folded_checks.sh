@@ -14,7 +14,13 @@ check "conf: claude-code-verify 24h card" \
   'grep -Eq "^claude-code-verify +24h +card +- +check-claude-code-verify.sh" "$D/checks.conf"'
 # The runner accepts the real conf (every line parses, scripts exist).
 check "runner lists both checks from the real conf" \
-  'python3 -I "$D/run-health-checks.py" --help >/dev/null 2>&1 || true; for n in app-from-other-host claude-code-verify; do s=$(awk -v n=$n "\$1==n{print \$5}" "$D/checks.conf"); [ -f "$D/checks/$s" ] || exit 1; done'
+  'for n in app-from-other-host claude-code-verify; do s=$(awk -v n=$n "\$1==n{print \$5}" "$D/checks.conf"); [ -f "$D/checks/$s" ] || exit 1; done'
+
+# app wrapper gives the script a GH and a PATH with ~/.local/bin (#1897)
+printf '#!/bin/sh\necho "GH=$GH PATH=$PATH"\n' > "$T/envs"
+echo "APP_CHECK_URL=x" > "$T/e.env"
+env -u GH PATH=/usr/bin:/bin HOME=/h APP_CHECK_CONF="$T/e.env" APP_CHECK_SCRIPT="$T/envs" sh "$D/checks/check-app-from-other-host.sh" >"$T/o" 2>&1
+check "app: wrapper sets GH and PATH" 'grep -q "GH=gh PATH=/h/.local/bin:" "$T/o"'
 
 # app wrapper: no config -> skip rc 0
 APP_CHECK_CONF=$T/none sh "$D/checks/check-app-from-other-host.sh" >"$T/o" 2>&1

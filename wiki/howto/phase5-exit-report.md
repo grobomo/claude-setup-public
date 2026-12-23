@@ -67,7 +67,28 @@ Owner of every row: the manager, on the measure day (plan step 18, day 11). Base
 | busy>=80% | ~17% | waiting |
 | user item<60m | ? | waiting |
 
-The merge base is PR opened to merged (a proxy), the busy base is one worker only; both are explained in the baseline report. Paste the real `tools/phase5-measure --targets` output here, unwrapped lines kept.
+The merge base is PR opened to merged (a proxy), the busy base is one worker only; both are explained in the baseline report. Real output of `tools/phase5-measure --targets`, run read-only on a worker clone of main on 2026-12-22 (#2239), unwrapped:
+
+```
+$ tools/phase5-measure --targets
+phase5-measure: no events file
+  (run tools/phase5-export-events)
+exit 1
+```
+
+The tool printed the path on one line (a state dir under the user home, left out here); it is split in two for 38 columns. A worker clone has no hub socket and no events file, so no target number exists: every Live cell stays waiting. The manager runs `tools/phase5-export-events` on the live host, then this command, and pastes that output instead.
+
+Baseline cells still '?': reply p95<30m and user item<60m. `tools/measure-reply-wait` (#2247) now measures both from card comments (read-only `gh api`). Real run on a worker clone, 2026-12-22, unwrapped:
+
+```
+$ tools/measure-reply-wait --hours 168
+cannot read OWNER/BOARD: gh rc 1
+exit 1
+```
+
+Reason the cells stay '?': a worker token cannot read the private board repo (404), so no number exists here. The manager runs `tools/measure-reply-wait --hours 168` on the live host and pastes the two lines ("reply:" and "waiting:") into the Base column. Under 20 samples the tool prints count and max only, never a p95.
+
+- merge (p90 441m) and busy (~17%) have a baseline, but it is a proxy (see the baseline report).
 
 ## Clean-day tables (waiting)
 
@@ -81,5 +102,5 @@ Owner: the manager, one run per pair after its 3 clean days: `tools/phase5-measu
 
 - Run the 24 h targets on the real host and paste them above.
 - Run and paste the three clean-day tables.
-- Fill the "?" baseline cells (reply time, user item age) if the Phase 0 gap closes (`tools/measure-worker-busy`, spike report "Data gaps" item 3).
+- Fill the "?" baseline cells (reply time, user item age) with `tools/measure-reply-wait --hours 168` (live host; a worker token cannot read the board).
 - Post this page with wiki/reports/rebuild-phase-5.md on #1728.

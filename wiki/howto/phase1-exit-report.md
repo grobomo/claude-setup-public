@@ -40,7 +40,40 @@ $ run-scenario --target hub \
 ok: all steps and checks passed
 ```
 
-The default target is the stub. The plan also wants the scenario to fail on a mutated expiry; that mutation was not rerun here.
+The default target is the stub. The
+plan also wants the scenario to fail
+on a mutated expiry. Rerun (#2248),
+one at a time under nice, with
+tools/run-mutation (mutates a temp
+copy). The mutant moves the clock
+back, so no lease ever expires.
+
+```
+$ run-mutation modules/hub/routes.py \
+    "expires_at <= ?" \
+    "expires_at <= ? - 999999999" \
+    -- run-scenario --target hub \
+    lease-expires
+CAUGHT
+  FAIL: expect 1: GET /tasks/{t.id}
+$ run-mutation \
+    modules/hub/stub/hub-stub.py \
+    'if ls["expires_at"] <= now:' \
+    'if ls["expires_at"] <= now
+       - 999999999:' \
+    -- run-scenario lease-expires
+CAUGHT
+  FAIL: expect 1: GET /tasks/{t.id}
+```
+
+(The stub mutant is one line in the
+real command.) Each mutant fails only
+its own target: the stub mutant with
+--target hub, and the hub mutant on
+the stub, both print NOT CAUGHT (ok:
+all steps and checks passed). The
+unmutated runs above pass on both
+targets.
 
 ## E3 first RCA scenarios (0009 handoff lost, 0014 many writers)
 
@@ -106,8 +139,21 @@ PASS: backup under load, restore, read
 1. Claim race took 65 s, above the 30 s mark in the plan's risks. The host has about 1 GB RAM and shared load, so it may be the host. Decide: accept, or tune before Phase 4.
 2. `lease-expires` has no `old-model/`, so `--target old-model` skips (exit 77). Its "fails on a mutated expiry" proof lives in the step 2 card, not in this run.
 3. Not rerun: the mutation checks (event skipped, read-then-write claim, `synchronous=OFF`, plain file copy) and the 10 claim runs in a row. Each ran once.
-4. `systemd-analyze verify` of the hub unit was not run (step 7 item, no sudo-free proof here).
+   Rerun: wiki/reports/phase1-mutation-rerun.md (#2231): 3 of 4 mutants caught, the read-then-write claim survives test_claim_race.py; 10 of 10 claim runs pass, 60 to 75 s.
+4. CLOSED (#2245): `systemd-analyze verify` of the hub unit was not run (step 7 item, no sudo-free proof here). Now proven without sudo: tests/test_install_hub.sh runs it on modules/hub/claude-hub.service. Passing run, 2026-12-22, main 7acc5d5d, `bash tests/test_install_hub.sh` (tail):
+
+```
+ok: systemd-analyze verify clean ()
+ok: socket 0660
+ok: socket group is the hub's group
+ok: own token accepted
+ok: unknown token 401
+ok: contract tests on unit-style
+    hub (rc 0)
+PASS
+```
 5. The plan's open questions (handoff as journal entry; 8 workers x 1000 claims in CI) are not answered in the repo.
+Gap 5 part 1 CLOSED (#2265): handoff as journal entry is answered in [decision 0183](../decisions/0183-phase1-handoff-as-journal-entry.md). The 8 workers x 1000 claims CI question stays open.
 
 ## Open items
 

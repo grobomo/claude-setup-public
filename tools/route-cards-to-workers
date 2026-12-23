@@ -2035,7 +2035,7 @@ def assignment_check(cards):
         r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "check-assignment-consistency"),
                             "--cards", f], capture_output=True, text=True, timeout=60, env=e)
     if r.returncode:
-        raise RuntimeError("check-assignment-consistency rc=%d: %s" % (r.returncode, r.stderr.strip()[:120]))
+        raise RuntimeError("check-assignment-consistency rc=%d: %s" % (r.returncode, error_tail(r.stderr, r.stdout)))
     print(r.stdout.strip())
 
 
@@ -2244,9 +2244,27 @@ class Router:
             if now - since[n] < grace:
                 continue
             ws = list(dict.fromkeys(([x["agent"]] if x.get("agent") else []) + self.workers))
-            found = [self.prs(w, n) for w in ws]
-            if any(f is None or f for f in found):
-                continue  # an open PR (or a failed lookup): not an orphan
+            found = [self.prs(w, n, since=0) for w in ws]  # since=0: merged too (#2065)
+            if any(f is None for f in found):
+                continue  # a failed lookup: keep the card
+            allp = [p for f in found for p in f]
+            if any(p.get("state") == "OPEN" for p in allp):
+                continue  # an open PR: not an orphan
+            full = [p for p in allp if p.get("state") == "MERGED"
+                    and (p.get("title") or "").startswith(f"#{n} ")
+                    and not is_partial(p.get("title"))]
+            if full:
+                # #2065: a merged full PR means done (as in start, #2019):
+                # board verify, never back to Queued (card 2052 was
+                # redone after a hand merge). A failed verify keeps the card.
+                print(f"#{n}: in Now, full PR {full[0]['url']} merged -> verify (#2065)")
+                try:
+                    self.act("verify-merged", n, full[0]["url"])
+                    self.act("note", n, f"PR {full[0]['url']} for this card is merged: moved to Verify.")
+                    self.c.execute("DELETE FROM now_orphans WHERE card=?", (n,))
+                except RuntimeError as e:
+                    print(f"#{n}: verify of merged PR failed ({str(e)[:100]}) -> kept in Now")
+                continue
             print(f"#{n}: in Now with no route, no open PR for {now - since[n]} s -> Queued (#1756)")
             self.act("note", n, "in Now with no running route and no open PR;"
                                 " card back to Queued so the rest of its work is routed")
@@ -2405,7 +2423,7 @@ class Router:
         prompt = run(cmd, w, n, *extra, extra_env={"ROUTE_PROMPT_ONLY": "1"})
         r = self.ssh(h, f"start {w} {n}", data=prompt)
         if r.returncode:
-            raise RuntimeError(f"remote start rc={r.returncode} {r.stderr.strip()[:200]}")
+            raise RuntimeError(f"remote start rc={r.returncode} {error_tail(r.stderr, r.stdout)}")
         return map(int, r.stdout.split()[-2:])
 
     def running_on(self, host):
@@ -2546,7 +2564,7 @@ class Router:
         r = subprocess.run([env("AS_WORKER", os.path.join(HERE, "as-worker")), worker, step, *cmd],
                            input=data, capture_output=True, text=True, timeout=60)
         if r.returncode:
-            raise RuntimeError(f"as-worker {worker} {step}: rc={r.returncode} {r.stderr.strip()[:150]}")
+            raise RuntimeError(f"as-worker {worker} {step}: rc={r.returncode} {error_tail(r.stderr, r.stdout)}")
 
     def notice_sweep(self, cards, p0):
         """#554: clear every notice that no longer applies: no P0 (ended,

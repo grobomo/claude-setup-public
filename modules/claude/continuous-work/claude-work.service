@@ -1,3 +1,4 @@
+# path-audit: needs
 # Starts Claude in tmux session "work" unless a Claude already runs.
 # Triggered by claude-work.timer (boot + every 5 min = autostart + watchdog).
 # Installed by install-continuous-work.sh into ~/.config/systemd/user/.

@@ -2,7 +2,8 @@
 # phase6-exit-dry-run.sh (#1856): tests tests/live/phase6-exit.sh against fixture
 # commands. Touches no host. Cases: 1 all pass, 2 each of X1..X5 failing alone
 # (must exit 1, name that check, print "add manager label"), 3 X5 skip is not red,
-# 4 systemctl failing, 5 timer count over the limit.
+# 4 systemctl failing, 5 timer count over the limit, 6 no user bus: retry with
+# XDG_RUNTIME_DIR finds it (count), 7 still no bus (FAIL with the reason, #2246).
 R=$(cd "$(dirname "$0")/../.." && pwd)
 S=${P6_SCRIPT:-$R/tests/live/phase6-exit.sh}
 W=$(mktemp -d)
@@ -13,12 +14,16 @@ mk() { printf '#!/bin/bash\n%s\n' "$2" > "$W/$1"; chmod +x "$W/$1"; }
 mk ok 'echo fine; exit 0'
 mk bad 'echo broken; exit 1'
 mk skip 'echo no memory; exit 3'
+mk hang 'sleep 999'
 mk count 'echo 8'
 mk sysok 'echo "timer-a.timer"; echo "claude-x.timer"'
 mk sysbad 'exit 1'
-env_ok() { export P6_AUDIT=$W/ok P6_INVENTORY=$W/count P6_NOLONG=$W/ok P6_SCENARIOS=$W/ok \
+# shellcheck disable=SC2016
+mk sysxdg 'case " $* " in *" --user "*) [ -n "${XDG_RUNTIME_DIR:-}" ] || exit 1;; esac; echo "claude-x.timer"'
+mk sysnobus 'case " $* " in *" --user "*) exit 1;; esac; echo "claude-x.timer"'
+env_ok() { unset P6_MAX_TIMERS; export P6_AUDIT=$W/ok P6_INVENTORY=$W/count P6_NOLONG=$W/ok P6_SCENARIOS=$W/ok \
     P6_BROWSER=$W/ok P6_SYSTEMCTL=$W/sysok; }
-go() { out=$(bash "$S" 2>&1); rc=$?; }
+go() { out=$(timeout -k 2 60 bash "$S" 2>&1); rc=$?; }
 
 env_ok; go
 [ $rc -eq 0 ] || bad "clean run exit $rc: $out"
@@ -40,6 +45,22 @@ echo "$out" | grep -q '^X5 SKIP' || bad "skip line missing: $out"
 env_ok; export P6_MAX_TIMERS=7; go
 [ $rc -eq 1 ] || bad "over limit: exit $rc"
 echo "$out" | grep -q '^X2 FAIL' || bad "over limit not failed: $out"
+
+env_ok; export P6_SYSTEMCTL=$W/sysxdg; unset XDG_RUNTIME_DIR; go
+[ $rc -eq 0 ] || bad "bus after retry: exit $rc: $out"
+echo "$out" | grep -q '^X2 PASS keep 8, systemd 2' || bad "bus after retry: no count: $out"
+
+env_ok; export P6_SYSTEMCTL=$W/sysnobus; unset XDG_RUNTIME_DIR; go
+[ $rc -eq 1 ] || bad "no bus: exit $rc"
+echo "$out" | grep -q '^X2 FAIL no user bus: run from the manager session' || bad "no bus: reason missing: $out"
+
+env_ok; export P6_BROWSER=$W/hang P6_CHECK_TIMEOUT=2; t0=$SECONDS; go
+[ $((SECONDS - t0)) -lt 20 ] || bad "hung browser: took too long"
+echo "$out" | grep -q '^X5 SKIP.*timeout' || bad "hung browser: no X5 timeout line: $out"
+env_ok; export P6_AUDIT=$W/hang P6_CHECK_TIMEOUT=2; t0=$SECONDS; go
+[ $((SECONDS - t0)) -lt 20 ] || bad "hung audit: took too long"
+echo "$out" | grep -q '^X1 FAIL timeout' || bad "hung audit: no X1 timeout line: $out"
+unset P6_CHECK_TIMEOUT
 
 [ $fails -eq 0 ] && echo "phase6-exit-dry-run: ok" && exit 0
 exit 1
