@@ -51,6 +51,7 @@ Every tracked top-level part of this module (a test checks the list):
 - `clock.timer`: fires `clock.service` every 15 min.
 - `clock-failed.service`: the `OnFailure=` unit.
 - `clock.service.d/`: the `jobs.conf` drop-in that points the tick at `jobs.d/`. Has its own README.
+- `user-jobs.d/`: jobs that run as the claude account, by `jobs.py --run-due` from `cleanups.timer` (#2536). Has its own README.
 
 Tests: `bash tests/test_clock_hub_readme.sh`, `bash tests/test_infra_readme_parts.sh`.
 
