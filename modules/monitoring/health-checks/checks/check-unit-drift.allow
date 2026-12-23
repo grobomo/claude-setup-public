@@ -1,0 +1,3 @@
+# Allow list for check-unit-drift.sh (#2496): user units in
+# ~/.config/systemd/user that no module ships or renders, but are
+# meant to be there. One unit file name per line, # comments.
