@@ -153,6 +153,7 @@ ok: contract tests on unit-style
 PASS
 ```
 5. The plan's open questions (handoff as journal entry; 8 workers x 1000 claims in CI) are not answered in the repo.
+Gap 5 part 1 CLOSED (#2265): handoff as journal entry is answered in [decision 0183](../decisions/0183-phase1-handoff-as-journal-entry.md). The 8 workers x 1000 claims CI question stays open.
 
 ## Open items
 
