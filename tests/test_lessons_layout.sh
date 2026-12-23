@@ -63,8 +63,10 @@ git merge -q b -m m >/dev/null 2>&1 \
 
 # Repo state: no lesson file without a title line.
 for f in "$D"/wiki/lessons/*.md; do
-  [ "$(basename "$f")" = README.md ] && continue
-  head -n 1 "$f" | grep -q '^# Lesson' \
+  [ "${f##*/}" = README.md ] && continue
+  # bash read, no spawns: head+grep per file cost ~90% of the suite (#2476)
+  IFS= read -r first <"$f" || true
+  [[ $first == '# Lesson'* ]] \
     || no "$f: first line must be '# Lesson: ...'"
 done
 # Repo state: lessons.md is frozen at 100 lessons (#318).
