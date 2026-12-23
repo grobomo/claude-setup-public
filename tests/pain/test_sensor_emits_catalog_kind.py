@@ -69,8 +69,9 @@ def emitted(sensor, runs, sensor_dir=SENSORS):
         old = dict(os.environ)
         os.environ.update(PAIN_RAISE="1", PAIN_CMD=stub, PAIN_STUB_LOG=log)
         try:
-            for run in runs:
-                ind = tempfile.mkdtemp(dir=tmp)
+            for i, run in enumerate(runs):
+                ind = os.path.join(tmp, "in%d" % i)
+                os.mkdir(ind)
                 for name, text in run.items():
                     with open(os.path.join(ind, name), "w") as f:
                         f.write(text)
