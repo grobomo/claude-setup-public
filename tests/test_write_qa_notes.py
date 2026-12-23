@@ -234,6 +234,41 @@ class WriteQaNotes(unittest.TestCase):
         self.run_tool()
         self.assertIn("nobody.timer is not installed here", self.alerts())
 
+    def off_card(self, state="OPEN", listed=True):  # #2410
+        p = os.path.join(self.t, "modules", "watchdog", "watchdog.timer")
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        open(p, "w").close()
+        with open(self.p("off.txt"), "w") as f:
+            f.write("# header\n" + ("watchdog.timer 1970 no key yet\n" if listed else ""))
+        self.fix["cards"]["70"]["body"] = "watchdog.timer"
+        self.fix["cards"]["1970"] = {"state": state}  # read by api: not in list
+        self.units["watchdog.timer"] = ["inactive", ""]
+
+    def test_off_until_gate_open_no_finding(self):  # #2410 (a)
+        self.off_card()
+        r = self.run_tool(WQN_OFF_UNTIL=self.p("off.txt"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("off on purpose until #1970 (no key yet)", read(self.p("said.70")))
+        self.assertEqual(self.alerts(), "")
+
+    def test_off_until_gate_closed_is_finding(self):  # #2410 (b)
+        self.off_card("CLOSED")
+        self.fix["issues"] = [{"number": 1970, "title": "k", "body": "",
+                               "createdAt": ts(self.now), "state": "CLOSED"}]
+        self.run_tool(WQN_OFF_UNTIL=self.p("off.txt"))
+        self.assertIn("watchdog.timer is inactive", self.alerts())
+
+    def test_off_until_unlisted_is_finding(self):  # #2410 (c)
+        self.off_card(listed=False)
+        self.run_tool(WQN_OFF_UNTIL=self.p("off.txt"))
+        self.assertIn("watchdog.timer is inactive", self.alerts())
+
+    def test_off_until_failed_is_finding(self):  # #2410 (d)
+        self.off_card()
+        self.units["watchdog.timer"] = ["failed", ""]
+        self.run_tool(WQN_OFF_UNTIL=self.p("off.txt"))
+        self.assertIn("watchdog.timer is failed", self.alerts())
+
     def test_user_reply_alerts_no_note(self):
         self.comment("70", "this broke again on my phone")
         r = self.run_tool()

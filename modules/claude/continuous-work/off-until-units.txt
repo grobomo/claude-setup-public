@@ -1,0 +1,8 @@
+# Units off on purpose: UNIT GATE-CARD WHY (#2410).
+# UNIT = a .timer or .service left inactive
+# until card GATE-CARD closes; WHY = reason.
+# Read by tools/write-qa-notes: while the
+# gate card is open, an inactive (not
+# failed) listed unit is a note line, not
+# a finding. Failed, or gate closed: finding.
+watchdog.timer 1970 off until the deadman key exists (its vps-alive check fails every run until then)

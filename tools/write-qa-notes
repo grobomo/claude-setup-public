@@ -229,6 +229,37 @@ def retired_units():
     return out
 
 
+OFF_UNTIL = os.environ.get("WQN_OFF_UNTIL", os.path.join(
+    HERE, "..", "modules", "claude", "continuous-work", "off-until-units.txt"))
+
+
+def off_until_units():
+    """#2410: {UNIT: (gate card, why)}: units off on purpose until the
+    gate card closes, so their 'inactive' is not a finding meanwhile."""
+    out = {}
+    try:
+        with open(OFF_UNTIL) as f:
+            for line in f:
+                w = line.split(None, 2)
+                if len(w) >= 3 and not w[0].startswith("#"):
+                    out[w[0]] = (w[1], w[2].strip())
+    except OSError:
+        pass
+    return out
+
+
+def gate_open(repo, gate, issues, cache):
+    """#2410: is the gate card open? From the issues list first; that list
+    is cut by date, so a missing card is read once; unreadable = closed."""
+    if gate not in cache:
+        st = [i.get("state") for i in issues if str(i.get("number")) == gate]
+        if not st:
+            r = gh_json("api", f"repos/{repo}/issues/{gate}", "--jq", "{state} | @json")
+            st = [r[0].get("state")] if r else []
+        cache[gate] = bool(st) and str(st[0]).upper() == "OPEN"
+    return cache[gate]
+
+
 def unit_state(unit):
     """(ok, words): long-running service active, oneshot not failed,
     timer active. User manager first, then the system one. A unit retired
@@ -480,6 +511,7 @@ def run(dry=False):
             cols.append(board_status())
         return cols[0]
     known = known_units()
+    off_until, gates = off_until_units(), {}
     alerted = load_alerted()
     alerts, keep = [], {}
     for n, hours, since, due in cards:
@@ -500,6 +532,11 @@ def run(dry=False):
             continue
         units = [(u, *unit_state(u)) for u in card_units(card[0]["title"],
                                                          card[0]["body"] or "", known)]
+        for k, (u, ok, w) in enumerate(units):  # #2410: off on purpose
+            gate = off_until.get(u)
+            if (not ok and w == "inactive" and gate
+                    and gate_open(repo, gate[0], issues, gates)):
+                units[k] = (u, True, f"off on purpose until #{gate[0]} ({gate[1]})")
         prref = []
         when, dtext = deploy_time(prs_repo, n, prref)
         # #2220: count errors since the last note (or deploy, if later),
