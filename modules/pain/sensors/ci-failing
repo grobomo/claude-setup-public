@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""Sensor ci_failing (#2281). Exit 0 = no CI job failed on main or a PR.
+Reads PAIN_CI_RUNS_FILE: a JSON list of jobs, each {"name": "e2e-log",
+"branch": "main", "event": "push" or "pull_request", "conclusion": "failure"}.
+A job with conclusion failure on branch main or event pull_request is the
+pain. Missing or bad input -> exit 1 (the pain cannot be shown gone). Arg 1
+(case id) is ignored.
+Read only, unless PAIN_RAISE=1 (the detector run): then each failed job that
+an RCA names raises one pain signal (PAIN_CMD overrides tools/pain-raise)."""
+import json, os, subprocess, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAIN_CMD = os.environ.get("PAIN_CMD") or os.path.join(HERE, "..", "..", "..", "tools", "pain-raise")
+# one call per RCA: the coverage test reads --kind and --source off the line
+RAISE = {
+    "e2e-log": [PAIN_CMD, "--kind", "ci_failing", "--source", "rca.0002", "--retry-s", "0"],
+    "log-e2e": [PAIN_CMD, "--kind", "ci_failing", "--source", "rca.0004", "--retry-s", "0"],
+    "comms-app-browser": [PAIN_CMD, "--kind", "ci_failing", "--source", "rca.0008", "--retry-s", "0"],
+    "screenshot-check": [PAIN_CMD, "--kind", "ci_failing", "--source", "rca.0012", "--retry-s", "0"],
+}
+
+try:
+    with open(os.environ["PAIN_CI_RUNS_FILE"]) as f:
+        jobs = json.load(f)
+    bad = [j["name"] for j in jobs
+           if j["conclusion"] == "failure" and (j["branch"] == "main" or j["event"] == "pull_request")]
+    if not all(isinstance(n, str) for n in bad):
+        raise TypeError
+except (KeyError, OSError, ValueError, TypeError):
+    sys.exit(1)
+if not bad:
+    sys.exit(0)
+print("ci failing: " + " ".join(bad)[:500])
+if os.environ.get("PAIN_RAISE") == "1":
+    for n in dict.fromkeys(bad):
+        cmd = RAISE.get(n)
+        if cmd:
+            try:
+                subprocess.run(cmd + ["--subject", "job " + n, "--severity", "2", "--evidence", "ci job %s failed" % n],
+                               capture_output=True, timeout=30)
+            except (OSError, subprocess.SubprocessError):
+                pass
+sys.exit(1)
