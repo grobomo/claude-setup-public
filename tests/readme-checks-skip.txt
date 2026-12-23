@@ -29,10 +29,6 @@ modules/hardening/openscap/README.md	2 of 2 parts are not a bullet head (scan-ci
 modules/hardening/selinux/README.md	3 of 3 parts are not a bullet head (export-selinux-denials.sh, set-selinux-mode.sh, tests/), so the LIST check would fail; README describes them in prose
 modules/hardening/ssh/README.md	6 of 6 parts are not a bullet head (docs/, enable-ssh-key-only-login.sh, .github/, ...), so the LIST check would fail; README describes them in prose
 modules/hub/README.md	checked by tests/test_clock_hub_readme.sh
-modules/monitoring/cleanups/README.md	5 of 5 parts are not a bullet head (cleanups-failed.service, cleanups.service, cleanups.timer, ...), so the LIST check would fail; README describes them in prose
-modules/monitoring/disk-monitor/README.md	12 of 14 parts are not a bullet head (add-journal-reader.sh, check-disk-usage.service, check-disk-usage.timer, ...), so the LIST check would fail; README describes them in prose
-modules/monitoring/health-checks/README.md	4 of 7 parts are not a bullet head (run-health-checks.service, run-health-checks.timer, tests/, ...), so the LIST check would fail; README describes them in prose
-modules/monitoring/heartbeat/README.md	8 of 10 parts are not a bullet head (check-app-from-other-host, check-manager-session.py, check-manager-session.service, ...), so the LIST check would fail; README describes them in prose
 modules/monitoring/leak-scan/README.md	3 of 3 parts are not a bullet head (install-leak-scan.sh, scan-all-repos-for-leaks.py, tests/), so the LIST check would fail; README describes them in prose
 modules/monitoring/README.md	checked by tests/test_monitoring_readme.sh
 modules/monitoring/repo-fingerprints/README.md	3 of 3 parts are not a bullet head (check-repo-fingerprints.py, install-repo-fingerprints.sh, tests/), so the LIST check would fail; README describes them in prose
