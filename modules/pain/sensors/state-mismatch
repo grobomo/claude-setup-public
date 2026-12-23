@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Sensor state_mismatch (#2280). Exit 0 = the board matches the hub.
+Read only. Reads two files named in env vars:
+  PAIN_HUB_TASKS_FILE   hub GET /tasks body ({"tasks": [...]}, contract TaskList)
+  PAIN_BOARD_FILE       board projection: {"task_line": "#N phrase" or "",
+                        "cards": [{"card": N, "column": "Now",
+                                   "labels": [...], "status_block": true}]}
+Expected column and owned labels come from modules/sync/sync.want (imported,
+never written). Rules, one RCA each:
+  0006 a card's column or label differs from the hub's state (outside Now)
+  0014 the Now column differs from the hub: a card there the hub does not
+       claim, or a claimed card missing from it
+  0007 the task line names a card but Now holds no card, or not that one
+  0022 the task line names a card that is on the board in another column
+  0024 a Now card has no status block
+Missing or bad input -> exit 1 (the pain cannot be shown gone). Arg 1 ignored.
+If PAIN_CMD is set (the detecting caller, not verify) each fired rule also
+runs it, raising one signal with that RCA's source."""
+import importlib.util, json, os, re, subprocess, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+_s = importlib.util.spec_from_file_location("sync", os.path.join(HERE, "..", "..", "sync", "sync.py"))
+sync = importlib.util.module_from_spec(_s)
+
+# One pain-raise call per RCA: the coverage test reads these lines.
+CALLS = {
+    "0006": lambda PAIN_CMD, t: [PAIN_CMD, "--kind", "state_mismatch", "--source", "rca.0006", "--subject", "todo list columns", "--text", t],
+    "0007": lambda PAIN_CMD, t: [PAIN_CMD, "--kind", "state_mismatch", "--source", "rca.0007", "--subject", "now card", "--text", t],
+    "0014": lambda PAIN_CMD, t: [PAIN_CMD, "--kind", "state_mismatch", "--source", "rca.0014", "--subject", "now column", "--text", t],
+    "0022": lambda PAIN_CMD, t: [PAIN_CMD, "--kind", "state_mismatch", "--source", "rca.0022", "--subject", "manager task line", "--text", t],
+    "0024": lambda PAIN_CMD, t: [PAIN_CMD, "--kind", "state_mismatch", "--source", "rca.0024", "--subject", "status blocks", "--text", t],
+}
+
+
+def find(hub, board):
+    """{rca: text} for each rule that fires."""
+    _s.loader.exec_module(sync)
+    want = {}
+    for t in hub["tasks"]:
+        w = sync.want(t)
+        if w:
+            want[w[0]] = w
+    have = {int(c["card"]): c for c in board["cards"]}
+    out = {}
+    for n, (_, col, labels) in sorted(want.items()):
+        h = have.get(n) or {}
+        hl = frozenset(h.get("labels") or ()) & frozenset(sync.OWNED)
+        if col != "Now" and h.get("column") != "Now" and (h.get("column") != col or hl != labels):
+            out.setdefault("0006", "card %d: board %s %s, hub %s %s" % (
+                n, h.get("column"), sorted(hl), col, sorted(labels)))
+        elif col == "Now" and h.get("column") != "Now":
+            out.setdefault("0014", "card %d claimed in hub, not in Now" % n)
+        elif col == "Now" and hl != labels:
+            out.setdefault("0006", "card %d labels %s, hub %s" % (n, sorted(hl), sorted(labels)))
+    for n, h in sorted(have.items()):
+        if h.get("column") == "Now" and (n not in want or want[n][1] != "Now"):
+            out.setdefault("0014", "card %d in Now, hub does not claim it" % n)
+    now = [n for n, h in sorted(have.items()) if h.get("column") == "Now"]
+    m = re.match(r"\s*#(\d+)", board.get("task_line") or "")
+    if m:
+        n = int(m.group(1))
+        if n in have and have[n].get("column") != "Now":
+            out["0022"] = "task line #%d is in %s, not Now" % (n, have[n].get("column"))
+        elif n not in now:
+            out["0007"] = "task line #%d, Now holds %s" % (n, now or "no card")
+    for n in now:
+        if have[n].get("status_block") is not True:
+            out["0024"] = "Now card %d has no status block" % n
+            break
+    return out
+
+
+def main():
+    try:
+        with open(os.environ["PAIN_HUB_TASKS_FILE"]) as f:
+            hub = json.load(f)
+        with open(os.environ["PAIN_BOARD_FILE"]) as f:
+            board = json.load(f)
+        found = find(hub, board)
+    except (KeyError, OSError, ValueError, TypeError, AttributeError):
+        return 1
+    if not found:
+        return 0
+    cmd = os.environ.get("PAIN_CMD")
+    for rca, text in sorted(found.items()):
+        print("%s: %s" % (rca, text)[:200])
+        if cmd:
+            subprocess.run(CALLS[rca](cmd, text), check=False)
+    return 1
+
+
+sys.exit(main())
