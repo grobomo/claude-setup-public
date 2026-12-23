@@ -269,6 +269,40 @@ class WriteQaNotes(unittest.TestCase):
         self.run_tool(WQN_OFF_UNTIL=self.p("off.txt"))
         self.assertIn("watchdog.timer is failed", self.alerts())
 
+    def ni_card(self, state="OPEN", listed=True):  # #2469
+        p = os.path.join(self.t, "modules", "dev", "dev-app.service")
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        open(p, "w").close()
+        with open(self.p("ni.txt"), "w") as f:
+            f.write("# h\n" + ("dev-app.service 1300 waits on split\n" if listed else ""))
+        self.fix["cards"]["70"]["body"] = "dev-app.service"
+        self.fix["cards"]["1300"] = {"state": state}
+
+    def test_not_installed_listed_open_ok(self):  # #2469 (a)
+        self.ni_card()
+        r = self.run_tool(WQN_NOT_INSTALLED=self.p("ni.txt"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("not installed on purpose (waits on #1300)", read(self.p("said.70")))
+        self.assertEqual(self.alerts(), "")
+
+    def test_not_installed_listed_closed_flagged(self):  # (b)
+        self.ni_card("CLOSED")
+        self.fix["issues"] = [{"number": 1300, "title": "k", "body": "",
+                               "createdAt": ts(self.now), "state": "CLOSED"}]
+        self.run_tool(WQN_NOT_INSTALLED=self.p("ni.txt"))
+        self.assertIn("which is closed", self.alerts())
+
+    def test_not_installed_unlisted_flagged(self):  # (c)
+        self.ni_card(listed=False)
+        self.run_tool(WQN_NOT_INSTALLED=self.p("ni.txt"))
+        self.assertIn("dev-app.service is not installed here", self.alerts())
+
+    def test_not_installed_unreadable_keeps_flag(self):  # (d)
+        self.ni_card()
+        del self.fix["cards"]["1300"]
+        self.run_tool(WQN_NOT_INSTALLED=self.p("ni.txt"))
+        self.assertIn("dev-app.service is not installed here", self.alerts())
+
     def test_user_reply_alerts_no_note(self):
         self.comment("70", "this broke again on my phone")
         r = self.run_tool()
