@@ -39,8 +39,36 @@ chk "part missing" '[ $RC = 1 ] && has "missing part modules/runner/limiter.py:"
 setup; touch "$T/down-pain-responder.service"; run replies
 chk "unit inactive" '[ $RC = 1 ] && has "missing unit pain-responder.service:"'
 setup; echo "{\"written_at\": $((NOW-1300))}" >"$T/mirror.json"; run replies
-chk "mirror stale" '[ $RC = 1 ] && has "missing clock-mirror: written 21 min"'
+chk "mirror stale" '[ $RC = 1 ] && has "missing clock-mirror: $T/mirror.json written 21 min"'
 setup; rm "$T/mirror.json"; run replies
 chk "mirror absent" '[ $RC = 1 ] && has "missing clock-mirror: unreadable"'
 setup; run nope; chk "bad pair: exit 2" '[ $RC = 2 ]'
+setup; run replies; chk "ok line names the path" 'has "ok clock-mirror ($T/mirror.json)"'
+# HUB_MIRROR unset: default path (test override), named in both lines
+runu() { OUT=$(env -u HUB_MIRROR PHASE5_MIRROR_DEFAULT=$T/dflt.json HUB_AGENT_TOKEN=x HUB_SOCKET=$T/hub.sock \
+  PHASE5_CUTOVER=$T/cutover PHASE5_SYSTEMCTL=$T/systemctl PHASE5_ROOT=$T/root PHASE5_NOW=$NOW python3 "$S" replies 2>&1); }
+rm -f "$T/dflt.json"; runu
+chk "unset mirror: default path in fail line" 'has "clock-mirror: unreadable $T/dflt.json"'
+echo "{\"written_at\": $((NOW-60))}" >"$T/dflt.json"; runu
+chk "unset mirror: default path in ok line" 'has "ok clock-mirror ($T/dflt.json)"'
+# group listed for this account but not in the process groups
+GT=$(S=$S python3 -I - <<'PY'
+import grp, importlib.machinery as m, importlib.util as u, os, pwd, types, sys
+l = m.SourceFileLoader("p5", os.environ["S"]); sp = u.spec_from_loader("p5", l)
+p5 = u.module_from_spec(sp); l.exec_module(p5)
+me = pwd.getpwuid(os.getuid()).pw_name
+fake = types.SimpleNamespace(gr_name="hubgrp", gr_mem=[me])
+p5.grp = types.SimpleNamespace(getgrgid=lambda g: fake)
+p5.os.getgroups = lambda: []
+print(p5.group_hint("/tmp/x.sock"))
+fake.gr_mem = []
+print(p5.group_hint("/tmp/x.sock"))
+p5.os.getgroups = lambda: [os.stat("/tmp").st_gid]
+fake.gr_mem = [me]
+print(p5.group_hint("/tmp/x.sock"))
+PY
+)
+OUT=$GT
+chk "group added not active: restart hint" 'has "group hubgrp added but not active here: restart user@$(id -u)"'
+chk "hint absent when not listed or active" '[ "$(grep -c None <<<"$GT")" = 2 ]'
 echo "$P passed, $F failed"; [ $F = 0 ]

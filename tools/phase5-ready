@@ -7,13 +7,16 @@ PAIR: replies, review, builds. One line per check, "ok NAME" or
 and unit tests, a read of the clock mirror. Never writes.
 Env: HUB_SOCKET (hub Unix socket, default /run/claude-hub/hub.sock),
 HUB_AGENT_TOKEN or HUB_TOKEN_FILE (modules/hub/client_env.py; this account's
-token), HUB_MIRROR (clock mirror file), PHASE5_CUTOVER (cutover
+token), HUB_MIRROR (clock mirror file; unset: the path in
+modules/clock/clock.service, or PHASE5_MIRROR_DEFAULT in tests), PHASE5_CUTOVER (cutover
 tool), PHASE5_SYSTEMCTL (default systemctl), PHASE5_ROOT (repo),
 PHASE5_NOW (test clock). Parts: plan rebuild-phase-5, "Needs".
 """
+import grp
 import http.client
 import json
 import os
+import pwd
 import socket
 import subprocess
 import sys
@@ -23,7 +26,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import client_env  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+NOTE = {}
 MAX_AGE = 20 * 60
+DEFAULT_MIRROR = "/var/lib/clock/mirror.json"  # clock.service HUB_MIRROR
 COMMON = ["modules/phase5/ledger.py", "modules/phase5/metrics.py",
           "tools/shadow-report", "tools/phase5-measure"]
 PARTS = {
@@ -55,6 +60,20 @@ class _Conn(http.client.HTTPConnection):
         self.sock.connect(self._path)
 
 
+def group_hint(path):
+    """Socket dir group lists this account but the process lacks it."""
+    try:
+        gid = os.stat(os.path.dirname(path)).st_gid
+        g = grp.getgrgid(gid)
+        me = pwd.getpwuid(os.getuid()).pw_name
+    except (OSError, KeyError):
+        return None
+    if me in g.gr_mem and gid not in os.getgroups():
+        return ("group %s added but not active here: restart user@%d"
+                % (g.gr_name, os.getuid()))
+    return None
+
+
 def check_hub():
     path = client_env.socket_path()
     try:
@@ -68,6 +87,10 @@ def check_hub():
         r = c.getresponse()
         r.read()
     except (OSError, http.client.HTTPException) as e:
+        if isinstance(e, PermissionError):
+            hint = group_hint(path)
+            if hint:
+                return "no answer: permission denied; " + hint
         return "no answer: %s" % e
     finally:
         c.close()
@@ -95,19 +118,19 @@ def check_unit(unit):
 
 
 def check_mirror():
-    path = os.environ.get("HUB_MIRROR")
-    if not path:
-        return "HUB_MIRROR not set"
+    path = os.environ.get("HUB_MIRROR") or os.environ.get(
+        "PHASE5_MIRROR_DEFAULT") or DEFAULT_MIRROR
     try:
         with open(path) as f:
             t = json.load(f).get("written_at")
     except (OSError, ValueError, AttributeError) as e:
-        return "unreadable: %s" % e
+        return "unreadable %s: %s" % (path, e)
     if not isinstance(t, (int, float)):
-        return "no written_at"
+        return "no written_at in " + path
+    NOTE["clock-mirror"] = " (" + path + ")"
     now = float(os.environ.get("PHASE5_NOW") or time.time())
     age = now - t
-    return None if age < MAX_AGE else "written %d min ago (limit 20)" % (age // 60)
+    return None if age < MAX_AGE else "%s written %d min ago (limit 20)" % (path, age // 60)
 
 
 def main(argv):
@@ -127,7 +150,7 @@ def main(argv):
     for name, fn in checks:
         why = fn()
         if why is None:
-            print("ok " + name)
+            print("ok " + name + NOTE.get(name, ""))
         else:
             bad += 1
             print("missing %s: %s" % (name, why))
