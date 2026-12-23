@@ -1,0 +1,58 @@
+<!-- Index: modules/runner README || what each runner part does, how to run it (#2364) -->
+# Runner
+
+Runs one hub task at a time as a `claude -p` session, with a lease, a heartbeat and an outcome. Plan: [wiki/plans/rebuild-phase-4.md](../../wiki/plans/rebuild-phase-4.md). Walk-through: [wiki/howto/run-a-task-through-the-runner.md](../../wiki/howto/run-a-task-through-the-runner.md).
+
+## Files
+
+- `dispatch.py`: one pass over the ready tasks, then exit. Claims a lease and starts `run-task`.
+- `limiter.py`: may a run start now? Checks slots, free RAM, GitHub calls left. Says admit, wait or refuse.
+- `run-task`: runs ONE claimed task once: run dir, brief, `claude`, outcome.
+- `brief.py`: builds the brief text for a run (pure function, fixed section order).
+- `heartbeat.py`: thread that renews the lease and writes the bell file for a run.
+- `outcome.py`: turns the handoff into a journal entry, pain and messages, then completes or releases the lease.
+- `outbox.py`: GitHub writes that post at most once (one file per key).
+- `session-brief`: brief for a session started by hand (SessionStart hook; not wired yet).
+- `start-planner-run`: when workers starve, has a planner draft P0 cards and posts them (at most one post per 30 min).
+- `planner-brief.md`: the prompt `start-planner-run` gives the planner.
+- `pain-standin`: stand-in pain receiver; writes one spool line per new pain case until the real responder replaces it.
+- `slots.json`: limiter numbers and the worker account slots.
+- `roles/`: one JSON per role (builder, planner, reporter, reviewer, secretary): claude argv and limits.
+- `units/`: systemd units for the planner run.
+- `runner.service.draft`, `runner.timer.draft`: dispatcher units, one pass per minute.
+
+## Order of a task run
+
+dispatch -> limiter -> run-task -> outcome -> outbox
+
+1. `dispatch.py` lists ready tasks and counts failed attempts.
+2. `limiter.py` decides admit, wait or refuse.
+3. `dispatch.py` claims the lease and starts `run-task`.
+4. `run-task` builds the brief (`brief.py`), runs `claude` and keeps the heartbeat (`heartbeat.py`).
+5. `outcome.py` writes the handoff and ends the lease.
+6. `outbox.py` sends any GitHub write once.
+
+## Run one task by hand
+
+Each script has its usage in its top docstring. Run one dispatcher pass against a hub socket:
+
+    R=modules/runner
+    python3 -I $R/dispatch.py \
+      --sock HUB_SOCKET
+
+Run one claimed task (the dispatcher normally does this):
+
+    python3 -I $R/run-task \
+      --task ID --lease ID \
+      --role builder \
+      --sock HUB_SOCKET \
+      --run-dir DIR
+
+The how-to above has the five exit scenarios and the tests.
+
+## Units and status
+
+Not installed. Every unit is a draft and installing it is a manager step.
+
+- `runner.service.draft` and `runner.timer.draft`: the `.draft` suffix means not installed; install drops it.
+- `units/planner-run.service` and `units/planner-run.timer`: a draft too, though not named `.draft`; checks every 5 min.
