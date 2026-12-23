@@ -13,8 +13,9 @@ State: `~/.local/state/claude-setup/review-rcas/` (one folder per day, `costs.lo
 
 ## Files
 - `review-rcas.py`: runs Sun 09:00 America/Chicago as a job of `weekly-report.timer` (#1864)
-- `install-review-rcas.sh`, `tests/test_install_review_rcas.sh`
-- `tests/test_review_rcas.sh`: fixture RCAs, fake claude and board.
+- `install-review-rcas.sh`: turns on the weekly job.
+- `tests/`: `test_install_review_rcas.sh` and `test_review_rcas.sh`.
+  `test_review_rcas.sh` uses fixture RCAs, fake claude and board.
 
 ## Turn it on (the PR does not)
 Turns on the review-rcas job of `weekly-report.timer` (#1864) (#1346: this was a manual copy step before and was never done). The optional argument ISSUE is OWNER/NAME#N, the summary issue.

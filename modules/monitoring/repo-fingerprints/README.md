@@ -17,6 +17,12 @@ then accept it with `--init`.
 Why: issue #205 (the user asked for hashes and an archive list
 instead of leak-scanning old repos).
 
+## Parts
+
+- `check-repo-fingerprints.py`: takes and compares the fingerprints.
+- `install-repo-fingerprints.sh`: sets up the baseline and the timer.
+- `tests/`: the fingerprint check test.
+
 ## First time
 
     sh install-repo-fingerprints.sh \

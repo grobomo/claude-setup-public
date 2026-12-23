@@ -74,6 +74,10 @@ modules/monitoring/cleanups/README.md	top	modules/monitoring/cleanups
 modules/monitoring/disk-monitor/README.md	top	modules/monitoring/disk-monitor
 modules/monitoring/health-checks/README.md	top	modules/monitoring/health-checks
 modules/monitoring/heartbeat/README.md	top	modules/monitoring/heartbeat
+modules/monitoring/leak-scan/README.md	top	modules/monitoring/leak-scan
+modules/monitoring/repo-fingerprints/README.md	top	modules/monitoring/repo-fingerprints
+modules/monitoring/review-rcas/README.md	top	modules/monitoring/review-rcas
+modules/monitoring/scheduled-jobs/README.md	top	modules/monitoring/scheduled-jobs
 modules/claude/gsu-run/shell/README.md	top	modules/claude/gsu-run/shell	any
 modules/claude/lock/bashrc.d/README.md	top	modules/claude/lock/bashrc.d	any
 modules/claude/research/skills/README.md	top	modules/claude/research/skills	any
