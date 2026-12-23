@@ -9,12 +9,17 @@ Turn a phone video (iPhone HEVC or H.264) into still frames Claude can look at (
 - `extract-video-frames.sh`: turns a video into frames. Run: `sh extract-video-frames.sh VIDEO OUTDIR`.
 - `tests/`: `test_extract_video_frames.sh`.
 
-## First-time setup
-Needs rootless podman (`podman info` works as your user). About 0.85 GB of disk.
+## First steps
+Needs rootless podman (`podman info` works as your user). About 0.85 GB of disk. From `modules/video-frames`:
 
-    sh build-video-frames-image.sh
+```
+sh build-video-frames-image.sh
+S=extract-video-frames.sh
+sh $S VIDEO OUTDIR
+ls OUTDIR
+```
 
-The build checks the RPM Fusion signing key's fingerprint before importing it, and stops if it does not match.
+The build checks the RPM Fusion signing key's fingerprint before importing it, and stops if it does not match. Expected: `OUTDIR` holds `frame_0000.jpg` and more.
 
 ## Use
 
