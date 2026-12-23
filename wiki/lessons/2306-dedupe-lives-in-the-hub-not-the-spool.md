@@ -5,3 +5,4 @@ Topics: testing
 - Where dedupe really is: `modules/pain/fingerprint.py` masks digits and hashes in the subject, and the hub merges a repeat fingerprint into its open case (`signal_count` goes up). Ten spooled lines replay into one case.
 - Rule: test dedupe at the hub (count cases), not at the spool or the call count. Add a control test (another subject gives a second case), so a "merge everything" bug cannot pass.
 - Test: tests/pain/test_detector_dedupe.py.
+- Update (#2338): #2319 changed the spool to keep one entry per fingerprint, so ten hub-down ticks now leave one spool line (replayed: signal_count 2, not 11).

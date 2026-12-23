@@ -90,13 +90,16 @@ class DetectorDedupe(unittest.TestCase):
     def test_hub_down_ticks_replay_into_one_case(self):
         for n in range(10):  # --retry-s 0: no wait, each tick spools once
             self.assertIn("spooled", self.tick("job e2e-log run %d" % n))
-        self.assertEqual(len(self.spooled()), 10)
+        # #2319: the spool keeps one entry per fingerprint, so ten
+        # hub-down ticks of one pain leave one line, not ten.
+        self.assertEqual(len(self.spooled()), 1)
         self.start()
         self.tick("job e2e-log run 99")  # a stored raise drains the spool
         self.assertEqual(self.spooled(), [])
         cs = self.cases()
         self.assertEqual(len(cs), 1, cs)
-        self.assertEqual(cs[0]["signal_count"], 11)
+        # #2319: one spooled entry plus the live tick = 2 signals.
+        self.assertEqual(cs[0]["signal_count"], 2)
 
     def sensor_twice(self, name, files, **extra):
         paths = {}
@@ -119,13 +122,13 @@ class DetectorDedupe(unittest.TestCase):
         self.start()
         runs = [{"name": "e2e-log", "conclusion": "failure", "branch": "main", "event": "push"}]
         self.assert_one_case_per_source(self.sensor_twice("ci-failing", {"PAIN_CI_RUNS_FILE": runs},
-                                                          PAIN_RAISE="1"), 1)
+                                                          PAIN_CMD=TOOL, PAIN_RAISE="1"), 1)
 
     def test_tool_crash_twice(self):
         self.start()
         res = {"tool": "tools/route-prs", "rc": 126, "log": "argument list too long"}
         self.assert_one_case_per_source(self.sensor_twice("tool-crash", {"PAIN_TOOL_RESULT_FILE": res},
-                                                          PAIN_RAISE="1"), 1)
+                                                          PAIN_CMD=TOOL, PAIN_RAISE="1"), 1)
 
     def test_state_mismatch_twice(self):
         self.start()
