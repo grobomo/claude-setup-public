@@ -119,7 +119,7 @@ test_session_brief 0 1.8s 10
 
 All 8 pass. Whole directory, one file after another: 14 s (under the 6 min goal).
 
-Cause of the earlier "did not finish in 6 min": not reproduced; no file hangs. The three slowest files (run_task 8 s, dispatch 6 s, outcome 4 s) start real child processes and a stub socket server, plus a few short sleeps (0.5 s waits in test_dispatch and test_run_task; one `sleep 30` stand-in in test_run_task is killed by the test). Nothing needs a fake clock. The likely cause of the overrun is a different way of running them: `python3 -m unittest discover` puts all files in one process, where the files collide (80 tests, 2 failures, 24 errors in 6.6 s here), and a loaded host with several workers adds more. Gap: no single command runs the whole directory; use the per-file loop, as tools/local-tests.d does.
+Cause of the earlier "did not finish in 6 min": not reproduced; no file hangs. The three slowest files (run_task 8 s, dispatch 6 s, outcome 4 s) start real child processes and a stub socket server, plus a few short sleeps (0.5 s waits in test_dispatch and test_run_task; one `sleep 30` stand-in in test_run_task is killed by the test). Nothing needs a fake clock. The likely cause of the overrun is a different way of running them: `python3 -m unittest discover` puts all files in one process, where the files collide (80 tests, 2 failures, 24 errors in 6.6 s here), and a loaded host with several workers adds more. Gap closed (#2238): `tools/run-runner-tests` runs each file in its own process and prints one summary line (exit 1 if any file fails). Run on 2026-12-22: `ok: 8 runner test files passed`.
 
 ## Not run
 
