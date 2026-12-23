@@ -10,7 +10,8 @@ here. The key never leaves the builder.
 
 Set `vps_deploy_from` (builder's IP) in the private inventory. Then:
 
-    ansible-playbook site.yml --tags deploy_user
+    A=ansible-playbook
+    $A site.yml --tags deploy_user
 
 Check from the builder: `ssh -i KEY deploy@SERVER sudo -n true`.
 
