@@ -9,6 +9,8 @@ The job drop-dir the clock tick runs after each tick (#1920, #2094). `jobs.py` r
 - `third-watcher-ping.json`: manifest, same values.
 - `send-push-subs`: copies push-subs.json to the VPS (#2524, was send-push-subs.timer); no change sends nothing. Off until /etc/clock/jobs.env sets PUSH_SUBS_FILE and DEADMAN_SUBS_SEND_CMD.
 - `send-push-subs.json`: manifest, `{"every": 4, "timeout": 60}`: run every 4th tick, kill after 60 s.
+- `sweep-needs-you`: runs the needs-you sweep (`sweep-needs-you.py`), replacing its hourly timer (#2525).
+- `sweep-needs-you.json`: manifest, `{"every": 4, "timeout": 120}`: every 4 ticks (hourly), kill after 120 s.
 
 ## Add a job
 

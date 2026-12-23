@@ -70,6 +70,7 @@ class JobsDir(unittest.TestCase):
                  for ln in r.stdout.splitlines()]
         self.assertEqual(names,
                          ["send-push-subs", "ship-backup",
+                          "sweep-needs-you",
                           "third-watcher-ping"])
         self.assertNotIn("ERROR", r.stdout)
 

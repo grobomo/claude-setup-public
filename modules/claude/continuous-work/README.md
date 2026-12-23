@@ -95,7 +95,7 @@ touch $S/PAUSE
 
 ## Needs-you sweep (#575)
 
-`sweep-needs-you.timer` (hourly) runs `sweep-needs-you.py`. It lists the cards in the app's "Needs approval" and "Needs decision" groups (it imports `modules/comms-app/serve-comms-app.py` and uses its `open_asks` and `card_group`, so the rule is never copied) and writes one row (kind `needs-you`) to `worker-flags.jsonl`, which the manager's stop hook shows, when: more than 3 cards wait, a card waits more than 24 h, or 2+ approval cards ask for gsu (fold them into one approval-queue run, #559). The row lists each card with its ask (question line and options), oldest first, so the manager decides what decision 0069 allows and merges the rest. A flag is written only if it holds a card not flagged in the last 24 h (state: `needs-you-sweep.json`). The wait clock starts when the sweep first sees a card. Try it without writing: `python3 -I sweep-needs-you.py --dry-run`. Test: `tests/test_sweep_needs_you.py` (fake GitHub and board, real app rule).
+The clock job `modules/clock/jobs.d/sweep-needs-you` (every 4 ticks, hourly, #2525) runs `sweep-needs-you.py`. It lists the cards in the app's "Needs approval" and "Needs decision" groups (it imports `modules/comms-app/serve-comms-app.py` and uses its `open_asks` and `card_group`, so the rule is never copied) and writes one row (kind `needs-you`) to `worker-flags.jsonl`, which the manager's stop hook shows, when: more than 3 cards wait, a card waits more than 24 h, or 2+ approval cards ask for gsu (fold them into one approval-queue run, #559). The row lists each card with its ask (question line and options), oldest first, so the manager decides what decision 0069 allows and merges the rest. A flag is written only if it holds a card not flagged in the last 24 h (state: `needs-you-sweep.json`). The wait clock starts when the sweep first sees a card. Try it without writing: `python3 -I sweep-needs-you.py --dry-run`. Test: `tests/test_sweep_needs_you.py` (fake GitHub and board, real app rule).
 
 Flag order (#2105): the stop hook shows a secretary item before new worker flags, except when a flag has waited more than `FLAG_MAX_WAIT_S` (env, default 900 s): then the flags come first, so a steady stream of secretary items cannot hide them for hours. Each flag is still shown once.
 
@@ -155,7 +155,7 @@ Scripts and data:
 - `start-claude-work.sh`: the watchdog start of the manager session.
 - `start-work`: starts the manager by hand.
 - `stop-message.txt`: the text the Stop hook sends.
-- `sweep-needs-you.py`: the needs-you sweep.
+- `sweep-needs-you.py`: the needs-you sweep (run by a clock job).
 - `wake-idle-claude.sh`: wakes an idle Claude.
 - `write-session-state.py`: writes a summary of the current session.
 - `write-stop-rules-bundle.sh`: joins `stop-rules/*.yaml` into one file.
@@ -190,8 +190,6 @@ Systemd units (each timer starts the service of the same name):
 - `queue-ask.timer`: every 10 min.
 - `secretary.service`: the secretary run.
 - `secretary.timer`: every 2 min.
-- `sweep-needs-you.service`: the needs-you sweep.
-- `sweep-needs-you.timer`: hourly.
 - `task-line-writer.service`: the task line writer.
 - `task-line-writer.timer`: every 5 min.
 - `ux-walk.service`: the UX walk.
