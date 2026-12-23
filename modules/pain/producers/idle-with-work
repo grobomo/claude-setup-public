@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+"""Producer for sensor idle-with-work (#2299). Usage:
+idle-with-work STARTABLE_N WORKERS_FILE
+WORKERS_FILE lines: SLOT STATE ISO-TIME (STATE idle or busy; the time
+is when the slot entered that state). Prints
+{"startable": N, "idle": [{"slot", "idleSince"}]} on stdout.
+Read only, writes no file. Bad input -> exit 1."""
+import json, sys
+from datetime import datetime
+try:
+    n = int(sys.argv[1])
+    idle = []
+    for ln in open(sys.argv[2]):
+        if not ln.strip():
+            continue
+        slot, state, since = ln.split()
+        datetime.fromisoformat(since.replace("Z", "+00:00"))
+        if state == "idle":
+            idle.append({"slot": slot, "idleSince": since})
+        elif state != "busy":
+            raise ValueError(state)
+except (IndexError, OSError, ValueError):
+    sys.exit(1)
+print(json.dumps({"startable": n, "idle": idle}))
