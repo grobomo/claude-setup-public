@@ -369,5 +369,26 @@ t "63 after: skipped card gets a note, is not moved" 'grep -q "skipped, a card i
 printf '# bad\n# needs: x\n%s z\n' "$T/bin/good" > "$R/wiki/queue/74.steps"
 g add -A && g commit -qm bad && g push -q origin HEAD:main && g fetch -q
 out=$($Q plan 74 2>&1); t "64 a bad needs line is refused" '[ $? -ne 0 ] && [[ $out == *"bad needs line"* ]]'
+# #2487: a need that passed in an earlier run is met; needs order sections
+printf '# E ok\n%s e75\n' "$T/bin/good" > "$R/wiki/queue/75.steps"
+printf '# F needs E\n# needs: 75\n%s f80\n' "$T/bin/good" > "$R/wiki/queue/80.steps"
+printf '# G needs H\n# needs: 90\n%s g81\n' "$T/bin/good" > "$R/wiki/queue/81.steps"
+printf '# H ok\n%s h90\n' "$T/bin/good" > "$R/wiki/queue/90.steps"
+printf '# I\n# needs: 83\n%s i82\n' "$T/bin/good" > "$R/wiki/queue/82.steps"
+printf '# J\n# needs: 82\n%s j83\n' "$T/bin/good" > "$R/wiki/queue/83.steps"
+g add -A && g commit -qm needs2 && g push -q origin HEAD:main && g fetch -q
+$Q plan 80 > "$T/plan80.md" 2>&1
+t "65 needs: no earlier pass of 75 -> the grep for 75 stays" 'grep -q "QUEUE-RESULT 75 ok" "$T/plan80.md"'
+$Q plan 75 > "$T/plan75.md" 2>&1
+E=$SUDO_LOG_DIR/20261216-000075; mkdir -p "$E"; : > "$E/run.log"; cp "$T/plan75.md" "$E/plan.md"
+( . "$T/lib.sh"; run_steps "$E" ) > /dev/null 2>&1
+$Q plan 80 > "$T/plan80.md" 2>&1
+t "66 needs: 75 passed in an earlier run, not in plan -> no grep for 75" 'grep -q "^## #80" "$T/plan80.md" && ! grep -q "QUEUE-RESULT 75 ok" "$T/plan80.md"'
+$Q plan 81 90 > "$T/plan81.md" 2>&1
+rm -rf "$T/run8"; mkdir -p "$T/run8"; : > "$T/run8/run.log"; cp "$T/plan81.md" "$T/run8/plan.md"
+( . "$T/lib.sh"; run_steps "$T/run8" ) > /dev/null 2>&1
+out=$($Q audit "$T/plan81.md" "$T/run8/run.log")
+t "67 needs: 81 needs 90 -> 90 goes first, audit says both ok" '[ "$(grep -o "^## #[0-9]*" "$T/plan81.md" | tr "\n" " ")" = "## #90 ## #81 " ] && echo "$out" | grep -q "^#90 ok" && echo "$out" | grep -q "^#81 ok"'
+out=$($Q plan 82 83 2>&1); t "68 needs: 82 and 83 need each other -> plan refused" '[ $? -ne 0 ] && [[ $out == *"needs cycle"* ]] && [[ $out != *"## #82"* ]]'
 rm -f "$STATE_DIR/gsu-review.json"
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
