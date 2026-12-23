@@ -13,6 +13,7 @@ for n in deadline hubtasks boardjson blocks attach verdicts; do
   printf '#!/bin/bash\n[ -n "$FAKE_FAIL" ] && exit 3\nf=FAKE_%s\nprintf "%%s\\n" "${!f}"\n' "$n" >"$T/bin/$n"
   chmod +x "$T/bin/$n"
 done
+unset PAIN_CMD  # sensors raise a real pain when set; we only read exit codes
 export PATH="$T/bin:$PATH" PAIN_PRODUCER_TIMEOUT=5
 # Producer P1 -> sensor S1 with env var V naming the file; echoes sensor exit.
 sense() { "$P/$1" >"$T/out.json" 2>/dev/null || { echo prod; return; }
