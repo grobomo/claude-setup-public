@@ -8,8 +8,6 @@ Server upkeep: OS updates, packages, root maintenance jobs and two reminder time
 - `updates/`: `apply-system-updates.sh` shows or applies pending OS updates (never reboots). Run by the user, or by `maintenance/`. See [updates/README.md](updates/README.md).
 - `packages/`: `install-dev-tools.sh` (ShellCheck, gnupg2, git-core) and `install-podman-and-man-pages.sh`. Run as root, usually by `maintenance/`.
 - `maintenance/`: root jobs that run while Claude is stopped (updates, package installs, log rotation, earlyoom, tmp cleanup). Started by one gsu run. See [maintenance/README.md](maintenance/README.md).
-- `dry-run-reminder.service`: user unit; files a card for each ended dry run (`tools/dry-run-reminder due`).
-- `dry-run-reminder.timer`: runs that service once a day.
 - Manager reminders (`tools/file-manager-reminders`) now run as a clock job (`modules/clock/jobs.d/manager-reminders`, #2527), not as units here.
 
 ## First steps
