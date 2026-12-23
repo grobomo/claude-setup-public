@@ -45,6 +45,6 @@ Results: X1 FAIL, X2 FAIL, X3 FAIL, X4 PASS, X5 SKIP (allowed).
 ### Gaps found
 
 - X1 (owner: manager): the board-writer audit flags `tools/approval-queue` line 982, a move to column "Queued" that is not in the allowed column list. Fix the call or allow the column.
-- X2 (owner: manager): `systemctl --user list-timers` exits 1 in the worker session (no user bus there), so the count is unproven. Re-run from the manager session on the host.
+- X2 (owner: manager, fix #2246): with no user bus the check now retries `systemctl --user` with `XDG_RUNTIME_DIR=/run/user/UID`. If that still fails, X2 reports `FAIL no user bus: run from the manager session`, never PASS without a count. The dry run covers both paths (`bash tests/live/phase6-exit-dry-run.sh` prints `phase6-exit-dry-run: ok`). The real count still needs one run from the manager session.
 - X3 (owner: manager): a claude process (pid 5690) was 685 min old, over the 35 min limit. Find which session it is and stop or exempt it.
 - X5 (owner: manager): SKIP is allowed, but the browser image cannot run node for this account (#694), so the hub-status page was not checked.

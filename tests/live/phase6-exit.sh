@@ -38,8 +38,12 @@ case $keep in '' | *[!0-9]*) rc=1 ;; esac
 if [ $rc -ne 0 ]; then report X2 FAIL "inventory exit $rc $(echo "$keep" | first)"
 else
     u=$("$sysctl" --user list-timers --all --no-legend 2>&1); r1=$?
+    if [ $r1 -ne 0 ] && [ -z "${XDG_RUNTIME_DIR:-}" ]; then # no user bus: retry (#2246)
+        u=$(XDG_RUNTIME_DIR=/run/user/$(id -u) "$sysctl" --user list-timers --all --no-legend 2>&1); r1=$?
+    fi
     s=$("$sysctl" list-timers --all --no-legend 2>&1); r2=$?
-    if [ $r1 -ne 0 ] || [ $r2 -ne 0 ]; then report X2 FAIL "systemctl failed (user $r1, system $r2)"
+    if [ $r1 -ne 0 ] && [ $r2 -eq 0 ]; then report X2 FAIL "no user bus: run from the manager session (user $r1)"
+    elif [ $r1 -ne 0 ] || [ $r2 -ne 0 ]; then report X2 FAIL "systemctl failed (user $r1, system $r2)"
     else
         nu=$(echo "$u" | grep -c 'timer')
         ns=$(echo "$s" | grep -c "$tgrep")
