@@ -1,0 +1,30 @@
+#!/usr/bin/env python3
+"""Sensor verdict_invalid (RCA 0023, #2283). Exit 0 = reviews are sound.
+Reads PAIN_VERDICTS_FILE: JSON {"verdicts": [{"pr", "changed", "looked",
+"text"}]}: per review verdict, the files the PR changed in its last push,
+the files the review looked at, and the verdict text. Read only. Exit 1
+when a review looked at none of the changed files (blind, e.g. to a
+body-only fix) or its text is empty. Missing or bad input -> exit 1.
+Arg 1 is ignored.
+Raise call (run by the responder, not here):
+  pain-raise --source rca.0023 --kind verdict_invalid --subject "PR review"
+"""
+import json, os, sys
+
+try:
+    with open(os.environ["PAIN_VERDICTS_FILE"]) as f:
+        rows = json.load(f)["verdicts"]
+    bad = []
+    for v in rows:
+        changed, looked, text = v["changed"], v["looked"], v["text"]
+        if (not isinstance(changed, list) or not isinstance(looked, list)
+                or not isinstance(text, str)):
+            raise TypeError
+        if not text.strip() or not set(changed) & set(looked):
+            bad.append(str(v["pr"]))
+except (KeyError, OSError, ValueError, TypeError):
+    sys.exit(1)
+if bad:
+    print("invalid verdict: PR " + " ".join(bad)[:500])
+    sys.exit(1)
+sys.exit(0)
