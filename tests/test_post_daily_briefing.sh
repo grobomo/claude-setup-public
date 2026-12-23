@@ -39,7 +39,7 @@ git add . && GIT_COMMITTER_DATE="2026-12-18T10:00:00Z" git commit -qm a --date=2
 echo "# Lesson: new one (#2)" > wiki/lessons/2-new.md
 git add . && GIT_COMMITTER_DATE="2026-12-20T10:00:00Z" git commit -qm b --date=2026-12-20T10:00:00Z
 git update-ref refs/remotes/origin/main HEAD
-cd "$OLDPWD"
+cd "$OLDPWD" || exit 1
 export BRIEF_LESSON_REPO=$R
 cat > "$STATE_DIR/deadlines.json" <<'F'
 {"next":3,"items":[
