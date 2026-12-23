@@ -40,7 +40,13 @@ $ run-scenario --target hub \
 ok: all steps and checks passed
 ```
 
-The default target is the stub. The plan also wants the scenario to fail on a mutated expiry. Rerun (#2248), one at a time under nice, with tools/run-mutation (mutates a temp copy). The mutant moves the clock back, so no lease ever expires.
+The default target is the stub. The
+plan also wants the scenario to fail
+on a mutated expiry. Rerun (#2248),
+one at a time under nice, with
+tools/run-mutation (mutates a temp
+copy). The mutant moves the clock
+back, so no lease ever expires.
 
 ```
 $ run-mutation modules/hub/routes.py \
@@ -60,7 +66,14 @@ CAUGHT
   FAIL: expect 1: GET /tasks/{t.id}
 ```
 
-(The stub mutant is one line in the real command.) Each mutant fails only its own target: the stub mutant with --target hub, and the hub mutant on the stub, both print NOT CAUGHT (ok: all steps and checks passed). The unmutated runs above pass on both targets.
+(The stub mutant is one line in the
+real command.) Each mutant fails only
+its own target: the stub mutant with
+--target hub, and the hub mutant on
+the stub, both print NOT CAUGHT (ok:
+all steps and checks passed). The
+unmutated runs above pass on both
+targets.
 
 ## E3 first RCA scenarios (0009 handoff lost, 0014 many writers)
 
