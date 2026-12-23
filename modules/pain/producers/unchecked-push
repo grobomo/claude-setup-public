@@ -1,0 +1,30 @@
+#!/bin/bash
+# Producer for sensor unchecked-push (#2297). Prints on stdout the JSON
+# that PAIN_PUSHES_FILE holds: {"pushes": [{"tree"}], "checks":
+# [{"tree","ok"}]}. tree = the pushed commit sha (the sha CI checks).
+# Source: the last 20 commits on main (gh api) and gh run list --branch
+# main. A push younger than PAIN_PUSH_GRACE_MIN (default 30) is left
+# out: its checks may still run. ok = every run for that sha finished
+# with success. Writes no file. gh error or timeout -> exit non-zero.
+set -o pipefail
+TO=${PAIN_GH_TIMEOUT:-60}
+c=$(timeout "$TO" gh api "repos/{owner}/{repo}/commits?sha=main&per_page=20") || exit 1
+r=$(timeout "$TO" gh run list --branch main --limit 100 \
+  --json headSha,status,conclusion) || exit 1
+C=$c R=$r python3 -I -c '
+import json, os, sys, time
+from datetime import datetime
+grace = float(os.environ.get("PAIN_PUSH_GRACE_MIN", "30")) * 60
+now = time.time()
+pushes = []
+for x in json.loads(os.environ["C"]):
+    t = x["commit"]["committer"]["date"].replace("Z", "+00:00")
+    if now - datetime.fromisoformat(t).timestamp() >= grace:
+        pushes.append({"tree": x["sha"]})
+runs = {}
+for x in json.loads(os.environ["R"]):
+    runs.setdefault(x["headSha"], []).append(
+        x["status"] == "completed" and x["conclusion"] == "success")
+checks = [{"tree": s, "ok": all(v)} for s, v in runs.items()]
+print(json.dumps({"pushes": pushes, "checks": checks}))
+' || exit 1
