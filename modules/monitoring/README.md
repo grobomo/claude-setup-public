@@ -1,0 +1,35 @@
+<!-- Index: modules/monitoring README || what each monitoring part does, how to run its tests (#2374) -->
+# Monitoring
+
+Watchers that run on the server by timer: disk, health checks, logins, leaks, tokens, security drift. Each part has its own README (security-checks has its notes in the script header). This page is the map (#2374, part of #1728).
+
+## Parts
+
+- `cleanups/`: one minutely timer runs the housekeeping jobs (disk snapshot, scratch, podman, done cards) under one lock (#1861).
+- `disk-monitor/`: disk-fill cards at 70/80/90% and daily cleanup of Claude scratch dirs (#720); its jobs are called by `cleanups/`.
+- `health-checks/`: one manifest (`checks.conf`), one timer; `run-health-checks.py` runs each due check and opens a card on failure (#224).
+- `heartbeat/`: the server sends a heartbeat; a check on GitHub notices when it stops (server down).
+- `leak-scan/`: daily leak scan of every repo Claude owns, all branches.
+- `repo-fingerprints/`: daily fingerprint of the account's old repos (refs via the API, no clone); a change opens a card.
+- `review-rcas/`: weekly `claude -p` review of `wiki/rca/`; a repeated class becomes a process-change card (#524).
+- `scheduled-jobs/`: lists every systemd timer, grouped by cadence, failed first (#193).
+- `security-checks/`: one daily timer runs the folded security jobs under one lock (`run-security-checks.sh`, #1863).
+- `security-digest/`: daily security summary (SSH logins and more) posted to a private issue.
+- `security-guard/`: flags drift of security boundaries against a baseline (#258).
+- `ssh-login-alert/`: every SSH login becomes a comment on a private issue.
+- `token-inventory/`: list of every credential (never the value), checked every 6 hours: owner, mode, expiry.
+- `vpn-login-alert/`: a post on a private issue when a WireGuard peer connects.
+
+## First time
+
+Read the part's README, then run its `install-*.sh` (safe to re-run). `cleanups.timer` is installed by `modules/claude/continuous-work/install-continuous-work.sh`; `health-checks/` and `scheduled-jobs/` have their steps in their README.
+
+## Tests
+
+Each part keeps its tests in `PART/tests/`. Run one:
+
+    M=modules/monitoring
+    T=$M/leak-scan/tests
+    bash $T/test_scan_all_repos.sh
+
+`tools/run-local-tests` runs the ones that match the changed files. `tests/test_monitoring_readme.sh` checks this page names every part.
