@@ -8,7 +8,7 @@ Parts that keep Claude from changing the server or reading secrets on its own. E
 - `cloud-cert/`: lifecycle of the shared cloud leaf cert and key: a helper user and socket, a cert installer, a daily expiry check. Claude must never read the key. Setup is root (gsu) work.
 - `totp/`: 2FA approval for boundary changes. `totp-verify.py` checks the code, `approve.py` asks and records the approval, `install-totp-approve.sh` installs them root-owned. Called by `gsu-totp`.
 
-## First-time steps
+## First steps
 
 1. Read the README in the directory you want.
 2. Both parts install as root, so a manager runs the install step; a worker only runs the tests.

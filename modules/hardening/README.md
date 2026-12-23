@@ -11,7 +11,7 @@ Scripts that make a fresh server safer, one topic per directory. Each has its ow
 - `selinux/`: `set-selinux-mode.sh` moves SELinux one safe step (disabled, permissive, enforcing); `export-selinux-denials.sh` lists denials.
 - `ssh/`: two scripts to switch ssh from password to key-only login, one for the client device and one for the server.
 
-## First-time steps
+## First steps
 
 1. Read the README in the directory you want, start to end.
 2. Keep your provider's web console open as the way back in before touching ssh, firewall or SELinux.

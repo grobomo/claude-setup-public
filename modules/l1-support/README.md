@@ -56,15 +56,6 @@ tail $L/l1.log
 
 Run the test first; `capped` prints why L2 is skipped, if it is.
 
-## First-time steps
-
-```
-cd modules/l1-support
-T=test_triage_issue_with_l1.sh
-bash tests/$T
-./triage-issue-with-l1 '#1'
-```
-
 Env: REPO, GH_BIN, CLAUDE_BIN, SECRETARY_BIN, SCOPE_CMD, WIKI_DIR,
 STATE_DIR, L1_DAILY_MAX.
 
