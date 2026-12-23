@@ -35,10 +35,10 @@ user: they need root in a container, and
 CI runs them (test-modules.yml). That is
 not a failure. They are:
 
-- `test_apply_system_updates.sh`
-- `test_install_dev_tools.sh`
-- `test_install_podman_and_man_pages.sh`
-- `test_run_maintenance.sh`
-- `test_setup_log_rotation.sh`
+- Test `test_apply_system_updates.sh`
+- Test `test_install_dev_tools.sh`
+- Test `test_install_podman_and_man_pages.sh`
+- Test `test_run_maintenance.sh`
+- Test `test_setup_log_rotation.sh`
 
 Or run the rest with `tools/run-local-tests`.

@@ -42,14 +42,14 @@ install -m 755 worker-launch $LX/
 ```
 
 Then, for control account CTL and workers W1, W2:
-- `/etc/claude-setup/workers.allow`: one worker name per line, root-owned, mode 644 (worker-ctl refuses a file others can write).
-- `/etc/sudoers.d/worker-ctl` (mode 440, check with `visudo -c`): `CTL ALL=(W1,W2) NOPASSWD: /usr/local/libexec/claude-setup/worker-launch`
+- File `/etc/claude-setup/workers.allow`: one worker name per line, root-owned, mode 644 (worker-ctl refuses a file others can write).
+- File `/etc/sudoers.d/worker-ctl` (mode 440, check with `visudo -c`): `CTL ALL=(W1,W2) NOPASSWD: /usr/local/libexec/claude-setup/worker-launch`
 - CTL's `~/.ssh/authorized_keys`, one line: `restrict,no-pty,from="HOME_IP",command="/usr/local/libexec/claude-setup/worker-ctl" KEY`. CTL needs a normal login shell: sshd runs the forced command through it.
 - Each worker needs `~/claude-setup-public` and a `claude` on PATH (steps 4-5).
 
 ## Test
 
-The `tests/` folder holds three tests: `test_worker_launch_oom_adj.sh` (the choom OOM setting) and `test_worker_launch_status.sh` (status lines of `worker-launch`) run anywhere; `test_worker_ctl.sh`, as root in a throwaway container only (it adds users, a sudoers file and an sshd). CI runs it in `almalinux:10`, plus a mutant (`MUT=recycle`) that must fail check 5a.
+- `tests/`: three tests: `test_worker_launch_oom_adj.sh` (the choom OOM setting) and `test_worker_launch_status.sh` (status lines of `worker-launch`) run anywhere; `test_worker_ctl.sh`, as root in a throwaway container only (it adds users, a sudoers file and an sshd). CI runs it in `almalinux:10`, plus a mutant (`MUT=recycle`) that must fail check 5a.
 
 ## Not yet (later steps)
 
