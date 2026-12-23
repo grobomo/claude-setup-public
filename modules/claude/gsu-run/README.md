@@ -60,8 +60,8 @@ How a window works:
    in a "!! IMPORTANT" box before "Type yes" and again after the run
    (or when the window opens). Claude must add one to every plan
    that breaks something for you: what changes, why, what you do.
-       $ gsu-important After gsu: set
-       $ gsu-important DNS 203.0.113.1
+       $ gsu-important Set VPN DNS to
+       $ gsu-important why: DNS moved
    v10 (#99): the audit names the command behind a change to
    /etc/group, gshadow, passwd or shadow ("changed (planned:
    groupadd)"). Only changes no planned command explains say
@@ -152,9 +152,8 @@ audit there, watches its stop file, and refuses `$ sudo` lines
 
 Install once (read claude-sudo-window.sh first):
     cd ~/claude-setup/modules/claude
-    W=sudo-window
-    I=install-claude-sudo-window.sh
-    sh $W/$I
+    cd sudo-window
+    sh install-claude-sudo-window.sh
 Re-run it after updates; `... undo` removes everything.
 
 Short commands (from shell/claude-sudo-window-commands.sh, root-owned
@@ -165,6 +164,7 @@ copy linked into ~/.bashrc.d; "gs" is Ghostscript, so gsu):
     gsu status   is a window open
     gsu expire   close early
     gsu audit    read the last audit
+`gsu expire` closes early (audit runs). `claude2` is sudo -iu claude2 (exit = back).
 (The older gsu-plan, gsu-status, gsu-close, gsu-audit still work.)
 Your other shortcuts (#177): shell/user-shortcuts.sh, installed
 as a root-owned copy next to commands.sh, which sources it.
@@ -175,8 +175,7 @@ there (test_gsu_commands.sh checks each function has one).
 
 GitHub record (optional, no root): one closed issue per window
 (label sudo-window): plan as granted + audit as the closing comment.
-    I=install-sudo-audit-github
-    sh $I-record.sh OWNER/REPO
+Run `sh install-sudo-audit-github-record.sh OWNER/REPO`; OWNER/REPO must be a PRIVATE repo.
 A user path unit posts each new audit from
 ~/.local/state/claude-setup/sudo-audits/ (post-sudo-audits-to-github.sh).
 Before posting, the same unit runs retire-ran-sudo-plans.sh (#107):
@@ -192,10 +191,10 @@ tests/test_check_sudo_plan_fresh.sh.
 
 Integrate (files are the interface; any tool can use them):
 - plan in:   ~/.local/state/claude-setup/sudo-plan.md
-             (`$ sudo CMD ARGS` lines)
+  (`$ sudo CMD ARGS` lines = the allowed list)
 - open?:     /run/claude-sudo-window exists (TS, START, END, USER)
 - audit out: ~/.local/state/claude-setup/sudo-audit-latest.md
-             and sudo-audits/<TS>.md
+  and sudo-audits/<TS>.md (one per window, ends with the plan)
 - alert out: ~/.local/state/claude-setup/ALERT-sudo-window
 - CLI:       claude-sudo-window grant|expire|status|install
 - journal:   journalctl -t claude-sudo-window

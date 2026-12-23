@@ -28,8 +28,8 @@ deploy-main re-runs that when the block changes. Nothing to add by hand.
 ## First-time steps
 
     sh install-subagent-models.sh
-    T=../../../tools/report
-    python3 -I $T-subagent-models
+    cd ../../../tools
+    python3 -I report-subagent-models
 
 Undo: delete ~/.claude/agents/scan-files.md; restore
 settings.json.bak-subagent-model.
