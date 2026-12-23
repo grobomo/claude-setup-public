@@ -65,3 +65,6 @@ python3 -I modules/clock/tick.py
 ```
 
 It worked if one JSON line prints and the exit code is 0. Exit 1 means the hub is down. Then run `bash tests/test_clock_tick.sh`.
+
+## User-account jobs (#2536)
+Jobs that need the claude account go in `user-jobs.d/` ([README](user-jobs.d/README.md)); root jobs stay in `jobs.d/`. `cleanups.timer` runs user-jobs.d: its job `clock-user-jobs` calls `jobs.py --run-due` every 15 min (decision 0190).
