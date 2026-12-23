@@ -1,5 +1,6 @@
 # 0179 Unit PATH audit: a marker line in each unit (#2174)
 <!-- Index: 0179 Unit PATH audit: a marker line in each unit (#2174) || accepted -->
+Topics: testing deploy-and-services
 
 Status: accepted 2026-12-22.
 
