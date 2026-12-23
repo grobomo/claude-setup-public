@@ -6,6 +6,7 @@ Rules for the Stop hook judge (an agent hook on Haiku, set up by ../install-cont
 Who reads them: the judge cannot list a folder, so ../write-stop-rules-bundle.sh joins every `*.yaml` into one file, `~/.local/state/claude-setup/stop-rules.txt`, which the judge reads. The installer and ../show-session-facts.sh run it.
 
 ## Files
+- `README.md`: this page.
 - `00-judge-canary.yaml`: health check; a reply with the word JUDGECANARY must be blocked, so no block means the judge is not running.
 - `01-no-false-continuation.yaml`: a reply that stops while claiming Claude keeps working.
 - `02-unblocked-work-left.yaml`: a stop while the board has a card in Now or Next that does not need the user.
@@ -21,5 +22,5 @@ Who reads them: the judge cannot list a folder, so ../write-stop-rules-bundle.sh
 
 ## Check it worked
 - The bundle file names the new rule.
-- `bash ../tests/test_work_hooks.sh` passes.
+- Run `bash ../tests/test_work_hooks.sh`: it passes.
 - Live: end a reply with the canary word; the judge blocks with "SELF-CHECK [judge-canary]".
