@@ -70,3 +70,4 @@ tests/harness/README.md	no test lists its parts yet; README is 'tests/harness: s
 tests/README.md	checked by tests/test_tests_readme.sh
 tools/local-tests.d/README.md	no test lists its parts yet; README is 'tools/local-tests.d: which local tests run for which files'
 tools/README.md	checked by tests/test_tools_readme.sh
+modules/essence-tests/tasks/README.md	no test lists its parts yet; README is "the five task files and their expected results"
