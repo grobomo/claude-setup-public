@@ -2,7 +2,7 @@
 """Pain spool keeps one entry per fingerprint while the hub is down (#2319).
 usage: python3 -I tests/pain/test_spool_dedupe.py
 """
-import os, sys, tempfile, unittest
+import os, shutil, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "modules", "pain"))
 import spool  # noqa: E402
@@ -15,6 +15,7 @@ def body(fp, source="sync.check"):
 class Dedupe(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
         self.path = os.path.join(self.d, "spool.jsonl")
 
     def lines(self):
