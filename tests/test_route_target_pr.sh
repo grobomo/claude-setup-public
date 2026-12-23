@@ -20,6 +20,7 @@ sh_ act 'echo "act $*" >>"$RT/log"'
 sh_ secretary 'exit 0'
 sh_ unblock 'exit 0'
 sh_ body 'cat "$RT/body" 2>/dev/null'
+sh_ openprs 'cat "$RT/openprs" 2>/dev/null'
 sh_ prview 'echo "$*" >"$RT/prview.args"; cat "$RT/prview.json"'
 chmod +x "$T"/bin/*
 export RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc STATE_DIR=$T/state
@@ -27,7 +28,7 @@ export ROUTE_CARDS_CMD=$T/bin/cards ROUTE_PRS_CMD=$T/bin/prs
 export ROUTE_START_CMD=$T/bin/start ROUTE_STOP_CMD=$T/bin/stop
 export ROUTE_ACT_CMD=$T/bin/act ROUTE_SECRETARY_CMD=$T/bin/secretary
 export ROUTE_UNBLOCK_CMD=$T/bin/unblock ROUTE_CARDBODY_CMD=$T/bin/body
-export ROUTE_PRVIEW_CMD=$T/bin/prview XDG_STATE_HOME=$T/xdg
+export ROUTE_OPENPRS_CMD=$T/bin/openprs ROUTE_PRVIEW_CMD=$T/bin/prview XDG_STATE_HOME=$T/xdg
 printf 'PUBLIC_REPO=own/repo\n' >"$T/board.env"; export BOARD_CONFIG=$T/board.env
 export ROUTE_LIMITS=$T/limits.csv ROUTE_WORKERS=claude2 ROUTE_OUT=$T/out
 export PATH=$T/bin:$PATH ROUTE_EXAM_AUTO=off EXAM=$T/exam
@@ -49,7 +50,7 @@ print(" ".join("%s=%s"%r for r in c.execute("select card,n from fails")))' "$T/r
 # prv STATE MERGEDAT COMMITDATE: what gh pr view N prints
 prv() { printf '{"url":"u/pull/9","state":"%s","mergedAt":"%s","commits":[{"committedDate":"%s"}]}' "$1" "$2" "$3" >"$T/prview.json"; }
 setup() {
-  rm -rf "$T/routes.db" "$T/log" "$T/proc"/* "$T/body"; : >"$T/log"
+  rm -rf "$T/routes.db" "$T/log" "$T/proc"/* "$T/body" "$T/openprs"; : >"$T/log"
   card Queued; r; card Now; rm -rf "$T/proc"/*
 }
 OLD=2000-01-01T00:00:00Z; NEW=2099-01-01T00:00:00Z
@@ -75,4 +76,12 @@ chk "T7 merge plus real push -> review" '[ "$(rows)" = "5:claude2:review" ]'
 chk "T8 -R repo from board.env reaches gh pr view" '[[ $(cat "$T/prview.args") == "9 -R own/repo "* ]]'
 setup; echo "$BODY" >"$T/body"; prv OPEN "" $NEW; : >"$T/board.env"; r
 chk "T9 no PUBLIC_REPO -> no guess, failure 1" '[ "$(fails)" = "5=1" ]'
+# #2327: card names no PR; another worker's open PR for card 5
+printf 'PUBLIC_REPO=own/repo\n' >"$T/board.env"
+setup; echo "no pr named" >"$T/body"; echo "9 claude6/5-x" >"$T/openprs"; prv OPEN "" $NEW; r
+chk "T10 other worker PR got commit -> review, no fail" '[[ $OUT == *"pushed to PR 9"* ]] && [ "$(rows)" = "5:claude2:review" ] && [ -z "$(fails)" ]'
+setup; echo "no pr named" >"$T/body"; echo "9 claude6/5-x" >"$T/openprs"; prv OPEN "" $OLD; r
+chk "T11 other worker PR commit before start -> failure 1" '[ "$(fails)" = "5=1" ]'
+setup; echo "no pr named" >"$T/body"; echo "9 claude6/55-x" >"$T/openprs"; prv OPEN "" $NEW; r
+chk "T12 other card's branch (55-) ignored -> failure 1" '[ "$(fails)" = "5=1" ]'
 echo "passed $P failed $F"; [ "$F" = 0 ]
