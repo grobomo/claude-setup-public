@@ -133,7 +133,7 @@ class DetectorDedupe(unittest.TestCase):
         board = {"task_line": "#1 working",
                  "cards": [{"card": 1, "column": "Now", "labels": [], "status_block": False}]}
         cs = self.sensor_twice("state-mismatch", {"PAIN_HUB_TASKS_FILE": hub, "PAIN_BOARD_FILE": board},
-                               PAIN_CMD=TOOL)
+                               PAIN_CMD=TOOL, PAIN_RAISE="1")
         self.assertEqual({c["source"] for c in cs}, {"rca.0024"}, cs)
         self.assert_one_case_per_source(cs, 1)
 

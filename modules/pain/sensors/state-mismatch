@@ -14,22 +14,35 @@ never written). Rules, one RCA each:
   0022 the task line names a card that is on the board in another column
   0024 a Now card has no status block
 Missing or bad input -> exit 1 (the pain cannot be shown gone). Arg 1 ignored.
-If PAIN_CMD is set (the detecting caller, not verify) each fired rule also
-runs it, raising one signal with that RCA's source."""
+Under PAIN_RAISE=1 (the detector run, not verify) each fired rule also runs
+PAIN_CMD (default tools/pain-raise), raising one signal with that RCA's source."""
 import importlib.util, json, os, re, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 _s = importlib.util.spec_from_file_location("sync", os.path.join(HERE, "..", "..", "sync", "sync.py"))
 sync = importlib.util.module_from_spec(_s)
 
-# One pain-raise call per RCA: the coverage test reads these lines.
-CALLS = {
-    "0006": lambda PAIN_CMD, t: [PAIN_CMD, "--kind", "state_mismatch", "--source", "rca.0006", "--subject", "todo list columns", "--text", t],
-    "0007": lambda PAIN_CMD, t: [PAIN_CMD, "--kind", "state_mismatch", "--source", "rca.0007", "--subject", "now card", "--text", t],
-    "0014": lambda PAIN_CMD, t: [PAIN_CMD, "--kind", "state_mismatch", "--source", "rca.0014", "--subject", "now column", "--text", t],
-    "0022": lambda PAIN_CMD, t: [PAIN_CMD, "--kind", "state_mismatch", "--source", "rca.0022", "--subject", "manager task line", "--text", t],
-    "0024": lambda PAIN_CMD, t: [PAIN_CMD, "--kind", "state_mismatch", "--source", "rca.0024", "--subject", "status blocks", "--text", t],
+# One pain-raise subject per RCA: the coverage test reads these lines.
+SUBJECTS = {
+    "0006": "todo list columns",
+    "0007": "now card",
+    "0014": "now column",
+    "0022": "manager task line",
+    "0024": "status blocks",
 }
+
+
+def raise_pain(rca, evidence):
+    """Only the detector run (PAIN_RAISE=1) raises; a plain run stays read only."""
+    if os.environ.get("PAIN_RAISE") != "1":
+        return
+    cmd = os.environ.get("PAIN_CMD") or os.path.join(HERE, "..", "..", "..", "tools", "pain-raise")
+    try:
+        subprocess.run([cmd, "--kind", "state_mismatch", "--source", "rca." + rca, "--retry-s", "0",
+                        "--subject", SUBJECTS[rca], "--severity", "1", "--evidence", evidence],
+                       capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 def find(hub, board):
@@ -81,11 +94,9 @@ def main():
         return 1
     if not found:
         return 0
-    cmd = os.environ.get("PAIN_CMD")
     for rca, text in sorted(found.items()):
         print("%s: %s" % (rca, text)[:200])
-        if cmd:
-            subprocess.run(CALLS[rca](cmd, text), check=False)
+        raise_pain(rca, text[:200])
     return 1
 
 
