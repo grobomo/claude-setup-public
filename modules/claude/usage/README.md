@@ -17,10 +17,9 @@ See and limit Claude Code usage (#72). Plan: wiki/plans/claude-usage.md.
   that cut tokens per reply: compact window 120k (decision
   wiki/decisions/0036-compact-window-120k.md). FORCE=1 replaces a
   different value.
-- `claude-usage-report.service`: the user unit that runs
-  `report-claude-usage.py`.
-- `claude-usage-report.timer`: starts that unit hourly.
-- `install-claude-usage-report.sh`: installs and starts those two units
+- `install-claude-usage-report.sh`: turns on the hourly
+  `claude-usage-report` job in the shared weekly-report.timer
+  (../weekly-report, #1948) and removes the old own timer
   (first-time steps below).
 - `install-claude-statusline.sh`: sets `statusLine` in
   ~/.claude/settings.json to `show-claude-statusline.py` (backup
@@ -38,7 +37,7 @@ See and limit Claude Code usage (#72). Plan: wiki/plans/claude-usage.md.
     sh $U OWNER/REPO#ISSUE
     sh set-claude-token-saving-env.sh
 
-Undo: `systemctl --user disable --now claude-usage-report.timer`;
+Undo: `sh ../weekly-report/install-weekly-report.sh --off claude-usage-report`;
 remove `statusLine` from ~/.claude/settings.json (backup:
 settings.json.bak-statusline); remove
 `CLAUDE_CODE_AUTO_COMPACT_WINDOW` from `env` (backup:

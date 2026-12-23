@@ -8,7 +8,7 @@ modules/claude/role-agents/README.md	13 of 13 parts are not a bullet head (file-
 modules/claude/role-agents/ux-walker/README.md	4 of 7 parts are not a bullet head (facts.py, flows.py, run-ux-walker-agent.py, ...), so the LIST check would fail; README describes them in prose
 modules/claude/second-claude-user/README.md	1 of 3 parts are not a bullet head (tests/), so the LIST check would fail; README describes them in prose
 modules/claude/subagent-models/README.md	3 of 4 parts are not a bullet head (scan-files.md, tests/, worker-rules.md), so the LIST check would fail; README describes them in prose
-modules/claude/usage/README.md	5 of 8 parts are not a bullet head (claude-usage-report.service, claude-usage-report.timer, install-claude-statusline.sh, ...), so the LIST check would fail; README describes them in prose
+modules/claude/usage/README.md	not on the LIST yet; old unit names removed in #2540
 modules/clock/README.md	checked by tests/test_clock_hub_readme.sh
 modules/cloud-access/aws/README.md	5 of 5 parts are not a bullet head (cloud-access.conf.example, deny-policy.json, render-aws-cloud-access.sh, ...), so the LIST check would fail; README describes them in prose
 modules/comms-app/README.md	checked by tests/test_comms_app_readme_parts.sh
