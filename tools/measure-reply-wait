@@ -1,0 +1,148 @@
+#!/usr/bin/python3 -I
+"""measure-reply-wait: reply time and user item age (#2247).
+
+Usage: tools/measure-reply-wait [--hours N] [--json]
+
+Read-only (gh api GET only). Reads the card repo's comments of the
+last N hours (default 168) and the open cards. The user is the repo
+owner (ROUTE_OWNER, else the owner part of REPO). A user comment
+starts a wait; the first later comment on that card by anyone else
+ends it. Prints:
+  reply: waits, in minutes, of answered user comments
+  waiting: age now, in minutes, of user comments on open cards
+           that nobody has answered yet
+Each as count + p95 + max. Under 20 samples: count and max only,
+no p95 (as tools/phase5-measure). Text is at most 38 columns.
+Env: REPO (else board.env REPO), GH (gh command, tests use a fake),
+BOARD_CONFIG, MEASURE_NOW (epoch, tests).
+Exit 0, 1 no repo or gh failure, 2 usage.
+"""
+import json, math, os, shlex, subprocess, sys, time
+from datetime import datetime, timezone
+
+MIN_SAMPLES = 20
+
+
+def ts(s):
+    try:
+        return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+    except (AttributeError, ValueError):
+        return None
+
+
+def repo():
+    p = os.environ.get("BOARD_CONFIG") or os.path.expanduser(
+        "~/.config/claude-setup/board.env")
+    try:
+        for line in open(p, encoding="utf-8"):
+            k, _, v = line.strip().partition("=")
+            if k == "REPO":
+                return v.strip().strip('"')
+    except OSError:
+        pass
+    return os.environ.get("REPO", "")
+
+
+def api(gh, path):
+    r = subprocess.run(gh + ["api", "--paginate", "--slurp", path],
+                       capture_output=True, text=True, timeout=300)
+    if r.returncode:
+        raise RuntimeError("gh rc %d" % r.returncode)
+    out = []
+    for pg in json.loads(r.stdout or "[]"):
+        out.extend(pg if isinstance(pg, list) else [pg])
+    return out
+
+
+def pct(v, p):
+    v = sorted(v)
+    return v[max(0, math.ceil(p / 100 * len(v)) - 1)]
+
+
+def stats(v):
+    """{n, max, p95}; p95 is None under MIN_SAMPLES."""
+    return {"n": len(v), "max": round(max(v), 1) if v else None,
+            "p95": round(pct(v, 95), 1) if len(v) >= MIN_SAMPLES else None}
+
+
+def line(name, s):
+    if not s["n"]:
+        return "%s: 0 samples" % name
+    if s["p95"] is None:
+        return "%s: %d samples (<%d), max %.1f" % (
+            name, s["n"], MIN_SAMPLES, s["max"])
+    return "%s: %d, p95 %.1f, max %.1f" % (
+        name, s["n"], s["p95"], s["max"])
+
+
+def waits(comments, owner, open_cards, now):
+    """(reply minutes, waiting-now minutes). One wait per run of
+    owner comments: it starts at the first, which is the longest."""
+    by = {}
+    for c in comments:
+        u = c.get("issue_url") or ""
+        t = ts(c.get("created_at"))
+        if t is not None and u:
+            by.setdefault(u.rsplit("/", 1)[-1], []).append(
+                (t, (c.get("user") or {}).get("login", "")))
+    replies, waiting = [], []
+    for num, cs in by.items():
+        start = None
+        for t, who in sorted(cs):
+            if who == owner:
+                start = start if start is not None else t
+            elif start is not None:
+                replies.append((t - start) / 60)
+                start = None
+        if start is not None and num in open_cards:
+            waiting.append((now - start) / 60)
+    return replies, waiting
+
+
+def main(argv):
+    hours, as_json, a = 168.0, False, list(argv)
+    while a:
+        x = a.pop(0)
+        if x == "--json":
+            as_json = True
+        elif x == "--hours" and a:
+            try:
+                hours = float(a.pop(0))
+            except ValueError:
+                hours = -1
+            if hours <= 0:
+                print("--hours needs N > 0", file=sys.stderr)
+                return 2
+        else:
+            print(__doc__.split("\n\n")[1], file=sys.stderr)
+            return 2
+    rp = repo()
+    if "/" not in rp:
+        print("no repo (REPO)")
+        return 1
+    owner = os.environ.get("ROUTE_OWNER") or rp.split("/")[0]
+    gh = shlex.split(os.environ.get("GH") or "gh")
+    now = float(os.environ.get("MEASURE_NOW") or time.time())
+    since = datetime.fromtimestamp(now - hours * 3600, timezone.utc)
+    try:
+        cm = api(gh, "repos/%s/issues/comments?since=%s&per_page=100"
+                 % (rp, since.strftime("%Y-%m-%dT%H:%M:%SZ")))
+        op = api(gh, "repos/%s/issues?state=open&per_page=100" % rp)
+    except (RuntimeError, ValueError, OSError,
+            subprocess.TimeoutExpired) as e:
+        print("cannot read %s: %s" % (rp, e))
+        return 1
+    open_cards = {str(i.get("number")) for i in op}
+    rep, wai = waits(cm, owner, open_cards, now)
+    res = {"hours": hours, "reply": stats(rep), "waiting": stats(wai)}
+    if as_json:
+        print(json.dumps(res))
+        return 0
+    print("window %g h, minutes" % hours)
+    print(line("reply", res["reply"]))
+    print(line("waiting", res["waiting"]))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
