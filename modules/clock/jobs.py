@@ -3,6 +3,9 @@
 
 Drop-dir JOBS_DIR holds, per job, an executable NAME and a manifest NAME.json:
   {"every": N, "timeout": SECONDS}   (every default 1 tick, timeout default 60)
+  or {"at": "HH:MM", "tz": "Area/City", "timeout": SECONDS} (#2523): daily, on
+  the first tick at or after HH:MM in tz (default: system zone), at most once
+  a day (stamp STATE_DIR/NAME.day holds the last run date). at + every: refused.
 The tick counter lives in STATE_DIR/ticks (one integer). A job is due when
 counter % every == 0. Jobs run one at a time, each under its own flock
 (STATE_DIR/NAME.lock) and timeout. A failure, timeout, bad manifest or a lock
@@ -10,7 +13,8 @@ held by a previous run raises one pain signal and never stops the other jobs.
 
 usage: jobs.py --list-jobs   env: CLOCK_JOBS_DIR, CLOCK_STATE_DIR
 """
-import fcntl, json, os, subprocess, sys
+import datetime, fcntl, json, os, re, subprocess, sys
+from zoneinfo import ZoneInfo
 
 DEFAULT_TIMEOUT = 60
 
@@ -24,7 +28,8 @@ def list_jobs(jobs_dir):
         path = os.path.join(jobs_dir, name)
         if name.endswith(".json") or not os.path.isfile(path) or not os.access(path, os.X_OK):
             continue
-        job = {"name": name, "path": path, "every": 1, "timeout": DEFAULT_TIMEOUT, "error": None}
+        job = {"name": name, "path": path, "every": 1, "timeout": DEFAULT_TIMEOUT, "at": None, "tz": None,
+               "error": None}
         try:
             mf = os.path.join(jobs_dir, name + ".json")
             if os.path.exists(mf):
@@ -33,7 +38,16 @@ def list_jobs(jobs_dir):
                 job["every"], job["timeout"] = int(m.get("every", 1)), float(m.get("timeout", DEFAULT_TIMEOUT))
                 if job["every"] < 1 or job["timeout"] <= 0:
                     raise ValueError("every and timeout must be positive")
-        except (OSError, ValueError, TypeError, AttributeError) as e:
+                if "at" in m:
+                    if "every" in m:
+                        raise ValueError("set at or every, not both")
+                    if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(m["at"])):
+                        raise ValueError("at must be HH:MM (24 h)")
+                    job["at"] = m["at"]
+                    if m.get("tz"):
+                        ZoneInfo(m["tz"])  # raises on an unknown zone
+                        job["tz"] = m["tz"]
+        except (OSError, ValueError, TypeError, AttributeError, KeyError) as e:
             job["error"] = "bad manifest: %s" % e
         out.append(job)
     return out
@@ -95,15 +109,49 @@ def run_job(job, state_dir, hub, tick_no):
         lock.close()
 
 
-def run_due(hub, jobs_dir, state_dir):
-    """Advance the counter, run due jobs. Returns {name: result}. Never raises."""
+def _local_now(job, now):
+    """now (aware datetime, default: the clock) in the job's zone."""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    return now.astimezone(ZoneInfo(job["tz"])) if job["tz"] else now.astimezone()
+
+
+def _daily_due(job, state_dir, now):
+    """(due, today) for an at job: past HH:MM and no stamp for today yet."""
+    local = _local_now(job, now)
+    today = local.strftime("%Y-%m-%d")
+    try:
+        with open(os.path.join(state_dir, job["name"] + ".day")) as f:
+            if f.read().strip() == today:
+                return False, today
+    except OSError:
+        pass
+    return local.strftime("%H:%M") >= job["at"], today
+
+
+def _stamp(state_dir, name, today):
+    p = os.path.join(state_dir, name + ".day")
+    with open(p + ".tmp", "w") as f:
+        f.write(today + "\n")
+    os.replace(p + ".tmp", p)
+
+
+def run_due(hub, jobs_dir, state_dir, now=None):
+    """Advance the counter, run due jobs. Returns {name: result}. Never raises.
+    now: aware datetime for tests (default: the clock)."""
     results = {}
     try:
         n = next_tick(state_dir)
         for job in list_jobs(jobs_dir):
-            if n % job["every"] == 0 or job["error"]:
+            today = None
+            if job["at"] and not job["error"]:
+                due, today = _daily_due(job, state_dir, now)
+            else:
+                due = n % job["every"] == 0 or job["error"]
+            if due:
                 try:
                     results[job["name"]] = run_job(job, state_dir, hub, n)
+                    if today and results[job["name"]] != "locked":
+                        _stamp(state_dir, job["name"], today)
                 except Exception as e:
                     _pain(hub, job["name"], n, "runner error: %s" % e)
                     results[job["name"]] = "failed"
@@ -116,7 +164,8 @@ def main(argv):
     jobs_dir = os.environ.get("CLOCK_JOBS_DIR", "jobs.d")
     if argv[1:] == ["--list-jobs"]:
         for j in list_jobs(jobs_dir):
-            print("%s\tevery=%d\ttimeout=%g%s" % (j["name"], j["every"], j["timeout"],
+            when = "at=%s%s" % (j["at"], " " + j["tz"] if j["tz"] else "") if j["at"] else "every=%d" % j["every"]
+            print("%s\t%s\ttimeout=%g%s" % (j["name"], when, j["timeout"],
                   "\tERROR " + j["error"] if j["error"] else ""))
         return 0
     print("usage: jobs.py --list-jobs", file=sys.stderr)

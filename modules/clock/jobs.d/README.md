@@ -12,6 +12,7 @@ The job drop-dir the clock tick runs after each tick (#1920, #2094). `jobs.py` r
 
 1. Write `NAME`: a bash script that execs the real tool. Exit 0 on success. `chmod +x NAME`.
 2. Write `NAME.json` with `every` (run each N ticks) and `timeout` (seconds). Keep the sum of timeouts below the unit's TimeoutStartSec (see [../clock.service.d/README.md](../clock.service.d/README.md)).
+   Daily instead (#2523): `{"at": "10:00", "tz": "America/Chicago", "timeout": 120}`. It runs on the first tick at or after 10:00 in `tz` (default: the system zone), at most once a day, so a missed tick still runs it later that day. The last run date is in `STATE_DIR/NAME.day`. Setting `at` and `every` together is refused as a bad manifest.
 3. Check it:
 
 ```

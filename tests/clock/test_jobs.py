@@ -103,6 +103,36 @@ class T(unittest.TestCase):
             jobs.run_job = orig
         self.assertEqual((r["a"], r["b"]), ("failed", "ok"))
 
+    def at_tick(self, iso):
+        """One tick at a UTC time (#2523)."""
+        import datetime
+        return jobs.run_due(self.hub, self.jd, self.sd,
+                            now=datetime.datetime.fromisoformat(iso + "+00:00")).get("d")
+
+    def test_daily_at(self):
+        # 10:00 America/Chicago is 16:00 UTC in December (CST, UTC-6)
+        self.add("d", "true", at="10:00", tz="America/Chicago")
+        self.assertIsNone(self.at_tick("2026-12-23T15:59"))  # before: skip
+        self.assertEqual(self.at_tick("2026-12-23T18:30"), "ok")  # first tick after (missed 16:00)
+        self.assertIsNone(self.at_tick("2026-12-23T23:00"))  # same day: skip
+        self.assertIsNone(self.at_tick("2026-12-24T05:00"))  # still 23 Dec in Chicago
+        self.assertEqual(self.at_tick("2026-12-24T16:00"), "ok")  # next day: run
+
+    def test_daily_failure_still_once(self):
+        self.add("d", "exit 1", at="10:00", tz="UTC")
+        self.assertEqual(self.at_tick("2026-12-23T10:00"), "failed")
+        self.assertIsNone(self.at_tick("2026-12-23T11:00"))
+
+    def test_at_and_every_refused(self):
+        self.add("d", "true", at="10:00", every=2)
+        self.assertEqual(self.at_tick("2026-12-23T10:00"), "bad")
+        self.assertIn("set at or every, not both", self.hub.pains[0][0]["text"])
+
+    def test_bad_at_and_tz_refused(self):
+        for m in ({"at": "25:00"}, {"at": "10:00", "tz": "Nowhere/City"}):
+            self.add("d", "true", **m)
+            self.assertIsNotNone(jobs.list_jobs(self.jd)[0]["error"], m)
+
     def test_list_jobs_flag(self):
         self.add("j", "true", every=2, timeout=7)
         env = dict(os.environ, CLOCK_JOBS_DIR=self.jd)
