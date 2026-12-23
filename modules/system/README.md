@@ -30,4 +30,15 @@ Server upkeep: OS updates, packages, root maintenance jobs and two reminder time
     cd ../../../../tests
     bash test_network_system_readme.sh
 
-Or run them all with `tools/run-local-tests`.
+Five tests stop with FATAL for a normal
+user: they need root in a container, and
+CI runs them (test-modules.yml). That is
+not a failure. They are:
+
+- `test_apply_system_updates.sh`
+- `test_install_dev_tools.sh`
+- `test_install_podman_and_man_pages.sh`
+- `test_run_maintenance.sh`
+- `test_setup_log_rotation.sh`
+
+Or run the rest with `tools/run-local-tests`.
