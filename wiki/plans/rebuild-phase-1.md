@@ -98,7 +98,7 @@ Size: each step aims under about 400 changed lines (the grader's limit, wiki/wor
 - Podman on a 2462 MB host next to 5 workers: scenarios use one small container, memory-capped. Measure in step 2; if too heavy, run the host-direct path in CI.
 - Hub system user and unit install need a gsu approval (master question 3); tests here use a user-owned socket in a temp dir.
 - Open: does the contract carry the runner's `handoff` as a message type or a journal entry type? Proposal: journal entry, type `handoff`. Manager to confirm on #1728.
-- Open: is 8 workers x 1000 claims realistic for CI time? Proposal: 1000 threads in CI, the larger run by hand.
+- Answered (#2264): no, 8 workers x 1000 claims takes 60-75 s here. CI runs 1000 threads on one task plus 8 workers x 50 tasks; `CLAIM_RACE_BIG=1` runs 8 x 1000 by hand.
 
 ## Sources
 

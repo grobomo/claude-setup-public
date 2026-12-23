@@ -230,6 +230,22 @@ def _set_hold(sock, tid, hold):
     return st == 200 and isinstance(t, dict) and t.get("hold") == hold
 
 
+ASK_HOLDS = ("approval", "user")  # #2250: sync shows these as columns
+
+
+def clear_ask_hold(sock, card):
+    """#2250: a card the user answered goes back to its state column: clear
+    its approval/user hold through the hub. True when the task is not held
+    for an ask any more; False (retry later) on a hub error or when the card
+    has no hub task. Another hold (`imported`) is left alone."""
+    t = _tasks(sock).get(card)
+    if t is None:
+        return False
+    if t.get("hold") not in ASK_HOLDS:
+        return True
+    return _set_hold(sock, t["id"], None)
+
+
 def release_pass(sock, free_slots, busy, state=None):
     """Release up to FREE_SLOTS held `imported` tasks, priority order.
     BUSY: card numbers with a live router run or an open PR (skipped).

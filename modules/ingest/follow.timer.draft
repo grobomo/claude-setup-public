@@ -1,9 +1,9 @@
-# board-follow.timer (#1803, DRAFT, not installed): a follower pass every 5 min.
+# Timer for board-follow.service (#2268). Installed by install-phase5-units.sh.
 [Unit]
-Description=Board follower every 5 minutes
+Description=Run the board follower every 5 minutes
 
 [Timer]
-OnBootSec=2min
+OnBootSec=3min
 OnUnitActiveSec=5min
 
 [Install]

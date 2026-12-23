@@ -1,0 +1,22 @@
+#!/usr/bin/env python3
+"""Sensor worker_unsaved (RCA 0028, #2285). Exit 0 = no stop note in the
+router journal says a worker's work was lost. Reads PAIN_JOURNAL_FILE:
+the journal as text. Pain = a line with "NOT SAVED" (a failed save,
+"NOT SAVED (why)") or the old placeholder "remote: not saved" (#356).
+Prints the first such line. Read only. Missing or bad input -> exit 1.
+Arg 1 is ignored.
+Raise call (run by the responder, not here):
+  pain-raise --source rca.0028 --kind unsaved_work --subject "remote worker"
+"""
+import os, re, sys
+
+PAIN = re.compile(r"NOT SAVED|remote: not saved")
+try:
+    with open(os.environ["PAIN_JOURNAL_FILE"], encoding="utf-8") as f:
+        hits = [ln.rstrip("\n") for ln in f if PAIN.search(ln)]
+except (KeyError, OSError, ValueError):
+    sys.exit(1)
+if hits:
+    print("work not saved: " + hits[0][:500])
+    sys.exit(1)
+sys.exit(0)

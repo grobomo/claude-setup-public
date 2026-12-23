@@ -25,6 +25,7 @@ atexit.register(shutil.rmtree, d, True)
 os.environ["STATE_DIR"] = st = os.path.join(d, "st")
 os.makedirs(st)
 import deadline_push as dp  # noqa: E402
+dp.pending_cards = lambda: None  # no board here (#2256)
 
 SUB = {"endpoint": "https://push.example/s1", "keys": {"p256dh": "x", "auth": "y"}}
 sent = []

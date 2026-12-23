@@ -1,5 +1,5 @@
 {
- "doc": "Pain catalog (#1763, plan wiki/plans/rebuild-phase-3.md). kinds: what each kind means (the responder has no kind-specific code). rcas: which kind each wiki/rca page maps to; fixes_cause n means the runbook would only hide the symptom, so the kind uses diagnose-only. sensor is null until step 4 builds the checks.",
+ "doc": "Pain catalog (#1763, plan wiki/plans/rebuild-phase-3.md). kinds: what each kind means (the responder has no kind-specific code). rcas: which kind each wiki/rca page maps to; fixes_cause n means the runbook would only hide the symptom, so the kind uses diagnose-only. sensor names an executable in modules/pain/sensors (#2261); null = not built yet.",
  "version": 1,
  "storm": {"threshold": 5, "window_min": 10},
  "unknown_kind": {"owner": "manager", "runbook": "diagnose-only"},
@@ -7,9 +7,9 @@
  "kinds": {
   "cursor_stuck": {"owner": "ingest", "runbook": "diagnose-only", "sensor": null, "settle_s": 120, "deadline_min": 60, "severity": 2, "groupable": false},
   "ci_failing": {"owner": "tests", "runbook": "diagnose-only", "sensor": null, "settle_s": 120, "deadline_min": 240, "severity": 2, "groupable": false},
-  "data_wiped": {"owner": "log-role", "runbook": "diagnose-only", "sensor": null, "settle_s": 120, "deadline_min": 60, "severity": 3, "groupable": false},
+  "data_wiped": {"owner": "log-role", "runbook": "diagnose-only", "sensor": "data-wiped", "settle_s": 120, "deadline_min": 60, "severity": 3, "groupable": false},
   "duplicate_post": {"owner": "relay", "runbook": "diagnose-only", "sensor": null, "settle_s": 120, "deadline_min": 60, "severity": 2, "groupable": false},
-  "unchecked_push": {"owner": "merger", "runbook": "diagnose-only", "sensor": null, "settle_s": 120, "deadline_min": 60, "severity": 3, "groupable": false},
+  "unchecked_push": {"owner": "merger", "runbook": "diagnose-only", "sensor": "unchecked-push", "settle_s": 120, "deadline_min": 60, "severity": 3, "groupable": false},
   "state_mismatch": {"owner": "sync", "runbook": "resync-from-hub", "sensor": null, "settle_s": 120, "deadline_min": 30, "severity": 1, "groupable": true},
   "handoff_missing": {"owner": "runner", "runbook": "restore-handoff", "sensor": null, "settle_s": 120, "deadline_min": 30, "severity": 2, "groupable": false},
   "store_locked": {"owner": "hub-owner", "runbook": "diagnose-only", "sensor": null, "settle_s": 120, "deadline_min": 30, "severity": 2, "groupable": false},
@@ -23,10 +23,10 @@
   "unread_attachment": {"owner": "ingest", "runbook": "diagnose-only", "sensor": null, "settle_s": 120, "deadline_min": 60, "severity": 2, "groupable": false},
   "hook_deny_repeat": {"owner": "runner", "runbook": "retry-task", "sensor": null, "settle_s": 120, "deadline_min": 30, "severity": 1, "groupable": true},
   "stuck_pr": {"owner": "merger", "runbook": "requeue-review", "sensor": null, "settle_s": 120, "deadline_min": 240, "severity": 2, "groupable": true},
-  "unsaved_work": {"owner": "runner", "runbook": "restore-handoff", "sensor": null, "settle_s": 120, "deadline_min": 30, "severity": 3, "groupable": false},
-  "past_due": {"owner": "merger", "runbook": "diagnose-only", "sensor": null, "settle_s": 120, "deadline_min": 240, "severity": 2, "groupable": true},
+  "unsaved_work": {"owner": "runner", "runbook": "restore-handoff", "sensor": "unsaved-work", "settle_s": 120, "deadline_min": 30, "severity": 3, "groupable": false},
+  "past_due": {"owner": "merger", "runbook": "diagnose-only", "sensor": "past-due", "settle_s": 120, "deadline_min": 240, "severity": 2, "groupable": true},
   "resource_oom": {"owner": "limiter", "runbook": "diagnose-only", "sensor": null, "settle_s": 120, "deadline_min": 15, "severity": 3, "groupable": false},
-  "session_overrun": {"owner": "runner", "runbook": "diagnose-only", "sensor": null, "settle_s": 120, "deadline_min": 60, "severity": 2, "groupable": true},
+  "session_overrun": {"owner": "runner", "runbook": "diagnose-only", "sensor": "session-overrun", "settle_s": 120, "deadline_min": 60, "severity": 2, "groupable": true},
   "storm": {"owner": "manager", "runbook": "diagnose-only", "sensor": null, "settle_s": 120, "deadline_min": 30, "severity": 3, "groupable": false}
  },
  "rcas": {

@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """deadline_push: manager deadlines and the two phone alerts (#1730, decision 0150).
 
-Two events only, each sent once per deadline:
+Three events only (decision 0150, amended by 0180):
   due   the deadline time has arrived and the task is not done;
-  early the task was marked done before the deadline time.
-Nothing else (gsu approvals, pain signals, ...) ever reaches this file.
+  early the task was marked done before the deadline time;
+  approval a card moved into Pending approval (one push per entry).
+Nothing else (pain signals, other moves, ...) ever reaches this file.
 
 State under STATE_DIR:
   deadlines.json       {"next": N, "items": [{id, when, text, card, done, event}]}
   deadline-events.jsonl one line per event: {seq, ts, id, kind, text}
+  approval-cards.json  card numbers now in Pending approval (to spot new entries)
   deadline-seen        last event seq the user has seen (opening the app)
   push-subs.json       browser push subscriptions (from the app)
   vapid-private.pem    VAPID key (a secret the user approves; never made here)
@@ -19,13 +21,14 @@ CLI (also via tools/deadline):
   done ID | list | tick
 Web Push is own code on python3-cryptography (RFC 8291 aes128gcm, RFC 8292 VAPID).
 """
-import base64, json, os, struct, sys, time, urllib.error, urllib.parse, urllib.request
+import base64, json, os, struct, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "tools"))
 from atomic_write import write_atomic  # noqa: E402
 
-KINDS = {"due": "Deadline arrived", "early": "Ready early"}
+KINDS = {"due": "Deadline arrived", "early": "Ready early", "approval": "Needs approval"}
+BOARD = os.path.join(HERE, "..", "..", "tools", "board")
 
 
 def state_dir():
@@ -98,8 +101,11 @@ def _events():
 
 
 def badge_count():
+    """Unseen deadline events plus unseen approvals still waiting (0180)."""
     seen = _load("deadline-seen", 0)
-    return sum(1 for e in _events() if e["seq"] > seen)
+    waiting = set(_load("approval-cards.json", []))
+    return sum(1 for e in _events() if e["seq"] > seen
+               and (e["kind"] != "approval" or e.get("card") in waiting))
 
 
 def mark_seen():
@@ -195,8 +201,21 @@ def send_push(sub, payload, pem):
         return 0
 
 
-def tick(now=None, sender=send_push):
-    """Record new events and push each one. Returns the list of new events."""
+def pending_cards():
+    """Card numbers whose board status is Pending approval; None if the board cannot be read."""
+    try:
+        r = subprocess.run([sys.executable, "-I", BOARD, "cards-json"], capture_output=True, text=True, timeout=60)
+        rows = json.loads(r.stdout)
+        if r.returncode:
+            return None
+        return {c["number"] for c in rows if c.get("status") == "Pending approval" and c.get("number")}
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
+        return None
+
+
+def tick(now=None, sender=send_push, approvals=None):
+    """Record new events and push each one. Returns the list of new events.
+    approvals() gives the cards now in Pending approval (or None: skip)."""
     now = time.time() if now is None else now
     d = _load("deadlines.json", {"next": 1, "items": []})
     ev = _events()
@@ -214,6 +233,16 @@ def tick(now=None, sender=send_push):
         seq += 1
         it["event"] = kind
         new.append({"seq": seq, "ts": now, "id": it["id"], "kind": kind, "text": it["text"], "card": it["card"]})
+    cur = (approvals or pending_cards)()
+    if cur is not None:
+        known = set(_load("approval-cards.json", []))
+        first = not os.path.exists(_p("approval-cards.json"))
+        for n in sorted(cur - known):
+            if first:  # first run: the cards already waiting are no event
+                break
+            seq += 1
+            new.append({"seq": seq, "ts": now, "id": None, "kind": "approval", "text": "Card #%s needs approval" % n, "card": n})
+        _save("approval-cards.json", sorted(cur))
     if not new:
         return []
     os.makedirs(state_dir(), exist_ok=True)

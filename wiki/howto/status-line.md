@@ -163,3 +163,17 @@ When the router heartbeat (fresh, 10 min) says a worker is free (no-cards,
 host-busy, cap, stopped, stop-all, host-down) and no route of it is running, the
 app shows "idle since HH:MM (reason)" and drops the old task line, even if
 the worker's last step is under 15 minutes old. The manager is never forced idle.
+
+## Hub journal note (#2276)
+
+If `HUB_SOCKET` is set and the line starts
+with `#N`, `tools/doing` also adds one hub
+journal note (type `note`, body `text` =
+the line) to the hub task whose payload
+key is `board-card-N`. No such task, an
+empty line or no socket: nothing is
+written. A hub failure prints one warning
+line and never changes the exit code.
+The status file and board sync are as
+before. Helper: `tools/lib/doing_hub_note.py`.
+Test: `tests/test_doing.sh` cases 28-32.

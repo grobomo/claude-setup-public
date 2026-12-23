@@ -36,6 +36,9 @@
 # (rate limit)", exit 0, and the board timer syncs Now later.
 # #1835: board switch "new": the sync-now (a column write) is skipped,
 # logged; BREAK_GLASS=1 still syncs, logged. Task line still written.
+# #2276: HUB_SOCKET set and the line starts #N: also one hub journal
+# note (type note) on the task with payload.key board-card-N, if any.
+# Best effort: failure never changes the exit code; one warning line.
 # Also refused: a blocked card whose Agent is not {claude}
 # ("#N is blocked; use --take"); the manager's own blocked
 # card (#742) stays allowed.
@@ -97,6 +100,9 @@ case $T in "#"[0-9]*)
   [ -z "$P" ] || echo "doing: #$N already has open PR(s): ${P% }" >&2 ;;
 esac
 python3 -I "$D/$M/record-claude-status.py" --task "$T" || exit
+# #2276: best effort hub journal note (HUB_SOCKET set, line starts #N).
+[ -z "${HUB_SOCKET-}" ] || [ -z "$T" ] ||
+  python3 -I "$D/tools/lib/doing_hub_note.py" "$T" || true
 [ -n "$B" ] || exit 0
 "$D/tools/cutover" guard board tools/doing sync-now ||
   { echo "doing: board switch is new, sync skipped" >&2; exit 0; }

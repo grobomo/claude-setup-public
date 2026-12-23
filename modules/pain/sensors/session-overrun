@@ -1,0 +1,18 @@
+#!/usr/bin/env python3
+"""Sensor session_overrun (#2261). Exit 0 = no claude process is older
+than PAIN_SESSION_MAX_MIN (default 60). PAIN_PS_FILE: a file with
+`ps -eo pid=,etimes=,comm=` lines (the same columns as
+tools/check-no-long-claude). Read only. Missing or bad -> exit 1."""
+import os, sys
+
+try:
+    limit = int(os.environ.get("PAIN_SESSION_MAX_MIN", "60")) * 60
+    with open(os.environ["PAIN_PS_FILE"]) as f:
+        rows = [l.split() for l in f if l.strip()]
+    old = [r[0] for r in rows if r[2] == "claude" and int(r[1]) > limit]
+except (KeyError, OSError, ValueError, IndexError):
+    sys.exit(1)
+if old:
+    print("pid " + " ".join(old)[:500])
+    sys.exit(1)
+sys.exit(0)

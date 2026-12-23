@@ -86,6 +86,41 @@ chmod +x "$T/board-slow"
 t0=$SECONDS
 BOARD_CMD=$T/board-slow DOING_SYNC_TIMEOUT=1 run "#1633 slow"
 check "27 #1633 sync-now over the cap: killed, deferred message, rc 0" '[ $((SECONDS-t0)) -lt 8 ] && [ $rc -eq 0 ] && [[ "$out" == *"sync deferred"* ]] && grep -rq "#1633 slow" "$STATE_DIR"'
+# #2276: hub journal note (fake hub on a unix socket; it logs requests)
+cat > "$T/fakehub.py" <<'PY'
+import http.server, json, os, socketserver, sys
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        o = {"tasks": [{"id": "T9", "payload": {"key": "board-card-12"}}]}
+        self.out(o)
+    def do_POST(self):
+        b = self.rfile.read(int(self.headers["Content-Length"]))
+        open(sys.argv[2], "a").write(b.decode() + "\n")
+        self.out({})
+    def out(self, o):
+        d = json.dumps(o).encode()
+        self.send_response(201); self.send_header("Content-Length", str(len(d)))
+        self.end_headers(); self.wfile.write(d)
+class S(socketserver.UnixStreamServer):
+    def get_request(self):
+        r = super().get_request(); return r[0], ("hub", 0)
+S(sys.argv[1], H).serve_forever()
+PY
+export HUB_AGENT_TOKEN=ab12 HJ=$T/hubj
+python3 -I "$T/fakehub.py" "$T/h.sock" "$HJ" & HP=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -S "$T/h.sock" ] && break; sleep 0.5; done
+: > "$HJ"; HUB_SOCKET=$T/h.sock run "#12 Fixing X"
+check "28 #2276 hub set: one note on the board-card task" '[ $rc -eq 0 ] && [ "$(wc -l < "$HJ")" = 1 ] && grep -q "\"task\": \"T9\"" "$HJ" && grep -q "\"type\": \"note\"" "$HJ" && grep -q "#12 Fixing X" "$HJ"'
+: > "$HJ"; HUB_SOCKET=$T/h.sock run ""
+check "29 #2276 empty line: no note" '[ $rc -eq 0 ] && [ ! -s "$HJ" ]'
+: > "$HJ"; HUB_SOCKET=$T/h.sock run "#13 No task"
+check "30 #2276 no hub task for the card: skipped quietly" '[ $rc -eq 0 ] && [ ! -s "$HJ" ] && [[ "$out" != *hub* ]]'
+: > "$HJ"; HUB_SOCKET="" run "#12 Fixing X"
+check "31 #2276 HUB_SOCKET unset: no note" '[ $rc -eq 0 ] && [ ! -s "$HJ" ]'
+HUB_SOCKET=$T/dead.sock run "#12 Fixing X"
+check "32 #2276 dead socket: rc 0, line written, one warning" '[ $rc -eq 0 ] && grep -rq "#12 Fixing X" "$STATE_DIR" && [ "$(printf "%s\n" "$out" | grep -c "hub note skipped")" = 1 ]'
+kill $HP 2>/dev/null
 run ""
 check "7 empty clears" '[ $rc -eq 0 ]'
 echo "$pass passed, $fail failed"

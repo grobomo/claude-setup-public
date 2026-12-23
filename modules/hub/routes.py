@@ -156,7 +156,7 @@ class Routes:
     def r_post_tasks_id_claim(self, agent, a, q, b):
         def fn(c):
             t = self.one(c, "SELECT * FROM task WHERE id=?", (a["id"],))
-            if t["state"] != "ready":
+            if t["state"] != "ready" or t.get("hold"):  # held: 409 too (#2267)
                 raise HubError("conflict")
             lid = self.s.next_id(c, "l")
             ls = {"id": lid, "task_id": t["id"], "agent": agent, "expires_at": self.s.clock.now() + b["ttl"]}
