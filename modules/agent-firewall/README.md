@@ -41,7 +41,9 @@ wrapping by hand. What it scans does not change.
   `--dest DIR` (tests) writes under DIR without root.
 - `tests/`: one `test_*.sh` per script and hook.
 
-## First-time steps
+## First steps
+
+Scan a made-up injection by hand, after the tests:
 
 ```
 cd modules/agent-firewall
