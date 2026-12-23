@@ -392,6 +392,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: docker run --rm -v "$PWD:/w" -w /w quay.io/almalinuxorg/almalinux:10.2 sh -c 'dnf -y -q install util-linux shadow-utils >/dev/null && sh modules/system/maintenance/tests/test_run_maintenance.sh'
+      - run: docker run --rm -v "$PWD:/w" -w /w quay.io/almalinuxorg/almalinux:10.2 sh -c 'dnf -y -q install logrotate util-linux shadow-utils >/dev/null && sh modules/system/maintenance/tests/test_setup_log_rotation.sh'
 
   openscap:
     needs: changes
