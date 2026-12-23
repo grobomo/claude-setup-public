@@ -31,9 +31,9 @@ sh $S VIDEO OUTDIR
 It decodes 1 frame per second and keeps the first frame, every frame where the picture changed, and 1 every 10 s. Files are named by second: `frame_0042.jpg` is 0:42.
 
 Settings (environment):
-- `SCENE` (default 0.08): lower keeps more frames.
-- `MAX_SECS` (default 600): longer videos are cut.
-- `IMAGE`: the image name.
+- Variable `SCENE` (default 0.08): lower keeps more frames.
+- Variable `MAX_SECS` (default 600): longer videos are cut.
+- Variable `IMAGE`: the image name.
 
 ## Test
 

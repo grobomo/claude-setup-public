@@ -3,10 +3,16 @@
 
 `epoch-authority` keeps the failover epoch in one file. It needs only Python 3, no hub, no sudo. Plan: wiki/plans/rebuild-phase-8.md (#2044).
 
+## Parts
+- `epoch-authority`: keeps the failover epoch in one file (below).
+- `promote`: the VPS takes over (see "promote and fence-self").
+- `fence-self`: the main host fences itself, by ssh forced command.
+- `install-failover.sh`: root part on the main host (see "install-failover.sh").
+
 ## Commands
-- `get`: print the epoch.
-- `bump --from N`: if the file says N, write N+1 and print it. Else exit 4. Runs under `flock`, so two callers cannot both win. The epoch never goes down.
-- `init N`: create the first file. Local only; refuses if a file exists.
+- Command `get`: print the epoch.
+- Command `bump --from N`: if the file says N, write N+1 and print it. Else exit 4. Runs under `flock`, so two callers cannot both win. The epoch never goes down.
+- Command `init N`: create the first file. Local only; refuses if a file exists.
 
 Exit codes: 0 ok, 2 bad usage or refused command, 3 file lost, empty or damaged (never reset to 0; restore by hand from the newest backup's epoch plus one), 4 compare-and-set failed.
 
