@@ -10,6 +10,12 @@ Plan: [essence-transfer-tests](../../wiki/plans/essence-transfer-tests.md)
 ## Files
 - `compare-claude-runs`: scores runs against a baseline run.
 - `tests/test_compare_claude_runs.sh`: offline tests (fake transcripts).
+- `tasks/task-1-lookup-cite.md`, `tasks/task-2-vet-software.md`,
+  `tasks/task-3-fix-and-prove.md`, `tasks/task-4-reply-on-issue.md`,
+  `tasks/task-5-decide-and-record.md`: the five tasks (prompt and
+  checks each).
+- `prepare-task-3-scratch.sh DIR`: copies agent-firewall to DIR and
+  plants the task-3 bug.
 - `check-task-result TASK.md RUN.jsonl`: pass/fail per check in
   `tasks/task-N-*.md` (kinds: answer, command, read, wrote, method).
 - `make-essence-bundle.sh OUT_DIR`: copies the essence (global
@@ -62,6 +68,10 @@ and claude; breaks caught: hooks kept, checks copied, no login
 copy-back).
 `bash tests/test_pack_essence_runs_for_local_user.sh` (11 checks,
 fake claude; breaks caught: bundle in the bare run, run dirs kept).
+Also `tests/test_check_task_result.sh` (check-task-result),
+`tests/test_make_essence_bundle.sh`,
+`tests/test_pack_essence_runs_for_local_user.sh` and
+`tests/test_run_task_on_remote_claude.sh` (the runs above).
 
 ## Gotchas
 - A copied Claude login can be refreshed during the run; the old
