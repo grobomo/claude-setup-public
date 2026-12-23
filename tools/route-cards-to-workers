@@ -1472,6 +1472,27 @@ def card_target_pr(card):
     return m.group(1) if m else None
 
 
+def other_open_prs(card):
+    """#2327: numbers of open PRs whose head branch is ANYWORKER/CARD-*
+    (a fix by another worker for the same card). ROUTE_OPENPRS_CMD
+    (tests) prints "NUMBER HEADBRANCH" lines. Failure -> []."""
+    try:
+        if os.environ.get("ROUTE_OPENPRS_CMD"):
+            rows = [l.split() for l in run(os.environ["ROUTE_OPENPRS_CMD"], str(card)).splitlines()]
+        else:
+            repo = public_repo()
+            if not repo:
+                return []
+            out = run("gh", "pr", "list", "-R", repo, "--state", "open", "--limit", "200",
+                      "--json", "number,headRefName", "--jq",
+                      '.[] | "\\(.number) \\(.headRefName)"')
+            rows = [l.split() for l in out.splitlines()]
+    except (RuntimeError, OSError, subprocess.SubprocessError):
+        return []
+    return [r[0] for r in rows if len(r) == 2 and re.fullmatch(r"\d{1,7}", r[0])
+            and re.fullmatch(rf"[A-Za-z0-9._-]+/{int(card)}-[A-Za-z0-9._/-]*", r[1])]
+
+
 def public_repo():
     """PUBLIC_REPO from board.env (as tools/route-prs does), so gh
     never depends on the router's cwd or git remote; "" if unset."""
@@ -2800,6 +2821,12 @@ class Router:
                     continue
                 tp = card_target_pr(card)
                 hit = pushed_to_pr(tp, started) if tp else None
+                if not tp:  # #2327: another worker's open PR for this card
+                    for o in other_open_prs(card):
+                        hit = pushed_to_pr(o, started)
+                        if hit:
+                            tp = o
+                            break
                 if hit:  # #1518: pushed to the PR the card named: not a failure
                     print(f"#{card} {worker}: pushed to PR {tp} ({hit[0].lower()})")
                     self.act("note", card, f"{worker} pushed to PR {tp}")
