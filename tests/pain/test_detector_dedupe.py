@@ -122,13 +122,13 @@ class DetectorDedupe(unittest.TestCase):
         self.start()
         runs = [{"name": "e2e-log", "conclusion": "failure", "branch": "main", "event": "push"}]
         self.assert_one_case_per_source(self.sensor_twice("ci-failing", {"PAIN_CI_RUNS_FILE": runs},
-                                                          PAIN_RAISE="1"), 1)
+                                                          PAIN_CMD=TOOL, PAIN_RAISE="1"), 1)
 
     def test_tool_crash_twice(self):
         self.start()
         res = {"tool": "tools/route-prs", "rc": 126, "log": "argument list too long"}
         self.assert_one_case_per_source(self.sensor_twice("tool-crash", {"PAIN_TOOL_RESULT_FILE": res},
-                                                          PAIN_RAISE="1"), 1)
+                                                          PAIN_CMD=TOOL, PAIN_RAISE="1"), 1)
 
     def test_state_mismatch_twice(self):
         self.start()
