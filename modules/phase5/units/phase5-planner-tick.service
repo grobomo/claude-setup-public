@@ -8,5 +8,5 @@ Description=Planner shadow tick (no-op unless the builds switch is shadow)
 Type=oneshot
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 EnvironmentFile=-%h/.config/claude-vps/phase5-shadow.env
-ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/phase5/planner_tick.py
+ExecStart=/usr/bin/sg claude-hub -c "exec /usr/bin/python3 -I %h/claude-setup/modules/phase5/planner_tick.py"
 TimeoutStartSec=180
