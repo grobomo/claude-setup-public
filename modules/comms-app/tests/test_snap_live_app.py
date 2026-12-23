@@ -485,5 +485,17 @@ if addr:
 else:
     print("skip T8d/T8e: no non-loopback address on this host")
 
+# T10 (#2332): the container mounts only what it is told to, so every
+# local module imported at the top of the script needs its own mount.
+_src = open(os.path.join(ROOT, "tools", "snap-live-app")).read()
+_mods = re.findall(r"^(?:from|import) (\w+)", _src, re.M)
+_local = [m for m in _mods
+          if os.path.exists(os.path.join(ROOT, "tools", m + ".py"))]
+check("T10a the script imports a local module (test is not vacuous)",
+      "tail_error" in _local)
+for _m in _local:
+    check("T10b container mounts tools/%s.py read-only at /snap" % _m,
+          ('os.path.join(HERE, "%s.py") + ":/snap/%s.py:ro,Z"' % (_m, _m)) in _src)
+
 print("%d failed" % len(fails))
 sys.exit(1 if fails else 0)

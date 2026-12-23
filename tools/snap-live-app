@@ -479,6 +479,8 @@ def snap(url, png):
            # write its 0700 /out dir ("[Errno 13] Permission denied").
            "--user", "%d:%d" % (os.getuid(), os.getgid()),
            "-v", os.path.join(HERE, "snap-live-app") + ":/snap/snap-live-app:ro,Z",
+           # #2332: the script imports tail_error at the top
+           "-v", os.path.join(HERE, "tail_error.py") + ":/snap/tail_error.py:ro,Z",
            "-v", sites[0] + ":/pw:ro,Z", "-v", d + ":/out:Z",
            "-e", "HOME=/tmp", "-e", "PW_SITE=/pw"]
     cf = os.environ.get("SNAP_COOKIE_FILE")
