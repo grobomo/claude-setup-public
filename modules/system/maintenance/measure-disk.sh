@@ -1,7 +1,8 @@
 #!/bin/sh
-# measure-disk.sh v1 (#721, step 1 of wiki/plans/disk-under-70.md, #719)
+# measure-disk.sh v2 (#721, #2356; step 1 of wiki/plans/disk-under-70.md, #719)
 # Read-only: root measures what fills the root disk (du -sh of the
-# places that hold logs and caches, plus df /) and writes it to a file
+# places that hold logs and caches, plus df /, then du -xm -d1 of
+# the other workers' homes, /var/lib and /var/log/sudo-io|audit, /var/tmp) and writes it to a file
 # that one group may read, so Claude can plan without root.
 # Installed by the approval queue as a fixed root-owned script,
 # /usr/local/sbin/claude-measure-disk (wiki/queue/721.steps).
@@ -50,6 +51,15 @@ trap 'rm -f "$tmp"' EXIT INT TERM
     echo "$p"
   done | sort -u | while IFS= read -r p; do
     du -sxh "$p" 2>&1 || true
+  done
+  echo "## du -xm -d1 (MB, one level, one filesystem)"
+  for p in /home/claude2 /home/claude3 /home/claude4 /var/lib \
+           /var/log/sudo-io /var/log/audit /var/tmp; do
+    [ -e "$R$p" ] || continue
+    [ ! -L "$R$p" ] || continue
+    echo "$R$p"
+  done | while IFS= read -r p; do
+    du -xm -d1 "$p" 2>&1 || true
   done
 } > "$tmp" 2>&1
 chgrp "$G" "$tmp"

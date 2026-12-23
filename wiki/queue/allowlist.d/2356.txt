@@ -1,4 +1,0 @@
-# Root disk measure (#2356): du only. It matches by path, so the
-# steps file (and its test) limit the flags and folders. claude-measure-disk
-# is already in allowlist.txt.
-/usr/bin/du
