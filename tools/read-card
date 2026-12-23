@@ -123,7 +123,12 @@ def main(argv):
     for c in gh_json("%s/%s/comments" % (base, n)):
         print("\n[comment by %s]\n%s" % ((c.get("user") or {}).get("login", "?"),
                                          c.get("body") or ""))
-        rs = gh_json("%s/comments/%s/reactions" % (base, c["id"]))
+        # #2470: skip the API call when the comment says it has none;
+        # a missing count still gets the call (no "+1 by you" lost).
+        if (c.get("reactions") or {}).get("total_count", 1) == 0:
+            rs = []
+        else:
+            rs = gh_json("%s/comments/%s/reactions" % (base, c["id"]))
         print("\n".join(reaction_lines(rs, owner)))
 
 

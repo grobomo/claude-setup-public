@@ -72,4 +72,36 @@ check "11 full ref: that repo, no lookup" '[ $rc -eq 0 ] && [[ "$out" == "Card o
 out=$(run '#5'); rc=$?
 check "12 #N only in worker repo: worker repo, full ref" '[ $rc -eq 0 ] && [[ "$out" == "Card owner1/repo1#5: "* ]]'
 unset MANAGER_REPO
+# #2470: 50 comments, 2 with reactions (ids 10, 20): 2 reaction calls,
+# not 50, and the output equals a run where no comment has the field.
+cat > "$T/gh50" <<'EOS'
+#!/bin/sh
+echo "$*" >> "$GHLOG"
+for a; do p=$a; done
+case $p in
+  */issues/6) echo '[{"title":"T","body":"B","user":{"login":"o"}}]' ;;
+  */issues/6/reactions) echo '[[]]' ;;
+  */issues/6/comments)
+    printf '[['; i=1
+    while [ $i -le 50 ]; do
+      [ $i -gt 1 ] && printf ','
+      n=0; case $i in 10|20) n=1 ;; esac
+      if [ "$NOFIELD" = 1 ]; then r=''
+      else r=',"reactions":{"total_count":'$n'}'; fi
+      printf '{"id":%s,"body":"c%s","user":{"login":"w"}%s}' $i $i "$r"
+      i=$((i+1))
+    done; echo ']]' ;;
+  */comments/10/reactions|*/comments/20/reactions)
+    echo '[[{"content":"+1","user":{"login":"owner1"}}]]' ;;
+  */comments/*/reactions) echo '[[]]' ;;
+esac
+EOS
+chmod +x "$T/gh50"
+rc50() { grep -c 'comments/[0-9]*/reactions' "$GHLOG"; }
+: > "$GHLOG"; new=$(GH=$T/gh50 "$ROOT/tools/read-card" 6 2>&1); n_new=$(rc50)
+: > "$GHLOG"; old=$(NOFIELD=1 GH=$T/gh50 "$ROOT/tools/read-card" 6 2>&1); n_old=$(rc50)
+out="calls $n_new/$n_old"
+check "13 50 comments, 2 with reactions: 2 calls (#2470)" '[ "$n_new" -eq 2 ]'
+check "14 no reactions field: every comment still called" '[ "$n_old" -eq 50 ]'
+check "15 output same as with every call made" '[ "$new" = "$old" ] && [ "$(grep -c "+1 by you" <<<"$new")" -eq 2 ]'
 echo "$pass passed, $fail failed"; [ $fail -eq 0 ]
