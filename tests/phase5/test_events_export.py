@@ -53,9 +53,12 @@ def run(*a, env=None):
     # Never read the host's state: default STATE_DIR/BOARD_CONFIG to a
     # throwaway dir (#2293); callers may override.
     tmp = tempfile.mkdtemp()
-    e = dict(os.environ, STATE_DIR=tmp, BOARD_CONFIG=os.path.join(tmp, "none.env"))
-    e.update(env or {})
-    return subprocess.run(["bash"] + list(a), capture_output=True, text=True, env=e)
+    try:
+        e = dict(os.environ, STATE_DIR=tmp, BOARD_CONFIG=os.path.join(tmp, "none.env"))
+        e.update(env or {})
+        return subprocess.run(["bash"] + list(a), capture_output=True, text=True, env=e)
+    finally:
+        shutil.rmtree(tmp, True)
 
 
 class T(unittest.TestCase):
