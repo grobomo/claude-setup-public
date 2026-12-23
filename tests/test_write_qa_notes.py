@@ -292,6 +292,21 @@ class WriteQaNotes(unittest.TestCase):
         self.run_tool(WQN_NOT_INSTALLED=self.p("ni.txt"))
         self.assertIn("which is closed", self.alerts())
 
+    def test_phase5_tick_units_listed(self):  # #2484
+        real = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
+                            "modules", "claude", "continuous-work",
+                            "not-installed-units.txt")
+        self.ni_card()
+        mod = os.path.join(self.t, "modules", "dev", "phase5-builds-tick.service")
+        open(mod, "w").close()
+        self.fix["cards"]["70"]["body"] = "phase5-builds-tick.service"
+        self.fix["cards"]["2148"] = {"state": "OPEN"}
+        r = self.run_tool(WQN_NOT_INSTALLED=real)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("phase5-builds-tick.service not installed on purpose (waits on #2148)",
+                      read(self.p("said.70")))
+        self.assertEqual(self.alerts(), "")
+
     def test_not_installed_unlisted_flagged(self):  # (c)
         self.ni_card(listed=False)
         self.run_tool(WQN_NOT_INSTALLED=self.p("ni.txt"))
