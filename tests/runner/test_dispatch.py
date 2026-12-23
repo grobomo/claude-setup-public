@@ -107,6 +107,19 @@ class WithHub(unittest.TestCase):
             return len(f.read().splitlines())
 
 
+class Held(WithHub):
+    def test_held_task_is_never_started(self):  # #2267
+        for h in ("imported", "other"):
+            self.hub("POST", "/tasks", {"title": "held " + h, "hold": h})
+        _, free = self.hub("POST", "/tasks", {"title": "free"})
+        p = self.run_dispatch("h")
+        out = p.communicate()[0]
+        self.assertEqual(self.started(), 1, out)
+        self.assertEqual(out.count("held:"), 2, out)
+        _, j = self.hub("GET", "/journal?task=" + free["id"])
+        self.assertEqual(len([e for e in j["entries"] if e["type"] == "dispatch"]), 1)
+
+
 class Claims(WithHub):
     def test_two_dispatchers_at_once_claim_once(self):
         _, t = self.hub("POST", "/tasks", {"title": "one task"})

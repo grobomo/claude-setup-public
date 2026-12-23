@@ -7,6 +7,7 @@ usage: dispatch.py --sock HUB_SOCKET [--state-dir DIR] [--role ROLE]
 A user timer (modules/runner/runner.timer.draft) runs a pass. A pass:
  1 takes a lock file in the state dir (one pass at a time; busy -> exit 0);
  2 lists ready tasks (the call also makes the hub expire dead leases);
+   a task with a hold is skipped, whatever the reason (#2267);
  3 per task, counts FAILED attempts from the journal (below); at the limit
    it raises pain `run.died` once and leaves the task alone;
  4 asks the limiter (limiter.py: slots, RAM, usage wait; replies first);
@@ -89,6 +90,9 @@ def one_pass(a):
         raise OSError("hub refused the task list: %s" % st)
     for task in order(body["tasks"]):
         tid = task["id"]
+        if task.get("hold"):  # held (#2267): a hold means wait, never start
+            out.append((tid, "held: %s" % task["hold"]))
+            continue
         _, j = hub("GET", "/journal?task=" + tid)
         failed, reason, gave_up, seq = attempts((j or {}).get("entries", []))
         if gave_up:
