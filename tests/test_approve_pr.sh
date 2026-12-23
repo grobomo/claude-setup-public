@@ -121,5 +121,14 @@ pre; echo "$P" >"$T/files.json"; CLAIM_GATE_HOOK="$T/hook" go2 479 "$(printf 'bo
 t "header not judged: bad reason still refused" '[ $rc = 2 ] && [ ! -e "$R.ok" ] && ! grep -q "^pr review" "$T/gh.log" 2>/dev/null'
 echo '[[{"filename":"README.md"}]]' >"$T/files.json"
 
+# #2082: an over-long REASON is refused, never cut before the gate
+mkdir -p "$T/st/kept-output"; K=$T/st/kept-output/202612-run.txt; echo out >"$K"
+mk() { local ev="Evidence: $K" n=$(( $1 - ${#K} - 11 )); printf '%*s\n%s' "$n" "" "$ev" | sed '1s/ /x/g'; }
+pre; echo "$P" >"$T/files.json"; STATE_DIR=$T/st CLAIM_GATE_HOOK=/nonexistent go2 479 "$(mk 1001)"
+t "1001-char reason: refused with length, no .ok" '[ $rc = 2 ] && grep -q "reason is 1001 chars, max 1000: shorten it" <<<"$out" && [ ! -e "$R.ok" ] && ! grep -q "saved output file missing" <<<"$out"'
+pre; echo "$P" >"$T/files.json"; STATE_DIR=$T/st CLAIM_GATE_HOOK=/nonexistent go2 479 "$(mk 1000)"
+t "1000-char reason with kept file: passes" '[ $rc = 0 ] && [ -f "$R.ok" ]'
+echo '[[{"filename":"README.md"}]]' >"$T/files.json"
+
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
