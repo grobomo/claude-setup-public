@@ -9,8 +9,11 @@ nothing, sends nothing. Turn filing on (`=1`) only after card C merges.
 
 ## First run
 
-    python3 -I modules/claude/alarm-agent/run-alarm-agent.py
-    tail alarm-agent/agent.log      (in STATE_DIR)
+    D=modules/claude/alarm-agent
+    python3 -I $D/run-alarm-agent.py
+    tail alarm-agent/agent.log
+
+The log is in STATE_DIR.
 
 It reads `alarm-inbox.jsonl` (the watchdog writes it at streak 6).
 Events in `agent.log`: held, skipped, would_file, would_rerun, l4,
@@ -62,7 +65,8 @@ Install keeps the dry run
 
 ## Test
 
-    bash modules/claude/alarm-agent/tests/test_run_alarm_agent.sh
+    D=modules/claude/alarm-agent/tests
+    bash $D/test_run_alarm_agent.sh
 
 All fakes (gh, board, secretary, model, pace, flake); no real cards.
 
