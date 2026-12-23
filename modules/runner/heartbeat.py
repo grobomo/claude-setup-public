@@ -15,6 +15,8 @@ import socket
 import threading
 import time
 
+PAGE = 100  # events asked per GET /events call (the hub default, #2352)
+MAX_PAGES = 100  # one follow reads at most this many pages (a runaway guard)
 BELL_EVENTS = ("deadline.fired", "clock.tick", "message.sent")
 
 
@@ -64,7 +66,7 @@ class Heartbeat(threading.Thread):
         self.clock = clock
         self.last_ok = clock()
         self.lease_gone = False
-        self.after = 0
+        self.after = None  # unset until start_cursor() (#2358)
         self.bell = {"bell": 0, "messages": 0, "task": task_id}
         self.stop_ev = threading.Event()
 
@@ -102,30 +104,52 @@ class Heartbeat(threading.Thread):
                    and e["body"].get("deadline_id") == deadline_id
                    for e in out.get("entries", []))
 
-    def follow(self):
+    def start_cursor(self):
+        """Start at the newest event, so old events ring no bell (#2358). True when set."""
+        if self.after is not None:
+            return True
         try:
-            st, out = call(self.sock, "GET", "/events?after=%d" % self.after,
-                           None, self.token)
+            st, out = call(self.sock, "GET", "/events?limit=0", None, self.token)
         except OSError:
-            return
-        if st != 200 or not out:
+            return False
+        if st != 200 or not out or not isinstance(out.get("last_id"), int):
+            return False
+        self.after = out["last_id"]
+        return True
+
+    def follow(self):
+        """Read every new event, page by page, until a page is short (#2358)."""
+        if not self.start_cursor():
             return
         changed = False
-        for e in out.get("events", []):
-            self.after = max(self.after, e["id"])
-            if e["type"] == "deadline.fired" and self.met((e.get("data") or {}).get("deadline_id")):
-                continue  # done -> fire: the deadline was met, not reached (#1917)
-            if e["type"] in BELL_EVENTS:
-                if e["type"] == "message.sent":
-                    self.bell["messages"] += 1
-                else:
-                    self.bell["bell"] = e["id"]
-                self.bell["at"] = e.get("at")
-                changed = True
+        for _ in range(MAX_PAGES):
+            try:
+                st, out = call(self.sock, "GET",
+                               "/events?after=%d&limit=%d" % (self.after, PAGE),
+                               None, self.token)
+            except OSError:
+                break
+            if st != 200 or not out:
+                break
+            events = out.get("events", [])
+            for e in events:
+                self.after = max(self.after, e["id"])
+                if e["type"] == "deadline.fired" and self.met((e.get("data") or {}).get("deadline_id")):
+                    continue  # done -> fire: the deadline was met, not reached (#1917)
+                if e["type"] in BELL_EVENTS:
+                    if e["type"] == "message.sent":
+                        self.bell["messages"] += 1
+                    else:
+                        self.bell["bell"] = e["id"]
+                    self.bell["at"] = e.get("at")
+                    changed = True
+            if len(events) < PAGE:
+                break
         if changed:
             write_bell(self.run_dir, self.bell)
 
     def run(self):
+        self.start_cursor()  # before the first wait: events from now on count
         while not self.stop_ev.wait(self.every):
             if self.lease_gone:
                 return
