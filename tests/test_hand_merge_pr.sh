@@ -24,11 +24,12 @@ cp "$D/modules/claude/continuous-work/guard-protected-merge.py" \
 cp "$D/tools/hand-merge-pr" "$D/tools/route-merge-green-prs" \
    "$D/tools/check-protected-paths" "$D/tools/gh_limit.py" \
    "$D/tools/approve-pr" "$D/tools/claim_gate.py" "$D/tools/steps-to-pending" "$D/tools/duty-ledger" \
-   "$D/tools/board_repo.py" "$D/tools/merge_lock.py" "$D/tools/refresh_slot.py" "$D/tools/merge_batch_tokens.py" "$D/tools/merge_batch_sweep.py" "$D/tools/merge_priority.py" "$D/tools/merge_batch_bisect.py" "$D/tools/atomic_write.py" "$D/tools/atomic_write.py" "$T/tools/"
+   "$D/tools/board_repo.py" "$D/tools/card_blocked.py" "$D/tools/merge_lock.py" "$D/tools/refresh_slot.py" "$D/tools/merge_batch_tokens.py" "$D/tools/merge_batch_sweep.py" "$D/tools/merge_priority.py" "$D/tools/merge_batch_bisect.py" "$D/tools/atomic_write.py" "$D/tools/atomic_write.py" "$T/tools/"
 cp "$D/.github/CODEOWNERS" "$T/.github/"
 cat >"$T/bin/gh" <<GH
 #!/bin/bash
 echo "\$*" >>"$T/gh.log"
+case "\$*" in "api repos/"*"/labels?per_page=100") cat "$T/labels.json" 2>/dev/null || echo '[]'; exit 0 ;; esac
 H=1111111111111111111111111111111111111111
 P=tools/check-protected-paths
 C='<!-- manager: changes -->'
@@ -115,6 +116,16 @@ lacks() {
   if grep -q -- "$3" "$T/$2" 2>/dev/null; then echo "FAIL $1"; fail=1
   else echo "ok   $1"; fi
 }
+# #2541: card labelled blocked, or labels unreadable: refused, no merge
+echo '[{"name":"blocked"}]' >"$T/labels.json"
+t "#2541 blocked card: refused" 1 1
+has "#2541 says card blocked" out.log "card #10 is blocked, not merged"
+lacks "#2541 blocked: no pr merge" gh.log "pr merge"
+echo 'junk' >"$T/labels.json"
+t "#2541 unreadable labels: refused" 1 1
+has "#2541 says fail closed" out.log "cannot read its labels (fail closed)"
+lacks "#2541 unreadable: no pr merge" gh.log "pr merge"
+rm -f "$T/labels.json"
 t "protected+OK merges" 0 1
 has "squash, delete branch, match head" gh.log "pr merge 1 --squash --delete-branch --match-head-commit 1111"
 has "verify card 10 with steps" board.log "verify 10 --test"

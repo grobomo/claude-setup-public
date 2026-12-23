@@ -63,6 +63,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import card_blocked  # noqa: E402  #2541
+
 HERE = os.path.dirname(os.path.realpath(__file__))
 CHECKER = os.path.join(HERE, "check-protected-paths")
 REVIEWER = os.path.join(HERE, "review-worker-pr")
@@ -145,7 +148,7 @@ def gate_pr(n, repo, me):
     head = head_.get("sha") or ""
     if not re.fullmatch(r"[0-9a-f]{40}", head):
         raise Stop(2, f"PR {n} has no head commit")
-    return head, body_tag(pr.get("body"))
+    return head, body_tag(pr.get("body")), pr.get("title") or ""
 
 
 def body_tag(body):
@@ -364,7 +367,7 @@ def main(a):
         print("not merged: no repo (PR_REPO or PUBLIC_REPO)")
         return 2
     try:
-        head, tag = gate_pr(n, repo, None if mgr else
+        head, tag, title = gate_pr(n, repo, None if mgr else
                             owner or pwd.getpwuid(os.getuid()).pw_name)
         print("gate pr: ok")
         if mgr and not manager_ok(n, head):
@@ -391,6 +394,10 @@ def main(a):
         if dry:
             print(f"dry run: PR {n} would be merged (head {head[:7]})")
             return 0
+        held = card_blocked.refusal(title)  # #2541: a hold on the card
+        if held:
+            raise Stop(1, held)
+        print("gate card-blocked: ok")
         gh("pr", "merge", n, "-R", repo, "--squash",
            "--match-head-commit", head)
         if tier_p:

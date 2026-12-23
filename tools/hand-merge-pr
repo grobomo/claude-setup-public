@@ -73,6 +73,7 @@ from atomic_write import write_atomic  # noqa: E402
 import merge_lock  # noqa: E402  #1363: shared with the merge sweep
 import refresh_slot  # noqa: E402  #1563: the sweep's one refresh slot
 import merge_priority  # noqa: E402  #1549: batch priority hold
+import card_blocked  # noqa: E402  #2541: a hold on the card
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -561,6 +562,10 @@ def check_and_merge(sweep, gh, n, pr, tok=None, sec="", guard=None):
               " ran; " + (f"branch updated, re-run after CI (OK carries over)"
                           if urc == 0 else f"gh pr update-branch {n} failed"
                           f" (rc {urc}); run it by hand"), file=sys.stderr)
+        return 1
+    held = card_blocked.refusal(pr.get("title"), gh)  # #2541
+    if held:
+        print(f"not merged: {held}", file=sys.stderr)
         return 1
     rc, out = run(gh, "pr", "merge", n, "--squash", "--delete-branch",
                   "--match-head-commit", pr["headRefOid"], *repo_args())
