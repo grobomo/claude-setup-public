@@ -59,6 +59,17 @@ modules/phase5/units/README.md	top	modules/phase5/units	any
 modules/restore/units/README.md	top	modules/restore/units	any
 modules/briefing/units/README.md	top	modules/briefing/units	any
 modules/watchdog/checks.d/README.md	top	modules/watchdog/checks.d	any
+modules/backup/restic/README.md	gtop	modules/backup/restic
+modules/clock/clock.service.d/README.md	gtop	modules/clock/clock.service.d
+modules/clock/jobs.d/README.md	gtop	modules/clock/jobs.d
+modules/cloud-access/azure/README.md	gtop	modules/cloud-access/azure
+modules/cloud-access/gcp/README.md	gtop	modules/cloud-access/gcp
+modules/hardening/logging/README.md	gtop	modules/hardening/logging
+modules/pain/producers/README.md	gtop	modules/pain/producers
+modules/runner/roles/README.md	gtop	modules/runner/roles
+modules/runner/units/README.md	gtop	modules/runner/units
+modules/pain/runbooks/README.md	gtop	modules/pain/runbooks
+modules/pain/sensors/README.md	gtop	modules/pain/sensors
 '
 D=${ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 names() { # MODE DIR
