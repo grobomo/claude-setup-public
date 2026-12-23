@@ -61,6 +61,15 @@ fi
 
 cd "$root" || die "cannot cd to $root"
 [ -f "$file" ] || die "no such file in tree: $file"
+# Refuse a tree with an unsafe live user-bus test line: the mutant
+# would run it for real (#2328). Skipped when the check is absent.
+chk="$root/tests/test_no_unsafe_user_verify.sh"
+if [ -f "$chk" ]; then
+  if ! unsafe=$(bash "$chk" "$root" 2>&1); then
+    echo "$unsafe" >&2
+    die "unsafe user-bus line in tree: mutant not run"
+  fi
+fi
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/run-mutation.XXXXXX") \
   || die "mktemp failed"
 pid=
@@ -85,6 +94,8 @@ set -o pipefail
 # deleted in the tree but still listed by git are skipped.
 { git ls-files -z -c -o --exclude-standard \
     | while IFS= read -r -d '' f; do
+        # An untracked nested repo is listed as "dir/": skip it (#2328).
+        case $f in */) continue;; esac
         if [ -e "$f" ] || [ -L "$f" ]; then printf '%s\0' "$f"; fi
       done \
     | xargs -0 -r cp -a --parents -t "$tmp"; } 2> "$err" \
