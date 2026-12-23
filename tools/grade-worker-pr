@@ -41,6 +41,7 @@ is read from the new file (git show HEAD:path) in --preflight and
 import os
 import re
 import subprocess
+import urllib.parse
 import sys
 
 
@@ -225,6 +226,28 @@ def git_show_head(path):
     return r.stdout if r.returncode == 0 else None
 
 
+def pr_show(n, repo):
+    """#2326: like git_show_head, for PR N: the file at the PR head sha
+    (gh pr view headRefOid + gh api contents). None if any read fails,
+    so the grade stays as it was before (no fence state)."""
+    run = lambda *x: subprocess.run(["gh", *x], capture_output=True, text=True,
+                                    errors="replace")
+    r = run("pr", "view", n, "-R", repo, "--json", "headRefOid", "--jq", ".headRefOid")
+    sha = r.stdout.strip() if r.returncode == 0 else ""
+    cache = {}
+
+    def show(path):
+        if not sha:
+            return None
+        if path not in cache:
+            q = urllib.parse.quote(path)
+            r = run("api", "-H", "Accept: application/vnd.github.raw",
+                    f"repos/{repo}/contents/{q}?ref={sha}")
+            cache[path] = r.stdout if r.returncode == 0 else None
+        return cache[path]
+    return show
+
+
 def fence_open_before(src, start):
     """#1982: True if line `start` (1-based) of src is inside a fence."""
     lines = src.splitlines()[:max(start - 1, 0)]
@@ -361,7 +384,8 @@ def main(a):
     else:
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
-    good, text, _ = grade(diff, body, files, git_show_head if a[0] == "--diff" else None)
+    show = git_show_head if a[0] == "--diff" else pr_show(a[0], REPO)
+    good, text, _ = grade(diff, body, files, show)
     print(text)
     return 0 if good else 1
 
