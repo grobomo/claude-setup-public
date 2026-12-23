@@ -3,12 +3,26 @@
 Reads PAIN_PUSHES_FILE: JSON {"pushes": [{"tree": SHA}], "checks":
 [{"tree": SHA, "ok": true|false}]} (ship/push records and check results).
 Pain: a pushed tree sha with no passing check for that same sha (RCA 0005:
-push-folder re-read the live tree after the guard ran). Read only.
+push-folder re-read the live tree after the guard ran). Read only, unless PAIN_RAISE=1 (the detector run: raises through PAIN_CMD, default tools/pain-raise).
 Missing or bad input -> exit 1. Arg 1 (case id) is ignored.
-Raise call (run by the responder, not here):
-  pain-raise --source rca.0005 --kind unchecked_push --subject "ship push"
 """
-import json, os, sys
+import json, os, subprocess, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAIN_CMD = os.environ.get("PAIN_CMD") or os.path.join(HERE, "..", "..", "..", "tools", "pain-raise")
+
+
+def raise_pain(source, kind, subject, severity, evidence):
+    """Only the detector run (PAIN_RAISE=1) raises; a plain run stays read only."""
+    if os.environ.get("PAIN_RAISE") != "1":
+        return
+    try:
+        subprocess.run([PAIN_CMD, "--kind", kind, "--source", source, "--retry-s", "0",
+                        "--subject", subject, "--severity", str(severity),
+                        "--evidence", evidence], capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
 
 try:
     with open(os.environ["PAIN_PUSHES_FILE"]) as f:
@@ -19,5 +33,6 @@ except (KeyError, OSError, ValueError, TypeError):
     sys.exit(1)
 if bad:
     print("unchecked push: " + " ".join(bad)[:500])
+    raise_pain("rca.0005", "unchecked_push", "ship push", 3, "unchecked push: " + " ".join(bad)[:200])
     sys.exit(1)
 sys.exit(0)
