@@ -4,6 +4,12 @@ Plan: [wiki/plans/social-secretary.md](../../wiki/plans/social-secretary.md). Pa
 
 `friends.py` (Python 3, stdlib only) reads one Markdown file per friend from a notes repo and answers: who is due for a talk, which dates are close, search by name, add a note (and commit it), and what the summary call may see (only that friend's file).
 
+## Parts
+- `friends.py`: the logic. `summarize.py`: the summary call. `build-today-list.py`: the daily list.
+- `serve-social-secretary.py`: the phone page.
+- `social-secretary-today.service` and `social-secretary-today.timer`: the daily units.
+- `tests/`: one test per Python file.
+
 ## First steps
 1. Make a notes folder (the private repo in real use) with one file per friend, e.g. `ann-example.md`:
    ```

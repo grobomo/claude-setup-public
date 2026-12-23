@@ -2,6 +2,13 @@
 
 A headless Chromium in a rootless Podman container. Claude drives it over the DevTools protocol with `control-browser.py`, which runs inside the container (Chromium only listens on the container's loopback, so the host has no open port). Plan: [wiki/plans/online-browsing.md](../../wiki/plans/online-browsing.md). Packages: [decision 0043](../../wiki/decisions/0043-browser-packages.md).
 
+## Parts
+- `Containerfile`: the image (Chromium plus the scripts).
+- `start-browser.sh` and `stop-browser.sh`: start, and kill switch.
+- `control-browser.py`: Claude's commands. `input-browser.py`: taps and keys from the login view.
+- `forward-browser-log.sh`: copies the log to the host. `install-forward-browser-log.sh`: installs its user units `forward-browser-log.service` and `forward-browser-log.timer`.
+- `tests/`: the tests, all with fakes except one real-container click test.
+
 ## Safety
 - Container: its own user, no host mounts (two named volumes: profile, log), `--cap-drop=all` plus `SYS_CHROOT` (needed for Chromium's own sandbox), `no-new-privileges`, 600 MB memory cap.
 - Deny list (checkout, payment, billing, account settings, buy/purchase URLs, and buttons whose text says buy, pay, order, subscribe, or similar): always refused (exit 3), with no override: Claude fills the cart and stops, and the user presses the final button in the login view ([decision 0045](../../wiki/decisions/0045-user-presses-buy.md)).
