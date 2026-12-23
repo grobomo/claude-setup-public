@@ -17,6 +17,8 @@ import hubclient, responder  # noqa: E402
 os.environ["HUB_AGENT_TOKEN"] = "pain.responder"  # in-process calls; subprocesses inherit it (#1992)
 
 CAT = json.load(open(os.path.join(ROOT, "modules", "pain", "catalog.json")))
+# state_mismatch has a sensor (#2292); with no live input it is not
+# cleared, so verify moves the case on to diagnosing.
 # spelled out, not read back from the catalog: a catalog edit shows as a red test
 SIG = {"kind": "state_mismatch", "text": "x", "source": "sync.check", "subject": "card 12", "fingerprint": "fp1"}
 WANT_OWNER, WANT_RUNBOOK = "sync", "resync-from-hub"
@@ -90,7 +92,7 @@ class Responder(unittest.TestCase):
         self.assertEqual(responder.Responder(self.sock, runbook_dir=self.rb).scan(), {c["id"]: "done"})
         [got] = self.cases()
         self.assertEqual((got["owner"], got["runbook"], got["state"], got["attempts"]),
-                         (WANT_OWNER, WANT_RUNBOOK, "verifying", 1))
+                         (WANT_OWNER, WANT_RUNBOOK, "diagnosing", 1))
         self.assertEqual(got["deadline"], got["opened_at"] + 60 * CAT["kinds"]["state_mismatch"]["deadline_min"])
         self.assertEqual(self.runs(), ["start", "end"])
 
@@ -110,7 +112,7 @@ class Responder(unittest.TestCase):
         ps = [self.spawn("r1"), self.spawn("r2")]
         [p.wait(30) for p in ps]
         [c] = self.cases()
-        self.assertEqual((c["signal_count"], c["state"], c["attempts"]), (5, "verifying", 1))
+        self.assertEqual((c["signal_count"], c["state"], c["attempts"]), (5, "diagnosing", 1))
         self.assertEqual(self.runs(), ["start", "end"])
 
     def test_unknown_kind_goes_to_manager(self):
@@ -141,7 +143,7 @@ class Responder(unittest.TestCase):
         self.advance(responder.CASE_TTL + 1)
         self.assertEqual(self.spawn("r1").wait(30), 0)
         [c] = self.cases()
-        self.assertEqual((c["state"], c["attempts"]), ("verifying", 1))
+        self.assertEqual((c["state"], c["attempts"]), ("diagnosing", 1))
         with open(self.log) as f:
             self.assertEqual(f.read().split("\n").count("end %s" % c["id"]), 1)  # finished once
 
