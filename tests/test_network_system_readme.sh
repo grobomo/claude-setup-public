@@ -18,5 +18,13 @@ for m in network system; do
   w=$(awk '/^    /&&length>38{print NR": "$0}' "$F")
   [ -z "$w" ] || { echo "FAIL: $m README code over 38 cols: $w"; fail=1; }
 done
-[ $fail = 0 ] && echo "ok: network and system READMEs name every part, code fits 38 cols"
+# #2388: system README names the 5 root-in-container tests.
+S=${README:-$D/modules/system/README.md}
+for t in apply_system_updates install_dev_tools \
+  install_podman_and_man_pages run_maintenance \
+  setup_log_rotation; do
+  grep -qF -- "test_$t.sh" "$S" ||
+    { echo "FAIL: system README lacks test_$t.sh"; fail=1; }
+done
+[ $fail = 0 ] && echo "ok: network and system READMEs name every part, code fits 38 cols, container tests named"
 exit $fail
