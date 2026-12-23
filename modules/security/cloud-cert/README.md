@@ -9,7 +9,7 @@ Status: parts 1, 2 and 3 of 4 built (helper user and socket, cert install, expir
 - `install-cloud-leaf-cert.sh`: run as `install-cloud-leaf-cert.sh CERT KEY [DEST_DIR]`; copies the cert and key into DEST_DIR (default `/etc/cloud-cert`, must exist with mode 700) as `leaf.crt` and `leaf.key`, mode 600. Refuses a symlink, a group or world readable key, a file or dest inside a git work tree, a key that does not match the cert, and an expired cert. Prints the subject and expiry, never the key.
 - `check-cloud-cert-expiry.sh`: `check-cloud-cert-expiry.sh [CERT]` (run daily by the folded `security-checks.timer`, #1863): exits 0 when the cert is valid for more than 14 days. Otherwise (under 14 days, expired, unreadable) it adds one P1 card via tools/board and exits 1. A stamp per expiry date stops a new card each day. Set `CLOUD_CERT_READ_CMD` to the helper command once part 1 exists (default `cat`).
 - `cloud-cert-helper.py`: the helper daemon (`ping`, `status`); `setup-cloud-cert-helper.sh` installs a root-owned copy of it.
-- `tests/`: the tests for `install-cloud-leaf-cert.sh` (see First-time steps).
+- `tests/`: the tests for the three tools: `install-cloud-leaf-cert.sh`, `check-cloud-cert-expiry.sh` and `cloud-cert-helper.py`.
 
 ## First-time steps
 1. Run the test (no root, no network, throwaway CA):
