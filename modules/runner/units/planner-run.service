@@ -9,5 +9,5 @@ Description=Planner run: draft P0 cards when workers starve
 Type=oneshot
 Environment=PYTHONUNBUFFERED=1
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=/usr/bin/python3 -I %h/claude-setup-public/modules/runner/start-planner-run --p0 1728
+ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/runner/start-planner-run --p0 1728
 TimeoutStartSec=1000
