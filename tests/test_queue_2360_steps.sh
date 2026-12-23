@@ -15,10 +15,11 @@ ok() { if eval "$2"; then echo "ok: $1"; else echo "FAIL: $1"; fails=$((fails+1)
 mapfile -t PINS < <(awk '$1=="gsu-file"{print $2}' "$D/$S")
 ok "pins: check-steps-pins passes" '"$D/tools/check-steps-pins" --root "$D" "$D/$S" >/dev/null'
 ok "pins: each hash matches the file" 'awk '\''$1=="gsu-file"{print $4"  "$2}'\'' "$D/$S" | (cd "$D" && sha256sum -c --quiet)'
-for f in modules/hub/routes.py modules/pain/responder.py modules/clock/tick.py modules/pain/catalog.json; do
+for f in modules/hub/routes.py modules/pain/responder.py modules/clock/tick.py; do
   ok "pins: $f is pinned" 'printf "%s\n" "${PINS[@]}" | grep -qx "$f"'
 done
 ok "no cutover or phase5 pins" '! printf "%s\n" "${PINS[@]}" | grep -q "cutover\|phase5\|\.service$"'
+ok "catalog.json is not pinned (sensors not in /opt yet)" '! printf "%s\n" "${PINS[@]}" | grep -qx modules/pain/catalog.json'
 ok "last line restarts the hub" '[ "$(tail -1 "$D/$S")" = "/opt/claude-setup/modules/hub/install-hub.sh claude" ]'
 # plan builds through approval-queue on a throwaway repo
 R=$T/repo; mkdir -p "$R"
