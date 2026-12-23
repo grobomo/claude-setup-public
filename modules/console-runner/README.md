@@ -31,7 +31,7 @@ First steps: `bash tests/test_console_runner.sh`.
   (wiki/plans/log-forwarding.md) carries it to the log host, where
   `lines_from_syslog()` + `verify_chain()` check the copy.
 
-Tests: `bash tests/test_console_runner_driver.sh`. Part A uses a
+Tests live in the repo-level `tests/` folder (above) and in this module's `tests/` folder, which holds `test_install_console_runner.sh` (checks `install-console-runner.sh`). Driver test: `bash tests/test_console_runner_driver.sh`. Part A uses a
 stand-in for Playwright and always runs. Part B runs the same checks
 through the real Playwright and chromium and prints SKIP where they
 are not installed. CI runs it for real (workflow console-runner-real,
