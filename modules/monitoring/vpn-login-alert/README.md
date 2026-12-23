@@ -50,8 +50,11 @@ User part (same folder):
     $J -u login-alerts -n 5
 
 ## Undo
-    systemctl --user disable --now login-alerts.timer
-    sudo systemctl disable --now login-root-jobs.timer
+    S="systemctl --user"
+    T=login-alerts.timer
+    $S disable --now $T
+    T=login-root-jobs.timer
+    sudo systemctl disable --now $T
 Then remove the unit files and the script. (This stops the SSH
 alert too: the timers are shared.)
 

@@ -21,14 +21,18 @@ break a login. Alerts hold IPs and usernames: the installer refuses a
 public repo.
 
 ## First time
-    cd ~/claude-setup/modules/monitoring/ssh-login-alert
-    sh install-ssh-login-alert.sh OWNER/PRIVATE-REPO
+    cd ~/claude-setup/modules
+    cd monitoring/ssh-login-alert
+    R=OWNER/PRIVATE-REPO
+    sh install-ssh-login-alert.sh $R
 Then on GitHub: open the "SSH logins" issue and make sure you are
 subscribed, with GitHub Mobile notifications on (see the note above).
 
 ## Check it worked
-    systemctl --user list-timers login-alerts.timer
-    journalctl --user -u post-ssh-logins -n 5 --no-pager
+    S="systemctl --user"
+    J="journalctl --user --no-pager"
+    $S list-timers login-alerts.timer
+    $J -u post-ssh-logins -n 5
 Log in by SSH from another terminal; within about a minute a comment
 appears on the issue.
 
@@ -57,7 +61,7 @@ no warning, exit 0. If wtmp has a login the file lacks (copier dead),
 the #369 wtmp fallback and warning run as before.
 
 Install (root; in a gsu plan, one line):
-    sh install-sshd-accepted-copy.sh USER
+    sh install-sshd-*-copy.sh USER
 Check: `systemctl status login-root-jobs.timer`, then
 `tail -n 1 /var/lib/claude-sshd-accepted/accepted.jsonl` as USER.
 Undo: `systemctl disable --now login-root-jobs.timer`, then
@@ -65,5 +69,8 @@ Undo: `systemctl disable --now login-root-jobs.timer`, then
 Tests: tests/test_copy_sshd_accepted.sh (fake journalctl, fake root).
 
 ## Undo
-    systemctl --user disable --now login-alerts.timer
-    rm ~/.config/systemd/user/post-ssh-logins.*
+    S="systemctl --user"
+    T=login-alerts.timer
+    $S disable --now $T
+    cd ~/.config/systemd/user
+    rm post-ssh-logins.*

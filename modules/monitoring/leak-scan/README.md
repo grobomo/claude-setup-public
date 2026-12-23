@@ -58,7 +58,7 @@ re-flagged. Known and accepted, by the user on #205:
 
 ## By hand
 
-    python3 -I scan-all-repos-for-leaks.py OWNER
+    python3 -I scan-all-*.py OWNER
 
 Exit 0 clean, 1 findings, 2 error.
 
