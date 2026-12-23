@@ -19,6 +19,8 @@ Research tools for Claude.
 
 ## Tests
     bash tests/test_reddit.sh
-    bash tests/test_web.sh   # local test servers, no internet
+    bash tests/test_web.sh
+
+test_web.sh uses local test servers, no internet.
 Fake HOME with a fake reader: live call, cache hit, block -> stop,
 refusal after block, status, skill installer. No network.

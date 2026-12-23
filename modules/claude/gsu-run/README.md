@@ -11,17 +11,19 @@ How a window works:
    /etc/sudoers.d/90-claude-sudo-window.
    v4: gsu can also run commands itself, right after your yes, on your
    screen (user request, claude-comms#7). Plan line types:
-       $ sudo CMD             Claude runs it in the window (audited)
-       $ gsu-run CMD          gsu runs it as root; output shown + saved
-       $ gsu-run-private CMD  same, output shown ONLY (secret keys)
-       $ gsu-ask CMD          like gsu-run, but CMD may ask you
-                              questions; you type the answers
-                              (only output is saved, v11, #107)
-       $ gsu-pause TEXT       show TEXT, wait for Enter ("copy it now")
-       $ gsu-totp TEXT        you type a code from your phone
-                              app; wrong or none stops the run
-                              (#1241, see "What the code prompt
-                              means" in modules/security/totp)
+       $ sudo CMD
+       $ gsu-run CMD
+       $ gsu-run-private CMD
+       $ gsu-ask CMD
+       $ gsu-pause TEXT
+       $ gsu-totp TEXT
+   What each does:
+   - `sudo CMD`: Claude runs it in the window (audited).
+   - `gsu-run CMD`: gsu runs it as root; output shown + saved.
+   - `gsu-run-private CMD`: same, output shown ONLY (secret keys).
+   - `gsu-ask CMD`: like gsu-run, but CMD may ask you questions; you type the answers (only output is saved, v11, #107).
+   - `gsu-pause TEXT`: show TEXT, wait for Enter ("copy it now").
+   - `gsu-totp TEXT`: you type a code from your phone app; wrong or none stops the run (#1241, see "What the code prompt means" in modules/security/totp).
    In order; the first failure stops the rest and no window opens. A
    plan with only gsu-run lines opens no window at all. Reboots: use
    `shutdown -r +1` so the audit finishes first. The plan is read as
@@ -29,12 +31,14 @@ How a window works:
    v5: a plan runs once. Its hash is recorded at your "yes"; gsu
    refuses the same plan again (Claude writes a new one).
    v6 (#70, plan wiki/plans/gsu-v6.md):
-       $ gsu-check CMD        run CMD; its result picks the lines
-       $ gsu-if-ok CMD        ...run only if the check passed
-       $ gsu-if-fail CMD      ...run only if it failed
-       $ gsu-limit N          next step's time limit, N min
-                              (1-120; default 10,
-                              gsu-ask 5: #231)
+       $ gsu-check CMD
+       $ gsu-if-ok CMD
+       $ gsu-if-fail CMD
+       $ gsu-limit N
+   - `gsu-check CMD`: run CMD; its result picks the lines.
+   - `gsu-if-ok CMD`: run only if the check passed.
+   - `gsu-if-fail CMD`: run only if it failed.
+   - `gsu-limit N`: next step's time limit, N min (1-120; default 10, gsu-ask 5: #231).
    A failing check is not a failure. One level, no nesting. Over its
    limit a step is killed and the rest skipped (exit 4).
    Approval queue (#2216): a steps file may hold "# needs switch
@@ -56,8 +60,8 @@ How a window works:
    in a "!! IMPORTANT" box before "Type yes" and again after the run
    (or when the window opens). Claude must add one to every plan
    that breaks something for you: what changes, why, what you do.
-       $ gsu-important After gsu: set VPN DNS to 203.0.113.1
-       $ gsu-important because the todo and wiki move there.
+       $ gsu-important After gsu: set
+       $ gsu-important DNS 203.0.113.1
    v10 (#99): the audit names the command behind a change to
    /etc/group, gshadow, passwd or shadow ("changed (planned:
    groupadd)"). Only changes no planned command explains say
@@ -69,7 +73,7 @@ How a window works:
    yes" ("AFTER THE RUN, YOU WILL DO") and after a run that
    worked ("YOUR TURN (do this now)"). The leftover "No window
    (none planned)" line is gone.
-       $ gsu-user-action sudo -iu claude2
+       $ gsu-user-action sudo -iu NAME
    v11 (#279): a sudoers.d file whose sha256 equals a plan
    `gsu-file` line (copy re-checked, a step used it) shows
    "changed (planned: gsu-file, sha OK)", no alert; any other
@@ -83,14 +87,15 @@ How a window works:
    v15 (#558): on a terminal the plan opens in less, at the
    top, so you page down instead of scrolling up. The tip
    shows before it and as the less prompt:
-       G=end space=page q=done then type yes
+       G=end space=page
+       q=done then type yes
    After q, "Type yes:" is asked as before. Pipes and dumb
    terminals get plain text. less runs locked down (env -i,
    LESSSECURE=1, no history; man less, SECURITY:
    https://man7.org/linux/man-pages/man1/less.1.html).
    Test: test_gsu_pager.sh
    v9 (#106): a step never runs a file Claude can still edit. Pin it:
-       $ gsu-file NAME SHA256 /abs/path
+       $ gsu-file NAME SHA /abs/path
        $ gsu-run sh $GSU_FILES/NAME
    Before the plan is shown, gsu copies PATH (read as you, max
    10 MB) to a root-owned folder and refuses the plan if the hash
@@ -147,27 +152,31 @@ audit there, watches its stop file, and refuses `$ sudo` lines
 
 Install once (read claude-sudo-window.sh first):
     cd ~/claude-setup/modules/claude
-    sh sudo-window/install-claude-sudo-window.sh
+    W=sudo-window
+    I=install-claude-sudo-window.sh
+    sh $W/$I
 Re-run it after updates; `... undo` removes everything.
 
 Short commands (from shell/claude-sudo-window-commands.sh, root-owned
 copy linked into ~/.bashrc.d; "gs" is Ghostscript, so gsu):
-    gsu          grant 5 min (gsu 15: 15 min)
+    gsu          grant 5 min
+    gsu 15       grant 15 min
     gsu plan     read Claude's plan
     gsu status   is a window open
-    gsu expire   close early (audit runs)
+    gsu expire   close early
     gsu audit    read the last audit
 (The older gsu-plan, gsu-status, gsu-close, gsu-audit still work.)
 Your other shortcuts (#177): shell/user-shortcuts.sh, installed
 as a root-owned copy next to commands.sh, which sources it.
     cmds         list them all
-    claude2      = sudo -iu claude2 (exit = back)
+    claude2      = sudo -iu claude2
 Every command Claude asks you to run gets a "#: NAME TEXT" line
 there (test_gsu_commands.sh checks each function has one).
 
 GitHub record (optional, no root): one closed issue per window
 (label sudo-window): plan as granted + audit as the closing comment.
-    sh install-sudo-audit-github-record.sh OWNER/REPO   (PRIVATE repo)
+    I=install-sudo-audit-github
+    sh $I-record.sh OWNER/REPO
 A user path unit posts each new audit from
 ~/.local/state/claude-setup/sudo-audits/ (post-sudo-audits-to-github.sh).
 Before posting, the same unit runs retire-ran-sudo-plans.sh (#107):
@@ -183,10 +192,10 @@ tests/test_check_sudo_plan_fresh.sh.
 
 Integrate (files are the interface; any tool can use them):
 - plan in:   ~/.local/state/claude-setup/sudo-plan.md
-             (`$ sudo CMD ARGS` lines = the allowed list)
+             (`$ sudo CMD ARGS` lines)
 - open?:     /run/claude-sudo-window exists (TS, START, END, USER)
 - audit out: ~/.local/state/claude-setup/sudo-audit-latest.md
-             and sudo-audits/<TS>.md (one per window, ends with the plan)
+             and sudo-audits/<TS>.md
 - alert out: ~/.local/state/claude-setup/ALERT-sudo-window
 - CLI:       claude-sudo-window grant|expire|status|install
 - journal:   journalctl -t claude-sudo-window
@@ -216,8 +225,9 @@ non-zero code and no `== step N exit` follows), or a run with no
 audit whose log has not changed for 5 min (`GSU_STALE_SECS`) while
 no gsu process runs (a gsu-ask may wait on you longer).
 
-    sh install-watch-gsu-runs.sh        install or update
-    sh install-watch-gsu-runs.sh undo   remove
+    I=install-watch-gsu-runs.sh
+    sh $I        # install or update
+    sh $I undo   # remove
 
 Check: `systemctl --user list-timers claude-watch-gsu-runs.timer`.
 The item names every plan title and #N in a stacked plan.md.

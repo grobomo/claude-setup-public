@@ -24,7 +24,8 @@ See and limit Claude Code usage (#72). Plan: wiki/plans/claude-usage.md.
 
 ## First-time steps
 
-    sh install-claude-usage-report.sh OWNER/REPO#ISSUE
+    U=install-claude-usage-report.sh
+    sh $U OWNER/REPO#ISSUE
     sh set-claude-token-saving-env.sh
 
 Undo: `systemctl --user disable --now claude-usage-report.timer`;

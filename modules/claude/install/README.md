@@ -4,8 +4,11 @@ Check that the installed Claude Code binary is exactly what Anthropic
 released (card #40).
 
 ## verify-claude-code-install.sh
-    sh verify-claude-code-install.sh            # the `claude` on PATH
-    sh verify-claude-code-install.sh FILE VER   # any binary + version
+    V=verify-claude-code-install.sh
+    sh $V
+    sh $V FILE VER
+
+The first form checks the `claude` on PATH; the second any binary + version.
 
 What it checks (official steps, "Binary integrity and code signing",
 https://code.claude.com/docs/en/setup ):
@@ -52,9 +55,10 @@ Installs Claude Code the preferred way for the OS, with a fallback
 
 First time:
 
-    sudo sh install-claude-code.sh
-    sudo sh install-claude-code.sh --channel latest
-    sh install-claude-code.sh --native
+    I=install-claude-code.sh
+    sudo sh $I
+    sudo sh $I --channel latest
+    sh $I --native
 
 After a package install, a leftover native copy at ~/.local/bin/claude is
 renamed claude-native (so it cannot win in PATH) and DISABLE_AUTOUPDATER=1
@@ -68,8 +72,9 @@ Package installs do not auto-update: `sudo dnf upgrade claude-code`
 
 - tests/test_install_claude_code.sh: stub package managers (no root,
   no network, no containers: dnf in a container needs too much RAM here).
-    bash tests/test_verify_claude_code_install.sh
-    bash tests/test_check_claude_code_daily.sh
+    cd tests
+    bash test_*verify*.sh
+    bash test_*daily*.sh
 Offline: two throwaway keys, file:// downloads; good release,
 changed binary, edited manifest, attacker key, attacker signature,
 missing signature, wrong platform. CI: AlmaLinux, Debian, Alpine.
