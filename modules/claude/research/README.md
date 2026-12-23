@@ -6,11 +6,13 @@ Research tools for Claude.
   Caches results, waits 10 s between live calls, stops for good on the
   first block or rate limit (delete the BLOCKED file to resume, a
   human decision). Interactive sessions only.
-- `install-research.sh [install|undo]`: installs the Claude Code skill
+- `install-research.sh`: `[install|undo]`; installs the Claude Code skill
   `reddit` (~/.claude/skills/reddit/SKILL.md) pointing at this folder.
   The reader (pinned commit + venv in ~/projects/reddit-reader) is set
   up separately: wiki/plans/setup-script.md.
-- `web get URL` / `web status`: polite web reader (plan:
+- `skills/`: skill templates that `install-research.sh` renders.
+- `tests/`: `test_reddit.sh` and `test_web.sh` (see Tests below).
+- `web`: `web get URL` / `web status`, a polite web reader (plan:
   wiki/plans/polite-web-reader.md). Obeys robots.txt, one request per
   host every max(Crawl-delay, 5 s), caches pages 24 h, stops for good
   on 403/429/503 for that host. Python standard library only.
