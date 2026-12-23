@@ -1,14 +1,30 @@
 #!/usr/bin/env python3
 """Sensor bad_post (#2279). Exit 0 = no recent reply is a bad post.
 Reads PAIN_COMMENTS_FILE: JSON list of recent comments, oldest first, each
-{"issue": N, "author": "claude"|"user", "body": TEXT}. Read only. Missing or
+{"issue": N, "author": "claude"|"user", "body": TEXT}. Missing or
 bad input -> exit 1 (the pain cannot be shown gone). Arg 1 is ignored.
 Rules, one per RCA (wiki/rca/NNNN); the line shows what raises it:
   0011 reply holds a flag word like --react (a flag posted as text)
   0013 reply cut mid-sentence, or exactly at a size cap
   0016 reply is only a placeholder word (reply, why, text, ...)
-  0017 plain note right after an ask, no user comment between"""
-import json, os, re, sys
+  0017 plain note right after an ask, no user comment between
+Read only, unless PAIN_RAISE=1 (the detector run): then it raises one
+signal per hit (kind bad_post, source rca.NNNN) through PAIN_CMD (default tools/pain-raise)."""
+import json, os, re, subprocess, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAIN_CMD = os.environ.get("PAIN_CMD") or os.path.join(HERE, "..", "..", "..", "tools", "pain-raise")
+
+
+def raise_pain(args):
+    """Only the detector run (PAIN_RAISE=1) raises; a plain run is read only."""
+    if os.environ.get("PAIN_RAISE") != "1":
+        return
+    try:
+        subprocess.run([PAIN_CMD] + args + ["--retry-s", "0"], capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
 
 RAISE = {
     "0011": "pain-raise --kind bad_post --source rca.0011",
@@ -54,4 +70,6 @@ except (KeyError, OSError, ValueError, TypeError):
     sys.exit(1)
 for n, issue in found:
     print("bad post on #%s: rca %s: %s" % (issue, n, RAISE[n]))
+    raise_pain(["--kind", "bad_post", "--source", "rca." + n, "--subject", "issue comment",
+                "--severity", "2", "--evidence", "bad post on #%s (rca %s)" % (issue, n)])
 sys.exit(1 if found else 0)
