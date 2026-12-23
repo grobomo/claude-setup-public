@@ -13,12 +13,7 @@ The draft of 0186 put `g pain-inputs - -` in /etc/tmpfiles.d/pain-inputs.conf. s
 
 ## Choice
 - /etc/sysusers.d/pain-inputs.conf: `g pain-inputs -` (system group, id picked by systemd-sysusers).
-- /etc/tmpfiles.d/pain-inputs.conf (USER = main user):
-
-```
-d /run/pain-inputs 2750 USER pain-inputs -
-d /run/pain-inputs/outbox 2750 USER pain-inputs -
-```
+- /etc/tmpfiles.d/pain-inputs.conf (USER = main user), two lines: `d /run/pain-inputs 2750 USER pain-inputs -` and `d /run/pain-inputs/outbox 2750 USER pain-inputs -`.
 
 - Installed by modules/pain/install-pain-inputs-dirs.sh USER, pinned and run as root through wiki/queue/2309.steps. It runs systemd-sysusers, then systemd-tmpfiles --create, on its own file only, and fails unless both dirs show USER:pain-inputs 2750.
 
