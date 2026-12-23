@@ -1,30 +1,61 @@
 #!/bin/bash
 # check-opt-drift: read-only compare of modules/ in a git ref with a
 # deployed tree (#2363, part of #1728). No sudo, no writes.
-# Run: tools/check-opt-drift [--ref REF] [--root DIR]
-# Prints "DRIFT path" (content differs, sha256) or "MISSING path"
-# per file. Exit 1 if any line printed, 0 if none, 2 on bad usage.
+# Run: tools/check-opt-drift [--all] [--ref REF] [--root DIR]
+# Default: only modules/X dirs that exist under ROOT/modules, plus
+# each file under ROOT/tools and ROOT/tests. Prints "DRIFT path"
+# (content differs, sha256), "MISSING path" (module file absent in
+# ROOT) or "EXTRA path" (tools/tests file the ref lacks), then one
+# "skipped N module dirs" line (not a finding). --all: every module
+# file in the ref, no tools/tests check, no skip line.
+# Exit 1 if any finding printed, 0 if none, 2 on bad usage.
 set -u
 ref=origin/main
 root=/opt/claude-setup
+all=0
 while [ $# -gt 0 ]; do
   case $1 in
     --ref) ref=${2:?--ref needs a value}; shift 2 ;;
+    --all) all=1; shift ;;
     --root) root=${2:?--root needs a value}; shift 2 ;;
-    *) echo "usage: check-opt-drift [--ref REF] [--root DIR]" >&2; exit 2 ;;
+    *) echo "usage: check-opt-drift [--all] [--ref REF] [--root DIR]" >&2; exit 2 ;;
   esac
 done
 cd "$(dirname "$0")/.." || exit 2
 git rev-parse --verify -q "$ref^{commit}" >/dev/null \
   || { echo "bad ref: $ref" >&2; exit 2; }
 bad=0
+sha() { sha256sum | cut -d' ' -f1; }
+skipped=0
+seen=
 while IFS= read -r -d '' p; do
+  if [ "$all" = 0 ]; then
+    m=$(echo "$p" | cut -d/ -f1-2)
+    if [ ! -d "$root/$m" ]; then
+      case " $seen " in *" $m "*) ;; *) seen="$seen $m"; skipped=$((skipped+1)) ;; esac
+      continue
+    fi
+  fi
   f=$root/$p
   if [ ! -f "$f" ]; then
     echo "MISSING $p"; bad=1; continue
   fi
-  a=$(git show "$ref:$p" | sha256sum | cut -d' ' -f1)
-  b=$(sha256sum <"$f" | cut -d' ' -f1)
-  if [ "$a" != "$b" ]; then echo "DRIFT $p"; bad=1; fi
+  if [ "$(git show "$ref:$p" | sha)" != "$(sha <"$f")" ]; then
+    echo "DRIFT $p"; bad=1
+  fi
 done < <(git ls-tree -r -z --name-only "$ref" -- modules/)
+if [ "$all" = 0 ]; then
+  for d in tools tests; do
+    [ -d "$root/$d" ] || continue
+    while IFS= read -r -d '' f; do
+      p=${f#"$root"/}
+      if ! git cat-file -e "$ref:$p" 2>/dev/null; then
+        echo "EXTRA $p"; bad=1
+      elif [ "$(git show "$ref:$p" | sha)" != "$(sha <"$f")" ]; then
+        echo "DRIFT $p"; bad=1
+      fi
+    done < <(find "$root/$d" -type f -print0 | sort -z)
+  done
+  echo "skipped $skipped module dirs not under ROOT (--all lists them)"
+fi
 exit "$bad"
