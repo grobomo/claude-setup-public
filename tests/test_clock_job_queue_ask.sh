@@ -19,10 +19,10 @@ if python3 -I - "$J/queue-ask.json" <<'PY'
 import json, sys
 m = json.load(open(sys.argv[1]))
 assert m["every"] == 1, m
-assert 0 < m["timeout"] <= 30, m
+assert m["timeout"] == 240, m
 assert "at" not in m, m
 PY
-then ok "manifest every=1"
+then ok "manifest every=1 timeout=240"
 else no "manifest missing or wrong"; fi
 for u in timer service; do
   [ ! -e "$C/queue-ask.$u" ] \
