@@ -1030,6 +1030,8 @@ def main(a):
     if os.path.exists(one):  # #330: Stop on this worker's row
         die(f"{worker} is stopped ({one}); not starting", 3)
     if split:  # #556: own key split-N; no label, hint, plan or refusal checks
+        if outbox_wait(n):  # #2497: a Plan post in flight; read it next tick
+            die(f"waiting: outbox has a post for #{n}", 4)
         text = split_prompt(worker, n, a[2])
         return launch(worker, f"split-{n}", text)
     issue = json.loads(gh("issue", "view", n, "-R", card_repo(n),

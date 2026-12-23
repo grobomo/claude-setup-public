@@ -104,6 +104,7 @@ chk "C2 changed secretary Plan -> other hash" '[[ $OUT =~ ^[0-9a-f]{12}$ && $OUT
 sectag one; rm -f "$STATE_DIR/split-empty.json"; tick; : >"$T/sec.log"; split_with '{\"cards\": []}'
 sectag two; tick
 chk "C3 new secretary Plan ends the backoff" '[[ $LOG == *"--split 9"* ]]'
+split_with '{\"cards\": []}'  # end C3's run (it read Plan two)
 # no Plan comment: two empty splits one backoff apart queue two items
 mk; printf 'Card #9: t\n\n[body, by u]\nb\n' >"$T/card.txt"; rm -f "$STATE_DIR/split-empty.json"; : >"$T/sec.log"
 tick; split_with '{\"cards\": []}'
@@ -185,4 +186,11 @@ chk "F2 read failed, past the floor -> split" '[[ $LOG == *"--split 9"* ]]'
 sh_ body 'cat "$RT/card.txt"'; chmod +x "$T/bin/body"; split_with '{\"cards\": []}'
 sed -i 's/"t": [0-9]*/"t": '$(( $(date +%s) - 1000 ))'/' "$STATE_DIR/split-empty.json"; tick
 chk "F3 good read, same Plan, past the floor -> still waits" '[[ $LOG != *"--split"* && $OUT == *"same Plan comment"* ]]'
+# #2497: the run read Plan A; Plan B posted while it ran; it ends empty
+mk; plan alpha; rm -f "$STATE_DIR/split-empty.json"; tick
+plan beta; : >"$T/sec.log"; split_with '{\"cards\": []}'
+# (split_with: tick 1 ends the run, tick 2 is the next split check)
+chk "G2 Plan B is new to the back-off -> split runs" '[[ $LOG == *"--split 9"* ]]'
+HA=$(plan alpha; hash_of); plan beta
+chk "G1 empty end saves the Plan the run read (A)" 'grep -q "$HA" "$STATE_DIR/split-empty.json"'
 echo "passed $P failed $F"; [ "$F" = 0 ]
