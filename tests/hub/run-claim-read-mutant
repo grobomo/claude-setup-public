@@ -1,0 +1,11 @@
+#!/bin/bash
+# Mutant: claim reads the task state before the write lock (#2235).
+# Usage: tests/hub/run-claim-read-mutant TEST_FILE
+# e.g. tests/hub/test_claim_window.py (CAUGHT) or test_claim_race.py (survives).
+set -eu
+cd "$(dirname "$0")/../.."
+q='t = self.one(c, "SELECT * FROM task WHERE id=?", (a["id"],))'
+O="        def fn(c):"$'\n'"            $q"$'\n'"            if t[\"state\"] != \"ready\":"
+N="        t0 = self.s.read(\"SELECT * FROM task WHERE id=?\", (a[\"id\"],))[0]"$'\n'"$O"
+N=${N/if t[/if t0[}
+exec tools/run-mutation modules/hub/routes.py "$O" "$N" -- python3 -I "$1"

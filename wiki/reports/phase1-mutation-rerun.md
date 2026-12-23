@@ -5,12 +5,14 @@ Gap 3 of wiki/howto/phase1-exit-report.md: the mutation checks and the 10 claim 
 
 ## Result
 
-| # | Mutant | Test | Result |
-|---|---|---|---|
-| 1 | Store.write skips the event | test_store.py | CAUGHT |
-| 2 | read-then-write claim | test_claim_race.py | **FAIL: survives** |
-| 3 | synchronous=OFF | test_crash_safety.sh | CAUGHT |
-| 4 | plain file copy, no backup API | test_backup_restore.sh | CAUGHT |
+1. Event skipped (test_store.py): CAUGHT
+2. Read-then-write claim
+   (test_claim_race.py): **FAIL,
+   survives**
+3. synchronous=OFF
+   (test_crash_safety.sh): CAUGHT
+4. Plain file copy
+   (test_backup_restore.sh): CAUGHT
 
 Mutant 2 is caught by tests/hub/test_claim_window.py (#2129), which was made for it. This card does not fix it.
 
@@ -32,11 +34,10 @@ CAUGHT
 
 routes.py: the task state is read before the write lock (`self.s.read(...)`), and the check in the lock uses that old row (`t0["state"]`).
 
+The mutant is in tests/hub/run-claim-read-mutant (a wrapper over run-mutation; the argument is the test file).
+
 ```
-$ run-mutation modules/hub/routes.py \
-    <read before lock> \
-    <check old row> \
-    -- python3 -I \
+$ tests/hub/run-claim-read-mutant \
     tests/hub/test_claim_race.py
 NOT CAUGHT
   Ran 3 tests in 102.063s
@@ -46,8 +47,7 @@ NOT CAUGHT
 FAIL: this mutant survives the test the card names. The 1000 threads do not overlap in the small window between the read and the commit. Same finding as the Update of 2026-12-22 (#2122) in the exit report. The forced-window test catches it:
 
 ```
-$ run-mutation <same mutant> -- \
-    python3 -I \
+$ tests/hub/run-claim-read-mutant \
     tests/hub/test_claim_window.py
 CAUGHT
   Ran 1 test in 0.089s
