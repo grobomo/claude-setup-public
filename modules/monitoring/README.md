@@ -28,6 +28,8 @@ Read the part's README, then run its `install-*.sh` (safe to re-run). `cleanups.
 
 Each part keeps its tests in `PART/tests/`. Run one:
 
-    bash modules/monitoring/leak-scan/tests/test_scan_all_repos.sh
+    M=modules/monitoring
+    T=$M/leak-scan/tests
+    bash $T/test_scan_all_repos.sh
 
 `tools/run-local-tests` runs the ones that match the changed files. `tests/test_monitoring_readme.sh` checks this page names every part.
