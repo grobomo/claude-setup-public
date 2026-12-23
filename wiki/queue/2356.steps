@@ -1,5 +1,5 @@
 # Root disk: read-only measure one level deep (#2356, part of #1728)
-# Finds which directory fills / (92% used, #2051 howto). Step 1 runs the root-owned claude-measure-disk (writes /var/log/claude-disk/measure.txt). Steps 2-8 run du -xm -d1 (sizes in MB, one filesystem, one level) on each home of the other workers, /var/lib, /var/log/sudo-io, /var/log/audit and /var/tmp. Every line only reads. Check: each du prints MB per subdirectory, the last line is the total. Undo: nothing, read-only.
+# Finds which directory fills / (92% used, #2051 howto). Step 1 runs the root-owned /usr/local/sbin/claude-measure-disk (writes /var/log/claude-disk/measure.txt). Steps 2-8 run du -xm -d1 (sizes in MB, one filesystem, one level) on each home of the other workers, /var/lib, /var/log/sudo-io, /var/log/audit and /var/tmp. Every line only reads. Check: each du prints MB per subdirectory, the last line is the total. Undo: nothing, read-only.
 /usr/local/sbin/claude-measure-disk claude
 /usr/bin/du -xm -d1 /home/claude2
 /usr/bin/du -xm -d1 /home/claude3
