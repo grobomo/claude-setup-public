@@ -20,6 +20,7 @@ import follow  # noqa: E402
 import hubclient  # noqa: E402
 import verify  # noqa: E402
 
+os.environ["HUB_AGENT_TOKEN"] = "0a0b0c"  # the account token the clients send (#2686)
 T0 = "2026-12-21T10:00:00Z"
 
 

@@ -16,6 +16,7 @@ import unittest
 import warnings
 
 warnings.simplefilter("ignore")
+os.environ["HUB_AGENT_TOKEN"] = "0a0b0c"  # the account token the clients send (#2686)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..")
@@ -84,7 +85,8 @@ class T(unittest.TestCase):
 
     def run_tool(self, *extra, flip=0):
         env = {"PATH": self.bin + ":/usr/bin:/bin", "FAKE_GH_LOG": self.log, "FAKE_ISSUES": self.issues,
-               "FAKE_DIR": self.d, "FAKE_BOARD_FLIP_AT": str(flip), "HOME": self.d}
+               "FAKE_DIR": self.d, "FAKE_BOARD_FLIP_AT": str(flip), "HOME": self.d,
+               "HUB_AGENT_TOKEN": "0a0b0c"}
         return subprocess.run([sys.executable, "-I", os.path.join(ING, "board_day1.py"), "--socket", self.sock,
                                "--repo", "R", "--board-cmd", os.path.join(self.bin, "board"),
                                "--state-file", self.state] + list(extra), capture_output=True, text=True, env=env)

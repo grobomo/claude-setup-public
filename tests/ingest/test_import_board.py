@@ -13,6 +13,7 @@ import unittest
 import warnings
 
 warnings.simplefilter("ignore")
+os.environ["HUB_AGENT_TOKEN"] = "0a0b0c"  # the account token the clients send (#2686)
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..")
 ING = os.environ.get("INGEST_DIR") or os.path.join(ROOT, "modules", "ingest")

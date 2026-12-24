@@ -11,9 +11,12 @@ import argparse
 import http.client
 import json
 import socket
+import os
 import sys
 
-TOKEN = "import-board"
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hub"))
+import client_env  # noqa: E402  the account token, read per call (#2686)
+
 STATE_MAP = {"open": "ready", "closed": "done"}
 FIELDS = ("priority", "deadline", "links")
 HOLD = "imported"
@@ -23,7 +26,7 @@ class HubError(Exception):
     pass
 
 
-def call(sock, method, path, body=None):
+def call(sock, method, path, body=None, token=None):
     class C(http.client.HTTPConnection):
         def connect(c):
             c.sock = socket.socket(socket.AF_UNIX)
@@ -31,11 +34,12 @@ def call(sock, method, path, body=None):
             c.sock.connect(sock)
     c = C("localhost")
     try:
+        tok = token or client_env.token()
         c.request(method, path, body=None if body is None else json.dumps(body),
-                  headers={"X-Agent-Token": TOKEN, "Content-Type": "application/json"})
+                  headers={"X-Agent-Token": tok, "Content-Type": "application/json"})
         r = c.getresponse()
         raw = r.read()
-    except OSError as e:
+    except (OSError, client_env.ClientEnvError) as e:
         raise HubError("%s %s: %s" % (method, path, e))
     finally:
         c.close()
