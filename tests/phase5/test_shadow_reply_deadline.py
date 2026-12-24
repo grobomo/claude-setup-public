@@ -43,7 +43,7 @@ class Hub:
     def post(self, path, body, key=None):
         if path == "/tasks":
             def f():
-                t = {"id": "t%d" % (len(self.tasks) + 1)}
+                t = {"id": "t%d" % (len(self.tasks) + 1), "payload": body.get("payload")}
                 self.tasks[t["id"]] = t
                 return 201, t
             return self._once(key, f)
@@ -68,6 +68,9 @@ class Hub:
         raise AssertionError(path)
 
     def get(self, path):
+        if path.startswith("/tasks/"):
+            t = self.tasks.get(path.split("/")[2])
+            return (200, t) if t else (404, {})
         assert path == "/cases"
         return 200, {"cases": list(self.cases.values())}
 
@@ -153,6 +156,44 @@ class Case(unittest.TestCase):
         self.shadow()
         self.clock()
         self.assertEqual(self.pain_tasks(), ["t2"])
+
+    # #2688: merged items and old cases
+    def add(self, i, age, status, note):
+        ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - age))
+        c = sqlite3.connect(self.db)
+        c.execute("INSERT INTO items VALUES(?,'k','comment',5,'t','hi',?,?,?,'o/r')", (i, ts, status, note))
+        c.commit()
+        c.close()
+
+    def old_case(self, i):
+        t = st.live.reply_task(self.hub, {"id": i, "repo": "o/r", "number": 5}, NOW)
+        self.hub.call("POST", "/pain", {"kind": "deadline-late", "task_id": t["id"]}, key="p%d" % i)
+        return t["id"]
+
+    def test_merged_item_no_pain(self):
+        self.add(3, 40 * 60, "done", "merged into 1")
+        self.shadow()
+        self.clock()
+        tid = self.hub.keys["reply-3"][1]["id"]
+        self.assertNotIn(tid, self.pain_tasks())
+        self.assertEqual(self.pain_tasks(), [self.hub.keys["reply-2"][1]["id"]])
+
+    def test_old_done_case_closed_old_open_kept(self):
+        far = st.WINDOW + 24 * 3600
+        self.add(4, far, "done", "a reply")
+        self.add(5, far, "deferred", None)
+        self.add(6, far, "new", None)
+        t4, t5, t6 = self.old_case(4), self.old_case(5), self.old_case(6)
+        self.shadow()
+        open_ = {c["task_id"] for c in self.hub.late_cases()}
+        self.assertNotIn(t4, open_)
+        self.assertNotIn(t5, open_)
+        self.assertIn(t6, open_)  # still open in the secretary: keeps its case
+
+    def test_case_of_unknown_task_kept(self):
+        self.hub.call("POST", "/pain", {"kind": "deadline-late", "task_id": "zz"}, key="pz")
+        self.shadow()
+        self.assertIn("zz", {c["task_id"] for c in self.hub.late_cases()})
 
 
 if __name__ == "__main__":
