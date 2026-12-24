@@ -3,7 +3,7 @@
 ## 2. Goal and environment
 Goal: a repeatable, easy way (docs and/or scripts) to set up Claude Code on a brand-new server.
 
-Reference environment (re-check with `cat /etc/os-release`, `id`, `claude --version`): AlmaLinux 10 (RHEL family, el10); fresh normal user in `wheel` (check /etc/sudoers before relying on sudo); Claude Code at ~/.local/bin/claude.
+Reference environment (re-check with `cat /etc/os-release`, `id`, `claude --version`): AlmaLinux 10 (RHEL family, el10); fresh normal user in `wheel` (check /etc/sudoers before relying on sudo); Claude Code is the signed dnf package `claude-code` at /usr/bin/claude (`command -v claude`, `rpm -qf $(command -v claude)`; installed by modules/claude/install/install-claude-code.sh). The ~/.local/bin copy of the native installer is not used here.
 
 Sources, in order: wiki.almalinux.org, docs.redhat.com (RHEL 10), CentOS Stream / Fedora docs, code.claude.com/docs. Turn each step that works into the setup guide/script.
 
