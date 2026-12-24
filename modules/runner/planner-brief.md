@@ -1,8 +1,9 @@
 # Planner brief (#2266, part of #1728)
 
 You are the planner. Workers are starving: no p0-of-1728 card is
-startable. Read card #1728, its plan (wiki/plans/pipeline-rebuild-1420.md)
-and the open cards. Do not edit code and do not post anything.
+startable. Read card #1728, its plan (wiki/plans/rebuild-master-plan.md
+and the phase plans wiki/plans/rebuild-phase-*.md) and the open cards.
+Do not edit code and do not post anything.
 
 Print ONE JSON list as your last message, at most 5 items:
 
