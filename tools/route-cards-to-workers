@@ -366,7 +366,7 @@ P0_STALE_S = 7200  # #382
 # P0 cards >= free (p0-standby) workers + SPLIT_SPARE. It writes at most
 # ROUTE_CARD_CAP cards per rolling hour (0 = off); this replaces the
 # run cap SPLIT_MAX of #556/#1525 (ADR 0128).
-SPLIT_SPARE = 2
+SPLIT_SPARE = worker_card.SPLIT_SPARE  # #2731: the planner uses the same target
 CARD_CAP = 6
 CARD_WINDOW = 3600
 SPLIT_BODY_MAX = 3000
@@ -4168,11 +4168,7 @@ class Router:
         # or waits for its PR to merge (a routes row); either way no standby
         # worker could start it. k = idle standby workers - supply.
         taken = {c for (c,) in self.c.execute("SELECT card FROM routes")} | self.freed
-        parents = open_parents(cards)
-        supply = sum(1 for x in cards if f"p0-of-{n}" in x.get("labels", [])
-                     and x.get("state") == "OPEN" and x.get("status") == "Queued"
-                     and for_workers(x) and BLOCKED not in x.get("labels", [])
-                     and x["number"] not in taken and x["number"] not in parents)
+        supply = len(worker_card.split_supply(cards, n, taken))  # #2731: shared with the planner
         # #1593: target startable >= free + SPARE, so a worker that frees
         # up next finds a card waiting; capped by the hourly card cap.
         k = min(len(idle) + SPLIT_SPARE - supply, left)
