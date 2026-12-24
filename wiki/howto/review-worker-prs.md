@@ -37,6 +37,7 @@ The worker's own rules are `RULES` in `tools/route-start`; every rule there is a
 - One sentence saying what to change and where (file and function), then why, in plain words.
 - Refer only to files in the PR or the repo. No links outside the repo, no @mentions.
 - Do not repeat a check that passed. Do not praise.
+- At most 400 characters. The tool does not refuse a longer fix (#2795): it cuts it to 397 characters plus `...` and the review file says how many were cut. It drops a blank fix (a `changes` verdict with no fix left is still refused) and writes `@` as `(at)`. A fix that is not a string is still refused, after one more ask with the cap stated (#569).
 
 ## Dry runs
 
