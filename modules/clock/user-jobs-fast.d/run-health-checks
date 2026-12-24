@@ -8,7 +8,7 @@
 # active, or its flock held: this tick is skipped (exit 0, no
 # pain: a slow check is not a failure).
 here=$(cd "$(dirname "$0")" && pwd)
-r=$here/../..
+r=$(cd "$here/../.." && pwd)
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 mkdir -p "$HOME/.cache"
 lock=$HOME/.cache/run-health-checks-run.lock
@@ -20,7 +20,7 @@ exec "${SYSTEMD_RUN:-/usr/bin/systemd-run}" --user --quiet \
   --collect --no-block --unit=run-health-checks-run \
   -p Nice=10 -p IOSchedulingClass=idle \
   -p RuntimeMaxSec=30min \
-  -E "PATH=$PATH" \
+  --setenv=PATH \
   /usr/bin/flock -n "$lock" \
   /usr/bin/python3 -I \
   "$r/monitoring/health-checks/run-health-checks.py"

@@ -30,22 +30,17 @@ mkdir -p "$T/home" "$T/modules/clock/user-jobs.d" \
 cp "$J/ci-health" "$T/modules/clock/user-jobs.d/"
 printf '#!/bin/bash\npwd > "%s/cwd"\n' "$T" > "$T/modules/claude/continuous-work/run-ci-health.sh"
 # stub systemd-run: take the options, run the command in the dir
-cat > "$T/sdr" <<'SDR'
-#!/bin/bash
-echo "$@" > "$STUB_ARGS"
-while [ "${1#--}" != "$1" ]; do
-  case $1 in --working-directory=*) cd "${1#*=}" || exit 1;; esac
-  shift
-done
-exec "$@"
-SDR
+# fake systemd-run with the real rules (#2713)
+cp "$R/tests/lib/fake-systemd-run" "$T/sdr"
 chmod +x "$T/sdr"
-HOME=$T/home STUB_ARGS=$T/args SYSTEMD_RUN=$T/sdr \
+HOME=$T/home STUB_ARGS=$T/args STUB_PATH=$T/upath SYSTEMD_RUN=$T/sdr \
   "$T/modules/clock/user-jobs.d/ci-health" >/dev/null 2>&1
 grep -q -- '--user' "$T/args" && grep -q -- '--unit=ci-health-run' "$T/args" \
   && ok "transient user unit" || no "systemd-run options"
 [ "$(cat "$T/cwd" 2>/dev/null)" = "$T/modules/claude/role-agents" ] \
   && ok "job runs runner in role-agents" || no "runner not run there"
 [ -e "$T/home/.cache/ci-health-run.lock" ] && ok "lock file used" || no "no lock file"
+grep -qx "$T/home/.local/bin:.*" "$T/upath" 2>/dev/null \
+  && ok "unit PATH has ~/.local/bin" || no "unit PATH lacks ~/.local/bin"
 [ $fail = 0 ] && echo PASS || echo FAILED
 exit $fail

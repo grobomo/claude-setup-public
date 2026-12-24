@@ -1,0 +1,41 @@
+#!/bin/bash
+# Test helper (#2713): a fake systemd-run that checks what the
+# real one checks, then runs the command in place.
+# - --working-directory must be absolute and normalized (no
+#   . or .. part); systemd refuses it otherwise ("expects a
+#   normalized path").
+# - The command gets the user manager's environment, not the
+#   caller's: only HOME and a bare PATH, plus each --setenv/-E
+#   (NAME alone copies the caller's value, systemd-run(1)).
+# Writes the args to $STUB_ARGS and the unit's PATH to
+# $STUB_PATH (when set).
+[ -n "${STUB_ARGS:-}" ] && echo "$@" > "$STUB_ARGS"
+envs=(HOME="$HOME" PATH=/usr/bin:/bin)
+wd=
+addenv() {
+  case $1 in *=*) envs+=("$1");; *) envs+=("$1=${!1}");; esac
+}
+while [ "${1#-}" != "$1" ]; do
+  case $1 in
+    --working-directory=*) wd=${1#*=};;
+    --setenv=*) addenv "${1#*=}";;
+    -E) shift; addenv "$1";;
+    -p) shift;;
+  esac
+  shift
+done
+if [ -n "$wd" ]; then
+  case $wd/ in
+    /*/./*|/*/../*|/*//*|[!/]*)
+      echo "fake systemd-run: WorkingDirectory= expects a normalized path: $wd" >&2
+      exit 1;;
+  esac
+  cd "$wd" || exit 1
+fi
+if [ -n "${STUB_PATH:-}" ]; then
+  for e in "${envs[@]}"; do
+    case $e in PATH=*) p=${e#PATH=};; esac
+  done
+  echo "$p" > "$STUB_PATH"
+fi
+exec env -i "${envs[@]}" "$@"

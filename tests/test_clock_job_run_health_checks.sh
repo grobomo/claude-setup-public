@@ -31,18 +31,11 @@ mkdir -p "$T/home" "$T/modules/clock/user-jobs-fast.d" "$T/modules/monitoring/he
 cp "$J/run-health-checks" "$T/modules/clock/user-jobs-fast.d/"
 printf 'import os\nopen("%s/ran","a").write("x")\n' "$T" \
   > "$T/modules/monitoring/health-checks/run-health-checks.py"
-cat > "$T/sdr" <<'SDR'
-#!/bin/bash
-echo "$@" > "$STUB_ARGS"
-while [ "${1#-}" != "$1" ]; do
-  case $1 in -p|-E) shift;; esac
-  shift
-done
-exec "$@"
-SDR
+# fake systemd-run with the real rules (#2713)
+cp "$R/tests/lib/fake-systemd-run" "$T/sdr"
 printf '#!/bin/bash\nexit "${STUB_ACTIVE:-3}"\n' > "$T/sc"
 chmod +x "$T/sdr" "$T/sc"
-run() { HOME=$T/home STUB_ARGS=$T/args SYSTEMD_RUN=$T/sdr SYSTEMCTL=$T/sc \
+run() { HOME=$T/home STUB_ARGS=$T/args STUB_PATH=$T/upath SYSTEMD_RUN=$T/sdr SYSTEMCTL=$T/sc \
   "$T/modules/clock/user-jobs-fast.d/run-health-checks" >/dev/null 2>&1; }
 run; rc=$?
 [ $rc = 0 ] && [ "$(cat "$T/ran" 2>/dev/null)" = x ] \
@@ -59,5 +52,7 @@ kill %1 2>/dev/null; wait 2>/dev/null
 # previous transient unit still active: skipped too
 STUB_ACTIVE=0 run; rc=$?
 [ $rc = 0 ] && [ ! -e "$T/ran" ] && ok "active unit skips the tick" || no "active unit not skipped"
+grep -qx "$T/home/.local/bin:.*" "$T/upath" 2>/dev/null \
+  && ok "unit PATH has ~/.local/bin" || no "unit PATH lacks ~/.local/bin"
 [ $fail = 0 ] && echo PASS || echo FAILED
 exit $fail
