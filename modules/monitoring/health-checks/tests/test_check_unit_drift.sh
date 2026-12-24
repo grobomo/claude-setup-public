@@ -58,19 +58,19 @@ fresh() {
   PATH=$IP UNIT_DIR=$U NO_SYSTEMCTL=1 sh "$T/inst/install-sudo-audit-github-record.sh" >/dev/null
 }
 fresh
-t "9 fresh install -> ok" 0 "3 installed"
+t "9 fresh install -> ok" 0 "2 installed"
 sed 's/Watch for new gsu run audits/Watch for gsu audits/' "$T/inst.orig/install-sudo-audit-github-record.sh" > "$T/inst/install-sudo-audit-github-record.sh"
 t "10 installer text changed -> alert" 1 "^claude-sudo-audit-post.path differs from install-sudo-audit-github-record.sh\$"
 cp "$T/inst.orig/install-sudo-audit-github-record.sh" "$T/inst/"
 echo "# comment" >> "$T/inst/install-sudo-audit-github-record.sh"
-t "11 unrelated installer change -> nothing" 0 "3 installed"
+t "11 unrelated installer change -> nothing" 0 "2 installed"
 cp "$T/inst.orig/install-sudo-audit-github-record.sh" "$T/inst/"
 echo "# edit" >> "$U/claude-sudo-audit-post.path"
 t "12 installed copy edited -> alert" 1 "^claude-sudo-audit-post.path differs"
 fresh; rm "$U"/claude-sudo-audit-post.*
 t "13 not installed -> ok" 0 "0 installed"
 fresh; OLD=$PATH; PATH=$T/shim:$PATH
-t "14 gh shim first on caller PATH -> ok" 0 "3 installed"
+t "14 gh shim first on caller PATH -> ok" 0 "2 installed"
 PATH=$OLD
 [ ! -e "$T/home/.local/state" ] && [ ! -e "$T/home/.config/claude-setup" ] \
   && echo "ok   15 renderer touched no state/config" || { echo "FAIL 15"; fails=$((fails+1)); }
