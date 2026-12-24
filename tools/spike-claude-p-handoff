@@ -1,0 +1,74 @@
+#!/bin/bash
+# Spike (#2735, part of #1728): can a hook trigger the 70k handoff
+# under `claude -p`? Runs ONE tiny logged-in `claude -p` call in an
+# empty temp dir. A PostToolUse hook reads the context size from the
+# transcript (last assistant usage: input + cache read + cache
+# creation tokens), writes it to a marker file and, at LIMIT tokens
+# or more, prints {"continue": false} to ask for the handoff. A Stop
+# hook writes a marker too. The prompt asks for two Bash calls: if
+# the stop works, the second never runs. LIMIT defaults to 1 so a
+# tiny run crosses it (a real 70k run costs far more; the check is
+# the same comparison). Read-only: touches only its temp dir.
+# Usage: tools/spike-claude-p-handoff  (CLAUDE=binary, LIMIT=tokens)
+set -u
+CLAUDE=${CLAUDE:-claude}
+LIMIT=${LIMIT:-1}
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+M=$T/marker.log
+: >"$M"
+cat >"$T/hook.py" <<'PY'
+import json, sys
+m, limit = sys.argv[1], int(sys.argv[2])
+d = json.load(sys.stdin)
+ev = d.get("hook_event_name", "?")
+tok = None
+try:
+    for ln in open(d.get("transcript_path") or "", encoding="utf-8"):
+        try:
+            e = json.loads(ln)
+        except ValueError:
+            continue
+        u = (e.get("message") or {}).get("usage") \
+            if isinstance(e.get("message"), dict) else None
+        if e.get("type") == "assistant" and isinstance(u, dict):
+            tok = sum(int(u.get(k) or 0) for k in (
+                "input_tokens", "cache_read_input_tokens",
+                "cache_creation_input_tokens"))
+except OSError:
+    pass
+with open(m, "a") as f:
+    f.write("%s tokens=%s\n" % (ev, tok))
+if ev == "PostToolUse" and tok is not None and tok >= limit:
+    print(json.dumps({"continue": False,
+                      "stopReason": "handoff at %d tokens" % tok}))
+PY
+H="python3 -I $T/hook.py $M $LIMIT"
+printf '{"hooks":{"PostToolUse":[{"matcher":"","hooks":[{"type":"command","command":"%s"}]}],"Stop":[{"matcher":"","hooks":[{"type":"command","command":"%s"}]}]}}\n' \
+  "$H" "$H" >"$T/settings.json"
+echo "claude: $("$CLAUDE" --version 2>&1 | head -1)"
+echo "date: $(date -u +%Y-%m-%d)"
+echo "limit: $LIMIT"
+(cd "$T" && "$CLAUDE" -p --setting-sources local \
+  --settings "$T/settings.json" --allowedTools 'Bash(true)' \
+  --output-format json --max-turns 5 \
+  'Run the shell command: true. Then run it again. Then reply ok.' \
+  </dev/null >"$T/out.json" 2>"$T/err.txt")
+echo "claude -p exit: $?"
+reason=$(python3 -I -c 'import json,sys
+try: print(json.load(open(sys.argv[1])).get("terminal_reason"))
+except Exception: print("unreadable")' "$T/out.json")
+echo "terminal_reason: $reason"
+post=$(grep -c '^PostToolUse ' "$M")
+tok=$(sed -n 's/^PostToolUse tokens=\([0-9][0-9]*\)$/\1/p' "$M" | head -1)
+echo "PostToolUse calls: $post"
+if [ -n "$tok" ]; then echo "hook read context: yes ($tok tokens)"
+else echo "hook read context: no"; fi
+if [ "$reason" = hook_stopped ] && [ "$post" = 1 ]; then
+  echo "handoff stop: yes"
+else echo "handoff stop: no"; fi
+if [ -n "$tok" ] && [ "$reason" = hook_stopped ] && [ "$post" = 1 ]
+then r=yes
+elif [ -n "$tok" ]; then r=partly
+else r=no; fi
+echo "result: $r"
