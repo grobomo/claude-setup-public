@@ -1,6 +1,6 @@
 #!/bin/bash
 # Clock user job (#2590, part of #1728): set the task line from the manager's transcript (Haiku, only when it changed).
-# Was task-line-writer.timer (5 min); the clock's smallest tick is one cleanups run (15 min).
+# Was task-line-writer.timer (5 min); now the fast lane (1-min tick, decision 0198), every: 5 keeps 5 min.
 here=$(cd "$(dirname "$0")" && pwd)
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
 exec nice -n 10 /usr/bin/python3 -I "$here/../../claude/continuous-work/write-task-line-from-transcript.py"
