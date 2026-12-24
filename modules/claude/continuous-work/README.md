@@ -183,8 +183,7 @@ Systemd units (each timer starts the service of the same name):
 - `log-memory-hogs.timer`: starts log-memory-hogs.service.
 - `secretary.service`: the secretary run.
 - `secretary.timer`: every 2 min.
-- `ux-walk-trigger.service`: starts a UX walk.
-- `ux-walk-trigger.timer`: starts ux-walk-trigger.service.
+- Clock user job `modules/clock/user-jobs.d/ux-walk-trigger` starts a UX walk (was `ux-walk-trigger.service` and `.timer`; retired in #2606).
 
 Folders and docs:
 - `README.md`: this page.

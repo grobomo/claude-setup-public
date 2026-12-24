@@ -6,11 +6,15 @@ Worst tick: every "every" job plus the "at" jobs of the busiest 15-min
 slot. Estimate: sum(timeouts)/4 + max(timeout) <= the line's timeout.
 #2596: the same for user-jobs-fast.d against the clock-user-fast line,
 and the fast lane takes only "every" manifests (no "at")."""
-import json, os, re, sys, tempfile, time, unittest
+import datetime, json, os, re, sys, tempfile, time, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "modules", "clock"))
 import jobs  # noqa: E402
+from zoneinfo import ZoneInfo  # noqa: E402
+
+# #2614: one winter and one summer date; DST moves a zone's UTC slot.
+DATES = [datetime.date(2027, 1, 15), datetime.date(2027, 7, 15)]
 
 CLEANUPS = os.path.join(ROOT, "modules/monitoring/cleanups/run-cleanups.sh")
 JOBS_D = os.path.join(ROOT, "modules/clock/user-jobs.d")
@@ -51,6 +55,19 @@ def at_manifests(jobs_dir):
     return bad
 
 
+def utc_slot(m, day):
+    """(date, hour, quarter) in UTC of job m's 'at' on day. No 'tz' =
+    host zone, like jobs._local_now."""
+    h, mi = map(int, m["at"].split(":"))
+    naive = datetime.datetime(day.year, day.month, day.day, h, mi)
+    if m.get("tz"):
+        t = naive.replace(tzinfo=ZoneInfo(m["tz"]))
+    else:
+        t = naive.astimezone()
+    u = t.astimezone(datetime.timezone.utc)
+    return (day, u.hour, u.minute // 15)
+
+
 def worst_tick(jobs_dir):
     """(sum, max, n) of timeouts over the worst tick's job set."""
     every, slots = [], {}
@@ -61,8 +78,8 @@ def worst_tick(jobs_dir):
             m = json.load(f)
         t = float(m.get("timeout", jobs.DEFAULT_TIMEOUT))
         if "at" in m:
-            h, mi = map(int, m["at"].split(":"))
-            slots.setdefault((h, mi // 15), []).append(t)
+            for day in DATES:
+                slots.setdefault(utc_slot(m, day), []).append(t)
         else:
             every.append(t)
     busiest = max(slots.values(), key=sum, default=[])
@@ -83,7 +100,7 @@ class Budget(unittest.TestCase):
         self.assertTrue(check_budget(JOBS_D, runner_timeout()))
 
     def test_timeout_parsed(self):
-        self.assertEqual(runner_timeout(), 3000)
+        self.assertEqual(runner_timeout(), 1500)
 
     def test_fast_dir_fits(self):
         self.assertTrue(check_budget(FAST_D, runner_timeout(name="clock-user-fast")))
@@ -116,6 +133,26 @@ class Budget(unittest.TestCase):
                 with open(os.path.join(d, "a%d.json" % i), "w") as f:
                     json.dump({"at": at, "timeout": 400}, f)
             self.assertEqual(worst_tick(d), (800, 400, 2))
+
+    def test_tz_same_real_time_same_slot(self):
+        old = os.environ.get("TZ")
+        os.environ["TZ"] = "America/Chicago"
+        time.tzset()
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                for n, m in (("a", {"at": "03:00"}),
+                             ("b", {"at": "09:00", "tz": "UTC"})):
+                    m["timeout"] = 400
+                    with open(os.path.join(d, n + ".json"), "w") as f:
+                        json.dump(m, f)
+                # Chicago 03:00 = 09:00 UTC in winter (CST)
+                self.assertEqual(worst_tick(d), (800, 400, 2))
+        finally:
+            if old is None:
+                os.environ.pop("TZ", None)
+            else:
+                os.environ["TZ"] = old
+            time.tzset()
 
 
 class Parallel(unittest.TestCase):

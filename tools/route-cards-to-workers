@@ -278,6 +278,24 @@ import traceback
 import zoneinfo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def keep_timer_named(title):
+    """#2624: the name of a timer that timers.tsv marks keep and that
+    title names (with or without .timer), else "". Unreadable file: ""."""
+    path = env("ROUTE_TIMERS_TSV", os.path.join(HERE, "..", "wiki", "inventory", "timers.tsv"))
+    try:
+        with open(path) as f:
+            rows = [ln.split("\t") for ln in f.read().splitlines()]
+    except OSError:
+        return ""
+    for r in rows:
+        if len(r) > 1 and r[1].strip() == "keep" and r[0].strip():
+            name = r[0].strip()
+            base = name[:-6] if name.endswith(".timer") else name
+            if re.search(r"(?<![\w.-])" + re.escape(base) + r"(\.timer)?(?![\w-])", title):
+                return base
+    return ""
 sys.path.insert(0, HERE)
 import plan_files  # noqa: E402  #1593: overlap of new cards with open PRs
 from tail_error import error_tail  # noqa: E402  (#2068)
@@ -3847,6 +3865,10 @@ class Router:
                 continue
             title = " ".join(clean(it["title"], 200).replace(f"(part of #{n})", "").split())[:90]
             if not title:
+                continue
+            kept = keep_timer_named(title)
+            if kept:  # #2624: the inventory says keep; never fold it
+                print(f"split #{n}: keep timer {kept} in the inventory, dropped: {title}")
                 continue
             title += f" (part of #{n})"
             if title.lower() in have:  # duplicate: an open card or an earlier item

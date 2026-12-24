@@ -1,0 +1,30 @@
+#!/bin/bash
+# phase5-preflight: read-only. One line per thing that blocks the
+# Phase 5 shadow start on this host (#2634, part of #1728). Prints
+# "BLOCK: ..." per blocker; exit 1 if any, else "OK" and exit 0.
+# Changes nothing, needs no sudo.
+# Env (for tests): STATE (cutover state dir), PHASE5_UNIT_DIR,
+#   PHASE5_HUB_CMD (exit 0 = hub active).
+S=${STATE:-${CUTOVER_STATE:-$HOME/.local/state/claude/cutover}}
+U=${PHASE5_UNIT_DIR:-$HOME/.config/systemd/user}
+H=${PHASE5_HUB_CMD:-systemctl is-active --quiet claude-hub.service}
+n=0
+blk() { echo "BLOCK: $1"; n=$((n + 1)); }
+# 1 hub active
+$H >/dev/null 2>&1 || blk "hub not active (claude-hub.service)"
+# 2 cutover switch files: one per pair, must hold shadow or live
+for p in replies review builds board; do
+  w=$([ -r "$S/$p" ] && tr -d "[:space:]" <"$S/$p")
+  case $w in
+    shadow | live) ;;
+    *) blk "switch $p is '${w:-missing}' (want shadow)" ;;
+  esac
+done
+# 3 installed phase5 timers
+ls "$U"/phase5-*.timer >/dev/null 2>&1 || blk "no phase5 timer installed in $U"
+# 4 events file for tools/phase5-measure
+[ -s "$S/phase5-events.jsonl" ] || blk "events file missing: $S/phase5-events.jsonl"
+# 5 phase 4 worker-account check recorded (marker file, manager writes it)
+[ -f "$S/phase4-worker-check" ] || blk "phase 4 worker-account check not recorded"
+[ "$n" -eq 0 ] && echo OK
+[ "$n" -eq 0 ]

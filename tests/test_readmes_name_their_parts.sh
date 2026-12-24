@@ -117,7 +117,6 @@ modules/hardening/selinux/README.md	gtop	modules/hardening/selinux
 modules/hardening/ssh/README.md	gtop	modules/hardening/ssh
 modules/pain/producers/README.md	gtop	modules/pain/producers
 modules/runner/roles/README.md	gtop	modules/runner/roles
-modules/runner/units/README.md	gtop	modules/runner/units
 modules/pain/runbooks/README.md	gtop	modules/pain/runbooks
 modules/pain/sensors/README.md	gtop	modules/pain/sensors
 '

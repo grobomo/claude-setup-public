@@ -373,5 +373,28 @@ check "second run: nothing to gzip, pip small: kept" \
   'echo "$out" | grep -q "^transcripts: 0 gzipped" && echo "$out" | grep -q "pip cache: 0 MB, kept" && [ ! -s "$PIP_LOG" ]'
 kill $HOLD 2>/dev/null
 
+# Default cleanup (#2631): the scratch script, not the removed unit.
+dflt=$(env -u DISK_CLEAN_CMD python3 -I -c 'import importlib.util as u,sys
+s=u.spec_from_file_location("c",sys.argv[1]);m=u.module_from_spec(s)
+s.loader.exec_module(m);print(" ".join(m.clean_cmd()))' "$D/check-disk-usage.py")
+check "default cleanup runs clean-claude-scratch.py, no unit (#2631)" \
+  'echo "$dflt" | grep -q "^/usr/bin/python3 -I .*/clean-claude-scratch.py$" && ! echo "$dflt" | grep -q "\.service"'
+CB="$T/cbase"; CU=66666666-6666-4666-8666-666666666666
+mkdir -p "$CB/p/$CU" "$T/cs2"; echo x > "$CB/p/$CU/f"
+touch -d "3 days ago" "$CB/p/$CU/f" "$CB/p/$CU"
+echo 95 > "$PCT_FILE"
+out=$(env -u DISK_CLEAN_CMD DISK_CLEAN_ARGS="--base $CB --sessions $T/cs2 --projects $T/cs2 --pip-cache $T/cs2" \
+  python3 -I "$D/check-disk-usage.py" --warn 10 --urgent 40 \
+  --critical 90 --rearm 5 --state "$T/dflt.json")
+check "critical, default cleanup: old scratch dir deleted (#2631)" \
+  '[ ! -e "$CB/p/$CU" ] && echo "$out" | grep -q "cleanup started$"'
+
+# Retired units (#2618): cleanups.timer runs these jobs; their old
+# unit files must stay deleted. snapshot-disk-fill stays (workers).
+check "retired check/scratch/podman unit files are gone (#2618)" \
+  '(for n in check-disk-usage clean-claude-scratch prune-podman-images; do for x in timer service; do [ ! -e "$D/$n.$x" ] || exit 1; done; done)'
+check "snapshot-disk-fill units kept for workers (#2618)" \
+  '[ -f "$D/snapshot-disk-fill.timer" ] && [ -f "$D/snapshot-disk-fill.service" ]'
+
 [ $fail = 0 ] && echo "all disk-monitor tests passed"
 exit $fail

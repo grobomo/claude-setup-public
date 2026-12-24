@@ -14,11 +14,12 @@ hovers around 70% posts one card, not one every 15 min. A failed
 post keeps the old level, so the next run tries again.
 
 Cleanup at critical (#1045): the first run at or above --critical
-in each arming also starts clean-claude-scratch.service (user unit,
-`systemctl --user start --no-block`), whether or not the card post
-worked. The state file keeps "cleaned"; it clears at re-arm. A failed
-start is retried on the next run. Env DISK_CLEAN_CMD replaces the
-command (tests).
+in each arming also runs clean-claude-scratch.py (same dir,
+`/usr/bin/python3 -I`, like the cleanups job; timeout 240 s, below
+the 5m job limit, #2631), whether or not the card post worked. The
+state file keeps "cleaned"; it clears at re-arm. A failed run is
+retried on the next run. Env DISK_CLEAN_CMD replaces the command;
+DISK_CLEAN_ARGS adds arguments to the default (tests).
 
 Every run prints one line (the journal copy, in case the post fails):
   disk / 81% level 1->1 (no card)
@@ -264,14 +265,28 @@ def post_full_card(text, args, trend):
     return run_card(f"Critical: {text.split(' (')[0]}", body, 3)
 
 
+CLEAN_TIMEOUT = 240  # below the 5m cleanups job timeout (#2631)
+
+
+def clean_cmd():
+    """The critical-disk cleanup command (#2631): the scratch script,
+    run like the cleanups job. DISK_CLEAN_CMD replaces it;
+    DISK_CLEAN_ARGS is appended to the default (tests)."""
+    if os.environ.get("DISK_CLEAN_CMD"):
+        return shlex.split(os.environ["DISK_CLEAN_CMD"])
+    here = os.path.dirname(os.path.realpath(__file__))
+    return (["/usr/bin/python3", "-I",
+             os.path.join(here, "clean-claude-scratch.py")] +
+            shlex.split(os.environ.get("DISK_CLEAN_ARGS", "")))
+
+
 def start_cleanup():
-    """Start the cleanup service; returns "started" or "failed (why)"."""
-    cmd = shlex.split(os.environ.get("DISK_CLEAN_CMD") or
-                      "systemctl --user start --no-block "
-                      "clean-claude-scratch.service")
+    """Run the cleanup; returns "started" or "failed (why)"."""
+    cmd = clean_cmd()
     try:
         r = subprocess.run(cmd, capture_output=True, text=True,
-                           timeout=30, stdin=subprocess.DEVNULL)
+                           timeout=CLEAN_TIMEOUT,
+                           stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired) as e:
         return f"failed ({e})"
     if r.returncode != 0:
