@@ -146,6 +146,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..
 import cutover  # #1835: the board switch
 import board_card_repo  # #1689: worker/manager repo
 import board_repo  # #2342 (B9b): per-card repo via resolve_bare
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "modules", "comms-app"))
+import ask_rules  # #2684: the one rule for what counts as an ask
 
 
 def card_repo(number, default):
@@ -453,7 +455,12 @@ def is_open(repo, n, manager=False):
 
 
 TEST_ASK = "<!-- ask: ok|problem -->"  # #396: buttons under How to test
-ASK = "<!-- ask:"  # marker in a question comment (the app shows buttons)
+ASK = "<!-- ask:"  # marker text in messages
+
+
+def has_ask(text):
+    """#2684: does the text carry a real ask (marker ends its line)?"""
+    return bool(ask_rules.ASK.search(text or ""))
 
 
 def open_question(repo, number):
@@ -474,7 +481,7 @@ def open_ask_body(repo, number):
                         " AND (repo=? OR repo IS NULL) ORDER BY id DESC LIMIT 1",
                         (int(number), repo)).fetchone()
         if row:
-            return row[0] if ASK in row[0] else None
+            return row[0] if has_ask(row[0]) else None
     except sqlite3.Error:
         pass  # no queue: GitHub alone decides
     lines = gh("api", "--paginate", f"repos/{repo}/issues/{number}/comments",
@@ -486,12 +493,12 @@ def open_ask_body(repo, number):
         body = json.loads(line)
         if not ours(body):
             return None
-        if ASK in body:
+        if has_ask(body):
             return body
     # No user comment at all: an issue Claude opened as a question
     # (reflection cards, #271-273) carries the marker in its body.
     body = gh("api", f"repos/{repo}/issues/{number}", "--jq", ".body")
-    return body if ASK in body else None
+    return body if has_ask(body) else None
 
 
 TEST_RX = re.compile(r"^\s*(?:\[[^\]]*\]\s*)?#*\s*how to test", re.I | re.M)
@@ -1224,7 +1231,7 @@ class Board:
         text = "\n".join(lines).strip().rstrip("-").strip()
         if not text.lower().startswith("how to test"):
             text = f"How to test #{number}:\n{text}"
-        if ASK not in text:
+        if not has_ask(text):
             text += f"\n\nTap ok if it works, problem if not. {TEST_ASK}"
         secretary_say(number, text, "the test steps (nothing moved)")
 
@@ -1775,12 +1782,12 @@ def qa_note(number, path, voice=None):
     with open(path, encoding="utf-8") as f:
         text = f.read()
     body = open_ask_body(conf()["REPO"], number)
-    m = re.search(r"<!-- ask:.*?-->", body or "")
+    m = ask_rules.ASK.search(body or "")
     tmp = None
-    if m and ASK not in text:
+    if m and not has_ask(text):
         tmp = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False,
                                           encoding="utf-8")
-        tmp.write(text.rstrip("\n") + "\n" + m.group(0) + "\n")
+        tmp.write(text.rstrip("\n") + "\n" + m.group(0).rstrip() + "\n")
         tmp.close()
         path = tmp.name
     try:
