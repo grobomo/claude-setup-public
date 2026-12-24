@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """pod-beat + deadman-record beat (#1728, card #2791). A fake ssh plays sshd:
 it runs deadman-record --from SELF with that target's own DEADMAN_DIR."""
-import json, os, stat, subprocess, sys, tempfile, unittest
+import json, os, shutil, stat, subprocess, sys, tempfile, unittest
 
 DM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "modules", "deadman")
 BEAT, REC = os.path.join(DM, "pod-beat"), os.path.join(DM, "deadman-record")
@@ -9,6 +9,7 @@ BEAT, REC = os.path.join(DM, "pod-beat"), os.path.join(DM, "deadman-record")
 class T(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
         self.ssh = os.path.join(self.d, "ssh")
         open(self.ssh, "w").write(
             "#!/bin/sh\nfor a; do t=$a; done\ncase $t in dead*) exit 255;; esac\n"
