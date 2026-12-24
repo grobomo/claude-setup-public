@@ -13,12 +13,18 @@ cat > "$T/gh" <<'F'
 #!/bin/bash
 case "$1" in
 run) echo '[{"name":"unit-tests","conclusion":"failure"}]' ;;
-pr) echo '[{"number":5,"title":"#9 fresh change","mergedAt":"2026-12-20T08:00:00Z"},{"number":4,"title":"old one","mergedAt":"2026-12-10T08:00:00Z"}]' ;;
+pr) if [ "$4" = open ]; then echo '[{"number":8,"title":"#12 (part of #10) broken","statusCheckRollup":[{"conclusion":"FAILURE"}]}]'; else echo '[{"number":5,"title":"#11 fresh change (part of #10)","mergedAt":"2026-12-20T08:00:00Z"},{"number":4,"title":"old one","mergedAt":"2026-12-10T08:00:00Z"}]'; fi ;;
+issue) echo '[{"number":13,"title":"done lately (part of #10)","closedAt":"2026-12-20T09:00:00Z"},{"number":14,"title":"old closed (part of #10)","closedAt":"2026-12-01T09:00:00Z"}]' ;;
 esac
 F
 cat > "$T/board" <<'F'
 #!/bin/bash
-echo "#31 Deploy tap needed"
+if [ "$1 $2" = "list Pending approval" ]; then echo "#31 Deploy tap needed"; exit; fi
+echo "#10 [Now] Big project"
+echo "#11 [Queued] one child (part of #10)"
+echo "#12 [Verify] two child (part of #10)"
+echo "#20 [Queued] Idle project"
+echo "#21 [Queued] Other project"
 F
 cat > "$T/sec" <<'F'
 #!/bin/bash
@@ -42,9 +48,10 @@ git update-ref refs/remotes/origin/main HEAD
 cd "$OLDPWD" || exit 1
 export BRIEF_LESSON_REPO=$R
 cat > "$STATE_DIR/deadlines.json" <<'F'
-{"next":3,"items":[
-{"id":1,"when":1797854400,"text":"soon item","done":null},
-{"id":2,"when":1797724800,"text":"late item","done":null}]}
+{"next":4,"items":[
+{"id":1,"when":1798200000,"text":"five days out","card":"11","done":null},
+{"id":2,"when":1797465600,"text":"three days back","card":"10","done":1797465700},
+{"id":3,"when":1799000000,"text":"far off","card":"21","done":null}]}
 F
 printf '| 2026-12-20 | me | added a swap file | x | yes |\n' > "$T/cl.md"
 NOW=2026-12-20T12:00
@@ -52,14 +59,22 @@ fail=0
 ok() { if [ "$2" = 0 ]; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 
 OUT=$($P --dry-run --now $NOW)
-for h in Deadlines Problems "New lessons" Changes Questions; do
+for h in Projects Problems "New lessons" "Server changes" Questions; do
   grep -q "== $h ==" <<<"$OUT"; ok "section $h" $?
 done
-if grep -q "soon 12-21 12:00 soon item" <<<"$OUT"; then ok "deadline soon" 0; else ok "deadline soon" 1; fi
-if grep -q "PASSED 12-20 00:00 late item" <<<"$OUT"; then ok "deadline passed" 0; else ok "deadline passed" 1; fi
+P10=$(sed -n "/^- #10 /,/^- #2/p" <<<"$OUT")
+if grep -q "next deadline: 12-25 five days out (in 5 d)" <<<"$P10"; then ok "next deadline 5 days out" 0; else ok "next deadline 5 days out" 1; fi
+if grep -q "last deadline: 12-17 three days back (met, 3 d ago)" <<<"$P10"; then ok "last deadline 3 days past" 0; else ok "last deadline 3 days past" 1; fi
+if grep -q "status: now 0, queued 1, verify 1, closed 24h 1" <<<"$P10"; then ok "project status counts" 0; else ok "project status counts" 1; fi
+if grep -q "problems: red PR 8" <<<"$P10"; then ok "project problem" 0; else ok "project problem" 1; fi
+if grep -q "changes: PR 5" <<<"$P10"; then ok "project change" 0; else ok "project change" 1; fi
+if grep -q "^- quiet: #20" <<<"$OUT"; then ok "quiet project listed" 0; else ok "quiet project listed" 1; fi
+if grep -q "^- #21 " <<<"$OUT"; then ok "far deadline keeps project" 0; else ok "far deadline keeps project" 1; fi
+O23=$($P --dry-run --now 2026-12-23T12:00)
+P28=$(sed -n '/^- #1728/,/^  problems/p' <<<"$O23")
+if grep -q "next deadline: 01-03 plan Phases 1-4" <<<"$P28" && grep -q "last deadline: 12-22 plan Phase 0" <<<"$P28"; then ok "plan phase dates for 1728" 0; else ok "plan phase dates for 1728" 1; fi
 if grep -q "red on main: unit-tests" <<<"$OUT"; then ok "failing check" 0; else ok "failing check" 1; fi
-if grep -q "PR 5 " <<<"$OUT"; then ok "recent PR" 0; else ok "recent PR" 1; fi
-if ! grep -q "old one" <<<"$OUT"; then ok "old PR left out" 0; else ok "old PR left out" 1; fi
+if ! grep -q "PR 4" <<<"$OUT"; then ok "old PR left out" 0; else ok "old PR left out" 1; fi
 if grep -q "server: added a swap" <<<"$OUT"; then ok "changelog row" 0; else ok "changelog row" 1; fi
 if grep -q "approve: #31" <<<"$OUT"; then ok "pending approval" 0; else ok "pending approval" 1; fi
 if grep -q "asks waiting 2" <<<"$OUT"; then ok "open asks" 0; else ok "open asks" 1; fi
