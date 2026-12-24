@@ -22,7 +22,7 @@ Rules for us (derived, not quoted):
 
 Answer: the server needs outbound HTTPS to `*.push.apple.com` (port 443). Apple says: "If your network infrastructure limits which URLs your server can access, allow access for `https://*.push.apple.com`." The server must send the TLS SNI extension; HTTP/1.1 and HTTP/2 both work; payload limit 4 KB; no Apple Developer account is needed. Source: the Apple page in section 1.
 
-Not for the server: Apple's support page lists TCP 5223 and 443 or 2197 on 17.0.0.0/8 for Apple devices talking to APNs (source: https://support.apple.com/en-us/102266). That is the phone's side. The web push page names only `*.push.apple.com` and does not name 2197 for web push: unknown whether 2197 is ever needed there; 443 is what the page implies.
+Not for the server: Apple's support page lists TCP 5223 and 443 or 2197 on Apple's own address block (see the page for the range) for Apple devices talking to APNs (source: https://support.apple.com/en-us/102266). That is the phone's side. The web push page names only `*.push.apple.com` and does not name 2197 for web push: unknown whether 2197 is ever needed there; 443 is what the page implies.
 
 Checks on this host (2026-12-24, as the worker user, no sudo):
 - `curl https://web.push.apple.com/` and `https://api.push.apple.com/` both completed TLS (verify result 0) and got HTTP 405 (a GET is not allowed; it proves the path is open). So outbound 443 to Apple works now.
