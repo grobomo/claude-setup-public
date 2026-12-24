@@ -1,0 +1,5 @@
+#!/bin/bash
+# Clock user job (#2641, part of #1728): the replies shadow tick; was phase5-shadow-tick.timer (every 5 min, #2150).
+r=$(cd "$(dirname "$0")/../.." && pwd)
+exec "$r/phase5/start-clock-job" shadow-tick replies 900 0 \
+  "exec $r/../tools/run-phase5-shadow-tick"

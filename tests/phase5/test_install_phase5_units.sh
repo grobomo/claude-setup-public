@@ -8,11 +8,12 @@ ck() { if eval "$2"; then echo "ok $1"; else echo "FAIL $1"; fail=1; fi; }
 export HOME=$T SKIP_SYSTEMCTL=1
 bash "$ROOT/modules/phase5/install-phase5-units.sh" >/dev/null
 U=$T/.config/systemd/user
-for u in phase5-builds-tick phase5-planner-tick phase5-review-tick board-follow; do
+for u in board-follow; do
   ck "$u.service" "[ -f $U/$u.service ]"
   ck "$u.timer" "[ -f $U/$u.timer ]"
   ck "$u sg wrap" "grep -q '^ExecStart=/usr/bin/sg claude-hub -c ' $U/$u.service"
 done
+ck "no phase5 units (clock jobs, #2641)" "! ls $U/phase5-* >/dev/null 2>&1"
 ck "no runner" "[ ! -e $U/runner.timer ] && [ ! -e $U/runner.service ]"
 E=$T/.config/claude-vps/phase5-shadow.env
 for k in HUB_SOCKET ROUTE_HEARTBEAT PLANNER_WOULD_FILE PLANNER_FILED_CMD; do

@@ -48,7 +48,7 @@ run; rc=$?
 [ $rc = 0 ] && [ "$(cat "$T/ran" 2>/dev/null)" = x ] \
   && ok "job runs the checks" || no "checks not run (rc $rc)"
 grep -q -- '--unit=run-health-checks-run' "$T/args" && grep -q -- '--no-block' "$T/args" \
-  && grep -q 'flock -n' "$T/args" && ok "transient unit under flock" || no "systemd-run options"
+  && grep -q 'flock -n' "$T/args" && grep -q RuntimeMaxSec=30min "$T/args" && ! grep -q TimeoutStartSec "$T/args" && ok "transient unit under flock, RuntimeMaxSec" || no "systemd-run options"
 # lock held by a running pass: tick skipped, exit 0
 rm -f "$T/ran" "$T/args"
 flock "$T/home/.cache/run-health-checks-run.lock" sleep 5 & sleep 0.5

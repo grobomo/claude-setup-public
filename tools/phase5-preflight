@@ -3,10 +3,10 @@
 # Phase 5 shadow start on this host (#2634, part of #1728). Prints
 # "BLOCK: ..." per blocker; exit 1 if any, else "OK" and exit 0.
 # Changes nothing, needs no sudo.
-# Env (for tests): STATE (cutover state dir), PHASE5_UNIT_DIR,
+# Env (for tests): STATE (cutover state dir), PHASE5_CLOCK_STATE,
 #   PHASE5_HUB_CMD (exit 0 = hub active).
 S=${STATE:-${CUTOVER_STATE:-$HOME/.local/state/claude/cutover}}
-U=${PHASE5_UNIT_DIR:-$HOME/.config/systemd/user}
+C=${PHASE5_CLOCK_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/claude-setup/clock-user-fast}
 H=${PHASE5_HUB_CMD:-systemctl is-active --quiet claude-hub.service}
 n=0
 blk() { echo "BLOCK: $1"; n=$((n + 1)); }
@@ -20,8 +20,8 @@ for p in replies review builds board; do
     *) blk "switch $p is '${w:-missing}' (want shadow)" ;;
   esac
 done
-# 3 installed phase5 timers
-ls "$U"/phase5-*.timer >/dev/null 2>&1 || blk "no phase5 timer installed in $U"
+# 3 the 1-min clock lane runs the phase5 jobs (#2641): it has ticked
+[ -s "$C/ticks" ] || blk "fast clock lane never ran (no $C/ticks)"
 # 4 events file for tools/phase5-measure
 [ -s "$S/phase5-events.jsonl" ] || blk "events file missing: $S/phase5-events.jsonl"
 # 5 phase 4 worker-account check recorded (marker file, manager writes it)

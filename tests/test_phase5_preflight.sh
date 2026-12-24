@@ -7,7 +7,7 @@ P=${PREFLIGHT:-$D/tools/phase5-preflight}
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 fail=0
-export STATE=$T/s PHASE5_UNIT_DIR=$T/u PHASE5_HUB_CMD=false
+export STATE=$T/s PHASE5_CLOCK_STATE=$T/u PHASE5_HUB_CMD=false
 mkdir -p "$STATE" "$T/u"
 run() { bash "$P" 2>&1; }
 has() { run | grep -q "$1"; }
@@ -22,8 +22,8 @@ for p in replies review builds board; do echo shadow >"$STATE/$p"; done
 chk "switch clears" "switch " 0
 echo old >"$STATE/builds"; chk "old switch blocks" "switch builds" 1
 echo shadow >"$STATE/builds"
-chk "timer blocks" "no phase5 timer" 1
-touch "$T/u/phase5-x.timer"; chk "timer clears" "no phase5 timer" 0
+chk "clock blocks" "fast clock lane" 1
+echo 3 >"$T/u/ticks"; chk "clock clears" "fast clock lane" 0
 chk "events blocks" "events file" 1
 echo '{}' >"$STATE/phase5-events.jsonl"; chk "events clears" "events file" 0
 chk "phase4 blocks" "phase 4" 1

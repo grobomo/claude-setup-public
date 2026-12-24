@@ -20,7 +20,7 @@ Marks: **[sudo]** needs root through the manager's admin step. **[manager]** the
 - `tools/cutover`: usage line `cutover PAIR WORD | get PAIR | is-new PAIR` (`tools/cutover --help`); words `old shadow new retired` (`WORDS` in modules/cutover/cutover.py).
 - `tools/shadow-report`: `--help` shows `pair` and the options used below.
 - `tools/phase5-ready`: usage `replies|review|builds` (source, `main`); it prints `ok NAME` or `missing NAME: why`, exit 0 only if all ok.
-- Installers: read in full: `install-phase5-units.sh` (builds, planner, review ticks, board follower, env file), `install-shadow-timer.sh` (replies tick), `install-export-timer.sh` (events export). Each says "No root" in its header.
+- Installer: read in full: `install-phase5-units.sh` (board follower, env file; "No root" in its header). The five ticks are clock jobs in modules/clock/user-jobs-fast.d (`phase5-*`, #2641): nothing to install, they start with the cleanups clock.
 - Tick switch: `tools/run-phase5-shadow-tick` exits 0 unless `cutover get replies` says shadow; `review_tick.py` and `planner_tick.py` do the same for their pair.
 
 ## Step 0: the hub runs [sudo]
@@ -41,18 +41,16 @@ Expected: `ok hub-socket` and no `missing` line. If `hub-socket` is missing, the
 cd ~/claude-setup
 M=modules/phase5
 bash $M/install-phase5-units.sh
-bash $M/install-shadow-timer.sh
-bash $M/install-export-timer.sh
 ```
 
-The first script prints `wrote ...phase5-shadow.env` (or `kept existing`) and `installed ...` per unit. Check:
+The first script prints `wrote ...phase5-shadow.env` (or `kept existing`) and `installed board-follow`. Check:
 
 ```
 systemctl --user list-timers \
-  'phase5-*' board-follow.timer
+  board-follow.timer cleanups.timer
 ```
 
-Expected: the review, builds, planner, replies shadow and export timers, plus board-follow, each with a next run time.
+Expected: board-follow and cleanups, each with a next run time. cleanups runs the phase5 clock jobs every minute; a tick acts only once its switch reads shadow.
 
 ## Step 2: edit the env file [manager]
 
@@ -89,12 +87,12 @@ Check it worked, after one or two 5 min ticks:
 ```
 cd ~/claude-setup
 T=tools
-systemctl --user start \
-  phase5-shadow-tick.service
+U=clock-phase5-shadow-tick-run
+journalctl --user -u $U -o cat
 $T/shadow-report replies
 ```
 
-Expected: the service prints `shadow tick: N new ledger rows`; the report prints counts per class. Gate: exit 0 only at 0 unsafe, 0 missing, 0 invalid and at least 20 items or 24 h (plan, "Gate to cut over"). Read the report on #1728 before any flip to `new`.
+Expected: the journal shows `shadow tick: N new ledger rows`; the report prints counts per class. Gate: exit 0 only at 0 unsafe, 0 missing, 0 invalid and at least 20 items or 24 h (plan, "Gate to cut over"). Read the report on #1728 before any flip to `new`.
 
 ## Step 5: review shadow (plan day 2) [manager]
 
