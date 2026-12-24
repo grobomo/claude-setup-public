@@ -71,6 +71,8 @@ class Hub:
         if path.startswith("/tasks/"):
             t = self.tasks.get(path.split("/")[2])
             return (200, t) if t else (404, {})
+        if path == "/deadlines":
+            return 200, {"deadlines": list(self.dls.values())}
         assert path == "/cases"
         return 200, {"cases": list(self.cases.values())}
 
@@ -194,6 +196,37 @@ class Case(unittest.TestCase):
         self.hub.call("POST", "/pain", {"kind": "deadline-late", "task_id": "zz"}, key="pz")
         self.shadow()
         self.assertIn("zz", {c["task_id"] for c in self.hub.late_cases()})
+
+    # #2721: deadlines of items older than WINDOW
+    def old_dl(self, i):
+        d = {"id": "o%d" % i, "state": "pending", "due_at": NOW, "task_id": None,
+             "note": "reply to item %d" % i}
+        self.hub.dls[d["id"]] = d
+        self.hub.keys["reply-dl-%d" % i] = (201, d)  # same key the ender posts
+        return d
+
+    def test_old_done_deadline_fired_open_kept(self):
+        far = st.WINDOW + 24 * 3600
+        self.add(7, far, "done", "a reply")
+        self.add(8, far, "new", None)
+        d7, d8 = self.old_dl(7), self.old_dl(8)
+        d9 = self.old_dl(99)  # item missing from the DB
+        self.shadow()
+        self.assertEqual(d7["state"], "fired")
+        self.assertEqual(d8["state"], "pending")
+        self.assertEqual(d9["state"], "pending")
+
+    def test_old_deadlines_capped_per_tick(self):
+        far = st.WINDOW + 24 * 3600
+        ds = []
+        for i in range(100, 160):
+            self.add(i, far, "done", "a reply")
+            ds.append(self.old_dl(i))
+        pend = lambda: sum(d["state"] == "pending" for d in ds)
+        self.shadow()
+        self.assertEqual(pend(), 10)
+        self.shadow()
+        self.assertEqual(pend(), 0)
 
 
 if __name__ == "__main__":

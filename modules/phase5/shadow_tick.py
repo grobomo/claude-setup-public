@@ -164,6 +164,34 @@ def draft_order(items, rowed, closed, have):
     return sorted(out, key=lambda p: (p[0]["arrived"], p[0]["id"]), reverse=True)
 
 
+MAX_OLD_ENDS = 50  # per tick: a backlog must not stretch the tick (#2721)
+
+
+def end_old_reply_deadlines(hub, closed, now):
+    """End pending 'reply to item N' deadlines whose item N is done or
+    deferred, whatever its age (#2721). The handled loop only sees items
+    under WINDOW, so deadlines made before #2683 shipped stayed pending.
+    An open or unknown item keeps its deadline. Returns how many ended."""
+    st, body = hub.get("/deadlines")
+    if st != 200:
+        raise RuntimeError("hub refused the deadline list: %s" % st)
+    n = 0
+    for d in (body or {}).get("deadlines", []):
+        if n >= MAX_OLD_ENDS:
+            break
+        note = d.get("note") or ""
+        if d.get("state") != "pending" or not note.startswith("reply to item "):
+            continue
+        try:
+            item = int(note[len("reply to item "):])
+        except ValueError:
+            continue
+        if item in closed:
+            live.end_reply_deadline(hub, item, now)
+            n += 1
+    return n
+
+
 class Rows(list):
     """The new ledger rows; .repeats counts rows already posted (#2704)."""
     repeats = 0
@@ -215,6 +243,7 @@ def tick(hub, db_path, outbox_dir, now, state=None):
                or closed.get(i, "").startswith("merged into")]
     for i in handled:
         live.end_reply_deadline(hub, i, now)
+    end_old_reply_deadlines(hub, closed, now)
     live.close_late_cases(hub, [tasks[i] for i in handled], done_items=closed)
     rows = shadow.run([i for i, _ in items], old, box.drafts(), now)
     new = Rows()
