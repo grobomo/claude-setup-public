@@ -11,6 +11,7 @@ Part of the [hub module](../README.md) (plan: wiki/plans/rebuild-phase-1.md, par
 - `003-case-v3.sql`: rebuilds the case table and adds a unique index so only one open case exists per fingerprint.
 - `004-task-hold.sql`: adds the optional `hold` column to task.
 - `005-fence.sql`: adds the fence table and an `epoch` column on event (epoch fence).
+- `006-message-read.sql`: adds the optional `read_at` column to message (NULL = unread).
 
 ## Rules
 

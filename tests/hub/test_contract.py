@@ -184,6 +184,9 @@ class Contract(unittest.TestCase):
         self.assertEqual(m["from"], "alice")
         self.assertEqual(len(route("GET", "/messages", "/messages?to=bob")["messages"]), 1)
         self.assertEqual(len(route("GET", "/messages", "/messages?to=carol")["messages"]), 0)
+        r = route("POST", "/messages/{id}/read", "/messages/%s/read" % m["id"], {})  # v7, #2725
+        self.assertIn("read_at", r)
+        self.assertEqual(route("GET", "/messages", "/messages?to=bob&unread=1")["messages"], [])
         route("POST", "/verdicts", body={"sha": "abc", "verdict": "approve", "reason": "ok"})
         self.assertEqual(len(route("GET", "/verdicts", "/verdicts?sha=abc")["verdicts"]), 1)
         route("POST", "/journal", body={"task": "t-1", "type": "note", "body": {"a": 1}})
@@ -264,7 +267,7 @@ class Contract(unittest.TestCase):
         got = {e["type"] for e in events()}
         for r in CONTRACT["routes"]:
             if r.get("event") and r["event"] not in ("task.completed", "lease.heartbeat", "message.sent",
-                                                     "verdict.recorded", "journal.added"):
+                                                     "message.read", "verdict.recorded", "journal.added"):
                 self.assertIn(r["event"], got)
 
     def test_failed_write_appends_no_event(self):

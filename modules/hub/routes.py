@@ -46,6 +46,13 @@ def msg_out(r):
     return clean(r, rename={"from_agent": "from", "to_agent": "to"})
 
 
+def unread_only(q):
+    """GET /messages?unread=1 (#2725). Only "1" is a value; anything else is a 400, not a silent full list."""
+    if "unread" in q and q["unread"] != "1":
+        raise HubError("wrong_type", "unread")
+    return "unread" in q
+
+
 def journal_out(r):
     return clean(r, json_cols=("body",))
 
@@ -292,9 +299,19 @@ class Routes:
             return (201, msg_out(self.one(c, "SELECT * FROM message WHERE id=?", (mid,)))), {"message_id": mid}
         return self.write("message.sent", agent, fn)
 
-    def r_get_messages(self, agent, a, q, b):
-        rows = self.s.read("SELECT * FROM message WHERE to_agent=? ORDER BY rowid", (q["to"],))
+    def r_get_messages(self, agent, a, q, b):  # v7 (#2725): ?unread=1 leaves out read ones
+        sql = "SELECT * FROM message WHERE to_agent=?"
+        if unread_only(q):
+            sql += " AND read_at IS NULL"
+        rows = self.s.read(sql + " ORDER BY rowid", (q["to"],))
         return 200, {"messages": [msg_out(r) for r in rows]}
+
+    def r_post_messages_id_read(self, agent, a, q, b):  # v7 (#2725): idempotent, first read_at kept
+        def fn(c):
+            self.one(c, "SELECT id FROM message WHERE id=?", (a["id"],))  # unknown id: 404
+            c.execute("UPDATE message SET read_at = COALESCE(read_at, ?) WHERE id=?", (self.s.clock.now(), a["id"]))
+            return (200, msg_out(self.one(c, "SELECT * FROM message WHERE id=?", (a["id"],)))), {"message_id": a["id"]}
+        return self.write("message.read", agent, fn)
 
     def r_post_verdicts(self, agent, a, q, b):
         def fn(c):

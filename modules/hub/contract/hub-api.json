@@ -1,6 +1,6 @@
 {
- "version": 6,
- "doc": "Hub API contract. Changes are additive only (new routes, new optional fields); each addition bumps version (v2: pain signal and case fields, unique open fingerprint, #1763; v3: POST /cases/{id}/state, a compare-and-set on the case state, #1779; v4: GET /status, a read-only summary, #1820; v5: optional task field hold (a short reason, absent = not held) and POST /tasks/{id}/hold to set or clear it, #1943; v6: epoch fence, #2134: header X-Hub-Epoch on every request (optional: missing = the hub's own epoch) and every response; a POST with a lower epoch, or to a hub whose role is not primary, gets 409 stale_epoch with the hub's epoch; a higher epoch fences the hub (event fence.superseded); reads are never refused; GET /fence, POST /fence/promote and /fence/demote, the last two only for a token whose role is operator or failover (in --test-mode without a token file the token name is the role)); a breaking change needs a new file. Unknown fields and unknown query names get 400 {error:unknown_field,field:NAME}. Every route needs header X-Agent-Token except /health and /time. A write may carry Idempotency-Key. Rules 1-6: wiki/plans/rebuild-phase-1.md.",
+ "version": 7,
+ "doc": "Hub API contract. Changes are additive only (new routes, new optional fields); each addition bumps version (v2: pain signal and case fields, unique open fingerprint, #1763; v3: POST /cases/{id}/state, a compare-and-set on the case state, #1779; v4: GET /status, a read-only summary, #1820; v5: optional task field hold (a short reason, absent = not held) and POST /tasks/{id}/hold to set or clear it, #1943; v6: epoch fence, #2134: header X-Hub-Epoch on every request (optional: missing = the hub's own epoch) and every response; a POST with a lower epoch, or to a hub whose role is not primary, gets 409 stale_epoch with the hub's epoch; a higher epoch fences the hub (event fence.superseded); reads are never refused; GET /fence, POST /fence/promote and /fence/demote, the last two only for a token whose role is operator or failover (in --test-mode without a token file the token name is the role); v7: optional message field read_at (absent = unread), POST /messages/{id}/read marks it read (idempotent: the first time is kept) and GET /messages?unread=1 lists only unread, #2725); a breaking change needs a new file. Unknown fields and unknown query names get 400 {error:unknown_field,field:NAME}. Every route needs header X-Agent-Token except /health and /time. A write may carry Idempotency-Key. Rules 1-6: wiki/plans/rebuild-phase-1.md.",
  "transport": "HTTP/1.1 over a Unix socket, JSON bodies",
  "auth_header": "X-Agent-Token",
  "idempotency_header": "Idempotency-Key",
@@ -351,6 +351,9 @@
      "type": "string"
     },
     "at": {
+     "type": "integer"
+    },
+    "read_at": {
      "type": "integer"
     }
    },
@@ -996,9 +999,18 @@
    "response": "MessageList",
    "status": 200,
    "query": {
-    "to": "required"
+    "to": "required",
+    "unread": "optional"
    },
    "event": null
+  },
+  {
+   "method": "POST",
+   "path": "/messages/{id}/read",
+   "request": "Empty",
+   "response": "Message",
+   "status": 200,
+   "event": "message.read"
   },
   {
    "method": "POST",
