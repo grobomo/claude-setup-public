@@ -5,6 +5,7 @@
 # so green / pending / DIRTY / protected / review cases go through
 # the same gates a worker's self-merge uses.
 set -u
+export HUB_AGENT_TOKEN=merger  # test-mode hub: the token names the agent (#2649)
 export FILES_GIT_REMOTE=off  # #1587: these cases use the fake gh compare
 export REVIEW_GATE=block  # old cases; #948 block unsets it
 unset PUBLIC_REPO  # #777: the caller's PUBLIC_REPO beats board.env in the sweep
@@ -100,7 +101,7 @@ says() { [ "$( { wc -l <"$T/say.log"; } 2>/dev/null || echo 0)" -eq "$1" ]; }
 
 # the switch and the hub reader live under modules/ next to tools/
 mkdir -p "$T/modules"
-cp -r "$D/modules/cutover" "$D/modules/phase5" "$T/modules/"
+cp -r "$D/modules/cutover" "$D/modules/phase5" "$D/modules/hub" "$T/modules/"
 export STATE_DIR=$T/st HUB_SOCKET=$T/hub.sock
 mkdir -p "$T/hubdir"
 python3 "$D/modules/hub/stub/hub-stub.py" --socket "$HUB_SOCKET" --test-mode >"$T/hub.log" 2>&1 &

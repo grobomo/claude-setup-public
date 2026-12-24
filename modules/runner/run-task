@@ -173,7 +173,7 @@ def main(argv=None):
     for k in ("task", "lease", "role", "sock", "run_dir"):
         ap.add_argument("--" + k.replace("_", "-"), required=True)
     ap.add_argument("--ttl", type=float)
-    ap.add_argument("--token", default="runner")
+    ap.add_argument("--token", default=None)
     ap.add_argument("--heartbeat-every", type=float)
     ap.add_argument("--account", help="run claude as this worker account (claude2..9)")
     ap.add_argument("--roles-dir", default=os.path.join(HERE, "roles"))

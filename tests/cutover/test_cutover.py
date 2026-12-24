@@ -11,6 +11,7 @@ import tempfile
 import threading
 import unittest
 import warnings
+os.environ["HUB_AGENT_TOKEN"] = "cutover"  # test-mode hub: the token names the agent (#2649)
 
 warnings.simplefilter("ignore")
 HERE = os.path.dirname(os.path.abspath(__file__))

@@ -16,6 +16,9 @@ import json
 import os
 import socket
 import urllib.parse
+import sys as _sys
+_sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hub"))
+import client_env  # noqa: E402  the account token and socket (#2649)
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _spec = importlib.util.spec_from_file_location("ledger", os.path.join(_HERE, "ledger.py"))
@@ -59,7 +62,7 @@ def hub_answer(sha, sock=None):
     c = _Conn(sock)
     try:
         c.request("GET", "/verdicts?sha=" + urllib.parse.quote(sha, safe=""),
-                  headers={"X-Agent-Token": "merger"})
+                  headers={"X-Agent-Token": client_env.token()})
         r = c.getresponse()
         if r.status != 200:
             return None

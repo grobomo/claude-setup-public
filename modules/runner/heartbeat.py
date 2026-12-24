@@ -14,6 +14,9 @@ import os
 import socket
 import threading
 import time
+import sys as _sys
+_sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hub"))
+import client_env  # noqa: E402  the account token and socket (#2649)
 
 PAGE = 100  # events asked per GET /events call (the hub default, #2352)
 MAX_PAGES = 100  # one follow reads at most this many pages (a runaway guard)
@@ -31,12 +34,13 @@ class _Conn(http.client.HTTPConnection):
         self.sock.connect(self._path)
 
 
-def call(sock, method, path, body=None, token="runner", timeout=5):
-    """(status, JSON or None). Raises OSError when the hub is down."""
+def call(sock, method, path, body=None, token=None, timeout=5):
+    """(status, JSON or None). Raises OSError when the hub is down.
+    token overrides the account token (client_env.token())."""
     c = _Conn(sock, timeout)
     try:
         c.request(method, path, body=None if body is None else json.dumps(body),
-                  headers={"X-Agent-Token": token,
+                  headers={"X-Agent-Token": token or client_env.token(),
                            "Content-Type": "application/json"})
         r = c.getresponse()
         raw = r.read()

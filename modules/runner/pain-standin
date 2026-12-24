@@ -21,7 +21,7 @@ sys.path.insert(0, HERE)
 import heartbeat  # noqa: E402
 
 
-def poll(sock, after, token="pain-standin", wait=0):
+def poll(sock, after, token=None, wait=0):
     """(new spool lines, newest event id)."""
     st, body = heartbeat.call(sock, "GET", "/events?after=%d&wait=%d" % (after, wait),
                               None, token, timeout=wait + 5)
@@ -50,7 +50,7 @@ def main(argv=None):
     after = a.after
     if after is None:  # no --after: skip old events, follow from the newest (#2359)
         try:
-            st, out = heartbeat.call(a.sock, "GET", "/events?limit=0", None, "pain-standin")
+            st, out = heartbeat.call(a.sock, "GET", "/events?limit=0", None)
         except OSError as e:
             print("pain-standin: hub down: %s" % e, file=sys.stderr)
             return 1

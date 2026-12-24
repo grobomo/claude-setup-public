@@ -21,6 +21,9 @@ import importlib.util
 import json
 import os
 import socket
+import sys as _sys
+_sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hub"))
+import client_env  # noqa: E402  the account token and socket (#2649)
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -44,7 +47,8 @@ REPORT_TASKS = os.path.join(_HERE, "report-tasks.json")
 class HubClient:
     """post(path, body, key) -> (status, json) over the hub's Unix socket."""
 
-    def __init__(self, sock, token="replies-live"):
+    def __init__(self, sock, token=None):
+        """token overrides the account token (client_env.token(), read per call)."""
         self.sock, self.token = sock, token
 
     def get(self, path):
@@ -58,7 +62,7 @@ class HubClient:
                 c.sock = socket.socket(socket.AF_UNIX)
                 c.sock.settimeout(10)
                 c.sock.connect(sock)
-        h = {"X-Agent-Token": self.token, "Content-Type": "application/json"}
+        h = {"X-Agent-Token": self.token or client_env.token(), "Content-Type": "application/json"}
         if key:
             h["Idempotency-Key"] = key
         c = C("localhost")

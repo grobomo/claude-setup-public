@@ -156,7 +156,7 @@ def _hub(sock):
     s = importlib.util.spec_from_file_location("replies_live", os.path.join(HERE, "replies_live.py"))
     m = importlib.util.module_from_spec(s)
     s.loader.exec_module(m)
-    return m.HubClient(sock, token="planner-shadow")
+    return m.HubClient(sock)
 
 
 def _board_repo():

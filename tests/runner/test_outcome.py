@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+os.environ["HUB_AGENT_TOKEN"] = "runner"  # test-mode hub: the token names the agent (#2649)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
