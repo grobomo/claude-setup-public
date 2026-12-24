@@ -9,19 +9,6 @@ Format: the same as jobs.d (an executable NAME plus NAME.json with `every` and `
 
 No hub answering: each pain is one stderr line (in the cleanups journal) and the run exits 0.
 
-- `dry-run-reminder`: files a card for each ended dry run (`tools/dry-run-reminder due`), replacing its daily timer (#2539).
-- `dry-run-reminder.json`: manifest, `{"at": "09:00", "timeout": 120}`: once a day, on the first run at or after 09:00, kill after 120 s.
-- `clean-own-tmp`: deletes the claude user's old /tmp entries (`modules/system/maintenance/clean-own-tmp.sh`), replacing its timer and the cleanups job (#2545).
-- `clean-own-tmp.json`: `{"at": "03:00", "timeout": 300}`: once a day from 03:00.
-- `label-issue-types`: adds type labels to new issues (`label-issue-types.py`), replacing its hourly timer (#2526). Loads `~/.config/claude-setup/daily-reflection.env` when readable.
-- `label-issue-types.json`: manifest, `{"every": 4, "timeout": 120}`: every 4th tick (about hourly), kill after 120 s.
-- `finish-deploy-requests`: after a good apply run, moves request cards to Verify (`tools/finish-deploy-requests --latest`, under `flock -n`), replacing its 15-minute timer (#2529).
-- `finish-deploy-requests.json`: manifest, `{"every": 1, "timeout": 60}`: every cleanups run (about 15 min, the 900 s job interval), kill after 60 s.
-- `queue-ask`: stages the gsu plan and keeps one ask for the Pending approval cards (`run-queue-ask.sh`), replacing `queue-ask.timer` (#2528).
-- `queue-ask.json`: manifest, `{"every": 1, "timeout": 240}`: every cleanups run (about 15 min, the 900 s job interval), kill after 240 s.
-- `sweep-needs-you`: runs the needs-you sweep (`sweep-needs-you.py`), replacing its hourly timer (#2525, moved #2564). Loads `~/.config/claude-setup/comms-app.env` (COMMS_REPO) when readable.
-- `sweep-needs-you.json`: manifest, `{"every": 4, "timeout": 120}`: every 4th tick (about hourly), kill after 120 s.
-- `manager-reminders`: files due manager reminders (`tools/file-manager-reminders`), replacing its 10-minute timer (#2527, moved #2564). Runs offline with an empty config.
-- `manager-reminders.json`: manifest, `{"every": 1, "timeout": 60}`: every cleanups run, kill after 60 s.
+Each job says what it does on its line 2 (`# Clock user job (#N): ...`), so adding a job never edits this README (#2567; `tests/test_readmes_name_their_parts.sh` mode `jobs` checks it). To list them: `CLOCK_JOBS_DIR=modules/clock/user-jobs.d python3 -I modules/clock/jobs.py --list-jobs`. Each job has its own test, `tests/test_clock_job_NAME.sh` (dashes as underscores), with its conf in `tools/local-tests.d`.
 
 More jobs move here in later cards.
