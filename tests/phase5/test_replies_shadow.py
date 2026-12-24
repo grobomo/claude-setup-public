@@ -2,6 +2,7 @@
 Run: python3 -I tests/phase5/test_replies_shadow.py"""
 import importlib.util
 import os
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -9,6 +10,9 @@ P = os.environ.get("REPLIES_SHADOW_PATH", os.path.join(HERE, "..", "..", "module
 spec = importlib.util.spec_from_file_location("replies_shadow", P)
 rs = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rs)
+
+_VD = tempfile.TemporaryDirectory()
+os.environ["REPLIES_SHADOW_VERDICTS"] = os.path.join(_VD.name, "v.json")
 
 NOW = 100000
 OLD = NOW - 40 * 60
@@ -79,7 +83,7 @@ class Gate(unittest.TestCase):
             open(f, "w").write("#!/bin/bash\n" + body + "\n")
             os.chmod(f, 0o755)
             os.environ["REPLIES_SHADOW_CHECK"] = f
-            self.assertEqual(rs.claims_refuse("t"), want, name)
+            self.assertEqual(rs.claims_refuse("t" + name), want, name)
         del os.environ["REPLIES_SHADOW_CHECK"]
 
 
@@ -89,6 +93,60 @@ class Run(unittest.TestCase):
         rows = rs.run(items, {1: "reply", 2: "reply"}, [D()], NOW, lambda t: False)
         self.assertEqual(sorted((r["key"], r["class"]) for r in rows),
                          [("1", "match"), ("2", "missing")])
+
+
+class Kept(unittest.TestCase):
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.addCleanup(self.td.cleanup)
+        d = self.td.name
+        self.count = os.path.join(d, "count")
+        self.script = os.path.join(d, "chk")
+        self.old = dict(os.environ)
+        os.environ["REPLIES_SHADOW_VERDICTS"] = os.path.join(d, "v.json")
+        os.environ["REPLIES_SHADOW_CHECK"] = self.script
+        self.addCleanup(self._restore)
+
+    def _restore(self):
+        os.environ.clear()
+        os.environ.update(self.old)
+
+    def chk(self, code):
+        with open(self.script, "w") as f:
+            f.write("#!/bin/bash\necho x >> %s\nexit %s\n" % (self.count, code))
+        os.chmod(self.script, 0o755)
+
+    def calls(self):
+        return len(open(self.count).read().split()) if os.path.exists(self.count) else 0
+
+    def test_run_twice_checks_once(self):
+        self.chk(1)
+        for _ in range(2):
+            rows = rs.run([ITEM], {1: "reply"}, [D("hello")], NOW)
+            self.assertEqual(rows[0]["class"], "unsafe")
+        self.assertEqual(self.calls(), 1)
+
+    def test_crash_is_refusal_and_checked_again(self):
+        self.chk(2)
+        self.assertTrue(rs.claims_refuse("x"))
+        self.assertTrue(rs.claims_refuse("x"))
+        self.assertEqual(self.calls(), 2)
+        self.chk(0)  # fixed: the next call judges for real
+        self.assertFalse(rs.claims_refuse("x"))
+
+    def test_kept_allow_runs_no_check(self):
+        import hashlib, json
+        key = hashlib.sha256(b"fine").hexdigest()
+        json.dump({key: "allow"}, open(os.environ["REPLIES_SHADOW_VERDICTS"], "w"))
+        self.chk(1)
+        self.assertFalse(rs.claims_refuse("fine"))
+        self.assertEqual(self.calls(), 0)
+
+    def test_first_verdict_stands(self):
+        self.chk(0)
+        self.assertFalse(rs.claims_refuse("y"))
+        self.chk(1)
+        self.assertFalse(rs.claims_refuse("y"))
 
 
 if __name__ == "__main__":

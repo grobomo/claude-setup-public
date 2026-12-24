@@ -17,14 +17,20 @@ Old action kind comes from the secretary items row (old_kind). A draft is
 a ShadowOutbox file: task = "item-ID", step = "NAME"; text = the reply.
 Read-only: this module never writes to GitHub, the board or the secretary DB.
 """
+import hashlib
 import importlib.util
+import json
 import os
 import re
 import sqlite3
 import subprocess
+import sys
 import tempfile
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(_HERE, "..", "..", "tools"))
+from atomic_write import write_atomic  # noqa: E402
+
 _spec = importlib.util.spec_from_file_location("ledger", os.path.join(_HERE, "ledger.py"))
 ledger = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ledger)
@@ -60,17 +66,54 @@ def read_old(db_path):
         c.close()
 
 
+def _verdicts_path():
+    return os.environ.get("REPLIES_SHADOW_VERDICTS") or os.path.expanduser(
+        "~/.local/state/claude-setup/shadow-outbox/replies.verdicts.json")
+
+
+def _load_verdicts(path):
+    try:
+        with open(path) as f:
+            v = json.load(f)
+        return v if isinstance(v, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
 def claims_refuse(text):
     """True if tools/check-claims refuses the text. Env REPLIES_SHADOW_CHECK
-    overrides the command (default: tools/check-claims). A crash counts as a
-    refusal: fail to the safe side."""
+    overrides the command (default: tools/check-claims).
+
+    Each real verdict (check exit 0 = allow, 1 = refuse) is kept in a JSON
+    file keyed by the sha256 of the text (env REPLIES_SHADOW_VERDICTS), and
+    later ticks use it with no new check. The first verdict stands: a live
+    post is checked once, when it is posted, so judging a draft again later
+    would not match what the live side did. A crash (any other exit code, a
+    signal, a missing command) or a timeout counts as a refusal for this
+    call only (lesson 1805) and is not kept: the next tick checks again."""
+    path = _verdicts_path()
+    key = hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()
+    kept = _load_verdicts(path).get(key)
+    if kept in ("allow", "refuse"):
+        return kept == "refuse"
     cmd = os.environ.get("REPLIES_SHADOW_CHECK") or os.path.join(_HERE, "..", "..", "tools", "check-claims")
     with tempfile.TemporaryDirectory() as d:
         p = os.path.join(d, "draft.txt")
         with open(p, "w") as f:  # plain-write: one-shot temp file for the check
             f.write(text)
-        r = subprocess.run([cmd, p], capture_output=True, text=True, timeout=300)
-    return r.returncode != 0
+        try:
+            rc = subprocess.run([cmd, p], capture_output=True, text=True, timeout=300).returncode
+        except (OSError, subprocess.TimeoutExpired):
+            return True
+    if rc in (0, 1):
+        v = _load_verdicts(path)
+        v[key] = "allow" if rc == 0 else "refuse"
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            write_atomic(path, json.dumps(v, sort_keys=True))
+        except OSError:
+            pass  # not kept: the next tick checks again
+    return rc != 0
 
 
 def drafts_by_item(drafts):
