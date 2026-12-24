@@ -91,6 +91,38 @@ def reply_task(hub, comment, now):
     return task
 
 
+def end_reply_deadline(hub, cid, now):
+    """The reply to item cid was handled: fire its hub deadline so the clock
+    tick stops checking it (#2683). Same key as reply_task, so the post finds
+    the stored deadline (idempotent). Fired already (409) is fine."""
+    st, d = hub.post("/deadlines", {"due_at": now + DUE_AFTER, "note": "reply to item %s" % cid},
+                     key="reply-dl-%s" % cid)
+    if st not in (200, 201):
+        raise RuntimeError("hub refused the deadline: %s" % st)
+    st, _ = hub.post("/deadlines/%s/fire" % d["id"], {}, key="reply-dl-fire-%s" % cid)
+    if st not in (200, 201, 409):
+        raise RuntimeError("hub refused to end the deadline: %s" % st)
+
+
+def close_late_cases(hub, task_ids):
+    """Close open deadline-late cases of these reply tasks (handled items)."""
+    ids = set(task_ids)
+    if not ids:
+        return 0
+    st, body = hub.get("/cases")
+    if st != 200:
+        raise RuntimeError("hub refused the case list: %s" % st)
+    n = 0
+    for c in body.get("cases", []):
+        if c.get("kind") == "deadline-late" and c.get("state") != "closed" and c.get("task_id") in ids:
+            st, _ = hub.post("/cases/%s/close" % c["id"], {"resolution": "item handled; deadline ended"},
+                             key="reply-case-close-%s" % c["id"])
+            if st not in (200, 201, 409):
+                raise RuntimeError("hub refused to close the case: %s" % st)
+            n += 1
+    return n
+
+
 def send_reply(outbox_dir, task_id, step, text, post, lookup, state=None):
     """Write one reply through the real outbox, only if the switch is new NOW.
     Returns "skipped" (nothing written) or outbox.send's "posted"/"found"/"already"."""
