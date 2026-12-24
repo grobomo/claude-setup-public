@@ -3,7 +3,9 @@
 and the worst tick fits the clock-user-jobs timeout in run-cleanups.sh.
 
 Worst tick: every "every" job plus the "at" jobs of the busiest 15-min
-slot. Estimate: sum(timeouts)/4 + max(timeout) <= the line's timeout."""
+slot. Estimate: sum(timeouts)/4 + max(timeout) <= the line's timeout.
+#2596: the same for user-jobs-fast.d against the clock-user-fast line,
+and the fast lane takes only "every" manifests (no "at")."""
 import json, os, re, sys, tempfile, time, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -12,6 +14,7 @@ import jobs  # noqa: E402
 
 CLEANUPS = os.path.join(ROOT, "modules/monitoring/cleanups/run-cleanups.sh")
 JOBS_D = os.path.join(ROOT, "modules/clock/user-jobs.d")
+FAST_D = os.path.join(ROOT, "modules/clock/user-jobs-fast.d")
 PARALLEL = 4
 
 
@@ -28,13 +31,24 @@ def gnu_seconds(t):
     return float(m.group(1)) * {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}[m.group(2)]
 
 
-def runner_timeout(path=CLEANUPS):
+def runner_timeout(path=CLEANUPS, name="clock-user-jobs"):
     with open(path) as f:
         for line in f:
             p = line.split()
-            if p and p[0] == "clock-user-jobs":
+            if p and p[0] == name:
                 return gnu_seconds(p[2])
-    raise AssertionError("no clock-user-jobs line in %s" % path)
+    raise AssertionError("no %s line in %s" % (name, path))
+
+
+def at_manifests(jobs_dir):
+    """Names of manifests in jobs_dir that set 'at'."""
+    bad = []
+    for name in sorted(os.listdir(jobs_dir)):
+        if name.endswith(".json"):
+            with open(os.path.join(jobs_dir, name)) as f:
+                if "at" in json.load(f):
+                    bad.append(name)
+    return bad
 
 
 def worst_tick(jobs_dir):
@@ -69,7 +83,24 @@ class Budget(unittest.TestCase):
         self.assertTrue(check_budget(JOBS_D, runner_timeout()))
 
     def test_timeout_parsed(self):
-        self.assertEqual(runner_timeout(), 900)
+        self.assertEqual(runner_timeout(), 1500)
+
+    def test_fast_dir_fits(self):
+        self.assertTrue(check_budget(FAST_D, runner_timeout(name="clock-user-fast")))
+
+    def test_fast_timeout_parsed(self):
+        self.assertEqual(runner_timeout(name="clock-user-fast"), 300)
+
+    def test_fast_dir_has_no_at(self):
+        self.assertEqual(at_manifests(FAST_D), [])
+
+    def test_at_in_fast_fixture_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "x.json"), "w") as f:
+                json.dump({"at": "03:00", "timeout": 60}, f)
+            with open(os.path.join(d, "y.json"), "w") as f:
+                json.dump({"every": 2, "timeout": 60}, f)
+            self.assertEqual(at_manifests(d), ["x.json"])
 
     def test_over_budget_fixture_fails(self):
         with tempfile.TemporaryDirectory() as d:

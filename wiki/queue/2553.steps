@@ -1,4 +1,0 @@
-# Hub group: restart a user manager that lacks it (#2553, part of #1728)
-# Header: the restart stops every user unit of that account, including the manager session; claude-wake.timer starts it again. Pins the new install-hub.sh, then runs it for the manager account: it adds the account to claude-hub (no-op if already in), keeps the tokens, restarts the hub, and restarts userUID.service only when the Groups: line of its MainPID lacks the claude-hub gid (ADR 0192). Check: the output ends "Done:", and /proc/PID/status of the new userUID MainPID lists the hub gid. If it prints "still not active ... reboot" and exits 1: reboot. Undo: none needed (the restart is the fix; tokens and unit are unchanged).
-gsu-file modules/hub/install-hub.sh /opt/claude-setup/modules/hub/install-hub.sh 5845fcd901b25132c90010a2a137e7e2a84cc6bce58d640c6c923b7a7cf0ecb8
-/opt/claude-setup/modules/hub/install-hub.sh claude

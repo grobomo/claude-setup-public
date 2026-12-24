@@ -1,0 +1,13 @@
+#!/bin/bash
+# Clock user job (#2587, part of #1728): the review agent
+# briefs PRs that wait on the manager (#1183). Was
+# brief-manager-pr.timer (5 min); now each cleanups run
+# (15 min, a slower cadence). Keeps the flock: a run still
+# going makes the next one exit at once.
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../../.." && pwd)
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+mkdir -p "$HOME/.cache"
+cd "$root" || exit 1
+exec /usr/bin/flock -n "$HOME/.cache/brief-manager-pr.lock" \
+  /usr/bin/python3 -I "$root/modules/review-agent/brief-manager-pr"

@@ -9,7 +9,7 @@ This folder is protected (CODEOWNERS and the auto-review guard): a PR that chang
 ## How it works (card A)
 
 - The router (`tools/route-merge-green-prs`) appends `{pr, head, why, ci, at}` to `~/.local/state/claude-setup/review-agent/inbox.jsonl` once per (PR, head) when the gate says needs-main-review or protected path, or the auto-review is refused.
-- `brief-manager-pr` (timer every 5 min) reads new lines and logs "would brief". Gates: STOP-ALL, a lock, `tools/usage-pace` not ok, 10 a day. Handled lines go to `done.jsonl`.
+- `brief-manager-pr` (clock user job, every 15 min) reads new lines and logs "would brief". Gates: STOP-ALL, a lock, `tools/usage-pace` not ok, 10 a day. Handled lines go to `done.jsonl`.
 - Hold: only when `review-agent/briefing-on` exists (card B creates it when live), the sweep holds its refused alert 30 min; a marker `review-agent/briefed/pr-N-HEAD12` means the brief went out and replaces the alert.
 
 ## How it works (card B)
@@ -24,23 +24,18 @@ This folder is protected (CODEOWNERS and the auto-review guard): a PR that chang
 
 ## Going live (after one dry-run day)
 
-1. Read the dry-run log: `journalctl --user -u brief-manager-pr`.
+1. Read the dry-run log: `journalctl --user -u cleanups`.
 2. Check `verdicts.jsonl` for the baseline minutes.
 3. `touch ~/.local/state/claude-setup/review-agent/briefing-on`.
 
 ## Files
 
-- `brief-manager-pr`: the agent script (run by the timer; dry run until `briefing-on` exists).
-- `brief-manager-pr.service`: systemd user unit that runs it once.
-- `brief-manager-pr.timer`: runs the service every 5 min.
+- `brief-manager-pr`: the agent script (run by the clock user job `modules/clock/user-jobs.d/brief-manager-pr` under flock; dry run until `briefing-on` exists).
 - `tests/`: the test, `tests/test_brief_manager_pr.sh`.
 - `README.md`: this page.
 
 ## First steps
 
-1. `cp modules/review-agent/brief-manager-pr.{service,timer} ~/.config/systemd/user/`
-2. `systemctl --user daemon-reload`
-3. `systemctl --user enable --now brief-manager-pr.timer`
-4. Check: `journalctl --user -u brief-manager-pr` shows runs.
+Nothing to install: the clock user job runs it (cleanups.timer, every 15 min). Check: `journalctl --user -u cleanups` shows the runs.
 
 Tests: `bash modules/review-agent/tests/test_brief_manager_pr.sh`.

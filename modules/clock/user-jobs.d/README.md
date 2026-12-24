@@ -11,4 +11,6 @@ No hub answering: each pain is one stderr line (in the cleanups journal) and the
 
 Each job says what it does on its line 2 (`# Clock user job (#N): ...`), so adding a job never edits this README (#2567; `tests/test_readmes_name_their_parts.sh` mode `jobs` checks it). To list them: `CLOCK_JOBS_DIR=modules/clock/user-jobs.d python3 -I modules/clock/jobs.py --list-jobs`. Each job has its own test, `tests/test_clock_job_NAME.sh` (dashes as underscores), with its conf in `tools/local-tests.d`.
 
+A job that needs to run more often than every 15 min goes in the 1-minute lane, [../user-jobs-fast.d](../user-jobs-fast.d/README.md) (decision 0198).
+
 More jobs move here in later cards.
