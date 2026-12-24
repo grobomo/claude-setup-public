@@ -2,4 +2,4 @@
 # Clock user job (#2650, part of #1728): the board follower, one pass board -> hub; was board-follow.timer (every 5 min, #2268).
 r=$(cd "$(dirname "$0")/../.." && pwd)
 exec "$r/phase5/start-clock-job" board-follow - 120 10 \
-  ". \$HOME/.config/claude-setup/board.env; exec /usr/bin/python3 -I $r/ingest/follow.py follow --socket /run/claude-hub/hub.sock --repo \$REPO --state-file \$HOME/.local/state/claude-hub/board-follow.since"
+  ". \$HOME/.config/claude-setup/board.env; exec /usr/bin/python3 -I $r/ingest/follow.py follow --socket /run/claude-hub/hub.sock --repo \$REPO --state-file \$HOME/.local/state/claude-hub/board-follow.since --board-cmd $r/../tools/board"
