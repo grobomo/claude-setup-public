@@ -492,8 +492,9 @@ Not verified yet:
 - Checked, result: both caps work under our login. The logged-in spike in #1728's plan stopped a run with `--max-turns` ('Error: Reached max turns (1)') and with `--max-budget-usd` ('Error: Exceeded USD budget (0.0001)'). Details: [claude-p-run-caps.md](../howto/claude-p-run-caps.md); that howto is being fixed in #2732.
 - How late GitHub scheduled workflows run, if one becomes the third watcher: Phase 7 sub-plan.
 - systemd start limits and `OnFailure=` details for oneshot timers: Phase 2 sub-plan.
-- Whether GitHub's merge queue works for this repo: Phase 5 sub-plan.
-- For the phone alerts (Phase 0 card): whether iOS needs a visible notification for every push (userVisibleOnly); whether the firewall must allow Apple's push service (a gsu run if so); whether the app port has a TLS certificate iOS trusts; pywebpush (after a global rule 6 review) or our own code on the distro's python3-cryptography.
+- Checked, result: no merge queue. It needs an organization-owned repo (this one is user-owned, a ruleset with `merge_queue` returned HTTP 422), and moving the repo is the user's security-boundary decision; the batch train stays the merge path. Decisions: [0156-no-merge-queue-now.md](../decisions/0156-no-merge-queue-now.md), [0157-merge-queue-needs-org-move.md](../decisions/0157-merge-queue-needs-org-move.md).
+- For the phone alerts (Phase 0 card): whether iOS needs a visible notification for every push (userVisibleOnly); whether the firewall must allow Apple's push service (a gsu run if so); whether the app port has a TLS certificate iOS trusts.
+- Checked, result: own Web Push code on the distro's python3-cryptography, not pywebpush (it adds four PyPI packages to review). Decision: [0151-own-web-push-code.md](../decisions/0151-own-web-push-code.md) (status: proposed).
 - Checked in part, result: a user unit with `MemoryMax` and `WorkingDirectory` works, and a `claude -p` that stops at the login check peaks at 120-165 MB (a floor). The login is not proven either way: the test host had no login, so unit and shell failed alike. The root-owned system unit with `User=` was not run; its sudo plan waits for approval. Details: [claude-p-in-unit-spike.md](../howto/claude-p-in-unit-spike.md).
 - Reddit: thread titles only; the comments were not read.
 
