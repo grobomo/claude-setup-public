@@ -1,0 +1,16 @@
+#!/bin/bash
+# Clock user job (#2606): start the UX walker when an entry waits and the
+# cooldown allows (#1057); was ux-walk-trigger.timer (hourly). every=4
+# in the json = 4 ticks of 15 min = hourly. A no-op until the role file
+# exists (was the unit's ConditionPathExists). flock -n: a walk still
+# going makes the next run exit at once. Off switches (#1291):
+# UX_WALKER_ENABLED=0 skips every run; UX_MAX_CARDS=0 files nothing.
+here=$(cd "$(dirname "$0")" && pwd)
+ra="$here/../../claude/role-agents"
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+export UX_WALKER_ENABLED=1
+export UX_MAX_CARDS=3
+[ -f "$ra/roles/ux.md" ] || exit 0
+mkdir -p "$HOME/.cache"
+cd "$ra" || exit 1
+exec flock -n "$HOME/.cache/role-agent-ux-run.lock" python3 -I "$ra/trigger-role-agent.py" ux
