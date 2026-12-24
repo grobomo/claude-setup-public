@@ -43,14 +43,14 @@ M=modules/phase5
 bash $M/install-phase5-units.sh
 ```
 
-The first script prints `wrote ...phase5-shadow.env` (or `kept existing`) and `installed board-follow`. Check:
+The first script prints `wrote ...phase5-shadow.env` (or `kept existing`) and `installed board-follow`. The board follower is a fast-lane clock job, not a timer. Check:
 
 ```
 systemctl --user list-timers \
-  board-follow.timer cleanups.timer
+  cleanups.timer
 ```
 
-Expected: board-follow and cleanups, each with a next run time. cleanups runs the phase5 clock jobs every minute; a tick acts only once its switch reads shadow.
+Expected: cleanups with a next run time. cleanups runs the phase5 clock jobs every minute; a tick acts only once its switch reads shadow.
 
 ## Step 2: edit the env file [manager]
 
@@ -59,7 +59,7 @@ E=~/.config/claude-vps
 ${EDITOR:-vi} $E/phase5-shadow.env
 ```
 
-Set the two `PLANNER_` lines for your board (the template says so). Leave the other lines. The installer never overwrites this file.
+Set the two `PLANNER_` lines for your board (the template says so). Add `PHASE5_DRAFT_CMD` (full path of `tools/draft-shadow-reply`) and `PHASE5_DRAFT_MAX=3` (see wiki/howto/run-the-replies-shadow.md). Until the hub-token card is merged, also add `CUTOVER_HUB_SOCKET` (the hub socket path, as `HUB_SOCKET` in the file). Leave the other lines. The installer never overwrites this file.
 
 ## Step 3: go/no-go for the first pair
 
@@ -87,7 +87,7 @@ Check it worked, after one or two 5 min ticks:
 ```
 cd ~/claude-setup
 T=tools
-U=clock-phase5-shadow-tick-run
+U=clock-shadow-tick-run
 journalctl --user -u $U -o cat
 $T/shadow-report replies
 ```
