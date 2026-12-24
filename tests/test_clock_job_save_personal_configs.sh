@@ -9,8 +9,8 @@ C=$D/modules/backup/config-snapshot
 P=0; F=0
 chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1))
   else echo "FAIL  $1"; F=$((F+1)); fi; }
-chk "manifest: daily 00:00, system zone, timeout 600" \
-  "python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m==dict(at=\"00:00\",timeout=600) else 1)' '$J/save-personal-configs.json'"
+chk "manifest: daily 00:00, system zone, timeout 300" \
+  "python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m==dict(at=\"00:00\",timeout=300) else 1)' '$J/save-personal-configs.json'"
 chk "job is executable" "[ -x '$J/save-personal-configs' ]"
 chk "job runs the .py like the old service" \
   "grep -qF 'exec python3 -I \"\$HOME/claude-setup/modules/backup/config-snapshot/save-personal-configs.py\"' '$J/save-personal-configs'"
