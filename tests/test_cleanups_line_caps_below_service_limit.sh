@@ -10,9 +10,6 @@ python3 -I - "$C/run-cleanups.sh" "$C/cleanups.service" <<'PY'
 import re, sys
 
 MULT = {"s": 1, "m": 60, "h": 3600, "d": 86400}
-# #2623 lowers the clock-user-jobs line cap (50m today) below the
-# service limit. Until it is merged, this one line may keep 50m.
-PENDING = {"clock-user-jobs": 3000}
 
 
 def secs(v):
@@ -44,8 +41,6 @@ for line in heredoc.group(1).splitlines():
     cap = secs(f[2])
     if cap < limit:
         print("PASS  %s cap %ds < %ds" % (f[0], cap, limit))
-    elif PENDING.get(f[0]) == cap:
-        print("SKIP  %s cap %ds is allowed until #2623 is merged" % (f[0], cap))
     else:
         print("FAIL  %s cap %ds >= service limit %ds" % (f[0], cap, limit))
         fails += 1
