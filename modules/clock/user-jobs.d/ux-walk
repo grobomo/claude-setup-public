@@ -1,0 +1,8 @@
+#!/bin/bash
+# Clock user job (#2591): file the weekly UX walk card, Mondays after
+# 09:00 Chicago time. The clock fires daily at 09:00 (tz in the json); the
+# weekday check below keeps it to Monday (the manifest has no weekday).
+here=$(cd "$(dirname "$0")" && pwd)
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+[ "$(TZ=America/Chicago date +%u)" = 1 ] || exit 0
+exec "$here/../../../tools/file-ux-walk-card" --weekly
