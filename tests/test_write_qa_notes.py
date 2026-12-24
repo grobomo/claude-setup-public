@@ -301,10 +301,12 @@ class WriteQaNotes(unittest.TestCase):
         open(mod, "w").close()
         self.fix["cards"]["70"]["body"] = "phase5-builds-tick.service"
         self.fix["cards"]["2148"] = {"state": "OPEN"}
+        # #2568: the phase5 tick units are retired (retired-units.d), so
+        # they are judged by the unit that runs their job now (clock).
+        self.units["clock"] = ["active", "simple"]
         r = self.run_tool(WQN_NOT_INSTALLED=real)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("phase5-builds-tick.service not installed on purpose (waits on #2148)",
-                      read(self.p("said.70")))
+        self.assertIn("phase5-builds-tick.service", read(self.p("said.70")))
         self.assertEqual(self.alerts(), "")
 
     def test_not_installed_unlisted_flagged(self):  # (c)
