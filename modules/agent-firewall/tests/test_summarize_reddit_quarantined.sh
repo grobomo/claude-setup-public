@@ -49,5 +49,69 @@ rm "$T/claude_fail"
 run search onlyone
 check "bad usage -> exit 2" '[ $rc = 2 ]'
 
+# --- threads: search opens the top threads and reads their comments ---
+cat > "$T/reddit2" <<EOF2
+#!/bin/sh
+echo "\$*" >> "$T/calls"
+case "\$1" in
+  search) cat "$T/listing" ;;
+  post) n=\$(grep -c . "$T/calls"); [ -e "$T/stop_at" ] && [ "\$n" = "\$(cat "$T/stop_at")" ] && { echo "STOPPED: blocked" >&2; exit 3; }
+        echo "COMMENTMARK score 42 for \$2 " ; head -c 5000 /dev/zero | tr '\\0' x ;;
+esac
+EOF2
+chmod +x "$T/reddit2"
+cat > "$T/listing" <<'EOF2'
+1. [49] Tool A
+   u/user1 | 30 comments
+   https://www.reddit.com/r/linux/comments/aaa/tool_a/
+   > text of Tool A
+2. [48] Empty
+   u/user2 | 0 comments
+   https://www.reddit.com/r/linux/comments/bbb/empty/
+   > text of Empty
+3. [47] Tool C
+   u/user3 | 5 comments
+   https://www.reddit.com/r/linux/comments/ccc/tool_c/
+   > text of Tool C
+4. [46] Tool D
+   u/user4 | 9 comments
+   https://www.reddit.com/r/linux/comments/ddd/tool_d/
+   > text of Tool D
+5. [45] Tool E
+   u/user5 | 9 comments
+   https://www.reddit.com/r/linux/comments/eee/tool_e/
+   > text of Tool E
+EOF2
+export REDDIT_BIN="$T/reddit2"; echo "- ok" > "$T/summary"
+rm -f "$T/calls" "$T/stop_at"; run search linux "tool x"
+check "threads: 1 search then 3 post calls, skipping the 0-comment one" '[ $rc = 0 ] && [ "$(wc -l < "$T/calls")" = 4 ] && [ "$(sed -n 1p "$T/calls" | cut -d" " -f1)" = search ] && [ "$(grep -c "^post " "$T/calls")" = 3 ] && ! grep -q bbb "$T/calls" && ! grep -q eee "$T/calls"'
+check "threads: comment text reaches the summarizer" 'grep -q "COMMENTMARK score 42" "$T/stdin" && grep -q "thread 3" "$T/stdin"'
+check "threads: prompt asks for comment scores" 'grep -q "comment score" "$T/args"'
+rm -f "$T/calls"; RAW_MAX=2000 run search linux "tool x"
+check "threads: RAW_MAX split, every thread present" '[ "$(grep -c "COMMENTMARK" "$T/stdin")" = 3 ]'
+# The count sits on the line ABOVE the URL: item 1 (2 comments) is opened, item 2 (0) is not.
+cp "$T/listing" "$T/listing.keep"
+cat > "$T/listing" <<'EOF2'
+1. [40] Alpha thread
+   u/someone | 2 comments
+   https://www.reddit.com/r/linux/comments/aaa/alpha/
+   > alpha text
+2. [30] Beta thread
+   u/another | 0 comments
+   https://www.reddit.com/r/linux/comments/bbb/beta/
+   > beta text
+EOF2
+rm -f "$T/calls"; run search linux "tool x"
+check "threads: own item's count - 2-comment item opened, 0-comment item not" '[ "$(grep -c "^post " "$T/calls")" = 1 ] && grep -q "comments/aaa/" "$T/calls" && ! grep -q bbb "$T/calls"'
+mv "$T/listing.keep" "$T/listing"
+rm -f "$T/calls"; run search linux "tool x" --threads 0
+check "--threads 0: one call, old behavior" '[ $rc = 0 ] && [ "$(wc -l < "$T/calls")" = 1 ] && ! grep -q COMMENTMARK "$T/stdin"'
+rm -f "$T/calls"; run search linux "tool x" --limit 5 --threads 1
+check "--threads 1: one post, --limit still passed to search" '[ "$(wc -l < "$T/calls")" = 2 ] && grep -q "^search linux tool x --limit 5" "$T/calls"'
+rm -f "$T/calls"; echo 3 > "$T/stop_at"; run search linux "tool x"
+check "STOPPED on 2nd post: reads end, summary of 1 thread, stderr note" '[ $rc = 0 ] && [ "$(grep -c "^post " "$T/calls")" = 2 ] && [ "$(grep -c COMMENTMARK "$T/stdin")" = 1 ] && grep -q "thread read stopped at 2 of 3" "$T/err" && grep -q "STOPPED" "$T/err"'
+rm -f "$T/stop_at"; run search linux "tool x" --threads x
+check "bad --threads -> exit 2" '[ $rc = 2 ]'
+
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
