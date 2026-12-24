@@ -144,7 +144,17 @@ class Ration(unittest.TestCase):
     def tick(self):
         return st.tick(self.hub, self.db, self.box, NOW, self.state)
 
+    def fresh(self):
+        """Items younger than MISSING_AFTER: no "missing" row yet, so a later
+        tick may still draft them (#2691 skips items that have a row)."""
+        ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 10 * 60))
+        c = sqlite3.connect(self.db)
+        c.execute("UPDATE items SET created=?", (ts,))
+        c.commit()
+        c.close()
+
     def test_cap_per_tick(self):
+        self.fresh()
         self.fake(True)
         self.tick()
         self.assertEqual(self.calls(), 3)
@@ -159,6 +169,7 @@ class Ration(unittest.TestCase):
         self.assertEqual(self.calls(), 1)
 
     def test_failing_item_two_tries_over_5_ticks(self):
+        self.fresh()
         self.fake(False)
         for _ in range(5):
             self.tick()
@@ -167,6 +178,7 @@ class Ration(unittest.TestCase):
         self.assertEqual(len(os.listdir(self.box)) if os.path.isdir(self.box) else 0, 0)
 
     def test_killed_tick_still_counts_the_try(self):
+        self.fresh()
         for n in range(st.MAX_TRIES + 1):
             pid = os.fork()
             if pid == 0:
@@ -178,10 +190,11 @@ class Ration(unittest.TestCase):
             os.waitpid(pid, 0)
         self.fake(True)
         self.tick()
-        # item 1 died twice (never drafted again); item 2 once
+        # newest first, same age: highest id first (#2691).
+        # item 5 died twice (never drafted again); item 4 once
         self.assertEqual(self.calls(), 3)
         self.assertEqual(self.draft_count(), 3)
-        self.assertEqual(st._read_tries(st._tries_path(self.box)).get('item-1'), 2)
+        self.assertEqual(st._read_tries(st._tries_path(self.box)).get('item-5'), 2)
 
     def draft_count(self):
         return len(os.listdir(self.box)) if os.path.isdir(self.box) else 0
