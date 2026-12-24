@@ -287,3 +287,21 @@ def open_parents(cards):
         for m in PART_OF.finditer(str(x.get("title") or "")):
             out.setdefault(int(m.group(1)), []).append(x["number"])
     return out
+
+
+SPLIT_SPARE = 2  # #2731: split target = standby workers + this many spare cards
+
+
+def split_supply(cards, p0, taken):
+    """#2731: numbers of the startable Queued p0-of-N cards (#1568): open,
+    Queued, labelled p0-of-{p0}, for workers (not manager, not blocked),
+    not in `taken` (the routes table, plus cards freed this tick), and not
+    a parent of an open sub-card. The router's split code and the planner
+    both call it, so the planner cannot call a card startable that the
+    router already routed."""
+    parents = open_parents(cards)
+    lab = f"p0-of-{p0}"
+    return [x["number"] for x in cards
+            if lab in x.get("labels", []) and x.get("state") == "OPEN"
+            and x.get("status") == "Queued" and not held_back(x.get("labels", []))
+            and x["number"] not in taken and x["number"] not in parents]

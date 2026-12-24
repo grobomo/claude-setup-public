@@ -5,9 +5,12 @@ starve.
 usage: start-planner-run [--dry-run] [--p0 N] [--state-dir DIR]
 
 One tick:
- 1 reads the board (PLANNER_CARDS_CMD, default tools/board cards-json);
-   a startable p0-of-N card (open, Queued only, not manager, not
-   blocked) -> "not starved", nothing else happens;
+ 1 reads the board (PLANNER_CARDS_CMD, default tools/board cards-json)
+   and the router heartbeat (PLANNER_ROUTER_STATE, #2731). Supply =
+   worker_card.split_supply (open, Queued, p0-of-N, not manager, not
+   blocked, not routed, not a parent). Not starved when supply >= the
+   p0-standby workers + SPLIT_SPARE; then nothing else happens. No
+   heartbeat, or one older than 15 min: any supply means not starved;
  2 at most one post per 30 min (STATE_DIR/planner-last-post);
  3 runs the planner (PLANNER_DRAFT_CMD; it prints a JSON list of items
    {step, title, files, accept, bleed}); the default runs claude -p
@@ -39,6 +42,7 @@ import worker_card  # noqa: E402  #2709: the router's parent rule
 WINDOW_S = 1800
 MAX_ITEMS = 3
 SPEAKER = "L4 planner"
+STATE_MAX_AGE_S = 900
 
 
 def env(k, d):
@@ -54,13 +58,31 @@ def run(cmd, stdin=None):
     return p.stdout
 
 
-def startable(cards, p0):
-    lab = f"p0-of-{p0}"
-    parents = worker_card.open_parents(cards)  # #2709: router skips these
-    return [c["number"] for c in cards
-            if c["number"] not in parents and c.get("state") == "OPEN" and lab in c.get("labels", [])
-            and c.get("status") == "Queued"
-            and not {"manager", "blocked"} & set(c.get("labels", []))]
+def startable(cards, p0, taken=()):
+    """#2731: the router's split supply rule (worker_card.split_supply)."""
+    return worker_card.split_supply(cards, p0, set(taken))
+
+
+def router_state():
+    """#2731: (routed card numbers, count of p0-standby workers, note).
+    Read from the router heartbeat (PLANNER_ROUTER_STATE). Missing,
+    unreadable or older than STATE_MAX_AGE_S: (None, None, why) and the
+    caller keeps the old rule."""
+    path = env("PLANNER_ROUTER_STATE", os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+        "claude-setup", "router-heartbeat.json"))
+    try:
+        with open(path, encoding="utf-8") as f:
+            hb = json.load(f)
+        age = time.time() - float(hb["time"])
+        routed = {int(r["card"]) for r in hb.get("routes") or []}
+        standby = sum(1 for v in (hb.get("workers") or {}).values()
+                      if (v or {}).get("state") == "p0-standby")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None, None, "router state missing"
+    if age > STATE_MAX_AGE_S:
+        return None, None, f"router state {int(age / 60)} min old"
+    return routed, standby, ""
 
 
 def named(step, texts):
@@ -126,10 +148,22 @@ def parse_items(text):
 def tick(p0, state_dir, dry, now=None):
     now = time.time() if now is None else now
     cards = json.loads(run(env("PLANNER_CARDS_CMD", f"{REPO}/tools/board cards-json")))
-    ok = startable(cards, p0)
-    if ok:
-        print(f"not starved: startable #{ok[0]}")
-        return 0
+    routed, standby, why = router_state()
+    ok = startable(cards, p0, routed or ())
+    if routed is None:
+        # #2731: no fresh router state: today's rule, said out loud
+        if ok:
+            print(f"not starved: startable #{ok[0]} ({why}; old rule)")
+            return 0
+    else:
+        need = standby + worker_card.SPLIT_SPARE
+        if len(ok) >= need:
+            print(f"not starved: {len(ok)} startable, {standby} standby"
+                  f" + {worker_card.SPLIT_SPARE} spare = {need} needed"
+                  f" (first #{ok[0]})")
+            return 0
+        print(f"starved: {len(ok)} startable, {standby} standby"
+              f" + {worker_card.SPLIT_SPARE} spare = {need} needed")
     stamp = os.path.join(state_dir, "planner-last-post")
     try:
         age = now - float(open(stamp).read().strip())

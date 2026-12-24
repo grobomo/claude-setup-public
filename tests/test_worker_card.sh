@@ -112,5 +112,19 @@ nb "B14 bare module folder" yes "x" \
   "see modules/comms-app for it"
 nb "B15 README then .js" yes "x" \
   "modules/comms-app/README.md, modules/comms-app/a.js"
+# #2731: split_supply, the one supply rule of the router split and the planner
+r=$(python3 -I - "$W" <<'PY3'
+import sys
+sys.path.insert(0, sys.argv[1])
+import worker_card as w
+def c(n, labels=("p0-of-9",), st="Queued", title="t"):
+    return {"number": n, "state": "OPEN", "status": st, "labels": list(labels), "title": title}
+cards = [c(1), c(2), c(3, ("p0-of-9", "blocked")), c(4, ("p0-of-9", "manager")),
+         c(5, st="Now"), c(6, ("p0-of-8",)), c(7), c(8, title="sub (part of #7)")]
+print(w.split_supply(cards, 9, {2}))
+PY3
+)
+if [ "$r" = "[1, 8]" ]; then echo "ok   S1 split_supply skips routed, blocked, manager, Now, other p0, parent"
+  pass=$((pass+1)); else echo "FAIL S1 split_supply (got $r)"; fail=$((fail+1)); fi
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

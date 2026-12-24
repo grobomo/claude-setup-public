@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -51,7 +52,8 @@ class T(unittest.TestCase):
         self.env = dict(os.environ, PLANNER_CARDS_CMD=f"cat {self.cards}",
                         PLANNER_DRAFT_CMD=f"cat {self.items}",
                         PLANNER_MAIN_LOG_CMD=f"cat {self.log}",
-                        PLANNER_POST_CMD=post)
+                        PLANNER_POST_CMD=post,
+                        PLANNER_ROUTER_STATE=os.path.join(self.d, "no-heartbeat"))
 
     def write(self, name, text):
         p = os.path.join(self.d, name)
@@ -155,6 +157,47 @@ class T(unittest.TestCase):
         r = self.tick()
         self.assertEqual(r.returncode, 1)
         self.assertEqual(self.posted(), "")
+
+    def heartbeat(self, standby, routed, age_s=60):
+        """#2731: a router heartbeat with `standby` p0-standby workers."""
+        hb = {"time": int(time.time()) - age_s,
+              "workers": {f"w{i}": {"state": "p0-standby"} for i in range(standby)},
+              "routes": [{"card": n, "worker": "w0", "state": "running"} for n in routed]}
+        self.env["PLANNER_ROUTER_STATE"] = self.write("hb.json", json.dumps(hb))
+
+    def queued(self, *nums):
+        self.write("cards.json", json.dumps(STARVED + [
+            {"number": n, "state": "OPEN", "status": "Queued",
+             "labels": ["p0-of-1728"], "title": f"c{n}"} for n in nums]))
+
+    def test_routed_card_is_not_supply(self):
+        # #2731: 2 standby workers, one Queued card that has a routes row
+        self.queued(2302)
+        self.heartbeat(2, [2302])
+        r = self.tick("--dry-run")
+        self.assertIn("starved: 0 startable, 2 standby + 2 spare = 4 needed", r.stdout)
+        self.assertNotIn("not starved", r.stdout)
+        self.assertIn("no p0-of-1728 card is startable", r.stdout)
+
+    def test_enough_unrouted_cards_is_not_starved(self):
+        self.queued(2302, 2303, 2304, 2305)
+        self.heartbeat(2, [])
+        r = self.tick("--dry-run")
+        self.assertIn("not starved: 4 startable, 2 standby + 2 spare = 4 needed", r.stdout)
+
+    def test_one_short_of_target_is_starved(self):
+        self.queued(2302, 2303, 2304)
+        self.heartbeat(2, [])
+        r = self.tick("--dry-run")
+        self.assertIn("starved: 3 startable, 2 standby", r.stdout)
+
+    def test_old_or_missing_router_state_keeps_old_rule(self):
+        self.queued(2302)
+        r = self.tick("--dry-run")  # no heartbeat file
+        self.assertIn("not starved: startable #2302 (router state missing; old rule)", r.stdout)
+        self.heartbeat(2, [2302], age_s=16 * 60)
+        r = self.tick("--dry-run")
+        self.assertIn("(router state 16 min old; old rule)", r.stdout)
 
 
 if __name__ == "__main__":
