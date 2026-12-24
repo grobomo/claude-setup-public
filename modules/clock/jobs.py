@@ -6,6 +6,9 @@ Drop-dir JOBS_DIR holds, per job, an executable NAME and a manifest NAME.json:
   or {"at": "HH:MM", "tz": "Area/City", "timeout": SECONDS} (#2523): daily, on
   the first tick at or after HH:MM in tz (default: system zone), at most once
   a day (stamp STATE_DIR/NAME.day holds the last run date). at + every: refused.
+Optional "memory_max": "600M" (#2604): the job runs in a transient scope with that
+cap (systemd-run --scope -q -p MemoryMax=600M, plus --user in the user clock).
+Value: digits with an optional K, M, G or T suffix. Without the key the job runs as before.
 The tick counter lives in STATE_DIR/ticks (one integer). A job is due when
 counter % every == 0. Due jobs run side by side, at most max_parallel at once
 (#2566; default 1 = one at a time, the root clock; --run-due uses CLOCK_PARALLEL,
@@ -31,7 +34,7 @@ def list_jobs(jobs_dir):
         if name.endswith(".json") or not os.path.isfile(path) or not os.access(path, os.X_OK):
             continue
         job = {"name": name, "path": path, "every": 1, "timeout": DEFAULT_TIMEOUT, "at": None, "tz": None,
-               "error": None}
+               "memory_max": None, "error": None}
         try:
             mf = os.path.join(jobs_dir, name + ".json")
             if os.path.exists(mf):
@@ -40,6 +43,10 @@ def list_jobs(jobs_dir):
                 job["every"], job["timeout"] = int(m.get("every", 1)), float(m.get("timeout", DEFAULT_TIMEOUT))
                 if job["every"] < 1 or job["timeout"] <= 0:
                     raise ValueError("every and timeout must be positive")
+                if m.get("memory_max") is not None:
+                    if not re.fullmatch(r"[1-9]\d*[KMGT]?", str(m["memory_max"])):
+                        raise ValueError("memory_max must be digits and an optional K, M, G or T")
+                    job["memory_max"] = str(m["memory_max"])
                 if "at" in m:
                     if "every" in m:
                         raise ValueError("set at or every, not both")
@@ -79,7 +86,15 @@ def _pain(hub, name, tick_no, why):
         pass
 
 
-def run_job(job, state_dir, hub, tick_no):
+def job_command(job, user_scope=False):
+    """argv for a job: its path, wrapped in a capped scope when memory_max is set (#2604)."""
+    if not job.get("memory_max"):
+        return [job["path"]]
+    return ["systemd-run"] + (["--user"] if user_scope else []) + [
+        "--scope", "-q", "-p", "MemoryMax=" + job["memory_max"], job["path"]]
+
+
+def run_job(job, state_dir, hub, tick_no, user_scope=False):
     """Run one job under its lock and timeout. Returns "ok" | "failed" | "timeout" | "locked" | "bad"."""
     name = job["name"]
     if job["error"]:
@@ -94,7 +109,7 @@ def run_job(job, state_dir, hub, tick_no):
             _pain(hub, name, tick_no, "previous run still holds the lock, skipped")
             return "locked"
         try:
-            r = subprocess.run([job["path"]], timeout=job["timeout"], stdin=subprocess.DEVNULL,
+            r = subprocess.run(job_command(job, user_scope), timeout=job["timeout"], stdin=subprocess.DEVNULL,
                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         except subprocess.TimeoutExpired:
             _pain(hub, name, tick_no, "timed out after %gs" % job["timeout"])
@@ -137,11 +152,12 @@ def _stamp(state_dir, name, today):
     os.replace(p + ".tmp", p)
 
 
-def run_due(hub, jobs_dir, state_dir, now=None, max_parallel=1):
+def run_due(hub, jobs_dir, state_dir, now=None, max_parallel=1, user_scope=False):
     """Advance the counter, run due jobs. Returns {name: result}. Never raises.
     now: aware datetime for tests (default: the clock). max_parallel > 1 runs
     due jobs in a thread pool of that size (#2566); hub.call must be thread-safe
-    (tick.Hub opens a new connection per call, StderrHub only prints)."""
+    (tick.Hub opens a new connection per call, StderrHub only prints).
+    user_scope: capped jobs use systemd-run --user (the user clock, #2604)."""
     results = {}
     try:
         n = next_tick(state_dir)
@@ -157,7 +173,7 @@ def run_due(hub, jobs_dir, state_dir, now=None, max_parallel=1):
 
         def one(job, today):
             try:
-                r = run_job(job, state_dir, hub, n)
+                r = run_job(job, state_dir, hub, n, user_scope)
                 if today and r != "locked":
                     _stamp(state_dir, job["name"], today)
                 return r
@@ -210,7 +226,7 @@ def run_due_cli(jobs_dir, state_dir):
         print("clock-user-jobs: pain: hub not answering at %s (%s); pain goes to stderr"
               % (sock, e), file=sys.stderr)
         hub = StderrHub()
-    res = run_due(hub, jobs_dir, state_dir, max_parallel=parallel_from_env())
+    res = run_due(hub, jobs_dir, state_dir, max_parallel=parallel_from_env(), user_scope=True)
     if "_error" in res:
         print("clock-user-jobs: pain: runner error: %s" % res["_error"], file=sys.stderr)
     return 0
