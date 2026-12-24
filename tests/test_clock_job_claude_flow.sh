@@ -14,7 +14,7 @@ chk "job runs tools/flow-line tick" "grep -q 'tools/flow-line\" tick' '$J/claude
 chk "job sets FLOW_ACTIONS_DIR to an existing dir" \
   "grep -q 'FLOW_ACTIONS_DIR=\"\$root/modules/claude/continuous-work/flow-actions\"' '$J/claude-flow' && [ -d '$D/modules/claude/continuous-work/flow-actions' ]"
 chk "target exists" "[ -f '$D/tools/flow-line' ]"
-chk "old timer in retired-units.d/claude-flow" "grep -qx 'claude-flow clock.timer 1728' '$R'"
+chk "old timer in retired-units.d/claude-flow" "grep -qx 'claude-flow clock 1728' '$R'"
 chk "job listed by jobs.py" \
   "CLOCK_JOBS_DIR='$J' python3 -I '$D/modules/clock/jobs.py' --list-jobs | grep -q '^claude-flow'"
 echo "passed $P, failed $F"
