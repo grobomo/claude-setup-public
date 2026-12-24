@@ -185,7 +185,7 @@ Risks:
 
 Open questions for the manager:
 
-Answered: all seven, see [decision 0204](../decisions/0204-phase5-open-questions.md). The questions stay below as asked; the record has each answer and why.
+Answered: all seven, see [decision 0204](../decisions/0204-phase5-open-questions.md). The questions stay below as asked; the record has each answer and why. Question 5 was corrected by [decision 0206](../decisions/0206-phase5-agreement-bars.md).
 
 1. Retire as "no-op on the switch now, delete after the clean days" instead of delete on cut-over day (the master's order)? Chosen so that a switch back takes one tick. Accept?
 2. Keep mirroring the verdict to GitHub as the old "Manager: OK" review comment until Phase 6? Proposed yes: the guards read it and it costs one outbox write.
