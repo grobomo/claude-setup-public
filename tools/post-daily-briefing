@@ -154,6 +154,9 @@ def gather(now):
     return cards, closed, prs, red
 
 
+PROJ_CAP = 20  # project blocks; sec_projects names the cut ones (#2562)
+
+
 def sec_projects(now):
     cards, closed, prs, red = gather(now)
     titles = dict(cards)
@@ -192,15 +195,22 @@ def sec_projects(now):
     for w, t, d, c in all_deadlines():
         if c:
             blk(proj(str(c)))["dl"].append((w, t, d))
-    out, quiet = [], []
-    for k in sorted(P, key=int):
+    out, quiet, shown = [], [], []
+    for k in P:
         b = P[k]
-        active = b["now"] or b["queued"] or b["verify"] or b["closed"] or b["prs"] or b["red"]
+        # #2562: only last-24 h work or a child in Now makes a project active.
+        active = b["now"] or b["closed"] or b["prs"] or b["red"]
         future = sorted(x for x in b["dl"] if x[0] >= now and not x[2])
-        past = sorted((x for x in b["dl"] if x[0] < now), reverse=True)
         if not (active or future):
             quiet.append(k)
             continue
+        ev = len(b["closed"]) + len(b["prs"]) + len(b["red"])
+        key = (0, future[0][0], int(k)) if future else (1, -ev, int(k))
+        shown.append((key, k, future))
+    shown.sort()
+    for _, k, future in shown[:PROJ_CAP]:
+        b = P[k]
+        past = sorted((x for x in b["dl"] if x[0] < now), reverse=True)
         ttl = titles.get(k, ("", ""))[1]
         ls = [("#%s %s" % (k, ttl)).rstrip(" ?")]
         ls.append("  status: now %d, queued %d, verify %d, closed 24h %d" % (
@@ -216,6 +226,9 @@ def sec_projects(now):
         ls.append("  problems: " + (", ".join("red PR %s" % n for n in b["red"]) or "none"))
         ls.append("  changes: " + (", ".join("PR %s" % n for n in b["prs"]) or "none"))
         out.append("\n".join(ls))
+    cut = [k for _, k, _ in shown[PROJ_CAP:]]
+    if cut:
+        out.append("+%d more: %s" % (len(cut), " ".join("#" + k for k in cut)))
     if quiet:
         out.append("quiet: " + " ".join("#" + k for k in sorted(quiet, key=int)))
     return out
@@ -299,8 +312,8 @@ def build(now):
             items = fn(now)
         except Exception as e:
             items = ["(unavailable: %s)" % e]
-        cap = 20 if title == "Projects" else MAXN
-        if len(items) > cap:
+        cap = MAXN
+        if title != "Projects" and len(items) > cap:
             items = items[:cap] + ["+%d more" % (len(items) - cap)]
         lines += ["- " + i for i in items] or ["- none"]
     return "\n".join(lines) + "\n"
