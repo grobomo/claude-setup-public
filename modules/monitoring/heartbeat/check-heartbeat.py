@@ -83,7 +83,7 @@ def main():
         alert("secretary-down", NOW - int(q.group(1)) > QUEUE_MAX,
               "Secretary stalled", "The server is alive, but the secretary has not "
               "collected from GitHub for {m} minutes (limit {lim}): new issues and "
-              "comments are not reaching Claude. Check secretary.timer and gh login.",
+              "comments are not reaching Claude. Check the secretary clock job and gh login.",
               (NOW - int(q.group(1))) // 60, QUEUE_MAX // 60)
     o = re.search(r"^queue-oldest-min: (\d+)\s*$", beats[0].get("body") or "", re.M)
     if o and age <= MAX_AGE:

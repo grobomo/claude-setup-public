@@ -158,7 +158,7 @@ if [ "$CMD" = install ]; then
   mkdir -p "$U"
   # the unit runs the script from wherever this module lives
   ROOT=$(cd "$HERE/../../.." && pwd)
-  for n in claude-work claude-wake secretary cleanups ci-health claude-merge-sweep claude-flow; do
+  for n in claude-work claude-wake cleanups ci-health claude-merge-sweep claude-flow; do
     D=$HERE
     [ "$n" = cleanups ] && D=$ROOT/modules/monitoring/cleanups
     sed -e "s|%h/claude-setup/modules/claude/continuous-work|$HERE|" \
@@ -186,7 +186,7 @@ if [ "$CMD" = install ]; then
   done
   systemctl --user daemon-reload
   mkdir -p "$HOME/.local/bin"; ln -sfn "$HERE/start-work" "$HOME/.local/bin/start-work"
-  for n in claude-work claude-wake secretary cleanups ci-health claude-merge-sweep claude-flow; do
+  for n in claude-work claude-wake cleanups ci-health claude-merge-sweep claude-flow; do
     systemctl --user enable --now "$n.timer" >/dev/null 2>&1
     echo "timer $n: $(systemctl --user is-enabled "$n.timer") / $(systemctl --user is-active "$n.timer")"
   done

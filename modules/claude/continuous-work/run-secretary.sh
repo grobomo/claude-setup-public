@@ -1,6 +1,6 @@
 #!/bin/sh
 # run-secretary.sh: collect new user issues/comments into the queue and
-# relay Claude's queued replies to GitHub. Run by secretary.timer every
+# relay Claude's queued replies to GitHub. Run by the fast-lane clock job every
 # 2 min; needs no running Claude. Plan: wiki/plans/github-secretary.md.
 # Logs one line per run to the shared work log only when something
 # happened or failed (quiet otherwise).
