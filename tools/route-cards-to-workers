@@ -3868,13 +3868,16 @@ class Router:
             return
         made = []
         refused = []  # #2447: (title, twin number) the board refused as a twin
+        overlaps = []  # #2660: (title, PR numbers) skipped for an open-PR overlap
         for it in items:
             if len(made) >= room:
                 break
             if not isinstance(it, dict) or not isinstance(it.get("title"), str) \
                     or not isinstance(it.get("body"), str):
                 continue
-            title = " ".join(clean(it["title"], 200).replace(f"(part of #{n})", "").split())[:90]
+            title = " ".join(clean(it["title"], 200).replace(f"(part of #{n})", "").split())
+            if len(title) > 90:  # #2660: cut at a word, no trailing space
+                title = (title[:91].rsplit(" ", 1)[0] if " " in title[:91] else title[:90]).rstrip()
             if not title:
                 continue
             kept = keep_timer_named(title)
@@ -3893,6 +3896,8 @@ class Router:
                           for p in plan_files.overlap(plan_files.plan_files(body), fs)})
             if hit:  # #1593: two PRs in one file = a merge conflict later
                 print(f"split #{n}: overlap with an open PR, skipped: {title}: {', '.join(hit)}")
+                overlaps.append((title, ", ".join(sorted({str(pr) for pr, fs in busy.items()
+                                 if plan_files.overlap(plan_files.plan_files(body), fs)}))))
                 continue
             print(f"split #{n}: " + ("would add " if self.dry else "add ") + title)
             if self.dry:
@@ -3909,7 +3914,7 @@ class Router:
                 if tw:
                     refused.append((title, tw.group(1)))
         if not made:  # #1745: all dropped or over the cap
-            self.split_nothing(n, worker, cards, refused, len(items))
+            self.split_nothing(n, worker, cards, refused, len(items), overlaps)
         if made and not self.dry:
             self.c.execute("UPDATE splits SET made=? WHERE id=(SELECT max(id) FROM splits"
                            " WHERE card=? AND worker=?)", (len(made), n, worker))
@@ -3956,7 +3961,7 @@ class Router:
                       if f"p0-of-{n}" in x.get("labels", []) and x.get("state") == "OPEN"
                       and x.get("status") in ("Queued", "Now"))
 
-    def split_nothing(self, n, worker, cards=None, refused=(), asked=0):
+    def split_nothing(self, n, worker, cards=None, refused=(), asked=0, overlaps=()):
         """#1745: a split that made no cards: remember the Plan comment it
         read, so no new split starts until that comment changes or
         ROUTE_SPLIT_BACKOFF_S (60 min) pass; one item per Plan comment.
@@ -3977,7 +3982,7 @@ class Router:
         if h not in (None, "none") and old.get("item") == h:
             print(f"split #{n} {worker}: found nothing again for this Plan comment; no new item")
             return
-        if self.split_empty(n, worker, refused, asked) and h not in (None, "none"):
+        if self.split_empty(n, worker, refused, asked, overlaps) and h not in (None, "none"):
             self.split_mem(n, {"plan": h, "t": int(time.time()), "item": h,
                                "sig": sig})
 
@@ -4014,7 +4019,7 @@ class Router:
             return now - int(m.get("t", 0)) < floor
         return True
 
-    def split_empty(self, n, worker, refused=(), asked=0):
+    def split_empty(self, n, worker, refused=(), asked=0, overlaps=()):
         """#1517: a split run that proposed no cards while workers still
         wait in p0-standby queues one secretary p0 item for the manager.
         Called once per ended run (split_check marks it done first).
@@ -4034,11 +4039,19 @@ class Router:
             return False
         try:
             head, why = f"P0 #{n}: split found nothing; write P0 cards", ""
+            parts = []
             if refused:  # #2447: say what the board refused, not "found nothing"
                 lst = "; ".join(f"{t} refused as twin of #{w}" for t, w in refused)
-                head = f"P0 #{n}: split made 0 of {asked}: {lst}"[:200]
+                parts.append(lst)
                 why = (f"The board refused as a twin: {lst}. Check the twin, then "
                        f"file with --not-twin or drop it. ")
+            if overlaps:  # #2660: name the overlap skips too
+                lst = "; ".join(f"{t} skipped, overlaps open PR {p}" for t, p in overlaps)
+                parts.append(lst)
+                why += (f"Skipped for a file overlap: {lst}. Wait for that PR to merge, "
+                        f"or drop the card from the Plan. ")
+            if parts:
+                head = f"P0 #{n}: split made 0 of {asked}: {'; '.join(parts)}"[:200]
             run(env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary")), "add-local", "p0",
                 head,
                 f"{why}The split run of {worker} proposed no cards while {', '.join(idle)} "
