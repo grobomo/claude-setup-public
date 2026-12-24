@@ -37,6 +37,35 @@ class Draft(unittest.TestCase):
         r = self.run_tool()
         self.assertEqual((r.returncode, r.stdout), (0, "Thanks, fixed.\n"))
 
+    def slow_fake(self, secs):
+        p = os.path.join(self.d, "claude")
+        with open(p, "w") as f:
+            f.write("#!/usr/bin/env python3\nimport time\ntime.sleep(%s)\nprint('Late.')\n" % secs)
+        os.chmod(p, 0o755)
+
+    def run_short_role(self):
+        role = json.load(open(ROLE))
+        role["time_limit_s"] = 1
+        rp = os.path.join(self.d, "role.json")
+        json.dump(role, open(rp, "w"))
+        env = {"PATH": self.d + ":/usr/bin:/bin", "DRAFT_CHECK_CMD": "/bin/true",
+               "DRAFT_ROLE_FILE": rp}
+        return subprocess.run(["python3", "-I", TOOL], input="x", env=env,
+                              capture_output=True, text=True)
+
+    def test_time_line_on_ok(self):
+        self.fake(0)
+        r = self.run_tool()
+        self.assertRegex(r.stderr, r"(?m)^draft time \d+ s ok$")
+
+    def test_time_line_then_cause_on_timeout(self):
+        self.slow_fake(5)
+        r = self.run_short_role()
+        self.assertEqual(r.returncode, 1)
+        lines = r.stderr.splitlines()
+        self.assertEqual(lines[0], "draft time 1 s timeout")
+        self.assertEqual(lines[-1], "draft-shadow-reply: claude timeout after 1 s")
+
     def test_failure_no_stdout(self):
         self.fake(3)
         r = self.run_tool()

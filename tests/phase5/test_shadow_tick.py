@@ -115,6 +115,17 @@ class Tick(unittest.TestCase):
         self.assertIn("draft failed item-7 try 1: draft-shadow-reply: claude exit 3: boom", out)
         self.assertNotIn("hello", out)
 
+    def test_draft_time_line_reaches_journal(self):
+        # #2751: the drafter's "draft time" stderr line is logged with the key
+        self.switch("shadow")
+        cmd = os.path.join(self.d, "draft")
+        with open(cmd, "w") as f:
+            f.write("#!/bin/sh\necho 'draft time 12 s ok' >&2\necho Thanks\n")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.tick()
+        self.assertIn("item-7 draft time 12 s ok", out.getvalue())
+
     def test_failed_draft_no_stderr(self):
         self.switch("shadow")
         out = self._failing("exit 4")

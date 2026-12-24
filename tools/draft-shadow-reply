@@ -15,6 +15,8 @@ Each refused draft logs one stderr line "draft N refused: " + the
 gate's first reason (#2714). Time (shadow_tick gives each call 390 s,
 #2696): draft 100 + check 90 + draft 100 + check 90 = 380 s at most.
 Measured 2026-12-24 (#2714), 13 drafts 12-40 s, 13 checks 2-49 s.
+Each claude call prints one stderr line "draft time N s ok" (or
+"timeout" / "exit C"), so the tick journal shows wall times (#2751).
 Env: DRAFT_ROLE_FILE (test override of the role file),
 DRAFT_CHECK_CMD (test override of tools/check-claims).
 """
@@ -23,6 +25,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROLE = os.environ.get("DRAFT_ROLE_FILE") or os.path.join(
@@ -95,15 +98,21 @@ def first_line(s):
 def draft(role, prompt):
     """One draft, or None on any failure (cause on stderr)."""
     limit = min(DRAFT_TIMEOUT_S, int(role.get("time_limit_s", 900)))
+    t0 = time.monotonic()
     try:
         r = subprocess.run(build_argv(role, prompt), capture_output=True,
                            text=True, timeout=limit)
     except subprocess.TimeoutExpired:
+        print("draft time %d s timeout" % (time.monotonic() - t0),
+              file=sys.stderr)
         fail("claude timeout after %d s" % limit)
         return None
     except (OSError, ValueError) as e:
         fail("cannot run claude: %s" % type(e).__name__)
         return None
+    print("draft time %d s %s" % (time.monotonic() - t0,
+          "ok" if r.returncode == 0 else "exit %d" % r.returncode),
+          file=sys.stderr)
     if r.returncode != 0:
         fail("claude exit %d: %s" % (r.returncode, last_line(r.stderr)))
         return None
