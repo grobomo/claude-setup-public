@@ -378,6 +378,56 @@ explained_by() {
   return 1
 }
 
+# sysusers_explains FILE DIR (#2603): succeed if a step ran
+# systemd-sysusers (directly, or a script that mentions it), the
+# start-of-window copy DIR/before/NAME exists, nothing was removed
+# or edited, and every added line names a group from a "g NAME" line
+# in $SYSUSERS_D, with locked gshadow fields and a fresh GID. Anything else
+# stays CHANGED. Symlinks never count. No env override: the caller's
+# environment must not pick the folder the root audit trusts.
+SYSUSERS_D=/etc/sysusers.d
+sysusers_explains() {
+  case "$1" in */group|*/gshadow) ;; *) return 1 ;; esac
+  b=$2/before/${1##*/}
+  [ -f "$b" ] && [ ! -L "$b" ] && [ -f "$1" ] && [ ! -L "$1" ] || return 1
+  ran=""
+  grep -qxF systemd-sysusers "$2/cmdwords.txt" 2>/dev/null && ran=1
+  if [ -z "$ran" ]; then
+    for c in $(sed -n 's/^== step [0-9]* ([^)]*): //p' "$2/run.log" 2>/dev/null | awk '{print $1}'); do
+      [ -f "$c" ] && [ ! -L "$c" ] && grep -q systemd-sysusers "$c" && { ran=1; break; }
+    done
+  fi
+  [ -n "$ran" ] || return 1
+  [ -d "$SYSUSERS_D" ] && [ ! -L "$SYSUSERS_D" ] || return 1
+  names=""
+  for f in "$SYSUSERS_D"/*.conf; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    names="$names $(awk '$1=="g" && $2 ~ /^[A-Za-z0-9_-]+$/ {print $2}' "$f" | tr '\n' ' ')"
+  done
+  [ -n "$names" ] || return 1
+  [ -z "$(grep -vxFf "$1" "$b")" ] || return 1
+  added=$(grep -vxFf "$b" "$1")
+  [ -n "$added" ] || return 1
+  case "$1" in
+    */gshadow)
+      # field 2 locked, fields 3 (admins) and 4 (members) empty
+      [ -z "$(printf '%s\n' "$added" | awk -F: 'NF != 4 || ($2 != "!" && $2 != "!*" && $2 != "*") || $3 != "" || $4 != ""')" ] || return 1 ;;
+    *)
+      # field 2 "x", GID a number above 0 that the before copy never uses
+      used=$(awk -F: '{print $3}' "$b")
+      printf '%s\n' "$added" | while IFS= read -r l; do
+        g=$(printf '%s\n' "$l" | awk -F: 'NF == 4 && $2 == "x" && $3 ~ /^[0-9]+$/ && $3 + 0 > 0 && $4 == "" {print $3 + 0}')
+        [ -n "$g" ] || { echo bad; continue; }
+        printf '%s\n' "$used" | grep -qxF "$g" && echo bad
+      done | grep -q . && return 1 ;;
+  esac
+  printf '%s\n' "$added" | while IFS= read -r l; do
+    [ -n "${l%%:*}" ] || { echo bad; continue; }
+    case " $names " in *" ${l%%:*} "*) ;; *) echo bad ;; esac
+  done | grep -q . && return 1
+  return 0
+}
+
 # planned_by_gsu_file FILE DIR (#279): succeed if FILE's sha256 is
 # the one a "$ gsu-file NAME SHA256 PATH" line of the plan pinned,
 # gsu's root-owned copy still has that hash, and a step that ran
@@ -447,6 +497,8 @@ audit() {
       [ -n "$(find "$f" -newer "$D/start.stamp" 2>/dev/null)" ] || continue
       if by=$(explained_by "$f" "$D/cmdwords.txt"); then
         echo "    changed (planned: $by): $f"
+      elif sysusers_explains "$f" "$D"; then
+        echo "    changed (planned: systemd-sysusers, groups from sysusers.d): $f"
       else echo "    CHANGED: $f"; fi
     done
     # #231 audit 840: a plain list of what exists, not a change.
@@ -640,6 +692,8 @@ UNITEOF
     # group is on its own run dir only, so a worker reads only its run.
     G=$(id -gn "$U")
     mkdir -p "$D"; chgrp "$G" "$D"; chmod 750 "$D"; cp "$P" "$D/plan.md"; touch "$D/start.stamp" "$D/run.log"
+    # #2603: start copies of the group files, so the audit can see what was added
+    mkdir -m 700 "$D/before"; cp /etc/group /etc/gshadow "$D/before/" 2>/dev/null
     echo "$U" > "$D/account"; chmod 644 "$D/account"
     chmod 644 "$D/plan.md" "$D/run.log"
     cp -r "$W/files" "$D/files"; chgrp "$G" "$D/files"; chmod 750 "$D/files"

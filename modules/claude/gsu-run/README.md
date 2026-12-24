@@ -87,6 +87,11 @@ How a window works:
    groupadd)"). Only changes no planned command explains say
    CHANGED and raise the alert. sudoers/authorized_keys always
    alert; "sh -c ..." never explains. Tests: test_audit_explain.sh
+   #2603: a step that ran systemd-sysusers (or a script that
+   mentions it) also explains /etc/group and /etc/gshadow, but only
+   if the window-start copy (before/) shows nothing removed and
+   every added line is a "g NAME" group in /etc/sysusers.d. Test:
+   tests/test_sudo_audit_sysusers_groups.sh
    v10 (#119): gsu-important is for awareness only ("IMPORTANT").
    Things you must do yourself go in `$ gsu-user-action TEXT`
    lines, one exact command each (not run): shown before "Type
