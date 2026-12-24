@@ -4,8 +4,9 @@ usage limits (#72, plan in wiki/plans/claude-usage.md).
 
 Claude Code runs this after replies and pipes a JSON object on stdin
 (code.claude.com/docs/en/statusline). We print one short line:
-    Opus 5.5 | 5h 23% | week 41% | effort high
-The effort part (#2773) comes from effort.level; Claude Code leaves it
+    Opus 5.5 | 5h 23% | week 41% | high
+The last part is the effort level (#2773: the level only, no word,
+to keep the line short); it comes from effort.level; Claude Code leaves it
 out when the model has no effort setting, and then so do we.
 and append the limits to a CSV, at most once per 10 minutes:
     epoch,five_hour_pct,seven_day_pct,seven_day_resets_at
@@ -37,7 +38,7 @@ def main():
     show = lambda v: "?" if v is None else f"{v:.0f}%"
     e = d.get("effort")
     eff = e.get("level") if isinstance(e, dict) else None
-    eff_part = f" | effort {eff}" if isinstance(eff, str) and eff else ""
+    eff_part = f" | {eff}" if isinstance(eff, str) and eff else ""
     print(f"{model} | 5h {show(h5)} | week {show(wk)}{eff_part}")
     if h5 is None and wk is None:
         return
