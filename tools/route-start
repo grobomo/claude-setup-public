@@ -291,6 +291,22 @@ def effort():
 UNITS = "modules/claude/continuous-work/install-worker-user-units.sh"
 
 
+def write_effort(worker, eff):
+    """#2796: STATE_DIR/status/WORKER.effort = {"time","level"}, written
+    atomically (tmp + rename), for the app's status block. level is the
+    value passed to --effort, or "default" when there is no flag.
+    Never fails the run."""
+    d = os.path.join(os.environ.get("STATE_DIR") or STATE, "status")
+    p = os.path.join(d, worker + ".effort")
+    try:
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        with open(p + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({"time": time.time(), "level": eff or "default"}, f)
+        os.replace(p + ".tmp", p)
+    except OSError as x:
+        print(f"route-start: no effort file: {x}", file=sys.stderr)
+
+
 def run_script(adj, eff=""):
     """The bash -lc script that starts claude. With adj it is run through
     `choom -n ADJ --` (util-linux). No choom on the worker's PATH: start
@@ -997,8 +1013,10 @@ def launch(worker, key, text, held_ids=""):
                  " --slice=claude-workers.slice"
                  f" --unit=route-{n}-{int(time.time())}")
     aw = os.environ.get("AS_WORKER") or os.path.join(HERE, "as-worker")
+    eff = effort()
+    write_effort(worker, eff)  # #2796
     cmd = shlex.split(scope) + [aw, worker, f"route-{n}",
-           "bash", "-lc", run_script(oom_adj(), effort())]
+           "bash", "-lc", run_script(oom_adj(), eff)]
     env = dict(os.environ)
     # #317: a router run from a shell without XDG_RUNTIME_DIR made
     # systemd-run --user fail at once ("user scope bus"), and the

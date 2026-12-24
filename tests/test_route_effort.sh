@@ -71,6 +71,13 @@ check "junk (shell text) (E5): no flag, logged, no injection" \
 go ROUTE_EFFORT=xhigh ROUTE_OOM_ADJ=
 check "xhigh, choom off (E6): --effort xhigh" \
   'grep -q -- "--effort xhigh\$" "$A"'
+EF=$T/st/status/claude2.effort
+go
+check "effort file: low when ROUTE_EFFORT unset (#2796)" \
+  'grep -q "\"level\": \"low\"" "$EF" && grep -q "\"time\"" "$EF"'
+go ROUTE_EFFORT=off
+check "effort file: default when off (#2796)" \
+  'grep -q "\"level\": \"default\"" "$EF" && [ ! -e "$EF.tmp" ]'
 go
 check "start script runs clean-own-tmp.sh (#1986)" \
   'grep -q "clean-own-tmp.sh" "$T/aw.log"'
