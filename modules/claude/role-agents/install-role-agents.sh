@@ -13,10 +13,11 @@ D=$(cd "$(dirname "$0")" && pwd)
 UNIT_DIR=${UNIT_DIR:-$HOME/.config/systemd/user}
 STATE_DIR=${STATE_DIR:-$HOME/.local/state/claude-setup}
 SYSTEMCTL=${SYSTEMCTL:-systemctl}
-NAMES="role-agent-planner"
+NAMES=""
 # Folded into ci-health.timer (#1889) and into the clock (#2529): an
 # install over an old one stops and removes these units.
-RETIRED="watch-ci-failures role-agent-ci finish-deploy-requests"
+# role-agent-planner: the clock since #2611.
+RETIRED="watch-ci-failures role-agent-ci finish-deploy-requests role-agent-planner"
 # The shipped units point at ~/claude-setup; use this checkout instead.
 OLD='%h/claude-setup/modules/claude/role-agents'
 # Units may name the repo root: rewrite that too.
