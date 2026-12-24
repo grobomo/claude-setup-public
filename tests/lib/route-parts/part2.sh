@@ -408,6 +408,14 @@ chk "P29 .ok for an older head -> still changes (#879)" '[ "$OUT" = True ]'
 rm -f "$T/rev/"*
 CM="[$ASK,$(cm 2026-12-14T06:10:00Z "Manager: OK on abcdef1"),$(cm 2026-12-14T06:11:00Z "[L4 claude] Manager: OK (head abcdef1)")]" gh9
 chk "P29b OK comments but no .ok -> still changes (#879)" '[ "$OUT" = True ]'
+# #2583: the .ok clears the send-back only when written after it (ask at 06:00Z)
+: >"$T/rev/pr-9-abcdef123456.ok"; touch -d 2026-12-14T05:59:58Z "$T/rev/pr-9-abcdef123456.ok"
+CM="[$ASK]" gh9
+chk "P29c .ok older than the send-back -> still changes (#2583)" '[ "$OUT" = True ]'
+touch -d 2026-12-14T06:00:05Z "$T/rev/pr-9-abcdef123456.ok"
+CM="[$ASK]" gh9
+chk "P29d .ok newer than the send-back -> no changes (#2583)" '[ "$OUT" = False ]'
+rm -f "$T/rev/"*
 gv 2026-12-14T05:40:00Z; echo "not json" >"$T/view.json"; GH=$T/bin/gh BOARD_CONFIG=$T/board.env ROUTE_OWNER=me "$RP" claude2 18 >"$T/o" 2>&1; rc=$?
 chk "P27 bad view output -> changes false, still exit 0" '[ $rc = 0 ] && [ -e "$T/view-args" ] && grep -q "changes.: false" "$T/o"'
 rm -f "$T/view.json"
