@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 import unittest
+os.environ["HUB_AGENT_TOKEN"] = "pain-standin"  # test-mode hub: the token names the agent (#2649)
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 STANDIN = os.path.join(REPO, "modules", "runner", "pain-standin")

@@ -291,6 +291,9 @@ def suite_env(home, tmp):
     # #1999: a test that reaches the real pain hub fails its suite.
     env.setdefault("PAIN_CMD", os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "fail-loud-pain-raise"))
+    # #2649: clients default to this account's hub token; a test that falls
+    # through to the live hub socket gets no token, so it never writes there.
+    env.setdefault("HUB_TOKEN_FILE", os.path.join(tmp, "no-hub-token"))
     if env.get("RUN_LOCAL_TESTS_REAL_HOME") != "1":
         env.update(HOME=home, XDG_CONFIG_HOME=home + "/.config",
                    XDG_STATE_HOME=home + "/.local/state",

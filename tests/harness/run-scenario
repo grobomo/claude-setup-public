@@ -71,6 +71,7 @@ T=$(mktemp -d) || exit 1
 cleanup() { [ -f "$T/hub.pid" ] && kill -9 "$(cat "$T/hub.pid")" 2>/dev/null; rm -rf "$T"; rm -f "$slot_dir/slots/scenario-$$.pid"; }
 trap cleanup EXIT
 export HUB_CLOCK_FILE=$T/clock HUB_SOCK=$T/hub.sock FAKE_GH_DIR=$scn FAKE_GH_LOG=$T/gh.log HARNESS_DIR=$here
+export HUB_AGENT_TOKEN=${HUB_AGENT_TOKEN:-harness}  # test-mode hub: clients read the token from here (#2649)
 mkdir "$T/bin" && ln -s "$here/fake-gh" "$T/bin/gh" && ln -s "$here/fake-claude" "$T/bin/claude"
 export PATH=$T/bin:$PATH
 # shellcheck source=clock.sh

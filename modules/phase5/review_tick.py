@@ -156,7 +156,7 @@ def main():
         return 2
     if live.cutover.get(rs.PAIR) != "shadow":
         return 0
-    hub = live.HubClient(os.environ["HUB_SOCKET"], token="review-shadow")
+    hub = live.HubClient(os.environ["HUB_SOCKET"])
     rows = tick(hub, int(time.time()), login=os.environ.get("PHASE5_MANAGER_LOGIN"), repo=repo)
     print("review shadow tick: %d new ledger rows" % len(rows))
     return 0

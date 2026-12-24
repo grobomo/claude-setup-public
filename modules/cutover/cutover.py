@@ -10,7 +10,11 @@ import http.client
 import json
 import os
 import socket
+import sys
 import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hub"))
+import client_env  # noqa: E402  the account token and socket (#2649)
 
 PAIRS = ("replies", "review", "builds", "board")
 WORDS = ("old", "shadow", "new", "retired")
@@ -59,9 +63,9 @@ def _journal(sock, entry):
     c = C("localhost")
     try:
         c.request("POST", "/journal", body=json.dumps(entry),
-                  headers={"X-Agent-Token": "cutover", "Content-Type": "application/json"})
+                  headers={"X-Agent-Token": client_env.token(), "Content-Type": "application/json"})
         return c.getresponse().status == 201
-    except OSError:
+    except (OSError, http.client.HTTPException, client_env.ClientEnvError):
         return False
     finally:
         c.close()
@@ -70,7 +74,9 @@ def _journal(sock, entry):
 def set_word(pair, word, state=None, sock=None):
     """Write the switch atomically (temp file + rename), then journal it.
     Returns "journal" if the hub took the entry, else "spool" (a line in cutover/spool.jsonl).
-    The switch is written first: a hub outage never blocks a switch-back."""
+    The switch is written first: a hub outage never blocks a switch-back.
+    Socket: sock, else CUTOVER_HUB_SOCKET, else client_env.socket_path().
+    Spooled lines go to the hub first, in order; each one taken leaves the spool (#2649)."""
     _check_pair(pair)
     if word not in WORDS:
         raise ValueError("unknown word %r (use one of %s)" % (word, ", ".join(WORDS)))
@@ -85,13 +91,35 @@ def set_word(pair, word, state=None, sock=None):
     os.rename(tmp, os.path.join(d, pair))
     entry = {"task": "cutover:" + pair, "type": "cutover",
              "body": {"pair": pair, "from": prev, "to": word, "at": int(time.time())}}
-    sock = sock or os.environ.get("CUTOVER_HUB_SOCKET")
-    if sock and _journal(sock, entry):
+    sock = sock or os.environ.get("CUTOVER_HUB_SOCKET") or client_env.socket_path()
+    path = os.path.join(d, SPOOL)
+    tried = not os.path.exists(path)  # no spool: nothing to send first
+    if tried and _journal(sock, entry):
         return "journal"
-    with open(os.path.join(d, SPOOL), "a") as f:
+    with open(path, "a+") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
-        f.write(json.dumps(entry, sort_keys=True) + "\n")
-    return "spool"
+        f.seek(0)
+        old = f.read().splitlines()
+        keep, up = [], True
+        for line in old:
+            if up:
+                try:
+                    if _journal(sock, json.loads(line)):
+                        continue
+                    up = False
+                except ValueError:
+                    pass  # a broken line stays for a person to read; it never blocks the rest
+            keep.append(line)
+        if up and not tried and _journal(sock, entry):
+            how = "journal"
+        else:
+            keep.append(json.dumps(entry, sort_keys=True))
+            how = "spool"
+        if keep != old:
+            f.seek(0)
+            f.truncate()
+            f.write("".join(k + "\n" for k in keep))
+    return how  # an empty spool file stays: unlinking it could lose a racing append
 
 
 def guard(pair, who, what, state=None):
@@ -190,14 +218,14 @@ def _hub(sock, method, path, body=None):
     c = C("localhost")
     try:
         c.request(method, path, body=None if body is None else json.dumps(body),
-                  headers={"X-Agent-Token": "cutover", "Content-Type": "application/json"})
+                  headers={"X-Agent-Token": client_env.token(), "Content-Type": "application/json"})
         r = c.getresponse()
         raw = r.read()
         try:
             return r.status, json.loads(raw) if raw else None
         except ValueError:
             return r.status, None
-    except OSError:
+    except (OSError, client_env.ClientEnvError):
         return 0, None
     finally:
         c.close()

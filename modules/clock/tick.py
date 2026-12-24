@@ -11,6 +11,9 @@ Time comes only from GET /time (contract rule 5), never the local clock.
 a repeated or replayed tick sends nothing new.
 """
 import http.client, json, os, socket, sys
+import sys as _sys
+_sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hub"))
+import client_env  # noqa: E402  the account token and socket (#2649)
 
 # share of the deadline used -> (label for the key, kind)
 THRESHOLDS = (0.5, 0.8, 1.0, 2.0)
@@ -23,13 +26,14 @@ class HubError(Exception):
 class Hub:
     """Tiny HTTP-over-Unix-socket client. call() returns parsed JSON or raises HubError."""
 
-    def __init__(self, sock, token="clock"):
+    def __init__(self, sock, token=None):
+        """token overrides the account token (client_env.token(), read per call)."""
         self.sock, self.token = sock, token
 
     def call(self, method, path, body=None, key=None):
         c = http.client.HTTPConnection("localhost", timeout=10)
         c.connect = lambda: self._connect(c)
-        headers = {"X-Agent-Token": self.token, "Content-Type": "application/json"}
+        headers = {"X-Agent-Token": self.token or client_env.token(), "Content-Type": "application/json"}
         if key:
             headers["Idempotency-Key"] = key
         try:

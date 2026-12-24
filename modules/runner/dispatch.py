@@ -66,8 +66,10 @@ def start_run_task(a, task, lease, role, seq):
     os.makedirs(runs, exist_ok=True)
     run_dir = os.path.join(runs, "%s-%d" % (task["id"], seq))
     argv = [sys.executable, "-I", a.run_task, "--task", task["id"], "--lease", lease["id"],
-            "--role", role, "--sock", a.sock, "--run-dir", run_dir, "--token", a.token,
+            "--role", role, "--sock", a.sock, "--run-dir", run_dir,
             "--roles-dir", a.roles_dir]
+    if a.token:  # default: run-task reads the account token itself (#2649)
+        argv += ["--token", a.token]
     if a.ttl:
         argv += ["--ttl", str(a.ttl)]
     with open(run_dir + ".log", "ab") as log:
@@ -136,7 +138,7 @@ def main(argv=None):
         os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "claude-runner"))
     ap.add_argument("--role", default="builder")
     ap.add_argument("--ttl", type=int)
-    ap.add_argument("--token", default="runner")
+    ap.add_argument("--token", default=None)
     ap.add_argument("--run-task", default=os.path.join(HERE, "run-task"))
     ap.add_argument("--roles-dir", default=os.path.join(HERE, "roles"))
     a = ap.parse_args(argv)

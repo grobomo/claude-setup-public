@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
+os.environ["HUB_AGENT_TOKEN"] = "replies-live"  # test-mode hub: the token names the agent (#2649)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..")

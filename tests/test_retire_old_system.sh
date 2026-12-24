@@ -7,9 +7,10 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
 # a copy of the tree the script needs: the real cutover tool, a fake measure
-F=$T/root; mkdir -p "$F/modules/cutover" "$F/tools" "$T/units" "$T/st" "$T/home/.claude"
+F=$T/root; mkdir -p "$F/modules/cutover" "$F/modules/hub" "$F/tools" "$T/units" "$T/st" "$T/home/.claude"
 cp "$ROOT/modules/cutover/retire-old-system.sh" "$F/modules/cutover/"
 cp "$ROOT/modules/cutover/cutover.py" "$F/modules/cutover/"
+cp "$ROOT/modules/hub/client_env.py" "$F/modules/hub/"
 cp "$ROOT/tools/cutover" "$F/tools/"
 printf '#!/bin/bash\n[ -f %s/clean ]\n' "$T" >"$F/tools/phase5-measure"
 printf 'wake.timer\nroute.timer\ngone.timer\nold.timer\n' >"$T/timers"
@@ -100,8 +101,11 @@ for m in "" --dry-run --undo; do
   check "manager unreachable ($m run): refused, nothing changed" '[ $rc = 1 ] && echo "$out" | grep -q "^refused: cannot reach .*systemd user manager" && ! echo "$out" | grep -q absent && [ ! -f "$T/st/retire-old-system.disabled" ] && [ ! -f "$T/calls" ] && grep -q keep-working "$RETIRE_SETTINGS" && [ ! -e "$RETIRE_SETTINGS.bak-retire" ]'
 done
 
-# the pinned list is the inventory's fold/retire set
+# every fold/retire timer still in the tree is pinned. The list also keeps
+# units folded into clock jobs whose .timer file left the tree (#2545,
+# #2599): installed copies on hosts still need disabling (#2649).
 inv=$("$ROOT/tools/inventory-timers" --plan | sed 's/.*now //' | sort)
-check "retire-timers.txt matches inventory-timers --plan" '[ "$inv" = "$(sort "$ROOT/modules/cutover/retire-timers.txt")" ]'
+miss=$(comm -23 <(printf '%s\n' "$inv") <(sort "$ROOT/modules/cutover/retire-timers.txt"))
+check "inventory-timers --plan is in retire-timers.txt" '[ -n "$inv" ] && [ -z "$miss" ]'
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
