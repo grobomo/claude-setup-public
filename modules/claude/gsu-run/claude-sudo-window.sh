@@ -685,13 +685,20 @@ UNITEOF
     # v6: a stop file left from before must not stop this run
     STOP=$H/.local/state/claude-setup/$STOP_NAME; as_user rm -f "$STOP"
     [ "$ans" = yes ] || { box "Stopped. Nothing changed."; exit 3; }
-    ts=$(date +%Y%m%d-%H%M%S); start=$(date +%s); D=$LOGROOT/$ts
+    # #2671: never reuse a run dir: plain mkdir, new second on a clash
+    D=""
+    for _try in 1 2 3 4 5; do
+      ts=$(date +%Y%m%d-%H%M%S); start=$(date +%s)
+      if mkdir "$LOGROOT/$ts" 2>/dev/null; then D=$LOGROOT/$ts; break; fi
+      sleep 1
+    done
+    [ -n "$D" ] || { box "Stopped: no free run dir after 5 tries. No grant."; exit 1; }
     # v6: Claude's group may READ the log live (watch), never write:
     # dirs root-owned 750 root:GROUP, files root-owned. used-plans: 600.
     # v13: the log root stays root:root 711 (set above); the account's
     # group is on its own run dir only, so a worker reads only its run.
     G=$(id -gn "$U")
-    mkdir -p "$D"; chgrp "$G" "$D"; chmod 750 "$D"; cp "$P" "$D/plan.md"; touch "$D/start.stamp" "$D/run.log"
+    chgrp "$G" "$D"; chmod 750 "$D"; cp "$P" "$D/plan.md"; touch "$D/start.stamp" "$D/run.log"
     # #2603: start copies of the group files, so the audit can see what was added
     mkdir -m 700 "$D/before"; cp /etc/group /etc/gshadow "$D/before/" 2>/dev/null
     echo "$U" > "$D/account"; chmod 644 "$D/account"
