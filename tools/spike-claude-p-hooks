@@ -1,0 +1,38 @@
+#!/bin/bash
+# Spike (#2716): which hooks fire under `claude -p`?
+# Runs ONE tiny `claude -p` call in a temp dir with a temp settings
+# file holding one logging hook per event, then prints each event as
+# "fired" or "not fired". Read-only: touches only its temp dir.
+# User/project settings are skipped (--setting-sources local in an
+# empty dir), so only the spike's hooks run.
+# Usage: tools/spike-claude-p-hooks   (CLAUDE=path to override binary)
+set -u
+CLAUDE=${CLAUDE:-claude}
+EVENTS="SessionStart UserPromptSubmit PreToolUse PostToolUse Stop"
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+LOG=$T/fired.log
+: >"$LOG"
+# One hook per event: append the event name to the log.
+{
+  printf '{"hooks":{'
+  sep=
+  for e in $EVENTS; do
+    printf '%s"%s":[{"matcher":"","hooks":[{"type":"command",' "$sep" "$e"
+    printf '"command":"echo %s >> %s"}]}]' "$e" "$LOG"
+    sep=,
+  done
+  printf '}}\n'
+} >"$T/settings.json"
+echo "claude: $("$CLAUDE" --version 2>&1 | head -1)"
+echo "date: $(date -u +%Y-%m-%d)"
+# The prompt asks for one Bash call so the tool hooks get a chance.
+(cd "$T" && "$CLAUDE" -p --setting-sources local \
+  --settings "$T/settings.json" --allowedTools 'Bash(true)' \
+  --max-turns 3 'Run the shell command: true. Then reply ok.' \
+  </dev/null >"$T/out.txt" 2>&1)
+echo "claude -p exit: $?"
+for e in $EVENTS; do
+  if grep -qx "$e" "$LOG"; then echo "$e: fired"
+  else echo "$e: not fired"; fi
+done
