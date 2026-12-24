@@ -182,13 +182,12 @@ v "changes, no fix" '{"verdict":"changes","fixes":[]}'
 v "URL outside repo" '{"verdict":"changes","fixes":["see https://evil.example/x"]}'
 v "www link" '{"verdict":"changes","fixes":["see www.evil.example"]}'
 v "lookalike repo URL" '{"verdict":"changes","fixes":["https://github.com/o/pevil/x"]}'
-v "@mention" '{"verdict":"changes","fixes":["ping @someone"]}'
 v "token shape" '{"verdict":"changes","fixes":["use ghp_abcdefghij1234"]}'
 v "token=" '{"verdict":"changes","fixes":["set token=abc"]}'
 v "home path" '{"verdict":"changes","fixes":["edit /home/x/f"]}'
 v "non-ASCII" '{"verdict":"changes","fixes":["café"]}'
 v "newline" '{"verdict":"changes","fixes":["a\nb"]}'
-v "too long" "{\"verdict\":\"changes\",\"fixes\":[\"$(printf 'a%.0s' $(seq 401))\"]}"
+v "only blank fixes" '{"verdict":"changes","fixes":["  ",""]}'
 v "not a string" '{"verdict":"changes","fixes":[5]}'
 reset; raw '{"verdict":"changes","fixes":["see https://github.com/o/p/blob/main/x"]}'; run 12
 t "V repo URL allowed" 'rc 0'
@@ -222,15 +221,25 @@ t "B diff truncated" 'rc 0 && grep -q "diff truncated by the review tool" "$T/cl
 
 
 # ---- #569: refusal reason kept; too long = one more ask ----
-reset; raw '{"verdict":"changes","fixes":["ping @someone"]}'; run 12
-t "W1 refusal reason kept" 'rc 3 && [ "$(cat "$RF")" = "(at) in a fix" ] && [ "$(ncalls)" = 1 ]'
-L=$(printf 'a%.0s' $(seq 401))
-reset; raw "{\"verdict\":\"changes\",\"fixes\":[\"$L\"]}"
+reset; raw '{"verdict":"changes","fixes":["see www.evil.example"]}'; run 12
+t "W1 refusal reason kept" 'rc 3 && [ "$(cat "$RF")" = "URL outside the repo" ] && [ "$(ncalls)" = 1 ]'
+reset; raw '{"verdict":"changes","fixes":[5]}'
 printf '{"is_error":false,"structured_output":{"verdict":"changes","fixes":["short fix"]}}\n' >"$T/claude.out2"; run 12
-t "W2 too long: asked again, short fix kept" 'rc 0 && [ "$(ncalls)" = 2 ] && grep -qx "1. short fix" "$F" && [ ! -e "$RF" ]'
+t "W2 not a string: asked again, short fix kept" 'rc 0 && [ "$(ncalls)" = 2 ] && grep -qx "1. short fix" "$F" && [ ! -e "$RF" ]'
 t "W2 second ask states the cap" 'grep -q "at most 400 characters" "$T/claude.args"'
+reset; raw '{"verdict":"changes","fixes":[5]}'; run 12
+t "W3 still not a string: rc 3, reason kept" 'rc 3 && [ "$(ncalls)" = 2 ] && [ "$(cat "$RF")" = "fix is not a string" ]'
+
+# ---- #2795: an overlong fix is cut, not refused ----
+L=$(printf 'a%.0s' $(seq 600))
 reset; raw "{\"verdict\":\"changes\",\"fixes\":[\"$L\"]}"; run 12
-t "W3 still too long: rc 3, reason kept" 'rc 3 && [ "$(ncalls)" = 2 ] && [ "$(cat "$RF")" = "empty or too long fix" ]'
+t "X1 600-char fix kept as 400 ending ..." 'rc 0 && [ "$(ncalls)" = 1 ] && [ ! -e "$RF" ] && [ "$(grep "^1\. " "$F" | cut -c4- | tr -d "\n" | wc -c)" = 400 ] && grep -q "^1\. a*\.\.\.$" "$F"'
+t "X1 file says one fix was cut" 'grep -qx "1 fix(es) cut to 400 characters by the review tool." "$F"'
+reset; raw '{"verdict":"changes","fixes":["ping @someone"]}'; run 12
+t "X2 @ written as (at)" 'rc 0 && grep -qx "1. ping (at)someone" "$F" && ! grep -q "cut to" "$F"'
+reset; raw '{"verdict":"changes","fixes":["  ","real fix"]}'; run 12
+t "X3 blank fix dropped" 'rc 0 && grep -qx "1. real fix" "$F" && ! grep -q "^2\. " "$F"'
+t "X4 schema caps each fix" 'grep -q "\"maxLength\": 400" "$T/claude.args"'
 reset; mkdir -p "$T/out"; echo old >"$RF"; run 12
 t "W4 ok run clears an old .refused" 'rc 0 && [ ! -e "$RF" ]'
 reset; mkdir -p "$T/out"; echo old >"$RF"; echo 1 >"$T/claude.rc"; run 12
