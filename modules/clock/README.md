@@ -52,6 +52,7 @@ Every tracked top-level part of this module (a test checks the list):
 - `clock-failed.service`: the `OnFailure=` unit.
 - `clock.service.d/`: the `jobs.conf` drop-in that points the tick at `jobs.d/`. Has its own README.
 - `user-jobs.d/`: jobs that run as the claude account, by `jobs.py --run-due` from `cleanups.timer` (#2536). Has its own README.
+- `user-jobs-fast.d/`: the 1-minute lane, user jobs that need a period under 15 min (deadline-tick, secretary), run first by `cleanups.timer` (decision 0198). Has its own README.
 
 Tests: `bash tests/test_clock_hub_readme.sh`, `bash tests/test_infra_readme_parts.sh`.
 
