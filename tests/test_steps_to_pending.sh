@@ -13,6 +13,7 @@ cat >"$T/bin/gh" <<EOF2
 #!/bin/bash
 echo "\$*" >>"$T/gh.log"
 [ "\$1" = api ] && { cat "$T/files.json"; exit \${GH_RC:-0}; }
+[ "\$1 \$2" = "pr list" ] && { cat "$T/prlist.json"; exit \${PRL_RC:-0}; }
 [ "\$1" = pr ] && { cat "$T/pv.json"; exit 0; }
 exit 1
 EOF2
@@ -87,6 +88,7 @@ touch "$T/r/wiki/queue/123.steps" "$T/r/wiki/queue/124.steps" "$T/r/wiki/queue/1
 git -C "$T/r" add -A; git -C "$T/r" commit -qm x
 mkdir -p "$T/r/tools"; cp "$T/tools/steps-to-pending" "$T/r/tools/"
 RUN="$T/r/tools/steps-to-pending"
+echo '[]' >"$T/prlist.json"
 out=$(cd "$T/r" && GH="$T/bin/gh" BOARD="$T/bin/board" python3 -I "$RUN" --scan --ref main 2>&1)
 case "$out" in *"#123: has wiki/queue/123.steps but is in [Verify]"*"#126"*) echo "ok   scan warns for 123 and 126";; *) echo "FAIL scan: $out"; fail=1;; esac
 case "$out" in *124*|*125*) echo "FAIL scan names a pending/closed card: $out"; fail=1;; *) echo "ok   scan skips pending and closed";; esac
@@ -94,5 +96,22 @@ grep -q "^move" "$T/board.log" && { echo "FAIL scan moved without --fix"; fail=1
 GH="$T/bin/gh" BOARD="$T/bin/board" python3 -I "$RUN" --scan --fix --ref main >/dev/null 2>&1
 moved "scan --fix moves 123" 123
 moved "scan --fix moves 126" 126
+# #2700: an open retire PR covers 126: leave it alone
+rm -f "$T/board.log"
+echo '[{"number":55,"headRefName":"retire-steps-9-126-20261224010101"}]' >"$T/prlist.json"
+out=$(cd "$T/r" && GH="$T/bin/gh" BOARD="$T/bin/board" python3 -I "$RUN" --scan --fix --ref main 2>&1)
+case "$out" in *"#126: retire PR 55 open, left alone"*) echo "ok   retire PR: 126 left alone";; *) echo "FAIL retire msg: $out"; fail=1;; esac
+grep -q "^move 126" "$T/board.log" && { echo "FAIL moved 126 under retire PR"; fail=1; }
+moved "retire PR for 126: 123 still moves" 123
+# no retire PR (other head): moves as before
+rm -f "$T/board.log"
+echo '[{"number":56,"headRefName":"claude3/1-x"}]' >"$T/prlist.json"
+(cd "$T/r" && GH="$T/bin/gh" BOARD="$T/bin/board" python3 -I "$RUN" --scan --fix --ref main >/dev/null 2>&1)
+moved "no retire PR: 126 moves" 126
+# PR list unreadable: nothing moves, rc 1, one stderr line
+rm -f "$T/board.log"
+out=$(cd "$T/r" && PRL_RC=1 GH="$T/bin/gh" BOARD="$T/bin/board" python3 -I "$RUN" --scan --fix --ref main 2>&1); rc=$?
+[ "$rc" = 1 ] && [ "$(echo "$out" | wc -l)" = 1 ] && echo "ok   unreadable PR list: rc 1, one line" || { echo "FAIL unreadable: rc $rc $out"; fail=1; }
+unmoved "unreadable PR list: no move"
 echo "fail=$fail"
 [ "$fail" = 0 ]
