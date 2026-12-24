@@ -1,0 +1,12 @@
+#!/bin/bash
+# import-board-to-hub: the day-1 board import in one run, and T0 for the follower (#2681, part of #1728).
+# Usage: import-board-to-hub [--dry-run] [--socket PATH] [--repo OWNER/REPO]
+# Reads the board (read only), writes the hub, and only after a clean verify writes T0 to
+# ~/.local/state/claude-hub/board-follow.since. An existing state file: it stops, changes nothing.
+# Logic: modules/ingest/board_day1.py. Steps: wiki/howto/start-phase5-shadow.md (Step 1b).
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+[ -f "$HOME/.config/claude-setup/board.env" ] && . "$HOME/.config/claude-setup/board.env"
+args=("$@")
+case " $* " in *" --repo "*) ;; *) args+=(--repo "${REPO:?no REPO: set it in board.env or pass --repo}") ;; esac
+exec /usr/bin/python3 -I "$here/../modules/ingest/board_day1.py" --board-cmd "$here/board" "${args[@]}"

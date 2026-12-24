@@ -1,0 +1,4 @@
+# Lesson: the follower and verify read the column as None, so a day-1 importer must read it itself (#2681)
+Topics: board-and-github testing
+
+`follow.read_board` (REST issues) has no column, so `verify.py` and `follow.py follow` compare the board's column None with the hub. A day-1 tool that stored the real column would fail its own verify. `tools/import-board-to-hub` (modules/ingest/board_day1.py) reads the column from `board cards-json` and passes its own reader to `follow.catchup` and `verify.verify` (both take a `reader`), so it does not edit them. Open: the running follower still reads column None and will journal it back; a follow-up on #1728 should give `read_board` the column. Test the all-or-nothing state file with a fake board that changes a column between the catch-up and the verify read.
