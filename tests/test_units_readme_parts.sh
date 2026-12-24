@@ -6,7 +6,6 @@
 D=${ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 LIST='
 modules/runner
-modules/runner/units
 modules/runner/roles
 modules/phase5
 modules/phase5/units

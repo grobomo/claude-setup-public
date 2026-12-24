@@ -26,7 +26,6 @@ Nothing is installed (see Units and status), so start with the tests and one pas
 - `pain-standin`: stand-in pain receiver; writes one spool line per new pain case until the real responder replaces it.
 - `slots.json`: limiter numbers and the worker account slots.
 - `roles/`: one JSON per role (builder, planner, reporter, reviewer, secretary): claude argv and limits.
-- `units/`: systemd units for the planner run.
 - `runner.service.draft`, `runner.timer.draft`: dispatcher units, one pass per minute.
 
 ## Order of a task run
@@ -63,4 +62,4 @@ The how-to above has the five exit scenarios and the tests.
 Not installed. Every unit is a draft and installing it is a manager step.
 
 - `runner.service.draft` and `runner.timer.draft`: the `.draft` suffix means not installed; install drops it.
-- `units/planner-run.service` and `units/planner-run.timer`: a draft too, though not named `.draft`; checks every 5 min.
+- `start-planner-run` runs from the clock user job `modules/clock/user-jobs.d/planner-run` every 15 min (#2620); its old timer drafts are gone.
