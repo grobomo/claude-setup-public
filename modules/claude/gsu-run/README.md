@@ -247,7 +247,7 @@ no gsu process runs (a gsu-ask may wait on you longer).
 
     sh install-watch-gsu-runs.sh   # remove the old minute timer (install nothing)
 
-Check: `python3 -I modules/clock/jobs.py --list-jobs` with CLOCK_JOBS_DIR set to the user-jobs.d dir.
+Check: `bash tests/test_clock_job_claude_watch_gsu_runs.sh`.
 The item names every plan title and #N in a stacked plan.md.
 Test: tests/test_watch_gsu_runs.sh (fake logs + fake secretary).
 
