@@ -9,6 +9,7 @@ Status: phase 1, the CI failure watcher (#983); phases 2 and 3, the runner with 
 One bullet per file or folder here.
 
 - `README.md`: this page.
+- `close-recovered-ci-cards.py`: finishes the CI role's infra and flake cards once their job passed 3 times on main since (clock job `close-recovered-ci-cards`, hourly, #2741). Test: `bash tests/test_close_recovered_ci_cards.sh`.
 - `file-role-cards.py`: files a role agent's cards on the board (Filing below).
 - `install-role-agents.sh`: installs and uninstalls the units (First-time setup).
 - `refill-backlog-from-plans.py`: the planner, no LLM (Planner below).

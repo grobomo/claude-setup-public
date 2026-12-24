@@ -1,0 +1,8 @@
+#!/bin/bash
+# Clock user job (#2741, part of #1728): the CI role finishes its own infra and flake cards once the job passed 3 times on main since (close-recovered-ci-cards.py), every hour.
+here=$(cd "$(dirname "$0")" && pwd)
+r=$here/../../claude/role-agents
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+mkdir -p "$HOME/.cache"
+cd "$r" || exit 1
+exec /usr/bin/flock -n "$HOME/.cache/close-recovered-ci-cards.lock" /usr/bin/python3 -I "$r/close-recovered-ci-cards.py"
