@@ -7,7 +7,10 @@ S=${STATE_DIR:-$HOME/.local/state/claude-setup}
 D=$S/kept-output
 mkdir -p "$D" || exit 2
 F=$(mktemp "$D/$(date +%Y%m%d-%H%M%S)-XXXXXX.txt") || exit 2
-{ printf '$ %s\n' "$*"; "$@" 2>&1; echo "exit: $?"; } >"$F"
+# A last line without a newline would swallow "exit: N": add one (#2680).
+{ printf '$ %s\n' "$*"; "$@" 2>&1; rc=$?
+  [ -z "$(tail -c1 "$F")" ] || echo
+  echo "exit: $rc"; } >"$F"
 rc=$(tail -1 "$F"); rc=${rc#exit: }
 cat "$F" >&2
 echo "$F"
