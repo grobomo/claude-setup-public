@@ -1,0 +1,33 @@
+#!/bin/bash
+# route-start park step (#2647, #2703): park a stale dirty checkout
+# (stash -u, then detach at origin/main). Never reset or delete.
+# Usage: route-start-park LIMIT_S   (run in the checkout)
+#  - an untracked directory holding a .git entry (a nested checkout) is
+#    not dirt: a tree with only those is clean, no stash entry.
+#  - on a branch: park when the last commit is over a day old.
+#  - on a detached HEAD: park when the newest dirty path is over
+#    LIMIT_S + 60 s old (a path that no longer exists counts as old).
+lim=${1:-3600}
+now=$(date +%s); newest=0; dirty=0
+while IFS= read -r -d '' e; do
+  st=${e:0:2}; p=${e:3}
+  case $st in R*|C*) IFS= read -r -d '' _ ;; esac   # skip rename source
+  if [ "$st" = '??' ] && [ "${p: -1}" = / ] && [ -e "${p}.git" ]; then
+    continue
+  fi
+  dirty=1
+  m=$(stat -c %Y -- "$p" 2>/dev/null) || m=0
+  [ "$m" -gt "$newest" ] && newest=$m
+done < <(git status --porcelain -z -uall 2>/dev/null)
+[ "$dirty" = 1 ] || exit 0
+if git symbolic-ref -q HEAD >/dev/null 2>&1; then
+  [ $(( now - $(git log -1 --format=%ct) )) -gt 86400 ] || exit 0
+  msg=
+else
+  age=$(( now - newest ))
+  [ "$age" -gt $(( lim + 60 )) ] || exit 0
+  msg="route-start: parked dirty detached checkout, newest edit $age s old"
+fi
+git stash push -u -q -m "route-start park $(git rev-parse --abbrev-ref HEAD) $(date +%F)" >&2 &&
+  git switch -q --detach origin/main >&2 || exit 0
+[ -z "$msg" ] || echo "$msg" >&2
