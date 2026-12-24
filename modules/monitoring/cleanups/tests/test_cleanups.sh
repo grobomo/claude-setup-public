@@ -15,7 +15,7 @@ t "all 7 jobs listed (clean-own-tmp moved to the clock, #2545)" 'for j in gh-lim
 # (s, m, h, d). "3min" is systemd syntax and made every job fail.
 real=$(awk '/^  cat <<JOBS/{f=1;next} /^JOBS/{f=0} f' "$D/run-cleanups.sh")
 t "real list has 9 jobs" '[ "$(printf "%s\n" "$real" | wc -l)" = 9 ]'
-t "clock-user-jobs: period 900, user-jobs.d (#2536)" 'printf "%s\n" "$real" | grep -q "^clock-user-jobs 900 15m .*modules/clock/user-jobs.d .*jobs.py --run-due$"'
+t "clock-user-jobs: period 900, user-jobs.d (#2536)" 'printf "%s\n" "$real" | grep -q "^clock-user-jobs 900 25m .*modules/clock/user-jobs.d .*jobs.py --run-due$"'
 t "clock-user-fast is the first line, period 60, user-jobs-fast.d (#2596)" 'printf "%s\n" "$real" | head -n1 | grep -q "^clock-user-fast 60 .*modules/clock/user-jobs-fast.d .*claude-setup/clock-user-fast .*jobs.py --run-due$"'
 t "real list: every timeout is valid for timeout(1)" 'printf "%s\n" "$real" | while read -r n p tmo c; do timeout "$tmo" true 2>/dev/null || { echo "bad $n $tmo"; exit 1; }; done'
 t "timeout rejects 3min (the guard is real)" '! timeout 3min true 2>/dev/null'
