@@ -362,20 +362,20 @@ chk "fleet role, no #N: a Needs fleet deploy card" 'grep -q "^CARD Needs fleet d
 GI=modules/claude/gsu-run
 ri() { # live tree has the real installers; unit installed, stale path
   mk; mkdir -p "$W/dev/$GI" "$W/shim"
-  cp "$D/$GI/install-watch-gsu-runs.sh" "$D/$GI/unit-installers.list" "$W/dev/$GI/"
-  echo x >"$W/dev/$GI/watch-gsu-runs.py"; push inst; run
-  U=$W/units/claude-watch-gsu-runs.service
-  printf '[Service]\nExecStart=/usr/bin/python3 -I /old/dir/watch-gsu-runs.py\n' >"$U"
+  cp "$D/$GI/install-sudo-audit-github-record.sh" "$D/$GI/unit-installers.list" "$W/dev/$GI/"
+  echo x >"$W/dev/$GI/post-sudo-audits-to-github.sh"; push inst; run
+  U=$W/units/claude-sudo-audit-post.service
+  printf '[Service]\nExecStart=/bin/sh /old/dir/post-sudo-audits-to-github.sh\n' >"$U"
   : >"$W/log"
 }
-ri; echo '# rename' >>"$W/dev/$GI/install-watch-gsu-runs.sh"; push ren; run
-chk "installer changed: unit gets the new path" 'grep -q "$W/live/$GI/watch-gsu-runs.py" $U && grep -q daemon-reload $W/log'
+ri; echo '# rename' >>"$W/dev/$GI/install-sudo-audit-github-record.sh"; push ren; run
+chk "installer changed: unit gets the new path" 'grep -q "$W/live/$GI/post-sudo-audits-to-github.sh" $U && grep -q daemon-reload $W/log'
 ri; echo y >"$W/dev/b.txt"; push other; run
 chk "installer not in diff: unit untouched" 'grep -q /old/dir $U'
-ri; printf '#!/bin/sh\n' >"$W/shim/python3"; chmod +x "$W/shim/python3"
-echo '# rename' >>"$W/dev/$GI/install-watch-gsu-runs.sh"; push ren; OUT=$(PATH=$W/shim:$PATH "$S" 2>&1)
-chk "shim dir first on PATH: not in the unit" '! grep -q "$W/shim" $U && grep -q "^Environment=PATH=%h/.local/bin" $U'
-ri; rm "$U"; echo '# rename' >>"$W/dev/$GI/install-watch-gsu-runs.sh"; push ren; run
+ri; printf "#!/bin/sh\n" >"$W/shim/gh"; chmod +x "$W/shim/gh"
+echo '# rename' >>"$W/dev/$GI/install-sudo-audit-github-record.sh"; push ren; OUT=$(PATH=$W/shim:$PATH "$S" 2>&1)
+chk "shim dir first on PATH: not in the unit" '! grep -q "$W/shim" $U && grep -q "^Environment=PATH=" $U'
+ri; rm "$U"; echo '# rename' >>"$W/dev/$GI/install-sudo-audit-github-record.sh"; push ren; run
 chk "unit not installed: not created" '[ ! -e "$U" ]'
 # #1505: a unit new in the commit is installed by the installer that names it
 nu() { # new unit nu-new.timer + service, an installer for it, an installed old unit
@@ -432,8 +432,8 @@ chk "1513: rollback removed the new unit files" '[ ! -e $W/units/nu-new.timer ] 
 chk "1513: rollback disabled it and reloaded" 'grep -q "disable --now nu-new.timer" $W/log && grep -q "disable --now nu-new.service" $W/log && grep -q "rollback removed new units" $W/state/deploy-main.log'
 chk "1513: old unit kept" 'grep -qx old $W/units/u.service'
 # #1249: re-render prints no "unbound variable" and leaves no temp dir
-ri; mkdir "$W/tmp"; echo '# rename' >>"$W/dev/$GI/install-watch-gsu-runs.sh"; push ren; OUT=$(TMPDIR=$W/tmp "$S" 2>&1); RC=$?
-chk "1249: re-render: no unbound variable, rc 0, no temp dir left" '! grep -q "unbound variable" <<<"$OUT" && [ $RC = 0 ] && grep -q "$W/live/$GI/watch-gsu-runs.py" $U && [ -z "$(ls -A $W/tmp)" ]'
+ri; mkdir "$W/tmp"; echo '# rename' >>"$W/dev/$GI/install-sudo-audit-github-record.sh"; push ren; OUT=$(TMPDIR=$W/tmp "$S" 2>&1); RC=$?
+chk "1249: re-render: no unbound variable, rc 0, no temp dir left" '! grep -q "unbound variable" <<<"$OUT" && [ $RC = 0 ] && grep -q "$W/live/$GI/post-sudo-audits-to-github.sh" $U && [ -z "$(ls -A $W/tmp)" ]'
 unset SWA_CMD WORKERS_CMD
 # #1139 step 7d: live checks get LAST NEW; a failure only warns
 printf '#!/bin/bash\necho "LCK $1 $2" >>"$W/log"; exit 1\n' >"$T/lck"; chmod +x "$T/lck"

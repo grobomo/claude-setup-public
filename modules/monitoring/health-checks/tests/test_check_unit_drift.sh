@@ -47,7 +47,7 @@ S2=$D/../../claude/gsu-run
 # health service PATH (#902).
 B=$T/home/.local/bin
 mkdir -p "$T/inst" "$T/inst.orig" "$B" "$T/shim"
-cp "$S2/install-watch-gsu-runs.sh" "$S2/install-sudo-audit-github-record.sh" "$S2/unit-installers.list" "$T/inst/"
+cp "$S2/install-sudo-audit-github-record.sh" "$S2/unit-installers.list" "$T/inst/"
 cp "$T/inst/"*.sh "$T/inst.orig/"
 printf '#!/bin/sh\n' > "$B/gh"; chmod +x "$B/gh"
 cp "$B/gh" "$T/shim/gh"
@@ -55,23 +55,22 @@ export DRIFT_INSTALLERS="$T/inst"
 IP=$B:/usr/local/bin:/usr/bin:/bin
 fresh() {
   reset; rm -f "$U"/x.*
-  PATH=$IP UNIT_DIR=$U NO_SYSTEMCTL=1 sh "$T/inst/install-watch-gsu-runs.sh" >/dev/null
   PATH=$IP UNIT_DIR=$U NO_SYSTEMCTL=1 sh "$T/inst/install-sudo-audit-github-record.sh" >/dev/null
 }
 fresh
-t "9 fresh install -> ok" 0 "4 installed"
-sed 's/Check gsu run logs every minute/Check gsu run logs often/' "$T/inst.orig/install-watch-gsu-runs.sh" > "$T/inst/install-watch-gsu-runs.sh"
-t "10 installer text changed -> alert" 1 "^claude-watch-gsu-runs.timer differs from install-watch-gsu-runs.sh\$"
-cp "$T/inst.orig/install-watch-gsu-runs.sh" "$T/inst/"
-echo "# comment" >> "$T/inst/install-watch-gsu-runs.sh"
-t "11 unrelated installer change -> nothing" 0 "4 installed"
-cp "$T/inst.orig/install-watch-gsu-runs.sh" "$T/inst/"
+t "9 fresh install -> ok" 0 "2 installed"
+sed 's/Watch for new gsu run audits/Watch for gsu audits/' "$T/inst.orig/install-sudo-audit-github-record.sh" > "$T/inst/install-sudo-audit-github-record.sh"
+t "10 installer text changed -> alert" 1 "^claude-sudo-audit-post.path differs from install-sudo-audit-github-record.sh\$"
+cp "$T/inst.orig/install-sudo-audit-github-record.sh" "$T/inst/"
+echo "# comment" >> "$T/inst/install-sudo-audit-github-record.sh"
+t "11 unrelated installer change -> nothing" 0 "2 installed"
+cp "$T/inst.orig/install-sudo-audit-github-record.sh" "$T/inst/"
 echo "# edit" >> "$U/claude-sudo-audit-post.path"
 t "12 installed copy edited -> alert" 1 "^claude-sudo-audit-post.path differs"
 fresh; rm "$U"/claude-sudo-audit-post.*
-t "13 not installed -> ok" 0 "2 installed"
+t "13 not installed -> ok" 0 "0 installed"
 fresh; OLD=$PATH; PATH=$T/shim:$PATH
-t "14 gh shim first on caller PATH -> ok" 0 "4 installed"
+t "14 gh shim first on caller PATH -> ok" 0 "2 installed"
 PATH=$OLD
 [ ! -e "$T/home/.local/state" ] && [ ! -e "$T/home/.config/claude-setup" ] \
   && echo "ok   15 renderer touched no state/config" || { echo "FAIL 15"; fails=$((fails+1)); }
