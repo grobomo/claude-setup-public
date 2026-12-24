@@ -1,0 +1,2 @@
+# Sudo log summary (#2740): read-only, pinned by wiki/queue/2740.steps.
+/usr/local/sbin/claude-summarize-sudo-log
