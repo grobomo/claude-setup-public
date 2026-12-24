@@ -14,9 +14,10 @@ Pasted output of `tools/spike-claude-p-in-unit` (unit name shortened):
 ```
 == baseline (plain shell) ==
 Not logged in - Please run /login
-RESULT: not testable: the plain shell has no working login either
+RESULT: not testable: the plain
+ shell has no working login either
 == output ==
-Running as unit: spike-claude-p-N.service
+Running as unit: spike-claude-p-N
 Not logged in - Please run /login
 Finished with result: exit-code
 Service runtime: 4.491s
@@ -25,7 +26,8 @@ Memory peak: 121.6M (swap: 0B)
 == result ==
 memory limit: 1G
 memory peak: 121.6M
-login: NOT TESTABLE (baseline shell not logged in; memory figure still valid)
+login: NOT TESTABLE (baseline shell
+ not logged in; memory still valid)
 ```
 
 What this shows:
@@ -41,13 +43,15 @@ Why: a system unit with `User=` is what a deployed service would use. User units
 1. Check the admin may use sudo: `sudo -n true` (stop if it asks for a password; the user decides).
 2. Run the system unit as the worker user:
    ```
-   sudo systemd-run --wait --pipe --collect --unit=spike-claude-p-root \
-     -p User=USER -p MemoryMax=1G -p WorkingDirectory=/home/USER \
-     /usr/bin/claude -p 'Reply with the single word OK.'
+   sudo systemd-run --wait --pipe \
+     --collect --unit=spike-root \
+     -p User=USER -p MemoryMax=1G \
+     -p WorkingDirectory=/home/USER \
+     /usr/bin/claude -p 'Say OK.'
    ```
 3. Expected: `OK` and a `Memory peak:` line. `User=` sets HOME, so the login should be found like in a shell.
 4. If "Not logged in": retry with `-p Environment=HOME=/home/USER`; if it still fails, the login lives in the environment and not in a file, and the unit needs an `EnvironmentFile=`.
 5. Limit test: repeat with `-p MemoryMax=64M`. Expected: the run is killed (`oom-kill` in the result), proving the limit applies.
-6. Cleanup if a unit is left: `sudo systemctl reset-failed spike-claude-p-root`.
+6. Cleanup if a unit is left: `sudo systemctl reset-failed spike-root`.
 
 `tools/spike-claude-p-in-unit --plan` prints step 2 with the real user and paths filled in.

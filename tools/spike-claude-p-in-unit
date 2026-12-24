@@ -40,12 +40,12 @@ cat <<PLAN
 
 == sudo plan for the root variant (NOT run by this tool; needs approval) ==
 # 1. as an admin, run the same thing as a system unit with User=:
-sudo systemd-run --wait --pipe --collect --unit=spike-claude-p-root \\
+sudo systemd-run --wait --pipe --collect --unit=spike-root \\
   -p User=$(id -un) -p MemoryMax=$MEM -p WorkingDirectory=$WORKDIR \\
   $CL -p '$PROMPT'
 # 2. expected: prints OK and "Memory peak: ..."; HOME comes from User=.
 # 3. if it says not logged in: add -p Environment=HOME=$HOME and retry.
-# 4. cleanup: sudo systemctl reset-failed spike-claude-p-root 2>/dev/null || true
+# 4. cleanup: sudo systemctl reset-failed spike-root 2>/dev/null || true
 PLAN
 [ "$PLAN" = 1 ] && exit 0
 
