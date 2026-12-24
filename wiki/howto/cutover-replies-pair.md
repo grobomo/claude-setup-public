@@ -25,25 +25,16 @@ tools/phase5-ready replies
 Check: every line says `ok`. A `missing` line is a stop: do not flip. Seen in a dry run without a hub: `missing hub-socket`, `missing unit clock.timer`, `missing clock-mirror`. Undo: nothing (read only).
 
 ## Before day 1: install the two user timers
-Two user timers feed day 1. No root. Run from the repo root:
+Two clock jobs feed day 1: `phase5-shadow-tick` and `phase5-export-events` in modules/clock/user-jobs-fast.d (#2641). Nothing to install; they run once the cleanups clock runs. Check from the repo root:
 
 ```
-M=modules/phase5
-bash $M/install-shadow-timer.sh
-bash $M/install-export-timer.sh
-systemctl --user list-timers phase5-*
+systemctl --user list-timers \
+  cleanups.timer
 ```
 
 `phase5-shadow-tick.timer` runs the shadow draft writer. `phase5-export-events.timer` writes the events file `$STATE/phase5-events.jsonl` (the default for `tools/phase5-measure`; no `--events` needed). The event names it carries are `msg_in`, `reply_sent`, `user_wait`, `user_done`, `switch_flip`, `break_glass`.
 
-Check: the list shows both timers with a NEXT time. Undo:
-
-```
-systemctl --user disable --now \
-  phase5-shadow-tick.timer
-systemctl --user disable --now \
-  phase5-export-events.timer
-```
+Check: cleanups.timer has a NEXT time. Undo: `tools/cutover replies old` stops the tick; the export only reads.
 
 Without both, day 1 has nothing to compare and the gate cannot pass.
 

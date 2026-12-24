@@ -10,7 +10,7 @@ C=$R/modules/claude/continuous-work/retired-units.d
 fail=0
 ok() { echo "ok: $1"; }
 no() { echo "FAIL: $1"; fail=1; }
-ls "$R"/modules/phase5/units/*.timer "$R"/modules/phase5/units/*.service \
+ls "$R"/modules/phase5/units/* \
   >/dev/null 2>&1 && no "old units still there" || ok "old units deleted"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/home" "$T/st/cutover"

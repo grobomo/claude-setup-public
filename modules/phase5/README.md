@@ -36,7 +36,7 @@ Install:
 - `install-phase5-units.sh`: installs the board follower timer and the env file (no root).
 - `phase5-shadow.env.template`: the env file copied once, never overwritten.
 - `start-clock-job`: starts one tick as a transient user unit capped by RuntimeMaxSec, as the claude-hub group, only when its switch is shadow (#2641, decision 0203).
-- The five ticks (replies, review, builds, planner every 10 min, events export; the rest every 5 min) are clock jobs `phase5-*` in [../clock/user-jobs-fast.d](../clock/user-jobs-fast.d/README.md); `units/` only holds a README now (#2641).
+- The five ticks (replies, review, builds, planner every 10 min, events export; the rest every 5 min) are clock jobs `phase5-*` in [../clock/user-jobs-fast.d](../clock/user-jobs-fast.d/README.md); the old `units/` dir is gone (#2641).
 
 ## First steps
 
