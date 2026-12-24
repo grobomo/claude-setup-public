@@ -2,7 +2,8 @@
 
 See and limit Claude Code usage (#72). Plan: wiki/plans/claude-usage.md.
 
-- `show-claude-statusline.py`: status line `Opus 5.5 | 5h 2% | week 86%`;
+- `show-claude-statusline.py`: status line `Opus 5.5 | 5h 2% | week 86% | effort high`
+  (effort only when Claude Code sends `effort.level`, #2773);
   logs the limits (rate_limits from Claude Code, subscribers only) to
   ~/.local/state/claude-setup/usage-limits.csv, max every 10 min.
 - `report-claude-usage.py`: hourly; tokens per day from the session
