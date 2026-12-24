@@ -5,7 +5,10 @@ usage: post-daily-briefing [--dry-run] [--now DATE] [--force]
   --dry-run  print the text only: no post, no state change
   --now D    fixed clock: YYYY-MM-DD or YYYY-MM-DDTHH:MM (local)
   --force    post even if today's briefing went out
-Five sections: deadlines, problems, new lessons, changes, questions.
+Sections: one block per project (status, next and last deadline,
+problems, changes; #2559), problems, new lessons, server changes,
+questions. Deadlines: deadlines.json, hub GET /deadlines (HUB_SOCK),
+the phase dates of wiki/plans/rebuild-master-plan.md (for #1728).
 Each source that fails prints "(unavailable)", never stops the rest.
 Posts to the Daily briefing card with `secretary say`; the date goes in
 STATE_DIR/daily-briefing.last only after a good post, so a failed post
@@ -23,6 +26,7 @@ import calendar, json, os, re, subprocess, sys, time
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 from atomic_write import write_atomic  # noqa: E402
 
 
@@ -72,21 +76,148 @@ def state_dir():
     return os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
 
 
-def sec_deadlines(now):
-    try:
-        items = json.load(open(os.path.join(state_dir(), "deadlines.json")))["items"]
-    except FileNotFoundError:
-        return []
+PART_OF = re.compile(r"\(part of #(\d+)\)")
+PLAN = "wiki/plans/rebuild-master-plan.md"
+PLAN_CARD = "1728"
+
+
+def stamp(t):
+    return time.strftime("%m-%d", time.localtime(t))
+
+
+def plan_deadlines():
+    """#1728 phase deadlines from the plan's 'Deadlines at 2x' sentence:
+    [(when, text, done)]. Year: the 'from YYYY-MM-DD' date; a month before
+    its month means next year. A phase date has no done flag (None)."""
     out = []
-    for it in sorted(items, key=lambda i: i["when"]):
-        if it.get("done") is not None:
+    for ln in open(os.path.join(ROOT, PLAN), encoding="utf-8"):
+        if not ln.startswith("Target dates from"):
             continue
-        w = it["when"]
-        stamp = time.strftime("%m-%d %H:%M", time.localtime(w))
-        if now <= w <= now + 48 * H:
-            out.append("soon %s %s" % (stamp, it["text"]))
-        elif now - 24 * H <= w < now:
-            out.append("PASSED %s %s" % (stamp, it["text"]))
+        y, m = map(int, re.search(r"from (\d{4})-(\d\d)", ln).groups())
+        tail = ln.split("Deadlines at 2x", 1)[-1]
+        for name, ymd in re.findall(r"(Phases? [\d-]+)(?: \(the last\))? (\d{4}-\d\d-\d\d|\d\d-\d\d)", tail):
+            if len(ymd) == 5:
+                mo, d = map(int, ymd.split("-"))
+                ymd = "%d-%02d-%02d" % (y + (mo < m), mo, d)
+            out.append((time.mktime(time.strptime(ymd, "%Y-%m-%d")), name, None))
+    return out
+
+
+def all_deadlines():
+    """[(when, text, done, card)] from deadlines.json and, with HUB_SOCK, the hub
+    GET /deadlines (same deadline: same when and text, listed once)."""
+    out = {}
+    try:
+        for it in json.load(open(os.path.join(state_dir(), "deadlines.json")))["items"]:
+            out[(it["when"], it["text"])] = (it["when"], it["text"], it.get("done") is not None, it.get("card"))
+    except FileNotFoundError:
+        pass
+    sock = os.environ.get("HUB_SOCK")
+    if sock:
+        import deadline_hub  # lib dir, via sys.path below
+        for d in deadline_hub.call(sock, "GET", "/deadlines").get("deadlines", []):
+            k = (d["due_at"], d.get("note") or "")
+            c = (d.get("task_id") or "").replace("card-", "") or None
+            out.setdefault(k, (k[0], k[1], d.get("state") == "fired", c))
+    for w, t, _ in plan_deadlines():
+        out[(w, "plan " + t)] = (w, "plan " + t, None, PLAN_CARD)
+    return list(out.values())
+
+
+def ref_card(title):
+    m = re.match(r"\s*#(\d+)", title)
+    return m.group(1) if m else None
+
+
+def gather(now):
+    """Card facts: {n: (status, title)} open, closed in 24 h, merged PRs, red PRs."""
+    gh = cmd_of("BRIEF_GH", "gh")
+    cards, closed, prs, red = {}, [], [], []
+    for ln in run(cmd_of("BRIEF_BOARD", "tools/board") + ["list"]).splitlines():
+        m = re.match(r"#(\d+) \[([^\]]+)\] (.*)", ln)
+        if m and m.group(2) != "Done":
+            cards[m.group(1)] = (m.group(2), m.group(3))
+    for c in json.loads(run(gh + ["issue", "list", "-R", board_repo(), "--state", "closed", "--limit", "100",
+                                         "--json", "number,title,closedAt"]) or "[]"):
+        t = calendar.timegm(time.strptime(c["closedAt"], "%Y-%m-%dT%H:%M:%SZ"))
+        if now - 24 * H <= t <= now:
+            closed.append((str(c["number"]), c["title"]))
+    for p in json.loads(run(gh + ["pr", "list", "--state", "merged", "--limit", "50",
+                                  "--json", "number,title,mergedAt"]) or "[]"):
+        t = calendar.timegm(time.strptime(p["mergedAt"], "%Y-%m-%dT%H:%M:%SZ"))
+        if now - 24 * H <= t <= now:
+            prs.append((p["number"], p["title"]))
+    for p in json.loads(run(gh + ["pr", "list", "--state", "open", "--limit", "50",
+                                  "--json", "number,title,statusCheckRollup"]) or "[]"):
+        if any(x.get("conclusion") == "FAILURE" for x in p.get("statusCheckRollup") or []):
+            red.append((p["number"], p["title"]))
+    return cards, closed, prs, red
+
+
+def sec_projects(now):
+    cards, closed, prs, red = gather(now)
+    titles = dict(cards)
+    titles.update({n: ("Done", t) for n, t in closed})
+
+    def proj(n, title=""):
+        m = PART_OF.search(title or titles.get(n, ("", ""))[1])
+        return m.group(1) if m else n
+
+    def pr_proj(title):
+        m = PART_OF.search(title)
+        if m:
+            return m.group(1)
+        n = ref_card(title)
+        return proj(n) if n else None
+
+    P = {}
+
+    def blk(k):
+        return P.setdefault(k, {"now": [], "queued": [], "verify": [], "closed": [], "prs": [], "red": [], "dl": []})
+    for n, (st, t) in cards.items():
+        b = blk(proj(n, t))
+        if n != proj(n, t):
+            key = {"Now": "now", "Queued": "queued", "Verify": "verify"}.get(st)
+            if key:
+                b[key].append(n)
+        else:
+            blk(n)
+    for n, t in closed:
+        blk(proj(n, t))["closed"].append(n)
+    for lst, key in ((prs, "prs"), (red, "red")):
+        for n, t in lst:
+            k = pr_proj(t)
+            if k:
+                blk(k)[key].append(n)
+    for w, t, d, c in all_deadlines():
+        if c:
+            blk(proj(str(c)))["dl"].append((w, t, d))
+    out, quiet = [], []
+    for k in sorted(P, key=int):
+        b = P[k]
+        active = b["now"] or b["queued"] or b["verify"] or b["closed"] or b["prs"] or b["red"]
+        future = sorted(x for x in b["dl"] if x[0] >= now and not x[2])
+        past = sorted((x for x in b["dl"] if x[0] < now), reverse=True)
+        if not (active or future):
+            quiet.append(k)
+            continue
+        ttl = titles.get(k, ("", ""))[1]
+        ls = [("#%s %s" % (k, ttl)).rstrip(" ?")]
+        ls.append("  status: now %d, queued %d, verify %d, closed 24h %d" % (
+            len(b["now"]), len(b["queued"]), len(b["verify"]), len(b["closed"])))
+        ls.append("  next deadline: " + ("%s %s (in %d d)" % (
+            stamp(future[0][0]), future[0][1], int((future[0][0] - now) // (24 * H))) if future else "none"))
+        if past:
+            w, t, d = past[0]
+            ls.append("  last deadline: %s %s (%s, %d d ago)" % (
+                stamp(w), t, "met" if d else ("unknown" if d is None else "MISSED"), int((now - w) // (24 * H))))
+        else:
+            ls.append("  last deadline: none")
+        ls.append("  problems: " + (", ".join("red PR %s" % n for n in b["red"]) or "none"))
+        ls.append("  changes: " + (", ".join("PR %s" % n for n in b["prs"]) or "none"))
+        out.append("\n".join(ls))
+    if quiet:
+        out.append("quiet: " + " ".join("#" + k for k in sorted(quiet, key=int)))
     return out
 
 
@@ -133,13 +264,6 @@ def sec_lessons(now):
 
 def sec_changes(now):
     out = []
-    gh = cmd_of("BRIEF_GH", "gh")
-    j = json.loads(run(gh + ["pr", "list", "--state", "merged", "--limit", "50",
-                             "--json", "number,title,mergedAt"]) or "[]")
-    for p in j:
-        t = calendar.timegm(time.strptime(p["mergedAt"], "%Y-%m-%dT%H:%M:%SZ"))
-        if now - 24 * H <= t <= now:
-            out.append("PR %s %s" % (p["number"], p["title"]))
     cl = os.path.expanduser(os.environ.get(
         "BRIEF_CHANGELOG", "~/claude-setup-private/wiki/server-changelog.md"))
     if os.path.isfile(cl):
@@ -162,8 +286,8 @@ def sec_questions(now):
     return out
 
 
-SECTIONS = [("Deadlines", sec_deadlines), ("Problems", sec_problems),
-            ("New lessons", sec_lessons), ("Changes", sec_changes),
+SECTIONS = [("Projects", sec_projects), ("Problems", sec_problems),
+            ("New lessons", sec_lessons), ("Server changes", sec_changes),
             ("Questions", sec_questions)]
 
 
@@ -175,8 +299,9 @@ def build(now):
             items = fn(now)
         except Exception as e:
             items = ["(unavailable: %s)" % e]
-        if len(items) > MAXN:
-            items = items[:MAXN] + ["+%d more" % (len(items) - MAXN)]
+        cap = 20 if title == "Projects" else MAXN
+        if len(items) > cap:
+            items = items[:cap] + ["+%d more" % (len(items) - cap)]
         lines += ["- " + i for i in items] or ["- none"]
     return "\n".join(lines) + "\n"
 
