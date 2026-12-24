@@ -9,6 +9,7 @@ Run: python3 -I test_sweep_needs_you.py ; exit 1 on any FAIL.
 """
 import atexit, shutil
 import importlib.util, json, os, sys, tempfile
+import contextlib, io
 
 
 def _tmp():
@@ -303,21 +304,19 @@ for f in (F, S):
     os.path.exists(f) and os.remove(f)
 moved.clear()
 sw.main([], app, 60000, mv, sy)
-check("41 1st run: nothing moved yet", moved == [])
+check("44 1st run: nothing moved yet", moved == [])
 sw.main([], app, 60000 + 900, mv, sy)
-check("42 merged PR + open ask in Queued -> Verify; others stay",
+check("45 merged PR + open ask in Queued -> Verify; others stay",
       moved == [(51, "Verify")])
-import io, contextlib
 buf = io.StringIO()
 with contextlib.redirect_stdout(buf):
     moved.clear()
     sw.main(["--list-strays"], app, 70000, mv, sy)
     sw.main(["--list-strays"], app, 70000 + 900, mv, sy)
 out = buf.getvalue()
-check("43 --list-strays names Queued and Now cards, moves none",
+check("46 --list-strays names Queued and Now cards, moves none",
       moved == [] and "#51 in Queued" in out and "#52 in Now" in out
       and "#53" not in out and "#54" not in out and "#55" not in out
       and "#56" not in out)
 print("failed", fails)
-
 sys.exit(1 if fails else 0)
