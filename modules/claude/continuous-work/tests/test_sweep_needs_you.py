@@ -281,5 +281,43 @@ moved.clear(); said.clear()
 sw.main([], app, 70000, mv, sy)
 sw.main([], app, 70000 + 900, mv, sy)
 check("43 deploy entry, no runs: #35 not moved", 35 not in moved and f"{app.REPO}#35" not in said)
+# #2710: a card like #1906: PR merged, test ask open, then back in Queued/Now.
+PRS = [{"title": "#51 fix thing", "merged_at": "2026-12-21T20:00:00Z"},
+       {"title": "#53 closed unmerged", "merged_at": None}]
+V = {51: "Queued", 52: "Now", 53: "Queued", 54: "Queued", 55: "Verify", 56: "Queued"}
+PRS += [{"title": "#52 x", "merged_at": "z"}, {"title": "#54 x", "merged_at": "z"},
+        {"title": "#55 x", "merged_at": "z"}]
+TA = "[claude] How to test\n<!-- ask: ok | problem -->"
+FULL = {51: [TA], 52: [TA], 53: [TA], 54: ["[claude] How to test\n<!-- ask: ok | problem -->", "[user1] ok"],
+        55: [TA], 56: [TA]}  # 56: open ask but no merged PR
+
+
+def gh2(path, *a, **k):
+    return PRS if "/pulls?" in path else [iss(n, f"c{n}") for n in V]
+
+
+app.gh = gh2
+app.issue_comments = lambda n: [{"body": x} for x in FULL.get(n, [])]
+app.board = lambda full=False, raw=False: dict(V)
+for f in (F, S):
+    os.path.exists(f) and os.remove(f)
+moved.clear()
+sw.main([], app, 60000, mv, sy)
+check("41 1st run: nothing moved yet", moved == [])
+sw.main([], app, 60000 + 900, mv, sy)
+check("42 merged PR + open ask in Queued -> Verify; others stay",
+      moved == [(51, "Verify")])
+import io, contextlib
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    moved.clear()
+    sw.main(["--list-strays"], app, 70000, mv, sy)
+    sw.main(["--list-strays"], app, 70000 + 900, mv, sy)
+out = buf.getvalue()
+check("43 --list-strays names Queued and Now cards, moves none",
+      moved == [] and "#51 in Queued" in out and "#52 in Now" in out
+      and "#53" not in out and "#54" not in out and "#55" not in out
+      and "#56" not in out)
 print("failed", fails)
+
 sys.exit(1 if fails else 0)
