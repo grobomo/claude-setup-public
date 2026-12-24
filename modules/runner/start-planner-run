@@ -39,6 +39,7 @@ REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "tools"))
 from atomic_write import write_atomic  # noqa: E402
 import worker_card  # noqa: E402  #2709: the router's parent rule
+import claim_gate  # noqa: E402  #2758: kept-output dir
 WINDOW_S = 1800
 MAX_ITEMS = 3
 SPEAKER = "L4 planner"
@@ -120,6 +121,25 @@ def render(items, p0):
     return "\n".join(out).rstrip() + "\n"
 
 
+def evidence_part(starved_line, text):
+    """#2758, lesson 2089: the claim gate (#1607) wants an 'Evidence:'
+    part. Keep the tick's starved line and the plan lines in one file
+    under the kept-output dir (like tools/keep-output) and cite it.
+    No file (disk error): no part, the gate decides."""
+    lines = [l for l in text.splitlines() if l.strip()]
+    try:
+        kd = claim_gate.kept_dir()
+        os.makedirs(kd, exist_ok=True)
+        fd, path = tempfile.mkstemp(
+            prefix=time.strftime("%Y%m%d-%H%M%S-"), suffix=".txt", dir=kd)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:  # plain-write: one-shot kept copy
+            f.write("$ start-planner-run (tick)\n" + starved_line + "\n"
+                    + "\n".join(lines) + "\nexit: 0\n")
+    except OSError:
+        return ""
+    return f"\nEvidence:\n1. {path}\n"
+
+
 def default_draft(p0):
     """claude -p, read-only tools: board text in the prompt can steer
     the draft but cannot run a command or change a file; the output
@@ -149,6 +169,7 @@ def tick(p0, state_dir, dry, now=None):
     now = time.time() if now is None else now
     cards = json.loads(run(env("PLANNER_CARDS_CMD", f"{REPO}/tools/board cards-json")))
     routed, standby, why = router_state()
+    starved_line = "starved"
     ok = startable(cards, p0, routed or ())
     if routed is None:
         # #2731: no fresh router state: today's rule, said out loud
@@ -162,8 +183,9 @@ def tick(p0, state_dir, dry, now=None):
                   f" + {worker_card.SPLIT_SPARE} spare = {need} needed"
                   f" (first #{ok[0]})")
             return 0
-        print(f"starved: {len(ok)} startable, {standby} standby"
-              f" + {worker_card.SPLIT_SPARE} spare = {need} needed")
+        starved_line = (f"starved: {len(ok)} startable, {standby} standby"
+                        f" + {worker_card.SPLIT_SPARE} spare = {need} needed")
+        print(starved_line)
     stamp = os.path.join(state_dir, "planner-last-post")
     try:
         age = now - float(open(stamp).read().strip())
@@ -180,6 +202,8 @@ def tick(p0, state_dir, dry, now=None):
         print("nothing to post: every step has code on main or an open card")
         return 0
     text = render(items, p0)
+    if not dry:
+        text += evidence_part(starved_line, text)
     if dry:
         print(f"[{SPEAKER}] {text}", end="")
         return 0

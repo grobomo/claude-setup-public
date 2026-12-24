@@ -53,6 +53,7 @@ class T(unittest.TestCase):
                         PLANNER_DRAFT_CMD=f"cat {self.items}",
                         PLANNER_MAIN_LOG_CMD=f"cat {self.log}",
                         PLANNER_POST_CMD=post,
+                        STATE_DIR=os.path.join(self.d, "gs"),  # #2758
                         PLANNER_ROUTER_STATE=os.path.join(self.d, "no-heartbeat"))
 
     def write(self, name, text):
