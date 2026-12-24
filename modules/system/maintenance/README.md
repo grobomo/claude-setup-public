@@ -15,6 +15,7 @@ just starts a gsu run. Plan:
 - `setup-log-rotation.sh`: caps `sudo.log` and `/var/log/secure` (see Disk).
 - `setup-sudo-no-syslog.sh`: stops sudo's duplicate syslog copy.
 - `prune-sudo-io-logs.sh`: deletes old sudo I/O log sessions.
+- `summarize-sudo-log.sh`: read-only count of what fills `sudo.log` (per hour and run-as user, top programs, longest record; program paths only, never arguments; `wiki/queue/2740.steps` -> `/var/log/claude-disk/sudo-log-summary.txt`, #2740).
 - `clean-own-tmp.sh`: deletes a worker's own old temp entries.
 - `tests/`: the tests named in each section.
 
