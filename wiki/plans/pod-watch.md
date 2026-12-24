@@ -16,6 +16,11 @@ Every node in the pod alerts when another node goes quiet, with no hosted servic
 ## Two-node MVP
 Main host and VPS watch each other: what exists today, moved onto the peers list with two entries. Done when a test with two temp directories as nodes shows: stop one node's pings, the other alerts once after 35 min, and recovers once. Known gap: both down at once still alerts nobody (decision 0207).
 
+## Phases
+1. Two-node MVP (above): peers list with main host and VPS, plus the two-temp-dir test.
+2. Quadlet spike (see Later), after phase 1 runs as normal services.
+3. Quorum check, once 3+ nodes run.
+
 ## Later
 - Quadlet spike: run the deadman parts as Podman Quadlet units ("containers later", decision 0207). Spike only after the MVP runs as normal services.
 - Quorum check once 3+ nodes run: alert only when a majority agrees a node is down, so one node with a broken network does not raise false alarms.
