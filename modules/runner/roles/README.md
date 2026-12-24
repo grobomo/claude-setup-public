@@ -1,7 +1,9 @@
 <!-- Index: runner/roles README || the five role JSON files and how to add a role (#2456) -->
 # Runner roles
 
-One JSON file per role: the limits and `claude -p` flags the runner uses for a task of that role (#1771). Numbers listed under `unmeasured` are guesses until the Phase 0 spike measures them. Plan: [wiki/plans/rebuild-phase-4.md](../../../wiki/plans/rebuild-phase-4.md).
+One JSON file per role: the limits and `claude -p` flags the runner uses for a task of that role (#1771). Numbers listed under `unmeasured` are guesses until the Phase 0 spike measures them.
+
+Caps checked by the spike (#2717, [claude-p-run-caps](../../../wiki/howto/claude-p-run-caps.md)): `time_limit_s` is enforced (run-task wraps `claude -p` in `timeout`, exit 124), so it is no longer listed as unmeasured; the numbers stay as they are (the spike proved the cap works, not a better number). `max_budget_usd` stays unmeasured: the flag exists but enforcement is unproven without a login. `memory_max` and `tasks_max` were not measured. Never add `max_turns`: `--max-turns` is not in `claude --help`. Test: tests/runner/test_roles_caps_match_spike.py. Plan: [wiki/plans/rebuild-phase-4.md](../../../wiki/plans/rebuild-phase-4.md).
 
 - `builder.json`: writes code (Bash, Read, Edit, Write, Grep, Glob); 2G memory, 1 h limit.
 - `planner.json`: reads cards and the wiki, files cards, no code edits (#1808).
