@@ -1574,6 +1574,25 @@ def manager_labels():
     return () if re.fullmatch(r"claude[2-9]", me) else (MANAGER_LABEL,)
 
 
+P0_STATE = {}  # #2668: issue number -> "OPEN"/"CLOSED", one gh call each
+
+
+def p0_is_open(label, repo, known=None):
+    """#2668: a p0-of-M label counts only while issue M is open. State
+    comes from known (board items already read), else one cached gh
+    call. If it cannot be read, count the label (old behaviour)."""
+    m = int(label.rsplit("-", 1)[1])
+    st = (known or {}).get(m) or P0_STATE.get(m)
+    if not st:
+        try:
+            st = gh("issue", "view", str(m), "-R", repo, "--json",
+                    "state", "-q", ".state").strip().upper()
+        except SystemExit:
+            return True
+        P0_STATE[m] = st
+    return st != "CLOSED"
+
+
 def parent_p0_labels(repo, title, labels):
     """#2310: a "(part of #N)" card gets card N's p0-of-M label, else the
     router holds it back. None when the caller passed a p0-of label.
@@ -1589,7 +1608,8 @@ def parent_p0_labels(repo, title, labels):
             print(f"board: could not read #{p} labels; add its p0-of label by hand",
                   file=sys.stderr)
             continue
-        got += [l for l in have if P0_OF_RE.fullmatch(l) and l not in got]
+        got += [l for l in have if P0_OF_RE.fullmatch(l) and l not in got
+                and p0_is_open(l, repo)]
     return got
 
 
@@ -1597,6 +1617,7 @@ def p0_label_gaps(every, repo="OWNER/REPO"):
     """#2310 lint: open cards titled "(part of #N)" whose parent N has a
     p0-of-M label they lack."""
     labs = {i["content"]["number"]: i.get("labels") or [] for i in every}
+    states = {i["content"]["number"]: i.get("state") for i in every}
     out = []
     for i in every:
         if i.get("state") != "OPEN" or i.get("status") == "Done":
@@ -1605,7 +1626,8 @@ def p0_label_gaps(every, repo="OWNER/REPO"):
         if any(P0_OF_RE.fullmatch(l) for l in mine):
             continue
         for p in dict.fromkeys(PART_OF_RE.findall(i.get("title") or "")):
-            want = [l for l in labs.get(int(p), []) if P0_OF_RE.fullmatch(l)]
+            want = [l for l in labs.get(int(p), []) if P0_OF_RE.fullmatch(l)
+                    and p0_is_open(l, repo, states)]
             if want:
                 n = i["content"]["number"]
                 out.append(f"#{n} is part of #{p} but lacks {want[0]}: "

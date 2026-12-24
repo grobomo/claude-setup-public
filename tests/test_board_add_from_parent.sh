@@ -26,8 +26,14 @@ a = sys.argv[1:]
 open(os.environ["CALLS"], "a").write(" ".join(a) + "\n")
 if a[:2] == ["issue", "create"]:
     print("https://example.invalid/O/R/issues/99")
+elif a[:2] == ["issue", "view"] and "state" in a:
+    print("CLOSED" if a[2] in ("55", "57") else "OPEN")
 elif a[:2] == ["issue", "view"]:
-    if a[2] == "54":
+    if a[2] == "56":
+        print("p0-of-57\nby-claude")
+    elif a[2] == "55":
+        print("p0-of-55\nby-claude")
+    elif a[2] == "54":
         print("p0-of-54\nby-claude")
     else:
         print("worker-ok\nby-claude" if a[2] in ("50", "52", "53") else "by-claude")
@@ -91,6 +97,13 @@ check "10 caller's p0-of label kept, parent's not added" '! grep -q "p0-of-54" "
 out=$($B add Queued "Phase (part of #51)" 2>&1)
 check "11 parent without p0-of: no p0 label" '! grep -q "^issue create .*p0-of" "$CALLS"'
 
+: > "$CALLS"
+out=$($B add Queued "Phase (part of #55)" 2>&1)
+check "13 parent p0-of-55 but 55 closed: no label copied" '! grep -q "^issue create .*p0-of" "$CALLS"'
+: > "$CALLS"
+out=$($B add Queued "Phase (part of #56)" 2>&1)
+check "14 parent p0-of-57, 57 closed: not copied" '! grep -q "^issue create .*p0-of" "$CALLS"'
+
 out=$(python3 -I - "$ROOT/tools/board" <<'PY'
 import importlib.machinery, sys
 b = importlib.machinery.SourceFileLoader("board", sys.argv[1]).load_module()
@@ -99,10 +112,14 @@ def c(n, t, l, st="OPEN", col="Queued"):
 for line in b.p0_label_gaps([c(54, "Parent", ["p0-of-54"]),
         c(60, "A (part of #54)", []), c(61, "B (part of #54)", ["p0-of-54"]),
         c(62, "C (part of #54)", [], "CLOSED", "Done"), c(63, "D (part of #51)", []),
-        c(51, "Other", [])], "O/R"):
+        c(51, "Other", []),
+        c(70, "Closed P0", ["p0-of-70"], "CLOSED", "Done"),
+        c(71, "E (part of #70)", []),
+        c(72, "Off-board P0 child", ["p0-of-57"]),
+        c(73, "F (part of #72)", [])], "O/R"):
     print(line)
 PY
 )
-check "12 lint names #60 only" '[ "$out" = "#60 is part of #54 but lacks p0-of-54: gh issue edit 60 -R O/R --add-label p0-of-54" ]'
+check "12 lint names #60 only (closed P0 #70 and #57 silent)" '[ "$out" = "#60 is part of #54 but lacks p0-of-54: gh issue edit 60 -R O/R --add-label p0-of-54" ]'
 
 echo "$pass passed, $fail failed"; [ "$fail" = 0 ]
