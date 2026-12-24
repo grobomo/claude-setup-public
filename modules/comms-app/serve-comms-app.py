@@ -1464,8 +1464,13 @@ def route_chat(log, sid, target, why):
                                      if pic_lines else ""), "receptionist"))
     # #2752: hub message + task with a due time first; add-local only
     # when the hub is unreachable. One log line says which path ran.
-    tid = post_chat_handoff_to_hub.post(title[:200], body, target)
-    handoff_log(sid, target, "hub " + tid if tid else "add-local (hub unreachable)")
+    # #2772: nothing reads the hub message until the replies pair is new.
+    if cutover.is_new("replies", STATE):
+        tid = post_chat_handoff_to_hub.post(title[:200], body, target)
+        handoff_log(sid, target, "hub " + tid if tid else "add-local (hub unreachable)")
+    else:
+        tid = ""
+        handoff_log(sid, target, "add-local (replies not new)")
     if tid:
         return target
     q = subprocess.run([SECRETARY, "add-local", "chat", title[:200], body],

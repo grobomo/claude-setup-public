@@ -15,7 +15,8 @@ PID=$!
 for _ in $(seq 100); do [ -S "$S" ] && break; sleep 0.1; done
 printf '#!/bin/bash\nprintf "%%s\\n" "$1 $2" >> %s/sec.log\necho "queued: item 7"\n' "$T" > "$T/sec"
 chmod +x "$T/sec"
-mkdir -p "$T/state"
+mkdir -p "$T/state/cutover"
+echo new > "$T/state/cutover/replies"
 export SECRETARY=$T/sec STATE_DIR=$T/state HUB_AGENT_TOKEN=comms-app R T
 run() { # SOCKET -> prints route_chat result
   HUB_SOCKET=$1 python3 -I - <<'P'
@@ -54,4 +55,11 @@ out=$(run "$T/none.sock" 2>&1)
 ok "D1 hub down still returns the target" '[ "$out" = "#5" ]'
 ok "D2 add-local fallback ran" '[ "$(cat "$T/sec.log")" = "add-local chat" ]'
 ok "D3 log says add-local" 'grep -q "add-local (hub unreachable)" "$T/state/chat-handoff.log"'
+echo old > "$T/state/cutover/replies"
+rm -f "$T/sec.log"; n0=$(hub "/messages?to=secretary")
+out=$(run "$S" 2>&1)
+ok "O1 switch old with hub up returns the target" '[ "$out" = "#5" ]'
+ok "O2 add-local ran" '[ "$(cat "$T/sec.log")" = "add-local chat" ]'
+ok "O3 hub got no new request" '[ "$(hub "/messages?to=secretary")" = "$n0" ]'
+ok "O4 log says replies not new" 'grep -q "add-local (replies not new)" "$T/state/chat-handoff.log"'
 echo "failures: $F"; [ $F = 0 ]
