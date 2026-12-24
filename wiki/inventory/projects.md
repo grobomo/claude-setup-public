@@ -36,7 +36,7 @@ unless the user names one.
 - **pain producers and input writer** (`modules/pain/producers/`, `tools/fill-pain-inputs`, public): 17 read-only producer scripts print each pain sensor's input on stdout; the writer saves them to `PAIN_INPUTS_DIR` when stale (atomic, per-input stamp, heartbeat) for `verify.py` (#2295-#2299, table in `modules/pain/README.md`, #2307). Not wired into the timer yet (Phase 5).
 - **agent-firewall** (`modules/agent-firewall`, public): screens text one agent passes to another (#83).
 - **backup** (`modules/backup`, public): backs up the Claude state and personal configs, checks the backups, logs traffic against the quota (#2371).
-- **briefing** (`modules/briefing`, public): the daily briefing timer, runs `tools/post-daily-briefing` once a day (#2365).
+- **briefing** (`modules/briefing`, public): the daily briefing, runs `tools/post-daily-briefing` once a day as a clock user job (#2365, #2569).
 - **browsing** (`modules/browsing`, public): a sandboxed headless Chromium in a rootless Podman container that Claude drives (#187).
 - **clock** (`modules/clock`, public): the clock tick, one tick against the hub (#1762, Phase 2). Not installed (Phase 5).
 - **cloud-access** (`modules/cloud-access`, public): view-only AWS, Azure and GCP access templates; nothing calls the cloud (#2371).

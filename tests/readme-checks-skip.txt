@@ -28,3 +28,4 @@ tests/harness/README.md	13 of 17 parts are not bullet heads (fixtures and scenar
 tests/README.md	checked by tests/test_tests_readme.sh
 tools/local-tests.d/README.md	540 conf files, one per test (decision 0065); the README gives the naming rule, a list would conflict on every PR
 tools/README.md	checked by tests/test_tools_readme.sh
+modules/briefing/units/README.md	no parts left: every unit was folded into the clock user job (#1728), the directory holds only this README

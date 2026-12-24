@@ -1,9 +1,0 @@
-[Unit]
-Description=Post the daily briefing at 10:00 Chicago time
-
-[Timer]
-OnCalendar=*-*-* 10:00:00 America/Chicago
-Persistent=true
-
-[Install]
-WantedBy=timers.target
