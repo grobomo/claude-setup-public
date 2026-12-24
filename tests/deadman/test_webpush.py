@@ -5,7 +5,7 @@ A fake local push service records each POST; the body is decrypted with
 separate RFC 8291 code (lesson 1730), not with deadline_push.encrypt().
 Skips the crypto checks with a printed line if python3-cryptography is missing.
 """
-import json, os, sys, tempfile, threading, unittest
+import json, os, shutil, subprocess, sys, tempfile, threading, unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "modules", "deadman"))
@@ -142,6 +142,22 @@ class T(unittest.TestCase):
         with self.assertRaises(ValueError) as cm:
             channels.parse_channels("file:/x,ntfy:/topic")
         self.assertIn("removed", str(cm.exception))
+
+    def test_hc_refused_names_the_adr(self):
+        with self.assertRaises(ValueError) as cm:
+            channels.parse_channels("file:/x,hc:/url")
+        self.assertIn("pod-watch", str(cm.exception))
+        self.assertNotIn("\n", str(cm.exception))
+
+    def test_deadman_check_hc_one_stderr_line(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        env = dict(os.environ, DEADMAN_DIR=d, DEADMAN_CHANNELS="hc:/url")
+        r = subprocess.run(["python3", "-I", os.path.join(os.path.dirname(channels.__file__), "deadman-check")],
+                           env=env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(len(r.stderr.strip().splitlines()), 1)
+        self.assertIn("pod-watch", r.stderr)
 
 
 if __name__ == "__main__":

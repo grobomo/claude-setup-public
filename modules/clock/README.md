@@ -46,7 +46,7 @@ Every tracked top-level part of this module (a test checks the list):
 - `tick.py`: runs one tick against the hub.
 - `mirror.py`: writes the local mirror file each tick.
 - `jobs.py`: runs the job drop-dir after the tick.
-- `jobs.d/`: the shipped jobs (`ship-backup`, `third-watcher-ping`, each with a `.json` manifest). Has its own README.
+- `jobs.d/`: the shipped jobs (`ship-backup`, each with a `.json` manifest). Has its own README.
 - `clock.service`: the oneshot unit that runs the tick.
 - `clock.timer`: fires `clock.service` every 15 min.
 - `clock-failed.service`: the `OnFailure=` unit.
