@@ -97,7 +97,7 @@ These cannot be proven in the harness or by a worker: this account has no sudo (
   - Owner: manager (needs sudo and a changelog row)
   - State: waiting for the manager
 - C3: socket permissions.
-  - Check: hub socket and RUN_DIR readable and writable by both accounts (`ls -ld`, then `tools/as-worker claude2 2116-live test -w PATH`).
+  - Check: hub socket and RUN_DIR readable and writable by both accounts (`ls -ld`, then `tools/as-worker claude2 2116-live test -w PATH`). Also the worker's user manager: the Groups: line of `/proc/PID/status` for the MainPID of `user@UID.service` must list the claude-hub gid; a running manager keeps its old groups after usermod (#2553, ADR 0192).
   - Owner: manager (needs gsu; a mode change is a host change)
   - State: waiting for the manager
 
