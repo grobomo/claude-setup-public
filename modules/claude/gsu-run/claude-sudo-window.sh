@@ -382,7 +382,7 @@ explained_by() {
 # systemd-sysusers (directly, or a script that mentions it), the
 # start-of-window copy DIR/before/NAME exists, nothing was removed
 # or edited, and every added line names a group from a "g NAME" line
-# in $SYSUSERS_D, with an empty member field (field 4). Anything else
+# in $SYSUSERS_D, with locked gshadow fields and a fresh GID. Anything else
 # stays CHANGED. Symlinks never count. No env override: the caller's
 # environment must not pick the folder the root audit trusts.
 SYSUSERS_D=/etc/sysusers.d
@@ -408,7 +408,19 @@ sysusers_explains() {
   [ -z "$(grep -vxFf "$1" "$b")" ] || return 1
   added=$(grep -vxFf "$b" "$1")
   [ -n "$added" ] || return 1
-  [ -z "$(printf '%s\n' "$added" | awk -F: '$4 != ""')" ] || return 1
+  case "$1" in
+    */gshadow)
+      # field 2 locked, fields 3 (admins) and 4 (members) empty
+      [ -z "$(printf '%s\n' "$added" | awk -F: 'NF != 4 || ($2 != "!" && $2 != "!*" && $2 != "*") || $3 != "" || $4 != ""')" ] || return 1 ;;
+    *)
+      # field 2 "x", GID a number above 0 that the before copy never uses
+      used=$(awk -F: '{print $3}' "$b")
+      printf '%s\n' "$added" | while IFS= read -r l; do
+        g=$(printf '%s\n' "$l" | awk -F: 'NF == 4 && $2 == "x" && $3 ~ /^[0-9]+$/ && $3 + 0 > 0 && $4 == "" {print $3 + 0}')
+        [ -n "$g" ] || { echo bad; continue; }
+        printf '%s\n' "$used" | grep -qxF "$g" && echo bad
+      done | grep -q . && return 1 ;;
+  esac
   printf '%s\n' "$added" | while IFS= read -r l; do
     case " $names " in *" ${l%%:*} "*) ;; *) echo bad ;; esac
   done | grep -q . && return 1

@@ -56,5 +56,28 @@ printf '#!/bin/sh\ntrue\n' > "$T/inst.sh"
 check "12 script that does not: alert" '! sysusers_explains "$G" "$T/d"'
 check "16 script has no SYSUSERS_D env override" '! grep -q "SYSUSERS_D=\${" "$S"'
 cp "$T/G" "$G"
+cp "$T/G" "$G"
+echo systemd-sysusers > "$T/d/cmdwords.txt"
+printf 'root:x:0:\nwheel:x:10:\npain-inputs:x:0:\n' > "$G"
+check "17 added group with GID 0: alert" '! sysusers_explains "$G" "$T/d"'
+printf 'root:x:0:\nwheel:x:10:\npain-inputs:x:10:\n' > "$G"
+check "18 added group reusing a GID: alert" '! sysusers_explains "$G" "$T/d"'
+printf 'root:x:0:\nwheel:x:10:\npain-inputs:x:991:\n' > "$G"
+check "24 fresh GID with sysusers step: explained" 'sysusers_explains "$G" "$T/d"'
+mkdir -p "$T/g/before"; echo systemd-sysusers > "$T/g/cmdwords.txt"
+printf 'root:::\nwheel:::\n' > "$T/g/before/gshadow"
+printf 'root:::\nwheel:::\npain-inputs:!::\n' > "$T/gshadow"
+mkdir -p "$T/z/before"; cp "$T/g/cmdwords.txt" "$T/z/"
+printf 'wheel:x:10:\n' > "$T/z/before/group"
+printf 'wheel:x:10:\npain-inputs:x:0:\n' > "$T/z/group"
+check "23 GID 0 not in before copy: alert" '! sysusers_explains "$T/z/group" "$T/z"'
+check "19 clean gshadow add: explained" 'sysusers_explains "$T/gshadow" "$T/g"'
+printf 'root:::\nwheel:::\npain-inputs:!:claude:\n' > "$T/gshadow"
+check "20 gshadow admins added: alert" '! sysusers_explains "$T/gshadow" "$T/g"'
+printf 'root:::\nwheel:::\npain-inputs:!::claude\n' > "$T/gshadow"
+check "21 gshadow member added: alert" '! sysusers_explains "$T/gshadow" "$T/g"'
+printf 'root:::\nwheel:::\npain-inputs:$6$x::\n' > "$T/gshadow"
+check "22 gshadow with password hash: alert" '! sysusers_explains "$T/gshadow" "$T/g"'
+cp "$T/G" "$G"
 check "13 other file never explained" '! sysusers_explains /etc/passwd "$T/d"'
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
