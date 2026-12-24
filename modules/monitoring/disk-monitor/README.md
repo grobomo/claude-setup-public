@@ -1,6 +1,6 @@
 # disk-monitor
 
-Keeps an eye on the root disk and clears the junk Claude leaves behind (#720, steps 8 and 9 of the plan `wiki/plans/disk-under-70.md` (PR #507, part of #719)). No root: three user timers.
+Keeps an eye on the root disk and clears the junk Claude leaves behind (#720, steps 8 and 9 of the plan `wiki/plans/disk-under-70.md` (PR #507, part of #719)). No root: all jobs run from `cleanups.timer` (module `modules/monitoring/cleanups`).
 
 - `check-disk-usage`, every 15 min: a card at 70/80/90%.
 - `clean-claude-scratch`, daily: old session scratch dirs.
@@ -8,16 +8,10 @@ Keeps an eye on the root disk and clears the junk Claude leaves behind (#720, st
 
 ## Parts
 - `check-disk-usage.py`: posts a card at 70/80/90% full, and when the disk was full between runs.
-- `check-disk-usage.service`: runs the check once.
-- `check-disk-usage.timer`: old per-job timer, now replaced by `cleanups.timer`.
 - `clean-claude-scratch.py`: deletes old session scratch dirs, gzips old transcripts, purges the pip cache.
-- `clean-claude-scratch.service`: runs the scratch cleanup once.
-- `clean-claude-scratch.timer`: old per-job timer, now replaced by `cleanups.timer`.
-- `prune-podman-images.service`: runs `podman image prune -f`.
-- `prune-podman-images.timer`: old per-job timer, now replaced by `cleanups.timer`.
 - `snapshot-disk-fill.py`: writes a snapshot file when the disk is at 90% or more.
 - `snapshot-disk-fill.service`: runs the snapshot once.
-- `snapshot-disk-fill.timer`: old per-job timer, now replaced by `cleanups.timer`.
+- `snapshot-disk-fill.timer`: per-minute timer, used only under worker accounts (`install-worker-snapshot-timers.sh`).
 - `install-worker-snapshot-timers.sh`: installs the snapshot timer under each worker account (#1221).
 - `add-journal-reader.sh`: root step that adds the timer's account to group `systemd-journal` (#1101).
 - `tests/`: tests for the checks, cleanups and installers.
@@ -85,7 +79,7 @@ Also, in the same daily run (#1045):
 The 15-min samples miss a disk that fills and frees between runs, and /tmp is on /. A user timer runs `snapshot-disk-fill.py` every minute (one cheap `df`). At 90% or more, and at most once per 10 min, it writes `~/.local/state/claude-setup/disk-snapshots/snapshot-DATE-TIME.txt` (newest 20 kept): the 15 biggest entries under /tmp, /var/tmp and each /home/*/.cache (`du -x`), then the 15 biggest entries of the running user's own home at depth 2, minus ~/.cache (#2450), then the 10 biggest open files with pid and process name. Only readable paths and processes show; no root needed. Read it with `ls -t DIR | head -1` then `cat`: a big dir or open file names the culprit. A "was full" card (ENOSPC) names the newest snapshot, or says none was saved. Each snapshot also has `unaccounted: N MB` = df used minus the readable `du -xs /`: what this account could not see (#1221). Workers are other Linux users, so their private /tmp and processes are hidden from the manager: run the same timer under each worker with `modules/monitoring/disk-monitor/install-worker-snapshot-timers.sh [--dry-run] [USER...]` (default claude2..claude9; pipes the files through `tools/as-worker`, which needs a sudo-allowed path). The "was full" card then names the newest snapshot of every account whose dir the manager can read (a home that is not traversable is skipped; open it with `chmod o+x` on the home or the state dirs). Units: `snapshot-disk-fill.service` and `.timer`, installed like the others below.
 
 ## Install (user timers, no root)
-Since #1861 the four disk jobs run from ONE timer, `cleanups.timer` (module `modules/monitoring/cleanups`, also runs archive-done-cards and log-memory-hogs). It fires every minute under one flock; each job keeps its old cadence (snapshot 1 min, check 15 min, scratch daily, podman weekly). `install-continuous-work.sh install` installs it. The old `check-disk-usage`, `clean-claude-scratch`, `prune-podman-images` and `snapshot-disk-fill` timer files stay here only so `tools/inventory-timers --plan` can print their disable commands; do not enable them. Worker accounts still use `install-worker-snapshot-timers.sh`.
+Since #1861 the four disk jobs run from ONE timer, `cleanups.timer` (module `modules/monitoring/cleanups`, also runs archive-done-cards and log-memory-hogs). It fires every minute under one flock; each job keeps its old cadence (snapshot 1 min, check 15 min, scratch daily, podman weekly). `install-continuous-work.sh install` installs it. Their old per-job unit files were deleted (#2618); `install-continuous-work.sh` disables any still installed (`retired-units.d`). Only `snapshot-disk-fill.service` and `.timer` stay, for the worker installer; do not enable them for this account. Worker accounts still use `install-worker-snapshot-timers.sh`.
 Check:
 ```
 systemctl --user list-timers cleanups

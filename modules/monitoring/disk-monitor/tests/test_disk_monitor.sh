@@ -373,5 +373,12 @@ check "second run: nothing to gzip, pip small: kept" \
   'echo "$out" | grep -q "^transcripts: 0 gzipped" && echo "$out" | grep -q "pip cache: 0 MB, kept" && [ ! -s "$PIP_LOG" ]'
 kill $HOLD 2>/dev/null
 
+# Retired units (#2618): cleanups.timer runs these jobs; their old
+# unit files must stay deleted. snapshot-disk-fill stays (workers).
+check "retired check/scratch/podman unit files are gone (#2618)" \
+  '(for n in check-disk-usage clean-claude-scratch prune-podman-images; do for x in timer service; do [ ! -e "$D/$n.$x" ] || exit 1; done; done)'
+check "snapshot-disk-fill units kept for workers (#2618)" \
+  '[ -f "$D/snapshot-disk-fill.timer" ] && [ -f "$D/snapshot-disk-fill.service" ]'
+
 [ $fail = 0 ] && echo "all disk-monitor tests passed"
 exit $fail
