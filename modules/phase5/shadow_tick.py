@@ -126,8 +126,10 @@ def tick(hub, db_path, outbox_dir, now, state=None):
     items = read_items(db_path, now)
     tp = _tries_path(outbox_dir)
     tries, budget = _read_tries(tp), _max_drafts()
+    tasks = {}  # item id -> hub reply task id
     for item, text in items:
-        live.reply_task(hub, {"id": item["id"], "repo": item["repo"], "number": item["number"]}, now)
+        t = live.reply_task(hub, {"id": item["id"], "repo": item["repo"], "number": item["number"]}, now)
+        tasks[item["id"]] = t["id"]
         key = "item-%s" % item["id"]
         if any(x["task"] == key for x in box.drafts()):
             continue
@@ -150,6 +152,11 @@ def tick(hub, db_path, outbox_dir, now, state=None):
         if d:
             box.send(key, "draft", d)
     old = shadow.read_old(db_path)
+    drafted = {x["task"] for x in box.drafts()}
+    handled = [i for i in tasks if old.get(i) is not None or "item-%s" % i in drafted]
+    for i in handled:
+        live.end_reply_deadline(hub, i, now)
+    live.close_late_cases(hub, [tasks[i] for i in handled])
     rows = shadow.run([i for i, _ in items], old, box.drafts(), now)
     new = []
     for r in rows:

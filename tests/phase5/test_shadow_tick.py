@@ -35,6 +35,9 @@ class FakeHub:
     def __init__(self):
         self.by_key, self.writes = {}, []
 
+    def get(self, path):
+        return 200, {"cases": []}
+
     def post(self, path, body, key=None):
         self.writes.append(path)
         if key in self.by_key:
@@ -92,7 +95,7 @@ class Tick(unittest.TestCase):
         self.assertEqual(self.hub.count("/journal"), 1)
         self.assertEqual(self.hub.count("/tasks"), 1)
         # only hub routes were touched: no GitHub, no board
-        self.assertTrue(set(self.hub.writes) <= {"/tasks", "/deadlines", "/journal"})
+        self.assertTrue(set(self.hub.writes) <= {"/tasks", "/deadlines", "/journal", "/deadlines/t1/fire"})
 
     def test_replay_makes_nothing_new(self):
         self.switch("shadow")
