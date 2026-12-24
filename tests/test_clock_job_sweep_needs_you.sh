@@ -2,7 +2,7 @@
 # Test (#2525): sweep-needs-you runs as a clock job
 # (every 4 ticks), not as its own timer.
 cd "$(dirname "$0")/.." || exit 1
-J=modules/clock/jobs.d
+J=modules/clock/user-jobs.d
 C=modules/claude/continuous-work
 fail=0
 ok() { if eval "$2"; then echo "PASS  $1"; else echo "FAIL  $1"; fail=1; fi; }
@@ -13,6 +13,8 @@ ok "manifest: every 4, timeout 120" "python3 -I -c 'import json,sys; m=json.load
 ok "old unit pair deleted" "[ ! -e $C/sweep-needs-you.service ] && [ ! -e $C/sweep-needs-you.timer ]"
 ok "installer no longer copies or enables it" "! grep -q 'for n in .*sweep-needs-you' $C/install-continuous-work.sh"
 ok "job sets PATH and GH like the old unit" "grep -q '^export PATH=' $J/sweep-needs-you && grep -q 'GH=' $J/sweep-needs-you"
+ok "job loads comms-app.env" "grep -q comms-app.env $J/sweep-needs-you"
+ok "retired line sweep-needs-you" "grep -qx 'sweep-needs-you cleanups.timer 2525' $C/retired-units.txt"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 printf '#!/bin/sh\necho "[]"\n' > "$T/gh"; chmod +x "$T/gh"
 ok "real --dry-run in a fake env (fake gh)" "env -i PATH=/usr/bin:/bin GH=$T/gh HOME=$T STATE_DIR=$T ROUTE_FLAGS=$T/f python3 -I $C/sweep-needs-you.py --dry-run | grep -q 'sweep-needs-you: 0 card'"

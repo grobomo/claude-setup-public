@@ -1,0 +1,16 @@
+#!/bin/bash
+# Clock user job (#2525, moved #2564): the hourly
+# needs-you sweep (every 4 ticks). Replaces
+# sweep-needs-you.timer. Loads the comms-app.env
+# values (e.g. COMMS_REPO) from the claude account.
+here=$(cd "$(dirname "$0")" && pwd)
+E=${COMMS_APP_ENV:-$HOME/.config/claude-setup/comms-app.env}
+if [ -r "$E" ]; then
+  set -a
+  # shellcheck source=/dev/null
+  . "$E"
+  set +a
+fi
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+export GH="${GH:-$HOME/.local/bin/gh}"
+exec python3 -I "$here/../../claude/continuous-work/sweep-needs-you.py"

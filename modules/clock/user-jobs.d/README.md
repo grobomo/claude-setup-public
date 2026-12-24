@@ -19,5 +19,9 @@ No hub answering: each pain is one stderr line (in the cleanups journal) and the
 - `finish-deploy-requests.json`: manifest, `{"every": 1, "timeout": 60}`: every cleanups run (about 15 min, the 900 s job interval), kill after 60 s.
 - `queue-ask`: stages the gsu plan and keeps one ask for the Pending approval cards (`run-queue-ask.sh`), replacing `queue-ask.timer` (#2528).
 - `queue-ask.json`: manifest, `{"every": 1, "timeout": 240}`: every cleanups run (about 15 min, the 900 s job interval), kill after 240 s.
+- `sweep-needs-you`: runs the needs-you sweep (`sweep-needs-you.py`), replacing its hourly timer (#2525, moved #2564). Loads `~/.config/claude-setup/comms-app.env` (COMMS_REPO) when readable.
+- `sweep-needs-you.json`: manifest, `{"every": 4, "timeout": 120}`: every 4th tick (about hourly), kill after 120 s.
+- `manager-reminders`: files due manager reminders (`tools/file-manager-reminders`), replacing its 10-minute timer (#2527, moved #2564). Runs offline with an empty config.
+- `manager-reminders.json`: manifest, `{"every": 1, "timeout": 60}`: every cleanups run, kill after 60 s.
 
 More jobs move here in later cards.

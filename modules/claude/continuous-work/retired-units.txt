@@ -18,3 +18,5 @@ finish-deploy-requests cleanups.timer 2529
 clean-own-tmp cleanups.timer 2545
 queue-ask cleanups.timer 2528
 label-issue-types cleanups.timer 2526
+sweep-needs-you cleanups.timer 2525
+manager-reminders cleanups.timer 2527
