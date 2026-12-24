@@ -14,5 +14,5 @@ done
 t timer-removed test ! -e "$T/home/.config/systemd/user/post-daily-briefing.timer"
 t service-removed test ! -e "$T/home/.config/systemd/user/post-daily-briefing.service"
 t disabled grep -q 'disable --now post-daily-briefing.timer' "$T/home/systemctl.log"
-t no-enable ! grep -q 'enable --now' "$T/home/systemctl.log"
+t no-enable bash -c '! grep -q "enable --now" "$1"' _ "$T/home/systemctl.log"
 exit $fail

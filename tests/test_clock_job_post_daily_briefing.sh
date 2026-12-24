@@ -14,7 +14,7 @@ chk "job runs tools/post-daily-briefing" "grep -q 'tools/post-daily-briefing' '$
 chk "target exists" "[ -x '$D/tools/post-daily-briefing' ]"
 chk "old timer deleted" "[ ! -e '$D/modules/briefing/units/post-daily-briefing.timer' ]"
 chk "old service deleted" "[ ! -e '$D/modules/briefing/units/post-daily-briefing.service' ]"
-chk "old timer in retired-units.txt" "grep -qx 'post-daily-briefing cleanups.timer 2569' '$D/modules/claude/continuous-work/retired-units.txt'"
+chk "old timer in retired-units.d/post-daily-briefing" "grep -qx 'post-daily-briefing cleanups.timer 2569' '$D/modules/claude/continuous-work/retired-units.d/post-daily-briefing'"
 chk "job listed by jobs.py" \
   "CLOCK_JOBS_DIR='$J' python3 -I '$D/modules/clock/jobs.py' --list-jobs | grep -q '^post-daily-briefing.*at=10:00 America/Chicago'"
 chk "installer no longer enables a timer" "! grep -q 'enable --now' '$D/modules/briefing/install-briefing-timer.sh'"
