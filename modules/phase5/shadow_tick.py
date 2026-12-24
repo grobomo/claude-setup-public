@@ -7,8 +7,10 @@ In shadow, for each recent secretary item (read-only DB):
   2. draft: env PHASE5_DRAFT_CMD (item text on stdin, draft on stdout)
      goes to the ShadowOutbox only. Unset = no draft (a gap the ledger
      then shows as "missing", which is true).
-  3. replies_shadow.run compares; each new row goes to the hub journal
-     once (key shadow-row-ID).
+  3. replies_shadow.run compares; a row goes to the hub journal only when
+     its key is not in the rows file (<outbox>.ledger-rows.json) yet; the
+     others are repeats (#2704). With no rows file every row is posted, so
+     removing the rows file posts every row again.
 Never writes to GitHub, the board or the secretary DB.
 """
 import calendar
@@ -92,9 +94,11 @@ def draft_or_reason(text):
     except OSError as e:
         return None, "cannot run: %s" % type(e).__name__
     out = r.stdout.strip()
-    if r.returncode == 0 and out:
-        return out, None
     err = [x.strip() for x in (r.stderr or "").splitlines() if x.strip()]
+    if r.returncode == 0 and out:
+        # The drafter keeps a draft its check timed out on; say so (#2704).
+        un = [x for x in err if x.startswith("check timeout after")]
+        return out, (un[-1][:200] if un else None)
     return None, (err[-1][:200] if err else "exit %d, no reason" % r.returncode)
 
 
@@ -102,6 +106,8 @@ def make_draft(text, key=None, try_n=None):
     d, why = draft_or_reason(text)
     if d is None and key:
         print("draft failed %s try %s: %s" % (key, try_n, why))
+    elif why and key:
+        print("draft unchecked %s try %s: %s" % (key, try_n, why))
     return d
 
 
@@ -158,10 +164,16 @@ def draft_order(items, rowed, closed, have):
     return sorted(out, key=lambda p: (p[0]["arrived"], p[0]["id"]), reverse=True)
 
 
+class Rows(list):
+    """The new ledger rows; .repeats counts rows already posted (#2704)."""
+    repeats = 0
+
+
 def tick(hub, db_path, outbox_dir, now, state=None):
-    """Returns the list of new ledger rows ([] when the switch is not shadow)."""
+    """Returns the new ledger rows ([] when the switch is not shadow);
+    the result's .repeats counts rows skipped as already posted."""
     if live.cutover.get(live.PAIR, state) != "shadow":
-        return []
+        return Rows()
     box = ledger.ShadowOutbox(outbox_dir)
     items = read_items(db_path, now)
     tp = _tries_path(outbox_dir)
@@ -205,8 +217,11 @@ def tick(hub, db_path, outbox_dir, now, state=None):
         live.end_reply_deadline(hub, i, now)
     live.close_late_cases(hub, [tasks[i] for i in handled], done_items=closed)
     rows = shadow.run([i for i, _ in items], old, box.drafts(), now)
-    new = []
+    new = Rows()
     for r in rows:
+        if r["key"] in rowed:
+            new.repeats += 1
+            continue
         st, _ = hub.post("/journal", ledger.to_journal(r), key="shadow-row-" + r["key"])
         if st not in (200, 201):
             raise RuntimeError("hub refused the ledger row: %s" % st)
