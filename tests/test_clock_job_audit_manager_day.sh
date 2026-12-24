@@ -9,8 +9,8 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 P=0; F=0
 chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1))
   else echo "FAIL  $1"; F=$((F+1)); fi; }
-chk "manifest: 17:30 Chicago, timeout 1800" \
-  "python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m==dict(at=\"17:30\",tz=\"America/Chicago\",timeout=1800) else 1)' '$J/audit-manager-day.json'"
+chk "manifest: 17:30 Chicago, timeout 600" \
+  "python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m==dict(at=\"17:30\",tz=\"America/Chicago\",timeout=600) else 1)' '$J/audit-manager-day.json'"
 chk "job is executable" "[ -x '$J/audit-manager-day' ]"
 chk "target exists" "[ -f '$D/tools/audit-manager-day' ]"
 chk "old service deleted" "[ ! -e '$D/modules/claude/audit-manager-day/audit-manager-day.service' ]"
