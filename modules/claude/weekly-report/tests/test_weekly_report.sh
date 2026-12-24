@@ -66,6 +66,7 @@ t "13b usage job is listed hourly, env file loaded by the unit (#1948)" 'grep -q
 old='daily-reflection|major-digest|post-security-digest|review-rcas|weekly-process-note'
 t "12 old units gone from modules and installers" '[ -z "$(cd "$R/modules" && ls */*/*.timer */*/*.service | grep -E "/($old)\.(timer|service)$")" ] && ! grep -rqE "enable --now ($old)\.timer|cp .*($old)\.(timer|service)" "$R/modules" --include=*.sh'
 t "13 job commands are the old ones" '/usr/bin/python3 -I "$P" --list > "$T/l"; grep -q "run-daily-reflection.py" "$T/l" && grep -q "post-daily-reflection.py" "$T/l" && grep -q "report-worker-signals 7" "$T/l"'
+t "15 old claude-usage-report.timer is retired (#2575)" 'grep -qx "claude-usage-report weekly-report.timer 1948" "$R/modules/claude/continuous-work/retired-units.d/claude-usage-report"'
 if command -v systemd-analyze >/dev/null; then
   for e in "*-*-* 05,08,18:00:00 America/Chicago" "*-*-* 07:00:00" "Sun *-*-* 09:00:00 America/Chicago"; do
     t "14 calendar valid: $e" 'systemd-analyze calendar "$e" >/dev/null 2>&1'
