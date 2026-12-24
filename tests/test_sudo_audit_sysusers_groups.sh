@@ -79,5 +79,11 @@ check "21 gshadow member added: alert" '! sysusers_explains "$T/gshadow" "$T/g"'
 printf 'root:::\nwheel:::\npain-inputs:$6$x::\n' > "$T/gshadow"
 check "22 gshadow with password hash: alert" '! sysusers_explains "$T/gshadow" "$T/g"'
 cp "$T/G" "$G"
+printf 'g aa - -\ng bb - -\n' > "$SYSUSERS_D/p.conf"
+cp "$T/d/before/group" "$G"; printf 'aa:x:5001:\nbb:x:5002:\n' >> "$G"
+check "25 conf with two g lines explains both adds" 'sysusers_explains "$G" "$T/d"'
+cp "$T/d/before/group" "$G"; printf 'aa:x:5001:\n:x:5003:\n' >> "$G"
+check "26 added :x:N: line with empty name: alert" '! sysusers_explains "$G" "$T/d"'
+printf 'g pain-inputs - -\n' > "$SYSUSERS_D/p.conf"; cp "$T/G" "$G"
 check "13 other file never explained" '! sysusers_explains /etc/passwd "$T/d"'
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

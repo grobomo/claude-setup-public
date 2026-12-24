@@ -402,7 +402,7 @@ sysusers_explains() {
   names=""
   for f in "$SYSUSERS_D"/*.conf; do
     [ -f "$f" ] && [ ! -L "$f" ] || continue
-    names="$names $(awk '$1=="g" && $2 ~ /^[A-Za-z0-9_-]+$/ {print $2}' "$f")"
+    names="$names $(awk '$1=="g" && $2 ~ /^[A-Za-z0-9_-]+$/ {print $2}' "$f" | tr '\n' ' ')"
   done
   [ -n "$names" ] || return 1
   [ -z "$(grep -vxFf "$1" "$b")" ] || return 1
@@ -422,6 +422,7 @@ sysusers_explains() {
       done | grep -q . && return 1 ;;
   esac
   printf '%s\n' "$added" | while IFS= read -r l; do
+    [ -n "${l%%:*}" ] || { echo bad; continue; }
     case " $names " in *" ${l%%:*} "*) ;; *) echo bad ;; esac
   done | grep -q . && return 1
   return 0
@@ -692,7 +693,7 @@ UNITEOF
     G=$(id -gn "$U")
     mkdir -p "$D"; chgrp "$G" "$D"; chmod 750 "$D"; cp "$P" "$D/plan.md"; touch "$D/start.stamp" "$D/run.log"
     # #2603: start copies of the group files, so the audit can see what was added
-    mkdir "$D/before"; cp /etc/group /etc/gshadow "$D/before/" 2>/dev/null; chmod 700 "$D/before"
+    mkdir -m 700 "$D/before"; cp /etc/group /etc/gshadow "$D/before/" 2>/dev/null
     echo "$U" > "$D/account"; chmod 644 "$D/account"
     chmod 644 "$D/plan.md" "$D/run.log"
     cp -r "$W/files" "$D/files"; chgrp "$G" "$D/files"; chmod 750 "$D/files"
