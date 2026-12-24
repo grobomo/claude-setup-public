@@ -55,3 +55,6 @@ done N "reply" -> outbox
 - Queue: ~/.local/state/claude-setup/secretary.db (mode 600).
 - Timers: modules/claude/continuous-work/ (secretary, claude-wake,
   github-review), installed by install-continuous-work.sh.
+
+## Redact a word in our own comment (#2812)
+`secretary redact COMMENT_ID OLD NEW [--repo OWNER/NAME]` replaces OLD with NEW in one of our own comments. It refuses (and sends nothing) unless the body starts with an `[L4 ...]` tag and OLD occurs in it. The tag and a last `<!-- ... -->` marker line are never changed. Each redaction adds one line to `redact.log` in the secretary state directory: time, repo, comment id, and the sha256 of the old and new body (never the text).
