@@ -1,0 +1,9 @@
+#!/bin/bash
+# Clock user job (#2588): copy the browser action log to the host (forward-browser-log.sh, #892), one copy per minute.
+# Exit 1 = tamper alarm: the health check browser-log-tamper owns the P1 card, so this job exits 0 then (a failing
+# exit would also fail the shared tick every minute). Other exits (2 usage, 3 cannot read) pass through.
+here=$(cd "$(dirname "$0")" && pwd)
+/bin/sh "$here/../../browsing/forward-browser-log.sh"
+rc=$?
+[ "$rc" = 1 ] && exit 0
+exit "$rc"

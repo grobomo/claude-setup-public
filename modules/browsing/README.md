@@ -9,9 +9,7 @@ A headless Chromium in a rootless Podman container. Claude drives it over the De
 - `control-browser.py`: Claude's commands.
 - `input-browser.py`: taps and keys from the login view.
 - `forward-browser-log.sh`: copies the log to the host.
-- `install-forward-browser-log.sh`: installs the two user units below.
-- `forward-browser-log.service`: runs the copy once.
-- `forward-browser-log.timer`: starts the service on a schedule.
+- `install-forward-browser-log.sh`: removes the old minute timer (the clock runs the copy now).
 - `README.md`: this page.
 - `tests/`: the tests, all with fakes except one real-container click test.
 
@@ -68,7 +66,7 @@ The todo app's Browser live page (`/live`) lets the user tap the frame and type 
 K is Enter, Tab or Backspace. Exit 0 ok, 2 bad request, 3 refused (no remote address), 4 page changed. Typed text is never logged, only its length. Claude does not use this entry point; it uses `control-browser.py`.
 
 ## Log forwarding (#892)
-The log volume is writable by the browser user, so a compromised browser could erase its tracks. `forward-browser-log.sh` copies new log lines to `~/.local/state/claude-setup/browser-actions.jsonl` (mode 600) as a byte copy (never re-parsed, so typed text stays `***`). It runs from a user timer every minute (`sh install-forward-browser-log.sh`; does nothing while there is no container) and at the start of `stop-browser.sh`, before the container is removed.
+The log volume is writable by the browser user, so a compromised browser could erase its tracks. `forward-browser-log.sh` copies new log lines to `~/.local/state/claude-setup/browser-actions.jsonl` (mode 600) as a byte copy (never re-parsed, so typed text stays `***`). It runs every minute as a clock user job in the 1-minute lane (`modules/clock/user-jobs-fast.d/forward-browser-log`, one copy per run, no loop; does nothing while there is no container; a tamper alarm exits 0 there because the health check owns the card) and at the start of `stop-browser.sh`, before the container is removed.
 
 It reads the volume from the host (`podman unshare` plus the volume directory), not through the container: a compromised container cannot fake what the host reads, and it needs no new rights. It keeps a byte offset and the SHA-256 of the copied prefix in `browser-forward.state`. If the volume file is shorter than the offset or the prefix changed, it writes `browser-log-tamper`, keeps the host copy as it is and copies nothing more. The health check `browser-log-tamper` (alert path: one P1 card) fails while that file exists. After looking into it, `forward-browser-log.sh --accept` clears the alarm and starts a new baseline (the whole current log is appended again after the old copy).
 
