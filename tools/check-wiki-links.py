@@ -8,7 +8,7 @@ repo: top README, module READMEs).
 Index = WIKI_DIR/README.md. Links: markdown [text](target); web links
 (scheme:) and pure #anchors are skipped. Exit 0 clean, 1 findings.
 """
-import os, re, sys
+import os, re, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 AUTO_INDEXED = ("lessons", "releases")  # one file per lesson, listed by tools/list-lessons
@@ -26,10 +26,30 @@ def links(base, rel, text):
     return out
 
 
+def git_ignored(top, paths):
+    """Paths git ignores, inside a git work tree (a stale ignored
+    wiki/INDEX.md broke clones, #2667). Outside a tree: none."""
+    try:
+        r = subprocess.run(["git", "-C", top, "check-ignore", "-z", "--stdin"],
+                           input="\0".join(paths), capture_output=True, text=True)
+    except OSError:
+        return set()
+    if r.returncode not in (0, 1):  # 128: not a git tree
+        return set()
+    return {os.path.abspath(os.path.join(top, x)) for x in r.stdout.split("\0") if x}
+
+
 def check(w):
     idx = open(os.path.join(w, "README.md"), encoding="utf-8").read()
+    top = os.path.dirname(os.path.abspath(w))
+    allmd = []
+    for d, ds, ns in os.walk(top):
+        ds[:] = [x for x in ds if not x.startswith(".") and x != "__pycache__"]
+        allmd += [os.path.abspath(os.path.join(d, n)) for n in ns if n.endswith(".md")]
+    skip = git_ignored(top, allmd)
     pages = sorted(os.path.relpath(os.path.join(d, n), w)
-                   for d, _, ns in os.walk(w) for n in ns if n.endswith(".md"))
+                   for d, _, ns in os.walk(w) for n in ns if n.endswith(".md")
+                   and os.path.abspath(os.path.join(d, n)) not in skip)
     # Pages in an AUTO_INDEXED folder need no index line of their own
     # (one line per PR would make PRs conflict, #318); the folder's
     # README.md must be in the index.
@@ -43,13 +63,12 @@ def check(w):
     for p in pages:
         out += links(w, p, open(os.path.join(w, p), encoding="utf-8").read())
     # The rest of the repo (top README, module READMEs): links only.
-    top = os.path.dirname(os.path.abspath(w))
     for d, ds, ns in os.walk(top):
         ds[:] = [x for x in ds if not x.startswith(".") and x != "__pycache__"
                  and os.path.abspath(os.path.join(d, x)) != os.path.abspath(w)]
         for n in ns:
-            if n.endswith(".md"):
-                f = os.path.join(d, n)
+            f = os.path.join(d, n)
+            if n.endswith(".md") and os.path.abspath(f) not in skip:
                 out += links(w, os.path.relpath(f, w), open(f, encoding="utf-8").read())
     return out
 
