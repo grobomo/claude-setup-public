@@ -14,7 +14,7 @@ chk "job is executable" "[ -x '$J/claude-watch-gsu-runs' ]"
 chk "line 2 names the card" "sed -n 2p '$J/claude-watch-gsu-runs' | grep -q '^# Clock user job (#[0-9]*): '"
 chk "target exists" "[ -f '$D/modules/claude/gsu-run/watch-gsu-runs.py' ]"
 chk "old units in retired-units.d" "grep -q '^claude-watch-gsu-runs cleanups.timer ' '$D/modules/claude/continuous-work/retired-units.d/claude-watch-gsu-runs'"
-chk "decision records the slower cadence" "grep -qi '15 min' '$D'/wiki/decisions/0194-*.md"
+chk "decision records the slower cadence" "grep -qi '15 min' '$D'/wiki/decisions/0196-*.md"
 chk "job listed by jobs.py" \
   "CLOCK_JOBS_DIR='$J' python3 -I '$D/modules/clock/jobs.py' --list-jobs | grep -q '^claude-watch-gsu-runs'"
 # Installer: leaves no unit, removes old ones, and is not a unit installer any more.

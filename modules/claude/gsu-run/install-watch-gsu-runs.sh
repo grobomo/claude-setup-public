@@ -2,7 +2,7 @@
 # deploy-rerun: no
 # install-watch-gsu-runs.sh v2 (#97, #2570)
 # watch-gsu-runs.py now runs as a clock user job (every 15 min,
-# modules/clock/user-jobs.d/claude-watch-gsu-runs, decision 0194).
+# modules/clock/user-jobs.d/claude-watch-gsu-runs, decision 0196).
 # This installer installs nothing: it removes the old minute timer
 # and service. Running it twice is fine.
 #   sh install-watch-gsu-runs.sh        remove the old units

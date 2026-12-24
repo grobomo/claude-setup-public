@@ -1,5 +1,5 @@
-# 0194: the failed-gsu-run watcher runs every 15 min, not every minute (#2570)
-<!-- Index: 0194 watch-gsu-runs runs on the 15-min clock tick -->
+# 0196: the failed-gsu-run watcher runs every 15 min, not every minute (#2570)
+<!-- Index: 0196 watch-gsu-runs runs on the 15-min clock tick -->
 Topics: deploy-and-services
 
 Status: accepted, 2026-12-23. Part of #1728.

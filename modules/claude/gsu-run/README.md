@@ -233,7 +233,7 @@ the three in parallel once the workflow has the part axis (#346).
 
 ## Failed runs reach Claude at once (#97)
 `watch-gsu-runs.py` reads the run logs every 15 min (a clock user
-job, `modules/clock/user-jobs.d/claude-watch-gsu-runs`, decision 0194;
+job, `modules/clock/user-jobs.d/claude-watch-gsu-runs`, decision 0196;
 no root) and queues a failed run as a secretary item: a run step
 that exits non-zero, or a STOPPED run (a failed gsu-check is a
 normal gate). Claude then writes a fix plan and asks you for a
