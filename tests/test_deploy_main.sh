@@ -449,6 +449,12 @@ mk; echo 'echo hi' >"$W/dev/a.sh"; prev=$(G rev-parse HEAD); push ad; run
 chk "7e: after-deploy gets old, new commit and state dir" 'grep -q "^ADP $prev $(G rev-parse HEAD) $W/state" $W/log'
 chk "7e: failed after-deploy warns, deploy stays" '[ $RC = 0 ] && [ "$(head_of)" = "$(G rev-parse HEAD)" ] && grep -q "WARN after-deploy failed" $W/state/deploy-main.log && ! grep -q ALARM $W/log'
 unset AFTER_DEPLOY_CMD
+# #2574 step 7g: a unit listed in retired-units.d is retired at deploy
+mk; RD=modules/claude/continuous-work; mkdir -p "$W/dev/$RD/retired-units.d"
+cp "$D/$RD/retire-units.sh" "$W/dev/$RD/"
+echo 'oldu cleanups.timer 9' >"$W/dev/$RD/retired-units.d/oldu"
+echo '[Timer]' >"$W/units/oldu.timer"; push ru; run
+chk "7g: listed unit retired and logged" '[ ! -e $W/units/oldu.timer ] && grep -q "oldu retired (#9)" $W/state/deploy-main.log && grep -q "disable --now oldu.timer" $W/log'
 # #1207: the card note via gh carries a speaker tag the readers accept
 mk; mkdir -p "$W/bin" "$W/dev/modules/claude/gsu-run"
 printf '#!/bin/bash\nprintf "GH %%s\\n" "$*" >>"$W/log"\n' >"$W/bin/gh"; chmod +x "$W/bin/gh"
