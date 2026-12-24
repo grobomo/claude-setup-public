@@ -292,6 +292,7 @@ entry to `AGENTS` in `agents_view.py`. Tests: `tests/test_agents_view.py`, `test
 - `deadline_push.py`: deadline and approval Web Push.
 - `gsu_review.py`: gsu plan review.
 - `hub_wake.py`: wakes the hub.
+- `post_chat_handoff_to_hub.py`: chat hand-off to the hub.
 - `login_gate.py`: login check.
 - `queue_order.py`: card order in the list.
 - `repeat_ids.py`: repeated card ids.
