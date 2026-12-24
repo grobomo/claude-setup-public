@@ -32,8 +32,8 @@
 #   account, so GitHub refuses a real request-changes review, and
 #   the author check only keeps outsiders out (public repo).
 #   #879: not when the file pr-N-HEAD12.ok exists in the auto-reviews dir
-#   (written by tools/approve-pr, see review_dir()): the send-back crossed
-#   a push. A comment never clears it: all actors post as one login.
+#   (written by tools/approve-pr, see review_dir()) and its mtime is newer
+#   than the send-back (#2583: an OK written before it does not clear it). A comment never clears it: all actors post as one login.
 #   Open PRs only; REST reads (#1374, not GraphQL): comments and
 #   reviews, plus the PR commit list only when a candidate ask
 #   exists (#1541): 2 or 3 per PR. gh error -> false.
@@ -195,13 +195,19 @@ def review_dir():
     return os.environ.get("REVIEW_DIR") or os.path.join(
         os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
         "claude-setup", "auto-reviews")
-def approved(x):
-    """#879: True when tools/approve-pr wrote pr-N-HEAD12.ok for this head.
-    Only the manager unix user can write it; a comment is not an identity
+def approved(x, since=0):
+    """#879: True when tools/approve-pr wrote pr-N-HEAD12.ok for this head,
+    #2583: and its mtime is newer than since (the send-back time, epoch s),
+    so an OK written before the send-back does not clear it. Only the manager unix user can write it; a comment is not an identity
     (workers, router and manager all post as one login)."""
     head = x.get("headRefOid") or ""
-    return bool(head) and os.path.exists(os.path.join(
-        review_dir(), "pr-%s-%s.ok" % (x["number"], head[:12])))
+    if not head:
+        return False
+    try:
+        return os.path.getmtime(os.path.join(review_dir(), "pr-%s-%s.ok"
+                                             % (x["number"], head[:12]))) > since
+    except OSError:
+        return False
 OWNER = []
 OWNER_TTL = 3600  # #1167: the login never changes; ask gh once an hour
 def owner_file():
@@ -320,7 +326,7 @@ def ask(x):
             c[n] = {"up": up, "head": head, "at": time.time(),
                     "flags": fl, "result": r}
             ASK_DIRTY.append(n)
-    if r and approved(x):
+    if r and approved(x, r[1]):
         return None
     return tuple(r) if r else None
 def ask_reads(x):
