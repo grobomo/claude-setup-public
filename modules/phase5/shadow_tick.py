@@ -119,7 +119,7 @@ def _max_drafts():
     try:
         return int(os.environ.get("PHASE5_DRAFT_MAX", "1"))
     except ValueError:
-        return 2
+        return 1
 
 
 def _min_ram_mb():

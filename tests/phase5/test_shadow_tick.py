@@ -213,6 +213,18 @@ class Ration(unittest.TestCase):
         self.tick()
         self.assertEqual(self.calls(), 1)
 
+    def test_cap_default_is_one(self):
+        self.fake(True)
+        os.environ.pop("PHASE5_DRAFT_MAX", None)
+        self.tick()
+        self.assertEqual(self.calls(), 1)
+
+    def test_cap_bad_value_falls_back_to_one(self):
+        self.fake(True)
+        os.environ["PHASE5_DRAFT_MAX"] = "lots"
+        self.tick()
+        self.assertEqual(self.calls(), 1)
+
     def test_failing_item_two_tries_over_5_ticks(self):
         self.fresh()
         self.fake(False)
