@@ -16,6 +16,8 @@ cp modules/deadman/pod-peers.example \
 
 Edit the copy: one line per node, `NAME SSH_TARGET GRACE_MIN`. Same file on every node; file order is the alert order. The file stays untracked.
 
+List the main host (`POD_MAIN`) last. It only beats: no node lets it take the alerter role for another node, because it is not known to run the check (modules/deadman/deadman-check, `alerter`). So the first live VPS node in file order alerts.
+
 ```
 node-a USERSERVER 20
 node-b USERSERVER 20
@@ -130,4 +132,4 @@ States: `ok` (a beat inside GRACE_MIN), `late` (silent longer, an alert follows)
 If a peer stays `never`: wrong NAME in the `--from` option (the beat lands under the wrong name), no peers file on the sender, or the beat unit is not running.
 
 ## Done when
-Every node shows every peer `ok` in `--status`. Stop `pod-beat.timer` on one node for longer than its GRACE_MIN: the others show it `late` and exactly one of them alerts (the first in file order that sees a live node). Start it again: they show `ok` and one "beats again" note goes out. Do this once, then leave it.
+Every node shows every peer `ok` in `--status`. Stop `pod-beat.timer` on one node for longer than its GRACE_MIN: the others show it `late` and exactly one of them alerts (the first in file order that is a live VPS node; the main host never takes the alerter role, so it goes last in the file). Start it again: they show `ok` and one "beats again" note goes out. Do this once, then leave it.
