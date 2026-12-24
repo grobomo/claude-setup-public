@@ -9,12 +9,22 @@ All Phase 5 code is built (plan steps 1-8, 10-12, 14-16 and the guards). **No pa
 
 ## Per pair
 
-| Pair | Shadow started? | Clean days | Waits on |
-|---|---|---|---|
-| import (X0) | switch `shadow` since 2026-12-22 (E1); no import verify or follow timer installed (E3) | n/a | manager: run import and verify live |
-| 1 replies, reports | no: no `replies` switch file (E1), no `phase5-*` timer (E3), no shadow rows (E4) | 0 | manager: install units, env, `tools/cutover replies shadow` |
-| 2 review, merge | no: same (E1, E3, E4) | 0 | same, plus pair 1 shadow data first (plan order) |
-| 3 builds, planning | no: same (E1, E3, E4); router still the only dispatcher | 0 | same, plus the Phase 4 worker-account check (E5) |
+- **Pair 0, import (X0)**
+  - Shadow started: switch `shadow` since 2026-12-22 (E1); no import verify or follow timer installed (E3).
+  - Clean days: n/a.
+  - Waits on: manager runs import and verifies live.
+- **Pair 1, replies and reports**
+  - Shadow started: no. No `replies` switch file (E1), no `phase5-*` timer (E3), no shadow rows (E4).
+  - Clean days: 0.
+  - Waits on: manager installs units and env, then `tools/cutover replies shadow`.
+- **Pair 2, review and merge**
+  - Shadow started: no. Same (E1, E3, E4).
+  - Clean days: 0.
+  - Waits on: same, plus pair 1 shadow data first (plan order).
+- **Pair 3, builds and planning**
+  - Shadow started: no. Same (E1, E3, E4); the router is still the only dispatcher.
+  - Clean days: 0.
+  - Waits on: same, plus the Phase 4 worker-account check (E5).
 
 Read the shared blockers:
 - Nothing installed. `systemctl --user list-timers` shows 0 phase5 timers (E3). Installer: `modules/phase5/install-phase5-units.sh`, which edits the env file by hand (README "First steps").
