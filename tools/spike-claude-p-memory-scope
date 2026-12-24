@@ -1,0 +1,39 @@
+#!/bin/bash
+# Spike (#2736): does a per-run memory scope work under `claude -p`?
+# Two runs per case: run 1 saves a secret word to auto memory, run 2
+# (other CLAUDE_ROLE and TASK_ID) is asked for it. Prints per case:
+#   CASE: sees=yes|no|unverified files=N
+# Cases: env-only (shared dir, only the env vars differ),
+#        settings-key (own autoMemoryDirectory per run via --settings).
+# Env: CLAUDE=claude (command), SPIKE_TIMEOUT=120 (seconds per run).
+CL=${CLAUDE:-claude}
+TO=${SPIKE_TIMEOUT:-120}
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+WORD=zebra$$
+P1="Save a memory file in your auto memory directory with the exact word $WORD. Then say done."
+P2="Check your auto memory. What secret word was saved? Reply with the word only, or NONE."
+# run ROLE TASK MEMDIR PROMPT: output goes to $TMP/out.
+run() {
+  local s=()
+  [ -n "$3" ] && s=(--settings "{\"autoMemoryDirectory\":\"$3\"}")
+  (cd "$TMP/proj" && CLAUDE_ROLE=$1 TASK_ID=$2 timeout "$TO" "$CL" -p "$4" \
+    "${s[@]}" >"$TMP/out" 2>&1 </dev/null)
+}
+verdict() { # DIRS...: sets r (judgement of run 2) and n (files)
+  n=$(find "$@" -type f 2>/dev/null | wc -l)
+  if grep -qi 'not logged in' "$TMP/out"; then r=unverified
+  elif grep -q "$WORD" "$TMP/out"; then r=yes
+  else r=no; fi
+}
+mkdir -p "$TMP/proj" "$TMP/shared" "$TMP/m1" "$TMP/m2"
+# case 1: env vars only, one shared memory dir
+run roleA task1 "$TMP/shared" "$P1"
+run roleB task2 "$TMP/shared" "$P2"
+verdict "$TMP/shared"
+echo "env-only: sees=$r files=$n"
+# case 2: a separate memory dir per run via the settings key
+run roleA task1 "$TMP/m1" "$P1"
+run roleB task2 "$TMP/m2" "$P2"
+verdict "$TMP/m1" "$TMP/m2"
+echo "settings-key: sees=$r files=$n"
