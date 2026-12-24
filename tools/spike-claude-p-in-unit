@@ -1,0 +1,77 @@
+#!/bin/bash
+# Spike (#2718, part of #1728): does `claude -p` keep its login when
+# started from a systemd unit with a memory limit?
+# Runs a transient USER unit (systemd-run --user, no root, no sudo),
+# checks that the run answered (so HOME and credentials were found)
+# and reports the peak memory systemd measured for the unit.
+# Also prints the sudo plan for the root variant (System unit with
+# User=); it NEVER runs it. See wiki/howto/claude-p-in-unit-spike.md.
+#
+# Usage: spike-claude-p-in-unit [--plan] [--mem 1G] [--workdir DIR]
+#   --plan   print the commands only, run nothing
+# Env (for tests): SYSTEMD_RUN, CLAUDE_BIN
+# Exit: 0 login found, 1 unit lost login/limit problem, 2 cannot run (no user
+# manager), 3 not testable (the plain shell has no login either)
+set -u
+MEM=1G; WORKDIR=$HOME; PLAN=0
+while [ $# -gt 0 ]; do
+  case $1 in
+    --plan) PLAN=1 ;;
+    --mem) MEM=${2:?--mem needs a value}; shift ;;
+    --workdir) WORKDIR=${2:?--workdir needs a dir}; shift ;;
+    -h|--help) sed -n 2,14p "$0"; exit 0 ;;
+    *) echo "unknown option: $1" >&2; exit 2 ;;
+  esac
+  shift
+done
+SR=${SYSTEMD_RUN:-systemd-run}
+CL=${CLAUDE_BIN:-$(command -v claude || echo "$HOME/.local/bin/claude")}
+# a shell over ssh or su may lack the user bus variable
+: "${XDG_RUNTIME_DIR:=/run/user/$(id -u)}"; export XDG_RUNTIME_DIR
+PROMPT='Reply with the single word OK.'
+UNIT=spike-claude-p-$$
+
+user_cmd=("$SR" --user --wait --pipe --collect "--unit=$UNIT"
+  -p "MemoryMax=$MEM" -p "WorkingDirectory=$WORKDIR" "$CL" -p "$PROMPT")
+
+echo "== user-unit command (runs now unless --plan) =="
+printf '%q ' "${user_cmd[@]}"; echo
+cat <<PLAN
+
+== sudo plan for the root variant (NOT run by this tool; needs approval) ==
+# 1. as an admin, run the same thing as a system unit with User=:
+sudo systemd-run --wait --pipe --collect --unit=spike-claude-p-root \\
+  -p User=$(id -un) -p MemoryMax=$MEM -p WorkingDirectory=$WORKDIR \\
+  $CL -p '$PROMPT'
+# 2. expected: prints OK and "Memory peak: ..."; HOME comes from User=.
+# 3. if it says not logged in: add -p Environment=HOME=$HOME and retry.
+# 4. cleanup: sudo systemctl reset-failed spike-claude-p-root 2>/dev/null || true
+PLAN
+[ "$PLAN" = 1 ] && exit 0
+
+# baseline: the same call in this shell; no login here = nothing to prove
+base=$("$CL" -p "$PROMPT" </dev/null 2>&1)
+echo "== baseline (plain shell) =="; printf '%s\n' "$base"
+if ! printf '%s' "$base" | grep -q 'OK'; then
+  echo "RESULT: not testable: the plain shell has no working login either" >&2
+  NOBASE=1
+fi
+out=$("${user_cmd[@]}" 2>&1 </dev/null); rc=$?
+echo "== output =="; printf '%s\n' "$out"
+if printf '%s' "$out" | grep -qiE 'failed to connect|no medium found'; then
+  echo "RESULT: cannot run: no user systemd manager for this user" >&2; exit 2
+fi
+peak=$(printf '%s\n' "$out" | sed -n 's/^Memory peak: *\([^ ]*\).*/\1/p' | tail -1)
+echo "== result =="
+echo "memory limit: $MEM"
+echo "memory peak: ${peak:-unknown}"
+if [ "${NOBASE:-0}" = 1 ]; then
+  echo "login: NOT TESTABLE (baseline shell not logged in; memory figure still valid)"; exit 3
+fi
+if [ "$rc" -ne 0 ] || printf '%s' "$out" | grep -qiE 'not logged in|/login|invalid api key|oom|killed'; then
+  echo "login: NOT FOUND (or run failed, rc=$rc)"; exit 1
+fi
+if printf '%s' "$out" | grep -q 'OK'; then
+  echo "login: FOUND"; exit 0
+fi
+echo "login: unclear (no OK in the answer)"; exit 1
