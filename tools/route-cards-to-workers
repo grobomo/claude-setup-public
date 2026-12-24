@@ -607,21 +607,8 @@ def queued_since(pool, now, dry):
     return cur
 
 
-PART_OF = re.compile(r"\(part of #(\d+)\)")
-
-
-def open_parents(cards):
-    """#655: {parent: [open sub-card numbers]}. A sub-card is an OPEN
-    card whose title has "(part of #N)"; the match is the whole number
-    (#63 never matches #636). The router skips such a parent: its Plan
-    lists every phase, so a worker would build what the sub-cards build."""
-    out = {}
-    for x in cards:
-        if x.get("state") != "OPEN":
-            continue
-        for m in PART_OF.finditer(str(x.get("title") or "")):
-            out.setdefault(int(m.group(1)), []).append(x["number"])
-    return out
+PART_OF = worker_card.PART_OF  # #2709: one rule, shared with the planner
+open_parents = worker_card.open_parents
 
 
 def untriaged(cards, now, dry):

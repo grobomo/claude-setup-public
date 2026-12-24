@@ -270,3 +270,20 @@ def first_order(cards, names_of, waited_of, root=None, cap_s=FIRST_CAP_S):
             i -= 1
         out.insert(i, (c, first))
     return [c for c, _ in out]
+
+
+PART_OF = re.compile(r"\(part of #(\d+)\)")
+
+
+def open_parents(cards):
+    """#655: {parent: [open sub-card numbers]}. A sub-card is an OPEN
+    card whose title has "(part of #N)"; the match is the whole number
+    (#63 never matches #636). The router and the planner (#2709) skip such a parent: its Plan
+    lists every phase, so a worker would build what the sub-cards build."""
+    out = {}
+    for x in cards:
+        if x.get("state") != "OPEN":
+            continue
+        for m in PART_OF.finditer(str(x.get("title") or "")):
+            out.setdefault(int(m.group(1)), []).append(x["number"])
+    return out
