@@ -35,7 +35,15 @@ for N), (c) an open ask of kind approval (a user action). None of
 them on 2 runs AUTO_MIN_S apart: `tools/board answered N` (Queued) and
 one secretary say. A read that fails moves nothing.
 
-Usage: sweep-needs-you.py [--dry-run]  (dry run: print, write nothing)
+Merged PR, open test ask (#2710): the mover of #1906 was `tools/board
+answered` (the secretary calls it on any user comment or reaction;
+sync_now puts a card on Now): Verify -> Now/Queued after the PR merged.
+A card in Queued with a merged PR (a closed PR titled "#N ...") and an
+open ok|problem prompt goes back to Verify (`board move N Verify`) on
+2 runs AUTO_MIN_S apart. A card in Now is only listed (the task-line
+sync owns Now). `--list-strays` prints both, read-only.
+
+Usage: sweep-needs-you.py [--dry-run | --list-strays]  (dry run: print, write nothing)
 Env: STATE_DIR, ROUTE_FLAGS (flag file, as tools/route-cards-to-
 workers), COMMS_REPO and GH (as the app). Exit 0, or 1 when GitHub
 or the board cannot be read (no flag then).
@@ -223,6 +231,36 @@ def pending_no_item(app, issues, st, ev):
     return out
 
 
+def merged_cards(app):
+    """Set of card numbers with a merged PR in the public repo: a closed
+    PR with merged_at whose title starts "#N". Raises on a read failure."""
+    out = set()
+    for page in range(1, 4):
+        got = app.gh(f"repos/{public_repo(app)}/pulls?state=closed"
+                     f"&per_page=100&page={page}") or []
+        for p in got:
+            m = re.match(r"#(\d+)\b", p.get("title") or "")
+            if m and p.get("merged_at"):
+                out.add(int(m.group(1)))
+        if len(got) < 100:
+            break
+    return out
+
+
+def merged_open_ask(app, issues, st, merged):
+    """{N: column} for open cards in Queued or Now with a merged PR and
+    an open ok|problem test prompt: they belong in Verify (#2710)."""
+    out = {}
+    for i in issues:
+        n = i["number"]
+        col = app.norm_status(st.get(n, ""))
+        if "pull_request" in i or col not in ("Queued", "Now") or n not in merged:
+            continue
+        if test_prompt_open(app, thread_bodies(app, i)):
+            out[n] = col
+    return out
+
+
 def auto_queue(stale, state, now, key="noask"):
     """(numbers to move, new state). state["noask"]: {"N": first time
     seen with no ask}. Move on a later run >= AUTO_MIN_S after the
@@ -317,7 +355,7 @@ def save_flag(row):
 
 
 def main(argv, app=None, now=None, move=board_move, say=say_no_pending):
-    dry = "--dry-run" in argv
+    dry = "--dry-run" in argv or "--list-strays" in argv
     now = time.time() if now is None else now
     app = app or load_app()
     sp = os.path.join(state_dir(), "needs-you-sweep.json")
@@ -361,11 +399,26 @@ def main(argv, app=None, now=None, move=board_move, say=say_no_pending):
                           f" ({why})")
         except (RuntimeError, OSError, ValueError, TypeError, AttributeError) as e:
             print(f"sweep-needs-you: pending approval not checked: {e}", file=sys.stderr)
+        try:  # #2710: its own read; a failure moves nothing
+            stray = merged_open_ask(app, issues, app.board(full=True),
+                                    merged_cards(app))
+            for n, col in stray.items():
+                print(f"sweep-needs-you: #{n} in {col} has a merged PR and an"
+                      " open test ask (belongs in Verify)")
+            queued = [n for n, col in stray.items() if col == "Queued"]
+            vmoves, state = auto_queue(queued, state, now, "stray")
+            if "--list-strays" not in argv:
+                for n in vmoves:
+                    if not dry and move(n, "Verify"):
+                        print(f"sweep-needs-you: #{n} Queued -> Verify"
+                              " (merged PR, open test ask)")
+        except (RuntimeError, OSError, ValueError, TypeError, AttributeError) as e:
+            print(f"sweep-needs-you: strays not checked: {e}", file=sys.stderr)
         cards = needs_you(app)
     except (RuntimeError, OSError, ValueError) as e:
         print(f"sweep-needs-you: cannot read the board: {e}", file=sys.stderr)
         return 1
-    keep = {k: state[k] for k in ("noask", "nopend") if k in state}
+    keep = {k: state[k] for k in ("noask", "nopend", "stray") if k in state}
     row, state = sweep(cards, state, now, app.NEEDS_APPROVAL)
     state.update(keep)
     print(f"sweep-needs-you: {len(cards)} card(s), "
