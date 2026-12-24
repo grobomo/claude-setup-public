@@ -28,4 +28,10 @@ chk "never write 'do not edit' for that README" \
   "rule b: no 'do not edit'"
 chk "skip it and name that file or decision" \
   "rule c: skip a timer fold already done"
+chk "adds the line 'OLD RUNNER CARD' to modules/claude/continuous-work/retired-units.txt" \
+  "rule d: timer fold adds its retired line"
+chk "never write 'do not edit' for that file" \
+  "rule d: no 'do not edit' for retired-units"
+chk "the later one rebases and keeps both lines" \
+  "rule d: two PRs keep both lines"
 exit "$fail"
