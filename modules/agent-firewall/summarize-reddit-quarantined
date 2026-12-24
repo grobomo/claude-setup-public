@@ -47,17 +47,16 @@ PROMPT = (
 
 def thread_urls(listing, n):
     """Top n distinct thread URLs of a search listing that have comments.
-    The comment count is read from the URL's own line, else from the text up
-    to the next URL; no count found = unknown, kept. (The reader's listing
-    format is not in this repo, so this is a loose match.)"""
-    hits = list(THREAD_URL.finditer(listing))
+    The listing is search_subreddit.py output: items start at a line
+    "N. [score] TITLE", then "   u/NAME | N comments", then the URL alone on
+    its line, then a "> " text line. Each item gives its URL and its own
+    count; a 0-comment item is skipped. An item with no count is kept."""
     out = []
-    for i, m in enumerate(hits):
-        end = hits[i + 1].start() if i + 1 < len(hits) else len(listing)
-        ls = listing.rfind("\n", 0, m.start()) + 1
-        le = listing.find("\n", m.end())
-        line = listing[ls:le if le >= 0 else len(listing)]
-        c = COUNT.search(line) or COUNT.search(listing[m.end():end])
+    for item in re.split(r"(?m)^(?=\d+\. )", listing):
+        m = THREAD_URL.search(item)
+        if not m:
+            continue
+        c = COUNT.search(item)
         url = m.group(0).rstrip(".,;")
         if c and int(c.group(1) or c.group(2)) == 0:
             continue

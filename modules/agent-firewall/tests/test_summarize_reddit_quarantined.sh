@@ -61,11 +61,26 @@ esac
 EOF2
 chmod +x "$T/reddit2"
 cat > "$T/listing" <<'EOF2'
-1. Tool A (30 comments) https://www.reddit.com/r/linux/comments/aaa/tool_a/
-2. Empty (0 comments) https://www.reddit.com/r/linux/comments/bbb/empty/
-3. Tool C (5 comments) https://www.reddit.com/r/linux/comments/ccc/tool_c/
-4. Tool D (9 comments) https://www.reddit.com/r/linux/comments/ddd/tool_d/
-5. Tool E (9 comments) https://www.reddit.com/r/linux/comments/eee/tool_e/
+1. [49] Tool A
+   u/user1 | 30 comments
+   https://www.reddit.com/r/linux/comments/aaa/tool_a/
+   > text of Tool A
+2. [48] Empty
+   u/user2 | 0 comments
+   https://www.reddit.com/r/linux/comments/bbb/empty/
+   > text of Empty
+3. [47] Tool C
+   u/user3 | 5 comments
+   https://www.reddit.com/r/linux/comments/ccc/tool_c/
+   > text of Tool C
+4. [46] Tool D
+   u/user4 | 9 comments
+   https://www.reddit.com/r/linux/comments/ddd/tool_d/
+   > text of Tool D
+5. [45] Tool E
+   u/user5 | 9 comments
+   https://www.reddit.com/r/linux/comments/eee/tool_e/
+   > text of Tool E
 EOF2
 export REDDIT_BIN="$T/reddit2"; echo "- ok" > "$T/summary"
 rm -f "$T/calls" "$T/stop_at"; run search linux "tool x"
@@ -74,6 +89,21 @@ check "threads: comment text reaches the summarizer" 'grep -q "COMMENTMARK score
 check "threads: prompt asks for comment scores" 'grep -q "comment score" "$T/args"'
 rm -f "$T/calls"; RAW_MAX=2000 run search linux "tool x"
 check "threads: RAW_MAX split, every thread present" '[ "$(grep -c "COMMENTMARK" "$T/stdin")" = 3 ]'
+# The count sits on the line ABOVE the URL: item 1 (2 comments) is opened, item 2 (0) is not.
+cp "$T/listing" "$T/listing.keep"
+cat > "$T/listing" <<'EOF2'
+1. [40] Alpha thread
+   u/someone | 2 comments
+   https://www.reddit.com/r/linux/comments/aaa/alpha/
+   > alpha text
+2. [30] Beta thread
+   u/another | 0 comments
+   https://www.reddit.com/r/linux/comments/bbb/beta/
+   > beta text
+EOF2
+rm -f "$T/calls"; run search linux "tool x"
+check "threads: own item's count - 2-comment item opened, 0-comment item not" '[ "$(grep -c "^post " "$T/calls")" = 1 ] && grep -q "comments/aaa/" "$T/calls" && ! grep -q bbb "$T/calls"'
+mv "$T/listing.keep" "$T/listing"
 rm -f "$T/calls"; run search linux "tool x" --threads 0
 check "--threads 0: one call, old behavior" '[ $rc = 0 ] && [ "$(wc -l < "$T/calls")" = 1 ] && ! grep -q COMMENTMARK "$T/stdin"'
 rm -f "$T/calls"; run search linux "tool x" --limit 5 --threads 1
