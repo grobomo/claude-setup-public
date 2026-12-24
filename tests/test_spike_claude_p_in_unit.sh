@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2034  # out is read inside chk eval strings
 # Test for tools/spike-claude-p-in-unit (#2718) with stub systemd-run and claude.
 D=$(cd "$(dirname "$0")/.." && pwd)
 S=$D/tools/spike-claude-p-in-unit
@@ -40,7 +41,7 @@ chk "unit lost login: exit 1" "[ $rc = 1 ]"
 chk "unit lost login: says NOT FOUND" "echo \"\$out\" | grep -q 'login: NOT FOUND'"
 out=$(run env SR_MODE=nologin CL_MODE=nologin "$S" 2>&1); rc=$?
 chk "no login in shell either: exit 3 not testable" "[ $rc = 3 ] && echo \"\$out\" | grep -q 'NOT TESTABLE'"
-out=$(run env SR_MODE=nobus CL_MODE=ok "$S" 2>&1); rc=$?
+run env SR_MODE=nobus CL_MODE=ok "$S" >/dev/null 2>&1; rc=$?
 chk "no user bus: exit 2" "[ $rc = 2 ]"
 run env SR_MODE=ok "$S" --bogus >/dev/null 2>&1; rc=$?
 chk "bad option: exit 2" "[ $rc = 2 ]"
