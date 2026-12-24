@@ -82,7 +82,7 @@ class Context(unittest.TestCase):
                 f.write(json.dumps({"type": "assistant", "message": {"usage": u}}) + "\n")
 
     def call(self, limit=None):
-        env = {"RUN_DIR": self.d}
+        env = {"RUN_DIR": self.d, "CONTEXT_WARN": "10000000"}  # warn step: test_context_size_warn.py (#2784)
         if limit:
             env["CONTEXT_LIMIT"] = str(limit)
         return run(CTX, json.dumps({"transcript_path": self.tr}), env)

@@ -10,13 +10,18 @@ terminal_reason "hook_stopped" and exit 0; the runner starts a fresh run
 from the handoff. Needs session persistence ON (no_session_persistence
 false in the role file). A missing or unreadable transcript is logged to
 RUN_DIR/context-size.log and never stops the run (spike caveat 1); the
-run caps are the backstop. Not wired into live settings yet (Phase 5).
+run caps are the backstop. Warn step (#2784): one tool result can add 20k+,
+so at CONTEXT_WARN (default 55000) and below the limit, print
+hookSpecificOutput.additionalContext telling the model to write its handoff
+now. Once per run: a marker file context-warned in RUN_DIR (no RUN_DIR: no
+marker, so no warning). Not wired into live settings yet (Phase 5).
 """
 import json
 import os
 import sys
 
 LIMIT = 70000
+WARN = 55000
 
 
 def last_usage_tokens(path):
@@ -58,7 +63,23 @@ def main():
     if n is None:
         note("no usable transcript: %r" % (path,))
         return 0
+    warn = int(os.environ.get("CONTEXT_WARN") or WARN)
     if n < limit:
+        d = os.environ.get("RUN_DIR")
+        marker = os.path.join(d, "context-warned") if d else None
+        if n < warn or marker is None or os.path.exists(marker):
+            return 0
+        try:
+            with open(marker, "w") as f:  # plain-write: empty marker file
+                f.write("%d\n" % n)
+        except OSError:
+            return 0
+        note("context %d >= %d: warn, write the handoff now" % (n, warn))
+        print(json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PostToolUse",
+            "additionalContext": "Context is %d tokens; the run stops at %d. "
+            "Write your handoff now, before the next big tool call." %
+            (n, limit)}}))
         return 0
     note("context %d >= %d: stop for handoff" % (n, limit))
     print(json.dumps({"continue": False, "stopReason":

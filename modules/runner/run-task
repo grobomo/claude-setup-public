@@ -59,7 +59,24 @@ def load_role(roles_dir, role):
 
 
 AS_WORKER = os.environ.get("RUN_TASK_AS_WORKER") or os.path.join(HERE, "..", "..", "tools", "as-worker")
-WORKER_ENV_KEYS = ("CLAUDE_ROLE", "TASK_ID", "RUN_ID", "RUN_DIR")
+WORKER_ENV_KEYS = ("CLAUDE_ROLE", "TASK_ID", "RUN_ID", "RUN_DIR",
+                   "BASH_MAX_OUTPUT_LENGTH")
+# Cap Bash output read back into one tool result (#2785): the #2760 spike
+# saw one result add 20k+ tokens. Documented env var, default 30000 chars,
+# max 150000: code.claude.com/docs/en/env-vars. 12000 chars ~ 3k tokens.
+BASH_OUTPUT_CAP_DEFAULT = "12000"
+BASH_OUTPUT_CAP_OVERRIDE = "RUN_TASK_BASH_MAX_OUTPUT"
+
+
+def child_env(environ, role, task, run_id, sock, run_dir, worker=False):
+    """The env of the claude -p child. Pure, so a test pins it."""
+    env = dict(environ, CLAUDE_ROLE=role, TASK_ID=task, RUN_ID=run_id,
+               HUB_SOCKET=sock, RUN_DIR=run_dir)
+    env["BASH_MAX_OUTPUT_LENGTH"] = environ.get(BASH_OUTPUT_CAP_OVERRIDE) \
+        or BASH_OUTPUT_CAP_DEFAULT
+    if worker:
+        env.pop("HUB_SOCKET", None)  # the worker run gets no hub socket
+    return env
 
 
 def mem_bytes(text):
@@ -211,12 +228,10 @@ def main(argv=None):
     with open(os.path.join(a.run_dir, "brief.txt"), "w") as f:  # plain-write: one-shot file in a new RUN_DIR
         f.write(text)
 
-    env = dict(os.environ, CLAUDE_ROLE=a.role, TASK_ID=a.task, RUN_ID=run_id,
-               HUB_SOCKET=a.sock, RUN_DIR=a.run_dir)
     errf = open(os.path.join(a.run_dir, "stderr.log"), "w+")  # plain-write: run log
     worker = (a.account, "run-" + run_id) if a.account else None
-    if worker:
-        env.pop("HUB_SOCKET", None)  # the worker run gets no hub socket
+    env = child_env(os.environ, a.role, a.task, run_id, a.sock, a.run_dir,
+                    worker=bool(worker))
     p = subprocess.Popen(build_argv(role, text, settings, worker, env), env=env, stdout=subprocess.PIPE,
                          stderr=errf, start_new_session=True, text=True)
     hb = heartbeat.Heartbeat(a.sock, a.token, a.lease, a.task, ttl, a.run_dir,
