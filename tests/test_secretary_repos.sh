@@ -129,7 +129,7 @@ com o/b 40 77 "question only in project B"
 $S collect >/dev/null
 out=$($S say '#77' 'reply meant for B' 2>&1); rc=$?
 check "8 bare #N, item only in another repo: refused with the full-form hint" '[ $rc -eq 2 ] && [[ "$out" == *"#77 is ambiguous"*"Did you mean o/b#77?"* ]]'
-out=$($S say 'o/b#77' 'reply meant for B' 2>&1); rc=$?
+out=$(PII_DENYLIST=unused-word $S say 'o/b#77' 'reply meant for B' 2>&1); rc=$?
 check "8b the full form is accepted (confirmation names the repo)" '[ $rc -eq 0 ] && [[ "$out" == "reply to o/b#77 queued for GitHub" ]]'
 out=$($S say '#5' 'reply for A' 2>&1); rc=$?
 check "8c bare #N with an item in the board repo too: no hint" '[ $rc -eq 0 ] && [[ "$out" == "reply to o/a#5 queued for GitHub" ]]'
