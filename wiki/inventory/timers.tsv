@@ -11,7 +11,7 @@ clean-own-tmp.timer	fold	clock
 claude-usage-report.timer	fold	weekly-report
 claude-wake.timer	retire	manager-session
 claude-route-now.timer	retire	manager-session
-run-security-guard.timer	fold	security
+run-security-guard.timer	retire	security
 # --- fold groups (#1855, step 6b moves each job under its owner's timer) ---
 # folded into cleanups.timer (#1861); retire = disable the old one: same daily housekeeping (plan 6 section 5)
 archive-done-cards.timer	retire	cleanups
