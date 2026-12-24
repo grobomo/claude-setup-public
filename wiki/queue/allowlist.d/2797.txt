@@ -1,0 +1,2 @@
+# read-only firewall rule list (#2797): pinned by wiki/queue/2797.steps.
+/usr/local/sbin/claude-read-firewall-rules
