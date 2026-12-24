@@ -13,7 +13,7 @@ Decision: wiki/decisions/0013 (B + D, user-approved 2026-12-06).
 - `post-sudo-audits-to-github.sh`: posts each new audit as a closed issue in a private repo.
 - `install-sudo-audit-github-record.sh`: installs the user path unit that runs the poster (the hourly retry is the clock user job claude-sudo-audit-post, #2571; the old timer is removed).
 - `watch-gsu-runs.py`: reads run logs, queues failed runs, and moves covered cards.
-- `install-watch-gsu-runs.sh`: removes the old watcher timer (the clock runs the watcher now, #2570).
+- `install-watch-gsu-runs.sh`: removes the old timer (#2570).
 - `unit-installers.list`: installers that write user units from a heredoc, read by `check-unit-drift.sh` and `tools/deploy-main`.
 - `shell/`: root-owned shell snippets for the user's `gsu` commands and shortcuts (own README).
 - `tests/`: the tests for this module, one per part.
@@ -245,7 +245,7 @@ non-zero code and no `== step N exit` follows), or a run with no
 audit whose log has not changed for 5 min (`GSU_STALE_SECS`) while
 no gsu process runs (a gsu-ask may wait on you longer).
 
-    sh install-watch-gsu-runs.sh   # remove the old minute timer (install nothing)
+    sh install-watch-gsu-runs.sh   # removes the old timer
 
 Check: `bash tests/test_clock_job_claude_watch_gsu_runs.sh`.
 The item names every plan title and #N in a stacked plan.md.
