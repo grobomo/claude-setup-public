@@ -179,9 +179,10 @@ if [ "$CMD" = install ]; then
   sh "$HERE/render-workers-slice.sh" > "$U/claude-workers.slice"
   # upgrade (#1874, #1890, #1948): jobs folded into cleanups.timer or
   # run-health-checks must stop running on their own. The list lives in
-  # retired-units.txt (also read by tools/write-qa-notes, #2050). Only
-  # this user's units; per-worker snapshot timers are not touched.
-  grep -v '^#' "$HERE/retired-units.txt" | while read -r n _new _card; do
+  # retired-units.d/ (one file per unit, #2568; also read by
+  # tools/write-qa-notes, #2050). Only this user's units; per-worker
+  # snapshot timers are not touched.
+  cat "$HERE"/retired-units.d/* | while read -r n _new _card; do
     [ -n "$n" ] || continue
     systemctl --user disable --now "$n.timer" >/dev/null 2>&1 || true
     rm -f "$U/$n.timer" "$U/$n.service"
