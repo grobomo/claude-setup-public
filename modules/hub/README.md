@@ -27,7 +27,7 @@ In test mode the hub reads its time from the file named by the environment varia
 - Contract tests: `python3 -I tests/hub/test_contract.py --target stub` (starts the stub itself). `--target SOCKET` runs the same tests on a running hub in test mode: the real hub (Phase 1b) must pass them unchanged. A last test fails if any contract route was never called.
 - Scenario: `tests/harness/run-scenario lease-expires`.
 
-- Close repeated cases (#2677): `tools/close-duplicate-hub-cases` (logic in `close_duplicate_cases.py`) groups open cases with no fingerprint by kind and text, keeps the newest and closes the rest as "duplicate of c-N". Dry run by default, `--apply` closes; a case with a fingerprint is never touched. Test: `bash tests/test_close_duplicate_hub_cases.sh`.
+- `close_duplicate_cases.py`: close repeated cases (#2677), run by `tools/close-duplicate-hub-cases`; groups open cases with no fingerprint by kind and text, keeps the newest and closes the rest as "duplicate of c-N". Dry run by default, `--apply` closes; a case with a fingerprint is never touched. Test: `bash tests/test_close_duplicate_hub_cases.sh`.
 
 ## Store (#1761)
 
