@@ -159,7 +159,10 @@ class Ration(unittest.TestCase):
         self.log = os.path.join(self.d, "calls")
         self.cmd = os.path.join(self.d, "draft")
         os.environ["REPLIES_SHADOW_CHECK"] = "true"
-        os.environ.pop("PHASE5_DRAFT_MAX", None)
+        # ration logic at 3 per tick; the default (2) is checked in
+        # tests/phase5/test_shadow_timeouts.py (#2696)
+        os.environ["PHASE5_DRAFT_MAX"] = "3"
+        self.addCleanup(os.environ.pop, "PHASE5_DRAFT_MAX", None)
         self.hub = FakeHub()
         fake_ram(self)
 
