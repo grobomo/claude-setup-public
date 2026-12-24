@@ -61,7 +61,8 @@ def read_body(hub):
         "open_cases": [c for c in cases if c.get("state") != "closed"],
         "running_tasks": tasks,
         "newest_journal": journal[-NEWEST:],
-        "waiting_user": waiting,
+        "waiting_user": waiting[-NEWEST:],  # hub order is oldest first (ORDER BY rowid)
+        "waiting_user_total": len(waiting),
     }
 
 
