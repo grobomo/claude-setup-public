@@ -39,9 +39,8 @@
 #    disk jobs when due, #1861; replaces archive-done-cards and log-memory-hogs);
 #    ux-walk (now a clock user job, #2591; Mon 09:00 Chicago: file the UX walk card, #961,
 #    and queue the UX walker); ux-walk-trigger.service + .timer (hourly:
-#    run the walker when queued, #1057); alarm-agent.service + .timer
-#    (every 10 min, dry run ALARM_AGENT_FILE=0, units in modules/claude/
-#    alarm-agent, #1225); claude-flow.service + .timer (every 5 min: one
+#    run the walker when queued, #1057); alarm-agent (now a clock
+#    job, #2599; dry run ALARM_AGENT_FILE=0, #1225); claude-flow.service + .timer (every 5 min: one
 #    flow.jsonl row, tools/flow-line tick; claude-wake reads its alarms, #1598).
 #    Needs linger (loginctl enable-linger) to run without a login.
 # 3. Links ~/.local/bin/start-work: the user's hand start (#305).
@@ -159,14 +158,10 @@ if [ "$CMD" = install ]; then
   mkdir -p "$U"
   # the unit runs the script from wherever this module lives
   ROOT=$(cd "$HERE/../../.." && pwd)
-  # alarm-agent (#1225): units in its own module; dry run (ALARM_AGENT_FILE=0)
-  AA=$ROOT/modules/claude/alarm-agent
-  for n in claude-work claude-wake secretary github-review task-line-writer cleanups ux-walk-trigger ci-health alarm-agent qa-notes claude-route-now claude-merge-sweep claude-flow; do
+  for n in claude-work claude-wake secretary github-review task-line-writer cleanups ux-walk-trigger ci-health qa-notes claude-route-now claude-merge-sweep claude-flow; do
     D=$HERE
-    [ "$n" = alarm-agent ] && D=$AA
     [ "$n" = cleanups ] && D=$ROOT/modules/monitoring/cleanups
     sed -e "s|%h/claude-setup/modules/claude/continuous-work|$HERE|" \
-        -e "s|%h/claude-setup/modules/claude/alarm-agent|$AA|" \
         -e "s|%h/claude-setup/modules/claude/role-agents|$ROOT/modules/claude/role-agents|" \
         -e "s|%h/claude-setup/modules/monitoring/cleanups|$ROOT/modules/monitoring/cleanups|" \
         -e "s|%h/claude-setup/tools|$ROOT/tools|" "$D/$n.service" > "$U/$n.service"
@@ -191,7 +186,7 @@ if [ "$CMD" = install ]; then
   done
   systemctl --user daemon-reload
   mkdir -p "$HOME/.local/bin"; ln -sfn "$HERE/start-work" "$HOME/.local/bin/start-work"
-  for n in claude-work claude-wake secretary github-review task-line-writer cleanups ux-walk-trigger ci-health alarm-agent qa-notes claude-route-now claude-merge-sweep claude-flow; do
+  for n in claude-work claude-wake secretary github-review task-line-writer cleanups ux-walk-trigger ci-health qa-notes claude-route-now claude-merge-sweep claude-flow; do
     systemctl --user enable --now "$n.timer" >/dev/null 2>&1
     echo "timer $n: $(systemctl --user is-enabled "$n.timer") / $(systemctl --user is-active "$n.timer")"
   done

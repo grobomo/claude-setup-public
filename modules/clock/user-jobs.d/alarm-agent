@@ -1,0 +1,10 @@
+#!/bin/bash
+# Clock user job (#2599): L2 triage of watchdog alarms (#1180); was
+# alarm-agent.timer (every 10 min). The clock ticks every 15 min, so
+# every=1 now means 15 min, not 10. Dry run: ALARM_AGENT_FILE=0 (log
+# only), as in the old unit. flock -n keeps two runs from overlapping.
+here=$(cd "$(dirname "$0")" && pwd)
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+export ALARM_AGENT_FILE=0
+mkdir -p "$HOME/.cache"
+exec flock -n "$HOME/.cache/alarm-agent-run.lock" python3 -I "$here/../../claude/alarm-agent/run-alarm-agent.py"
