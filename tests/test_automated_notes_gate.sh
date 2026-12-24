@@ -36,9 +36,9 @@ chmod +x "$T/body" "$T/say" "$T/card"
 export PR_BODY_CMD=$T/body SAY_CMD=$T/say CARD_CMD=$T/card REPO=o/board PR_REPO=o/code
 : >"$T/log"; : >"$T/refused"
 "$S" "$OLD" "$NEW" >"$T/out" 2>&1
-chk "live check pass note allowed by the gate" 'grep -q "^SAY o/board#21 :: Live check passed" $T/log'
+chk "live check pass note allowed by the gate" 'grep -q "^SAY o/board#21 :: \"ok " $T/log'
 chk "live check fail note allowed by the gate" 'grep -q "^SAY o/board#22 :: Live check FAILED" $T/log'
-chk "live check pass note has an Evidence file" 'grep -A3 "^SAY o/board#21" $T/log | grep -q "^Evidence: $STATE_DIR/kept-output/"'
+chk "live check pass note has an Evidence file" 'grep -A4 "^SAY o/board#21" $T/log | grep -q "^1\. $STATE_DIR/kept-output/"'
 "$A" "$OLD" "$NEW" >"$T/out2" 2>&1
 chk "after deploy pass note allowed by the gate" 'grep -q "^SAY o/board#21 :: After deploy passed" $T/log'
 chk "after deploy fail note allowed by the gate" 'grep -q "^SAY o/board#22 :: After deploy FAILED" $T/log'

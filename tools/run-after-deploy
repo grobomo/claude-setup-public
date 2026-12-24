@@ -140,7 +140,7 @@ def main(argv):
         ok, text = run_lines(lines)
         print(f"after deploy: PR #{pr} (card #{card}): {'pass' if ok else 'FAIL'}")
         prr = rlc.pr_repo()
-        okmsg = f"After deploy passed (PR {prr}#{pr}):\n{text}"
+        okmsg = f"After deploy passed (PR {prr}#{pr}):"
         rc = rlc.report(card, pr, ok, text, KIND, okmsg)
         if rc == 0 or ok:
             write_atomic(done, "")  # reported (or a pass note refused): no rerun

@@ -274,13 +274,19 @@ def report(card, pr, ok, text, kind="Live check", ok_msg=None):
     if not ref or not prr:
         print(f"live check: card #{card}: no board or PR repo, not reported")
         return 1
+    kept = keep_text(card, pr, kind, text)
     if ok:
-        msg = ok_msg or f"{kind} passed after deploy (PR {prr}#{pr}): {text.count(chr(10)) + 1} check(s) ok."
+        # #2561: quote each check line and tie it to evidence 1, then list
+        # the kept file; a bare count is refused by the gate. ok_msg is a
+        # header line only (run-after-deploy).
+        quoted = [f'"{ln}" (evidence 1)' for ln in text.splitlines()]
+        msg = "\n".join(([ok_msg] if ok_msg else []) + quoted)
+        if kept:
+            msg += "\nEvidence:\n1. " + kept
     else:
         msg = f"{kind} FAILED after deploy (PR {prr}#{pr}):\n{text}"
-    kept = keep_text(card, pr, kind, text)
-    if kept:
-        msg += "\nEvidence: " + kept  # #1901: the gate refuses a result without it
+        if kept:
+            msg += "\nEvidence: " + kept  # #1901
     marker = open_ask(ref)
     if marker:
         msg += "\n" + marker  # keep the open ask's buttons (#1193)
@@ -290,7 +296,9 @@ def report(card, pr, ok, text, kind="Live check", ok_msg=None):
         print(f"live check: card #{card}: note refused (say exit {rc})")
         return 0
     if not ok:
-        rc = rc or file_deploy_card(card, pr, text, kind)
+        # #2561: file the deploy card even if the note was refused
+        rc2 = file_deploy_card(card, pr, text, kind)
+        return rc or rc2
     return rc
 
 
