@@ -83,7 +83,7 @@ class Budget(unittest.TestCase):
         self.assertTrue(check_budget(JOBS_D, runner_timeout()))
 
     def test_timeout_parsed(self):
-        self.assertEqual(runner_timeout(), 1500)
+        self.assertEqual(runner_timeout(), 900)
 
     def test_fast_dir_fits(self):
         self.assertTrue(check_budget(FAST_D, runner_timeout(name="clock-user-fast")))
