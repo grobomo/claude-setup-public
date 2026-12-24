@@ -10,7 +10,7 @@ List every part all pod nodes share where one failure silences the whole pod: no
 ## Reading the code
 - Beat path: `pod-beat` runs on each node and sends `beat AT` over ssh to every peer (modules/deadman/pod-beat). The receiver's forced command `deadman-record --from NAME` writes `pod/NAME.json` (modules/deadman/deadman-record).
 - Alert path: `deadman-check` compares times with a 35 min limit and delivers through the channels in `DEADMAN_CHANNELS` (modules/deadman/deadman-check, modules/deadman/channels.py).
-- At the time of writing `deadman-check` reads `ping.json` only; no code reads `pod/NAME.json` to alert yet. Entry 8 covers that.
+- Pod check (#2793): `check_pod` in `deadman-check` reads `pod/NAME.json` for each peer in the peers file and alerts through the same channels (modules/deadman/deadman-check, `check_pod`, `last_beat`, `pod_status`). Entry 8 has the details.
 
 ## Entries
 
@@ -31,7 +31,7 @@ List every part all pod nodes share where one failure silences the whole pod: no
 ### 3. Peers list
 - Part: `~/.config/claude-setup/pod-peers`, one copy per node (modules/deadman/pod-peers.example, modules/deadman/pod-beat).
 - What fails: a node has a missing, old or wrong file. `pod-beat` with no file exits 0 and sends nothing; a peer missing from the file never gets beats.
-- What the pod sees: nothing at the sender (exit 0 is silent). Receivers see the beat file age, once something reads it (entry 8). A node that sends to nobody looks dead to everyone.
+- What the pod sees: nothing at the sender (exit 0 is silent). Receivers see the beat file age through `check_pod` (entry 8); a peer that never beat is `never`, not an outage (`pod_status`, `check_pod` docstring). A node that sends to nobody looks dead to everyone.
 - Owner: manager.
 - Fix (planned, not built): a worker card for a check that prints the peer count and warns on an empty file. Until then the first-install test is "each peer has a fresh `pod/NAME.json`".
 
@@ -47,7 +47,7 @@ List every part all pod nodes share where one failure silences the whole pod: no
 - What fails: the hub stops or the clock file is stale or wrong, so no tick runs and no ping or beat is sent.
 - What the pod sees: on the main host the tick exits 1 and `OnFailure=` runs `clock-failed` (modules/clock/README.md). Peers see missing pings after 35 min and alert; that is the designed answer. A clock that jumps forward makes every peer look stale at once (false alarm); a clock stuck in the past hides a real outage.
 - Owner: worker (code), manager (units).
-- Fix: `pod-beat` stamps with the local `time.time()`, and the receiver stores its own local `at` as well as the sender's `from_at` (modules/deadman/deadman-record), so the receiver judges age on its own clock, not the hub's. The alert code (entry 8) should use that `at`. Accepted risk: a node whose local clock is wrong still misjudges; chrony is the host's job.
+- Fix: `pod-beat` stamps with the local `time.time()`, and the receiver stores its own local `at` as well as the sender's `from_at` (modules/deadman/deadman-record), so the receiver judges age on its own clock, not the hub's. The pod check does: `last_beat` reads only the stored `at`, never `from_at` (modules/deadman/deadman-check, `last_beat`). Accepted risk: a node whose local clock is wrong still misjudges; chrony is the host's job.
 
 ### 6. A node whose own network is down
 - Part: each node's own uplink.
@@ -63,12 +63,14 @@ List every part all pod nodes share where one failure silences the whole pod: no
 - Owner: manager.
 - Fix: the backup copy of the state directory plus the 35 min backup check already in `deadman-check` (`backup-ok`). Accepted risk: the wiped-directory case stays silent until the next ping; it self-heals within one beat.
 
-### 8. The deadman-record store, with no reader
-- Part: `pod/NAME.json` written by `deadman-record --from NAME` (modules/deadman/deadman-record; stored by #2791).
-- What fails: nothing reads the store yet. `deadman-check` reads `ping.json` only (modules/deadman/deadman-check).
-- What the pod sees: beats are recorded and never judged, so a silent peer raises no alert. This is the largest gap today.
+### 8. The deadman-record store and its reader (built, #2793)
+- Part: `pod/NAME.json` written by `deadman-record --from NAME` (modules/deadman/deadman-record; stored by #2791), read by `check_pod` in modules/deadman/deadman-check (#2793).
+- What fails: a reader bug or a bad peers file. A bad `GRACE_MIN` is reported on stderr (`pod_peers`); no peers file means no pod watch (`pod_peers`, `check_pod` returns early).
+- What the pod sees: built. `last_beat` reads `pod/NAME.json`, and for the main host (`POD_MAIN`, default `main`) its tick `ping.json` counts as its beat. `pod_status` marks each peer `ok`, `late` (older than that peer's own grace from the peers file) or `never`. `check_pod` keeps one latch per peer (`pod-state/NAME.json`, key `pod-down-NAME`) and sends a recovery when the peer beats again.
+- One alerter: `check_pod` picks the first node in file order that this node sees alive (itself counts, the main host never takes the role); the others record the outage and send nothing. The main host gets no pod alert, since the ping alert covers it (`check_pod` docstring and the `alerter =` line).
+- Status: `deadman-check --status` prints one line per peer, `NAME MINUTES STATE` (`main`, the `--status` branch).
 - Owner: worker.
-- Fix: a card for a pod check that reads `pod/*.json`, applies each peer's grace from the peers file, and uses the existing latch and channels. Not an accepted risk: it is the pod-watch MVP itself (pod-watch.md, Design).
+- Fix: done by #2793. Left open: the quorum case (entry 6).
 
 ### 9. The checker itself
 - Part: the timer that runs `deadman-check` each minute on every node (modules/deadman/README.md, interface table).
@@ -78,14 +80,13 @@ List every part all pod nodes share where one failure silences the whole pod: no
 - Fix: every node is both beater and checker, so a dead checker is seen through its missing beat, as long as the beat sender is a separate unit from the checker. Accepted risk: if both run from one unit, one failure takes both; keep them apart.
 
 ## Phases
-No buildable steps: this is an analysis. Worker cards for entries 3 and 8 are the manager's call (see Open).
+No buildable steps: this is an analysis. Entry 8 is built (#2793); a worker card for entry 3 is the manager's call (see Open).
 
 ## Open
-- Entries 3 and 8 need worker cards; the manager decides whether to file them.
-- Entry 5 assumes the alert code will use the receiver's own `at`; confirm when the pod check is written.
+- Entry 3 needs a worker card; the manager decides whether to file it.
 
 ## Sources
 - modules/deadman/README.md, deadman-check, deadman-record, deadman-ping, pod-beat, pod-peers.example, channels.py
 - modules/clock/README.md
 - decision 0207 (pod-watch), decision 0171 (push channel), plan pod-watch.md
-- #1728, #1970, #2791
+- #1728, #1970, #2791, #2793
