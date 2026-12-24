@@ -37,6 +37,7 @@ unless the user names one.
 - **agent-firewall** (`modules/agent-firewall`, public): screens text one agent passes to another (#83).
 - **backup** (`modules/backup`, public): backs up the Claude state and personal configs, checks the backups, logs traffic against the quota (#2371).
 - **briefing** (`modules/briefing`, public): the daily briefing, runs `tools/post-daily-briefing` once a day as a clock user job (#2365, #2569).
+- **firewall-read** (`modules/firewall-read`, public): read-only firewall rule list for the web push inbound check, run once through gsu by `wiki/queue/2797.steps` (#2797).
 - **browsing** (`modules/browsing`, public): a sandboxed headless Chromium in a rootless Podman container that Claude drives (#187).
 - **clock** (`modules/clock`, public): the clock tick, one tick against the hub (#1762, Phase 2). Not installed (Phase 5).
 - **cloud-access** (`modules/cloud-access`, public): view-only AWS, Azure and GCP access templates; nothing calls the cloud (#2371).

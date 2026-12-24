@@ -29,7 +29,7 @@ Checks on this host (2026-12-24, as the worker user, no sudo):
 - `firewall-cmd --list-all`, `nft list ruleset` and `iptables -S` all need root. `systemctl is-active firewalld` says active. The rule set itself is therefore not read.
 - Inbound is a separate question: the phone must reach the app port. That needs the firewall rule list, so it is a sudo plan below.
 
-Sudo plan for a later card (not run here; all read-only):
+Sudo plan (not run here; all read-only). Card #2797 turned it into the pinned script `modules/firewall-read/read-firewall-rules.sh` and the gsu steps file `wiki/queue/2797.steps`, which the manager runs:
 1. `sudo firewall-cmd --list-all`
 2. `sudo firewall-cmd --direct --get-all-rules`
 3. `sudo nft list ruleset`

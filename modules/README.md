@@ -16,6 +16,7 @@ One directory per module of the rebuild (part of #1728). Each bullet names the m
 - `deadman/`: dead man's switch: ping, check, two channels. [README](deadman/README.md)
 - `essence-tests/`: checks that a second Claude works like the first. [README](essence-tests/README.md)
 - `failover/`: the failover epoch authority. [README](failover/README.md)
+- `firewall-read/`: prints the firewall rule list, read-only, for the web push inbound check. [README](firewall-read/README.md)
 - `hardening/`: scripts that make a fresh server safer. [README](hardening/README.md)
 - `hooks/`: the Claude Code hook dispatcher and runner hooks. [README](hooks/README.md)
 - `hub/`: the coordination hub and its API contract. [README](hub/README.md)
