@@ -104,23 +104,41 @@ def end_reply_deadline(hub, cid, now):
         raise RuntimeError("hub refused to end the deadline: %s" % st)
 
 
-def close_late_cases(hub, task_ids):
-    """Close open deadline-late cases of these reply tasks (handled items)."""
+def close_late_cases(hub, task_ids, done_items=()):
+    """Close open deadline-late cases of these reply tasks (handled items).
+    Also close a case whose reply task's item (payload "item", read with
+    GET /tasks/ID) is in done_items, whatever its age (#2688): the case
+    text is not parsed. A case of an open item stays."""
     ids = set(task_ids)
-    if not ids:
+    done = {str(i) for i in done_items}
+    if not ids and not done:
         return 0
     st, body = hub.get("/cases")
     if st != 200:
         raise RuntimeError("hub refused the case list: %s" % st)
     n = 0
     for c in body.get("cases", []):
-        if c.get("kind") == "deadline-late" and c.get("state") != "closed" and c.get("task_id") in ids:
-            st, _ = hub.post("/cases/%s/close" % c["id"], {"resolution": "item handled; deadline ended"},
-                             key="reply-case-close-%s" % c["id"])
-            if st not in (200, 201, 409):
-                raise RuntimeError("hub refused to close the case: %s" % st)
-            n += 1
+        if c.get("kind") != "deadline-late" or c.get("state") == "closed" or not c.get("task_id"):
+            continue
+        if c["task_id"] not in ids and not _task_item_done(hub, c["task_id"], done):
+            continue
+        st, _ = hub.post("/cases/%s/close" % c["id"], {"resolution": "item handled; deadline ended"},
+                         key="reply-case-close-%s" % c["id"])
+        if st not in (200, 201, 409):
+            raise RuntimeError("hub refused to close the case: %s" % st)
+        n += 1
     return n
+
+
+def _task_item_done(hub, task_id, done):
+    """True if this task is a reply task whose item is in done."""
+    if not done:
+        return False
+    st, t = hub.get("/tasks/%s" % task_id)
+    if st != 200:
+        return False  # unknown task: keep the case
+    p = (t or {}).get("payload") or {}
+    return p.get("role") == "secretary" and str(p.get("item", "")) in done
 
 
 def send_reply(outbox_dir, task_id, step, text, post, lookup, state=None):

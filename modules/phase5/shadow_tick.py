@@ -62,6 +62,16 @@ def read_items(db_path, now):
         c.close()
 
 
+def read_closed(db_path):
+    """{item id: note} of every done or deferred item, any age (#2688)."""
+    c = sqlite3.connect("file:%s?mode=ro" % db_path, uri=True)
+    try:
+        return {r[0]: r[1] or "" for r in c.execute(
+            "SELECT id, note FROM items WHERE status IN ('done', 'deferred')")}
+    finally:
+        c.close()
+
+
 # Time budget (#2169): tools/draft-shadow-reply stops itself at 200 s;
 # this is the outer limit. DRAFT_MAX (3) x 210 s = 630 s, below the
 # unit's TimeoutStartSec (900 s).
@@ -153,10 +163,14 @@ def tick(hub, db_path, outbox_dir, now, state=None):
             box.send(key, "draft", d)
     old = shadow.read_old(db_path)
     drafted = {x["task"] for x in box.drafts()}
-    handled = [i for i in tasks if old.get(i) is not None or "item-%s" % i in drafted]
+    closed = read_closed(db_path)
+    # A merged item is closed as part of another item: the ledger gives it
+    # no row (replies_shadow.old_kind), but its own deadline is over (#2688).
+    handled = [i for i in tasks if old.get(i) is not None or "item-%s" % i in drafted
+               or closed.get(i, "").startswith("merged into")]
     for i in handled:
         live.end_reply_deadline(hub, i, now)
-    live.close_late_cases(hub, [tasks[i] for i in handled])
+    live.close_late_cases(hub, [tasks[i] for i in handled], done_items=closed)
     rows = shadow.run([i for i, _ in items], old, box.drafts(), now)
     new = []
     for r in rows:
