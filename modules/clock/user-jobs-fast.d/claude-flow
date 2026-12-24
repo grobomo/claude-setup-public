@@ -1,8 +1,8 @@
 #!/bin/bash
 # Clock user job (#2581, part of #1728): flow line,
 # one row to flow.jsonl plus the alarm actions.
-# Was claude-flow.timer (5 min); now each cleanups
-# run (15 min), the finest this clock ticks.
+# Runs in the fast lane (1 minute ticks, decision
+# 0198), every 5 ticks. Was claude-flow.timer.
 here=$(cd "$(dirname "$0")" && pwd)
 root=$here/../../..
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
