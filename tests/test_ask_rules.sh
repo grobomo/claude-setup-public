@@ -45,6 +45,15 @@ out=$(pk '["[claude] FYI\n<!-- ask: reply in a comment -->"]')
 check "Q4 lone long hint is not a button" '[ "$out" = "question  1/1" ]'
 out=$(pk '["[claude] ready\n<!-- ask: yes|no -->"]' 1)
 check "Q5 open question beats the Verify column" '[[ "$out" == "question yes|no"* ]]'
+# #2673: a bullet that quotes a marker is not an ask, even in Verify
+out=$(pk '["[claude] notes:\n- marker is \"<!-- ask: ok|problem -->\" here"]' 1)
+check "Q6 quoted marker in a bullet -> no question (#2673)" '[[ "$out" != question* ]]'
+out=$(pk '["[claude] notes:\n- marker is \"<!-- ask: ok|problem -->\" here"]' 0)
+check "Q7 quoted marker, not Verify -> no buttons (#2673)" '[ "$out" = "none  0/0" ]'
+out=$(pk '["[claude] how to test\n1. open it\n<!-- ask: ok|problem -->"]')
+check "Q8 marker on its own last line -> asks (#2673)" '[ "$out" = "question ok|problem|Explain first 1/1" ]'
+out=$(pk '["[claude] see `<!-- ask: a|b -->` and\n<!-- ask: x|y -->"]')
+check "Q9 only the line-ending marker counts (#2673)" '[ "$out" = "question x|y|Explain first 1/1" ]'
 # every marker a script sends fits the table
 out=$(cd "$ROOT" && python3 -I - <<'PY'
 import re, subprocess, sys
@@ -53,7 +62,8 @@ import ask_rules as r
 files = subprocess.run(["git", "ls-files", "tools", "modules"], capture_output=True, text=True).stdout.split()
 n = 0
 for f in files:
-    if "/tests/" in f or f.endswith((".md", ".in")) or "serve-comms-app" in f:
+    # modules/pain: "<!-- ask: -->" is a slim() placeholder, never sent
+    if "/tests/" in f or f.endswith((".md", ".in")) or "serve-comms-app" in f or f.startswith("modules/pain/"):
         continue
     try:
         t = open(f, encoding="utf-8").read()
