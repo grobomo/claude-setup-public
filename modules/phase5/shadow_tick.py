@@ -78,16 +78,31 @@ def read_closed(db_path):
 DRAFT_CALL_TIMEOUT_S = 210
 
 
-def make_draft(text):
+def draft_or_reason(text):
+    """(draft, None) or (None, reason). The reason never holds item or
+    draft text: the drafter's last stderr line names the cause (#2694)."""
     cmd = os.environ.get("PHASE5_DRAFT_CMD")
     if not cmd:
-        return None
+        return None, "no PHASE5_DRAFT_CMD"
     try:
         r = subprocess.run([cmd], input=text, capture_output=True, text=True,
                            timeout=DRAFT_CALL_TIMEOUT_S)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else None
+    except subprocess.TimeoutExpired:
+        return None, "timeout after %d s" % DRAFT_CALL_TIMEOUT_S
+    except OSError as e:
+        return None, "cannot run: %s" % type(e).__name__
+    out = r.stdout.strip()
+    if r.returncode == 0 and out:
+        return out, None
+    err = [x.strip() for x in (r.stderr or "").splitlines() if x.strip()]
+    return None, (err[-1][:200] if err else "exit %d, no reason" % r.returncode)
+
+
+def make_draft(text, key=None, try_n=None):
+    d, why = draft_or_reason(text)
+    if d is None and key:
+        print("draft failed %s try %s: %s" % (key, try_n, why))
+    return d
 
 
 def _max_drafts():
@@ -178,7 +193,7 @@ def tick(hub, db_path, outbox_dir, now, state=None):
         tries[key] = tries.get(key, 0) + 1
         os.makedirs(os.path.dirname(tp) or ".", exist_ok=True)
         write_atomic(tp, json.dumps(tries))
-        d = make_draft(text)
+        d = make_draft(text, key, tries[key])
         if d:
             box.send(key, "draft", d)
     drafted = {x["task"] for x in box.drafts()}

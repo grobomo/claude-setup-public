@@ -1,7 +1,9 @@
 """Tests for modules/phase5/shadow_tick.py (#2150).
 Run: python3 -I tests/phase5/test_shadow_tick.py
 Env SHADOW_TICK_PATH points at a mutant copy (tools/run-mutation)."""
+import contextlib
 import importlib.util
+import io
 import os
 import sqlite3
 import shutil
@@ -97,6 +99,35 @@ class Tick(unittest.TestCase):
         # only hub routes were touched: no GitHub, no board
         self.assertTrue(set(self.hub.writes) <= {"/tasks", "/deadlines", "/journal", "/deadlines/t1/fire"})
 
+    def _failing(self, body):
+        cmd = os.environ["PHASE5_DRAFT_CMD"]
+        with open(cmd, "w") as f:
+            f.write("#!/bin/sh\n" + body + "\n")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.tick()
+        return out.getvalue()
+
+    def test_failed_draft_logs_key_and_reason(self):
+        # #2694: the drafter's last stderr line, never the item text
+        self.switch("shadow")
+        out = self._failing("echo noise >&2; echo 'draft-shadow-reply: claude exit 3: boom' >&2; exit 1")
+        self.assertIn("draft failed item-7 try 1: draft-shadow-reply: claude exit 3: boom", out)
+        self.assertNotIn("hello", out)
+
+    def test_failed_draft_no_stderr(self):
+        self.switch("shadow")
+        out = self._failing("exit 4")
+        self.assertIn("draft failed item-7 try 1: exit 4, no reason", out)
+
+    def test_failed_draft_timeout(self):
+        self.switch("shadow")
+        old = st.DRAFT_CALL_TIMEOUT_S
+        st.DRAFT_CALL_TIMEOUT_S = 1
+        self.addCleanup(setattr, st, "DRAFT_CALL_TIMEOUT_S", old)
+        out = self._failing("exec sleep 5")
+        self.assertIn("draft failed item-7 try 1: timeout after 1 s", out)
+
     def test_replay_makes_nothing_new(self):
         self.switch("shadow")
         self.tick()
@@ -182,7 +213,7 @@ class Ration(unittest.TestCase):
         for n in range(st.MAX_TRIES + 1):
             pid = os.fork()
             if pid == 0:
-                st.make_draft = lambda text: os._exit(9)
+                st.make_draft = lambda text, *a: os._exit(9)
                 try:
                     st.tick(self.hub, self.db, self.box, NOW, self.state)
                 finally:
