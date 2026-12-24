@@ -31,9 +31,10 @@ from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)),
                                 "..", "modules", "comms-app"))
+import ask_rules  # #2684: one rule for what counts as an ask
 from ask_rules import bad_commands  # #420, #440: shared with secretary say
 
-ASK = re.compile(r"<!--\s*ask:\s*(.*?)\s*-->", re.S)
+ASK = ask_rules.ASK
 QPRE = re.compile(r"^(\[[a-z][a-z0-9-]{0,20}\] )?(q\d+/\d+:\s*)?")  # #190 author tag
 W = 38
 
