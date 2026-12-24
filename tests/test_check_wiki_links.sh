@@ -27,5 +27,15 @@ check "5 outside the wiki, good links: clean" '[ $rc -eq 0 ]'
 printf '[old](w/howto/two-repos.md)\n' >> "$T/README.md"
 out=$(python3 -I "$C" "$W"); rc=$?
 check "6 broken link in a README outside the wiki: found" '[ $rc -eq 1 ] && [[ "$out" == *"broken link in ../README.md: w/howto/two-repos.md"* ]]'
+# Git-ignored files (a stale generated wiki/INDEX.md) are skipped
+# inside a git tree; the same file tracked is checked (#2667).
+sed -i '$d' "$T/README.md"
+git -C "$T" init -q; printf 'w/INDEX.md\n' > "$T/.gitignore"
+printf -- '- [x](gone.md)\n' > "$W/INDEX.md"
+out=$(python3 -I "$C" "$W"); rc=$?
+check "7 ignored wiki/INDEX.md with a broken link: no finding" '[ $rc -eq 0 ] && [[ "$out" != *INDEX.md* ]]'
+: > "$T/.gitignore"; git -C "$T" add w/INDEX.md
+out=$(python3 -I "$C" "$W"); rc=$?
+check "8 same file tracked: finding" '[ $rc -eq 1 ] && [[ "$out" == *"broken link in INDEX.md: gone.md"* ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
