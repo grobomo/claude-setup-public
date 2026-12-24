@@ -1,0 +1,7 @@
+#!/bin/bash
+# Clock user job (#2582): deadline and approval push alerts
+# (deadline_push.py tick, #1730); was deadline-tick.timer.
+# Reads the claude account's STATE_DIR, so it lives here.
+here=$(cd "$(dirname "$0")" && pwd)
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+exec nice -n 10 python3 -I "$here/../../comms-app/deadline_push.py" tick
