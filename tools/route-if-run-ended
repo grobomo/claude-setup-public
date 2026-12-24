@@ -4,7 +4,8 @@ run has ended (#1464, from #1405).
 
   route-if-run-ended
 
-Run every minute by claude-route-now.timer. Cheap check, no network:
+Run every minute by the clock fast lane (user-jobs-fast.d/claude-route-now,
+#2609). Cheap check, no network:
 a routes.db row in state "running" whose local worker process is gone
 (pid missing, or a reused pid with another start time; the router's
 own alive() test). Only then it runs the router once (ROUTE_CMD,

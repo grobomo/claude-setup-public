@@ -109,7 +109,7 @@ Pending approval check (#1115): a card in "Pending approval" must have a pending
 
 ## QA notes timer (#1378)
 
-`qa-notes.timer` (every 10 min) runs `tools/write-qa-notes --hourly` (#1076) in its own unit, `qa-notes.service` (TimeoutStartSec 600). The tool skips unless its last run is at least 55 min old, so notes go out about once an hour. It used to run inside the secretary, where a 10-min run kept `secretary.service` "activating" and held the 2-min relay. Log: `journalctl --user -u qa-notes.service`. Tests: `tests/test_install_units.sh` (2j, 9i), `tests/test_run_secretary.sh` (QN1).
+The qa-notes job is a clock job (`modules/clock/user-jobs.d/`, every 15 min, timeout 300 s) that runs `tools/write-qa-notes --hourly` (#1076). The tool skips unless its last run is at least 55 min old, so notes go out about once an hour. It used to run inside the secretary, then in its own `qa-notes` unit pair (retired: `retired-units.d/qa-notes`). Test: `tests/test_clock_job_qa_notes.sh`.
 
 ## Approval queue timer (#683)
 
@@ -170,8 +170,6 @@ Systemd units (each timer starts the service of the same name):
 - `claude-flow.timer`: starts claude-flow.service.
 - `claude-merge-sweep.service`: the merge sweep.
 - `claude-merge-sweep.timer`: every 2 min.
-- `claude-route-now.service`: routes cards now.
-- `claude-route-now.timer`: starts claude-route-now.service.
 - `claude-wake.service`: the wake tick.
 - `claude-wake.timer`: starts claude-wake.service.
 - `claude-work.service`: the manager autostart.
@@ -184,8 +182,6 @@ Systemd units (each timer starts the service of the same name):
 - `github-review.timer`: starts github-review.service.
 - `log-memory-hogs.service`: logs who fills swap.
 - `log-memory-hogs.timer`: starts log-memory-hogs.service.
-- `qa-notes.service`: writes the QA notes.
-- `qa-notes.timer`: every 10 min.
 - `secretary.service`: the secretary run.
 - `secretary.timer`: every 2 min.
 - `ux-walk-trigger.service`: starts a UX walk.
