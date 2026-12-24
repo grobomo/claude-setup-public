@@ -40,8 +40,7 @@ Reading it:
 - An empty `claude -p` run in an empty dir already holds about 16k tokens (system prompt and tools).
 
 ## What stays unproven
-- A real run that grows to 70k: not run (cost). The comparison is the same at any limit, but the token count near 70k was not observed live.
-- That the model writes a good handoff before the stop: the hook only stops the run; writing the handoff is the run's own job (or the runner's).
+- A live run to the limit and a model-written handoff: done in #2760, see [claude-p-handoff-live-spike.md](claude-p-handoff-live-spike.md). Result: yes, with one caveat: a tool result can add 20k+, so the warning came at 80k, not 70k (warn near 60k).
 - `--no-session-persistence`: no transcript, so the hook cannot read the size (report item 3, caveat 1). Not rerun here.
 - The Stop hook was installed but is not used for the decision.
 
