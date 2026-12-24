@@ -234,17 +234,8 @@ folder (no .., no symlinks out) and only html/css/js/svg/png/txt.
 The copy also shows the private wiki (~/<private repo>/wiki: this
 server's state and open gaps, decision 0032), under "Private".
 
-Install the re-render timer (user units):
-
-```
-mkdir -p ~/claude-setup-private/wiki
-U=~/.config/systemd/user
-for f in render-private-wiki.*
-do cp "$f" $U/; done
-S="systemctl --user"
-T=render-private-wiki.timer
-$S enable --now $T
-```
+The private wiki is re-rendered every 30 min by the clock user job
+`render-private-wiki` (modules/clock/user-jobs.d, #2600).
 
 Live-app UX snapshots (#647): the clock user job `snap-live-app` (modules/clock/user-jobs.d, #2593) runs `tools/snap-live-app` every 30 min; it snaps at 390x844 when 6 h passed (30 min while a `ux` card is in Verify), runs the checks of [wiki/ux-check-inventory.md](../../wiki/ux-check-inventory.md), opens a `ux` card per failed check and keeps the newest 20 PNGs. The browser runs in a throwaway podman container of the #187 image (`localhost/claude-browser`) with the pinned Playwright venv mounted read-only (#653); set both up once with `tools/check-comms-app-browser --setup`. Without them the tool prints `skipped: ...` and exits 3. It also skips (exit 3, no last-run stamp, so the next 30-min tick retries) when MemAvailable is below `SNAP_MIN_MB` (default 800), the same RAM admission as `tools/check-comms-app-browser` (#636, #868). The container reaches the app on the host's loopback through pasta `--map-host-loopback`. The snap URL is `http://BIND:PORT/`: `comms-app.env` first, else the BIND/PORT defaults read from `serve-comms-app.py` (the WireGuard address; `0.0.0.0` is dialled as loopback). A non-loopback address is passed to the container unchanged and routed out through pasta, so no extra map is needed (#882). Tests: `tests/test_snap_live_app.py`.
 
@@ -309,6 +300,4 @@ entry to `AGENTS` in `agents_view.py`. Tests: `tests/test_agents_view.py`, `test
 - `pin-browser-tar.sh`: pins the browser image tar.
 - `comms-app.service`: the live app unit.
 - `comms-app-dev.service`: the dev app unit.
-- `render-private-wiki.service`: renders the private wiki.
-- `render-private-wiki.timer`: its timer.
 - `tests/`: tests and screenshot scripts.

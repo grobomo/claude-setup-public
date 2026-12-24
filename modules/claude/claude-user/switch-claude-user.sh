@@ -16,7 +16,7 @@ set -u
 UNITS=${UNITS:-"claude-work.timer claude-wake.timer
 github-review.timer
 claude-sudo-audit-post.path comms-app.service
-weekly-report.timer login-alerts.timer render-private-wiki.timer
+weekly-report.timer login-alerts.timer
 send-heartbeat.timer"}
 LINE="======================================"
 box() { echo; echo "$LINE"; for t in "$@"; do echo " $t"; done; echo "$LINE"; }

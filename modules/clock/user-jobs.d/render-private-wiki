@@ -1,0 +1,7 @@
+#!/bin/bash
+# Clock user job (#2600): re-render the private wiki copy for the
+# web app every 30 min (#69); was render-private-wiki.timer.
+here=$(cd "$(dirname "$0")" && pwd)
+R="$here/../.."
+mkdir -p "$HOME/claude-setup-private/wiki"
+exec nice -n 10 python3 -I "$R/wiki-viewer/render-wiki-as-html.py" "$R/../wiki" "$HOME/.local/share/claude-setup/wiki-html" --private "$HOME/claude-setup-private/wiki"
