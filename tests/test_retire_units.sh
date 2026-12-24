@@ -2,7 +2,7 @@
 # Tests for modules/claude/continuous-work/retire-units.sh (#2574).
 # Temp UNIT_DIR and a fake systemctl that logs its args.
 # S=path overrides the script (mutation checks).
-# shellcheck disable=SC2016  # checks are eval strings
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
 D=$(cd "$(dirname "$0")/.." && pwd)
 S=${S:-"$D/modules/claude/continuous-work/retire-units.sh"}
 T=$(mktemp -d)
