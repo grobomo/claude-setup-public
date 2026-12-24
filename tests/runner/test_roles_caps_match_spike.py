@@ -2,8 +2,9 @@
 """Role caps match the claude -p caps spike (#2722, #2717).
 
 Fails if a role lists as unmeasured a cap the howto measured
-(time_limit_s: timeout enforced), or uses a cap the howto says
-does not work (max_turns: --max-turns not in claude --help).
+(time_limit_s: timeout enforced; max_budget_usd: logged-in spike), or
+if the howto goes back to saying the caps are not in --help or not proven
+(#2732).
 """
 import json
 import os
@@ -13,16 +14,30 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))))
 ROLES = os.path.join(ROOT, "modules", "runner", "roles")
 HOWTO = os.path.join(ROOT, "wiki", "howto", "claude-p-run-caps.md")
-MEASURED = {"time_limit_s": "timeout: enforced"}
-BROKEN = {"max_turns": "max-turns: not in --help"}
+MEASURED = {
+    "time_limit_s": "timeout: enforced",
+    "max_budget_usd": "Error: Exceeded USD budget (0.0001)",
+}
+# max-turns is proven too, but no turn counts are measured: no role field.
+PROVEN_LINES = [
+    "Error: Reached max turns (1)",
+    "Limit the number of agentic turns (print mode only)",
+]
+STALE = ["not in --help", "Do not rely on it", "Enforcement NOT proven"]
 
 
 def main():
     fails = []
     howto = open(HOWTO).read()
-    for field, line in list(MEASURED.items()) + list(BROKEN.items()):
+    for field, line in MEASURED.items():
         if line not in howto:
             fails.append("howto lost line %r for %s" % (line, field))
+    for line in PROVEN_LINES:
+        if line not in howto:
+            fails.append("howto lost line %r" % line)
+    for text in STALE:
+        if text in howto:
+            fails.append("howto still says %r" % text)
     names = sorted(n for n in os.listdir(ROLES) if n.endswith(".json"))
     if not names:
         fails.append("no role files")
@@ -33,9 +48,6 @@ def main():
                 fails.append("%s: %s measured by spike" % (name, field))
             if field not in role:
                 fails.append("%s: missing %s" % (name, field))
-        for field in BROKEN:
-            if field in role:
-                fails.append("%s: %s does not work" % (name, field))
     for f in fails:
         print("FAIL", f)
     print("ok %d roles" % len(names) if not fails else "%d fails" % len(fails))

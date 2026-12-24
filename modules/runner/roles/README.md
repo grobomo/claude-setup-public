@@ -3,7 +3,7 @@
 
 One JSON file per role: the limits and `claude -p` flags the runner uses for a task of that role (#1771). Numbers listed under `unmeasured` are guesses until the Phase 0 spike measures them.
 
-Caps checked by the spike (#2717, [claude-p-run-caps](../../../wiki/howto/claude-p-run-caps.md)): `time_limit_s` is enforced (run-task wraps `claude -p` in `timeout`, exit 124), so it is no longer listed as unmeasured; the numbers stay as they are (the spike proved the cap works, not a better number). `max_budget_usd` stays unmeasured: the flag exists but enforcement is unproven without a login. `memory_max` and `tasks_max` were not measured. Never add `max_turns`: `--max-turns` is not in `claude --help`. Test: tests/runner/test_roles_caps_match_spike.py. Plan: [wiki/plans/rebuild-phase-4.md](../../../wiki/plans/rebuild-phase-4.md).
+Caps checked by the spike (#2717, [claude-p-run-caps](../../../wiki/howto/claude-p-run-caps.md)): `time_limit_s` is enforced (run-task wraps `claude -p` in `timeout`, exit 124), so it is no longer listed as unmeasured; the numbers stay as they are (the spike proved the cap works, not a better number). `max_budget_usd` is enforced too (logged-in spike: `Error: Exceeded USD budget (0.0001)`), so it is also not listed as unmeasured; its numbers stay. `memory_max` and `tasks_max` were not measured. `--max-turns` works too, but no turn counts are measured, so roles carry no `max_turns` number. Test: tests/runner/test_roles_caps_match_spike.py. Plan: [wiki/plans/rebuild-phase-4.md](../../../wiki/plans/rebuild-phase-4.md).
 
 - `builder.json`: writes code (Bash, Read, Edit, Write, Grep, Glob); 2G memory, 1 h limit.
 - `planner.json`: reads cards and the wiki, files cards, no code edits (#1808).
