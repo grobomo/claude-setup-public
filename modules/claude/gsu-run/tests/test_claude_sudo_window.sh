@@ -337,6 +337,12 @@ check "39 Claude user: its plan runs, audit in its home, log group is its group"
 out=$(sudo -u $C ls /var/log/claude-sudo-window 2>&1); rc=$?; W=$(sudo -u claude2 ls /var/log/claude-sudo-window 2>&1); wrc=$?
 check "39b log root: PLANUSER lists the run dir, a worker cannot, group/other stay --x" '[ $rc -eq 0 ] && [[ "$out" == *"$(basename "$(LD)")"* ]] && [ $wrc -ne 0 ] && getfacl -p /var/log/claude-sudo-window 2>/dev/null > /tmp/csw-acl && grep -qx "user:$C:r-x" /tmp/csw-acl && grep -qx "group::--x" /tmp/csw-acl && grep -qx "other::--x" /tmp/csw-acl'
 rm -f /tmp/csw-acl
+# #2671: a run dir for this second already exists: the grant takes a new one
+printf '$ gsu-run echo dup-dir\n' > "$CS/sudo-plan.md"; chown $C: "$CS/sudo-plan.md"
+OLD=/var/log/claude-sudo-window/$(date +%Y%m%d-%H%M%S); mkdir -m 700 "$OLD"; echo keep > "$OLD/mark"
+out=$(echo yes | $B grant 1 2>&1); rc=$?
+check "47 same-second run dir: new dir, old one untouched" '[ $rc -eq 0 ] && [ "$(ls -A "$OLD")" = mark ] && [ "$(cat "$OLD/mark")" = keep ] && [ "$(LD)" != "$OLD/" ]'
+rm -rf "$OLD"
 fi  # part more
 journalctl -q --no-pager -t claude-sudo-window | tail -n 8
 echo "---"; echo "part $PART: passed $pass, failed $fail"
