@@ -1,8 +1,14 @@
 #!/bin/bash
 # report-fold-progress: for each "fold" row in wiki/inventory/timers.tsv
 # print "NAME<TAB>done|open<TAB>where" (#2551, part of #1728).
-# done = a job file NAME in modules/clock/jobs.d or user-jobs.d, or a
-# runner (run-cleanups.sh, checks.conf, run-security-checks.sh, ...) mentions NAME as a whole word.
+# named = a job file NAME in modules/clock/jobs.d or user-jobs.d, or a
+# runner (run-cleanups.sh, checks.conf, ...) has NAME as a whole word on
+# a line that is not a comment (first non-blank char #) and outside
+# quoted text of an echo/log/say/printf line (#2573).
+# retired = retired-units.txt has a line whose first word is NAME, or
+# modules/claude/continuous-work/retired-units.d/NAME exists.
+# done = named and retired; half = named, not retired (the old timer
+# still runs); open = not named. half prints where it is named.
 # Read-only; always exits 0. Env (tests): FOLD_ROOT = repo root.
 set -u
 R=${FOLD_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
@@ -26,11 +32,18 @@ while IFS=$'\t' read -r unit mark _; do
   if [ -z "$where" ]; then
     for f in $runners; do
       [ -r "$R/$f" ] || continue
-      hit=$(grep -n -w -F -m1 -- "$name" "$R/$f" | cut -d: -f1)
+      hit=$(sed -e '/^[[:space:]]*#/s/.*//' -e "/^[[:space:]]*\\(echo\\|log\\|say\\|printf\\)[[:space:]]/{s/\"[^\"]*\"//g;s/'[^']*'//g}" "$R/$f" |
+        grep -n -w -F -m1 -- "$name" | cut -d: -f1)
       [ -n "$hit" ] && { where=$f:$hit; break; }
     done
   fi
-  if [ -n "$where" ]; then printf '%s\tdone\t%s\n' "$name" "$where"
+  ret=0
+  cw=$R/modules/claude/continuous-work
+  [ -e "$cw/retired-units.d/$name" ] && ret=1
+  [ -r "$cw/retired-units.txt" ] &&
+    awk -v n="$name" '$1==n{f=1} END{exit !f}' "$cw/retired-units.txt" && ret=1
+  if [ -n "$where" ] && [ $ret = 1 ]; then printf '%s\tdone\t%s\n' "$name" "$where"
+  elif [ -n "$where" ]; then printf '%s\thalf\t%s\n' "$name" "$where"
   else printf '%s\topen\t-\n' "$name"; fi
 done <"$tsv"
 exit 0
