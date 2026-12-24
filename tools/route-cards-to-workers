@@ -370,6 +370,28 @@ SPLIT_SPARE = worker_card.SPLIT_SPARE  # #2731: the planner uses the same target
 CARD_CAP = 6
 CARD_WINDOW = 3600
 SPLIT_BODY_MAX = 3000
+
+
+def plan_card_body(plan, title):
+    """#2800: body for a split card whose title is a "Card X: TITLE" in
+    the Plan text: "Plan: " + the lines from that Card line up to the
+    next Card / My next steps / Evidence: line, unchanged, then the
+    Plan's Evidence and Sources lines. None when the title is not there."""
+    norm = lambda t: " ".join(t.lower().split())
+    lines = plan.splitlines()
+    stop = re.compile(r"\s*(Card\b|My next steps|Evidence:)")
+    for i, ln in enumerate(lines):
+        m = re.match(r"\s*Card\s+\S+?:\s*(.+)$", ln)
+        if not m or norm(m.group(1)) != norm(title):
+            continue
+        j = i + 1
+        while j < len(lines) and not stop.match(lines[j]):
+            j += 1
+        card = "\n".join(lines[i:j]).strip()
+        ev = next((k for k, x in enumerate(lines) if re.match(r"\s*(Evidence|Sources):", x)), None)
+        tail = "\n".join(lines[ev:]).strip() if ev is not None else ""
+        return "Plan: " + card + ("\n\n" + tail if tail else "")
+    return None
 def quiet_stray(line):
     """#625: a worker's own user manager is not a stray: comm (last field of
     "USER PID START COMM") systemd, (sd-pam), dbus-broker*."""
@@ -3862,6 +3884,7 @@ class Router:
         if busy is None:  # fail closed: an unknown overlap is never written
             print(f"split #{n}: open PR files unknown; no cards this run")
             return
+        plan_txt = None  # #2800: newest Plan text, read once
         made = []
         refused = []  # #2447: (title, twin number) the board refused as a twin
         overlaps = []  # #2660: (title, PR numbers) skipped for an open-PR overlap
@@ -3888,6 +3911,9 @@ class Router:
             body = clean(it["body"], SPLIT_BODY_MAX).strip()
             if not body.startswith("Plan:"):
                 body = "Plan: " + body
+            if plan_txt is None:
+                plan_txt = self.plan_text(n)
+            body = plan_card_body(plan_txt, title[:-len(f" (part of #{n})")]) or body  # #2800
             hit = sorted({f"{p} (PR {pr})" for pr, fs in busy.items()
                           for p in plan_files.overlap(plan_files.plan_files(body), fs)})
             if hit:  # #1593: two PRs in one file = a merge conflict later
@@ -3915,6 +3941,17 @@ class Router:
             self.c.execute("UPDATE splits SET made=? WHERE id=(SELECT max(id) FROM splits"
                            " WHERE card=? AND worker=?)", (len(made), n, worker))
             journal(f"split: #{n} by {worker}: {' '.join(made)}")
+
+    def plan_text(self, n):
+        """#2800: text of the newest "Plan:" comment of card n ("" if none
+        or the read failed)."""
+        try:
+            txt = run(env("ROUTE_CARDBODY_CMD", os.path.join(HERE, "read-card")), n)
+        except (RuntimeError, subprocess.SubprocessError, OSError):
+            return ""
+        blocks = re.split(r"(?m)^\[comment by [^\]\n]*\]\n", txt or "")[1:]
+        plans = [b for b in blocks if re.match(r"\s*(\[L4[^\]\n]*\]\s*)?Plan:", b)]
+        return plans[-1] if plans else ""
 
     def plan_hash(self, n):
         """#1745: short hash of the newest comment of card n that starts
