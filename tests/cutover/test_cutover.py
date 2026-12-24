@@ -120,6 +120,36 @@ class T(unittest.TestCase):
         self.assertNotEqual(run("nope", "new").returncode, 0)
         self.assertNotEqual(run("replies", "bogus").returncode, 0)
 
+    def test_hold_passes_fall_back_to_hub_socket(self):
+        """#2765: CUTOVER_HUB_SOCKET unset, HUB_SOCKET set: both passes
+        reach the hub at HUB_SOCKET (exit 0, no error)."""
+        hub = os.path.join(self.st, "fallback-hub.sock")
+        p = subprocess.Popen([sys.executable, os.path.join(ROOT, "modules", "hub", "stub", "hub-stub.py"),
+                              "--socket", hub, "--test-mode"])
+        self.addCleanup(p.kill)
+        for _ in range(100):
+            try:
+                c = socket.socket(socket.AF_UNIX)
+                c.connect(hub)
+                c.close()
+                break
+            except OSError:
+                threading.Event().wait(0.1)
+        env = dict(os.environ, CUTOVER_STATE=self.st, HUB_SOCKET=hub)
+        env.pop("CUTOVER_HUB_SOCKET", None)
+        tool = os.path.join(ROOT, "tools", "cutover")
+        fake = os.path.join(self.st, "prs")
+        with open(fake, "w") as f:
+            f.write("#!/bin/sh\necho '[]'\n")
+        os.chmod(fake, 0o755)
+        env.update(ROUTE_PRS_CMD=fake, ROUTE_DB=os.path.join(self.st, "none.db"))
+        for a in (("release-pass", "1"), ("rehold-pass",)):
+            r = subprocess.run([tool, *a], env=env, capture_output=True, text=True)
+            out = r.stdout + r.stderr
+            self.assertEqual(r.returncode, 0, (a, out))
+            self.assertNotIn("nothing released", out, (a, out))
+            self.assertNotIn("is not set", out, (a, out))
+
     def test_clear_hold_bad_card_prints_usage(self):
         """#2289: a non-number card exits 2 with usage, before any hub call:
         the socket path is set but missing, so a hub call would say so."""

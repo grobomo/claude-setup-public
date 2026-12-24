@@ -10,12 +10,15 @@ record pings.
 
 stdin line:  ping STATE AT     STATE ok|fail|repair-ok, AT integer hub seconds
              vps-ok AT         the VPS check is alive (kept on the main host)
+             beat AT           (only with --from NAME) a pod peer is alive:
+                               pod/NAME.json {from_at, at}; NAME is [a-z0-9-]{1,32}
+--from NAME comes only from the forced command in authorized_keys, never stdin.
 env DEADMAN_DIR (default ~/deadman). Files: ping.json {at, state, failed},
 vps-last-ok. A fail latches `failed`; only repair-ok (or the manual file
 `reset`, handled by deadman-check) clears it; a plain ok does not (E8).
 Exit 0 recorded, 2 bad line.
 """
-import json, os, sys
+import json, os, re, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from channels import write_atomic  # noqa: E402
@@ -23,8 +26,15 @@ from channels import write_atomic  # noqa: E402
 STATES = ("ok", "fail", "repair-ok")
 
 
-def record(directory, line):
+def record(directory, line, sender=None):
     parts = line.split()
+    if len(parts) == 2 and parts[0] == "beat":
+        if not (sender and re.fullmatch(r"[a-z0-9-]{1,32}", sender) and parts[1].isdigit()):
+            return False
+        os.makedirs(os.path.join(directory, "pod"), exist_ok=True)
+        write_atomic(os.path.join(directory, "pod", sender + ".json"),
+                     json.dumps({"from_at": int(parts[1]), "at": int(time.time())}))
+        return True
     os.makedirs(directory, exist_ok=True)
     if len(parts) == 3 and parts[0] == "ping" and parts[1] in STATES and parts[2].isdigit():
         state, at = parts[1], int(parts[2])
@@ -49,7 +59,13 @@ def record(directory, line):
 def main():
     line = sys.stdin.readline(200)  # SSH_ORIGINAL_COMMAND is deliberately ignored
     d = os.environ.get("DEADMAN_DIR") or os.path.expanduser("~/deadman")
-    if not record(d, line):
+    sender = None
+    if len(sys.argv) == 3 and sys.argv[1] == "--from":
+        sender = sys.argv[2]
+    elif len(sys.argv) != 1:
+        print("deadman-record: bad args", file=sys.stderr)
+        return 2
+    if not record(d, line, sender):
         print("deadman-record: bad line", file=sys.stderr)
         return 2
     return 0

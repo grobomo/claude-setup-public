@@ -107,6 +107,8 @@ def build_argv(role, brief_text, settings_path, worker=None, env=None):
         cl.append("--no-session-persistence")
     if role.get("max_budget_usd"):
         cl += ["--max-budget-usd", str(role["max_budget_usd"])]
+    if role.get("max_turns"):
+        cl += ["--max-turns", str(role["max_turns"])]
     argv = ["timeout", "--kill-after=%d" % role["kill_after_s"],
             str(role["time_limit_s"])] + cl
     if worker:
@@ -130,6 +132,11 @@ def parse_handoff(stdout):
         return None, "no JSON result"
     if not isinstance(out, dict):
         return None, "result is not an object"
+    if out.get("subtype") == "error_max_turns" or \
+            "reached max turns" in str(out.get("result", "")).lower():
+        # a capped run is a blocked handoff, not a crash (#2787)
+        return {"status": "blocked", "max_turns": True,
+                "summary": "Reached max turns; the run was cut off"}, None
     if out.get("is_error"):
         return None, "is_error: %s" % out.get("subtype", "?")
     h = out.get("structured_output")
@@ -251,7 +258,7 @@ def main(argv=None):
     stdout = "".join(c or "" for c in out_chunks)
     if reason is None:
         handoff, reason = parse_handoff(stdout)
-        if code != 0 and handoff is not None:
+        if code != 0 and handoff is not None and not handoff.get("max_turns"):
             handoff, reason = None, "exit %d" % code
         if reason and code != 0:
             reason = "exit %d (%s)" % (code, reason)

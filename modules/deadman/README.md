@@ -6,6 +6,8 @@ Plan: wiki/plans/rebuild-phase-2.md, sections 4 and "Phases" step 3. Stdlib Pyth
 ## Parts
 - `deadman-ping`: main host, sends a ping or a failure.
 - `deadman-record`: VPS forced command, stores one ping line.
+- `pod-beat`: pod node, sends a beat to every other peer over ssh (#1728).
+- `pod-peers.example`: sample peers file for `pod-beat` (copy it, untracked).
 - `deadman-subs-record`: VPS forced command, stores the push subscriptions.
 - `deadman-check`: VPS timer job, alerts or recovers.
 - `channels.py`: the alert backends (file, webpush, github, hc).

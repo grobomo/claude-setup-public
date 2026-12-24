@@ -18,8 +18,8 @@
 #   `cutover builds new` runs a release pass (CUTOVER_FREE_SLOTS, default
 #   0: nothing released until a release-pass); `builds old` a rehold pass.
 # PAIR: replies, review, builds, board. Env: STATE (or CUTOVER_STATE),
-# CUTOVER_HUB_SOCKET (journal; spool line if the hub is down; the
-# hold passes need it), ROUTE_DB, ROUTE_PRS_CMD (busy cards, #1944).
+# CUTOVER_HUB_SOCKET, else HUB_SOCKET, else the default socket (journal;
+# spool line if the hub is down; the hold passes use it too), ROUTE_DB, ROUTE_PRS_CMD (busy cards, #1944).
 here=$(dirname "$(readlink -f "$0")")
 # The script goes in -c (not stdin) so release-builds can read JSON on stdin.
 py=$(cat <<'PY'
@@ -30,6 +30,7 @@ import subprocess
 import sys
 sys.path.insert(0, sys.argv[1])
 import cutover
+import client_env  # on the path via cutover (#2765)
 a = sys.argv[2:]
 here = sys.argv[1]
 
@@ -54,10 +55,8 @@ def busy():
 
 
 def sock():
-    s = os.environ.get("CUTOVER_HUB_SOCKET")
-    if not s:
-        raise OSError("CUTOVER_HUB_SOCKET is not set")
-    return s
+    # Same order as set_word: CUTOVER_HUB_SOCKET, else HUB_SOCKET/default (#2765).
+    return os.environ.get("CUTOVER_HUB_SOCKET") or client_env.socket_path()
 
 
 def release(slots):
@@ -119,10 +118,8 @@ try:
         # The switch is written: a hub problem only prints a note (exit 0),
         # so a switch-back is never blocked; the pass commands retry.
         slots = int(os.environ.get("CUTOVER_FREE_SLOTS") or 0)
-        if a[0] != "builds" or not os.environ.get("CUTOVER_HUB_SOCKET"):
-            if a[0] == "builds":
-                print("no hub socket: run cutover %s later" % (
-                    "release-pass SLOTS" if cutover.is_new("builds") else "rehold-pass"))
+        if a[0] != "builds":
+            pass
         elif cutover.is_new("builds"):
             if slots > 0:
                 release(slots)
