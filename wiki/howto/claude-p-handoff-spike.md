@@ -11,9 +11,9 @@ Stated result: yes
 Commands:
 
 ```
-tools/keep-output tools/spike-claude-p-handoff
-LIMIT=10000000 tools/keep-output \
-  tools/spike-claude-p-handoff
+S=tools/spike-claude-p-handoff
+tools/keep-output $S
+LIMIT=10000000 tools/keep-output $S
 ```
 
 ## Result (2026-12-24, Claude Code 2.1.332)
