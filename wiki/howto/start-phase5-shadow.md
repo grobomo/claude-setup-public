@@ -72,7 +72,7 @@ E=~/.config/claude-vps
 ${EDITOR:-vi} $E/phase5-shadow.env
 ```
 
-Set the two `PLANNER_` lines for your board (the template says so). Add `PHASE5_DRAFT_CMD` (full path of `tools/draft-shadow-reply`) and `PHASE5_DRAFT_MAX=2` (see wiki/howto/run-the-replies-shadow.md). Until the hub-token card is merged, also add `CUTOVER_HUB_SOCKET` (the hub socket path, as `HUB_SOCKET` in the file). Leave the other lines. The installer never overwrites this file.
+Set the two `PLANNER_` lines for your board (the template says so). Add `PHASE5_DRAFT_CMD` (full path of `tools/draft-shadow-reply`). Optional: `PHASE5_DRAFT_MAX` (default 1; set 2 to allow two drafts per tick, see wiki/howto/run-the-replies-shadow.md). Leave the other lines. The installer never overwrites this file.
 
 ## Step 3: go/no-go for the first pair
 

@@ -7,7 +7,7 @@ The shadow tick (#2150, clock job modules/clock/user-jobs-fast.d/phase5-shadow-t
 
 Add to the tick's env file `~/.config/claude-vps/phase5-shadow.env`:
 
-Two lines: `PHASE5_DRAFT_CMD` = the full path of `tools/draft-shadow-reply` in the deployed clone, and `PHASE5_DRAFT_MAX=2`.
+One line is needed: `PHASE5_DRAFT_CMD` = the full path of `tools/draft-shadow-reply` in the deployed clone. Optional: `PHASE5_DRAFT_MAX` (default 1); raise it to 2 to allow two drafts per tick.
 
 `tools/draft-shadow-reply`: item text on stdin, one draft on stdout, exit 0. Any failure: no stdout, exit 1. It runs one `claude -p` with the flags read from modules/runner/roles/secretary.json. The prompt says draft only: no gh, no secretary or board writes.
 
