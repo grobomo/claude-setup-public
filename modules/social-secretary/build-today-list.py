@@ -4,7 +4,7 @@
 Reads NOTES_DIR (one .md per friend) and writes STATE_DIR/today.json:
 who is due for a talk and which dates are in the next 14 days. The page
 (serve-social-secretary.py) shows that file. Page only: no push, no email
-(#191 answer 2). Run by social-secretary-today.timer; safe to run by hand.
+(#191 answer 2). Run by the clock job social-secretary-today; safe to run by hand.
 Exit 0 = written, 2 = bad setup (message on stderr).
 """
 import datetime as dt
