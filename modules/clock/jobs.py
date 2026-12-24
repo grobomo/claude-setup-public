@@ -80,7 +80,9 @@ def next_tick(state_dir):
 
 def _pain(hub, name, tick_no, why):
     try:
-        hub.call("POST", "/pain", {"kind": "clock-job-failed", "text": "Clock job %s: %s" % (name, why)},
+        hub.call("POST", "/pain", {"kind": "clock-job-failed", "text": "Clock job %s: %s" % (name, why),
+                                    # one case per job: a repeat failure merges (#2676)
+                                    "fingerprint": "clock-job-failed:" + name},
                  key="clock-job-%s-%d" % (name, tick_no))
     except Exception:  # pain is best effort; the tick must go on
         pass
