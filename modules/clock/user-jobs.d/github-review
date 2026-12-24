@@ -1,0 +1,6 @@
+#!/bin/bash
+# Clock user job (#2592): queue the deep GitHub review as ONE
+# secretary item (secretary review-due); was github-review.timer.
+here=$(cd "$(dirname "$0")" && pwd)
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+exec python3 -I "$here/../../../tools/secretary" review-due
