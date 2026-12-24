@@ -12,7 +12,7 @@ retired_in_units() { # $1 script, $2 retired-units.d dir
     grep '\.timer$' | while read -r u; do
       [ -e "$2/${u%.timer}" ] && echo "$u"; done
 }
-T=$(mktemp -d)
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/r"; : > "$T/r/gone-unit"
 sed 's/^UNITS=${UNITS:-"/&gone-unit.timer /' "$S" > "$T/fix.sh"
 if [ -n "$(retired_in_units "$T/fix.sh" "$T/r")" ]; then
