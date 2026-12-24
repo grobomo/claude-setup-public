@@ -16,7 +16,7 @@ chk "job keeps --latest" "grep -q 'tools/finish-deploy-requests\" --latest' '$J/
 chk "job target exists" "[ -x '$D/tools/finish-deploy-requests' ]"
 chk "old service deleted" "[ ! -e '$D/modules/claude/role-agents/finish-deploy-requests.service' ]"
 chk "old timer deleted" "[ ! -e '$D/modules/claude/role-agents/finish-deploy-requests.timer' ]"
-chk "old units in retired-units.txt" "grep -q '^finish-deploy-requests ' '$D/modules/claude/continuous-work/retired-units.txt'"
+chk "old units in retired-units.d" "grep -q '^finish-deploy-requests ' '$D/modules/claude/continuous-work/retired-units.d/finish-deploy-requests'"
 chk "job listed by jobs.py" \
   "CLOCK_JOBS_DIR='$J' python3 -I '$D/modules/clock/jobs.py' --list-jobs | grep -q '^finish-deploy-requests'"
 # Run the job against a copy of the tree whose tool only records its call.

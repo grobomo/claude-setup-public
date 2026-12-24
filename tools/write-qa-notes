@@ -210,20 +210,21 @@ def card_units(title, body, known):
 
 
 RETIRED = os.environ.get("WQN_RETIRED", os.path.join(
-    HERE, "..", "modules", "claude", "continuous-work", "retired-units.txt"))
+    HERE, "..", "modules", "claude", "continuous-work", "retired-units.d"))
 
 
 def retired_units():
-    """#2050: {OLD.timer/OLD.service: (NEW unit, card)} from the list the
+    """#2050: {OLD.timer/OLD.service: (NEW unit, card)} from the files the
     installer also reads, so a unit retired on purpose is not 'missing'."""
     out = {}
     try:
-        with open(RETIRED) as f:
-            for line in f:
-                w = line.split()
-                if len(w) >= 3 and not w[0].startswith("#"):
-                    for ext in (".timer", ".service"):
-                        out[w[0] + ext] = (w[1], w[2])
+        for name in sorted(os.listdir(RETIRED)):
+            with open(os.path.join(RETIRED, name)) as f:
+                for line in f:
+                    w = line.split()
+                    if len(w) >= 3 and not w[0].startswith("#"):
+                        for ext in (".timer", ".service"):
+                            out[w[0] + ext] = (w[1], w[2])
     except OSError:
         pass
     return out

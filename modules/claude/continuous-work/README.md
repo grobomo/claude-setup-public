@@ -142,7 +142,7 @@ Scripts and data:
 - `worker-user-units.txt`: units every worker needs (`BASENAME MODULE_DIR`).
 - `not-installed-units.txt`: units not installed on purpose until a card ships.
 - `off-until-units.txt`: units left off until a gate card closes.
-- `retired-units.txt`: old units the installer removes.
+- `retired-units.d/`: one file per retired unit, named OLD, one line `OLD NEW CARD` (#2050, #2568). OLD = a unit base name whose own .timer and .service the installer removes; NEW = the timer that runs that job now. Read by install-continuous-work.sh, install-worker-user-units.sh and tools/write-qa-notes.
 - `fleet-busy-fact.py`: formats the fleet busy fact for the session facts.
 - `render-workers-slice.sh`: prints `claude-workers.slice`, sized from RAM.
 - `restart-claude-work.sh`: planned restart with a handoff.

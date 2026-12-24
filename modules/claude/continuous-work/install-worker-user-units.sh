@@ -8,7 +8,7 @@
 # `enable --now NAME.timer` (or NAME.service with no timer) when it is
 # not enabled yet. One log line per unit on stdout. Never fails the
 # caller: exit 0 always; problems are "FAIL" lines.
-# Also retires units in retired-units.txt (#2548).
+# Also retires units in retired-units.d (#2548).
 # Run by route-start before each worker run. By hand: run it as the
 # worker. Env (tests): REPO (clone root), SYSTEMCTL (systemctl).
 REPO=${REPO:-$(cd "$(dirname "$0")/../../.." && pwd)}
@@ -42,11 +42,12 @@ while read -r name dir _; do
   [ -n "$copied" ] && changed=1
   todo="$todo $name:$unit:$copied"
 done < "$LIST"
-# #2548: retire OLD units named in retired-units.txt (read only; the
+# #2548: retire OLD units named in retired-units.d (read only; the
 # same list install-continuous-work.sh reads). Only units this worker
 # has installed (OLD.timer present); one reload shared with the copy.
-RET=$REPO/modules/claude/continuous-work/retired-units.txt
-[ -f "$RET" ] && while read -r old _new card _; do
+RET=$REPO/modules/claude/continuous-work/retired-units.d
+for RF in "$RET"/*; do [ -f "$RF" ] || continue
+while read -r old _new card _; do
   case $old in ''|'#'*|*/*|*..*) continue ;; esac
   [ -f "$U/$old.timer" ] || continue
   $SC --user disable --now "$old.timer" >/dev/null 2>&1 || true
@@ -55,7 +56,8 @@ RET=$REPO/modules/claude/continuous-work/retired-units.txt
   else
     echo "user-units: FAIL $old: remove"
   fi
-done < "$RET"
+done < "$RF"
+done
 [ -n "$changed" ] && { $SC --user daemon-reload ||
   echo "user-units: FAIL daemon-reload"; }
 for t in $todo; do

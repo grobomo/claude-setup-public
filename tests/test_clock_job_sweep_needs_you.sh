@@ -14,7 +14,7 @@ ok "old unit pair deleted" "[ ! -e $C/sweep-needs-you.service ] && [ ! -e $C/swe
 ok "installer no longer copies or enables it" "! grep -q 'for n in .*sweep-needs-you' $C/install-continuous-work.sh"
 ok "job sets PATH and GH like the old unit" "grep -q '^export PATH=' $J/sweep-needs-you && grep -q 'GH=' $J/sweep-needs-you"
 ok "job loads comms-app.env" "grep -q comms-app.env $J/sweep-needs-you"
-ok "retired line sweep-needs-you" "grep -qx 'sweep-needs-you cleanups.timer 2525' $C/retired-units.txt"
+ok "retired line sweep-needs-you" "grep -qx 'sweep-needs-you cleanups.timer 2525' $C/retired-units.d/sweep-needs-you"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 printf '#!/bin/sh\necho "[]"\n' > "$T/gh"; chmod +x "$T/gh"
 ok "real --dry-run in a fake env (fake gh)" "env -i PATH=/usr/bin:/bin GH=$T/gh HOME=$T STATE_DIR=$T ROUTE_FLAGS=$T/f python3 -I $C/sweep-needs-you.py --dry-run | grep -q 'sweep-needs-you: 0 card'"

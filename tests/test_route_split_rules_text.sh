@@ -28,10 +28,12 @@ chk "never write 'do not edit' for that README" \
   "rule b: no 'do not edit'"
 chk "skip it and name that file or decision" \
   "rule c: skip a timer fold already done"
-chk "adds the line 'OLD RUNNER CARD' to modules/claude/continuous-work/retired-units.txt" \
-  "rule d: timer fold adds its retired line"
-chk "never write 'do not edit' for that file" \
-  "rule d: no 'do not edit' for retired-units"
-chk "the later one rebases and keeps both lines" \
-  "rule d: two PRs keep both lines"
+chk "adds the file modules/claude/continuous-work/retired-units.d/OLD with the line 'OLD RUNNER CARD'" \
+  "rule d: timer fold adds its retired file"
+chk "never write 'do not edit' for that folder" \
+  "rule d: no 'do not edit' for retired-units.d"
+chk "One file per unit, so two open PRs never edit the same file" \
+  "rule d: one file per unit"
+chk "adds its own tests/test_clock_job_NAME.sh with a tools/local-tests.d conf" \
+  "rule d: own test and conf"
 exit "$fail"
