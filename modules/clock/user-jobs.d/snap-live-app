@@ -1,0 +1,10 @@
+#!/bin/bash
+# Clock user job (#2593): live-app UX snapshot, due check every
+# 30 min (#647); was snap-live-app.timer. The tool decides if a
+# snap is due. Exit 3 = skipped (no browser, low RAM): not a pain.
+here=$(cd "$(dirname "$0")" && pwd)
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+nice -n 10 python3 -I "$here/../../../tools/snap-live-app"
+r=$?
+[ "$r" = 3 ] && exit 0
+exit "$r"
