@@ -115,8 +115,6 @@ The qa-notes job is a clock job (`modules/clock/user-jobs.d/`, every 15 min, tim
 
 The clock user job `modules/clock/user-jobs.d/queue-ask` (each cleanups run, 15 min; was `queue-ask.timer` every 10 min until #2528) runs `run-queue-ask.sh`: `tools/approval-queue queue-ask` with REPO from `board.env`. It stages the gsu plan and keeps ONE ask on the "Approval queue" issue for the Pending approval cards. queue-ask compares the card-set hash with the newest ask on that issue: same set -> no new comment. One log line per run in `~/.local/state/claude-setup/queue-ask.log`. A failure queues one secretary `alert` (local item); the next alert comes only when the error text changes or after a good run (state: `queue-ask-failing`). Run it now by hand: `sh run-queue-ask.sh`. Test: `tests/test_approval_queue_ask.sh` (W1-W9).
 
-`archive-done-cards.timer` (daily) runs `tools/board archive-done` (#802, decision 0084): Done cards whose issue is closed and older than 2 days are archived on the project, which keeps `board cards-json` short. Archive only, never deletes. Try it: `tools/board archive-done --dry-run`. Test: `tests/test_board_archive_done.sh`.
-
 ## Parts
 
 Every tracked top-level file or folder, one bullet each (checked by `tests/test_claude_continuous_work_readme_parts.sh`).
@@ -163,8 +161,6 @@ Scripts and data:
 - `write-task-line-from-transcript.py`: sets the task line from the transcript.
 
 Systemd units (each timer starts the service of the same name):
-- `archive-done-cards.service`: archives old Done cards.
-- `archive-done-cards.timer`: daily.
 - `ci-health.service`: the CI health jobs.
 - `ci-health.timer`: starts ci-health.service.
 - `claude-flow.service`: the flow line.
@@ -177,10 +173,6 @@ Systemd units (each timer starts the service of the same name):
 - `claude-work.timer`: boot + every 5 min.
 - `deploy-main.service`: deploys main after a merge.
 - `deploy-main.timer`: starts deploy-main.service.
-- `gh-limit-alert.service`: alerts near the GitHub rate limit.
-- `gh-limit-alert.timer`: starts gh-limit-alert.service.
-- `log-memory-hogs.service`: logs who fills swap.
-- `log-memory-hogs.timer`: starts log-memory-hogs.service.
 - `secretary.service`: the secretary run.
 - `secretary.timer`: every 2 min.
 - Clock user job `modules/clock/user-jobs.d/ux-walk-trigger` starts a UX walk (was `ux-walk-trigger.service` and `.timer`; retired in #2606).
