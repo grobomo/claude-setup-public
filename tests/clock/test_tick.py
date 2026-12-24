@@ -96,6 +96,8 @@ class StepLogTest(unittest.TestCase):
         import io, json, re, tempfile
         import jobs
         d = tempfile.mkdtemp()
+        import shutil
+        self.addCleanup(shutil.rmtree, d, True)
         jd, sd = os.path.join(d, "jobs"), os.path.join(d, "state")
         os.mkdir(jd); os.mkdir(sd)
         job = os.path.join(jd, "slow")
