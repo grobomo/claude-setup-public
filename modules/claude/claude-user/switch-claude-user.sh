@@ -13,7 +13,7 @@
 # UNITS (env) replaces the unit list below.
 # Exit: 0 ok, 1 failed (after to-claude: rolled back), 2 usage.
 set -u
-UNITS=${UNITS:-"claude-work.timer claude-wake.timer secretary.timer
+UNITS=${UNITS:-"claude-work.timer claude-wake.timer
 github-review.timer
 claude-sudo-audit-post.path comms-app.service
 weekly-report.timer login-alerts.timer render-private-wiki.timer
