@@ -44,4 +44,19 @@ check "clean first: one call only" \
 check "rules in prompt" \
   "$(grep -q 'Evidence:' "$T/prompt1" && grep -q 'verbatim quote' "$T/prompt1" && grep -q 'opinion' "$T/prompt1" && echo ok)"
 
+# #2694: every failure names its cause on stderr, nothing on stdout
+cause() { # NAME WANT CLAUDE_BODY [stdin]
+  printf '#!/bin/bash\n%s\n' "$3" > "$T/claude"
+  err=$(printf '%s' "${4-item}" | env -i PATH="$T:/usr/bin:/bin" \
+    DRAFT_CHECK_CMD="$T/chk" ${ROLEF:+DRAFT_ROLE_FILE=$ROLEF} \
+    python3 -I "$S" 2>&1 >"$T/out"); rc=$?
+  check "$1" "$(echo "$err" | grep -qF "$2" && [ $rc = 1 ] && [ ! -s "$T/out" ] && echo ok)"; }
+cause "claude exit: code + last line" "claude exit 3: last words" \
+  'echo first >&2; echo "last words" >&2; exit 3'
+cause "empty stdout" "claude printed nothing" 'exit 0'
+cause "empty stdin" "empty stdin" 'echo x' ""
+ROLEF=$T/none.json cause "unreadable role" "unreadable role file" 'echo x'
+printf '{"diet":{"tools":[],"setting_sources":""},"permission_mode":"x","time_limit_s":1}' > "$T/r.json"
+ROLEF=$T/r.json cause "timeout with limit" "claude timeout after 1 s" 'exec sleep 5'
+
 [ $fails = 0 ] && echo "all ok" || { echo "$fails failed"; exit 1; }

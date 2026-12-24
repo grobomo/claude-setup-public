@@ -2,7 +2,7 @@
 """draft-shadow-reply: one draft reply for the replies shadow (#2158).
 
 Item text on stdin, one draft on stdout, exit 0. Any failure: no
-stdout, exit 1. Runs `claude -p` with the diet flags read from
+stdout, exit 1, and one stderr line naming the cause (#2694). Runs `claude -p` with the diet flags read from
 modules/runner/roles/secretary.json. Draft only: it never posts.
 The prompt carries the claim rules (#2689). The draft goes through
 tools/check-claims; on a refusal ONE more draft is made with the
@@ -61,16 +61,36 @@ def build_argv(role, prompt):
     return a
 
 
+def fail(why):
+    """One stderr line naming the cause (#2694); never item or draft text."""
+    print("draft-shadow-reply: " + why[:200], file=sys.stderr)
+
+
+def last_line(s):
+    lines = [x for x in (s or "").splitlines() if x.strip()]
+    return lines[-1].strip()[:200] if lines else "no stderr"
+
+
 def draft(role, prompt):
-    """One draft, or None on any failure."""
+    """One draft, or None on any failure (cause on stderr)."""
+    limit = min(DRAFT_TIMEOUT_S, int(role.get("time_limit_s", 900)))
     try:
         r = subprocess.run(build_argv(role, prompt), capture_output=True,
-                           text=True, timeout=min(DRAFT_TIMEOUT_S,
-                           int(role.get("time_limit_s", 900))))
-    except (OSError, ValueError, subprocess.TimeoutExpired):
+                           text=True, timeout=limit)
+    except subprocess.TimeoutExpired:
+        fail("claude timeout after %d s" % limit)
+        return None
+    except (OSError, ValueError) as e:
+        fail("cannot run claude: %s" % type(e).__name__)
+        return None
+    if r.returncode != 0:
+        fail("claude exit %d: %s" % (r.returncode, last_line(r.stderr)))
         return None
     out = r.stdout.strip()
-    return out if r.returncode == 0 and out else None
+    if not out:
+        fail("claude printed nothing")
+        return None
+    return out
 
 
 def refusal(text):
@@ -96,12 +116,14 @@ def refusal(text):
 def main():
     text = sys.stdin.read()
     if not text.strip():
+        fail("empty stdin, no item text")
         return 1
     try:
         with open(ROLE) as f:
             role = json.load(f)
         first = draft(role, RULES + text)
-    except (OSError, ValueError, KeyError):
+    except (OSError, ValueError, KeyError) as e:
+        fail("unreadable role file: %s" % type(e).__name__)
         return 1
     if first is None:
         return 1
