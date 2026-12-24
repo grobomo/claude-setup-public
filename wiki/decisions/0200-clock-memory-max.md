@@ -1,5 +1,5 @@
-<!-- Index: 0199 Clock jobs: memory_max in the manifest || cap a job in a transient scope (#2604) -->
-# 0199: Clock jobs get an optional memory_max (#2604)
+<!-- Index: 0200 Clock jobs: memory_max in the manifest || cap a job in a transient scope (#2604) -->
+# 0200: Clock jobs get an optional memory_max (#2604)
 
 Topics: deploy-and-services
 Status: accepted
