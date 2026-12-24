@@ -28,12 +28,11 @@ printf '#!/bin/bash\necho "Not logged in"; exit 1\n' >"$S"
 O=$(CLAUDE=$S "$D/tools/spike-claude-p-memory-scope")
 t "not logged in is unverified" 'grep -q "^settings-key: sees=unverified" <<<"$O"'
 # The howto must state exactly the outcome recorded on 2026-12-24
-# (worker account, not logged in). Update both when someone reruns it
-# on a logged-in account.
+# (manager account logged in, 2.1.332, #2750). Update both on a rerun
 t "howto exists" 'test -f "$H"'
 for line in \
- "env-only: sees=unverified files=0" \
- "settings-key: sees=unverified files=0"; do
+ "env-only: sees=yes files=2" \
+ "settings-key: sees=no files=2"; do
   t "howto states: ${line%% *}" 'grep -qxF "$line" "$H"'
 done
 t "howto says unproven" 'grep -q "^## Unproven" "$H"'
