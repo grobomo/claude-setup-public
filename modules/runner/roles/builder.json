@@ -10,6 +10,7 @@
   "lease_ttl_s": 900,
   "permission_mode": "acceptEdits",
   "max_budget_usd": "5",
+  "max_turns": 80,
   "diet": {
     "tools": ["Bash", "Read", "Edit", "Write", "Grep", "Glob"],
     "disable_slash_commands": true,

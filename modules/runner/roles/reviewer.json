@@ -10,6 +10,7 @@
   "lease_ttl_s": 900,
   "permission_mode": "default",
   "max_budget_usd": "3",
+  "max_turns": 40,
   "daily_runs": 10,
   "shadow_tiers": ["S"],
   "diet": {
