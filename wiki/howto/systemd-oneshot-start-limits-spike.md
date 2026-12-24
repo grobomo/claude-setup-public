@@ -16,7 +16,9 @@ OnFailure=spk2743-onfail.service
 
 [Service]
 Type=oneshot
-ExecStart=/bin/sh -c 'echo run >> /tmp/spk2743-runs; exit 1'
+ExecStart=/bin/sh -c \
+  'echo run >> /tmp/spk2743-runs; \
+  exit 1'
 ```
 
 `spk2743-onfail.service`:
@@ -24,7 +26,9 @@ ExecStart=/bin/sh -c 'echo run >> /tmp/spk2743-runs; exit 1'
 ```
 [Service]
 Type=oneshot
-ExecStart=/bin/sh -c 'echo "$MONITOR_SERVICE_RESULT" >> /tmp/spk2743-onfail'
+ExecStart=/bin/sh -c \
+  'echo "$MONITOR_SERVICE_RESULT" \
+  >> /tmp/spk2743-onfail'
 ```
 
 `spk2743-fail.timer`:
@@ -41,18 +45,24 @@ WantedBy=timers.target
 
 **Lesson:** a timer's default `AccuracySec=` is 1 min, so fires get coalesced and the 5 s rhythm is lost (a first try fired only every ~15-45 s). Set `AccuracySec=1s` for any timing test.
 
-Commands (first window, then the second wait):
+Commands (first window, then the second wait; `S` and `T` are shell variables to keep lines short, a `\` line continues the command):
 
 ```
+S=spk2743-fail.service
+T=spk2743-fail.timer
 systemctl --user daemon-reload
-systemctl --user start spk2743-fail.timer
+systemctl --user start $T
 sleep 45
-cat /tmp/spk2743-runs /tmp/spk2743-onfail
-systemctl --user show spk2743-fail.service -p Result,ActiveState
-journalctl --user --since "-46s" --no-pager | grep spk2743
+cat /tmp/spk2743-runs \
+  /tmp/spk2743-onfail
+systemctl --user show $S \
+  -p Result,ActiveState
+journalctl --user --since "-46s" \
+  --no-pager | grep spk2743
 sleep 30
-cat /tmp/spk2743-runs /tmp/spk2743-onfail
-systemctl --user stop spk2743-fail.timer
+cat /tmp/spk2743-runs \
+  /tmp/spk2743-onfail
+systemctl --user stop $T
 ```
 
 Counts: the interval is 60 s but the first 45 s window holds 8 fires (14:14:49 to 14:15:31, one every 6 s: 5 s plus the 1 s run). Fires 1-3 ran, fires 4-8 (5) were refused. The 60 s limit window opened at the first run (14:14:49) and ended at 14:15:49; the second `cat` (at 14:16:03) shows 6 runs.
@@ -70,28 +80,56 @@ Result=exit-code
 ActiveState=failed
 ```
 
-Journal, same time (host name cut; the first 3 fires are the same 6 lines each, shown once, then the refused ones):
+Journal, same time (host name and date cut; `F:` stands for `spk2743-fail.service:`, and a long line goes on in the indented line below it). The first 3 fires are the same 7 lines each (shown once), then the refused ones:
 
 ```
 14:14:48 Started spk2743-fail.timer.
-14:14:49 Starting spk2743-fail.service...
-14:14:49 spk2743-fail.service: Main process exited, code=exited, status=1/FAILURE
-14:14:49 spk2743-fail.service: Failed with result 'exit-code'.
-14:14:49 Failed to start spk2743-fail.service.
-14:14:49 spk2743-fail.service: Triggering OnFailure= dependencies.
-14:14:49 Starting spk2743-onfail.service...
-14:14:49 Finished spk2743-onfail.service.
-(same 7 lines at 14:14:55 and 14:15:01)
-14:15:07 spk2743-fail.service: Start request repeated too quickly.
-14:15:07 spk2743-fail.service: Failed with result 'exit-code'.
-14:15:07 Failed to start spk2743-fail.service.
-(same 3 lines at 14:15:13, :19, :25, :31)
+14:14:49 Starting
+  spk2743-fail.service...
+14:14:49 F: Main process exited,
+  code=exited, status=1/FAILURE
+14:14:49 F: Failed with result
+  'exit-code'.
+14:14:49 Failed to start
+  spk2743-fail.service.
+14:14:49 F: Triggering OnFailure=
+  dependencies.
+14:14:49 Starting
+  spk2743-onfail.service...
+14:14:49 Finished
+  spk2743-onfail.service.
+(same 7 lines at 14:14:55, 14:15:01)
+14:15:07 F: Start request repeated
+  too quickly.
+14:15:07 F: Failed with result
+  'exit-code'.
+14:15:07 Failed to start
+  spk2743-fail.service.
+(same 3 lines at 14:15:13, :19,
+  :25, :31)
 ```
 
-Output after the second wait (14:16:03): the runs log has 6 `run` lines and the onfail log has 6 `exit-code` lines.
+Output of the second `cat` (14:16:03, the two logs):
+
+```
+run
+run
+run
+run
+run
+run
+exit-code
+exit-code
+exit-code
+exit-code
+exit-code
+exit-code
+```
+
+The journal lines of the 3 resumed runs (after 14:15:49) were not kept from the spike run, and this follow-up (#2759) could not re-run it: workers may not start systemd units. The 3 new `run` and `exit-code` lines above are the evidence that the runs and their OnFailure= runs resumed.
 
 ## 1. Does the timer keep firing?
-Yes. The timer stayed `active` and kept its 5 s rhythm during the whole limit window (journal: a start attempt every 6 s from 14:14:49 to 14:15:31). The limit only refuses the service start; it never stops the timer.
+Yes. The timer stayed `active` and kept its 6 s rhythm (5 s `OnUnitActiveSec=` plus the 1 s run) during the whole limit window (journal: a start attempt every 6 s from 14:14:49 to 14:15:31). The limit only refuses the service start; it never stops the timer.
 
 ## 2. Does the service get "start-limit-hit"?
 Yes, in effect. Runs 1-3 executed (3 lines in the runs log). Every later fire was refused with the journal line `spk2743-fail.service: Start request repeated too quickly.` followed by `Failed to start`. The command never ran for those. `systemctl --user show -p Result` still said `Result=exit-code` and `ActiveState=failed`: the word "start-limit-hit" is not shown as Result here; read the journal line instead. Once the 60 s interval passed (after 14:15:49) the service ran again: the logs grew from 3 to 6 runs by 14:16:03. So with a timer, a start limit is a pause, not a permanent stop.
