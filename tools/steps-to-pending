@@ -12,6 +12,11 @@ never shown to the user.
       each one; with --fix also move the card (board lint runs this
       without --fix).
 
+--scan skips card M while an open PR with head retire-steps-N-M-...-
+TIMESTAMP lists M (the retire PR ends its steps file, #2700; head rule:
+open_retire_prs in tools/approval-queue). If the PR list cannot be read
+nothing moves that pass (rc 1); the next scan retries.
+
 Only an OPEN card that is not already in Pending approval or Done is
 touched. A card the board does not list (closed, archived) is skipped.
 Output: one line "#M: ..." per card. Exit: 0 ok (also nothing to do),
@@ -90,6 +95,30 @@ def misplaced(board, numbers):
             and cards[n].get("status") not in SKIP]
 
 
+def retire_pr_cards(gh):
+    """{card: PR number} covered by open retire PRs (head
+    retire-steps-N-M-...-TIMESTAMP, the 14-digit part ends the list);
+    None when gh fails."""
+    rc, out = call(gh, "pr", "list", "--state", "open", "--limit", "200",
+                   "--json", "number,headRefName", cwd=ROOT)
+    try:
+        prs = json.loads(out) if rc == 0 else None
+    except ValueError:
+        prs = None
+    if not isinstance(prs, list):
+        return None
+    cov = {}
+    for pr in prs:
+        head = str(pr.get("headRefName", "")) if isinstance(pr, dict) else ""
+        if not head.startswith("retire-steps-"):
+            continue
+        for part in head[len("retire-steps-"):].split("-"):
+            if len(part) == 14 or not part.isdigit():
+                break
+            cov.setdefault(part, pr.get("number"))
+    return cov
+
+
 def main(argv):
     gh, board = env("GH", "gh"), env("BOARD", os.path.join(HERE, "board"))
     a = list(argv)
@@ -120,6 +149,16 @@ def main(argv):
     if bad is None:
         print("cannot read the board", file=sys.stderr)
         return 1
+    if bad and not pr:
+        cov = retire_pr_cards(gh)
+        if cov is None:
+            print("cannot read the open PRs, nothing moved this pass",
+                  file=sys.stderr)
+            return 1
+        for n, _ in bad:
+            if n in cov:
+                print(f"#{n}: retire PR {cov[n]} open, left alone")
+        bad = [(n, st) for n, st in bad if n not in cov]
     rc = 0
     for n, st in bad:
         if not fix or dry:
