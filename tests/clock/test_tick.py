@@ -89,5 +89,54 @@ class TickTest(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
 
 
+class StepLogTest(unittest.TestCase):
+    """#2809: one start and one end line, with seconds, per hub call and per job."""
+
+    def test_sleeping_job_and_hub_calls_log_start_and_end(self):
+        import io, json, re, tempfile
+        import jobs
+        d = tempfile.mkdtemp()
+        jd, sd = os.path.join(d, "jobs"), os.path.join(d, "state")
+        os.mkdir(jd); os.mkdir(sd)
+        job = os.path.join(jd, "slow")
+        with open(job, "w") as f:
+            f.write("#!/bin/sh\nsleep 0.3\n")
+        os.chmod(job, 0o755)
+        with open(job + ".json", "w") as f:
+            json.dump({"every": 1, "timeout": 10}, f)
+        err = io.StringIO()
+        old, sys.stderr = sys.stderr, err
+        try:
+            hub = tick.StepHub(FakeHub(10), out=err)
+            tick.tick(hub)
+            jobs.run_due(hub, jd, sd, step=lambda n: tick.step(n, err))
+        finally:
+            sys.stderr = old
+        lines = err.getvalue().splitlines()
+        for name in ("hub GET /time", "hub POST /journal", "hub GET /deadlines", "job slow"):
+            self.assertIn("tick: start " + name, lines)
+            self.assertTrue(any(re.fullmatch(r"tick: end %s \d+\.\d\ds" % re.escape(name), l)
+                                for l in lines), (name, lines))
+        secs = [float(l.split()[-1][:-1]) for l in lines if l.startswith("tick: end job slow")]
+        self.assertGreaterEqual(secs[0], 0.3)
+
+    def test_killed_run_leaves_the_hung_step_start_line_last(self):
+        code = ("import sys, time; sys.path.insert(0, sys.argv[1]); import tick\n"
+                "with tick.step('hub GET /time'): pass\n"
+                "with tick.step('job hang'): time.sleep(60)\n")
+        p = subprocess.Popen([sys.executable, "-I", "-c", code, os.path.join(ROOT, "modules", "clock")],
+                             stderr=subprocess.PIPE, text=True)
+        seen = []
+        for line in p.stderr:  # read until the hung step starts, then kill
+            seen.append(line.rstrip("\n"))
+            if line.startswith("tick: start job hang"):
+                break
+        p.kill()
+        seen += p.stderr.read().splitlines()
+        p.wait()
+        self.assertEqual(seen[-1], "tick: start job hang")
+        self.assertTrue(seen[1].startswith("tick: end hub GET /time "))
+
+
 if __name__ == "__main__":
     unittest.main()
