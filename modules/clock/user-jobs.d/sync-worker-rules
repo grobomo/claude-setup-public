@@ -1,0 +1,17 @@
+#!/bin/bash
+# Clock user job (#2654): copy my global rules to each local worker (claude2-9) when they differ, hourly.
+# Env (tests): SYNC_WORKERS (words, default getent claude2-9), SYNC_TOOL.
+here=$(cd "$(dirname "$0")" && pwd)
+tool=${SYNC_TOOL:-$here/../../../tools/sync-worker-rules}
+workers=${SYNC_WORKERS-$(getent passwd 2>/dev/null | sed -n 's/^\(claude[2-9]\):.*/\1/p')}
+for u in $workers; do
+  "$tool" "$u" >/dev/null 2>&1
+  rc=$?
+  if [ "$rc" = 1 ]; then
+    if "$tool" --fix "$u" >/dev/null 2>&1; then echo "rules synced: $u"
+    else echo "sync-worker-rules: --fix failed for $u" >&2; fi
+  elif [ "$rc" != 0 ]; then
+    echo "sync-worker-rules: check failed for $u (exit $rc)" >&2
+  fi
+done
+exit 0

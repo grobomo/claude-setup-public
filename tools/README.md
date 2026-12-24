@@ -155,6 +155,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `phase5-export-events`: write the hub events file that phase5-measure reads
 - `phase5-measure`: Phase 5 targets and clean days, read-only
 - `phase5-ready`: go/no-go checks before a Phase 5 shadow flip
+- `phase5-preflight`: read-only, one BLOCK line per thing that blocks the Phase 5 shadow start (#2634)
 - `plan_files.py`: the repo file paths named in a card's plan
 - `plan-missing-files`: list plan step files that are absent at a git ref
 - `planner-filed`: what the planner filed (wrapper for modules/phase5/planner_inputs.py)
@@ -228,7 +229,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `stop-all-claude`: stop or resume every Claude on the server
 - `summarize-cpu-load`: load against Claude sessions and test runs
 - `swap-live-tree`: replace the live tree by a clone of main
-- `sync-worker-rules`: check a worker has the same global rules file as the manager
+- `sync-worker-rules`: check a worker has the same global rules file as the manager; the clock job `sync-worker-rules` (hourly) runs it with `--fix` for each local worker that differs (#2654)
 - `tail_error.py`: the useful part of a failed command's output
 - `unblock-cards`: lift blocked from cards whose blockers are done
 - `update-pr-branch-if-stale`: merge main into a red PR's branch before a fix run
