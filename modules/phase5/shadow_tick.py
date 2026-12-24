@@ -35,6 +35,7 @@ def _load(name, f):
 live = _load("replies_live", "replies_live.py")
 shadow = _load("replies_shadow", "replies_shadow.py")
 ledger = shadow.ledger
+limiter = _load("runner_limiter", "../runner/limiter.py")
 WINDOW = 24 * 3600  # items older than this are not looked at
 
 
@@ -86,6 +87,22 @@ def _max_drafts():
         return 3
 
 
+def _min_ram_mb():
+    try:
+        return int(os.environ.get("PHASE5_DRAFT_RAM_MB", "700"))
+    except ValueError:
+        return 700
+
+
+def low_ram():
+    """Free MB when under the floor, else None (also None if unreadable)."""
+    kb = limiter.read_mem_kb()
+    if kb is None:
+        return None
+    mb, floor = kb // 1024, _min_ram_mb()
+    return mb if mb < floor else None
+
+
 MAX_TRIES = 2  # an item whose draft failed is tried at most twice in total
 
 
@@ -115,6 +132,13 @@ def tick(hub, db_path, outbox_dir, now, state=None):
         if any(x["task"] == key for x in box.drafts()):
             continue
         if budget <= 0 or tries.get(key, 0) >= MAX_TRIES:
+            continue
+        free = low_ram()
+        if free is not None:
+            # No try is counted. The item stays undrafted, so the ledger
+            # gets its "missing" row: the skip does not read clean (#2177).
+            print("draft skipped: free RAM %d MB under %d MB" % (free, _min_ram_mb()))
+            budget = 0  # stop drafting for this tick
             continue
         budget -= 1  # cost rule: every attempt counts, failed or not
         # Count the try BEFORE the paid call: if systemd kills the tick

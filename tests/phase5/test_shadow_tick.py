@@ -22,6 +22,14 @@ spec.loader.exec_module(st)
 NOW = int(time.time())
 
 
+def fake_ram(case):
+    """Plenty of RAM by default, so a busy host cannot skip a test draft."""
+    case.mem = 8000 * 1024
+    orig = st.limiter.read_mem_kb
+    st.limiter.read_mem_kb = lambda *a: case.mem
+    case.addCleanup(setattr, st.limiter, "read_mem_kb", orig)
+
+
 class FakeHub:
     """post() like HubClient; keeps everything by Idempotency-Key."""
     def __init__(self):
@@ -60,6 +68,7 @@ class Tick(unittest.TestCase):
         os.environ["PHASE5_DRAFT_CMD"] = cmd
         os.environ["REPLIES_SHADOW_CHECK"] = "true"  # claims gate has its own tests
         self.hub = FakeHub()
+        fake_ram(self)
 
     def switch(self, word):
         with open(os.path.join(self.state, "cutover", "replies"), "w") as f:
@@ -118,6 +127,7 @@ class Ration(unittest.TestCase):
         os.environ["REPLIES_SHADOW_CHECK"] = "true"
         os.environ.pop("PHASE5_DRAFT_MAX", None)
         self.hub = FakeHub()
+        fake_ram(self)
 
     def fake(self, ok):
         with open(self.cmd, "w") as f:
@@ -172,6 +182,31 @@ class Ration(unittest.TestCase):
 
     def draft_count(self):
         return len(os.listdir(self.box)) if os.path.isdir(self.box) else 0
+
+    def test_low_ram_skips_no_try_row_kept(self):
+        import contextlib
+        import io
+        self.fake(True)
+        self.mem = 100 * 1024
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rows = self.tick()
+        self.assertEqual(self.calls(), 0)
+        self.assertEqual(out.getvalue().count("draft skipped: free RAM 100 MB under 700 MB"), 1)
+        self.assertEqual(st._read_tries(st._tries_path(self.box)), {})
+        self.assertEqual(len(rows), 5)  # counted rows, not clean
+
+    def test_enough_ram_drafts(self):
+        self.fake(True)
+        self.mem = 2000 * 1024
+        self.tick()
+        self.assertEqual(self.calls(), 3)
+
+    def test_unreadable_meminfo_drafts(self):
+        self.fake(True)
+        self.mem = None
+        self.tick()
+        self.assertEqual(self.calls(), 3)
 
 
 if __name__ == "__main__":

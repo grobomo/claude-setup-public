@@ -2,11 +2,3 @@
 # Units not installed on purpose until CARD ships. tools/write-qa-notes
 # reads "not installed here" as ok while CARD is open, a flag once closed.
 comms-app-dev.service 1300 dev app waits on the prod/dev split
-phase5-builds-tick.service 2148 retired by Phase 6, the hub replaces them
-phase5-builds-tick.timer 2148 retired by Phase 6, the hub replaces them
-phase5-planner-tick.service 2148 retired by Phase 6, the hub replaces them
-phase5-planner-tick.timer 2148 retired by Phase 6, the hub replaces them
-phase5-review-tick.service 2148 retired by Phase 6, the hub replaces them
-phase5-review-tick.timer 2148 retired by Phase 6, the hub replaces them
-phase5-shadow-tick.service 2148 retired by Phase 6, the hub replaces them
-phase5-shadow-tick.timer 2148 retired by Phase 6, the hub replaces them

@@ -18,5 +18,6 @@ Two lines: `PHASE5_DRAFT_CMD` = the full path of `tools/draft-shadow-reply` in t
 - The try is counted and written BEFORE the paid call, so a tick killed mid-call still counts (#2169). A successful draft ends the item, so the count does not matter then.
 - Time limits: the tool stops a claude run at 200 s (`DRAFT_TIMEOUT_S`); the tick allows 210 s per call; 3 calls = 630 s; the unit's `TimeoutStartSec` is 900 s (270 s margin for the rest of the tick). tests/phase5/test_shadow_timeouts.py checks the sum.
 - An item that has a draft is never drafted again.
+- RAM floor: under `PHASE5_DRAFT_RAM_MB` (default 700) of MemAvailable the tick prints `draft skipped: free RAM N MB under M MB`, drafts nothing more this tick and counts no try; the item shows as `missing`.
 
 Check: `journalctl --user -u clock-shadow-tick-run` shows the tick line; the ledger `missing` rows should fall.

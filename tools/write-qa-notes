@@ -224,7 +224,7 @@ def retired_units():
                     w = line.split()
                     if len(w) >= 3 and not w[0].startswith("#"):
                         for ext in (".timer", ".service"):
-                            out[w[0] + ext] = (w[1], w[2])
+                            out[w[0] + ext] = (w[1], w[2], w[0])
     except OSError:
         pass
     return out
@@ -312,6 +312,26 @@ def card_state(repo, n, issues, cache):
     return cache[n]
 
 
+# #2658: a retired unit's NEW may name no systemd unit: "clock" (a clock
+# job file) or "health-checks"/"checks.conf" (a check the clock job
+# run-health-checks starts). Judge it by the timer that runs that lane.
+CLOCK_LANES = (("user-jobs-fast.d", "cleanups.timer"),
+               ("user-jobs.d", "cleanups.timer"), ("jobs.d", "clock.timer"))
+RUNNER_JOB = {"health-checks": "run-health-checks", "checks.conf": "run-health-checks"}
+
+
+def lane_runner(old, new):
+    """(runner unit, job) for a retired OLD; job is None when NEW is a
+    unit itself. (None, job) when the job file is in no clock lane."""
+    if new.endswith((".timer", ".service")):
+        return new, None
+    job = RUNNER_JOB.get(new, old)
+    for lane, timer in CLOCK_LANES:
+        if os.path.isfile(os.path.join(MODULES, "clock", lane, job)):
+            return timer, job
+    return None, job
+
+
 def unit_state(unit):
     """(ok, words): long-running service active, oneshot not failed,
     timer active. A unit listed in not-installed-units.txt (#2469) is
@@ -320,8 +340,12 @@ def unit_state(unit):
     on purpose (#2050) is judged by the unit that runs its job now."""
     new = retired_units().get(unit)
     if new:
-        ok, w = unit_state(new[0])
-        return ok, f"runs inside {new[0]} (#{new[1]}): {w}"
+        runner, job = lane_runner(new[2], new[0])
+        if not runner:
+            return False, f"retired into {new[0]} (#{new[1]}), but clock job {job} is in no lane"
+        ok, w = unit_state(runner)
+        via = f" via clock job {job}" if job else ""
+        return ok, f"runs inside {runner}{via} (#{new[1]}): {w}"
     for scope in (["--user"], []):
         r = subprocess.run([SYSTEMCTL, *scope, "show", unit, "-p", "LoadState",
                             "-p", "ActiveState", "-p", "Type"],
