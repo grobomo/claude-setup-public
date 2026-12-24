@@ -1,5 +1,6 @@
-#!/bin/bash
 # wiki/queue/2690.steps (#2690): pins the clock code the root tick
+#!/bin/bash
+# shellcheck disable=SC2034  # eval strings
 # loads. Uses tools/check-steps-pins (import closure) and runs the
 # pinned files alone, like the live /opt tree.
 set -u
