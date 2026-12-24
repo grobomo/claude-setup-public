@@ -21,6 +21,10 @@ class T(unittest.TestCase):
         tool = int(re.search(r"^DRAFT_TIMEOUT_S = (\d+)", rd("tools/draft-shadow-reply"), re.M).group(1))
         self.assertLess(tool, call)
         self.assertLess(mx * call + 60, unit)
+        self.assertLess(mx * call, 900)  # #2696
+        dsr = rd("tools/draft-shadow-reply")
+        chk = int(re.search(r"^CHECK_TIMEOUT_S = (\d+)", dsr, re.M).group(1))
+        self.assertLess(2 * tool + 2 * chk, call)  # two drafts, two checks
 
 
 if __name__ == "__main__":

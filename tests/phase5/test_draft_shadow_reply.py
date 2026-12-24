@@ -27,7 +27,8 @@ class Draft(unittest.TestCase):
         os.chmod(p, 0o755)
 
     def run_tool(self, text="hello"):
-        env = {"PATH": self.d + ":/usr/bin:/bin"}
+        env = {"PATH": self.d + ":/usr/bin:/bin",
+               "DRAFT_CHECK_CMD": "/bin/true"}  # allow; gate tests: tests/test_draft_shadow_reply_claims.sh
         return subprocess.run(["python3", "-I", TOOL], input=text, env=env,
                               capture_output=True, text=True)
 

@@ -33,9 +33,20 @@ check "refused then clean prints clean" \
 check "retry prompt has refusal lines" \
   "$(grep -q 'no evidence entry' "$T/prompt2" && echo ok)"
 
-out=$(run "BAD first" "BAD second"); rc=$?
-check "both refused prints second, exit 0" \
-  "$([ "$out" = "BAD second" ] && [ $rc = 0 ] && echo ok)"
+out=$(run "BAD first" "BAD second" 2>"$T/err"); rc=$?
+check "both refused: no stdout, exit 1, reason (#2696)" \
+  "$([ -z "$out" ] && [ $rc = 1 ] && grep -q 'claim gate refused both drafts: refused: no evidence entry' "$T/err" && echo ok)"
+
+# #2696: a hanging check allows the draft and says so
+printf '#!/bin/bash\nexec sleep 300\n' > "$T/hang"; chmod +x "$T/hang"
+sed 's/^CHECK_TIMEOUT_S = 120$/CHECK_TIMEOUT_S = 1/' "$S" > "$T/dsr"
+rm -f "$T"/n; printf 'hung draft\n' > "$T/drafts"
+out=$(echo item | env -i PATH="$T:/usr/bin:/bin" DRAFT_CHECK_CMD="$T/hang" DRAFT_ROLE_FILE="$R/modules/runner/roles/secretary.json" \
+  python3 -I "$T/dsr" 2>"$T/err"); rc=$?
+check "check hangs: draft printed + timeout line" \
+  "$([ "$out" = "hung draft" ] && [ $rc = 0 ] && grep -q 'check timeout after 1 s, draft not checked' "$T/err" && echo ok)"
+check "real script says 120 s" \
+  "$(grep -q '^CHECK_TIMEOUT_S = 120$' "$S" && echo ok)"
 
 out=$(run "fine first" "other"); rc=$?
 check "clean first: one call only" \

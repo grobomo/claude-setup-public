@@ -6,11 +6,13 @@ stdout, exit 1, and one stderr line naming the cause (#2694). Runs `claude -p` w
 modules/runner/roles/secretary.json. Draft only: it never posts.
 The prompt carries the claim rules (#2689). The draft goes through
 tools/check-claims; on a refusal ONE more draft is made with the
-refusal lines, and that second draft is printed whatever its result
-(the ledger records it as it is). A check that crashes or times out
-allows the first draft.
-Time (shadow_tick gives each call 210 s, #2169): draft 70 + check 50
-+ draft 70 + check 0 (the second is not checked) = 190 s at most.
+refusal lines, and that second draft is checked too (#2696). Both
+refused: no stdout, exit 1, stderr "claim gate refused both drafts:
+" + the first refusal line. A check that crashes or times out allows
+its draft (fail-open, decision 0146); a timeout prints one stderr
+line "check timeout after 120 s, draft not checked".
+Time (shadow_tick gives each call 390 s, #2696): draft 70 + check 120
++ draft 70 + check 120 = 380 s at most.
 Env: DRAFT_ROLE_FILE (test override of the role file),
 DRAFT_CHECK_CMD (test override of tools/check-claims).
 """
@@ -38,9 +40,10 @@ RULES = (
     "The item follows.\n\n---\n")
 
 
-# Shadow limit (#2169): tick x 3 drafts must fit the unit timeout.
+# Shadow limit (#2169, #2696): tick x 2 drafts must fit the unit timeout.
 DRAFT_TIMEOUT_S = 70
-CHECK_TIMEOUT_S = 50
+CHECK_TIMEOUT_S = 120
+CHECK_CLAIMS_TIMEOUT_S = 25  # per-fetch limit inside check-claims
 CHECK = os.environ.get("DRAFT_CHECK_CMD") or os.path.join(HERE, "check-claims")
 
 
@@ -94,17 +97,22 @@ def draft(role, prompt):
 
 
 def refusal(text):
-    """Refusal lines from check-claims, or '' (allowed, or check failed)."""
+    """Refusal lines from check-claims, or '' (allowed, or check failed:
+    fail-open, decision 0146; a timeout says so on stderr)."""
     p = None
     try:
         fd, p = tempfile.mkstemp(suffix=".txt")
         with os.fdopen(fd, "w") as f:
             f.write(text + "\n")
         env = dict(os.environ, PAIN_CMD="true",
-                   CHECK_CLAIMS_TIMEOUT=str(CHECK_TIMEOUT_S // 2))
+                   CHECK_CLAIMS_TIMEOUT=str(CHECK_CLAIMS_TIMEOUT_S))
         r = subprocess.run([CHECK, p], capture_output=True, text=True,
                            timeout=CHECK_TIMEOUT_S, env=env)
-    except (OSError, subprocess.TimeoutExpired):
+    except subprocess.TimeoutExpired:
+        print("check timeout after %d s, draft not checked" % CHECK_TIMEOUT_S,
+              file=sys.stderr)
+        return ""
+    except OSError:
         return ""
     finally:
         if p:
@@ -134,8 +142,12 @@ def main():
                  "\n\nWrite the reply again so it passes: drop or hedge "
                  "each refused claim, fix the evidence. Reply text only.")
         second = draft(role, RULES + text + "\n\n---\n" + retry)
-        if second is not None:
-            first = second
+        if second is None:
+            return 1
+        if refusal(second):
+            fail("claim gate refused both drafts: " + last_line(why))
+            return 1
+        first = second
     print(first)
     return 0
 

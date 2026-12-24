@@ -72,10 +72,10 @@ def read_closed(db_path):
         c.close()
 
 
-# Time budget (#2169): tools/draft-shadow-reply stops itself at 200 s;
-# this is the outer limit. DRAFT_MAX (3) x 210 s = 630 s, below the
-# unit's TimeoutStartSec (900 s).
-DRAFT_CALL_TIMEOUT_S = 210
+# Time budget (#2169, #2696): tools/draft-shadow-reply needs at most
+# 380 s (two 70 s drafts, two 120 s checks); 390 s leaves 10 s spare.
+# DRAFT_MAX (2) x 390 s = 780 s, below the unit's TimeoutStartSec (900 s).
+DRAFT_CALL_TIMEOUT_S = 390
 
 
 def draft_or_reason(text):
@@ -107,9 +107,9 @@ def make_draft(text, key=None, try_n=None):
 
 def _max_drafts():
     try:
-        return int(os.environ.get("PHASE5_DRAFT_MAX", "3"))
+        return int(os.environ.get("PHASE5_DRAFT_MAX", "2"))
     except ValueError:
-        return 3
+        return 2
 
 
 def _min_ram_mb():
