@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""#2566: user jobs run side by side (at most CLOCK_PARALLEL, default 4)
+and the worst tick fits the clock-user-jobs timeout in run-cleanups.sh.
+
+Worst tick: every "every" job plus the "at" jobs of the busiest 15-min
+slot. Estimate: sum(timeouts)/4 + max(timeout) <= the line's timeout."""
+import json, os, re, sys, tempfile, time, unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(ROOT, "modules", "clock"))
+import jobs  # noqa: E402
+
+CLEANUPS = os.path.join(ROOT, "modules/monitoring/cleanups/run-cleanups.sh")
+JOBS_D = os.path.join(ROOT, "modules/clock/user-jobs.d")
+PARALLEL = 4
+
+
+class NullHub:
+    def call(self, *a, **k):
+        return {}
+
+
+def gnu_seconds(t):
+    """GNU timeout DURATION: N[smhd]."""
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)([smhd]?)", t)
+    if not m:
+        raise ValueError("bad timeout %r" % t)
+    return float(m.group(1)) * {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}[m.group(2)]
+
+
+def runner_timeout(path=CLEANUPS):
+    with open(path) as f:
+        for line in f:
+            p = line.split()
+            if p and p[0] == "clock-user-jobs":
+                return gnu_seconds(p[2])
+    raise AssertionError("no clock-user-jobs line in %s" % path)
+
+
+def worst_tick(jobs_dir):
+    """(sum, max, n) of timeouts over the worst tick's job set."""
+    every, slots = [], {}
+    for name in sorted(os.listdir(jobs_dir)):
+        if not name.endswith(".json"):
+            continue
+        with open(os.path.join(jobs_dir, name)) as f:
+            m = json.load(f)
+        t = float(m.get("timeout", jobs.DEFAULT_TIMEOUT))
+        if "at" in m:
+            h, mi = map(int, m["at"].split(":"))
+            slots.setdefault((h, mi // 15), []).append(t)
+        else:
+            every.append(t)
+    busiest = max(slots.values(), key=sum, default=[])
+    ts = every + busiest
+    return sum(ts), max(ts, default=0), len(ts)
+
+
+def check_budget(jobs_dir, limit):
+    s, mx, n = worst_tick(jobs_dir)
+    est = s / PARALLEL + mx
+    print("budget: %d jobs, sum %gs, /%d + max %gs = %gs, limit %gs"
+          % (n, s, PARALLEL, mx, est, limit))
+    return est <= limit
+
+
+class Budget(unittest.TestCase):
+    def test_real_dir_fits(self):
+        self.assertTrue(check_budget(JOBS_D, runner_timeout()))
+
+    def test_timeout_parsed(self):
+        self.assertEqual(runner_timeout(), 900)
+
+    def test_over_budget_fixture_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            for i in range(4):
+                with open(os.path.join(d, "j%d.json" % i), "w") as f:
+                    json.dump({"every": 1, "timeout": 600}, f)
+            # 2400/4 + 600 = 1200 > 900
+            self.assertFalse(check_budget(d, 900))
+
+    def test_busiest_at_slot_counts(self):
+        with tempfile.TemporaryDirectory() as d:
+            for i, at in enumerate(["03:00", "03:10", "09:00"]):
+                with open(os.path.join(d, "a%d.json" % i), "w") as f:
+                    json.dump({"at": at, "timeout": 400}, f)
+            self.assertEqual(worst_tick(d), (800, 400, 2))
+
+
+class Parallel(unittest.TestCase):
+    def make(self, d):
+        jd, out = os.path.join(d, "jobs"), os.path.join(d, "out")
+        os.makedirs(jd)
+        os.makedirs(out)
+        for i in range(4):
+            p = os.path.join(jd, "j%d" % i)
+            with open(p, "w") as f:
+                f.write("#!/bin/sh\ndate +%%s.%%N > %s/j%d.start\nsleep 1\n"
+                        "date +%%s.%%N > %s/j%d.end\n" % (out, i, out, i))
+            os.chmod(p, 0o755)
+        return jd, out
+
+    def spans(self, out):
+        r = []
+        for i in range(4):
+            with open(os.path.join(out, "j%d.start" % i)) as f:
+                s = float(f.read())
+            with open(os.path.join(out, "j%d.end" % i)) as f:
+                r.append((s, float(f.read())))
+        return r
+
+    def run_with(self, par):
+        with tempfile.TemporaryDirectory() as d:
+            jd, out = self.make(d)
+            res = jobs.run_due(NullHub(), jd, os.path.join(d, "st"), max_parallel=par)
+            self.assertEqual(set(res.values()), {"ok"}, res)
+            return self.spans(out)
+
+    def test_four_overlap(self):
+        sp = self.run_with(4)
+        self.assertLess(max(s for s, _ in sp), min(e for _, e in sp))
+
+    def test_serial_with_one(self):
+        sp = sorted(self.run_with(1))
+        for (_, e), (s, _) in zip(sp, sp[1:]):
+            self.assertGreaterEqual(s, e)
+
+    def test_cli_default_is_four(self):
+        old = os.environ.pop("CLOCK_PARALLEL", None)
+        try:
+            self.assertEqual(jobs.parallel_from_env(), 4)
+            os.environ["CLOCK_PARALLEL"] = "x"
+            self.assertEqual(jobs.parallel_from_env(), 1)
+        finally:
+            os.environ.pop("CLOCK_PARALLEL", None)
+            if old is not None:
+                os.environ["CLOCK_PARALLEL"] = old
+
+    def test_daily_job_stamped_in_pool(self):
+        with tempfile.TemporaryDirectory() as d:
+            jd, _ = self.make(d)
+            with open(os.path.join(jd, "j0.json"), "w") as f:
+                json.dump({"at": "00:00", "tz": "UTC"}, f)
+            st = os.path.join(d, "st")
+            jobs.run_due(NullHub(), jd, st, max_parallel=4)
+            self.assertTrue(os.path.exists(os.path.join(st, "j0.day")))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -33,7 +33,7 @@ Tests: `bash tests/test_clock_mirror.sh` (E3 unit tests, scenarios `clock-24h` a
 
 `jobs.py` lets timers fold into the tick. Set `CLOCK_JOBS_DIR` (and `CLOCK_STATE_DIR`, default `/var/lib/clock`); `tick.py` then runs due jobs after the tick and adds `jobs` to its JSON line. Unset = no jobs, nothing changes.
 
-Per job: an executable `NAME` plus optional manifest `NAME.json`: `{"every": N, "timeout": SECONDS}` (defaults 1 tick, 60 s). A counter file `STATE_DIR/ticks` counts ticks; a job is due when counter % every == 0. Jobs run one at a time, each under `flock` on `STATE_DIR/NAME.lock` and its own timeout.
+Per job: an executable `NAME` plus optional manifest `NAME.json`: `{"every": N, "timeout": SECONDS}` (defaults 1 tick, 60 s). A counter file `STATE_DIR/ticks` counts ticks; a job is due when counter % every == 0. Due jobs run one at a time in the root clock; the user-account runner (`--run-due`) runs them side by side, at most `CLOCK_PARALLEL` (default 4) at once (#2566, decision 0193). Each runs under `flock` on `STATE_DIR/NAME.lock` and its own timeout.
 
 A job that exits non-zero, times out, has a bad manifest, or finds its lock held by a previous run raises one pain `clock-job-failed` (key `clock-job-NAME-TICK`) and is skipped. It never stops the tick or other jobs; `run_due` never raises, and a failed pain post is ignored. `tick.py --list-jobs` (or `jobs.py --list-jobs`) prints name, every, timeout.
 

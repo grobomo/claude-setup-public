@@ -7,13 +7,15 @@ Drop-dir JOBS_DIR holds, per job, an executable NAME and a manifest NAME.json:
   the first tick at or after HH:MM in tz (default: system zone), at most once
   a day (stamp STATE_DIR/NAME.day holds the last run date). at + every: refused.
 The tick counter lives in STATE_DIR/ticks (one integer). A job is due when
-counter % every == 0. Jobs run one at a time, each under its own flock
-(STATE_DIR/NAME.lock) and timeout. A failure, timeout, bad manifest or a lock
+counter % every == 0. Due jobs run side by side, at most max_parallel at once
+(#2566; default 1 = one at a time, the root clock; --run-due uses CLOCK_PARALLEL,
+default 4), each under its own flock (STATE_DIR/NAME.lock) and timeout. A failure, timeout, bad manifest or a lock
 held by a previous run raises one pain signal and never stops the other jobs.
 
-usage: jobs.py --list-jobs | --run-due   env: HUB_SOCK, CLOCK_JOBS_DIR, CLOCK_STATE_DIR
+usage: jobs.py --list-jobs | --run-due
+env: HUB_SOCK, CLOCK_JOBS_DIR, CLOCK_STATE_DIR, CLOCK_PARALLEL
 """
-import datetime, fcntl, json, os, re, subprocess, sys
+import concurrent.futures, datetime, fcntl, json, os, re, subprocess, sys
 from zoneinfo import ZoneInfo
 
 DEFAULT_TIMEOUT = 60
@@ -135,12 +137,15 @@ def _stamp(state_dir, name, today):
     os.replace(p + ".tmp", p)
 
 
-def run_due(hub, jobs_dir, state_dir, now=None):
+def run_due(hub, jobs_dir, state_dir, now=None, max_parallel=1):
     """Advance the counter, run due jobs. Returns {name: result}. Never raises.
-    now: aware datetime for tests (default: the clock)."""
+    now: aware datetime for tests (default: the clock). max_parallel > 1 runs
+    due jobs in a thread pool of that size (#2566); hub.call must be thread-safe
+    (tick.Hub opens a new connection per call, StderrHub only prints)."""
     results = {}
     try:
         n = next_tick(state_dir)
+        due_jobs = []
         for job in list_jobs(jobs_dir):
             today = None
             if job["at"] and not job["error"]:
@@ -148,16 +153,37 @@ def run_due(hub, jobs_dir, state_dir, now=None):
             else:
                 due = n % job["every"] == 0 or job["error"]
             if due:
-                try:
-                    results[job["name"]] = run_job(job, state_dir, hub, n)
-                    if today and results[job["name"]] != "locked":
-                        _stamp(state_dir, job["name"], today)
-                except Exception as e:
-                    _pain(hub, job["name"], n, "runner error: %s" % e)
-                    results[job["name"]] = "failed"
+                due_jobs.append((job, today))
+
+        def one(job, today):
+            try:
+                r = run_job(job, state_dir, hub, n)
+                if today and r != "locked":
+                    _stamp(state_dir, job["name"], today)
+                return r
+            except Exception as e:
+                _pain(hub, job["name"], n, "runner error: %s" % e)
+                return "failed"
+
+        if max_parallel > 1 and len(due_jobs) > 1:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=max_parallel) as pool:
+                futs = {j["name"]: pool.submit(one, j, t) for j, t in due_jobs}
+            for name, f in futs.items():
+                results[name] = f.result()
+        else:
+            for j, t in due_jobs:
+                results[j["name"]] = one(j, t)
     except Exception as e:
         results["_error"] = str(e)
     return results
+
+
+def parallel_from_env():
+    """CLOCK_PARALLEL (default 4, #2566); a bad or < 1 value means 1."""
+    try:
+        return max(1, int(os.environ.get("CLOCK_PARALLEL", "4")))
+    except ValueError:
+        return 1
 
 
 class StderrHub:
@@ -184,7 +210,7 @@ def run_due_cli(jobs_dir, state_dir):
         print("clock-user-jobs: pain: hub not answering at %s (%s); pain goes to stderr"
               % (sock, e), file=sys.stderr)
         hub = StderrHub()
-    res = run_due(hub, jobs_dir, state_dir)
+    res = run_due(hub, jobs_dir, state_dir, max_parallel=parallel_from_env())
     if "_error" in res:
         print("clock-user-jobs: pain: runner error: %s" % res["_error"], file=sys.stderr)
     return 0
