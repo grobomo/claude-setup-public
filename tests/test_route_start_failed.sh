@@ -86,7 +86,7 @@ sql "DELETE FROM splits"; rm -rf "$T/proc"/*; : >"$T/log"; tick
 chk "S7 only one probe per 10 min" '[[ $LOG != *"--split"* ]]'
 # recovery: the probe made output -> hold lifted, counter reset
 rm -rf "$T/proc"/*; sql "DELETE FROM splits"
-sql "INSERT INTO splits(key, card, worker, started, pid, st, k, state) VALUES('9 1',9,'claude2',0,0,0,4,'running')"
+sql "INSERT INTO splits(key, card, worker, started, pid, st, k, state) VALUES('9 1',9,'claude2',0,4242,0,4,'running')"
 printf '{"result":"```json\\n{\\"cards\\": []}\\n```"}' >"$T/out/split-9.out"; : >"$T/out/split-9.err"
 tick
 chk "R1 a run with output resets the failure count" '[ ! -s "$STATE_DIR/start-fails.json" ] || ! grep -q "\"n\"" "$STATE_DIR/start-fails.json"'
