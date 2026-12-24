@@ -114,6 +114,17 @@ if N=$(grep -c "^say" "$POSTS"); [ "$N" = 2 ]; then ok "next day posts again" 0;
 $P --now 2026-12-21T13:00 --force >/dev/null
 if N=$(grep -c "^say" "$POSTS"); [ "$N" = 3 ]; then ok "--force posts again" 0; else ok "--force posts again" 1; fi
 
+# #2562: deadline first, 24 h activity only, cut cards named
+S2=$T/state2 && mkdir -p "$S2"
+echo '{"next":2,"items":[{"id":1,"when":1798200000,"text":"due","card":"1728","done":null}]}' > "$S2/deadlines.json"
+{ echo '#!/bin/bash'; echo 'echo "#1728 [Now] Late project"'; echo 'echo "#90 [Verify] only verify"'; echo 'echo "#91 [Verify] v child (part of #90)"'
+  for i in $(seq 100 124); do echo "echo \"#$i [Now] p$i\""; echo "echo \"#$((i+200)) [Now] c (part of #$i)\""; done; } > "$T/board2"
+chmod +x "$T/board2"
+O4=$(STATE_DIR=$S2 BRIEF_BOARD=$T/board2 $P --dry-run --now $NOW | sed -n '/== Projects/,/== Problems/p')
+if [ "$(grep -m1 '^- #' <<<"$O4")" = "- #1728 Late project" ]; then ok "deadline project first" 0; else ok "deadline project first" 1; fi
+if grep -q "^- quiet: .*#90" <<<"$O4"; then ok "verify-only is quiet" 0; else ok "verify-only is quiet" 1; fi
+if grep -q "^- +7 more: #118 #119 #120 #121 #122 #123 #124$" <<<"$O4"; then ok "more line names cut cards" 0; else ok "more line names cut cards" 1; fi
+
 rm "$STATE_DIR/daily-briefing.last"
 printf '#!/bin/bash\nexit 1\n' > "$T/sec"
 $P --now $NOW >/dev/null 2>&1
