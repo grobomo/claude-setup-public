@@ -1,0 +1,20 @@
+#!/bin/bash
+# Clock user job (#2586, part of #1728): the CI jobs (failure
+# watcher, CI role agent, daily health report) under one lock.
+# Was ci-health.timer (every 5 min); now every tick (15 min).
+# run-ci-health.sh runs each job when due, so the watcher
+# (period 300) and the CI role (600) now run once per tick.
+# The run can last ~45 min (role agent), far over the clock
+# runner's 900 s, so it starts as a transient user unit and
+# this job returns at once. Same-named unit still running, or
+# the flock held: the tick is skipped.
+here=$(cd "$(dirname "$0")" && pwd)
+r=$here/../..
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+mkdir -p "$HOME/.cache"
+# SYSTEMD_RUN: tests only
+exec "${SYSTEMD_RUN:-/usr/bin/systemd-run}" --user --quiet --collect \
+  --no-block --unit=ci-health-run \
+  --working-directory="$r/claude/role-agents" \
+  /usr/bin/flock -n "$HOME/.cache/ci-health-run.lock" \
+  /bin/bash "$r/claude/continuous-work/run-ci-health.sh"
