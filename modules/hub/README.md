@@ -14,6 +14,8 @@ The coordination hub of the rebuild (plan: wiki/plans/rebuild-phase-1.md, part o
 
 Epoch fence (v6, #2134; wiki/plans/rebuild-phase-8.md section 2): every response carries `X-Hub-Epoch`. A POST may send it: lower than the hub's epoch, or any write to a hub whose role is not primary, gets 409 `{"error": "stale_epoch", "field": "X-Hub-Epoch", "epoch": N}` and appends no event; higher fences the hub (event `fence.superseded`). Missing = the hub's own epoch (for now). Reads are never refused. `GET /fence` (public) shows `epoch`, `role`, `since`; `POST /fence/promote {"from_epoch", "to_epoch"}` (compare-and-set, 409 on a wrong from_epoch) and `POST /fence/demote {"to_role"}` need a token whose role is `operator` or `failover` (in --test-mode without a token file the token name is the role). A fenced hub skips lease expiry. `POST /fence/renew` waits for self-fence (section 9 choice 3).
 
+Message read state (v7, #2725): a message gets an optional `read_at` (hub time; absent = unread). `POST /messages/{id}/read` marks it read (event `message.read`); marking again is fine and keeps the first time; an unknown id is 404. `GET /messages?to=NAME&unread=1` lists only unread ones; without `unread` the list is all messages, as before. Test: `python3 -I tests/hub/test_messages_read.py` (stub and hub).
+
 Check it: `python3 -I tests/hub/test_contract_schema.py`.
 
 ## Clock file

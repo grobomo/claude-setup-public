@@ -362,7 +362,16 @@ class Hub:
         return 201, dict(m)
 
     def r_get_messages(self, agent, a, q, b):
-        return 200, {"messages": [dict(m) for m in self.messages if m["to"] == q["to"]]}
+        if "unread" in q and q["unread"] != "1":  # v7 (#2725)
+            raise HubError("wrong_type", "unread")
+        return 200, {"messages": [dict(m) for m in self.messages if m["to"] == q["to"]
+                                  and not ("unread" in q and "read_at" in m)]}
+
+    def r_post_messages_id_read(self, agent, a, q, b):  # v7 (#2725): idempotent, first read_at kept
+        m = self.get({m["id"]: m for m in self.messages}, a["id"])
+        m.setdefault("read_at", self.clock.now())
+        self.event("message.read", agent, {"message_id": m["id"]})
+        return 200, dict(m)
 
     def r_post_verdicts(self, agent, a, q, b):
         v = dict(b, id=self.nid("v"), agent=agent, at=self.clock.now())
