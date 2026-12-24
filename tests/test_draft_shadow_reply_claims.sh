@@ -37,23 +37,45 @@ out=$(run "BAD first" "BAD second" 2>"$T/err"); rc=$?
 check "both refused: no stdout, exit 1, reason (#2696)" \
   "$([ -z "$out" ] && [ $rc = 1 ] && grep -q 'claim gate refused both drafts: refused: no evidence entry' "$T/err" && echo ok)"
 
+check "both refused: one line per draft with its reason (#2714)" \
+  "$(grep -q '^draft-shadow-reply: draft 1 refused: refused: no evidence entry$' "$T/err" && grep -q '^draft-shadow-reply: draft 2 refused: refused: no evidence entry$' "$T/err" && ! grep -q 'BAD' "$T/err" && echo ok)"
+
+# #2714: the REAL tools/check-claims (fake model) on a quote-line draft
+cat > "$T/model" <<'X'
+#!/bin/bash
+if grep -q 'NOEVID' ; then
+  echo '{"claims":[{"claim":"The tick NOEVID is fast","quote":"The tick NOEVID is fast","evidence":null}]}'
+else echo '{"claims":[]}'; fi
+X
+chmod +x "$T/model"
+real() { rm -f "$T"/n; printf '%s\n' "$1" > "$T/drafts"
+  echo item | env -i PATH="$T:/usr/bin:/bin" CHECK_CLAIMS_MODEL="$T/model" \
+    CHECK_CLAIMS_STATE="$T/st" python3 -I "$S" 2>"$T/err"; }
+good=$'- "Draft only: it never posts." (evidence 1)\n\nEvidence:\n1. tools/draft-shadow-reply'
+out=$(real "$good"); rc=$?
+check "valid Evidence quote: gate allows, draft printed" \
+  "$([ $rc = 0 ] && echo "$out" | grep -q 'never posts' && ! grep -q refused "$T/err" && echo ok)"
+out=$(real "The tick NOEVID is fast."); rc=$?
+check "no Evidence entry: refused, reason line (real gate)" \
+  "$([ $rc = 1 ] && [ -z "$out" ] && grep -q '^draft-shadow-reply: draft 1 refused: refused: no evidence entry: The tick NOEVID is fast$' "$T/err" && echo ok)"
+
 # #2696: a hanging check allows the draft and says so
 printf '#!/bin/bash\nexec sleep 300\n' > "$T/hang"; chmod +x "$T/hang"
-sed 's/^CHECK_TIMEOUT_S = 120$/CHECK_TIMEOUT_S = 1/' "$S" > "$T/dsr"
+sed 's/^CHECK_TIMEOUT_S = 90$/CHECK_TIMEOUT_S = 1/' "$S" > "$T/dsr"
 rm -f "$T"/n; printf 'hung draft\n' > "$T/drafts"
 out=$(echo item | env -i PATH="$T:/usr/bin:/bin" DRAFT_CHECK_CMD="$T/hang" DRAFT_ROLE_FILE="$R/modules/runner/roles/secretary.json" \
   python3 -I "$T/dsr" 2>"$T/err"); rc=$?
 check "check hangs: draft printed + timeout line" \
   "$([ "$out" = "hung draft" ] && [ $rc = 0 ] && grep -q 'check timeout after 1 s, draft not checked' "$T/err" && echo ok)"
-check "real script says 120 s" \
-  "$(grep -q '^CHECK_TIMEOUT_S = 120$' "$S" && echo ok)"
+check "real script says 90 s" \
+  "$(grep -q '^CHECK_TIMEOUT_S = 90$' "$S" && echo ok)"
 
 out=$(run "fine first" "other"); rc=$?
 check "clean first: one call only" \
   "$([ "$out" = "fine first" ] && [ ! -e "$T/prompt2" ] && echo ok)"
 
 check "rules in prompt" \
-  "$(grep -q 'Evidence:' "$T/prompt1" && grep -q 'verbatim quote' "$T/prompt1" && grep -q 'opinion' "$T/prompt1" && echo ok)"
+  "$(grep -q 'Evidence:' "$T/prompt1" && grep -q 'copied character for character' "$T/prompt1" && grep -q 'I think' "$T/prompt1" && echo ok)"
 
 # #2694: every failure names its cause on stderr, nothing on stdout
 cause() { # NAME WANT CLAUDE_BODY [stdin]

@@ -90,7 +90,9 @@ def claims_refuse(text):
     post is checked once, when it is posted, so judging a draft again later
     would not match what the live side did. A crash (any other exit code, a
     signal, a missing command) or a timeout counts as a refusal for this
-    call only (lesson 1805) and is not kept: the next tick checks again."""
+    call only (lesson 1805) and is not kept: the next tick checks again.
+    A refusal prints one line: the text's sha256 prefix and the gate's
+    first reason, never the draft (#2714)."""
     path = _verdicts_path()
     key = hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()
     kept = _load_verdicts(path).get(key)
@@ -102,9 +104,13 @@ def claims_refuse(text):
         with open(p, "w") as f:  # plain-write: one-shot temp file for the check
             f.write(text)
         try:
-            rc = subprocess.run([cmd, p], capture_output=True, text=True, timeout=300).returncode
+            r = subprocess.run([cmd, p], capture_output=True, text=True, timeout=300)
         except (OSError, subprocess.TimeoutExpired):
             return True
+    rc = r.returncode
+    if rc == 1:  # one line per refused draft: the gate's first reason (#2714)
+        why = [x.strip() for x in (r.stderr or "").splitlines() if x.strip()]
+        print("claim gate refused draft %s: %s" % (key[:12], why[0][:200] if why else "no reason"))
     if rc in (0, 1):
         v = _load_verdicts(path)
         v[key] = "allow" if rc == 0 else "refuse"

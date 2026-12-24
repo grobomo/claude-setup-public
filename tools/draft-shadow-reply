@@ -10,9 +10,11 @@ refusal lines, and that second draft is checked too (#2696). Both
 refused: no stdout, exit 1, stderr "claim gate refused both drafts:
 " + the first refusal line. A check that crashes or times out allows
 its draft (fail-open, decision 0146); a timeout prints one stderr
-line "check timeout after 120 s, draft not checked".
-Time (shadow_tick gives each call 390 s, #2696): draft 70 + check 120
-+ draft 70 + check 120 = 380 s at most.
+line "check timeout after 90 s, draft not checked".
+Each refused draft logs one stderr line "draft N refused: " + the
+gate's first reason (#2714). Time (shadow_tick gives each call 390 s,
+#2696): draft 100 + check 90 + draft 100 + check 90 = 380 s at most.
+Measured 2026-12-24 (#2714), 13 drafts 12-40 s, 13 checks 2-49 s.
 Env: DRAFT_ROLE_FILE (test override of the role file),
 DRAFT_CHECK_CMD (test override of tools/check-claims).
 """
@@ -29,20 +31,31 @@ RULES = (
     "You are drafting a reply for a shadow comparison. DRAFT ONLY. "
     "Never post anything. Never run gh, tools/secretary or tools/board "
     "write commands, and never write any file. Answer with the reply "
-    "text only, no preface. Claim rules (a gate checks them): mark "
-    "every opinion as one (\"I think\", \"my view\"); state every fact "
-    "as a verbatim quote with its place, followed by \"(evidence N)\"; "
-    "end with an \"Evidence:\" list, numbered, of entries the gate can "
-    "open: OWNER/REPO#N, a commit sha, a path or path:line in the repo, "
-    "or an https URL on github.com, code.claude.com or docs.* hosts. "
-    "No bare causal sentences, no \"it\"/\"this\" for something named "
-    "earlier. If you have no evidence for a fact, leave it out. "
+    "text only, no preface. Claim rules (a gate checks every "
+    "sentence and refuses any fact in your own words, #2714): state "
+    "each fact ONLY as a line of its own that is just a quote and a "
+    "tag, like this:\n"
+    "- \"words copied character for character from the evidence, 20+ "
+    "characters or one whole line\" (evidence N)\n"
+    "No fact anywhere else: not in a lead sentence, a summary, a bold "
+    "header (a header is a bare label such as **Tests**) or a bullet "
+    "label before a quote. Every other sentence is an opinion that "
+    "starts with \"I think\", a question, or a request; an opinion "
+    "never carries a fact after \"because\", a colon or a comma. "
+    "End with an \"Evidence:\" list, numbered, of entries the gate can "
+    "open: OWNER/REPO#N, a commit sha, a path or path:line in the repo "
+    "(N = the line you quote), or an https URL on github.com, "
+    "code.claude.com or docs.* hosts. "
+    "No \"it\"/\"this\" for something named earlier. If you have "
+    "no quote for a fact, leave it out. "
     "The item follows.\n\n---\n")
 
 
 # Shadow limit (#2169, #2696): tick x 2 drafts must fit the unit timeout.
-DRAFT_TIMEOUT_S = 70
-CHECK_TIMEOUT_S = 120
+# #2714: from measured times (drafts max 40 s, checks max 49 s): 2.5x
+# and 1.8x headroom, and 2 x (100 + 90) = 380 s stays inside 390 s.
+DRAFT_TIMEOUT_S = 100
+CHECK_TIMEOUT_S = 90
 CHECK_CLAIMS_TIMEOUT_S = 25  # per-fetch limit inside check-claims
 CHECK = os.environ.get("DRAFT_CHECK_CMD") or os.path.join(HERE, "check-claims")
 
@@ -72,6 +85,11 @@ def fail(why):
 def last_line(s):
     lines = [x for x in (s or "").splitlines() if x.strip()]
     return lines[-1].strip()[:200] if lines else "no stderr"
+
+
+def first_line(s):
+    lines = [x for x in (s or "").splitlines() if x.strip()]
+    return lines[0].strip()[:200] if lines else "no reason"
 
 
 def draft(role, prompt):
@@ -137,6 +155,7 @@ def main():
         return 1
     why = refusal(first)
     if why:
+        fail("draft 1 refused: " + first_line(why))
         retry = ("The claim gate refused your draft:\n" + why +
                  "\n\nYour draft was:\n" + first +
                  "\n\nWrite the reply again so it passes: drop or hedge "
@@ -144,7 +163,9 @@ def main():
         second = draft(role, RULES + text + "\n\n---\n" + retry)
         if second is None:
             return 1
-        if refusal(second):
+        why2 = refusal(second)
+        if why2:
+            fail("draft 2 refused: " + first_line(why2))
             fail("claim gate refused both drafts: " + last_line(why))
             return 1
         first = second
