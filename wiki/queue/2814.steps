@@ -1,0 +1,4 @@
+# Read-only diagnosis of one worker account's user bus (#2814, part of #1728)
+# Step 1 installs modules/runner/read-worker-user-bus.sh as the fixed root-owned /usr/local/sbin/claude-read-worker-user-bus (sha256 pinned). Step 2 runs it for claude2: busctl --user status and journalctl --user -u dbus-broker -n 30 as that account, then ausearch -m avc -ts recent. Read-only: nothing is restarted or changed. Why: shows why the worker user bus fails. Check: exit 0, three sections, "READ OK". Undo: delete the installed script.
+gsu-file modules/runner/read-worker-user-bus.sh /usr/local/sbin/claude-read-worker-user-bus 006c3387ccee273654abc7206c80180e0fd86e92ef4e95e5bef763030397f305
+/usr/local/sbin/claude-read-worker-user-bus claude2
