@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests for the tick state file and time budget (#2692). Fake hub, no sockets."""
-import json, os, sys, tempfile, unittest
+import json, os, shutil, sys, tempfile, unittest
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 sys.path.insert(0, os.path.join(ROOT, "modules", "clock"))
@@ -50,6 +50,7 @@ class Clock:
 class StateTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
         self.file = os.path.join(self.dir, tick.STATE_FILE)
 
     def test_no_file_reads_all_and_writes_file(self):
