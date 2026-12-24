@@ -301,13 +301,79 @@ class WriteQaNotes(unittest.TestCase):
         open(mod, "w").close()
         self.fix["cards"]["70"]["body"] = "phase5-builds-tick.service"
         self.fix["cards"]["2148"] = {"state": "OPEN"}
-        # #2568: the phase5 tick units are retired (retired-units.d), so
-        # they are judged by the unit that runs their job now (clock).
-        self.units["clock"] = ["active", "simple"]
+        # #2658: retired into "clock" (a user-jobs-fast.d job), so judged
+        # by cleanups.timer, the lane's runner, not by a unit named clock.
+        self.lane_job("user-jobs-fast.d", "phase5-builds-tick")
+        self.units["cleanups.timer"] = ["active", ""]
         r = self.run_tool(WQN_NOT_INSTALLED=real)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("phase5-builds-tick.service", read(self.p("said.70")))
+        note = read(self.p("said.70"))
+        self.assertIn("phase5-builds-tick.service", note)
+        self.assertIn("runs inside cleanups.timer via clock job phase5-builds-tick", note)
         self.assertEqual(self.alerts(), "")
+
+    def lane_job(self, lane, job):  # #2658: a job file in a fake clock lane
+        p = os.path.join(self.t, "modules", "clock", lane, job)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        open(p, "w").close()
+
+    def folded_card(self, old):  # #2658: card names a unit retired into a lane
+        p = os.path.join(self.t, "modules", "x", old + ".timer")
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        open(p, "w").close()
+        self.fix["cards"]["70"]["body"] = old + ".timer"
+
+    def test_fast_lane_job_ok_via_cleanups(self):  # #2658 (a)
+        self.folded_card("board-follow")
+        self.lane_job("user-jobs-fast.d", "board-follow")
+        self.units["cleanups.timer"] = ["active", ""]
+        r = self.run_tool()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("runs inside cleanups.timer via clock job board-follow (#1728)",
+                      read(self.p("said.70")))
+        self.assertEqual(self.alerts(), "")
+
+    def test_fast_lane_job_cleanups_inactive_finding(self):  # #2658 (b)
+        self.folded_card("board-follow")
+        self.lane_job("user-jobs-fast.d", "board-follow")
+        self.units["cleanups.timer"] = ["inactive", ""]
+        self.run_tool()
+        self.assertFalse(os.path.exists(self.p("said.70")))
+        self.assertIn("runs inside cleanups.timer via clock job board-follow (#1728): inactive",
+                      self.alerts())
+
+    def test_root_lane_job_judged_by_clock_timer(self):  # #2658 (c)
+        self.folded_card("send-push-subs")
+        self.lane_job("jobs.d", "send-push-subs")
+        self.units["clock.timer"] = ["active", ""]
+        self.run_tool()
+        self.assertIn("runs inside clock.timer via clock job send-push-subs",
+                      read(self.p("said.70")))
+
+    def test_health_checks_unit_ok(self):  # #2658 (d): health-checks
+        self.folded_card("check-app-from-other-host")
+        self.lane_job("user-jobs-fast.d", "run-health-checks")
+        self.units["cleanups.timer"] = ["active", ""]
+        r = self.run_tool()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("runs inside cleanups.timer via clock job run-health-checks (#1728)",
+                      read(self.p("said.70")))
+        self.assertEqual(self.alerts(), "")
+
+    def test_checks_conf_unit_ok(self):  # #2658 (e): checks.conf
+        self.folded_card("claude-code-verify")
+        self.lane_job("user-jobs-fast.d", "run-health-checks")
+        self.units["cleanups.timer"] = ["active", ""]
+        self.run_tool()
+        self.assertIn("runs inside cleanups.timer via clock job run-health-checks (#1870)",
+                      read(self.p("said.70")))
+        self.assertEqual(self.alerts(), "")
+
+    def test_job_in_no_lane_is_finding(self):  # #2658 (f)
+        self.folded_card("board-follow")
+        self.units["clock"] = ["active", "simple"]
+        self.run_tool()
+        self.assertIn("clock job board-follow is in no lane", self.alerts())
 
     def test_not_installed_unlisted_flagged(self):  # (c)
         self.ni_card(listed=False)
