@@ -1,0 +1,5 @@
+#!/bin/bash
+# Mark deadline-late hub messages read when their deadline is over.
+# --dry-run prints counts only. Logic: modules/hub/mark_late_read.py (#2729)
+R=$(dirname "$(dirname "$(readlink -f "$0")")")
+exec python3 -I "$R/modules/hub/mark_late_read.py" "$@"
