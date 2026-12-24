@@ -3,7 +3,7 @@
 
 The task line ("#N phrase", tools/doing) only changed when the
 manager remembered; it once said #450 for 2 hours of other work.
-This runs from a timer (task-line-writer.timer, every 5 min):
+This runs as a clock user job (task-line-writer, 15 min, #2590):
 
 1. Newest *.jsonl in the manager's transcript folder
    (~/.claude/projects/<PROJECT_DIR, "/" -> "-">). Not changed

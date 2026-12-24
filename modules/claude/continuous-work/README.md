@@ -91,7 +91,7 @@ touch $S/PAUSE
 
 ## Task line timer (#545)
 
-`task-line-writer.timer` (every 5 min) runs `write-task-line-from-transcript.py`: it reads the last 40 steps of the manager's newest transcript (Bash descriptions, file base names, Claude's short text; never commands, paths or tool output), asks Haiku once for "#N short phrase", and sets the task line only when the card number changed. Transcript unchanged or idle over 15 min: no model call. Model failure: the old line stays. Cost (estimate, not measured): about 6k input + 0.5k output tokens a call; Haiku 5.5 is $0.10 / $0.50 per million (https://platform.claude.com/docs/en/about-claude/pricing), so about $0.001 a call, at most 288 calls ($0.30) a day, less when the manager is idle. How it fits the status line: `wiki/howto/status-line.md`. #626: a new card must be in Now or Queued in the board snapshot and then goes through `tools/doing` (open-issue check + sync-now); refused = old line kept. If the current card sits in Queued (an idle spell moved it out of Now), it runs `board sync-now`. `board move`/`verify` of the card on your own task line clears the line.
+The clock user job `task-line-writer` (each cleanups run, 15 min; was a 5 min timer until #2590) runs `write-task-line-from-transcript.py`: it reads the last 40 steps of the manager's newest transcript (Bash descriptions, file base names, Claude's short text; never commands, paths or tool output), asks Haiku once for "#N short phrase", and sets the task line only when the card number changed. Transcript unchanged or idle over 15 min: no model call. Model failure: the old line stays. Cost (estimate, not measured): about 6k input + 0.5k output tokens a call; Haiku 5.5 is $0.10 / $0.50 per million (https://platform.claude.com/docs/en/about-claude/pricing), so about $0.001 a call, at most 96 calls ($0.10) a day, less when the manager is idle. How it fits the status line: `wiki/howto/status-line.md`. #626: a new card must be in Now or Queued in the board snapshot and then goes through `tools/doing` (open-issue check + sync-now); refused = old line kept. If the current card sits in Queued (an idle spell moved it out of Now), it runs `board sync-now`. `board move`/`verify` of the card on your own task line clears the line.
 
 ## Needs-you sweep (#575)
 
@@ -188,8 +188,6 @@ Systemd units (each timer starts the service of the same name):
 - `qa-notes.timer`: every 10 min.
 - `secretary.service`: the secretary run.
 - `secretary.timer`: every 2 min.
-- `task-line-writer.service`: the task line writer.
-- `task-line-writer.timer`: every 5 min.
 - `ux-walk.service`: the UX walk.
 - `ux-walk.timer`: starts ux-walk.service.
 - `ux-walk-trigger.service`: starts a UX walk.
