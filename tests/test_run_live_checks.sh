@@ -61,9 +61,14 @@ echo "CARD \$2" >>"$T/log"; echo "\$2" >>"$T/cards"
 C
 chmod +x "$T/body" "$T/say" "$T/card"
 export PR_BODY_CMD=$T/body SAY_CMD=$T/say CARD_CMD=$T/card
-export REPO=o/board PR_REPO=o/code
+export REPO=o/board PR_REPO=o/code STATE_DIR=$T/state
 : >"$T/log"; OUT=$("$S" "$OLD" "$NEW" 2>&1); RC=$?
-chk "pass: one say line, 3 ok, no label" 'grep -q "^SAY o/board#11 :: Live check passed after deploy (PR o/code#101).*3 check" $T/log && ! grep -q "^CARD.*#11" $T/log'
+chk "pass: each check line quoted with (evidence 1), Evidence list" 'grep -q "^SAY o/board#11 :: \"ok grep -q needle app.txt\" (evidence 1)" $T/log && grep -q "^\"ok test -f app.txt\" (evidence 1)" $T/log && grep -q "^Evidence:$" $T/log && grep -q "^1\. /.*kept-output/.*\.txt" $T/log && ! grep -q "^CARD.*#11" $T/log'
+chk "pass: no count wording" '! grep -q "passed after deploy\|check(s) ok" $T/log'
+printf '#!/bin/bash\nexit 2\n' >"$T/say3"; chmod +x "$T/say3"
+: >"$T/cards"; : >"$T/log"; SAY_CMD=$T/say3 "$S" "$OLD" "$NEW" >/dev/null 2>&1; RC3=$?
+chk "fail with say refused: deploy card still filed, exit 1" 'grep -q "^CARD Live check failed: #12 (PR #102)$" $T/log && [ $RC3 = 1 ]'
+: >"$T/cards"; : >"$T/log"; "$S" "$OLD" "$NEW" >/dev/null 2>&1
 chk "fail: say has output tail and exit" 'grep -q "^SAY o/board#12 :: Live check FAILED after deploy (PR o/code#102)" $T/log && grep -q "boom" $T/log && grep -q "exit 3" $T/log'
 chk "fail: one deploy card, no twin on rerun" '[ $(grep -c "^CARD Live check failed: #12 (PR #102)$" $T/log) = 1 ] && ! grep -q "^CARD.*#11" $T/log'
 chk "no section: skipped, logged, silent on card" '! grep -q "#13" $T/log && echo "$OUT" | grep -q "#103.*no Live check section, skipped"'
@@ -83,7 +88,7 @@ printf 'Live check: bash tests/t_slow.sh\n' >"$T/b/101"
 chk "timeout: counted as failure, names limit" 'grep -q "^SAY o/board#11 :: Live check FAILED" $T/log && grep -q "timeout (limit 1 s), not a test failure" $T/log'
 # #1566: a test file outlives the short limit; curl-type keeps it
 : >"$T/log"; CHECK_TIMEOUT=1 CHECK_TEST_TIMEOUT=30 "$S" "$OLD" "$NEW" >/dev/null 2>&1
-chk "slow test file passes under the test-file limit" 'grep -q "^SAY o/board#11 :: Live check passed" $T/log'
+chk "slow test file passes under the test-file limit" 'grep -q "^SAY o/board#11 :: \"ok bash tests/t_slow.sh\"" $T/log'
 L() { python3 -c "import importlib.machinery as m,sys;l=m.SourceFileLoader(\"r\",sys.argv[1]).load_module();print(l.limit_for(sys.argv[2:]))" "$S" "$@"; }
 chk "short limit for grep, long for bash/python3" '[ "$(CHECK_TIMEOUT=7 CHECK_TEST_TIMEOUT=9 L grep x f)" = 7 ] && [ "$(CHECK_TIMEOUT=7 CHECK_TEST_TIMEOUT=9 L bash tests/a.sh)" = 9 ]'
 : >"$T/log"; OUT=$(REPO=bad BOARD_CONFIG=/nonexistent "$S" "$OLD" "$NEW" 2>&1); RC=$?
@@ -115,7 +120,7 @@ printf '#!/bin/bash\n[ "$1" = o/board#11 ] && echo "<!-- ask: q1 -->"\nexit 0\n'
 printf '#!/bin/bash\nprintf "SAY %%s :: %%s\\n" "$1" "$2" >>"%s/log"\nexit 2\n' "$T" >"$T/say2"
 chmod +x "$T/oa" "$T/say2"
 : >"$T/log"; OPEN_ASK_CMD=$T/oa "$S" "$OLD" "$NEW" >/dev/null 2>&1
-chk "open ask: marker is the note's last line" '[ "$(grep -A2 "^SAY o/board#11 ::" $T/log | sed -n 2p | grep -q "^Evidence: " && grep -A2 "^SAY o/board#11 ::" $T/log | tail -1)" = "<!-- ask: q1 -->" ]'
+chk "open ask: marker is the note's last line" '[ "$(grep -A3 "^SAY o/board#11 ::" $T/log | sed -n 2p | grep -q "^Evidence:$" && grep -A3 "^SAY o/board#11 ::" $T/log | tail -1)" = "<!-- ask: q1 -->" ]'
 chk "no open ask: message unchanged" '[ "$(grep -A1 "^SAY o/board#12 ::" $T/log | grep -c "ask:")" = 0 ]'
 git commit -q --allow-empty -m "#15 only pass (#105)"; P1=$(git rev-parse HEAD)
 cp "$T/b/101" "$T/b/105"
