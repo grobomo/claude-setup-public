@@ -9,14 +9,16 @@ Two `claude -p` runs per case with different `CLAUDE_ROLE` and `TASK_ID`. Run 1 
 
 ## Result
 
-Real output on a worker account, 2026-12-24 (no login: no run reached the model; "unverified" means "Not logged in"):
+Real output, 2026-12-24, Claude Code 2.1.332, run logged in as the manager account with `--setting-sources local`:
 
 ```
-env-only: sees=unverified files=0
-settings-key: sees=unverified files=0
+env-only: sees=yes files=2
+settings-key: sees=no files=2
 ```
 
-So the answer is: NOT PROVEN. `claude -p "say ok"` on this account prints "Not logged in", the same limit as #2717 (wiki/howto/claude-p-run-caps.md).
+So the answer, for that account only: setting `CLAUDE_ROLE`/`TASK_ID` alone does not separate memory (run 2 sees run 1's note); the `autoMemoryDirectory` settings key does. Worker accounts: unproven (they are not logged in, the same limit as #2717, wiki/howto/claude-p-run-caps.md).
+
+An earlier run on a worker account (no login) printed `sees=unverified files=0` for both cases.
 
 ## What the docs say (not evidence of behaviour)
 
@@ -24,7 +26,6 @@ Claude Code docs, "How Claude remembers your project" (code.claude.com/docs/en/m
 
 ## Unproven
 
-- Whether run 2 sees run 1's memory in either case (needs a logged-in account, a few cents: run the tool there and replace the two lines above and in the test).
 - Whether the settings key works for the worker accounts: only the current account was tried, and no sudo was used to try the others.
 - Whether auto memory is written under `-p` at all.
 - Whether the key stops a run reading another dir by path (it only moves the default dir).
