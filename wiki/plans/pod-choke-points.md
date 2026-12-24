@@ -77,6 +77,9 @@ List every part all pod nodes share where one failure silences the whole pod: no
 - Owner: manager (units), worker (tests).
 - Fix: every node is both beater and checker, so a dead checker is seen through its missing beat, as long as the beat sender is a separate unit from the checker. Accepted risk: if both run from one unit, one failure takes both; keep them apart.
 
+## Phases
+No buildable steps: this is an analysis. Worker cards for entries 3 and 8 are the manager's call (see Open).
+
 ## Open
 - Entries 3 and 8 need worker cards; the manager decides whether to file them.
 - Entry 5 assumes the alert code will use the receiver's own `at`; confirm when the pod check is written.
