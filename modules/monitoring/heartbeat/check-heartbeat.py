@@ -97,7 +97,7 @@ def main():
         alert("health-down", NOW - int(h.group(1)) > HEALTH_MAX,
               "Health runner stalled", "The server is alive, but the health runner "
               "has not run for {m} minutes (limit {lim}): no health check is "
-              "running. Check run-health-checks.timer (systemctl --user).",
+              "running. Check the run-health-checks clock job (systemctl --user status run-health-checks-run).",
               (NOW - int(h.group(1))) // 60, HEALTH_MAX // 60)
     li = re.search(r"^claude-login: (yes|no)\s*$", beats[0].get("body") or "", re.M)
     le = re.search(r"^claude-login-expires-epoch: (\d+)\s*$", beats[0].get("body") or "", re.M)

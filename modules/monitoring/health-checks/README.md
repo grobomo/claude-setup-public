@@ -1,20 +1,19 @@
 # health-checks
 
-One manifest, one timer (#224, plan: [wiki/plans/health-checks.md](../../../wiki/plans/health-checks.md)). `checks.conf` lists each check, how often it runs and what a failure does. `run-health-checks.timer` fires every minute and runs only the checks that are due. A check that starts failing opens one P1 card on the board (`tools/board add Queued ... --label P1`); it opens no more cards until it has passed once. No twins (#737): the runner keeps the card number after it moves the card to Verify. When the check fails again and `board is-open N` says the card is still open, it posts a comment on N (time and check text) and moves it back to Queued instead of adding a card. Card closed: a new one is opened. `gh` failing: nothing changes and the next run retries (tests stub `HEALTH_BOARD_CMD` and `HEALTH_SAY_CMD`).
+One manifest, one timer (#224, plan: [wiki/plans/health-checks.md](../../../wiki/plans/health-checks.md)). `checks.conf` lists each check, how often it runs and what a failure does. The clock job `modules/clock/user-jobs-fast.d/run-health-checks` (1-min fast lane, #2633; was `run-health-checks.timer`) starts the runner every minute as the transient user unit `run-health-checks-run`, and the runner runs only the checks that are due. A tick whose previous run is still active, or whose lock is held, is skipped. A check that starts failing opens one P1 card on the board (`tools/board add Queued ... --label P1`); it opens no more cards until it has passed once. No twins (#737): the runner keeps the card number after it moves the card to Verify. When the check fails again and `board is-open N` says the card is still open, it posts a comment on N (time and check text) and moves it back to Queued instead of adding a card. Card closed: a new one is opened. `gh` failing: nothing changes and the next run retries (tests stub `HEALTH_BOARD_CMD` and `HEALTH_SAY_CMD`).
 
 ## Parts
 - `checks.conf`: the manifest of checks, their period and fix.
 - `checks/`: the check scripts (exit 0 = ok).
 - `run-health-checks.py`: the runner (stagger, timeout, lock, state).
-- `run-health-checks.service`: runs the runner once.
-- `run-health-checks.timer`: fires every minute.
+- `../../clock/user-jobs-fast.d/run-health-checks`: the clock job that starts the runner every minute (#2633; the old timer and service are retired).
 - `timer-jobs.allow`: timers `run-timer-job` may start late (shipped empty).
 - `tests/`: the runner and check tests.
 
 ## Re-check after a fix (#1025)
 A failed check does not wait for its next slot: while its status is `fail` it is also due 60 minutes after its last run (or after its own period, if that is shorter), until it passes. So a fix clears a daily check's alert within the hour, and the pass moves its card to Verify as usual. Cost: a failing slow check (e.g. `worker-setup-drift`, timeout 600 s) runs hourly instead of daily until fixed; other checks wait while it runs, as they already do at its slot.
 
-To clear it right away after a hand fix, run one check now: `python3 run-health-checks.py --run NAME`. It takes the same lock as the timer (waits if a timer pass is going), runs NAME with its timeout, auto-fix and card rules, prints the result and updates only NAME's entry in `health.json`. Exit 0 passed, 1 failed, 2 unknown NAME (`--list` shows the names). Tests: 30a-f in `tests/test_run_health_checks.sh`.
+To clear it right away after a hand fix, run one check now: `python3 run-health-checks.py --run NAME`. It takes the same lock as the clock job's pass (waits if a pass is going), runs NAME with its timeout, auto-fix and card rules, prints the result and updates only NAME's entry in `health.json`. Exit 0 passed, 1 failed, 2 unknown NAME (`--list` shows the names). Tests: 30a-f in `tests/test_run_health_checks.sh`.
 
 
 ## Timeout per check (#532)
@@ -43,7 +42,7 @@ The check `decisions-accepted` (every 24h, `checks/check-decisions-accepted.sh`)
 - `checks.conf`: the manifest (format in its header and in the runner's docstring).
 - `checks/`: the check scripts. Exit 0 = ok; the first output line is the reason shown in the card.
 - `run-health-checks.py`: the runner (stagger, timeout, lock, state).
-- `run-health-checks.{service,timer}`: the user timer.
+- No unit files: the clock job (fast lane) starts the runner (#2633).
 - `tests/test_run_health_checks.sh`: fake clock, checks and card.
 - `checks/take-app-page-shots-offline.sh`, `checks/capture-pages-over-cdp.py`: screenshots for `app-pages` (not checks themselves). `checks/take-app-page-shots.py`: the old Playwright version, unused, deleted when `app-pages` is turned on.
 
@@ -70,28 +69,14 @@ The check `decisions-accepted` (every 24h, `checks/check-decisions-accepted.sh`)
 
 Later PRs (see the plan): checks that use the FIX column.
 
-## Install (user timer, no root)
-```
-cd ~/claude-setup
-M=modules/monitoring/health-checks
-U=~/.config/systemd/user
-cp $M/run-health-checks.* $U/
-systemctl --user daemon-reload
-T=run-health-checks.timer
-systemctl --user enable --now $T
-```
-Check: `python3 $M/run-health-checks.py --list` shows each check and its minute; `journalctl --user -u run-health-checks` shows results.
+## Install (clock job, no root)
+The clock fast lane runs it (`modules/clock/user-jobs-fast.d/README.md`); nothing to install here. Check: `python3 $M/run-health-checks.py --list` shows each check and its minute; `journalctl --user -u run-health-checks-run` shows results.
 
 The P1 label must exist in the board repo (`gh label list`).
 
-PATH (#531): the unit sets `Environment=PATH=%h/.local/bin:...`. The runner opens cards with `tools/board`, which runs `gh` by bare name, and `gh` lives in `~/.local/bin`; systemd's default user PATH lacks it, so without the line every card fails with "gh: not found". Check: `systemctl --user show run-health-checks -p Environment` lists the PATH.
+PATH (#531): the clock job passes `PATH=$HOME/.local/bin:...` to the transient unit (`-E`). The runner opens cards with `tools/board`, which runs `gh` by bare name, and `gh` lives in `~/.local/bin`; systemd's default user PATH lacks it, so without the line every card fails with "gh: not found". Test: `tests/test_clock_job_run_health_checks.sh`.
 
 The check `login-alert-units` (every 5m, `checks/check-login-alert-units.sh`, #1095) fails when the VPN or SSH login-alert service has been in state `failed` for over 10 min. systemd resets the timestamps each timer run, so the check keeps its own first-seen-failed marker per unit under `~/.local/state/claude-setup/login-alert-failed-since/`. Tests: `tests/test_check_login_alert_units.sh`.
 
 ## Undo
-```
-T=run-health-checks.timer
-systemctl --user disable --now $T
-U=~/.config/systemd/user
-rm $U/run-health-checks.*
-```
+Delete `modules/clock/user-jobs-fast.d/run-health-checks` and its `.json`; the next tick no longer starts it. The installer's retired-units.d line removes an old installed timer.
