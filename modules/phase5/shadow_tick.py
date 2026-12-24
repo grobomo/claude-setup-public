@@ -128,6 +128,21 @@ def _read_tries(path):
         return {}
 
 
+def _rows_path(outbox_dir):
+    return outbox_dir.rstrip("/") + ".ledger-rows.json"
+
+
+def draft_order(items, rowed, closed, have):
+    """Items worth a draft, newest first (#2691). Skipped: already drafted
+    (key in have), already has a ledger row (id in rowed: the journal key
+    shadow-row-ID is taken, so a later row is a dropped repeat) or merged
+    into another item (the ledger gives it no row)."""
+    out = [(it, tx) for it, tx in items
+           if "item-%s" % it["id"] not in have and str(it["id"]) not in rowed
+           and not closed.get(it["id"], "").startswith("merged into")]
+    return sorted(out, key=lambda p: (p[0]["arrived"], p[0]["id"]), reverse=True)
+
+
 def tick(hub, db_path, outbox_dir, now, state=None):
     """Returns the list of new ledger rows ([] when the switch is not shadow)."""
     if live.cutover.get(live.PAIR, state) != "shadow":
@@ -137,21 +152,26 @@ def tick(hub, db_path, outbox_dir, now, state=None):
     tp = _tries_path(outbox_dir)
     tries, budget = _read_tries(tp), _max_drafts()
     tasks = {}  # item id -> hub reply task id
-    for item, text in items:
+    for item, _ in items:
         t = live.reply_task(hub, {"id": item["id"], "repo": item["repo"], "number": item["number"]}, now)
         tasks[item["id"]] = t["id"]
+    old = shadow.read_old(db_path)
+    closed = read_closed(db_path)
+    have = {x["task"] for x in box.drafts()}
+    rp = _rows_path(outbox_dir)
+    rowed = set(_read_tries(rp) or [])
+    for item, text in draft_order(items, rowed, closed, have):
         key = "item-%s" % item["id"]
-        if any(x["task"] == key for x in box.drafts()):
-            continue
-        if budget <= 0 or tries.get(key, 0) >= MAX_TRIES:
+        if budget <= 0:
+            break
+        if tries.get(key, 0) >= MAX_TRIES:
             continue
         free = low_ram()
         if free is not None:
             # No try is counted. The item stays undrafted, so the ledger
             # gets its "missing" row: the skip does not read clean (#2177).
             print("draft skipped: free RAM %d MB under %d MB" % (free, _min_ram_mb()))
-            budget = 0  # stop drafting for this tick
-            continue
+            break  # stop drafting for this tick
         budget -= 1  # cost rule: every attempt counts, failed or not
         # Count the try BEFORE the paid call: if systemd kills the tick
         # mid-call, the next tick must still see it (#2169).
@@ -161,9 +181,7 @@ def tick(hub, db_path, outbox_dir, now, state=None):
         d = make_draft(text)
         if d:
             box.send(key, "draft", d)
-    old = shadow.read_old(db_path)
     drafted = {x["task"] for x in box.drafts()}
-    closed = read_closed(db_path)
     # A merged item is closed as part of another item: the ledger gives it
     # no row (replies_shadow.old_kind), but its own deadline is over (#2688).
     handled = [i for i in tasks if old.get(i) is not None or "item-%s" % i in drafted
@@ -178,4 +196,8 @@ def tick(hub, db_path, outbox_dir, now, state=None):
         if st not in (200, 201):
             raise RuntimeError("hub refused the ledger row: %s" % st)
         new.append(r)
+        rowed.add(r["key"])
+    if new:
+        os.makedirs(os.path.dirname(rp) or ".", exist_ok=True)
+        write_atomic(rp, json.dumps(sorted(rowed)))
     return new
