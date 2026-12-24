@@ -2,13 +2,19 @@
 # report-fold-progress: for each "fold" row in wiki/inventory/timers.tsv
 # print "NAME<TAB>done|open<TAB>where" (#2551, part of #1728).
 # done = a job file NAME in modules/clock/jobs.d or user-jobs.d, or a
-# runner (run-cleanups.sh, checks.conf) mentions NAME as a whole word.
+# runner (run-cleanups.sh, checks.conf, run-security-checks.sh, ...) mentions NAME as a whole word.
 # Read-only; always exits 0. Env (tests): FOLD_ROOT = repo root.
 set -u
 R=${FOLD_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 tsv=$R/wiki/inventory/timers.tsv
 [ -r "$tsv" ] || { echo "no $tsv" >&2; exit 0; }
-runners="modules/monitoring/cleanups/run-cleanups.sh modules/monitoring/health-checks/checks.conf"
+runners="modules/monitoring/cleanups/run-cleanups.sh
+modules/monitoring/health-checks/checks.conf
+modules/monitoring/security-checks/run-security-checks.sh
+modules/claude/weekly-report/run-weekly-report.py
+modules/claude/continuous-work/run-queue-ask.sh
+modules/claude/continuous-work/run-secretary.sh
+modules/monitoring/ssh-login-alert/login-alerts.service"
 while IFS=$'\t' read -r unit mark _; do
   case $unit in '#'*|'') continue ;; esac
   [ "$mark" = fold ] || continue
