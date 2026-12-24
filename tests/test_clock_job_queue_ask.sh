@@ -30,8 +30,8 @@ for u in timer service; do
     || no "queue-ask.$u still there"
 done
 grep -qx 'queue-ask cleanups.timer 2528' \
-  "$C/retired-units.txt" && ok "retired" \
-  || no "not in retired-units.txt"
+  "$C/retired-units.d/queue-ask" && ok "retired" \
+  || no "not in retired-units.d"
 sed -n '/^  for n in/p' \
   "$C/install-continuous-work.sh" \
   | grep -qw queue-ask \

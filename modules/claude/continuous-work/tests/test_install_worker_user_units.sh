@@ -34,9 +34,10 @@ chk "changed service: copied + reload" 'grep -q "service v2" "$U/clean-own-tmp.s
 printf 'nope m/x\nevil ../../etc\n' >>"$T/repo/modules/claude/continuous-work/worker-user-units.txt"
 run
 chk "missing unit and bad path: FAIL lines, exit 0" 'grep -q "FAIL nope" "$T/out" && grep -q "FAIL bad line evil" "$T/out" && [ "$(cat "$T/rc")" = 0 ]'
-# #2548: retire units on retired-units.txt; others stay
-RL=$T/repo/modules/claude/continuous-work/retired-units.txt
-printf '# OLD NEW CARD\nold-job cleanups.timer 2548\n' >"$RL"
+# #2548: retire units named in retired-units.d; others stay
+RL=$T/repo/modules/claude/continuous-work/retired-units.d
+mkdir -p "$RL"; rm -f "$RL"/*
+printf 'old-job cleanups.timer 2548\n' >"$RL/old-job"
 sed -i '/^nope\|^evil/d' "$T/repo/modules/claude/continuous-work/worker-user-units.txt"
 for e in service timer; do echo x >"$U/old-job.$e"; echo y >"$U/keep-job.$e"; done
 run

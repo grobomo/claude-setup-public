@@ -5,7 +5,7 @@
 D=$(cd "$(dirname "$0")/.." && pwd)
 J=${J:-"$D/modules/clock/user-jobs.d"}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-R=$D/modules/claude/continuous-work/retired-units.txt
+R=$D/modules/claude/continuous-work/retired-units.d/manager-reminders
 P=0; F=0
 chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1))
   else echo "FAIL  $1"; F=$((F+1)); fi; }
