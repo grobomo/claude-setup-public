@@ -3,12 +3,14 @@
 # every tick with timeout 60, the job execs tools/file-manager-reminders,
 # the old unit pair is gone, and a tick of the job runs the tool offline.
 D=$(cd "$(dirname "$0")/.." && pwd)
-J=${J:-"$D/modules/clock/jobs.d"}
+J=${J:-"$D/modules/clock/user-jobs.d"}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+R=$D/modules/claude/continuous-work/retired-units.txt
 P=0; F=0
 chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1))
   else echo "FAIL  $1"; F=$((F+1)); fi; }
 chk "manifest exists" "[ -f '$J/manager-reminders.json' ]"
+chk "retired line manager-reminders" "grep -qx 'manager-reminders cleanups.timer 2527' $R"
 chk "manifest: every 1, timeout 60" \
   "python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m==dict(every=1,timeout=60) else 1)' '$J/manager-reminders.json'"
 chk "job is executable" "[ -x '$J/manager-reminders' ]"
