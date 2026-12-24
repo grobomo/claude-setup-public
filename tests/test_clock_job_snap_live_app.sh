@@ -9,8 +9,8 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 P=0; F=0
 chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1))
   else echo "FAIL  $1"; F=$((F+1)); fi; }
-chk "manifest: every 2, timeout 400" \
-  "python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m==dict(every=2,timeout=400) else 1)' '$J/snap-live-app.json'"
+chk "manifest: every 2, timeout 300" \
+  "python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m==dict(every=2,timeout=300) else 1)' '$J/snap-live-app.json'"
 chk "job is executable" "[ -x '$J/snap-live-app' ]"
 chk "target exists" "[ -f '$D/tools/snap-live-app' ]"
 chk "old service deleted" "[ ! -e '$D/modules/comms-app/snap-live-app.service' ]"
