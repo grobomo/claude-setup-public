@@ -1,0 +1,33 @@
+#!/bin/bash
+# retire-units.sh DIR UNIT_DIR: retire user units folded into another
+# timer (#2574, extends decision 0191). Each line of each file in DIR:
+# "OLD NEW CARD"; blank lines and "#" lines are skipped. An OLD that
+# is not ^[a-z0-9][a-z0-9-]*$ is refused ("refused NAME"). An OLD
+# whose OLD.timer or OLD.service is in UNIT_DIR is disabled
+# (SYSTEMCTL --user disable --now OLD.timer), both files are removed
+# and "OLD retired (#CARD)" is printed. daemon-reload runs once if
+# anything changed. Exit 1 only if a remove fails.
+# Env: SYSTEMCTL (default systemctl).
+set -u
+DIR=${1:?usage: retire-units.sh DIR UNIT_DIR}
+UD=${2:?usage: retire-units.sh DIR UNIT_DIR}
+SC=${SYSTEMCTL:-systemctl}
+rc=0 changed=0
+for f in "$DIR"/*; do
+  [ -f "$f" ] || continue
+  while read -r old _new card _rest; do
+    case "$old" in ''|'#'*) continue ;; esac
+    if ! [[ $old =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
+      echo "refused $old"; continue
+    fi
+    [ -e "$UD/$old.timer" ] || [ -e "$UD/$old.service" ] || continue
+    $SC --user disable --now "$old.timer" >/dev/null 2>&1 || true
+    if rm -f "$UD/$old.timer" "$UD/$old.service"; then
+      changed=1; echo "$old retired (#${card:-?})"
+    else
+      echo "remove failed: $old"; rc=1
+    fi
+  done <"$f"
+done
+[ $changed = 0 ] || $SC --user daemon-reload >/dev/null 2>&1 || true
+exit $rc

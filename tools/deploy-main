@@ -31,6 +31,9 @@
 #  7f #1216: run-after-deploy LAST NEW: each merged PR's "After deploy:"
 #    lines (snapshot kept in STATE_DIR; only bash tests/... or listed
 #    scripts); result on its card. Only warns, never rolls back.
+#  7g #2574: retire-units.sh retired-units.d UNIT_DIR: disable and
+#    remove each folded unit still installed; each line logged. Only
+#    warns, never rolls back.
 #  8 any failure: git reset --hard to the old commit, put the old
 #    units back, restart those services again, alarm
 # Alarm = a line in ALARM_FILE (read by the manager's tools) plus
@@ -551,6 +554,13 @@ fi
 ADP=${AFTER_DEPLOY_CMD:-$LIVE/tools/run-after-deploy}
 if [ -x "$ADP" ]; then
   STATE_DIR=$STATE_DIR "$ADP" "$last" "$new" >>"$LOG" 2>&1 || log "WARN after-deploy failed"
+fi
+# ---- 7g retire folded units in retired-units.d (#2574); warn only ----
+RU=$LIVE/modules/claude/continuous-work/retire-units.sh
+if [ -x "$RU" ]; then
+  ru_out=$("$RU" "${RU%/*}/retired-units.d" "$UNIT_DIR" 2>&1) \
+    || log "WARN retire-units failed"
+  while IFS= read -r l; do [ -z "$l" ] || log "$l"; done <<<"$ru_out"
 fi
 echo "$new" >"$LAST"
 log "deployed $last -> $new"
