@@ -486,14 +486,14 @@ Strangler, not big bang. Martin Fowler: "The alternative that my colleagues and 
 
 Not verified yet:
 
-- Which hooks fire under `claude -p` (docs summary only): Phase 0 spike.
+- Checked, result: all five tested events (SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop) fire under `claude -p` on 2.1.332, so a hook is not role-blind by itself and needs the role policy (RC3). Details: [claude-p-hooks-spike.md](../howto/claude-p-hooks-spike.md).
 - Whether a hook can trigger the 70k handoff under `claude -p`, and whether the per-run memory scope works for worker accounts: Phase 0 spike.
 - Which run cap works under our login: `--max-turns` is not in `claude --help` of 2.1.332, and `--max-budget-usd` is untested: Phase 0 spike.
 - How late GitHub scheduled workflows run, if one becomes the third watcher: Phase 7 sub-plan.
 - systemd start limits and `OnFailure=` details for oneshot timers: Phase 2 sub-plan.
 - Whether GitHub's merge queue works for this repo: Phase 5 sub-plan.
 - For the phone alerts (Phase 0 card): whether iOS needs a visible notification for every push (userVisibleOnly); whether the firewall must allow Apple's push service (a gsu run if so); whether the app port has a TLS certificate iOS trusts; pywebpush (after a global rule 6 review) or our own code on the distro's python3-cryptography.
-- Whether `claude -p` started from a root-owned system unit with `User=` finds its login (HOME, credentials) and stays inside its memory limit: Phase 2 sub-plan.
+- Checked in part, result: a user unit with `MemoryMax` and `WorkingDirectory` works, and a `claude -p` that stops at the login check peaks at 120-165 MB (a floor). The login is not proven either way: the test host had no login, so unit and shell failed alike. The root-owned system unit with `User=` was not run; its sudo plan waits for approval. Details: [claude-p-in-unit-spike.md](../howto/claude-p-in-unit-spike.md).
 - Reddit: thread titles only; the comments were not read.
 
 ## 17. Questions for the user (answered)
