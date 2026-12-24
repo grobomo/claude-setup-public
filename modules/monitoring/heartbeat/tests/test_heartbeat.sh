@@ -270,6 +270,10 @@ rm -f "$MS/secretary.db"; out=$(NOW=$((T1+960+14800)) mgr)
 check "60 secretary db gone: edit still happens, duty 3 unknown" '[[ "$out" == *"digest edited"* ]] && [[ "$(dbody)" == *"3. secretary queue"*unknown* ]]'
 hold; NOW=$((T1+20000)) mgr >/dev/null; kill $HP 2>/dev/null; wait $HP 2>/dev/null
 check "61 session back: digest state cleared with the alert" '[ ! -e $MS/manager-down-digest ] && [ ! -e $MS/manager-down-cap-mentioned ]'
+I=$D/install-heartbeat.sh
+check "62 installer no longer enables the manager timer (#2619)" '! grep -q "enable.*check-manager-session" "$I" && [ ! -e "$D/check-manager-session.timer" ] && [ ! -e "$D/check-manager-session.service" ]'
+check "63 installer disables the old timer" 'grep -q "disable --now check-manager-session.timer" "$I"'
+check "64 retired-units.d lists it" 'grep -q "^check-manager-session " "$D/../../claude/continuous-work/retired-units.d/check-manager-session"'
 unset BOARD
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

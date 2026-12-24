@@ -28,7 +28,7 @@ on GitHub.
   the runner is back. Missing or `none` (old sender, runner not
   installed): no alarm.
 - On the server (#304, decision 0054): `check-manager-session.py`
-  (timer, every 5 min) tests the Claude lock, like the watchdog. No
+  (timer retired in #2619) tests the Claude lock, like the watchdog. No
   manager session for more than 15 min (`DOWN_MAX_MIN`): one
   `claude-stuck` issue, closed when the session is back. GitHub's
   cron runs too rarely for this (twice a day in RCA #303). STOP-ALL
@@ -47,11 +47,9 @@ on GitHub.
 - `send-heartbeat.service`: runs the sender once.
 - `send-heartbeat.timer`: fires every 15 min.
 - `check-heartbeat.py`: runs on GitHub, opens an issue when the heartbeat is old.
-- `check-manager-session.py`: opens `claude-stuck` when no manager session runs for 15 min.
-- `check-manager-session.service`: runs that check once.
-- `check-manager-session.timer`: fires every 5 min.
+- `check-manager-session.py`: (no timer since #2619) opens `claude-stuck` when no manager session runs for 15 min.
 - `check-app-from-other-host`: asks the app's health URL from a second server.
-- `install-heartbeat.sh`: installs the sender and the session check.
+- `install-heartbeat.sh`: installs the sender; retires the old session-check timer.
 - `tests/`: the heartbeat and off-host check tests.
 
 ## First-time setup
@@ -127,8 +125,6 @@ Test: `bash tests/test_check_app.sh` (fake curl and gh).
 
     S="systemctl --user"
     T=send-heartbeat
-    $S disable --now $T.timer
-    T=check-manager-session
     $S disable --now $T.timer
 
 ## Tests

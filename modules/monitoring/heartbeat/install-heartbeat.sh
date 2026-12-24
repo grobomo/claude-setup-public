@@ -11,11 +11,10 @@
 # Steps: checks gh login and `systemctl --user`; creates the labels
 # `heartbeat` and `server-down`; finds or creates the heartbeat issue;
 # saves repo + issue number to ~/.config/claude-setup/heartbeat.env;
-# enables the timer and the on-server manager-session alarm (#304);
+# enables the timer; retires the old manager-session alarm (#2619);
 # sends one heartbeat now.
 # Undo:
 #   systemctl --user disable --now send-heartbeat.timer
-#   systemctl --user disable --now check-manager-session.timer
 # Screen text fits a 38-character-wide phone screen.
 set -eu
 LINE="======================================"
@@ -63,16 +62,16 @@ mkdir -p "$HOME/.config/claude-setup" "$HOME/.config/systemd/user"
 printf 'HEARTBEAT_REPO=%s\nHEARTBEAT_ISSUE=%s\nHEARTBEAT_WORKFLOW=check-heartbeat.yml\n' \
   "$REPO" "$N" > "$HOME/.config/claude-setup/heartbeat.env"
 cp "$HERE/send-heartbeat.service" "$HERE/send-heartbeat.timer" \
-  "$HERE/check-manager-session.service" \
-  "$HERE/check-manager-session.timer" \
   "$HOME/.config/systemd/user/"
 systemctl --user daemon-reload
 systemctl --user enable --now send-heartbeat.timer >/dev/null 2>&1 \
   || fail "Could not enable the timer."
 echo "timer enabled (every 15 min)"
-systemctl --user enable --now check-manager-session.timer \
-  >/dev/null 2>&1 || fail "Could not enable" "check-manager-session.timer"
-echo "manager alarm on (every 5 min)"
+# #2619: the manager session is retired; drop the old alarm timer.
+systemctl --user disable --now check-manager-session.timer \
+  >/dev/null 2>&1 || true
+rm -f "$HOME/.config/systemd/user/check-manager-session.timer" \
+  "$HOME/.config/systemd/user/check-manager-session.service"
 # #1870: the off-host app check is a health check now; drop the old timer.
 systemctl --user disable --now check-app-from-other-host.timer \
   >/dev/null 2>&1 || true
