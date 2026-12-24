@@ -37,3 +37,5 @@ jobs:
       - run: python3 -I tools/build-wiki-index.py --check  # #1428
       - run: bash tests/test_check_plan_phases.sh  # #1075
       - run: bash tools/check-plan-phases --strict # #1075
+      - run: bash tests/test_check_wiki_code_width.sh  # #2767
+      - run: bash tools/check-wiki-code-width  # #2767
