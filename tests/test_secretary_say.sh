@@ -507,16 +507,15 @@ b=$(rows 7 o/r); out=$(PRSTATE=OPEN $S say '#7' "$(printf 'fix\n%s' "$M")" 2>&1)
 check "OPEN PR: queued and .ok removed" '[ ! -e "$REVIEW_DIR/pr-7-abc.ok" ] && [ "$(rows 7 o/r)" = "$((b+1))" ]'
 
 # #2138: a deny-list word in a reply to a non-board repo is refused
-b=$(rows 5 x/y)
+export b; b=$(rows 5 o/r)
 out=$(PII_DENYLIST=secretword-xyz $S say 'x/y#5' "see SecretWord-XYZ/board" 2>&1); rc=$?
-check "P1 deny-list word to a public repo refused (#2138)" '[ $rc -ne 0 ] && [ "$(rows 5 x/y)" = "$b" ]'
+check "P1 deny-list word to a public repo refused (#2138)" '[ $rc -ne 0 ] && [ "$(rows 5 x/y)" = 0 ]'
 check "P2 error shows only the masked word" 'echo "$out" | grep -q "sec\.\.\." && ! echo "$out" | grep -qi secretword-xyz'
-b=$(rows 5 o/r)
 out=$(PII_DENYLIST=secretword-xyz $S say '#5' "see secretword-xyz/board" 2>&1); rc=$?
 check "P3 same text to the board repo posts" '[ $rc -eq 0 ] && [ "$(rows 5 o/r)" = "$((b+1))" ]'
 out=$(PII_DENYLIST=secretword-xyz $S say 'x/y#5' "a secretword-xyzzy word" 2>&1)
 check "P4 whole words only" '[ "$(rows 5 x/y)" = 1 ]'
-out=$(PII_DENYLIST= $S say 'x/y#5' "no list here" 2>&1); rc=$?
+out=$(PII_DENYLIST='' $S say 'x/y#5' "no list here" 2>&1); rc=$?
 check "P5 no deny-list: warn and post" '[ $rc -eq 0 ] && echo "$out" | grep -q "no deny-list" && [ "$(rows 5 x/y)" = 2 ]'
 
 echo "passed $pass, failed $fail"
