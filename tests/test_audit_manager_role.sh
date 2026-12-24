@@ -72,6 +72,24 @@ check "open issue off the board: FAIL names it" '[ $rc = 1 ] && [ "$out" = "FAIL
 echo '[{"number":1},{"number":2}]' > "$T/issues.json"
 run "[$(card 1 Now '[]' null $OLD),$(card 2 Done '[]' null $OLD)]"
 check "all open issues on the board: ok" '[ $rc = 0 ] && [ "$out" = "ok: 2 cards checked" ]'
+# #2653: login-alert issues are log issues, not cards (real board reader)
+printf 'REPO=o/r\n' > "$T/lb.env"
+printf 'ALERT_REPO=o/r\nALERT_ISSUE=44\n' > "$T/vpn.env"
+printf 'ALERT_REPO=other/x\nALERT_ISSUE=1\n' > "$T/ssh.env"
+cat > "$T/board2" <<STUB
+#!/bin/sh
+[ "\$1" = cards-json ] && cat "$T/cards.json"
+[ "\$1" = log-issues ] || exit 0
+exec env BOARD_CONFIG=$T/lb.env ALERT_ENVS=$T/vpn.env:$T/ssh.env REFLECT_ENV=$T/none python3 -I $ROOT/tools/board log-issues
+STUB
+chmod +x "$T/board2"
+echo '[{"number":1},{"number":44}]' > "$T/issues.json"
+BOARD=$T/board2 run "[$(card 1 Now '[]' null $OLD)]"
+check "#2653 alert issue in the board repo: no FAIL #44" '[ $rc = 0 ] && ! echo "$out" | grep -q "FAIL #44"'
+printf 'ALERT_REPO=other/x\nALERT_ISSUE=44\n' > "$T/vpn.env"
+BOARD=$T/board2 run "[$(card 1 Now '[]' null $OLD)]"
+check "#2653 alert issue in another repo: FAIL #44" '[ $rc = 1 ] && echo "$out" | grep -q "^FAIL #44"'
+echo '[]' > "$T/issues.json"
 export ISSUES=false
 run "[]"
 check "unreadable issue list: exit 2, message" '[ $rc = 2 ] && echo "$out" | grep -q "cannot read open issues"'

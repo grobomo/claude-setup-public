@@ -187,7 +187,7 @@ FULL = False
 # #1167: sync-now skips its reads when one ended this recently with the same inputs
 SYNC_COALESCE = float(os.environ.get("BOARD_SYNC_COALESCE", "60")) if gh_limit.ENABLED else 0.0
 SYNC_STAMP = os.path.join(gh_limit.DIR, "sync-now.stamp")
-READ_ONLY = ("cards-json", "list", "news", "lint", "tag", "is-open", "qa-due", "--help", "-h")
+READ_ONLY = ("cards-json", "list", "news", "lint", "tag", "is-open", "qa-due", "log-issues", "--help", "-h")
 # #276: every speaker tag tools/secretary may post (its SPEAKERS);
 # a comment starting with one is ours, not the user's.
 # #299: plus the workers, [L3 claude2] .. [L3 claude9].
@@ -1652,11 +1652,32 @@ REFLECT_ENV = os.environ.get("REFLECT_ENV", os.path.expanduser(
     "~/.config/claude-setup/daily-reflection.env"))
 
 
+ALERT_ENVS = os.environ.get("ALERT_ENVS") or ":".join(
+    os.path.expanduser("~/.config/claude-setup/" + n) for n in
+    ("vpn-login-alert.env", "ssh-login-alert.env"))
+
+
+def alert_issues(repo):
+    """#2653: ALERT_ISSUE of the login-alert env files (ALERT_ENVS,
+    colon list) when their ALERT_REPO is REPO."""
+    out = set()
+    for path in ALERT_ENVS.split(":"):
+        try:
+            with open(path) as f:
+                kv = dict(l.strip().split("=", 1) for l in f if "=" in l)
+        except OSError:
+            continue
+        n = kv.get("ALERT_ISSUE", "").strip().strip("'\"")
+        if kv.get("ALERT_REPO", "").strip().strip("'\"") == repo and n.isdigit():
+            out.add(n)
+    return out
+
+
 def log_issues(repo):
     """#786: numbers of the log issues (REFLECTION_ISSUE, SIGNALS_ISSUE
-    in the daily-reflection env file) in REPO. They are not cards: no
-    QA watch, no auto-close."""
-    out = set()
+    in the daily-reflection env file, and the login-alert issues, #2653)
+    in REPO. They are not cards: no QA watch, no auto-close."""
+    out = alert_issues(repo)
     try:
         with open(REFLECT_ENV) as f:
             for line in f:
@@ -2537,12 +2558,14 @@ def main(a):
         b.list(a[1:])
     elif cmd == "cards-json" and len(a) == 1:
         b.cards_json()
+    elif cmd == "log-issues" and len(a) == 1:
+        print("\n".join(sorted(log_issues(b.c["REPO"]), key=int)))
     elif cmd == "news" and len(a) == 1:
         news(b)
     elif cmd == "lint" and len(a) == 1:
         lint(b)
     else:
-        die("usage: board now|add|ensure|move|sync-now|agent|verify|block|qa-due|qa-close|qa-backfill|qa-note|qa-noted|archive-done|list|cards-json|news|lint (board --help)", 2)
+        die("usage: board now|add|ensure|move|sync-now|agent|verify|block|qa-due|qa-close|qa-backfill|qa-note|qa-noted|archive-done|list|cards-json|log-issues|news|lint (board --help)", 2)
     return 0
 
 

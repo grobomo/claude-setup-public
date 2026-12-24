@@ -19,7 +19,8 @@ Rules (wiki/plans/more-workers.md step 7):
      no blocked) and not touched since the flag was never triaged
   3. every open issue in the board REPO has a board card (#617): an
      issue made with raw `gh issue create` is off the board, so board
-     verify/move fail on it until `board adopt N`
+     verify/move fail on it until `board adopt N`. Log issues (reflection,
+     login alerts: `board log-issues`, #2653) are not cards: skipped
 
 Weekly section (#1134, plan manager-duties.md card G): after the
 result, the manager's hand duties of the last 7 days from the ledger
@@ -105,6 +106,21 @@ def open_issues():
     if r.returncode:
         raise ValueError(r.stderr.strip()[:200])
     return [int(i["number"]) for i in json.loads(r.stdout)]
+
+
+def log_issue_numbers():
+    """#2653: log issues (reflection, login alerts) are not cards. Asks
+    the board's own reader (`board log-issues`): no second list. An
+    unreadable answer means none."""
+    cmd = shlex.split(os.environ.get("BOARD") or os.path.join(HERE, "board"))
+    try:
+        r = subprocess.run(cmd + ["log-issues"], capture_output=True,
+                           text=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        return set()
+    if r.returncode:
+        return set()
+    return {int(w) for w in r.stdout.split() if w.isdigit()}
 
 
 def audit(cards, flags, issues=()):
@@ -216,7 +232,7 @@ def main():
         return 2
     flags = last_flags(os.environ.get("FLAGS")
                        or os.path.join(STATE, "worker-flags.jsonl"))
-    fails = audit(cards, flags, issues)
+    fails = audit(cards, flags, set(issues) - log_issue_numbers())
     print("\n".join(fails) if fails else f"ok: {len(cards)} cards checked")
     report = duty_report() + refusal_report()
     if report:
