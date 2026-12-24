@@ -1,0 +1,36 @@
+#!/bin/bash
+# Spike (#2717): which run caps does `claude -p` accept and enforce?
+# Reads `claude --help`, then runs tiny `claude -p` calls (a few cents).
+# Prints one line per cap: NAME: in-help=yes|no result=accepted|rejected|enforced|not-enforced
+# Env: CLAUDE=claude (command), SPIKE_TIMEOUT=60 (seconds per run).
+CL=${CLAUDE:-claude}
+TO=${SPIKE_TIMEOUT:-60}
+HELP=$($CL --help 2>&1)
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+inhelp() { if grep -q -- "$1" <<<"$HELP"; then echo yes; else echo no; fi; }
+# run LABEL ARGS...: runs claude -p with ARGS, keeps output and rc
+run() { timeout "$TO" "$CL" -p "$@" >"$TMP/out" 2>&1 </dev/null; echo $?; }
+
+# 1. --max-turns: a prompt that needs a tool call, capped at 1 turn.
+H=$(inhelp --max-turns)
+rc=$(run "Run the shell command: echo hi. Then say done." --max-turns 1)
+if grep -qi 'not logged in' "$TMP/out"; then r=unverified-not-logged-in
+elif grep -qiE 'unknown option|unrecognized' "$TMP/out"; then r=rejected
+elif grep -qiE 'max.turns|reached' "$TMP/out"; then r=enforced
+elif [ "$rc" = 0 ]; then r=accepted; else r=rejected; fi
+echo "--max-turns: in-help=$H result=$r rc=$rc"
+
+# 2. --max-budget-usd: tiny budget must stop the run.
+H=$(inhelp --max-budget-usd)
+rc=$(run "Say ok." --max-budget-usd 0.0001)
+if grep -qi 'not logged in' "$TMP/out"; then r=unverified-not-logged-in
+elif grep -qiE 'unknown option|unrecognized' "$TMP/out"; then r=rejected
+elif grep -qiE 'budget' "$TMP/out"; then r=enforced
+elif [ "$rc" = 0 ]; then r=not-enforced; else r=rejected; fi
+echo "--max-budget-usd: in-help=$H result=$r rc=$rc"
+
+# 3. timeout wrapper: 1 second must kill the run (rc 124).
+rc=$(TO=1 run "Write 500 words about trees.")
+if [ "$rc" = 124 ]; then r=enforced; else r=not-enforced; fi
+echo "timeout: in-help=n/a result=$r rc=$rc"
