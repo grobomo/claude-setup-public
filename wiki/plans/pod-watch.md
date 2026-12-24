@@ -21,6 +21,7 @@ Main host and VPS watch each other: what exists today, moved onto the peers list
 
 ## Phases
 1. Two-node MVP (above): peers list with main host and VPS, plus the two-temp-dir test.
+   Status: built: pod-beat and deadman-record (#2791), per-peer check and status line (#2793), choke-point page (#2798), how-to wiki/howto/set-up-pod-watch.md (#2804). Open: the end-to-end two-node test (sibling card) and the check-pod-peers warning (#2803).
 2. Quadlet spike (see Later), after phase 1 runs as normal services.
 3. Quorum check, once 3+ nodes run.
 
