@@ -53,4 +53,32 @@ echo $((st - 110)) >"$T/s2/d.stamp"
 run2
 t "failed job due after RETRY" '[ "$(runs d)" = 2 ]'
 t "passing job still not due after RETRY" '[ "$(runs e)" = 1 ]'
+# #2655: the 15-min lane starts detached, so the 1-min lane never waits
+printf '#!/bin/sh\nexit 1\n' >"$T/sysctl"
+cat >"$T/sdrun" <<F
+#!/bin/bash
+printf '%s\n' "\$@" >"$T/sdrun.args"
+while [ \$# -gt 0 ] && [ "\$1" != /usr/bin/flock ]; do shift; done
+setsid "\$@" >/dev/null 2>&1 </dev/null &
+F
+chmod +x "$T/sysctl" "$T/sdrun"
+cat >"$T/j3" <<J
+lane 900 25m sleep 20
+fast 60 5s touch $T/fast.ran
+J
+run3() { SYSTEMCTL=$T/sysctl SYSTEMD_RUN=$T/sdrun CLEANUPS_DETACH=lane CLEANUPS_STATE=$T/s3 CLEANUPS_JOBS=$T/j3 bash "$D/run-cleanups.sh" 2>&1; }
+s0=$SECONDS; out=$(run3); el=$((SECONDS - s0)); export el out
+t "lane sleeping 20 s: run returns in under 5 s" '[ $el -lt 5 ]'
+t "job after the lane ran" '[ -f "$T/fast.ran" ]'
+t "lane went through systemd-run --no-block" 'grep -qx -- --no-block "$T/sdrun.args"'
+t "lane capped by RuntimeMaxSec=25m" 'grep -qx RuntimeMaxSec=25m "$T/sdrun.args"'
+t "lane unit is lane-run, under flock -n" 'grep -qx -- --unit=lane-run "$T/sdrun.args" && grep -qx -- -n "$T/sdrun.args"'
+t "default detaches clock-user-jobs" 'grep -q "CLEANUPS_DETACH-clock-user-jobs}" "$D/run-cleanups.sh"'
+pkill -f "flock -n $T/s3/lane.lock" 2>/dev/null
+printf '#!/bin/sh\nexit 0\n' >"$T/sysctl"; rm -f "$T/sdrun.args"
+echo 1 >"$T/s3/lane.stamp"; out=$(run3)
+t "lane still active: skipped with one line" '[ ! -f "$T/sdrun.args" ] && printf "%s\n" "$out" | grep -qx "cleanups: lane still running, skipped"'
+printf 'slow 60 1m sleep 31\n' >"$T/j4"
+out=$(CLEANUPS_STATE=$T/s4 CLEANUPS_JOBS=$T/j4 bash "$D/run-cleanups.sh" 2>&1)
+t "job over 30 s prints name and seconds" 'printf "%s\n" "$out" | grep -qE "^cleanups: job slow took 3[1-3] s$"'
 exit $fail
