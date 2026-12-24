@@ -9,11 +9,9 @@ Turns outside state into hub objects. Part of #1728. Plans: wiki/plans/rebuild-p
 - `import_board.py`: one-time import of a board export file into hub tasks; a second run changes nothing.
 - `follow.py`: board catch-up, one-way follower and import-from-export; reads the board with `gh api` (read only).
 - `verify.py`: compares the open board cards with the hub tasks and prints each mismatch.
-- `follow.service.draft`: draft one-shot unit for one follower pass; not installed here.
-- `follow.timer.draft`: draft timer that runs that unit every 5 minutes; not installed here.
 
 ## How it is started
-Nothing here runs by itself. `ingest.py` and `import_board.py` are run by hand or by a role. The two draft units are installed by the Phase 5 unit installer (a manager step), so the follower is a timer only after that.
+Nothing here runs by itself. `ingest.py` and `import_board.py` are run by hand or by a role. The follower runs as the fast-lane clock job `board-follow` (modules/clock/user-jobs-fast.d, #2650); no timer.
 
 ## How to check it works
 - `python3 -I tests/ingest/test_ingest.py`

@@ -102,24 +102,6 @@ class T(unittest.TestCase):
         self.assertEqual(open(st).read().strip(), "2026-12-21T11:00:00Z")
         self.assertEqual(self.verify([card(7, u="2026-12-21T11:00:00Z")]), [])
 
-    def test_units_verify(self):
-        if not shutil.which("systemd-analyze"):
-            self.skipTest("no systemd-analyze")
-        d = tempfile.mkdtemp(dir=self.tmp)
-        for u in ("follow.service", "follow.timer"):
-            shutil.copy(os.path.join(ROOT, "modules", "ingest", u + ".draft"), os.path.join(d, "board-follow" + u[6:]))
-        # --user verify must never see the real runtime dir: it replaces
-        # $XDG_RUNTIME_DIR/systemd/private and kills `systemctl --user` (#1814, lesson 41).
-        real = os.path.join(os.environ.get("XDG_RUNTIME_DIR", ""), "systemd", "private")
-        before = os.stat(real).st_ino if os.path.exists(real) else None
-        env = {k: v for k, v in os.environ.items() if k != "DBUS_SESSION_BUS_ADDRESS"}
-        env["XDG_RUNTIME_DIR"] = tempfile.mkdtemp(dir=self.tmp)
-        r = subprocess.run(["systemd-analyze", "verify", "--man=no", "--user", os.path.join(d, "board-follow.timer"),
-                            os.path.join(d, "board-follow.service")], capture_output=True, text=True, env=env)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        after = os.stat(real).st_ino if os.path.exists(real) else None
-        self.assertEqual(before, after, "real user manager socket was replaced")
-
 
 if __name__ == "__main__":
     unittest.main()
