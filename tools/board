@@ -1262,6 +1262,22 @@ class Board:
                 f"board verify {number} --test FILE (what to open, what to "
                 "expect, reply ok|problem; no commands: I run checks "
                 "myself, #440)", 2)
+        # #2698: a gsu card waits in Pending approval for the user's tap;
+        # verify of its PR must not take it out (#2690 left it in 49 s).
+        if self._status is None:
+            self._found = (number, self.find(number, rank=True))
+        it = getattr(self, "_found", None)
+        it = it[1] if it and it[0] == number else None
+        if it is not None and it.get("status") == "Pending approval":
+            kept = steps_on_main(number)
+            if kept is None:
+                print(f"#{number}: cannot read wiki/queue/{number}.steps on "
+                      "origin/main; moving to Verify", file=sys.stderr)
+            elif kept:
+                self._found = None
+                print(f"#{number} stays in Pending approval: "
+                      f"wiki/queue/{number}.steps on main")
+                return
         self.move(number, "Verify", say=False)
         due = int(time.time() + qa_hours() * 3600)
         qa_set(number, (due, " ".join(note.split())))
@@ -1840,6 +1856,23 @@ def qa_due():
         if now - since >= step:
             h = max(0, round((now - start) / 3600))
             print(f"#{n} QA note due ({h} h in): {note}".rstrip(": "))
+
+
+def steps_on_main(number):
+    """#2698: True if wiki/queue/N.steps is on origin/main (the lookup of
+    tools/steps-to-pending --scan); None if origin/main cannot be read."""
+    repo = os.environ.get("BOARD_QUEUE_REPO") or os.path.join(  # tests
+        os.path.dirname(os.path.realpath(__file__)), "..")
+    try:
+        if subprocess.run(["git", "-C", repo, "rev-parse", "-q", "--verify",
+                           "origin/main^{commit}"], capture_output=True
+                          ).returncode != 0:
+            return None
+        return subprocess.run(["git", "-C", repo, "cat-file", "-e",
+                               f"origin/main:wiki/queue/{number}.steps"],
+                              capture_output=True).returncode == 0
+    except OSError:
+        return None
 
 
 def queue_hint(number):
