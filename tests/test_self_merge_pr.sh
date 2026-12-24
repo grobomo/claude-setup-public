@@ -53,6 +53,7 @@ case "\$1 \$2" in
   "api repos/"*/status) cat "$T/status.json" ;;
   "api repos/"*/pulls/[0-9]*) sed 's/^{/{"title":"#286 x",/' "$T/pr.json"; if [ -f "$T/view.err" ]; then cat "$T/view.err" >&2; exit 1; fi ;;
   "pr view") python3 -I -c 'import json,sys;t=open(sys.argv[1]).read();d=json.loads(t) if t.startswith("{") else 0;print(json.dumps({"state":d["state"].upper(),"headRefOid":d["head"]["sha"]}) if d else t)' "$T/pr.json" ;;
+  "api repos/"*/commits/*) cat "$T/commit.json" 2>/dev/null || echo '{"commit":{"committer":{"date":"2020-01-01T00:00:00Z"}}}' ;;
   "api user") cat "$T/login" ;;
   "api --paginate") case "\$4" in */comments*) cat "$T/issuecomments.json" 2>/dev/null || echo "[[]]" ;; *check-runs*) cat "$T/runs.json" ;; *) cat "$T/files.json" ;; esac ;;
   "pr merge") exit \$(cat "$T/merge.rc") ;;
@@ -107,7 +108,7 @@ reset; go 12
 t "green: exit 0" '[ $rc = 0 ]'
 t "green: merged" 'grep -q "^merged: PR 12" <<<"$out"'
 t "green: squash + head pinned" 'grep -qx "pr merge 12 -R o/p --squash --match-head-commit $H" "$T/gh.log"'
-t "green: five gates ok (#2541 card-blocked)" '[ "$(grep -c "^gate .*: ok" <<<"$out")" = 5 ]'
+t "green: six gates ok (#2584 send-back)" '[ "$(grep -c "^gate .*: ok" <<<"$out")" = 6 ]'
 t "green: review got REPO" 'grep -qx "12 REPO=o/p" "$T/review.args"'
 t "green: names the grade" 'grep -q "grade-worker-pr 12" <<<"$out"'
 
@@ -317,6 +318,15 @@ t "#2204 newest [L4 claude] comment is not a send-back: merged" '[ $rc = 0 ] && 
 echo 'junk' >"$T/issuecomments.json"; go --owner claude7 --saved-review 12
 t "#2204 comments unreadable: not merged" '[ $rc = 2 ] && grep -q "cannot read the PR comments" <<<"$out"'
 rm -f "$T/issuecomments.json"
+# #2584: no .ok (worker path): send-back vs head commit date
+cd_() { echo '{"commit":{"committer":{"date":"'"$1"'"}}}' >"$T/commit.json"; }
+wk() { reset; w2; rm -f "$RD"/*; unset REVIEW_GATE; }
+wk; cd_ 2026-12-22T19:00:00Z
+sb '[L4 claude] ok' 2026-12-22T18:00:00Z 2026-12-22T19:06:51Z; go --owner claude7 --saved-review 12
+t "#2584 worker PR, send-back newer than head: not merged" '[ $rc = 1 ] && ! merged && grep -q "sent PR 12 back" <<<"$out"'
+cd_ 2026-12-22T19:10:00Z; go --owner claude7 --saved-review 12
+t "#2584 push after the send-back: merged" '[ $rc = 0 ] && merged'
+rm -f "$T/issuecomments.json" "$T/commit.json"; export REVIEW_GATE=block
 # owner: chown needs root, so run the gate with getuid faked
 nmr; okf; out=$(python3 -c 'import os,runpy,sys; u=os.getuid()+1; os.getuid=lambda:u; sys.argv=sys.argv[1:]; runpy.run_path(sys.argv[0], run_name="__main__")' "$SM" --owner claude7 --saved-review 12 2>&1); rc=$?
 t "#606 .ok owned by another uid: not merged" '[ $rc = 1 ] && ! merged'

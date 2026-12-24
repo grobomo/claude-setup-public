@@ -53,6 +53,7 @@ Env: PR_REPO, else PUBLIC_REPO (env, then board.env); never
 REPO, which is the board's card repo (#714), REVIEW_DIR (default
 ~/.local/state/claude-setup/auto-reviews, as review-worker-pr).
 """
+import calendar
 import hashlib
 import pwd
 import json
@@ -288,16 +289,29 @@ def manager_ok(n, head):
         first = f.readline(200).strip()
     if first != f"manager-ok #{n} {head}":
         return False
-    gate_send_back(n, st.st_mtime)  # #2204
+    OK_MTIME[n] = st.st_mtime  # #2204: gate_send_back reads it later
     return True
 
 
 SEND_BACK = "<!-- manager: changes -->"
+OK_MTIME = {}  # PR number -> mtime of its valid .ok file
 
 
-def gate_send_back(n, ok_mtime):
-    """#2204: refuse when the newest "[L4 claude]" comment of the PR
-    ends with the changes marker and is newer than the .ok file. This
+def head_date(repo, head):
+    """Committer date of the head commit as epoch seconds (#2584)."""
+    try:
+        d = json.loads(gh("api", f"repos/{repo}/commits/{head}"))
+        s = d["commit"]["committer"]["date"]
+        return calendar.timegm(time.strptime(s, "%Y-%m-%dT%H:%M:%SZ"))
+    except (ValueError, KeyError, TypeError):
+        raise Stop(2, "cannot read the head commit date (#2584)")
+
+
+def gate_send_back(n, repo, head):
+    """#2204, #2584: refuse when the newest "[L4 claude]" comment of
+    the PR ends with the changes marker and is newer than the cut: the
+    later of the head commit date and a valid .ok file's mtime. Runs
+    on every path, last before the merge. This
     covers an .ok written after a send-back by a review that began
     before it (PR 1873). Comments unreadable: refuse (fail closed)."""
     repo = (os.environ.get("PR_REPO") or os.environ.get("PUBLIC_REPO")
@@ -317,8 +331,11 @@ def gate_send_back(n, ok_mtime):
         return
     last = max(mine, key=lambda c: c.get("created_at") or "")
     body = (last.get("body") or "").strip()
-    cut = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ok_mtime))
-    if body.endswith(SEND_BACK) and (last.get("created_at") or "") > cut:
+    if not body.endswith(SEND_BACK):
+        return
+    cut = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(
+        max(head_date(repo, head), OK_MTIME.get(n, 0))))
+    if (last.get("created_at") or "") > cut:
         raise Stop(1, f"the manager sent PR {n} back ({last.get('created_at')})"
                    " after its OK; approve the new head again (#2204)")
 
@@ -398,6 +415,8 @@ def main(a):
         if held:
             raise Stop(1, held)
         print("gate card-blocked: ok")
+        gate_send_back(n, repo, head)  # #2584: last gate, every path
+        print("gate send-back: ok")
         gh("pr", "merge", n, "-R", repo, "--squash",
            "--match-head-commit", head)
         if tier_p:
