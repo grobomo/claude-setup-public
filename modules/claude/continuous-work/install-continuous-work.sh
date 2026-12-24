@@ -30,7 +30,7 @@
 #    and claude-wake.service + .timer: every 2 min, wake an idle Claude
 #    when the user wrote on the board (wake-idle-claude.sh); and
 #    (office-watchdog is a health check since #1890);
-#    task-line-writer.service + .timer (every 5 min: task line from
+#    (task-line-writer is a clock user job since #2590: task line from
 #    the manager transcript, one Haiku call when it changed, #545);
 #    (sweep-needs-you is a clock job since #2525; it flags the manager when
 #    "Needs you" asks pile up, #575); queue-ask (now a clock job, #2528)
@@ -158,7 +158,7 @@ if [ "$CMD" = install ]; then
   mkdir -p "$U"
   # the unit runs the script from wherever this module lives
   ROOT=$(cd "$HERE/../../.." && pwd)
-  for n in claude-work claude-wake secretary github-review task-line-writer cleanups ux-walk-trigger ci-health qa-notes claude-route-now claude-merge-sweep claude-flow; do
+  for n in claude-work claude-wake secretary github-review cleanups ux-walk-trigger ci-health qa-notes claude-route-now claude-merge-sweep claude-flow; do
     D=$HERE
     [ "$n" = cleanups ] && D=$ROOT/modules/monitoring/cleanups
     sed -e "s|%h/claude-setup/modules/claude/continuous-work|$HERE|" \
@@ -186,7 +186,7 @@ if [ "$CMD" = install ]; then
   done
   systemctl --user daemon-reload
   mkdir -p "$HOME/.local/bin"; ln -sfn "$HERE/start-work" "$HOME/.local/bin/start-work"
-  for n in claude-work claude-wake secretary github-review task-line-writer cleanups ux-walk-trigger ci-health qa-notes claude-route-now claude-merge-sweep claude-flow; do
+  for n in claude-work claude-wake secretary github-review cleanups ux-walk-trigger ci-health qa-notes claude-route-now claude-merge-sweep claude-flow; do
     systemctl --user enable --now "$n.timer" >/dev/null 2>&1
     echo "timer $n: $(systemctl --user is-enabled "$n.timer") / $(systemctl --user is-active "$n.timer")"
   done
