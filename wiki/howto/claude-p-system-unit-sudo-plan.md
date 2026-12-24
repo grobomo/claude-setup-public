@@ -5,6 +5,10 @@ Part of #1728 (master plan section 16, phase 2). This page is only a plan. Nothi
 
 Placeholders: `USER` is the user who did `claude /login`; `UID` is its numeric id. Replace both before running.
 
+## Run it from the approval queue (#2782)
+
+Steps 3, 4, 6 and 7 are one fixed root script, [modules/runner/probe-claude-p-system-unit.sh](../../modules/runner/probe-claude-p-system-unit.sh), queued as [wiki/queue/2782.steps](../queue/2782.steps): gsu installs it by sha256 and runs it for the worker user. It prints the 1G lines, the 64M oom-kill line and "PROBE OK", and always cleans up the unit. It writes no /tmp output file, so step 8 is not needed. The steps below stay as the by-hand version.
+
 ## What is created and removed
 
 - Created: one transient unit `plan-claude-p.service` (in memory under `/run/systemd/transient/`, no file under `/etc`). `--collect` removes it when it ends.
@@ -34,13 +38,14 @@ Placeholders: `USER` is the user who did `claude /login`; `UID` is its numeric i
 4. One run under the system unit.
    Variables keep each line short.
    ```
+   T=/tmp/plan-claude-p.out
    P='-p User=USER -p MemoryMax=1G'
    W='-p WorkingDirectory=/home/USER'
    C=/usr/bin/claude
-   sudo systemd-run --wait --pipe \
-     --collect --unit=plan-claude-p \
-     $P $W $C -p 'Say OK.' \
-     | tee /tmp/plan-claude-p.out
+   O='--wait --pipe --collect'
+   N=--unit=plan-claude-p
+   R="sudo systemd-run $O $N $P $W"
+   $R $C -p 'Say OK.' | tee $T
    ```
    Why: the same call a deployed service would make. Check: `OK`, then `Memory peak:` and `Finished with result: success`. The output is also saved in `/tmp/plan-claude-p.out`.
 

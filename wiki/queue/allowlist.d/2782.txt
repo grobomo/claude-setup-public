@@ -1,0 +1,2 @@
+# claude -p system unit probe (#2782): pinned by wiki/queue/2782.steps.
+/usr/local/sbin/claude-probe-claude-p-unit
