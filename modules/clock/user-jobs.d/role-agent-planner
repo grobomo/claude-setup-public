@@ -1,0 +1,9 @@
+#!/bin/bash
+# Clock user job (#2611): the planner role agent tops up the worker backlog from plans (refill-backlog-from-plans.py, #999), every 30 min.
+# Was role-agent-planner.timer. Runs from the role-agents dir because gh finds the repo from the working dir (#1006).
+here=$(cd "$(dirname "$0")" && pwd)
+r=$here/../../claude/role-agents
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+mkdir -p "$HOME/.cache"
+cd "$r" || exit 1
+exec /usr/bin/flock -n "$HOME/.cache/role-agent-planner-run.lock" /usr/bin/python3 -I "$r/refill-backlog-from-plans.py" --apply

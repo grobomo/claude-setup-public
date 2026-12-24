@@ -12,8 +12,7 @@ One bullet per file or folder here.
 - `file-role-cards.py`: files a role agent's cards on the board (Filing below).
 - `install-role-agents.sh`: installs and uninstalls the units (First-time setup).
 - `refill-backlog-from-plans.py`: the planner, no LLM (Planner below).
-- `role-agent-planner.service`: runs the planner once.
-- `role-agent-planner.timer`: starts the planner every 30 min.
+- The planner runs from the clock (`modules/clock/user-jobs.d/role-agent-planner`, every 30 min, #2611); its old service and timer are gone.
 - `roles/`: the prompt of each role (`ci.md`, `ux.md`, `example.md`).
 - `run-role-agent.py`: the runner with memory (Runner below).
 - `tests/`: the shell tests named in each section.
@@ -31,7 +30,7 @@ sh install-role-agents.sh
 ```
 
 1. `--dry-run` prints what it would do and changes nothing.
-2. The install copies the 2 units (role-agent-planner, .service + .timer; watch-ci-failures and role-agent-ci run from `ci-health.timer` since #1889 and finish-deploy-requests from the clock since #2529 (`modules/clock/jobs.d/finish-deploy-requests`, every tick), and an install over an old setup disables their old timers) to `~/.config/systemd/user/`, rewriting the script path to this checkout, runs `systemctl --user daemon-reload`, then `enable --now` on the timer.
+2. The install writes no units since #2611 (the planner runs from the clock; watch-ci-failures and role-agent-ci run from `ci-health.timer` since #1889 and finish-deploy-requests from the clock since #2529 (`modules/clock/jobs.d/finish-deploy-requests`, every tick), and an install over an old setup disables and removes the old planner and other timers), then runs `systemctl --user daemon-reload` when it removed any.
 3. Run twice: the second run changes no file and does not reload.
 4. It refuses while `STATE_DIR/STOP-ALL` exists.
 
@@ -172,7 +171,7 @@ Leak check: `sh tests/test_no_temp_leak.sh` runs `tests/test_run_role_agent.sh` 
 
 ## Planner (`refill-backlog-from-plans.py`, #999, no LLM)
 
-Keeps the worker backlog from running dry (phase 5 of wiki/plans/auto-refill-queue.md). Every 30 min (`role-agent-planner.timer`):
+Keeps the worker backlog from running dry (phase 5 of wiki/plans/auto-refill-queue.md). Every 30 min (clock job `role-agent-planner`):
 
 1. Skips while `STOP-ALL` exists, or within 25 min of its last run (the trigger's 30 min cooldown minus 5 min slack, so the 30 min timer is not skipped every other tick, #1077; stamp `STATE_DIR/roles/planner/last-run`).
 2. Counts open backlog entries: wiki/plans/backlog.md plus `STATE_DIR/backlog-planner.md`, minus the `backlog:<id>` keys tools/file-standing-card recorded. At 2x the worker count (roster lines, else 1) or more: nothing to do.
