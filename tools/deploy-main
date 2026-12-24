@@ -33,7 +33,8 @@
 #    scripts); result on its card. Only warns, never rolls back.
 #  7g #2574: retire-units.sh retired-units.d UNIT_DIR: disable and
 #    remove each folded unit still installed; each line logged. Only
-#    warns, never rolls back.
+#    warns, never rolls back. Runs before 7d, so a "Live check:"
+#    line can test that the units are gone.
 #  8 any failure: git reset --hard to the old commit, put the old
 #    units back, restart those services again, alarm
 # Alarm = a line in ALARM_FILE (read by the manager's tools) plus
@@ -535,6 +536,13 @@ UXW=${UX_WALK_CMD:-$LIVE/tools/file-ux-walk-card}
 if [ -x "$UXW" ] && echo "$files" | grep -q '^modules/comms-app/'; then
   "$UXW" --deploy-check >>"$LOG" 2>&1 || log "WARN ux-walk check failed"
 fi
+# ---- 7g retire folded units in retired-units.d (#2574); warn only; before 7d ----
+RU=$LIVE/modules/claude/continuous-work/retire-units.sh
+if [ -x "$RU" ]; then
+  ru_out=$("$RU" "${RU%/*}/retired-units.d" "$UNIT_DIR" 2>&1) \
+    || log "WARN retire-units failed"
+  while IFS= read -r l; do [ -z "$l" ] || log "$l"; done <<<"$ru_out"
+fi
 # ---- 7d live checks from the PR bodies (#1139); warn only ----
 LCK=${LIVE_CHECK_CMD:-$LIVE/tools/run-live-checks}
 if [ -x "$LCK" ]; then
@@ -554,13 +562,6 @@ fi
 ADP=${AFTER_DEPLOY_CMD:-$LIVE/tools/run-after-deploy}
 if [ -x "$ADP" ]; then
   STATE_DIR=$STATE_DIR "$ADP" "$last" "$new" >>"$LOG" 2>&1 || log "WARN after-deploy failed"
-fi
-# ---- 7g retire folded units in retired-units.d (#2574); warn only ----
-RU=$LIVE/modules/claude/continuous-work/retire-units.sh
-if [ -x "$RU" ]; then
-  ru_out=$("$RU" "${RU%/*}/retired-units.d" "$UNIT_DIR" 2>&1) \
-    || log "WARN retire-units failed"
-  while IFS= read -r l; do [ -z "$l" ] || log "$l"; done <<<"$ru_out"
 fi
 echo "$new" >"$LAST"
 log "deployed $last -> $new"
