@@ -14,7 +14,7 @@ cat > "$T/gh" <<'F'
 case "$1" in
 run) echo '[{"name":"unit-tests","conclusion":"failure"}]' ;;
 pr) if [ "$4" = open ]; then echo '[{"number":8,"title":"#12 (part of #10) broken","statusCheckRollup":[{"conclusion":"FAILURE"}]}]'; else echo '[{"number":5,"title":"#11 fresh change (part of #10)","mergedAt":"2026-12-20T08:00:00Z"},{"number":4,"title":"old one","mergedAt":"2026-12-10T08:00:00Z"}]'; fi ;;
-issue) echo '[{"number":13,"title":"done lately (part of #10)","closedAt":"2026-12-20T09:00:00Z"},{"number":14,"title":"old closed (part of #10)","closedAt":"2026-12-01T09:00:00Z"}]' ;;
+issue) if [ "$2" = view ]; then echo "Rebuild plan"; exit; fi; echo '[{"number":13,"title":"done lately (part of #10)","closedAt":"2026-12-20T09:00:00Z"},{"number":14,"title":"old closed (part of #10)","closedAt":"2026-12-01T09:00:00Z"}]' ;;
 esac
 F
 cat > "$T/board" <<'F'
@@ -68,7 +68,7 @@ if grep -q "last deadline: 12-17 three days back (met, 3 d ago)" <<<"$P10"; then
 if grep -q "status: now 0, queued 1, verify 1, closed 24h 1" <<<"$P10"; then ok "project status counts" 0; else ok "project status counts" 1; fi
 if grep -q "problems: red PR 8" <<<"$P10"; then ok "project problem" 0; else ok "project problem" 1; fi
 if grep -q "changes: PR 5" <<<"$P10"; then ok "project change" 0; else ok "project change" 1; fi
-if grep -q "^- quiet: #20" <<<"$OUT"; then ok "quiet project listed" 0; else ok "quiet project listed" 1; fi
+if grep -q "^- quiet: [0-9]* .*#20" <<<"$OUT"; then ok "quiet project listed" 0; else ok "quiet project listed" 1; fi
 if grep -q "^- #21 " <<<"$OUT"; then ok "far deadline keeps project" 0; else ok "far deadline keeps project" 1; fi
 O23=$($P --dry-run --now 2026-12-23T12:00)
 P28=$(sed -n '/^- #1728/,/^  problems/p' <<<"$O23")
@@ -124,6 +124,28 @@ O4=$(STATE_DIR=$S2 BRIEF_BOARD=$T/board2 $P --dry-run --now $NOW | sed -n '/== P
 if [ "$(grep -m1 '^- #' <<<"$O4")" = "- #1728 Late project" ]; then ok "deadline project first" 0; else ok "deadline project first" 1; fi
 if grep -q "^- quiet: .*#90" <<<"$O4"; then ok "verify-only is quiet" 0; else ok "verify-only is quiet" 1; fi
 if grep -q "^- +7 more: #118 #119 #120 #121 #122 #123 #124$" <<<"$O4"; then ok "more line names cut cards" 0; else ok "more line names cut cards" 1; fi
+
+# #2572: caps, closed alone, title from gh
+cat > "$T/gh3" <<'F'
+#!/bin/bash
+case "$1" in
+run) echo '[]' ;;
+pr) if [ "$4" = open ]; then echo '[]'; else
+  for i in $(seq 501 530); do printf '%s{"number":%d,"title":"x (part of #50)","mergedAt":"2026-12-20T08:00:00Z"}' "$([ $i = 501 ] && echo '[' || echo ,)" $i; done; echo ']'; fi ;;
+issue) if [ "$2" = view ]; then [ "$3" = 50 ] && echo "Parent from gh" || exit 1; exit; fi
+  echo '[{"number":61,"title":"a","closedAt":"2026-12-20T09:00:00Z"},{"number":62,"title":"b","closedAt":"2026-12-20T09:00:00Z"},{"number":63,"title":"c","closedAt":"2026-12-20T09:00:00Z"},{"number":64,"title":"k (part of #65)","closedAt":"2026-12-20T09:00:00Z"}]' ;;
+esac
+F
+{ echo '#!/bin/bash'; for i in $(seq 700 739); do echo "echo \"#$i [Queued] q$i\""; done; } > "$T/board3"
+chmod +x "$T/gh3" "$T/board3"
+S3=$T/state3 && mkdir -p "$S3"
+O5=$(STATE_DIR=$S3 BRIEF_GH=$T/gh3 BRIEF_BOARD=$T/board3 $P --dry-run --now $NOW | sed -n '/== Projects/,/== Problems/p')
+if grep -q "changes: PR 501, PR 502, PR 503, PR 504, PR 505, +25 more$" <<<"$O5"; then ok "changes capped at 5" 0; else ok "changes capped at 5" 1; fi
+if grep -q "^- quiet: 40 #700 .* #709 +30 more$" <<<"$O5"; then ok "quiet: count plus 10" 0; else ok "quiet: count plus 10" 1; fi
+if grep -q "^- closed alone: #61 #62 #63$" <<<"$O5" && ! grep -q "^- #6[123] " <<<"$O5"; then ok "closed alone one line" 0; else ok "closed alone one line" 1; fi
+if grep -q "^- #50 Parent from gh$" <<<"$O5"; then ok "title from gh" 0; else ok "title from gh" 1; fi
+if grep -q "^- #65$" <<<"$O5"; then ok "gh fails: number only" 0; else ok "gh fails: number only" 1; fi
+if ! awk 'length>300' <<<"$O5" | grep -q .; then ok "no line over 300" 0; else ok "no line over 300" 1; fi
 
 rm "$STATE_DIR/daily-briefing.last"
 printf '#!/bin/bash\nexit 1\n' > "$T/sec"

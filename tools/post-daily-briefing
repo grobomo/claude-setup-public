@@ -155,6 +155,24 @@ def gather(now):
 
 
 PROJ_CAP = 20  # project blocks; sec_projects names the cut ones (#2562)
+CHG_CAP, NUM_CAP = 5, 10  # PRs on a changes line; numbers on quiet/closed alone (#2572)
+
+
+def capped(items, cap):
+    """First cap items, then '+N more' (#2572: keep a line phone-short)."""
+    items = list(items)
+    if len(items) > cap:
+        return items[:cap] + ["+%d more" % (len(items) - cap)]
+    return items
+
+
+def gh_title(n):
+    """Title of card n by one gh issue view; '' if that fails (#2572)."""
+    try:
+        return run(cmd_of("BRIEF_GH", "gh") + ["issue", "view", n, "-R", board_repo(),
+                                              "--json", "title", "-q", ".title"], timeout=20).strip()
+    except Exception:
+        return ""
 
 
 def sec_projects(now):
@@ -195,12 +213,15 @@ def sec_projects(now):
     for w, t, d, c in all_deadlines():
         if c:
             blk(proj(str(c)))["dl"].append((w, t, d))
-    out, quiet, shown = [], [], []
+    out, quiet, shown, alone = [], [], [], []
     for k in P:
         b = P[k]
         # #2562: only last-24 h work or a child in Now makes a project active.
         active = b["now"] or b["closed"] or b["prs"] or b["red"]
         future = sorted(x for x in b["dl"] if x[0] >= now and not x[2])
+        if b["closed"] == [k] and not (b["now"] or b["prs"] or b["red"] or future):
+            alone.append(k)  # #2572: its own close is its only event
+            continue
         if not (active or future):
             quiet.append(k)
             continue
@@ -211,7 +232,7 @@ def sec_projects(now):
     for _, k, future in shown[:PROJ_CAP]:
         b = P[k]
         past = sorted((x for x in b["dl"] if x[0] < now), reverse=True)
-        ttl = titles.get(k, ("", ""))[1]
+        ttl = titles.get(k, ("", ""))[1] or gh_title(k)
         ls = [("#%s %s" % (k, ttl)).rstrip(" ?")]
         ls.append("  status: now %d, queued %d, verify %d, closed 24h %d" % (
             len(b["now"]), len(b["queued"]), len(b["verify"]), len(b["closed"])))
@@ -224,13 +245,15 @@ def sec_projects(now):
         else:
             ls.append("  last deadline: none")
         ls.append("  problems: " + (", ".join("red PR %s" % n for n in b["red"]) or "none"))
-        ls.append("  changes: " + (", ".join("PR %s" % n for n in b["prs"]) or "none"))
+        ls.append("  changes: " + (", ".join(capped(("PR %s" % n for n in b["prs"]), CHG_CAP)) or "none"))
         out.append("\n".join(ls))
     cut = [k for _, k, _ in shown[PROJ_CAP:]]
     if cut:
         out.append("+%d more: %s" % (len(cut), " ".join("#" + k for k in cut)))
+    if alone:
+        out.append("closed alone: " + " ".join(capped(("#" + k for k in sorted(alone, key=int)), NUM_CAP)))
     if quiet:
-        out.append("quiet: " + " ".join("#" + k for k in sorted(quiet, key=int)))
+        out.append("quiet: %d " % len(quiet) + " ".join(capped(("#" + k for k in sorted(quiet, key=int)), NUM_CAP)))
     return out
 
 
