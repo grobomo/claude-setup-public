@@ -8,12 +8,10 @@ verify.py with --since T0. Only a verify with zero mismatches writes T0 to the s
 (dir 700, file 600, temp file then rename), which is what `follow.py follow` reads. A state file that
 already exists: stop, change nothing. --dry-run prints counts and writes nothing (no hub call).
 Exit 0 = done, 1 = refused or mismatch or error (no state file), 2 = catch-up churn (no state file).
-The column is added in this file's reader: follow.read_board has none, so the plain follower
-would see column None (see the README note)."""
+The column comes from follow.read_board (board cards-json), the one reader the follower and verify share."""
 import argparse
 import json
 import os
-import subprocess
 import sys
 import time
 
@@ -29,23 +27,9 @@ def now_iso():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
-def columns(board_cmd):
-    """card number -> column (Status), from `board cards-json` (a read)."""
-    r = subprocess.run(board_cmd.split() + ["cards-json"], capture_output=True, text=True)
-    if r.returncode != 0:
-        raise import_board.HubError("board cards-json: %s" % r.stderr.strip()[:200])
-    return {c["number"]: c.get("status") for c in json.loads(r.stdout or "[]")}
-
-
 def make_reader(board_cmd):
-    """follow.read_board plus the column; same call shape as read_board(repo, since=None)."""
-    def reader(repo, since=None):
-        cards = follow.read_board(repo, since)
-        cols = columns(board_cmd)
-        for c in cards:
-            c["column"] = cols.get(c["number"])
-        return cards
-    return reader
+    """follow.read_board with the board command bound; same call shape as read_board(repo, since=None)."""
+    return lambda repo, since=None: follow.read_board(repo, since, board_cmd)
 
 
 def write_private(path, text):

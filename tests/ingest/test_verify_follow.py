@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for modules/ingest/verify.py and follow.py (#1803). Run: python3 -I tests/ingest/test_verify_follow.py
 Uses the hub stub and an in-process board reader (no gh). Env INGEST_DIR: a mutated copy."""
+import json
 import os
 import shutil
 import socket
@@ -101,6 +102,69 @@ class T(unittest.TestCase):
         follow.follow(self.sock, "R", st, reader=lambda r, s: [card(7, u="2026-12-21T11:00:00Z")])
         self.assertEqual(open(st).read().strip(), "2026-12-21T11:00:00Z")
         self.assertEqual(self.verify([card(7, u="2026-12-21T11:00:00Z")]), [])
+
+    # --- #2687: the one reader gives the real column (fake gh + fake board on PATH) ---
+    def fake_tools(self, issues, cols):
+        d = tempfile.mkdtemp(dir=self.tmp)
+        iss, brd = os.path.join(d, "issues.json"), os.path.join(d, "cards.json")
+        with open(iss, "w") as f:
+            json.dump(issues, f)
+        with open(brd, "w") as f:
+            json.dump([{"number": n, "status": c} for n, c in cols.items()], f)
+        gh = os.path.join(d, "gh")
+        with open(gh, "w") as f:
+            f.write("#!/bin/sh\ncat %s\n" % iss)
+        os.chmod(gh, 0o755)
+        bd = os.path.join(d, "board")
+        with open(bd, "w") as f:
+            f.write("#!/bin/sh\ncat %s\n" % brd)
+        os.chmod(bd, 0o755)
+        old = os.environ["PATH"]
+        os.environ["PATH"] = d + ":" + old
+        self.addCleanup(os.environ.__setitem__, "PATH", old)
+        return bd
+
+    def raw(self, n, u, labels=("P1",)):
+        return {"number": n, "title": "card %d" % n, "state": "open", "updated_at": u,
+                "created_at": "2026-12-20T00:00:00Z", "labels": [{"name": x} for x in labels]}
+
+    def hub_col(self, n):
+        return follow.hub_view(self.sock)[n]["column"]
+
+    def test_read_board_has_column_and_none_when_absent(self):
+        bd = self.fake_tools([self.raw(1, "2026-12-21T09:00:00Z"), self.raw(2, "2026-12-21T09:00:00Z")], {1: "Now"})
+        got = {c["number"]: c["column"] for c in follow.read_board("R", None, bd)}
+        self.assertEqual(got, {1: "Now", 2: None})
+
+    def tick(self, bd, st):
+        follow.follow(self.sock, "R", st, board_cmd=bd)
+
+    def test_changed_card_still_in_now_keeps_now_after_tick(self):
+        bd = self.fake_tools([self.raw(1, "2026-12-21T09:00:00Z")], {1: "Now"})
+        follow.apply(self.sock, follow.read_board("R", None, bd))
+        bd = self.fake_tools([self.raw(1, "2026-12-21T11:00:00Z", ("P0",))], {1: "Now"})
+        st = os.path.join(self.tmp, "st1")
+        with open(st, "w") as f:
+            f.write(T0 + "\n")
+        self.tick(bd, st)
+        v = follow.hub_view(self.sock)[1]
+        self.assertEqual((v["column"], v["priority"]), ("Now", "P0"))
+
+    def test_card_moved_now_to_verify_journals_verify(self):
+        bd = self.fake_tools([self.raw(1, "2026-12-21T09:00:00Z")], {1: "Now"})
+        follow.apply(self.sock, follow.read_board("R", None, bd))
+        bd = self.fake_tools([self.raw(1, "2026-12-21T11:00:00Z")], {1: "Verify"})
+        st = os.path.join(self.tmp, "st2")
+        with open(st, "w") as f:
+            f.write(T0 + "\n")
+        self.tick(bd, st)
+        self.assertEqual(self.hub_col(1), "Verify")
+
+    def test_verify_no_diff_right_after_clean_import(self):
+        bd = self.fake_tools([self.raw(1, "2026-12-21T09:00:00Z"), self.raw(2, "2026-12-21T09:00:00Z")], {1: "Now", 2: "Queued"})
+        follow.apply(self.sock, follow.read_board("R", None, bd))
+        self.assertEqual(verify.verify(self.sock, "R", T0, reader=lambda r: follow.read_board(r, None, bd),
+                                       log=self.lines.append), [])
 
 
 if __name__ == "__main__":

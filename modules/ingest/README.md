@@ -8,7 +8,7 @@ Turns outside state into hub objects. Part of #1728. Plans: wiki/plans/rebuild-p
 - `promises.py`: pure parser for "Deadline: WHAT by HH:MM" lines in a reply; used by `ingest.py`.
 - `import_board.py`: one-time import of a board export file into hub tasks; a second run changes nothing.
 - `follow.py`: board catch-up, one-way follower and import-from-export; reads the board with `gh api` (read only).
-- `board_day1.py`: the day-1 import in one run (`tools/import-board-to-hub`): takes T0, reads the open cards and their columns, runs `import_board`, the `follow` catch-up and `verify`, and only after a clean verify writes T0 to the follower's state file; an existing state file stops it. The column comes from its own reader, because `follow.read_board` has none (a follower pass still sees column None: follow-up on #1728).
+- `board_day1.py`: the day-1 import in one run (`tools/import-board-to-hub`): takes T0, reads the open cards and their columns, runs `import_board`, the `follow` catch-up and `verify`, and only after a clean verify writes T0 to the follower's state file; an existing state file stops it. The column comes from `follow.read_board` (`board cards-json`), the one reader the follower, verify and this tool share (#2687).
 - `verify.py`: compares the open board cards with the hub tasks and prints each mismatch.
 
 ## How it is started

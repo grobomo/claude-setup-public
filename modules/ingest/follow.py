@@ -46,8 +46,17 @@ def card_of(issue):
             "created_at": issue.get("created_at", issue["updated_at"])}
 
 
-def read_board(repo, since=None):
-    """All issues (open only, or every state changed since T0), every page."""
+def columns(board_cmd):
+    """card number -> column (Status), from `board cards-json` (one read; the REST issue has no column)."""
+    r = subprocess.run(board_cmd.split() + ["cards-json"], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise HubError("board cards-json: %s" % r.stderr.strip()[:200])
+    return {c["number"]: c.get("status") for c in json.loads(r.stdout or "[]")}
+
+
+def read_board(repo, since=None, board_cmd="board"):
+    """All issues (open only, or every state changed since T0), every page, each with its real
+    column from `board cards-json`. A card the board has no column for keeps None (#2687)."""
     q = "state=open" if since is None else "state=all&since=%s" % since
     out, page = [], 1
     while True:
@@ -58,8 +67,12 @@ def read_board(repo, since=None):
         items = json.loads(r.stdout or "[]")
         out += [card_of(i) for i in items if "pull_request" not in i]
         if len(items) < PAGE:
-            return out
+            break
         page += 1
+    cols = columns(board_cmd)
+    for c in out:
+        c["column"] = cols.get(c["number"])
+    return out
 
 
 def changed_since(cards, since):
@@ -127,13 +140,13 @@ def catchup(sock, repo, since, reader=read_board, passes=MAX_PASSES, log=print):
     raise Churn("board churning: still changing after %d catch-up passes" % passes)
 
 
-def follow(sock, repo, state_file, reader=read_board):
+def follow(sock, repo, state_file, reader=read_board, board_cmd="board"):
     """One follower tick: catch up from the newest updated_at seen last tick."""
     try:
         since = open(state_file).read().strip()
     except OSError:
         raise HubError("no state file %s: write the import T0 into it first" % state_file)
-    cards = reader(repo, since)
+    cards = reader(repo, since, board_cmd=board_cmd) if reader is read_board else reader(repo, since)
     catchup(sock, repo, since, reader=lambda r, s: cards)
     newest = max([since] + [c["updated_at"] for c in cards], key=ts)
     with open(state_file + ".tmp", "w") as f:
@@ -148,6 +161,7 @@ def main(argv=None):
     ap.add_argument("--repo")
     ap.add_argument("--since", help="T0, ISO UTC, e.g. 2026-12-21T10:00:00Z")
     ap.add_argument("--state-file")
+    ap.add_argument("--board-cmd", default="board", help="command that answers `cards-json`")
     ap.add_argument("--export", help="import mode: a JSON file {cards: [issue...]}")
     a = ap.parse_args(argv)
     try:
@@ -156,9 +170,9 @@ def main(argv=None):
                 got = apply(a.socket, [card_of(i) for i in json.load(f)["cards"]])
             print("import: %d changed" % len(got))
         elif a.mode == "catchup":
-            catchup(a.socket, a.repo, a.since)
+            catchup(a.socket, a.repo, a.since, reader=lambda r, s: read_board(r, s, a.board_cmd))
         else:
-            follow(a.socket, a.repo, a.state_file)
+            follow(a.socket, a.repo, a.state_file, board_cmd=a.board_cmd)
     except Churn as e:
         print("FAIL follow.py: %s" % e, file=sys.stderr)
         return 2
