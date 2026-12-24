@@ -9,12 +9,12 @@
 # this job returns at once. Same-named unit still running, or
 # the flock held: the tick is skipped.
 here=$(cd "$(dirname "$0")" && pwd)
-r=$here/../..
+r=$(cd "$here/../.." && pwd)
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 mkdir -p "$HOME/.cache"
 # SYSTEMD_RUN: tests only
 exec "${SYSTEMD_RUN:-/usr/bin/systemd-run}" --user --quiet --collect \
-  --no-block --unit=ci-health-run \
+  --no-block --unit=ci-health-run --setenv=PATH \
   --working-directory="$r/claude/role-agents" \
   /usr/bin/flock -n "$HOME/.cache/ci-health-run.lock" \
   /bin/bash "$r/claude/continuous-work/run-ci-health.sh"

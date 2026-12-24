@@ -30,14 +30,10 @@ mkdir -p "$T/home" "$T/modules/clock/user-jobs.d" "$T/modules/runner"
 cp "$J/planner-run" "$T/modules/clock/user-jobs.d/"
 printf 'import sys\nopen("%s/argv","w").write(" ".join(sys.argv[1:]))\n' \
   "$T" > "$T/modules/runner/start-planner-run"
-cat > "$T/sdr" <<'SDR'
-#!/bin/bash
-echo "$@" > "$STUB_ARGS"
-while [ "${1#--}" != "$1" ]; do shift; done
-exec "$@"
-SDR
+# fake systemd-run with the real rules (#2713)
+cp "$R/tests/lib/fake-systemd-run" "$T/sdr"
 chmod +x "$T/sdr"
-HOME=$T/home STUB_ARGS=$T/args SYSTEMD_RUN=$T/sdr \
+HOME=$T/home STUB_ARGS=$T/args STUB_PATH=$T/upath SYSTEMD_RUN=$T/sdr \
   "$T/modules/clock/user-jobs.d/planner-run" >/dev/null 2>&1
 grep -q -- '--user' "$T/args" && grep -q -- '--no-block' "$T/args" \
   && grep -q -- '--unit=planner-run-run' "$T/args" \
@@ -46,5 +42,7 @@ grep -q -- '--user' "$T/args" && grep -q -- '--no-block' "$T/args" \
 [ "$(cat "$T/argv" 2>/dev/null)" = "--p0 1728" ] \
   && ok "starter run with --p0 1728" || no "starter args"
 [ -e "$T/home/.cache/planner-run.lock" ] && ok "lock used" || no "no lock"
+grep -qx "$T/home/.local/bin:.*" "$T/upath" 2>/dev/null \
+  && ok "unit PATH has ~/.local/bin" || no "unit PATH lacks ~/.local/bin"
 [ $fail = 0 ] && echo PASS || echo FAILED
 exit $fail
