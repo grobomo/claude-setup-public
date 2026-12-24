@@ -1,5 +1,5 @@
 #!/bin/sh
-# install-sudo-audit-github-record.sh v2 (#107: also retires plans that ran)
+# install-sudo-audit-github-record.sh v3 (#2571: retry is a clock job)
 # Sets up the GitHub record of gsu runs for your user (no root):
 # a systemd user path unit runs post-sudo-audits-to-github.sh whenever
 # claude-sudo-window writes a new audit, and once now (catches up).
@@ -58,22 +58,13 @@ PathChanged=$ST/sudo-audits
 [Install]
 WantedBy=default.target
 EOF
-# Retry: the path unit fires only on a NEW audit file, so a failed post
-# (e.g. GitHub rate limit) would wait for the next gsu run (seen
-# 2026-12-06: 4 h, card #60). Hourly re-run; posted audits are skipped.
-cat > "$UD/$N.timer" <<EOF
-[Unit]
-Description=Retry unposted gsu run audits hourly
-
-[Timer]
-OnCalendar=hourly
-RandomizedDelaySec=5min
-
-[Install]
-WantedBy=timers.target
-EOF
+# Retry (#2571): the path unit fires only on a NEW audit file, so a failed
+# post would wait for the next gsu run. The clock user job
+# modules/clock/user-jobs.d/claude-sudo-audit-post re-runs it hourly
+# (every 4 ticks); the old hourly timer is removed here.
+sc disable --now "$N.timer" 2>/dev/null || true
+rm -f "$UD/$N.timer"
 sc daemon-reload
 sc enable --now "$N.path"
-sc enable --now "$N.timer"
 sc start "$N.service" || echo "first run failed: journalctl --user -u $N"
 echo "installed: $N.path watches $ST/sudo-audits"

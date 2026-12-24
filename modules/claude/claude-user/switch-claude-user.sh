@@ -15,7 +15,7 @@
 set -u
 UNITS=${UNITS:-"claude-work.timer claude-wake.timer secretary.timer
 github-review.timer claude-usage-report.timer claude-code-verify.timer
-claude-sudo-audit-post.path claude-sudo-audit-post.timer comms-app.service
+claude-sudo-audit-post.path comms-app.service
 weekly-report.timer login-alerts.timer render-private-wiki.timer
 save-personal-configs.timer send-heartbeat.timer"}
 LINE="======================================"

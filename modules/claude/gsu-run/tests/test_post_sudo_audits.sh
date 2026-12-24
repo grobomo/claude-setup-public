@@ -92,7 +92,7 @@ out=$(UNIT_DIR=$T/units CONFIG=$T/new.env sh "$I" 2>&1); rc=$?
 check "13 installer without repo or config: usage" '[ $rc -eq 2 ] && [ ! -e $T/units ]'
 out=$(UNIT_DIR=$T/units CONFIG=$T/new.env sh "$I" OWNER/REPO 2>&1); rc=$?
 check "14 installer: config, units, path enabled" '[ $rc -eq 0 ] && grep -qx "REPO=OWNER/REPO" $T/new.env && grep -q "PathChanged=$STATE_DIR/sudo-audits" $T/units/claude-sudo-audit-post.path && grep -q "ExecStart=/bin/sh $HERE/post-sudo-audits-to-github.sh" $T/units/claude-sudo-audit-post.service && grep -q "enable --now claude-sudo-audit-post.path" $T/systemctl.log'
-check "14b hourly retry timer installed and enabled" 'grep -qx "OnCalendar=hourly" $T/units/claude-sudo-audit-post.timer && grep -q "enable --now claude-sudo-audit-post.timer" $T/systemctl.log'
+check "14b no timer written or enabled (clock job, #2571)" '[ ! -e $T/units/claude-sudo-audit-post.timer ] && ! grep -q "enable --now claude-sudo-audit-post.timer" $T/systemctl.log'
 check "15 service PATH has the folder of gh" 'grep -q "Environment=PATH=$T/bin:" $T/units/claude-sudo-audit-post.service'
 out=$(UNIT_DIR=$T/units CONFIG=$T/new.env sh "$I" undo 2>&1); rc=$?
 check "16 undo: units gone, config kept" '[ $rc -eq 0 ] && [ ! -e $T/units/claude-sudo-audit-post.path ] && [ ! -e $T/units/claude-sudo-audit-post.timer ] && [ -e $T/new.env ]'

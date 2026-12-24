@@ -51,7 +51,9 @@ while read -r old _new card _; do
   case $old in ''|'#'*|*/*|*..*) continue ;; esac
   [ -f "$U/$old.timer" ] || continue
   $SC --user disable --now "$old.timer" >/dev/null 2>&1 || true
-  if rm -f "$U/$old.timer" "$U/$old.service"; then
+  # a unit with a .path still needs its .service (#2571)
+  if rm -f "$U/$old.timer" &&
+     { [ -e "$U/$old.path" ] || rm -f "$U/$old.service"; }; then
     changed=1; echo "user-units: $old retired (#$card)"
   else
     echo "user-units: FAIL $old: remove"
