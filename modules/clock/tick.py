@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """tick (#1762, plan rebuild-phase-2 step 1): one clock tick against the hub.
 
-usage: tick.py          env: HUB_SOCK (Unix socket), HUB_TOKEN (default "clock"), HUB_MIRROR (mirror file, optional)
+usage: tick.py          env: HUB_SOCK (Unix socket), HUB_TOKEN (default "clock"), HUB_MIRROR (mirror file, optional),
+                        CLOCK_STATE_DIR (tick-state.json, #2692), CLOCK_TICK_BUDGET (seconds, default 150)
 Exit 0 tick done, 1 hub down or hub error (so OnFailure= fires, step 2).
 
 tick(hub, mirror=None) does, in order: record a tick journal entry, read hub
@@ -9,8 +10,14 @@ time, scan pending deadlines, send each reminder whose threshold is crossed.
 Time comes only from GET /time (contract rule 5), never the local clock.
 "One reminder per threshold" comes from the Idempotency-Key, not from memory:
 a repeated or replayed tick sends nothing new.
+
+State (#2692): with state_dir, tick-state.json keeps the deadline start times,
+the last event id read and the keys the hub already answered, so a tick reads
+only newer events and skips calls already made. No file or a bad one: read all
+events as before. budget (seconds) stops sending once used; the next tick sends
+the rest (the unit limit is 3 min).
 """
-import http.client, json, os, socket, sys
+import http.client, json, os, socket, sys, time
 import sys as _sys
 _sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hub"))
 import client_env  # noqa: E402  the account token and socket (#2649)
@@ -61,63 +68,132 @@ def _pct(t):
     return int(round(t * 100))
 
 
-def _created_times(hub):
-    """deadline id -> hub time of its deadline.created event (the contract has no created_at)."""
-    out, after = {}, 0
+STATE_FILE = "tick-state.json"
+DEFAULT_BUDGET = 150  # seconds, under the unit's 3 min limit
+
+
+def _load_state(state_dir):
+    """-> {"after", "created", "sent"}; empty (read everything) on no file or a bad one."""
+    empty = {"after": 0, "created": {}, "sent": {}}
+    if not state_dir:
+        return empty
+    try:
+        with open(os.path.join(state_dir, STATE_FILE)) as f:
+            st = json.load(f)
+        if (isinstance(st.get("after"), int) and isinstance(st.get("created"), dict)
+                and isinstance(st.get("sent"), dict)):
+            return st
+    except (OSError, ValueError, AttributeError):
+        pass
+    return empty
+
+
+def _save_state(state_dir, st):
+    if not state_dir:
+        return
+    p = os.path.join(state_dir, STATE_FILE)
+    tmp = p + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(st, f)
+    os.replace(tmp, p)  # atomic: a killed tick never leaves half a file
+
+
+def _created_times(hub, after=0, out=None):
+    """deadline id -> hub time of its deadline.created event (the contract has no created_at).
+    Reads events with id > after into out; returns (out, last id read)."""
+    out = {} if out is None else out
     while True:  # GET /events answers one page (#2352): read them all
         evs = hub.call("GET", "/events?after=%d&limit=1000" % after).get("events", [])
         for e in evs:
             if e.get("type") == "deadline.created":
                 out[(e.get("data") or {}).get("deadline_id")] = e["at"]
+        if evs:
+            after = evs[-1].get("id", after)
         if len(evs) < 1000:  # a short page is the last one
-            return out
-        after = evs[-1]["id"]
+            return out, after
 
 
-def _remind(hub, d, t, pct):
+def _remind(hub, d, t, pct, sent=None):
+    """sent: keys the hub already answered (skipped, then added to)."""
     did = d["id"]
+    done = set() if sent is None else sent
+
+    def post(path, body, key):
+        if key in done:
+            return
+        hub.call("POST", path, body, key=key)
+        done.add(key)
     to = d.get("task_id") or "manager"
     note = d.get("note", "")
     if t == 2.0:
-        hub.call("POST", "/messages", {"to": "user", "type": "deadline-late",
-                 "body": "Deadline %s is at %d%% of its time. %s" % (did, pct, note)},
-                 key="deadline-%s-%d" % (did, pct))
+        post("/messages", {"to": "user", "type": "deadline-late",
+             "body": "Deadline %s is at %d%% of its time. %s" % (did, pct, note)},
+             key="deadline-%s-%d" % (did, pct))
         return
-    hub.call("POST", "/messages", {"to": to, "type": "deadline-reminder",
+    post("/messages", {"to": to, "type": "deadline-reminder",
              "body": "Deadline %s is at %d%% of its time. %s" % (did, pct, note)},
              key="deadline-%s-%d" % (did, pct))
     if t == 1.0:  # pain at 100% only (master 6.3): one signal per deadline
         pain = {"kind": "deadline-late", "text": "Deadline %s passed its due time. %s" % (did, note)}
         if d.get("task_id"):
             pain["task_id"] = d["task_id"]
-        hub.call("POST", "/pain", pain, key="deadline-%s-%d-pain" % (did, pct))
+        post("/pain", pain, key="deadline-%s-%d-pain" % (did, pct))
 
 
-def tick(hub, mirror=None):
-    """Run one tick. Returns {"hub": "up"|"down", "now", "crossed": [(id, pct)...], "error"}.
+def tick(hub, mirror=None, state_dir=None, budget=None, clock=time.monotonic):
+    """Run one tick. Returns {"hub": "up"|"down", "now", "crossed": [(id, pct)...], "error", "left"}.
+    left = pending deadlines not handled because the budget ran out.
     mirror(result), if given, runs last even when the hub is down (step 2)."""
-    res = {"hub": "up", "now": None, "crossed": [], "error": None}
+    res = {"hub": "up", "now": None, "crossed": [], "error": None, "left": 0}
+    t0 = clock()
+    st = _load_state(state_dir)
     try:
         res["now"] = now = hub.call("GET", "/time")["now"]
         hub.call("POST", "/journal", {"task": "clock", "type": "tick", "body": {"now": now}})
         deadlines = hub.call("GET", "/deadlines").get("deadlines", [])
-        created = _created_times(hub) if deadlines else {}
-        for d in deadlines:
-            if d.get("state") != "pending":
-                continue
-            start, due = created.get(d["id"]), d.get("due_at")
-            if start is None or due is None or due <= start:
-                hub.call("POST", "/pain", {"kind": "bad-deadline",
-                         "text": "Deadline %s has no usable start or due time." % d["id"]},
-                         key="deadline-%s-bad" % d["id"])
-                continue
-            share = (now - start) / (due - start)
-            for t in THRESHOLDS:
-                if share >= t:
-                    _remind(hub, d, t, _pct(t))
-                    res["crossed"].append((d["id"], _pct(t)))
+        pending = [d for d in deadlines if d.get("state") == "pending"]
+        created = st["created"]
+        if pending:
+            had = set(created)
+            created, st["after"] = _created_times(hub, st["after"], created)
+            if any(d["id"] not in created for d in pending) and had:
+                # a start time is missing (hub reset, or a stale file): read all once
+                created, st["after"] = _created_times(hub, 0, {})
+            keep = {d["id"] for d in deadlines} | (set(created) - had)
+            st["created"] = {k: v for k, v in created.items() if k in keep}
+        live = {d["id"] for d in pending}
+        st["sent"] = {k: v for k, v in st["sent"].items() if k in live}
+        for n, d in enumerate(pending):
+            if budget is not None and clock() - t0 >= budget:
+                res["left"] = len(pending) - n
+                print("tick: budget %ss used, %d deadlines left for the next tick"
+                      % (budget, res["left"]), file=sys.stderr)
+                break
+            sent = set(st["sent"].get(d["id"], []))
+            try:
+                start, due = created.get(d["id"]), d.get("due_at")
+                if start is None or due is None or due <= start:
+                    key = "deadline-%s-bad" % d["id"]
+                    if key not in sent:
+                        hub.call("POST", "/pain", {"kind": "bad-deadline",
+                                 "text": "Deadline %s has no usable start or due time." % d["id"]},
+                                 key=key)
+                        sent.add(key)
+                    continue
+                share = (now - start) / (due - start)
+                for t in THRESHOLDS:
+                    if share >= t:
+                        _remind(hub, d, t, _pct(t), sent)
+                        res["crossed"].append((d["id"], _pct(t)))
+            finally:
+                if sent:
+                    st["sent"][d["id"]] = sorted(sent)
     except (HubError, KeyError, TypeError) as e:
         res["hub"], res["error"] = "down", str(e)
+    try:
+        _save_state(state_dir, st)
+    except OSError as e:
+        res["state_error"] = str(e)
     if mirror:
         mirror(res)
     return res
@@ -138,7 +214,11 @@ def main():
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import mirror as mirror_mod
         mirror = mirror_mod.make_mirror(hub, os.environ["HUB_MIRROR"])
-    res = tick(hub, mirror=mirror)
+    try:
+        budget = float(os.environ.get("CLOCK_TICK_BUDGET", DEFAULT_BUDGET))
+    except ValueError:
+        budget = DEFAULT_BUDGET
+    res = tick(hub, mirror=mirror, state_dir=os.environ.get("CLOCK_STATE_DIR"), budget=budget)
     if os.environ.get("CLOCK_JOBS_DIR"):  # job drop-dir (#1920); unset = no jobs
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import jobs
