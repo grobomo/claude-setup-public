@@ -53,6 +53,7 @@ echo "\$*" >>"$T/board.log"
 [ "\$3" = --test ] && cp "\$4" "$T/steps.txt"
 [ "\$1" = add ] && [ "\$4" = -F ] && cp "\$5" "$T/mstep.txt"
 [ "\$1" = add ] && [ -n "\${BOARD_ERR:-}" ] && echo "\$BOARD_ERR" >&2
+[ "\$1" = verify ] && [ -n "\${BOARD_VERR:-}" ] && printf '%b' "\$BOARD_VERR" >&2
 [ "\$1" = cards-json ] && cat "$T/cards.json"
 exit "\${BOARD_RC:-0}"
 EOF
@@ -674,6 +675,13 @@ reset
 echo '{"body":"## How to test\n\n1. Open the app.\nTap ok if it works, problem if not."}' >"$T/body.json"
 BOARD_RC=2 go
 t "#1646 verify fails: one verify-failed alert" '[ "$(grep -c "^add-local alert #324 merged, board verify failed " "$T/say.log")" = 1 ]'
+# #2801: a traceback logs its first and last line
+reset; echo '{"body":"## How to test\n\n1. Open the app.\nTap ok if it works, problem if not."}' >"$T/body.json"
+BOARD_RC=1 BOARD_VERR='Traceback (most recent call last):\n  File "x", line 1\n    a\n  File "y", line 2\n    b\nValueError: bad\n' go
+t "#2801 traceback: first and last line logged" 'grep -q "Traceback (most recent call last): ... ValueError: bad" <<<"$out"'
+reset; echo '{"body":"## How to test\n\n1. Open the app.\nTap ok if it works, problem if not."}' >"$T/body.json"
+BOARD_RC=1 BOARD_VERR='board: one line' go
+t "#2801 one-line error: as before" 'grep -q "failed (rc 1): board: one line" <<<"$out"'
 reset; echo '{"body":"## How to test\n\n1. Open the app."}' >"$T/body.json"; go
 t "#1646 verify ok: no alert" '! grep -q add-local "$T/say.log" 2>/dev/null'
 

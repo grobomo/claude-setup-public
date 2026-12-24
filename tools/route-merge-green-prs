@@ -327,7 +327,11 @@ def call_err(cmd, *args, timeout=300):
                            capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError) as e:
         return 127, "", str(e)[:200]
-    first = next((x.strip() for x in r.stderr.splitlines() if x.strip()), "")
+    lines = [x.strip() for x in r.stderr.splitlines() if x.strip()]
+    first = lines[0] if lines else ""
+    if first.startswith("Traceback") and len(lines) > 1:
+        # #2801: the exception is the last line, the first names nothing
+        return r.returncode, r.stdout, f"{first} ... {lines[-1]}"[:300]
     return r.returncode, r.stdout, first[:200]
 
 
