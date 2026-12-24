@@ -76,11 +76,11 @@ def read_closed(db_path):
 
 # Time budget (#2169, #2696): tools/draft-shadow-reply needs at most
 # 380 s (two 100 s drafts, two 90 s checks, #2714); 390 s leaves 10 s spare.
-# DRAFT_MAX (2) x 390 s = 780 s, below the unit's TimeoutStartSec (900 s).
+# DRAFT_MAX (1; 2 before #2751) x 390 s = 780 s, below the unit's TimeoutStartSec (900 s).
 DRAFT_CALL_TIMEOUT_S = 390
 
 
-def draft_or_reason(text):
+def draft_or_reason(text, key=None):
     """(draft, None) or (None, reason). The reason never holds item or
     draft text: the drafter's last stderr line names the cause (#2694)."""
     cmd = os.environ.get("PHASE5_DRAFT_CMD")
@@ -95,6 +95,10 @@ def draft_or_reason(text):
         return None, "cannot run: %s" % type(e).__name__
     out = r.stdout.strip()
     err = [x.strip() for x in (r.stderr or "").splitlines() if x.strip()]
+    if key:
+        for x in err:  # wall time of each claude call (#2751)
+            if x.startswith("draft time "):
+                print("%s %s" % (key, x))
     if r.returncode == 0 and out:
         # The drafter keeps a draft its check timed out on; say so (#2704).
         un = [x for x in err if x.startswith("check timeout after")]
@@ -103,7 +107,7 @@ def draft_or_reason(text):
 
 
 def make_draft(text, key=None, try_n=None):
-    d, why = draft_or_reason(text)
+    d, why = draft_or_reason(text, key)
     if d is None and key:
         print("draft failed %s try %s: %s" % (key, try_n, why))
     elif why and key:
@@ -113,7 +117,7 @@ def make_draft(text, key=None, try_n=None):
 
 def _max_drafts():
     try:
-        return int(os.environ.get("PHASE5_DRAFT_MAX", "2"))
+        return int(os.environ.get("PHASE5_DRAFT_MAX", "1"))
     except ValueError:
         return 2
 

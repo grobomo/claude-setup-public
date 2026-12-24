@@ -13,7 +13,7 @@ Two lines: `PHASE5_DRAFT_CMD` = the full path of `tools/draft-shadow-reply` in t
 
 ## Cost rule (lesson 1808)
 
-- At most PHASE5_DRAFT_MAX claude runs per tick (default 2). A failed run counts.
+- At most PHASE5_DRAFT_MAX claude runs per tick (default 1, #2751). A failed run counts.
 - An item whose draft failed is tried at most twice in total. The count is in `OUTBOX.draft-tries.json`, next to the shadow outbox. Delete that file to give failed items new tries.
 - The try is counted and written BEFORE the paid call, so a tick killed mid-call still counts (#2169). A successful draft ends the item, so the count does not matter then.
 - Time limits (#2696): the tool stops a claude run at 70 s (`DRAFT_TIMEOUT_S`) and a claim check at 120 s (`CHECK_TIMEOUT_S`); two drafts and two checks = 380 s; the tick allows 390 s per call; 2 calls = 780 s; the unit's `TimeoutStartSec` is 900 s. tests/phase5/test_shadow_timeouts.py checks the sum.
