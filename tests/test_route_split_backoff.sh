@@ -193,4 +193,15 @@ plan beta; : >"$T/sec.log"; split_with '{\"cards\": []}'
 chk "G2 Plan B is new to the back-off -> split runs" '[[ $LOG == *"--split 9"* ]]'
 HA=$(plan alpha; hash_of); plan beta
 chk "G1 empty end saves the Plan the run read (A)" 'grep -q "$HA" "$STATE_DIR/split-empty.json"'
+# #2679: a running row whose start never got a pid is retried, not read as empty
+mk; plan pid0; rm -f "$STATE_DIR/split-empty.json"; echo '{"keep": 1}' >"$STATE_DIR/split-empty.json"
+printf '{"result":"```json\\n{\\"cards\\": []}\\n```"}' >"$T/out/split-9.out"
+db() { python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1], isolation_level=None)
+for r in c.execute(sys.argv[2]): print(*r)' "$ROUTE_DB" "$1"; }
+db "UPDATE splits SET state='done' WHERE state='running'"
+db "INSERT INTO splits(key, card, worker, started, pid, st, k, state, plan) VALUES('9 1000', 9, 'claude3', 1, 0, 0, 1, 'running', 'x')"
+ID=$(db "SELECT max(id) FROM splits"); : >"$T/sec.log"; tick
+chk "H1 pid-0 row -> failed, says retry" '[[ $(db "SELECT state FROM splits WHERE id=$ID") = failed && $OUT == *"start never got a pid; retry"* ]]'
+chk "H2 pid-0 row -> split-empty.json unchanged" '[ "$(cat "$STATE_DIR/split-empty.json")" = "{\"keep\": 1}" ] && ! grep -q "split found nothing" "$T/sec.log"'
+chk "H3 same run starts a new split for the Plan" '[[ $LOG == *"--split 9"* ]]'
 echo "passed $P failed $F"; [ "$F" = 0 ]
