@@ -382,8 +382,10 @@ explained_by() {
 # systemd-sysusers (directly, or a script that mentions it), the
 # start-of-window copy DIR/before/NAME exists, nothing was removed
 # or edited, and every added line names a group from a "g NAME" line
-# in $SYSUSERS_D. Anything else stays CHANGED. Symlinks never count.
-SYSUSERS_D=${SYSUSERS_D:-/etc/sysusers.d}
+# in $SYSUSERS_D, with an empty member field (field 4). Anything else
+# stays CHANGED. Symlinks never count. No env override: the caller's
+# environment must not pick the folder the root audit trusts.
+SYSUSERS_D=/etc/sysusers.d
 sysusers_explains() {
   case "$1" in */group|*/gshadow) ;; *) return 1 ;; esac
   b=$2/before/${1##*/}
@@ -406,6 +408,7 @@ sysusers_explains() {
   [ -z "$(grep -vxFf "$1" "$b")" ] || return 1
   added=$(grep -vxFf "$b" "$1")
   [ -n "$added" ] || return 1
+  [ -z "$(printf '%s\n' "$added" | awk -F: '$4 != ""')" ] || return 1
   printf '%s\n' "$added" | while IFS= read -r l; do
     case " $names " in *" ${l%%:*} "*) ;; *) echo bad ;; esac
   done | grep -q . && return 1

@@ -45,6 +45,8 @@ rm "$T/d/before/group"; cp "$T/b" "$T/d/before/group"
 check "10 restored: explained again" 'sysusers_explains "$G" "$T/d"'
 printf 'root:x:0:\npain-inputs:x:990:\n' > "$G"
 check "14 listed group added but another removed: alert" '! sysusers_explains "$G" "$T/d"'
+printf 'root:x:0:\nwheel:x:10:\npain-inputs:x:990:claude\n' > "$G"
+check "15 added group with member: alert" '! sysusers_explains "$G" "$T/d"'
 cp "$T/G" "$G"
 # script that calls sysusers
 printf '#!/bin/sh\nsystemd-sysusers\n' > "$T/inst.sh"; : > "$T/d/cmdwords.txt"
@@ -52,5 +54,7 @@ printf '== step 1 (gsu-run): %s/inst.sh\n' "$T" > "$T/d/run.log"
 check "11 script that calls it explains" 'sysusers_explains "$G" "$T/d"'
 printf '#!/bin/sh\ntrue\n' > "$T/inst.sh"
 check "12 script that does not: alert" '! sysusers_explains "$G" "$T/d"'
+check "16 script has no SYSUSERS_D env override" '! grep -q "SYSUSERS_D=\${" "$S"'
+cp "$T/G" "$G"
 check "13 other file never explained" '! sysusers_explains /etc/passwd "$T/d"'
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
