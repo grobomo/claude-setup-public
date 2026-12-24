@@ -3,17 +3,15 @@
 One interface: Channel.send(kind, text, key, topic=None) returns normally on success and
 raises on failure. kind is "alert" or "recovered"; key names the outage, so a
 repeated send of the same message is harmless. topic is the alert TYPE ("ping",
-"backup"); only hc: uses it (one check per type, #2046), the others ignore it. Only the file backend exists
+"backup"); no backend uses it now (hc: was removed), they all ignore it. Only the file backend exists
 here (a directory of files: tests, and a last-resort local record). The
-GitHub, hc and webpush backends plug into parse_channels(). ntfy was removed
-(decision 0171): "ntfy:" is refused with an error.
+GitHub and webpush backends plug into parse_channels(). ntfy was removed
+(decision 0171) and hc: (pod-watch decision): both are refused with an error.
 
 Spec string (env DEADMAN_CHANNELS): comma separated entries:
   file:DIR
   webpush:SUBS_FILE:KEY_FILE   (the app's push-subs.json copy and the VAPID private key PEM)
   github:TOKEN_FILE:OWNER/REPO (base URL: env DEADMAN_GITHUB_API, default https://api.github.com)
-  hc:URL_FILE                  (URL_FILE: https://hc-ping.com/PING_KEY; env DEADMAN_HC_URL replaces
-                                scheme and host, for tests; state: DEADMAN_DIR/hc-slugs.json)
 Secret files are read at send time and must be regular files (no symlink), owned
 by the running user, mode 0600 or stricter. The secret never goes into an error.
 """
@@ -26,7 +24,6 @@ import urllib.parse
 import urllib.request
 
 TIMEOUT = 10  # seconds per HTTP call
-HC_TICK_EVERY = 3600  # hc: a success ping per closed slug at most this often (seconds)
 
 
 def write_atomic(path, text):
@@ -179,91 +176,6 @@ class GithubChannel(Channel):
             post("PATCH", "%s/%d" % (base, num), {"state": "closed"})
 
 
-HC_BODY_MAX = 100000  # Healthchecks stores the first 100 kB of a ping body (docs/http_api)
-
-
-def hc_slug(key):
-    """Alert key -> check slug: lowercase, [a-z0-9-], anything else becomes '-'."""
-    return re.sub(r"[^a-z0-9-]", "-", str(key).lower()) or "-"
-
-
-class HcChannel(Channel):
-    """One Healthchecks check per alert TYPE (slug "deadman-" + topic, e.g. deadman-ping,
-    deadman-backup), not per outage, so the account never fills up with one check per
-    outage (#2046). Without a topic the slug comes from the key (old behaviour).
-    Auto-created with ?create=1. alert: POST URL/SLUG/fail with the text;
-    recovered: POST URL/SLUG (success).
-    A ping cannot set period or grace (docs/autoprovisioning), so an auto-created
-    check (1 day + 1 h) would alert as late once recovered. tick() therefore sends
-    a success ping to every known slug whose alert is closed, at most once an hour
-    each (last ping time kept in hc-slugs.json under "_pinged"), so the run
-    interval of deadman-check never matters for rate limits."""
-
-    def __init__(self, url_file):
-        self.url_file = url_file
-        self.name = "hc:" + url_file
-
-    def _state(self):
-        d = os.environ.get("DEADMAN_DIR") or os.path.expanduser("~/deadman")
-        return os.path.join(d, "hc-slugs.json")
-
-    def _load(self):
-        try:
-            with open(self._state()) as f:
-                v = json.load(f)
-            return v if isinstance(v, dict) else {}
-        except (OSError, ValueError):
-            return {}
-
-    def _save(self, known):
-        os.makedirs(os.path.dirname(self._state()), exist_ok=True)
-        write_atomic(self._state(), json.dumps(known, sort_keys=True))
-
-    def _ping(self, slug, suffix, text):
-        url = read_secret(self.url_file).rstrip("/")
-        parts = urllib.parse.urlsplit(url)
-        key = parts.path.strip("/").rsplit("/", 1)[-1]
-        if not key or not parts.scheme:
-            raise RuntimeError("hc url file %s: want https://hc-ping.com/PING_KEY" % self.url_file)
-        base = os.environ.get("DEADMAN_HC_URL", "").rstrip("/") or (parts.scheme + "://" + parts.netloc)
-        full = "%s%s/%s%s?create=1" % (base, parts.path.rstrip("/"), slug, suffix)
-        body = text.encode("utf-8")[:HC_BODY_MAX]
-        try:
-            http("POST", full, {"Content-Type": "text/plain; charset=utf-8"}, body, url)
-        except Exception as e:  # noqa: BLE001 - the ping key is in the URL: scrub it from any error
-            raise RuntimeError(str(e).replace(url, "***").replace(key, "***")) from None
-
-    @staticmethod
-    def slug_for(key, topic=None):
-        return hc_slug("deadman-" + topic) if topic else hc_slug(key)
-
-    def send(self, kind, text, key, topic=None):
-        slug = self.slug_for(key, topic)
-        self._ping(slug, "/fail" if kind == "alert" else "", text)
-        known = self._load()
-        known[slug] = "open" if kind == "alert" else "closed"
-        self._save(known)
-
-    def tick(self, open_keys, open_topics=()):
-        """Success ping for each known closed slug (once an hour each), so it never goes late.
-        A slug is skipped only if its own alert is open."""
-        skip = {hc_slug(k) for k in open_keys} | {self.slug_for(None, t) for t in open_topics}
-        known = self._load()
-        pinged = known.get("_pinged")
-        if not isinstance(pinged, dict):
-            pinged = known["_pinged"] = {}
-        t = clock_now()
-        for slug, state in sorted(known.items()):
-            if slug == "_pinged" or state != "closed" or slug in skip:
-                continue
-            last = pinged.get(slug)
-            if isinstance(last, int) and 0 <= t - last < HC_TICK_EVERY:
-                continue
-            self._ping(slug, "", "deadman: no open alert for this check")
-            pinged[slug] = t
-            self._save(known)
-
-
 def clock_now():
     """Seconds now; DEADMAN_CLOCK_FILE or HUB_CLOCK_FILE (tests) replace the local clock."""
     f = os.environ.get("DEADMAN_CLOCK_FILE") or os.environ.get("HUB_CLOCK_FILE")
@@ -274,7 +186,7 @@ def clock_now():
 
 
 def tick(channels, open_keys, open_topics=()):
-    """Quiet-tick hook for backends that need it (hc). Never raises; returns {name: error}."""
+    """Quiet-tick hook for backends that need it (none now). Never raises; returns {name: error}."""
     result = {}
     for ch in channels:
         fn = getattr(ch, "tick", None)
@@ -286,6 +198,10 @@ def tick(channels, open_keys, open_topics=()):
         except Exception as err:  # noqa: BLE001 - a failed tick never fails the run
             result[ch.name] = "%s: %s" % (type(err).__name__, err)
     return result
+
+
+HC_REFUSED = ("hc channel %r removed (see the pod-watch decision record in "
+              "wiki/decisions): use webpush or github")
 
 
 def parse_channels(spec):
@@ -304,8 +220,8 @@ def parse_channels(spec):
             if not subs or not keyf:
                 raise ValueError("bad webpush channel %r (want webpush:SUBS_FILE:KEY_FILE)" % part)
             out.append(WebPushChannel(subs, keyf))
-        elif scheme == "hc" and arg:
-            out.append(HcChannel(arg))
+        elif scheme == "hc":
+            raise ValueError(HC_REFUSED % part)
         elif scheme == "github":
             path, _, repo = arg.rpartition(":")
             if not path or not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):

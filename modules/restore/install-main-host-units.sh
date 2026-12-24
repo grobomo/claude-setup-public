@@ -8,8 +8,7 @@
 # Run as root (a gsu-run plan line), after the gsu-file lines of
 # wiki/queue/2146.steps pinned ship-backup, the clock job drop-dir and the
 # drop-in into /opt/claude-setup. It checks that they are there, installs the
-# drop-in clock.service.d/jobs.conf (the tick then runs ship-backup and the
-# third-watcher ping), makes the state folders, daemon-reloads and enables
+# drop-in clock.service.d/jobs.conf (the tick then runs ship-backup), makes the state folders, daemon-reloads and enables
 # clock.timer. The deadman and preflight units in modules/restore/units/ are
 # VPS user units (%h paths): they are NOT installed here, see
 # install-vps-user-units.sh.
@@ -41,12 +40,10 @@ fi
 for f in modules/restore/ship-backup modules/hub/backup.py \
   modules/clock/tick.py modules/clock/jobs.py \
   modules/clock/jobs.d/ship-backup modules/clock/jobs.d/ship-backup.json \
-  modules/clock/jobs.d/third-watcher-ping modules/clock/jobs.d/third-watcher-ping.json \
-  modules/deadman/third-watcher-ping modules/clock/clock.service.d/jobs.conf; do
+  modules/clock/clock.service.d/jobs.conf; do
   [ -f "$REPO/$f" ] || { echo "missing $REPO/$f (run the gsu-file lines first)" >&2; exit 1; }
 done
-for f in modules/restore/ship-backup modules/clock/jobs.d/ship-backup \
-  modules/clock/jobs.d/third-watcher-ping modules/deadman/third-watcher-ping; do
+for f in modules/restore/ship-backup modules/clock/jobs.d/ship-backup; do
   [ -x "$REPO/$f" ] || { echo "not executable: $REPO/$f" >&2; exit 1; }
 done
 install -d -m 0755 "$D" "$R/var/lib/clock"

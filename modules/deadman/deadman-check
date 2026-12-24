@@ -99,7 +99,11 @@ def check_backup(directory, chans, t):
 
 def main():
     d = os.environ.get("DEADMAN_DIR") or os.path.expanduser("~/deadman")
-    chans = channels.parse_channels(os.environ.get("DEADMAN_CHANNELS", ""))
+    try:
+        chans = channels.parse_channels(os.environ.get("DEADMAN_CHANNELS", ""))
+    except ValueError as e:  # a removed or bad entry (hc:, ntfy:): one line, never dropped
+        print("deadman-check: %s" % e, file=sys.stderr)
+        return 2
     t = now()
     st = check(d, chans, t)
     bst = check_backup(d, chans, t)

@@ -15,7 +15,6 @@ Plan: wiki/plans/rebuild-phase-2.md, sections 4 and "Phases" step 3. Stdlib Pyth
 - `send-push-subs.service`: draft unit that runs it once.
 - `send-push-subs.path`: draft unit that starts it when the file changes.
 - clock job `modules/clock/jobs.d/send-push-subs`: runs it every 4 ticks (about 1 h, #2524).
-- `third-watcher-ping`: heartbeat to the hosted third watcher.
 
 ## Interface (fixed here; the tick, the failed-unit and the watchdog use it)
 
@@ -30,7 +29,7 @@ Plan: wiki/plans/rebuild-phase-2.md, sections 4 and "Phases" step 3. Stdlib Pyth
 | `send-push-subs` | main host, `.path` (draft) + hourly clock job | sends the app's `push-subs.json` when its sha256 changed |
 | `deadman-check` | VPS, timer each minute | alerts or recovers, then pushes `vps-ok NOW` |
 
-Other files: `send-push-subs.service` runs `send-push-subs` once; `send-push-subs.path` starts it when `push-subs.json` changes (drafts, not installed); the clock job `send-push-subs` retries it each hour (#2524). `third-watcher-ping [ok|fail]` (#1812) sends one heartbeat to the hosted third watcher; its URL is read from a file and it is off when the file is missing, and it always exits 0 so it never fails the tick.
+Other files: `send-push-subs.service` runs `send-push-subs` once; `send-push-subs.path` starts it when `push-subs.json` changes (drafts, not installed); the clock job `send-push-subs` retries it each hour (#2524).
 
 A ping that cannot be sent exits 1 with one line on stderr: the missing ping is the signal. `--at SECONDS` overrides the time (default: hub time from `HUB_CLOCK_FILE` or the local clock).
 
@@ -58,7 +57,7 @@ One interface, `Channel.send(kind, text, key, topic=None)`. Four backends (file,
 
 Example (one line in the unit): `DEADMAN_CHANNELS=file:/var/lib/deadman/out,hc:/home/U/.config/deadman/hc-url,github:/home/U/.config/deadman/gh-token:OWNER/REPO`.
 
-`file:DIR` writes a file per alert. `webpush:SUBS_FILE:KEY_FILE` (the deadman's push, decision 0171) sends one Web Push per alert and per recovered to the home-screen app, from the VPS: SUBS_FILE is a copy of the app's `push-subs.json`, KEY_FILE the VAPID private key (both mode 0600). It reuses the comms app's encrypt and VAPID code (`modules/comms-app/deadline_push.py`). A 404/410 reply (dead subscription) is reported as the send error; the file is left alone. `github:TOKEN_FILE:OWNER/REPO` opens one issue per key (a hidden marker in the body stops a retry opening a twin); recovered comments and closes it. It uses the REST API through urllib, base `DEADMAN_GITHUB_API` (default `https://api.github.com`). `hc:URL_FILE` (the deadman's email channel, decision 0168) uses Healthchecks: URL_FILE (mode 0600, outside the repo) holds the project ping URL `https://hc-ping.com/PING_KEY`. There is one check per alert type, not per outage: slug `deadman-ping` (the ping state machine) and `deadman-backup` (stale backup), auto-created with `?create=1` (decision 0170); the keys sent to the other backends are unchanged. Alert: POST `URL/SLUG/fail` with the text (cut to 100000 bytes), so Healthchecks emails "down"; recovered: POST `URL/SLUG`, which clears only that check. A ping cannot set period or grace, so an auto-created check (1 day + 1 h) would later email "late"; to stop that, every `deadman-check` run sends a success ping to each known check whose alert is closed, at most once an hour per check (last ping time in `DEADMAN_DIR/hc-slugs.json`, key `_pinged`). An open ping alert does not stop the backup check's ping, and the other way round. Test base: `DEADMAN_HC_URL` replaces scheme and host.
+`file:DIR` writes a file per alert. `webpush:SUBS_FILE:KEY_FILE` (the deadman's push, decision 0171) sends one Web Push per alert and per recovered to the home-screen app, from the VPS: SUBS_FILE is a copy of the app's `push-subs.json`, KEY_FILE the VAPID private key (both mode 0600). It reuses the comms app's encrypt and VAPID code (`modules/comms-app/deadline_push.py`). A 404/410 reply (dead subscription) is reported as the send error; the file is left alone. `github:TOKEN_FILE:OWNER/REPO` opens one issue per key (a hidden marker in the body stops a retry opening a twin); recovered comments and closes it. It uses the REST API through urllib, base `DEADMAN_GITHUB_API` (default `https://api.github.com`). `hc:` (the hosted check) was removed (#2790, pod-watch decision): an entry starting with `hc:` is refused with one stderr line and `deadman-check` exits 2; it is never dropped silently.
 
 `ntfy:` was removed (decision 0171): a spec with it fails with an error, it is never skipped.
 

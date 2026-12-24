@@ -2,7 +2,7 @@
 <!-- Index: Install clock and repair run (Phase 2) || manager steps with check and undo, seeded-fault and real-alert tests (#1910, part of #1728) -->
 Topics: deploy-and-services testing
 
-Source: wiki/plans/rebuild-phase-2.md (step 7, exit E4, E8, E9), modules/clock/README.md, modules/watchdog/README.md, modules/deadman/README.md, wiki/decisions/0161-phase7-second-channel-and-vps-key.md, wiki/decisions/0168-second-channel-email-via-healthchecks.md (second channel: replaces 0161's ntfy), tests/live/seed-fault-repair.sh, tests/live/deadman-real-alert.sh. Nothing here is installed yet: every step below needs the manager (sudo, an ssh key, a token or a secret). A worker only wrote the page and the two tests.
+Source: wiki/plans/rebuild-phase-2.md (step 7, exit E4, E8, E9), modules/clock/README.md, modules/watchdog/README.md, modules/deadman/README.md, wiki/decisions/0161-phase7-second-channel-and-vps-key.md, tests/live/seed-fault-repair.sh, tests/live/deadman-real-alert.sh. Nothing here is installed yet: every step below needs the manager (sudo, an ssh key, a token or a secret). A worker only wrote the page and the two tests.
 
 Placeholders: `ACCT` is the Claude account, `VPS` the VPS host, `USER` the VPS user, `R` the clone path (`/opt/claude-setup`). Use real values only on the hosts, never in the wiki or a PR.
 
@@ -121,8 +121,6 @@ Undo: delete the line from authorized_keys (the key stops at once) and `rm KEY K
 Both are secrets: never print or paste them, and never write them into the repo.
 
 - GitHub token for the GitHub channel (an issue in the project repo): a fine-grained token, issues write only, in a file on the VPS, mode 0600.
-- Healthchecks ping URL (decision 0168): the project ping URL of the account from 0159, in a file on the VPS, mode 0600. The account is the user's (sign-up with their email on the phone browser); its email integration is the push. No phone app.
-- Healthchecks read-only API key, for the live test only (step 8 reads the alert check's state), in a second 0600 file.
 
 - Web Push to the home-screen app (decision 0171), a gsu step the user approves: copy the app's VAPID private key (`vapid-private.pem` in the comms app state dir) to a 0600 file on the VPS, and a copy of `push-subs.json` next to it (0600). Never print the key. After that the main host keeps the copy current by itself: install the `send-push-subs` units and their own key (below).
 
@@ -143,17 +141,7 @@ ssh-ed25519 AAAA... deadman-subs
 
 On the main host copy `modules/deadman/send-push-subs.{path,service,timer}` to `~/.config/systemd/user/`, replace R, STATE_DIR, KEY (`~/.ssh/deadman-subs`), USER and VPS, then enable the `.path` and `.timer` units. The path unit runs the sender when the app writes the file; the hourly timer retries a failed copy. Check: `journalctl --user -u send-push-subs` shows `send-push-subs: sent` once, then `unchanged`. Undo: disable both units and remove the key line.
 
-Then set `DEADMAN_CHANNELS` in the check's unit to four entries joined by commas: `file:DIR`, `webpush:SUBS_FILE:KEY_FILE`, `github:TOKEN_FILE:OWNER/REPO` and `hc:URL_FILE` (the two files from this step; full example in modules/deadman/README.md).
-
-```
-umask 077
-read -rs X
-printf %s "$X" \
-  > ~/.config/deadman/hc-ping-url
-unset X
-```
-
-Check: `ls -l` shows `-rw-------`. Undo: delete the file; revoke the token on GitHub; if the ping URL leaked, make a new ping key in Healthchecks (anyone with it can raise or clear alerts).
+Then set `DEADMAN_CHANNELS` in the check's unit to three entries joined by commas: `file:DIR`, `webpush:SUBS_FILE:KEY_FILE` and `github:TOKEN_FILE:OWNER/REPO` (the `hc:` channel was removed, #2790; full example in modules/deadman/README.md).
 
 ### 5. Units (gsu)
 
@@ -252,8 +240,7 @@ export DM_STOP_CMD=\
 export DM_START_CMD=\
   "$S start clock.timer"
 export DM_LAST_PING_CMD="PING_CMD"
-export DM_CHANNELS="hc=HC_CMD
-github=GITHUB_CMD"
+export DM_CHANNELS="github=GITHUB_CMD"
 export DM_BLOCK_CMD="BLOCK_CMD"
 export DM_UNBLOCK_CMD="UNBLOCK_CMD"
 export DM_RESET_CMD="RESET_CMD"
@@ -262,8 +249,8 @@ bash R/tests/live/\
 ```
 
 - `PING_CMD` prints the epoch seconds of the last good ping: the `at` field of `~/deadman/ping.json` on the VPS, read over ssh.
-- Each `HC_CMD` and `GITHUB_CMD` exits 0 once this outage's alert is visible on that channel, using `$DM_SINCE` (epoch seconds of the stop) to ignore old alerts: a Healthchecks API read of the alert check (status down, last ping after `$DM_SINCE`; read-only key from its 0600 file, never typed into a shared place; the `hc:` backend card names the exact call) and a `gh issue list` for the alert issue. The user also confirms the alert email reached the phone: that is the point of the channel.
-- The first channel is the one blocked in round 2. `BLOCK_CMD` and `UNBLOCK_CMD` make it fail and work again (for hc: point the URL file at an invalid host name and back, or set `DEADMAN_CHANNELS` in the check's unit without it and back).
+- Each channel command (`GITHUB_CMD`) exits 0 once this outage's alert is visible on that channel, using `$DM_SINCE` (epoch seconds of the stop) to ignore old alerts: a `gh issue list` for the alert issue. The user also confirms the push reached the phone: that is the point of the channel.
+- The first channel is the one blocked in round 2. `BLOCK_CMD` and `UNBLOCK_CMD` make it fail and work again (set `DEADMAN_CHANNELS` in the check's unit without it and back).
 - `RESET_CMD` sends `ping repair-ok` and `ping ok` through the forced command, then waits for the "recovered" note (or removes `alert-state.json` on the VPS).
 
 Targets: alert at most 37 min after the last ping on every channel, in both rounds; in round 2 the blocked channel shows nothing until the unblock and then catches up within 5 min. The output ends `DEADMAN ALERT TEST PASSED` or `DEADMAN ALERT TEST FAILED: N`. Check: post the output on #1728.

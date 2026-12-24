@@ -1,6 +1,0 @@
-#!/bin/bash
-# Clock job (#2094): one heartbeat to the third
-# watcher. Silent, exit 0 when its URL file is
-# missing (see modules/deadman/third-watcher-ping).
-here=$(cd "$(dirname "$0")" && pwd)
-exec "$here/../../deadman/third-watcher-ping" ok
