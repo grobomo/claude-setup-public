@@ -16,6 +16,8 @@ grep -qx 'run-security-guard.timer	retire	security' "$R/wiki/inventory/timers.ts
   && ok "inventory row retire" || no "inventory row not retire"
 ! grep -q 'run-security-guard.timer	fold' "$R/wiki/inventory/timers.tsv" \
   && ok "no fold row" || no "fold row left"
-[ -e "$R/modules/claude/continuous-work/retired-units.d/run-security-guard" ] \
-  && ok "retired-units.d entry" || no "retired-units.d entry missing"
+# Exact line, layout OLD NEW CARD (#2568, #2627).
+U=${U:-$R/modules/claude/continuous-work/retired-units.d/run-security-guard}
+[ "$(cat "$U" 2>/dev/null)" = "run-security-guard login-alerts.timer 2621" ] \
+  && ok "retired-units.d line exact" || no "retired-units.d line wrong"
 exit $fail
