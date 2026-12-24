@@ -1,0 +1,10 @@
+#!/bin/bash
+# Clock user job (#2601): snapshot personal Claude configs
+# to the private repo, once a day at 00:00 (system zone),
+# like the old save-personal-configs.timer (OnCalendar=daily).
+# SNAPSHOT_REPO etc. come from snapshot.env, as the old
+# unit's EnvironmentFile did; set -a exports them.
+env=$HOME/.config/claude-setup/snapshot.env
+# shellcheck source=/dev/null
+if [ -r "$env" ]; then set -a; . "$env"; set +a; fi
+exec python3 -I "$HOME/claude-setup/modules/backup/config-snapshot/save-personal-configs.py"

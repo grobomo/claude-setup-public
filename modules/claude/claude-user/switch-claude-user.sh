@@ -17,7 +17,7 @@ UNITS=${UNITS:-"claude-work.timer claude-wake.timer
 github-review.timer
 claude-sudo-audit-post.path comms-app.service
 weekly-report.timer login-alerts.timer render-private-wiki.timer
-save-personal-configs.timer send-heartbeat.timer"}
+send-heartbeat.timer"}
 LINE="======================================"
 box() { echo; echo "$LINE"; for t in "$@"; do echo " $t"; done; echo "$LINE"; }
 MODE=${1:-}; ADMIN=${2:-}; NAME=${3:-claude}

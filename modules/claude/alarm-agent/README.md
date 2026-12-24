@@ -3,15 +3,14 @@
 L2 (a Sonnet with no tools) triages watchdog alarms into worker cards.
 Plan: [alarm-agent](../../../wiki/plans/alarm-agent.md), Design 4-8 (card B).
 
-**State: dry run.** `alarm-agent.service` sets `ALARM_AGENT_FILE=0`: the
+**State: dry run.** the clock job `modules/clock/user-jobs.d/alarm-agent` sets `ALARM_AGENT_FILE=0`: the
 agent asks L2 and logs what it WOULD do; it files nothing, reruns
 nothing, sends nothing. Turn filing on (`=1`) only after card C merges.
 
 ## Parts
 
 - `run-alarm-agent.py`: the agent itself (gates, dedup, L2 triage, card filing).
-- `alarm-agent.service`: the systemd user unit that runs it; sets `ALARM_AGENT_FILE=0` (dry run).
-- `alarm-agent.timer`: starts the service 5 min after boot, then every 10 min.
+- clock job `alarm-agent` (modules/clock/user-jobs.d): runs it every clock tick (15 min, was 10, #2599) under flock; sets `ALARM_AGENT_FILE=0` (dry run).
 - `tests/`: `test_run_alarm_agent.sh`, with fakes for everything outside.
 
 ## First run
@@ -28,26 +27,11 @@ and (filing on) filed, comment, rerun.
 
 ## Install / Check / Undo
 
-The units ship with the continuous-work
-installer (same as office-watchdog).
-Run as your normal user, no sudo.
+It runs as a clock user job (#2599): no unit to install. The
+clock picks the job up from modules/clock/user-jobs.d.
 
-    cd modules/claude/continuous-work
-    sh install-continuous-work.sh
-
-Check (timer enabled, next run, log):
-
-    systemctl --user status \
-      alarm-agent.timer
-    tail alarm-agent/agent.log
-
-Undo (removes all its units):
-
-    cd modules/claude/continuous-work
-    sh install-continuous-work.sh undo
-
-Install keeps the dry run
-(`ALARM_AGENT_FILE=0`) as in the unit.
+Check: `tail alarm-agent/agent.log`. Undo: delete the job file.
+Dry run (`ALARM_AGENT_FILE=0`) is set in the job.
 
 ## What it does
 

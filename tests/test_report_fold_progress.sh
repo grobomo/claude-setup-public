@@ -29,7 +29,6 @@ for n in claude-usage-report run-security-guard queue-ask secretary renew-server
   if printf '%s\n' "$real" | grep -q "^$n	open"; then echo "FAIL real repo: $n open"; exit 1; fi
 done
 echo "ok   real repo runners"
-for n in secretary run-health-checks; do
-  if printf '%s\n' "$real" | grep -q "^$n	done"; then echo "FAIL real repo: $n done"; exit 1; fi
-done
+# secretary left this check: #2580 retired its timer, so done is right
+if printf '%s\n' "$real" | grep -q "^run-health-checks	done"; then echo "FAIL real repo: run-health-checks done"; exit 1; fi
 echo "ok   real repo not done"

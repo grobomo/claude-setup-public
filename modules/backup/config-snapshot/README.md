@@ -5,8 +5,9 @@ can get them back. Only files that changed are committed, with history.
 
 ## Parts
 - `save-personal-configs.py`: makes the snapshot: copies the files, scans them, commits changes.
-- `save-personal-configs.service`, `save-personal-configs.timer`: the user units that run it daily.
-- `install-config-snapshot.sh`: checks everything, installs the timer and runs one snapshot.
+- `install-config-snapshot.sh`: checks everything, saves the repo name, removes the old timer and runs one snapshot.
+
+The daily run is the clock user job `modules/clock/user-jobs.d/save-personal-configs` (00:00, system time zone; #2601). It replaced the old `save-personal-configs` timer.
 - `restore-personal-configs.py`: puts a snapshot back on a new server (dry run, then `--apply`).
 - `send-client-configs.sh`: runs on the client device and copies its files to the server.
 - `send-client-configs-daily.sh`: wrapper that sends once a day from the client's profile.
@@ -37,14 +38,13 @@ sh install-config-snapshot.sh $R
 ```
 
 It checks everything first (and repairs a non-answering `systemctl --user` with one sudo
-step), installs a daily timer, runs one snapshot, and prints a short result.
+step), removes the old daily timer (the clock job runs it now), runs one snapshot, and prints a short result.
 
-Run a snapshot any time: `systemctl --user start save-personal-configs.service`.
+Run a snapshot any time: `sh ~/claude-setup/modules/clock/user-jobs.d/save-personal-configs`.
 Log: `~/.cache/claude-setup/config-snapshot.log`.
-Undo: `systemctl --user disable --now save-personal-configs.timer`.
+Undo: delete `~/.config/claude-setup/snapshot.env`; the daily job then stops with "Need --repo".
 
-Note: without "linger" (`loginctl enable-linger`), user timers only run while you are logged
-in; a missed run happens at your next login (`Persistent=true`).
+Note: the clock runs the job on its first tick at or after 00:00, at most once a day, so a run missed while the clock was down happens at the next tick that day.
 
 ## Tests
 

@@ -107,6 +107,7 @@ modules/backup/restic/README.md	gtop	modules/backup/restic
 modules/clock/clock.service.d/README.md	gtop	modules/clock/clock.service.d
 modules/clock/jobs.d/README.md	gtop	modules/clock/jobs.d
 modules/clock/user-jobs.d/README.md	jobs	modules/clock/user-jobs.d
+modules/clock/user-jobs-fast.d/README.md	jobs	modules/clock/user-jobs-fast.d
 modules/cloud-access/azure/README.md	gtop	modules/cloud-access/azure
 modules/cloud-access/gcp/README.md	gtop	modules/cloud-access/gcp
 modules/hardening/logging/README.md	gtop	modules/hardening/logging

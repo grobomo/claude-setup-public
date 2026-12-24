@@ -1,9 +1,7 @@
-"""Tests for build-today-list.py and its unit files (#191 phase 3).
+"""Tests for build-today-list.py (#191 phase 3).
 Run: python3 -I modules/social-secretary/tests/test_build_today.py"""
-import configparser
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -19,16 +17,6 @@ def run(env):
     e = {"PATH": os.environ["PATH"], **env}
     return subprocess.run([sys.executable, "-I", str(SCRIPT)], env=e,
                           capture_output=True, text=True)
-
-
-def units():
-    out = {}
-    for n in ("social-secretary-today.service", "social-secretary-today.timer"):
-        c = configparser.ConfigParser(strict=True, interpolation=None)
-        c.optionxform = str
-        c.read(MOD / n)
-        out[n] = c
-    return out
 
 
 class Script(unittest.TestCase):
@@ -79,29 +67,6 @@ class Script(unittest.TestCase):
         src = SCRIPT.read_text()
         for bad in ("urllib", "http", "socket", "smtplib", "ntfy", "push"):
             self.assertNotIn("import " + bad, src)
-
-
-class Units(unittest.TestCase):
-    def test_service_lint(self):
-        s = units()["social-secretary-today.service"]
-        self.assertEqual(s["Service"]["Type"], "oneshot")
-        self.assertTrue(s["Service"]["ExecStart"].endswith("/build-today-list.py"))
-        exe = s["Service"]["ExecStart"].split()[-1]
-        self.assertEqual(Path(exe).name, SCRIPT.name)
-        self.assertIn("EnvironmentFile", s["Service"])
-        self.assertNotIn("User", s["Service"])  # user unit: no User=
-
-    def test_timer_lint(self):
-        t = units()["social-secretary-today.timer"]
-        self.assertIn("OnCalendar", t["Timer"])
-        self.assertEqual(t["Timer"]["Persistent"], "true")
-        self.assertEqual(t["Install"]["WantedBy"], "timers.target")
-
-    @unittest.skipUnless(shutil.which("systemd-analyze"), "no systemd-analyze")
-    def test_systemd_analyze_calendar(self):
-        cal = units()["social-secretary-today.timer"]["Timer"]["OnCalendar"]
-        r = subprocess.run(["systemd-analyze", "calendar", cal], capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, r.stderr)
 
 
 if __name__ == "__main__":

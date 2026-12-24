@@ -3,7 +3,7 @@
 # and its old timer is retired.
 set -u
 R=$(cd "$(dirname "$0")/.." && pwd)
-J=$R/modules/clock/user-jobs.d
+J=$R/modules/clock/user-jobs-fast.d
 C=$R/modules/claude/continuous-work
 fail=0
 ok() { echo "ok: $1"; }
@@ -16,11 +16,11 @@ grep -q 'continuous-work/run-secretary.sh' "$J/secretary" \
 if python3 -I - "$J/secretary.json" <<'PY'
 import json, sys
 m = json.load(open(sys.argv[1]))
-assert m["every"] == 1, m
+assert m["every"] == 2, m
 assert 0 < m["timeout"] <= 110, m
 assert "at" not in m, m
 PY
-then ok "manifest every=1, timeout set"; else no "manifest wrong"; fi
+then ok "manifest every=2 (1-min lane, #2596), timeout set"; else no "manifest wrong"; fi
 grep -qx 'secretary clock.timer 1728' "$C/retired-units.d/secretary" \
   && ok "old timer retired" || no "retired-units.d/secretary line missing"
 CLOCK_JOBS_DIR=$J python3 -I "$R/modules/clock/jobs.py" --list-jobs \
