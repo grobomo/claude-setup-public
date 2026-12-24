@@ -27,6 +27,23 @@ def pct(win):
     return float(v) if isinstance(v, (int, float)) else None
 
 
+def save_effort(level):
+    """#2796: STATE_DIR/status/NAME.effort = {"time","level"}, atomic, for
+    the todo app's status block (same NAME as record-claude-status.py)."""
+    try:
+        import getpass
+        name = os.environ.get("CLAUDE_STATUS_NAME") or getpass.getuser()
+        d = os.path.join(os.environ.get("STATE_DIR") or os.path.expanduser(
+            "~/.local/state/claude-setup"), "status")
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        p = os.path.join(d, name + ".effort")
+        with open(p + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({"time": time.time(), "level": level}, f)
+        os.replace(p + ".tmp", p)
+    except (OSError, KeyError):
+        pass
+
+
 def main():
     try:
         d = json.load(sys.stdin)
@@ -40,6 +57,8 @@ def main():
     eff = e.get("level") if isinstance(e, dict) else None
     eff_part = f" | {eff}" if isinstance(eff, str) and eff else ""
     print(f"{model} | 5h {show(h5)} | week {show(wk)}{eff_part}")
+    if isinstance(eff, str) and eff:
+        save_effort(eff)
     if h5 is None and wk is None:
         return
     try:

@@ -923,7 +923,7 @@ def shots(page, mode):
         r.fulfill(json={"lines": [], "stop": {"on": False, "since": "",
                   "state": "", "detail": ""}, "blocks": [
             {"name": "claude2", "task": "#4 fixing", "step": "Writing tests",
-             "idle": ""},
+             "idle": "", "effort": "low"},
             {"name": "claude", "task": "#265 review", "step": "Reading",
              "idle": ""}]})
     page.route("**/api/list*", w2); page.route("**/api/status*", st2)
@@ -948,6 +948,8 @@ def shots(page, mode):
         fail("#265 manager block not purple/Manager: %r" % g[2])
     if g[3][0] != "rgba(0, 0, 0, 0)" or g[3][1] != "none":
         fail("#265 plain card colored: %r" % g[3])
+    if not g[1][2].startswith("claude2 low:"):
+        fail("#2796 claude2 block lacks effort: %r" % g[1][2])
     snap("4f-worker-colors")
     # #376: status lines hide while the search has text (spaces
     # only = empty, like the filter) and come back when cleared.

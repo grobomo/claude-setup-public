@@ -2748,7 +2748,7 @@ def status_blocks():
     dirs = [os.path.join(STATE, "status"),
             os.path.join(STATE, "remote-status")] + [  # #717: remote workers
         d for d in os.environ.get("CLAUDE_STATUS_DIRS", "").split(":") if d]
-    step, task, order = {}, {}, []
+    step, task, order, eff = {}, {}, [], {}
     for d in dirs:
         try:
             names = sorted(n for n in os.listdir(d) if n.endswith(".json"))
@@ -2766,6 +2766,16 @@ def status_blocks():
                 order.append(name)
             if name not in step or t > step[name][0]:
                 step[name] = (t, text)
+            try:  # #2796: NAME.effort {"time","level"}: newest wins
+                with open(os.path.join(d, n[:-5] + ".effort"),
+                          encoding="utf-8") as f:
+                    k = json.load(f)
+                lv, et = str(k["level"]), float(k["time"])
+                if re.fullmatch(r"[a-z]{1,12}", lv) and (
+                        name not in eff or et > eff[name][0]):
+                    eff[name] = (et, lv)
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                pass
             try:
                 with open(os.path.join(d, n[:-5] + ".task"),
                           encoding="utf-8") as f:
@@ -2828,6 +2838,8 @@ def status_blocks():
                     "wake": wake_text(w, now)})
     dw = deploy_worker()  # #1219: tag the deploy worker's block
     for b in out:
+        if b["name"] in eff:  # #2796: level only, no file = no key
+            b["effort"] = eff[b["name"]][1]
         if dw and b["name"] == dw:
             b["tag"] = "deploy"
     return out
@@ -5170,7 +5182,7 @@ var NOWD=false,CRT=0;
 function cmiss(){return LASTB.some(function(n){return !document.querySelector('.cb[data-w="'+n+'"]')})}
 var LASTB=[];
 var CSK="";function cstat(){fetch("api/status").then(function(r){if(!r.ok)throw r.status;return r.json()}).then(function(d){var B=d.blocks||[],P=d.pending||[],A=d.alarm,k=JSON.stringify([B,d.stop,P,A]),S=$("cstat");LASTB=B.map(function(b){return b.name});ALR=A||null;STP=!!(d.stop&&d.stop.on);urow();if(k==CSK&&!cmiss())return;CSK=k;WK=B.map(function(b){return b.name}).filter(function(x){return x!="claude"});p0ui();[].slice.call(document.querySelectorAll("#nowl .cb")).forEach(function(c){c.remove()});S.textContent="";var SS=$("stopslot");SS.textContent="";var ac=A&&alarmchip(A);if(T)stopbar(SS,d.stop,ac);else if(ac){var ab=el("div","","");ab.id="stopbar";ab.appendChild(ac);SS.appendChild(ab)}
- B.forEach(function(b){var c=el("div","cb"),nm=b.name=="claude"?"Manager":b.name;c.dataset.w=b.name;if(b.tag)nm+=" ("+b.tag+")";function r(t){c.appendChild(el("div","cr",t))}
+ B.forEach(function(b){var c=el("div","cb"),nm=b.name=="claude"?"Manager":b.name;if(b.effort)nm+=" "+b.effort;c.dataset.w=b.name;if(b.tag)nm+=" ("+b.tag+")";function r(t){c.appendChild(el("div","cr",t))}
  var one=(d.stop&&d.stop.one||{})[b.name];
  if(one){r(nm+": stopped "+(one.by?"by "+one.by+" ":"")+"at "+(one.when||one.since)+(one.state&&one.state!="stopped"?" -- "+one.state+(one.detail?": "+one.detail:""):""));if(T)c.lastChild.insertBefore(rowstop(b.name,one),c.lastChild.firstChild)}
  else if(b.idle){r(nm+(b.standby?": P0 standby, idle since ":": idle since ")+b.idle+(b.why?" ("+b.why+")":""));if(T){c.lastChild.appendChild(b.wake?el("span","wkr",b.wake):wakeb(b.name));if(!d.stop.on)c.lastChild.insertBefore(rowstop(b.name),c.lastChild.firstChild)}if(b.waits){var wl=el("a","wl","; #"+b.waits+" waits for review");wl.href="#";wl.onclick=function(e){e.preventDefault();e.stopPropagation();var x=document.querySelector('#nowl li[data-n="'+b.waits+'"]');if(x)x.scrollIntoView({block:"center"})};c.lastChild.appendChild(wl)}}else{if(b.at)nm+=" ("+b.at+")";if(b.task){r(nm+": "+b.task);r(b.step)}else r(nm+": "+b.step);if(T&&!d.stop.on)c.firstChild.insertBefore(rowstop(b.name),c.firstChild.firstChild)}if(!one&&!b.idle)c.dataset.on="1";S.appendChild(c)});

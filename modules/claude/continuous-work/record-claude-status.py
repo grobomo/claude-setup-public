@@ -9,6 +9,10 @@ Writes STATE_DIR/status/NAME.json: {"name", "time", "text"}.
 NAME = $CLAUDE_STATUS_NAME or the login name. Keeps only short text
 (80 chars) and file BASE names: never commands or full paths.
 
+Effort (#2796): STATE_DIR/status/NAME.effort {"time","level"} is
+written by tools/route-start (workers) and show-claude-statusline.py
+(manager), not by this hook; the app shows the level after the name.
+
 Task line (#132): `record-claude-status.py --task "#N phrase"`
 (tools/doing) writes STATE_DIR/status/NAME.task: {"time","task"}, a
 manager-level line ("#138 Investigating SSH refusal") set by Claude
