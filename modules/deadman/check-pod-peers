@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""check-pod-peers (#2803): is this node's pod peers file sane?
+
+pod-beat exits 0 in silence with no peers file, so a node that beats to nobody
+looks fine to itself (wiki/plans/pod-choke-points.md, entry 3). This prints
+"peers: N (a, b, c)" and exits 0, or prints one line on stderr and exits 1 when
+the file (POD_PEERS) is missing, empty, has a line pod_peers() would drop, or
+does not list POD_SELF. Parsing is deadman-check's own pod_peers() (imported).
+"""
+import importlib.machinery, importlib.util, os, sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+
+
+def load_deadman_check():
+    loader = importlib.machinery.SourceFileLoader("deadman_check", os.path.join(HERE, "deadman-check"))
+    spec = importlib.util.spec_from_loader("deadman_check", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+def problem():
+    """One-line problem text, or (None, names)."""
+    path = os.environ.get("POD_PEERS") or os.path.expanduser("~/.config/claude-setup/pod-peers")
+    try:
+        lines = open(path).read().splitlines()
+    except OSError:
+        return "no peers file at %s (pod-beat would beat to nobody)" % path, []
+    used = [ln for ln in lines if ln.split("#", 1)[0].strip()]
+    if not used:
+        return "peers file %s is empty (pod-beat would beat to nobody)" % path, []
+    peers = load_deadman_check().pod_peers()
+    names = [n for n, _ in peers]
+    if len(peers) != len(used):  # pod_peers() drops bad, repeated and short lines
+        return "peers file %s: %d of %d lines are bad or repeated" % (path, len(used) - len(peers), len(used)), names
+    me = os.environ.get("POD_SELF", "")
+    if me not in names:
+        return "POD_SELF %r is not in %s" % (me, path), names
+    return None, names
+
+
+def main():
+    err, names = problem()
+    if err:
+        print("check-pod-peers: " + err, file=sys.stderr)
+        return 1
+    print("peers: %d (%s)" % (len(names), ", ".join(names)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
