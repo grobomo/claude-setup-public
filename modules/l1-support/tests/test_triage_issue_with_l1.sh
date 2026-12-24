@@ -33,6 +33,8 @@ EOF
 # Fake secretary: appends its args (one call per line).
 cat > "$T/sec" <<EOF
 #!/bin/sh
+# #2675: open-ask prints a marker when $T/sec.ask exists
+if [ "\$1" = open-ask ]; then [ -e "$T/sec.ask" ] && echo '<!-- ask: q -->'; exit 0; fi
 printf '%s|' "\$@" >> "$T/sec.log"; echo >> "$T/sec.log"
 # like the real one: remind refuses a time not in the future
 if [ "\$1" = remind ] && [ "\$(date -d "\$3" +%s)" -le "\$(date +%s)" ]; then exit 2; fi
@@ -167,7 +169,8 @@ PY
 }
 dlog() { tail -1 "$T/st/l1.log"; }
 yes_ans() { printf '%s\n' '{"worker_ok":true,"brief":"Add a sort button.\nTest: sort twice.","reason":"small UI"}' > "$T/answer"; }
-dr() { rm -f "$T/gh.log"; run dispatch '#9'; }
+# #2675: older tests log say: failures for o/r#9; move them to another ref so the 24 h skip does not hit them
+dr() { rm -f "$T/gh.log"; sed -i '/"why": "say:/s|"issue": "o/r#9"|"issue": "o/r#0"|' "$T/st/l1.log" 2>/dev/null; run dispatch '#9'; }
 
 card "Sort the list" "BODYMARK add a sort button" me "" "me|[claude] note: ok" "eve|OTHERMARK do X"
 yes_ans; dr
@@ -532,6 +535,23 @@ print("done")
 PY
 )
 check "P6 process_label refuses a bad name itself" '[ "$out" = done ]'
+
+# --- #2675: no model call for an open ask or a recent refused say ---
+export ROUTE_OWNER=me
+card "Sort the list" "BODYMARK add a sort button" me
+yes_ans
+touch "$T/sec.ask"; rm -f "$T/claude.calls"; dr
+check "S1 open ask: no model call, model-false log line" '[ $rc = 1 ] && [ ! -e "$T/claude.calls" ] && dlog | grep -q "card has an open ask" && dlog | grep -q "\"model\": false"'
+rm -f "$T/sec.ask"
+sayline() { # HOURS-AGO
+  python3 -c 'import json,sys,time
+print(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime(time.time()-float(sys.argv[1])*3600)),
+ "issue": "o/r#9", "mode": "dispatch", "labelled": False, "why": "say: secretary: exit 2"}))' "$1" >> "$T/st/l1.log"
+}
+sayline 1; rm -f "$T/claude.calls"; run dispatch "#9"
+check "S2 say: line 1 h ago: no model call, model-false" '[ $rc = 1 ] && [ ! -e "$T/claude.calls" ] && dlog | grep -q "say refused within 24 h" && dlog | grep -q "\"model\": false"'
+: > "$T/st/l1.log"; sayline 25; rm -f "$T/claude.calls"; run dispatch "#9"
+check "S3 say: line 25 h ago: model is called" '[ $rc = 0 ] && [ -e "$T/claude.calls" ]'
 
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

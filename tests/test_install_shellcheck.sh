@@ -49,7 +49,7 @@ s.serve_forever()
 PY
 python3 -I "$T/srv/flaky.py" "$T/m" "$T/hits" > "$T/port" &
 srv=$!
-for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$T/port" ] && break; sleep 0.3; done
+for _ in $(seq 1 60); do [ -s "$T/port" ] && break; sleep 0.25; done # up to 15 s: a slow runner raced the old 3 s wait
 port=$(cat "$T/port")
 out=$(SC_RETRY_DELAY=1 SC_URL_BASE=http://127.0.0.1:$port "$S" "$T/bin" 2>&1); rc=$?
 kill "$srv" 2>/dev/null; wait "$srv" 2>/dev/null

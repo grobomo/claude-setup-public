@@ -624,6 +624,40 @@ def once_per_hour(name):
     return True
 
 
+def open_ask_marker(ref):
+    """#2675: the ask marker `secretary open-ask REF` prints, or "".
+    An error counts as no marker (the model call then goes on)."""
+    try:
+        r = subprocess.run([SECRETARY, "open-ask", ref], capture_output=True,
+                           text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def say_refused_recently(ref, hours=24):
+    """#2675: True if the log has a dispatch line for REF whose why starts
+    with "say:" (the reply was refused) in the last HOURS hours."""
+    cut = time.time() - hours * 3600
+    try:
+        with open(LOG, encoding="utf-8") as f:
+            lines = f.readlines()
+    except OSError:
+        return False
+    for ln in reversed(lines):
+        try:
+            e = json.loads(ln)
+            if (e.get("issue") != ref or e.get("mode") != "dispatch"
+                    or not str(e.get("why", "")).startswith("say:")):
+                continue
+            at = time.mktime(time.strptime(e["at"][:19], "%Y-%m-%d %H:%M:%S"))
+        except (ValueError, KeyError, AttributeError, OverflowError):
+            continue
+        if at >= cut:
+            return True
+    return False
+
+
 def dispatch(rp, num, ref):
     """L2 decides worker-ok and writes the brief (decision 0048)."""
     if os.environ.get("L1_DISPATCH", "1") == "0":
@@ -680,6 +714,12 @@ def dispatch(rp, num, ref):
               if (c.get("author") or {}).get("login") == owner][-6:]:
         text += "\n\n--- comment ---\n" + (c.get("body") or "")
     in_flags = sorted(set(fw.scan(text)))
+    # #2675: no model call while the card has an open ask, or its reply
+    # was refused in the last 24 h (neither skip counts toward the cap)
+    if open_ask_marker(ref):
+        return no("card has an open ask", model=False)
+    if say_refused_recently(ref):
+        return no("say refused within 24 h", model=False)
     try:
         v = run_model(DISPATCH_PROMPT + hint_note(iss), fw.wrap(text[:20000], f"issue #{num}"),
                       card_refs(rp, text))
