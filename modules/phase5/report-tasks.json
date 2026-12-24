@@ -14,7 +14,7 @@
     {"name": "reflection-cost", "kind": "code", "ref": "tools/report-reflection-cost"},
     {"name": "subagent-models", "kind": "code", "ref": "tools/report-subagent-models"},
     {"name": "worker-signals", "kind": "code", "ref": "tools/report-worker-signals"},
-    {"name": "github-review", "kind": "llm", "ref": "tools/github-review-report", "timer": "github-review.timer"},
+    {"name": "github-review", "kind": "llm", "ref": "tools/github-review-report"},
     {"name": "qa-notes", "kind": "llm", "ref": "tools/write-qa-notes"},
     {"name": "weekly-process-note", "kind": "llm", "timer": "weekly-report.timer"}
   ]

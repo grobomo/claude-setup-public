@@ -179,8 +179,6 @@ Systemd units (each timer starts the service of the same name):
 - `deploy-main.timer`: starts deploy-main.service.
 - `gh-limit-alert.service`: alerts near the GitHub rate limit.
 - `gh-limit-alert.timer`: starts gh-limit-alert.service.
-- `github-review.service`: queues the 6-hourly GitHub review.
-- `github-review.timer`: starts github-review.service.
 - `log-memory-hogs.service`: logs who fills swap.
 - `log-memory-hogs.timer`: starts log-memory-hogs.service.
 - `secretary.service`: the secretary run.
