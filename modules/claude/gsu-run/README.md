@@ -245,8 +245,9 @@ non-zero code and no `== step N exit` follows), or a run with no
 audit whose log has not changed for 5 min (`GSU_STALE_SECS`) while
 no gsu process runs (a gsu-ask may wait on you longer).
 
-    sh install-watch-gsu-runs.sh   # removes the old timer
+    sh install-watch-gsu-runs.sh
 
+It removes the old timer and installs nothing.
 Check: `bash tests/test_clock_job_claude_watch_gsu_runs.sh`.
 The item names every plan title and #N in a stacked plan.md.
 Test: tests/test_watch_gsu_runs.sh (fake logs + fake secretary).
