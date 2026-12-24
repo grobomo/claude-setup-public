@@ -73,8 +73,7 @@ class JobsDir(unittest.TestCase):
         names = [ln.split("\t")[0]
                  for ln in r.stdout.splitlines()]
         self.assertEqual(names,
-                         ["manager-reminders", "send-push-subs",
-                          "ship-backup", "sweep-needs-you",
+                         ["send-push-subs", "ship-backup",
                           "third-watcher-ping"])
         self.assertNotIn("ERROR", r.stdout)
 
@@ -82,8 +81,7 @@ class JobsDir(unittest.TestCase):
         hub = Hub()
         res = jobs.run_due(hub, JD,
                            os.path.join(self.t, "state"))
-        self.assertEqual(res, {"manager-reminders": "ok",
-                               "ship-backup": "ok",
+        self.assertEqual(res, {"ship-backup": "ok",
                                "third-watcher-ping": "ok"})
         self.assertEqual(hub.pains, [])
         for _ in range(200):

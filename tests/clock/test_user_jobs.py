@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests for jobs.py --run-due (#2536): user-jobs.d runs with HOME; no hub -> one stderr pain line, exit 0."""
-import os, subprocess, tempfile, unittest
+import os, shutil, subprocess, tempfile, unittest
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 JOBS = os.path.join(ROOT, "modules", "clock", "jobs.py")
@@ -50,6 +50,34 @@ class T(unittest.TestCase):
         r = self.run_due(self.jd, self.home)
         self.assertEqual(r.returncode, 0)
         self.assertIn("Clock job bad: exit 3", r.stderr)
+
+    def test_sweep_loads_comms_app_env(self):
+        m = os.path.join(self.home, "modules")
+        jd = os.path.join(m, "clock", "user-jobs.d")
+        cw = os.path.join(m, "claude", "continuous-work")
+        os.makedirs(jd)
+        os.makedirs(cw)
+        src = os.path.join(ROOT, "modules", "clock", "user-jobs.d")
+        for n in ("sweep-needs-you", "sweep-needs-you.json"):
+            shutil.copy(os.path.join(src, n), jd)
+        with open(os.path.join(cw, "sweep-needs-you.py"), "w") as f:
+            f.write('import os\nopen(os.environ["HOME"]+"/seen","w")'
+                    '.write(os.environ.get("COMMS_REPO","none"))\n')
+        cfg = os.path.join(self.home, ".config", "claude-setup")
+        os.makedirs(cfg)
+        with open(os.path.join(cfg, "comms-app.env"), "w") as f:
+            f.write("COMMS_REPO=o/r\n")
+        r = subprocess.run([os.path.join(jd, "sweep-needs-you")],
+                           env={"HOME": self.home, "PATH": "/usr/bin:/bin"},
+                           capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(os.path.join(self.home, "seen")) as f:
+            self.assertEqual(f.read(), "o/r")
+
+    def test_jobs_d_lacks_moved_jobs(self):
+        left = os.listdir(os.path.join(ROOT, "modules", "clock", "jobs.d"))
+        for n in ("sweep-needs-you", "manager-reminders"):
+            self.assertNotIn(n, left)
 
     def test_cleanups_has_the_job(self):
         with open(os.path.join(ROOT, "modules", "monitoring", "cleanups", "run-cleanups.sh")) as f:
