@@ -6,5 +6,6 @@
 here=$(cd "$(dirname "$0")" && pwd)
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
 e=$HOME/.config/claude-setup/audit-manager-day.env
+# shellcheck source=/dev/null
 if [ -f "$e" ]; then set -a; . "$e"; set +a; fi
 exec nice -n 10 python3 -I "$here/../../../tools/audit-manager-day"
