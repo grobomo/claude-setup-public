@@ -12,7 +12,7 @@ C=modules/system/maintenance/clean-own-tmp.sh
 mkdir -p "$T/o" "$T/bin" "$T/home"
 cd "$T/o" && git init -q -b main . && mkdir -p tools "${C%/*}"
 for f in pain-raise silent-watch; do printf '#!/bin/sh\nexit 0\n' > tools/$f; done
-chmod +x tools/*
+cp "$D/tools/route-start-park" tools/; chmod +x tools/*
 echo 'echo MAIN >> "$HOME/clean.log"' > "$C"
 git add -A && $G commit -qm main
 git clone -q "$T/o" "$T/home/claude-setup-public"
