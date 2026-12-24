@@ -1,0 +1,18 @@
+#!/bin/bash
+# Clock user job (#2609): route the next card soon after a worker run ends (tools/route-if-run-ended, #1464).
+# Loads the same switches as the old claude-route-now.service (EnvironmentFile claude-wake.env; ROUTE_ENABLED=1
+# turns it on), read as plain KEY=VALUE lines, never sourced. The router may run up to 960 s in a wake run; this
+# lane has a 5 min budget, so the pass is capped at ROUTE_NOW_CAP s (145). The router's flock on routes.db.lock
+# keeps it from overlapping a wake run, and a pass cut short is redone by the next wake run.
+here=$(cd "$(dirname "$0")" && pwd)
+envf=${ROUTE_NOW_ENV:-$HOME/.config/claude-setup/claude-wake.env}
+if [ -r "$envf" ]; then
+  while IFS= read -r l || [ -n "$l" ]; do
+    case $l in ''|'#'*|';'*) continue ;; esac
+    k=${l%%=*}; v=${l#*=}
+    case $k in *[!A-Za-z0-9_]*|[0-9]*|'') continue ;; esac
+    case $v in \"*\") v=${v#\"}; v=${v%\"} ;; esac
+    export "$k=$v"
+  done < "$envf"
+fi
+exec timeout -k 10 "${ROUTE_NOW_CAP:-145}" /usr/bin/python3 -I "$here/../../../tools/route-if-run-ended"
