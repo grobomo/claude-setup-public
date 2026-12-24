@@ -16,7 +16,7 @@ The DB is opened read-only (`mode=ro`), never written. Path: `--db FILE`, else `
 
 - `ask_wait` / `ask_done` `{item=pN-T}`: cards in the board column "Pending approval" (#2168). Nothing kept enter and leave times (board-snapshot.txt has only the current column, board-prior.json only the pre-focus column), so `modules/phase5/pending_moves.py` appends `{card, column, move, at}` to `STATE/pending-moves.jsonl` when the snapshot changes (tools/board `snapshot_set` and the wake script's full list; no extra GitHub call). Enter = wait, leave = done (N = card, T = enter time, so a second wait gets its own key). `--moves FILE` overrides the path. Waits in "Waiting on user" come from the ask row above. Moves made before the log existed are not seen. Asks and approvals are the system waiting on the user, so they are not in the user_age target (#2254).
 
-Timer: `modules/phase5/install-export-timer.sh` copies `modules/phase5/units/phase5-export-events.{service,timer}` to `~/.config/systemd/user` and enables it (every 5 min; uses the same env file as the shadow tick for the hub socket). Not installed by the card; the manager runs it once.
+Timer: none since #2641. The export is the clock job `modules/clock/user-jobs-fast.d/phase5-export-events` (every 5 min, same env file as the shadow tick for the hub socket); it runs once the cleanups clock runs.
 
 Re-running is safe: the old file is merged with the new rows, each distinct line kept once, sorted by time, written atomically.
 

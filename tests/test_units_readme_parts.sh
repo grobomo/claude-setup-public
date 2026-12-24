@@ -8,7 +8,6 @@ LIST='
 modules/runner
 modules/runner/roles
 modules/phase5
-modules/phase5/units
 modules/restore
 modules/restore/units
 modules/briefing/units

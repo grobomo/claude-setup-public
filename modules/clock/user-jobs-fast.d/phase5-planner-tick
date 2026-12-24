@@ -1,0 +1,5 @@
+#!/bin/bash
+# Clock user job (#2641, part of #1728): the planner shadow tick; was phase5-planner-tick.timer (every 10 min, #2166).
+r=$(cd "$(dirname "$0")/../.." && pwd)
+exec "$r/phase5/start-clock-job" planner-tick builds 180 0 \
+  "exec /usr/bin/python3 -I $r/phase5/planner_tick.py"

@@ -1,7 +1,7 @@
 # How to run the replies shadow draft writer
 <!-- Index: Run the replies shadow draft writer (#2158) || PHASE5_DRAFT_CMD, cost rule -->
 
-The shadow tick (#2150, timer from modules/phase5/install-shadow-timer.sh) compares old replies with drafts. Without a draft writer every item shows `missing` and the 90% `match` gate in wiki/plans/rebuild-phase-5.md can not pass.
+The shadow tick (#2150, clock job modules/clock/user-jobs-fast.d/phase5-shadow-tick, #2641) compares old replies with drafts. Without a draft writer every item shows `missing` and the 90% `match` gate in wiki/plans/rebuild-phase-5.md can not pass.
 
 ## Setup
 

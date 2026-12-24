@@ -19,7 +19,7 @@ lock=$HOME/.cache/run-health-checks-run.lock
 exec "${SYSTEMD_RUN:-/usr/bin/systemd-run}" --user --quiet \
   --collect --no-block --unit=run-health-checks-run \
   -p Nice=10 -p IOSchedulingClass=idle \
-  -p TimeoutStartSec=30min \
+  -p RuntimeMaxSec=30min \
   -E "PATH=$PATH" \
   /usr/bin/flock -n "$lock" \
   /usr/bin/python3 -I \

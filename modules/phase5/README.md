@@ -33,35 +33,18 @@ Live path after the flip:
 - `report-tasks.json`: the reporter task definitions.
 
 Install:
-- `install-phase5-units.sh`: installs the user units and the env file (no root).
-- `install-export-timer.sh`: installs the single events export timer (#2159).
-- `install-shadow-timer.sh`: installs the single replies shadow timer (#2150).
+- `install-phase5-units.sh`: installs the board follower timer and the env file (no root).
 - `phase5-shadow.env.template`: the env file copied once, never overwritten.
-- `units/`: the systemd user units, a service (one pass) and a timer (when) each:
-  - `phase5-shadow-tick.service`, `phase5-shadow-tick.timer`: the replies tick, every 5 min.
-  - `phase5-review-tick.service`, `phase5-review-tick.timer`: the review tick, every 5 min.
-  - `phase5-builds-tick.service`, `phase5-builds-tick.timer`: the builds tick, every 5 min.
-  - `phase5-planner-tick.service`, `phase5-planner-tick.timer`: the planner tick, every 10 min.
-  - `phase5-export-events.service`, `phase5-export-events.timer`: the events export, every 5 min.
-
-## How a clean day is measured
-
-`tools/phase5-measure --clean PAIR` prints `clean` or `dirty` with reasons for each 24 h window since cut-over. Clean means: no pain case open over 60 min for the pair's roles, no break-glass tool use, no switch flip, no watchdog restart of a part the pair uses, and the pair's metric inside its target. Three clean days in a row finish the pair; a dirty day resets the count. `tools/phase5-measure --targets` computes the four targets over the last 24 h (nearest-rank p95; under 20 samples it says "too few samples", never a pass).
-
-## How to check it worked
-
-- `tools/shadow-report PAIR` exits 0 when the gate passes.
-- `tools/phase5-measure --clean PAIR` exits 0 when the pair is done.
-- Shadow rows show in the hub journal as task `shadow-PAIR`.
-- Switch back at any time with `tools/cutover PAIR old`.
+- `start-clock-job`: starts one tick as a transient user unit capped by RuntimeMaxSec, as the claude-hub group, only when its switch is shadow (#2641, decision 0203).
+- The five ticks (replies, review, builds, planner every 10 min, events export; the rest every 5 min) are clock jobs `phase5-*` in [../clock/user-jobs-fast.d](../clock/user-jobs-fast.d/README.md); the old `units/` dir is gone (#2641).
 
 ## First steps
 
-Install the user units and env file (no root):
+Install the board follower and env file (no root):
 
 ```
 M=modules/phase5
 bash $M/install-phase5-units.sh
 ```
 
-Then edit the env file it prints (`phase5-shadow.env`). Nothing acts until a pair's switch reads `shadow` (`tools/cutover PAIR shadow`). It worked if `systemctl --user list-timers` shows the `phase5-*-tick` timers and `tools/shadow-report PAIR` prints counts.
+Then edit the env file it prints (`phase5-shadow.env`). Nothing acts until a pair's switch reads `shadow` (`tools/cutover PAIR shadow`). It worked if `systemctl --user list-units 'clock-phase5-*'` shows a run after a switch reads shadow and `tools/shadow-report PAIR` prints counts.

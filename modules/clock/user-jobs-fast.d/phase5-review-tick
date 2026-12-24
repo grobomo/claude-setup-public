@@ -1,0 +1,5 @@
+#!/bin/bash
+# Clock user job (#2641, part of #1728): the review shadow tick; was phase5-review-tick.timer (every 5 min, #2163).
+r=$(cd "$(dirname "$0")/../.." && pwd)
+exec "$r/phase5/start-clock-job" review-tick review 300 0 \
+  "exec /usr/bin/python3 -I $r/phase5/review_tick.py"

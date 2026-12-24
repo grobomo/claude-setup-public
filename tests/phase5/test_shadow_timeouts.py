@@ -14,7 +14,7 @@ def rd(*p):
 
 class T(unittest.TestCase):
     def test_sum_below_unit_timeout(self):
-        unit = int(re.search(r"^TimeoutStartSec=(\d+)", rd("modules/phase5/units/phase5-shadow-tick.service"), re.M).group(1))
+        unit = int(re.search(r'start-clock-job" shadow-tick replies (\d+) ', rd("modules/clock/user-jobs-fast.d/phase5-shadow-tick")).group(1))
         tick = rd("modules/phase5/shadow_tick.py")
         call = int(re.search(r"^DRAFT_CALL_TIMEOUT_S = (\d+)", tick, re.M).group(1))
         mx = int(re.search(r'"PHASE5_DRAFT_MAX", "(\d+)"', tick).group(1))

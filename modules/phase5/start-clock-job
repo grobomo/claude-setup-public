@@ -1,0 +1,29 @@
+#!/bin/bash
+# start-clock-job: start one phase 5 tick from the 1-min clock
+# lane (#2641, part of #1728). Usage:
+#   start-clock-job NAME PAIR MAXSEC NICE 'COMMAND'
+# PAIR: the cutover switch that must read shadow, or - for no
+# gate (the events export runs before the shadow starts, its
+# file is a preflight check). Starts transient unit
+# clock-NAME-run capped by RuntimeMaxSec=MAXSEC (TimeoutStartSec
+# does not cap a transient unit's run, decision 0203) and
+# returns at once. Previous run still active: tick skipped.
+# COMMAND runs as the claude-hub group via sg (the user manager
+# lacks it; sg re-reads /etc/group, #2255), with the old units'
+# env file. Env (tests only): SYSTEMCTL, SYSTEMD_RUN, SG.
+set -u
+[ $# = 5 ] || { echo "usage: $0 NAME PAIR MAXSEC NICE CMD" >&2; exit 2; }
+name=$1 pair=$2 max=$3 nice=$4 cmd=$5
+here=$(dirname "$(readlink -f "$0")")
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+if [ "$pair" != - ]; then
+  [ "$("$here/../../tools/cutover" get "$pair")" = shadow ] || exit 0
+fi
+"${SYSTEMCTL:-systemctl}" --user is-active --quiet \
+  "clock-$name-run.service" && exit 0
+exec "${SYSTEMD_RUN:-/usr/bin/systemd-run}" --user --quiet \
+  --collect --no-block --unit="clock-$name-run" \
+  -p RuntimeMaxSec="$max" -p Nice="$nice" \
+  -p EnvironmentFile=-"$HOME/.config/claude-vps/phase5-shadow.env" \
+  -E "PATH=$PATH" \
+  "${SG:-/usr/bin/sg}" claude-hub -c "$cmd"

@@ -12,5 +12,5 @@ run HUB_TOKEN_FILE="$T/tok" HUB_SOCKET="$T/nosock"; rc=$?
 [ $rc -ne 0 ] && [ "$(wc -l <"$T/err")" = 1 ] && ! grep -q Traceback "$T/err" && grep -q "hub socket" "$T/err" && chk no-socket ok || { chk no-socket bad; cat "$T/err"; }
 echo '{"entries": []}' >"$T/j"
 run --journal "$T/j" --log "$T/l" --db "$T/d" --moves "$T/m"; [ $? -eq 0 ] && chk journal ok || { chk journal bad; cat "$T/err"; }
-grep -q '^ExecStart=/usr/bin/sg claude-hub' modules/phase5/units/phase5-export-events.service && chk unit-sg ok || chk unit-sg bad
+grep -q 'start-clock-job" export-events' modules/clock/user-jobs-fast.d/phase5-export-events && grep -q 'claude-hub -c' modules/phase5/start-clock-job && chk unit-sg ok || chk unit-sg bad
 exit $f

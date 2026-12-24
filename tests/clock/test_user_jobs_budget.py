@@ -106,7 +106,7 @@ class Budget(unittest.TestCase):
         self.assertTrue(check_budget(FAST_D, runner_timeout(name="clock-user-fast")))
 
     def test_fast_timeout_parsed(self):
-        self.assertEqual(runner_timeout(name="clock-user-fast"), 300)
+        self.assertEqual(runner_timeout(name="clock-user-fast"), 360)
 
     def test_fast_dir_has_no_at(self):
         self.assertEqual(at_manifests(FAST_D), [])
