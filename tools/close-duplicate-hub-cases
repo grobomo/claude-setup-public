@@ -1,0 +1,5 @@
+#!/bin/bash
+# Close open hub cases that repeat (same kind and text, no fingerprint).
+# Dry run by default; --apply closes. Logic: modules/hub/close_duplicate_cases.py (#2677)
+R=$(dirname "$(dirname "$(readlink -f "$0")")")
+exec python3 -I "$R/modules/hub/close_duplicate_cases.py" "$@"
