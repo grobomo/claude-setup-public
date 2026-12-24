@@ -16,6 +16,9 @@
 # Env (tests): CLEANUPS_STATE dir, CLEANUPS_ROOT repo root,
 #   CLEANUPS_RETRY seconds (default 3600),
 #   CLEANUPS_JOBS file of "name period_s timeout cmd..." lines.
+# Order matters: jobs run in list order, so clock-user-fast (the
+# 1-min clock lane, user-jobs-fast.d, decision 0198) is first and
+# a slow job never delays it.
 set -u
 R=${CLEANUPS_ROOT:-$(cd "$(dirname "$0")/../../.." && pwd)}
 B=${XDG_STATE_HOME:-$HOME/.local/state}
@@ -26,6 +29,7 @@ RETRY=${CLEANUPS_RETRY:-3600}
 jobs() {
   if [ -n "${CLEANUPS_JOBS:-}" ]; then cat "$CLEANUPS_JOBS"; return; fi
   cat <<JOBS
+clock-user-fast 60 5m /usr/bin/env CLOCK_JOBS_DIR=$R/modules/clock/user-jobs-fast.d CLOCK_STATE_DIR=$B/claude-setup/clock-user-fast /usr/bin/python3 -I $R/modules/clock/jobs.py --run-due
 snapshot-disk-fill 60 3m /usr/bin/python3 -I $R/modules/monitoring/disk-monitor/snapshot-disk-fill.py
 log-memory-hogs 120 1m /usr/bin/python3 -I $R/tools/log-memory-hogs
 check-disk-usage 900 5m /usr/bin/python3 -I $R/modules/monitoring/disk-monitor/check-disk-usage.py
