@@ -154,7 +154,9 @@ class RefusalLine(unittest.TestCase):
     """#2714: a refused draft logs one line with the gate's reason."""
     def run_check(self, rc, err):
         import contextlib, io
-        d = tempfile.mkdtemp()
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        d = td.name
         cmd = os.path.join(d, "chk")
         with open(cmd, "w") as f:
             f.write("#!/bin/sh\necho '%s' >&2\nexit %d\n" % (err, rc))
