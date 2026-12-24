@@ -353,6 +353,13 @@ check "V4 done with ok|problem -> board verify (#2075)" 'grep -q "^verify 790 --
 item k791 791 hi 2099-01-01T00:00:00Z
 BOARD_CMD=$T/board $S 'done' "$(iid k791)" 'Pick a shade. <!-- ask: teal|plum -->' >/dev/null 2>&1
 check "V5 done with a choice -> Waiting on user (#2075)" 'grep -qx "move 791 Waiting on user" "$T/board.log" && ! grep -q "^verify" "$T/board.log"'
+# #2673: a bullet that quotes a marker is not an ask: no board move
+: > "$T/board.log"
+BOARD_CMD=$T/board $S say --no-ask '#83' $'Note:\n- the test marker is "<!-- ask: ok|problem -->" here' >/dev/null 2>&1
+check "V6 quoted marker in a bullet -> no Verify, no move (#2673)" '[ ! -s "$T/board.log" ] && [ "$(rows 83 o/r)" = 1 ]'
+: > "$T/board.log"
+BOARD_CMD=$T/board $S say '#84' $'How to test #84: open it\n<!-- ask: ok|problem -->' >/dev/null 2>&1
+check "V7 marker on its own last line -> board verify (#2673)" 'grep -q "^verify 84 --no-test " "$T/board.log"'
 
 # #431: with no --as, the default tag follows the account: a worker
 # (claude2..9) is [L3 claudeN], never the manager's [L4 claude].

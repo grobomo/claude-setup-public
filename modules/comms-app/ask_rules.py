@@ -25,7 +25,13 @@ Rules, first match wins (the table is RULES at the bottom):
 import re
 from collections import namedtuple
 
-ASK = re.compile(r"<!--\s*ask:\s*(.*?)\s*-->", re.S)
+# #2673: a marker asks only when it ends its line (only spaces after
+# its "-->"), so a bullet that quotes one - "<!-- ask: ok|problem -->"
+# or `...` - is not an ask. Text before it on the line is fine: senders
+# write "Pick one. <!-- ask: a|b -->". (?:(?!-->).) keeps one match
+# inside one marker.
+ASK = re.compile(r"<!--\s*ask:\s*((?:(?!-->).)*?)\s*-->[ \t]*$",
+                 re.S | re.M)
 # #421: "[Ln]" / "[Ln service]" (n 1-4) is ours too; same shape as tools/secretary.
 CLAUDE_RX = re.compile(r"\[(?:claude|router|L2|L[1-4] [a-z][a-z0-9-]*)\]")
 TEST_BUTTONS = ["ok tested it, it works", "test failed"]
