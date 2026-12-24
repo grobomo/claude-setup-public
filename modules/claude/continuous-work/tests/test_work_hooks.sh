@@ -642,6 +642,22 @@ check "25q #1484 top cause skips busy and no-data (live shape)" '[[ "$o" == *"to
 o=$(PROJECT_DIR=$T/p PACE_CMD='' FLEET_BUSY_CMD='' sh "$HERE/show-session-facts.sh")
 check "25p #1484 FLEET_BUSY_CMD empty -> no fleet line" '[[ "$o" != *"Fleet busy"* ]]'
 
+# #2815: manager-step cards in Queued over 24 h, from the saved board copy
+python3 -I -c '
+import json, sys, time
+from datetime import datetime, timezone
+def ago(h): return datetime.fromtimestamp(time.time() - h * 3600, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+def c(n, h, title="Manager step from PR #1", st="Queued", state="OPEN"):
+    return {"number": n, "title": title, "status": st, "state": state, "updated": ago(h), "iu": ago(h)}
+json.dump({"v": 2, "status": [], "items": [c(901, 50), c(902, 30), c(903, 2),
+    c(904, 99, title="Other card"), c(905, 99, st="Now"), c(906, 99, state="CLOSED")]},
+    open(sys.argv[1], "w"))' "$T/cards-ms.json"
+o=$(PROJECT_DIR=$T/p PACE_CMD='' FLEET_BUSY_CMD='' BOARD_CARDS_CACHE=$T/cards-ms.json sh "$HERE/show-session-facts.sh")
+check "25s #2815 two manager steps over 24 h, oldest first" '[[ "$o" == *"- Manager steps waiting: 2 (oldest 2d): #901 #902"* ]] && [[ "$o" != *"#903"* ]]'
+echo '{"v": 2, "status": [], "items": []}' > "$T/cards-empty.json"
+o=$(PROJECT_DIR=$T/p PACE_CMD='' FLEET_BUSY_CMD='' BOARD_CARDS_CACHE=$T/cards-empty.json sh "$HERE/show-session-facts.sh")
+check "25t #2815 empty copy -> no manager-steps line" '[[ "$o" != *"Manager steps waiting"* ]]'
+
 # #1049: a failed mark write (full disk) keeps the old mark; old flags do not return
 export ROUTE_FLAGS=$T/flags2.jsonl
 rm -f "$STATE_DIR/worker-flags-seen"
