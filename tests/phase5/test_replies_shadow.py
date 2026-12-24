@@ -149,5 +149,39 @@ class Kept(unittest.TestCase):
         self.assertFalse(rs.claims_refuse("y"))
 
 
+
+class RefusalLine(unittest.TestCase):
+    """#2714: a refused draft logs one line with the gate's reason."""
+    def run_check(self, rc, err):
+        import contextlib, io
+        d = tempfile.mkdtemp()
+        cmd = os.path.join(d, "chk")
+        with open(cmd, "w") as f:
+            f.write("#!/bin/sh\necho '%s' >&2\nexit %d\n" % (err, rc))
+        os.chmod(cmd, 0o755)
+        old = dict(os.environ)
+        os.environ.update(REPLIES_SHADOW_CHECK=cmd,
+                          REPLIES_SHADOW_VERDICTS=os.path.join(d, "v.json"))
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                got = rs.claims_refuse("SECRET draft body")
+        finally:
+            os.environ.clear()
+            os.environ.update(old)
+        return got, out.getvalue()
+
+    def test_refuse_prints_reason_not_text(self):
+        got, out = self.run_check(1, "refused: no evidence entry: X")
+        self.assertTrue(got)
+        self.assertRegex(out, r"^claim gate refused draft [0-9a-f]{12}: refused: no evidence entry: X\n$")
+        self.assertNotIn("SECRET", out)
+
+    def test_allow_prints_nothing(self):
+        got, out = self.run_check(0, "")
+        self.assertFalse(got)
+        self.assertEqual(out, "")
+
+
 if __name__ == "__main__":
     unittest.main()

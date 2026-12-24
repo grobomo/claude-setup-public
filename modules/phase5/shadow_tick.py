@@ -75,7 +75,7 @@ def read_closed(db_path):
 
 
 # Time budget (#2169, #2696): tools/draft-shadow-reply needs at most
-# 380 s (two 70 s drafts, two 120 s checks); 390 s leaves 10 s spare.
+# 380 s (two 100 s drafts, two 90 s checks, #2714); 390 s leaves 10 s spare.
 # DRAFT_MAX (2) x 390 s = 780 s, below the unit's TimeoutStartSec (900 s).
 DRAFT_CALL_TIMEOUT_S = 390
 
