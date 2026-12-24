@@ -170,8 +170,6 @@ Systemd units (each timer starts the service of the same name):
 - `claude-flow.timer`: starts claude-flow.service.
 - `claude-merge-sweep.service`: the merge sweep.
 - `claude-merge-sweep.timer`: every 2 min.
-- `claude-route-now.service`: routes cards now.
-- `claude-route-now.timer`: starts claude-route-now.service.
 - `claude-wake.service`: the wake tick.
 - `claude-wake.timer`: starts claude-wake.service.
 - `claude-work.service`: the manager autostart.
