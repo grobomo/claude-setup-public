@@ -1,7 +1,7 @@
 {
   "role": "reporter",
   "note": "Reports (#1806). Code-only reports run under the runner with no model; an LLM report uses this diet. Numbers are UNMEASURED defaults like secretary.json.",
-  "unmeasured": ["memory_max", "tasks_max", "time_limit_s", "max_budget_usd"],
+  "unmeasured": ["memory_max", "tasks_max", "max_budget_usd"],
   "scope": true,
   "memory_max": "1G",
   "tasks_max": 128,

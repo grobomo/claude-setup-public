@@ -4,7 +4,6 @@
   "unmeasured": [
     "memory_max",
     "tasks_max",
-    "time_limit_s",
     "max_budget_usd"
   ],
   "scope": true,

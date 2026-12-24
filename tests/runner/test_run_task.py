@@ -245,7 +245,7 @@ class Argv(unittest.TestCase):
             self.assertEqual(role["settings"].get("enabledPlugins"), {}, n)
             for k in role["unmeasured"]:
                 self.assertIn(k, role, n)
-            for k in ("memory_max", "tasks_max", "time_limit_s"):
+            for k in ("memory_max", "tasks_max"):
                 self.assertIn(k, role["unmeasured"], "%s: %s not marked" % (n, k))
 
     def test_parse_handoff(self):
