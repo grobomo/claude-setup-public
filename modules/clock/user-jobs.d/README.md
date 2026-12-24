@@ -3,7 +3,7 @@
 
 Jobs that need the claude account (its HOME, gh login, writable home) go here. Root jobs stay in [../jobs.d](../jobs.d/README.md): the root clock has no HOME for that account and a read-only home (ProtectSystem=strict), decision 0189.
 
-`cleanups.timer` runs this dir: `run-cleanups.sh` has the job `clock-user-jobs` (every 900 s, 10 min timeout), which calls `jobs.py --run-due` with CLOCK_JOBS_DIR set to this dir and CLOCK_STATE_DIR to `~/.local/state/claude-setup/clock-user-jobs` (decision 0190, #2536). No 13th keep timer.
+`cleanups.timer` runs this dir: `run-cleanups.sh` has the job `clock-user-jobs` (every 900 s, 50 min timeout, #2613), which calls `jobs.py --run-due` with CLOCK_JOBS_DIR set to this dir and CLOCK_STATE_DIR to `~/.local/state/claude-setup/clock-user-jobs` (decision 0190, #2536). No 13th keep timer.
 
 Format: the same as jobs.d (an executable NAME plus NAME.json with `every` and `timeout`). One tick here is one cleanups run of this job, so `every: 1` means each 15 min.
 
