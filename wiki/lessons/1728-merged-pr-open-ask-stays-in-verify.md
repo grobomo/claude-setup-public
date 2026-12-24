@@ -1,5 +1,6 @@
 # Lesson: a merged PR with an open ok|problem ask belongs in Verify, and any user signal can undo it (#2710)
-Topics: board
+Topics: board-and-github
+<!-- Index: Lesson: a merged PR with an open ask stays in Verify (#2710) -->
 
 Card #1906 went Verify -> Now -> Queued after its PR merged. The writer: `tools/board answered` (called by the secretary on any user comment or reaction; it moves any column except Now, Queued, Done to Queued) and the task-line sync that fills Now. Neither looks at an open test ask.
 
