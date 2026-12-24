@@ -141,7 +141,7 @@ Spike report: wiki/reports/rebuild-spike-1728.md is not on main. Until it is, th
 Section 16 checks this plan depends on:
 
 - Which hooks fire under `claude -p`: steps 5-8 (the bell hook needs PostToolUse). If it does not fire, the fallback is to end the run at the next bell and start a fresh one with the bell in its brief (slower, always works); that path would need its own scenario and is not built unless the spike says so.
-- Whether a hook can trigger the 70k handoff: step 8 (the hook is dropped if not; the budget flag plus a turn cap, and `timeout`, are the cap).
+- Whether a hook can trigger the 70k handoff: checked live in #2760, result yes with one overshoot caveat (warning came at 80k, so warn near 60k): see [claude-p-handoff-live-spike.md](../howto/claude-p-handoff-live-spike.md). Step 8 (the hook is dropped if not; the budget flag plus a turn cap, and `timeout`, are the cap).
 - Which run cap works under our login: step 2 (`timeout` is the hard stop either way).
 - Whether the per-run memory scope works for worker accounts: steps 2, 9 and 13. The fallback is `ulimit -v` plus `timeout`, which is weaker; the limiter's RAM floor then matters more.
   - Evidence (#1933, 2026-12-21): the scope works in the invoking account. Through `tools/as-worker` the manager saw exit 1, "Failed to connect to user scope bus via local transport: Connection refused". Seen from a worker shell without sudo: the worker's `bus`, `systemd/private` and `systemd/notify` sockets are all in LISTEN, its `systemd --user` and `dbus-broker` run, and linger is on. So it is not a stale socket file. Not checkable without root: sudo's PAM environment, the SELinux context of the sudo'd process (`ps -Z`, `ausearch`), the broker's log. Cause: unknown.
