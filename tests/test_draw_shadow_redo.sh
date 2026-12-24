@@ -16,8 +16,11 @@ grep -q "$(cat "$T/seed")" "$T/log" && no "seed in log" || ok "log has no seed"
 [ "$(wc -l < "$T/log")" = 2 ] && ok "each draw logged" || no "log lines"
 SHADOW_RATE=1 python3 "$G" 3 >/dev/null; rc=$?
 [ $rc = 0 ] && ok "rate 1 -> redo, exit 0" || no "rate1 ($rc)"
+# Fixed seed: same count every run (#2672).
+printf 'fixed-test-seed\n' > "$T/seed"; chmod 600 "$T/seed"
 n=0; for i in $(seq 200); do python3 "$G" "$i" >/dev/null && n=$((n+1)); done
 [ $n -ge 2 ] && [ $n -le 25 ] && ok "1 in 20: $n of 200" || no "rate ($n/200)"
+[ $n = 11 ] && ok "fixed seed: exactly 11" || no "fixed seed count ($n)"
 python3 "$G" x >/dev/null 2>&1; rc=$?
 [ $rc = 2 ] && ok "bad arg -> 2" || no "bad arg ($rc)"
 SHADOW_RATE=0 python3 "$G" 3 >/dev/null 2>&1; rc=$?
