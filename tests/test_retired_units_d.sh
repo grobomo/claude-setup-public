@@ -9,7 +9,7 @@ check() {
   [ -n "$(ls "$1" 2>/dev/null)" ] || { echo "FAIL: $1 empty"; return 1; }
   for f in "$1"/*; do
     n=$(basename "$f"); l=$(wc -l <"$f")
-    set -- $(cat "$f")
+    read -r -a w <"$f"; set -- "${w[@]}"
     if [ "$l" != 1 ] || [ $# != 3 ] || [ "$1" != "$n" ]; then
       echo "FAIL: $n: need one line 'OLD NEW CARD' with OLD=$n"; bad=1
     fi
