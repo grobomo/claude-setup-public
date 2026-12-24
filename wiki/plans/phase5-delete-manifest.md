@@ -8,6 +8,10 @@ How the paths were checked: every path in backticks below exists on main (`git l
 
 Key: `safe when` is the condition the delete PR checks first. Every pair needs `tools/cutover PAIR new` and 3 clean days (`tools/phase5-measure --clean PAIR`) on top, so those two are not repeated.
 
+## Phases
+
+No worker card comes from this page: it is a list. The three delete PRs (steps 9, 13 and 17 of wiki/plans/rebuild-phase-5.md) are filed from that plan and work from this list.
+
 ## Rules for all three delete PRs
 
 1. Order inside a pair: first edit the callers, then delete the callee, then the test and its conf in the same PR (`tools/run-local-tests` refuses a test no conf runs and a conf for a missing file).
