@@ -26,7 +26,7 @@ while IFS=$'\t' read -r unit mark _; do
   [ "$mark" = fold ] || continue
   name=${unit%.timer}
   where=
-  for d in jobs.d user-jobs.d; do
+  for d in jobs.d user-jobs.d user-jobs-fast.d; do
     [ -e "$R/modules/clock/$d/$name" ] && { where=modules/clock/$d/$name; break; }
   done
   if [ -z "$where" ]; then
