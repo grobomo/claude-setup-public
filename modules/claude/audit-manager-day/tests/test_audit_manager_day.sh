@@ -157,10 +157,3 @@ check("STOP-ALL skips", a.main(["--out", out], fake, now) == 0
       and not calls)
 sys.exit(1 if fails else 0)
 PY
-# Timer: 17:30 Chicago, catches up missed runs.
-M=$D/modules/claude/audit-manager-day
-grep -qx 'OnCalendar=\*-\*-\* 17:30:00 America/Chicago' \
-  "$M/audit-manager-day.timer" && echo "ok   timer 17:30 CT" || {
-  echo "FAIL timer 17:30 CT"; exit 1; }
-grep -qx 'Persistent=true' "$M/audit-manager-day.timer" &&
-  echo "ok   timer persistent" || { echo "FAIL persistent"; exit 1; }

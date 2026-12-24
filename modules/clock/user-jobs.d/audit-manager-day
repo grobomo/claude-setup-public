@@ -1,0 +1,10 @@
+#!/bin/bash
+# Clock user job (#2589): daily read-only audit of the
+# manager's work (#1156), 17:30 Chicago (tz in the json);
+# was audit-manager-day.timer. Loads the private env file
+# (MANAGER_LOGIN, AUDITOR_*) the old unit read.
+here=$(cd "$(dirname "$0")" && pwd)
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+e=$HOME/.config/claude-setup/audit-manager-day.env
+if [ -f "$e" ]; then set -a; . "$e"; set +a; fi
+exec nice -n 10 python3 -I "$here/../../../tools/audit-manager-day"

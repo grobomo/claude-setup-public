@@ -4,9 +4,8 @@ Daily read-only auditor of the manager's work (#1156, phase 4 of [major-updates-
 
 ## Parts
 
-- `audit-manager-day.service`: the systemd user unit that runs `tools/audit-manager-day`.
-- `audit-manager-day.timer`: starts the service daily at 17:30 America/Chicago.
-- `install-audit-manager-day.sh`: writes the env file and turns the timer on (see Install).
+- `install-audit-manager-day.sh`: writes the env file (see Install).
+- The daily run is the clock user job `modules/clock/user-jobs.d/audit-manager-day` (17:30 America/Chicago, #2589); it replaced the timer and service.
 - `tests/`: `test_audit_manager_day.sh`, with fake gh, git and claude.
 
 ## What it does
@@ -31,11 +30,11 @@ It prints "Auditor: did not run today" when the day file is missing.
     I=install-audit-manager-day.sh
     sh $M/$I DIR
 
-DIR: the manager's Claude memory folder (has MEMORY.md). The installer writes `~/.config/claude-setup/audit-manager-day.env` once (MANAGER_LOGIN from `gh api user`, AUDITOR_MODEL=sonnet, AUDITOR_TURNS=30, AUDITOR_MEMORY) and turns the timer on. Edit the env file to change the model or turn limit. Budget cap: AUDITOR_BUDGET (USD, default 1).
+DIR: the manager's Claude memory folder (has MEMORY.md). The installer writes `~/.config/claude-setup/audit-manager-day.env` once (MANAGER_LOGIN from `gh api user`, AUDITOR_MODEL=sonnet, AUDITOR_TURNS=30, AUDITOR_MEMORY). Edit the env file to change the model or turn limit. Budget cap: AUDITOR_BUDGET (USD, default 1).
 
-Check: `systemctl --user list-timers audit-manager-day.timer` shows the next run; `journalctl --user -u audit-manager-day` shows "wrote ...".
+Check: the clock log shows the job run after 17:30.
 
-Undo: `systemctl --user disable --now audit-manager-day.timer`.
+Undo: remove the job file from `modules/clock/user-jobs.d`.
 
 ## Test
 
