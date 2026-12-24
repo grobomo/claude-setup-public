@@ -71,6 +71,12 @@ def denylist():
         return None
 
 
+def deny_patterns(words):
+    """Whole-word, case-insensitive regexes, so a short username does
+    not match inside "carbon". Shared with tools/secretary (#2138)."""
+    return [re.compile(r"(?<![A-Za-z0-9_])" + re.escape(d) + r"(?![A-Za-z0-9_])", re.I) for d in words]
+
+
 def mask(s):
     return s[:3] + "..." if len(s) > 6 else "..."
 
@@ -144,7 +150,7 @@ def main(argv):
         print("scan: no deny-list file; generic checks only")
         deny = []
     # whole words only, so a short username does not match inside "carbon"
-    deny = [re.compile(r"(?<![A-Za-z0-9_])" + re.escape(d) + r"(?![A-Za-z0-9_])", re.I) for d in deny]
+    deny = deny_patterns(deny)
     try:
         with open(os.path.join(root, "tools", "scan-allowlist.txt"), encoding="utf-8") as f:
             allow = set(load_list(f.read()))

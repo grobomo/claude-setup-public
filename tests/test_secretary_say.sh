@@ -506,5 +506,25 @@ mk
 b=$(rows 7 o/r); out=$(PRSTATE=OPEN $S say '#7' "$(printf 'fix\n%s' "$M")" 2>&1)
 check "OPEN PR: queued and .ok removed" '[ ! -e "$REVIEW_DIR/pr-7-abc.ok" ] && [ "$(rows 7 o/r)" = "$((b+1))" ]'
 
+# #2138: a deny-list word in a reply to a non-board repo is refused
+export b; b=$(rows 5 o/r)
+out=$(PII_DENYLIST=secretword-xyz $S say 'x/y#5' "see SecretWord-XYZ/board" 2>&1); rc=$?
+check "P1 deny-list word to a public repo refused (#2138)" '[ $rc -ne 0 ] && [ "$(rows 5 x/y)" = 0 ]'
+check "P2 error shows only the masked word" 'echo "$out" | grep -q "sec\.\.\." && ! echo "$out" | grep -qi secretword-xyz'
+out=$(PII_DENYLIST=secretword-xyz $S say '#5' "see secretword-xyz/board" 2>&1); rc=$?
+check "P3 same text to the board repo posts" '[ $rc -eq 0 ] && [ "$(rows 5 o/r)" = "$((b+1))" ]'
+out=$(PII_DENYLIST=secretword-xyz $S say 'x/y#5' "a secretword-xyzzy word" 2>&1)
+check "P4 whole words only" '[ "$(rows 5 x/y)" = 1 ]'
+# #2138 review: the done path (close()) checks too
+python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("INSERT INTO items(gh_key,kind,issue,body,created,status,repo) VALUES(?,?,?,?,?,?,?)",("kp6","comment",6,"hi","2099-01-01T00:00:00Z","waiting","x/y")); c.commit()' "$SECRETARY_DB"
+id=$(python3 -I -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT id FROM items WHERE gh_key=?",("kp6",)).fetchone()[0])' "$SECRETARY_DB")
+out=$(PII_DENYLIST=secretword-xyz $S 'done' "$id" "see secretword-xyz now" 2>&1); rc=$?
+check "P6 done to a public repo with a deny-list word: refused, open" '[ $rc -eq 2 ] && [ "$(rows 6 x/y)" = 0 ] && [[ "$out" == *"deny-list word"* ]]'
+out=$(PII_DENYLIST=secretword-xyz $S 'done' "$id" "all clean now" 2>&1); rc=$?
+check "P7 done with clean text: queued" '[ $rc -eq 0 ] && [ "$(rows 6 x/y)" = 1 ]'
+# empty PII_DENYLIST means no list (denylist() returns []), never the host file
+out=$(PII_DENYLIST='' $S say 'x/y#5' "no list here" 2>&1); rc=$?
+check "P5 no deny-list: warn and post" '[ $rc -eq 0 ] && echo "$out" | grep -q "no deny-list" && [ "$(rows 5 x/y)" = 2 ]'
+
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
