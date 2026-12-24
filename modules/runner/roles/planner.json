@@ -3,8 +3,7 @@
   "note": "Planner (#1808). Reads cards and the wiki, files cards; no code edits. Numbers are UNMEASURED defaults like builder.json.",
   "unmeasured": [
     "memory_max",
-    "tasks_max",
-    "max_budget_usd"
+    "tasks_max"
   ],
   "scope": true,
   "memory_max": "1G",

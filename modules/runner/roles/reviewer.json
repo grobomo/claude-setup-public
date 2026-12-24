@@ -1,7 +1,7 @@
 {
   "role": "reviewer",
   "note": "Run flags per role (#1771). Read-only: it writes a verdict to the hub, never to GitHub (#1807). Numbers are UNMEASURED defaults until the Phase 0 spike measures them.",
-  "unmeasured": ["memory_max", "tasks_max", "max_budget_usd", "daily_runs"],
+  "unmeasured": ["memory_max", "tasks_max", "daily_runs"],
   "scope": true,
   "memory_max": "2G",
   "tasks_max": 256,
