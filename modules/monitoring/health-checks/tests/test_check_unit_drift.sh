@@ -59,19 +59,19 @@ fresh() {
   PATH=$IP UNIT_DIR=$U NO_SYSTEMCTL=1 sh "$T/inst/install-sudo-audit-github-record.sh" >/dev/null
 }
 fresh
-t "9 fresh install -> ok" 0 "5 installed"
+t "9 fresh install -> ok" 0 "4 installed"
 sed 's/Check gsu run logs every minute/Check gsu run logs often/' "$T/inst.orig/install-watch-gsu-runs.sh" > "$T/inst/install-watch-gsu-runs.sh"
 t "10 installer text changed -> alert" 1 "^claude-watch-gsu-runs.timer differs from install-watch-gsu-runs.sh\$"
 cp "$T/inst.orig/install-watch-gsu-runs.sh" "$T/inst/"
 echo "# comment" >> "$T/inst/install-watch-gsu-runs.sh"
-t "11 unrelated installer change -> nothing" 0 "5 installed"
+t "11 unrelated installer change -> nothing" 0 "4 installed"
 cp "$T/inst.orig/install-watch-gsu-runs.sh" "$T/inst/"
 echo "# edit" >> "$U/claude-sudo-audit-post.path"
 t "12 installed copy edited -> alert" 1 "^claude-sudo-audit-post.path differs"
 fresh; rm "$U"/claude-sudo-audit-post.*
 t "13 not installed -> ok" 0 "2 installed"
 fresh; OLD=$PATH; PATH=$T/shim:$PATH
-t "14 gh shim first on caller PATH -> ok" 0 "5 installed"
+t "14 gh shim first on caller PATH -> ok" 0 "4 installed"
 PATH=$OLD
 [ ! -e "$T/home/.local/state" ] && [ ! -e "$T/home/.config/claude-setup" ] \
   && echo "ok   15 renderer touched no state/config" || { echo "FAIL 15"; fails=$((fails+1)); }

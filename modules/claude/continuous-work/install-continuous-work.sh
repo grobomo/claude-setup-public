@@ -185,7 +185,9 @@ if [ "$CMD" = install ]; then
   cat "$HERE"/retired-units.d/* | while read -r n _new _card; do
     [ -n "$n" ] || continue
     systemctl --user disable --now "$n.timer" >/dev/null 2>&1 || true
-    rm -f "$U/$n.timer" "$U/$n.service"
+    rm -f "$U/$n.timer"
+    # a unit with a .path still needs its .service (#2571)
+    [ -e "$U/$n.path" ] || rm -f "$U/$n.service"
   done
   systemctl --user daemon-reload
   mkdir -p "$HOME/.local/bin"; ln -sfn "$HERE/start-work" "$HOME/.local/bin/start-work"

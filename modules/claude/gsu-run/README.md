@@ -11,7 +11,7 @@ Decision: wiki/decisions/0013 (B + D, user-approved 2026-12-06).
 - `check-sudo-plan-fresh.sh`: exit 1 if a staged plan already ran.
 - `retire-ran-sudo-plans.sh`: moves plans that fully ran to `sudo-plans-done/`.
 - `post-sudo-audits-to-github.sh`: posts each new audit as a closed issue in a private repo.
-- `install-sudo-audit-github-record.sh`: installs the user path unit that runs the poster.
+- `install-sudo-audit-github-record.sh`: installs the user path unit that runs the poster (the hourly retry is the clock user job claude-sudo-audit-post, #2571; the old timer is removed).
 - `watch-gsu-runs.py`: reads run logs, queues failed runs, and moves covered cards.
 - `install-watch-gsu-runs.sh`: installs the user timer for the watcher.
 - `unit-installers.list`: installers that write user units from a heredoc, read by `check-unit-drift.sh` and `tools/deploy-main`.

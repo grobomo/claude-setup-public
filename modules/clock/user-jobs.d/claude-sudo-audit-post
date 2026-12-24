@@ -1,0 +1,12 @@
+#!/bin/bash
+# Clock user job (#2571, part of #1728): post new
+# gsu run audits to GitHub (retry; the path unit
+# still posts at once on a new audit). Was
+# claude-sudo-audit-post.timer (hourly); now every
+# 4 ticks (15 min tick = hourly). Retires ran plans
+# first, like the path unit's service.
+here=$(cd "$(dirname "$0")" && pwd)
+g=$here/../../claude/gsu-run
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+/bin/sh "$g/retire-ran-sudo-plans.sh" || true
+exec /bin/sh "$g/post-sudo-audits-to-github.sh"
