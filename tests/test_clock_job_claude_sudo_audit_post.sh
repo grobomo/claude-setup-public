@@ -23,8 +23,8 @@ assert m["every"] >= 4, m   # no faster than the old hourly timer
 assert m["timeout"] > 0 and "at" not in m, m
 PY
 then ok "manifest every>=4 (hourly)"; else no "manifest missing or wrong"; fi
-grep -qx 'claude-sudo-audit-post cleanups.timer 2571' "$C/retired-units.txt" \
-  && ok "retired" || no "not in retired-units.txt"
+grep -qx 'claude-sudo-audit-post cleanups.timer 2571' "$C/retired-units.d/claude-sudo-audit-post" \
+  && ok "retired" || no "not in retired-units.d"
 grep -q 'OnCalendar\|\.timer" <<' "$G/install-sudo-audit-github-record.sh" \
   && no "installer still writes a timer" || ok "installer writes no timer"
 # the job runs retire then post (stub scripts in a copy of the tree)
