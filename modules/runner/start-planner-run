@@ -35,6 +35,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "tools"))
 from atomic_write import write_atomic  # noqa: E402
+import worker_card  # noqa: E402  #2709: the router's parent rule
 WINDOW_S = 1800
 MAX_ITEMS = 3
 SPEAKER = "L4 planner"
@@ -48,15 +49,16 @@ def run(cmd, stdin=None):
     p = subprocess.run(shlex.split(cmd), input=stdin, capture_output=True,
                        text=True, timeout=900)
     if p.returncode:
-        raise RuntimeError(f"{cmd.split()[0]} exit {p.returncode}: "
-                           f"{p.stderr.strip()[:200]}")
+        tail = "\n".join(p.stderr.strip().splitlines()[-15:])  # #2709
+        raise RuntimeError(f"{cmd.split()[0]} exit {p.returncode}: {tail}")
     return p.stdout
 
 
 def startable(cards, p0):
     lab = f"p0-of-{p0}"
+    parents = worker_card.open_parents(cards)  # #2709: router skips these
     return [c["number"] for c in cards
-            if c.get("state") == "OPEN" and lab in c.get("labels", [])
+            if c["number"] not in parents and c.get("state") == "OPEN" and lab in c.get("labels", [])
             and c.get("status") == "Queued"
             and not {"manager", "blocked"} & set(c.get("labels", []))]
 

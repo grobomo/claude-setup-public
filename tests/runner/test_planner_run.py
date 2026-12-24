@@ -104,6 +104,30 @@ class T(unittest.TestCase):
         self.assertIn("not starved: startable #2302", r.stdout)
         self.assertEqual(self.posted(), "")
 
+    def test_parent_with_open_sub_card_is_not_startable(self):
+        # #2709: same rule as the router (why D): a parent is skipped
+        cards = STARVED + [
+            {"number": 2302, "state": "OPEN", "status": "Queued",
+             "labels": ["p0-of-1728"], "title": "parent"},
+            {"number": 2303, "state": "OPEN", "status": "Now",
+             "labels": ["manager"], "title": "X (part of #2302)"}]
+        self.write("cards.json", json.dumps(cards))
+        r = self.tick("--dry-run")
+        self.assertNotIn("not starved", r.stdout)
+        self.assertIn("no p0-of-1728 card is startable", r.stdout)
+
+    def test_failed_board_shows_stderr_tail(self):
+        # #2709: a 30-line traceback keeps its last line, not 200 chars
+        tb = self.write("tb", "#!/bin/sh\nfor i in $(seq 29); do "
+                        "echo \"  frame $i padding padding\" >&2; done\n"
+                        "echo 'ValueError: the real cause' >&2\nexit 1\n")
+        os.chmod(tb, 0o755)
+        self.env["PLANNER_CARDS_CMD"] = tb
+        r = self.tick()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("ValueError: the real cause", r.stderr)
+        self.assertNotIn("frame 15 ", r.stderr)
+
     def test_only_now_cards_count_as_starved(self):
         cards = STARVED + [{"number": 2302, "state": "OPEN",
                             "status": "Now", "labels": ["p0-of-1728"],
