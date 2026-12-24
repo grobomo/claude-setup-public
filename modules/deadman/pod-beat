@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""pod-beat (#1728): send 'beat AT' over ssh to every other node in the pod.
+
+peers file: POD_PEERS (default ~/.config/claude-setup/pod-peers), lines
+"NAME SSH_TARGET GRACE_MIN", '#' comments. POD_SELF names this node (skipped).
+Every peer is tried; one stderr line per failed peer; exit 1 if any failed.
+No peers file: exit 0. env POD_SSH overrides the ssh command (tests).
+The receiver's forced command (deadman-record --from NAME) stores the beat.
+"""
+import os, shlex, subprocess, sys, time
+
+
+def peers(path):
+    out = []
+    try:
+        lines = open(path).read().splitlines()
+    except OSError:
+        return out
+    for ln in lines:
+        p = ln.split("#", 1)[0].split()
+        if len(p) == 3:
+            out.append(p)
+    return out
+
+
+def main():
+    path = os.environ.get("POD_PEERS") or os.path.expanduser("~/.config/claude-setup/pod-peers")
+    me = os.environ.get("POD_SELF", "")
+    ssh = shlex.split(os.environ.get("POD_SSH") or "ssh")
+    line = "beat %d\n" % int(time.time())
+    bad = 0
+    for name, target, _grace in peers(path):
+        if name == me:
+            continue
+        argv = ssh + ["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", target]
+        try:
+            r = subprocess.run(argv, input=line, text=True, capture_output=True, timeout=30)
+            ok = r.returncode == 0
+            why = "exit %d" % r.returncode
+        except (OSError, subprocess.TimeoutExpired) as e:
+            ok, why = False, str(e)
+        if not ok:
+            bad += 1
+            print("pod-beat: %s failed (%s)" % (name, why), file=sys.stderr)
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
