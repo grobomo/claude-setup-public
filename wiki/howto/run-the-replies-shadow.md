@@ -5,7 +5,7 @@ The shadow tick (#2150, clock job modules/clock/user-jobs-fast.d/phase5-shadow-t
 
 ## Setup
 
-Add to the timer's env file `~/.config/claude-vps/phase5-shadow.env`:
+Add to the tick's env file `~/.config/claude-vps/phase5-shadow.env`:
 
 Two lines: `PHASE5_DRAFT_CMD` = the full path of `tools/draft-shadow-reply` in the deployed clone, and `PHASE5_DRAFT_MAX=3`.
 
@@ -19,4 +19,4 @@ Two lines: `PHASE5_DRAFT_CMD` = the full path of `tools/draft-shadow-reply` in t
 - Time limits: the tool stops a claude run at 200 s (`DRAFT_TIMEOUT_S`); the tick allows 210 s per call; 3 calls = 630 s; the unit's `TimeoutStartSec` is 900 s (270 s margin for the rest of the tick). tests/phase5/test_shadow_timeouts.py checks the sum.
 - An item that has a draft is never drafted again.
 
-Check: `journalctl --user -u phase5-shadow-tick` shows the tick line; the ledger `missing` rows should fall.
+Check: `journalctl --user -u clock-shadow-tick-run` shows the tick line; the ledger `missing` rows should fall.
