@@ -22,7 +22,7 @@ out=$(echo "$J" | CLAUDE_USAGE_CSV=/proc/nope/x.csv python3 -I "$S"); rc=$?
 check "7 unwritable log: still prints, exit 0" '[ $rc -eq 0 ] && [[ "$out" == "Opus 5.5"* ]]'
 E='{"model":{"display_name":"Opus 5.5"},"effort":{"level":"high"}}'
 out=$(echo "$E" | python3 -I "$S"); rc=$?
-check "8 effort.level: shown last (#2773)" '[ $rc -eq 0 ] && [ "$out" = "Opus 5.5 | 5h ? | week ? | effort high" ]'
+check "8 effort.level: level only, shown last (#2773)" '[ $rc -eq 0 ] && [ "$out" = "Opus 5.5 | 5h ? | week ? | high" ]'
 out=$(echo '{"effort":{"level":3}}' | python3 -I "$S"); rc=$?
 check "9 effort not a string: left out" '[ $rc -eq 0 ] && [ "$out" = "Claude | 5h ? | week ?" ]'
 out=$(echo '{"effort":"high"}' | python3 -I "$S"); rc=$?
