@@ -61,5 +61,5 @@ The how-to above has the five exit scenarios and the tests.
 
 Not installed. Every unit is a draft and installing it is a manager step.
 
-- `runner.service.draft` and `runner.timer.draft`: the `.draft` suffix means not installed; install drops it.
+- `runner.service.draft` and `runner.timer.draft`: the `.draft` suffix means not installed; install drops it. They are a system unit pair (`User=`, `MemoryMax=1G`, `HOME` set), per the spike in `wiki/howto/claude-p-in-unit-spike.md` (#2724). Whether `claude -p` keeps its login in a unit is still unproven there. `tests/runner/test_unit_drafts_match_spike.py` checks the drafts.
 - `start-planner-run` runs from the clock user job `modules/clock/user-jobs.d/planner-run` every 15 min (#2620); its old timer drafts are gone.
