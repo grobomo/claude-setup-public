@@ -15,7 +15,15 @@
 # a job that fails every time runs at most once per RETRY.
 # Env (tests): CLEANUPS_STATE dir, CLEANUPS_ROOT repo root,
 #   CLEANUPS_RETRY seconds (default 3600),
-#   CLEANUPS_JOBS file of "name period_s timeout cmd..." lines.
+#   CLEANUPS_JOBS file of "name period_s timeout cmd..." lines,
+#   CLEANUPS_DETACH job names started detached (default
+#   clock-user-jobs), SYSTEMD_RUN, SYSTEMCTL.
+# Detached jobs (#2655, decision 0205): the 15-min clock lane can
+# run for minutes, and an active unit is not restarted, so inline
+# it stalled the 1-min lane. It starts as transient unit NAME-run
+# (systemd-run --no-block, RuntimeMaxSec=timeout, flock -n on its
+# own lock) and this script returns at once. Still active: skip.
+# Any inline job over 30 s prints one line (name, seconds).
 # Order matters: jobs run in list order, so clock-user-fast (the
 # 1-min clock lane, user-jobs-fast.d, decision 0198) is first and
 # a slow job never delays it.
@@ -26,6 +34,16 @@ S=${CLEANUPS_STATE:-$B/claude-setup/cleanups}
 mkdir -p "$S" || exit 1
 SLACK=10
 RETRY=${CLEANUPS_RETRY:-3600}
+DETACH=" ${CLEANUPS_DETACH-clock-user-jobs} "
+detach() { # name tmo cmd...: start as a transient unit
+  local n=$1 t=$2; shift 2
+  if "${SYSTEMCTL:-systemctl}" --user is-active --quiet "$n-run.service"; then
+    echo "cleanups: $n still running, skipped"; return 0
+  fi
+  "${SYSTEMD_RUN:-/usr/bin/systemd-run}" --user --quiet --collect \
+    --no-block --unit="$n-run" -p RuntimeMaxSec="$t" \
+    /usr/bin/flock -n "$S/$n.lock" "$@"
+}
 jobs() {
   if [ -n "${CLEANUPS_JOBS:-}" ]; then cat "$CLEANUPS_JOBS"; return; fi
   cat <<JOBS
@@ -48,8 +66,18 @@ while read -r name period tmo cmd; do
   last=$(cat "$S/$name.stamp" 2>/dev/null || echo 0)
   [ $((now - last)) -ge $((period - SLACK)) ] || continue
   echo "$now" >"$S/$name.stamp"
-  # shellcheck disable=SC2086
-  if ! timeout "$tmo" $cmd; then
+  t0=$SECONDS
+  if [ "${DETACH#* "$name" }" != "$DETACH" ]; then
+    # shellcheck disable=SC2086
+    detach "$name" "$tmo" $cmd
+  else
+    # shellcheck disable=SC2086
+    timeout "$tmo" $cmd
+  fi
+  rc=$?
+  [ $((SECONDS - t0)) -le 30 ] ||
+    echo "cleanups: job $name took $((SECONDS - t0)) s"
+  if [ $rc != 0 ]; then
     echo "cleanups: job $name failed" >&2
     echo "$name" >>"$S/failed"
     # back-date the stamp so the job is due after RETRY, not period

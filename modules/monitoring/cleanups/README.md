@@ -17,5 +17,5 @@ Undo: `systemctl --user disable --now cleanups.timer`.
 - `cleanups.service`: runs `run-cleanups.sh` under one flock.
 - `cleanups-failed.service`: raises a pain call when a job fails (#1861).
 - `run-cleanups.sh`: runs each job whose cadence is due, one by one.
-- `clock-user-jobs` job (every 15 min): runs `modules/clock/user-jobs.d` via `jobs.py --run-due` (#2536, decision 0190).
+- `clock-user-jobs` job (every 15 min): runs `modules/clock/user-jobs.d` via `jobs.py --run-due` (#2536, decision 0190). It starts detached as transient unit `clock-user-jobs-run` (systemd-run --no-block, RuntimeMaxSec=25m, flock -n on its own lock), so run-cleanups returns at once and the 1-min lane never waits for it; a run still active means the tick is skipped with one line (#2655, decision 0205). Any inline job over 30 s prints `cleanups: job NAME took N s`.
 - `tests/`: `test_cleanups.sh`, the module test.
