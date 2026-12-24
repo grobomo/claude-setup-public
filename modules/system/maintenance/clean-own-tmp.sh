@@ -16,6 +16,11 @@
 # `git worktree remove` (never --force; the branch stays) when ALL
 # hold: nothing in it is newer than N days, no process of mine has
 # its cwd in it, and `git status --porcelain` is empty.
+# A worktree whose branch has an upstream and no commits ahead of it
+# (all pushed, #2648) goes after 1 day instead of N: a busy worker
+# leaves about 50 a day. No upstream or detached HEAD: the N-day rule.
+# Before the rm of a /tmp entry, chmod -R u+rwx it, so a dir with an
+# unreadable part (mode 000) is deleted too (#2648).
 # A symlink entry is removed as a link; its target is never touched.
 # --dry-run prints what it would delete and the total, deletes nothing.
 # Exit 0 (also when an rm fails: next run tries again), 2 usage.
@@ -100,6 +105,7 @@ for d in $dirs; do
     if [ "$dry" = 1 ]; then
       echo "would delete ${kb}K $e"
     else
+      [ -L "$e" ] || chmod -R u+rwx -- "$e" 2>/dev/null
       rm -rf -- "$e" 2>/dev/null || echo "clean-own-tmp: could not fully delete $e"
       echo "deleted ${kb}K $e"
     fi
@@ -122,8 +128,12 @@ for r in $repos; do
     w=${l#worktree }
     if [ "$first" = 1 ]; then first=0; continue; fi
     [ -d "$w" ] || continue
+    wd=$days
+    if [ "$days" -gt 1 ] && [ "$(git -C "$w" rev-list --count '@{u}..HEAD' 2>/dev/null)" = 0 ]; then
+      wd=1   # pushed: nothing ahead of its upstream
+    fi
     if cwd_in "$w" ||
-       [ -n "$(find -P "$w" -mtime -"$((days+1))" -print -quit 2>/dev/null)" ] ||
+       [ -n "$(find -P "$w" -mtime -"$((wd+1))" -print -quit 2>/dev/null)" ] ||
        ! st=$(git -C "$w" status --porcelain 2>/dev/null) || [ -n "$st" ]; then
       wkept=$((wkept+1)); continue
     fi

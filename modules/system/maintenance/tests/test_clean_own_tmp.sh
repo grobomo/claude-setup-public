@@ -15,6 +15,7 @@ ok() { echo "PASS  $1"; pass=$((pass+1)); }
 no() { echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); }
 chk() { if eval "$2"; then ok "$1"; else no "$1"; fi; }
 OLD=$(date -d '5 days ago' +%Y%m%d%H%M)
+TWO=$(date -d '2 days ago' +%Y%m%d%H%M)
 setup() {
   rm -rf "$T/tmp" "$T/outside" "$T/repo"; mkdir -p "$T/tmp" "$T/outside"
   echo keep > "$T/outside/precious"
@@ -35,10 +36,23 @@ setup() {
   done
   echo u > "$T/repo/.wtb/untracked"
   find "$T/repo/.wta" "$T/repo/.wtb" "$T/repo/.wtd" -exec touch -h -t "$OLD" {} +
+  # #2648: pushed (e,f,g,h: e pushed, f ahead, g no upstream) and unreadable
+  git init -q --bare "$T/remote.git"
+  git -C "$T/repo" remote add origin "$T/remote.git"
+  for w in e f g h; do
+    git -C "$T/repo" worktree add -q -b "br$w" "$T/repo/.wt$w" \
+      || { echo "SETUP FAIL: .wt$w"; exit 1; }
+  done
+  for w in e f h; do git -C "$T/repo/.wt$w" push -q -u origin "br$w" 2>/dev/null; done
+  git -C "$T/repo/.wtf" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m ahead
+  echo u > "$T/repo/.wth/untracked"       # pushed but dirty
+  mkdir -p "$T/tmp/unread/sub" "$T/tmp/unread/sub2"; echo x > "$T/tmp/unread/sub/f"
+  chmod 000 "$T/tmp/unread/sub" "$T/tmp/unread/sub2"
+  find "$T/repo/.wte" "$T/repo/.wtf" "$T/repo/.wtg" "$T/repo/.wth" -exec touch -h -t "$TWO" {} +
   mkdir "$T/tmp/wtdead"
   git -C "$T/repo" worktree add -q "$T/tmp/wtgone" 2>/dev/null
   rm -rf "$T/tmp/wtgone"                  # stale record: prune drops it
-  find "$T/tmp" -mindepth 1 ! -name fresh ! -name newfile -exec touch -h -t "$OLD" {} +
+  find "$T/tmp" -mindepth 1 ! -name fresh ! -name newfile -exec touch -h -t "$OLD" {} + 2>/dev/null
   touch -h -t "$OLD" "$T/tmp/oldtop-newinside"
 }
 export CLEAN_TMP_DIRS="$T/tmp" CLEAN_TMP_REPOS="$T/repo"
@@ -49,10 +63,10 @@ sleep 0.2; touch -t "$OLD" "$T/tmp/busy"
 out=$(sh "$S" --dry-run 2>&1)
 chk "dry run lists old dir" '[[ $out == *"would delete"*"/olddir"* ]]'
 chk "dry run lists old file" '[[ $out == *"/oldfile"* ]]'
-chk "dry run prints total" '[[ $out == *"would delete 4 entries"* ]]'
+chk "dry run prints total" '[[ $out == *"would delete 5 entries"* ]]'
 chk "dry run deletes nothing" '[ -d "$T/tmp/olddir" ] && [ -f "$T/tmp/oldfile" ]'
 chk "dry run lists old clean worktree" '[[ $out == *"would remove worktree"*"/.wta"* ]]'
-chk "dry run worktree total" '[[ $out == *"would remove 1 worktrees, 0 MB; kept 4"* ]]'
+chk "dry run worktree total" '[[ $out == *"would remove 2 worktrees, 0 MB; kept 7"* ]]'
 chk "dry run removes no worktree" '[ -d "$T/repo/.wta" ]'
 chk "(b) dirty worktree not listed" '[[ $out != *"/.wtb"* ]]'
 out=$(sh "$S" 2>&1)
@@ -72,6 +86,12 @@ chk "(b) worktree with untracked file kept" '[ -f "$T/repo/.wtb/untracked" ]'
 chk "(c) fresh worktree kept" '[ -d "$T/repo/.wtc" ]'
 chk "(d) worktree held by a cwd kept" '[ -d "$T/repo/.wtd" ]'
 chk "main worktree kept" '[ -d "$T/repo/.git" ]'
+chk "(e) pushed worktree removed after 2 days" '[ ! -e "$T/repo/.wte" ]'
+chk "(e) its branch stays" 'git -C "$T/repo" rev-parse -q --verify bre >/dev/null'
+chk "(f) unpushed commit kept" '[ -d "$T/repo/.wtf" ]'
+chk "(g) no upstream kept" '[ -d "$T/repo/.wtg" ]'
+chk "(h) pushed but dirty kept" '[ -f "$T/repo/.wth/untracked" ]'
+chk "dir with unreadable parts deleted" '[ ! -e "$T/tmp/unread" ]'
 out=$(sh "$S" --days x 2>&1); rc=$?
 chk "bad --days exits 2" '[ $rc = 2 ]'
 echo "passed $pass, failed $fail"
