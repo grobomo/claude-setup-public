@@ -14,6 +14,7 @@ import tempfile
 import threading
 import unittest
 
+os.environ["HUB_AGENT_TOKEN"] = "0a0b0c"  # the account token the clients send (#2686)
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..")
 MOD = os.environ.get("MODULES_DIR") or os.path.join(ROOT, "modules")

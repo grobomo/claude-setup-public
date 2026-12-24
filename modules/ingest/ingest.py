@@ -26,8 +26,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import promises  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hub"))
+import client_env  # noqa: E402  the account token, read per call (#2686)
 
-TOKEN = "ingest"
 KINDS = ("comment", "issue")
 START_AFTER, DUE_AFTER = 600, 1800  # +10 min, +30 min
 BODY_MAX = 4000
@@ -40,8 +41,9 @@ class HubError(Exception):
 
 
 class Hub:
-    def __init__(self, sock):
+    def __init__(self, sock, token=None):
         self.sock = sock
+        self.token = token
 
     def call(self, method, path, body=None, key=None):
         class C(http.client.HTTPConnection):
@@ -49,15 +51,15 @@ class Hub:
                 c.sock = socket.socket(socket.AF_UNIX)
                 c.sock.settimeout(10)
                 c.sock.connect(self.sock)
-        h = {"X-Agent-Token": TOKEN, "Content-Type": "application/json"}
-        if key:
-            h["Idempotency-Key"] = key
         c = C("localhost")
         try:
+            h = {"X-Agent-Token": self.token or client_env.token(), "Content-Type": "application/json"}
+            if key:
+                h["Idempotency-Key"] = key
             c.request(method, path, body=None if body is None else json.dumps(body), headers=h)
             r = c.getresponse()
             raw = r.read()
-        except OSError as e:
+        except (OSError, client_env.ClientEnvError) as e:
             raise HubError("%s %s: %s" % (method, path, e))
         finally:
             c.close()
