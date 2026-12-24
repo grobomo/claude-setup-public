@@ -52,6 +52,19 @@ systemctl --user list-timers \
 
 Expected: cleanups with a next run time. cleanups runs the phase5 clock jobs every minute; a tick acts only once its switch reads shadow.
 
+## Step 1b: import the board, once (no root)
+
+Run it once, before the first shadow start. It reads the board (read only), writes the hub, and only after a clean verify writes T0 to the follower's state file (`~/.local/state/claude-hub/board-follow.since`). If that file already exists it stops and changes nothing.
+
+```
+cd ~/claude-setup
+T=tools
+$T/import-board-to-hub --dry-run
+$T/import-board-to-hub
+```
+
+Expected: the dry run prints `T0=... open_cards=N columns: ...` and `dry run: nothing written`. The real run ends with `done: T0 ... written to ...`, exit 0. On `MISMATCH` lines or exit 1 or 2 no state file is written: read the lines, fix the cause, run again (a repeat adds no tasks). Check: `test -f ~/.local/state/claude-hub/board-follow.since`. Tool: `tools/import-board-to-hub`; logic: modules/ingest/board_day1.py (#2681).
+
 ## Step 2: edit the env file [manager]
 
 ```
