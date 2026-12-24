@@ -32,6 +32,7 @@ Nothing to install: Python 3 standard library only. Each script has its usage in
     python3 -I $T/test_dispatch.py
     python3 -I $T/test_policy.py
     python3 -I $T/test_replay.py
+    python3 -I $T/test_policy_events_match_spike.py
     bash tests/test_hooks_bell.sh
     bash tests/test_readmes_name_their_parts.sh
 
@@ -47,3 +48,7 @@ python3 -I tests/hooks/test_policy.py
 
 Expected: the tests end with "OK". Then
 try the hand example under First time.
+
+## Events under claude -p (#2723)
+
+The spike (wiki/howto/claude-p-hooks-spike.md, Claude Code 2.1.332) shows SessionStart, UserPromptSubmit, PreToolUse, PostToolUse and Stop all fire under `claude -p`. Every policy row uses PreToolUse, so each deny rule fires in headless runs. The dispatcher needs no new row: any other event falls to the safe default "count" (log only). An event the howto does not list as fired (for example SubagentStop, Notification, PreCompact) is unverified: no deny rule may rely on it. `tests/hooks/test_policy_events_match_spike.py` fails if a row does. Rerun the spike after a Claude Code update.
