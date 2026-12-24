@@ -1,5 +1,5 @@
 #!/bin/bash
-# shellcheck disable=SC2016  # eval strings
+# shellcheck disable=SC2016,SC2034  # eval strings
 # wiki/queue/2553.steps (#2553): the pin matches HEAD, check-steps-pins
 # passes, the plan runs install-hub.sh, and the pinned installer has
 # the user-manager restart.
