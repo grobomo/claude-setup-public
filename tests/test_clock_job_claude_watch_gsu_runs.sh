@@ -1,7 +1,7 @@
 #!/bin/bash
 # Test for the clock user job claude-watch-gsu-runs (#2570): manifest every tick,
 # the job runs watch-gsu-runs.py isolated (a fake in a temp copy), the installer
-# writes no units, the old unit names are in retired-units.txt, jobs.py lists it.
+# writes no units, the old unit names are in retired-units.d, jobs.py lists it.
 D=$(cd "$(dirname "$0")/.." && pwd)
 J=${J:-"$D/modules/clock/user-jobs.d"}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
@@ -13,7 +13,7 @@ chk "manifest: every 1, timeout 120" \
 chk "job is executable" "[ -x '$J/claude-watch-gsu-runs' ]"
 chk "line 2 names the card" "sed -n 2p '$J/claude-watch-gsu-runs' | grep -q '^# Clock user job (#[0-9]*): '"
 chk "target exists" "[ -f '$D/modules/claude/gsu-run/watch-gsu-runs.py' ]"
-chk "old units in retired-units.txt" "grep -q '^claude-watch-gsu-runs cleanups.timer ' '$D/modules/claude/continuous-work/retired-units.txt'"
+chk "old units in retired-units.d" "grep -q '^claude-watch-gsu-runs cleanups.timer ' '$D/modules/claude/continuous-work/retired-units.d/claude-watch-gsu-runs'"
 chk "decision records the slower cadence" "grep -qi '15 min' '$D'/wiki/decisions/0194-*.md"
 chk "job listed by jobs.py" \
   "CLOCK_JOBS_DIR='$J' python3 -I '$D/modules/clock/jobs.py' --list-jobs | grep -q '^claude-watch-gsu-runs'"
