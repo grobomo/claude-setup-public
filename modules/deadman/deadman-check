@@ -11,6 +11,8 @@ main host can see this check is alive (the watchdog's vps-alive).
 
 A backup-ok file older than 35 min is a second, separately latched alert (#1827).
 
+Pod watch (#2793): see check_pod. `--status` prints one line per peer; `--at EPOCH` sets "now".
+
 env: DEADMAN_RESTORE_CMD (text in that alert), DEADMAN_DIR, DEADMAN_CHANNELS (see channels.py), DEADMAN_CLOCK_FILE or
 HUB_CLOCK_FILE (else local clock), DEADMAN_PUSH_CMD. Exit 0 ok, 1 a channel still pending.
 """
@@ -20,9 +22,12 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import channels  # noqa: E402
 
 STALE = 35 * 60
+AT = None  # --at EPOCH (tests, harness)
 
 
 def now():
+    if AT is not None:
+        return AT
     f = os.environ.get("DEADMAN_CLOCK_FILE") or os.environ.get("HUB_CLOCK_FILE")
     if f:
         return int(open(f).read().strip())
@@ -97,8 +102,125 @@ def check_backup(directory, chans, t):
     return st
 
 
+def pod_peers():
+    """POD_PEERS (default ~/.config/claude-setup/pod-peers): lines NAME SSH_TARGET GRACE_MIN, '#' comments.
+    File order = alert order. No file: no pod watch. Returns [(name, grace_seconds)]."""
+    path = os.environ.get("POD_PEERS") or os.path.expanduser("~/.config/claude-setup/pod-peers")
+    out = []
+    try:
+        lines = open(path).read().splitlines()
+    except OSError:
+        return out
+    for ln in lines:
+        p = ln.split("#", 1)[0].split()
+        if len(p) == 3 and p[0] not in [n for n, _ in out]:
+            try:
+                out.append((p[0], int(p[2]) * 60))
+            except ValueError:
+                print("deadman-check: pod-peers: bad grace for %s" % p[0], file=sys.stderr)
+    return out
+
+
+def last_beat(directory, name):
+    """Time of the last beat from a peer, or None (never). The main host (POD_MAIN, default
+    "main") beats with its tick ping (ping.json); the others write pod/NAME.json (#2791:
+    `at` = receive time, `from_at` = sender time). The receive time is ours, so the
+    sender's clock never decides."""
+    main = os.environ.get("POD_MAIN", "main")
+    f = "ping.json" if name == main else os.path.join("pod", name + ".json")
+    v = load(os.path.join(directory, f), None)
+    at = v.get("at") if isinstance(v, dict) else None
+    return at if isinstance(at, int) else None
+
+
+def pod_status(directory, peers, t):
+    """[(name, minutes since last beat or None, 'ok'|'late'|'never')] in file order."""
+    out = []
+    for name, grace in peers:
+        at = last_beat(directory, name)
+        if at is None:
+            out.append((name, None, "never"))
+        else:
+            out.append((name, max(0, t - at) // 60, "late" if t - at > grace else "ok"))
+    return out
+
+
+def check_pod(directory, chans, t):
+    """Every peer has its own alert key pod-down-NAME and its own latch (pod-state/NAME.json).
+    A peer is late when its last beat is older than its GRACE_MIN; never beat = not an outage.
+    The alerter is the first node in file order this node sees alive (itself counts as alive,
+    a never-beaten peer does not); the others record the outage and send nothing. The main
+    host (POD_MAIN) is covered by the ping alert, so it gets no pod alert (one outage, one alert).
+    Returns the list of states that still have pending channels / are open."""
+    peers = pod_peers()
+    if not peers:
+        return []
+    me = os.environ.get("POD_SELF", "")
+    main = os.environ.get("POD_MAIN", "main")
+    status = {n: s for n, _, s in pod_status(directory, peers, t)}
+    # The main host only beats (ping.json); it is not known to run this check, so it never
+    # takes the alerter role for another node (silence is worse than one duplicate).
+    alerter = next((n for n, _ in peers if n == me or (n != main and status[n] == "ok")), me)
+    sdir = os.path.join(directory, "pod-state")
+    os.makedirs(sdir, exist_ok=True)
+    states = []
+    for name, _ in peers:
+        if name in (me, main):
+            continue
+        key = "pod-down-" + name
+        spath = os.path.join(sdir, name + ".json")
+        st = load(spath, {"open": False, "sent": False, "kind": "", "text": "", "pending": []})
+        late = status[name] == "late"
+        if late and not st["open"]:
+            sender = alerter == me
+            mins = (t - last_beat(directory, name)) // 60
+            st = {"open": True, "sent": sender, "kind": "alert", "pending": [c.name for c in chans] if sender else [],
+                  "text": "DEADMAN: pod node %s is quiet: no beat for %d min" % (name, mins)}
+        elif status[name] == "ok" and st["open"]:
+            st = {"open": False, "sent": False, "kind": "recovered", "text": "DEADMAN: pod node %s beats again" % name,
+                  "pending": [c.name for c in chans] if st["sent"] else []}
+        if st["pending"]:
+            res = channels.deliver(chans, st["kind"], st["text"], key, only=set(st["pending"]), topic="pod-" + name)
+            for cname, err in res.items():
+                if err:
+                    print("deadman-check: %s failed: %s" % (cname, err), file=sys.stderr)
+            st["pending"] = [n for n, err in res.items() if err] + [n for n in st["pending"] if n not in res]
+        channels.write_atomic(spath, json.dumps(st))
+        st["key"], st["topic"] = key, "pod-" + name
+        states.append(st)
+    return states
+
+
+def run_pod_beat():
+    """After the check: send our beat if pod-beat is installed (#2791); absent = skip. Never fails the run."""
+    exe = os.environ.get("POD_BEAT") or os.path.join(os.path.dirname(os.path.realpath(__file__)), "pod-beat")
+    if not os.access(exe, os.X_OK):
+        return
+    try:
+        subprocess.run([exe], capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print("deadman-check: pod-beat failed: %s" % e, file=sys.stderr)
+
+
 def main():
+    global AT
+    args = sys.argv[1:]
+    status = False
+    while args:
+        a = args.pop(0)
+        if a == "--status":
+            status = True
+        elif a == "--at" and args and args[0].isdigit():
+            AT = int(args.pop(0))
+        else:
+            print("usage: deadman-check [--status] [--at EPOCH]", file=sys.stderr)
+            return 2
     d = os.environ.get("DEADMAN_DIR") or os.path.expanduser("~/deadman")
+    if status:
+        t = now()
+        for name, mins, s in pod_status(d, pod_peers(), t):
+            print("%s %s %s" % (name, "-" if mins is None else mins, s))
+        return 0
     try:
         chans = channels.parse_channels(os.environ.get("DEADMAN_CHANNELS", ""))
     except ValueError as e:  # a removed or bad entry (hc:, ntfy:): one line, never dropped
@@ -107,8 +229,9 @@ def main():
     t = now()
     st = check(d, chans, t)
     bst = check_backup(d, chans, t)
-    open_keys = [x["key"] for x in (st, bst) if x.get("open")]
-    open_topics = [n for n, x in (("ping", st), ("backup", bst)) if x.get("open")]
+    pst = check_pod(d, chans, t)
+    open_keys = [x["key"] for x in [st, bst] + pst if x.get("open")]
+    open_topics = [n for n, x in [("ping", st), ("backup", bst)] if x.get("open")] + [x["topic"] for x in pst if x["open"] and x["sent"]]
     for name, err in channels.tick(chans, open_keys, open_topics).items():
         if err:
             print("deadman-check: %s tick failed: %s" % (name, err), file=sys.stderr)
@@ -118,7 +241,8 @@ def main():
             subprocess.run(shlex.split(push), input="vps-ok %d\n" % t, text=True, capture_output=True, timeout=30)
         except (OSError, subprocess.TimeoutExpired) as e:
             print("deadman-check: push failed: %s" % e, file=sys.stderr)
-    return 1 if st["pending"] or bst["pending"] else 0
+    run_pod_beat()
+    return 1 if st["pending"] or bst["pending"] or any(x["pending"] for x in pst) else 0
 
 
 if __name__ == "__main__":
