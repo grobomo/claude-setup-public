@@ -16,3 +16,7 @@ Each is a 10 s launcher: `modules/phase5/start-clock-job` checks the switch, the
 - `phase5-review-tick`: review_tick.py, every 5 min, switch review, 300 s cap.
 - `phase5-shadow-tick`: tools/run-phase5-shadow-tick (replies), every 5 min, switch replies, 900 s cap.
 - `phase5-export-events`: tools/phase5-export-events, every 5 min, no switch gate (the preflight needs its file before the shadow starts), 120 s cap, nice 10.
+
+## Board follower (#2650)
+Same launcher. Test: tests/test_clock_job_board-follow.sh.
+- `board-follow`: modules/ingest/follow.py follow (board -> hub, one pass), every 5 min, no switch gate, 120 s cap, nice 10; REPO comes from board.env.

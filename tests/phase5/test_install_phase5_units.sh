@@ -8,10 +8,7 @@ ck() { if eval "$2"; then echo "ok $1"; else echo "FAIL $1"; fail=1; fi; }
 export HOME=$T SKIP_SYSTEMCTL=1
 bash "$ROOT/modules/phase5/install-phase5-units.sh" >/dev/null
 U=$T/.config/systemd/user
-u=board-follow
-ck "$u.service" "[ -f $U/$u.service ]"
-ck "$u.timer" "[ -f $U/$u.timer ]"
-ck "$u sg wrap" "grep -q '^ExecStart=/usr/bin/sg claude-hub -c ' $U/$u.service"
+ck "no unit files" "! ls $U/*.service $U/*.timer >/dev/null 2>&1"
 ck "no phase5 units (clock jobs, #2641)" "! ls $U/phase5-* >/dev/null 2>&1"
 ck "no runner" "[ ! -e $U/runner.timer ] && [ ! -e $U/runner.service ]"
 E=$T/.config/claude-vps/phase5-shadow.env
@@ -19,16 +16,11 @@ for k in HUB_SOCKET ROUTE_HEARTBEAT PLANNER_WOULD_FILE PLANNER_FILED_CMD; do
   ck "env $k" "grep -q '^$k=.' $E"
 done
 ck "env no placeholder" "! grep -q '%' $E"
-ck "follower reads board.env" "grep -q 'board.env' $U/board-follow.service"
-ck "no repo name in units" "! grep -rq 'OWNER/REPO\|github.com/' $U"
 echo X=1 > "$E"; bash "$ROOT/modules/phase5/install-phase5-units.sh" >/dev/null
 ck "env kept" "[ \"\$(cat $E)\" = X=1 ]"
-if command -v systemd-analyze >/dev/null; then
-  mkdir -p "$T/bin" "$T/xdg"; chmod 700 "$T/xdg"; printf '#!/bin/sh\nexit 0\n' > "$T/bin/sg"; chmod +x "$T/bin/sg"
-  for f in "$U"/*.service "$U"/*.timer; do
-    if XDG_RUNTIME_DIR=$T/xdg systemd-analyze --user verify "$f" 2>&1 | grep -v 'sg\|board.env\|python3\|\.py\|\.target' | grep -q .; then
-      echo "FAIL verify $(basename "$f")"; fail=1
-    else echo "ok verify $(basename "$f")"; fi
-  done
-else echo "skip verify: no systemd-analyze"; fi
+# no timer enabled (#2650): systemctl is a stub that logs
+mkdir -p "$T/bin"; printf '#!/bin/sh\necho "$@" >> %s/sc.log\n' "$T" > "$T/bin/systemctl"; chmod +x "$T/bin/systemctl"
+rm -f "$E"; PATH=$T/bin:$PATH SKIP_SYSTEMCTL="" bash "$ROOT/modules/phase5/install-phase5-units.sh" >/dev/null
+ck "installer enables no timer" "! grep -q 'enable' $T/sc.log 2>/dev/null"
+ck "installer starts no unit" "! grep -q 'start\|now' $T/sc.log 2>/dev/null"
 exit $fail
