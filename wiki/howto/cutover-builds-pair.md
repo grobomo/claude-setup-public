@@ -45,8 +45,8 @@ Real output:
 ```
 old
 builds new (spool)
-no hub socket: run cutover
-  release-pass SLOTS later
+no free slots given: run cutover
+  release-pass SLOTS
 new
 ```
 
@@ -60,13 +60,7 @@ Imported cards sit held in the hub until the flip. After `new`, release them as 
 tools/cutover release-pass 3
 ```
 
-LIVE only: needs the hub socket and `tools/route-prs --open`. Without the socket (real output, exit 1):
-
-```
-release: nothing released
-  (CUTOVER_HUB_SOCKET is not set);
-  run cutover release-pass later
-```
+LIVE only: needs the hub and `tools/route-prs --open`. The socket is `CUTOVER_HUB_SOCKET`, else `HUB_SOCKET`, else the default hub socket (same order as the journal entry, #2765). With no hub listening the pass prints `release: nothing released (...)`, then `run cutover release-pass later`, and exits 1.
 
 Or set `CUTOVER_FREE_SLOTS=3` on the flip line to release at once. Rerunning is safe: a released id is recorded in `cutover/builds-released.json` and never released twice.
 
@@ -99,12 +93,10 @@ Real output:
 
 ```
 builds old (spool)
-no hub socket: run cutover
-  rehold-pass later
 old
 ```
 
-`rehold-pass` (LIVE) holds again every card released earlier and not held now, so the old router does not start a card the hub also runs. It clears the record, so a later `new` releases anew. Without the socket it prints "rehold: nothing held (...)" and exits 1: run it once the hub is back. Check: `tools/cutover get builds` prints `old`; the old router and planner log runs again within one timer tick.
+`rehold-pass` (LIVE) holds again every card released earlier and not held now, so the old router does not start a card the hub also runs. It clears the record, so a later `new` releases anew. With no hub listening it prints "rehold: nothing held (...)" and exits 1: run it once the hub is back. Check: `tools/cutover get builds` prints `old`; the old router and planner log runs again within one timer tick.
 
 Break-glass: `BREAK_GLASS=1` lets the old writers act even while `new` (#1835). A use makes that day dirty (step 6).
 
@@ -130,5 +122,5 @@ Do nothing here. The list, with the order and the PR split, is wiki/plans/retire
 ## Live-only summary
 
 - gate PASS and the events file: need the hub ledger.
-- release-pass, rehold-pass, journal entry: need `CUTOVER_HUB_SOCKET`.
+- release-pass, rehold-pass, journal entry: need the hub socket (`CUTOVER_HUB_SOCKET`, else `HUB_SOCKET`).
 - clean-days with data: need the exported events.
