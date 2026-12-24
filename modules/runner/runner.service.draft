@@ -1,12 +1,25 @@
 # DRAFT (#1780). Not installed. Installing is a manager step:
 # (#2268) Not installed by install-phase5-units.sh until the run-as-worker card lands.
-# copy both files to ~/.config/systemd/user/ without ".draft",
-# then: systemctl --user enable --now runner.timer
+# This is now a SYSTEM unit draft (#2724): the spike (wiki/howto/claude-p-in-unit-spike.md,
+# #2718) says a system unit with User= is what a deployed service uses, and that
+# MemoryMax and WorkingDirectory work in a unit. Install (needs sudo, manager only):
+# replace USER with the worker user (3 places), copy both files to /etc/systemd/system/
+# without ".draft", then: systemctl enable --now runner.timer
+# Login: the spike could not prove that claude -p keeps its login in a unit (its test
+# shell was not logged in). User= sets HOME, and HOME is also set below, which is the
+# spike's plan step 4. If a run says "Not logged in", add an EnvironmentFile= (spike
+# plan step 4) and re-run the spike as a user who did "claude /login".
+# MemoryMax=1G is the spike's test value; its floor measure was ~120-165 MB for a run
+# that stops at the login check, so size it again after a run on a logged-in user.
 [Unit]
 Description=Runner dispatcher: one pass over the ready tasks
 
 [Service]
 Type=oneshot
+User=USER
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/usr/bin/sg claude-hub -c "exec /usr/bin/python3 -I %h/claude-setup/modules/runner/dispatch.py --sock /run/claude-hub/hub.sock"
+Environment=HOME=/home/USER
+WorkingDirectory=/home/USER
+MemoryMax=1G
+ExecStart=/usr/bin/sg claude-hub -c "exec /usr/bin/python3 -I /home/USER/claude-setup/modules/runner/dispatch.py --sock /run/claude-hub/hub.sock"
 TimeoutStartSec=120

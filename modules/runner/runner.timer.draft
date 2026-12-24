@@ -1,4 +1,5 @@
-# DRAFT (#1780). Not installed. See runner.service.draft.
+# DRAFT (#1780). Not installed. See runner.service.draft: a system unit pair (#2724,
+# spike wiki/howto/claude-p-in-unit-spike.md); the timer needs no User= or MemoryMax.
 [Unit]
 Description=Run the runner dispatcher every minute
 
