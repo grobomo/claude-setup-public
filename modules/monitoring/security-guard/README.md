@@ -14,7 +14,6 @@ Flags drift of security boundaries (receptionist tool limits, Claude settings an
 - `install-root-scan.sh`: root installer (and `--undo`) for the root scan.
 - `claude-guard-approve-anchor.py`: root tool that records a TOTP-approved baseline anchor (phase 4).
 - `install-security-guard.sh`: user installer: env file, units and timer.
-- `run-security-guard.service`, `run-security-guard.timer`: the user units that run `check` every 15 min.
 - `tests/`: offline tests (see Tests below) and the helper `run-guard-with-anchor.py`.
 
 ## First time
@@ -72,13 +71,13 @@ $X accept --baseline $B --id ID
 The guard uses that file when it exists: a different `--anchor` or `GUARD_ANCHOR` is `anchor-unapproved`; an unsafe file (not root-owned, group/other-writable, bad JSON) is `anchor-2fa`. `GUARD_REQUIRE_2FA=1` makes a missing file a finding too. `install-security-guard.sh` refuses any anchor but the approved one. The file is outside `/var/lib/claude-guard`, so the root scan `--undo` keeps it. The guard reads the anchor file path and owner only from constants in the code, never from env (a user unit's env can be set with `systemctl --user set-environment`); tests use `tests/run-guard-with-anchor.py`. Test hooks `--approve-tool`, `--anchor-dir` are for tests; the tool refuses the first two as root. Revert is still not built.
 
 ## Run it every 15 minutes
-`run-security-guard.{service,timer}` run `check --chats ...` every 15 min as a user timer. `install-security-guard.sh ANCHOR OWNER/REPO#N` writes `~/.config/claude-setup/security-guard.env` (mode 600: the anchor and the report target), copies the units and enables the timer. It refuses unless the saved baseline hashes to ANCHOR, so a baseline nobody approved cannot be installed by mistake. Run it only after the user approved the baseline (2FA, #249). Findings make the unit fail on purpose (exit 1): `systemctl --user --failed` shows it.
+The `run-security-guard` job of `login-alerts.timer` (`../ssh-login-alert/login-alerts.service`, #1948, #2621) runs `check --chats ...` every 15 min. `install-security-guard.sh ANCHOR OWNER/REPO#N` writes `~/.config/claude-setup/security-guard.env` (mode 600: the anchor and the report target), copies the login-alerts units and enables that timer. It refuses unless the saved baseline hashes to ANCHOR, so a baseline nobody approved cannot be installed by mistake. Run it only after the user approved the baseline (2FA, #249). Findings make the unit fail on purpose (exit 1): `systemctl --user --failed` shows it.
 ```
 cd modules/monitoring/security-guard
 sh install-security-guard.sh \
   ANCHOR OWNER/REPO#N
 ```
-Undo: `systemctl --user disable --now run-security-guard.timer`, then delete the env file.
+Undo: `systemctl --user disable --now login-alerts.timer`, then delete the env file.
 
 ## Heartbeat
 Every run writes `last-run` (time and finding count). The health check `security-guard` (`health-checks/checks/check-security-guard-heartbeat.sh`, every 15 min, P1 card on failure) fails when it is older than 1 h or missing, so a stopped guard is not silent. Before install (no env file) it passes.
