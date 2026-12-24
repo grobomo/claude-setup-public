@@ -2,7 +2,7 @@
 <!-- Index: Pod watch: nodes watch each other (#2789) || plan, decision 0207; two-node MVP, Later list -->
 Topics: deploy-and-services
 
-Status: plan, 2026-12-24. Decision: [0207](../decisions/0207-pod-watch-no-hosted-service.md). Part of #1728 (cards AK, AM, AN). Nothing here is installed; installs are manager steps.
+Status: proposed, 2026-12-24. Decision: [0207](../decisions/0207-pod-watch-no-hosted-service.md). Part of #1728 (cards AK, AM, AN). Nothing here is installed; installs are manager steps.
 
 ## Goal
 Every node in the pod alerts when another node goes quiet, with no hosted service. Reuse the deadman (modules/deadman/README.md) instead of new software.
