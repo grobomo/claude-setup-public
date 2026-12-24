@@ -43,7 +43,7 @@
 # file's mtime + 4 h counts as mtime + 4 h; an unreadable file counts as
 # ended. An ended file is removed, the next tick wakes as usual.
 # FLOW_CMD (default tools/flow-line, #1598): `alarms` lists the targets
-# that are broken now (flow.jsonl, written by claude-flow.timer). Only
+# that are broken now (flow.jsonl, written by the claude-flow clock job). Only
 # then, and when nothing else waits, a wake line names each failing
 # metric. The same set is not typed again for FLOW_WAKE_REPEAT_MIN (60).
 # WORK_SESSION unset = the session where Claude runs (default work).

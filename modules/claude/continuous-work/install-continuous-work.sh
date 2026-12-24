@@ -40,7 +40,7 @@
 #    ux-walk (now a clock user job, #2591; Mon 09:00 Chicago: file the UX walk card, #961,
 #    and queue the UX walker); ux-walk-trigger (now a clock job, #2606; hourly:
 #    run the walker when queued, #1057); alarm-agent (now a clock
-#    job, #2599; dry run ALARM_AGENT_FILE=0, #1225); claude-flow.service + .timer (every 5 min: one
+#    job, #2599; dry run ALARM_AGENT_FILE=0, #1225); claude-flow (now a clock job, #2581; every 5 min: one
 #    flow.jsonl row, tools/flow-line tick; claude-wake reads its alarms, #1598).
 #    Needs linger (loginctl enable-linger) to run without a login.
 # 3. Links ~/.local/bin/start-work: the user's hand start (#305).
@@ -158,7 +158,7 @@ if [ "$CMD" = install ]; then
   mkdir -p "$U"
   # the unit runs the script from wherever this module lives
   ROOT=$(cd "$HERE/../../.." && pwd)
-  for n in claude-work claude-wake cleanups ci-health claude-merge-sweep claude-flow; do
+  for n in claude-work claude-wake cleanups ci-health claude-merge-sweep; do
     D=$HERE
     [ "$n" = cleanups ] && D=$ROOT/modules/monitoring/cleanups
     sed -e "s|%h/claude-setup/modules/claude/continuous-work|$HERE|" \
@@ -186,7 +186,7 @@ if [ "$CMD" = install ]; then
   done
   systemctl --user daemon-reload
   mkdir -p "$HOME/.local/bin"; ln -sfn "$HERE/start-work" "$HOME/.local/bin/start-work"
-  for n in claude-work claude-wake cleanups ci-health claude-merge-sweep claude-flow; do
+  for n in claude-work claude-wake cleanups ci-health claude-merge-sweep; do
     systemctl --user enable --now "$n.timer" >/dev/null 2>&1
     echo "timer $n: $(systemctl --user is-enabled "$n.timer") / $(systemctl --user is-active "$n.timer")"
   done
