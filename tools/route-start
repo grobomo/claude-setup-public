@@ -303,15 +303,30 @@ def run_script(adj, eff=""):
     # #1833: a worker run is a work session: its SessionStart hook shows facts
     head = ("export CLAUDE_WORK_SESSION=1; cd ~/claude-setup-public && "
             "PATH=$HOME/claude-setup-public/tools/gh-shim:$PATH && "
+            # #2647: park a stale dirty checkout (stash -u, then
+            # detach at origin/main); never reset or delete
+            "{ timeout 60 git fetch -q origin main </dev/null 2>&1 >&2; "
+            "if [ -n \"$(git status --porcelain 2>/dev/null)\" ] && "
+            "[ $(( $(date +%s) - $(git log -1 --format=%ct) )) -gt 86400 ]; "
+            "then git stash push -u -q -m \"route-start park "
+            "$(git rev-parse --abbrev-ref HEAD) $(date +%F)\" >&2 && "
+            "git switch -q --detach origin/main >&2; fi; } || true; "
+            # #2647: run the helper scripts from origin/main, not the
+            # tree: om PATH CMD... runs CMD... on a temp copy of
+            # origin/main:PATH (the tree copy if main lacks it)
+            "om() { t=$(mktemp) || return 0; p=$1; shift; "
+            "git show origin/main:\"$p\" >\"$t\" 2>/dev/null || "
+            "cp \"$p\" \"$t\" 2>/dev/null || { rm -f \"$t\"; return 0; }; "
+            "\"$@\" \"$t\"; r=$?; rm -f \"$t\"; return $r; }; "
             # #2287: heal my own user manager first (Reexecute over my
             # bus, no root, lesson 41); the units install needs it
-            "{ [ ! -f tools/heal-user-manager ] || "
-            "tools/heal-user-manager </dev/null >&2 || true; }; "
+            "{ PAIN_CMD=${PAIN_CMD:-$PWD/tools/pain-raise} "
+            "om tools/heal-user-manager bash </dev/null >&2 || true; }; "
             # #1202: the worker installs its own user units (never fails)
-            f"{{ [ ! -f {UNITS} ] || sh {UNITS} </dev/null >&2; }}; "
+            f"{{ REPO=$PWD om {UNITS} sh </dev/null >&2; }}; "
             # #1986: clean my old /tmp entries (was a daily user timer)
-            "{ nice -n 10 sh modules/system/maintenance/clean-own-tmp.sh "
-            "</dev/null >&2 & }; "
+            "{ om modules/system/maintenance/clean-own-tmp.sh "
+            "nice -n 10 sh </dev/null >&2 & }; "
             # #2449: gzip my old transcripts, at most once per 24 h
             # (stamp file); the stamp is set first, so a failing
             # cleaner is not retried every run
