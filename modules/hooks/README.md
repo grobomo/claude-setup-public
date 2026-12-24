@@ -9,7 +9,7 @@ One Claude Code hook dispatcher for every role, plus two PostToolUse hooks for r
 - `policy.json`: the role table: one list of rows per role, plus `onFailure` (default block). `HOOK_POLICY` points `dispatch.py` at another file.
 - `shadow.py`: shadow mode (`HOOK_MODE=shadow`): `dispatch.py` logs "would deny" and allows. Imported by `dispatch.py`.
 - `bell.py`: PostToolUse hook in a runner session: tells the model about a new bell file the runner heartbeat wrote.
-- `context-size.py`: PostToolUse hook in a runner session: logs the context size and stops the run for a handoff when it is too big.
+- `context-size.py`: PostToolUse hook in a runner session: logs the context size, warns once near 55000 tokens (`CONTEXT_WARN`) so the model writes its handoff, and stops the run for a handoff at 70000 (`CONTEXT_LIMIT`).
 - `lib/__init__.py`: makes `lib` a package. Empty.
 - `lib/policy.py`: pure decision code for `dispatch.py`: loads a table, matches rows, holds the safe default for unknown roles.
 - `lib/splitter.py`: command splitter for `lib/policy.py`, loaded from the old hook in modules/claude/continuous-work.
