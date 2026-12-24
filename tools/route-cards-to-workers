@@ -3819,6 +3819,15 @@ class Router:
         self.stop_splits(keep=key)
         for id_, card, worker, pid, st, k in self.c.execute(
                 "SELECT id, card, worker, pid, st, k FROM splits WHERE state='running'").fetchall():
+            if not pid:
+                # #2679: the start never wrote a pid (the router died or
+                # raised between the INSERT and the UPDATE in split_start).
+                # No run began, so its .out is stale: never read it as an
+                # empty split (that wrote split-empty.json); retry instead.
+                print(f"split #{card} {worker}: start never got a pid; retry")
+                if not self.dry:
+                    self.c.execute("UPDATE splits SET state='failed' WHERE id=?", (id_,))
+                continue
             if alive(pid, st):
                 print(f"split #{card} {worker}: running (pid {pid})")
                 continue
