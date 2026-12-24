@@ -20,7 +20,7 @@ Always use the wrapper, never reddit-reader's scripts directly:
     @RESEARCH_DIR@/reddit status
 
 Rules:
-- Minimize live requests: search once, then read only the 1-3 most relevant threads.
+- Minimize live requests: search once, then open the 2 or 3 most relevant threads with `post URL` at the reader defaults (no --depth or --limit). Build the findings mainly from the comments, not the titles: give each point with its comment score, and say how many threads and comments you read.
 - If the wrapper says STOPPED (blocked or rate limited): stop and tell the user. No retry, no other access method.
 - Interactive sessions only. Unattended runs: use
   modules/agent-firewall/summarize-reddit-quarantined (decision 0033).

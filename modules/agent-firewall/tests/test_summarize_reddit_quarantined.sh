@@ -49,5 +49,39 @@ rm "$T/claude_fail"
 run search onlyone
 check "bad usage -> exit 2" '[ $rc = 2 ]'
 
+# --- threads: search opens the top threads and reads their comments ---
+cat > "$T/reddit2" <<EOF2
+#!/bin/sh
+echo "\$*" >> "$T/calls"
+case "\$1" in
+  search) cat "$T/listing" ;;
+  post) n=\$(grep -c . "$T/calls"); [ -e "$T/stop_at" ] && [ "\$n" = "\$(cat "$T/stop_at")" ] && { echo "STOPPED: blocked" >&2; exit 3; }
+        echo "COMMENTMARK score 42 for \$2 " ; head -c 5000 /dev/zero | tr '\\0' x ;;
+esac
+EOF2
+chmod +x "$T/reddit2"
+cat > "$T/listing" <<'EOF2'
+1. Tool A (30 comments) https://www.reddit.com/r/linux/comments/aaa/tool_a/
+2. Empty (0 comments) https://www.reddit.com/r/linux/comments/bbb/empty/
+3. Tool C (5 comments) https://www.reddit.com/r/linux/comments/ccc/tool_c/
+4. Tool D (9 comments) https://www.reddit.com/r/linux/comments/ddd/tool_d/
+5. Tool E (9 comments) https://www.reddit.com/r/linux/comments/eee/tool_e/
+EOF2
+export REDDIT_BIN="$T/reddit2"; echo "- ok" > "$T/summary"
+rm -f "$T/calls" "$T/stop_at"; run search linux "tool x"
+check "threads: 1 search then 3 post calls, skipping the 0-comment one" '[ $rc = 0 ] && [ "$(wc -l < "$T/calls")" = 4 ] && [ "$(sed -n 1p "$T/calls" | cut -d" " -f1)" = search ] && [ "$(grep -c "^post " "$T/calls")" = 3 ] && ! grep -q bbb "$T/calls" && ! grep -q eee "$T/calls"'
+check "threads: comment text reaches the summarizer" 'grep -q "COMMENTMARK score 42" "$T/stdin" && grep -q "thread 3" "$T/stdin"'
+check "threads: prompt asks for comment scores" 'grep -q "comment score" "$T/args"'
+rm -f "$T/calls"; RAW_MAX=2000 run search linux "tool x"
+check "threads: RAW_MAX split, every thread present" '[ "$(grep -c "COMMENTMARK" "$T/stdin")" = 3 ]'
+rm -f "$T/calls"; run search linux "tool x" --threads 0
+check "--threads 0: one call, old behavior" '[ $rc = 0 ] && [ "$(wc -l < "$T/calls")" = 1 ] && ! grep -q COMMENTMARK "$T/stdin"'
+rm -f "$T/calls"; run search linux "tool x" --limit 5 --threads 1
+check "--threads 1: one post, --limit still passed to search" '[ "$(wc -l < "$T/calls")" = 2 ] && grep -q "^search linux tool x --limit 5" "$T/calls"'
+rm -f "$T/calls"; echo 3 > "$T/stop_at"; run search linux "tool x"
+check "STOPPED on 2nd post: reads end, summary of 1 thread, stderr note" '[ $rc = 0 ] && [ "$(grep -c "^post " "$T/calls")" = 2 ] && [ "$(grep -c COMMENTMARK "$T/stdin")" = 1 ] && grep -q "thread read stopped at 2 of 3" "$T/err" && grep -q "STOPPED" "$T/err"'
+rm -f "$T/stop_at"; run search linux "tool x" --threads x
+check "bad --threads -> exit 2" '[ $rc = 2 ]'
+
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

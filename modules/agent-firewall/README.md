@@ -57,8 +57,14 @@ Reddit research (needs tools/reddit and a logged-in `claude`):
 
 ```
 S=./summarize-reddit-quarantined
-$S search SUB "QUERY"
+$S search SUB "QUERY" [--threads N]
 ```
+
+After the search it opens the top N threads (default 3, 0 = listing only)
+that have comments, one `reddit post` each, and summarizes the listing plus
+the comments with their scores. RAW_MAX is split between them. A STOPPED or
+failed thread read ends the reads; what was fetched is still summarized and
+a note goes to stderr.
 
 One web page (needs a logged-in `claude`):
 
