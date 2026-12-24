@@ -7,13 +7,18 @@
 #   gtop git ls-files DIR, first path part (dirs get a trailing /)
 #   gall git ls-files DIR, full path below DIR
 #   gbase git ls-files DIR, file name only (any depth)
+#   jobs  (#2567) no bullets: for each NAME.json in git ls-files
+#         DIR, the job NAME must exist and its line 2 must start
+#         "# Clock user job (#" and say something after "): ".
+#         So a new job never edits the shared README.
 # Each name must be in the head of a bullet line: the text of a
 # line starting "- " up to its first colon, as `NAME` in backticks.
 # So a dropped bullet, or a name moved into the prose after the
 # colon, fails. MATCH "any" (#2427, folded per-module tests) is
 # looser: `NAME` anywhere, then a backtick, a space (args) or
 # the line end; a dropped bullet still fails.
-# ROOT overrides the repo root (mutation tests).
+# ROOT overrides the repo root (mutation tests); ONLY=README
+# checks just that README's lines (small fixtures, #2567).
 LIST='
 modules/backup/README.md	top	modules/backup
 modules/cloud-access/README.md	top	modules/cloud-access
@@ -102,7 +107,7 @@ modules/backup/config-snapshot/README.md	top	modules/backup/config-snapshot
 modules/backup/restic/README.md	gtop	modules/backup/restic
 modules/clock/clock.service.d/README.md	gtop	modules/clock/clock.service.d
 modules/clock/jobs.d/README.md	gtop	modules/clock/jobs.d
-modules/clock/user-jobs.d/README.md	gtop	modules/clock/user-jobs.d
+modules/clock/user-jobs.d/README.md	jobs	modules/clock/user-jobs.d
 modules/cloud-access/azure/README.md	gtop	modules/cloud-access/azure
 modules/cloud-access/gcp/README.md	gtop	modules/cloud-access/gcp
 modules/hardening/logging/README.md	gtop	modules/hardening/logging
@@ -131,8 +136,19 @@ names() { # MODE DIR
 fail=0 total=0
 while IFS=$'\t' read -r R mode dir match; do
   [ -n "$R" ] || continue
+  [ -z "$ONLY" ] || [ "$R" = "$ONLY" ] || continue
   [ -f "$D/$R" ] || { echo "FAIL: no $R"; fail=1; continue; }
   n=0
+  if [ "$mode" = jobs ]; then
+    while IFS= read -r j; do
+      n=$((n+1)); job=$D/${j%.json}
+      [ -f "$job" ] || { echo "FAIL: $j has no job ${j%.json}"; fail=1; continue; }
+      sed -n 2p "$job" | grep -q '^# Clock user job (#[^)]*): ..*' ||
+        { echo "FAIL: ${j%.json}: line 2 is not '# Clock user job (#N): what it does'"; fail=1; }
+    done < <(git -C "$D" ls-files "$dir" | grep '\.json$')
+    [ $n -gt 0 ] || { echo "FAIL: $R: no jobs found"; fail=1; }
+    total=$((total+n)); continue
+  fi
   while IFS= read -r name; do
     n=$((n+1))
     if [ "$match" = any ]; then
