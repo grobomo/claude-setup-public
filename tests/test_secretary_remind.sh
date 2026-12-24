@@ -70,5 +70,12 @@ check "a reminder closes like any item" 'echo "$out" | grep -q "item $id done"'
 out=$($S remind 'x/y#3' 2099-02-03T14:00 "other repo" 2>&1)
 check "OWNER/NAME#N picks the repo" 'echo "$out" | grep -q "x/y#3"'
 
+# #2715: the reminder note is posted too, so the deny-list applies
+ob() { python3 -I -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT COUNT(*) FROM outbox WHERE repo=? AND issue=?",(sys.argv[2],int(sys.argv[3]))).fetchone()[0])' "$SECRETARY_DB" "$1" "$2"; }
+out=$(PII_DENYLIST=secretword-xyz $S remind 'x/y#4' 2099-02-03T14:00 "see SecretWord-XYZ/board" 2>&1); export rc=$?
+check "deny-list word in a reminder to a public repo: exit 2, nothing queued (#2715)" '[ $rc -eq 2 ] && [ "$(ob x/y 4)" = 0 ] && [[ "$out" == *"deny-list word"* ]]'
+out=$(PII_DENYLIST=secretword-xyz $S remind 'x/y#4' 2099-02-03T14:00 "a clean note" 2>&1); export rc=$?
+check "clean reminder text still queues (#2715)" '[ $rc -eq 0 ] && [ "$(ob x/y 4)" = 1 ]'
+
 echo "secretary remind: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
