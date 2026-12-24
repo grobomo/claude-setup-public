@@ -64,6 +64,10 @@ Secret files are read at send time and refused if a symlink, not owned by the ru
 
 Tests: `bash tests/test_deadman.sh` (unit tests, scenarios `deadman-stopped-clock` for E4 and `vps-stopped`, two mutations).
 
+## What can push (#2727)
+
+Only deadman alerts (and their recovered notices) reach a push channel, per the master plan R23 badge rule. Hub messages never do: no file under `modules/` outside `modules/hub` and `modules/clock` reads `/messages` and also calls a channel or the Web Push code. The push code reads only `deadline-events.jsonl` (comms app) and the deadman state, never the hub. Test: `python3 -I tests/deadman/test_push_reads_no_hub_messages.py` (it also pins the list of push-capable files, so a new sender fails until reviewed).
+
 ## First steps
 
 Nothing is installed. Run the check first:
