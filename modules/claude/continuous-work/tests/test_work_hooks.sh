@@ -430,6 +430,19 @@ pkill -P $A3 2>/dev/null; kill $A3 2>/dev/null
 out=$(PROJECT_DIR=$T/p BOARD_CMD='' sh "$F" </dev/null)
 check "18e Claude + claude-as-ugrep: no count warning" '[[ "$out" != *"Claude sessions running"* ]]'
 kill $A4 $A5 2>/dev/null
+# #2682: own `claude -p` helper is not a second session; other users' still listed.
+"$T/$CLAUDE_COMM" -c 'sleep 20; true' & B1=$!; "$T/$CLAUDE_COMM" -p -c 'sleep 20; true' & B2=$!; wait_comm $B1 $B2
+out=$(PROJECT_DIR=$T/p BOARD_CMD='' sh "$F" </dev/null)
+check "18f interactive Claude + own claude -p: no count warning" '[[ "$out" != *"Claude sessions running"* ]]'
+"$T/$CLAUDE_COMM" --print -c 'sleep 20; true' & B3=$!; wait_comm $B3
+out=$(PROJECT_DIR=$T/p BOARD_CMD='' sh "$F" </dev/null)
+check "18g interactive + --print helper: no count warning" '[[ "$out" != *"Claude sessions running"* ]]'
+"$T/$CLAUDE_COMM" -c 'sleep 20; true' & B4=$!; wait_comm $B4
+out=$(PROJECT_DIR=$T/p BOARD_CMD='' sh "$F" </dev/null)
+check "18h two interactive + helpers: still warned" '[[ "$out" == *"WARNING: 2 Claude sessions running"* ]]'
+out=$(OWN_UID=99999 PROJECT_DIR=$T/p BOARD_CMD='' sh "$F" </dev/null)
+check "18i other user's claude -p still listed" '[[ "$out" == *"Other users"*"$B2"* ]]'
+kill $B1 $B2 $B3 $B4 2>/dev/null
 
 # 19 (#78 step 4): big context before an idle stop -> one restart ask
 mk_tr() { printf '{"type":"user"}\n{"message":{"usage":{"input_tokens":5,"cache_read_input_tokens":%s,"cache_creation_input_tokens":0}}}\n' "$2" > "$1"; }
