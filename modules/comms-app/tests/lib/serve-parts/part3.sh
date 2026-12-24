@@ -289,6 +289,16 @@ check "CS2 status line under the search bar, text only, on the usage timer (#132
 printf '{"time":%s,"task":"#138  Investigating SSH"}' "$now" > "$T/st/status/claude.task"
 printf '{"time":%s,"task":"#9 old"}' "$now" > "$T/st2/claude2.task"
 check "CS4 task line first, step under it; idle hides task (#132)" '[ "$(curl -s $U/api/status | python3 -c "import json,sys; print(json.dumps(json.load(sys.stdin)[\"lines\"]))")" = "[\"claude: #138 Investigating SSH\", \"  - Running tests\", \"claude2: idle since $idle\"]" ]'
+# #2796: effort level in the block, from NAME.effort
+ej() { curl -s $U/api/status | python3 -c "import json,sys; print(json.dumps({b['name']:b.get('effort') for b in json.load(sys.stdin)['blocks']},sort_keys=True))"; }
+printf '{"time":%s,"level":"high"}' "$now" > "$T/st/status/claude.effort"
+printf '{"time":%s,"level":"default"}' "$now" > "$T/st2/claude2.effort"
+printf '{"time":%s,"level":"x y; rm"}' "$now" > "$T/st/status/bad.effort"
+out=$(ej)
+check "CS-E1 block has its level; missing file: no key; junk level dropped (#2796)" '[ "$out" = "{\"claude\": \"high\", \"claude2\": \"default\"}" ]'
+rm "$T/st/status/claude.effort"; out=$(ej)
+check "CS-E2 no effort file: no level (#2796)" '[ "$out" = "{\"claude\": null, \"claude2\": \"default\"}" ]'
+check "CS-E3 page adds only the level after the name (#2796)" 'curl -s $U/app.js | grep -qF "if(b.effort)nm+=\" \"+b.effort"'
 # #441: a task line naming a card outside Now shows its column
 echo "#9 [Now] in now" >> "$T/st/board-snapshot.txt"
 printf '#77 [Verify] shipped\n' > "$T/st/reception-board.txt"

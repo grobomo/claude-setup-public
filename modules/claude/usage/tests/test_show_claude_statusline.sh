@@ -27,5 +27,10 @@ out=$(echo '{"effort":{"level":3}}' | python3 -I "$S"); rc=$?
 check "9 effort not a string: left out" '[ $rc -eq 0 ] && [ "$out" = "Claude | 5h ? | week ?" ]'
 out=$(echo '{"effort":"high"}' | python3 -I "$S"); rc=$?
 check "10 effort not a dict: left out" '[ $rc -eq 0 ] && [ "$out" = "Claude | 5h ? | week ?" ]'
+export STATE_DIR=$T/st CLAUDE_STATUS_NAME=mgr
+echo "$E" | python3 -I "$S" >/dev/null
+check "11 level written to status/NAME.effort (#2796)" 'grep -q "\"level\": \"high\"" "$T/st/status/mgr.effort"'
+rm "$T/st/status/mgr.effort"; echo '{"effort":{"level":3}}' | python3 -I "$S" >/dev/null
+check "12 non-string level: no file (#2796)" '[ ! -e "$T/st/status/mgr.effort" ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
