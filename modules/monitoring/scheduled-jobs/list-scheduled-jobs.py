@@ -1,5 +1,6 @@
 #!/usr/bin/python3 -I
-"""List every scheduled job (systemd timers), grouped by period.
+"""List every scheduled job (systemd timers and the clock's
+user-jobs lanes, #2645), grouped by period.
 
 Reads `systemctl [--user] list-timers --all -o json` and one
 `systemctl show` per scope for periods and results. Failed jobs
@@ -16,7 +17,10 @@ Env: SYSTEMCTL (default systemctl),
      JOURNALCTL (default journalctl),
      HEALTH_RUNNER (default ../health-checks/
        run-health-checks.py; its --list fills
-       the run-health-checks row, #536).
+       the run-health-checks row, #536),
+     CLOCK_DIR (default ../../clock: its lanes
+       user-jobs.d, user-jobs-fast.d are read
+       with jobs.py --list-jobs, #2645).
 Exit 0 ok, 1 a repo timer is missing, 2 error.
 Plan: wiki/plans/schedule-view.md (#193),
   wiki/plans/schedule-calendar-view.md (#237 steps 0-1, 3)
@@ -31,6 +35,10 @@ HEALTH_JOB = "run-health-checks"  # its checks go under its row
 HEALTH_RUNNER = os.environ.get("HEALTH_RUNNER") or os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "..",
     "health-checks", HEALTH_JOB + ".py")
+CLOCK_DIR = os.environ.get("CLOCK_DIR") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "..", "clock")
+# lane dir -> seconds per tick (its README: 15 min, 1 min)
+LANES = (("user-jobs.d", 900), ("user-jobs-fast.d", 60))
 UNITS = {"us": 1e-6, "ms": 1e-3, "s": 1, "sec": 1, "min": 60,
          "h": 3600, "d": 86400, "w": 604800, "month": 2629800,
          "y": 31557600}
@@ -384,10 +392,82 @@ def health_checks():
 
 def add_checks(jobs):
     """Puts `checks` and `checks_error` on the run-health-checks
-    job (user scope). No such job: --list is not run."""
-    for j in jobs:
-        if j["job"] == HEALTH_JOB and j["scope"] == "user":
+    job (a user timer first, else the clock lane row, #2645).
+    No such job: --list is not run."""
+    for j in sorted(jobs, key=lambda j: j["scope"] != "user"):
+        if j["job"] == HEALTH_JOB and j["scope"] in ("user",
+                                                     "clock"):
             j["checks"], j["checks_error"] = health_checks()
+            return  # one row: the timer if both exist
+
+
+def lane_next(at, tz, now):
+    """Next HH:MM in tz (None: system zone) -> epoch s."""
+    from zoneinfo import ZoneInfo
+    z = ZoneInfo(tz) if tz else None
+    loc = datetime.datetime.fromtimestamp(now, z)
+    h, m = map(int, at.split(":"))
+    t = loc.replace(hour=h, minute=m, second=0, microsecond=0)
+    if t.timestamp() <= now:
+        t = (loc + datetime.timedelta(days=1)).replace(
+            hour=h, minute=m, second=0, microsecond=0)
+    return int(t.timestamp())
+
+
+def lane_jobs(now=None):
+    """#2645: one row per job in the clock's user lanes, from
+    `jobs.py --list-jobs` (the clock's own manifest reader). The
+    clock keeps no next run, so `next` is a guess (now + period,
+    or the next HH:MM): approx. A lane that fails to list is
+    skipped with one stderr line."""
+    now = int(now or time.time())
+    out = []
+    for lane, tick in LANES:
+        d = os.path.join(CLOCK_DIR, lane)
+        if not os.path.isdir(d):
+            continue
+        try:
+            r = subprocess.run(
+                [sys.executable, "-I", os.path.join(CLOCK_DIR,
+                 "jobs.py"), "--list-jobs"], capture_output=True,
+                text=True, timeout=20, stdin=subprocess.DEVNULL,
+                env=dict(os.environ, CLOCK_JOBS_DIR=d))
+        except (OSError, subprocess.SubprocessError) as e:
+            print(f"lane {lane}: {e}", file=sys.stderr)
+            continue
+        if r.returncode:
+            print(f"lane {lane}: rc {r.returncode}", file=sys.stderr)
+            continue
+        for l in r.stdout.splitlines():
+            f = l.split("\t")
+            m = re.fullmatch(r"every=(\d+)", f[1]) if len(f) > 2 \
+                else None
+            a = re.fullmatch(r"at=(\d\d:\d\d)(?: (\S+))?",
+                             f[1]) if len(f) > 2 else None
+            if m:
+                secs = int(m.group(1)) * tick
+                label = "every " + (f"{secs // 3600}h" if secs % 3600
+                                    == 0 else f"{secs // 60}min")
+                nxt = now + secs
+            elif a:
+                secs, nxt = 86400, lane_next(a.group(1), a.group(2),
+                                             now)
+                label = f"daily {a.group(1)}" + (
+                    f" {a.group(2)}" if a.group(2) else "")
+            else:
+                continue
+            err = f[3][len("ERROR "):] if len(f) > 3 else ""
+            out.append({"job": f[0], "unit": f[0], "scope": "clock",
+                        "lane": lane, "period": label, "secs": secs,
+                        "last": 0, "next": nxt * 10**6,
+                        "result": err or "-", "failed": bool(err),
+                        "approx": True,
+                        "specs": {"calendar": [], "monotonic": [],
+                                  "persistent": False,
+                                  "random_sec": 0,
+                                  "accuracy_sec": 0},
+                        "why": ""})
+    return out
 
 
 def when(us):
@@ -431,6 +511,7 @@ def collect():
                          "failed": failed,
                          "specs": specs(info.get(t["unit"], {})),
                          "why": why(svc, t["activates"])})
+    jobs += lane_jobs()
     jobs.sort(key=lambda j: (not j["failed"], j["secs"],
                              j["period"], j["job"]))
     return jobs
@@ -475,7 +556,8 @@ def render(jobs, miss):
         if g != group:
             lines.append(("" if group is None else "\n") + g)
             group = g
-        name = j["job"] + (" (sys)" if j["scope"] == "system" else "")
+        name = j["job"] + {"system": " (sys)", "clock": " (clk)"
+                           }.get(j["scope"], "")
         res = j["result"] if j["failed"] else "ok"
         lines.append(f"  {name[:28]:28} {res[:7]}")
         lines.append(f"    last {when(j['last']):9}  "

@@ -2,7 +2,11 @@
 
 Lists every systemd timer on the server (Claude's user timers
 and the distro's system timers) in one place, grouped by how
-often it runs. Failed jobs come first. Answers "what runs when,
+often it runs. Since #2645 it also lists each job of the
+clock's user lanes (`modules/clock/user-jobs.d`, 15-min tick,
+and `user-jobs-fast.d`, 1-min tick) as a `(clk)` row: read
+with `jobs.py --list-jobs`, period = tick x `every` (or daily
+`at`), `next` a guess (`approx`). Failed jobs come first. Answers "what runs when,
 and did it work?" without reading 20 unit files (#193).
 
 Plan: [schedule-view](../../../wiki/plans/schedule-view.md)
@@ -72,7 +76,8 @@ daily 00:00
     are dropped).
   - `checks`, `checks_error` (#536),
     on the run-health-checks job
-    only: each health check
+    only (its timer, else its clock
+    lane row, #2645): each health check
     `{name, every, slot, at}` from
     `run-health-checks.py --list`;
     `at` is the local minute (":10")
