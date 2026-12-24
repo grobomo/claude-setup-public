@@ -8,6 +8,9 @@ A reply that states a result (TRIGGERS) must carry an "Evidence:" or
 path:line, or a file saved by tools/keep-output; each is checked to
 exist (gh, git, file). No model here: B10b adds that through the hook
 point tools/check-claims FILE (exit 0 = allow), called last.
+Without a trigger word, Evidence/Sources entries are still checked
+(#2707); only the model hook and the trigger rules are skipped. Text
+with no entries and no trigger returns [].
 Break-glass: the shared B6 flag (#1597), BREAK_GLASS_FILE or
 STATE_DIR/break-glass-pipeline, lines "reason: WHY" and "expires: ISO
 time or epoch" (max 4 h). Every use is logged to STATE_DIR/break-glass.log.
@@ -148,7 +151,10 @@ def check(text, poster):
     body = re.sub(r"(?s)<!--.*?-->", " ", body)  # ask buttons are not claims
     body = HOWTO.sub(" ", body)  # #1646: test steps are instructions
     if not TRIGGERS.search(body):
-        return []
+        # #2707: no trigger word, but listed entries are still checked.
+        # Only the model hook and the trigger rules are skipped.
+        bad = [p for p in map(entry_problem, entries or []) if p]
+        return [] if break_glass(poster) else bad
     if break_glass(poster):
         return []
     if entries is None:
