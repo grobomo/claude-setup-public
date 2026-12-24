@@ -7,11 +7,14 @@ Status: proposed, 2026-12-24. Decision: [0207](../decisions/0207-pod-watch-no-ho
 ## Goal
 Every node in the pod alerts when another node goes quiet, with no hosted service. Reuse the deadman (modules/deadman/README.md) instead of new software.
 
-## Design (cards AM and AN)
-- AM, peers list: one config file lists the pod's nodes (name, ssh target, forced-command key). Placeholders only in the repo (`USER@SERVER`); real values in an untracked file.
-- AM, ping: each good tick, `deadman-ping ok` sends to every peer in the list, not only to the VPS. A peer that cannot be reached is skipped with one stderr line; the missing ping is its signal.
-- AN, check: each node runs `deadman-check` once per peer, with one state directory per peer, so outages, the latch and "recovered" notes stay separate. Same rules: 35 min, latched fail, one alert per outage per channel.
-- AN, alert: any node that sees a peer quiet sends through the existing channels (web push to the app, GitHub). Two nodes that both see a third one down both alert; one duplicate is better than silence.
+## Design (cards AM and AN, as built)
+- AM, peers file: `POD_PEERS` (default `~/.config/claude-setup/pod-peers`, untracked). One line per node: `NAME SSH_TARGET GRACE_MIN`. File order is the alert order. `POD_SELF` names this node. Examples use placeholders only (`USER@SERVER`).
+- AM, beat: `pod-beat` sends `beat AT` over ssh, with its own key, BatchMode and a connect timeout, to every other node. One stderr line per failed peer; exit 1 if any failed; exit 0 when there is no peers file.
+- AM, record: `deadman-record` takes `--from NAME` only from the forced command in authorized_keys, never from stdin, and writes `pod/NAME.json` (sender time, receive time) atomically.
+- AN, check: a peer is late when its last receive time is older than its GRACE_MIN. Never beaten is not an outage. Each peer has its own alert key `pod-down-NAME` and its own latch.
+- AN, one alerter: the first node in file order that this node sees alive (itself counts) sends the alert; the others record and send nothing. The main host's tick ping counts as its beat, so one main-host outage gives one alert, not two.
+- AN, beat after check: the check loop runs `pod-beat` after the check, so a beat means "my check loop ran".
+- AN, status: `deadman-check --status` prints one line per peer: name, minutes since the last beat, and ok, late or never.
 
 ## Two-node MVP
 Main host and VPS watch each other: what exists today, moved onto the peers list with two entries. Done when a test with two temp directories as nodes shows: stop one node's pings, the other alerts once after 35 min, and recovers once. Known gap: both down at once still alerts nobody (decision 0207).
@@ -24,4 +27,4 @@ Main host and VPS watch each other: what exists today, moved onto the peers list
 ## Later
 - Quadlet spike: run the deadman parts as Podman Quadlet units ("containers later", decision 0207). Spike only after the MVP runs as normal services.
 - Quorum check once 3+ nodes run: alert only when a majority agrees a node is down, so one node with a broken network does not raise false alarms.
-- Single choke point analysis (seed): list every part all nodes share, where one failure silences the whole pod. First entries: the alert channels (web push service, GitHub); the peers list and the key copy step; the hub clock that drives the tick; a node whose own network is down, which sees every peer as down (quorum answers it). Each entry gets an owner and a fix or an accepted risk.
+- Single choke point analysis (seed), low priority: after the MVP. List every part all nodes share, where one failure silences the whole pod. Seed list: (1) the main host (hub, router, secretary, comms-app and clock on one box); (2) GitHub; (3) the Anthropic account and its limits; (4) the phone push service; (5) the app domain and its TLS cert; (6) the hub database and the private wiki (not in git); (7) single copies of keys and secrets; (8) one VPS provider; (9) the user as the only gsu approver; (10) the alerter node whose channels fail; (11) the peers file and the key copy step; (12) a node whose own network is down, which sees every peer as down (quorum answers it). Each entry gets an owner and a fix or an accepted risk.
