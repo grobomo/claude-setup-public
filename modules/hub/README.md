@@ -62,6 +62,7 @@ Every tracked top-level part of this module (tests check the list):
 - `stub/`: holds `hub-stub.py`, the in-memory twin (see its README).
 - `backup.py`: backs up and restores the database.
 - `client_env.py`: gives clients the socket path and token.
+- `mark_late_read.py`: marks deadline-late messages read once their deadline is not pending (#2729), run by `tools/mark-hub-late-read`; `--dry-run` writes nothing. Test: `python3 -I tests/hub/test_mark_late_read.py`.
 - `claude-hub.service`: the systemd unit.
 - `install-hub.sh`: the root install script.
 
