@@ -188,8 +188,6 @@ Systemd units (each timer starts the service of the same name):
 - `qa-notes.timer`: every 10 min.
 - `secretary.service`: the secretary run.
 - `secretary.timer`: every 2 min.
-- `ux-walk.service`: the UX walk.
-- `ux-walk.timer`: starts ux-walk.service.
 - `ux-walk-trigger.service`: starts a UX walk.
 - `ux-walk-trigger.timer`: starts ux-walk-trigger.service.
 
