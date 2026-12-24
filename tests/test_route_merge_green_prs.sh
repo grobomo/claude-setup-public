@@ -680,6 +680,9 @@ reset; echo '{"body":"## How to test\n\n1. Open the app.\nTap ok if it works, pr
 BOARD_RC=1 BOARD_VERR='Traceback (most recent call last):\n  File "x", line 1\n    a\n  File "y", line 2\n    b\nValueError: bad\n' go
 t "#2801 traceback: first and last line logged" 'grep -q "Traceback (most recent call last): ... ValueError: bad" <<<"$out"'
 reset; echo '{"body":"## How to test\n\n1. Open the app.\nTap ok if it works, problem if not."}' >"$T/body.json"
+BOARD_RC=2 BOARD_VERR='board: #2787: secretary say refused the test steps (nothing moved): Traceback (most recent call last):\n  File "a", line 1\n    a\n  File "b", line 2\n    b\nValueError: bad\n' go
+t "#2801 prefixed traceback header: cause and last line logged" 'grep -q "nothing moved" <<<"$out" && grep -q "ValueError: bad" <<<"$out"'
+reset; echo '{"body":"## How to test\n\n1. Open the app.\nTap ok if it works, problem if not."}' >"$T/body.json"
 BOARD_RC=1 BOARD_VERR='board: one line' go
 t "#2801 one-line error: as before" 'grep -q "failed (rc 1): board: one line" <<<"$out"'
 reset; echo '{"body":"## How to test\n\n1. Open the app."}' >"$T/body.json"; go
