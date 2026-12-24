@@ -13,6 +13,8 @@ fails = 0
 open(os.path.join(t, "nojournal"), "w").write("#!/bin/sh\n")
 os.chmod(os.path.join(t, "nojournal"), 0o755)
 os.environ["JOURNALCTL"] = os.path.join(t, "nojournal")
+# no clock lanes here (#2645: tests/test_scheduled_jobs_user_lanes.sh)
+os.environ["CLOCK_DIR"] = os.path.join(t, "noclock")
 
 def check(name, cond):
     global fails
