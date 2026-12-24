@@ -37,5 +37,15 @@ check "7 ignored wiki/INDEX.md with a broken link: no finding" '[ $rc -eq 0 ] &&
 : > "$T/.gitignore"; git -C "$T" add w/INDEX.md
 out=$(python3 -I "$C" "$W"); rc=$?
 check "8 same file tracked: finding" '[ $rc -eq 1 ] && [[ "$out" == *"broken link in INDEX.md: gone.md"* ]]'
+# Same rule for a .md outside the wiki (the repo walk), e.g. an
+# ignored module README (#2670).
+git -C "$T" rm -q --cached w/INDEX.md; rm "$W/INDEX.md"
+mkdir -p "$T/m"; printf '[x](gone.md)\n' > "$T/m/README.md"
+printf 'm/README.md\n' > "$T/.gitignore"
+out=$(python3 -I "$C" "$W"); rc=$?
+check "9 ignored m/README.md outside the wiki: no finding" '[ $rc -eq 0 ] && [[ "$out" != *m/README.md* ]]'
+: > "$T/.gitignore"; git -C "$T" add m/README.md
+out=$(python3 -I "$C" "$W"); rc=$?
+check "10 same file tracked: finding" '[ $rc -eq 1 ] && [[ "$out" == *"broken link in ../m/README.md: gone.md"* ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
