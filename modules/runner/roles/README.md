@@ -23,3 +23,7 @@ python3 -m json.tool NAME.json
 
 4. Run `python3 -I tests/runner/test_dispatch.py` from the repo root. It works if it prints no failure.
 5. Add the file to the list above.
+
+## Limit tools with --tools, never --allowedTools (#2783)
+
+`run-task` passes the diet tools as `--tools`, which limits what exists. `--allowedTools` only pre-approves: in the #2760 spike the model ran Bash though only Read and Write were pre-approved (wiki/howto/claude-p-handoff-live-spike.md, line 47). `tests/runner/test_run_task_tools_flag.py` fails if a role's argv has no single exact `--tools` or has `--allowedTools`.
