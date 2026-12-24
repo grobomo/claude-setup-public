@@ -557,12 +557,12 @@ rc, out = run(600)
 check("23 non-executable script: 'not executable: noexec.sh'",
       "not executable: noexec.sh" in out, out)
 
-# 29 unit PATH (#531): tools/board runs gh by bare name from ~/.local/bin
-svc = open(os.path.join(d, "run-health-checks.service")).read()
-sec = svc.split("[Service]", 1)[-1].split("\n[", 1)[0].splitlines()
-want = "Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin"
-check("29 unit [Service] has the PATH line with ~/.local/bin, once",
-      "[Service]" in svc and sec.count(want) == 1, sec)
+# 29 job PATH (#531, #2633): tools/board runs gh by bare name
+# from ~/.local/bin; the clock job passes that PATH to its unit.
+job = open(os.path.join(d, "../../clock/user-jobs-fast.d/run-health-checks")).read()
+want = 'export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"'
+check("29 clock job sets PATH with ~/.local/bin and passes it (-E)",
+      job.count(want) == 1 and '-E "PATH=$PATH"' in job, job[:200])
 
 # 24-26 per-check timeout (#532): TIMEOUT=N in ARGS.
 def listing(env_timeout=None):

@@ -1,0 +1,26 @@
+#!/bin/bash
+# Clock user job (#2633, part of #1728): the health checks
+# (run-health-checks.py, #224); was run-health-checks.timer,
+# every minute, so it lives in the 1-min fast lane.
+# One run can last up to 30 min (a check may take 900 s), far
+# over this lane's budget, so it starts as a transient user
+# unit and this job returns at once. Previous run still
+# active, or its flock held: this tick is skipped (exit 0, no
+# pain: a slow check is not a failure).
+here=$(cd "$(dirname "$0")" && pwd)
+r=$here/../..
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+mkdir -p "$HOME/.cache"
+lock=$HOME/.cache/run-health-checks-run.lock
+# SYSTEMCTL, SYSTEMD_RUN: tests only
+"${SYSTEMCTL:-systemctl}" --user is-active --quiet \
+  run-health-checks-run.service && exit 0
+/usr/bin/flock -n "$lock" true || exit 0
+exec "${SYSTEMD_RUN:-/usr/bin/systemd-run}" --user --quiet \
+  --collect --no-block --unit=run-health-checks-run \
+  -p Nice=10 -p IOSchedulingClass=idle \
+  -p TimeoutStartSec=30min \
+  -E "PATH=$PATH" \
+  /usr/bin/flock -n "$lock" \
+  /usr/bin/python3 -I \
+  "$r/monitoring/health-checks/run-health-checks.py"
