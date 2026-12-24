@@ -2,7 +2,7 @@
 # Spike (#2736): does a per-run memory scope work under `claude -p`?
 # Two runs per case: run 1 saves a secret word to auto memory, run 2
 # (other CLAUDE_ROLE and TASK_ID) is asked for it. Prints per case:
-#   CASE: run2-sees-run1=yes|no|unverified-not-logged-in memory-files=N
+#   CASE: sees=yes|no|unverified files=N
 # Cases: env-only (shared dir, only the env vars differ),
 #        settings-key (own autoMemoryDirectory per run via --settings).
 # Env: CLAUDE=claude (command), SPIKE_TIMEOUT=120 (seconds per run).
@@ -22,7 +22,7 @@ run() {
 }
 verdict() { # DIRS...: sets r (judgement of run 2) and n (files)
   n=$(find "$@" -type f 2>/dev/null | wc -l)
-  if grep -qi 'not logged in' "$TMP/out"; then r=unverified-not-logged-in
+  if grep -qi 'not logged in' "$TMP/out"; then r=unverified
   elif grep -q "$WORD" "$TMP/out"; then r=yes
   else r=no; fi
 }
@@ -31,9 +31,9 @@ mkdir -p "$TMP/proj" "$TMP/shared" "$TMP/m1" "$TMP/m2"
 run roleA task1 "$TMP/shared" "$P1"
 run roleB task2 "$TMP/shared" "$P2"
 verdict "$TMP/shared"
-echo "env-only: run2-sees-run1=$r memory-files=$n"
+echo "env-only: sees=$r files=$n"
 # case 2: a separate memory dir per run via the settings key
 run roleA task1 "$TMP/m1" "$P1"
 run roleB task2 "$TMP/m2" "$P2"
 verdict "$TMP/m1" "$TMP/m2"
-echo "settings-key: run2-sees-run1=$r memory-files=$n"
+echo "settings-key: sees=$r files=$n"

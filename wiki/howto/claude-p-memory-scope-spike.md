@@ -9,11 +9,11 @@ Two `claude -p` runs per case with different `CLAUDE_ROLE` and `TASK_ID`. Run 1 
 
 ## Result
 
-Real output on a worker account, 2026-12-24 (the account has no login, so no run reached the model):
+Real output on a worker account, 2026-12-24 (no login: no run reached the model; "unverified" means "Not logged in"):
 
 ```
-env-only: run2-sees-run1=unverified-not-logged-in memory-files=0
-settings-key: run2-sees-run1=unverified-not-logged-in memory-files=0
+env-only: sees=unverified files=0
+settings-key: sees=unverified files=0
 ```
 
 So the answer is: NOT PROVEN. `claude -p "say ok"` on this account prints "Not logged in", the same limit as #2717 (wiki/howto/claude-p-run-caps.md).
@@ -31,4 +31,4 @@ Claude Code docs, "How Claude remembers your project" (code.claude.com/docs/en/m
 
 ## Recommendation
 
-The runner should give each run its own `autoMemoryDirectory` through `--settings`, and not rely on the env vars. Treat that as a hypothesis until the logged-in run says `settings-key: run2-sees-run1=no`.
+The runner should give each run its own `autoMemoryDirectory` through `--settings`, and not rely on the env vars. Treat that as a hypothesis until the logged-in run says `settings-key: sees=no`.
