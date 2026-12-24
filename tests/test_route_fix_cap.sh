@@ -211,4 +211,10 @@ pq "$H1" red; r
 chk "A4 approved (.ok, also carried) past the cap: no item, no run" '[ -z "$SEC" ] && [[ $LOG != *start* && $OUT == *"approved; no alert"* ]]'
 rm -f "$REVIEW_DIR"/*.ok; setup "$W" 2; pq "$H2" red true; r
 chk "A5 protected OK on head (ok_head) past the cap: no item" '[ -z "$SEC" ] && [[ $LOG != *start* ]]'
+rm -f "$REVIEW_DIR"/*.ok; setup "$W" 2; mkdir -p "$REVIEW_DIR"; : >"$REVIEW_DIR/pr-12-${H1:0:12}.ok"
+pq "$H1" "ci: run-local-tests=fail"; r
+chk "A6 approved + ci fix past the cap: one item (#2656)" '[ "$(grep -c "fix cap hit" <<<"$SEC")" = 1 ]'
+rm -f "$T/sec.log"; r
+chk "A7 same head, 2nd pass: no 2nd item" '[ -z "$SEC" ]'
+rm -f "$REVIEW_DIR"/*.ok
 echo "passed $P failed $F"; [ "$F" = 0 ]
