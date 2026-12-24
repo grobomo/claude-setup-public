@@ -1014,20 +1014,30 @@ class Board:
             print(said)  # the same line the earlier run printed
             return
 
+        pulled = set()  # #2674: P0 card pulled out of Verify
+        base = dict(want)  # plan runs twice: `want` is rebound below
+
         def plan(items):
-            w = dict(want)
+            w = dict(base)
+            pulled.clear()
             if p0 is not None and str(p0) not in w:
                 waiting = any(str(i.get("content", {}).get("number")) == str(p0)
                               and i.get("status") == "Waiting on user"
                               for i in items)
                 if not waiting:  # #573
                     w[str(p0)] = ""  # no line = no agent to name
+                    # #2674: the P0 file wins over Verify (not the other
+                    # two columns): the card comes back to Now
+                    if any(str(i.get("content", {}).get("number")) == str(p0)
+                           and i.get("status") == "Verify" for i in items):
+                        pulled.add(str(p0))
             # #380: a stale task line must not pull a card out of Verify
             # (queue-check put it there); Done is skipped by focus itself.
             # #657: same for Pending approval / Waiting on user (the line
             # may still name a card whose ask is out; queue-ask needs it).
             keep_out = {str(i.get("content", {}).get("number"))
                         for i in items if i.get("status") in SYNC_KEEP_OUT}
+            keep_out -= pulled
             return w, [n for n in w if str(n) not in keep_out]
 
         # #839: decide on the shared cards copy (no gh call while fresh;
@@ -1046,7 +1056,8 @@ class Board:
         items = self.items(rank=True)
         want, go = plan(items)
         try:
-            self.focus(go, quiet=True, agents=want, items=items)
+            self.focus(go, quiet=True, agents=want, items=items,
+                       drop_prior=set(pulled))
         finally:
             # #819: stale only if a write went out (focus's set_status,
             # set_agent, clear_agent; all via gh()), also when it died
@@ -1094,7 +1105,8 @@ class Board:
                 return True
         return False
 
-    def focus(self, numbers, quiet=False, agents=None, items=None):
+    def focus(self, numbers, quiet=False, agents=None, items=None,
+              drop_prior=()):
         """#87: the secretary hands over #N: #N -> Now, every other Now card
         -> Queued, so Now shows only what Claude is working on.
         #968: a Now card leaves only after its line has been gone for
@@ -1129,7 +1141,12 @@ class Board:
         for it in items:
             n = str(it.get("content", {}).get("number"))
             if n in want and it.get("status") not in ("Now", "Done"):
-                if it.get("status") in RESTORE_AFTER_FOCUS:
+                if n in drop_prior:
+                    # #2674: the P0 card leaves Verify for good: no
+                    # way back there, no QA watch to close it
+                    prior.pop(n, None)
+                    qa_set(n, None)
+                elif it.get("status") in RESTORE_AFTER_FOCUS:
                     prior[n] = it["status"]
                 else:
                     prior.pop(n, None)

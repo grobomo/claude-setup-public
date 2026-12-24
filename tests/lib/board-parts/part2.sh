@@ -54,7 +54,12 @@ check "34n P0 set, no line for it: card in Now with the line's card (#553)" '[[ 
 out=$($B sync-now 2>&1)
 check "34o P0 sync again: idempotent (#553)" '[ "$out" = "Now: #91 #90" ]'
 $B verify 90 --no-test t >/dev/null; out=$($B sync-now 2>&1)
-check "34p P0 card in Verify stays in Verify (#553)" '[[ "$out" == "Now: #91" ]] && [[ "$($B list Verify)" == *"#90 "* ]]'
+check "34p P0 card in Verify comes back to Now, QA row gone, no way back (#2674)" '[[ "$out" == *"#90 -> Now (focus)"* && "$out" == *"Now: #91 #90"* ]] && ! grep -q "^90	" "$BOARD_QA" && ! grep -q "\"90\"" "$BOARD_PRIOR"'
+rm "$STATE_DIR/P0"; out=$($B sync-now 2>&1)
+check "34p2 it then leaves Now for Queued, not Verify (#2674)" '$B list Queued | grep -q "^#90 "'
+echo '{"card": 92}' > "$STATE_DIR/P0"; $B verify 90 --no-test t >/dev/null; out=$($B sync-now 2>&1)
+check "34p3 a non-P0 card in Verify stays (#2674)" '[ "$out" = "Now: #91 #92" -o "$out" = "Now: #91" ] && $B list Verify | grep -q "^#90 "'
+echo '{"card": 90}' > "$STATE_DIR/P0"
 $B move 90 Queued >/dev/null
 echo '{"card": "x"}' > "$STATE_DIR/P0"; out=$($B sync-now 2>&1)
 check "34q P0 bad card: warning, today's behaviour (#553)" '[[ "$out" == *"WARNING"* && "$out" == *"Now: #91"* && "$out" != *"#90"* ]]'
