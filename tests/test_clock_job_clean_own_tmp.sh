@@ -16,6 +16,7 @@ chk "old service deleted" "[ ! -e '$D/modules/system/maintenance/clean-own-tmp.s
 chk "old timer deleted" "[ ! -e '$D/modules/system/maintenance/clean-own-tmp.timer' ]"
 chk "timer still in retire list" "grep -qx 'clean-own-tmp.timer' '$D/modules/cutover/retire-timers.txt'"
 chk "no cleanups job left (no double run)" "! grep -q '^clean-own-tmp ' '$D/modules/monitoring/cleanups/run-cleanups.sh'"
+chk "old timer in retired-units.txt" "grep -qx 'clean-own-tmp cleanups.timer 2545' '$D/modules/claude/continuous-work/retired-units.txt'"
 mkdir -p "$T/modules/clock/user-jobs.d" "$T/modules/system/maintenance"
 cp "$J/clean-own-tmp" "$T/modules/clock/user-jobs.d/"
 printf 'echo "called: $*" >"%s/calls"\n' "$T" >"$T/modules/system/maintenance/clean-own-tmp.sh"
