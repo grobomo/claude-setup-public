@@ -13,8 +13,8 @@ no() { echo "FAIL: $1"; fail=1; }
 bash -n "$J/ci-health" && ok "job syntax" || no "job syntax"
 sed -n 2p "$J/ci-health" | grep -q '^# Clock user job (#' \
   && ok "line 2 header" || no "line 2 header"
-grep -q 'flock -n' "$J/ci-health" && grep -q 'run-ci-health.sh' "$J/ci-health" \
-  && ok "job runs run-ci-health.sh under flock" || no "job lacks flock or runner"
+grep -q 'flock -n' "$J/ci-health" && grep -q -- '--no-block' "$J/ci-health" && grep -q 'run-ci-health.sh' "$J/ci-health" \
+  && ok "job starts run-ci-health.sh detached under flock" || no "job lacks flock or runner"
 if python3 -I - "$J/ci-health.json" <<'PY'
 import json, sys
 m = json.load(open(sys.argv[1]))
@@ -29,7 +29,21 @@ mkdir -p "$T/home" "$T/modules/clock/user-jobs.d" \
   "$T/modules/claude/role-agents" "$T/modules/claude/continuous-work"
 cp "$J/ci-health" "$T/modules/clock/user-jobs.d/"
 printf '#!/bin/bash\npwd > "%s/cwd"\n' "$T" > "$T/modules/claude/continuous-work/run-ci-health.sh"
-HOME=$T/home "$T/modules/clock/user-jobs.d/ci-health" >/dev/null 2>&1
+# stub systemd-run: take the options, run the command in the dir
+cat > "$T/sdr" <<'SDR'
+#!/bin/bash
+echo "$@" > "$STUB_ARGS"
+while [ "${1#--}" != "$1" ]; do
+  case $1 in --working-directory=*) cd "${1#*=}" || exit 1;; esac
+  shift
+done
+exec "$@"
+SDR
+chmod +x "$T/sdr"
+HOME=$T/home STUB_ARGS=$T/args SYSTEMD_RUN=$T/sdr \
+  "$T/modules/clock/user-jobs.d/ci-health" >/dev/null 2>&1
+grep -q -- '--user' "$T/args" && grep -q -- '--unit=ci-health-run' "$T/args" \
+  && ok "transient user unit" || no "systemd-run options"
 [ "$(cat "$T/cwd" 2>/dev/null)" = "$T/modules/claude/role-agents" ] \
   && ok "job runs runner in role-agents" || no "runner not run there"
 [ -e "$T/home/.cache/ci-health-run.lock" ] && ok "lock file used" || no "no lock file"
