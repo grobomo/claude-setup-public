@@ -13,5 +13,5 @@ hub = t.live.HubClient(os.environ["HUB_SOCKET"])
 rows = t.tick(hub, os.environ.get("SECRETARY_DB") or st + "/secretary.db",
               os.environ.get("SHADOW_OUTBOX") or st + "/shadow-outbox/replies",
               int(time.time()))
-print("shadow tick: %d new ledger rows" % len(rows))
+print("shadow tick: %d new ledger rows, %d repeats" % (len(rows), rows.repeats))
 PY
