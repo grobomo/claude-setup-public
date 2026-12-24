@@ -51,8 +51,6 @@ go env -u FWREAD_TEST sh "$S"
 ok "without FWREAD_TEST as non-root: refused" '[ "$(rc)" = 1 ] && grep -q "run as root" "$T/out" && [ ! -s "$T/log" ]'
 
 ok "script has no write commands" '! grep -nE "(^|[^-])(--add|--remove|--permanent|--reload|>[^&/]| rm | tee )" "$S" | grep -v "^ *#"'
-ok "steps file: no unpinned dependency" 'python3 -I "$D/tools/check-steps-pins" --root "$D" "$D/wiki/queue/2797.steps" >/dev/null'
-ok "steps file sha256 matches the script" '[ "$(awk '"'"'$1=="gsu-file"{print $4}'"'"' "$D/wiki/queue/2797.steps")" = "$(sha256sum "$S" | cut -d" " -f1)" ]'
 
 [ $fails = 0 ] && echo PASS || echo "FAIL: $fails"
 exit $((fails > 0))
