@@ -20,6 +20,10 @@ echo '../x cleanups.timer 14' >"$T/d/bad"
 echo '[Timer]' >"$T/u/old-a.timer"
 echo '[Service]' >"$T/u/old-a.service"
 echo '[Service]' >"$T/u/old-c.service"
+echo 'old-p cleanups.timer 15' >"$T/d/old-p"
+echo '[Timer]' >"$T/u/old-p.timer"
+echo '[Service]' >"$T/u/old-p.service"
+echo '[Path]' >"$T/u/old-p.path"
 echo keep >"$T/x.timer"; echo keep >"$T/u/keep.timer"
 OUT=$(SYSTEMCTL=$T/sc "$S" "$T/d" "$T/u" 2>&1); RC=$?
 chk "rc 0" '[ $RC = 0 ]'
@@ -27,6 +31,7 @@ chk "present unit disabled" 'grep -qx -- "--user disable --now old-a.timer" $T/l
 chk "present unit files removed" '[ ! -e $T/u/old-a.timer ] && [ ! -e $T/u/old-a.service ]'
 chk "retired line printed" 'grep -qx "old-a retired (#11)" <<<"$OUT"'
 chk "service-only unit retired too" '[ ! -e $T/u/old-c.service ] && grep -qx "old-c retired (#13)" <<<"$OUT"'
+chk ".path unit: timer gone, service+path kept" '[ ! -e $T/u/old-p.timer ] && [ -e $T/u/old-p.service ] && [ -e $T/u/old-p.path ]'
 chk "absent unit: prints nothing" '! grep -q gone-b <<<"$OUT" && ! grep -q gone-b $T/log'
 chk "../x refused" 'grep -qx "refused ../x" <<<"$OUT"'
 chk "nothing outside UNIT_DIR touched" '[ -e $T/x.timer ] && [ -e $T/u/keep.timer ] && ! grep -q "x.timer" $T/log'
@@ -34,4 +39,6 @@ chk "daemon-reload once" '[ "$(grep -c daemon-reload $T/log)" = 1 ]'
 : >"$T/log"
 OUT=$(SYSTEMCTL=$T/sc "$S" "$T/d" "$T/u" 2>&1); RC=$?
 chk "second run: no change, no reload" '[ $RC = 0 ] && ! grep -q daemon-reload $T/log'
+chk "second run: prints nothing" '[ -z "$OUT" ] || [ "$OUT" = "refused ../x" ]'
+chk "second run: .path service still kept" '[ -e $T/u/old-p.service ] && [ -e $T/u/old-p.path ]'
 echo "passed $P, failed $F"; [ $F = 0 ]

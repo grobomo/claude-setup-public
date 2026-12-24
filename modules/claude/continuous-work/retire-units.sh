@@ -20,9 +20,13 @@ for f in "$DIR"/*; do
     if ! [[ $old =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
       echo "refused $old"; continue
     fi
-    [ -e "$UD/$old.timer" ] || [ -e "$UD/$old.service" ] || continue
+    # a unit with a .path still needs its .service (#2571)
+    [ -e "$UD/$old.timer" ] ||
+      { [ -e "$UD/$old.service" ] && ! [ -e "$UD/$old.path" ]; } ||
+      continue
     $SC --user disable --now "$old.timer" >/dev/null 2>&1 || true
-    if rm -f "$UD/$old.timer" "$UD/$old.service"; then
+    if rm -f "$UD/$old.timer" &&
+       { [ -e "$UD/$old.path" ] || rm -f "$UD/$old.service"; }; then
       changed=1; echo "$old retired (#${card:-?})"
     else
       echo "remove failed: $old"; rc=1
