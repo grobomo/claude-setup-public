@@ -487,8 +487,9 @@ Strangler, not big bang. Martin Fowler: "The alternative that my colleagues and 
 Not verified yet:
 
 - Checked, result: all five tested events (SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop) fire under `claude -p` on 2.1.332, so a hook is not role-blind by itself and needs the role policy (RC3). Details: [claude-p-hooks-spike.md](../howto/claude-p-hooks-spike.md).
-- Whether a hook can trigger the 70k handoff under `claude -p`, and whether the per-run memory scope works for worker accounts: Phase 0 spike.
-- Which run cap works under our login: `--max-turns` is not in `claude --help` of 2.1.332, and `--max-budget-usd` is untested: Phase 0 spike.
+- Whether a hook can trigger the 70k handoff under `claude -p`: Phase 0 spike (waits for #2735).
+- Checked, result: NOT PROVEN, worker account not logged in, so the per-run memory scope for worker accounts is still unknown. Details: [claude-p-memory-scope-spike.md](../howto/claude-p-memory-scope-spike.md) (#2736).
+- Checked, result: both caps work under our login. The logged-in spike in #1728's plan stopped a run with `--max-turns` ('Error: Reached max turns (1)') and with `--max-budget-usd` ('Error: Exceeded USD budget (0.0001)'). Details: [claude-p-run-caps.md](../howto/claude-p-run-caps.md); that howto is being fixed in #2732.
 - How late GitHub scheduled workflows run, if one becomes the third watcher: Phase 7 sub-plan.
 - systemd start limits and `OnFailure=` details for oneshot timers: Phase 2 sub-plan.
 - Whether GitHub's merge queue works for this repo: Phase 5 sub-plan.
