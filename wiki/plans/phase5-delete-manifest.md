@@ -49,7 +49,9 @@ Order: P1-a, P1-b, P1-c, P1-d. Each is independent of the next except as noted.
 
 ### P1-d: secretary clock job, run-secretary.sh, secretary units
 
-- Delete: `modules/clock/user-jobs-fast.d/secretary`, `modules/clock/user-jobs-fast.d/secretary.json`, `modules/claude/continuous-work/run-secretary.sh`, `modules/claude/continuous-work/secretary.service`, `modules/claude/continuous-work/secretary.timer`, `modules/claude/continuous-work/tests/test_run_secretary.sh`, `tests/test_clock_job_secretary.sh`, confs `tools/local-tests.d/clock-job-secretary.conf` and `tools/local-tests.d/secretary.conf` if it only tests the script (look first).
+Done (#2644): `secretary.service` and `secretary.timer` are deleted (guard: `tests/test_no_unit_files_cleanups_jobs.sh`).
+
+- Delete: `modules/clock/user-jobs-fast.d/secretary`, `modules/clock/user-jobs-fast.d/secretary.json`, `modules/claude/continuous-work/run-secretary.sh`, `modules/claude/continuous-work/tests/test_run_secretary.sh`, `tests/test_clock_job_secretary.sh`, confs `tools/local-tests.d/clock-job-secretary.conf` and `tools/local-tests.d/secretary.conf` if it only tests the script (look first).
 - Edit: `modules/claude/continuous-work/install-continuous-work.sh` (loops at lines 161 and 189, disable and rm lines 196 and 197), `modules/claude/claude-user/switch-claude-user.sh` (`UNITS=`), `modules/claude/continuous-work/tests/test_install_units.sh`, `modules/monitoring/heartbeat/check-heartbeat.py` (the `secretary-down` check reads `secretary-last-ok`, which only `run-secretary.sh` writes).
 - Timers row: `secretary.timer` (fold, clock) and `queue-ask.timer` (fold, clock).
 - Refs: `git grep -l -e run-secretary.sh -- . ':!wiki'` gives 10 files; `-e secretary.timer` gives 8.

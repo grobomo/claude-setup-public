@@ -103,9 +103,9 @@ Auto-queue (#1111): the same sweep moves a "Waiting on user" card with no open a
 
 Pending approval check (#1115): a card in "Pending approval" must have a pending item a script can see: (a) `wiki/queue/N.steps` on main, (b) a workflow run waiting for approval that names #N (title or head commit), or whose card N is in `wiki/queue/deploy-requests.json`, (c) an open ask of kind approval (a user action). None of them on 2 runs at least 15 min apart (state key `nopend`): `tools/board answered N` plus one secretary say "No pending approval found (no steps, no waiting run, no open ask); back to Queued". If GitHub cannot be read, nothing is moved. `--dry-run` prints only. Repo: `PUBLIC_REPO` (env, then board.env).
 
-## Secretary timer: retry, skip, reason line (#835)
+## Secretary job: retry, skip, reason line (#835)
 
-`secretary.timer` (every 2 min) runs `run-secretary.sh`: collect, qa-close, relay, then L2 triage. Each step gets one retry after 5 s (`RETRY_SLEEP`). If a GitHub/network/lock blip (HTTP 5xx, i/o or TLS timeout, connection reset, `database is locked`, 60 s timeout) still fails, the run logs `skipped: REASON` and exits 0, but does not write `secretary-last-ok`, so the heartbeat still shows a long outage. Any other error exits 1 with one `secretary: FAILED STEP: REASON` line on stderr, so `journalctl --user -u secretary.service` shows why (#835). Test: `tests/test_run_secretary.sh` (B1-B6).
+The clock fast-lane job `modules/clock/user-jobs-fast.d/secretary` (every 2 min; was `secretary.timer`, retired: `retired-units.d/secretary`) runs `run-secretary.sh`: collect, qa-close, relay, then L2 triage. Each step gets one retry after 5 s (`RETRY_SLEEP`). If a GitHub/network/lock blip (HTTP 5xx, i/o or TLS timeout, connection reset, `database is locked`, 60 s timeout) still fails, the run logs `skipped: REASON` and exits 0, but does not write `secretary-last-ok`, so the heartbeat still shows a long outage. Any other error exits 1 with one `secretary: FAILED STEP: REASON` line on stderr, so the clock log shows why (#835). Test: `tests/test_run_secretary.sh` (B1-B6).
 
 ## QA notes timer (#1378)
 
@@ -173,8 +173,6 @@ Systemd units (each timer starts the service of the same name):
 - `claude-work.timer`: boot + every 5 min.
 - `deploy-main.service`: deploys main after a merge.
 - `deploy-main.timer`: starts deploy-main.service.
-- `secretary.service`: the secretary run.
-- `secretary.timer`: every 2 min.
 - Clock user job `modules/clock/user-jobs.d/ux-walk-trigger` starts a UX walk (was `ux-walk-trigger.service` and `.timer`; retired in #2606).
 
 Folders and docs:
