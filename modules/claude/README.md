@@ -6,7 +6,7 @@ Setup parts for running Claude Code unattended on a server. Each directory has i
 ## Directories
 
 - `alarm-agent/`: triages watchdog alarms into worker cards (timer).
-- `audit-manager-day/`: daily read-only audit of the manager's work (timer).
+- `audit-manager-day/`: daily read-only audit of the manager's work (clock job).
 - `claude-user/`: creates the non-admin Unix account Claude runs as.
 - `continuous-work/`: hooks, timers and tools that keep Claude working until interrupted.
 - `daily-reflection/`: daily summary and labelling of the issues (timer).
