@@ -15,6 +15,8 @@ chk "target exists" "[ -x '$J/../../../tools/dry-run-reminder' ]"
 chk "old service deleted" "[ ! -e '$D/modules/system/dry-run-reminder.service' ]"
 chk "old timer deleted" "[ ! -e '$D/modules/system/dry-run-reminder.timer' ]"
 chk "timer still in retire list" "grep -qx 'dry-run-reminder.timer' '$D/modules/cutover/retire-timers.txt'"
+chk "retired-units.d file has the line (#2576)" \
+  "grep -qx 'dry-run-reminder clock 1728' '$D/modules/claude/continuous-work/retired-units.d/dry-run-reminder'"
 mkdir -p "$T/modules/clock/user-jobs.d" "$T/tools"
 cp "$J/dry-run-reminder" "$T/modules/clock/user-jobs.d/"
 printf '#!/bin/bash\necho "called: $*" >"%s/calls"\n' "$T" >"$T/tools/dry-run-reminder"

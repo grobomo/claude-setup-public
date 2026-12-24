@@ -1,0 +1,6 @@
+#!/bin/bash
+# Clock user job (#2569): post the daily briefing,
+# once a day at 10:00 Chicago time (tz in the json).
+here=$(cd "$(dirname "$0")" && pwd)
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+exec "$here/../../../tools/post-daily-briefing"
