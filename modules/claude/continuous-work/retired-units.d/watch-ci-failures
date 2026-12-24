@@ -1,1 +1,1 @@
-ci-health clock 1728
+watch-ci-failures ci-health 1889

@@ -22,7 +22,7 @@ for n in role-agent-ci watch-ci-failures; do
   fi
   f=$D/retired-units.d/$n
   if [ -f "$f" ] && read -r a b c <"$f" &&
-     [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ]; then
+     [ "$a" = "$n" ] && [ -n "$b" ] && [ -n "$c" ]; then
     echo "ok $n: $f"
   else
     echo "FAIL $n: no valid $f"; fail=1
