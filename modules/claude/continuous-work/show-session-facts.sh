@@ -213,6 +213,9 @@ for p in /proc/[0-9]*; do
   if [ "$u" != "${OWN_UID:-$(id -u)}" ]; then
     ot="$ot ${p#/proc/}($(id -nu "$u" 2>/dev/null || echo "$u"))"; continue
   fi
+  # #2682: my own `claude -p ...` (shadow draft, L2 dispatch call) is a
+  # one-shot helper, not a second session.
+  case "$(tr '\0' '\n' < "$p/cmdline" 2>/dev/null | sed -n 2p)" in -p|--print) continue ;; esac
   cl="$cl ${p#/proc/}"
 done
 [ -n "$ot" ] && echo "- Other users' Claude sessions (not mine, info only):$ot"
