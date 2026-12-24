@@ -1,0 +1,24 @@
+#!/bin/bash
+# #2767: fail on a fenced code line over 38 columns in wiki/**/*.md
+# (a phone shows ~38). Prints file:line:width. Usage:
+#   tools/check-wiki-code-width [WIKI_DIR]   (default: wiki/)
+# Allow-list: the 3 accepted decision records that exceed it
+# (accepted records are never edited, wiki/decisions rule).
+MAX=38
+D=$(cd "$(dirname "$0")/.." && pwd)
+W=${1:-$D/wiki}
+ALLOW="decisions/0002-prereqs-script.md
+decisions/0003-install-man-pages.md
+decisions/0186-pain-inputs-dir.md"
+export LC_ALL=C.UTF-8
+bad=0
+while IFS= read -r f; do
+  rel=${f#"$W"/}
+  grep -qxF "$rel" <<<"$ALLOW" && continue
+  out=$(awk -v max=$MAX -v f="$f" '
+    /^[ ]*(```|~~~)/ {c=!c; next}
+    c && length($0)>max {print f":"FNR": "length($0)" columns"}' "$f")
+  [ -n "$out" ] && { echo "$out"; bad=1; }
+done < <(find "$W" -name '*.md' | sort)
+[ $bad = 1 ] && echo "FAIL: code lines over $MAX columns (shorten them)"
+exit $bad
