@@ -1,0 +1,10 @@
+#!/bin/bash
+# Clock user job (#2581, part of #1728): flow line,
+# one row to flow.jsonl plus the alarm actions.
+# Runs in the fast lane (1 minute ticks, decision
+# 0198), every 5 ticks. Was claude-flow.timer.
+here=$(cd "$(dirname "$0")" && pwd)
+root=$here/../../..
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+export FLOW_ACTIONS_DIR="$root/modules/claude/continuous-work/flow-actions"
+exec /usr/bin/python3 -I "$root/tools/flow-line" tick
