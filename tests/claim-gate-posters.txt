@@ -61,3 +61,4 @@ tools/canary|exempt|fixed probe text on a private test issue, no result claim (#
 modules/phase5/verdict_mirror.py|exempt|fixed "Manager: OK on SHA" review, posted only after a hub ok verdict (#1875)
 tools/post-daily-briefing|via-secretary|daily brief, L4 service voice (#2544)
 modules/phase5/events_export.py|mention|kind tuples only, posts nothing
+modules/claude/role-agents/close-recovered-ci-cards.py|via-secretary|CI role recovered-card note through say

@@ -74,7 +74,7 @@ check("card 1 (3 passes since) -> verify, only it",
       len(b) == 1 and b[0].startswith("verify 1 --no-test "))
 s = lines("sec")
 check("one note on #1 with the newest 3 run ids",
-      len(s) == 1 and s[0].startswith("say --no-ask #1 ")
+      len(s) == 1 and s[0].startswith("say --no-ask o/board#1 ")
       and "15, 13, 12" in s[0])
 check("card 2 (a failed run) left", "#2: job lint" in r.stdout
       and "left" in r.stdout.split("#2:")[1].splitlines()[0])

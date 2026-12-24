@@ -21,7 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.abspath(os.path.join(HERE, "..", "..", "..", "tools"))
 MAX_CLOSES = 10
 NEED = 3          # passing runs needed since the card was filed
-MAX_RUNS = 40     # workflow runs whose jobs are read, per run of this tool
+MAX_RUNS = 20     # workflow runs whose jobs are read (the clock job has 60 s)
 KEY_RE = re.compile(r"\bci:([\w.-]+):(infra|flake)\b", re.I)
 
 
@@ -38,7 +38,7 @@ CI = load(os.path.join(TOOLS, "report-ci-health"), "report_ci_health")
 
 def gh_json(*args):
     r = subprocess.run([os.environ.get("GH") or "gh", *args],
-                       capture_output=True, text=True, timeout=120)
+                       capture_output=True, text=True, timeout=20)
     if r.returncode:
         raise RuntimeError((r.stderr or r.stdout).strip()[:200] or "gh failed")
     return json.loads(r.stdout or "null")
@@ -136,7 +136,7 @@ def main(argv):
             closed += 1
             if dry:
                 continue
-            r = CI.run_tool("secretary", "say", "--no-ask", f"#{n}", note)
+            r = CI.run_tool("secretary", "say", "--no-ask", f"{CI.BOARD_REPO}#{n}", note)
             if r.returncode:
                 print(f"#{n}: note failed, left: {CI.error_tail(r.stderr, r.stdout)}",
                       file=sys.stderr)
