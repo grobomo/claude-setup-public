@@ -13,7 +13,7 @@ Decision: wiki/decisions/0013 (B + D, user-approved 2026-12-06).
 - `post-sudo-audits-to-github.sh`: posts each new audit as a closed issue in a private repo.
 - `install-sudo-audit-github-record.sh`: installs the user path unit that runs the poster (the hourly retry is the clock user job claude-sudo-audit-post, #2571; the old timer is removed).
 - `watch-gsu-runs.py`: reads run logs, queues failed runs, and moves covered cards.
-- `install-watch-gsu-runs.sh`: installs the user timer for the watcher.
+- `install-watch-gsu-runs.sh`: removes the old watcher timer (the clock runs the watcher now, #2570).
 - `unit-installers.list`: installers that write user units from a heredoc, read by `check-unit-drift.sh` and `tools/deploy-main`.
 - `shell/`: root-owned shell snippets for the user's `gsu` commands and shortcuts (own README).
 - `tests/`: the tests for this module, one per part.
@@ -232,7 +232,8 @@ root + systemd). CSW_PART=window|steps|more runs one part; CI runs
 the three in parallel once the workflow has the part axis (#346).
 
 ## Failed runs reach Claude at once (#97)
-`watch-gsu-runs.py` reads the run logs every minute (user timer,
+`watch-gsu-runs.py` reads the run logs every 15 min (a clock user
+job, `modules/clock/user-jobs.d/claude-watch-gsu-runs`, decision 0194;
 no root) and queues a failed run as a secretary item: a run step
 that exits non-zero, or a STOPPED run (a failed gsu-check is a
 normal gate). Claude then writes a fix plan and asks you for a
@@ -244,11 +245,9 @@ non-zero code and no `== step N exit` follows), or a run with no
 audit whose log has not changed for 5 min (`GSU_STALE_SECS`) while
 no gsu process runs (a gsu-ask may wait on you longer).
 
-    I=install-watch-gsu-runs.sh
-    sh $I        # install or update
-    sh $I undo   # remove
+    sh install-watch-gsu-runs.sh   # remove the old minute timer (install nothing)
 
-Check: `systemctl --user list-timers claude-watch-gsu-runs.timer`.
+Check: `python3 -I modules/clock/jobs.py --list-jobs` with CLOCK_JOBS_DIR set to the user-jobs.d dir.
 The item names every plan title and #N in a stacked plan.md.
 Test: tests/test_watch_gsu_runs.sh (fake logs + fake secretary).
 

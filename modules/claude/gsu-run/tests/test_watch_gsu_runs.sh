@@ -71,21 +71,15 @@ mk 20261209-200000 '== step 1 (gsu-run): x\n== step 1 exit 1\n' done-marker
 printf '\n=== stacked plan: a.md ===\n# Sudo plan: login (#107)\n$ gsu-run x\n=== stacked plan: b.md ===\n# Sudo plan: hooks (#231, #107)\n' > "$T/log/20261209-200000/plan.md"
 run; check "W13 stacked plan: titles and all issues" 'grep -q "^Plan: Sudo plan: login (#107) | Sudo plan: hooks (#231, #107)" "$Q.body" && grep -q "^Issue: #107 #231$" "$Q.body"'
 
-# Installer (#97): units written, no systemctl (NO_SYSTEMCTL=1).
+# Installer (#97, #2570): writes no units, removes the old pair (NO_SYSTEMCTL=1).
 I=$(cd "$(dirname "$0")/.." && pwd)/install-watch-gsu-runs.sh
 U=$T/units; N=claude-watch-gsu-runs
+mkdir -p "$U"; echo x > "$U/$N.service"; echo x > "$U/$N.timer"
 out=$(UNIT_DIR=$U NO_SYSTEMCTL=1 sh "$I" 2>&1)
-check "I1 installer writes service + timer" '[ -f "$U/$N.service" ] && [ -f "$U/$N.timer" ]'
-check "I2 service runs the watcher isolated (-I)" 'grep -q "^ExecStart=.* -I .*/watch-gsu-runs.py$" "$U/$N.service"'
-check "I2b service PATH has %h/.local/bin (#525)" 'grep -qx "Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin" "$U/$N.service"'
-check "I3 timer every minute" 'grep -q "^OnCalendar=minutely$" "$U/$N.timer"'
-if command -v systemd-analyze >/dev/null; then
-  mkdir -p "$T/xdg"
-  out=$(XDG_RUNTIME_DIR=$T/xdg systemd-analyze --user verify "$U/$N.service" "$U/$N.timer" 2>&1)
-  check "I4 systemd-analyze verify clean" '[ -z "$out" ]'
-fi
+check "I1 installer removes the old service + timer" '[ ! -e "$U/$N.service" ] && [ ! -e "$U/$N.timer" ]'
+check "I2 installer writes nothing" '[ -z "$(ls -A "$U")" ]'
 out=$(UNIT_DIR=$U NO_SYSTEMCTL=1 sh "$I" undo 2>&1)
-check "I5 undo removes both units" '[ ! -e "$U/$N.service" ] && [ ! -e "$U/$N.timer" ]'
+check "I5 undo still works, no error" '[ -z "$(ls -A "$U")" ]'
 
 # #231: a failed note is retried, and only for the issue it missed
 printf '#!/bin/sh\ncase $1 in gsu-*) echo "$*" >> "$Q.g"; exit 0;; esac\n[ "$2" = --as ] && shift 2\n[ "$2" = "o/board#9" ] && [ ! -e "$T/ok9" ] && exit 1\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\n' > "$T/sec"

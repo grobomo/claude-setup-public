@@ -1,0 +1,6 @@
+#!/bin/bash
+# Clock user job (#2570): queue failed gsu runs for Claude
+# (watch-gsu-runs.py). The run log is read once per tick
+# (15 min), no longer every minute: see decision 0194.
+here=$(cd "$(dirname "$0")" && pwd)
+exec python3 -I "$here/../../claude/gsu-run/watch-gsu-runs.py"
