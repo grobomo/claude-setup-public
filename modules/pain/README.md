@@ -140,6 +140,7 @@ Top level:
 - `master-log-rules/private-ca.json`: ca.renewed 1, ca.renew-failed 2 (#2997).
 - `master-log-rules/agent-firewall.json`: agent-firewall.denied 2 (#2997). Test for all five: `tests/test_master_log_rules_l1_ingest_totp_ca_fw.sh`.
 - `master-log-rules/vps-builder.json`, `master-log-rules/wiki-viewer.json`: vps-builder.failed 2, vps-builder.applied 1; wiki-viewer.failed 2, wiki-viewer.rendered 1 (#2994). Test: `tests/test_master_log_rules_vps_wiki.sh`.
+- `master-log-rules/pain.json`: good.case.closed 1, written by verify.py when the hub accepts a sensor close; a repeat close (409) writes none (#3091). Test: `tests/pain/test_verify_good_event.py`.
 - `tests/`: unit tests of the pain code (`tests/test_master_log_rules.py`).
 - `allowlist.txt`: runbook names the responder may run.
 - `responder.py`: hub client that claims a case and runs its runbook.
