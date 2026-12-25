@@ -36,5 +36,28 @@ def check(n, ok):
 check("one job", r[1000] == "report jobs: claude-usage-report")
 check("two jobs, in order", r[2000] == "report jobs: claude-usage-report, major-digest")
 check("no job (stamp only, other unit, bad json)", r[3000] == "report jobs (none due)")
+
+# history() wiring: only the user-scope weekly-report unit is labelled
+m.journal = lambda scope, units, since, dl: ({}, False)
+m.runs_of = lambda ev: [{"at": 10, "ok": True}, {"at": 20, "ok": True}]
+m.gaps = lambda *a: []
+m.report_label = lambda st, since, dl: {t: "L%d" % t for t in st}
+jobs = [{"scope": "user", "unit": U, "job": "a"},
+        {"scope": "user", "unit": "x.service", "job": "b"},
+        {"scope": "system", "unit": U, "job": "c"}]
+m.history(jobs, 10**6)
+check("report unit, user scope: each run labelled",
+      [r.get("label") for r in jobs[0]["history"]] == ["L10", "L20"])
+check("other user unit: no label",
+      all("label" not in r for r in jobs[1]["history"]))
+check("same unit name, system scope: no label",
+      all("label" not in r for r in jobs[2]["history"]))
+def boom(*a):
+    raise OSError("no journalctl")
+m.report_label = boom
+jobs = [{"scope": "user", "unit": U, "job": "a"}]
+m.history(jobs, 10**6)
+check("label failure keeps history, no label",
+      len(jobs[0]["history"]) == 2 and "label" not in jobs[0]["history"][0])
 print("failed %d" % fails)
 sys.exit(1 if fails else 0)
