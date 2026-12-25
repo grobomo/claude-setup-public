@@ -17,6 +17,12 @@ LINE="======================================"
 box() { echo; echo "$LINE"; for t in "$@"; do echo " $t"; done; echo "$LINE"; }
 fail() { box "PROBLEM:" "$@"; exit 1; }
 
+# #2964: deploy-main once passed 'install' here; refuse
+# anything that is not OWNER/NAME#N.
+if [ -n "${1:-}" ] && ! printf '%s\n' "$1" |
+  grep -Eqx '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+'; then
+  fail "Not an issue: $1" "Use OWNER/NAME#N."
+fi
 [ "$(id -u)" != 0 ] || fail "Run as your normal user."
 HERE=$(cd "$(dirname "$0")" && pwd)
 systemctl --user show-environment >/dev/null 2>&1 \
