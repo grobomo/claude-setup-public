@@ -1,5 +1,6 @@
 #!/bin/bash
 # #2926: VPN login alerts write master-log lines. Fakes only.
+# shellcheck disable=SC2034
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
 pass=0; fail=0
