@@ -18,7 +18,8 @@ env: FENCE_STOP_CLOCK_CMD (systemctl stop clock.timer), FENCE_STOP_HUB_CMD
 Commands are split like a shell and run without one.
 Master log (#2934, part of #1728): on exit 0 one level 3 line, part alarms,
 kind failover.fenced, via tools/master-log (MASTER_LOG_CMD replaces it, ignored
-as root like the others). Best effort: it never changes the exit code.
+as root like the others; as root the tool runs only if it and its
+parents are root-owned and not writable by others). Best effort: it never changes the exit code.
 As root (the sudo case) these env vars are ignored with a warning: the
 defaults are used, so a caller cannot choose the commands or the db.
 """
@@ -45,11 +46,28 @@ def run_cmd(name, default):
     return None
 
 
+def root_owned_path(path):
+    """True if path and every parent is owned by root and not group/other
+    writable: only then may root run it (no user tool as root, #2928)."""
+    p = os.path.realpath(path)
+    while True:
+        st = os.stat(p)
+        if st.st_uid != 0 or st.st_mode & 0o022:
+            return False
+        if p == os.path.dirname(p):
+            return True
+        p = os.path.dirname(p)
+
+
 def master_log():
     """#2934: one master-log line, best effort."""
     cmd = env_or("MASTER_LOG_CMD", os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools", "master-log"))
     try:
+        if os.geteuid() == 0 and not root_owned_path(cmd):
+            print("fence-self: master-log skipped: %s is not root-owned" % cmd,
+                  file=sys.stderr)
+            return
         subprocess.run([cmd, "add", "alarms", "failover.fenced", "3", "hub",
                         "old hub fenced: clock and hub stopped, role fenced"],
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
