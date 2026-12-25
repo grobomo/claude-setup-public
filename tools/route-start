@@ -227,6 +227,7 @@ How:
 - Below the card: the sub-cards of #{n} in progress (Now or Queued), each with the files its open PR touches. Do not repeat them, and do not propose work that touches those files.
 - The done sub-cards (Verify: waiting for the user's check) are listed apart. They do not block new work on the same area; only do not repeat them.
 - If the newest Plan in the card (below) lists "Card N:" items, propose each of them first, with the title as written, unless main already has it or an open PR touches its files (then say which PR or commit and why you skipped it). Use your own ideas only for the slots left.
+- If the data has "Planner draft cards (not reviewed by the manager)", file them after the manager Plan's Card items (#3021): each numbered item is one card; title from the item, the Files line as given, the Acceptance as the "done when" line, and end the body with "Why: planner draft STEP" (STEP as in the item) and "Undo: revert the PR". The twin rule and the file-overlap rule apply to them as to any card.
 - {k} workers are idle now. Propose at least one sub-task and at most {k}. Propose none only if you give, for each area of the plan, the reason it cannot be done now in parallel without conflicts. Each one: a small PR a worker can do alone, files that no other sub-task touches, a clear "done when".
 - Name every file a sub-task touches in its body (tools/x, wiki/y.md): the router skips a sub-task whose files an open PR already changes (#1593).
 - A sub-task that needs root (sudo) carries its own sudo plan in its body: the exact commands, why, and how to check them (#1420).
@@ -459,6 +460,27 @@ def plan_of(comments, owner):
     brief = newest(comments, owner, (BRIEF, OLD_BRIEF, NEW_BRIEF))
     if brief:
         return "L2 summary, not agreed by the user", brief
+    return None
+
+
+PLANNER_PLAN = "[L4 planner] Plan:"  # #3021: the planner's draft cards
+
+
+def planner_draft(comments, owner):
+    """#3021: text of the newest planner Plan comment when it is newer
+    than the newest manager Plan (or no manager Plan exists), else None."""
+    heads = (PLAN, MARK4 + PLAN[len(MARK):])
+    last = {"p": -1, "m": -1}
+    for i, c in enumerate(comments):
+        body = c.get("body") or ""
+        if (c.get("author") or {}).get("login") != owner:
+            continue
+        if body.startswith(PLANNER_PLAN):
+            last["p"] = i
+        elif body.startswith(heads):
+            last["m"] = i
+    if last["p"] > last["m"]:
+        return comments[last["p"]]["body"][len("[L4 planner] "):]
     return None
 
 
@@ -854,6 +876,9 @@ def split_prompt(worker, n, k):
     data = f"Card #{n} title: {issue.get('title', '')}\n\nCard body:\n{issue.get('body', '')}\n"
     if plan:
         data += f"\n{plan[0]}:\n{plan[1]}\n"
+    draft = planner_draft(issue.get("comments", []), owner)
+    if draft:
+        data += f"\nPlanner draft cards (not reviewed by the manager):\n{draft}\n"
     data += "\nIn progress (p0-of-%s, Now or Queued; files of its open PR):\n" % n
     for s, st in busy:
         own = [p for p in prs if pr_of(p, s["number"])]
