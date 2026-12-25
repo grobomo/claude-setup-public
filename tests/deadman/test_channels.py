@@ -139,5 +139,37 @@ class TestRecord(Base):
         self.assertIn("restrict", text)
 
 
+class TestHttpAuthHint(unittest.TestCase):
+    """401/403 say 'check the token'; other codes do not; secret masked (#2822)."""
+    SECRET = "s3cr3tTOKEN"
+
+    def call(self, code):
+        import io, urllib.error, urllib.request
+        url = "https://api.example.invalid/bot%s/send" % self.SECRET
+
+        def fake(req, timeout=None):
+            raise urllib.error.HTTPError(url, code, "x", {}, io.BytesIO(b""))
+        orig = urllib.request.urlopen
+        urllib.request.urlopen = fake
+        try:
+            with self.assertRaises(RuntimeError) as cm:
+                channels.http("POST", url, {}, b"{}", self.SECRET)
+        finally:
+            urllib.request.urlopen = orig
+        msg = str(cm.exception)
+        self.assertNotIn(self.SECRET, msg)
+        return msg
+
+    def test_401_and_403_hint(self):
+        for code in (401, 403):
+            msg = self.call(code)
+            self.assertIn("HTTP %d (auth refused: check the token" % code, msg)
+            self.assertIn("***", msg)
+
+    def test_500_no_hint(self):
+        msg = self.call(500)
+        self.assertTrue(msg.endswith("HTTP 500"), msg)
+
+
 if __name__ == "__main__":
     unittest.main()
