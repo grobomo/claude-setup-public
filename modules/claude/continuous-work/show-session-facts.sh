@@ -97,6 +97,19 @@ if [ -n "$FB" ]; then
   python3 -I "$(dirname "$0")/fleet-busy-fact.py" "$FC" 2>/dev/null \
     || echo "- Fleet busy: unreadable (formatter failed)"
 fi
+# Pod watch (#2820, part of #1728): one line from deadman-check --status
+# (lines NAME MINUTES STATE). No line when there is no peers file, the
+# command fails or takes over 3 s. At most 6 peers, then "+N more". No gh.
+# Env (tests): POD_STATUS_CMD (empty = off).
+PSC=${POD_STATUS_CMD-$P/modules/deadman/deadman-check --status}
+# shellcheck disable=SC2086
+if [ -n "$PSC" ] && ps=$(timeout 3 $PSC 2>/dev/null) && [ -n "$ps" ]; then
+  printf '%s\n' "$ps" | awk 'NF >= 3 {
+    n++; if (n > 6) next
+    s = ($3 == "late") ? $1 " late " $2 "m" : (($3 == "never") ? $1 " never beat" : $1 " ok")
+    out = out (out == "" ? "" : ", ") s }
+    END { if (n) print "- Pod watch: " out (n > 6 ? ", +" n - 6 " more" : "") }'
+fi
 # Any ALERT-* file (watchdog, sudo-window audit, ...): fix the cause,
 # then delete the file.
 for f in "$ST"/ALERT-*; do
