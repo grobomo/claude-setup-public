@@ -134,6 +134,5 @@ When the server-down alert opens, `check-heartbeat.py` adds one line to `tools/m
 ## Tests
 
     bash tests/test_heartbeat.sh
-    bash tests/test_heartbeat_master_log.sh
 
-It uses a fake gh and no network.
+It uses a fake gh and no network. `tests/test_heartbeat_master_log.sh` covers the master-log lines.

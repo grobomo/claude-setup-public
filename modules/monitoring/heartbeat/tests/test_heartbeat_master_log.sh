@@ -1,8 +1,8 @@
 #!/bin/bash
 # Tests for the master-log lines of check-heartbeat.py (#2921).
 # Fake gh serves one heartbeat issue; no network.
+# shellcheck disable=SC2016,SC2034  # eval strings
 set -u
-# shellcheck disable=SC2034  # used in eval strings
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 fail=0
