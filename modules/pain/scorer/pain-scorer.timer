@@ -1,0 +1,14 @@
+# pain-scorer.timer (#3134, part of #1728): DRAFT, not enabled.
+# Installed by modules/pain/install-pain-scorer.sh; a later gsu step
+# enables it. Runs pain-scorer.service once an hour.
+[Unit]
+Description=claude-setup pain scorer hourly tick
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=300
+Unit=pain-scorer.service
+
+[Install]
+WantedBy=timers.target

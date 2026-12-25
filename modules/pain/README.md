@@ -229,8 +229,9 @@ Sensors (`sensors/NAME`, exit 0 = pain gone; the first six are described above):
 - `scorer/`: the pain scorer pieces; see `scorer/README.md` (#3092).
 - `scorer/pain_chain.py`: append-only hash-chained log with `append` and `verify` (#3092). Test: `python3 -I tests/pain/test_pain_scorer_chain.py`.
 - `scorer/pain-scorer.sysusers.conf`: draft system user `pain-scorer`, nologin (#3107).
-- `scorer/pain-scorer.tmpfiles.conf`: draft state dir, mode 0750 (#3107).
+- `scorer/pain-scorer.tmpfiles.conf`: draft state dir, mode 0700 (#3107).
 - `scorer/pain-scorer.service`: draft oneshot unit, NoNewPrivileges (#3107).
+- `scorer/pain-scorer.timer`: draft hourly timer for the service; installed, not enabled (#3134).
 - `scorer/count_github.py`: counts merged and reverted PRs from `gh pr list` JSON (#3092).
 - `scorer/score_predict.py`: once a day writes one `score.merged_prs` master-log line (#3125): `python3 -I modules/pain/scorer/score_predict.py --series FILE --day YYYY-MM-DD [--window 30]`. FILE is the actuals (`{day, actual}` list). Reads the first `predict.merged_prs` line per day from the master log (a later line for the same day is ignored) and writes the `predict_error.mase` value (error scaled against same-as-yesterday). A day already scored: no line. No scorable day: exit 3, no line. Level 1; the `pain.json` rule gives the kind level 0. Test: `python3 -I tests/pain/test_score_predict.py`.
 - `scorer/predict_error.py`: prediction error as MASE against the naive 'same as yesterday' guess (#3104).

@@ -20,11 +20,17 @@ WANT = {
     "ProtectSystem": "strict", "NoNewPrivileges": "yes",
     "PrivateTmp": "yes",
 }
+TIMER = os.path.join(os.path.dirname(UNIT), "pain-scorer.timer")
+WANT_TIMER = {
+    "OnCalendar": "hourly", "Persistent": "true",
+    "RandomizedDelaySec": "300", "Unit": "pain-scorer.service",
+    "WantedBy": "timers.target",
+}
 
 
-def keys():
+def keys(path=UNIT):
     d = {}
-    with open(UNIT) as f:
+    with open(path) as f:
         for l in f:
             l = l.strip()
             if l and l[0] not in "#[" and "=" in l:
@@ -39,6 +45,11 @@ class T(unittest.TestCase):
         for k, v in WANT.items():
             self.assertEqual(d.get(k), v, k)
 
+    def test_timer_values(self):
+        d = keys(TIMER)
+        for k, v in WANT_TIMER.items():
+            self.assertEqual(d.get(k), v, k)
+
     def test_verify(self):
         exe = shutil.which("systemd-analyze")
         if not exe:
@@ -46,7 +57,9 @@ class T(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             p = os.path.join(t, "pain-scorer.service")
             shutil.copy(UNIT, p)
-            r = subprocess.run([exe, "verify", p], capture_output=True,
+            shutil.copy(TIMER, os.path.join(t, "pain-scorer.timer"))
+            r = subprocess.run([exe, "verify", p,
+                                os.path.join(t, "pain-scorer.timer")], capture_output=True,
                                text=True, timeout=50)
         self.assertNotIn("Unknown key name", r.stdout + r.stderr)
 
