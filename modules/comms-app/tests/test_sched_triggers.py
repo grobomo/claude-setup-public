@@ -34,12 +34,14 @@ check("empty", app.sched_triggers({"jobs": []}) == {"runs": [], "frequent": 0, "
 
 # #2853: a run's label is kept; rows without one keep the unit name
 lab = {"jobs": [{"job": "weekly-report", "history": [
-    {"at": 50000, "ok": True, "label": "report jobs: claude-usage-report"},
-    {"at": 40000, "ok": True, "label": "report jobs (none due)"}]},
+    {"at": 50000, "ok": True, "label": "Report jobs (hourly and weekly)",
+     "jobs": [{"name": "a", "result": "ok", "exit": 0}]},
+    {"at": 40000, "ok": True, "label": "Report jobs (none due)", "jobs": []}]},
     {"job": "b", "history": [{"at": 30000, "ok": True}]}]}
 lr = app.sched_triggers(lab)["runs"]
-check("label kept on report rows", lr[0]["label"] == "report jobs: claude-usage-report" and lr[1]["label"] == "report jobs (none due)")
-check("other rows: no label, unit name", "label" not in lr[2] and lr[2]["job"] == "b")
+check("label kept on report rows", lr[0]["label"] == "Report jobs (hourly and weekly)" and lr[1]["label"] == "Report jobs (none due)")
+check("#2864: jobs list kept, empty one too", lr[0]["jobs"] == [{"name": "a", "result": "ok", "exit": 0}] and lr[1]["jobs"] == [])
+check("other rows: no label, no jobs, unit name", "label" not in lr[2] and "jobs" not in lr[2] and lr[2]["job"] == "b")
 check("page shows label or job", "(x.label||x.job)" in app.JS)
 
 # real shape: a job every minute (20 starts) must not hide the daily job

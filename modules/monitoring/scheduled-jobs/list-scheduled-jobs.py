@@ -57,6 +57,10 @@ MSG = {"7d4958e842da4a758f6c1cdc7b36dcc5": "start",   # Starting
        "be02cf6855d2428ba40df7e9d022f03d": "failed"}  # job failed
 REPORT_UNIT = "weekly-report.service"  # #2853: its runs get a label
 JOB_START = re.compile(r"^([a-z0-9][a-z0-9._-]*): start$")
+# #2864: the runner's result line for a job: "NAME: ok" or
+# "NAME: FAIL exit N" (run-weekly-report.py)
+JOB_END = re.compile(r"^([a-z0-9][a-z0-9._-]*): (ok|FAIL exit (-?\d+))$")
+REPORT_NAME = "Report jobs (hourly and weekly)"  # #2864 row name
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 
@@ -290,11 +294,14 @@ def runs_of(events):
 
 
 def report_label(starts, since, deadline):
-    """#2853: the weekly-report unit runs many jobs (hourly usage
-    report, weekly ones). Reads the unit's stdout lines "NAME: start"
-    (user journal) -> {run start: "report jobs: A, B" or "report jobs
-    (none due)"}: a line belongs to the last run started at or before
-    it. `starts`: run start epochs, any order."""
+    """#2853, #2864: the weekly-report unit runs many jobs (hourly
+    usage report, weekly ones). Reads the unit's stdout lines
+    "NAME: start", "NAME: ok", "NAME: FAIL exit N" (user journal) ->
+    {run start: (label, jobs)}. label: REPORT_NAME, or "Report jobs
+    (none due)" for a run that started no job. jobs: [{name, result
+    (ok, failed, running = start with no result line yet), exit (N or
+    None)}] in run order. A line belongs to the last run started at
+    or before it. `starts`: run start epochs, any order."""
     cmd = [JOURNALCTL, "--user", f"--since=@{since}", "-o", "json",
            "--no-pager", "--output-fields=MESSAGE,_SYSTEMD_USER_UNIT",
            f"_SYSTEMD_USER_UNIT={REPORT_UNIT}"]
@@ -303,7 +310,7 @@ def report_label(starts, since, deadline):
                          stdin=subprocess.DEVNULL, text=True)
     timer = threading.Timer(max(0, deadline - time.time()), p.kill)
     timer.start()
-    starts, names, n = sorted(starts), {}, 0
+    starts, jobs, n = sorted(starts), {}, 0
     try:
         for line in p.stdout:
             n += 1
@@ -312,19 +319,34 @@ def report_label(starts, since, deadline):
             try:
                 r = json.loads(line)
                 t = int(r["__REALTIME_TIMESTAMP"]) // 10**6
-                m = JOB_START.match(r["MESSAGE"])
+                msg = r["MESSAGE"]
+                st, end = JOB_START.match(msg), JOB_END.match(msg)
                 ok = r.get("_SYSTEMD_USER_UNIT") == REPORT_UNIT
             except (ValueError, KeyError, TypeError):
                 continue
             i = bisect.bisect_right(starts, t) - 1
-            if m and ok and i >= 0:
-                names.setdefault(starts[i], []).append(m.group(1))
+            if not ok or i < 0:
+                continue
+            run = jobs.setdefault(starts[i], [])
+            if st:
+                run.append({"name": st.group(1), "result": "running",
+                            "exit": None})
+            elif end:  # the newest still-running job of that name
+                for j in reversed(run):
+                    if j["name"] == end.group(1) and j["result"] == "running":
+                        bad = end.group(3) is not None
+                        j.update(result="failed" if bad else "ok",
+                                 exit=int(end.group(3)) if bad else 0)
+                        break
     finally:
         timer.cancel()
         p.kill()
         p.wait()
-    return {t: "report jobs: " + ", ".join(dict.fromkeys(names[t]))
-            if t in names else "report jobs (none due)" for t in starts}
+    out = {}
+    for t in starts:
+        js = jobs.get(t, [])
+        out[t] = (REPORT_NAME if js else "Report jobs (none due)", js)
+    return out
 
 
 def gaps(job, starts, now, deadline):
@@ -381,7 +403,7 @@ def history(jobs, now):
                     lab = report_label([r["at"] for r in j["history"]],
                                        since, deadline)
                     for r in j["history"]:
-                        r["label"] = lab[r["at"]]
+                        r["label"], r["jobs"] = lab[r["at"]]
                 except (OSError, subprocess.SubprocessError) as e:
                     print(f"report jobs: {e}", file=sys.stderr)
             try:
