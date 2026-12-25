@@ -11,7 +11,7 @@ main host can see this check is alive (the watchdog's vps-alive).
 
 A backup-ok file older than 35 min is a second, separately latched alert (#1827).
 
-Pod watch (#2793): see check_pod. `--status` prints one line per peer; `--at EPOCH` sets "now".
+Pod watch (#2793): see check_pod. POD_QUORUM=1 (#2816): see quorum_agrees. `--status` prints one line per peer; `--at EPOCH` sets "now".
 
 env: DEADMAN_RESTORE_CMD (text in that alert), DEADMAN_DIR, DEADMAN_CHANNELS (see channels.py), DEADMAN_CLOCK_FILE or
 HUB_CLOCK_FILE (else local clock), DEADMAN_PUSH_CMD. Exit 0 ok, 1 a channel still pending.
@@ -145,6 +145,33 @@ def pod_status(directory, peers, t):
     return out
 
 
+def quorum_on(peers):
+    """POD_QUORUM=1 and 3+ nodes that run the check (the main host only beats)."""
+    main = os.environ.get("POD_MAIN", "main")
+    return os.environ.get("POD_QUORUM", "") == "1" and len([n for n, _ in peers if n != main]) >= 3
+
+
+def quorum_agrees(directory, peers, status, me, name):
+    """Quorum (#2816): `name` is late here; is it late for a majority of the observers?
+    Observers = every node but `name` and the main host. Each beat carries the sender's
+    own late list (pod/NODE.json `late`, pod-beat with POD_QUORUM=1), so this reads only
+    records deadman-record keeps. A node whose beat is not fresh here (late, never) is
+    not counted as agreeing: a node with a broken network sees all peers late, but no
+    fresh beat says so too, so it raises nothing."""
+    main = os.environ.get("POD_MAIN", "main")
+    obs = [n for n, _ in peers if n not in (name, main)]
+    agree = 0
+    for n in obs:
+        if n == me:
+            agree += 1
+            continue
+        v = load(os.path.join(directory, "pod", n + ".json"), None)
+        late = v.get("late") if isinstance(v, dict) else None
+        if status.get(n) == "ok" and isinstance(late, list) and name in late:
+            agree += 1
+    return agree * 2 > len(obs)
+
+
 def check_pod(directory, chans, t):
     """Every peer has its own alert key pod-down-NAME and its own latch (pod-state/NAME.json).
     A peer is late when its last beat is older than its GRACE_MIN; never beat = not an outage.
@@ -158,6 +185,10 @@ def check_pod(directory, chans, t):
     me = os.environ.get("POD_SELF", "")
     main = os.environ.get("POD_MAIN", "main")
     status = {n: s for n, _, s in pod_status(directory, peers, t)}
+    quorum = quorum_on(peers)
+    # Our own view, for pod-beat to carry to the others (POD_QUORUM=1, #2816).
+    channels.write_atomic(os.path.join(directory, "pod-view.json"),
+                          json.dumps({"at": t, "late": [n for n, _ in peers if n != me and status[n] == "late"]}))
     # The main host only beats (ping.json); it is not known to run this check, so it never
     # takes the alerter role for another node (silence is worse than one duplicate).
     alerter = next((n for n, _ in peers if n == me or (n != main and status[n] == "ok")), me)
@@ -171,7 +202,7 @@ def check_pod(directory, chans, t):
         spath = os.path.join(sdir, name + ".json")
         st = load(spath, {"open": False, "sent": False, "kind": "", "text": "", "pending": []})
         late = status[name] == "late"
-        if late and not st["open"]:
+        if late and not st["open"] and (not quorum or quorum_agrees(directory, peers, status, me, name)):
             sender = alerter == me
             mins = (t - last_beat(directory, name)) // 60
             st = {"open": True, "sent": sender, "kind": "alert", "pending": [c.name for c in chans] if sender else [],
