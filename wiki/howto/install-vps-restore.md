@@ -143,7 +143,7 @@ System units (main host, #2146): the installer `modules/restore/install-main-hos
 
 Check: each gsu-file is re-hashed, the installer ends `Done:`, `systemctl cat clock.service` shows `jobs.conf`. Undo: `sh /opt/claude-setup/modules/restore/install-main-host-units.sh --undo`.
 
-Secrets stay manual (Needs the manager): `HUB_DB`, `VPS_HOST`, `SHIP_SSH_KEY` in `/etc/clock/jobs.env` (root, 0600).
+Host values (Needs the manager): the manager writes `HUB_DB`, `VPS_HOST`, `SHIP_SSH_KEY` (and optional `THIRD_WATCHER_URL_FILE`, `PUSH_SUBS_FILE`) to `~/.config/clock/jobs.env.values` (mode 0600), then runs `wiki/queue/2842.steps`: `modules/clock/install-clock-jobs-env.sh` checks the keys and values and writes `/etc/clock/jobs.env` (root, 0600) (#2842).
 
 User units (VPS): needs `loginctl enable-linger USER` once, which needs root. The installer checks it, prints that one line if linger is off, and exits 1. As the VPS user (no sudo):
 
@@ -162,7 +162,7 @@ Check: `systemctl --user list-timers` shows both timers; `systemctl --user start
 
 Undo: `modules/restore/install-vps-user-units.sh --undo` (user units); for system units `systemctl disable --now NAME.timer`, remove the file, `daemon-reload` (sudo).
 
-The tick runs the job through its job drop-dir `modules/clock/jobs.d/` (#2094), every tick: `ship-backup`, in the foreground (a detached child dies with the oneshot tick, #2107; the 35-min backup-stale rule needs a copy each 15-min tick). The drop-in `modules/clock/clock.service.d/jobs.conf` (a draft, copy it to `/etc/systemd/system/clock.service.d/`) sets `CLOCK_JOBS_DIR` and reads host values (`HUB_DB`, `VPS_HOST`, `SHIP_SSH_KEY`) from the optional `/etc/clock/jobs.env`. 
+The tick runs the job through its job drop-dir `modules/clock/jobs.d/` (#2094), every tick: `ship-backup`, in the foreground (a detached child dies with the oneshot tick, #2107; the 35-min backup-stale rule needs a copy each 15-min tick). The drop-in `modules/clock/clock.service.d/jobs.conf` (a draft, copy it to `/etc/systemd/system/clock.service.d/`) sets `CLOCK_JOBS_DIR` and reads host values (`HUB_DB`, `VPS_HOST`, `SHIP_SSH_KEY`) from the optional `/etc/clock/jobs.env` (written by `wiki/queue/2842.steps`, above).
 
 ### 5. Removed
 

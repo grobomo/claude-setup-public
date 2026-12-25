@@ -5,6 +5,10 @@ A systemd drop-in for `clock.service` (#2094). It is a drop-in so the unit pinne
 
 - `jobs.conf`: sets `CLOCK_JOBS_DIR` (the repo's [../jobs.d/](../jobs.d/README.md)), `CLOCK_STATE_DIR`, `SHIP_DIR` and `SHIP_TIMEOUT`; reads host values (HUB_DB, VPS_HOST, SHIP_SSH_KEY, THIRD_WATCHER_URL_FILE, PUSH_SUBS_FILE, DEADMAN_SUBS_SEND_CMD) from the optional root-owned `/etc/clock/jobs.env`, never from the repo; raises `TimeoutStartSec` to 360.
 
+## How jobs.env gets written
+
+`../install-clock-jobs-env.sh` (root, #2842) copies the manager's private values file `~/.config/clock/jobs.env.values` (mode 0600) to `/etc/clock/jobs.env` (root, 0600). It accepts only `HUB_DB`, `VPS_HOST`, `SHIP_SSH_KEY`, `THIRD_WATCHER_URL_FILE` and `PUSH_SUBS_FILE`; any other key, `DEADMAN_SUBS_SEND_CMD` included (send-push-subs runs it as root), refuses the whole file. Sudo plan: `wiki/queue/2842.steps`.
+
 ## Change it
 
 1. Edit `jobs.conf`. Host values go in `jobs.env`, not here.
