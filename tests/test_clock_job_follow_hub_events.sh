@@ -24,7 +24,7 @@ n=$(wc -l <"$L"); ck "run 1 wrote events" "$([ "$n" -ge 2 ] && echo y)" y
 "$J"; ck "run 2 exit" $? 0
 ck "run 2 copies nothing again" "$(wc -l <"$L")" "$n"
 ck "origin=masterlog on every line" "$(grep -c origin=masterlog "$L")" "$n"
-ck "case event present" "$(grep -c '"kind":"case.opened"' "$L")" 2
+ck "case event present" "$(grep -c '"kind":"hub.case.opened"' "$L")" 2
 kill $P; wait $P 2>/dev/null
 "$J"; ck "hub down exit 0" $? 0
 ck "hub down writes no lines" "$(wc -l <"$L")" "$n"
