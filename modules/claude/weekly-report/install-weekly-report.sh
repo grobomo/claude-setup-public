@@ -18,12 +18,16 @@ if [ -n "$OFF" ]; then
   rm -f "$U/weekly-report.service" "$U/weekly-report.timer" "$U/weekly-report-failed.service"
   echo "weekly-report: last job off, units removed"; exit 0
 fi
-mkdir -p "$U" "$ON" "$HOME/.cache"
+mkdir -p "$U" "$HOME/.cache"
+# Private config (#2915): folders 700, files 600, whatever the umask.
+mkdir -p -m 700 "$HOME/.config/claude-setup" "$ON"
+chmod 700 "$HOME/.config/claude-setup" "$ON"
 systemctl --user disable --now "$J.timer" >/dev/null 2>&1 || true
 rm -f "$U/$J.timer" "$U/$J.service"
 cp "$HERE/weekly-report.service" "$HERE/weekly-report.timer" \
   "$HERE/weekly-report-failed.service" "$U/"
 : > "$ON/$J"
+chmod 600 "$ON"/*
 systemctl --user daemon-reload
 systemctl --user enable --now weekly-report.timer
 echo "weekly-report: job $J on"
