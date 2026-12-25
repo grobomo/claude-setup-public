@@ -9,7 +9,8 @@ Plan: wiki/plans/rebuild-phase-2.md, sections 4 and "Phases" step 3. Stdlib Pyth
 - `pod-beat`: pod node, sends a beat to every other peer over ssh (#1728).
 - `pod-peers.example`: sample peers file for `pod-beat` (copy it, untracked). File order is the alert order: the first live VPS alerts. The main host (POD_MAIN) only beats and never takes the alerter role for another node (deadman-check), so list it last.
 - Quorum (#2816, off by default): set `POD_QUORUM=1` for `deadman-check` and `pod-beat` on every node, all at once (an older `deadman-record` refuses the longer beat line). With 3+ nodes besides the main host, a peer is alerted only when a majority of the other nodes see it late: each beat carries the sender's late list (`beat AT late=b,c`, kept in `pod/NAME.json`), so a node with a broken network, which sees every peer late, raises nothing. Cost: if most nodes really fail at once, the last one left stays silent. With fewer nodes the setting is ignored.
-- `pod-beat.service.draft`, `pod-beat.timer.draft`: draft user units, beat every 5 min, apart from the checker unit (#2819). Not installed.
+- `pod-beat.service.draft`: draft user unit that runs the pod beat, apart from the checker unit (#2819). Not installed.
+- `pod-beat.timer.draft`: draft user timer, beats every 5 min (#2819). Not installed.
 - `check-pod-peers`: warns (exit 1, one stderr line) when the peers file is missing, empty, has a bad line or lacks POD_SELF; else prints `peers: N (names)` (#2803).
 - `deadman-subs-record`: VPS forced command, stores the push subscriptions.
 - `deadman-check`: VPS timer job, alerts or recovers.

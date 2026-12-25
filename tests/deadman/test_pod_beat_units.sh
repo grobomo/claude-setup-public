@@ -23,6 +23,7 @@ for v in POD_SELF POD_PEERS POD_SSH; do
 done
 if command -v systemd-analyze >/dev/null; then
   W=$(mktemp -d)
+  trap 'rm -rf "$W"' EXIT
   cp "$S" "$W/pod-beat.service"; cp "$T" "$W/pod-beat.timer"
   out=$(XDG_RUNTIME_DIR=$W systemd-analyze --user verify "$W/pod-beat.service" "$W/pod-beat.timer" 2>&1)
   echo "$out" | grep -v 'No such file\|not executable' | grep -q . \
