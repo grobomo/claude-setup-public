@@ -17,6 +17,13 @@ an empty baseline (0 files) is healthy, value 1 (as the sensor) (#3093).
 past-due: minutes from now to the nearest pending due_at in PAIN_DEADLINES_FILE
 ({"deadlines": [...]}, as modules/pain/sensors/past-due), limit 0, floor sensor
 (negative = late); no pending deadline = no reading, one stdout line (#3103).
+Verdict-only (#3114): bad-post, producer-heartbeat and state-mismatch have
+no limit. Each sensor script runs read only (no PAIN_RAISE) on its inputs
+(env var, else PAIN_INPUTS_DIR via verify.input_env; producer-heartbeat:
+PAIN_HEARTBEAT_FILE, else PAIN_INPUTS_DIR/producer-heartbeat, its mtime is
+the reading). Exit 0 = clean; nonzero with stdout = pain; nonzero and silent
+= bad input. Stored with margin null and verdict; stale or bad input stores
+verdict null (streak to 0) and exits 1. Neither input set: skipped.
 PAIN_MEMINFO_FILE (default /proc/meminfo), PAIN_REWARDS_DIR (modules/pain/rewards.py).
 Bad input: message on stderr, exit 1. Never raises pain itself."""
 import json, os, subprocess, sys, time
@@ -113,6 +120,49 @@ def past_due():
     return rewards.write_reading("past-due", (min(due) - time.time()) / 60.0, 0, "minutes", floor=True)
 
 
+SENSORS = os.path.join(HERE, "..", "modules", "pain", "sensors")
+VERDICT_VARS = {"bad-post": ["PAIN_COMMENTS_FILE"],
+                "state-mismatch": ["PAIN_BOARD_FILE", "PAIN_HUB_TASKS_FILE"],
+                "producer-heartbeat": ["PAIN_HEARTBEAT_FILE"]}
+
+
+class NotConfigured(Exception):
+    pass
+
+
+def verdict_env(name):
+    """Env for the sensor run, or raise NotConfigured / ValueError (stale)."""
+    env = {k: v for k, v in os.environ.items() if k != "PAIN_RAISE"}
+    vars_ = VERDICT_VARS[name]
+    if all(os.environ.get(v) for v in vars_):
+        return env
+    inputs = os.environ.get("PAIN_INPUTS_DIR")
+    if not inputs:
+        raise NotConfigured()
+    if name == "producer-heartbeat":
+        env["PAIN_HEARTBEAT_FILE"] = os.path.join(inputs, "producer-heartbeat")
+        return env
+    add, why = verify.input_env(name, inputs)
+    if add is None:
+        raise ValueError(why)
+    env.update(add)
+    return env
+
+
+def verdict_reading(name):
+    """Store one verdict-only reading; bad input stores verdict null and raises."""
+    try:
+        env = verdict_env(name)
+        r = subprocess.run([sys.executable, "-I", os.path.join(SENSORS, name)], env=env,
+                           capture_output=True, text=True, timeout=60)
+        if r.returncode != 0 and not r.stdout.strip():
+            raise ValueError("bad input (sensor exit %d, no output)" % r.returncode)
+    except (ValueError, OSError, subprocess.SubprocessError):
+        rewards.write_verdict(name, None)
+        raise
+    return rewards.write_verdict(name, "clean" if r.returncode == 0 else "pain")
+
+
 def main():
     rc = 0
     for name, fn in (("resource-oom", oom), ("session-overrun", session_overrun),
@@ -128,6 +178,17 @@ def main():
             print("%s: no pending deadlines" % name)
             continue
         print("%s value %s limit %s margin %s %s" % (name, rec["value"], rec["limit"], rec["margin"], rec["unit"]))
+    for name in ("bad-post", "producer-heartbeat", "state-mismatch"):
+        try:
+            rec = verdict_reading(name)
+        except NotConfigured:
+            print("%s: no input set, skipped" % name)
+            continue
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            print("write-pain-readings: %s: %s: %s" % (name, type(e).__name__, e), file=sys.stderr)
+            rc = 1
+            continue
+        print("%s verdict %s clean_runs %s" % (name, rec["verdict"], rec["clean_runs"]))
     return rc
 
 
