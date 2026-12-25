@@ -102,6 +102,13 @@ class Drill(Base):
         self.assertEqual(self.snapshot(), before, "the receive dir must not change")
         self.assertEqual(os.listdir(self.tmpdir), [], "drill dir removed")
 
+    def test_more_events_than_one_page(self):
+        """/events pages at 100 (#2352): the id check must use last_id (#3037)."""
+        self.backup(1000, events=150)
+        r = self.run_rh("--drill")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertRegex(r.stdout, r"(?m)^restored event=150 age=\d+$")
+
     def test_drill_picks_the_newest_usable_copy(self):
         self.backup(1000, events=2)
         self.backup(2000, events=5)

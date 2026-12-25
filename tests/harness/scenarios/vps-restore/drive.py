@@ -72,8 +72,9 @@ def api(method, path, body=None, sock=SOCK, token="harness"):
 
 
 def last_event(sock=SOCK, token="harness"):
-    st, b = api("GET", "/events?after=0", sock=sock, token=token)
-    return max([e["id"] for e in b["events"]] or [0]) if st == 200 else fail("GET /events -> %s" % st)
+    """Newest event id; /events pages at 100 (#2352), so read last_id, not the page."""
+    st, b = api("GET", "/events?limit=0", sock=sock, token=token)
+    return b["last_id"] if st == 200 else fail("GET /events -> %s" % st)
 
 
 def ship():
@@ -159,7 +160,7 @@ r = subprocess.run([sys.executable, "-I", os.path.join(REPO, "modules", "restore
 for m in re.finditer(r"pid=(\d+)", r.stdout):
     pids.append(int(m.group(1)))
 if r.returncode != 0:
-    fail("restore-hub exit %d: %s%s" % (r.returncode, r.stdout[-300:], r.stderr[-300:]))
+    fail("restore-hub exit %d: %s%s" % (r.returncode, r.stdout[-900:], r.stderr[-900:]))
 secs = max(float(x) for x in re.findall(r"^phase \w+ +([\d.]+)s", r.stdout, re.M))
 advance(math.ceil(secs) + sum(MANUAL.values()))
 took = now() - alert_at
