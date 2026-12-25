@@ -13,6 +13,9 @@ over 300 s or future = bad input) (#3096).
 data-wiped: files in PAIN_DATA_DIR (walked, symlinks not followed, as the
 sensor) divided by "files" in PAIN_BASELINE_FILE, limit 0, floor sensor;
 an empty baseline (0 files) is healthy, value 1 (as the sensor) (#3093).
+past-due: minutes from now to the nearest pending due_at in PAIN_DEADLINES_FILE
+({"deadlines": [...]}, as modules/pain/sensors/past-due), limit 0, floor sensor
+(negative = late); no pending deadline = no reading, one stdout line (#3103).
 PAIN_MEMINFO_FILE (default /proc/meminfo), PAIN_REWARDS_DIR (modules/pain/rewards.py).
 Bad input: message on stderr, exit 1. Never raises pain itself."""
 import json, os, subprocess, sys, time
@@ -92,16 +95,28 @@ def data_wiped():
     return rewards.write_reading("data-wiped", ratio, 0, "ratio", floor=True)
 
 
+def past_due():
+    with open(os.environ["PAIN_DEADLINES_FILE"]) as f:
+        rows = json.load(f)["deadlines"]
+    due = [float(d["due_at"]) for d in rows if d["state"] == "pending"]
+    if not due:
+        return None
+    return rewards.write_reading("past-due", (min(due) - time.time()) / 60.0, 0, "minutes", floor=True)
+
+
 def main():
     rc = 0
     for name, fn in (("resource-oom", oom), ("session-overrun", session_overrun),
-                     ("worker-pr-stale", worker_pr_stale), ("data-wiped", data_wiped)):
+                     ("worker-pr-stale", worker_pr_stale), ("data-wiped", data_wiped), ("past-due", past_due)):
         try:
             rec = fn()
         except (KeyError, OSError, ValueError, IndexError, TypeError,
                 AttributeError, subprocess.SubprocessError) as e:
             print("write-pain-readings: %s: %s: %s" % (name, type(e).__name__, e), file=sys.stderr)
             rc = 1
+            continue
+        if rec is None:
+            print("%s: no pending deadlines" % name)
             continue
         print("%s value %s limit %s margin %s %s" % (name, rec["value"], rec["limit"], rec["margin"], rec["unit"]))
     return rc

@@ -27,9 +27,12 @@ class Readings(unittest.TestCase):
         base = os.path.join(self.tmp.name, "base.json")
         with open(base, "w") as f:
             f.write('{"files": 0, "bytes": 0}')
+        dl = os.path.join(self.tmp.name, "deadlines.json")
+        with open(dl, "w") as f:
+            f.write('{"deadlines": []}')
         env = {"PATH": os.environ["PATH"], "PAIN_MEMINFO_FILE": self.mem,
                "PAIN_REWARDS_DIR": self.store, "PAIN_MEM_MIN_PCT": pct,
-               "PAIN_PRS_FILE": prs,
+               "PAIN_PRS_FILE": prs, "PAIN_DEADLINES_FILE": dl,
                "PAIN_BASELINE_FILE": base, "PAIN_DATA_DIR": self.tmp.name}
         return subprocess.run([sys.executable, "-I", TOOL], env=env, capture_output=True, text=True)
 
