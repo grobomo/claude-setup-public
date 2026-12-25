@@ -1,0 +1,49 @@
+#!/bin/bash
+# check-root-copy-drift (#2950, part of #1728): read-only. Compares the
+# root copies the install scripts write with origin/main by git blob
+# hash. Prints "LAG PATH" per lagging file, then "N file(s) lag".
+# Exit 0: none lag. Exit 2: some lag. Exit 1: cannot compare.
+# Compared files:
+#  1. every file under INSTALLED_DIR (default /opt/claude-setup) whose
+#     relative path exists in the ref (ref = origin/main);
+#  2. every *.service / *.timer under UNIT_DIR (default
+#     /etc/systemd/system) whose name is the name of exactly one unit
+#     file in the ref (units a script renders per host are not
+#     verbatim copies, so they may show; list them in IGNORE_FILE).
+# Env (tests): REPO, REF, INSTALLED_DIR, UNIT_DIR, IGNORE_FILE.
+set -u
+R=$(cd "$(dirname "$0")/../../.." && pwd)
+REPO=${REPO:-$R}
+REF=${REF:-origin/main}
+INST=${INSTALLED_DIR:-/opt/claude-setup}
+UNITS=${UNIT_DIR:-/etc/systemd/system}
+IGN=${IGNORE_FILE:-$(dirname "$0")/ignore.list}
+g() { git -C "$REPO" "$@"; }
+g rev-parse -q --verify "$REF^{tree}" >/dev/null || {
+  echo "cannot resolve $REF" >&2; exit 1; }
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT
+g ls-tree -r "$REF" > "$tmp/tree" || exit 1
+lag=0
+ignored() { [ -f "$IGN" ] && grep -qxF -- "$1" "$IGN"; }
+cmp1() { # label, file, ref blob hash
+  ignored "$1" && return
+  [ "$(g hash-object -- "$2")" = "$3" ] && return
+  echo "LAG $1"; lag=$((lag + 1))
+}
+if [ -d "$INST" ]; then
+  while IFS= read -r f; do
+    rel=${f#"$INST"/}
+    h=$(awk -F'\t' -v p="$rel" '$2==p{split($1,a," "); print a[3]}' "$tmp/tree")
+    [ -n "$h" ] && cmp1 "$rel" "$f" "$h"
+  done < <(find "$INST" -type f | sort)
+fi
+if [ -d "$UNITS" ]; then
+  awk -F'\t' '$2 ~ /\.(service|timer)$/ {n=$2; sub(".*/","",n); split($1,a," "); c[n]++; h[n]=a[3]}
+    END {for (n in c) if (c[n]==1) print n "\t" h[n]}' "$tmp/tree" > "$tmp/units"
+  while IFS=$'\t' read -r n h; do
+    [ -f "$UNITS/$n" ] && cmp1 "$n" "$UNITS/$n" "$h"
+  done < <(sort "$tmp/units")
+fi
+echo "$lag file(s) lag"
+[ "$lag" -eq 0 ] || exit 2
