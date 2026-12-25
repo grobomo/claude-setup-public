@@ -7,6 +7,8 @@ First step of the pain scorer. No root, no timer.
 - `count_github.py`: `count(prs)` takes `gh pr list --state all --json number,title,mergedAt` output; merged = has `mergedAt`; reverted = merged with a title starting "Revert".
 - `predict_error.py`: `score(series, predictions)` pairs each day's actual with its prediction and the naive guess "same as yesterday" (only if yesterday has an actual; a missing day is absent, never zero); `mase(rows, window, floor=1e-9)` = mean error / mean naive error over the last `window` rows with a naive guess (#3104). Test: `python3 -I tests/pain/test_predict_error.py`
 
+- `tick.py`: one tick (#3124). Counts merged PRs (from `gh pr list`, or `--prs FILE`) and appends one chain line `{seq, merged, reverted, ts}` to `chain.log` in `--state DIR` (default `/var/lib/pain-scorer`). Exit 1 and no append if the chain fails `verify`; exit 2 if no PR list. Test: `python3 -I tests/pain/test_pain_scorer_tick.py`
+
 Test: `python3 -I tests/pain/test_pain_scorer_chain.py`
 
 Limit: the chain detects edits, not deletion of the last line.
