@@ -881,6 +881,7 @@ class Board:
         if not quiet:
             print(f"{name}: #{n} {title}")
         snapshot_set(n, name, title, item={"labels": list(labels)})
+        master_log("card.opened", f"#{n}", f"#{n} opened in {name}: {title}")  # #2902
         self.unready_parents(n, title)
         self.unready_from(title)
         return n
@@ -1204,7 +1205,8 @@ class Board:
                 f"'{ASK} ...' marker). Ask first, or pick another column.")
         # #1186: already there: no write. Not Queued: a card with no Status
         # reads as Queued, and the move must still set it (migration, 20b).
-        if it.get("status") != name or name == QUEUED:
+        was = it.get("status")
+        if was != name or name == QUEUED:
             self.set_status(it["id"], name)
         # #837: the item already says OPEN/CLOSED; call gh only on a change
         # (19 redundant reopens in 30 min). No state in the item: call as before.
@@ -1213,6 +1215,8 @@ class Board:
             gh("issue", "close" if name == "Done" else "reopen", "-R", card_repo(number, self.c["REPO"]), str(number))
         if say:
             print(f"#{number} -> {name}")
+        if was != name:
+            master_log("card.moved", f"#{number}", f"#{number} {was or 'none'} -> {name}")  # #2902
         snapshot_set(number, name, it.get("title"), it)
         clear_own_task(number)  # #626: verify goes through here too
         if name != "Verify":
@@ -1256,6 +1260,7 @@ class Board:
         gh("issue", "edit", str(number), "-R", card_repo(number, self.c["REPO"]), "--add-label", BLOCKED_LABEL)
         snapshot_tag(number, BLOCKED_TAG)
         print(f"#{number} blocked: {why}")
+        master_log("card.blocked", f"#{number}", f"#{number} blocked: {why}")  # #2902
 
     def verify(self, number, note="", steps="", no_test=""):
         """#83: shipped and CI green -> Verify; QA watch due in QA_HOURS.
@@ -1580,6 +1585,23 @@ class Board:
 
 SHORT_RATIO = 0.8  # #824: a delta read under this share of the last full read is re-read in full
 CACHE_V = 2  # #751: {"v", "status", "items"}; #669's plain list is refetched
+
+
+def master_log(kind, subject, msg):
+    """#2902: one master-log line (part cards, level 1). Best effort: a
+    missing or failing master-log never changes the board command, its
+    output or exit code. BOARD_ORIGIN=masterlog (set by the master log and
+    the pain responder) marks the line origin=masterlog (feedback guard).
+    MASTER_LOG_CMD: tests."""
+    cmd = os.environ.get("MASTER_LOG_CMD") or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "master-log")
+    ev = "origin=masterlog" if os.environ.get("BOARD_ORIGIN") == "masterlog" else ""
+    try:
+        subprocess.run([cmd, "add", "cards", kind, "1", str(subject), msg[:200]] + ([ev] if ev else []),
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=20)
+    except Exception:  # noqa: BLE001 -- logging is best effort
+        pass
 
 
 def card_row(i):
