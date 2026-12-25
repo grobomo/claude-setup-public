@@ -4,7 +4,10 @@
 # size the rotation without root. Reads the newest rotated
 # sudo.log-*.gz (if any), then sudo.log. Prints, per hour, records and
 # bytes per run-as user (USER=); the top 20 programs by records and by
-# bytes; the longest record (size, user, program).
+# bytes; the longest record (size, user, program). For the top 3
+# programs by bytes (#2878): the top 10 PWD= values by bytes, and
+# records/bytes per argument-count band and per longest-argument band
+# (words split on spaces, so approximate). Only sizes, never values.
 # Privacy: only the program path from COMMAND= is kept, never its
 # arguments (they can hold tokens). A path with odd bytes is "(other)".
 # sudo continues a long record on the next line with a 4 space indent
@@ -68,6 +71,23 @@ read_logs() {
     if (u !~ /^[A-Za-z0-9_.-]+$/) u = "(other)"
     return u
   }
+  function pwd(rec,   c, d) {
+    c = index(rec, "PWD=")
+    if (!c) return "(none)"
+    d = substr(rec, c + 4)
+    sub(/ ;.*/, "", d)
+    if (d !~ /^[A-Za-z0-9_.\/+-]+$/ || length(d) > 120) d = "(other)"
+    return d
+  }
+  # Sets nband (word count) and lband (longest word): sizes only.
+  function args(rec,   c, n, i, w, m) {
+    c = index(rec, "COMMAND=")
+    n = c ? split(substr(rec, c + 8), w, " ") : 0
+    m = 0
+    for (i = 1; i <= n; i++) if (length(w[i]) > m) m = length(w[i])
+    nband = n < 10 ? 1 : n < 100 ? 2 : n < 1000 ? 3 : 4
+    lband = m < 100 ? 1 : m < 1000 ? 2 : m < 10000 ? 3 : 4
+  }
   function flush(   h, u, p, k) {
     if (rec == "") return
     h = substr(rec, 1, 9)          # "Mon DD HH"
@@ -79,6 +99,11 @@ read_logs() {
     pr[p]++; pb[p] += bytes
     n++; tb += bytes
     if (bytes > maxb) { maxb = bytes; maxu = u; maxp = p; maxh = h }
+    d = pwd(rec)
+    k = p SUBSEP d; if (!(k in dr)) npwd[p]++; dr[k]++; db[k] += bytes
+    args(rec)
+    k = p SUBSEP "n" nband; nr[k]++; nb[k] += bytes
+    k = p SUBSEP "l" lband; nr[k]++; nb[k] += bytes
     rec = ""; bytes = 0
   }
   /^    / { if (rec != "") { s = $0; sub(/^    /, "", s); rec = rec " " s; bytes += length($0) + 1; cont++; next } }
@@ -86,8 +111,8 @@ read_logs() {
   END {
     flush()
     printf "records %d, bytes %d, joined lines %d\n", n, tb, cont
-    print "## per hour and run-as user: records bytes (last 100 rows)"
-    for (i = (nk > 100 ? nk - 99 : 1); i <= nk; i++)
+    print "## per hour and run-as user: records bytes (last 40 rows)"
+    for (i = (nk > 40 ? nk - 39 : 1); i <= nk; i++)
       printf "%s %d %d\n", order[i], hr[order[i]], hb[order[i]]
     print "## top 20 programs by records"
     for (p in pr) printf "%d %d %s\n", pr[p], pb[p], p | "sort -k1,1nr -k3 | head -n 20"
@@ -97,6 +122,24 @@ read_logs() {
     close("sort -k1,1nr -k3 | head -n 20")
     print "## longest record: bytes hour user program"
     if (n) printf "%d %s %s %s\n", maxb, maxh, maxu, maxp
+    split("1-9 10-99 100-999 1000+", NL, " ")
+    split("<100 100-999 1000-9999 10000+", LL, " ")
+    print "## top 3 programs by bytes: breakdown (#2878)"
+    for (t = 1; t <= 3; t++) {
+      best = ""; bb = -1
+      for (p in pb) if (!(p in done) && (pb[p] > bb || (pb[p] == bb && p < best))) { best = p; bb = pb[p] }
+      if (best == "") break
+      done[best] = 1; p = best
+      printf "### %s: records %d, bytes %d, PWD values %d\n", p, pr[p], pb[p], npwd[p]
+      print "PWD top 10 by bytes: bytes records pwd"
+      cmd = "sort -k1,1nr -k3 | head -n 10"
+      for (k in db) { split(k, kk, SUBSEP); if (kk[1] == p) printf "%d %d %s\n", db[k], dr[k], kk[2] | cmd }
+      close(cmd)
+      print "argument count (approx, by spaces): band records bytes"
+      for (i = 1; i <= 4; i++) printf "args %s %d %d\n", NL[i], nr[p SUBSEP "n" i], nb[p SUBSEP "n" i]
+      print "longest argument (chars): band records bytes"
+      for (i = 1; i <= 4; i++) printf "maxarg %s %d %d\n", LL[i], nr[p SUBSEP "l" i], nb[p SUBSEP "l" i]
+    }
   }'
 } > "$tmp" 2>&1
 lines=$(wc -l < "$tmp")
