@@ -1,0 +1,11 @@
+#!/bin/bash
+# Clock user job (#2967, part of #1728): daily check for parts that
+# wrote no master-log line in 7 days; one level 2 guard.part-silent
+# line per silent part. flock -n keeps two runs from overlapping.
+set -e
+here=$(cd "$(dirname "$0")" && pwd)
+tool="$here/../../monitoring/master-log-part-silent/check-silent-parts.py"
+mkdir -p "$HOME/.cache"
+exec 9>"$HOME/.cache/check-silent-parts-run.lock"
+flock -n 9 || exit 0
+python3 -I "$tool"
