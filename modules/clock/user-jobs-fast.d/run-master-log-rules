@@ -1,0 +1,14 @@
+#!/bin/bash
+# Clock user job (#2946, part of #1728): every 5 min (fast lane), run
+# modules/pain/apply-master-log-rules on the master log, so level 2-4
+# lines become pain (tools/pain-raise). MASTER_LOG_OFF=1: the tool raises nothing
+# but moves its cursor, so turning it back on replays nothing.
+# flock -n keeps two runs from overlapping. Always exits 0: a failed
+# pain-raise is retried by nobody here, but must not fail the shared tick
+# (the tool saves its cursor and prints the failed seq on stderr).
+here=$(cd "$(dirname "$0")" && pwd)
+mkdir -p "$HOME/.cache" || exit 0
+exec 9>"$HOME/.cache/run-master-log-rules.lock" || exit 0
+flock -n 9 || exit 0
+python3 -I "$here/../../pain/apply-master-log-rules" >/dev/null
+exit 0
