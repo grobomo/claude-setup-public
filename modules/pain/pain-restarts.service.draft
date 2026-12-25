@@ -23,5 +23,9 @@ Environment=PAIN_GH_TIMEOUT=60
 ExecStart=/usr/bin/python3 -I /opt/claude-setup/modules/pain/apply_restarts.py
 ExecStart=-/opt/claude-setup/tools/fill-pain-inputs
 ExecStart=-/opt/claude-setup/tools/run-pain-detectors
+# Sensor readings (value, limit, signed margin) for the rewards store,
+# a dir of its own, not the responder state dir (#3054).
+Environment=PAIN_REWARDS_DIR=/run/pain-rewards
+ExecStart=-/usr/bin/python3 -I /opt/claude-setup/tools/write-pain-readings
 # Per-step limit (each ExecStart gets its own timeout).
 TimeoutStartSec=120
