@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for modules/ingest/verify.py and follow.py (#1803). Run: python3 -I tests/ingest/test_verify_follow.py
 Uses the hub stub and an in-process board reader (no gh). Env INGEST_DIR: a mutated copy."""
+import atexit
 import json
 import os
 import shutil
@@ -23,7 +24,9 @@ import verify  # noqa: E402
 os.environ["HUB_AGENT_TOKEN"] = "0a0b0c"  # the account token the clients send (#2686)
 T0 = "2026-12-21T10:00:00Z"
 # the switch is read from a temp state dir, never the live one (#3028); absent = old
-os.environ["CUTOVER_STATE"] = tempfile.mkdtemp()
+STATE_DIR = tempfile.mkdtemp()
+os.environ["CUTOVER_STATE"] = STATE_DIR
+atexit.register(shutil.rmtree, STATE_DIR, True)
 
 
 def card(n, labels=("P1",), u="2026-12-21T09:00:00Z", state="open", title=None):
