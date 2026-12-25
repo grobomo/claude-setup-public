@@ -11,6 +11,8 @@ For each line of the refusals file ({"text","reasons"}): one pain call (claim-ga
 
 Safety: the copy is opened read-only and the live queue is refused by path; this code never
 calls gh or any GitHub API, so nothing is written to GitHub.
+Wrap (#3014): the item title and body and the refused text go through agent_firewall.wrap
+once, before the hub write (truncated first, so the closing tag is never cut). Keys unchanged.
 Dedupe: every hub write carries Idempotency-Key "ingest:SOURCE:STEP"; the hub replays the
 first answer, so a second pass (or a pass after a crash between the two writes) adds nothing.
 Python 3 stdlib only. Exit 0 ok, 1 when some write failed, 2 on bad arguments.
@@ -29,6 +31,8 @@ import mlog  # noqa: E402
 import promises  # noqa: E402
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hub"))
 import client_env  # noqa: E402  the account token, read per call (#2686)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "agent-firewall"))
+import agent_firewall  # noqa: E402  wraps outside text once (#3014)
 
 KINDS = ("comment", "issue")
 START_AFTER, DUE_AFTER = 600, 1800  # +10 min, +30 min
@@ -93,7 +97,8 @@ def ingest_items(hub, db, now, stats):
         try:
             msg = hub.call("POST", "/messages", {
                 "to": "secretary", "type": "user." + kind,
-                "body": "%s (%s): %s\n\n%s" % (ref, kind, title or "", (body or "")[:BODY_MAX])},
+                "body": "%s (%s):\n%s" % (ref, kind, agent_firewall.wrap(
+                    "%s\n\n%s" % (title or "", (body or "")[:BODY_MAX]), ref))},
                 key=src + ":message")
             hub.call("POST", "/tasks", {
                 "title": "Reply to %s" % ref,
@@ -147,11 +152,13 @@ def ingest_refusals(hub, path, stats):
             stats["errors"].append("refusals file: bad line")
             continue
         reasons = "; ".join(str(x) for x in r.get("reasons", []))
+        digest = hashlib.sha256(text.encode()).hexdigest()[:16]
         try:
             hub.call("POST", "/pain", {
                 "kind": "claim_gate.refused",
-                "text": ("refused: %s\n--- refused text ---\n%s" % (reasons, text))[:BODY_MAX]},
-                key="ingest:refusal:" + hashlib.sha256(text.encode()).hexdigest()[:16])
+                "text": "refused: %s\n--- refused text ---\n%s" % (reasons[:500], agent_firewall.wrap(
+                    text[:BODY_MAX], "refusal:" + digest))},
+                key="ingest:refusal:" + digest)
             stats["pain"] += 1
         except HubError as e:
             stats["errors"].append(str(e))

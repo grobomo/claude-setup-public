@@ -10,6 +10,7 @@ One Claude Code hook dispatcher for every role, plus two PostToolUse hooks for r
 - `shadow.py`: shadow mode (`HOOK_MODE=shadow`): `dispatch.py` logs "would deny" and allows. Imported by `dispatch.py`.
 - `bell.py`: PostToolUse hook in a runner session: tells the model about a new bell file the runner heartbeat wrote.
 - `context-size.py`: PostToolUse hook in a runner session: logs the context size, warns once near 55000 tokens (`CONTEXT_WARN`) so the model writes its handoff, and stops the run for a handoff at 70000 (`CONTEXT_LIMIT`).
+- `failure-counter.py`: PostToolUseFailure hook: counts identical tool failures (tool name + first error line) per session in a state file; the 2nd calls `tools/pain-raise` once (kind `tool_failure_repeat`, source = `CLAUDE_ROLE`, the error line as evidence), a 3rd adds no call. Interrupts are skipped; always exits 0. A role's settings register it under `hooks.PostToolUseFailure` with the command `python3 -I modules/hooks/failure-counter.py` (live wiring is a later card). `FAILURE_COUNTER_DIR` sets the state dir.
 - `lib/__init__.py`: makes `lib` a package. Empty.
 - `lib/policy.py`: pure decision code for `dispatch.py`: loads a table, matches rows, holds the safe default for unknown roles.
 - `lib/splitter.py`: command splitter for `lib/policy.py`, loaded from the old hook in modules/claude/continuous-work.
@@ -32,6 +33,7 @@ Nothing to install: Python 3 standard library only. Each script has its usage in
     python3 -I $T/test_dispatch.py
     python3 -I $T/test_policy.py
     python3 -I $T/test_replay.py
+    python3 -I $T/test_failure_counter.py
     python3 -I $T/test_policy_events_match_spike.py
     bash tests/test_hooks_bell.sh
     bash tests/test_readmes_name_their_parts.sh
