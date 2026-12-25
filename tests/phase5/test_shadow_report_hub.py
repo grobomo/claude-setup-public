@@ -1,5 +1,5 @@
 """tools/shadow-report reads the hub when no --journal and stdin is a tty (#2555)."""
-import json, os, pty, socket, subprocess, sys, tempfile, threading, unittest
+import json, os, shutil, pty, socket, subprocess, sys, tempfile, threading, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TOOL = os.path.join(ROOT, "tools", "shadow-report")
@@ -81,6 +81,7 @@ class Restart(unittest.TestCase):
     """--restart PR --why TEXT (#3033): fake gh on PATH, fake hub socket."""
     def setUp(self):
         self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
         sys.path.insert(0, os.path.join(ROOT, "modules", "phase5"))
         import ledger
         self.ledger = ledger
