@@ -10,6 +10,7 @@
     {"name": "idle-minutes", "kind": "code", "ref": "tools/report-idle-minutes"},
     {"name": "l1-dispatch", "kind": "code", "ref": "tools/report-l1-dispatch"},
     {"name": "no-cards-causes", "kind": "code", "ref": "tools/report-no-cards-causes"},
+    {"name": "pain-margins", "kind": "code", "ref": "tools/report-pain-margins"},
     {"name": "pr-workflow-times", "kind": "code", "ref": "tools/report-pr-workflow-times"},
     {"name": "reflection-cost", "kind": "code", "ref": "tools/report-reflection-cost"},
     {"name": "subagent-models", "kind": "code", "ref": "tools/report-subagent-models"},

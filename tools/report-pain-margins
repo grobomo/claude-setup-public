@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Print one line per sensor in the rewards store (#3105, part of #1728).
+Read-only: uses rewards.read_reading only, never writes. Sorted by margin,
+lowest first; a null margin sorts first and prints '-'.
+Line: NAME MARGIN CLEAN_RUNS MINUTES_SINCE_PAIN VERDICT, at most 38 columns.
+Verdict: stale (checked_at older than rewards.STALE_SECS), ? (no margin),
+PAIN (margin <= 0), else ok. PAIN_REWARDS_DIR picks the store.
+No readings (empty or missing dir): one 'no readings' line, exit 0."""
+import os, sys, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "modules", "pain"))
+import rewards  # noqa: E402
+
+WIDTH = 38
+UNITS = {"percent": "%", "minutes": "m", "hours": "h", "seconds": "s"}
+
+
+def fmt(x):
+    return str(int(x)) if float(x) == int(x) else "%.1f" % x
+
+
+def line(rec, now):
+    m = rec.get("margin")
+    u = str(rec.get("unit") or "")
+    mtxt = "-" if not isinstance(m, (int, float)) else fmt(m) + UNITS.get(u, u[:3])
+    runs = rec.get("clean_runs")
+    lp = rec.get("last_pain_at")
+    age = "-" if not isinstance(lp, (int, float)) else "%dm" % max(0, (now - lp) // 60)
+    when = rec.get("checked_at")
+    if not isinstance(when, (int, float)) or now - when > rewards.STALE_SECS:
+        verdict = "stale"
+    elif not isinstance(m, (int, float)):
+        verdict = "?"
+    else:
+        verdict = "PAIN" if m <= 0 else "ok"
+    tail = " ".join([mtxt, "c%s" % (runs if isinstance(runs, int) else "-"), age, verdict])
+    room = max(1, WIDTH - len(tail) - 1)
+    return ("%s %s" % (str(rec.get("sensor"))[:room], tail))[:WIDTH]
+
+
+def main():
+    d = rewards.rewards_dir()
+    try:
+        names = sorted(f[:-5] for f in os.listdir(d)
+                       if f.endswith(".json") and not f.startswith("."))
+    except OSError:
+        names = []
+    recs = []
+    for n in names:
+        try:
+            r = rewards.read_reading(n, d)
+        except (OSError, ValueError):
+            continue
+        if isinstance(r, dict):
+            r.setdefault("sensor", n)
+            recs.append(r)
+    if not recs:
+        print("no readings")
+        return 0
+    now = int(time.time())
+    recs.sort(key=lambda r: (isinstance(r.get("margin"), (int, float)),
+                             r.get("margin") if isinstance(r.get("margin"), (int, float)) else 0))
+    for r in recs:
+        print(line(r, now))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
