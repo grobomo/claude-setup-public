@@ -149,6 +149,7 @@ Top level:
 - `fingerprint.py`: builds the fingerprint that merges repeat signals.
 - `spool.py`: the signal spool (self-pain and outbox).
 - `rewards.py`: store of sensor readings with a signed margin (#3054).
+- `holt.py`: Holt expected-level function, pure, no store (#3086). Test: `tests/pain/test_holt.py`.
 - `outbox_intake.py`: reads signals from the outbox into the pipeline.
 - `notify_gate.py`: gate before a user message is sent.
 - `storm.py`: flood and storm grouping before a signal is posted.
