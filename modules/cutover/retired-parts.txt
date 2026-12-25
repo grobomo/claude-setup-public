@@ -1,0 +1,14 @@
+# Parts a delete PR removes, per pair: PAIR NAME (one per line).
+# Read by tools/check-retired-pair (#3029). Source: wiki/plans/phase5-delete-manifest.md.
+# NAME is a unit, clock job, script or tool; with or without .timer/.service.
+# The review pair deletes code inside kept files only, so it names no part.
+replies qa-notes
+replies queue-ask
+replies github-review
+replies run-weekly-process-note.sh
+replies draft-weekly-process-note
+replies run-secretary.sh
+builds claude-route-now
+builds role-agent-planner
+builds dispatch-queued-cards
+builds claude-wake

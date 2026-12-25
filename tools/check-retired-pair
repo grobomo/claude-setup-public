@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""check-retired-pair: read-only check that a delete PR really retired a pair (#3029).
+Usage: check-retired-pair PAIR [--part NAME]... [--root DIR] [--state DIR]
+                               [--parts-file FILE] [--list FILE]...
+Fails (exit 1, one FAIL line each) if any named part of PAIR is still
+  - named in an installer list (--list; default: the continuous-work installer
+    and its not-installed / off-until / worker unit lists),
+  - a file in the tree (a unit, clock job or script; wiki, tests and
+    retired-units.d markers are not looked at: markers must stay), or
+  - $STATE/cutover/PAIR is not `retired`.
+Parts come from --part or modules/cutover/retired-parts.txt. Exit 0 = gone,
+2 = bad usage. It never deletes or writes anything.
+Env: STATE (or CUTOVER_STATE), default ~/.local/state/claude-setup.
+Plan: wiki/plans/rebuild-phase-5.md, scenario retired-gone.
+"""
+import os
+import re
+import sys
+
+PAIRS = ("replies", "review", "builds", "board")
+CW = "modules/claude/continuous-work/"
+LISTS = [CW + n for n in ("install-continuous-work.sh", "not-installed-units.txt",
+                          "off-until-units.txt", "worker-user-units.txt")]
+SKIP_DIRS = {".git", "wiki", "tests", "__pycache__", "retired-units.d"}
+
+
+def base(name):
+    return re.sub(r"\.(timer|service)$", "", name)
+
+
+def named_in(text, name):
+    # whole word: "qa-notes" hits "qa-notes.timer" but not "qa-notes-x" or "my-qa-notes"
+    return re.search(r"(?<![\w.-])" + re.escape(base(name)) + r"(?![\w-])", text) is not None
+
+
+def main(argv):
+    pair, parts, root, state, pfile, lists = None, [], ".", None, None, []
+    it = iter(argv)
+    for a in it:
+        if a in ("--part", "--root", "--state", "--parts-file", "--list"):
+            v = next(it, None)
+            if v is None:
+                sys.exit("check-retired-pair: %s needs a value" % a)
+            if a == "--part":
+                parts.append(v)
+            elif a == "--root":
+                root = v
+            elif a == "--state":
+                state = v
+            elif a == "--parts-file":
+                pfile = v
+            else:
+                lists.append(v)
+        elif a.startswith("-") or pair:
+            sys.exit(__doc__)
+        else:
+            pair = a
+    if pair not in PAIRS:
+        sys.exit(__doc__)
+    state = state or os.environ.get("STATE") or os.environ.get("CUTOVER_STATE") or \
+        os.path.expanduser("~/.local/state/claude-setup")
+    if not parts:
+        pfile = pfile or os.path.join(root, "modules/cutover/retired-parts.txt")
+        try:
+            for line in open(pfile):
+                w = line.split()
+                if len(w) == 2 and w[0] == pair:
+                    parts.append(w[1])
+        except OSError as e:
+            sys.exit("check-retired-pair: cannot read parts file: %s" % e)
+    lists = lists or [os.path.join(root, p) for p in LISTS]
+    fails = []
+    for lst in lists:
+        try:
+            text = open(lst, errors="replace").read()
+        except OSError:
+            continue  # a deleted list has no parts in it
+        for p in parts:
+            if named_in(text, p):
+                fails.append("FAIL: %s still named in installer list %s" % (p, lst))
+    want = {}
+    for p in parts:
+        b = base(p)
+        for n in (p, b, b + ".timer", b + ".service", b + ".json"):
+            want[n] = p
+    for d, dirs, files in os.walk(root):
+        dirs[:] = [x for x in dirs if x not in SKIP_DIRS and not x.startswith(".wt-")]
+        for f in files:
+            if f in want:
+                fails.append("FAIL: %s still exists: %s" % (want[f], os.path.join(d, f)))
+    try:
+        word = open(os.path.join(state, "cutover", pair)).read().strip()
+    except OSError:
+        word = ""
+    if word != "retired":
+        fails.append("FAIL: %s/cutover/%s is '%s', not retired" % (state, pair, word or "missing"))
+    print("\n".join(fails) if fails else "ok: %s retired (%d parts checked)" % (pair, len(parts)))
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

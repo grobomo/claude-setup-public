@@ -8,6 +8,7 @@ The per-pair switch of the rebuild's Phase 5 (#1728, plan: wiki/plans/rebuild-ph
 
 - `cutover.py`: the code behind `tools/cutover`: read and write the word, `guard` (should an old part write or skip), and the hold release and re-hold of imported cards for the builds pair. Stdlib only.
 - `retire-old-system.sh`: Phase 6 step 9. Run by the manager's admin step, not a worker: disables the old timers and the keep-working-on-stop hook once the gates pass. `--dry-run` checks the gates and changes nothing; `--undo` puts back only what it disabled.
+- `retired-parts.txt`: per pair, the parts a delete PR removes (`PAIR NAME` lines), read by `tools/check-retired-pair`.
 - `retire-timers.txt`: the list of old timer units `retire-old-system.sh` disables, one per line.
 
 ## Flip a pair, and undo it
@@ -28,6 +29,7 @@ Every flip is written to the hub journal (a line goes to a local spool if the hu
 - `tools/cutover get PAIR` prints the word you set.
 - `tools/cutover is-new PAIR` exits 0 for `new` or `retired`.
 - The `switch_flip` event shows in the hub journal.
+- After a delete PR: `tools/check-retired-pair PAIR` prints each part still named in an installer list or still a file, and fails unless `$STATE/cutover/PAIR` is `retired`. Read-only. Scenario: `tests/harness/run-scenario retired-gone`.
 - Tests: `bash tests/test_cutover_phase5_readme.sh` (this README names every file); the switch itself has its own tests under tests/.
 
 ## First steps
