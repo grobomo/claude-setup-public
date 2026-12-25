@@ -127,8 +127,13 @@ Test: `bash tests/test_check_app.sh` (fake curl and gh).
     T=send-heartbeat
     $S disable --now $T.timer
 
+## Master log (#2921)
+
+When the server-down alert opens, `check-heartbeat.py` adds one line to `tools/master-log` (part `heartbeat`, kind `heartbeat.missing`, level 2); when it closes, one at level 1. A missing or failing master-log never changes the check. `modules/pain/master-log-rules/` has no `heartbeat.json` yet, so the line is capped at level 1 by the rules layer until one is added.
+
 ## Tests
 
     bash tests/test_heartbeat.sh
+    bash tests/test_heartbeat_master_log.sh
 
 It uses a fake gh and no network.
