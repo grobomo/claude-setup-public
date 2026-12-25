@@ -24,6 +24,7 @@ Nothing is installed (see Units and status), so start with the tests and one pas
 - `start-planner-run`: when workers starve, has a planner draft P0 cards and posts them (at most one post per 30 min).
 - `planner-brief.md`: the prompt `start-planner-run` gives the planner.
 - `probe-claude-p-system-unit.sh`: root probe: `claude -p` in a system unit with User= and MemoryMax (1G, then 64M oom-kill); queued by wiki/queue/2782.steps.
+- `read-worker-user-bus.sh`: read-only root diagnosis of one worker account user bus (busctl, dbus-broker journal, AVC denials); queued by wiki/queue/2814.steps.
 - `pain-standin`: stand-in pain receiver; writes one spool line per new pain case until the real responder replaces it.
 - `slots.json`: limiter numbers and the worker account slots.
 - `roles/`: one JSON per role (builder, planner, reporter, reviewer, secretary): claude argv and limits.

@@ -1,0 +1,2 @@
+# read-only worker user bus diagnosis (#2814): pinned by wiki/queue/2814.steps.
+/usr/local/sbin/claude-read-worker-user-bus
