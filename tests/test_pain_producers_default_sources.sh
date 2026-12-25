@@ -62,5 +62,26 @@ env -u PAIN_RAISE PAIN_GUARD_FILE="$in/guard-refused" \
   "$S/guard-refused" x >/dev/null; rc=$?
 chk "guard sensor sees refusal" "guard rc $rc" $rc = 1
 
+# #3112: unsaved-work default sources, and exit 3 when a source is absent
+h=$t/h; mkdir -p "$h/claude-setup"
+echo x >"$h/claude-setup/handoff.md"; echo y >"$h/claude-setup/claude-work.log"
+touch -d '1 hour ago' "$h/claude-setup/claude-work.log"
+unset PAIN_HANDOFF_SRC PAIN_LAST_RUN_SRC PAIN_STATE_DIR
+out=$(HOME=$t/nohome XDG_STATE_HOME=$h "$P/unsaved-work"); rc=$?
+chk "unsaved default sources" "unsaved default: rc $rc $out" $rc = 0 -a "$(echo "$out" | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d["handoff"]["path"][-10:],d["handoff"]["age"],d["last_run"]["age"])')" = "handoff.md 0 2"
+echo z >"$t/envh"
+out=$(XDG_STATE_HOME=$h PAIN_HANDOFF_SRC=$t/envh "$P/unsaved-work")
+case $out in *'"path": "'$t'/envh"'*) ok "unsaved env wins";; *) bad "env wins: $out";; esac
+rm "$h/claude-setup/handoff.md"
+err=$(XDG_STATE_HOME=$h "$P/unsaved-work" 2>&1 >/dev/null); rc=$?
+chk "unsaved no source exit 3" "unsaved rc $rc" $rc = 3
+case $err in "no source: "*) [ "$(echo "$err" | wc -l)" = 1 ] && ok "one stderr line" || bad "lines: $err";; *) bad "stderr: $err";; esac
+for p in verdict-invalid unread-attachment state-mismatch; do
+  err=$(env -u PAIN_VERDICTS_CMD -u PAIN_ATTACHMENTS_CMD -u PAIN_HUB_TASKS_CMD "$P/$p" 2>&1 >/dev/null); rc=$?
+  chk "$p no source exit 3" "$p rc $rc" $rc = 3
+  case $err in "no source: "*) [ "$(echo "$err" | wc -l)" = 1 ] && ok "$p one stderr line" || bad "$p lines";; *) bad "$p stderr: $err";; esac
+done
+out=$(PAIN_VERDICTS_CMD='echo {\"verdicts\":[]}' "$P/verdict-invalid"); chk "verdict env used" "verdict env: $out" "$out" = '{"verdicts": []}'
+
 [ $fails = 0 ] && { echo "PASS test_pain_producers_default_sources"; exit 0; }
 echo "$fails failed"; exit 1
