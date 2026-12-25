@@ -65,6 +65,14 @@ def load_rules(part, rules_dir=RULES_DIR):
     return rules
 
 
+def rule_for(rules, kind):
+    """First rule whose kind pattern matches KIND, or None (first match wins)."""
+    for r in rules:
+        if fnmatch.fnmatchcase(kind or "", r["kind"]):
+            return r
+    return None
+
+
 def parse_ts(ts):
     return calendar.timegm(time.strptime(ts, "%Y-%m-%dT%H:%M:%SZ"))
 
@@ -101,16 +109,15 @@ class Filter:
 
     def _level(self, ev, fp, now):
         base = 1 if ev.get("level", 0) >= 1 else 0  # a claimed level never gives more than a note
-        for r in self._rules_for(ev.get("part")):
-            if fnmatch.fnmatchcase(ev.get("kind", ""), r["kind"]):
-                level = r["level"]
-                t = r.get("threshold")
-                if t:
-                    h = [x for x in self._hist.get(fp, []) if now - x < t["window_s"]] + [now]
-                    self._hist[fp] = h
-                    if len(h) >= t["count"]:
-                        level = t["level"]
-                break
+        r = rule_for(self._rules_for(ev.get("part")), ev.get("kind", ""))
+        if r is not None:
+            level = r["level"]
+            t = r.get("threshold")
+            if t:
+                h = [x for x in self._hist.get(fp, []) if now - x < t["window_s"]] + [now]
+                self._hist[fp] = h
+                if len(h) >= t["count"]:
+                    level = t["level"]
         else:
             level = base
         if ev.get("origin") == "masterlog":

@@ -7,15 +7,22 @@ event once as part=hub through tools/master-log add, then moves the cursor
 (atomic file replace, after each event: a crash repeats at most one).
 Cursor: $MASTER_LOG_DIR (or $XDG_STATE_HOME/claude-setup/master-log)/hub-cursor.
 Hub: HUB_SOCKET and the token, as in modules/hub/client_env.py.
-Level 1 for every event (rules come later). pain/case events carry
+Level 0 events are not written (plan master-log.md: level 0 stays in
+the part's own log): the rule for "hub.TYPE", else "hub.PREFIX" (type
+lease.heartbeat -> hub.lease) in modules/pain/master-log-rules/hub.json,
+matched by master_log_rules.rule_for. The cursor still moves past them.
+Every other event is written at level 1. pain/case events carry
 ev "origin=masterlog": the feedback guard (plan master-log.md, 6.x).
+Stops after FOLLOW_HUB_DEADLINE_S seconds (default 15, under the
+clock job's 20 s timeout), exit 0; the next run goes on from the cursor.
 Exit 0 ok, 1 hub or write failure (cursor kept), 2 bad usage.
 """
-import importlib.machinery, importlib.util, json, os, sys
+import importlib.machinery, importlib.util, json, os, sys, time
 
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(R, "modules", "hub"))
 sys.path.insert(0, os.path.join(R, "tools", "lib"))
+sys.path.insert(0, os.path.join(R, "modules", "pain"))
 PAGE = 100
 
 
@@ -46,6 +53,13 @@ def write_cursor(path, n):
     os.replace(path + ".tmp", path)
 
 
+def level0(rules, typ):
+    """True when hub.json gives this hub event type level 0 (#2957)."""
+    from master_log_rules import rule_for
+    r = rule_for(rules, "hub." + typ) or rule_for(rules, "hub." + typ.split(".")[0])
+    return r is not None and r["level"] == 0
+
+
 def one(ml, e):
     typ = str(e.get("type", "unknown"))
     own = typ.split(".")[0] in ("pain", "case")
@@ -64,20 +78,31 @@ def main(argv):
     ml = load_master_log()
     cp = cursor_path(ml)
     after = read_cursor(cp)
+    from master_log_rules import load_rules
+    rules = load_rules("hub")
+    end = time.monotonic() + float(os.environ.get("FOLLOW_HUB_DEADLINE_S", "15"))
     sock, tok = client_env.socket_path(), client_env.token()
-    n = 0
-    while True:
+    n = skipped = 0
+    late = False
+    while not late:
         evs = call(sock, "GET", "/events?after=%d&limit=%d" % (after, PAGE), tok).get("events", [])
         for e in evs:
+            if time.monotonic() >= end:
+                late = True
+                break
             if e["id"] <= after:
                 continue
-            one(ml, e)
+            if level0(rules, str(e.get("type", "unknown"))):
+                skipped += 1
+            else:
+                one(ml, e)
+                n += 1
             after = e["id"]
             write_cursor(cp, after)
-            n += 1
         if len(evs) < PAGE:
             break
-    print("followed %d hub events, cursor %d" % (n, after))
+    print("followed %d hub events, skipped %d level 0, cursor %d%s"
+          % (n, skipped, after, ", deadline reached" if late else ""))
     return 0
 
 
