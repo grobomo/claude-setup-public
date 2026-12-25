@@ -49,7 +49,7 @@ Then, for control account CTL and workers W1, W2:
 
 ## Test
 
-- `tests/`: three tests: `test_worker_launch_oom_adj.sh` (the choom OOM setting) and `test_worker_launch_status.sh` (status lines of `worker-launch`) run anywhere; `test_worker_ctl.sh`, as root in a throwaway container only (it adds users, a sudoers file and an sshd). CI runs it in `almalinux:10`, plus a mutant (`MUT=recycle`) that must fail check 5a.
+- `tests/`: four tests: `test_remote_workers_master_log.sh` (the master-log lines, #2969), `test_worker_launch_oom_adj.sh` (the choom OOM setting) and `test_worker_launch_status.sh` (status lines of `worker-launch`) run anywhere; `test_worker_ctl.sh`, as root in a throwaway container only (it adds users, a sudoers file and an sshd). CI runs it in `almalinux:10`, plus a mutant (`MUT=recycle`) that must fail check 5a.
 
 ## Not yet (later steps)
 

@@ -52,6 +52,20 @@ VERBS = {  # verb: allowed token counts after the verb
 }
 
 
+# #2969: master-log lines (part=remote-workers), best effort. MLOG is the
+# writer in the checkout; absent (installed copy) = no line, never an error.
+MLOG = os.path.join(os.path.dirname(os.path.realpath(__file__)), "../../tools/master-log")
+
+
+def mlog(kind, subject, msg):
+    try:
+        subprocess.run([sys.executable, "-I", MLOG, "add", "remote-workers", kind, "1",
+                        subject, msg[:200]], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+    except Exception:
+        pass
+
+
 def refuse(msg, rc=2):
     print(f"worker-ctl: {msg}", file=sys.stderr)
     sys.exit(rc)
@@ -114,6 +128,13 @@ def launch(user, args, data=None, timeout=60):
     return r.returncode
 
 
+def logged(user, rc, verb, card):
+    """#2969: only a failure is logged here; worker-launch logs the success."""
+    if rc != 0:
+        mlog("remote-workers.failed", user, f"{verb} {card} failed rc={rc}")
+    return rc
+
+
 def main():
     if os.getuid() == 0:
         refuse("not as root")
@@ -124,11 +145,11 @@ def main():
             refuse("prompt over 64 KB")
         if not data.strip():
             refuse("empty prompt")
-        return launch(args[0], ["start", args[1]], data)
+        return logged(args[0], launch(args[0], ["start", args[1]], data), "start", args[1])
     if verb == "result":
         return launch(args[0], ["result", args[1]])
     if verb == "stop":
-        return launch(args[0], ["stop"] + args[1:], timeout=120)
+        return logged(args[0], launch(args[0], ["stop"] + args[1:], timeout=120), "stop", " ".join(args[1:]))
     if verb == "save":
         return launch(args[0], ["save", args[1]], timeout=60)
     if verb == "notice":
@@ -146,4 +167,7 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except subprocess.TimeoutExpired:
+        v = (os.environ.get("SSH_ORIGINAL_COMMAND") or "").split(" ")
+        if v[0] in ("start", "stop") and len(v) > 1 and re.fullmatch(USER_RX, v[1]):
+            mlog("remote-workers.failed", v[1], f"{v[0]} timed out")
         refuse("timed out", 1)
