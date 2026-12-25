@@ -1,7 +1,6 @@
 #!/bin/bash
 # #2926: VPN login alerts write master-log lines. Fakes only.
 D=$(cd "$(dirname "$0")/.." && pwd)
-R=$(cd "$D/../../.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      log: $(cat "$MASTER_LOG_DIR/master.jsonl" 2>/dev/null)"; fail=$((fail+1)); fi; }
