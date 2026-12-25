@@ -26,6 +26,31 @@ Every pain sensor today is one-sided: it raises pain or stays silent. Silence me
 6. Noise adaptation: bounds in catalog.json, log line per move; safety sensors refuse it; mutation test that a move past the bound is refused.
 7. Report + docs: modules/pain/README.md parts lines, inventory rows if any; margins and streaks in the digest/app (read wiki/ux-principles.md first).
 
+## Prediction step (#3064)
+<!-- no code in this card; each build step below is its own later card -->
+Decision: wiki/decisions/0221-pain-predicted-rewards.md (extends 0212, which stays unedited). A margin says how far a sensor is from pain now. It does not say if today is better or worse than usual. This step adds an expected level per signal, so a report can show "surprise", not only a raw number.
+
+1. Expected level. For each signal (a numeric reading such as resource-oom margin, or a daily count such as good events) keep a double exponential smoothing (Holt) state: level and trend, two constants alpha and beta fixed in config (start 0.3 and 0.1). Plain Python, no new dependency. The writer computes tomorrow's expected value once, before the day starts, and appends it to the master log as a `predict.*` line (signal, day, expected, spread, model constants). The prediction is logged before the actual is known, so it cannot be fitted after the fact; the scorer only reads lines dated earlier than the actual.
+2. Surprise. surprise = (actual - expected) / spread, where spread is the usual spread: an exponentially weighted mean absolute error of past predictions, never below a spread floor from config (so a flat signal does not give huge surprises). Reports print the raw count first, then the surprise next to it, e.g. `merged 7 (+1.4)`. The raw count is always shown; surprise alone never is.
+3. The predictor is scored. Each day the scorer logs the error of yesterday's prediction (mean absolute scaled error against "same as yesterday"). A score worse than the naive guess for N days in a row, or an error that grows over a window, is a pain of its own: a new sensor `predictor-drift`, tagged `safety`, with its own margin (naive error minus model error). A broken predictor is then visible and not silently trusted.
+4. Floor. Each signal has an expected-level floor in modules/pain catalog.json. The expected level is max(model, floor); the model can never lower it below the floor, so a long bad run cannot teach the system that bad is normal. Only a reviewed PR changes a floor (same rule as a safety limit). The writer refuses to start if a floor is missing; a new signal defaults to a floor equal to its first reviewed target, not to zero.
+5. Rule 0212 stays. Expected level, surprise and score are report and ordering inputs only. A good surprise never closes, mutes, delays or down-ranks a pain case and never moves a limit. The responder, sensors, merge and guard tools must not read `predict.*` lines or the rewards store (the build step 5 grep test covers both). The one pain path here is item 3, and it only raises pain.
+6. Gaming. The expected level rises with the actual, so an agent that pads a count gets a higher bar tomorrow, not a lasting reward; the per-fact counting rule and per-day cap from Design 2 apply before smoothing. A surprise above a cap (config) is shown but flagged "check the input" rather than praised.
+7. Build steps (later cards, after step 4 of the list below): (a) Holt state and `predict.*` log line for one signal with a test and a mutation that reads the actual into the prediction; (b) surprise in the report; (c) scorer and `predictor-drift` sensor; (d) floors in catalog.json plus a test that a missing floor refuses to start; (e) extend the separation test to `predict.*`.
+
+Open questions for the review below: seasonality (weekdays differ; Holt has none, start without and score it), a cold start (no history: expected = floor, surprise not shown for the first 7 days).
+
+### Review of this section
+A fresh subagent reviewed the section (8 findings). All are folded in as rules for the build cards:
+1. Floor is a report bar only, never a pain limit. A signal at or under its floor shows its own report line "below floor for N days", independent of surprise, so a stuck signal is not read as "as expected".
+2. Padding: surprise is taken against the lower of the Holt value and a trailing median, so a dip then spike does not look good. Test: a scripted dip-then-spike series.
+3. Spread is bounded above and below in config, and the spread used is logged in the `predict.*` line so a test can replay it.
+4. Cold start: level = first actual, trend = 0; a missing day is absent, never zero; no surprise shown for 7 days and no `predictor-drift` until 14 scored days. Test: a gap in the series.
+5. Seasonality: also score a same-day-last-week baseline; add a weekly term when that baseline beats Holt for 4 weeks in a row.
+6. `predictor-drift` values (N, window, limit) go in catalog.json; the margin uses a window mean with a floor on the denominator. Mutation test: a model worse than naive must make it fire.
+7. Trust path: the scorer accepts a `predict.*` line only if it was written before the day began (append order or file mtime, not the date field in the line). Test: a backdated line is rejected.
+8. Separation: `predictor-drift` reads only the scorer's `score.*` output, never `predict.*` or the rewards store; the grep test allows exactly that one file. This exception is written in decision 0221. The drift sensor can only raise pain and no good surprise can mute it.
+
 ## Risks
 - Rewards become a new target to game: mitigated by code-only events and the separation rule.
 - Adaptation drifts a limit until real pain is hidden: bounded, logged, and never for safety sensors.
