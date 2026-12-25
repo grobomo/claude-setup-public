@@ -8,7 +8,7 @@ Part of #1728 Phase 3. Decision: wiki/decisions/0185-pain-sensor-inputs.md. Sens
 verify.py runs a sensor with PAIN_* env vars that name input files. Today nothing writes most of those files. The responder runs as a DynamicUser with no gh and no user bus, so it cannot make them itself.
 
 ## Design (one for inputs, one for detection)
-- Inputs: ONE producer, `tools/fill-pain-inputs` (new). It runs as the main user, from the existing pain-restarts timer (1 min tick, next to apply_restarts.py; no new timer, #1948). Each tick it writes only the inputs that are stale, as JSON or text, via temp file + rename, into one inputs dir that the responder can read (read-only for it). Sensors stay read-only and offline.
+- Inputs: ONE producer, `tools/fill-pain-inputs` (new). It runs as the main user, from the pain-restarts clock job (1 min tick, #3089, next to apply_restarts.py; no new timer, #1948). Each tick it writes only the inputs that are stale, as JSON or text, via temp file + rename, into one inputs dir that the responder can read (read-only for it). Sensors stay read-only and offline.
 - Detection (PAIN_RAISE=1): the same timer step, after filling, runs the sensors that raise: ci-failing and tool-crash with PAIN_RAISE=1, state-mismatch with PAIN_CMD set to tools/pain-raise (it has no default). The spool is in the responder's state dir, so the main user cannot write it: the producer drops request files in a main-user outbox that the responder reads (a new intake, build card 6). Dedupe stays in fingerprint.py; test that --retry-s 0 does not re-raise each tick.
 - The responder never runs gh. verify.py (step 5 adds this; today it passes no PAIN_* env) reads the inputs dir and the unit sets PAIN_* paths, including PAIN_DATA_DIR and PAIN_MEMINFO_FILE. Location: a dir under /run owned by the main user, group-readable by the responder via a fixed group (build card 1 fixes the exact path).
 - Dead producer: stale files only keep old cases open; a new heartbeat sensor (step 7) raises pain if the stamp is old.
@@ -52,6 +52,6 @@ Settings (PAIN_*_MIN, _PCT, _H, _LIMIT) are not inputs: they have defaults in th
 3. Producers for the board group: past-due, state-mismatch, unread-attachment, verdict-invalid.
 4. Producers for the host group: idle-with-work, session-overrun, guard-refused, unsaved-work, worker-unsaved, tool-crash, data-wiped baseline.
 5. verify.py: pass the INPUTS paths and refuse stale files.
-6. Fold into the pain-restarts timer service, then add the detector step (PAIN_RAISE=1) and its spool check.
+6. Fold into the pain-restarts clock job (decision 0225; the timer drafts are gone), then add the detector step (PAIN_RAISE=1) and its spool check.
 7. Heartbeat sensor: producer stamp too old -> pain.
 8. End-to-end test: a throwaway inputs dir, one sensor per group.
