@@ -17,7 +17,23 @@ for k in HUB_SOCKET ROUTE_HEARTBEAT PLANNER_WOULD_FILE PLANNER_FILED_CMD; do
 done
 ck "env no placeholder" "! grep -q '%' $E"
 echo X=1 > "$E"; bash "$ROOT/modules/phase5/install-phase5-units.sh" >/dev/null
-ck "env kept" "[ \"\$(cat $E)\" = X=1 ]"
+ck "env kept" "[ \"\$(head -1 $E)\" = X=1 ]"
+# #3088: missing keys appended once; existing values never changed
+ck "missing key added" "[ \$(grep -c '^PHASE5_PR_REPO=' $E) = 1 ]"
+ck "commented key added" "grep -q '^# PHASE5_SAMPLE_PCT=' $E"
+cp "$E" "$T/before"; bash "$ROOT/modules/phase5/install-phase5-units.sh" >/dev/null
+ck "second run adds nothing" "cmp -s $E $T/before"
+printf 'PHASE5_PR_REPO=a/b\n' > "$E"; bash "$ROOT/modules/phase5/install-phase5-units.sh" >/dev/null
+ck "existing value kept" "[ \$(grep -c '^PHASE5_PR_REPO' $E) = 1 ] && grep -qx 'PHASE5_PR_REPO=a/b' $E"
+# every PHASE5_ key read in code is in the template (#3088);
+# test-only hooks (tools/phase5-ready, phase5-preflight) are exempt
+TPL=$ROOT/modules/phase5/phase5-shadow.env.template
+SKIP=" CLOCK_STATE CUTOVER HUB_CMD MIRROR_DEFAULT NOW ROOT SYSTEMCTL "
+while read -r k; do
+  case "$SKIP" in *" ${k#PHASE5_} "*) continue;; esac
+  ck "template has $k" "grep -qE '^(# )?$k=' $TPL"
+done < <(grep -rhoIE --exclude-dir=__pycache__ 'PHASE5_[A-Z0-9_]+' \
+  "$ROOT/modules/phase5" "$ROOT/tools" | sort -u)
 # no timer enabled (#2650): systemctl is a stub that logs
 mkdir -p "$T/bin"; printf '#!/bin/sh\necho "$@" >> %s/sc.log\n' "$T" > "$T/bin/systemctl"; chmod +x "$T/bin/systemctl"
 rm -f "$E"; PATH=$T/bin:$PATH SKIP_SYSTEMCTL="" bash "$ROOT/modules/phase5/install-phase5-units.sh" >/dev/null

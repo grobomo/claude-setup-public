@@ -25,7 +25,8 @@ Never writes to GitHub, the board or the secretary DB. gh_json refuses any
 command that is not `pr list` or `pr view`.
 Env: PHASE5_PR_REPO (OWNER/NAME, required: every gh call gets -R, because
 the unit runs in the home dir, not in a git checkout);
-PHASE5_MANAGER_LOGIN (only that account's reviews count; unset = all).
+PHASE5_MANAGER_LOGIN (required: only that account's reviews and
+send-backs count; main exits 2 without it, #3088).
 """
 import calendar
 import importlib.util
@@ -161,10 +162,18 @@ def send_backs(pr, comments, commits, login):
     return out
 
 
+def state_dir(state=None):
+    """STATE_DIR, else the state argument, else (XDG_STATE_HOME or
+    ~/.local/state)/claude-setup, like review_dir() (#3088)."""
+    return os.environ.get("STATE_DIR") or state or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+        "claude-setup")
+
+
 def capped_heads(state=None):
-    """Head shas the reviewer gave up on (STATE_DIR/review-agent/capped.jsonl,
-    one JSON row per line with a sha). No file = none."""
-    d = os.environ.get("STATE_DIR") or state or ""
+    """Head shas the reviewer gave up on (state_dir()/review-agent/
+    capped.jsonl, one JSON row per line with a sha). No file = none."""
+    d = state_dir(state)
     out = set()
     try:
         with open(os.path.join(d, "review-agent", "capped.jsonl")) as f:
@@ -248,10 +257,15 @@ def main():
         print("review shadow tick: PHASE5_PR_REPO (OWNER/NAME) is not set; "
               "add it to phase5-shadow.env", file=sys.stderr)
         return 2
+    login = os.environ.get("PHASE5_MANAGER_LOGIN")
+    if not login:
+        print("review shadow tick: PHASE5_MANAGER_LOGIN (owner login) is not "
+              "set; add it to phase5-shadow.env", file=sys.stderr)
+        return 2
     if live.cutover.get(rs.PAIR) != "shadow":
         return 0
     hub = live.HubClient(os.environ["HUB_SOCKET"])
-    rows = tick(hub, int(time.time()), login=os.environ.get("PHASE5_MANAGER_LOGIN"), repo=repo)
+    rows = tick(hub, int(time.time()), login=login, repo=repo)
     print("review shadow tick: %d new ledger rows" % len(rows))
     return 0
 

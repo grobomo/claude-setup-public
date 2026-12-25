@@ -278,6 +278,27 @@ class Tick(unittest.TestCase):
     def test_no_capped_file_is_none_capped(self):
         self.assertEqual(rt.capped_heads(self.state), set())
 
+    def test_capped_default_dir_is_xdg_state(self):
+        # #3088: STATE_DIR and state both empty -> XDG_STATE_HOME/claude-setup
+        x = os.path.join(self.d, "xdg")
+        os.makedirs(os.path.join(x, "claude-setup", "review-agent"))
+        with open(os.path.join(x, "claude-setup", "review-agent", "capped.jsonl"), "w") as f:
+            f.write(json.dumps({"sha": "9" * 40}) + "\n")
+        os.environ["XDG_STATE_HOME"] = x
+        self.assertEqual(rt.capped_heads(), {"9" * 40})
+        os.environ["STATE_DIR"] = self.state  # set: unchanged, wins
+        self.assertEqual(rt.capped_heads(), set())
+
+    def test_main_without_login_exits_2_one_line(self):
+        import contextlib, io
+        os.environ["PHASE5_PR_REPO"] = "o/r"
+        os.environ.pop("PHASE5_MANAGER_LOGIN", None)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(rt.main(), 2)
+        self.assertEqual(len(err.getvalue().splitlines()), 1)
+        self.assertIn("PHASE5_MANAGER_LOGIN", err.getvalue())
+
     def test_send_back_rule_matches_route_prs(self):
         with open(os.path.join(ROOT, "tools", "route-prs")) as f:
             src = f.read()
