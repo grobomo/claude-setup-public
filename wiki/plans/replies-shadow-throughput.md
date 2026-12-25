@@ -27,7 +27,7 @@ Each is judged on cost, on the 0206 floor (20 compared items or 24 h, whichever 
 ## Choice (see the decision record)
 B + C + D, not A. A is the fallback if `missing` stays over 10% after 3 days of B + C + D.
 
-## Steps (each a later card)
+## Phases
 1. Measure: count compared items per day and the cost of one draft from the ledger and the claude run log (no code, a report).
 2. Config (only if step 1 finds no cost or RAM reason against it, #2751): `PHASE5_DRAFT_MAX=2` in the tick's env file (a manager step on the host; deploy, so it needs a tap).
 3. Code: `MISSING_AFTER` 2 h, oldest first in `draft_order`, with tests and a mutation; update the plan text and the howto.
