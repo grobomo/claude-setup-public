@@ -1,4 +1,4 @@
-import http.server, json, os, subprocess, sys, threading, calendar, time
+import re, http.server, json, os, subprocess, sys, threading, calendar, time
 
 T0 = 1800000000
 def iso(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
@@ -57,5 +57,12 @@ run(); check("all stale: one pod-all", open_n() == 1 and "pod-all" in S["issues"
 run(); check("all stale twice: no duplicate", len(S["issues"]) == 2)
 set_beats(a=1, b=2, c=3)
 run(); check("pod recovers", open_n() == 0)
+d = "modules/deadman/github/"
+tpl = open(d + "pod-watch.yml.template").read()
+rd = open(d + "README.md").read()
+m = re.search(r"python3 -I (\S+)", tpl)
+check("template script path is in README copy step",
+      bool(m) and "Copy `check-beat-comments.py` to `" + m.group(1) + "`" in rd)
+check("template runs on ubuntu-slim", "runs-on: ubuntu-slim" in tpl)
 print("FAIL" if fails else "OK")
 sys.exit(1 if fails else 0)

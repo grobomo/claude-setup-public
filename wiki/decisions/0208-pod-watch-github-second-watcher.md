@@ -20,6 +20,7 @@ Option 4, alert only. Phase 4 of the plan, two cards: "each node edits its own b
 - GitHub runs the check, so it still works when every node is down.
 - Public repos get scheduled workflows disabled after 60 days without activity, and the logs would show node names. The private repo avoids both.
 - Alert only: a fix from GitHub would need a key or VPS provider token stored there. That needs the user's yes and is on the Later list.
+- Cost: the check runs on `ubuntu-slim` (1 core, $0.002 a minute, rounded up per run): 4 runs an hour is about $6 a month. `ubuntu-latest` (2 core, $0.006) would be about $17, over the Free plan's $12, and GitHub blocks usage once the included amount is used up. Source: GitHub Actions pricing.
 - Cost: GitHub becomes a watcher as well as a channel, so entry 2 of [pod-choke-points](../plans/pod-choke-points.md) now has a second role.
 
 ## Sources
