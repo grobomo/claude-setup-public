@@ -30,12 +30,12 @@ valid brief, or the secretary post fails. Best effort: the log never
 changes the exit code (env MASTER_LOG_CMD replaces tools/master-log).
 Hub shadow (#3073, part of #1728): when `tools/cutover get review`
 prints shadow, each ok/changes draft is POSTed to /verdicts on
-HUB_SOCKET (approve/reject, reason "review-agent draft", key
-verdict-PR-HEAD); unsure and no-brief post nothing. A hub error or no
-HUB_SOCKET is one stderr line, never a stop. Under shadow a PR merged
+HUB_SOCKET, else the default hub socket (approve/reject, reason "review-agent draft", key
+verdict-PR-HEAD); unsure and no-brief post nothing. A hub error (also a
+missing socket) is one stderr line, never a stop. Under shadow a PR merged
 or closed under 60 min ago is still drafted, with no brief item. Heads
 the daily cap leaves undrafted get one line each in capped.jsonl.
-Env: STATE_DIR, PACE_CMD, CUTOVER_CMD (empty = no pace check), BRIEF_CAP, GH,
+Env: STATE_DIR, PACE_CMD (empty = no pace check), CUTOVER_CMD, BRIEF_CAP, GH,
 GIT, CLAUDE_BIN, SECRETARY_CMD, FLAKE_CMD, REVIEW_DIR, BRIEF_REPO.
 Exit 0 always except 2 on bad usage.
 """
@@ -365,10 +365,7 @@ def review_switch():
 
 def post_verdict(n, head, verdict):
     """POST the draft as a hub verdict. Never raises: one stderr line."""
-    sock = os.environ.get("HUB_SOCKET")
-    if not sock:
-        print(f"review-agent: PR {n}: HUB_SOCKET unset; verdict not posted", file=sys.stderr)
-        return False
+    sock = MH.client_env.socket_path()
     body = json.dumps({"sha": head, "verdict": "approve" if verdict == "ok" else "reject",
                        "reason": "review-agent draft"})
     try:
