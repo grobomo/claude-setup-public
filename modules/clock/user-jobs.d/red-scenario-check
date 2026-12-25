@@ -9,7 +9,11 @@
 # (this same script, RED_SCENARIO_INLINE=1) and returns at once; the
 # manifest timeout stays tiny (lesson 2633). A same-named unit still
 # running, or the flock held: the run is skipped, so two never overlap.
-# RUN_ALL, PAIN_RAISE, SYSTEMD_RUN, RED_SCENARIO_INLINE: tests only.
+# The runner runs under timeout (2700 s, under the unit's RuntimeMaxSec
+# 3000), so a hung run raises a pain instead of being killed silently
+# (#3046); red lines printed before the timeout still raise their own.
+# RUN_ALL, PAIN_RAISE, SYSTEMD_RUN, RED_SCENARIO_INLINE, RED_SCENARIO_TMO:
+# tests only.
 here=$(cd "$(dirname "$0")" && pwd)
 r=$(cd "$here/../../.." && pwd)
 if [ -z "$RED_SCENARIO_INLINE" ]; then
@@ -29,7 +33,8 @@ out=$(mktemp)
 trap 'rm -f "$out"' EXIT
 # one stream: run-all-scenarios prints "FAIL name" to stdout and that
 # scenario's own output, indented, to stderr right after it
-"$run_all" >"$out" 2>&1
+tmo=${RED_SCENARIO_TMO:-2700}
+timeout "$tmo" "$run_all" >"$out" 2>&1
 rc=$?
 raise() {   # raise SUBJECT EVIDENCE
     python3 -I "$pain" --kind scenario_red --source red-scenario-check \
@@ -43,7 +48,9 @@ while read -r name; do
     detail=$(awk -v n="$name" 'f && /^ /{print; next} {f = ($1 == "FAIL" && $2 == n)}' "$out" | tail -c 600 | tr '\n' ' ')
     raise "$name" "scenario $name is red; run: tests/harness/run-scenario $name. Red output: $detail"
 done < <(awk '$1 == "FAIL" {print $2}' "$out")
-if [ "$rc" != 0 ] && [ "$n" = 0 ]; then
+if [ "$rc" = 124 ]; then
+    raise run-all-scenarios "run-all-scenarios timed out after $tmo s: $(tail -c 600 "$out" | tr '\n' ' ')"
+elif [ "$rc" != 0 ] && [ "$n" = 0 ]; then
     raise run-all-scenarios "run-all-scenarios exited $rc with no red scenario: $(tail -c 600 "$out" | tr '\n' ' ')"
 fi
 exit 0
