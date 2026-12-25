@@ -746,6 +746,8 @@ def refresh_reception(text="", sid=""):
                 + ("\n".join(recent_comments(lines)) or "(none)")
                 + "\n\nLatest digest (newest 2 comments of the digest issue, #2861):\n"
                 + "\n".join(digest_lines())
+                + "\n\nMaster log, last 24 h, level 2 and up (#2896):\n"
+                + "\n".join(master_log_lines())
                 + "\n\nComments on issues named in this chat (#135):\n"
                 + ("\n".join(recent_comments([], nums=named_issues(text, sid)))
                    or "(none)") + "\n")
@@ -763,6 +765,85 @@ def digest_lines():
     except (OSError, ValueError):
         return ["(no digest issue)"]
     return recent_comments([], per=DIGEST_COMMENTS, nums=[n]) or [f"#{n}: (no comments yet)"]
+
+
+MASTER_LOG_DIR = None                   # None: $XDG_STATE_HOME/... (#2896)
+MASTER_LOG_HOURS = 24
+MASTER_LOG_MAX_LINES = 30
+MASTER_LOG_MAX_BYTES = 2048
+
+
+def master_log_lines(now=None):
+    """#2896: last MASTER_LOG_HOURS of the master log (line format:
+    wiki/plans/master-log.md section 1). Level 2+ lines grouped by fp
+    with counts, newest first, at most MASTER_LOG_MAX_LINES lines and
+    MASTER_LOG_MAX_BYTES; level 0 and 1 only counted per part. Reads
+    master.jsonl.1 too when the window starts before master.jsonl.
+    msg is untrusted data: trimmed and inside untrusted-data tags.
+    Never raises; no file: '(no master log yet)'."""
+    d = MASTER_LOG_DIR or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+        "claude-setup", "master-log")
+    cut = (time.time() if now is None else now) - MASTER_LOG_HOURS * 3600
+    rows, seen = [], False
+    for name in ("master.jsonl", "master.jsonl.1"):
+        try:
+            with open(os.path.join(d, name), encoding="utf-8", errors="replace") as f:
+                got = []
+                for l in f:
+                    try:
+                        o = json.loads(l)
+                        t = calendar.timegm(time.strptime(o["ts"][:19], "%Y-%m-%dT%H:%M:%S"))
+                    except (ValueError, KeyError, TypeError):
+                        continue
+                    got.append((t, o))
+            seen = True
+        except OSError:
+            continue
+        rows += got
+        if got and min(t for t, _ in got) <= cut:
+            break                       # window starts inside this file
+    if not seen:
+        return ["(no master log yet)"]
+    groups, low = {}, {}
+    for t, o in rows:
+        if t < cut or not isinstance(o, dict):
+            continue
+        fp = str(o.get("fp") or "")
+        if o.get("kind") == "repeat":   # collapsed repeats of a fp
+            c = o.get("count")
+            if fp in groups and isinstance(c, int) and c > 0:
+                groups[fp]["n"] += c
+            continue
+        try:
+            lv = int(o.get("level", 0))
+        except (ValueError, TypeError):
+            lv = 0
+        part = trim(o.get("part") or "?", 40)
+        if lv < 2:
+            c = low.setdefault(part, [0, 0])
+            c[min(max(lv, 0), 1)] += 1
+            continue
+        g = groups.setdefault(fp or f"{part}/{o.get('kind')}/{o.get('subject')}", {"n": 0, "t": 0})
+        g["n"] += 1
+        if t >= g["t"]:
+            g.update(t=t, o=o, lv=lv, part=part)
+    out, size = [], 0
+    order = sorted(groups.values(), key=lambda g: -g["t"])
+    for i, g in enumerate(order):
+        o = g["o"]
+        l = (f"- {local_stamp(time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(g['t'])))}"
+             f" L{g['lv']} {g['part']} {trim(o.get('kind'), 40)} {trim(o.get('subject'), 40)}"
+             f" x{g['n']}: {trim(o.get('msg'), 120)}")
+        if len(out) >= MASTER_LOG_MAX_LINES or size + len(l) + 1 > MASTER_LOG_MAX_BYTES:
+            out.append(f"({len(order) - i} more groups not shown)")
+            break
+        out.append(l)
+        size += len(l) + 1
+    res = ["<untrusted-data>"] + (out or ["(none at level 2 and up)"]) + ["</untrusted-data>"]
+    res.append("Level 0 and 1 lines per part: " + ("; ".join(
+        f"{p} {c[1]} at L1, {c[0]} at L0" for p, c in sorted(low.items())) or "(none)"))
+    return res
 
 
 CASES_MAX = 200                         # files in RECEPTION/cases (#1642)
