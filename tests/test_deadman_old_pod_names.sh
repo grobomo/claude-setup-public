@@ -27,4 +27,14 @@ HOME=$H POD_SELF=n1 "$D/check-pod-peers" >"$T/out" 2>&1; r=$?
 # deadman-check reads an old POD_PEERS too
 POD_PEERS=$T/peers DEADMAN_DIR=$T/d python3 -I "$D/deadman-check" --status >"$T/out" 2>&1
 grep -q n2 "$T/out" && ok "deadman-check old env" || no "deadman-check old env: $(cat "$T/out")"
+# #2869: old unit drafts run them as python3 -I PATH
+rm -f "$T/ssh.log"
+POD_PEERS=$T/peers POD_SELF=n1 POD_SSH=$T/ssh python3 -I "$D/pod-beat" 2>"$T/err"; r=$?
+[ $r = 0 ] && [ -s "$T/ssh.log" ] && ok "python3 pod-beat" || no "python3 pod-beat rc=$r $(cat "$T/err")"
+POD_PEERS=$T/peers POD_SELF=n1 python3 -I "$D/check-pod-peers" >"$T/out" 2>&1; r=$?
+[ $r = 0 ] && grep -q 'peers: 2' "$T/out" && ok "python3 check-pod-peers" || no "python3 check-pod-peers rc=$r"
+# #2869: a spaced POD_SSH reaches the beat as one value
+rm -f "$T/ssh.log"
+POD_PEERS=$T/peers POD_SELF=n1 POD_SSH="$T/ssh -o X=1" "$D/pod-beat" 2>"$T/err"; r=$?
+[ $r = 0 ] && [ -s "$T/ssh.log" ] && ok "spaced POD_SSH" || no "spaced POD_SSH rc=$r $(cat "$T/err")"
 exit $fail

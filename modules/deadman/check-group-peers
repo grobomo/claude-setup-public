@@ -2,7 +2,7 @@
 """check-group-peers (#2803): is this node's group peers file sane?
 
 group-beat exits 0 in silence with no peers file, so a node that beats to nobody
-looks fine to itself (wiki/plans/pod-choke-points.md, entry 3). This prints
+looks fine to itself (wiki/plans/watch-group-choke-points.md, entry 3). This prints
 "peers: N (a, b, c)" and exits 0, or prints one line on stderr and exits 1 when
 the file (GROUP_PEERS) is missing, empty, has a line group_peers() would drop, or
 does not list GROUP_SELF. Parsing is deadman-check's own group_peers() (imported).
