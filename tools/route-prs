@@ -40,9 +40,10 @@
 #   #1610: reused while updatedAt and head are unchanged (5 min max,
 #   STATE_DIR/route-prs-ask.json; ROUTE_PRS_ASK_TTL): 0 calls.
 # #3040: a commit newer than the send-back answers it only if the
-#   latest fix run (routes.db fixes.last; ROUTE_DB) started after the
-#   send-back and the commit is newer than that run's start (it
-#   pushed). No fixes row: the commit-date rule alone.
+#   fix run (routes.db fix_starts + fixes.last; ROUTE_DB) started after
+#   the send-back and the commit is newer than that run's start (it
+#   pushed). #3062: any such run counts, not only the newest. No
+#   start rows: the commit-date rule alone.
 # sent_back (#1575): a manager change request newer than the last
 #   real commit exists (as changes, but also when the worker body
 #   answers it or an .ok file crossed it): the router keeps the PR
@@ -341,22 +342,30 @@ def ask(x):
     if r and approved(x, r[1]):
         return None
     return tuple(r) if r else None
-def fix_run_start(url):
-    """#3040: epoch start of the latest fix run on this PR
-    (routes.db fixes.last, read-only), 0 if unknown."""
+def fix_run_starts(url):
+    """#3062: epoch starts of the fix runs of this PR (routes.db
+    fix_starts, last 20, plus the older fixes.last), read-only; [] if
+    unknown."""
     import sqlite3
     f = os.environ.get("ROUTE_DB") or os.path.join(state_dir(), "routes.db")
     if not url or not os.path.exists(f):
-        return 0
+        return []
+    out = []
     try:
         c = sqlite3.connect("file:%s?mode=ro" % f, uri=True, timeout=2)
         try:
             r = c.execute("SELECT last FROM fixes WHERE pr=?", (url,)).fetchone()
+            out.append(int(r[0] or 0) if r else 0)
+            try:
+                out += [int(x[0] or 0) for x in c.execute(
+                    "SELECT at FROM fix_starts WHERE pr=?", (url,))]
+            except sqlite3.Error:  # table not made yet (old db)
+                pass
         finally:
             c.close()
-        return int(r[0] or 0) if r else 0
     except (sqlite3.Error, ValueError, TypeError):
-        return 0
+        pass
+    return [x for x in out if x]
 def ask_reads(x):
     """(body, epoch) of the newest change request after the last non-merge commit, or None.
     #1575: also sets FLAGS[number]: sent_back (such a request exists,
@@ -408,12 +417,13 @@ def ask_reads(x):
         # newer than it and, if a fixes row exists, that run started
         # after the send-back and the commit is newer than that start
         # (the run pushed). Else still sent back. No row: dates alone.
-        started = fix_run_start(x.get("url"))
+        # #3062: any start after the send-back with a commit after it
+        starts = fix_run_starts(x.get("url"))
         def answered(t):
             if ref <= t:
                 return False
-            return not started or (started > t.timestamp()
-                                   and ref.timestamp() > started)
+            return not starts or any(
+                s > t.timestamp() and ref.timestamp() > s for s in starts)
         hits = [h for h in hits if not answered(h[0])]
         if not hits:
             return None
