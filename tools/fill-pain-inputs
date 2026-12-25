@@ -8,7 +8,10 @@
 # This tool runs a producer only when its input is stale, then writes the
 # output to $PAIN_INPUTS_DIR/NAME (temp file + rename, mode 0644). A producer
 # that fails (non-zero, timeout, no output file made) leaves the old file and
-# its stamp alone and does not stop the other producers. A missing producer is
+# its stamp alone and does not stop the other producers; the FAIL line holds
+# the exit code and the last stderr line (200 chars). Exit 3 means "no source
+# for this input now": it prints SKIP NAME: LAST, keeps the old file, and is
+# not a failure (exit stays 0). A missing producer is
 # skipped (not built yet). A last-run stamp per input is kept in
 # $PAIN_INPUTS_DIR/.stamps/NAME (its mtime); after a run the heartbeat file
 # $PAIN_INPUTS_DIR/.heartbeat is touched, whatever the producers did.
@@ -94,14 +97,21 @@ while read -r name max pname key; do
     fi
   fi
   tmp=$(mktemp "$inputs/.$name.XXXXXX") || { rc=1; continue; }
-  if timeout 60 "$p" >"$tmp" 2>/dev/null </dev/null && pick_key "$tmp" "$key"; then
+  err=$(mktemp "$inputs/.$name.err.XXXXXX") || { rm -f "$tmp"; rc=1; continue; }
+  timeout 60 "$p" >"$tmp" 2>"$err" </dev/null; prc=$?
+  last=$(grep -v '^[[:space:]]*$' "$err" | tail -n 1 | cut -c1-200)
+  rm -f "$err"
+  if [ "$prc" = 3 ]; then
+    rm -f "$tmp"; echo "SKIP $name: ${last:-no stderr}"; continue
+  fi
+  if [ "$prc" = 0 ] && pick_key "$tmp" "$key"; then
     if chmod 0644 "$tmp" && mv -f "$tmp" "$out" && touch "$stamp"; then
       echo "filled $name"
     else
       rm -f "$tmp"; echo "FAIL $name: write"; rc=1
     fi
   else
-    rm -f "$tmp"; echo "FAIL $name: producer failed"; rc=1
+    rm -f "$tmp"; echo "FAIL $name: producer failed (exit $prc): ${last:-no stderr}"; rc=1
   fi
 done <<<"$TABLE"
 touch "$inputs/.heartbeat"
