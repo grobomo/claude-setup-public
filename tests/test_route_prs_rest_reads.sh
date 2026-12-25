@@ -116,5 +116,13 @@ t "Q3 a new summaries comment -> a new ask (new ask_at)" \
   '[ "$(fld changes)" = True ] && [ "$(fld ask_at)" -gt "$A1" ]'
 co 2026-12-15T04:00:00Z false >"$T/k.jsonl"; run
 t "Q4 a push after it -> no changes" '[ "$(fld changes)" = False ]'
+# #3032: only the owner's Reddit comments count
+co 2026-12-15T01:00:00Z false >"$T/k.jsonl"
+cm bob 2026-12-15T02:00:00Z "$SUMC" >"$T/c.jsonl"; run
+t "Q5 a stranger's summaries -> no changes" '[ "$(fld changes)" = False ]'
+cm me 2026-12-15T02:00:00Z "$SUMC" >"$T/c.jsonl"
+cm bob 2026-12-15T02:30:00Z "Reddit: no change" >>"$T/c.jsonl"; run
+t "Q6 a stranger's 'no change' -> still changes" \
+  '[ "$(fld changes)" = True ]'
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

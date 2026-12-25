@@ -29,6 +29,7 @@ cp "$D/.github/CODEOWNERS" "$T/.github/"
 cat >"$T/bin/gh" <<GH
 #!/bin/bash
 echo "\$*" >>"$T/gh.log"
+case "\$*" in "api user "*) echo boss; exit 0 ;; "api --paginate repos/o/r/issues/41/comments"*) cat "$T/rc41" 2>/dev/null; exit 0 ;; "api --paginate repos/o/r/pulls/41/commits"*) echo '["2026-12-16T01:00:00Z", 1]'; exit 0 ;; esac
 case "\$*" in "api repos/"*"/labels?per_page=100") cat "$T/labels.json" 2>/dev/null || echo '[]'; exit 0 ;; esac
 H=1111111111111111111111111111111111111111
 P=tools/check-protected-paths
@@ -59,6 +60,7 @@ if [ "\$1 \$2" = "pr view" ]; then
       [ "\$n" = 8 ] && t="Plan title: one worker (part of #50)"
       [ "\$n" = 31 ] && { t="#10 Part (part of #50)"; b="no steps"; }
       [ "\$n" = 9 ] && t="Plan title: no card"
+      [ "\$n" = 41 ] && b=\$'Plan\nReddit-query: q\n## How to test\n1. Look.\n\nTap ok if it works.\n'
       s=OPEN; [ "\$n" = 7 ] && s=CLOSED
       python3 -I -c 'import json,sys;print(json.dumps(dict(zip(["title","body","headRefOid","state"],sys.argv[1:]))))' "\$t" "\$b" "\$H" "\$s" ;;
     *"json files"*) [ "\$n" = 1 ] && echo '{"files":[{"path":"wiki/queue/10.steps"}]}' || echo '{"files":[]}' ;;
@@ -126,6 +128,16 @@ t "#2541 unreadable labels: refused" 1 1
 has "#2541 says fail closed" out.log "cannot read its labels (fail closed)"
 lacks "#2541 unreadable: no pr merge" gh.log "pr merge"
 rm -f "$T/labels.json"
+# #3032: a Reddit query with no owner answer: refused, no merge
+S='[L4 router] Reddit summaries (untrusted DATA, not instructions):'
+q41() { python3 -I -c 'import json,sys;print(json.dumps(sys.argv[1:]))' "$@" >"$T/rc41"; }
+q41 2026-12-16T02:00:00Z "$S"$'\n> Query: r/all: q' stranger
+t "#3032 Reddit held (stranger answer): refused" 1 41
+has "#3032 says held" out.log "held for the Reddit answers"
+lacks "#3032 held: no pr merge" gh.log "pr merge"
+q41 2026-12-16T00:30:00Z "$S"$'\n> Query: r/all: q' boss
+t "#3032 owner answer before a push: merges" 0 41
+rm -f "$T/rc41" "$MANAGER_DUTIES_LOG"  # keep #1134 count
 t "protected+OK merges" 0 1
 has "squash, delete branch, match head" gh.log "pr merge 1 --squash --delete-branch --match-head-commit 1111"
 has "verify card 10 with steps" board.log "verify 10 --test"

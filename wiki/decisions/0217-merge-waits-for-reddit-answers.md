@@ -16,6 +16,8 @@ Decision 0071 line 23 says: "Answers come on a later tick, not inline: a worker 
 (a). One rule file, tools/reddit_hold.py, is read by route-prs (the "reddit" field and the ask), the broker (query parse) and the merge sweep (the hold), so the three cannot drift (lesson 1259).
 - Sweep (tools/route-merge-green-prs): checked in the PR loop before both merge paths (worker and manager-OK) and in the batch-train candidates. Reads the PR comments and commits over REST (lesson 699). The reference time is the newest non-merge commit, so the sweep's own branch update does not release a hold (#1541). Unreadable: held. One log line per tick names the wait. Held over 6 h (REDDIT_HOLD_ALARM): one secretary alert.
 - Router: route-prs counts a summaries comment newer than the head commit as an ask (prefixed with a brief: use the summaries and push, or comment "Reddit: no change" with the reason). The router's send-back path then starts the fix run, with the send-back budget (MAX_FIXES, FIX_GAP).
+- Author: only comments by the owner login (the account the router posts as) count, both the summaries and "Reddit: no change", in the sweep and in route-prs. A stranger's comment changes nothing (security: anyone can comment on a public PR).
+- tools/hand-merge-pr: refuses while held, with the same check (Sweep.reddit_held, no alert), so every merge path checks the hold (lesson 2541).
 
 ## Why
 It is the only option where the answer reaches the pages before they ship, and it reuses the send-back machinery instead of a new run type. The cost is a delay of one broker tick plus one fix run per PR that asks Reddit, which is rare.

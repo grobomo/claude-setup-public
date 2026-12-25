@@ -1346,6 +1346,18 @@ class Sweep:
         if rc not in (0, 1):
             log(f"PR {n}: carry-pr-ok failed (rc {rc}); old behaviour")
 
+    def reddit_owner(self):
+        """#3032: the owner login (ROUTE_OWNER, else gh api user),
+        cached. Unreadable: ValueError, so reddit_held holds."""
+        me = getattr(self, "_reddit_me", "") or env("ROUTE_OWNER", "")
+        if not me:
+            rc, out = call(self.gh, "api", "user", "--jq", ".login")
+            me = out.strip() if rc == 0 else ""
+        if not me:
+            raise ValueError("owner login unreadable")
+        self._reddit_me = me
+        return me
+
     def reddit_held(self, pr):
         """#3032 (decision 0217): True (one log line) while a PR whose
         body has "Reddit-query:" lines waits for the broker answer, or
@@ -1360,7 +1372,7 @@ class Sweep:
             return False
         rc, cs = call(self.gh, "api", "--paginate",
                       f"repos/{self.repo}/issues/{n}/comments?per_page=100",
-                      "--jq", ".[] | [.created_at, .body] | @json")
+                      "--jq", ".[] | [.created_at, .body, .user.login] | @json")
         rk, ks = call(self.gh, "api", "--paginate",
                       f"repos/{self.repo}/pulls/{n}/commits?per_page=100",
                       "--jq", ".[] | [.commit.committer.date, (.parents | length)] | @json")
@@ -1369,7 +1381,12 @@ class Sweep:
                 raise ValueError("gh rc")
             ep = lambda t: datetime.datetime.fromisoformat(
                 t.replace("Z", "+00:00")).timestamp()
-            com = [(ep(t), b or "") for t, b in (json.loads(x) for x in cs.split("\n") if x.strip())]
+            # #3032: only the owner's comments count (the router
+            # posts summaries as the owner); a stranger's "Reddit
+            # summaries" or "Reddit: no change" changes nothing.
+            me = Sweep.reddit_owner(self)  # self may be a stub
+            com = [(ep(t), b or "") for t, b, u in (json.loads(x) for x in cs.split("\n") if x.strip())
+                   if u == me]
             kk = [json.loads(x) for x in ks.split("\n") if x.strip()]
             own = [ep(t) for t, np in kk if np < 2] or [ep(t) for t, _ in kk]
             why = reddit_hold.wait(pr.get("body"), com, max(own) if own else 0)

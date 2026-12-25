@@ -356,8 +356,10 @@ def ask_reads(x):
                (m.get("body") or "").lstrip().startswith(OK_PREFIX)]
         # #3032: a router "Reddit summaries" comment is an ask too (a
         # fix run uses it), unless a later "Reddit: no change" answers it
+        # Owner only: a stranger comment changes nothing.
         noch = [when(m.get("at")) for m in ms
-                if reddit_hold.is_no_change(m.get("body"))]
+                if reddit_hold.is_no_change(m.get("body"))
+                and m.get("login") == owner()]
         ms = [m for m in ms if asks(m.get("body")) or (
               reddit_hold.is_summary(m.get("body"))
               and not any(t > when(m.get("at")) for t in noch))]

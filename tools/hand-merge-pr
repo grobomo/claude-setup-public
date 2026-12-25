@@ -69,6 +69,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import types
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from atomic_write import write_atomic  # noqa: E402
@@ -563,6 +564,14 @@ def check_and_merge(sweep, gh, n, pr, tok=None, sec="", guard=None):
     held = card_blocked.refusal(pr.get("title"), gh)  # #2541
     if held:
         print(f"not merged: {held}", file=sys.stderr)
+        return 1
+    # #3032 (decision 0217): the sweep's Reddit hold, same reads and
+    # rules (owner comments only; unreadable: held). dry: no alert.
+    stub = types.SimpleNamespace(gh=gh, repo=env("PR_REPO", ""), seen={},
+                                 sec=sec, dry=True)
+    if sweep.Sweep.reddit_held(stub, {"number": n, "body": pr.get("body")}):
+        print("not merged: held for the Reddit answers (#3032; see the"
+              " merge-sweep line above)", file=sys.stderr)
         return 1
     rc, out = run(gh, "pr", "merge", n, "--squash", "--delete-branch",
                   "--match-head-commit", pr["headRefOid"], *repo_args())

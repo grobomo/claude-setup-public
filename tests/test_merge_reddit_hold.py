@@ -35,6 +35,8 @@ def call(cmd, *a, timeout=300):
         return W["rc"], "\n".join(json.dumps(c) for c in W["comments"])
     if "/commits" in p:
         return 0, "\n".join(json.dumps(c) for c in W["commits"])
+    if a[:2] == ("api", "user"):
+        return 0, "me\n"
     if a[:2] == ("pr", "list"):
         return 0, json.dumps(W["list"])
     return 1, ""
@@ -55,7 +57,8 @@ def chk(name, ok):
 
 
 def setw(comments, commit="2026-12-20T01:00:00Z"):
-    W["comments"] = comments
+    # [t, body] is the owner's comment; [t, body, login] sets the author
+    W["comments"] = [c if len(c) > 2 else list(c) + ["me"] for c in comments]
     W["commits"] = [[commit, 1], ["2026-12-20T09:00:00Z", 2]]  # merge commit last
 
 
@@ -89,6 +92,14 @@ setw([["2026-12-20T01:30:00Z", "Reddit: no change"],
 chk("H7 'no change' before the answer does not count", held())
 chk("H8 no query line -> not held, no gh call",
     (CALLS.clear() or not held(body="Plan only")) and not CALLS)
+setw([["2026-12-20T02:00:00Z", A1, "stranger"],
+      ["2026-12-20T02:01:00Z", A2, "stranger"]],
+     commit="2026-12-20T03:00:00Z")
+chk("S1 a stranger's summaries do not answer -> held",
+    held() and any("waits for the Reddit answer" in x for x in LOGS))
+setw([["2026-12-20T02:00:00Z", A1], ["2026-12-20T02:01:00Z", A2],
+      ["2026-12-20T02:30:00Z", "Reddit: no change", "stranger"]])
+chk("S2 a stranger's 'no change' does not release -> held", held())
 W["rc"] = 1
 chk("H9 comments unreadable -> held", held())
 W["rc"] = 0
