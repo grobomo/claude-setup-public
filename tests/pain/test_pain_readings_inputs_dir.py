@@ -32,7 +32,7 @@ class InputsDir(unittest.TestCase):
         self.put("worker-pr-stale", [])
         # clean inputs for the verdict-only sensors (#3114)
         self.put("bad-post", [])
-        self.put("producer-heartbeat", {})
+        self.put(".heartbeat", {})
         self.put("state-mismatch-board", {"task_line": "", "cards": []})
         self.put("state-mismatch-hub-tasks", {"tasks": []})
 
