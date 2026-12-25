@@ -10,3 +10,12 @@ First step of the pain scorer. No root, no timer.
 Test: `python3 -I tests/pain/test_pain_scorer_chain.py`
 
 Limit: the chain detects edits, not deletion of the last line.
+
+Install drafts (#3107). Nothing here runs as root; a later sudo card applies them.
+
+- `pain-scorer.sysusers.conf`: system user `pain-scorer`, nologin, no password.
+- `pain-scorer.tmpfiles.conf`: state dir `/var/lib/pain-scorer`, mode 0750, owned by `pain-scorer`.
+- `pain-scorer.service`: oneshot unit, `User=pain-scorer`, `NoNewPrivileges=yes`; runs `tick.py` (a later card).
+- `../install-pain-scorer.sh`: root-only copy of the three into /etc; refuses non-root.
+
+Test: `python3 -I tests/pain/test_install_pain_scorer.py`
