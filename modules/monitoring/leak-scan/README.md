@@ -52,6 +52,11 @@ and runs once.
 - False positive: add its fingerprint to the repo's
   `.gitleaksignore` (history) or `tools/scan-allowlist.txt`
   (deny-list), with a comment saying why.
+- Master log (#2924): each finding also writes one line,
+  part `leak`, kind `leak.finding` (level 2, subject = repo);
+  a failed scan writes `leak.scan_error` (level 3). Rules:
+  `modules/pain/master-log-rules/leak.json`. Best effort: a
+  missing `tools/master-log` changes no exit code.
 
 ## Reviewed history (accepted, not rewritten)
 The deny-list checks HEAD only, so old commits are not
@@ -71,5 +76,6 @@ Exit 0 clean, 1 findings, 2 error.
 ## Tests
 
     sh tests/test_scan_all_repos.sh
+    bash tests/test_leak_scan_master_log.sh
 
 Fake repos, scanners and board; no network.

@@ -274,6 +274,23 @@ def post_comment(card, text):
     return r.returncode == 0
 
 
+def master_log(kind, level, subject, msg):
+    """#2924: one master-log line, part leak (rules in
+    modules/pain/master-log-rules/leak.json). Best effort: a missing or
+    failing writer changes nothing (copy of activity_scan.master_log).
+    The writer de-dups repeats by (part, kind, subject)."""
+    cmd = os.environ.get("MASTER_LOG_CMD") or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..", "..",
+        "tools", "master-log")
+    try:
+        subprocess.run([cmd, "add", "leak", kind, str(level), subject,
+                        msg[:200]], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=20)
+    except Exception:  # noqa: BLE001 -- logging is best effort
+        pass
+
+
 def main(argv, scan_fn=scan, card_fn=None, modes_fn=mode_findings,
          review_fn=review_comment, comment_fn=post_comment):
     args = list(argv)
@@ -298,6 +315,7 @@ def main(argv, scan_fn=scan, card_fn=None, modes_fn=mode_findings,
     except (RuntimeError, OSError, ValueError, KeyError,
             subprocess.SubprocessError) as e:
         print(f"error: {e}", file=sys.stderr)
+        master_log("leak.scan_error", 3, args[0], str(e))
         return 2
     last = os.path.join(cache, "last-report.txt")
     if not report:
@@ -305,6 +323,9 @@ def main(argv, scan_fn=scan, card_fn=None, modes_fn=mode_findings,
             os.remove(last)
         print("clean")
         return 0
+    for r in report:  # subject = repo, the text before the first ':'
+        master_log("leak.finding", 2, r.split(":", 1)[0].strip()
+                   or "unknown", r)
     text = "\n".join(report)
     print(f"{len(report)} finding(s):\n{text}")
     old = open(last).read() if os.path.exists(last) else None
