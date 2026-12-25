@@ -70,6 +70,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `check-steps-pins`: pinned python files may import only pinned repo modules
 - `check-test-env-leaks`: find tests whose result depends on inherited env
 - `check-test-tool-copies`: a test that copies a tool must copy what it imports
+- `check-wiki-code-width`: fail on a wiki code line over 38 columns
 - `check-wiki-links.py`: every wiki page is indexed and every relative link exists
 - `check-wiki-numbers`: fail when two records share a number prefix
 - `check-workflow-images`: fail if a CI workflow pulls an image from Docker Hub
@@ -80,6 +81,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `claim-gate`: the evidence gate for shell posters
 - `claim_gate.py`: the evidence gate on GitHub replies, for Python posters
 - `claude-unattended`: old path, forwards to modules/claude/lock/claude-unattended
+- `close-duplicate-hub-cases`: close repeated open hub cases (dry run by default)
 - `collect-deploy-evidence`: one evidence file for a deploy card
 - `count-transcript-friction`: count hook blocks and error streaks in transcripts
 - `create-pod-beat-comments`: make the pod-watch beat comments, one per node (#2838)
@@ -119,6 +121,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 
 - `hand-merge-pr`: the manager's merge of a protected-path PR
 - `heal-user-manager`: probe the systemd user manager and repair its one known failure without sudo
+- `import-board-to-hub`: the day-1 board import into the hub, in one run
 - `install-shellcheck`: put the one pinned shellcheck into a folder
 - `inventory-timers`: read-only list of every timer unit in the repo with owner, mark and last run
 - `keep-output`: run a command and save its output as a file to cite as evidence
@@ -137,6 +140,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `log-server-change`: add one row to the server changelog repo
 - `major_digest_rules.py`: the rule table of what counts as a major event
 - `manager-off`: stop claude-wake from starting the manager for a while
+- `mark-hub-late-read`: mark deadline-late hub messages read
 - `measure-batch-ratio`: the merge batch train's landed/built ratio as JSON
 - `measure-cards-with-pr`: cards moved to Now per hour and the share that opened a PR
 - `measure-ci-per-merge`: CI minutes per merge
@@ -190,6 +194,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `retarget-stacked-prs`: point stacked worker PRs at main once their base PR is merged
 - `review-worker-pr`: an automatic review of a worker's PR
 - `route-act`: board and GitHub side effects for the router
+- `route-start-park`: park a stale dirty checkout before route-start
 - `route_admission.py`: RAM admission control for the router
 - `route-cards-to-workers`: give each idle worker its next card
 - `route-if-run-ended`: start a router pass as soon as a local worker run ends
@@ -226,6 +231,11 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `silent-watch`: flag a silent worker run early
 - `sketch-draw`: draw a sketch one shape at a time
 - `snap-live-app`: screenshot the live comms-app and run the UX checks
+- `spike-claude-p-caps`: spike: which run caps `claude -p` enforces
+- `spike-claude-p-handoff`: spike: can a hook trigger the handoff under `claude -p`
+- `spike-claude-p-hooks`: spike: which hooks fire under `claude -p`
+- `spike-claude-p-in-unit`: spike: `claude -p` login kept in a memory-limited unit
+- `spike-claude-p-memory-scope`: spike: per-run memory scope under `claude -p`
 - `steps-to-pending`: move a card with a steps file on main to Pending approval
 - `stop-all-claude`: stop or resume every Claude on the server
 - `summarize-cpu-load`: load against Claude sessions and test runs
