@@ -3,12 +3,26 @@
 # modules/pain/apply-master-log-rules on the master log, so level 2-4
 # lines become pain (tools/pain-raise). MASTER_LOG_OFF=1: the tool raises nothing
 # but moves its cursor, so turning it back on replays nothing.
-# flock -n keeps two runs from overlapping. Always exits 0: a failed
+# #3081: the clock only LAUNCHES the pass (under 10 s), like secretary (#3077): it starts
+# a transient systemd user unit that runs this file with --pass. A unit still running ->
+# "skipped, still running", exit 0. SYSTEMD_RUN and SYSTEMCTL override the binaries
+# (tests). RuntimeMaxSec (280) is a backstop for a hung pass.
+# --pass: flock -n keeps two runs from overlapping. Always exits 0: a failed
 # pain-raise is retried by nobody here, but must not fail the shared tick
 # (the tool saves its cursor and prints the failed seq on stderr).
 here=$(cd "$(dirname "$0")" && pwd)
-mkdir -p "$HOME/.cache" || exit 0
-exec 9>"$HOME/.cache/run-master-log-rules.lock" || exit 0
-flock -n 9 || exit 0
-python3 -I "$here/../../pain/apply-master-log-rules" >/dev/null
+if [ "${1:-}" = --pass ]; then
+  mkdir -p "$HOME/.cache" || exit 0
+  exec 9>"$HOME/.cache/run-master-log-rules.lock" || exit 0
+  flock -n 9 || exit 0
+  python3 -I "$here/../../pain/apply-master-log-rules" >/dev/null
+  exit 0
+fi
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+unit=run-master-log-rules-pass
+if "${SYSTEMCTL:-systemctl}" --user -q is-active "$unit.service" 2>/dev/null; then
+  echo "run-master-log-rules: skipped, still running"
+  exit 0
+fi
+"${SYSTEMD_RUN:-systemd-run}" --user -q --collect --unit="$unit" --setenv=PATH --property=RuntimeMaxSec="${MASTER_LOG_RULES_MAX_SEC:-280}" /bin/bash "$here/run-master-log-rules" --pass
 exit 0
