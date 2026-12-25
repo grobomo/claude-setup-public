@@ -51,6 +51,24 @@ HANDOFF_SCHEMA = {
     "required": ["status", "summary"],
 }
 POLL = 0.1
+MASTER_LOG = os.environ.get("RUN_TASK_MASTER_LOG") or os.path.join(
+    HERE, "..", "..", "tools", "master-log")
+
+
+def mlog(kind, subject, msg, level=1):
+    """Best effort master-log line (#2938, part of #1728): part=jobs.
+    Any error (tool missing, broken, disk) is ignored: the master log
+    must never change a run's exit code."""
+    try:
+        import importlib.machinery
+        import importlib.util
+        loader = importlib.machinery.SourceFileLoader("master_log", MASTER_LOG)
+        mod = importlib.util.module_from_spec(
+            importlib.util.spec_from_loader("master_log", loader))
+        loader.exec_module(mod)
+        mod.add("jobs", kind, level, subject, msg)
+    except (Exception, SystemExit):  # a broken tool may sys.exit on load
+        pass
 
 
 def load_role(roles_dir, role):
@@ -193,6 +211,19 @@ def stop_run(p, grace=5):
 
 
 def main(argv=None):
+    """Run once; a started run ends with job.done (exit 0) or job.failed."""
+    run = {}
+    rc = run_once(argv, run)
+    if run.get("subject"):
+        if rc == 0:
+            mlog("job.done", run["subject"], "run %s done" % run["id"])
+        else:
+            mlog("job.failed", run["subject"], "run %s failed: %s" % (
+                run["id"], run.get("reason") or "exit %s" % rc), 2)
+    return rc
+
+
+def run_once(argv, run):
     ap = argparse.ArgumentParser()
     for k in ("task", "lease", "role", "sock", "run_dir"):
         ap.add_argument("--" + k.replace("_", "-"), required=True)
@@ -234,6 +265,8 @@ def main(argv=None):
                     worker=bool(worker))
     p = subprocess.Popen(build_argv(role, text, settings, worker, env), env=env, stdout=subprocess.PIPE,
                          stderr=errf, start_new_session=True, text=True)
+    run.update(subject="%s:%s" % (a.role, a.task), id=run_id)
+    mlog("job.started", run["subject"], "run %s started" % run_id)
     hb = heartbeat.Heartbeat(a.sock, a.token, a.lease, a.task, ttl, a.run_dir,
                              every=a.heartbeat_every)
     hb.start()
@@ -266,6 +299,7 @@ def main(argv=None):
     tail = errf.read()[-2000:]
     errf.close()
 
+    run["reason"] = reason
     if handoff is None:
         print("run-task: run %s failed: %s" % (run_id, reason), file=sys.stderr)
     try:
