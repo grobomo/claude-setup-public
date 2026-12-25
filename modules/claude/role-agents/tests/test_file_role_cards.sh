@@ -70,7 +70,7 @@ check("secretary queued one role item",
 check("labels: role:ci, manager, allowed kept, unknown dropped",
       "--label role:ci --label manager --label ci" in adds()[0]
       and "bogus" not in adds()[0])
-lbl_args = "-R o/board --force -d Role agent card (file-role-cards.py)"
+lbl_args = "-R o/board -d Role agent card (file-role-cards.py)"
 check("every passed label created once in the board repo, role:ci first (#3002)",
       open(t + "/fake/gh").read().splitlines()
       == ["label create " + lb + " " + lbl_args for lb in ("role:ci", "manager", "ci")])
