@@ -20,7 +20,7 @@ past-due: minutes from now to the nearest pending due_at in PAIN_DEADLINES_FILE
 Verdict-only (#3114): bad-post, producer-heartbeat and state-mismatch have
 no limit. Each sensor script runs read only (no PAIN_RAISE) on its inputs
 (env var, else PAIN_INPUTS_DIR via verify.input_env; producer-heartbeat:
-PAIN_HEARTBEAT_FILE, else PAIN_INPUTS_DIR/producer-heartbeat, its mtime is
+PAIN_HEARTBEAT_FILE, else verify.heartbeat_path: PAIN_INPUTS_DIR/.heartbeat, its mtime is
 the reading). Exit 0 = clean; nonzero with stdout = pain; nonzero and silent
 = bad input. Stored with margin null and verdict; stale or bad input stores
 verdict null (streak to 0) and exits 1. Neither input set: skipped.
@@ -140,7 +140,7 @@ def verdict_env(name):
     if not inputs:
         raise NotConfigured()
     if name == "producer-heartbeat":
-        env["PAIN_HEARTBEAT_FILE"] = os.path.join(inputs, "producer-heartbeat")
+        env["PAIN_HEARTBEAT_FILE"] = verify.heartbeat_path(inputs)
         return env
     add, why = verify.input_env(name, inputs)
     if add is None:

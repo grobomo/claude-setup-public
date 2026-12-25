@@ -53,10 +53,21 @@ INPUT_FILES = {
 }
 
 
+HEARTBEAT_NAME = ".heartbeat"  # tools/fill-pain-inputs touches it after each run
+
+
+def heartbeat_path(inputs_dir):
+    """PAIN_HEARTBEAT_FILE, else INPUTS_DIR/.heartbeat (#3126). No age check:
+    the producer-heartbeat sensor judges the age itself."""
+    return os.environ.get("PAIN_HEARTBEAT_FILE") or os.path.join(inputs_dir, HEARTBEAT_NAME)
+
+
 def input_env(name, inputs_dir, now=None):
     """(env additions, None) when every input of the sensor is fresh, else (None, why)."""
     now = time.time() if now is None else now
     env = {"PAIN_MEMINFO_FILE": os.environ.get("PAIN_MEMINFO_FILE") or "/proc/meminfo"}
+    if name == "producer-heartbeat":
+        env["PAIN_HEARTBEAT_FILE"] = heartbeat_path(inputs_dir)
     for var, fname, max_age in INPUT_FILES.get(name, []):
         path = os.path.join(inputs_dir, fname)
         try:

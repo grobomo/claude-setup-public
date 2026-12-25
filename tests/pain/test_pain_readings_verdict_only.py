@@ -27,7 +27,7 @@ class VerdictOnly(unittest.TestCase):
                     "PAIN_INPUTS_DIR": self.inp,
                     "PAIN_RAISE": "1", "PAIN_CMD": "/bin/false"}
         self.put("bad-post", [])
-        self.put("producer-heartbeat", {})
+        self.put(".heartbeat", {})
         self.put("state-mismatch-board", {"task_line": "", "cards": []})
         self.put("state-mismatch-hub-tasks", {"tasks": []})
 
@@ -70,7 +70,7 @@ class VerdictOnly(unittest.TestCase):
         self.assertEqual(self.rec("state-mismatch")["clean_runs"], 3)
 
     def test_heartbeat_old_is_pain(self):
-        self.age("producer-heartbeat", 3600)
+        self.age(".heartbeat", 3600)
         self.run_tool()
         self.assertEqual(self.rec("producer-heartbeat")["verdict"], "pain")
 
