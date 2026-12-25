@@ -1,7 +1,10 @@
 """Store of pain sensor readings (#3054, part of #1728).
 
-One JSON file per sensor in PAIN_REWARDS_DIR (default /run/pain-rewards),
-a directory of its own: never inside the responder state dir. A reading:
+One JSON file per sensor in PAIN_REWARDS_DIR when set, else
+$XDG_STATE_HOME (default ~/.local/state)/claude-setup/pain-readings,
+mode 0700 (decision 0227). /run/pain-rewards belongs to the scorer
+alone (0222); the main user never writes it. Never inside the
+responder state dir. A reading:
 sensor, value, limit, margin, unit, checked_at.
 
 margin is signed and always "room left": positive = healthy, zero or
@@ -16,12 +19,25 @@ clean_runs counts clean runs in a row and drops to 0 on pain or stale.
 """
 import json, os, tempfile, time
 
-DEFAULT_DIR = "/run/pain-rewards"
+DEFAULT_SUBDIR = "claude-setup/pain-readings"
 STALE_SECS = 900
 
 
 def rewards_dir():
-    return os.environ.get("PAIN_REWARDS_DIR") or DEFAULT_DIR
+    env = os.environ.get("PAIN_REWARDS_DIR")
+    if env:
+        return env
+    base = os.environ.get("XDG_STATE_HOME") or os.path.join(
+        os.path.expanduser("~"), ".local", "state")
+    return os.path.join(base, DEFAULT_SUBDIR)
+
+
+def _makedir(d, explicit):
+    if explicit or os.environ.get("PAIN_REWARDS_DIR"):
+        os.makedirs(d, exist_ok=True)
+    else:
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        os.chmod(d, 0o700)
 
 
 def margin(value, limit, floor=True):
@@ -75,7 +91,7 @@ def write_verdict(sensor, verdict, checked_at=None, directory=None, now=None):
     if verdict not in ("clean", "pain", None):
         raise ValueError("bad verdict")
     d = directory or rewards_dir()
-    os.makedirs(d, exist_ok=True)
+    _makedir(d, directory)
     when = checked_at if checked_at is not None else int(time.time())
     now = now if now is not None else int(time.time())
     stale = verdict is None or now - when > STALE_SECS
@@ -91,7 +107,7 @@ def write_reading(sensor, value, limit, unit, floor=True, checked_at=None, direc
     """Store one reading atomically; returns the stored dict."""
     _check_name(sensor)
     d = directory or rewards_dir()
-    os.makedirs(d, exist_ok=True)
+    _makedir(d, directory)
     when = checked_at if checked_at is not None else int(time.time())
     now = now if now is not None else int(time.time())
     stale = bool(stale) or now - when > STALE_SECS

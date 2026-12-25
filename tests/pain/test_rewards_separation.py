@@ -15,9 +15,6 @@ ALLOW = {
     ("modules/pain/rewards.py", None),
     # The one writer of readings; runs as its own step, not the responder.
     ("tools/write-pain-readings", None),
-    # Clock job passes the store path to the writer step only.
-    ("modules/clock/user-jobs-fast.d/pain-restarts",
-     "export PAIN_REWARDS_DIR=/run/pain-rewards"),
     # The writer of predict.* lines (#3102); it never reads rewards.
     ("modules/pain/predict.py", None),
     # Root installer creates /run/pain-rewards and checks its owner;
