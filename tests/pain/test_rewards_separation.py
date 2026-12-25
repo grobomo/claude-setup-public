@@ -20,8 +20,8 @@ ALLOW = {
      "export PAIN_REWARDS_DIR=/run/pain-rewards"),
     # The writer of predict.* lines (#3102); it never reads rewards.
     ("modules/pain/predict.py", None),
-    # Installer: stats owner and mode of the store dir only; it never
-    # reads rewards (#3115). Exact lines, so a new read still fails.
+    # Root installer creates /run/pain-rewards and checks its owner;
+    # it never reads the store. Exact lines, so a new read still fails.
     ("modules/pain/install-pain-scorer.sh",
      "# the owner check of /run/pain-rewards runs too)."),
     ("modules/pain/install-pain-scorer.sh",
