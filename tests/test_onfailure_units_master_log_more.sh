@@ -4,16 +4,19 @@ set -u
 R=$(cd "$(dirname "$0")/.." && pwd)
 fail=0
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+# %h -> fake home whose claude-setup is this repo; no path
+# rewrite, so a wrong unit path fails (#2928).
+H="$T/fakehome"; mkdir -p "$H"; ln -s "$R" "$H/claude-setup"
 for pair in "modules/monitoring/security-checks/security-checks-failed.service security-checks.service" \
   "modules/monitoring/ssh-login-alert/login-alerts-failed.service login-alerts.service"; do
   # shellcheck disable=SC2086 # split on purpose
   set -- $pair; f="$R/$1"; unit=$2
   lg=$(grep -nE '^ExecStart=(/usr/bin/logger|/bin/sh -c .echo)' "$f" | cut -d: -f1)
-  ml=$(grep -n '^ExecStart=-%h/claude-setup-public/tools/master-log add jobs job.failed 1 ' "$f" | cut -d: -f1)
+  ml=$(grep -n '^ExecStart=-%h/claude-setup/tools/master-log add jobs job.failed 1 ' "$f" | cut -d: -f1)
   if [ -z "$lg" ] || [ -z "$ml" ] || [ "$ml" -le "$lg" ]; then
     echo "FAIL $1: need logger/echo line then '-' master-log line"; fail=1; continue
   fi
-  cmd=$(sed -n "${ml}p" "$f" | sed 's/^ExecStart=-//; s#%h/claude-setup-public#'"$R"'#')
+  cmd=$(sed -n "${ml}p" "$f" | sed 's/^ExecStart=-//; s#%h#'"$H"'#')
   d="$T/$unit"; mkdir -p "$d"
   MASTER_LOG_DIR="$d" MASTER_LOG_JOURNAL=0 eval "$cmd" || { echo "FAIL $1: command failed"; fail=1; continue; }
   n=$(wc -l < "$d/master.jsonl")

@@ -4,12 +4,15 @@ set -u
 R=$(cd "$(dirname "$0")/../../../.." && pwd)
 f="$R/modules/monitoring/cleanups/cleanups-failed.service"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+# %h -> fake home whose claude-setup is this repo; no path
+# rewrite, so a wrong unit path fails (#2928).
+H="$T/fakehome"; mkdir -p "$H"; ln -s "$R" "$H/claude-setup"
 lg=$(grep -n '^ExecStart=/bin/sh -c .logger' "$f" | cut -d: -f1)
-ml=$(grep -n '^ExecStart=-%h/claude-setup-public/tools/master-log add jobs job.failed 1 cleanups.service ' "$f" | cut -d: -f1)
+ml=$(grep -n '^ExecStart=-%h/claude-setup/tools/master-log add jobs job.failed 1 cleanups.service ' "$f" | cut -d: -f1)
 if [ -z "$lg" ] || [ -z "$ml" ] || [ "$ml" -le "$lg" ]; then
   echo "FAIL: need logger line then '-' master-log line"; exit 1
 fi
-cmd=$(sed -n "${ml}p" "$f" | sed 's/^ExecStart=-//; s#%h/claude-setup-public#'"$R"'#')
+cmd=$(sed -n "${ml}p" "$f" | sed 's/^ExecStart=-//; s#%h#'"$H"'#')
 mkdir -p "$T/home"
 HOME="$T/home" XDG_STATE_HOME="$T/state" MASTER_LOG_JOURNAL=0 eval "$cmd" || { echo "FAIL: command failed"; exit 1; }
 log="$T/state/claude-setup/master-log/master.jsonl"

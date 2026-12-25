@@ -9,12 +9,12 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 fail=0
 lg=$(grep -n '^ExecStart=/bin/sh -c .echo' "$f" | cut -d: -f1)
 # shellcheck disable=SC2016 # literal $HOME on purpose
-ml=$(grep -n '^ExecStart=-/bin/sh -c .exec "$HOME/claude-setup-public/tools/master-log" add jobs job.failed 1 ' "$f" | cut -d: -f1)
+ml=$(grep -n '^ExecStart=-/bin/sh -c .exec "$HOME/claude-setup/tools/master-log" add jobs job.failed 1 ' "$f" | cut -d: -f1)
 if [ -z "$lg" ] || [ -z "$ml" ] || [ "$ml" -le "$lg" ]; then
   echo "FAIL: need echo line then '-' master-log line"; exit 1
 fi
-# Fake home: HOME/claude-setup-public -> this repo.
-mkdir -p "$T/home"; ln -s "$R" "$T/home/claude-setup-public"
+# Fake home: HOME/claude-setup -> this repo (no path rewrite).
+mkdir -p "$T/home"; ln -s "$R" "$T/home/claude-setup"
 cmd=$(sed -n "${ml}p" "$f" | sed 's/^ExecStart=-//')
 HOME="$T/home" MASTER_LOG_DIR="$T/log" MASTER_LOG_JOURNAL=0 \
   eval "$cmd" || { echo "FAIL: command failed"; exit 1; }
