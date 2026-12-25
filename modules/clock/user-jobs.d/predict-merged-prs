@@ -1,0 +1,42 @@
+#!/bin/bash
+# Clock user job (#3123, part of #1728): daily, builds the merged_prs series (merged cards per day, each card once) from the master log and runs modules/pain/predict.py: one predict.merged_prs line a day.
+set -e
+here=$(cd "$(dirname "$0")" && pwd)
+root="$here/../../.."
+st="${XDG_STATE_HOME:-$HOME/.local/state}/claude-setup"
+dir="${MASTER_LOG_DIR:-$st/master-log}"
+day=$(date -u +%F)
+stamp="$st/predict-merged-prs.day"
+mkdir -p "$st"
+[ "$(cat "$stamp" 2>/dev/null)" = "$day" ] && exit 0
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+# prints the series to $tmp; exit 7 = a predict line for today exists
+rc=0
+python3 -I - "$dir" "$day" "$tmp" <<'PY' || rc=$?
+import json, os, sys
+d, day, out = sys.argv[1:4]
+seen, days = set(), {}
+for n in ("master.jsonl.1", "master.jsonl"):
+    try:
+        f = open(os.path.join(d, n), errors="replace")
+    except OSError:
+        continue
+    with f:
+        for line in f:
+            try:
+                r = json.loads(line)
+                k, s, ts = r["kind"], str(r["subject"]), r["ts"][:10]
+            except (ValueError, KeyError, TypeError):
+                continue
+            if k == "predict.merged_prs" and s == day:
+                sys.exit(7)
+            if k == "good.card.merged" and s not in seen:
+                seen.add(s)
+                days[ts] = days.get(ts, 0) + 1
+json.dump([{"day": k, "actual": v} for k, v in sorted(days.items())], open(out, "w"))
+PY
+if [ "$rc" = 7 ]; then echo "$day" > "$stamp"; exit 0; fi
+[ "$rc" = 0 ] || exit "$rc"
+python3 -I "$root/modules/pain/predict.py" --signal merged_prs --series "$tmp" --day "$day" >/dev/null
+echo "$day" > "$stamp"
