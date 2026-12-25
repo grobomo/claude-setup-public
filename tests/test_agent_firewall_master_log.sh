@@ -1,5 +1,6 @@
 #!/bin/bash
 # firewall hook -> master-log: agent-firewall.denied (#2968).
+# shellcheck disable=SC2034,SC2016  # OUT is read inside eval strings
 H=$(cd "$(dirname "$0")/.." && pwd)/modules/agent-firewall/hooks/firewall-pretooluse.py
 ML=$(cd "$(dirname "$0")/.." && pwd)/tools/master-log
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
