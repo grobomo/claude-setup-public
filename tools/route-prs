@@ -89,9 +89,14 @@ R=$(sed -n 's/^PUBLIC_REPO=//p' "$C" 2>/dev/null | tail -1)
 # #836: GH_CALLER names this tool in the gh call log (inline python
 # has no script name); pr list results are cached for a few seconds.
 export GH_CALLER=route-prs
+# #3032: tools/reddit_hold.py holds the Reddit-query rules
+ROUTE_PRS_HERE=$(cd "$(dirname "$0")" && pwd)
+export ROUTE_PRS_HERE
 # shellcheck disable=SC2016
 python3 -I -c '
 import hashlib, json, os, re, subprocess, sys, time
+sys.path.insert(0, os.environ["ROUTE_PRS_HERE"])
+import reddit_hold
 from datetime import datetime
 RED_RUN = {"FAILURE", "TIMED_OUT", "ACTION_REQUIRED",
            "STARTUP_FAILURE"}  # #1390: CANCELLED is not red, see rerun()
@@ -298,6 +303,9 @@ def ask_cache_save():
         os.replace(t, f)
     except (OSError, TypeError):
         pass  # no cache is only slower
+REDDIT_BRIEF = ("Reddit answered your query (#3032). Use the summaries"
+                " below in the pages and push, or post a PR comment"
+                " starting \"Reddit: no change\" with the reason.\n\n")
 OK_PREFIX = "Manager: OK"  # same as guard-protected-merge.py
 def ask(x):
     """#1610: ask_reads(x) (the REST part) reused while the PR is
@@ -346,7 +354,13 @@ def ask_reads(x):
         head = x.get("headRefOid") or ""
         oks = [m for m in ms if head and m.get("sha") == head and
                (m.get("body") or "").lstrip().startswith(OK_PREFIX)]
-        ms = [m for m in ms if asks(m.get("body"))]
+        # #3032: a router "Reddit summaries" comment is an ask too (a
+        # fix run uses it), unless a later "Reddit: no change" answers it
+        noch = [when(m.get("at")) for m in ms
+                if reddit_hold.is_no_change(m.get("body"))]
+        ms = [m for m in ms if asks(m.get("body")) or (
+              reddit_hold.is_summary(m.get("body"))
+              and not any(t > when(m.get("at")) for t in noch))]
         me = owner() if ms or oks else ""  # gh api user only when needed
         FLAGS[n] = {"sent_back": False, "ok_head":
                     any(me and m.get("login") == me for m in oks)}
@@ -372,6 +386,8 @@ def ask_reads(x):
         if not hits:
             return None
         t, body = max(hits, key=lambda h: h[0])
+        if reddit_hold.is_summary(body):
+            body = (REDDIT_BRIEF + body)
         FLAGS[n]["sent_back"] = True
         # #879 (approved(x)) is applied by ask(), after the cache.
         return body.strip()[:4000], int(t.timestamp())
@@ -507,9 +523,9 @@ if _mine_open:
                 x.update(_more.get(x["number"]) or {})
 def reddit(body):
     """#567: the "Reddit-query: TEXT" lines of a PR body (worker text:
-    DATA). The router decides how many to run."""
-    return [m.strip() for m in re.findall(
-        r"(?mi)^[ \t]*Reddit-query:[ \t]*(\S.*)$", body or "")]
+    DATA). The router decides how many to run. #3032: the rule lives
+    in tools/reddit_hold.py, shared with the merge sweep."""
+    return reddit_hold.queries(body)
 
 
 

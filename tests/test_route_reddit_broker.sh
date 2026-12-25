@@ -126,5 +126,18 @@ setup; pr '["first q"]'; sh_ act 'echo "act $*" >>"$RT/log"; exit 1'; chmod +x "
 r
 chk "B20 note refused: row still stored once (no loop, rc 0)" '[ "$RC" = 0 ] && [ "$NR" = 1 ]'
 
+# #3032: route-prs makes a summaries comment an ask (ask_at = the
+# comment time); the router starts one fix run per comment
+prq() { printf '[{"number":12,"state":"OPEN","url":"u/pull/12","head":"h1","fix":"","changes":true,"ask":"Reddit answered your query (#3032). x","ask_at":%s,"reddit":["first q"]}]' "$1" >"$T/prs/5"; }
+setup; pr '["first q"]'; r; rm -rf "$T/proc"/*; : >"$T/log"
+prq 1797300000; r
+NF=$(grep -c '^start ' "$T/log")
+chk "B21 summaries ask -> one fix run, the brief is its ask" '[ "$NF" = 1 ]'
+rm -rf "$T/proc"/*; : >"$T/log"; r; rm -rf "$T/proc"/*; r
+chk "B22 same comment, next ticks (inside FIX_GAP): no second run" '[ "$(grep -c "^start " "$T/log")" = 0 ]'
+python3 -I -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('UPDATE fixes SET last=last-700'); c.commit()" "$T/routes.db"  # past FIX_GAP
+prq 1797303600; rm -rf "$T/proc"/*; : >"$T/log"; r
+chk "B23 a new summaries comment -> one more run" '[ "$(grep -c "^start " "$T/log")" = 1 ]'
+
 echo "passed $P, failed $F"
 [ "$F" -eq 0 ]
