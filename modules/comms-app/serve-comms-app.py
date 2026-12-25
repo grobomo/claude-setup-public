@@ -2328,7 +2328,9 @@ SCHED_FREQ_GAP = 15 * 60  # #832: average gap below this (s) = frequent job
 
 def sched_triggers(d, limit=SCHED_TRIG_MAX):
     """#832: the trigger feed, one row per run, newest first:
-    {"runs": [{"job", "at" (epoch s), "ok" (True/False/None=running)}],
+    {"runs": [{"job", "at" (epoch s), "ok" (True/False/None=running),
+    "label" (#2853: only when the run has one: the page shows it
+    instead of the job name)}],
     "frequent": n, "failed": m, "last": newest frequent start or 0}.
     A job whose starts average less than SCHED_FREQ_GAP apart is
     frequent: no row per run, one summary line on the page; each failed
@@ -2346,7 +2348,8 @@ def sched_triggers(d, limit=SCHED_TRIG_MAX):
             bad = [r for r in h if r.get("ok") is False]
             failed += bool(bad)
             h = bad
-        rows += [{"job": j["job"], "at": r["at"], "ok": r.get("ok")} for r in h]
+        rows += [{"job": j["job"], "at": r["at"], "ok": r.get("ok"),
+                  **({"label": r["label"]} if r.get("label") else {})} for r in h]
     rows.sort(key=lambda x: (-x["at"], x["job"]))
     out = {"runs": rows[:limit], "frequent": freq, "failed": failed, "last": last}
     if d.get("warming"):  # #1130: the first read is still running
@@ -5351,7 +5354,7 @@ function p0ui(){var n=p0n(),R=$("p0bar"),k=$("p0b");document.body.classList.togg
 // #1119: oldest at the top, newest at the bottom; the list stays scrolled to the newest run unless the user scrolled up in it (SCHUP); a reload keeps their place (st, #1187).
 var SCHUP=false;function schedend(){var ul=$("schedl");if(!SCHUP)ul.scrollTop=ul.scrollHeight}
 $("schedl").addEventListener("scroll",function(){var ul=$("schedl");SCHUP=ul.scrollHeight-ul.scrollTop-ul.clientHeight>2});if(window.ResizeObserver)new ResizeObserver(schedend).observe($("schedl"));
-function schedget(){fetch("api/sched-runs").then(function(r){return r.json()}).then(function(d){var ul=$("schedl"),f=$("schedf"),rs=(d.runs||[]).slice().reverse(),st=ul.scrollTop,up=SCHUP;ul.textContent="";rs.forEach(function(x){var li=el("li"),t=new Date(x.at*1000);li.textContent=x.job+" "+t.toLocaleString([],{weekday:"short",hour:"2-digit",minute:"2-digit"})+(x.ok===false?" FAILED":x.ok===null?" running":"");if(x.ok===false)li.className="bad";ul.appendChild(li)});if(up){ul.scrollTop=st;SCHUP=true}schedend();f.hidden=!d.frequent;f.textContent=d.frequent?d.frequent+" frequent job"+(d.frequent==1?"":"s")+": "+(d.failed?d.failed+" failed":"all ok")+", last "+new Date(d.last*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",hour12:false}):"";$("schede").textContent=d.warming?"loading...":d.error?"Could not load scheduled tasks":"No scheduled task has run yet";if(d.warming)setTimeout(schedget,3000);$("schede").hidden=rs.length>0||!!d.frequent}).catch(function(){})}
+function schedget(){fetch("api/sched-runs").then(function(r){return r.json()}).then(function(d){var ul=$("schedl"),f=$("schedf"),rs=(d.runs||[]).slice().reverse(),st=ul.scrollTop,up=SCHUP;ul.textContent="";rs.forEach(function(x){var li=el("li"),t=new Date(x.at*1000);li.textContent=(x.label||x.job)+" "+t.toLocaleString([],{weekday:"short",hour:"2-digit",minute:"2-digit"})+(x.ok===false?" FAILED":x.ok===null?" running":"");if(x.ok===false)li.className="bad";ul.appendChild(li)});if(up){ul.scrollTop=st;SCHUP=true}schedend();f.hidden=!d.frequent;f.textContent=d.frequent?d.frequent+" frequent job"+(d.frequent==1?"":"s")+": "+(d.failed?d.failed+" failed":"all ok")+", last "+new Date(d.last*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",hour12:false}):"";$("schede").textContent=d.warming?"loading...":d.error?"Could not load scheduled tasks":"No scheduled task has run yet";if(d.warming)setTimeout(schedget,3000);$("schede").hidden=rs.length>0||!!d.frequent}).catch(function(){})}
 schedget();
 function p0get(){fetch("api/p0").then(function(r){return r.json()}).then(function(d){P0=d;p0ui()}).catch(function(){})}
 function p0post(b,n){P0W={n:n,t:Date.now()};p0ui();b.token=T;
