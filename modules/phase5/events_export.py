@@ -20,6 +20,12 @@ builds that file from what already exists:
       entering the board column "Pending approval" = ask_wait{item=
       "p<card>-<enter time>"}; leaving = ask_done with the same item.
       No leave line yet: the wait stays open.
+  journal entries type "cutover" (task "cutover:PAIR", tools/cutover):
+      switch_flip{pair, word=body.to} at body.at (#3034).
+  hub GET /events (paged by last_id, EVENTS_LIMIT rows a page, #3034):
+      task.created task_ready; task.claimed task_started + lease_start;
+      lease.released/expired, task.completed lease_end; case.opened/closed
+      pain_open/pain_close. See HUB_MAPPED and UNSOURCED below.
   secretary-routed.log lines "TS routed item ID (kind) on #N to W":
       msg_in{key=ID} at TS (the inbound item the reply is measured from).
 Re-running never duplicates: the file is merged with its old lines and each
@@ -77,8 +83,53 @@ def default_path():
 
 
 def from_journal(entries):
-    return [{"type": e["type"], "at": int(e["at"]), "data": e.get("body") or {}}
-            for e in entries if e.get("task") == JOURNAL_TASK]
+    out = []
+    for e in entries:
+        if e.get("task") == JOURNAL_TASK:
+            out.append({"type": e["type"], "at": int(e["at"]), "data": e.get("body") or {}})
+        elif e.get("type") == "cutover" and str(e.get("task", "")).startswith("cutover:"):
+            b = e.get("body") or {}  # tools/cutover journals a flip (#3034)
+            pair, word = b.get("pair"), b.get("to")
+            if pair and word:
+                out.append({"type": "switch_flip", "at": int(b.get("at") or e["at"]),
+                            "data": {"pair": pair, "word": word}})
+    return out
+
+
+# Measure types the exporter fills from hub events (#3034, decision 0218).
+HUB_MAPPED = ("task_ready", "task_started", "lease_start", "lease_end", "pain_open", "pain_close")
+# Measure types with no source yet; the README lists the same (a test checks both).
+# verdict_ok: the hub verdict event holds only verdict_id (no verdict, no pr).
+# merged, break_glass, watchdog_restart: no writer at all.
+# Gaps inside mapped types: pain_open has no owner (the hub event lacks it),
+# so day_verdict counts no pain case; lease events use the agent as slot.
+UNSOURCED = ("verdict_ok", "merged", "break_glass", "watchdog_restart")
+PAIRS = ("replies", "review", "builds")
+
+
+def from_hub_events(events):
+    """Measure events from hub /events rows {id, type, at, agent, data}."""
+    out, owner = [], {}
+    rows = sorted(events, key=lambda r: r["id"])
+    for r in rows:  # lease id -> claiming agent (the slot)
+        if r["type"] == "task.claimed" and "lease_id" in r["data"]:
+            owner[r["data"]["lease_id"]] = r["agent"]
+    for r in rows:
+        t, d, at = r["type"], r.get("data") or {}, int(r["at"])
+        if t == "task.created":
+            out.append({"type": "task_ready", "at": at, "data": {"task": d.get("task_id")}})
+        elif t == "task.claimed":
+            out.append({"type": "task_started", "at": at, "data": {"task": d.get("task_id")}})
+            out.append({"type": "lease_start", "at": at, "data": {"slot": r["agent"]}})
+        elif t in ("lease.released", "lease.expired", "task.completed"):
+            slot = owner.get(d.get("lease_id"))
+            if slot:
+                out.append({"type": "lease_end", "at": at, "data": {"slot": slot}})
+        elif t == "case.opened":
+            out.append({"type": "pain_open", "at": at, "data": {"case": d.get("case_id")}})
+        elif t == "case.closed":
+            out.append({"type": "pain_close", "at": at, "data": {"case": d.get("case_id")}})
+    return out
 
 
 def from_secretary_log(lines):
@@ -177,13 +228,30 @@ def merge(old_lines, events):
     return sorted(seen, key=lambda l: (json.loads(l)["at"], l))
 
 
-def export(path, entries, log_lines, db_path=None, move_lines=()):
+def export(path, entries, log_lines, db_path=None, move_lines=(), hub_events=()):
     old = open(path, encoding="utf-8").read().splitlines() if os.path.exists(path) else []
     lines = merge(old, from_journal(entries) + from_secretary_log(log_lines) + from_secretary_db(db_path)
-                  + from_pending_moves(move_lines))
+                  + from_pending_moves(move_lines) + from_hub_events(hub_events))
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         f.write("".join(l + "\n" for l in lines))
     os.replace(tmp, path)
     return len(lines)
+
+
+EVENTS_LIMIT = 100  # hub GET /events default page size
+
+
+def fetch_hub_events(get, limit=EVENTS_LIMIT):
+    """All hub events, oldest first: get(path) -> (status, body); page by the last id seen."""
+    out, after = [], 0
+    while True:
+        st, body = get("/events?after=%d&limit=%d" % (after, limit))
+        if st != 200:
+            raise OSError("hub said %s for /events" % st)
+        page = body["events"]
+        out += page
+        if len(page) < limit:
+            return out
+        after = page[-1]["id"]

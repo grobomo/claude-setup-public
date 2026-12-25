@@ -277,5 +277,78 @@ class T(unittest.TestCase):
         self.assertIn("phase5-export-events", r.stderr)
 
 
+class HubMapTest(unittest.TestCase):
+    """Cutover flips and hub events become measure types (#3034)."""
+
+    def flip(self, to="new", at=T0):
+        return {"id": "j9", "task": "cutover:builds", "type": "cutover", "agent": "t", "at": at + 5,
+                "body": {"pair": "builds", "from": "old", "to": to, "at": at}}
+
+    def hub(self, n):
+        """n task.created rows, ids 1..n."""
+        return [{"id": i, "type": "task.created", "at": T0 + i, "agent": "a", "data": {"task_id": "t-%d" % i}}
+                for i in range(1, n + 1)]
+
+    def test_flip_to_new_gives_clean_window(self):
+        d = tempfile.mkdtemp()
+        out = os.path.join(d, "e.jsonl")
+        x.export(out, [self.flip()], [])
+        r = run(MEASURE, "--clean", "builds", "--events", out, "--now", str(T0 + DAY + 10))
+        self.assertIn("day 1 (start %d): clean" % T0, r.stdout)
+        self.assertIn("1 clean in a row", r.stdout)
+        shutil.rmtree(d)
+
+    def test_hub_types_once_over_two_pages(self):
+        evs = self.hub(130) + [
+            {"id": 131, "type": "task.claimed", "at": T0 + 200, "agent": "w1", "data": {"task_id": "t-1", "lease_id": "l-1"}},
+            {"id": 132, "type": "task.completed", "at": T0 + 300, "agent": "w1", "data": {"task_id": "t-1", "lease_id": "l-1"}},
+            {"id": 133, "type": "case.opened", "at": T0 + 301, "agent": "w1", "data": {"case_id": "c-1"}},
+            {"id": 134, "type": "case.closed", "at": T0 + 302, "agent": "w1", "data": {"case_id": "c-1"}},
+            {"id": 135, "type": "lease.expired", "at": T0 + 303, "agent": "hub", "data": {"task_id": "t-9", "lease_id": "l-9"}},
+        ]
+        calls = []
+
+        def get(path):
+            calls.append(path)
+            after = int(path.split("after=")[1].split("&")[0])
+            lim = int(path.split("limit=")[1])
+            return 200, {"events": [e for e in evs if e["id"] > after][:lim], "last_id": 135}
+        got = x.fetch_hub_events(get)
+        self.assertEqual(len(got), 135)
+        self.assertEqual(len(calls), 2)
+        out = x.from_hub_events(got)
+        by = {}
+        for e in out:
+            by[e["type"]] = by.get(e["type"], 0) + 1
+        self.assertEqual(by, {"task_ready": 130, "task_started": 1, "lease_start": 1, "lease_end": 1,
+                              "pain_open": 1, "pain_close": 1})
+        self.assertEqual([e["data"] for e in out if e["type"] == "lease_end"], [{"slot": "w1"}])
+
+    def test_second_export_adds_no_line(self):
+        d = tempfile.mkdtemp()
+        out = os.path.join(d, "e.jsonl")
+        n = x.export(out, [self.flip()], [], hub_events=self.hub(5))
+        self.assertEqual(n, 6)
+        self.assertEqual(x.export(out, [self.flip()], [], hub_events=self.hub(5)), 6)
+        shutil.rmtree(d)
+
+    def test_unsourced_list_matches_mapping_and_readme(self):
+        import re
+        import metrics
+        mapped = {e["type"] for e in x.from_hub_events(self.hub(1) + [
+            {"id": 2, "type": "task.claimed", "at": 1, "agent": "a", "data": {"task_id": "t", "lease_id": "l"}},
+            {"id": 3, "type": "task.completed", "at": 2, "agent": "a", "data": {"task_id": "t", "lease_id": "l"}},
+            {"id": 4, "type": "case.opened", "at": 3, "agent": "a", "data": {"case_id": "c"}},
+            {"id": 5, "type": "case.closed", "at": 4, "agent": "a", "data": {"case_id": "c"}}])}
+        self.assertEqual(mapped, set(x.HUB_MAPPED))
+        own = {"msg_in", "reply_sent", "user_wait", "user_done", "ask_wait", "ask_done", "switch_flip"}
+        doc = metrics.__doc__.split("Event types read")[1]
+        types = set(re.findall(r"([a-z]+_[a-z]+)[{ ,]", doc))
+        self.assertEqual(types - own - set(x.HUB_MAPPED), set(x.UNSOURCED) - {"merged"})
+        readme = open(os.path.join(ROOT, "modules", "phase5", "README.md")).read()
+        listed = re.search(r"Measure types without a source: (.*)\.", readme).group(1)
+        self.assertEqual(set(re.findall(r"`(\w+)`", listed)), set(x.UNSOURCED))
+
+
 if __name__ == "__main__":
     unittest.main()

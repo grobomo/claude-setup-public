@@ -16,6 +16,7 @@ a = sys.argv[2:]
 opt = dict(zip(a[::2], a[1::2]))
 if len(a) % 2 or set(opt) - {"--journal", "--log", "--db", "--out", "--moves"}:
     sys.exit("usage: phase5-export-events [--journal FILE] [--log FILE] [--db FILE] [--moves FILE] [--out FILE]")
+hub_events = []
 if "--journal" in opt:
     entries = json.load(open(opt["--journal"]))["entries"]
 else:
@@ -28,17 +29,21 @@ else:
         sys.exit("phase5-export-events: %s" % e)
     sock = client_env.socket_path()
     try:
-        st, body = replies_live.HubClient(sock, tok).get("/journal?task=" + x.JOURNAL_TASK)
+        get = replies_live.HubClient(sock, tok).get
+        entries = []
+        for task in [x.JOURNAL_TASK] + ["cutover:" + p for p in x.PAIRS]:
+            st, body = get("/journal?task=" + task)
+            if st != 200:
+                sys.exit("phase5-export-events: hub said %s" % st)
+            entries += body["entries"]
+        hub_events = x.fetch_hub_events(get)
     except OSError as e:
         sys.exit("phase5-export-events: hub socket %s: %s" % (sock, e.strerror or e))
-    if st != 200:
-        sys.exit("phase5-export-events: hub said %s" % st)
-    entries = body["entries"]
 log = opt.get("--log") or os.path.join(x.state_dir(), "secretary-routed.log")
 lines = open(log, encoding="utf-8", errors="replace").read().splitlines() if os.path.exists(log) else []
 out = opt.get("--out") or x.default_path()
 db = opt.get("--db") or os.environ.get("SECRETARY_DB") or os.path.join(x.state_dir(), "secretary.db")
 mv = opt.get("--moves") or os.path.join(x.state_dir(), "pending-moves.jsonl")
 mlines = open(mv, encoding="utf-8", errors="replace").read().splitlines() if os.path.exists(mv) else []
-print("%s: %d events" % (out, x.export(out, entries, lines, db, mlines)))
+print("%s: %d events" % (out, x.export(out, entries, lines, db, mlines, hub_events)))
 PY
