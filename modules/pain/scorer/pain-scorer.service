@@ -1,0 +1,15 @@
+# pain-scorer.service (#3107, part of #1728): DRAFT, not installed.
+# Installed by modules/pain/install-pain-scorer.sh (a gsu step).
+# tick.py is the scorer tick; it comes in a later card.
+[Unit]
+Description=claude-setup pain scorer tick
+
+[Service]
+Type=oneshot
+User=pain-scorer
+Group=pain-scorer
+ProtectSystem=strict
+NoNewPrivileges=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/pain-scorer
+ExecStart=/usr/bin/python3 -I /opt/claude-setup/modules/pain/scorer/tick.py
