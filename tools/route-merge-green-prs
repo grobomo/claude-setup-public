@@ -20,6 +20,8 @@ Run by wake-idle-claude.sh after the router when MERGE_SWEEP_ENABLED=1
   (a manager changes comment newer than the head commit) -> not
   merged, log "sent back by manager, waiting for a fix push". A new
   push clears it (route-prs compares with the head's commit date).
+  #3040: only a push by a fix run that started after the send-back;
+  a run already running at send-back time does not answer it.
   #840: one exception, a body-only fix. If the send-back is an
   auto-review whose failed machine checks are all body checks
   (mutation, lesson, source), the sweep reruns tools/grade-worker-pr

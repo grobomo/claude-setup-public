@@ -39,6 +39,9 @@
 #   exists (#1541): 2 or 3 per PR. gh error -> false.
 #   #1610: reused while updatedAt and head are unchanged (5 min max,
 #   STATE_DIR/route-prs-ask.json; ROUTE_PRS_ASK_TTL): 0 calls.
+# #3040: a commit newer than the send-back answers it only if the
+#   latest fix run (routes.db fixes.last; ROUTE_DB) started after the
+#   send-back. No fixes row: the commit-date rule alone.
 # sent_back (#1575): a manager change request newer than the last
 #   real commit exists (as changes, but also when the worker body
 #   answers it or an .ok file crossed it): the router keeps the PR
@@ -337,6 +340,22 @@ def ask(x):
     if r and approved(x, r[1]):
         return None
     return tuple(r) if r else None
+def fix_run_start(url):
+    """#3040: epoch start of the latest fix run on this PR
+    (routes.db fixes.last, read-only), 0 if unknown."""
+    import sqlite3
+    f = os.environ.get("ROUTE_DB") or os.path.join(state_dir(), "routes.db")
+    if not url or not os.path.exists(f):
+        return 0
+    try:
+        c = sqlite3.connect("file:%s?mode=ro" % f, uri=True, timeout=2)
+        try:
+            r = c.execute("SELECT last FROM fixes WHERE pr=?", (url,)).fetchone()
+        finally:
+            c.close()
+        return int(r[0] or 0) if r else 0
+    except (sqlite3.Error, ValueError, TypeError):
+        return 0
 def ask_reads(x):
     """(body, epoch) of the newest change request after the last non-merge commit, or None.
     #1575: also sets FLAGS[number]: sent_back (such a request exists,
@@ -384,7 +403,13 @@ def ask_reads(x):
             own = [when(rest("repos/%s/commits/%s" % (R, sha),
                              ".commit.committer.date")[0])]
         ref = max(own)
-        hits = [h for h in hits if h[0] > ref]
+        # #3040: a commit newer than the send-back answers it only
+        # when the latest fix run started after the send-back: that run
+        # read it. Run started before it (PR 2681) -> still sent back.
+        # No fixes row -> the commit-date rule alone.
+        started = fix_run_start(x.get("url"))
+        hits = [h for h in hits if h[0] > ref or
+                (started and started < h[0].timestamp())]
         if not hits:
             return None
         t, body = max(hits, key=lambda h: h[0])
