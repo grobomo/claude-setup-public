@@ -63,6 +63,12 @@ next run. Without group systemd-journal, --system exits non-zero: the
 line ends ", system journal not readable" and the user journal still
 counts. Env DISK_JOURNAL replaces "journalctl" (tests).
 
+Master log (#2908, part of #1728): when the level goes up, one line
+goes to tools/master-log (part resources): resource.disk at level 1
+(warn, urgent), resource.disk_full at level 4 (critical); subject = the
+path. Best effort: a missing or failing master-log changes nothing.
+Env MASTER_LOG_CMD replaces the command (tests).
+
 Env (tests): DISK_NOW (epoch seconds), DISK_LOGDIR (default /var/log), DISK_DF (df command, default "df -P"), DISK_DU (default
 "du -xk -d 2"), DISK_CARD_CMD (default "ROOT/tools/board add Queued").
 Exit: 0 ok (also when a card could not be posted: the line says so),
@@ -353,6 +359,20 @@ def post_card(level, pct, args, trend):
     return run_card(title, body, level)
 
 
+def master_log(kind, level, path, msg):
+    """#2908: one master-log line, best effort (like worker-alarm,
+    lesson 2899): any failure is swallowed."""
+    cmd = os.environ.get("MASTER_LOG_CMD") or os.path.join(
+        ROOT, "tools", "master-log")
+    try:
+        subprocess.run([cmd, "add", "resources", kind, str(level), path,
+                        msg[:200]], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=20)
+    except Exception:  # noqa: BLE001 -- logging is best effort
+        pass
+
+
 def run_card(title, body, level):
     cmd = os.environ.get("DISK_CARD_CMD")
     base = shlex.split(cmd) if cmd else [
@@ -412,6 +432,12 @@ def main():
         note = "re-armed" if old else "ok"
         cleaned = False
     elif now > old:
+        if now == 3:
+            master_log("resource.disk_full", 4, a.path,
+                       f"{a.path} {pct}% full (critical at {a.critical}%)")
+        else:
+            master_log("resource.disk", 1, a.path,
+                       f"{a.path} {pct}% full (level {now})")
         note = post_card(now, pct, a, trend)
         if note == "card posted":
             new = now
