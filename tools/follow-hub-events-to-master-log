@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """follow-hub-events-to-master-log: copy new hub events into the master log (#2900, part of #1728).
 
-Usage: follow-hub-events-to-master-log        (run by hand; a clock job is later)
+Usage: follow-hub-events-to-master-log        (run by the clock job, #2947)
 Reads GET /events after the cursor (last hub event id done), writes each
 event once as part=hub through tools/master-log add, then moves the cursor
 (atomic file replace, after each event: a crash repeats at most one).

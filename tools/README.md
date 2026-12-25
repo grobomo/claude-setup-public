@@ -99,6 +99,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `duty-ledger`: count the manager's hand duties
 - `enable-pre-push-hook`: point this clone's git hooks at the tracked .githooks
 - `error-tick-report`: name the causes of worker error ticks
+- `emit-stuck-card-lines`: write one master-log card.stuck line per card in Now for over 12 h with no card or PR change (state file; run by the clock job modules/clock/user-jobs-fast.d/emit-stuck-card-lines hourly; #2936)
 - `fail-loud-pain-raise`: test stand-in for pain-raise that leaves a file
 - `file-manager-reminders`: file a manager card when a reminder is due
 - `file-standing-card`: file the first due standing job as a card
@@ -109,7 +110,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `finish-deploy-requests`: after a good approval run, move cards out of Pending approval
 - `flag_retry.py`: retry a flagged card once when the flag is transient
 - `flow-line`: collect pipeline metrics and check the alarms
-- `follow-hub-events-to-master-log`: copy new hub events into the master log once each (cursor file; pain and case events get origin=masterlog; run by hand; #2900)
+- `follow-hub-events-to-master-log`: copy new hub events into the master log once each (cursor file; pain and case events get origin=masterlog; run by the clock job modules/clock/user-jobs-fast.d/follow-hub-events-to-master-log every 2 min; #2900, #2947)
 - `gh-limit-check`: warn about GitHub rate limits
 - `gh_limit.py`: run gh with a call log and rate-limit backoff
 - `gh-shim/`: a stand-in `gh` for tests
