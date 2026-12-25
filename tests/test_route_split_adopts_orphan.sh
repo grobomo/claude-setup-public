@@ -28,5 +28,21 @@ python3 -I "$S" >/dev/null 2>&1; python3 -I "$S" >/dev/null 2>&1
 OUT=$(cat "$T/sec.log" 2>/dev/null)
 chk "T1 adopt ran once for #77" '[[ $(grep -c "^adopt 77$" "$T/board.log") == 1 ]]'
 chk "T2 journal records #77 as made" 'grep -q "split: #9 .*#77" "$STATE_DIR/claude-work.log"'
-chk "T3 no found-nothing item" '[[ $OUT != *"split made 0 of"* ]]'
+chk "T3 no found-nothing item" '[[ $OUT != *"split found nothing"* ]]'
+# twin case: the board refuses the add as a twin; no adopt, no card made
+sh_ board 'echo "$*" >>"'"$T"'/board2.log"; if [ "$1" = add ]; then echo "#5 looks like a twin" >&2; exit 3; fi'
+chmod +x "$T"/bin/*
+echo '[{"number":10,"status":"Now","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok"]}]' >"$T/cards.json"
+printf 'Card #10: t\n\n[body, by u]\nb\n\n[comment by u]\n[L4] Plan: two\n' >"$T/card.txt"
+rm -rf "$T/proc"/*; printf '{"card":10,"when":1000}' >"$STATE_DIR/P0"
+echo '{"claude3": 1}' >"$STATE_DIR/p0-standby-seen.json"
+: >"$T/sec.log"
+python3 -I "$S" >/dev/null 2>&1
+rm -rf "$T/proc"/*
+printf '{"result":"```json\\n{\\"cards\\": [{\\"title\\": \\"Fix Bar\\", \\"body\\": \\"Plan: y\\"}]}\\n```"}' >"$T/out/split-10.out"
+python3 -I "$S" >/dev/null 2>&1; python3 -I "$S" >/dev/null 2>&1
+OUT2=$(cat "$T/sec.log" 2>/dev/null)
+chk "T4 twin refused: add tried, no adopt" 'grep -q "^add " "$T/board2.log" && ! grep -q "^adopt" "$T/board2.log"'
+chk "T5 twin refused: item names the twin" '[[ $OUT2 == *"split made 0 of"*"twin of #5"* ]]'
+chk "T6 twin refused: no card counted made" '! grep -q "split: #10 " "$STATE_DIR/claude-work.log"'
 echo "passed $P failed $F"; [ "$F" = 0 ]
