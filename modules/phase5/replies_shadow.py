@@ -115,7 +115,8 @@ def claims_refuse(text):
     if rc == 1:  # one line per refused draft: the gate's first reason (#2714)
         why = [x.strip() for x in (r.stderr or "").splitlines() if x.strip()]
         print("claim gate refused draft %s: %s" % (key[:12], why[0][:200] if why else "no reason"))
-    if rc in (0, 1):
+    unchecked = any(x.startswith("unchecked:") for x in (r.stderr or "").splitlines())
+    if rc == 1 or (rc == 0 and not unchecked):  # unchecked pass: no verdict (#3031)
         keep_verdict(text, "allow" if rc == 0 else "refuse")
     return rc != 0
 
@@ -124,10 +125,13 @@ def keep_verdict(text, word):
     """Keep one verdict ("allow" or "refuse") for the text, keyed by its
     sha256, with an atomic write. Also called by tools/draft-shadow-reply
     when its check allowed the draft (#3022). An unwritable file keeps
-    nothing: the next check runs again."""
+    nothing: the next check runs again. A key that already has a verdict
+    is not overwritten (#3031)."""
     path = _verdicts_path()
     key = hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()
     v = _load_verdicts(path)
+    if v.get(key) in ("allow", "refuse"):
+        return  # the first verdict stands (#3031)
     v[key] = word
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)

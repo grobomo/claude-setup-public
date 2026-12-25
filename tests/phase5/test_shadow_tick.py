@@ -149,6 +149,13 @@ class Tick(unittest.TestCase):
         self.assertEqual(rows[0]["class"], "match")
         self.assertEqual((self.calls("dcheck"), self.calls("ccheck")), (1, 1))
 
+    def test_drafter_unchecked_pass_still_checked_in_compare(self):  # #3031
+        self.switch("shadow")
+        self.real_drafter("echo 'unchecked: model down' >&2; exit 0")
+        rows = self.tick()
+        self.assertEqual(rows[0]["class"], "match")
+        self.assertEqual((self.calls("dcheck"), self.calls("ccheck")), (1, 1))
+
     def test_old_does_nothing(self):
         self.switch("old")
         self.assertEqual(self.tick(), [])

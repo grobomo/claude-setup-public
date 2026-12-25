@@ -80,6 +80,16 @@ class Draft(unittest.TestCase):
         self.assertIn("check timeout", r.stderr)
         self.assertFalse(os.path.exists(v))
 
+    def test_unchecked_pass_keeps_no_verdict(self):  # #3031
+        self.fake(0)
+        p = os.path.join(self.d, "unchecked-check")
+        with open(p, "w") as f:
+            f.write("#!/bin/sh\necho 'unchecked: model down' >&2\nexit 0\n")
+        os.chmod(p, 0o755)
+        r, v = self.run_checked(p)
+        self.assertEqual((r.returncode, r.stdout), (0, "ACTION: reply\nThanks, fixed.\n"))
+        self.assertFalse(os.path.exists(v))
+
     def test_time_line_on_ok(self):
         self.fake(0)
         r = self.run_tool()

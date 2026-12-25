@@ -66,6 +66,7 @@ printf 'build passed widget\n' > "$ROOT/tests/.cc-ev.tmp"
 for m in timeout error garbage; do
   rm -f "$T/st/flow-claims.jsonl"; rm -rf "$T/st/claims-raw"
   FAKE_MODE=$m cc; check "model $m twice, Evidence resolves: unchecked allow" '[ $? -eq 0 ]'
+  check "model $m: stderr has one unchecked: line (#3031)" '[ "$(grep -c "^unchecked:" "$T/err")" = 1 ]'
   check "model $m: row says unchecked" 'grep -q "\"outcome\": \"unchecked\"" "$T/st/flow-claims.jsonl" && grep -q "\"unchecked\": true" "$T/st/flow-claims.jsonl"'
   check "model $m: raw file kept and logged" 'R=$(python3 -I -c "import json,sys;print(json.loads(open(sys.argv[1]).readlines()[-1])[\"raw\"])" "$T/st/flow-claims.jsonl") && [ -f "$R" ] && [ "$(python3 -I -c "import json,sys;print(len(json.load(open(sys.argv[1]))))" "$R")" = 2 ]'
 done
