@@ -810,9 +810,21 @@ def note(n, text):
     first stderr line) and go on."""
     if not SECRETARY:
         return
+    target = f"{board_repo()}#{n}"
+    flags = ["--no-ask"]
     try:
-        r = subprocess.run([SECRETARY, "say", "--no-ask", "--as", "L4 service",
-                            f"{board_repo()}#{n}", text],
+        # #2874: repeat the open ask's marker so the note posts and the
+        # card stays where it is; no open ask (or open-ask fails): as before
+        o = subprocess.run([SECRETARY, "open-ask", target],
+                           capture_output=True, text=True)
+        lines = o.stdout.strip().splitlines() if o.returncode == 0 else []
+        if lines:
+            flags, text = [], f"{text}\n\n{lines[-1]}"
+    except OSError:
+        pass
+    try:
+        r = subprocess.run([SECRETARY, "say", *flags, "--as", "L4 service",
+                            target, text],
                            capture_output=True, text=True)
     except OSError as e:
         print(f"#{n} note not posted: cannot run secretary: {e}", file=sys.stderr)
