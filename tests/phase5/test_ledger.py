@@ -131,15 +131,26 @@ class Outbox(unittest.TestCase):
 
 
 class Report(unittest.TestCase):
-    def run_tool(self, pair, rows, *extra):
+    def run_tool(self, pair, rows, *extra, env=None):
         entries = [ledger.to_journal(r) for r in rows]
         with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
             json.dump({"entries": entries}, f)
             f.flush()
             p = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "shadow-report"), pair,
                                 "--journal", f.name, "--now", str(NOW)] + list(extra),
-                               capture_output=True, text=True)
+                               capture_output=True, text=True,
+                               env=None if env is None else dict(os.environ, **env))
         return p.returncode, p.stdout
+
+    def test_sample_line_for_replies_only(self):
+        # #3072: the line #3070 added names the sample % and count
+        env = {"PHASE5_SAMPLE_PCT": "30"}
+        _, out = self.run_tool("replies", many(7), env=env)
+        self.assertIn("sample: 30% of items, 7 sampled items compared", out)
+        rows = [R("r%d" % i, "match", pair="review") for i in range(7)]
+        _, out = self.run_tool("review", rows, env=env)
+        self.assertIn("7 items", out)
+        self.assertNotIn("sample:", out)
 
     def test_pass_and_fail(self):
         rc, out = self.run_tool("replies", many(20))
