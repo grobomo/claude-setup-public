@@ -1,6 +1,6 @@
-#!/usr/bin/env python3 -I
+#!/usr/bin/python3 -I
 """Tests for tools/run-pain-detectors (#3097) with fake sensors in a temp dir."""
-import os, subprocess, sys, tempfile, unittest
+import os, subprocess, sys, tempfile, time, unittest
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 TOOL = os.path.join(ROOT, "tools", "run-pain-detectors")
@@ -59,10 +59,24 @@ class T(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "ran")))
 
     def test_timeout(self):
-        sensor(self.s, "slow", "sleep 30")
+        sensor(self.s, "slow", "sleep 30")  # sh forks sleep: a grandchild
+        t0 = time.monotonic()
         r = self.run_it(PAIN_DETECT_TIMEOUT="0.5")
+        self.assertLess(time.monotonic() - t0, 10)
         self.assertEqual(r.returncode, 1)
         self.assertIn("timed out", r.stderr)
+
+    def test_budget_skips_rest(self):
+        sensor(self.s, "a-slow", "sleep 0.3")
+        sensor(self.s, "b-late", "exit 1")
+        r = self.run_it(PAIN_DETECT_BUDGET="0.1")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(r.stdout, "")
+        self.assertIn("out of time (0.1s), skipped: b-late", r.stderr)
+
+    def test_any_name_runs(self):
+        sensor(self.s, "Odd_Name", "exit 1")
+        self.assertEqual(self.run_it().stdout.strip(), "would raise Odd_Name (exit 1)")
 
     def test_no_inputs_dir(self):
         r = self.run_it(PAIN_INPUTS_DIR=None)
