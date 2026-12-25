@@ -29,8 +29,10 @@ worker-ok and a worker redid shipped work (PRs 499 and 491). This does:
    draft PR) has tree T and all its checks finished and green, read
    through the API, never from a comment. Every other check runs as
    today. After the merge main's tree must equal this PR's T_i; else
-   an alert, STATE_DIR/merge-batch/STOP is written (exit 2) and every
-   --batch merge is refused until a person removes that file.
+   an alarm and an alert (exit 2), the rest of that PR is skipped; no
+   STOP file is written (decision 0136: the merger never stops itself).
+   STATE_DIR/merge-batch/STOP is for people: while it exists every
+   --batch merge is refused.
 2. gh pr merge --squash --delete-branch --match-head-commit HEAD.
 3. tools/accept-merged-decisions N (#765): decision records the PR
    added with "manager accepts on merge" become accepted on main.
@@ -404,19 +406,14 @@ def batch_refusal(sweep, gh, tok, n, head):
 
 
 def batch_tree_check(sec, gh, tok, i, n):
-    """After merge i: main's tree must be T_i. Else alarm + STOP file."""
+    """After merge i: main's tree must be T_i. Else alarm, no STOP file (0136)."""
     cur = main_state(gh)
     if cur is not None and cur[1] == tok["prs"][i]["tree"]:
         return 0
     got = cur[1][:12] if cur else "unreadable"
     msg = (f"batch merge PR {n}: main tree {got} is not the token's"
-           f" {tok['prs'][i]['tree'][:12]}; batch merges stopped")
+           f" {tok['prs'][i]['tree'][:12]}; rest of this PR skipped")
     print(f"ALARM {msg}", file=sys.stderr)
-    try:
-        os.makedirs(os.path.dirname(stop_file()), mode=0o700, exist_ok=True)
-        write_atomic(stop_file(), msg + "\n")
-    except OSError as e:
-        print(f"ALARM cannot write the stop file: {e}", file=sys.stderr)
     run(sec, "add-local", "alert", f"batch merge stopped at PR {n}", msg)
     return 2
 
