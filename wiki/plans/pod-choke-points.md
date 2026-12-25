@@ -81,14 +81,33 @@ List every part all pod nodes share where one failure silences the whole pod: no
 - Fix: every node is both beater and checker, so a dead checker is seen through its missing beat, as long as the beat sender is a separate unit from the checker. Accepted risk: if both run from one unit, one failure takes both; keep them apart.
 - Tested: by tests/deadman/test_pod_three_nodes_drill.py (#2821). Node c stops beating: after 35 min exactly one live node (the first in file order, never the main host) alerts once, and c recovers once on its next beat. Then node a's checker stops while its beat goes on: no alert about a or b.
 
+### 10. The GitHub check itself (phase 4, decision 0208)
+- Part: the scheduled workflow in the private board repo that alerts when the nodes' beat comments go stale, and the beat comments the nodes edit ([pod-watch](pod-watch.md) phase 4). Not built yet; this entry says what the build must cover.
+- What fails:
+  - A scheduled run is dropped or delayed. GitHub says runs can be delayed at busy times (the start of the hour is worst) and that a run may be dropped under high load: https://docs.github.com/en/actions/writing-workflows/choosing-when-your-workflow-runs/events-that-trigger-workflows#schedule
+  - The schedule stops by itself. In a public repo GitHub disables scheduled workflows after 60 days without repo activity (same page). The check lives in the private repo for this reason (decision 0208), so it does not apply there, but a private repo can still be disabled by hand.
+  - The interval is too short. The smallest schedule is every 5 minutes (same page), so the check never sees an outage faster than that; with the 35 min limit this is fine.
+  - The token a node uses to edit its beat comment is revoked or expired. The comment goes stale and the check alerts about a healthy node: a false alarm, not silence.
+  - The workflow file is removed or broken (a bad merge, a rename, a YAML error). No run happens and nothing complains.
+- What the pod sees: nothing for the last two. A dropped or disabled run leaves no failure; GitHub sends no mail for a run that never started. A revoked node token shows as a stale comment, so it is loud. The nodes themselves see nothing, since the check is the part that is meant to cover them.
+- Owner: manager (workflow file, token rotation), worker (the check's code and test), user (reads the alert).
+- Fix:
+  - Each run leaves a visible trace: it edits one "last checked AT" comment (or writes a one-line run summary) even when all is well. Whoever opens the Actions tab or the comment sees the age of the last run. A run that does not happen is then a gap in that list, which the manager or user can see (a person, not a machine).
+  - The check treats a beat comment older than the limit plus one dropped run (limit + 10 min) as late, so one delayed run is no false alarm; two missed runs still alert.
+  - A token that fails to edit makes the node's `pod-beat` GitHub step exit non-zero and print the HTTP status ("check the token", as the channels do, #2822), so a revoked token shows on the node first.
+  - Keep the workflow file in the protected paths so a removal needs a reviewed change.
+- Accepted risks: a dropped or disabled run with nobody reading the Actions tab stays silent (this is the second watcher, not a third; the first watcher is the nodes' own check, entry 8). We take it because a third watcher would need a hosted service the user refused (#1970, decision 0207). The 5 min minimum is accepted for the same reason as the 35 min limit.
+
 ## Phases
-No buildable steps: this is an analysis. Entry 8 is built (#2793); entry 3 is built too (#2803, #2823).
+No buildable steps: this is an analysis. Entry 10 lists what the phase 4 build must cover. Entry 8 is built (#2793); entry 3 is built too (#2803, #2823).
 
 ## Open
 - Nothing open on entry 3.
+- Entry 10 is a design note for phase 4; its fixes become acceptance lines on those cards.
 
 ## Sources
 - modules/deadman/README.md, deadman-check, deadman-record, deadman-ping, pod-beat, pod-peers.example, channels.py
 - modules/clock/README.md
 - decision 0207 (pod-watch), decision 0171 (push channel), plan pod-watch.md
-- #1728, #1970, #2791, #2793
+- GitHub docs on the schedule event (entry 10), cited by URL there
+- #1728, #1970, #2822, #2833, #2791, #2793
