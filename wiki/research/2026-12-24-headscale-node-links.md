@@ -127,7 +127,15 @@ New choke point, written in the format of #2798: part = the headscale server; fa
 A watcher exists to say "that node is down". Putting it on a path that needs one extra shared server, which is itself a node to watch, adds the very failure we are trying to see.
 
 ## Community opinion (not official docs)
-- Reddit: could not be checked. `reddit.com` answered HTTP 403 from this server, and worker policy forbids Reddit access. A Reddit query is attached to the PR body for the router.
+- Community opinion (Reddit, not docs), from the manager's research notes on #1728:
+  - Headscale is light and stable; its default systemd unit is tightly sandboxed and runs as an unprivileged user. The poster had used it for only a few weeks (https://reddit.com/r/selfhosted/comments/13et1uu/has_anyone_used_headscale/).
+  - Two users run it on a VPS behind Caddy with Authentik as the OIDC login, so the web page sits behind SSO; one had no answer on whether a stolen client machine is a risk; from these threads (https://reddit.com/r/selfhosted/comments/13et1uu/has_anyone_used_headscale/, https://reddit.com/r/selfhosted/comments/133l66a/headscale_security/, https://reddit.com/r/selfhosted/comments/1xgr3b3/first_homelab_wireguard_vs_headscalenetbird_plus/).
+  - The UDP side only answers peers that hold a valid node key, like plain WireGuard (https://reddit.com/r/selfhosted/comments/133l66a/headscale_security/).
+  - Plain WireGuard is safe to expose because it ignores unauthenticated traffic; from these threads (https://reddit.com/r/selfhosted/comments/13et1uu/has_anyone_used_headscale/, https://reddit.com/r/selfhosted/comments/133l66a/headscale_security/, https://reddit.com/r/selfhosted/comments/1xgr3b3/first_homelab_wireguard_vs_headscalenetbird_plus/).
+  - Headscale does not reduce exposure: it swaps UDP 51820 for TCP 443 (plus UDP 3478 if STUN is self-hosted). Its gain is manageability: central ACLs, no hand-edited peer configs (https://reddit.com/r/selfhosted/comments/1xgr3b3/first_homelab_wireguard_vs_headscalenetbird_plus/).
+  - The Tailscale SSH vulnerability matters only if untrusted users are in the tailnet; keep node approval on; from these threads (https://reddit.com/r/selfhosted/comments/13et1uu/has_anyone_used_headscale/, https://reddit.com/r/selfhosted/comments/133l66a/headscale_security/, https://reddit.com/r/selfhosted/comments/1xgr3b3/first_homelab_wireguard_vs_headscalenetbird_plus/).
+  - Forcing all clients through one exit node is trickier on Headscale than on NetBird; from these threads (https://reddit.com/r/selfhosted/comments/13et1uu/has_anyone_used_headscale/, https://reddit.com/r/selfhosted/comments/133l66a/headscale_security/, https://reddit.com/r/selfhosted/comments/1xgr3b3/first_homelab_wireguard_vs_headscalenetbird_plus/).
+  Summary: Reddit agrees with the docs: the gain is management of many nodes, not less exposure.
 - Stack Exchange: the API search for headscale on Server Fault, Unix and Security found no headscale question at all; the one related hit is a low-score question about running WireGuard beside Tailscale (https://serverfault.com/questions/1122888). No evidence either way.
 - Other places (weaker than Reddit and Stack Exchange per the rules; Hacker News is marked weak):
   - A guide says plain WireGuard is fine with stable public addresses; with many machines behind NAT you want a control plane (https://dev.to/selfhostingsh/tailscale-vs-wireguard-which-vpn-should-you-use-3nij).
@@ -149,4 +157,4 @@ Headscale is the existing project. I found no smaller alternative worth vetting:
 - Client behaviour when headscale is down: not tested.
 - Whether the client contacts Tailscale-run servers by default with headscale: not tested.
 - Tailworm: no per-finding fix map.
-- Reddit: pending the router's summary.
+- Reddit: done, see Community opinion (#2862).
