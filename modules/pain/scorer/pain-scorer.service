@@ -12,5 +12,19 @@ Group=pain-scorer
 ProtectSystem=strict
 NoNewPrivileges=yes
 PrivateTmp=yes
-ReadWritePaths=/var/lib/pain-scorer
+ProtectHome=yes
+ProtectProc=invisible
+ProcSubset=pid
+StandardOutput=null
+UMask=0027
+CapabilityBoundingSet=
+SystemCallFilter=@system-service
+# No AF_UNIX: hosts in nsswitch.conf is "files dns myhostname", not
+# "resolve", so lookups need no systemd-resolved socket. If a host
+# lists "resolve", add AF_UNIX here.
+RestrictAddressFamilies=AF_INET AF_INET6
+ReadWritePaths=/run/pain-rewards /var/lib/pain-scorer
+LoadCredential=pain-scorer-github:/etc/credstore/pain-scorer-github
+# Untracked file; sets PAIN_SCORER_REPO=OWNER/NAME.
+EnvironmentFile=-/etc/pain-scorer/env
 ExecStart=/usr/bin/python3 -I /opt/claude-setup/modules/pain/scorer/tick.py
