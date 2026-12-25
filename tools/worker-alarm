@@ -1077,6 +1077,19 @@ def pain(k, line, now):
         pass
 
 
+def master_log(kind, level, key, line):
+    """#2899: one master-log line (part alarms, subject = alarm key).
+    Best effort: a broken or missing master-log never changes the
+    output, the exit code or the saved state. MASTER_LOG_CMD: tests."""
+    cmd = env("MASTER_LOG_CMD", os.path.join(os.path.dirname(os.path.abspath(__file__)), "master-log"))
+    try:
+        subprocess.run([cmd, "add", "alarms", kind, str(level), key, line[:200]],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=20)
+    except Exception:  # noqa: BLE001 -- logging is best effort
+        pass
+
+
 def main(a):
     load_env_file()
     sp = env("ALARM_STATE", os.path.join(st_dir(), "worker-alarm.json"))
@@ -1114,6 +1127,9 @@ def run(a, sp):
         return 2
     cur = active(now, st["seen"], "show" if a == ["show"] else "check")
     # an alarm that cleared ends its episode; old acks expire
+    for k, v in st["seen"].items():
+        if k not in cur and v.get("shown"):  # printed before: log the clear
+            master_log("alarm.cleared", 1, k, f"cleared: {k}")
     st["seen"] = {k: v for k, v in st["seen"].items() if k in cur}
     st["ack"] = {k: v for k, v in st["ack"].items() if v > now}
     repeat = mins("ALARM_REPEAT_MIN", 30)
@@ -1125,6 +1141,8 @@ def run(a, sp):
         if a == ["show"]:
             print(line)
         elif now - e["shown"] >= repeat:
+            if not e["shown"]:
+                master_log("alarm.fired", 2, k, line)
             e["shown"] = now
             print(line)
             log(line)
