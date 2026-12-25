@@ -20,6 +20,11 @@ Config (env, from ~/.config/claude-setup/security-digest.env):
   DIGEST_ISSUE  issue number to comment on
   JOURNALCTL, GH, AUSEARCH  programs (defaults journalctl, gh,
                 /usr/sbin/ausearch: not on a user's PATH; tests use fakes)
+Master log (#2977, part of #1728): one line to tools/master-log
+(part security-digest): digest.posted level 0 after a post (the message
+says "quiet day" when nothing happened), digest.failed level 2 when the
+post fails or an audit log cannot be read. Best effort: a failing
+master-log changes nothing. Env MASTER_LOG_CMD replaces the command.
 Exit: 0 posted, 1 post failed, 2 config error.
 """
 import collections, json, os, re, subprocess, sys, tempfile, time
@@ -158,6 +163,20 @@ def digest(items, roots=None, tokens=None):
     return out
 
 
+def master_log(kind, level, msg):
+    """#2977: best effort, any failure is swallowed (like #2922)."""
+    cmd = os.environ.get("MASTER_LOG_CMD") or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..", "..",
+        "tools", "master-log")
+    try:
+        subprocess.run([cmd, "add", "security-digest", kind, str(level),
+                        "digest", msg[:200]], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       timeout=20)
+    except Exception:  # noqa: BLE001 -- logging is best effort
+        pass
+
+
 def main():
     repo, issue = os.environ.get("DIGEST_REPO", ""), os.environ.get("DIGEST_ISSUE", "")
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo) or not issue.isdigit():
@@ -167,14 +186,21 @@ def main():
     jctl, gh = os.environ.get("JOURNALCTL", "journalctl"), os.environ.get("GH", "gh")
     aus = os.environ.get("AUSEARCH", "/usr/sbin/ausearch")
     now = time.strftime("%Y-%m-%d %H:%M %Z")
-    body = (f"{TAG} Security digest, 24 h to {now}\n\n"
-            + "\n".join(digest(entries(jctl), audit_hits(aus, "rootcmd"),
-                             audit_hits(aus, "tokenread"))))
+    roots, tokens = audit_hits(aus, "rootcmd"), audit_hits(aus, "tokenread")
+    lines = digest(entries(jctl), roots, tokens)
+    body = f"{TAG} Security digest, 24 h to {now}\n\n" + "\n".join(lines)
+    unread = [n for n, v in (("rootcmd", roots), ("tokenread", tokens)) if v is None]
     r = subprocess.run([gh, "api", f"repos/{repo}/issues/{issue}/comments",
                         "-f", "body=" + body], capture_output=True, text=True, timeout=60)
     if r.returncode != 0:
         print(f"post-security-digest: post failed: {r.stderr.strip()[:200]}", file=sys.stderr)
+        master_log("digest.failed", 2, "post failed: " + r.stderr.strip()[:150])
         return 1
+    if unread:
+        master_log("digest.failed", 2, "could not read the audit log: " + ", ".join(unread))
+    quiet = all(re.search(r": 0(?: |$)", ln) for ln in lines if ln.startswith("- ")
+                and "Password" not in ln) and not unread
+    master_log("digest.posted", 0, "posted, quiet day" if quiet else "posted")
     print("post-security-digest: posted")
     return 0
 
