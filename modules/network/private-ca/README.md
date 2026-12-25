@@ -34,6 +34,8 @@ Needs the `openssl` command on the server (`dnf install openssl`) and in iSH (`a
 
 `sh tests/test-private-ca.sh` (needs openssl; uses temp dirs and documentation IPs). Checks include: a cert for `example.com` signed by the intermediate is rejected, an IP outside the subnet is rejected, and a certificate for someone else's key is refused at install.
 
+- `bash tests/test_private_ca_master_log.sh` (fake openssl, temp master-log dir): a good renewal writes one `ca.renewed` line, a failed one writes `ca.renew-failed`, a usage error writes none, and a missing writer leaves the exit code alone.
+
 ## Gotcha
 
 Server certs carry no CN (common name). OpenSSL checks a CN against the DNS name constraint, and a bare-IP CN fails it.

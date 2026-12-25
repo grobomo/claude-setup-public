@@ -13,7 +13,19 @@ set -eu
 D=${TLS_DIR:-$HOME/.config/claude-setup/tls}
 SAN="IP:$1"; [ $# = 2 ] && SAN="$SAN,DNS:$2"
 umask 077
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d)
+# Master log (#2986): one line per renewal or failure, best effort,
+# exit code untouched. MASTER_LOG_CMD replaces tools/master-log (tests).
+ml() {
+  "${MASTER_LOG_CMD:-$(dirname "$0")/../../../tools/master-log}" add \
+    private-ca "$1" "$2" "${NAME_FOR_LOG}" "$3" </dev/null >/dev/null 2>&1 || true
+}
+NAME_FOR_LOG=${2:-server-cert}
+fin() {
+  rc=$?; rm -rf "$T"
+  [ "$rc" = 0 ] || ml ca.renew-failed 2 "server cert renewal failed (exit $rc)"
+}
+trap fin EXIT
 openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 \
   -out "$T/server.key"
 openssl req -new -key "$T/server.key" -subj "/O=Private VPN server" -out "$T/s.csr"
@@ -30,4 +42,5 @@ cat "$T/server.crt" "$D/int.crt" > "$T/chain.crt"
 openssl verify -x509_strict -CAfile "$D/root.crt" \
   -untrusted "$D/int.crt" "$T/server.crt" >/dev/null
 mv "$T/server.key" "$D/server.key"; mv "$T/chain.crt" "$D/server.crt"
+ml ca.renewed 1 "server cert renewed"
 echo "server cert renewed: $(openssl x509 -in "$D/server.crt" -noout -enddate)"
