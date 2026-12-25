@@ -11,6 +11,7 @@ Plan: wiki/plans/rebuild-phase-2.md, sections 5 and 6. All files are drafts: not
 - `repair-allowlist.txt`: one `--allowedTools` pattern per line. Restarts name their unit; no sudo, no gsu. `repair-run --check-tool 'Bash(...)'` answers whether a call is permitted. Phase 4 replaces the file with the dispatcher's policy table.
 - `install-phase2-units.sh`: Phase 2 root install of the units (a gsu-run plan line). Run: `sh install-phase2-units.sh USER [watchdog]`.
 - `dropdir.py`: how a root step may open a handoff file: regular file, owned by the account, under 1 MB, `O_NOFOLLOW`, `fstat` on the open fd. Nothing calls it yet; the hub reads handoffs as data later.
+- `tests/`: one `test_*.sh` per script (e.g. `test_watchdog_master_log.sh` for the master-log lines).
 
 ## First steps
 
