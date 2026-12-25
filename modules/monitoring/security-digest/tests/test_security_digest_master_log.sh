@@ -17,11 +17,11 @@ export JOURNALCTL=$T/journalctl AUSEARCH=$T/ausearch GH=$T/gh FJ=$T/j FAIL=$T/fa
 P="python3 -I $D/post-security-digest.py"
 $P >/dev/null 2>&1; rc=$?
 check "post ok exits 0" '[ $rc = 0 ]'
-check "digest.posted level 0, quiet" 'grep -q "add security-digest digest.posted 0 digest posted, quiet day" "$LOG"'
+check "digest.posted level 1, quiet" 'grep -q "add security-digest digest.posted 1 digest posted, quiet day" "$LOG"'
 : > "$LOG"; touch "$FAIL"
 $P >/dev/null 2>&1; rc=$?
 check "failed post exits 1" '[ $rc = 1 ]'
-check "digest.failed level 2" 'grep -q "add security-digest digest.failed 2 digest post failed" "$LOG"'
+check "digest.failed level 2" 'grep -q "add security-digest digest.failed 2 digest post failed, exit code 1" "$LOG"'
 check "no posted line on failure" '! grep -q digest.posted "$LOG"'
 rm "$FAIL"
 MASTER_LOG_CMD=$T/badlog $P >/dev/null 2>&1; rc=$?

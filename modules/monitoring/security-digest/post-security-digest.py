@@ -21,8 +21,9 @@ Config (env, from ~/.config/claude-setup/security-digest.env):
   JOURNALCTL, GH, AUSEARCH  programs (defaults journalctl, gh,
                 /usr/sbin/ausearch: not on a user's PATH; tests use fakes)
 Master log (#2977, part of #1728): one line to tools/master-log
-(part security-digest): digest.posted level 0 after a post (the message
-says "quiet day" when nothing happened), digest.failed level 2 when the
+(part security-digest): digest.posted level 1 after a post (the rules file
+modules/pain/master-log-rules/security-digest.json drops it, lesson 2939; the
+message says "quiet day" when nothing happened), digest.failed level 2 when the
 post fails or an audit log cannot be read. Best effort: a failing
 master-log changes nothing. Env MASTER_LOG_CMD replaces the command.
 Exit: 0 posted, 1 post failed, 2 config error.
@@ -194,13 +195,13 @@ def main():
                         "-f", "body=" + body], capture_output=True, text=True, timeout=60)
     if r.returncode != 0:
         print(f"post-security-digest: post failed: {r.stderr.strip()[:200]}", file=sys.stderr)
-        master_log("digest.failed", 2, "post failed: " + r.stderr.strip()[:150])
+        master_log("digest.failed", 2, f"post failed, exit code {r.returncode}")
         return 1
     if unread:
         master_log("digest.failed", 2, "could not read the audit log: " + ", ".join(unread))
     quiet = all(re.search(r": 0(?: |$)", ln) for ln in lines if ln.startswith("- ")
                 and "Password" not in ln) and not unread
-    master_log("digest.posted", 0, "posted, quiet day" if quiet else "posted")
+    master_log("digest.posted", 1, "posted, quiet day" if quiet else "posted")
     print("post-security-digest: posted")
     return 0
 

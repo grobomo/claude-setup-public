@@ -126,6 +126,7 @@ Top level:
 - `master-log-rules/alarms.json`: starter rules for the alarms part.
 - `master-log-rules/hub.json`: starter rules for the hub part.
 - `master-log-rules/guard.json`: security guard findings (level 2) and a findings-chain break (level 3), #2910.
+- `master-log-rules/tokens.json`, `master-log-rules/security-digest.json`: token.expiring 2, token.unknown 1; digest.failed 2, digest.posted 0 (#2988). Test: `tests/test_master_log_rules_tokens_digest.sh`.
 - `master-log-rules/leak.json`: leak scan findings (level 2, subject = repo) and a failed scan (level 3), #2924.
 - `tests/`: unit tests of the pain code (`tests/test_master_log_rules.py`).
 - `allowlist.txt`: runbook names the responder may run.
