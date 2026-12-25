@@ -5,9 +5,12 @@ peers file: POD_PEERS (default ~/.config/claude-setup/pod-peers), lines
 "NAME SSH_TARGET GRACE_MIN", '#' comments. POD_SELF names this node (skipped).
 Every peer is tried; one stderr line per failed peer; exit 1 if any failed.
 No peers file: exit 0. env POD_SSH overrides the ssh command (tests).
+POD_QUORUM=1 (#2816): the line becomes 'beat AT late=N1,N2', our own late list
+from DEADMAN_DIR/pod-view.json (written by deadman-check); only then, so an
+older receiver (which refuses the longer line) keeps working with quorum off.
 The receiver's forced command (deadman-record --from NAME) stores the beat.
 """
-import os, shlex, subprocess, sys, time
+import json, os, re, shlex, subprocess, sys, time
 
 
 def peers(path):
@@ -28,6 +31,14 @@ def main():
     me = os.environ.get("POD_SELF", "")
     ssh = shlex.split(os.environ.get("POD_SSH") or "ssh")
     line = "beat %d\n" % int(time.time())
+    if os.environ.get("POD_QUORUM", "") == "1":
+        d = os.environ.get("DEADMAN_DIR") or os.path.expanduser("~/deadman")
+        try:
+            late = json.load(open(os.path.join(d, "pod-view.json"))).get("late", [])
+        except (OSError, ValueError, AttributeError):
+            late = []
+        late = [n for n in late if isinstance(n, str) and re.fullmatch(r"[a-z0-9-]{1,32}", n)]
+        line = "beat %d late=%s\n" % (int(time.time()), ",".join(late))
     bad = 0
     for name, target, _grace in peers(path):
         if name == me:
