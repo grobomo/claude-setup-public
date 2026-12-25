@@ -55,7 +55,8 @@ s.serve_forever()
 PY
 python3 -I "$D/srv.py" "$D/log" "$D/port" & SRV=$!
 for _ in $(seq 50); do [ -s "$D/port" ] && break; sleep 0.1; done
-export GITHUB_API_URL=http://127.0.0.1:$(cat "$D/port")
+GITHUB_API_URL=http://127.0.0.1:$(cat "$D/port")
+export GITHUB_API_URL
 printf 'sekret123\n' > "$D/tok"; chmod 600 "$D/tok"
 run() { python3 -I "$T" "$D/tok" "$@" >"$D/out" 2>"$D/err"; }
 posts() { grep -c '^POST' "$D/log" 2>/dev/null; }
