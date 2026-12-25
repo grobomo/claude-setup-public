@@ -46,4 +46,14 @@ row 2026-12-15T00:00:00Z; out=$(rs); rc=$?
 check "S3 sent post: split launched with a prompt" '[ $rc = 0 ] && grep -q route-split-7 "$T/launch.log" && grep -q DATA- "$T/ro/split-7.prompt"'
 rm -f "$DB"; out=$(rs); rc=$?
 check "S4 no DB: fail open, split starts" '[ $rc = 0 ] && grep -q route-split-7 "$T/launch.log"'
+# #3021: planner draft in the prompt only when newer than the manager Plan
+cm() { python3 -I -c "
+import json,sys
+c=[{'author':{'login':'owner'},'body':b} for b in sys.argv[2:]]
+json.dump({'state':'OPEN','title':'t','body':'b','labels':[],'comments':c},open(sys.argv[1],'w'))" "$T/issue.json" "$@"; }
+rm -f "$DB"
+cm "[L4 claude] Plan: M-PLAN-TEXT" "[L4 planner] Plan: P-DRAFT-TEXT"; out=$(rs)
+check "S5 planner newer: prompt holds both" 'grep -q "M-PLAN-TEXT" "$T/ro/split-7.prompt" && grep -q "Planner draft cards (not reviewed" "$T/ro/split-7.prompt" && grep -q "P-DRAFT-TEXT" "$T/ro/split-7.prompt"'
+cm "[L4 planner] Plan: P-DRAFT-TEXT" "[L4 claude] Plan: M-PLAN-TEXT"; out=$(rs)
+check "S6 manager newer: no planner part" 'grep -q M-PLAN-TEXT "$T/ro/split-7.prompt" && ! grep -q P-DRAFT-TEXT "$T/ro/split-7.prompt"'
 echo "passed $pass failed $fail"; [ "$fail" = 0 ]
