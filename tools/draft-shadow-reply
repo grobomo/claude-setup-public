@@ -13,10 +13,15 @@ its draft (fail-open, decision 0146); a timeout prints one stderr
 line "check timeout after 90 s, draft not checked".
 Each refused draft logs one stderr line "draft N refused: " + the
 gate's first reason (#2714). Time (shadow_tick gives each call 390 s,
-#2696): draft 100 + check 90 + draft 100 + check 90 = 380 s at most.
-Measured 2026-12-24 (#2714), 13 drafts 12-40 s, 13 checks 2-49 s.
-Each claude call prints one stderr line "draft time N s ok" (or
-"timeout" / "exit C"), so the tick journal shows wall times (#2751).
+#2696): draft 170 + check 90 = 260 s for one round (#3012: a third
+of drafts hit the old 100 s limit, good ones took 80-99 s). The
+second draft runs only if the 390 s budget still holds a full draft
+plus check; else one stderr line "draft 2 skipped: N s left, need
+260 s" and exit 1. Measured 2026-12-24 (#2714), 13 drafts 12-40 s,
+13 checks 2-49 s; later live ticks 80-100 s and more (#3012).
+Each claude call prints one stderr line "draft time N s ok, prompt
+C chars" (or "timeout" / "exit C" for ok), so the tick journal shows
+wall times and prompt size together (#2751, #3012).
 The first line of the claude answer is "ACTION: reply|react|defer|
 relay|taken" (#3005). The drafter checks the word and prints the line
 first on stdout, then the text. A missing line or another word fails
@@ -24,7 +29,9 @@ the draft: no stdout, exit 1, one stderr line. Only a reply is posted,
 so only a reply goes through the claim check; the other kinds print
 the line and the text unchecked.
 Env: DRAFT_ROLE_FILE (test override of the role file),
-DRAFT_CHECK_CMD (test override of tools/check-claims).
+DRAFT_CHECK_CMD (test override of tools/check-claims),
+DRAFT_TIMEOUT_S / CHECK_TIMEOUT_S / DRAFT_BUDGET_S (test overrides
+of the three limits, seconds, may be fractional).
 """
 import json
 import os
@@ -66,11 +73,20 @@ RULES = (
     "The item follows.\n\n---\n")
 
 
-# Shadow limit (#2169, #2696): tick x 2 drafts must fit the unit timeout.
-# #2714: from measured times (drafts max 40 s, checks max 49 s): 2.5x
-# and 1.8x headroom, and 2 x (100 + 90) = 380 s stays inside 390 s.
-DRAFT_TIMEOUT_S = 100
-CHECK_TIMEOUT_S = 90
+# Shadow limit (#2169, #2696): the whole run must fit shadow_tick's
+# DRAFT_CALL_TIMEOUT_S = 390. #3012: drafts measured 80-100 s and more,
+# so 170 s; the second draft runs only if the budget left holds
+# DRAFT_TIMEOUT_S + CHECK_TIMEOUT_S (see main).
+def _limit(name, default):
+    try:
+        return float(os.environ.get(name) or default)
+    except ValueError:
+        return float(default)
+
+
+DRAFT_TIMEOUT_S = _limit("DRAFT_TIMEOUT_S", 170)
+CHECK_TIMEOUT_S = _limit("CHECK_TIMEOUT_S", 90)
+BUDGET_S = _limit("DRAFT_BUDGET_S", 390)  # = shadow_tick DRAFT_CALL_TIMEOUT_S
 CHECK_CLAIMS_TIMEOUT_S = 25  # per-fetch limit inside check-claims
 CHECK = os.environ.get("DRAFT_CHECK_CMD") or os.path.join(HERE, "check-claims")
 
@@ -110,20 +126,21 @@ def first_line(s):
 def draft(role, prompt):
     """One draft, or None on any failure (cause on stderr)."""
     limit = min(DRAFT_TIMEOUT_S, int(role.get("time_limit_s", 900)))
+    size = ", prompt %d chars" % len(prompt)
     t0 = time.monotonic()
     try:
         r = subprocess.run(build_argv(role, prompt), capture_output=True,
                            text=True, timeout=limit)
     except subprocess.TimeoutExpired:
-        print("draft time %d s timeout" % (time.monotonic() - t0),
+        print("draft time %d s timeout%s" % (time.monotonic() - t0, size),
               file=sys.stderr)
-        fail("claude timeout after %d s" % limit)
+        fail("claude timeout after %g s" % limit)
         return None
     except (OSError, ValueError) as e:
         fail("cannot run claude: %s" % type(e).__name__)
         return None
-    print("draft time %d s %s" % (time.monotonic() - t0,
-          "ok" if r.returncode == 0 else "exit %d" % r.returncode),
+    print("draft time %d s %s%s" % (time.monotonic() - t0,
+          "ok" if r.returncode == 0 else "exit %d" % r.returncode, size),
           file=sys.stderr)
     if r.returncode != 0:
         fail("claude exit %d: %s" % (r.returncode, last_line(r.stderr)))
@@ -166,7 +183,7 @@ def refusal(text):
         r = subprocess.run([CHECK, p], capture_output=True, text=True,
                            timeout=CHECK_TIMEOUT_S, env=env)
     except subprocess.TimeoutExpired:
-        print("check timeout after %d s, draft not checked" % CHECK_TIMEOUT_S,
+        print("check timeout after %g s, draft not checked" % CHECK_TIMEOUT_S,
               file=sys.stderr)
         return ""
     except OSError:
@@ -179,6 +196,7 @@ def refusal(text):
 
 
 def main():
+    t0 = time.monotonic()
     text = sys.stdin.read()
     if not text.strip():
         fail("empty stdin, no item text")
@@ -201,6 +219,11 @@ def main():
     why = refusal(first)
     if why:
         fail("draft 1 refused: " + first_line(why))
+        left = BUDGET_S - (time.monotonic() - t0)
+        need = DRAFT_TIMEOUT_S + CHECK_TIMEOUT_S
+        if left < need:
+            fail("draft 2 skipped: %d s left, need %d s" % (left, need))
+            return 1
         retry = ("The claim gate refused your draft:\n" + why +
                  "\n\nYour draft was:\n" + first +
                  "\n\nWrite the reply again so it passes: drop or hedge "
