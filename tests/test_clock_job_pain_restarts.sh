@@ -20,7 +20,7 @@ mkdir -p "$T/modules/clock/user-jobs-fast.d" "$T/modules/pain" "$T/tools"
 cp "$J/pain-restarts" "$T/modules/clock/user-jobs-fast.d/"
 # stub steps log their name; STUB_FAIL names one that fails
 for s in modules/pain/apply_restarts.py tools/fill-pain-inputs tools/run-pain-detectors tools/write-pain-readings; do
-  printf '#!/bin/bash\necho %s >> "%s/steps"\n[ "${STUB_FAIL:-}" = %s ] && exit 3\nexit 0\n' "$(basename $s)" "$T" "$(basename $s)" > "$T/$s"
+  printf '#!/bin/bash\necho %s >> "%s/steps"\npwd >> "%s/cwds"\necho "$PAIN_DATA_DIR" >> "%s/dd"\n[ "${STUB_FAIL:-}" = %s ] && exit 3\nexit 0\n' "$(basename $s)" "$T" "$T" "$T" "$(basename $s)" > "$T/$s"
 done
 printf '#!/bin/bash\n[ -e "%s/active" ]\n' "$T" > "$T/systemctl"
 printf '#!/bin/bash\necho "$*" >> "%s/starts"; touch "%s/active"\n' "$T" "$T" > "$T/systemd-run"
@@ -33,9 +33,10 @@ if $L "$K" && [ "$(wc -l < "$T/starts")" = 1 ] && grep -q -- '--unit=pain-restar
 o=$($L "$K"); rc=$?
 if [ $rc = 0 ] && echo "$o" | grep -q 'skipped, still running' && [ "$(wc -l < "$T/starts")" = 1 ]; then
   ok "active: skip line, no launch"; else no "active skip (rc=$rc o=$o)"; fi
-# --pass: stubs are run through python3 -I too, so give python-style steps a bash shebang run
-# via a shim: replace /usr/bin/python3 use by testing only the order and failure handling.
-sed -i 's|/usr/bin/python3 -I|/bin/bash|' "$K"
+# --pass: /usr/bin/python3 becomes a shim that logs its argv, then runs the stub with bash.
+printf '#!/bin/bash\necho "py $*" >> "%s/argv"\nshift\nexec /bin/bash "$@"\n' "$T" > "$T/py"
+chmod +x "$T/py"
+sed -i "s|/usr/bin/python3|$T/py|" "$K"
 rm -f "$T/steps"
 "$K" --pass 2>"$T/err"; rc=$?
 [ $rc = 0 ] && [ "$(tr '\n' ' ' < "$T/steps")" = "apply_restarts.py fill-pain-inputs run-pain-detectors write-pain-readings " ] \
@@ -45,4 +46,18 @@ STUB_FAIL=fill-pain-inputs "$K" --pass 2>"$T/err"; rc=$?
 if [ $rc != 0 ] && [ "$(wc -l < "$T/steps")" = 4 ] && [ "$(wc -l < "$T/err")" = 1 ] \
   && grep -q 'fill-pain-inputs' "$T/err"; then
   ok "failing step: later steps run, one stderr line, non-zero exit"; else no "failing step (rc=$rc)"; fi
+grep -q "^py -I $T/tools/run-pain-detectors\$" "$T/argv" \
+  && ok "run-pain-detectors started by python3 -I" || no "run-pain-detectors argv"
+rm -f "$T/cwds" "$T/dd"
+(cd / && env -u PAIN_DATA_DIR XDG_STATE_HOME=/x/st "$K" --pass 2>/dev/null)
+[ "$(sort -u "$T/cwds")" = "$(cd "$T" && pwd)" ] && [ "$(wc -l < "$T/cwds")" = 4 ] \
+  && ok "every step runs in the repo root" || no "cwd: $(sort -u "$T/cwds" | tr '\n' ' ')"
+[ "$(sort -u "$T/dd")" = /x/st/claude-setup ] && ok "PAIN_DATA_DIR from XDG_STATE_HOME" || no "dd xdg"
+rm -f "$T/dd"
+(env -u PAIN_DATA_DIR -u XDG_STATE_HOME HOME=/h "$K" --pass 2>/dev/null)
+[ "$(sort -u "$T/dd")" = /h/.local/state/claude-setup ] && ok "PAIN_DATA_DIR default ~/.local/state" || no "dd home"
+rm -f "$T/dd"
+(PAIN_DATA_DIR=/keep "$K" --pass 2>/dev/null)
+[ "$(sort -u "$T/dd")" = /keep ] && ok "PAIN_DATA_DIR kept when set" || no "dd kept"
+grep -c 'PAIN_REWARDS_DIR' "$K" | grep -qx 1 && ok "PAIN_REWARDS_DIR line unchanged" || no "rewards"
 [ "$fail" = 0 ]
