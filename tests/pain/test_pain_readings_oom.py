@@ -57,7 +57,7 @@ class Readings(unittest.TestCase):
         self.assertNotIn("pain-responder", self.store)
         sys.path.insert(0, os.path.join(HERE, "..", "..", "modules", "pain"))
         import rewards
-        self.assertNotIn("pain-responder", rewards.DEFAULT_DIR)
+        self.assertNotIn("pain-responder", rewards.rewards_dir())
 
     def test_bad_input_fails_on_stderr_and_stores_nothing(self):
         r = self.run_tool(0, 0, text="garbage\n")

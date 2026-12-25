@@ -59,5 +59,5 @@ rm -f "$T/dd"
 rm -f "$T/dd"
 (PAIN_DATA_DIR=/keep "$K" --pass 2>/dev/null)
 [ "$(sort -u "$T/dd")" = /keep ] && ok "PAIN_DATA_DIR kept when set" || no "dd kept"
-grep -c 'PAIN_REWARDS_DIR' "$K" | grep -qx 1 && ok "PAIN_REWARDS_DIR line unchanged" || no "rewards"
+grep -q 'PAIN_REWARDS_DIR' "$K" && no "PAIN_REWARDS_DIR still set" || ok "no PAIN_REWARDS_DIR line (#3116)"
 [ "$fail" = 0 ]
