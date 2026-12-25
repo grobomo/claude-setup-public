@@ -222,4 +222,4 @@ Sensors (`sensors/NAME`, exit 0 = pain gone; the first six are described above):
 
 ## Surprise (#3087)
 
-- `surprise.py`: pure functions for the surprise value (plan wiki/plans/pain-positive-signals.md step 7(b)). `spread_update` (bounded weighted mean absolute error), `surprise` (None under 7 days, else against the lower of Holt and a trailing median), `is_suspect` (over the cap), `format_with_raw` (`merged 7 (+1.4)`, raw first). Takes numbers only; reads no log or store. Test: `python3 -I tests/pain/test_surprise.py`.
+- `surprise.py`: pure functions for the surprise value (plan wiki/plans/pain-positive-signals.md step 7(b)). `spread_update` (bounded weighted mean absolute error), `surprise` (None under 7 days, else against the higher of Holt and a trailing median), `is_suspect` (over the cap), `format_with_raw` (`merged 7 (+1.4)`, raw first). Takes numbers only; reads no log or store. Test: `python3 -I tests/pain/test_surprise.py`.
