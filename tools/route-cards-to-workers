@@ -1260,6 +1260,7 @@ def db():
     c.execute("CREATE TABLE IF NOT EXISTS fixes(pr TEXT PRIMARY KEY, card INTEGER,"
               " n INTEGER, noted INTEGER, last INTEGER, head TEXT)")
     c.execute("CREATE TABLE IF NOT EXISTS rebases(pr TEXT PRIMARY KEY, n INTEGER)")
+    c.execute("CREATE TABLE IF NOT EXISTS fix_starts(pr TEXT, at INTEGER)")  # #3062
     c.execute("CREATE TABLE IF NOT EXISTS reviews(pr TEXT, head TEXT, card INTEGER,"
               " at INTEGER, rc INTEGER, verdict TEXT, PRIMARY KEY(pr, head))")
     if "posted_at" not in [r[1] for r in c.execute("PRAGMA table_info(reviews)")]:
@@ -3288,6 +3289,11 @@ class Router:
                        " VALUES(?,?,?,0,?,?,?)",
                        (url, card, n if rebase else n + 1, now, head,
                         "rebase" if rebase else "fix"))
+        # #3062: keep the last 20 starts per PR (route-prs answered())
+        self.c.execute("INSERT INTO fix_starts(pr, at) VALUES(?,?)", (url, now))
+        self.c.execute("DELETE FROM fix_starts WHERE pr=? AND rowid NOT IN"
+                       " (SELECT rowid FROM fix_starts WHERE pr=?"
+                       " ORDER BY at DESC, rowid DESC LIMIT 20)", (url, url))
         if rebase:
             self.c.execute("INSERT OR REPLACE INTO rebases(pr, n) VALUES(?,?)", (url, rb + 1))
         try:
