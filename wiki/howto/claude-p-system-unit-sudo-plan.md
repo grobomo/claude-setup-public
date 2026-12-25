@@ -7,7 +7,7 @@ Placeholders: `USER` is the user who did `claude /login`; `UID` is its numeric i
 
 ## Run it from the approval queue (#2782)
 
-Steps 3, 4, 6 and 7 are one fixed root script, [modules/runner/probe-claude-p-system-unit.sh](../../modules/runner/probe-claude-p-system-unit.sh), queued as [wiki/queue/2782.steps](../queue/2782.steps): gsu installs it by sha256 and runs it for the worker user. It prints the 1G lines, the 64M oom-kill line and "PROBE OK", and always cleans up the unit. It writes no /tmp output file, so step 8 is not needed. The steps below stay as the by-hand version.
+Steps 3, 4, 6 and 7 are one fixed root script, [modules/runner/probe-claude-p-system-unit.sh](../../modules/runner/probe-claude-p-system-unit.sh), queued as wiki/queue/2782.steps (retired): gsu installs it by sha256 and runs it for the worker user. It prints the 1G lines, the 64M oom-kill line and "PROBE OK", and always cleans up the unit. It writes no /tmp output file, so step 8 is not needed. The steps below stay as the by-hand version.
 
 ## What is created and removed
 
