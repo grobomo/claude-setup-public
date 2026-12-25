@@ -1,0 +1,4 @@
+{"part":"cloud-cert","rules":[
+{"kind":"cert.check-failed","level":2},
+{"kind":"cert.expiring","level":2}
+]}
