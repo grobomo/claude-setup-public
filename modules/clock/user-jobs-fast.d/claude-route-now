@@ -4,6 +4,10 @@
 # turns it on), read as plain KEY=VALUE lines, never sourced. The router may run up to 960 s in a wake run; this
 # lane has a 5 min budget, so the pass is capped at ROUTE_NOW_CAP s (145). The router's flock on routes.db.lock
 # keeps it from overlapping a wake run, and a pass cut short is redone by the next wake run.
+# #3053: the clock only LAUNCHES the pass (under 10 s): it starts a transient systemd user unit that runs this file
+# with --pass. A unit still running -> "skipped, still running", exit 0, so a slow pass never blocks the fast lane.
+# The unit writes STATE/claude-route-now.last ("rc=N time=UTC") when the pass ends. SYSTEMD_RUN and SYSTEMCTL
+# override the binaries (tests). RuntimeMaxSec (300) is a backstop above the pass cap (decision 0203).
 here=$(cd "$(dirname "$0")" && pwd)
 envf=${ROUTE_NOW_ENV:-$HOME/.config/claude-setup/claude-wake.env}
 if [ -r "$envf" ]; then
@@ -15,4 +19,21 @@ if [ -r "$envf" ]; then
     export "$k=$v"
   done < "$envf"
 fi
-exec timeout -k 10 "${ROUTE_NOW_CAP:-145}" /usr/bin/python3 -I "$here/../../../tools/route-if-run-ended"
+if [ "${1:-}" = --pass ]; then
+  timeout -k 10 "${ROUTE_NOW_CAP:-145}" /usr/bin/python3 -I "$here/../../../tools/route-if-run-ended"
+  rc=$?
+  st=${CLOCK_STATE_DIR:-state}; mkdir -p "$st"
+  printf 'rc=%s time=%s\n' "$rc" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$st/claude-route-now.last"
+  exit "$rc"
+fi
+unit=claude-route-now-pass
+if "${SYSTEMCTL:-systemctl}" --user -q is-active "$unit.service" 2>/dev/null; then
+  echo "claude-route-now: skipped, still running"
+  exit 0
+fi
+args=(); for v in ROUTE_NOW_ENV ROUTE_NOW_CAP CLOCK_STATE_DIR; do
+  [ -n "${!v:-}" ] && args+=("--setenv=$v=${!v}")
+done
+st=${CLOCK_STATE_DIR:-state}; case $st in /*) ;; *) st=$PWD/$st ;; esac
+args+=("--setenv=CLOCK_STATE_DIR=$st")
+exec "${SYSTEMD_RUN:-systemd-run}" --user -q --collect --unit="$unit" --setenv=PATH --property=RuntimeMaxSec="${ROUTE_NOW_MAX_SEC:-300}" "${args[@]}" /bin/bash "$here/claude-route-now" --pass
