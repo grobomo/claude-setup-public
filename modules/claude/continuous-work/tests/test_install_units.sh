@@ -42,6 +42,7 @@ check "9i undo disables and removes the merge-sweep units (#1553)" 'grep "disabl
 check "9i undo disables the retired qa-notes timer (#2605)" 'grep "disable --now" "$T/sysctl.log" | grep -q qa-notes.timer && [ ! -e "$U/qa-notes.timer" ]'
 check "9k cleanups runs the gh-limit-alert job every 10 min (#1948)" 'grep -q "^gh-limit-alert 600 3m .*tools/alert-gh-limit$" "$HERE/../../monitoring/cleanups/run-cleanups.sh"'
 check "9j install: gh-limit-alert is no longer a timer; its old unit is removed (#1948)" 'grep "disable --now gh-limit-alert.timer" "$T/sysctl.log" >/dev/null && ! grep -q "enable --now gh-limit-alert.timer" "$T/sysctl.log" && [ ! -e "$U/gh-limit-alert.timer" ]' 
-check "10 undo removes the others too" '[ -z "$(ls "$U")" ]'
+# folded jobs (#2854) stay ON in weekly-report after undo, so its units stay too
+check "10 undo removes the others too" '[ -z "$(ls "$U" | grep -v "^weekly-report")" ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
