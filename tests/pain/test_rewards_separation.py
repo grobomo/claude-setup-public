@@ -15,9 +15,9 @@ ALLOW = {
     ("modules/pain/rewards.py", None),
     # The one writer of readings; runs as its own step, not the responder.
     ("tools/write-pain-readings", None),
-    # Unit draft passes the store path to the writer step only.
-    ("modules/pain/pain-restarts.service.draft",
-     "Environment=PAIN_REWARDS_DIR=/run/pain-rewards"),
+    # Clock job passes the store path to the writer step only.
+    ("modules/clock/user-jobs-fast.d/pain-restarts",
+     "export PAIN_REWARDS_DIR=/run/pain-rewards"),
     # Docs, not code: describes the store for readers.
     ("modules/pain/README.md", None),
 }
@@ -29,6 +29,7 @@ SCAN_GLOBS = [
     "modules/pain/sensors/**",   # every sensor
     "modules/pain/producers/**",
     "modules/monitoring/security-guard/**",  # guard
+    "modules/clock/user-jobs-fast.d/pain-restarts",  # clock job
     "tools/*merge*",             # merge tools
     "tools/route-merge-green-prs",
 ]
