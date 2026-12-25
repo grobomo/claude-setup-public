@@ -11,6 +11,7 @@ Plan: wiki/plans/rebuild-phase-2.md, sections 5 and 6. All files are drafts: not
 - `repair-allowlist.txt`: one `--allowedTools` pattern per line. Restarts name their unit; no sudo, no gsu. `repair-run --check-tool 'Bash(...)'` answers whether a call is permitted. Phase 4 replaces the file with the dispatcher's policy table.
 - `install-phase2-units.sh`: Phase 2 root install of the units (a gsu-run plan line). Run: `sh install-phase2-units.sh USER [watchdog]`.
 - `dropdir.py`: how a root step may open a handoff file: regular file, owned by the account, under 1 MB, `O_NOFOLLOW`, `fstat` on the open fd. Nothing calls it yet; the hub reads handoffs as data later.
+- `tests/`: one `test_*.sh` per script (e.g. `test_watchdog_master_log.sh` for the master-log lines).
 
 ## First steps
 
@@ -38,3 +39,7 @@ Every block of outside text (check names, pain spool, mirror, `systemctl --user 
 ## Tests
 
 `bash tests/test_watchdog.sh`: unit tests (`tests/watchdog/`), scenarios `repair-timeout` (E7) and `repair-fail` (E8), `systemd-analyze verify`, and mutations.
+
+## Master log (#2932)
+
+`watchdog.py` writes `alarms.fired` (level 2) when a check goes ok -> fail and `alarms.cleared` (level 1) when it recovers; the open set is in `STATE/open.json`. `repair-run` writes `jobs.failed` (level 2) when a run ends not fixed. Subject = check name (or `repair-run`), so the fingerprint is fixed. Best effort: a missing or failing `tools/master-log` never changes an exit code. Test: `bash modules/watchdog/tests/test_watchdog_master_log.sh`.
