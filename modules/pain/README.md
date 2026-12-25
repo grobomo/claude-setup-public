@@ -116,6 +116,13 @@ One line per tracked file. tests/test_readmes_name_their_parts.sh fails if one i
 
 Top level:
 - `catalog.json`: pain kinds, owners, runbooks, sensors, RCA table.
+- `master_log_rules.py`: master-log rules layer (level 0-4, action, de-dupe).
+- `master-log-rules/jobs.json`: starter rules for the jobs part.
+- `master-log-rules/cards.json`: starter rules for the cards part.
+- `master-log-rules/resources.json`: starter rules for the resources part.
+- `master-log-rules/alarms.json`: starter rules for the alarms part.
+- `master-log-rules/hub.json`: starter rules for the hub part.
+- `tests/`: unit tests of the pain code (`tests/test_master_log_rules.py`).
 - `allowlist.txt`: runbook names the responder may run.
 - `responder.py`: hub client that claims a case and runs its runbook.
 - `runbook.py`: shared code of the runbook wrappers.
