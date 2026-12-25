@@ -19,7 +19,7 @@ ok "unfolded unit gets none" '[ ! -e "$ON/other-unit" ]'
 K=$D/modules/monitoring/health-checks/checks/check-report-jobs-on.sh
 ok "check passes with file" 'RETIRED_DIR=$T/r ON_DIR=$ON sh $K >/dev/null'
 rm -f "$ON/claude-usage-report"
-out=$(RETIRED_DIR=$T/r ON_DIR=$ON sh $K); rc=$?
-ok "check fails naming job" '[ $rc = 1 ] && echo "$out" | grep -q claude-usage-report'
+out=$(RETIRED_DIR=$T/r ON_DIR=$ON sh "$K"); rc=$?
+if [ "$rc" = 1 ] && echo "$out" | grep -q claude-usage-report; then echo "ok: check fails naming job"; else echo "FAIL: check fails naming job"; fail=1; fi
 ok "check in checks.conf" 'grep -q "^report-jobs-on .*check-report-jobs-on.sh" $D/modules/monitoring/health-checks/checks.conf'
 exit $fail
