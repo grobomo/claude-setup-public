@@ -63,4 +63,18 @@ t "missing writer: exit 0" '[ $rc = 0 ]'
 printf '#!/bin/sh\nexit 3\n' >"$T/badlog"; chmod +x "$T/badlog"
 reset; MASTER_LOG_CMD=$T/badlog go
 t "failing writer: exit 0" '[ $rc = 0 ]'
+
+# The rules file must give a failed brief level 2 (without it the cap is 1, #2971).
+RL=$D/modules/pain
+lvl() { python3 -I - "$RL" "$1" "$2" <<'PY'
+import sys; sys.path.insert(0, sys.argv[1])
+import master_log_rules as m
+f = m.Filter(rules_dir=sys.argv[2], raiser=lambda ev, level: None)
+print(f.process({"part": "review-agent", "kind": sys.argv[3], "level": 2, "subject": "7", "msg": "x"}, now=1000)["level"])
+PY
+}
+mkdir -p "$T/norules"
+t "rules: failed brief gets level 2" '[ "$(lvl "$RL/master-log-rules" review-agent.failed)" = 2 ]'
+t "rules: briefed gets level 1" '[ "$(lvl "$RL/master-log-rules" review-agent.briefed)" = 1 ]'
+t "rules file removed: failed is capped at 1 (so the check bites)" '[ "$(lvl "$T/norules" review-agent.failed)" = 1 ]'
 echo "passed $pass failed $fail"; [ $fail = 0 ]
