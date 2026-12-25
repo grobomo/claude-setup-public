@@ -8,3 +8,5 @@ wiki/INDEX.md
 
 # real tenant/subscription IDs (#1361)
 modules/cloud-access/azure/azure-cloud-access.conf
+# runtime state a clock job may write when CLOCK_STATE_DIR is unset (#3056)
+/state/
