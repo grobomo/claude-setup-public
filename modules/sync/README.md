@@ -16,6 +16,7 @@ First run (needs a hub socket): `python3 -I modules/sync/shim.py --socket SOCK -
 - `shim.py`: interim follower, hub events to `tools/board move` (above).
 - `sync.py`: pure reconcile of hub tasks onto board columns and labels.
 - `shadow.py`: compares sync's writes with the old writers, ledger rows.
+- `tests/`: tests for the master-log lines (#2939).
 - `taskcard.py`: `card_of(payload)`, the board card number of a hub task (#2173).
 - Test: `bash tests/test_readmes_name_their_parts.sh` fails if a part is missing here (#2378).
 
@@ -24,6 +25,7 @@ First run (needs a hub socket): `python3 -I modules/sync/shim.py --socket SOCK -
 Pure logic, no I/O: `reconcile(tasks, read, write)` projects hub tasks onto the board. Column from task state (ready Queued, claimed Now, done Done or Verify); labels `blocked` and `manager` from payload flags. Only those two labels are managed; others are left alone.
 - Diff first: it reads the card and writes only the differing column and labels. A matching board gets no write, so replaying the same state writes nothing.
 - A failed write is retried 3 times in the pass, then the card is returned in `failed` and the next pass retries it.
+- Master log (#2939): a successful column write logs `card.opened` (card had no column) or `card.moved` (`FROM -> TO`) to part `cards`, best effort (a log failure never stops sync). Only `reconcile` logs; `shadow.compare` never does. Test: `python3 -I modules/sync/tests/test_sync_master_log.py`.
 - Not wired to GitHub or the hub yet (later steps); nothing live changes.
 - Test: `python3 -I tests/sync/test_sync.py`. Mutation: `tools/run-mutation modules/sync/sync.py OLD NEW -- env SYNC_DIR=modules/sync python3 -I tests/sync/test_sync.py`.
 
