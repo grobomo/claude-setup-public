@@ -9,6 +9,7 @@ Status: built, tested, installed (part 2); gsu calls it with `gsu-totp` (#1241).
 - `approve.py`: `request` (asks, optional push), `confirm` (hidden terminal prompt for the code), `check [--consume]` (exit 0 only for a fresh record of the same text).
 - `install-totp-approve.sh`: root install into root-owned dirs; `undo` removes it.
 - `tests/`: shell tests for both tools (no root, no network).
+- `tests/test_totp_master_log.sh` (repo tests/): `approve.py confirm` writes totp.approved (1), totp.refused (2), totp.failed (2) to the master log, never the code or secret (#2984).
 
 ## First-time steps
 1. Run the tests (no root, no network):
