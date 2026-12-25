@@ -1,0 +1,72 @@
+#!/usr/bin/env python3 -I
+"""Run every pain sensor once (#3097, part of #1728). Read-only unless PAIN_DETECT_LIVE=1.
+
+Env: PAIN_INPUTS_DIR (required), PAIN_SENSOR_DIR, PAIN_DETECT_TIMEOUT (default 10,
+at most verify.SENSOR_TIMEOUT), PAIN_DETECT_LIVE. Exit 2: no inputs dir. Exit 1: a bad
+input or a timeout. Else 0 (a sensor that reports pain is not a failure).
+"""
+import os, re, subprocess, sys, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "modules", "pain"))
+import verify  # noqa: E402
+
+TOTAL_BUDGET = 120
+
+
+def err(msg):
+    sys.stderr.write("run-pain-detectors: %s\n" % msg)
+
+
+def main():
+    inputs = os.environ.get("PAIN_INPUTS_DIR")
+    if not inputs:
+        err("PAIN_INPUTS_DIR is not set")
+        return 2
+    sdir = os.environ.get("PAIN_SENSOR_DIR") or os.path.join(HERE, "..", "modules", "pain", "sensors")
+    try:
+        tmo = float(os.environ.get("PAIN_DETECT_TIMEOUT") or 10)
+    except ValueError:
+        tmo = 10
+    tmo = max(0.1, min(tmo, verify.SENSOR_TIMEOUT))
+    live = os.environ.get("PAIN_DETECT_LIVE") == "1"
+    start, bad, skipped = time.monotonic(), False, []
+    for name in sorted(os.listdir(sdir)):
+        path = os.path.join(sdir, name)
+        if name.endswith(".md") or not re.match(r"^[a-z0-9-]+$", name):
+            continue
+        if not (os.path.isfile(path) and os.access(path, os.X_OK)):
+            continue
+        if time.monotonic() - start > TOTAL_BUDGET:
+            skipped.append(name)
+            continue
+        add, why = verify.input_env(name, inputs)
+        if add is None:
+            err("skip %s: %s" % (name, why))
+            bad = True
+            continue
+        env = dict(os.environ, **add)
+        env.pop("PAIN_RAISE", None)
+        if live:
+            env["PAIN_RAISE"] = "1"
+        try:
+            rc = subprocess.run([path], stdin=subprocess.DEVNULL, capture_output=True,
+                                timeout=tmo, env=env).returncode
+        except subprocess.TimeoutExpired:
+            err("%s timed out after %gs" % (name, tmo))
+            bad = True
+            continue
+        except OSError as e:
+            err("%s could not run: %s" % (name, e))
+            bad = True
+            continue
+        if rc != 0:  # same reading as verify.cleared: exit 0 = no pain
+            print("would raise %s (exit %d)" % (name, rc))
+    if skipped:
+        err("out of time (%ds), skipped: %s" % (TOTAL_BUDGET, " ".join(skipped)))
+        bad = True
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
