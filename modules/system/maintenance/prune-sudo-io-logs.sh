@@ -25,6 +25,11 @@
 #  - the log dir comes from iolog_dir in /etc/sudoers{,.d}; default
 #    /var/log/sudo-io. A value with % escapes or set twice is refused.
 # --dry-run lists the dirs it would delete (first 50) and the total.
+# A real (not dry) run that removed something writes one master-log line,
+# maintenance.pruned level 1 (#2985, plan wiki/plans/master-log.md); a run
+# that removed nothing writes none. Best effort: the writer's exit code and
+# output are ignored. Writer: MASTER_LOG_CMD, else tools/master-log next to
+# the repo copy; missing means no line.
 # Test hooks, IGNORED when run as root: ROOT=DIR (all paths under
 # DIR), SYSTEMCTL=CMD (fake).
 set -eu
@@ -83,6 +88,13 @@ put() {
   cat > "$t"; chmod 0644 "$t"; mv -f "$t" "$1"
 }
 
+# mlog LEVEL KIND SUBJECT MSG: one master-log line, never fails the run.
+mlog() {
+  w=${MASTER_LOG_CMD:-$(dirname "$0")/../../../tools/master-log}
+  [ -x "$w" ] || return 0
+  "$w" add maintenance "$2" "$1" "$3" "$4" </dev/null >/dev/null 2>&1 || true
+}
+
 prune() {
   D=$R$(log_dir)
   [ ! -L "$D" ] || fail "$D is a symlink"
@@ -108,6 +120,9 @@ prune() {
   if [ "$DRY" = 1 ]; then w="would delete"; else w="deleted"; fi
   echo "$w $n session dirs older than $DAYS days, $((kb/1024))M"
   echo "now: $(du -sh -- "$D" | cut -f1) in ${D#"$R"}"
+  if [ "$DRY" = 0 ] && [ "$n" -gt 0 ]; then
+    mlog 1 maintenance.pruned sudo-io-logs "removed $n sudo I/O session dirs older than $DAYS days, $((kb/1024))M"
+  fi
 }
 
 check() {
