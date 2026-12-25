@@ -21,8 +21,12 @@ class Readings(unittest.TestCase):
         with open(self.mem, "w") as f:
             f.write(text if text is not None else
                     "MemTotal: %d kB\nMemFree: 1 kB\nMemAvailable: %d kB\n" % (total, avail))
+        prs = os.path.join(self.tmp.name, "prs.json")
+        with open(prs, "w") as f:
+            f.write("[]")
         env = {"PATH": os.environ["PATH"], "PAIN_MEMINFO_FILE": self.mem,
-               "PAIN_REWARDS_DIR": self.store, "PAIN_MEM_MIN_PCT": pct}
+               "PAIN_REWARDS_DIR": self.store, "PAIN_MEM_MIN_PCT": pct,
+               "PAIN_PRS_FILE": prs}
         return subprocess.run([sys.executable, "-I", TOOL], env=env, capture_output=True, text=True)
 
     def rec(self):
