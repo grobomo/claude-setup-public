@@ -16,17 +16,18 @@ def rd(n):
 
 class T(unittest.TestCase):
     def test_sysusers(self):
-        (l,) = rd("pain-scorer.sysusers.conf")
+        l, g = rd("pain-scorer.sysusers.conf")
         w = l.split()
         self.assertEqual(w[:2], ["u", "pain-scorer"])
         self.assertTrue(l.endswith("/usr/sbin/nologin"))
+        self.assertEqual(g.split(), ["g", "pain-rewards", "-"])
 
     def test_tmpfiles(self):
-        (l,) = rd("pain-scorer.tmpfiles.conf")
-        w = l.split()
-        self.assertEqual(w[0], "d")
-        self.assertEqual(w[2], "0750")
-        self.assertEqual(w[3:5], ["pain-scorer", "pain-scorer"])
+        a, b = [l.split() for l in rd("pain-scorer.tmpfiles.conf")]
+        self.assertEqual(a[:3], ["d", "/var/lib/pain-scorer", "0700"])
+        self.assertEqual(a[3:5], ["pain-scorer", "pain-scorer"])
+        self.assertEqual(b[:5], ["d", "/run/pain-rewards", "2750",
+                                 "pain-scorer", "pain-rewards"])
 
     def test_unit(self):
         u = rd("pain-scorer.service")
@@ -49,12 +50,88 @@ class T(unittest.TestCase):
             self.skipTest("never run the installer as root")
         with tempfile.TemporaryDirectory() as d:
             r = subprocess.run(["sh", INST], capture_output=True, text=True,
-                               env={"PATH": os.environ["PATH"], "ROOT": d})
+                               env={"PATH": os.environ["PATH"], "ROOT": d, "SKIP_APPLY": "1"})
             self.assertEqual(r.returncode, 0, r.stderr)
             for p in ("etc/sysusers.d/pain-scorer.conf",
                       "etc/tmpfiles.d/pain-scorer.conf",
                       "etc/systemd/system/pain-scorer.service"):
                 self.assertTrue(os.path.isfile(os.path.join(d, p)), p)
+            self.assertIn("g pain-rewards -", open(
+                os.path.join(d, "etc/sysusers.d/pain-scorer.conf")).read())
+            t = open(os.path.join(d, "etc/tmpfiles.d/pain-scorer.conf")).read()
+            self.assertIn("/var/lib/pain-scorer 0700", t)
+            self.assertIn("/run/pain-rewards 2750 pain-scorer pain-rewards", t)
+
+    def run_inst(self, d, extra=None, inst=INST):
+        env = {"PATH": os.environ["PATH"], "ROOT": d, "SKIP_APPLY": "1"}
+        env.update(extra or {})
+        return subprocess.run(["sh", inst], capture_output=True, text=True,
+                              env=env)
+
+    def check_refused(self, d, r, word):
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
+        self.assertIn(word, r.stderr)
+        for p in ("etc/sysusers.d", "etc/tmpfiles.d", "etc/systemd/system"):
+            q = os.path.join(d, p)
+            if os.path.isdir(q) and not os.path.islink(q):
+                self.assertEqual(os.listdir(q), [], p)
+
+    def test_refuses_symlinks_in_target(self):
+        if os.getuid() == 0:
+            self.skipTest("never run the installer as root")
+        for kind in ("target", "tmp", "dir"):
+            with tempfile.TemporaryDirectory() as d, \
+                    tempfile.TemporaryDirectory() as o:
+                os.makedirs(os.path.join(d, "etc/tmpfiles.d"))
+                os.makedirs(os.path.join(d, "etc/sysusers.d"))
+                if kind == "dir":
+                    os.rmdir(os.path.join(d, "etc/sysusers.d"))
+                    os.symlink(o, os.path.join(d, "etc/sysusers.d"))
+                else:
+                    n = "pain-scorer.conf" + (".tmp" if kind == "tmp" else "")
+                    os.symlink(o, os.path.join(d, "etc/sysusers.d", n))
+                r = self.run_inst(d)
+                self.assertEqual(r.returncode, 1, kind)
+                self.assertEqual(len(r.stderr.strip().splitlines()), 1)
+                self.assertIn("symlink", r.stderr)
+                self.assertEqual(os.listdir(o), [], kind)
+                self.assertFalse(os.path.exists(
+                    os.path.join(d, "etc/tmpfiles.d/pain-scorer.conf")))
+
+    def test_refuses_symlink_source(self):
+        if os.getuid() == 0:
+            self.skipTest("never run the installer as root")
+        with tempfile.TemporaryDirectory() as d, \
+                tempfile.TemporaryDirectory() as c:
+            sc = os.path.join(c, "scorer")
+            os.makedirs(sc)
+            for n in os.listdir(S):
+                os.symlink(os.path.join(S, n), os.path.join(sc, n))
+            inst = os.path.join(c, "install-pain-scorer.sh")
+            with open(INST) as f, open(inst, "w") as g:
+                g.write(f.read())
+            r = self.run_inst(d, inst=inst)
+            self.check_refused(d, r, "symlink")
+
+    def test_owner_check_fails_on_wrong_stat(self):
+        if os.getuid() == 0:
+            self.skipTest("never run the installer as root")
+        with tempfile.TemporaryDirectory() as d, \
+                tempfile.TemporaryDirectory() as b:
+            fake = os.path.join(b, "stat")
+            with open(fake, "w") as f:
+                f.write("#!/bin/sh\necho claude:claude 755\n")
+            os.chmod(fake, 0o755)
+            env = {"PATH": b + ":" + os.environ["PATH"]}
+            r = self.run_inst(d, env)
+            env_run = subprocess.run(
+                ["sh", INST], capture_output=True, text=True,
+                env={"PATH": env["PATH"], "ROOT": d})
+            self.assertEqual(env_run.returncode, 1)
+            self.assertEqual(len(env_run.stderr.strip().splitlines()), 1)
+            self.assertIn("claude:claude 755", env_run.stderr)
+            self.assertEqual(r.returncode, 0)
 
 
 if __name__ == "__main__":
