@@ -7,6 +7,8 @@ One tick here is 1 min. A job whose old timer ran more often than every 15 min g
 
 Manifests here use only `every`, never `at`: a daily job belongs in user-jobs.d. `tests/clock/test_user_jobs_budget.py` refuses an `at` manifest here and checks the worst tick fits the 6 min timeout.
 
+Timeout rule (#3052): a manifest here may set `timeout` at most 10 s (a missing one means 60 s, so it is refused too). Longer jobs must be 10 s launchers (see Phase 5 below). The test keeps a `GRANDFATHERED` list of the older jobs over 10 s; it fails for a new manifest over 10 s not on it, and for a listed name with no manifest (remove the name when you delete or fix the job). Never add a name to the list. The test also prints the worst-tick estimate as a percent of the 360 s limit.
+
 Hourly job `emit-stuck-card-lines` (#2936, part of #1728): `every: 60`, 120 s cap; it sits here because the 15-min lane budget is full.
 
 Format, pain lines and tests: the same as user-jobs.d. Each job names itself on its line 2 (`# Clock user job (#N): ...`); `tests/test_readmes_name_their_parts.sh` mode `jobs` checks it. To list them: `CLOCK_JOBS_DIR=modules/clock/user-jobs-fast.d python3 -I modules/clock/jobs.py --list-jobs`.
