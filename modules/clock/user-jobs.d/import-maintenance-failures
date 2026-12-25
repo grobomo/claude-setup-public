@@ -13,7 +13,7 @@ pat = re.compile(r"\Amaintenance\.failed job ([A-Za-z0-9._-]+) exit ([0-9]+)\Z")
 def journal(*args):
     r = subprocess.run(["journalctl", "--no-pager", "-o", "json", *args],
                        stdin=subprocess.DEVNULL, capture_output=True,
-                       text=True, errors="replace", timeout=40)
+                       text=True, errors="replace", timeout=10)
     if r.returncode != 0:
         sys.stderr.write("import-maintenance-failures: journalctl exit %d\n" % r.returncode)
         sys.exit(0)
