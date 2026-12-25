@@ -47,6 +47,7 @@ class T(unittest.TestCase):
             (ev("jobs", "job.failed"), 2, "pain-low"),
             (ev("cards", "card.moved"), 0, "drop"),
             (ev("cards", "card.merged"), 1, "note"),
+            (ev("cards", "good.card.merged"), 1, "note"),
             (ev("cards", "card.blocked"), 1, "note"),
             (ev("cards", "card.stuck"), 2, "pain-low"),
             (ev("resources", "resource.oom"), 2, "pain-low"),
