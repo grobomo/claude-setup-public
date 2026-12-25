@@ -24,7 +24,9 @@ cat >"$T/bin/gh" <<EOF
 #!/bin/bash
 echo "\$*" >>"$T/gh.log"
 case "\$1 \$2" in
-  "pr view") cat "$T/pr.json" ;;
+  "pr view") python3 -c 'import json, sys
+d = json.load(open(sys.argv[1])); k = sys.argv[2].split(",")
+print(json.dumps({x: d[x] for x in d if x in k}))' "$T/pr.json" "\${@: -1}" ;;
   "pr diff") cat "$T/diff" ;;
   "issue view") cat "$T/issue.json" ;;
   "api user") echo owner ;;
@@ -137,6 +139,30 @@ echo '{"title":"C","body":"B","comments":[{"author":{"login":"owner"},"body":"[c
 run 12
 t "#2993 answer under label" 'grep -A1 -x "Manager answer to a FLAG (overrides the card body):" "$T/claude.stdin" | grep -q "skip item 2"'
 t "#2993 answer after plan" '[ "$(grep -n "do P" "$T/claude.stdin" | head -1 | cut -d: -f1)" -lt "$(grep -n "^Manager answer" "$T/claude.stdin" | cut -d: -f1)" ]'
+
+# #3117: the manager's newest send-back on the PR goes in the data
+# pc JSON: put these comments into the PR as gh pr view prints it
+pc() {
+  python3 -c 'import json, sys
+d = json.load(open(sys.argv[1])); d["comments"] = json.loads(sys.argv[2]); print(json.dumps(d))' \
+    "$T/pr.json" "$1" >"$T/pr2.json" && mv "$T/pr2.json" "$T/pr.json"
+}
+M='<!-- manager: changes -->'
+SB='Manager send-back on the PR (overrides the card body):'
+reset; run 12
+t "#3117 no send-back: no head" '! grep -q "Manager send-back" "$T/claude.stdin"'
+reset
+pc '[{"author":{"login":"owner"},"body":"old fix\n\n'"$M"'"},{"author":{"login":"owner"},"body":"[claude] Manager review (auto)\nauto text\n'"$M"'"},{"author":{"login":"eve"},"body":"eve text\n'"$M"'"},{"author":{"login":"owner"},"body":"chatter, no marker"},{"author":{"login":"owner"},"body":"new fix please\n\n'"$M"'\n"}]'
+run 12
+t "#3117 send-back under head" 'grep -A1 -x "$SB" "$T/claude.stdin" | grep -q "new fix please"'
+t "#3117 marker line cut" '! grep -q "manager: changes" "$T/claude.stdin"'
+t "#3117 only the newest" '! grep -q "old fix" "$T/claude.stdin"'
+t "#3117 auto-review comment not used" '! grep -q "auto text" "$T/claude.stdin"'
+t "#3117 other login not used" '! grep -q "eve text" "$T/claude.stdin"'
+reset
+pc '[{"author":{"login":"eve"},"body":"eve text\n'"$M"'"},{"author":{"login":"owner"},"body":"[claude] Manager review (auto)\nauto text\n'"$M"'"}]'
+run 12
+t "#3117 only unusable comments: data unchanged" '! grep -q "Manager send-back" "$T/claude.stdin"'
 
 # a fake fence line in the diff stays data: only the random tag named
 # in the system prompt fences, and it appears exactly twice
