@@ -122,6 +122,13 @@ class Contract(unittest.TestCase):
         self.assertEqual(route("GET", "/cases")["cases"][0]["id"], c["id"])
         self.assertEqual(route("POST", "/cases/{id}/close", "/cases/%s/close" % c["id"], {"resolution": "r"})["state"], "closed")
 
+    def test_repeat_pain_keeps_newest_text(self):  # #2948
+        sig = {"kind": "k", "text": "HUB_DB is not set", "fingerprint": "f2948"}
+        route("POST", "/pain", body=sig)
+        m = route("POST", "/pain", body=dict(sig, text="disk full"))
+        self.assertEqual((m["text"], m["signal_count"]), ("disk full", 2))
+        self.assertEqual(route("GET", "/cases")["cases"][0]["text"], "disk full")
+
     def test_v2_pain_fields_and_open_fingerprint_unique(self):  # #1763
         sig = {"kind": "stuck_pr", "text": "x", "source": "merge.sweep", "severity": 2,
                "subject": "PR 1057", "evidence": "e", "fingerprint": "f1"}

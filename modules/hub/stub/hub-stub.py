@@ -322,6 +322,7 @@ class Hub:
             if fp and c.get("fingerprint") == fp and c["state"] != "closed":
                 c["signal_count"] += 1
                 c["last_ts"] = now
+                c["text"] = b["text"]  # #2948: newest text wins
                 if subj and subj not in c["subjects"]:
                     c["subjects"].append(subj)
                 self.event("case.merged", agent, dict(ev, case_id=c["id"]))
