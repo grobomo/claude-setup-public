@@ -47,6 +47,33 @@ MASTER_LOG_CMD="$T/stub" run 82 3059 abcdef1234567890 "$T/seen.json"
 chk "second PR same card: still one good line" "[ \$(G) = 1 ]"
 MASTER_LOG_CMD="$T/stub" run 83 "" abc "$T/seen.json"
 chk "no card: no good line" "[ \$(G) = 1 ]"
+# #3101: good.pr.clean, from a read-only routes.db fixture
+C() { grep -c good.pr.clean "$STUBLOG"; }
+mkdb() { rm -f "$T/r.db"; python3 -I -c "
+import sqlite3,sys
+c=sqlite3.connect('$T/r.db')
+c.execute('CREATE TABLE fixes(pr TEXT PRIMARY KEY, card INTEGER, n INTEGER, noted INTEGER, last INTEGER, head TEXT)')
+c.execute('CREATE TABLE fix_starts(pr TEXT, at INTEGER)')
+for q in sys.argv[1:]: c.execute(q)
+c.commit()" "$@"; }
+export ROUTE_DB="$T/r.db"
+mkdb
+MASTER_LOG_CMD="$T/stub" run 90 3101 abcdef1234567890
+chk "no fixes row: one clean line naming PR and head" \
+  "[ \$(C) = 1 ] && grep good.pr.clean '$STUBLOG' | grep -q 'PR 90 .*abcdef123456'"
+mkdb "INSERT INTO fixes VALUES('o/r/pull/91',1,2,0,0,'h')"
+MASTER_LOG_CMD="$T/stub" run 91 3101 abcdef1234567890
+chk "fixes n=2: no clean line" "[ \$(C) = 1 ]"
+mkdb "INSERT INTO fixes VALUES('o/r/pull/92',1,0,0,0,'h')"
+MASTER_LOG_CMD="$T/stub" run 92 3101 abcdef1234567890
+chk "fixes n=0: clean line" "[ \$(C) = 2 ]"
+mkdb "INSERT INTO fix_starts VALUES('o/r/pull/93',1)"
+MASTER_LOG_CMD="$T/stub" run 93 3101 abcdef1234567890
+chk "fix_starts row: no clean line" "[ \$(C) = 2 ]"
+rm -f "$T/r.db"
+MASTER_LOG_CMD="$T/stub" run 94 3101 abcdef1234567890
+chk "no db: no clean line, card.merged still written" \
+  "[ \$(C) = 2 ] && grep -q 'card.merged 1 3101 PR 94' '$STUBLOG'"
 R="$D/tools/route-merge-green-prs"
 chk "both merge paths call it after accept" \
   "[ \$(grep -c 'self.master_merged(' '$R') = 2 ] && [ \$(grep -A3 'self.accept(who, n)' '$R' | grep -c 'master_merged') = 2 ]"

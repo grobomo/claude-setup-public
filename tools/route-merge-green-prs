@@ -1013,6 +1013,7 @@ class Sweep:
         #3059: plus one good.card.merged line (level 1, names the head
         sha) the first time a card merges; a second PR for the same
         card writes none (seen["good:CARD"]). No pain rule reads it.
+        #3101: plus good.pr.clean when the PR had no fix run.
         Best effort: never fails or slows the merge (10 s cap)."""
         cmd = env("MASTER_LOG_CMD", os.path.join(HERE, "master-log"))
         try:
@@ -1028,8 +1029,34 @@ class Sweep:
                 call(cmd, "add", "cards", "good.card.merged", 1,
                      str(card), f"PR {n} merged, head {str(head)[:12]}",
                      timeout=10)
+            if head and self.no_fix_runs(n):
+                call(cmd, "add", "cards", "good.pr.clean", 1,
+                     str(card) if card else f"pr-{n}",
+                     f"PR {n} merged with no fix run, head {str(head)[:12]}",
+                     timeout=10)
         except Exception:
             pass
+
+    def no_fix_runs(self, n):
+        """#3101: True only when routes.db (read-only) has no fixes row
+        with n > 0 and no fix_starts row for PR n. A missing db or any
+        sqlite error gives False (no line, the merge goes on)."""
+        path = env("ROUTE_DB", os.path.join(state_dir(), "routes.db"))
+        if not os.path.exists(path):
+            return False
+        try:
+            c = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+            try:
+                pat = f"%/pull/{n}"
+                if c.execute("SELECT 1 FROM fixes WHERE pr LIKE ? AND n > 0",
+                             (pat,)).fetchone():
+                    return False
+                return not c.execute("SELECT 1 FROM fix_starts WHERE pr LIKE ?",
+                                     (pat,)).fetchone()
+            finally:
+                c.close()
+        except sqlite3.Error:
+            return False
 
     def capped(self, n):
         """#547: the router used all fix runs on this PR and told the
