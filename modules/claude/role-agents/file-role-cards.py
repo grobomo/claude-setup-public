@@ -76,16 +76,17 @@ def recheck(cards, name):
 
 
 def ensure_label(label):
-    """`board add` needs the label to exist: create it (--force: an
-    existing one is fine). Once per run, in the board's repo."""
+    """`board add` needs the label to exist: create it. Never
+    --force: that rewrites an existing label's text and color (#3013);
+    "already exists" counts as ok. Once per run, in the board's repo."""
     CI.resolve_repos()
     if not CI.BOARD_REPO:
         raise RuntimeError("no board repo (REPO in env or board.env)")
     r = subprocess.run([os.environ.get("GH") or "gh", "label", "create", label,
-                        "-R", CI.BOARD_REPO, "--force", "-d",
+                        "-R", CI.BOARD_REPO, "-d",
                         "Role agent card (file-role-cards.py)"],
                        capture_output=True, text=True)
-    if r.returncode:
+    if r.returncode and "already exists" not in (r.stderr + r.stdout):
         raise RuntimeError(f"label create {label} failed: "
                            + (r.stderr or r.stdout).strip()[:200])
 
