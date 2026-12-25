@@ -22,6 +22,9 @@ seq     running number
 A repeat (same fp inside 10 min) is not written again; later one `kind: repeat` line carries `count` and `of`.
 
 ```
+$ export MASTER_LOG_DIR=$(mktemp -d)
+$ O=$(mktemp -d)
+$ R=$MASTER_LOG_DIR/master.jsonl
 $ L=tools/master-log
 $ A="jobs job.fail 2 nightly"
 $ $L add $A "exit 3" run.log
@@ -56,8 +59,8 @@ for l in open(P+"/master.jsonl"):
         print(o["ts"],o["part"],
               o["kind"],o["level"])
 PY
-06:54:15Z jobs job.fail 2
-06:54:15Z hub hub.down 3
+2026-12-25T07:17:41Z jobs job.fail 2
+2026-12-25T07:17:41Z hub hub.down 3
 ```
 
 Older lines are in `master.jsonl.1` and `master.jsonl.N.gz` (use `zcat`).
@@ -115,7 +118,7 @@ Output (wrapped here):
   "p95": 1, "total": 41}}}
 ```
 
-(`$R` is the log file, `$O` an output dir. Default input is the live log.) Then check the last hour:
+(`$R` is the log file, `$O` an output dir, both set in section 1; the sample comes from a log with more history. Default input is the live log.) Then check the last hour:
 
 ```
 $ N=2025-12-27T07:30:00Z
@@ -159,6 +162,18 @@ $ export MASTER_LOG_OFF=1
 $ $L add hub hub.down 3 box "off"
 $ echo $?
 0
+$ python3 -I - <<'PY'
+import importlib.machinery as m
+import importlib.util as u
+f="tools/master-log"
+l=m.SourceFileLoader("ml",f)
+s=u.spec_from_loader("ml",l)
+x=u.module_from_spec(s)
+l.exec_module(x)
+print(x.add("hub","hub.down",3,"b","o"))
+PY
+{'written': True, 'act': False,
+ 'seq': 4}
 $ unset MASTER_LOG_OFF
 ```
 
