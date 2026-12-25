@@ -1,7 +1,7 @@
 # Plan: positive signals for pain sensors (#2953)
 <!-- Index: Pain positive signals plan (#2953) || plan, part of #1728, no code yet -->
 
-Part of #1728 (card CO). Decision: wiki/decisions/0211-pain-positive-signals.md. No code in this card; each build step below is its own later card.
+Part of #1728 (card CO). Decision: wiki/decisions/0212-pain-positive-signals.md. No code in this card; each build step below is its own later card.
 
 ## Problem
 Every pain sensor today is one-sided: it raises pain or stays silent. Silence means three different things: healthy, broken, or not run. A reader cannot tell a sensor that checked and found 40% headroom from a sensor whose input file is empty. Worse, an agent judged only by "no pain" is rewarded for silencing sensors, not for fixing things (specification gaming, Sources 1 and 2).

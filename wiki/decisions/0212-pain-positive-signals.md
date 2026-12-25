@@ -1,5 +1,5 @@
-# 0211: Pain sensors get positive signals that never touch the pain path (#2953)
-<!-- Index: 0211 Pain positive signals || accepted, part of #1728 -->
+# 0212: Pain sensors get positive signals that never touch the pain path (#2953)
+<!-- Index: 0212 Pain positive signals || accepted, part of #1728 -->
 Topics: monitoring
 
 Status: accepted 2026-12-25 (card CO of the #1728 plan). Plan: wiki/plans/pain-positive-signals.md.
