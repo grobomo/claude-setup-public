@@ -1,11 +1,13 @@
 #!/bin/bash
 # Tests for the master-log lines of check-disk-usage.py (#2908).
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 fail=0
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; fail=1; }
+chk() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 cat > "$T/df" <<'EOF'
 #!/bin/sh
 echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
@@ -24,20 +26,21 @@ export MASTER_LOG_DIR="$T/ml" MASTER_LOG_JOURNAL=0
 L="$T/ml/master.jsonl"
 run() { # PCT STATEFILE [MASTER_LOG_CMD]
   echo "$1" > "$PCT_FILE"
-  [ -n "${3:-}" ] && export MASTER_LOG_CMD="$3" || unset MASTER_LOG_CMD
+  unset MASTER_LOG_CMD
+  if [ -n "${3:-}" ]; then export MASTER_LOG_CMD="$3"; fi
   python3 -I "$D/check-disk-usage.py" --state "$T/$2.json" >/dev/null
 }
 run 50 a
-[ ! -s "$L" ] && ok "below warn: no line" || bad "below warn: no line"
+chk "below warn: no line" '[ ! -s "$L" ]'
 run 75 b
-[ "$(grep -c resource.disk\" "$L")" = 1 ] && ok "warn: one disk line" || bad "warn: one disk line"
+chk "warn: one disk line" '[ "$(grep -c resource.disk\" "$L")" = 1 ]'
 run 95 c
-[ "$(grep -c resource.disk_full "$L")" = 1 ] && ok "full: one disk_full line" || bad "full: one disk_full line"
-[ "$(wc -l < "$L")" = 2 ] && ok "two lines total" || bad "two lines total"
+chk "full: one disk_full line" '[ "$(grep -c resource.disk_full "$L")" = 1 ]'
+chk "two lines total" '[ "$(wc -l < "$L")" = 2 ]'
 run 76 b   # same level again: no repeat
-[ "$(wc -l < "$L")" = 2 ] && ok "no repeat at same level" || bad "no repeat at same level"
+chk "no repeat at same level" '[ "$(wc -l < "$L")" = 2 ]'
 for m in "$T/missing" "$T/bad"; do
   run 95 "d$(basename "$m")" "$m"; rc=$?
-  [ $rc = 0 ] && ok "exit 0 with $(basename "$m") master-log" || bad "exit with $(basename "$m")"
+  chk "exit 0 with $(basename "$m") master-log" '[ $rc = 0 ]'
 done
 exit $fail
