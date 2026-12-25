@@ -89,6 +89,7 @@ modules/monitoring/security-guard/README.md	top	modules/monitoring/security-guar
 modules/monitoring/ssh-login-alert/README.md	top	modules/monitoring/ssh-login-alert
 modules/monitoring/cleanups/README.md	top	modules/monitoring/cleanups
 modules/monitoring/disk-monitor/README.md	top	modules/monitoring/disk-monitor
+modules/monitoring/master-log-part-silent/README.md	top	modules/monitoring/master-log-part-silent
 modules/monitoring/health-checks/README.md	top	modules/monitoring/health-checks
 modules/monitoring/heartbeat/README.md	top	modules/monitoring/heartbeat
 modules/monitoring/leak-scan/README.md	top	modules/monitoring/leak-scan
