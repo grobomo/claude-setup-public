@@ -76,6 +76,5 @@ Exit 0 clean, 1 findings, 2 error.
 ## Tests
 
     sh tests/test_scan_all_repos.sh
-    bash tests/test_leak_scan_master_log.sh
 
-Fake repos, scanners and board; no network.
+Also `tests/test_leak_scan_master_log.sh` (master-log lines, #2924). Fake repos, scanners and board; no network.
