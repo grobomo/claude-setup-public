@@ -205,15 +205,20 @@ def _stamp(state_dir, name, today):
     os.replace(p + ".tmp", p)
 
 
-def run_due(hub, jobs_dir, state_dir, now=None, max_parallel=1, user_scope=False, step=None):
+def run_due(hub, jobs_dir, state_dir, now=None, max_parallel=1, user_scope=False, step=None, clock=time.monotonic):
     """Advance the counter, run due jobs. Returns {name: result}. Never raises.
     now: aware datetime for tests (default: the clock). max_parallel > 1 runs
     due jobs in a thread pool of that size (#2566); hub.call must be thread-safe
     (tick.Hub opens a new connection per call, StderrHub only prints).
     user_scope: capped jobs use systemd-run --user (the user clock, #2604).
     step: optional context manager factory, step("job NAME") wraps each run
-    (the root tick passes tick.step: start/end lines with seconds, #2809)."""
+    (the root tick passes tick.step: start/end lines with seconds, #2809).
+    clock: monotonic seconds source (tests inject a fake). The tick prints
+    'tick N took S s'; over CLOCK_SLOW_TICK_SEC (default 120) it posts a
+    clock-slow-tick pain (#3108, part of #1728)."""
     results = {}
+    t0 = clock()
+    n = None
     try:
         n = next_tick(state_dir)
         due_jobs = []
@@ -247,7 +252,25 @@ def run_due(hub, jobs_dir, state_dir, now=None, max_parallel=1, user_scope=False
                 results[j["name"]] = one(j, t)
     except Exception as e:
         results["_error"] = str(e)
+    _report_tick(hub, n, clock() - t0)
     return results
+
+
+def _report_tick(hub, n, secs):
+    """Print the real tick duration; pain if too slow. Never raises."""
+    try:
+        print("tick %s took %.1f s" % (n, secs))
+        try:
+            limit = float(os.environ.get("CLOCK_SLOW_TICK_SEC", "120"))
+        except ValueError:
+            limit = 120.0
+        if secs > limit:
+            hub.call("POST", "/pain",
+                     {"kind": "clock-slow-tick", "fingerprint": "clock-slow-tick",
+                      "text": "Clock tick %s took %.0f s (limit %g s)" % (n, secs, limit)},
+                     key="clock-slow-tick-%s" % n)
+    except Exception:  # best effort; the tick must go on
+        pass
 
 
 def parallel_from_env():
