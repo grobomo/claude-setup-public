@@ -409,7 +409,7 @@ Honest limit: the main host stays a single point of failure, in this plan and af
 - Usage limits: no reserve (decision 0072); tasks wait for the reset, and the user gets one notice.
 - The manager session: gone. A session the user starts by hand loads the system's state (6.13).
 
-If both hosts are down at once, nobody alerts. Decision 0207 (wiki/decisions/0207-pod-watch-no-hosted-service.md) answers it with no hosted service: nodes watch each other (plan wiki/plans/pod-watch.md); a third node closes the gap.
+If both hosts are down at once, nobody alerts. Decision 0207 (wiki/decisions/0207-pod-watch-no-hosted-service.md) answers it with no hosted service: nodes watch each other (plan wiki/plans/watch-group.md); a third node closes the gap.
 
 ## Phases (section 10)
 

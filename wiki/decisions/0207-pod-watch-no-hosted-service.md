@@ -2,7 +2,7 @@
 <!-- Index: 0207 Pod watch: nodes watch each other, no hosted service || accepted, supersedes 0159 and the Healthchecks items of 0168 and 0171 -->
 Topics: deploy-and-services security
 
-Status: accepted 2026-12-24 (card AK of the #1728 plan). Supersedes [decision 0159](0159-third-watcher.md) (hosted third watcher) and the Healthchecks items of [0168](0168-second-channel-email-via-healthchecks.md) (email through the Healthchecks account) and [0171](0171-deadman-push-to-home-screen-app.md). [Decision 0170](0170-hc-check-per-alert-type.md) (one Healthchecks check per alert type) is moot: with no Healthchecks account there are no checks to split. The other items of those records stand. Plan: [pod-watch](../plans/pod-watch.md).
+Status: accepted 2026-12-24 (card AK of the #1728 plan). Supersedes [decision 0159](0159-third-watcher.md) (hosted third watcher) and the Healthchecks items of [0168](0168-second-channel-email-via-healthchecks.md) (email through the Healthchecks account) and [0171](0171-deadman-push-to-home-screen-app.md). [Decision 0170](0170-hc-check-per-alert-type.md) (one Healthchecks check per alert type) is moot: with no Healthchecks account there are no checks to split. The other items of those records stand. Plan: [pod-watch](../plans/watch-group.md).
 
 ## Context
 Today the deadman is one pair: the main host pings, the VPS checks (modules/deadman/README.md). If both are down at once, nobody alerts. 0159 answered that with a hosted dead-man check (healthchecks.io), and 0168 reused that account for an email channel. On #1970 the user refused the hosted check: no third-party service holds our heartbeat. So the "both down" gap needs an answer made only of our own machines.
