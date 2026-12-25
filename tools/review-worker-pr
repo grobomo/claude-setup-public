@@ -258,6 +258,26 @@ def ask_claude(system, data):
     return res["structured_output"]
 
 
+SEND_BACK = "<!-- manager: changes -->"
+AUTO_REVIEW = "[claude] Manager review (auto)"
+MAX_SEND_BACK = 6000
+
+
+def send_back_of(comments, owner):
+    """#3117: text (marker line cut) of the newest PR comment by the owner
+    whose last non-empty line is the send-back marker, or None. The
+    auto-review's own comment carries the marker too: skipped."""
+    found = None
+    for c in comments or []:
+        body = c.get("body") or ""
+        lines = [x for x in body.splitlines() if x.strip()]
+        if ((c.get("author") or {}).get("login") == owner and lines
+                and lines[-1].strip() == SEND_BACK
+                and not body.startswith(AUTO_REVIEW)):
+            found = "\n".join(body.rstrip().splitlines()[:-1]).strip()
+    return found[:MAX_SEND_BACK] if found else None
+
+
 def main(a):
     if len(a) != 1 or not a[0].isdigit():
         print(__doc__.split("\n\n")[1], file=sys.stderr)
@@ -265,7 +285,7 @@ def main(a):
     n = a[0]
     repo = os.environ.get("REPO") or RS.config("PUBLIC_REPO")
     pr = json.loads(gh("pr", "view", n, "-R", repo, "--json",
-                       "number,title,body,headRefName,headRefOid,state,files"))
+                       "number,title,body,headRefName,headRefOid,state,files,comments"))
     # #1877: a PR that merged on green before its review started still
     # gets a review file (its follow-up findings must not be lost).
     # CLOSED without a merge is still refused.
@@ -311,6 +331,11 @@ def main(a):
         answer = RS.answer_of(issue.get("comments", []), owner)
         answer = (f"Manager answer to a FLAG (overrides the card body):\n{answer}\n\n"
                   if answer else "")
+        # #3117 (decision 0069): the manager's send-back on the PR counts too.
+        back = send_back_of(pr.get("comments"), owner)
+        if back:
+            answer += ("Manager send-back on the PR (overrides the card body):\n"
+                       f"{back}\n\n")
         diff = grade_tool().pr_diff(n, repo)
         if len(diff) > MAX_DIFF:
             # #1491: a 300+ file PR: the file list first, so the model
