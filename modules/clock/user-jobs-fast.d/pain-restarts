@@ -14,13 +14,18 @@ if [ "${1:-}" = --pass ]; then
   export PAIN_OUTBOX_DIR=/run/pain-inputs/outbox
   export PAIN_GH_TIMEOUT=60
   export PAIN_REWARDS_DIR=/run/pain-rewards
+  # #3109: default data dir; gh needs the repo as cwd.
+  if [ -z "${PAIN_DATA_DIR:-}" ]; then
+    export PAIN_DATA_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/claude-setup"
+  fi
+  cd "$root" || { echo "pain-restarts: cannot cd to $root" >&2; exit 2; }
   mod=$(cd "$root/modules/pain" && pwd)
   tl=$(cd "$root/tools" && pwd)
   rc=0
   step() { "$@" || { echo "pain-restarts: step failed: $*" >&2; rc=1; }; }
   step /usr/bin/python3 -I "$mod/apply_restarts.py"
   step /bin/bash "$tl/fill-pain-inputs"
-  step /bin/bash "$tl/run-pain-detectors"
+  step /usr/bin/python3 -I "$tl/run-pain-detectors"
   step /usr/bin/python3 -I "$tl/write-pain-readings"
   exit $rc
 fi
