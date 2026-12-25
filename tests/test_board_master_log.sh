@@ -46,7 +46,7 @@ B="python3 -I $ROOT/tools/board"
 run() { out=$("$@" 2>&1); rc=$?; }
 
 run $B move 7 Verify
-check "L1 move: rc 0, one jsonl line part=cards card.moved" '[ $rc = 0 ] && [ "$(wc -l <"$J")" = 1 ] && grep -q "\"part\":\"cards\"" "$J" && grep -q "card.moved" "$J" && grep -q "\"subject\":\"#7\"" "$J"'
+check "L1 move: rc 0, one jsonl line part=cards card.moved" '[ $rc = 0 ] && [ "$(wc -l <"$J")" = 1 ] && grep -q "\"part\":\"cards\"" "$J" && grep -q "card.moved" "$J" && grep -q "\"subject\":\"7\"" "$J"'
 check "L2 no origin on a plain move" '! grep -q origin=masterlog "$J"'
 
 rm -rf "$T/ml"; BOARD_ORIGIN=masterlog run $B move 7 Verify
