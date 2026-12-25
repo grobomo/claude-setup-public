@@ -9,7 +9,8 @@
 # Three reads, in order, each with its rc: busctl --user status and
 # journalctl --user -u dbus-broker -n 30 (both as that account, via
 # runuser), then ausearch -m avc -ts recent. Nothing is restarted or
-# written. Exit 0 only if all three exit 0.
+# written. Exit 0 only if all three exit 0 (ausearch rc 1 counts as
+# 0 when its whole output is "<no matches>").
 # Tests: run NOT as root with BUSREAD_TEST=1 and fakes on PATH. As root
 # PATH is fixed and no variable is read.
 set -eu
@@ -32,16 +33,21 @@ bad=0
 section() {  # $1 = label, rest = command
   echo "== $1"
   shift
-  r=0; "$@" < /dev/null 2>&1 || r=$?
+  o=$(mktemp); r=0; "$@" < /dev/null > "$o" 2>&1 || r=$?
+  cat "$o"
+  # ausearch exits 1 for "nothing found" (man ausearch EXIT STATUS):
+  # fine only when it says so; any other text with rc 1 stays a failure.
+  if [ "$r" = 1 ] && [ "${nomatch_ok:-}" = 1 ] && [ "$(cat "$o")" = "<no matches>" ]; then r=0; fi
+  rm -f "$o"
   echo "rc $r"
   [ "$r" = 0 ] || bad=1
 }
 asuser() {
   runuser -u "$acct" -- env "XDG_RUNTIME_DIR=/run/user/$uid" "$@"
 }
-section "1 busctl --user status ($acct)" asuser busctl --user status
+section "1 busctl --user status ($acct)" asuser busctl --user --no-pager status
 section "2 journalctl --user -u dbus-broker -n 30 ($acct)" \
   asuser journalctl --user -u dbus-broker -n 30 --no-pager
-section "3 ausearch -m avc -ts recent" ausearch -m avc -ts recent
+nomatch_ok=1 section "3 ausearch -m avc -ts recent" ausearch -m avc -ts recent
 [ "$bad" = 0 ] || { echo "READ FAILED"; exit 1; }
 echo "READ OK: 3 sections"

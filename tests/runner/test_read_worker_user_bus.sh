@@ -26,8 +26,10 @@ for c in busctl journalctl ausearch; do
   cat > "$T/bin/$c" <<'F'
 #!/bin/sh
 echo "$(basename "$0") $*" >> "$LOG"
+[ "${NOMATCH:-}" = "$(basename "$0")" ] && { echo "<no matches>"; exit 1; }
 echo "out of $(basename "$0")"
 [ "${FAIL_CMD:-}" = "$(basename "$0")" ] && exit 3
+[ "${RC1_TEXT:-}" = "$(basename "$0")" ] && { echo "other text"; exit 1; }
 exit 0
 F
 done
@@ -38,12 +40,18 @@ run() { PATH=$T/bin:$PATH sh "$S" "$@" > "$T/out" 2>&1; }
 ok "claude2 runs, rc 0" '[ $rc = 0 ]'
 ok "READ OK printed" 'grep -q "^READ OK: 3 sections" "$T/out"'
 ok "three reads in order" '[ "$(grep -o "^out of .*" "$T/out" | tr "\n" ,)" = "out of busctl,out of journalctl,out of ausearch," ]'
-ok "busctl --user status as account" 'grep -q "^runuser -u claude2 -- env XDG_RUNTIME_DIR=/run/user/1002 busctl --user status" "$LOG"'
+ok "busctl --user status as account" 'grep -q "^runuser -u claude2 -- env XDG_RUNTIME_DIR=/run/user/1002 busctl --user --no-pager status" "$LOG"'
 ok "journal reads dbus-broker, 30 lines" 'grep -q "journalctl --user -u dbus-broker -n 30" "$LOG"'
 ok "ausearch avc recent" 'grep -q "^ausearch -m avc -ts recent" "$LOG"'
 ok "only three reads logged" '[ "$(grep -vc "^runuser" "$LOG")" = 3 ]'
 : > "$LOG"; run claude2; : > "$LOG"; FAIL_CMD=ausearch run claude2; rc=$?
 ok "failing read -> rc 1, READ FAILED" '[ $rc = 1 ] && grep -q "^READ FAILED" "$T/out"'
+: > "$LOG"; NOMATCH=ausearch run claude2; rc=$?
+ok "ausearch <no matches> rc 1 -> rc 0, READ OK" '[ $rc = 0 ] && grep -q "^READ OK" "$T/out"'
+: > "$LOG"; RC1_TEXT=ausearch run claude2; rc=$?
+ok "ausearch rc 1 other text -> READ FAILED" '[ $rc = 1 ] && grep -q "^READ FAILED" "$T/out"'
+: > "$LOG"; NOMATCH=busctl run claude2; rc=$?
+ok "busctl rc 1 <no matches> still fails" '[ $rc = 1 ]'
 for a in root claude claudeX claude2x "claude2;id" claude100 ""; do
   : > "$LOG"; run "$a"; rc=$?
   ok "refuses account '$a'" '[ $rc = 1 ] && [ ! -s "$LOG" ]'
