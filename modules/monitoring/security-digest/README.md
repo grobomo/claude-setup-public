@@ -19,7 +19,10 @@ Plan: wiki/plans/logging-next.md (option 2).
 - `install-security-digest.sh`: installs the daily timer and posts the first digest. Refuses a public repo.
 - `post-security-digest.py`: builds the digest from the journal and audit log and posts it as an issue comment.
 - `setup-audit-log-reader-group.sh`: root, once: creates group auditread so your user can read /var/log/audit.
+- `tests/test_security_digest_master_log.sh`: master-log lines (digest.posted, digest.failed; fake writer).
 - `tests/`: `test_security_digest.sh` tests `post-security-digest.py` (fake journalctl and gh); `test_setup_audit_log_reader_group.sh` tests `setup-audit-log-reader-group.sh` (group tools stubbed).
+
+Master log (#2977): writes digest.posted (level 0) and digest.failed (level 2) to tools/master-log; best effort.
 
 ## First time
     cd ~/claude-setup/modules
