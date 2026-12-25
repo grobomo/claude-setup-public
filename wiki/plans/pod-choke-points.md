@@ -98,6 +98,15 @@ List every part all pod nodes share where one failure silences the whole pod: no
   - Keep the workflow file in the protected paths so a removal needs a reviewed change.
 - Accepted risks: a dropped or disabled run with nobody reading the Actions tab stays silent (this is the second watcher, not a third; the first watcher is the nodes' own check, entry 8). We take it because a third watcher would need a hosted service the user refused (#1970, decision 0207). The 5 min minimum is accepted for the same reason as the 35 min limit.
 
+## Watcher nodes (#2843)
+An admin-only watcher VPS (plan: [pod-watch](pod-watch.md), "Watcher nodes") removes or shrinks these entries:
+- Entry 6: it is the third node, so a majority exists and one node with a broken network raises no false alarm.
+- Entry 9: its checker shares no box with work, so work load cannot stop it. Keep the beat and check as separate units.
+- Entry 10: a second place that reads the beat comments, with its own channels.
+- Seed (10), the alerter whose channels fail: it has its own `DEADMAN_CHANNELS`, so one node's broken channel no longer decides.
+- The "both nodes down alerts nobody" limit (decision 0207): it stays alive when both work nodes are down.
+It does not remove entries 1, 2, 4, 5 or 7, and it adds one of its own: it is a new single alerter, so its provider, its key copy and its channels are choke points too (the same fixes apply). Repair agents (one repair key per node, one fixed script, no shell) widen the trust boundary and need the user's yes first.
+
 ## Phases
 No buildable steps: this is an analysis. Entry 10 lists what the phase 4 build must cover. Entry 8 is built (#2793); entry 3 is built too (#2803, #2823).
 
