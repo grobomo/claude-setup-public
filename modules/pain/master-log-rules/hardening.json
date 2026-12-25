@@ -1,0 +1,4 @@
+{"part":"hardening","rules":[
+{"kind":"hardening.ssh-changed","level":1},
+{"kind":"hardening.selinux-changed","level":1}
+]}
