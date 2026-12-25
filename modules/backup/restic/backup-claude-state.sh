@@ -15,6 +15,10 @@
 #   BACKUP_INVENTORY      optional, "no" skips the rpm/dnf inventory
 #   BACKUP_PROJECTS       optional, "no" skips ~/<project>/ git folders
 # Env (tests): HOME, BACKUP_CONFIG, RESTIC (the restic binary).
+# Master log (#2934, part of #1728): after the restic run one line, part jobs,
+# subject backup-claude-state: job.done (level 1) when restic exits 0 or 3,
+# job.failed (level 2) otherwise. Best effort, never changes the exit code.
+# Env (tests): MASTER_LOG_CMD replaces tools/master-log.
 # Exit: restic's exit code (3 = some files unreadable, snapshot still made);
 # 2 config problem; 127 restic missing.
 set -euo pipefail
@@ -93,4 +97,8 @@ added=$(grep -m1 'Added to the repository' "$out" || true)
 {
   echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) exit=$rc ${added:-no 'Added to the repository' line}"
 } >> "$LOG"
+# master log: best effort, no output, exit code untouched
+if [ "$rc" = 0 ] || [ "$rc" = 3 ]; then ml=job.done lvl=1; else ml=job.failed lvl=2; fi
+"${MASTER_LOG_CMD:-$(dirname "$0")/../../../tools/master-log}" add jobs "$ml" "$lvl" \
+  backup-claude-state "restic backup exit $rc" </dev/null >/dev/null 2>&1 || true
 exit "$rc"

@@ -16,6 +16,9 @@ missing db is a warning, not a failure: the stopped units are the real fence.
 env: FENCE_STOP_CLOCK_CMD (systemctl stop clock.timer), FENCE_STOP_HUB_CMD
 (systemctl stop claude-hub.service), FENCE_DB (/var/lib/claude-hub/hub.db).
 Commands are split like a shell and run without one.
+Master log (#2934, part of #1728): on exit 0 one level 3 line, part alarms,
+kind failover.fenced, via tools/master-log (MASTER_LOG_CMD replaces it, ignored
+as root like the others). Best effort: it never changes the exit code.
 As root (the sudo case) these env vars are ignored with a warning: the
 defaults are used, so a caller cannot choose the commands or the db.
 """
@@ -40,6 +43,19 @@ def run_cmd(name, default):
     if r.returncode != 0:
         return "%s exit %d: %s" % (name, r.returncode, (r.stderr or r.stdout).strip()[-150:])
     return None
+
+
+def master_log():
+    """#2934: one master-log line, best effort."""
+    cmd = env_or("MASTER_LOG_CMD", os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools", "master-log"))
+    try:
+        subprocess.run([cmd, "add", "alarms", "failover.fenced", "3", "hub",
+                        "old hub fenced: clock and hub stopped, role fenced"],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=20)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def set_fenced(db):
@@ -75,6 +91,7 @@ def main(argv):
     if errs:
         return 2
     print("fenced")
+    master_log()
     return 0
 
 

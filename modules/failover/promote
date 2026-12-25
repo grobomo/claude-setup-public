@@ -33,6 +33,10 @@ a shell, run without one), PROMOTE_HUB_SOCK (RESTORE_STATE_DIR/hub.sock),
 PROMOTE_TOKENS (RESTORE_TOKENS, first key is the token), PROMOTE_CHECK_CMD,
 PROMOTE_FENCE_CMD (ssh -T -o BatchMode=yes $MAIN_HOST), PROMOTE_START_CLOCK_CMD,
 PROMOTE_STOP_CLOCK_CMD, PROMOTE_PING_CMD (deadman-ping repair-ok).
+
+Master log (#2934, part of #1728): a finished promotion writes one level 3 line,
+part alarms, kind failover.promoted, via tools/master-log (MASTER_LOG_CMD
+replaces the command). Best effort: it never changes the exit code.
 """
 import fcntl, http.client, json, os, shlex, socket, subprocess, sys, time
 
@@ -62,6 +66,17 @@ def run(name, default, extra=()):
     except (OSError, subprocess.TimeoutExpired) as e:
         return 127, "", "%s: %s" % (name, e)
     return r.returncode, r.stdout, r.stderr
+
+
+def master_log(kind, subject, msg):
+    """#2934: one master-log line, best effort (any failure is swallowed)."""
+    cmd = os.environ.get("MASTER_LOG_CMD") or os.path.join(HERE, "..", "..", "tools", "master-log")
+    try:
+        subprocess.run([cmd, "add", "alarms", kind, "3", subject, msg[:200]],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=20)
+    except Exception:  # noqa: BLE001 -- logging is best effort
+        pass
 
 
 def tail(r):
@@ -314,6 +329,8 @@ def main(argv):
         print("promote: %s" % e.msg, file=sys.stderr)
         return e.code
     say("promoted to epoch %d" % st.v["epoch"])
+    master_log("failover.promoted", "hub", "promoted to epoch %d, fenced by %s" % (
+        st.v["epoch"], str(st.v.get("fenced_by"))[:60]))
     return 0
 
 
