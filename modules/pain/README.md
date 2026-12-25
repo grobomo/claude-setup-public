@@ -164,6 +164,7 @@ Top level:
 - `install-pain-inputs-dirs.sh`: creates the inputs directories.
 - `install-pain-inputs-dropin.sh`: installs the inputs drop-in.
 - `install-pain-responder.sh`: installs the responder unit.
+- `install-pain-scorer.sh`: root-only copy of the scorer drafts into /etc (#3107).
 - `install-pain-restarts-timer.sh`: installs the restarts timer.
 
 Runbooks (`runbooks/NAME`, wrappers of `runbook.py`):
@@ -226,6 +227,9 @@ Sensors (`sensors/NAME`, exit 0 = pain gone; the first six are described above):
 - `surprise.py`: pure functions for the surprise value (plan wiki/plans/pain-positive-signals.md step 7(b)). `spread_update` (bounded weighted mean absolute error), `surprise` (None under 7 days, else against the higher of Holt and a trailing median), `is_suspect` (over the cap), `format_with_raw` (`merged 7 (+1.4)`, raw first). Takes numbers only; reads no log or store. Test: `python3 -I tests/pain/test_surprise.py`.
 - `scorer/`: the pain scorer pieces; see `scorer/README.md` (#3092).
 - `scorer/pain_chain.py`: append-only hash-chained log with `append` and `verify` (#3092). Test: `python3 -I tests/pain/test_pain_scorer_chain.py`.
+- `scorer/pain-scorer.sysusers.conf`: draft system user `pain-scorer`, nologin (#3107).
+- `scorer/pain-scorer.tmpfiles.conf`: draft state dir, mode 0750 (#3107).
+- `scorer/pain-scorer.service`: draft oneshot unit, NoNewPrivileges (#3107).
 - `scorer/count_github.py`: counts merged and reverted PRs from `gh pr list` JSON (#3092).
 - `scorer/predict_error.py`: prediction error as MASE against the naive 'same as yesterday' guess (#3104).
 - `scorer/README.md`: how the scorer pieces fit together.
