@@ -65,6 +65,7 @@ modules/system/packages/README.md	top	modules/system/packages
 modules/l1-support/README.md	top	modules/l1-support
 modules/cutover/README.md	gtop	modules/cutover	any
 modules/deadman/README.md	gtop	modules/deadman	any
+modules/deadman/github/README.md	gtop	modules/deadman/github	any
 modules/essence-tests/README.md	gall	modules/essence-tests	any
 modules/restore/README.md	gall	modules/restore	any
 modules/network/README.md	gbase	modules/network	any

@@ -12,3 +12,7 @@ First-time steps (manager):
 Rules: a beat older than 45 min is stale. Some stale: one alert issue per node. All stale: one "whole pod down" issue. Fresh again: comment and close. A second run never opens a duplicate.
 
 Test: `bash tests/deadman/test_github_beat_check.sh`
+
+Parts:
+- `check-beat-comments.py`: the checker the workflow runs.
+- `pod-watch.yml.template`: the workflow, to copy.
