@@ -173,7 +173,7 @@ def _main(argv, list_fn, refs_fn, card_fn):
         print(f"error: no baseline ({e}); run --init", file=sys.stderr)
         return 2
     report = compare(base, now, skip)
-    master_log("check.done", 0, "check",
+    master_log("check.done", 1, "check",
                f"{len(now)} repo(s) checked, {len(report)} change(s)")
     for r in report:
         state, name = r.split(": ", 1)

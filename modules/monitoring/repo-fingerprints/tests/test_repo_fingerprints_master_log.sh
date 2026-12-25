@@ -1,7 +1,7 @@
 #!/bin/bash
 # Master-log lines of check-repo-fingerprints.py (#2976).
 # A fake gh gives the repos; the real writer gets level 2,
-# a recording fake checks the level 0 call (the writer drops 0).
+# a recording fake checks the level 1 call (#3008: the writer drops 0).
 # shellcheck disable=SC2016,SC2034  # checks are eval strings
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
@@ -26,9 +26,10 @@ run() { unset MASTER_LOG_CMD; [ -n "${1:-}" ] && export MASTER_LOG_CMD=$1
   python3 -I "$D/check-repo-fingerprints.py" O "$B" >/dev/null 2>&1; }
 ref 1; python3 -I "$D/check-repo-fingerprints.py" O "$B" --init >/dev/null
 run "$T/rec"; rc=$?
-chk "clean: exit 0, one check.done level 0 call with count" '[ $rc = 0 ] && [ "$(grep -c "repo-fingerprints check.done 0 check 2 repo" "$T/calls")" = 1 ]'
+chk "clean: exit 0, one check.done level 1 call with count" '[ $rc = 0 ] && [ "$(grep -c "repo-fingerprints check.done 1 check 2 repo" "$T/calls")" = 1 ]'
 chk "clean: no mismatch call" '! grep -q repo.mismatch "$T/calls"'
-run; chk "clean, real writer: no line" '[ ! -s "$L" ]'
+run; chk "clean, real writer: one check.done line, level 1" '[ "$(wc -l < "$L")" = 1 ] && grep -q check.done "$L" && grep -Eq "\"level\": ?1" "$L"'
+rm -f "$L"
 ref 9; run; rc=$?
 chk "mismatch: exit 1, one level 2 line" '[ $rc = 1 ] && [ "$(wc -l < "$L")" = 1 ]'
 chk "line: part, kind, level 2, repo" 'grep -q "\"repo-fingerprints\"" "$L" && grep -q repo.mismatch "$L" && grep -Eq "\"level\": ?2" "$L" && grep -q "\"a\"" "$L"'
