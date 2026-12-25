@@ -22,6 +22,15 @@ This folder is protected (CODEOWNERS and the auto-review guard): a PR that chang
 6. Red CI: flake line from `tools/find-ci-flake`.
 7. Learning: each run polls briefed heads (`.ok` file, a PR comment starting "[auto-review] changes", merged/closed) and appends `{pr, head, draft, final, reason, minutes}` to `verdicts.jsonl`. `minutes` since the inbox line is the baseline. Overruled drafts (last 10, scrubbed) go into the next prompt as data.
 
+## Hub shadow (#3073)
+
+- With `tools/cutover get review` at `shadow`, each ok or changes draft is posted to the hub: POST /verdicts on `HUB_SOCKET`, verdict approve (ok) or reject (changes), reason "review-agent draft", Idempotency-Key `verdict-PR-HEAD`. unsure and no-brief post nothing. Any other switch word: no post.
+- The socket is `HUB_SOCKET`, else the default hub socket. A hub error (also a missing socket) writes one stderr line; the brief and the loop go on.
+- Under shadow a PR merged or closed less than 60 min ago is still drafted, but posts no brief item. Older ones are marked done as before.
+- Why: [decision 0224](../../wiki/decisions/0224-review-shadow-verdicts.md).
+
+Each head the daily cap leaves undrafted gets one line `{"pr": N, "head": SHA, "at": EPOCH}` in the cap log capped.jsonl.
+
 ## Going live (after one dry-run day)
 
 1. Read the dry-run log: `journalctl --user -u cleanups`.
