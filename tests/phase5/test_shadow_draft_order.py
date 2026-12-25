@@ -79,18 +79,20 @@ class Order(unittest.TestCase):
     def tick(self):
         return st.tick(self.hub, self.db, self.box, NOW, self.state)
 
-    def test_backlog_newest_first(self):
-        for i in range(1, 401):  # 400-item backlog, oldest = id 1
+    def test_acted_items_first_oldest_first(self):  # #3057
+        for i in range(1, 401):  # 400 untouched items, oldest = id 1
             self.add(i, 23 * 3600 - i * 60)
-        self.add(401, 60)  # the new item
+        self.add(401, 60, "done", "a reply")  # acted on, newest
+        self.add(402, 90 * 60, "done", "a reply")  # acted on, oldest
+        os.environ["PHASE5_DRAFT_MAX"] = "3"
         self.tick()
-        self.assertEqual(self.drafted(), ["body-401"])
+        self.assertEqual(self.drafted(), ["body-402", "body-401", "body-1"])
 
     def test_no_draft_on_item_with_ledger_row(self):
-        self.add(1, 40 * 60, "done", "a reply")  # gets a "missing" row now
+        self.add(1, 3 * 3600, "done", "a reply")  # gets a "missing" row now
         rows = self.tick()
         self.assertEqual([r["class"] for r in rows], ["match"])  # drafted (budget 1)
-        self.add(2, 40 * 60, "done", "a reply")
+        self.add(2, 3 * 3600, "done", "a reply")
         os.environ["PHASE5_DRAFT_MAX"] = "0"
         rows = self.tick()  # no budget: item 2 gets its "missing" row
         self.assertIn(("2", "missing"), [(r["key"], r["class"]) for r in rows])
@@ -102,7 +104,7 @@ class Order(unittest.TestCase):
         self.add(1, 40 * 60, "done", "merged into 2")
         self.add(2, 50 * 60)
         self.tick()
-        self.assertEqual(self.drafted(), ["body-2"])  # merged item 1 is newer, skipped
+        self.assertEqual(self.drafted(), ["body-2"])  # merged item 1 is skipped
 
     def test_reply_task_for_every_item(self):
         self.add(1, 60, "done", "merged into 2")

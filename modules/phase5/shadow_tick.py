@@ -166,15 +166,20 @@ def _rows_path(outbox_dir):
     return outbox_dir.rstrip("/") + ".ledger-rows.json"
 
 
-def draft_order(items, rowed, closed, have):
-    """Items worth a draft, newest first (#2691). Skipped: already drafted
+def draft_order(items, rowed, closed, have, old=None):
+    """Items worth a draft (#2691): first the items the old side acted on
+    (old: {id: kind}, kind not None), oldest first, since only they can be
+    compared and the oldest is nearest its missing row; then the rest,
+    oldest first (#3057). Skipped: already drafted
     (key in have), already has a ledger row (id in rowed: the journal key
     shadow-row-ID is taken, so a later row is a dropped repeat) or merged
     into another item (the ledger gives it no row)."""
     out = [(it, tx) for it, tx in items
            if "item-%s" % it["id"] not in have and str(it["id"]) not in rowed
            and not closed.get(it["id"], "").startswith("merged into")]
-    return sorted(out, key=lambda p: (p[0]["arrived"], p[0]["id"]), reverse=True)
+    old = old or {}
+    return sorted(out, key=lambda p: (old.get(p[0]["id"]) is None,
+                                      p[0]["arrived"], p[0]["id"]))
 
 
 MAX_OLD_ENDS = 50  # per tick: a backlog must not stretch the tick (#2721)
@@ -228,7 +233,7 @@ def tick(hub, db_path, outbox_dir, now, state=None):
     have = {x["task"] for x in box.drafts()}
     rp = _rows_path(outbox_dir)
     rowed = set(_read_tries(rp) or [])
-    for item, text in draft_order(items, rowed, closed, have):
+    for item, text in draft_order(items, rowed, closed, have, old):
         key = "item-%s" % item["id"]
         if budget <= 0:
             break
