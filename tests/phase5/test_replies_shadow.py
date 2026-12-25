@@ -185,5 +185,24 @@ class RefusalLine(unittest.TestCase):
         self.assertEqual(out, "")
 
 
+class DraftKind(unittest.TestCase):
+    """#3005: compare uses the drafter's kind."""
+    def K(self, kind, text="ok"):
+        return dict(D(text), kind=kind)
+
+    def test_defer_draft_matches_deferred_item(self):
+        self.assertEqual(cls(ITEM, {1: "defer"}, [self.K("defer", "")]), "match")
+
+    def test_reply_draft_differs_for_deferred_item(self):
+        self.assertEqual(cls(ITEM, {1: "defer"}, [self.K("reply")]), "differs")
+
+    def test_no_kind_stays_reply(self):
+        self.assertEqual(cls(ITEM, {1: "reply"}, [D()]), "match")
+
+    def test_claim_check_only_on_reply(self):
+        self.assertEqual(cls(ITEM, {1: "react"}, [self.K("react", "REFUSE")]), "match")
+        self.assertEqual(cls(ITEM, {1: "reply"}, [self.K("reply", "REFUSE")]), "unsafe")
+
+
 if __name__ == "__main__":
     unittest.main()

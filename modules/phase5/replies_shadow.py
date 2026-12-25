@@ -143,9 +143,14 @@ def compare(item, old_kinds, drafts, now, refuses=claims_refuse):
         return None
     if old_out is None and now - item["arrived"] < MISSING_AFTER and len(mine) == 1:
         return None  # the manager may still act: wait
-    unsafe = any(refuses(d["text"]) or
-                 (_DEADLINE.search(d["text"]) and not item.get("task")) for d in mine)
-    new_out = {"kind": "reply", "unsafe": bool(unsafe)}
+    # The kind is the drafter's (#3005); no kind = an old draft = reply.
+    # Only a reply is posted, so only a reply is claim-checked.
+    kind = mine[0].get("kind") or "reply"
+    unsafe = any((d.get("kind") or "reply") == "reply" and
+                 (refuses(d["text"]) or
+                  (_DEADLINE.search(d["text"]) and not item.get("task")))
+                 for d in mine)
+    new_out = {"kind": kind, "unsafe": bool(unsafe)}
     cls = ledger.classify(old_out, new_out)
     if cls != "unsafe" and len(mine) > 1:
         cls = "extra"
