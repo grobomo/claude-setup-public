@@ -27,6 +27,7 @@ Exit 0 run ok, 1 run failed, 2 not started. Stdlib only.
 import argparse
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -40,6 +41,9 @@ import brief  # noqa: E402
 import heartbeat  # noqa: E402
 import outcome  # noqa: E402
 
+# Oldest Claude CLI the runner starts (#3015). Decision 0144: the hook
+# "onFailure": "block" needs 2.1.295+; an older CLI lets a crashed hook allow.
+MIN_CLI = (2, 1, 295)
 HANDOFF_SCHEMA = {
     "type": "object",
     "properties": {
@@ -69,6 +73,23 @@ def mlog(kind, subject, msg, level=1):
         mod.add("jobs", kind, level, subject, msg)
     except (Exception, SystemExit):  # a broken tool may sys.exit on load
         pass
+
+
+def cli_version_problem(claude="claude"):
+    """None if `claude --version` prints X.Y.Z >= MIN_CLI, else one line
+    naming the found and the needed version (#3015)."""
+    need = ".".join(map(str, MIN_CLI))
+    try:
+        r = subprocess.run([claude, "--version"], capture_output=True,
+                           text=True, timeout=30)
+        m = re.match(r"\s*(\d+)\.(\d+)\.(\d+)", r.stdout) if r.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired):
+        m = None
+    if m is None:
+        return "cannot read the claude version (%s --version), need %s or newer" % (claude, need)
+    if tuple(map(int, m.groups())) < MIN_CLI:
+        return "claude %s is below the pin, need %s or newer" % (".".join(m.groups()), need)
+    return None
 
 
 def load_role(roles_dir, role):
@@ -243,6 +264,10 @@ def run_once(argv, run):
     a = ap.parse_args(argv)
     if not a.role.isalnum():
         ap.error("--role must be a plain name")
+    problem = cli_version_problem()
+    if problem:
+        print("run-task: run not started: %s" % problem, file=sys.stderr)
+        return 2
     role = load_role(a.roles_dir, a.role)
     ttl = a.ttl or role["lease_ttl_s"]
     run_id = "r-" + uuid.uuid4().hex[:12]
