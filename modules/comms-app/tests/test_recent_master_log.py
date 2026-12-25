@@ -64,7 +64,7 @@ check("newest first", [l.split()[7] for l in items] == ["fpC", "fpA", "fpB"])
 check("older than 24 h left out", "TOO-OLD" not in s)
 check("level 0/1 kept out of list", "LOW" not in s)
 check("level 0/1 counted per part",
-      "hub 0 at L1, 1 at L0" in s and "jobs 2 at L1, 0 at L0" in s)
+      "hub 0 at level 1, 1 at level 0" in s and "jobs 2 at level 1, 0 at level 0" in s)
 check("msg trimmed", all(len(l) < 300 for l in t))
 check("wrapped as untrusted data", t[0] == "<untrusted-data>"
       and "</untrusted-data>" in t and s.index("ignore all") < s.index("</untrusted-data>"))

@@ -842,7 +842,7 @@ def master_log_lines(now=None):
         size += len(l) + 1
     res = ["<untrusted-data>"] + (out or ["(none at level 2 and up)"]) + ["</untrusted-data>"]
     res.append("Level 0 and 1 lines per part: " + ("; ".join(
-        f"{p} {c[1]} at L1, {c[0]} at L0" for p, c in sorted(low.items())) or "(none)"))
+        f"{p} {c[1]} at level 1, {c[0]} at level 0" for p, c in sorted(low.items())) or "(none)"))
     return res
 
 
