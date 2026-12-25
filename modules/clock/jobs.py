@@ -18,7 +18,7 @@ held by a previous run raises one pain signal and never stops the other jobs.
 usage: jobs.py --list-jobs | --run-due
 env: HUB_SOCK, CLOCK_JOBS_DIR, CLOCK_STATE_DIR, CLOCK_PARALLEL
 """
-import concurrent.futures, contextlib, datetime, fcntl, json, os, re, subprocess, sys
+import concurrent.futures, contextlib, datetime, fcntl, json, os, re, subprocess, sys, time
 from zoneinfo import ZoneInfo
 
 DEFAULT_TIMEOUT = 60
@@ -75,7 +75,32 @@ def next_tick(state_dir):
     with open(tmp, "w") as f:
         f.write("%d\n" % n)
     os.replace(tmp, p)
+    _note_gap(p + ".ts")
     return n
+
+
+GAP_S = 2 * 15 * 60  # more than two 15 min ticks missed -> job.gap
+
+
+def _note_gap(ts_path, now=None):
+    """Store this tick's wall time; write one job.gap line when the last
+    tick was more than GAP_S ago (#2937, part of #1728). No ts file or a
+    bad one writes nothing. Best effort: never fails a tick."""
+    now = time.time() if now is None else now
+    try:
+        try:
+            with open(ts_path) as f:
+                last = float(f.read().strip())
+        except (OSError, ValueError):
+            last = None
+        tmp = ts_path + ".tmp"
+        with open(tmp, "w") as f:
+            f.write("%d\n" % now)
+        os.replace(tmp, ts_path)
+        if last is not None and now - last > GAP_S:
+            _mlog("job.gap", "clock", "%d min since last tick" % ((now - last) // 60), 2)
+    except Exception:
+        pass
 
 
 def _pain(hub, name, tick_no, why):
@@ -129,6 +154,7 @@ def run_job(job, state_dir, hub, tick_no, user_scope=False):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             _pain(hub, name, tick_no, "previous run still holds the lock, skipped")
+            _mlog("job.late", name, "previous run still holds the lock, skipped", 2)
             return "locked"
         _mlog("job.started", name, "started (tick %d)" % tick_no)
         try:
