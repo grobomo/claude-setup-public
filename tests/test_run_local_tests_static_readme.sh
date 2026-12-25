@@ -1,5 +1,6 @@
 #!/bin/bash
 # #2951: pre-push runs the README name checks. A fixture repo gets a new
+# shellcheck disable=SC2034,SC2016  # rc is read in check (eval); check strings are single-quoted on purpose
 # file under modules/backup with no README bullet; `run-local-tests
 # --pre-push` must exit 1 and name the README. With the bullet: exit 0.
 set -u
