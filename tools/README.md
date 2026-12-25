@@ -193,6 +193,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `report-idle-minutes`: empty-queue idle minutes per worker
 - `report-l1-dispatch`: what L2 dispatch did, for the daily reflection
 - `report-no-cards-causes`: why workers sat with no cards
+- `report-pain-margins`: print one phone-width line per sensor in the rewards store, lowest margin first (read-only; #3105)
 - `report-pr-workflow-times`: minutes per workflow over the last 50 PR runs
 - `report-reflection-cost`: daily reflection cost against its caps
 - `report-subagent-models`: which model each subagent really ran on
@@ -260,4 +261,3 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `write-gsu-install-plan`: print a gsu plan that installs or updates gsu
 - `write-qa-notes`: post the 24 h QA status notes that are due
 - `write-pain-readings`: write pain sensor readings into the rewards store (#3054)
-- `report-pain-margins`: print one phone-width line per sensor in the rewards store, lowest margin first (read-only; #3105)
