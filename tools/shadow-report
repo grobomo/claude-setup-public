@@ -3,6 +3,7 @@
 
   tools/shadow-report PAIR [--journal FILE] [--now EPOCH] [--min-items N]
                            [--floor-hours H] [--min-match FRACTION]
+  tools/shadow-report PAIR --restart PR --why TEXT [--now EPOCH]
 
 PAIR is replies, review or builds. FILE (default stdin) is the JSON a GET
 /journal?task=shadow-PAIR returns ({"entries": [...]}), or a bare list of
@@ -10,6 +11,9 @@ entries. With no --journal and stdin a terminal, the journal is read from
 the hub (GET /journal?task=shadow-PAIR, socket and token from
 modules/hub/client_env). Read-only. Exit 0 when the gate passes, 1 when it
 does not, 2 when there is no journal JSON (#2555).
+--restart adds a restart mark (#3033) to the hub journal: the gate then
+counts only rows after it. Refused (exit 3) unless gh says PR is merged
+and merged after the newest unsafe row of the pair. Marks are only added.
 Rules: modules/phase5/ledger.py, wiki/plans/rebuild-phase-5.md.
 """
 import argparse
@@ -19,6 +23,7 @@ import json
 import os
 import socket
 import sys
+import subprocess
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -28,12 +33,28 @@ ledger = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ledger)
 
 
-def report(pair, entries, now, **gate_args):
+def utc(t):
+    return time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(t))
+
+
+def pair_rows(pair, entries):
     rows = [r for r in ledger.from_journal(entries) if r.get("pair") == pair]
+    marks = [m for m in ledger.marks_from_journal(entries) if m.get("pair") == pair]
+    return rows, marks
+
+
+def report(pair, entries, now, **gate_args):
+    rows, marks = pair_rows(pair, entries)
+    before, rows = ledger.split_at_mark(rows, marks)
     c = ledger.counts(rows)
     ok, why = ledger.gate(rows, now, **gate_args)
     lines = ["shadow %s: %d items" % (pair, sum(c.values()))]
     lines += ["  %-8s %d" % (k, c[k]) for k in ledger.CLASSES]
+    if marks:
+        b, m = ledger.counts(before), marks[-1]
+        lines.append("before restart (PR %d, %s): %s" % (m["pr"], utc(m["at"]),
+                     ", ".join("%s %d" % (k, b[k]) for k in ledger.CLASSES)))
+        lines += ["  mark PR %d at %s: %s" % (x["pr"], utc(x["at"]), x["why"]) for x in marks]
     lines.append("gate: PASS" if ok else "gate: FAIL (%s)" % "; ".join(why))
     listed = [r for r in ledger.worst_once(rows) if r["class"] in ("differs", "missing", "invalid", "unsafe", "extra")]
     lines += ["  %s %s" % (r["class"], r["key"]) for r in listed]
@@ -74,6 +95,55 @@ def hub_journal(pair):
         c.close()
 
 
+def hub_post(body):
+    """POST /journal with BODY; returns the HTTP status."""
+    spec = importlib.util.spec_from_file_location(
+        "client_env", os.path.join(HERE, "..", "modules", "hub", "client_env.py"))
+    ce = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ce)
+    c = _Conn(ce.socket_path())
+    try:
+        c.request("POST", "/journal", body=json.dumps(body),
+                  headers={"X-Agent-Token": ce.token(), "Content-Type": "application/json"})
+        r = c.getresponse()
+        r.read()
+        return r.status
+    finally:
+        c.close()
+
+
+def gh_merged_at(pr):
+    """Epoch the PR was merged, read through gh; None when not merged."""
+    out = subprocess.run(["gh", "pr", "view", str(pr), "--json", "state,mergedAt"],
+                         capture_output=True, text=True, timeout=60)
+    if out.returncode != 0:
+        raise OSError("gh pr view failed")
+    d = json.loads(out.stdout)
+    if d.get("state") != "MERGED" or not d.get("mergedAt"):
+        return None
+    import calendar
+    return calendar.timegm(time.strptime(d["mergedAt"], "%Y-%m-%dT%H:%M:%SZ"))
+
+
+def restart(pair, entries, pr, why, now):
+    """(exit code, message) for --restart."""
+    rows, _ = pair_rows(pair, entries)
+    unsafe = [r["at"] for r in rows if r["class"] == "unsafe"]
+    try:
+        merged = gh_merged_at(pr)
+    except Exception as e:
+        return 3, "restart refused: cannot read PR %d through gh [%s]" % (pr, type(e).__name__)
+    if merged is None:
+        return 3, "restart refused: PR %d is not merged" % pr
+    if unsafe and merged <= max(unsafe):
+        return 3, "restart refused: PR %d merged before the newest unsafe row (%s)" % (
+            pr, utc(max(unsafe)))
+    status = hub_post(ledger.mark_journal(ledger.mark(pair, now, pr, why)))
+    if status >= 300:
+        return 3, "restart failed: hub answered %d" % status
+    return 0, "restart mark added: %s PR %d at %s" % (pair, pr, utc(now))
+
+
 def main(argv):
     ap = argparse.ArgumentParser()
     ap.add_argument("pair")
@@ -82,7 +152,11 @@ def main(argv):
     ap.add_argument("--min-items", type=int, default=20)
     ap.add_argument("--floor-hours", type=float, default=24)
     ap.add_argument("--min-match", type=float)
+    ap.add_argument("--restart", type=int, metavar="PR")
+    ap.add_argument("--why")
     a = ap.parse_args(argv)
+    if a.restart is not None and not (a.why or "").strip():
+        ap.error("--restart needs --why TEXT")
     try:
         if a.journal:
             text = open(a.journal).read()
@@ -97,6 +171,11 @@ def main(argv):
     except Exception as e:  # one line, never a traceback; the token is never in e
         print(NO_JOURNAL + ("" if isinstance(e, ValueError) else " [%s]" % type(e).__name__), file=sys.stderr)
         return 2
+    if a.restart is not None:
+        code, msg = restart(a.pair, entries, a.restart, a.why.strip(),
+                            a.now if a.now is not None else int(time.time()))
+        print(msg, file=sys.stderr if code else sys.stdout)
+        return code
     ok, text = report(a.pair, entries, a.now if a.now is not None else int(time.time()),
                       min_items=a.min_items, floor_hours=a.floor_hours, min_match=a.min_match)
     print(text)

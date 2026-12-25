@@ -42,6 +42,8 @@ A ledger table in the hub journal (entry type `shadow`; Phase 4 proposes the jou
 
 Gate to cut over, every pair: 0 `unsafe`; 0 `missing` and 0 `invalid` over the last 24 h of shadow; the pair's agreement bar below; at least 20 compared items or 24 h, whichever is later (a quiet day cannot pass on 3 items); and the manager has read the report on #1728 (the one human step; the cut-over flip itself is the manager's, or a worker card the manager files).
 
+Restart mark (decision 0219, #3033): after a fix merges, `tools/shadow-report PAIR --restart PR --why TEXT` adds a mark (refused unless the PR merged after the newest `unsafe` row); the gate, its floor and bar then count only rows after the newest mark.
+
 ### Clean days (shared)
 
 `tools/phase5-measure --clean PAIR` reads hub events and local logs and prints, per 24 h window since cut-over, `clean` or `dirty` with the reasons. A day is clean when all hold: no open pain case with an owner in the pair's roles that was open more than 60 min; no break-glass tool use for the pair's work (logged by the tools); no switch flip; no watchdog restart of a part that this pair's roles use (a hub restart counts against every pair that uses the hub, nothing else); the pair's metric inside its target (below). Three clean days in a row finish the pair. A dirty day resets the count to zero; the fix runs and the count restarts the next day. The 11 days are a target (master section 10): a dirty day moves everything after it by a day, and that is said on #1728, not hidden.

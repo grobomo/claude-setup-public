@@ -77,5 +77,63 @@ class HubRead(unittest.TestCase):
         self.assertNotIn("abc123", p.stderr)
 
 
+class Restart(unittest.TestCase):
+    """--restart PR --why TEXT (#3033): fake gh on PATH, fake hub socket."""
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        sys.path.insert(0, os.path.join(ROOT, "modules", "phase5"))
+        import ledger
+        self.ledger = ledger
+        bad = {"pair": "replies", "key": "bad", "class": "unsafe", "at": NOW - 50000}
+        ents = [ledger.to_journal(bad)] + journal_rows(3)
+        self.jf = os.path.join(self.d, "j.json")
+        with open(self.jf, "w") as f:
+            json.dump({"entries": ents}, f)
+
+    def run_restart(self, state, merged_at):
+        b = os.path.join(self.d, "bin")
+        os.makedirs(b, exist_ok=True)
+        with open(os.path.join(b, "gh"), "w") as f:
+            f.write("#!/bin/sh\necho '%s'\n" % json.dumps({"state": state, "mergedAt": merged_at}))
+        os.chmod(os.path.join(b, "gh"), 0o755)
+        hub = FakeHub(os.path.join(self.d, "h%d.sock" % len(os.listdir(self.d))), {"id": "j1"})
+        env = dict(os.environ, PATH=b + ":" + os.environ["PATH"],
+                   HUB_SOCKET=hub.path, HUB_AGENT_TOKEN="abc123")
+        p = subprocess.run([sys.executable, "-I", TOOL, "replies", "--journal", self.jf,
+                            "--restart", "42", "--why", "fixed in PR 42", "--now", str(NOW)],
+                           capture_output=True, text=True, env=env)
+        hub.t.join(2)
+        return p, hub
+
+    def test_merged_after_unsafe_posts_mark(self):
+        p, hub = self.run_restart("MERGED", "1970-01-23T23:00:00Z")  # 1983600 > NOW-50000
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(len(hub.seen), 1)
+        self.assertTrue(hub.seen[0].startswith("POST /journal "), hub.seen)
+
+    def test_open_pr_refused(self):
+        p, hub = self.run_restart("OPEN", None)
+        self.assertEqual(p.returncode, 3)
+        self.assertIn("not merged", p.stderr)
+        self.assertEqual(hub.seen, [])
+
+    def test_merged_before_unsafe_refused(self):
+        p, hub = self.run_restart("MERGED", "1970-01-01T00:00:10Z")
+        self.assertEqual(p.returncode, 3)
+        self.assertIn("merged before the newest unsafe", p.stderr)
+        self.assertEqual(hub.seen, [])
+
+    def test_report_shows_old_counts(self):
+        m = self.ledger.mark_journal(self.ledger.mark("replies", NOW - 40000, 42, "fixed"))
+        ents = json.load(open(self.jf))["entries"] + [m]
+        p = subprocess.run([sys.executable, "-I", TOOL, "replies", "--now", str(NOW)],
+                           input=json.dumps(ents), capture_output=True, text=True)
+        self.assertIn("before restart (PR 42, ", p.stdout)
+        self.assertIn("unsafe 1", p.stdout)
+        self.assertIn("mark PR 42 at ", p.stdout)
+        self.assertNotIn("unsafe;", p.stdout.splitlines()[-1] if "gate" in p.stdout else "")
+        self.assertNotIn("1 unsafe", p.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

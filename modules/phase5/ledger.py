@@ -20,6 +20,7 @@ CLASSES = ("match", "extra", "differs", "missing", "invalid", "unsafe")  # best 
 _RANK = {c: i for i, c in enumerate(CLASSES)}
 JOURNAL_TYPE = "shadow"
 DAY = 24 * 3600
+MARK_TYPE = "shadow-restart"  # a restart mark after a merged fix (#3033)
 
 
 def classify(old, new):
@@ -52,6 +53,30 @@ def from_journal(entries):
     return [e["body"] for e in entries if e.get("type") == JOURNAL_TYPE and e.get("body")]
 
 
+def mark(pair, at, pr, why):
+    """A restart mark: the gate counts only rows after it (#3033)."""
+    return {"pair": pair, "at": int(at), "pr": int(pr), "why": str(why)}
+
+
+def mark_journal(m):
+    """The POST /journal body for a mark (same task as the rows)."""
+    return {"task": "shadow-" + m["pair"], "type": MARK_TYPE, "body": m}
+
+
+def marks_from_journal(entries):
+    """Marks out of GET /journal entries, oldest first."""
+    ms = [e["body"] for e in entries if e.get("type") == MARK_TYPE and e.get("body")]
+    return sorted(ms, key=lambda m: m["at"])
+
+
+def split_at_mark(rows, marks):
+    """(before, after) the newest mark; no mark: ([], rows)."""
+    if not marks:
+        return [], list(rows)
+    at = max(m["at"] for m in marks)
+    return [r for r in rows if r["at"] <= at], [r for r in rows if r["at"] > at]
+
+
 def worst_once(rows):
     """One row per (pair, key): the worst class wins; a tie keeps the newest."""
     best = {}
@@ -70,15 +95,17 @@ def counts(rows):
     return c
 
 
-def gate(rows, now, min_items=20, floor_hours=24, min_match=None):
+def gate(rows, now, min_items=20, floor_hours=24, min_match=None, marks=None):
     """(passed, reasons) for the cut-over gate; reasons is empty when passed.
 
-    0 unsafe (all time); 0 missing and 0 invalid over the last 24 h; the
-    floor: at least min_items compared items AND floor_hours since the first
+    0 unsafe (all time, or since the newest mark); 0 missing and 0 invalid
+    over the last 24 h; the floor: at least min_items compared items AND floor_hours since the first
     one (a quiet day cannot pass on 3 items); optional min_match, a fraction
     (the pair's agreement bar). The manager's reading of the report is the
-    one human step and is not checked here.
+    one human step and is not checked here. With marks (#3033), every
+    count and the floor start at the newest mark; 0 unsafe stays a hard bar.
     """
+    rows = split_at_mark(rows, marks)[1]
     items = worst_once(rows)
     why = []
     n = sum(1 for r in items if r["class"] == "unsafe")

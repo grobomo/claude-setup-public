@@ -157,5 +157,44 @@ class Report(unittest.TestCase):
         self.assertIn("0 items", out)
 
 
+class RestartMark(unittest.TestCase):
+    """The gate counts from the newest restart mark (#3033)."""
+    def good(self, start, n=25):
+        return [R("g%d" % i, "match", at=start + i * 60) for i in range(n)]
+
+    def test_old_unsafe_before_mark_no_unsafe_reason(self):
+        rows = [R("bad", "unsafe", at=NOW - 80 * H)] + self.good(NOW - 50 * H)
+        ok, why = ledger.gate(rows, NOW)
+        self.assertIn("1 unsafe", why)
+        m = [ledger.mark("replies", NOW - 60 * H, 7, "fix")]
+        ok, why = ledger.gate(rows, NOW, marks=m)
+        self.assertTrue(ok, why)
+
+    def test_new_unsafe_after_mark_fails(self):
+        m = [ledger.mark("replies", NOW - 60 * H, 7, "fix")]
+        rows = self.good(NOW - 50 * H) + [R("bad2", "unsafe", at=NOW - 40 * H)]
+        ok, why = ledger.gate(rows, NOW, marks=m)
+        self.assertFalse(ok)
+        self.assertIn("1 unsafe", why)
+
+    def test_floor_restarts_at_mark(self):
+        rows = self.good(NOW - 50 * H)
+        m = [ledger.mark("replies", NOW - 10 * H, 7, "fix")]
+        ok, why = ledger.gate(rows, NOW, marks=m)
+        self.assertIn("only 0 of 20 items", why)
+        rows += self.good(NOW - 5 * H)  # same keys, after the mark
+        ok, why = ledger.gate(rows, NOW, marks=m)
+        self.assertEqual(why, ["less than 24 h of shadow"])
+
+    def test_newest_mark_wins_and_journal_round_trip(self):
+        ms = [ledger.mark("replies", NOW - 60 * H, 7, "a"), ledger.mark("replies", NOW - 2 * H, 9, "b")]
+        ents = [ledger.mark_journal(ms[1]), ledger.mark_journal(ms[0]),
+                ledger.to_journal(R("x", "match"))]
+        self.assertEqual(ledger.marks_from_journal(ents), ms)
+        self.assertEqual(len(ledger.from_journal(ents)), 1)  # an old gate ignores marks
+        before, after = ledger.split_at_mark(self.good(NOW - 3 * H, 2), ms)
+        self.assertEqual((len(before), len(after)), (2, 0))
+
+
 if __name__ == "__main__":
     unittest.main()
