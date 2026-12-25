@@ -8,8 +8,10 @@ File: $XDG_STATE_HOME/claude-setup/master-log/master.jsonl (default
 (add() reports act=False, so no later pain or card step may run).
 Test knobs (env): MASTER_LOG_DIR, MASTER_LOG_NOW (epoch), MASTER_LOG_MAX_BYTES,
 MASTER_LOG_LOCK_TIMEOUT.
+Level 2+ lines are also copied to the journal (logger -t master-log, same JSON),
+best effort; MASTER_LOG_JOURNAL=0 turns it off (#2901).
 """
-import fcntl, gzip, hashlib, json, os, re, sys, time
+import fcntl, gzip, hashlib, json, os, re, shutil, subprocess, sys, time
 
 MAX_BYTES = 10 * 1024 * 1024
 MAX_COPIES = 10
@@ -89,10 +91,27 @@ def _save_state(d, s):
     os.replace(p + ".tmp", p)
 
 
+def _journal(line):
+    """Copy a line to the journal for log forwarding. Never raises."""
+    try:
+        if os.environ.get("MASTER_LOG_JOURNAL") == "0":
+            return
+        lg = shutil.which("logger")
+        if lg:
+            subprocess.run([lg, "-t", "master-log", "--", line], timeout=5,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, check=False)
+    except Exception:
+        pass
+
+
 def _emit(d, s, rec):
     s["seq"] += 1
     rec["seq"] = s["seq"]
-    _append(os.path.join(d, "master.jsonl"), _dump(rec))
+    line = _dump(rec)
+    _append(os.path.join(d, "master.jsonl"), line)
+    if rec.get("level", 0) >= 2:
+        _journal(line)
 
 
 def _drain(d, s):
