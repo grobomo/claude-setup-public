@@ -34,7 +34,7 @@ cat >"$T/bin/gh" <<'EOF2'
 echo "gh $*" >>"$FAKE_LOG"
 case "$*" in
   "pr diff"*) if [ -n "${BIGDIFF:-}" ]; then echo "diff --git a/one b/one"; head -c 90000 /dev/zero | tr '\0' x; else echo "diff --git a/a.txt b/a.txt"; fi ;;
-  "pr view"*"--json state,headRefOid") v=CUR_$3; case " ${MERGED:-} " in *" $3 "*) echo '{"state":"MERGED","headRefOid":"zz"}' ;; *) echo "{\"state\":\"OPEN\",\"headRefOid\":\"${!v:-}\"}" ;; esac ;;
+  "pr view"*"--json state,headRefOid,mergedAt,closedAt") v=CUR_$3; case " ${MERGED:-} " in *" $3 "*) echo '{"state":"MERGED","headRefOid":"zz","mergedAt":"'"$(date -u -d "@$(( $(date +%s) - ${MERGED_AGO:-7200} ))" +%FT%TZ)"'"}' ;; *) echo "{\"state\":\"OPEN\",\"headRefOid\":\"${!v:-}\"}" ;; esac ;;
   "pr view"*"--json state,"*) echo "${PRSTATE:-{\"state\":\"OPEN\",\"comments\":[]\}}" ;;
   "pr view"*) echo '{"title":"t","body":"b","headRefName":"x","commits":[{"oid":"abcdef123","messageHeadline":"c1"}],"files":[{"path":"one"},{"path":"two"}],"statusCheckRollup":[{"name":"tests","conclusion":"'"${CIC:-SUCCESS}"'"}]}' ;;
 esac
@@ -156,5 +156,55 @@ reset; item 5 aaaaaaa1; CUR_5=ccccccc3 go
 t "head moved, no newer item: briefs the current head" 'grep -q "PR 5 head ccccccc" <<<"$out" && [ "$(wc -l <"$T/log.ccnt")" = 1 ]'
 reset; item 5 aaaaaaa1; CUR_5=ccccccc3 BRIEF_CAP=0 go
 t "head moved but cap hit: item kept, not lost" 'done_n 0'
+# --- #3073: draft as hub verdict under the review shadow switch ---
+printf '#!/bin/sh\necho "${SWITCH:-old}"\n' >"$T/cut"; chmod +x "$T/cut"
+export CUTOVER_CMD=$T/cut HUB_AGENT_TOKEN=ab12
+cat >"$T/hub.py" <<'EOF2'
+import http.server, json, os, socketserver, sys
+class H(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        b = self.rfile.read(int(self.headers["Content-Length"]))
+        with open(sys.argv[2], "a") as f:
+            f.write(json.dumps({"path": self.path, "key": self.headers.get("Idempotency-Key"), **json.loads(b)}) + "\n")
+        st = int(open(sys.argv[3]).read())
+        self.send_response(st); self.send_header("Content-Length", "2"); self.end_headers(); self.wfile.write(b"{}")
+    def log_message(self, *a): pass
+    def address_string(self): return "u"
+class S(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    pass
+S(sys.argv[1], H).serve_forever()
+EOF2
+echo 201 >"$T/hubst"
+python3 -I "$T/hub.py" "$T/hub.sock" "$T/hubreq" "$T/hubst" &
+HUBPID=$!
+for _ in $(seq 20); do [ -S "$T/hub.sock" ] && break; sleep 0.2; done
+export HUB_SOCKET=$T/hub.sock
+hubn() { [ "$( { wc -l <"$T/hubreq"; } 2>/dev/null || echo 0)" -eq "$1" ]; }
+reset; rm -f "$T/hubreq"; item 5 aaaaaaa1; live; SWITCH=shadow go
+t "shadow + ok: one POST approve with head sha" 'hubn 1 && grep -q "\"path\": \"/verdicts\", \"key\": \"verdict-5-aaaaaaa1\", \"sha\": \"aaaaaaa1\", \"verdict\": \"approve\", \"reason\": \"review-agent draft\"" "$T/hubreq"'
+reset; rm -f "$T/hubreq"; item 5 aaaaaaa1; good "x" changes; SWITCH=shadow go
+t "shadow + changes: POST reject" 'hubn 1 && grep -q "\"verdict\": \"reject\"" "$T/hubreq"'
+reset; rm -f "$T/hubreq"; item 5 aaaaaaa1; live; SWITCH=old go
+t "switch old: no POST" 'hubn 0 && done_n 1'
+reset; rm -f "$T/hubreq"; item 5 aaaaaaa1; good "x" unsure; SWITCH=shadow go
+t "unsure: no POST" 'hubn 0 && done_n 1'
+reset; rm -f "$T/hubreq"; item 5 aaaaaaa1; echo bad >"$T/bad"; export FAKE_OUT=$T/bad; SWITCH=shadow go
+t "no-brief: no POST" 'hubn 0'
+reset; rm -f "$T/hubreq"; echo 500 >"$T/hubst"; item 5 aaaaaaa1; live; item 6 ccccccc3
+out=$(SWITCH=shadow python3 -I "$R" 2>"$T/err"); rc=$?
+t "hub 500: briefs done, one stderr line each, loop goes on" '[ $rc = 0 ] && done_n 2 && [ "$(wc -l <"$T/log.sec")" = 2 ] && [ "$(wc -l <"$T/err")" = 2 ] && grep -q "PR 5: hub post refused (500)" "$T/err"'
+echo 201 >"$T/hubst"
+reset; item 5 aaaaaaa1; live
+out=$(SWITCH=shadow HUB_SOCKET= python3 -I "$R" 2>"$T/err"); rc=$?
+t "HUB_SOCKET unset: brief done, one stderr line" '[ $rc = 0 ] && done_n 1 && [ "$(wc -l <"$T/err")" = 1 ] && grep -q "HUB_SOCKET unset" "$T/err"'
+reset; rm -f "$T/hubreq"; item 5 aaaaaaa1; live; MERGED=5 MERGED_AGO=600 SWITCH=shadow go
+t "merged 10 min ago, shadow: drafted, no comment, verdict posted" '[ "$(wc -l <"$T/log.ccnt")" = 1 ] && [ ! -e "$T/log.sec" ] && grep -q "DRY RUN draft ok" <<<"$out" && hubn 1'
+reset; rm -f "$T/hubreq"; item 5 aaaaaaa1; live; MERGED=5 MERGED_AGO=7200 SWITCH=shadow go
+t "merged 2 h ago, shadow: done, no draft" '[ ! -e "$T/log.ccnt" ] && grep -q "\"reason\": \"merged\"" "$A/done.jsonl" && hubn 0'
+reset; item 5 aaaaaaa1; live; MERGED=5 MERGED_AGO=600 SWITCH=old go
+t "merged 10 min ago, switch old: done, no draft" '[ ! -e "$T/log.ccnt" ] && done_n 1'
+reset; for i in 1 2 3; do item "$i" "h$i"; done; BRIEF_CAP=2 go; go
+t "cap reached: one capped.jsonl line, not repeated" '[ "$(wc -l <"$A/capped.jsonl")" = 1 ] && grep -q "{\"pr\": 3, \"head\": \"h3\", \"at\": [0-9]*}" "$A/capped.jsonl"'
+kill "$HUBPID" 2>/dev/null
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

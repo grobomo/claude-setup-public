@@ -28,10 +28,18 @@ posted; review-agent.failed (level 2, subject = PR number, fixed short
 msg, never PR text) when the PR cannot be prepared, the model gives no
 valid brief, or the secretary post fails. Best effort: the log never
 changes the exit code (env MASTER_LOG_CMD replaces tools/master-log).
-Env: STATE_DIR, PACE_CMD (empty = no pace check), BRIEF_CAP, GH,
+Hub shadow (#3073, part of #1728): when `tools/cutover get review`
+prints shadow, each ok/changes draft is POSTed to /verdicts on
+HUB_SOCKET (approve/reject, reason "review-agent draft", key
+verdict-PR-HEAD); unsure and no-brief post nothing. A hub error or no
+HUB_SOCKET is one stderr line, never a stop. Under shadow a PR merged
+or closed under 60 min ago is still drafted, with no brief item. Heads
+the daily cap leaves undrafted get one line each in capped.jsonl.
+Env: STATE_DIR, PACE_CMD, CUTOVER_CMD (empty = no pace check), BRIEF_CAP, GH,
 GIT, CLAUDE_BIN, SECRETARY_CMD, FLAKE_CMD, REVIEW_DIR, BRIEF_REPO.
 Exit 0 always except 2 on bad usage.
 """
+import calendar
 import fcntl
 import importlib.machinery
 import importlib.util
@@ -106,6 +114,7 @@ def load(path, name):
 FW = load(os.path.join(ROOT, "modules", "agent-firewall", "agent_firewall.py"), "agent_firewall")
 AW = load(os.path.join(ROOT, "tools", "atomic_write.py"), "atomic_write")
 RW = load(os.path.join(ROOT, "tools", "review-worker-pr"), "review_worker_pr")
+MH = load(os.path.join(ROOT, "modules", "phase5", "merge_hub.py"), "merge_hub")
 GH = os.environ.get("GH") or "gh"
 GIT = os.environ.get("GIT") or "git"
 SEC = os.environ.get("SECRETARY_CMD") or os.path.join(ROOT, "tools", "secretary")
@@ -344,6 +353,41 @@ def mark_briefed(n, head, item_id):
     AW.write_atomic(os.path.join(d, f"pr-{n}-{head[:12]}"), str(item_id) + "\n")
 
 
+def review_switch():
+    """The review cut-over word; any error reads old (post nothing)."""
+    cmd = os.environ.get("CUTOVER_CMD") or os.path.join(ROOT, "tools", "cutover")
+    try:
+        r = subprocess.run([cmd, "get", "review"], capture_output=True, text=True, timeout=30)
+        return r.stdout.strip() if r.returncode == 0 else "old"
+    except (OSError, subprocess.SubprocessError):
+        return "old"
+
+
+def post_verdict(n, head, verdict):
+    """POST the draft as a hub verdict. Never raises: one stderr line."""
+    sock = os.environ.get("HUB_SOCKET")
+    if not sock:
+        print(f"review-agent: PR {n}: HUB_SOCKET unset; verdict not posted", file=sys.stderr)
+        return False
+    body = json.dumps({"sha": head, "verdict": "approve" if verdict == "ok" else "reject",
+                       "reason": "review-agent draft"})
+    try:
+        c = MH._Conn(sock)
+        c.request("POST", "/verdicts", body=body, headers={
+            "X-Agent-Token": MH.client_env.token(), "Content-Type": "application/json",
+            "Idempotency-Key": f"verdict-{n}-{head}"})
+        st = c.getresponse().status
+        c.close()
+    except Exception as x:  # noqa: BLE001 -- the hub never stops the brief
+        print(f"review-agent: PR {n}: hub post failed ({clean(type(x).__name__, 40)})", file=sys.stderr)
+        return False
+    if st not in (200, 201):
+        print(f"review-agent: PR {n}: hub post refused ({st})", file=sys.stderr)
+        return False
+    log(f"PR {n} head {head[:7]}: hub verdict posted ({verdict})")
+    return True
+
+
 def brief(e, live):
     """One (PR, head). Returns the draft verdict, "no-brief", or None
     (could not try: retry next run)."""
@@ -399,12 +443,21 @@ def brief(e, live):
 
 
 def pr_now(n):
-    """(state, head) from one gh call, or (None, None) when unreadable."""
+    """(state, head, ended) from one gh call; ended = merge or close
+    epoch (None if open or unknown). (None, None, None) when unreadable."""
     try:
-        pr = json.loads(gh("pr", "view", str(n), "-R", repo_name(), "--json", "state,headRefOid"))
-        return pr.get("state"), pr.get("headRefOid")
+        pr = json.loads(gh("pr", "view", str(n), "-R", repo_name(), "--json",
+                           "state,headRefOid,mergedAt,closedAt"))
+        at = pr.get("mergedAt") or pr.get("closedAt")
+        ended = None
+        if at:
+            try:
+                ended = calendar.timegm(time.strptime(at, "%Y-%m-%dT%H:%M:%SZ"))
+            except ValueError:
+                ended = None
+        return pr.get("state"), pr.get("headRefOid"), ended
     except (RuntimeError, ValueError, AttributeError, subprocess.SubprocessError):
-        return None, None
+        return None, None, None
 
 
 def final_of(e):
@@ -444,6 +497,19 @@ def learn():
         with open(vp, "a", encoding="utf-8") as f:
             f.write(json.dumps(row) + "\n")
         log(f"PR {e['pr']}: learned draft {row['draft']} final {row['final']} after {row['minutes']} min")
+
+
+def note_capped(items, handled):
+    """One capped.jsonl line per (PR, head) the cap leaves undrafted."""
+    p = os.path.join(D, "capped.jsonl")
+    have = {(str(x["pr"]), x["head"]) for x in lines(p)}
+    with open(p, "a", encoding="utf-8") as f:
+        for x in items:
+            k = (str(x["pr"]), x["head"])
+            if k in have or k in handled:
+                continue
+            have.add(k)
+            f.write(json.dumps({"pr": x["pr"], "head": x["head"], "at": int(time.time())}) + "\n")
 
 
 def main(argv):
@@ -486,6 +552,7 @@ def main(argv):
     if not todo:
         return 0
     live = os.path.exists(os.path.join(D, "briefing-on"))
+    shadow = review_switch() == "shadow"
     def mark(e, extra):
         with open(done_path, "a", encoding="utf-8") as f:
             f.write(json.dumps({"pr": e["pr"], "head": e["head"], "day": day, **extra}) + "\n")
@@ -495,8 +562,9 @@ def main(argv):
         left = len(todo) - i
         if (str(e["pr"]), e["head"]) in handled:
             continue
-        state, cur = pr_now(e["pr"])
-        if state in ("MERGED", "CLOSED"):
+        state, cur, ended = pr_now(e["pr"])
+        recent = shadow and ended is not None and time.time() - ended < 3600
+        if state in ("MERGED", "CLOSED") and not recent:
             mark(e, {"reason": state.lower()})
             log(f"PR {e['pr']}: {state.lower()}; marked done, no brief")
             continue
@@ -512,10 +580,13 @@ def main(argv):
         if used >= cap:
             log(f"daily cap {cap} reached; {left} item(s) wait,"
                 " the plain alert stands")
+            note_capped([e] + todo[i + 1:], handled)
             break
-        verdict = brief(e, live)
+        verdict = brief(e, live and state not in ("MERGED", "CLOSED"))
         if verdict is None:
             continue
+        if shadow and verdict in ("ok", "changes"):
+            post_verdict(e["pr"], e["head"], verdict)
         if old:  # mark the old head only once the new one is briefed
             mark(old, {"reason": "superseded"})
         mark(e, {})
