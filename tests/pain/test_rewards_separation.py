@@ -20,6 +20,16 @@ ALLOW = {
      "export PAIN_REWARDS_DIR=/run/pain-rewards"),
     # The writer of predict.* lines (#3102); it never reads rewards.
     ("modules/pain/predict.py", None),
+    # Root installer creates /run/pain-rewards and checks its owner;
+    # it never reads the store. Exact lines, so a new read still fails.
+    ("modules/pain/install-pain-scorer.sh",
+     "# the owner check of /run/pain-rewards runs too)."),
+    ("modules/pain/install-pain-scorer.sh",
+     "got=$(stat -c '%U:%G %a' \"$R/run/pain-rewards\" 2>&1) || got=\"stat failed: $got\""),
+    ("modules/pain/install-pain-scorer.sh",
+     "[ \"$got\" = \"pain-scorer:pain-rewards 2750\" ] || {"),
+    ("modules/pain/install-pain-scorer.sh",
+     "echo \"bad $R/run/pain-rewards: $got (want pain-scorer:pain-rewards 2750)\" >&2"),
     # Docs, not code: describes the store for readers.
     ("modules/pain/README.md", None),
 }
