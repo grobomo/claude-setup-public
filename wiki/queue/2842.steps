@@ -1,4 +1,4 @@
 # Write /etc/clock/jobs.env from the manager's private values file (#2842, part of #1728)
 # Step 1 installs modules/clock/install-clock-jobs-env.sh as the fixed root-owned /usr/local/sbin/claude-install-clock-jobs-env (sha256 pinned). Step 2 runs it: it reads ~/.config/clock/jobs.env.values of PLANUSER (owner only, mode 0600, no symlink; the manager writes it first), accepts only HUB_DB, VPS_HOST, SHIP_SSH_KEY, THIRD_WATCHER_URL_FILE, PUSH_SUBS_FILE and writes /etc/clock/jobs.env root 0600. Why: only root can write /etc/clock; the values stay out of the repo. Check: "Done: /etc/clock/jobs.env (root 600)" and the printed sha256 equals sha256sum of the values file. Undo: delete /etc/clock/jobs.env and the installed script.
-gsu-file modules/clock/install-clock-jobs-env.sh /usr/local/sbin/claude-install-clock-jobs-env 5321aec730ec941b72d9bb83f95f7df3a5e33483edbafc3c3b9b2c4fe5127460
+gsu-file modules/clock/install-clock-jobs-env.sh /usr/local/sbin/claude-install-clock-jobs-env d871b6c1e6058ec26503c215401c32f99da9691d9112693bbf12126f1a3b02ad
 /usr/local/sbin/claude-install-clock-jobs-env

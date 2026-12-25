@@ -34,7 +34,9 @@ env -u CLOCK_ENV_TEST CLOCK_ENV_VALUES="$V" CLOCK_ENV_TARGET="$T" \
   sh "$S" >/dev/null 2>&1 && no "no test flag" || ok "non-root needs flag"
 
 bad() {  # $1 name, $2 extra line
-  rm -rf "${W:?}/etc"; good; printf '%s\n' "$2" >> "$V"; run
+  rm -rf "${W:?}/etc"; good
+  [ -z "${3:-}" ] || sed -i "/^VPS_HOST=/d" "$V"
+  printf "%s\n" "$2" >> "$V"; run
   if [ $rc -ne 0 ] && [ ! -e "$T" ] && [ ! -e "$W/etc/clock" ]; then
     case $out in *leakv*) no "$1: leaked" ;; *) ok "$1 refuses" ;; esac
   else no "$1: rc $rc"; fi; }
@@ -45,6 +47,7 @@ bad "dollar" 'HUB_DB=/x/$leakv'
 bad "backtick" 'HUB_DB=/x/`leakv`'
 bad "relative path" 'HUB_DB=leakv/hub.db'
 bad "slash in host" 'VPS_HOST=leakv/x'
+bad "dash-first host" 'VPS_HOST=-Fxleakv' nohost
 bad "quote" "SHIP_SSH_KEY='/leakv'"
 bad "no equals" 'leakv'
 sed -i '/^HUB_DB/d' "$V"

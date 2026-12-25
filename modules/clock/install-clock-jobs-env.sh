@@ -58,7 +58,7 @@ while IFS= read -r line || [ -n "$line" ]; do
   [ "$k" != "$line" ] || fail "line $n: not KEY=VALUE"
   v=${line#*=}
   case $k in
-    VPS_HOST) re='[A-Za-z0-9.-]+' ;;
+    VPS_HOST) re='[A-Za-z0-9][A-Za-z0-9.-]*' ;;
     HUB_DB|SHIP_SSH_KEY|THIRD_WATCHER_URL_FILE|PUSH_SUBS_FILE)
       re='/[A-Za-z0-9._/-]*' ;;
     *) fail "line $n: key not allowed: $(printf '%s' "$k" | tr -cd 'A-Z0-9_' | cut -c1-40)" ;;
