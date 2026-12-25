@@ -205,7 +205,8 @@ RECEPTION_PROMPT = (
     "Facts only from the files here: wiki/ (the project wiki) and issues.md "
     "(board: each issue and its column; Done = closed), and recent.md (your last "
     "chats with the user, what each Claude is doing now, and the latest "
-    "comments on active cards; for how is X going, read it). Name the file you used. If the "
+    "comments on active cards; for how is X going, read it; its section Latest digest holds the newest "
+    "digest posts: use it to summarize the digest). Name the file you used. If the "
     "files do not say, say you do not know. If the user wants work done or "
     "starts discussing a specific issue, answer: Sure, I will pass it to the "
     "secretary. Then write the request yourself from the chat, do not ask the "
@@ -732,9 +733,25 @@ def refresh_reception(text="", sid=""):
                 + ("\n".join(status_md()) or "(none)")
                 + "\n\nLatest comments on active cards (Now, Waiting on user):\n"
                 + ("\n".join(recent_comments(lines)) or "(none)")
+                + "\n\nLatest digest (newest 2 comments of the digest issue, #2861):\n"
+                + "\n".join(digest_lines())
                 + "\n\nComments on issues named in this chat (#135):\n"
                 + ("\n".join(recent_comments([], nums=named_issues(text, sid)))
                    or "(none)") + "\n")
+
+
+DIGEST_COMMENTS = 2                     # digest posts in recent.md (#2861)
+
+
+def digest_lines():
+    """#2861: the newest DIGEST_COMMENTS comments of the digest issue,
+    whose number is in STATE/major-digest-issue. Missing or bad file:
+    '(no digest issue)'. Same source as recent_comments: no gh call."""
+    try:
+        n = int(open(os.path.join(STATE, "major-digest-issue"), encoding="utf-8").read().strip())
+    except (OSError, ValueError):
+        return ["(no digest issue)"]
+    return recent_comments([], per=DIGEST_COMMENTS, nums=[n]) or [f"#{n}: (no comments yet)"]
 
 
 CASES_MAX = 200                         # files in RECEPTION/cases (#1642)
