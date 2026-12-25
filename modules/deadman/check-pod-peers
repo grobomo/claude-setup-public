@@ -30,6 +30,12 @@ def problem():
     used = [ln for ln in lines if ln.split("#", 1)[0].strip()]
     if not used:
         return "peers file %s is empty (pod-beat would beat to nobody)" % path, []
+    seen = set()
+    for ln in used:  # pod_peers() silently drops a repeat; name it here (#2823)
+        n = ln.split("#", 1)[0].split()[0]
+        if n in seen:
+            return "duplicate peer: %s" % n, []
+        seen.add(n)
     peers = load_deadman_check().pod_peers()
     names = [n for n, _ in peers]
     if len(peers) != len(used):  # pod_peers() drops bad, repeated and short lines

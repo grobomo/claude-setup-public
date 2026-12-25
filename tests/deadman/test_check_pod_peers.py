@@ -35,7 +35,7 @@ class T(unittest.TestCase):
             self.assertIn("empty", err)
 
     def test_bad_line(self):
-        for bad in ("b ssh-b\n", "b ssh-b x\n", "a ssh-a 5\n"):  # short, bad grace, repeat
+        for bad in ("b ssh-b\n", "b ssh-b x\n"):  # short, bad grace (a repeat: _dup test)
             rc, out, err = run("a ssh-a 5\n" + bad)
             self.assertEqual((rc, out), (1, ""), bad)
             self.assertIn("bad or repeated", err)
