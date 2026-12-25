@@ -27,6 +27,13 @@ GH=${GH_BIN:-$HOME/.local/bin/gh}
 [ -x "$GH" ] || GH=$(command -v gh || true)
 [ -n "$GH" ] || fail "GitHub CLI (gh) not found."
 "$GH" auth status >/dev/null 2>&1 || fail "gh is not logged in."
+# #2964: deploy-main once passed 'install' as OWNER; the
+# scan then listed no repos for days. Refuse an OWNER with
+# no claude-created repo before writing anything.
+N=$("$GH" repo list "$OWNER" --topic claude-created \
+  --limit 1 --json name -q '.[].name' 2>/dev/null || true)
+[ -n "$N" ] || fail "No claude-created repo" \
+  "for owner: $OWNER" "Nothing written."
 C=$HOME/.config/claude-setup
 COMMS=$(sed -n 's/^COMMS_REPO=//p' "$C/comms-app.env" \
   2>/dev/null || true)
