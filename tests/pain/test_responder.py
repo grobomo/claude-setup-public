@@ -17,6 +17,8 @@ import hubclient, responder  # noqa: E402
 os.environ["HUB_AGENT_TOKEN"] = "pain.responder"  # in-process calls; subprocesses inherit it (#1992)
 # #3091: a sensor close writes a master-log line; keep it out of the real log
 os.environ["MASTER_LOG_DIR"] = tempfile.mkdtemp(prefix="pain-ml-")
+import atexit  # noqa: E402
+atexit.register(shutil.rmtree, os.environ["MASTER_LOG_DIR"], True)
 os.environ["MASTER_LOG_JOURNAL"] = "0"
 
 CAT = json.load(open(os.path.join(ROOT, "modules", "pain", "catalog.json")))
