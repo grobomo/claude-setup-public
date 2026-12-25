@@ -24,6 +24,7 @@ UNPAIRED = {
     "resource_oom": "reads /proc/meminfo directly, no producer",
     "producer_stale": "reads the producer's own heartbeat, no producer",
     "hook_deny_repeat": "no producer yet: the Phase 4 hook counter will feed it (#2335)",
+    "master_log_health": "reads the master log files directly, no producer (#2903)",
 }
 KNOWN_MISMATCH = {}
 
