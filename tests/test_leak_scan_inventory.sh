@@ -4,7 +4,7 @@
 set -eu
 D=$(cd "$(dirname "$0")/.." && pwd)
 python3 -I - "$D" <<'PY'
-import importlib.util, os, subprocess, sys, tempfile
+import atexit, importlib.util, os, shutil, subprocess, sys, tempfile
 D = sys.argv[1]
 spec = importlib.util.spec_from_file_location(
     "scan", D + "/modules/monitoring/leak-scan/scan-all-repos-for-leaks.py")
@@ -26,6 +26,7 @@ except RuntimeError as e:
     check("none of the 3" in str(e), "(a) empty list is an error")
 # (a2) through main: exit 2, nothing on stdout
 out = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, out, True)
 os.environ["CACHE"] = out
 rc = m.main(["o"], scan_fn=lambda *a: m.scan(
     "o", out, "g", repos_fn=lambda o: [], **kw), modes_fn=lambda: [])
