@@ -1,5 +1,6 @@
 #!/bin/bash
 # hub backup.py -> master-log: hub.backup.done / hub.backup.failed (#2970).
+# shellcheck disable=SC2034  # J, RC are read inside eval strings
 # B=path overrides the script (mutation checks).
 set -u
 R=$(cd "$(dirname "$0")/.." && pwd)
