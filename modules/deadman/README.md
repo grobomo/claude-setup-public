@@ -90,3 +90,10 @@ python3 -I $T/test_channels.py
 
 Expected: the tests end with "OK". Then
 read the interface table above.
+
+## Master log (#2933)
+When a group peer goes late, `deadman-check` writes one `alarms` line
+`alarm.peer_silent` (level 2); when it beats again, one `alarm.cleared`
+(level 1). Only on the change, not every run. Best effort: a failing
+master-log never changes the exit code or the push alerts. Test:
+`tests/test_deadman_master_log.sh`.

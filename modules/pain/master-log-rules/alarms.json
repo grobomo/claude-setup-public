@@ -1,5 +1,6 @@
 {"part":"alarms","rules":[
 {"kind":"alarm.fired","level":2,"threshold":{"count":2,"window_s":86400,"level":3}},
 {"kind":"alarm.cleared","level":1},
+{"kind":"alarm.peer_silent","level":2,"threshold":{"count":3,"window_s":86400,"level":3}},
 {"kind":"alarm.open","level":2,"threshold":{"count":3,"window_s":86400,"level":3}}
 ]}
