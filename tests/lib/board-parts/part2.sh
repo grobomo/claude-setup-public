@@ -198,6 +198,27 @@ out=$($B move 90 Done 2>&1); rc=$?
 check "QC4 move closed issue to Done: allowed (lint sync)" '[ $rc -eq 0 ] && [ "$out" = "#90 -> Done" ]'
 out=$($B move 90 Done --force 2>&1); rc=$?
 check "QC5 move: unknown flag is a usage error" '[ $rc -eq 2 ]'
+# #2990: qa-close cap, oldest due first, rolling hour, failing gh keeps the row.
+rm -f "$BOARD_QA.closes"; : > "$BOARD_QA"
+cap_ids=""
+for k in $(seq 1 5); do
+  c=$($B add Queued "cap card $k" | grep -o '#[0-9]*' | head -1 | tr -d '#'); cap_ids="$cap_ids $c"
+  $B move $c Verify --user-asked >/dev/null 2>&1 || $B move $c Verify >/dev/null
+  printf '%s\t%s\tcap\n' $c $(( $(date +%s) - 1000 + k*10 )) >> "$BOARD_QA"
+done
+set -- $cap_ids; first=$1; third=$3; fourth=$4; last=$5
+out=$(FAKE_CLOSE_FAIL=1 QA_CLOSE_PER_HOUR=3 $B qa-close 2>&1); rc=$?
+check "QC7 failing gh close: run stops, that row stays" '[ $rc -ne 0 ] && grep -q "^$first	" "$BOARD_QA" && [ "$(state $first)" = OPEN ] && [ ! -s "$BOARD_QA.closes" ]'
+out=$(QA_CLOSE_PER_HOUR=3 $B qa-close 2>&1); rc=$?
+check "QC8 cap 3 of 5 due: oldest 3 closed, 2 stay due, message" '[ $rc -eq 0 ] && [ "$(state $first)" = CLOSED ] && [ "$(state $third)" = CLOSED ] && [ "$(state $fourth)" = OPEN ] && grep -q "^$last	" "$BOARD_QA" && [[ "$out" == *"qa-close: 2 left for later (cap)"* ]]'
+out=$(QA_CLOSE_PER_HOUR=3 $B qa-close 2>&1)
+check "QC9 same hour again: nothing more closed" '[ "$(state $fourth)" = OPEN ] && [[ "$out" == *"qa-close: 2 left for later (cap)"* ]]'
+python3 - "$BOARD_QA.closes" <<'PY'
+import sys,time
+open(sys.argv[1],"w").write("".join("%d\n" % (time.time()-3700) for _ in range(3)))
+PY
+out=$(QA_CLOSE_PER_HOUR=3 $B qa-close 2>&1)
+check "QC10 an hour later: the rest close, no cap line" '[ "$(state $fourth)" = CLOSED ] && [ "$(state $last)" = CLOSED ] && [[ "$out" != *"left for later"* ]] && ! grep -q "^$last	" "$BOARD_QA"'
 n=$($B add Queued "Reflection: q" | grep -o '#[0-9]*' | head -1 | tr -d '#')
 python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); s["issues"][sys.argv[2]]["body"]="Approve?\n\n<!-- ask: yes|no -->"; json.dump(s,open(sys.argv[1],"w"))' "$STATE" "$n"
 out=$($B move "$n" "Waiting on user" 2>&1); rc=$?
