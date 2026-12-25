@@ -163,6 +163,12 @@ if [ "$1" = list ]; then
   [ -n "$BFAIL" ] && exit 1
   cat "$BLIST" 2>/dev/null
 fi
+# #3100: a 30-line traceback whose last line is the cause
+if [ "$1" = add ] && [ -n "$BADD_TB" ]; then
+  echo 'Traceback (most recent call last):' >&2
+  for i in $(seq 28); do echo "  File \"/x/board\", line $i" >&2; done
+  echo 'RuntimeError: add cause 3100' >&2; exit 1
+fi
 exit 0
 EOS
 chmod +x "$T/bin/board"
@@ -186,6 +192,10 @@ RA=$(BFAIL=1 $R --file "$T/n.json" --days 0 --propose 2>&1)
 check "N9c board list fails: no add, error shown" \
   '! grep -q "^add " "$T/log" && [[ "$RA" == *"list failed"* ]]'
 rm "$T/log"
+RA=$(BADD_TB=1 $R --file "$T/n.json" --days 0 --propose 2>&1)
+check "N9d board add traceback: cause shown" \
+  '[[ "$RA" == *"add failed"*"RuntimeError: add cause 3100"* ]]'
+rm -f "$T/log"
 RA=$($R --file "$T/c.json" --days 0 --propose)
 check "N10 below 3: nothing queued" '! grep -q "^add " "$T/log" 2>/dev/null'
 # --- #1059: router / L2 / L4 notices are not the user's answer ---
