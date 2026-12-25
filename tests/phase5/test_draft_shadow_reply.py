@@ -1,5 +1,6 @@
 """Tests for tools/draft-shadow-reply (#2158). A fake claude, no real run.
 Run: python3 -I tests/phase5/test_draft_shadow_reply.py"""
+import hashlib
 import json
 import os
 import shutil
@@ -52,6 +53,32 @@ class Draft(unittest.TestCase):
                "DRAFT_ROLE_FILE": rp}
         return subprocess.run(["python3", "-I", TOOL], input="x", env=env,
                               capture_output=True, text=True)
+
+    def run_checked(self, check):
+        v = os.path.join(self.d, "verdicts.json")
+        env = {"PATH": self.d + ":/usr/bin:/bin", "DRAFT_CHECK_CMD": check,
+               "CHECK_TIMEOUT_S": "0.5", "REPLIES_SHADOW_VERDICTS": v}
+        r = subprocess.run(["python3", "-I", TOOL], input="hello", env=env,
+                           capture_output=True, text=True)
+        return r, v
+
+    def test_allowed_reply_keeps_allow_verdict(self):  # #3022
+        self.fake(0)
+        r, v = self.run_checked("/bin/true")
+        self.assertEqual(r.returncode, 0)
+        key = hashlib.sha256(b"Thanks, fixed.").hexdigest()
+        self.assertEqual(json.load(open(v)), {key: "allow"})
+
+    def test_check_timeout_keeps_no_verdict(self):  # #3022
+        self.fake(0)
+        p = os.path.join(self.d, "slow-check")
+        with open(p, "w") as f:
+            f.write("#!/bin/sh\nsleep 3\n")
+        os.chmod(p, 0o755)
+        r, v = self.run_checked(p)
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("check timeout", r.stderr)
+        self.assertFalse(os.path.exists(v))
 
     def test_time_line_on_ok(self):
         self.fake(0)
