@@ -181,6 +181,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `read-earlyoom-kills`: print earlyoom's kill lines from the journal
 - `reap-worker-orphans`: stop worker processes that lost their parent
 - `reddit`: old path to the Reddit reader in modules/claude/research
+- `reddit_hold.py`: shared Reddit broker rules (PR body queries, summaries, merge wait; #3032)
 - `refresh_slot.py`: the one branch-refresh slot the merge sweep and hand-merge-pr share
 - `render-consent`: fill the consent template from one access profile
 - `report-admission-shadow`: the RAM admission gate's shadow decisions
@@ -258,3 +259,4 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `write-browser-tar-env`: print the browser pin file check-comms-app-browser reads
 - `write-gsu-install-plan`: print a gsu plan that installs or updates gsu
 - `write-qa-notes`: post the 24 h QA status notes that are due
+- `write-pain-readings`: write pain sensor readings into the rewards store (#3054)
