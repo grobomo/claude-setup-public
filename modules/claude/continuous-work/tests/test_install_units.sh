@@ -42,7 +42,15 @@ check "9i undo disables and removes the merge-sweep units (#1553)" 'grep "disabl
 check "9i undo disables the retired qa-notes timer (#2605)" 'grep "disable --now" "$T/sysctl.log" | grep -q qa-notes.timer && [ ! -e "$U/qa-notes.timer" ]'
 check "9k cleanups runs the gh-limit-alert job every 10 min (#1948)" 'grep -q "^gh-limit-alert 600 3m .*tools/alert-gh-limit$" "$HERE/../../monitoring/cleanups/run-cleanups.sh"'
 check "9j install: gh-limit-alert is no longer a timer; its old unit is removed (#1948)" 'grep "disable --now gh-limit-alert.timer" "$T/sysctl.log" >/dev/null && ! grep -q "enable --now gh-limit-alert.timer" "$T/sysctl.log" && [ ! -e "$U/gh-limit-alert.timer" ]' 
-check "9l undo turns folded weekly-report jobs off (#2868)" '[ ! -e "$T/.config/claude-setup/weekly-report.d/claude-usage-report" ]'
-check "10 undo removes the others too" '[ -z "$(ls -A "$U")" ]'
+check "9l undo keeps folded weekly-report jobs (#2871)" '[ -e "$T/.config/claude-setup/weekly-report.d/claude-usage-report" ]'
+# after undo: exactly the 3 weekly-report units, and in weekly-report.d
+# exactly the retired-units.d jobs folded into weekly-report.timer (#2871)
+WD=$T/.config/claude-setup/weekly-report.d
+want_wd=$(awk '$2=="weekly-report.timer"{print $1}' "$HERE"/retired-units.d/* | sort | tr '\n' ' ')
+C10='[ "$(ls -A "$U" | tr "\n" " ")" = "weekly-report-failed.service weekly-report.service weekly-report.timer " ] && [ "$(ls -A "$WD" | sort | tr "\n" " ")" = "$want_wd" ]'
+check "10 undo leaves only the weekly-report units and folded jobs" "$C10"
+touch "$U/weekly-report-x.timer"
+check "10m mutation: a stray weekly-report-x.timer fails check 10" "! { $C10; }"
+rm -f "$U/weekly-report-x.timer"
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
