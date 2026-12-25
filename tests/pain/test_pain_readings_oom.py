@@ -56,8 +56,11 @@ class Readings(unittest.TestCase):
         self.assertEqual(self.run_tool(0, 0).returncode, 1)  # MemTotal 0
 
     def test_unit_wiring(self):
-        p = os.path.join(HERE, "..", "..", "modules", "pain", "pain-restarts.service.draft")
-        self.assertIn("tools/write-pain-readings", open(p).read())
+        p = os.path.join(HERE, "..", "..", "modules", "clock", "user-jobs-fast.d", "pain-restarts")
+        t = open(p).read()
+        # the job builds the path as "$tl/write-pain-readings", tl = root/tools
+        self.assertIn('tl=$(cd "$root/tools"', t)
+        self.assertIn("$tl/write-pain-readings", t)
 
 
 if __name__ == "__main__":

@@ -5,19 +5,18 @@ Phase 3 of the rebuild (plan: wiki/plans/rebuild-phase-3.md). Step 1 (#1763) add
 
 ## First steps
 
-Nothing here is live yet. The dirs, drop-in and responder installers run as root, in a gsu plan (a manager step). The drop-in and responder installers take `--undo`; the dirs installer takes the main user's name (`USER`) and has no undo. The restarts timer installs as the main user, with no root:
+Nothing here is live yet. The dirs, drop-in and responder installers run as root, in a gsu plan (a manager step). The drop-in and responder installers take `--undo`; the dirs installer takes the main user's name (`USER`) and has no undo. The restarts job is a clock job and needs no install step:
 
 1. Check the data and the runbooks: `python3 -I tests/pain/test_catalog.py` and `python3 -I tests/pain/test_runbooks.py`.
 2. Create the inputs directories: `sh modules/pain/install-pain-inputs-dirs.sh USER` (USER is the main user).
 3. Install the inputs drop-in: `sh modules/pain/install-pain-inputs-dropin.sh`.
 4. Install the responder unit: `sh modules/pain/install-pain-responder.sh`.
-5. Install the restarts timer (a user timer): `sh modules/pain/install-pain-restarts-timer.sh`.
-6. Check: `systemctl status pain-responder` shows the unit, and `systemctl --user list-timers` shows `pain-restarts`.
+5. Check: `systemctl status pain-responder` shows the unit. The restarts job is the clock job `modules/clock/user-jobs-fast.d/pain-restarts` (decision 0225); it runs once the clock is installed.
 
 ## Files
 
 - `catalog.json`: the one place that says what a pain `kind` means: `owner` (a role), `runbook`, `sensor` (null until step 4), `settle_s`, `deadline_min`, `severity` (1-3), `groupable`. The `rcas` table maps every wiki/rca page to a kind, with `fixes_cause` (y/n): "n" means the runbook would only hide the symptom, so that kind uses `diagnose-only`. A kind not in the catalog gets `unknown_kind` (owner manager, diagnose-only). `storm` holds the storm threshold (5 cases in 10 min).
-- `runbooks/`: one script per runbook name (#1785), each a thin wrapper for `runbook.py`. All are idempotent (tests run each twice). They only add hub tasks with an Idempotency-Key, write flag files under `PAIN_CTL_DIR` (`merges.frozen`, `slots`, `resync/`, `handoff/`: Phase 5 wires the readers), or (`restart-unit`) write a request file `restart/UNIT.req` for a validated unit name. The responder never calls systemctl: its dynamic user has no user manager (#2156). `apply_restarts.py`, run by a user timer of the main user (drafts `pain-restarts.service.draft`, `pain-restarts.timer.draft`, not installed), does `systemctl --user try-restart` for each valid, newer request, with no root. `restore-handoff` copies the newest journal entry of type `handoff` back to a file (exit 4 if none). Nothing is in live settings.
+- `runbooks/`: one script per runbook name (#1785), each a thin wrapper for `runbook.py`. All are idempotent (tests run each twice). They only add hub tasks with an Idempotency-Key, write flag files under `PAIN_CTL_DIR` (`merges.frozen`, `slots`, `resync/`, `handoff/`: Phase 5 wires the readers), or (`restart-unit`) write a request file `restart/UNIT.req` for a validated unit name. The responder never calls systemctl: its dynamic user has no user manager (#2156). `apply_restarts.py`, run by the clock job `modules/clock/user-jobs-fast.d/pain-restarts`, does `systemctl --user try-restart` for each valid, newer request, with no root. `restore-handoff` copies the newest journal entry of type `handoff` back to a file (exit 4 if none). Nothing is in live settings.
 - `producers/`: one read-only script per sensor input; see the Producers section below and `producers/README.md`.
 - `sensors/`: one read-only check per pain kind (exit 0 = pain gone); see the Sensors section below and `sensors/README.md`.
 - `README.md`: this page.
@@ -158,12 +157,9 @@ Top level:
 - `pain-responder-config-exit.conf`: systemd drop-in for the responder config exit.
 - `pain-responder-inputs.conf`: systemd drop-in that sets `PAIN_INPUTS_DIR`.
 - `pain-responder.service.draft`: draft unit of the responder (not installed).
-- `pain-restarts.service.draft`: draft unit that runs `apply_restarts.py` (not installed).
-- `pain-restarts.timer.draft`: draft user timer for that unit (not installed).
 - `install-pain-inputs-dirs.sh`: creates the inputs directories.
 - `install-pain-inputs-dropin.sh`: installs the inputs drop-in.
 - `install-pain-responder.sh`: installs the responder unit.
-- `install-pain-restarts-timer.sh`: installs the restarts timer.
 
 Runbooks (`runbooks/NAME`, wrappers of `runbook.py`):
 - `runbooks/README.md`: the runbook contract (idempotent, no systemctl, exit code ignored).
