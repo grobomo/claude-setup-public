@@ -200,6 +200,8 @@ Phone alerts (R23, #1730, built in Phase 0): Web Push to the comms app on the us
 
 A pain signal has a source, a kind, a severity, a subject, evidence and a fingerprint (to merge repeats).
 
+Master log (#2882): every part also writes noteworthy events to one local master log, with a filter per part (rules plus a learned baseline) that sets the level: drop, log, pain, or a P card through the responder. Sub-plan: [master-log.md](master-log.md).
+
 Sensors:
 
 - every part: a heartbeat plus a progress counter (tool calls, commits, journal lines) to the hub; the clock raises pain for a part that goes quiet, and for a run whose counter stops while its heartbeat goes on;
