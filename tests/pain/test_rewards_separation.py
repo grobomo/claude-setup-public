@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Rewards separation (#3068, plan pain-positive-signals step 5).
+Rule (decision 0212, 0221): the responder, sensors, merge and
+guard tools never read the rewards store or predict.* lines.
+usage: python3 -I tests/pain/test_rewards_separation.py
+"""
+import glob, os, re, sys, unittest
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+PATTERN = re.compile(r"import rewards|PAIN_REWARDS_DIR|pain-rewards|predict\.")
+
+# Allowlist: (path, exact stripped line or None = whole file), why.
+ALLOW = {
+    # The rewards store itself: it owns the path and the format.
+    ("modules/pain/rewards.py", None),
+    # The one writer of readings; runs as its own step, not the responder.
+    ("tools/write-pain-readings", None),
+    # Unit draft passes the store path to the writer step only.
+    ("modules/pain/pain-restarts.service.draft",
+     "Environment=PAIN_REWARDS_DIR=/run/pain-rewards"),
+    # Docs, not code: describes the store for readers.
+    ("modules/pain/README.md", None),
+}
+WHOLE = {p for p, line in ALLOW if line is None}
+LINES = {(p, line) for p, line in ALLOW if line is not None}
+
+SCAN_GLOBS = [
+    "modules/pain/*",            # responder.py, *.py, scripts, drafts
+    "modules/pain/sensors/**",   # every sensor
+    "modules/pain/producers/**",
+    "modules/monitoring/security-guard/**",  # guard
+    "tools/*merge*",             # merge tools
+    "tools/route-merge-green-prs",
+]
+
+
+def scanned_files(root=ROOT):
+    out = set()
+    for g in SCAN_GLOBS:
+        for p in glob.glob(os.path.join(root, g), recursive=True):
+            if os.path.isfile(p) and "__pycache__" not in p:
+                out.add(os.path.relpath(p, root))
+    return sorted(out)
+
+
+def violations(root=ROOT):
+    bad = []
+    for rel in scanned_files(root):
+        if rel in WHOLE:
+            continue
+        try:
+            text = open(os.path.join(root, rel), encoding="utf-8").read()
+        except (UnicodeDecodeError, OSError):
+            continue
+        for n, line in enumerate(text.splitlines(), 1):
+            if PATTERN.search(line) and (rel, line.strip()) not in LINES:
+                bad.append("%s:%d: %s" % (rel, n, line.strip()))
+    return bad
+
+
+class Separation(unittest.TestCase):
+    def test_scope_not_empty(self):
+        files = scanned_files()
+        for must in ("modules/pain/responder.py",
+                     "tools/self-merge-pr"):
+            self.assertIn(must, files)
+        self.assertTrue(any(f.startswith("modules/pain/sensors/")
+                            for f in files))
+
+    def test_no_reader_outside_allowlist(self):
+        bad = violations()
+        self.assertEqual(bad, [], "rewards read outside allowlist:\n"
+                         + "\n".join(bad))
+
+    def test_allowlist_entries_exist(self):
+        for p, _ in ALLOW:
+            self.assertTrue(os.path.isfile(os.path.join(ROOT, p)), p)
+
+
+if __name__ == "__main__":
+    unittest.main()
