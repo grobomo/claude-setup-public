@@ -143,7 +143,7 @@ Size: each step aims under about 400 changed lines (the grader's limit, wiki/wor
 - Open: where the VPS token and forced-command key come from (master question 3 already approves a token; the key is new).
 - Open: `tools/deadline` is not on main yet (#1730 in flight); step 6 waits for it and may move to the join days.
 - Community check (#2883): Reddit: reader returned nothing (no summary was posted on the PR, so there is no community opinion from Reddit to cite). Stack Exchange: three web searches found no Server Fault or Unix and Linux thread; the results were vendor guides and blog posts (weak evidence), which agree with this plan's design: ping only after the work succeeds, alert on a missing ping after period plus grace, and keep the watcher on a different host. See "Community and existing projects" under Sources.
-- Community opinion, retry (#3024, labeled; not official docs): Reddit: asked via broker with a narrower query (dead-man's-switch alerting for cron and systemd timers). Second retry (#3042): the same query was asked again on a PR whose merge waits for the summaries (decision 0217); its fix run replaces this line with the cited reddit.com threads or "the retry also returned nothing".
+- Community opinion, retry (#3024, #3042; labeled, not official docs): Reddit: the retry also returned nothing. The query "dead-man's-switch alerting for cron and systemd timers" (r/all, new, past year) came back with only a search header: no threads, no comments, so there is no Reddit opinion to cite. Source: the "[L4 router] Reddit summaries" comment 8070927566 on #2689 (2026-12-25).
 
 ## Sources
 
