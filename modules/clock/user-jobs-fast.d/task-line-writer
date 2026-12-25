@@ -1,6 +1,17 @@
 #!/bin/bash
 # Clock user job (#2590, part of #1728): set the task line from the manager's transcript (Haiku, only when it changed).
 # Was task-line-writer.timer (5 min); now the fast lane (1-min tick, decision 0198), every: 5 keeps 5 min.
+# #3106: the clock only LAUNCHES the pass (under 10 s), like secretary (#3077): a transient
+# systemd user unit runs this file with --pass. A unit still running -> skip, exit 0.
+# SYSTEMD_RUN and SYSTEMCTL override the binaries (tests). RuntimeMaxSec 120 = the old timeout.
 here=$(cd "$(dirname "$0")" && pwd)
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
-exec nice -n 10 /usr/bin/python3 -I "$here/../../claude/continuous-work/write-task-line-from-transcript.py"
+if [ "${1:-}" = --pass ]; then
+  exec nice -n 10 /usr/bin/python3 -I "$here/../../claude/continuous-work/write-task-line-from-transcript.py"
+fi
+unit=clock-task-line-writer-run
+if "${SYSTEMCTL:-systemctl}" --user -q is-active "$unit.service" 2>/dev/null; then
+  echo "task-line-writer: skipped, still running"
+  exit 0
+fi
+exec "${SYSTEMD_RUN:-systemd-run}" --user -q --collect --unit="$unit" --setenv=PATH --property=RuntimeMaxSec=120 /bin/bash "$here/task-line-writer" --pass

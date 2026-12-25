@@ -28,7 +28,6 @@ FAST_MAX_TIMEOUT = 10
 GRANDFATHERED = {
     "emit-stuck-card-lines", "follow-hub-events-to-master-log",
     "forward-browser-log",
-    "task-line-writer",
 }
 
 
