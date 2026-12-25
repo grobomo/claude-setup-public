@@ -41,8 +41,12 @@ STATE_DIR = RUN.STATE_DIR
 
 
 def flake_proven(body):
-    """ci.md rule: 2+ distinct 'branch NAME' or 'passed on rerun' (#3048)."""
-    names = {m.lower() for m in re.findall(r"\bbranch[ :]+`?([\w./-]+)", body, re.I)}
+    """ci.md rule: 2+ distinct 'branch NAME' or 'passed on rerun' (#3048).
+    NAME counts only if it looks like a real branch: it has '/', '-' or a
+    digit, or is main/master. So prose like 'branch as' is no branch
+    (#3041, #3061)."""
+    names = {m.lower() for m in re.findall(r"\bbranch[ :]+`?([\w./-]+)", body, re.I)
+             if re.search(r"[/\-0-9]", m) or m.lower() in ("main", "master")}
     return len(names) >= 2 or bool(re.search(r"passed on (a )?rerun", body, re.I))
 
 
