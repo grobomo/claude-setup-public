@@ -8,8 +8,8 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 P=0; F=0
 chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1))
   else echo "FAIL  $1"; F=$((F+1)); fi; }
-chk "manifest: every 4 ticks, timeout 120" \
-  "python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m==dict(every=4,timeout=120) else 1)' '$J/sync-worker-rules.json'"
+chk "manifest: every 4 ticks, timeout 90" \
+  "python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m==dict(every=4,timeout=90) else 1)' '$J/sync-worker-rules.json'"
 chk "job is executable" "[ -x '$J/sync-worker-rules' ]"
 chk "job listed by jobs.py" \
   "CLOCK_JOBS_DIR='$J' python3 -I '$D/modules/clock/jobs.py' --list-jobs | grep -q '^sync-worker-rules'"

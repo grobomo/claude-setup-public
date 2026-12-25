@@ -2,7 +2,8 @@
 # Tests the master-log lines of the maintenance scripts (#2985, part of
 # #1728): prune-sudo-io-logs.sh writes maintenance.pruned (level 1) only
 # when it removed something; run-maintenance-while-claude-stopped.sh
-# writes maintenance.failed (level 2) per failed job. No root: the prune
+# logs one journal line per failed job via logger (#3130; the user job
+# import-maintenance-failures copies it to the master log). No root: the prune
 # script runs under ROOT=tmp; the root check of the other is met by a
 # fake id and a fake runuser in a temp PATH dir. Writes only to temp dirs.
 # Usage: bash tests/test_maintenance_master_log.sh
@@ -42,13 +43,17 @@ printf 'exit 0\n' > "$T/jobs/apply-system-updates.sh"
 printf 'exit 3\n' > "$T/jobs/install-dev-tools.sh"
 run() { PATH=$B:$PATH MAINT_USER=u JOBDIR=$T/jobs LOGROOT=$T/maint CLAUDE_LOCK=$T/lock \
   CLAUDE_COMM=nosuchproc WAIT_SECS=3 KERNEL_CHECK="echo no" sh "$M/run-maintenance-while-claude-stopped.sh" "$@" >/dev/null 2>&1; }
+printf '#!/bin/sh\necho "$*" >> "%s/logger.calls"\n' "$T" > "$B/logger"
+printf '#!/bin/sh\necho called >> "%s/ml.calls"\n' "$T" > "$T/fake-ml"
+chmod +x "$B/logger" "$T/fake-ml"
 rm -rf "$MASTER_LOG_DIR"
 run updates
-check "all jobs ok writes no line" '[ "$(lines)" = 0 ]'
+check "all jobs ok: no failed line" '! grep -q maintenance.failed "$T/logger.calls"'
+MASTER_LOG_CMD=$T/fake-ml run updates dev-tools
+check "failed job: logger gets the line" '[ "$(grep -c maintenance.failed "$T/logger.calls")" = 1 ] && grep -qx -- "-t claude-maint maintenance.failed job dev-tools exit 3" "$T/logger.calls"'
+check "failed job: runner calls no master-log" '[ ! -e "$T/ml.calls" ] && [ "$(lines)" = 0 ]'
+printf '#!/bin/sh\nexit 1\n' > "$B/logger"
 run updates dev-tools
-check "one failed job writes one line" '[ "$(lines)" = 1 ]'
-check "line is maintenance.failed level 2 for dev-tools" 'grep -q "\"kind\": *\"maintenance.failed\"" "$MASTER_LOG_DIR/master.jsonl" && grep -q "\"level\": *2[,}]" "$MASTER_LOG_DIR/master.jsonl" && grep -q "dev-tools" "$MASTER_LOG_DIR/master.jsonl"'
-MASTER_LOG_CMD=/nonexistent run updates dev-tools
-check "missing writer: exit code unchanged (1)" '[ $? = 1 ]'
+check "failing logger: exit code unchanged (1)" '[ $? = 1 ]'
 
 echo "passed $pass, failed $fail"; [ "$fail" = 0 ]

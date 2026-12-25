@@ -15,10 +15,10 @@
 # Env (tests): MAINT_USER (default: USER= in /etc/claude-sudo-window.conf),
 # JOBDIR, LOGROOT, CLAUDE_LOCK, CLAUDE_COMM, WAIT_SECS (600), REBOOT_CMD
 # (systemctl reboot), KERNEL_CHECK (command printing yes/no).
-# A job that exits non-zero also writes one master-log line,
-# maintenance.failed level 2 (#2985); an all-ok run writes none. Best
-# effort, the writer's result is ignored. Writer: MASTER_LOG_CMD, else
-# tools/master-log next to the repo copy; missing means no line.
+# A job that exits non-zero logs one journal line, best effort:
+# logger -t claude-maint "maintenance.failed job J exit E" (#3130). Root
+# runs no user-editable tool; the user job import-maintenance-failures
+# copies these lines (UID 0 only) into the master log (#2985, #1728).
 set -u
 [ "$(id -u)" = 0 ] || { echo "run as root"; exit 1; }
 JOBDIR=${JOBDIR:-/usr/local/lib/claude-maint}
@@ -88,7 +88,7 @@ for j in "$@"; do
   if [ "$j" = claude-code ]; then su_user=$U; else su_user=""; fi
   if SUDO_USER=$su_user ASSUME_YES=1 sh "$JOBDIR/$script" "$@" > "$L/$j.log" 2>&1; then say "- $j: ok"
   else e=$?; say "- $j: FAILED (exit $e), log $L/$j.log"; rc=1
-    "${MASTER_LOG_CMD:-$(dirname "$0")/../../../tools/master-log}" add maintenance maintenance.failed 2 "$j" "job $j failed (exit $e)" </dev/null >/dev/null 2>&1 || true
+    logger -t claude-maint "maintenance.failed job $j exit $e" </dev/null >/dev/null 2>&1 || true
   fi
   tail -n 5 "$L/$j.log" | sed 's/^/    /' >> "$RES"
 done
