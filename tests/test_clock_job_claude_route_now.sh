@@ -51,6 +51,8 @@ rm -f "$T/calls"
 L="env SYSTEMCTL=$SC SYSTEMD_RUN=$SR ROUTE_NOW_ENV=$T/none CLOCK_STATE_DIR=$T/st"
 chk "first start: exit 0, one unit started" "\$L '$K' && [ \$(wc -l < '$T/starts') = 1 ] && grep -q -- '--unit=claude-route-now-pass' '$T/starts' && grep -q -- '--pass' '$T/starts'"
 chk "unit gets RuntimeMaxSec backstop" "grep -q -- '--property=RuntimeMaxSec=300' '$T/starts'"
+chk "pass cap (145) is below the RuntimeMaxSec backstop (300)" \
+  "c=\$(grep -o 'ROUTE_NOW_CAP:-[0-9]*' '$J/claude-route-now' | grep -o '[0-9]*\$'); m=\$(grep -o 'ROUTE_NOW_MAX_SEC:-[0-9]*' '$J/claude-route-now' | grep -o '[0-9]*\$'); [ -n \"\$c\" ] && [ -n \"\$m\" ] && [ \$((c+10)) -lt \"\$m\" ]"
 chk "second start: skipped, still running, exit 0, no 2nd unit" \
   "o=\$(\$L '$K'); rc=\$?; [ \$rc = 0 ] && echo \"\$o\" | grep -q 'skipped, still running' && [ \$(wc -l < '$T/starts') = 1 ]"
 chk "launcher does not run the pass itself" "[ ! -e '$T/calls' ] || ! grep -q 'ran' '$T/calls'"
