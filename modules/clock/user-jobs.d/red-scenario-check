@@ -4,10 +4,22 @@
 # red scenario. CI runs a scenario only when its own folder changes, so a
 # scenario made red by a tool change went unseen (decision 0220). Green: no
 # pain. A run that dies with no result line raises one signal for the runner.
-# flock -n keeps two runs from overlapping.
-# RUN_ALL, PAIN_RAISE: tests only.
+# A full run takes minutes (8+ on a busy host), over the clock runner's
+# budget (decision 0202), so the tick only starts a transient user unit
+# (this same script, RED_SCENARIO_INLINE=1) and returns at once; the
+# manifest timeout stays tiny (lesson 2633). A same-named unit still
+# running, or the flock held: the run is skipped, so two never overlap.
+# RUN_ALL, PAIN_RAISE, SYSTEMD_RUN, RED_SCENARIO_INLINE: tests only.
 here=$(cd "$(dirname "$0")" && pwd)
 r=$(cd "$here/../../.." && pwd)
+if [ -z "$RED_SCENARIO_INLINE" ]; then
+    export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+    exec "${SYSTEMD_RUN:-/usr/bin/systemd-run}" --user --quiet --collect \
+        --no-block --unit=red-scenario-check-run \
+        --property=RuntimeMaxSec=3000 \
+        --setenv=PATH --setenv=RED_SCENARIO_INLINE=1 \
+        /bin/bash "$here/red-scenario-check"
+fi
 run_all=${RUN_ALL:-$r/tests/harness/run-all-scenarios}
 pain=${PAIN_RAISE:-$r/tools/pain-raise}
 mkdir -p "$HOME/.cache"

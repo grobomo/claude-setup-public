@@ -24,12 +24,12 @@ X
 printf '#!/bin/bash\necho "PASS a 1s"; echo "1 scenarios: 1 pass, 0 fail, 0 skip"\n' >"$T/run-green"
 printf '#!/bin/bash\necho "Traceback oops" >&2; exit 3\n' >"$T/run-dead"
 chmod +x "$T"/run-* "$T/pain"
-runjob() { rm -f "$T/pains"; RUN_ALL="$T/$1" PAIN_RAISE="$T/pain" bash "$J"; }
+runjob() { rm -f "$T/pains"; RED_SCENARIO_INLINE=1 RUN_ALL="$T/$1" PAIN_RAISE="$T/pain" bash "$J"; }
 # PAIN_RAISE is run through python3 -I; the fake must be python
 printf 'import sys\nopen(sys.argv[0].rsplit("/",1)[0]+"/pains","a").write(" ".join(sys.argv[1:])+"\\n")\n' >"$T/pain"
 npains() { [ -f "$T/pains" ] && wc -l <"$T/pains" || echo 0; }
 chk "manifest: daily at 05:15" \
-  "python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m[\"at\"]==\"05:15\" and m[\"timeout\"]>=600 else 1)' '$J.json'"
+  "python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m[\"at\"]==\"05:15\" and m[\"timeout\"]<=60 else 1)' '$J.json'"
 chk "job is executable" "[ -x '$J' ]"
 runjob run-one; rc=$?
 chk "one red scenario: job exits 0" "[ $rc = 0 ]"
@@ -46,6 +46,10 @@ runjob run-dead
 chk "runner dies: one pain for the runner" "[ \$(npains) = 1 ] && grep -q -- '--subject run-all-scenarios' '$T/pains'"
 chk "listed by jobs.py" \
   "CLOCK_JOBS_DIR='$(dirname "$J")' python3 -I '$D/modules/clock/jobs.py' --list-jobs | grep -q '^red-scenario-check'"
+printf '#!/bin/bash\necho "$*" >"%s/sdrun"\n' "$T" >"$T/fake-sd"; chmod +x "$T/fake-sd"
+SYSTEMD_RUN="$T/fake-sd" bash "$J"; rc=$?
+chk "tick starts a detached unit and returns" \
+  "[ $rc = 0 ] && grep -q -- '--no-block' '$T/sdrun' && grep -q -- '--unit=red-scenario-check-run' '$T/sdrun' && grep -q 'RED_SCENARIO_INLINE=1' '$T/sdrun'"
 chk "real runner is the default" "grep -q 'tests/harness/run-all-scenarios' '$J'"
 echo "passed $P, failed $F"
 [ "$F" = 0 ]

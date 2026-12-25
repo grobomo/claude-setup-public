@@ -13,7 +13,7 @@ CI runs a scenario of `tests/harness/scenarios/` only when its own folder change
 - (c) Both.
 
 ## Choice
-(b): `modules/clock/user-jobs.d/red-scenario-check` (daily 05:15, timeout 600 s (the clock-user-jobs budget allows no more, decision 0202; a longer run is killed and raises the runner pain), flock). It reads the `FAIL NAME` lines of the runner and calls `tools/pain-raise --kind scenario_red --subject NAME` once each. Green: nothing. If the runner dies with no red line, one pain with subject `run-all-scenarios`, so a broken runner is never silent. The kind is not in the pain catalog, so it takes the `unknown_kind` route (manager, diagnose-only); a catalog entry is a follow-up.
+(b): `modules/clock/user-jobs.d/red-scenario-check` (daily 05:15, timeout 60 s: the tick only starts a detached transient user unit (`systemd-run --no-block`, RuntimeMaxSec 3000) and returns, so the clock-user-jobs budget of decision 0202 still fits (lesson 2633); the unit holds a flock and skips when the same unit still runs). It reads the `FAIL NAME` lines of the runner and calls `tools/pain-raise --kind scenario_red --subject NAME` once each. Green: nothing. If the runner dies with no red line, one pain with subject `run-all-scenarios`, so a broken runner is never silent. The kind is not in the pain catalog, so it takes the `unknown_kind` route (manager, diagnose-only); a catalog entry is a follow-up.
 
 ## Why
 A red scenario is found within a day without anyone keeping a map. (a) needs upkeep that nobody does and is wrong in the same way the path trigger is. Cost of (b): a failure is found up to a day after the merge, not before it; per-PR cost stays small. (c) can come later if a day is too slow.
