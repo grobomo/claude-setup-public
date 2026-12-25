@@ -90,7 +90,7 @@ Rule 6 review outline (global rule 6, done in the build step before anything is 
 - Failure of the third watcher itself: set a long grace (about 2 x the 35-min rule, so the accepted latency for "both hosts down" is about 70 min), alert on two channels, and test by stopping both pings.
 - Record the review as a decision record before the manager adds the account (an account and a secret are a manager step).
 
-Community opinion (labeled; not official docs). Reddit and Stack Exchange could not be read by this run: the PR body asks the quarantined reader (Reddit-query lines) and a fix run adds the answer here. Web search found:
+Community opinion (labeled; not official docs). Reddit and Stack Exchange could not be read by this run. Reddit: asked via broker (#2885: SQLite backup restore drill to a standby VPS, litestream vs online backup, alert when primary stops); a fix run adds the labeled summary with thread links here. Web search found:
 
 - Scheduled GitHub workflows are known to run late, to be dropped under load, and to be switched off after 60 days without repo activity; people work around it with keepalive actions or an outside scheduler. See the GitHub community discussion on missing assurance for scheduled jobs and the Hackernoon and dev.to write-ups in Sources.
 - For a dead man's switch, practitioners say Healthchecks (waits for a ping) and Uptime Kuma (probes) solve different jobs; a late-ping check is the right shape, and one that runs inside the same homelab fails with it. The advice is a hosted check or a self-hosted instance on a separate machine. See the selfhosting.sh and betterstack comparisons in Sources.
