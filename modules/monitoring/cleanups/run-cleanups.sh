@@ -35,13 +35,18 @@ mkdir -p "$S" || exit 1
 SLACK=10
 RETRY=${CLEANUPS_RETRY:-3600}
 DETACH=" ${CLEANUPS_DETACH-clock-user-jobs} "
+# A transient unit does not inherit the caller's env, so jobs
+# lost PATH and GH (gh not found, #3133). --setenv=NAME with no
+# value makes systemd-run copy it from this env; GH only if set.
 detach() { # name tmo cmd...: start as a transient unit
   local n=$1 t=$2; shift 2
   if "${SYSTEMCTL:-systemctl}" --user is-active --quiet "$n-run.service"; then
     echo "cleanups: $n still running, skipped"; return 0
   fi
+  local env=(--setenv=PATH)
+  [ -n "${GH:-}" ] && env+=(--setenv=GH)
   "${SYSTEMD_RUN:-/usr/bin/systemd-run}" --user --quiet --collect \
-    --no-block --unit="$n-run" -p RuntimeMaxSec="$t" \
+    --no-block --unit="$n-run" -p RuntimeMaxSec="$t" "${env[@]}" \
     /usr/bin/flock -n "$S/$n.lock" "$@"
 }
 jobs() {

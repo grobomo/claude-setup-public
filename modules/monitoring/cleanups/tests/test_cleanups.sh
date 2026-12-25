@@ -74,6 +74,11 @@ t "lane went through systemd-run --no-block" 'grep -qx -- --no-block "$T/sdrun.a
 t "lane capped by RuntimeMaxSec=25m" 'grep -qx RuntimeMaxSec=25m "$T/sdrun.args"'
 t "lane unit is lane-run, under flock -n" 'grep -qx -- --unit=lane-run "$T/sdrun.args" && grep -qx -- -n "$T/sdrun.args"'
 t "default detaches clock-user-jobs" 'grep -q "CLEANUPS_DETACH-clock-user-jobs}" "$D/run-cleanups.sh"'
+t "lane unit gets PATH from the caller (#3133)" 'grep -qx -- --setenv=PATH "$T/sdrun.args"'
+t "GH unset: no --setenv=GH line" '! grep -qx -- --setenv=GH "$T/sdrun.args"'
+pkill -f "flock -n $T/s3/lane.lock" 2>/dev/null
+rm -f "$T/sdrun.args"; echo 1 >"$T/s3/lane.stamp"; GH=/usr/bin/gh run3 >/dev/null
+t "GH set: --setenv=GH line (#3133)" 'grep -qx -- --setenv=GH "$T/sdrun.args"'
 pkill -f "flock -n $T/s3/lane.lock" 2>/dev/null
 printf '#!/bin/sh\nexit 0\n' >"$T/sysctl"; rm -f "$T/sdrun.args"
 echo 1 >"$T/s3/lane.stamp"; out=$(run3)
