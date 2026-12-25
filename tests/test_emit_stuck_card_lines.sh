@@ -45,10 +45,14 @@ chk "board read fails: exit 1, no line" \
   "! STUCK_NOW=$((NOW+99999)) python3 -I '$D/tools/emit-stuck-card-lines' 2>/dev/null && [ \$(wc -l <'$L') = $n ]"
 # default PR command carries -R REPO from the board config (cwd is no git repo)
 rm -f "$T/boardfail"
-printf 'REPO=o/r\n' >"$T/board.env"
+printf 'REPO=o/board\nPUBLIC_REPO=o/r\n' >"$T/board.env"
 printf '#!/bin/bash\necho "$*" >"%s/ghargs"; echo []\n' "$T" >"$T/bin-gh"; chmod +x "$T/bin-gh"; mkdir -p "$T/bin"; mv "$T/bin-gh" "$T/bin/gh"
 chk "default PR read passes -R o/r" \
   "(unset STUCK_PRS_CMD; PATH=$T/bin:\$PATH BOARD_CONFIG=$T/board.env STUCK_STATE=$T/s2.json python3 -I '$D/tools/emit-stuck-card-lines' && grep -q -- '-R o/r' $T/ghargs)"
+chk "default PR read never uses the board repo" "! grep -q -- 'o/board' $T/ghargs"
+printf 'REPO=o/board\n' >"$T/noprs.env"
+chk "missing PUBLIC_REPO: exit 1, clear message" \
+  "(unset STUCK_PRS_CMD; PATH=$T/bin:\$PATH BOARD_CONFIG=$T/noprs.env STUCK_STATE=$T/s3.json python3 -I '$D/tools/emit-stuck-card-lines' 2>&1 | grep -q 'no PUBLIC_REPO=OWNER/REPO'; [ \${PIPESTATUS[0]} = 1 ])"
 # epoch() is UTC in any zone, also in DST (#2943)
 chk "epoch is DST-proof (July, US Central)" \
   "[ \$(TZ=America/Chicago python3 -I -c \"import importlib.machinery as m,importlib.util as u;l=m.SourceFileLoader('e','$D/tools/emit-stuck-card-lines');s=u.spec_from_loader('e',l);x=u.module_from_spec(s);l.exec_module(x);print(int(x.epoch('2026-07-01T00:00:00Z')))\") = 1782864000 ]"

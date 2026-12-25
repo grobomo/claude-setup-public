@@ -13,7 +13,7 @@ Usage: emit-stuck-card-lines
 Env: STUCK_HOURS (threshold, hours), STUCK_REPEAT_S, STUCK_NOW (epoch, tests),
 BOARD_CMD (default tools/board; reads `cards-json`), STUCK_PRS_CMD (default
 gh pr list -R REPO ... --json number,title,headRefName,updatedAt, prints a JSON list;
-REPO from BOARD_CONFIG, default ~/.config/claude-setup/board.env),
+PUBLIC_REPO (the PR repo, not the board repo REPO, which has no PRs) from BOARD_CONFIG, default ~/.config/claude-setup/board.env),
 STUCK_STATE (state file). Exit 1 and no lines if a read fails (never guess).
 """
 import calendar, importlib.machinery, importlib.util, json, os, re, shlex, subprocess, sys, time
@@ -31,15 +31,15 @@ def run_json(cmd):
     return json.loads(r.stdout)
 
 
-def board_repo():
-    """REPO=OWNER/REPO from the board config (the clock job's cwd is no git repo)."""
+def board_repo(key="REPO"):
+    """KEY=OWNER/REPO from the board config (the clock job's cwd is no git repo)."""
     path = os.environ.get("BOARD_CONFIG") or os.path.expanduser("~/.config/claude-setup/board.env")
     with open(path, encoding="utf-8") as f:
         for line in f:
             k, _, v = line.strip().partition("=")
-            if k.strip() == "REPO" and "/" in v:
+            if k.strip() == key and "/" in v:
                 return v.strip()
-    raise RuntimeError("no REPO=OWNER/REPO in %s" % path)
+    raise RuntimeError("no %s=OWNER/REPO in %s" % (key, path))
 
 
 def epoch(s):
@@ -75,7 +75,7 @@ def main():
     try:
         prs_cmd = os.environ.get("STUCK_PRS_CMD") or (
             "gh pr list -R %s --state all --limit 200 --json number,title,headRefName,updatedAt"
-            % board_repo())
+            % board_repo("PUBLIC_REPO"))
         cards = run_json(board + " cards-json")
         prs = run_json(prs_cmd)
     except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as e:
