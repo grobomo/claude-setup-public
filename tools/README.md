@@ -82,6 +82,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `claude-unattended`: old path, forwards to modules/claude/lock/claude-unattended
 - `collect-deploy-evidence`: one evidence file for a deploy card
 - `count-transcript-friction`: count hook blocks and error streaks in transcripts
+- `create-pod-beat-comments`: make the pod-watch beat comments, one per node (#2838)
 - `cut-release`: plan or tag a release
 - `cutover`: read or flip the per-pair cut-over switch
 - `deadline`: add, finish and list manager deadlines; tick sends alerts
