@@ -302,6 +302,9 @@ def suite_env(home, tmp):
                    XDG_STATE_HOME=home + "/.local/state",
                    XDG_CACHE_HOME=home + "/.cache",
                    XDG_DATA_HOME=home + "/.local/share")
+    # #2909: every suite writes master-log lines (tools/board and others)
+    # into its own temp dir, never the real log, even if a test resets HOME.
+    env.setdefault("MASTER_LOG_DIR", os.path.join(home, "master-log"))
     return env
 
 
