@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""emit-stuck-card-lines: write one master-log card.stuck line per stuck card (#2936, part of #1728).
+
+A card is stuck when it is in Now, its board entry has not changed for more
+than STUCK_HOURS (default 12) and no PR of it (branch WORKER/N-* or title
+"#N ...") has changed in that time. Read-only except for the master log lines
+(tools/master-log add, part "cards", kind "card.stuck", subject = card number,
+so repeats collapse). The same card is written at most once per STUCK_REPEAT_S
+(default 3600) via a small state file next to the master log, so a second run
+in the same hour adds nothing. Level 2 lines act; 3 in 24 h -> level 3 (cards.json).
+
+Usage: emit-stuck-card-lines
+Env: STUCK_HOURS (threshold, hours), STUCK_REPEAT_S, STUCK_NOW (epoch, tests),
+BOARD_CMD (default tools/board; reads `cards-json`), STUCK_PRS_CMD (default
+gh pr list ... --json number,title,headRefName,updatedAt, prints a JSON list),
+STUCK_STATE (state file). Exit 1 and no lines if a read fails (never guess).
+"""
+import importlib.machinery, importlib.util, json, os, re, shlex, subprocess, sys, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+STUCK_HOURS = 12  # threshold: hours in Now with no card or PR change
+REPEAT_S = 3600
+PART, KIND, LEVEL = "cards", "card.stuck", 2
+
+
+def run_json(cmd):
+    r = subprocess.run(shlex.split(cmd), capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        raise RuntimeError("%s failed: %s" % (cmd.split()[0], r.stderr.strip()[:200]))
+    return json.loads(r.stdout)
+
+
+def epoch(s):
+    return time.mktime(time.strptime(s, "%Y-%m-%dT%H:%M:%SZ")) - time.timezone if s else 0
+
+
+def pr_card(p):
+    m = re.search(r"/(\d+)-", p.get("headRefName") or "") or re.match(r"#(\d+)\b", p.get("title") or "")
+    return int(m.group(1)) if m else None
+
+
+def stuck_cards(cards, prs, now, hours):
+    last = {}
+    for p in prs:
+        n = pr_card(p)
+        if n is not None:
+            last[n] = max(last.get(n, 0), epoch(p.get("updatedAt")))
+    out = []
+    for c in cards:
+        if c.get("status") != "Now" or c.get("state") == "CLOSED" or not c.get("number"):
+            continue
+        t = max(epoch(c.get("updated")), last.get(c["number"], 0))
+        if t and now - t > hours * 3600:
+            out.append((c["number"], t, c.get("title") or ""))
+    return out
+
+
+def main():
+    hours = float(os.environ.get("STUCK_HOURS") or STUCK_HOURS)
+    repeat = float(os.environ.get("STUCK_REPEAT_S") or REPEAT_S)
+    now = float(os.environ.get("STUCK_NOW") or time.time())
+    board = os.environ.get("BOARD_CMD") or os.path.join(HERE, "board")
+    prs_cmd = os.environ.get("STUCK_PRS_CMD") or (
+        "gh pr list --state all --limit 200 --json number,title,headRefName,updatedAt")
+    try:
+        cards = run_json(board + " cards-json")
+        prs = run_json(prs_cmd)
+    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as e:
+        print("emit-stuck-card-lines: %s" % e, file=sys.stderr)
+        return 1
+    ml = importlib.machinery.SourceFileLoader("master_log", os.path.join(HERE, "master-log")).load_module()
+    state = os.environ.get("STUCK_STATE") or os.path.join(ml._dir(), "stuck-cards.json")
+    try:
+        with open(state) as f:
+            seen = json.load(f)
+    except (OSError, ValueError):
+        seen = {}
+    for n, t, title in stuck_cards(cards, prs, now, hours):
+        if now - seen.get(str(n), 0) < repeat:
+            continue
+        age = int((now - t) // 3600)
+        ml.add(PART, KIND, LEVEL, str(n), "#%d in Now %dh with no card or PR change" % (n, age),
+               "board #%d" % n)
+        seen[str(n)] = now
+    live = {str(c.get("number")) for c in cards if c.get("status") == "Now"}
+    seen = {k: v for k, v in seen.items() if k in live}
+    tmp = state + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(seen, f)
+    os.replace(tmp, state)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
