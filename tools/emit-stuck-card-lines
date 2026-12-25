@@ -12,7 +12,8 @@ in the same hour adds nothing. Level 2 lines act; 3 in 24 h -> level 3 (cards.js
 Usage: emit-stuck-card-lines
 Env: STUCK_HOURS (threshold, hours), STUCK_REPEAT_S, STUCK_NOW (epoch, tests),
 BOARD_CMD (default tools/board; reads `cards-json`), STUCK_PRS_CMD (default
-gh pr list ... --json number,title,headRefName,updatedAt, prints a JSON list),
+gh pr list -R REPO ... --json number,title,headRefName,updatedAt, prints a JSON list;
+REPO from BOARD_CONFIG, default ~/.config/claude-setup/board.env),
 STUCK_STATE (state file). Exit 1 and no lines if a read fails (never guess).
 """
 import importlib.machinery, importlib.util, json, os, re, shlex, subprocess, sys, time
@@ -28,6 +29,17 @@ def run_json(cmd):
     if r.returncode != 0:
         raise RuntimeError("%s failed: %s" % (cmd.split()[0], r.stderr.strip()[:200]))
     return json.loads(r.stdout)
+
+
+def board_repo():
+    """REPO=OWNER/REPO from the board config (the clock job's cwd is no git repo)."""
+    path = os.environ.get("BOARD_CONFIG") or os.path.expanduser("~/.config/claude-setup/board.env")
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            k, _, v = line.strip().partition("=")
+            if k.strip() == "REPO" and "/" in v:
+                return v.strip()
+    raise RuntimeError("no REPO=OWNER/REPO in %s" % path)
 
 
 def epoch(s):
@@ -60,9 +72,10 @@ def main():
     repeat = float(os.environ.get("STUCK_REPEAT_S") or REPEAT_S)
     now = float(os.environ.get("STUCK_NOW") or time.time())
     board = os.environ.get("BOARD_CMD") or os.path.join(HERE, "board")
-    prs_cmd = os.environ.get("STUCK_PRS_CMD") or (
-        "gh pr list --state all --limit 200 --json number,title,headRefName,updatedAt")
     try:
+        prs_cmd = os.environ.get("STUCK_PRS_CMD") or (
+            "gh pr list -R %s --state all --limit 200 --json number,title,headRefName,updatedAt"
+            % board_repo())
         cards = run_json(board + " cards-json")
         prs = run_json(prs_cmd)
     except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as e:

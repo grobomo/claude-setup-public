@@ -7,6 +7,8 @@ One tick here is 1 min. A job whose old timer ran more often than every 15 min g
 
 Manifests here use only `every`, never `at`: a daily job belongs in user-jobs.d. `tests/clock/test_user_jobs_budget.py` refuses an `at` manifest here and checks the worst tick fits the 6 min timeout.
 
+Hourly job `emit-stuck-card-lines` (#2936, part of #1728): `every: 60`, 120 s cap; it sits here because the 15-min lane budget is full.
+
 Format, pain lines and tests: the same as user-jobs.d. Each job names itself on its line 2 (`# Clock user job (#N): ...`); `tests/test_readmes_name_their_parts.sh` mode `jobs` checks it. To list them: `CLOCK_JOBS_DIR=modules/clock/user-jobs-fast.d python3 -I modules/clock/jobs.py --list-jobs`.
 
 ## Phase 5 jobs (#2641)

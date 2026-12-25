@@ -1,5 +1,5 @@
 #!/bin/bash
-# Clock user job (#2936, part of #1728): hourly, writes a master-log
+# Clock user job (#2936, part of #1728): hourly (fast lane, every 60 min), writes a master-log
 # card.stuck line for each card in Now for over 12 h with no card or PR
 # change (tools/emit-stuck-card-lines; read-only apart from those lines).
 # flock -n keeps two runs from overlapping.

@@ -7,3 +7,5 @@ Topics: testing general
 What I did in `tools/emit-stuck-card-lines`: a small state file (card number -> last write) so a card is written at most once per hour, dropped when the card leaves Now. The test runs the second pass 30 minutes later, past the 10 minute collapse, so it proves the tool's own state and not master-log's. A test that runs twice in the same second passes even with the state removed.
 
 Other points: "no change" must include PR activity (a card can sit still while its PR moves), and a failed board or PR read exits 1 with no line, because a guess here acts at level 2.
+
+Also (#2589 fix): the 15-min user-job lane had no budget left (sum/4 + max = 1500 s of 1500 s), so the hourly job lives in the 1-min fast lane with `every: 60`. A tool run by the clock has no git cwd: `gh pr list` needs `-R REPO` (REPO from board.env).

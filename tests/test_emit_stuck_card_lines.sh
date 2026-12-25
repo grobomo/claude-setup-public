@@ -43,5 +43,11 @@ chk "STUCK_HOURS override: raised threshold adds nothing" "[ \$(wc -l <'$L') = 4
 touch "$T/boardfail"; n=$(wc -l <"$L")
 chk "board read fails: exit 1, no line" \
   "! STUCK_NOW=$((NOW+99999)) python3 -I '$D/tools/emit-stuck-card-lines' 2>/dev/null && [ \$(wc -l <'$L') = $n ]"
+# default PR command carries -R REPO from the board config (cwd is no git repo)
+rm -f "$T/boardfail"
+printf 'REPO=o/r\n' >"$T/board.env"
+printf '#!/bin/bash\necho "$*" >"%s/ghargs"; echo []\n' "$T" >"$T/bin-gh"; chmod +x "$T/bin-gh"; mkdir -p "$T/bin"; mv "$T/bin-gh" "$T/bin/gh"
+chk "default PR read passes -R o/r" \
+  "(unset STUCK_PRS_CMD; PATH=$T/bin:\$PATH BOARD_CONFIG=$T/board.env STUCK_STATE=$T/s2.json python3 -I '$D/tools/emit-stuck-card-lines' && grep -q -- '-R o/r' $T/ghargs)"
 echo "passed $P, failed $F"
 [ "$F" = 0 ]

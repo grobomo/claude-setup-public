@@ -1,15 +1,15 @@
 #!/bin/bash
 # Test for the clock user job emit-stuck-card-lines (#2936): hourly manifest
-# (every 4 ticks of 15 min), executable, flock -n, runs the real tool against
+# (every 60 ticks of 1 min, fast lane, #2936: the 15-min lane budget is full), executable, flock -n, runs the real tool against
 # a fake board, listed by jobs.py.
 D=$(cd "$(dirname "$0")/.." && pwd)
-J="$D/modules/clock/user-jobs.d"
+J="$D/modules/clock/user-jobs-fast.d"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 P=0; F=0
 chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1))
   else echo "FAIL  $1"; F=$((F+1)); fi; }
-chk "manifest: every 4 ticks (hourly)" \
-  "python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m.get(\"every\")==4 and \"at\" not in m else 1)' '$J/emit-stuck-card-lines.json'"
+chk "manifest: every 60 ticks (hourly)" \
+  "python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m.get(\"every\")==60 and \"at\" not in m else 1)' '$J/emit-stuck-card-lines.json'"
 chk "job is executable" "[ -x '$J/emit-stuck-card-lines' ]"
 chk "job keeps the flock -n lock" "grep -q 'flock -n 9' '$J/emit-stuck-card-lines'"
 printf '#!/bin/bash\necho "[{\\"number\\":5,\\"status\\":\\"Now\\",\\"state\\":\\"OPEN\\",\\"updated\\":\\"2020-01-01T00:00:00Z\\"}]"\n' >"$T/board"
