@@ -247,8 +247,9 @@ class Routes:
                 subs = json.loads(cs["subjects"])
                 if subj and subj not in subs:
                     subs.append(subj)
-                c.execute('UPDATE "case" SET signal_count=signal_count+1, last_ts=?, subjects=? WHERE id=?',
-                          (now, json.dumps(subs), cs["id"]))
+                c.execute('UPDATE "case" SET signal_count=signal_count+1, last_ts=?, subjects=?,'
+                          ' text=? WHERE id=?',  # #2948: newest text wins
+                          (now, json.dumps(subs), b["text"], cs["id"]))
                 cid, etype = cs["id"], "case.merged"
             else:
                 cid, etype = self.s.next_id(c, "c"), "case.opened"
