@@ -17,7 +17,7 @@ Community and practitioner advice (rule 7), labelled as opinion, not official do
 - Template mining turns free text into event kinds: Drain (He et al. 2017) masks numbers, IDs and IPs and groups lines into templates; counting each template per time window gives a rate series. A template seen for the first time is the cheapest "unusual" signal (IBM write-up on Drain3; ServiceNow names it "New Behavior").
 - Statistical baselines need a learning window and get noisy; IBM is deprecating its statistical-baseline log anomaly detection in favour of golden signals. So the learned part stays small: kinds and rates, not a model.
 - Stack Exchange: no Server Fault thread matched this question exactly; the SANS diary links one on emailing chosen syslog messages (rules only).
-- Reddit: asked via broker (see the PR body Reddit-query lines). Not checked by me.
+- Reddit (community opinion, via broker on #2537, untrusted summary): the r/sysadmin search ("alert on unusual log messages per service baseline small server") found no thread on the topic. The 3 threads it read were off-topic (a Samba CVE, UPS design, a BPF LSM stopgap), so they give no advice on log baselines. The r/selfhosted query ("simple log anomaly detection new message types") got no broker answer; re-asked via broker on #2887.
 
 Projects found (rule "topic + github"):
 
