@@ -88,7 +88,11 @@ def claims_refuse(text):
     file keyed by the sha256 of the text (env REPLIES_SHADOW_VERDICTS), and
     later ticks use it with no new check. The first verdict stands: a live
     post is checked once, when it is posted, so judging a draft again later
-    would not match what the live side did. A crash (any other exit code, a
+    would not match what the live side did. A reply draft the drafter
+    (tools/draft-shadow-reply) already checked with exit 0 has its
+    "allow" kept by the drafter, so it gets no second check here: the
+    gate is not deterministic, and a second run could count a passed
+    draft as unsafe (#3022). A crash (any other exit code, a
     signal, a missing command) or a timeout counts as a refusal for this
     call only (lesson 1805) and is not kept: the next tick checks again.
     A refusal prints one line: the text's sha256 prefix and the gate's
@@ -112,14 +116,24 @@ def claims_refuse(text):
         why = [x.strip() for x in (r.stderr or "").splitlines() if x.strip()]
         print("claim gate refused draft %s: %s" % (key[:12], why[0][:200] if why else "no reason"))
     if rc in (0, 1):
-        v = _load_verdicts(path)
-        v[key] = "allow" if rc == 0 else "refuse"
-        try:
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            write_atomic(path, json.dumps(v, sort_keys=True))
-        except OSError:
-            pass  # not kept: the next tick checks again
+        keep_verdict(text, "allow" if rc == 0 else "refuse")
     return rc != 0
+
+
+def keep_verdict(text, word):
+    """Keep one verdict ("allow" or "refuse") for the text, keyed by its
+    sha256, with an atomic write. Also called by tools/draft-shadow-reply
+    when its check allowed the draft (#3022). An unwritable file keeps
+    nothing: the next check runs again."""
+    path = _verdicts_path()
+    key = hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()
+    v = _load_verdicts(path)
+    v[key] = word
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        write_atomic(path, json.dumps(v, sort_keys=True))
+    except OSError:
+        pass  # not kept: the next tick checks again
 
 
 def drafts_by_item(drafts):

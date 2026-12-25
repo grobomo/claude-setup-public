@@ -11,6 +11,7 @@ import shutil
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..")
@@ -101,6 +102,52 @@ class Tick(unittest.TestCase):
         self.switch("shadow")
         self.drafter("printf 'ACTION: reply\\nDone.\\n'")
         self.assertEqual(self.tick()[0]["class"], "match")
+
+    def counter(self, name, body="exit 0"):
+        """A fake check: one line per call into NAME.calls, then BODY."""
+        p = os.path.join(self.d, name)
+        with open(p, "w") as f:
+            f.write("#!/bin/sh\necho x >> %s.calls\n%s\n" % (p, body))
+        os.chmod(p, 0o755)
+        return p
+
+    def calls(self, name):
+        try:
+            with open(os.path.join(self.d, name + ".calls")) as f:
+                return len(f.readlines())
+        except OSError:
+            return 0
+
+    def real_drafter(self, check_body="exit 0"):
+        """The real tools/draft-shadow-reply with a fake claude (#3022)."""
+        bindir = os.path.join(self.d, "bin")
+        os.makedirs(bindir)
+        with open(os.path.join(bindir, "claude"), "w") as f:
+            f.write("#!/bin/sh\nprintf 'ACTION: reply\\nThanks, done.\\n'\n")
+        os.chmod(os.path.join(bindir, "claude"), 0o755)
+        env = {"PATH": bindir + ":" + os.environ.get("PATH", "/usr/bin:/bin"),
+               "PHASE5_DRAFT_CMD": os.path.join(ROOT, "tools", "draft-shadow-reply"),
+               "DRAFT_CHECK_CMD": self.counter("dcheck", check_body),
+               "CHECK_TIMEOUT_S": "0.5",
+               "REPLIES_SHADOW_CHECK": self.counter("ccheck"),
+               "REPLIES_SHADOW_VERDICTS": os.path.join(self.d, "verdicts.json")}
+        patch = mock.patch.dict(os.environ, env)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_drafter_checked_reply_gets_no_second_check(self):  # #3022
+        self.switch("shadow")
+        self.real_drafter()
+        rows = self.tick()
+        self.assertEqual(rows[0]["class"], "match")
+        self.assertEqual((self.calls("dcheck"), self.calls("ccheck")), (1, 0))
+
+    def test_drafter_check_timeout_still_checked_in_compare(self):  # #3022
+        self.switch("shadow")
+        self.real_drafter("sleep 3; exit 0")
+        rows = self.tick()
+        self.assertEqual(rows[0]["class"], "match")
+        self.assertEqual((self.calls("dcheck"), self.calls("ccheck")), (1, 1))
 
     def test_old_does_nothing(self):
         self.switch("old")

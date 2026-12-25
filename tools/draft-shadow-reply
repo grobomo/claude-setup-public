@@ -29,6 +29,10 @@ first on stdout, then the text. A missing line or another word fails
 the draft: no stdout, exit 1, one stderr line. Only a reply is posted,
 so only a reply goes through the claim check; the other kinds print
 the line and the text unchecked.
+A reply the check allows (exit 0) gets "allow" kept in the replies
+shadow verdicts file (env REPLIES_SHADOW_VERDICTS, same sha256 key,
+atomic write, replies_shadow.keep_verdict), so compare does not judge
+it again (#3022). A timeout or crash keeps nothing: compare checks it.
 Env: DRAFT_ROLE_FILE (test override of the role file),
 DRAFT_CHECK_CMD (test override of tools/check-claims),
 DRAFT_TIMEOUT_S / CHECK_TIMEOUT_S / DRAFT_BUDGET_S (test overrides
@@ -192,8 +196,21 @@ def refusal(text):
     finally:
         if p:
             os.unlink(p)
+    if r.returncode == 0:
+        keep_allow(text)
     # exit 1 = refuse; anything else (0, crash) allows the draft
     return (r.stderr.strip() or "refused") if r.returncode == 1 else ""
+
+
+def keep_allow(text):
+    """Keep the check's "allow" for compare (#3022). The draft is
+    printed either way, so a failure here only costs a second check."""
+    try:
+        sys.path.insert(0, os.path.join(HERE, "..", "modules", "phase5"))
+        import replies_shadow
+        replies_shadow.keep_verdict(text, "allow")
+    except Exception as e:  # noqa: BLE001 - never lose the draft
+        print("verdict not kept: %s" % type(e).__name__, file=sys.stderr)
 
 
 def main():
