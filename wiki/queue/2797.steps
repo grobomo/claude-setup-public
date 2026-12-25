@@ -1,4 +1,0 @@
-# Read-only firewall rule list for the web push inbound check (#2797, plan in wiki/howto/ios-web-push-requirements.md section 2, part of #1728)
-# Step 1 installs modules/firewall-read/read-firewall-rules.sh as the fixed root-owned /usr/local/sbin/claude-read-firewall-rules (sha256 pinned). Step 2 runs it: firewall-cmd --list-all, firewall-cmd --direct --get-all-rules, nft list ruleset, as three labeled sections. Read-only: no rule or file is changed. Why: they show whether the comms app port is open inbound for the phone. Check: exit 0, three sections, "READ OK"; firewall-cmd --list-all unchanged afterwards. Undo: delete the installed script.
-gsu-file modules/firewall-read/read-firewall-rules.sh /usr/local/sbin/claude-read-firewall-rules 9aeb4b183105826c6a34ef127ba4dd6235f07851483854f87ec8c2d3bf5bd167
-/usr/local/sbin/claude-read-firewall-rules
