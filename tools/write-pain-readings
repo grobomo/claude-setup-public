@@ -9,13 +9,21 @@ worker-pr-stale: age in hours of the oldest non-draft PR in PAIN_PRS_FILE
 (gh pr list --json number,createdAt,isDraft shape, as the sensor) against
 PAIN_PR_LIMIT_H (default 4), ceiling sensor; no PRs = 0 (#3085). PAIN_PRS_FILE
 unset: PAIN_INPUTS_DIR/worker-pr-stale via verify.input_env (missing, stale
-over 300 s or future = bad input) (#3096).
+over 300 s or future = bad input) (#3096). data-wiped and past-due do the
+same for PAIN_BASELINE_FILE and PAIN_DEADLINES_FILE (#3110).
 data-wiped: files in PAIN_DATA_DIR (walked, symlinks not followed, as the
 sensor) divided by "files" in PAIN_BASELINE_FILE, limit 0, floor sensor;
 an empty baseline (0 files) is healthy, value 1 (as the sensor) (#3093).
 past-due: minutes from now to the nearest pending due_at in PAIN_DEADLINES_FILE
 ({"deadlines": [...]}, as modules/pain/sensors/past-due), limit 0, floor sensor
 (negative = late); no pending deadline = no reading, one stdout line (#3103).
+Verdict-only (#3114): bad-post, producer-heartbeat and state-mismatch have
+no limit. Each sensor script runs read only (no PAIN_RAISE) on its inputs
+(env var, else PAIN_INPUTS_DIR via verify.input_env; producer-heartbeat:
+PAIN_HEARTBEAT_FILE, else PAIN_INPUTS_DIR/producer-heartbeat, its mtime is
+the reading). Exit 0 = clean; nonzero with stdout = pain; nonzero and silent
+= bad input. Stored with margin null and verdict; stale or bad input stores
+verdict null (streak to 0) and exits 1. Neither input set: skipped.
 PAIN_MEMINFO_FILE (default /proc/meminfo), PAIN_REWARDS_DIR (modules/pain/rewards.py).
 Bad input: message on stderr, exit 1. Never raises pain itself."""
 import json, os, subprocess, sys, time
@@ -58,15 +66,23 @@ def session_overrun():
     return rewards.write_reading("session-overrun", max(ages, default=0), limit, "minutes", floor=False)
 
 
-def worker_pr_stale():
-    limit = float(os.environ.get("PAIN_PR_LIMIT_H", "4"))
-    path = os.environ.get("PAIN_PRS_FILE")
-    if not path and os.environ.get("PAIN_INPUTS_DIR"):
-        add, why = verify.input_env("worker-pr-stale", os.environ["PAIN_INPUTS_DIR"])
+def input_path(name, var):
+    """Env var wins; else PAIN_INPUTS_DIR/NAME via verify.input_env (#3110).
+    Missing, stale or future input raises ValueError: no reading, one stderr line."""
+    if os.environ.get(var):
+        return os.environ[var]
+    if os.environ.get("PAIN_INPUTS_DIR"):
+        add, why = verify.input_env(name, os.environ["PAIN_INPUTS_DIR"])
         if add is None:
             raise ValueError(why)
-        path = add["PAIN_PRS_FILE"]
-    with open(path or os.environ["PAIN_PRS_FILE"]) as f:
+        return add[var]
+    return os.environ[var]
+
+
+def worker_pr_stale():
+    limit = float(os.environ.get("PAIN_PR_LIMIT_H", "4"))
+    path = input_path("worker-pr-stale", "PAIN_PRS_FILE")
+    with open(path) as f:
         rows = json.load(f)
     if not isinstance(rows, list):
         raise TypeError("PAIN_PRS_FILE is not a JSON list")
@@ -80,7 +96,7 @@ def worker_pr_stale():
 
 
 def data_wiped():
-    with open(os.environ["PAIN_BASELINE_FILE"]) as f:
+    with open(input_path("data-wiped", "PAIN_BASELINE_FILE")) as f:
         base = int(json.load(f)["files"])
     top = os.environ["PAIN_DATA_DIR"]
     if base < 0 or not os.path.isdir(top):
@@ -96,12 +112,55 @@ def data_wiped():
 
 
 def past_due():
-    with open(os.environ["PAIN_DEADLINES_FILE"]) as f:
+    with open(input_path("past-due", "PAIN_DEADLINES_FILE")) as f:
         rows = json.load(f)["deadlines"]
     due = [float(d["due_at"]) for d in rows if d["state"] == "pending"]
     if not due:
         return None
     return rewards.write_reading("past-due", (min(due) - time.time()) / 60.0, 0, "minutes", floor=True)
+
+
+SENSORS = os.path.join(HERE, "..", "modules", "pain", "sensors")
+VERDICT_VARS = {"bad-post": ["PAIN_COMMENTS_FILE"],
+                "state-mismatch": ["PAIN_BOARD_FILE", "PAIN_HUB_TASKS_FILE"],
+                "producer-heartbeat": ["PAIN_HEARTBEAT_FILE"]}
+
+
+class NotConfigured(Exception):
+    pass
+
+
+def verdict_env(name):
+    """Env for the sensor run, or raise NotConfigured / ValueError (stale)."""
+    env = {k: v for k, v in os.environ.items() if k != "PAIN_RAISE"}
+    vars_ = VERDICT_VARS[name]
+    if all(os.environ.get(v) for v in vars_):
+        return env
+    inputs = os.environ.get("PAIN_INPUTS_DIR")
+    if not inputs:
+        raise NotConfigured()
+    if name == "producer-heartbeat":
+        env["PAIN_HEARTBEAT_FILE"] = os.path.join(inputs, "producer-heartbeat")
+        return env
+    add, why = verify.input_env(name, inputs)
+    if add is None:
+        raise ValueError(why)
+    env.update(add)
+    return env
+
+
+def verdict_reading(name):
+    """Store one verdict-only reading; bad input stores verdict null and raises."""
+    try:
+        env = verdict_env(name)
+        r = subprocess.run([sys.executable, "-I", os.path.join(SENSORS, name)], env=env,
+                           capture_output=True, text=True, timeout=60)
+        if r.returncode != 0 and not r.stdout.strip():
+            raise ValueError("bad input (sensor exit %d, no output)" % r.returncode)
+    except (ValueError, OSError, subprocess.SubprocessError):
+        rewards.write_verdict(name, None)
+        raise
+    return rewards.write_verdict(name, "clean" if r.returncode == 0 else "pain")
 
 
 def main():
@@ -119,6 +178,17 @@ def main():
             print("%s: no pending deadlines" % name)
             continue
         print("%s value %s limit %s margin %s %s" % (name, rec["value"], rec["limit"], rec["margin"], rec["unit"]))
+    for name in ("bad-post", "producer-heartbeat", "state-mismatch"):
+        try:
+            rec = verdict_reading(name)
+        except NotConfigured:
+            print("%s: no input set, skipped" % name)
+            continue
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            print("write-pain-readings: %s: %s: %s" % (name, type(e).__name__, e), file=sys.stderr)
+            rc = 1
+            continue
+        print("%s verdict %s clean_runs %s" % (name, rec["verdict"], rec["clean_runs"]))
     return rc
 
 

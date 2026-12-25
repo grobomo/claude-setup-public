@@ -8,6 +8,11 @@ margin is signed and always "room left": positive = healthy, zero or
 negative = at or past the limit. For a floor sensor (value should stay
 above limit, like free memory) margin = value - limit; for a ceiling
 sensor (value should stay below limit) margin = limit - value.
+
+Verdict-only reading (#3114): a sensor with no limit (bad-post,
+producer-heartbeat, state-mismatch) stores value, limit, margin and unit
+null plus verdict "clean" or "pain"; verdict null = stale or bad input.
+clean_runs counts clean runs in a row and drops to 0 on pain or stale.
 """
 import json, os, tempfile, time
 
@@ -28,32 +33,22 @@ def _num(x):
     return int(x) if x == int(x) else x
 
 
-def write_reading(sensor, value, limit, unit, floor=True, checked_at=None, directory=None,
-                  stale=False, now=None):
-    """Store one reading atomically; returns the stored dict."""
+def _check_name(sensor):
     if not sensor or "/" in sensor or sensor.startswith("."):
         raise ValueError("bad sensor name")
-    d = directory or rewards_dir()
-    os.makedirs(d, exist_ok=True)
-    when = checked_at if checked_at is not None else int(time.time())
-    now = now if now is not None else int(time.time())
-    stale = bool(stale) or now - when > STALE_SECS
-    try:
-        prev = read_reading(sensor, d)
-    except (OSError, ValueError):
-        prev = {}
-    m = margin(float(value), float(limit), floor)
+
+
+def _streak(prev, pain, stale, when):
+    """(clean_runs, last_pain_at) after this run."""
     last_pain = prev.get("last_pain_at")
-    if m <= 0 and not stale:
-        runs, last_pain = 0, when
-    elif stale or not isinstance(prev.get("clean_runs"), int):
-        runs = 0 if stale else 1
-    else:
-        runs = prev["clean_runs"] + 1
-    rec = {"sensor": sensor, "value": _num(value), "limit": _num(limit),
-           "margin": _num(margin(float(value), float(limit), floor)),
-           "unit": unit,
-           "checked_at": when, "clean_runs": runs, "last_pain_at": last_pain}
+    if pain and not stale:
+        return 0, when
+    if stale or not isinstance(prev.get("clean_runs"), int):
+        return (0 if stale else 1), last_pain
+    return prev["clean_runs"] + 1, last_pain
+
+
+def _store(d, sensor, rec):
     fd, tmp = tempfile.mkstemp(dir=d, prefix=".tmp-")
     try:
         with os.fdopen(fd, "w") as f:
@@ -65,6 +60,48 @@ def write_reading(sensor, value, limit, unit, floor=True, checked_at=None, direc
             os.unlink(tmp)
         raise
     return rec
+
+
+def _prev(sensor, d):
+    try:
+        return read_reading(sensor, d)
+    except (OSError, ValueError):
+        return {}
+
+
+def write_verdict(sensor, verdict, checked_at=None, directory=None, now=None):
+    """Store a verdict-only reading: verdict "clean", "pain" or None (stale)."""
+    _check_name(sensor)
+    if verdict not in ("clean", "pain", None):
+        raise ValueError("bad verdict")
+    d = directory or rewards_dir()
+    os.makedirs(d, exist_ok=True)
+    when = checked_at if checked_at is not None else int(time.time())
+    now = now if now is not None else int(time.time())
+    stale = verdict is None or now - when > STALE_SECS
+    runs, last_pain = _streak(_prev(sensor, d), verdict == "pain", stale, when)
+    rec = {"sensor": sensor, "value": None, "limit": None, "margin": None, "unit": None,
+           "verdict": None if stale else verdict,
+           "checked_at": when, "clean_runs": runs, "last_pain_at": last_pain}
+    return _store(d, sensor, rec)
+
+
+def write_reading(sensor, value, limit, unit, floor=True, checked_at=None, directory=None,
+                  stale=False, now=None):
+    """Store one reading atomically; returns the stored dict."""
+    _check_name(sensor)
+    d = directory or rewards_dir()
+    os.makedirs(d, exist_ok=True)
+    when = checked_at if checked_at is not None else int(time.time())
+    now = now if now is not None else int(time.time())
+    stale = bool(stale) or now - when > STALE_SECS
+    m = margin(float(value), float(limit), floor)
+    runs, last_pain = _streak(_prev(sensor, d), m <= 0, stale, when)
+    rec = {"sensor": sensor, "value": _num(value), "limit": _num(limit),
+           "margin": _num(margin(float(value), float(limit), floor)),
+           "unit": unit,
+           "checked_at": when, "clean_runs": runs, "last_pain_at": last_pain}
+    return _store(d, sensor, rec)
 
 
 def read_reading(sensor, directory=None):

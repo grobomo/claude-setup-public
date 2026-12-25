@@ -2,6 +2,7 @@
  "doc": "Pain catalog (#1763, plan wiki/plans/rebuild-phase-3.md). kinds: what each kind means (the responder has no kind-specific code). rcas: which kind each wiki/rca page maps to; fixes_cause n means the runbook would only hide the symptom, so the kind uses diagnose-only. sensor names an executable in modules/pain/sensors (#2261); null = not built yet.",
  "version": 1,
  "storm": {"threshold": 5, "window_min": 10},
+ "predict": {"merged_prs": {"floor": 1, "spread_lo": 0.5, "spread_hi": 10}},
  "unknown_kind": {"owner": "manager", "runbook": "diagnose-only"},
  "runbooks": ["retry-task", "restart-unit", "resync-from-hub", "requeue-review", "freeze-merges", "restore-handoff", "slow-down", "diagnose-only"],
  "kinds": {

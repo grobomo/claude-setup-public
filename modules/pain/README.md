@@ -107,7 +107,7 @@ data-wiped-baseline 24h
 
 - `state-mismatch` and `unsaved-work` feed two files each. Their rows in the writer's TABLE name the producer and a JSON key (`state-mismatch-board` = `state-mismatch` key `board`, and so on), each file keeps its own stale check. A value with `age` gets the file mtime now-age, so only the handoff/last-run order survives (verify.py refuses an old file).
 - `tool-crash` has no row in the writer's TABLE: it needs the crashed unit's tool, exit code and log (`tool-crash TOOL RC [LOGFILE]`), so that unit's wrapper runs it and writes `tool-crash` in the inputs dir (max age 2m).
-- Default sources (env vars the writer's caller sets): `state-mismatch` reads `PAIN_HUB_TASKS_CMD`, `PAIN_BOARD_CMD`, `PAIN_STATUS_BLOCKS_CMD`, optional `PAIN_TASK_LINE_CMD`; `unsaved-work` reads `PAIN_HANDOFF_SRC` and `PAIN_LAST_RUN_SRC` (or two args). The other producers' sources are in each script's header.
+- Default sources (env vars the writer's caller sets): `state-mismatch` reads `PAIN_HUB_TASKS_CMD`, `PAIN_BOARD_CMD`, `PAIN_STATUS_BLOCKS_CMD`, optional `PAIN_TASK_LINE_CMD`; `unsaved-work` reads `PAIN_HANDOFF_SRC` and `PAIN_LAST_RUN_SRC` (or two args), else `handoff.md` and `claude-work.log` in the state dir; `verdict-invalid` and `unread-attachment` have no repo source; an unset source with no default exits 3 (#3112). The other producers' sources are in each script's header.
 - `heartbeat`: no producer. The writer itself touches `.heartbeat` (`PAIN_HEARTBEAT_FILE`, sensor `producer-heartbeat`, 10 min).
 - `resource-oom` needs no producer: it reads /proc/meminfo.
 - Readings (#3054): `tools/write-pain-readings` stores one JSON file per sensor in `PAIN_REWARDS_DIR` (default `/run/pain-rewards`, never the responder state dir) through `rewards.py`: sensor, value, limit, margin, unit, checked_at. Margin is signed room left: value - limit for a floor sensor (positive = healthy), limit - value for a ceiling sensor. Readings: `resource-oom` (MemAvailable percent of MemTotal against `PAIN_MEM_MIN_PCT`, e.g. 35 vs 8 = margin 27), `session-overrun` (oldest `claude` process in minutes against `PAIN_SESSION_MAX_MIN`), `worker-pr-stale` (oldest non-draft PR in `PAIN_PRS_FILE`, in hours, against `PAIN_PR_LIMIT_H`; no PRs = 0, #3085). A bad input skips only that reading. The draft restarts unit runs it after the detectors. Tests: `tests/pain/test_pain_readings_*.py`.
@@ -151,6 +151,7 @@ Top level:
 - `spool.py`: the signal spool (self-pain and outbox).
 - `rewards.py`: store of sensor readings with a signed margin (#3054).
 - `holt.py`: Holt expected-level function, pure, no store (#3086). Test: `tests/pain/test_holt.py`.
+- `predict.py`: writes one `predict.merged_prs` master-log line a day (#3102): `python3 -I modules/pain/predict.py --signal merged_prs --series FILE --day YYYY-MM-DD`. FILE is a JSON list of `{day, actual}`; days before `--day` are replayed through `holt.py` and `surprise.spread_update`, no state file; a missing day is absent, not zero. Floor and spread bounds come from `predict` in `catalog.json`; no floor: exit 2, no line. Writes level 1; the `pain.json` rule gives the kind level 0 (master-log drops a level 0 add, #2977). Test: `python3 -I tests/pain/test_pain_predict.py`.
 - `outbox_intake.py`: reads signals from the outbox into the pipeline.
 - `notify_gate.py`: gate before a user message is sent.
 - `storm.py`: flood and storm grouping before a signal is posted.
@@ -164,6 +165,7 @@ Top level:
 - `install-pain-inputs-dirs.sh`: creates the inputs directories.
 - `install-pain-inputs-dropin.sh`: installs the inputs drop-in.
 - `install-pain-responder.sh`: installs the responder unit.
+- `install-pain-scorer.sh`: root-only copy of the scorer drafts into /etc (#3107).
 - `install-pain-restarts-timer.sh`: installs the restarts timer.
 
 Runbooks (`runbooks/NAME`, wrappers of `runbook.py`):
@@ -226,6 +228,9 @@ Sensors (`sensors/NAME`, exit 0 = pain gone; the first six are described above):
 - `surprise.py`: pure functions for the surprise value (plan wiki/plans/pain-positive-signals.md step 7(b)). `spread_update` (bounded weighted mean absolute error), `surprise` (None under 7 days, else against the higher of Holt and a trailing median), `is_suspect` (over the cap), `format_with_raw` (`merged 7 (+1.4)`, raw first). Takes numbers only; reads no log or store. Test: `python3 -I tests/pain/test_surprise.py`.
 - `scorer/`: the pain scorer pieces; see `scorer/README.md` (#3092).
 - `scorer/pain_chain.py`: append-only hash-chained log with `append` and `verify` (#3092). Test: `python3 -I tests/pain/test_pain_scorer_chain.py`.
+- `scorer/pain-scorer.sysusers.conf`: draft system user `pain-scorer`, nologin (#3107).
+- `scorer/pain-scorer.tmpfiles.conf`: draft state dir, mode 0750 (#3107).
+- `scorer/pain-scorer.service`: draft oneshot unit, NoNewPrivileges (#3107).
 - `scorer/count_github.py`: counts merged and reverted PRs from `gh pr list` JSON (#3092).
 - `scorer/predict_error.py`: prediction error as MASE against the naive 'same as yesterday' guess (#3104).
 - `scorer/README.md`: how the scorer pieces fit together.

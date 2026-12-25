@@ -6,16 +6,31 @@ This producer writes no file: it prints JSON
 plus an "age" in each (0 for the newer file, 2 for the older one, 0 for
 both when equal): tools/fill-pain-inputs writes each file with that
 mtime offset, so the sensor's comparison holds even though verify.py
-refuses an old file. Without args, the paths come from PAIN_HANDOFF_SRC
-and PAIN_LAST_RUN_SRC (how the writer calls it). Either file missing
--> exit 1."""
+refuses an old file. With no args, the paths are
+PAIN_HANDOFF_SRC, else STATE/handoff.md (written by Claude before
+modules/claude/continuous-work/restart-claude-work.sh:31 restarts it), and
+PAIN_LAST_RUN_SRC, else STATE/claude-work.log (every start appends to it:
+start-claude-work.sh:52,54). STATE = $PAIN_STATE_DIR, else
+$XDG_STATE_HOME/claude-setup, else ~/.local/state/claude-setup (#3112).
+A default file missing -> exit 3 and one stderr line "no source: WHY"; a
+named file (arg or env) missing -> exit 1."""
 import json, os, sys
+st = os.environ.get("PAIN_STATE_DIR") or os.path.join(
+    os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "claude-setup")
+if len(sys.argv) > 2:
+    a = sys.argv[1:3]
+else:
+    a = [os.environ.get("PAIN_HANDOFF_SRC") or os.path.join(st, "handoff.md"),
+         os.environ.get("PAIN_LAST_RUN_SRC") or os.path.join(st, "claude-work.log")]
+    for k, p in zip(("PAIN_HANDOFF_SRC", "PAIN_LAST_RUN_SRC"), a):
+        if not os.environ.get(k) and not os.path.exists(p):
+            sys.stderr.write("no source: %s unset and %s is missing\n" % (k, p))
+            sys.exit(3)
 try:
-    a = sys.argv[1:3] or [os.environ["PAIN_HANDOFF_SRC"], os.environ["PAIN_LAST_RUN_SRC"]]
     out = {}
     for key, p in (("handoff", a[0]), ("last_run", a[1])):
         out[key] = {"path": p, "mtime": os.stat(p).st_mtime}
-except (IndexError, KeyError, OSError):
+except OSError:
     sys.exit(1)
 h, l = out["handoff"]["mtime"], out["last_run"]["mtime"]
 out["handoff"]["age"] = 2 if h < l else 0

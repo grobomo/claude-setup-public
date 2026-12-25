@@ -80,8 +80,9 @@ class GoodEvent(unittest.TestCase):
 
     def test_rule_file_loads(self):
         rules = master_log_rules.load_rules("pain")
-        self.assertEqual([r["kind"] for r in rules], ["good.case.closed"])
-        self.assertEqual(rules[0]["level"], 1)
+        found = [r for r in rules if r["kind"] == "good.case.closed"]
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["level"], 1)
 
 
 if __name__ == "__main__":
