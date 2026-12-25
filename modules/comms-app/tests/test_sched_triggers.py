@@ -32,6 +32,16 @@ many = {"jobs": [{"job": "j%d" % i, "history": [{"at": 1000 * i, "ok": True}]} f
 check("default cap", len(app.sched_triggers(many)["runs"]) == app.SCHED_TRIG_MAX)
 check("empty", app.sched_triggers({"jobs": []}) == {"runs": [], "frequent": 0, "failed": 0, "last": 0} and app.sched_triggers({})["runs"] == [])
 
+# #2853: a run's label is kept; rows without one keep the unit name
+lab = {"jobs": [{"job": "weekly-report", "history": [
+    {"at": 50000, "ok": True, "label": "report jobs: claude-usage-report"},
+    {"at": 40000, "ok": True, "label": "report jobs (none due)"}]},
+    {"job": "b", "history": [{"at": 30000, "ok": True}]}]}
+lr = app.sched_triggers(lab)["runs"]
+check("label kept on report rows", lr[0]["label"] == "report jobs: claude-usage-report" and lr[1]["label"] == "report jobs (none due)")
+check("other rows: no label, unit name", "label" not in lr[2] and lr[2]["job"] == "b")
+check("page shows label or job", "(x.label||x.job)" in app.JS)
+
 # real shape: a job every minute (20 starts) must not hide the daily job
 now = 1_000_000
 real = {"jobs": [

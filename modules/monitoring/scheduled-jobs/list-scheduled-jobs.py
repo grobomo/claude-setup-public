@@ -55,6 +55,8 @@ MSG = {"7d4958e842da4a758f6c1cdc7b36dcc5": "start",   # Starting
        "7ad2d189f7e94e70a38c781354912448": "ok",      # succeeded
        "d9b373ed55a64feb8242e02dbe79a49c": "failed",  # unit failed
        "be02cf6855d2428ba40df7e9d022f03d": "failed"}  # job failed
+REPORT_UNIT = "weekly-report.service"  # #2853: its runs get a label
+JOB_START = re.compile(r"^([a-z0-9][a-z0-9._-]*): start$")
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 
@@ -287,6 +289,44 @@ def runs_of(events):
     return runs
 
 
+def report_label(starts, since, deadline):
+    """#2853: the weekly-report unit runs many jobs (hourly usage
+    report, weekly ones). Reads the unit's stdout lines "NAME: start"
+    (user journal) -> {run start: "report jobs: A, B" or "report jobs
+    (none due)"}: a line belongs to the last run started at or before
+    it. `starts`: run start epochs, any order."""
+    cmd = [JOURNALCTL, "--user", f"--since=@{since}", "-o", "json",
+           "--no-pager", "--output-fields=MESSAGE,_SYSTEMD_USER_UNIT",
+           f"_SYSTEMD_USER_UNIT={REPORT_UNIT}"]
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL,
+                         stdin=subprocess.DEVNULL, text=True)
+    timer = threading.Timer(max(0, deadline - time.time()), p.kill)
+    timer.start()
+    starts, names, n = sorted(starts), {}, 0
+    try:
+        for line in p.stdout:
+            n += 1
+            if n > MAX_LINES:
+                break
+            try:
+                r = json.loads(line)
+                t = int(r["__REALTIME_TIMESTAMP"]) // 10**6
+                m = JOB_START.match(r["MESSAGE"])
+                ok = r.get("_SYSTEMD_USER_UNIT") == REPORT_UNIT
+            except (ValueError, KeyError, TypeError):
+                continue
+            i = bisect.bisect_right(starts, t) - 1
+            if m and ok and i >= 0:
+                names.setdefault(starts[i], []).append(m.group(1))
+    finally:
+        timer.cancel()
+        p.kill()
+        p.wait()
+    return {t: "report jobs: " + ", ".join(dict.fromkeys(names[t]))
+            if t in names else "report jobs (none due)" for t in starts}
+
+
 def gaps(job, starts, now, deadline):
     """Due times (OnCalendar, from systemd-analyze) with no start
     within SLACK + jitter after them. Checked only from the first
@@ -336,6 +376,14 @@ def history(jobs, now):
             info["cut"].append(scope)
         for j in mine:
             j["history"] = runs_of(ev.get(j["unit"], []))
+            if scope == "user" and j["unit"] == REPORT_UNIT:
+                try:
+                    lab = report_label([r["at"] for r in j["history"]],
+                                       since, deadline)
+                    for r in j["history"]:
+                        r["label"] = lab[r["at"]]
+                except (OSError, subprocess.SubprocessError) as e:
+                    print(f"report jobs: {e}", file=sys.stderr)
             try:
                 j["gaps"] = gaps(j, [r["at"] for r in j["history"]],
                                  now, deadline)
