@@ -33,6 +33,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)),
                                 "..", "modules", "comms-app"))
 import ask_rules  # #2684: one rule for what counts as an ask
 from ask_rules import bad_commands  # #420, #440: shared with secretary say
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from tail_error import error_tail  # noqa: E402  (#2068, #3100)
 
 ASK = ask_rules.ASK
 QPRE = re.compile(r"^(\[[a-z][a-z0-9-]{0,20}\] )?(q\d+/\d+:\s*)?")  # #190 author tag
@@ -236,7 +238,7 @@ def propose(asks, run=subprocess.run):
     cur = run([board, "list", *OPEN_STATUSES],
               capture_output=True, text=True)
     if cur.returncode:
-        die("board list failed: " + (cur.stderr or "")[:200], 1)
+        die("board list failed: " + error_tail(cur.stderr, cur.stdout), 1)
     for k, ex in props.items():
         title = f"Ask rule: '{k}' repeats, change ask_rules.py"
         if title in cur.stdout:
@@ -248,7 +250,7 @@ def propose(asks, run=subprocess.run):
         r = run([board, "add", "Queued", title, body],
                 capture_output=True, text=True)
         if r.returncode:
-            die("board add failed: " + (r.stderr or "")[:200], 1)
+            die("board add failed: " + error_tail(r.stderr, r.stdout), 1)
         made.append(title)
     return made
 

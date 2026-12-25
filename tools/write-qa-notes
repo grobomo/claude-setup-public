@@ -681,7 +681,7 @@ def run(dry=False):
         if ok:
             print(f"#{n}: note posted")
         else:
-            print(f"#{n}: note refused, still due: {msg[:200]}", file=sys.stderr)
+            print(f"#{n}: note refused, still due: {error_tail(msg)}", file=sys.stderr)
             failed.append(n)
             bad = 1
     # Keep alert keys only for cards still due with findings; a card the

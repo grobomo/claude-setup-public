@@ -635,6 +635,20 @@ class WriteQaNotes(unittest.TestCase):
         self.assertEqual(self.alerts(), "")
         self.assertIn("#95 fixed (in Done)", read(self.p("said.70")))
 
+    def test_qa_note_traceback_keeps_cause(self):  # #3100
+        fake = self.p("tb-board")
+        with open(fake, "w") as f:
+            f.write("#!/bin/sh\n[ \"$1\" = qa-note ] || exit 0\n"
+                    "echo 'Traceback (most recent call last):' >&2\n"
+                    "i=0; while [ $i -lt 28 ]; do echo \"  File \\\"/x/tools/board\\\", "
+                    "line $i, in m\" >&2; i=$((i+1)); done\n"
+                    "echo 'RuntimeError: qa-note cause 3100' >&2; exit 1\n")
+        os.chmod(fake, 0o755)
+        r = self.run_tool(WQN_BOARD=fake)
+        line = [l for l in r.stderr.splitlines() if "note refused" in l]
+        self.assertEqual(len(line), 1, r.stderr)
+        self.assertIn("RuntimeError: qa-note cause 3100", line[0])
+
     def test_qa_note_failure_no_mark(self):
         r = self.run_tool(FAKE_SAY_FAIL="1")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
