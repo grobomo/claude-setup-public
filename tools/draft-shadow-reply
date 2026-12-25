@@ -27,8 +27,10 @@ The first line of the claude answer is "ACTION: reply|react|defer|
 relay|taken" (#3005). The drafter checks the word and prints the line
 first on stdout, then the text. A missing line or another word fails
 the draft: no stdout, exit 1, one stderr line. Only a reply is posted,
-so only a reply goes through the claim check; the other kinds print
-the line and the text unchecked.
+so only a reply goes through the claim check. Word meanings follow
+the secretary (decision 0069, #3071): defer = close with no reply,
+react = emoji only, reply only when an answer is needed. The other
+kinds print the line and the text unchecked.
 A reply the check allows (exit 0) gets "allow" kept in the replies
 shadow verdicts file (env REPLIES_SHADOW_VERDICTS, same sha256 key,
 atomic write, replies_shadow.keep_verdict), so compare does not judge
@@ -54,8 +56,11 @@ RULES = (
     "write commands, and never write any file. The FIRST line of your "
     "answer is exactly ACTION: followed by one word, the action you "
     "would take on the item: reply (post text), react (an emoji "
-    "reaction only), defer (leave it for later), relay (hand it to "
-    "another owner) or taken (someone else already handled it). "
+    "only, no text), defer (close it with no reply: the item needs "
+    "no answer, such as a status note, a bot or worker update, or a "
+    "duplicate), relay (hand it to another owner) or taken (someone "
+    "else already handled it). Reply only when the item asks a "
+    "question or needs an answer from the manager. "
     "Then, only for reply, the reply text with no preface; for the "
     "others at most one short line saying why. Claim rules apply to "
     "reply text only. Claim rules (a gate checks every "
