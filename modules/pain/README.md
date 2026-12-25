@@ -233,4 +233,5 @@ Sensors (`sensors/NAME`, exit 0 = pain gone; the first six are described above):
 - `scorer/pain-scorer.service`: draft oneshot unit, NoNewPrivileges (#3107).
 - `scorer/count_github.py`: counts merged and reverted PRs from `gh pr list` JSON (#3092).
 - `scorer/predict_error.py`: prediction error as MASE against the naive 'same as yesterday' guess (#3104).
+- `scorer/tick.py`: one tick: verifies the chain, counts merged PRs, appends one chain line; no root (#3124). Test: `python3 -I tests/pain/test_pain_scorer_tick.py`.
 - `scorer/README.md`: how the scorer pieces fit together.
