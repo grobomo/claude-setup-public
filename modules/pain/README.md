@@ -110,6 +110,7 @@ data-wiped-baseline 24h
 - Default sources (env vars the writer's caller sets): `state-mismatch` reads `PAIN_HUB_TASKS_CMD`, `PAIN_BOARD_CMD`, `PAIN_STATUS_BLOCKS_CMD`, optional `PAIN_TASK_LINE_CMD`; `unsaved-work` reads `PAIN_HANDOFF_SRC` and `PAIN_LAST_RUN_SRC` (or two args). The other producers' sources are in each script's header.
 - `heartbeat`: no producer. The writer itself touches `.heartbeat` (`PAIN_HEARTBEAT_FILE`, sensor `producer-heartbeat`, 10 min).
 - `resource-oom` needs no producer: it reads /proc/meminfo.
+- Readings (#3054): `tools/write-pain-readings` stores one JSON file per sensor in `PAIN_REWARDS_DIR` (default `/run/pain-rewards`, never the responder state dir) through `rewards.py`: sensor, value, limit, margin, unit, checked_at. Margin is signed room left: value - limit for a floor sensor (positive = healthy), limit - value for a ceiling sensor. Now only `resource-oom`: MemAvailable percent of MemTotal against `PAIN_MEM_MIN_PCT`, e.g. 35 vs 8 = margin 27. The draft restarts unit runs it after the detectors. Test: `tests/pain/test_pain_readings_oom.py`.
 - Settings (`PAIN_*_MIN`, `_PCT`, `_H`) are not inputs.
 
 ## Parts index (#2390)
@@ -147,6 +148,7 @@ Top level:
 - `diagnose.py`: handles a case that needs diagnosis (muting, escalation).
 - `fingerprint.py`: builds the fingerprint that merges repeat signals.
 - `spool.py`: the signal spool (self-pain and outbox).
+- `rewards.py`: store of sensor readings with a signed margin (#3054).
 - `outbox_intake.py`: reads signals from the outbox into the pipeline.
 - `notify_gate.py`: gate before a user message is sent.
 - `storm.py`: flood and storm grouping before a signal is posted.

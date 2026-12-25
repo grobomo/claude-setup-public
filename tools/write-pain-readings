@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""Write pain sensor readings into the rewards store (#3054, #1728).
+Now one sensor: resource-oom = MemAvailable percent of MemTotal against
+PAIN_MEM_MIN_PCT (default 8), same inputs as modules/pain/sensors/resource-oom.
+PAIN_MEMINFO_FILE (default /proc/meminfo), PAIN_REWARDS_DIR (modules/pain/rewards.py).
+Bad input: message on stderr, exit 1. Never raises pain itself."""
+import os, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "modules", "pain"))
+import rewards  # noqa: E402
+
+
+def oom():
+    pct = float(os.environ.get("PAIN_MEM_MIN_PCT", "8"))
+    kb = {}
+    with open(os.environ.get("PAIN_MEMINFO_FILE") or "/proc/meminfo") as f:
+        for line in f:
+            k, _, v = line.partition(":")
+            if v.strip():
+                kb[k.strip()] = int(v.split()[0])
+    total, avail = kb["MemTotal"], kb["MemAvailable"]
+    if total <= 0:
+        raise ValueError("MemTotal is not positive")
+    return rewards.write_reading("resource-oom", avail * 100.0 / total, pct, "percent", floor=True)
+
+
+def main():
+    try:
+        rec = oom()
+    except (KeyError, OSError, ValueError, IndexError) as e:
+        print("write-pain-readings: resource-oom: %s: %s" % (type(e).__name__, e), file=sys.stderr)
+        return 1
+    print("resource-oom value %s limit %s margin %s %s" % (rec["value"], rec["limit"], rec["margin"], rec["unit"]))
+    return 0
+
+
+sys.exit(main())
