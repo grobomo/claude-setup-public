@@ -102,7 +102,7 @@ echo "GH \$*" >>"$T/log"
 exit 0
 G
 chmod +x "$T/fg/gh"
-printf '#!/bin/bash\necho "BOARD $*" >>"%s/log"\n' "$T" >"$T/fb"; chmod +x "$T/fb"; export ROUTE_BOARD_CMD=$T/fb
+printf '#!/bin/bash\necho "BOARD $*" >>"%s/log"\n' "$T" >"$T/fakebin"; chmod +x "$T/fakebin"; export ROUTE_BOARD_CMD=$T/fakebin
 : >"$T/log"; env -u CARD_CMD -u PR_BODY_CMD -u CARD_REPO PATH="$T/fg:$PATH" "$S" "$OLD" "$NEW" >/dev/null 2>&1
 chk "gh list: -R board repo, deploy label" 'grep -q "^GH issue list -R o/board --label deploy --state open" $T/log'
 chk "board add: Queued, deploy+worker-ok" 'grep -q "^BOARD add Queued Live check failed: #11 (PR #101) " $T/log && grep -q -e "- --label deploy --label worker-ok$" -e "^[^ ]* --label deploy --label worker-ok$" $T/log'
@@ -130,7 +130,8 @@ git commit -q --allow-empty -m "#16 only fail (#106)"; P2=$(git rev-parse HEAD)
 printf 'Live check: bash tests/t_bad.sh\n' >"$T/b/106"
 SAY_CMD=$T/say2 "$S" "$P1" "$P2" >/dev/null 2>&1; RC=$?
 chk "fail + say refused: exit 1" '[ $RC = 1 ]'
-# --lint (#1306): bodies on stdin, nothing runs, refusals printed
+# --lint (#1306): bodies on stdin, refusals printed; grep and
+# tracked test lines run on the tree, curl/bash/python3 never (#3122)
 lint() { printf '%b' "$1" | "$S" --lint 2>&1; }
 OUT=$(lint '## Live check:\n- `grep -q needle app.txt`\n- test -f app.txt\n'); RC=$?
 chk "lint: allowed lines pass" '[ $RC = 0 ]'
@@ -146,4 +147,14 @@ chk "lint: no section passes" '[ $RC = 0 ]'
 chk "lint: nothing was run" '[ -f app.txt ]'
 lint 'Live check: test -f nope; rm app.txt\n' >/dev/null
 chk "lint: shell line not run" '[ -f app.txt ]'
+OUT=$(lint 'Live check:\n- grep -q absentpat app.txt\n'); RC=$?
+chk "lint: absent grep pattern refused" '[ $RC = 1 ] && echo "$OUT" | grep -qF "FAIL grep -q absentpat app.txt (exit 1): fails on the PR tree"'
+OUT=$(lint 'Live check:\n- grep -q needle app.txt\n'); RC=$?
+chk "lint: present grep pattern passes" '[ $RC = 0 ]'
+OUT=$(lint 'Live check:\n- test -f secret.env\n'); RC=$?
+chk "lint: untracked test line skipped" '[ $RC = 0 ] && [ "$(echo "$OUT" | grep -c "^SKIP test -f secret.env: not tracked")" = 1 ]'
+mkdir -p "$T/curlbin"; printf '#!/bin/sh\ntouch "%s/curl-ran"\n' "$T" >"$T/curlbin/curl"; chmod +x "$T/curlbin/curl"
+OUT=$(printf 'Live check:\n- curl -s http://127.0.0.1:9/x\n' | PATH="$T/curlbin:$PATH" "$S" --lint 2>&1); RC=$?
+chk "lint: curl line not run" '[ $RC = 0 ] && [ ! -e "$T/curl-ran" ]'
+chk "lint: fake curl works when run" 'PATH="$T/curlbin:$PATH" curl; [ -e "$T/curl-ran" ]'
 echo "passed $P, failed $F"; [ $F = 0 ]
