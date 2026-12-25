@@ -42,6 +42,9 @@ Plan: [wiki/plans/social-secretary.md](../../wiki/plans/social-secretary.md). Pa
 - Job: clock user job `modules/clock/user-jobs.d/social-secretary-today` (#2597), daily 05:00 America/Chicago (within the 15-min tick). Env from `~/.config/social-secretary/env` (`NOTES_DIR`, `STATE_DIR`, same as the page).
 - Test: `python3 -I modules/social-secretary/tests/test_build_today.py`
 
+## Master log (#2981)
+`build-today-list.py` writes `social-secretary.built` (level 1, only when the due list changed) and `social-secretary.failed` (level 2: bad setup or a build error) to `tools/master-log`. A quiet run writes nothing; a missing or failing writer changes nothing.
+
 ## Summary call (#1270)
 `summarize.py`: one `claude -p --model haiku --tools ""` call per friend, fed only that friend's file. Cached by a hash of the file (a new note means a new call). Daily budget `SECRETARY_SUMMARY_BUDGET` (default 20); a call counts before it starts. The page route is `POST /api/summary` with `{"id": slug}`; it answers 429 when the budget is used. The notes go to the Claude API.
 - Test: `python3 -I modules/social-secretary/tests/test_summarize.py`

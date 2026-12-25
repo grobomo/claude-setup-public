@@ -16,6 +16,10 @@ Needs: python3-markdown (AlmaLinux BaseOS). Output is static files only:
 no server code. A Content-Security-Policy allows only our own CSS and
 script, so raw HTML in a page cannot run scripts.
 Exit: 0 ok, 1 broken internal links (pages still written), 2 usage.
+Master log (#2981, part of #1728): wiki-viewer.rendered (level 1 when the
+number of pages changed, level 0 = no line) and wiki-viewer.failed (level 2:
+broken links or a render error). Best effort: a missing or failing
+tools/master-log changes nothing. Env MASTER_LOG_CMD replaces it (tests).
 """
 import html
 import json
@@ -23,6 +27,7 @@ import os
 import posixpath
 import re
 import shutil
+import subprocess
 import sys
 import time
 
@@ -33,6 +38,26 @@ SITE = "claude-setup wiki"
 CSP = ("default-src 'none'; style-src 'self'; script-src 'self'; "
        "img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'")
 LINK = re.compile(r'(href)="([^"#?]*)(#[^"]*)?"')
+
+
+def master_log(kind, level, msg):
+    """One master-log line, best effort; level 0 writes nothing."""
+    if level < 1:
+        return
+    cmd = os.environ.get("MASTER_LOG_CMD") or os.path.join(HERE, "..", "..", "tools", "master-log")
+    try:
+        subprocess.run([cmd, "add", "wiki-viewer", kind, str(level), "site", msg[:200]],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=20)
+    except Exception:  # noqa: BLE001 -- logging is best effort
+        pass
+
+
+def count_html(out):
+    n = 0
+    for _d, _x, files in os.walk(out):
+        n += sum(1 for f in files if f.endswith(".html"))
+    return n
 
 
 def pages(root):
@@ -208,7 +233,18 @@ def main(argv):
     if len(args) != 2 or not os.path.isfile(os.path.join(args[0], "README.md")):
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
-    done, broken = render(args[0], args[1], source_url, opt["--private"])
+    before = count_html(args[1])
+    try:
+        done, broken = render(args[0], args[1], source_url, opt["--private"])
+    except Exception as e:  # noqa: BLE001 -- log, then fail as before
+        master_log("wiki-viewer.failed", 2, f"render failed: {type(e).__name__}: {e}")
+        raise
+    if broken:
+        master_log("wiki-viewer.failed", 2, f"{len(broken)} broken links, first: {broken[0]}")
+    else:
+        n = count_html(args[1])
+        master_log("wiki-viewer.rendered", 1 if n != before else 0,
+                   f"pages changed: {before} -> {n}")
     print(f"render-wiki-as-html: {len(done)} pages -> {args[1]}")
     for b in broken:
         print(f"  broken link: {b}")

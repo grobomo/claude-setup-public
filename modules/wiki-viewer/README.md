@@ -35,6 +35,9 @@ How to reach the pages from a phone: still open (plan, question 1).
 
 Tests: `tests/test_render_wiki_as_html.sh` (CI, AlmaLinux 10).
 
+## Master log (#2981)
+`render-wiki-as-html.py` writes `wiki-viewer.rendered` (level 1, only when the page count changed) and `wiki-viewer.failed` (level 2: broken links or a render error) to `tools/master-log`. A quiet run writes nothing; a missing or failing writer changes nothing.
+
 ## First steps
 
 ```
