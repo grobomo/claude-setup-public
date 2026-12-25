@@ -41,7 +41,8 @@
 #   STATE_DIR/route-prs-ask.json; ROUTE_PRS_ASK_TTL): 0 calls.
 # #3040: a commit newer than the send-back answers it only if the
 #   latest fix run (routes.db fixes.last; ROUTE_DB) started after the
-#   send-back. No fixes row: the commit-date rule alone.
+#   send-back and the commit is newer than that run's start (it
+#   pushed). No fixes row: the commit-date rule alone.
 # sent_back (#1575): a manager change request newer than the last
 #   real commit exists (as changes, but also when the worker body
 #   answers it or an .ok file crossed it): the router keeps the PR
@@ -403,13 +404,17 @@ def ask_reads(x):
             own = [when(rest("repos/%s/commits/%s" % (R, sha),
                              ".commit.committer.date")[0])]
         ref = max(own)
-        # #3040: a commit newer than the send-back answers it only
-        # when the latest fix run started after the send-back: that run
-        # read it. Run started before it (PR 2681) -> still sent back.
-        # No fixes row -> the commit-date rule alone.
+        # #3040: the newest commit answers a send-back only when it is
+        # newer than it and, if a fixes row exists, that run started
+        # after the send-back and the commit is newer than that start
+        # (the run pushed). Else still sent back. No row: dates alone.
         started = fix_run_start(x.get("url"))
-        hits = [h for h in hits if h[0] > ref or
-                (started and started < h[0].timestamp())]
+        def answered(t):
+            if ref <= t:
+                return False
+            return not started or (started > t.timestamp()
+                                   and ref.timestamp() > started)
+        hits = [h for h in hits if not answered(h[0])]
         if not hits:
             return None
         t, body = max(hits, key=lambda h: h[0])

@@ -37,6 +37,9 @@ chk "same: sent_back true" 'echo "$o" | grep -q "\"sent_back\": true"'
 setrow "2026-12-24T15:30:00Z"
 o=$(run x 2026-12-24T15:40:00Z)
 chk "run after send-back pushed: changes false" 'echo "$o" | grep -q "\"changes\": false"'
+setrow "2026-12-24T15:30:00Z"
+o=$(run x 2026-12-24T15:29:32Z)
+chk "run after send-back, no push yet: changes" 'echo "$o" | grep -q "\"changes\": true"'
 setrow ""
 o=$(run x 2026-12-24T15:29:32Z)
 chk "no fixes row: commit-date rule, answered" 'echo "$o" | grep -q "\"changes\": false"'
