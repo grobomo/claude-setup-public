@@ -10,7 +10,9 @@ import count_github as G  # noqa: E402
 
 class T(unittest.TestCase):
     def mk(self):
-        d = tempfile.mkdtemp()
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        d = td.name
         p = os.path.join(d, "chain.log")
         for i in range(3):
             C.append(p, {"i": i})
