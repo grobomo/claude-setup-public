@@ -16,7 +16,7 @@ post() { python3 -I -c '
 import sys, json; sys.path.insert(0, sys.argv[1]+"/modules/hub"); sys.path.insert(0, sys.argv[1]+"/tools/lib")
 import doing_hub_note as c, client_env
 c.call(client_env.socket_path(), "POST", sys.argv[2], client_env.token(), json.loads(sys.argv[3]))' "$R" "$@"; }
-ck "json every 120" "$(python3 -I -c 'import json,sys;d=json.load(open(sys.argv[1]));print(d["every"],d["timeout"])' "$J.json")" "120 120"
+ck "json every 2 timeout 20" "$(python3 -I -c 'import json,sys;d=json.load(open(sys.argv[1]));print(d["every"],d["timeout"])' "$J.json")" "2 20"
 post /pain '{"kind":"disk","text":"full"}'
 post /pain '{"kind":"disk2","text":"full"}'
 "$J"; ck "run 1 exit" $? 0
