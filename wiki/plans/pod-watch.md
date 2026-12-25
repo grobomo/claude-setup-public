@@ -26,6 +26,21 @@ Main host and VPS watch each other: what exists today, moved onto the peers list
 3. Quorum check, once 3+ nodes run. Status: built: optional quorum check (#2816), three-node drill test (#2821).
 4. GitHub second watcher: closes the "both down alerts nobody" gap (decision 0208). Status: mostly built: each node edits its own beat comment (#2828, built), how-to (#2831, built), choke-point entry (#2833, built); scheduled GitHub check for stale beat comments (#2829, PR open, not merged yet). The check lives in the private board repo and alerts only.
 
+## Watcher nodes (#2843)
+A watcher node is an admin-only VPS that runs no work (no router, no workers, no hub) and joins the watch group as a normal member. It exists to watch, so a load or bug on a work node cannot silence it.
+- Join: one line in every node's peers file, and the watcher's own peers file lists the others. No new code: the beat, record and check parts are the same.
+- Beats in: peers send it `beat AT` over ssh with the same forced-command key (`deadman-record --from NAME`). A stolen key can only record beats.
+- Checks: it runs the peer check (`deadman-check`, `check_pod`) and the GitHub check (phase 4), and alerts through its own `DEADMAN_CHANNELS`. File order puts it first, so it is the alerter whenever it is alive (the main host never takes that role).
+- Board read: it may read board cards with a read-only token, to say which card a down node was on. It never writes cards. Token rotation is a manager step.
+- Third node: with the main host and one work VPS it makes 3 nodes, so the quorum check (`POD_QUORUM=1`) can run.
+- Cost and limit: one small VPS. It does not fix anything; it alerts only.
+- Choke points it removes: see [pod-choke-points](pod-choke-points.md), "Watcher nodes": entry 6 (no majority with two nodes), entry 9 (the checker no longer shares a box with work), seed (10) in Later (a second alerter with its own channels), and the "both down" gap of decision 0207. Entries 1, 2 and 4 stay.
+
+### Later: repair agents
+- One repair key per node. Its forced command runs one fixed repair script that restarts named units: no shell, no arguments beyond a unit name from a fixed list.
+- This widens the trust boundary beyond the beat key, so it is a security change and needs the user's yes. Not planned until then.
+- Acceptance when the user agrees: the script is root-owned and logged, the list of units is in the script, and a test shows an unlisted unit name is refused.
+
 ## Later
 - Node groups of 4-6 once there are more than 6 nodes: each group watches itself, reusing the alerter rule (first live node in file order) to pick each group's speaker.
 - A2A (agent to agent protocol) only for the part that answers manager questions, not for the beat.
