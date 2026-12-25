@@ -111,7 +111,7 @@ class T(unittest.TestCase):
 
     def test_only_rules_set_level_3_4(self):
         for p in glob.glob(os.path.join(M.RULES_DIR, "*.json")):
-            self.assertIn(os.path.basename(p)[:-5], ("jobs", "cards", "resources", "alarms", "hub", "guard"))
+            self.assertIn(os.path.basename(p)[:-5], ("jobs", "cards", "resources", "alarms", "hub", "guard", "leak"))
 
     def test_bad_rules_refused(self):
         bad = [{"kind": "a", "level": 5}, {"kind": "a", "level": 1, "expected": "yes"},
