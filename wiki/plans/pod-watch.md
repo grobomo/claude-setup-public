@@ -26,6 +26,6 @@ Main host and VPS watch each other: what exists today, moved onto the peers list
 3. Quorum check, once 3+ nodes run. Status: proposed; card: the quorum check card (by title, no number yet).
 
 ## Later
-- Quadlet spike: run the deadman parts as Podman Quadlet units ("containers later", decision 0207). Spike only after the MVP runs as normal services.
+- Quadlet spike (plan: [pod-quadlet-spike](pod-quadlet-spike.md), #2817): run the deadman parts as Podman Quadlet units ("containers later", decision 0207). Spike only after the MVP runs as normal services.
 - Quorum check once 3+ nodes run: alert only when a majority agrees a node is down, so one node with a broken network does not raise false alarms.
 - Single choke point analysis (seed), low priority: after the MVP. List every part all nodes share, where one failure silences the whole pod. Seed list: (1) the main host (hub, router, secretary, comms-app and clock on one box); (2) GitHub; (3) the Anthropic account and its limits; (4) the phone push service; (5) the app domain and its TLS cert; (6) the hub database and the private wiki (not in git); (7) single copies of keys and secrets; (8) one VPS provider; (9) the user as the only gsu approver; (10) the alerter node whose channels fail; (11) the peers file and the key copy step; (12) a node whose own network is down, which sees every peer as down (quorum answers it). Each entry gets an owner and a fix or an accepted risk.
