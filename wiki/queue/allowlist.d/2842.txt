@@ -1,0 +1,2 @@
+# write /etc/clock/jobs.env (#2842): pinned by wiki/queue/2842.steps.
+/usr/local/sbin/claude-install-clock-jobs-env
