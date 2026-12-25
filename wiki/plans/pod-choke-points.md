@@ -78,6 +78,7 @@ List every part all pod nodes share where one failure silences the whole pod: no
 - What the pod sees: the node stops alerting for others and stops pushing `vps-ok`, so the main host's `vps-alive` returns 1 after 35 min (modules/deadman/README.md). In a pod, each peer's check watching this node is the cover.
 - Owner: manager (units), worker (tests).
 - Fix: every node is both beater and checker, so a dead checker is seen through its missing beat, as long as the beat sender is a separate unit from the checker. Accepted risk: if both run from one unit, one failure takes both; keep them apart.
+- Tested: by tests/deadman/test_pod_three_nodes_drill.py (#2821). Node c stops beating: after 35 min exactly one live node (the first in file order, never the main host) alerts once, and c recovers once on its next beat. Then node a's checker stops while its beat goes on: no alert about a or b.
 
 ## Phases
 No buildable steps: this is an analysis. Entry 8 is built (#2793); a worker card for entry 3 is the manager's call (see Open).
