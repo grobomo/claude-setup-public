@@ -29,7 +29,7 @@ public repo.
 - `install-sshd-accepted-copy.sh`: root installer for the copier and the folded root timer.
 - `run-login-jobs`: runs several small jobs in order under one lock, from one timer and service.
 - `login-root-jobs.service`, `login-root-jobs.timer`: the root units (every 30 s) that run the copier and the WireGuard snapshot.
-- `login-root-jobs-failed.service`: started when `login-root-jobs.service` fails; writes the cause to the journal.
+- `login-root-jobs-failed.service`: started when `login-root-jobs.service` fails; writes the cause to the journal. It also writes a level 1 `jobs` line to the master log of USER (runs as USER via the installer's drop-in, #2920).
 - `check-login-root-jobs.sh`: read-only check that the root timer is active, after the root install.
 - `tests/`: offline tests for the scripts above.
 

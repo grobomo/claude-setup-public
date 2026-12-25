@@ -43,6 +43,11 @@ fi
 mkdir -p "$S/login-root-jobs.service.d"
 printf '[Service]\nEnvironment=GROUP=%s\n' "$G" \
   > "$S/login-root-jobs.service.d/group.conf"
+# #2920: the OnFailure unit runs as USER, so its master-log line goes
+# to USER's log (the unit itself needs no root).
+mkdir -p "$S/login-root-jobs-failed.service.d"
+printf '[Service]\nUser=%s\n' "$U" \
+  > "$S/login-root-jobs-failed.service.d/user.conf"
 # Old timers (#1862): replaced by the folded one.
 for o in copy-sshd-accepted wg-handshakes-snapshot; do
   $SC disable --now "$o.timer" >/dev/null 2>&1 || true
