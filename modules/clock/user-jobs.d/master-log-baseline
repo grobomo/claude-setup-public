@@ -1,0 +1,16 @@
+#!/bin/bash
+# Clock user job (#2930, part of #1728): daily shadow run of
+# tools/master-log-baseline. Shadow only: the tool never writes the
+# master log, raises pain or opens cards; would-flags go to
+# shadow.jsonl in its state dir. check runs first (last hour against
+# yesterday's baseline, skipped until a baseline exists), then build
+# refreshes the baseline. flock -n keeps two runs from overlapping.
+set -e
+here=$(cd "$(dirname "$0")" && pwd)
+tool="$here/../../../tools/master-log-baseline"
+base="${XDG_STATE_HOME:-$HOME/.local/state}/claude-setup/master-log"
+mkdir -p "$HOME/.cache"
+exec 9>"$HOME/.cache/master-log-baseline-run.lock"
+flock -n 9 || exit 0
+if [ -d "$base/baseline" ]; then python3 -I "$tool" check; fi
+python3 -I "$tool" build
