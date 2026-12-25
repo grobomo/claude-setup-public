@@ -59,7 +59,8 @@ Each RCA becomes one kind with an owner and a runbook, written to the catalog in
 - 0021 `idle_with_work` (caps left workers idle with cards queued), owner limiter, diagnose-only. Slowing down would be the opposite fix.
 - 0023 `verdict_invalid`, owner reviewer, requeue-review. 0030 `verdict_stale` (head moved), owner merger, requeue-review.
 - 0025 `unread_attachment`, owner ingest, retry-task.
-- `hook_deny_repeat` (no RCA yet; Phase 4's hook counter emits it), owner runner, retry-task.
+- `hook_deny_repeat` (no RCA yet; repeated hook denials, no producer yet), owner runner, retry-task.
+- `tool_failure_repeat` (no RCA yet; modules/hooks/failure-counter.py raises it on a 2nd identical tool failure, decision 0216), owner runner, retry-task.
 - 0027 `stuck_pr`, owner merger, requeue-review.
 - 0028 `unsaved_work`, owner runner, restore-handoff.
 - 0029, 0032 `past_due`, owner = the task's role (merger or reviewer), diagnose-only: their causes (no browser on the worker, fix runs past the attempt limit) repeat under a requeue. Only `past_due` with attempts under the limit may use requeue-review.

@@ -121,6 +121,12 @@ class Responder(unittest.TestCase):
         [c] = self.cases()
         self.assertEqual((c["owner"], c["runbook"]), ("manager", "diagnose-only"))
 
+    def test_tool_failure_repeat_goes_to_runner(self):  # #3025
+        self.raise_(kind="tool_failure_repeat", fingerprint="fp3025")
+        responder.Responder(self.sock, runbook_dir=self.rb).scan()
+        [c] = self.cases()
+        self.assertEqual((c["owner"], c["runbook"]), ("runner", "retry-task"))
+
     def test_self_pain_opens_no_work(self):
         self.raise_(source="pain.responder", fingerprint="fp8")
         self.assertEqual(list(responder.Responder(self.sock, runbook_dir=self.rb).scan().values()), ["self"])

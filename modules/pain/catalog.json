@@ -22,6 +22,7 @@
   "verdict_stale": {"owner": "merger", "runbook": "requeue-review", "sensor": null, "settle_s": 120, "deadline_min": 60, "severity": 2, "groupable": true},
   "unread_attachment": {"owner": "ingest", "runbook": "diagnose-only", "sensor": "unread-attachment", "settle_s": 120, "deadline_min": 60, "severity": 2, "groupable": false},
   "hook_deny_repeat": {"owner": "runner", "runbook": "retry-task", "sensor": "hook-deny-repeat", "settle_s": 120, "deadline_min": 30, "severity": 1, "groupable": true},
+  "tool_failure_repeat": {"owner": "runner", "runbook": "retry-task", "sensor": null, "settle_s": 120, "deadline_min": 30, "severity": 1, "groupable": true},
   "stuck_pr": {"owner": "merger", "runbook": "requeue-review", "sensor": null, "settle_s": 120, "deadline_min": 240, "severity": 2, "groupable": true},
   "unsaved_work": {"owner": "runner", "runbook": "restore-handoff", "sensor": "unsaved-work", "settle_s": 120, "deadline_min": 30, "severity": 3, "groupable": false},
   "past_due": {"owner": "merger", "runbook": "diagnose-only", "sensor": "past-due", "settle_s": 120, "deadline_min": 240, "severity": 2, "groupable": true},
