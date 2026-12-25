@@ -100,6 +100,7 @@ elif a[:2] == ["issue", "view"] and "labels" in a:  # #655: --jq .labels[].name
     out = "\n".join(st["issues"].get(a[2], {}).get("labels", []))
 elif a[:2] == ["issue", "edit"]: st["issues"].setdefault(a[2], {"state": "OPEN"})["title"] = arg("--title")
 elif a[:2] == ["issue", "close"]:
+    if os.environ.get("FAKE_CLOSE_FAIL"): print("close refused", file=sys.stderr); sys.exit(1)  # #2990
     n = a[4].rsplit("/", 1)[-1]; st["issues"][n]["state"] = "CLOSED"
     if "-c" in a: st.setdefault("closenotes", {})[n] = arg("-c")
 elif a[:2] == ["issue", "reopen"]: st["issues"][a[4]]["state"] = "OPEN"
