@@ -17,6 +17,9 @@ here = os.environ.get("HARNESS_DIR") or os.path.dirname(os.path.realpath(__file_
 sys.path.insert(0, here)
 import hubclient  # noqa: E402
 
+if sys.argv[1:] == ["--version"]:  # the runner pin check (#3015)
+    print("2.1.332 (Claude Code)")
+    sys.exit(0)
 as_json = "json" in sys.argv and "--output-format" in sys.argv
 steps = json.load(open(os.environ["FAKE_CLAUDE_SCRIPT"]))
 text, turns, denials = [], 0, []

@@ -32,6 +32,7 @@ ld.exec_module(rt)
 
 # a claude that records argv and env, then blocks (BLOCK=1) or plays the fake
 WRAP = """#!/bin/bash
+if [ "$1" = --version ]; then echo "2.1.332 (Claude Code)"; exit 0; fi
 printf '%s\\n' "$@" > "$T/argv"
 env > "$T/env"
 echo $$ > "$T/claude.pid"
