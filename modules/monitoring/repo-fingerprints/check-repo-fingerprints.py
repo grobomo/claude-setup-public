@@ -118,7 +118,30 @@ def compare(base, now, skip=()):
     return out
 
 
+def master_log(kind, level, subject, msg):
+    """#2976: one master-log line, best effort (like
+    check-token-inventory.py): any failure is swallowed."""
+    cmd = os.environ.get("MASTER_LOG_CMD") or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..", "..",
+        "tools", "master-log")
+    try:
+        subprocess.run([cmd, "add", "repo-fingerprints", kind, str(level),
+                        subject, msg[:200]], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       timeout=20)
+    except Exception:  # noqa: BLE001 -- logging is best effort
+        pass
+
+
 def main(argv, list_fn=list_repos, refs_fn=fetch_refs, card_fn=None):
+    rc = _main(argv, list_fn, refs_fn, card_fn)
+    if rc == 2:
+        master_log("check.failed", 2, "check",
+                   "repo fingerprint check failed, see its log")
+    return rc
+
+
+def _main(argv, list_fn, refs_fn, card_fn):
     card_fn = card_fn or open_card
     args = [a for a in argv if not a.startswith("--")]
     init = "--init" in argv
@@ -150,6 +173,11 @@ def main(argv, list_fn=list_repos, refs_fn=fetch_refs, card_fn=None):
         print(f"error: no baseline ({e}); run --init", file=sys.stderr)
         return 2
     report = compare(base, now, skip)
+    master_log("check.done", 0, "check",
+               f"{len(now)} repo(s) checked, {len(report)} change(s)")
+    for r in report:
+        state, name = r.split(": ", 1)
+        master_log("repo.mismatch", 2, name, f"old repo {state}: {name}")
     last = path + ".last"
     if not report:
         if os.path.exists(last):

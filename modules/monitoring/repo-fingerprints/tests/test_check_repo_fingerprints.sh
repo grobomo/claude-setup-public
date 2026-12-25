@@ -5,6 +5,7 @@ set -eu
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 cd "$T"
+export MASTER_LOG_DIR="$T/ml" MASTER_LOG_JOURNAL=0  # #2976
 python3 -I - "$HERE/check-repo-fingerprints.py" <<'PY'
 import importlib.util as u,sys
 s=u.spec_from_file_location("c",sys.argv[1])
