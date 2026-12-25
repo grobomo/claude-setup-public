@@ -12,4 +12,8 @@ Type=oneshot
 EnvironmentFile=%h/.config/claude-setup/pod-beat.env
 WorkingDirectory=%h/claude-setup/modules/deadman
 ExecStart=/usr/bin/python3 -I pod-beat
+# github-beat (#2837) runs after pod-beat. The '-' prefix makes
+# systemd ignore its failure, so it never fails the peer beat.
+# ExecStartPost runs only if ExecStart succeeded.
+ExecStartPost=-/usr/bin/python3 -I github-beat
 TimeoutStartSec=120
