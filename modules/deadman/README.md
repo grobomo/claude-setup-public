@@ -13,6 +13,8 @@ Plan: wiki/plans/rebuild-phase-2.md, sections 4 and "Phases" step 3. Stdlib Pyth
 - `pod-beat.service.draft`: draft user unit that runs the pod beat, apart from the checker unit (#2819). Not installed.
 - `pod-beat.timer.draft`: draft user timer, beats every 5 min (#2819). Not installed.
 - `github/`: the GitHub-side beat check: `check-beat-comments.py` and the workflow template (#2829).
+- `pod-check.service.draft`: draft user unit that runs the pod check loop, the check before the beat (#2832). Not installed.
+- `pod-check.timer.draft`: draft user timer for the check loop (#2832). Not installed.
 - `check-pod-peers`: warns (exit 1, one stderr line) when the peers file is missing, empty, has a bad line or lacks POD_SELF; else prints `peers: N (names)` (#2803).
 - `deadman-subs-record`: VPS forced command, stores the push subscriptions.
 - `deadman-check`: VPS timer job, alerts or recovers.
