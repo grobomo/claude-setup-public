@@ -130,7 +130,15 @@ Note: the Forgejo mirror docs I read cover push mirrors in detail. Pull mirrors 
 
 ## Community opinion (labelled; weak evidence)
 
-Reddit: I have no Reddit access. One r/selfhosted thread (Feb 2025) was visible through a mirror: the commenter preferred Forgejo over Gitea ([mirror](https://axebps-redlib.hf.space/r/selfhosted/comments/1il8yue/github_alternatives_gitea_vs_gitlab)). A fresh Reddit summary was not obtained. Stack Exchange: a search found no relevant question.
+**Community opinion (Reddit, not docs).** Commenters in r/selfhosted; one opinion each, weak evidence. Stack Exchange: a search found no relevant question.
+
+- Gitea users report no problems with Gitea ([Reddit: Gitea vs Forgejo, end of 2026](https://reddit.com/r/selfhosted/comments/1y9acg1/gitea_vs_forgejo_at_end_of_2026/), [Reddit: differences between Gitea and Forgejo](https://reddit.com/r/selfhosted/comments/1rlrgbw/how_are_the_differences_between_gitea_and_forgejo/)).
+- Forgejo is preferred over Gitea for its governance ([Reddit: Gitea vs Forgejo, end of 2026](https://reddit.com/r/selfhosted/comments/1y9acg1/gitea_vs_forgejo_at_end_of_2026/), [Reddit: differences between Gitea and Forgejo](https://reddit.com/r/selfhosted/comments/1rlrgbw/how_are_the_differences_between_gitea_and_forgejo/)).
+- One user has run Forgejo for over a year and is happy ([Reddit: Gitea vs Forgejo, end of 2026](https://reddit.com/r/selfhosted/comments/1y9acg1/gitea_vs_forgejo_at_end_of_2026/), [Reddit: differences between Gitea and Forgejo](https://reddit.com/r/selfhosted/comments/1rlrgbw/how_are_the_differences_between_gitea_and_forgejo/)).
+- Migration between Gitea and Forgejo looked easy both ways ([Reddit: Gitea vs Forgejo, end of 2026](https://reddit.com/r/selfhosted/comments/1y9acg1/gitea_vs_forgejo_at_end_of_2026/), [Reddit: differences between Gitea and Forgejo](https://reddit.com/r/selfhosted/comments/1rlrgbw/how_are_the_differences_between_gitea_and_forgejo/)).
+- One user saw Forgejo errors on a Raspberry Pi where Gitea worked ([Reddit: Gitea vs Forgejo, end of 2026](https://reddit.com/r/selfhosted/comments/1y9acg1/gitea_vs_forgejo_at_end_of_2026/), [Reddit: differences between Gitea and Forgejo](https://reddit.com/r/selfhosted/comments/1rlrgbw/how_are_the_differences_between_gitea_and_forgejo/)).
+- Gitea and Forgejo Actions are near drop-in for GitHub Actions ([Reddit: Gitea vs Forgejo, end of 2026](https://reddit.com/r/selfhosted/comments/1y9acg1/gitea_vs_forgejo_at_end_of_2026/), [Reddit: differences between Gitea and Forgejo](https://reddit.com/r/selfhosted/comments/1rlrgbw/how_are_the_differences_between_gitea_and_forgejo/)).
+- The GitLab prompt-injection thread (173 points) split commenters ([Reddit: GitLab prompt injection](https://reddit.com/r/selfhosted/comments/1yhp74t/gitlab_pushes_a_prompt_injection_to_every_instance/)).
 
 - Blog, 2026: "easiest self-hosted git server yet" after a home-lab test ([virtualizationhowto](https://www.virtualizationhowto.com/2026/09/i-tried-forgejo-in-my-home-lab-it-might-be-the-easiest-self-hosted-git-server-yet/)). Home-lab bias.
 - Blog: moving by hand, repo by repo, using the "Migrate from GitHub" form and a token ([dev.to](https://dev.to/exler/migrating-from-github-to-a-self-hosted-forgejo-instance-3gn8)).
@@ -145,4 +153,4 @@ Reddit: I have no Reddit access. One r/selfhosted thread (Feb 2025) was visible 
 3. **If we want insurance, add a Forgejo as a backup mirror.** Pick Forgejo over Gitea (non-profit, GPL, public advisories) and over GitLab CE (8 to 16 GB). Run it on a separate small host, not the server it protects. It needs a user decision: a new service, a token, and a packaging choice (no RPM from upstream).
 4. Open follow-up cards only if the user wants it: (a) a mirror plan, (b) a prototype that points `tools/board` at the Forgejo API, to measure the real gap before any move.
 
-Not done: nothing installed; GHES price and Gitea/GitLab advisory counts not found; Reddit opinion beyond the one thread above.
+Not done: nothing installed; GHES price and Gitea/GitLab advisory counts not found.
