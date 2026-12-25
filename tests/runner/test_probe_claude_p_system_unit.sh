@@ -69,8 +69,6 @@ ok "symlinked script refused" '[ "$(rc)" = 1 ] && grep -q "symlink" "$T/out"'
 : > "$T/state"; go env -u PROBE_TEST sh "$S" "$me"
 ok "without PROBE_TEST as non-root: refused" '[ "$(rc)" = 1 ] && grep -q "run as root" "$T/out"'
 
-ok "steps file: no unpinned dependency" 'python3 -I "$D/tools/check-steps-pins" --root "$D" "$D/wiki/queue/2782.steps" >/dev/null'
-ok "steps file sha256 matches the script" '[ "$(awk '"'"'$1=="gsu-file"{print $4}'"'"' "$D/wiki/queue/2782.steps")" = "$(sha256sum "$S" | cut -d" " -f1)" ]'
 
 [ $fails = 0 ] && echo PASS || echo "FAIL: $fails"
 exit $((fails > 0))

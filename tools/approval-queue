@@ -866,6 +866,27 @@ def retire_tests(wt, n):
     return rm, add
 
 
+def stray_steps_refs(wt, n, rm):
+    """#2963: lines under tests/ and tools/local-tests.d/ that still
+    name wiki/queue/N.steps outside the files retire_tests drops (run
+    after it, so its conf edits are already written). Retiring then
+    would break those tests (PR 2532): ["path:line"], empty when clean."""
+    pat = re.compile(r"(?<!\d)queue/%d\.steps" % n)
+    hits, skip = [], set(rm)
+    for top in ("tests", os.path.join("tools", "local-tests.d")):
+        for root, _, files in os.walk(os.path.join(wt, top)):
+            for name in sorted(files):
+                path = os.path.join(root, name)
+                rel = os.path.relpath(path, wt)
+                if rel in skip:
+                    continue
+                with open(path, encoding="utf-8", errors="replace") as f:
+                    for i, line in enumerate(f, 1):
+                        if pat.search(line):
+                            hits.append(f"{rel}:{i}")
+    return hits
+
+
 def retire_wiki_links(wt, n):
     """#2916: wiki pages that link wiki/queue/N.steps would fail
     tools/check-wiki-links.py once the file is gone. Rewrite each
@@ -951,6 +972,12 @@ def retire_steps(cards):
             r, a = retire_tests(wt, n)
             rm += r
             add += a + retire_wiki_links(wt, n)
+        stray = [h for n in cards for h in stray_steps_refs(wt, n, rm)]
+        if stray:
+            for h in stray:
+                print(f"retire steps: still read, no retire PR: {h}",
+                      file=sys.stderr)
+            return
         steps = [["-C", wt, "rm", "-q", *dict.fromkeys(rm)]]
         if add:
             steps.append(["-C", wt, "add", *dict.fromkeys(add)])
