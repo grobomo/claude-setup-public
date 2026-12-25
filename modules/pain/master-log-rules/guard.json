@@ -1,0 +1,4 @@
+{"part":"guard","rules":[
+{"kind":"guard.finding","level":2},
+{"kind":"guard.chain_broken","level":3}
+]}
