@@ -153,5 +153,16 @@ open(jdir(), "w").write('{"status": "ok"}')
 run([card()])
 check("journal: old-day rows not counted",
       jr()["cards_filed"] == 1 and jr()["cards_filed_today"] == 1)
+def flake(body, **k):
+    reset()
+    return run([card(labels=["flake"], body=body, **k)])
+r = flake("fails on branch a-1 and branch a-1 again")
+check("flake: one branch twice skipped", not adds() and "flake needs" in r.stderr)
+flake("fails on branch a-1 and branch b-2")
+check("flake: two branches filed", len(adds()) == 1)
+flake("branch a-1 failed, passed on rerun of same sha")
+check("flake: one branch + rerun pass filed", len(adds()) == 1)
+reset(); run([card(body="only branch a-1")])
+check("ci: one branch card filed", len(adds()) == 1)
 sys.exit(1 if fails else 0)
 PY

@@ -24,6 +24,8 @@ Give every failed job one class.
 - `infra`: the runner, network or quota is at fault, not the code. Example: "runner lost communication" or "API rate limit exceeded" in the log. Card.
 - `pr-own`: it fails only on one PR or branch, so it is that author's job to fix. Example: job `unit` fails on one PR and passes on main. No card: write it in the journal only.
 
+One branch is `pr-own`, even when the same test failed on several of its shas.
+
 When unsure between `pr-own` and `flake`, wait: journal it and look again when the next failure of that job arrives.
 
 ## What a good card looks like

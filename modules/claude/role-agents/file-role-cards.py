@@ -40,6 +40,12 @@ CI = load(os.path.join(TOOLS, "report-ci-health"), "report_ci_health")
 STATE_DIR = RUN.STATE_DIR
 
 
+def flake_proven(body):
+    """ci.md rule: 2+ distinct 'branch NAME' or 'passed on rerun' (#3048)."""
+    names = {m.lower() for m in re.findall(r"\bbranch[ :]+`?([\w./-]+)", body, re.I)}
+    return len(names) >= 2 or bool(re.search(r"passed on (a )?rerun", body, re.I))
+
+
 def recheck(cards, name):
     """Untrusted runner output -> safe cards. Dropped: keys under MIN_KEY
     chars. The key is forced into the title (dedup matches on it)."""
@@ -66,6 +72,10 @@ def recheck(cards, name):
             title = f"{key}: {title}"[:RUN.MAX_TITLE]
             if key.lower() not in title.lower():  # key itself near the cap
                 title = key[:RUN.MAX_TITLE]
+        if "flake" in c["labels"] and not flake_proven(c["body"]):
+            print(f"skipped card {i}: flake needs 2 distinct branches or a "
+                  "same-sha rerun pass (ci.md)", file=sys.stderr)
+            continue
         labels = [f"role:{name}", "manager"]
         for x in c["labels"]:
             if isinstance(x, str) and x in RUN.LABELS and x not in labels:
