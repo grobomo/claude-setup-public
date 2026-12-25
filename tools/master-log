@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+"""master-log: the one writer of the master log (#2892, wiki/plans/master-log.md).
+
+Usage: master-log add PART KIND LEVEL SUBJECT MSG [EV]
+Importable: load this file, call add(part, kind, level, subject, msg, ev="").
+File: $XDG_STATE_HOME/claude-setup/master-log/master.jsonl (default
+~/.local/state), mode 0600. Level 0 is dropped. MASTER_LOG_OFF=1: log only
+(add() reports act=False, so no later pain or card step may run).
+Test knobs (env): MASTER_LOG_DIR, MASTER_LOG_NOW (epoch), MASTER_LOG_MAX_BYTES,
+MASTER_LOG_LOCK_TIMEOUT.
+"""
+import fcntl, gzip, hashlib, json, os, re, sys, time
+
+MAX_BYTES = 10 * 1024 * 1024
+MAX_COPIES = 10
+MAX_AGE = 30 * 86400
+FLOOR_AGE = 7 * 86400
+REPEAT_WINDOW = 600
+MSG_MAX = 200
+
+
+def _dir():
+    d = os.environ.get("MASTER_LOG_DIR")
+    if not d:
+        base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+        d = os.path.join(base, "claude-setup", "master-log")
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    return d
+
+
+def _now():
+    v = os.environ.get("MASTER_LOG_NOW")
+    return float(v) if v else time.time()
+
+
+def _iso(t):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+
+
+def fingerprint(part, kind, subject):
+    return hashlib.sha1(("%s\0%s\0%s" % (part, kind, subject)).encode("utf-8", "replace")).hexdigest()[:12]
+
+
+def _append(path, line):
+    # open, append one whole line with a single write, close
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+        os.write(fd, (line + "\n").encode("ascii"))
+    finally:
+        os.close(fd)
+
+
+def _dump(rec):
+    return json.dumps(rec, separators=(",", ":"), ensure_ascii=True)
+
+
+def _lock(d):
+    timeout = float(os.environ.get("MASTER_LOG_LOCK_TIMEOUT", "2"))
+    fd = os.open(os.path.join(d, "master.lock"), os.O_WRONLY | os.O_CREAT, 0o600)
+    end = time.monotonic() + timeout
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fd
+        except OSError:
+            if time.monotonic() >= end:
+                os.close(fd)
+                return None
+            time.sleep(0.02)
+
+
+def _load_state(d):
+    try:
+        with open(os.path.join(d, "master.state")) as f:
+            s = json.load(f)
+        s.setdefault("seq", 0)
+        s.setdefault("rep", {})
+        return s
+    except (OSError, ValueError):
+        return {"seq": 0, "rep": {}}
+
+
+def _save_state(d, s):
+    p = os.path.join(d, "master.state")
+    fd = os.open(p + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(s, f)
+    os.replace(p + ".tmp", p)
+
+
+def _emit(d, s, rec):
+    s["seq"] += 1
+    rec["seq"] = s["seq"]
+    _append(os.path.join(d, "master.jsonl"), _dump(rec))
+
+
+def _drain(d, s):
+    sp = os.path.join(d, "spool.jsonl")
+    dr = os.path.join(d, "spool.draining")
+    if os.path.exists(sp):
+        if os.path.exists(dr):  # leftover from a crash: keep it, add to it
+            with open(dr, "ab") as o, open(sp, "rb") as i:
+                o.write(i.read())
+            os.unlink(sp)
+        else:
+            os.rename(sp, dr)
+    if not os.path.exists(dr):
+        return
+    with open(dr, "rb") as f:
+        for raw in f:
+            try:
+                rec = json.loads(raw.decode("ascii"))
+            except ValueError:
+                continue
+            _emit(d, s, rec)
+    os.unlink(dr)
+
+
+def _flush_repeats(d, s, now, only=None):
+    for fp in list(s["rep"]):
+        r = s["rep"][fp]
+        if only is not None and fp != only:
+            continue
+        if now - r["t0"] >= REPEAT_WINDOW:
+            if r["count"] > 0:
+                _emit(d, s, {"ts": _iso(now), "part": r["part"], "kind": "repeat",
+                             "level": r["level"], "subject": r["subject"], "fp": fp,
+                             "msg": "", "ev": "", "count": r["count"], "of": r["kind"]})
+            del s["rep"][fp]
+
+
+def _copies(d):
+    out = []
+    for n in os.listdir(d):
+        m = re.fullmatch(r"master\.jsonl\.(\d+)(\.gz)?", n)
+        if m:
+            out.append((int(m.group(1)), os.path.join(d, n)))
+    return sorted(out)
+
+
+def _rotate(d, now):
+    live = os.path.join(d, "master.jsonl")
+    max_bytes = int(os.environ.get("MASTER_LOG_MAX_BYTES", MAX_BYTES))
+    try:
+        if os.path.getsize(live) <= max_bytes:
+            return
+    except OSError:
+        return
+    for idx, p in reversed(_copies(d)):  # shift up: .N -> .N+1(.gz)
+        new = os.path.join(d, "master.jsonl.%d" % (idx + 1))
+        if idx + 1 >= 2:
+            if p.endswith(".gz"):
+                os.rename(p, new + ".gz")
+            else:
+                with open(p, "rb") as i, gzip.open(new + ".gz", "wb") as o:
+                    o.write(i.read())
+                os.utime(new + ".gz", (os.stat(p).st_mtime,) * 2)
+                os.unlink(p)
+        else:
+            os.rename(p, new)
+    os.rename(live, os.path.join(d, "master.jsonl.1"))
+    _retain(d, now)
+
+
+def _retain(d, now):
+    for idx, p in _copies(d):
+        if now - os.stat(p).st_mtime > MAX_AGE:
+            os.unlink(p)
+    for idx, p in _copies(d)[MAX_COPIES:]:
+        if now - os.stat(p).st_mtime >= FLOOR_AGE:  # cap never deletes a young copy
+            os.unlink(p)
+
+
+def add(part, kind, level, subject, msg, ev=""):
+    """Write one event. Returns {"written": bool, "act": bool, ...}."""
+    level = int(level)
+    if not 0 <= level <= 4:
+        raise ValueError("level must be 0..4")
+    if level == 0:
+        return {"written": False, "act": False, "why": "level 0"}
+    off = os.environ.get("MASTER_LOG_OFF") == "1"
+    act = level >= 2 and not off
+    d = _dir()
+    now = _now()
+    fp = fingerprint(part, kind, subject)
+    rec = {"ts": _iso(now), "part": part, "kind": kind, "level": level,
+           "subject": subject, "fp": fp, "msg": msg[:MSG_MAX], "ev": ev}
+    fd = _lock(d)
+    if fd is None:  # busy: spool, the next writer drains it
+        _append(os.path.join(d, "spool.jsonl"), _dump(rec))
+        return {"written": False, "act": act, "why": "spooled"}
+    try:
+        s = _load_state(d)
+        _drain(d, s)
+        _flush_repeats(d, s, now)
+        r = s["rep"].get(fp)
+        if r:
+            r["count"] += 1
+            res = {"written": False, "act": False, "why": "repeat"}
+        else:
+            s["rep"][fp] = {"t0": now, "count": 0, "part": part, "kind": kind,
+                            "level": level, "subject": subject}
+            _emit(d, s, rec)
+            _rotate(d, now)
+            res = {"written": True, "act": act, "seq": s["seq"]}
+        _save_state(d, s)
+        return res
+    finally:
+        os.close(fd)
+
+
+def main(argv):
+    if len(argv) < 7 or argv[1] != "add" or len(argv) > 8:
+        sys.stderr.write("usage: master-log add PART KIND LEVEL SUBJECT MSG [EV]\n")
+        return 2
+    try:
+        add(argv[2], argv[3], argv[4], argv[5], argv[6], argv[7] if len(argv) > 7 else "")
+    except ValueError as e:
+        sys.stderr.write("master-log: %s\n" % e)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

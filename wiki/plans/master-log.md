@@ -1,7 +1,7 @@
 # Plan: master log with per-part importance filters (#2882)
 <!-- Index: Master log, per-part importance filters (#2882) || sub-plan of rebuild 6.4 pain; rules plus learned baseline -->
 
-Status: draft (#2882), sub-plan of [rebuild-master-plan.md](rebuild-master-plan.md) section 6.4 (Pain, R6). Nothing built yet.
+Status: draft (#2882), sub-plan of [rebuild-master-plan.md](rebuild-master-plan.md) section 6.4 (Pain, R6). Phase A built (#2892: tools/master-log writer).
 
 ## Goal
 
