@@ -274,6 +274,12 @@ U += [rec(N0 - 3 * H, "start", "mono.service"),  # simple service
 # then it stops: -1 h and 0 h are real gaps
 U += run_ok(N0 - 5 * H + 1, "hp.service")
 U += run_ok(N0 - 2 * H + 1500, "hp.service")
+# #2877 long runs: A at -5 h never ends (end lost), so -4 h is a
+# gap; B runs -3 h .. -1 h + 30 s, covering -2 h and -1 h; 0 h is a
+# gap (B ended, no new start)
+U.append(rec(N0 - 5 * H + 1, "start", "lr.service"))
+U += [rec(N0 - 3 * H + 1, "start", "lr.service"),
+      rec(N0 - H + 30, "done", "lr.service", job="done")]
 U.append("not json")
 Sy = [rec(NOW - 10 - i, "start", "spam.service", field="UNIT")
       for i in range(25000)]  # newest first, like -r
@@ -302,9 +308,10 @@ for x in (fj, fa):
 show = "\n".join([
     tm("hr", ["*-*-* *:00:00"]),
     tm("hp", ["*-*-* *:00:00"], extra="Persistent=yes\n"),
+    tm("lr", ["*-*-* *:00:00"]),
     tm("mono", [], [("OnUnitActive", "1h")]),
 ]) + "\n"
-f = fake_dir("f3", [tj(u, NOW + 600) for u in ("hr", "hp", "mono")],
+f = fake_dir("f3", [tj(u, NOW + 600) for u in ("hr", "hp", "mono", "lr")],
              [tj("spam", NOW + 60)],
              show.replace("\n\n", "\n").replace("Id=", "\nId="),
              tm("spam", [], [("OnUnitActive", "1s")]))
@@ -329,7 +336,8 @@ check("history: runs oldest first, start time + ok",
       [r["at"] for r in hr["history"]] == [N0 + h * H + s for h, s in
       ((-5, 2), (-4, 3), (-2, 1), (-1, 1), (0, 1))]
       and hr["history"][0] == {"at": N0 - 5 * H + 2, "ok": True,
-                               "result": "success"})
+                               "result": "success",
+                               "end": N0 - 5 * H + 7})
 check("history: failed run has its result",
       hr["history"][3]["ok"] is False
       and hr["history"][3]["result"] == "exit-code")
@@ -341,7 +349,17 @@ check("Persistent: due after its last run is a gap",
       hp["gaps"] == [N0 - H, N0])
 check("Started + Deactivated successfully: one ok run",
       by[("user", "mono")]["history"] == [
-          {"at": N0 - 3 * H, "ok": True, "result": "success"}])
+          {"at": N0 - 3 * H, "ok": True, "result": "success",
+           "end": N0 - 3 * H + 60}])
+lr = by[("user", "lr")]
+check("long run: end = its last ok record, None while unseen",
+      [r["end"] for r in lr["history"]] == [None, N0 - H + 30])
+check("long run: due times inside a run are not gaps",
+      N0 - 2 * H not in lr["gaps"] and N0 - H not in lr["gaps"])
+check("long run: due after it ended, no new start, is a gap",
+      N0 in lr["gaps"])
+check("long run: an older run with no end hides nothing",
+      lr["gaps"] == [N0 - 4 * H, N0])
 check("monotonic job: history, never gaps",
       len(by[("user", "mono")]["history"]) == 1
       and by[("user", "mono")]["gaps"] == [])

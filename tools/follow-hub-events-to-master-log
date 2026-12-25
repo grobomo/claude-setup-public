@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""follow-hub-events-to-master-log: copy new hub events into the master log (#2900, part of #1728).
+
+Usage: follow-hub-events-to-master-log        (run by hand; a clock job is later)
+Reads GET /events after the cursor (last hub event id done), writes each
+event once as part=hub through tools/master-log add, then moves the cursor
+(atomic file replace, after each event: a crash repeats at most one).
+Cursor: $MASTER_LOG_DIR (or $XDG_STATE_HOME/claude-setup/master-log)/hub-cursor.
+Hub: HUB_SOCKET and the token, as in modules/hub/client_env.py.
+Level 1 for every event (rules come later). pain/case events carry
+ev "origin=masterlog": the feedback guard (plan master-log.md, 6.x).
+Exit 0 ok, 1 hub or write failure (cursor kept), 2 bad usage.
+"""
+import importlib.machinery, importlib.util, json, os, sys
+
+R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(R, "modules", "hub"))
+sys.path.insert(0, os.path.join(R, "tools", "lib"))
+PAGE = 100
+
+
+def load_master_log():
+    p = os.path.join(R, "tools", "master-log")
+    spec = importlib.util.spec_from_loader("master_log", importlib.machinery.SourceFileLoader("master_log", p))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def cursor_path(ml):
+    return os.path.join(ml._dir(), "hub-cursor")
+
+
+def read_cursor(path):
+    try:
+        with open(path) as f:
+            return max(0, int(f.read().strip() or 0))
+    except (OSError, ValueError):
+        return 0
+
+
+def write_cursor(path, n):
+    fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write("%d\n" % n)
+    os.replace(path + ".tmp", path)
+
+
+def one(ml, e):
+    typ = str(e.get("type", "unknown"))
+    own = typ.split(".")[0] in ("pain", "case")
+    ev = "hub#%d" % e["id"] + (" origin=masterlog" if own else "")
+    msg = "%s by %s %s" % (typ, e.get("agent", ""), json.dumps(e.get("data", {}), sort_keys=True))
+    # subject is unique per event: master-log must not merge two hub events as repeats
+    ml.add("hub", typ, 1, "event-%d" % e["id"], msg, ev)
+
+
+def main(argv):
+    if len(argv) > 1:
+        sys.stderr.write("usage: follow-hub-events-to-master-log\n")
+        return 2
+    import client_env
+    from doing_hub_note import call
+    ml = load_master_log()
+    cp = cursor_path(ml)
+    after = read_cursor(cp)
+    sock, tok = client_env.socket_path(), client_env.token()
+    n = 0
+    while True:
+        evs = call(sock, "GET", "/events?after=%d&limit=%d" % (after, PAGE), tok).get("events", [])
+        for e in evs:
+            if e["id"] <= after:
+                continue
+            one(ml, e)
+            after = e["id"]
+            write_cursor(cp, after)
+            n += 1
+        if len(evs) < PAGE:
+            break
+    print("followed %d hub events, cursor %d" % (n, after))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv))
+    except Exception as e:
+        sys.stderr.write("follow-hub-events-to-master-log: %s: %s\n" % (type(e).__name__, e))
+        sys.exit(1)

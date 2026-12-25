@@ -21,6 +21,11 @@ Nothing here is live yet. The dirs, drop-in and responder installers run as root
 - `producers/`: one read-only script per sensor input; see the Producers section below and `producers/README.md`.
 - `sensors/`: one read-only check per pain kind (exit 0 = pain gone); see the Sensors section below and `sensors/README.md`.
 - `README.md`: this page.
+- `master_log_rules.py`: the master-log rules layer (#2893, plan wiki/plans/master-log.md Phase B). A pure library: an event in the plan's line format gives a level 0-4 and an action (drop, note, pain-low, pain-high, pain-critical, or repeat). Only a rule sets level 3-4; no rule caps at 1; `origin=masterlog` caps at 1 and never raises; one fingerprint within 10 min collapses into one repeat count (`flush()`). Levels 2-4 call `tools/pain-raise` (severity 1-3); it never opens cards. It does not touch the log file (the writer is `tools/master-log`).
+- `master-log-rules/`: one starter rules file per part (`jobs.json`, `cards.json`, `resources.json`, `alarms.json`, `hub.json`, `guard.json`, `leak.json`): kind pattern -> level, optional count threshold in a window, optional `expected` flag.
+- `apply-master-log-rules`: runs the rules layer on the real master log (#2931). Reads lines with seq above its cursor (`rules-runner.seq` in the master-log state dir) from `master.jsonl.1` and `master.jsonl`, skips `origin=masterlog`, raises levels 2-4 via `tools/pain-raise`, prints the repeat lines and a summary as JSON. `MASTER_LOG_OFF=1` or `--dry-run`: raises nothing, cursor still moves. No timer yet. Test: `python3 -I modules/pain/tests/test_apply_master_log_rules.py`.
+- `tests/test_master_log_rules.py`: fixtures for the 5 parts, the 100-failure flood, the feedback guard. Run: `python3 -I modules/pain/tests/test_master_log_rules.py`.
+- `tests/test_apply_master_log_rules.py`: runner tests (cursor, origin skip, kill switch, flood repeat lines). Run: `python3 -I modules/pain/tests/test_apply_master_log_rules.py`.
 - `producers/README.md`: one line per producer: the pain it feeds, when it runs, where its output goes (#2459).
 - `allowlist.txt`: the runbook names the responder may run; any other name is refused (case to `diagnosing`, signal `runbook_denied` to the self-pain spool).
 - `verify.py`: after a runbook the case is `verifying`; the kind's `sensor` (an executable in `PAIN_SENSOR_DIR`, exit 0 = pain gone) decides: cleared closes the case, anything else moves it to `diagnosing`. The runbook's exit code is ignored. A kind with `sensor` null stays in `verifying` (sensors: see below). With `PAIN_INPUTS_DIR` set (#2300), verify.py sets each sensor's `PAIN_*_FILE` to `INPUTS/<name>` and `PAIN_MEMINFO_FILE`, and refuses (not cleared, sensor not run) a file that is missing, older than its max age (`INPUT_FILES` in verify.py, same table as the plan) or dated in the future.
@@ -113,6 +118,16 @@ One line per tracked file. tests/test_readmes_name_their_parts.sh fails if one i
 
 Top level:
 - `catalog.json`: pain kinds, owners, runbooks, sensors, RCA table.
+- `master_log_rules.py`: master-log rules layer (level 0-4, action, de-dupe).
+- `apply-master-log-rules`: master-log rules runner (cursor, pain-raise, kill switch).
+- `master-log-rules/jobs.json`: starter rules for the jobs part.
+- `master-log-rules/cards.json`: starter rules for the cards part.
+- `master-log-rules/resources.json`: starter rules for the resources part.
+- `master-log-rules/alarms.json`: starter rules for the alarms part.
+- `master-log-rules/hub.json`: starter rules for the hub part.
+- `master-log-rules/guard.json`: security guard findings (level 2) and a findings-chain break (level 3), #2910.
+- `master-log-rules/leak.json`: leak scan findings (level 2, subject = repo) and a failed scan (level 3), #2924.
+- `tests/`: unit tests of the pain code (`tests/test_master_log_rules.py`).
 - `allowlist.txt`: runbook names the responder may run.
 - `responder.py`: hub client that claims a case and runs its runbook.
 - `runbook.py`: shared code of the runbook wrappers.
@@ -176,6 +191,7 @@ Sensors (`sensors/NAME`, exit 0 = pain gone; the first six are described above):
 - `sensors/hook-deny-repeat`: no repeated hook denial.
 - `sensors/idle-with-work`: no idle worker with work queued.
 - `sensors/main-red`: main is green.
+- `sensors/master-log-health`: the master log has no seq gap and no stuck spool.
 - `sensors/past-due`: no pending deadline past due.
 - `sensors/producer-heartbeat`: the inputs writer is alive.
 - `sensors/resource-oom`: memory is above the minimum.

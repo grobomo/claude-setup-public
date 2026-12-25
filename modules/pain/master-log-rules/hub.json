@@ -1,0 +1,8 @@
+{"part":"hub","rules":[
+{"kind":"hub.task","level":0},
+{"kind":"hub.lease","level":0},
+{"kind":"hub.lease_lost","level":2},
+{"kind":"hub.case","level":1},
+{"kind":"hub.pain","level":1},
+{"kind":"hub.down","level":4}
+]}

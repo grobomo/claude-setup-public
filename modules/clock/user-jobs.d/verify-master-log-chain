@@ -1,0 +1,17 @@
+#!/bin/bash
+# Clock user job (#2940, part of #1728): daily check of the master
+# log hash chain. master-log verify clean -> write nothing. Broken ->
+# one guard.chain_broken line (level 3) naming the first broken seq.
+# Always exits 0: a broken chain is reported through the master log,
+# not as a failed unit. flock -n keeps two runs from overlapping.
+set -e
+here=$(cd "$(dirname "$0")" && pwd)
+tool="$here/../../../tools/master-log"
+mkdir -p "$HOME/.cache"
+exec 9>"$HOME/.cache/verify-master-log-chain-run.lock"
+flock -n 9 || exit 0
+rc=0
+out=$(python3 -I "$tool" verify 2>&1) || rc=$?
+[ "$rc" = 0 ] && exit 0
+seq=$(printf '%s\n' "$out" | sed -n 's/.*broken at seq \([^:]*\):.*/\1/p;s/.*broken at line \([0-9]*\):.*/line \1/p' | head -1)
+python3 -I "$tool" add guard guard.chain_broken 3 master-log "first broken seq ${seq:-unknown}" || true

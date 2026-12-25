@@ -6,3 +6,4 @@ Description=Security checks failed
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/logger -p user.err -t security-checks-failed "a security check job failed hard; see journalctl --user -u security-checks"
+ExecStart=-%h/claude-setup/tools/master-log add jobs job.failed 1 security-checks.service 'unit failed'

@@ -12,7 +12,7 @@ Per job exit code: 0 = pass. 1 = finding (a card is already opened; not a failur
 - `run-security-checks.sh`: the runner. Exit 0 = every job passed or found something; exit 1 = at least one job failed hard. Jobs: cloud-cert, repo-fingerprints, token-inventory, leak-scan (last, slowest), renew-server-cert.
 - `install-security-checks.sh`: installs the units below into the user systemd dir and removes the old per-job timers. Prints the timer line = installed. `--dry-run` changes nothing. Refuses to run as root.
 - `security-checks.service`: oneshot that runs the runner. Fail = runner exit 1, which fires the unit below.
-- `security-checks-failed.service`: logs "a security check job failed hard" at error level (tag `security-checks-failed`). Seeing that line = a job failed.
+- `security-checks-failed.service`: logs "a security check job failed hard" at error level (tag `security-checks-failed`). Seeing that line = a job failed. It also writes a level 1 `jobs` line to the master log (`tools/master-log`, #2917).
 - `security-checks.timer`: daily, up to 1 h random delay, catches up after downtime.
 - `tests/`: holds `test_security_checks.sh`: tests the runner with fake jobs. Pass = exits 0 with no FAIL line.
 

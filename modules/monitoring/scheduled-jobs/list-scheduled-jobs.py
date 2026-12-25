@@ -278,18 +278,22 @@ def journal(scope, units, since, deadline):
 
 
 def runs_of(events):
-    """[(t, event, result)] oldest first -> [{at, ok, result}]: one
-    run per start; ok None while no end record is seen (running,
-    or the record is past the cut). Ends before any start skip.
-    A later failure beats ok (a simple service's "Started")."""
+    """[(t, event, result)] oldest first -> [{at, ok, result, end}]:
+    one run per start; ok and end None while no end record is seen
+    (running, or the record is past the cut). end: the time of the
+    run's last ok or failed record (#2877). Ends before any start
+    skip. A later failure beats ok (a simple service's "Started")."""
     runs = []
     for t, ev, res in events:
         if ev == "start":
-            runs.append({"at": t, "ok": None, "result": ""})
+            runs.append({"at": t, "ok": None, "result": "",
+                         "end": None})
         elif runs and ev == "failed":
-            runs[-1].update(ok=False, result=res or "failed")
-        elif runs and ev == "ok" and runs[-1]["ok"] is None:
-            runs[-1].update(ok=True, result="success")
+            runs[-1].update(ok=False, result=res or "failed", end=t)
+        elif runs and ev == "ok":
+            if runs[-1]["ok"] is None:
+                runs[-1].update(ok=True, result="success")
+            runs[-1]["end"] = t
     return runs
 
 
@@ -349,14 +353,19 @@ def report_label(starts, since, deadline):
     return out
 
 
-def gaps(job, starts, now, deadline):
+def gaps(job, runs, now, deadline):
     """Due times (OnCalendar, from systemd-analyze) with no start
-    within SLACK + jitter after them. Checked only from the first
+    within SLACK + jitter after them. `runs`: from runs_of. A due
+    time inside a run (started at or before it, ended after it - 5 s)
+    is no gap: systemd does not start a unit that is still active
+    (#2877). A run with no end yet covers only as the newest run, so
+    an old run whose end was lost hides nothing. Checked only from the first
     start seen (before it, the timer or the journal may not have
     existed) up to now - tolerance. Persistent timers: a later run
     is the catch-up, so only due times after the last run count.
     Monotonic timers drift with run length: never checked."""
     sp = job["specs"]
+    starts = [r["at"] for r in runs]
     if not sp["calendar"] or sp["monotonic"] or not starts:
         return []
     tol = SLACK + sp["random_sec"] + sp["accuracy_sec"]
@@ -372,6 +381,10 @@ def gaps(job, starts, now, deadline):
     for d in sorted(x for x in due if x < now - tol):
         if sp["persistent"] and starts[-1] >= d:
             continue  # caught up (or ran) later: not missed
+        k = bisect.bisect_right(starts, d) - 1  # last start <= d
+        if k >= 0 and (runs[k]["end"] is None and k == len(runs) - 1
+                       or (runs[k]["end"] or 0) > d - 5):
+            continue  # still running at d: systemd skips it
         i = bisect.bisect_left(starts, d - 5)  # clocks differ a bit
         if i == len(starts) or starts[i] > d + tol:
             out.append(d)
@@ -407,8 +420,7 @@ def history(jobs, now):
                 except (OSError, subprocess.SubprocessError) as e:
                     print(f"report jobs: {e}", file=sys.stderr)
             try:
-                j["gaps"] = gaps(j, [r["at"] for r in j["history"]],
-                                 now, deadline)
+                j["gaps"] = gaps(j, j["history"], now, deadline)
             except (ValueError, OSError,
                     subprocess.SubprocessError) as e:
                 print(f"gaps for {scope}/{j['job']}: {e}",

@@ -6,3 +6,8 @@ Description=A root login-alert job failed (claude-setup, #1862)
 Type=oneshot
 # Started by login-root-jobs.service OnFailure=. Puts the cause in the journal.
 ExecStart=/bin/sh -c 'echo "login-root-jobs.service failed: see journalctl -u login-root-jobs"'
+# #2920: a level 1 jobs line in the master log of the repo user. This
+# is a system unit and %h is always /root here (systemd.unit(5)), so
+# the installer's drop-in sets User=; systemd then sets $HOME to that
+# user's home (systemd.exec(5)). '-': a missing log never fails it.
+ExecStart=-/bin/sh -c 'exec "$HOME/claude-setup/tools/master-log" add jobs job.failed 1 login-root-jobs.service "unit failed"'

@@ -1,0 +1,7 @@
+{"part":"resources","rules":[
+{"kind":"resource.ram","level":1,"threshold":{"count":3,"window_s":3600,"level":2}},
+{"kind":"resource.swap","level":1,"threshold":{"count":3,"window_s":3600,"level":2}},
+{"kind":"resource.disk","level":1,"threshold":{"count":2,"window_s":3600,"level":2}},
+{"kind":"resource.disk_full","level":4},
+{"kind":"resource.oom","level":2,"threshold":{"count":3,"window_s":3600,"level":3}}
+]}

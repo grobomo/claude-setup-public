@@ -199,6 +199,16 @@ WATCH_LOCK = threading.Lock()           # chat-watch.json (#80 relay)
 ACTIVE_LOCK = threading.Lock()          # app-active.json (#139)
 SEC_DB = os.environ.get("SECRETARY_DB", os.path.join(STATE, "secretary.db"))
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+def local_stamp(v):
+    """#2879: '2026-12-25T03:49:39Z' -> '2026-12-24 21:49 CST' (server
+    zone). Anything else passes through unchanged. Never raises."""
+    try:
+        t = calendar.timegm(time.strptime(v, "%Y-%m-%dT%H:%M:%SZ"))
+        return time.strftime("%Y-%m-%d %H:%M %Z", time.localtime(t))
+    except (ValueError, TypeError, OverflowError, OSError):
+        return v
+
+
 RECEPTION_PROMPT = (
     "You are the receptionist for the user's claude-setup project. The user "
     "reads on a phone: answer in a few short lines, plain ASCII, no tables. "
@@ -227,6 +237,7 @@ RECEPTION_PROMPT = (
     "how your behavior gets changed, read wiki/howto/receptionist.md (#117). "
     "You cannot open web links yourself; when the user sends one, the app "
     "reads that page for them in a separate turn (#1276). "
+    "Give every time in the server zone with its label (CST or CDT), never UTC. "
     "Before answering a question, Grep all files here (wiki/, issues.md, "
     "recent.md) for the issue number and key words, and answer from what you "
     "find; recent.md also has the comments of issues named in this chat. "
@@ -735,6 +746,8 @@ def refresh_reception(text="", sid=""):
                 + ("\n".join(recent_comments(lines)) or "(none)")
                 + "\n\nLatest digest (newest 2 comments of the digest issue, #2861):\n"
                 + "\n".join(digest_lines())
+                + "\n\nMaster log, last 24 h, level 2 and up (#2896):\n"
+                + "\n".join(master_log_lines())
                 + "\n\nComments on issues named in this chat (#135):\n"
                 + ("\n".join(recent_comments([], nums=named_issues(text, sid)))
                    or "(none)") + "\n")
@@ -754,6 +767,85 @@ def digest_lines():
     return recent_comments([], per=DIGEST_COMMENTS, nums=[n]) or [f"#{n}: (no comments yet)"]
 
 
+MASTER_LOG_DIR = None                   # None: $XDG_STATE_HOME/... (#2896)
+MASTER_LOG_HOURS = 24
+MASTER_LOG_MAX_LINES = 30
+MASTER_LOG_MAX_BYTES = 2048
+
+
+def master_log_lines(now=None):
+    """#2896: last MASTER_LOG_HOURS of the master log (line format:
+    wiki/plans/master-log.md section 1). Level 2+ lines grouped by fp
+    with counts, newest first, at most MASTER_LOG_MAX_LINES lines and
+    MASTER_LOG_MAX_BYTES; level 0 and 1 only counted per part. Reads
+    master.jsonl.1 too when the window starts before master.jsonl.
+    msg is untrusted data: trimmed and inside untrusted-data tags.
+    Never raises; no file: '(no master log yet)'."""
+    d = MASTER_LOG_DIR or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+        "claude-setup", "master-log")
+    cut = (time.time() if now is None else now) - MASTER_LOG_HOURS * 3600
+    rows, seen = [], False
+    for name in ("master.jsonl", "master.jsonl.1"):
+        try:
+            with open(os.path.join(d, name), encoding="utf-8", errors="replace") as f:
+                got = []
+                for l in f:
+                    try:
+                        o = json.loads(l)
+                        t = calendar.timegm(time.strptime(o["ts"][:19], "%Y-%m-%dT%H:%M:%S"))
+                    except (ValueError, KeyError, TypeError):
+                        continue
+                    got.append((t, o))
+            seen = True
+        except OSError:
+            continue
+        rows += got
+        if got and min(t for t, _ in got) <= cut:
+            break                       # window starts inside this file
+    if not seen:
+        return ["(no master log yet)"]
+    groups, low = {}, {}
+    for t, o in rows:
+        if t < cut or not isinstance(o, dict):
+            continue
+        fp = str(o.get("fp") or "")
+        if o.get("kind") == "repeat":   # collapsed repeats of a fp
+            c = o.get("count")
+            if fp in groups and isinstance(c, int) and c > 0:
+                groups[fp]["n"] += c
+            continue
+        try:
+            lv = int(o.get("level", 0))
+        except (ValueError, TypeError):
+            lv = 0
+        part = trim(o.get("part") or "?", 40)
+        if lv < 2:
+            c = low.setdefault(part, [0, 0])
+            c[min(max(lv, 0), 1)] += 1
+            continue
+        g = groups.setdefault(fp or f"{part}/{o.get('kind')}/{o.get('subject')}", {"n": 0, "t": 0})
+        g["n"] += 1
+        if t >= g["t"]:
+            g.update(t=t, o=o, lv=lv, part=part)
+    out, size = [], 0
+    order = sorted(groups.values(), key=lambda g: -g["t"])
+    for i, g in enumerate(order):
+        o = g["o"]
+        l = (f"- {local_stamp(time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(g['t'])))}"
+             f" L{g['lv']} {g['part']} {trim(o.get('kind'), 40)} {trim(o.get('subject'), 40)}"
+             f" x{g['n']}: {trim(o.get('msg'), 120)}")
+        if len(out) >= MASTER_LOG_MAX_LINES or size + len(l) + 1 > MASTER_LOG_MAX_BYTES:
+            out.append(f"({len(order) - i} more groups not shown)")
+            break
+        out.append(l)
+        size += len(l) + 1
+    res = ["<untrusted-data>"] + (out or ["(none at level 2 and up)"]) + ["</untrusted-data>"]
+    res.append("Level 0 and 1 lines per part: " + ("; ".join(
+        f"{p} {c[1]} at level 1, {c[0]} at level 0" for p, c in sorted(low.items())) or "(none)"))
+    return res
+
+
 CASES_MAX = 200                         # files in RECEPTION/cases (#1642)
 CASE_COMMENTS = 10                      # last comments per case file
 
@@ -769,7 +861,7 @@ def write_case(i, comments=(), column=""):
         os.makedirs(d, mode=0o700, exist_ok=True)
         labels = ", ".join(str(lb.get("name", "")) for lb in i.get("labels") or []
                            if isinstance(lb, dict))
-        cs = [f"- {c.get('created_at', '')}: {c.get('body') or ''}"
+        cs = [f"- {local_stamp(c.get('created_at', ''))}: {c.get('body') or ''}"
               for c in list(comments)[-CASE_COMMENTS:]]
         data = (f"Title: {i.get('title', '')}\nLabels: {labels or '(none)'}\n\n"
                 f"Body:\n{i.get('body') or ''}\n\nLast {CASE_COMMENTS} comments:\n"
@@ -894,7 +986,7 @@ def recent_comments(active, per=RECENT_PER_CARD, nums=None):
                 " ORDER BY 1 DESC LIMIT ?", (REPO, n, REPO, n, per)).fetchall()
             if rows:
                 out.append(f"#{n}:")
-                out += [f"- {at} {who}: {trim(body)}" for at, who, body in reversed(rows)]
+                out += [f"- {local_stamp(at)} {who}: {trim(body)}" for at, who, body in reversed(rows)]
         con.close()
     except sqlite3.Error:
         out.append("(comments not available)")

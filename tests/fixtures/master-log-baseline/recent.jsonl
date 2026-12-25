@@ -1,0 +1,14 @@
+{"kind": "job.done", "level": 1, "part": "jobs", "subject": "x", "ts": "2026-12-20T11:10:00Z"}
+{"kind": "job.done", "level": 1, "part": "jobs", "subject": "x", "ts": "2026-12-20T11:15:00Z"}
+{"kind": "job.done", "level": 1, "part": "jobs", "subject": "x", "ts": "2026-12-20T11:20:00Z"}
+{"kind": "job.new", "level": 1, "part": "jobs", "subject": "x", "ts": "2026-12-20T11:30:00Z"}
+{"kind": "job.own", "level": 1, "origin": "masterlog", "part": "jobs", "subject": "x", "ts": "2026-12-20T11:40:00Z"}
+{"kind": "job.late", "level": 1, "part": "jobs", "subject": "x", "ts": "2026-12-20T11:10:00Z"}
+{"kind": "job.late", "level": 1, "part": "jobs", "subject": "x", "ts": "2026-12-20T11:11:00Z"}
+{"kind": "job.late", "level": 3, "part": "jobs", "subject": "x", "ts": "2026-12-20T11:12:00Z"}
+{"kind": "job.late", "level": 1, "part": "jobs", "subject": "x", "ts": "2026-12-20T11:13:00Z"}
+{"kind": "job.late", "level": 1, "part": "jobs", "subject": "x", "ts": "2026-12-20T11:14:00Z"}
+{"kind": "job.late", "level": 1, "part": "jobs", "subject": "x", "ts": "2026-12-20T11:15:00Z"}
+{"kind": "job.late", "level": 1, "part": "jobs", "subject": "x", "ts": "2026-12-20T11:16:00Z"}
+{"kind": "job.brandnew", "level": 3, "part": "jobs", "subject": "x", "ts": "2026-12-20T11:50:00Z"}
+{"kind": "job.done", "level": 1, "part": "jobs", "subject": "x", "ts": "2026-12-20T11:50:00Z"}

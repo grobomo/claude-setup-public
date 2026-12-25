@@ -24,12 +24,12 @@ public repo.
 - `post-ssh-logins.py`: reads sshd's journal since a cursor and posts one comment per run.
 - `install-ssh-login-alert.sh`: user installer: units and timer for the alert.
 - `login-alerts.service`, `login-alerts.timer`: the user units that run the alert every minute.
-- `login-alerts-failed.service`: started when `login-alerts.service` fails; leaves the cause for the health check.
+- `login-alerts-failed.service`: started when `login-alerts.service` fails; leaves the cause for the health check. It also writes a level 1 `jobs` line to the master log (`tools/master-log`, #2917).
 - `copy-sshd-accepted.py`: root job that copies only sshd "Accepted" lines to a file the alert can read.
 - `install-sshd-accepted-copy.sh`: root installer for the copier and the folded root timer.
 - `run-login-jobs`: runs several small jobs in order under one lock, from one timer and service.
 - `login-root-jobs.service`, `login-root-jobs.timer`: the root units (every 30 s) that run the copier and the WireGuard snapshot.
-- `login-root-jobs-failed.service`: started when `login-root-jobs.service` fails; writes the cause to the journal.
+- `login-root-jobs-failed.service`: started when `login-root-jobs.service` fails; writes the cause to the journal. It also writes a level 1 `jobs` line to the master log of USER (runs as USER via the installer's drop-in, #2920).
 - `check-login-root-jobs.sh`: read-only check that the root timer is active, after the root install.
 - `tests/`: offline tests for the scripts above.
 

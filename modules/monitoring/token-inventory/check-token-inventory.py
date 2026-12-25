@@ -19,6 +19,12 @@ Usage:
   --all:  print the full report, not just problems.
 Env: TOKEN_INVENTORY, CLAUDE_BIN, GH, WARN_DAYS (default 10),
      STATE_DIR, SCAN_ROOTS (colon list, relative to $HOME), NOW (test).
+Master log (#2922, part of #1728): one line per finding class to
+tools/master-log (part tokens): token.expiring at level 2 (expired or
+inside the warn window), token.unknown at level 1 (everything else).
+The message holds only a count and the inventory names of expiring
+rows, never a value. Best effort: a failing master-log changes nothing.
+Env MASTER_LOG_CMD replaces the command (tests).
 Exit: 0 no problems, 1 problems, 2 bad usage or no inventory.
 """
 import datetime as dt
@@ -152,6 +158,29 @@ def check(rows):
     return problems, info
 
 
+def master_log(problems):
+    """#2922: one line per finding class, best effort (like
+    check-disk-usage.py, #2908): any failure is swallowed."""
+    exp = [p for p in problems if re.search(r": (EXPIRED |expires \d)", p)]
+    other = [p for p in problems if p not in exp]
+    cmd = os.environ.get("MASTER_LOG_CMD") or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..", "..",
+        "tools", "master-log")
+    names = ", ".join(sorted({p.split(":")[0] for p in exp}))
+    for kind, level, found, msg in (
+            ("token.expiring", 2, exp, f"{len(exp)} token(s) expired or expiring: {names}"),
+            ("token.unknown", 1, other, f"{len(other)} token inventory problem(s), see the alert")):
+        if not found:
+            continue
+        try:
+            subprocess.run([cmd, "add", "tokens", kind, str(level), "inventory",
+                            msg[:200]], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=20)
+        except Exception:  # noqa: BLE001 -- logging is best effort
+            pass
+
+
 def post(target, problems):
     m = re.fullmatch(r"([\w.-]+/[\w.-]+)#(\d+)", target)
     if not m:
@@ -199,6 +228,7 @@ def main(argv):
             print(line)
     if not problems:
         print("token check: no problems")
+    master_log(problems)
     prc = post(target, problems) if target else 0
     if prc:
         return prc

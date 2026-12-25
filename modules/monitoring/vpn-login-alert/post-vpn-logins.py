@@ -101,6 +101,22 @@ def read_names(path):
     return names
 
 
+def master_log(kind, level, subject, msg):
+    """#2926: one master-log line, part login (pattern: activity_scan.py).
+    Best effort: a missing or failing writer changes nothing, not even the
+    exit code. Subject is a peer label, never a key or IP. No rules file."""
+    cmd = os.environ.get("MASTER_LOG_CMD") or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..", "..",
+        "tools", "master-log")
+    try:
+        subprocess.run([cmd, "add", "login", kind, str(level), subject,
+                        msg[:200]], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=20)
+    except Exception:  # noqa: BLE001 -- logging is best effort
+        pass
+
+
 def when(t):
     return time.strftime("%Y-%m-%d %H:%M %Z", time.localtime(t))
 
@@ -141,7 +157,7 @@ def main():
     rebuilt = note is not None  # every peer's last time = file mtime (cap)
     cap = old.pop("__rebuilt_at", 0)
 
-    logins = []
+    logins, labels = [], []
     for key, t in sorted(peers.items(), key=lambda kv: kv[1]):
         prev = cap if rebuilt else old.get(key, 0)
         if t == 0 or t <= prev:
@@ -154,6 +170,8 @@ def main():
         elif t - prev > away:
             h = (t - prev) / 3600
             logins.append(f"- {when(t)}: **{name}** connected (back after {h:.1f} h)")
+        if len(logins) > len(labels):  # this peer logged in (#2926)
+            labels.append(names.get(key, "unnamed-peer"))  # never a key
     if logins or note:
         n = len(logins)
         head = f"{note}. " if note else ""
@@ -171,7 +189,12 @@ def main():
         if r.returncode != 0:
             print(f"post-vpn-logins: post failed, will retry: {r.stderr.strip()[:200]}",
                   file=sys.stderr)
+            if logins:
+                master_log("login.post_failed", 1, "vpn-login-post",
+                           f"{len(logins)} VPN login alert(s) not posted; will retry")
             return 1
+        for lab in labels:
+            master_log("login.vpn", 1, lab, "VPN login posted")
         print(f"post-vpn-logins: posted {n} login(s)" + (" and the rebuild note" if note else ""))
     # keep peers that vanished from the snapshot (removed keys)
     old.update(peers)

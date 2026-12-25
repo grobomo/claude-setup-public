@@ -343,6 +343,14 @@ check "V2 other question still -> Waiting on user" 'grep -qx "move 81 Waiting on
 BOARD_CMD=$T/board $S say '#82' 'Plain note.' >/dev/null 2>&1
 check "V3 no marker -> board untouched" '[ ! -s "$T/board.log" ]'
 
+# #2874: a say repeating the open ask's marker is not a new ask: no board call
+BOARD_CMD=$T/board $S say "#183" "Pick a theme? <!-- ask: teal|plum -->" >/dev/null 2>&1
+: > "$T/board.log"
+out=$(BOARD_CMD=$T/board $S say '#183' 'Status note while open. <!-- ask: teal | Plum -->' 2>&1); rc=$?
+check "RP1 say repeating the open marker -> posted, no board call (#2874)" '[ $rc -eq 0 ] && [ ! -s "$T/board.log" ] && [ "$(rows 183 o/r)" = 2 ]'
+out=$(BOARD_CMD=$T/board $S say '#183' 'Changed my mind. <!-- ask: red|blue -->' 2>&1); rc=$?
+check "RP2 say with a NEW marker -> board move as today (#2874)" '[ $rc -eq 0 ] && grep -qx "move 183 Waiting on user" "$T/board.log"'
+
 # #2075: done takes the same path as say
 iid() { python3 -I -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT id FROM items WHERE gh_key=?",(sys.argv[2],)).fetchone()[0])' "$SECRETARY_DB" "$1"; }
 : > "$T/board.log"

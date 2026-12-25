@@ -109,6 +109,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `finish-deploy-requests`: after a good approval run, move cards out of Pending approval
 - `flag_retry.py`: retry a flagged card once when the flag is transient
 - `flow-line`: collect pipeline metrics and check the alarms
+- `follow-hub-events-to-master-log`: copy new hub events into the master log once each (cursor file; pain and case events get origin=masterlog; run by hand; #2900)
 - `gh-limit-check`: warn about GitHub rate limits
 - `gh_limit.py`: run gh with a call log and rate-limit backoff
 - `gh-shim/`: a stand-in `gh` for tests
@@ -136,10 +137,12 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `live-desk-prompt.md`: the prompt for the live issue desk
 - `local-tests.d/`: per-card configs mapping changed files to the local tests they need
 - `login-remote-worker`: set up and log in one worker account on a remote host
-- `log-memory-hogs`: record who uses memory when RAM or swap runs low
+- `log-memory-hogs`: record who uses memory when RAM or swap runs low Also adds a master-log line (resource.swap or resource.ram, #2909).
 - `log-server-change`: add one row to the server changelog repo
 - `major_digest_rules.py`: the rule table of what counts as a major event
 - `manager-off`: stop claude-wake from starting the manager for a while
+- `master-log`: the one writer of the master log (`add PART KIND LEVEL SUBJECT MSG [EV]`, jsonl, self-rotating; #2892)
+- `master-log-baseline`: learned baseline for the master log, shadow mode (#2894)
 - `mark-hub-late-read`: mark deadline-late hub messages read
 - `measure-batch-ratio`: the merge batch train's landed/built ratio as JSON
 - `measure-cards-with-pr`: cards moved to Now per hour and the share that opened a PR

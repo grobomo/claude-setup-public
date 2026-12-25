@@ -508,6 +508,7 @@ def cmd_activity(spec, report):
         log_append(k, n, d)
         print("%s %s: %s" % (k, n, scrub(d)))
     commit()
+    activity_scan.master_log_findings(found)  # #2910
     if not found:
         print("security-guard activity: nothing new")
     if found and report:
@@ -541,6 +542,8 @@ def cmd_check(anchor, report, chats=None, activity=None):
     rc, msg = verify_log()
     if rc:
         findings.append(("log-broken", "*", msg))
+    low = [f for f in act if f[0] == "activity"] if activity else []
+    activity_scan.master_log_findings(findings + low)  # #2910
     for k, n, d in findings:
         print("%s %s: %s" % (k, n, scrub(d)))
     if findings and report:

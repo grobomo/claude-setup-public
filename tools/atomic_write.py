@@ -14,7 +14,8 @@ error handling.
 - data: str (written as UTF-8 unless encoding= says otherwise) or
   bytes.
 - Permissions: like open(path, "w") for a new file (0666 minus the
-  umask); an existing file keeps its mode.
+  umask); an existing file keeps its mode. mode=0o600 (#2915) sets
+  exactly that mode, new or existing, whatever the umask.
 - Temp name: .NAME.PID.RANDOM.tmp, opened with O_EXCL, so two
   writers never share a temp file.
 
@@ -26,7 +27,7 @@ import os
 import stat
 
 
-def write_atomic(path, data, encoding="utf-8"):
+def write_atomic(path, data, encoding="utf-8", mode=None):
     if isinstance(data, str):
         data = data.encode(encoding)
     d, base = os.path.split(os.path.abspath(path))
@@ -34,10 +35,13 @@ def write_atomic(path, data, encoding="utf-8"):
                        % (base, os.getpid(), os.urandom(4).hex()))
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
     try:
-        try:
-            os.fchmod(fd, stat.S_IMODE(os.stat(path).st_mode))
-        except FileNotFoundError:
-            pass
+        if mode is not None:
+            os.fchmod(fd, mode)
+        else:
+            try:
+                os.fchmod(fd, stat.S_IMODE(os.stat(path).st_mode))
+            except FileNotFoundError:
+                pass
         view = memoryview(data)
         while view:
             view = view[os.write(fd, view):]

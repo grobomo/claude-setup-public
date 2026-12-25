@@ -15,6 +15,7 @@ Each line: file, the kind it checks, what exit 0 means.
 - `hook-deny-repeat` (hook_deny_repeat): no task is stuck on a repeated hook denial.
 - `idle-with-work` (idle_with_work): no worker slot is idle while work is queued.
 - `main-red` (main_red): the newest completed run on main did not fail.
+- `master-log-health` (master_log_health): master log seq has no gap and the spool is drained (MASTER_LOG_DIR).
 - `past-due` (past_due): no pending hub deadline is past due.
 - `producer-heartbeat` (producer_stale): the inputs writer touched its heartbeat recently (exit 2 = too old).
 - `resource-oom` (resource_oom): the host has enough free memory.

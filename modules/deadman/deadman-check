@@ -11,6 +11,8 @@ main host can see this check is alive (the watchdog's vps-alive).
 
 A backup-ok file older than 35 min is a second, separately latched alert (#1827).
 
+Master log (#2933): a peer going late writes alarm.peer_silent (level 2), its return alarm.cleared; best effort.
+
 Group watch (#2793): see check_group. GROUP_QUORUM=1 (#2816): see quorum_agrees. `--status` prints one line per peer; `--at EPOCH` sets "now".
 
 env: DEADMAN_RESTORE_CMD (text in that alert), DEADMAN_DIR, DEADMAN_CHANNELS (see channels.py), DEADMAN_CLOCK_FILE or
@@ -172,6 +174,17 @@ def quorum_agrees(directory, peers, status, me, name):
     return agree * 2 > len(obs)
 
 
+def master_log(kind, level, subject, line):
+    """#2933: one master-log line (part alarms), best effort: any failure is swallowed,
+    so the exit code and the push alerts never change. MASTER_LOG_CMD replaces the command (tests)."""
+    cmd = os.environ.get("MASTER_LOG_CMD") or os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "tools", "master-log")
+    try:
+        subprocess.run([cmd, "add", "alarms", kind, str(level), subject, line[:200]], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+    except Exception:  # noqa: BLE001 -- logging is best effort
+        pass
+
+
 def check_group(directory, chans, t):
     """Every peer has its own alert key group-down-NAME and its own latch (group-state/NAME.json).
     A peer is late when its last beat is older than its GRACE_MIN; never beat = not an outage.
@@ -207,9 +220,11 @@ def check_group(directory, chans, t):
             mins = (t - last_beat(directory, name)) // 60
             st = {"open": True, "sent": sender, "kind": "alert", "pending": [c.name for c in chans] if sender else [],
                   "text": "DEADMAN: group node %s is quiet: no beat for %d min" % (name, mins)}
+            master_log("alarm.peer_silent", 2, key, "peer %s silent: no beat for %d min" % (name, mins))
         elif status[name] == "ok" and st["open"]:
             st = {"open": False, "sent": False, "kind": "recovered", "text": "DEADMAN: group node %s beats again" % name,
                   "pending": [c.name for c in chans] if st["sent"] else []}
+            master_log("alarm.cleared", 1, key, "cleared: peer %s beats again" % name)
         if st["pending"]:
             res = channels.deliver(chans, st["kind"], st["text"], key, only=set(st["pending"]), topic="group-" + name)
             for cname, err in res.items():

@@ -71,6 +71,7 @@ Backup size on the VPS: not measured yet (needs the VPS; step 7).
 - The send has a hard timeout (`SHIP_TIMEOUT`, default 120 s); the whole process group is killed.
 - env: `HUB_DB`, `VPS_HOST`, `SHIP_SSH_KEY`, `SHIP_SEND_CMD` (tests: a directory transport), `SHIP_DIR`, `SHIP_CLOCK_FILE`.
 - Tests: `tests/restore/test_ship_backup.py`, and `tests/restore/test_ssh_forced_command.sh` (a real sshd on a high port with a test key; skips with a SKIP line if sshd is missing).
+- `tests/`, e.g. `tests/test_preflight_failed_master_log.sh`: restore-preflight-failed writes a master-log jobs line.
 
 ## Other files
 

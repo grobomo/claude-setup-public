@@ -15,7 +15,7 @@ Nothing is installed (see Units and status), so start with the tests and one pas
 
 - `dispatch.py`: one pass over the ready tasks, then exit. Claims a lease and starts `run-task`.
 - `limiter.py`: may a run start now? Checks slots, free RAM, GitHub calls left. Says admit, wait or refuse.
-- `run-task`: runs ONE claimed task once: run dir, brief, `claude`, outcome.
+- `run-task`: runs ONE claimed task once: run dir, brief, `claude`, outcome. Writes `job.started`, then `job.done` or `job.failed` (exit 143, timeout, bad handoff) to `tools/master-log` (part jobs, subject ROLE:TASK); best effort, never changes the exit code (#2938).
 - `brief.py`: builds the brief text for a run (pure function, fixed section order).
 - `heartbeat.py`: thread that renews the lease and writes the bell file for a run.
 - `outcome.py`: turns the handoff into a journal entry, pain and messages, then completes or releases the lease.

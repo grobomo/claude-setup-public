@@ -20,6 +20,11 @@ installed) is no alarm.
 Env: REPO or GITHUB_REPOSITORY, MAX_AGE_MIN, GH (default gh), NOW (tests),
 NOTIFY_LOGIN (optional: @mentioned and assigned, so the phone gets a
 push; the workflow passes github.repository_owner, never stored here).
+Master log (#2921, part of #1728): when the server-down alert opens, one
+line goes to tools/master-log (part heartbeat, kind heartbeat.missing,
+level 2); when it closes, one at level 1. Best effort: a missing or
+failing master-log changes nothing (exit code included). Env
+MASTER_LOG_CMD replaces the command (tests).
 Plan: wiki/plans/heartbeat.md (card #46).
 """
 import json, os, re, subprocess, sys, time
@@ -35,6 +40,21 @@ NOW = int(os.environ.get("NOW") or time.time())
 WHO = os.environ.get("NOTIFY_LOGIN", "").strip()
 MANAGER_MARK = "<!-- manager-session-alarm -->"  # check-manager-session.py
 TAG = "[L4 heartbeat]"  # #434: own speaker tag (board tag L4 heartbeat)
+
+
+def master_log(level, mins, msg):
+    """#2921: one master-log line, best effort (like check-disk-usage):
+    any failure is swallowed."""
+    cmd = os.environ.get("MASTER_LOG_CMD") or os.path.join(
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
+            os.path.realpath(__file__))))), "tools", "master-log")
+    try:
+        subprocess.run([cmd, "add", "heartbeat", "heartbeat.missing",
+                        str(level), "server", f"{msg} ({mins} min)"],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=20)
+    except Exception:  # noqa: BLE001 -- logging is best effort
+        pass
 
 
 def api(path, *args):
@@ -123,12 +143,14 @@ def main():
                       + (f" cc @{WHO}" if WHO else ""),
                 "-f", "labels[]=server-down",
                 *(["-f", f"assignees[]={WHO}"] if WHO else []))
+        master_log(2, mins, "no heartbeat")
         print(f"stale ({mins} min): opened alert #{a['number']}")
         return
     for al in alerts:
         api(f"repos/{REPO}/issues/{al['number']}/comments", "-X", "POST",
             "-f", f"body={TAG} Heartbeat is back ({mins} min old). Closing.")
         api(f"repos/{REPO}/issues/{al['number']}", "-X", "PATCH", "-f", "state=closed")
+        master_log(1, mins, "heartbeat is back")
         print(f"fresh: closed alert #{al['number']}")
     print(f"ok: heartbeat {mins} min old")
 

@@ -79,8 +79,10 @@ def setup(repo):
                  "[claude] tools/canary posts tokens here; "
                  "a reply naming the token must come in time.")
         n = url.rstrip("/").rsplit("/", 1)[-1]
-    os.makedirs(CONF, exist_ok=True)
-    write_atomic(ENV, "CANARY_REPO=%s\nCANARY_ISSUE=%s\n" % (repo, n))
+    os.makedirs(CONF, mode=0o700, exist_ok=True)
+    os.chmod(CONF, 0o700)  # an older folder may be 755 (#2915)
+    write_atomic(ENV, "CANARY_REPO=%s\nCANARY_ISSUE=%s\n" % (repo, n),
+                 mode=0o600)
     print("canary issue: #%s" % n)
 
 
@@ -94,7 +96,8 @@ def post(minutes):
     cid = gh("api", "repos/%s/issues/%s/comments" % (repo, n),
              "-f", "body=" + body, "--jq", ".id")
     write_atomic(LAST, json.dumps({"token": tok, "posted": t,
-                                   "due": due, "comment": cid}))
+                                   "due": due, "comment": cid}),
+                 mode=0o600)
     print("posted: %s\ndue:    %s" % (tok, iso(due)))
 
 

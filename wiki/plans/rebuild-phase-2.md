@@ -142,7 +142,7 @@ Size: each step aims under about 400 changed lines (the grader's limit, wiki/wor
 - Open: the second deadman channel (ntfy recommended, needs a rule 6 review and a secret). Manager to confirm on #1728; step 3 builds all backends so the pick does not block the code.
 - Open: where the VPS token and forced-command key come from (master question 3 already approves a token; the key is new).
 - Open: `tools/deadline` is not on main yet (#1730 in flight); step 6 waits for it and may move to the join days.
-- Open: Reddit not checked (no access); community advice on dead-man's-switch services is untested here: see Sources.
+- Community check (#2883): Reddit: reader returned nothing (no summary was posted on the PR, so there is no community opinion from Reddit to cite). Stack Exchange: three web searches found no Server Fault or Unix and Linux thread; the results were vendor guides and blog posts (weak evidence), which agree with this plan's design: ping only after the work succeeds, alert on a missing ping after period plus grace, and keep the watcher on a different host. See "Community and existing projects" under Sources.
 
 ## Sources
 
@@ -160,3 +160,18 @@ Size: each step aims under about 400 changed lines (the grader's limit, wiki/wor
 - Python os.rename and fsync (atomic file replace): https://docs.python.org/3/library/os.html#os.replace
 - flock(1): https://man7.org/linux/man-pages/man1/flock.1.html
 - Kubernetes leases: https://kubernetes.io/docs/concepts/architecture/leases/
+
+### Community and existing projects (#2883)
+
+Community opinion and vendor guides, not official docs:
+- Better Stack, cron heartbeat guide (ping on success, period from the schedule plus grace): https://betterstack.com/community/guides/monitoring/cron-job-heartbeat-monitoring/
+- OnlineOrNot, cron job monitoring guide (alert on absence of a ping): https://onlineornot.com/cron-job-monitoring-guide
+- Stack Exchange: no matching thread found by web search (2026-12-24).
+
+Existing projects (web search "dead man's switch heartbeat monitor github"; rule 6 review not done, nothing installed or planned for install):
+- deadcheck (Go, alerts through outside services so its own host can fail): https://github.com/adamdecaf/deadcheck
+- notdeadyet (Go daemon, alarm when an endpoint stops being polled): https://github.com/MarcusWichelmann/notdeadyet
+- dms (command-line switch, postponed by HTTP PUT): https://github.com/xmidt-org/dms
+- cloudflare-worker-deadman-switch (off-host watcher, Pushover alert): https://github.com/dep-sys/cloudflare-worker-deadman-switch
+- GitHub topic list: https://github.com/topics/deadman
+These confirm the pattern; step 3 still builds its own small sender because the watcher side is the VPS and ntfy already in the plan.

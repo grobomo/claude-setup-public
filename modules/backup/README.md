@@ -47,3 +47,7 @@ bash test_maintain_backup_repo.sh
 bash test_verify_backup_restore.sh
 bash test_log_network_traffic.sh
 ```
+
+## Master log (#2934, part of #1728)
+
+`restic/backup-claude-state.sh` and `config-snapshot/save-personal-configs.py` end with one master-log line (part `jobs`): `job.done` (level 1) or `job.failed` (level 2), covered by `jobs.json`. Best effort; exit codes are unchanged. Restic exit 3 (some files unreadable, snapshot made) counts as done. A snapshot `--dry-run` writes nothing.

@@ -1,0 +1,2 @@
+# Sudo log summary breakdown (#2878): pinned by wiki/queue/2878.steps.
+/usr/local/sbin/claude-summarize-sudo-log

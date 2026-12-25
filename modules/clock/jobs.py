@@ -7,7 +7,7 @@ Drop-dir JOBS_DIR holds, per job, an executable NAME and a manifest NAME.json:
   the first tick at or after HH:MM in tz (default: system zone), at most once
   a day (stamp STATE_DIR/NAME.day holds the last run date). at + every: refused.
 Optional "memory_max": "600M" (#2604): the job runs in a transient scope with that
-cap (systemd-run --scope -q -p MemoryMax=600M, plus --user in the user clock).
+cap (systemd-run --scope -q -p MemoryMax=600M -p MemorySwapMax=100M, plus --user in the user clock).
 Value: digits with an optional K, M, G or T suffix. Without the key the job runs as before.
 The tick counter lives in STATE_DIR/ticks (one integer). A job is due when
 counter % every == 0. Due jobs run side by side, at most max_parallel at once
@@ -18,7 +18,7 @@ held by a previous run raises one pain signal and never stops the other jobs.
 usage: jobs.py --list-jobs | --run-due
 env: HUB_SOCK, CLOCK_JOBS_DIR, CLOCK_STATE_DIR, CLOCK_PARALLEL
 """
-import concurrent.futures, contextlib, datetime, fcntl, json, os, re, subprocess, sys
+import concurrent.futures, contextlib, datetime, fcntl, json, os, re, subprocess, sys, time
 from zoneinfo import ZoneInfo
 
 DEFAULT_TIMEOUT = 60
@@ -75,7 +75,32 @@ def next_tick(state_dir):
     with open(tmp, "w") as f:
         f.write("%d\n" % n)
     os.replace(tmp, p)
+    _note_gap(p + ".ts")
     return n
+
+
+GAP_S = 2 * 15 * 60  # more than two 15 min ticks missed -> job.gap
+
+
+def _note_gap(ts_path, now=None):
+    """Store this tick's wall time; write one job.gap line when the last
+    tick was more than GAP_S ago (#2937, part of #1728). No ts file or a
+    bad one writes nothing. Best effort: never fails a tick."""
+    now = time.time() if now is None else now
+    try:
+        try:
+            with open(ts_path) as f:
+                last = float(f.read().strip())
+        except (OSError, ValueError):
+            last = None
+        tmp = ts_path + ".tmp"
+        with open(tmp, "w") as f:
+            f.write("%d\n" % now)
+        os.replace(tmp, ts_path)
+        if last is not None and now - last > GAP_S:
+            _mlog("job.gap", "clock", "%d min since last tick" % ((now - last) // 60), 2)
+    except Exception:
+        pass
 
 
 def _pain(hub, name, tick_no, why):
@@ -88,12 +113,32 @@ def _pain(hub, name, tick_no, why):
         pass
 
 
+MASTER_LOG = os.environ.get("CLOCK_MASTER_LOG") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools", "master-log")
+
+
+def _mlog(kind, name, msg, level=1):
+    """Best effort master-log event (#2897, part of #1728): part=jobs,
+    subject=job name. Any error (tool missing, broken, disk) is ignored:
+    the master log must never fail a job."""
+    try:
+        import importlib.machinery, importlib.util
+        loader = importlib.machinery.SourceFileLoader("master_log", MASTER_LOG)
+        spec = importlib.util.spec_from_loader("master_log", loader)
+        mod = importlib.util.module_from_spec(spec)
+        loader.exec_module(mod)
+        mod.add("jobs", kind, level, name, msg)
+    except (Exception, SystemExit):  # a broken tool may sys.exit on load
+        pass
+
+
 def job_command(job, user_scope=False):
-    """argv for a job: its path, wrapped in a capped scope when memory_max is set (#2604)."""
+    """argv for a job: its path, wrapped in a capped scope (MemoryMax and MemorySwapMax=100M) when memory_max is set (#2604, #2873)."""
     if not job.get("memory_max"):
         return [job["path"]]
     return ["systemd-run"] + (["--user"] if user_scope else []) + [
-        "--scope", "-q", "-p", "MemoryMax=" + job["memory_max"], job["path"]]
+        "--scope", "-q", "-p", "MemoryMax=" + job["memory_max"],
+        "-p", "MemorySwapMax=100M", job["path"]]
 
 
 def run_job(job, state_dir, hub, tick_no, user_scope=False):
@@ -109,20 +154,26 @@ def run_job(job, state_dir, hub, tick_no, user_scope=False):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             _pain(hub, name, tick_no, "previous run still holds the lock, skipped")
+            _mlog("job.late", name, "previous run still holds the lock, skipped", 2)
             return "locked"
+        _mlog("job.started", name, "started (tick %d)" % tick_no)
         try:
             r = subprocess.run(job_command(job, user_scope), timeout=job["timeout"], stdin=subprocess.DEVNULL,
                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         except subprocess.TimeoutExpired:
             _pain(hub, name, tick_no, "timed out after %gs" % job["timeout"])
+            _mlog("job.failed", name, "timed out after %gs" % job["timeout"], 2)
             return "timeout"
         except Exception as e:  # cannot exec, etc.
             _pain(hub, name, tick_no, "could not run: %s" % e)
+            _mlog("job.failed", name, "could not run: %s" % e, 2)
             return "failed"
         if r.returncode != 0:
             tail = r.stderr.decode("utf-8", "replace").strip()[-200:]
             _pain(hub, name, tick_no, "exit %d. %s" % (r.returncode, tail))
+            _mlog("job.failed", name, "exit %d. %s" % (r.returncode, tail), 2)
             return "failed"
+        _mlog("job.done", name, "ok")
         return "ok"
     finally:
         lock.close()
