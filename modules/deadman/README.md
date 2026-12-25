@@ -6,16 +6,18 @@ Plan: wiki/plans/rebuild-phase-2.md, sections 4 and "Phases" step 3. Stdlib Pyth
 ## Parts
 - `deadman-ping`: main host, sends a ping or a failure.
 - `deadman-record`: VPS forced command, stores one ping line.
-- `pod-beat`: pod node, sends a beat to every other peer over ssh (#1728).
-- `github-beat`: pod node, run after `pod-beat`: edits this node's own GitHub comment to `beat NAME AT` (PATCH issues/comments/ID, #2828). Config, untracked: `~/.config/claude-setup/github-beat` (env `POD_GITHUB_BEAT`), one line `TOKEN_FILE OWNER/REPO COMMENT_ID`; NAME is `POD_SELF`. Token and HTTP come from `channels.py`, so a 401/403 prints the same check-the-token hint. No config: exit 0, no call. A failure: one stderr line, exit 1.
-- `github/`: the scheduled GitHub check (#2829): a workflow template (`pod-watch.yml.template`, not installed) runs `check-beat-comments.py` every 15 min and opens an alert issue for a node whose beat comment is older than 45 min; see its README. It finds a node's comment by the `<!-- beat:NAME -->` marker, so `github-beat` must keep it (known gap in wiki/howto/set-up-watch-group-github.md).
-- `pod-peers.example`: sample peers file for `pod-beat` (copy it, untracked). File order is the alert order: the first live VPS alerts. The main host (POD_MAIN) only beats and never takes the alerter role for another node (deadman-check), so list it last.
-- Quorum (#2816, off by default): set `POD_QUORUM=1` for `deadman-check` and `pod-beat` on every node, all at once (an older `deadman-record` refuses the longer beat line). With 3+ nodes besides the main host, a peer is alerted only when a majority of the other nodes see it late: each beat carries the sender's late list (`beat AT late=b,c`, kept in `pod/NAME.json`), so a node with a broken network, which sees every peer late, raises nothing. Cost: if most nodes really fail at once, the last one left stays silent. With fewer nodes the setting is ignored.
-- `pod-beat.service.draft`: draft user unit that runs the pod beat, apart from the checker unit (#2819). Not installed.
-- `pod-beat.timer.draft`: draft user timer, beats every 5 min (#2819). Not installed.
-- `pod-check.service.draft`: draft user unit that runs the pod check loop, the check before the beat (#2832). Not installed.
-- `pod-check.timer.draft`: draft user timer for the check loop (#2832). Not installed.
-- `check-pod-peers`: warns (exit 1, one stderr line) when the peers file is missing, empty, has a bad line or lacks POD_SELF; else prints `peers: N (names)` (#2803).
+- `pod-beat`: old name of `group-beat` (#2850), a wrapper that maps POD_* env and runs it; see decision 0209.
+- `check-pod-peers`: old name of `check-group-peers` (#2850), a wrapper like `pod-beat`.
+- `group-beat`: group node, sends a beat to every other peer over ssh (#1728).
+- `github-beat`: group node, run after `group-beat`: edits this node's own GitHub comment to `beat NAME AT` (PATCH issues/comments/ID, #2828). Config, untracked: `~/.config/claude-setup/github-beat` (env `GROUP_GITHUB_BEAT`), one line `TOKEN_FILE OWNER/REPO COMMENT_ID`; NAME is `GROUP_SELF`. Token and HTTP come from `channels.py`, so a 401/403 prints the same check-the-token hint. No config: exit 0, no call. A failure: one stderr line, exit 1.
+- `github/`: the scheduled GitHub check (#2829): a workflow template (`group-watch.yml.template`, not installed) runs `check-beat-comments.py` every 15 min and opens an alert issue for a node whose beat comment is older than 45 min; see its README. It finds a node's comment by the `<!-- beat:NAME -->` marker, so `github-beat` must keep it (known gap in wiki/howto/set-up-watch-group-github.md).
+- `group-peers.example`: sample peers file for `group-beat` (copy it, untracked). File order is the alert order: the first live VPS alerts. The main host (GROUP_MAIN) only beats and never takes the alerter role for another node (deadman-check), so list it last.
+- Quorum (#2816, off by default): set `GROUP_QUORUM=1` for `deadman-check` and `group-beat` on every node, all at once (an older `deadman-record` refuses the longer beat line). With 3+ nodes besides the main host, a peer is alerted only when a majority of the other nodes see it late: each beat carries the sender's late list (`beat AT late=b,c`, kept in `group/NAME.json`), so a node with a broken network, which sees every peer late, raises nothing. Cost: if most nodes really fail at once, the last one left stays silent. With fewer nodes the setting is ignored.
+- `group-beat.service.draft`: draft user unit that runs the group beat, apart from the checker unit (#2819). Not installed.
+- `group-beat.timer.draft`: draft user timer, beats every 5 min (#2819). Not installed.
+- `group-check.service.draft`: draft user unit that runs the group check loop, the check before the beat (#2832). Not installed.
+- `group-check.timer.draft`: draft user timer for the check loop (#2832). Not installed.
+- `check-group-peers`: warns (exit 1, one stderr line) when the peers file is missing, empty, has a bad line or lacks GROUP_SELF; else prints `peers: N (names)` (#2803).
 - `deadman-subs-record`: VPS forced command, stores the push subscriptions.
 - `deadman-check`: VPS timer job, alerts or recovers.
 - `channels.py`: the alert backends (file, webpush, github, hc).
@@ -65,7 +67,7 @@ One interface, `Channel.send(kind, text, key, topic=None)`. Four backends (file,
 
 Example (one line in the unit): `DEADMAN_CHANNELS=file:/var/lib/deadman/out,hc:/home/U/.config/deadman/hc-url,github:/home/U/.config/deadman/gh-token:OWNER/REPO`.
 
-`file:DIR` writes a file per alert. `webpush:SUBS_FILE:KEY_FILE` (the deadman's push, decision 0171) sends one Web Push per alert and per recovered to the home-screen app, from the VPS: SUBS_FILE is a copy of the app's `push-subs.json`, KEY_FILE the VAPID private key (both mode 0600). It reuses the comms app's encrypt and VAPID code (`modules/comms-app/deadline_push.py`). A 404/410 reply (dead subscription) is reported as the send error; the file is left alone. `github:TOKEN_FILE:OWNER/REPO` opens one issue per key (a hidden marker in the body stops a retry opening a twin); recovered comments and closes it. It uses the REST API through urllib, base `DEADMAN_GITHUB_API` (default `https://api.github.com`). `hc:` (the hosted check) was removed (#2790, pod-watch decision): an entry starting with `hc:` is refused with one stderr line and `deadman-check` exits 2; it is never dropped silently.
+`file:DIR` writes a file per alert. `webpush:SUBS_FILE:KEY_FILE` (the deadman's push, decision 0171) sends one Web Push per alert and per recovered to the home-screen app, from the VPS: SUBS_FILE is a copy of the app's `push-subs.json`, KEY_FILE the VAPID private key (both mode 0600). It reuses the comms app's encrypt and VAPID code (`modules/comms-app/deadline_push.py`). A 404/410 reply (dead subscription) is reported as the send error; the file is left alone. `github:TOKEN_FILE:OWNER/REPO` opens one issue per key (a hidden marker in the body stops a retry opening a twin); recovered comments and closes it. It uses the REST API through urllib, base `DEADMAN_GITHUB_API` (default `https://api.github.com`). `hc:` (the hosted check) was removed (#2790, group-watch decision): an entry starting with `hc:` is refused with one stderr line and `deadman-check` exits 2; it is never dropped silently.
 
 `ntfy:` was removed (decision 0171): a spec with it fails with an error, it is never skipped.
 

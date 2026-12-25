@@ -1,3 +1,0 @@
-#!/bin/bash
-# pod-two-down (#2793): see drive.py.
-exec python3 -I "$HARNESS_DIR/scenarios/pod-two-down/drive.py"

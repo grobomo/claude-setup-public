@@ -9,17 +9,17 @@
 # Exit: 0 ok, 1 broken (with the cause), 77 podman/image missing.
 set -u
 img=${1:-localhost/claude-harness:1755}
-pod=${CHECK_PODMAN:-podman}
-command -v "$pod" >/dev/null ||
+ctr=${CHECK_PODMAN:-podman}
+command -v "$ctr" >/dev/null ||
   { echo "skip check-container-exec: podman not installed"; exit 77; }
-"$pod" image exists "$img" ||
+"$ctr" image exists "$img" ||
   { echo "skip check-container-exec: no image $img"; exit 77; }
 d=$(mktemp -d) || exit 1
 trap 'rm -rf "$d"' EXIT
 chmod 755 "$d"
 printf '#!/bin/sh\necho container-exec-ok\n' >"$d/probe"
 chmod 755 "$d/probe"
-out=$(timeout 120 "$pod" run --rm --network none \
+out=$(timeout 120 "$ctr" run --rm --network none \
   -v "$d:/probe:ro" "$img" /probe/probe 2>&1)
 if [ "$out" = container-exec-ok ]; then
   echo "ok check-container-exec: podman runs mounted scripts"

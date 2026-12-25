@@ -34,7 +34,7 @@ def set_beats(**ages):
 def run():
     S["calls"].clear()
     env = dict(os.environ, GITHUB_TOKEN="t", GITHUB_REPOSITORY="o/r", BEAT_ISSUE="1",
-               GITHUB_API="http://127.0.0.1:%d" % srv.server_port, POD_WATCH_NOW=str(T0))
+               GITHUB_API="http://127.0.0.1:%d" % srv.server_port, GROUP_WATCH_NOW=str(T0))
     r = subprocess.run([sys.executable, "-I", "modules/deadman/github/check-beat-comments.py"],
                        env=env, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
@@ -48,17 +48,17 @@ def check(name, ok):
 set_beats(a=5, b=10, c=44)
 run(); check("all fresh: no alert", open_n() == 0 and not S["calls"])
 set_beats(a=5, b=60, c=10)
-run(); check("one stale: one alert", open_n() == 1 and "pod-b" in S["issues"][0]["body"])
+run(); check("one stale: one alert", open_n() == 1 and "group-b" in S["issues"][0]["body"])
 run(); check("second run: no duplicate", len(S["issues"]) == 1 and not S["calls"])
 set_beats(a=5, b=6, c=10)
 run(); check("recovery closes", open_n() == 0)
 set_beats(a=50, b=60, c=100)
-run(); check("all stale: one pod-all", open_n() == 1 and "pod-all" in S["issues"][-1]["body"])
+run(); check("all stale: one group-all", open_n() == 1 and "group-all" in S["issues"][-1]["body"])
 run(); check("all stale twice: no duplicate", len(S["issues"]) == 2)
 set_beats(a=1, b=2, c=3)
-run(); check("pod recovers", open_n() == 0)
+run(); check("group recovers", open_n() == 0)
 d = "modules/deadman/github/"
-tpl = open(d + "pod-watch.yml.template").read()
+tpl = open(d + "group-watch.yml.template").read()
 rd = open(d + "README.md").read()
 m = re.search(r"python3 -I (\S+)", tpl)
 check("template script path is in README copy step",

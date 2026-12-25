@@ -1,0 +1,11 @@
+# Draft (#2819): not installed. Copy to
+# ~/.config/systemd/user/group-beat.timer
+[Unit]
+Description=Group watch: beat every 5 minutes
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target

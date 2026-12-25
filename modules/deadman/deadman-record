@@ -10,10 +10,10 @@ record pings.
 
 stdin line:  ping STATE AT     STATE ok|fail|repair-ok, AT integer hub seconds
              vps-ok AT         the VPS check is alive (kept on the main host)
-             beat AT           (only with --from NAME) a pod peer is alive:
-                               pod/NAME.json {from_at, at}; NAME is [a-z0-9-]{1,32}
+             beat AT           (only with --from NAME) a group peer is alive:
+                               group/NAME.json {from_at, at}; NAME is [a-z0-9-]{1,32}
              beat AT late=N1,N2  same, plus the names the sender sees late
-                               (`late=` empty = none; POD_QUORUM, #2816): `late` list
+                               (`late=` empty = none; GROUP_QUORUM, #2816): `late` list
 --from NAME comes only from the forced command in authorized_keys, never stdin.
 env DEADMAN_DIR (default ~/deadman). Files: ping.json {at, state, failed},
 vps-last-ok. A fail latches `failed`; only repair-ok (or the manual file
@@ -39,8 +39,8 @@ def record(directory, line, sender=None):
             if not m:
                 return False
             rec["late"] = m.group(1).split(",") if m.group(1) else []
-        os.makedirs(os.path.join(directory, "pod"), exist_ok=True)
-        write_atomic(os.path.join(directory, "pod", sender + ".json"), json.dumps(rec))
+        os.makedirs(os.path.join(directory, "group"), exist_ok=True)
+        write_atomic(os.path.join(directory, "group", sender + ".json"), json.dumps(rec))
         return True
     os.makedirs(directory, exist_ok=True)
     if len(parts) == 3 and parts[0] == "ping" and parts[1] in STATES and parts[2].isdigit():

@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""create-group-beat-comments (#2838, part of #1728): make the group-watch
+beat comments for steps 1 and 2 of wiki/howto/set-up-watch-group-github.md.
+
+    tools/create-group-beat-comments TOKEN_FILE OWNER/REPO ISSUE NODE...
+
+ISSUE is an issue number, or a title: the open or closed issue with
+exactly that title (created when there is none). For each NODE the
+issue must hold one comment with the marker '<!-- beat:NODE -->'
+(what check-beat-comments.py looks for). A missing one is created
+(one POST); an existing one is only reported. Idempotent. Prints
+'NAME COMMENT_ID' per node (stdout). Post it with the token of the
+account the node will use: only the author can edit a comment.
+
+GITHUB_API_URL (default https://api.github.com) lets tests use a fake
+server. TOKEN_FILE must be mode 0600 and yours (channels.read_secret).
+Any failure: one stderr line, exit 1; a 401 or 403 says 'check the
+token'. The token is never printed.
+"""
+import json, os, re, sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)),
+                                "..", "modules", "deadman"))
+import channels  # noqa: E402
+
+
+def pages(call, url):
+    """All items of a paginated list (100 per page)."""
+    out, n = [], 1
+    while True:
+        got = call("GET", "%s%sper_page=100&page=%d" % (url, "&" if "?" in url else "?", n))
+        out += got or []
+        if not got or len(got) < 100:
+            return out
+        n += 1
+
+
+def main(argv):
+    if len(argv) < 5:
+        print("usage: create-group-beat-comments TOKEN_FILE OWNER/REPO ISSUE NODE...",
+              file=sys.stderr)
+        return 2
+    token_file, repo, issue = argv[1:4]
+    nodes = argv[4:]
+    try:
+        if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
+            raise RuntimeError("bad OWNER/REPO: %s" % repo)
+        for n in nodes:
+            if not re.fullmatch(r"[a-z0-9-]{1,32}", n):
+                raise RuntimeError("bad node name: %s" % n)
+        if len(set(nodes)) != len(nodes):
+            raise RuntimeError("duplicate node name")
+        token = channels.read_secret(token_file)
+        api = (os.environ.get("GITHUB_API_URL") or "https://api.github.com").rstrip("/")
+        hdr = {"Authorization": "Bearer " + token,
+               "Accept": "application/vnd.github+json",
+               "Content-Type": "application/json", "User-Agent": "group-watch"}
+
+        def call(method, url, data=None):
+            body = json.dumps(data).encode() if data is not None else None
+            return channels.http(method, api + url, hdr, body, token)
+
+        base = "/repos/" + repo
+        if issue.isdigit():
+            num = int(issue)
+        else:
+            found = [i for i in pages(call, base + "/issues?state=all")
+                     if i.get("title") == issue and "pull_request" not in i]
+            if found:
+                num = found[0]["number"]
+            else:
+                num = call("POST", base + "/issues", {"title": issue})["number"]
+                print("created issue #%d" % num, file=sys.stderr)
+        url = "%s/issues/%d/comments" % (base, num)
+        comments = pages(call, url)
+        for n in nodes:
+            pat = re.compile(r"<!--\s*beat:%s\s*-->" % re.escape(n))
+            have = [c for c in comments if pat.search(c.get("body") or "")]
+            if have:
+                cid = have[0]["id"]
+            else:
+                cid = call("POST", url, {"body": "<!-- beat:%s -->\nbeat %s" % (n, n)})["id"]
+            print("%s %s" % (n, cid))
+    except (OSError, RuntimeError, KeyError, TypeError, ValueError) as e:
+        print("create-group-beat-comments: %s" % e, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -84,7 +84,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `close-duplicate-hub-cases`: close repeated open hub cases (dry run by default)
 - `collect-deploy-evidence`: one evidence file for a deploy card
 - `count-transcript-friction`: count hook blocks and error streaks in transcripts
-- `create-pod-beat-comments`: make the pod-watch beat comments, one per node (#2838)
+- `create-group-beat-comments`: make the group-watch beat comments, one per node (#2838)
 - `cut-release`: plan or tag a release
 - `cutover`: read or flip the per-pair cut-over switch
 - `deadline`: add, finish and list manager deadlines; tick sends alerts

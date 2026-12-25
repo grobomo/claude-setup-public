@@ -1,0 +1,15 @@
+# Draft: not installed, copy to ~/.config/systemd/user/
+# group-check.service (#2832). Check loop: deadman-check,
+# then group-beat (beat after check, plans/watch-group.md AN).
+[Unit]
+Description=Group watch: check peers, then beat
+
+[Service]
+Type=oneshot
+# Same env file as group-beat.service.
+EnvironmentFile=%h/.config/claude-setup/group-beat.env
+WorkingDirectory=%h/claude-setup/modules/deadman
+ExecStart=/usr/bin/python3 -I deadman-check
+# "-" so a failed check still sends the beat.
+ExecStart=-/usr/bin/python3 -I group-beat
+TimeoutStartSec=180
