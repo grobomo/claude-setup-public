@@ -1,0 +1,5 @@
+# Re-sync the root maint runner copy (#3094, part of #1728)
+# Installs the repo runner into /usr/local/lib/claude-maint (root:root 0755), same as install-claude-maintenance.sh does. No script runs: the file is only copied.
+# Why: #918 reports install-claude-maintenance.sh --check-copies failing: the root copy differs from the repo; it lacks the #2985 line that writes maintenance.failed level 2 to the master log.
+# Check after: sh modules/system/maintenance/install-claude-maintenance.sh --check-copies prints nothing and exits 0. Undo: a steps file that copies the runner from the commit before #2985.
+gsu-file modules/system/maintenance/run-maintenance-while-claude-stopped.sh /usr/local/lib/claude-maint/run-maintenance-while-claude-stopped.sh df3170ca9fd7210bd20f72557d41a4a7dfc8d0242c355d020612105289d4b846
