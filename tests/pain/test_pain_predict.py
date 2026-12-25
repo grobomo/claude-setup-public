@@ -53,7 +53,7 @@ class Predict(unittest.TestCase):
         r = self.run_p(self.days(range(1, 11)), "2026-12-11")
         self.assertIn("expected=%.4f" % (lv + tr), r.stdout)
         self.assertEqual(len(self.lines()), 1)
-        self.assertTrue(self.lines()[0].startswith("add|pain|predict.merged_prs|0|2026-12-11|"))
+        self.assertTrue(self.lines()[0].startswith("add|pain|predict.merged_prs|1|2026-12-11|"))
 
     def test_day_itself_ignored(self):
         a = self.run_p(self.days(range(1, 6)), "2026-12-06").stdout

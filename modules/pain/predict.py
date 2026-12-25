@@ -10,7 +10,7 @@ never zero. holt.expected then gives the forecast, never below the floor.
 floor, spread_lo, spread_hi come from catalog.json "predict.<signal>".
 No floor: exit 2, one stderr line, nothing written.
 Writes one line via $MASTER_LOG_CMD (default tools/master-log): part pain,
-kind predict.<signal>, level 0, subject = day. Test knob: PAIN_CATALOG.
+kind predict.<signal>, level 1 (the pain.json rule gives the kind level 0, so it is dropped), subject = day. Test knob: PAIN_CATALOG.
 """
 import argparse, json, os, subprocess, sys
 
@@ -73,7 +73,7 @@ def main():
     msg = "day=%s expected=%.4f floor=%g spread=%.4f" % (a.day, exp, floor, spread)
     cmd = os.environ.get("MASTER_LOG_CMD") or os.path.join(HERE, "..", "..", "tools", "master-log")
     try:
-        subprocess.run([cmd, "add", "pain", "predict." + a.signal, "0", a.day, msg],
+        subprocess.run([cmd, "add", "pain", "predict." + a.signal, "1", a.day, msg],
                        stdin=subprocess.DEVNULL, timeout=20, check=True)
     except (OSError, subprocess.SubprocessError) as e:
         die("master-log failed: %s" % e)
