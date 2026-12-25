@@ -1,5 +1,5 @@
 # Set up pod watch on a new node
-<!-- Index: Set up pod watch on a new node || peers file, forced-command key, beat unit apart from the checker, first beat (#2804, part of #1728) -->
+<!-- Index: Set up pod watch on a new node || peers file, forced-command key, beat unit apart from the checker, first beat, check-pod-peers, quorum (#2804, #2827, part of #1728) -->
 
 Each node beats to every other node and checks theirs. Plan: [pod-watch.md](../plans/pod-watch.md), failure list: [pod-choke-points.md](../plans/pod-choke-points.md). Parts: modules/deadman/README.md. Installing is a manager step (units, ssh keys). Nothing here needs more than your own user, except where it says so. Placeholders only: `USERSERVER`, `203.0.113.5`, `node-a`.
 
@@ -26,6 +26,28 @@ node-b USERSERVER 20
 In a real file `USERSERVER` is `USER@203.0.113.5` for that node. NAME is `[a-z0-9-]`, 1 to 32 characters (modules/deadman/deadman-record). GRACE_MIN is the minutes of silence before an alert (modules/deadman/deadman-check, `pod_peers`).
 
 Set `POD_SELF` to this node's NAME in the env file of both units (step 4). `pod-beat` skips that name; `deadman-check` never alerts about it.
+
+## 1b. Check the peers file on each node
+Source: modules/deadman/check-pod-peers (#2803, #2823).
+
+`pod-beat` exits 0 in silence when the file is missing, so run this on each node after step 1 (and again after any edit). It reads the same file as the units (`POD_PEERS`, default `~/.config/claude-setup/pod-peers`) and parses it with `deadman-check`'s own `pod_peers()`.
+
+```
+export POD_SELF=node-a
+python3 -I \
+  modules/deadman/check-pod-peers
+echo $?
+```
+
+Expected: exit 0 and one line, `peers: N (a, b, c)`, for example `peers: 2 (node-a, node-b)`. N must be the number of nodes you listed, on every node.
+
+On a problem it prints one line on stderr, starting `check-pod-peers: `, and exits 1. PATH is the peers file path:
+
+- Missing file: `check-pod-peers: no peers file at PATH (pod-beat would beat to nobody)`. Do step 1, or set `POD_PEERS`.
+- Empty file (only blank and `#` lines): `check-pod-peers: peers file PATH is empty (pod-beat would beat to nobody)`.
+- Duplicate peer: `check-pod-peers: duplicate peer: NAME`. Two lines have the same NAME; remove one.
+- Bad or repeated line: `check-pod-peers: peers file PATH: K of N lines are bad or repeated`. A line was dropped: it does not have exactly three fields, or its GRACE_MIN is not a whole number. Fix the K lines.
+- POD_SELF not listed: `check-pod-peers: POD_SELF 'node-a' is not in PATH`. `POD_SELF` is unset or is not a NAME in the file; the quotes show what it was.
 
 ## 2. A key for beats (sender side)
 Source: modules/deadman/pod-beat (`ssh -T -o BatchMode=yes`).
@@ -113,6 +135,20 @@ node-b 1 ok
 States: `ok` (a beat inside GRACE_MIN), `late` (silent longer, an alert follows), `never` (no beat yet: not an outage, a fresh node does not alert). The line for the main host (`POD_MAIN`, default `main`) is read from its ping.
 
 If a peer stays `never`: wrong NAME in the `--from` option (the beat lands under the wrong name), no peers file on the sender, or the beat unit is not running.
+
+## Optional: turn the quorum on
+Source: modules/deadman/deadman-check (`quorum_on`, `quorum_agrees`), modules/deadman/pod-beat, modules/deadman/README.md (#2816).
+
+Off by default. With it on, a node is alerted about a peer only when a majority of the other nodes also see that peer late, so one node with a broken network (which sees every peer late) raises nothing. It needs 3 or more nodes besides the main host; with fewer the setting is ignored.
+
+The variable is `POD_QUORUM`, and only the exact value `1` turns it on. Add `POD_QUORUM=1` to the env file of both units (the checker env file and `pod-beat.env`, step 4) on every node, all at once: it makes the beat line longer (`beat AT late=b,c`) and an older `deadman-record` refuses that. Then restart the units:
+
+```
+systemctl --user restart \
+  pod-beat.timer deadman-check.timer
+```
+
+Cost: if most nodes really fail at once, the last one left stays silent. Check: `grep -n POD_QUORUM modules/deadman/deadman-check modules/deadman/pod-beat`.
 
 ## Done when
 Every node shows every peer `ok` in `--status`. Stop `pod-beat.timer` on one node for longer than its GRACE_MIN: the others show it `late` and exactly one of them alerts (the first in file order that is a live VPS node; the main host never takes the alerter role, so it goes last in the file). Start it again: they show `ok` and one "beats again" note goes out. Do this once, then leave it.
