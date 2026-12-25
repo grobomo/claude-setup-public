@@ -2,7 +2,7 @@
 <!-- Index: Pod choke points || shared parts where one failure silences the pod -->
 Topics: deploy-and-services
 
-Status: proposed, 2026-12-24. Docs only; nothing is installed or changed. Part of #1728. Seed: the "Later" list of [pod-watch](pod-watch.md). Decision: [0207](../decisions/0207-pod-watch-no-hosted-service.md).
+Status: proposed, 2026-12-24; entry 3 fix built (#2803, #2823), entry 6 fix built (#2816). Docs only; nothing is installed or changed. Part of #1728. Seed: the "Later" list of [pod-watch](pod-watch.md). Decision: [0207](../decisions/0207-pod-watch-no-hosted-service.md).
 
 ## Goal
 List every part all pod nodes share where one failure silences the whole pod: nobody alerts although a node is down. Each entry has five fields: the part, what fails, what the pod sees, an owner role, and a fix or an accepted risk with the reason. Roles: manager (installs, keys, config), worker (code and tests), user (accounts, phones).
@@ -33,7 +33,7 @@ List every part all pod nodes share where one failure silences the whole pod: no
 - What fails: a node has a missing, old or wrong file. `pod-beat` with no file exits 0 and sends nothing; a peer missing from the file never gets beats.
 - What the pod sees: nothing at the sender (exit 0 is silent). Receivers see the beat file age through `check_pod` (entry 8); a peer that never beat is `never`, not an outage (`pod_status`, `check_pod` docstring). A node that sends to nobody looks dead to everyone.
 - Owner: manager.
-- Fix (planned, not built): a worker card for a check that prints the peer count and warns on an empty file. Until then the first-install test is "each peer has a fresh `pod/NAME.json`".
+- Fix (built, #2803): `modules/deadman/check-pod-peers` prints the peer count and warns on an empty file; #2823 added the refusal of a duplicate peer name. The first-install test "each peer has a fresh `pod/NAME.json`" still holds.
 
 ### 4. Key copy step
 - Part: the forced-command ssh key line in each receiver's `authorized_keys` (modules/deadman/README.md, "Forced-command key").
@@ -54,7 +54,7 @@ List every part all pod nodes share where one failure silences the whole pod: no
 - What fails: the node cannot reach any peer or channel.
 - What the pod sees: that node sees every peer as down and would raise a false alarm, and its own alert cannot leave. The peers see it go quiet and alert (the designed case).
 - Owner: worker (quorum code), manager (a third node).
-- Fix: quorum check, planned for 3 or more nodes: alert only when a majority agrees (pod-watch.md, Later). With two nodes there is no majority; the "both down" limit is accepted until a third node exists (decision 0207, Why).
+- Fix (built, #2816): the quorum check in `modules/deadman/deadman-check` (`quorum_agrees`, `POD_QUORUM=1`, 3 or more nodes): alert only when a majority agrees. With two nodes there is no majority; the "both down" limit is accepted until a third node exists (decision 0207, Why).
 
 ### 7. State directory
 - Part: `DEADMAN_DIR` (default `~/deadman`) on each receiver: `ping.json`, `pod/`, `alert-state.json` (modules/deadman/deadman-record, deadman-check).
@@ -81,10 +81,10 @@ List every part all pod nodes share where one failure silences the whole pod: no
 - Tested: by tests/deadman/test_pod_three_nodes_drill.py (#2821). Node c stops beating: after 35 min exactly one live node (the first in file order, never the main host) alerts once, and c recovers once on its next beat. Then node a's checker stops while its beat goes on: no alert about a or b.
 
 ## Phases
-No buildable steps: this is an analysis. Entry 8 is built (#2793); a worker card for entry 3 is the manager's call (see Open).
+No buildable steps: this is an analysis. Entry 8 is built (#2793); entry 3 is built too (#2803, #2823).
 
 ## Open
-- Entry 3 needs a worker card; the manager decides whether to file it.
+- Nothing open on entry 3.
 
 ## Sources
 - modules/deadman/README.md, deadman-check, deadman-record, deadman-ping, pod-beat, pod-peers.example, channels.py
