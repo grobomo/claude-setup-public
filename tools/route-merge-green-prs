@@ -534,11 +534,20 @@ def manager_section(body):
     return section_of(body, r"(needs the manager|manager step)\b", 2)
 
 
+# #3050: a path (a word with "/") or a file suffix, or a repo-file word.
+REPO_FILE = re.compile(
+    r"\w/\w|\w\.(?:py|sh|md|json|ya?ml|conf|txt|toml|js|html)\b"
+    r"|\b(?:decision|lesson|README|docstring|test)s?\b", re.I)
+
+
 def code_fixes(text):
     """#949: the Fixes: items of a saved review that still matter after
     the merge. An item whose first sentence names the "PR body" (stat
     block, lesson line, evidence wording) is dropped: the body of a
-    merged PR no longer matters. Unsure items are kept."""
+    merged PR no longer matters. #3050: not when that sentence also
+    names a repo file (a path, a file suffix) or one of decision,
+    lesson, README, docstring, test: the file still needs the change.
+    Unsure items are kept."""
     lines = (text or "").splitlines()
     if "Fixes:" not in lines:
         return []
@@ -548,7 +557,8 @@ def code_fixes(text):
         if not m:
             break
         first = re.split(r"\.\s", m.group(1), maxsplit=1)[0]
-        if not re.search(r"\bPR body\b", first, re.I):
+        if (not re.search(r"\bPR body\b", first, re.I)
+                or REPO_FILE.search(first)):
             out.append(m.group(1))
     return out
 
