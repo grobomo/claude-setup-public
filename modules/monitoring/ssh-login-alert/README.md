@@ -24,7 +24,7 @@ public repo.
 - `post-ssh-logins.py`: reads sshd's journal since a cursor and posts one comment per run.
 - `install-ssh-login-alert.sh`: user installer: units and timer for the alert.
 - `login-alerts.service`, `login-alerts.timer`: the user units that run the alert every minute.
-- `login-alerts-failed.service`: started when `login-alerts.service` fails; leaves the cause for the health check.
+- `login-alerts-failed.service`: started when `login-alerts.service` fails; leaves the cause for the health check. It also writes a level 1 `jobs` line to the master log (`tools/master-log`, #2917).
 - `copy-sshd-accepted.py`: root job that copies only sshd "Accepted" lines to a file the alert can read.
 - `install-sshd-accepted-copy.sh`: root installer for the copier and the folded root timer.
 - `run-login-jobs`: runs several small jobs in order under one lock, from one timer and service.
