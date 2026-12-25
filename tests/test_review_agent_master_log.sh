@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2034  # rc is read in eval strings
 # Tests for the master-log lines of brief-manager-pr (#2971, part of #1728).
 # Fake gh, git, claude, secretary; MASTER_LOG_DIR in a temp dir.
 set -u
@@ -8,7 +9,7 @@ T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 pass=0 fail=0
 t() { if eval "$2"; then echo "ok   $1"; pass=$((pass+1)); else echo "FAIL $1"; fail=$((fail+1)); fi; }
-export STATE_DIR=$T/st PACE_CMD= BRIEF_REPO=o/r REVIEW_DIR=$T/rev
+export STATE_DIR=$T/st PACE_CMD='' BRIEF_REPO=o/r REVIEW_DIR=$T/rev
 export MASTER_LOG_DIR=$T/ml MASTER_LOG_JOURNAL=0
 A=$T/st/review-agent
 LOG=$T/ml/master.jsonl
