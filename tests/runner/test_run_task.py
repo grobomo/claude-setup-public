@@ -155,6 +155,20 @@ class RunTask(unittest.TestCase):
         self.assertIn("demo task", brief)
         self.assertTrue(os.path.exists(os.path.join(self.t, "run", "bell.json")))
 
+    def test_brief_has_last_handoff_and_state(self):
+        for t, b in [("handoff", {"summary": "SUMX"}),
+                     ("session_state", {"text": "STATEY"})]:
+            self.hub("POST", "/journal", {"task": self.task, "type": t, "body": b})
+        self.run_task(self.handoff("continue"))
+        b = rd(os.path.join(self.t, "run", "brief.txt"))
+        self.assertIn("Handoff: SUMX", b)
+        self.assertIn("SESSION_STATE: STATEY", b)
+
+    def test_brief_without_handoff_says_none(self):
+        self.run_task(self.handoff("continue"))
+        b = rd(os.path.join(self.t, "run", "brief.txt"))
+        self.assertIn("Handoff: (none)\nSESSION_STATE: (none)", b)
+
     def test_continue_releases(self):
         rc, out, err = self.run_task(self.handoff("continue"))
         self.assertEqual(rc, 0, err)
