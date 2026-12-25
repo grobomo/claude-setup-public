@@ -33,6 +33,7 @@ distinct line is kept once, sorted by time. Written atomically.
 Default path: STATE/phase5-events.jsonl (STATE = $STATE_DIR or
 ~/.local/state/claude-setup); $PHASE5_EVENTS overrides it.
 """
+import bisect
 import calendar
 import json
 import os
@@ -149,6 +150,29 @@ def _iso(t):
         return None
 
 
+def _items_by_issue(c):
+    """{(issue, repo or ''): sorted created texts}, read in one SELECT (#3039).
+    Replaces one MIN(created) query per ask: items.issue has no index, so
+    each of those scanned the whole table (13k asks: > 60 s)."""
+    by = {}
+    for issue, repo, created in c.execute(
+            "SELECT issue, COALESCE(repo,''), created FROM items"
+            " WHERE issue IS NOT NULL AND typeof(created)='text'"
+            " ORDER BY 1, 2, 3"):
+        by.setdefault((issue, repo), []).append(created)
+    return by
+
+
+def _first_after(by, issue, repo, created):
+    """Same as SELECT MIN(created) FROM items WHERE issue=? AND created>?
+    AND COALESCE(repo,'')=COALESCE(?,''), from the _items_by_issue map."""
+    if issue is None or not isinstance(created, str):
+        return None
+    rows = by.get((issue, repo or ""), [])
+    i = bisect.bisect_right(rows, created)
+    return rows[i] if i < len(rows) else None
+
+
 def from_secretary_db(db_path):
     """reply_sent, user_wait, user_done events; [] if there is no DB."""
     if not db_path or not os.path.exists(db_path):
@@ -161,6 +185,7 @@ def from_secretary_db(db_path):
         body = "body" if "body" in cols else "NULL"
         rcol = "repo" if "repo" in cols else "NULL"  # v1 queues: no repo
         pr = public_repo()
+        later = None  # read on the first ask: old dbs have no items.issue
         for iid, created, closed, kind, repo, text in c.execute(
                 "SELECT id, created, closed_at, kind, %s, %s FROM items WHERE kind IN (%s)"
                 " ORDER BY id" % (rcol, body, q), USER_KINDS).fetchall():
@@ -185,10 +210,10 @@ def from_secretary_db(db_path):
             elif "<!-- ask:" in (body or ""):
                 k = "o%d" % oid
                 out.append({"type": "ask_wait", "at": at, "data": {"item": k}})
-                r = c.execute("SELECT MIN(created) FROM items WHERE issue=? AND created>?"
-                              " AND COALESCE(repo,'')=COALESCE(?,'')",
-                              (issue, created, repo)).fetchone()
-                done = _iso(r[0]) if r and r[0] else None
+                if later is None:
+                    later = _items_by_issue(c)
+                first = _first_after(later, issue, repo, created)
+                done = _iso(first) if first else None
                 if done is not None:
                     out.append({"type": "ask_done", "at": max(done, at), "data": {"item": k}})
     finally:

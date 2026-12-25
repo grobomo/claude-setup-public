@@ -277,6 +277,75 @@ class T(unittest.TestCase):
         self.assertIn("phase5-export-events", r.stderr)
 
 
+class AskOnePassTest(unittest.TestCase):
+    """#3039: asks are matched to items in one read, same as the old query."""
+
+    def setUp(self):
+        import random
+        import sqlite3
+        self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d)
+        self.db = os.path.join(self.d, "secretary.db")
+        c = sqlite3.connect(self.db)
+        c.executescript("""
+        CREATE TABLE items(id INTEGER PRIMARY KEY, issue INTEGER, created TEXT, repo TEXT,
+          kind TEXT DEFAULT 'comment', closed_at TEXT);
+        CREATE TABLE outbox(id INTEGER PRIMARY KEY, item INTEGER, issue INTEGER,
+          body TEXT, created TEXT, sent_at TEXT, repo TEXT);""")
+        rnd = random.Random(3039)
+        repos = ["a", "b", None, ""]
+        for i in range(1, 400):  # items over 6 issues, 4 repos (NULL and '' match)
+            c.execute("INSERT INTO items VALUES(?,?,?,?,'alert',NULL)",
+                      (i, rnd.choice([1, 2, 3, 4, 5, None]),
+                       iso(T0 + rnd.randrange(0, 2000)), rnd.choice(repos)))
+        for o in range(1, 300):  # asks, some at the same second as an item
+            c.execute("INSERT INTO outbox VALUES(?,NULL,?,'q <!-- ask: ok -->',?,?,?)",
+                      (o, rnd.choice([1, 2, 3, 4, 6, None]),
+                       iso(T0 + rnd.randrange(0, 2000)), iso(T0 + 2000), rnd.choice(repos)))
+        c.commit()
+        c.close()
+
+    def old_ask_done(self):
+        """Reference: the per-ask query before #3039."""
+        import sqlite3
+        c = sqlite3.connect(self.db)
+        out = []
+        for oid, issue, created, repo in c.execute(
+                "SELECT id, issue, created, repo FROM outbox ORDER BY id").fetchall():
+            r = c.execute("SELECT MIN(created) FROM items WHERE issue=? AND created>?"
+                          " AND COALESCE(repo,'')=COALESCE(?,'')",
+                          (issue, created, repo)).fetchone()
+            if r and r[0]:
+                out.append({"type": "ask_done", "at": max(x._iso(r[0]), T0 + 2000),
+                            "data": {"item": "o%d" % oid}})
+        c.close()
+        return out
+
+    def test_same_events_as_old_query(self):
+        got = [e for e in x.from_secretary_db(self.db) if e["type"] == "ask_done"]
+        want = self.old_ask_done()
+        self.assertGreater(len(want), 50)
+        self.assertLess(len(want), 299)  # some asks have no later item
+        self.assertEqual(got, want)
+
+    def test_fixed_number_of_selects(self):
+        import sqlite3
+        real = sqlite3.connect
+        seen = []
+
+        def spy(*a, **k):
+            c = real(*a, **k)
+            c.set_trace_callback(seen.append)
+            return c
+        sqlite3.connect = spy
+        try:
+            x.from_secretary_db(self.db)
+        finally:
+            sqlite3.connect = real
+        sel = [s for s in seen if s.lstrip().upper().startswith("SELECT")]
+        self.assertLessEqual(len(sel), 3, sel[:5])
+
+
 class HubMapTest(unittest.TestCase):
     """Cutover flips and hub events become measure types (#3034)."""
 
