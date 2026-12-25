@@ -20,6 +20,7 @@ import urllib.error
 import urllib.request
 
 KEY = "<!-- deadman-key:%s -->"
+NODE_NAME = re.compile(r"[a-z][a-z0-9-]{0,15}")  # #2849: a bad name never goes into an alert on GitHub
 
 
 def call(method, url, token, obj=None):
@@ -53,7 +54,7 @@ def beats(comments):
     out = {}
     for c in comments:
         m = re.search(r"<!-- beat:([A-Za-z0-9_.-]+) -->", c.get("body") or "")
-        if m:
+        if m and NODE_NAME.fullmatch(m.group(1)):
             out[m.group(1)] = max(out.get(m.group(1), 0), epoch(c["updated_at"]))
     return out
 
@@ -77,7 +78,7 @@ def main():
     open_keys = {}
     for it in pages(base + "?state=open", token):
         m = re.search(r"<!-- deadman-key:(pod-[A-Za-z0-9_.-]+) -->", it.get("body") or "")
-        if m and "pull_request" not in it:
+        if m and "pull_request" not in it and (m.group(1) == "pod-all" or NODE_NAME.fullmatch(m.group(1)[4:])):
             open_keys.setdefault(m.group(1), it["number"])
     for key, text in sorted(want.items()):
         if key not in open_keys:

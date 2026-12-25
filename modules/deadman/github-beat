@@ -15,6 +15,8 @@ import json, os, re, sys, time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import channels  # noqa: E402
 
+NODE_NAME = re.compile(r"[a-z][a-z0-9-]{0,15}")  # #2849: names reach GitHub
+
 
 def config(path):
     try:
@@ -40,8 +42,8 @@ def main():
             return 0
         token_file, repo, cid = cfg
         name = os.environ.get("POD_SELF", "")
-        if not re.fullmatch(r"[a-z0-9-]{1,32}", name):
-            raise RuntimeError("POD_SELF missing or bad")
+        if not NODE_NAME.fullmatch(name):
+            raise RuntimeError("POD_SELF missing or bad (want a short label like n1, #2849)")
         token = channels.read_secret(token_file)
         api = os.environ.get("DEADMAN_GITHUB_API", "https://api.github.com").rstrip("/")
         hdr = {"Authorization": "Bearer " + token,
