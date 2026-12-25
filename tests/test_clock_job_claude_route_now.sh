@@ -1,6 +1,6 @@
 #!/bin/bash
-# Test for the clock fast-lane job claude-route-now (#2609): manifest every 1
-# with a timeout inside the lane budget, the job loads claude-wake.env as
+# Test for the clock fast-lane job claude-route-now (#2609, #3053): manifest every 1
+# with timeout <=10 (a launcher of a transient unit), the job loads claude-wake.env as
 # KEY=VALUE (never sourced), caps the pass, runs route-if-run-ended once;
 # old units gone, retired, and not installed.
 D=$(cd "$(dirname "$0")/.." && pwd)
@@ -10,12 +10,11 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 P=0; F=0
 chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1))
   else echo "FAIL  $1"; F=$((F+1)); fi; }
-chk "manifest: every 1, timeout <=160, no at" \
-  "python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m[\"every\"]==1 and m[\"timeout\"]<=160 and \"at\" not in m else 1)' '$J/claude-route-now.json'"
+chk "manifest: every 1, timeout <=10, no at" \
+  "python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m[\"every\"]==1 and m[\"timeout\"]<=10 and \"at\" not in m else 1)' '$J/claude-route-now.json'"
 chk "job is executable" "[ -x '$J/claude-route-now' ]"
 chk "line 2 names the card" "sed -n 2p '$J/claude-route-now' | grep -q '^# Clock user job (#[0-9]*): '"
 chk "no loop or sleep around the pass" "! grep -Eq '^[[:space:]]*(for|sleep)' '$J/claude-route-now'"
-chk "cap below manifest timeout" "c=\$(grep -o 'ROUTE_NOW_CAP:-[0-9]*' '$J/claude-route-now' | cut -d- -f2); [ \"\$c\" -lt 160 ]"
 chk "target exists" "[ -f '$D/tools/route-if-run-ended' ]"
 chk "old units gone" "[ ! -e '$CW/claude-route-now.timer' ] && [ ! -e '$CW/claude-route-now.service' ]"
 chk "old unit in retired-units.d" "grep -q '^claude-route-now clock 2609' '$CW/retired-units.d/claude-route-now'"
@@ -34,11 +33,28 @@ PY
 printf '# comment\nROUTE_ENABLED=1\nROUTE_X="a b $(touch %s/pwned)"\nbad-key=1\n' "$T" > "$T/wake.env"
 K=$R/modules/clock/user-jobs-fast.d/claude-route-now
 chk "job runs the pass once with env loaded" \
-  "ROUTE_NOW_ENV='$T/wake.env' '$K' && [ \"\$(cat '$T/calls')\" = 'ran 1 a b \$(touch $T/pwned)' ]"
+  "ROUTE_NOW_ENV='$T/wake.env' '$K' --pass && [ \"\$(cat '$T/calls')\" = 'ran 1 a b \$(touch $T/pwned)' ]"
 chk "env file is not executed" "[ ! -e '$T/pwned' ]"
 chk "no env file -> still runs (router stays off)" \
-  "rm -f '$T/calls'; ROUTE_NOW_ENV='$T/none' '$K' && [ \"\$(cat '$T/calls')\" = 'ran None None' ]"
-chk "router rc passes through" "ROUTE_NOW_ENV='$T/none' RC=3 '$K'; [ \$? = 3 ]"
+  "rm -f '$T/calls'; ROUTE_NOW_ENV='$T/none' '$K' --pass && [ \"\$(cat '$T/calls')\" = 'ran None None' ]"
+chk "router rc passes through" "ROUTE_NOW_ENV='$T/none' RC=3 '$K' --pass; [ \$? = 3 ]"
 printf 'import time\ntime.sleep(30)\n' > "$R/tools/route-if-run-ended"
-chk "cap stops a long pass" "s=\$(date +%s); ROUTE_NOW_ENV='$T/none' ROUTE_NOW_CAP=1 '$K'; rc=\$?; [ \$rc = 124 ] && [ \$((\$(date +%s)-s)) -lt 10 ]"
+chk "cap stops a long pass" "s=\$(date +%s); ROUTE_NOW_ENV='$T/none' ROUTE_NOW_CAP=1 '$K' --pass; rc=\$?; [ \$rc = 124 ] && [ \$((\$(date +%s)-s)) -lt 10 ]"
+# Launcher: fake systemctl/systemd-run; a marker file stands for "unit is active".
+SC=$T/systemctl; SR=$T/systemd-run
+printf '#!/bin/bash\n[ -e "%s/active" ]\n' "$T" > "$SC"
+printf '#!/bin/bash\necho "$*" >> "%s/starts"; touch "%s/active"\n' "$T" "$T" > "$SR"
+chmod +x "$SC" "$SR"
+rm -f "$T/calls"
+# shellcheck disable=SC2034  # used inside the eval strings below
+L="env SYSTEMCTL=$SC SYSTEMD_RUN=$SR ROUTE_NOW_ENV=$T/none CLOCK_STATE_DIR=$T/st"
+chk "first start: exit 0, one unit started" "\$L '$K' && [ \$(wc -l < '$T/starts') = 1 ] && grep -q -- '--unit=claude-route-now-pass' '$T/starts' && grep -q -- '--pass' '$T/starts'"
+chk "second start: skipped, still running, exit 0, no 2nd unit" \
+  "o=\$(\$L '$K'); rc=\$?; [ \$rc = 0 ] && echo \"\$o\" | grep -q 'skipped, still running' && [ \$(wc -l < '$T/starts') = 1 ]"
+chk "launcher does not run the pass itself" "[ ! -e '$T/calls' ] || ! grep -q 'ran' '$T/calls'"
+rm -f "$T/calls"; printf 'import sys\nsys.exit(0)\n' > "$R/tools/route-if-run-ended"
+chk "pass writes JOB.last with rc and time" \
+  "ROUTE_NOW_ENV='$T/none' CLOCK_STATE_DIR='$T/st' '$K' --pass && grep -Eq '^rc=0 time=[0-9]{4}-[0-9-]+T[0-9:]+Z\$' '$T/st/claude-route-now.last'"
+chk "failed pass records its rc" \
+  "printf 'import sys\nsys.exit(3)\n' > '$R/tools/route-if-run-ended'; ROUTE_NOW_ENV='$T/none' CLOCK_STATE_DIR='$T/st' '$K' --pass; grep -q '^rc=3 ' '$T/st/claude-route-now.last'"
 echo "$P passed, $F failed"; [ "$F" = 0 ]
