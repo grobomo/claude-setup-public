@@ -19,7 +19,6 @@ import verify  # noqa: E402
 # sensor for an already paired kind waits here until the catalog can
 # hold more than one (or the kind gets split).
 UNPAIRED = {
-    "master-log-health": "no catalog kind master_log_health yet (#2903)",
     "worker-pr-stale": "serves past_due (RCA 0032), which uses past-due",
     "worker-unsaved": "serves unsaved_work (RCA 0028), which uses unsaved-work",
 }
