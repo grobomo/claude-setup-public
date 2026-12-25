@@ -170,7 +170,7 @@ l=m.SourceFileLoader("ml",f)
 s=u.spec_from_loader("ml",l)
 x=u.module_from_spec(s)
 l.exec_module(x)
-print(x.add("hub","hub.down",3,"b","o"))
+print(x.add("hub","k",3,"b","o"))
 PY
 {'written': True, 'act': False,
  'seq': 4}
