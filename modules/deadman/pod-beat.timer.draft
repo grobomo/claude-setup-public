@@ -1,0 +1,11 @@
+# Draft (#2819): not installed. Copy to
+# ~/.config/systemd/user/pod-beat.timer
+[Unit]
+Description=Pod watch: beat every 5 minutes
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target

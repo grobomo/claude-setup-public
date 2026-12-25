@@ -1,0 +1,15 @@
+# Draft (#2819): not installed. Copy to
+# ~/.config/systemd/user/pod-beat.service
+# (a manager step, wiki/howto/set-up-pod-watch.md
+# step 4). Beat only: never names the checker.
+[Unit]
+Description=Pod watch: send a beat to every peer
+
+[Service]
+Type=oneshot
+# File holds POD_SELF=NAME, optional POD_PEERS=PATH
+# and POD_SSH="ssh -i %h/.ssh/pod-beat".
+EnvironmentFile=%h/.config/claude-setup/pod-beat.env
+WorkingDirectory=%h/claude-setup/modules/deadman
+ExecStart=/usr/bin/python3 -I pod-beat
+TimeoutStartSec=120
