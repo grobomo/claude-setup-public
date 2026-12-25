@@ -1001,7 +1001,7 @@ class Sweep:
             if not os.path.exists(shlex.split(cmd)[0]):
                 return
             call(cmd, "add", "cards", "card.merged", 1,
-                 f"card-{card}" if card else f"pr-{n}", f"PR {n} merged",
+                 str(card) if card else f"pr-{n}", f"PR {n} merged",
                  timeout=10)
         except Exception:
             pass
