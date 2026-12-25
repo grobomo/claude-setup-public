@@ -1,0 +1,4 @@
+{"part":"security-digest","rules":[
+{"kind":"digest.failed","level":2},
+{"kind":"digest.posted","level":0}
+]}

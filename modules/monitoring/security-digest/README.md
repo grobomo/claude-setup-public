@@ -22,7 +22,7 @@ Plan: wiki/plans/logging-next.md (option 2).
 - `tests/test_security_digest_master_log.sh`: master-log lines (digest.posted, digest.failed; fake writer).
 - `tests/`: `test_security_digest.sh` tests `post-security-digest.py` (fake journalctl and gh); `test_setup_audit_log_reader_group.sh` tests `setup-audit-log-reader-group.sh` (group tools stubbed).
 
-Master log (#2977): writes digest.posted (level 0) and digest.failed (level 2) to tools/master-log; best effort.
+Master log (#2977): writes digest.posted (level 1; the rules file drops it) and digest.failed (level 2) to tools/master-log; best effort.
 
 ## First time
     cd ~/claude-setup/modules
