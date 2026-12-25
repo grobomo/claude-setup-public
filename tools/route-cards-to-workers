@@ -1618,10 +1618,18 @@ def save_flag(row):
 FULL_MAX = 20000  # #352: sanity cap for the stored whole flag text
 
 
-def clean(res, limit=500):
+LINK_RX = r"(?i)\b(?:https?|ftp)://\S+|\bwww\.\S+"
+
+
+def clean(res, limit=500, keep=()):
     """Worker-shaped text made safe for a card note: 500 chars, no
-    links, @ mentions or hidden markers."""
-    res = re.sub(r"(?i)\b(?:https?|ftp)://\S+|\bwww\.\S+", "[link removed]", res)
+    links, @ mentions or hidden markers. #2866: a link stays only when
+    the same whole link is in keep (trailing ')].,' trimmed both sides)."""
+    ok = {m.rstrip(")].,") for m in keep}
+
+    def link(m):
+        return m.group(0) if m.group(0).rstrip(")].,") in ok else "[link removed]"
+    res = re.sub(LINK_RX, link, res)
     res = res.replace("@", "")  # no mentions
     res = re.sub(r"<!--|-->", "", res)  # no hidden markers
     return res[:limit]
@@ -3908,11 +3916,12 @@ class Router:
                 print(f"split #{n}: duplicate title dropped: {title}")
                 continue
             have.add(title.lower())
-            body = clean(it["body"], SPLIT_BODY_MAX).strip()
-            if not body.startswith("Plan:"):
-                body = "Plan: " + body
             if plan_txt is None:
                 plan_txt = self.plan_text(n)
+            # #2866: links the newest Plan itself holds survive clean()
+            body = clean(it["body"], SPLIT_BODY_MAX, re.findall(LINK_RX, plan_txt)).strip()
+            if not body.startswith("Plan:"):
+                body = "Plan: " + body
             body = plan_card_body(plan_txt, title[:-len(f" (part of #{n})")]) or body  # #2800
             hit = sorted({f"{p} (PR {pr})" for pr, fs in busy.items()
                           for p in plan_files.overlap(plan_files.plan_files(body), fs)})
