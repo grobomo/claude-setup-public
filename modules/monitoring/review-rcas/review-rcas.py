@@ -11,6 +11,12 @@ already proposed in an earlier run. It writes a weekly summary
 (and posts it to REVIEW_ISSUE=OWNER/NAME#N if that is set).
 It never edits files in the repo.
 
+Master log (#2923, part of #1728): a card made writes rca.opened (level
+1); a process-change card open more than DEADLINE_DAYS (14, first seen
+open is kept in opened.json) writes rca.overdue (level 2); part cards.
+Best effort: a failing tools/master-log changes nothing (env
+MASTER_LOG_CMD replaces it, tests).
+
 Usage: review-rcas.py [--out DIR]
 Exit 0 ok, 2 error. Plan: wiki/plans/health-checks.md
 """
@@ -25,6 +31,7 @@ BOARD = os.path.join(ROOT, "tools", "board")
 SECRETARY = os.path.join(ROOT, "tools", "secretary")
 STATE = os.path.expanduser("~/.local/state/claude-setup/review-rcas")
 THRESHOLD = 2
+DEADLINE_DAYS = 14  # a process-change card open longer is overdue (#2923)
 OPEN = ["Now", "Queued", "Waiting on user", "Pending approval",
         "Verify", "Parked"]
 STOP_ALL = os.path.join(os.environ.get("STATE_DIR") or os.path.expanduser(
@@ -49,6 +56,46 @@ PROMPT = (
     "no other text: {\"classes\": [{\"name\": \"short lowercase "
     "class name\", \"rcas\": [\"0005-ship-push-race.md\", ...]}]}"
     ". Use the exact file names. Every page is in one class.")
+
+
+def master_log(kind, level, subject, msg):
+    """#2923: one master-log line (part cards), best effort: any
+    failure is swallowed so the review never breaks. Env
+    MASTER_LOG_CMD replaces tools/master-log (tests)."""
+    cmd = os.environ.get("MASTER_LOG_CMD") or os.path.join(
+        ROOT, "tools", "master-log")
+    try:
+        subprocess.run([cmd, "add", "cards", kind, str(level), subject,
+                        msg[:200]], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=20)
+    except Exception:  # noqa: BLE001 -- logging is best effort
+        pass
+
+
+def track_open(open_names, now, path=None):
+    """Remember when each process-change card was first seen open
+    (opened.json: class -> epoch). Returns {class: age in days} for
+    cards in OPEN_NAMES; forgets closed ones. Best effort: a bad or
+    unwritable file gives {} (no overdue line), never an error."""
+    path = path or os.path.join(STATE, "opened.json")
+    t = now.timestamp()
+    try:
+        try:
+            seen = json.load(open(path))
+        except (OSError, ValueError):
+            seen = {}
+        if not isinstance(seen, dict):
+            seen = {}
+        seen = {k: v for k, v in seen.items()
+                if k in open_names and isinstance(v, (int, float))}
+        for k in open_names:
+            seen.setdefault(k, t)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        write_atomic(path, json.dumps(seen))
+        return {k: (t - v) / 86400 for k, v in seen.items()}
+    except (OSError, ValueError, TypeError):
+        return {}
 
 
 def run(cmd, **kw):
@@ -124,10 +171,19 @@ def main(argv, runner=run, now=None):
         titles = open_titles(runner)
         env = dict(os.environ, BOARD_AS="L4 review-rcas")
         lines = []
+        # #2923: age of the process-change cards still open
+        open_names = {t[len("process change: "):] for t in titles
+                      if t.startswith("process change: ")}
+        ages = track_open(open_names, now)
         for name, rcas in sorted(repeated(classes).items()):
             title = f"process change: {name}"
             if title in titles:
                 lines.append(f"- {name}: {len(rcas)} RCAs, card open")
+                if ages.get(name, 0) > DEADLINE_DAYS:
+                    master_log("rca.overdue", 2, name,
+                               f"process change card \"{name}\" open "
+                               f"{ages[name]:.0f} days (deadline "
+                               f"{DEADLINE_DAYS})")
             elif set(rcas) <= done_pages:
                 lines.append(f"- {name}: {len(rcas)} RCAs, already "
                              "proposed earlier")
@@ -144,6 +200,10 @@ def main(argv, runner=run, now=None):
                 if r.returncode:
                     raise RuntimeError("board add: "
                                        + r.stderr.strip()[-200:])
+                master_log("rca.opened", 1, name,
+                           f"process change card \"{name}\" opened for "
+                           f"{len(rcas)} RCAs")
+                track_open(open_names | {name}, now)
                 seen[name] = rcas
                 os.makedirs(STATE, exist_ok=True)
                 write_atomic(seen_path, json.dumps(seen))
