@@ -1,8 +1,8 @@
-# Plan: Pod watch Quadlet spike (#2817)
-<!-- Index: Pod watch Quadlet spike || plan only: which deadman parts fit a Quadlet unit, mounts, secrets, rootless vs root, go/no-go tests (#2817, part of #1728) -->
+# Plan: Watch group Quadlet spike (#2817)
+<!-- Index: Watch group Quadlet spike || plan only: which deadman parts fit a Quadlet unit, mounts, secrets, rootless vs root, go/no-go tests (#2817, part of #1728) -->
 Topics: deploy-and-services security
 
-Status: proposed, 2026-12-24. Phase 2 of [pod-watch](pod-watch.md); decision [0207](../decisions/0207-pod-watch-no-hosted-service.md) ("containers later"). This is a spike plan only. Nothing is installed or changed; an install is a later manager step.
+Status: proposed, 2026-12-24. Phase 2 of [watch-group](watch-group.md); decision [0207](../decisions/0207-pod-watch-no-hosted-service.md) ("containers later"). This is a spike plan only. Nothing is installed or changed; an install is a later manager step.
 
 ## Phases
 
@@ -16,7 +16,7 @@ Decide, with evidence, whether the deadman parts can run as Podman Quadlet units
 - All parts are stdlib Python (modules/deadman/README.md), so the image needs only a Python base, no pip.
 
 ## The parts
-Common: no part needs the network except `pod-beat` (ssh out) and the alert channels in `deadman-check`. Each part reads its code from the repo, so mount the repo read-only instead of baking an image per change.
+Common: no part needs the network except `group-beat` (ssh out) and the alert channels in `deadman-check`. Each part reads its code from the repo, so mount the repo read-only instead of baking an image per change.
 
 ### deadman-record (receiving end)
 - It is not a daemon: sshd runs it as the forced command (`command="..."` in authorized_keys). A container cannot be the forced command without `podman run` inside it, and that gives the ssh key a way to run containers.
@@ -29,10 +29,10 @@ Common: no part needs the network except `pod-beat` (ssh out) and the alert chan
 - Today a oneshot service plus a 1-min timer (modules/restore/units/deadman-check.*). Quadlet fits: a `.container` with `Type=oneshot` semantics is awkward, so use a `.container` that runs the check and exits, started by the existing timer (`[Service]` section in the `.container` file passes through to the unit).
 - Mounts: repo read-only; `DEADMAN_DIR` read-write (ping.json, pod/, alert latches); `POD_PEERS` file read-only; the clock file (`HUB_CLOCK_FILE`) read-only if used.
 - Secrets: channel files from `DEADMAN_CHANNELS`: the webpush VAPID key and the push-subs copy, and the GitHub token. channels.py refuses a secret that is a symlink, not owned by the running user, or group/other readable. Mount each file read-only; rootless the container user must own it (`UserNS=keep-id`). Use Podman secrets (`Secret=` in the unit) only if the ownership check is adapted, which is a code change and out of scope here.
-- Network: needs outbound https (push service, GitHub API), and ssh for the `pod-beat` it runs after the check.
+- Network: needs outbound https (push service, GitHub API), and ssh for the `group-beat` it runs after the check.
 - Verdict: candidate, with the key problem below.
 
-### pod-beat (beat sender)
+### group-beat (beat sender)
 - Runs after the check (plan: "beat after check"), so it shares the checker's container, or is its own oneshot run by the same timer.
 - Needs: peers file read-only; its own ssh private key (read-only, mode 0600, owned by the running user), and a `known_hosts` file read-only (`BatchMode=yes` fails on an unknown host). The image needs an `ssh` client (`openssh-clients`).
 - Secret: the ssh private key. In a container it is one more place the key lives. Keep it a bind mount of a single file, never in the image.
@@ -59,13 +59,13 @@ Common: no part needs the network except `pod-beat` (ssh out) and the alert chan
 4. Should deadman-record stay on the host for good (option A)?
 
 ## Go/no-go test list (for the later install card)
-Each is a yes/no answer on a scratch user or throwaway node, never on the live pod first.
+Each is a yes/no answer on a scratch user or throwaway node, never on the live watch group first.
 1. `/usr/libexec/podman/quadlet -dryrun -user` prints a unit for the `.container` file with no error. Yes = go.
 2. After `systemctl --user daemon-reload` the generated unit exists and `systemctl --user start` runs the check once and exits 0.
 3. With no ping file the check exits 0 and does not alert (never pinged is not an outage).
 4. Fake clock 36 min late: exactly one alert on the `file:` channel, then one recovered (the same test as tests/deadman, run through the container).
 5. Secrets: a 0600 token file mounted read-only is accepted; a 0644 one is refused with the secret absent from the error.
-6. `pod-beat` from the container reaches a second throwaway node and `pod/NAME.json` appears there; a wrong key makes it exit 1 with one stderr line.
+6. `group-beat` from the container reaches a second throwaway node and `pod/NAME.json` appears there; a wrong key makes it exit 1 with one stderr line.
 7. A forced-command key still cannot run anything but one recorded line (record stays on the host: run the existing test).
 8. SELinux: no AVC denial (`ausearch -m avc -ts recent` empty) after steps 2 to 6.
 9. Linger: after logging out and back in, the timer still fires.
@@ -74,8 +74,8 @@ Each is a yes/no answer on a scratch user or throwaway node, never on the live p
 Go = all 11 yes. Any no on 1 to 8 = stay on host units.
 
 ## Sources
-- Decision 0207 and [pod-watch](pod-watch.md) (Later list).
+- Decision 0207 and [watch-group](watch-group.md) (Later list).
 - Podman Quadlet: https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html
 - RHEL 10, Building, running, and managing containers: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/building_running_and_managing_containers/assembly_porting-containers-to-systemd-using-podman
-- modules/deadman/README.md, modules/deadman/deadman-record, deadman-check, pod-beat, modules/restore/units/deadman-check.service.
+- modules/deadman/README.md, modules/deadman/deadman-record, deadman-check, group-beat, modules/restore/units/deadman-check.service.
 - Reddit: asked via broker (no access here); community opinion not yet checked.

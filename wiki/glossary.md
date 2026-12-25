@@ -24,3 +24,4 @@ Old ids kept on purpose (renaming them is phase 2 of [plans/level-rename.md](pla
 ## Other names
 
 - gsu run: the user's one-time sudo step; older pages use its old name (#227, [plans/gsu-run-rename.md](plans/gsu-run-rename.md)).
+- watch group: the nodes that watch each other's beats (plan: [plans/watch-group.md](plans/watch-group.md)). Each node beats to the others and alerts when one goes quiet. Watcher nodes run checks only: they check the beats and alert, but have no work of their own.

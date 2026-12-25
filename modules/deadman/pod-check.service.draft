@@ -1,6 +1,6 @@
 # Draft: not installed, copy to ~/.config/systemd/user/
 # pod-check.service (#2832). Check loop: deadman-check,
-# then pod-beat (beat after check, plans/pod-watch.md AN).
+# then pod-beat (beat after check, plans/watch-group.md AN).
 [Unit]
 Description=Pod watch: check peers, then beat
 

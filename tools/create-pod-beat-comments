@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """create-pod-beat-comments (#2838, part of #1728): make the pod-watch
-beat comments for steps 1 and 2 of wiki/howto/set-up-pod-watch-github.md.
+beat comments for steps 1 and 2 of wiki/howto/set-up-watch-group-github.md.
 
     tools/create-pod-beat-comments TOKEN_FILE OWNER/REPO ISSUE NODE...
 
