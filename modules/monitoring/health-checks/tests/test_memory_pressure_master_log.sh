@@ -1,6 +1,7 @@
 #!/bin/bash
 # check-memory-pressure.py writes resource.oom master-log lines
 # (#2941, part of #1728): fake /sys and master log in a temp dir.
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 R=$(cd "$D/../../.." && pwd)
