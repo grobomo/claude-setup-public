@@ -96,7 +96,7 @@ Usage: run-health-checks.py             run what is due now
                                         entry in health.json changes
 Env for tests: HEALTH_NOW (epoch seconds), HEALTH_CONF,
 HEALTH_SYSTEMCTL, HEALTH_QUEUE_CMD, HEALTH_UNITS_DIR, HEALTH_RECHECK, SHIP_PROC_ROOT,
-HEALTH_FIND_CMD, HEALTH_ADD_TIMEOUT (#865).
+HEALTH_FIND_CMD, HEALTH_ADD_TIMEOUT (#865), MASTER_LOG_CMD (#2925).
 Exit: 0 ok, 2 manifest errors (the valid lines still ran) or an
 unknown --run NAME. --run NAME: 0 passed, 1 failed.
 """
@@ -668,6 +668,21 @@ def verify_card(c, st):
               file=sys.stderr)
 
 
+def master_log(kind, level, subject, msg):
+    """#2925: one master-log line, part health (no rules file: levels cap
+    at 1). Best effort: a missing or failing writer changes nothing, so
+    never the exit code. MASTER_LOG_CMD overrides the writer (tests)."""
+    cmd = os.environ.get("MASTER_LOG_CMD") or os.path.join(
+        ROOT, "tools", "master-log")
+    try:
+        subprocess.run([cmd, "add", "health", kind, str(level), subject,
+                        msg[:200]], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=20)
+    except Exception:  # noqa: BLE001 -- logging is best effort
+        pass
+
+
 def run_check(c, st, path, state, now, now_min):
     """Run check c now and update its entry st: repair, card, verify.
     Used by the timer pass and by --run NAME (#1025). True = passed."""
@@ -700,6 +715,8 @@ def run_check(c, st, path, state, now, now_min):
         verify_card(c, st)
     elif c["on_fail"] == "card" and not st.get("carded"):
         st["carded"] = open_p1(c, st, text, note)
+    if not ok:
+        master_log("health.check_failed", 1, c["name"], text)
     return ok
 
 
@@ -750,6 +767,7 @@ def main(argv):
         ok = run_check(c, state.setdefault(c["name"], {}), path, state, now, now_min)
         save(path, state)
         return 0 if ok else 1
+    ran = []
     for c in checks:
         st = state.setdefault(c["name"], {})
         if not due(c, now_min, st.get("last_min"), st.get("status") == "fail"):
@@ -759,7 +777,11 @@ def main(argv):
             elif st.get("status") == "ok":
                 verify_card(c, st)  # a failed move is retried
             continue
-        run_check(c, st, path, state, now, now_min)
+        ran.append(run_check(c, st, path, state, now, now_min))
+    if ran:  # #2925: nothing due = no line, so a quiet minute stays quiet
+        bad = ran.count(False)
+        master_log("health.run_done", 0, "run-health-checks",
+                   f"{len(ran) - bad} passed, {bad} failed")
     # Drop state of checks removed from the manifest.
     for name in set(state) - {c["name"] for c in checks}:
         del state[name]
