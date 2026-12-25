@@ -8,10 +8,16 @@ Read only, each call has a timeout, no file is written. Sources (commands):
   PAIN_STATUS_BLOCKS_CMD  prints the card numbers (one per line) that have a status block
   PAIN_TASK_LINE_CMD  optional: prints the manager task line ("#N phrase")
   PAIN_PRODUCER_TIMEOUT   seconds per call (20)
-Unset required command, failed call or bad JSON -> exit 1, no output. Never
+Unset required command -> exit 3 and one stderr line "no source: NAME unset
+(WHY)" (#3112): the repo has no command that prints the hub /tasks body (the hub
+is reached by socket and token) nor the cards with a status block, so there is
+no default. A failed call or bad JSON -> exit 1, no output. Never
 guesses a status block: a wrong False would raise a false pain."""
 import json, os, subprocess, sys
 
+WHY = {"PAIN_HUB_TASKS_CMD": "no repo command prints the hub GET /tasks body",
+       "PAIN_BOARD_CMD": "set it to `tools/board cards-json`",
+       "PAIN_STATUS_BLOCKS_CMD": "no repo command lists cards that have a status block"}
 T = float(os.environ.get("PAIN_PRODUCER_TIMEOUT", "20"))
 
 
@@ -19,7 +25,8 @@ def run(name, required=True):
     c = os.environ.get(name)
     if not c:
         if required:
-            sys.exit(1)
+            sys.stderr.write("no source: %s unset and %s\n" % (name, WHY[name]))
+            sys.exit(3)
         return ""
     r = subprocess.run(c, shell=True, capture_output=True, text=True, timeout=T)
     if r.returncode:
