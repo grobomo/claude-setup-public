@@ -17,6 +17,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      # #1810: the Web Push crypto round trip in
+      # test_deadline_push.py skips without this
+      # package. GitHub's runner docs: run
+      # apt-get update first (stale index).
+      - name: Install python3-cryptography
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-cryptography >/dev/null
+          python3 -I -c 'import cryptography; print("cryptography", cryptography.__version__)'
       - name: Run the tests mapped to this PR's changed files
         env:
           BASE: origin/${{ github.base_ref }}
