@@ -26,6 +26,7 @@ List every part all pod nodes share where one failure silences the whole pod: no
 - What fails: token expired or revoked, GitHub API down, or the repo renamed.
 - What the pod sees: same as entry 1: a stderr line, the channel stays pending, the others send. A 10 s timeout per call stops it hanging (modules/deadman/README.md).
 - Owner: manager (token), worker (retry code).
+- GitHub also watches now (phase 4 of [pod-watch](pod-watch.md), decision 0208): a scheduled check in the private board repo alerts when the nodes' beat comments go stale. It lives there, not in a public repo, because GitHub disables scheduled workflows in public repos after 60 days without activity and its logs would show node names. It alerts only; it fixes nothing.
 - Fix: with web push as the second channel, one of the two failing is covered. Both failing at once is an accepted risk: they are independent services, and the only channel we own outright is the `file:` one, which nobody reads on a phone.
 
 ### 3. Peers list
