@@ -11,6 +11,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mlog  # noqa: E402
 from follow import FIELDS, HubError, hub_view, read_board, ts  # noqa: E402
 
 
@@ -45,6 +46,7 @@ def verify(sock, repo, since=None, reader=read_board, log=print):
     log("board_open=%d hub_open=%d mismatches=%d" % (nb, nh, len(found)))
     for n, k, b, h in sorted(found, key=lambda d: (d[0], d[1])):
         log("MISMATCH #%s %s: board=%r hub=%r" % (n, k, b, h))
+        mlog.log("verify_mismatch", 2, "#%s" % n, "%s: board=%r hub=%r" % (k, b, h))
     return found
 
 

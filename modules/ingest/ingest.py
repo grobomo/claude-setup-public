@@ -25,6 +25,7 @@ import sqlite3
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mlog  # noqa: E402
 import promises  # noqa: E402
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hub"))
 import client_env  # noqa: E402  the account token, read per call (#2686)
@@ -169,7 +170,17 @@ def run(sock, queue_copy, refusals=None):
         db.close()
     if refusals:
         ingest_refusals(hub, refusals, stats)
+    _log_run(stats)
     return stats
+
+
+def _log_run(stats):
+    """Master log (#2979): done = level 1 when something was handled, level 0 (dropped) when quiet; failed = level 2."""
+    n = stats["items"] + stats["deadlines"] + stats["pain"]
+    mlog.log("done", 1 if n else 0, "run", "items=%d deadlines=%d pain=%d errors=%d" % (
+        stats["items"], stats["deadlines"], stats["pain"], len(stats["errors"])))
+    if stats["errors"]:
+        mlog.log("failed", 2, "run", "%d errors, first: %s" % (len(stats["errors"]), stats["errors"][0]))
 
 
 def main(argv=None):
@@ -182,6 +193,7 @@ def main(argv=None):
         stats = run(a.socket, a.queue_copy, a.refusals)
     except HubError as e:
         print("ingest: hub: %s" % e, file=sys.stderr)
+        mlog.log("failed", 2, "run", "hub: %s" % e)
         return 1
     for e in stats["errors"]:
         print("ingest: " + e, file=sys.stderr)
