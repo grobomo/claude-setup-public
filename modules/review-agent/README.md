@@ -31,6 +31,7 @@ This folder is protected (CODEOWNERS and the auto-review guard): a PR that chang
 ## Files
 
 - `brief-manager-pr`: the agent script (run by the clock user job `modules/clock/user-jobs.d/brief-manager-pr` under flock; dry run until `briefing-on` exists).
+- Master log (#2971): the script writes `review-agent.briefed` (level 1) per posted brief and `review-agent.failed` (level 2) per failure, subject = PR number, via `tools/master-log`; best effort. Test: `tests/test_review_agent_master_log.sh`.
 - `tests/`: the test, `tests/test_brief_manager_pr.sh`.
 - `README.md`: this page.
 

@@ -1,0 +1,4 @@
+{"part":"review-agent","rules":[
+{"kind":"review-agent.failed","level":2},
+{"kind":"review-agent.briefed","level":1}
+]}

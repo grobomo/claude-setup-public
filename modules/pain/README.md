@@ -22,7 +22,7 @@ Nothing here is live yet. The dirs, drop-in and responder installers run as root
 - `sensors/`: one read-only check per pain kind (exit 0 = pain gone); see the Sensors section below and `sensors/README.md`.
 - `README.md`: this page.
 - `master_log_rules.py`: the master-log rules layer (#2893, plan wiki/plans/master-log.md Phase B). A pure library: an event in the plan's line format gives a level 0-4 and an action (drop, note, pain-low, pain-high, pain-critical, or repeat). Only a rule sets level 3-4; no rule caps at 1; `origin=masterlog` caps at 1 and never raises; one fingerprint within 10 min collapses into one repeat count (`flush()`). Levels 2-4 call `tools/pain-raise` (severity 1-3); it never opens cards. It does not touch the log file (the writer is `tools/master-log`).
-- `master-log-rules/`: one starter rules file per part (`jobs.json`, `cards.json`, `resources.json`, `alarms.json`, `hub.json`, `guard.json`, `leak.json`): kind pattern -> level, optional count threshold in a window, optional `expected` flag.
+- `master-log-rules/`: one starter rules file per part (`jobs.json`, `cards.json`, `resources.json`, `alarms.json`, `hub.json`, `guard.json`, `leak.json`, `review-agent.json`): kind pattern -> level, optional count threshold in a window, optional `expected` flag.
 - `apply-master-log-rules`: runs the rules layer on the real master log (#2931). Reads lines with seq above its cursor (`rules-runner.seq` in the master-log state dir) from `master.jsonl.1` and `master.jsonl`, skips `origin=masterlog`, raises levels 2-4 via `tools/pain-raise`, prints the repeat lines and a summary as JSON. `MASTER_LOG_OFF=1` or `--dry-run`: raises nothing, cursor still moves. Runs every 5 min as the clock job `modules/clock/user-jobs-fast.d/run-master-log-rules` (#2946). Test: `python3 -I modules/pain/tests/test_apply_master_log_rules.py`.
 - `tests/test_master_log_rules.py`: fixtures for the 5 parts, the 100-failure flood, the feedback guard. Run: `python3 -I modules/pain/tests/test_master_log_rules.py`.
 - `tests/test_apply_master_log_rules.py`: runner tests (cursor, origin skip, kill switch, flood repeat lines). Run: `python3 -I modules/pain/tests/test_apply_master_log_rules.py`.
@@ -128,6 +128,7 @@ Top level:
 - `master-log-rules/guard.json`: security guard findings (level 2) and a findings-chain break (level 3), #2910.
 - `master-log-rules/tokens.json`, `master-log-rules/security-digest.json`: token.expiring 2, token.unknown 1; digest.failed 2, digest.posted 0 (#2988). Test: `tests/test_master_log_rules_tokens_digest.sh`.
 - `master-log-rules/leak.json`: leak scan findings (level 2, subject = repo) and a failed scan (level 3), #2924.
+- `master-log-rules/review-agent.json`: a failed brief (level 2, subject = PR number) and a posted brief (level 1), #2971.
 - `tests/`: unit tests of the pain code (`tests/test_master_log_rules.py`).
 - `allowlist.txt`: runbook names the responder may run.
 - `responder.py`: hub client that claims a case and runs its runbook.
