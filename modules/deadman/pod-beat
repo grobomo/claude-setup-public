@@ -1,5 +1,17 @@
-#!/bin/sh
-# Old name of group-beat (renamed #2850). Maps old POD_* env, then runs it.
-for n in $(env | sed -n 's/^POD_\([A-Za-z_]*\)=.*/\1/p'); do eval "export GROUP_$n=\${GROUP_$n-\$POD_$n}"; done
-[ -n "$GROUP_PEERS" ] || [ -f ~/.config/claude-setup/group-peers ] || ! [ -f ~/.config/claude-setup/pod-peers ] || export GROUP_PEERS=~/.config/claude-setup/pod-peers
-exec "$(dirname "$0")/group-beat" "$@"
+#!/usr/bin/env python3
+"""Old name of group-beat (renamed #2850, decision 0209).
+
+Python, so both ./pod-beat and python3 -I pod-beat work (#2869).
+Maps old POD_* env to unset GROUP_*, then runs group-beat.
+"""
+import os
+import sys
+
+for k, v in list(os.environ.items()):
+    if k.startswith("POD_"):
+        os.environ.setdefault("GROUP_" + k[4:], v)
+d = os.path.expanduser("~/.config/claude-setup/")
+if not os.environ.get("GROUP_PEERS") and not os.path.exists(d + "group-peers") and os.path.exists(d + "pod-peers"):
+    os.environ["GROUP_PEERS"] = d + "pod-peers"
+new = os.path.join(os.path.dirname(os.path.abspath(__file__)), "group-beat")
+os.execv(sys.executable, [sys.executable, "-I", new] + sys.argv[1:])
