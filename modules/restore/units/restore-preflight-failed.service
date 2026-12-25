@@ -8,4 +8,5 @@ Description=Tell a person that the restore preflight failed
 Type=oneshot
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 EnvironmentFile=-%h/.config/claude-vps/deadman.env
+ExecStartPre=-%h/claude-setup-public/tools/master-log add jobs job.failed 1 restore-preflight.service 'preflight failed'
 ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/restore/alert-preflight-failed
