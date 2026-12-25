@@ -57,7 +57,7 @@ Audits:
 
 Dependencies:
 - Go module with `go.mod` and `go.sum`; it pins `tailscale.com` (https://github.com/juanfont/headscale/blob/main/go.mod).
-- Issue 3602 reported the pin was behind a Tailworm fix; closed (https://github.com/juanfont/headscale/issues/3602).
+- Issue 3602 reported the pin was behind a Tailworm fix; closed (juanfont/headscale#3602).
 - Look-alike risk: low (juanfont is the long-standing owner).
 
 Stability:
