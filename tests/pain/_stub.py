@@ -13,6 +13,10 @@ class StubCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         self.sock = os.path.join(self.tmp, "hub.sock")
+        # #3091: verify.check writes master-log lines; keep them in the temp dir
+        self._ml_env = {k: os.environ.get(k) for k in ("MASTER_LOG_DIR", "MASTER_LOG_JOURNAL")}
+        os.environ["MASTER_LOG_DIR"] = os.path.join(self.tmp, "master-log")
+        os.environ["MASTER_LOG_JOURNAL"] = "0"
         env = {k: v for k, v in os.environ.items() if k != "HUB_CLOCK_FILE"}
         self.stub = subprocess.Popen([sys.executable, "-I", STUB, "--socket", self.sock, "--test-mode"], env=env)
         for _ in range(100):
@@ -28,6 +32,11 @@ class StubCase(unittest.TestCase):
     def tearDown(self):
         self.stub.kill()
         self.stub.wait()
+        for k, v in self._ml_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def call(self, method, path, body=None):
