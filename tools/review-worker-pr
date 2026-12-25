@@ -306,6 +306,11 @@ def main(a):
                               "--json", "title,body,comments"))
         owner = os.environ.get("ROUTE_OWNER") or gh("api", "user", "--jq", ".login").strip()
         plan = RS.plan_of(issue.get("comments", []), owner) or ("Plan", "(none)")
+        # #2993: the manager's FLAG answer can drop card items; without
+        # it the review files follow-ups for them (#2962).
+        answer = RS.answer_of(issue.get("comments", []), owner)
+        answer = (f"Manager answer to a FLAG (overrides the card body):\n{answer}\n\n"
+                  if answer else "")
         diff = grade_tool().pr_diff(n, repo)
         if len(diff) > MAX_DIFF:
             # #1491: a 300+ file PR: the file list first, so the model
@@ -316,7 +321,7 @@ def main(a):
                     + "\n[diff truncated by the review tool]\n")
         tag = "DATA-" + secrets.token_hex(8)
         data = (f"Card #{card}: {issue.get('title', '')}\n\n{issue.get('body', '')}\n\n"
-                f"{plan[0]}:\n{plan[1]}\n\nPR title: {pr.get('title', '')}\n\n"
+                f"{plan[0]}:\n{plan[1]}\n\n{answer}PR title: {pr.get('title', '')}\n\n"
                 f"PR body:\n{pr.get('body', '')}\n\nMachine checks:\n" + "\n".join(grade_lines) + "\n"
                 f"Diff:\n{diff}").replace(tag, "")
         system = SYSTEM.format(tag=tag, rubric=open(RUBRIC, encoding="utf-8").read())
