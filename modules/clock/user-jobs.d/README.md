@@ -13,4 +13,8 @@ Each job says what it does on its line 2 (`# Clock user job (#N): ...`), so addi
 
 A job that needs to run more often than every 15 min goes in the 1-minute lane, [../user-jobs-fast.d](../user-jobs-fast.d/README.md) (decision 0198).
 
+Jobs added by phase 5 cards:
+
+- `phase5-planner-would-file`: makes the planner would-file in shadow, then checks the planner inputs (#3075, #3082).
+
 More jobs move here in later cards.

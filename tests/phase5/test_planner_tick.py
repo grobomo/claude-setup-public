@@ -170,7 +170,9 @@ class MainSkips(unittest.TestCase):
         self.assertIn("would-file missing", err)
         self.assertEqual(len(self.hub.by_key), 1)
         row = list(self.hub.by_key.values())[0]
-        self.assertIn("invalid", str(row) + "valid")
+        self.assertEqual(list(self.hub.by_key)[0], "shadow-planner-skip-" + time.strftime("%Y%m%d", time.gmtime()))
+        self.assertEqual(row["path"], "/journal")
+        self.assertIn("plan-input-missing:would-file", str(row["body"]))
         self.call()
         self.assertEqual(len(self.hub.by_key), 1)
 
