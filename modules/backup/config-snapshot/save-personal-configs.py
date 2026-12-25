@@ -20,6 +20,10 @@ Never copied:          memory, chat history, logins/tokens (use an encrypted
                        backup for those).
 Exit codes: 0 ok (committed or nothing changed), 2 usage, 3 scan blocked,
             4 GitHub error.
+Master log (#2934, part of #1728): a real run (not --dry-run) ends with one line,
+part jobs, subject save-personal-configs: job.done (level 1) on exit 0,
+job.failed (level 2) otherwise. Best effort, exit code unchanged.
+MASTER_LOG_CMD replaces tools/master-log (tests).
 """
 import argparse, base64, hashlib, json, os, re, shutil, subprocess, sys, time
 
@@ -223,6 +227,19 @@ def commit_folder(repo, branch, repo_path, files, what):
     log(f"{what}: committed {len(changes)} change(s): {commit['sha'][:12]} ({names[:200]})")
 
 
+def master_log(rc):
+    """#2934: one master-log line, best effort."""
+    cmd = os.environ.get("MASTER_LOG_CMD") or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools", "master-log")
+    kind, lvl = ("job.done", "1") if rc == 0 else ("job.failed", "2")
+    try:
+        subprocess.run([cmd, "add", "jobs", kind, lvl, "save-personal-configs",
+                        "config snapshot exit %s" % rc], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--repo", default=os.environ.get("SNAPSHOT_REPO"))
@@ -277,5 +294,20 @@ def main():
             sys.exit(3)
         commit_folder(a.repo, a.branch, "people", pfiles, "names files")
 
+def run_main():
+    rc = 0
+    try:
+        main()
+    except SystemExit as e:
+        rc = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
+        raise
+    except BaseException:
+        rc = 1
+        raise
+    finally:
+        if "--dry-run" not in sys.argv and "-h" not in sys.argv and "--help" not in sys.argv:
+            master_log(rc)
+
+
 if __name__ == "__main__":
-    main()
+    run_main()

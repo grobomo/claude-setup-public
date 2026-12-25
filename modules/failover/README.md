@@ -7,6 +7,7 @@
 - `epoch-authority`: keeps the failover epoch in one file (below).
 - `promote`: the VPS takes over (see "promote and fence-self").
 - `fence-self`: the main host fences itself, by ssh forced command.
+- `tests/`: the failover tests (`tests/failover/`, `modules/failover/tests/test_failover_master_log.sh`).
 - `install-failover.sh`: root part on the main host (see "install-failover.sh").
 
 ## Commands
@@ -46,3 +47,7 @@ Nothing here is installed or run yet (plan `wiki/plans/rebuild-phase-8.md`, sect
 ## install-failover.sh (#2147)
 
 - `install-failover.sh`: root part on the main host (run as a gsu-run plan line). `sh install-failover.sh [PUBKEY_FILE]` makes the `claude-fence` user and a sudoers drop-in that allows only `fence-self`, and with a key file installs the forced-command key. `sh install-failover.sh --undo` removes all of it. Re-runs are safe.
+
+## Master log (#2934, part of #1728)
+
+`promote` writes one level 3 line (part `alarms`, kind `failover.promoted`) when a promotion finishes, and `fence-self` writes one (`failover.fenced`) when the old hub is fenced. Both go through `tools/master-log`, best effort (`fence-self` runs as root under sudo, so there it runs the tool only when the tool and its parent directories are root-owned and not writable by others; otherwise it skips the line): a failing writer never changes an exit code, and a refused or failed run writes nothing. The rules in `modules/pain/master-log-rules/alarms.json` map both kinds to level 3.
