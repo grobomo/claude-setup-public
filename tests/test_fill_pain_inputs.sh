@@ -69,7 +69,7 @@ run
 t "file without stamp is refilled" '[ "$(cat $I/main-red)" = red-E ]'
 
 # Failing producer keeps old file and stamp, does not stop the others.
-mk ci-failing 'echo half; exit 3'
+mk ci-failing 'echo half; echo first >&2; echo boom-last >&2; exit 1'
 mk main-red 'echo red-D'
 mk bad-post 'echo post-1'
 touch -d '2 hours ago' "$I/.stamps/ci-failing" "$I/.stamps/main-red"
@@ -79,7 +79,19 @@ t "failing producer keeps old file" '[ "$(cat $I/ci-failing)" = run-B ]'
 t "failing producer keeps old stamp" '[ "$(stat -c %Y $I/.stamps/ci-failing)" = "$before" ]'
 t "later producers still run" '[ "$(cat $I/main-red)" = red-D ] && [ "$(cat $I/bad-post)" = post-1 ]'
 t "failure gives exit 1" 'rc 1 && grep -q "FAIL ci-failing" $T/out'
+t "FAIL line has exit and last stderr" 'grep -q "^FAIL ci-failing: producer failed (exit 1): boom-last$" $T/out'
 t "heartbeat written after failure" '[ "$(( $(date +%s) - $(stat -c %Y $I/.heartbeat) ))" -lt 100 ]'
+
+# Exit 3 = no source: one SKIP line, not a failure.
+mk ci-failing 'echo x; echo no source here >&2; exit 3'
+mk worker-unsaved 'echo ok'
+touch -d '2 hours ago' "$I/.stamps/ci-failing"
+run
+t "exit 3 prints one SKIP line" '[ "$(grep -c "^SKIP ci-failing: no source here$" $T/out)" = 1 ] && ! grep -q "^FAIL" $T/out'
+t "exit 3 keeps exit 0" 'rc 0'
+t "no stderr text when silent" 'mk ci-failing "exit 1"; touch -d "2 hours ago" $I/.stamps/ci-failing; run; grep -q "(exit 1): no stderr$" $T/out'
+t "no err temp files left" '[ -z "$(ls -A $I | grep "err")" ]'
+rm -f "$I/worker-unsaved"; mk ci-failing 'echo run-B'
 
 # A producer that fails on first run leaves no file.
 mk worker-unsaved 'exit 1'
