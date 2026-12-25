@@ -136,6 +136,40 @@ class Draft(unittest.TestCase):
             f.write("#!/bin/bash\ncat <<'EOT'\n%s\nEOT\n" % body)
         os.chmod(p, 0o755)
 
+    def check_cmd(self, body):
+        p = os.path.join(self.d, "fake-check")
+        with open(p, "w") as f:
+            f.write("#!/bin/sh\n" + body + "\n")
+        os.chmod(p, 0o755)
+        return p
+
+    def test_unchecked_line_says_no_verdict(self):  # #3131
+        self.fake(0)
+        r, v = self.run_checked(self.check_cmd("echo 'unchecked: model down' >&2; exit 0"))
+        self.assertIn("check unchecked, verdict not kept: unchecked: model down", r.stderr)
+        self.assertEqual(r.stdout, "ACTION: reply\nThanks, fixed.\n")
+        self.assertFalse(os.path.exists(v))
+
+    def test_crashed_check_says_exit_code(self):  # #3131
+        self.fake(0)
+        r, v = self.run_checked(self.check_cmd("exit 2"))
+        self.assertIn("check crashed exit 2, verdict not kept", r.stderr)
+        self.assertEqual((r.returncode, r.stdout), (0, "ACTION: reply\nThanks, fixed.\n"))
+        self.assertFalse(os.path.exists(v))
+
+    def test_clean_pass_has_no_note(self):  # #3131
+        self.fake(0)
+        r, v = self.run_checked(self.check_cmd("exit 0"))
+        self.assertNotIn("verdict not kept", r.stderr)
+        self.assertTrue(os.path.exists(v))
+
+    def test_rules_no_double_quote_in_quote(self):  # #3131
+        import importlib.machinery as m, importlib.util as u
+        ld = m.SourceFileLoader("dsr", TOOL)
+        mod = u.module_from_spec(u.spec_from_loader("dsr", ld))
+        ld.exec_module(mod)
+        self.assertIn("A quote holds no double quote character", mod.RULES)
+
     def test_rules_defer_means_close_no_reply(self):  # #3071
         import importlib.machinery as m, importlib.util as u
         ld = m.SourceFileLoader("dsr", TOOL)

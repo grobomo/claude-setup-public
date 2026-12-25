@@ -379,3 +379,35 @@ class Ration(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CheckNotes(unittest.TestCase):  # #3131
+    def reason(self, err):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        p = os.path.join(d, "drafter")
+        with open(p, "w") as f:
+            f.write("#!/bin/sh\necho draft\n" + err + "\n")
+        os.chmod(p, 0o755)
+        old = os.environ.get("PHASE5_DRAFT_CMD")
+        os.environ["PHASE5_DRAFT_CMD"] = p
+        try:
+            return st.draft_or_reason("x")
+        finally:
+            if old is None:
+                del os.environ["PHASE5_DRAFT_CMD"]
+            else:
+                os.environ["PHASE5_DRAFT_CMD"] = old
+
+    def test_unchecked_surfaces(self):
+        d, why = self.reason("echo 'check unchecked, verdict not kept: unchecked: x' >&2; echo noise >&2")
+        self.assertEqual(d, "draft")
+        self.assertTrue(why.startswith("check unchecked"), why)
+
+    def test_timeout_still_surfaces(self):
+        d, why = self.reason("echo 'check timeout after 5 s, draft not checked' >&2")
+        self.assertTrue(why.startswith("check timeout after"), why)
+
+    def test_crashed_surfaces_and_clean_has_none(self):
+        self.assertTrue(self.reason("echo 'check crashed exit 2, verdict not kept' >&2")[1].startswith("check crashed"))
+        self.assertIsNone(self.reason("echo 'draft time 3 s' >&2")[1])

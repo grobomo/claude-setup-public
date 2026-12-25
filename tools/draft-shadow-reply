@@ -78,6 +78,8 @@ RULES = (
     "open: OWNER/REPO#N, a commit sha, a path or path:line in the repo "
     "(N = the line you quote), or an https URL on github.com, "
     "code.claude.com or docs.* hosts. "
+    "A quote holds no double quote character: quote a part of the "
+    "line without one (#3131). "
     "No \"it\"/\"this\" for something named earlier. If you have "
     "no quote for a fact, leave it out. "
     "The item follows.\n\n---\n")
@@ -202,9 +204,15 @@ def refusal(text):
         if p:
             os.unlink(p)
     # "unchecked:" on stderr = exit 0 without a model verdict: keep nothing
-    unchecked = any(x.startswith("unchecked:") for x in r.stderr.splitlines())
-    if r.returncode == 0 and not unchecked:
+    un = [x for x in r.stderr.splitlines() if x.startswith("unchecked:")]
+    if r.returncode == 0 and not un:
         keep_allow(text)
+    elif r.returncode == 0:  # say why no verdict is kept (#3131)
+        print("check unchecked, verdict not kept: " + un[0][:100],
+              file=sys.stderr)
+    elif r.returncode != 1:
+        print("check crashed exit %d, verdict not kept" % r.returncode,
+              file=sys.stderr)
     # exit 1 = refuse; anything else (0, crash) allows the draft
     return (r.stderr.strip() or "refused") if r.returncode == 1 else ""
 
