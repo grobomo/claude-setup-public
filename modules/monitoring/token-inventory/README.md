@@ -47,6 +47,13 @@ plan wiki/plans/token-inventory.md.
        R=OWNER/PRIVATE-REPO
        sh install-token-*.sh $R
 
+## Master log (#2922)
+Each run also writes one line per finding class to the master log
+(part `tokens`): `token.expiring` at level 2 (expired or inside
+WARN_DAYS) and `token.unknown` at level 1 (all other problems). The
+message has a count and row names, never a value. A failing master-log
+never changes the exit code. Test: `tests/test_token_inventory_master_log.sh`.
+
 ## Check it worked
     S="systemctl --user"
     J="journalctl --user --no-pager"
