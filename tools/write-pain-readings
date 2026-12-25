@@ -7,7 +7,9 @@ resource-oom = MemAvailable percent of MemTotal against
 PAIN_MEM_MIN_PCT (default 8), same inputs as modules/pain/sensors/resource-oom.
 worker-pr-stale: age in hours of the oldest non-draft PR in PAIN_PRS_FILE
 (gh pr list --json number,createdAt,isDraft shape, as the sensor) against
-PAIN_PR_LIMIT_H (default 4), ceiling sensor; no PRs = 0 (#3085).
+PAIN_PR_LIMIT_H (default 4), ceiling sensor; no PRs = 0 (#3085). PAIN_PRS_FILE
+unset: PAIN_INPUTS_DIR/worker-pr-stale via verify.input_env (missing, stale
+over 300 s or future = bad input) (#3096).
 data-wiped: files in PAIN_DATA_DIR (walked, symlinks not followed, as the
 sensor) divided by "files" in PAIN_BASELINE_FILE, limit 0, floor sensor;
 an empty baseline (0 files) is healthy, value 1 (as the sensor) (#3093).
@@ -19,6 +21,7 @@ from datetime import datetime
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "modules", "pain"))
 import rewards  # noqa: E402
+import verify  # noqa: E402
 
 
 def oom():
@@ -54,7 +57,13 @@ def session_overrun():
 
 def worker_pr_stale():
     limit = float(os.environ.get("PAIN_PR_LIMIT_H", "4"))
-    with open(os.environ["PAIN_PRS_FILE"]) as f:
+    path = os.environ.get("PAIN_PRS_FILE")
+    if not path and os.environ.get("PAIN_INPUTS_DIR"):
+        add, why = verify.input_env("worker-pr-stale", os.environ["PAIN_INPUTS_DIR"])
+        if add is None:
+            raise ValueError(why)
+        path = add["PAIN_PRS_FILE"]
+    with open(path or os.environ["PAIN_PRS_FILE"]) as f:
         rows = json.load(f)
     if not isinstance(rows, list):
         raise TypeError("PAIN_PRS_FILE is not a JSON list")

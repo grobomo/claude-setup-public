@@ -137,6 +137,7 @@ class T(unittest.TestCase):
                 "agent-firewall",
                 "vps-builder",
                 "wiki-viewer",
+                "pain",
             ))
 
     def test_bad_rules_refused(self):

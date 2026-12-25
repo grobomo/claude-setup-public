@@ -16,6 +16,11 @@ PAIN_MEMINFO_FILE (default /proc/meminfo). PAIN_DATA_DIR is the real log dir and
 comes from the unit's env. A file that is missing, older than its max age or
 dated in the future is bad input: the sensor is not run and the pain is never
 "cleared". Without an inputs dir nothing changes.
+
+Good event (#3091): a close that the hub accepts (200) writes one level-1
+master-log line pain/good.case.closed, subject = case id, msg names the
+sensor. The hub refuses a second close of a case (409), so a repeat writes
+none. Best effort: logging never changes the result.
 """
 import os, re, subprocess, time
 
@@ -86,6 +91,17 @@ def cleared(name, case_id, sensor_dir, inputs_dir=None, now=None):
         return False
 
 
+def _log_good(case_id, sensor):
+    cmd = os.environ.get("MASTER_LOG_CMD") or os.path.join(HERE, "..", "..", "tools", "master-log")
+    try:
+        subprocess.run([cmd, "add", "pain", "good.case.closed", "1", str(case_id),
+                        "case %s closed: sensor %s cleared" % (case_id, sensor)],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def check(post, case, row, sensor_dir=None):
     """Returns closed, diagnosing, waiting (no sensor) or skip (someone else moved the case)."""
     name = (row or {}).get("sensor")
@@ -94,6 +110,9 @@ def check(post, case, row, sensor_dir=None):
     sensor_dir = sensor_dir or os.environ.get("PAIN_SENSOR_DIR") or os.path.join(HERE, "sensors")
     if cleared(name, case["id"], sensor_dir):
         st, _ = post("/cases/%s/close" % case["id"], {"resolution": "sensor %s cleared" % name})
-        return "closed" if st == 200 else "skip"
+        if st != 200:
+            return "skip"  # already closed or moved: no second good line
+        _log_good(case["id"], name)
+        return "closed"
     st, _ = post("/cases/%s/state" % case["id"], {"state": "diagnosing", "expect": "verifying"})
     return "diagnosing" if st == 200 else "skip"
