@@ -3,9 +3,20 @@
 Plan: wiki/plans/rebuild-phase-5.md, "Shadow compares" and step 10.
 tick(...) does nothing unless the switch for "review" reads `shadow`:
 no gh call, no hub call. In shadow it
-  1. reads open PRs through gh (GET only: `pr list`, `pr view`): head sha,
-     tier S (tools/check-protected-paths on the PR's files), CI-green time,
-     and the manager's reviews with the commit each was made on;
+  1. reads open PRs and PRs merged or closed in the last 3 h through gh (GET
+     only: `pr list`, `pr view`): head sha, tier S
+     (tools/check-protected-paths on the PR's files), CI-green time, and the
+     manager's answers (#3074), per head sha:
+       ok      a file tools/approve-pr wrote, REVIEW_DIR/pr-N-HEAD12.ok
+               (at = its mtime; same dir as tools/route-prs);
+       changes a PR comment by the owner login (PHASE5_MANAGER_LOGIN) that
+               passes the send-back rule of tools/route-prs (copied here,
+               a test keeps the strings equal); its sha is the newest PR
+               commit committed at or before the comment. "Fixed ..." and a
+               bare COMMENTED review give nothing;
+     and, the old way, the manager's PR reviews with their commit;
+     heads listed in STATE_DIR/review-agent/capped.jsonl (reviewer hit its
+     cap) are dropped: no row, not "missing". No file = none capped;
   2. reads the hub verdicts for each head sha (GET /verdicts?sha=);
   3. review_shadow.compare gives rows; each goes to the hub journal once
      (key shadow-review-PR-SHA).
@@ -20,6 +31,7 @@ import calendar
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -98,20 +110,102 @@ def review_answers(pr, reviews, login=None):
     return out
 
 
-def read_github(login=None, gh=gh_json, repo=None):
-    """(prs, reviews) for the open PRs. GET only."""
+# Copy of the send-back rule in tools/route-prs (MARKER, MARKER_LINE,
+# PREFIXES, asks); tests/phase5/test_review_tick.py compares the strings.
+MARKER = "<!-- manager: changes -->"
+MARKER_LINE = re.compile(r"^(\[[^\]]+\] )?" + re.escape(MARKER) + "$")
+PREFIXES = ("[claude] review: changes", "[l4 claude] review: changes")
+RECENT = 3 * 3600
+
+
+def asks(body):
+    b = (body or "").strip()
+    if b.lower().startswith("fixed"):
+        return False
+    return (b.lower().startswith(PREFIXES) or
+            any(MARKER_LINE.match(l.strip()) for l in b.splitlines()))
+
+
+def review_dir():
+    """Same place tools/approve-pr writes (tools/route-prs review_dir)."""
+    return os.environ.get("REVIEW_DIR") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+        "claude-setup", "auto-reviews")
+
+
+def ok_answer(pr, sha):
+    """The .ok file for this head as a review_shadow input, or None."""
+    try:
+        t = os.path.getmtime(os.path.join(review_dir(), "pr-%s-%s.ok" % (pr, sha[:12])))
+    except OSError:
+        return None
+    return {"pr": pr, "sha": sha, "verdict": "ok", "at": int(t)}
+
+
+def send_backs(pr, comments, commits, login):
+    """Owner comments that ask for changes, each with the newest commit
+    committed at or before it. No owner login given: none (a comment is
+    not an identity, so we need to know whose it must be)."""
+    if not login:
+        return []
+    cs = sorted((_epoch(c["committedDate"]), c["oid"]) for c in commits or []
+                if c.get("oid") and c.get("committedDate"))
+    out = []
+    for c in comments or []:
+        if (c.get("author") or {}).get("login") != login or not asks(c.get("body")):
+            continue
+        at = _epoch(c["createdAt"])
+        before = [oid for t, oid in cs if t <= at]
+        if before:
+            out.append({"pr": pr, "sha": before[-1], "verdict": "changes", "at": at})
+    return out
+
+
+def capped_heads(state=None):
+    """Head shas the reviewer gave up on (STATE_DIR/review-agent/capped.jsonl,
+    one JSON row per line with a sha). No file = none."""
+    d = os.environ.get("STATE_DIR") or state or ""
+    out = set()
+    try:
+        with open(os.path.join(d, "review-agent", "capped.jsonl")) as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                v = r.get("sha") or r.get("head") if isinstance(r, dict) else None
+                if v:
+                    out.add(v)
+    except OSError:
+        pass
+    return out
+
+
+def read_github(login=None, gh=gh_json, repo=None, now=None, state=None):
+    """(prs, reviews) for open PRs and those merged or closed in the last
+    3 h. GET only."""
+    now = int(time.time()) if now is None else now
+    capped = capped_heads(state)
     prs, reviews = [], []
-    for p in gh(["pr", "list", "--state", "open", "--limit", "100", "--json", "number"], repo) or []:
+    for p in gh(["pr", "list", "--state", "all", "--limit", "100", "--json",
+                 "number,state,closedAt"], repo) or []:
+        if p.get("state", "OPEN") != "OPEN":
+            if not p.get("closedAt") or now - _epoch(p["closedAt"]) > RECENT:
+                continue
         n = p["number"]
         d = gh(["pr", "view", str(n), "--json",
-                "headRefOid,files,reviews,statusCheckRollup"], repo) or {}
+                "headRefOid,files,reviews,statusCheckRollup,comments,commits"], repo) or {}
         sha = d.get("headRefOid")
-        if not sha:
+        if not sha or sha in capped:
             continue
         prs.append({"pr": n, "sha": sha,
                     "tier": "S" if is_tier_s([f["path"] for f in d.get("files") or []]) else "",
                     "ci_green_at": ci_green_at(d.get("statusCheckRollup"))})
         reviews += review_answers(n, d.get("reviews"), login)
+        reviews += send_backs(n, d.get("comments"), d.get("commits"), login)
+        ok = ok_answer(n, sha)
+        if ok:
+            reviews.append(ok)
     return prs, reviews
 
 
@@ -135,7 +229,7 @@ def tick(hub, now, state=None, gh=gh_json, login=None, repo=None):
     """Returns the rows newly written ([] when the switch is not shadow)."""
     if live.cutover.get(rs.PAIR, state) != "shadow":
         return []
-    prs, reviews = read_github(login, gh, repo)
+    prs, reviews = read_github(login, gh, repo, now, state)
     rows = rs.compare(prs, read_verdicts(hub, prs), reviews, now)
     new = []
     for r in rows:

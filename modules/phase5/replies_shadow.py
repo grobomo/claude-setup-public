@@ -20,6 +20,7 @@ drafted and compared; an unsampled item gets no row at all. The pick is
 a hash of the id, so it never depends on content or time.
 Read-only: this module never writes to GitHub, the board or the secretary DB.
 """
+import datetime
 import hashlib
 import importlib.util
 import json
@@ -59,8 +60,28 @@ def sampled(iid, pct=None):
     return int(h[:8], 16) % 100 < (sample_pct() if pct is None else pct)
 
 
-def old_kind(status, note):
-    """Action kind of a secretary item row, or None if the manager did nothing."""
+# Since #3063 a taken item with an issue closes as done only after our reply
+# shows on that issue, so one closed from this moment on is a reply.
+TAKEN_REPLY_FROM = datetime.datetime.fromisoformat("2026-12-25T12:09:42-06:00")
+
+
+def _closed_since_3063(closed_at):
+    try:
+        t = datetime.datetime.fromisoformat(str(closed_at).replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=datetime.timezone.utc)  # secretary writes UTC
+    return t >= TAKEN_REPLY_FROM
+
+
+def old_kind(status, note, issue=0, closed_at=None):
+    """Action kind of a secretary item row, or None if the manager did nothing.
+
+    A done item noted "taken by the live desk" is "taken", except when it has
+    an issue (non-zero) and closed_at is at or after TAKEN_REPLY_FROM (#3063):
+    then the live desk replied on the issue, so it is a "reply" (#3076). Older
+    ones and local items (issue 0) stay "taken"."""
     note = note or ""
     if status == "deferred":
         return "defer"
@@ -69,6 +90,8 @@ def old_kind(status, note):
     if note.startswith("routed to"):
         return "relay"
     if note.startswith("taken by the live desk"):
+        if issue and _closed_since_3063(closed_at):
+            return "reply"
         return "taken"
     if note.startswith("merged into"):
         return None  # closed as part of another item: not an action of its own
@@ -79,8 +102,9 @@ def read_old(db_path):
     """{item id: kind} from the secretary DB, opened read-only."""
     c = sqlite3.connect("file:%s?mode=ro" % db_path, uri=True)
     try:
-        return {r[0]: old_kind(r[1], r[2])
-                for r in c.execute("SELECT id, status, note FROM items")}
+        return {r[0]: old_kind(r[1], r[2], r[3], r[4])
+                for r in c.execute(
+                    "SELECT id, status, note, issue, closed_at FROM items")}
     finally:
         c.close()
 
