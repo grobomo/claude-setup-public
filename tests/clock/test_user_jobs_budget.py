@@ -26,7 +26,6 @@ PARALLEL = 4
 # do not add a name, make the job a 10 s launcher (see README).
 FAST_MAX_TIMEOUT = 10
 GRANDFATHERED = {
-    "claude-flow",
     "emit-stuck-card-lines", "follow-hub-events-to-master-log",
     "forward-browser-log",
     "task-line-writer",

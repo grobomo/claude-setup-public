@@ -10,6 +10,9 @@ In shadow it:
   4. matches them by title (planner_shadow.compare_plan) and writes each
      ledger row to the hub journal once (key shadow-planner-TITLEHASH,
      TITLEHASH = hash of the normalised title, so a repeat adds nothing).
+A would-file that is missing, unreadable, not a list or over 2 h old
+writes one invalid row a day (planner_inputs.skip_post), so the gate
+stays closed; every skip line goes to stderr (#3075).
 Files no card and makes no GitHub write: the board object only needs a
 read method.
 Env (main): HUB_SOCKET, PLANNER_WOULD_FILE (JSON list file),
@@ -20,9 +23,11 @@ import importlib.util
 import json
 import os
 import subprocess
+import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 ROLE = os.path.join(_HERE, "..", "runner", "roles", "planner.json")
+WOULD_MAX_AGE = 2 * 3600  # an older would-file is stale: invalid row
 WINDOW = 24 * 3600  # filed cards older than this are not looked at
 
 
@@ -84,18 +89,32 @@ def main():
     state = cutover.state_dir()
     if cutover.get(shadow.PAIR, state) != "shadow":
         return 0
+    def say(msg):
+        print("planner tick: " + msg, file=sys.stderr)
+
     cmd, wf = os.environ.get("PLANNER_FILED_CMD"), os.environ.get("PLANNER_WOULD_FILE")
     if not cmd or not wf:
-        print("planner tick: PLANNER_FILED_CMD or PLANNER_WOULD_FILE unset, skipped")
+        say("PLANNER_FILED_CMD or PLANNER_WOULD_FILE unset, skipped")
         return 0
+    now = int(time.time())
+    why = None
     try:
+        age = now - os.path.getmtime(wf)
         with open(wf) as f:
             would = json.load(f)
+        if not isinstance(would, list):
+            why = "would-file is not a list"
+        elif age > WOULD_MAX_AGE:
+            why = "would-file is %d s old (max %d)" % (age, WOULD_MAX_AGE)
     except (OSError, ValueError):
-        print("planner tick: no would-file list, skipped")
+        why = "would-file missing or unreadable"
+    if why:
+        say(why + ": journal row class invalid")
+        hub = _load("replies_live", "replies_live.py").HubClient(os.environ["HUB_SOCKET"])
+        _load("planner_inputs", "planner_inputs.py").skip_post(hub, ["would-file"], now)
         return 0
     hub = _load("replies_live", "replies_live.py").HubClient(os.environ["HUB_SOCKET"])
-    rows = tick(hub, CmdBoard(cmd), would, int(time.time()), state)
+    rows = tick(hub, CmdBoard(cmd), would, now, state)
     print("planner tick: %d ledger rows" % len(rows))
     return 0
 
