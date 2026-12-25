@@ -106,6 +106,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `file-standing-card`: file the first due standing job as a card
 - `file-ux-walk-card`: open one "UX walk due" manager card
 - `fill-pain-inputs`: shared writer for the pain sensor input files
+- `run-pain-detectors`: run every pain sensor once; read-only unless PAIN_DETECT_LIVE=1
 - `find-ci-flake`: is this red CI job a known flake
 - `find-relevant-notes`: find lessons and decisions that fit a text
 - `finish-deploy-requests`: after a good approval run, move cards out of Pending approval

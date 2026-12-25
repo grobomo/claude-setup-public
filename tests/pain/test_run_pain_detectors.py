@@ -1,0 +1,74 @@
+#!/usr/bin/env python3 -I
+"""Tests for tools/run-pain-detectors (#3097) with fake sensors in a temp dir."""
+import os, subprocess, sys, tempfile, unittest
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+TOOL = os.path.join(ROOT, "tools", "run-pain-detectors")
+
+
+def sensor(d, name, body):
+    p = os.path.join(d, name)
+    with open(p, "w") as f:
+        f.write("#!/bin/sh\n" + body + "\n")
+    os.chmod(p, 0o755)
+
+
+class T(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.s = os.path.join(self.tmp.name, "s")
+        self.i = os.path.join(self.tmp.name, "i")
+        os.mkdir(self.s)
+        os.mkdir(self.i)
+        self.addCleanup(self.tmp.cleanup)
+
+    def run_it(self, **env):
+        e = {k: v for k, v in os.environ.items() if not k.startswith("PAIN_")}
+        e.update(PAIN_SENSOR_DIR=self.s, PAIN_INPUTS_DIR=self.i)
+        e.update(env)
+        e = {k: v for k, v in e.items() if v is not None}
+        return subprocess.run([sys.executable, "-I", TOOL], capture_output=True, text=True,
+                              env=e, timeout=60)
+
+    def test_pain_read_only(self):
+        sensor(self.s, "tool-x", 'test -z "$PAIN_RAISE" || echo RAISE >&2; exit 1')
+        sensor(self.s, "fine", "exit 0")
+        open(os.path.join(self.s, "notes.md"), "w").write("x")
+        r = self.run_it()
+        self.assertEqual(r.returncode, 0)
+        self.assertEqual(r.stdout.strip(), "would raise tool-x (exit 1)")
+
+    def test_read_only_env_has_no_raise(self):
+        sensor(self.s, "a", 'test -z "$PAIN_RAISE"')
+        r = self.run_it(PAIN_RAISE="1")  # caller env must not leak through
+        self.assertEqual(r.stdout, "")
+
+    def test_live_sets_raise(self):
+        sensor(self.s, "a", 'test "$PAIN_RAISE" = 1')
+        self.assertEqual(self.run_it().stdout.strip(), "would raise a (exit 1)")
+        self.assertEqual(self.run_it(PAIN_DETECT_LIVE="1").stdout, "")
+
+    def test_stale_input(self):
+        sensor(self.s, "ci-failing", "touch %s/ran" % self.tmp.name)
+        p = os.path.join(self.i, "ci-failing")
+        open(p, "w").write("[]")
+        os.utime(p, (1, 1))
+        r = self.run_it()
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(len(r.stderr.strip().splitlines()), 1)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "ran")))
+
+    def test_timeout(self):
+        sensor(self.s, "slow", "sleep 30")
+        r = self.run_it(PAIN_DETECT_TIMEOUT="0.5")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("timed out", r.stderr)
+
+    def test_no_inputs_dir(self):
+        r = self.run_it(PAIN_INPUTS_DIR=None)
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(len(r.stderr.strip().splitlines()), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
