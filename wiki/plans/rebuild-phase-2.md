@@ -142,7 +142,7 @@ Size: each step aims under about 400 changed lines (the grader's limit, wiki/wor
 - Open: the second deadman channel (ntfy recommended, needs a rule 6 review and a secret). Manager to confirm on #1728; step 3 builds all backends so the pick does not block the code.
 - Open: where the VPS token and forced-command key come from (master question 3 already approves a token; the key is new).
 - Open: `tools/deadline` is not on main yet (#1730 in flight); step 6 waits for it and may move to the join days.
-- Community check (#2883): Reddit: asked via broker (the router's quarantined reader answers on the PR; its summary replaces this line). Stack Exchange: two web searches found no Server Fault or Unix and Linux thread; the results were vendor guides and blog posts (weak evidence), which agree with this plan's design: ping only after the work succeeds, alert on a missing ping after period plus grace, and keep the watcher on a different host. See "Community and existing projects" under Sources.
+- Community check (#2883): Reddit: reader returned nothing (no summary was posted on the PR, so there is no community opinion from Reddit to cite). Stack Exchange: three web searches found no Server Fault or Unix and Linux thread; the results were vendor guides and blog posts (weak evidence), which agree with this plan's design: ping only after the work succeeds, alert on a missing ping after period plus grace, and keep the watcher on a different host. See "Community and existing projects" under Sources.
 
 ## Sources
 
