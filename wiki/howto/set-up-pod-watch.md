@@ -23,7 +23,7 @@ node-a USERSERVER 20
 node-b USERSERVER 20
 ```
 
-In a real file `USERSERVER` is `USER@203.0.113.5` for that node. NAME is `[a-z0-9-]`, 1 to 32 characters (modules/deadman/deadman-record). GRACE_MIN is the minutes of silence before an alert (modules/deadman/deadman-check, `pod_peers`).
+In a real file `USERSERVER` is `USER@203.0.113.5` for that node. NAME is a short label: `^[a-z][a-z0-9-]{0,15}$`, e.g. `n1` or `node-a` (#2849). Never a host name, a dotted name or an IP: names go into GitHub comments and alert issues, so a host name there leaks where the pod runs. `pod-beat`, `github-beat` and `check-pod-peers` refuse a bad NAME or `POD_SELF` with one stderr line and make no call; the GitHub check ignores a beat comment with a bad name. GRACE_MIN is the minutes of silence before an alert (modules/deadman/deadman-check, `pod_peers`).
 
 Set `POD_SELF` to this node's NAME in the env file of both units (step 4). `pod-beat` skips that name; `deadman-check` never alerts about it.
 
