@@ -49,6 +49,32 @@ def over_lines(text):
     return re.findall(r"(?m)^- OVER: (.+)$", text)
 
 
+def metric_key(title):
+    """#3001: a scorecard title's text before its first digit."""
+    return re.split(r"\d", title, 1)[0].strip()
+
+
+def newest_open_same_key(title, runner):
+    """#3001: number of the newest open board card whose title has the
+    same metric key as TITLE (a "Reflection: scorecard: ..." title),
+    else None. A failed board read -> None (file a card as before)."""
+    key = metric_key(title)
+    try:
+        r = runner([BOARD, "cards-json"])
+        rows = json.loads(r.stdout) if r.returncode == 0 else []
+    except (ValueError, OSError, subprocess.SubprocessError):
+        return None
+    best = None
+    for c in rows:
+        t = (c.get("title") or "").removeprefix("Reflection: ")
+        n = c.get("number")
+        if (n and str(c.get("state") or "OPEN").upper() == "OPEN"
+                and t.startswith("scorecard: ")
+                and metric_key(t) == key):
+            best = max(best or 0, n)
+    return best
+
+
 def read(d, name):
     with open(os.path.join(d, name), encoding="utf-8") as f:
         return f.read().strip()
@@ -394,6 +420,25 @@ def main(argv, runner=run):
         if any(x.removesuffix(FILED).endswith(" " + title)
                for x in cards):
             continue
+        if title.startswith("scorecard: "):
+            old = newest_open_same_key(title, runner)
+            if old:  # #3001: one open card per metric, not one a day
+                line = f"{day}: {title.removeprefix('scorecard: ')}"
+                body = (f"Daily reflection {day}, same metric again "
+                        f"(#325):\n\n- OVER: {line}\n")
+                body += evidence_part(keep_facts(d, day, body))
+                path = comment_path(d, f"card{old}")
+                write_atomic(path, fix_evidence_cites(body))
+                repo = target.split("#")[0]
+                r = runner([SECRETARY, "say", f"{repo}#{old}", "-F", path])
+                if r.returncode == 0:
+                    cards.append(f"- #{old} {title} (posted on the open card)")
+                    with open(made, "a") as f:
+                        f.write(cards[-1] + "\n")
+                else:
+                    not_filed.append(f"- {title}: "
+                                     f"{(r.stderr or '').strip()[-120:]}")
+                continue
         r = runner([BOARD, "add", column,
                     f"Reflection: {title}"[:120], text])
         m = re.search(r": #(\d+) ", r.stdout)
