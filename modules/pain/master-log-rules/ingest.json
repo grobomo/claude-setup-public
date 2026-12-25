@@ -1,0 +1,5 @@
+{"part":"ingest","rules":[
+{"kind":"ingest.done","level":1},
+{"kind":"ingest.failed","level":2},
+{"kind":"ingest.verify_mismatch","level":2}
+]}

@@ -1,0 +1,5 @@
+{"part":"totp","rules":[
+{"kind":"totp.approved","level":1},
+{"kind":"totp.refused","level":2},
+{"kind":"totp.failed","level":2}
+]}
