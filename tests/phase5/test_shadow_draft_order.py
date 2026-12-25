@@ -9,6 +9,8 @@ import tempfile
 import time
 import unittest
 
+os.environ["PHASE5_SAMPLE_PCT"] = "100"  # every item, as before the sample (#3070)
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..")
 REL = ("modules", "phase5", "shadow_tick.py")

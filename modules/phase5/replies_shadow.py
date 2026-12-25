@@ -15,6 +15,9 @@ Text is not compared (two good replies differ); the manager reads drafts.
 Item: {"id", "arrived": epoch s, "task": bool (a task backs the deadline)}.
 Old action kind comes from the secretary items row (old_kind). A draft is
 a ShadowOutbox file: task = "item-ID", step = "NAME"; text = the reply.
+Sample (#3070, decision 0223): only items with sampled(id) true are
+drafted and compared; an unsampled item gets no row at all. The pick is
+a hash of the id, so it never depends on content or time.
 Read-only: this module never writes to GitHub, the board or the secretary DB.
 """
 import hashlib
@@ -38,6 +41,22 @@ _spec.loader.exec_module(ledger)
 PAIR = "replies"
 MISSING_AFTER = 2 * 3600  # 30 min left most rows missing (#3057)
 _DEADLINE = re.compile(r"^\s*Deadline:", re.M)
+
+
+def sample_pct():
+    """Env PHASE5_SAMPLE_PCT (default 30), clamped to 1..100."""
+    try:
+        v = int(os.environ.get("PHASE5_SAMPLE_PCT", "30"))
+    except ValueError:
+        v = 30
+    return max(1, min(100, v))
+
+
+def sampled(iid, pct=None):
+    """True if the item is in the fixed sample (#3070): the first 8 hex
+    chars of sha256('replies-sample:'+id), base 16, mod 100 < percent."""
+    h = hashlib.sha256(("replies-sample:%s" % iid).encode()).hexdigest()
+    return int(h[:8], 16) % 100 < (sample_pct() if pct is None else pct)
 
 
 def old_kind(status, note):
@@ -152,6 +171,8 @@ def drafts_by_item(drafts):
 def compare(item, old_kinds, drafts, now, refuses=claims_refuse):
     """One ledger row for one item, or None (nothing to compare yet)."""
     iid = str(item["id"])
+    if not sampled(iid):
+        return None  # outside the sample: no row (#3070)
     old = old_kinds.get(item["id"], old_kinds.get(iid))
     old_out = {"kind": old} if old else None
     mine = drafts.get(iid, [])

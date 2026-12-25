@@ -31,6 +31,10 @@ spec = importlib.util.spec_from_file_location(
     "ledger", os.path.join(HERE, "..", "modules", "phase5", "ledger.py"))
 ledger = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ledger)
+_rs = importlib.util.spec_from_file_location(
+    "replies_shadow", os.path.join(HERE, "..", "modules", "phase5", "replies_shadow.py"))
+shadow = importlib.util.module_from_spec(_rs)
+_rs.loader.exec_module(shadow)
 
 
 def utc(t):
@@ -49,6 +53,9 @@ def report(pair, entries, now, **gate_args):
     c = ledger.counts(rows)
     ok, why = ledger.gate(rows, now, **gate_args)
     lines = ["shadow %s: %d items" % (pair, sum(c.values()))]
+    if pair == "replies":  # only sampled items get a row (#3070)
+        lines.append("sample: %d%% of items, %d sampled items compared"
+                     % (shadow.sample_pct(), sum(c.values())))
     lines += ["  %-8s %d" % (k, c[k]) for k in ledger.CLASSES]
     if marks:
         b, m = ledger.counts(before), marks[-1]
