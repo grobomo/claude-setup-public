@@ -24,7 +24,7 @@ chmod +x "$T/fake-run" "$T/fake-ctl"
 SYSTEMD_RUN=$T/fake-run SYSTEMCTL=$T/fake-ctl "$J/claude-flow" >/dev/null
 chk "(a) launch calls systemd-run with --pass" "grep -q -- '--pass' '$T/args' && grep -q 'claude-flow-pass' '$T/args'"
 rm -f "$T/args"
-O=$(FAKE_ACTIVE=0 SYSTEMD_RUN=$T/fake-run SYSTEMCTL=$T/fake-ctl "$J/claude-flow"); rc=$?
-chk "(b) active unit: skipped, still running, exit 0" "[ \$rc = 0 ] && [ '$O' = 'claude-flow: skipped, still running' ] && [ ! -e '$T/args' ]"
+O=$(FAKE_ACTIVE=0 SYSTEMD_RUN=$T/fake-run SYSTEMCTL=$T/fake-ctl "$J/claude-flow") && rc=0 || rc=1
+chk "(b) active unit: skipped, still running, exit 0" "[ $rc = 0 ] && [ '$O' = 'claude-flow: skipped, still running' ] && [ ! -e '$T/args' ]"
 echo "passed $P, failed $F"
 [ "$F" = 0 ]
