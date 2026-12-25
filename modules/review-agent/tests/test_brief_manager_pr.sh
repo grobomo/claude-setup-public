@@ -195,7 +195,7 @@ out=$(SWITCH=shadow python3 -I "$R" 2>"$T/err"); rc=$?
 t "hub 500: briefs done, one stderr line each, loop goes on" '[ $rc = 0 ] && done_n 2 && [ "$(wc -l <"$T/log.sec")" = 2 ] && [ "$(wc -l <"$T/err")" = 2 ] && grep -q "PR 5: hub post refused (500)" "$T/err"'
 echo 201 >"$T/hubst"
 reset; item 5 aaaaaaa1; live
-out=$(SWITCH=shadow HUB_SOCKET= python3 -I "$R" 2>"$T/err"); rc=$?
+out=$(SWITCH=shadow HUB_SOCKET='' python3 -I "$R" 2>"$T/err"); rc=$?
 t "HUB_SOCKET unset: brief done, one stderr line" '[ $rc = 0 ] && done_n 1 && [ "$(wc -l <"$T/err")" = 1 ] && grep -q "HUB_SOCKET unset" "$T/err"'
 reset; rm -f "$T/hubreq"; item 5 aaaaaaa1; live; MERGED=5 MERGED_AGO=600 SWITCH=shadow go
 t "merged 10 min ago, shadow: drafted, no comment, verdict posted" '[ "$(wc -l <"$T/log.ccnt")" = 1 ] && [ ! -e "$T/log.sec" ] && grep -q "DRY RUN draft ok" <<<"$out" && hubn 1'
