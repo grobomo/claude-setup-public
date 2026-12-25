@@ -1,6 +1,7 @@
 #!/bin/bash
 # ingest + verify -> master-log (#2979, part of #1728).
 # MASTER_LOG_CMD=path overrides the writer (the bad-writer case).
+# shellcheck disable=SC2016,SC2034,SC1010  # checks are eval strings
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export MASTER_LOG_DIR=$T/ml MASTER_LOG_JOURNAL=0
@@ -33,7 +34,7 @@ PY
 }
 CASE=quiet py
 chk "Q quiet run writes no line" '[ ! -s "$J" ]'
-CASE=done py
+CASE="done" py
 chk "D one done line, level 1" '[ "$(grep -c ingest.done "$J")" = 1 ] && grep ingest.done "$J" | grep -q "\"level\": *1" && grep ingest.done "$J" | grep -q "\"ingest\""'
 chk "D counts in text" 'grep -q "items=2 deadlines=1" "$J"'
 CASE=failed py
