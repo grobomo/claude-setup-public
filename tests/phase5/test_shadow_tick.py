@@ -377,10 +377,6 @@ class Ration(unittest.TestCase):
         self.assertEqual(self.calls(), 3)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class CheckNotes(unittest.TestCase):  # #3131
     def reason(self, err):
         d = tempfile.mkdtemp()
@@ -411,3 +407,7 @@ class CheckNotes(unittest.TestCase):  # #3131
     def test_crashed_surfaces_and_clean_has_none(self):
         self.assertTrue(self.reason("echo 'check crashed exit 2, verdict not kept' >&2")[1].startswith("check crashed"))
         self.assertIsNone(self.reason("echo 'draft time 3 s' >&2")[1])
+
+
+if __name__ == "__main__":
+    unittest.main()
