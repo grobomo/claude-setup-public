@@ -43,7 +43,7 @@ Open questions for the review below: seasonality (weekdays differ; Holt has none
 ### Review of this section
 A fresh subagent reviewed the section (8 findings). All are folded in as rules for the build cards:
 1. Floor is a report bar only, never a pain limit. A signal at or under its floor shows its own report line "below floor for N days", independent of surprise, so a stuck signal is not read as "as expected".
-2. Padding: surprise is taken against the lower of the Holt value and a trailing median, so a dip then spike does not look good. Test: a scripted dip-then-spike series.
+2. Padding: surprise is taken against the higher of the Holt value and a trailing median (changed in #3090), so a dip then spike does not look good. Test: a scripted dip-then-spike series.
 3. Spread is bounded above and below in config, and the spread used is logged in the `predict.*` line so a test can replay it.
 4. Cold start: level = first actual, trend = 0; a missing day is absent, never zero; no surprise shown for 7 days and no `predictor-drift` until 14 scored days. Test: a gap in the series.
 5. Seasonality: also score a same-day-last-week baseline; add a weekly term when that baseline beats Holt for 4 weeks in a row.
