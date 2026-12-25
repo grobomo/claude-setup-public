@@ -8,7 +8,11 @@ card C, duty 6).
 
 --lint reads a PR body on stdin, runs allowed() on each Live check
 line, prints every refusal, exits 1 if any (also for a heading with
-no lines). Nothing is run. No section: exit 0. Run it in a checkout.
+no lines). No section: exit 0. Run it in a checkout of the PR: it
+then runs each allowed grep line, and each test line whose path is
+a tracked file, on that tree (#3122); a non-zero exit is a refusal.
+A test line on an untracked path prints SKIP (checked after deploy).
+curl, bash and python3 lines are never run by --lint.
 
 For each squash commit in OLD..NEW whose subject is
 "#CARD text (#PR)": read PR body, take the lines under a heading or
@@ -310,7 +314,8 @@ SLOW = {"tests/test_route_cards_to_workers.sh":
 
 
 def lint(body):
-    """(ok, text): allowed() on each Live check line; nothing runs.
+    """(ok, text): allowed() on each Live check line, then grep and
+    tracked-file test lines run on the PR tree (#3122).
     HTML comments (the template's hint) are not lines (#1306)."""
     lines = section(re.sub(r"<!--.*?-->", "", body, flags=re.S))
     if lines is None:
@@ -322,6 +327,23 @@ def lint(body):
     # #2097: a warning, not a refusal: these always pass 300 s live
     warn = [f"WARN {ln}: {SLOW[t]}" for ln in lines for t in SLOW
             if t in ln]
+    # #3122: run grep (and test on a tracked file) on the PR tree
+    tracked = git_files()
+    for ln in lines:
+        argv = allowed(ln)[0]
+        if argv is None or argv[0] not in ("grep", "test"):
+            continue
+        if argv[0] == "test" and os.path.relpath(
+                os.path.realpath(argv[2])) not in tracked:
+            warn.append(f"SKIP {ln}: not tracked, checked after deploy")
+            continue
+        try:
+            rc = subprocess.run(argv, capture_output=True, timeout=TIMEOUT,
+                                stdin=subprocess.DEVNULL).returncode
+        except subprocess.TimeoutExpired:
+            rc = "timeout"
+        if rc != 0:
+            bad.append(f"FAIL {ln} (exit {rc}): fails on the PR tree")
     ok_text = f"{len(lines)} Live check line(s) ok"
     return not bad, "\n".join(bad + warn) or ok_text
 

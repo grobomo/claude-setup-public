@@ -13,7 +13,6 @@ if [ "${1:-}" = --pass ]; then
   export PAIN_INPUTS_DIR=/run/pain-inputs
   export PAIN_OUTBOX_DIR=/run/pain-inputs/outbox
   export PAIN_GH_TIMEOUT=60
-  export PAIN_REWARDS_DIR=/run/pain-rewards
   # #3109: default data dir; gh needs the repo as cwd.
   if [ -z "${PAIN_DATA_DIR:-}" ]; then
     export PAIN_DATA_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/claude-setup"
