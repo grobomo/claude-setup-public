@@ -85,12 +85,19 @@ class T(unittest.TestCase):
         r = jobs.run_due(self.hub, self.jd, self.sd)
         self.assertEqual(r, {"capped": "ok"})
         self.assertTrue(os.path.exists(p + ".ran"))
-        self.assertEqual(self.stub_calls(), ["--scope -q -p MemoryMax=600M " + p])
+        self.assertEqual(self.stub_calls(), ["--scope -q -p MemoryMax=600M -p MemorySwapMax=100M " + p])
 
     def test_user_clock_adds_user(self):
         p = self.add("capped", memory_max="2G")
         jobs.run_due(self.hub, self.jd, self.sd, user_scope=True)
-        self.assertEqual(self.stub_calls(), ["--user --scope -q -p MemoryMax=2G " + p])
+        self.assertEqual(self.stub_calls(), ["--user --scope -q -p MemoryMax=2G -p MemorySwapMax=100M " + p])
+
+    def test_argv_has_both_caps_in_both_scopes(self):
+        j = {"path": "/x/job", "memory_max": "300M"}
+        base = ["--scope", "-q", "-p", "MemoryMax=300M", "-p", "MemorySwapMax=100M", "/x/job"]
+        self.assertEqual(jobs.job_command(j), ["systemd-run"] + base)
+        self.assertEqual(jobs.job_command(j, True), ["systemd-run", "--user"] + base)
+        self.assertEqual(jobs.job_command({"path": "/x/job"}), ["/x/job"])
 
     def test_job_without_memory_max_runs_as_before(self):
         p = self.add("plain", every=1)
