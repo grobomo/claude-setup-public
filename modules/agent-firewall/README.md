@@ -73,6 +73,9 @@ S=./summarize-url-quarantined
 $S https://example.com/
 ```
 
+An empty search (header only, or every thread 0 comments) prints one line
+"no threads found for QUERY, listing had N chars", skips the Haiku and
+writes the reason to stderr (#3044).
 Env: REDDIT_BIN, FETCH_BIN, CLAUDE_BIN, SCOPE_CMD (RAM cap), FIREWALL_LOG
 (default ~/.local/state/claude-setup/agent-firewall.log).
 
