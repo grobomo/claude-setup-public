@@ -12,13 +12,14 @@ export HOME="$T/home"; mkdir -p "$HOME"
 printf '#!/bin/bash\necho "$*" >>"%s/pains"\n' "$T" >"$T/pain"
 cat >"$T/run-red" <<'X'
 #!/bin/bash
-echo "PASS good-one 1s"; echo "FAIL bad-one 2s"; echo "FAIL bad-two 1s"
-echo "3 scenarios: 1 pass, 2 fail, 0 skip"; echo "    boom detail" >&2; exit 1
+echo "PASS good-one 1s"; echo "FAIL bad-one 2s"; echo "    detail-ONE line a" >&2
+echo "    detail-ONE line b" >&2; echo "FAIL bad-two 1s"; echo "    detail-TWO" >&2
+echo "PASS good-two 1s"; echo "3 scenarios: 1 pass, 2 fail, 0 skip"; exit 1
 X
 cat >"$T/run-one" <<'X'
 #!/bin/bash
-echo "PASS good-one 1s"; echo "FAIL bad-one 2s"; echo "2 scenarios: 1 pass, 1 fail, 0 skip"
-echo "    boom detail" >&2; exit 1
+echo "PASS good-one 1s"; echo "FAIL bad-one 2s"; echo "    boom detail" >&2
+echo "2 scenarios: 1 pass, 1 fail, 0 skip"; exit 1
 X
 printf '#!/bin/bash\necho "PASS a 1s"; echo "1 scenarios: 1 pass, 0 fail, 0 skip"\n' >"$T/run-green"
 printf '#!/bin/bash\necho "Traceback oops" >&2; exit 3\n' >"$T/run-dead"
@@ -37,6 +38,8 @@ chk "pain names the scenario and kind" "grep -q -- '--kind scenario_red.*--subje
 chk "pain carries the red output" "grep -q 'boom detail' '$T/pains'"
 runjob run-red
 chk "two red scenarios: two pains" "[ \$(npains) = 2 ]"
+chk "each pain has only its own scenario's output" \
+  "grep -- '--subject bad-one' '$T/pains' | grep -q 'detail-ONE line a.*detail-ONE line b' && ! grep -- '--subject bad-one' '$T/pains' | grep -q 'detail-TWO' && grep -- '--subject bad-two' '$T/pains' | grep -q 'detail-TWO' && ! grep -- '--subject bad-two' '$T/pains' | grep -q 'detail-ONE'"
 runjob run-green
 chk "green run: no pain" "[ \$(npains) = 0 ]"
 runjob run-dead

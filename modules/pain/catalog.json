@@ -7,6 +7,7 @@
  "kinds": {
   "cursor_stuck": {"owner": "ingest", "runbook": "diagnose-only", "sensor": null, "settle_s": 120, "deadline_min": 60, "severity": 2, "groupable": false},
   "ci_failing": {"owner": "tests", "runbook": "diagnose-only", "sensor": "ci-failing", "settle_s": 120, "deadline_min": 240, "severity": 2, "groupable": false},
+  "scenario_red": {"owner": "tests", "runbook": "diagnose-only", "sensor": null, "settle_s": 120, "deadline_min": 240, "severity": 2, "groupable": false},
   "data_wiped": {"owner": "log-role", "runbook": "diagnose-only", "sensor": "data-wiped", "settle_s": 120, "deadline_min": 60, "severity": 3, "groupable": false},
   "duplicate_post": {"owner": "relay", "runbook": "diagnose-only", "sensor": "duplicate-post", "settle_s": 120, "deadline_min": 60, "severity": 2, "groupable": false},
   "unchecked_push": {"owner": "merger", "runbook": "diagnose-only", "sensor": "unchecked-push", "settle_s": 120, "deadline_min": 60, "severity": 3, "groupable": false},

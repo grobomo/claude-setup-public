@@ -13,9 +13,11 @@ pain=${PAIN_RAISE:-$r/tools/pain-raise}
 mkdir -p "$HOME/.cache"
 exec 9>"$HOME/.cache/red-scenario-check-run.lock"
 flock -n 9 || exit 0
-out=$(mktemp) err=$(mktemp)
-trap 'rm -f "$out" "$err"' EXIT
-"$run_all" >"$out" 2>"$err"
+out=$(mktemp)
+trap 'rm -f "$out"' EXIT
+# one stream: run-all-scenarios prints "FAIL name" to stdout and that
+# scenario's own output, indented, to stderr right after it
+"$run_all" >"$out" 2>&1
 rc=$?
 raise() {   # raise SUBJECT EVIDENCE
     python3 -I "$pain" --kind scenario_red --source red-scenario-check \
@@ -23,12 +25,13 @@ raise() {   # raise SUBJECT EVIDENCE
         || echo "red-scenario-check: pain-raise failed for $1" >&2
 }
 n=0
-while read -r word name _; do
-    [ "$word" = FAIL ] || continue
+while read -r name; do
     n=$((n + 1))
-    raise "$name" "scenario $name is red; run: tests/harness/run-scenario $name. Red output: $(tail -c 600 "$err" | tr '\n' ' ')"
-done <"$out"
+    # the indented lines under this FAIL line, up to the next unindented line
+    detail=$(awk -v n="$name" 'f && /^ /{print; next} {f = ($1 == "FAIL" && $2 == n)}' "$out" | tail -c 600 | tr '\n' ' ')
+    raise "$name" "scenario $name is red; run: tests/harness/run-scenario $name. Red output: $detail"
+done < <(awk '$1 == "FAIL" {print $2}' "$out")
 if [ "$rc" != 0 ] && [ "$n" = 0 ]; then
-    raise run-all-scenarios "run-all-scenarios exited $rc with no red scenario: $(tail -c 600 "$err" | tr '\n' ' ')"
+    raise run-all-scenarios "run-all-scenarios exited $rc with no red scenario: $(tail -c 600 "$out" | tr '\n' ' ')"
 fi
 exit 0
