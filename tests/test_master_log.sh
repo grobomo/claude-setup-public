@@ -22,7 +22,7 @@ fresh
 export MASTER_LOG_NOW=1000000000
 $ML add jobs job.failed 2 digest "it broke" "#12"
 chk "one line" "[ $(wc -l <$L) = 1 ]"
-chk "fields" "[ \"\$(pj \"','.join(sorted(d))\")\" = ev,fp,kind,level,msg,part,seq,subject,ts ]"
+chk "fields" "[ \"\$(pj \"','.join(sorted(d))\")\" = ev,fp,kind,level,msg,part,prev,seq,subject,ts ]"
 want=$(printf 'jobs\0job.failed\0digest' | sha1sum | cut -c1-12)
 chk "fp is sha1-12 of part+kind+subject" "[ \"\$(pj 'd[\"fp\"]')\" = $want ]"
 chk "ts iso Z" "grep -q '\"ts\":\"2001-09-09T01:46:40Z\"' $L"
