@@ -22,6 +22,8 @@ echo "PASS good-one 1s"; echo "FAIL bad-one 2s"; echo "    boom detail" >&2
 echo "2 scenarios: 1 pass, 1 fail, 0 skip"; exit 1
 X
 printf '#!/bin/bash\necho "PASS a 1s"; echo "1 scenarios: 1 pass, 0 fail, 0 skip"\n' >"$T/run-green"
+printf '#!/bin/bash\necho "PASS a 1s"; sleep 5\n' >"$T/run-hang"
+printf '#!/bin/bash\necho "FAIL hung-red 1s"; echo "    red-before-hang" >&2; sleep 5\n' >"$T/run-redhang"
 printf '#!/bin/bash\necho "Traceback oops" >&2; exit 3\n' >"$T/run-dead"
 chmod +x "$T"/run-* "$T/pain"
 runjob() { rm -f "$T/pains"; RED_SCENARIO_INLINE=1 RUN_ALL="$T/$1" PAIN_RAISE="$T/pain" bash "$J"; }
@@ -44,6 +46,12 @@ runjob run-green
 chk "green run: no pain" "[ \$(npains) = 0 ]"
 runjob run-dead
 chk "runner dies: one pain for the runner" "[ \$(npains) = 1 ] && grep -q -- '--subject run-all-scenarios' '$T/pains'"
+RED_SCENARIO_TMO=1 runjob run-hang
+chk "hung run: one pain naming the timeout" \
+  "[ \$(npains) = 1 ] && grep -q -- '--subject run-all-scenarios.*timed out after 1 s' '$T/pains'"
+RED_SCENARIO_TMO=1 runjob run-redhang
+chk "red line before a hang still raises its pain" \
+  "grep -q -- '--subject hung-red.*red-before-hang' '$T/pains' && grep -q 'timed out after 1 s' '$T/pains'"
 chk "listed by jobs.py" \
   "CLOCK_JOBS_DIR='$(dirname "$J")' python3 -I '$D/modules/clock/jobs.py' --list-jobs | grep -q '^red-scenario-check'"
 printf '#!/bin/bash\necho "$*" >"%s/sdrun"\n' "$T" >"$T/fake-sd"; chmod +x "$T/fake-sd"
