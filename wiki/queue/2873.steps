@@ -1,0 +1,6 @@
+# Root clock: redeploy jobs.py with the swap cap (#2873, part of #1728)
+# Why: capped job scopes now also set MemorySwapMax=100M (lesson 2873), so a job past MemoryMax is killed instead of swapping. The root clock runs the /opt copy, so it only takes effect once that copy is replaced. clock.service is Type=oneshot, so the next tick loads the new file: no restart needed. Check: sha256sum of the four /opt files equals the pin below (tests/test_steps_pins_current.sh checks the pin against main). The import check also needs tick.py, mirror.py and client_env.py pinned; they already equal their pins in /opt (no change). Undo: merge a PR that puts modules/clock/jobs.py back to sha256 5928f4e030be (the pin the old 2690 steps file used), plus a new steps file that pins it.
+gsu-file modules/clock/jobs.py /opt/claude-setup/modules/clock/jobs.py 2a6b51cad8e208663ec77ba05a8a42158737b1af59c49b6d628a509d2f980ce4
+gsu-file modules/clock/tick.py /opt/claude-setup/modules/clock/tick.py 3719af996c7f6597aacb28bad94482b0e7a4bbe313ec8b942152b2b498a717e8
+gsu-file modules/clock/mirror.py /opt/claude-setup/modules/clock/mirror.py 5b3d1094c022f1f0621c53d864e337429bbd414aa103a6a9a954668a90d18173
+gsu-file modules/hub/client_env.py /opt/claude-setup/modules/hub/client_env.py c82c343ce7d486910e406d0f0fed462b07489d195b23a9ceffc3de96b48edaf5
