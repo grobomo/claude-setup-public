@@ -12,7 +12,7 @@ matches every line). The key is forced into the title: if missing, the
 title becomes "KEY: TITLE" (cut to 100, key kept). A card whose key (lowercased)
 is inside an open card title is a dupe: skipped, same rule as
 tools/report-ci-health. Others are filed with `board add Queued`
-(labels role:NAME, manager + allowed ones; role:NAME is created in the
+(labels role:NAME, manager + allowed ones; each is created in the
 board repo first, `board add` needs existing labels) and queued as a `role` item in
 the secretary. Each card gets one line in
 STATE_DIR/roles/NAME/proposals.jsonl. --dry-run calls nothing.
@@ -149,16 +149,19 @@ def main(argv, stdin=None):
     rows = []
     try:
         titles = CI.open_titles()
-        label_ok = False
+        made = set()  # labels created this run
         for c in cards:
             now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             if any(c["key"].lower() in t for t in titles):
                 print(f"dup: {c['key']}")
                 rows.append({"t": now, "key": c["key"], "dup": True})
                 continue
-            if not label_ok:
-                ensure_label(f"role:{name}")
-                label_ok = True
+            # Every label the card passes must exist (#3002): `board
+            # add` fails on a missing one (e.g. ci).
+            for lb in c["labels"]:
+                if lb not in made:
+                    ensure_label(lb)
+                    made.add(lb)
             num = file_one(c)
             print(f"filed #{num}: {c['title']}")
             rows.append({"t": now, "key": c["key"], "issue": num})
