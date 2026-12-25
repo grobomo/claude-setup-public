@@ -183,6 +183,10 @@ if [ "$CMD" = install ]; then
     rm -f "$U/$n.timer"
     # a unit with a .path still needs its .service (#2571)
     [ -e "$U/$n.path" ] || rm -f "$U/$n.service"
+    # folded into weekly-report: the job must be ON there (#2854)
+    [ "$_new" != weekly-report.timer ] \
+      || sh "$HERE/../weekly-report/install-weekly-report.sh" "$n" \
+      || echo "WARN: weekly-report job $n not enabled"
   done
   systemctl --user daemon-reload
   mkdir -p "$HOME/.local/bin"; ln -sfn "$HERE/start-work" "$HOME/.local/bin/start-work"
