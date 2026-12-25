@@ -20,7 +20,7 @@ s.master_merged(sys.argv[2], sys.argv[3] or None, sys.argv[4] if len(sys.argv) >
 if len(sys.argv) > 5:
     json.dump(s.seen, open(sys.argv[5], "w"))
 PY
-export MASTER_LOG_DIR="$T/ml" MASTER_LOG_JOURNAL=0
+export MASTER_LOG_DIR="$T/ml" MASTER_LOG_JOURNAL=0 ROUTE_DB="$T/none.db"
 run() { python3 -I "$T/h.py" "$D" "$@" >/dev/null 2>&1; }
 L="$T/ml/master.jsonl"
 run 77 2935
