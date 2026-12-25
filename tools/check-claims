@@ -601,6 +601,9 @@ def main(argv):
     log_metric(outcome, time.time() - t0, n, keep_raw())
     for r in reasons:
         print("refused: " + r.replace("\n", " "), file=sys.stderr)
+    if outcome == "unchecked":  # exit stays 0; callers keep no verdict (#3031)
+        print("unchecked: the model call failed, structural checks only",
+              file=sys.stderr)
     if reasons:
         raise_pain(reasons)
     return 1 if reasons else 0

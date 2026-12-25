@@ -142,6 +142,22 @@ class Kept(unittest.TestCase):
         self.assertFalse(rs.claims_refuse("fine"))
         self.assertEqual(self.calls(), 0)
 
+    def test_unchecked_pass_keeps_nothing_and_checks_again(self):  # #3031
+        with open(self.script, "w") as f:
+            f.write("#!/bin/bash\necho x >> %s\necho 'unchecked: down' >&2\nexit 0\n" % self.count)
+        os.chmod(self.script, 0o755)
+        self.assertFalse(rs.claims_refuse("u"))
+        self.assertFalse(rs.claims_refuse("u"))
+        self.assertEqual(self.calls(), 2)
+        self.assertFalse(os.path.exists(os.environ["REPLIES_SHADOW_VERDICTS"]))
+
+    def test_keep_verdict_does_not_overwrite(self):  # #3031
+        import hashlib, json
+        rs.keep_verdict("z", "refuse")
+        rs.keep_verdict("z", "allow")
+        key = hashlib.sha256(b"z").hexdigest()
+        self.assertEqual(json.load(open(os.environ["REPLIES_SHADOW_VERDICTS"])), {key: "refuse"})
+
     def test_first_verdict_stands(self):
         self.chk(0)
         self.assertFalse(rs.claims_refuse("y"))

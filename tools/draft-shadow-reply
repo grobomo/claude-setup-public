@@ -196,7 +196,9 @@ def refusal(text):
     finally:
         if p:
             os.unlink(p)
-    if r.returncode == 0:
+    # "unchecked:" on stderr = exit 0 without a model verdict: keep nothing
+    unchecked = any(x.startswith("unchecked:") for x in r.stderr.splitlines())
+    if r.returncode == 0 and not unchecked:
         keep_allow(text)
     # exit 1 = refuse; anything else (0, crash) allows the draft
     return (r.stderr.strip() or "refused") if r.returncode == 1 else ""
