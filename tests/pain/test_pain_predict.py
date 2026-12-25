@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """predict.py (#3102). usage: python3 -I tests/pain/test_pain_predict.py"""
-import json, os, subprocess, sys, tempfile, unittest
+import json, os, shutil, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..")
@@ -11,6 +11,7 @@ CAT = {"predict": {"merged_prs": {"floor": 1, "spread_lo": 0.5, "spread_hi": 10}
 class Predict(unittest.TestCase):
     def setUp(self):
         self.t = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.t, True)
         self.out = os.path.join(self.t, "calls")
         stub = os.path.join(self.t, "ml")
         with open(stub, "w") as f:

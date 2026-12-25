@@ -18,6 +18,8 @@ ALLOW = {
     # Clock job passes the store path to the writer step only.
     ("modules/clock/user-jobs-fast.d/pain-restarts",
      "export PAIN_REWARDS_DIR=/run/pain-rewards"),
+    # The writer of predict.* lines (#3102); it never reads rewards.
+    ("modules/pain/predict.py", None),
     # Docs, not code: describes the store for readers.
     ("modules/pain/README.md", None),
 }
