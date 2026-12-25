@@ -108,10 +108,10 @@ class Case(unittest.TestCase):
         self.db, self.box = os.path.join(d, "s.db"), os.path.join(d, "box")
         c = sqlite3.connect(self.db)
         c.execute("CREATE TABLE items(id INTEGER PRIMARY KEY, gh_key TEXT, kind TEXT, issue INTEGER,"
-                  " title TEXT, body TEXT, created TEXT, status TEXT, note TEXT, repo TEXT)")
+                  " title TEXT, body TEXT, created TEXT, status TEXT, note TEXT, repo TEXT, closed_at TEXT)")
         ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 40 * 60))
-        c.execute("INSERT INTO items VALUES(1,'k','comment',5,'t','hi',?,'done','a reply','o/r')", (ts,))
-        c.execute("INSERT INTO items VALUES(2,'k','comment',5,'t','hi',?,'new',NULL,'o/r')", (ts,))
+        c.execute("INSERT INTO items VALUES(1,'k','comment',5,'t','hi',?,'done','a reply','o/r',NULL)", (ts,))
+        c.execute("INSERT INTO items VALUES(2,'k','comment',5,'t','hi',?,'new',NULL,'o/r',NULL)", (ts,))
         c.commit()
         c.close()
         cmd = os.path.join(d, "draft")
@@ -163,7 +163,7 @@ class Case(unittest.TestCase):
     def add(self, i, age, status, note):
         ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - age))
         c = sqlite3.connect(self.db)
-        c.execute("INSERT INTO items VALUES(?,'k','comment',5,'t','hi',?,?,?,'o/r')", (i, ts, status, note))
+        c.execute("INSERT INTO items VALUES(?,'k','comment',5,'t','hi',?,?,?,'o/r',NULL)", (i, ts, status, note))
         c.commit()
         c.close()
 

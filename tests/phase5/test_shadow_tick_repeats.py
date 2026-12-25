@@ -51,9 +51,9 @@ class T(unittest.TestCase):
         c = sqlite3.connect(self.db)
         c.execute("CREATE TABLE items(id INTEGER PRIMARY KEY, gh_key TEXT, kind TEXT,"
                   " issue INTEGER, title TEXT, body TEXT, created TEXT, status TEXT,"
-                  " note TEXT, repo TEXT)")
+                  " note TEXT, repo TEXT, closed_at TEXT)")
         ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 60))
-        c.execute("INSERT INTO items VALUES(1,'k','comment',5,'t','SECRET-BODY',?,'new',NULL,'o/r')", (ts,))
+        c.execute("INSERT INTO items VALUES(1,'k','comment',5,'t','SECRET-BODY',?,'new',NULL,'o/r',NULL)", (ts,))
         c.commit()
         c.close()
         self.hub = Hub()

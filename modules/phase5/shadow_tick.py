@@ -80,6 +80,10 @@ def read_closed(db_path):
 DRAFT_CALL_TIMEOUT_S = 390
 
 
+CHECK_NOTES = ("check timeout after", "check unchecked", "check crashed",
+               "verdict not kept")
+
+
 def draft_or_reason(text, key=None):
     """(draft, None) or (None, reason). The reason never holds item or
     draft text: the drafter's last stderr line names the cause (#2694)."""
@@ -100,8 +104,9 @@ def draft_or_reason(text, key=None):
             if x.startswith("draft time "):
                 print("%s %s" % (key, x))
     if r.returncode == 0 and out:
-        # The drafter keeps a draft its check timed out on; say so (#2704).
-        un = [x for x in err if x.startswith("check timeout after")]
+        # The drafter keeps a draft its check did not judge; say so
+        # (#2704; unchecked and crashed too, #3131).
+        un = [x for x in err if x.startswith(CHECK_NOTES)]
         return out, (un[-1][:200] if un else None)
     return None, (err[-1][:200] if err else "exit %d, no reason" % r.returncode)
 
