@@ -30,7 +30,10 @@ fresh
 PATH=$P MASTER_LOG_JOURNAL=0 $ML add jobs job.failed 3 s3 "off"
 chk "JOURNAL=0 no call" "[ ! -s $C ]"
 fresh
-PATH=$BASE:/nonexistent_x $ML add jobs job.failed 2 s4 "nologger"; rc=$?
+NB=$T/nobin; mkdir "$NB"
+ln -s "$(command -v python3)" "$NB/python3"
+PATH=$NB command -v logger >/dev/null && { echo "FAIL: logger on PATH"; fail=1; }
+PATH=$NB $ML add jobs job.failed 2 s4 "nologger"; rc=$?
 chk "no logger: exit 0" "[ $rc = 0 ]"
 chk "no logger: line written" "[ \$(wc -l <$T/d/master.jsonl) = 1 ]"
 fresh
