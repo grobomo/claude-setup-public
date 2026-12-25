@@ -21,6 +21,9 @@ check: looks at the last hour and flags
 """
 import argparse, collections, datetime as dt, json, math, os, sys
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from atomic_write import write_atomic  # noqa: E402
+
 DAYS, SPIKE_X, SPIKE_MIN, QUIET_H, DAILY_CAP = 14, 3, 5, 2, 5
 
 
@@ -79,8 +82,8 @@ def build(events, now, out_dir):
     d = os.path.join(out_dir, "baseline")
     os.makedirs(d, exist_ok=True)
     for part, kinds in parts.items():
-        with open(os.path.join(d, part + ".json"), "w") as f:
-            json.dump({"built": iso(now), "days": DAYS, "kinds": kinds}, f, sort_keys=True)
+        write_atomic(os.path.join(d, part + ".json"),
+                     json.dumps({"built": iso(now), "days": DAYS, "kinds": kinds}, sort_keys=True))
     return parts
 
 

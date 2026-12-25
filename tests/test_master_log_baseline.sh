@@ -44,7 +44,8 @@ out2=$(run check --now $NOW --out-dir "$W" --expected "$FX/expected.txt" "$FX/hi
 out3=$(run check --now 2026-12-20T14:00:00Z --out-dir "$W" --expected "$FX/expected.txt" "$FX/history.jsonl" "$FX/recent.jsonl")
 hasnt "$out3" 'level 2 cap ' "daily cap holds across runs"
 # a part with no baseline gives no new-kind flags
-e=$(run check --now $NOW --out-dir "$(mktemp -d -p "$W")" "$FX/recent.jsonl")
+W2=$W/empty; mkdir "$W2"
+e=$(run check --now $NOW --out-dir "$W2" "$FX/recent.jsonl")
 [ -z "$e" ] && ok "no baseline: no flags" || bad "no baseline: no flags"
 # missing input files are fine
 run check --now $NOW --out-dir "$W" "$W/none.jsonl" >/dev/null && ok "missing input ok" || bad "missing input ok"
