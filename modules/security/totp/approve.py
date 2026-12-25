@@ -38,6 +38,21 @@ VERIFIER = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                         "totp-verify.py")
 
 
+def mlog(kind, level, rid, msg):
+    """Master-log line (#2984), best effort: never changes the result.
+    msg is fixed text: never the code, the secret or the request text.
+    MASTER_LOG_CMD overrides the writer (tests, installed copies)."""
+    cmd = os.environ.get("MASTER_LOG_CMD") or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..", "..",
+        "tools", "master-log")
+    try:
+        subprocess.run([cmd, "add", "totp", kind, str(level), rid, msg],
+                       timeout=10, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, check=False)
+    except Exception:
+        pass
+
+
 def now():
     return float(os.environ.get("APPROVE_NOW") or time.time())
 
@@ -137,6 +152,14 @@ def cmd_confirm(a):
     if a.no_owner_check:
         cmd.append("--no-owner-check")
     rc = subprocess.run(cmd, input=read_code(a) + "\n", text=True).returncode
+    if rc == 0:
+        mlog("totp.approved", 1, rid, "approval confirmed")
+    elif rc == 1:
+        mlog("totp.refused", 2, rid, "wrong code")
+    elif rc == 3:
+        mlog("totp.refused", 2, rid, "locked out")
+    else:
+        mlog("totp.failed", 2, rid, "verifier error")
     if rc != 0:
         return rc if rc in (1, 3) else 2
     write_json(os.path.join(a.dir, rid + ".ok"),
@@ -190,6 +213,9 @@ def main(argv):
                 "check": cmd_check}[a.cmd](a)
     except Exception as e:  # fail closed
         print("approve: %s" % e, file=sys.stderr)
+        if a.cmd == "confirm":
+            mlog("totp.failed", 2, str(a.id)[:40], "internal error: %s"
+                 % type(e).__name__)
         return 2
 
 
