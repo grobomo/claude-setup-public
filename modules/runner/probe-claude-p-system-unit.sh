@@ -2,8 +2,8 @@
 # probe-claude-p-system-unit.sh (#2782, part of #1728)
 # Runs steps 3, 4, 6 and 7 of wiki/howto/claude-p-system-unit-sudo-plan.md
 # (#2761): one `claude -p` in a root transient system unit with User=
-# and MemoryMax=1G, then the same at MemoryMax=64M, which must end in
-# oom-kill. Proves a deployed service can run claude -p that way.
+# MemoryMax=1G and MemorySwapMax=0, then the same at MemoryMax=64M, which must end in
+# oom-kill (no swap, so it cannot swap instead). Proves a deployed service can run claude -p that way.
 # Installed by the approval queue as
 # /usr/local/sbin/claude-probe-claude-p-unit (wiki/queue/2782.steps).
 #
@@ -52,7 +52,7 @@ run() {  # $1 = MemoryMax; prints the output, returns systemd-run's rc
   echo "== run MemoryMax=$1"
   r=0
   systemd-run --wait --pipe --collect --unit="$N" \
-    -p User="$U" -p MemoryMax="$1" -p WorkingDirectory="$H" \
+    -p User="$U" -p MemoryMax="$1" -p WorkingDirectory="$H" -p MemorySwapMax=0 \
     "$C" -p 'Say OK.' < /dev/null > "$out" 2>&1 || r=$?
   cat "$out"
   echo "rc $r"

@@ -47,6 +47,7 @@ rc() { cat "$T/rc"; }
 : > "$T/state"; go sh "$S" "$me"
 ok "good run exits 0" '[ "$(rc)" = 0 ]'
 ok "1G run uses User, MemoryMax, WorkingDirectory" "grep -q -- '--wait --pipe --collect --unit=plan-claude-p -p User=$me -p MemoryMax=1G -p WorkingDirectory=' '$T/log'"
+ok "every run has MemorySwapMax=0" "[ \$(grep -c -- '-p MemorySwapMax=0' '$T/log') = \$(grep -c '^systemd-run' '$T/log') ]"
 ok "1G lines: OK, peak, success" "grep -qx OK '$T/out' && grep -q 'Memory peak: 200M' '$T/out' && grep -q 'result: success' '$T/out'"
 ok "64M run shows oom-kill" "grep -q 'MemoryMax=64M' '$T/log' && grep -q 'result: oom-kill' '$T/out'"
 ok "says PROBE OK" "grep -q 'PROBE OK' '$T/out'"

@@ -41,10 +41,11 @@ Steps 3, 4, 6 and 7 are one fixed root script, [modules/runner/probe-claude-p-sy
    T=/tmp/plan-claude-p.out
    P='-p User=USER -p MemoryMax=1G'
    W='-p WorkingDirectory=/home/USER'
+   S='-p MemorySwapMax=0'
    C=/usr/bin/claude
    O='--wait --pipe --collect'
    N=--unit=plan-claude-p
-   R="sudo systemd-run $O $N $P $W"
+   R="sudo systemd-run $O $N $P $W $S"
    $R $C -p 'Say OK.' | tee $T
    ```
    Why: the same call a deployed service would make. Check: `OK`, then `Memory peak:` and `Finished with result: success`. The output is also saved in `/tmp/plan-claude-p.out`.
