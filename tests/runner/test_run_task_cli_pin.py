@@ -2,6 +2,7 @@
 Run: python3 -I tests/runner/test_run_task_cli_pin.py
 RUN_TASK_PATH points at a mutated copy for a mutation check."""
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -14,6 +15,7 @@ RUN_TASK = os.environ.get("RUN_TASK_PATH", os.path.join(HERE, "..", "..", "modul
 class CliPin(unittest.TestCase):
     def run_with(self, version_out, version_rc=0):
         t = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, t, True)
         os.mkdir(os.path.join(t, "bin"))
         c = os.path.join(t, "bin", "claude")
         with open(c, "w") as f:
