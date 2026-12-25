@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Sensor master_log_health (#2903, part of #1728; plan
+wiki/plans/master-log.md section 6). Exit 0 = the master log is whole.
+MASTER_LOG_DIR: the log folder (holds master.jsonl, master.jsonl.1,
+spool.jsonl). Pain when:
+ (a) seq across master.jsonl.1 then master.jsonl has a gap or goes
+     backwards (a gap shows a deleted line), or
+ (b) spool.jsonl is older than 10 min (mtime) or has over 50 lines
+     (the writer spools on lock timeout; the next writer drains it).
+No log files yet = healthy. Missing dir or bad input -> exit 1 with a
+line. Read only, unless PAIN_RAISE=1 (raises through PAIN_CMD, default
+tools/pain-raise). Arg 1 (case id) is ignored.
+Raise on pain: pain-raise --source master-log --kind master_log_health"""
+import json, os, subprocess, sys, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAIN_CMD = os.environ.get("PAIN_CMD") or os.path.join(HERE, "..", "..", "..", "tools", "pain-raise")
+RAISE = [PAIN_CMD, "--kind", "master_log_health", "--source", "master-log", "--retry-s", "0"]
+SPOOL_MAX_AGE_S = 600
+SPOOL_MAX_LINES = 50
+
+
+def raise_pain(subject, evidence):
+    """Only the detector run (PAIN_RAISE=1) raises; a plain run stays read only.
+    No master-log line here: a broken log should not be fed by its own sensor."""
+    if os.environ.get("PAIN_RAISE") != "1":
+        return
+    try:
+        subprocess.run(RAISE + ["--subject", subject, "--severity", "2",
+                        "--evidence", evidence], capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def seq_problems(d):
+    out, last = [], None
+    for name in ("master.jsonl.1", "master.jsonl"):
+        p = os.path.join(d, name)
+        if not os.path.exists(p):
+            continue
+        with open(p, encoding="utf-8", errors="replace") as f:
+            for n, line in enumerate(f, 1):
+                if not line.strip():
+                    continue
+                seq = json.loads(line)["seq"]
+                if not isinstance(seq, int) or isinstance(seq, bool):
+                    raise ValueError("%s:%d: seq is not a number" % (name, n))
+                if last is not None and seq != last + 1:
+                    kind = "goes backwards" if seq <= last else "gap"
+                    out.append("seq %s: %d after %d (%s:%d)" % (kind, seq, last, name, n))
+                last = seq
+    return out
+
+
+def spool_problems(d, now):
+    p = os.path.join(d, "spool.jsonl")
+    if not os.path.exists(p):
+        return []
+    out = []
+    with open(p, "rb") as f:
+        lines = sum(1 for ln in f if ln.strip())
+    age = now - os.path.getmtime(p)
+    if lines and age > SPOOL_MAX_AGE_S:
+        out.append("spool stuck: %d lines, %d s old (limit %d s)" % (lines, age, SPOOL_MAX_AGE_S))
+    if lines > SPOOL_MAX_LINES:
+        out.append("spool too big: %d lines (limit %d)" % (lines, SPOOL_MAX_LINES))
+    return out
+
+
+def main():
+    d = os.environ.get("MASTER_LOG_DIR")
+    if not d or not os.path.isdir(d):
+        print("bad input: MASTER_LOG_DIR is not a folder: %s" % d)
+        return 1
+    try:
+        found = seq_problems(d) + spool_problems(d, time.time())
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        print("bad input: %s" % e)
+        return 1
+    if not found:
+        return 0
+    msg = "; ".join(found[:5])
+    print(msg)
+    raise_pain("master log", msg[:500])
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
