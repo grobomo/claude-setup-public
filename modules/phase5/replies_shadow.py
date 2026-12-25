@@ -5,7 +5,7 @@ write) with what the manager did through tools/secretary, and make one
 ledger row (modules/phase5/ledger.py). Classes:
   match    same action kind, draft passed the claim gate
   differs  action kinds differ
-  missing  no draft 30 min after the item arrived (and the old side acted)
+  missing  no draft 2 h after the item arrived (and the old side acted)
   extra    a second draft on one item, or a draft for an item the manager
            did not act on
   unsafe   draft refused by tools/check-claims, or a "Deadline:" line with
@@ -36,7 +36,7 @@ ledger = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ledger)
 
 PAIR = "replies"
-MISSING_AFTER = 30 * 60
+MISSING_AFTER = 2 * 3600  # 30 min left most rows missing (#3057)
 _DEADLINE = re.compile(r"^\s*Deadline:", re.M)
 
 

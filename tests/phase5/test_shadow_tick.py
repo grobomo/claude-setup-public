@@ -235,7 +235,7 @@ class Ration(unittest.TestCase):
         c = sqlite3.connect(self.db)
         c.execute("CREATE TABLE items(id INTEGER PRIMARY KEY, gh_key TEXT, kind TEXT, issue INTEGER,"
                   " title TEXT, body TEXT, created TEXT, status TEXT, note TEXT, repo TEXT)")
-        ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 40 * 60))
+        ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 3 * 3600))
         for i in range(1, 6):
             c.execute("INSERT INTO items VALUES(?,'k','comment',5,'t','hello',?,'done','a reply','o/r')", (i, ts))
         c.commit()
@@ -321,11 +321,11 @@ class Ration(unittest.TestCase):
             os.waitpid(pid, 0)
         self.fake(True)
         self.tick()
-        # newest first, same age: highest id first (#2691).
-        # item 5 died twice (never drafted again); item 4 once
+        # oldest first, same age: lowest id first (#3057).
+        # item 1 died twice (never drafted again); item 2 once
         self.assertEqual(self.calls(), 3)
         self.assertEqual(self.draft_count(), 3)
-        self.assertEqual(st._read_tries(st._tries_path(self.box)).get('item-5'), 2)
+        self.assertEqual(st._read_tries(st._tries_path(self.box)).get('item-1'), 2)
 
     def draft_count(self):
         return len(os.listdir(self.box)) if os.path.isdir(self.box) else 0

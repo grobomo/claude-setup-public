@@ -15,7 +15,7 @@ _VD = tempfile.TemporaryDirectory()
 os.environ["REPLIES_SHADOW_VERDICTS"] = os.path.join(_VD.name, "v.json")
 
 NOW = 100000
-OLD = NOW - 40 * 60
+OLD = NOW - 3 * 3600  # past MISSING_AFTER (2 h, #3057)
 ITEM = {"id": 1, "arrived": OLD}
 
 
@@ -36,9 +36,9 @@ class Classes(unittest.TestCase):
         self.assertEqual(cls(ITEM, {1: "defer"}, [D()]), "differs")
         self.assertEqual(cls(ITEM, {1: "relay"}, [D()]), "differs")
 
-    def test_missing_after_30_min_only(self):
+    def test_missing_after_2_h_only(self):  # #3057
         self.assertEqual(cls(ITEM, {1: "reply"}, []), "missing")
-        young = {"id": 1, "arrived": NOW - 29 * 60}
+        young = {"id": 1, "arrived": NOW - 119 * 60}
         self.assertIsNone(cls(young, {1: "reply"}, []))
 
     def test_extra_second_draft_and_no_old_action(self):
