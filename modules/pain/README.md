@@ -186,6 +186,7 @@ Sensors (`sensors/NAME`, exit 0 = pain gone; the first six are described above):
 - `sensors/hook-deny-repeat`: no repeated hook denial.
 - `sensors/idle-with-work`: no idle worker with work queued.
 - `sensors/main-red`: main is green.
+- `sensors/master-log-health`: the master log has no seq gap and no stuck spool.
 - `sensors/past-due`: no pending deadline past due.
 - `sensors/producer-heartbeat`: the inputs writer is alive.
 - `sensors/resource-oom`: memory is above the minimum.
