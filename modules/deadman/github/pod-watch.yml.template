@@ -1,0 +1,23 @@
+# Pod watch (#2829). Copy to .github/workflows/pod-watch.yml in the
+# board repo (a manager step). Set variable BEAT_ISSUE to the issue
+# number that holds the beat comments. See README.md.
+name: pod-watch
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+permissions:
+  issues: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: modules/deadman/github
+      - run: python3 -I modules/deadman/github/check-beat-comments.py
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BEAT_ISSUE: ${{ vars.BEAT_ISSUE }}
+          GRACE_MIN: '45'
