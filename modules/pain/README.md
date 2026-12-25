@@ -151,6 +151,7 @@ Top level:
 - `spool.py`: the signal spool (self-pain and outbox).
 - `rewards.py`: store of sensor readings with a signed margin (#3054).
 - `holt.py`: Holt expected-level function, pure, no store (#3086). Test: `tests/pain/test_holt.py`.
+- `predict.py`: writes one `predict.merged_prs` master-log line a day (#3102): `python3 -I modules/pain/predict.py --signal merged_prs --series FILE --day YYYY-MM-DD`. FILE is a JSON list of `{day, actual}`; days before `--day` are replayed through `holt.py` and `surprise.spread_update`, no state file; a missing day is absent, not zero. Floor and spread bounds come from `predict` in `catalog.json`; no floor: exit 2, no line. Level 0 (note: `tools/master-log` drops level 0 lines today). Test: `python3 -I tests/pain/test_pain_predict.py`.
 - `outbox_intake.py`: reads signals from the outbox into the pipeline.
 - `notify_gate.py`: gate before a user message is sent.
 - `storm.py`: flood and storm grouping before a signal is posted.

@@ -1,3 +1,4 @@
 {"part":"pain","rules":[
-{"kind":"good.case.closed","level":1}
+{"kind":"good.case.closed","level":1},
+{"kind":"predict.merged_prs","level":0}
 ]}
