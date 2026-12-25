@@ -2,9 +2,10 @@
 """test_report_job_labels.py (#2853): report_label names the jobs a
 weekly-report run started, from the unit's "NAME: start" lines.
 Run: python3 -I test_report_job_labels.py"""
-import importlib.util, json, os, stat, sys, tempfile
+import importlib.util, json, os, stat, sys, tempfile, shutil, atexit
 H = os.path.dirname(os.path.abspath(__file__))
 t = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, t, True)
 fj = os.path.join(t, "journalctl")
 U = "weekly-report.service"
 def line(at, msg, unit=U):
