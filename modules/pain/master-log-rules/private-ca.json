@@ -1,0 +1,4 @@
+{"part":"private-ca","rules":[
+{"kind":"ca.renewed","level":1},
+{"kind":"ca.renew-failed","level":2}
+]}
