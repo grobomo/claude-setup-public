@@ -40,12 +40,16 @@ The check `decisions-accepted` (every 24h, `checks/check-decisions-accepted.sh`)
 
 The check `report-jobs-on` (every 1h, `checks/check-report-jobs-on.sh`, #2854) fails, one line per job, when a `retired-units.d` line folds a job into `weekly-report.timer` and its enable file is missing from `~/.config/claude-setup/weekly-report.d`. The installer turns such jobs on when it retires the old timer. Test: `tests/test_report_jobs_on.sh`.
 
+## Master log (#2925)
+A failed check writes `health.check_failed` (level 1, subject = check name); a timer pass that ran checks writes `health.run_done` (level 0, pass and fail counts). Best effort via `tools/master-log`: a missing writer never changes the exit code. No rules file, so levels cap at 1.
+
 ## Files
 - `checks.conf`: the manifest (format in its header and in the runner's docstring).
 - `checks/`: the check scripts. Exit 0 = ok; the first output line is the reason shown in the card.
 - `run-health-checks.py`: the runner (stagger, timeout, lock, state).
 - No unit files: the clock job (fast lane) starts the runner (#2633).
 - `tests/test_run_health_checks.sh`: fake clock, checks and card.
+- `tests/test_health_checks_master_log.sh`: master-log lines (#2925).
 - `checks/take-app-page-shots-offline.sh`, `checks/capture-pages-over-cdp.py`: screenshots for `app-pages` (not checks themselves). `checks/take-app-page-shots.py`: the old Playwright version, unused, deleted when `app-pages` is turned on.
 
 ## First checks
