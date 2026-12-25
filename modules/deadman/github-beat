@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """github-beat (#2828, part of #1728): edit this node's own GitHub
-comment to 'beat NAME AT' after the pod beat.
+comment to '<!-- beat:NAME -->' plus a line 'beat NAME AT'
+after the pod beat. The marker line is what check-beat-comments.py
+finds the node by, so every PATCH keeps it (#2852).
 
 Config (untracked): POD_GITHUB_BEAT (default
 ~/.config/claude-setup/github-beat), one line
@@ -49,7 +51,8 @@ def main():
         hdr = {"Authorization": "Bearer " + token,
                "Accept": "application/vnd.github+json",
                "Content-Type": "application/json", "User-Agent": "deadman"}
-        body = json.dumps({"body": "beat %s %d" % (name, int(time.time()))}).encode()
+        body = json.dumps({"body": "<!-- beat:%s -->\nbeat %s %d" % (
+            name, name, int(time.time()))}).encode()
         channels.http("PATCH", "%s/repos/%s/issues/comments/%s" % (api, repo, cid),
                       hdr, body, token)
     except (OSError, RuntimeError) as e:
