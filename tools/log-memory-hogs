@@ -14,9 +14,14 @@ memory is when no process is big, #1614) and, in each top entry,
 oom_score (what earlyoom ranks by). At most one row per 5 min;
 the file rotates to OUT.1 at 1 MB. Read-only on /proc, no root.
 Env (tests): PROC, MEMINFO, SLICES, OUT, NOW, MAX_BYTES, MIN_GAP,
-SWAP_PCT, AVAIL_MB, FACT_AGE.
+SWAP_PCT, AVAIL_MB, FACT_AGE, MASTER_LOG_CMD.
+
+When it writes a row it also adds a master-log line (#2909): part
+resources, event resource.swap (low swap) and/or resource.ram (low RAM),
+level 1, subject = top process comm. Best effort: a missing or failing
+master-log never changes the row, the output or the exit code.
 """
-import json, os, pwd, sys, time
+import json, os, pwd, subprocess, sys, time
 
 E = os.environ.get
 PROC = E("PROC", "/proc")
@@ -140,6 +145,16 @@ def slice_stat():
     return d
 
 
+def master_log(event, subject, msg):
+    cmd = E("MASTER_LOG_CMD", os.path.join(os.path.dirname(os.path.abspath(__file__)), "master-log"))
+    try:
+        subprocess.run([cmd, "add", "resources", event, "1", subject, msg],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=20)
+    except Exception:  # noqa: BLE001 -- logging is best effort
+        pass
+
+
 def main():
     if "--fact" in sys.argv[1:]:
         f = fact()
@@ -169,6 +184,12 @@ def main():
         pass
     with open(OUT, "a") as f:
         f.write(json.dumps(row, separators=(",", ":")) + "\n")
+    top = row["top"][0]["comm"] if row["top"] else "unknown"
+    msg = "avail %d MB, swap used %d MB" % (row["mem_avail_mb"], row["swap_used_mb"])
+    if low_swap:
+        master_log("resource.swap", top, msg)
+    if av < AVAIL_MB * 1024:
+        master_log("resource.ram", top, msg)
     return 0
 
 
