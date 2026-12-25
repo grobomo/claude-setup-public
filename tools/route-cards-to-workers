@@ -3944,6 +3944,14 @@ class Router:
                 tw = re.search(r"#(\d+) looks like a twin", str(e))
                 if tw:
                     refused.append((title, tw.group(1)))
+                orph = re.search(r"#(\d+) made but not on the board", str(e))
+                if orph:  # #3000: the issue exists; put it on the board
+                    try:
+                        run(env("ROUTE_BOARD_CMD", os.path.join(HERE, "board")),
+                            "adopt", orph.group(1))
+                        made.append("#" + orph.group(1))
+                    except RuntimeError as e2:
+                        print(f"  WARNING: adopt #{orph.group(1)} failed: {e2}")
         if not made:  # #1745: all dropped or over the cap
             self.split_nothing(n, worker, cards, refused, len(items), overlaps)
         if made and not self.dry:
