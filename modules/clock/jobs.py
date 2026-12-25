@@ -88,6 +88,25 @@ def _pain(hub, name, tick_no, why):
         pass
 
 
+MASTER_LOG = os.environ.get("CLOCK_MASTER_LOG") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools", "master-log")
+
+
+def _mlog(kind, name, msg, level=1):
+    """Best effort master-log event (#2897, part of #1728): part=jobs,
+    subject=job name. Any error (tool missing, broken, disk) is ignored:
+    the master log must never fail a job."""
+    try:
+        import importlib.machinery, importlib.util
+        loader = importlib.machinery.SourceFileLoader("master_log", MASTER_LOG)
+        spec = importlib.util.spec_from_loader("master_log", loader)
+        mod = importlib.util.module_from_spec(spec)
+        loader.exec_module(mod)
+        mod.add("jobs", kind, level, name, msg)
+    except (Exception, SystemExit):  # a broken tool may sys.exit on load
+        pass
+
+
 def job_command(job, user_scope=False):
     """argv for a job: its path, wrapped in a capped scope (MemoryMax and MemorySwapMax=100M) when memory_max is set (#2604, #2873)."""
     if not job.get("memory_max"):
@@ -111,19 +130,24 @@ def run_job(job, state_dir, hub, tick_no, user_scope=False):
         except OSError:
             _pain(hub, name, tick_no, "previous run still holds the lock, skipped")
             return "locked"
+        _mlog("job.started", name, "started (tick %d)" % tick_no)
         try:
             r = subprocess.run(job_command(job, user_scope), timeout=job["timeout"], stdin=subprocess.DEVNULL,
                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         except subprocess.TimeoutExpired:
             _pain(hub, name, tick_no, "timed out after %gs" % job["timeout"])
+            _mlog("job.failed", name, "timed out after %gs" % job["timeout"], 2)
             return "timeout"
         except Exception as e:  # cannot exec, etc.
             _pain(hub, name, tick_no, "could not run: %s" % e)
+            _mlog("job.failed", name, "could not run: %s" % e, 2)
             return "failed"
         if r.returncode != 0:
             tail = r.stderr.decode("utf-8", "replace").strip()[-200:]
             _pain(hub, name, tick_no, "exit %d. %s" % (r.returncode, tail))
+            _mlog("job.failed", name, "exit %d. %s" % (r.returncode, tail), 2)
             return "failed"
+        _mlog("job.done", name, "ok")
         return "ok"
     finally:
         lock.close()
