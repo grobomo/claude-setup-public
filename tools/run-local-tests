@@ -8,7 +8,8 @@
 
 Pre-push (#2228, decision record 0102 superseded in part): the hook runs
 only the static checks (shellcheck of the changed shell files,
-tests/test_no_orphan_tests.sh, tools/check-test-tool-copies) and the
+tests/test_no_orphan_tests.sh, tools/check-test-tool-copies, and the two
+README name checks, #2951) and the
 mapped suites whose map line ends with the tag "# local-only" (they
 need this host: real podman, a user systemd bus). It prints
 "pre-push: N mapped suite(s) left to CI (local-tests job)": CI runs
@@ -133,7 +134,9 @@ def prefix_matches(prefix, path):
 
 
 LOCAL_TAG = re.compile(r"\s+#\s*local-only\s*$")
-STATIC = ("bash tests/test_no_orphan_tests.sh", "python3 -I tools/check-test-tool-copies")
+STATIC = ("bash tests/test_no_orphan_tests.sh", "python3 -I tools/check-test-tool-copies",
+          "bash tests/test_readmes_name_their_parts.sh",  # #2951
+          "bash tests/test_infra_readme_parts.sh")
 LOCAL = set()  # suites tagged "# local-only" on any map line (#2228)
 
 
