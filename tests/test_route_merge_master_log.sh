@@ -9,13 +9,16 @@ P=0; F=0
 chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1))
   else echo "FAIL  $1"; F=$((F+1)); fi; }
 cat >"$T/h.py" <<'PY'
-import importlib.machinery, importlib.util, sys
+import json, importlib.machinery, importlib.util, sys
 sys.path.insert(0, sys.argv[1] + "/tools")
 l = importlib.machinery.SourceFileLoader("rm", sys.argv[1] + "/tools/route-merge-green-prs")
 m = importlib.util.module_from_spec(importlib.util.spec_from_loader("rm", l))
 l.exec_module(m)
 s = m.Sweep.__new__(m.Sweep)
-s.master_merged(sys.argv[2], sys.argv[3] or None)
+s.seen = json.load(open(sys.argv[5])) if len(sys.argv) > 5 else {}
+s.master_merged(sys.argv[2], sys.argv[3] or None, sys.argv[4] if len(sys.argv) > 4 else None)
+if len(sys.argv) > 5:
+    json.dump(s.seen, open(sys.argv[5], "w"))
 PY
 export MASTER_LOG_DIR="$T/ml" MASTER_LOG_JOURNAL=0
 run() { python3 -I "$T/h.py" "$D" "$@" >/dev/null 2>&1; }
@@ -32,6 +35,18 @@ chk "missing master-log: no raise, no line" \
   "MASTER_LOG_CMD=$T/nope run 79 1; [ \$? = 0 ] && ! grep -q 'PR 79' '$L'"
 printf '#!/bin/sh\nexit 3\n' >"$T/bad"; chmod +x "$T/bad"
 chk "failing master-log: no raise" "MASTER_LOG_CMD=$T/bad python3 -I '$T/h.py' '$D' 80 1"
+# master-log merges repeats within 10 min, so count calls of a stub
+printf '#!/bin/sh\necho "$@" >>"$STUBLOG"\n' >"$T/stub"; chmod +x "$T/stub"
+export STUBLOG="$T/stub.log"
+G() { grep -c good.card.merged "$STUBLOG"; }
+echo '{}' >"$T/seen.json"
+MASTER_LOG_CMD="$T/stub" run 81 3059 abcdef1234567890 "$T/seen.json"
+chk "good line: one, level 1, names head sha" \
+  "[ \$(G) = 1 ] && grep good.card.merged '$STUBLOG' | grep -q 'cards good.card.merged 1 3059 .*abcdef123456'"
+MASTER_LOG_CMD="$T/stub" run 82 3059 abcdef1234567890 "$T/seen.json"
+chk "second PR same card: still one good line" "[ \$(G) = 1 ]"
+MASTER_LOG_CMD="$T/stub" run 83 "" abc "$T/seen.json"
+chk "no card: no good line" "[ \$(G) = 1 ]"
 R="$D/tools/route-merge-green-prs"
 chk "both merge paths call it after accept" \
   "[ \$(grep -c 'self.master_merged(' '$R') = 2 ] && [ \$(grep -A3 'self.accept(who, n)' '$R' | grep -c 'master_merged') = 2 ]"

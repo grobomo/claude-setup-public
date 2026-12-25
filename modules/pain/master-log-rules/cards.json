@@ -2,6 +2,7 @@
 {"kind":"card.opened","level":1},
 {"kind":"card.moved","level":0},
 {"kind":"card.merged","level":1},
+{"kind":"good.card.merged","level":1},
 {"kind":"card.blocked","level":1},
 {"kind":"rca.opened","level":1},
 {"kind":"rca.overdue","level":2},
