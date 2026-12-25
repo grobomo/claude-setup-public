@@ -501,6 +501,11 @@ def load_cards(cmd):
     return cards
 
 
+NO_ALL = ("not searched: this reader cannot search r/all; add a new line"
+          " Reddit-query: r/NAME: TEXT with a real subreddit, for example"
+          " r/sysadmin, r/devops or r/selfhosted")
+
+
 class CardsUnavailable(Exception):
     pass
 
@@ -3035,6 +3040,8 @@ class Router:
         (not by ROUTE_REDDIT_TMO) returns None, the query is not answered."""
         cmd = env("ROUTE_REDDIT_CMD", os.path.join(
             HERE, "..", "modules", "agent-firewall", "summarize-reddit-quarantined"))
+        if str(sub).lower() == "all":  # #3047: the reader cannot search r/all
+            return NO_ALL
         tmo = int(env("ROUTE_REDDIT_TMO", "200"))
         capped = left is not None and left < tmo
         try:

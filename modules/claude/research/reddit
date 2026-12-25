@@ -45,6 +45,11 @@ def main() -> int:
         print(*lines[-5:], sep="\n")
         return 0
 
+    if cmd == "search" and args and args[0].lower() == "all":  # #3047
+        print("not searched: this reader cannot search r/all; name a real subreddit,"
+              " for example r/sysadmin, r/devops or r/selfhosted", file=sys.stderr)
+        return 2
+
     if BLOCKED.exists():
         print(f"STOPPED: Reddit blocked or rate-limited us earlier:\n  {BLOCKED.read_text().strip()}\n"
               f"No request sent. The user decides what to do; to resume, delete {BLOCKED}",
