@@ -51,5 +51,65 @@ class T(unittest.TestCase):
         self.assertFalse(os.path.exists(self.chain))
 
 
+FAKE = """#!/bin/sh
+echo "$PWD|$GH_TOKEN|$*" >> "$FAKE_LOG"
+case "$*" in
+*Revert*) if echo "$*" | grep -q page=1; then
+  echo '{"total_count":3,"items":[{"title":"Revert x"},{"title":"fix Revert y"},{"title":"Revert z"}]}'
+  else echo '{"items":[]}'; fi;;
+*) echo '{"total_count":2566,"items":[]}';;
+esac
+"""
+
+
+class G(unittest.TestCase):
+    def setUp(self):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        self.d = td.name
+        bd = os.path.join(self.d, "bin"); os.mkdir(bd)
+        gh = os.path.join(bd, "gh")
+        open(gh, "w").write(FAKE); os.chmod(gh, 0o755)
+        self.log = os.path.join(self.d, "log")
+        self.cred = os.path.join(self.d, "cred"); os.mkdir(self.cred)
+        self.env = {"PATH": bd + ":/usr/bin:/bin", "FAKE_LOG": self.log}
+        self.chain = os.path.join(self.d, "chain.log")
+
+    def run_tick(self, *args, env=None):
+        e = dict(self.env, **(env or {}))
+        return subprocess.run([sys.executable, "-I", TICK, "--state", self.d,
+                               *args], capture_output=True, text=True, env=e)
+
+    def test_repo_counts_cwd_argv(self):
+        r = self.run_tick("--repo", "o/n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        d = json.loads(open(self.chain).readline())["data"]
+        self.assertEqual((d["merged"], d["reverted"]), (2566, 2))
+        log = open(self.log).read()
+        self.assertIn("repo:o/n is:pr is:merged", log)
+        self.assertTrue(all(l.startswith("/|") for l in log.splitlines()))
+
+    def test_env_fallback(self):
+        r = self.run_tick(env={"PAIN_SCORER_REPO": "o/n"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("repo:o/n", open(self.log).read())
+
+    def test_no_repo(self):
+        r = self.run_tick()
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("no repo: set --repo or PAIN_SCORER_REPO", r.stderr)
+        self.assertFalse(os.path.exists(self.chain))
+
+    def test_token_in_env_not_argv(self):
+        open(os.path.join(self.cred, "pain-scorer-github"), "w").write("sekrit\n")
+        r = self.run_tick("--repo", "o/n", env={"CREDENTIALS_DIRECTORY": self.cred})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for l in open(self.log).read().splitlines():
+            cwd, tok, argv = l.split("|", 2)
+            self.assertEqual(tok, "sekrit")
+            self.assertNotIn("sekrit", argv)
+        self.assertNotIn("sekrit", r.stdout + r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
