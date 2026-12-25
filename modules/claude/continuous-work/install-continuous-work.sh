@@ -201,6 +201,12 @@ else
   rm -f "$U/claude-work.service" "$U/claude-work.timer" "$U/claude-wake.service" "$U/claude-wake.timer" "$U/secretary.service" "$U/secretary.timer" "$U/github-review.service" "$U/github-review.timer" "$U/office-watchdog.service" "$U/office-watchdog.timer" "$U/task-line-writer.service" "$U/task-line-writer.timer" "$U/sweep-needs-you.service" "$U/sweep-needs-you.timer" "$U/queue-ask.service" "$U/queue-ask.timer" "$U/archive-done-cards.service" "$U/archive-done-cards.timer" "$U/log-memory-hogs.service" "$U/log-memory-hogs.timer" "$U/ux-walk.service" "$U/ux-walk.timer" "$U/ux-walk-trigger.service" "$U/ux-walk-trigger.timer" "$U/ci-health.service" "$U/ci-health.timer" "$U/alarm-agent.service" "$U/alarm-agent.timer" "$U/qa-notes.service" "$U/qa-notes.timer" "$U/claude-route-now.service" "$U/claude-route-now.timer" "$U/claude-merge-sweep.service" "$U/claude-merge-sweep.timer" "$U/gh-limit-alert.service" "$U/gh-limit-alert.timer" "$U/claude-flow.service" "$U/claude-flow.timer" "$U/cleanups.service" "$U/cleanups.timer" "$U/cleanups-failed.service"
   rm -f "$U/claude-workers.slice"
   sh "$HERE/../weekly-report/install-weekly-report.sh" --off weekly-process-note
+  # jobs the retire loop turned ON in weekly-report (#2854) go off
+  # too, so the last one off removes its units (#2868)
+  cat "$HERE"/retired-units.d/* | while read -r n _new _card; do
+    [ "$_new" = weekly-report.timer ] || continue
+    sh "$HERE/../weekly-report/install-weekly-report.sh" --off "$n"
+  done
   systemctl --user daemon-reload
   # only our own link (a file of the user's with that name stays)
   [ "$(readlink "$HOME/.local/bin/start-work" 2>/dev/null)" = "$HERE/start-work" ] && rm -f "$HOME/.local/bin/start-work"
