@@ -39,11 +39,14 @@ C=~/.config/claude-setup/github-beat
 nano $C
 ```
 
-Example line (placeholders):
+Example, shown on two lines for width but one line in the file. Use the full path of the token file (`~` may not be expanded):
 
 ```
-/home/USER/.config/claude-setup/gh-beat-token OWNER/REPO 123456789
+/home/USER/.config/claude-setup/TOK
+  OWNER/REPO 123456789
 ```
+
+Here `TOK` is the token file name from step 3 (`gh-beat-token`).
 
 `POD_SELF` must be set (step 1 of the node how-to). Test once by hand on the node:
 
