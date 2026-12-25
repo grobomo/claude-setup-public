@@ -38,6 +38,8 @@ Each auto-fix run (fixed or not) gets an id `CHECK-YYYYMMDD-HHMM` (UTC), saved i
 ## Decisions left proposed (#765)
 The check `decisions-accepted` (every 24h, `checks/check-decisions-accepted.sh`) fails when a record in `wiki/decisions` still says "Status: proposed" and "manager accepts on merge". The live tree is main, so such a record is merged and the post-merge flip (`tools/accept-merged-decisions`, decision 0081) missed it. Fix: `tools/accept-merged-decisions --local FILE` in a PR. Test: `tests/test_accept_merged_decisions.sh`.
 
+The check `report-jobs-on` (every 1h, `checks/check-report-jobs-on.sh`, #2854) fails, one line per job, when a `retired-units.d` line folds a job into `weekly-report.timer` and its enable file is missing from `~/.config/claude-setup/weekly-report.d`. The installer turns such jobs on when it retires the old timer. Test: `tests/test_report_jobs_on.sh`.
+
 ## Files
 - `checks.conf`: the manifest (format in its header and in the runner's docstring).
 - `checks/`: the check scripts. Exit 0 = ok; the first output line is the reason shown in the card.
