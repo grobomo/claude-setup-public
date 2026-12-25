@@ -24,8 +24,8 @@ run 77 2935
 chk "merge: exactly one line" "[ \$(wc -l <'$L') = 1 ]"
 chk "line is cards/card.merged level 1" \
   "grep -q '\"part\": *\"cards\"' '$L' && grep -q '\"kind\": *\"card.merged\"' '$L' && grep -q '\"level\": *1' '$L'"
-chk "subject card-2935, msg PR 77 merged" \
-  "grep -q 'card-2935' '$L' && grep -q 'PR 77 merged' '$L'"
+chk "subject is the bare card number 2935 (#2959), msg PR 77 merged" \
+  "grep -Eq '\"subject\": *\"2935\"' '$L' && ! grep -q 'card-2935' '$L' && grep -q 'PR 77 merged' '$L'"
 run 78 ""
 chk "no card in title: subject pr-78" "grep -q 'pr-78' '$L'"
 chk "missing master-log: no raise, no line" \
