@@ -1,0 +1,12 @@
+#!/bin/bash
+# Clock user job (#2947, part of #1728): every 2 min (fast lane) copies new hub events into the
+# master log (tools/follow-hub-events-to-master-log; cursor keeps each event once).
+# flock -n keeps two runs from overlapping. Always exits 0: a hub that is down is
+# quiet (the next run retries from the same cursor).
+here=$(cd "$(dirname "$0")" && pwd)
+tool="$here/../../../tools/follow-hub-events-to-master-log"
+mkdir -p "$HOME/.cache"
+exec 9>"$HOME/.cache/follow-hub-events-to-master-log-run.lock"
+flock -n 9 || exit 0
+python3 -I "$tool" >/dev/null 2>&1
+exit 0
