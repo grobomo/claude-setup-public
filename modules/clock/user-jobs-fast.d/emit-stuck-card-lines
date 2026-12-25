@@ -1,0 +1,12 @@
+#!/bin/bash
+# Clock user job (#2936, part of #1728): hourly (fast lane, every 60 min), writes a master-log
+# card.stuck line for each card in Now for over 12 h with no card or PR
+# change (tools/emit-stuck-card-lines; read-only apart from those lines).
+# flock -n keeps two runs from overlapping.
+set -e
+here=$(cd "$(dirname "$0")" && pwd)
+tool="$here/../../../tools/emit-stuck-card-lines"
+mkdir -p "$HOME/.cache"
+exec 9>"$HOME/.cache/emit-stuck-card-lines-run.lock"
+flock -n 9 || exit 0
+exec python3 -I "$tool"
