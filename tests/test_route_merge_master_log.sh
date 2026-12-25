@@ -1,0 +1,40 @@
+#!/bin/bash
+# Test for the card.merged master-log line of route-merge-green-prs
+# (#2935): Sweep.master_merged writes exactly one cards/card.merged
+# line, is silent without master-log, never raises, and both merge
+# paths call it right after accept(). Fixture: a temp master log.
+D=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+P=0; F=0
+chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1))
+  else echo "FAIL  $1"; F=$((F+1)); fi; }
+cat >"$T/h.py" <<'PY'
+import importlib.machinery, importlib.util, sys
+sys.path.insert(0, sys.argv[1] + "/tools")
+l = importlib.machinery.SourceFileLoader("rm", sys.argv[1] + "/tools/route-merge-green-prs")
+m = importlib.util.module_from_spec(importlib.util.spec_from_loader("rm", l))
+l.exec_module(m)
+s = m.Sweep.__new__(m.Sweep)
+s.master_merged(sys.argv[2], sys.argv[3] or None)
+PY
+export MASTER_LOG_DIR="$T/ml" MASTER_LOG_JOURNAL=0
+run() { python3 -I "$T/h.py" "$D" "$@" >/dev/null 2>&1; }
+L="$T/ml/master.jsonl"
+run 77 2935
+chk "merge: exactly one line" "[ \$(wc -l <'$L') = 1 ]"
+chk "line is cards/card.merged level 1" \
+  "grep -q '\"part\": *\"cards\"' '$L' && grep -q '\"kind\": *\"card.merged\"' '$L' && grep -q '\"level\": *1' '$L'"
+chk "subject card-2935, msg PR 77 merged" \
+  "grep -q 'card-2935' '$L' && grep -q 'PR 77 merged' '$L'"
+run 78 ""
+chk "no card in title: subject pr-78" "grep -q 'pr-78' '$L'"
+chk "missing master-log: no raise, no line" \
+  "MASTER_LOG_CMD=$T/nope run 79 1; [ \$? = 0 ] && ! grep -q 'PR 79' '$L'"
+printf '#!/bin/sh\nexit 3\n' >"$T/bad"; chmod +x "$T/bad"
+chk "failing master-log: no raise" "MASTER_LOG_CMD=$T/bad python3 -I '$T/h.py' '$D' 80 1"
+R="$D/tools/route-merge-green-prs"
+chk "both merge paths call it after accept" \
+  "[ \$(grep -c 'self.master_merged(' '$R') = 2 ] && [ \$(grep -A3 'self.accept(who, n)' '$R' | grep -c 'master_merged') = 2 ]"
+chk "failed-merge branches never call it" \
+  "! sed -n '/elif rc == 5:/,/self.seen.pop/p' '$R' | grep -q master_merged"
+echo "pass=$P fail=$F"; [ "$F" = 0 ]
