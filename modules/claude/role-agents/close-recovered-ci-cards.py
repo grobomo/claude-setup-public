@@ -3,13 +3,19 @@
 
 Usage: close-recovered-ci-cards.py [--dry-run]
 
-For each open card labelled role:ci plus infra or flake: the job name is
-the middle of the key in its title (`ci:JOB:infra`, `ci:JOB:flake`). If
-that job's newest 3 completed runs on main, created after the card, all
-passed: one note with the 3 run ids (secretary say --no-ask), then
-`board verify N --no-test ...` (#167: only the user closes an open card;
-Verify closes by itself after QA_HOURS). Left alone: no job name in the
-title, fewer than 3 runs since, or any of the 3 not a success.
+For each open card labelled role:ci plus infra, flake or ci (main-regression
+cards): the jobs to watch. The title key is `ci:SLUG:infra|flake|main-
+regression`; the ci role writes a cause slug there, not always the job name.
+So the card body is read too: its 'Runs' line gives run ids (bare numbers or
+.../runs/ID urls); the jobs that failed (conclusion failure) in at least half
+of the readable runs are the jobs to watch. No readable run: the key middle
+is the job name. The names are kept per card number in
+STATE_DIR/ci-card-jobs.json, so a card's runs are read once (the clock job
+has 60 s). The card is finished when EVERY such job passed its newest 3
+completed runs on main, created after the card: one note with the run ids
+(secretary say --no-ask), then `board verify N --no-test ...` (#167: only
+the user closes an open card; Verify closes by itself after QA_HOURS). Left
+alone: no job name, fewer than 3 runs since, or any of the 3 not a success.
 At most MAX_CLOSES cards per run. No LLM.
 
 Env: CI_REPO, REPO (as tools/report-ci-health), GH, BOARD, SECRETARY
@@ -22,7 +28,11 @@ TOOLS = os.path.abspath(os.path.join(HERE, "..", "..", "..", "tools"))
 MAX_CLOSES = 10
 NEED = 3          # passing runs needed since the card was filed
 MAX_RUNS = 20     # workflow runs whose jobs are read (the clock job has 60 s)
-KEY_RE = re.compile(r"\bci:([\w.-]+):(infra|flake)\b", re.I)
+KEY_RE = re.compile(r"\bci:([\w.-]+):(infra|flake|main-regression)\b", re.I)
+RUNS_RE = re.compile(r"^[^\n\w]*(?:\d+[.)]\s*)?\W*Runs\b[^\n]*", re.I | re.M)
+ID_RE = re.compile(r"/runs/(\d+)|(?<![\w/.-])(\d{6,})(?![\w.-])")
+LABELS = {"infra", "flake", "ci"}
+MAX_CARD_RUNS = 6   # run ids read per card
 
 
 def load(path, name):
@@ -57,6 +67,58 @@ def verdict(results):
     if len(last) < NEED or any(c != "success" for _, c in last):
         return None
     return [rid for rid, _ in last]
+
+
+def run_ids(body):
+    """Run ids from the 'Runs' line of a card body (first MAX_CARD_RUNS)."""
+    m = RUNS_RE.search(body or "")
+    ids = []
+    for a, b in ID_RE.findall(m.group(0) if m else ""):
+        if (a or b) not in ids:
+            ids.append(a or b)
+    return ids[:MAX_CARD_RUNS]
+
+
+def failed_jobs(repo, ids):
+    """Job names that failed in at least half of the readable runs of IDS.
+    -> (names, all_read). Names empty when no run could be read."""
+    seen, count = 0, {}
+    for rid in ids:
+        try:
+            jobs = gh_json("api", f"repos/{repo}/actions/runs/{rid}/jobs"
+                           ).get("jobs", [])
+        except (RuntimeError, AttributeError, ValueError):
+            continue
+        seen += 1
+        for n in {j.get("name", "") for j in jobs
+                  if j.get("conclusion") == "failure"} - {""}:
+            count[n] = count.get(n, 0) + 1
+    return sorted(n for n, k in count.items() if 2 * k >= seen), seen == len(ids)
+
+
+def card_jobs(card, repo, cache, calls):
+    """Job names to watch for CARD; CACHE (state) is updated on a full read."""
+    n, ids = str(card["number"]), run_ids(card.get("body"))
+    hit = cache.get(n)
+    if hit and hit.get("runs") == ids:
+        return hit["names"]
+    if ids:
+        names, full = failed_jobs(repo, ids)
+        if names and full:
+            cache[n] = {"runs": ids, "names": names}
+            calls.append(n)
+        if names:
+            return names
+    mid = job_of(card.get("title"))
+    return [mid] if mid else []
+
+
+def load_state(path):
+    try:
+        d = json.load(open(path))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
 
 class Runs:
@@ -103,27 +165,43 @@ def main(argv):
             raise RuntimeError("no board repo (REPO in env or board.env)")
         cards = gh_json("issue", "list", "-R", CI.BOARD_REPO, "--state",
                         "open", "--label", "role:ci", "-L", "200", "--json",
-                        "number,title,createdAt,labels") or []
+                        "number,title,body,createdAt,labels") or []
         cards = [c for c in cards if {l.get("name") for l in c.get("labels", [])}
-                 & {"infra", "flake"}]
-        todo = []
+                 & LABELS]
+        sp = os.path.join(sd, "ci-card-jobs.json")
+        cache, fresh, todo = load_state(sp), [], []
         for c in sorted(cards, key=lambda c: c["number"]):
-            job = job_of(c.get("title"))
-            if not job:
-                print(f"#{c['number']}: no job name in the title; left")
+            jobs = card_jobs(c, CI.REPO, cache, fresh)
+            if not jobs:
+                print(f"#{c['number']}: no job name; left")
                 continue
-            todo.append((c, job))
+            todo.append((c, jobs))
+        if fresh and not dry:
+            live = {str(c["number"]) for c in cards}
+            os.makedirs(sd, exist_ok=True)
+            tmp = sp + ".tmp"
+            json.dump({k: v for k, v in cache.items() if k in live},
+                      open(tmp, "w"))
+            os.replace(tmp, sp)
         if not todo:
-            print(f"{len(cards)} infra/flake card(s), none to check")
+            print(f"{len(cards)} CI card(s), none to check")
             return 0
         runs = Runs(CI.REPO, min(c["createdAt"] for c, _ in todo))
         closed = 0
-        for c, job in todo:
-            n, res = c["number"], runs.results(job, c["createdAt"])
-            ids = verdict(res)
-            if ids is None:
-                print(f"#{n}: job {job}: {len(res)} run(s) since, "
-                      f"{sum(x != 'success' for _, x in res)} not passed; left")
+        for c, jobs in todo:
+            n, job, ids = c["number"], " + ".join(jobs), set()
+            for j in jobs:
+                res = runs.results(j, c["createdAt"])
+                v = verdict(res)
+                if v is None:
+                    print(f"#{n}: job {j}: {len(res)} run(s) since, "
+                          f"{sum(x != 'success' for _, x in res)} "
+                          "not passed; left")
+                    break
+                ids.update(v)
+            else:
+                ids = sorted(ids, reverse=True)
+            if not ids or isinstance(ids, set):
                 continue
             if closed >= MAX_CLOSES:
                 print(f"#{n}: cap of {MAX_CLOSES} reached; next run")
