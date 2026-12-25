@@ -1,0 +1,9 @@
+# gone quiet
+jobs job.tick
+cap beat0
+cap beat1
+cap beat2
+cap beat3
+cap beat4
+cap beat5
+cap beat6
