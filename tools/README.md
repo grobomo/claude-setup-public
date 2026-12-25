@@ -260,3 +260,4 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `write-gsu-install-plan`: print a gsu plan that installs or updates gsu
 - `write-qa-notes`: post the 24 h QA status notes that are due
 - `write-pain-readings`: write pain sensor readings into the rewards store (#3054)
+- `report-pain-margins`: print one phone-width line per sensor in the rewards store, lowest margin first (read-only; #3105)
