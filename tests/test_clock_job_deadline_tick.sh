@@ -25,6 +25,7 @@ printf '#!/bin/bash\n[ -e "%s/active" ]\n' "$T" > "$SC"
 printf '#!/bin/bash\necho "$*" >> "%s/starts"; touch "%s/active"\n' "$T" "$T" > "$SR"
 chmod +x "$SC" "$SR"
 K=$T/modules/clock/user-jobs-fast.d/deadline-tick
+# shellcheck disable=SC2034  # used inside the eval strings below
 L="env SYSTEMCTL=$SC SYSTEMD_RUN=$SR"
 chk "first start: exit 0, one unit with --pass" \
   "\$L '$K' && [ \$(wc -l < '$T/starts') = 1 ] && grep -q -- '--unit=deadline-tick-pass' '$T/starts' && grep -q -- '--pass' '$T/starts'"
