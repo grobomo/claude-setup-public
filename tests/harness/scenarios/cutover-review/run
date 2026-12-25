@@ -13,9 +13,13 @@ D=$REPO
 H1=0123456789abcdef0123456789abcdef01234567
 H2=fedcba9876543210fedcba9876543210fedcba98
 mkdir -p "$T/bin" "$T/tools" "$T/.github" "$T/rv" "$T/st" "$T/modules"
-cp "$D"/tools/{route-merge-green-prs,self-merge-pr,check-protected-paths,gh_limit.py,atomic_write.py,merge_lock.py,refresh_slot.py,merge_batch_tokens.py,merge_batch_sweep.py,merge_priority.py,merge_batch_bisect.py,board_repo.py} "$T/tools/"
+# Every tools/*.py (the router imports new modules over time, #3035: a
+# fixed list broke on card_blocked) plus the named non-.py tools. Nothing
+# is left out on purpose; review-worker-pr is stubbed below.
+cp "$D"/tools/*.py "$D"/tools/{route-merge-green-prs,self-merge-pr,check-protected-paths} "$T/tools/"
 cp "$D/.github/CODEOWNERS" "$T/.github/"
-cp -r "$D/modules/cutover" "$D/modules/phase5" "$T/modules/"
+# modules/hub: cutover and merge_hub import client_env from it (#2649)
+cp -r "$D/modules/cutover" "$D/modules/phase5" "$D/modules/hub" "$T/modules/"
 printf '#!/bin/sh\nexit 2\n' >"$T/tools/review-worker-pr"
 cat >"$T/bin/gh" <<G
 #!/bin/bash
