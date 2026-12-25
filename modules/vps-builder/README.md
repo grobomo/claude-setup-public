@@ -161,7 +161,7 @@ Run all from `modules/vps-builder`. Playbooks: `ansible-playbook NAME`.
 - `sign-log-cert.sh`: sign a log cert request with the fleet CA.
 - `install-log-sender-local.sh`: put a pre-signed cert in place on this host (root).
 - `validate-approval-requests.py`: check queued deploy requests before approval.
-- `apply-approval-requests.py`: apply the queued deploy requests in one gated job.
+- `apply-approval-requests.py`: apply the queued deploy requests in one gated job. Writes a master-log line per request (vps-builder.applied / vps-builder.failed, #2980).
 
 ### Roles
 - `roles/`: one directory per component, listed below.
