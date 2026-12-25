@@ -46,7 +46,10 @@ NAME=enable-ssh-key-only-login.sh
 LINE="======================================"
 box() { echo; echo "$LINE"; for t in "$@"; do echo " $t"; done; echo "$LINE"; }
 say() { for t in "$@"; do echo "$t"; done; }
-fail() { box "PROBLEM:" "$@" "" "Screenshot this screen and" "send it to your server admin."; exit 1; }
+# ml KIND SUBJECT TEXT: one master-log line (level 2); never breaks
+# the script (#2987, part of #1728). MASTER_LOG_CMD is a test hook.
+ml() { "${MASTER_LOG_CMD:-$(dirname "$0")/../../../tools/master-log}" add hardening "$1" 2 "$2" "$3" >/dev/null 2>&1 || true; }
+fail() { ml hardening.failed "${CONF:-ssh}" "$1 $2"; box "PROBLEM:" "$@" "" "Screenshot this screen and" "send it to your server admin."; exit 1; }
 
 usage() {
   box "HOW TO RUN THIS SCRIPT" "" "sh $NAME" "  (or add: confirm, undo," "  status, harden)" "" \
@@ -60,21 +63,23 @@ case "$CMD" in apply|confirm|undo|status) KIND=keyonly ;;
 case "$MINS" in "") ;; [1-9]|[1-5][0-9]|60) [ "$CMD" = apply ] || usage ;; *) usage ;; esac
 
 # --- become root (asks the sudo password once) -----------------
-if [ "$(id -u)" != 0 ]; then
+# SSH_TEST_NOROOT=1 and SSH_ETC are test hooks (fake root, fake /etc/ssh).
+if [ "${SSH_TEST_NOROOT:-}" != 1 ] && [ "$(id -u)" != 0 ]; then
   command -v sudo >/dev/null 2>&1 || fail "This needs root, and sudo" "is not installed."
   say "Type your sudo password (your" "normal password) if asked:"
   exec sudo sh "$0" "$@"
 fi
 
 if [ -n "$MINS" ]; then SECS=$((MINS * 60)); else SECS=${ROLLBACK_SECONDS:-180}; fi
-DIR=/etc/ssh/sshd_config.d
-MAIN=/etc/ssh/sshd_config
+SSH_ETC=${SSH_ETC:-/etc/ssh}
+DIR=$SSH_ETC/sshd_config.d
+MAIN=$SSH_ETC/sshd_config
 # Each mode has its own file, trial and timer, so they never collide.
 if [ "$KIND" = harden ]; then
   CONF=$DIR/02-hardening.conf
-  ROLLBACK=/etc/ssh/sshd-hardening-rollback.sh
-  PREV=/etc/ssh/sshd-hardening.prev
-  JOB=/etc/ssh/sshd-hardening-rollback.job
+  ROLLBACK=$SSH_ETC/sshd-hardening-rollback.sh
+  PREV=$SSH_ETC/sshd-hardening.prev
+  JOB=$SSH_ETC/sshd-hardening-rollback.job
   UNIT=sshd-hardening-rollback
   TAG=sshd-hardening; P=harden-; APPLY=harden
   SETTINGS="ClientAliveInterval 60
@@ -86,9 +91,9 @@ X11Forwarding no
 AllowAgentForwarding no"
 else
   CONF=$DIR/01-key-only-login.conf
-  ROLLBACK=/etc/ssh/key-only-login-rollback.sh
-  PREV=/etc/ssh/key-only-login.prev
-  JOB=/etc/ssh/key-only-login-rollback.job
+  ROLLBACK=$SSH_ETC/key-only-login-rollback.sh
+  PREV=$SSH_ETC/key-only-login.prev
+  JOB=$SSH_ETC/key-only-login-rollback.job
   UNIT=ssh-key-only-login-rollback
   TAG=key-only-login; P=; APPLY=apply
   SETTINGS="PasswordAuthentication no
@@ -150,6 +155,7 @@ status)
   box "STATUS"; result; exit 0 ;;
 undo)
   cancel_job
+  [ -f "$CONF" ] && ml hardening.ssh-changed "$(basename "$CONF")" "undone"
   rm -f "$CONF" "$ROLLBACK" "$PREV"
   reload_sshd || true
   box "UNDONE" "" "These SSH settings are back" "to what this system had" "before."
@@ -316,6 +322,7 @@ fi
 
 reload_sshd || { sh "$ROLLBACK" force; fail "Could not reload sshd." "Nothing was changed."; }
 
+ml hardening.ssh-changed "$(basename "$CONF")" "applied (trial $MIN min)"
 D=$(cd "$(dirname "$0")" && pwd)
 END=$(date -d "@$(( START + SECS ))" +%H:%M 2>/dev/null || true)
 BY="within $MIN minutes"; [ -n "$END" ] && BY="before $END"

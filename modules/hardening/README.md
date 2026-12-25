@@ -24,4 +24,6 @@ Each part keeps its tests in its own `tests/` directory. Run one directly, for e
     bash modules/hardening/firewall/\
       tests/test_manage_firewall.sh
 
+`tests/test_hardening_master_log.sh` (repo `tests/`, no sudo): the ssh and SELinux scripts write master-log lines `hardening.ssh-changed`, `hardening.selinux-changed` (one per real change) and `hardening.failed` (level 2); a run that changes nothing writes none (#2987).
+
 All of them run with `tools/run-local-tests`. The test `tests/test_readmes_name_their_parts.sh` checks that this README names every directory above.
