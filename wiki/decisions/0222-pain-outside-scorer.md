@@ -1,5 +1,5 @@
-# 0221: The pain scorer runs as its own locked user, outside the agents' reach (#3065)
-<!-- Index: 0221 Pain outside scorer: own system user, GitHub counts, off-box hash chain || proposed, supersedes the store path of 0212 -->
+# 0222: The pain scorer runs as its own locked user, outside the agents' reach (#3065)
+<!-- Index: 0222 Pain outside scorer: own system user, GitHub counts, off-box hash chain || proposed, supersedes the store path of 0212 -->
 Topics: security deploy-and-services workers
 
 Status: proposed, 2026-12-25 (planner draft FE, part of #1728). Plan: wiki/plans/pain-outside-scorer.md. Supersedes only the line of 0212 that says the rewards store is owned by the main user; the rest of 0212 stands. Every root step is for the user to approve (0069); none is run by this card.
