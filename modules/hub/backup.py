@@ -5,7 +5,7 @@ Uses SQLite's online backup API (safe while a writer runs), never a plain
 file copy: in WAL mode the newest commits live in the -wal file.
 Usage: backup.py backup SRC DST | backup.py restore BACKUP DST
 """
-import os, sqlite3, sys
+import os, sqlite3, subprocess, sys
 
 
 class BackupError(Exception):
@@ -60,9 +60,29 @@ def read_epoch(db):
         c.close()
 
 
+def _log(level, kind, subject, msg):
+    """One master-log line (#2970). Best effort: never raises, never changes the result."""
+    cmd = os.environ.get("MASTER_LOG_CMD") or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools", "master-log")
+    try:
+        subprocess.run([cmd, "add", "hub", kind, str(level), subject, msg[:200]],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=20)
+    except BaseException as e:
+        if isinstance(e, (KeyboardInterrupt, SystemExit)):
+            raise
+
+
 def backup(src, dst):
-    """Returns the last event id in the copy."""
-    return _copy(src, dst)
+    """Returns the last event id in the copy. Writes hub.backup.done / hub.backup.failed."""
+    name = os.path.basename(dst)
+    try:
+        last = _copy(src, dst)
+    except Exception as e:
+        _log(2, "hub.backup.failed", name, "%s: %s" % (type(e).__name__, e))
+        raise
+    _log(1, "hub.backup.done", name, "last_event_id=%d" % last)
+    return last
 
 
 def restore(backup_file, dst):
