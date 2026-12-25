@@ -573,6 +573,7 @@ def run(dry=False):
     if not cards:
         return 0, 0
     bad = 0
+    failed = []  # #3049: cards that failed, counted on stderr at the end
     left = 0
     oldest = min(c[2] for c in cards)
     day = datetime.datetime.fromtimestamp(oldest, datetime.timezone.utc).strftime("%Y-%m-%d")
@@ -604,7 +605,8 @@ def run(dry=False):
                        "{title, body} | @json")
         comments = user_comments(repo, n, since)
         if card is None or comments is None:
-            print(f"#{n}: could not read the card; skipped, still due")
+            print(f"#{n}: could not read the card; skipped, still due", file=sys.stderr)  # #3049: the clock job keeps only stderr
+            failed.append(n)
             if n in alerted:
                 keep[n] = alerted[n]
             bad = 1
@@ -679,7 +681,8 @@ def run(dry=False):
         if ok:
             print(f"#{n}: note posted")
         else:
-            print(f"#{n}: note refused, still due: {msg[:200]}")
+            print(f"#{n}: note refused, still due: {msg[:200]}", file=sys.stderr)
+            failed.append(n)
             bad = 1
     # Keep alert keys only for cards still due with findings; a card the
     # manager noted (or that left Verify) starts clean next time.
@@ -696,12 +699,21 @@ def run(dry=False):
             r = subprocess.run([SEC, "add-local", "alert", title, body],
                                capture_output=True, text=True)
             if r.returncode:
-                print(f"alert not queued: {error_tail(r.stderr, r.stdout)}")
+                print(f"alert not queued: {error_tail(r.stderr, r.stdout)}", file=sys.stderr)
+                count_failed(failed)
                 return 1, left  # keys not saved: the next run tries again
             print(r.stdout.strip())  # "alert queued: item N"
     if not dry:
         save_json(ALERTED, keep)
+    count_failed(failed)
     return bad, left
+
+
+def count_failed(failed):
+    """#3049: when more than one card failed, end stderr with one count line."""
+    if len(failed) > 1:
+        print(f"write-qa-notes: {len(failed)} cards failed: "
+              + " ".join(f"#{n}" for n in failed), file=sys.stderr)
 
 
 def main(argv):

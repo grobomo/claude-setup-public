@@ -39,6 +39,8 @@ if a[:2] == ["pr", "list"]:
     sys.exit(0)
 path = [x for x in a if x.startswith("repos/")][0].split("?")[0]
 n = path.split("/")[4]
+if n in fix.get("fail_cards", []):  # #3049: a card gh cannot read
+    sys.exit("fake gh: card down")
 if "--silent" in a:  # the evidence gate's existence check (#1652)
     sys.exit(0 if path.split("/")[2] == "code" and
              int(n) in [p["number"] for p in fix.get("prs", [])] else 1)
@@ -636,8 +638,36 @@ class WriteQaNotes(unittest.TestCase):
     def test_qa_note_failure_no_mark(self):
         r = self.run_tool(FAKE_SAY_FAIL="1")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertIn("#70: note refused, still due", r.stdout)
+        self.assertIn("#70: note refused, still due", r.stderr)  # #3049
+        self.assertNotIn("note refused", r.stdout)
+        self.assertNotIn("cards failed", r.stderr)  # one card: no count line
         self.assertFalse(self.marked("70"))
+
+    def test_unreadable_card_named_on_stderr(self):  # #3049
+        self.fix["fail_cards"] = ["70"]
+        r = self.run_tool()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("#70: could not read the card", r.stderr)
+        self.assertNotIn("could not read", r.stdout)
+
+    def test_two_failed_cards_end_with_a_count(self):  # #3049
+        self.set_qa(["70", "71"])
+        self.fix["fail_cards"] = ["70", "71"]
+        r = self.run_tool()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        last = r.stderr.strip().splitlines()[-1]
+        self.assertEqual(last, "write-qa-notes: 2 cards failed: #70 #71")
+
+    def test_good_run_leaves_stderr_empty(self):  # #3049
+        r = self.run_tool()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.stderr, "")
+
+    def test_failing_alert_goes_to_stderr(self):  # #3049
+        self.comment("70", "hello?")
+        r = self.run_tool(FAKE_TRACEBACK="1")
+        self.assertIn("alert not queued", r.stderr)
+        self.assertNotIn("alert not queued", r.stdout)
 
     def test_named_service_down_alerts(self):
         self.fix["cards"]["70"]["body"] = "touches foo-watch.service and x.service"
@@ -664,8 +694,8 @@ class WriteQaNotes(unittest.TestCase):
         self.comment("70", "hello?")
         r = self.run_tool(FAKE_TRACEBACK="1")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertIn("alert not queued", r.stdout)
-        self.assertIn("sqlite3.OperationalError: database is locked", r.stdout)
+        self.assertIn("alert not queued", r.stderr)
+        self.assertIn("sqlite3.OperationalError: database is locked", r.stderr)
         self.assertNotIn("alert queued", r.stdout)
 
     def test_alert_once_per_finding(self):
