@@ -1,0 +1,7 @@
+{"part":"jobs","rules":[
+{"kind":"job.started","level":0},
+{"kind":"job.done","level":1,"expected":true},
+{"kind":"job.failed","level":2,"threshold":{"count":2,"window_s":3600,"level":3}},
+{"kind":"job.late","level":2},
+{"kind":"job.gap","level":2,"threshold":{"count":2,"window_s":86400,"level":3}}
+]}
