@@ -83,7 +83,9 @@ def http(method, url, headers, body, secret):
         with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
             raw = r.read()
     except urllib.error.HTTPError as e:
-        raise RuntimeError("%s %s: HTTP %d" % (method, urllib.parse.urlsplit(url).path.replace(secret, "***"), e.code)) from None
+        # 401/403 = the token or key was refused, not an outage (#2822).
+        hint = " (auth refused: check the token or key file)" if e.code in (401, 403) else ""
+        raise RuntimeError("%s %s: HTTP %d%s" % (method, urllib.parse.urlsplit(url).path.replace(secret, "***"), e.code, hint)) from None
     except Exception as e:  # noqa: BLE001
         msg = str(getattr(e, "reason", e)).replace(secret, "***")
         raise RuntimeError("%s %s: %s" % (method, urllib.parse.urlsplit(url).netloc, msg)) from None
