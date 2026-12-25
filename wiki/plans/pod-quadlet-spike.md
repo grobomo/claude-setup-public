@@ -4,6 +4,10 @@ Topics: deploy-and-services security
 
 Status: proposed, 2026-12-24. Phase 2 of [pod-watch](pod-watch.md); decision [0207](../decisions/0207-pod-watch-no-hosted-service.md) ("containers later"). This is a spike plan only. Nothing is installed or changed; an install is a later manager step.
 
+## Phases
+
+No buildable steps: this is a spike plan only. The later install card follows the go/no-go list below.
+
 ## Goal
 Decide, with evidence, whether the deadman parts can run as Podman Quadlet units on AlmaLinux 10, and write the yes/no tests a later install card must pass. Quadlet: a `.container` file that systemd turns into a service at boot or `daemon-reload` (the `podman-system-generator`). Docs: https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html and https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/building_running_and_managing_containers/assembly_porting-containers-to-systemd-using-podman
 
