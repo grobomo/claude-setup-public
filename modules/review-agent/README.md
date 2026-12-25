@@ -27,7 +27,7 @@ This folder is protected (CODEOWNERS and the auto-review guard): a PR that chang
 - With `tools/cutover get review` at `shadow`, each ok or changes draft is posted to the hub: POST /verdicts on `HUB_SOCKET`, verdict approve (ok) or reject (changes), reason "review-agent draft", Idempotency-Key `verdict-PR-HEAD`. unsure and no-brief post nothing. Any other switch word: no post.
 - A hub error or an unset `HUB_SOCKET` writes one stderr line; the brief and the loop go on.
 - Under shadow a PR merged or closed less than 60 min ago is still drafted, but posts no brief item. Older ones are marked done as before.
-- `capped.jsonl`: one line `{"pr": N, "head": SHA, "at": EPOCH}` per head the daily cap leaves undrafted.
+- Cap log: `capped.jsonl` gets one line `{"pr": N, "head": SHA, "at": EPOCH}` per head the daily cap leaves undrafted.
 - Why: [decision 0224](../../wiki/decisions/0224-review-shadow-verdicts.md).
 
 ## Going live (after one dry-run day)
