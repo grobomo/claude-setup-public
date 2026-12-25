@@ -132,6 +132,7 @@ Top level:
 - `master-log-rules/maintenance.json`: maintenance.failed 2 (#2996).
 - `master-log-rules/hardening.json`: ssh and selinux changes, level 1 (#2996).
 - `master-log-rules/cloud-cert.json`: cert.check-failed 2, cert.expiring 2 (#2996). Test: `tests/test_master_log_rules_maint_hardening_cert.sh`.
+- `master-log-rules/repo-fingerprints.json`, `master-log-rules/social-secretary.json`: check.failed and repo.mismatch 2, check.done 1; social-secretary.failed 2, built 1 (#2995). Test: `tests/test_master_log_rules_repo_social.sh`.
 - `tests/`: unit tests of the pain code (`tests/test_master_log_rules.py`).
 - `allowlist.txt`: runbook names the responder may run.
 - `responder.py`: hub client that claims a case and runs its runbook.

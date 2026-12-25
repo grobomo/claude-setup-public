@@ -1,0 +1,5 @@
+{"part":"repo-fingerprints","rules":[
+{"kind":"check.failed","level":2},
+{"kind":"repo.mismatch","level":2},
+{"kind":"check.done","level":1}
+]}
