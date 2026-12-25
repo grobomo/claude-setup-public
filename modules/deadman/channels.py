@@ -6,7 +6,7 @@ repeated send of the same message is harmless. topic is the alert TYPE ("ping",
 "backup"); no backend uses it now (hc: was removed), they all ignore it. Only the file backend exists
 here (a directory of files: tests, and a last-resort local record). The
 GitHub and webpush backends plug into parse_channels(). ntfy was removed
-(decision 0171) and hc: (pod-watch decision): both are refused with an error.
+(decision 0171) and hc: (group-watch decision): both are refused with an error.
 
 Spec string (env DEADMAN_CHANNELS): comma separated entries:
   file:DIR
@@ -24,6 +24,20 @@ import urllib.parse
 import urllib.request
 
 TIMEOUT = 10  # seconds per HTTP call
+
+
+def alias_old_pod_names():
+    """Renamed pod -> group (#2850): an old POD_* variable fills the GROUP_* one that is unset, and the old
+    ~/.config/claude-setup/pod-peers is used while group-peers is missing. Children inherit the result."""
+    for k, v in list(os.environ.items()):
+        if k.startswith("POD_"):
+            os.environ.setdefault("GROUP_" + k[4:], v)
+    d = os.path.expanduser("~/.config/claude-setup/")
+    if not os.environ.get("GROUP_PEERS") and not os.path.exists(d + "group-peers") and os.path.exists(d + "pod-peers"):
+        os.environ["GROUP_PEERS"] = d + "pod-peers"
+
+
+alias_old_pod_names()
 
 
 def write_atomic(path, text):
@@ -202,7 +216,7 @@ def tick(channels, open_keys, open_topics=()):
     return result
 
 
-HC_REFUSED = ("hc channel %r removed (see the pod-watch decision record in "
+HC_REFUSED = ("hc channel %r removed (see the group-watch decision record in "
               "wiki/decisions): use webpush or github")
 
 

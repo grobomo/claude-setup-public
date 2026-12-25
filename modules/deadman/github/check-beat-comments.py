@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Pod watch, GitHub side (#2829): alert when beat comments go stale.
+"""Group watch, GitHub side (#2829): alert when beat comments go stale.
 
 Each node edits its own comment on one issue; the comment body holds the
 marker `<!-- beat:NODE -->`. The comment's updated_at is the beat time.
 Env: GITHUB_TOKEN, GITHUB_REPOSITORY (OWNER/REPO), BEAT_ISSUE (number),
 GRACE_MIN (default 45), GITHUB_API (default https://api.github.com),
-POD_WATCH_NOW (epoch seconds, tests only).
-Some stale: one alert issue per node (marker `<!-- deadman-key:pod-NODE -->`).
-All stale: one `pod-all` alert. Fresh again: comment, then close.
+GROUP_WATCH_NOW (epoch seconds, tests only).
+Some stale: one alert issue per node (marker `<!-- deadman-key:group-NODE -->`).
+All stale: one `group-all` alert. Fresh again: comment, then close.
 A second run with the same state makes no new issue.
 """
 import calendar
@@ -27,13 +27,13 @@ def call(method, url, token, obj=None):
     req = urllib.request.Request(
         url, method=method, data=None if obj is None else json.dumps(obj).encode(),
         headers={"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json",
-                 "Content-Type": "application/json", "User-Agent": "pod-watch"})
+                 "Content-Type": "application/json", "User-Agent": "group-watch"})
     try:
         with urllib.request.urlopen(req, timeout=15) as r:
             raw = r.read()
     except urllib.error.HTTPError as e:
         hint = " (check the token)" if e.code in (401, 403) else ""
-        sys.exit("pod-watch: %s %s: HTTP %d%s" % (method, url.split("?")[0].split("/repos/")[-1], e.code, hint))
+        sys.exit("group-watch: %s %s: HTTP %d%s" % (method, url.split("?")[0].split("/repos/")[-1], e.code, hint))
     return json.loads(raw) if raw.strip() else None
 
 
@@ -65,20 +65,20 @@ def main():
     issue = os.environ["BEAT_ISSUE"]
     grace = int(os.environ.get("GRACE_MIN", "45")) * 60
     api = os.environ.get("GITHUB_API", "https://api.github.com").rstrip("/")
-    now = int(os.environ.get("POD_WATCH_NOW") or time.time())
+    now = int(os.environ.get("GROUP_WATCH_NOW") or time.time())
     base = "%s/repos/%s/issues" % (api, repo)
     seen = beats(pages("%s/%s/comments" % (base, issue), token))
     if not seen:
-        sys.exit("pod-watch: no beat comment on issue %s (wrong issue?)" % issue)
+        sys.exit("group-watch: no beat comment on issue %s (wrong issue?)" % issue)
     stale = sorted(n for n, t in seen.items() if now - t > grace)
     if len(stale) == len(seen):
-        want = {"pod-all": "Pod watch: whole pod down, no beat for %d min" % (grace // 60)}
+        want = {"group-all": "Group watch: whole group down, no beat for %d min" % (grace // 60)}
     else:
-        want = {"pod-" + n: "Pod watch: node %s silent for over %d min" % (n, grace // 60) for n in stale}
+        want = {"group-" + n: "Group watch: node %s silent for over %d min" % (n, grace // 60) for n in stale}
     open_keys = {}
     for it in pages(base + "?state=open", token):
-        m = re.search(r"<!-- deadman-key:(pod-[A-Za-z0-9_.-]+) -->", it.get("body") or "")
-        if m and "pull_request" not in it and (m.group(1) == "pod-all" or NODE_NAME.fullmatch(m.group(1)[4:])):
+        m = re.search(r"<!-- deadman-key:(group-[A-Za-z0-9_.-]+) -->", it.get("body") or "")
+        if m and "pull_request" not in it and (m.group(1) == "group-all" or NODE_NAME.fullmatch(m.group(1)[4:])):
             open_keys.setdefault(m.group(1), it["number"])
     for key, text in sorted(want.items()):
         if key not in open_keys:

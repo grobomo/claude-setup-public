@@ -1,0 +1,22 @@
+# Draft (#2819): not installed. Copy to
+# ~/.config/systemd/user/group-beat.service
+# (a manager step, wiki/howto/set-up-watch-group.md
+# step 4). Beat only: never names the checker.
+[Unit]
+Description=Group watch: send a beat to every peer
+
+[Service]
+Type=oneshot
+# File holds GROUP_SELF=NAME, optional GROUP_PEERS=PATH
+# and GROUP_SSH="ssh -i %h/.ssh/group-beat".
+EnvironmentFile=%h/.config/claude-setup/group-beat.env
+WorkingDirectory=%h/claude-setup/modules/deadman
+ExecStart=/usr/bin/python3 -I group-beat
+# github-beat (#2837) runs after group-beat, even when
+# group-beat fails (a dead peer exits 1, #2860). Per
+# man systemd.service, ExecStartPost runs only if
+# ExecStart succeeded; ExecStopPost runs either way.
+# The '-' prefix ignores its failure, so it never
+# fails the peer beat.
+ExecStopPost=-/usr/bin/python3 -I github-beat
+TimeoutStartSec=120

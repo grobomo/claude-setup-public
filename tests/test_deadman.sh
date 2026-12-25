@@ -44,7 +44,7 @@ mut "webpush only first sub" modules/deadman/channels.py '        if bad:' '    
 mut "webpush kind ignored" modules/deadman/channels.py 'self.TITLES.get(kind, "Deadman")' '"Deadman alert"' -- python3 -I tests/deadman/test_webpush.py
 mut "webpush error swallowed" modules/deadman/channels.py '            raise RuntimeError("; ".join(bad))' '            pass' -- python3 -I tests/deadman/test_webpush.py
 mut "hc refused silently" modules/deadman/channels.py '            raise ValueError(HC_REFUSED % part)' '            continue' -- python3 -I tests/deadman/test_webpush.py
-mut "hc refusal without ADR name" modules/deadman/channels.py 'see the pod-watch decision record' 'see the decision record' -- python3 -I tests/deadman/test_webpush.py
+mut "hc refusal without ADR name" modules/deadman/channels.py 'see the group-watch decision record' 'see the decision record' -- python3 -I tests/deadman/test_webpush.py
 mut "ntfy skipped silently" modules/deadman/channels.py '            raise ValueError("ntfy channel %r removed' '            continue; raise ValueError("ntfy channel %r removed' -- python3 -I tests/deadman/test_webpush.py
 mut "webpush skips secret checks" modules/deadman/channels.py 'pem = read_secret(self.key_file).encode()' 'pem = open(self.key_file).read().strip().encode()' -- python3 -I tests/deadman/test_webpush.py
 mut "subs empty list accepted" modules/deadman/deadman-subs-record 'not 1 <= len(subs) <= MAX_SUBS' 'not 0 <= len(subs) <= MAX_SUBS' -- python3 -I tests/deadman/test_subs_copy.py

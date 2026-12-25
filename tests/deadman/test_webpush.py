@@ -146,7 +146,7 @@ class T(unittest.TestCase):
     def test_hc_refused_names_the_adr(self):
         with self.assertRaises(ValueError) as cm:
             channels.parse_channels("file:/x,hc:/url")
-        self.assertIn("pod-watch", str(cm.exception))
+        self.assertIn("group-watch", str(cm.exception))
         self.assertNotIn("\n", str(cm.exception))
 
     def test_deadman_check_hc_one_stderr_line(self):
@@ -157,7 +157,7 @@ class T(unittest.TestCase):
                            env=env, capture_output=True, text=True)
         self.assertEqual(r.returncode, 2)
         self.assertEqual(len(r.stderr.strip().splitlines()), 1)
-        self.assertIn("pod-watch", r.stderr)
+        self.assertIn("group-watch", r.stderr)
 
 
 if __name__ == "__main__":

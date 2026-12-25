@@ -1,0 +1,6 @@
+# Group peers (#1728). Copy to ~/.config/claude-setup/group-peers (untracked).
+# One line per node: NAME SSH_TARGET GRACE_MIN
+# File order is the alert order. GROUP_SELF names this node.
+node-a USERSERVER 20
+node-b USERSERVER 20
+node-c USERSERVER 20

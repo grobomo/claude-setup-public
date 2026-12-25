@@ -18,42 +18,42 @@ BAD="node.a 203.0.113.5 Node1 abcdefghijklmnopq"
 run_beat() { # $1 self $2 peer-name
   printf 'n1 T 20\n%s T 20\n' "$2" >"$T/peers"
   rm -f "$T/ssh.log"
-  POD_PEERS=$T/peers POD_SELF=$1 POD_SSH=$T/ssh \
-    python3 -I "$D/pod-beat" 2>"$T/err"
+  GROUP_PEERS=$T/peers GROUP_SELF=$1 GROUP_SSH=$T/ssh \
+    python3 -I "$D/group-beat" 2>"$T/err"
 }
 run_beat n1 n2; r=$?
-[ $r = 0 ] && [ -s "$T/ssh.log" ] && ok "pod-beat n1" || no "pod-beat n1 rc=$r"
+[ $r = 0 ] && [ -s "$T/ssh.log" ] && ok "group-beat n1" || no "group-beat n1 rc=$r"
 for b in $BAD; do
   for mode in self peer; do
     if [ $mode = self ]; then run_beat "$b" n2; else run_beat n1 "$b"; fi
     r=$?
     if [ $r != 0 ] && [ ! -e "$T/ssh.log" ] && [ "$(wc -l <"$T/err")" = 1 ]; then
-      ok "pod-beat refuses $mode $b"
-    else no "pod-beat $mode $b rc=$r"; fi
+      ok "group-beat refuses $mode $b"
+    else no "group-beat $mode $b rc=$r"; fi
   done
 done
-# check-pod-peers
+# check-group-peers
 for b in n1 $BAD; do
   printf 'n1 T 20\n%s T 20\n' "$b" >"$T/peers"
   [ "$b" = n1 ] && printf 'n1 T 20\nn2 T 20\n' >"$T/peers"
-  POD_PEERS=$T/peers POD_SELF=n1 python3 -I "$D/check-pod-peers" >/dev/null 2>"$T/err"; r=$?
-  if [ "$b" = n1 ]; then [ $r = 0 ] && ok "check-pod-peers n1" || no "check-pod-peers n1 $(cat "$T/err")"
-  elif [ $r = 1 ] && grep -q 'bad node name' "$T/err"; then ok "check-pod-peers refuses $b"
-  else no "check-pod-peers $b rc=$r"; fi
+  GROUP_PEERS=$T/peers GROUP_SELF=n1 python3 -I "$D/check-group-peers" >/dev/null 2>"$T/err"; r=$?
+  if [ "$b" = n1 ]; then [ $r = 0 ] && ok "check-group-peers n1" || no "check-group-peers n1 $(cat "$T/err")"
+  elif [ $r = 1 ] && grep -q 'bad node name' "$T/err"; then ok "check-group-peers refuses $b"
+  else no "check-group-peers $b rc=$r"; fi
   printf 'n1 T 20\n' >"$T/peers"
-  POD_PEERS=$T/peers POD_SELF=$b python3 -I "$D/check-pod-peers" >/dev/null 2>"$T/err"; r=$?
+  GROUP_PEERS=$T/peers GROUP_SELF=$b python3 -I "$D/check-group-peers" >/dev/null 2>"$T/err"; r=$?
   [ "$b" = n1 ] && continue
-  grep -q 'bad POD_SELF' "$T/err" && [ $r = 1 ] && ok "check-pod-peers refuses POD_SELF $b" || no "check-pod-peers POD_SELF $b"
+  grep -q 'bad GROUP_SELF' "$T/err" && [ $r = 1 ] && ok "check-group-peers refuses GROUP_SELF $b" || no "check-group-peers GROUP_SELF $b"
 done
-# github-beat: a bad POD_SELF makes no call
+# github-beat: a bad GROUP_SELF makes no call
 # (API points at a closed port; a call
 # would fail with a different message).
 echo tok >"$T/tok"; chmod 600 "$T/tok"
 echo "$T/tok o/r 1" >"$T/gb"
 for b in $BAD; do
-  POD_GITHUB_BEAT=$T/gb POD_SELF=$b DEADMAN_GITHUB_API=http://127.0.0.1:9 \
+  GROUP_GITHUB_BEAT=$T/gb GROUP_SELF=$b DEADMAN_GITHUB_API=http://127.0.0.1:9 \
     python3 -I "$D/github-beat" 2>"$T/err"; r=$?
-  [ $r = 1 ] && grep -q 'POD_SELF missing or bad' "$T/err" && [ "$(wc -l <"$T/err")" = 1 ] \
+  [ $r = 1 ] && grep -q 'GROUP_SELF missing or bad' "$T/err" && [ "$(wc -l <"$T/err")" = 1 ] \
     && ok "github-beat refuses $b" || no "github-beat $b: $(cat "$T/err")"
 done
 # checker: beats() and issue text
@@ -65,11 +65,11 @@ cm = [{"body": "<!-- beat:%s -->" % n, "updated_at": "2026-01-01T00:00:00Z"} for
 posted = []
 def fake(method, url, token, obj=None):
     if method == "GET":
-        return cm if "/comments" in url else [{"number": 9, "body": "<!-- deadman-key:pod-node.a -->"}]
+        return cm if "/comments" in url else [{"number": 9, "body": "<!-- deadman-key:group-node.a -->"}]
     posted.append(json.dumps(obj))
 c.call = fake
 import os
-os.environ.update(GITHUB_TOKEN="t", GITHUB_REPOSITORY="o/r", BEAT_ISSUE="1", POD_WATCH_NOW="1999999999")
+os.environ.update(GITHUB_TOKEN="t", GITHUB_REPOSITORY="o/r", BEAT_ISSUE="1", GROUP_WATCH_NOW="1999999999")
 assert list(c.beats(cm)) == ["n1"], c.beats(cm)
 c.main()
 blob = " ".join(posted)

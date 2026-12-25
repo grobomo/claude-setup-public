@@ -1,0 +1,11 @@
+# Draft: not installed, copy to ~/.config/systemd/user/
+# group-check.timer (#2832)
+[Unit]
+Description=Group watch: check and beat every 5 minutes
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target
