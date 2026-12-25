@@ -45,7 +45,10 @@ box() {
   echo "$LINE"
 }
 say() { for t in "$@"; do echo "$t"; done; }
-fail() { box "PROBLEM:" "$@"; exit 1; }
+# ml KIND SUBJECT TEXT: one master-log line (level 2); never breaks
+# the script (#2987, part of #1728). MASTER_LOG_CMD is a test hook.
+ml() { "${MASTER_LOG_CMD:-$(dirname "$0")/../../../tools/master-log}" add hardening "$1" 2 "$2" "$3" >/dev/null 2>&1 || true; }
+fail() { ml hardening.failed selinux "$*"; box "PROBLEM:" "$@"; exit 1; }
 usage() {
   box "HOW TO RUN ($NAME $VER)" "" "sh $NAME status" \
     "  permissive | enforcing [MIN]" "  confirm | undo | denials"
@@ -132,12 +135,14 @@ permissive)
   if [ "$live" = Disabled ]; then
     set_conf permissive
     run fixfiles -F onboot
+    ml hardening.selinux-changed permissive "disabled -> permissive, reboot needed"
     box "SAVED: permissive." "Reboot now. The first boot" \
       "relabels every file, then" "reboots once more by itself."
   else
     stop_timer
     run setenforce 0
     set_conf permissive
+    ml hardening.selinux-changed permissive "$live -> permissive"
     box "PERMISSIVE now and at boot."
   fi ;;
 enforcing)
@@ -153,6 +158,7 @@ enforcing)
   run systemd-run --quiet --unit="$UNIT" --on-active="${MIN}m" \
     "$st" 0 || fail "Could not start the rollback" "timer; nothing changed."
   run setenforce 1
+  ml hardening.selinux-changed enforcing "trial $MIN min, not saved"
   box "TRIAL: ENFORCING for $MIN min" "" \
     "Test NOW in a NEW ssh session:" "log in, run your tools." \
     "All fine? Then run:" "sudo sh $NAME confirm" "Else wait: it goes back to" \
@@ -162,10 +168,12 @@ confirm)
     "Trial ended? Start again:" "sudo sh $NAME enforcing"
   stop_timer
   set_conf enforcing
+  ml hardening.selinux-changed enforcing "confirmed, saved"
   box "CONFIRMED: enforcing now" "and after reboots." ;;
 undo)
   stop_timer
   [ "$live" = Disabled ] || run setenforce 0
   set_conf permissive
+  ml hardening.selinux-changed permissive "undone: $live -> permissive"
   box "UNDONE: permissive now" "and at boot." ;;
 esac
