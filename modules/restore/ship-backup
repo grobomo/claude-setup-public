@@ -12,6 +12,9 @@ a gzip tar, and send it on stdin to the VPS forced command (receive-backup).
 env: HUB_DB (hub database, required), VPS_HOST (ssh target, default "vps"),
 SHIP_SEND_CMD (command that gets the tar on stdin; default
   ssh -T -o BatchMode=yes -o ConnectTimeout=10 [-i $SHIP_SSH_KEY] $VPS_HOST),
+SHIP_KNOWN_HOSTS (a known_hosts file: the default ssh then gets
+  -o UserKnownHostsFile=FILE -o StrictHostKeyChecking=yes; a custom
+  SHIP_SEND_CMD gets the two options appended, so tests can see them),
 SHIP_TIMEOUT (seconds for the whole send, default 120; the send's whole
 process group is killed), SHIP_DIR (work dir and ship.log, default
 ~/.local/state/ship-backup), SHIP_CLOCK_FILE or HUB_CLOCK_FILE (fake clock).
@@ -87,12 +90,14 @@ def build(db, work):
 
 def send_argv():
     cmd = os.environ.get("SHIP_SEND_CMD")
+    kh = os.environ.get("SHIP_KNOWN_HOSTS")
+    pin = ["-o", "UserKnownHostsFile=" + kh, "-o", "StrictHostKeyChecking=yes"] if kh else []
     if cmd:
-        return shlex.split(cmd)
+        return shlex.split(cmd) + pin
     argv = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"]
     if os.environ.get("SHIP_SSH_KEY"):
         argv += ["-i", os.environ["SHIP_SSH_KEY"]]
-    return argv + [os.environ.get("VPS_HOST") or "vps"]
+    return argv + pin + [os.environ.get("VPS_HOST") or "vps"]
 
 
 def send(payload, timeout):
@@ -113,8 +118,8 @@ def send(payload, timeout):
         p.wait()
         raise RuntimeError("send failed: %s" % e)
     if p.returncode != 0:
-        raise RuntimeError("send exit %d: %s" % (p.returncode,
-                           out.decode("utf-8", "replace").strip()[-120:].replace("\n", " ")))
+        lines = [x.strip() for x in out.decode("utf-8", "replace").splitlines() if x.strip()]
+        raise RuntimeError("send exit %d: %s" % (p.returncode, (lines[0] if lines else "")[:160]))
     return out.decode("utf-8", "replace").strip()
 
 

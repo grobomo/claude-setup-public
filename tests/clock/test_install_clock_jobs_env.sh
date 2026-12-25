@@ -61,5 +61,28 @@ rm -f "$V"; good; mkdir -p "$W/etc/clock"; echo x > "$W/other"
 ln -s "$W/other" "$T"; run
 [ $rc -ne 0 ] && [ "$(cat "$W/other")" = x ] && ok "symlink target refuses" \
   || no "target link"
+
+# SHIP_HOST_KEY (#2949): fake key, documentation IP
+KEY='ssh-ed25519 AAAAFAKEKEYfakekey0123456789'
+withkey() { rm -rf "${W:?}/etc"; good
+  printf '%s\n' "SHIP_HOST_KEY=$1" >> "$V"; sed -i 's/^VPS_HOST=.*/VPS_HOST=203.0.113.5/' "$V"; }
+withkey "$KEY"; run
+KH=$W/etc/clock/ship_known_hosts
+if [ $rc -eq 0 ] && [ "$(stat -c %a "$KH")" = 644 ] && \
+   [ "$(cat "$KH")" = "203.0.113.5 $KEY" ]; then ok "known_hosts 0644 host+key"
+else no "known_hosts: rc $rc $out"; fi
+grep -qx "SHIP_KNOWN_HOSTS=$KH" "$T" && ! grep -q SHIP_HOST_KEY "$T" \
+  && [ "$(stat -c %a "$T")" = 600 ] && ok "jobs.env points at known_hosts" \
+  || no "jobs.env pointer"
+case $out in *AAAAFAKE*|*203.0.113*) no "key/host leaked" ;;
+  *) ok "no key or host in output" ;; esac
+withkey "ssh-ed25519 AAAA leakv"; run
+[ $rc -ne 0 ] && [ ! -e "$T" ] && ok "bad key refuses" || no "bad key"
+withkey "$KEY"; sed -i '/^VPS_HOST=/d' "$V"; run
+[ $rc -ne 0 ] && [ ! -e "$T" ] && ok "key without host refuses" || no "no host"
+withkey "$KEY"; mkdir -p "$W/etc/clock"; echo x > "$W/other"
+ln -s "$W/other" "$W/etc/clock/ship_known_hosts"; run
+[ $rc -ne 0 ] && [ "$(cat "$W/other")" = x ] && [ ! -e "$T" ] \
+  && ok "symlink known_hosts refuses" || no "kh link"
 echo "$pass passed, $failn failed"
 [ $failn -eq 0 ]
