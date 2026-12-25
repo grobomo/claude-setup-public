@@ -17,6 +17,7 @@ Each line: file, the kind it checks, what exit 0 means.
 - `main-red` (main_red): the newest completed run on main did not fail.
 - `master-log-health` (master_log_health): master log seq has no gap and the spool is drained (MASTER_LOG_DIR).
 - `past-due` (past_due): no pending hub deadline is past due.
+- `predictor-drift` (predictor_drift): the merged-PR predictor beat the naive guess on at least one of the last `days` scored days, or under `min_scored` days are scored (MASTER_LOG_DIR; limits in catalog `predictor_drift`).
 - `producer-heartbeat` (producer_stale): the inputs writer touched its heartbeat recently (exit 2 = too old).
 - `resource-oom` (resource_oom): the host has enough free memory.
 - `session-overrun` (session_overrun): no claude process is older than the limit.

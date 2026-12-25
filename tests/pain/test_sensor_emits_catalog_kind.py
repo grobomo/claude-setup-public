@@ -25,6 +25,7 @@ UNPAIRED = {
     "producer_stale": "reads the producer's own heartbeat, no producer",
     "hook_deny_repeat": "no producer yet: denials only; the hook failure counter raises tool_failure_repeat instead (#3025)",
     "master_log_health": "reads the master log files directly, no producer (#2903)",
+    "predictor_drift": "reads score lines in the master log directly, no producer (#3135)",
 }
 KNOWN_MISMATCH = {}
 
