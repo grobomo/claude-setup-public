@@ -60,7 +60,10 @@ Cards are issues in REPO; the column is the Project's Status field.
   board qa-due                      Verify cards whose watch is over, and cards
                                     due a status note (every QA_NOTE_HOURS, 24)
   board qa-close                    #167: due watches still in Verify (no reply):
-                                    close with the no-response note, -> Done
+                                    close with the no-response note, -> Done.
+                                    Oldest due first; at most QA_CLOSE_PER_HOUR
+                                    (default 30) closes or Queued moves per
+                                    rolling hour (#2990); the rest stay due
   board qa-note N -F FILE           #491: post FILE on #N (secretary say),
                                     then restart its note interval; if the
                                     post fails: error, nothing marked
@@ -127,7 +130,8 @@ BOARD_AS (#412: speaker tag on new issues, L1..L4; `board tag` prints it, #414;
 BOARD_NOW (command printing "N NAME" lines, #219; default
 record-claude-status.py --now), CLAUDE_STATUS_DIRS (else the same key
 in the config), BOARD_QA (QA watch rows: issue TAB due-epoch TAB note; BOARD_QA.notes:
-issue TAB last-note-epoch), QA_HOURS, QA_NOTE_HOURS.
+issue TAB last-note-epoch; BOARD_QA.closes: qa-close times), QA_HOURS, QA_NOTE_HOURS,
+QA_CLOSE_PER_HOUR (qa-close cap per rolling hour, default 30, #2990).
 """
 import fcntl
 import getpass
@@ -1310,26 +1314,41 @@ class Board:
 
     def qa_close(self):
         """#167: close each due QA watch whose card still sits in Verify
-        (a user reply moves it to Queued first: secretary collect)."""
+        (a user reply moves it to Queued first: secretary collect).
+        #2990: oldest due first, at most QA_CLOSE_PER_HOUR (30) closes or
+        Queued moves per rolling hour (times in QA.closes); the rest stay
+        due. A failed gh call stops the run and keeps that row."""
         now, by_n, logs = time.time(), None, log_issues(self.c["REPO"])
-        for n, due, _ in qa_rows():
+        cap = int(os.environ.get("QA_CLOSE_PER_HOUR", "30"))
+        times = [t for t in close_times() if t > now - 3600]
+        rows = qa_rows()
+        for n, due, _ in rows:
             if n in logs:  # #786: a log issue is not a card
                 qa_set(n, None)
-                continue
-            if not due.isdigit() or int(due) > now:
-                continue
+        due_rows = sorted((r for r in rows if r[0] not in logs and r[1].isdigit() and int(r[1]) <= now),
+                          key=lambda r: int(r[1]))
+        for i, (n, due, _) in enumerate(due_rows):
             if by_n is None:
                 by_n = {str(i.get("content", {}).get("number")): i for i in self.items()}
             it = by_n.get(n)
-            if it is not None and it.get("status") == "Verify" and user_spoke_last(self.c["REPO"], n):
+            if it is None or it.get("status") != "Verify":
+                qa_set(n, None)  # moved on: a free drop, no write
+                continue
+            if len(times) >= cap:
+                left = sum(1 for r in due_rows[i:] if (by_n.get(r[0]) or {}).get("status") == "Verify")
+                print(f"qa-close: {left} left for later (cap)")
+                break
+            if user_spoke_last(self.c["REPO"], n):
                 self.set_status(it["id"], QUEUED)
                 snapshot_set(n, QUEUED, it.get("title"))
                 print(f"#{n} -> {QUEUED} (user replied; not closed)")
-            elif it is not None and it.get("status") == "Verify":
+            else:
                 gh("issue", "close", "-R", self.c["REPO"], n, "-c", "[claude] " + QA_CLOSE_NOTE)  # skipped by the secretary
                 self.set_status(it["id"], "Done")
                 snapshot_set(n, "Done", it.get("title"))
                 print(f"#{n} -> Done ({QA_CLOSE_NOTE})")
+            times.append(time.time())
+            write_rows(QA + ".closes", [[str(int(t))] for t in times])
             qa_set(n, None)
 
     def qa_backfill(self, dry=False):
@@ -1797,6 +1816,15 @@ def qa_rows():
     try:
         with open(QA) as f:
             return [l.rstrip("\n").split("\t", 2) for l in f if l.count("\t") >= 2]
+    except OSError:
+        return []
+
+
+def close_times():
+    """#2990: epoch seconds of recent qa-close actions."""
+    try:
+        with open(QA + ".closes") as f:
+            return [int(l) for l in f if l.strip().isdigit()]
     except OSError:
         return []
 
