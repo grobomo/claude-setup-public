@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests: sync writes card.opened / card.moved (#2939).
 Run: python3 -I modules/sync/tests/test_sync_master_log.py"""
-import json, os, sys, tempfile, unittest
+import json, os, shutil, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..", "..")
@@ -17,6 +17,7 @@ def task(card, state):
 class T(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
         os.environ["MASTER_LOG_DIR"] = self.d
         self.cards = {}
 
