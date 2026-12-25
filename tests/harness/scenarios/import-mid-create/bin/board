@@ -1,0 +1,11 @@
+#!/usr/bin/env python3
+"""Fake `board cards-json` for import-mid-create (#3036): each card's column, from the same
+gh.json the fake gh serves (one source, so the two reads always agree)."""
+import json, os, sys
+
+if sys.argv[1:] != ["cards-json"]:
+    sys.exit("fake board: only cards-json")
+d = os.environ["FAKE_GH_DIR"]
+pages = json.load(open(os.path.join(d, "gh.json")))
+cards = [c for k, v in pages.items() for c in json.loads(v)]
+print(json.dumps([{"number": c["number"], "status": c["column"]} for c in cards]))

@@ -8,12 +8,13 @@ import runnerlib as L  # noqa: E402
 
 ING = os.path.join(os.environ["REPO"], "modules", "ingest")
 HERE = os.path.join(os.environ["HARNESS_DIR"], "scenarios", "import-mid-create")
+ENV = dict(os.environ, PATH=os.path.join(HERE, "bin") + os.pathsep + os.environ["PATH"])  # fake `board` (#3036)
 T0, SOCK = "2026-12-21T10:00:00Z", os.environ["HUB_SOCK"]
 
 
 def run(tool, *args):
     r = subprocess.run([sys.executable, "-I", os.path.join(ING, tool), "--socket", SOCK] + list(args),
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, env=ENV)
     print(r.stdout + r.stderr, end="")
     return r.returncode, r.stdout
 
