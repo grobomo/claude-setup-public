@@ -136,6 +136,17 @@ class Draft(unittest.TestCase):
             f.write("#!/bin/bash\ncat <<'EOT'\n%s\nEOT\n" % body)
         os.chmod(p, 0o755)
 
+    def test_rules_defer_means_close_no_reply(self):  # #3071
+        import importlib.machinery as m, importlib.util as u
+        ld = m.SourceFileLoader("dsr", TOOL)
+        mod = u.module_from_spec(u.spec_from_loader("dsr", ld))
+        ld.exec_module(mod)
+        src = mod.RULES
+        self.assertNotIn("leave it for later", src)
+        for w in ("close it with no reply", "an emoji only, no text",
+                  "Reply only when the item asks a question"):
+            self.assertIn(w, src)
+
     def test_defer_kind_printed_first_unchecked(self):
         self.fake_out("ACTION: defer\nlater")
         r = self.run_tool()  # check cmd is /bin/true; a defer is not checked
