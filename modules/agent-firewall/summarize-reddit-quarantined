@@ -67,6 +67,22 @@ def thread_urls(listing, n):
     return out
 
 
+def empty_reason(listing, n):
+    """Why a search listing holds no threads, or "" if it has some.
+    Items start at "N. " lines; a listing with none is only a header.
+    The 0-comment check applies only when threads are to be opened (n)."""
+    has_url = bool(THREAD_URL.search(listing))
+    if not re.search(r"(?m)^\d+\. ", listing):
+        return "" if has_url else "no URL lines (header only, no result items)"
+    if not n:
+        return ""
+    if not has_url:
+        return "no URL lines in the listing"
+    if not thread_urls(listing, 1):
+        return "every thread had 0 comments"
+    return ""
+
+
 def main(argv):
     n = THREADS
     if "--threads" in argv:
@@ -92,6 +108,14 @@ def main(argv):
         print(f"fetch failed (exit {r.returncode}): {r.stderr.strip()[:300]}", file=sys.stderr)
         return 1
     raw = r.stdout
+    if argv[0] == "search":
+        reason = empty_reason(raw, n)
+        if reason:
+            # Never send a header-only listing to the summarizer as findings.
+            print(f"no threads found: {reason}", file=sys.stderr)
+            print(quarantine.report([], f"no threads found for {argv[2]}, listing had {len(raw)} chars",
+                                    source))
+            return 0
     urls = thread_urls(raw, n) if n else []
     if urls:
         share = RAW_MAX // (1 + len(urls))      # one long thread cannot crowd out the rest
