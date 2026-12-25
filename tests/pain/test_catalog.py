@@ -59,9 +59,16 @@ class Catalog(unittest.TestCase):
     def test_kind_fields(self):
         for k, v in CAT["kinds"].items():
             self.assertEqual(sorted(v), ["deadline_min", "groupable", "owner", "runbook",
-                                         "sensor", "settle_s", "severity"], k)
+                                         "sensor", "settle_s", "severity", "tag"], k)
+            self.assertIn(v["tag"], ("safety", "noise"), k)
             self.assertIn(v["severity"], (1, 2, 3), k)
             self.assertGreater(v["deadline_min"], 0, k)
+
+    def test_safety_kinds(self):
+        # spelled out by hand: a catalog edit must turn this red
+        safety = {"data_wiped", "resource_oom", "main_red", "guard_refused", "unchecked_push",
+                  "unsaved_work", "verdict_invalid", "producer_stale", "master_log_health"}
+        self.assertEqual({k for k, v in CAT["kinds"].items() if v["tag"] == "safety"}, safety)
 
     def test_catalog_matches_signals_and_owners(self):
         for n, s in SIG.items():
