@@ -1,0 +1,7 @@
+[
+ {"number": 1, "title": "Add thing", "mergedAt": "2026-12-01T10:00:00Z"},
+ {"number": 2, "title": "Revert \"Add thing\"", "mergedAt": "2026-12-02T10:00:00Z"},
+ {"number": 3, "title": "Fix bug", "mergedAt": "2026-12-03T10:00:00Z"},
+ {"number": 4, "title": "Revert not merged", "mergedAt": null},
+ {"number": 5, "title": "Open work", "mergedAt": null}
+]
