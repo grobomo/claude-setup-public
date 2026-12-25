@@ -330,13 +330,44 @@ def main(argv, scan_fn=scan, card_fn=None, modes_fn=mode_findings,
     print(f"{len(report)} finding(s):\n{text}")
     old = open(last).read() if os.path.exists(last) else None
     if board and old != text:
-        card = (card_fn or open_card)(board, report)
-        if card:
+        # #2965: an open findings card gets the report as a comment
+        # (the board refuses a twin); a new card only when none is open.
+        found = None if card_fn else find_open_card()
+        card = found or (card_fn or open_card)(board, report)
+        if found:
+            write_atomic(last, text)
+            comment_fn(found, TITLE_TAG + "\n\n" + "\n".join(
+                f"{i}. {r}" for i, r in enumerate(report, 1)))
+        elif card:
             write_atomic(last, text)
             note = review_fn(report)  # #1109: only for a new card
             if note:
                 comment_fn(card, note)
     return 1
+
+
+CARD_TITLE = "Leak scan findings (P1)"
+TITLE_TAG = "Leak scan found these again:"
+
+
+def find_open_card():
+    """#2965: number of the open card titled CARD_TITLE, else None
+    (also None when COMMS_REPO is unset or the lookup fails)."""
+    repo = os.environ.get("COMMS_REPO")
+    if not repo:
+        return None
+    try:
+        r = run([GH, "issue", "list", "-R", repo, "--state", "open",
+                 "--search", f'"{CARD_TITLE}" in:title',
+                 "--json", "number,title", "--limit", "20"])
+        if r.returncode:
+            return None
+        nums = [i["number"] for i in json.loads(r.stdout)
+                if i.get("title") == CARD_TITLE]
+    except (OSError, ValueError, TypeError, KeyError,
+            subprocess.SubprocessError):
+        return None
+    return min(nums) if nums else None
 
 
 def open_card(board, report):
@@ -347,7 +378,7 @@ def open_card(board, report):
             "tools/scan-allowlist.txt.\n\n"
             + "\n".join(f"{i}. {r}" for i, r in
                         enumerate(report, 1)))
-    r = run([board, "add", "Queued", "Leak scan findings (P1)", body])
+    r = run([board, "add", "Queued", CARD_TITLE, body])
     m = re.search(r"#(\d+)", r.stdout)
     if r.returncode or not m:
         print("card failed: " + r.stderr.strip()[:200], file=sys.stderr)
