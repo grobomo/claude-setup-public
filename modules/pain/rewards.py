@@ -32,12 +32,17 @@ def rewards_dir():
     return os.path.join(base, DEFAULT_SUBDIR)
 
 
-def _makedir(d, explicit):
-    if explicit or os.environ.get("PAIN_REWARDS_DIR"):
+def _make_dir(directory):
+    """Resolve and create the readings dir; return it.
+    Explicit directory or PAIN_REWARDS_DIR: plain makedirs.
+    Default state dir: mode 0700 (makedirs mode + chmod)."""
+    d = directory or rewards_dir()
+    if directory or os.environ.get("PAIN_REWARDS_DIR"):
         os.makedirs(d, exist_ok=True)
     else:
         os.makedirs(d, mode=0o700, exist_ok=True)
         os.chmod(d, 0o700)
+    return d
 
 
 def margin(value, limit, floor=True):
@@ -90,8 +95,7 @@ def write_verdict(sensor, verdict, checked_at=None, directory=None, now=None):
     _check_name(sensor)
     if verdict not in ("clean", "pain", None):
         raise ValueError("bad verdict")
-    d = directory or rewards_dir()
-    _makedir(d, directory)
+    d = _make_dir(directory)
     when = checked_at if checked_at is not None else int(time.time())
     now = now if now is not None else int(time.time())
     stale = verdict is None or now - when > STALE_SECS
@@ -106,8 +110,7 @@ def write_reading(sensor, value, limit, unit, floor=True, checked_at=None, direc
                   stale=False, now=None):
     """Store one reading atomically; returns the stored dict."""
     _check_name(sensor)
-    d = directory or rewards_dir()
-    _makedir(d, directory)
+    d = _make_dir(directory)
     when = checked_at if checked_at is not None else int(time.time())
     now = now if now is not None else int(time.time())
     stale = bool(stale) or now - when > STALE_SECS

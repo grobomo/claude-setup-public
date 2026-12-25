@@ -24,6 +24,13 @@ class T(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(d, "resource-oom.json")))
         self.assertEqual(stat.S_IMODE(os.stat(d).st_mode), 0o700)
 
+    def test_verdict_unset_uses_state_dir_mode_0700(self):
+        os.environ["XDG_STATE_HOME"] = self.t.name
+        rewards.write_verdict("resource-oom", "clean")
+        d = os.path.join(self.t.name, "claude-setup", "pain-readings")
+        self.assertTrue(os.path.isfile(os.path.join(d, "resource-oom.json")))
+        self.assertEqual(stat.S_IMODE(os.stat(d).st_mode), 0o700)
+
     def test_unset_no_xdg_uses_home(self):
         os.environ.pop("XDG_STATE_HOME", None)
         os.environ["HOME"] = self.t.name
