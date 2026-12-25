@@ -3,6 +3,7 @@
  "version": 1,
  "storm": {"threshold": 5, "window_min": 10},
  "predict": {"merged_prs": {"floor": 1, "spread_lo": 0.5, "spread_hi": 10}},
+ "predictor_drift": {"limit": 1.0, "days": 3, "min_scored": 14},
  "unknown_kind": {"owner": "manager", "runbook": "diagnose-only"},
  "runbooks": ["retry-task", "restart-unit", "resync-from-hub", "requeue-review", "freeze-merges", "restore-handoff", "slow-down", "diagnose-only"],
  "kinds": {
@@ -32,6 +33,7 @@
   "session_overrun": {"owner": "runner", "runbook": "diagnose-only", "sensor": "session-overrun", "settle_s": 120, "deadline_min": 60, "severity": 2, "tag": "noise", "groupable": true},
   "producer_stale": {"owner": "runner", "runbook": "diagnose-only", "sensor": "producer-heartbeat", "settle_s": 120, "deadline_min": 30, "severity": 2, "tag": "safety", "groupable": false},
   "master_log_health": {"owner": "log-role", "runbook": "diagnose-only", "sensor": "master-log-health", "settle_s": 120, "deadline_min": 60, "severity": 2, "tag": "safety", "groupable": false},
+  "predictor_drift": {"owner": "manager", "runbook": "diagnose-only", "sensor": "predictor-drift", "settle_s": 120, "deadline_min": 1440, "severity": 2, "tag": "safety", "groupable": false},
   "storm": {"owner": "manager", "runbook": "diagnose-only", "sensor": null, "settle_s": 120, "deadline_min": 30, "severity": 3, "tag": "noise", "groupable": false}
  },
  "rcas": {

@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Sensor predictor_drift (#3135, part of #1728; plan
+wiki/plans/pain-positive-signals.md steps 3 and 6). Exit 0 = the
+merged-PR predictor is not worse than the naive guess.
+Reads only score.merged_prs lines (part pain; subject = day, msg holds
+mase=X) from master.jsonl.1 then master.jsonl in MASTER_LOG_DIR. The
+first line per day counts. Limits from catalog.json "predictor_drift":
+ - fewer than min_scored scored days: quiet (exit 0), too little data;
+ - the newest `days` scored days all have mase > limit: pain (exit 1).
+mase > 1 means the model did worse than "same as yesterday".
+Missing dir or bad catalog -> exit 1 with a line. Read only, unless
+PAIN_RAISE=1 (raises through PAIN_CMD, default tools/pain-raise).
+Arg 1 (case id) is ignored.
+Raise on pain: pain-raise --source predictor-drift --kind predictor_drift"""
+import json, os, re, subprocess, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAIN_CMD = os.environ.get("PAIN_CMD") or os.path.join(HERE, "..", "..", "..", "tools", "pain-raise")
+CATALOG = os.environ.get("PAIN_CATALOG") or os.path.join(HERE, "..", "catalog.json")
+SCORE_KIND = "score.merged_prs"
+MASE = re.compile(r"\bmase=([0-9]+(?:\.[0-9]+)?)\b")
+
+
+def raise_pain(subject, evidence):
+    """Only the detector run (PAIN_RAISE=1) raises; a plain run stays read only."""
+    if os.environ.get("PAIN_RAISE") != "1":
+        return
+    try:
+        subprocess.run([PAIN_CMD, "--kind", "predictor_drift", "--source", "predictor-drift",
+                        "--retry-s", "0", "--subject", subject, "--severity", "2",
+                        "--evidence", evidence], capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def limits():
+    with open(CATALOG) as f:
+        row = json.load(f)["predictor_drift"]
+    lim, days, low = float(row["limit"]), int(row["days"]), int(row["min_scored"])
+    if days < 1 or low < days:
+        raise ValueError("days < 1 or min_scored < days")
+    return lim, days, low
+
+
+def scores(d):
+    """{day: mase}: the first score line per day."""
+    out = {}
+    for name in ("master.jsonl.1", "master.jsonl"):
+        try:
+            f = open(os.path.join(d, name), encoding="ascii", errors="replace")
+        except FileNotFoundError:
+            continue
+        with f:
+            for raw in f:
+                try:
+                    ev = json.loads(raw)
+                except ValueError:
+                    continue
+                if not isinstance(ev, dict) or ev.get("part") != "pain" or ev.get("kind") != SCORE_KIND:
+                    continue
+                day = str(ev.get("subject", ""))
+                m = MASE.search(str(ev.get("msg", "")))
+                if m and re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) and day not in out:
+                    out[day] = float(m.group(1))
+    return out
+
+
+def main():
+    try:
+        lim, days, low = limits()
+    except (OSError, ValueError, TypeError, KeyError) as e:
+        print("predictor-drift: bad catalog: %s" % e)
+        return 1
+    d = os.environ.get("MASTER_LOG_DIR")
+    if not d or not os.path.isdir(d):
+        print("predictor-drift: MASTER_LOG_DIR missing")
+        return 1
+    try:
+        got = scores(d)
+    except OSError as e:
+        print("predictor-drift: cannot read log: %s" % e)
+        return 1
+    if len(got) < low:
+        return 0
+    last = sorted(got.items())[-days:]
+    if all(m > lim for _, m in last):
+        ev = "mase above %g on the last %d scored days: %s" % (
+            lim, days, " ".join("%s=%g" % x for x in last))
+        print("predictor drift: " + ev)
+        raise_pain("predictor merged_prs", ev)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

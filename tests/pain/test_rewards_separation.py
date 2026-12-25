@@ -106,6 +106,21 @@ class Separation(unittest.TestCase):
                 hits = [b for b in violations(tmp) if b.startswith(rel)]
                 self.assertEqual(len(hits), 1, (bad, hits))
 
+    def test_predictor_drift_reads_no_predict_line(self):
+        # #3135: the drift sensor reads score lines only; a copy that
+        # reads predict.* lines is caught.
+        import shutil, tempfile
+        rel = "modules/pain/sensors/predictor-drift"
+        self.assertIn(rel, scanned_files())
+        with tempfile.TemporaryDirectory() as tmp:
+            dst = os.path.join(tmp, rel)
+            os.makedirs(os.path.dirname(dst))
+            shutil.copy(os.path.join(ROOT, rel), dst)
+            with open(dst, "a") as f:
+                f.write("K = 'predict.merged_prs'\n")
+            hits = [b for b in violations(tmp) if b.startswith(rel)]
+            self.assertEqual(len(hits), 1, hits)
+
 
 if __name__ == "__main__":
     unittest.main()
