@@ -21,6 +21,17 @@ JOBS_D = os.path.join(ROOT, "modules/clock/user-jobs.d")
 FAST_D = os.path.join(ROOT, "modules/clock/user-jobs-fast.d")
 PARALLEL = 4
 
+# #3052: a fast-lane job may run at most FAST_MAX_TIMEOUT s unless it is
+# listed here (manifest name without .json). The list may only shrink:
+# do not add a name, make the job a 10 s launcher (see README).
+FAST_MAX_TIMEOUT = 10
+GRANDFATHERED = {
+    "claude-flow", "claude-route-now", "deadline-tick",
+    "emit-stuck-card-lines", "follow-hub-events-to-master-log",
+    "forward-browser-log", "run-master-log-rules", "secretary",
+    "task-line-writer",
+}
+
 
 class NullHub:
     def call(self, *a, **k):
@@ -87,11 +98,31 @@ def worst_tick(jobs_dir):
     return sum(ts), max(ts, default=0), len(ts)
 
 
+def fast_lane_problems(jobs_dir, grandfathered=None):
+    """Lines describing fast-lane manifests over FAST_MAX_TIMEOUT that are
+    not grandfathered, and grandfathered names with no manifest."""
+    gf = GRANDFATHERED if grandfathered is None else grandfathered
+    have, bad = set(), []
+    for fn in sorted(os.listdir(jobs_dir)):
+        if not fn.endswith(".json"):
+            continue
+        name = fn[:-5]
+        have.add(name)
+        with open(os.path.join(jobs_dir, fn)) as f:
+            t = float(json.load(f).get("timeout", jobs.DEFAULT_TIMEOUT))
+        if t > FAST_MAX_TIMEOUT and name not in gf:
+            bad.append("%s: timeout %gs > %ds and not in GRANDFATHERED"
+                       % (name, t, FAST_MAX_TIMEOUT))
+    for name in sorted(set(gf) - have):
+        bad.append("%s: in GRANDFATHERED but no manifest; remove it" % name)
+    return bad
+
+
 def check_budget(jobs_dir, limit):
     s, mx, n = worst_tick(jobs_dir)
     est = s / PARALLEL + mx
-    print("budget: %d jobs, sum %gs, /%d + max %gs = %gs, limit %gs"
-          % (n, s, PARALLEL, mx, est, limit))
+    print("budget: %d jobs, sum %gs, /%d + max %gs = %gs, limit %gs (%.0f%%)"
+          % (n, s, PARALLEL, mx, est, limit, 100.0 * est / limit))
     return est <= limit
 
 
@@ -118,6 +149,26 @@ class Budget(unittest.TestCase):
             with open(os.path.join(d, "y.json"), "w") as f:
                 json.dump({"every": 2, "timeout": 60}, f)
             self.assertEqual(at_manifests(d), ["x.json"])
+
+    def test_fast_timeouts_grandfathered(self):
+        self.assertEqual(fast_lane_problems(FAST_D), [])
+
+    def test_fast_timeout_11_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "x.json"), "w") as f:
+                json.dump({"every": 1, "timeout": 11}, f)
+            self.assertEqual(len(fast_lane_problems(d, set())), 1)
+            self.assertEqual(fast_lane_problems(d, {"x"}), [])
+
+    def test_fast_timeout_10_passes(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "x.json"), "w") as f:
+                json.dump({"every": 1, "timeout": 10}, f)
+            self.assertEqual(fast_lane_problems(d, set()), [])
+
+    def test_grandfathered_without_manifest_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(len(fast_lane_problems(d, {"gone"})), 1)
 
     def test_over_budget_fixture_fails(self):
         with tempfile.TemporaryDirectory() as d:
