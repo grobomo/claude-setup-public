@@ -8,7 +8,7 @@ First step of the pain scorer. No root, no timer.
 - `predict_error.py`: `score(series, predictions)` pairs each day's actual with its prediction and the naive guess "same as yesterday" (only if yesterday has an actual; a missing day is absent, never zero); `mase(rows, window, floor=1e-9)` = mean error / mean naive error over the last `window` rows with a naive guess (#3104). Test: `python3 -I tests/pain/test_predict_error.py`
 - `score_predict.py`: once a day writes one `score.merged_prs` master-log line holding the `predict_error.mase` value; the first `predict.merged_prs` line per day counts, a later one is ignored (#3125). Test: `python3 -I tests/pain/test_score_predict.py`
 
-- `tick.py`: one tick (#3124). Counts merged PRs (from `gh pr list`, or `--prs FILE`) and appends one chain line `{seq, merged, reverted, ts}` to `chain.log` in `--state DIR` (default `/var/lib/pain-scorer`). Exit 1 and no append if the chain fails `verify`; exit 2 if no PR list. Test: `python3 -I tests/pain/test_pain_scorer_tick.py`
+- `tick.py`: one tick (#3124). Counts merged PRs of `--repo OWNER/NAME` (else env `PAIN_SCORER_REPO`) via the search API (`total_count`; reverts = merged titles starting with Revert; token from `$CREDENTIALS_DIRECTORY/pain-scorer-github` into `GH_TOKEN`), or from `--prs FILE` and appends one chain line `{seq, merged, reverted, ts}` to `chain.log` in `--state DIR` (default `/var/lib/pain-scorer`). Exit 1 and no append if the chain fails `verify`; exit 2 if no repo (and no `--prs`) or no PR list. Test: `python3 -I tests/pain/test_pain_scorer_tick.py`
 
 Test: `python3 -I tests/pain/test_pain_scorer_chain.py`
 
