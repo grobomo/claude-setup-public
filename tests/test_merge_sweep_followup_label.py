@@ -61,7 +61,7 @@ def fixes(*items):
 FIX2 = ("Add the missing decision record and fix the PR body: it names"
         " wiki/decisions/0001-x.md as accepted. Then re-run the tests.")
 check("PR body + repo path: kept", fixes(FIX2) == [FIX2])
-check("PR body + lesson word: kept", len(fixes("Fix the PR body and the lesson line.")) == 1)
+check("PR body + lesson word only: dropped (#949)", len(fixes("Fix the PR body and the lesson line.")) == 0)
 check("PR body only: dropped",
       fixes("Fix the PR body: it says the job timeout is 1500 s.") == [])
 check("no PR body: kept", len(fixes("Handle the empty case.")) == 1)
