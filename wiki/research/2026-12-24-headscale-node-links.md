@@ -2,51 +2,125 @@
 <!-- Index: Headscale for node links (#2844) || vetting, vs WireGuard and ssh, recommendation -->
 Topics: security deploy-and-services
 
-Checked 2026-12-24. Part of #1728 (pod watch). Question: should the pod nodes link through headscale (a self-hosted Tailscale control server)? Nothing was installed. Repo paths below are `owner/repo/path` on GitHub, read with `gh api` on 2026-12-24.
+Checked 2026-12-24. Part of #1728 (pod watch). Question: should the pod nodes link through headscale (a self-hosted Tailscale control server)? Nothing was installed. Repo files and API counts below were read with `gh api` on 2026-12-24; each links to its source.
 
 ## Short answer
 Not now. Headscale solves "nodes behind NAT cannot reach each other". Our watch group does not have that problem: every link is a plain ssh to a reachable address, and a watcher must not depend on a new shared server (#2798 lists the failure rule). Revisit only if a node ends up behind NAT with no public address. Details and the recommendation are at the end.
 
 ## What it is
-- Headscale re-implements the Tailscale control server for one network ("a _single_ Tailscale network (tailnet)"), aimed at "self-hosters and hobbyists" (juanfont/headscale/docs/about/faq.md).
-- It is only the control server (keys, addresses, policy, who may talk to whom). Traffic is WireGuard between the nodes, relayed through a DERP server when no direct path exists (juanfont/headscale/docs/ref/derp.md).
-- Needs a public IP, HTTPS on tcp/443, a dedicated user, and optionally udp/3478 for STUN (juanfont/headscale/docs/setup/requirements.md).
+- Headscale re-implements the Tailscale control server for one network ("a _single_ Tailscale network (tailnet)"), aimed at "self-hosters and hobbyists" (https://github.com/juanfont/headscale/blob/main/docs/about/faq.md).
+- It is only the control server (keys, addresses, policy, who may talk to whom). Traffic is WireGuard between the nodes, relayed through a DERP server when no direct path exists (https://github.com/juanfont/headscale/blob/main/docs/ref/derp.md).
+- Needs a public IP, HTTPS on tcp/443, a dedicated user, and optionally udp/3478 for STUN (https://github.com/juanfont/headscale/blob/main/docs/setup/requirements.md).
 
 ## Vetting of headscale (global rule 6)
-| Check | Finding |
-|---|---|
-| Source | Not in AlmaLinux or EPEL as far as the project says. Official artifacts: static binaries and DEB (Debian/Ubuntu only). RPM only via a third-party COPR (docs/setup/install/community.md). Containers are "not officially supported". |
-| Maintainers | Top committers: kradalby 3556, juanfont 1011, nblock 194 (contributors API). The FAQ says both maintainers "have full-time jobs"; one active maintainer is employed by Tailscale, reviewed by the others (README). So the project is partly tied to the company it replaces. |
-| Age, activity | Created 2020-06-21; last push 2026-12-24; 47k stars; not archived (repo API). Releases 0.29.9 and 0.30.0 pre-releases in the week before this check (releases API). |
-| License | BSD-3-Clause (repo API, LICENSE). |
-| Signed releases | Checksums only: goreleaser has a `checksum:` section, release assets include `checksums.txt`; no `.sig`, `.asc` or cosign files in the asset list (.goreleaser.yml, releases API). A checksum fetched from the same place as the file does not prove who built it. |
-| Security policy | No SECURITY.md in the repo and no org-level `.github` repo (both 404 via API). No published GitHub security advisories (`security-advisories` API returns `[]`). So there is no stated private reporting route. |
-| Advisories, CVEs | Headscale-own: CVE-2023-47390 (bearer tokens in info logs) (https://osv.dev/vulnerability/CVE-2023-47390). Go-library CVEs were fixed by Fedora's update to 0.28.0 (https://www.tenable.com/plugins/nessus/303915). 2026-10: "Tailworm", an uncoordinated 11-finding audit by Cyberdione Labs of Tailscale client 1.104.2 and headscale 0.29.5 (https://dailysecurityreview.com/resources/researcher-publishes-11-unpatched-tailscale-and-headscale-flaws/). Headscale 0.29.7 (2026-10-30) "is a security release ... None are critical, but some can cause denial of service in Headscale" (CHANGELOG.md, release notes v0.29.7). I did not find a per-finding map, so full coverage is unconfirmed. Related: the third-party web UI Headplane had CVE-2026-46484 (path traversal) (https://nvd.nist.gov/vuln/detail/CVE-2026-46484); a UI is optional and not needed here. |
-| Audits | No independent audit found. The 0.29.7 notes mention scans by "Anthropic's oss-scanner project" (an automated scan, not an audit). Tailworm was a third-party audit, unrequested. |
-| Dependencies | Go module with `go.mod` and `go.sum`; it pins `tailscale.com`; an issue (#3602) reported the pin was behind a Tailworm fix (closed). Look-alike risk: low (juanfont is the long-standing owner). |
-| Stability | Upgrades must go one minor version at a time, and "performance is not part of the consideration" (docs/about/faq.md). Pre-1.0 (0.x). |
-| Permissions | Holds every node's identity and the access policy. Runs as its own user, public HTTPS. Compromise lets an attacker add a node to the network and read its policy. |
+Source:
+- Not in AlmaLinux or EPEL as far as the project says.
+- Official artifacts: static binaries and DEB (Debian/Ubuntu only).
+- RPM only via a third-party COPR (https://github.com/juanfont/headscale/blob/main/docs/setup/install/community.md).
+- Containers are "not officially supported" (same page).
+
+Maintainers:
+- Top committers: kradalby 3556, juanfont 1011, nblock 194 (https://api.github.com/repos/juanfont/headscale/contributors).
+- Both maintainers "have full-time jobs" (https://github.com/juanfont/headscale/blob/main/docs/about/faq.md).
+- One active maintainer is employed by Tailscale, reviewed by the others (https://github.com/juanfont/headscale/blob/main/README.md). So the project is partly tied to the company it replaces.
+
+Age, activity:
+- Created 2020-06-21, last push 2026-12-24, 47k stars, not archived (https://api.github.com/repos/juanfont/headscale).
+- 0.29.9 and 0.30.0 pre-releases in the week before this check (https://api.github.com/repos/juanfont/headscale/releases).
+
+License:
+- BSD-3-Clause (https://github.com/juanfont/headscale/blob/main/LICENSE).
+
+Signed releases:
+- Checksums only: goreleaser has a `checksum:` section (https://github.com/juanfont/headscale/blob/main/.goreleaser.yml).
+- Release assets include `checksums.txt`; no `.sig`, `.asc` or cosign files (https://api.github.com/repos/juanfont/headscale/releases).
+- A checksum fetched from the same place as the file does not prove who built it.
+
+Security policy:
+- No SECURITY.md in the repo (https://api.github.com/repos/juanfont/headscale/contents/SECURITY.md answers 404).
+- No org-level `.github` repo (https://api.github.com/repos/juanfont/.github answers 404).
+- No published GitHub security advisories (https://api.github.com/repos/juanfont/headscale/security-advisories returns `[]`).
+- So there is no stated private reporting route.
+
+Advisories, CVEs:
+- Headscale-own: CVE-2023-47390, bearer tokens in info logs (https://osv.dev/vulnerability/CVE-2023-47390).
+- Go-library CVEs fixed by Fedora's update to 0.28.0 (https://www.tenable.com/plugins/nessus/303915).
+- 2026-10 "Tailworm": an uncoordinated 11-finding audit by Cyberdione Labs of Tailscale client 1.104.2 and headscale 0.29.5 (https://dailysecurityreview.com/resources/researcher-publishes-11-unpatched-tailscale-and-headscale-flaws/).
+- Headscale 0.29.7 (2026-10-30) "is a security release ... None are critical, but some can cause denial of service in Headscale" (https://github.com/juanfont/headscale/releases/tag/v0.29.7, https://github.com/juanfont/headscale/blob/main/CHANGELOG.md).
+- No per-finding map found, so full coverage is unconfirmed.
+- Related: the third-party web UI Headplane had CVE-2026-46484, path traversal (https://nvd.nist.gov/vuln/detail/CVE-2026-46484). A UI is optional and not needed here.
+
+Audits:
+- No independent audit found.
+- The 0.29.7 notes mention scans by "Anthropic's oss-scanner project": an automated scan, not an audit (https://github.com/juanfont/headscale/releases/tag/v0.29.7).
+- Tailworm was a third-party audit, unrequested.
+
+Dependencies:
+- Go module with `go.mod` and `go.sum`; it pins `tailscale.com` (https://github.com/juanfont/headscale/blob/main/go.mod).
+- Issue 3602 reported the pin was behind a Tailworm fix; closed (https://github.com/juanfont/headscale/issues/3602).
+- Look-alike risk: low (juanfont is the long-standing owner).
+
+Stability:
+- Upgrades must go one minor version at a time (https://github.com/juanfont/headscale/blob/main/docs/about/faq.md).
+- "performance is not part of the consideration" (same page).
+- Pre-1.0 (0.x).
+
+Permissions:
+- Holds every node's identity and the access policy.
+- Runs as its own user, public HTTPS.
+- Compromise lets an attacker add a node to the network and read its policy.
 
 ## Does each node need the Tailscale client?
-Yes. Headscale is only the server; nodes run the stock Tailscale client `tailscaled` (docs/setup/requirements.md: "make Headscale available to Tailscale clients"; the 0.29.7 notes name a minimum client, v1.80.0). Vetting the client:
+Yes. Headscale is only the server; nodes run the stock Tailscale client `tailscaled` ("make Headscale available to Tailscale clients", https://github.com/juanfont/headscale/blob/main/docs/setup/requirements.md; the 0.29.7 notes name a minimum client, v1.80.0, https://github.com/juanfont/headscale/releases/tag/v0.29.7). Vetting the client:
 - Source: Tailscale's own signed rpm repo exists for el9 and el10 (`gpgcheck=1`, `repo_gpgcheck=1`, https://pkgs.tailscale.com/stable/centos/9/tailscale.repo; the el10 path answers HTTP 200). Not in the AlmaLinux base repos (not checked beyond that; confirm with `dnf info tailscale` before any install).
-- Company and code: Tailscale Inc.; repo created 2020-01-31, pushed 2026-12-23, BSD-3-Clause, SECURITY.md with a private report address, many published advisories (tailscale/tailscale API). Main authors bradfitz 3677, danderson 885.
-- Tailworm hit the client too (SSH forwarding, root escalation); fixed in 1.104.4 (headscale 0.29.7 notes; https://thehackernews.com/2026/10/tailscale-patches-ssh-flaws-that-could.html). The client fix must be applied on every node, headscale alone does not do it.
+- Company and code: Tailscale Inc.; repo created 2020-01-31, pushed 2026-12-23, BSD-3-Clause (https://api.github.com/repos/tailscale/tailscale).
+- SECURITY.md with a private report address (https://github.com/tailscale/tailscale/blob/main/SECURITY.md); many published advisories (https://api.github.com/repos/tailscale/tailscale/security-advisories).
+- Main authors bradfitz 3677, danderson 885 (https://api.github.com/repos/tailscale/tailscale/contributors).
+- Tailworm hit the client too (SSH forwarding, root escalation); fixed in 1.104.4 (https://github.com/juanfont/headscale/releases/tag/v0.29.7; https://thehackernews.com/2026/10/tailscale-patches-ssh-flaws-that-could.html). The client fix must be applied on every node, headscale alone does not do it.
 - What stays Tailscale's: the client code, its release channel and its security bulletins. What leaves: the coordination server (headscale replaces it), account and sign-in. Not verified here: whether the client still contacts Tailscale-run logging or relay servers by default. That needs a test node (read the client docs and watch its traffic) before any rollout. Do not assume it is zero.
 - Use only the connection part: leave Tailscale SSH, Serve and Taildrive off. Tailscale SSH is the part that Tailworm hit; plain sshd needs none of it.
 
 ## Comparison for the watch group
 Today: each node sends a beat over plain ssh with a forced command to every peer, and checks theirs (modules/deadman/pod-beat, wiki/howto/set-up-pod-watch.md). No shared server; one key per sender.
 
-| | ssh links (today) | Plain WireGuard (distro) | Headscale + Tailscale client |
-|---|---|---|---|
-| Direct pings | yes, over public address | yes, over a private mesh | yes, over private mesh, NAT traversal |
-| Repair access | ssh on public port | ssh over the tunnel; sshd can close to the world | same, plus policy rules |
-| Behind NAT | needs a reachable address | needs one public hub or UDP forwarding | works (DERP relay as fallback) |
-| Adding a node | one key line per peer (already done by script) | edit every peer's config (full mesh) | one login or auth key |
-| New choke point | none | none shared (each tunnel stands alone) | the control server |
-| Parts to patch | sshd | kernel `wireguard` (in RHEL 10 / AlmaLinux 10 kernel; check with `modinfo wireguard`) and `wg` tools | headscale, Tailscale client on every node, TLS cert, database |
-| Alerts if it fails | beat gap | beat gap | beat gap, but the beat path also depends on the control server for new keys and route changes |
+Three options:
+- A = ssh links (today)
+- B = plain WireGuard (distro)
+- C = headscale + Tailscale client
+
+Direct pings:
+- A: yes, over the public address.
+- B: yes, over a private mesh.
+- C: yes, private mesh, NAT traversal.
+
+Repair access:
+- A: ssh on a public port.
+- B: ssh over the tunnel; sshd can close to the world.
+- C: same as B, plus policy rules.
+
+Behind NAT:
+- A: needs a reachable address.
+- B: needs one public hub or UDP forwarding.
+- C: works (DERP relay as fallback).
+
+Adding a node:
+- A: one key line per peer (already scripted).
+- B: edit every peer's config (full mesh).
+- C: one login or auth key.
+
+New choke point:
+- A: none.
+- B: none shared (each tunnel stands alone).
+- C: the control server.
+
+Parts to patch:
+- A: sshd.
+- B: kernel `wireguard` (in the RHEL 10 / AlmaLinux 10 kernel; check with `modinfo wireguard`) and `wg` tools.
+- C: headscale, the Tailscale client on every node, TLS cert, database.
+
+Alerts if it fails:
+- A, B: beat gap.
+- C: beat gap, but the beat path also depends on the control server for new keys and route changes.
 
 New choke point, written in the format of #2798: part = the headscale server; fails = host down, certificate expired, database lost, upgrade skipped; the pod sees = existing links keep working for a while (the client holds the last network map) but a new or re-keyed node cannot join, and policy changes stop; owner = manager. Not proven here: how long a node keeps working with the server down. Test it on a throwaway pair before relying on it.
 
