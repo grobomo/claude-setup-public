@@ -13,6 +13,9 @@ grep -q '^TimeoutStartSec=' "$S" || bad "no TimeoutStartSec"
 grep -q '^EnvironmentFile=' "$S" || bad "no EnvironmentFile"
 grep -q '^OnUnitActiveSec=5min' "$T" || bad "timer not 5 min"
 grep -q 'ExecStart=.*pod-beat' "$S" || bad "ExecStart not pod-beat"
+# github-beat (#2837): after pod-beat, failure-tolerant ('-').
+grep -q '^ExecStartPost=-.*github-beat' "$S" || bad "no failure-tolerant ExecStartPost github-beat"
+grep -q '^ExecStart=.*github-beat' "$S" && bad "github-beat is ExecStart, could block the beat"
 for f in pod-beat.service.draft pod-beat.timer.draft; do
   grep -q "$D/$f" "$H" || bad "how-to does not name $f"
   grep -q "$f" $D/README.md || bad "README does not name $f"
