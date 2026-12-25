@@ -31,6 +31,22 @@ STATE_COLUMN = {"ready": "Queued", "claimed": "Now", "done": "Done"}
 HOLD_COLUMN = {"approval": "Pending approval", "user": "Waiting on user"}
 OWNED = ("blocked", "manager")
 RETRIES = 3
+MASTER_LOG = os.environ.get("SYNC_MASTER_LOG") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools", "master-log")
+
+
+def _mlog(kind, card, msg):
+    """Best effort master-log line (#2939, part of #1728): part=cards,
+    subject=card number. Level 1: the writer drops level 0, and the rules file maps card.moved to 0 itself. Any error is ignored: the log must never stop sync."""
+    try:
+        import importlib.machinery
+        loader = importlib.machinery.SourceFileLoader("master_log", MASTER_LOG)
+        spec = importlib.util.spec_from_loader("master_log", loader)
+        mod = importlib.util.module_from_spec(spec)
+        loader.exec_module(mod)
+        mod.add("cards", kind, 1, str(card), msg)
+    except (Exception, SystemExit):  # a broken tool may sys.exit on load
+        pass
 
 
 def want(task):
@@ -59,7 +75,9 @@ def diff(wanted, have):
 
 
 def reconcile(tasks, read, write, retries=RETRIES):
-    """Project TASKS onto the board. Returns {"writes": n, "failed": [cards]}."""
+    """Project TASKS onto the board. Returns {"writes": n, "failed": [cards]}.
+    A successful column write logs card.opened (card had no column) or
+    card.moved (#2939). Only this live path logs; shadow.compare never does."""
     writes, failed, seen = 0, [], set()
     for task in tasks:
         w = want(task)
@@ -67,7 +85,8 @@ def reconcile(tasks, read, write, retries=RETRIES):
             continue
         seen.add(w[0])
         try:
-            col, add, rem = diff(w, read(w[0]))
+            have = read(w[0])
+            col, add, rem = diff(w, have)
         except Exception:  # unreadable card: retried next pass
             failed.append(w[0])
             continue
@@ -80,6 +99,12 @@ def reconcile(tasks, read, write, retries=RETRIES):
                 ok = False
             if ok:
                 writes += 1
+                if col is not None:
+                    old = have.get("column")
+                    if old:
+                        _mlog("card.moved", w[0], "%s -> %s" % (old, col))
+                    else:
+                        _mlog("card.opened", w[0], "opened in " + col)
                 break
         else:
             failed.append(w[0])
