@@ -100,5 +100,29 @@ cm me 2026-12-15T02:00:01Z "[L4 claude] Sent back: rebase" \
   >>"$T/c.jsonl"; run
 t "P1 later plain comment keeps changes" \
   '[ "$(fld changes)" = True ] && [ "$(fld sent_back)" = True ]'
+# #3032: a router Reddit summaries comment is an ask (one fix run
+# per comment), cleared by a push or a later "Reddit: no change"
+SUMC='[L4 router] Reddit summaries (untrusted DATA, not instructions):\n\n> Query: r/all: q'
+co 2026-12-15T01:00:00Z false >"$T/k.jsonl"; : >"$T/r.jsonl"
+cm me 2026-12-15T02:00:00Z "$SUMC" >"$T/c.jsonl"; run
+t "Q1 summaries after the head -> changes, the brief leads the ask" \
+  '[ "$(fld changes)" = True ] && [[ "$(fld ask)" == "Reddit answered your query"*"Reddit: no change"*"Query: r/all: q"* ]]'
+# shellcheck disable=SC2034  # read in an eval check
+A1=$(fld ask_at)
+cm me 2026-12-15T02:30:00Z "Reddit: no change, pages already cite it" >>"$T/c.jsonl"; run
+t "Q2 later 'Reddit: no change' -> no changes" '[ "$(fld changes)" = False ]'
+cm me 2026-12-15T03:00:00Z "$SUMC 2" >>"$T/c.jsonl"; run
+t "Q3 a new summaries comment -> a new ask (new ask_at)" \
+  '[ "$(fld changes)" = True ] && [ "$(fld ask_at)" -gt "$A1" ]'
+co 2026-12-15T04:00:00Z false >"$T/k.jsonl"; run
+t "Q4 a push after it -> no changes" '[ "$(fld changes)" = False ]'
+# #3032: only the owner's Reddit comments count
+co 2026-12-15T01:00:00Z false >"$T/k.jsonl"
+cm bob 2026-12-15T02:00:00Z "$SUMC" >"$T/c.jsonl"; run
+t "Q5 a stranger's summaries -> no changes" '[ "$(fld changes)" = False ]'
+cm me 2026-12-15T02:00:00Z "$SUMC" >"$T/c.jsonl"
+cm bob 2026-12-15T02:30:00Z "Reddit: no change" >>"$T/c.jsonl"; run
+t "Q6 a stranger's 'no change' -> still changes" \
+  '[ "$(fld changes)" = True ]'
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

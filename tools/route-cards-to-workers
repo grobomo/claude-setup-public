@@ -306,6 +306,7 @@ def keep_timer_named(title):
     return ""
 sys.path.insert(0, HERE)
 import plan_files  # noqa: E402  #1593: overlap of new cards with open PRs
+import reddit_hold  # noqa: E402  #3032: Reddit-query rules shared with the sweep
 from tail_error import error_tail  # noqa: E402  (#2068)
 sys.path.insert(0, os.path.join(HERE, "..", "modules", "comms-app"))
 import worker_card  # noqa: E402  #870: the shared held-back rule
@@ -2992,9 +2993,7 @@ class Router:
         try:
             qs = []
             for q in (p.get("reddit") or [])[:MAX_REDDIT]:
-                m = re.match(r"(?i)r/([A-Za-z0-9_]{2,21}):\s*(\S.*)", str(q))
-                sub, text = (m.group(1), m.group(2)) if m else ("all", str(q))
-                text = text.strip().lstrip("-").strip()[:200]
+                sub, text = reddit_hold.parse(q)  # #3032: same rule as the sweep
                 if text and (p["url"], str(q)) not in self.reddit_seen():
                     qs.append((str(q), sub, text))
             m = re.search(r"(\d+)/?$", p.get("url") or "")
