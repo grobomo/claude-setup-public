@@ -3,8 +3,20 @@
 # one row to flow.jsonl plus the alarm actions.
 # Runs in the fast lane (1 minute ticks, decision
 # 0198), every 5 ticks. Was claude-flow.timer.
+# #3080: the clock only LAUNCHES the pass (under 10 s), like secretary (#3077): it starts a
+# transient systemd user unit that runs this file with --pass. A unit still running ->
+# "skipped, still running", exit 0. SYSTEMD_RUN and SYSTEMCTL override the binaries (tests).
+# RuntimeMaxSec (280) is a backstop for a hung pass.
 here=$(cd "$(dirname "$0")" && pwd)
 root=$here/../../..
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
-export FLOW_ACTIONS_DIR="$root/modules/claude/continuous-work/flow-actions"
-exec /usr/bin/python3 -I "$root/tools/flow-line" tick
+if [ "${1:-}" = --pass ]; then
+  export FLOW_ACTIONS_DIR="$root/modules/claude/continuous-work/flow-actions"
+  exec /usr/bin/python3 -I "$root/tools/flow-line" tick
+fi
+unit=claude-flow-pass
+if "${SYSTEMCTL:-systemctl}" --user -q is-active "$unit.service" 2>/dev/null; then
+  echo "claude-flow: skipped, still running"
+  exit 0
+fi
+exec "${SYSTEMD_RUN:-systemd-run}" --user -q --collect --unit="$unit" --setenv=PATH --property=RuntimeMaxSec="${CLAUDE_FLOW_MAX_SEC:-280}" /bin/bash "$here/claude-flow" --pass
