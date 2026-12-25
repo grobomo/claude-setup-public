@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""apply-master-log-rules (#2931, part of #1728): run the rules library on the
+real master log. Stdlib only.
+
+usage: apply-master-log-rules [--dir DIR] [--rules-dir DIR] [--dry-run]
+
+Reads lines with seq above the cursor from master.jsonl.1 and master.jsonl
+(DIR: MASTER_LOG_DIR, else $XDG_STATE_HOME/claude-setup/master-log), passes
+each to master_log_rules.Filter (levels 2-4 -> tools/pain-raise), then
+flush()es and prints the repeat lines as JSON, one per line, and a summary.
+Cursor: DIR/rules-runner.seq (state dir, never the repo); saved after the run.
+Skipped: origin=masterlog lines (feedback guard) and bad JSON lines.
+Kill switch: MASTER_LOG_OFF=1 (or --dry-run) raises nothing; the cursor
+still moves on, so turning it back on does not replay old lines.
+Repeat windows live for one run only (no state kept between runs).
+Exit: 0 ok, 1 a pain-raise call failed (cursor still saved), 2 bad rules.
+"""
+import argparse, json, os, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import master_log_rules as M  # noqa: E402
+
+CURSOR = "rules-runner.seq"
+
+
+def log_dir():
+    d = os.environ.get("MASTER_LOG_DIR")
+    if d:
+        return d
+    base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+    return os.path.join(base, "claude-setup", "master-log")
+
+
+def read_cursor(d):
+    try:
+        with open(os.path.join(d, CURSOR)) as f:
+            return int(f.read().strip() or 0)
+    except (OSError, ValueError):
+        return 0
+
+
+def save_cursor(d, seq):
+    p = os.path.join(d, CURSOR)
+    tmp = p + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write("%d\n" % seq)
+    os.replace(tmp, p)
+
+
+def new_events(d, cursor):
+    """Events with seq > cursor, oldest first (rotated copy .1, then live)."""
+    out = []
+    for name in ("master.jsonl.1", "master.jsonl"):
+        try:
+            f = open(os.path.join(d, name), encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        with f:
+            for raw in f:
+                try:
+                    ev = json.loads(raw)
+                except ValueError:
+                    continue
+                if isinstance(ev, dict) and isinstance(ev.get("seq"), int) and ev["seq"] > cursor:
+                    out.append(ev)
+    out.sort(key=lambda e: e["seq"])
+    return out
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Apply master-log rules to new log lines.")
+    ap.add_argument("--dir", default=None)
+    ap.add_argument("--rules-dir", default=M.RULES_DIR)
+    ap.add_argument("--dry-run", action="store_true")
+    a = ap.parse_args(argv)
+    d = a.dir or log_dir()
+    off = a.dry_run or os.environ.get("MASTER_LOG_OFF") == "1"
+    failed = []
+
+    def raiser(ev, level):
+        if off:
+            return 0
+        rc = M.pain_raise(ev, level)
+        if rc != 0:
+            failed.append(ev.get("seq"))
+        return rc
+
+    f = M.Filter(rules_dir=a.rules_dir, raiser=raiser)
+    cursor = read_cursor(d)
+    events = new_events(d, cursor)
+    stats = {"read": 0, "skipped": 0, "raised": 0, "repeat_lines": 0}
+    repeats = []
+    try:
+        for ev in events:
+            cursor = max(cursor, ev["seq"])
+            if ev.get("origin") == "masterlog":
+                stats["skipped"] += 1
+                continue
+            stats["read"] += 1
+            r = f.process(ev)
+            repeats += r["repeat_lines"]
+            if r["level"] >= 2 and r["action"] != "repeat":
+                stats["raised"] += 1
+    except ValueError as e:  # a bad rules file: stop, keep the cursor where it was
+        print("apply-master-log-rules: %s" % e, file=sys.stderr)
+        return 2
+    repeats += f.flush()
+    for line in repeats:
+        print(json.dumps(line, sort_keys=True))
+    stats["repeat_lines"] = len(repeats)
+    stats["off"] = off
+    stats["cursor"] = cursor
+    if os.path.isdir(d):
+        save_cursor(d, cursor)
+    print(json.dumps({"summary": stats}, sort_keys=True))
+    if failed:
+        print("apply-master-log-rules: pain-raise failed for seq %s" % failed, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
