@@ -33,7 +33,8 @@ s.serve_forever()
 PY
 python3 -I "$D/srv.py" "$D/log" "$D/port" & SRV=$!
 for _ in $(seq 50); do [ -s "$D/port" ] && break; sleep 0.1; done
-export DEADMAN_GITHUB_API=http://127.0.0.1:$(cat "$D/port")
+DEADMAN_GITHUB_API=http://127.0.0.1:$(cat "$D/port")
+export DEADMAN_GITHUB_API
 export POD_SELF=node-b
 printf 'tok123\n' > "$D/tok"; chmod 600 "$D/tok"
 run() { POD_GITHUB_BEAT=$1 python3 -I "$GB" 2>"$D/err"; }
