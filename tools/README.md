@@ -137,7 +137,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `live-desk-prompt.md`: the prompt for the live issue desk
 - `local-tests.d/`: per-card configs mapping changed files to the local tests they need
 - `login-remote-worker`: set up and log in one worker account on a remote host
-- `log-memory-hogs`: record who uses memory when RAM or swap runs low
+- `log-memory-hogs`: record who uses memory when RAM or swap runs low Also adds a master-log line (resource.swap or resource.ram, #2909).
 - `log-server-change`: add one row to the server changelog repo
 - `major_digest_rules.py`: the rule table of what counts as a major event
 - `manager-off`: stop claude-wake from starting the manager for a while

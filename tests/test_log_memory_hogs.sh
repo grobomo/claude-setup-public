@@ -10,6 +10,7 @@ T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT INT TERM
 L=${LMH:-$ROOT/tools/log-memory-hogs}
 export PROC=$T/proc MEMINFO=$T/meminfo SLICES=$T/slices OUT=$T/out/h.jsonl
+export MASTER_LOG_DIR=$T/ml   # never write the real master log
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
 mem() { printf 'SwapTotal: 524288 kB\nSwapFree: %s kB\nMemAvailable: %s kB\n' "$1" "$2" > "$MEMINFO"; }
