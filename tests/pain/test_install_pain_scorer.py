@@ -114,6 +114,40 @@ class T(unittest.TestCase):
             r = self.run_inst(d, inst=inst)
             self.check_refused(d, r, "symlink")
 
+    def test_timer_copied_exact_mode(self):
+        if os.getuid() == 0:
+            self.skipTest("never run the installer as root")
+        with tempfile.TemporaryDirectory() as d:
+            r = self.run_inst(d)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            t = os.path.join(d, "etc/systemd/system/pain-scorer.timer")
+            self.assertEqual(os.stat(t).st_mode & 0o7777, 0o644)
+            with open(t, "rb") as a, open(os.path.join(
+                    S, "pain-scorer.timer"), "rb") as b:
+                self.assertEqual(a.read(), b.read())
+
+    def test_refuses_timer_symlinks(self):
+        if os.getuid() == 0:
+            self.skipTest("never run the installer as root")
+        for n in ("pain-scorer.timer", "pain-scorer.timer.tmp"):
+            with tempfile.TemporaryDirectory() as d, \
+                    tempfile.TemporaryDirectory() as o:
+                sd = os.path.join(d, "etc/systemd/system")
+                os.makedirs(sd)
+                os.symlink(o, os.path.join(sd, n))
+                r = self.run_inst(d)
+                self.assertEqual(r.returncode, 1, n)
+                self.assertEqual(len(r.stderr.strip().splitlines()), 1)
+                self.assertIn("symlink", r.stderr)
+                self.assertEqual(os.listdir(o), [], n)
+                self.assertFalse(os.path.exists(os.path.join(
+                    d, "etc/tmpfiles.d/pain-scorer.conf")))
+
+    def test_installer_never_enables(self):
+        with open(INST) as f:
+            t = f.read()
+        self.assertNotRegex(t, r"systemctl\s+(enable|start)")
+
     def test_owner_check_fails_on_wrong_stat(self):
         if os.getuid() == 0:
             self.skipTest("never run the installer as root")

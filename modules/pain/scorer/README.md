@@ -17,8 +17,9 @@ Limit: the chain detects edits, not deletion of the last line.
 Install drafts (#3107). Nothing here runs as root; a later sudo card applies them.
 
 - `pain-scorer.sysusers.conf`: system user `pain-scorer`, nologin, no password.
-- `pain-scorer.tmpfiles.conf`: state dir `/var/lib/pain-scorer`, mode 0750, owned by `pain-scorer`.
+- `pain-scorer.tmpfiles.conf`: state dir `/var/lib/pain-scorer`, mode 0700, owned by `pain-scorer`; also `/run/pain-rewards`, mode 2750, owner `pain-scorer`, group `pain-rewards`.
 - `pain-scorer.service`: oneshot unit, `User=pain-scorer`, `NoNewPrivileges=yes`; runs `tick.py` (a later card).
-- `../install-pain-scorer.sh`: root-only copy of the three into /etc; refuses non-root.
+- `pain-scorer.timer`: hourly (`OnCalendar=hourly`, `Persistent=true`, `RandomizedDelaySec=300`) for the service (#3134). A draft: the installer copies it, a later gsu step enables it.
+- `../install-pain-scorer.sh`: copies the four files into /etc, enables and starts nothing; refuses symlinks; refuses non-root unless `ROOT` is set (tests).
 
 Test: `python3 -I tests/pain/test_install_pain_scorer.py`
