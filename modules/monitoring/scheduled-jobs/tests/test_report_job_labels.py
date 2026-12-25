@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""test_report_job_labels.py (#2853): report_label names the jobs a
-weekly-report run started, from the unit's "NAME: start" lines.
+"""test_report_job_labels.py (#2853, #2864): report_label gives a
+weekly-report run a clear name and a per-job result list, from the
+unit's "NAME: start" / "NAME: ok" / "NAME: FAIL exit N" lines.
 Run: python3 -I test_report_job_labels.py"""
 import importlib.util, json, os, stat, sys, tempfile, shutil, atexit
 H = os.path.dirname(os.path.abspath(__file__))
@@ -14,7 +15,8 @@ def line(at, msg, unit=U):
 L = [line(1005, "claude-usage-report: start"),
      line(1006, "claude-usage-report: ok"),
      line(2005, "claude-usage-report: start"),
-     line(2006, "major-digest: start"),
+     line(2006, "claude-usage-report: FAIL exit 3"),
+     line(2007, "major-digest: start"),
      line(3005, "other: first run, stamp only"),
      line(3006, "evil: start", "other.service"),
      "not json"]
@@ -33,23 +35,31 @@ def check(n, ok):
     global fails
     print(("PASS  " if ok else "FAIL  ") + n)
     fails += not ok
-check("one job", r[1000] == "report jobs: claude-usage-report")
-check("two jobs, in order", r[2000] == "report jobs: claude-usage-report, major-digest")
-check("no job (stamp only, other unit, bad json)", r[3000] == "report jobs (none due)")
+N = "Report jobs (hourly and weekly)"
+check("start+ok -> ok, exit 0", r[1000] == (N, [
+    {"name": "claude-usage-report", "result": "ok", "exit": 0}]))
+check("FAIL exit 3 -> failed, exit 3; start alone -> running; order",
+      r[2000] == (N, [
+    {"name": "claude-usage-report", "result": "failed", "exit": 3},
+    {"name": "major-digest", "result": "running", "exit": None}]))
+check("no job (stamp only, other unit, bad json) -> none due, []",
+      r[3000] == ("Report jobs (none due)", []))
 
 # history() wiring: only the user-scope weekly-report unit is labelled
 m.journal = lambda scope, units, since, dl: ({}, False)
 m.runs_of = lambda ev: [{"at": 10, "ok": True}, {"at": 20, "ok": True}]
 m.gaps = lambda *a: []
-m.report_label = lambda st, since, dl: {t: "L%d" % t for t in st}
+m.report_label = lambda st, since, dl: {t: ("L%d" % t, [t]) for t in st}
 jobs = [{"scope": "user", "unit": U, "job": "a"},
         {"scope": "user", "unit": "x.service", "job": "b"},
         {"scope": "system", "unit": U, "job": "c"}]
 m.history(jobs, 10**6)
 check("report unit, user scope: each run labelled",
       [r.get("label") for r in jobs[0]["history"]] == ["L10", "L20"])
-check("other user unit: no label",
-      all("label" not in r for r in jobs[1]["history"]))
+check("report unit: each run gets its jobs list",
+      [r.get("jobs") for r in jobs[0]["history"]] == [[10], [20]])
+check("other user unit: no label, no jobs",
+      all("label" not in r and "jobs" not in r for r in jobs[1]["history"]))
 check("same unit name, system scope: no label",
       all("label" not in r for r in jobs[2]["history"]))
 def boom(*a):

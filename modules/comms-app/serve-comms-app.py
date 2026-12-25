@@ -2347,7 +2347,8 @@ def sched_triggers(d, limit=SCHED_TRIG_MAX):
     """#832: the trigger feed, one row per run, newest first:
     {"runs": [{"job", "at" (epoch s), "ok" (True/False/None=running),
     "label" (#2853: only when the run has one: the page shows it
-    instead of the job name)}],
+    instead of the job name), "jobs" (#2864: only on report-runner
+    runs: [{name, result, exit}] in run order)}],
     "frequent": n, "failed": m, "last": newest frequent start or 0}.
     A job whose starts average less than SCHED_FREQ_GAP apart is
     frequent: no row per run, one summary line on the page; each failed
@@ -2366,7 +2367,8 @@ def sched_triggers(d, limit=SCHED_TRIG_MAX):
             failed += bool(bad)
             h = bad
         rows += [{"job": j["job"], "at": r["at"], "ok": r.get("ok"),
-                  **({"label": r["label"]} if r.get("label") else {})} for r in h]
+                  **({"label": r["label"]} if r.get("label") else {}),
+                  **({"jobs": r["jobs"]} if "jobs" in r else {})} for r in h]
     rows.sort(key=lambda x: (-x["at"], x["job"]))
     out = {"runs": rows[:limit], "frequent": freq, "failed": failed, "last": last}
     if d.get("warming"):  # #1130: the first read is still running
