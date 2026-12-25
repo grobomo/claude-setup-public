@@ -7,7 +7,7 @@ Drop-dir JOBS_DIR holds, per job, an executable NAME and a manifest NAME.json:
   the first tick at or after HH:MM in tz (default: system zone), at most once
   a day (stamp STATE_DIR/NAME.day holds the last run date). at + every: refused.
 Optional "memory_max": "600M" (#2604): the job runs in a transient scope with that
-cap (systemd-run --scope -q -p MemoryMax=600M, plus --user in the user clock).
+cap (systemd-run --scope -q -p MemoryMax=600M -p MemorySwapMax=100M, plus --user in the user clock).
 Value: digits with an optional K, M, G or T suffix. Without the key the job runs as before.
 The tick counter lives in STATE_DIR/ticks (one integer). A job is due when
 counter % every == 0. Due jobs run side by side, at most max_parallel at once
@@ -89,11 +89,12 @@ def _pain(hub, name, tick_no, why):
 
 
 def job_command(job, user_scope=False):
-    """argv for a job: its path, wrapped in a capped scope when memory_max is set (#2604)."""
+    """argv for a job: its path, wrapped in a capped scope (MemoryMax and MemorySwapMax=100M) when memory_max is set (#2604, #2873)."""
     if not job.get("memory_max"):
         return [job["path"]]
     return ["systemd-run"] + (["--user"] if user_scope else []) + [
-        "--scope", "-q", "-p", "MemoryMax=" + job["memory_max"], job["path"]]
+        "--scope", "-q", "-p", "MemoryMax=" + job["memory_max"],
+        "-p", "MemorySwapMax=100M", job["path"]]
 
 
 def run_job(job, state_dir, hub, tick_no, user_scope=False):
