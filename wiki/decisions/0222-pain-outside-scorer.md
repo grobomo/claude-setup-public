@@ -14,7 +14,7 @@ Status: proposed, 2026-12-25 (planner draft FE, part of #1728). Plan: wiki/plans
 4. Skip scoring; use only the pain sensors. Rejected: it leaves the "silence is health" problem of 0212.
 
 ## Choice
-Option 2, in the layers listed in the plan. The published view is /run/pain-rewards: owner `pain-scorer`, group `pain-rewards`, mode 2750, written only by pain-scorer, readable only by the group (the report reader and the user, not the main user or workers, not the responder, sensors, merge or guard). The durable state is /var/lib/pain-scorer (mode 0700). Both are created by modules/pain/install-pain-scorer.sh through sysusers.d and tmpfiles.d (the pattern of 0187), run as root once the user approves.
+Option 2, in the layers listed in the plan. The published view is /run/pain-rewards: owner `pain-scorer`, group `pain-rewards`, mode 2750, written only by pain-scorer, readable only by the group (the report reader and the user, not the main user or workers, not the responder, sensors, merge or guard). The durable state is /var/lib/pain-scorer (mode 0700). Both are created by modules/pain/install-pain-scorer.sh through sysusers.d and tmpfiles.d (`d /run/pain-rewards 2750`, not `RuntimeDirectory=` in the unit) (the pattern of 0187), run as root once the user approves.
 
 ## Why
 - Separate uid is the only boundary an agent on the main user cannot cross without root.
