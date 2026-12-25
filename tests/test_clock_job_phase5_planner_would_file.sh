@@ -1,7 +1,7 @@
 #!/bin/bash
 # Test (#3075, part of #1728): the clock user job phase5-planner-would-file.
 # Switch not shadow: no unit. Shadow: one transient unit capped at
-# 300 s (the launcher itself has manifest timeout 10 s) whose command makes the would-file, then runs the check.
+# 300 s (manifest timeout 300; the launcher arg 10 is nice) whose command makes the would-file, then runs the check.
 set -u
 R=$(cd "$(dirname "$0")/.." && pwd)
 J=$R/modules/clock/user-jobs.d/phase5-planner-would-file
@@ -15,7 +15,7 @@ printf '#!/bin/bash\nexit 3\n' >"$T/sc"
 chmod +x "$T/sdr" "$T/sc"
 [ -x "$J" ] && bash -n "$J" && ok executable || no executable
 sed -n 2p "$J" | grep -q '^# Clock user job (#' && ok header || no header
-python3 -I -c 'import json,sys; assert json.load(open(sys.argv[1]))=={"every":1,"timeout":10}' \
+python3 -I -c 'import json,sys; assert json.load(open(sys.argv[1]))=={"every":1,"timeout":300}' \
   "$J.json" && ok manifest || no manifest
 run() { HOME=$T/home STATE=$T/st STUB_ARGS=$T/args \
   SYSTEMD_RUN=$T/sdr SYSTEMCTL=$T/sc "$J" >/dev/null 2>&1; }
