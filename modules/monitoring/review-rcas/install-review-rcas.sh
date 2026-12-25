@@ -24,7 +24,7 @@ systemctl --user show-environment >/dev/null 2>&1 \
 
 box "STEP 1 of 2: FILES"
 if [ -n "${1:-}" ]; then
-  mkdir -p -m 700 "$HOME/.config/claude-setup"
+  mkdir -p "$HOME/.config/claude-setup"
   chmod 700 "$HOME/.config/claude-setup"
   printf 'REVIEW_ISSUE=%s\n' "$1" \
     > "$HOME/.config/claude-setup/review-rcas.env"

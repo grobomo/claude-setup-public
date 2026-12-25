@@ -20,7 +20,7 @@ if [ -n "$OFF" ]; then
 fi
 mkdir -p "$U" "$HOME/.cache"
 # Private config (#2915): folders 700, files 600, whatever the umask.
-mkdir -p -m 700 "$HOME/.config/claude-setup" "$ON"
+mkdir -p "$HOME/.config/claude-setup" "$ON"
 chmod 700 "$HOME/.config/claude-setup" "$ON"
 systemctl --user disable --now "$J.timer" >/dev/null 2>&1 || true
 rm -f "$U/$J.timer" "$U/$J.service"
