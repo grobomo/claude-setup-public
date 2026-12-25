@@ -6,4 +6,4 @@ Description=Cleanups: a job failed (pain call, claude-setup #1861)
 Type=oneshot
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=/bin/sh -c 'logger -p user.err -t cleanups-failed "cleanup job failed: $(tr "\\n" " " < %S/claude-setup/cleanups/failed)"'
-ExecStart=-%h/claude-setup-public/tools/master-log add jobs job.failed 1 cleanups.service 'unit failed'
+ExecStart=-%h/claude-setup/tools/master-log add jobs job.failed 1 cleanups.service 'unit failed'

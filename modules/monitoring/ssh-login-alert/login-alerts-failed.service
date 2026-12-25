@@ -8,4 +8,4 @@ Type=oneshot
 # health check check-login-alert-units, which reads the failed state
 # of login-alerts.service; this line puts the cause in the journal.
 ExecStart=/bin/sh -c 'echo "login-alerts.service failed: see journalctl --user -u login-alerts"'
-ExecStart=-%h/claude-setup-public/tools/master-log add jobs job.failed 1 login-alerts.service 'unit failed'
+ExecStart=-%h/claude-setup/tools/master-log add jobs job.failed 1 login-alerts.service 'unit failed'

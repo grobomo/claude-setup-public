@@ -10,4 +10,4 @@ ExecStart=/bin/sh -c 'echo "login-root-jobs.service failed: see journalctl -u lo
 # is a system unit and %h is always /root here (systemd.unit(5)), so
 # the installer's drop-in sets User=; systemd then sets $HOME to that
 # user's home (systemd.exec(5)). '-': a missing log never fails it.
-ExecStart=-/bin/sh -c 'exec "$HOME/claude-setup-public/tools/master-log" add jobs job.failed 1 login-root-jobs.service "unit failed"'
+ExecStart=-/bin/sh -c 'exec "$HOME/claude-setup/tools/master-log" add jobs job.failed 1 login-root-jobs.service "unit failed"'
