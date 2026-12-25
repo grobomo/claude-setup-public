@@ -30,8 +30,17 @@ ck "case event part=hub" "$(echo "$last" | grep -c '"part":"hub"')" 1
 ck "case event level 1" "$(echo "$last" | grep -c '"level":1,')" 1
 ck "case event origin=masterlog" "$(echo "$last" | grep -c 'origin=masterlog')" 1
 ck "cursor 3" "$(cat "$T"/d/hub-cursor)" 3
+ck "case.opened kind" "$(echo "$last" | grep -c '"kind":"case.opened"')" 1
+post /pain '{"kind":"d","text":"x","fingerprint":"fp1"}'
+post /pain '{"kind":"d","text":"x","fingerprint":"fp1"}'
+$F >/dev/null
+ck "5 events after fingerprint pair" "$(wc -l <"$L")" 5
+last=$(tail -1 "$L")
+ck "case.merged kind" "$(echo "$last" | grep -c '"kind":"case.merged"')" 1
+ck "case.merged origin=masterlog" "$(echo "$last" | grep -c 'origin=masterlog')" 1
+ck "cursor 5" "$(cat "$T"/d/hub-cursor)" 5
 $F extra 2>/dev/null; ck "bad usage exit" $? 2
 kill $P; wait $P 2>/dev/null
 $F 2>/dev/null; ck "hub down exit 1" $? 1
-ck "cursor kept when hub down" "$(cat "$T"/d/hub-cursor)" 3
+ck "cursor kept when hub down" "$(cat "$T"/d/hub-cursor)" 5
 if [ $fail = 0 ]; then echo PASS; else echo FAILED; exit 1; fi
