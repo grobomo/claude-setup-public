@@ -199,6 +199,16 @@ WATCH_LOCK = threading.Lock()           # chat-watch.json (#80 relay)
 ACTIVE_LOCK = threading.Lock()          # app-active.json (#139)
 SEC_DB = os.environ.get("SECRETARY_DB", os.path.join(STATE, "secretary.db"))
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+def local_stamp(v):
+    """#2879: '2026-12-25T03:49:39Z' -> '2026-12-24 21:49 CST' (server
+    zone). Anything else passes through unchanged. Never raises."""
+    try:
+        t = calendar.timegm(time.strptime(v, "%Y-%m-%dT%H:%M:%SZ"))
+        return time.strftime("%Y-%m-%d %H:%M %Z", time.localtime(t))
+    except (ValueError, TypeError, OverflowError, OSError):
+        return v
+
+
 RECEPTION_PROMPT = (
     "You are the receptionist for the user's claude-setup project. The user "
     "reads on a phone: answer in a few short lines, plain ASCII, no tables. "
@@ -227,6 +237,7 @@ RECEPTION_PROMPT = (
     "how your behavior gets changed, read wiki/howto/receptionist.md (#117). "
     "You cannot open web links yourself; when the user sends one, the app "
     "reads that page for them in a separate turn (#1276). "
+    "Give every time in the server zone with its label (CST or CDT), never UTC. "
     "Before answering a question, Grep all files here (wiki/, issues.md, "
     "recent.md) for the issue number and key words, and answer from what you "
     "find; recent.md also has the comments of issues named in this chat. "
@@ -769,7 +780,7 @@ def write_case(i, comments=(), column=""):
         os.makedirs(d, mode=0o700, exist_ok=True)
         labels = ", ".join(str(lb.get("name", "")) for lb in i.get("labels") or []
                            if isinstance(lb, dict))
-        cs = [f"- {c.get('created_at', '')}: {c.get('body') or ''}"
+        cs = [f"- {local_stamp(c.get('created_at', ''))}: {c.get('body') or ''}"
               for c in list(comments)[-CASE_COMMENTS:]]
         data = (f"Title: {i.get('title', '')}\nLabels: {labels or '(none)'}\n\n"
                 f"Body:\n{i.get('body') or ''}\n\nLast {CASE_COMMENTS} comments:\n"
@@ -894,7 +905,7 @@ def recent_comments(active, per=RECENT_PER_CARD, nums=None):
                 " ORDER BY 1 DESC LIMIT ?", (REPO, n, REPO, n, per)).fetchall()
             if rows:
                 out.append(f"#{n}:")
-                out += [f"- {at} {who}: {trim(body)}" for at, who, body in reversed(rows)]
+                out += [f"- {local_stamp(at)} {who}: {trim(body)}" for at, who, body in reversed(rows)]
         con.close()
     except sqlite3.Error:
         out.append("(comments not available)")

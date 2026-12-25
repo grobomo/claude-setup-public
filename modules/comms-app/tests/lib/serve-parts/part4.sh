@@ -338,3 +338,26 @@ import json,sys
 d=json.load(sys.stdin); r=d if isinstance(d,list) else d[\"items\"]
 p={i[\"n\"]:i.get(\"pin\",False) for i in r}
 assert p[1] is True and not any(v for k,v in p.items() if k!=1), p"'
+# #2879: comment times in the server zone, labelled
+mkdir -p "$T/lz/st" "$T/lz/rc"
+cat > "$T/lz/t.py" <<'PY'
+import importlib.util as u, os, sqlite3, sys
+st = sys.argv[2]
+db = sqlite3.connect(os.path.join(st, "secretary.db"))
+db.execute("create table items(repo,issue,kind,created,body)")
+db.execute("create table outbox(repo,issue,sent_at,body)")
+db.execute("insert into items values('o/r',2,'comment','2026-12-25T03:49:39Z','w')")
+db.execute("insert into outbox values('o/r',2,'2026-07-01T12:00:00Z','s')")
+db.execute("insert into outbox values('o/r',2,'junk','j')")
+db.commit()
+s = u.spec_from_file_location("m", sys.argv[1]); m = u.module_from_spec(s); s.loader.exec_module(m)
+r = "\n".join(m.recent_comments(["#2 [Now] w"]))
+assert "- 2026-12-24 21:49 CST user: w" in r and "- 2026-07-01 07:00 CDT claude: s" in r and "- junk claude: j" in r, r
+m.write_case({"number": 5, "title": "t"}, [{"created_at": "2026-12-25T03:49:39Z", "body": "b"}, {"created_at": "2026-07-01T12:00:00Z", "body": "c"}, {"created_at": "bad", "body": "d"}])
+t = open(os.path.join(sys.argv[3], "cases", "5.md")).read()
+assert "2026-12-24 21:49 CST" in t and "2026-07-01 07:00 CDT" in t and "- bad" in t and "03:49:39Z" not in t, t
+assert "never UTC" in m.RECEPTION_PROMPT
+print("ok")
+PY
+out=$(TZ=America/Chicago RECEPTION_DIR=$T/lz/rc STATE_DIR=$T/lz/st SECRETARY_DB=$T/lz/st/secretary.db COMMS_REPO=o/r python3 -I "$T/lz/t.py" "$S" "$T/lz/st" "$T/lz/rc" 2>&1)
+check "LZ1 comment times: UTC stamp shown as CST/CDT in recent.md and case files; junk unchanged (#2879)" '[ "$out" = ok ]'
