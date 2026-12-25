@@ -1,0 +1,4 @@
+{"part":"vps-builder","rules":[
+{"kind":"vps-builder.failed","level":2},
+{"kind":"vps-builder.applied","level":1}
+]}
