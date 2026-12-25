@@ -51,4 +51,18 @@ check("p0 parent: label passed", last_add("10").strip().endswith("--label p0-of-
 check("other labels not copied", "worker-ok" not in last_add("10"))
 check("plain parent: no label", "--label" not in last_add("11"))
 check("lookup fails: no label, card still made", "--label" not in last_add("12"))
+
+# #3050: code_fixes keeps a PR-body fix that also names a repo file.
+def fixes(*items):
+    txt = "Fixes:\n" + "".join(f"{i}. {x}\n" for i, x in enumerate(items, 1))
+    return mod.code_fixes(txt)
+
+
+FIX2 = ("Add the missing decision record and fix the PR body: it names"
+        " wiki/decisions/0001-x.md as accepted. Then re-run the tests.")
+check("PR body + repo path: kept", fixes(FIX2) == [FIX2])
+check("PR body + lesson word only: dropped (#949)", len(fixes("Fix the PR body and the lesson line.")) == 0)
+check("PR body only: dropped",
+      fixes("Fix the PR body: it says the job timeout is 1500 s.") == [])
+check("no PR body: kept", len(fixes("Handle the empty case.")) == 1)
 sys.exit(1 if fails else 0)
