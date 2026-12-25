@@ -52,7 +52,7 @@ class Order(unittest.TestCase):
         c = sqlite3.connect(self.db)
         c.execute("CREATE TABLE items(id INTEGER PRIMARY KEY, gh_key TEXT, kind TEXT,"
                   " issue INTEGER, title TEXT, body TEXT, created TEXT, status TEXT,"
-                  " note TEXT, repo TEXT)")
+                  " note TEXT, repo TEXT, closed_at TEXT)")
         c.commit()
         c.close()
         self.log, cmd = os.path.join(d, "calls"), os.path.join(d, "draft")
@@ -68,7 +68,7 @@ class Order(unittest.TestCase):
 
     def add(self, i, age, status="new", note=None):
         c = sqlite3.connect(self.db)
-        c.execute("INSERT INTO items VALUES(?,'k','comment',5,'t',?,?,?,?,'o/r')",
+        c.execute("INSERT INTO items VALUES(?,'k','comment',5,'t',?,?,?,?,'o/r',NULL)",
                   (i, "body-%d" % i, ts(age), status, note))
         c.commit()
         c.close()

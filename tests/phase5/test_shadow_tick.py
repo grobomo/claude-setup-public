@@ -63,7 +63,7 @@ class SampleSkip(unittest.TestCase):  # #3070
         self.addCleanup(t.doCleanups)
         c = sqlite3.connect(t.db)
         ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 41 * 60))
-        c.execute("INSERT INTO items VALUES(1,'k1','comment',6,'t','hi',?,'done','a reply','o/r')", (ts,))
+        c.execute("INSERT INTO items VALUES(1,'k1','comment',6,'t','hi',?,'done','a reply','o/r',NULL)", (ts,))
         c.commit()
         c.close()
         t.switch("shadow")
@@ -83,9 +83,9 @@ class Tick(unittest.TestCase):
         self.db = os.path.join(self.d, "s.db")
         c = sqlite3.connect(self.db)
         c.execute("CREATE TABLE items(id INTEGER PRIMARY KEY, gh_key TEXT, kind TEXT, issue INTEGER,"
-                  " title TEXT, body TEXT, created TEXT, status TEXT, note TEXT, repo TEXT)")
+                  " title TEXT, body TEXT, created TEXT, status TEXT, note TEXT, repo TEXT, closed_at TEXT)")
         ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 40 * 60))
-        c.execute("INSERT INTO items VALUES(7,'k','comment',5,'t','hello',?, 'done','a reply','o/r')", (ts,))
+        c.execute("INSERT INTO items VALUES(7,'k','comment',5,'t','hello',?, 'done','a reply','o/r',NULL)", (ts,))
         c.commit()
         c.close()
         self.box = os.path.join(self.d, "box")
@@ -255,10 +255,10 @@ class Ration(unittest.TestCase):
         self.db = os.path.join(self.d, "s.db")
         c = sqlite3.connect(self.db)
         c.execute("CREATE TABLE items(id INTEGER PRIMARY KEY, gh_key TEXT, kind TEXT, issue INTEGER,"
-                  " title TEXT, body TEXT, created TEXT, status TEXT, note TEXT, repo TEXT)")
+                  " title TEXT, body TEXT, created TEXT, status TEXT, note TEXT, repo TEXT, closed_at TEXT)")
         ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 3 * 3600))
         for i in range(1, 6):
-            c.execute("INSERT INTO items VALUES(?,'k','comment',5,'t','hello',?,'done','a reply','o/r')", (i, ts))
+            c.execute("INSERT INTO items VALUES(?,'k','comment',5,'t','hello',?,'done','a reply','o/r',NULL)", (i, ts))
         c.commit()
         c.close()
         self.box = os.path.join(self.d, "box")
