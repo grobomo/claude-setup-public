@@ -37,7 +37,7 @@ fi
 # sha256 pins of the source files (the gsu approval pins this script
 # only, and the tree is worker-writable). After an approved edit of a
 # source file: install-managed-hooks.sh --print-pins, paste below.
-PIN_HOOK=08ddac6deb4334eff87b1df13dbbea2840972c5eb7ce6f3414fdf51d2278034a
+PIN_HOOK=7500fdc1ee920befac32ab5532a75ab283ccdc8651d936370d9d137fe5eae952
 PIN_LIB=4a3b872125cef0653588c3d33a8027e2ba5218ae147a6a52bd09a149e43d383e
 PIN_QUAR=5b07732a9ce561dd1fe5e38a6fc12a7a803a2876e698c1214a5a97c3bee3a9b4
 PIN_FETCH=c4332ed89c03eb99899a730f1f56a6f458f82645553b5ba0e6cadcd45c4e6273

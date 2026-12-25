@@ -25,7 +25,7 @@ way (python, nc); the guard's activity scan reads those afterwards.
 Every decision that is not a plain allow is logged (mode 600, 80
 chars, FIREWALL_HOOK_LOG).
 """
-import json, os, re, shlex, sys, time
+import json, os, re, shlex, subprocess, sys, time
 from urllib.parse import urlsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -206,6 +206,23 @@ def log(call, why):
         pass  # logging must never turn a deny into an allow or a crash
 
 
+def master_log(call, why):
+    """One master-log line per deny (#2968). Best effort: no payload text
+    (untrusted), short timeout, exit code ignored."""
+    try:
+        cmd = override("MASTER_LOG_CMD", os.path.join(
+            HERE, "..", "..", "..", "tools", "master-log"))
+        if not os.path.exists(cmd):
+            return  # installed copy: no writer next to it
+        tool = str(call.get("tool_name") or "unknown")[:40]
+        subprocess.run([sys.executable, "-I", cmd, "add", "agent-firewall",
+                        "agent-firewall.denied", "1", tool, why[:120]],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=3)
+    except Exception:
+        pass  # the log must never change the deny
+
+
 def main():
     try:
         if agent_firewall is None:
@@ -221,6 +238,7 @@ def main():
         call = {}
         log(call, why)
     if why:
+        master_log(call, why)
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PreToolUse", "permissionDecision": "deny",
             "permissionDecisionReason": why + ". Use the firewall tools: "
