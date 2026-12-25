@@ -21,7 +21,7 @@ row() { printf '{"ts":"%s","part":"cards","kind":"%s","level":1,"subject":"%s"}\
   row 2026-12-02T12:00:00Z good.card.merged 11
   row 2026-12-04T09:00:00Z good.card.merged 14
   echo 'not json'; } > "$L/master.jsonl"
-run() { HOME="$T/home" XDG_STATE_HOME="$T/state" MASTER_LOG_CMD="$T/stub" PATH="$T/bin:$PATH" "$J/predict-merged-prs" >"$T/out" 2>&1; }
+run() { HOME="$T/home" MASTER_LOG_DIR="$L" XDG_STATE_HOME="$T/state" MASTER_LOG_CMD="$T/stub" PATH="$T/bin:$PATH" "$J/predict-merged-prs" >"$T/out" 2>&1; }
 chk "manifest: daily, timeout" "python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m[\"at\"] and m[\"timeout\"] else 1)' '$J/predict-merged-prs.json'"
 chk "executable" "[ -x '$J/predict-merged-prs' ]"
 chk "run 1 ok" "run"
