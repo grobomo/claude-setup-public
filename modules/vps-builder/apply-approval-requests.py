@@ -21,6 +21,11 @@ Usage: apply-approval-requests.py QUEUE.json OUTDIR
 Each sub-run gets only the env vars its own workflow passes (#497):
 see KEEP below. One failing request does not stop the others. Last line:
   results: ok=N failed=M
+Master log (#2980, part of #1728): each request writes one line to
+tools/master-log, part vps-builder: kind vps-builder.applied (level 1)
+or vps-builder.failed (level 2); a refused queue writes one failed
+line. An empty queue writes none. Best effort: a missing or failing
+writer changes nothing. Env MASTER_LOG_CMD replaces the command (tests).
 Exit: 0 all ok, 1 a request failed, 2 bad queue or usage.
 """
 import json
@@ -55,6 +60,19 @@ def scoped_env(kind, **request):
     return env
 
 
+def master_log(kind, level, subject, msg):
+    """One master-log line, best effort: any failure is swallowed."""
+    cmd = os.environ.get("MASTER_LOG_CMD") or os.path.join(
+        os.path.dirname(os.path.dirname(HERE)), "tools", "master-log")
+    try:
+        subprocess.run([cmd, "add", "vps-builder", kind, str(level),
+                        subject, msg], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=20)
+    except Exception:  # noqa: BLE001 -- logging is best effort
+        pass
+
+
 def die(msg):
     print("apply-approval-requests: " + msg, file=sys.stderr)
     sys.exit(2)
@@ -68,16 +86,23 @@ def load(queue):
         capture_output=True, text=True)
     sys.stderr.write(p.stderr)
     if p.returncode != 0:
+        master_log("vps-builder.failed", 2, "queue",
+                   "queue refused by the validator, nothing ran")
         die("queue refused by the validator, nothing ran")
     out = dict(line.split("=", 1) for line in p.stdout.splitlines())
     return json.loads(out["deploy"]), json.loads(out["sign"])
 
 
-def run(label, cmd, env, stdout=None):
+def run(label, cmd, env, stdout=None, subject="request"):
     print("== %s" % label, flush=True)
     rc = subprocess.run(cmd, env=env, stdout=stdout).returncode
     print("-> %s" % ("ok" if rc == 0 else "FAILED rc=%d" % rc),
           flush=True)
+    if rc == 0:
+        master_log("vps-builder.applied", 1, subject, label)
+    else:
+        master_log("vps-builder.failed", 2, subject,
+                   "%s FAILED rc=%d" % (label, rc))
     return rc == 0
 
 
@@ -100,7 +125,7 @@ def main(argv):
             n, total, r["tags"], r["limit"] or "(all)",
             "APPLY" if apply else "dry-run")
         ok += run(label, ["sh", os.path.join(HERE, "run-fleet-deploy.sh")],
-                  env)
+                  env, subject="deploy-fleet")
     for r in signs:
         n += 1
         env = scoped_env("sign", LOG_NAME=r["name"],
@@ -109,7 +134,7 @@ def main(argv):
         with open(path, "w") as f:
             good = run("%d/%d sign-log-cert name=%s" % (n, total, r["name"]),
                        ["sh", os.path.join(HERE, "sign-log-cert.sh")],
-                       env, stdout=f)
+                       env, stdout=f, subject="sign-log-cert")
         if good:
             with open(path) as f:
                 sys.stdout.write(f.read())  # public cert, as before
