@@ -17,7 +17,7 @@ only newer events and skips calls already made. No file or a bad one: read all
 events as before. budget (seconds) stops sending once used; the next tick sends
 the rest (the unit limit is 3 min).
 """
-import http.client, json, os, socket, sys, time
+import contextlib, http.client, json, os, socket, sys, time
 import sys as _sys
 _sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hub"))
 import client_env  # noqa: E402  the account token and socket (#2649)
@@ -62,6 +62,35 @@ class Hub:
         c.sock = socket.socket(socket.AF_UNIX)
         c.sock.settimeout(10)
         c.sock.connect(self.sock)
+
+
+@contextlib.contextmanager
+def step(name, out=None, clock=time.monotonic):
+    """Log "tick: start NAME" now and "tick: end NAME 1.23s" when done (#2809).
+    Lines go to stderr (the journal), flushed at once: a tick killed by its
+    unit timeout leaves the hung step's start line last, with no end line."""
+    out = out or sys.stderr
+    print("tick: start %s" % name, file=out, flush=True)
+    t0 = clock()
+    ok = "end"
+    try:
+        yield
+    except BaseException:
+        ok = "fail"
+        raise
+    finally:
+        print("tick: %s %s %.2fs" % (ok, name, clock() - t0), file=out, flush=True)
+
+
+class StepHub:
+    """Wraps a hub: each call is one logged step, "hub GET /time" (query dropped)."""
+
+    def __init__(self, hub, out=None):
+        self.hub, self.out = hub, out
+
+    def call(self, method, path, body=None, key=None):
+        with step("hub %s %s" % (method, path.split("?")[0]), self.out):
+            return self.hub.call(method, path, body, key=key)
 
 
 def _pct(t):
@@ -208,7 +237,7 @@ def main():
     if not sock:
         print("tick: HUB_SOCK not set", file=sys.stderr)
         return 1
-    hub = Hub(sock, os.environ.get("HUB_TOKEN", "clock"))
+    hub = StepHub(Hub(sock, os.environ.get("HUB_TOKEN", "clock")))  # per-call times (#2809)
     mirror = None
     if os.environ.get("HUB_MIRROR"):  # path of the mirror file (#1768); unset = no mirror
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -223,7 +252,7 @@ def main():
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import jobs
         res["jobs"] = jobs.run_due(hub, os.environ["CLOCK_JOBS_DIR"],
-                                   os.environ.get("CLOCK_STATE_DIR", "/var/lib/clock"))
+                                   os.environ.get("CLOCK_STATE_DIR", "/var/lib/clock"), step=step)
     print(json.dumps(res))
     return 0 if res["hub"] == "up" and not res.get("mirror_error") else 1
 

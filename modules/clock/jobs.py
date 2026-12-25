@@ -18,7 +18,7 @@ held by a previous run raises one pain signal and never stops the other jobs.
 usage: jobs.py --list-jobs | --run-due
 env: HUB_SOCK, CLOCK_JOBS_DIR, CLOCK_STATE_DIR, CLOCK_PARALLEL
 """
-import concurrent.futures, datetime, fcntl, json, os, re, subprocess, sys
+import concurrent.futures, contextlib, datetime, fcntl, json, os, re, subprocess, sys
 from zoneinfo import ZoneInfo
 
 DEFAULT_TIMEOUT = 60
@@ -154,12 +154,14 @@ def _stamp(state_dir, name, today):
     os.replace(p + ".tmp", p)
 
 
-def run_due(hub, jobs_dir, state_dir, now=None, max_parallel=1, user_scope=False):
+def run_due(hub, jobs_dir, state_dir, now=None, max_parallel=1, user_scope=False, step=None):
     """Advance the counter, run due jobs. Returns {name: result}. Never raises.
     now: aware datetime for tests (default: the clock). max_parallel > 1 runs
     due jobs in a thread pool of that size (#2566); hub.call must be thread-safe
     (tick.Hub opens a new connection per call, StderrHub only prints).
-    user_scope: capped jobs use systemd-run --user (the user clock, #2604)."""
+    user_scope: capped jobs use systemd-run --user (the user clock, #2604).
+    step: optional context manager factory, step("job NAME") wraps each run
+    (the root tick passes tick.step: start/end lines with seconds, #2809)."""
     results = {}
     try:
         n = next_tick(state_dir)
@@ -175,7 +177,8 @@ def run_due(hub, jobs_dir, state_dir, now=None, max_parallel=1, user_scope=False
 
         def one(job, today):
             try:
-                r = run_job(job, state_dir, hub, n, user_scope)
+                with (step("job %s" % job["name"]) if step else contextlib.nullcontext()):
+                    r = run_job(job, state_dir, hub, n, user_scope)
                 if today and r != "locked":
                     _stamp(state_dir, job["name"], today)
                 return r
