@@ -202,13 +202,16 @@ sudo systemctl edit claude-hub
 
 ## 7. Community advice and existing projects
 
-Labelled opinion and docs, from web search on 2026-12-22. Reddit could not be read by this run (blocked). The router's reader also returned no usable summary (it could not fetch Reddit), so no Reddit opinion is counted. Stack Exchange threads did not come up in the search either, so none is cited: a fix run may add them.
+Labelled opinion and docs, from web search on 2026-12-22, retried on 2026-12-24. Reddit could not be read by the 2026-12-22 run (blocked), and the router's reader returned no usable summary then, so no Reddit opinion is counted yet. A retry was asked for through the PR for #2886: if its Reddit summary comment arrives, a fix run adds it here with thread links; until then the page counts none. Stack Exchange: the search tool refuses serverfault.com (not reachable by its user agent), and a search limited to dba.stackexchange.com and unix.stackexchange.com returned no result, so no Server Fault or Stack Exchange thread is cited. What the retry did find is vendor and project documentation, listed below as primary.
 
 Official or primary:
 
 - Kleppmann, "How to do distributed locking" (2016): the lock service hands out a token that rises on every grant, storage remembers the highest token it accepted and rejects a lower one (his example: token 34 seen, token 33 refused). A lock or lease without the storage check is not safe, since a paused holder wakes up and writes.
 - Litestream docs (litestream.io, VFS write mode guide): the tool detects but does not prevent conflicting writers (no distributed locking), and recommends external coordination, such as Redis or etcd, or one replica path per writer.
 - The Fly.io posts on Litestream and LiteFS: failover is hard; LiteFS uses a Consul time-based lease so that only the holder writes.
+
+- Pacemaker docs, "Fencing" (ClusterLabs, via people.redhat.com/~kgaillot/pacemaker/doc/2.1/Pacemaker_Explained/html/fencing.html): fencing is the protection against split brain, where nodes cannot talk but can still run the resource; a two-node pair can race to fence each other, so give one side a delay or add a tie-breaker.
+- Red Hat support policy for HA clusters, fencing/STONITH requirements (access.redhat.com/articles/2881341): with fencing disabled, split brain is guaranteed after a network split and can corrupt data.
 
 Community and blog opinion (not official docs):
 
