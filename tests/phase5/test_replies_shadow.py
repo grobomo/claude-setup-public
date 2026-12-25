@@ -108,6 +108,33 @@ class Old(unittest.TestCase):
         self.assertIsNone(k("done", "merged into item 3"))
         self.assertIsNone(k("waiting", None))
 
+    def test_taken_after_3063_is_reply(self):
+        k, n = rs.old_kind, "taken by the live desk"
+        self.assertEqual(k("done", n, 5, "2026-12-25T18:09:42Z"), "reply")
+        self.assertEqual(k("done", n, 5, "2026-12-26T01:00:00Z"), "reply")
+        self.assertEqual(k("done", n, 5, "2026-12-25T18:09:41Z"), "taken")
+        self.assertEqual(k("done", n, 5, "2026-12-01T00:00:00Z"), "taken")
+        self.assertEqual(k("done", n, 0, "2026-12-26T01:00:00Z"), "taken")
+        self.assertEqual(k("done", n, None, "2026-12-26T01:00:00Z"), "taken")
+        self.assertEqual(k("done", n, 5, None), "taken")
+        self.assertEqual(k("done", n, 5, "junk"), "taken")
+
+    def test_read_old_reads_issue_and_closed_at(self):
+        import sqlite3
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        db = os.path.join(td.name, "s.db")
+        c = sqlite3.connect(db)
+        c.execute("CREATE TABLE items(id INTEGER PRIMARY KEY, status, note, issue, closed_at)")
+        n = "taken by the live desk"
+        c.executemany("INSERT INTO items VALUES(?,?,?,?,?)", [
+            (1, "done", n, 7, "2026-12-26T00:00:00Z"),
+            (2, "done", n, 7, "2026-12-01T00:00:00Z"),
+            (3, "done", n, 0, "2026-12-26T00:00:00Z")])
+        c.commit()
+        c.close()
+        self.assertEqual(rs.read_old(db), {1: "reply", 2: "taken", 3: "taken"})
+
 
 class Gate(unittest.TestCase):
     def test_exit_code_decides(self):
