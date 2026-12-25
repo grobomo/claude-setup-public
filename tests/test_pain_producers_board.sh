@@ -48,7 +48,7 @@ chk "state-mismatch: Now card without block -> sensor 1" '[ "$(sm)" = 1 ]'
 export FAKE_blocks=7 FAKE_boardjson='[{"number":7,"status":"Queued","labels":[]},{"number":8,"status":"Queued","labels":[]}]'
 chk "state-mismatch: card 7 not in Now -> sensor 1" '[ "$(sm)" = 1 ]'
 chk "state-mismatch: output has board and hub_tasks keys" 'python3 -I -c "import json;d=json.load(open(\"$T/out.json\"));assert set(d)=={\"board\",\"hub_tasks\"}"'
-chk "state-mismatch: no status-block source -> producer fails" '[ "$(env -u PAIN_STATUS_BLOCKS_CMD "$P/state-mismatch" >/dev/null 2>&1; echo $?)" = 1 ]'
+chk "state-mismatch: no status-block source -> producer fails" '[ "$(env -u PAIN_STATUS_BLOCKS_CMD "$P/state-mismatch" >/dev/null 2>&1; echo $?)" = 3 ]'
 export FAKE_boardjson='not json'
 chk "state-mismatch: bad board JSON -> producer fails" '[ "$(sm)" = prod ]'
 
