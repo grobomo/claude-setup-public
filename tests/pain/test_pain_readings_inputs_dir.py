@@ -30,6 +30,11 @@ class InputsDir(unittest.TestCase):
         self.put("past-due", {"deadlines": [
             {"id": 1, "state": "pending", "due_at": time.time() + 600}]})
         self.put("worker-pr-stale", [])
+        # clean inputs for the verdict-only sensors (#3114)
+        self.put("bad-post", [])
+        self.put("producer-heartbeat", {})
+        self.put("state-mismatch-board", {"task_line": "", "cards": []})
+        self.put("state-mismatch-hub-tasks", {"tasks": []})
 
     def tearDown(self):
         self.tmp.cleanup()
