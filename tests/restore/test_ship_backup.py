@@ -121,6 +121,43 @@ class Failures(Base):
         self.assertIn("exit 7", r.stderr)
         self.assertIn("boom", r.stderr)
 
+    def test_failure_text_is_first_stderr_line(self):
+        r = self.run_sb(SHIP_SEND_CMD=self.script(
+            "cat >/dev/null; echo first-line >&2; echo second-line >&2; exit 255"))
+        self.assertIn("first-line", r.stderr)
+        self.assertNotIn("second-line", r.stderr)
+
+    def test_known_hosts_options_reach_send_cmd(self):
+        out = os.path.join(self.t, "args")
+        kh = os.path.join(self.t, "kh")
+        r = self.run_sb(SHIP_KNOWN_HOSTS=kh, SHIP_SEND_CMD=self.script(
+            'cat >/dev/null; echo "$@" > %s' % out))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        a = open(out).read()
+        self.assertIn("-o UserKnownHostsFile=" + kh, a)
+        self.assertIn("-o StrictHostKeyChecking=yes", a)
+
+    def test_no_known_hosts_no_options(self):
+        out = os.path.join(self.t, "args")
+        self.run_sb(SHIP_SEND_CMD=self.script('cat >/dev/null; echo "[$@]" > %s' % out))
+        self.assertEqual(open(out).read().strip(), "[]")
+
+    def test_default_ssh_gets_options_before_host(self):
+        out = os.path.join(self.t, "args")
+        bindir = os.path.join(self.t, "bin")
+        os.makedirs(bindir)
+        with open(os.path.join(bindir, "ssh"), "w") as f:
+            f.write('#!/bin/sh\ncat >/dev/null\necho "$@" > %s\n' % out)
+        os.chmod(os.path.join(bindir, "ssh"), 0o755)
+        env = dict(self.env, PATH=bindir + ":" + os.environ["PATH"], VPS_HOST="203.0.113.5",
+                   SHIP_KNOWN_HOSTS="/x/kh")
+        env.pop("SHIP_SEND_CMD", None)
+        r = subprocess.run([SB], env=env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        a = open(out).read().strip()
+        self.assertTrue(a.endswith("-o StrictHostKeyChecking=yes 203.0.113.5"), a)
+        self.assertIn("-o UserKnownHostsFile=/x/kh", a)
+
 
 class Timeout(Base):
     def test_hung_send_is_killed_at_timeout(self):
