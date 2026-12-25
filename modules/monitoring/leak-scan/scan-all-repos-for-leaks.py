@@ -152,7 +152,14 @@ def scan(owner, cache, gitleaks, repos_fn=list_repos,
          mirror_fn=mirror, hist_fn=history_findings,
          deny_fn=denylist_findings, inv_fn=inventory_names):
     repos = repos_fn(owner)
-    report = inventory_drift({n for n, _ in repos}, inv_fn())
+    listed, documented = {n for n, _ in repos}, inv_fn()
+    # #2914: none of the documented repos in the topic list means the
+    # listing is wrong (empty, wrong owner, token), not N drifts.
+    if documented and not listed & documented:
+        raise RuntimeError(
+            f"repo list has none of the {len(documented)} repos in "
+            f"projects.md ({len(listed)} listed): not scanning")
+    report = inventory_drift(listed, documented)
     for name, public in repos:
         d = mirror_fn(owner, name, cache)
         report += [f"{name}: history: {h}" for h in hist_fn(gitleaks, d)]
@@ -256,7 +263,9 @@ def post_comment(card, text):
         return False
     # #1854: through secretary say, so the claim gate sees the post.
     # The service voice tags it, so the text carries no tag of its own.
-    sec = os.environ.get("SECRETARY") or "secretary"
+    # #2914: the repo's own tool by full path; PATH is not trusted.
+    sec = os.environ.get("SECRETARY") or os.path.join(
+        HERE, "..", "..", "..", "tools", "secretary")
     r = run([sec, "say", "--no-ask", "--as", "L4 service",
              f"{repo}#{card}", text.removeprefix(TAG).lstrip()])
     if r.returncode:
