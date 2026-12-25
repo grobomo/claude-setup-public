@@ -8,6 +8,9 @@ PAIN_MEM_MIN_PCT (default 8), same inputs as modules/pain/sensors/resource-oom.
 worker-pr-stale: age in hours of the oldest non-draft PR in PAIN_PRS_FILE
 (gh pr list --json number,createdAt,isDraft shape, as the sensor) against
 PAIN_PR_LIMIT_H (default 4), ceiling sensor; no PRs = 0 (#3085).
+data-wiped: files in PAIN_DATA_DIR (walked, symlinks not followed, as the
+sensor) divided by "files" in PAIN_BASELINE_FILE, limit 0, floor sensor;
+an empty baseline (0 files) is healthy, value 1 (as the sensor) (#3093).
 PAIN_MEMINFO_FILE (default /proc/meminfo), PAIN_REWARDS_DIR (modules/pain/rewards.py).
 Bad input: message on stderr, exit 1. Never raises pain itself."""
 import json, os, subprocess, sys, time
@@ -64,10 +67,26 @@ def worker_pr_stale():
     return rewards.write_reading("worker-pr-stale", max(ages, default=0), limit, "hours", floor=False)
 
 
+def data_wiped():
+    with open(os.environ["PAIN_BASELINE_FILE"]) as f:
+        base = int(json.load(f)["files"])
+    top = os.environ["PAIN_DATA_DIR"]
+    if base < 0 or not os.path.isdir(top):
+        raise ValueError("bad baseline or no PAIN_DATA_DIR")
+    files = 0
+    for d, _, names in os.walk(top):
+        for n in names:
+            p = os.path.join(d, n)
+            if os.path.isfile(p) and not os.path.islink(p):
+                files += 1
+    ratio = files / base if base else 1.0
+    return rewards.write_reading("data-wiped", ratio, 0, "ratio", floor=True)
+
+
 def main():
     rc = 0
     for name, fn in (("resource-oom", oom), ("session-overrun", session_overrun),
-                     ("worker-pr-stale", worker_pr_stale)):
+                     ("worker-pr-stale", worker_pr_stale), ("data-wiped", data_wiped)):
         try:
             rec = fn()
         except (KeyError, OSError, ValueError, IndexError, TypeError,
