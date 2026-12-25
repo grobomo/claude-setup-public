@@ -63,14 +63,13 @@ check "no Evidence entry: refused, reason line (real gate)" \
 
 # #2696: a hanging check allows the draft and says so
 printf '#!/bin/bash\nexec sleep 300\n' > "$T/hang"; chmod +x "$T/hang"
-sed 's/^CHECK_TIMEOUT_S = 90$/CHECK_TIMEOUT_S = 1/' "$S" > "$T/dsr"
 rm -f "$T"/n; printf 'hung draft\n' > "$T/drafts"
-out=$(echo item | env -i PATH="$T:/usr/bin:/bin" DRAFT_CHECK_CMD="$T/hang" DRAFT_ROLE_FILE="$R/modules/runner/roles/secretary.json" \
-  python3 -I "$T/dsr" 2>"$T/err"); rc=$?
+out=$(echo item | env -i PATH="$T:/usr/bin:/bin" DRAFT_CHECK_CMD="$T/hang" CHECK_TIMEOUT_S=1 \
+  python3 -I "$S" 2>"$T/err"); rc=$?
 check "check hangs: draft printed + timeout line" \
   "$([ "$out" = "$A"$'\n'"hung draft" ] && [ $rc = 0 ] && grep -q 'check timeout after 1 s, draft not checked' "$T/err" && echo ok)"
 check "real script says 90 s" \
-  "$(grep -q '^CHECK_TIMEOUT_S = 90$' "$S" && echo ok)"
+  "$(grep -q '^CHECK_TIMEOUT_S = _limit("CHECK_TIMEOUT_S", 90)$' "$S" && echo ok)"
 
 out=$(run "fine first" "other"); rc=$?
 check "clean first: one call only" \

@@ -18,13 +18,19 @@ class T(unittest.TestCase):
         tick = rd("modules/phase5/shadow_tick.py")
         call = int(re.search(r"^DRAFT_CALL_TIMEOUT_S = (\d+)", tick, re.M).group(1))
         mx = int(re.search(r'"PHASE5_DRAFT_MAX", "(\d+)"', tick).group(1))
-        tool = int(re.search(r"^DRAFT_TIMEOUT_S = (\d+)", rd("tools/draft-shadow-reply"), re.M).group(1))
+        dsr = rd("tools/draft-shadow-reply")
+        lim = lambda n: int(re.search(r'^%s = _limit\("%s", (\d+)\)' % (n[0], n[1]), dsr, re.M).group(1))
+        tool = lim(("DRAFT_TIMEOUT_S", "DRAFT_TIMEOUT_S"))
         self.assertLess(tool, call)
         self.assertLess(mx * call + 60, unit)
         self.assertLess(mx * call, 900)  # #2696
-        dsr = rd("tools/draft-shadow-reply")
-        chk = int(re.search(r"^CHECK_TIMEOUT_S = (\d+)", dsr, re.M).group(1))
-        self.assertLess(2 * tool + 2 * chk, call)  # two drafts, two checks
+        chk = lim(("CHECK_TIMEOUT_S", "CHECK_TIMEOUT_S"))
+        budget = lim(("BUDGET_S", "DRAFT_BUDGET_S"))
+        # #3012: a 2nd draft runs only if draft+check still fit the
+        # budget (checked at run time), so one draft + one check must
+        # fit, and the budget must equal the tick's call limit.
+        self.assertLess(tool + chk, call)
+        self.assertEqual(budget, call)
 
 
 if __name__ == "__main__":

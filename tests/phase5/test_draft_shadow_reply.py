@@ -56,14 +56,14 @@ class Draft(unittest.TestCase):
     def test_time_line_on_ok(self):
         self.fake(0)
         r = self.run_tool()
-        self.assertRegex(r.stderr, r"(?m)^draft time \d+ s ok$")
+        self.assertRegex(r.stderr, r"(?m)^draft time \d+ s ok, prompt \d+ chars$")
 
     def test_time_line_then_cause_on_timeout(self):
         self.slow_fake(5)
         r = self.run_short_role()
         self.assertEqual(r.returncode, 1)
         lines = r.stderr.splitlines()
-        self.assertEqual(lines[0], "draft time 1 s timeout")
+        self.assertRegex(lines[0], r"^draft time 1 s timeout, prompt \d+ chars$")
         self.assertEqual(lines[-1], "draft-shadow-reply: claude timeout after 1 s")
 
     def test_failure_no_stdout(self):
