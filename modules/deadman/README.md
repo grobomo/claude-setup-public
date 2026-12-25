@@ -24,6 +24,7 @@ Plan: wiki/plans/rebuild-phase-2.md, sections 4 and "Phases" step 3. Stdlib Pyth
 - `send-push-subs`: main host, sends the push subscriptions when they change.
 - `send-push-subs.service`: draft unit that runs it once.
 - `send-push-subs.path`: draft unit that starts it when the file changes.
+- `tests/`: shell and Python tests for the parts above, e.g. `test_deadman_master_log.sh` (#2933).
 - clock job `modules/clock/jobs.d/send-push-subs`: runs it every 4 ticks (about 1 h, #2524).
 
 ## Interface (fixed here; the tick, the failed-unit and the watchdog use it)
