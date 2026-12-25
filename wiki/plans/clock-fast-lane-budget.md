@@ -24,7 +24,7 @@ Cost today (timeouts, s): route-now 160, deadline-tick 120, task-line-writer 120
 - Raising the line cap stays possible as a last resort, with a new decision.
 - 0198 and 0203 stay as they are: this adds a rule on top and changes neither choice.
 
-## Build steps (later cards, not this one)
+## Phases
 1. Test: refuse timeout > 10 outside GRANDFATHERED; print the percent of the limit.
 2. Launcher helper script (systemd-run --no-block, fixed --unit name so a still-running unit is not started twice; verify that behaviour first).
 3. Convert deadline-tick, secretary, task-line-writer, one PR each.
