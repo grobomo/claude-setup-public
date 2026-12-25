@@ -2,6 +2,18 @@
 # Clock user job (#2582): deadline and approval push alerts
 # (deadline_push.py tick, #1730); was deadline-tick.timer.
 # Reads the claude account's STATE_DIR, so it lives here.
+# #3058: the clock only LAUNCHES the tick (under 10 s), like claude-route-now (#3053): it starts a
+# transient systemd user unit that runs this file with --pass. A unit still running -> "skipped,
+# still running", exit 0. SYSTEMD_RUN and SYSTEMCTL override the binaries (tests). RuntimeMaxSec
+# (110) is a backstop for a hung tick.
 here=$(cd "$(dirname "$0")" && pwd)
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
-exec nice -n 10 python3 -I "$here/../../comms-app/deadline_push.py" tick
+if [ "${1:-}" = --pass ]; then
+  exec nice -n 10 python3 -I "$here/../../comms-app/deadline_push.py" tick
+fi
+unit=deadline-tick-pass
+if "${SYSTEMCTL:-systemctl}" --user -q is-active "$unit.service" 2>/dev/null; then
+  echo "deadline-tick: skipped, still running"
+  exit 0
+fi
+exec "${SYSTEMD_RUN:-systemd-run}" --user -q --collect --unit="$unit" --setenv=PATH --property=RuntimeMaxSec="${DEADLINE_TICK_MAX_SEC:-110}" /bin/bash "$here/deadline-tick" --pass
