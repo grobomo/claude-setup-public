@@ -26,7 +26,7 @@ PARALLEL = 4
 # do not add a name, make the job a 10 s launcher (see README).
 FAST_MAX_TIMEOUT = 10
 GRANDFATHERED = {
-    "claude-flow", "claude-route-now",
+    "claude-flow",
     "emit-stuck-card-lines", "follow-hub-events-to-master-log",
     "forward-browser-log", "run-master-log-rules", "secretary",
     "task-line-writer",
@@ -159,6 +159,18 @@ class Budget(unittest.TestCase):
                 json.dump({"every": 1, "timeout": 11}, f)
             self.assertEqual(len(fast_lane_problems(d, set())), 1)
             self.assertEqual(fast_lane_problems(d, {"x"}), [])
+
+    def test_route_now_11_not_grandfathered(self):
+        # #3066: claude-route-now left the list; 11 s must be reported.
+        with tempfile.TemporaryDirectory() as d:
+            for n in GRANDFATHERED:
+                with open(os.path.join(d, n + ".json"), "w") as f:
+                    json.dump({"every": 1, "timeout": 30}, f)
+            with open(os.path.join(d, "claude-route-now.json"), "w") as f:
+                json.dump({"every": 1, "timeout": 11}, f)
+            p = fast_lane_problems(d)
+            self.assertEqual(len(p), 1, p)
+            self.assertIn("claude-route-now", p[0])
 
     def test_fast_timeout_10_passes(self):
         with tempfile.TemporaryDirectory() as d:
