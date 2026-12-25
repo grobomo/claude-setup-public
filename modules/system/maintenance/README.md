@@ -147,6 +147,7 @@ Decision 0040 turned on sudo I/O logs (`log_output`) for the worker accounts; no
 - `rollback`: disables and removes the timer. Deleted logs stay deleted.
 - Safety: never follows symlinks (`find -P`, `rm -r` removes a link, not its target), stays on one filesystem, N must be 30..3650. The log dir is `iolog_dir` from sudoers (default `/var/log/sudo-io`); a value with `%` escapes, or set twice, is refused.
 - Test (no root, fake tree and systemctl): `sh tests/test_prune_sudo_io_logs.sh`
+- Master log (#2985): a real run that removed something writes one `maintenance.pruned` line (level 1); a run that removed nothing, or `--dry-run`, writes none. `run-maintenance-while-claude-stopped.sh` writes one `maintenance.failed` line (level 2) per failed job. Test (no root): `bash tests/test_maintenance_master_log.sh`.
 
 Sources: sudoers(5) on this machine (sudo-1.9.17): `iolog_dir` (default /var/log/sudo-io), `iolog_file` (default `%{seq}`), no expiry option. find(1): `-P`, `-mtime`.
 
