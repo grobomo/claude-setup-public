@@ -35,18 +35,26 @@ alerts. Any unexpected error: one warning line, exit 0.
 Output: first line is the reason (card text): numbers and slice names
 only, no card titles or host names.
 
+Master log (#2941, part of #1728): one line per slice whose OOM counter
+went up: tools/master-log add resources resource.oom 2 SLICE TEXT.
+Best effort: a missing or failing writer changes no exit code or output.
+Env MASTER_LOG_CMD replaces the command (tests).
+
 Test hooks (env): MEMINFO, PSI_MEMORY, VMSTAT, CGROUP_ROOT,
 MEMPRESS_STATE, ROUTER_HISTORY, MEMPRESS_NOW.
 """
 import glob
 import json
 import os
+import subprocess
 import sys
 import time
 
 E = os.environ.get
 HOME_STATE = os.path.expanduser("~/.local/state/claude-setup")
 COUNTERS = ("oom_kill", "oom_group_kill")
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.dirname(os.path.realpath(__file__))))))
 
 
 def keyvals(path):
@@ -130,6 +138,8 @@ def measure(limit, state, warn):
             s[k] = delta(cur, old.get(name, {}).get(k), known)
             if s[k] > 0:
                 alerts.append(f"{k} +{s[k]} {name}")
+                rec.setdefault("_rises", {}).setdefault(name, []).append(
+                    f"{k} {cur} (+{s[k]})")
         try:
             with open(os.path.join(d, "memory.peak"), encoding="ascii") as f:
                 s["peak_mb"] = int(f.read().split()[0]) // 1048576
@@ -138,6 +148,20 @@ def measure(limit, state, warn):
         new_state["slices"][name] = ns
         rec["slices"][name] = s
     return rec, alerts, new_state
+
+
+def master_log(rises):
+    """#2941: one resource.oom line per slice, best effort."""
+    cmd = E("MASTER_LOG_CMD") or os.path.join(ROOT, "tools", "master-log")
+    for name, parts in sorted(rises.items()):
+        try:
+            subprocess.run([cmd, "add", "resources", "resource.oom", "2",
+                            name, "; ".join(parts)[:200]],
+                           stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=20)
+        except Exception:  # noqa: BLE001 -- logging is best effort
+            pass
 
 
 def write_json(path, obj):
@@ -163,6 +187,7 @@ def main(argv):
     except (OSError, ValueError):
         state = {}
     rec, alerts, new_state = measure(limit, state, warn)
+    master_log(rec.pop("_rises", {}))
     try:
         write_json(sp, new_state)
     except OSError as e:

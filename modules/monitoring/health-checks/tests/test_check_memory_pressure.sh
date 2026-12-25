@@ -10,6 +10,7 @@ trap 'rm -rf "$T"' EXIT INT TERM
 export MEMINFO="$T/meminfo" PSI_MEMORY="$T/psi" VMSTAT="$T/vmstat"
 export CGROUP_ROOT="$T/cg" MEMPRESS_STATE="$T/st/s.json"
 export ROUTER_HISTORY="$T/h.jsonl" MEMPRESS_NOW=1000
+export MASTER_LOG_CMD=true  # never the live master log (#2941)
 W=$T/cg/user.slice/user-1002.slice
 fails=0
 psi() { # full_avg60
