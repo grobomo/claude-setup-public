@@ -32,7 +32,7 @@ Cost today (timeouts, s): route-now 160, deadline-tick 120, task-line-writer 120
 ## Review notes and answers
 Reviewer: a fresh subagent. Each note, answered:
 1. 90 percent trigger already fired (357.5 s = 99 percent). Accepted: build step 3 (conversions) is a prerequisite of any new fast-lane job. Expected after converting route-now plus the three: see 2.
-2. max stays 160 s while route-now is not converted. Accepted: convert route-now FIRST (max falls to 120 s, estimate 357.5 -> about 327 s with the sum term lowered by 150 s too), then deadline-tick, secretary, task-line-writer (sum 790-150+10-... recompute with the test, which prints the number). The "30 launchers" figure was loose; the test output is the source of truth.
+2. max stays 160 s while route-now is not converted. Accepted: convert route-now FIRST (max falls to 120 s, the test prints the new estimate), then deadline-tick, secretary, task-line-writer (the test prints the exact number). The "30 launchers" figure was loose; the test output is the source of truth.
 3. A running unit makes systemd-run fail every tick. Accepted: the launcher checks is-active (or flock -n) and exits 0 with "skipped, still running"; test: start twice, exit 0, one unit.
 4. Exit status and output are lost. Accepted: the unit writes a `JOB.last` file (result, time) in the state dir via ExecStopPost; no --collect for failed units.
 5. "last ok" now means "launched". Accepted: documented here; a staleness check alerts when JOB.last is older than N times `every`.
