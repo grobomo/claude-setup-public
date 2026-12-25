@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""master-log-baseline: learned baseline for the master log (#2894, part of #1728).
+
+  master-log-baseline build [--now ISO] [--out-dir DIR] [FILE...]
+  master-log-baseline check [--now ISO] [--out-dir DIR] [--expected FILE] [FILE...]
+
+A standalone reader of master-log jsonl files (default: master.jsonl and
+master.jsonl.1 under $XDG_STATE_HOME/claude-setup/master-log). Plan: wiki/plans/master-log.md
+section 2. It never writes the master log and raises nothing: check is SHADOW
+ONLY. It prints would-flag lines and appends new ones to OUT_DIR/shadow.jsonl.
+
+build: per part and kind, the count per hour over the last 14 days (median, p95)
+  -> OUT_DIR/baseline/PART.json. Input skips level 2+ lines, failed kinds and
+  origin=masterlog lines, so a fault or our own alarms are not learned as normal.
+check: looks at the last hour and flags
+  - a kind not in the part's baseline -> level 1 (new kind)
+  - hourly count > 3x p95 and >= 5 -> level 2 (rate spike)
+  - an expected kind (--expected file, lines "PART KIND") unseen for 2 h -> level 2
+  At most 5 level-2 flags per part per UTC day; then one "baseline noisy" note
+  and level 1. A flag never lowers a level: it is max(flag, highest level seen).
+"""
+import argparse, collections, datetime as dt, json, math, os, sys
+
+DAYS, SPIKE_X, SPIKE_MIN, QUIET_H, DAILY_CAP = 14, 3, 5, 2, 5
+
+
+def state_dir():
+    base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+    return os.path.join(base, "claude-setup", "master-log")
+
+
+def parse_ts(s):
+    return dt.datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
+
+
+def iso(t):
+    return t.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def read_events(paths):
+    """Yield (ts, part, kind, level, origin) for every usable line; skip bad ones."""
+    for p in paths:
+        try:
+            f = open(p, encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        with f:
+            for line in f:
+                try:
+                    o = json.loads(line)
+                    yield (parse_ts(o["ts"]), str(o["part"]), str(o["kind"]),
+                           int(o.get("level", 0)), str(o.get("origin", "")))
+                except (ValueError, KeyError, TypeError):
+                    continue
+
+
+def pct(sorted_vals, q):
+    # nearest-rank percentile
+    i = max(0, math.ceil(q * len(sorted_vals)) - 1)
+    return sorted_vals[i]
+
+
+def is_failed(kind):
+    return kind.split(".")[-1] in ("failed", "fail")
+
+
+def build(events, now, out_dir):
+    start = now - dt.timedelta(days=DAYS)
+    nhours = DAYS * 24
+    counts = collections.defaultdict(lambda: [0] * nhours)
+    for ts, part, kind, level, origin in events:
+        if level >= 2 or origin == "masterlog" or is_failed(kind) or not (start <= ts < now):
+            continue
+        counts[(part, kind)][int((ts - start).total_seconds() // 3600)] += 1
+    parts = collections.defaultdict(dict)
+    for (part, kind), c in counts.items():
+        s = sorted(c)
+        parts[part][kind] = {"median": pct(s, 0.5), "p95": pct(s, 0.95), "total": sum(c)}
+    d = os.path.join(out_dir, "baseline")
+    os.makedirs(d, exist_ok=True)
+    for part, kinds in parts.items():
+        with open(os.path.join(d, part + ".json"), "w") as f:
+            json.dump({"built": iso(now), "days": DAYS, "kinds": kinds}, f, sort_keys=True)
+    return parts
+
+
+def load_baseline(out_dir, part):
+    try:
+        with open(os.path.join(out_dir, "baseline", part + ".json")) as f:
+            return json.load(f)["kinds"]
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def read_expected(path):
+    out = []
+    for line in open(path, encoding="utf-8", errors="replace"):
+        w = line.split("#")[0].split()
+        if len(w) == 2:
+            out.append((w[0], w[1]))
+    return out
+
+
+def check(events, now, out_dir, expected):
+    events = [e for e in events if e[4] != "masterlog" and e[0] <= now]
+    hour_ago = now - dt.timedelta(hours=1)
+    recent = collections.defaultdict(lambda: [0, 0])  # (part,kind) -> [count, max level]
+    last_seen = {}
+    for ts, part, kind, level, _ in events:
+        k = (part, kind)
+        last_seen[k] = max(last_seen.get(k, ts), ts)
+        if ts > hour_ago:
+            recent[k][0] += 1
+            recent[k][1] = max(recent[k][1], level)
+    flags = []  # (part, kind, why, base level, flag level)
+    for (part, kind), (n, seen) in sorted(recent.items()):
+        bl = load_baseline(out_dir, part)
+        if bl is None:
+            continue  # no baseline yet for this part: nothing to compare with
+        if kind not in bl:
+            flags.append((part, kind, "new kind", seen, 1))
+        elif n >= SPIKE_MIN and n > SPIKE_X * bl[kind]["p95"]:
+            flags.append((part, kind, "rate spike (%d in 1 h, p95 %s)" % (n, bl[kind]["p95"]), seen, 2))
+    for part, kind in expected:
+        ls = last_seen.get((part, kind))
+        if ls is None or now - ls >= dt.timedelta(hours=QUIET_H):
+            flags.append((part, kind, "gone quiet (%d h)" % QUIET_H, 0, 2))
+    return apply_cap(flags, now, out_dir)
+
+
+def apply_cap(flags, now, out_dir):
+    path = os.path.join(out_dir, "shadow.jsonl")
+    day = now.strftime("%Y-%m-%d")
+    hour = now.strftime("%Y-%m-%dT%H")
+    done, used, noisy = set(), collections.Counter(), set()
+    try:
+        for line in open(path, encoding="utf-8", errors="replace"):
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            if o.get("ts", "")[:10] != day:
+                continue
+            if o.get("kind") == "baseline.noisy":
+                noisy.add(o["part"])
+            elif o.get("capped") is False and o.get("raised") == 2:
+                used[o["part"]] += 1
+            done.add((o.get("part"), o.get("kind"), o.get("why", "")[:8], o.get("ts", "")[:13]))
+    except OSError:
+        pass
+    out = []
+    for part, kind, why, seen, lvl in flags:
+        key = (part, kind, why[:8], hour)
+        if key in done:
+            continue
+        done.add(key)
+        capped = False
+        if lvl == 2 and seen < 2:
+            if used[part] >= DAILY_CAP:
+                lvl, capped = 1, True
+            else:
+                used[part] += 1
+        if capped and part not in noisy:
+            noisy.add(part)
+            out.append({"ts": iso(now), "part": part, "kind": "baseline.noisy", "level": 1,
+                        "why": "baseline noisy: %d level 2 flags today, rest level 1" % DAILY_CAP})
+        out.append({"ts": iso(now), "part": part, "kind": kind, "why": why,
+                    "level": max(lvl, seen), "raised": 2 if lvl == 2 else lvl, "capped": capped,
+                    "mode": "shadow"})
+    return out
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("cmd", choices=["build", "check"])
+    ap.add_argument("files", nargs="*")
+    ap.add_argument("--now", help="ISO time, default: now")
+    ap.add_argument("--out-dir", default=state_dir())
+    ap.add_argument("--expected", help="file of 'PART KIND' lines for gone-quiet")
+    a = ap.parse_args(argv)
+    now = parse_ts(a.now) if a.now else dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+    files = a.files or [os.path.join(state_dir(), n) for n in ("master.jsonl.1", "master.jsonl")]
+    events = list(read_events(files))
+    if a.cmd == "build":
+        parts = build(events, now, a.out_dir)
+        for p in sorted(parts):
+            print("baseline %s: %d kinds" % (p, len(parts[p])))
+        return 0
+    flags = check(events, now, a.out_dir, read_expected(a.expected) if a.expected else [])
+    if flags:
+        os.makedirs(a.out_dir, exist_ok=True)
+        with open(os.path.join(a.out_dir, "shadow.jsonl"), "a") as f:
+            for o in flags:
+                f.write(json.dumps(o, sort_keys=True) + "\n")
+    for o in flags:
+        print("would-flag level %d %s %s: %s" % (o["level"], o["part"], o["kind"], o["why"]))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
