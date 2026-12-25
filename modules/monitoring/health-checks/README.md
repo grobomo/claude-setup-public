@@ -54,6 +54,7 @@ The check `report-jobs-on` (every 1h, `checks/check-report-jobs-on.sh`, #2854) f
 - Read that CSV (#735): `tools/summarize-cpu-load [CSV]` prints rows, time span, and per Claude-session count and tests-running group the average 5-min load, average and max 15-min load, and the share of rows over the limit (`MAX_PER_CPU`, default 2). Test: `tests/test_summarize_cpu_load.sh`.
 - `vpn-snapshot`, every 1h: the WireGuard handshake snapshot (read by the VPN login alert) is under 10 min old.
 - `rca-missing`, every 1h (#523): see above.
+- `job-results`, every 1h (#2870): `checks/check-job-results.py` runs `list-scheduled-jobs.py --json` and fails, one line per job, when a job's newest run failed, it missed a due run in the last 3 h, or an entry of a run's `jobs` list (weekly-report, #2864) failed. Not the timers-overdue check. Test: `tests/test_check_job_results.sh`.
 - `app-port`, every 5m (#530): see restart-app above.
 - `timers-overdue`, every 15m (#520): each user timer from `modules/` last ran at most 2x its period ago (period from the unit file's `OnUnitActiveSec` or `OnCalendar`; 300 s floor). Never-run, disabled and not-judgeable timers are skipped and named in the output. Test: `sh tests/test_check_timers_overdue.sh`.
 
