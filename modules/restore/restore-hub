@@ -156,8 +156,9 @@ def contract_reads(sock, token, repo_hub, man_last):
         if bad:
             raise Exit(3, "contract read %s: %s" % (path, bad))
         out[path] = body
-    evs = out["/events?after=0"]["events"]
-    last = max([e["id"] for e in evs] or [0])
+    # last_id, not the page max: /events returns at most 100 events (#2352, #3037)
+    body = out["/events?after=0"]
+    last = body.get("last_id", max([e["id"] for e in body["events"]] or [0]))
     if last != man_last:  # the event-id compare: the RUNNING hub must agree with the manifest
         raise Exit(3, "event id %d from the hub != manifest %r" % (last, man_last))
     return last
