@@ -1,0 +1,34 @@
+#!/bin/bash
+# Clock user job (#3038, part of #1728): daily run of every harness scenario
+# (tests/harness/run-all-scenarios); one pain signal (kind scenario_red) per
+# red scenario. CI runs a scenario only when its own folder changes, so a
+# scenario made red by a tool change went unseen (decision 0220). Green: no
+# pain. A run that dies with no result line raises one signal for the runner.
+# flock -n keeps two runs from overlapping.
+# RUN_ALL, PAIN_RAISE: tests only.
+here=$(cd "$(dirname "$0")" && pwd)
+r=$(cd "$here/../../.." && pwd)
+run_all=${RUN_ALL:-$r/tests/harness/run-all-scenarios}
+pain=${PAIN_RAISE:-$r/tools/pain-raise}
+mkdir -p "$HOME/.cache"
+exec 9>"$HOME/.cache/red-scenario-check-run.lock"
+flock -n 9 || exit 0
+out=$(mktemp) err=$(mktemp)
+trap 'rm -f "$out" "$err"' EXIT
+"$run_all" >"$out" 2>"$err"
+rc=$?
+raise() {   # raise SUBJECT EVIDENCE
+    python3 -I "$pain" --kind scenario_red --source red-scenario-check \
+        --subject "$1" --severity 2 --evidence "$2" \
+        || echo "red-scenario-check: pain-raise failed for $1" >&2
+}
+n=0
+while read -r word name _; do
+    [ "$word" = FAIL ] || continue
+    n=$((n + 1))
+    raise "$name" "scenario $name is red; run: tests/harness/run-scenario $name. Red output: $(tail -c 600 "$err" | tr '\n' ' ')"
+done <"$out"
+if [ "$rc" != 0 ] && [ "$n" = 0 ]; then
+    raise run-all-scenarios "run-all-scenarios exited $rc with no red scenario: $(tail -c 600 "$err" | tr '\n' ' ')"
+fi
+exit 0
