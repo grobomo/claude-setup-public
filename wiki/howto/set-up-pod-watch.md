@@ -34,7 +34,8 @@ Source: modules/deadman/check-pod-peers (#2803, #2823).
 
 ```
 export POD_SELF=node-a
-python3 -I modules/deadman/check-pod-peers
+python3 -I \
+  modules/deadman/check-pod-peers
 echo $?
 ```
 
