@@ -129,6 +129,9 @@ Top level:
 - `master-log-rules/tokens.json`, `master-log-rules/security-digest.json`: token.expiring 2, token.unknown 1; digest.failed 2, digest.posted 0 (#2988). Test: `tests/test_master_log_rules_tokens_digest.sh`.
 - `master-log-rules/leak.json`: leak scan findings (level 2, subject = repo) and a failed scan (level 3), #2924.
 - `master-log-rules/review-agent.json`: a failed brief (level 2, subject = PR number) and a posted brief (level 1), #2971.
+- `master-log-rules/maintenance.json`: maintenance.failed 2 (#2996).
+- `master-log-rules/hardening.json`: ssh and selinux changes, level 1 (#2996).
+- `master-log-rules/cloud-cert.json`: cert.check-failed 2, cert.expiring 2 (#2996). Test: `tests/test_master_log_rules_maint_hardening_cert.sh`.
 - `tests/`: unit tests of the pain code (`tests/test_master_log_rules.py`).
 - `allowlist.txt`: runbook names the responder may run.
 - `responder.py`: hub client that claims a case and runs its runbook.
