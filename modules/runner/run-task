@@ -28,6 +28,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -90,6 +91,30 @@ def cli_version_problem(claude="claude"):
     if tuple(map(int, m.groups())) < MIN_CLI:
         return "claude %s is below the pin, need %s or newer" % (".".join(m.groups()), need)
     return None
+
+
+REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
+_PD_QUOTED = re.compile(r'"\$\{?CLAUDE_PROJECT_DIR\}?([^"]*)"')
+_PD_BARE = re.compile(r'\$\{?CLAUDE_PROJECT_DIR\}?')
+
+
+def pin_project_dir(node, root=REPO_ROOT):
+    """Replace $CLAUDE_PROJECT_DIR in every hook command with the repo root (#3026).
+
+    The unit runs in the home dir, where claude sets CLAUDE_PROJECT_DIR to
+    the session start dir (code.claude.com/docs/en/hooks), so the role's hook
+    path would not exist. The root is absolute and shell-quoted."""
+    if isinstance(node, dict):
+        return {k: (_pin_cmd(v, root) if k == "command" and isinstance(v, str)
+                    else pin_project_dir(v, root)) for k, v in node.items()}
+    if isinstance(node, list):
+        return [pin_project_dir(v, root) for v in node]
+    return node
+
+
+def _pin_cmd(cmd, root):
+    cmd = _PD_QUOTED.sub(lambda m: shlex.quote(root + m.group(1)), cmd)
+    return _PD_BARE.sub(lambda m: shlex.quote(root), cmd)
 
 
 def load_role(roles_dir, role):
@@ -280,7 +305,7 @@ def run_once(argv, run):
         heartbeat.write_bell(a.run_dir, {"bell": 0, "messages": 0, "task": a.task})
         settings = os.path.join(a.run_dir, "settings.json")
         with open(settings, "w") as f:  # plain-write: one-shot file in a new RUN_DIR
-            json.dump(role.get("settings", {}), f)
+            json.dump(pin_project_dir(role.get("settings", {})), f)
     except OSError as e:
         print("run-task: no RUN_DIR, run not started: %s" % e, file=sys.stderr)
         return 2
