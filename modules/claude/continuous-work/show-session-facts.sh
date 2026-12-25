@@ -284,6 +284,27 @@ if [ -n "$B" ]; then
     printf '%s\n' "$qa" | head -n 10 | cut -c1-100 | sed 's/^/    /'
   fi
 fi
+# #2815: "Manager step from PR" cards in Queued untouched for 24 h+,
+# from the board's saved copy (tools/board cards-v2.json; no gh calls).
+CC=${BOARD_CARDS_CACHE:-${GH_LIMIT_DIR:-$HOME/.local/state/claude-setup/gh-limit}/cards-v2.json}
+[ -f "$CC" ] && timeout 5 python3 -I -c '
+import json, sys, time
+from datetime import datetime
+def ts(v):
+    try: return datetime.fromisoformat(v.replace("Z", "+00:00")).timestamp()
+    except (AttributeError, ValueError): return None
+now, old = time.time(), []
+for c in json.load(open(sys.argv[1])).get("items") or []:
+    t = [x for x in (ts(c.get("updated")), ts(c.get("iu"))) if x]
+    if (c.get("status") == "Queued" and c.get("state") == "OPEN" and c.get("number")
+            and (c.get("title") or "").startswith("Manager step from PR")
+            and t and now - max(t) > 86400):
+        old.append((max(t), c["number"]))
+if old:
+    old.sort()
+    print("- Manager steps waiting: %d (oldest %dd): %s" % (len(old),
+          (now - old[0][0]) // 86400, " ".join("#%d" % n for _, n in old[:8])))
+' "$CC" 2>/dev/null
 # Secretary (wiki/plans/github-secretary.md): GitHub items reach Claude
 # one at a time. No Monitor watch (#72: each 30-min expiry cost a full
 # turn): claude-wake.timer (no AI) wakes an idle Claude, the Stop hook
