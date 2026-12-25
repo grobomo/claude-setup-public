@@ -57,3 +57,5 @@ After an investigation, accept the new state:
 
     cd tests
     sh test_check_repo_fingerprints.sh
+
+Master log (#2976): each check writes a level 0 `check.done` line (repo count), a level 2 `repo.mismatch` line per changed, new or gone repo, and a level 2 `check.failed` line on exit 2. Best effort: a broken `tools/master-log` never changes the exit code.
