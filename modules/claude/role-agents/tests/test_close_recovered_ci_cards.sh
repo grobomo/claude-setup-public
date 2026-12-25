@@ -90,6 +90,9 @@ check("card 7: lint failed in half its runs, so lint must pass too: left",
       and "#7: job lint" in r.stdout)
 check("card 8: unreadable runs -> key middle unit -> verify",
       any(x.startswith("verify 8 --no-test ") for x in b))
+check("exactly cards 1, 5, 8 verified, every other card untouched",
+      sorted(x.split()[:2] for x in b)
+      == [["verify", "1"], ["verify", "5"], ["verify", "8"]])
 s = lines("sec")
 check("one note on #1 with the newest 3 run ids",
       any(x.startswith("say --no-ask o/board#1 ") and "15, 13, 12" in x
