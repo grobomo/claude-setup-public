@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""github-beat (#2828, part of #1728): edit this node's own GitHub
+comment to 'beat NAME AT' after the pod beat.
+
+Config (untracked): POD_GITHUB_BEAT (default
+~/.config/claude-setup/github-beat), one line
+"TOKEN_FILE OWNER/REPO COMMENT_ID", '#' comments. NAME is POD_SELF.
+No config file: exit 0, no call. Any failure: one stderr line, exit 1
+(run it after pod-beat, so it never blocks the peer beat).
+Token reading and HTTP come from channels.py (base DEADMAN_GITHUB_API),
+so a 401/403 carries the same 'check the token' hint (#2822).
+"""
+import json, os, re, sys, time
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import channels  # noqa: E402
+
+
+def config(path):
+    try:
+        lines = open(path).read().splitlines()
+    except FileNotFoundError:
+        return None
+    for ln in lines:
+        p = ln.split("#", 1)[0].split()
+        if p:
+            if (len(p) != 3 or not re.fullmatch(r"[\w.-]+/[\w.-]+", p[1])
+                    or not p[2].isdigit()):
+                raise RuntimeError("bad config line in %s" % path)
+            return p
+    raise RuntimeError("no config line in %s" % path)
+
+
+def main():
+    path = os.environ.get("POD_GITHUB_BEAT") or os.path.expanduser(
+        "~/.config/claude-setup/github-beat")
+    try:
+        cfg = config(path)
+        if cfg is None:
+            return 0
+        token_file, repo, cid = cfg
+        name = os.environ.get("POD_SELF", "")
+        if not re.fullmatch(r"[a-z0-9-]{1,32}", name):
+            raise RuntimeError("POD_SELF missing or bad")
+        token = channels.read_secret(token_file)
+        api = os.environ.get("DEADMAN_GITHUB_API", "https://api.github.com").rstrip("/")
+        hdr = {"Authorization": "Bearer " + token,
+               "Accept": "application/vnd.github+json",
+               "Content-Type": "application/json", "User-Agent": "deadman"}
+        body = json.dumps({"body": "beat %s %d" % (name, int(time.time()))}).encode()
+        channels.http("PATCH", "%s/repos/%s/issues/comments/%s" % (api, repo, cid),
+                      hdr, body, token)
+    except (OSError, RuntimeError) as e:
+        print("github-beat: %s" % e, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
