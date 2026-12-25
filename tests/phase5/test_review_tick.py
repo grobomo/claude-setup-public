@@ -88,6 +88,10 @@ class Tick(unittest.TestCase):
         os.environ["PATH"] = self.gd + ":" + os.environ["PATH"]
         os.environ["FAKE_GH_DIR"] = self.gd
         self.addCleanup(lambda: (os.environ.clear(), os.environ.update(self.old_env)))
+        self.rd = os.path.join(self.d, "reviews")
+        os.makedirs(self.rd)
+        os.environ["REVIEW_DIR"] = self.rd
+        os.environ.pop("STATE_DIR", None)
         A, B, C, D, E = ("a" * 40, "b" * 40, "c" * 40, "d" * 40, "e" * 40)
         self.sha = dict(zip("ABCDE", (A, B, C, D, E)))
         views = {
@@ -163,6 +167,124 @@ class Tick(unittest.TestCase):
             self.assertEqual(line.split()[2:4], ["-R", "o/r"], line)
         with self.assertRaises(ValueError):
             rt.gh_json(["pr", "list"], None)
+
+    # --- #3074: .ok files, send-back comments, merged PRs, capped heads
+    def put(self, n, v):
+        with open(os.path.join(self.gd, "view-%d.json" % n), "w") as f:
+            json.dump(v, f)
+        with open(os.path.join(self.gd, "list.json")) as f:
+            lst = json.load(f)
+        lst = [x for x in lst if x["number"] != n]
+        lst.append({"number": n, "state": v.pop("_state", "OPEN"),
+                    "closedAt": v.pop("_closed", None)})
+        with open(os.path.join(self.gd, "list.json"), "w") as f:
+            json.dump(lst, f)
+
+    def only(self, *keep):
+        with open(os.path.join(self.gd, "list.json"), "w") as f:
+            json.dump([], f)
+
+    def run_one(self, n, v, login="mgr"):
+        self.only()
+        self.put(n, v)
+        self.switch("shadow")
+        prs, rev = rt.read_github(login, rt.gh_json, "o/r", NOW, self.state)
+        return prs, rev
+
+    def ok_file(self, n, sha, t=NOW - 600):
+        f = os.path.join(self.rd, "pr-%d-%s.ok" % (n, sha[:12]))
+        open(f, "w").close()
+        os.utime(f, (t, t))
+
+    def cview(self, sha, comments, **kw):
+        v = view(sha, [], **kw)
+        v["comments"] = comments
+        v["commits"] = [{"oid": sha, "committedDate": iso(NOW - 3000)}]
+        return v
+
+    def test_ok_file_for_head_is_ok(self):
+        sha = "1" * 40
+        self.ok_file(7, sha)
+        _, rev = self.run_one(7, self.cview(sha, []))
+        self.assertEqual([(r["verdict"], r["sha"], r["at"]) for r in rev], [("ok", sha, NOW - 600)])
+
+    def test_ok_file_for_other_head_is_nothing(self):
+        self.ok_file(7, "2" * 40)
+        _, rev = self.run_one(7, self.cview("1" * 40, []))
+        self.assertEqual(rev, [])
+
+    def test_send_back_after_head_commit_is_changes(self):
+        sha = "1" * 40
+        c = [{"author": {"login": "mgr"}, "createdAt": iso(NOW - 1000),
+              "body": "[claude] review: changes\nfix x"}]
+        _, rev = self.run_one(7, self.cview(sha, c))
+        self.assertEqual([(r["verdict"], r["sha"]) for r in rev], [("changes", sha)])
+
+    def test_send_back_picks_commit_before_comment(self):
+        a, b = "1" * 40, "2" * 40
+        v = self.cview(b, [{"author": {"login": "mgr"}, "createdAt": iso(NOW - 2000),
+                            "body": "<!-- manager: changes -->"}])
+        v["commits"] = [{"oid": a, "committedDate": iso(NOW - 3000)},
+                        {"oid": b, "committedDate": iso(NOW - 1000)}]
+        _, rev = self.run_one(7, v)
+        self.assertEqual([(r["verdict"], r["sha"]) for r in rev], [("changes", a)])
+
+    def test_fixed_comment_and_other_author_are_nothing(self):
+        sha = "1" * 40
+        c = [{"author": {"login": "mgr"}, "createdAt": iso(NOW - 1000),
+              "body": "Fixed [claude] review: changes"},
+             {"author": {"login": "worker"}, "createdAt": iso(NOW - 900),
+              "body": "[claude] review: changes"}]
+        _, rev = self.run_one(7, self.cview(sha, c))
+        self.assertEqual(rev, [])
+
+    def test_commented_review_alone_is_nothing(self):
+        sha = "1" * 40
+        v = self.cview(sha, [])
+        v["reviews"] = [review("COMMENTED", sha)]
+        _, rev = self.run_one(7, v)
+        self.assertEqual(rev, [])
+
+    def test_merged_1h_ago_with_ok_is_compared(self):
+        sha = "1" * 40
+        self.ok_file(7, sha)
+        v = self.cview(sha, [])
+        v["_state"], v["_closed"] = "MERGED", iso(NOW - 3600)
+        self.only()
+        self.put(7, v)
+        self.switch("shadow")
+        rows = self.tick()
+        self.assertEqual({r["key"]: r["class"] for r in rows}, {"7@" + sha: "missing"})
+
+    def test_merged_long_ago_is_skipped(self):
+        sha = "1" * 40
+        self.ok_file(7, sha)
+        v = self.cview(sha, [])
+        v["_state"], v["_closed"] = "MERGED", iso(NOW - 4 * 3600)
+        prs, _ = self.run_one(7, v)
+        self.assertEqual(prs, [])
+
+    def test_capped_head_gives_no_row(self):
+        sha = "1" * 40
+        self.ok_file(7, sha)
+        os.makedirs(os.path.join(self.state, "review-agent"))
+        with open(os.path.join(self.state, "review-agent", "capped.jsonl"), "w") as f:
+            f.write(json.dumps({"sha": sha}) + "\nnot json\n")
+        self.only()
+        self.put(7, self.cview(sha, []))
+        self.switch("shadow")
+        self.assertEqual(self.tick(), [])
+
+    def test_no_capped_file_is_none_capped(self):
+        self.assertEqual(rt.capped_heads(self.state), set())
+
+    def test_send_back_rule_matches_route_prs(self):
+        with open(os.path.join(ROOT, "tools", "route-prs")) as f:
+            src = f.read()
+        self.assertIn('MARKER = "%s"' % rt.MARKER, src)
+        for p in rt.PREFIXES:
+            self.assertIn('"%s"' % p, src)
+        self.assertIn("PREFIXES = (" + ", ".join('"%s"' % p for p in rt.PREFIXES) + ")", src)
 
     def test_main_without_repo_exits_nonzero(self):
         os.environ.pop("PHASE5_PR_REPO", None)

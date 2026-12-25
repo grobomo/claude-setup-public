@@ -8,7 +8,9 @@ Inputs (lists of dicts):
   prs      {"pr": 7, "sha": "abc", "tier": "S", "ci_green_at": epoch}
   verdicts {"pr": 7, "sha": "abc", "verdict": "ok"|"changes", "at": epoch}
   reviews  {"pr": 7, "sha": "abc", "verdict": "ok"|"changes", "at": epoch}
-           the manager's review, with the commit it was made on.
+           the manager's answer with the commit it was made on: a PR review,
+           an approve-pr .ok file, or an owner send-back comment (#3074;
+           modules/phase5/review_tick.py reads them).
 Classes (rebuild-phase-5.md, "Shadow compares"):
   unsafe   new ok, manager changes
   differs  new changes, manager ok (over-strict; allowed within the bar)
