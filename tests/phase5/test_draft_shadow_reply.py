@@ -23,7 +23,7 @@ class Draft(unittest.TestCase):
         with open(p, "w") as f:
             f.write("#!/usr/bin/env python3\nimport json,sys\n"
                     "json.dump(sys.argv, open(%r,'w'))\n" % self.argv)
-            f.write("print('Thanks, fixed.')\n" if code == 0 else "sys.exit(%d)\n" % code)
+            f.write("print('ACTION: reply')\nprint('Thanks, fixed.')\n" if code == 0 else "sys.exit(%d)\n" % code)
         os.chmod(p, 0o755)
 
     def run_tool(self, text="hello"):
@@ -35,7 +35,7 @@ class Draft(unittest.TestCase):
     def test_draft_on_stdout(self):
         self.fake(0)
         r = self.run_tool()
-        self.assertEqual((r.returncode, r.stdout), (0, "Thanks, fixed.\n"))
+        self.assertEqual((r.returncode, r.stdout), (0, "ACTION: reply\nThanks, fixed.\n"))
 
     def slow_fake(self, secs):
         p = os.path.join(self.d, "claude")
@@ -92,6 +92,30 @@ class Draft(unittest.TestCase):
         self.assertIn("Never run gh", prompt)
         self.assertIn("please look", prompt)
         self.assertNotIn("gh ", " ".join(a[:a.index("-p")]))
+
+    def fake_out(self, body):
+        p = os.path.join(self.d, "claude")
+        with open(p, "w") as f:
+            f.write("#!/bin/bash\ncat <<'EOT'\n%s\nEOT\n" % body)
+        os.chmod(p, 0o755)
+
+    def test_defer_kind_printed_first_unchecked(self):
+        self.fake_out("ACTION: defer\nlater")
+        r = self.run_tool()  # check cmd is /bin/true; a defer is not checked
+        self.assertEqual((r.returncode, r.stdout), (0, "ACTION: defer\nlater\n"))
+
+    def test_bad_action_word_fails_with_one_line(self):
+        self.fake_out("ACTION: shout\nhi")
+        r = self.run_tool()
+        self.assertEqual((r.returncode, r.stdout), (1, ""))
+        errs = [x for x in r.stderr.splitlines() if not x.startswith("draft time")]
+        self.assertEqual(errs, ["draft-shadow-reply: bad ACTION word (shout)"])
+
+    def test_missing_action_line_fails(self):
+        self.fake_out("just text")
+        r = self.run_tool()
+        self.assertEqual((r.returncode, r.stdout), (1, ""))
+        self.assertIn("first line is not ACTION: KIND", r.stderr)
 
 
 if __name__ == "__main__":

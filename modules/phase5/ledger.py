@@ -118,7 +118,7 @@ class ShadowOutbox:
                 raise ValueError("bad key part: %r" % (part,))
         return os.path.join(self.dir, "%s__%s.json" % (task, step))
 
-    def send(self, task, step, text, post=None):
+    def send(self, task, step, text, post=None, kind=None):
         """Record a draft. Returns "recorded" or "already"."""
         if post is not None:
             raise ShadowRefused("shadow outbox refuses a real gh write")
@@ -128,7 +128,10 @@ class ShadowOutbox:
             return "already"
         tmp = path + ".tmp"
         with open(tmp, "w") as f:
-            json.dump({"task": task, "step": step, "text": text}, f)
+            d = {"task": task, "step": step, "text": text}
+            if kind:  # the drafter's action kind (#3005)
+                d["kind"] = kind
+            json.dump(d, f)
         os.replace(tmp, path)
         return "recorded"
 

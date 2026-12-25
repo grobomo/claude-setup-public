@@ -4,6 +4,7 @@ Env SHADOW_TICK_PATH points at a mutant copy (tools/run-mutation)."""
 import contextlib
 import importlib.util
 import io
+import json
 import os
 import sqlite3
 import shutil
@@ -81,6 +82,25 @@ class Tick(unittest.TestCase):
 
     def tick(self):
         return st.tick(self.hub, self.db, self.box, NOW, self.state)
+
+    def drafter(self, out):
+        with open(os.environ["PHASE5_DRAFT_CMD"], "w") as f:
+            f.write("#!/bin/sh\n%s\n" % out)
+
+    def test_drafter_kind_is_kept_and_compared(self):  # #3005
+        self.switch("shadow")
+        self.drafter("printf 'ACTION: defer\\nlater\\n'")
+        rows = self.tick()  # item 7: the manager replied
+        self.assertEqual(rows[0]["class"], "differs")
+        self.assertEqual(rows[0]["new"]["kind"], "defer")
+        with open(os.path.join(self.box, os.listdir(self.box)[0])) as f:
+            d = json.load(f)
+        self.assertEqual((d["kind"], d["text"]), ("defer", "later"))
+
+    def test_drafter_reply_kind_matches(self):  # #3005
+        self.switch("shadow")
+        self.drafter("printf 'ACTION: reply\\nDone.\\n'")
+        self.assertEqual(self.tick()[0]["class"], "match")
 
     def test_old_does_nothing(self):
         self.switch("old")
