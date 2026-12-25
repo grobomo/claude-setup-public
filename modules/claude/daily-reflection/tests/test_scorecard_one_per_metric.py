@@ -1,9 +1,10 @@
 #!/usr/bin/python3 -I
 """#3001: one open scorecard card per metric. Fake board, fake say."""
-import importlib.util, json, os, sys, tempfile, types
+import atexit, importlib.util, json, os, shutil, sys, tempfile, types
 
 D = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 T = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, T, True)
 os.environ["STATE_DIR"] = os.path.join(T, "state")
 os.environ["CLAIM_GATE_HOOK"] = "/nonexistent"
 spec = importlib.util.spec_from_file_location(
