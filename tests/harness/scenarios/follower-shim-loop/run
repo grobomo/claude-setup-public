@@ -1,0 +1,72 @@
+#!/bin/bash
+# follower-shim-loop (#3028, plan rebuild-phase-5 Pair 3, step 15). A card goes
+# Queued, Now, Verify, Done on the hub. The real sync shim makes each board move
+# (fake board); after each move the real board follower sees the new column and
+# a label and runs a pass. builds=new: the hub gets no board.update for column
+# or labels (no board.update at all). builds=old: the follower records them.
+# Env from run-scenario: REPO, HUB_SOCK.
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+for builds in new old; do
+  python3 -I - "$REPO" "$HUB_SOCK" "$builds" "$T/st-$builds" <<'PY' || exit 1
+import json, os, sys
+repo, sock, builds, st = sys.argv[1:5]
+os.environ["CUTOVER_STATE"] = st
+os.makedirs(st + "/cutover")
+open(st + "/cutover/builds", "w").write(builds + "\n")
+for p in ("tests/harness", "modules/ingest", "modules/sync", "modules/cutover"):
+    sys.path.insert(0, os.path.join(repo, p))
+import hubclient, follow, shim
+card = 7 if builds == "new" else 8
+def hub(m, path, b=None):
+    s, o = hubclient.call(sock, m, path, b)
+    assert s < 300, (m, path, s, o)
+    return o
+t = hub("POST", "/tasks", {"title": "card", "payload": {"board_card": card, "verify": True, "column": "Queued", "labels": ["P1"],
+                                         "priority": "P1", "pr": None, "updated_at": "2026-12-21T09:00:00Z"}})
+tid = t.get("id") or t["task"]["id"]
+board = {"column": "Queued", "labels": ["P1"]}
+def raw(n):
+    return {"number": card, "title": "card", "state": "open", "labels": board["labels"],
+            "column": board["column"], "updated_at": "2026-12-21T%02d:00:00Z" % (9 + n), "created_at": "2026-12-20T00:00:00Z"}
+assert follow.apply(sock, [follow.card_of(raw(0))]) == []  # day-1 import: nothing differs
+def move(c, col):
+    board["column"] = col
+    board["labels"] = board["labels"] + ["moved-" + col.lower()]
+    return True
+after, n = 0, 0
+def step(final=False):
+    global after, n
+    evs = hub("GET", "/events?after=%d" % (0 if final else after))["events"]
+    if final:  # the same completion again, as an event the shim has not seen, for a task with no verify flag
+        evs = [dict(e, id=e["id"] + 1000) for e in evs if e["type"] == "task.completed"]
+    def get(i):
+        if not i:
+            return None
+        t = hub("GET", "/tasks/" + i)
+        return dict(t, payload={"board_card": card}) if final else t
+    shim.process(evs, get, move, lambda p: shim.cutover.is_new(p, st), st)
+    after = max([after] + [e["id"] for e in evs if e["id"] < 1000])
+    n += 1
+    if builds == "old":  # the shim is off: the old router moves the card on the board
+        move(card, ("Queued", "Now", "Verify", "Done")[n - 1])
+    follow.apply(sock, [follow.card_of(raw(n))])
+step()  # task.created: Queued
+lease = hub("POST", "/tasks/%s/claim" % tid, {"ttl": 600})
+step()  # Now
+lid = lease["id"]
+hub("POST", "/leases/%s/complete" % lid, {"result": {}})
+step()  # Verify (payload verify true)
+step(final=True)  # Done
+if board["column"] != "Done" and builds == "new":
+    print("FAIL: shim did not reach Done, column is", board["column"]); sys.exit(1)
+j = hub("GET", "/journal?task=%s" % tid)["entries"]
+bu = [e for e in j if e["type"] == "board.update"]
+rec = [e for e in bu if "column" in e["body"] or "labels" in e["body"]]
+print("%s: board column %s, %d board.update, %d with column/labels" % (builds, board["column"], len(bu), len(rec)))
+if builds == "new" and bu:
+    print("FAIL: builds=new but the follower recorded:", bu); sys.exit(1)
+if builds == "old" and not rec:
+    print("FAIL: builds=old but the follower recorded nothing"); sys.exit(1)
+PY
+done
+echo "PASS follower-shim-loop"

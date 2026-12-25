@@ -19,11 +19,15 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from import_board import HubError, call  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cutover"))
+import cutover  # noqa: E402
 
 MAX_PASSES = 5
 PAGE = 100
 FIELDS = ("title", "column", "labels", "priority", "pr")
 PRIO = ("P0", "P1", "P2", "P3")
+PAIR = "builds"
+HUB_OWNED = ("column", "labels")  # the hub owns these once builds is new (#3028)
 
 
 class Churn(Exception):
@@ -105,9 +109,14 @@ def hub_view(sock):
     return out
 
 
-def apply(sock, cards, view=None):
-    """Import or update cards. Returns the numbers that changed the hub (new or updated)."""
+def apply(sock, cards, view=None, is_new=None):
+    """Import or update cards. Returns the numbers that changed the hub (new or updated).
+    Once pair `builds` is new (read as modules/sync/shim.py reads it, cutover.is_new) the
+    hub is the source of column and labels: a known card's changes to them are skipped, so
+    the shim's own board moves are never re-imported (#3028, plan rebuild-phase-5 Pair 3).
+    A new card is still imported whole. Read once per pass."""
     view = hub_view(sock) if view is None else view
+    hub_owns = cutover.is_new(PAIR) if is_new is None else is_new
     done = []
     for c in cards:
         v = view.get(c["number"])
@@ -120,7 +129,7 @@ def apply(sock, cards, view=None):
             call(sock, "POST", "/tasks", {"title": c["title"], "payload": p})
             done.append(c["number"])
             continue
-        body = {k: c[k] for k in FIELDS if v.get(k) != c[k]}
+        body = {k: c[k] for k in FIELDS if v.get(k) != c[k] and not (hub_owns and k in HUB_OWNED)}
         if closed != v["closed"]:
             body["closed"] = closed
         if body:

@@ -22,6 +22,8 @@ import verify  # noqa: E402
 
 os.environ["HUB_AGENT_TOKEN"] = "0a0b0c"  # the account token the clients send (#2686)
 T0 = "2026-12-21T10:00:00Z"
+# the switch is read from a temp state dir, never the live one (#3028); absent = old
+os.environ["CUTOVER_STATE"] = tempfile.mkdtemp()
 
 
 def card(n, labels=("P1",), u="2026-12-21T09:00:00Z", state="open", title=None):
@@ -166,6 +168,45 @@ class T(unittest.TestCase):
         follow.apply(self.sock, follow.read_board("R", None, bd))
         self.assertEqual(verify.verify(self.sock, "R", T0, reader=lambda r: follow.read_board(r, None, bd),
                                        log=self.lines.append), [])
+
+    # --- #3028: builds new: the hub owns column and labels ---
+    def set_builds(self, v):
+        d = os.path.join(os.environ["CUTOVER_STATE"], "cutover")
+        os.makedirs(d, exist_ok=True)
+        p = os.path.join(d, "builds")
+        with open(p, "w") as f:
+            f.write(v + "\n")
+        self.addCleanup(os.remove, p)
+
+    def moved_tick(self, builds):
+        bd = self.fake_tools([self.raw(1, "2026-12-21T09:00:00Z")], {1: "Now"})
+        follow.apply(self.sock, follow.read_board("R", None, bd))
+        self.set_builds(builds)
+        bd = self.fake_tools([self.raw(1, "2026-12-21T11:00:00Z", ("P1", "extra"))], {1: "Verify"})
+        st = os.path.join(self.tmp, "st3028-" + builds)
+        with open(st, "w") as f:
+            f.write(T0 + "\n")
+        self.tick(bd, st)
+        return follow.hub_view(self.sock)[1]
+
+    def test_builds_old_follower_records_column_and_labels(self):
+        v = self.moved_tick("old")
+        self.assertEqual((v["column"], v["labels"]), ("Verify", ["P1", "extra"]))
+
+    def test_builds_new_follower_skips_column_and_labels(self):
+        v = self.moved_tick("new")
+        self.assertEqual((v["column"], v["labels"]), ("Now", ["P1"]))
+
+    def test_builds_new_still_imports_a_new_card_whole_and_takes_title(self):
+        self.set_builds("new")
+        bd = self.fake_tools([self.raw(5, "2026-12-21T09:00:00Z")], {5: "Queued"})
+        follow.apply(self.sock, follow.read_board("R", None, bd))
+        self.assertEqual(self.hub_col(5), "Queued")
+        c = self.raw(5, "2026-12-21T11:00:00Z")
+        c["title"] = "renamed"
+        follow.apply(self.sock, [follow.card_of(dict(c, column="Done"))])
+        v = follow.hub_view(self.sock)[5]
+        self.assertEqual((v["title"], v["column"]), ("renamed", "Queued"))
 
 
 if __name__ == "__main__":
