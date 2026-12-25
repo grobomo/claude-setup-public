@@ -48,7 +48,7 @@ List every part all watch group nodes share where one failure silences the whole
 - What fails: the hub stops or the clock file is stale or wrong, so no tick runs and no ping or beat is sent.
 - What the group sees: on the main host the tick exits 1 and `OnFailure=` runs `clock-failed` (modules/clock/README.md). Peers see missing pings after 35 min and alert; that is the designed answer. A clock that jumps forward makes every peer look stale at once (false alarm); a clock stuck in the past hides a real outage.
 - Owner: worker (code), manager (units).
-- Fix: `group-beat` stamps with the local `time.time()`, and the receiver stores its own local `at` as well as the sender's `from_at` (modules/deadman/deadman-record), so the receiver judges age on its own clock, not the hub's. the watch group check does: `last_beat` reads only the stored `at`, never `from_at` (modules/deadman/deadman-check, `last_beat`). Accepted risk: a node whose local clock is wrong still misjudges; chrony is the host's job.
+- Fix: `group-beat` stamps with the local `time.time()`, and the receiver stores its own local `at` as well as the sender's `from_at` (modules/deadman/deadman-record), so the receiver judges age on its own clock, not the hub's. The watch group check does: `last_beat` reads only the stored `at`, never `from_at` (modules/deadman/deadman-check, `last_beat`). Accepted risk: a node whose local clock is wrong still misjudges; chrony is the host's job.
 
 ### 6. A node whose own network is down
 - Part: each node's own uplink.
@@ -76,7 +76,7 @@ List every part all watch group nodes share where one failure silences the whole
 ### 9. The checker itself
 - Part: the timer that runs `deadman-check` each minute on every node (modules/deadman/README.md, interface table).
 - What fails: the timer or service is stopped or failing.
-- What the group sees: the node stops alerting for others and stops pushing `vps-ok`, so the main host's `vps-alive` returns 1 after 35 min (modules/deadman/README.md). In a pod, each peer's check watching this node is the cover.
+- What the group sees: the node stops alerting for others and stops pushing `vps-ok`, so the main host's `vps-alive` returns 1 after 35 min (modules/deadman/README.md). In a watch group, each peer's check watching this node is the cover.
 - Owner: manager (units), worker (tests).
 - Fix: every node is both beater and checker, so a dead checker is seen through its missing beat, as long as the beat sender is a separate unit from the checker. Accepted risk: if both run from one unit, one failure takes both; keep them apart.
 - Tested: by tests/deadman/test_pod_three_nodes_drill.py (#2821). Node c stops beating: after 35 min exactly one live node (the first in file order, never the main host) alerts once, and c recovers once on its next beat. Then node a's checker stops while its beat goes on: no alert about a or b.
