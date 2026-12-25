@@ -70,26 +70,9 @@ POD_SELF=node-a
 POD_BEAT=/nonexistent
 ```
 
-Beat unit, a oneshot with its own timer (draft; pattern of the checker's units, adjust paths):
+Beat unit: copy modules/deadman/pod-beat.service.draft and modules/deadman/pod-beat.timer.draft to `~/.config/systemd/user/` as `pod-beat.service` and `pod-beat.timer` (drop `.draft`). The service is a oneshot that reads `~/.config/claude-setup/pod-beat.env` (`POD_SELF`, `POD_PEERS`, `POD_SSH`, step 1 and 2); the timer beats every 5 minutes. Test: tests/deadman/test_pod_beat_units.sh.
 
-```
-[Service]
-Type=oneshot
-Environment=POD_SELF=node-a
-Environment="POD_SSH=ssh \
--i %h/.ssh/pod-beat"
-WorkingDirectory=\
-  %h/claude-setup/modules/deadman
-ExecStart=/usr/bin/python3 -I pod-beat
-```
-
-```
-[Timer]
-OnBootSec=1min
-OnUnitActiveSec=1min
-```
-
-Install both as user units, then:
+Then:
 
 ```
 systemctl --user daemon-reload
