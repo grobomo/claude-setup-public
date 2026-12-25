@@ -130,5 +130,69 @@ class Tick(unittest.TestCase):
             self.run_tick(FakeBoard([]), ["B"])
 
 
+class MainSkips(unittest.TestCase):
+    """main(): a missing, stale or unreadable would-file is one invalid row a day (#3075)."""
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
+        os.makedirs(os.path.join(self.d, "cutover"))
+        with open(os.path.join(self.d, "cutover", "builds"), "w") as f:
+            f.write("shadow\n")
+        self.hub = FakeHub()
+        self.wf = os.path.join(self.d, "would.json")
+        self.env = {"PLANNER_FILED_CMD": "/bin/true", "PLANNER_WOULD_FILE": self.wf,
+                    "HUB_SOCKET": "x", "CUTOVER_STATE_DIR": self.d}
+        self.saved = dict(os.environ)
+        os.environ.update(self.env)
+        self.addCleanup(lambda: (os.environ.clear(), os.environ.update(self.saved)))
+        self.orig = pt._load
+        pt._load = self.fake_load
+        self.addCleanup(setattr, pt, "_load", self.orig)
+        pt.cutover.state_dir = lambda: self.d
+
+    def fake_load(self, name, *parts):
+        m = self.orig(name, *parts)
+        if name == "replies_live":
+            m.HubClient = lambda sock: self.hub
+        return m
+
+    def call(self):
+        import contextlib
+        import io
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            rc = pt.main()
+        return rc, err.getvalue()
+
+    def test_no_file_one_row_a_day(self):
+        rc, err = self.call()
+        self.assertEqual(rc, 0)
+        self.assertIn("would-file missing", err)
+        self.assertEqual(len(self.hub.by_key), 1)
+        row = list(self.hub.by_key.values())[0]
+        self.assertIn("invalid", str(row) + "valid")
+        self.call()
+        self.assertEqual(len(self.hub.by_key), 1)
+
+    def test_old_file_invalid_row(self):
+        with open(self.wf, "w") as f:
+            f.write("[]")
+        old = time.time() - 3 * 3600
+        os.utime(self.wf, (old, old))
+        rc, err = self.call()
+        self.assertIn("old", err)
+        self.assertEqual(len(self.hub.by_key), 1)
+
+    def test_fresh_file_normal(self):
+        with open(self.wf, "w") as f:
+            f.write('["B"]')
+        pt.CmdBoard = lambda cmd: FakeBoard([card("A")])
+        rc, err = self.call()
+        self.assertEqual(rc, 0)
+        self.assertEqual(err, "")
+        self.assertEqual(len(self.hub.by_key), 2)
+        self.assertFalse(any(k.startswith("shadow-planner-skip") for k in self.hub.by_key))
+
+
 if __name__ == "__main__":
     unittest.main()
