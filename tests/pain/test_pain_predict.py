@@ -88,7 +88,8 @@ class Predict(unittest.TestCase):
         c = json.load(open(os.path.join(ROOT, "modules", "pain", "catalog.json")))
         self.assertEqual(c["predict"]["merged_prs"], {"floor": 1, "spread_lo": 0.5, "spread_hi": 10})
         rules = json.load(open(os.path.join(ROOT, "modules", "pain", "master-log-rules", "pain.json")))
-        self.assertIn("predict.merged_prs", [r["kind"] for r in rules["rules"]])
+        mine = [r for r in rules["rules"] if r["kind"] == "predict.merged_prs"]
+        self.assertEqual([r["level"] for r in mine], [0])  # writer sends 1, rule drops to 0
 
 
 if __name__ == "__main__":

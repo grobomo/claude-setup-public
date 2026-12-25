@@ -10,7 +10,9 @@ never zero. holt.expected then gives the forecast, never below the floor.
 floor, spread_lo, spread_hi come from catalog.json "predict.<signal>".
 No floor: exit 2, one stderr line, nothing written.
 Writes one line via $MASTER_LOG_CMD (default tools/master-log): part pain,
-kind predict.<signal>, level 1 (the pain.json rule gives the kind level 0, so it is dropped), subject = day. Test knob: PAIN_CATALOG.
+kind predict.<signal>, subject = day. The level is 1: master-log drops a
+level 0 add, so the pain.json rule gives the kind level 0 instead (#2977).
+Test knob: PAIN_CATALOG.
 """
 import argparse, json, os, subprocess, sys
 
