@@ -1,0 +1,38 @@
+#!/bin/bash
+# Scenario retired-gone (#3029, plan rebuild-phase-5 "How each exit test runs"):
+# after a delete PR, tools/check-retired-pair fails while any named part is
+# still in an installer list, a unit file or a timer, or $STATE/cutover/PAIR
+# is not `retired`; it passes once they are gone. It deletes nothing.
+# Env from run-scenario: REPO. CHECK=path overrides the tool (mutation).
+fail() { echo "FAIL: $*"; exit 1; }
+D=${REPO:-$(cd "$(dirname "$0")/../../../.." && pwd)}
+CHECK=${CHECK:-$D/tools/check-retired-pair}
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+R=$T/root; S=$T/state
+L=$R/modules/claude/continuous-work/install-continuous-work.sh
+mkdir -p "$R/modules/claude/continuous-work" "$R/modules/clock/user-jobs-fast.d" "$S/cutover"
+printf 'builds claude-route-now\nbuilds claude-wake\n' >"$T/parts"
+check() {
+  python3 -I "$CHECK" builds --root "$R" --state "$S" --parts-file "$T/parts" 2>&1; }
+ok() { check >"$T/out"; }
+# before the delete PR: everything still there, word not retired
+echo "install claude-route-now.timer claude-wake.timer" >"$L"
+touch "$R/modules/claude/continuous-work/claude-wake.timer" "$R/modules/clock/user-jobs-fast.d/claude-route-now"
+echo new >"$S/cutover/builds"
+ok && fail "passed with parts still there"
+grep -q "claude-route-now still named in installer list" "$T/out" || fail "no installer-list line: $(cat "$T/out")"
+grep -q "claude-wake still exists" "$T/out" || fail "no unit-file line"
+grep -q "not retired" "$T/out" || fail "no word line"
+# one at a time: each alone must fail the check
+echo retired >"$S/cutover/builds"; : >"$L"
+rm "$R/modules/claude/continuous-work/claude-wake.timer" "$R/modules/clock/user-jobs-fast.d/claude-route-now"
+ok || fail "clean tree failed: $(cat "$T/out")"
+echo "claude-wake.timer" >"$L";                                    ok && fail "installer list alone passed"; : >"$L"
+touch "$R/modules/claude/continuous-work/claude-wake.service";     ok && fail "unit file alone passed"
+rm "$R/modules/claude/continuous-work/claude-wake.service"
+touch "$R/modules/clock/user-jobs-fast.d/claude-route-now.json";   ok && fail "clock job alone passed"
+rm "$R/modules/clock/user-jobs-fast.d/claude-route-now.json"
+echo old >"$S/cutover/builds";                                     ok && fail "word old passed"
+echo retired >"$S/cutover/builds"
+ok || fail "pass after cleanup failed: $(cat "$T/out")"
+echo "PASS retired-gone"

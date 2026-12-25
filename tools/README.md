@@ -87,6 +87,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `create-group-beat-comments`: make the group-watch beat comments, one per node (#2838)
 - `cut-release`: plan or tag a release
 - `cutover`: read or flip the per-pair cut-over switch
+- `check-retired-pair`: read-only check after a delete PR (#3029): fails if a named part of a pair (modules/cutover/retired-parts.txt) is still in an installer list or a file, or `$STATE/cutover/PAIR` is not `retired`. Never deletes. `tools/check-retired-pair builds`.
 - `deadline`: add, finish and list manager deadlines; tick sends alerts
 - `deploy-main`: apply merged main to the live tree, or roll back
 - `desk-quickfix`: the quick fixes the live issue desk may run
