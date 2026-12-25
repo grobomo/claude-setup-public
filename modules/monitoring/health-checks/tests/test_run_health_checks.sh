@@ -561,8 +561,8 @@ check("23 non-executable script: 'not executable: noexec.sh'",
 # from ~/.local/bin; the clock job passes that PATH to its unit.
 job = open(os.path.join(d, "../../clock/user-jobs-fast.d/run-health-checks")).read()
 want = 'export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"'
-check("29 clock job sets PATH with ~/.local/bin and passes it (-E)",
-      job.count(want) == 1 and '-E "PATH=$PATH"' in job, job[:200])
+check("29 clock job sets PATH with ~/.local/bin and passes it (--setenv=PATH)",
+      job.count(want) == 1 and "--setenv=PATH" in job, job[:200])
 
 # 24-26 per-check timeout (#532): TIMEOUT=N in ARGS.
 def listing(env_timeout=None):
