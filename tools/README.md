@@ -106,6 +106,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `file-standing-card`: file the first due standing job as a card
 - `file-ux-walk-card`: open one "UX walk due" manager card
 - `fill-pain-inputs`: shared writer for the pain sensor input files
+- `verify-pain-chain`: read-only check that each line of the pain scorer chain.log links to the one before; exit 0 ok, 1 broken (names the first bad line), 2 missing file (#3136)
 - `run-pain-detectors`: run every pain sensor once; read-only unless PAIN_DETECT_LIVE=1
 - `find-ci-flake`: is this red CI job a known flake
 - `find-relevant-notes`: find lessons and decisions that fit a text
