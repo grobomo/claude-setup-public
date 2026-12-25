@@ -1,0 +1,15 @@
+#!/bin/bash
+# Clock user job (#2950, part of #1728): daily root-copy drift check.
+# Runs modules/monitoring/root-copy-drift/check-root-copy-drift
+# (read-only) and, when files lag origin/main, writes one level 2
+# master-log line that names them (names only, never content).
+here=$(cd "$(dirname "$0")" && pwd)
+r=$(cd "$here/../../.." && pwd)
+out=$(bash "$r/modules/monitoring/root-copy-drift/check-root-copy-drift") && exit 0
+rc=$?
+[ "$rc" = 2 ] || exit "$rc"
+names=$(printf '%s\n' "$out" | sed -n 's/^LAG //p' | tr '\n' ' ')
+n=$(printf '%s\n' "$out" | grep -c '^LAG ')
+# MASTER_LOG_CMD: tests only
+"${MASTER_LOG_CMD:-$r/tools/master-log}" add resources root.drift 2 root-copies \
+  "$n root copies lag main: ${names:0:150}" >/dev/null 2>&1 || true

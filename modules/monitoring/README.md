@@ -12,6 +12,7 @@ Watchers that run on the server by timer: disk, health checks, logins, leaks, to
 - `leak-scan/`: daily leak scan of every repo Claude owns, all branches.
 - `repo-fingerprints/`: daily fingerprint of the account's old repos (refs via the API, no clone); a change opens a card.
 - `review-rcas/`: weekly `claude -p` review of `wiki/rca/`; a repeated class becomes a process-change card (#524).
+- `root-copy-drift/`: read-only daily check (clock job `root-copy-drift`) that root copies lag main: files under /opt/claude-setup, plus units in /etc/systemd/system with a unique name in main, compared by git blob hash with origin/main. Exit 2 and a level 2 master-log line naming the files (no content) when any lag; skip rendered units in `ignore.list` (#2950).
 - `scheduled-jobs/`: lists every systemd timer, grouped by cadence, failed first (#193).
 - `security-checks/`: one daily timer runs the folded security jobs under one lock (`run-security-checks.sh`, #1863).
 - `security-digest/`: daily security summary (SSH logins and more) posted to a private issue.

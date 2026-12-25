@@ -77,8 +77,9 @@ daily 00:00
   - `checks`, `checks_error` (#536),
     on the run-health-checks job
     only (its timer, else its clock
-    lane row, #2645): each health check
-    `{name, every, slot, at}` from
+    lane row, #2645): each check
+    health check `{name, every,
+    slot, at}` from
     `run-health-checks.py --list`;
     `at` is the local minute (":10")
     or "slot N". The text view lists
