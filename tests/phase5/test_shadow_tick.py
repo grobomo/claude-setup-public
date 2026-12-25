@@ -24,6 +24,7 @@ st.__dict__["__file__"] = os.path.join(ROOT, "modules", "phase5", "shadow_tick.p
 spec.loader.exec_module(st)
 
 NOW = int(time.time())
+os.environ["PHASE5_SAMPLE_PCT"] = "100"  # old tests: every item (#3070)
 
 
 def fake_ram(case):
@@ -51,6 +52,26 @@ class FakeHub:
 
     def count(self, path):
         return len({k for k, v in self.by_key.items() if v["path"] == path})
+
+
+class SampleSkip(unittest.TestCase):  # #3070
+    def test_tick_skips_an_unsampled_item(self):
+        os.environ["PHASE5_SAMPLE_PCT"] = "30"  # item 7 in, item 1 out
+        self.addCleanup(os.environ.__setitem__, "PHASE5_SAMPLE_PCT", "100")
+        t = Tick("test_shadow_one_draft_one_row_no_gh")
+        t.setUp()
+        self.addCleanup(t.doCleanups)
+        c = sqlite3.connect(t.db)
+        ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 41 * 60))
+        c.execute("INSERT INTO items VALUES(1,'k1','comment',6,'t','hi',?,'done','a reply','o/r')", (ts,))
+        c.commit()
+        c.close()
+        t.switch("shadow")
+        os.environ["PHASE5_DRAFT_MAX"] = "5"
+        self.addCleanup(os.environ.pop, "PHASE5_DRAFT_MAX", None)
+        t.tick()
+        tasks = {x["task"] for x in st.ledger.ShadowOutbox(t.box).drafts()}
+        self.assertEqual(tasks, {"item-7"})
 
 
 class Tick(unittest.TestCase):

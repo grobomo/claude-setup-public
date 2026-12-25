@@ -28,8 +28,8 @@ Each is judged on cost, on the 0206 floor (20 compared items or 24 h, whichever 
 B + C + D, not A. A is the fallback if `missing` stays over 10% after 3 days of B + C + D.
 
 ## Phases
-1. Measure: count compared items per day and the cost of one draft from the ledger and the claude run log (no code, a report).
-2. Config (only if step 1 finds no cost or RAM reason against it, #2751): `PHASE5_DRAFT_MAX=2` in the tick's env file (a manager step on the host; deploy, so it needs a tap).
+1. Measure: count compared items per day and the cost of one draft from the ledger and the claude run log (no code, a report). Measured (#3070): last 24 h 475 rows (missing 314, differs 71, match 37, extra 31, unsafe 22); draft timeouts in 24 h: 65.
+2. Replaced by [decision 0223](../decisions/0223-replies-shadow-sample.md) (fixed sample, #3070); not done. Was: Config (only if step 1 finds no cost or RAM reason against it, #2751): `PHASE5_DRAFT_MAX=2` in the tick's env file (a manager step on the host; deploy, so it needs a tap).
 3. Code: `MISSING_AFTER` 2 h, oldest first in `draft_order`, with tests and a mutation; update the plan text and the howto.
 4. Re-read after 3 days: share of `missing`. Over 10%: write the sampling decision that supersedes 0206's counting.
 

@@ -14,6 +14,8 @@ spec.loader.exec_module(rs)
 _VD = tempfile.TemporaryDirectory()
 os.environ["REPLIES_SHADOW_VERDICTS"] = os.path.join(_VD.name, "v.json")
 
+os.environ["PHASE5_SAMPLE_PCT"] = "100"  # old tests: every item (#3070)
+
 NOW = 100000
 OLD = NOW - 3 * 3600  # past MISSING_AFTER (2 h, #3057)
 ITEM = {"id": 1, "arrived": OLD}
@@ -58,6 +60,41 @@ class Classes(unittest.TestCase):
 
     def test_nothing_on_either_side(self):
         self.assertIsNone(cls(ITEM, {}, []))
+
+
+class Sample(unittest.TestCase):  # #3070
+    IN, OUT = 7, 1  # at 30%: 7 is sampled, 1 is not
+
+    def setUp(self):
+        os.environ["PHASE5_SAMPLE_PCT"] = "30"
+        self.addCleanup(os.environ.__setitem__, "PHASE5_SAMPLE_PCT", "100")
+
+    def test_unsampled_no_draft_after_2_h_gets_no_row(self):
+        it = {"id": self.OUT, "arrived": OLD}
+        self.assertIsNone(cls(it, {self.OUT: "reply"}, []))
+        self.assertIsNone(cls(it, {}, [D(n=self.OUT)]))  # not extra either
+
+    def test_sampled_no_draft_is_missing(self):
+        it = {"id": self.IN, "arrived": OLD}
+        self.assertEqual(cls(it, {self.IN: "reply"}, []), "missing")
+
+    def test_pct_100_gives_old_rows_exactly(self):
+        os.environ["PHASE5_SAMPLE_PCT"] = "100"
+        items = [{"id": i, "arrived": OLD} for i in range(1, 40)]
+        old = {i: "reply" for i in range(1, 40)}
+        dr = [D(n=i) for i in range(1, 40, 2)]
+        got = rs.run(items, old, dr, NOW, lambda t: False)
+        self.assertEqual(len(got), 39)
+        self.assertEqual(sum(r["class"] == "missing" for r in got), 19)
+
+    def test_same_id_same_pick_and_clamp(self):
+        picks = [rs.sampled(i) for i in range(200)]
+        self.assertEqual(picks, [rs.sampled(str(i)) for i in range(200)])
+        self.assertTrue(rs.sampled(self.IN) and not rs.sampled(self.OUT))
+        self.assertTrue(20 <= sum(picks) / 2 <= 40, sum(picks))  # about 30%
+        for v, want in (("0", 1), ("500", 100), ("x", 30)):
+            os.environ["PHASE5_SAMPLE_PCT"] = v
+            self.assertEqual(rs.sample_pct(), want)
 
 
 class Old(unittest.TestCase):

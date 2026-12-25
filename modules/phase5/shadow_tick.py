@@ -235,6 +235,8 @@ def tick(hub, db_path, outbox_dir, now, state=None):
     rowed = set(_read_tries(rp) or [])
     for item, text in draft_order(items, rowed, closed, have, old):
         key = "item-%s" % item["id"]
+        if not shadow.sampled(item["id"]):
+            continue  # outside the fixed sample: no draft, no row (#3070)
         if budget <= 0:
             break
         if tries.get(key, 0) >= MAX_TRIES:
