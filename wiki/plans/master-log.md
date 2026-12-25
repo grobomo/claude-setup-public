@@ -108,6 +108,16 @@ Tamper risk: the file is owned by the account the agents run as, so a run could 
 
 Today `recent.md` in the receptionist's folder holds its last 10 chat turns. It gains a second, generated section: the last 24 h of master-log lines at level 2 and up, grouped by fingerprint with counts (at most 30 lines or 2 KB, newest first), plus a count of level 1 per part, written by the same job that writes the folder snapshot (it reads `.1` too when the 24 h window crosses a rotation). The receptionist reads only its folder (lesson 2861), so it never opens the master log itself. Lines are wrapped as untrusted data with the agent firewall's wrapper (6.14), since `msg` can hold card text. Chat turns stay as they are.
 
+## Logging rules for every part (#2954, part of #1728)
+
+Why: "even if the nerve plexus handles the fix, the master log still needs to know it happened", and "logging activity should be a requirement for all subsystems" (#1728 evidence 6).
+
+1. A fix done by a reflex (the nerve plexus, a self-heal) writes a level 1 line, kind `PART.fixed` (or `.restarted`, `.cleared`), with the thing fixed as subject. Normal output with nothing happening (a tick that found nothing, a green check) stays out: log only a change, a failure or a fix. The reflex still does the fix on its own; the line is a record, not a request, so level 1 raises no pain.
+2. Every part writes master-log lines. A new part is not done without them: its PR carries the writer call and a test that reads the line back (steps in [add-a-master-log-part.md](../howto/add-a-master-log-part.md)). A script must never fail because of the log (ignore the writer's exit code).
+3. Writing is the only requirement; levels stay rule-driven (section 3). A part with no rules file stays capped at level 1.
+
+Later check (not built; a build card when wanted): a daily job lists every part that has a tool or unit in the repo but no line in the last 7 days, and writes one level 2 line `guard.part-silent` per part. A part that is legitimately quiet is listed in a rules entry `expected` (heartbeat), so the same "gone quiet" mechanism of section 2 covers it. Until then the review of a new part checks rule 2 by hand.
+
 ## Phases
 
 - Phase A (with rebuild Phase 3, pain): the writer (`tools/master-log`), the line format, self-rotation, retention, tests. Exit: 10 MB rotation keeps 10 copies; concurrent writers never interleave lines; non-ASCII is escaped.
