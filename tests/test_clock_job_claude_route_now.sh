@@ -8,6 +8,7 @@ J=${J:-"$D/modules/clock/user-jobs-fast.d"}
 CW=$D/modules/claude/continuous-work
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 P=0; F=0
+export CLOCK_STATE_DIR=$T/st0  # no case writes into the checkout
 chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1))
   else echo "FAIL  $1"; F=$((F+1)); fi; }
 chk "manifest: every 1, timeout <=10, no at" \
@@ -49,6 +50,7 @@ rm -f "$T/calls"
 # shellcheck disable=SC2034  # used inside the eval strings below
 L="env SYSTEMCTL=$SC SYSTEMD_RUN=$SR ROUTE_NOW_ENV=$T/none CLOCK_STATE_DIR=$T/st"
 chk "first start: exit 0, one unit started" "\$L '$K' && [ \$(wc -l < '$T/starts') = 1 ] && grep -q -- '--unit=claude-route-now-pass' '$T/starts' && grep -q -- '--pass' '$T/starts'"
+chk "unit gets RuntimeMaxSec backstop" "grep -q -- '--property=RuntimeMaxSec=300' '$T/starts'"
 chk "second start: skipped, still running, exit 0, no 2nd unit" \
   "o=\$(\$L '$K'); rc=\$?; [ \$rc = 0 ] && echo \"\$o\" | grep -q 'skipped, still running' && [ \$(wc -l < '$T/starts') = 1 ]"
 chk "launcher does not run the pass itself" "[ ! -e '$T/calls' ] || ! grep -q 'ran' '$T/calls'"
@@ -57,4 +59,5 @@ chk "pass writes JOB.last with rc and time" \
   "ROUTE_NOW_ENV='$T/none' CLOCK_STATE_DIR='$T/st' '$K' --pass && grep -Eq '^rc=0 time=[0-9]{4}-[0-9-]+T[0-9:]+Z\$' '$T/st/claude-route-now.last'"
 chk "failed pass records its rc" \
   "printf 'import sys\nsys.exit(3)\n' > '$R/tools/route-if-run-ended'; ROUTE_NOW_ENV='$T/none' CLOCK_STATE_DIR='$T/st' '$K' --pass; grep -q '^rc=3 ' '$T/st/claude-route-now.last'"
+chk "no state file written into the checkout" "[ ! -e '$D/state/claude-route-now.last' ]"
 echo "$P passed, $F failed"; [ "$F" = 0 ]
