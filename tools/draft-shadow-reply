@@ -19,8 +19,9 @@ second draft runs only if the 390 s budget still holds a full draft
 plus check; else one stderr line "draft 2 skipped: N s left, need
 260 s" and exit 1. Measured 2026-12-24 (#2714), 13 drafts 12-40 s,
 13 checks 2-49 s; later live ticks 80-100 s and more (#3012).
-Each claude call prints one stderr line "draft time N s ok, prompt
-C chars" (or "timeout" / "exit C" for ok), so the tick journal shows
+Each claude call prints one stderr line "draft time N s WORD,
+prompt C chars", where WORD is ok, timeout or exit C (the exit
+code), so the tick journal shows
 wall times and prompt size together (#2751, #3012).
 The first line of the claude answer is "ACTION: reply|react|defer|
 relay|taken" (#3005). The drafter checks the word and prints the line
