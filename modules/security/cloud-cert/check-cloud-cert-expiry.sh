@@ -18,15 +18,21 @@ rd=${CLOUD_CERT_READ_CMD:-cat}
 here=$(cd "$(dirname "$0")" && pwd -P)
 board=${BOARD_CMD:-$here/../../../tools/board}
 state=${CLOUD_CERT_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/cloud-cert}
+mlog=${MASTER_LOG_CMD:-$here/../../../tools/master-log}
+# ml KIND TEXT: one master-log line (level 2, subject = cert file
+# name); never breaks the check (#2983, part of #1728)
+ml() { "$mlog" add cloud-cert "$1" 2 "$(basename "$cert")" "$2" >/dev/null 2>&1 || true; }
 
 pem=$($rd "$cert" 2>/dev/null) || pem=
 if [ -z "$pem" ] || ! end=$(printf '%s\n' "$pem" | openssl x509 -noout -enddate 2>/dev/null); then
   end="unreadable"
   why="cannot read a valid cert at $cert"
+  ml cert.check-failed "cannot read a valid cert"
 elif printf '%s\n' "$pem" | openssl x509 -noout -checkend $((days * 86400)) >/dev/null; then
   exit 0
 else
   why="cert expires within $days days ($end)"
+  ml cert.expiring "expires within $days days"
 fi
 stamp=$state/alarmed.$(printf '%s' "$end" | tr -c 'A-Za-z0-9' _)
 if [ -e "$stamp" ]; then
