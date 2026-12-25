@@ -9,7 +9,8 @@ worker-pr-stale: age in hours of the oldest non-draft PR in PAIN_PRS_FILE
 (gh pr list --json number,createdAt,isDraft shape, as the sensor) against
 PAIN_PR_LIMIT_H (default 4), ceiling sensor; no PRs = 0 (#3085). PAIN_PRS_FILE
 unset: PAIN_INPUTS_DIR/worker-pr-stale via verify.input_env (missing, stale
-over 300 s or future = bad input) (#3096).
+over 300 s or future = bad input) (#3096). data-wiped and past-due do the
+same for PAIN_BASELINE_FILE and PAIN_DEADLINES_FILE (#3110).
 data-wiped: files in PAIN_DATA_DIR (walked, symlinks not followed, as the
 sensor) divided by "files" in PAIN_BASELINE_FILE, limit 0, floor sensor;
 an empty baseline (0 files) is healthy, value 1 (as the sensor) (#3093).
@@ -58,15 +59,23 @@ def session_overrun():
     return rewards.write_reading("session-overrun", max(ages, default=0), limit, "minutes", floor=False)
 
 
-def worker_pr_stale():
-    limit = float(os.environ.get("PAIN_PR_LIMIT_H", "4"))
-    path = os.environ.get("PAIN_PRS_FILE")
-    if not path and os.environ.get("PAIN_INPUTS_DIR"):
-        add, why = verify.input_env("worker-pr-stale", os.environ["PAIN_INPUTS_DIR"])
+def input_path(name, var):
+    """Env var wins; else PAIN_INPUTS_DIR/NAME via verify.input_env (#3110).
+    Missing, stale or future input raises ValueError: no reading, one stderr line."""
+    if os.environ.get(var):
+        return os.environ[var]
+    if os.environ.get("PAIN_INPUTS_DIR"):
+        add, why = verify.input_env(name, os.environ["PAIN_INPUTS_DIR"])
         if add is None:
             raise ValueError(why)
-        path = add["PAIN_PRS_FILE"]
-    with open(path or os.environ["PAIN_PRS_FILE"]) as f:
+        return add[var]
+    return os.environ[var]
+
+
+def worker_pr_stale():
+    limit = float(os.environ.get("PAIN_PR_LIMIT_H", "4"))
+    path = input_path("worker-pr-stale", "PAIN_PRS_FILE")
+    with open(path) as f:
         rows = json.load(f)
     if not isinstance(rows, list):
         raise TypeError("PAIN_PRS_FILE is not a JSON list")
@@ -80,7 +89,7 @@ def worker_pr_stale():
 
 
 def data_wiped():
-    with open(os.environ["PAIN_BASELINE_FILE"]) as f:
+    with open(input_path("data-wiped", "PAIN_BASELINE_FILE")) as f:
         base = int(json.load(f)["files"])
     top = os.environ["PAIN_DATA_DIR"]
     if base < 0 or not os.path.isdir(top):
@@ -96,7 +105,7 @@ def data_wiped():
 
 
 def past_due():
-    with open(os.environ["PAIN_DEADLINES_FILE"]) as f:
+    with open(input_path("past-due", "PAIN_DEADLINES_FILE")) as f:
         rows = json.load(f)["deadlines"]
     due = [float(d["due_at"]) for d in rows if d["state"] == "pending"]
     if not due:
