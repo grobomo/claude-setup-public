@@ -993,6 +993,19 @@ class Sweep:
             log(f"{who}: decision accept step failed (rc {rc});"
                 " the decisions-accepted health check flags a miss")
 
+    def master_merged(self, n, card):
+        """#2935: one card.merged line in the master log per merge.
+        Best effort: never fails or slows the merge (10 s cap)."""
+        cmd = env("MASTER_LOG_CMD", os.path.join(HERE, "master-log"))
+        try:
+            if not os.path.exists(shlex.split(cmd)[0]):
+                return
+            call(cmd, "add", "cards", "card.merged", 1,
+                 f"card-{card}" if card else f"pr-{n}", f"PR {n} merged",
+                 timeout=10)
+        except Exception:
+            pass
+
     def capped(self, n):
         """#547: the router used all fix runs on this PR and told the
         manager (fixes.noted=1, cleared by the next run). Read-only."""
@@ -1414,6 +1427,7 @@ class Sweep:
                 return
             log(f"{who}: all gates passed, merged")
             self.accept(who, n)
+            self.master_merged(n, card)
             self.manager_step(who, n, pr.get("title") or "")
             self.followup(who, n, card, head)
             note = skip_verify(pr.get("title"))
@@ -1568,6 +1582,8 @@ class Sweep:
             log(f"{who}: manager OK, all gates passed, merged")
             self.accept(who, n)
             title = pr.get("title") or ""
+            mm = re.match(r"#([0-9]+)", title)
+            self.master_merged(n, mm.group(1) if mm else None)
             self.manager_step(who, n, title)
             note = skip_verify(title)
             if note:
