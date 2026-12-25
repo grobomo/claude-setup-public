@@ -66,7 +66,7 @@ def one(ml, e):
     ev = "hub#%d" % e["id"] + (" origin=masterlog" if own else "")
     msg = "%s by %s %s" % (typ, e.get("agent", ""), json.dumps(e.get("data", {}), sort_keys=True))
     # subject is unique per event: master-log must not merge two hub events as repeats
-    ml.add("hub", typ, 1, "event-%d" % e["id"], msg, ev)
+    ml.add("hub", "hub." + typ, 1, "event-%d" % e["id"], msg, ev)
 
 
 def main(argv):

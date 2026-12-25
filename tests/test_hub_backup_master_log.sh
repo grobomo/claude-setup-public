@@ -29,4 +29,6 @@ chk "6 missing master-log: backup still rc 0, file made" '[ $RC = 0 ] && [ -f "$
 printf '#!/bin/sh\nexit 3\n' >"$T/bad"; chmod +x "$T/bad"
 MASTER_LOG_CMD=$T/bad python3 -I "$B" backup "$T/missing.db" "$T/x.db" >/dev/null 2>&1; RC=$?
 chk "7 failing master-log: failed backup still rc 1" '[ $RC = 1 ]'
+chk "8 rules Filter: failed line gets level 2, done line level 1" \
+  'python3 -I -c "import sys,json; sys.path.insert(0,sys.argv[1]+\"/modules/pain\"); import master_log_rules as m; f=m.Filter(raiser=lambda e,l: None); ls=[json.loads(x) for x in open(sys.argv[2])]; g={e[\"kind\"]: f.process(e)[\"level\"] for e in ls}; sys.exit(0 if g.get(\"hub.backup.failed\")==2 and g.get(\"hub.backup.done\")==1 else 1)" "$R" "$J"'
 exit $F
