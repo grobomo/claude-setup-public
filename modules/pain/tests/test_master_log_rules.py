@@ -37,7 +37,7 @@ class T(unittest.TestCase):
         return self.f.process(e)["action"]
 
     def test_shipped_files_load(self):
-        for p in ("jobs", "cards", "resources", "alarms", "hub"):
+        for p in ("jobs", "cards", "resources", "alarms", "hub", "guard"):
             self.assertTrue(M.load_rules(p), p)
 
     def test_each_part_level_and_action(self):
@@ -54,6 +54,8 @@ class T(unittest.TestCase):
             (ev("alarms", "alarm.fired"), 2, "pain-low"),
             (ev("hub", "hub.lease"), 0, "drop"),
             (ev("hub", "hub.down"), 4, "pain-critical"),
+            (ev("guard", "guard.finding"), 2, "pain-low"),
+            (ev("guard", "guard.chain_broken"), 3, "pain-high"),
         ]
         for e, lvl, act in cases:
             r = M.Filter(raiser=Rec()).process(e)
@@ -109,7 +111,7 @@ class T(unittest.TestCase):
 
     def test_only_rules_set_level_3_4(self):
         for p in glob.glob(os.path.join(M.RULES_DIR, "*.json")):
-            self.assertIn(os.path.basename(p)[:-5], ("jobs", "cards", "resources", "alarms", "hub"))
+            self.assertIn(os.path.basename(p)[:-5], ("jobs", "cards", "resources", "alarms", "hub", "guard"))
 
     def test_bad_rules_refused(self):
         bad = [{"kind": "a", "level": 5}, {"kind": "a", "level": 1, "expected": "yes"},

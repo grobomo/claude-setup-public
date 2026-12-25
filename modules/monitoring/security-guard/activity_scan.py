@@ -21,7 +21,7 @@ A rule file is one JSON object:
                                            hit and miss is refused)
 A repeating finding becomes a new file here, not a manual look.
 """
-import glob, json, os, re
+import glob, json, os, re, subprocess
 
 CHUNK = 20_000_000  # bytes read per file per run; the rest waits
 
@@ -106,3 +106,30 @@ def find_files(spec):
             else:
                 files.append(p)
     return files, probs
+
+
+def master_log(kind, level, subject, msg):
+    """#2910: one master-log line, part guard (rules in
+    modules/pain/master-log-rules/guard.json). Best effort: a missing or
+    failing writer changes nothing. The writer de-dups repeats by its
+    fingerprint (part, kind, subject). The guard writes events, never rules."""
+    cmd = os.environ.get("MASTER_LOG_CMD") or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..", "..",
+        "tools", "master-log")
+    try:
+        subprocess.run([cmd, "add", "guard", kind, str(level), subject,
+                        msg[:200]], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=20)
+    except Exception:  # noqa: BLE001 -- logging is best effort
+        pass
+
+
+def master_log_findings(found):
+    """found: [(kind, name, detail)] from find_activity. Each act:RULE:hash
+    finding gives guard.finding 2 RULE; a chain break gives level 3."""
+    for k, name, detail in found:
+        if name.startswith("act:"):
+            master_log("guard.finding", 2, name.split(":")[1], detail)
+        elif k == "log-broken":
+            master_log("guard.chain_broken", 3, "findings-log", detail)
