@@ -38,3 +38,7 @@ Every block of outside text (check names, pain spool, mirror, `systemctl --user 
 ## Tests
 
 `bash tests/test_watchdog.sh`: unit tests (`tests/watchdog/`), scenarios `repair-timeout` (E7) and `repair-fail` (E8), `systemd-analyze verify`, and mutations.
+
+## Master log (#2932)
+
+`watchdog.py` writes `alarms.fired` (level 2) when a check goes ok -> fail and `alarms.cleared` (level 1) when it recovers; the open set is in `STATE/open.json`. `repair-run` writes `jobs.failed` (level 2) when a run ends not fixed. Subject = check name (or `repair-run`), so the fingerprint is fixed. Best effort: a missing or failing `tools/master-log` never changes an exit code. Test: `bash modules/watchdog/tests/test_watchdog_master_log.sh`.
