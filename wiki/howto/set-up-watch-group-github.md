@@ -48,10 +48,10 @@ Example, shown on two lines for width but one line in the file. Use the full pat
 
 Here `TOK` is the token file name from step 3 (`gh-beat-token`).
 
-`POD_SELF` must be set (step 1 of the node how-to). Test once by hand on the node:
+`GROUP_SELF` must be set (step 1 of the node how-to). Test once by hand on the node:
 
 ```
-export POD_SELF=node-a
+export GROUP_SELF=node-a
 modules/deadman/github-beat
 echo $?
 ```
