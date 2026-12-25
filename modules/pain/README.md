@@ -227,4 +227,5 @@ Sensors (`sensors/NAME`, exit 0 = pain gone; the first six are described above):
 - `scorer/`: the pain scorer pieces; see `scorer/README.md` (#3092).
 - `scorer/pain_chain.py`: append-only hash-chained log with `append` and `verify` (#3092). Test: `python3 -I tests/pain/test_pain_scorer_chain.py`.
 - `scorer/count_github.py`: counts merged and reverted PRs from `gh pr list` JSON (#3092).
+- `scorer/predict_error.py`: prediction error as MASE against the naive 'same as yesterday' guess (#3104).
 - `scorer/README.md`: how the scorer pieces fit together.
