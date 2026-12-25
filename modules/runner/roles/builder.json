@@ -18,5 +18,8 @@
     "setting_sources": "project",
     "no_session_persistence": false
   },
-  "settings": {"enabledPlugins": {}}
+  "settings": {
+    "enabledPlugins": {},
+    "hooks": {"PostToolUseFailure": [{"hooks": [{"type": "command", "command": "python3 -I \"$CLAUDE_PROJECT_DIR/modules/hooks/failure-counter.py\""}]}]}
+  }
 }

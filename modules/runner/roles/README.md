@@ -11,6 +11,8 @@ Caps checked by the spike (#2717, [claude-p-run-caps](../../../wiki/howto/claude
 - `reviewer.json`: read-only; writes a verdict to the hub, never to GitHub (#1807).
 - `secretary.json`: light helper role; 1G memory, 15 min limit.
 
+Every role's `settings` registers `modules/hooks/failure-counter.py` as its one `PostToolUseFailure` hook, so a 2nd identical tool failure raises pain (#3018). The path uses `$CLAUDE_PROJECT_DIR` (the dir the session started in, code.claude.com/docs/en/hooks), so a run must start in a clone of this repo; elsewhere the hook fails non-blocking. Test: tests/runner/test_roles_register_failure_counter.py.
+
 ## Add a role
 
 1. Copy the closest file: `cp builder.json NAME.json`.
