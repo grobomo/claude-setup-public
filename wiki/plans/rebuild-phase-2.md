@@ -144,6 +144,7 @@ Size: each step aims under about 400 changed lines (the grader's limit, wiki/wor
 - Open: `tools/deadline` is not on main yet (#1730 in flight); step 6 waits for it and may move to the join days.
 - Community check (#2883): Reddit: reader returned nothing (no summary was posted on the PR, so there is no community opinion from Reddit to cite). Stack Exchange: three web searches found no Server Fault or Unix and Linux thread; the results were vendor guides and blog posts (weak evidence), which agree with this plan's design: ping only after the work succeeds, alert on a missing ping after period plus grace, and keep the watcher on a different host. See "Community and existing projects" under Sources.
 - Community opinion, retry (#3024, #3042; labeled, not official docs): Reddit: the retry also returned nothing. The query "dead-man's-switch alerting for cron and systemd timers" (r/all, new, past year) came back with only a search header: no threads, no comments, so there is no Reddit opinion to cite. Source: the "[L4 router] Reddit summaries" comment 8070927566 on #2689 (2026-12-25).
+- Community opinion, third retry on named subreddits (#3051; labeled, not official docs): r/all cannot be searched by the reader, so this retry asked r/sysadmin ("dead man's switch cron monitoring") and r/devops ("alert when a cron job stops running"). Reddit: asked via broker; the fix run of #3051 records the summary or that it was empty.
 
 ## Sources
 
