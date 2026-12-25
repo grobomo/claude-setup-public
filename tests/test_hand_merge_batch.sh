@@ -181,7 +181,9 @@ reset; echo "$d $d" >"$T/st/after.1"
 t "tree mismatch after merge 1" 2 1 $B
 has "mismatch: alarm line" out.log "ALARM batch merge PR 1"
 has "mismatch: secretary alert" sec.log "batch merge stopped at PR 1"
-[ -e "$STOP" ] && echo "ok   mismatch: stop file written" || { echo "FAIL no stop file"; fail=1; }
+[ -e "$STOP" ] && { echo "FAIL mismatch: stop file written (0136)"; fail=1; } || echo "ok   mismatch: no stop file"
+# STOP is for people only: one made by hand still refuses.
+mkdir -p "${STOP%/*}"; echo held >"$STOP"
 echo "$b $b" >"$T/st/main"; rm -f "$T/gh.log"
 t "stopped: PR 2 refused" 1 2 $B
 has "stopped: says so" out.log "batch merges stopped"
