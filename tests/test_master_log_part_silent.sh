@@ -4,6 +4,8 @@
 # per part with no master-log line in 7 days; quiet-ok parts
 # ("expected") and parts with recent lines (live or .1) give none; a
 # missing or unreadable log exits 2 with no line.
+# #2992: a level 2+ line with no rule (repeat: its "of" kind) gives one
+# guard.unruled line per part and kind; a ruled kind gives none.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 TOOL=modules/monitoring/master-log-part-silent/check-silent-parts.py
@@ -19,6 +21,7 @@ r fresh "" > "$R/modules/pain/master-log-rules/fresh.json"
 r stale "" > "$R/modules/pain/master-log-rules/stale.json"
 r quiet ',"expected":true' > "$R/modules/pain/master-log-rules/quiet.json"
 r rotated "" > "$R/modules/pain/master-log-rules/rotated.json"
+r ruled "" > "$R/modules/pain/master-log-rules/ruled.json"
 echo "ExecStart=-tools/master-log add wpart w.failed 1 s 'x'" > "$R/modules/x/x.service"
 echo "tools/master-log add testonly t 1 s x" > "$R/modules/x/tests/t.sh"
 export MASTER_LOG_JOURNAL=0
@@ -28,6 +31,11 @@ mkdir -p "$L"
 line() { echo "{\"ts\":\"$1\",\"part\":\"$2\",\"kind\":\"$2.k\",\"level\":1}"; }
 { line 2026-12-30T10:00:00Z fresh; line 2026-12-20T10:00:00Z stale; } > "$L/master.jsonl"
 line 2026-12-29T10:00:00Z rotated > "$L/master.jsonl.1"
+hl() { echo "{\"ts\":\"2026-12-30T11:00:00Z\",\"part\":\"$1\",\"kind\":\"$2\",\"level\":2$3}"; }
+{ hl nofile x.bad ""; hl nofile x.bad ""; hl ruled ruled.k ""
+  hl ruled ruled.other ""; hl ruled repeat ',"of":"ruled.k"'
+  hl rep repeat ',"of":"rep.of"'; hl old x.old ',"level":1'
+} >> "$L/master.jsonl"
 run() { MASTER_LOG_DIR=$1 python3 -I "$TOOL" --repo "$R"; }
 out=$(run "$L" 2>&1); rc=$?
 [ $rc = 0 ] && ok "exit 0" || bad "exit $rc: $out"
@@ -40,6 +48,14 @@ for p in stale wpart; do
 done
 lv=$(g | grep -c '"level": *2')
 [ "$lv" = 2 ] && ok "level 2" || bad "level: $(g)"
+u() { grep '"guard.unruled"' "$L/master.jsonl"; }
+n=$(u | wc -l)
+[ "$n" = 3 ] && ok "three unruled lines" || bad "unruled: $(u)"
+for sj in "nofile x.bad" "ruled ruled.other" "rep rep.of"; do
+  c=$(u | grep -c "\"subject\": *\"$sj\"")
+  [ "$c" = 1 ] && ok "unruled: $sj" || bad "unruled $sj: $c"
+done
+u | grep -q '"subject": *"ruled ruled.k"' && bad "ruled kind flagged" || ok "ruled kind not flagged"
 for p in fresh quiet rotated testonly; do
   if g | grep -q "\"subject\": *\"$p\""; then bad "$p flagged"
   else ok "$p not flagged"; fi

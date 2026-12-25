@@ -1,4 +1,6 @@
 {"part":"guard","rules":[
 {"kind":"guard.finding","level":2},
-{"kind":"guard.chain_broken","level":3}
+{"kind":"guard.chain_broken","level":3},
+{"kind":"guard.part-silent","level":2},
+{"kind":"guard.unruled","level":2}
 ]}

@@ -14,7 +14,7 @@ tools/master-log add PART KIND \
 ```
 
 3. Never let the log break the script: ignore the exit code (`|| true`).
-4. Levels: 1 = note (a fix, a recovery), 2 = warn, 3-4 only through a rules file `modules/pain/master-log-rules/PART.json` (see section 4 of read-master-log.md). No rules file: capped at 1.
+4. Levels: 1 = note (a fix, a recovery), 2 = warn, 3-4 only through a rules file `modules/pain/master-log-rules/PART.json` (see section 4 of read-master-log.md). No rules file (or no rule for the kind): capped at 1, so level 2 needs a rules file too; the daily guard.unruled line flags a level 2+ kind with no rule (#2992). The writer drops level 0, so a level-0 kind is written at level 1 and its rule drops it (lesson 2939).
 5. Write the test (below) and register it in `tools/local-tests.d/PART-master-log-NNNN.conf`: one line per file the test covers, `FILE<TAB>bash tests/test_X.sh`.
 
 ## Line format

@@ -11,6 +11,9 @@ A part with a rule "expected": true is skipped: the baseline's gone-quiet
 check covers it. For each other part with no line in master.jsonl or
 master.jsonl.1 in the window, one level 2 line guard.part-silent (subject =
 the part) goes through tools/master-log add.
+Also (#2992): each line in the window with level 2 or more whose kind
+(for a repeat line: its "of" kind) has no rule in the part's rules file
+gives one level 2 line guard.unruled per part and kind (subject "PART KIND").
 Log dir and clock: the writer's (MASTER_LOG_DIR, MASTER_LOG_NOW).
 Exit: 0 ok, 2 master.jsonl missing or unreadable (no line written).
 """
@@ -68,9 +71,11 @@ def writer_parts(root):
     return parts
 
 
-def seen_parts(log_dir, since):
-    """Parts with a line at or after since. Raises OSError if master.jsonl is unreadable."""
-    seen = set()
+def scan_log(log_dir, since):
+    """(parts, high) for lines at or after since; high = {(part, kind)} of
+    level 2+ lines, a repeat line counted as its "of" kind.
+    Raises OSError if master.jsonl is unreadable."""
+    seen, high = set(), set()
     for name in ("master.jsonl", "master.jsonl.1"):
         p = os.path.join(log_dir, name)
         if name != "master.jsonl" and not os.path.exists(p):
@@ -84,7 +89,30 @@ def seen_parts(log_dir, since):
                     continue
                 if ts.replace(tzinfo=dt.timezone.utc).timestamp() >= since:
                     seen.add(str(o.get("part")))
-    return seen
+                    lv = o.get("level")
+                    if isinstance(lv, int) and lv >= 2:
+                        kind = o.get("of") if o.get("kind") == "repeat" else o.get("kind")
+                        high.add((str(o.get("part")), str(kind)))
+    return seen, high
+
+
+def load_rules_lib(root):
+    sys.path.insert(0, os.path.join(root, "modules", "pain"))
+    import master_log_rules
+    return master_log_rules
+
+
+def unruled(high, rules_dir, mlr):
+    """Sorted (part, kind) pairs of high with no rule (a bad rules file counts as none)."""
+    out = []
+    for part, kind in sorted(high):
+        try:
+            rules = mlr.load_rules(part, rules_dir)
+        except (OSError, ValueError):
+            rules = []
+        if mlr.rule_for(rules, kind) is None:
+            out.append((part, kind))
+    return out
 
 
 def main(argv=None):
@@ -96,7 +124,7 @@ def main(argv=None):
     ml = load_writer(ROOT)
     log_dir = ml._dir()
     try:
-        seen = seen_parts(log_dir, ml._now() - a.days * 86400)
+        seen, high = scan_log(log_dir, ml._now() - a.days * 86400)
     except OSError as e:
         sys.stderr.write("check-silent-parts: cannot read the master log: %s\n" % e)
         return 2
@@ -108,6 +136,14 @@ def main(argv=None):
         if not a.dry_run:
             ml.add("guard", "guard.part-silent", 2, part,
                    "part %s wrote no master-log line in %g days" % (part, a.days))
+    mlr = load_rules_lib(ROOT)
+    bare = unruled(high, os.path.join(a.repo, "modules/pain/master-log-rules"), mlr)
+    for part, kind in bare:
+        print("unruled: %s %s" % (part, kind))
+        if not a.dry_run:
+            ml.add("guard", "guard.unruled", 2, "%s %s" % (part, kind),
+                   "level 2+ line %s from part %s has no rule: capped at 1" % (kind, part))
+    print("check-silent-parts: %d unruled kinds" % len(bare))
     print("check-silent-parts: %d parts, %d expected, %d silent" % (len(parts), len(expected), len(silent)))
     return 0
 
