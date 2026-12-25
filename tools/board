@@ -447,6 +447,11 @@ def is_open(repo, n, manager=False):
         print(f"board: #{n} is {st.lower() or 'unknown'}", file=sys.stderr)
         return 1
     err = (r.stderr or r.stdout).strip()
+    # #2952: an unreadable REPO (no access, typo) is a board failure,
+    # not a missing card: say so and return 3 (could not check)
+    if "Could not resolve to a Repository" in err:
+        print(f"board: cannot read {repo}: {err[:200]}", file=sys.stderr)
+        return 3
     if "Could not resolve" in err or "not found" in err.lower():
         print(f"board: #{n} is not an issue in {repo}", file=sys.stderr)
         return 1

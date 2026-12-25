@@ -71,7 +71,10 @@ case $T in "#"[0-9]*)
     MGR=--manager
     case ${CLAUDE_AGENT:-$(id -un)} in claude[2-9]) MGR= ;; esac
     [ -z "$TAKE" ] || MGR=
-    WHY=$("$B" is-open "$N" $MGR); r=$?
+    EF=$(mktemp); WHY=$("$B" is-open "$N" $MGR 2>"$EF"); r=$?
+    ERR=$(head -c 300 "$EF"); rm -f "$EF"
+    # #2952: show the board's own words, not a guess
+    case $r in 0|4) ;; *) [ -z "$ERR" ] || echo "$ERR" >&2 ;; esac
     case $r in
       0) ;;
       3) echo "doing: could not check #$N; going on" >&2 ;;
@@ -81,7 +84,9 @@ case $T in "#"[0-9]*)
            *) echo "doing: #$N is queued for workers (worker-ok); use --take" >&2 ;;
          esac
          exit 1 ;;
-      *) echo "doing: #$N is not an open card; open one first (board add Now \"TITLE\" BODY) or omit #N" >&2
+      1) echo "doing: #$N is not an open card; open one first (board add Now \"TITLE\" BODY) or omit #N" >&2
+         exit 1 ;;
+      *) echo "doing: board is-open #$N failed (exit $r); fix the board setup (board.env REPO, gh login)" >&2
          exit 1 ;;
     esac
   fi ;;
