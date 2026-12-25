@@ -866,6 +866,28 @@ def retire_tests(wt, n):
     return rm, add
 
 
+def retire_wiki_links(wt, n):
+    """#2916: wiki pages that link wiki/queue/N.steps would fail
+    tools/check-wiki-links.py once the file is gone. Rewrite each
+    such markdown link [text](.../queue/N.steps) to the plain text
+    'wiki/queue/N.steps (retired)'. Returns the paths to git add."""
+    pat = re.compile(r"\[[^\]]*\]\((?:[^)\s]*/)?queue/%d\.steps(?:#[^)]*)?\)" % n)
+    add = []
+    for root, _, files in os.walk(os.path.join(wt, "wiki")):
+        for name in sorted(files):
+            if not name.endswith(".md"):
+                continue
+            path = os.path.join(root, name)
+            with open(path, encoding="utf-8", errors="replace") as f:
+                text = f.read()
+            new = pat.sub(f"wiki/queue/{n}.steps (retired)", text)
+            if new != text:
+                with open(path, "w", encoding="utf-8") as f:  # plain-write: one-shot edit of a throwaway worktree file
+                    f.write(new)
+                add.append(os.path.relpath(path, wt))
+    return add
+
+
 def open_retire_prs():
     """#2219: {card: PR number} for the cards an open retire PR already
     covers (head retire-steps-N-M-...-TIMESTAMP), so a pass that finds
@@ -928,7 +950,7 @@ def retire_steps(cards):
         for n in cards:
             r, a = retire_tests(wt, n)
             rm += r
-            add += a
+            add += a + retire_wiki_links(wt, n)
         steps = [["-C", wt, "rm", "-q", *dict.fromkeys(rm)]]
         if add:
             steps.append(["-C", wt, "add", *dict.fromkeys(add)])
