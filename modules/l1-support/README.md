@@ -61,3 +61,5 @@ Env: REPO, GH_BIN, CLAUDE_BIN, SECRETARY_BIN, SCOPE_CMD, WIKI_DIR,
 STATE_DIR, L1_DAILY_MAX.
 
 Priority changes (#1268): L2 words a set priority as "Priority none -> P2 because REASON (change it any time)", so the user can override. The reason comes from the model field `priority_why`, ASCII only and firewall-scanned; if missing, "no reason given".
+
+Master log (#2978): `triage-issue-with-l1` writes `l1-support.triaged` (level 1 if urgent, else 0 = dropped) and `l1-support.failed` (level 2) lines through `tools/master-log`. A failing writer never stops triage.

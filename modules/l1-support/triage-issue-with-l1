@@ -135,7 +135,32 @@ def repo():
     return r
 
 
+MASTER_LOG = os.environ.get("MASTER_LOG_CMD") or os.path.join(
+    ROOT, "tools", "master-log")
+
+
+def master_log(entry):
+    """#2978: one master-log line per triage result or failure; a quiet
+    triage (level 0) is dropped by the writer. Never breaks triage."""
+    if "posted" not in entry:
+        return
+    if entry["posted"]:
+        kind, lvl = "l1-support.triaged", 1 if entry.get("urgent") else 0
+        msg = f"{entry.get('mode')} priority {entry.get('priority')}"
+    else:
+        kind, lvl = "l1-support.failed", 2
+        msg = f"{entry.get('mode')}: " + str(
+            entry.get("error") or entry.get("flags") or "refused")
+    try:
+        subprocess.run([MASTER_LOG, "add", "l1-support", kind, str(lvl),
+                        str(entry.get("issue")), msg[:200]],
+                       capture_output=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def log(entry):
+    master_log(entry)
     os.makedirs(STATE, exist_ok=True)
     entry = {"at": time.strftime("%Y-%m-%d %H:%M:%S %Z"), **entry}
     fd = os.open(LOG, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
