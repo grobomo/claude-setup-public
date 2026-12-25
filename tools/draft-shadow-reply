@@ -17,6 +17,12 @@ gate's first reason (#2714). Time (shadow_tick gives each call 390 s,
 Measured 2026-12-24 (#2714), 13 drafts 12-40 s, 13 checks 2-49 s.
 Each claude call prints one stderr line "draft time N s ok" (or
 "timeout" / "exit C"), so the tick journal shows wall times (#2751).
+The first line of the claude answer is "ACTION: reply|react|defer|
+relay|taken" (#3005). The drafter checks the word and prints the line
+first on stdout, then the text. A missing line or another word fails
+the draft: no stdout, exit 1, one stderr line. Only a reply is posted,
+so only a reply goes through the claim check; the other kinds print
+the line and the text unchecked.
 Env: DRAFT_ROLE_FILE (test override of the role file),
 DRAFT_CHECK_CMD (test override of tools/check-claims).
 """
@@ -33,8 +39,14 @@ ROLE = os.environ.get("DRAFT_ROLE_FILE") or os.path.join(
 RULES = (
     "You are drafting a reply for a shadow comparison. DRAFT ONLY. "
     "Never post anything. Never run gh, tools/secretary or tools/board "
-    "write commands, and never write any file. Answer with the reply "
-    "text only, no preface. Claim rules (a gate checks every "
+    "write commands, and never write any file. The FIRST line of your "
+    "answer is exactly ACTION: followed by one word, the action you "
+    "would take on the item: reply (post text), react (an emoji "
+    "reaction only), defer (leave it for later), relay (hand it to "
+    "another owner) or taken (someone else already handled it). "
+    "Then, only for reply, the reply text with no preface; for the "
+    "others at most one short line saying why. Claim rules apply to "
+    "reply text only. Claim rules (a gate checks every "
     "sentence and refuses any fact in your own words, #2714): state "
     "each fact ONLY as a line of its own that is just a quote and a "
     "tag, like this:\n"
@@ -123,6 +135,24 @@ def draft(role, prompt):
     return out
 
 
+KINDS = ("reply", "react", "defer", "relay", "taken")
+
+
+def split_action(out):
+    """(kind, text) from a claude answer, or (None, why) if the first
+    line is not 'ACTION: KIND' with a known kind (#3005)."""
+    head, _, rest = out.partition("\n")
+    h = head.strip()
+    if not h.startswith("ACTION:"):
+        return None, "first line is not ACTION: KIND"
+    kind = h[len("ACTION:"):].strip().lower()
+    if kind not in KINDS:
+        return None, "bad ACTION word (%s)" % kind[:20]
+    if kind == "reply" and not rest.strip():
+        return None, "reply has no text"
+    return kind, rest.strip()
+
+
 def refusal(text):
     """Refusal lines from check-claims, or '' (allowed, or check failed:
     fail-open, decision 0146; a timeout says so on stderr)."""
@@ -162,23 +192,38 @@ def main():
         return 1
     if first is None:
         return 1
+    kind, first = split_action(first)
+    if kind is None:
+        fail(first)
+        return 1
+    if kind != "reply":
+        return show(kind, first)
     why = refusal(first)
     if why:
         fail("draft 1 refused: " + first_line(why))
         retry = ("The claim gate refused your draft:\n" + why +
                  "\n\nYour draft was:\n" + first +
                  "\n\nWrite the reply again so it passes: drop or hedge "
-                 "each refused claim, fix the evidence. Reply text only.")
+                 "each refused claim, fix the evidence. Start with ACTION: "
+                 "reply, then the reply text only.")
         second = draft(role, RULES + text + "\n\n---\n" + retry)
         if second is None:
             return 1
-        why2 = refusal(second)
+        kind, second = split_action(second)
+        if kind is None:
+            fail(second)
+            return 1
+        why2 = refusal(second) if kind == "reply" else ""
         if why2:
             fail("draft 2 refused: " + first_line(why2))
             fail("claim gate refused both drafts: " + last_line(why))
             return 1
-        first = second
-    print(first)
+        return show(kind, second)
+    return show(kind, first)
+
+
+def show(kind, text):
+    print("ACTION: " + kind + ("\n" + text if text else ""))
     return 0
 
 

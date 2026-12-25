@@ -7,12 +7,14 @@ S=$R/tools/draft-shadow-reply
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 fails=0
+A='ACTION: reply'
 check() { if [ "$2" = ok ]; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails+1)); fi; }
 # fake claude: call N prints the Nth line of $T/drafts; logs prompt
 cat > "$T/claude" <<X
 #!/bin/bash
 n=\$(cat $T/n 2>/dev/null || echo 0); n=\$((n+1)); echo \$n > $T/n
 echo "\$2" > $T/prompt\$n
+echo "ACTION: reply"
 sed -n "\${n}p" $T/drafts
 X
 # fake check: refuse a file containing BAD, text on stderr
@@ -29,7 +31,7 @@ run() { rm -f "$T"/n "$T"/prompt*
 
 out=$(run "BAD first" "clean second"); rc=$?
 check "refused then clean prints clean" \
-  "$([ "$out" = "clean second" ] && [ $rc = 0 ] && echo ok)"
+  "$([ "$out" = "$A"$'\n'"clean second" ] && [ $rc = 0 ] && echo ok)"
 check "retry prompt has refusal lines" \
   "$(grep -q 'no evidence entry' "$T/prompt2" && echo ok)"
 
@@ -66,13 +68,13 @@ rm -f "$T"/n; printf 'hung draft\n' > "$T/drafts"
 out=$(echo item | env -i PATH="$T:/usr/bin:/bin" DRAFT_CHECK_CMD="$T/hang" DRAFT_ROLE_FILE="$R/modules/runner/roles/secretary.json" \
   python3 -I "$T/dsr" 2>"$T/err"); rc=$?
 check "check hangs: draft printed + timeout line" \
-  "$([ "$out" = "hung draft" ] && [ $rc = 0 ] && grep -q 'check timeout after 1 s, draft not checked' "$T/err" && echo ok)"
+  "$([ "$out" = "$A"$'\n'"hung draft" ] && [ $rc = 0 ] && grep -q 'check timeout after 1 s, draft not checked' "$T/err" && echo ok)"
 check "real script says 90 s" \
   "$(grep -q '^CHECK_TIMEOUT_S = 90$' "$S" && echo ok)"
 
 out=$(run "fine first" "other"); rc=$?
 check "clean first: one call only" \
-  "$([ "$out" = "fine first" ] && [ ! -e "$T/prompt2" ] && echo ok)"
+  "$([ "$out" = "$A"$'\n'"fine first" ] && [ ! -e "$T/prompt2" ] && echo ok)"
 
 check "rules in prompt" \
   "$(grep -q 'Evidence:' "$T/prompt1" && grep -q 'copied character for character' "$T/prompt1" && grep -q 'I think' "$T/prompt1" && echo ok)"

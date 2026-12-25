@@ -106,6 +106,15 @@ def draft_or_reason(text, key=None):
     return None, (err[-1][:200] if err else "exit %d, no reason" % r.returncode)
 
 
+def split_kind(d):
+    """(kind, text) from a drafter answer. A first line 'ACTION: KIND'
+    is the kind (#3005); no such line = (None, d), an old drafter."""
+    head, _, rest = d.partition("\n")
+    if head.startswith("ACTION:"):
+        return head[len("ACTION:"):].strip().lower(), rest.strip()
+    return None, d
+
+
 def make_draft(text, key=None, try_n=None):
     d, why = draft_or_reason(text, key)
     if d is None and key:
@@ -239,7 +248,8 @@ def tick(hub, db_path, outbox_dir, now, state=None):
         write_atomic(tp, json.dumps(tries))
         d = make_draft(text, key, tries[key])
         if d:
-            box.send(key, "draft", d)
+            kind, d = split_kind(d)
+            box.send(key, "draft", d, kind=kind)
     drafted = {x["task"] for x in box.drafts()}
     # A merged item is closed as part of another item: the ledger gives it
     # no row (replies_shadow.old_kind), but its own deadline is over (#2688).

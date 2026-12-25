@@ -311,6 +311,14 @@ def gh(*args, parse=False):
     return json.loads(r.stdout) if parse else r.stdout.strip()
 
 
+def twice(f):
+    """#2999: run f; if gh died (SystemExit), run it once more."""
+    try:
+        return f()
+    except SystemExit:
+        return f()
+
+
 def snapshot_tags(n):
     """#818: the trailing {tags} of #n's snapshot line, e.g.
     ["{claude}", "{blocked}"]. No snapshot or no line: []."""
@@ -876,12 +884,17 @@ class Board:
         url = gh("issue", "create", "-R", repo, "--title", title,
                  "--label", "by-claude", *[x for l in labels for x in ("--label", l)],
                  "--body", f"{issue_tag()} " + linkify(body or "(added by Claude)"))
-        item = gh("project", "item-add", self.c["PROJECT"], *self.p, "--url", url,
-                  "--format", "json", parse=True)["id"]
-        self.set_status(item, name)
+        n = url.rsplit('/', 1)[-1]
+        # #2999: the issue exists now; a failed item-add or set_status is
+        # tried once more, then named (exit 3, no card.opened line)
+        try:
+            item = twice(lambda: gh("project", "item-add", self.c["PROJECT"], *self.p,
+                                    "--url", url, "--format", "json", parse=True)["id"])
+            twice(lambda: self.set_status(item, name))
+        except SystemExit:
+            die(f"#{n} made but not on the board", 3)
         if name == "Done":
             gh("issue", "close", "-R", repo, url)
-        n = url.rsplit('/', 1)[-1]
         if not quiet:
             print(f"{name}: #{n} {title}")
         snapshot_set(n, name, title, item={"labels": list(labels)})
@@ -987,7 +1000,9 @@ class Board:
         if manager_labels():
             have = gh("issue", "view", number, "-R", card_repo(number, self.c["REPO"]), "--json",
                       "labels", "-q", ".labels[].name").split()
-            if not worker_card.held_back(have):  # #1499
+            # #2999: worker-ok or a p0-of-N label marks a worker's card
+            if not worker_card.held_back(have) and WORKER_LABEL not in have \
+                    and not any(P0_OF_RE.fullmatch(x) for x in have):  # #1499
                 gh("issue", "edit", number, "-R", card_repo(number, self.c["REPO"]),
                    "--add-label", MANAGER_LABEL)
                 tag = ", manager"
