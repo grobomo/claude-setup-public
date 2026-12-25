@@ -81,7 +81,7 @@ Yes. Headscale is only the server; nodes run the stock Tailscale client `tailsca
 - Use only the connection part: leave Tailscale SSH, Serve and Taildrive off. Tailscale SSH is the part that Tailworm hit; plain sshd needs none of it.
 
 ## Comparison for the watch group
-Today: each node sends a beat over plain ssh with a forced command to every peer, and checks theirs (modules/deadman/pod-beat, wiki/howto/set-up-pod-watch.md). No shared server; one key per sender.
+Today: each node sends a beat over plain ssh with a forced command to every peer, and checks theirs (modules/deadman/pod-beat, wiki/howto/set-up-watch-group.md). No shared server; one key per sender.
 
 Three options:
 - A = ssh links (today)

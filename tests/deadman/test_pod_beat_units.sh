@@ -4,7 +4,7 @@ cd "$(dirname "$0")/../.." || exit 1
 D=modules/deadman
 S=$D/pod-beat.service.draft
 T=$D/pod-beat.timer.draft
-H=wiki/howto/set-up-pod-watch.md
+H=wiki/howto/set-up-watch-group.md
 fail=0
 bad() { echo "FAIL: $*"; fail=1; }
 grep -q 'deadman-check' "$S" "$T" && bad "beat unit names deadman-check"

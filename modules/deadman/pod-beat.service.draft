@@ -1,6 +1,6 @@
 # Draft (#2819): not installed. Copy to
 # ~/.config/systemd/user/pod-beat.service
-# (a manager step, wiki/howto/set-up-pod-watch.md
+# (a manager step, wiki/howto/set-up-watch-group.md
 # step 4). Beat only: never names the checker.
 [Unit]
 Description=Pod watch: send a beat to every peer

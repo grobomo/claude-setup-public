@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pod watch MVP end to end (#2806, plan wiki/plans/pod-watch.md, Two-node MVP).
+"""Pod watch MVP end to end (#2806, plan wiki/plans/watch-group.md, Two-node MVP).
 
 Two temp dirs are the nodes main and vps. The real pod-beat sends over a fake
 ssh that plays sshd: it runs the forced command deadman-record --from SENDER
