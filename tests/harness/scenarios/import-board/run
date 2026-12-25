@@ -1,0 +1,7 @@
+#!/bin/bash
+# import-board (#3030, exit test X0, plan rebuild-phase-5): fake gh serves 40 open cards
+# in all columns; board_day1 imports them and verify prints zero mismatches. A second
+# import adds no task, every task has hold "imported", the gh log has only reads.
+# Env from run-scenario. Runs on the stub (default) and with --target hub.
+export PYTHONPATH=
+exec python3 -I "$HARNESS_DIR/scenarios/import-board/drive.py"
