@@ -87,6 +87,17 @@ def slow(case):
     return 0
 
 
+def handoff_text(body):
+    """File text for a handoff entry: the runner's status and summary (outcome.finish),
+    plus `text` from older entries. Empty when it has neither summary nor text (#3004)."""
+    body = body if isinstance(body, dict) else {}
+    summary, text = str(body.get("summary") or ""), str(body.get("text") or "")
+    if not (summary.strip() or text.strip()):
+        return ""
+    parts = ["Status: %s" % body["status"]] if body.get("status") else []
+    return "\n\n".join(parts + [x for x in (summary, text) if x])
+
+
 def restore_handoff(case):
     """Newest journal entry of type `handoff` (contract JournalEntry) back to a file."""
     subs, missing = subjects(case), False
@@ -97,7 +108,11 @@ def restore_handoff(case):
             missing = True
             continue
         last = max(hand, key=lambda e: (e["at"], e["id"]))
-        put(os.path.join(ctl_dir(), "handoff", safe(s) + ".md"), str(last.get("body", {}).get("text", "")))
+        text = handoff_text(last.get("body"))
+        if not text:
+            missing = True  # an empty entry restores nothing: the sensor would not clear
+            continue
+        put(os.path.join(ctl_dir(), "handoff", safe(s) + ".md"), text)
     return 4 if missing else (0 if subs else 2)
 
 

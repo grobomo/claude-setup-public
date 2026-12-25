@@ -124,6 +124,20 @@ class Runbooks(Base):
         with open(os.path.join(self.ctl, "handoff", "t-9.md")) as f:
             self.assertEqual(f.read(), "resume at step 3")
 
+    def test_restore_handoff_reads_the_runner_entry_shape(self):
+        # the body outcome.finish() posts: run_id, status, summary, no text (#3004)
+        c = self.raise_(("t-7",), kind="handoff_missing")
+        self.hub("POST", "/journal", {"task": "t-7", "type": "handoff",
+                                      "body": {"run_id": "r-1", "status": "continue", "summary": "tests pass; push next"}})
+        self.assertEqual(self.run_rb("restore-handoff", c["id"]), 0)
+        with open(os.path.join(self.ctl, "handoff", "t-7.md")) as f:
+            got = f.read()
+        self.assertIn("tests pass; push next", got)
+        self.assertIn("continue", got)
+        # newest entry has neither summary nor text: counts as missing
+        self.hub("POST", "/journal", {"task": "t-7", "type": "handoff", "body": {"run_id": "r-2", "status": "continue"}})
+        self.assertEqual(self.run_rb("restore-handoff", c["id"]), 4)
+
     def test_unsafe_unit_and_unknown_case_are_refused(self):
         c = self.raise_(("evil.service; rm -rf x", "--user"))
         self.assertEqual(self.run_rb("restart-unit", c["id"]), 2)
