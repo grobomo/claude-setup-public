@@ -19,6 +19,8 @@ Always use the wrapper, never reddit-reader's scripts directly:
     @RESEARCH_DIR@/reddit sub SUBREDDIT [--sort hot|new|top] [--limit N]
     @RESEARCH_DIR@/reddit status
 
+SUBREDDIT must be a real subreddit (for example sysadmin, devops, selfhosted). `search all ...` is refused with exit 2 and sends no request: the reader puts subreddit:NAME in every search, so r/all finds nothing (#3047).
+
 Rules:
 - Minimize live requests: search once, then open the 2 or 3 most relevant threads with `post URL` at the reader defaults (no --depth or --limit). Build the findings mainly from the comments, not the titles: give each point with its comment score, and say how many threads and comments you read.
 - If the wrapper says STOPPED (blocked or rate limited): stop and tell the user. No retry, no other access method.
