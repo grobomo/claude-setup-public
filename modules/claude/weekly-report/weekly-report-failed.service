@@ -7,3 +7,4 @@ Description=A report job failed
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/logger -p user.err -t weekly-report-failed "report job failed: journalctl --user -u weekly-report"
+ExecStart=-%h/claude-setup-public/tools/master-log add jobs job.failed 1 weekly-report.service 'unit failed'
