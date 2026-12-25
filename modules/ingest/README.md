@@ -4,7 +4,7 @@
 Turns outside state into hub objects. Part of #1728. Plans: wiki/plans/rebuild-phase-4.md (step 10, ingest) and wiki/plans/rebuild-phase-5.md (board import, follower, verify). Python 3 standard library only; run each file with `python3 -I`.
 
 ## Files
-- `ingest.py`: one pass over a COPY of the secretary queue; each waiting item becomes a message and a reply task, each reply deadline a deadline, each claim-gate refusal a pain call. Never calls GitHub.
+- `ingest.py`: one pass over a COPY of the secretary queue; each waiting item becomes a message and a reply task, each reply deadline a deadline, each claim-gate refusal a pain call. Never calls GitHub. Item text and refused text are wrapped once with `agent_firewall.wrap` (data envelope plus a screen flag) before the hub write (#3014).
 - `promises.py`: pure parser for "Deadline: WHAT by HH:MM" lines in a reply; used by `ingest.py`.
 - `import_board.py`: one-time import of a board export file into hub tasks; a second run changes nothing.
 - `follow.py`: board catch-up, one-way follower and import-from-export; reads the board with `gh api` (read only).
