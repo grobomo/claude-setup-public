@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """Write pain sensor readings into the rewards store (#3054, #1728).
-Two sensors. session-overrun: age in minutes of the oldest claude process
+Three sensors. session-overrun: age in minutes of the oldest claude process
 against PAIN_SESSION_MAX_MIN (default 60), ceiling sensor (margin = limit - age);
 PAIN_PS_FILE as in the sensor, or `ps -eo pid=,etimes=,comm=` when unset (#3069).
 resource-oom = MemAvailable percent of MemTotal against
 PAIN_MEM_MIN_PCT (default 8), same inputs as modules/pain/sensors/resource-oom.
+worker-pr-stale: age in hours of the oldest non-draft PR in PAIN_PRS_FILE
+(gh pr list --json number,createdAt,isDraft shape, as the sensor) against
+PAIN_PR_LIMIT_H (default 4), ceiling sensor; no PRs = 0 (#3085).
 PAIN_MEMINFO_FILE (default /proc/meminfo), PAIN_REWARDS_DIR (modules/pain/rewards.py).
 Bad input: message on stderr, exit 1. Never raises pain itself."""
-import os, subprocess, sys
+import json, os, subprocess, sys, time
+from datetime import datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "modules", "pain"))
@@ -45,12 +49,29 @@ def session_overrun():
     return rewards.write_reading("session-overrun", max(ages, default=0), limit, "minutes", floor=False)
 
 
+def worker_pr_stale():
+    limit = float(os.environ.get("PAIN_PR_LIMIT_H", "4"))
+    with open(os.environ["PAIN_PRS_FILE"]) as f:
+        rows = json.load(f)
+    if not isinstance(rows, list):
+        raise TypeError("PAIN_PRS_FILE is not a JSON list")
+    now, ages = time.time(), []
+    for p in rows:
+        if p["isDraft"] is True:
+            continue
+        t = datetime.fromisoformat(p["createdAt"].replace("Z", "+00:00")).timestamp()
+        ages.append((now - t) / 3600.0)
+    return rewards.write_reading("worker-pr-stale", max(ages, default=0), limit, "hours", floor=False)
+
+
 def main():
     rc = 0
-    for name, fn in (("resource-oom", oom), ("session-overrun", session_overrun)):
+    for name, fn in (("resource-oom", oom), ("session-overrun", session_overrun),
+                     ("worker-pr-stale", worker_pr_stale)):
         try:
             rec = fn()
-        except (KeyError, OSError, ValueError, IndexError, subprocess.SubprocessError) as e:
+        except (KeyError, OSError, ValueError, IndexError, TypeError,
+                AttributeError, subprocess.SubprocessError) as e:
             print("write-pain-readings: %s: %s: %s" % (name, type(e).__name__, e), file=sys.stderr)
             rc = 1
             continue
