@@ -8,11 +8,11 @@ Plan: wiki/plans/rebuild-phase-2.md, sections 4 and "Phases" step 3. Stdlib Pyth
 - `deadman-record`: VPS forced command, stores one ping line.
 - `pod-beat`: pod node, sends a beat to every other peer over ssh (#1728).
 - `github-beat`: pod node, run after `pod-beat`: edits this node's own GitHub comment to `beat NAME AT` (PATCH issues/comments/ID, #2828). Config, untracked: `~/.config/claude-setup/github-beat` (env `POD_GITHUB_BEAT`), one line `TOKEN_FILE OWNER/REPO COMMENT_ID`; NAME is `POD_SELF`. Token and HTTP come from `channels.py`, so a 401/403 prints the same check-the-token hint. No config: exit 0, no call. A failure: one stderr line, exit 1.
+- `github/`: the scheduled GitHub check (#2829): a workflow template (`pod-watch.yml.template`, not installed) runs `check-beat-comments.py` every 15 min and opens an alert issue for a node whose beat comment is older than 45 min; see its README. It finds a node's comment by the `<!-- beat:NAME -->` marker, so `github-beat` must keep it (known gap in wiki/howto/set-up-watch-group-github.md).
 - `pod-peers.example`: sample peers file for `pod-beat` (copy it, untracked). File order is the alert order: the first live VPS alerts. The main host (POD_MAIN) only beats and never takes the alerter role for another node (deadman-check), so list it last.
 - Quorum (#2816, off by default): set `POD_QUORUM=1` for `deadman-check` and `pod-beat` on every node, all at once (an older `deadman-record` refuses the longer beat line). With 3+ nodes besides the main host, a peer is alerted only when a majority of the other nodes see it late: each beat carries the sender's late list (`beat AT late=b,c`, kept in `pod/NAME.json`), so a node with a broken network, which sees every peer late, raises nothing. Cost: if most nodes really fail at once, the last one left stays silent. With fewer nodes the setting is ignored.
 - `pod-beat.service.draft`: draft user unit that runs the pod beat, apart from the checker unit (#2819). Not installed.
 - `pod-beat.timer.draft`: draft user timer, beats every 5 min (#2819). Not installed.
-- `github/`: the GitHub-side beat check: `check-beat-comments.py` and the workflow template (#2829).
 - `pod-check.service.draft`: draft user unit that runs the pod check loop, the check before the beat (#2832). Not installed.
 - `pod-check.timer.draft`: draft user timer for the check loop (#2832). Not installed.
 - `check-pod-peers`: warns (exit 1, one stderr line) when the peers file is missing, empty, has a bad line or lacks POD_SELF; else prints `peers: N (names)` (#2803).

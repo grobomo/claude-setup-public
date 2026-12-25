@@ -1,7 +1,7 @@
-# Set up pod watch on a new node
-<!-- Index: Set up pod watch on a new node || peers file, forced-command key, beat unit apart from the checker, first beat, check-pod-peers, quorum (#2804, #2827, part of #1728) -->
+# Set up watch group on a new node
+<!-- Index: Set up watch group on a new node || peers file, forced-command key, beat unit apart from the checker, first beat, check-pod-peers, quorum (#2804, #2827, part of #1728) -->
 
-Each node beats to every other node and checks theirs. Plan: [pod-watch.md](../plans/pod-watch.md), failure list: [pod-choke-points.md](../plans/pod-choke-points.md). Parts: modules/deadman/README.md. Installing is a manager step (units, ssh keys). Nothing here needs more than your own user, except where it says so. Placeholders only: `USERSERVER`, `203.0.113.5`, `node-a`.
+Each node beats to every other node and checks theirs. Plan: [watch-group.md](../plans/watch-group.md), failure list: [watch-group-choke-points.md](../plans/watch-group-choke-points.md). Parts: modules/deadman/README.md. Installing is a manager step (units, ssh keys). Nothing here needs more than your own user, except where it says so. Placeholders only: `USERSERVER`, `203.0.113.5`, `node-a`.
 
 Run each step on the node named in it. "This node" = the one you are adding.
 
@@ -9,9 +9,11 @@ Run each step on the node named in it. "This node" = the one you are adding.
 Source: modules/deadman/pod-peers.example, modules/deadman/pod-beat (header).
 
 ```
-mkdir -p ~/.config/claude-setup
-cp modules/deadman/pod-peers.example \
-  ~/.config/claude-setup/pod-peers
+C=~/.config/claude-setup
+mkdir -p $C
+D=modules/deadman
+cp $D/pod-peers.example \
+  $C/pod-peers
 ```
 
 Edit the copy: one line per node, `NAME SSH_TARGET GRACE_MIN`. Same file on every node; file order is the alert order. The file stays untracked.
@@ -23,7 +25,7 @@ node-a USERSERVER 20
 node-b USERSERVER 20
 ```
 
-In a real file `USERSERVER` is `USER@203.0.113.5` for that node. NAME is `[a-z0-9-]`, 1 to 32 characters (modules/deadman/deadman-record). GRACE_MIN is the minutes of silence before an alert (modules/deadman/deadman-check, `pod_peers`).
+In a real file `USERSERVER` is `USER@203.0.113.5` for that node. NAME is a short label: `^[a-z][a-z0-9-]{0,15}$`, e.g. `n1` or `node-a` (#2849). Never a host name, a dotted name or an IP: names go into GitHub comments and alert issues, so a host name there leaks where the watch group runs. `pod-beat`, `github-beat` and `check-pod-peers` refuse a bad NAME or `POD_SELF` with one stderr line and make no call; the GitHub check ignores a beat comment with a bad name. GRACE_MIN is the minutes of silence before an alert (modules/deadman/deadman-check, `pod_peers`).
 
 Set `POD_SELF` to this node's NAME in the env file of both units (step 4). `pod-beat` skips that name; `deadman-check` never alerts about it.
 
@@ -79,7 +81,7 @@ Set `D` to the clone path on that node. The result is one line, `command="..." s
 Check the file mode: `~/.ssh` 0700, `authorized_keys` 0600.
 
 ## 4. Two units: beat apart from checker
-Source: modules/restore/units/deadman-check.service and .timer (the checker), modules/deadman/deadman-check (`run_pod_beat`), wiki/plans/pod-choke-points.md entry 9.
+Source: modules/restore/units/deadman-check.service and .timer (the checker), modules/deadman/deadman-check (`run_pod_beat`), wiki/plans/watch-group-choke-points.md entry 9.
 
 Why apart: if one unit does both, one failure silences the beat and the check together, and no peer can tell which died. Entry 9 says keep them apart.
 
@@ -150,5 +152,29 @@ systemctl --user restart \
 
 Cost: if most nodes really fail at once, the last one left stays silent. Check: `grep -n POD_QUORUM modules/deadman/deadman-check modules/deadman/pod-beat`.
 
+## Move a node from the old pod-* names
+Only for a node set up before the rename (#2851): its units and files are still called pod-*. Do it on one node at a time, in this order. Source: modules/deadman/group-beat.service.draft, group-beat.timer.draft, group-check.service.draft, group-check.timer.draft, group-peers.example.
+
+```
+cd ~/.config/systemd/user
+systemctl --user disable --now \
+  pod-beat.timer
+systemctl --user stop pod-beat.service
+mv pod-beat.service group-beat.service
+mv pod-beat.timer group-beat.timer
+```
+
+If the node also has `pod-check.service` and `pod-check.timer`, disable them the same way and move them to `group-check.*`. In the moved files change every `pod-beat` to `group-beat` and `pod-check` to `group-check` (ExecStart path, Description, `Unit=` line).
+
+```
+mv ~/.config/claude-setup/pod-peers \
+  ~/.config/claude-setup/group-peers
+systemctl --user daemon-reload
+systemctl --user enable --now \
+  group-beat.timer
+```
+
+If `POD_PEERS` is set in an env file, point it at the new file name. The `POD_*` variables keep their names. Check: `systemctl --user list-timers` shows `group-beat.timer` and no `pod-*` timer, `check-group-peers` (step 1b) passes, and `journalctl --user -u group-beat` shows a beat with exit 0. Find a leftover: `grep -rn pod- ~/.config/systemd/user`.
+
 ## Done when
-Every node shows every peer `ok` in `--status`. Stop `pod-beat.timer` on one node for longer than its GRACE_MIN: the others show it `late` and exactly one of them alerts (the first in file order that is a live VPS node; the main host never takes the alerter role, so it goes last in the file). Start it again: they show `ok` and one "beats again" note goes out. Do this once, then leave it.
+Every node shows every peer `ok` in `--status`. Stop `group-beat.timer` on one node for longer than its GRACE_MIN: the others show it `late` and exactly one of them alerts (the first in file order that is a live VPS node; the main host never takes the alerter role, so it goes last in the file). Start it again: they show `ok` and one "beats again" note goes out. Do this once, then leave it.

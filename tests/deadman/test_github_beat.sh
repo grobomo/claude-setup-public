@@ -54,11 +54,13 @@ L = [json.loads(x) for x in open(sys.argv[1])]
 assert len(L) == 1, L
 m, p, a, b = L[0]
 assert (m, p, a) == ("PATCH", "/repos/own/repo/issues/comments/77", "Bearer tok123"), L
-w = json.loads(b)["body"].split()
+top, rest = json.loads(b)["body"].split("\n", 1)
+assert top == "<!-- beat:node-b -->", top
+w = rest.split()
 assert w[:2] == ["beat", "node-b"] and len(w) == 3, w
 assert int(sys.argv[2]) <= int(w[2]) <= time.time() + 1, w
 PY
-then [ $rc -eq 0 ] && ok "one PATCH, body 'beat node-b AT'" || bad "rc=$rc"
+then [ $rc -eq 0 ] && ok "one PATCH, marker + 'beat node-b AT'" || bad "rc=$rc"
 else bad "PATCH wrong: $(cat "$D/log")"; fi
 
 # 3. a 403: one stderr line with the token hint, exit 1
@@ -74,4 +76,22 @@ run "$D/cfg403"; rc=$?
 run "$D/cfgbad"; rc=$?
 [ $rc -eq 1 ] && [ "$(wc -l < "$D/err")" -eq 1 ] && [ ! -s "$D/log" ] \
   && ok "bad config: one line" || bad "bad config: rc=$rc"
+# 5. #2852: two beats in a row; the checker's beats() finds the
+# node in each PATCH body (the marker survives the edit)
+: > "$D/log"; run "$D/cfg"; run "$D/cfg"
+if python3 -I - "$D/log" "$R/modules/deadman/github" <<'PY'
+import importlib.util, json, sys
+sp = importlib.util.spec_from_file_location(
+    "cbc", sys.argv[2] + "/check-beat-comments.py")
+cbc = importlib.util.module_from_spec(sp)
+sp.loader.exec_module(cbc)
+L = [json.loads(x) for x in open(sys.argv[1])]
+assert len(L) == 2, L
+for x in L:
+    c = {"body": json.loads(x[3])["body"],
+         "updated_at": "2026-12-24T00:00:00Z"}
+    assert "node-b" in cbc.beats([c]), c
+PY
+then ok "two beats: checker finds node-b in both"
+else bad "two beats: marker lost: $(cat "$D/log")"; fi
 exit $fail

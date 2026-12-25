@@ -166,7 +166,7 @@ The tick runs the job through its job drop-dir `modules/clock/jobs.d/` (#2094), 
 
 ### 5. Removed
 
-The hosted third watcher (the hosted check) was removed in #2790; the pod-watch decision replaces it. Nothing to do here.
+The hosted third watcher (the hosted check) was removed in #2790; the watch group decision replaces it. Nothing to do here.
 
 ### 6. Daily preflight
 
