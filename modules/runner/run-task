@@ -185,12 +185,20 @@ def gather_brief(a, role, hub):
         raise OSError("hub refused time or task")
     _, j = hub("GET", "/journal?task=" + a.task)
     _, m = hub("GET", "/messages?to=" + a.task)
+    raw = (j or {}).get("entries", [])
     ents = [{"at": e.get("at", 0), "type": e.get("type"),
-             "text": json.dumps(e.get("body", {}))} for e in (j or {}).get("entries", [])]
+             "text": json.dumps(e.get("body", {}))} for e in raw]
+
+    def newest(kind):  # body of the newest entry of this type, or {}
+        es = [e for e in raw if e.get("type") == kind and isinstance(e.get("body"), dict)]
+        return max(es, key=lambda e: e.get("at", 0))["body"] if es else {}
+    ss = newest("session_state")
     return brief.build_brief({
         "now": now["now"], "task": task, "role_rules": role.get("rules"),
         "messages": [{"from": x.get("from"), "body": x.get("body")}
                      for x in (m or {}).get("messages", [])],
+        "handoff": newest("handoff"),
+        "session_state": ss.get("text") or ss.get("note"),
         "journal": ents})
 
 
