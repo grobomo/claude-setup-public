@@ -49,5 +49,8 @@ printf 'REPO=o/r\n' >"$T/board.env"
 printf '#!/bin/bash\necho "$*" >"%s/ghargs"; echo []\n' "$T" >"$T/bin-gh"; chmod +x "$T/bin-gh"; mkdir -p "$T/bin"; mv "$T/bin-gh" "$T/bin/gh"
 chk "default PR read passes -R o/r" \
   "(unset STUCK_PRS_CMD; PATH=$T/bin:\$PATH BOARD_CONFIG=$T/board.env STUCK_STATE=$T/s2.json python3 -I '$D/tools/emit-stuck-card-lines' && grep -q -- '-R o/r' $T/ghargs)"
+# epoch() is UTC in any zone, also in DST (#2943)
+chk "epoch is DST-proof (July, US Central)" \
+  "[ \$(TZ=America/Chicago python3 -I -c \"import importlib.machinery as m,importlib.util as u;l=m.SourceFileLoader('e','$D/tools/emit-stuck-card-lines');s=u.spec_from_loader('e',l);x=u.module_from_spec(s);l.exec_module(x);print(int(x.epoch('2026-07-01T00:00:00Z')))\") = 1782864000 ]"
 echo "passed $P, failed $F"
 [ "$F" = 0 ]
