@@ -68,3 +68,5 @@ alert too: the timers are shared.)
     bash tests/test_vpn_login_alert.sh
 
 Unreadable state (#1095): an empty or broken state file no longer stops the alert. It is kept as `vpn-login-state.json.bad`, the state is rebuilt from the file's modification time, and one comment says "VPN state was unreadable; rebuilt". Logins after that time still post. Saves are atomic, so a full disk keeps the old file.
+
+Master log (#2926): each login the script posts also writes one master-log line (part `login`, kind `login.vpn`, level 1, subject = the peer label from the names file, or `unnamed-peer`; never a key or IP). A failed post writes `login.post_failed` (level 1). Best effort: a missing `tools/master-log` changes nothing, not even the exit code. Test: `bash tests/test_vpn_login_master_log.sh`.
