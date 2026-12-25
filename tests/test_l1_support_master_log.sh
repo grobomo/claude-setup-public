@@ -1,5 +1,6 @@
 #!/bin/bash
 # #2978: triage-issue-with-l1 -> master-log. S overrides the script.
+# shellcheck disable=SC2034  # used in eval strings
 D=$(cd "$(dirname "$0")/.." && pwd)
 S=${S:-$D/modules/l1-support/triage-issue-with-l1}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
