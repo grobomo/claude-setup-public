@@ -2,7 +2,7 @@
 <!-- Index: Pod watch: nodes watch each other (#2789) || plan, decision 0207; two-node MVP, Later list -->
 Topics: deploy-and-services
 
-Status: proposed, 2026-12-24. Decision: [0207](../decisions/0207-pod-watch-no-hosted-service.md). Part of #1728 (cards AK, AM, AN). Nothing here is installed; installs are manager steps.
+Status: phase 1 built, phase 2 and 3 proposed, 2026-12-24. Decision: [0207](../decisions/0207-pod-watch-no-hosted-service.md). Part of #1728 (cards AK, AM, AN). Nothing here is installed; installs are manager steps.
 
 ## Goal
 Every node in the pod alerts when another node goes quiet, with no hosted service. Reuse the deadman (modules/deadman/README.md) instead of new software.
@@ -21,9 +21,9 @@ Main host and VPS watch each other: what exists today, moved onto the peers list
 
 ## Phases
 1. Two-node MVP (above): peers list with main host and VPS, plus the two-temp-dir test.
-   Status: built: pod-beat and deadman-record (#2791), per-peer check and status line (#2793), choke-point page (#2798), how-to wiki/howto/set-up-pod-watch.md (#2804). Open: the end-to-end two-node test (sibling card) and the check-pod-peers warning (#2803).
-2. Quadlet spike (see Later), after phase 1 runs as normal services.
-3. Quorum check, once 3+ nodes run.
+   Status: built: pod-beat and deadman-record (#2791), per-peer check and status line (#2793), choke-point page (#2798), how-to wiki/howto/set-up-pod-watch.md (#2804). Also built: the check-pod-peers warning on a missing or empty peers file (#2803), the end-to-end two-node test (#2806), main host last in pod-peers docs (#2810). Phase 1 is done.
+2. Quadlet spike (see Later), after phase 1 runs as normal services. Status: proposed; card: the Quadlet spike card (by title, no number yet).
+3. Quorum check, once 3+ nodes run. Status: proposed; card: the quorum check card (by title, no number yet).
 
 ## Later
 - Quadlet spike: run the deadman parts as Podman Quadlet units ("containers later", decision 0207). Spike only after the MVP runs as normal services.
