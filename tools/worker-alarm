@@ -1141,8 +1141,9 @@ def run(a, sp):
         if a == ["show"]:
             print(line)
         elif now - e["shown"] >= repeat:
-            if not e["shown"]:
-                master_log("alarm.fired", 2, k, line)
+            # #2942: first sight fires; each later repeat is alarm.open
+            master_log("alarm.fired" if not e["shown"] else "alarm.open",
+                       2, k, line)
             e["shown"] = now
             print(line)
             log(line)

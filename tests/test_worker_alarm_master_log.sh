@@ -14,10 +14,16 @@ chk "M2 one fired line, part alarms, level 2" \
   '[ "$(grep -c alarm.fired "$J")" = 1 ] && grep alarm.fired "$J" | grep -q "\"alarms\"" && grep alarm.fired "$J" | grep -q "\"level\": *2"'
 NOW=$((NOW+60)); run     # still firing, repeat not due: no 2nd line
 chk "M3 no second fired line" '[ "$(grep -c alarm.fired "$J")" = 1 ]'
+chk "M3b no open line yet" '[ "$(grep -c alarm.open "$J")" = 0 ]'
+NOW=$((NOW+1800)); run   # repeat gap passed: one alarm.open
+chk "M3c one open line, level 2" \
+  '[ "$(grep -c alarm.open "$J")" = 1 ] && grep alarm.open "$J" | grep -q "\"level\": *2" && [ "$(grep -c alarm.fired "$J")" = 1 ]'
+NOW=$((NOW+1800)); run show   # show writes nothing
+chk "M3d show writes no line" '[ "$(wc -l <"$J")" = 2 ]'
 hb busy "" 0; run        # heartbeat fresh: alarm clears
 chk "M4 one cleared line, level 1" \
   '[ "$(grep -c alarm.cleared "$J")" = 1 ] && grep alarm.cleared "$J" | grep -q "\"level\": *1"'
-chk "M5 2 lines total" '[ "$(wc -l <"$J")" = 2 ]'
+chk "M5 3 lines total" '[ "$(wc -l <"$J")" = 3 ]'
 run
 chk "M6 no repeat of cleared" '[ "$(grep -c alarm.cleared "$J")" = 1 ]'
 reset; MASTER_LOG_CMD=/nonexistent run
