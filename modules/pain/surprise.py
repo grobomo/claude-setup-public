@@ -18,15 +18,15 @@ def spread_update(prev_spread, error, lo, hi, alpha=SPREAD_ALPHA):
 
 
 def surprise(actual, holt_expected, trailing_median, spread, days_of_history):
-    """(actual - lower of Holt and trailing median) / spread, None if < 7 days.
+    """(actual - higher of Holt and trailing median) / spread, None if < 7 days.
 
-    The lower bar means a dip then a spike does not look good (review item 2).
+    The higher bar means a dip then a spike scores lower than Holt alone (review item 2).
     """
     if days_of_history < MIN_DAYS:
         return None
     if spread <= 0:
         raise ValueError("spread must be above 0 (use the config floor)")
-    return (actual - min(holt_expected, trailing_median)) / spread
+    return (actual - max(holt_expected, trailing_median)) / spread
 
 
 def is_suspect(s, cap):

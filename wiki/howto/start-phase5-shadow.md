@@ -72,7 +72,7 @@ E=~/.config/claude-vps
 ${EDITOR:-vi} $E/phase5-shadow.env
 ```
 
-Set the two `PLANNER_` lines for your board (the template says so). Add `PHASE5_DRAFT_CMD` (full path of `tools/draft-shadow-reply`). Optional: `PHASE5_DRAFT_MAX` (default 1; set 2 to allow two drafts per tick, see wiki/howto/run-the-replies-shadow.md). Leave the other lines. The installer never overwrites this file.
+Set the two `PLANNER_` lines for your board (the template says so). Fill `PHASE5_PR_REPO` (OWNER/NAME) and `PHASE5_MANAGER_LOGIN` (the owner login): the review tick exits 2 with one stderr line while either is empty (#3088). Uncomment `PHASE5_DRAFT_CMD` and set it to the full path of `tools/draft-shadow-reply`. Optional: `PHASE5_DRAFT_MAX` (default 1; set 2 to allow two drafts per tick, see wiki/howto/run-the-replies-shadow.md). Leave the other lines. The installer never overwrites this file; on a re-run it only appends template keys the file lacks (#3088), so re-run it after a template change.
 
 ## Step 3: go/no-go for the first pair
 

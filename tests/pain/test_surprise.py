@@ -11,21 +11,21 @@ class T(unittest.TestCase):
         self.assertIsNone(S.surprise(9, 5, 5, 1.0, 6))
         self.assertIsNotNone(S.surprise(9, 5, 5, 1.0, 7))
 
-    def test_bar_is_lower_of_two(self):
-        # Card formula: min(Holt, median). Holt above median -> median is the bar.
+    def test_bar_is_higher_of_two(self):
+        # Bar is max(Holt, median). Holt above median -> Holt is the bar.
         holt, med, actual = 8.0, 6.0, 9.0
-        self.assertEqual(S.surprise(actual, holt, med, 1.0, 10), 3.0)
+        self.assertEqual(S.surprise(actual, holt, med, 1.0, 10), 1.0)
         self.assertEqual(S.surprise(actual, holt, holt, 1.0, 10), 1.0)
 
     def test_dip_then_spike_scripted(self):
-        # Holt chases a dip (2); median stays 6. min() picks Holt, so the
-        # spike scores the same as Holt alone (see PR: card says "lower").
-        self.assertEqual(S.surprise(8, 2.0, 6.0, 1.0, 10),
-                         S.surprise(8, 2.0, 2.0, 1.0, 10))
+        # Holt chases a dip (2); median stays 6. max() picks the median,
+        # so the spike scores LOWER than Holt alone.
+        self.assertLess(S.surprise(8, 2.0, 6.0, 1.0, 10),
+                        S.surprise(8, 2.0, 2.0, 1.0, 10))
 
-    def test_uses_lower_of_two(self):
-        self.assertEqual(S.surprise(10, 4, 8, 2.0, 9), 3.0)
-        self.assertEqual(S.surprise(10, 8, 4, 2.0, 9), 3.0)
+    def test_uses_higher_of_two(self):
+        self.assertEqual(S.surprise(10, 4, 8, 2.0, 9), 1.0)
+        self.assertEqual(S.surprise(10, 8, 4, 2.0, 9), 1.0)
 
     def test_spread_bounded(self):
         s = 1.0
