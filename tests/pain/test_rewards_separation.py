@@ -15,8 +15,6 @@ ALLOW = {
     ("modules/pain/rewards.py", None),
     # The one writer of readings; runs as its own step, not the responder.
     ("tools/write-pain-readings", None),
-    # The writer of predict.* lines (#3102); it never reads rewards.
-    ("modules/pain/predict.py", None),
     # Root installer creates /run/pain-rewards and checks its owner;
     # it never reads the store. Exact lines, so a new read still fails.
     ("modules/pain/install-pain-scorer.sh",
@@ -32,6 +30,10 @@ ALLOW = {
 }
 WHOLE = {p for p, line in ALLOW if line is None}
 LINES = {(p, line) for p, line in ALLOW if line is not None}
+# The writer of predict.* lines (#3102, #3127): only its predict.
+# hits are skipped; a store name there still fails.
+PREDICT_ONLY = {"modules/pain/predict.py"}
+STORE = re.compile(r"import rewards|PAIN_REWARDS_DIR|pain-rewards")
 
 SCAN_GLOBS = [
     "modules/pain/*",            # responder.py, *.py, scripts, drafts
@@ -62,8 +64,9 @@ def violations(root=ROOT):
             text = open(os.path.join(root, rel), encoding="utf-8").read()
         except (UnicodeDecodeError, OSError):
             continue
+        pat = STORE if rel in PREDICT_ONLY else PATTERN
         for n, line in enumerate(text.splitlines(), 1):
-            if PATTERN.search(line) and (rel, line.strip()) not in LINES:
+            if pat.search(line) and (rel, line.strip()) not in LINES:
                 bad.append("%s:%d: %s" % (rel, n, line.strip()))
     return bad
 
@@ -85,6 +88,23 @@ class Separation(unittest.TestCase):
     def test_allowlist_entries_exist(self):
         for p, _ in ALLOW:
             self.assertTrue(os.path.isfile(os.path.join(ROOT, p)), p)
+        for p in PREDICT_ONLY:
+            self.assertTrue(os.path.isfile(os.path.join(ROOT, p)), p)
+
+    def test_predict_py_store_name_fails(self):
+        # #3127: a temp copy where predict.py gains a store name fails.
+        import shutil, tempfile
+        rel = "modules/pain/predict.py"
+        for bad in ("import rewards", "X = 'PAIN_REWARDS_DIR'",
+                    "D = '/run/pain-rewards'"):
+            with tempfile.TemporaryDirectory() as tmp:
+                dst = os.path.join(tmp, rel)
+                os.makedirs(os.path.dirname(dst))
+                shutil.copy(os.path.join(ROOT, rel), dst)
+                with open(dst, "a") as f:
+                    f.write(bad + "\n")
+                hits = [b for b in violations(tmp) if b.startswith(rel)]
+                self.assertEqual(len(hits), 1, (bad, hits))
 
 
 if __name__ == "__main__":
