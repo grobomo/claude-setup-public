@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Write pain sensor readings into the rewards store (#3054, #1728).
-Now one sensor: resource-oom = MemAvailable percent of MemTotal against
+Two sensors. session-overrun: age in minutes of the oldest claude process
+against PAIN_SESSION_MAX_MIN (default 60), ceiling sensor (margin = limit - age);
+PAIN_PS_FILE as in the sensor, or `ps -eo pid=,etimes=,comm=` when unset (#3069).
+resource-oom = MemAvailable percent of MemTotal against
 PAIN_MEM_MIN_PCT (default 8), same inputs as modules/pain/sensors/resource-oom.
 PAIN_MEMINFO_FILE (default /proc/meminfo), PAIN_REWARDS_DIR (modules/pain/rewards.py).
 Bad input: message on stderr, exit 1. Never raises pain itself."""
-import os, sys
+import os, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "modules", "pain"))
@@ -25,14 +28,34 @@ def oom():
     return rewards.write_reading("resource-oom", avail * 100.0 / total, pct, "percent", floor=True)
 
 
+def session_overrun():
+    limit = int(os.environ.get("PAIN_SESSION_MAX_MIN", "60"))
+    path = os.environ.get("PAIN_PS_FILE")
+    if path:
+        with open(path) as f:
+            text = f.read()
+    else:
+        text = subprocess.run(["ps", "-eo", "pid=,etimes=,comm="], capture_output=True,
+                              text=True, timeout=30, check=True).stdout
+    ages = []
+    for line in text.splitlines():
+        r = line.split()
+        if r and r[2] == "claude":
+            ages.append(int(r[1]) / 60.0)
+    return rewards.write_reading("session-overrun", max(ages, default=0), limit, "minutes", floor=False)
+
+
 def main():
-    try:
-        rec = oom()
-    except (KeyError, OSError, ValueError, IndexError) as e:
-        print("write-pain-readings: resource-oom: %s: %s" % (type(e).__name__, e), file=sys.stderr)
-        return 1
-    print("resource-oom value %s limit %s margin %s %s" % (rec["value"], rec["limit"], rec["margin"], rec["unit"]))
-    return 0
+    rc = 0
+    for name, fn in (("resource-oom", oom), ("session-overrun", session_overrun)):
+        try:
+            rec = fn()
+        except (KeyError, OSError, ValueError, IndexError, subprocess.SubprocessError) as e:
+            print("write-pain-readings: %s: %s: %s" % (name, type(e).__name__, e), file=sys.stderr)
+            rc = 1
+            continue
+        print("%s value %s limit %s margin %s %s" % (name, rec["value"], rec["limit"], rec["margin"], rec["unit"]))
+    return rc
 
 
 sys.exit(main())
