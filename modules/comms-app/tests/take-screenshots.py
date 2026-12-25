@@ -2400,6 +2400,54 @@ def sched_box_scroll(browser):
         ctx.close()
 
 
+def sched_job_toggle(browser):
+    """#2867: a report run row with jobs lists one line per job, open
+    at load; one tap on its - button hides them (+, aria-expanded
+    false), the other rows stay as they were. Screenshots: open and
+    one row folded. api/sched-runs is faked."""
+    jobs = [{"name": "usage", "result": "ok", "exit": 0},
+            {"name": "weekly", "result": "failed", "exit": 2},
+            {"name": "digest", "result": "running", "exit": None}]
+    runs = [{"job": "report-runner", "label": "Report jobs", "ok": False,
+             "at": 1768226400, "jobs": jobs},
+            {"job": "report-runner", "label": "Report jobs", "ok": True,
+             "at": 1768222800, "jobs": jobs[:1]},
+            {"job": "backup", "at": 1768219200, "ok": True}]
+    reply = json.dumps({"runs": runs, "frequent": 0, "failed": 0, "last": 0})
+    ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
+                              locale="en-US")
+    ctx.add_init_script("localStorage.setItem('sopen','1')")
+    page = ctx.new_page()
+    page.route("**/api/sched-runs", lambda r: r.fulfill(
+        status=200, content_type="application/json", body=reply))
+    page.on("pageerror", lambda e: errors.append(f"2867: {e}"))
+    page.goto(base + "/")
+    page.wait_for_selector("#schedl .sjt", state="attached")
+    if not page.is_visible("#schedsec"):
+        page.click("#usage")
+    page.wait_for_selector("#schedsec", state="visible")
+    js = """(()=>[...document.querySelectorAll('#schedl li')].map(li=>{
+      var b=li.querySelector('.sjt'),w=li.querySelector('.sjl');
+      return {b:b?b.textContent:null,x:b?b.getAttribute('aria-expanded'):null,
+      h:b?Math.round(b.getBoundingClientRect().height):0,
+      lines:w&&w.offsetParent?[...w.children].map(d=>d.textContent+(d.className=='bad'?'!':'')):[]}}))()"""
+    v = page.evaluate(js)
+    want = ["usage ok", "weekly failed (exit 2)!", "digest running"]
+    if [r["b"] for r in v] != [None, "-", "-"] or v[2]["lines"] != want \
+            or v[1]["lines"] != ["usage ok"] or v[2]["x"] != "true":
+        fail(f"#2867: job lines not open at load: {v}")
+    if v[2]["h"] < 44:
+        fail(f"#2867: toggle under 44 px: {v}")
+    page.screenshot(path=os.path.join(out, "light-2867-sched-jobs.png"))
+    page.locator("#schedl li").nth(2).locator(".sjt").click()
+    v = page.evaluate(js)
+    if v[2]["b"] != "+" or v[2]["x"] != "false" or v[2]["lines"] \
+            or v[1]["lines"] != ["usage ok"]:
+        fail(f"#2867: one tap did not fold only that row: {v}")
+    page.screenshot(path=os.path.join(out, "light-2867-sched-jobs-folded.png"))
+    ctx.close()
+
+
 def status_row(browser):
     """#956: less chrome above the first card at 390x844 (UX walk 1, 4, 13).
     Closed by default: the first card starts at y <= 300, the alarm stays
@@ -3735,6 +3783,10 @@ with sync_playwright() as p:
         sched_box_scroll(browser)
     except Exception as e:
         fail(f"#908: stopped: {str(e)[:400]}")
+    try:
+        sched_job_toggle(browser)
+    except Exception as e:
+        fail(f"#2867: stopped: {str(e)[:400]}")
     try:
         status_row(browser)
     except Exception as e:
