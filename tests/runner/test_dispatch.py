@@ -125,7 +125,7 @@ class Held(WithHub):
         p = self.run_dispatch("h")
         out = p.communicate()[0]
         self.assertEqual(self.started(), 1, out)
-        self.assertEqual(out.count("held:"), 2, out)
+        self.assertIn("2 tasks: held", out)
         _, j = self.hub("GET", "/journal?task=" + free["id"])
         self.assertEqual(len([e for e in j["entries"] if e["type"] == "dispatch"]), 1)
 
@@ -138,8 +138,7 @@ class PairGate(WithHub):  # LY (#3278)
         self.hub("POST", "/tasks", {"title": "b", "payload": {"role": "builder"}})
         out = self.run_dispatch("g").communicate()[0]
         self.assertEqual(self.started(), 1, out)
-        self.assertIn("pair not new: builds", out)
-        self.assertIn("pair not new: no role", out)
+        self.assertIn("2 tasks: pair not new", out)
 
     def test_every_pair_old_claims_nothing(self):
         self.set_pairs(replies="old", review="old", builds="old")
@@ -147,7 +146,71 @@ class PairGate(WithHub):  # LY (#3278)
             self.hub("POST", "/tasks", {"title": r, "payload": {"role": r}})
         out = self.run_dispatch("o").communicate()[0]
         self.assertEqual(self.started(), 0, out)
-        self.assertEqual(out.count("pair not new"), 3, out)
+        self.assertIn("3 tasks: pair not new", out)
+
+
+FAKE_ARGV_RUN_TASK = "import os, sys\nopen(os.environ['RT_LOG'], 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
+
+
+class Accounts(WithHub):  # card MG (#3285)
+    def setUp(self):
+        super().setUp()
+        self.slots = os.path.join(self.tmp.name, "slots.json")
+        with open(self.slots, "w") as f:
+            f.write('{"slots": [{"slot": 1, "account": "claude8", "host": "local"},'
+                    ' {"slot": 2, "account": "claude9", "host": "local"}]}')
+        with open(self.rt, "w") as f:
+            f.write(FAKE_ARGV_RUN_TASK)
+
+    def pidfile(self, state, name, pid, account):
+        d = os.path.join(self.tmp.name, state, "running")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, name + ".pid"), "w") as f:
+            f.write("%d %s\n" % (pid, account))
+
+    def go(self, state):
+        return subprocess.run([sys.executable, "-I", os.path.join(RUNNER, "dispatch.py")]
+                              + self.args(state) + ["--slots-file", self.slots],
+                              capture_output=True, text=True).stdout
+
+    def test_free_account_is_passed_and_recorded(self):
+        self.pidfile("a", "other", os.getpid(), "claude8")
+        _, t = self.hub("POST", "/tasks", {"title": "x", "payload": {"role": "builder"}})
+        out = self.go("a")
+        self.assertIn("started", out)
+        time.sleep(0.5)
+        argv = open(self.log).read()
+        self.assertIn("--account claude9", argv)
+        pf = open(os.path.join(self.tmp.name, "a", "running", t["id"] + ".pid")).read().split()
+        self.assertEqual(pf[1], "claude9")
+        self.assertTrue(pf[0].isdigit())
+
+    def test_both_accounts_live_means_no_claim(self):
+        self.pidfile("b", "p1", os.getpid(), "claude8")
+        self.pidfile("b", "p2", os.getpid(), "claude9")
+        _, t = self.hub("POST", "/tasks", {"title": "x", "payload": {"role": "builder"}})
+        out = self.go("b")
+        self.assertIn("1 tasks: wait", out)
+        _, j = self.hub("GET", "/journal?task=" + t["id"])
+        self.assertEqual([e for e in j["entries"] if e["type"] == "dispatch"], [])
+
+    def test_dead_pid_keeps_no_account(self):
+        p = subprocess.Popen(["true"])
+        p.wait()
+        self.assertEqual(dispatch.free_account(os.path.join(self.tmp.name, "nostate"),
+                                               {"slots": [{"account": "c", "host": "local"}]}), "c")
+        self.pidfile("c", "dead", p.pid, "claude8")
+        self.assertEqual(dispatch.free_account(os.path.join(self.tmp.name, "c"),
+                                               dispatch.limiter.read_slots(self.slots)), "claude8")
+
+    def test_main_prints_counts_not_task_ids(self):
+        self.set_pairs(builds="old")
+        for i in range(3):
+            self.hub("POST", "/tasks", {"title": "h%d" % i, "hold": "x"})
+        for i in range(2):
+            self.hub("POST", "/tasks", {"title": "p%d" % i, "payload": {"role": "builder"}})
+        lines = self.go("m").splitlines()
+        self.assertEqual(sorted(lines), ["2 tasks: pair not new", "3 tasks: held"])
 
 
 class Claims(WithHub):

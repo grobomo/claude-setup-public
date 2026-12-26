@@ -93,9 +93,17 @@ def dispatch(*extra, roles=None):
         with open(os.path.join(cut, k), "w") as f:
             f.write("new\n")
     os.environ["CUTOVER_STATE"] = os.path.join(TMP, "cut")
+    slots = os.path.join(TMP, "slots.json")  # #3285: a run needs a free local account
+    with open(slots, "w") as f:
+        json.dump({"slots": [{"host": "local", "account": "acct%d" % i} for i in range(1, 4)]}, f)
+    aw = os.path.join(TMP, "as-worker")  # fake: drop ACCOUNT STEP, run the rest as this user
+    with open(aw, "w") as f:
+        f.write('#!/bin/sh\nshift 2\nexec "$@"\n')
+    os.chmod(aw, 0o755)
+    os.environ["RUN_TASK_AS_WORKER"] = aw
     p = subprocess.run([sys.executable, "-I", os.path.join(RUNNER, "dispatch.py"),
                         "--sock", E["HUB_SOCK"], "--state-dir", STATE,
-                        "--roles-dir", roles or roles_dir()] + list(extra),
+                        "--slots-file", slots, "--roles-dir", roles or roles_dir()] + list(extra),
                        capture_output=True, text=True, timeout=60)
     if p.returncode != 0:
         fail("dispatch exit %d: %s" % (p.returncode, p.stderr))
@@ -112,7 +120,7 @@ def alive(pid):
 
 def run_pid(task):
     with open(os.path.join(STATE, "running", task + ".pid")) as f:
-        return int(f.read())
+        return int(f.read().split()[0])
 
 
 def wait_until(cond, limit=20.0):
