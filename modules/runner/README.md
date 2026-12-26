@@ -23,6 +23,7 @@ Nothing is installed (see Units and status), so start with the tests and one pas
 - `session-brief`: brief for a session started by hand (SessionStart hook; not wired yet).
 - `start-planner-run`: when workers starve, has a planner draft P0 cards and posts them (at most one post per 30 min).
 - `planner-brief.md`: the prompt `start-planner-run` gives the planner.
+- `planner-playbook.md`: how the manager plans (steps with their feed rows, gaps, order rules, card format, checks); the brief reads it if it exists (#3355).
 - `collect-planner-feeds`: one JSON row per planner fact (plan steps, Queued cards outside the P0, failed units, pain, failed main CI, delegate lines) in a kept-output file; path in STATE_DIR/planner-feed.path (#3346).
 - `probe-claude-p-system-unit.sh`: root probe: `claude -p` in a system unit with User= and MemoryMax (1G, then 64M oom-kill); queued by wiki/queue/2782.steps.
 - `read-worker-user-bus.sh`: read-only root diagnosis of one worker account user bus (busctl, dbus-broker journal, AVC denials); queued by wiki/queue/2814.steps.
