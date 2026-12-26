@@ -120,7 +120,7 @@ class DetectorDedupe(unittest.TestCase):
 
     def test_ci_failing_twice(self):
         self.start()
-        runs = [{"name": "e2e-log", "conclusion": "failure", "branch": "main", "event": "push"}]
+        runs = [{"name": "e2e-log", "conclusion": "failure", "branch": "main", "event": "push", "createdAt": "2026-12-22T10:00:00Z"}]
         self.assert_one_case_per_source(self.sensor_twice("ci-failing", {"PAIN_CI_RUNS_FILE": runs},
                                                           PAIN_CMD=TOOL, PAIN_RAISE="1"), 1)
 

@@ -54,7 +54,8 @@ FIXTURES = {
     "guard-refused": [{"guard-refused": json.dumps({"posts": [
         {"subject": "daily reflection", "ts": 1, "status": "refused"}]})}],
     "ci-failing": [{"ci-failing": json.dumps([
-        {"name": n, "branch": "main", "event": "push", "conclusion": "failure"}
+        {"name": n, "branch": "main", "event": "push", "conclusion": "failure",
+         "createdAt": "2026-12-22T10:00:00Z"}
         for n in ("e2e-log", "log-e2e", "comms-app-browser", "screenshot-check")])}],
     "tool-crash": [{"tool-crash": json.dumps({"tool": "tools/" + n, "rc": 1, "log": "x"})}
                    for n in ("route-prs", "route-cards-to-workers")],
