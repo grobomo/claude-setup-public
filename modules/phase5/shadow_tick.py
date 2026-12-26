@@ -308,7 +308,11 @@ def tick(hub, db_path, outbox_dir, now, state=None):
     end_old_reply_deadlines(hub, closed, now)
     hold_done_reply_tasks(hub, closed)
     live.close_late_cases(hub, [tasks[i] for i in handled], done_items=closed)
-    rows = shadow.run([i for i, _ in items], old, box.drafts(), now)
+    # Card MI (#1728): a merged item gets no ledger row, even if it was
+    # drafted before the merge (that row would count as 'extra').
+    ledger_ids = [i for i, _ in items
+                  if not closed.get(i["id"], "").startswith("merged into")]
+    rows = shadow.run(ledger_ids, old, box.drafts(), now)
     new = Rows()
     for r in rows:
         if r["key"] in rowed:
