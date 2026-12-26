@@ -14,8 +14,13 @@
 # Hard time limit per test run: RUN_MUTATION_TIMEOUT seconds
 # (default 270, under the 10 min tool cap, #2144). On timeout it
 # prints "timed out after N s: run one test file" and exits 3.
-# Exit: 0 caught (all caught), 1 not caught, 2 usage/OLD problem,
-# 3 test run timed out (in --file mode counted as an error, exit 2).
+# First the test command runs once on the UNMUTATED copy (same
+# limit): if it fails, nothing is mutated (a mutant that changes
+# nothing would else print CAUGHT, #3167). --file mode: one
+# baseline for the whole file. Worst case: 2 runs of the limit.
+# Exit: 0 caught (all caught), 1 not caught, 2 usage/OLD problem
+# or a failing baseline, 3 test run timed out (baseline too; in
+# --file mode a timed-out mutant counts as an error, exit 2).
 set -u
 me=$(readlink -f "$0")
 die() { echo "run-mutation: $*" >&2; exit 2; }
@@ -42,10 +47,16 @@ root=$(git rev-parse --show-toplevel 2>/dev/null) \
 if [ -n "$mutants" ]; then
   mutants=$(readlink -f "$mutants")
   caught=0; missed=0; bad=0; rows=
+  # One baseline run for the whole file (#3167).
+  IFS=$'\t' read -r f1 o1 n1 < <(grep -v -e '^#' -e '^$' "$mutants" | head -n 1)
+  if [ -n "${f1:-}" ]; then
+    RM_BASELINE_ONLY=1 "$me" "$f1" "$o1" "$n1" -- "$@"; rc=$?
+    [ $rc -eq 0 ] || exit $rc
+  fi
   while IFS=$'\t' read -r f o n || [ -n "$f" ]; do
     [ -n "$f" ] || continue
     case $f in '#'*) continue;; esac
-    "$me" "$f" "$o" "$n" -- "$@" >/dev/null; rc=$?
+    RM_NO_BASELINE=1 "$me" "$f" "$o" "$n" -- "$@" >/dev/null; rc=$?
     case $rc in
       0) r=CAUGHT; caught=$((caught+1));;
       1) r="NOT CAUGHT"; missed=$((missed+1));;
@@ -115,6 +126,8 @@ git -C "$tmp" init -q \
     >/dev/null 2>&1
 
 # Replace exactly one occurrence (python: no regex, no escaping).
+# RM_CHECK=1 only counts (so OLD is checked before the baseline).
+edit() {
 RM_FILE="$tmp/$file" RM_OLD=$old RM_NEW=$new python3 -I -c '
 import os, sys
 p = os.environ["RM_FILE"]
@@ -124,16 +137,39 @@ c = s.count(o) if o else 0
 if c != 1:
     sys.stderr.write("run-mutation: OLD found %d times (need 1)\n" % c)
     sys.exit(2)
+if os.environ.get("RM_CHECK"):
+    sys.exit(0)
 open(p, "w", encoding="utf-8", newline="").write(
     s.replace(o, os.environ["RM_NEW"], 1))
 ' || exit 2
+}
+RM_CHECK=1 edit
 
 log="$tmp.log"
 trap 'cleanup; rm -f "$log" "$err"' EXIT
-(cd "$tmp" && exec timeout -k 5 "$limit" "$@") > "$log" 2>&1 &
-pid=$!
-wait "$pid"; rc=$?
-pid=
+run_tests() {
+  (cd "$tmp" && exec timeout -k 5 "$limit" "$@") > "$log" 2>&1 &
+  pid=$!
+  wait "$pid"; rc=$?
+  pid=
+}
+if [ -z "${RM_NO_BASELINE:-}" ]; then
+  run_tests "$@"
+  if [ $rc -eq 124 ]; then
+    echo "timed out after $limit s: run one test file"
+    tail -n 5 "$log" | cut -c1-38 | sed 's/^/  /'
+    exit 3
+  elif [ $rc -ne 0 ]; then
+    echo "ERROR: tests fail without the mutation (rc $rc)"
+    tail -n 5 "$log" | cut -c1-38 | sed 's/^/  /'
+    exit 2
+  fi
+fi
+[ -z "${RM_BASELINE_ONLY:-}" ] || exit 0
+
+edit
+
+run_tests "$@"
 if [ $rc -eq 124 ]; then
   echo "timed out after $limit s: run one test file"
   tail -n 5 "$log" | cut -c1-38 | sed 's/^/  /'
