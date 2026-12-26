@@ -323,7 +323,7 @@ def call(cmd, *args, timeout=300):
     return r.returncode, r.stdout
 
 
-def call_err(cmd, *args, timeout=300):
+def call_err(cmd, *args, timeout=300, last=False):
     """#2054: (rc, stdout, first stderr line) for calls whose failure
     must name its cause in the log (lesson 704: a bare rc loses it)."""
     try:
@@ -332,7 +332,7 @@ def call_err(cmd, *args, timeout=300):
     except (OSError, subprocess.SubprocessError) as e:
         return 127, "", str(e)[:200]
     lines = [x.strip() for x in r.stderr.splitlines() if x.strip()]
-    first = lines[0] if lines else ""
+    first = lines[-1 if last else 0] if lines else ""
     if "Traceback (most recent call last):" in first and len(lines) > 1:
         # #2801: the exception is the last line, the first names nothing
         return r.returncode, r.stdout, f"{first} ... {lines[-1]}"[:300]
@@ -1299,12 +1299,12 @@ class Sweep:
                 return  # not stamped: next pass tries again
         self.seen["flakes_at"] = now
         os.environ["FLAKES_BUDGET"] = str(budget)
-        rc, out = call(self.flakes, timeout=budget + 30)
+        rc, out, err = call_err(self.flakes, timeout=budget + 30, last=True)
         for ln in out.splitlines():
             if ln.startswith("rerun"):
                 log(f"flakes: {ln}")
         if rc:
-            log(f"flakes: rerun-network-flakes rc {rc}")
+            log(f"flakes: rerun-network-flakes rc {rc}{why(err)}")
 
     def alert_blockers(self, open_prs):
         """#690: open PRs named by a Queued card as 'after #N (PR M)'."""
