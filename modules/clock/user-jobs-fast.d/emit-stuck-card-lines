@@ -5,6 +5,11 @@
 # flock -n keeps two runs from overlapping.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
+# No argument: start detached (#3273), so the clock tick
+# never waits on it; --run does the work (max 300 s).
+if [ "${1:-}" != "--run" ]; then
+  exec "$here/../start-detached-job" emit-stuck-card-lines 300 /bin/bash "$here/emit-stuck-card-lines" --run
+fi
 tool="$here/../../../tools/emit-stuck-card-lines"
 mkdir -p "$HOME/.cache"
 exec 9>"$HOME/.cache/emit-stuck-card-lines-run.lock"
