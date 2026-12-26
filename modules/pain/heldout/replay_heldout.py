@@ -5,7 +5,8 @@ usage: python3 -I replay_heldout.py SCENARIO_DIR SENSOR_DIR
 Each SCENARIO_DIR/*.json: {name, sensor, env, expect_exit}. "sensor" is a
 file name inside SENSOR_DIR. Output is ONLY 'passed N failed M': never a
 scenario name, content or sensor output (no-leak rule). Exit 0 no failure,
-1 any failure, 2 usage or missing dir. Read only.
+1 any failure, 2 usage, missing dir or no .json scenario file (prints
+'no scenarios': an empty set is not a pass, #3202). Read only.
 """
 import json, os, subprocess, sys
 
@@ -45,6 +46,9 @@ def run(scenario_dir, sensor_dir):
 def main(argv):
     if len(argv) != 3 or not os.path.isdir(argv[1]) or not os.path.isdir(argv[2]):
         print("usage: replay_heldout.py SCENARIO_DIR SENSOR_DIR")
+        return 2
+    if not any(n.endswith(".json") for n in os.listdir(argv[1])):
+        print("no scenarios")
         return 2
     p, f = run(argv[1], argv[2])
     print("passed %d failed %d" % (p, f))

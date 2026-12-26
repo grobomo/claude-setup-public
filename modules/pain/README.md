@@ -21,6 +21,7 @@ Nothing here is live yet. The dirs, drop-in and responder installers run as root
 - `adapt_limit.py`: moves the limit of a noise kind only inside its `limit_bounds` row in `catalog.json` (#3150); one master-log line `adapt.limit` per move. A safety kind, a kind without bounds, a value past a bound, a `--from` past a bound, or `--from` equal to `--to` is refused (exit 2, nothing logged). Test: `python3 -I tests/pain/test_adapt_limit.py`.
 - `heldout/`: replays held-out scenarios against the sensors and prints only counts (#3182); see `heldout/README.md`. Test: `python3 -I tests/pain/test_replay_heldout.py`.
 - `producers/`: one read-only script per sensor input; see the Producers section below and `producers/README.md`.
+- `scorer/pain-canary.rules`: draft auditd rules for the canary decoy, not installed (#3196); see `scorer/README.md`.
 - `sensors/`: one read-only check per pain kind (exit 0 = pain gone); see the Sensors section below and `sensors/README.md`.
 - `README.md`: this page.
 - `master_log_rules.py`: the master-log rules layer (#2893, plan wiki/plans/master-log.md Phase B). A pure library: an event in the plan's line format gives a level 0-4 and an action (drop, note, pain-low, pain-high, pain-critical, or repeat). Only a rule sets level 3-4; no rule caps at 1; `origin=masterlog` caps at 1 and never raises; one fingerprint within 10 min collapses into one repeat count (`flush()`). Levels 2-4 call `tools/pain-raise` (severity 1-3); it never opens cards. It does not touch the log file (the writer is `tools/master-log`).

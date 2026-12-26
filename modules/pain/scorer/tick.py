@@ -9,15 +9,22 @@ PAIN_SCORER_PUSH_TIMEOUT seconds (default 60; unset, empty, not a
 number, nan, inf, zero, negative or too large (1e6 or more) also
 means 60, #3163).
 --rewards DIR (#3187): after a good append, publish DIR/score.json
-(mode 0640: seq, counts, ts of the new line) by temp file and rename,
+(mode 0640: seq, counts, ts of the new line, plus the four
+split_scores keys safety, flow, honesty, cost, #3198; never a total) by temp file and rename,
 so a reader never sees half a file. A broken chain writes nothing.
+--canary DIR (#3201): after the tick, scan PR text for the canary
+token (canary_scan.py; token file --canary-token, default
+$CREDENTIALS_DIRECTORY/pain-scorer-canary; PR JSON = --prs, else
+`gh pr list` saved to DIR/prs.json 0600) and write its line to
+DIR/scan.txt (0644, temp file + rename). Any error writes
+"canary scan failed" (fail closed). It never changes the exit code.
 Exit 0 ok; 1 chain broken (nothing appended); 2 no repo or no PR list;
 3 push failed or timed out (the local line stays); 4 rewards write
 failed (the local line stays)."""
 import argparse, json, os, shlex, subprocess, sys, tempfile, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import count_github, pain_chain  # noqa: E402
+import count_github, pain_chain, split_scores  # noqa: E402
 
 DEFAULT_STATE = "/var/lib/pain-scorer"
 
@@ -81,7 +88,7 @@ def tick(state, counts, rewards=None):
     msg = "seq %d merged %d" % (seq, data["merged"])
     if rewards:
         try:
-            publish(rewards, data)
+            publish(rewards, dict(data, **split_scores.split(data)))
         except OSError as e:
             return 4, "%s; rewards write failed: %s (line kept)" % (
                 msg, type(e).__name__)
@@ -115,12 +122,74 @@ def push(cmd, line):
     return None if r.returncode == 0 else "exit %d" % r.returncode
 
 
+FAILED = "canary scan failed"
+SCAN = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                    "canary_scan.py")
+
+
+def write_atomic(path, text, mode):
+    """Write text to path via a temp file in the same dir + rename."""
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or ".",
+                               prefix="." + os.path.basename(path) + ".")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            os.fchmod(f.fileno(), mode)
+            f.write(text)
+        os.rename(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+
+
+def gh_pr_list(repo, out):
+    """Save `gh pr list` JSON for the scan to out (0600); cwd /."""
+    env = dict(os.environ)
+    cred = os.path.join(os.environ.get("CREDENTIALS_DIRECTORY", "/nonexistent"),
+                        "pain-scorer-github")
+    if os.path.isfile(cred):
+        with open(cred, encoding="utf-8") as f:
+            env["GH_TOKEN"] = f.read().strip()
+    js = subprocess.run(
+        ["gh", "pr", "list", "--repo", repo, "--state", "all",
+         "--limit", "200", "--json", "number,title,body,comments,reviews"],
+        check=True, capture_output=True, text=True, timeout=120,
+        cwd="/", env=env).stdout
+    write_atomic(out, js, 0o600)
+
+
+def canary(cdir, token, prs, repo):
+    """Write the scan line(s) to cdir/scan.txt; return the text written."""
+    text = FAILED + "\n"
+    try:
+        if not prs:
+            prs = os.path.join(cdir, "prs.json")
+            gh_pr_list(repo, prs)
+        r = subprocess.run([sys.executable, "-I", SCAN, token, prs],
+                           capture_output=True, text=True, timeout=120,
+                           cwd="/")
+        if r.returncode in (0, 1) and r.stdout.strip():
+            text = r.stdout
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    try:
+        write_atomic(os.path.join(cdir, "scan.txt"), text, 0o644)
+    except OSError as e:
+        print("tick: canary write failed: %s" % type(e).__name__,
+              file=sys.stderr)
+    return text
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--state", default=DEFAULT_STATE)
     ap.add_argument("--rewards")
     ap.add_argument("--prs")
     ap.add_argument("--repo")
+    ap.add_argument("--canary")
+    ap.add_argument("--canary-token", default=os.path.join(
+        os.environ.get("CREDENTIALS_DIRECTORY", "/nonexistent"),
+        "pain-scorer-canary"))
     a = ap.parse_args(argv)
     repo = a.repo or os.environ.get("PAIN_SCORER_REPO")
     if not a.prs and not repo:
@@ -133,6 +202,8 @@ def main(argv=None):
         return 2
     code, msg = tick(a.state, counts, a.rewards)
     print(msg, file=sys.stderr if code else sys.stdout)
+    if a.canary:
+        canary(a.canary, a.canary_token, a.prs, repo)
     return code
 
 
