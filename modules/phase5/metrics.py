@@ -128,6 +128,15 @@ def _item_ages(events, start_t, end_t):
     return ages
 
 
+def _no_data(m, name):
+    """No samples for metric `name` in the window (#3308): a quiet day is not proof of a clean one."""
+    if name in ("reply_p95", "merge_p95"):
+        return m["reply" if name == "reply_p95" else "merge"]["n"] == 0
+    if name == "busy":
+        return m["busy"] is None
+    return False  # user_age: no waiting item is a real 0, not missing data
+
+
 def _ok(m, name):
     """Is metric `name` inside its target? Too few samples: the max must be inside (p95 <= max)."""
     if name in ("reply_p95", "merge_p95"):
@@ -165,7 +174,9 @@ def day_verdict(events, pair, start_t, slots=3):
         why.append("watchdog restart")
     m = window_metrics(events, start_t, end_t, slots)
     for name in PAIR_METRICS[pair]:
-        if not _ok(m, name):
+        if _no_data(m, name):
+            why.append("no data: " + name)
+        elif not _ok(m, name):
             why.append("metric outside target: " + name)
     return (not why), why
 

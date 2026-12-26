@@ -68,6 +68,17 @@ class T(unittest.TestCase):
             self.assertEqual(streak, 1)
             self.assertFalse(done)
 
+    def test_no_data_is_dirty(self):
+        """#3308: zero samples for the pair metric is dirty, not clean."""
+        for pair, name in (("replies", "reply_p95"), ("review", "merge_p95"), ("builds", "busy")):
+            e, now = g.three_days(1, "quiet")
+            e.append(g.ev(1700000000, "switch_flip", pair=pair, word="new"))
+            days, streak, done = m.clean_days(e, pair, now)
+            self.assertEqual([d[1] for d in days], [True, False, True], pair)
+            self.assertIn("no data: " + name, days[1][2], pair)
+            self.assertNotIn("metric outside target: " + name, days[1][2], pair)
+            self.assertFalse(done)
+
     def test_reset_then_done(self):
         e, _ = g.three_days(0, "break_glass")
         for d in (3, 4, 5):
