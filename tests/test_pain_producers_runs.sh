@@ -29,15 +29,17 @@ run() { # producer sensor envvar
 
 # ci-failing: healthy (failure only on a non-main push branch)
 cat > "$T/all.json" <<J
-[{"workflowName":"e2e-log","headBranch":"main","event":"push","conclusion":"success"},
- {"workflowName":"e2e-log","headBranch":"x","event":"push","conclusion":"failure"}]
+[{"workflowName":"e2e-log","headBranch":"main","event":"push","conclusion":"success","createdAt":"2026-12-22T10:00:00Z"},
+ {"workflowName":"e2e-log","headBranch":"x","event":"push","conclusion":"failure","createdAt":"2026-12-22T10:00:00Z"}]
 J
 ck "ci healthy" "$(run ci-failing ci-failing PAIN_CI_RUNS_FILE)" "0 0"
 cat > "$T/all.json" <<J
-[{"workflowName":"e2e-log","headBranch":"x","event":"pull_request","conclusion":"failure"}]
+[{"workflowName":"e2e-log","headBranch":"x","event":"pull_request","conclusion":"failure","createdAt":"2026-12-22T10:00:00Z"}]
 J
 ck "ci pain" "$(run ci-failing ci-failing PAIN_CI_RUNS_FILE)" "0 1"
 ck "ci output" "$(grep -c '"name": "e2e-log"' "$T/out")" "1"
+ck "ci createdAt" "$(grep -c '"createdAt": "2026-12-22T10:00:00Z"' "$T/out")" "1"
+ck "ci asks createdAt" "$(grep -c -m1 createdAt "$T/log")" "1"
 
 # main-red
 echo '[{"conclusion":"success","createdAt":"2026-12-22T10:00:00Z","status":"completed"},
