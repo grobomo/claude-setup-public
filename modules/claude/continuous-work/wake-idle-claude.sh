@@ -320,8 +320,9 @@ compute_line() {
   # type a nudge. Only counts are typed, never GitHub text.
   M="Secretary (automated wake-up)"
   # #1878 (Phase 5 step 7): pair "replies" is new -> the hub answers the
-  # user: type no secretary-queue line and no Wake-button line. A missing
-  # or failing switch tool reads as old. Review and flow lines stay.
+  # user: no Wake-button line. #3222: the queue line stays, since under
+  # new the secretary status counts only kinds the hub skips (p0, alert,
+  # gsu-fail, chat). A missing or failing switch tool reads as old.
   RNEW=""
   if [ -x "$CUT" ] && "$CUT" is-new replies >/dev/null 2>&1; then RNEW=1; fi
   if [ -n "$REQ" ] && [ -z "$RNEW" ]; then
@@ -329,7 +330,6 @@ compute_line() {
     line="the user tapped Wake in the todo app; check the board and continue"
   else
     SEC=${SECRETARY_CMD-$P/tools/secretary}
-    [ -z "$RNEW" ] || SEC=""   # empty SEC: no status, so no reply line
     GRACE=${SECRETARY_GRACE_MIN:-5}   # cap: wake once the OLDEST item is this old
     QUIET=${SECRETARY_QUIET_MIN:-2}   # #78: or once the NEWEST is this old (burst over)
     st=""

@@ -1,7 +1,9 @@
 #!/bin/bash
 # Tests for #1878: the replies cut-over switch in wake-idle-claude.sh and
 # run-weekly-process-note.sh (plan rebuild-phase-5 step 7, second half).
-# new: no secretary-queue line, no Wake-button line, no report item.
+# new: no Wake-button line, no report item; the secretary-queue line
+# still types when status counts a waiting item (#3222: under new the
+# secretary counts only p0/alert/gsu-fail/chat, not hub kinds).
 # old/shadow/missing: as before. Real tmux on a private socket, fake
 # secretary and board, real tools/cutover on a temp switch dir.
 # shellcheck disable=SC2016,SC2034
@@ -36,8 +38,12 @@ for w in "" old shadow; do
   run "$w" yes
   check "wake ${w:-missing}: Wake button line typed as before" 'echo "$out" | grep -q "tapped Wake"'
 done
+printf '#!/bin/sh\necho "waiting 1, given 0, outbox 0, failing no, oldest 10 min"\n' > "$T/sec"
 run new no
-check "wake new: no secretary line" '! echo "$out" | grep -q "tools/secretary next"'
+check "wake new, waiting 1: secretary line typed" 'echo "$out" | grep -q "item(s) from the user.*tools/secretary next"'
+printf '#!/bin/sh\necho "waiting 0, given 0, outbox 0, failing no, oldest 0 min"\n' > "$T/sec"
+run new no
+check "wake new, waiting 0: no secretary line" '! echo "$out" | grep -q "tools/secretary next"'
 run new yes
 check "wake new: no Wake button line" '! echo "$out" | grep -q "tapped Wake"'
 
