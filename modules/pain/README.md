@@ -240,5 +240,6 @@ Sensors (`sensors/NAME`, exit 0 = pain gone; the first six are described above):
 - `scorer/predict_error.py`: prediction error as MASE against the naive 'same as yesterday' guess (#3104).
 - `scorer/receive-chain-line`: VPS side: appends a chain line to a copy only if its prev is the copy's head, else exit 1 and the copy is untouched (#3149). Test: `python3 -I tests/pain/test_receive_chain_line.py`.
 - `scorer/check-chain-fresh`: VPS side: read-only check of a chain copy; exit 1 with one line on a stale last ts, a seq repeat or skip, or a ts going back (#3164). Test: `python3 -I tests/pain/test_check_chain_fresh.py`.
+- `scorer/compare-chain-counts`: VPS side: read-only check that the chain head's merged and reverted counts match the VPS's own within max(2, 5 percent) (#3168). Test: `python3 -I tests/pain/test_compare_chain_counts.py`.
 - `scorer/tick.py`: one tick: verifies the chain, counts merged PRs, appends one chain line; no root (#3124). Test: `python3 -I tests/pain/test_pain_scorer_tick.py`.
 - `scorer/README.md`: how the scorer pieces fit together.

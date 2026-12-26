@@ -1,0 +1,72 @@
+#!/usr/bin/python3 -I
+"""Compare the chain head's counts with the VPS's own (#3168, part of #1728).
+
+usage: compare-chain-counts COPY COUNTS_JSON
+COUNTS_JSON: file with a JSON object of integers "merged", "reverted".
+For each: ok when abs(head - own) <= max(2, 0.05 * max(head, own)).
+Exit 0: "match merged A/B reverted C/D" (head/own). Exit 1: one line
+"mismatch NAME head A own B" per mismatch, or one line when the copy is
+missing, empty, fails verify, or its last line has no integer merged or
+reverted. Exit 2: usage or bad COUNTS_JSON. Read only.
+"""
+import json, os, sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+import pain_chain  # noqa: E402
+
+NAMES = ("merged", "reverted")
+
+
+def is_int(v):
+    return type(v) is int
+
+
+def close(a, b):
+    return abs(a - b) <= max(2, 0.05 * max(a, b))
+
+
+def main(argv):
+    if len(argv) != 3 or argv[1] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 2
+    try:
+        with open(argv[2], encoding="utf-8") as f:
+            own = json.load(f)
+    except (OSError, ValueError):
+        print("bad COUNTS_JSON: " + argv[2])
+        return 2
+    if not isinstance(own, dict) or not all(
+            is_int(own.get(n)) for n in NAMES):
+        print("bad COUNTS_JSON: need integer merged and reverted")
+        return 2
+    path = argv[1]
+    if not os.path.isfile(path):
+        print("copy missing: " + path)
+        return 1
+    ok, bad = pain_chain.verify(path)
+    if not ok:
+        print("chain broken at line %d" % bad)
+        return 1
+    lines = pain_chain._lines(path)
+    if not lines:
+        print("copy empty: " + path)
+        return 1
+    data = json.loads(lines[-1]).get("data")
+    data = data if isinstance(data, dict) else {}
+    for n in NAMES:
+        if not is_int(data.get(n)):
+            print("last line has no integer " + n)
+            return 1
+    bads = ["mismatch %s head %d own %d" % (n, data[n], own[n])
+            for n in NAMES if not close(data[n], own[n])]
+    if bads:
+        print("\n".join(bads))
+        return 1
+    print("match merged %d/%d reverted %d/%d" % (
+        data["merged"], own["merged"], data["reverted"], own["reverted"]))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
