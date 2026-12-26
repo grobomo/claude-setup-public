@@ -56,12 +56,12 @@ want="- Planner 24h: P0 cards 3 (planner 2, manager 1, adopted 2); delegate open
 check "3 all files: full line" '[ "$line" = "$want" ]'
 check "4 all files: exit 0" '[ "$rc" = 0 ]'
 
-check "3b ticks are read from PLANNER_STATE_DIR, not STATE_DIR" '[ ! -e "$STATE_DIR/planner-ticks.jsonl" ]'
+check "5 ticks are read from PLANNER_STATE_DIR, not STATE_DIR" '[ ! -e "$STATE_DIR/planner-ticks.jsonl" ]'
 rm -f "$STATE_DIR/delegate.jsonl"
 run
-check "5 one file missing: only its part is unknown" 'case "$line" in *"P0 cards 3 "*"delegate open unknown; last tick posted at"*) true ;; *) false ;; esac'
+check "6 one file missing: only its part is unknown" 'case "$line" in *"P0 cards 3 "*"delegate open unknown; last tick posted at"*) true ;; *) false ;; esac'
 printf 'garbage\n' > "$PLANNER_STATE_DIR/planner-ticks.jsonl"
 run
-check "6 garbage file: unknown, exit 0" 'case "$line" in *"last tick unknown") [ "$rc" = 0 ] ;; *) false ;; esac'
+check "7 garbage file: unknown, exit 0" 'case "$line" in *"last tick unknown") [ "$rc" = 0 ] ;; *) false ;; esac'
 
 echo "$pass passed, $fail failed"; [ "$fail" = 0 ]
