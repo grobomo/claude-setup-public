@@ -35,5 +35,7 @@ Install drafts (#3107). Nothing here runs as root; a later sudo card applies the
 - `pain-scorer.service`: oneshot unit, `User=pain-scorer`, `NoNewPrivileges=yes`; runs `tick.py` (a later card).
 - `pain-scorer.timer`: hourly (`OnCalendar=hourly`, `Persistent=true`, `RandomizedDelaySec=300`) for the service (#3134). A draft: the installer copies it, a later gsu step enables it.
 - `../install-pain-scorer.sh`: copies the four files into /etc, enables and starts nothing; refuses symlinks; refuses non-root unless `ROOT` is set (tests).
+- `report-reader.py`: usage `report-reader.py SCORE_JSON OUT_DIR` (#3226, plan C5). Copies safety, flow, honesty and cost from score.json into `OUT_DIR/report.json` (0640); each is `ok` with its values, `stale` when `ts` is older than 2 ticks (`PAIN_REPORT_TICK_MIN`, default 60), or `no data` when missing, never 0. Never writes a total, sum, overall or score key. Test: `python3 -I tests/pain/test_report_reader.py`
+- `pain-report-reader.service`, `pain-report.sysusers.conf`: DRAFT, not installed: user `pain-report` (group `pain-view`) reads `/run/pain-rewards` through `SupplementaryGroups=pain-rewards`, no network, no stdout. The installer copies both; a later gsu step runs them.
 
 Test: `python3 -I tests/pain/test_install_pain_scorer.py`

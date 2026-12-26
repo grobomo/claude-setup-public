@@ -1,0 +1,25 @@
+# pain-report-reader.service (#3226, part of #1728): DRAFT, not installed.
+# Copies the four scores from /run/pain-rewards/score.json to
+# /run/pain-report/report.json. Read only on the rewards dir.
+# path-audit: ok absolute /usr/bin paths, no bare tool
+[Unit]
+Description=claude-setup pain report reader
+
+[Service]
+Type=oneshot
+User=pain-report
+Group=pain-view
+SupplementaryGroups=pain-rewards
+RuntimeDirectory=pain-report
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+ProtectSystem=strict
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+PrivateNetwork=yes
+CapabilityBoundingSet=
+SystemCallFilter=@system-service
+UMask=0027
+StandardOutput=null
+ExecStart=/usr/bin/python3 -I /opt/claude-setup/modules/pain/scorer/report-reader.py /run/pain-rewards/score.json /run/pain-report
