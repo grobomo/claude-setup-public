@@ -84,6 +84,46 @@ board_prints(1, 1, rc=1)  # exit 1: old cache, as before
 rows, _ = build()
 check("C7 board failure: old cache", n(rows, "Verify") == 11)
 
+# card LO (#3262): env, warnings, old cache kept
+ENVF = os.path.join(d, "env.txt")
+open(B, "w").write("#!/bin/sh\nenv > " + ENVF + "\necho '#1 [Verify] v'\n")
+os.chmod(B, stat.S_IRWXU)
+os.environ.pop("GH_LIMIT_DIR", None)
+build()
+envtxt = open(ENVF).read().splitlines()
+check("E1 build_other_columns: GH_LIMIT_DIR under STATE",
+      f"GH_LIMIT_DIR={os.path.join(d, 'gh-limit')}" in envtxt)
+check("E2 build_other_columns: BOARD_STALE_OK=1", "BOARD_STALE_OK=1" in envtxt)
+os.remove(ENVF)
+app.gsu_steps()
+envtxt = open(ENVF).read().splitlines()
+check("E3 gsu_steps: both set", f"GH_LIMIT_DIR={os.path.join(d, 'gh-limit')}" in envtxt
+      and "BOARD_STALE_OK=1" in envtxt)
+
+board_prints(5, 5)
+build()
+before = open(CACHE).read()
+open(B, "w").write("#!/bin/sh\necho boom >&2\nexit 1\n")
+os.chmod(B, stat.S_IRWXU)
+rows, log = build()
+check("W1 rc 1: WARNING with reason, cache unchanged",
+      "<4>comms-app: WARNING board list failed: rc 1: boom" in log and open(CACHE).read() == before)
+err = io.StringIO()
+with contextlib.redirect_stderr(err):
+    app.gsu_steps()
+check("W2 gsu_steps rc 1: WARNING", "WARNING board list failed: rc 1" in err.getvalue())
+open(B, "w").write("#!/bin/sh\nsleep 5\n")
+os.chmod(B, stat.S_IRWXU)
+app.BOARD_LIST_TIMEOUT = 0.5
+rows, log = build()
+check("W3 timeout: WARNING timed out, cache unchanged",
+      "WARNING board list failed: timed out" in log and open(CACHE).read() == before)
+err = io.StringIO()
+with contextlib.redirect_stderr(err):
+    app.gsu_steps()
+check("W4 gsu_steps timeout: WARNING", "failed: timed out" in err.getvalue())
+app.BOARD_LIST_TIMEOUT = 20
+
 # open_issues: 3 pages (100, 100, 37) must all be read
 calls = []
 
