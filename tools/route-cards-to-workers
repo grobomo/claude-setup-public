@@ -3967,6 +3967,8 @@ class Router:
         if not made:  # #1745: all dropped or over the cap
             self.split_nothing(n, worker, cards, refused, len(items), overlaps)
         if made and not self.dry:
+            if len(made) < room:  # #3335 (card NH of #1728): see split_filed
+                self.split_filed(n, worker, cards, made)
             self.c.execute("UPDATE splits SET made=? WHERE id=(SELECT max(id) FROM splits"
                            " WHERE card=? AND worker=?)", (len(made), n, worker))
             journal(f"split: #{n} by {worker}: {' '.join(made)}")
@@ -4047,6 +4049,24 @@ class Router:
         if self.split_empty(n, worker, refused, asked, overlaps) and h not in (None, "none"):
             self.split_mem(n, {"plan": h, "t": int(time.time()), "item": h,
                                "sig": sig})
+
+    def split_filed(self, n, worker, cards, made):
+        """#3335 (card NH of #1728): a split that filed cards, fewer than
+        allowed, marks the Plan comment it read in split_mem, like
+        split_nothing, so split_backoff skips that same Plan comment until
+        it changes or ROUTE_SPLIT_BACKOFF_S pass (no second split run, no
+        false "split found nothing" p0 item). The item stays as it was. The
+        sig holds the new cards too, so filing them does not end the
+        back-off. A full allowance is not marked: the next split may run."""
+        row = self.c.execute("SELECT plan FROM splits WHERE id=(SELECT max(id) FROM splits"
+                             " WHERE card=? AND worker=?)", (n, worker)).fetchone()
+        h = row[0] if row and row[0] else self.plan_hash(n)
+        if h in (None, "none"):
+            return
+        new = [int(x[1:]) for x in made if x[1:].isdigit()]
+        self.split_mem(n, {"plan": h, "t": int(time.time()),
+                           "item": self.split_mem(n).get("item"),
+                           "sig": sorted(set(self.split_sig(n, cards)) | set(new))})
 
     def split_backoff(self, n, now, cards=None):
         """#1745: True while the last split of card n found nothing, its

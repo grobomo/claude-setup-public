@@ -80,7 +80,10 @@ tick; split_with '{\"cards\": [{\"title\": \"A\", \"body\": \"Plan: x\"}]}'
 tick
 chk "B8 all dropped as duplicates -> backs off" '[[ $LOG != *"--split"* ]]'
 # a card made: no back-off
+db() { python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1], isolation_level=None)
+for r in c.execute(sys.argv[2]): print(*r)' "$ROUTE_DB" "$1"; }
 mk; plan four; rm -f "$STATE_DIR/split-empty.json"; tick
+db "UPDATE splits SET k=1 WHERE state='running'"  # full allowance (#3335)
 split_with '{\"cards\": [{\"title\": \"Z\", \"body\": \"Plan: x\"}]}'
 chk "B9 cards made -> no back-off" '[[ $LOG == *"--split 9"* ]]'
 # #2393: three backticks inside a card body do not end the JSON block
@@ -193,6 +196,19 @@ plan beta; : >"$T/sec.log"; split_with '{\"cards\": []}'
 chk "G2 Plan B is new to the back-off -> split runs" '[[ $LOG == *"--split 9"* ]]'
 HA=$(plan alpha; hash_of); plan beta
 chk "G1 empty end saves the Plan the run read (A)" 'grep -q "$HA" "$STATE_DIR/split-empty.json"'
+# #3335 (card NH of #1728): a split that filed cards marks its Plan
+mk; plan five; rm -f "$STATE_DIR/split-empty.json"; tick
+db "UPDATE splits SET k=3 WHERE state='running'"; : >"$T/sec.log"
+split_with '{\"cards\": [{\"title\": \"Q\", \"body\": \"Plan: x\"}]}'
+tick
+chk "M1 filed 1 of 3, same Plan -> no split, no p0 item" '[[ $LOG != *"--split"* ]] && ! grep -q "split found nothing" "$T/sec.log"'
+plan six; tick
+chk "M2 new Plan comment -> split starts" '[[ $LOG == *"--split 9"* ]]'
+db "UPDATE splits SET state='done' WHERE state='running'"
+mk; plan seven; rm -f "$STATE_DIR/split-empty.json"; tick
+db "UPDATE splits SET k=1 WHERE state='running'"
+split_with '{\"cards\": [{\"title\": \"R\", \"body\": \"Plan: x\"}]}'
+chk "M3 filed the full allowance -> next tick may split" '[[ $LOG == *"--split 9"* ]]'
 # #2679: a running row whose start never got a pid is retried, not read as empty
 mk; plan pid0; rm -f "$STATE_DIR/split-empty.json"; echo '{"keep": 1}' >"$STATE_DIR/split-empty.json"
 printf '{"result":"```json\\n{\\"cards\\": []}\\n```"}' >"$T/out/split-9.out"
