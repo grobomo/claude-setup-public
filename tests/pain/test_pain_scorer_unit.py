@@ -13,8 +13,6 @@ WANT = {
     "SystemCallFilter": "@system-service",
     "RestrictAddressFamilies": "AF_INET AF_INET6",
     "ReadWritePaths": "/run/pain-rewards /run/pain-canary /var/lib/pain-scorer",
-    # two LoadCredential lines; keys() keeps the last (canary, #3197)
-    "LoadCredential": "pain-scorer-canary:/etc/credstore/pain-scorer-canary",
     "EnvironmentFile": "-/etc/pain-scorer/env",
     "ExecStart": "/usr/bin/python3 -I /opt/claude-setup/modules/pain/scorer/tick.py",
     "User": "pain-scorer", "Group": "pain-scorer",
@@ -27,6 +25,20 @@ WANT_TIMER = {
     "RandomizedDelaySec": "300", "Unit": "pain-scorer.service",
     "WantedBy": "timers.target",
 }
+
+
+# keys() keeps only the last value of a key, so the two
+# LoadCredential lines are checked as a list (#3207).
+WANT_CREDS = [
+    "pain-scorer-github:/etc/credstore/pain-scorer-github",
+    "pain-scorer-canary",
+]
+
+
+def creds(path=UNIT):
+    with open(path) as f:
+        return [l.strip().split("=", 1)[1] for l in f
+                if l.startswith("LoadCredential=")]
 
 
 def keys(path=UNIT):
@@ -45,9 +57,7 @@ class T(unittest.TestCase):
         d = keys()
         for k, v in WANT.items():
             self.assertEqual(d.get(k), v, k)
-        self.assertIn("LoadCredential=pain-scorer-github:"
-                      "/etc/credstore/pain-scorer-github",
-                      open(UNIT).read())
+        self.assertEqual(creds(), WANT_CREDS)
 
     def test_timer_values(self):
         d = keys(TIMER)

@@ -25,7 +25,12 @@ SystemCallFilter=@system-service
 RestrictAddressFamilies=AF_INET AF_INET6
 ReadWritePaths=/run/pain-rewards /run/pain-canary /var/lib/pain-scorer
 LoadCredential=pain-scorer-github:/etc/credstore/pain-scorer-github
-LoadCredential=pain-scorer-canary:/etc/credstore/pain-scorer-canary
+# Canary loaded by name only (#3207): systemd.exec(5) then searches
+# /etc/credstore/, /run/credstore/, /usr/lib/credstore/, and a
+# missing credential is not fatal, so the tick runs and only the
+# scan fails (wiki/plans/pain-canary-plant.md). An absolute path
+# to a missing file fails the unit (243, EXIT_CREDENTIALS).
+LoadCredential=pain-scorer-canary
 # Untracked file; sets PAIN_SCORER_REPO=OWNER/NAME.
 EnvironmentFile=-/etc/pain-scorer/env
 ExecStart=/usr/bin/python3 -I /opt/claude-setup/modules/pain/scorer/tick.py

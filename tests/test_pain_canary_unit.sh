@@ -6,7 +6,10 @@ U=$D/pain-scorer.service
 T=$D/pain-scorer.tmpfiles.conf
 f=0
 chk() { grep -qE "$2" "$1" || { echo "FAIL $1: $2"; f=1; }; }
-chk $U '^LoadCredential=pain-scorer-canary:/etc/credstore/pain-scorer-canary$'
+chk $U '^LoadCredential=pain-scorer-canary$'
+# a path makes a missing file fatal (#3207)
+grep -qE '^LoadCredential=pain-scorer-canary:' $U &&
+  { echo "FAIL $U: canary credential has a path"; f=1; }
 chk $U '^ReadWritePaths=.*(^|[ =])/run/pain-canary( |$)'
 chk $T '^d /run/pain-canary 0755 pain-scorer pain-scorer -$'
 chk $U '^LoadCredential=pain-scorer-github:'
