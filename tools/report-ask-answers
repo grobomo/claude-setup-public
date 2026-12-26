@@ -22,7 +22,7 @@ text answer counts as the first option.
 Test prompts (card #3267, replaces reflection card #3259): an ask
 whose options are exactly ok|problem is a How-to-test prompt, not a
 real question. It is left out of the classes, repeats, carries and
-proposals(); the summary shows "test prompts N, answered M"
+proposals(); the summary and the full report show "test prompts N, answered M"
 (M = a later non-Claude comment or a +1).
 
 Reads every issue comment of REPO (env, or REPO= in
@@ -273,6 +273,9 @@ def propose(asks, run=subprocess.run):
 
 
 def report(comments, days, now=None):
+    """Full view: rows per class, median, typed answers. Test
+    prompts (ok|problem) are counted apart on one line (card LV,
+    #3276; same rule as summary(), #3267, #3259)."""
     now = now or datetime.now(timezone.utc)
     since = now - timedelta(days=days) if days else None
     by = {}
@@ -281,6 +284,7 @@ def report(comments, days, now=None):
     n = {k: 0 for k in ("first", "other", "typed-like", "typed-btn",
                         "typed-nobtn", "reaction", "open")}
     hours, typed = [], []
+    tests = tests_ans = 0
     for url, cs in by.items():
         num = url.rsplit("/", 1)[-1]
         for i, c in enumerate(cs):
@@ -295,6 +299,11 @@ def report(comments, days, now=None):
             j = next((j for j in range(i + 1, len(cs))
                       if not mine(cs[j])), None)
             ans = cs[j] if j is not None else None
+            if opts == ["ok", "problem"]:  # card LV, #3259
+                tests += 1
+                up = (c.get("reactions") or {}).get("+1", 0)
+                tests_ans += bool(ans or up)
+                continue
             if not ans:
                 up = (c.get("reactions") or {}).get("+1", 0)
                 n["reaction" if up else "open"] += 1
@@ -325,6 +334,8 @@ def report(comments, days, now=None):
         row("typed, no buttons", "typed-nobtn")
         row("typed, had buttons", "typed-btn")
         row("no answer yet", "open")
+    if tests:
+        lines.append(f"Test prompts: {tests}, answered {tests_ans}")
     if hours:
         med = statistics.median(hours)
         lines.append(f"Median answer: {med:.1f} h")

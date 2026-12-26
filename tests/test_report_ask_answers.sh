@@ -198,18 +198,18 @@ check "N9d board add traceback: cause shown" \
 rm -f "$T/log"
 RA=$($R --file "$T/c.json" --days 0 --propose)
 check "N10 below 3: nothing queued" '! grep -q "^add " "$T/log" 2>/dev/null'
-# --- #1059: router / L2 / L4 notices are not the user's answer ---
+# --- #1059: router / L2 / L4 notices are not the user's answer --- (opts ok|no: ok|problem is a test prompt, #3276)
 {
   echo "["
-  q 61 2026-12-02T10:00:00Z 'ok|problem'; echo ","
+  q 61 2026-12-02T10:00:00Z 'ok|no'; echo ","
   a 61 2026-12-02T10:05:00Z '[router] Merged #5'; echo ","
-  q 62 2026-12-02T10:00:00Z 'ok|problem'; echo ","
+  q 62 2026-12-02T10:00:00Z 'ok|no'; echo ","
   a 62 2026-12-02T10:05:00Z '[L4 foo] note'; echo ","
   a 62 2026-12-02T10:06:00Z '[L2 x] note'; echo ","
-  q 63 2026-12-02T10:00:00Z 'ok|problem'; echo ","
+  q 63 2026-12-02T10:00:00Z 'ok|no'; echo ","
   a 63 2026-12-02T10:05:00Z '[router] Merged #5'; echo ","
   a 63 2026-12-02T10:09:00Z 'ok'; echo ","
-  q 64 2026-12-02T10:00:00Z 'ok|problem'; echo ","
+  q 64 2026-12-02T10:00:00Z 'ok|no'; echo ","
   a 64 2026-12-02T10:05:00Z '[L4 claude] hi'; echo ","
   a 64 2026-12-02T10:06:00Z '[note] user text'
   echo "]"
@@ -253,5 +253,27 @@ print(len(asks), sorted(mod.proposals(asks)))
 PY
 )
 check "P4 unanswered test prompts: no proposal" '[ "$PP" = "4 []" ]'
+# --- #3276 (card LV): full report counts test prompts apart ---
+{
+  echo "["
+  q 91 2026-12-02T10:00:00Z 'ok|problem'; echo ","
+  q 92 2026-12-02T10:00:00Z 'go|stop'
+  echo "]"
+} > "$T/lv.json"
+RA=$($R --file "$T/lv.json" --days 0)
+check "LV1 report: real ask 1, open 1" \
+  '[[ "$RA" == *"(all time): 1"* && "$RA" == *"no answer yet: 1 "* ]]'
+check "LV2 report: Test prompts: 1, answered 0" \
+  '[[ "$RA" == *"Test prompts: 1, answered 0"* ]]'
+check "LV3 report fits 38 columns" \
+  '! awk "length>38" <<<"$RA" | grep -q .'
+{
+  echo "["
+  q 93 2026-12-02T10:00:00Z 'ok|problem' 1
+  echo "]"
+} > "$T/lv2.json"
+RA=$($R --file "$T/lv2.json" --days 0)
+check "LV4 +1 test prompt: answered 1, Questions 0" \
+  '[[ "$RA" == *"Test prompts: 1, answered 1"* && "$RA" == *"(all time): 0"* ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
