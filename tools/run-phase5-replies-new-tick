@@ -12,5 +12,5 @@ st = os.path.expanduser("~/.local/state/claude-setup")
 hub = t.live.HubClient(os.environ["HUB_SOCKET"])
 c = t.tick(hub, os.environ.get("SECRETARY_DB") or st + "/secretary.db",
            int(time.time()))
-print("replies new tick: %d tasks, %d deadlines ended, %d tasks held" % c)
+print("replies new tick: %d tasks, %d deadlines ended, %d tasks held, %d report tasks" % c)
 PY
