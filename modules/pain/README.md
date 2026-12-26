@@ -241,6 +241,8 @@ Sensors (`sensors/NAME`, exit 0 = pain gone; the first six are described above):
 - `heldout/README.md`: held-out replay, first steps and the no-leak rule (#3182).
 - `heldout/replay_heldout.py`: replays scenarios against sensors, prints only `passed N failed M`.
 - `scorer/canary_scan.py`: read-only scan of `gh pr list` JSON for the canary token; never auto-zeroes a score (#3179).
+- `scorer/heldout_import.py`: copies each new held-out scenario file from the inbox once (by sha256); a bad file goes to rejected (#3199). Test: `bash tests/test_heldout_import_leak.sh`.
+- `scorer/heldout_leak.py`: moves a held-out scenario to retired when its token or a 40-char run of its input is in PR text (#3199).
 - `scorer/split_scores.py`: read-only split of counts into four separate scores (safety, flow, honesty, cost), never summed (#3181).
 - `scorer/spot_check.py`: pure weekly spot-check sampler; picks up to n cards merged before the week end, from both size halves (#3188).
 - `scorer/score_predict.py`: once a day writes one `score.merged_prs` master-log line (#3125): `python3 -I modules/pain/scorer/score_predict.py --series FILE --day YYYY-MM-DD [--window 30]`. FILE is the actuals (`{day, actual}` list). Reads the first `predict.merged_prs` line per day from the master log (a later line for the same day is ignored) and writes the `predict_error.mase` value (error scaled against same-as-yesterday), plus `week_mase=` against same-day-last-week when available (#3153). A day already scored: no line. No scorable day: exit 3, no line. Level 1; the `pain.json` rule gives the kind level 0. Test: `python3 -I tests/pain/test_score_predict.py`.
