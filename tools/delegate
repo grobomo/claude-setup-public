@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""delegate "TEXT" [--evidence PATH]... (card NJ of the #1728 Plan,
+#3346): note a job for the planner. Appends one JSON row
+{key, t, text, evidence} to STATE_DIR/delegate.jsonl and prints the
+key. key = "dl-" + first 8 hex of sha1(TEXT), so the same text gives
+the same key (and modules/runner/collect-planner-feeds lists it once).
+Each evidence PATH must be absolute and exist, else exit 2.
+"""
+import argparse
+import hashlib
+import json
+import os
+import sys
+import time
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(
+        prog="delegate", usage='delegate "TEXT" [--evidence PATH]...')
+    ap.add_argument("text")
+    ap.add_argument("--evidence", action="append", default=[])
+    a = ap.parse_args(argv)
+    if not a.text.strip():
+        print("delegate: empty TEXT", file=sys.stderr)
+        return 2
+    for p in a.evidence:
+        if not os.path.isabs(p) or not os.path.exists(p):
+            print("delegate: evidence must be an absolute path that"
+                  " exists: %s" % p, file=sys.stderr)
+            return 2
+    key = "dl-" + hashlib.sha1(a.text.encode("utf-8")).hexdigest()[:8]
+    state = (os.environ.get("STATE_DIR")
+             or os.path.expanduser("~/.local/state/claude-setup"))
+    os.makedirs(state, exist_ok=True)
+    line = json.dumps({"key": key, "t": int(time.time()), "text": a.text,
+                       "evidence": a.evidence}, sort_keys=True) + "\n"
+    with open(os.path.join(state, "delegate.jsonl"), "a",  # plain-write: append-only log
+              encoding="utf-8") as f:
+        f.write(line)
+    print(key)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
