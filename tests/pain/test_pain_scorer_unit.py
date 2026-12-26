@@ -63,6 +63,15 @@ class T(unittest.TestCase):
                                text=True, timeout=50)
         self.assertNotIn("Unknown key name", r.stdout + r.stderr)
 
+    def test_plan_names_exec_folder(self):
+        # #3143: the plan names the folder ExecStart runs from.
+        exe = keys()["ExecStart"].split()[-1]
+        plan = os.path.join(HERE, "..", "..", "wiki", "plans",
+                            "pain-outside-scorer.md")
+        text = open(plan).read()
+        self.assertIn(os.path.dirname(exe) + "/", text)
+        self.assertNotIn("/usr/local/lib/pain-scorer", text)
+
 
 if __name__ == "__main__":
     unittest.main()

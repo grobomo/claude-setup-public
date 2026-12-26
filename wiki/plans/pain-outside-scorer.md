@@ -4,6 +4,8 @@ Topics: security deploy-and-services workers
 
 Status: planned. Part of #1728 (planner draft FE, decision 0069). Decision: wiki/decisions/0222-pain-outside-scorer.md. Builds on wiki/plans/pain-positive-signals.md (decision 0212). No code and no sudo in this card: every root step below is a step for the user to approve, marked "needs approval", not to run now.
 
+Update 2026-12-25 (#3143): the code folder is now /opt/claude-setup/modules/pain/scorer/, the folder the unit file pain-scorer.service runs tick.py from. The old folder in this plan never existed; decision 0069: the plan follows the unit file.
+
 ## Problem
 Decision 0212 puts the rewards store under the main user. The agents we score (workers, the manager, every Claude session) also run as the main user. An agent that can write the score, or edit the code that makes it, can raise its own score: the reward hacking and tampering case in "Concrete Problems in AI Safety" (Source 1) and the specification-gaming list (Source 2). A score only means something if the scored party cannot write it, cannot read the answer key, and cannot rewrite its history unseen.
 
@@ -16,7 +18,7 @@ Decision 0212 puts the rewards store under the main user. The agents we score (w
 ## Design: seven layers, each covers a hole of another
 1. Locked scorer as its own system user (`pain-scorer`).
    - Declared in /etc/sysusers.d/pain-scorer.conf: `u pain-scorer - "Pain scorer" /var/lib/pain-scorer /usr/sbin/nologin` and `g pain-rewards -`. No password, no ssh key login, shell nologin (a locked account, not a deleted one).
-   - Code in /usr/local/lib/pain-scorer/, owned root:root, mode 0755 (the main user can read it, not write it). State in /var/lib/pain-scorer/ (owner pain-scorer, mode 0700: the main user cannot even list it).
+   - Code in /opt/claude-setup/modules/pain/scorer/, owned root:root, mode 0755 (the main user can read it, not write it). State in /var/lib/pain-scorer/ (owner pain-scorer, mode 0700: the main user cannot even list it).
    - Runs as a systemd service + timer owned by root, `User=pain-scorer`, with `NoNewPrivileges=yes`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `ProtectProc=invisible`, `ProcSubset=pid`, `StandardOutput=null` (the journal is readable by wheel), `UMask=0027`, `CapabilityBoundingSet=` empty, `SystemCallFilter=@system-service`, `RestrictAddressFamilies=AF_INET AF_INET6`, `ReadWritePaths=/run/pain-rewards /var/lib/pain-scorer` (both dirs are created by tmpfiles.d at install, not by the unit: the report reader needs /run/pain-rewards to exist with its modes before the first tick). No new long-lived service: one oneshot per tick (decision 0165 keeps units few).
 2. Counts come from GitHub, not from the agents' own logs.
    - The scorer reads merged PRs, closed cards, red main runs, and reverts through the GitHub API with its own read-only token. The token is a systemd credential (`LoadCredential=` from /etc/credstore/ , root:root 0600), so the main user cannot read it. It is a fine-grained token: read-only, this repo only, no write scope.
@@ -45,7 +47,7 @@ Decision 0212 puts the rewards store under the main user. The agents we score (w
 
 ## Root (gsu) steps: each needs the user's approval, none is run by this card
 - R1, needs approval: create the group and user (sysusers.d file) and the tmpfiles file; creates /run/pain-rewards and /var/lib/pain-scorer. Installed by modules/pain/install-pain-scorer.sh (build step 2). Undo: remove the two files, `userdel pain-scorer`, `groupdel pain-rewards`, remove /run/pain-rewards and /var/lib/pain-scorer (after `chattr -a` if R4 ran).
-- R2, needs approval: install /usr/local/lib/pain-scorer/ (root-owned code, hash pinned in the steps file, same pattern as wiki/plans/279-sudo-audit-install-plan.md) and the systemd unit and timer; enable the timer. Undo: disable, remove.
+- R2, needs approval: install /opt/claude-setup/modules/pain/scorer/ (root-owned code, hash pinned in the steps file, same pattern as wiki/plans/279-sudo-audit-install-plan.md) and the systemd unit and timer; enable the timer. The steps file pins tick.py, count_github.py and pain_chain.py, every file ExecStart loads (wiki/lessons/2145-pin-what-execstart-loads.md); R2 adds an allowlist.d file with the line `file-prefix /opt/claude-setup/modules/pain/scorer/ 0755` (wiki/lessons/1969-gsu-file-folder-per-prefix.md). Undo: disable, remove.
 - R3, needs approval, needs the user's secret: create the scorer's read-only GitHub token (the user makes it in GitHub, fine-grained, read-only, this repo) and place it in /etc/credstore/pain-scorer-github (root:root 0600). The token never goes through the chat or the repo. Undo: delete the file, revoke the token.
 - R4, needs approval: `chattr +a /var/lib/pain-scorer/chain.jsonl` after the first line exists. Undo: `chattr -a` (root only; the chain on the VPS stays; if the local file is lost, resync from the VPS copy, never restart the chain, because the VPS checks prev). Segments are rotated by sealing the file and starting a new one whose first line names the sealed head.
 - R5, needs approval, VPS side and a new boundary: create the VPS account, install the forced-command append script and the scorer's public key, and the VPS second-score timer with its own token (R3 again, for the VPS). Undo: remove key and account.
