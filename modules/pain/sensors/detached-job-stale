@@ -7,7 +7,10 @@ NAME.json manifests, an "every" key, default 1) and PAIN_STATE_DIR (the
 NAME.last files). One tick is PAIN_TICK_MIN minutes (default 15). A manifest
 with no NAME.last is skipped (never ran, or not detached). Exit 0 = all
 fresh, 2 = pain (prints each stale job name), 1 = bad setting. Read only,
-unless PAIN_RAISE=1 (raises kind detached_job_stale through PAIN_CMD)."""
+unless PAIN_RAISE=1 (raises kind detached_job_stale through PAIN_CMD).
+Input (card ND of #1728): PAIN_DETACHED_JOBS_FILE, the JSON of
+producers/detached-jobs ({"jobs": [{"name", "every", "last_mtime"}]}),
+wins when set; PAIN_JOBS_DIR and PAIN_STATE_DIR stay the fallback."""
 import json, os, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -26,23 +29,43 @@ def raise_pain(subject, evidence):
         pass
 
 
+def dir_rows(jobs, state):
+    rows = []
+    for name in sorted(f[:-5] for f in os.listdir(jobs) if f.endswith(".json")):
+        try:
+            every = int(json.load(open(os.path.join(jobs, name + ".json"))).get("every", 1))
+            mtime = os.stat(os.path.join(state, name + ".last")).st_mtime
+        except (OSError, ValueError, AttributeError):
+            continue  # no .last, or a bad manifest (the clock reports that itself)
+        rows.append({"name": name, "every": every, "last_mtime": mtime})
+    return rows
+
+
+def file_rows(path):
+    with open(path) as f:
+        rows = json.load(f)["jobs"]
+    for r in rows:
+        if (not isinstance(r["name"], str) or not isinstance(r["every"], int)
+                or isinstance(r["every"], bool) or not isinstance(r["last_mtime"], (int, float))
+                or isinstance(r["last_mtime"], bool)):
+            raise TypeError
+    return rows
+
+
 try:
-    jobs, state = os.environ["PAIN_JOBS_DIR"], os.environ["PAIN_STATE_DIR"]
     tick = float(os.environ.get("PAIN_TICK_MIN", "15")) * 60
-    names = sorted(f[:-5] for f in os.listdir(jobs) if f.endswith(".json"))
-except (KeyError, OSError, ValueError):
+    path = os.environ.get("PAIN_DETACHED_JOBS_FILE")
+    rows = (file_rows(path) if path
+            else dir_rows(os.environ["PAIN_JOBS_DIR"], os.environ["PAIN_STATE_DIR"]))
+except (KeyError, OSError, ValueError, TypeError):
     sys.exit(1)
 if tick <= 0:
     sys.exit(1)
 now, stale = time.time(), []
-for name in names:
-    try:
-        every = int(json.load(open(os.path.join(jobs, name + ".json"))).get("every", 1))
-        age = now - os.stat(os.path.join(state, name + ".last")).st_mtime
-    except (OSError, ValueError, AttributeError):
-        continue  # no .last, or a bad manifest (the clock reports that itself)
+for r in rows:
+    every, age = r["every"], now - r["last_mtime"]
     if every >= 1 and age > FACTOR * every * tick:
-        stale.append("%s (%d min old, every %d)" % (name, age // 60, every))
+        stale.append("%s (%d min old, every %d)" % (r["name"], age // 60, every))
 if stale:
     msg = "detached job stale: " + "; ".join(stale)
     print(msg)

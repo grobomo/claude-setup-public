@@ -8,7 +8,9 @@ spool.jsonl). Pain when:
  (b) spool.jsonl is older than 10 min (mtime) or has over 50 lines
      (the writer spools on lock timeout; the next writer drains it).
 No log files yet = healthy. Missing dir or bad input -> exit 1 with a
-line. Read only, unless PAIN_RAISE=1 (raises through PAIN_CMD, default
+line. Input (card ND of #1728): PAIN_MASTER_LOG_HEALTH_FILE, the "health"
+JSON of producers/master-log (seq runs, spool lines and mtime), wins when
+set; MASTER_LOG_DIR stays the fallback. Read only, unless PAIN_RAISE=1 (raises through PAIN_CMD, default
 tools/pain-raise). Arg 1 (case id) is ignored.
 Raise on pain: pain-raise --source master-log --kind master_log_health"""
 import json, os, subprocess, sys, time
@@ -32,8 +34,9 @@ def raise_pain(subject, evidence):
         pass
 
 
-def seq_problems(d):
-    out, last = [], None
+def dir_runs(d):
+    """[[first, last, file, line]]: seq runs that go up by 1 (as the producer)."""
+    runs = []
     for name in ("master.jsonl.1", "master.jsonl"):
         p = os.path.join(d, name)
         if not os.path.exists(p):
@@ -45,21 +48,34 @@ def seq_problems(d):
                 seq = json.loads(line)["seq"]
                 if not isinstance(seq, int) or isinstance(seq, bool):
                     raise ValueError("%s:%d: seq is not a number" % (name, n))
-                if last is not None and seq != last + 1:
-                    kind = "goes backwards" if seq <= last else "gap"
-                    out.append("seq %s: %d after %d (%s:%d)" % (kind, seq, last, name, n))
-                last = seq
+                if runs and seq == runs[-1][1] + 1:
+                    runs[-1][1] = seq
+                else:
+                    runs.append([seq, seq, name, n])
+    return runs
+
+
+def seq_problems(runs):
+    out = []
+    for prev, cur in zip(runs, runs[1:]):
+        first, _, name, n = cur
+        kind = "goes backwards" if first <= prev[1] else "gap"
+        out.append("seq %s: %d after %d (%s:%d)" % (kind, first, prev[1], name, n))
     return out
 
 
-def spool_problems(d, now):
+def dir_spool(d):
     p = os.path.join(d, "spool.jsonl")
     if not os.path.exists(p):
-        return []
-    out = []
+        return 0, None
     with open(p, "rb") as f:
         lines = sum(1 for ln in f if ln.strip())
-    age = now - os.path.getmtime(p)
+    return lines, os.path.getmtime(p)
+
+
+def spool_problems(lines, mtime, now):
+    out = []
+    age = now - mtime if mtime is not None else 0
     if lines and age > SPOOL_MAX_AGE_S:
         out.append("spool stuck: %d lines, %d s old (limit %d s)" % (lines, age, SPOOL_MAX_AGE_S))
     if lines > SPOOL_MAX_LINES:
@@ -67,13 +83,38 @@ def spool_problems(d, now):
     return out
 
 
+def num(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def file_input(path):
+    """(runs, spool_lines, spool_mtime) from the producer file; ValueError on a bad shape."""
+    with open(path) as f:
+        h = json.load(f)
+    runs, lines, mtime = h["runs"], h["spool_lines"], h["spool_mtime"]
+    ok = (isinstance(runs, list) and all(
+        isinstance(r, list) and len(r) == 4 and all(isinstance(x, int) and not isinstance(x, bool)
+                                                   for x in (r[0], r[1], r[3]))
+        and isinstance(r[2], str) for r in runs)
+        and isinstance(lines, int) and not isinstance(lines, bool)
+        and (mtime is None or num(mtime)))
+    if not ok:
+        raise ValueError("%s: bad shape" % path)
+    return runs, lines, mtime
+
+
 def main():
+    path = os.environ.get("PAIN_MASTER_LOG_HEALTH_FILE")
     d = os.environ.get("MASTER_LOG_DIR")
-    if not d or not os.path.isdir(d):
+    if not path and (not d or not os.path.isdir(d)):
         print("bad input: MASTER_LOG_DIR is not a folder: %s" % d)
         return 1
     try:
-        found = seq_problems(d) + spool_problems(d, time.time())
+        if path:
+            runs, lines, mtime = file_input(path)
+        else:
+            runs, (lines, mtime) = dir_runs(d), dir_spool(d)
+        found = seq_problems(runs) + spool_problems(lines, mtime, time.time())
     except (OSError, ValueError, KeyError, TypeError) as e:
         print("bad input: %s" % e)
         return 1

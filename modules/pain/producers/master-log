@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""Producer for sensors master-log-health and predictor-drift (card ND of
+#1728). Read only, writes no file.
+Source: the master log folder, MASTER_LOG_DIR, else the default of
+tools/master-log ($XDG_STATE_HOME or ~/.local/state, then
+claude-setup/master-log). No folder: exit 3 (no source).
+Prints one JSON object; tools/fill-pain-inputs splits it by key:
+ "health": {"runs": [[first, last, file, line]...], "spool_lines": N,
+            "spool_mtime": T or null}
+   seq runs across master.jsonl.1 then master.jsonl (a run = seqs that
+   go up by 1; file:line is where the run starts; at most 1000 runs).
+ "scores": {"days": {DAY: mase}}: the first score.merged_prs line per
+   day (part pain, msg holds mase=X).
+A line with no int seq, or an unreadable file: exit 1 (bad source)."""
+import json, os, re, sys
+
+MAX_RUNS = 1000
+MASE = re.compile(r"\bmase=([0-9]+(?:\.[0-9]+)?)\b")
+
+
+def log_dir():
+    d = os.environ.get("MASTER_LOG_DIR")
+    if d:
+        return d
+    base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+    return os.path.join(base, "claude-setup", "master-log")
+
+
+def main():
+    d = log_dir()
+    if not os.path.isdir(d):
+        print("no source: no master log folder", file=sys.stderr)
+        return 3
+    runs, days = [], {}
+    try:
+        for name in ("master.jsonl.1", "master.jsonl"):
+            p = os.path.join(d, name)
+            if not os.path.exists(p):
+                continue
+            with open(p, encoding="utf-8", errors="replace") as f:
+                for n, line in enumerate(f, 1):
+                    if not line.strip():
+                        continue
+                    ev = json.loads(line)
+                    seq = ev["seq"]
+                    if not isinstance(seq, int) or isinstance(seq, bool):
+                        raise ValueError("%s:%d: seq is not a number" % (name, n))
+                    if runs and seq == runs[-1][1] + 1:
+                        runs[-1][1] = seq
+                    elif len(runs) < MAX_RUNS:
+                        runs.append([seq, seq, name, n])
+                    if ev.get("part") == "pain" and ev.get("kind") == "score.merged_prs":
+                        day = str(ev.get("subject", ""))
+                        m = MASE.search(str(ev.get("msg", "")))
+                        if m and re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) and day not in days:
+                            days[day] = float(m.group(1))
+        sp = os.path.join(d, "spool.jsonl")
+        lines, mtime = 0, None
+        if os.path.exists(sp):
+            with open(sp, "rb") as f:
+                lines = sum(1 for ln in f if ln.strip())
+            mtime = os.path.getmtime(sp)
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        print("bad source: %s" % e, file=sys.stderr)
+        return 1
+    print(json.dumps({"health": {"runs": runs, "spool_lines": lines, "spool_mtime": mtime},
+                      "scores": {"days": days}}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

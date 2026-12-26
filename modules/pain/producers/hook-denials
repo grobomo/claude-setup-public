@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""Producer for sensor hook-deny-repeat (card ND of #1728). Read only.
+Source: PAIN_HOOK_DENIALS_SRC, a JSON file {"denials": [{"task", "hook",
+"count"}]} (the Phase 4 hook counter, wiki/plans/rebuild-phase-3.md, is
+not built yet, so there is no default): unset -> exit 3 (no source).
+Missing file or bad shape -> exit 1. Prints the checked rows as
+{"denials": [...]}, only the three keys."""
+import json, os, sys
+
+
+def main():
+    src = os.environ.get("PAIN_HOOK_DENIALS_SRC")
+    if not src:
+        print("no source: PAIN_HOOK_DENIALS_SRC unset (hook counter not built)", file=sys.stderr)
+        return 3
+    try:
+        with open(src) as f:
+            rows = json.load(f)["denials"]
+        out = []
+        for d in rows:
+            task, hook, count = d["task"], d["hook"], d["count"]
+            if (not isinstance(task, str) or not isinstance(hook, str)
+                    or not isinstance(count, int) or isinstance(count, bool)):
+                raise TypeError("bad row")
+            out.append({"task": task, "hook": hook, "count": count})
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        print("bad source: %s" % e, file=sys.stderr)
+        return 1
+    print(json.dumps({"denials": out}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

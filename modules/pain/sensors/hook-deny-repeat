@@ -6,7 +6,8 @@ that hook denied that task (fed later by the Phase 4 hook counter,
 wiki/plans/rebuild-phase-3.md). Read only, unless PAIN_RAISE=1 (the
 detector run: raises through PAIN_CMD, default tools/pain-raise). Exit 1
 when a count is 3 or more; raises once per such task. Missing or bad
-input -> exit 1. Arg 1 is ignored.
+input -> exit 1. Arg 1 is ignored. The file is written by
+producers/hook-denials through tools/fill-pain-inputs (card ND of #1728).
 """
 import json, os, subprocess, sys
 

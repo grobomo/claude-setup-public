@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+"""Producer for sensor detached-job-stale (card ND of #1728). Read only.
+Sources: PAIN_JOBS_DIR (the NAME.json clock manifests, default this
+repo's modules/clock/user-jobs-fast.d) and PAIN_STATE_DIR, else
+CLOCK_STATE_DIR (the NAME.last files a detached job writes when a run
+ends). No state dir set: exit 3 (no source). A missing folder: exit 1.
+Prints {"jobs": [{"name", "every", "last_mtime"}]}: one row per manifest
+that has a NAME.last; a bad manifest is skipped (the clock reports it)."""
+import json, os, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+JOBS = os.path.join(HERE, "..", "..", "clock", "user-jobs-fast.d")
+
+
+def main():
+    jobs = os.environ.get("PAIN_JOBS_DIR") or JOBS
+    state = os.environ.get("PAIN_STATE_DIR") or os.environ.get("CLOCK_STATE_DIR")
+    if not state:
+        print("no source: PAIN_STATE_DIR and CLOCK_STATE_DIR unset", file=sys.stderr)
+        return 3
+    try:
+        names = sorted(f[:-5] for f in os.listdir(jobs) if f.endswith(".json"))
+        os.listdir(state)
+    except OSError as e:
+        print("bad source: %s" % e, file=sys.stderr)
+        return 1
+    rows = []
+    for name in names:
+        try:
+            with open(os.path.join(jobs, name + ".json")) as f:
+                every = int(json.load(f).get("every", 1))
+            mtime = os.stat(os.path.join(state, name + ".last")).st_mtime
+        except (OSError, ValueError, TypeError, AttributeError):
+            continue
+        rows.append({"name": name, "every": every, "last_mtime": mtime})
+    print(json.dumps({"jobs": rows}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
