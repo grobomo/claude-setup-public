@@ -18,16 +18,23 @@ rc=0; fail=; skipped=
 RETRY_SLEEP=${RETRY_SLEEP:-5}
 # Error text of a blip: gh's "HTTP %d: %s" (5xx) and Go net errors
 # (strings in the gh binary), timeout(1) exit 124, sqlite busy.
-BLIP='HTTP 5[0-9][0-9]|i/o timeout|TLS handshake timeout|connection reset by peer|connection refused|unexpected EOF|no such host|network is unreachable|context deadline exceeded|database is locked|timed out after'
+BLIP='HTTP 5[0-9][0-9]|i/o timeout|TLS handshake timeout|connection reset by peer|connection refused|unexpected EOF|no such host|network is unreachable|context deadline exceeded|database is locked|timed out after|Something went wrong while executing your query'
 # step NAME CMD...: run CMD (60 s cap), once more on failure. Sets
 # out (its output). Returns 0 ok, 1 real failure (logged, rc=1),
 # 2 skipped blip (logged). A real failure on either try is real.
 step() {
   _n=$1; shift; _t=0
   while :; do
-    out=$(timeout "${STEP_T:-60}" "$@" 2>&1); _e=$?
+    # Card NC of #1728 (decision 0069): stderr is caught apart, so
+    # the reason is its last line, not a success line on stdout
+    # (was "FAILED qa-close: #2290 -> Done"). out = stdout + stderr.
+    _ef=$(mktemp); out=$(timeout "${STEP_T:-60}" "$@" 2>"$_ef"); _e=$?
+    _se=$(cat "$_ef"); rm -f "$_ef"
+    [ -n "$_se" ] && out="$out${out:+
+}$_se"
     [ $_e -eq 0 ] && return 0
-    _w=$(printf '%s\n' "$out" | grep . | tail -n 1 | cut -c1-200)
+    _w=$(printf '%s\n' "$_se" | grep . | tail -n 1 | cut -c1-200)
+    [ -n "$_w" ] || _w=$(printf '%s\n' "$out" | grep . | tail -n 1 | cut -c1-200)
     [ $_e -eq 124 ] && _w="timed out after ${STEP_T:-60} s"
     [ -n "$_w" ] || _w="exit $_e, no output"
     printf '%s\n%s\n' "$out" "$_w" | grep -qE "$BLIP" || break
