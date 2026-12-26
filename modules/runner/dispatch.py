@@ -8,6 +8,9 @@ A user timer (modules/runner/runner.timer.draft) runs a pass. A pass:
  1 takes a lock file in the state dir (one pass at a time; busy -> exit 0);
  2 lists ready tasks (the call also makes the hub expire dead leases);
    a task with a hold is skipped, whatever the reason (#2267);
+   a task is skipped unless its role's pair is "new" (LY, #3278, part
+   of #1728): secretary/reporter -> replies, reviewer -> review,
+   builder/planner -> builds. No payload role = no pair = skipped;
  3 per task, counts FAILED attempts from the journal (below); at the limit
    it raises pain `run.died` once and leaves the task alone;
  4 asks the limiter (limiter.py: slots, RAM, usage wait; replies first);
@@ -33,6 +36,21 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 import heartbeat  # noqa: E402
 import limiter  # noqa: E402
+import importlib.util  # noqa: E402
+
+ROLE_PAIR = {"secretary": "replies", "reporter": "replies", "reviewer": "review",
+             "builder": "builds", "planner": "builds"}  # LY (#3278)
+
+
+def _load_cutover():  # same way as modules/phase5/replies_live.py
+    spec = importlib.util.spec_from_file_location(
+        "cutover", os.path.join(HERE, "..", "cutover", "cutover.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+cutover = _load_cutover()
 
 MAX_ATTEMPTS = 3  # master Flow B
 
@@ -94,6 +112,10 @@ def one_pass(a):
         tid = task["id"]
         if task.get("hold"):  # held (#2267): a hold means wait, never start
             out.append((tid, "held: %s" % task["hold"]))
+            continue
+        pair = ROLE_PAIR.get((task.get("payload") or {}).get("role"))  # LY (#3278)
+        if pair is None or not cutover.is_new(pair):
+            out.append((tid, "pair not new: %s" % (pair or "no role")))
             continue
         _, j = hub("GET", "/journal?task=" + tid)
         failed, reason, gave_up, seq = attempts((j or {}).get("entries", []))

@@ -83,6 +83,15 @@ class WithHub(unittest.TestCase):
         os.chmod(self.rt, 0o755)
         self.log = os.path.join(t, "rt.log")
         os.environ["RT_LOG"] = self.log
+        self.cut = os.path.join(t, "cut")  # LY (#3278): every pair new unless a test says else
+        os.environ["CUTOVER_STATE"] = self.cut
+        self.set_pairs(replies="new", review="new", builds="new", board="new")
+
+    def set_pairs(self, **words):
+        os.makedirs(os.path.join(self.cut, "cutover"), exist_ok=True)
+        for k, v in words.items():
+            with open(os.path.join(self.cut, "cutover", k), "w") as f:
+                f.write(v + "\n")
 
     def tearDown(self):
         self.stub.kill()
@@ -112,7 +121,7 @@ class Held(WithHub):
     def test_held_task_is_never_started(self):  # #2267
         for h in ("imported", "other"):
             self.hub("POST", "/tasks", {"title": "held " + h, "hold": h})
-        _, free = self.hub("POST", "/tasks", {"title": "free"})
+        _, free = self.hub("POST", "/tasks", {"title": "free", "payload": {"role": "builder"}})
         p = self.run_dispatch("h")
         out = p.communicate()[0]
         self.assertEqual(self.started(), 1, out)
@@ -121,9 +130,29 @@ class Held(WithHub):
         self.assertEqual(len([e for e in j["entries"] if e["type"] == "dispatch"]), 1)
 
 
+class PairGate(WithHub):  # LY (#3278)
+    def test_pair_new_claims_and_no_role_does_not(self):
+        self.set_pairs(replies="new", builds="old")
+        self.hub("POST", "/tasks", {"title": "s", "payload": {"role": "secretary"}})
+        self.hub("POST", "/tasks", {"title": "norole"})
+        self.hub("POST", "/tasks", {"title": "b", "payload": {"role": "builder"}})
+        out = self.run_dispatch("g").communicate()[0]
+        self.assertEqual(self.started(), 1, out)
+        self.assertIn("pair not new: builds", out)
+        self.assertIn("pair not new: no role", out)
+
+    def test_every_pair_old_claims_nothing(self):
+        self.set_pairs(replies="old", review="old", builds="old")
+        for r in ("secretary", "reviewer", "planner"):
+            self.hub("POST", "/tasks", {"title": r, "payload": {"role": r}})
+        out = self.run_dispatch("o").communicate()[0]
+        self.assertEqual(self.started(), 0, out)
+        self.assertEqual(out.count("pair not new"), 3, out)
+
+
 class Claims(WithHub):
     def test_two_dispatchers_at_once_claim_once(self):
-        _, t = self.hub("POST", "/tasks", {"title": "one task"})
+        _, t = self.hub("POST", "/tasks", {"title": "one task", "payload": {"role": "builder"}})
         # different state dirs: no shared lock, only the hub's atomic claim decides
         ps = [self.run_dispatch("a"), self.run_dispatch("b")]
         outs = [p.communicate()[0] for p in ps]
@@ -136,7 +165,7 @@ class Claims(WithHub):
         os.makedirs(os.path.join(self.tmp.name, "s"))
         with open(os.path.join(self.tmp.name, "s", "dispatch.lock"), "w") as lk:
             fcntl.flock(lk, fcntl.LOCK_EX)
-            self.hub("POST", "/tasks", {"title": "x"})
+            self.hub("POST", "/tasks", {"title": "x", "payload": {"role": "builder"}})
             out = self.run_dispatch("s").communicate()[0]
         self.assertIn("another pass", out)
         self.assertEqual(self.started(), 0)
@@ -152,7 +181,7 @@ class Claims(WithHub):
 
 class GivingUp(WithHub):
     def test_third_failure_raises_pain_once_and_stops(self):
-        _, t = self.hub("POST", "/tasks", {"title": "dies"})
+        _, t = self.hub("POST", "/tasks", {"title": "dies", "payload": {"role": "builder"}})
         for _ in range(3):  # three dispatches with no handoff = three failed runs
             self.hub("POST", "/journal", {"task": t["id"], "type": "dispatch", "body": {}})
         for _ in range(2):
@@ -164,7 +193,7 @@ class GivingUp(WithHub):
         self.assertEqual(died[0]["signal_count"], 1)
 
     def test_two_failures_still_retry(self):
-        _, t = self.hub("POST", "/tasks", {"title": "dies twice"})
+        _, t = self.hub("POST", "/tasks", {"title": "dies twice", "payload": {"role": "builder"}})
         for _ in range(2):
             self.hub("POST", "/journal", {"task": t["id"], "type": "dispatch", "body": {}})
         self.run_dispatch("g").communicate()

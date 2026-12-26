@@ -18,7 +18,7 @@ state keys (None means "could not read"):
 Usage has no gate and no reserve (decision 0072): a run that hit the limit
 sets usage_wait_until (usage_hit), nothing is held back before that.
 A refusal while quota is left raises pain; a refusal is never silent.
-Replies first: order(). `limiter.py check` is what run-scenario calls: a
+Replies first: order() (kind reply or role secretary, LY #3278). `limiter.py check` is what run-scenario calls: a
 scenario takes a slot like any run. Stdlib only.
 
 usage: limiter.py check [--state-dir DIR] [--pid PID]   exit 0 admit, 75 wait, 1 refuse
@@ -70,10 +70,11 @@ def hhmm(epoch):
 
 
 def order(tasks):
-    """Reply tasks first, then priority, then deadline, then age."""
+    """Reply tasks first (payload kind reply, or role secretary: LY, #3278),
+    then priority, then deadline, then age."""
     def key(t):
         p = t.get("payload") or {}
-        return (0 if p.get("kind") == "reply" else 1, -int(p.get("priority", 0)),
+        return (0 if p.get("kind") == "reply" or p.get("role") == "secretary" else 1, -int(p.get("priority", 0)),
                 t.get("deadline") or float("inf"), t.get("created_at", 0))
     return sorted(tasks, key=key)
 

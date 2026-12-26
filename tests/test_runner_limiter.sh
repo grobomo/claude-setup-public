@@ -21,7 +21,7 @@ m "fail-closed slots row becomes fail-open" $L 'return "refuse", "slots.json mis
 m "fail-open RAM row becomes fail-closed" $L 'if mem is None:
         pains.append(("limiter.ram_unreadable", "limiter could not read MemAvailable; admitted"))' 'if mem is None:
         return "refuse", "ram", pains'
-m "replies not first" $L '0 if p.get("kind") == "reply" else 1' '1'
+m "replies not first" $L '0 if p.get("kind") == "reply" or p.get("role") == "secretary" else 1' '1'
 m "notice repeated every time" $L '(None if key == last_notice else text)' 'text'
 m "refusal with quota left raises no pain" $L 'if not usage_wait:  # quota' 'if False:  # quota'
 [ $fails = 0 ] && echo "ok: runner limiter tests" || echo "FAIL: $fails"

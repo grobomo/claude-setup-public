@@ -52,6 +52,9 @@ def check(cond, msg):
 
 
 def api(method, path, body=None):
+    if method == "POST" and path == "/tasks" and isinstance(body, dict):
+        body = dict(body)  # #3278: dispatch skips a task with no role
+        body["payload"] = dict({"role": "builder"}, **(body.get("payload") or {}))
     st, out = hubclient.call(E["HUB_SOCK"], method, path, body)
     if st >= 400:
         fail("%s %s -> %d %s" % (method, path, st, out))
@@ -84,6 +87,12 @@ def roles_dir(**over):
 
 
 def dispatch(*extra, roles=None):
+    cut = os.path.join(TMP, "cut", "cutover")  # #3278: every pair new
+    os.makedirs(cut, exist_ok=True)
+    for k in ("replies", "review", "builds", "board"):
+        with open(os.path.join(cut, k), "w") as f:
+            f.write("new\n")
+    os.environ["CUTOVER_STATE"] = os.path.join(TMP, "cut")
     p = subprocess.run([sys.executable, "-I", os.path.join(RUNNER, "dispatch.py"),
                         "--sock", E["HUB_SOCK"], "--state-dir", STATE,
                         "--roles-dir", roles or roles_dir()] + list(extra),

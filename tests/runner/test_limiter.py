@@ -69,6 +69,11 @@ class Order(unittest.TestCase):
         self.assertEqual([t["id"] for t in limiter.order(ts)],
                          ["reply", "high", "soon", "late", "plain-old"])
 
+    def test_secretary_without_kind_sorts_before_priority_5(self):  # LY #3278
+        ts = [{"id": "p5", "created_at": 1, "payload": {"priority": 5}},
+              {"id": "sec", "created_at": 2, "payload": {"role": "secretary"}}]
+        self.assertEqual([t["id"] for t in limiter.order(ts)], ["sec", "p5"])
+
 
 class Usage(unittest.TestCase):
     def test_notice_once_per_reset(self):
