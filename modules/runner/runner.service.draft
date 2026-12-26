@@ -3,7 +3,8 @@
 # This is now a SYSTEM unit draft (#2724): the spike (wiki/howto/claude-p-in-unit-spike.md,
 # #2718) says a system unit with User= is what a deployed service uses, and that
 # MemoryMax and WorkingDirectory work in a unit. Install (needs sudo, manager only):
-# replace USER with the worker user (3 places), copy both files to /etc/systemd/system/
+# replace USER with the manager account (3 places; run-task makes every hub call
+# on it, decision 0229, #3286), copy both files to /etc/systemd/system/
 # without ".draft", then: systemctl enable --now runner.timer
 # Login: the spike could not prove that claude -p keeps its login in a unit (its test
 # shell was not logged in). User= sets HOME, and HOME is also set below, which is the
@@ -23,3 +24,8 @@ WorkingDirectory=/home/USER
 MemoryMax=1G
 ExecStart=/usr/bin/sg claude-hub -c "exec /usr/bin/python3 -I /home/USER/claude-setup/modules/runner/dispatch.py --sock /run/claude-hub/hub.sock"
 TimeoutStartSec=120
+# KillMode=process (decision 0229, option a): a setsid child of a oneshot unit
+# dies with it (wiki/lessons/2048-oneshot-kills-setsid-children.md). man
+# systemd.kill warns that this leaves processes behind; accepted, so runs
+# outlive the dispatch pass.
+KillMode=process
