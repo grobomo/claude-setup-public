@@ -105,6 +105,12 @@ class P(unittest.TestCase):
                 self.assertEqual(len(open(self.got).readlines()), i + 1)
         self.assertEqual(open(self.got).read(), open(self.chain).read())
 
+    def test_doc_lists_too_large(self):
+        """#3165: the module docstring names 1e6+ as bad."""
+        with open(TICK) as f:
+            doc = f.read().split('"""')[1]
+        self.assertIn("too large (1e6 or more)", " ".join(doc.split()))
+
     def test_missing_cmd_exits_3(self):
         r = self.run_tick(os.path.join(self.d, "nope"))
         self.assertEqual(r.returncode, 3)
