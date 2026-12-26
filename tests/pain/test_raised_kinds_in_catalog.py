@@ -17,7 +17,10 @@ ANY = re.compile(r"--kind\b")
 PY_LIT = re.compile(r"""["']--kind["']\s*,\s*["']([A-Za-z0-9_]+)["']""")
 SH_LIT = re.compile(r"""(?<!["'])--kind[ =]([a-z][A-Za-z0-9_]*)\b""")
 # files whose --kind is the CLI itself, not a raise
-NOT_A_CALL = {"tools/pain-raise": "defines --kind (argparse and usage)"}
+NOT_A_CALL = {
+    "tools/pain-raise": "defines --kind (argparse and usage)",
+    "modules/pain/adapt_limit.py": "defines --kind (argparse); moves a limit",
+}
 SKIPS = {
     "tools/count-transcript-friction": "kind comes from the friction rule table",
     "modules/pain/master_log_rules.py": "kind comes from each master-log rule",
