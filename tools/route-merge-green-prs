@@ -326,8 +326,9 @@ def call(cmd, *args, timeout=300):
 def call_err(cmd, *args, timeout=300, last=False):
     """#2054: (rc, stdout, one stderr line) for calls whose failure
     must name its cause in the log (lesson 704: a bare rc loses it).
-    The line is the first non-empty stderr line; after a Python
-    traceback header it is "first ... last" (#2801)."""
+    The line is the first non-empty stderr line (last=True: the last
+    non-empty one); after a Python traceback header it is
+    "first ... last" (#2801)."""
     try:
         r = subprocess.run(shlex.split(cmd) + [str(a) for a in args],
                            capture_output=True, text=True, timeout=timeout)
@@ -1240,7 +1241,8 @@ class Sweep:
             self.seen.pop(n, None)
             return True
         # #2074: say why. Only a refusal that cannot change on this head
-        # and OK count marks them tried (an old bare-head mark never matches); waits (CI running, lock, slot, hold) retry next tick.
+        # and OK count marks them tried (an old bare-head mark never
+        # matches); waits (CI running, lock, slot, hold) retry next tick.
         tail = (": " + err) if err else ""
         log(f"{who}: hand-merge-pr refused (rc {rc}){tail}")
         if rc in HM_RETRY_RC or HM_RETRY_RX.search(err):
