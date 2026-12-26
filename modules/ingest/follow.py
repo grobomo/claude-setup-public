@@ -18,7 +18,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from import_board import HubError, call  # noqa: E402
+from import_board import HOLD, HubError, call  # noqa: E402
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cutover"))
 import cutover  # noqa: E402
 
@@ -114,7 +114,8 @@ def apply(sock, cards, view=None, is_new=None):
     Once pair `builds` is new (read as modules/sync/shim.py reads it, cutover.is_new) the
     hub is the source of column and labels: a known card's changes to them are skipped, so
     the shim's own board moves are never re-imported (#3028, plan rebuild-phase-5 Pair 3).
-    A new card is still imported whole. Read once per pass."""
+    A new card is still imported whole, with hold "imported" unless builds is new (#3336).
+    Read once per pass."""
     view = hub_view(sock) if view is None else view
     hub_owns = cutover.is_new(PAIR) if is_new is None else is_new
     done = []
@@ -126,7 +127,10 @@ def apply(sock, cards, view=None, is_new=None):
                 continue  # closed cards carry no work and are not imported (plan)
             p = {"board_card": c["number"], "updated_at": c["updated_at"]}
             p.update({k: c[k] for k in FIELDS if k != "title"})
-            call(sock, "POST", "/tasks", {"title": c["title"], "payload": p})
+            t = {"title": c["title"], "payload": p}
+            if not hub_owns:
+                t["hold"] = HOLD  # builds old/shadow: the shim must not act on it yet (#3336)
+            call(sock, "POST", "/tasks", t)
             done.append(c["number"])
             continue
         body = {k: c[k] for k in FIELDS if v.get(k) != c[k] and not (hub_owns and k in HUB_OWNED)}
