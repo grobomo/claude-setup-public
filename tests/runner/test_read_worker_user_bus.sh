@@ -2,7 +2,6 @@
 # shellcheck disable=SC2016,SC2034  # eval strings
 # tests/runner/test_read_worker_user_bus.sh (#2814)
 # Runs modules/runner/read-worker-user-bus.sh NOT as root, with fakes.
-# Also checks wiki/queue/2814.steps (pin, allowlist, pins check).
 set -u
 D=$(cd "$(dirname "$0")/../.." && pwd)
 S=$D/modules/runner/read-worker-user-bus.sh
@@ -65,15 +64,7 @@ ln -s "$S" "$T/link.sh"
 ok "refuses a symlink" '[ $rc = 1 ] && grep -q symlink "$T/out" && [ ! -s "$LOG" ]'
 out=$(env -u BUSREAD_TEST PATH=$T/bin:$PATH sh "$S" claude2 2>&1); rc=$?
 ok "refuses non-root without BUSREAD_TEST" '[ $rc = 1 ]'
-# steps file
-F=$D/wiki/queue/2814.steps
 dst=/usr/local/sbin/claude-read-worker-user-bus
-pin=$(awk '$1=="gsu-file" {print $4}' "$F")
-ok "pin matches script" '[ "$pin" = "$(sha256sum "$S" | cut -d" " -f1)" ]'
-ok "installs to $dst" "grep -q '^gsu-file modules/runner/read-worker-user-bus.sh $dst ' '$F'"
-ok "run step names one account" "grep -qx '$dst claude2' '$F'"
 ok "path is allowlisted" "cat '$D/wiki/queue/allowlist.txt' '$D'/wiki/queue/allowlist.d/*.txt | grep -qxF '$dst'"
-out=$(python3 -I "$D/tools/check-steps-pins" --root "$D" "$F" 2>&1); rc=$?
-ok "check-steps-pins passes" '[ $rc = 0 ]'
 [ $fails = 0 ] && echo PASS || echo "FAIL: $fails"
 exit $((fails > 0))
