@@ -23,14 +23,15 @@ import verify  # noqa: E402
 UNPAIRED = {
     "resource_oom": "reads /proc/meminfo directly, no producer",
     "producer_stale": "reads the producer's own heartbeat, no producer",
-    "hook_deny_repeat": "no producer yet: denials only; the hook failure counter raises tool_failure_repeat instead (#3025)",
     "master_log_health": "reads the master log files directly, no producer (#2903)",
     "predictor_drift": "reads score lines in the master log directly, no producer (#3135)",
     "canary_touched": "no producer yet: reads saved canary_scan output; the producer is a later card (#3180)",
     "chain_unsealed": "reads seal.json written by tick.py directly, no producer; verify.py wiring is a later card (#3255)",
-    "detached_job_stale": "reads detached job state files directly, no producer (#3311)",
 }
-KNOWN_MISMATCH = {}
+KNOWN_MISMATCH = {
+    "detached_job_stale": "emits its kind, but no wiki/rca page serves it yet, so its source has no rca-signals.json row (#3325)",
+    "hook_deny_repeat": "emits its kind, but no wiki/rca page serves it yet, so its source has no rca-signals.json row (#3325)",
+}
 
 # sensor -> list of runs; each run is {input file name: content}. Each run
 # makes the sensor fail and should raise every RCA the sensor serves.
@@ -44,6 +45,10 @@ FIXTURES = {
         {"issue": 4, "author": "claude", "body": "Closing note."}])}],
     "data-wiped": [{"data-wiped-baseline": json.dumps({"files": 3, "bytes": 30}),
                     "env:PAIN_DATA_DIR": ""}],
+    "detached-job-stale": [{"detached-jobs": json.dumps({"jobs": [
+        {"name": "j1", "every": 1, "last_mtime": 1}]})}],
+    "hook-deny-repeat": [{"hook-denials": json.dumps({"denials": [
+        {"task": "t1", "hook": "h1", "count": 3}]})}],
     "duplicate-post": [{"duplicate-post": json.dumps({"posts": [
         {"task": "t1", "step": "s1", "issue": 1, "body": "hi"}] * 2})}],
     "guard-refused": [{"guard-refused": json.dumps({"posts": [
