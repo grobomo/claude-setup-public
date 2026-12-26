@@ -3,7 +3,9 @@
 # commands. Touches no host. Cases: 1 all pass, 2 each of X1..X5 failing alone
 # (must exit 1, name that check, print "add manager label"), 3 X5 skip is not red,
 # 4 systemctl failing, 5 timer count over the limit, 6 no user bus: retry with
-# XDG_RUNTIME_DIR finds it (count), 7 still no bus (FAIL with the reason, #2246).
+# XDG_RUNTIME_DIR finds it (count), 7 still no bus (FAIL with the reason, #2246),
+# 8 a check that ignores TERM (rc 137 after KILL) is a timeout too, 9 X4 has its own
+# budget P6_SCENARIO_TIMEOUT (#3246).
 R=$(cd "$(dirname "$0")/../.." && pwd)
 S=${P6_SCRIPT:-$R/tests/live/phase6-exit.sh}
 W=$(mktemp -d)
@@ -15,6 +17,7 @@ mk ok 'echo fine; exit 0'
 mk bad 'echo broken; exit 1'
 mk skip 'echo no memory; exit 3'
 mk hang 'sleep 999'
+mk deaf 'trap "" TERM; exec sleep 999'
 mk count 'echo 8'
 mk sysok 'echo "timer-a.timer"; echo "claude-x.timer"'
 mk sysbad 'exit 1'
@@ -60,7 +63,15 @@ echo "$out" | grep -q '^X5 SKIP.*timeout' || bad "hung browser: no X5 timeout li
 env_ok; export P6_AUDIT=$W/hang P6_CHECK_TIMEOUT=2; t0=$SECONDS; go
 [ $((SECONDS - t0)) -lt 20 ] || bad "hung audit: took too long"
 echo "$out" | grep -q '^X1 FAIL timeout' || bad "hung audit: no X1 timeout line: $out"
-unset P6_CHECK_TIMEOUT
+env_ok; export P6_BROWSER=$W/deaf P6_CHECK_TIMEOUT=2; t0=$SECONDS; go
+[ $((SECONDS - t0)) -lt 20 ] || bad "deaf browser: took too long"
+echo "$out" | grep -q '^X5 SKIP.*timeout' || bad "deaf browser: no X5 SKIP timeout: $out"
+env_ok; export P6_AUDIT=$W/deaf P6_CHECK_TIMEOUT=2; t0=$SECONDS; go
+echo "$out" | grep -q '^X1 FAIL timeout' || bad "deaf audit: no X1 FAIL timeout: $out"
+env_ok; export P6_SCENARIOS=$W/hang P6_SCENARIO_TIMEOUT=2 P6_CHECK_TIMEOUT=60; t0=$SECONDS; go
+[ $((SECONDS - t0)) -lt 30 ] || bad "X4 budget: took too long"
+echo "$out" | grep -q '^X4 FAIL timeout after 2s' || bad "X4 budget: no timeout after 2s: $out"
+unset P6_CHECK_TIMEOUT P6_SCENARIO_TIMEOUT
 
 [ $fails -eq 0 ] && echo "phase6-exit-dry-run: ok" && exit 0
 exit 1

@@ -6,6 +6,9 @@
 # SKIP (X5 browser check exit 3) is not a failure. Env overrides, for the dry run:
 #   P6_AUDIT P6_INVENTORY P6_NOLONG P6_SCENARIOS P6_BROWSER P6_SYSTEMCTL (commands)
 #   P6_CHECK_TIMEOUT seconds per check (default 100; a hang is FAIL, X5 SKIP, #2251)
+#   P6_SCENARIO_TIMEOUT seconds for X4, all scenarios (default 2700, as the daily
+#     red-scenario-check; 100 s is far too short, #3246)
+# A timeout is rc 124, or 137 when timeout -k had to send KILL (TERM was ignored).
 #   P6_MAX_TIMERS (default 12), P6_TIMER_GREP (system timers to count, default claude)
 set -u
 R=$(cd "$(dirname "$0")/../.." && pwd)
@@ -19,7 +22,8 @@ max=${P6_MAX_TIMERS:-12}
 tgrep=${P6_TIMER_GREP:-claude}
 fails=0
 tmo=${P6_CHECK_TIMEOUT:-100}
-lim() { timeout -k 3 "$tmo" "$@"; } # rc 124 = timed out; kills the whole group
+stmo=${P6_SCENARIO_TIMEOUT:-2700}
+lim() { timeout -k 3 "$tmo" "$@"; } # rc 124 (137 after KILL) = timed out; kills the group
 first() { head -n 1 | cut -c1-120; }
 report() { # name status detail
     echo "$1 $2 $3"
@@ -29,7 +33,7 @@ report() { # name status detail
 run() {
     local n=$1 out rc; shift
     out=$(lim "$@" 2>&1); rc=$?
-    if [ $rc -eq 124 ]; then report "$n" FAIL "timeout after ${tmo}s"
+    if [ $rc -eq 124 ] || [ $rc -eq 137 ]; then report "$n" FAIL "timeout after ${tmo}s"
     elif [ $rc -eq 0 ]; then report "$n" PASS "$(echo "$out" | first)"
     else report "$n" FAIL "exit $rc $(echo "$out" | first)"; fi
 }
@@ -60,14 +64,15 @@ fi
 
 run X3 "$nolong"
 
-out=$(lim "$scen" 2>&1); rc=$?
-[ $rc -eq 124 ] && out="timeout after ${tmo}s"
+out=$(timeout -k 3 "$stmo" "$scen" 2>&1); rc=$?
 last=$(echo "$out" | tail -n 1 | cut -c1-120)
-if [ $rc -eq 0 ]; then report X4 PASS "$last"; else report X4 FAIL "exit $rc $last"; fi
+if [ $rc -eq 0 ]; then report X4 PASS "$last"
+elif [ $rc -eq 124 ] || [ $rc -eq 137 ]; then report X4 FAIL "timeout after ${stmo}s"
+else report X4 FAIL "exit $rc $last"; fi
 
 out=$(lim "$browser" 2>&1); rc=$?
 case $rc in
-    124) report X5 SKIP "browser check timeout after ${tmo}s" ;;
+    124 | 137) report X5 SKIP "browser check timeout after ${tmo}s" ;;
     0) report X5 PASS "hub-status page" ;;
     3) report X5 SKIP "browser check skipped: $(echo "$out" | tail -n 1 | cut -c1-100)" ;;
     *) report X5 FAIL "exit $rc $(echo "$out" | grep FAIL | first)" ;;
