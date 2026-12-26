@@ -9,7 +9,9 @@
 # FILE is relative to the repo root. OLD must occur exactly once.
 # MUTANTS: one per line, FILE<TAB>OLD<TAB>NEW.
 # Prints CAUGHT (tests failed) or NOT CAUGHT (tests passed),
-# then the last lines of test output.
+# then the last lines of test output. On CAUGHT and on a failing
+# baseline (ERROR), up to 3 log lines that start with FAIL come
+# first, so a reviewer sees which test caught it (#3237).
 # A mutation runs ONE test file, never a router suite (#2097).
 # Hard time limit per test run: RUN_MUTATION_TIMEOUT seconds
 # (default 270, under the 10 min tool cap, #2144). On timeout it
@@ -152,6 +154,9 @@ open(p, "w", encoding="utf-8", newline="").write(
 
 log="$tmp.log"
 trap 'cleanup; rm -f "$log" "$err"' EXIT
+# First 3 log lines that start with FAIL, indented, 38 cols wide.
+show_fail() { grep '^FAIL' "$log" | head -n 3 | cut -c1-36 \
+  | sed 's/^/  /'; }
 run_tests() {
   (cd "$tmp" && exec timeout -k 5 "$limit" "$@") > "$log" 2>&1 &
   pid=$!
@@ -166,6 +171,7 @@ if [ -z "${RM_NO_BASELINE:-}" ]; then
     exit 3
   elif [ $rc -ne 0 ]; then
     echo "ERROR: tests fail without the mutation (rc $rc)"
+    show_fail
     tail -n 5 "$log" | cut -c1-38 | sed 's/^/  /'
     exit 2
   fi
@@ -181,6 +187,6 @@ if [ $rc -eq 124 ]; then
   exit 3
 fi
 if [ $rc -eq 0 ]; then echo "NOT CAUGHT"; res=1
-else echo "CAUGHT"; res=0; fi
+else echo "CAUGHT"; res=0; show_fail; fi
 tail -n 5 "$log" | cut -c1-38 | sed 's/^/  /'
 exit $res
