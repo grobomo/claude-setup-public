@@ -31,6 +31,33 @@ class T(unittest.TestCase):
         self.assertEqual(c[:5], ["d", "/run/pain-canary", "0755",
                                  "pain-scorer", "pain-scorer"])
 
+    def test_report_drafts(self):
+        l, g = rd("pain-report.sysusers.conf")
+        self.assertEqual(l.split()[:2], ["u", "pain-report"])
+        self.assertTrue(l.endswith("/usr/sbin/nologin"))
+        self.assertEqual(g.split(), ["g", "pain-view", "-"])
+        u = rd("pain-report-reader.service")
+        for x in ("User=pain-report", "SupplementaryGroups=pain-rewards",
+                  "PrivateNetwork=yes", "NoNewPrivileges=yes",
+                  "StandardOutput=null"):
+            self.assertIn(x, u)
+        self.assertEqual(len([x for x in u if x.startswith("ExecStart=")]), 1)
+
+    def test_report_drafts_copied(self):
+        if os.getuid() == 0:
+            self.skipTest("never run the installer as root")
+        with tempfile.TemporaryDirectory() as d:
+            r = self.run_inst(d)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            for src, dst in (("pain-report.sysusers.conf",
+                              "etc/sysusers.d/pain-report.conf"),
+                             ("pain-report-reader.service",
+                              "etc/systemd/system/pain-report-reader.service")):
+                t = os.path.join(d, dst)
+                self.assertEqual(os.stat(t).st_mode & 0o7777, 0o644)
+                with open(t, "rb") as a, open(os.path.join(S, src), "rb") as b:
+                    self.assertEqual(a.read(), b.read())
+
     def test_unit(self):
         u = rd("pain-scorer.service")
         self.assertIn("User=pain-scorer", u)
