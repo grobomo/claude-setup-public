@@ -65,12 +65,17 @@ Parallel: C1 and C2 together; then C3 and C5 together; C4 after C3; C6 after C3 
 Written as `wiki/queue/NNNN.steps` by C7 (the card that makes the steps file). The user taps approve once in "Needs approval". SHA is filled by `sha256sum` of each file at the approved commit; the installer checks it.
 
     # Pain report reader (R7, #1728)
-    gsu-file modules/pain/scorer/report-reader.py /opt/claude-setup/modules/pain/scorer/report-reader.py SHA
-    gsu-file modules/pain/scorer/pain-report-reader.service /opt/claude-setup/modules/pain/scorer/pain-report-reader.service SHA
-    gsu-file modules/pain/scorer/pain-report.sysusers.conf /opt/claude-setup/modules/pain/scorer/pain-report.sysusers.conf SHA
-    /opt/claude-setup/modules/pain/install-pain-report-reader.sh
+    gsu-file SRC DEST SHA   (x3)
+    INSTALLER
 
-(A steps file needs one line per step, so those lines are long; the user does not type them, the queue runs them. The installer script is new in C5 and is allowlisted by C7.) The installer copies the unit to /etc/systemd/system/, installs the sysusers file, runs `systemd-sysusers` for it, and enables the unit. It refuses to add any login user to pain-rewards.
+Line pattern: `gsu-file SRC DEST SHA`, written out in full in the steps file (one line per file, so long; the queue runs them, nobody types them). The three files, each with SRC under modules/pain/scorer/ and DEST the same path under /opt/claude-setup/:
+- report-reader.py
+- pain-report-reader.service
+- pain-report.sysusers.conf
+
+Last line, INSTALLER = `/opt/claude-setup/modules/pain/install-pain-report-reader.sh` (an allowlisted root script, no arguments).
+
+(The installer script is new in C5 and is allowlisted by C7.) The installer copies the unit to /etc/systemd/system/, installs the sysusers file, runs `systemd-sysusers` for it, and enables the unit. It refuses to add any login user to pain-rewards.
 
 Verify (run as the main user and as root, shown on the card):
 
