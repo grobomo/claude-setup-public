@@ -246,6 +246,9 @@ Sensors (`sensors/NAME`, exit 0 = pain gone; the first six are described above):
 - `scorer/heldout_leak.py`: moves a held-out scenario to retired when its token or a 40-char run of its input is in PR text (#3199).
 - `scorer/split_scores.py`: read-only split of counts into four separate scores (safety, flow, honesty, cost), never summed (#3181).
 - `scorer/spot_check.py`: pure weekly spot-check sampler; picks up to n cards merged before the week end, from both size halves (#3188).
+- `scorer/write-spotcheck.py`: writes the weekly spot-check file (week and card numbers) by temp file and rename; posts nothing (#3211).
+- `scorer/pain-spotcheck.service`: draft oneshot unit for it, not installed (#3211).
+- `scorer/pain-spotcheck.timer`: draft weekly timer, not enabled (#3211).
 - `scorer/score_predict.py`: once a day writes one `score.merged_prs` master-log line (#3125): `python3 -I modules/pain/scorer/score_predict.py --series FILE --day YYYY-MM-DD [--window 30]`. FILE is the actuals (`{day, actual}` list). Reads the first `predict.merged_prs` line per day from the master log (a later line for the same day is ignored) and writes the `predict_error.mase` value (error scaled against same-as-yesterday), plus `week_mase=` against same-day-last-week when available (#3153). A day already scored: no line. No scorable day: exit 3, no line. Level 1; the `pain.json` rule gives the kind level 0. Test: `python3 -I tests/pain/test_score_predict.py`.
 - `scorer/predict_error.py`: prediction error as MASE against the naive 'same as yesterday' guess (#3104).
 - `scorer/receive-chain-line`: VPS side: appends a chain line to a copy only if its prev is the copy's head, else exit 1 and the copy is untouched (#3149). Test: `python3 -I tests/pain/test_receive_chain_line.py`.
