@@ -29,6 +29,7 @@ Nothing is installed (see Units and status), so start with the tests and one pas
 - `slots.json`: limiter numbers and the worker account slots.
 - `roles/`: one JSON per role (builder, planner, reporter, reviewer, secretary): claude argv and limits.
 - `runner.service.draft`, `runner.timer.draft`: dispatcher units, one pass per minute.
+- `install-runner-units.sh`: renders the two unit drafts for this account into a temp dir and prints the sudo plan (cp, daemon-reload, enable); never runs sudo; refuses a draft without `KillMode=process` (#3290, decision 0229).
 
 ## Order of a task run
 
