@@ -1,107 +1,12 @@
 #!/bin/bash
-# shellcheck disable=SC2016,SC2034  # checks are eval strings
+# shellcheck disable=SC2016,SC2034,SC2154  # checks are eval strings
 # Tests for tools/route-merge-green-prs (#324): the manager's merge
 # sweep. Fake gh, secretary and board; the REAL self-merge-pr and
 # protected-path checker (+ CODEOWNERS) run from a temp tools/ copy,
 # so green / pending / DIRTY / protected / review cases go through
 # the same gates a worker's self-merge uses.
-set -u
-export FILES_GIT_REMOTE=off  # #1587: these cases use the fake gh compare
-export REVIEW_GATE=block  # old cases; #948 block unsets it
-export PAIN_CMD=true  # #2054: secretary raises pain (#1989); no real call
-export ROUTE_NO_SYSTEMD_RUN=1  # #2048: tests never start real units
-unset PUBLIC_REPO  # #777: the caller's PUBLIC_REPO beats board.env in the sweep
-D=$(cd "$(dirname "$0")/.." && pwd)
-T=$(mktemp -d)
-trap 'rm -rf "$T"' EXIT
-pass=0 fail=0
-ok() { echo "ok   $1"; pass=$((pass+1)); }
-no() { echo "FAIL $1"; fail=$((fail+1)); }
-t() { if eval "$2"; then ok "$1"; else no "$1"; fi; }
-H=0123456789abcdef0123456789abcdef01234567
-H2=fedcba9876543210fedcba9876543210fedcba98
-mkdir -p "$T/bin" "$T/tools" "$T/.github" "$T/rv" "$T/st"
-cp "$D/tools/route-merge-green-prs" "$D/tools/self-merge-pr" \
-  "$D/tools/check-protected-paths" "$D/tools/gh_limit.py" "$D/tools/atomic_write.py" \
-  "$D/tools/merge_lock.py" "$D/tools/refresh_slot.py" "$D/tools/merge_batch_tokens.py" "$D/tools/merge_batch_sweep.py" "$D/tools/merge_priority.py" "$D/tools/merge_batch_bisect.py" "$D/tools/atomic_write.py" "$D/tools/board_repo.py" "$D/tools/card_blocked.py" "$D/tools/reddit_hold.py" "$T/tools/"
-cp "$D/.github/CODEOWNERS" "$T/.github/"
-# review-worker-pr must never run: the sweep reads saved reviews
-printf '#!/bin/sh\necho ran >>"%s/review.ran"\nexit 2\n' "$T" >"$T/tools/review-worker-pr"
-cat >"$T/bin/gh" <<EOF
-#!/bin/bash
-echo "\$*" >>"$T/gh.log"
-case "\$*" in "api repos/"*"/labels?per_page=100") cat "$T/labels.json" 2>/dev/null || echo '[]'; exit 0 ;; *"issues?labels=blocked&"*) echo '[]'; exit 0 ;; esac  # #2541
-case "\$1 \$2" in
-  "pr list") case "\$*" in *"state merged"*) cat "$T/merged.json" 2>/dev/null || echo '[]' ;; *) cat "$T/list.json" ;; esac ;;
-  "pr view") case "\$*" in *"json files"*) cat "$T/prfiles.txt" 2>/dev/null ;; *"json comments"*) cat "$T/ok.json" ;; *"json body") cat "$T/body.json" ;; *comments*) cat "$T/comments.json" ;; *) cat "$T/view.json" ;; esac ;;
-  "issue list") cat "$T/issues.json" ;;
-  "api --paginate") case "\$4" in *check-runs*) cat "$T/runs.json" ;; *) cat "$T/files.json" ;; esac ;;
-  "api repos/"*/status) echo '{"state":"pending","statuses":[]}' ;;
-  "api repos/"*/pulls/[0-9]*) cat "$T/view.json" ;;
-  "api --method") case "\$*" in *".files[]"*) case "\$*" in *compare/main...*) cat "$T/prf" ;; *) cat "$T/mainf" ;; esac; exit 0 ;; *"/reviews"*) cat "$T/rev.count" 2>/dev/null || echo 0; exit 0 ;; esac; if [ -e "$T/behind.rc" ]; then exit 1; fi; cat "$T/behind" 2>/dev/null || echo 0 ;;
-  "pr update-branch") exit "\${UPD_RC:-0}" ;;
-  "pr merge") exit 0 ;;
-  "pr close") [ -e "$T/close.rc" ] && exit 1; exit 0 ;;
-  "api repos/"*/compare/main...*) echo "abc1234def5678abc1234def5678abc1234def56" ;;
-  *) exit 1 ;;
-esac
-EOF
-printf '#!/bin/sh\necho "$*" >>"%s/say.log"\nexit "${SAY_RC:-0}"\n' "$T" >"$T/bin/secretary"
-cat >"$T/bin/board" <<EOF
-#!/bin/sh
-echo "\$*" >>"$T/board.log"
-[ "\$3" = --test ] && cp "\$4" "$T/steps.txt"
-[ "\$1" = add ] && [ "\$4" = -F ] && cp "\$5" "$T/mstep.txt"
-[ "\$1" = add ] && [ -n "\${BOARD_ERR:-}" ] && echo "\$BOARD_ERR" >&2
-[ "\$1" = verify ] && [ -n "\${BOARD_VERR:-}" ] && printf '%b' "\$BOARD_VERR" >&2
-[ "\$1" = cards-json ] && cat "$T/cards.json"
-exit "\${BOARD_RC:-0}"
-EOF
-chmod +x "$T/bin/"* "$T/tools/"*
-export PATH=$T/bin:$PATH PR_REPO=o/p REVIEW_DIR=$T/rv STATE_DIR=$T/st
-export GH_LIMIT_DIR=$T/gl
-export REFRESH_CAP=2  # old slot cases; #1583 block tests default 0
-export XDG_STATE_HOME=$T/xdg  # #1363: test-only merge lock
-LOCK=$T/xdg/claude-setup/merge.lock
-# the card repo (board.env REPO) differs from the PR repo (PR_REPO above)
-printf 'REPO=o/cards\n' >"$T/board.env"; export BOARD_CONFIG=$T/board.env
-export SECRETARY=$T/bin/secretary BOARD=$T/bin/board
-printf '#!/bin/sh\necho "$*" >>"%s/acc.log"\necho "accept: wiki/decisions/0099-x.md: accepted on merge of PR $1"\n' "$T" >"$T/bin/accept"
-chmod +x "$T/bin/accept"
-export ACCEPT_CMD=$T/bin/accept
-SW=$T/tools/route-merge-green-prs
-# #791: fake route-prs; RP_JSON is its reply, RP_RC its exit code
-printf '#!/bin/sh\necho "$*" >>"%s/rp.log"\n[ -n "$RP_JSON" ] && printf "%%s\\n" "$RP_JSON"\nexit "${RP_RC:-0}"\n' "$T" >"$T/bin/route-prs"
-chmod +x "$T/bin/route-prs"
-export ROUTE_PRS_CMD=$T/bin/route-prs
-# #1441: fake rerun-network-flakes; counts calls in flk.log, prints
-# its lines only when flk.say exists (a quiet pass logs nothing)
-printf '#!/bin/sh\necho x >>"%s/flk.log"\n[ -e "%s/flk.say" ] || exit 0\necho "rerun: run 9 b ci (build)"\necho "real: run 8 b ci: unit: boom"\n' "$T" "$T" >"$T/bin/flk"
-chmod +x "$T/bin/flk"; export RERUN_FLAKES_CMD=$T/bin/flk
-export RP_JSON='[{"number":12,"changes":false}]'
-
-# pr LIST_EXTRA: one open PR 12 on claude3/324-x, head $HD
-pr() {
-  echo '[{"number":12,"headRefName":"claude3/324-x","headRefOid":"'"$HD"'","isDraft":false,"mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS"}]'"${1:-}"'}]' >"$T/list.json"
-  echo '{"title":"#324 x","state":"open","draft":false,"head":{"ref":"claude3/324-x","sha":"'"$HD"'"}}' >"$T/view.json"
-}
-# ci CONCLUSION: one REST check-runs page for the head (#1374)
-ci() { echo '[{"check_runs":[{"name":"tests","status":"completed","conclusion":"'"$1"'"}]}]' >"$T/runs.json"; }
-review() { printf '[auto-review] %s (PR 12, head %s)\n' "$1" "${HD:0:7}" >"$T/rv/pr-12-${HD:0:12}-e3b0c442.md"; }
-reset() {
-  rm -f "$T/merged.json" "$T/behind" "$T/behind.rc" "$T"/*.log "$T/review.ran" "$T/body.json" "$T/comments.json" "$T/steps.txt" "$T/rv/"*; rm -rf "$T/st/"*
-  HD=$H; pr
-  ci success
-  echo '[[{"filename":"tools/new-tool"}]]' >"$T/files.json"
-  review no-blocking-findings
-  echo '{"comments":[],"reviews":[]}' >"$T/comments.json"
-}
-# no per-PR key in the state (blockers_at is the throttle stamp, #690)
-nopr() { python3 -I -c 'import json,sys;d=json.load(open(sys.argv[1]));d.pop("blockers_at",0);d.pop("flakes_at",0);d.pop("cursor",0);d.pop("heal_at",0);d.pop("steps_scan_at",0);d.pop("healed",0);sys.exit(1 if d else 0)' "$T/st/merge-sweep.json"; }
-go() { out=$("$SW" "$@" 2>&1); rc=$?; }
-merged() { grep -q '^pr merge' "$T/gh.log" 2>/dev/null; }
-says() { [ "$( { wc -l <"$T/say.log"; } 2>/dev/null || echo 0)" -eq "$1" ]; }
-
+# shellcheck source=lib/merge-green-setup.sh
+. "$(dirname "$0")/lib/merge-green-setup.sh"
 reset; go
 t "green: exit 0, merged" '[ $rc = 0 ] && merged'
 t "green: squash, head pinned" 'grep -qx "pr merge 12 -R o/p --squash --match-head-commit $H" "$T/gh.log"'
@@ -155,8 +60,6 @@ t "#803 worker plain title: merged and verified" 'merged && grep -q "^verify 324
 
 # #1099: after a merge the sweep runs steps-to-pending --pr N (after verify);
 # not when nothing merged
-printf '#!/bin/sh\necho "$*" >>"%s/sp.log"\n[ "$STEPS_RC" ] && exit "$STEPS_RC"\ncase "$*" in --scan*) [ "$SCAN_SAY" ] && echo "#2058: moved"; exit 0;; esac\necho "#324: has steps, moved"\n' "$T" >"$T/bin/steps-to-pending"
-chmod +x "$T/bin/steps-to-pending"; export STEPS_PENDING_CMD=$T/bin/steps-to-pending  # stays set: the #2079 hourly scan calls it
 reset; rm -f "$T/sp.log"; go
 t "#1099 merged: steps-to-pending --pr 12 -R o/p" 'merged && grep -qx -- "--pr 12 -R o/p" "$T/sp.log" && grep -q "PR 12 (#324, claude3): #324: has steps, moved" <<<"$out"'
 reset; rm -f "$T/sp.log"; go --dry-run
@@ -400,7 +303,24 @@ echo 1 >"$T/rev.count"
 reset; rm -f "$T/rv/"* "$T/hm.log" "$T/hm.once"; mok12; echo '[[{"filename":"tools/hand-merge-pr"}]]' >"$T/files.json"
 HAND_MERGE_CMD=$T/bin/hm2 go; first=$out; HAND_MERGE_CMD=$T/bin/hm2 go
 t "#2074 rc 6 once, then 0: second tick merges, first refusal logged" '[ "$(wc -l <"$T/hm.log")" = 2 ] && grep -q "refused (rc 6): not merged: behind main, waits for the refresh slot" <<<"$first" && grep -q "merged by hand-merge-pr" <<<"$out"'
-unset HAND_MERGE_CMD; rm -f "$T/rev.count"
+# #3204: a new Manager OK on the same head retries hand-merge-pr; the mark is head:count
+printf '#!/bin/sh\necho "$@" >>"%s/hm.log"\necho "not merged: no Manager: OK on this head" >&2\nexit 1\n' "$T" >"$T/bin/hm3"; chmod +x "$T/bin/hm3"
+export HAND_MERGE_CMD=$T/bin/hm3
+hmn() { [ -e "$T/hm.log" ] && wc -l <"$T/hm.log" || echo 0; }
+reset; rm -f "$T/rv/"* "$T/hm.log" "$T/rev.rc"; mok12; echo '[[{"filename":"tools/hand-merge-pr"}]]' >"$T/files.json"
+echo 1 >"$T/rev.count"; go
+t "#3204 count 1: hand-merge called once" '[ "$(hmn)" = 1 ]'
+go
+t "#3204 same head, count 1: not called again" '[ "$(hmn)" = 1 ]'
+echo 2 >"$T/rev.count"; go
+t "#3204 same head, count 2: called again" '[ "$(hmn)" = 2 ]'
+go
+t "#3204 same head, count 2 again: not called" '[ "$(hmn)" = 2 ]'
+echo 0 >"$T/rev.count"; go
+t "#3204 count 0: not called" '[ "$(hmn)" = 2 ]'
+echo 3 >"$T/rev.count"; touch "$T/rev.rc"; go
+t "#3204 reviews call fails: not called" '[ "$(hmn)" = 2 ]'
+rm -f "$T/rev.rc"; unset HAND_MERGE_CMD; rm -f "$T/rev.count"
 
 # #732: manager branch PRs merge only with a valid .ok for the head
 mgr() {  # mgr TITLE: PR 12 on branch fix-x, title TITLE, head $HD
@@ -552,186 +472,6 @@ refd; go; mkdir -p "$T/st/review-agent/briefed"; : >"$T/st/review-agent/briefed/
 sed -i 's/"at": [0-9]*/"at": 1000/' "$IB"; go
 t "#1183 brief came: no alert, only the brief" '! grep -q "auto-review refused" "$T/say.log" 2>/dev/null && grep -q "review agent sent a brief" <<<"$out"'
 go; t "#1183 brief came, next tick: still no alert" '! grep -q "auto-review refused" "$T/say.log" 2>/dev/null'
-
-# #1357: one refresh at a time. two9 adds PR 9 (older, same gates as 12;
-# CHK9 is its check rollup). slot SECS_AGO PR HEAD_BEFORE HEAD_AFTER
-two9() {
-  python3 -I - "$T/list.json" "$H" "${CHK9:-COMPLETED}" "${HD9:-$H}" "${RED9:-}" <<'PY'
-import json,sys
-p,h,st,hd=sys.argv[1:5]; c="COMPLETED" if sys.argv[5] else "-"
-l=json.load(open(p)); a=dict(l[0], number=9, headRefName="claude3/900-y", headRefOid=hd)
-a["statusCheckRollup"]=[{"__typename":"CheckRun","status":st,"conclusion":None if st!="COMPLETED" else ("FAILURE" if st==c else "SUCCESS")}]
-json.dump([a]+l,open(p,"w"))
-PY
-  printf '[auto-review] no-blocking-findings (PR 9, head %s)\n' "${H:0:7}" >"$T/rv/pr-9-${H:0:12}-e3b0c442.md"
-  export RP_JSON='[{"number":12,"changes":false},{"number":9,"changes":false}]'
-}
-slot() { printf '{"refresh":{"pr":"%s","head_before":"%s","head_after":"%s","at":%s}}' "$2" "$3" "$4" "$(( $(date +%s) - $1 ))" >"$T/st/merge-sweep.json"; }
-upd() { grep -q "^pr update-branch $1 " "$T/gh.log" 2>/dev/null; }
-reset; echo 3 >"$T/behind"; two9; go
-t "#1357 two behind: only the older (9) is updated" 'upd 9 && ! upd 12 && grep -q "PR 12.*waits for the refresh slot (held by PR 9" <<<"$out"'
-t "#1357 slot stored with the old head" 'grep -q "\"pr\": \"9\", \"head_before\": \"$H\"" "$T/st/merge-sweep.json"'
-reset; echo 3 >"$T/behind"; two9; go --dry-run
-t "#1357 dry run: says 9 takes the slot, no update" '! grep -q update-branch "$T/gh.log" && grep -q "PR 9.*would update the branch (takes the refresh slot)" <<<"$out"'
-reset; echo 3 >"$T/behind"; CHK9=IN_PROGRESS HD9=$H2 two9; slot 60 9 "$H" ""; go
-t "#1357 holder pending on its new head: 12 waits" '! upd 12 && grep -q "held by PR 9" <<<"$out"'
-reset; echo 3 >"$T/behind"; CHK9=IN_PROGRESS two9; slot 60 9 "$H" ""; go
-t "#1357 holder not refreshed yet: 12 waits" '! upd 12'
-reset; echo 3 >"$T/behind"; slot 60 9 "$H" ""; go
-t "#1357 holder merged/closed: 12 updated" 'upd 12'
-reset; echo 3 >"$T/behind"; RED9=1 HD9=$H2 two9; slot 60 9 "$H" ""
-RP_JSON='[{"number":12,"changes":false},{"number":9,"changes":true,"ask":"x"}]' go
-t "#1357 holder CI finished red: slot frees" 'upd 12 && ! upd 9'
-reset; echo 3 >"$T/behind"; CHK9=IN_PROGRESS HD9=$H2 two9; slot 60 9 "$H" "$H"; go
-t "#1357 worker pushed over refreshed head: slot frees" 'upd 12'
-reset; echo 3 >"$T/behind"; CHK9=IN_PROGRESS HD9=$H2 two9; slot 5500 9 "$H" ""; go
-t "#1357 held over 90 min: slot frees" 'upd 12'
-export RP_JSON='[{"number":12,"changes":false}]'
-
-# #1523 livelock: PR 12 holds the slot, its CI went green, main moved
-# again. refN COUNT: slot record for 12 with COUNT refreshes so far.
-refN() { printf '{"refresh":{"pr":"12","head_before":"x","head_after":"%s","at":%s,"count":%s}}' "$H" "$(date +%s)" "$1" >"$T/st/merge-sweep.json"; }
-printf 'tools/new-tool\n' >"$T/prf"; printf 'wiki/x.md\n' >"$T/mainf"
-reset; echo 3 >"$T/behind"; refN 1; go
-t "#1523 1st re-refresh: update again, count 2" 'upd 12 && ! merged && grep -q "\"count\": 2" "$T/st/merge-sweep.json"'
-reset; echo 3 >"$T/behind"; refN 2; go
-t "#1523 cap hit, no shared file: merged, no update" 'merged && ! upd 12 && grep -q "after 2 refreshes, but no shared file" <<<"$out"'
-reset; echo 3 >"$T/behind"; refN 2; printf 'tools/new-tool\n' >"$T/mainf"; go
-t "#1523 cap hit, shared file: update again" 'upd 12 && ! merged'
-reset; echo 3 >"$T/behind"; slot 60 9 x x; printf 'wiki/x.md\n' >"$T/mainf"; go
-t "#1523 other PR's count does not count for 12" 'upd 12 && ! merged && grep -q "\"count\": 1" "$T/st/merge-sweep.json"'
-# #1527: 300 names = GitHub's compare cap, list may be partial
-reset; echo 3 >"$T/behind"; refN 2; seq -f 'f%g' 300 >"$T/mainf"; go
-t "#1527 300-file compare: refresh, not merge" 'upd 12 && ! merged'
-reset; echo 3 >"$T/behind"; refN 2; echo CAPPED >"$T/mainf"; go
-t "#1527 250+ commits (CAPPED): refresh, not merge" 'upd 12 && ! merged'
-t "#1527 jq asks GitHub for the caps" 'grep -q "total_commits >= 250" "$T/gh.log"'
-printf 'wiki/x.md\n' >"$T/mainf"
-# replay: main moves during every CI run; the slot must advance
-reset; echo 3 >"$T/behind"; n=0
-for i in 1 2 3 4 5; do merged && break; n=$i; go; HD=$H; sed -i 's/"head_after": ""/"head_after": "'"$H"'"/' "$T/st/merge-sweep.json"; done
-t "#1523 replay: holder merges by tick 3 (was never)" 'merged && [ $n -le 3 ]'
-
-# #1363: one merge lock shared with hand-merge-pr
-# #2466: hold the lock until go ends (a release file), not for a fixed time; 60 s cap
-hold() { mkdir -p "${LOCK%/*}"; rm -f "$T/rel" "$T/held"; flock "$LOCK" bash -c 'touch "$2"; for _ in $(seq 1200); do [ -e "$1" ] && break; sleep 0.05; done' _ "$T/rel" "$T/held" & for _ in $(seq 1200); do [ -e "$T/held" ] && break; sleep 0.05; done; }
-reset; hold; SWEEP_LOCK_WAIT=0 go; touch "$T/rel"; wait  # #1660: wait 0 = old try-lock
-t "#1363 lock held: no merge" '[ $rc = 0 ] && ! merged'
-t "#1363 lock held: logs busy" 'grep -q "merge-sweep: PR 12: merge lock busy after 0.0s, next tick" <<<"$out"'
-reset; echo 3 >"$T/behind"; hold; SWEEP_LOCK_WAIT=0 go; touch "$T/rel"; wait
-t "#1363 lock held, behind main: no update-branch" '! grep -q update-branch "$T/gh.log"'
-# #1441: flakes run once per pass, then not again within 10 min
-reset; rm -f "$T/flk.log"; touch "$T/flk.say"; go
-t "#1441 flakes: ran once, rerun line logged" '[ "$(wc -l <"$T/flk.log")" = 1 ] && grep -q "flakes: rerun: run 9" <<<"$out" && ! grep -q "real: run 8" <<<"$out"'
-go
-t "#1441 flakes: not again within 10 min" '[ "$(wc -l <"$T/flk.log")" = 1 ]'
-python3 -I -c 'import json,sys;p=sys.argv[1];d=json.load(open(p));d["flakes_at"]-=601;json.dump(d,open(p,"w"))' "$T/st/merge-sweep.json"
-go
-t "#1441 flakes: again after 10 min" '[ "$(wc -l <"$T/flk.log")" = 2 ]'
-rm -f "$T/flk.log"; go --dry-run
-t "#1441 flakes: not in --dry-run" '[ ! -e "$T/flk.log" ]'
-# flakes must fit in the sweep budget left (wake kills at 300 s)
-reset; rm -f "$T/flk.log"; SWEEP_BUDGET=20 go
-t "#1441 flakes: skip when sweep budget used up" '[ ! -e "$T/flk.log" ] && grep -q "flakes: skip, sweep budget used up" <<<"$out"'
-rm -f "$T/flk.say"
-# #3176: a failed flakes run names its cause (last stderr line)
-cp "$T/bin/flk" "$T/bin/flk.ok"
-printf '#!/bin/sh\necho "warn" >&2\necho "gh api failed: HTTP 404" >&2\nexit 1\n' >"$T/bin/flk"
-reset; go
-t "#3176 flakes: rc 1 names stderr cause" 'grep -q "flakes: rerun-network-flakes rc 1: gh api failed: HTTP 404" <<<"$out"'
-printf '#!/bin/sh\nexit 1\n' >"$T/bin/flk"
-reset; go
-t "#3176 flakes: empty stderr keeps bare rc" 'grep -q "flakes: rerun-network-flakes rc 1$" <<<"$out"'
-cp "$T/bin/flk.ok" "$T/bin/flk"
-
-reset; go
-t "#1363 lock free: merged" 'merged && ! grep -q "lock busy" <<<"$out"'
-
-# #1454: the slot holder merges -> "slot cycle N min (PR P)", fixed clock
-reset
-printf '{"refresh":{"pr":"12","head_before":"x","head_after":"","at":1000000000}}' >"$T/st/merge-sweep.json"
-SWEEP_NOW=1000001500 go
-t "#1454 slot holder merged: cycle 25 min logged" 'merged && grep -q "merge-sweep: slot cycle 25 min (PR 12)" <<<"$out"'
-reset; go
-t "#1454 no slot held: no cycle line" 'merged && ! grep -q "slot cycle" <<<"$out"'
-reset
-printf '{"refresh":{"pr":"9","head_before":"x","head_after":"","at":1000000000}}' >"$T/st/merge-sweep.json"
-SWEEP_NOW=1000001500 go
-t "#1454 other PR held the slot: no cycle line" '! grep -q "slot cycle" <<<"$out"'
-
-# #1549: PRIORITY hold: an overlapping PR waits, a disjoint one merges
-pri() { mkdir -p "$T/st/merge-batch"; printf '{"prs":[7],"files":["tools/hot"],"since":%s}' "$(( $(date +%s) - $1 ))" >"$T/st/merge-batch/PRIORITY"; }
-reset; pri 60; echo tools/hot >"$T/prfiles.txt"; go
-t "#1549 priority: overlapping PR waits" '[ $rc = 0 ] && ! merged && grep -q "waits for batch \[7\]" <<<"$out"'
-reset; pri 60; echo wiki/y.md >"$T/prfiles.txt"; go
-t "#1549 priority: disjoint PR merges" 'merged'
-reset; pri 2760; echo tools/hot >"$T/prfiles.txt"; go
-t "#1549 priority 46 min old: ignored, merges, removed" 'merged && [ ! -e "$T/st/merge-batch/PRIORITY" ]'
-rm -rf "$T/st/merge-batch" "$T/prfiles.txt"
-
-# #1583: default REFRESH_CAP 0: behind + no shared file merges at once
-unset REFRESH_CAP
-reset; echo 3 >"$T/behind"; printf 'wiki/x.md\n' >"$T/mainf"; go
-t "#1583 cap 0 + disjoint: merged, no update" 'merged && ! upd 12'
-reset; echo 3 >"$T/behind"; printf 'tools/new-tool\n' >"$T/mainf"; go
-t "#1583 cap 0 + overlap: refresh" 'upd 12 && ! merged'
-reset; echo 3 >"$T/behind"; echo CAPPED >"$T/mainf"; go
-t "#1583 cap 0 + unreadable: refresh" 'upd 12 && ! merged'
-printf 'wiki/x.md\n' >"$T/mainf"; export REFRESH_CAP=2
-
-# #1646: board verify fails after a merge -> one alert, not just a log
-reset
-echo '{"body":"## How to test\n\n1. Open the app.\nTap ok if it works, problem if not."}' >"$T/body.json"
-BOARD_RC=2 go
-t "#1646 verify fails: one verify-failed alert" '[ "$(grep -c "^add-local alert #324 merged, board verify failed " "$T/say.log")" = 1 ]'
-# #2801: a traceback logs its first and last line
-reset; echo '{"body":"## How to test\n\n1. Open the app.\nTap ok if it works, problem if not."}' >"$T/body.json"
-BOARD_RC=1 BOARD_VERR='Traceback (most recent call last):\n  File "x", line 1\n    a\n  File "y", line 2\n    b\nValueError: bad\n' go
-t "#2801 traceback: first and last line logged" 'grep -q "Traceback (most recent call last): ... ValueError: bad" <<<"$out"'
-reset; echo '{"body":"## How to test\n\n1. Open the app.\nTap ok if it works, problem if not."}' >"$T/body.json"
-BOARD_RC=2 BOARD_VERR='board: #2787: secretary say refused the test steps (nothing moved): Traceback (most recent call last):\n  File "a", line 1\n    a\n  File "b", line 2\n    b\nValueError: bad\n' go
-t "#2801 prefixed traceback header: cause and last line logged" 'grep -q "nothing moved" <<<"$out" && grep -q "ValueError: bad" <<<"$out"'
-reset; echo '{"body":"## How to test\n\n1. Open the app.\nTap ok if it works, problem if not."}' >"$T/body.json"
-BOARD_RC=1 BOARD_VERR='board: one line' go
-t "#2801 one-line error: as before" 'grep -q "failed (rc 1): board: one line" <<<"$out"'
-reset; echo '{"body":"## How to test\n\n1. Open the app."}' >"$T/body.json"; go
-t "#1646 verify ok: no alert" '! grep -q add-local "$T/say.log" 2>/dev/null'
-
-# #1760: worker sub-card PR "#M ... (part of #N)", M != N -> verify
-reset; sed -i 's|"number":12,|"number":12,"title":"#324 Sub step (part of #300)",|' "$T/list.json"; go
-t "#1760 worker #M (part of #N): verify M, not N" 'merged && grep -q "^verify 324 " "$T/board.log" && ! grep -q "^verify 300" "$T/board.log"'
-# #1760 self-heal: merged in 24 h under the old skip, card still open
-NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ); OLD=$(date -u -d "-30 hours" +%Y-%m-%dT%H:%M:%SZ)
-heal() {
-  reset; echo '[]' >"$T/list.json"; rm -f "$T/sp.log"
-  echo '[{"number":1557,"title":"#1755 A (part of #1728)","mergedAt":"'"$NOW"'"},{"number":1551,"title":"#1751 B (part of #1751)","mergedAt":"'"$NOW"'"},{"number":1559,"title":"#1757 C (part of #1728)","mergedAt":"'"$NOW"'"},{"number":1500,"title":"#1700 D (part of #1728)","mergedAt":"'"$OLD"'"},{"number":1560,"title":"#1758 E (part of #1728)","mergedAt":"'"$NOW"'"},{"number":1561,"title":"#1759 F (part of #1728)","mergedAt":"'"$NOW"'"},{"number":1562,"title":"#1761 G (part of #1728)","mergedAt":"'"$NOW"'"}]' >"$T/merged.json"
-  echo '[{"number":1755,"status":"Now"},{"number":1751,"status":"Now"},{"number":1757,"status":"Verify"},{"number":1700,"status":"Now"},{"number":1759,"status":"Pending approval"},{"number":1761,"status":"Waiting on user"}]' >"$T/cards.json"
-}
-heal; SCAN_SAY=1 go
-t "#1760 heal: open lead card verified, one log line" 'grep -q "^verify 1755 " "$T/board.log" && [ "$(grep -c "self-heal (#1760)" <<<"$out")" = 1 ]'
-t "#1760 heal: M == N, in Verify, >24 h, closed: untouched" '! grep -Eq "^verify (1751|1757|1700|1758)" "$T/board.log"'
-t "#2079 heal: Pending approval / Waiting on user: no verify" '! grep -Eq "^verify (1759|1761)" "$T/board.log"'
-t "#2079 scan: hourly steps-to-pending --scan --fix, logged" 'grep -qx -- "--scan --fix -R o/p" "$T/sp.log" && grep -q "steps scan (#2079)" <<<"$out"'
-rm -f "$T/board.log"; python3 -I -c 'import json,sys;p=sys.argv[1];d=json.load(open(p));d["heal_at"]=0;json.dump(d,open(p,"w"))' "$T/st/merge-sweep.json"; go
-t "#1760 heal: a second sweep does nothing" '! grep -q "^verify" "$T/board.log" 2>/dev/null && ! grep -q "self-heal" <<<"$out"'
-heal; go --dry-run
-t "#1760 heal: dry run does nothing" '! grep -q "^verify" "$T/board.log" 2>/dev/null'
-
-# #1837: green CI + no files = change already on main: close once, verify
-reset; echo '[]' >"$T/files.json"; go
-t "#1837 empty PR: comment via secretary naming the merge base, close has no --comment" '[ $rc = 0 ] && ! merged && grep -q "^say --no-ask --as L4 router o/p#12 Merge sweep: closed, already on main.*merge base abc1234def56" "$T/say.log" && grep -qx "pr close 12 -R o/p" "$T/gh.log"'
-t "#1837 empty PR: card goes to Verify like a merge" 'grep -q "^verify 324 " "$T/board.log"'
-t "#1837 empty PR: log line, not 'cannot decide'" 'grep -q "PR 12 (#324, claude3): empty diff, closed" <<<"$out" && ! grep -q "cannot decide" <<<"$out"'
-reset; echo '[]' >"$T/files.json"; go --dry-run
-t "#1837 empty PR, dry run: nothing closed or verified" '! grep -q "^pr close" "$T/gh.log" && ! grep -q "^verify" "$T/board.log" 2>/dev/null && grep -q "would close" <<<"$out"'
-reset; echo '[]' >"$T/files.json"; ci failure; go
-t "#1837 empty PR, red CI: not closed" '! grep -q "^pr close" "$T/gh.log"'
-reset; echo '[]' >"$T/files.json"; touch "$T/close.rc"; go
-t "#1837 empty PR, close fails: no verify, retry next tick" '! grep -q "^verify" "$T/board.log" 2>/dev/null && grep -q "close failed" <<<"$out"'
-reset; echo '[]' >"$T/files.json"; SAY_RC=1 go
-t "#1837 empty PR, secretary fails: not closed, no verify" '! grep -q "^pr close" "$T/gh.log" && ! grep -q "^verify" "$T/board.log" 2>/dev/null && grep -q "comment failed" <<<"$out"'
-reset; echo 'not json' >"$T/files.json"; go
-t "#1837 unreadable files: rc 2 path, not closed (#1605)" '! grep -q "^pr close" "$T/gh.log" && ! grep -q "^verify" "$T/board.log" 2>/dev/null'
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
