@@ -73,7 +73,7 @@ class T(unittest.TestCase):
     def test_starved_posts_once_then_quiet_for_30_min(self):
         r = self.tick()
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("posted 3 item(s) on #1728", r.stdout)
+        self.assertIn("posted 4 item(s) on #1728", r.stdout)
         p = self.posted()
         self.assertIn("--as L4 planner #1728 -F", p)
         self.assertTrue(p.startswith("Plan: no p0-of-1728 card is startable"))
@@ -83,9 +83,9 @@ class T(unittest.TestCase):
 
     def test_items_filtered_ordered_capped(self):
         out = self.tick("--dry-run").stdout
-        self.assertTrue(out.startswith("[L4 planner] Plan:"))
+        self.assertIn("\n[L4 planner] Plan:", "\n" + out)
         self.assertLess(out.index("B21"), out.index("B20"))  # bleed first
-        for gone in ("B22", "B23", "B24", "B26"):  # open card, main, no accept, cap
+        for gone in ("B22", "B23", "B24"):  # open card, main, no accept
             self.assertNotIn(gone, out)
         self.assertIn("Files: tools/b", out)
         self.assertIn("Acceptance: test b passes", out)
@@ -137,18 +137,22 @@ class T(unittest.TestCase):
                             "title": "y"}]
         self.write("cards.json", json.dumps(cards))
         r = self.tick()
-        self.assertIn("posted 3 item(s)", r.stdout)
+        self.assertIn("posted 4 item(s)", r.stdout)
 
     def test_draft_output_with_prose_is_parsed(self):
         mod = SourceFileLoader("spr2", START).load_module()
         self.assertEqual(mod.parse_items('ok [x] done\n[{"step": "A"}]\n'),
-                         [{"step": "A"}])
+                         ([{"step": "A"}], None))
+        env_ = json.dumps({"result": 'x [{"step": "A"}]',
+                           "usage": {"input_tokens": 5, "output_tokens": 7}})
+        self.assertEqual(mod.parse_items(env_),
+                         ([{"step": "A"}], {"in": 5, "out": 7}))
         with self.assertRaises(ValueError):
             mod.parse_items("no list")
 
     def test_default_draft_is_read_only(self):
         mod = SourceFileLoader("spr3", START).load_module()
-        c = mod.default_draft(1728)
+        c = mod.default_draft(1728, "/x/feed.md")
         self.assertIn("--tools Read,Grep,Glob", c)
         for bad in ("Bash", "Write", "Edit", "Web"):
             self.assertNotIn(bad, c)
@@ -199,6 +203,115 @@ class T(unittest.TestCase):
         self.heartbeat(2, [2302], age_s=16 * 60)
         r = self.tick("--dry-run")
         self.assertIn("(router state 16 min old; old rule)", r.stdout)
+
+    # ---- #3348
+    def rows(self):
+        p = os.path.join(self.d, "st", "planner-ticks.jsonl")
+        return [json.loads(l) for l in open(p)] if os.path.exists(p) else []
+
+    def test_argv_has_every_flag(self):
+        import shlex
+        mod = SourceFileLoader("spr4", START).load_module()
+        a = shlex.split(mod.default_draft(1728, "/x/feed.md", 4))
+        for flag in ("--strict-mcp-config", "--output-format"):
+            self.assertIn(flag, a)
+        self.assertEqual(a[a.index("--model") + 1], "opus")
+        self.assertEqual(a[a.index("--effort") + 1], "max")
+        self.assertEqual(a[a.index("--setting-sources") + 1], "")
+        self.assertEqual(a[a.index("--output-format") + 1], "json")
+        self.assertEqual(a[a.index("--tools") + 1], "Read,Grep,Glob")
+        dirs = [a[i + 1] for i, x in enumerate(a) if x == "--add-dir"]
+        self.assertEqual(dirs[0], "/x")
+        self.assertTrue(dirs[1].endswith("/memory"))
+        self.assertIn("at most 4 items", a[2])
+
+    def test_need_items(self):
+        mod = SourceFileLoader("spr5", START).load_module()
+        self.assertEqual(mod.need_items(3, 1), 4)
+        self.assertEqual(mod.need_items(9, 0), 8)
+        self.assertEqual(mod.MAX_ITEMS, 8)
+        many = [{"step": f"Z{i}", "title": "t", "files": ["f"], "accept": "a"}
+                for i in range(12)]
+        self.assertEqual(len(mod.pick(many, [], [])), 8)
+        self.assertEqual(mod.WINDOW_S, 900)
+
+    def test_adopt_kept_only_for_feed_card(self):
+        items = [{"step": "K1", "adopt": 2300}, {"step": "K2", "adopt": 99999,
+                 "title": "t", "files": ["f"], "accept": "a"}]
+        self.write("items.json", json.dumps(items))
+        r = self.tick()
+        self.assertIn("dropped adopt 99999", r.stdout)
+        p = self.posted()
+        self.assertIn("Adopt: #2300 (key K1)", p)
+        self.assertNotIn("#99999", p)
+        self.assertEqual(self.rows()[-1]["adopted"], [2300])
+
+    def test_pain_goes_only_to_pains_file(self):
+        items = [{"step": "P1", "pain": "worker idle 3h", "title": "t",
+                  "files": ["f"], "accept": "a"}]
+        self.write("items.json", json.dumps(items))
+        r = self.tick()
+        self.assertNotIn("worker idle", self.posted())
+        pains = open(os.path.join(self.d, "st", "planner-pains.jsonl")).read()
+        self.assertIn("worker idle 3h", pains)
+        self.assertEqual(self.rows()[-1]["result"], "empty")
+
+    def test_scanner_hit_means_no_post_and_pii_row(self):
+        self.env["PLANNER_SCAN_CMD"] = "false"
+        r = self.tick()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.posted(), "")
+        self.assertEqual([x["result"] for x in self.rows()], ["pii"])
+        self.assertFalse(os.path.exists(os.path.join(self.d, "st", "planner-last-post")))
+
+    def test_each_path_writes_exactly_one_row(self):
+        self.tick()                      # posted
+        self.tick()                      # skip (window)
+        self.write("cards.json", json.dumps(STARVED + [
+            {"number": 2302, "state": "OPEN", "status": "Queued",
+             "labels": ["p0-of-1728"], "title": "y"}]))
+        self.tick()                      # not-starved
+        self.env["PLANNER_CARDS_CMD"] = "false"
+        self.assertEqual(self.tick().returncode, 1)   # error
+        res = [x["result"] for x in self.rows()]
+        self.assertEqual(res, ["posted", "skip", "not-starved", "error"])
+        for x in self.rows():
+            self.assertEqual(set(x), {"t", "result", "why", "keys",
+                                      "adopted", "tokens"})
+        self.assertEqual(self.rows()[0]["keys"], ["B21", "B20", "B25", "B26"])
+
+    def test_dry_run_writes_no_row(self):
+        self.tick("--dry-run")
+        self.assertEqual(self.rows(), [])
+
+    def test_feed_file_has_cards_feeds_and_comments(self):
+        feeds = self.write("feeds", "#!/bin/sh\necho FEED-LINE\n")
+        os.chmod(feeds, 0o755)
+        self.env["PLANNER_FEEDS_CMD"] = feeds
+        cm = "\n".join(f"\n[comment by x]\nc{i}" for i in range(50))
+        self.env["PLANNER_COMMENTS_CMD"] = f"printf %s '{cm}'"
+        r = self.tick()
+        self.assertIn("feeds: ok", r.stdout)
+        f = open(os.path.join(self.d, "st", "planner-feed.md")).read()
+        self.assertIn("card #2300", f)
+        self.assertIn("FEED-LINE", f)
+        self.assertIn("c49", f)
+        self.assertNotIn("\nc9\n", f)   # only the newest 40 stay
+        self.assertIn("holds the feed file", self.posted())
+
+    def test_missing_feeds_cmd_logs_none_and_goes_on(self):
+        self.env["PLANNER_FEEDS_CMD"] = "/nonexistent/collect-planner-feeds"
+        r = self.tick()
+        self.assertIn("feeds: none", r.stdout)
+        self.assertIn("posted", r.stdout)
+
+    def test_draft_timeout_leaves_headroom_under_runtime_max(self):
+        mod = SourceFileLoader("spr6", START).load_module()
+        job = open(os.path.join(REPO, "modules", "clock", "user-jobs.d",
+                                "planner-run")).read()
+        import re
+        mx = int(re.search(r"RuntimeMaxSec=(\d+)", job).group(1))
+        self.assertGreaterEqual(mx - mod.DRAFT_TIMEOUT_S, 60)
 
 
 if __name__ == "__main__":

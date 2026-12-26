@@ -37,8 +37,8 @@ HOME=$T/home STUB_ARGS=$T/args STUB_PATH=$T/upath SYSTEMD_RUN=$T/sdr \
   "$T/modules/clock/user-jobs.d/planner-run" >/dev/null 2>&1
 grep -q -- '--user' "$T/args" && grep -q -- '--no-block' "$T/args" \
   && grep -q -- '--unit=planner-run-run' "$T/args" \
-  && grep -q -- 'RuntimeMaxSec=1000' "$T/args" \
-  && ok "detached transient unit, 1000 s cap" || no "systemd-run options"
+  && grep -q -- 'RuntimeMaxSec=1500' "$T/args" \
+  && ok "detached transient unit, 1500 s cap" || no "systemd-run options"
 [ "$(cat "$T/argv" 2>/dev/null)" = "--p0 1728" ] \
   && ok "starter run with --p0 1728" || no "starter args"
 [ -e "$T/home/.cache/planner-run.lock" ] && ok "lock used" || no "no lock"
