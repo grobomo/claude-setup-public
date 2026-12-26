@@ -154,6 +154,15 @@ h=$(grep -n '^## git diff --stat' "$T/pb" | cut -d: -f1); t=$(grep -n '^## How t
 printf 'Plan.\n' > "$T/pb"; fx "$G"
 tail -2 "$T/pb" | head -1 | grep -q 'file changed' && tail -1 "$T/pb" | grep -q "^$F$" && ok "fix-stat: no How to test -> block at the end" || no "fix-stat append ($(cat "$T/pb"))"
 fx "$G"; [ "$(grep -c '^## git diff --stat' "$T/pb")" = 1 ] && ok "fix-stat: second run keeps one block" || no "fix-stat twice ($(cat "$T/pb"))"
+# #3178: a lone STAT line is replaced by the stat in place
+lone() { printf '## Diff\n\n  STAT \n\n## How to test\n1. x\n' > "$T/pb"; }
+lone; fx "$G"
+[ $rc = 0 ] && ! grep -q 'STAT' "$T/pb" && [ "$(grep -c 'file changed' "$T/pb")" = 1 ] && ! grep -q '^## git diff --stat' "$T/pb" && tail -1 "$T/pb" | grep -q '^1. x$' && ok "fix-stat: lone STAT line -> stat in its place" || no "fix-stat lone STAT ($rc: $(cat "$T/pb"))"
+cp "$T/pb" "$T/pb1"; fx "$G"; cmp -s "$T/pb" "$T/pb1" && ok "fix-stat: lone STAT, second run same body" || no "fix-stat lone twice ($(cat "$T/pb"))"
+printf '## Diff\n```\nSTAT\n```\n' > "$T/pb"; fx "$G"
+[ "$(grep -c '^```$' "$T/pb")" = 2 ] && grep -q 'file changed' "$T/pb" && ok "fix-stat: fenced STAT -> no double fence" || no "fix-stat fenced STAT ($(cat "$T/pb"))"
+printf 'Put the STAT here.\n\n## How to test\n1. x\n' > "$T/pb"; fx "$G"
+grep -q '^Put the STAT here.$' "$T/pb" && [ "$(grep -c '^## git diff --stat' "$T/pb")" = 1 ] && ok "fix-stat: STAT in a sentence -> section added" || no "fix-stat STAT prose ($(cat "$T/pb"))"
 (cd "$R" && python3 "$G" --fix-stat "$T/pb" nosuchbase >/dev/null 2>&1); rc=$?
 [ $rc = 2 ] && ok "fix-stat: bad base -> 2" || no "fix-stat bad base ($rc)"
 waive() { printf 'Mutation: broke it.\nLesson: none because small.\nSource: none because small.\n' >> "$T/pb"; }

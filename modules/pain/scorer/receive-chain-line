@@ -9,6 +9,10 @@ copy itself is broken, or locked by another receiver); the copy is
 left untouched. Exit 2: usage error, or COPY.lock is a symlink.
 A lock on COPY.lock is held from the check to the fsynced append;
 wait at most RECEIVE_LOCK_WAIT seconds (default 30).
+Each appended line also adds one {"seq","hash","received_at"} line to
+COPY.heads: seq counts from 1, hash is the new line's hash, received_at
+is this machine's UTC clock (#3186). A refused line adds none. Exit 3:
+the line was appended but COPY.heads could not be written.
 """
 import fcntl, json, os, sys, time
 
@@ -90,6 +94,18 @@ def append_locked(path, obj, line):
         f.write(line + "\n")
         f.flush()
         os.fsync(f.fileno())
+    rec = {"seq": len(lines) + 1, "hash": pain_chain._hash(line),
+           "received_at": time.strftime("%Y-%m-%dT%H:%M:%SZ",
+                                        time.gmtime())}
+    try:
+        with open(path + ".heads", "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, sort_keys=True) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+    except OSError as e:
+        print("receive-chain-line: appended, but heads not written: %s"
+              % e, file=sys.stderr)
+        return 3
     return 0
 
 
