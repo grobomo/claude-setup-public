@@ -10,6 +10,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "modules", "phase5"))
 import events_export as x  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..")
@@ -392,6 +393,36 @@ class HubMapTest(unittest.TestCase):
         self.assertEqual(by, {"task_ready": 130, "task_started": 1, "lease_start": 1, "lease_end": 1,
                               "pain_open": 1, "pain_close": 1})
         self.assertEqual([e["data"] for e in out if e["type"] == "lease_end"], [{"slot": "w1"}])
+
+    def test_pain_open_owner_from_cases(self):
+        """#3303: the case list gives pain_open its owner (own field, else
+        the catalog's owner for the kind); a case not listed gets none."""
+        rows = [{"id": i, "type": "case.opened", "at": T0 + i, "agent": "w1", "data": {"case_id": c}}
+                for i, c in enumerate(("c-1", "c-2", "c-3"), 1)]
+        cases = [{"id": "c-1", "kind": "ci_failing", "owner": "secretary"},
+                 {"id": "c-2", "kind": "unchecked_push", "owner": None}]
+        got = [e["data"] for e in x.from_hub_events(rows, cases)]
+        self.assertEqual(got, [{"case": "c-1", "owner": "secretary"}, {"case": "c-2", "owner": "merger"},
+                               {"case": "c-3"}])
+
+    def test_measure_dirty_only_for_pair_owner(self):
+        """#3303 done-when: a case open 61 min owned by a pair role makes
+        that day dirty in phase5-measure --clean; another role's case not."""
+        import gen_seed as g
+        base, now = g.three_days()
+        opened = T0 + DAY + 100  # day 2, closed 61 min later
+        rows = [{"id": 1, "type": "case.opened", "at": opened, "agent": "w1", "data": {"case_id": "c-9"}},
+                {"id": 2, "type": "case.closed", "at": opened + 61 * 60, "agent": "w1", "data": {"case_id": "c-9"}}]
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        for owner, dirty in (("secretary", True), ("reporter", True), ("tests", False)):
+            ev = base + x.from_hub_events(rows, [{"id": "c-9", "kind": "x", "owner": owner}])
+            p = os.path.join(d, "ev.jsonl")
+            g.write(p, ev)
+            r = run(MEASURE, "--clean", "replies", "--events", p, "--now", str(now))
+            line = "day 2 (start %d): dirty - pain case c-9 open over 60 min" % (T0 + DAY)
+            self.assertEqual(line in r.stdout, dirty, owner + ": " + r.stdout)
+            self.assertEqual(r.returncode, 1 if dirty else 0, r.stdout)
 
     def test_second_export_adds_no_line(self):
         d = tempfile.mkdtemp()

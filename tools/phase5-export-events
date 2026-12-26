@@ -16,7 +16,7 @@ a = sys.argv[2:]
 opt = dict(zip(a[::2], a[1::2]))
 if len(a) % 2 or set(opt) - {"--journal", "--log", "--db", "--out", "--moves"}:
     sys.exit("usage: phase5-export-events [--journal FILE] [--log FILE] [--db FILE] [--moves FILE] [--out FILE]")
-hub_events = []
+hub_events, hub_cases = [], []
 if "--journal" in opt:
     entries = json.load(open(opt["--journal"]))["entries"]
 else:
@@ -37,6 +37,10 @@ else:
                 sys.exit("phase5-export-events: hub said %s" % st)
             entries += body["entries"]
         hub_events = x.fetch_hub_events(get)
+        st, body = get("/cases")  # pain_open owner (#3303)
+        if st != 200:
+            sys.exit("phase5-export-events: hub said %s for /cases" % st)
+        hub_cases = body["cases"]
     except OSError as e:
         sys.exit("phase5-export-events: hub socket %s: %s" % (sock, e.strerror or e))
 log = opt.get("--log") or os.path.join(x.state_dir(), "secretary-routed.log")
@@ -45,5 +49,5 @@ out = opt.get("--out") or x.default_path()
 db = opt.get("--db") or os.environ.get("SECRETARY_DB") or os.path.join(x.state_dir(), "secretary.db")
 mv = opt.get("--moves") or os.path.join(x.state_dir(), "pending-moves.jsonl")
 mlines = open(mv, encoding="utf-8", errors="replace").read().splitlines() if os.path.exists(mv) else []
-print("%s: %d events" % (out, x.export(out, entries, lines, db, mlines, hub_events)))
+print("%s: %d events" % (out, x.export(out, entries, lines, db, mlines, hub_events, hub_cases)))
 PY

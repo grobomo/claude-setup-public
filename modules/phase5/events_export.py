@@ -103,15 +103,30 @@ HUB_MAPPED = ("task_ready", "task_started", "lease_start", "lease_end", "pain_op
 # Measure types with no source yet; the README lists the same (a test checks both).
 # verdict_ok: the hub verdict event holds only verdict_id (no verdict, no pr).
 # merged, break_glass, watchdog_restart: no writer at all.
-# Gaps inside mapped types: pain_open has no owner (the hub event lacks it),
-# so day_verdict counts no pain case; lease events use the agent as slot.
+# pain_open owner: the hub event holds only case_id, so the owner comes from
+# the hub case list (GET /cases): the case's owner, else the pain catalog's
+# owner for its kind (as modules/pain/storm.py). A case not in the list has
+# no owner and day_verdict skips it (#3303). Lease events use the agent as slot.
 UNSOURCED = ("verdict_ok", "merged", "break_glass", "watchdog_restart")
 PAIRS = ("replies", "review", "builds")
 
 
-def from_hub_events(events):
-    """Measure events from hub /events rows {id, type, at, agent, data}."""
+CATALOG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pain", "catalog.json")
+
+
+def case_owners(cases, catalog_path=CATALOG):
+    """case id -> owner role, from hub /cases rows {id, kind, owner, ...}."""
+    with open(catalog_path, encoding="utf-8") as f:
+        cat = json.load(f)
+    return {c["id"]: c.get("owner") or (cat["kinds"].get(c.get("kind")) or cat["unknown_kind"])["owner"]
+            for c in cases}
+
+
+def from_hub_events(events, cases=()):
+    """Measure events from hub /events rows {id, type, at, agent, data};
+    cases (hub /cases rows) give each pain_open its owner."""
     out, owner = [], {}
+    case_owner = case_owners(cases) if cases else {}
     rows = sorted(events, key=lambda r: r["id"])
     for r in rows:  # lease id -> claiming agent (the slot)
         if r["type"] == "task.claimed" and "lease_id" in r["data"]:
@@ -128,7 +143,10 @@ def from_hub_events(events):
             if slot:
                 out.append({"type": "lease_end", "at": at, "data": {"slot": slot}})
         elif t == "case.opened":
-            out.append({"type": "pain_open", "at": at, "data": {"case": d.get("case_id")}})
+            data = {"case": d.get("case_id")}
+            if case_owner.get(data["case"]):
+                data["owner"] = case_owner[data["case"]]
+            out.append({"type": "pain_open", "at": at, "data": data})
         elif t == "case.closed":
             out.append({"type": "pain_close", "at": at, "data": {"case": d.get("case_id")}})
     return out
@@ -272,10 +290,10 @@ def rename_old(old_lines):
     return out
 
 
-def export(path, entries, log_lines, db_path=None, move_lines=(), hub_events=()):
+def export(path, entries, log_lines, db_path=None, move_lines=(), hub_events=(), hub_cases=()):
     old = open(path, encoding="utf-8").read().splitlines() if os.path.exists(path) else []
     lines = merge(rename_old(old), from_journal(entries) + from_secretary_log(log_lines) + from_secretary_db(db_path)
-                  + from_pending_moves(move_lines) + from_hub_events(hub_events))
+                  + from_pending_moves(move_lines) + from_hub_events(hub_events, hub_cases))
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
