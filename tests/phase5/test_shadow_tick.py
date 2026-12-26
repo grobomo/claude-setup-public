@@ -1,6 +1,7 @@
 """Tests for modules/phase5/shadow_tick.py (#2150).
 Run: python3 -I tests/phase5/test_shadow_tick.py
 Env SHADOW_TICK_PATH points at a mutant copy (tools/run-mutation)."""
+import ast
 import contextlib
 import importlib.util
 import io
@@ -437,8 +438,10 @@ class Kinds(unittest.TestCase):  # #3223
 
     def test_shadow_kinds_match_ingest(self):
         with open(os.path.join(ROOT, "modules", "ingest", "ingest.py")) as f:
-            line = [x for x in f if x.startswith("KINDS = ")][0]
-        kinds = eval(line.split("=", 1)[1])
+            tree = ast.parse(f.read())
+        kinds = [ast.literal_eval(n.value) for n in tree.body
+                 if isinstance(n, ast.Assign)
+                 and any(getattr(t, "id", "") == "KINDS" for t in n.targets)][0]
         self.assertEqual(set(st.SHADOW_KINDS) - {"chat"}, set(kinds))
 
 
