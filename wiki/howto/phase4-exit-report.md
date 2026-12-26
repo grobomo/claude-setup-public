@@ -14,7 +14,7 @@ Commands are shortened: run-scenario is tests/harness/run-scenario. Each run use
 |3| hooks-shadow | PASS | PASS |
 |4| manual-session | PASS | PASS |
 |5| banner-bell | PASS | PASS |
-|C1-C3| live checks | - | waiting |
+|C1-C3| live checks | - | queued: wiki/queue/2128.steps |
 
 All ten runs exited 0 (not 77, so none was skipped).
 
@@ -82,7 +82,7 @@ bell once ok
 exit=0
 ```
 
-## Live checks for one worker account (waiting for the manager)
+## Live checks for one worker account (queued: wiki/queue/2128.steps)
 
 These cannot be proven in the harness or by a worker: this account has no sudo (`sudo: a password is required`), so `tools/as-worker` cannot run. As a worker shell here, `systemd-run --user --scope -q /usr/bin/true` exits 1 (`$DBUS_SESSION_BUS_ADDRESS and $XDG_RUNTIME_DIR not defined`); that is a non-login shell, not the answer for the account. Commands are in wiki/howto/run-a-task-through-the-runner.md section 2. Step id `2116-live`, a worker such as claude2.
 
@@ -90,16 +90,16 @@ These cannot be proven in the harness or by a worker: this account has no sudo (
   - Run: `tools/as-worker claude2 2116-live env`
   - Expect: `CLAUDE_ROLE`, `RUN_ID`, `HUB_SOCKET`, `RUN_DIR` only when passed as `env VAR=... cmd`.
   - Owner: manager (needs gsu)
-  - State: waiting for the manager
+  - State: queued as wiki/queue/2128.steps (gsu; check: tests/live/check-worker-live.sh claude2, after claude2 joins the hub)
 - C2: linger for a user manager.
   - Run: `tools/as-worker claude2 2116-live systemd-run --user --scope true`
   - Expect: exit 0. If not, the account needs linger (a host change, server-changelog row); fallback `ulimit -v` plus `timeout` stays the default (plan, risks).
   - Owner: manager (needs sudo and a changelog row)
-  - State: waiting for the manager
+  - State: queued as wiki/queue/2128.steps (gsu; check: tests/live/check-worker-live.sh claude2, after claude2 joins the hub)
 - C3: socket permissions.
   - Check: hub socket and RUN_DIR readable and writable by both accounts (`ls -ld`, then `tools/as-worker claude2 2116-live test -w PATH`). Also the worker's user manager: the Groups: line of `/proc/PID/status` for the MainPID of `user@UID.service` must list the claude-hub gid; a running manager keeps its old groups after usermod (#2553, ADR 0192).
   - Owner: manager (needs gsu; a mode change is a host change)
-  - State: waiting for the manager
+  - State: queued as wiki/queue/2128.steps (gsu; check: tests/live/check-worker-live.sh claude2, after claude2 joins the hub)
 
 ## Runner unit tests
 

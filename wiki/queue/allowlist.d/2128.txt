@@ -1,0 +1,2 @@
+# Phase 4 worker live check (#2128): pinned by wiki/queue/2128.steps.
+/opt/claude-setup/tests/live/check-worker-live.sh
