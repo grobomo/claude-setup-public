@@ -12,9 +12,11 @@ First-time steps (manager):
 
 Rules: a beat older than 45 min is stale. Some stale: one alert issue per node. All stale: one "whole group down" issue. Fresh again: comment and close. A second run never opens a duplicate.
 
+Last-checked comment (#3282): every run, fresh or not, edits one comment on the beat issue to "last checked AT" (body marker `<!-- last-checked -->`). It is created once, never twice, and beat parsing ignores it. A stale mark means the GitHub check itself stopped running.
+
 Cost: 4 runs an hour on `ubuntu-slim` (1 core, about $0.002 a minute, each run rounded up to 1 minute) is about $6 a month; on the 2-core `ubuntu-latest` it is about $17, over the $12 Free-plan included amount, and the watcher would stop late in the month.
 
-Test: `bash tests/deadman/test_github_beat_check.sh`
+Test: `python3 -I tests/deadman/test_github_beat_check.py`
 
 Parts:
 - `check-beat-comments.py`: the checker the workflow runs.

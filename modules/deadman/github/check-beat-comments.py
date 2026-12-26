@@ -9,6 +9,8 @@ GROUP_WATCH_NOW (epoch seconds, tests only).
 Some stale: one alert issue per node (marker `<!-- deadman-key:group-NODE -->`).
 All stale: one `group-all` alert. Fresh again: comment, then close.
 A second run with the same state makes no new issue.
+Every run (fresh or not) edits one comment `<!-- last-checked -->` on the beat
+issue to "last checked AT" (created once; beats() ignores it, #3282).
 """
 import calendar
 import json
@@ -20,6 +22,7 @@ import urllib.error
 import urllib.request
 
 KEY = "<!-- deadman-key:%s -->"
+CHECKED = "<!-- last-checked -->"
 NODE_NAME = re.compile(r"[a-z][a-z0-9-]{0,15}")  # #2849: a bad name never goes into an alert on GitHub
 
 
@@ -59,6 +62,16 @@ def beats(comments):
     return out
 
 
+def mark_checked(api, repo, issue, comments, now, token):
+    """Edit the one last-checked comment, or create it if none exists yet."""
+    body = "last checked %s\n\n%s" % (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)), CHECKED)
+    old = next((c for c in comments if CHECKED in (c.get("body") or "")), None)
+    if old:
+        call("PATCH", "%s/repos/%s/issues/comments/%d" % (api, repo, old["id"]), token, {"body": body})
+    else:
+        call("POST", "%s/repos/%s/issues/%s/comments" % (api, repo, issue), token, {"body": body})
+
+
 def main():
     token = os.environ["GITHUB_TOKEN"]
     repo = os.environ["GITHUB_REPOSITORY"]
@@ -67,7 +80,8 @@ def main():
     api = os.environ.get("GITHUB_API", "https://api.github.com").rstrip("/")
     now = int(os.environ.get("GROUP_WATCH_NOW") or time.time())
     base = "%s/repos/%s/issues" % (api, repo)
-    seen = beats(pages("%s/%s/comments" % (base, issue), token))
+    comments = list(pages("%s/%s/comments" % (base, issue), token))
+    seen = beats(comments)
     if not seen:
         sys.exit("group-watch: no beat comment on issue %s (wrong issue?)" % issue)
     stale = sorted(n for n, t in seen.items() if now - t > grace)
@@ -89,6 +103,7 @@ def main():
             call("POST", "%s/%d/comments" % (base, num), token, {"body": "Beat is fresh again."})
             call("PATCH", "%s/%d" % (base, num), token, {"state": "closed"})
             print("recovered " + key)
+    mark_checked(api, repo, issue, comments, now, token)
 
 
 if __name__ == "__main__":
