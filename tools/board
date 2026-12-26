@@ -64,7 +64,7 @@ Cards are issues in REPO; the column is the Project's Status field.
   board qa-close                    #167: due watches still in Verify (no reply):
                                     close with the no-response note, -> Done.
                                     Oldest due first; at most QA_CLOSE_PER_HOUR
-                                    (default 30) closes or Queued moves per
+                                    (default 60) closes or Queued moves per
                                     rolling hour (#2990); the rest stay due
   board qa-note N -F FILE           #491: post FILE on #N (secretary say),
                                     then restart its note interval; if the
@@ -133,7 +133,7 @@ BOARD_NOW (command printing "N NAME" lines, #219; default
 record-claude-status.py --now), CLAUDE_STATUS_DIRS (else the same key
 in the config), BOARD_QA (QA watch rows: issue TAB due-epoch TAB note; BOARD_QA.notes:
 issue TAB last-note-epoch; BOARD_QA.closes: qa-close times), QA_HOURS, QA_NOTE_HOURS,
-QA_CLOSE_PER_HOUR (qa-close cap per rolling hour, default 30, #2990).
+QA_CLOSE_PER_HOUR (qa-close cap per rolling hour, default 60, #2990).
 """
 import fcntl
 import getpass
@@ -1317,11 +1317,11 @@ class Board:
     def qa_close(self):
         """#167: close each due QA watch whose card still sits in Verify
         (a user reply moves it to Queued first: secretary collect).
-        #2990: oldest due first, at most QA_CLOSE_PER_HOUR (30) closes or
+        #2990: oldest due first, at most QA_CLOSE_PER_HOUR (60) closes or
         Queued moves per rolling hour (times in QA.closes); the rest stay
         due. A failed gh call stops the run and keeps that row."""
         now, by_n, logs = time.time(), None, log_issues(self.c["REPO"])
-        cap = int(os.environ.get("QA_CLOSE_PER_HOUR", "30"))
+        cap = int(os.environ.get("QA_CLOSE_PER_HOUR", "60"))  # card LW, #2990: 60/h drains Verify
         times = [t for t in close_times() if t > now - 3600]
         rows = qa_rows()
         for n, due, _ in rows:
