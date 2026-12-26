@@ -8,24 +8,31 @@ Read only, each call has a timeout, no file is written. Sources (commands):
   PAIN_STATUS_BLOCKS_CMD  prints the card numbers (one per line) that have a status block
   PAIN_TASK_LINE_CMD  optional: prints the manager task line ("#N phrase")
   PAIN_PRODUCER_TIMEOUT   seconds per call (20)
-Unset required command -> exit 3 and one stderr line "no source: NAME unset
-and WHY" (#3112). Repo commands (#3139): tools/print-hub-tasks,
-tools/board cards-json, tools/list-status-block-cards. A failed call or bad JSON -> exit 1, no output. Never
-guesses a status block: a wrong False would raise a false pain."""
-import json, os, subprocess, sys
+Env unset or empty -> the repo tool found from this file's path (#3157, as
+verdict-invalid does): tools/print-hub-tasks, tools/board cards-json,
+tools/list-status-block-cards. A set variable wins. Exit 3 only when a default
+tool file is missing: one stderr line "no source: NAME unset and TOOL missing".
+A failed call or bad JSON -> exit 1, no output. Never guesses a status block:
+a wrong False would raise a false pain."""
+import json, os, shlex, subprocess, sys
 
-WHY = {"PAIN_HUB_TASKS_CMD": "set it to `tools/print-hub-tasks`",
-       "PAIN_BOARD_CMD": "set it to `tools/board cards-json`",
-       "PAIN_STATUS_BLOCKS_CMD": "set it to `tools/list-status-block-cards`"}
+TOOLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools")
+DEFAULT = {"PAIN_HUB_TASKS_CMD": ("print-hub-tasks", ""),
+           "PAIN_BOARD_CMD": ("board", " cards-json"),
+           "PAIN_STATUS_BLOCKS_CMD": ("list-status-block-cards", "")}
 T = float(os.environ.get("PAIN_PRODUCER_TIMEOUT", "20"))
 
 
 def run(name, required=True):
     c = os.environ.get(name)
-    if not c:
-        if required:
-            sys.stderr.write("no source: %s unset and %s\n" % (name, WHY[name]))
+    if not c and required:
+        tool, args = DEFAULT[name]
+        path = os.path.join(TOOLS, tool)
+        if not os.path.isfile(path):
+            sys.stderr.write("no source: %s unset and tools/%s missing\n" % (name, tool))
             sys.exit(3)
+        c = shlex.quote(path) + args
+    elif not c:
         return ""
     r = subprocess.run(c, shell=True, capture_output=True, text=True, timeout=T)
     if r.returncode:

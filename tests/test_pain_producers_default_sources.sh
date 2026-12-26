@@ -76,8 +76,8 @@ rm "$h/claude-setup/handoff.md"
 err=$(XDG_STATE_HOME=$h "$P/unsaved-work" 2>&1 >/dev/null); rc=$?
 chk "unsaved no source exit 3" "unsaved rc $rc" $rc = 3
 case $err in "no source: "*) [ "$(echo "$err" | wc -l)" = 1 ] && ok "one stderr line" || bad "lines: $err";; *) bad "stderr: $err";; esac
-for p in unread-attachment state-mismatch; do
-  err=$(env -u PAIN_ATTACHMENTS_CMD -u PAIN_HUB_TASKS_CMD PAIN_STATE_DIR=$t/none "$P/$p" 2>&1 >/dev/null); rc=$?
+for p in unread-attachment; do
+  err=$(env -u PAIN_ATTACHMENTS_CMD PAIN_STATE_DIR=$t/none "$P/$p" 2>&1 >/dev/null); rc=$?
   chk "$p no source exit 3" "$p rc $rc" $rc = 3
   case $err in "no source: "*) [ "$(echo "$err" | wc -l)" = 1 ] && ok "$p one stderr line" || bad "$p lines";; *) bad "$p stderr: $err";; esac
 done
@@ -85,6 +85,27 @@ out=$(PAIN_VERDICTS_CMD='echo {\"verdicts\":[]}' "$P/verdict-invalid"); chk "ver
 
 # #3140: verdict-invalid defaults to tools/list-review-verdicts
 out=$(env -u PAIN_VERDICTS_CMD REVIEW_DIR=$t/norev "$P/verdict-invalid"); chk "verdict default tool" "verdict default: $out" "$out" = '{"verdicts": []}'
+
+# #3157: state-mismatch defaults to the repo tools (fake tree, never the real board or hub)
+tr=$t/tree; mkdir -p "$tr/modules/pain/producers" "$tr/tools"
+cp "$P/state-mismatch" "$tr/modules/pain/producers/"; SM=$tr/modules/pain/producers/state-mismatch
+fake() { printf '#!/bin/bash\n%s\n' "$2" >"$tr/tools/$1"; chmod +x "$tr/tools/$1"; }
+fake print-hub-tasks 'echo "{\"tasks\":[{\"state\":\"ready\"}]}"'
+fake board '[ "$1" = cards-json ] && echo "[{\"number\":7,\"status\":\"Now\",\"labels\":[]}]"'
+fake list-status-block-cards 'echo 7'
+unset PAIN_HUB_TASKS_CMD PAIN_BOARD_CMD PAIN_STATUS_BLOCKS_CMD PAIN_TASK_LINE_CMD
+out=$("$SM"); rc=$?
+chk "state-mismatch default tools" "sm default: rc $rc $out" $rc = 0 -a "$(echo "$out" | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d["board"]["cards"][0]["card"],d["board"]["cards"][0]["status_block"],d["hub_tasks"]["tasks"][0]["state"])')" = "7 True ready"
+out=$(PAIN_BOARD_CMD='echo []' "$SM"); rc=$?
+chk "state-mismatch env wins" "sm env: rc $rc $out" $rc = 0 -a "$(echo "$out" | python3 -c 'import json,sys;print(len(json.load(sys.stdin)["board"]["cards"]))')" = 0
+out=$(PAIN_BOARD_CMD= "$SM"); rc=$?
+chk "state-mismatch empty env uses default" "sm empty: rc $rc" $rc = 0 -a "$(echo "$out" | grep -c '"card": 7')" = 1
+for n in print-hub-tasks board list-status-block-cards; do
+  mv "$tr/tools/$n" "$tr/tools/$n.off"
+  err=$("$SM" 2>&1 >/dev/null); rc=$?
+  chk "state-mismatch $n missing exit 3" "sm rc $rc" $rc = 3 -a "$(echo "$err" | wc -l)" = 1 -a "$err" != "${err#no source: }"
+  mv "$tr/tools/$n.off" "$tr/tools/$n"
+done
 
 [ $fails = 0 ] && { echo "PASS test_pain_producers_default_sources"; exit 0; }
 echo "$fails failed"; exit 1
