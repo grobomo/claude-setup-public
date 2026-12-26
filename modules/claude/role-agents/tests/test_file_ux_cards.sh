@@ -132,6 +132,13 @@ check("worker-ok only for rule + one file + test",
       sum("worker-ok" in x for x in adds()) == 1 and "worker-ok" in adds()[0])
 
 reset()
+run([f(key="ux:list-li-nth-of-type-%d-btn:tap" % n) for n in (2, 3, 5)])
+check("rows differing only in nth-of-type: 1 card, no nth, body says 3 rows (#3358)",
+      len(adds()) == 1 and "nth-of-type" not in adds()[0]
+      and "ux:list-li-btn:tap:" in adds()[0]
+      and "3 rows" in open(t + "/fake/sec").read())
+
+reset()
 r = run([f(key="bad"), f(kind="nope", key="ux:x:yyyy:1"), f(key="has space ux")])
 check("bad key, kind and spaced key skipped", adds() == [] and r.stderr.count("skipped") == 3)
 reset()

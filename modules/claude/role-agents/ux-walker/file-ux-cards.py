@@ -44,6 +44,7 @@ DAYS = 30
 NEED = {"rule": 1, "flow": 2, "judgment": 2}  # seen count that files a card
 ORDER = {"rule": 0, "flow": 1, "judgment": 2}
 KEY_RE = re.compile(r"[\w.:/#-]{%d,80}" % FRC.MIN_KEY)  # no spaces: the title starts with it
+NTH_RE = re.compile(r"-nth-of-type-\d+")
 FILE_RE = re.compile(r"[\w./-]{1,150}")
 MEM = os.path.join(FRC.STATE_DIR, "roles", NAME)
 
@@ -62,30 +63,40 @@ def parse_ts(s):
 
 def recheck(findings):
     """Untrusted walker output -> safe findings (bad ones skipped, said on stderr)."""
-    out, seen_keys = [], set()
+    out, by_key = [], {}
     for i, f in enumerate(findings if isinstance(findings, list) else []):
         if not (isinstance(f, dict)
                 and all(isinstance(f.get(k), str) for k in ("key", "title", "body"))
                 and f.get("kind") in NEED):
             print(f"skipped finding {i}: wrong shape", file=sys.stderr)
             continue
-        key = RUN.clean(f["key"], 80, False)
+        # Card NS (#3358, part of #1728): rows of one list differ only in
+        # ':nth-of-type(N)' (facts.py), so drop it: one card per rule+list.
+        key = NTH_RE.sub("", RUN.clean(f["key"], 80, False))
         title = RUN.clean(f["title"], RUN.MAX_TITLE, False)
         if not KEY_RE.fullmatch(key):
             print(f"skipped finding {i}: bad key {key!r}", file=sys.stderr)
             continue
-        if not title or key in seen_keys:
-            print(f"skipped finding {i}: empty title or repeated key", file=sys.stderr)
+        if not title:
+            print(f"skipped finding {i}: empty title", file=sys.stderr)
             continue
-        seen_keys.add(key)
+        if key in by_key:  # a repeat row: keep the first, count it
+            by_key[key]["rows"] += 1
+            print(f"skipped finding {i}: repeated key", file=sys.stderr)
+            continue
         body = RUN.clean(f["body"], RUN.MAX_BODY, True)
         fix, test = f.get("fix_file"), RUN.clean(str(f.get("test") or ""), 200, False)
         one = isinstance(fix, str) and FILE_RE.fullmatch(fix) is not None
         worker_ok = f["kind"] == "rule" and one and bool(test)
         if worker_ok:
             body += f"\n\nOne-file fix: {fix}\nTest that catches it: {test}"
-        out.append({"key": key, "kind": f["kind"], "worker_ok": worker_ok, "body": body,
-                    "title": f"{key}: {title}"[:RUN.MAX_TITLE]})
+        by_key[key] = {"key": key, "kind": f["kind"], "worker_ok": worker_ok, "body": body,
+                       "title": f"{key}: {title}"[:RUN.MAX_TITLE], "rows": 1}
+        out.append(by_key[key])
+    for it in out:
+        if it["rows"] > 1:
+            it["body"] += f"\n\n{it['rows']} rows had this problem."
+        del it["rows"]
     return out
 
 
