@@ -98,6 +98,12 @@ def git_files():
     return set(p.stdout.split("\0")) if p.returncode == 0 else set()
 
 
+def ignored(rel):
+    """True when git ignores the relative path (#3330)."""
+    return subprocess.run(["git", "check-ignore", "-q", rel],
+                          capture_output=True).returncode == 0
+
+
 def inside(path):
     """a relative path that stays inside the cwd (the live tree)."""
     if path.startswith("-"):
@@ -315,7 +321,9 @@ SLOW = {"tests/test_route_cards_to_workers.sh":
 
 def lint(body):
     """(ok, text): allowed() on each Live check line, then grep and
-    tracked-file test lines run on the PR tree (#3122).
+    tracked-file test lines run on the PR tree (#3122). A test line on
+    an in-repo path that is untracked and not git-ignored is a FAIL
+    (#3330); absolute, outside-repo and ignored paths stay a SKIP.
     HTML comments (the template's hint) are not lines (#1306)."""
     lines = section(re.sub(r"<!--.*?-->", "", body, flags=re.S))
     if lines is None:
@@ -333,10 +341,20 @@ def lint(body):
         argv = allowed(ln)[0]
         if argv is None or argv[0] not in ("grep", "test"):
             continue
-        if argv[0] == "test" and os.path.relpath(
-                os.path.realpath(argv[2])) not in tracked:
-            warn.append(f"SKIP {ln}: not tracked, checked after deploy")
-            continue
+        if argv[0] == "test":
+            rel = os.path.relpath(os.path.realpath(argv[2]))
+            if rel in tracked or any(t.startswith(rel + "/")
+                                     for t in tracked):
+                pass  # a folder counts when it holds a tracked file
+            elif (argv[2].startswith("/") or rel.startswith("..")
+                  or ignored(rel)):
+                warn.append(f"SKIP {ln}: not tracked, checked after deploy")
+                continue
+            else:
+                # card #3330 (part of #1728): the PR tree is here, so a
+                # wrong in-repo path is caught before the merge
+                bad.append(f"FAIL {ln}: not in the PR tree")
+                continue
         try:
             rc = subprocess.run(argv, capture_output=True, timeout=TIMEOUT,
                                 stdin=subprocess.DEVNULL).returncode
