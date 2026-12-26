@@ -4216,6 +4216,31 @@ def is_queued_row(r):
     return r["q"]
 
 
+def snapshot_now_issues(st, issues):
+    """#3219: Now cards (st) the GitHub copy lacks (it can be ~2 min
+    old), as issue dicts from their board-snapshot.txt line
+    `#N [Now] TITLE {label} ...`, so the list still shows them."""
+    have = {i["number"] for i in issues}
+    try:
+        lines = open(os.path.join(STATE, "board-snapshot.txt"),
+                     encoding="utf-8").read().splitlines()
+    except OSError:
+        return []
+    out = []
+    for line in lines:
+        m = re.match(r"#(\d+) \[[^\]]+\] (.*?)((?: \{[^}]*\})*)\s*$", line)
+        if not m or int(m.group(1)) in have:
+            continue
+        n = int(m.group(1))
+        if norm_status(st.get(n, "")) != "Now":
+            continue
+        have.add(n)
+        out.append({"number": n, "title": m.group(2), "updated_at": "",
+                    "comments": 1, "body": "",
+                    "labels": [{"name": x} for x in re.findall(r"\{([^}]*)\}", m.group(3))]})
+    return out
+
+
 def issue_list(fresh=False, done=False):
     st = board(full=True)
     p0 = p0_read()
@@ -4225,7 +4250,7 @@ def issue_list(fresh=False, done=False):
     blocks = status_blocks() if routes or who else []
     asks, issues = github_lists(fresh)
     rows = []
-    for i in issues:
+    for i in issues + snapshot_now_issues(st, issues):  # #3219
         if "pull_request" in i:
             continue
         s = norm_status(st.get(i["number"], ""))
