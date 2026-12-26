@@ -58,6 +58,28 @@ class T(unittest.TestCase):
         self.assertTrue(math.isfinite(m))
         self.assertAlmostEqual(P.mase(rows, 10, floor=1.0), 0.5)
 
+    def test_weekly_pattern_week_baseline_beats_yesterday(self):
+        # period-7 series: weekdays 10, weekend 2; model is exact
+        v = [10, 10, 10, 10, 10, 2, 2] * 3
+        s = ser({d + 1: x for d, x in enumerate(v)})
+        rows = P.score(s, pred({d + 1: x for d, x in enumerate(v) if d >= 7}))
+        self.assertTrue(all(r["week_err"] == 0 for r in rows))
+        self.assertEqual(P.mase(rows, 30, base="week"), 0.0)
+        self.assertLess(sum(r["week_err"] for r in rows),
+                        sum(r["naive_err"] for r in rows))
+
+    def test_week_gap_is_none_not_zero(self):
+        rows = P.score(ser({1: 5, 8: 6}), pred({8: 6}))
+        self.assertEqual(rows[0]["week"], 5)
+        rows = P.score(ser({2: 5, 8: 6}), pred({8: 6}))
+        self.assertIsNone(rows[0]["week"])
+        self.assertIsNone(P.mase(rows, 5, base="week"))
+
+    def test_iso_week(self):
+        rows = P.score(ser({"2026-12-18": 3, "2026-12-25": 5}),
+                       pred({"2026-12-25": 4}))
+        self.assertEqual(rows[0]["week"], 3)
+
 
 if __name__ == "__main__":
     unittest.main()

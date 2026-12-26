@@ -64,6 +64,22 @@ class Score(unittest.TestCase):
         r = self.run_s(5)
         self.assertIn("mase=0.3750", r.stdout)
 
+    def test_week_mase_on_line_when_a_week_back_exists(self):
+        act = [10, 12, 11, 15, 14, 9, 8, 10, 13]  # days 1-9
+        for n, e in {8: 10, 9: 13}.items():
+            self.pred(n, e)
+        r = self.run_s(9, actual=act)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        # day 8 vs day 1: err 0, week_err 0; day 9 vs day 2: 0, 1 -> 0.0
+        self.assertIn("week_mase=0.0000", self.lines()[0])
+        self.assertIn("mase=0.0000 window", self.lines()[0])
+
+    def test_no_week_mase_without_a_week_back(self):
+        for n, e in EXP.items():
+            self.pred(n, e)
+        self.run_s(5)
+        self.assertNotIn("week_mase", self.lines()[0])
+
     def test_window(self):
         for n, e in EXP.items():
             self.pred(n, e)

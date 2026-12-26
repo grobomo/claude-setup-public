@@ -8,11 +8,11 @@ A day is an int or an ISO date string ("2026-12-25").
 import datetime
 
 
-def _prev(day):
+def _prev(day, n=1):
     if isinstance(day, str):
         d = datetime.date.fromisoformat(day)
-        return (d - datetime.timedelta(days=1)).isoformat()
-    return day - 1
+        return (d - datetime.timedelta(days=n)).isoformat()
+    return day - n
 
 
 def score(series, predictions):
@@ -27,20 +27,24 @@ def score(series, predictions):
             continue
         a, e = actual[day], p["expected"]
         naive = actual.get(_prev(day))
+        week = actual.get(_prev(day, 7))
         rows.append({
             "day": day, "actual": a, "expected": e, "naive": naive,
+            "week": week,
+            "week_err": None if week is None else abs(a - week),
             "err": abs(a - e),
             "naive_err": None if naive is None else abs(a - naive),
         })
     return rows
 
 
-def mase(rows, window, floor=1e-9):
+def mase(rows, window, floor=1e-9, base="naive"):
     """Mean absolute scaled error over the last `window` rows that
-    have a naive guess. None when there are none."""
-    use = [r for r in rows if r["naive"] is not None][-window:]
+    have the baseline guess. base "naive" = same as yesterday,
+    "week" = same day last week. None when there are none."""
+    use = [r for r in rows if r[base] is not None][-window:]
     if not use or window <= 0:
         return None
     err = sum(r["err"] for r in use) / len(use)
-    nerr = sum(r["naive_err"] for r in use) / len(use)
+    nerr = sum(r[base + "_err"] for r in use) / len(use)
     return err / max(nerr, floor)

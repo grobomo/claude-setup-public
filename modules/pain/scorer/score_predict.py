@@ -103,6 +103,9 @@ def main():
         die("no scorable day", 3)
     n = len([r for r in rows if r["naive"] is not None][-a.window:])
     msg = "day=%s mase=%.4f window=%d days=%d" % (a.day, m, a.window, n)
+    wm = predict_error.mase(rows, a.window, base="week")
+    if wm is not None:
+        msg += " week_mase=%.4f" % wm
     cmd = os.environ.get("MASTER_LOG_CMD") or os.path.join(HERE, "..", "..", "..", "tools", "master-log")
     try:
         subprocess.run([cmd, "add", "pain", "score." + KIND, "1", a.day, msg],
