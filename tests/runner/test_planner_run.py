@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -300,6 +301,50 @@ class T(unittest.TestCase):
         self.assertIn("c49", f)
         self.assertNotIn("\nc9\n", f)   # only the newest 40 stay
         self.assertNotIn("holds the feed file", self.posted())  # #3360
+
+    def feed(self):
+        return open(os.path.join(self.d, "st", "planner-feed.md")).read()
+
+    def test_feed_lists_only_open_queued_or_now_cards(self):
+        # Card NR (#3357, #1728)
+        self.write("cards.json", json.dumps(STARVED + [
+            {"number": 2400, "state": "OPEN", "status": "Verify",
+             "labels": [], "title": "v"},
+            {"number": 2401, "state": "CLOSED", "status": "Queued",
+             "labels": [], "title": "c"}]))
+        self.tick()
+        f = self.feed()
+        self.assertIn("card #2300 [OPEN/Queued]", f)
+        self.assertNotIn("card #2400", f)
+        self.assertNotIn("card #2401", f)
+
+    def test_long_comment_is_cut_to_2000_chars(self):
+        big = self.write("big.txt", "\n[comment by x]\n" + "a" * 5000)
+        self.env["PLANNER_COMMENTS_CMD"] = "cat " + big
+        self.tick()
+        f = self.feed()
+        self.assertIn("a" * 1980 + " [cut", f)
+        self.assertNotIn("a" * 2001, f)
+
+    def test_feed_stays_under_cap_and_keeps_newest(self):
+        mod = SourceFileLoader("spr7", START).load_module()
+        cm = "".join(f"\n[comment by x]\nc{i:02d} " + "b" * 4000
+                     for i in range(60))
+        big = self.write("big.txt", cm)
+        self.env["PLANNER_COMMENTS_CMD"] = "cat " + big
+        self.env["PLANNER_FEEDS_CMD"] = "/nonexistent/feeds"
+        mod.COMMENTS_KEPT = 60
+        mod.FEED_MAX_BYTES = 50000
+        path = os.path.join(self.d, "f.md")
+        with mock.patch.dict(os.environ, self.env):
+            mod.write_feed(path, STARVED, 1728, 0)
+        f = open(path).read()
+        self.assertLessEqual(len(f.encode()), 50000)
+        self.assertIn("c59 ", f)
+        self.assertNotIn("c00 ", f)
+        r = self.tick()
+        self.assertRegex(r.stdout, r"feed: [0-9]+ bytes")
+        self.assertLessEqual(len(self.feed().encode()), 150000)
 
     def test_missing_feeds_cmd_logs_none_and_goes_on(self):
         self.env["PLANNER_FEEDS_CMD"] = "/nonexistent/collect-planner-feeds"
