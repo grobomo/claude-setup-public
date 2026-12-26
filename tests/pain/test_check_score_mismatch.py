@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """check-score-mismatch (#3169). usage: python3 -I tests/pain/test_check_score_mismatch.py"""
-import os, subprocess, sys, tempfile, unittest
+import os, subprocess, sys, tempfile, time, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..")
@@ -93,6 +93,47 @@ class T(unittest.TestCase):
         for args in ([], [self.p], [self.p, ""]):
             r = subprocess.run([CHK] + args, capture_output=True)
             self.assertEqual(r.returncode, 2)
+
+    def test_counts_stderr_in_line(self):
+        fk = os.path.join(self.d, "e.py")
+        with open(fk, "w") as f:
+            f.write("import sys\nsys.stderr.write('x\\ngh: HTTP 502\\n\\n')\nsys.exit(3)\n")
+        env = dict(os.environ, SCORE_MISMATCH_WAIT="0")
+        r = subprocess.run([CHK, self.p, "%s -I %s" % (sys.executable, fk)],
+                           capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("exit 3: gh: HTTP 502", r.stdout)
+
+    def test_no_stderr_old_line(self):
+        c, o, n = self.go(["exit 3"] * 3)
+        self.assertEqual((c, o.strip()),
+                         (1, "score-mismatch: counts command exit 3"))
+
+    def test_compare_timeout(self):
+        sd = os.path.join(self.d, "s")
+        os.mkdir(sd)
+        chk = os.path.join(sd, "check-score-mismatch")
+        for n in ("check-score-mismatch", "pain_chain.py"):
+            src = os.path.join(ROOT, "modules", "pain", "scorer", n)
+            if os.path.exists(src):
+                with open(src) as a, open(os.path.join(sd, n), "w") as b:
+                    b.write(a.read())
+        os.chmod(chk, 0o755)
+        cc = os.path.join(sd, "compare-chain-counts")
+        with open(cc, "w") as f:
+            f.write("#!/bin/sh\nsleep 5\n")
+        os.chmod(cc, 0o755)
+        with open(os.path.join(self.d, "answers"), "w") as f:
+            f.write((OK + "\n") * 3)
+        env = dict(os.environ, SCORE_MISMATCH_WAIT="0",
+                   SCORE_MISMATCH_TIMEOUT="1")
+        t0 = time.time()
+        r = subprocess.run([chk, self.p, "%s -I %s %s" % (
+            sys.executable, self.fake, self.d)],
+            capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("compare timed out after 1s", r.stdout)
+        self.assertLess(time.time() - t0, 15)
 
 
 if __name__ == "__main__":
