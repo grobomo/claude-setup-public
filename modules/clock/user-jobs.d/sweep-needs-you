@@ -4,6 +4,10 @@
 # sweep-needs-you.timer. Loads the comms-app.env
 # values (e.g. COMMS_REPO) from the claude account.
 here=$(cd "$(dirname "$0")" && pwd)
+# No argument: start detached (#3144); --run does the work.
+if [ "${1:-}" != "--run" ]; then
+  MEMORY_MAX=300M exec "$here/../start-detached-job" sweep-needs-you 900 /bin/bash "$here/sweep-needs-you" --run
+fi
 E=${COMMS_APP_ENV:-$HOME/.config/claude-setup/comms-app.env}
 if [ -r "$E" ]; then
   set -a
