@@ -1,0 +1,22 @@
+# pain-spotcheck.service (#3211, part of #1728): DRAFT, not installed.
+# Writes /run/pain-rewards/spotcheck.json from the closed week's
+# merged-card list. The list file is made by a later card (C2b);
+# until then the unit fails on the missing file and writes nothing.
+# path-audit: ok absolute /usr/bin paths, no bare tool
+[Unit]
+Description=claude-setup pain weekly spot-check pick
+
+[Service]
+Type=oneshot
+User=pain-scorer
+Group=pain-scorer
+ProtectSystem=strict
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+PrivateNetwork=yes
+CapabilityBoundingSet=
+SystemCallFilter=@system-service
+ReadWritePaths=/run/pain-rewards
+UMask=0027
+ExecStart=/usr/bin/python3 -I /opt/claude-setup/modules/pain/scorer/write-spotcheck.py /run/pain-rewards /var/lib/pain-scorer/week.json
