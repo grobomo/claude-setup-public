@@ -51,9 +51,16 @@ o=$(RUNNER_DRAFT_DIR="$t/d" bash "$S" "$t/out2" 2>&1); rc=$?
 printf 'KillMode=process\n' >> "$t/d/runner.service.draft"
 mkdir -p "$t/real" "$t/w777" "$t/sp ace"
 ln -s "$t/real" "$t/link"; chmod 777 "$t/w777"
-for d in "$t/link" "$t/w777" "$t/sp ace"; do
+# Each case names its own reason: a symlink is
+# also "writable" to stat, so rc alone hides a
+# dropped symlink check (#3293).
+for c in "link:symlink" "w777:writable" \
+  "sp ace:odd characters"; do
+  d="$t/${c%%:*}"; why=${c#*:}
   o=$(RUNNER_DRAFT_DIR="$t/d" bash "$S" "$d" 2>&1); rc=$?
   [ $rc -eq 2 ] && ok "refuse $d" || bad "rc $rc for $d: $o"
+  case $o in *"$why"*) ok "why: $why" ;;
+    *) bad "want '$why' for $d: $o" ;; esac
   [ -e "$d/runner.service" ] && bad "rendered in $d" \
     || ok "nothing in $d"
 done
