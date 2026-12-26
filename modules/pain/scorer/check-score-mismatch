@@ -5,7 +5,9 @@ usage: check-score-mismatch COPY COUNTS_CMD
 COUNTS_CMD is split like a shell (shlex) and run without one; it prints
 the VPS's own counts as a JSON object. Each try runs it (timeout
 SCORE_MISMATCH_TIMEOUT s, default 60) and then compare-chain-counts on
-COPY and its output. Up to 3 tries, SCORE_MISMATCH_WAIT s apart
+COPY and its output (same timeout; "compare timed out after Ns"). A
+failed counts command's line is "counts command exit N", plus ": " and
+its last non-empty stderr line (cut to 200 characters) if it has one. Up to 3 tries, SCORE_MISMATCH_WAIT s apart
 (default 30). Exit 0: compare's match line. Exit 1 after 3 failed
 tries: "score-mismatch: LAST FINDING". Exit 2: usage. Read only.
 """
@@ -28,18 +30,27 @@ def one_try(copy, cmd, timeout):
     """Return (ok, line)."""
     try:
         r = subprocess.run(cmd, stdout=subprocess.PIPE,
-                           stderr=subprocess.DEVNULL, timeout=timeout)
+                           stderr=subprocess.PIPE, timeout=timeout)
     except subprocess.TimeoutExpired:
         return False, "counts command timed out after %gs" % timeout
     except OSError as e:
         return False, "counts command failed: %s" % e.strerror
     if r.returncode != 0:
-        return False, "counts command exit %d" % r.returncode
+        msg = "counts command exit %d" % r.returncode
+        err = [x.strip() for x in
+               r.stderr.decode("utf-8", "replace").splitlines()
+               if x.strip()]
+        if err:
+            msg += ": " + err[-1][:200]
+        return False, msg
     with tempfile.NamedTemporaryFile(suffix=".json") as f:
         f.write(r.stdout)
         f.flush()
-        c = subprocess.run([CMP, copy, f.name], capture_output=True,
-                           text=True)
+        try:
+            c = subprocess.run([CMP, copy, f.name], capture_output=True,
+                               text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return False, "compare timed out after %gs" % timeout
     out = "; ".join(c.stdout.split("\n")).strip("; ")
     if c.returncode == 0:
         return True, out
