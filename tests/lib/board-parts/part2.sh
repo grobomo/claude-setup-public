@@ -219,6 +219,18 @@ open(sys.argv[1],"w").write("".join("%d\n" % (time.time()-3700) for _ in range(3
 PY
 out=$(QA_CLOSE_PER_HOUR=3 $B qa-close 2>&1)
 check "QC10 an hour later: the rest close, no cap line" '[ "$(state $fourth)" = CLOSED ] && [ "$(state $last)" = CLOSED ] && [[ "$out" != *"left for later"* ]] && ! grep -q "^$last	" "$BOARD_QA"'
+# #3280 (card LW): no QA_CLOSE_PER_HOUR set -> default cap 60.
+cp "$STATE" "$T/qc11.state"; cp "$BOARD_QA" "$T/qc11.qa"; cp "$BOARD_QA.closes" "$T/qc11.cl"
+rm -f "$BOARD_QA.closes"; : > "$BOARD_QA"; ids=""
+for k in $(seq 1 62); do
+  c=$($B add Queued "cap60 card $k" | grep -o '#[0-9]*' | head -1 | tr -d '#'); ids="$ids $c"
+  $B move $c Verify --user-asked >/dev/null 2>&1 || $B move $c Verify >/dev/null
+  printf '%s\t%s\tcap\n' $c $(( $(date +%s) - 1000 + k )) >> "$BOARD_QA"
+done
+set -- $ids; c1=$1; c60=${60}; c61=${61}; c62=${62}
+out=$(env -u QA_CLOSE_PER_HOUR $B qa-close 2>&1); rc=$?
+check "QC11 default cap: 60 of 62 closed, 2 left" '[ $rc -eq 0 ] && [ "$(grep -c "> Done" <<<"$out")" -eq 60 ] && [ "$(state $c1)" = CLOSED ] && [ "$(state $c60)" = CLOSED ] && [ "$(state $c61)" = OPEN ] && [ "$(state $c62)" = OPEN ] && [[ "$out" == *"qa-close: 2 left for later (cap)"* ]]'
+cp "$T/qc11.state" "$STATE"; cp "$T/qc11.qa" "$BOARD_QA"; cp "$T/qc11.cl" "$BOARD_QA.closes"
 n=$($B add Queued "Reflection: q" | grep -o '#[0-9]*' | head -1 | tr -d '#')
 python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); s["issues"][sys.argv[2]]["body"]="Approve?\n\n<!-- ask: yes|no -->"; json.dump(s,open(sys.argv[1],"w"))' "$STATE" "$n"
 out=$($B move "$n" "Waiting on user" 2>&1); rc=$?
