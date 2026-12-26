@@ -73,6 +73,14 @@ Pinned-steps route (decision 0069, wiki/plans/279-sudo-audit-install-plan.md pat
 - Evidence: `auditctl -l` line, the two `ausearch` summaries (record counts), rule file SHA.
 - Order: R6a before R6b; R1 and R2 (user, dirs, scorer install) before the tick step is live. R6b does not depend on the tick.
 
+## Phases
+1. A: tick.py canary step and its test.
+1b. B: the auditd rules draft and its test.
+2. C: the installer (depends on B).
+2b. D: unit and tmpfiles wiring (land with or before A is live).
+3. E: sensor age check and paging (optional, after #3180 merged).
+4. F: root steps R6a then R6b as queue files (manager queues; needs approval).
+
 ## Follow-up worker cards (each in disjoint files; any order for A to D, F last)
 - A (no root, tests only): `tick.py` canary step. Files: modules/pain/scorer/tick.py, tests/test_pain_tick_canary.sh (fixture JSON, a made-up token file in a temp dir, checks the scan line file, that a hit line is written, that a missing token writes `canary scan failed` and the chain line is still appended; mutation: drop the fail-closed branch). Does not touch the unit or tmpfiles.
 - B (no root): the rules draft. Files: modules/pain/scorer/pain-canary.rules (text above, MAINUSER placeholder, header "DRAFT, not installed"), tests/test_pain_canary_rules.sh (checks never-lines come before the `-w` line, key is `pain-canary`, no `grep` exclusion, ASCII; mutation: swap the order).
