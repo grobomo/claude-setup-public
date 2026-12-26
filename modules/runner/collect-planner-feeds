@@ -20,6 +20,10 @@ Sources, each one replaceable command (env, run without a shell):
             result" from the last 24 h -> unit-U, with a count
   pain      PLANNER_FEED_PAIN_CMD   "would raise NAME" -> pain-NAME and
             "open case NAME" -> case-NAME
+  cases     PLANNER_FEED_CASES_CMD  prints the hub CaseList JSON
+            (default: GET /cases, as modules/hub/close_duplicate_cases.py);
+            cases not closed -> case-ID. Hub down, no socket or token,
+            non-200: "cases: skipped (WHY)" on stderr, no rows.
   ci        PLANNER_FEED_CI_CMD     gh run list JSON for main; failed
             runs on the newest head sha -> ci-WORKFLOW
   delegate  PLANNER_FEED_DELEGATE_CMD (default: read
@@ -54,6 +58,7 @@ DEFAULTS = {
     "CARDS": os.path.join(REPO, "tools/board") + " cards-json",
     "UNITS": "journalctl --user --since -24h -o cat --no-pager",
     "PAIN": os.path.join(REPO, "tools/run-pain-detectors"),
+    "CASES": "",
     "CI": "gh run list --branch main --limit 50"
           " --json headSha,conclusion,workflowName,databaseId,createdAt",
     "TITLES": "gh issue list --state all --limit 200"
@@ -139,6 +144,40 @@ def src_pain(_):
     return out
 
 
+def hub_cases():
+    """GET /cases with the socket and token of close_duplicate_cases."""
+    sys.path.insert(0, os.path.join(REPO, "modules", "hub"))
+    import client_env
+    import close_duplicate_cases as hub
+    return hub.call(client_env.socket_path(), "GET", "/cases",
+                    client_env.token())
+
+
+def src_cases(_):
+    """Open hub cases (card NU of #1728, #3361, delegate key dl-8dad4265).
+    src_pain matches "open case" lines that run-pain-detectors never
+    prints (decision 0069), so open cases come from the hub itself."""
+    try:
+        if os.environ.get("PLANNER_FEED_CASES_CMD"):
+            data = json.loads(run("CASES"))
+        else:
+            data = hub_cases()
+        cases = data["cases"]
+    except Exception as e:  # hub is optional: skip, other sources go on
+        print("cases: skipped (%s: %s)" % (type(e).__name__, e),
+              file=sys.stderr)
+        return []
+    out = []
+    for c in cases:
+        if c.get("state") == "closed":
+            continue
+        out.append(row("case-%s" % c["id"], "case",
+                       "%s case %s, state %s: %.80s" % (
+                           c.get("kind"), c["id"], c.get("state"),
+                           c.get("text") or ""), "hub"))
+    return out
+
+
 def src_ci(_):
     runs = json.loads(run("CI"))
     if not runs:
@@ -178,7 +217,7 @@ def src_delegate(state):
 
 
 SOURCES = (("plan", src_plan), ("cards", src_cards), ("units", src_units),
-           ("pain", src_pain), ("ci", src_ci), ("delegate", src_delegate))
+           ("pain", src_pain), ("cases", src_cases), ("ci", src_ci), ("delegate", src_delegate))
 
 
 def named(key, titles):

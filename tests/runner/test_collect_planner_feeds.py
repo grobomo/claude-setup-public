@@ -57,6 +57,8 @@ class T(unittest.TestCase):
                            ("UNITS", UNITS), ("PAIN", PAIN),
                            ("CI", json.dumps(CI))):
             self.env["PLANNER_FEED_%s_CMD" % name] = "cat " + self.write(name, text)
+        self.env["PLANNER_FEED_CASES_CMD"] = "cat " + self.write(
+            "CASES", json.dumps({"cases": []}))
         self.titles([])
 
     def write(self, name, text):
@@ -128,6 +130,36 @@ class T(unittest.TestCase):
     def test_bad_json_is_feed_error(self):
         self.env["PLANNER_FEED_CARDS_CMD"] = "cat " + self.write("x", "{not")
         self.assertIn("feed-error-cards", self.keys())
+
+    def test_open_case_only(self):
+        cases = {"cases": [
+            {"id": "c-1", "kind": "disk", "state": "open", "text": "x"},
+            {"id": "c-2", "kind": "disk", "state": "closed", "text": "y"}]}
+        self.env["PLANNER_FEED_CASES_CMD"] = "cat " + self.write(
+            "CASES2", json.dumps(cases))
+        rows = [r for r in self.feed() if r["key"].startswith("case-c-")]
+        self.assertEqual([r["key"] for r in rows], ["case-c-1"])
+        self.assertIn("disk", rows[0]["fact"])
+        self.assertIn("open", rows[0]["fact"])
+
+    def test_cases_failure_is_skipped_not_error(self):
+        self.env["PLANNER_FEED_CASES_CMD"] = "false"
+        p = subprocess.run([FEEDS, "--state-dir", self.state], env=self.env,
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("cases: skipped", p.stderr)
+        keys = self.keys()
+        self.assertIn("plan-6.1", keys)
+        self.assertNotIn("feed-error-cases", keys)
+
+    def test_no_hub_is_skipped(self):
+        del self.env["PLANNER_FEED_CASES_CMD"]
+        self.env.update(HUB_SOCKET=os.path.join(self.d, "none.sock"),
+                        HUB_AGENT_TOKEN="ab")
+        p = subprocess.run([FEEDS, "--state-dir", self.state], env=self.env,
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("cases: skipped", p.stderr)
 
     def test_usage(self):
         p = subprocess.run([FEEDS, "--help"], capture_output=True, text=True)
