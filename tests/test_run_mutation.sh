@@ -108,7 +108,7 @@ out=$(RUN_MUTATION_TIMEOUT=2 "$RM" f.txt 'e=5' 'x' -- sleep 30 2>&1); rc=$?
 [ $rc = 3 ] && echo "$out" | grep -q 'timed out after 2 s: run one test file' \
   && ok "slow test ends at limit, rc 3" || no "timeout ($rc: $out)"
 SECONDS=0
-out=$(RUN_MUTATION_TIMEOUT=4 "$RM" f.txt 'e=5' 'x' -- sh -c 'sleep 2; false' 2>&1); rc=$?
+out=$(RUN_MUTATION_TIMEOUT=4 "$RM" f.txt 'e=5' 'x' -- sh -c 'sleep 2; grep -q e=5 f.txt' 2>&1); rc=$?
 [ $rc = 0 ] && echo "$out" | grep -q '^CAUGHT' && [ $SECONDS -lt 20 ] \
   && ok "env override raises limit" || no "override ($rc: $out)"
 out=$(RUN_MUTATION_TIMEOUT=abc "$RM" f.txt 'e=5' 'x' -- true 2>&1); rc=$?
@@ -146,4 +146,21 @@ cpu=$( cd "$D" && { TIMEFORMAT="%U %S"; time "$RM" tools/run-mutation 'set -u' '
   | awk '{printf "%d", ($1+$2)*1000}')
 [ "${cpu:-99999}" -lt 3000 ] && ok "CPU per call ${cpu} ms < 3000" \
   || no "CPU per call ${cpu} ms (limit 3000)"
+# #3167: a failing unmutated baseline is an ERROR, not CAUGHT
+out=$("$RM" f.txt 'a=1' 'a=1' -- sh -c 'exit 1' 2>&1); rc=$?
+[ $rc = 2 ] && echo "$out" | grep -q '^ERROR: tests fail without the mutation (rc 1)' \
+  && ! echo "$out" | grep -q CAUGHT \
+  && ok "baseline fails -> rc 2, ERROR" || no "baseline ($rc: $out)"
+out=$(RUN_MUTATION_TIMEOUT=2 "$RM" f.txt 'a=1' 'a=1' -- sleep 30 2>&1); rc=$?
+[ $rc = 3 ] && ok "baseline timeout -> rc 3" || no "base timeout ($rc)"
+# --file: the baseline runs once, not once per mutant
+printf 'f.txt\ta=1\ta=9\nf.txt\te=5\te=6\n' > "$T/m3.txt"
+: > "$T/count"
+out=$("$RM" --file "$T/m3.txt" -- sh -c "echo x >> $T/count; $chk"); rc=$?
+[ "$(wc -l < "$T/count")" = 3 ] && [ $rc = 1 ] \
+  && ok "--file: 1 baseline + 2 mutants = 3 runs" \
+  || no "--file runs $(wc -l < "$T/count") ($rc: $out)"
+out=$("$RM" --file "$T/m3.txt" -- false 2>&1); rc=$?
+[ $rc = 2 ] && echo "$out" | grep -q '^ERROR: tests fail' \
+  && ok "--file failing baseline -> rc 2" || no "--file base ($rc: $out)"
 exit $fail
