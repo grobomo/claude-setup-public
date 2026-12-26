@@ -13,6 +13,8 @@ trap '[ "$pid" ] && kill "$pid"; rm -rf "$t"' EXIT
 fails=0
 ok() { echo "ok: $1"; }
 bad() { echo "FAIL: $1"; fails=$((fails+1)); }
+# chk OK BAD TEST_ARGS...
+chk() { if [ "${@:3}" ]; then ok "$1"; else bad "$2"; fi; }
 
 # fake hub: GET /tasks -> TaskList, needs the token header
 cat >"$t/hub.py" <<'PY'
@@ -58,24 +60,24 @@ st w3 "$now"
 st m "$now"; echo '{"task":"#9 x"}' >"$s/m.task"
 echo 'not json' >"$s/bad.json"
 export PAIN_STATUS_DIRS=$s
-out=$("$L" | tr '\n' ' '); rc=$?
-[ "$rc:$out" = "0:7 9 " ] && ok "fresh blocks only" ||
-  bad "blocks rc $rc: $out"
+out=$("$L"); rc=$?
+chk "fresh blocks only" "blocks rc $rc: $out" "$rc:$out" = "0:7
+9"
 PAIN_STATUS_DIRS=$t/none "$L" >/dev/null 2>&1
-rc=$?; [ $rc = 1 ] && ok "no dir exit 1" || bad "no dir rc $rc"
+rc=$?; chk "no dir exit 1" "no dir rc $rc" $rc = 1
 
 # producer with both tools
 export PAIN_HUB_TASKS_CMD=$H PAIN_STATUS_BLOCKS_CMD=$L
 export PAIN_BOARD_CMD="echo '[{\"number\":7,\"status\":\"Now\"},{\"number\":8,\"status\":\"Queued\"}]'"
 out=$("$P"); rc=$?
 exp='{"board": {"task_line": "", "cards": [{"card": 7, "column": "Now", "labels": [], "status_block": true}, {"card": 8, "column": "Queued", "labels": [], "status_block": false}]}, "hub_tasks": {"tasks": [{"id": "t1", "card": 7, "state": "claimed"}]}}'
-[ "$rc:$out" = "0:$exp" ] && ok "producer board+hub_tasks" ||
-  bad "producer rc $rc: $out"
+chk "producer board+hub_tasks" "producer rc $rc: $out" \
+  "$rc:$out" = "0:$exp"
 
 # hub down -> producer exit 1, no output
 kill "$pid"; wait "$pid" 2>/dev/null; pid=
 out=$("$P" 2>/dev/null); rc=$?
-[ "$rc:$out" = "1:" ] && ok "hub down exit 1" || bad "down rc $rc: $out"
+chk "hub down exit 1" "down rc $rc: $out" "$rc:$out" = "1:"
 out=$("$H" 2>&1); rc=$?
 case $rc:$out in 1:*"hub socket"*) ok "tool down exit 1";;
   *) bad "tool down: $rc $out";; esac
