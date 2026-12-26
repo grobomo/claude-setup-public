@@ -32,6 +32,7 @@ SENSOR_TIMEOUT = 60
 # names are the producer names of tools/fill-pain-inputs.
 INPUT_FILES = {
     "bad-post": [("PAIN_COMMENTS_FILE", "bad-post", 300)],
+    "canary-touched": [("PAIN_CANARY_SCAN_FILE", "canary-touched", 300)],
     "ci-failing": [("PAIN_CI_RUNS_FILE", "ci-failing", 300)],
     "data-wiped": [("PAIN_BASELINE_FILE", "data-wiped-baseline", 86400)],
     "duplicate-post": [("PAIN_POSTS_FILE", "duplicate-post", 300)],
