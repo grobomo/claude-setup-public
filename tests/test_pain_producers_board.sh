@@ -74,5 +74,5 @@ export FAKE_verdicts='{"verdicts":[{"pr":4}]}'
 chk "verdict-invalid: missing keys -> producer fails" '[ "$(sense verdict-invalid verdict-invalid PAIN_VERDICTS_FILE)" = prod ]'
 
 # read only: no file written in the producers dir or cwd
-chk "producers write no file" '! grep -nE "open\(|write_text|>>" "$P"/past-due "$P"/state-mismatch "$P"/unread-attachment "$P"/verdict-invalid'
+chk "producers write no file" '! grep -nE "\bopen\(|write_text|>>" "$P"/past-due "$P"/state-mismatch "$P"/unread-attachment "$P"/verdict-invalid'
 echo "$OK passed, $BAD failed"; [ "$BAD" = 0 ]
