@@ -22,7 +22,7 @@ mkdir -p "$t/bin" "$t/prod"
 cat >"$t/bin/gh" <<'G'
 #!/bin/bash
 c=success; [ "$STUB_MODE" = fail ] && c=failure
-echo "[{\"workflowName\":\"e2e-log\",\"headBranch\":\"main\",\"event\":\"push\",\"conclusion\":\"$c\"}]"
+echo "[{\"workflowName\":\"e2e-log\",\"headBranch\":\"main\",\"event\":\"push\",\"conclusion\":\"$c\",\"createdAt\":\"2026-12-22T10:00:00Z\"}]"
 G
 cat >"$t/bin/deadline" <<'D'
 #!/bin/bash
