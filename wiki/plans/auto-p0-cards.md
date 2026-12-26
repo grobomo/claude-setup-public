@@ -62,6 +62,9 @@ The flow, one tick (15 min):
 - The old backlog planner (`refill-backlog-from-plans.py`) is not touched.
 - No daily update numbers yet; session facts first.
 
+## Later (not a phase yet)
+The user, items 7238 and 7240 (#1728, brainstorming): "Eventually we will convert the manager role to an on-demand service similarly, so your essence is preserved across sessions but it will generally be one session per task. ... Maybe we would have one long running session on low sonnet model to monitor everything and call manager processes as needed." and "Like a SOC worker". This plan is the first step: the playbook and memories move my methods into runs a script starts. A plan of its own comes after phase 3 is live, with the rule 7 check first (one monitor session vs per-task runs).
+
 ## Order and risk
 - The gate (5) lands last, after 1, 2 and 4 are live and the planner has filed cards from a feed other than the master plan. Before that, a gate would stop all P0 card flow.
 - A planner bug with a 15 min window can flood the P0. The split's dedup on keys and the 8-item cap bound one tick; the tick log shows it fast.
