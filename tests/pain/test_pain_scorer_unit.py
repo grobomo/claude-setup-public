@@ -12,8 +12,9 @@ WANT = {
     "CapabilityBoundingSet": "",
     "SystemCallFilter": "@system-service",
     "RestrictAddressFamilies": "AF_INET AF_INET6",
-    "ReadWritePaths": "/run/pain-rewards /var/lib/pain-scorer",
-    "LoadCredential": "pain-scorer-github:/etc/credstore/pain-scorer-github",
+    "ReadWritePaths": "/run/pain-rewards /run/pain-canary /var/lib/pain-scorer",
+    # two LoadCredential lines; keys() keeps the last (canary, #3197)
+    "LoadCredential": "pain-scorer-canary:/etc/credstore/pain-scorer-canary",
     "EnvironmentFile": "-/etc/pain-scorer/env",
     "ExecStart": "/usr/bin/python3 -I /opt/claude-setup/modules/pain/scorer/tick.py",
     "User": "pain-scorer", "Group": "pain-scorer",
@@ -44,6 +45,9 @@ class T(unittest.TestCase):
         d = keys()
         for k, v in WANT.items():
             self.assertEqual(d.get(k), v, k)
+        self.assertIn("LoadCredential=pain-scorer-github:"
+                      "/etc/credstore/pain-scorer-github",
+                      open(UNIT).read())
 
     def test_timer_values(self):
         d = keys(TIMER)

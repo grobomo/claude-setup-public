@@ -1,0 +1,14 @@
+#!/bin/bash
+# Checks the canary wiring in the scorer unit (#3197).
+# Optional arg: dir holding the two files (for mutations).
+D=${1:-modules/pain/scorer}
+U=$D/pain-scorer.service
+T=$D/pain-scorer.tmpfiles.conf
+f=0
+chk() { grep -qE "$2" "$1" || { echo "FAIL $1: $2"; f=1; }; }
+chk $U '^LoadCredential=pain-scorer-canary:/etc/credstore/pain-scorer-canary$'
+chk $U '^ReadWritePaths=.*(^|[ =])/run/pain-canary( |$)'
+chk $T '^d /run/pain-canary 0755 pain-scorer pain-scorer -$'
+chk $U '^LoadCredential=pain-scorer-github:'
+[ $f = 0 ] && echo "ok pain canary unit"
+exit $f
