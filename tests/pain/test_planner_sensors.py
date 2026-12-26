@@ -105,10 +105,16 @@ class T(unittest.TestCase):
         self.assertEqual(run(s, {"PAIN_PLANNER_PAINS_FILE": os.path.join(self.d, "none")}).returncode, 1)
 
     def state(self, hb=None, seen=None, ticks=None):
-        for n, v in (("router-heartbeat.json", hb), ("p0-standby-seen.json", seen), ("planner-ticks.jsonl", ticks)):
+        for n, v in (("router-heartbeat.json", hb), ("p0-standby-seen.json", seen)):
             if v is not None:
                 self.w(n, v)
-        return {"PAIN_STATE_DIR": self.d}
+        # planner-ticks.jsonl lives in the writer's own dir (start-planner-run)
+        pd = os.path.join(self.d, "planner-run")
+        os.makedirs(pd, exist_ok=True)
+        if ticks is not None:
+            with open(os.path.join(pd, "planner-ticks.jsonl"), "w") as f:
+                f.write(ticks)
+        return {"PAIN_STATE_DIR": self.d, "PLANNER_STATE_DIR": pd}
 
     def test_producer_snapshot(self):
         now = time.time()
@@ -137,6 +143,21 @@ class T(unittest.TestCase):
         r = run(os.path.join(P, "planner-raised"), env)
         self.assertEqual(r.returncode, 0)
         self.assertEqual([json.loads(x)["key"] for x in r.stdout.splitlines()], ["a"])
+
+    def test_producer_reads_real_start_planner_run_row(self):
+        # a row written by the real log_row, in the writer's default dir
+        import importlib.machinery, importlib.util
+        ld = importlib.machinery.SourceFileLoader("spr", os.path.join(ROOT, "modules", "runner", "start-planner-run"))
+        m = importlib.util.module_from_spec(importlib.util.spec_from_loader("spr", ld))
+        ld.exec_module(m)
+        home = os.path.join(self.d, "home")
+        pd = os.path.join(home, ".local", "state", "planner-run")
+        m.log_row(pd, "posted", keys=["dl-1"], now=int(time.time()) - 50 * MIN)
+        self.w("router-heartbeat.json", json.dumps({"workers": {"w1": {"state": "p0-standby", "sub": "none-startable"}}}))
+        self.w("p0-standby-seen.json", json.dumps({"w1": int(time.time() - 31 * MIN)}))
+        r = run(os.path.join(P, "planner-starved"), {"PAIN_STATE_DIR": self.d, "HOME": home, "PLANNER_STATE_DIR": ""})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertAlmostEqual(json.loads(r.stdout)["last_post"], time.time() - 50 * MIN, delta=3)
 
     def test_wiring(self):
         for name, var in (("planner-starved", "PAIN_PLANNER_FILE"), ("planner-raised", "PAIN_PLANNER_PAINS_FILE")):

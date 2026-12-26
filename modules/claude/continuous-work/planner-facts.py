@@ -6,8 +6,11 @@ open D (oldest Xm); last tick RESULT at HH:MM TZ
 Sources: CARDS_CACHE (the board's cards-v2.json: open cards labelled
 p0-of-1728; manager = also labelled manager, planner = the others, N = both),
 STATE_DIR/route-adopted.jsonl (rows {"t"}: adopted in the last 24 h),
-delegate.jsonl (rows {"t", "card", "state"}: the newest row per card, open
-when state is "open"), planner-ticks.jsonl (rows {"t", "result"}: the newest).
+delegate.jsonl (tools/delegate rows {"key", "t", "text", "evidence"}: a line is
+open while no card in CARDS_CACHE, open or closed, names its key in the title),
+planner-ticks.jsonl (start-planner-run rows {"t", "result", ...}: the newest;
+read from $PLANNER_STATE_DIR, else ~/.local/state/planner-run, the writer's
+default; not from STATE_DIR).
 A missing or unreadable file shows "unknown" for its part. Never fails:
 any error prints the line with unknown parts and exits 0."""
 import json, os, sys, time
@@ -50,14 +53,15 @@ def main(sd, cache):
         return str(sum(1 for r in rows(os.path.join(sd, "route-adopted.jsonl")) if now - r["t"] <= 86400))
 
     def delegate():
-        last = {}
-        for r in sorted(rows(os.path.join(sd, "delegate.jsonl")), key=lambda r: r["t"]):
-            last[r.get("card")] = r
-        op = [r["t"] for r in last.values() if r.get("state") == "open"]
+        with open(cache, encoding="utf-8") as f:
+            titles = [str(c.get("title") or "") for c in json.load(f)["items"]]
+        op = [r["t"] for r in rows(os.path.join(sd, "delegate.jsonl"))
+              if not any(str(r.get("key") or "\0") in t for t in titles)]
         return "%d%s" % (len(op), " (oldest %dm)" % ((now - min(op)) // 60) if op else "")
 
     def tick():
-        r = max(rows(os.path.join(sd, "planner-ticks.jsonl")), key=lambda r: r["t"])
+        pd = os.environ.get("PLANNER_STATE_DIR") or os.path.expanduser("~/.local/state/planner-run")
+        r = max(rows(os.path.join(pd, "planner-ticks.jsonl")), key=lambda r: r["t"])
         return "%s at %s" % (str(r.get("result") or "unknown")[:20],
                              time.strftime("%H:%M %Z", time.localtime(r["t"])))
 
