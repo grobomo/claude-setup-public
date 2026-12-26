@@ -21,7 +21,6 @@ args=(--user --quiet --collect --no-block "--unit=$unit"
 [ -n "${GH:-}" ] && args+=(--setenv=GH)
 [ -n "${MASTER_LOG_DIR:-}" ] && args+=(--setenv=MASTER_LOG_DIR)
 [ -n "${MEMORY_MAX:-}" ] && args+=(-p "MemoryMax=$MEMORY_MAX" -p MemorySwapMax=100M)
-# $$ is one $ for systemd.
-stop="/bin/sh -c '[ \"\$\$SERVICE_RESULT\" = success ] && exit 0; exec $repo/tools/master-log add jobs job.failed 2 $name \"detached run: \$\$SERVICE_RESULT (\$\$EXIT_CODE \$\$EXIT_STATUS)\"'"
+stop="$repo/modules/clock/log-detached-result $name"
 args+=(-p "ExecStopPost=$stop")
 exec "${SYSTEMD_RUN:-systemd-run}" "${args[@]}" "$@"

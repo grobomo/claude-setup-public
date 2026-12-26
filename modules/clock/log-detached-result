@@ -1,0 +1,12 @@
+#!/bin/sh
+# ExecStopPost helper of start-detached-job (#3271, part of #1728).
+# Usage: log-detached-result NAME
+# Reads SERVICE_RESULT and EXIT_STATUS from systemd's environment.
+# success: log nothing. Else: one job.failed line naming the result.
+# A script, not a $$ in the unit line: systemd gave sh a PID for $$ (#3271).
+name=$1
+res=${SERVICE_RESULT:-unknown}
+[ "$res" = success ] && exit 0
+msg="detached run: $res"
+[ "$res" = exit-code ] && msg="$msg (status ${EXIT_STATUS:-?})"
+exec "$(dirname "$0")/../../tools/master-log" add jobs job.failed 2 "$name" "$msg"
