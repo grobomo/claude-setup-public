@@ -137,6 +137,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `lint-gh-needs-repo`: a gh pr/issue/run call in tools/ must name its repo
 - `lint-gh-needs-repo.allow`: tools allowed to call gh without a repo, with the reason
 - `lint-processes`: check the process pages in wiki/processes
+- `list-inbound-attachments`: print inbound attachments and opened files as JSON (source for the unread-attachment producer)
 - `list-lessons`: print the index of wiki/lessons
 - `list-wiki-review-pages.py`: pick the pages for the nightly wiki review
 - `live-desk-prompt.md`: the prompt for the live issue desk

@@ -77,7 +77,7 @@ err=$(XDG_STATE_HOME=$h "$P/unsaved-work" 2>&1 >/dev/null); rc=$?
 chk "unsaved no source exit 3" "unsaved rc $rc" $rc = 3
 case $err in "no source: "*) [ "$(echo "$err" | wc -l)" = 1 ] && ok "one stderr line" || bad "lines: $err";; *) bad "stderr: $err";; esac
 for p in unread-attachment state-mismatch; do
-  err=$(env -u PAIN_ATTACHMENTS_CMD -u PAIN_HUB_TASKS_CMD "$P/$p" 2>&1 >/dev/null); rc=$?
+  err=$(env -u PAIN_ATTACHMENTS_CMD -u PAIN_HUB_TASKS_CMD PAIN_STATE_DIR=$t/none "$P/$p" 2>&1 >/dev/null); rc=$?
   chk "$p no source exit 3" "$p rc $rc" $rc = 3
   case $err in "no source: "*) [ "$(echo "$err" | wc -l)" = 1 ] && ok "$p one stderr line" || bad "$p lines";; *) bad "$p stderr: $err";; esac
 done
