@@ -1,8 +1,10 @@
 """Tests for modules/phase5/replies_new_tick.py (card MQ, #3302, part of #1728).
 Run: python3 -I tests/phase5/test_replies_new_tick.py
 Env REPLIES_NEW_TICK_PATH points at a mutant copy (tools/run-mutation)."""
+import atexit
 import importlib.util
 import os
+import shutil
 import sqlite3
 import subprocess
 import tempfile
@@ -74,8 +76,12 @@ class FakeHub:
         return [d for d in self.deadlines if d["state"] != "pending"]
 
 
+_ROOT = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, _ROOT, True)
+
+
 def make_db(rows):
-    f = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+    f = tempfile.NamedTemporaryFile(suffix=".db", delete=False, dir=_ROOT)
     f.close()
     c = sqlite3.connect(f.name)
     c.execute("CREATE TABLE items(id INTEGER PRIMARY KEY, kind TEXT, issue INTEGER,"
@@ -92,7 +98,7 @@ def make_db(rows):
 
 
 def state(word):
-    d = tempfile.mkdtemp()
+    d = tempfile.mkdtemp(dir=_ROOT)
     os.makedirs(os.path.join(d, "cutover"))
     with open(os.path.join(d, "cutover", "replies"), "w") as f:
         f.write(word + "\n")
