@@ -69,6 +69,9 @@ NO_PENDING_SAY = ("No pending approval found (no steps, no waiting run, "
                   "no open ask); back to Queued")
 BOARD = os.path.join(HERE, "..", "..", "..", "tools", "board")
 GSU = re.compile(r"\bgsu\b", re.I)
+# #3264: max age of STATE/reception-board.txt before the sweep stops
+# moving cards. None = 2 * app.BOARD_MAX_AGE.
+COLUMNS_MAX_AGE_S = None
 
 
 def load_app():
@@ -303,6 +306,19 @@ def auto_queue(stale, state, now, key="noask"):
     return move, {**state, key: seen}
 
 
+def stale_columns(app, now):
+    """Age (s) of the app's columns copy when older than
+    COLUMNS_MAX_AGE_S, else None; a missing file is stale (inf).
+    #3264: an old copy showed #3252 in Queued while the board had it
+    in Verify, so the sweep would move the wrong cards."""
+    limit = COLUMNS_MAX_AGE_S or 2 * app.BOARD_MAX_AGE
+    try:
+        age = now - os.path.getmtime(os.path.join(app.STATE, "reception-board.txt"))
+    except OSError:
+        return float("inf")
+    return age if age > limit else None
+
+
 def board_move(n, dest):
     """Queued: `tools/board answered N`. Verify: `board move N Verify`
     (no say: the open test prompt is the message)."""
@@ -403,6 +419,11 @@ def main(argv, app=None, now=None, move=board_move, say=say_no_pending):
             THREADS = {}
     except (OSError, ValueError):
         THREADS = {}
+    old = stale_columns(app, now)
+    if old is not None:  # #3264: read and flag, but move nothing
+        print(f"<4>sweep-needs-you: WARNING columns copy stale ({old:.0f} s);"
+              " no column moves this run", file=sys.stderr)
+        move = lambda n, dest: False  # noqa: E731
     try:
         issues = open_issues(app)
         stale = waiting_no_ask(app, issues, app.board(full=True))
