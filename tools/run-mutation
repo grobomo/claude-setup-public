@@ -18,6 +18,8 @@
 # limit): if it fails, nothing is mutated (a mutant that changes
 # nothing would else print CAUGHT, #3167). --file mode: one
 # baseline for the whole file. Worst case: 2 runs of the limit.
+# A bad row (OLD not found once, FILE not in the tree), the first
+# one too, is one ERROR row; the run goes on (#3173).
 # Exit: 0 caught (all caught), 1 not caught, 2 usage/OLD problem
 # or a failing baseline, 3 test run timed out (baseline too; in
 # --file mode a timed-out mutant counts as an error, exit 2).
@@ -71,7 +73,10 @@ if [ -n "$mutants" ]; then
 fi
 
 cd "$root" || die "cannot cd to $root"
-[ -f "$file" ] || die "no such file in tree: $file"
+# The --file baseline call checks neither FILE nor OLD: its row is
+# checked in the loop like every other row (#3173).
+[ -n "${RM_BASELINE_ONLY:-}" ] || [ -f "$file" ] \
+  || die "no such file in tree: $file"
 # Refuse a tree with an unsafe live user-bus test line: the mutant
 # would run it for real (#2328). Skipped when the check is absent.
 chk="$root/tests/test_no_unsafe_user_verify.sh"
@@ -143,7 +148,7 @@ open(p, "w", encoding="utf-8", newline="").write(
     s.replace(o, os.environ["RM_NEW"], 1))
 ' || exit 2
 }
-RM_CHECK=1 edit
+[ -n "${RM_BASELINE_ONLY:-}" ] || RM_CHECK=1 edit
 
 log="$tmp.log"
 trap 'cleanup; rm -f "$log" "$err"' EXIT
