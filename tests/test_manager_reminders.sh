@@ -53,4 +53,16 @@ printf 'pr-audit\tdaily 08:17 CST\t%s\n' "$T/cfg/one.md" >"$T/conf"
 tick 2026-12-21T14:10:00; n=$(cnt); rm -f "$T"/open/*
 tick 2026-12-21T14:20:00
 chk "daily CST: not due at 14:10Z, due at 14:20Z" '[ "$(cnt)" = $((n+1)) ] && grep -q "FILED pr-audit due 2026-12-21T14:17Z" "$T/log"'
+# is-open failure line names the board error (#3172)
+E=$T/err; mkdir "$E"
+printf 'flow-review\tevery 4h :17\t%s\n' "$T/cfg/one.md" >"$E/conf"
+echo '{"flow-review":{"card":7,"due":"2026-12-20T08:17Z"}}' >"$E/st.json"
+printf '#!/bin/bash\n[ "$1" = add ] && echo ADD >>%s/adds\n%s\nexit 3\n' "$E" 'echo "gh: HTTP 502" >&2' >"$E/board"
+chmod +x "$E/board"
+etick() { BOARD_CMD=$E/board REMINDERS_CONF=$E/conf REMINDERS_STATE=$E/st.json REMINDERS_LOG=$E/log FLOW_FILE=$T/flow.jsonl REMINDERS_NOW=2026-12-20T16:20:00 python3 -I "$S" >/dev/null 2>&1; }
+etick
+chk "is-open fails: line has rc 3, board error, no card" 'grep -q "(rc 3), retry next tick: gh: HTTP 502$" "$E/log" && [ ! -e "$E/adds" ]'
+printf '#!/bin/bash\nexit 3\n' >"$E/board"; rm "$E/log"
+etick
+chk "is-open fails with no output: the old line" 'grep -q "(rc 3), retry next tick$" "$E/log"'
 echo "$P passed, $F failed"; [ "$F" = 0 ]
