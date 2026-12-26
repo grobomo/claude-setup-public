@@ -77,6 +77,8 @@ class T(unittest.TestCase):
                 if e["kind"] == "job.failed"}
         self.assertIn("boom", msgs["bad"])
         self.assertIn("timed out", msgs["slow"])
+        done = [e["msg"] for e in self.events() if e["kind"] == "job.done"]
+        self.assertRegex(done[0], r"^ok in [0-9.]+ s$")
         self.assertEqual(len(self.hub.pains), 2)  # hub /pain still called
 
     def test_missing_tool_job_still_ok(self):

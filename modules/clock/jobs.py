@@ -157,6 +157,7 @@ def run_job(job, state_dir, hub, tick_no, user_scope=False):
             _mlog("job.late", name, "previous run still holds the lock, skipped", 2)
             return "locked"
         _mlog("job.started", name, "started (tick %d)" % tick_no)
+        t0 = time.monotonic()  # run time on the done line (card LX of #1728, #3272)
         try:
             r = subprocess.run(job_command(job, user_scope), timeout=job["timeout"], stdin=subprocess.DEVNULL,
                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
@@ -173,7 +174,7 @@ def run_job(job, state_dir, hub, tick_no, user_scope=False):
             _pain(hub, name, tick_no, "exit %d. %s" % (r.returncode, tail))
             _mlog("job.failed", name, "exit %d. %s" % (r.returncode, tail), 2)
             return "failed"
-        _mlog("job.done", name, "ok")
+        _mlog("job.done", name, "ok in %.1f s" % (time.monotonic() - t0))
         return "ok"
     finally:
         lock.close()
