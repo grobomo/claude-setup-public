@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""Sensor chain_unsealed (#3255, part of #1728). Reads PAIN_SEAL_FILE,
+the seal.json that modules/pain/scorer/tick.py --rewards writes each
+tick: {"state": "sealed"|"unsealed", "ts": T, "since": T0}.
+Exit 0 = sealed, or unsealed for at most PAIN_SEAL_MAX_UNSEALED_H
+(default 48) hours. Exit 1 = unsealed longer, or the file is missing,
+bad, or older than PAIN_SEAL_MAX_AGE_MIN (default 180, the tick is
+hourly) minutes, or dated in the future (fail closed). Read only."""
+import json, os, sys, time
+
+
+def main():
+    try:
+        max_unsealed = float(os.environ.get("PAIN_SEAL_MAX_UNSEALED_H", "48")) * 3600
+        max_age = float(os.environ.get("PAIN_SEAL_MAX_AGE_MIN", "180")) * 60
+        with open(os.environ["PAIN_SEAL_FILE"], encoding="utf-8") as f:
+            d = json.load(f)
+        state, ts = d["state"], float(d["ts"])
+    except (KeyError, OSError, ValueError, TypeError) as e:
+        print("seal file unreadable: %s" % type(e).__name__)
+        return 1
+    now = time.time()
+    if not (0 <= now - ts <= max_age):
+        print("seal file stale or in the future")
+        return 1
+    if state == "sealed":
+        return 0
+    if state != "unsealed":
+        print("seal state unknown")
+        return 1
+    try:
+        since = float(d["since"])
+    except (KeyError, ValueError, TypeError):
+        print("unsealed with no since time")
+        return 1
+    if now - since > max_unsealed:
+        print("chain unsealed for %d h" % ((now - since) // 3600))
+        return 1
+    return 0
+
+
+sys.exit(main())

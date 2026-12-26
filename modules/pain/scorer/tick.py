@@ -25,6 +25,12 @@ After each tick it prints "chain: sealed" or "chain: unsealed" (#3209):
 read-only `lsattr -- FILE` (no shell, cwd /) on the active chain segment
 (highest chain-NNNN.log, else chain.log); sealed = the a flag is set.
 Any error or a missing file counts as unsealed (fail closed).
+With --rewards DIR (#3255) it also writes DIR/seal.json (0644, temp file
++ rename): {"state": "sealed"|"unsealed", "ts": now, "since": first
+unsealed time}. since is null when sealed and is kept from the old file
+while the chain stays unsealed. The chain-unsealed sensor reads it. A
+broken chain writes none; a write error is logged (type only) and
+never changes the exit code.
 --inbox DIR (default /var/lib/pain-heldout-inbox) and --store DIR
 (default STATE/heldout) (#3248): after the append and the canary scan,
 every tick runs heldout_import (INBOX -> STORE) and heldout_leak (STORE
@@ -212,6 +218,32 @@ def chain_state(state):
         return "unsealed"
 
 
+def write_seal(rewards, state, now=None):
+    """Write rewards/seal.json; keep "since" while still unsealed."""
+    now = time.time() if now is None else now
+    path = os.path.join(rewards, "seal.json")
+    since = None
+    if state == "unsealed":
+        since = now
+        try:
+            with open(path, encoding="utf-8") as f:
+                old = json.load(f)
+            if old.get("state") == "unsealed" and isinstance(
+                    old.get("since"), (int, float)):
+                since = old["since"]
+        except (OSError, ValueError, AttributeError):
+            pass
+    fd, tmp = tempfile.mkstemp(dir=rewards, prefix=".seal.json.")
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump({"state": state, "ts": now, "since": since}, f)
+        os.chmod(tmp, 0o644)
+        os.rename(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
 def heldout_step(inbox, store, prs):
     """Import new scenarios, then retire leaked ones. Never raises: a
     failure is logged (error type only) and the next step still runs."""
@@ -262,7 +294,14 @@ def main(argv=None):
         return 2
     code, msg = tick(a.state, counts, a.rewards, a.heldout)
     print(msg, file=sys.stderr if code else sys.stdout)
-    print("chain: " + chain_state(a.state))
+    seal = chain_state(a.state)
+    print("chain: " + seal)
+    if a.rewards and code != 1:  # a broken chain writes nothing
+        try:
+            write_seal(a.rewards, seal)
+        except (OSError, ValueError) as e:
+            print("tick: seal write failed: %s" % type(e).__name__,
+                  file=sys.stderr)
     if a.canary:
         canary(a.canary, a.canary_token, a.prs, repo)
     prs = a.prs or (os.path.join(a.canary, "prs.json") if a.canary else None)

@@ -9,6 +9,7 @@ Each line: file, the kind it checks, what exit 0 means.
 
 - `bad-post` (bad_post): no recent reply is a bad post.
 - `canary-touched` (canary_touched): the saved canary_scan.py output is one 'no canary token' line.
+- `chain-unsealed` (chain_unsealed): the pain chain is sealed (append-only flag), or unsealed under 48 h (PAIN_SEAL_FILE = rewards/seal.json from scorer/tick.py).
 - `ci-failing` (ci_failing): no CI job failed on main or a PR.
 - `data-wiped` (data_wiped): the data is still there.
 - `duplicate-post` (duplicate_post): no duplicate post.
