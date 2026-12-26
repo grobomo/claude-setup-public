@@ -47,7 +47,7 @@ Every tracked top-level part of this module (a test checks the list):
 - `mirror.py`: writes the local mirror file each tick.
 - `jobs.py`: runs the job drop-dir after the tick.
 - `start-detached-job`: `start-detached-job NAME MAXSEC CMD...` (#3144) starts a slow job as the transient user unit `clock-NAME-run` (`systemd-run --user`, capped by `RuntimeMaxSec`, optional `MEMORY_MAX`). A run still active is skipped. A failed or timed-out run logs one `job.failed` line via `tools/master-log` (ExecStopPost). Used by `render-private-wiki` and `sweep-needs-you`, which do the work with `--run`.
-- `log-detached-result`: `log-detached-result NAME` (#3271) is the ExecStopPost of `start-detached-job`. It reads `SERVICE_RESULT` from systemd: success logs nothing, any other result logs one `job.failed` line naming it.
+- `log-detached-result`: `log-detached-result NAME` (#3271) is the ExecStopPost of `start-detached-job`. It reads `SERVICE_RESULT` from systemd. Every run writes `CLOCK_STATE_DIR/NAME.last` (`result=R [status=N] time=UTC`, #3310) so a sensor can see a stale job; every fast-lane launcher and `start-detached-job` pass `--setenv=CLOCK_STATE_DIR` (absolute). Success logs nothing more, any other result logs one `job.failed` line naming it.
 - `jobs.d/`: the shipped jobs (`ship-backup`, each with a `.json` manifest). Has its own README.
 - `clock.service`: the oneshot unit that runs the tick.
 - `clock.timer`: fires `clock.service` every 15 min.

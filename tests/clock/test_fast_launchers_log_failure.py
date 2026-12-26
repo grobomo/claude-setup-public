@@ -14,6 +14,7 @@ FAKE_RUN = """#!/bin/bash
 # records the ExecStopPost property, then plays a failed pass (exit 1)
 for a in "$@"; do
   case $a in ExecStopPost=*) stop=${a#ExecStopPost=} ;; esac
+  case $a in --setenv=CLOCK_STATE_DIR=/*) echo "$a" >> "$T/setenv" ;; esac
 done
 printf '%s\\n' "$stop" >> "$T/stop"
 SERVICE_RESULT=exit-code EXIT_STATUS=1 $stop
@@ -44,6 +45,23 @@ class T(unittest.TestCase):
         got = sorted(open(d + "/stop").read().split("\n")[:-1])
         want = sorted("%s %s" % (HELPER, n) for n in NAMES)
         self.assertEqual([os.path.realpath(g.split()[0]) + " " + g.split()[1] for g in got], want)
+
+    def test_all_launchers_pass_state_dir(self):
+        d = self.run_all()
+        got = open(d + "/setenv").read().splitlines()
+        self.assertEqual(got, ["--setenv=CLOCK_STATE_DIR=" + d + "/state"] * len(NAMES))
+
+    def test_helper_writes_last_each_result(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        os.mkdir(d + "/log")
+        for res in ("success", "timeout"):
+            env = dict(os.environ, SERVICE_RESULT=res, MASTER_LOG_DIR=d + "/log",
+                       CLOCK_STATE_DIR=d + "/st")
+            subprocess.run(["sh", HELPER, "jobx"], env=env, timeout=30)
+            txt = open(d + "/st/jobx.last").read()
+            self.assertRegex(txt, r"^result=%s time=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\n$" % res)
+        self.assertEqual(os.listdir(d + "/st"), ["jobx.last"])
 
     def test_failed_pass_logs_one_failed_line_each(self):
         d = self.run_all(["secretary"])

@@ -22,6 +22,7 @@ exec "${SYSTEMD_RUN:-/usr/bin/systemd-run}" --user --quiet \
   -p RuntimeMaxSec=30min \
   -p "ExecStopPost=$here/../log-detached-result run-health-checks" \
   --setenv=PATH \
+  --setenv=CLOCK_STATE_DIR="$(realpath -m "${CLOCK_STATE_DIR:-state}")" \
   /usr/bin/flock -n "$lock" \
   /usr/bin/python3 -I \
   "$r/monitoring/health-checks/run-health-checks.py"

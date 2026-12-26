@@ -31,7 +31,7 @@ if "${SYSTEMCTL:-systemctl}" --user -q is-active "$unit.service" 2>/dev/null; th
   echo "claude-route-now: skipped, still running"
   exit 0
 fi
-args=(); for v in ROUTE_NOW_ENV ROUTE_NOW_CAP CLOCK_STATE_DIR; do
+args=(); for v in ROUTE_NOW_ENV ROUTE_NOW_CAP; do
   [ -n "${!v:-}" ] && args+=("--setenv=$v=${!v}")
 done
 st=${CLOCK_STATE_DIR:-state}; case $st in /*) ;; *) st=$PWD/$st ;; esac
