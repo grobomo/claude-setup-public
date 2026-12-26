@@ -171,6 +171,7 @@ Top level:
 - `install-pain-responder.sh`: installs the responder unit.
 - `install-pain-scorer.sh`: root-only copy of the scorer drafts into /etc (#3107).
 - `install-pain-canary.sh`: root plant of the canary token, decoy and audit rules (#3213).
+- `install-pain-chain-seal.sh`: root chattr seal of the chain: +a on the dir and active segment, +i on full ones; `--dry-run` prints the commands (#3240).
 - `install-pain-restarts-timer.sh`: installs the restarts timer.
 
 Runbooks (`runbooks/NAME`, wrappers of `runbook.py`):
