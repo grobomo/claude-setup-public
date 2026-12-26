@@ -18,7 +18,7 @@ Usage: report-claude-usage.py OUT_DIR [--alert OWNER/REPO#N]
 Env: CLAUDE_PROJECTS, CLAUDE_USAGE_CSV, SECRETARY_DB, USAGE_ALERT_STATE, GH, TZ.
 Exit: 0 ok, 1 alert post failed, 2 usage.
 """
-import calendar, collections, glob, gzip, json, os, sqlite3, statistics, subprocess, sys, time
+import bisect, calendar, collections, glob, gzip, json, os, sqlite3, statistics, subprocess, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools"))
 from atomic_write import write_atomic  # noqa: E402  (#1102)
 TAG = "[L4 usage]"  # #434: own speaker tag (board tag L4 usage)
@@ -89,7 +89,10 @@ def wakes(reps):
     """One wake-up = one hand-over (items batched into it have no
     given_at and are closed at its given_at). Per local day: count,
     median wait (oldest item in -> handed over, min), median k tokens
-    read from hand-over to close. {} if there is no queue database."""
+    read from hand-over to close. {} if there is no queue database.
+    Reads use a prefix sum over replies sorted by time: bisect_left on
+    the hand-over and bisect_right on the close, so a reply exactly at
+    either end counts (as g_t <= t <= end did), in O(log n) per item."""
     if not os.path.exists(DB):
         return {}
     try:
@@ -103,6 +106,10 @@ def wakes(reps):
         if not g and cl:
             joined[cl].append(cr)
     reps = sorted(reps)
+    times = [t for t, _ in reps]
+    prefix = [0]
+    for _, r in reps:
+        prefix.append(prefix[-1] + r)
     out = collections.defaultdict(lambda: ([], []))
     for cr, g, cl in items:
         g_t, end = _utc(g), _utc(cl)
@@ -110,7 +117,7 @@ def wakes(reps):
             continue
         old = [x for x in (_utc(c) for c in [cr] + joined.get(g, [])) if x is not None]
         wait = (g_t - min(old)) / 60 if old else 0
-        read = sum(r for t, r in reps if g_t <= t <= end)
+        read = prefix[bisect.bisect_right(times, end)] - prefix[bisect.bisect_left(times, g_t)]
         w, k = out[time.strftime("%Y-%m-%d", time.localtime(g_t))]
         w.append(wait); k.append(read / 1000)
     return {d: (len(w), statistics.median(w), statistics.median(k))
