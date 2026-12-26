@@ -1,0 +1,50 @@
+#!/usr/bin/python3 -I
+"""Append one chain line to a copy of chain.log (#3149, part of #1728).
+
+usage: receive-chain-line COPY < LINE
+Appends the line only if it is a JSON object whose "prev" is the hash
+of the copy's last line (all zeros if the copy is empty or missing).
+Exit 0: appended. Exit 1: refused (not JSON, wrong prev, repeat, or the
+copy itself is broken); the copy is left untouched. Exit 2: usage error.
+"""
+import json, os, sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+import pain_chain  # noqa: E402
+
+
+def main(argv):
+    if len(argv) != 2 or argv[1] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 2
+    path = argv[1]
+    raw = sys.stdin.buffer.read()
+    try:
+        line = raw.decode("utf-8").strip("\r\n")
+        obj = json.loads(line)
+    except ValueError:
+        print("receive-chain-line: not JSON", file=sys.stderr)
+        return 1
+    if not isinstance(obj, dict) or "\n" in line:
+        print("receive-chain-line: not one JSON object", file=sys.stderr)
+        return 1
+    if os.path.exists(path) and not os.path.isfile(path):
+        print("receive-chain-line: not a file: " + path, file=sys.stderr)
+        return 2
+    if os.path.exists(path) and not pain_chain.verify(path)[0]:
+        print("receive-chain-line: copy is broken", file=sys.stderr)
+        return 1
+    lines = pain_chain._lines(path)
+    head = pain_chain._hash(lines[-1]) if lines else pain_chain.GENESIS
+    if obj.get("prev") != head:
+        print("receive-chain-line: prev is not the copy's head",
+              file=sys.stderr)
+        return 1
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(line + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
