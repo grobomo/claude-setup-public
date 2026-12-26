@@ -1,7 +1,7 @@
 # Pain held-out replay
 <!-- Index: Pain held-out replay || layer 6 of plans/pain-outside-scorer.md (#3182) -->
 
-`replay_heldout.py` replays held-out scenarios against the sensors and prints only counts.
+- `replay_heldout.py`: replays held-out scenarios against the sensors and prints only counts.
 
 ## First steps
 
