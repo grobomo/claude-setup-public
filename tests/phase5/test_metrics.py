@@ -88,6 +88,16 @@ class T(unittest.TestCase):
         days, _, _ = m.clean_days(e, "review", now)
         self.assertTrue(all(d[1] for d in days))
 
+    def test_pain_owner_outside_pair_is_clean(self):
+        """#3303: only a pain case owned by one of the pair's roles counts."""
+        t1 = 1700000000 + g.D
+        for owner, clean in (("secretary", False), ("tests", True), (None, True)):
+            e, now = g.three_days()
+            d = {"case": "c"} if owner is None else {"case": "c", "owner": owner}
+            e.append({"id": 0, "type": "pain_open", "at": t1 + 100, "agent": "t", "data": d})
+            ok, why = m.day_verdict(e, "replies", t1)
+            self.assertEqual(ok, clean, (owner, why))
+
     def test_tool(self):
         e, now = g.three_days(1, "break_glass")
         with tempfile.TemporaryDirectory() as d:
