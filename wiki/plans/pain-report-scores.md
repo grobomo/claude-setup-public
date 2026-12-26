@@ -62,20 +62,36 @@ Files are only the ones the card owns. "After" means it needs the other card mer
 Parallel: C1 and C2 together; then C3 and C5 together; C4 after C3; C6 after C3 and C5; C7 after C5; C8 last. Two cards never edit the same file at the same time (C5 and C7 touch different files; C6 owns the comms-app files alone).
 
 ## R7: approval step, exact commands
-Written as `wiki/queue/NNNN.steps` by C7 (the card that makes the steps file). The user taps approve once in "Needs approval". SHA is filled by `sha256sum` of each file at the approved commit; the installer checks it.
+Written as `wiki/queue/NNNN.steps` by C7 (the card that makes the steps file). The user taps approve once in "Needs approval". The gate re-checks each SHA at the grant.
 
-    # Pain report reader (R7, #1728)
-    gsu-file SRC DEST SHA   (x3)
-    INSTALLER
+Each line of the steps file, written out (the queue runs them as they stand: one file per `gsu-file` line, then the installer; format from [approval-queue.md](../howto/approval-queue.md)). The installer is new in C5, so it is installed with its own pinned line first, like `retire-old-system.sh` in `wiki/queue/2148.steps`. Steps lines cannot hold variables, so C7 makes them with this snippet (short variables keep each line within 38 columns; run in a clone after `git fetch`):
 
-Line pattern: `gsu-file SRC DEST SHA`, written out in full in the steps file (one line per file, so long; the queue runs them, nobody types them). The three files, each with SRC under modules/pain/scorer/ and DEST the same path under /opt/claude-setup/:
-- report-reader.py
-- pain-report-reader.service
-- pain-report.sysusers.conf
+    M=modules/pain
+    S=$M/scorer
+    O=/opt/claude-setup
+    I=install-pain-report-reader.sh
+    B=origin/main
+    pin() {
+     git cat-file -e $B:$1 || return 1
+     H=$(git show $B:$1 |
+      sha256sum | cut -d' ' -f1)
+     echo "gsu-file $1 $O/$1 $H"
+    }
+    pin $S/report-reader.py
+    pin $S/pain-report-reader.service
+    pin $S/pain-report.sysusers.conf
+    pin $M/$I
+    echo $O/$M/$I
 
-Last line, INSTALLER = `/opt/claude-setup/modules/pain/install-pain-report-reader.sh` (an allowlisted root script, no arguments).
+The SHA is the sha256 of the blob on origin/main, which is what the gate checks (approval-queue.md: "SHA256 must equal the hash of that blob on origin/main"); a hash of the working copy is wrong if it differs from main. The `cat-file -e` check matters: without it a path missing on main prints the hash of empty input (`e3b0c442...`) and no error. The resulting lines, with H1 to H4 the four printed hashes:
 
-(The installer script is new in C5 and is allowlisted by C7.) The installer copies the unit to /etc/systemd/system/, installs the sysusers file, runs `systemd-sysusers` for it, and enables the unit. It refuses to add any login user to pain-rewards.
+    gsu-file modules/pain/scorer/report-reader.py /opt/claude-setup/modules/pain/scorer/report-reader.py H1
+    gsu-file modules/pain/scorer/pain-report-reader.service /opt/claude-setup/modules/pain/scorer/pain-report-reader.service H2
+    gsu-file modules/pain/scorer/pain-report.sysusers.conf /opt/claude-setup/modules/pain/scorer/pain-report.sysusers.conf H3
+    gsu-file modules/pain/install-pain-report-reader.sh /opt/claude-setup/modules/pain/install-pain-report-reader.sh H4
+    /opt/claude-setup/modules/pain/install-pain-report-reader.sh
+
+(These five lines are the steps file itself, so they are longer than 38 columns; the queue runs them and nobody types them. The snippet above is what a person types.) C7 also adds, in `wiki/queue/allowlist.d/NNNN.txt`, an allowlist line for the installer (no arguments) and `file-prefix /opt/claude-setup/modules/pain/scorer/ 0755`: the allowlist has that prefix only for `modules/pain/`, and the gate never creates a folder deeper than a prefix. The installer copies the unit to /etc/systemd/system/, installs the sysusers file, runs `systemd-sysusers` for it, and enables the unit. It refuses to add any login user to pain-rewards.
 
 Verify (run as the main user and as root, shown on the card):
 
