@@ -10,7 +10,10 @@ A user timer (modules/runner/runner.timer.draft) runs a pass. A pass:
    a task with a hold is skipped, whatever the reason (#2267);
    a task is skipped unless its role's pair is "new" (LY, #3278, part
    of #1728): secretary/reporter -> replies, reviewer -> review,
-   builder/planner -> builds. No payload role = no pair = skipped;
+   builder/planner -> builds. No payload role = no pair = skipped,
+   except a board-card task (#3337): with builds new it starts as builder
+   if its labels (payload overlaid by board.update entries) hold worker-ok
+   and neither blocked nor manager (taskcard.builder_skip), else is skipped;
  3 per task, counts FAILED attempts from the journal (below); at the limit
    it raises pain `run.died` once and leaves the task alone;
  4 asks the limiter (limiter.py: slots, RAM, usage wait; replies first);
@@ -51,6 +54,17 @@ def _load_cutover():  # same way as modules/phase5/replies_live.py
 
 
 cutover = _load_cutover()
+
+
+def _load(name, *parts):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(HERE, *parts))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+taskcard = _load("taskcard", "..", "sync", "taskcard.py")
+follow = _load("follow", "..", "ingest", "follow.py")
 
 MAX_ATTEMPTS = 3  # master Flow B
 
@@ -141,11 +155,26 @@ def one_pass(a):
         if task.get("hold"):  # held (#2267): a hold means wait, never start
             out.append((tid, "held: %s" % task["hold"]))
             continue
-        pair = ROLE_PAIR.get((task.get("payload") or {}).get("role"))  # LY (#3278)
+        payload = task.get("payload") or {}
+        j = None
+        role = payload.get("role")
+        if role is None and taskcard.card_of(payload) is not None:  # #3337: a board card
+            if not cutover.is_new("builds"):
+                out.append((tid, "pair not new: builds"))
+                continue
+            _, j = hub("GET", "/journal?task=" + tid)
+            v = follow.overlay(dict(task, title=task.get("title") or ""), (j or {}).get("entries"))
+            why = taskcard.builder_skip(v.get("labels"))
+            if why:
+                out.append((tid, "not a builder task: %s" % why))
+                continue
+            role = "builder"
+        pair = ROLE_PAIR.get(role)  # LY (#3278)
         if pair is None or not cutover.is_new(pair):
             out.append((tid, "pair not new: %s" % (pair or "no role")))
             continue
-        _, j = hub("GET", "/journal?task=" + tid)
+        if j is None:
+            _, j = hub("GET", "/journal?task=" + tid)
         failed, reason, gave_up, seq = attempts((j or {}).get("entries", []))
         if gave_up:
             continue
@@ -158,7 +187,6 @@ def one_pass(a):
                                      "body": {"outcome": "gave_up", "failed_runs": failed}})
             out.append((tid, "gave up"))
             continue
-        role = (task.get("payload") or {}).get("role") or a.role
         state = limiter.gather(a.state_dir, a.slots_file)
         verdict, why, pains = limiter.decide({"task": task, "role": role}, state)
         for kind, text in pains:

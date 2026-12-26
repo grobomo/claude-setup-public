@@ -15,7 +15,8 @@ Facts per task (#2173), from what the hub really holds:
   card = payload.board_card (modules/sync/taskcard.py), the key import_board writes;
   labels, pr = the payload overlaid by board.update journal entries
     (follow.overlay, the newest entry wins);
-  blocked = "blocked" in labels; open_pr = the card has a PR (pr set);
+  blocked = "blocked" in labels; a card is listed only if taskcard.builder_skip(labels)
+    is None (worker-ok, not blocked or manager: what dispatch.py starts, #3337); open_pr = the card has a PR (pr set);
   own_pr_waiting = the card is in the heartbeat "review" list (the router's own
     "worker PR waits for review" list, Router.waiting).
 GUESSED: P0..P3 map to 4..1 for limiter.order (null and unknown words rank 0); the router start window (RUN_WINDOW) and that a PR on the card is
@@ -122,6 +123,10 @@ def would_start(tasks, entries=None, review=()):
         labels = list(v.get("labels") or ())
         facts[cid] = {"id": cid, "labels": labels, "blocked": "blocked" in labels,
                       "open_pr": bool(v.get("pr")), "own_pr_waiting": cid in review}
+        why = taskcard.builder_skip(labels)
+        if why:  # #3337: the dispatcher skips it; a router start of it shows as differs
+            facts[cid]["reason"] = "not a builder task: " + why
+            continue
         seen.append(dict(t, payload=dict(t.get("payload") or {}, priority=prio_num(v.get("priority")))))
     ids = [taskcard.card_of(t["payload"]) for t in limiter.order(seen)]
     return ids, facts

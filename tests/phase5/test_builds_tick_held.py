@@ -14,7 +14,7 @@ spec.loader.exec_module(bt)
 
 
 def task(card, hold=None):
-    t = {"id": "t%d" % card, "created_at": card, "payload": {"card": card}}
+    t = {"id": "t%d" % card, "created_at": card, "payload": {"card": card, "labels": ["worker-ok"]}}
     if hold:
         t["hold"] = hold
     return t

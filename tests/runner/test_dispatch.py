@@ -149,6 +149,59 @@ class PairGate(WithHub):  # LY (#3278)
         self.assertIn("3 tasks: pair not new", out)
 
 
+class BoardCards(WithHub):  # #3337: a worker-ok board card is a builder task
+    def card(self, n, labels, **extra):
+        _, t = self.hub("POST", "/tasks", {"title": "c%d" % n,
+                        "payload": dict({"board_card": n, "labels": labels}, **extra)})
+        return t
+
+    def test_only_worker_ok_without_blocked_or_manager_starts(self):
+        self.card(1, ["worker-ok"])
+        self.card(2, [])
+        self.card(3, ["worker-ok", "blocked"])
+        self.card(4, ["worker-ok", "manager"])
+        self.card(5, ["bug"])
+        out = self.run_dispatch("b").communicate()[0]
+        self.assertEqual(self.started(), 1, out)
+        self.assertIn("started attempt 1", out)
+        self.assertIn("4 tasks: not a builder task", out)
+
+    def test_label_from_the_journal_counts(self):
+        a = self.card(1, ["worker-ok"])
+        b = self.card(2, [])
+        self.hub("POST", "/journal", {"task": a["id"], "type": "board.update", "body": {"labels": ["worker-ok", "blocked"]}})
+        self.hub("POST", "/journal", {"task": b["id"], "type": "board.update", "body": {"labels": ["worker-ok"]}})
+        out = self.run_dispatch("j").communicate()[0]
+        self.assertEqual(self.started(), 1, out)
+        self.assertIn("%s: started" % b["id"], out)
+
+    def test_runs_as_builder_and_needs_builds_new(self):
+        with open(self.rt, "w") as f:
+            f.write("import os, sys\nopen(os.environ['RT_LOG'], 'a').write(' '.join(sys.argv[1:]) + '\\n')\n")
+        self.set_pairs(builds="old")
+        self.card(1, ["worker-ok"])
+        out = self.run_dispatch("n").communicate()[0]
+        self.assertEqual(self.started(), 0, out)
+        self.assertIn("pair not new", out)
+        self.set_pairs(builds="new")
+        self.run_dispatch("n2").communicate()
+        self.assertEqual(self.started(), 1)
+        with open(self.log) as f:
+            self.assertIn("--role builder", f.read())
+
+    def test_would_start_matches_what_the_dispatcher_starts(self):
+        import importlib.util
+        s = importlib.util.spec_from_file_location("bt", os.path.join(REPO, "modules", "phase5", "builds_tick.py"))
+        bt = importlib.util.module_from_spec(s)
+        s.loader.exec_module(bt)
+        for n, labels in enumerate([["worker-ok"], [], ["worker-ok", "blocked"], ["worker-ok", "manager"]], 1):
+            self.card(n, labels)
+        _, body = self.hub("GET", "/tasks?state=ready")
+        ids, _ = bt.would_start(body["tasks"])
+        self.run_dispatch("m").communicate()
+        self.assertEqual((ids, self.started()), ([1], 1))
+
+
 FAKE_ARGV_RUN_TASK = "import os, sys\nopen(os.environ['RT_LOG'], 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
 
 

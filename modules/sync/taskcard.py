@@ -14,3 +14,16 @@ def card_of(payload):
         if isinstance(n, int) and not isinstance(n, bool) and n > 0:
             return n
     return None
+
+
+def builder_skip(labels):
+    """Why a board-card task is not a builder task, or None when it is one (#3337,
+    part of #1728): it needs the label worker-ok and neither blocked nor manager.
+    One answer for the dispatcher and the builds tick."""
+    labels = list(labels or ())
+    for bad in ("blocked", "manager"):
+        if bad in labels:
+            return "label " + bad
+    if "worker-ok" not in labels:
+        return "no worker-ok label"
+    return None
