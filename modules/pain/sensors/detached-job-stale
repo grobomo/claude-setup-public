@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""Sensor detached_job_stale (#3311, part of #1728). A detached clock job
+writes STATE/NAME.last when a run ends (see modules/clock/user-jobs-fast.d/
+claude-route-now). A launcher whose NAME.last is older than 3 times its
+manifest "every" (ticks) has stopped finishing. Reads PAIN_JOBS_DIR (the
+NAME.json manifests, an "every" key, default 1) and PAIN_STATE_DIR (the
+NAME.last files). One tick is PAIN_TICK_MIN minutes (default 15). A manifest
+with no NAME.last is skipped (never ran, or not detached). Exit 0 = all
+fresh, 2 = pain (prints each stale job name), 1 = bad setting. Read only,
+unless PAIN_RAISE=1 (raises kind detached_job_stale through PAIN_CMD)."""
+import json, os, subprocess, sys, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAIN_CMD = os.environ.get("PAIN_CMD") or os.path.join(HERE, "..", "..", "..", "tools", "pain-raise")
+FACTOR = 3
+
+
+def raise_pain(subject, evidence):
+    if os.environ.get("PAIN_RAISE") != "1":
+        return
+    try:
+        subprocess.run([PAIN_CMD, "--kind", "detached_job_stale", "--source", "pain.detached-job-stale",
+                        "--retry-s", "0", "--subject", subject, "--severity", "2",
+                        "--evidence", evidence], capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+try:
+    jobs, state = os.environ["PAIN_JOBS_DIR"], os.environ["PAIN_STATE_DIR"]
+    tick = float(os.environ.get("PAIN_TICK_MIN", "15")) * 60
+    names = sorted(f[:-5] for f in os.listdir(jobs) if f.endswith(".json"))
+except (KeyError, OSError, ValueError):
+    sys.exit(1)
+if tick <= 0:
+    sys.exit(1)
+now, stale = time.time(), []
+for name in names:
+    try:
+        every = int(json.load(open(os.path.join(jobs, name + ".json"))).get("every", 1))
+        age = now - os.stat(os.path.join(state, name + ".last")).st_mtime
+    except (OSError, ValueError, AttributeError):
+        continue  # no .last, or a bad manifest (the clock reports that itself)
+    if every >= 1 and age > FACTOR * every * tick:
+        stale.append("%s (%d min old, every %d)" % (name, age // 60, every))
+if stale:
+    msg = "detached job stale: " + "; ".join(stale)
+    print(msg)
+    raise_pain("detached clock jobs", msg)
+    sys.exit(2)
+sys.exit(0)

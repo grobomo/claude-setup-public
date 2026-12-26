@@ -28,6 +28,7 @@ UNPAIRED = {
     "predictor_drift": "reads score lines in the master log directly, no producer (#3135)",
     "canary_touched": "no producer yet: reads saved canary_scan output; the producer is a later card (#3180)",
     "chain_unsealed": "reads seal.json written by tick.py directly, no producer; verify.py wiring is a later card (#3255)",
+    "detached_job_stale": "reads detached job state files directly, no producer (#3311)",
 }
 KNOWN_MISMATCH = {}
 

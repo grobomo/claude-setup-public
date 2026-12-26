@@ -60,6 +60,7 @@ Tests: `python3 -I tests/pain/test_catalog.py`, `python3 -I tests/pain/test_runb
 - `worker-pr-stale` (past_due, RCA 0032): `PAIN_PRS_FILE`, `gh pr list --json number,createdAt,isDraft,labels` output; pain = a non-draft PR open over `PAIN_PR_LIMIT_H` (default 4) hours.
 - `unsaved-work` (unsaved_work): `PAIN_HANDOFF_FILE` and `PAIN_LAST_RUN_FILE`; cleared = the handoff exists and its mtime is newer than the last-run marker.
 - `session-overrun` (session_overrun): `PAIN_PS_FILE`, lines of `ps -eo pid=,etimes=,comm=`; pain = a `claude` process older than `PAIN_SESSION_MAX_MIN` (default 60).
+- `detached-job-stale` (detached_job_stale, #3311): `PAIN_JOBS_DIR` (NAME.json manifests), `PAIN_STATE_DIR` (NAME.last files), `PAIN_TICK_MIN` (default 15); exit 2 and the job name when a NAME.last is older than 3 times its `every` ticks; a job with no NAME.last is skipped.
 - `producer-heartbeat` (producer_stale, #2301): `PAIN_HEARTBEAT_FILE`, the stamp tools/fill-pain-inputs touches; exit 0 = mtime within `PAIN_HEARTBEAT_MAX_MIN` (default 10) minutes, 2 = older (pain), 1 = file missing or bad setting.
 Other kinds keep `sensor` null. Who writes those input files is Phase 5 wiring. Test: `python3 -I tests/pain/test_sensors.py`.
 
@@ -207,6 +208,7 @@ Producers (`producers/NAME`, see the section above): `producers/_comments.py` is
 
 Sensors (`sensors/NAME`, exit 0 = pain gone; the first six are described above):
 - `sensors/README.md`: the sensor contract (read-only, one input file, exit 0 = pain gone).
+- `sensors/detached-job-stale`: no detached clock job has a NAME.last older than 3x its manifest every (#3311).
 - `sensors/chain-unsealed`: the pain chain is sealed, or unsealed under 48 h (reads PAIN_SEAL_FILE = rewards/seal.json from `scorer/tick.py`).
 - `sensors/bad-post`: no bad post left.
 - `sensors/ci-failing`: no failing CI run.

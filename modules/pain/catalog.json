@@ -33,6 +33,7 @@
   "past_due": {"owner": "merger", "runbook": "diagnose-only", "sensor": "past-due", "settle_s": 120, "deadline_min": 240, "severity": 2, "tag": "noise", "groupable": true},
   "resource_oom": {"owner": "limiter", "runbook": "diagnose-only", "sensor": "resource-oom", "settle_s": 120, "deadline_min": 15, "severity": 3, "tag": "safety", "groupable": false},
   "session_overrun": {"owner": "runner", "runbook": "diagnose-only", "sensor": "session-overrun", "settle_s": 120, "deadline_min": 60, "severity": 2, "tag": "noise", "groupable": true},
+  "detached_job_stale": {"owner": "runner", "runbook": "diagnose-only", "sensor": "detached-job-stale", "settle_s": 120, "deadline_min": 60, "severity": 2, "tag": "safety", "groupable": false},
   "producer_stale": {"owner": "runner", "runbook": "diagnose-only", "sensor": "producer-heartbeat", "settle_s": 120, "deadline_min": 30, "severity": 2, "tag": "safety", "groupable": false},
   "master_log_health": {"owner": "log-role", "runbook": "diagnose-only", "sensor": "master-log-health", "settle_s": 120, "deadline_min": 60, "severity": 2, "tag": "safety", "groupable": false},
   "predictor_drift": {"owner": "manager", "runbook": "diagnose-only", "sensor": "predictor-drift", "settle_s": 120, "deadline_min": 1440, "severity": 2, "tag": "safety", "groupable": false},

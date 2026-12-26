@@ -12,6 +12,7 @@ Each line: file, the kind it checks, what exit 0 means.
 - `chain-unsealed` (chain_unsealed): the pain chain is sealed (append-only flag), or unsealed under 48 h (PAIN_SEAL_FILE = rewards/seal.json from scorer/tick.py).
 - `ci-failing` (ci_failing): no CI job failed on main or a PR.
 - `data-wiped` (data_wiped): the data is still there.
+- `detached-job-stale` (detached_job_stale): no detached clock job has a NAME.last older than 3x its manifest `every` (PAIN_JOBS_DIR, PAIN_STATE_DIR, PAIN_TICK_MIN default 15; exit 2 names the job).
 - `duplicate-post` (duplicate_post): no duplicate post.
 - `guard-refused` (guard_refused): no refusal is left standing.
 - `hook-deny-repeat` (hook_deny_repeat): no task is stuck on a repeated hook denial.
