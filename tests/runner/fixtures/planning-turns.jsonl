@@ -1,0 +1,11 @@
+{"type": "user", "message": {"content": "go"}}
+{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Read", "input": {"file_path": "wiki/a.md"}}]}}
+{"type": "user", "message": {"content": [{"type": "tool_result", "content": "x"}]}}
+{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {"command": "grep -r foo wiki | head"}}]}}
+{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Write", "input": {"file_path": "/tmp/p.md", "content": "Plan: card 1 of 2\nline two"}}]}}
+{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {"command": "tools/secretary say --file /tmp/p.md"}}]}}
+{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Edit", "input": {"file_path": "tools/ZZDENY-file"}}]}}
+{broken json
+{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {"command": "tools/secretary say 'Plan: card 2 of 2'"}}]}}
+{"type": "user", "message": {"content": "thanks"}}
+{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {"command": "tools/secretary say 'hello'"}}]}}
