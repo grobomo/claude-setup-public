@@ -94,6 +94,10 @@ verdict-invalid   5m
   PAIN_VERDICTS_FILE
 idle-with-work    2m
   PAIN_IDLE_FILE
+planner-starved   5m
+  PAIN_PLANNER_FILE
+planner-raised    5m
+  PAIN_PLANNER_PAINS_FILE
 session-overrun   2m
   PAIN_PS_FILE
 guard-refused     5m
@@ -206,6 +210,8 @@ Producers (`producers/NAME`, see the section above): `producers/_comments.py` is
 - `producers/main-red`: red CI runs on main.
 - `producers/master-log`: master log seq runs, spool and merged-PR scores.
 - `producers/past-due`: hub deadlines.
+- `producers/planner-raised`: planner pain rows.
+- `producers/planner-starved`: workers waiting in p0-standby and the last planner post.
 - `producers/session-overrun`: process list of `claude` sessions.
 - `producers/state-mismatch`: board against hub tasks.
 - `producers/tool-crash`: a crashed tool, its exit code and log.
@@ -231,6 +237,8 @@ Sensors (`sensors/NAME`, exit 0 = pain gone; the first six are described above):
 - `sensors/main-red`: main is green.
 - `sensors/master-log-health`: the master log has no seq gap and no stuck spool.
 - `sensors/past-due`: no pending deadline past due.
+- `sensors/planner-raised`: the planner raised no pain lately (one case per key).
+- `sensors/planner-starved`: no worker starved in p0-standby while the planner stayed silent.
 - `sensors/producer-heartbeat`: the inputs writer is alive.
 - `sensors/predictor-drift`: the merged-PR predictor is not worse than naive for `days` scored days in a row (#3135).
 - `sensors/resource-oom`: memory is above the minimum.

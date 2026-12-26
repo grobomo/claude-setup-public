@@ -40,6 +40,8 @@ INPUT_FILES = {
     "idle-with-work": [("PAIN_IDLE_FILE", "idle-with-work", 120)],
     "main-red": [("PAIN_MAIN_RUNS_FILE", "main-red", 300)],
     "past-due": [("PAIN_DEADLINES_FILE", "past-due", 600)],
+    "planner-raised": [("PAIN_PLANNER_PAINS_FILE", "planner-raised", 300)],
+    "planner-starved": [("PAIN_PLANNER_FILE", "planner-starved", 300)],
     "session-overrun": [("PAIN_PS_FILE", "session-overrun", 120)],
     "state-mismatch": [("PAIN_BOARD_FILE", "state-mismatch-board", 300),
                        ("PAIN_HUB_TASKS_FILE", "state-mismatch-hub-tasks", 300)],

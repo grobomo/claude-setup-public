@@ -143,6 +143,7 @@ Scripts and data:
 - `retired-units.d/`: one file per retired unit, named OLD, one line `OLD NEW CARD` (#2050, #2568). OLD = a unit base name whose own .timer and .service the installer removes; NEW = the timer that runs that job now. Read by install-continuous-work.sh, install-worker-user-units.sh and tools/write-qa-notes.
 - `retire-units.sh`: `retire-units.sh DIR UNIT_DIR` disables and removes each unit listed in retired-units.d that is still installed, prints `OLD retired (#CARD)`, refuses bad names; tools/deploy-main runs it at every deploy (step 7g, #2574, decision 0195).
 - `fleet-busy-fact.py`: formats the fleet busy fact for the session facts.
+- `planner-facts.py`: formats the "Planner 24h" line of the session facts (card 3350 of #1728): P0 cards, adopted, delegate open, last tick; a missing file shows unknown.
 - `render-workers-slice.sh`: prints `claude-workers.slice`, sized from RAM.
 - `restart-claude-work.sh`: planned restart with a handoff.
 - `run-ci-health.sh`: runs the CI health jobs under one lock.

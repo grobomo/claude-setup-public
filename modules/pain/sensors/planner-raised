@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""Sensor planner_raised (card 3350 of #1728). Exit 0 = the planner raised no
+pain in the last PAIN_PLANNER_RAISED_WINDOW_MIN minutes (default 60).
+Reads PAIN_PLANNER_PAINS_FILE: planner-pains.jsonl rows {"t": EPOCH,
+"key": TEXT, "text": TEXT} (producers/planner-raised copies the newest
+rows). One case per key: a repeat key adds no case, because the key goes to
+pain-raise as --key (its idempotency key) and each key is raised once per
+run. Rows without a key or time are skipped; an empty file is clean.
+Read only unless PAIN_RAISE=1 (the detector run). Missing or unreadable
+file -> exit 1 (decision 0232: unknown). Arg 1 is ignored."""
+import json, os, subprocess, sys, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAIN_CMD = os.environ.get("PAIN_CMD") or os.path.join(HERE, "..", "..", "..", "tools", "pain-raise")
+
+try:
+    window = float(os.environ.get("PAIN_PLANNER_RAISED_WINDOW_MIN", "60")) * 60
+    now = time.time()
+    keys = {}
+    with open(os.environ["PAIN_PLANNER_PAINS_FILE"], encoding="utf-8", errors="replace") as f:
+        for ln in f:
+            try:
+                r = json.loads(ln)
+                t, k = r["t"], r["key"]
+            except (ValueError, KeyError, TypeError):
+                continue
+            if (isinstance(t, bool) or not isinstance(t, (int, float))
+                    or not isinstance(k, str) or not k or now - t > window):
+                continue
+            keys.setdefault(k, str(r.get("text") or "")[:300])
+except (KeyError, OSError, ValueError):
+    sys.exit(1)
+if not keys:
+    sys.exit(0)
+print(("planner raised %d pain key(s): %s" % (len(keys), " ".join(sorted(keys))))[:500])
+if os.environ.get("PAIN_RAISE") == "1":
+    for k, text in sorted(keys.items()):
+        try:
+            subprocess.run([PAIN_CMD, "--kind", "planner_raised", "--source", "planner",
+                            "--retry-s", "0", "--key", "planner-" + k, "--subject", k[:80],
+                            "--severity", "2", "--evidence", text or k],
+                           capture_output=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            pass
+sys.exit(1)

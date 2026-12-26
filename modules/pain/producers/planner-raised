@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""Producer for sensor planner-raised (card 3350 of #1728).
+Prints the newest 200 valid rows of planner-pains.jsonl (rows {"t", "key",
+"text"}) in the state dir ($PAIN_STATE_DIR, else $XDG_STATE_HOME/claude-setup,
+else ~/.local/state/claude-setup), text cut to 300 characters. Read only,
+writes no file. No such file: exit 3 (no source, unknown, decision 0232)."""
+import json, os, sys
+
+d = os.environ.get("PAIN_STATE_DIR") or os.path.join(
+    os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "claude-setup")
+p = os.path.join(d, "planner-pains.jsonl")
+if not os.path.isfile(p):
+    print("no planner-pains.jsonl", file=sys.stderr)
+    sys.exit(3)
+rows = []
+try:
+    with open(p, encoding="utf-8", errors="replace") as f:
+        for ln in f:
+            try:
+                r = json.loads(ln)
+                rows.append({"t": r["t"], "key": r["key"], "text": str(r.get("text") or "")[:300]})
+            except (ValueError, KeyError, TypeError, AttributeError):
+                pass
+except OSError:
+    sys.exit(1)
+for r in rows[-200:]:
+    print(json.dumps(r))
