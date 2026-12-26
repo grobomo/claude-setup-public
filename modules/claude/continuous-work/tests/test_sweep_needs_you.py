@@ -318,5 +318,41 @@ check("46 --list-strays names Queued and Now cards, moves none",
       moved == [] and "#51 in Queued" in out and "#52 in Now" in out
       and "#53" not in out and "#54" not in out and "#55" not in out
       and "#56" not in out)
+
+# #3146: a thread is re-read only when the issue's updated_at changed
+CP = os.path.join(T, "needs-you-thread-cache.json")
+UPD = {61: "a", 62: "a"}
+calls = []
+
+
+def gh3(path, *a, **k):
+    return [{**iss(n, f"w{n}"), "updated_at": u} for n, u in UPD.items()]
+
+
+def ic3(n):
+    calls.append(n)
+    return [{"body": "[claude] note"}]
+
+
+app.gh, app.issue_comments = gh3, ic3
+app.board = lambda full=False, raw=False: {n: "Waiting on user" for n in UPD}
+for f in (F, S, CP):
+    os.path.exists(f) and os.remove(f)
+moved.clear()
+sw.main([], app, 80000, mv, sy)
+check("47 run 1 reads each Waiting card once", sorted(calls) == [61, 62])
+calls.clear()
+sw.main([], app, 80000 + 900, mv, sy)
+check("48 run 2, same updated_at: 0 reads, same result",
+      calls == [] and sorted(moved) == [61, 62])
+calls.clear()
+UPD[62] = "b"
+sw.main([], app, 80000 + 1800, mv, sy)
+check("49 one changed updated_at: exactly 1 read", calls == [62])
+del UPD[61]
+sw.main([], app, 80000 + 2700, mv, sy)
+with open(CP, encoding="utf-8") as f:
+    cache = json.load(f)
+check("50 a closed issue drops out of the cache", list(cache) == ["62"])
 print("failed", fails)
 sys.exit(1 if fails else 0)

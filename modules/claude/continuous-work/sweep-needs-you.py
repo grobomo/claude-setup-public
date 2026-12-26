@@ -155,10 +155,23 @@ def test_prompt_open(app, bs):
     return p is not None and app.ask_rules.is_test_prompt(p.buttons)
 
 
+# #3146: {"N": {updated_at, bodies}} of comment bodies; main() loads and
+# saves it (needs-you-thread-cache.json). A thread is re-read only when
+# the issue's updated_at changed (a new comment changes it). None = off.
+THREADS = None
+
+
 def thread_bodies(app, i):
     """Every comment of issue dict i (newest first) plus its body, as
     open_asks reads a by-claude card."""
-    bs = [c.get("body") or "" for c in reversed(app.issue_comments(i["number"]))]
+    k, upd = str(i["number"]), i.get("updated_at")
+    hit = THREADS.get(k) if THREADS is not None and upd else None
+    if hit and hit.get("updated_at") == upd:
+        bs = list(hit["bodies"])
+    else:
+        bs = [c.get("body") or "" for c in reversed(app.issue_comments(i["number"]))]
+        if THREADS is not None and upd:
+            THREADS[k] = {"updated_at": upd, "bodies": bs}
     b = i.get("body") or ""
     if app.BY_CLAUDE in [lb.get("name") for lb in i.get("labels", [])]:
         b = b if app.is_claude(b) else "[claude] " + b
@@ -364,6 +377,15 @@ def main(argv, app=None, now=None, move=board_move, say=say_no_pending):
             state = json.load(f)
     except (OSError, ValueError):
         state = {}
+    global THREADS
+    cp = os.path.join(state_dir(), "needs-you-thread-cache.json")
+    try:
+        with open(cp, encoding="utf-8") as f:
+            THREADS = json.load(f)
+        if not isinstance(THREADS, dict):
+            THREADS = {}
+    except (OSError, ValueError):
+        THREADS = {}
     try:
         issues = open_issues(app)
         stale = waiting_no_ask(app, issues, app.board(full=True))
@@ -431,6 +453,9 @@ def main(argv, app=None, now=None, move=board_move, say=say_no_pending):
         save_flag(row)
     os.makedirs(state_dir(), exist_ok=True)
     write_atomic(sp, json.dumps(state) + "\n")
+    live = {str(i["number"]) for i in issues}  # closed issues drop out
+    write_atomic(cp, json.dumps({k: v for k, v in THREADS.items()
+                                 if k in live}) + "\n")
     return 0
 
 
