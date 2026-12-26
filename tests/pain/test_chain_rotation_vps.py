@@ -58,7 +58,8 @@ class T(unittest.TestCase):
         r = self.fresh()
         self.assertEqual((r.returncode, r.stdout.strip()),
                          (0, "fresh seq %d age 0 min" % N))
-        heads = open(self.copy + ".heads").read().splitlines()
+        with open(self.copy + ".heads") as f:
+            heads = f.read().splitlines()
         self.assertEqual(len(heads), N)
 
     def test_edited_sealed_line_is_refused(self):
@@ -79,8 +80,10 @@ class T(unittest.TestCase):
 
     def test_edited_copy_fails_the_check(self):
         self.assertEqual(self.push(self.src_lines()), (0, None))
-        txt = open(self.copy).read().replace('"seq":3', '"seq":9', 1)
-        open(self.copy, "w").write(txt)
+        with open(self.copy) as f:
+            txt = f.read().replace('"seq":3', '"seq":9', 1)
+        with open(self.copy, "w") as f:
+            f.write(txt)
         r = self.fresh()
         self.assertEqual(r.returncode, 1)
         self.assertIn("chain broken", r.stdout)
