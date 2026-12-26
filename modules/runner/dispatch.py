@@ -87,17 +87,20 @@ def free_account(state_dir, slots):
     used = set()
     d = os.path.join(state_dir, "running")
     for name in os.listdir(d) if os.path.isdir(d) else []:
-        try:
+        try:  # read and probe apart: a PermissionError from open() is not a live pid (#3288)
             with open(os.path.join(d, name)) as f:
                 parts = f.read().split()
-            os.kill(int(parts[0]), 0)
-            if len(parts) > 1:
-                used.add(parts[1])
-        except PermissionError:
-            if len(parts) > 1:
-                used.add(parts[1])
+            pid = int(parts[0])
         except (OSError, ValueError, IndexError):
-            pass  # dead or unreadable: it holds no account
+            continue  # unreadable or malformed: it holds no account
+        try:
+            os.kill(pid, 0)
+        except PermissionError:
+            pass  # alive, owned by another user (the run's account)
+        except OSError:
+            continue  # dead: it holds no account
+        if len(parts) > 1:
+            used.add(parts[1])
     for s in (slots or {}).get("slots", []):
         if s.get("host") == "local" and s.get("account") and s["account"] not in used:
             return s["account"]
