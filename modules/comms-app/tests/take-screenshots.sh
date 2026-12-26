@@ -58,7 +58,8 @@ printf '{"state":"%s","detail":"x"}' "$s" > "$STATE_DIR/stop-all.status"
 X
 chmod +x "$T/stopall"; export STOP_ALL_CMD=$T/stopall
 # #1508: fake gh toggles issues on and off; incremental reads never drop them, so read in full each time
-export OPEN_FULL_S=0 GH_MANY=$T/many GH_NEW=$T/new GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d POSTED=$T/posted SKETCH_REPO=p/q ALERTS_ISSUES=o/alerts#1,o/alerts#2
+printf '{"scores":{"safety":{"status":"ok","values":{"a_very_long_key_name_without_any_break_points_at_all":"value_value_value_value_value_value_value"}},"flow":{"status":"stale"}}}' > "$T/report.json"  # #3239
+export PAIN_REPORT_JSON=$T/report.json OPEN_FULL_S=0 GH_MANY=$T/many GH_NEW=$T/new GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d POSTED=$T/posted SKETCH_REPO=p/q ALERTS_ISSUES=o/alerts#1,o/alerts#2
 # #1037: fake-gh.py serves the o/alerts comments; unset = a false BROKEN.
 # #513: fixed schedule (no live systemd) around Mon 12 Jan 2026
 # 14:00 UTC (take-screenshots.py SCHED_FROM): a 1 min heartbeat

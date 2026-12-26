@@ -2264,6 +2264,16 @@ def shots(page, mode):
     if page.locator("#alerts li").count() != 50:
         fail("#1047 /alerts does not list 50 comments")
     snap("1047-alerts")
+    # #3239: Scores S1 at 390 px: four cards in order, no sideways scroll
+    page.set_viewport_size({"width": 390, "height": 700})
+    page.goto(base + "/scores")
+    ids = page.eval_on_selector_all("#scores section", "e=>e.map(x=>x.id)")
+    if ids != ["score-safety", "score-flow", "score-honesty", "score-cost"]:
+        fail(f"#3239 scores cards {ids}")
+    if page.evaluate("document.documentElement.scrollWidth>innerWidth"):
+        fail("#3239 /scores scrolls sideways at 390 px")
+    snap("3239-scores")
+    page.set_viewport_size({"width": PHONE_W, "height": PHONE_H})
     # #1011: plain words, and both tables fit 375 px with no sideways
     # scroll; the address column is hidden on a phone
     page.set_viewport_size({"width": PHONE_W, "height": 700})
