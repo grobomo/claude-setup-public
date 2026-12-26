@@ -1,7 +1,7 @@
 # Plan: pain canary, decoy plant, R6 audit watch and token file (#3184)
 <!-- Index: Plan: pain canary plant, R6 audit watch, token file (#3184) || sub-plan of phase 7, part of #1728 -->
 
-Status: planned, nothing built, no root step run. Parent: wiki/plans/pain-outside-scorer.md (layer 5, R1, R2, R6, phase 7). Built already: `modules/pain/scorer/canary_scan.py` (#3179) and the sensor `modules/pain/sensors/canary-touched` (#3180, PR open when this was written). Missing: the decoy, the token, the audit rule, and the tick step that feeds the sensor.
+Status: built, except the root steps; no root step has run. Parent: wiki/plans/pain-outside-scorer.md (layer 5, R1, R2, R6, phase 7). Built on main: the canary scan `modules/pain/scorer/canary_scan.py` (#3179), the sensor `modules/pain/sensors/canary-touched` (#3180), the rules draft (#3196), the unit wiring (#3197 and #3207), the tick step (#3201) and the installer (card C, #3213).
 
 ## What the canary does and does not do
 - Two signals, both only report (never zero a score; any agent could sabotage another by touching the decoy):
@@ -27,7 +27,7 @@ Status: planned, nothing built, no root step run. Parent: wiki/plans/pain-outsid
 - The file is not in the repo. The repo holds only the generator (installer, card C below), never a token or a filled-in decoy. A test uses a made-up token string.
 
 ## The token file
-- Where: `/etc/credstore/pain-scorer-canary`, owner root:root, mode 0600, in the same credstore dir as the GitHub token (R3). The unit loads it with `LoadCredential=pain-scorer-canary:/etc/credstore/pain-scorer-canary`, so only the scorer process sees it, as `$CREDENTIALS_DIRECTORY/pain-scorer-canary`. The main user cannot read it (the decoy copy of it is readable by design).
+- Where: `/etc/credstore/pain-scorer-canary`, owner root:root, mode 0600, in the same credstore dir as the GitHub token (R3). The unit loads it by name only, `LoadCredential=pain-scorer-canary` (#3207): systemd then searches its credstore dirs (`/etc/credstore/` among them), so a missing token does not stop the unit (an absolute path to a missing file would fail it with 243). Only the scorer process sees it, as `$CREDENTIALS_DIRECTORY/pain-scorer-canary`. The main user cannot read it (the decoy copy of it is readable by design).
 - Never in the repo, the chat, a PR body, a log line or a command line. canary_scan.py never prints it; the installer must not echo it or put it in argv.
 - Who creates it: the root installer (card C), once. Randomness: `openssl rand -hex 24` (48 hex chars, 192 bits, from the kernel CSPRNG), read in a pipe straight into the file, under `umask 077`. canary_scan.py needs at least 16 chars (`MIN_LEN`); the installer refuses a token under 32 chars. Re-run: if the file exists and is at least 32 chars, keep it (do not rotate, a changed token would blind the scan of old PR text and the decoy would no longer match). Rotation is a deliberate gsu step: delete the file and re-run the installer, then re-plant.
 - Leak after a hit: treat the old token as burnt, rotate, and note the rotation in the server changelog.
@@ -90,7 +90,7 @@ Pinned-steps route (decision 0069, wiki/plans/279-sudo-audit-install-plan.md pat
 
       python3 -m json.tool $D
 
-- Undo: `rm -f /home/MAINUSER/.pain-score.json /etc/credstore/pain-scorer-canary`. A tick without the token file then fails the scan closed (`canary scan failed`, pain raised): remove the unit's LoadCredential line first, or accept the pain until R6a is re-run.
+- Undo: `rm -f /home/MAINUSER/.pain-score.json /etc/credstore/pain-scorer-canary`. A tick without the token file then fails the scan closed (`canary scan failed`, pain raised): a missing token now fails only the scan, closed; the unit still starts. Leave the LoadCredential line in place; the pain stays until R6a is re-run.
 - Leaves the box: nothing.
 - Evidence for the server-changelog row: the two `stat` lines (no content), the installer SHA.
 
@@ -128,7 +128,8 @@ Pinned-steps route (decision 0069, wiki/plans/279-sudo-audit-install-plan.md pat
 - A (no root, tests only): `tick.py` canary step. Files: modules/pain/scorer/tick.py, tests/test_pain_tick_canary.sh (fixture JSON, a made-up token file in a temp dir, checks the scan line file, that a hit line is written, that a missing token writes `canary scan failed` and the chain line is still appended; mutation: drop the fail-closed branch). Does not touch the unit or tmpfiles.
 - B (no root): the rules draft. Files: modules/pain/scorer/pain-canary.rules (text above, MAINUSER placeholder, header "DRAFT, not installed"), tests/test_pain_canary_rules.sh (checks two `always,exit` rules, b64 and b32, each with the path, `perm=rwa`, `auid>=1000` and `auid!=unset`, key `pain-canary`, no `never` or `exe` line, ASCII; mutation: drop `auid!=unset`).
 - C (no root, tests with ROOT=temp dir, like install-pain-scorer.sh): the installer. Files: modules/pain/install-pain-canary.sh, tests/test_install_pain_canary.sh (modes, owner skipped under ROOT, token length, no token in output or argv, re-run keeps the token, symlink refused; mutation: print the token). Depends on B (copies its file).
-- D (no root): unit and tmpfiles wiring. Files: modules/pain/scorer/pain-scorer.service (add `LoadCredential=pain-scorer-canary:/etc/credstore/pain-scorer-canary` and `/run/pain-canary` in `ReadWritePaths`), modules/pain/scorer/pain-scorer.tmpfiles.conf (the `/run/pain-canary` line), tests/test_pain_canary_unit.sh. Run the existing install-pain-scorer tests after it (they check these two files). Land D with or before A is live.
+- D (no root): unit and tmpfiles wiring. Files: modules/pain/scorer/pain-scorer.service (add `LoadCredential=pain-scorer-canary` and `/run/pain-canary` in `ReadWritePaths`), modules/pain/scorer/pain-scorer.tmpfiles.conf (the `/run/pain-canary` line), tests/test_pain_canary_unit.sh. Run the existing install-pain-scorer tests after it (they check these two files). Land D with or before A is live.
+  Update 2026-12-25: the path form became the bare name in #3207.
 - E (no root, optional, later): sensor age check and paging. Files: modules/pain/sensors/canary-touched (mtime check), its test file only. After #3180 has merged.
 - F (gsu card, needs approval, one per step): R6a then R6b as `wiki/queue/N.steps` files with the pins above, each with its verify and undo copied in. Files: wiki/queue/N.steps (new). Only after A to D merged and R1 plus R2 are installed. Not a worker job; the manager queues it.
 - After F: a row each in the private server-changelog, and the phase 7 line of wiki/plans/pain-outside-scorer.md marked done (manager).
