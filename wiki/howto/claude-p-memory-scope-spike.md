@@ -16,7 +16,7 @@ env-only: sees=yes files=2
 settings-key: sees=no files=2
 ```
 
-So the answer, for that account only: setting `CLAUDE_ROLE`/`TASK_ID` alone does not separate memory (run 2 sees run 1's note); the `autoMemoryDirectory` settings key does. Worker accounts: no result yet. Run 2026-12-26, role worker, claude 2.1.332, `CLAUDE_CODE_OAUTH_TOKEN` not set: the check `tests/live/check-worker-memory-scope.sh` (#2780, #2781), run directly with bash, printed `skip: claude is not logged in` and exited 0. No run happened, so nothing is proven (same limit as #2717, wiki/howto/claude-p-run-caps.md).
+So the answer, for that account only: setting `CLAUDE_ROLE`/`TASK_ID` alone does not separate memory (run 2 sees run 1's note); the `autoMemoryDirectory` settings key does. Worker accounts: Run 2026-12-26, role worker, claude 2.1.332, in `bash -lc` (login shell, `CLAUDE_CODE_OAUTH_TOKEN` set there; a plain shell had it unset and the check skipped). `tests/live/check-worker-memory-scope.sh` (#2780, #2781) printed `control: sees=yes files=2`, `env-only: sees=no (default memory dir)`, `settings-key: sees=no files=0`, `ok: settings key keeps the marker out`; exit code 0 (#3263).
 
 An earlier run on a worker account (no login) printed `sees=unverified files=0` for both cases.
 
@@ -26,7 +26,7 @@ Claude Code docs, "How Claude remembers your project" (code.claude.com/docs/en/m
 
 ## Unproven
 
-- Whether the settings key works for the worker accounts: only the manager account has a measured result. The #2780 check has three runs (control, env-only, settings-key). It exits 2 (inconclusive) if the control run does not see the marker, 1 if settings-key sees it, 0 with `ok:` if it keeps it out. Closed by: a run of it under a logged-in worker account; the Phase 4 fallback (`ulimit -v` plus `timeout`) is needed only if it exits 1.
+- Whether the settings key works for the worker accounts: only the manager account has a measured result. The #2780 check has three runs (control, env-only, settings-key). It exits 2 (inconclusive) if the control run does not see the marker, 1 if settings-key sees it, 0 with `ok:` if it keeps it out. Closed 2026-12-26 (#3263): exit 0 under a logged-in worker account, so the fallback is not needed. It was to be closed by a run of it under a logged-in worker account; the Phase 4 fallback (`ulimit -v` plus `timeout`) is needed only if it exits 1.
 - Whether auto memory is written under `-p` at all.
 - Whether the key stops a run reading another dir by path (it only moves the default dir).
 
