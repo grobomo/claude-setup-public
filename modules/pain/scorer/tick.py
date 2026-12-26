@@ -9,7 +9,8 @@ PAIN_SCORER_PUSH_TIMEOUT seconds (default 60; unset, empty, not a
 number, nan, inf, zero, negative or too large (1e6 or more) also
 means 60, #3163).
 --rewards DIR (#3187): after a good append, publish DIR/score.json
-(mode 0640: seq, counts, ts of the new line) by temp file and rename,
+(mode 0640: seq, counts, ts of the new line, plus the four
+split_scores keys safety, flow, honesty, cost, #3198; never a total) by temp file and rename,
 so a reader never sees half a file. A broken chain writes nothing.
 Exit 0 ok; 1 chain broken (nothing appended); 2 no repo or no PR list;
 3 push failed or timed out (the local line stays); 4 rewards write
@@ -17,7 +18,7 @@ failed (the local line stays)."""
 import argparse, json, os, shlex, subprocess, sys, tempfile, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import count_github, pain_chain  # noqa: E402
+import count_github, pain_chain, split_scores  # noqa: E402
 
 DEFAULT_STATE = "/var/lib/pain-scorer"
 
@@ -81,7 +82,7 @@ def tick(state, counts, rewards=None):
     msg = "seq %d merged %d" % (seq, data["merged"])
     if rewards:
         try:
-            publish(rewards, data)
+            publish(rewards, dict(data, **split_scores.split(data)))
         except OSError as e:
             return 4, "%s; rewards write failed: %s (line kept)" % (
                 msg, type(e).__name__)
