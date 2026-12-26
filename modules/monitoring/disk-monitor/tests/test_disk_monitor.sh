@@ -390,11 +390,11 @@ check "critical, default cleanup: old scratch dir deleted (#2631)" \
   '[ ! -e "$CB/p/$CU" ] && echo "$out" | grep -q "cleanup started$"'
 
 # Retired units (#2618): cleanups.timer runs these jobs; their old
-# unit files must stay deleted. snapshot-disk-fill stays (workers).
+# unit files must stay deleted (snapshot-disk-fill too, #3326).
 check "retired check/scratch/podman unit files are gone (#2618)" \
-  '(for n in check-disk-usage clean-claude-scratch prune-podman-images; do for x in timer service; do [ ! -e "$D/$n.$x" ] || exit 1; done; done)'
-check "snapshot-disk-fill units kept for workers (#2618)" \
-  '[ -f "$D/snapshot-disk-fill.timer" ] && [ -f "$D/snapshot-disk-fill.service" ]'
+  '(for n in check-disk-usage clean-claude-scratch prune-podman-images snapshot-disk-fill; do for x in timer service; do [ ! -e "$D/$n.$x" ] || exit 1; done; done)'
+check "snapshot-disk-fill unit files and worker installer are gone (#3326)" \
+  '[ ! -e "$D/snapshot-disk-fill.timer" ] && [ ! -e "$D/snapshot-disk-fill.service" ] && [ ! -e "$D/install-worker-snapshot-timers.sh" ]'
 
 [ $fail = 0 ] && echo "all disk-monitor tests passed"
 exit $fail
