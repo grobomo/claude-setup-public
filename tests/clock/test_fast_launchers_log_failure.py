@@ -2,7 +2,7 @@
 """Each fast-lane launcher passes ExecStopPost=log-detached-result NAME to
 systemd-run, and a failed pass writes one job.failed line (#3281, part of
 #1728). Fake systemd-run and systemctl; no unit is started."""
-import glob, os, subprocess, tempfile, unittest
+import glob, os, shutil, subprocess, tempfile, unittest
 
 ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 FAST = os.path.join(ROOT, "modules", "clock", "user-jobs-fast.d")
@@ -23,6 +23,7 @@ SERVICE_RESULT=exit-code EXIT_STATUS=1 $stop
 class T(unittest.TestCase):
     def run_all(self, only=None):
         d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
         for n, body in (("run", FAKE_RUN), ("ctl", "#!/bin/sh\nexit 3\n")):
             p = os.path.join(d, n)
             open(p, "w").write(body)
