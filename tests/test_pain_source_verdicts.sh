@@ -1,0 +1,41 @@
+#!/bin/bash
+# #3140 (part of #1728): tools/list-review-verdicts feeds
+# producers/verdict-invalid. Fixture review dir, FILES_CMD stub.
+set -u
+root=$(cd "$(dirname "$0")/.." && pwd)
+T=$root/tools/list-review-verdicts P=$root/modules/pain/producers/verdict-invalid
+t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+fails=0
+ok() { echo "ok: $1"; }
+bad() { echo "FAIL: $1"; fails=$((fails+1)); }
+chk() { if [ "${@:3}" ]; then ok "$1"; else bad "$2"; fi; }
+r=$t/rev; mkdir -p "$r"
+printf 'x\nFixes:\n1. see tools/a.py and wiki/b.md\n' >"$r/pr-7-aaaaaaaaaaaa.md"
+printf 'old\n' >"$r/pr-7-bbbbbbbbbbbb.md"; touch -d '1 hour ago' "$r/pr-7-bbbbbbbbbbbb.md"
+printf 'blind\n' >"$r/pr-8-cccccccccccc.md"
+printf 'tools/a.py\ntests/t.sh\n' >"$t/files"
+export REVIEW_DIR=$r
+export FILES_CMD="sh $t/f.sh"
+printf 'if [ "$1" = 9 ]; then exit 1; fi; cat %s\n' "$t/files" >"$t/f.sh"
+out=$(PAIN_VERDICTS_CMD=$T "$P"); rc=$?
+chk "producer exit 0" "rc $rc" $rc = 0
+echo "$out" | python3 -I -c '
+import json,sys
+v={x["pr"]:x for x in json.load(sys.stdin)["verdicts"]}
+assert sorted(v)==[7,8],v
+assert v[7]["changed"]==["tools/a.py","tests/t.sh"]
+assert v[7]["looked"]==["tools/a.py","wiki/b.md"],v[7]["looked"]
+assert "see tools" in v[7]["text"] and "old" not in v[7]["text"]
+assert v[8]["looked"]==[]
+' && ok "shape and newest" || bad "shape: $out"
+out=$(env -u PAIN_VERDICTS_CMD "$P"); chk "default source" "default: $out" $? = 0
+printf 'x\n' >"$r/pr-9-dddddddddddd.md"
+out=$("$T" | python3 -I -c 'import json,sys;print(len(json.load(sys.stdin)["verdicts"]))')
+chk "unlistable PR skipped" "skip: $out" "$out" = 2
+"$T" extra 2>/dev/null; chk "usage exit 4" "usage" $? = 4
+# bad record: unreadable file -> 1
+mkdir "$r/pr-5-eeeeeeeeeeee.md"
+"$T" >/dev/null 2>&1; chk "bad record exit 1" "bad rc" $? = 1
+PAIN_VERDICTS_CMD=$T "$P" >/dev/null; chk "producer exit 1" "producer bad" $? = 1
+[ $fails = 0 ] && { echo "PASS test_pain_source_verdicts"; exit 0; }
+echo "$fails failed"; exit 1

@@ -4,15 +4,12 @@ JSON: {"verdicts": [{"pr", "changed", "looked", "text"}]}.
 Read only, timeout, writes no file. Source: PAIN_VERDICTS_CMD prints that
 object (recent review verdict records). It is checked for shape only; a blind
 verdict is the sensor's job to find, not ours to hide. PAIN_PRODUCER_TIMEOUT
-(20 s). Env unset -> exit 3 and one stderr line "no source: WHY": no file or command
-in this repo writes verdict records with changed/looked files (#3112), so
-there is no default to read. Failure or bad shape -> exit 1, no output."""
-import json, os, subprocess, sys
+(20 s). Env unset -> the default is tools/list-review-verdicts (#3140), which reads
+the review files. Failure or bad shape -> exit 1, no output."""
+import json, os, shlex, subprocess, sys
 
-c = os.environ.get("PAIN_VERDICTS_CMD")
-if not c:
-    sys.stderr.write("no source: PAIN_VERDICTS_CMD unset and no repo tool records review verdicts with changed/looked files\n")
-    sys.exit(3)
+c = os.environ.get("PAIN_VERDICTS_CMD") or shlex.quote(os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools", "list-review-verdicts"))
 try:
     r = subprocess.run(c, shell=True, capture_output=True, text=True, timeout=float(os.environ.get("PAIN_PRODUCER_TIMEOUT", "20")))
     if r.returncode:

@@ -28,7 +28,7 @@ Each line: file (pain kind it feeds): source; when (max age); output file under 
 - `unchecked-push` (unchecked_push): last 20 commits on main and their CI runs; every 5 min; `unchecked-push` (`PAIN_PUSHES_FILE`).
 - `unread-attachment` (unread_attachment): `PAIN_ATTACHMENTS_CMD` output plus the host clock (unset: exit 3, no repo source, #3112); every 5 min; `unread-attachment` (`PAIN_ATTACHMENTS_FILE`).
 - `unsaved-work` (unsaved_work): handoff and last-run mtimes (default `handoff.md` and `claude-work.log` in the state dir, env `PAIN_HANDOFF_SRC`/`PAIN_LAST_RUN_SRC` win, missing default: exit 3; #3112), as one object the writer splits; every 5 min; `unsaved-work-handoff` (`PAIN_HANDOFF_FILE`) and `unsaved-work-last-run` (`PAIN_LAST_RUN_FILE`).
-- `verdict-invalid` (verdict_invalid): `PAIN_VERDICTS_CMD` review verdict records, shape-checked (unset: exit 3, no repo source, #3112); every 5 min; `verdict-invalid` (`PAIN_VERDICTS_FILE`).
+- `verdict-invalid` (verdict_invalid): `PAIN_VERDICTS_CMD` review verdict records, shape-checked (unset: `tools/list-review-verdicts`, #3140); every 5 min; `verdict-invalid` (`PAIN_VERDICTS_FILE`).
 - `worker-pr-stale` (past_due, RCA 0032): open worker PRs from `gh pr list`; every 5 min; `worker-pr-stale` (`PAIN_PRS_FILE`).
 - `worker-unsaved` (unsaved_work, RCA 0028): last 2000 lines of the router journal `claude-work.log`; every 5 min; `worker-unsaved` (`PAIN_JOURNAL_FILE`).
 - `_comments.py`: not a producer. Shared filter of `bad-post` and `duplicate-post`, so full comment bodies never leave the script.

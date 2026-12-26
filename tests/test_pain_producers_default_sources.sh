@@ -76,12 +76,15 @@ rm "$h/claude-setup/handoff.md"
 err=$(XDG_STATE_HOME=$h "$P/unsaved-work" 2>&1 >/dev/null); rc=$?
 chk "unsaved no source exit 3" "unsaved rc $rc" $rc = 3
 case $err in "no source: "*) [ "$(echo "$err" | wc -l)" = 1 ] && ok "one stderr line" || bad "lines: $err";; *) bad "stderr: $err";; esac
-for p in verdict-invalid unread-attachment state-mismatch; do
-  err=$(env -u PAIN_VERDICTS_CMD -u PAIN_ATTACHMENTS_CMD -u PAIN_HUB_TASKS_CMD "$P/$p" 2>&1 >/dev/null); rc=$?
+for p in unread-attachment state-mismatch; do
+  err=$(env -u PAIN_ATTACHMENTS_CMD -u PAIN_HUB_TASKS_CMD "$P/$p" 2>&1 >/dev/null); rc=$?
   chk "$p no source exit 3" "$p rc $rc" $rc = 3
   case $err in "no source: "*) [ "$(echo "$err" | wc -l)" = 1 ] && ok "$p one stderr line" || bad "$p lines";; *) bad "$p stderr: $err";; esac
 done
 out=$(PAIN_VERDICTS_CMD='echo {\"verdicts\":[]}' "$P/verdict-invalid"); chk "verdict env used" "verdict env: $out" "$out" = '{"verdicts": []}'
+
+# #3140: verdict-invalid defaults to tools/list-review-verdicts
+out=$(env -u PAIN_VERDICTS_CMD REVIEW_DIR=$t/norev "$P/verdict-invalid"); chk "verdict default tool" "verdict default: $out" "$out" = '{"verdicts": []}'
 
 [ $fails = 0 ] && { echo "PASS test_pain_producers_default_sources"; exit 0; }
 echo "$fails failed"; exit 1
