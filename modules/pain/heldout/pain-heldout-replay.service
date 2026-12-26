@@ -20,4 +20,4 @@ Description=claude-setup pain held-out replay (weekly)
 [Service]
 Type=oneshot
 StandardOutput=null
-ExecStart=/usr/bin/python3 -I /opt/claude-setup/modules/pain/heldout/replay_heldout.py --runner systemd-run /var/lib/pain-scorer/heldout/active /opt/claude-setup/modules/pain/sensors
+ExecStart=/usr/bin/python3 -I /opt/claude-setup/modules/pain/heldout/replay_heldout.py --runner systemd-run --result /var/lib/pain-scorer/heldout/result.json /var/lib/pain-scorer/heldout/active /opt/claude-setup/modules/pain/sensors

@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 """Replay held-out scenarios against sensors; print only counts (#3182).
 
-usage: python3 -I replay_heldout.py [--runner fork|systemd-run] SCENARIO_DIR SENSOR_DIR
+usage: python3 -I replay_heldout.py [--runner fork|systemd-run] [--result FILE] SCENARIO_DIR SENSOR_DIR
+--result FILE (#3247): also write {week, pass, fail, retired, rejected}
+(integers, week = ISO week text) to FILE through a temp file and a
+rename, mode 0600, for the scorer tick (split_scores.heldout). retired and
+rejected count the files in the retired/ and rejected/ dirs next to
+SCENARIO_DIR (the store, plan section 3). No names ever go in it.
 --runner (#3212): "fork" (default) runs the sensor as a plain child; the
 tests use it. "systemd-run" runs each sensor in its own sandboxed
 transient unit (SANDBOX below; plan wiki/plans/pain-heldout-weekly.md
@@ -12,7 +17,7 @@ scenario name, content or sensor output (no-leak rule). Exit 0 no failure,
 1 any failure, 2 usage, missing dir or no .json scenario file (prints
 'no scenarios': an empty set is not a pass, #3202). Read only.
 """
-import json, os, subprocess, sys
+import datetime, json, os, subprocess, sys, tempfile
 
 TIMEOUT_S = 10
 # The -p properties of the plan, section 4. Keep in step with
@@ -68,10 +73,42 @@ def run(scenario_dir, sensor_dir, runner="fork"):
     return passed, failed
 
 
+def _count(d):
+    try:
+        return len(os.listdir(d))
+    except OSError:
+        return 0
+
+
+def write_result(path, scenario_dir, passed, failed, today=None):
+    """Write the week's numbers atomically: temp file in the same dir, rename."""
+    iso = (today or datetime.date.today()).isocalendar()
+    store = os.path.dirname(os.path.abspath(scenario_dir))
+    data = {"week": "%d-W%02d" % (iso[0], iso[1]), "pass": passed,
+            "fail": failed, "retired": _count(os.path.join(store, "retired")),
+            "rejected": _count(os.path.join(store, "rejected"))}
+    fd, tmp = tempfile.mkstemp(prefix=".result.", dir=os.path.dirname(os.path.abspath(path)))
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(data, f)
+            f.write("\n")
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+
+
 def main(argv):
-    runner = "fork"
-    if len(argv) == 5 and argv[1] == "--runner" and argv[2] in ("fork", "systemd-run"):
-        runner = argv[2]
+    runner, result = "fork", None
+    argv = list(argv)
+    while len(argv) > 3 and argv[1] in ("--runner", "--result"):
+        if argv[1] == "--runner":
+            if argv[2] not in ("fork", "systemd-run"):
+                break
+            runner = argv[2]
+        else:
+            result = argv[2]
         argv = argv[:1] + argv[3:]
     if len(argv) != 3 or not os.path.isdir(argv[1]) or not os.path.isdir(argv[2]):
         print("usage: replay_heldout.py [--runner fork|systemd-run] SCENARIO_DIR SENSOR_DIR")
@@ -81,6 +118,12 @@ def main(argv):
         return 2
     p, f = run(argv[1], argv[2], runner)
     print("passed %d failed %d" % (p, f))
+    if result:
+        try:
+            write_result(result, argv[1], p, f)
+        except OSError:
+            print("cannot write result")
+            return 2
     return 1 if f else 0
 
 
