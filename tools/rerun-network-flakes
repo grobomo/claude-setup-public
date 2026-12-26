@@ -28,7 +28,7 @@ It is rerun (--failed) only when a cancelled job's annotations say
 has no timeout value, the annotation is GitHub's own word) and
 run_attempt < 3: prints "rerun: ... (timeout JOB)". Cancelled by
 hand or otherwise: "skip: cancelled, not a timeout".
-A failing "gh run view --log-failed" for one run prints
+A failing log fetch (gh, --log-failed) for one run prints
 "skip: gh: ..." for it, does not cache it and goes on with the
 next run. Exit 0 ok, 1 gh failed (runs list), 2 usage.
 """
