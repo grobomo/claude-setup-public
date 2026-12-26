@@ -8,9 +8,13 @@ CMD (split like a shell, run without one) on stdin; timeout
 PAIN_SCORER_PUSH_TIMEOUT seconds (default 60; unset, empty, not a
 number, nan, inf, zero, negative or too large (1e6 or more) also
 means 60, #3163).
+--rewards DIR (#3187): after a good append, publish DIR/score.json
+(mode 0640: seq, counts, ts of the new line) by temp file and rename,
+so a reader never sees half a file. A broken chain writes nothing.
 Exit 0 ok; 1 chain broken (nothing appended); 2 no repo or no PR list;
-3 push failed or timed out (the local line stays)."""
-import argparse, json, os, shlex, subprocess, sys, time
+3 push failed or timed out (the local line stays); 4 rewards write
+failed (the local line stays)."""
+import argparse, json, os, shlex, subprocess, sys, tempfile, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import count_github, pain_chain  # noqa: E402
@@ -49,7 +53,22 @@ def count_repo(repo):
     return {"merged": merged, "reverted": reverted}
 
 
-def tick(state, counts):
+def publish(rewards, data):
+    """Write rewards/score.json (0640) via temp file in the same dir + rename."""
+    fd, tmp = tempfile.mkstemp(dir=rewards, prefix=".score.json.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            os.fchmod(f.fileno(), 0o640)
+            json.dump(data, f, sort_keys=True)
+            f.write("\n")
+        os.rename(tmp, os.path.join(rewards, "score.json"))
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+
+
+def tick(state, counts, rewards=None):
     """Append one line; return (exit_code, message)."""
     chain = os.path.join(state, "chain.log")
     ok, bad = pain_chain.verify(chain)
@@ -60,6 +79,12 @@ def tick(state, counts):
                 ts=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
     line = pain_chain.append(chain, data)
     msg = "seq %d merged %d" % (seq, data["merged"])
+    if rewards:
+        try:
+            publish(rewards, data)
+        except OSError as e:
+            return 4, "%s; rewards write failed: %s (line kept)" % (
+                msg, type(e).__name__)
     cmd = os.environ.get("PAIN_SCORER_PUSH")
     if cmd:
         err = push(cmd, line)
@@ -93,6 +118,7 @@ def push(cmd, line):
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--state", default=DEFAULT_STATE)
+    ap.add_argument("--rewards")
     ap.add_argument("--prs")
     ap.add_argument("--repo")
     a = ap.parse_args(argv)
@@ -105,7 +131,7 @@ def main(argv=None):
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         print("tick: no PR list: %s" % type(e).__name__, file=sys.stderr)
         return 2
-    code, msg = tick(a.state, counts)
+    code, msg = tick(a.state, counts, a.rewards)
     print(msg, file=sys.stderr if code else sys.stdout)
     return code
 

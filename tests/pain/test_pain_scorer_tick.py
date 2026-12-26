@@ -51,6 +51,41 @@ class T(unittest.TestCase):
         self.assertFalse(os.path.exists(self.chain))
 
 
+class R(T):
+    """--rewards DIR (#3187): score.json by temp file and rename."""
+    def setUp(self):
+        super().setUp()
+        self.rw = os.path.join(self.d, "rw")
+        os.mkdir(self.rw)
+
+    def run_tick(self):
+        return subprocess.run([sys.executable, "-I", TICK, "--state", self.d,
+                               "--prs", self.prs, "--rewards", self.rw],
+                              capture_output=True, text=True)
+
+    def test_score_json(self):
+        self.assertEqual(self.run_tick().returncode, 0)
+        self.run_tick()
+        p = os.path.join(self.rw, "score.json")
+        j = json.load(open(p))
+        self.assertEqual((j["seq"], j["merged"], j["reverted"]), (2, 2, 1))
+        self.assertEqual(j["ts"], self.lines()[-1]["data"]["ts"])
+        self.assertEqual(os.stat(p).st_mode & 0o777, 0o640)
+        self.assertEqual(os.listdir(self.rw), ["score.json"])
+
+    def test_broken_chain_writes_nothing(self):
+        T.run_tick(self); T.run_tick(self)
+        t = open(self.chain).read().replace('"merged":2', '"merged":9', 1)
+        open(self.chain, "w").write(t)
+        self.assertEqual(self.run_tick().returncode, 1)
+        self.assertEqual(os.listdir(self.rw), [])
+
+    def test_unwritable_dir_exits_4_keeps_line(self):
+        os.rmdir(self.rw)
+        self.assertEqual(self.run_tick().returncode, 4)
+        self.assertEqual(len(self.lines()), 1)
+
+
 class P(unittest.TestCase):
     """PAIN_SCORER_PUSH (#3160): new line piped to CMD; failure exits 3."""
     def setUp(self):
