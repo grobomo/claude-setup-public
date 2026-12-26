@@ -12,6 +12,9 @@ The dispatcher (step 4) claims the lease and starts this. It:
  3b --account: claude starts through tools/as-worker as that account;
    env goes as arguments, no hub socket reaches it (run-task, on the
    manager account, makes every hub call); limit prlimit --as + timeout;
+ 3c MR (#1728): a reporter task whose payload name is a kind-code entry of
+   modules/phase5/report-tasks.json runs that tools/ script under timeout,
+   no claude, no brief, no --account; exit 0 = done, else blocked;
  4 heartbeats while it lives (heartbeat.py) and kills its own run when
    the hub says "lease gone" or no heartbeat worked for one lease TTL
    (the self-fence, on this host's monotonic clock);
@@ -248,6 +251,102 @@ def gather_brief(a, role, hub):
         "journal": ents})
 
 
+REPORT_TASKS = os.path.join(REPO_ROOT, "modules", "phase5", "report-tasks.json")
+REPORT_PATH = "%s/.local/bin:/usr/local/bin:/usr/bin:/bin"  # as clock user-jobs.d/qa-notes
+
+
+def report_entry(hub, a):
+    """MR (#1728): (entry, None) for a reporter task, else (None, None)
+    (the claude path). Only the payload NAME is used, looked up in the
+    repo's own report-tasks.json; a ref or path in the payload is never read.
+    A reporter task with an unknown name gives (None, reason)."""
+    if a.role != "reporter":
+        return None, None
+    st, task = hub("GET", "/tasks/" + a.task)
+    if st != 200:
+        return None, None  # the claude path reports the hub problem
+    name = ((task or {}).get("payload") or {}).get("name")
+    try:
+        with open(REPORT_TASKS) as f:
+            reports = json.load(f)["reports"]
+    except (OSError, ValueError, KeyError):
+        return None, "cannot read report-tasks.json"
+    ent = next((r for r in reports if r.get("name") == name), None)
+    if ent is None:
+        return None, "unknown report name %r" % (name,)
+    if ent.get("kind") != "code":
+        return None, None
+    root = os.path.realpath(REPO_ROOT)
+    path = os.path.normpath(os.path.join(root, str(ent.get("ref") or "")))
+    if not path.startswith(os.path.join(root, "tools") + os.sep) \
+            or os.path.realpath(path) != path or not os.path.isfile(path):
+        return None, "bad ref %r (need a regular file under tools/)" % ent.get("ref")
+    return dict(ent, abs=path), None
+
+
+def run_code_report(a, role, hub, ent, run):
+    """MR (#1728): run the listed script, no model. 0 done; else blocked."""
+    run_id = "r-" + uuid.uuid4().hex[:12]
+    ttl = a.ttl or role["lease_ttl_s"]
+    try:
+        os.makedirs(a.run_dir)
+    except OSError as e:
+        print("run-task: no RUN_DIR, run not started: %s" % e, file=sys.stderr)
+        return 2
+    if a.account:
+        print("run-task: report %s is code-only: --account %s ignored" % (
+            ent["name"], a.account), file=sys.stderr)
+    env = dict(os.environ, PATH=REPORT_PATH % os.path.expanduser("~"))
+    argv = ["timeout", "--kill-after=%d" % role["kill_after_s"],
+            str(role["time_limit_s"]), ent["abs"]]
+    errf = open(os.path.join(a.run_dir, "stderr.log"), "w+")  # plain-write: run log
+    outf = open(os.path.join(a.run_dir, "stdout.log"), "w")  # plain-write: run log
+    p = subprocess.Popen(argv, cwd=REPO_ROOT, env=env, stdout=outf, stderr=errf,
+                         start_new_session=True)
+    run.update(subject="%s:%s" % (a.role, a.task), id=run_id)
+    mlog("job.started", run["subject"], "run %s started" % run_id)
+    hb = heartbeat.Heartbeat(a.sock, a.token, a.lease, a.task, ttl, a.run_dir,
+                             every=a.heartbeat_every)
+    hb.start()
+    reason = None
+    while p.poll() is None:
+        if hb.lease_gone:
+            reason = "lease gone"
+        elif hb.silent_for() > ttl:
+            reason = "self-fence: no heartbeat for %ds" % ttl
+        if reason:
+            stop_run(p)
+            break
+        time.sleep(POLL)
+    hb.stop()
+    code = p.returncode if p.returncode >= 0 else 128 - p.returncode
+    errf.seek(0)
+    tail = errf.read()[-400:]
+    errf.close()
+    outf.close()
+    if reason is None and code != 0:
+        reason = "exit %d: %s" % (code, tail)
+    run["reason"] = reason
+    try:
+        if reason is None:
+            rc, _ = outcome.finish(hub, role, a.task, a.lease, run_id, {
+                "status": "done", "summary": "report %s done" % ent["name"]})
+            if rc:
+                return rc
+        else:
+            print("run-task: run %s failed: %s" % (run_id, reason), file=sys.stderr)
+            if not hb.lease_gone:
+                outcome.finish(hub, role, a.task, a.lease, run_id, {
+                    "status": "blocked",
+                    "summary": "report %s failed, %s" % (ent["name"], reason)})
+            return 1
+    except OSError as e:
+        print("run-task: hub down at the end, the lease will expire: %s" % e, file=sys.stderr)
+        return 1
+    print(json.dumps({"run_id": run_id, "status": "done"}))
+    return 0
+
+
 def kill_group(p, sig):
     try:
         os.killpg(p.pid, sig)
@@ -289,6 +388,21 @@ def run_once(argv, run):
     a = ap.parse_args(argv)
     if not a.role.isalnum():
         ap.error("--role must be a plain name")
+    def hub(method, path, body=None):
+        return heartbeat.call(a.sock, method, path, body, a.token)
+
+    ent, bad = report_entry(hub, a)  # MR (#1728): code-only reports need no claude
+    if bad:
+        print("run-task: run not started: %s" % bad, file=sys.stderr)
+        try:
+            hub("POST", "/journal", {"task": a.task, "type": "run_event", "body": {
+                "outcome": "not started", "reason": bad}})
+            hub("POST", "/leases/%s/release" % a.lease, {})
+        except OSError:
+            pass
+        return 2
+    if ent:
+        return run_code_report(a, load_role(a.roles_dir, a.role), hub, ent, run)
     problem = cli_version_problem()
     if problem:
         print("run-task: run not started: %s" % problem, file=sys.stderr)
@@ -296,9 +410,6 @@ def run_once(argv, run):
     role = load_role(a.roles_dir, a.role)
     ttl = a.ttl or role["lease_ttl_s"]
     run_id = "r-" + uuid.uuid4().hex[:12]
-
-    def hub(method, path, body=None):
-        return heartbeat.call(a.sock, method, path, body, a.token)
 
     try:
         os.makedirs(a.run_dir)
