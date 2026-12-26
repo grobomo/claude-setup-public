@@ -89,22 +89,5 @@ python3 -I -c "import importlib.util as u;s=u.spec_from_file_location('c','$D/ch
 check "card names a snapshot per account" \
   '[ "$(grep -c "snapshot-2.txt" "$CARD_OUT")" = 2 ]'
 check "card mentions unaccounted line" 'grep -q unaccounted "$CARD_OUT"'
-# installer: fake as-worker records its calls
-cat > "$T/asw" <<'E2'
-#!/bin/sh
-cat > /dev/null
-echo "$1" >> "$ASW_LOG"
-[ "$1" = bad ] && exit 1
-exit 0
-E2
-chmod +x "$T/asw"
-export ASW_LOG="$T/asw.log" AS_WORKER="$T/asw"
-IN="$D/install-worker-snapshot-timers.sh"
-out=$("$IN" w1 bad w2); rc=$?
-check "installer: one call per account" '[ "$(wc -l < "$ASW_LOG")" = 3 ]'
-check "installer: failure reported, others done, exit 1" \
-  '[ $rc = 1 ] && echo "$out" | grep -q "FAIL bad" && echo "$out" | grep -q "ok   w2"'
-check "installer --dry-run calls nothing" \
-  '[ "$("$IN" --dry-run w1 | wc -l)" = 1 ] && [ "$(wc -l < "$ASW_LOG")" = 3 ]'
 [ $fail = 0 ] && echo "all snapshot tests passed"
 exit $fail

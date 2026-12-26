@@ -9,8 +9,7 @@ dirs, plus the top 10 processes by size of open regular files.
 Also the running user's own home (depth 2, minus ~/.cache: it has
 its own section) (#2450). Only what the user can read is listed. Keeps the newest 20 files.
 "unaccounted: N MB" = df used minus the readable `du -xs` of the
-path (#1221): what this account could not see. Run the same timer
-under each worker account (install-worker-snapshot-timers.sh).
+path (#1221): what this account could not see. Run by cleanups.timer.
 Env for tests: DISK_DF, DISK_DU, DISK_DU_TOTAL, DISK_NOW, SNAP_PROC,
 SNAP_ROOTS, SNAP_HOME.
 """
