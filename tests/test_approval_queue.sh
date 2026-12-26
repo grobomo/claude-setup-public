@@ -35,7 +35,8 @@ export REPO_DIR=$R REF=origin/main BOARD_CMD=$T/board SECRETARY_CMD=$T/sec
 printf '#!/bin/sh\necho "board $*" >> %s/calls\n' "$T" > "$T/board"
 # #2874: the fake answers open-ask: prints $T/openask if that file exists
 printf '#!/bin/sh\nif [ "$1" = open-ask ]; then cat %s/openask 2>/dev/null; exit 0; fi\necho "say $*" | tr "\\n" " " >> %s/calls; echo >> %s/calls\n' "$T" "$T" "$T" > "$T/sec"
-printf '#!/bin/sh\necho "gh $*" >> %s/calls\n[ "$1 $2" = "pr list" ] && echo "[]"\nexit 0\n' "$T" > "$T/gh"
+# #3274: `gh api .../issues/N` prints the labels in $T/labels.N, if any
+printf '#!/bin/sh\necho "gh $*" >> %s/calls\n[ "$1 $2" = "pr list" ] && echo "[]"\ncase "$1 $2" in "api repos/"*/issues/[0-9]*) cat "%s/labels.${2##*/}" 2>/dev/null;; esac\nexit 0\n' "$T" "$T" > "$T/gh"
 chmod +x "$T/board" "$T/sec" "$T/gh"; export GH=$T/gh
 export REPO=OWNER/NAME  # CI has no board.env (#775)
 
@@ -365,6 +366,17 @@ rm -rf "$T/run3"; mkdir -p "$T/run3"; : > "$T/run3/run.log"; cp "$T/plan40.md" "
 ( . "$T/lib.sh"; run_steps "$T/run3" ) > /dev/null 2>&1
 : > "$T/calls"; $Q after "$T/plan40.md" "$T/run3/run.log" >/dev/null
 t "60 after: s1 and s3 ran, s2 not; card to Queued, note names step 2, N.steps kept" 'grep -q "good ran s1" "$T/run3/run.log" && grep -q "good ran s3" "$T/run3/run.log" && ! grep -q "ran s2" "$T/run3/run.log" && grep -q "board move 40 Queued" "$T/calls" && grep -q "Step 2 was denied" "$T/calls" && ! grep -q "^gh pr create" "$T/calls"'
+# #3274 (card LT, #1728): a full pass of a manager card -> Verify
+echo manager > "$T/labels.40"
+: > "$T/calls"; $Q after "$T/plan40.md" "$T/run3/run.log" >/dev/null
+t "60b partial pass, manager label: still Queued, no verify" 'grep -q "^board move 40 Queued" "$T/calls" && ! grep -q "^board verify 40" "$T/calls"'
+rm -f "$T/labels.40"; echo manager > "$T/labels.10"
+: > "$T/calls"; $Q after "$T/run/plan.md" "$T/run/run.log" >/dev/null
+t "60c full pass, manager label: Verify --no-test, not Queued" 'grep -q "^board move 10 Verify" "$T/calls" && grep -qx "board verify 10 --no-test gsu steps passed in run run" "$T/calls" && ! grep -q "^board move 10 Queued" "$T/calls"'
+t "60d full pass, no label: Queued as before" 'grep -q "^board move 12 Queued" "$T/calls" && ! grep -q "^board verify 12" "$T/calls"'
+: > "$T/calls"; CUTOVER_CMD=$T/cut $Q after "$T/run/plan.md" "$T/run/run.log" >/dev/null
+t "60e switch new, manager label: clear-hold, no verify" 'grep -q "^cutover clear-hold 10" "$T/calls" && ! grep -q "^board" "$T/calls"'
+rm -f "$T/labels.10"
 # #2483: "# needs: N" skips a card whose prerequisite did not pass in the run
 printf '# A fails\n%s a70\n%s b70\n' "$T/bin/good" "$T/bin/bad" > "$R/wiki/queue/70.steps"
 printf '# B needs A\n# needs: 70\n%s b71\n' "$T/bin/good" > "$R/wiki/queue/71.steps"
