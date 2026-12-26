@@ -1,0 +1,7 @@
+#!/bin/bash
+# run-phase5-review-new-tick: one tick of review under new (card 3338, #1728).
+# Does nothing unless `tools/cutover is-new review`.
+# Env: HUB_SOCKET, PHASE5_PR_REPO.
+here=$(dirname "$(readlink -f "$0")")
+"$here/cutover" is-new review || exit 0
+exec python3 -I "$here/../modules/phase5/review_new_tick.py"
