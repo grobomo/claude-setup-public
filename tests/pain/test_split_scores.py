@@ -51,6 +51,36 @@ class Split(unittest.TestCase):
         self.assertEqual(s, {k: {} for k in FOUR})
 
 
+class Heldout(unittest.TestCase):
+    def setUp(self):
+        self.t = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.t, True)
+        self.f = os.path.join(self.t, "result.json")
+
+    def put(self, raw):
+        open(self.f, "w").write(raw)
+        return mod.heldout(self.f)
+
+    def test_counts(self):
+        h = self.put(json.dumps({"week": "2026-W52", "pass": 5, "fail": 1,
+                                 "retired": 2, "rejected": 0, "x": 9}))
+        self.assertEqual(h, {"week": "2026-W52", "pass": 5, "fail": 1,
+                             "retired": 2, "rejected": 0})
+
+    def test_missing_is_stale_not_zero(self):
+        h = mod.heldout(os.path.join(self.t, "none.json"))
+        self.assertEqual(h, {"heldout_stale": True})
+
+    def test_bad_is_stale(self):
+        for raw in ("{nope", "[1]", '{"pass": 1}',
+                    '{"pass": 1, "fail": -1, "retired": 0, "rejected": 0}'):
+            self.assertEqual(self.put(raw), {"heldout_stale": True}, raw)
+
+    def test_split_never_reads_heldout(self):
+        s = mod.split(dict(FULL, **{"pass": 7, "fail": 7}))
+        self.assertEqual(s, mod.split(FULL))
+
+
 class Cli(unittest.TestCase):
     def setUp(self):
         self.t = tempfile.mkdtemp()

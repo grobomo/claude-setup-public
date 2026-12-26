@@ -1,0 +1,66 @@
+#!/usr/bin/python3 -I
+"""Split a one-file chain copy into segments (#3214, part of #1728).
+
+usage: split-chain-copy COPY DIR
+Resync after the local chain is lost: COPY is the VPS file. A new
+segment starts at each line whose data has a "segment" field. Writes
+DIR/chain-0001.log, chain-0002.log, ... byte for byte (never from
+genesis). DIR is created if missing; an existing non-empty DIR is
+refused. The "segment" value must be the next number, else refuse.
+Exit 0 ok. Exit 1 refused (DIR not empty, bad boundary, empty COPY).
+Exit 2 usage error or COPY missing. Check with: verify-pain-chain DIR
+"""
+import json, os, sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+import pain_chain  # noqa: E402
+
+
+def boundary(line):
+    """The segment number if this line starts a segment, else None."""
+    try:
+        seg = json.loads(line)["data"]["segment"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return seg if isinstance(seg, int) and not isinstance(seg, bool) else None
+
+
+def main(argv):
+    if len(argv) != 3 or argv[1] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 2
+    copy, d = argv[1], argv[2]
+    if not os.path.isfile(copy):
+        print("split-chain-copy: no such file: " + copy, file=sys.stderr)
+        return 2
+    if os.path.exists(d) and (not os.path.isdir(d) or os.listdir(d)):
+        print("split-chain-copy: target not empty: " + d, file=sys.stderr)
+        return 1
+    with open(copy, "rb") as f:
+        lines = f.read().splitlines(keepends=True)
+    segs = [[]]
+    for raw in lines:
+        seg = boundary(raw.decode("utf-8", "replace"))
+        if seg is not None and segs[-1]:
+            if seg != len(segs) + 1:
+                print("split-chain-copy: segment %r where %d expected"
+                      % (seg, len(segs) + 1), file=sys.stderr)
+                return 1
+            segs.append([])
+        segs[-1].append(raw)
+    if not lines:
+        print("split-chain-copy: empty copy: " + copy, file=sys.stderr)
+        return 1
+    os.makedirs(d, exist_ok=True)
+    for n, part in enumerate(segs, 1):
+        fd = os.open(os.path.join(d, pain_chain.seg_name(n)),
+                     os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o640)
+        with os.fdopen(fd, "wb") as f:
+            f.write(b"".join(part))
+    print("split into %d segments" % len(segs))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

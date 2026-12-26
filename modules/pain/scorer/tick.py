@@ -10,7 +10,10 @@ number, nan, inf, zero, negative or too large (1e6 or more) also
 means 60, #3163).
 --rewards DIR (#3187): after a good append, publish DIR/score.json
 (mode 0640: seq, counts, ts of the new line, plus the four
-split_scores keys safety, flow, honesty, cost, #3198; never a total) by temp file and rename,
+split_scores keys safety, flow, honesty, cost, #3198; never a total;
+plus "heldout" from --heldout FILE, default
+/var/lib/pain-scorer/heldout/result.json, #3216: its own score, never
+summed, {"heldout_stale": true} when the file is missing or bad) by temp file and rename,
 so a reader never sees half a file. A broken chain writes nothing.
 --canary DIR (#3201): after the tick, scan PR text for the canary
 token (canary_scan.py; token file --canary-token, default
@@ -31,6 +34,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import count_github, pain_chain, split_scores  # noqa: E402
 
 DEFAULT_STATE = "/var/lib/pain-scorer"
+DEFAULT_HELDOUT = os.path.join(DEFAULT_STATE, "heldout", "result.json")
 
 
 def gh_search(repo, extra, page, per_page, env):
@@ -79,7 +83,7 @@ def publish(rewards, data):
         raise
 
 
-def tick(state, counts, rewards=None):
+def tick(state, counts, rewards=None, heldout=DEFAULT_HELDOUT):
     """Append one line; return (exit_code, message)."""
     chain = os.path.join(state, "chain.log")
     ok, bad = pain_chain.verify(chain)
@@ -92,7 +96,8 @@ def tick(state, counts, rewards=None):
     msg = "seq %d merged %d" % (seq, data["merged"])
     if rewards:
         try:
-            publish(rewards, dict(data, **split_scores.split(data)))
+            publish(rewards, dict(data, heldout=split_scores.heldout(heldout),
+                                 **split_scores.split(data)))
         except OSError as e:
             return 4, "%s; rewards write failed: %s (line kept)" % (
                 msg, type(e).__name__)
@@ -206,6 +211,7 @@ def main(argv=None):
     ap.add_argument("--prs")
     ap.add_argument("--repo")
     ap.add_argument("--canary")
+    ap.add_argument("--heldout", default=DEFAULT_HELDOUT)
     ap.add_argument("--canary-token", default=os.path.join(
         os.environ.get("CREDENTIALS_DIRECTORY", "/nonexistent"),
         "pain-scorer-canary"))
@@ -219,7 +225,7 @@ def main(argv=None):
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         print("tick: no PR list: %s" % type(e).__name__, file=sys.stderr)
         return 2
-    code, msg = tick(a.state, counts, a.rewards)
+    code, msg = tick(a.state, counts, a.rewards, a.heldout)
     print(msg, file=sys.stderr if code else sys.stdout)
     print("chain: " + chain_state(a.state))
     if a.canary:

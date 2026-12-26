@@ -235,6 +235,7 @@ Sensors (`sensors/NAME`, exit 0 = pain gone; the first six are described above):
 - `surprise.py`: pure functions for the surprise value (plan wiki/plans/pain-positive-signals.md step 7(b)). `spread_update` (bounded weighted mean absolute error), `surprise` (None under 7 days, else against the higher of Holt and a trailing median), `is_suspect` (over the cap), `format_with_raw` (`merged 7 (+1.4)`, raw first). Takes numbers only; reads no log or store. Test: `python3 -I tests/pain/test_surprise.py`.
 - `scorer/`: the pain scorer pieces; see `scorer/README.md` (#3092).
 - `scorer/pain_chain.py`: append-only hash-chained log with `append` and `verify` (#3092). Test: `python3 -I tests/pain/test_pain_scorer_chain.py`.
+- `scorer/split-chain-copy`: splits the VPS chain copy into segment files after a lost local chain (#3214). Test: `python3 -I tests/pain/test_split_chain_copy.py`.
 - `scorer/pain-scorer.sysusers.conf`: draft system user `pain-scorer`, nologin (#3107).
 - `scorer/pain-scorer.tmpfiles.conf`: draft state dir, mode 0700 (#3107).
 - `scorer/pain-scorer.service`: draft oneshot unit, NoNewPrivileges (#3107).
