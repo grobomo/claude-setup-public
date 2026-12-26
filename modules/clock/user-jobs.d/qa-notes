@@ -10,5 +10,11 @@ export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 export WQN_BUDGET=240
 mkdir -p "$HOME/.cache"
 cd "$root" || exit 1
+# Replies switch new (#3297): the replies pipeline owns these notes, so post
+# nothing here. A missing or failing switch tool reads as old.
+CUT=${CUTOVER_CMD-$root/tools/cutover}
+if [ -x "$CUT" ] && "$CUT" is-new replies >/dev/null 2>&1; then
+  echo "qa-notes: replies switch new: skipped"; exit 0
+fi
 exec /usr/bin/flock -n "$HOME/.cache/qa-notes.lock" \
   /usr/bin/nice -n 10 /usr/bin/python3 -I "$root/tools/write-qa-notes" --hourly

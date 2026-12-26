@@ -27,5 +27,17 @@ chk "job runs the tool with --hourly and the budget" \
   "HOME='$T/home' '$T/modules/clock/user-jobs.d/qa-notes' && [ \"\$(cat '$T/calls')\" = '--hourly240' ]"
 chk "run while locked does not run the tool" \
   "(flock -n 9 || exit 1; HOME='$T/home' '$T/modules/clock/user-jobs.d/qa-notes'; true) 9>'$T/home/.cache/qa-notes.lock' && [ \"\$(wc -l <'$T/calls')\" = 1 ]"
+# replies switch (#3297): stub cutover; new skips, old/shadow/none run
+# shellcheck disable=SC2016
+printf '#!/bin/bash\n[ "$1 $2" = "is-new replies" ] && [ "$(cat "%s/sw" 2>/dev/null)" = new ]\n' "$T" >"$T/cut"; chmod +x "$T/cut"
+run() { : >"$T/calls"; CUTOVER_CMD="$T/cut" HOME="$T/home" "$T/modules/clock/user-jobs.d/qa-notes" >"$T/out"; }
+echo new >"$T/sw"
+chk "switch new: exit 0, logs skip, no tool run" \
+  "run && grep -q 'replies switch new: skipped' '$T/out' && [ ! -s '$T/calls' ]"
+for m in old shadow; do echo $m >"$T/sw"
+  chk "switch $m: tool runs" "run && [ -s '$T/calls' ]"; done
+rm -f "$T/sw"
+chk "no switch file: tool runs" "run && [ -s '$T/calls' ]"
+chk "no switch tool: tool runs" "CUTOVER_CMD='$T/none' HOME='$T/home' '$T/modules/clock/user-jobs.d/qa-notes' >/dev/null && [ -s '$T/calls' ]"
 echo "passed $P, failed $F"
 [ "$F" = 0 ]
