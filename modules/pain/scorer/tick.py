@@ -3,8 +3,12 @@
 chain line. No root. usage: tick.py [--state DIR] [--prs FILE | --repo OWNER/NAME]
 Without --prs it asks the GitHub search API for OWNER/NAME (or env
 PAIN_SCORER_REPO): merged = total_count, reverted = Revert-titled.
-Exit 0 ok; 1 chain broken (nothing appended); 2 no repo or no PR list."""
-import argparse, json, os, subprocess, sys, time
+Env PAIN_SCORER_PUSH=CMD (#3160): after the append, pipe the new line to
+CMD (split like a shell, run without one) on stdin; timeout
+PAIN_SCORER_PUSH_TIMEOUT seconds (default 60).
+Exit 0 ok; 1 chain broken (nothing appended); 2 no repo or no PR list;
+3 push failed or timed out (the local line stays)."""
+import argparse, json, os, shlex, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import count_github, pain_chain  # noqa: E402
@@ -52,8 +56,27 @@ def tick(state, counts):
     seq = len(pain_chain._lines(chain)) + 1
     data = dict(counts, seq=seq,
                 ts=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
-    pain_chain.append(chain, data)
-    return 0, "seq %d merged %d" % (seq, data["merged"])
+    line = pain_chain.append(chain, data)
+    msg = "seq %d merged %d" % (seq, data["merged"])
+    cmd = os.environ.get("PAIN_SCORER_PUSH")
+    if cmd:
+        err = push(cmd, line)
+        if err:
+            return 3, "%s; push failed: %s (line kept)" % (msg, err)
+    return 0, msg
+
+
+def push(cmd, line):
+    """Pipe line to cmd on stdin; return None or a short error name."""
+    timeout = float(os.environ.get("PAIN_SCORER_PUSH_TIMEOUT", "60"))
+    try:
+        r = subprocess.run(shlex.split(cmd), input=line + "\n", text=True,
+                           capture_output=True, timeout=timeout, cwd="/")
+    except subprocess.TimeoutExpired:
+        return "timeout"
+    except (OSError, ValueError) as e:
+        return type(e).__name__
+    return None if r.returncode == 0 else "exit %d" % r.returncode
 
 
 def main(argv=None):

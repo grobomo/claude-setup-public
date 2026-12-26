@@ -51,6 +51,55 @@ class T(unittest.TestCase):
         self.assertFalse(os.path.exists(self.chain))
 
 
+class P(unittest.TestCase):
+    """PAIN_SCORER_PUSH (#3160): new line piped to CMD; failure exits 3."""
+    def setUp(self):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        self.d = td.name
+        self.prs = os.path.join(self.d, "prs.json")
+        json.dump(PRS, open(self.prs, "w"))
+        self.chain = os.path.join(self.d, "chain.log")
+        self.got = os.path.join(self.d, "got")
+
+    def fake(self, body):
+        p = os.path.join(self.d, "push.sh")
+        open(p, "w").write("#!/bin/sh\n" + body + "\n"); os.chmod(p, 0o755)
+        return p
+
+    def run_tick(self, push, timeout=None):
+        env = {"PATH": "/usr/bin:/bin", "PAIN_SCORER_PUSH": push}
+        if timeout:
+            env["PAIN_SCORER_PUSH_TIMEOUT"] = timeout
+        return subprocess.run([sys.executable, "-I", TICK, "--state", self.d,
+                               "--prs", self.prs], capture_output=True,
+                              text=True, env=env)
+
+    def test_push_gets_new_line(self):
+        cmd = "%s %s" % (self.fake('cat >> "$1"'), self.got)
+        self.assertEqual(self.run_tick(cmd).returncode, 0)
+        self.assertEqual(self.run_tick(cmd).returncode, 0)
+        self.assertEqual(open(self.got).read(), open(self.chain).read())
+
+    def test_failed_push_keeps_line(self):
+        r = self.run_tick(self.fake("cat >/dev/null; exit 7"))
+        self.assertEqual(r.returncode, 3, r.stderr)
+        self.assertIn("push failed: exit 7", r.stderr)
+        self.assertEqual(len(open(self.chain).readlines()), 1)
+        self.assertEqual(C.verify(self.chain), (True, None))
+
+    def test_timed_out_push_keeps_line(self):
+        r = self.run_tick(self.fake("exec sleep 5"), timeout="0.5")
+        self.assertEqual(r.returncode, 3, r.stderr)
+        self.assertIn("push failed: timeout", r.stderr)
+        self.assertEqual(len(open(self.chain).readlines()), 1)
+
+    def test_missing_cmd_exits_3(self):
+        r = self.run_tick(os.path.join(self.d, "nope"))
+        self.assertEqual(r.returncode, 3)
+        self.assertEqual(len(open(self.chain).readlines()), 1)
+
+
 FAKE = """#!/bin/sh
 echo "$PWD|$GH_TOKEN|$*" >> "$FAKE_LOG"
 case "$*" in
