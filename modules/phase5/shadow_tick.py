@@ -221,6 +221,36 @@ def end_old_reply_deadlines(hub, closed, now):
     return n
 
 
+MAX_OLD_HOLDS = 100  # per tick: holds per tick are capped (#3283)
+
+
+def hold_done_reply_tasks(hub, closed):
+    """Hold ready reply tasks (role secretary) whose item is done or
+    deferred, so the dispatcher skips them after the replies cutover
+    (#3283, part of #1728). Open items, tasks with no item, other roles
+    and tasks that already have a hold stay as they are. Returns how
+    many were held."""
+    st, body = hub.get("/tasks?state=ready")
+    if st != 200:
+        raise RuntimeError("hub refused the task list: %s" % st)
+    n = 0
+    for t in (body or {}).get("tasks", []):
+        if n >= MAX_OLD_HOLDS:
+            break
+        p = t.get("payload") or {}
+        if p.get("role") != "secretary" or t.get("hold"):
+            continue
+        try:
+            item = int(p.get("item"))
+        except (TypeError, ValueError):
+            continue
+        if item in closed:
+            hub.post("/tasks/%s/hold" % t["id"],
+                     {"hold": "item done or deferred (shadow tick)"})
+            n += 1
+    return n
+
+
 class Rows(list):
     """The new ledger rows; .repeats counts rows already posted (#2704)."""
     repeats = 0
@@ -276,6 +306,7 @@ def tick(hub, db_path, outbox_dir, now, state=None):
     for i in handled:
         live.end_reply_deadline(hub, i, now)
     end_old_reply_deadlines(hub, closed, now)
+    hold_done_reply_tasks(hub, closed)
     live.close_late_cases(hub, [tasks[i] for i in handled], done_items=closed)
     rows = shadow.run([i for i, _ in items], old, box.drafts(), now)
     new = Rows()

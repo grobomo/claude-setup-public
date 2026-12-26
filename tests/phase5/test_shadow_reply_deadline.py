@@ -65,9 +65,14 @@ class Hub:
             return 200, {}
         if path == "/journal":
             return 201, {}
+        if path.startswith("/tasks/") and path.endswith("/hold"):
+            self.tasks[path.split("/")[2]]["hold"] = body["hold"]
+            return 200, {}
         raise AssertionError(path)
 
     def get(self, path):
+        if path == "/tasks?state=ready":
+            return 200, {"tasks": list(self.tasks.values())}
         if path.startswith("/tasks/"):
             t = self.tasks.get(path.split("/")[2])
             return (200, t) if t else (404, {})
@@ -227,6 +232,40 @@ class Case(unittest.TestCase):
         self.assertEqual(pend(), 10)
         self.shadow()
         self.assertEqual(pend(), 0)
+
+    # #3283: hold ready reply tasks of done or deferred items
+    def rtask(self, i, role="secretary", hold=None):
+        t = {"id": "r%d" % i, "payload": {"item": i, "role": role}}
+        if hold:
+            t["hold"] = hold
+        self.hub.tasks[t["id"]] = t
+        return t
+
+    def test_done_and_deferred_reply_tasks_held(self):
+        self.add(20, 3600, "done", "a reply")
+        self.add(21, 3600, "deferred", None)
+        self.add(22, 3600, "waiting", None)
+        self.add(23, 3600, "done", "a reply")
+        a, b, c = self.rtask(20), self.rtask(21), self.rtask(22)
+        d = self.rtask(23, hold="imported")
+        e = {"id": "b20", "payload": {"item": 20, "role": "builder"}}
+        self.hub.tasks["b20"] = e
+        self.shadow()
+        self.assertTrue(a["hold"] and b["hold"])
+        self.assertNotIn("hold", c)
+        self.assertEqual(d["hold"], "imported")
+        self.assertNotIn("hold", e)
+
+    def test_holds_capped_per_tick(self):
+        ts = []
+        for i in range(200, 305):
+            self.add(i, 3600, "done", "a reply")
+            ts.append(self.rtask(i))
+        held = lambda: sum("hold" in t for t in ts)
+        self.shadow()
+        self.assertEqual(held(), 100)
+        self.shadow()
+        self.assertEqual(held(), 105)
 
 
 if __name__ == "__main__":
