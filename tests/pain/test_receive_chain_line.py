@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """receive-chain-line (#3149). usage: python3 -I tests/pain/test_receive_chain_line.py"""
-import fcntl, os, subprocess, sys, tempfile, unittest
+import fcntl, json, os, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..")
@@ -39,6 +39,29 @@ class T(unittest.TestCase):
         self.assertEqual(recv(self.copy, self.lines[2] + "\n"), 0)
         self.assertEqual(self.body().decode(), "\n".join(self.lines) + "\n")
         self.assertEqual(subprocess.run([VERIFY, self.copy]).returncode, 0)
+
+    def heads(self):
+        p = self.copy + ".heads"
+        return open(p).read().splitlines() if os.path.exists(p) else []
+
+    def test_accepted_line_adds_one_head(self):
+        self.assertEqual(recv(self.copy, self.lines[2] + "\n"), 0)
+        h = self.heads()
+        self.assertEqual(len(h), 1)
+        r = json.loads(h[0])
+        self.assertEqual(sorted(r), ["hash", "received_at", "seq"])
+        self.assertEqual(r["seq"], 3)
+        self.assertEqual(r["hash"], C._hash(self.lines[2]))
+        self.assertRegex(r["received_at"], r"^\d{4}-\d\d-\d\dT[\d:]{8}Z$")
+
+    def test_refused_line_adds_no_head(self):
+        self.refused(self.lines[0] + "\n")
+        self.refused("hello\n")
+        self.assertEqual(self.heads(), [])
+
+    def test_heads_ignores_clock_in_line(self):
+        recv(self.copy, self.lines[2])
+        self.assertEqual(self.body().decode(), "\n".join(self.lines) + "\n")
 
     def test_empty_copy_takes_genesis(self):
         os.remove(self.copy)
