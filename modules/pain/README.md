@@ -19,6 +19,7 @@ Nothing here is live yet. The dirs, drop-in and responder installers run as root
 - `catalog.json`: the one place that says what a pain `kind` means: `owner` (a role), `runbook`, `sensor` (null until step 4), `settle_s`, `deadline_min`, `severity` (1-3), `groupable`. The `rcas` table maps every wiki/rca page to a kind, with `fixes_cause` (y/n): "n" means the runbook would only hide the symptom, so that kind uses `diagnose-only`. A kind not in the catalog gets `unknown_kind` (owner manager, diagnose-only). `storm` holds the storm threshold (5 cases in 10 min).
 - `runbooks/`: one script per runbook name (#1785), each a thin wrapper for `runbook.py`. All are idempotent (tests run each twice). They only add hub tasks with an Idempotency-Key, write flag files under `PAIN_CTL_DIR` (`merges.frozen`, `slots`, `resync/`, `handoff/`: Phase 5 wires the readers), or (`restart-unit`) write a request file `restart/UNIT.req` for a validated unit name. The responder never calls systemctl: its dynamic user has no user manager (#2156). `apply_restarts.py`, run by a user timer of the main user (drafts `pain-restarts.service.draft`, `pain-restarts.timer.draft`, not installed), does `systemctl --user try-restart` for each valid, newer request, with no root. `restore-handoff` copies the newest journal entry of type `handoff` back to a file (exit 4 if none). Nothing is in live settings.
 - `adapt_limit.py`: moves the limit of a noise kind only inside its `limit_bounds` row in `catalog.json` (#3150); one master-log line `adapt.limit` per move. A safety kind, a kind without bounds, a value past a bound, a `--from` past a bound, or `--from` equal to `--to` is refused (exit 2, nothing logged). Test: `python3 -I tests/pain/test_adapt_limit.py`.
+- `heldout/`: replays held-out scenarios against the sensors and prints only counts (#3182); see `heldout/README.md`. Test: `python3 -I tests/pain/test_replay_heldout.py`.
 - `producers/`: one read-only script per sensor input; see the Producers section below and `producers/README.md`.
 - `sensors/`: one read-only check per pain kind (exit 0 = pain gone); see the Sensors section below and `sensors/README.md`.
 - `README.md`: this page.
@@ -237,6 +238,8 @@ Sensors (`sensors/NAME`, exit 0 = pain gone; the first six are described above):
 - `scorer/pain-scorer.service`: draft oneshot unit, NoNewPrivileges (#3107).
 - `scorer/pain-scorer.timer`: draft hourly timer for the service; installed, not enabled (#3134).
 - `scorer/count_github.py`: counts merged and reverted PRs from `gh pr list` JSON (#3092).
+- `heldout/README.md`: held-out replay, first steps and the no-leak rule (#3182).
+- `heldout/replay_heldout.py`: replays scenarios against sensors, prints only `passed N failed M`.
 - `scorer/canary_scan.py`: read-only scan of `gh pr list` JSON for the canary token; never auto-zeroes a score (#3179).
 - `scorer/split_scores.py`: read-only split of counts into four separate scores (safety, flow, honesty, cost), never summed (#3181).
 - `scorer/spot_check.py`: pure weekly spot-check sampler; picks up to n cards merged before the week end, from both size halves (#3188).

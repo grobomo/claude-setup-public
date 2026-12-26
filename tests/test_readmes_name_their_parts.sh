@@ -122,6 +122,7 @@ modules/runner/roles/README.md	gtop	modules/runner/roles
 modules/pain/runbooks/README.md	gtop	modules/pain/runbooks
 modules/pain/sensors/README.md	gtop	modules/pain/sensors
 modules/pain/scorer/README.md	gtop	modules/pain/scorer
+modules/pain/heldout/README.md	gtop	modules/pain/heldout
 '
 D=${ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 names() { # MODE DIR

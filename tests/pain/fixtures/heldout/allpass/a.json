@@ -1,0 +1,1 @@
+{"name":"secret-delta","sensor":"echo-sensor","env":{"WANT":"0"},"expect_exit":0}

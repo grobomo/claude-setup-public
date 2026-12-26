@@ -1,0 +1,1 @@
+{"name":"secret-gamma","sensor":"echo-sensor","env":{"WANT":"1"},"expect_exit":0}

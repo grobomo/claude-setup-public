@@ -1,0 +1,1 @@
+{"name":"secret-beta","sensor":"echo-sensor","env":{"WANT":"3"},"expect_exit":3}
