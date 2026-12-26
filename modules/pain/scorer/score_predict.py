@@ -13,7 +13,9 @@ the value: error scaled against "same as yesterday" over the last --window
 days. Only days up to --day count.
 Writes one line via $MASTER_LOG_CMD (default tools/master-log): part pain,
 kind score.merged_prs, level 1 (the pain.json rule gives the kind level 0),
-subject = day, msg "day=D mase=X window=N days=K".
+subject = day, msg "day=D mase=X window=N days=K"; with a week back also
+week_mase=X holt_mae=H week_mae=W: mean absolute error of the Holt
+prediction and of "same day last week" on the same days (#3257).
 Once a day: if a score.merged_prs line for --day is already in the log,
 nothing is written (exit 0). No scorable day: nothing written, exit 3.
 Bad input: exit 2.
@@ -106,6 +108,10 @@ def main():
     wm = predict_error.mase(rows, a.window, base="week")
     if wm is not None:
         msg += " week_mase=%.4f" % wm
+        use = [r for r in rows if r["week"] is not None][-a.window:]
+        msg += " holt_mae=%.4f week_mae=%.4f" % (
+            sum(r["err"] for r in use) / len(use),
+            sum(r["week_err"] for r in use) / len(use))
     cmd = os.environ.get("MASTER_LOG_CMD") or os.path.join(HERE, "..", "..", "..", "tools", "master-log")
     try:
         subprocess.run([cmd, "add", "pain", "score." + KIND, "1", a.day, msg],

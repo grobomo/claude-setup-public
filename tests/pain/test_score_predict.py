@@ -74,6 +74,24 @@ class Score(unittest.TestCase):
         self.assertIn("week_mase=0.0000", self.lines()[0])
         self.assertIn("mase=0.0000 window", self.lines()[0])
 
+    def test_weekday_pattern_baseline_beats_holt_flat_does_not(self):
+        wk = [5, 5, 5, 5, 5, 20, 20]
+        act = wk * 2  # days 1-14
+        for n in (8, 9, 10, 11, 12, 13, 14):  # Holt smooths: always 10
+            self.pred(n, 10)
+        m = self.run_s(14, actual=act).stdout
+        self.assertIn("holt_mae=6.4286 week_mae=0.0000", m)
+        self.log = []
+        self.out_reset()
+        for n in (8, 9, 10, 11, 12, 13, 14):
+            self.pred(n, 7)
+        m = self.run_s(14, actual=[7] * 14).stdout
+        self.assertIn("holt_mae=0.0000 week_mae=0.0000", m)
+
+    def out_reset(self):
+        if os.path.exists(self.out):
+            os.remove(self.out)
+
     def test_no_week_mase_without_a_week_back(self):
         for n, e in EXP.items():
             self.pred(n, e)
