@@ -98,7 +98,7 @@ out=$("$SM"); rc=$?
 chk "state-mismatch default tools" "sm default: rc $rc $out" $rc = 0 -a "$(echo "$out" | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d["board"]["cards"][0]["card"],d["board"]["cards"][0]["status_block"],d["hub_tasks"]["tasks"][0]["state"])')" = "7 True ready"
 out=$(PAIN_BOARD_CMD='echo []' "$SM"); rc=$?
 chk "state-mismatch env wins" "sm env: rc $rc $out" $rc = 0 -a "$(echo "$out" | python3 -c 'import json,sys;print(len(json.load(sys.stdin)["board"]["cards"]))')" = 0
-out=$(PAIN_BOARD_CMD= "$SM"); rc=$?
+out=$(PAIN_BOARD_CMD='' "$SM"); rc=$?
 chk "state-mismatch empty env uses default" "sm empty: rc $rc" $rc = 0 -a "$(echo "$out" | grep -c '"card": 7')" = 1
 for n in print-hub-tasks board list-status-block-cards; do
   mv "$tr/tools/$n" "$tr/tools/$n.off"
