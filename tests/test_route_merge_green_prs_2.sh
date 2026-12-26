@@ -75,6 +75,7 @@ t "#1363 lock held, behind main: no update-branch" '! grep -q update-branch "$T/
 # #1441: flakes run once per pass, then not again within 10 min
 reset; rm -f "$T/flk.log"; touch "$T/flk.say"; go
 t "#1441 flakes: ran once, rerun line logged" '[ "$(wc -l <"$T/flk.log")" = 1 ] && grep -q "flakes: rerun: run 9" <<<"$out" && ! grep -q "real: run 8" <<<"$out"'
+t "#3236 flakes: CI_REPO handed over (o/p), env had none" '[ "$(cat "$T/flk.repo")" = o/p ]'
 go
 t "#1441 flakes: not again within 10 min" '[ "$(wc -l <"$T/flk.log")" = 1 ]'
 python3 -I -c 'import json,sys;p=sys.argv[1];d=json.load(open(p));d["flakes_at"]-=601;json.dump(d,open(p,"w"))' "$T/st/merge-sweep.json"

@@ -1315,6 +1315,9 @@ class Sweep:
                 return  # not stamped: next pass tries again
         self.seen["flakes_at"] = now
         os.environ["FLAKES_BUDGET"] = str(budget)
+        # #1728/#1441: the sweep runs in the home folder, where gh
+        # repo view fails; hand the flakes script our repo (as the grader gets it)
+        os.environ["CI_REPO"] = self.repo
         rc, out, err = call_err(self.flakes, timeout=budget + 30, last=True)
         for ln in out.splitlines():
             if ln.startswith("rerun"):
