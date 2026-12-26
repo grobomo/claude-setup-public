@@ -1,0 +1,16 @@
+#!/bin/bash
+# run-phase5-replies-new-tick: one tick of replies under new (card MQ, #1728).
+# Does nothing unless `tools/cutover is-new replies`.
+# Env: HUB_SOCKET, SECRETARY_DB.
+here=$(dirname "$(readlink -f "$0")")
+"$here/cutover" is-new replies || exit 0
+exec python3 -I - "$here/.." <<'PY'
+import os, sys, time
+sys.path.insert(0, os.path.join(sys.argv[1], "modules", "phase5"))
+import replies_new_tick as t
+st = os.path.expanduser("~/.local/state/claude-setup")
+hub = t.live.HubClient(os.environ["HUB_SOCKET"])
+c = t.tick(hub, os.environ.get("SECRETARY_DB") or st + "/secretary.db",
+           int(time.time()))
+print("replies new tick: %d tasks, %d deadlines ended, %d tasks held" % c)
+PY
