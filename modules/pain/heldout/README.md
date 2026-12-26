@@ -1,7 +1,7 @@
 # Pain held-out replay
 <!-- Index: Pain held-out replay || layer 6 of plans/pain-outside-scorer.md (#3182) -->
 
-- `replay_heldout.py`: replays held-out scenarios against the sensors and prints only counts. `--runner fork` (default) is a plain child; `--runner systemd-run` runs each sensor in a sandboxed transient unit (#3212).
+- `replay_heldout.py`: replays held-out scenarios against the sensors and prints only counts. `--runner fork` (default) is a plain child; `--runner systemd-run` runs each sensor in a sandboxed transient unit (#3212). `--result FILE` also writes `{week, pass, fail, retired, rejected}` (integers only, temp file + rename) for the scorer tick (#3247).
 - `pain-heldout-replay.service`: DRAFT, not installed. Root oneshot; lists the sandbox `-p` properties in comments.
 - `pain-heldout-replay.timer`: DRAFT, not installed. Weekly (`Sun 03:00`, `Persistent=yes`).
 - `pain-heldout.tmpfiles.conf`: DRAFT, not installed. One line, `d /var/lib/pain-heldout-inbox 0750 root pain-scorer -`: only root writes the inbox, the scorer reads it, agents cannot list it (#3224).
