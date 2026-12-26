@@ -37,7 +37,7 @@ Follow-up card (to open only if MK fails): "Sudoers Defaults>workers !pam_sessio
 ## Sources
 Man pages on this host: man sudoers (pam_session, Defaults forms), man pam_systemd, man systemd.resource-control, man prlimit. Cards: #1728, #3296 and decision 0229.
 
-Community opinion, not official docs. Reddit: asked via broker (Reddit-query lines in the PR body); findings are added when the summaries comment arrives. Stack Exchange: a standard web search found no matching question, so none is cited.
+Community opinion, not official docs. Reddit: asked via broker (3 queries); none of the returned threads covers sudo, pam_systemd or MemoryMax, so Reddit gives no evidence for or against (a). Only side notes apply (r/linux thread on per-app memory totals): cgroup `memory.current` includes page cache, so it runs high and a cap check should not read it as RSS; `systemd-cgtop -m` shows per-cgroup totals. The r/linuxadmin and r/sysadmin results were off topic (per-job /tmp isolation, unrelated CVEs). Stack Exchange: a standard web search found no matching question, so none is cited.
 - sudo-users list, Todd Miller on sudo and systemd cgroups (2019): "You could try disabling pam_session and pam_setcred" with `Defaults !pam_session, !pam_setcred`. https://sudo.ws/pipermail/sudo-users/2019-February/006177.html . Backs (a); the thread is about a behaviour change, not about MemoryMax, and was not tested here.
 - Gentoo bug 592616: the sudo PAM file pulls in session modules, so a daemon's scripts create and tear down systemd sessions. https://bugs.gentoo.org/show_bug.cgi?id=592616 . Same cause as the Context.
 - pam_systemd upstream man page (257): https://www.freedesktop.org/software/systemd/man/257/pam_systemd.html
