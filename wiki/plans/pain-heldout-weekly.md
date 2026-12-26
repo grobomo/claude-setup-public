@@ -52,6 +52,13 @@ systemd-run --wait --pipe --collect
 - Why 40 characters: short enough to catch a pasted fixture, long enough that ordinary log lines do not match by chance. This is a starting number; card H3 tests it against the repo's own pain scenarios (a false hit there means the number is too short).
 - A retired scenario is never put back, even if the leak turns out harmless: once seen, it can be tuned for.
 
+## Phases
+1. H2: replay script and unit drafts (needs H1, #3182). See Cards.
+2. H3: import and leak check in the scorer (needs H1). See Cards.
+3. H4: held-out numbers in score.json (needs H3). See Cards.
+
+H1 is already open as #3182. R8b, R8c (gsu, user approval) and H5 (manager) are not worker cards; see Cards.
+
 ## Cards
 No-root cards (a worker can do them; tests run in a temp dir as the current user):
 - H1 (#3182, already open): scenario format and checker. Files: modules/pain/heldout/ and its README. Done when: the checker accepts a good file and rejects each missing field, with a test.
