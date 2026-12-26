@@ -236,5 +236,6 @@ Sensors (`sensors/NAME`, exit 0 = pain gone; the first six are described above):
 - `scorer/count_github.py`: counts merged and reverted PRs from `gh pr list` JSON (#3092).
 - `scorer/score_predict.py`: once a day writes one `score.merged_prs` master-log line (#3125): `python3 -I modules/pain/scorer/score_predict.py --series FILE --day YYYY-MM-DD [--window 30]`. FILE is the actuals (`{day, actual}` list). Reads the first `predict.merged_prs` line per day from the master log (a later line for the same day is ignored) and writes the `predict_error.mase` value (error scaled against same-as-yesterday). A day already scored: no line. No scorable day: exit 3, no line. Level 1; the `pain.json` rule gives the kind level 0. Test: `python3 -I tests/pain/test_score_predict.py`.
 - `scorer/predict_error.py`: prediction error as MASE against the naive 'same as yesterday' guess (#3104).
+- `scorer/receive-chain-line`: VPS side: appends a chain line to a copy only if its prev is the copy's head, else exit 1 and the copy is untouched (#3149). Test: `python3 -I tests/pain/test_receive_chain_line.py`.
 - `scorer/tick.py`: one tick: verifies the chain, counts merged PRs, appends one chain line; no root (#3124). Test: `python3 -I tests/pain/test_pain_scorer_tick.py`.
 - `scorer/README.md`: how the scorer pieces fit together.
