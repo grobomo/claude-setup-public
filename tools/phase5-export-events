@@ -7,6 +7,8 @@
 # DB: --db or $SECRETARY_DB or STATE/secretary.db (read-only: reply_sent, user waits).
 # Moves: --moves or STATE/pending-moves.jsonl (Pending approval waits, #2168).
 # Out: $PHASE5_EVENTS or STATE/phase5-events.jsonl. Safe to re-run.
+# Hub mode keeps OUT.cursor (last hub event id, open leases): each run
+# reads only new hub events (#3312, part of #1728); delete it to reread.
 here=$(dirname "$(readlink -f "$0")")
 exec python3 -I - "$here/../modules/phase5" "$@" <<'PY'
 import json, os, sys
@@ -16,7 +18,7 @@ a = sys.argv[2:]
 opt = dict(zip(a[::2], a[1::2]))
 if len(a) % 2 or set(opt) - {"--journal", "--log", "--db", "--out", "--moves"}:
     sys.exit("usage: phase5-export-events [--journal FILE] [--log FILE] [--db FILE] [--moves FILE] [--out FILE]")
-hub_events, hub_cases = [], []
+hub_cases = []
 if "--journal" in opt:
     entries = json.load(open(opt["--journal"]))["entries"]
 else:
@@ -36,7 +38,6 @@ else:
             if st != 200:
                 sys.exit("phase5-export-events: hub said %s" % st)
             entries += body["entries"]
-        hub_events = x.fetch_hub_events(get)
         st, body = get("/cases")  # pain_open owner (#3303)
         if st != 200:
             sys.exit("phase5-export-events: hub said %s for /cases" % st)
@@ -49,5 +50,12 @@ out = opt.get("--out") or x.default_path()
 db = opt.get("--db") or os.environ.get("SECRETARY_DB") or os.path.join(x.state_dir(), "secretary.db")
 mv = opt.get("--moves") or os.path.join(x.state_dir(), "pending-moves.jsonl")
 mlines = open(mv, encoding="utf-8", errors="replace").read().splitlines() if os.path.exists(mv) else []
-print("%s: %d events" % (out, x.export(out, entries, lines, db, mlines, hub_events, hub_cases)))
+if "--journal" in opt:  # no hub: no cursor read or written
+    n = x.export(out, entries, lines, db, mlines)
+else:  # hub events from OUT.cursor on, cursor written after out (#3312, #1728)
+    try:
+        n = x.export_from_hub(out, get, entries, lines, db, mlines, hub_cases)
+    except OSError as e:
+        sys.exit("phase5-export-events: %s" % e)
+print("%s: %d events" % (out, n))
 PY
