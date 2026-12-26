@@ -48,10 +48,12 @@ printf '[Service]\nEnvironment=GROUP=%s\n' "$G" \
 mkdir -p "$S/login-root-jobs-failed.service.d"
 printf '[Service]\nUser=%s\n' "$U" \
   > "$S/login-root-jobs-failed.service.d/user.conf"
-# Old timers (#1862): replaced by the folded one.
+# Old timers (#1862): replaced by the folded one. #2927: also their
+# drop-in folders (wg-handshakes-snapshot.service.d was left behind).
 for o in copy-sshd-accepted wg-handshakes-snapshot; do
   $SC disable --now "$o.timer" >/dev/null 2>&1 || true
   rm -f "$S/$o.timer" "$S/$o.service"
+  rm -rf "$S/$o.service.d"
 done
 $SC daemon-reload
 $SC enable --now login-root-jobs.timer
