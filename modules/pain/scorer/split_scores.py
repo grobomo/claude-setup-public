@@ -5,6 +5,10 @@ Plan: wiki/plans/pain-outside-scorer.md, layer 7 (Goodhart's law: no
 single number). split(counts) -> {"safety", "flow", "honesty", "cost"};
 each value is a dict of the counts it read plus per-merged-card ratios.
 A missing count is skipped (absent), never 0.
+heldout(path) (#3216) reads the weekly held-out result.json
+({week, pass, fail, retired, rejected}, wiki/plans/pain-heldout-weekly.md
+H4) as its own score; it is never summed into the four. A missing or bad
+file gives {"heldout_stale": True}, never zeros.
 
 usage: python3 -I split_scores.py COUNTS_JSON
 Prints one line per score. Exit 2 on usage, bad JSON or a non-object.
@@ -40,6 +44,26 @@ def split(counts):
     for name, (key, score) in RATIOS.items():
         if m and key in have:
             out[score][name] = round(have[key] / m, 3)
+    return out
+
+
+HELDOUT_KEYS = ("pass", "fail", "retired", "rejected")
+
+
+def heldout(path):
+    """Held-out score from result.json; stale (not 0) when missing or bad."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {"heldout_stale": True}
+    if not isinstance(data, dict) or not all(
+            _num(data.get(k)) for k in HELDOUT_KEYS):
+        return {"heldout_stale": True}
+    out = {k: data[k] for k in HELDOUT_KEYS}
+    if isinstance(data.get("week"), (str, int)) and not isinstance(
+            data.get("week"), bool):
+        out["week"] = data["week"]
     return out
 
 
