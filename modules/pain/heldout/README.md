@@ -7,7 +7,7 @@
 
 1. Test: `python3 -I tests/pain/test_replay_heldout.py`.
 2. Run: `python3 -I modules/pain/heldout/replay_heldout.py SCENARIO_DIR SENSOR_DIR`.
-3. Output is one line: `passed N failed M`. Exit 0 no failure, 1 any failure, 2 usage or missing dir.
+3. Output is one line: `passed N failed M`. Exit 0 no failure, 1 any failure, 2 usage, missing dir or no `.json` scenario file (prints `no scenarios`: an empty set is not a pass, #3202).
 
 Scenario file (JSON): `name`, `sensor` (a file name in SENSOR_DIR), `env` (strings), `expect_exit`. A bad file, a missing sensor, a wrong exit or a timeout (10 s) counts as failed.
 

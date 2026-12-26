@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """replay_heldout.py (#3182). usage: python3 -I tests/pain/test_replay_heldout.py"""
-import os, subprocess, sys, unittest
+import json, os, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOL = os.environ.get("REPLAY_HELDOUT_PY") or os.path.join(HERE, "..", "..", "modules", "pain", "heldout", "replay_heldout.py")
@@ -35,6 +35,26 @@ class Replay(unittest.TestCase):
     def test_missing_sensor_is_fail(self):
         r = go(os.path.join(FX, "mixed"), os.path.join(FX, "allpass"))
         self.assertEqual((r.returncode, r.stdout), (1, "passed 0 failed 3\n"))
+
+    def test_empty_dir_is_exit_2(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = go(d, SENS)
+        self.assertEqual((r.returncode, r.stdout), (2, "no scenarios\n"))
+
+    def test_only_txt_is_exit_2(self):
+        with tempfile.TemporaryDirectory() as d:
+            open(os.path.join(d, "a.txt"), "w").close()
+            r = go(d, SENS)
+        self.assertEqual((r.returncode, r.stdout), (2, "no scenarios\n"))
+
+    def test_one_passing_json(self):
+        src = os.path.join(FX, "allpass")
+        first = sorted(n for n in os.listdir(src) if n.endswith(".json"))[0]
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(src, first)) as f, open(os.path.join(d, "one.json"), "w") as g:
+                json.dump(json.load(f), g)
+            r = go(d, SENS)
+        self.assertEqual((r.returncode, r.stdout), (0, "passed 1 failed 0\n"))
 
 
 if __name__ == "__main__":
