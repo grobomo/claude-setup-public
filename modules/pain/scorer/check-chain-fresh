@@ -2,9 +2,12 @@
 """Check a chain.log copy is fresh and gap-free (#3164, part of #1728).
 
 usage: check-chain-fresh COPY
+COPY is one file or a directory of chain-NNNN.log segments (#3215): the
+newest segment is checked; its first seq must be the last seq of the
+segment before plus 1 (1 for a file or the first segment).
 Exit 0: prints "fresh seq N age M min". Exit 1: prints one line naming
 the first finding: copy missing or empty, broken hash chain, seq not
-previous+1 (from 1), ts missing / bad / earlier than previous, or the
+previous+1 (from 1, or from the earlier segment's last seq + 1), ts missing / bad / earlier than previous, or the
 last ts older than CHAIN_MAX_AGE_MIN minutes (default 120; unset, bad,
 nan, inf, zero or negative gives 120). Exit 2: usage. Read only.
 """
@@ -36,15 +39,12 @@ def parse_ts(ts):
 
 def check(path):
     """Return (ok, message)."""
-    if not os.path.isfile(path):
-        return False, "copy missing: " + path
-    ok, bad = pain_chain.verify(path)
-    if not ok:
-        return False, "chain broken at line %d" % bad
-    lines = pain_chain._lines(path)
+    err, lines, seq = pain_chain.load_copy(path)
+    if err:
+        return False, err
     if not lines:
         return False, "copy empty: " + path
-    prev_ts, seq = None, 0
+    prev_ts = None
     for n, line in enumerate(lines, 1):
         data = json.loads(line).get("data")
         data = data if isinstance(data, dict) else {}

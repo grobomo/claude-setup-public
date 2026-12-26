@@ -100,3 +100,36 @@ def verify_dir(d):
         if lines:
             prev = _hash(lines[-1])
     return True, None
+
+
+def load_copy(path):
+    """Read a chain copy for a read-only check (#3215). path is one file or a
+    directory of segments. Return (error, lines, base): error is None or one
+    line of text; lines are the newest segment's lines; base is the seq that
+    must precede its first line (0 for a file or the first segment, else the
+    seq of the last line before it)."""
+    if os.path.isfile(path):
+        ok, bad = verify(path)
+        return (None if ok else "chain broken at line %d" % bad,
+                _lines(path), 0)
+    if not os.path.isdir(path):
+        return "copy missing: " + path, [], 0
+    segs = segments(path)
+    if not segs:
+        return "copy empty: " + path, [], 0
+    ok, bad = verify_dir(path)
+    if not ok:
+        return "chain broken at segment %d line %d" % bad, [], 0
+    lines = _lines(os.path.join(path, seg_name(segs[-1])))
+    base = 0
+    for n in reversed(segs[:-1]):
+        before = _lines(os.path.join(path, seg_name(n)))
+        if before:
+            try:
+                base = json.loads(before[-1])["data"]["seq"]
+            except (ValueError, KeyError, TypeError):
+                base = None
+            if type(base) is not int:
+                return "segment %d: last seq bad" % n, [], 0
+            break
+    return None, lines, base
