@@ -6,7 +6,14 @@ can tell at a glance whether the hub is alive. Hub down: shows the local
 mirror (modules/clock/mirror.py) and its write time. Never writes.
 Text lines are at most 38 columns.
 """
-import http.client, json, socket, time
+import http.client, json, os, socket, sys, time
+
+# Card LU of #1728 (decision 0069): send the hub token, default the socket
+# and mirror, so the page does not say DOWN while the hub is up.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hub"))
+import client_env  # noqa: E402
+
+DEFAULT_MIRROR = "/var/lib/clock/mirror.json"
 
 TICK_EVERY = 900          # the clock timer runs every 15 min
 STALE_AFTER = 2 * TICK_EVERY  # two missed ticks: say "stale"
@@ -27,15 +34,17 @@ class _Conn(http.client.HTTPConnection):
 def fetch_status(sock_path, timeout=3):
     """The /status dict, or None if the hub cannot be reached."""
     try:
+        tok = client_env.token()  # never printed
         c = _Conn(sock_path, timeout)
         try:
-            c.request("GET", "/status")
+            c.request("GET", "/status", headers={"X-Agent-Token": tok})
             r = c.getresponse()
             doc = json.loads(r.read().decode("utf-8"))
         finally:
             c.close()
         return doc if r.status == 200 and isinstance(doc, dict) else None
-    except (OSError, ValueError, http.client.HTTPException):
+    except (OSError, ValueError, http.client.HTTPException,
+            client_env.ClientEnvError, KeyError):
         return None
 
 
@@ -62,7 +71,9 @@ def age_text(sec):
 def status_view(sock_path, mirror_path, now=None):
     """Dict for the page and /api/status. now: local epoch seconds."""
     now = int(time.time() if now is None else now)
-    hub = fetch_status(sock_path) if sock_path else None
+    sock_path = sock_path or client_env.socket_path("HUB_SOCKET")
+    mirror_path = mirror_path or DEFAULT_MIRROR
+    hub = fetch_status(sock_path)
     if hub is not None:
         v = {"hub": "up", "lag": hub.get("sync_lag"), "tick_at": hub.get("last_tick_at"),
              "tasks": [hub.get("tasks_ready", 0), hub.get("tasks_claimed", 0), hub.get("tasks_done", 0)],

@@ -24,6 +24,11 @@ def check(name, ok):
 d = tempfile.mkdtemp()
 atexit.register(shutil.rmtree, d, True)
 NOW = 1_800_000_000
+TOK = "ab12cd34ef56"
+tokf = os.path.join(d, "tok")
+open(tokf, "w").write(TOK + "\n")
+os.environ["HUB_TOKEN_FILE"] = tokf
+os.environ.pop("HUB_AGENT_TOKEN", None)
 DOC = {"now": NOW, "tasks_ready": 2, "tasks_claimed": 1, "tasks_done": 7,
        "deadlines_due": [{"id": 1}], "cases_open": [{"id": 5, "owner": "mgr"}],
        "slots_busy": 2, "slots_free": 3, "sync_lag": 125, "last_tick_at": NOW - 300}
@@ -41,6 +46,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return "unix"
 
     def do_GET(self):
+        if self.headers.get("X-Agent-Token") != TOK:
+            self.send_response(401)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         b = json.dumps(DOC).encode()
         self.send_response(200 if self.path == "/status" else 404)
         self.send_header("Content-Length", str(len(b)))
@@ -77,6 +87,24 @@ t = sp.render_text(v)
 check("hub down says so", v["hub"] == "down" and "DOWN" in t)
 check("hub down shows mirror and age", "mirror" in t and "2h ago" in t and "#9 x" in t)
 check("hub down no mirror", "No mirror" in sp.render_text(sp.status_view(dead, os.path.join(d, "no"), NOW)))
+
+# token: 401 without it, DOWN on token errors, default socket
+check("fetch with token is 200", sp.fetch_status(sock) is not None)
+os.environ["HUB_TOKEN_FILE"] = os.path.join(d, "nofile")
+v = sp.status_view(sock, mirror, NOW)
+check("unreadable token file: hub down", v["hub"] == "down" and "DOWN" in sp.render_text(v))
+os.environ["HUB_TOKEN_FILE"] = tokf
+open(os.path.join(d, "bad"), "w").write("xyz")
+os.environ["HUB_TOKEN_FILE"] = os.path.join(d, "bad")
+check("non-hex token file: hub down", sp.status_view(sock, mirror, NOW)["hub"] == "down")
+os.environ["HUB_TOKEN_FILE"] = tokf
+open(os.path.join(d, "wrong"), "w").write("deadbeef")
+os.environ["HUB_TOKEN_FILE"] = os.path.join(d, "wrong")
+check("wrong token (401): hub down", sp.status_view(sock, mirror, NOW)["hub"] == "down")
+os.environ["HUB_TOKEN_FILE"] = tokf
+os.environ["HUB_SOCKET"] = sock
+check("empty sock_path uses HUB_SOCKET", sp.status_view("", mirror, NOW)["hub"] == "up")
+del os.environ["HUB_SOCKET"]
 
 # real server
 s = socket.socket()
