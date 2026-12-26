@@ -8,19 +8,35 @@ Read only, each call has a timeout, no file is written. Sources (commands):
   PAIN_STATUS_BLOCKS_CMD  prints the card numbers (one per line) that have a status block
   PAIN_TASK_LINE_CMD  optional: prints the manager task line ("#N phrase")
   PAIN_PRODUCER_TIMEOUT   seconds per call (20)
+  PAIN_BOARD_TIMEOUT      seconds for the PAIN_BOARD_CMD call (50)
+  PAIN_PRODUCER_DEADLINE  seconds for the whole producer (55): a call's timeout
+                          is the smaller of its own and the time left
+Each call runs in its own process group; a timeout kills the whole group.
+(Card #3317, part of #1728: the board call took 37 s against a 20 s limit and
+the failures left no stderr.)
 Env unset or empty -> the repo tool found from this file's path (#3157, as
 verdict-invalid does): tools/print-hub-tasks, tools/board cards-json,
 tools/list-status-block-cards. A set variable wins. Exit 3 only when a default
 tool file is missing: one stderr line "no source: NAME unset and TOOL missing".
-A failed call or bad JSON -> exit 1, no output. Never guesses a status block:
+A failed call, timeout, bad JSON or bad shape -> exit 1, no output, and one
+stderr line first: "state-mismatch: NAME timed out after Ns", "NAME exit N",
+"bad JSON from NAME" or "bad shape". Never guesses a status block:
 a wrong False would raise a false pain."""
-import json, os, shlex, subprocess, sys
+import json, os, shlex, signal, subprocess, sys, time
 
 TOOLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools")
 DEFAULT = {"PAIN_HUB_TASKS_CMD": ("print-hub-tasks", ""),
            "PAIN_BOARD_CMD": ("board", " cards-json"),
            "PAIN_STATUS_BLOCKS_CMD": ("list-status-block-cards", "")}
 T = float(os.environ.get("PAIN_PRODUCER_TIMEOUT", "20"))
+BT = float(os.environ.get("PAIN_BOARD_TIMEOUT", "50"))
+START = time.monotonic()
+DEADLINE = float(os.environ.get("PAIN_PRODUCER_DEADLINE", "55"))
+
+
+def fail(msg):
+    sys.stderr.write("state-mismatch: %s\n" % msg)
+    sys.exit(1)
 
 
 def run(name, required=True):
@@ -34,22 +50,44 @@ def run(name, required=True):
         c = shlex.quote(path) + args
     elif not c:
         return ""
-    r = subprocess.run(c, shell=True, capture_output=True, text=True, timeout=T)
-    if r.returncode:
-        sys.exit(1)
-    return r.stdout
+    own = BT if name == "PAIN_BOARD_CMD" else T
+    left = DEADLINE - (time.monotonic() - START)
+    if left <= 0:
+        fail("%s timed out after %gs" % (name, DEADLINE))
+    t = min(own, left)
+    p = subprocess.Popen(c, shell=True, stdout=subprocess.PIPE, text=True,
+                         start_new_session=True)
+    try:
+        out, _ = p.communicate(timeout=t)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        p.wait()
+        fail("%s timed out after %gs" % (name, t))
+    if p.returncode:
+        fail("%s exit %d" % (name, p.returncode))
+    return out
+
+
+def load(name):
+    try:
+        return json.loads(run(name))
+    except ValueError:
+        fail("bad JSON from " + name)
 
 
 try:
-    hub = json.loads(run("PAIN_HUB_TASKS_CMD"))
-    cards = json.loads(run("PAIN_BOARD_CMD"))
+    hub = load("PAIN_HUB_TASKS_CMD")
+    cards = load("PAIN_BOARD_CMD")
     blocks = {int(x) for x in run("PAIN_STATUS_BLOCKS_CMD").split()}
     line = run("PAIN_TASK_LINE_CMD", False).strip()
     if not isinstance(hub.get("tasks"), list) or not isinstance(cards, list):
-        sys.exit(1)
+        fail("bad shape")
     board = {"task_line": line, "cards": [
         {"card": int(c["number"]), "column": c["status"], "labels": list(c.get("labels") or []),
          "status_block": int(c["number"]) in blocks} for c in cards]}
 except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError):
-    sys.exit(1)
+    fail("bad shape")
 print(json.dumps({"board": board, "hub_tasks": hub}))

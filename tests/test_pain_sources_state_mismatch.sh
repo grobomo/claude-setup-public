@@ -82,5 +82,36 @@ out=$("$H" 2>&1); rc=$?
 case $rc:$out in 1:*"hub socket"*) ok "tool down exit 1";;
   *) bad "tool down: $rc $out";; esac
 
+# #3317 timeouts and stderr (fake commands)
+BJ='echo "[{\"number\":7,\"status\":\"Now\"}]"'
+HJ='echo "{\"tasks\": []}"'
+pr() { env PAIN_HUB_TASKS_CMD="$HJ" PAIN_STATUS_BLOCKS_CMD="echo 7" \
+  PAIN_BOARD_CMD="$BJ" "$@" "$P" 2>"$t/err"; }
+out=$(pr PAIN_PRODUCER_TIMEOUT=1 PAIN_BOARD_TIMEOUT=4 \
+  PAIN_BOARD_CMD="sleep 2; $BJ"); rc=$?
+chk "board own timeout" "board 4s rc $rc: $out" "$rc" = 0
+s0=$(date +%s%N)
+out=$(pr PAIN_BOARD_TIMEOUT=1 PAIN_BOARD_CMD="sleep 5"); rc=$?
+el=$((($(date +%s%N) - s0) / 1000000))
+chk "board timeout exit 1 fast" "board 1s rc $rc el ${el}ms" \
+  "$rc" = 1 -a "$el" -lt 3000
+grep -q 'PAIN_BOARD_CMD timed out' "$t/err" && ok "stderr timed out" \
+  || bad "stderr: $(cat "$t/err")"
+m=m$$x
+out=$(pr PAIN_BOARD_TIMEOUT=1 PAIN_BOARD_CMD="sleep 30 $m & wait")
+sleep 0.3
+pgrep -f "sleep 30 $m" >/dev/null && bad "child left" || ok "no child left"
+out=$(pr PAIN_HUB_TASKS_CMD="exit 4"); rc=$?
+chk "hub exit 4" "hub rc $rc" "$rc" = 1
+grep -q 'PAIN_HUB_TASKS_CMD exit 4' "$t/err" && ok "stderr exit 4" \
+  || bad "stderr: $(cat "$t/err")"
+out=$(pr PAIN_BOARD_CMD="echo not-json"); rc=$?
+grep -q 'bad JSON from PAIN_BOARD_CMD' "$t/err" && ok "bad JSON" \
+  || bad "stderr: $(cat "$t/err")"
+out=$(pr PAIN_PRODUCER_DEADLINE=2 PAIN_HUB_TASKS_CMD="sleep 1.5; $HJ" \
+  PAIN_BOARD_CMD="sleep 1; $BJ"); rc=$?
+chk "deadline exit 1" "deadline rc $rc" "$rc" = 1
+grep -q 'timed out' "$t/err" && ok "deadline stderr" || bad "deadline stderr"
+
 [ $fails = 0 ] && { echo "PASS test_pain_sources_state_mismatch"; exit 0; }
 echo "$fails failed"; exit 1
