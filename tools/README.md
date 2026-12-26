@@ -200,6 +200,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `report-l1-dispatch`: what L2 dispatch did, for the daily reflection
 - `report-no-cards-causes`: why workers sat with no cards
 - `report-pain-margins`: print one phone-width line per sensor in the rewards store, lowest margin first (read-only; #3105)
+- `report-pain-surprise`: print the day's merged count, then its surprise, e.g. `merged 7 (+1.4)`; raw only under 7 days of history; a `below floor for N days` line at or under the floor (read-only; #3151)
 - `report-pr-workflow-times`: minutes per workflow over the last 50 PR runs
 - `report-reflection-cost`: daily reflection cost against its caps
 - `report-subagent-models`: which model each subagent really ran on
