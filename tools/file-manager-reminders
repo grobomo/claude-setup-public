@@ -132,7 +132,9 @@ def main():
                 state[name] = st
                 continue
             if rc != 1:
-                log(f"ERROR {name}: is-open #{st['card']} failed (rc {rc}), retry next tick")
+                lines = [x for x in out.splitlines() if x.strip()]
+                why = ": " + lines[-1].strip()[:200] if lines else ""
+                log(f"ERROR {name}: is-open #{st['card']} failed (rc {rc}), retry next tick{why}")
                 bad = 1
                 continue
         try:
