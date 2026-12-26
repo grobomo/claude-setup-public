@@ -241,6 +241,8 @@ Sensors (`sensors/NAME`, exit 0 = pain gone; the first six are described above):
 - `scorer/count_github.py`: counts merged and reverted PRs from `gh pr list` JSON (#3092).
 - `heldout/README.md`: held-out replay, first steps and the no-leak rule (#3182).
 - `heldout/replay_heldout.py`: replays scenarios against sensors, prints only `passed N failed M`.
+- `heldout/pain-heldout-replay.service`: DRAFT, not installed; root oneshot that runs the replay with `--runner systemd-run` (#3212).
+- `heldout/pain-heldout-replay.timer`: DRAFT, not installed; weekly, Sun 03:00 (#3212).
 - `scorer/canary_scan.py`: read-only scan of `gh pr list` JSON for the canary token; never auto-zeroes a score (#3179).
 - `scorer/heldout_import.py`: copies each new held-out scenario file from the inbox once (by sha256); a bad file goes to rejected (#3199). Test: `bash tests/test_heldout_import_leak.sh`.
 - `scorer/heldout_leak.py`: moves a held-out scenario to retired when its token or a 40-char run of its input is in PR text (#3199).
