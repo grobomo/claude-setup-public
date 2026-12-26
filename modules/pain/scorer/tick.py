@@ -6,7 +6,8 @@ PAIN_SCORER_REPO): merged = total_count, reverted = Revert-titled.
 Env PAIN_SCORER_PUSH=CMD (#3160): after the append, pipe the new line to
 CMD (split like a shell, run without one) on stdin; timeout
 PAIN_SCORER_PUSH_TIMEOUT seconds (default 60; unset, empty, not a
-number, nan, inf, zero or negative also means 60, #3163).
+number, nan, inf, zero, negative or too large (1e6 or more) also
+means 60, #3163).
 Exit 0 ok; 1 chain broken (nothing appended); 2 no repo or no PR list;
 3 push failed or timed out (the local line stays)."""
 import argparse, json, os, shlex, subprocess, sys, time
