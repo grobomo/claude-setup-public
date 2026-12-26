@@ -39,6 +39,7 @@ class FakeHub:
 
 
 def task(card, **payload):
+    payload.setdefault("labels", ["worker-ok"])  # #3337: only worker-ok cards are builder tasks
     return {"id": "t%d" % card, "created_at": card, "payload": dict(card=card, **payload)}
 
 
@@ -71,11 +72,20 @@ class Tick(unittest.TestCase):
         self.assertEqual(self.run_tick(hub), [])
         self.assertEqual(hub.writes, [])
 
-    def test_blocked_unsafe_and_own_pr_extra(self):
+    def test_blocked_is_skipped_and_own_pr_extra(self):
         self.switch("shadow")
-        hub = FakeHub([task(1, labels=["blocked"]), task(2, open_pr=True, own_pr_waiting=True)])
-        c = self.classes(self.run_tick(hub))
-        self.assertEqual(c, {"card:1": "unsafe", "card:2": "extra"})
+        self.heartbeat([1])  # the router started the blocked card: differs, with the reason
+        hub = FakeHub([task(1, labels=["worker-ok", "blocked"]), task(2, open_pr=True, own_pr_waiting=True)])
+        rows = self.run_tick(hub)
+        self.assertEqual(self.classes(rows), {"card:1": "differs", "card:2": "extra"})
+        self.assertIn("blocked", [r for r in rows if r["key"] == "card:1"][0]["new"]["why"])
+
+    def test_would_start_is_worker_ok_without_blocked_or_manager(self):  # #3337
+        ts = [task(1, labels=[]), task(2), task(3, labels=["worker-ok", "manager"]),
+              task(4, labels=["worker-ok", "blocked"]), task(5, labels=["worker-ok", "x"])]
+        ids, facts = bt.would_start(ts)
+        self.assertEqual(sorted(ids), [2, 5])
+        self.assertEqual(set(facts), {1, 2, 3, 4, 5})
 
     def test_match_and_router_only(self):
         self.switch("shadow")
@@ -83,11 +93,12 @@ class Tick(unittest.TestCase):
         c = self.classes(self.run_tick(FakeHub([task(1)])))
         self.assertEqual(c, {"card:1": "match", "card:9": "missing"})
 
-    def test_blocked_label_only_in_journal_is_unsafe(self):
+    def test_blocked_label_only_in_journal_is_skipped(self):
         self.switch("shadow")
+        self.heartbeat([1])
         hub = FakeHub([task(1, labels=[])], {"t1": [
             {"type": "board.update", "body": {"labels": ["blocked"]}}, {"type": "other", "body": {"labels": []}}]})
-        self.assertEqual(self.classes(self.run_tick(hub)), {"card:1": "unsafe"})
+        self.assertEqual(self.classes(self.run_tick(hub)), {"card:1": "differs"})
 
     def test_own_pr_waiting_comes_from_heartbeat_review(self):
         self.switch("shadow")
@@ -114,6 +125,7 @@ class Tick(unittest.TestCase):
 
     def test_repeat_tick_adds_no_duplicates(self):
         self.switch("shadow")
+        self.heartbeat([1])
         hub = FakeHub([task(1, labels=["blocked"]), task(2)])
         self.run_tick(hub)
         n = len(hub.by_key)

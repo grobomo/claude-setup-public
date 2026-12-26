@@ -67,8 +67,11 @@ class T(unittest.TestCase):
     def test_would_start_finds_imported_cards(self):
         bt = load("builds_tick", "phase5", "builds_tick.py")
         ids, facts = bt.would_start(self.open_tasks())
-        self.assertEqual(sorted(ids), sorted(x["payload"]["board_card"] for x in self.open_tasks()))
-        self.assertEqual(set(facts), set(ids))
+        want = sorted(x["payload"]["board_card"] for x in self.open_tasks()
+                      if "worker-ok" in (x["payload"].get("labels") or [])
+                      and not {"blocked", "manager"} & set(x["payload"].get("labels") or []))
+        self.assertEqual(sorted(ids), want)  # #3337: only builder tasks
+        self.assertEqual(set(facts), {x["payload"]["board_card"] for x in self.open_tasks()})
 
     def test_sync_and_shim_find_imported_cards(self):
         sy = load("sync_core", "sync", "sync.py")
@@ -79,7 +82,7 @@ class T(unittest.TestCase):
             self.assertEqual(sy.want(t)[0], n)
             self.assertEqual(shim.wanted({"type": "task.created"}, t), (n, "Queued"))
 
-    def test_blocked_only_in_journal_is_unsafe(self):
+    def test_blocked_only_in_journal_is_not_listed(self):
         bt = load("builds_tick", "phase5", "builds_tick.py")
         t = self.open_tasks()[0]
         n = t["payload"]["board_card"]
@@ -91,8 +94,9 @@ class T(unittest.TestCase):
                        {"task": t["id"], "type": "board.update", "body": {"labels": ["blocked"]}})
         ids, facts = bt.would_start(self.open_tasks(), entries)
         self.assertTrue(facts[n]["blocked"])
-        rows = bt.shadow.compare_tick(ids, [], facts, 9, 1)
-        self.assertEqual({r["key"]: r["class"] for r in rows}["card:%s" % n], "unsafe")
+        self.assertNotIn(n, ids)  # #3337: blocked is never a builder task
+        rows = bt.shadow.compare_tick(ids, [n], facts, 9, 1)  # the router started it anyway
+        self.assertEqual({r["key"]: r["class"] for r in rows}["card:%s" % n], "differs")
 
 
 if __name__ == "__main__":
