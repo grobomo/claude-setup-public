@@ -48,6 +48,19 @@ class Adapt(unittest.TestCase):
             self.assertEqual(self.run_("ci_failing", 2, v).returncode, 2)
         self.assertEqual(self.lines(), [])
 
+    def test_from_outside_bounds_refused(self):
+        for v in (0.5, 6):
+            r = self.run_("ci_failing", v, 3)
+            self.assertEqual(r.returncode, 2)
+            self.assertIn("from %g outside" % v, r.stderr)
+        self.assertEqual(self.lines(), [])
+
+    def test_from_equal_to_refused(self):
+        r = self.run_("ci_failing", 3, 3)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("from equals to", r.stderr)
+        self.assertEqual(self.lines(), [])
+
     def test_safety_kind_refused_even_with_bounds(self):
         cat = json.loads(json.dumps(REAL))
         cat["limit_bounds"]["main_red"] = {"min": 1, "max": 9}
