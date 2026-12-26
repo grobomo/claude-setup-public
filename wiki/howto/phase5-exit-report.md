@@ -62,10 +62,12 @@ Owner of every row: the manager, on the measure day (plan step 18, day 11). Base
 
 | Target | Base | Live |
 |---|---|---|
-| reply p95<30m | ? | waiting |
+| reply p95<30m | p95 65m (54 replies, 168 h to 2026-12-26) | waiting |
 | merge p95<60m | p90 441m | waiting |
 | busy>=80% | ~17% | waiting |
-| user item<60m | ? | waiting |
+| user item<60m | 0 waiting (2026-12-26) | waiting |
+
+Reply and user item Base: `tools/measure-reply-wait --hours 168`, run 2026-12-26 over the 168 h window ending then (54 replies, p95 64.8 min). "0 waiting" means no user comment was unanswered at run time, not too few samples.
 
 The merge base is PR opened to merged (a proxy), the busy base is one worker only; both are explained in the baseline report. Real output of `tools/phase5-measure --targets`, run read-only on a worker clone of main on 2026-12-22 (#2239), unwrapped:
 
