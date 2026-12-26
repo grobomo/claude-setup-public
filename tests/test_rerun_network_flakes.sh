@@ -123,6 +123,21 @@ OUT=$("$S" --dry-run --since 2026-12-01T00:00:00Z 2>&1)
 has dry "rerun (dry): run 1 "
 grep -q '^run rerun' "$T/calls" && bad "dry run reran" || ok
 grep -q 'created=%3E%3D2026-12-01T00:00:00Z' "$T/calls" && ok || bad "--since"
+# one run's log read fails (#3177): skip it, judge the next
+rm -rf "$T/st"; : > "$T/calls"; touch "$T/failview"
+sed -i 's|^ "run view "\*) |&[ -e "$T/failview" ] \&\& [ "$3" = 50 ] \&\& { echo boom >\&2; exit 1; }; |' "$T/gh"
+OUT=$("$S" 2>&1); rc=$?
+[ $rc = 0 ] && ok || bad "log fail rc $rc"
+has logfail "skip: gh: run 50 b50 ci: gh run view 50 failed: boom"
+has logfail-next "real: run 51 "
+grep -q '^run rerun 1 ' "$T/calls" && ok || bad "run 1 not rerun"
+[ -f "$T/st/rerun-network-flakes.json" ] && ok || bad "no state file"
+grep -q '"50:1"' "$T/st/rerun-network-flakes.json" && bad "failed run cached" || ok
+grep -q '"1:1"' "$T/st/rerun-network-flakes.json" && ok || bad "next run not cached"
+rm -f "$T/failview"
+# a failing runs list still exits 1
+printf '#!/bin/bash\nexit 1\n' > "$T/gh2"; chmod +x "$T/gh2"
+GH=$T/gh2 "$S" >/dev/null 2>&1; [ $? = 1 ] && ok || bad "runs list rc"
 # usage
 "$S" --bogus >/dev/null 2>&1; [ $? = 2 ] && ok || bad "usage rc"
 echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]

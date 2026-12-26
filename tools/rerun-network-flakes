@@ -28,7 +28,9 @@ It is rerun (--failed) only when a cancelled job's annotations say
 has no timeout value, the annotation is GitHub's own word) and
 run_attempt < 3: prints "rerun: ... (timeout JOB)". Cancelled by
 hand or otherwise: "skip: cancelled, not a timeout".
-Exit 0 ok, 1 gh failed, 2 usage.
+A failing "gh run view --log-failed" for one run prints
+"skip: gh: ..." for it, does not cache it and goes on with the
+next run. Exit 0 ok, 1 gh failed (runs list), 2 usage.
 """
 import importlib.machinery, importlib.util, json, os, re, sys, time
 from datetime import datetime, timezone
@@ -182,7 +184,14 @@ def main(argv):
                 else:
                     what, detail = "rerun", f"timeout {job}"
             else:
-                what, detail = verdict(r, errors_by_job(repo, r["id"]), pats)
+                try:
+                    errs = errors_by_job(repo, r["id"])
+                except F.GhFail as e:
+                    # one run's log failing must not stop the pass;
+                    # not cached, so the next pass reads it again
+                    print(f"skip: gh: {tag}: {e}")
+                    continue
+                what, detail = verdict(r, errs, pats)
             if what == "rerun":
                 if not dry:
                     F.gh("run", "rerun", str(r["id"]), "--failed", "--repo", repo)
