@@ -1,0 +1,14 @@
+# pain-spotcheck.timer (#3211, part of #1728): DRAFT, not enabled.
+# Runs pain-spotcheck.service once a week, Monday, after the
+# week has closed.
+[Unit]
+Description=claude-setup pain weekly spot-check pick
+
+[Timer]
+OnCalendar=Mon 03:00
+Persistent=true
+RandomizedDelaySec=600
+Unit=pain-spotcheck.service
+
+[Install]
+WantedBy=timers.target
