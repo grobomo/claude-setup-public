@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Print today's merged count, then its surprise: 'merged 7 (+1.4)'
+(#3151, plan wiki/plans/pain-positive-signals.md step 7(b), part of #1728).
+Read-only: reads the master log (master.jsonl.1 then master.jsonl in
+$MASTER_LOG_DIR, default as tools/master-log), never writes.
+Usage: report-pain-surprise [--day YYYY-MM-DD] (default: today, UTC).
+Actual = good.card.merged lines on the day, each card once (as the
+predict-merged-prs clock job counts). Expected and spread come from the
+predict.merged_prs line for the day: the FIRST one written on or before
+the day counts; one appended later (after the fact) is ignored.
+Surprise = surprise.surprise against the higher of Holt and the median of
+the last 7 days; format_with_raw prints it. Under 7 days of history, or
+no prediction: the raw count only. Count at or under the catalog floor
+(catalog.json predict.merged_prs, PAIN_CATALOG for tests): a second line
+'below floor for N days' (N = days in a row ending today)."""
+import argparse, datetime, json, os, re, statistics, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "modules", "pain"))
+import surprise  # noqa: E402
+
+KIND = "merged_prs"
+
+
+def log_dir():
+    d = os.environ.get("MASTER_LOG_DIR")
+    if not d:
+        base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+        d = os.path.join(base, "claude-setup", "master-log")
+    return d
+
+
+def events(d):
+    for name in ("master.jsonl.1", "master.jsonl"):
+        try:
+            f = open(os.path.join(d, name), encoding="ascii", errors="replace")
+        except OSError:
+            continue
+        with f:
+            for raw in f:
+                try:
+                    ev = json.loads(raw)
+                except ValueError:
+                    continue
+                if isinstance(ev, dict) and isinstance(ev.get("ts"), str):
+                    yield ev
+
+
+def num(msg, key):
+    m = re.search(r"\b%s=(-?[0-9.]+)" % key, msg)
+    try:
+        return float(m.group(1)) if m else None
+    except ValueError:
+        return None
+
+
+def read_log(d, day):
+    """(actuals {day: n}, prediction {expected, spread} or None)."""
+    seen, actual, pred = set(), {}, None
+    for ev in events(d):
+        ts, subj = ev["ts"][:10], str(ev.get("subject", ""))
+        if ev.get("kind") == "good.card.merged" and subj not in seen and ts <= day:
+            seen.add(subj)
+            actual[ts] = actual.get(ts, 0) + 1
+        elif (ev.get("kind") == "predict." + KIND and subj == day
+              and pred is None and ts <= day):
+            msg = str(ev.get("msg", ""))
+            e, s = num(msg, "expected"), num(msg, "spread")
+            if e is not None and s is not None and s > 0:
+                pred = {"expected": e, "spread": s}
+    return actual, pred
+
+
+def floor():
+    path = os.environ.get("PAIN_CATALOG") or os.path.join(
+        HERE, "..", "modules", "pain", "catalog.json")
+    try:
+        with open(path) as f:
+            v = json.load(f)["predict"][KIND]["floor"]
+        return float(v) if isinstance(v, (int, float)) else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--day", default=datetime.datetime.now(
+        datetime.timezone.utc).strftime("%Y-%m-%d"))
+    a = ap.parse_args()
+    try:
+        day = datetime.date.fromisoformat(a.day)
+    except ValueError:
+        sys.stderr.write("report-pain-surprise: bad --day\n")
+        return 2
+    actual, pred = read_log(log_dir(), a.day)
+    raw = actual.get(a.day, 0)
+    past = sorted(k for k in actual if k < a.day)
+    s = None
+    if pred is not None:
+        med = statistics.median([actual[k] for k in past[-7:]]) if past else 0
+        s = surprise.surprise(raw, pred["expected"], med, pred["spread"], len(past))
+    print(surprise.format_with_raw(raw, s, "merged"))
+    fl = floor()
+    if fl is not None and raw <= fl:
+        first = min(actual) if actual else a.day
+        n = 1
+        while True:
+            d = (day - datetime.timedelta(days=n)).isoformat()
+            if d < first or actual.get(d, 0) > fl:
+                break
+            n += 1
+        print("below floor for %d days" % n)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
