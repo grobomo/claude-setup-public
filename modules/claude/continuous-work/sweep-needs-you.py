@@ -155,10 +155,23 @@ def test_prompt_open(app, bs):
     return p is not None and app.ask_rules.is_test_prompt(p.buttons)
 
 
-# #3146: {"N": {updated_at, bodies}} of comment bodies; main() loads and
-# saves it (needs-you-thread-cache.json). A thread is re-read only when
-# the issue's updated_at changed (a new comment changes it). None = off.
+# #3146: {"N": {updated_at, read_at, bodies}} of comment bodies; main()
+# loads and saves it (needs-you-thread-cache.json). A thread is re-read
+# when the issue's updated_at changed (a new comment changes it) or its
+# read_at (epoch s) is older than NEEDS_YOU_THREAD_MAX_AGE s (default
+# 86400; no read_at = old), so saved state gets an age check (#3155,
+# wiki/lessons/712). None = off. NOW: main()'s clock.
 THREADS = None
+NOW = None
+
+
+def thread_max_age():
+    """NEEDS_YOU_THREAD_MAX_AGE in s; missing, bad or < 0 -> 86400."""
+    try:
+        v = int(os.environ.get("NEEDS_YOU_THREAD_MAX_AGE", ""))
+    except ValueError:
+        return 86400
+    return v if v >= 0 else 86400
 
 
 def thread_bodies(app, i):
@@ -166,12 +179,15 @@ def thread_bodies(app, i):
     open_asks reads a by-claude card."""
     k, upd = str(i["number"]), i.get("updated_at")
     hit = THREADS.get(k) if THREADS is not None and upd else None
-    if hit and hit.get("updated_at") == upd:
+    now = time.time() if NOW is None else NOW
+    ra = hit.get("read_at") if hit else None
+    fresh = isinstance(ra, (int, float)) and now - ra <= thread_max_age()
+    if hit and hit.get("updated_at") == upd and fresh:
         bs = list(hit["bodies"])
     else:
         bs = [c.get("body") or "" for c in reversed(app.issue_comments(i["number"]))]
         if THREADS is not None and upd:
-            THREADS[k] = {"updated_at": upd, "bodies": bs}
+            THREADS[k] = {"updated_at": upd, "read_at": now, "bodies": bs}
     b = i.get("body") or ""
     if app.BY_CLAUDE in [lb.get("name") for lb in i.get("labels", [])]:
         b = b if app.is_claude(b) else "[claude] " + b
@@ -377,7 +393,8 @@ def main(argv, app=None, now=None, move=board_move, say=say_no_pending):
             state = json.load(f)
     except (OSError, ValueError):
         state = {}
-    global THREADS
+    global THREADS, NOW
+    NOW = now
     cp = os.path.join(state_dir(), "needs-you-thread-cache.json")
     try:
         with open(cp, encoding="utf-8") as f:

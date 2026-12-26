@@ -354,5 +354,46 @@ sw.main([], app, 80000 + 2700, mv, sy)
 with open(CP, encoding="utf-8") as f:
     cache = json.load(f)
 check("50 a closed issue drops out of the cache", list(cache) == ["62"])
+
+# #3155: a cached thread older than NEEDS_YOU_THREAD_MAX_AGE is re-read
+UPD.clear()
+UPD[63] = "a"
+NOW3 = 90000
+
+
+def run_cached(entry, env=None):
+    with open(CP, "w", encoding="utf-8") as f:
+        json.dump({"63": entry} if entry else {}, f)
+    calls.clear()
+    os.environ.pop("NEEDS_YOU_THREAD_MAX_AGE", None)
+    if env is not None:
+        os.environ["NEEDS_YOU_THREAD_MAX_AGE"] = env
+    sw.main([], app, NOW3, mv, sy)
+    os.environ.pop("NEEDS_YOU_THREAD_MAX_AGE", None)
+    return list(calls)
+
+
+B = ["[claude] note"]
+check("51 same updated_at, read_at 2 days old: 1 read",
+      run_cached({"updated_at": "a", "read_at": NOW3 - 2 * 86400,
+                  "bodies": B}) == [63])
+check("52 same updated_at, read_at now: 0 reads",
+      run_cached({"updated_at": "a", "read_at": NOW3,
+                  "bodies": B}) == [])
+check("53 no read_at counts as old: 1 read",
+      run_cached({"updated_at": "a", "bodies": B}) == [63])
+with open(CP, encoding="utf-8") as f:
+    c3 = json.load(f)
+check("54 the re-read stores read_at", c3["63"].get("read_at") == NOW3)
+check("55 MAX_AGE=abc -> default: 2 h old 0, 2 days old 1",
+      run_cached({"updated_at": "a", "read_at": NOW3 - 7200,
+                  "bodies": B}, "abc") == []
+      and run_cached({"updated_at": "a", "read_at": NOW3 - 2 * 86400,
+                      "bodies": B}, "abc") == [63])
+check("56 MAX_AGE=-5 -> default; MAX_AGE=60 -> 2 h old re-read",
+      run_cached({"updated_at": "a", "read_at": NOW3 - 7200,
+                  "bodies": B}, "-5") == []
+      and run_cached({"updated_at": "a", "read_at": NOW3 - 7200,
+                      "bodies": B}, "60") == [63])
 print("failed", fails)
 sys.exit(1 if fails else 0)
