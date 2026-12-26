@@ -46,6 +46,12 @@ class Drafts(unittest.TestCase):
         self.assertTrue(any(n == "Environment" and v.startswith("HOME=") for _, n, v in k), "HOME= missing")
         self.assertTrue(any(n == "WorkingDirectory" for _, n, v in k), "WorkingDirectory= missing")
 
+    def test_killmode_process(self):
+        # Decision 0229 (a): runs must outlive the oneshot pass (lesson 2048).
+        k = keys(read(SVC))
+        km = [v for s, n, v in k if s == "Service" and n == "KillMode"]
+        self.assertEqual(km, ["process"], "KillMode=process missing in [Service]: %r" % km)
+
     def test_comment_points_at_howto(self):
         self.assertIn(HOWTO, read(SVC))
         self.assertTrue(os.path.exists(os.path.join(ROOT, HOWTO)))
