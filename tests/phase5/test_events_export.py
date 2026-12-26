@@ -362,7 +362,16 @@ class HubMapTest(unittest.TestCase):
     def test_flip_to_new_gives_clean_window(self):
         d = tempfile.mkdtemp()
         out = os.path.join(d, "e.jsonl")
-        x.export(out, [self.flip()], [])
+        # 3 slots busy for the hour a task waits ready: since #3308 a day
+        # with no busy sample is dirty
+        busy = [{"id": 1, "type": "task.created", "at": T0 + 1, "agent": "a", "data": {"task_id": "t-1"}}]
+        for i in (1, 2, 3):
+            lease = {"task_id": "x-%d" % i, "lease_id": "l-%d" % i}
+            busy += [{"id": 1 + i, "type": "task.claimed", "at": T0 + 1, "agent": "w%d" % i, "data": lease},
+                     {"id": 4 + i, "type": "task.completed", "at": T0 + 3600, "agent": "w%d" % i, "data": lease}]
+        busy.append({"id": 8, "type": "task.claimed", "at": T0 + 3600, "agent": "w1",
+                     "data": {"task_id": "t-1", "lease_id": "l-9"}})
+        x.export(out, [self.flip()], [], hub_events=busy)
         r = run(MEASURE, "--clean", "builds", "--events", out, "--now", str(T0 + DAY + 10))
         self.assertIn("day 1 (start %d): clean" % T0, r.stdout)
         self.assertIn("1 clean in a row", r.stdout)
@@ -383,8 +392,8 @@ class HubMapTest(unittest.TestCase):
             after = int(path.split("after=")[1].split("&")[0])
             lim = int(path.split("limit=")[1])
             return 200, {"events": [e for e in evs if e["id"] > after][:lim], "last_id": 135}
-        got = x.fetch_hub_events(get)
-        self.assertEqual(len(got), 135)
+        got, last = x.fetch_hub_events(get, limit=100)
+        self.assertEqual((len(got), last), (135, 135))
         self.assertEqual(len(calls), 2)
         out = x.from_hub_events(got)
         by = {}
@@ -480,6 +489,101 @@ class RenameOldAsks(unittest.TestCase):
         new = [{"task": x.JOURNAL_TASK, "type": "ask_wait", "at": 10, "body": {"item": "o5"}}]
         self.assertEqual(x.export(out, new, [], db_path=os.path.join(d, "none.db")), 1)
         self.assertEqual(json.loads(open(out).read())["type"], "ask_wait")
+
+
+class HubCursorTest(unittest.TestCase):
+    """#3312 (part of #1728): read only new hub events, 1000 a page,
+    keep the mapped rows; OUT.cursor holds the last id and open leases."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.out = os.path.join(self.d, "e.jsonl")
+        self.evs, self.calls, self.hub_last = [], [], None
+
+    def tearDown(self):
+        os.chmod(self.d, 0o700)
+        shutil.rmtree(self.d)
+
+    def get(self, path):
+        """Hub-shaped GET /events: counts requests, pages by after/limit."""
+        self.calls.append(path)
+        q = dict(kv.split("=") for kv in path.split("?")[1].split("&"))
+        last = self.hub_last if self.hub_last is not None else (self.evs[-1]["id"] if self.evs else 0)
+        lim = min(int(q["limit"]), 1000)
+        after = int(q.get("after", 0))
+        page = [] if lim == 0 else [e for e in self.evs if e["id"] > after][:lim]
+        return 200, {"events": page, "last_id": last}
+
+    def add(self, typ, agent="w1", **data):
+        i = len(self.evs) + 1
+        self.evs.append({"id": i, "type": typ, "at": T0 + i, "agent": agent, "data": data})
+
+    def lines(self):
+        return open(self.out).read().splitlines()
+
+    def test_page_constant_is_hub_max(self):
+        src = open(os.path.join(ROOT, "modules", "hub", "routes.py")).read()
+        self.assertIn("EVENTS_MAX = %d " % x.EVENTS_PAGE, src)
+
+    def test_first_fetch_three_pages_no_heartbeat(self):
+        for i in range(2500):
+            if i % 25 == 0:
+                self.add("task.created", task_id="t-%d" % i)
+            else:
+                self.add("lease.heartbeat", lease_id="l-1")
+        rows, last = x.fetch_hub_events(self.get)
+        self.assertEqual(len(self.calls), 3)
+        self.assertTrue(all("limit=1000" in c for c in self.calls), self.calls)
+        self.assertEqual((len(rows), last), (100, 2500))
+        self.assertNotIn("lease.heartbeat", {r["type"] for r in rows})
+
+    def test_second_run_asks_after_cursor_and_adds_nothing(self):
+        self.add("task.created", task_id="t-1")
+        self.add("lease.heartbeat")
+        x.export_from_hub(self.out, self.get, [], [])
+        self.assertEqual(x.read_cursor(self.out), (2, {}))
+        before, self.calls = self.lines(), []
+        x.export_from_hub(self.out, self.get, [], [])
+        self.assertEqual(self.calls, ["/events?limit=0", "/events?after=2&limit=1000"])
+        self.assertEqual(self.lines(), before)
+
+    def test_lease_across_runs_gets_slot(self):
+        self.add("task.claimed", agent="w2", task_id="t-1", lease_id="l-1")
+        x.export_from_hub(self.out, self.get, [], [])
+        self.assertEqual(x.read_cursor(self.out), (1, {"l-1": "w2"}))
+        self.add("lease.released", agent="w2", task_id="t-1", lease_id="l-1")
+        x.export_from_hub(self.out, self.get, [], [])
+        ends = [json.loads(l) for l in self.lines() if '"lease_end"' in l]
+        self.assertEqual([e["data"] for e in ends], [{"slot": "w2"}])
+        self.assertEqual(x.read_cursor(self.out), (2, {}))
+
+    def test_failed_export_keeps_old_cursor(self):
+        self.add("task.created", task_id="t-1")
+        x.export_from_hub(self.out, self.get, [], [])
+        old = open(x.cursor_path(self.out)).read()
+        self.add("task.created", task_id="t-2")
+        os.chmod(self.d, 0o500)
+        if os.access(self.d, os.W_OK):
+            self.skipTest("root ignores folder modes")
+        with self.assertRaises(OSError):
+            x.export_from_hub(self.out, self.get, [], [])
+        self.assertEqual(open(x.cursor_path(self.out)).read(), old)
+
+    def test_reset_hub_starts_at_zero_no_duplicate(self):
+        self.add("task.created", task_id="t-1")
+        self.add("task.created", task_id="t-2")
+        x.export_from_hub(self.out, self.get, [], [])
+        self.evs = self.evs[:1]  # store reset: last_id 1 < cursor 2
+        self.calls = []
+        x.export_from_hub(self.out, self.get, [], [])
+        self.assertEqual(self.calls[1], "/events?after=0&limit=1000")
+        self.assertEqual(len(self.lines()), len(set(self.lines())))
+        self.assertEqual(len(self.lines()), 2)
+        self.assertEqual(x.read_cursor(self.out)[0], 1)
+
+    def test_bad_cursor_starts_at_zero(self):
+        open(x.cursor_path(self.out), "w").write("{not json")
+        self.assertEqual(x.read_cursor(self.out), (0, {}))
 
 
 if __name__ == "__main__":

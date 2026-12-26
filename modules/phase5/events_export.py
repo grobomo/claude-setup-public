@@ -22,7 +22,7 @@ builds that file from what already exists:
       No leave line yet: the wait stays open.
   journal entries type "cutover" (task "cutover:PAIR", tools/cutover):
       switch_flip{pair, word=body.to} at body.at (#3034).
-  hub GET /events (paged by last_id, EVENTS_LIMIT rows a page, #3034):
+  hub GET /events (EVENTS_PAGE rows a page, from OUT.cursor on, #3034, #3312):
       task.created task_ready; task.claimed task_started + lease_start;
       lease.released/expired, task.completed lease_end; case.opened/closed
       pain_open/pain_close. See HUB_MAPPED and UNSOURCED below.
@@ -122,24 +122,27 @@ def case_owners(cases, catalog_path=CATALOG):
             for c in cases}
 
 
-def from_hub_events(events, cases=()):
+def from_hub_events(events, cases=(), leases=None):
     """Measure events from hub /events rows {id, type, at, agent, data};
-    cases (hub /cases rows) give each pain_open its owner."""
-    out, owner = [], {}
+    cases (hub /cases rows) give each pain_open its owner. leases (lease id
+    -> claiming agent, from the cursor) is updated in place: a claim adds,
+    an end removes, so a lease claimed in an earlier run still gets its
+    slot (#3312, part of #1728)."""
+    out = []
+    owner = {} if leases is None else leases
     case_owner = case_owners(cases) if cases else {}
     rows = sorted(events, key=lambda r: r["id"])
-    for r in rows:  # lease id -> claiming agent (the slot)
-        if r["type"] == "task.claimed" and "lease_id" in r["data"]:
-            owner[r["data"]["lease_id"]] = r["agent"]
     for r in rows:
         t, d, at = r["type"], r.get("data") or {}, int(r["at"])
+        if t == "task.claimed" and "lease_id" in d:
+            owner[d["lease_id"]] = r["agent"]
         if t == "task.created":
             out.append({"type": "task_ready", "at": at, "data": {"task": d.get("task_id")}})
         elif t == "task.claimed":
             out.append({"type": "task_started", "at": at, "data": {"task": d.get("task_id")}})
             out.append({"type": "lease_start", "at": at, "data": {"slot": r["agent"]}})
         elif t in ("lease.released", "lease.expired", "task.completed"):
-            slot = owner.get(d.get("lease_id"))
+            slot = owner.pop(d.get("lease_id"), None)
             if slot:
                 out.append({"type": "lease_end", "at": at, "data": {"slot": slot}})
         elif t == "case.opened":
@@ -290,10 +293,10 @@ def rename_old(old_lines):
     return out
 
 
-def export(path, entries, log_lines, db_path=None, move_lines=(), hub_events=(), hub_cases=()):
+def export(path, entries, log_lines, db_path=None, move_lines=(), hub_events=(), hub_cases=(), leases=None):
     old = open(path, encoding="utf-8").read().splitlines() if os.path.exists(path) else []
     lines = merge(rename_old(old), from_journal(entries) + from_secretary_log(log_lines) + from_secretary_db(db_path)
-                  + from_pending_moves(move_lines) + from_hub_events(hub_events, hub_cases))
+                  + from_pending_moves(move_lines) + from_hub_events(hub_events, hub_cases, leases))
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
@@ -302,18 +305,64 @@ def export(path, entries, log_lines, db_path=None, move_lines=(), hub_events=(),
     return len(lines)
 
 
-EVENTS_LIMIT = 100  # hub GET /events default page size
+# Hub events this export maps; all others (mostly lease.heartbeat) are
+# dropped as each page arrives (#3312, part of #1728).
+HUB_TYPES = ("task.created", "task.claimed", "lease.released", "lease.expired",
+             "task.completed", "case.opened", "case.closed")
+EVENTS_PAGE = 1000  # = hub EVENTS_MAX (modules/hub/routes.py), the largest page
 
 
-def fetch_hub_events(get, limit=EVENTS_LIMIT):
-    """All hub events, oldest first: get(path) -> (status, body); page by the last id seen."""
-    out, after = [], 0
+def fetch_hub_events(get, after=0, limit=EVENTS_PAGE):
+    """Mapped hub events after id `after`, oldest first, and the last id
+    seen: get(path) -> (status, body). Only HUB_TYPES rows are kept, so
+    memory holds the mapped rows, not the 1M heartbeats (#3312)."""
+    out = []
     while True:
         st, body = get("/events?after=%d&limit=%d" % (after, limit))
         if st != 200:
             raise OSError("hub said %s for /events" % st)
         page = body["events"]
-        out += page
+        out += [r for r in page if r.get("type") in HUB_TYPES]
+        if page:
+            after = page[-1]["id"]
         if len(page) < limit:
-            return out
-        after = page[-1]["id"]
+            return out, after
+
+
+def cursor_path(out):
+    return out + ".cursor"
+
+
+def read_cursor(out):
+    """(last hub event id read, open leases map); (0, {}) if missing or bad."""
+    try:
+        with open(cursor_path(out), encoding="utf-8") as f:
+            c = json.load(f)
+        return int(c["after"]), {str(k): str(v) for k, v in dict(c["leases"]).items()}
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0, {}
+
+
+def write_cursor(out, after, leases):
+    """Atomic: temp file, then os.replace."""
+    p = cursor_path(out)
+    with open(p + ".tmp", "w", encoding="utf-8") as f:
+        json.dump({"after": after, "leases": leases}, f, sort_keys=True)
+    os.replace(p + ".tmp", p)
+
+
+def export_from_hub(out, get, entries, log_lines, db_path=None, move_lines=(), hub_cases=()):
+    """Export with hub events read from the cursor on (#3312, part of
+    #1728). A hub last_id below the cursor (a reset store) starts at 0.
+    The cursor is written only after the out file, so a failed run reads
+    the same events again."""
+    after, leases = read_cursor(out)
+    st, body = get("/events?limit=0")
+    if st != 200:
+        raise OSError("hub said %s for /events" % st)
+    if int(body.get("last_id") or 0) < after:
+        after, leases = 0, {}
+    rows, last = fetch_hub_events(get, after)
+    n = export(out, entries, log_lines, db_path, move_lines, rows, hub_cases, leases)
+    write_cursor(out, last, leases)
+    return n

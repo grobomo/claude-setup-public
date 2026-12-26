@@ -8,6 +8,6 @@ gsu-file modules/hub/client_env.py /opt/claude-setup/modules/hub/client_env.py c
 gsu-file tools/cutover /opt/claude-setup/tools/cutover aad82fd84e9eef7fca0188bcec4cfab5136710641343a2e33e573d750c8645e2
 gsu-file tools/phase5-measure /opt/claude-setup/tools/phase5-measure 1af8313c31306f11d5b6a368eac41cfef0fe2a33f9dfc2c1b9c66b78e624edce
 gsu-file modules/phase5/metrics.py /opt/claude-setup/modules/phase5/metrics.py 624098da933c46452a50df669d01e21ee4ad02448ed1a8f6db3cbb0b8a6d6b3e
-gsu-file modules/phase5/events_export.py /opt/claude-setup/modules/phase5/events_export.py e99e2d7652607fdf8376f19f630f3e3d3d2e4979f2e3f4aaa37cee9af855a3d0
+gsu-file modules/phase5/events_export.py /opt/claude-setup/modules/phase5/events_export.py c781536b2a2ad0ff780a5e63e9c441739b0be963b358243bba2551e188272c0e
 /opt/claude-setup/modules/cutover/retire-old-system.sh --dry-run claude
 /opt/claude-setup/modules/cutover/retire-old-system.sh claude
