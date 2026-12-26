@@ -8,7 +8,7 @@ Status: proposed (#1728, card #3296). The manager accepts or supersedes it. It t
 [0229](0229-runner-keeps-runs-alive.md) keeps runs inside runner.service and says (0229 line 46): "The cgroup stays, so MemoryMax still bounds the runs." The open question: does the sudo path move each run out of that cgroup? The path is tools/as-worker (calls sudo) -> PAM -> pam_systemd. Quoted word for word, with evidence:
 
 - sudo opens a PAM session for each command (man sudoers, setting pam_session; the card cites man sudo, but on this host, sudo-1.9.17, the sentence is in man sudoers): "On systems that use PAM for authentication, sudo will create a new PAM session for the command to be run in." It adds: "If PAM session support is disabled, resource limits may not be updated for the command being run." Default: on.
-- /etc/pam.d/sudo, line 4 (checked on this host): `session    include      system-auth`
+- /etc/pam.d/sudo, line 5 (checked on this host): `session    include      system-auth`
 - /etc/pam.d/system-auth, line 32 (checked on this host): `-session    optional                                     pam_systemd.so`
 - man pam_systemd, item 3 of "On login": "A new systemd scope unit is created for the session." Also: "the first concurrent session of the user" gets "an implicit per-user slice unit below user.slice".
 - The "Existing logind session ID ... used" note from the card was NOT found in man pam_systemd (systemd-257-33) nor in man sudo or sudoers on this host. It is not quoted here. The nearest text is for $XDG_SESSION_ID: "Each ID will be assigned only once during machine uptime." Whether a run reuses a session is not shown by the man pages.
@@ -37,7 +37,7 @@ Follow-up card (to open only if MK fails): "Sudoers Defaults>workers !pam_sessio
 ## Sources
 Man pages on this host: man sudoers (pam_session, Defaults forms), man pam_systemd, man systemd.resource-control, man prlimit. Cards: #1728, #3296 and decision 0229.
 
-Community opinion, not official docs. Reddit could not be checked (no access, rule 7). Stack Exchange: a standard web search found no matching question, so none is cited.
+Community opinion, not official docs. Reddit: asked via broker (Reddit-query lines in the PR body); findings are added when the summaries comment arrives. Stack Exchange: a standard web search found no matching question, so none is cited.
 - sudo-users list, Todd Miller on sudo and systemd cgroups (2019): "You could try disabling pam_session and pam_setcred" with `Defaults !pam_session, !pam_setcred`. https://sudo.ws/pipermail/sudo-users/2019-February/006177.html . Backs (a); the thread is about a behaviour change, not about MemoryMax, and was not tested here.
 - Gentoo bug 592616: the sudo PAM file pulls in session modules, so a daemon's scripts create and tear down systemd sessions. https://bugs.gentoo.org/show_bug.cgi?id=592616 . Same cause as the Context.
 - pam_systemd upstream man page (257): https://www.freedesktop.org/software/systemd/man/257/pam_systemd.html
