@@ -14,8 +14,6 @@ HERE=$(cd "$(dirname "$0")/.." && pwd)
 
 # Each line: TEST:PATH. All were gaps on origin/main at 2026-12-26 (#3319).
 KNOWN_GAPS="
-test_events_export.py:modules/phase5/metrics.py
-test_events_export.py:tests/phase5/gen_seed.py
 test_events_export.py:modules/hub/routes.py
 test_events_export.py:modules/phase5/README.md
 test_builds_tick_import.py:modules/hub/stub/hub-stub.py
