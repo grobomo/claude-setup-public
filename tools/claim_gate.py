@@ -11,6 +11,10 @@ point tools/check-claims FILE (exit 0 = allow), called last.
 Without a trigger word, Evidence/Sources entries are still checked
 (#2707); only the model hook and the trigger rules are skipped. Text
 with no entries and no trigger returns [].
+Poster route-done (#3166, decision 0069): the router runs as another
+user and cannot open a worker's files, so every absolute-path entry (a
+keep-output file or an absolute path:line) is refused there; other
+posters keep the rules above.
 Break-glass: the shared B6 flag (#1597), BREAK_GLASS_FILE or
 STATE_DIR/break-glass-pipeline, lines "reason: WHY" and "expires: ISO
 time or epoch" (max 4 h). Every use is logged to STATE_DIR/break-glass.log.
@@ -142,6 +146,18 @@ def entry_problem(e):
     return f"{e}: not a URL, OWNER/REPO#N, sha, path:line or keep-output file"
 
 
+ROUTE_DONE_ABS = ("route-done: the router runs as another user and cannot"
+                  " open your files; cite OWNER/REPO#N, a commit sha or a"
+                  " repo-relative path:line")
+
+
+def poster_problem(e, poster):
+    """entry_problem plus the per-poster rules (#3166)."""
+    if poster == "route-done" and e.startswith("/"):
+        return f"{e}: {ROUTE_DONE_ABS}"
+    return entry_problem(e)
+
+
 def check(text, poster):
     """[] = allow; else a list of what is missing (each line is a reason)."""
     if poster in EXEMPT_POSTERS:
@@ -153,7 +169,7 @@ def check(text, poster):
     if not TRIGGERS.search(body):
         # #2707: no trigger word, but listed entries are still checked.
         # Only the model hook and the trigger rules are skipped.
-        bad = [p for p in map(entry_problem, entries or []) if p]
+        bad = [p for p in map(lambda e: poster_problem(e, poster), entries or []) if p]
         return [] if break_glass(poster) else bad
     if break_glass(poster):
         return []
@@ -162,7 +178,7 @@ def check(text, poster):
                 % TRIGGERS.search(body).group(0)]
     if not entries:
         return ["'Evidence:'/'Sources:' part is empty"]
-    bad = [p for p in map(entry_problem, entries) if p]
+    bad = [p for p in map(lambda e: poster_problem(e, poster), entries) if p]
     if bad:
         return bad
     hook = os.environ.get("CLAIM_GATE_HOOK") or os.path.join(HERE, "check-claims")  # B10b hook point
