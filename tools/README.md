@@ -105,6 +105,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `file-manager-reminders`: file a manager card when a reminder is due
 - `file-standing-card`: file the first due standing job as a card
 - `file-ux-walk-card`: open one "UX walk due" manager card
+- `list-review-verdicts`: prints review verdicts with changed and looked files for the pain producer verdict-invalid (read only, #3140).
 - `fill-pain-inputs`: shared writer for the pain sensor input files
 - `verify-pain-chain`: read-only check that each line of the pain scorer chain.log links to the one before; exit 0 ok, 1 broken (names the first bad line), 2 missing file (#3136)
 - `run-pain-detectors`: run every pain sensor once; read-only unless PAIN_DETECT_LIVE=1

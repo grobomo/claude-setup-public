@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""list-review-verdicts: print the review verdicts for the pain sensor
+verdict-invalid (#3140, part of #1728). Read only, writes no file.
+
+  tools/list-review-verdicts
+
+Prints {"verdicts": [{"pr", "changed", "looked", "text"}]}, one per
+review file REVIEW_DIR/pr-N-HEAD12*.md (newest per PR, at most LIMIT
+newest PRs). text = the file. looked = repo paths the review text
+names. changed = the PR's files: FILES_CMD with the PR number as its
+last argument prints one path per line (default: gh pr view N --json
+files; a PR it cannot list is skipped).
+Exit 0 ok, 1 a bad record (unreadable file or file list), 4 usage.
+Env: REVIEW_DIR (default ~/.local/state/claude-setup/auto-reviews),
+FILES_CMD, LIMIT (default 20), REPO (default from board.env, as
+review-worker-pr).
+"""
+import glob, json, os, re, subprocess, sys
+
+PATH = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]*/[A-Za-z0-9_./-]*[A-Za-z0-9_]")
+NAME = re.compile(r"pr-(\d+)-[0-9a-f]+")
+
+
+def changed_files(n):
+    cmd = os.environ.get("FILES_CMD")
+    if cmd:
+        r = subprocess.run(cmd + f" {n}", shell=True, capture_output=True, text=True, timeout=60)
+        if r.returncode:
+            return None
+        return [x for x in r.stdout.split("\n") if x]
+    a = ["gh", "pr", "view", str(n), "--json", "files", "-q", ".files[].path"]
+    if os.environ.get("REPO"):
+        a += ["--repo", os.environ["REPO"]]
+    r = subprocess.run(a, capture_output=True, text=True, timeout=60)
+    return [x for x in r.stdout.split("\n") if x] if r.returncode == 0 else None
+
+
+def main(argv):
+    if argv:
+        sys.stderr.write("usage: list-review-verdicts (no arguments)\n")
+        return 4
+    d = os.environ.get("REVIEW_DIR") or os.path.expanduser("~/.local/state/claude-setup/auto-reviews")
+    newest = {}
+    for p in glob.glob(os.path.join(d, "pr-*.md")):
+        m = NAME.match(os.path.basename(p))
+        if m:
+            n = int(m.group(1))
+            if n not in newest or os.path.getmtime(p) > os.path.getmtime(newest[n]):
+                newest[n] = p
+    limit = int(os.environ.get("LIMIT", "20"))
+    out = []
+    try:
+        for n in sorted(newest, key=lambda k: -os.path.getmtime(newest[k]))[:limit]:
+            with open(newest[n], encoding="utf-8") as f:
+                text = f.read()
+            ch = changed_files(n)
+            if ch is None:
+                continue
+            looked = sorted(set(PATH.findall(text)))
+            out.append({"pr": n, "changed": ch, "looked": looked, "text": text})
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return 1
+    print(json.dumps({"verdicts": out}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
