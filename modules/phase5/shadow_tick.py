@@ -11,6 +11,8 @@ In shadow, for each recent secretary item (read-only DB):
      its key is not in the rows file (<outbox>.ledger-rows.json) yet; the
      others are repeats (#2704). With no rows file every row is posted, so
      removing the rows file posts every row again.
+Only items of the kinds the hub gets are looked at (SHADOW_KINDS):
+p0 and alert items are skipped, with no reply task, draft or row.
 Never writes to GitHub, the board or the secretary DB.
 """
 import calendar
@@ -38,6 +40,8 @@ live = _load("replies_live", "replies_live.py")
 shadow = _load("replies_shadow", "replies_shadow.py")
 ledger = shadow.ledger
 limiter = _load("runner_limiter", "../runner/limiter.py")
+# KINDS in modules/ingest/ingest.py plus the chat hand-off (#2772).
+SHADOW_KINDS = ("comment", "issue", "chat")
 WINDOW = 24 * 3600  # items older than this are not looked at
 
 
@@ -51,7 +55,9 @@ def read_items(db_path, now):
     try:
         out = []
         for i, repo, num, title, body, created in c.execute(
-                "SELECT id, repo, issue, title, body, created FROM items"):
+                "SELECT id, repo, issue, title, body, created FROM items"
+                " WHERE kind IN (%s)" % ",".join("?" * len(SHADOW_KINDS)),
+                SHADOW_KINDS):
             try:
                 at = _epoch(created)
             except (TypeError, ValueError):
