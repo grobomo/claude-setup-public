@@ -110,7 +110,7 @@ class Tick(unittest.TestCase):
         db = make_db([{"id": 1, "kind": "comment"}])
         for w in ("old", "shadow"):
             hub = FakeHub()
-            self.assertEqual(rt.tick(hub, db, NOW, state(w)), (0, 0, 0))
+            self.assertEqual(rt.tick(hub, db, NOW, state(w)), (0, 0, 0, 0))
             self.assertEqual(hub.calls, [])
 
     def test_comment_gets_one_task_and_replay_none(self):
@@ -118,7 +118,7 @@ class Tick(unittest.TestCase):
         hub, s = FakeHub(), state("new")
         self.assertEqual(rt.tick(hub, db, NOW, s).tasks, 1)
         rt.tick(hub, db, NOW + 300, s)
-        self.assertEqual([t["title"] for t in hub.tasks], ["reply to item 7"])
+        self.assertEqual([t["title"] for t in hub.tasks if t["title"].startswith("reply")], ["reply to item 7"])
         self.assertIn("reply-7", hub.keys)
 
     def test_kinds_and_due(self):
@@ -131,7 +131,20 @@ class Tick(unittest.TestCase):
             {"id": 8, "kind": "comment", "status": "done"}])
         hub = FakeHub()
         rt.tick(hub, db, NOW, state("new"))
-        self.assertEqual(sorted(t["payload"]["item"] for t in hub.tasks), ["5", "6"])
+        self.assertEqual(sorted(t["payload"]["item"] for t in hub.tasks if "item" in t["payload"]), ["5", "6"])
+
+    def test_new_makes_report_tasks_shadow_none(self):
+        db = make_db([])
+        # 2026-12-28 14:10 UTC = 08:10 CST Monday: major-digest, weekly note, qa-notes
+        now = 1798467000
+        hub = FakeHub()
+        c = rt.tick(hub, db, now, state("new"))
+        self.assertEqual(c.reports, 3)
+        self.assertEqual(sorted(t["title"] for t in hub.tasks),
+                         ["report major-digest", "report qa-notes", "report weekly-process-note"])
+        hub = FakeHub()
+        rt.tick(hub, db, now, state("shadow"))
+        self.assertEqual(hub.tasks, [])
 
     def test_retired_acts_as_new(self):
         db = make_db([{"id": 1, "kind": "comment"}])

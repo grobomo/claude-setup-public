@@ -1,6 +1,7 @@
 """Tests for modules/phase5/replies_live.py (#1872).
 Run: python3 -I tests/phase5/test_replies_live.py
 Env REPLIES_LIVE_PATH points at a mutant copy (tools/run-mutation)."""
+import datetime as dt
 import importlib.util
 import json
 import os
@@ -10,6 +11,7 @@ import sys
 import tempfile
 import time
 import unittest
+from zoneinfo import ZoneInfo
 os.environ["HUB_AGENT_TOKEN"] = "replies-live"  # test-mode hub: the token names the agent (#2649)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -141,14 +143,61 @@ class Reports(unittest.TestCase):
             if n.startswith("report-"):
                 self.assertIn("tools/" + n, listed)
 
-    def test_one_task_per_report_replay_none_new(self):
+    def test_report_slots(self):
+        def at(y, mo, d, h, mi, tz="America/Chicago"):
+            return int(dt.datetime(y, mo, d, h, mi, tzinfo=ZoneInfo(tz)).timestamp())
+
+        def run(now, name):
+            hub = FakeHub()
+            rl.report_tasks(hub, now)
+            return [t for t in hub.tasks if t["title"] == "report " + name]
+        slot = at(2026, 12, 28, 8, 0)
+        t = run(at(2026, 12, 28, 8, 10), "major-digest")
+        self.assertEqual(len(t), 1)
+        self.assertEqual(t[0]["payload"]["due_at"], slot + 1800)
         hub = FakeHub()
-        a = rl.report_tasks(hub, NOW)
+        rl.report_tasks(hub, at(2026, 12, 28, 8, 10))
+        self.assertIn("report-major-digest-%d" % slot, hub.keys)
+        self.assertEqual(run(at(2026, 12, 28, 7, 50), "major-digest"), [])
+        self.assertEqual(len(run(at(2026, 12, 28, 8, 5), "weekly-process-note")), 1)  # Monday
+        self.assertEqual(run(at(2026, 12, 29, 8, 5), "weekly-process-note"), [])  # Tuesday
+        q = run(at(2026, 12, 28, 11, 20), "qa-notes")
+        self.assertEqual(q[0]["payload"]["slot"], at(2026, 12, 28, 11, 0))
+        d = run(at(2027, 3, 15, 8, 10), "major-digest")  # CDT
+        self.assertEqual(d[0]["payload"]["slot"], at(2027, 3, 15, 8, 0))
+        self.assertEqual(d[0]["payload"]["slot"] % 3600, 0)
+        self.assertEqual(d[0]["payload"]["slot"], 1805115600)  # 13:00 UTC (CDT = UTC-5)
+
+    def test_no_at_no_task_and_same_slot_no_repeat(self):
+        hub = FakeHub()
+        now = int(dt.datetime(2026, 12, 28, 8, 10, tzinfo=ZoneInfo("America/Chicago")).timestamp())
+        rl.report_tasks(hub, now)
+        names = {t["payload"]["name"] for t in hub.tasks}
+        self.assertEqual(names, {"major-digest", "weekly-process-note", "qa-notes"})
         n = len(hub.tasks)
-        self.assertEqual(n, len(rl.load_reports()))
-        rl.report_tasks(hub, NOW + 60)
+        rl.report_tasks(hub, now + 60)
         self.assertEqual(len(hub.tasks), n)
-        self.assertEqual(len(a), n)
+
+    def test_old_slot_makes_no_task(self):
+        hub = FakeHub()
+        now = int(dt.datetime(2026, 12, 28, 9, 30, tzinfo=ZoneInfo("America/Chicago")).timestamp())
+        rl.report_tasks(hub, now)  # 08:00 is 90 min old; qa-notes 09:00 is 30 min old
+        self.assertEqual([t["payload"]["name"] for t in hub.tasks], ["qa-notes"])
+
+    def test_bad_at_raises_before_any_post(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        f = os.path.join(d, "r.json")
+        for bad in ({"tz": "Nowhere/Land", "hours": [8]}, {"tz": "UTC", "hours": [25]},
+                    {"tz": "UTC"}, {"tz": "UTC", "hours": [8], "weekdays": [9]}):
+            with open(f, "w") as fh:
+                json.dump({"reports": [
+                    {"name": "a", "kind": "code", "ref": "x", "at": {"tz": "UTC", "hourly": True}},
+                    {"name": "b", "kind": "code", "ref": "x", "at": bad}]}, fh)
+            hub = FakeHub()
+            with self.assertRaises(Exception):
+                rl.report_tasks(hub, NOW, f)
+            self.assertEqual(hub.tasks, [])
 
 
 if __name__ == "__main__":

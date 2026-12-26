@@ -10,7 +10,9 @@ a user comment would get no reply task. tick(...) fills that gap:
   3. ends old reply deadlines, holds ready reply tasks and closes late
      cases of done or deferred items (shadow_tick functions, imported).
 No drafts, no ledger rows. Never writes to GitHub, the board or the
-secretary DB (opened read-only). Returns Counts(tasks, ended, held).
+secretary DB (opened read-only).   4. after the reply tasks: live.report_tasks (card MS, #1728), the reports
+     the cutover stops (major-digest, weekly-process-note, qa-notes).
+Returns Counts(tasks, ended, held, reports).
 """
 import collections
 import importlib.util
@@ -34,7 +36,7 @@ live = shadow_tick.live
 # that one against ingest KINDS). Not SHADOW_KINDS: that adds chat.
 HUB_KINDS = ("comment", "issue")
 
-Counts = collections.namedtuple("Counts", "tasks ended held")
+Counts = collections.namedtuple("Counts", "tasks ended held reports")
 
 
 def _stamp(now):
@@ -56,12 +58,13 @@ def read_waiting(db_path, now):
 
 def tick(hub, db_path, now, state=None):
     if not live.cutover.is_new(live.PAIR, state):
-        return Counts(0, 0, 0)
+        return Counts(0, 0, 0, 0)
     items = read_waiting(db_path, now)
     for item in items:
         live.reply_task(hub, item, now)
+    reports = live.report_tasks(hub, now)  # card MS, #1728
     closed = shadow_tick.read_closed(db_path)
     ended = shadow_tick.end_old_reply_deadlines(hub, closed, now)
     held = shadow_tick.hold_done_reply_tasks(hub, closed)
     live.close_late_cases(hub, [], done_items=closed)
-    return Counts(len(items), ended, held)
+    return Counts(len(items), ended, held, len(reports))

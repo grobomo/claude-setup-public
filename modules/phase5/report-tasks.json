@@ -1,5 +1,5 @@
 {
-  "doc": "Reporter task list (#1872, Phase 5-8). One hub task per report. ref: a tools/ script (code-only report, runs under the runner with no model) or a timer unit name (a report whose old writer is a timer). every: the old timer's OnCalendar, copied; the task is due by that time.",
+  "doc": "Reporter task list (#1872, Phase 5-8). One hub task per report. ref: a tools/ script (code-only report, runs under the runner with no model) or a timer unit name (a report whose old writer is a timer). at: when the report is due (tz, optional weekdays 1-7, hours or hourly true); a report with no \"at\" gets no task (card MS, #1728). The task is due 30 min after its slot.",
   "reports": [
     {"name": "admission-shadow", "kind": "code", "ref": "tools/report-admission-shadow"},
     {"name": "ask-answers", "kind": "code", "ref": "tools/report-ask-answers"},
@@ -11,7 +11,8 @@
     {"name": "idle-minutes", "kind": "code", "ref": "tools/report-idle-minutes"},
     {"name": "l1-dispatch", "kind": "code", "ref": "tools/report-l1-dispatch"},
     {"name": "no-cards-causes", "kind": "code", "ref": "tools/report-no-cards-causes"},
-    {"name": "major-digest", "kind": "code", "ref": "tools/post-major-digest"},
+    {"name": "major-digest", "kind": "code", "ref": "tools/post-major-digest",
+     "at": {"tz": "America/Chicago", "hours": [8, 18]}},
     {"name": "pain-margins", "kind": "code", "ref": "tools/report-pain-margins"},
     {"name": "pain-surprise", "kind": "code", "ref": "tools/report-pain-surprise"},
     {"name": "pr-workflow-times", "kind": "code", "ref": "tools/report-pr-workflow-times"},
@@ -19,7 +20,9 @@
     {"name": "subagent-models", "kind": "code", "ref": "tools/report-subagent-models"},
     {"name": "worker-signals", "kind": "code", "ref": "tools/report-worker-signals"},
     {"name": "github-review", "kind": "llm", "ref": "tools/github-review-report"},
-    {"name": "qa-notes", "kind": "llm", "ref": "tools/write-qa-notes"},
-    {"name": "weekly-process-note", "kind": "llm", "timer": "weekly-report.timer"}
+    {"name": "qa-notes", "kind": "code", "ref": "tools/write-qa-notes",
+     "at": {"tz": "America/Chicago", "hourly": true}},
+    {"name": "weekly-process-note", "kind": "llm", "timer": "weekly-report.timer",
+     "at": {"tz": "America/Chicago", "weekdays": [1], "hours": [8]}}
   ]
 }

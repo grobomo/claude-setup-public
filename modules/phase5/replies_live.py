@@ -8,7 +8,8 @@ Plan: wiki/plans/rebuild-phase-5.md, step 8. Three parts:
       The switch is read at WRITE time, on every call: only "new" (or
       "retired") writes. "old" and "shadow" write nothing here (the shadow
       draft is modules/phase5/replies_shadow.py's job, to its own dir).
-  report_tasks(hub, now)          one reporter task per entry of report-tasks.json.
+  report_tasks(hub, now)          one reporter task per slot of a report with "at"
+      in report-tasks.json (key report-NAME-SLOT; card MS, #1728).
   wake_dispatch(hub, after, run_pass)  a Wake tap (the comms app writes a
       journal entry, task "wake": modules/comms-app/hub_wake.py) starts one
       dispatch pass at once, only when the switch is new (#1879).
@@ -16,12 +17,14 @@ Hub client: HubClient talks HTTP over the hub's Unix socket (contract:
 modules/hub/contract/hub-api.json). Tests inject a fake with the same post().
 Run by tools/run-phase5-shadow-tick (timer, #2150) in shadow only.
 """
+import datetime as dt
 import http.client
 import importlib.util
 import json
 import os
 import socket
 import sys as _sys
+from zoneinfo import ZoneInfo
 _sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hub"))
 import client_env  # noqa: E402  the account token and socket (#2649)
 
@@ -41,6 +44,7 @@ outbox = _load("outbox", "..", "runner", "outbox.py")
 PAIR = "replies"
 START_AFTER = 10 * 60
 DUE_AFTER = 30 * 60
+MAX_SLOT_AGE = 60 * 60  # an older slot makes no task
 REPORT_TASKS = os.path.join(_HERE, "report-tasks.json")
 
 
@@ -154,14 +158,48 @@ def load_reports(path=REPORT_TASKS):
         return json.load(f)["reports"]
 
 
+def _last_slot(now, at):
+    """Newest slot (epoch seconds) <= now for an "at" entry, or None.
+    Copied from last_slot in modules/claude/weekly-report/run-weekly-report.py
+    (not imported). Raises on a bad "at"."""
+    tz = ZoneInfo(at["tz"])
+    days = at.get("weekdays")
+    hours = list(range(24)) if at.get("hourly") else at.get("hours")
+    if not hours or not all(isinstance(h, int) and 0 <= h < 24 for h in hours):
+        raise ValueError("bad at.hours: %r" % (hours,))
+    if days is not None and not all(isinstance(d, int) and 1 <= d <= 7 for d in days):
+        raise ValueError("bad at.weekdays: %r" % (days,))
+    t = dt.datetime.fromtimestamp(now, tz)
+    for back in range(9):
+        d = (t - dt.timedelta(days=back)).date()
+        if days and d.isoweekday() not in days:
+            continue
+        for h in sorted(hours, reverse=True):
+            s = dt.datetime(d.year, d.month, d.day, h, tzinfo=tz)
+            if s <= t:
+                return int(s.timestamp())
+    return None
+
+
 def report_tasks(hub, now, path=REPORT_TASKS):
-    """One reporter task per report (idempotent per report and day)."""
-    day = int(now // 86400)
-    out = []
+    """One reporter task per slot, for each report with "at" (card MS, #1728).
+    The newest slot at or before now, if at most 60 min old. Key
+    report-NAME-SLOT (SLOT in epoch seconds): a second call in the same slot
+    makes no new task. Due SLOT + DUE_AFTER. A report with no "at" gets none.
+    A bad "at" raises before any post."""
+    plan = []
     for r in load_reports(path):
+        if "at" not in r:
+            continue
+        slot = _last_slot(now, r["at"])
+        if slot is not None and now - slot <= MAX_SLOT_AGE:
+            plan.append((r, slot))
+    out = []
+    for r, slot in plan:
         st, t = hub.post("/tasks", {"title": "report " + r["name"],
-                                    "payload": dict(r, role="reporter", due_at=now + DUE_AFTER)},
-                         key="report-%s-%d" % (r["name"], day))
+                                    "payload": dict(r, role="reporter", slot=slot,
+                                                    due_at=slot + DUE_AFTER)},
+                         key="report-%s-%d" % (r["name"], slot))
         if st not in (200, 201):
             raise RuntimeError("hub refused report task %s: %s" % (r["name"], st))
         out.append(t)
