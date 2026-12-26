@@ -48,9 +48,9 @@ t "stamp renewed" '[ "$(( $(date +%s) - $(stat -c %Y $I/.stamps/ci-failing) ))" 
 mk idle-with-work 'echo idle-1'
 run
 mk idle-with-work 'echo idle-2'; mk ci-failing 'echo run-C'
-touch -d '3 minutes ago' "$I/.stamps/idle-with-work" "$I/.stamps/ci-failing"
+touch -d '100 seconds ago' "$I/.stamps/idle-with-work" "$I/.stamps/ci-failing"
 run
-t "max age is per input" '[ "$(cat $I/idle-with-work)" = idle-2 ] && [ "$(cat $I/ci-failing)" = run-B ]'
+t "half age is per input" '[ "$(cat $I/idle-with-work)" = idle-2 ] && [ "$(cat $I/ci-failing)" = run-B ]'
 
 # Future stamp counts as stale.
 touch -d 'tomorrow' "$I/.stamps/main-red"
@@ -98,6 +98,48 @@ mk worker-unsaved 'exit 1'
 run
 t "failed first run makes no file" '! [ -e $I/worker-unsaved ]'
 
+
+# Card #3316: refresh at half age, one run per producer, SKIP clears.
+T2=$T/h P2=$T/h/prod I2=$T/h/in
+mkdir -p "$P2"
+r2() { "$F" --inputs-dir "$I2" --producers-dir "$P2" >"$T/out2" 2>&1; echo $? >"$T/rc2"; }
+mk2() { printf '#!/bin/bash\n%s\n' "$2" >"$P2/$1"; chmod +x "$P2/$1"; }
+mk2 ci-failing 'echo v1'
+r2
+mk2 ci-failing 'echo v2'
+touch -d '155 seconds ago' "$I2/.stamps/ci-failing"
+r2
+t "stamp max/2+5 s old is filled" '[ "$(cat $I2/ci-failing)" = v2 ]'
+mk2 ci-failing 'echo v3'
+touch -d '145 seconds ago' "$I2/.stamps/ci-failing"
+r2
+t "stamp max/2-5 s old is fresh" '[ "$(cat $I2/ci-failing)" = v2 ] && grep -q "^fresh ci-failing" $T/out2'
+# Two rows, one producer: one run, both files filled.
+rm -rf "$I2"
+mk2 ci-failing 'echo x'
+mk2 unsaved-work 'echo run >>'"$T"'/count; echo "{\"handoff\": 1, \"last_run\": 2}"'
+r2
+t "two-row producer runs once" '[ "$(wc -l <$T/count)" = 1 ] && [ "$(cat $I2/unsaved-work-handoff)" = 1 ] && [ "$(cat $I2/unsaved-work-last-run)" = 2 ]'
+# One row fresh, sibling due: one run, both refilled.
+mk2 unsaved-work 'echo run >>'"$T"'/count; echo "{\"handoff\": 5, \"last_run\": 6}"'
+touch -d '200 seconds ago' "$I2/.stamps/unsaved-work-last-run"
+r2
+t "due sibling refills fresh row, one run" '[ "$(wc -l <$T/count)" = 2 ] && [ "$(cat $I2/unsaved-work-handoff)" = 5 ] && [ "$(cat $I2/unsaved-work-last-run)" = 6 ]'
+# Exit 3 clears files and stamps of the producer.
+mk2 unsaved-work 'echo no handoff >&2; exit 3'
+touch -d '200 seconds ago' "$I2/.stamps/unsaved-work-last-run"
+r2
+t "exit 3 removes files and stamps" '! ls $I2/unsaved-work-* $I2/.stamps/unsaved-work-* 2>/dev/null | grep -q .'
+t "exit 3 prints SKIP, exit 0" 'grep -q "^SKIP unsaved-work-handoff: no handoff$" $T/out2 && [ "$(cat $T/rc2)" = 0 ]'
+# Failure keeps the old file.
+mk2 unsaved-work 'echo "{\"handoff\": 1, \"last_run\": 2}"'
+rm -f "$I2"/unsaved-work-*; r2
+mk2 unsaved-work 'echo bad >&2; exit 1'
+touch -d '200 seconds ago' "$I2/.stamps/unsaved-work-handoff"
+r2
+t "failure keeps old file, FAIL, exit 1" '[ -f $I2/unsaved-work-handoff ] && grep -q "^FAIL unsaved-work-handoff: producer failed (exit 1): bad$" $T/out2 && [ "$(cat $T/rc2)" = 1 ]'
+t "no run temp file left" '[ -z "$(ls -A $I2 | grep "^\.run")" ]'
+
 # Usage.
 t "no inputs dir is exit 2" '"$F" --producers-dir "$P" >/dev/null 2>&1; [ $? = 2 ]'
 t "env inputs dir works" 'PAIN_INPUTS_DIR=$T/in2 PAIN_PRODUCERS_DIR=$P "$F" >/dev/null; [ "$(cat $T/in2/main-red)" = red-D ]'
@@ -129,7 +171,7 @@ t "mtime offset is small" '[ "$(( $(date +%s) - $(stat -c %Y $RI/unsaved-work-ha
 touch -d '2 hours ago' "$RI/.stamps/state-mismatch-board"
 echo '[{"number": 8, "status": "Queued", "labels": []}]' >"$R/board.json"
 realrun
-t "only the stale file refills" 'grep -q "^filled state-mismatch-board" $T/rout && grep -q "^fresh state-mismatch-hub-tasks" $T/rout'
+t "stale file refills its sibling too (#3316)" 'grep -q "^filled state-mismatch-board" $T/rout && grep -q "^filled state-mismatch-hub-tasks" $T/rout'
 # Handoff older than last run: sensor says pain.
 touch -d '1 hour ago' "$R/last"; touch -d '2 hours ago' "$R/hand"
 touch -d '2 hours ago' "$RI/.stamps/unsaved-work-handoff" "$RI/.stamps/unsaved-work-last-run"

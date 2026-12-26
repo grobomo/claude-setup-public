@@ -10,7 +10,7 @@
 # that fails (non-zero, timeout, no output file made) leaves the old file and
 # its stamp alone and does not stop the other producers; the FAIL line holds
 # the exit code and the last stderr line (200 chars). Exit 3 means "no source
-# for this input now": it prints SKIP NAME: LAST, keeps the old file, and is
+# for this input now": it prints SKIP NAME: LAST, removes the old file and stamp, and is
 # not a failure (exit stays 0). A missing producer is
 # skipped (not built yet). A last-run stamp per input is kept in
 # $PAIN_INPUTS_DIR/.stamps/NAME (its mtime); after a run the heartbeat file
@@ -83,36 +83,72 @@ if isinstance(v, dict) and "age" in v:
 ' "$1" "$2" 2>/dev/null
 }
 
+# Refresh at half age (card #3316, part of #1728): the detector calls an
+# input stale at its max age, so a refill only at max age leaves inputs fresh
+# for this tool and stale for the detector seconds later. A row is due when
+# its stamp is at least max/2 old (integer division); the max ages in TABLE
+# stay as the detector sees them.
+# A producer runs at most once per run: its exit code, stderr line and output
+# are kept (temp files in the inputs dir, removed on exit, also on failure)
+# and every row of that producer is filled from them when any row is due.
 now=$(date +%s)
 rc=0
-while read -r name max pname key; do
-  p=$prod/${pname:-$name}
-  [ -x "$p" ] || { echo "skip $name: no producer"; continue; }
-  out=$inputs/$name stamp=$inputs/.stamps/$name
-  # Stale = no output, no stamp, stamp in the future, or stamp too old.
+tmps=()
+trap 'rm -f "${tmps[@]}"' EXIT
+declare -A due prc plast pout
+
+is_due() { # NAME MAX
+  local out=$inputs/$1 stamp=$inputs/.stamps/$1 age
   if [ -f "$out" ] && [ -f "$stamp" ]; then
     age=$((now - $(stat -c %Y "$stamp")))
-    if [ "$age" -ge 0 ] && [ "$age" -lt "$max" ]; then
-      echo "fresh $name"; continue
-    fi
+    [ "$age" -ge 0 ] && [ "$age" -lt $(($2 / 2)) ] && return 1
   fi
-  tmp=$(mktemp "$inputs/.$name.XXXXXX") || { rc=1; continue; }
-  err=$(mktemp "$inputs/.$name.err.XXXXXX") || { rm -f "$tmp"; rc=1; continue; }
-  timeout 60 "$p" >"$tmp" 2>"$err" </dev/null; prc=$?
-  last=$(grep -v '^[[:space:]]*$' "$err" | tail -n 1 | cut -c1-200)
+  return 0
+}
+
+while read -r name max pname key; do
+  p=${pname:-$name}
+  [ -x "$prod/$p" ] || continue
+  is_due "$name" "$max" && due[$p]=1
+done <<<"$TABLE"
+
+run_producer() { # PRODUCER
+  local p=$1 tmp err
+  tmp=$(mktemp "$inputs/.run.$p.XXXXXX") || return 1
+  tmps+=("$tmp")
+  err=$(mktemp "$inputs/.run.$p.err.XXXXXX") || return 1
+  tmps+=("$err")
+  timeout 60 "$prod/$p" >"$tmp" 2>"$err" </dev/null; prc[$p]=$?
+  plast[$p]=$(grep -v '^[[:space:]]*$' "$err" | tail -n 1 | cut -c1-200)
+  pout[$p]=$tmp
   rm -f "$err"
-  if [ "$prc" = 3 ]; then
-    rm -f "$tmp"; echo "SKIP $name: ${last:-no stderr}"; continue
+}
+
+while read -r name max pname key; do
+  p=${pname:-$name}
+  [ -x "$prod/$p" ] || { echo "skip $name: no producer"; continue; }
+  out=$inputs/$name stamp=$inputs/.stamps/$name
+  [ -n "${due[$p]:-}" ] || { echo "fresh $name"; continue; }
+  if [ -z "${prc[$p]:-}" ]; then
+    run_producer "$p" || { prc[$p]=-1; }
   fi
-  if [ "$prc" = 0 ] && pick_key "$tmp" "$key"; then
-    if chmod 0644 "$tmp" && mv -f "$tmp" "$out" && touch "$stamp"; then
-      echo "filled $name"
-    else
-      rm -f "$tmp"; echo "FAIL $name: write"; rc=1
+  last=${plast[$p]:-}
+  if [ "${prc[$p]}" = 3 ]; then
+    rm -f "$out" "$stamp"; echo "SKIP $name: ${last:-no stderr}"; continue
+  fi
+  if [ "${prc[$p]}" = 0 ]; then
+    tmp=$(mktemp "$inputs/.$name.XXXXXX") || { rc=1; continue; }
+    tmps+=("$tmp")
+    if cp "${pout[$p]}" "$tmp" && pick_key "$tmp" "$key"; then
+      if chmod 0644 "$tmp" && mv -f "$tmp" "$out" && touch "$stamp"; then
+        echo "filled $name"
+      else
+        echo "FAIL $name: write"; rc=1
+      fi
+      continue
     fi
-  else
-    rm -f "$tmp"; echo "FAIL $name: producer failed (exit $prc): ${last:-no stderr}"; rc=1
   fi
+  echo "FAIL $name: producer failed (exit ${prc[$p]}): ${last:-no stderr}"; rc=1
 done <<<"$TABLE"
 touch "$inputs/.heartbeat"
 exit $rc
