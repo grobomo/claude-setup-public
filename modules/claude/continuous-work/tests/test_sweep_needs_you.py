@@ -27,6 +27,8 @@ sp = importlib.util.spec_from_file_location("sweep", os.path.join(H, "..", "swee
 sw = importlib.util.module_from_spec(sp)
 sp.loader.exec_module(sw)
 app = sw.load_app()
+RB = os.path.join(app.STATE, "reception-board.txt")  # #3264: fresh copy
+open(RB, "w").close()  # mtime now: the fixed small test clocks see it fresh
 fails = 0
 
 
@@ -395,5 +397,32 @@ check("56 MAX_AGE=-5 -> default; MAX_AGE=60 -> 2 h old re-read",
                   "bodies": B}, "-5") == []
       and run_cached({"updated_at": "a", "read_at": NOW3 - 7200,
                       "bodies": B}, "60") == [63])
+
+# #3264: a stale columns copy -> WARNING, no column moves; fresh -> moves.
+app.board = lambda full=False, raw=False: {63: "Waiting on user"}
+N9 = 1e9
+
+
+def run_aged(age):
+    os.utime(RB, (N9 - age, N9 - age))
+    for f in (S, CP):
+        os.path.exists(f) and os.remove(f)
+    got, err = [], io.StringIO()
+    m = lambda n, d="Queued": got.append(n) or True  # noqa: E731
+    with contextlib.redirect_stderr(err):
+        sw.main([], app, N9, m, sy)
+        sw.main([], app, N9 + 900, m, sy)
+    return got, err.getvalue()
+
+
+got, err = run_aged(3 * app.BOARD_MAX_AGE)
+check("57 stale copy: no move, WARNING on stderr", got == []
+      and "<4>sweep-needs-you: WARNING columns copy stale" in err
+      and "no column moves this run" in err)
+got, err = run_aged(60)
+check("58 fresh copy: moves as before", got == [63] and "WARNING" not in err)
+os.remove(RB)
+check("59 missing copy counts as stale",
+      sw.stale_columns(app, N9) == float("inf"))
 print("failed", fails)
 sys.exit(1 if fails else 0)
