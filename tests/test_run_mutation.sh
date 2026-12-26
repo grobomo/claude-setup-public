@@ -179,4 +179,29 @@ done
 out=$("$RM" f.txt 'zzz' 'y' -- sh -c "echo x >> $T/count" 2>&1); rc=$?
 [ $rc = 2 ] && [ ! -s "$T/count" ] \
   && ok "single bad OLD -> rc 2, no baseline" || no "single bad OLD ($rc: $out)"
+# FAIL lines first on CAUGHT and failing baseline (#3237)
+oks='for i in 1 2 3 4 5 6; do echo ok $i; done'
+mk() { # $1 = FAIL lines; exit 1 only when mutated
+  echo "grep -q '^a=1' f.txt && exit 0; printf '$1'; $oks; exit 1"; }
+out=$("$RM" f.txt a=1 a=9 -- sh -c "$(mk 'FAIL first check\n')"); rc=$?
+echo "$out" | grep -q 'FAIL first check' && [ $rc = 0 ] \
+  && ok "CAUGHT shows FAIL first check" || no "fail first ($rc: $out)"
+out=$("$RM" f.txt a=1 a=9 -- sh -c \
+  "$(mk 'FAIL a\nFAIL b\nFAIL c\nFAIL d\nFAIL e\n')")
+echo "$out" | grep -q 'FAIL a' && echo "$out" | grep -q 'FAIL b' \
+  && echo "$out" | grep -q 'FAIL c' \
+  && ! echo "$out" | grep -q 'FAIL [de]' \
+  && ok "only first 3 FAIL lines" || no "3 fail lines: $out"
+out=$("$RM" f.txt a=1 a=9 -- sh -c "$(mk 'FAIL: test_x\n')")
+echo "$out" | grep -q 'FAIL: test_x' \
+  && ok "FAIL: test_x counts" || no "FAIL: colon: $out"
+out=$("$RM" f.txt a=1 a=9 -- sh -c \
+  "echo 'FAIL base'; $oks; exit 1"); rc=$?
+echo "$out" | grep -q '^ERROR' && echo "$out" | grep -q 'FAIL base' \
+  && [ $rc = 2 ] && ok "baseline ERROR shows FAIL" \
+  || no "baseline fail ($rc: $out)"
+out=$("$RM" f.txt a=1 a=9 -- sh -c \
+  "$(mk 'FAIL aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n')")
+echo "$out" | awk 'length>38{b=1} END{exit b}' \
+  && ok "FAIL output fits 38 cols" || no "wide: $out"
 exit $fail
