@@ -4,7 +4,8 @@
   report-ask-answers [--days N] [--file COMMENTS.json]
                      [--summary | --propose]
 
---summary: 5 lines for the self-review post on #123 (#415).
+--summary: 6 lines for the self-review post on #123 (#415). The
+last-but-one line counts test prompts (see below) on their own.
 --propose: weekly; when one class repeats 3+ times, queue a card
 proposing an ask_rules.py change, with examples (#415). Cards are
 made with $BOARD_CMD (default tools/board); a card with the same
@@ -17,6 +18,12 @@ between (a QA status note, #688) is "carried": counted once, at the
 first ask (#981) (a button posts the exact option text, maybe
 with a "Qn/m: " prefix). A +1 reaction on the question with no
 text answer counts as the first option.
+
+Test prompts (card #3267, replaces reflection card #3259): an ask
+whose options are exactly ok|problem is a How-to-test prompt, not a
+real question. It is left out of the classes, repeats, carries and
+proposals(); the summary shows "test prompts N, answered M"
+(M = a later non-Claude comment or a +1).
 
 Reads every issue comment of REPO (env, or REPO= in
 ~/.config/claude-setup/board.env) with `gh api`, or the JSON
@@ -163,11 +170,13 @@ def analyse(comments, days, now=None):
             opts = [o.strip().lower() for o in m.group(1).split("|")]
             j = next((j for j in range(i + 1, len(cs))
                       if not mine(cs[j])), None)
-            a = {"num": num, "opts": opts, "at": when(c["created_at"]),
+            a = {"test": opts == ["ok", "problem"],  # #3267, #3259
+                 "num": num, "opts": opts, "at": when(c["created_at"]),
                  "marker": " ".join(m.group(1).lower().split()),
                  "answer": "", "carries": 0}
+            up = (c.get("reactions") or {}).get("+1", 0)
+            a["answered"] = j is not None or bool(up)
             if j is None:
-                up = (c.get("reactions") or {}).get("+1", 0)
                 a["cls"] = "button" if up else "no answer"
             else:
                 a["answer"] = " ".join((cs[j].get("body") or "").split())
@@ -181,7 +190,11 @@ def analyse(comments, days, now=None):
                 else:
                     a["cls"] = "typed with buttons"
             asks.append(a)
-    for i, a in enumerate(asks):   # repeat (#594): same issue, same
+    for i, a in enumerate(asks):
+        if a["test"]:
+            a["repeat"] = False
+            continue
+        # repeat (#594): same issue, same
         # marker, within REPEAT_H of an EARLIER ask (counted once)
         a["repeat"] = any(
             b["num"] == a["num"] and b["marker"] == a["marker"]
@@ -192,7 +205,9 @@ def analyse(comments, days, now=None):
 
 
 def summary(asks, bad):
-    """Five lines, phone width."""
+    """Six lines, phone width (#3267: test prompts apart)."""
+    tests = [a for a in asks if a["test"]]
+    asks = [a for a in asks if not a["test"]]
     n = len(asks)
     cnt = {k: sum(a["cls"] == k for a in asks) for k in CLASSES}
     rep = sum(a["repeat"] for a in asks)
@@ -205,6 +220,8 @@ def summary(asks, bad):
         f"typed+btn {cnt['typed with buttons']}, "
         f"no btn {cnt['no buttons']}",
         f"no answer {cnt['no answer']}; why/can you: {why}",
+        f"test prompts {len(tests)}, answered "
+        f"{sum(a['answered'] for a in tests)}",
         f"asks w/ non-gsu cmds: {len(bad)}"])
 
 
@@ -214,7 +231,7 @@ def proposals(asks):
     out = {}
     for k in ("other button", "typed with buttons", "no buttons",
               "no answer"):
-        ex = [a for a in asks if a["cls"] == k]
+        ex = [a for a in asks if a["cls"] == k and not a["test"]]
         if len(ex) >= RULE_MIN:
             out[k] = [f"#{a['num']} {a['marker']} -> {a['answer'] or '-'}"
                       [:200] for a in ex[:5]]

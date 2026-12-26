@@ -95,19 +95,19 @@ check "R15 author tag (#190) stripped" \
   echo "]"
 } > "$T/n.json"
 RA=$($R --file "$T/n.json" --days 0 --summary)
-check "N1 summary is 5 lines" '[ "$(wc -l <<<"$RA")" = 5 ]'
+check "N1 summary is 6 lines" '[ "$(wc -l <<<"$RA")" = 6 ]'
 check "N2 repeats: same marker on 4 different issues = 0 (#594)" \
   '[[ "$RA" == *"repeats: 0"* ]]'
 {
   echo "["
-  q 31 2026-12-02T10:00:00Z 'ok|problem'; echo ","
-  q 32 2026-12-02T10:00:00Z 'ok|problem'; echo ","
-  q 33 2026-12-02T10:00:00Z 'ok|problem'; echo ","
-  a 33 2026-12-02T11:00:00Z 'ok'; echo ","
-  q 33 2026-12-02T20:00:00Z 'ok|problem'; echo ","
-  q 34 2026-12-02T10:00:00Z 'ok|problem'; echo ","
-  a 34 2026-12-02T11:00:00Z 'ok'; echo ","
-  q 34 2026-12-04T10:00:00Z 'ok|problem'
+  q 31 2026-12-02T10:00:00Z 'fine|bad'; echo ","
+  q 32 2026-12-02T10:00:00Z 'fine|bad'; echo ","
+  q 33 2026-12-02T10:00:00Z 'fine|bad'; echo ","
+  a 33 2026-12-02T11:00:00Z 'fine'; echo ","
+  q 33 2026-12-02T20:00:00Z 'fine|bad'; echo ","
+  q 34 2026-12-02T10:00:00Z 'fine|bad'; echo ","
+  a 34 2026-12-02T11:00:00Z 'fine'; echo ","
+  q 34 2026-12-04T10:00:00Z 'fine|bad'
   echo "]"
 } > "$T/r.json"
 RB=$($R --file "$T/r.json" --days 0 --summary)
@@ -123,13 +123,13 @@ check "N6 summary fits 38 columns" \
 # --- #981: carried asks (QA notes re-post the marker) ---
 {
   echo "["
-  q 41 2026-12-02T10:00:00Z 'ok|problem'; echo ","
+  q 41 2026-12-02T10:00:00Z 'fine|bad'; echo ","
   for d in 03 04 05; do
-    q 41 2026-12-${d}T10:00:00Z 'ok|problem'; echo ","
+    q 41 2026-12-${d}T10:00:00Z 'fine|bad'; echo ","
   done
-  q 42 2026-12-02T10:00:00Z 'ok|problem'; echo ","
-  a 42 2026-12-02T11:00:00Z 'ok'; echo ","
-  q 42 2026-12-04T10:00:00Z 'ok|problem'
+  q 42 2026-12-02T10:00:00Z 'fine|bad'; echo ","
+  a 42 2026-12-02T11:00:00Z 'fine'; echo ","
+  q 42 2026-12-04T10:00:00Z 'fine|bad'
   echo "]"
 } > "$T/k.json"
 RK=$($R --file "$T/k.json" --days 0 --summary)
@@ -140,9 +140,9 @@ check "K3 report: 3 questions, 2 open"   '[[ "$RK" == *"(all time): 3"* && "$RK"
 {
   echo "["
   for d in 02 03 04; do
-    q 51 2026-12-${d}T10:00:00Z 'ok|problem'; echo ","
+    q 51 2026-12-${d}T10:00:00Z 'fine|bad'; echo ","
   done
-  a 51 2026-12-05T10:00:00Z 'ok'
+  a 51 2026-12-05T10:00:00Z 'fine'
   echo "]"
 } > "$T/k2.json"
 RK=$($R --file "$T/k2.json" --days 0 --summary)
@@ -220,5 +220,38 @@ check "T1 bot notices only = no answer (61, 62)" \
 check "T2 plain user comment after a notice still answers (63, 64)" \
   '[[ "$RT" == *"my 1st pick: 1 "* && "$RT" == *"typed, no buttons: 1 "* ]]'
 check "T3 notice text never listed as typed" '[[ "$RT" != *"[router]"* && "$RT" != *"[L4 foo]"* ]]'
+# --- #3267 (replaces #3259): test prompts counted apart ---
+{
+  echo "["
+  q 71 2026-12-02T10:00:00Z 'ok|problem'; echo ","
+  q 72 2026-12-02T10:00:00Z 'go|stop'; echo ","
+  q 73 2026-12-02T10:00:00Z 'ok|problem'; echo ","
+  a 73 2026-12-02T10:05:00Z 'ok'; echo ","
+  q 74 2026-12-02T10:00:00Z 'ok|problem' 1
+  echo "]"
+} > "$T/p.json"
+RA=$($R --file "$T/p.json" --days 0 --summary)
+check "P1 test prompts 3, answered 2" \
+  '[[ "$RA" == *"test prompts 3, answered 2"* ]]'
+check "P2 real ask counted, tests not: Asks 1, no answer 1" \
+  '[[ "$RA" == "Asks: 1;"* && "$RA" == *"no answer 1;"* ]]'
+check "P3 summary fits 38 columns" \
+  '! awk "length>38" <<<"$RA" | grep -q .'
+{
+  echo "["
+  for n in 81 82 83; do q $n 2026-12-02T10:00:00Z 'ok|problem'; echo ","; done
+  q 84 2026-12-02T10:00:00Z 'ok|problem'
+  echo "]"
+} > "$T/p2.json"
+PP=$(python3 -I - "$R" "$T/p2.json" <<'PY'
+import sys, importlib.machinery as m, importlib.util as u
+l = m.SourceFileLoader("raa", sys.argv[1].split()[-1])
+mod = u.module_from_spec(u.spec_from_loader("raa", l)); l.exec_module(mod)
+import json
+asks, _ = mod.analyse(json.load(open(sys.argv[2])), 0)
+print(len(asks), sorted(mod.proposals(asks)))
+PY
+)
+check "P4 unanswered test prompts: no proposal" '[ "$PP" = "4 []" ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
