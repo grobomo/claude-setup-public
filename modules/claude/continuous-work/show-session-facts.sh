@@ -318,6 +318,11 @@ if old:
     print("- Manager steps waiting: %d (oldest %dd): %s" % (len(old),
           (now - old[0][0]) // 86400, " ".join("#%d" % n for _, n in old[:8])))
 ' "$CC" 2>/dev/null
+# Planner line (card 3350, part of #1728): P0 cards, adopted, delegate
+# open, last tick; local files only, "unknown" for a missing one, never
+# fails. Env (tests): PLANNER_FACTS (empty = off).
+PF=${PLANNER_FACTS-$(dirname "$0")/planner-facts.py}
+[ -n "$PF" ] && timeout 5 python3 -I "$PF" "$ST" "$CC" 2>/dev/null
 # Secretary (wiki/plans/github-secretary.md): GitHub items reach Claude
 # one at a time. No Monitor watch (#72: each 30-min expiry cost a full
 # turn): claude-wake.timer (no AI) wakes an idle Claude, the Stop hook

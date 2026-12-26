@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Sensor planner_starved (card 3350 of #1728). Exit 0 = no worker sat in
+p0-standby with nothing startable for over PAIN_PLANNER_LIMIT_MIN minutes
+(default 30) without the planner posting in that time. Reads
+PAIN_PLANNER_FILE: JSON {"standby": [{"worker": "w1", "since": EPOCH}],
+"last_post": EPOCH or null}: only what is judged here, made by
+producers/planner-starved from the router's standby state and
+planner-ticks.jsonl. A worker is starved when it has waited longer than the
+limit and last_post is older than its since (a post inside the wait means
+the planner is working on it). Read only, no network. Missing or bad
+input -> exit 1 (decision 0232: the detector shows it as unknown). Arg 1 is ignored.
+Raise on pain (PAIN_RAISE=1 only): pain-raise --kind planner_starved"""
+import json, os, subprocess, sys, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAIN_CMD = os.environ.get("PAIN_CMD") or os.path.join(HERE, "..", "..", "..", "tools", "pain-raise")
+
+
+def num(v):
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        raise TypeError
+    return v
+
+
+try:
+    limit = float(os.environ.get("PAIN_PLANNER_LIMIT_MIN", "30"))
+    with open(os.environ["PAIN_PLANNER_FILE"]) as f:
+        d = json.load(f)
+    post = d["last_post"]
+    post = None if post is None else num(post)
+    now = time.time()
+    starved = []
+    for s in d["standby"]:
+        since = num(s["since"])
+        if (now - since) / 60 > limit and (post is None or post < since):
+            starved.append(str(s["worker"]))
+except (KeyError, OSError, ValueError, TypeError, AttributeError):
+    sys.exit(1)
+if starved:
+    msg = "planner starved: %s in p0-standby over %g min, no tick posted" % (" ".join(starved), limit)
+    print(msg[:500])
+    if os.environ.get("PAIN_RAISE") == "1":
+        try:
+            subprocess.run([PAIN_CMD, "--kind", "planner_starved", "--source", "planner",
+                            "--retry-s", "0", "--subject", "planner", "--severity", "2",
+                            "--evidence", msg[:500]], capture_output=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    sys.exit(1)
+sys.exit(0)

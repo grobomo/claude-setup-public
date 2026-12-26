@@ -11,7 +11,7 @@ tests/pain/rca-signals.json with that kind. A kind with no producer goes in
 UNPAIRED; a sensor that emits nothing or the wrong kind goes in
 KNOWN_MISMATCH. Both need a reason; a stale entry fails.
 """
-import json, os, stat, sys, tempfile, unittest
+import json, os, stat, sys, tempfile, time, unittest
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 PAIN = os.path.join(ROOT, "modules", "pain")
@@ -31,6 +31,8 @@ UNPAIRED = {
 KNOWN_MISMATCH = {
     "detached_job_stale": "emits its kind, but no wiki/rca page serves it yet, so its source has no rca-signals.json row (#3325)",
     "hook_deny_repeat": "emits its kind, but no wiki/rca page serves it yet, so its source has no rca-signals.json row (#3325)",
+    "planner_starved": "emits its kind, but no wiki/rca page serves it yet, so its source has no rca-signals.json row (#3350)",
+    "planner_raised": "emits its kind, but no wiki/rca page serves it yet, so its source has no rca-signals.json row (#3350)",
 }
 
 # sensor -> list of runs; each run is {input file name: content}. Each run
@@ -57,6 +59,10 @@ FIXTURES = {
         {"name": n, "branch": "main", "event": "push", "conclusion": "failure",
          "createdAt": "2026-12-22T10:00:00Z"}
         for n in ("e2e-log", "log-e2e", "comms-app-browser", "screenshot-check")])}],
+    "planner-starved": [{"planner-starved": json.dumps({"standby": [
+        {"worker": "w1", "since": 1}], "last_post": None})}],
+    "planner-raised": [{"planner-raised": json.dumps({
+        "t": int(time.time()), "key": "k1", "text": "x"}) + "\n"}],
     "tool-crash": [{"tool-crash": json.dumps({"tool": "tools/" + n, "rc": 1, "log": "x"})}
                    for n in ("route-prs", "route-cards-to-workers")],
     "state-mismatch": [{

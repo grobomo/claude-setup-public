@@ -38,6 +38,8 @@
   "master_log_health": {"owner": "log-role", "runbook": "diagnose-only", "sensor": "master-log-health", "settle_s": 120, "deadline_min": 60, "severity": 2, "tag": "safety", "groupable": false},
   "predictor_drift": {"owner": "manager", "runbook": "diagnose-only", "sensor": "predictor-drift", "settle_s": 120, "deadline_min": 1440, "severity": 2, "tag": "safety", "groupable": false},
   "chain_unsealed": {"owner": "manager", "runbook": "diagnose-only", "sensor": "chain-unsealed", "settle_s": 120, "deadline_min": 1440, "severity": 2, "tag": "safety", "groupable": false},
+  "planner_starved": {"owner": "planner", "runbook": "diagnose-only", "sensor": "planner-starved", "settle_s": 120, "deadline_min": 60, "severity": 2, "tag": "noise", "groupable": false},
+  "planner_raised": {"owner": "planner", "runbook": "diagnose-only", "sensor": "planner-raised", "settle_s": 120, "deadline_min": 60, "severity": 2, "tag": "noise", "groupable": false},
   "storm": {"owner": "manager", "runbook": "diagnose-only", "sensor": null, "settle_s": 120, "deadline_min": 30, "severity": 3, "tag": "noise", "groupable": false}
  },
  "rcas": {

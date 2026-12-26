@@ -38,6 +38,8 @@ duplicate-post 300
 unchecked-push 300
 worker-pr-stale 300
 past-due 600
+planner-starved 300
+planner-raised 300
 state-mismatch-board 300 state-mismatch board
 state-mismatch-hub-tasks 300 state-mismatch hub_tasks
 unread-attachment 300

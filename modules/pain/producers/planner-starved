@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""Producer for sensor planner-starved (card 3350 of #1728).
+Prints {"standby": [{"worker", "since"}], "last_post": EPOCH or null}: only
+what the sensor judges. standby = workers the router heartbeat
+(router-heartbeat.json) shows in p0-standby with sub none-startable, since =
+their first-seen time in p0-standby-seen.json (a worker with no time there
+is left out). last_post = newest "t" of a planner-ticks.jsonl row whose
+"result" is "posted", read from $PLANNER_STATE_DIR, else
+~/.local/state/planner-run (start-planner-run's default). The rest is in the
+state dir ($PAIN_STATE_DIR, else $XDG_STATE_HOME/claude-setup, else
+~/.local/state/claude-setup).
+Read only, writes no file. No heartbeat or no ticks file: exit 3 (no source,
+unknown, decision 0232). Bad content: exit 1."""
+import json, os, sys
+
+
+def state_dir():
+    d = os.environ.get("PAIN_STATE_DIR")
+    if d:
+        return d
+    base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+    return os.path.join(base, "claude-setup")
+
+
+sd = state_dir()
+hb_path, seen_path, ticks_path = (os.path.join(sd, n) for n in (
+    "router-heartbeat.json", "p0-standby-seen.json", "planner-ticks.jsonl"))
+# planner-ticks.jsonl is written by start-planner-run into its own state dir.
+ticks_path = os.path.join(os.environ.get("PLANNER_STATE_DIR")
+                          or os.path.expanduser("~/.local/state/planner-run"),
+                          "planner-ticks.jsonl")
+if not (os.path.isfile(hb_path) and os.path.isfile(ticks_path)):
+    print("no router heartbeat or planner-ticks.jsonl", file=sys.stderr)
+    sys.exit(3)
+try:
+    with open(hb_path, encoding="utf-8") as f:
+        workers = json.load(f).get("workers") or {}
+    try:
+        with open(seen_path, encoding="utf-8") as f:
+            seen = json.load(f)
+    except OSError:
+        seen = {}
+    standby = [{"worker": w, "since": seen[w]} for w in sorted(workers)
+               if (workers[w] or {}).get("state") == "p0-standby"
+               and (workers[w] or {}).get("sub") == "none-startable"
+               and isinstance(seen.get(w), (int, float)) and not isinstance(seen.get(w), bool)]
+    post = None
+    with open(ticks_path, encoding="utf-8", errors="replace") as f:
+        for ln in f:
+            try:
+                r = json.loads(ln)
+                if r.get("result") == "posted" and isinstance(r["t"], (int, float)):
+                    post = r["t"] if post is None else max(post, r["t"])
+            except (ValueError, KeyError, TypeError, AttributeError):
+                pass
+except (OSError, ValueError, AttributeError):
+    sys.exit(1)
+print(json.dumps({"standby": standby, "last_post": post}))
