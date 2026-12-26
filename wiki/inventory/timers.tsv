@@ -9,6 +9,7 @@ deploy-main.timer	keep	deployer
 ci-health.timer	fold	clock
 # its own locked user on main (decision 0222)
 pain-scorer.timer	keep	pain-scorer
+pain-spotcheck.timer	fold	pain-scorer
 gh-limit-alert.timer	fold	cleanups
 clean-own-tmp.timer	fold	clock
 claude-usage-report.timer	fold	weekly-report
