@@ -2,15 +2,27 @@
 """Sensor canary_touched (#3180, plan pain-outside-scorer phase 7).
 Exit 0 = the saved canary_scan.py output says 'no canary token'.
 Reads PAIN_CANARY_SCAN_FILE (one line). A hit line, or a missing,
-unreadable or empty file -> exit 1. Read only, no network. Never
+unreadable or empty file -> exit 1. A file whose mtime is older than
+PAIN_CANARY_SCAN_MAX_AGE seconds (default 7200, two hourly scorer
+ticks) -> exit 1 with "canary scan stale" (a stopped timer must not
+keep an old clean line passing, #3229). Read only, no network. Never
 prints the file text (a token must never reach the output). Only
 reports: it never zeroes a score (plan layer 5). Arg 1 is ignored."""
-import os, sys
+import os, sys, time
 
 try:
-    with open(os.environ["PAIN_CANARY_SCAN_FILE"], errors="replace") as f:
+    path = os.environ["PAIN_CANARY_SCAN_FILE"]
+    with open(path, errors="replace") as f:
         lines = f.read().splitlines()
+    age = time.time() - os.stat(path).st_mtime
 except (KeyError, OSError):
+    sys.exit(1)
+try:
+    max_age = float(os.environ.get("PAIN_CANARY_SCAN_MAX_AGE", "7200"))
+except ValueError:
+    max_age = 7200.0
+if age > max_age:
+    print("canary scan stale")
     sys.exit(1)
 if len(lines) == 1 and lines[0].startswith("no canary token"):
     sys.exit(0)
