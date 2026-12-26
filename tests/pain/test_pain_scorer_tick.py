@@ -97,7 +97,7 @@ class P(unittest.TestCase):
     def test_bad_timeout_means_60(self):
         """#3163: a bad PAIN_SCORER_PUSH_TIMEOUT -> 60, push still runs."""
         cmd = "%s %s" % (self.fake('cat >> "$1"'), self.got)
-        for i, bad in enumerate(["abc", "-1", "nan", "inf", "0", " "]):
+        for i, bad in enumerate(["abc", "-1", "nan", "inf", "0", " ", "1e300"]):
             with self.subTest(timeout=bad):
                 r = self.run_tick(cmd, timeout=bad)
                 self.assertEqual(r.returncode, 0, r.stderr)
