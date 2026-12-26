@@ -290,7 +290,7 @@ def has_private_data(text):
     """#3348: the repo's scanner on a temp dir; any nonzero exit
     (hit, or no deny-list) means do not post."""
     with tempfile.TemporaryDirectory() as d:
-        with open(os.path.join(d, "post.md"), "w", encoding="utf-8") as f:
+        with open(os.path.join(d, "post.md"), "w", encoding="utf-8") as f:  # plain-write: temp scan copy
             f.write(text)
         cmd = env("PLANNER_SCAN_CMD",
                   f"python3 -I {REPO}/tools/scan-for-private-data.py")
