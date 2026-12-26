@@ -534,5 +534,59 @@ check "P7 done with clean text: queued" '[ $rc -eq 0 ] && [ "$(rows 6 x/y)" = 1 
 out=$(PII_DENYLIST='' $S say 'x/y#5' "no list here" 2>&1); rc=$?
 check "P5 no deny-list: warn and post" '[ $rc -eq 0 ] && echo "$out" | grep -q "no deny-list" && [ "$(rows 5 x/y)" = 2 ]'
 
+# Card #3321 (part of #1728): relay holds a send-back whose named head
+# is not the PR head any more
+cat > "$T/gh3" <<'G'
+#!/usr/bin/env python3
+import os, sys
+a = sys.argv[1:]
+path = ([x for x in a if x.startswith("repos/")] or [""])[0]
+open(os.environ["GH_LOG"], "a").write(" ".join(a) + "\n")
+if "POST" in a:
+    body = [x for x in a if x.startswith("body=")][0][5:]
+    open(os.environ["POSTS"], "a").write(path + " " + body.replace("\n", "|") + "\n")
+    print("{}"); sys.exit(0)
+if a[:2] == ["pr", "view"]:
+    print('{"state":"OPEN","mergedAt":""}'); sys.exit(0)
+if "--jq" in a and a[a.index("--jq") + 1] == ".pull_request != null":
+    print("true"); sys.exit(0)
+if "/pulls/" in path:
+    h = os.environ.get("HEAD", "")
+    if h == "FAIL":
+        sys.stderr.write("boom\n"); sys.exit(1)
+    print(h); sys.exit(0)
+if path.count("/") == 2:
+    print(path[6:]); sys.exit(0)
+print("[]")
+G
+chmod +x "$T/gh3"
+export GH=$T/gh3 GH_LOG=$T/gh3.log SECRETARY_DB=$T/h.db
+live() { python3 -I -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT count(*) FROM outbox WHERE issue=? AND sent_at IS NULL AND COALESCE(last_error,\"\") NOT LIKE \"dead: %\"",(int(sys.argv[2]),)).fetchone()[0])' "$SECRETARY_DB" "$1"; }
+X=0123456789abcdef0123456789abcdef0
+sb() { $S say "#$1" "$(printf '%s\nfix it\n%s' "$2" "$M")" >/dev/null 2>&1; }
+: > "$POSTS"; : > "$GH_LOG"
+sb 61 'Manager: changes on abc1234.'
+out=$(HEAD=abc1234$X $S relay 2>&1)
+check "H1 head = named sha: posted once (#3321)" '[ "$(grep -c "issues/61/comments" "$POSTS")" = 1 ] && [ "$(live 61)" = 0 ]'
+sb 62 'Manager: changes on abc1234.'
+out=$(HEAD=def5678$X $S relay 2>&1)
+check "H2 head moved: no POST, row not live, held line (#3321)" '! grep -q "issues/62/comments" "$POSTS" && [ "$(live 62)" = 0 ] && grep -q "^relay: held outbox row [0-9]*, PR 62 head moved" <<<"$out"'
+# shellcheck disable=SC2034  # al is read inside check
+al=$(python3 -I -c 'import sqlite3,sys; [print(r[0], "|", r[1]) for r in sqlite3.connect(sys.argv[1]).execute("SELECT title, body FROM items WHERE kind=?",("alert",))]' "$SECRETARY_DB")
+check "H3 one alert names PR 62, abc1234, def5678 (#3321)" '[ "$(grep -c . <<<"$al")" = 1 ] && grep -q "PR 62" <<<"$al" && grep -q abc1234 <<<"$al" && grep -q def5678 <<<"$al"'
+out=$(HEAD=def5678$X $S relay 2>&1)
+check "H4 held row not retried (#3321)" '! grep -q "issues/62/comments" "$POSTS"'
+sb 63 'Manager: changes on abc1234.'
+out=$(HEAD=FAIL $S relay 2>&1)
+check "H5 head unreadable: no POST, row live (#3321)" '! grep -q "issues/63/comments" "$POSTS" && [ "$(live 63)" = 1 ]'
+out=$(HEAD=abc1234$X $S relay 2>&1)
+check "H6 next relay posts it once (#3321)" '[ "$(grep -c "issues/63/comments" "$POSTS")" = 1 ] && [ "$(live 63)" = 0 ]'
+: > "$GH_LOG"
+sb 64 'Manager: changes requested.'
+$S say '#65' 'a plain note' >/dev/null 2>&1
+out=$(HEAD=FAIL $S relay 2>&1)
+check "H7 no sha / plain comment: posted, no pulls call (#3321)" 'grep -q "issues/64/comments" "$POSTS" && grep -q "issues/65/comments" "$POSTS" && ! grep -q "/pulls/" "$GH_LOG"'
+unset GH_LOG
+
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
