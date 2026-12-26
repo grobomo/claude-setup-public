@@ -1,0 +1,10 @@
+# pain-heldout-replay.timer (#3212, part of #1728): DRAFT, not installed.
+[Unit]
+Description=weekly claude-setup pain held-out replay
+
+[Timer]
+OnCalendar=Sun 03:00
+Persistent=yes
+
+[Install]
+WantedBy=timers.target

@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Replay held-out scenarios against sensors; print only counts (#3182).
 
-usage: python3 -I replay_heldout.py SCENARIO_DIR SENSOR_DIR
+usage: python3 -I replay_heldout.py [--runner fork|systemd-run] SCENARIO_DIR SENSOR_DIR
+--runner (#3212): "fork" (default) runs the sensor as a plain child; the
+tests use it. "systemd-run" runs each sensor in its own sandboxed
+transient unit (SANDBOX below; plan wiki/plans/pain-heldout-weekly.md
+section 4); the weekly unit uses it. Needs root.
 Each SCENARIO_DIR/*.json: {name, sensor, env, expect_exit}. "sensor" is a
 file name inside SENSOR_DIR. Output is ONLY 'passed N failed M': never a
 scenario name, content or sensor output (no-leak rule). Exit 0 no failure,
@@ -11,9 +15,27 @@ scenario name, content or sensor output (no-leak rule). Exit 0 no failure,
 import json, os, subprocess, sys
 
 TIMEOUT_S = 10
+# The -p properties of the plan, section 4. Keep in step with
+# pain-heldout-replay.service (tests/test_replay_heldout_units.sh).
+SANDBOX = ["DynamicUser=yes", "PrivateNetwork=yes", "ProtectSystem=strict",
+           "ProtectHome=yes", "PrivateTmp=yes", "NoNewPrivileges=yes",
+           "CapabilityBoundingSet=", "RuntimeMaxSec=120",
+           "InaccessiblePaths=/var/lib/pain-scorer"]
 
 
-def _one(path, sensor_dir):
+def command(runner, sensor_dir, sensor, env):
+    """argv for one sensor run. Pure, so a test can read it."""
+    if runner == "fork":
+        return [os.path.join(sensor_dir, sensor)]
+    cmd = ["systemd-run", "--wait", "--pipe", "--collect", "--quiet"]
+    for p in SANDBOX + ["BindReadOnlyPaths=%s:/in" % sensor_dir]:
+        cmd += ["-p", p]
+    for k, v in env.items():
+        cmd.append("--setenv=%s=%s" % (k, v))
+    return cmd + ["/in/" + sensor]
+
+
+def _one(path, sensor_dir, runner="fork"):
     """True if the scenario passes. Any error counts as a fail."""
     try:
         with open(path) as f:
@@ -23,7 +45,7 @@ def _one(path, sensor_dir):
             return False
         env = {str(k): str(v) for k, v in (sc.get("env") or {}).items()}
         env.setdefault("PATH", "/usr/bin:/bin")
-        r = subprocess.run([os.path.join(sensor_dir, sensor)], env=env, cwd=sensor_dir,
+        r = subprocess.run(command(runner, sensor_dir, sensor, env), env=env, cwd=sensor_dir,
                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                            stderr=subprocess.DEVNULL, timeout=TIMEOUT_S)
         return r.returncode == int(sc["expect_exit"])
@@ -31,12 +53,12 @@ def _one(path, sensor_dir):
         return False
 
 
-def run(scenario_dir, sensor_dir):
+def run(scenario_dir, sensor_dir, runner="fork"):
     """Return (passed, failed)."""
     passed = failed = 0
     for n in sorted(os.listdir(scenario_dir)):
         if n.endswith(".json"):
-            if _one(os.path.join(scenario_dir, n), sensor_dir):
+            if _one(os.path.join(scenario_dir, n), sensor_dir, runner):
                 passed += 1
             else:
                 failed += 1
@@ -44,13 +66,17 @@ def run(scenario_dir, sensor_dir):
 
 
 def main(argv):
+    runner = "fork"
+    if len(argv) == 5 and argv[1] == "--runner" and argv[2] in ("fork", "systemd-run"):
+        runner = argv[2]
+        argv = argv[:1] + argv[3:]
     if len(argv) != 3 or not os.path.isdir(argv[1]) or not os.path.isdir(argv[2]):
-        print("usage: replay_heldout.py SCENARIO_DIR SENSOR_DIR")
+        print("usage: replay_heldout.py [--runner fork|systemd-run] SCENARIO_DIR SENSOR_DIR")
         return 2
     if not any(n.endswith(".json") for n in os.listdir(argv[1])):
         print("no scenarios")
         return 2
-    p, f = run(argv[1], argv[2])
+    p, f = run(argv[1], argv[2], runner)
     print("passed %d failed %d" % (p, f))
     return 1 if f else 0
 
