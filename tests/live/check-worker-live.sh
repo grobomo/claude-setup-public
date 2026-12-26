@@ -43,7 +43,7 @@ else echo "ok: C1 sudo strips $VARS; env args pass"; fi
 if out=$("$SUDO" -n -u "$U" -- env XDG_RUNTIME_DIR="/run/user/$uid" \
     DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
     systemd-run --user --scope -q /usr/bin/true 2>&1); then  # ALLOW_LIVE_USER_BUS: worker bus is the point
-  echo "ok: C2 systemd-run --user --scope exit 0"
+  echo "ok: C2 user scope exit 0"
 else
   bad "C2 user scope failed: $(printf '%s' "$out" | head -n 2 | tr '\n' ' ')"
 fi
