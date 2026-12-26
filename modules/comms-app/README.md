@@ -286,6 +286,7 @@ entry to `AGENTS` in `agents_view.py`. Tests: `tests/test_agents_view.py`, `test
 - `serve-comms-app.py`: the web server.
 - `status_page.py`: the hub status page (#1842).
 - `agents_view.py`: the agents page.
+- `scores_view.py`: the scores page (four cards from report.json).
 - `ask_rules.py`: rules for answer buttons.
 - `chat_threads.py`: comment threads.
 - `client_errors.py`: phone error reports.
@@ -302,3 +303,7 @@ entry to `AGENTS` in `agents_view.py`. Tests: `tests/test_agents_view.py`, `test
 - `comms-app.service`: the live app unit.
 - `comms-app-dev.service`: the dev app unit.
 - `tests/`: tests and screenshot scripts.
+
+## Scores screen S1 (#3239)
+
+`/scores` shows four cards in a fixed order: safety, flow, honesty, cost ([plan](../../wiki/plans/pain-report-scores.md), C6). It reads `report.json` (env `PAIN_REPORT_JSON`, default `/run/pain-report/report.json`), written by `modules/pain/scorer/report-reader.py`, and copies the values; it never computes. A missing or bad file shows "no data" four times, never 0; the reader's `stale` status shows as "stale" on the card. Keys named total, sum, overall or score are dropped, so no total can appear. Keys starting `week_ago` or `prev` are gray. Not built yet: the red-above-limit rule (the schema has no limit field) and the S2 spot check. Code: `scores_view.py`. Tests: SCR1a-f in `tests/test_serve_comms_app.sh`; the 390 px check is in `tests/take-screenshots.py`.

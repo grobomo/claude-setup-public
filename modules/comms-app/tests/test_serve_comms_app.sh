@@ -49,6 +49,7 @@ TP=${TEST_PORT:-$(free_port)}  # #271: OS picks; TEST_PORT overrides
 case $TP in ""|*[!0-9]*) echo "TEST_PORT must be a number" >&2; exit 2;; esac
 export OPEN_FULL_S=0 GH_NEW=$T/gh_new GH_MANY=$T/gh_many COMMS_LIVE_DIR=$T/live COMMS_INPUT_CMD=$T/fake-input GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r ALERTS_ISSUES=o/alerts#1,o/alerts#2 APPROVE_REPOS=o/d,bad,o/x APPROVALS_TTL=600 BIND=127.0.0.1 PORT=$TP POSTED=$T/posted COMMS_PEOPLE='127.0.0.1=user1' WG_PEOPLE_FILE=$T/no-wg-people CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu PROC_DIR=$T/proc
 export PREFETCH_ISSUES=0  # #966: background issue reads would change the read counts (SR7, LV3)
+export PAIN_REPORT_JSON=$T/report.json  # #3239
 export WORKER_ALARM_ENV=$T/claude-wake.env WORKER_ALARM_TTL=0  # #504
 # #1149: worker-alarm must not read live state (its STATE ignores STATE_DIR)
 export XDG_STATE_HOME=$T/xdg ROUTE_DB=$T/st/routes.db WORKER_STATUS_DIR=$T/wstatus ALARM_PRS_CMD="echo []" ALARM_STATE=$T/st/worker-alarm.json ALARM_LOG=$T/st/worker-alarm.log
@@ -352,6 +353,17 @@ check "R8 #247 new reaction: added, nothing deleted" '[ "$out" = "{\"ok\": true,
 check "R9 #247 GitHub 200 vs 201 decides, audited as unreact" 'grep -q "\"unreact\"" "$T/st/app-audit.jsonl"'
 check "RI1 reaction count shows at once, undone on failure (#184)" 'J=$(curl -s $U/app.js); [[ "$J" == *'"'"'react(c.id,r[0],b,r[1])'"'"'* && "$J" == *'"'"'if(w!="on"){b.className="on";b.textContent=e+" "+((+o.split(" ")[1]||0)+1)}'"'"'* && "$J" == *'"'"'if(!r.ok)throw r.status;open_(cur,undefined,st)}).catch(function(x){'"'"'* && "$J" == *'"'"'b.className=w;b.textContent=o;'"'"'* ]]'
 check "R8 all 8 reactions under each comment; answer buttons colored green/browns (#236)" '! curl -s $U/ | grep -q picker && curl -s $U/app.js | grep -q "function tone" && curl -s $U/app.css | grep -q "#ask .mid{background:var(--mid)}#ask .no{background:var(--no)}" && [ "$(curl -s $U/app.css | grep -o "#7a5535" | wc -l)" = 1 ] && ! curl -s $U/app.css | grep -q "a8862a\|93602f"'
+# #3239 Scores screen S1: four cards in order, "no data", "stale", no total
+sc() { curl -s $U/scores | grep -o 'id="score-[a-z]*"' | tr -d '\n'; }
+rm -f "$T/report.json"; SC=$(curl -s $U/scores)
+check "SCR1a four cards in order safety flow honesty cost" '[ "$(sc)" = "id=\"score-safety\"id=\"score-flow\"id=\"score-honesty\"id=\"score-cost\"" ]'
+check "SCR1b report.json missing: no data four times, no 0" '[ "$(echo "$SC" | grep -o "no data" | wc -l)" = 4 ] && ! echo "$SC" | grep -q ">0<"'
+printf '{"ts":"2020-01-01T00:00:00Z","scores":{"safety":{"status":"stale"},"flow":{"status":"stale"},"honesty":{"status":"stale"},"cost":{"status":"stale"}}}' > "$T/report.json"; SC=$(curl -s $U/scores)
+check "SCR1c stale: the word stale on all four cards" '[ "$(echo "$SC" | grep -o "class=\"note\">stale" | wc -l)" = 4 ]'
+printf '{"scores":{"safety":{"status":"ok","values":{"leaks":2,"total":9,"week_ago_leaks":3}},"flow":{"status":"ok","values":{"n":"<b>"}},"honesty":{"status":"no data"},"cost":{"status":"ok","values":{"usd":1.5}}}}' > "$T/report.json"; SC=$(curl -s $U/scores)
+check "SCR1d ok values shown, escaped, week-ago gray; honesty no data" 'echo "$SC" | grep -q "leaks: 2" && echo "$SC" | grep -q "n: &lt;b&gt;" && echo "$SC" | grep -q "class=\"prev\"" && [ "$(echo "$SC" | grep -o "no data" | wc -l)" = 1 ]'
+check "SCR1e no total text on the page" '! echo "$SC" | grep -qi total'
+check "SCR1f page fits 390 px: viewport meta, wrapping css" 'echo "$SC" | grep -q "width=device-width" && curl -s $U/app.css | grep -q "#scores{max-width:100%;overflow-wrap:anywhere}"'
 # Sections 2..6 live in lib/serve-parts (#1048, shellcheck memory).
 # shellcheck source=/dev/null  # CI runs shellcheck without -x
 . "$(dirname "$0")/lib/serve-parts/part2.sh"
