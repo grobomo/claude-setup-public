@@ -5,13 +5,43 @@ usage: receive-chain-line COPY < LINE
 Appends the line only if it is a JSON object whose "prev" is the hash
 of the copy's last line (all zeros if the copy is empty or missing).
 Exit 0: appended. Exit 1: refused (not JSON, wrong prev, repeat, or the
-copy itself is broken); the copy is left untouched. Exit 2: usage error.
+copy itself is broken, or locked by another receiver); the copy is
+left untouched. Exit 2: usage error, or COPY.lock is a symlink.
+A lock on COPY.lock is held from the check to the fsynced append;
+wait at most RECEIVE_LOCK_WAIT seconds (default 30).
 """
-import json, os, sys
+import fcntl, json, os, sys, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 import pain_chain  # noqa: E402
+
+
+def lock_wait():
+    try:
+        w = float(os.environ.get("RECEIVE_LOCK_WAIT", ""))
+    except ValueError:
+        return 30.0
+    return w if 0 <= w < 1e6 else 30.0  # nan, inf, negative: default
+
+
+def take_lock(path):
+    """Return the locked fd; -1 if timed out; -2 if a symlink."""
+    try:
+        fd = os.open(path + ".lock",
+                     os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    except OSError:
+        return -2
+    end = time.monotonic() + lock_wait()
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fd
+        except OSError:
+            if time.monotonic() >= end:
+                os.close(fd)
+                return -1
+            time.sleep(0.02)
 
 
 def main(argv):
@@ -32,6 +62,21 @@ def main(argv):
     if os.path.exists(path) and not os.path.isfile(path):
         print("receive-chain-line: not a file: " + path, file=sys.stderr)
         return 2
+    fd = take_lock(path)
+    if fd == -2:
+        print("receive-chain-line: lock file is a symlink or unusable",
+              file=sys.stderr)
+        return 2
+    if fd == -1:
+        print("receive-chain-line: copy is locked", file=sys.stderr)
+        return 1
+    try:
+        return append_locked(path, obj, line)
+    finally:
+        os.close(fd)  # closing releases the flock
+
+
+def append_locked(path, obj, line):
     if os.path.exists(path) and not pain_chain.verify(path)[0]:
         print("receive-chain-line: copy is broken", file=sys.stderr)
         return 1
@@ -43,6 +88,8 @@ def main(argv):
         return 1
     with open(path, "a", encoding="utf-8") as f:
         f.write(line + "\n")
+        f.flush()
+        os.fsync(f.fileno())
     return 0
 
 

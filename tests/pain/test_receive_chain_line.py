@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """receive-chain-line (#3149). usage: python3 -I tests/pain/test_receive_chain_line.py"""
-import os, subprocess, sys, tempfile, unittest
+import fcntl, os, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..")
@@ -64,6 +64,45 @@ class T(unittest.TestCase):
         with open(self.copy, "w") as f:
             f.write("junk\n")
         self.refused(self.lines[2])
+
+    def test_locked_copy(self):
+        fd = os.open(self.copy + ".lock", os.O_RDWR | os.O_CREAT, 0o600)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        self.addCleanup(os.close, fd)
+        before = self.body()
+        r = subprocess.run([RECV, self.copy], input=self.lines[2].encode(),
+                           capture_output=True,
+                           env=dict(os.environ, RECEIVE_LOCK_WAIT="1"))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn(b"receive-chain-line: copy is locked", r.stderr)
+        self.assertEqual(self.body(), before)
+
+    def test_symlinked_lock(self):
+        os.symlink(self.src, self.copy + ".lock")
+        before = self.body()
+        self.assertEqual(recv(self.copy, self.lines[2]), 2)
+        self.assertEqual(self.body(), before)
+
+    def test_bad_wait_value_uses_default(self):
+        r = subprocess.run([RECV, self.copy], input=self.lines[2].encode(),
+                           env=dict(os.environ, RECEIVE_LOCK_WAIT="x"))
+        self.assertEqual(r.returncode, 0)
+
+    def test_concurrent_same_line(self):
+        for n in range(50):
+            c = self.copy + str(n)
+            with open(c, "w") as f:
+                f.write("\n".join(self.lines[:2]) + "\n")
+            ps = [subprocess.Popen([RECV, c], stdin=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL)
+                  for _ in range(2)]
+            for p in ps:
+                p.stdin.write(self.lines[2].encode())
+                p.stdin.close()
+            codes = sorted(p.wait() for p in ps)
+            self.assertEqual(codes, [0, 1], n)
+            self.assertTrue(C.verify(c)[0], n)
+            self.assertEqual(len(open(c).read().splitlines()), 3, n)
 
     def test_usage(self):
         self.assertEqual(subprocess.run([RECV]).returncode, 2)
