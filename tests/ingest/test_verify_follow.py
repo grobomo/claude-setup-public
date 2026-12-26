@@ -179,7 +179,7 @@ class T(unittest.TestCase):
         p = os.path.join(d, "builds")
         with open(p, "w") as f:
             f.write(v + "\n")
-        self.addCleanup(os.remove, p)
+        self.addCleanup(lambda: os.path.exists(p) and os.remove(p))
 
     def moved_tick(self, builds):
         bd = self.fake_tools([self.raw(1, "2026-12-21T09:00:00Z")], {1: "Now"})
@@ -210,6 +210,15 @@ class T(unittest.TestCase):
         follow.apply(self.sock, [follow.card_of(dict(c, column="Done"))])
         v = follow.hub_view(self.sock)[5]
         self.assertEqual((v["title"], v["column"]), ("renamed", "Queued"))
+
+    def test_new_card_hold_follows_builds(self):
+        for n, b in ((7, "old"), (8, "shadow"), (9, "new")):
+            self.set_builds(b)
+            follow.apply(self.sock, [card(n)])
+            os.remove(os.path.join(STATE_DIR, "cutover", "builds"))
+        h = {t["payload"]["board_card"]: t.get("hold")
+             for t in follow.call(self.sock, "GET", "/tasks")["tasks"]}
+        self.assertEqual((h[7], h[8], h[9]), ("imported", "imported", None))
 
 
 if __name__ == "__main__":
