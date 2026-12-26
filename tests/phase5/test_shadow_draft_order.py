@@ -108,6 +108,15 @@ class Order(unittest.TestCase):
         self.tick()
         self.assertEqual(self.drafted(), ["body-2"])  # merged item 1 is skipped
 
+    def test_merged_item_gets_no_ledger_row(self):  # card MI, #1728
+        self.add(1, 3 * 3600, "done", "merged into 2")
+        self.add(2, 3 * 3600, "done", "a reply")
+        st.ledger.ShadowOutbox(self.box).send("item-1", "draft", "d")
+        rows = self.tick()
+        keys = [r["key"] for r in rows]
+        self.assertNotIn("1", keys)
+        self.assertIn("2", keys)
+
     def test_reply_task_for_every_item(self):
         self.add(1, 60, "done", "merged into 2")
         self.add(2, 120)
