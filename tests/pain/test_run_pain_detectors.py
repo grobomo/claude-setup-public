@@ -83,6 +83,35 @@ class T(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         self.assertEqual(len(r.stderr.strip().splitlines()), 1)
 
+    def marker(self):
+        return os.path.join(self.tmp.name, "ran")
+
+    def test_absent_input_is_unknown(self):
+        sensor(self.s, "tool-crash", "touch %s" % self.marker())
+        r = self.run_it()
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("unknown tool-crash", r.stderr)
+        self.assertFalse(os.path.exists(self.marker()))
+
+    def test_partly_missing_is_bad(self):
+        sensor(self.s, "state-mismatch", "touch %s" % self.marker())
+        open(os.path.join(self.i, "state-mismatch-board"), "w").write("[]")
+        r = self.run_it()
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn("unknown", r.stderr)
+        self.assertFalse(os.path.exists(self.marker()))
+
+    def test_unknown_next_to_stale_is_bad(self):
+        sensor(self.s, "tool-crash", "exit 0")
+        sensor(self.s, "ci-failing", "exit 0")
+        p = os.path.join(self.i, "ci-failing")
+        open(p, "w").write("[]")
+        os.utime(p, (1, 1))
+        r = self.run_it()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("unknown tool-crash", r.stderr)
+        self.assertIn("ci-failing stale", r.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
