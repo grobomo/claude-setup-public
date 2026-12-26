@@ -739,6 +739,15 @@ def dispatch(rp, num, ref):
               if (c.get("author") or {}).get("login") == owner][-6:]:
         text += "\n\n--- comment ---\n" + (c.get("body") or "")
     in_flags = sorted(set(fw.scan(text)))
+    # card LR (#3266, replaces #3258): a held card gets no model call and
+    # no Brief; check it before the model, as the label stays unchanged
+    held = worker_card.MANAGER in labels
+    if held and not freed_by_merge(iss.get("comments")):
+        log({"issue": ref, "mode": "dispatch", "labelled": False,
+             "why": "held: manager", "model": False,
+             "in_flags": in_flags})
+        print("L2 dispatch: held: manager (label unchanged)", file=sys.stderr)
+        return 0
     # #2675: no model call while the card has an open ask, or its reply
     # was refused in the last 24 h (neither skip counts toward the cap)
     if open_ask_marker(ref):
@@ -778,11 +787,6 @@ def dispatch(rp, num, ref):
     # held card does nothing. Free the merged-PR hold (as route-act
     # relabel does); leave any other manager hold alone.
     held = worker_card.MANAGER in labels
-    if held and not freed_by_merge(iss.get("comments")):
-        log({"issue": ref, "mode": "dispatch", "labelled": False,
-             "why": "held: manager", "reason": reason, "in_flags": in_flags})
-        print("L2 dispatch: held: manager (label unchanged)", file=sys.stderr)
-        return 0
     edit = [GH, "issue", "edit", str(num), "-R", rp]
     if held:
         edit += ["--remove-label", worker_card.MANAGER]
