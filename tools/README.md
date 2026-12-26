@@ -195,6 +195,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `report-card-flow`: how fast cards move and where workers wait
 - `report-ci-health`: the CI health loop report
 - `report-client-timeouts`: fetches the phone app gave up on, by hour
+- `report-clock-job-times`: clock job run times (p95, max) against their timeouts; flags p95 over half; read-only
 - `report-fold-progress`: list each fold row in wiki/inventory/timers.tsv as done or open (job file or runner line); read-only
 - `report-idle-minutes`: empty-queue idle minutes per worker
 - `report-l1-dispatch`: what L2 dispatch did, for the daily reflection

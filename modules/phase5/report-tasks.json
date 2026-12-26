@@ -6,6 +6,7 @@
     {"name": "card-flow", "kind": "code", "ref": "tools/report-card-flow"},
     {"name": "ci-health", "kind": "code", "ref": "tools/report-ci-health", "timer": "ci-health.timer"},
     {"name": "client-timeouts", "kind": "code", "ref": "tools/report-client-timeouts"},
+    {"name": "clock-job-times", "kind": "code", "ref": "tools/report-clock-job-times"},
     {"name": "fold-progress", "kind": "code", "ref": "tools/report-fold-progress"},
     {"name": "idle-minutes", "kind": "code", "ref": "tools/report-idle-minutes"},
     {"name": "l1-dispatch", "kind": "code", "ref": "tools/report-l1-dispatch"},

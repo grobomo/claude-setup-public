@@ -1,0 +1,85 @@
+#!/usr/bin/python3 -I
+"""report-clock-job-times: clock job run times against their timeouts (#3272, part of #1728).
+
+Usage: tools/report-clock-job-times [--log FILE] [--jobs-dir DIR]
+
+Read-only. Pairs each job.started line of the master log with the next
+job.done or job.failed line of the same job (subject); the gap is one
+run time. Prints per job: runs, p95 and max in s, the timeout in s (from
+DIR/NAME.json, default 60 like the clock) and SLOW when p95 is over half
+the timeout. A start with no end, or an end with no start, is skipped.
+Note: master-log drops level 0, so job.started lines only exist where
+something logs them above 0; with none, every job shows 0 runs.
+Defaults: --log the master log, --jobs-dir modules/clock/jobs.d.
+Exit 0, 2 usage.
+"""
+import json, math, os, sys
+from datetime import datetime, timezone
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+DEFAULT_TIMEOUT = 60.0
+
+
+def epoch(ts):
+    return datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+
+
+def durations(path):
+    """{job: [seconds]} from started -> done/failed pairs."""
+    open_at, out = {}, {}
+    try:
+        lines = open(path, encoding="utf-8", errors="replace").read().splitlines()
+    except OSError:
+        return out
+    for ln in lines:
+        try:
+            r = json.loads(ln)
+            kind, name, t = r["kind"], r["subject"], epoch(r["ts"])
+        except (ValueError, KeyError, TypeError):
+            continue
+        if r.get("part") != "jobs":
+            continue
+        if kind == "job.started":
+            open_at[name] = t
+        elif kind in ("job.done", "job.failed") and name in open_at:
+            out.setdefault(name, []).append(max(0.0, t - open_at.pop(name)))
+    return out
+
+
+def p95(xs):
+    xs = sorted(xs)
+    return xs[max(0, math.ceil(0.95 * len(xs)) - 1)]
+
+
+def timeout_of(jobs_dir, name):
+    try:
+        with open(os.path.join(jobs_dir, name + ".json")) as f:
+            return float(json.load(f).get("timeout", DEFAULT_TIMEOUT))
+    except (OSError, ValueError, AttributeError):
+        return DEFAULT_TIMEOUT
+
+
+def main(argv):
+    log = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+                       "claude-setup", "master-log", "master.jsonl")
+    jobs_dir = os.path.join(HERE, "..", "modules", "clock", "jobs.d")
+    a = argv[1:]
+    while a:
+        if a[0] == "--log" and len(a) > 1:
+            log, a = a[1], a[2:]
+        elif a[0] == "--jobs-dir" and len(a) > 1:
+            jobs_dir, a = a[1], a[2:]
+        else:
+            print(__doc__.split("\n\n")[0], file=sys.stderr)
+            return 2
+    d = durations(log)
+    print("%-28s %5s %7s %7s %7s  %s" % ("job", "runs", "p95", "max", "timeout", "flag"))
+    for name in sorted(d):
+        xs, to = d[name], timeout_of(jobs_dir, name)
+        q = p95(xs)
+        print("%-28s %5d %7.1f %7.1f %7g  %s" % (name, len(xs), q, max(xs), to, "SLOW" if q > to / 2 else ""))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
