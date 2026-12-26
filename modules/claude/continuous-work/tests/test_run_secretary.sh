@@ -27,6 +27,13 @@ F
 cat > "$T/board" <<'F'
 import os, sys
 open(os.environ["T"] + "/board.ran", "a").write(" ".join(sys.argv[1:]) + "\n")
+if os.environ.get("F_QA_MIX"):  # #1728 NC: error, then success line
+    print("board: gh failed: boom", file=sys.stderr); sys.stderr.flush(); print("#9 -> Done"); sys.exit(1)
+if os.environ.get("F_QA_OUT"): print("board: stdout only reason"); sys.exit(1)
+f = os.environ["T"] + "/qa.calls"; k = int(open(f).read()) if os.path.exists(f) else 0
+open(f, "w").write(str(k + 1))
+if k < int(os.environ.get("F_QA_GQL", "0")):
+    print("gh project item-edit --id failed: GraphQL: Something went wrong while executing your query on X", file=sys.stderr); sys.exit(1)
 if os.environ.get("F_QA_FAIL"): print("board: gh failed", file=sys.stderr); sys.exit(1)
 if os.environ.get("F_QA"): print(os.environ["F_QA"])
 F
@@ -126,5 +133,18 @@ F_RELAY_BLIP=1 sh "$D/run-secretary.sh" 2>"$T/err"; rc=$?
 check "B5 relay blip: skipped with its reason (#835)" '[ $rc -eq 0 ] && grep -q "skipped: relay: relay: last error: read tcp: connection reset by peer" "$T/err"'
 F_RELAY="relay: sent 0, failed 1" sh "$D/run-secretary.sh" 2>"$T/err"; rc=$?
 check "B6 relay real failure: exit 1, one FAILED line (#835)" '[ $rc -eq 1 ] && [ "$(grep -c . "$T/err")" = 1 ] && grep -q "^secretary: FAILED relay: relay: sent 0, failed 1$" "$T/err"'
+# Card NC of #1728: reason from stderr; GraphQL error is a blip.
+rm -f "$T/st/secretary-last-ok"; n0=$(grep -c . "$LOG")
+F_QA_MIX=1 sh "$D/run-secretary.sh" 2>"$T/err"; rc=$?
+check "NC1 reason is the stderr line, not stdout (#1728)" '[ $rc -eq 1 ] && tail -n +$((n0+1)) $LOG | grep -q "qa-close FAILED: board: gh failed: boom" && ! tail -n +$((n0+1)) $LOG | grep -q "#9 -> Done"'
+rm -f "$T"/qa.calls "$T/st/secretary-last-ok"; n0=$(grep -c . "$LOG")
+F_QA_GQL=5 sh "$D/run-secretary.sh" 2>"$T/err"; rc=$?
+check "NC2 GraphQL error twice: skipped, no last-ok (#1728)" '[ $rc -eq 0 ] && [ "$(cat $T/qa.calls)" = 2 ] && tail -n +$((n0+1)) $LOG | grep -q "qa-close skipped: .*Something went wrong" && [ ! -e $T/st/secretary-last-ok ]'
+rm -f "$T"/qa.calls; n0=$(grep -c . "$LOG")
+F_QA_GQL=1 sh "$D/run-secretary.sh" 2>"$T/err"; rc=$?
+check "NC3 GraphQL error once: retried, run ok (#1728)" '[ $rc -eq 0 ] && [ "$(cat $T/qa.calls)" = 2 ] && ! tail -n +$((n0+1)) $LOG | grep -qE "FAILED|skipped" && [ -s $T/st/secretary-last-ok ]'
+n0=$(grep -c . "$LOG")
+F_QA_OUT=1 sh "$D/run-secretary.sh" 2>"$T/err"; rc=$?
+check "NC4 stdout-only failure still named (#1728)" '[ $rc -eq 1 ] && tail -n +$((n0+1)) $LOG | grep -q "qa-close FAILED: board: stdout only reason"'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
