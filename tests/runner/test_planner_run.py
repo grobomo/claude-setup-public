@@ -300,7 +300,7 @@ class T(unittest.TestCase):
         self.assertNotIn(rows, f)   # rows, not the path
         self.assertIn("c49", f)
         self.assertNotIn("\nc9\n", f)   # only the newest 40 stay
-        self.assertIn("holds the feed file", self.posted())
+        self.assertNotIn("holds the feed file", self.posted())  # #3360
 
     def feed(self):
         return open(os.path.join(self.d, "st", "planner-feed.md")).read()
