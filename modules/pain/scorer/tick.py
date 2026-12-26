@@ -25,15 +25,23 @@ After each tick it prints "chain: sealed" or "chain: unsealed" (#3209):
 read-only `lsattr -- FILE` (no shell, cwd /) on the active chain segment
 (highest chain-NNNN.log, else chain.log); sealed = the a flag is set.
 Any error or a missing file counts as unsealed (fail closed).
+--inbox DIR (default /var/lib/pain-heldout-inbox) and --store DIR
+(default STATE/heldout) (#3248): after the append and the canary scan,
+every tick runs heldout_import (INBOX -> STORE) and heldout_leak (STORE
+vs the PR JSON: --prs, else CANARY/prs.json; no file = leak check
+skipped). An error in either is logged to stderr (error type only) and
+never changes the exit code: the chain line is already appended.
 Exit 0 ok; 1 chain broken (nothing appended); 2 no repo or no PR list;
 3 push failed or timed out (the local line stays); 4 rewards write
 failed (the local line stays)."""
 import argparse, json, os, shlex, subprocess, sys, tempfile, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import count_github, pain_chain, split_scores  # noqa: E402
+import count_github, heldout_import, heldout_leak  # noqa: E402
+import pain_chain, split_scores  # noqa: E402
 
 DEFAULT_STATE = "/var/lib/pain-scorer"
+DEFAULT_INBOX = "/var/lib/pain-heldout-inbox"
 DEFAULT_HELDOUT = os.path.join(DEFAULT_STATE, "heldout", "result.json")
 
 
@@ -204,6 +212,31 @@ def chain_state(state):
         return "unsealed"
 
 
+def heldout_step(inbox, store, prs):
+    """Import new scenarios, then retire leaked ones. Never raises: a
+    failure is logged (error type only) and the next step still runs."""
+    try:
+        a, r, o = heldout_import.run(inbox, store)
+        print("heldout import: imported %d rejected %d seen %d" % (a, r, o))
+    except Exception as e:  # noqa: BLE001 - must never block the chain
+        print("tick: heldout import failed: %s" % type(e).__name__,
+              file=sys.stderr)
+    try:
+        if not prs or not os.path.isfile(prs):
+            print("tick: heldout leak check skipped: no PR list",
+                  file=sys.stderr)
+            return
+        with open(prs, encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, list):
+            raise ValueError("not a list")
+        kept, moved = heldout_leak.run(store, data)
+        print("heldout leak: kept %d retired %d" % (kept, moved))
+    except Exception as e:  # noqa: BLE001
+        print("tick: heldout leak failed: %s" % type(e).__name__,
+              file=sys.stderr)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--state", default=DEFAULT_STATE)
@@ -212,6 +245,8 @@ def main(argv=None):
     ap.add_argument("--repo")
     ap.add_argument("--canary")
     ap.add_argument("--heldout", default=DEFAULT_HELDOUT)
+    ap.add_argument("--inbox", default=DEFAULT_INBOX)
+    ap.add_argument("--store")
     ap.add_argument("--canary-token", default=os.path.join(
         os.environ.get("CREDENTIALS_DIRECTORY", "/nonexistent"),
         "pain-scorer-canary"))
@@ -230,6 +265,8 @@ def main(argv=None):
     print("chain: " + chain_state(a.state))
     if a.canary:
         canary(a.canary, a.canary_token, a.prs, repo)
+    prs = a.prs or (os.path.join(a.canary, "prs.json") if a.canary else None)
+    heldout_step(a.inbox, a.store or os.path.join(a.state, "heldout"), prs)
     return code
 
 
