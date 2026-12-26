@@ -10,7 +10,8 @@ def ev(t, typ, **d):
 def day_events(t0, bad=None):
     """One day from t0: 20 replies (latency 60..1200 s, p95 = 1140), 20 merges
     (latency 100..2000 s, p95 = 1900), ready 2 h with 3 slots busy 2 h each
-    (busy 100%), one user item waiting 600 s. `bad` adds one fault."""
+    (busy 100%), one user item waiting 600 s. `bad` adds one fault
+    ("quiet" removes the samples instead)."""
     e = []
     for i in range(20):
         e += [ev(t0 + i * 1000, "msg_in", key=i), ev(t0 + i * 1000 + 60 * (i + 1), "reply_sent", key=i)]
@@ -30,6 +31,9 @@ def day_events(t0, bad=None):
     if bad == "slow":
         for k in "st":  # two slow ones: with 22 samples the p95 is rank 21, a slow one
             e += [ev(t0 + 60000, "msg_in", key=k), ev(t0 + 60000 + 2 * H, "reply_sent", key=k)]
+    if bad == "quiet":  # no replies, merges or ready tasks: zero samples for every pair metric
+        drop = {"msg_in", "reply_sent", "verdict_ok", "merged", "task_ready", "task_started"}
+        e = [x for x in e if x["type"] not in drop]
     return e
 
 

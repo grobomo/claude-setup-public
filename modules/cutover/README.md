@@ -22,7 +22,7 @@ Every flip is written to the hub journal (a line goes to a local spool if the hu
 
 ## How a clean day is measured
 
-`tools/phase5-measure --clean PAIR` reads the hub events and prints `clean` or `dirty` per 24 h window since the cut-over: no long-open pain case for the pair's roles, no break-glass tool use, no switch flip, no watchdog restart of a part the pair uses, and the pair's target met. Three clean days in a row finish the pair; a dirty day resets the count. `retire-old-system.sh` refuses to run until the builds pair has 3 clean days. Details: modules/phase5/README.md.
+`tools/phase5-measure --clean PAIR` reads the hub events and prints `clean` or `dirty` per 24 h window since the cut-over: no long-open pain case for the pair's roles, no break-glass tool use, no switch flip, no watchdog restart of a part the pair uses, and the pair's target met with data (a window with no samples for the pair metric is dirty: `no data: NAME`, #3308). Three clean days in a row finish the pair; a dirty day resets the count. `retire-old-system.sh` refuses to run until the builds pair has 3 clean days. Details: modules/phase5/README.md.
 
 ## Check it worked
 
