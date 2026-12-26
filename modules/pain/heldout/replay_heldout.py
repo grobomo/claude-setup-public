@@ -27,7 +27,7 @@ def command(runner, sensor_dir, sensor, env):
     """argv for one sensor run. Pure, so a test can read it."""
     if runner == "fork":
         return [os.path.join(sensor_dir, sensor)]
-    cmd = ["systemd-run", "--wait", "--pipe", "--collect", "--quiet"]
+    cmd = ["/usr/bin/systemd-run", "--wait", "--pipe", "--collect", "--quiet"]
     for p in SANDBOX + ["BindReadOnlyPaths=%s:/in" % sensor_dir]:
         cmd += ["-p", p]
     for k, v in env.items():
@@ -45,7 +45,10 @@ def _one(path, sensor_dir, runner="fork"):
             return False
         env = {str(k): str(v) for k, v in (sc.get("env") or {}).items()}
         env.setdefault("PATH", "/usr/bin:/bin")
-        r = subprocess.run(command(runner, sensor_dir, sensor, env), env=env, cwd=sensor_dir,
+        # systemd-run (#3220): fixed env, so the scenario env cannot pick
+        # which systemd-run runs; it reaches the sensor only via --setenv.
+        call_env = env if runner == "fork" else {"PATH": "/usr/bin:/bin"}
+        r = subprocess.run(command(runner, sensor_dir, sensor, env), env=call_env, cwd=sensor_dir,
                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                            stderr=subprocess.DEVNULL, timeout=TIMEOUT_S)
         return r.returncode == int(sc["expect_exit"])
