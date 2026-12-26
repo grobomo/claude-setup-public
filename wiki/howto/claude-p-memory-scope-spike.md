@@ -16,7 +16,7 @@ env-only: sees=yes files=2
 settings-key: sees=no files=2
 ```
 
-So the answer, for that account only: setting `CLAUDE_ROLE`/`TASK_ID` alone does not separate memory (run 2 sees run 1's note); the `autoMemoryDirectory` settings key does. Worker accounts: no result yet. The check `tests/live/check-worker-memory-scope.sh` (#2780, #2781) exists but has not been run under a logged-in worker account: run from a worker clone it prints `skip: claude is not logged in` (checked 2026-12-24, same limit as #2717, wiki/howto/claude-p-run-caps.md).
+So the answer, for that account only: setting `CLAUDE_ROLE`/`TASK_ID` alone does not separate memory (run 2 sees run 1's note); the `autoMemoryDirectory` settings key does. Worker accounts: no result yet. Run 2026-12-26, role worker, claude 2.1.332, `CLAUDE_CODE_OAUTH_TOKEN` not set: the check `tests/live/check-worker-memory-scope.sh` (#2780, #2781), run directly with bash, printed `skip: claude is not logged in` and exited 0. No run happened, so nothing is proven (same limit as #2717, wiki/howto/claude-p-run-caps.md).
 
 An earlier run on a worker account (no login) printed `sees=unverified files=0` for both cases.
 
