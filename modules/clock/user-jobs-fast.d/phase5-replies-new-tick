@@ -1,0 +1,5 @@
+#!/bin/bash
+# Clock user job (#3302, card MQ, part of #1728): the replies tick under new; the wrapper checks the switch (PAIR - = no shadow gate).
+r=$(cd "$(dirname "$0")/../.." && pwd)
+exec "$r/phase5/start-clock-job" replies-new-tick - 600 0 \
+  "exec $r/../tools/run-phase5-replies-new-tick"
