@@ -30,6 +30,7 @@ Nothing is installed (see Units and status), so start with the tests and one pas
 - `roles/`: one JSON per role (builder, planner, reporter, reviewer, secretary): claude argv and limits.
 - `runner.service.draft`, `runner.timer.draft`: dispatcher units, one pass per minute.
 - `install-runner-units.sh`: renders the two unit drafts for this account into a temp dir and prints the sudo plan (cp, daemon-reload, enable); never runs sudo; refuses a draft without `KillMode=process` (#3290, decision 0229).
+- `install-runner-units-root.sh`: root install of the two units for MANAGER (the gsu step; tests run it unprivileged with ROOT set): checks the name and its /home, refuses a draft without `KillMode=process` or a symlinked unit path, writes 0644 via temp + mv, then daemon-reload and `enable --now runner.timer`; `--undo` removes them (#3301).
 
 ## Order of a task run
 
