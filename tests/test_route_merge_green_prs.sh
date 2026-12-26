@@ -38,7 +38,7 @@ case "\$1 \$2" in
   "api --paginate") case "\$4" in *check-runs*) cat "$T/runs.json" ;; *) cat "$T/files.json" ;; esac ;;
   "api repos/"*/status) echo '{"state":"pending","statuses":[]}' ;;
   "api repos/"*/pulls/[0-9]*) cat "$T/view.json" ;;
-  "api --method") case "\$*" in *".files[]"*) case "\$*" in *compare/main...*) cat "$T/prf" ;; *) cat "$T/mainf" ;; esac; exit 0 ;; *"/reviews"*) cat "$T/rev.count" 2>/dev/null || echo 0; exit 0 ;; esac; if [ -e "$T/behind.rc" ]; then exit 1; fi; cat "$T/behind" 2>/dev/null || echo 0 ;;
+  "api --method") case "\$*" in *".files[]"*) case "\$*" in *compare/main...*) cat "$T/prf" ;; *) cat "$T/mainf" ;; esac; exit 0 ;; *"/reviews"*) [ -e "$T/rev.rc" ] && exit 1; cat "$T/rev.count" 2>/dev/null || echo 0; exit 0 ;; esac; if [ -e "$T/behind.rc" ]; then exit 1; fi; cat "$T/behind" 2>/dev/null || echo 0 ;;
   "pr update-branch") exit "\${UPD_RC:-0}" ;;
   "pr merge") exit 0 ;;
   "pr close") [ -e "$T/close.rc" ] && exit 1; exit 0 ;;
@@ -400,7 +400,24 @@ echo 1 >"$T/rev.count"
 reset; rm -f "$T/rv/"* "$T/hm.log" "$T/hm.once"; mok12; echo '[[{"filename":"tools/hand-merge-pr"}]]' >"$T/files.json"
 HAND_MERGE_CMD=$T/bin/hm2 go; first=$out; HAND_MERGE_CMD=$T/bin/hm2 go
 t "#2074 rc 6 once, then 0: second tick merges, first refusal logged" '[ "$(wc -l <"$T/hm.log")" = 2 ] && grep -q "refused (rc 6): not merged: behind main, waits for the refresh slot" <<<"$first" && grep -q "merged by hand-merge-pr" <<<"$out"'
-unset HAND_MERGE_CMD; rm -f "$T/rev.count"
+# #3204: a new Manager OK on the same head retries hand-merge-pr; the mark is head:count
+printf '#!/bin/sh\necho "$@" >>"%s/hm.log"\necho "not merged: no Manager: OK on this head" >&2\nexit 1\n' "$T" >"$T/bin/hm3"; chmod +x "$T/bin/hm3"
+export HAND_MERGE_CMD=$T/bin/hm3
+hmn() { [ -e "$T/hm.log" ] && wc -l <"$T/hm.log" || echo 0; }
+reset; rm -f "$T/rv/"* "$T/hm.log" "$T/rev.rc"; mok12; echo '[[{"filename":"tools/hand-merge-pr"}]]' >"$T/files.json"
+echo 1 >"$T/rev.count"; go
+t "#3204 count 1: hand-merge called once" '[ "$(hmn)" = 1 ]'
+go
+t "#3204 same head, count 1: not called again" '[ "$(hmn)" = 1 ]'
+echo 2 >"$T/rev.count"; go
+t "#3204 same head, count 2: called again" '[ "$(hmn)" = 2 ]'
+go
+t "#3204 same head, count 2 again: not called" '[ "$(hmn)" = 2 ]'
+echo 0 >"$T/rev.count"; go
+t "#3204 count 0: not called" '[ "$(hmn)" = 2 ]'
+echo 3 >"$T/rev.count"; touch "$T/rev.rc"; go
+t "#3204 reviews call fails: not called" '[ "$(hmn)" = 2 ]'
+rm -f "$T/rev.rc"; unset HAND_MERGE_CMD; rm -f "$T/rev.count"
 
 # #732: manager branch PRs merge only with a valid .ok for the head
 mgr() {  # mgr TITLE: PR 12 on branch fix-x, title TITLE, head $HD

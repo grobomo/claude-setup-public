@@ -324,8 +324,10 @@ def call(cmd, *args, timeout=300):
 
 
 def call_err(cmd, *args, timeout=300, last=False):
-    """#2054: (rc, stdout, first stderr line) for calls whose failure
-    must name its cause in the log (lesson 704: a bare rc loses it)."""
+    """#2054: (rc, stdout, one stderr line) for calls whose failure
+    must name its cause in the log (lesson 704: a bare rc loses it).
+    The line is the first non-empty stderr line; after a Python
+    traceback header it is "first ... last" (#2801)."""
     try:
         r = subprocess.run(shlex.split(cmd) + [str(a) for a in args],
                            capture_output=True, text=True, timeout=timeout)
@@ -1199,12 +1201,19 @@ class Sweep:
             self.seen[key] = head
 
     def has_ok_review(self, n):
-        """#1334: True when any review of PR n starts 'Manager: OK'
-        (any commit). One REST call, not GraphQL (#1374)."""
+        """#1334: True when any review of PR n starts 'Manager: OK'."""
+        return (self.ok_count(n) or 0) > 0
+
+    def ok_count(self, n):
+        """#3204: how many reviews of PR n start 'Manager: OK' (any
+        commit), or None when the call fails. One REST call, not
+        GraphQL (#1374)."""
         rc, out = call(self.gh, "api", "--method", "GET", "--paginate",
                        f"repos/{self.repo or '{owner}/{repo}'}/pulls/{n}/reviews",
                        "--jq", f'[.[]|select((.body//"")|ltrimstr(" ")|startswith("{OK_PREFIX}"))]|length')
-        return rc == 0 and any(x.strip().isdigit() and int(x) > 0 for x in out.split())
+        if rc != 0:
+            return None
+        return sum(int(x) for x in out.split() if x.isdigit())
 
     def hand_merge_protected(self, who, n, why, head=""):
         """#1334: a protected PR gate 3 stopped is merged by
@@ -1218,7 +1227,12 @@ class Sweep:
             log(f"{who}: protected; would try tools/hand-merge-pr {n}")
             return False
         key = f"hm:{n}"
-        if self.seen.get(key) == head or not self.has_ok_review(n):
+        count = self.ok_count(n)
+        if not count:
+            return False
+        # #3204: the mark is head:count, so a new OK on the same head retries
+        mark = f"{head}:{count}"
+        if self.seen.get(key) == mark:
             return False
         rc, _, err = call_err(self.hand_merge, n)
         if rc == 0:
@@ -1226,12 +1240,12 @@ class Sweep:
             self.seen.pop(n, None)
             return True
         # #2074: say why. Only a refusal that cannot change on this head
-        # marks it tried; waits (CI running, lock, slot, hold) retry next tick.
+        # and OK count marks them tried (an old bare-head mark never matches); waits (CI running, lock, slot, hold) retry next tick.
         tail = (": " + err) if err else ""
         log(f"{who}: hand-merge-pr refused (rc {rc}){tail}")
         if rc in HM_RETRY_RC or HM_RETRY_RX.search(err):
             return False
-        self.seen[key] = head
+        self.seen[key] = mark
         return False
 
     def raise_stale_pain(self, n, head):
