@@ -23,7 +23,8 @@ no limit. Each sensor script runs read only (no PAIN_RAISE) on its inputs
 PAIN_HEARTBEAT_FILE, else verify.heartbeat_path: PAIN_INPUTS_DIR/.heartbeat, its mtime is
 the reading). Exit 0 = clean; nonzero with stdout = pain; nonzero and silent
 = bad input. Stored with margin null and verdict; stale or bad input stores
-verdict null (streak to 0) and exits 1. Neither input set: skipped.
+verdict null (streak to 0) and exits 1.
+A pain verdict keeps the sensor's first 5 stdout lines in "detail" (#3341). Neither input set: skipped.
 PAIN_MEMINFO_FILE (default /proc/meminfo), PAIN_REWARDS_DIR (modules/pain/rewards.py).
 Bad input: message on stderr, exit 1. Never raises pain itself."""
 import json, os, subprocess, sys, time
@@ -126,6 +127,9 @@ VERDICT_VARS = {"bad-post": ["PAIN_COMMENTS_FILE"],
                 "producer-heartbeat": ["PAIN_HEARTBEAT_FILE"]}
 
 
+DETAIL_LINES = 5  # a pain reading keeps the sensor's first lines (#3341)
+
+
 class NotConfigured(Exception):
     pass
 
@@ -160,7 +164,10 @@ def verdict_reading(name):
     except (ValueError, OSError, subprocess.SubprocessError):
         rewards.write_verdict(name, None)
         raise
-    return rewards.write_verdict(name, "clean" if r.returncode == 0 else "pain")
+    if r.returncode == 0:
+        return rewards.write_verdict(name, "clean")
+    detail = "\n".join(r.stdout.splitlines()[:DETAIL_LINES])
+    return rewards.write_verdict(name, "pain", detail=detail)
 
 
 def main():
