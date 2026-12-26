@@ -139,6 +139,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `lint-processes`: check the process pages in wiki/processes
 - `list-inbound-attachments`: print inbound attachments and opened files as JSON (source for the unread-attachment producer)
 - `list-lessons`: print the index of wiki/lessons
+- `list-status-block-cards`: print the card numbers that have a fresh status block (source for the state-mismatch pain producer, #3139).
 - `list-wiki-review-pages.py`: pick the pages for the nightly wiki review
 - `live-desk-prompt.md`: the prompt for the live issue desk
 - `local-tests.d/`: per-card configs mapping changed files to the local tests they need
@@ -178,6 +179,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `post-daily-briefing`: build the daily briefing and post it once a day
 - `post-major-digest`: the twice-daily digest of major events
 - `pr-conflict-files`: the files that conflict when a PR is merged into main
+- `print-hub-tasks`: print the hub GET /tasks body (source for the state-mismatch pain producer, #3139).
 - `promote-release`: move prod to a release tag
 - `propose-add-worker`: size the worker pool from RAM and ask for one more account when needed
 - `read-card`: print a card like a person reads it, with reactions

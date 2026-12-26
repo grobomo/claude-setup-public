@@ -9,15 +9,14 @@ Read only, each call has a timeout, no file is written. Sources (commands):
   PAIN_TASK_LINE_CMD  optional: prints the manager task line ("#N phrase")
   PAIN_PRODUCER_TIMEOUT   seconds per call (20)
 Unset required command -> exit 3 and one stderr line "no source: NAME unset
-(WHY)" (#3112): the repo has no command that prints the hub /tasks body (the hub
-is reached by socket and token) nor the cards with a status block, so there is
-no default. A failed call or bad JSON -> exit 1, no output. Never
+and WHY" (#3112). Repo commands (#3139): tools/print-hub-tasks,
+tools/board cards-json, tools/list-status-block-cards. A failed call or bad JSON -> exit 1, no output. Never
 guesses a status block: a wrong False would raise a false pain."""
 import json, os, subprocess, sys
 
-WHY = {"PAIN_HUB_TASKS_CMD": "no repo command prints the hub GET /tasks body",
+WHY = {"PAIN_HUB_TASKS_CMD": "set it to `tools/print-hub-tasks`",
        "PAIN_BOARD_CMD": "set it to `tools/board cards-json`",
-       "PAIN_STATUS_BLOCKS_CMD": "no repo command lists cards that have a status block"}
+       "PAIN_STATUS_BLOCKS_CMD": "set it to `tools/list-status-block-cards`"}
 T = float(os.environ.get("PAIN_PRODUCER_TIMEOUT", "20"))
 
 
