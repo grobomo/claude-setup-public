@@ -11,6 +11,7 @@
     {"name": "idle-minutes", "kind": "code", "ref": "tools/report-idle-minutes"},
     {"name": "l1-dispatch", "kind": "code", "ref": "tools/report-l1-dispatch"},
     {"name": "no-cards-causes", "kind": "code", "ref": "tools/report-no-cards-causes"},
+    {"name": "major-digest", "kind": "code", "ref": "tools/post-major-digest"},
     {"name": "pain-margins", "kind": "code", "ref": "tools/report-pain-margins"},
     {"name": "pain-surprise", "kind": "code", "ref": "tools/report-pain-surprise"},
     {"name": "pr-workflow-times", "kind": "code", "ref": "tools/report-pr-workflow-times"},
