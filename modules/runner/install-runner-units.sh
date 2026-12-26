@@ -24,8 +24,25 @@ if ! grep -qx 'KillMode=process' "$svc"; then
   echo "refuse: $svc lacks KillMode=process (wait for #3289)" >&2
   exit 1
 fi
-out=${1:-$(mktemp -d)}
-mkdir -p "$out"
+if [ $# -eq 0 ]; then
+  out=$(mktemp -d) # keeps-tmp: the printed sudo cp reads it later
+else
+  out=$1
+  # Root safety: this dir's files become system units via sudo.
+  case $out in
+    *[!A-Za-z0-9/._-]*|'') echo "refuse: OUT_DIR has odd characters" >&2; exit 2 ;;
+  esac
+  [ ! -L "$out" ] || { echo "refuse: OUT_DIR is a symlink" >&2; exit 2; }
+  if [ -e "$out" ]; then
+    [ -d "$out" ] || { echo "refuse: OUT_DIR not a dir" >&2; exit 2; }
+    [ "$(stat -c %u "$out")" = "$(id -u)" ] \
+      || { echo "refuse: OUT_DIR not owned by $user" >&2; exit 2; }
+    case $(stat -c %A "$out") in
+      ?????w????|????????w?) echo "refuse: OUT_DIR group/world writable" >&2; exit 2 ;;
+    esac
+  fi
+  mkdir -p "$out"
+fi
 # USER as a whole word only: not inside other words.
 sed "s/\bUSER\b/$user/g" "$svc" > "$out/runner.service"
 sed "s/\bUSER\b/$user/g" "$tmr" > "$out/runner.timer"

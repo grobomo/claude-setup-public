@@ -47,4 +47,14 @@ o=$(RUNNER_DRAFT_DIR="$t/d" bash "$S" "$t/out2" 2>&1); rc=$?
   && ok "refuses without KillMode" || bad "no refuse: rc $rc $o"
 [ -e "$t/out2/runner.service" ] && bad "rendered anyway" \
   || ok "nothing rendered on refuse"
+# Root safety: bad OUT_DIR -> exit 2, nothing rendered (#3290).
+printf 'KillMode=process\n' >> "$t/d/runner.service.draft"
+mkdir -p "$t/real" "$t/w777" "$t/sp ace"
+ln -s "$t/real" "$t/link"; chmod 777 "$t/w777"
+for d in "$t/link" "$t/w777" "$t/sp ace"; do
+  o=$(RUNNER_DRAFT_DIR="$t/d" bash "$S" "$d" 2>&1); rc=$?
+  [ $rc -eq 2 ] && ok "refuse $d" || bad "rc $rc for $d: $o"
+  [ -e "$d/runner.service" ] && bad "rendered in $d" \
+    || ok "nothing in $d"
+done
 [ $fail -eq 0 ] && echo PASS || { echo FAILED; exit 1; }
