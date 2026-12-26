@@ -107,6 +107,13 @@ tool-crash        2m
   PAIN_TOOL_RESULT_FILE
 data-wiped-baseline 24h
   PAIN_BASELINE_FILE
+master-log        5m
+  PAIN_MASTER_LOG_HEALTH_FILE
+  PAIN_PREDICTOR_SCORES_FILE
+detached-jobs     5m
+  PAIN_DETACHED_JOBS_FILE
+hook-denials      5m
+  PAIN_HOOK_DENIALS_FILE
 ```
 
 - `state-mismatch` and `unsaved-work` feed two files each. Their rows in the writer's TABLE name the producer and a JSON key (`state-mismatch-board` = `state-mismatch` key `board`, and so on), each file keeps its own stale check. A value with `age` gets the file mtime now-age, so only the handoff/last-run order survives (verify.py refuses an old file).
@@ -192,9 +199,12 @@ Producers (`producers/NAME`, see the section above): `producers/_comments.py` is
 - `producers/ci-failing`: failing CI runs.
 - `producers/data-wiped-baseline`: baseline of data sizes.
 - `producers/duplicate-post`: repeated posts.
+- `producers/detached-jobs`: clock job manifests and their NAME.last times.
 - `producers/guard-refused`: refusals by a guard.
+- `producers/hook-denials`: repeated hook denials per task.
 - `producers/idle-with-work`: idle worker with queued work.
 - `producers/main-red`: red CI runs on main.
+- `producers/master-log`: master log seq runs, spool and merged-PR scores.
 - `producers/past-due`: hub deadlines.
 - `producers/session-overrun`: process list of `claude` sessions.
 - `producers/state-mismatch`: board against hub tasks.

@@ -10,6 +10,9 @@ first line per day counts. Limits from catalog.json "predictor_drift":
    The scored days need not be next to each other; a day with no
    score line is skipped (no evidence either way, decision 0069).
 mase > 1 means the model did worse than "same as yesterday".
+Input (card ND of #1728): PAIN_PREDICTOR_SCORES_FILE, the "scores" JSON
+of producers/master-log ({"days": {DAY: mase}}), wins when set;
+MASTER_LOG_DIR stays the fallback.
 Missing dir or bad catalog -> exit 1 with a line. Read only, unless
 PAIN_RAISE=1 (raises through PAIN_CMD, default tools/pain-raise).
 Arg 1 (case id) is ignored.
@@ -67,12 +70,30 @@ def scores(d):
     return out
 
 
+def file_scores(path):
+    with open(path) as f:
+        got = json.load(f)["days"]
+    if not isinstance(got, dict) or not all(
+            re.fullmatch(r"\d{4}-\d{2}-\d{2}", k) and isinstance(v, (int, float))
+            and not isinstance(v, bool) for k, v in got.items()):
+        raise ValueError("%s: bad shape" % path)
+    return {k: float(v) for k, v in got.items()}
+
+
 def main():
     try:
         lim, days, low = limits()
     except (OSError, ValueError, TypeError, KeyError) as e:
         print("predictor-drift: bad catalog: %s" % e)
         return 1
+    path = os.environ.get("PAIN_PREDICTOR_SCORES_FILE")
+    if path:
+        try:
+            got = file_scores(path)
+        except (OSError, ValueError, TypeError, KeyError) as e:
+            print("predictor-drift: bad input: %s" % e)
+            return 1
+        return judge(got, lim, days, low)
     d = os.environ.get("MASTER_LOG_DIR")
     if not d or not os.path.isdir(d):
         print("predictor-drift: MASTER_LOG_DIR missing")
@@ -82,6 +103,10 @@ def main():
     except OSError as e:
         print("predictor-drift: cannot read log: %s" % e)
         return 1
+    return judge(got, lim, days, low)
+
+
+def judge(got, lim, days, low):
     if len(got) < low:
         return 0
     last = sorted(got.items())[-days:]
