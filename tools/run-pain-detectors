@@ -3,7 +3,7 @@
 
 Env: PAIN_INPUTS_DIR (required), PAIN_SENSOR_DIR, PAIN_DETECT_BUDGET (default 120 s), PAIN_DETECT_TIMEOUT (default 10,
 at most verify.SENSOR_TIMEOUT), PAIN_DETECT_LIVE. Exit 2: no inputs dir. Exit 1: a bad
-input or a timeout. Else 0 (a sensor that reports pain is not a failure).
+input (stale, future or partly missing) or a timeout. All inputs absent = unknown, not bad (0232). Else 0 (a sensor that reports pain is not a failure).
 """
 import os, signal, subprocess, sys, time
 
@@ -59,6 +59,13 @@ def main():
             continue
         if time.monotonic() - start > budget:
             skipped.append(name)
+            continue
+        # Card MW of #1728: a sensor whose listed inputs are ALL absent has no
+        # producer yet -> unknown, not bad. A producer that fails is still seen
+        # through the FAIL line and exit 1 of tools/fill-pain-inputs.
+        files = [f for _, f, _ in verify.INPUT_FILES.get(name, [])]
+        if files and not any(os.path.exists(os.path.join(inputs, f)) for f in files):
+            err("unknown %s: no input yet (%s)" % (name, " ".join(files)))
             continue
         add, why = verify.input_env(name, inputs)
         if add is None:
