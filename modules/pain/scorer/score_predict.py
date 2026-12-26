@@ -7,6 +7,8 @@ Reads the master log (master.jsonl.1 then master.jsonl in $MASTER_LOG_DIR,
 default as tools/master-log) for predict.merged_prs lines: subject = day, msg
 holds expected=N. The FIRST line dated on a day counts; a later one for the
 same day is ignored (a line written after the fact must not change a score).
+A line whose ts date is after its subject day (backdated) is skipped (#3328);
+a line with no ts is kept.
 FILE is the actuals: a JSON list of {"day", "actual"}; a missing day is
 absent, never zero. predict_error.score pairs them, predict_error.mase is
 the value: error scaled against "same as yesterday" over the last --window
@@ -67,6 +69,8 @@ def first_predictions(events, day_max):
         if ev.get("kind") == "score." + KIND:
             scored.add(day)
         elif ev.get("kind") == "predict." + KIND and day <= day_max and day not in out:
+            if str(ev.get("ts", ""))[:10] > day:
+                continue  # written after its day: backdated, never scored
             m = re.search(r"\bexpected=(-?[0-9.]+)", str(ev.get("msg", "")))
             if m:
                 try:
