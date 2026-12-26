@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""extract-planning-turns FILE...: print the steps before each manager Plan.
+
+Card NK of the #1728 Plan. Reads Claude Code session JSONL. A Plan turn
+is an assistant tool_use that is a Write whose content, or a Bash
+command whose text, starts with "Plan: card" (the Bash form may be a
+tools/secretary say that carries the text). For each one prints a header
+(file:line), one line per tool step since the previous user message or
+Plan turn, then the Plan text. Tool results do not count as user
+messages. Every printed line goes through tools/scan-for-private-data.py;
+a line with a hit becomes "[dropped: private data]". Bad JSON lines are
+counted and named at the end, never fatal. Exit 0.
+"""
+import importlib.util
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+MARK = "Plan: card"
+DROPPED = "[dropped: private data]"
+
+
+def load_scanner():
+    p = os.path.join(HERE, "..", "..", "tools", "scan-for-private-data.py")
+    spec = importlib.util.spec_from_file_location("scan_private", p)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+SCAN = load_scanner()
+DENY = SCAN.deny_patterns(SCAN.denylist() or [])
+
+
+def scrub(line):
+    return DROPPED if SCAN.scan_line(line, DENY, set()) else line
+
+
+def plan_text(name, inp):
+    """Plan text if this tool_use is a Plan turn, else None."""
+    if name == "Write":
+        c = inp.get("content") or ""
+        return c if c.lstrip().startswith(MARK) else None
+    if name == "Bash":
+        c = inp.get("command") or ""
+        if c.lstrip().startswith(MARK):
+            return c.strip()
+        if "secretary" in c and MARK in c:
+            return c[c.index(MARK):].strip()
+    return None
+
+
+def step_line(name, inp):
+    if name in ("Write", "Edit", "Read", "NotebookEdit"):
+        what = inp.get("file_path") or inp.get("notebook_path") or ""
+        if name == "Write" and not what:
+            what = (inp.get("content") or "").split("\n", 1)[0]
+    elif name == "Bash":
+        what = (inp.get("command") or "")[:200]
+    else:
+        what = inp.get("file_path") or inp.get("pattern") or inp.get("description") or ""
+    return f"- {name} {str(what).replace(chr(10), ' ')}".rstrip()
+
+
+def is_user_text(msg):
+    c = msg.get("content")
+    if isinstance(c, str):
+        return bool(c.strip())
+    return any(isinstance(b, dict) and b.get("type") == "text" for b in c or [])
+
+
+def process(path, out):
+    bad, steps = [], []
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for n, raw in enumerate(f, 1):
+            if not raw.strip():
+                continue
+            try:
+                rec = json.loads(raw)
+                msg = rec.get("message") or {}
+                typ = rec.get("type")
+                content = msg.get("content")
+            except (ValueError, AttributeError):
+                bad.append(n)
+                continue
+            if typ == "user" and isinstance(msg, dict) and is_user_text(msg):
+                steps = []
+            if typ != "assistant" or not isinstance(content, list):
+                continue
+            for b in content:
+                if not isinstance(b, dict) or b.get("type") != "tool_use":
+                    continue
+                name, inp = b.get("name", ""), b.get("input") or {}
+                text = plan_text(name, inp) if isinstance(inp, dict) else None
+                if text is None:
+                    steps.append(step_line(name, inp if isinstance(inp, dict) else {}))
+                    continue
+                out.append(scrub(f"== {os.path.basename(path)}:{n}"))
+                out.extend(scrub(s) for s in steps)
+                out.extend(scrub(t) for t in text.split("\n"))
+                steps = []
+    return bad
+
+
+def main(argv):
+    out, bads = [], []
+    for p in argv:
+        try:
+            bad = process(p, out)
+        except OSError as e:
+            out.append(f"cannot read {os.path.basename(p)}: {e.strerror}")
+            continue
+        if bad:
+            bads.append(f"{os.path.basename(p)}: lines {','.join(map(str, bad))}")
+    if bads:
+        out.append(f"bad JSON lines: {sum(b.count(',') + 1 for b in bads)} ({'; '.join(bads)})")
+    print("\n".join(out))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
