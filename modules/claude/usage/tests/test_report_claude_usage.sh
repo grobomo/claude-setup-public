@@ -5,7 +5,7 @@
 S=$(cd "$(dirname "$0")/.." && pwd)/report-claude-usage.py
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
 export CLAUDE_PROJECTS=$T/p CLAUDE_USAGE_CSV=$T/u.csv USAGE_ALERT_STATE=$T/st.json SECRETARY_DB=$T/q.db \
-  GH=$T/gh TZ=UTC BODY=$T/body FGHFAIL=$T/ghfail
+  GH=$T/gh TZ=UTC BODY=$T/body FGHFAIL=$T/ghfail USAGE_CACHE=$T/cache/rows.json
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
 cat > "$T/gh" <<'G'
@@ -91,5 +91,28 @@ print(m.wakes([(t, 1000), (t + 300, 2000), (t + 301, 4000)]))
 W
 )
 check "20 hand-over window counts replies at both ends only (#3242)" '[ "$out" = "{'"'"'2026-12-02'"'"': (1, 1.0, 3.0)}" ]'
+# #3244: per-log row cache keyed by path, size, mtime_ns.
+C=$T/c; P=$C/p; mkdir -p "$P/x" "$C/o"; export CLAUDE_PROJECTS=$P USAGE_CACHE=$C/rows.json
+rm -f "$T/q.db"; run() { out=$(python3 -I "$S" "$C/o" 2>&1); rc=$?; }
+tab() { grep "^| 12-" "$C/o/usage.md"; }
+{ u 2026-12-03T10:00:00Z d 1000000; u 2026-12-03T10:00:01Z d 1000000; } > "$P/x/a.jsonl"
+u 2026-12-04T10:00:00Z e 2000000 > "$P/x/b.jsonl"
+u 2026-12-05T10:00:00Z f 4000000 | gzip > "$P/x/g.jsonl.gz"
+u 2026-12-03T11:00:00Z d 1000000 > "$P/x/dup.jsonl"
+run; cp "$C/o/usage.md" "$C/first.md"; T1=$(tab)
+check "21 cache file written, mode 0600" '[ $rc -eq 0 ] && [ "$(stat -c %a "$USAGE_CACHE")" = 600 ]'
+run; check "22 second run: same usage.md" 'cmp -s "$C/first.md" "$C/o/usage.md"'
+check "23 id in two logs counts once (warm cache)" 'tab | grep -q "^| 12-03 | 1 | 1 |"'
+check "24 .gz log is in the cache" 'grep -q "g.jsonl.gz" "$USAGE_CACHE"'
+chmod 000 "$P"/x/*; run; chmod 600 "$P"/x/*
+check "25 logs unreadable: same table (cache used)" '[ $rc -eq 0 ] && [ "$(tab)" = "$T1" ]'
+u 2026-12-04T12:00:00Z h 3000000 >> "$P/x/b.jsonl"; run
+check "26 appended reply counts" 'tab | grep -q "^| 12-04 | 2 | 5 | 2500 |"'
+m=$(stat -c %Y "$P/x/b.jsonl"); sed -i 's/3000000/9000000/' "$P/x/b.jsonl"; touch -d "@$((m+5))" "$P/x/b.jsonl"; run
+check "27 same size, new mtime: new numbers" 'tab | grep -q "^| 12-04 | 2 | 11 | 5500 |"'
+rm "$P/x/g.jsonl.gz"; run
+check "28 deleted log leaves page and cache" '! tab | grep -q "^| 12-05" && ! grep -q "g.jsonl.gz" "$USAGE_CACHE"'
+T2=$(tab); echo 'not json{' > "$USAGE_CACHE"; run
+check "29 bad cache: exit 0, same table" '[ $rc -eq 0 ] && [ "$(tab)" = "$T2" ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

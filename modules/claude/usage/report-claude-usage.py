@@ -15,7 +15,13 @@ Usage: report-claude-usage.py OUT_DIR [--alert OWNER/REPO#N]
   OUT_DIR  writes usage.md and usage-chart.svg there (the wiki)
   --alert  post ONE comment when the weekly % first crosses 50, 75 or
            90 in a reset window (state file keeps what was sent)
-Env: CLAUDE_PROJECTS, CLAUDE_USAGE_CSV, SECRETARY_DB, USAGE_ALERT_STATE, GH, TZ.
+Cache (#3244): USAGE_CACHE (default ~/.local/state/claude-setup/
+usage-rows.json, mode 0600) keeps each log's usage rows by path, size
+and mtime_ns, so a run reads only new or changed logs; deleted logs
+drop out. A missing or bad cache just means a full read.
+Undo: delete the file.
+Env: CLAUDE_PROJECTS, CLAUDE_USAGE_CSV, SECRETARY_DB, USAGE_ALERT_STATE,
+USAGE_CACHE, GH, TZ.
 Exit: 0 ok, 1 alert post failed, 2 usage.
 """
 import bisect, calendar, collections, glob, gzip, json, os, sqlite3, statistics, subprocess, sys, time
@@ -30,8 +36,51 @@ STATE = os.environ.get("USAGE_ALERT_STATE",
                        os.path.expanduser("~/.local/state/claude-setup/usage-alert.json"))
 DB = os.environ.get("SECRETARY_DB",
                     os.path.expanduser("~/.local/state/claude-setup/secretary.db"))
+CACHE = os.environ.get("USAGE_CACHE",
+                       os.path.expanduser("~/.local/state/claude-setup/usage-rows.json"))
 LEVELS = (50, 75, 90)
 DAYS = 21
+
+
+KEYS = ("input_tokens", "cache_creation_input_tokens",
+        "cache_read_input_tokens", "output_tokens")
+
+
+def _read_rows(f):
+    """Usage rows of one log: [id or None, timestamp, 4 counts]; None
+    if it cannot be opened."""
+    try:
+        fh = (gzip.open(f, "rt", errors="replace") if f.endswith(".gz")
+              else open(f, errors="replace"))
+    except OSError:
+        return None
+    rows = []
+    with fh:
+        for line in fh:
+            if '"usage"' not in line:
+                continue
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            m = d.get("message") if isinstance(d, dict) else None
+            u = m.get("usage") if isinstance(m, dict) else None
+            ts = d.get("timestamp")
+            if not isinstance(u, dict) or not isinstance(ts, str):
+                continue
+            rows.append([m.get("id") or None, ts] + [
+                u.get(k) if isinstance(u.get(k), int) else 0 for k in KEYS])
+    return rows
+
+
+def _load_cache():
+    """{path: {"size", "mtime_ns", "rows"}}; anything wrong -> {} (#3244)."""
+    try:
+        with open(CACHE) as fh:
+            c = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    return c if isinstance(c, dict) else {}
 
 
 def daily():
@@ -40,41 +89,49 @@ def daily():
     # *.jsonl.gz: old transcripts gzipped by clean-claude-scratch (#1045)
     files = [f for ext in ("*.jsonl", "*.jsonl.gz") for f in glob.glob(
         os.path.join(PROJ, "**", ext), recursive=True)]
+    old, new, changed = _load_cache(), {}, False
     for f in files:
         try:
-            fh = (gzip.open(f, "rt", errors="replace") if f.endswith(".gz")
-                  else open(f, errors="replace"))
+            st = os.stat(f)
         except OSError:
             continue
-        with fh:
-            for line in fh:
-                if '"usage"' not in line:
-                    continue
-                try:
-                    d = json.loads(line)
-                except ValueError:
-                    continue
-                m = d.get("message") if isinstance(d, dict) else None
-                u = m.get("usage") if isinstance(m, dict) else None
-                ts = d.get("timestamp")
-                if not isinstance(u, dict) or not isinstance(ts, str):
-                    continue
-                key = m.get("id") or (f, ts)
+        e = old.get(f)
+        if (isinstance(e, dict) and e.get("size") == st.st_size
+                and e.get("mtime_ns") == st.st_mtime_ns
+                and isinstance(e.get("rows"), list)):
+            rows = e["rows"]
+        else:
+            rows, changed = _read_rows(f), True
+            if rows is None:
+                continue
+        new[f] = {"size": st.st_size, "mtime_ns": st.st_mtime_ns, "rows": rows}
+        for r in rows:
+            if not (isinstance(r, list) and len(r) == 6 and isinstance(r[1], str)):
+                continue
+            mid, ts = r[0], r[1]
+            key = mid if mid is not None else (f, ts)
+            try:
                 if key in seen:
                     continue
                 seen.add(key)
-                try:
-                    t = calendar.timegm(time.strptime(ts[:19], "%Y-%m-%dT%H:%M:%S"))  # UTC
-                except ValueError:
-                    continue
-                cr = u.get("cache_read_input_tokens")
-                reps.append((t, cr if isinstance(cr, int) else 0))
-                c = day[time.strftime("%Y-%m-%d", time.localtime(t))]
-                c["replies"] += 1
-                for k in ("input_tokens", "cache_creation_input_tokens",
-                          "cache_read_input_tokens", "output_tokens"):
-                    v = u.get(k)
-                    c[k] += v if isinstance(v, int) else 0
+            except TypeError:  # id that is not hashable (bad cache)
+                continue
+            try:
+                t = calendar.timegm(time.strptime(ts[:19], "%Y-%m-%dT%H:%M:%S"))  # UTC
+            except ValueError:
+                continue
+            cr = r[4] if isinstance(r[4], int) else 0
+            reps.append((t, cr))
+            c = day[time.strftime("%Y-%m-%d", time.localtime(t))]
+            c["replies"] += 1
+            for k, v in zip(KEYS, r[2:]):
+                c[k] += v if isinstance(v, int) else 0
+    if changed or set(new) != set(old):
+        try:
+            os.makedirs(os.path.dirname(os.path.abspath(CACHE)), exist_ok=True)
+            write_atomic(CACHE, json.dumps(new), mode=0o600)
+        except OSError as ex:
+            print("usage cache not saved: %s" % ex, file=sys.stderr)
     return day, reps
 
 
