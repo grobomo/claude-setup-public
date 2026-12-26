@@ -97,7 +97,7 @@ class R(T):
         self.assertEqual((j["seq"], j["merged"], j["reverted"]), (2, 2, 1))
         self.assertEqual(j["ts"], self.lines()[-1]["data"]["ts"])
         self.assertEqual(os.stat(p).st_mode & 0o777, 0o640)
-        self.assertEqual(os.listdir(self.rw), ["score.json"])
+        self.assertEqual(sorted(os.listdir(self.rw)), ["score.json", "seal.json"])
 
     def test_broken_chain_writes_nothing(self):
         T.run_tick(self); T.run_tick(self)
