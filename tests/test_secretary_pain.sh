@@ -42,10 +42,13 @@ sql "UPDATE meta SET v='2020-01-01T00:00:00Z' WHERE k='since:o/r'"
 python3 -I "$S" next >/dev/null 2>&1
 chk "stale mark: one call matching rca 0001" 'cmp 0001'
 # Lock the db from another connection; the call must fail and raise.
+# WAL (#3268) lets readers past BEGIN EXCLUSIVE, so hold the file in
+# locking_mode=EXCLUSIVE after a write: that blocks readers too.
 : >"$T/pain.log"
 python3 -I -c 'import sqlite3,sys,time
 c=sqlite3.connect(sys.argv[1],isolation_level=None)
-c.execute("BEGIN EXCLUSIVE"); open(sys.argv[2],"w").close(); time.sleep(12)' "$SECRETARY_DB" "$T/held" &
+c.execute("PRAGMA locking_mode=EXCLUSIVE"); c.execute("BEGIN EXCLUSIVE")
+c.execute("INSERT OR REPLACE INTO meta VALUES(\x27lock\x27,\x27x\x27)"); open(sys.argv[2],"w").close(); time.sleep(12)' "$SECRETARY_DB" "$T/held" &
 H=$!
 while [ ! -e "$T/held" ]; do sleep 0.1; done
 SECRETARY_DB_TIMEOUT=2 python3 -I "$S" status >/dev/null 2>&1; rc=$?
