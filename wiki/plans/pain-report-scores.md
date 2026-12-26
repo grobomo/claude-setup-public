@@ -82,7 +82,8 @@ Verify (run as the main user and as root, shown on the card):
     id pain-report
     id "$USER"
     U=pain-report-reader
-    systemctl show $U -p SupplementaryGroups
+    G=SupplementaryGroups
+    systemctl show $U -p $G
     F=/run/pain-rewards/score.json
     test ! -r $F
 
