@@ -64,6 +64,14 @@ class Score(unittest.TestCase):
         r = self.run_s(5)
         self.assertIn("mase=0.3750", r.stdout)
 
+    def test_backdated_predict_line_is_not_scored(self):
+        self.pred(4, 99)  # day 4 line written on day 9: skipped
+        self.log[-1]["ts"] = D(9) + "T08:00:00Z"
+        for n, e in EXP.items():
+            self.pred(n, e)
+        r = self.run_s(5)
+        self.assertIn("mase=0.3750", r.stdout)
+
     def test_week_mase_on_line_when_a_week_back_exists(self):
         act = [10, 12, 11, 15, 14, 9, 8, 10, 13]  # days 1-9
         for n, e in {8: 10, 9: 13}.items():
