@@ -138,6 +138,7 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `lint-gh-needs-repo.allow`: tools allowed to call gh without a repo, with the reason
 - `lint-processes`: check the process pages in wiki/processes
 - `list-inbound-attachments`: print inbound attachments and opened files as JSON (source for the unread-attachment producer)
+- `record-attachment-event`: append an inbound-attachment or opened-file line for list-inbound-attachments (#3147)
 - `list-lessons`: print the index of wiki/lessons
 - `list-status-block-cards`: print the card numbers that have a fresh status block (source for the state-mismatch pain producer, #3139).
 - `list-wiki-review-pages.py`: pick the pages for the nightly wiki review
