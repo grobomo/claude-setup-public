@@ -1,10 +1,11 @@
 """#3152: migrate() writes only when a row needs a repo; DB wait env."""
 import importlib.machinery, importlib.util, os, sqlite3, subprocess
-import sys, tempfile, time
+import sys, tempfile, time, atexit, shutil
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SEC = os.path.join(ROOT, "tools", "secretary")
 T = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, T, True)
 GH = os.path.join(T, "gh")
 open(GH, "w").write("#!/bin/sh\necho '[]'\n")
 os.chmod(GH, 0o755)
