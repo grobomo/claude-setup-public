@@ -57,5 +57,46 @@ class Replay(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout), (0, "passed 1 failed 0\n"))
 
 
+def _load():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("replay_heldout", TOOL)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+class RunnerEnv(unittest.TestCase):
+    """#3220: systemd-run by full path, fixed env; scenario env via --setenv."""
+
+    def _call(self, runner):
+        m = _load()
+        seen = {}
+
+        def fake(cmd, **kw):
+            seen["cmd"], seen["env"] = cmd, kw.get("env")
+            return subprocess.CompletedProcess(cmd, 0)
+        m.subprocess.run = fake
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "s.json")
+            with open(p, "w") as f:
+                json.dump({"sensor": "x", "expect_exit": 0,
+                           "env": {"PATH": "/tmp/evil", "LD_PRELOAD": "/tmp/e.so"}}, f)
+            self.assertTrue(m._one(p, d, runner))
+        return seen
+
+    def test_command_full_path(self):
+        self.assertEqual(_load().command("systemd-run", "/s", "x", {})[0], "/usr/bin/systemd-run")
+
+    def test_systemd_run_fixed_env(self):
+        seen = self._call("systemd-run")
+        self.assertEqual(seen["env"], {"PATH": "/usr/bin:/bin"})
+        self.assertIn("--setenv=PATH=/tmp/evil", seen["cmd"])
+        self.assertIn("--setenv=LD_PRELOAD=/tmp/e.so", seen["cmd"])
+
+    def test_fork_keeps_scenario_env(self):
+        seen = self._call("fork")
+        self.assertEqual(seen["env"], {"PATH": "/tmp/evil", "LD_PRELOAD": "/tmp/e.so"})
+
+
 if __name__ == "__main__":
     unittest.main()
