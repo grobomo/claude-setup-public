@@ -2,10 +2,19 @@
 # ExecStopPost helper of start-detached-job (#3271, part of #1728).
 # Usage: log-detached-result NAME
 # Reads SERVICE_RESULT and EXIT_STATUS from systemd's environment.
-# success: log nothing. Else: one job.failed line naming the result.
+# Every run: CLOCK_STATE_DIR/NAME.last = "result=R [status=N] time=UTC"
+# (#3310), so a sensor can see a stale job. success: log nothing more.
+# Else: one job.failed line naming the result.
 # A script, not a $$ in the unit line: systemd gave sh a PID for $$ (#3271).
 name=$1
 res=${SERVICE_RESULT:-unknown}
+st=${CLOCK_STATE_DIR:-}
+if [ -n "$st" ] && mkdir -p "$st"; then
+  line="result=$res"
+  [ "$res" = exit-code ] && line="$line status=${EXIT_STATUS:-?}"
+  line="$line time=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  printf '%s\n' "$line" > "$st/$name.last.$$" && mv -f "$st/$name.last.$$" "$st/$name.last"
+fi
 [ "$res" = success ] && exit 0
 msg="detached run: $res"
 [ "$res" = exit-code ] && msg="$msg (status ${EXIT_STATUS:-?})"

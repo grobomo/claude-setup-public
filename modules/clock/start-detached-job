@@ -17,7 +17,8 @@ if "${SYSTEMCTL:-systemctl}" --user is-active --quiet "$unit"; then
   echo "$name: skipped, still running"; exit 0
 fi
 args=(--user --quiet --collect --no-block "--unit=$unit"
-  -p "RuntimeMaxSec=$max" --setenv=PATH)
+  -p "RuntimeMaxSec=$max" --setenv=PATH
+  "--setenv=CLOCK_STATE_DIR=$(realpath -m "${CLOCK_STATE_DIR:-state}")")
 [ -n "${GH:-}" ] && args+=(--setenv=GH)
 [ -n "${MASTER_LOG_DIR:-}" ] && args+=(--setenv=MASTER_LOG_DIR)
 [ -n "${MEMORY_MAX:-}" ] && args+=(-p "MemoryMax=$MEMORY_MAX" -p MemorySwapMax=100M)
