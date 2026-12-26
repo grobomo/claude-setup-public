@@ -157,4 +157,17 @@ out=$(gate t "## How to test
 ## Result
 The bug is fixed.")
 check "#1646 a claim after the steps is still refused" "[ \$? -eq 2 ]"
+# #3166: route-done refuses absolute paths (the router cannot open them)
+out=$(gate route-done "Card 1 is already on main.
+Evidence: $K")
+check "#3166 route-done: kept file refused with the reason" "[ \$? -eq 2 ] && echo \"\$out\" | grep -q 'route-done: the router runs as another user'"
+out=$(gate route-done "Card 1 is already on main.
+Evidence: $ROOT/tools/secretary:1")
+check "#3166 route-done: absolute path:line refused" "[ \$? -eq 2 ]"
+out=$(gate route-done "Card 1 is already on main.
+Evidence: tools/secretary:1")
+check "#3166 route-done: repo-relative path:line allowed" "[ \$? -eq 0 ]"
+out=$(gate t "Card 1 is already on main.
+Evidence: $K")
+check "#3166 other poster: kept file still allowed" "[ \$? -eq 0 ]"
 echo "pass=$pass fail=$fail"; [ $fail -eq 0 ]
