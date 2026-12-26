@@ -311,7 +311,8 @@ def gate_send_back(n, repo, head):
     """#2204, #2584: refuse when the newest "[L4 claude]" comment of
     the PR ends with the changes marker and is newer than the cut: the
     later of the head commit date and a valid .ok file's mtime. Runs
-    on every path, last before the merge. This
+    on every path, last before the merge. A valid .ok of this head
+    counts on every path, also the worker advisory path. This
     covers an .ok written after a send-back by a review that began
     before it (PR 1873). Comments unreadable: refuse (fail closed)."""
     repo = (os.environ.get("PR_REPO") or os.environ.get("PUBLIC_REPO")
@@ -333,6 +334,9 @@ def gate_send_back(n, repo, head):
     body = (last.get("body") or "").strip()
     if not body.endswith(SEND_BACK):
         return
+    # card NB of #1728 (#3322): fills OK_MTIME on every path; the
+    # worker advisory path never called manager_ok before this gate.
+    manager_ok(n, head)
     cut = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(
         max(head_date(repo, head), OK_MTIME.get(n, 0))))
     if (last.get("created_at") or "") > cut:

@@ -326,6 +326,16 @@ sb '[L4 claude] ok' 2026-12-22T18:00:00Z 2026-12-22T19:06:51Z; go --owner claude
 t "#2584 worker PR, send-back newer than head: not merged" '[ $rc = 1 ] && ! merged && grep -q "sent PR 12 back" <<<"$out"'
 cd_ 2026-12-22T19:10:00Z; go --owner claude7 --saved-review 12
 t "#2584 push after the send-back: merged" '[ $rc = 0 ] && merged'
+# #3322: a valid .ok counts in the send-back check on the worker path
+okt() { okf; touch -d "$1" "$RD/pr-12-${H:0:12}.ok"; }
+wk; cd_ 2026-12-22T19:00:00Z
+sb '[L4 claude] ok' 2026-12-22T18:00:00Z 2026-12-22T19:06:51Z
+okt 2026-12-22T19:08:00Z; go --owner claude7 --saved-review 12
+t "#3322 worker PR, .ok of this head after the send-back: merged" '[ $rc = 0 ] && merged && grep -q "gate send-back: ok" <<<"$out"'
+reset; w2; rm -f "$RD"/*; unset REVIEW_GATE; okf 600 12 "$H" aaaaaaaaaaaa; go --owner claude7 --saved-review 12
+t "#3322 worker PR, .ok of another head: not merged" '[ $rc = 1 ] && ! merged && grep -q "sent PR 12 back" <<<"$out"'
+reset; w2; rm -f "$RD"/*; unset REVIEW_GATE; okt 2026-12-22T19:03:00Z; go --owner claude7 --saved-review 12
+t "#3322 worker PR, .ok before the send-back: not merged" '[ $rc = 1 ] && ! merged'
 rm -f "$T/issuecomments.json" "$T/commit.json"; export REVIEW_GATE=block
 # owner: chown needs root, so run the gate with getuid faked
 nmr; okf; out=$(python3 -c 'import os,runpy,sys; u=os.getuid()+1; os.getuid=lambda:u; sys.argv=sys.argv[1:]; runpy.run_path(sys.argv[0], run_name="__main__")' "$SM" --owner claude7 --saved-review 12 2>&1); rc=$?
