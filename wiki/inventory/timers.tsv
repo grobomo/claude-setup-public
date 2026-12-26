@@ -91,3 +91,5 @@ post-daily-briefing.timer	fold	clock
 planner-run.timer	fold	clock
 claude-watch-gsu-runs.timer	fold	clock
 claude-sudo-audit-post.timer	fold	clock
+# draft, not installed: weekly held-out replay shares the scorer user; keep cap is 12, so folded into pain-scorer (#3212)
+pain-heldout-replay.timer	fold	pain-scorer
