@@ -79,7 +79,7 @@ class T(unittest.TestCase):
         self.assertFalse(os.path.exists(self.seal))
 
     def test_broken_chain_no_seal(self):
-        open(os.path.join(self.d, "chain.log"), "w").write("garbage\n")
+        open(os.path.join(self.d, "chain-0001.log"), "w").write("garbage\n")
         self.assertEqual(self.tick(SEALED).returncode, 1)
         self.assertFalse(os.path.exists(self.seal))
 

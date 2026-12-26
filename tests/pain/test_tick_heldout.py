@@ -37,7 +37,7 @@ class T(unittest.TestCase):
             capture_output=True, text=True)
 
     def chain_len(self):
-        with open(os.path.join(self.state, "chain.log")) as f:
+        with open(os.path.join(self.state, "chain-0001.log")) as f:
             return len(f.readlines())
 
     def count(self, sub):
