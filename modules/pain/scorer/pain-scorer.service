@@ -33,4 +33,4 @@ LoadCredential=pain-scorer-github:/etc/credstore/pain-scorer-github
 LoadCredential=pain-scorer-canary
 # Untracked file; sets PAIN_SCORER_REPO=OWNER/NAME.
 EnvironmentFile=-/etc/pain-scorer/env
-ExecStart=/usr/bin/python3 -I /opt/claude-setup/modules/pain/scorer/tick.py
+ExecStart=/usr/bin/python3 -I /opt/claude-setup/modules/pain/scorer/tick.py --rewards /run/pain-rewards --canary /run/pain-canary
