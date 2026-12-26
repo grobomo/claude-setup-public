@@ -8,9 +8,18 @@ Read only, no network. Reads two JSON-lines files in the state dir
 inbound-attachments.jsonl (one message per line) and
 opened-attachments.jsonl (one opened file per line). Env
 PAIN_INBOUND_FILE / PAIN_OPENED_FILE override the paths. Bad lines are skipped.
-Exit 0 ok; 3 neither file exists (no source: nothing writes them yet);
-1 a file is unreadable or the read took longer than PAIN_PRODUCER_TIMEOUT (20 s)."""
-import json, os, signal, sys
+#3148: also reads the secretary DB (SECRETARY_DB, else STATE/secretary.db,
+read only): items created in the last PAIN_ATTACH_LOOKBACK_DAYS (7) whose
+body has screenshot links (card_images.LINK) -> message secretary:ID; a
+done item with at least one "Saw:" line per image -> one opened row per
+image. Items noted "merged into item ..." are skipped. Older items stay
+out: most old done items have no Saw: line (decision 0069).
+Exit 0 ok; 3 no DB and neither file exists (no source);
+1 a file or the DB is unreadable/locked, or the read took longer than
+PAIN_PRODUCER_TIMEOUT (20 s)."""
+import calendar, json, os, re, signal, sqlite3, sys, time
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import card_images
 
 def state_dir():
     d = os.environ.get("PAIN_STATE_DIR")
@@ -31,19 +40,60 @@ def read(path, keys):
                 out.append(r)
     return out
 
+SAW = re.compile(r"(?m)^\s*Saw:\s*\S")  # same count as tools/secretary
+
+
+def epoch(created):
+    try:
+        return calendar.timegm(time.strptime(created or "", "%Y-%m-%dT%H:%M:%SZ"))
+    except ValueError:
+        return None
+
+
+def read_db(path):
+    days = float(os.environ.get("PAIN_ATTACH_LOOKBACK_DAYS", "7"))
+    since = time.time() - days * 86400
+    c = sqlite3.connect("file:%s?mode=ro" % path, uri=True, timeout=2)
+    try:
+        rows = c.execute("SELECT id, created, body, status, note FROM items").fetchall()
+    finally:
+        c.close()
+    msgs, opened = [], []
+    for iid, created, body, status, note in rows:
+        ts = epoch(created)
+        if ts is None or ts < since or (note or "").startswith("merged into item"):
+            continue
+        names = []
+        for _o, _r, name in card_images.LINK.findall(body or ""):
+            if name not in names:
+                names.append(name)
+        if not names:
+            continue
+        mid = "secretary:%s" % iid
+        msgs.append({"id": mid, "ts": ts, "attachments": names})
+        if status == "done" and len(SAW.findall(note or "")) >= len(names):
+            opened += [{"message": mid, "attachment": n} for n in names]
+    return msgs, opened
+
+
 def main():
     sd = state_dir()
     pm = os.environ.get("PAIN_INBOUND_FILE") or os.path.join(sd, "inbound-attachments.jsonl")
     po = os.environ.get("PAIN_OPENED_FILE") or os.path.join(sd, "opened-attachments.jsonl")
-    if not os.path.exists(pm) and not os.path.exists(po):
-        sys.stderr.write("no source: %s and %s do not exist\n" % (pm, po))
+    pd = os.environ.get("SECRETARY_DB") or os.path.join(sd, "secretary.db")
+    if not os.path.exists(pm) and not os.path.exists(po) and not os.path.exists(pd):
+        sys.stderr.write("no source: %s, %s and %s do not exist\n" % (pd, pm, po))
         return 3
     signal.signal(signal.SIGALRM, lambda *a: (_ for _ in ()).throw(TimeoutError()))
     signal.alarm(int(float(os.environ.get("PAIN_PRODUCER_TIMEOUT", "20"))))
     try:
         msgs = read(pm, ("id", "ts", "attachments")) if os.path.exists(pm) else []
         opened = read(po, ("message", "attachment")) if os.path.exists(po) else []
-    except (OSError, TimeoutError) as e:
+        if os.path.exists(pd):
+            dm, do = read_db(pd)
+            msgs += dm
+            opened += do
+    except (OSError, TimeoutError, sqlite3.Error) as e:
         sys.stderr.write("read failed: %s\n" % e)
         return 1
     print(json.dumps({"messages": msgs, "opened": opened}))
