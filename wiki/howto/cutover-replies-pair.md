@@ -24,6 +24,15 @@ tools/phase5-ready replies
 
 Check: every line says `ok`. A `missing` line is a stop: do not flip. Seen in a dry run without a hub: `missing hub-socket`, `missing unit clock.timer`, `missing clock-mirror`. Undo: nothing (read only).
 
+## Before day 1: install the runner units
+A manager step: a gsu steps file installs the runner units (LZ of #1728). Not written here. Then check:
+
+```
+tools/phase5-ready replies
+```
+
+Check: the output has `ok unit runner.timer`. Without it, `missing unit runner.timer` is a stop. Undo: nothing (read only).
+
 ## Before day 1: install the two user timers
 Two clock jobs feed day 1: `phase5-shadow-tick` and `phase5-export-events` in modules/clock/user-jobs-fast.d (#2641). Nothing to install; they run once the cleanups clock runs. Check from the repo root:
 

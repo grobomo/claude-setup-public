@@ -45,7 +45,8 @@ PARTS = {
         "modules/runner/limiter.py", "modules/runner/roles/builder.json",
         "modules/runner/roles/planner.json"],
 }
-UNITS = {"replies": ["pain-responder.service", "clock.timer"],
+# LZ (#1728): runner.timer is installed by a gsu steps file (cutover howto).
+UNITS = {"replies": ["pain-responder.service", "clock.timer", "runner.timer"],
          "review": ["clock.timer"], "builds": ["clock.timer"]}
 
 

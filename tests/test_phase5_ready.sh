@@ -38,6 +38,9 @@ setup; rm "$T/root/modules/runner/limiter.py"; run builds
 chk "part missing" '[ $RC = 1 ] && has "missing part modules/runner/limiter.py:"'
 setup; touch "$T/down-pain-responder.service"; run replies
 chk "unit inactive" '[ $RC = 1 ] && has "missing unit pain-responder.service:"'
+setup; touch "$T/down-runner.timer"; run replies
+chk "runner.timer inactive (LZ)" '[ $RC = 1 ] && has "missing unit runner.timer:"'
+setup; run replies; chk "runner.timer ok line (LZ)" '[ $RC = 0 ] && has "ok unit runner.timer"'
 setup; echo "{\"written_at\": $((NOW-1300))}" >"$T/mirror.json"; run replies
 chk "mirror stale" '[ $RC = 1 ] && has "missing clock-mirror: $T/mirror.json written 21 min"'
 setup; rm "$T/mirror.json"; run replies
