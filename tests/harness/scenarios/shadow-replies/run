@@ -6,7 +6,8 @@
 fail() { echo "FAIL: $*"; exit 1; }
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 printf '#!/bin/bash\n! grep -q REFUSE "$1"\n' > "$T/fake-check"; chmod +x "$T/fake-check"
-export REPLIES_SHADOW_CHECK=$T/fake-check PYTHONPATH=
+# All items sampled (#3070), older than MISSING_AFTER (#3057).
+export REPLIES_SHADOW_CHECK=$T/fake-check PYTHONPATH='' PHASE5_SAMPLE_PCT=100
 python3 -I - "$REPO" "$T" <<'PY' || exit 1
 import importlib.util, sqlite3, sys, os
 repo, t = sys.argv[1:3]
@@ -17,13 +18,16 @@ rs = load("replies_shadow", "modules/phase5/replies_shadow.py")
 ld = rs.ledger
 db = os.path.join(t, "sec.db")
 c = sqlite3.connect(db)
-c.execute("CREATE TABLE items(id INTEGER PRIMARY KEY, status TEXT, note TEXT)")
-c.executemany("INSERT INTO items VALUES(?,?,?)", [
-  (1, "done", "thanks, done"), (2, "deferred", "later"),
-  (3, "done", "answer"), (4, "done", "answer")])
+c.execute("CREATE TABLE items(id INTEGER PRIMARY KEY, status TEXT, note TEXT,"
+          " issue INTEGER, closed_at TEXT)")
+c.executemany("INSERT INTO items VALUES(?,?,?,?,?)", [
+  (1, "done", "thanks, done", 0, None),
+  (2, "deferred", "later", 0, None),
+  (3, "done", "answer", 0, None),
+  (4, "done", "answer", 0, None)])
 c.commit(); c.close()
 now = 1700000000
-items = [{"id": i, "arrived": now - 40 * 60} for i in (1, 2, 3, 4)]
+items = [{"id": i, "arrived": now - 3 * 3600} for i in (1, 2, 3, 4)]
 ob = ld.ShadowOutbox(os.path.join(t, "outbox"))
 for i, text in ((1, "ok"), (2, "ok"), (4, "REFUSE this")):
     ob.send("item-%d" % i, "draft", text)
