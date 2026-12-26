@@ -26,6 +26,7 @@ Nothing is installed (see Units and status), so start with the tests and one pas
 - `collect-planner-feeds`: one JSON row per planner fact (plan steps, Queued cards outside the P0, failed units, pain, failed main CI, delegate lines) in a kept-output file; path in STATE_DIR/planner-feed.path (#3346).
 - `probe-claude-p-system-unit.sh`: root probe: `claude -p` in a system unit with User= and MemoryMax (1G, then 64M oom-kill); queued by wiki/queue/2782.steps.
 - `read-worker-user-bus.sh`: read-only root diagnosis of one worker account user bus (busctl, dbus-broker journal, AVC denials); queued by wiki/queue/2814.steps.
+- `extract-planning-turns`: prints the tool steps before each manager Plan turn in session JSONL, scrubbed (card NK of #1728).
 - `pain-standin`: stand-in pain receiver; writes one spool line per new pain case until the real responder replaces it.
 - `slots.json`: limiter numbers and the worker account slots.
 - `roles/`: one JSON per role (builder, planner, reporter, reviewer, secretary): claude argv and limits.
