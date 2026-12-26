@@ -48,7 +48,7 @@ c=sqlite3.connect(sys.argv[1],isolation_level=None)
 c.execute("BEGIN EXCLUSIVE"); open(sys.argv[2],"w").close(); time.sleep(12)' "$SECRETARY_DB" "$T/held" &
 H=$!
 while [ ! -e "$T/held" ]; do sleep 0.1; done
-python3 -I "$S" status >/dev/null 2>&1; rc=$?
+SECRETARY_DB_TIMEOUT=2 python3 -I "$S" status >/dev/null 2>&1; rc=$?
 kill $H 2>/dev/null; wait $H 2>/dev/null
 chk "locked db: call still fails" '[ $rc -ne 0 ]'
 chk "locked db: one call matching rca 0010" 'cmp 0010'
