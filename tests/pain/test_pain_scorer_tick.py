@@ -94,6 +94,17 @@ class P(unittest.TestCase):
         self.assertIn("push failed: timeout", r.stderr)
         self.assertEqual(len(open(self.chain).readlines()), 1)
 
+    def test_bad_timeout_means_60(self):
+        """#3163: a bad PAIN_SCORER_PUSH_TIMEOUT -> 60, push still runs."""
+        cmd = "%s %s" % (self.fake('cat >> "$1"'), self.got)
+        for i, bad in enumerate(["abc", "-1", "nan", "inf", "0", " "]):
+            with self.subTest(timeout=bad):
+                r = self.run_tick(cmd, timeout=bad)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertNotIn("Traceback", r.stderr)
+                self.assertEqual(len(open(self.got).readlines()), i + 1)
+        self.assertEqual(open(self.got).read(), open(self.chain).read())
+
     def test_missing_cmd_exits_3(self):
         r = self.run_tick(os.path.join(self.d, "nope"))
         self.assertEqual(r.returncode, 3)

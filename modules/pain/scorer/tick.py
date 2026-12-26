@@ -5,10 +5,11 @@ Without --prs it asks the GitHub search API for OWNER/NAME (or env
 PAIN_SCORER_REPO): merged = total_count, reverted = Revert-titled.
 Env PAIN_SCORER_PUSH=CMD (#3160): after the append, pipe the new line to
 CMD (split like a shell, run without one) on stdin; timeout
-PAIN_SCORER_PUSH_TIMEOUT seconds (default 60).
+PAIN_SCORER_PUSH_TIMEOUT seconds (default 60; unset, empty, not a
+number, nan, inf, zero or negative also means 60, #3163).
 Exit 0 ok; 1 chain broken (nothing appended); 2 no repo or no PR list;
 3 push failed or timed out (the local line stays)."""
-import argparse, json, os, shlex, subprocess, sys, time
+import argparse, json, math, os, shlex, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import count_github, pain_chain  # noqa: E402
@@ -66,9 +67,18 @@ def tick(state, counts):
     return 0, msg
 
 
+def push_timeout(default=60.0):
+    """PAIN_SCORER_PUSH_TIMEOUT as seconds; any bad value -> default."""
+    try:
+        t = float(os.environ.get("PAIN_SCORER_PUSH_TIMEOUT", ""))
+    except ValueError:
+        return default
+    return t if math.isfinite(t) and t > 0 else default
+
+
 def push(cmd, line):
     """Pipe line to cmd on stdin; return None or a short error name."""
-    timeout = float(os.environ.get("PAIN_SCORER_PUSH_TIMEOUT", "60"))
+    timeout = push_timeout()
     try:
         r = subprocess.run(shlex.split(cmd), input=line + "\n", text=True,
                            capture_output=True, timeout=timeout, cwd="/")
