@@ -634,6 +634,15 @@ t "#1441 flakes: not in --dry-run" '[ ! -e "$T/flk.log" ]'
 reset; rm -f "$T/flk.log"; SWEEP_BUDGET=20 go
 t "#1441 flakes: skip when sweep budget used up" '[ ! -e "$T/flk.log" ] && grep -q "flakes: skip, sweep budget used up" <<<"$out"'
 rm -f "$T/flk.say"
+# #3176: a failed flakes run names its cause (last stderr line)
+cp "$T/bin/flk" "$T/bin/flk.ok"
+printf '#!/bin/sh\necho "warn" >&2\necho "gh api failed: HTTP 404" >&2\nexit 1\n' >"$T/bin/flk"
+reset; go
+t "#3176 flakes: rc 1 names stderr cause" 'grep -q "flakes: rerun-network-flakes rc 1: gh api failed: HTTP 404" <<<"$out"'
+printf '#!/bin/sh\nexit 1\n' >"$T/bin/flk"
+reset; go
+t "#3176 flakes: empty stderr keeps bare rc" 'grep -q "flakes: rerun-network-flakes rc 1$" <<<"$out"'
+cp "$T/bin/flk.ok" "$T/bin/flk"
 
 reset; go
 t "#1363 lock free: merged" 'merged && ! grep -q "lock busy" <<<"$out"'
