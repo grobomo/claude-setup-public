@@ -1,0 +1,26 @@
+#!/bin/bash
+# Tests for tools/delegate (#3346, card NJ of #1728).
+# Run: bash tests/test_delegate.sh
+cd "$(dirname "$0")/.." || exit 1
+D=$(mktemp -d); trap 'rm -rf "$D"' EXIT
+export STATE_DIR=$D/s
+fail=0
+# t NAME CMD...: ok when CMD succeeds, else FAIL.
+t() { local n=$1; shift
+  if "$@"; then echo "ok - $n"; else echo "FAIL - $n"; fail=1; fi; }
+k1=$(tools/delegate "check the backup timer")
+k2=$(tools/delegate "check the backup timer")
+t "key shape $k1" grep -qxE 'dl-[0-9a-f]{8}' <<<"$k1"
+t "same text, same key" [ "$k1" = "$k2" ]
+want=dl-$(printf %s "check the backup timer" | sha1sum | cut -c1-8)
+t "key is sha1 of text" [ "$k1" = "$want" ]
+t "two rows" [ "$(wc -l <"$STATE_DIR/delegate.jsonl")" = 2 ]
+touch "$D/ev"
+t "abs evidence" tools/delegate "x" --evidence "$D/ev"
+t "evidence kept" grep -qF "\"evidence\": [\"$D/ev\"]" "$STATE_DIR/delegate.jsonl"
+tools/delegate "x" --evidence ev 2>/dev/null; rc=$?
+t "relative evidence rc 2 ($rc)" [ "$rc" = 2 ]
+tools/delegate "x" --evidence "$D/nope" 2>/dev/null; rc=$?
+t "missing evidence rc 2 ($rc)" [ "$rc" = 2 ]
+t usage grep -q usage <<<"$(tools/delegate 2>&1)"
+exit $fail

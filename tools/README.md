@@ -91,6 +91,7 @@ Every file or folder in tools/ whose name starts with a to g, one line each (#23
 - `deadline`: add, finish and list manager deadlines; tick sends alerts
 - `deploy-main`: apply merged main to the live tree, or roll back
 - `desk-quickfix`: the quick fixes the live issue desk may run
+- `delegate`: note a job for the planner (STATE_DIR/delegate.jsonl), prints its key dl-XXXXXXXX (#3346)
 - `dispatch-queued-cards`: let L2 decide worker-ok for Queued cards
 - `doing`: set my task line in the todo app status
 - `draft-shadow-reply`: one draft reply for the replies shadow
@@ -228,6 +229,8 @@ Every file or folder in tools/ whose name starts with h to z, one line each (#23
 - `run-mutation`: a mutation check in a temp copy of the tree
 - `run-pain-e2e`: run the pain end-to-end scenarios
 - `run-phase5-shadow-tick`: one tick of the replies shadow
+- `run-phase5-replies-new-tick`: one tick of replies under new (does nothing unless cut over)
+- `run-phase5-review-new-tick`: one tick of review under new (does nothing unless cut over)
 - `run-quickstart-blocks`: run every command block of a how-to page in one shell
 - `run-release-audit`: the release audit list as one command
 - `run-runner-tests`: run each runner test file in its own process

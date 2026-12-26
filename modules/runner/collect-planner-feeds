@@ -1,0 +1,229 @@
+#!/usr/bin/env python3
+"""collect-planner-feeds (card NJ of the #1728 Plan, #3346): the facts
+a planner reads, one JSON row per fact.
+
+usage: collect-planner-feeds [--state-dir DIR]
+
+Writes one feed file in the kept-output dir (as tools/keep-output does)
+and its path to STATE_DIR/planner-feed.path. Prints the path too.
+Each row: {"key", "kind", "fact", "source", "card"}; key is stable for
+the same input, so a later run and the cooldown can match it.
+
+Sources, each one replaceable command (env, run without a shell):
+  plan      PLANNER_FEED_PLAN_CMD   master plan; "### 6.1 Hub" -> plan-6.1
+  cards     PLANNER_FEED_CARDS_CMD  board cards JSON; open Queued cards
+            with no p0-of- label -> card-N. Dropped: blocked, manager
+            (labels) and Waiting on user, Pending approval, Verify.
+  units     PLANNER_FEED_UNITS_CMD  journal lines "U: Failed with
+            result" from the last 24 h -> unit-U, with a count
+  pain      PLANNER_FEED_PAIN_CMD   "would raise NAME" -> pain-NAME and
+            "open case NAME" -> case-NAME
+  ci        PLANNER_FEED_CI_CMD     gh run list JSON for main; failed
+            runs on the newest head sha -> ci-WORKFLOW
+  delegate  PLANNER_FEED_DELEGATE_CMD (default: read
+            STATE_DIR/delegate.jsonl, see tools/delegate) -> its key
+Cooldown: PLANNER_FEED_TITLES_CMD prints card JSON with title and
+createdAt; a key named in a title created in the last 24 h is left out.
+A source that fails (exit, timeout, bad output) gives one row of kind
+feed-error; the run still exits 0. Exit 2 only if the feed file cannot
+be written. Stdlib only.
+"""
+import argparse
+import datetime
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
+DAY = 86400
+DROP_LABELS = {"blocked", "manager"}
+DROP_STATUS = {"Waiting on user", "Pending approval", "Verify"}
+
+DEFAULTS = {
+    "PLAN": "cat " + os.path.join(REPO, "wiki/plans/rebuild-master-plan.md"),
+    "CARDS": os.path.join(REPO, "tools/board") + " cards-json",
+    "UNITS": "journalctl --user --since -24h -o cat --no-pager",
+    "PAIN": os.path.join(REPO, "tools/run-pain-detectors"),
+    "CI": "gh run list --branch main --limit 50"
+          " --json headSha,conclusion,workflowName,databaseId,createdAt",
+    "TITLES": "gh issue list --state all --limit 200"
+              " --json title,createdAt",
+}
+
+
+def run(name):
+    cmd = os.environ.get("PLANNER_FEED_%s_CMD" % name) or DEFAULTS[name]
+    p = subprocess.run(shlex.split(cmd), capture_output=True, text=True,
+                       timeout=300, errors="replace")
+    if p.returncode:
+        tail = " ".join(p.stderr.strip().splitlines()[-3:])
+        raise RuntimeError("%s exit %d %s" % (cmd.split()[0], p.returncode, tail))
+    return p.stdout
+
+
+def row(key, kind, fact, source, card=None):
+    return {"key": key, "kind": kind, "fact": fact, "source": source,
+            "card": card}
+
+
+def ts(iso):
+    return datetime.datetime.fromisoformat(
+        iso.replace("Z", "+00:00")).timestamp()
+
+
+def src_plan(_):
+    out = []
+    for line in run("PLAN").splitlines():
+        m = re.match(r"#{2,4} (\d+(?:\.\d+)+) (.+)", line)
+        if m:
+            out.append(row("plan-" + m.group(1), "plan", m.group(2).strip(),
+                           "master plan", 1728))
+    return out
+
+
+def src_cards(_):
+    out = []
+    for c in json.loads(run("CARDS")):
+        labels = set(c.get("labels") or [])
+        if (c.get("state") != "OPEN" or c.get("status") != "Queued"
+                or c.get("status") in DROP_STATUS or labels & DROP_LABELS
+                or any(lb.startswith("p0-of-") for lb in labels)):
+            continue
+        out.append(row("card-%d" % c["number"], "card", c.get("title") or "",
+                       "board", c["number"]))
+    return out
+
+
+def src_units(_):
+    n = {}
+    for line in run("UNITS").splitlines():
+        m = re.match(r"(\S+\.(?:service|timer|socket)): Failed with result",
+                     line.strip())
+        if m:
+            n[m.group(1)] = n.get(m.group(1), 0) + 1
+    return [row("unit-" + u, "unit", "%s failed %d times in 24 h" % (u, k),
+                "journal") for u, k in sorted(n.items())]
+
+
+def src_pain(_):
+    out, seen = [], set()
+    for line in run("PAIN").splitlines():
+        m = re.match(r"would raise (\S+)", line) or None
+        kind, key = "pain", None
+        if m:
+            key = "pain-" + m.group(1)
+        else:
+            m = re.match(r"open case (\S+)", line)
+            if m:
+                kind, key = "case", "case-" + m.group(1)
+        if key and key not in seen:
+            seen.add(key)
+            out.append(row(key, kind, line.strip(), "pain pass"))
+    return out
+
+
+def src_ci(_):
+    runs = json.loads(run("CI"))
+    if not runs:
+        return []
+    head = max(runs, key=lambda r: r.get("createdAt") or "")["headSha"]
+    out, seen = [], set()
+    for r in runs:
+        w = r.get("workflowName") or "?"
+        if r.get("headSha") == head and r.get("conclusion") == "failure" \
+                and w not in seen:
+            seen.add(w)
+            out.append(row("ci-" + re.sub(r"[^A-Za-z0-9]+", "-", w).strip("-"),
+                           "ci", "%s failed on main %s (run %s)"
+                           % (w, head[:8], r.get("databaseId")), "gh run list"))
+    return out
+
+
+def src_delegate(state):
+    if os.environ.get("PLANNER_FEED_DELEGATE_CMD"):
+        text = run("DELEGATE")
+    else:
+        try:
+            with open(os.path.join(state, "delegate.jsonl"),
+                      encoding="utf-8", errors="replace") as f:
+                text = f.read()
+        except FileNotFoundError:
+            return []
+    out, seen = [], set()
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        d = json.loads(line)
+        if d["key"] not in seen:
+            seen.add(d["key"])
+            out.append(row(d["key"], "delegate", d["text"], "delegate.jsonl"))
+    return out
+
+
+SOURCES = (("plan", src_plan), ("cards", src_cards), ("units", src_units),
+           ("pain", src_pain), ("ci", src_ci), ("delegate", src_delegate))
+
+
+def named(key, titles):
+    pat = re.compile(r"(?<![a-z0-9.-])" + re.escape(key.lower())
+                     + r"(?![a-z0-9.-])")
+    return any(pat.search(t.lower()) for t in titles)
+
+
+def recent_titles(now):
+    """Titles of cards created in the last 24 h (the cooldown)."""
+    return [c.get("title") or "" for c in json.loads(run("TITLES"))
+            if now - ts(c["createdAt"]) < DAY]
+
+
+def collect(state, now):
+    rows = []
+    for name, fn in SOURCES:
+        try:
+            rows += fn(state)
+        except Exception as e:  # any failure: one row, go on (item 4)
+            rows.append(row("feed-error-" + name, "feed-error",
+                            "%s: %s" % (type(e).__name__, e), name))
+    try:
+        titles = recent_titles(now)
+    except Exception as e:
+        rows.append(row("feed-error-titles", "feed-error",
+                        "%s: %s" % (type(e).__name__, e), "titles"))
+        titles = []
+    return [r for r in rows if r["kind"] == "feed-error"
+            or not named(r["key"], titles)]
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(usage=__doc__.split("\n\n")[1])
+    ap.add_argument("--state-dir")
+    a = ap.parse_args(argv)
+    state = (a.state_dir or os.environ.get("STATE_DIR")
+             or os.path.expanduser("~/.local/state/claude-setup"))
+    rows = collect(state, time.time())
+    try:
+        kd = os.path.join(state, "kept-output")
+        os.makedirs(kd, exist_ok=True)
+        fd, path = tempfile.mkstemp(prefix=time.strftime("%Y%m%d-%H%M%S-"),
+                                    suffix=".txt", dir=kd)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:  # plain-write: new temp file
+            f.write("".join(json.dumps(r, sort_keys=True) + "\n" for r in rows))
+        tmp = os.path.join(state, "planner-feed.path.tmp")
+        with open(tmp, "w", encoding="utf-8") as f:  # plain-write: temp + os.replace
+            f.write(path + "\n")
+        os.replace(tmp, os.path.join(state, "planner-feed.path"))
+    except OSError as e:
+        print("collect-planner-feeds: cannot write feed: %s" % e, file=sys.stderr)
+        return 2
+    print(path)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
