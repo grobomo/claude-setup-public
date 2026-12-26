@@ -1,5 +1,6 @@
 # 0233: The planner drafts P0 cards from all feeds; a hook stops manager Plans (#1728)
 <!-- Index: 0233 Planner drafts P0 cards from all feeds; hook refuses manager Plans || proposed, item 7230 -->
+Topics: workers
 
 Status: proposed (2026-12-26). Plan: [auto-p0-cards](../plans/auto-p0-cards.md).
 
