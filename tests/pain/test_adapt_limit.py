@@ -79,6 +79,15 @@ class Adapt(unittest.TestCase):
             self.assertEqual(REAL["kinds"][k]["tag"], "noise", k)
             self.assertLessEqual(b["min"], b["max"], k)
 
+    def test_check_needs_old_value(self):
+        import importlib.util
+        sp = importlib.util.spec_from_file_location("adapt_mod", TOOL)
+        m = importlib.util.module_from_spec(sp)
+        sp.loader.exec_module(m)
+        k = next(iter(REAL["limit_bounds"]))
+        with self.assertRaises(TypeError):
+            m.check(REAL, k, REAL["limit_bounds"][k]["min"])
+
 
 if __name__ == "__main__":
     unittest.main()
