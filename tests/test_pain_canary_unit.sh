@@ -13,5 +13,7 @@ grep -qE '^LoadCredential=pain-scorer-canary:' $U &&
 chk $U '^ReadWritePaths=.*(^|[ =])/run/pain-canary( |$)'
 chk $T '^d /run/pain-canary 0755 pain-scorer pain-scorer -$'
 chk $U '^LoadCredential=pain-scorer-github:'
+# tick.py scans only with --canary (#3217)
+chk $U '^ExecStart=.* --canary /run/pain-canary( |$)'
 [ $f = 0 ] && echo "ok pain canary unit"
 exit $f

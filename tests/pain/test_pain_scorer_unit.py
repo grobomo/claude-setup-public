@@ -14,7 +14,8 @@ WANT = {
     "RestrictAddressFamilies": "AF_INET AF_INET6",
     "ReadWritePaths": "/run/pain-rewards /run/pain-canary /var/lib/pain-scorer",
     "EnvironmentFile": "-/etc/pain-scorer/env",
-    "ExecStart": "/usr/bin/python3 -I /opt/claude-setup/modules/pain/scorer/tick.py",
+    "ExecStart": "/usr/bin/python3 -I /opt/claude-setup/modules/pain/scorer/tick.py"
+                 " --rewards /run/pain-rewards --canary /run/pain-canary",
     "User": "pain-scorer", "Group": "pain-scorer",
     "ProtectSystem": "strict", "NoNewPrivileges": "yes",
     "PrivateTmp": "yes",
@@ -79,7 +80,9 @@ class T(unittest.TestCase):
 
     def test_plan_names_exec_folder(self):
         # #3143: the plan names the folder ExecStart runs from.
-        exe = keys()["ExecStart"].split()[-1]
+        words = keys()["ExecStart"].split()
+        exe = words[words.index("-I") + 1]
+        self.assertTrue(exe.endswith("/tick.py"), exe)
         plan = os.path.join(HERE, "..", "..", "wiki", "plans",
                             "pain-outside-scorer.md")
         text = open(plan).read()
