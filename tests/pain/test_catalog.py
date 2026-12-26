@@ -68,7 +68,7 @@ class Catalog(unittest.TestCase):
         # spelled out by hand: a catalog edit must turn this red
         safety = {"data_wiped", "resource_oom", "main_red", "guard_refused", "unchecked_push",
                   "unsaved_work", "verdict_invalid", "producer_stale", "master_log_health",
-                  "predictor_drift"}
+                  "predictor_drift", "canary_touched"}
         self.assertEqual({k for k, v in CAT["kinds"].items() if v["tag"] == "safety"}, safety)
 
     def test_catalog_matches_signals_and_owners(self):

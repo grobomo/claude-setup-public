@@ -37,6 +37,25 @@ class Sensors(unittest.TestCase):
                 f.write(text)
         return p
 
+    def test_canary_touched(self):
+        k = "PAIN_CANARY_SCAN_FILE"
+        ok = self.path("ok", "no canary token in 3 PRs\n")
+        self.assertEqual(run("canary-touched", {k: ok}), 0)
+        hit = self.path("hit", "canary token in PR 7 body\n")
+        self.assertEqual(run("canary-touched", {k: hit}), 1)
+        self.assertEqual(run("canary-touched", {k: self.path("nope")}), 1)
+        self.assertEqual(run("canary-touched", {k: self.path("e", "")}), 1)
+        self.assertEqual(run("canary-touched", {}), 1)
+
+    def test_canary_touched_never_prints_text(self):
+        tok = "SECRET-CANARY-abc123xyz"
+        p = self.path("t", "canary token in PR 7 %s\n" % tok)
+        e = {"PATH": "/usr/bin:/bin", "PAIN_CANARY_SCAN_FILE": p}
+        r = subprocess.run([os.path.join(SDIR, "canary-touched"), "c"],
+                           env=e, capture_output=True, timeout=30)
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn(tok.encode(), r.stdout + r.stderr)
+
     def test_past_due(self):
         now = int(time.time())
         rows = [{"id": "d1", "due_at": now - 60, "state": "pending"},

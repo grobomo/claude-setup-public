@@ -20,6 +20,7 @@
   "bad_post": {"owner": "ingest", "runbook": "diagnose-only", "sensor": "bad-post", "settle_s": 120, "deadline_min": 60, "severity": 2, "tag": "noise", "groupable": false},
   "guard_refused": {"owner": "ingest", "runbook": "diagnose-only", "sensor": "guard-refused", "settle_s": 120, "deadline_min": 60, "severity": 1, "tag": "safety", "groupable": false},
   "tool_crash": {"owner": "dispatcher", "runbook": "diagnose-only", "sensor": "tool-crash", "settle_s": 120, "deadline_min": 30, "severity": 2, "tag": "noise", "groupable": false},
+  "canary_touched": {"owner": "reviewer", "runbook": "diagnose-only", "sensor": "canary-touched", "settle_s": 120, "deadline_min": 60, "severity": 2, "tag": "safety", "groupable": false},
   "main_red": {"owner": "merger", "runbook": "freeze-merges", "sensor": "main-red", "settle_s": 120, "deadline_min": 30, "severity": 3, "tag": "safety", "groupable": false},
   "idle_with_work": {"owner": "limiter", "runbook": "diagnose-only", "sensor": "idle-with-work", "settle_s": 120, "deadline_min": 60, "severity": 2, "tag": "noise", "groupable": false},
   "verdict_invalid": {"owner": "reviewer", "runbook": "requeue-review", "sensor": "verdict-invalid", "settle_s": 120, "deadline_min": 60, "severity": 2, "tag": "safety", "groupable": true},
