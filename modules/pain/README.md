@@ -211,6 +211,7 @@ Sensors (`sensors/NAME`, exit 0 = pain gone; the first six are described above):
 - `sensors/guard-refused`: no recent guard refusal.
 - `sensors/hook-deny-repeat`: no repeated hook denial.
 - `sensors/idle-with-work`: no idle worker with work queued.
+- `sensors/canary-touched`: the saved canary scan found no token.
 - `sensors/main-red`: main is green.
 - `sensors/master-log-health`: the master log has no seq gap and no stuck spool.
 - `sensors/past-due`: no pending deadline past due.
