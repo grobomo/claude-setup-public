@@ -1,0 +1,79 @@
+#!/usr/bin/python3 -I
+"""Score-mismatch check with retries (#3169, part of #1728).
+
+usage: check-score-mismatch COPY COUNTS_CMD
+COUNTS_CMD is split like a shell (shlex) and run without one; it prints
+the VPS's own counts as a JSON object. Each try runs it (timeout
+SCORE_MISMATCH_TIMEOUT s, default 60) and then compare-chain-counts on
+COPY and its output. Up to 3 tries, SCORE_MISMATCH_WAIT s apart
+(default 30). Exit 0: compare's match line. Exit 1 after 3 failed
+tries: "score-mismatch: LAST FINDING". Exit 2: usage. Read only.
+"""
+import math, os, shlex, subprocess, sys, tempfile, time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+CMP = os.path.join(HERE, "compare-chain-counts")
+TRIES = 3
+
+
+def secs(name, default):
+    try:
+        v = float(os.environ.get(name, default))
+    except ValueError:
+        return default
+    return v if math.isfinite(v) and 0 <= v < 1e6 else default
+
+
+def one_try(copy, cmd, timeout):
+    """Return (ok, line)."""
+    try:
+        r = subprocess.run(cmd, stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return False, "counts command timed out after %gs" % timeout
+    except OSError as e:
+        return False, "counts command failed: %s" % e.strerror
+    if r.returncode != 0:
+        return False, "counts command exit %d" % r.returncode
+    with tempfile.NamedTemporaryFile(suffix=".json") as f:
+        f.write(r.stdout)
+        f.flush()
+        c = subprocess.run([CMP, copy, f.name], capture_output=True,
+                           text=True)
+    out = "; ".join(c.stdout.split("\n")).strip("; ")
+    if c.returncode == 0:
+        return True, out
+    if c.returncode == 2:
+        return False, "bad counts JSON: " + out
+    return False, out
+
+
+def main(argv):
+    if len(argv) != 3 or argv[1] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 2
+    try:
+        cmd = shlex.split(argv[2])
+    except ValueError:
+        cmd = []
+    if not cmd:
+        print("bad COUNTS_CMD: " + argv[2])
+        return 2
+    timeout = secs("SCORE_MISMATCH_TIMEOUT", 60.0)
+    if timeout == 0:
+        timeout = 60.0
+    wait = secs("SCORE_MISMATCH_WAIT", 30.0)
+    line = ""
+    for i in range(TRIES):
+        if i:
+            time.sleep(wait)
+        ok, line = one_try(argv[1], cmd, timeout)
+        if ok:
+            print(line)
+            return 0
+    print("score-mismatch: " + line)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
