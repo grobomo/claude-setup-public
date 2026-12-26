@@ -441,6 +441,19 @@ class HubMapTest(unittest.TestCase):
         self.assertEqual(x.export(out, [self.flip()], [], hub_events=self.hub(5)), 6)
         shutil.rmtree(d)
 
+    def test_break_glass_journal_entry_makes_day_dirty(self):
+        """cutover.guard journals break_glass; the day it falls in is dirty (#3314)."""
+        bg = {"id": "j10", "task": "cutover:builds", "type": "break_glass", "agent": "t", "at": T0 + 99,
+              "body": {"pair": "builds", "who": "w", "what": "x", "at": T0 + 50}}
+        self.assertEqual(x.from_journal([bg]), [{"type": "break_glass", "at": T0 + 50, "data": {"pair": "builds"}}])
+        d = tempfile.mkdtemp()
+        out = os.path.join(d, "e.jsonl")
+        x.export(out, [self.flip(), bg], [])
+        r = run(MEASURE, "--clean", "builds", "--events", out, "--now", str(T0 + DAY + 10))
+        self.assertIn("break-glass use", r.stdout)
+        self.assertNotIn("day 1 (start %d): clean" % T0, r.stdout)
+        shutil.rmtree(d)
+
     def test_unsourced_list_matches_mapping_and_readme(self):
         import re
         import metrics
@@ -450,7 +463,8 @@ class HubMapTest(unittest.TestCase):
             {"id": 4, "type": "case.opened", "at": 3, "agent": "a", "data": {"case_id": "c"}},
             {"id": 5, "type": "case.closed", "at": 4, "agent": "a", "data": {"case_id": "c"}}])}
         self.assertEqual(mapped, set(x.HUB_MAPPED))
-        own = {"msg_in", "reply_sent", "user_wait", "user_done", "ask_wait", "ask_done", "switch_flip"}
+        own = {"msg_in", "reply_sent", "user_wait", "user_done", "ask_wait", "ask_done", "switch_flip",
+               "break_glass"}
         doc = metrics.__doc__.split("Event types read")[1]
         types = set(re.findall(r"([a-z]+_[a-z]+)[{ ,]", doc))
         self.assertEqual(types - own - set(x.HUB_MAPPED), set(x.UNSOURCED) - {"merged"})

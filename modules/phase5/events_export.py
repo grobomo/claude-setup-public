@@ -22,6 +22,8 @@ builds that file from what already exists:
       No leave line yet: the wait stays open.
   journal entries type "cutover" (task "cutover:PAIR", tools/cutover):
       switch_flip{pair, word=body.to} at body.at (#3034).
+  journal entries type "break_glass" (task "cutover:PAIR", cutover.guard,
+      #3304): break_glass{pair} at body.at (#3314, part of #1728).
   hub GET /events (EVENTS_PAGE rows a page, from OUT.cursor on, #3034, #3312):
       task.created task_ready; task.claimed task_started + lease_start;
       lease.released/expired, task.completed lease_end; case.opened/closed
@@ -95,6 +97,12 @@ def from_journal(entries):
             if pair and word:
                 out.append({"type": "switch_flip", "at": int(b.get("at") or e["at"]),
                             "data": {"pair": pair, "word": word}})
+        elif e.get("type") == "break_glass" and str(e.get("task", "")).startswith("cutover:"):
+            b = e.get("body") or {}  # cutover.guard journals each use (#3304, #1728)
+            pair = b.get("pair") or str(e["task"])[len("cutover:"):]
+            if pair:
+                out.append({"type": "break_glass", "at": int(b.get("at") or e["at"]),
+                            "data": {"pair": pair}})
     return out
 
 
@@ -102,12 +110,13 @@ def from_journal(entries):
 HUB_MAPPED = ("task_ready", "task_started", "lease_start", "lease_end", "pain_open", "pain_close")
 # Measure types with no source yet; the README lists the same (a test checks both).
 # verdict_ok: the hub verdict event holds only verdict_id (no verdict, no pr).
-# merged, break_glass, watchdog_restart: no writer at all.
+# merged, watchdog_restart: no writer at all. break_glass comes from the
+# journal since #3314 (part of #1728).
 # pain_open owner: the hub event holds only case_id, so the owner comes from
 # the hub case list (GET /cases): the case's owner, else the pain catalog's
 # owner for its kind (as modules/pain/storm.py). A case not in the list has
 # no owner and day_verdict skips it (#3303). Lease events use the agent as slot.
-UNSOURCED = ("verdict_ok", "merged", "break_glass", "watchdog_restart")
+UNSOURCED = ("verdict_ok", "merged", "watchdog_restart")
 PAIRS = ("replies", "review", "builds")
 
 
