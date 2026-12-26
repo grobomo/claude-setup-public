@@ -55,9 +55,13 @@ out=$($E 2>&1)
 check "9 over 1 MiB: trimmed to 2000 lines, newest kept" '[ "$(wc -l < "$A")" = 2000 ] && tail -n 1 "$A" | grep -q 198.51.100.10'
 # installer, into a fake root
 R=$T/root; mkdir "$R" "$T/bin"
+# #2927: a left-over drop-in folder of an old timer
+mkdir -p "$R/etc/systemd/system/wg-handshakes-snapshot.service.d"
+touch "$R/etc/systemd/system/wg-handshakes-snapshot.service.d/group.conf"
 printf '#!/bin/sh\necho "$*" >> %s/sc\n' "$T" > "$T/bin/sc"; chmod +x "$T/bin/sc"
 out=$(ROOT=$R SYSTEMCTL=$T/bin/sc sh "$H/install-sshd-accepted-copy.sh" "$(id -un)" 2>&1); rc=$?
 check "10 installer: dir 2750, script, units, folded timer enabled" '[ $rc -eq 0 ] && [ "$(stat -c %a "$R/var/lib/claude-sshd-accepted")" = 2750 ] && [ -x "$R/usr/local/lib/claude-setup/copy-sshd-accepted.py" ] && [ -f "$R/etc/systemd/system/login-root-jobs.timer" ] && [ ! -e "$R/etc/systemd/system/copy-sshd-accepted.timer" ] && grep -q "enable --now login-root-jobs.timer" "$T/sc"'
+check "10b installer: old wg-handshakes-snapshot.service.d removed" '[ ! -e "$R/etc/systemd/system/wg-handshakes-snapshot.service.d" ]'
 out=$(sh "$H/install-sshd-accepted-copy.sh" nosuchuser 2>&1); rc=$?
 check "11 installer: unknown user refused" '[ $rc -eq 1 ]'
 # #1095: the cursor is saved atomically (disk full keeps the old one)

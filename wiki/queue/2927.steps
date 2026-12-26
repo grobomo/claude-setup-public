@@ -1,0 +1,12 @@
+# Root re-run of the login-root-jobs installer (#2927, part of #1728)
+# Installs the pinned installer and the files it copies from its own folder, runs it for the manager account, then checks. Makes the User= drop-in of login-root-jobs-failed.service live (#2920, its master-log line) and removes the left-over /etc/systemd/system/wg-handshakes-snapshot.service.d. Idempotent. Check: the check script returns rc 0 and systemctl show -p User login-root-jobs-failed.service is not empty. Undo: revert the PR, then systemctl disable --now login-root-jobs.timer (the script's own Undo comment).
+gsu-file modules/monitoring/ssh-login-alert/copy-sshd-accepted.py /usr/local/lib/claude-maint/ssh-login-alert/copy-sshd-accepted.py e74ef2128ae65bfde1e7abcf375cfbf46de3ab92c163c0828723b8214e6dd78f
+gsu-file modules/monitoring/ssh-login-alert/run-login-jobs /usr/local/lib/claude-maint/ssh-login-alert/run-login-jobs 6311df690b1bdd7052fc03bb2f7452fb9d59709c415373f1ac90e4ecffac830d
+gsu-file modules/monitoring/ssh-login-alert/login-root-jobs.service /usr/local/lib/claude-maint/ssh-login-alert/login-root-jobs.service c96e125f176cbf4dcf8723b4957df7bd6f1cf1f7fe75d862ecd1e27361a70487
+gsu-file modules/monitoring/ssh-login-alert/login-root-jobs.timer /usr/local/lib/claude-maint/ssh-login-alert/login-root-jobs.timer 96b0c00ec9632eba6d752f7cca7bde57c6e6f2abe0ac931e34082a038b2d98a0
+gsu-file modules/monitoring/ssh-login-alert/login-root-jobs-failed.service /usr/local/lib/claude-maint/ssh-login-alert/login-root-jobs-failed.service 94b07e99f4943ba8e6d51565fd4693b06834bf1b4d60213a2242a4de34b9ce4e
+gsu-file modules/monitoring/ssh-login-alert/install-sshd-accepted-copy.sh /usr/local/lib/claude-maint/ssh-login-alert/install-sshd-accepted-copy.sh 02c13fe43853ab60b8fb01eb5f768782683e8ff1509e15fba84537f89398e951
+gsu-file modules/monitoring/vpn-login-alert/snapshot-wireguard-handshakes.sh /usr/local/lib/claude-maint/vpn-login-alert/snapshot-wireguard-handshakes.sh e9ebc4c536f8d2d79d2f9cd9254ef40a2b7becece5597835a9e78e652d39c70d
+gsu-file modules/monitoring/ssh-login-alert/check-login-root-jobs.sh /usr/local/lib/claude-maint/ssh-login-alert/check-login-root-jobs.sh 24c684f57d3b8afe9d64b014df2bc3178228fc4525abba83e2cf0404af297e99
+/usr/local/lib/claude-maint/ssh-login-alert/install-sshd-accepted-copy.sh claude
+/usr/local/lib/claude-maint/ssh-login-alert/check-login-root-jobs.sh
