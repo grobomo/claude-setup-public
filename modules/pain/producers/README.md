@@ -23,7 +23,7 @@ Each line: file (pain kind it feeds): source; when (max age); output file under 
 - `main-red` (main_red): `gh run list --branch main`; every 5 min; `main-red` (`PAIN_MAIN_RUNS_FILE`).
 - `past-due` (past_due): `tools/deadline` list, as a hub `GET /deadlines` body; every 10 min; `past-due` (`PAIN_DEADLINES_FILE`).
 - `session-overrun` (session_overrun): claude lines of `ps -eo pid=,etimes=,comm=`; every 2 min; `session-overrun` (`PAIN_PS_FILE`).
-- `state-mismatch` (state_mismatch): board and hub task status (env commands only; unset: exit 3, the repo has no hub /tasks or status-block command, #3112), one JSON object the writer splits; every 5 min; `state-mismatch-board` (`PAIN_BOARD_FILE`) and `state-mismatch-hub-tasks` (`PAIN_HUB_TASKS_FILE`).
+- `state-mismatch` (state_mismatch): board and hub task status (env commands only, unset: exit 3, #3112; repo commands `tools/print-hub-tasks`, `tools/board cards-json`, `tools/list-status-block-cards`, #3139), one JSON object the writer splits; every 5 min; `state-mismatch-board` (`PAIN_BOARD_FILE`) and `state-mismatch-hub-tasks` (`PAIN_HUB_TASKS_FILE`).
 - `tool-crash` (tool_crash): TOOL, RC and the log tail, given as arguments; no timer, the crashed unit's caller runs it and writes the file itself (max age 2 min); `tool-crash` (`PAIN_TOOL_RESULT_FILE`).
 - `unchecked-push` (unchecked_push): last 20 commits on main and their CI runs; every 5 min; `unchecked-push` (`PAIN_PUSHES_FILE`).
 - `unread-attachment` (unread_attachment): `PAIN_ATTACHMENTS_CMD` output (default `tools/list-inbound-attachments`, #3141) plus the host clock (no source files: exit 3, #3112); every 5 min; `unread-attachment` (`PAIN_ATTACHMENTS_FILE`).

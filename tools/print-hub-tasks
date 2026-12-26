@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""print-hub-tasks (#3139, part of #1728): print the hub GET /tasks body.
+
+usage: print-hub-tasks
+Read only. Socket and token: modules/hub/client_env.py (HUB_SOCKET, else
+/run/claude-hub/hub.sock; HUB_AGENT_TOKEN, HUB_TOKEN_FILE, else
+tokens.d/ACCOUNT). The token is never printed.
+Prints one JSON line {"tasks": [...]}, the source for PAIN_HUB_TASKS_CMD
+of modules/pain/producers/state-mismatch.
+Exit: 0 printed; 1 hub down, not 200, or a body without a tasks list
+(one stderr line, nothing on stdout)."""
+import json, os, sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "modules", "hub"))
+sys.path.insert(0, os.path.join(HERE, "..", "modules", "phase5"))
+import client_env  # noqa: E402
+import replies_live  # noqa: E402
+
+
+def main():
+    if sys.argv[1:]:
+        sys.exit("usage: print-hub-tasks")
+    sock = client_env.socket_path()
+    try:
+        st, body = replies_live.HubClient(sock).get("/tasks")
+    except client_env.ClientEnvError as e:
+        sys.exit("print-hub-tasks: %s" % e)
+    except (OSError, ValueError) as e:
+        sys.exit("print-hub-tasks: hub socket %s: %s" % (sock, getattr(e, "strerror", None) or e))
+    if st != 200:
+        sys.exit("print-hub-tasks: hub said %s" % st)
+    if not isinstance(body, dict) or not isinstance(body.get("tasks"), list):
+        sys.exit("print-hub-tasks: no tasks list in the reply")
+    print(json.dumps(body))
+
+
+main()

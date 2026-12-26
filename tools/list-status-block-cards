@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""list-status-block-cards (#3139, part of #1728): print the card numbers
+that have a status block, one per line, sorted.
+
+usage: list-status-block-cards
+A status block is a Claude's STATUS/NAME.json ({"name","time","text"})
+that is fresh (time within PAIN_STATUS_MAX_AGE s, default 900, the app's
+idle cut) with a NAME.task ({"task": "#N phrase"}, tools/doing); its card
+is N. Same files and cut as status_blocks() in
+modules/comms-app/serve-comms-app.py; the app's router-route and
+board-column overrides are not copied.
+Dirs: PAIN_STATUS_DIRS (":"-separated) if set, else STATE/status,
+STATE/remote-status and $CLAUDE_STATUS_DIRS (STATE = $STATE_DIR, else
+~/.local/state/claude-setup). Read only. Unreadable files are skipped.
+Exit: 0 printed (maybe nothing); 1 no status dir exists (cannot tell,
+never a guessed empty list: a wrong "no block" raises a false pain)."""
+import json, os, re, sys, time
+
+
+def dirs():
+    d = os.environ.get("PAIN_STATUS_DIRS")
+    if d:
+        return [x for x in d.split(":") if x]
+    st = os.environ.get("STATE_DIR") or os.path.expanduser("~/.local/state/claude-setup")
+    return [os.path.join(st, "status"), os.path.join(st, "remote-status")] + [
+        x for x in os.environ.get("CLAUDE_STATUS_DIRS", "").split(":") if x]
+
+
+def main():
+    if sys.argv[1:]:
+        sys.exit("usage: list-status-block-cards")
+    max_age = float(os.environ.get("PAIN_STATUS_MAX_AGE", "900"))
+    now, cards, seen = time.time(), set(), False
+    for d in dirs():
+        try:
+            names = os.listdir(d)
+        except OSError:
+            continue
+        seen = True
+        for n in names:
+            if not n.endswith(".json"):
+                continue
+            try:
+                with open(os.path.join(d, n), encoding="utf-8") as f:
+                    t = float(json.load(f)["time"])
+                with open(os.path.join(d, n[:-5] + ".task"), encoding="utf-8") as f:
+                    task = str(json.load(f)["task"])
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                continue
+            m = re.match(r"\s*#(\d+)\b", task)
+            if m and now - t <= max_age:
+                cards.add(int(m.group(1)))
+    if not seen:
+        sys.exit("list-status-block-cards: no status dir found")
+    for c in sorted(cards):
+        print(c)
+
+
+main()
