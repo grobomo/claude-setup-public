@@ -67,7 +67,7 @@ class T(unittest.TestCase):
         os.makedirs(cfg)
         with open(os.path.join(cfg, "comms-app.env"), "w") as f:
             f.write("COMMS_REPO=o/r\n")
-        r = subprocess.run([os.path.join(jd, "sweep-needs-you")],
+        r = subprocess.run([os.path.join(jd, "sweep-needs-you"), "--run"],
                            env={"HOME": self.home, "PATH": "/usr/bin:/bin"},
                            capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
