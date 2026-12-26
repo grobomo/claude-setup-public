@@ -23,11 +23,13 @@ class T(unittest.TestCase):
         self.assertEqual(g.split(), ["g", "pain-rewards", "-"])
 
     def test_tmpfiles(self):
-        a, b = [l.split() for l in rd("pain-scorer.tmpfiles.conf")]
+        a, b, c = [l.split() for l in rd("pain-scorer.tmpfiles.conf")]
         self.assertEqual(a[:3], ["d", "/var/lib/pain-scorer", "0700"])
         self.assertEqual(a[3:5], ["pain-scorer", "pain-scorer"])
         self.assertEqual(b[:5], ["d", "/run/pain-rewards", "2750",
                                  "pain-scorer", "pain-rewards"])
+        self.assertEqual(c[:5], ["d", "/run/pain-canary", "0755",
+                                 "pain-scorer", "pain-scorer"])
 
     def test_unit(self):
         u = rd("pain-scorer.service")
