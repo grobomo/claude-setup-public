@@ -161,8 +161,6 @@ Scripts and data:
 - `write-task-line-from-transcript.py`: sets the task line from the transcript.
 
 Systemd units (each timer starts the service of the same name):
-- `ci-health.service`: the CI health jobs.
-- `ci-health.timer`: starts ci-health.service.
 - `claude-merge-sweep.service`: the merge sweep.
 - `claude-merge-sweep.timer`: every 2 min.
 - `claude-wake.service`: the wake tick.

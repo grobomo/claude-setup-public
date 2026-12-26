@@ -1,17 +1,12 @@
 #!/bin/bash
-# #1889: ci-health.service runs the three CI jobs in turn, one lock,
-# each on its own cadence; a failing job does not stop the rest.
+# #1889: run-ci-health.sh runs the three CI jobs in turn, each on
+# its own cadence; a failing job does not stop the rest (the clock runs it).
 # shellcheck disable=SC2016,SC2034
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 fail=0
 t() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
-U=$D/ci-health.service
-t "service has one flock" '[ "$(grep -c "^ExecStart=/usr/bin/flock -n " "$U")" = 1 ]'
-t "service runs the runner" 'grep -q "^ExecStart=.*/run-ci-health.sh$" "$U"'
-t "service sets WorkingDirectory (#1006)" 'grep -q "^WorkingDirectory=%h/claude-setup/modules/claude/role-agents$" "$U"'
-t "timer every 5 min" 'grep -q "^OnUnitActiveSec=5min$" "$D/ci-health.timer"'
 real=$(awk '/^  cat <<JOBS/{f=1;next} /^JOBS/{f=0} f' "$D/run-ci-health.sh")
 t "real list: watcher every 300 s" 'printf "%s\n" "$real" | grep -q "^watch-ci-failures 300 .*/watch-ci-failures.py$"'
 t "real list: CI role every 600 s" 'printf "%s\n" "$real" | grep -q "^role-agent-ci 600 .*/trigger-role-agent.py ci$"'

@@ -31,7 +31,7 @@ sh install-role-agents.sh
 ```
 
 1. `--dry-run` prints what it would do and changes nothing.
-2. The install writes no units since #2611 (the planner runs from the clock; watch-ci-failures and role-agent-ci run from `ci-health.timer` since #1889 and finish-deploy-requests from the clock since #2529 (`modules/clock/jobs.d/finish-deploy-requests`, every tick), and an install over an old setup disables and removes the old planner and other timers), then runs `systemctl --user daemon-reload` when it removed any.
+2. The install writes no units since #2611 (the planner runs from the clock; watch-ci-failures and role-agent-ci run from the clock job `ci-health` since #1889 and finish-deploy-requests from the clock since #2529 (`modules/clock/jobs.d/finish-deploy-requests`, every tick), and an install over an old setup disables and removes the old planner and other timers), then runs `systemctl --user daemon-reload` when it removed any.
 3. Run twice: the second run changes no file and does not reload.
 4. It refuses while `STATE_DIR/STOP-ALL` exists.
 
@@ -95,7 +95,7 @@ Uses a fake `CLAUDE_BIN`: good output, bad JSON, long title, @mention, unknown l
 
 Sees every failed CI run within about 10 minutes and queues it for a later triage run. It never calls Claude.
 
-Each run (every 5 min by `ci-health.timer`, via `continuous-work/run-ci-health.sh`, #1889):
+Each run (every tick by the clock job `ci-health`, via `continuous-work/run-ci-health.sh`, #1889):
 
 1. One call: `gh api repos/REPO/actions/runs -X GET -f status=failure -f per_page=50`.
 2. Run ids not in `STATE_DIR/roles/ci/seen.json` are new. For each: the failed job names (`.../runs/ID/jobs`) and a log tail (`gh run view ID --log-failed`), at most 150 lines and 20 KB.
@@ -123,7 +123,7 @@ Runs a role agent when its inbox has news (#989, phase 4).
 python3 -I trigger-role-agent.py ci
 ```
 
-Every 10 min (a job of `ci-health.timer`, #1889). Steps, in order:
+Every 10 min (a job of the clock job `ci-health`, #1889). Steps, in order:
 
 1. Entries in `STATE_DIR/roles/NAME/inbox.jsonl` with no `triaged` mark are new. None: exit 0, no output.
 2. `STATE_DIR/STOP-ALL` exists: skip.
@@ -137,7 +137,7 @@ Per-role cooldown (#1057): `ROLE_COOLDOWN` in the script maps an inbox entry's `
 
 Env (tests): `ROLE_RUNNER`, `ROLE_FILER`, `PACE_CMD` (empty = no pace check), `TRIGGER_NOW`, `STATE_DIR`.
 
-The `role-agent-ci` job runs from `ci-health.timer`, installed by `install-continuous-work.sh` (#1889).
+The `role-agent-ci` job runs from the clock job `ci-health` (`modules/clock/user-jobs.d/ci-health`, #1889).
 
 The role itself is `roles/ci.md` (decisions 4 and 5 of the plan).
 
