@@ -11,8 +11,9 @@ printf '#!/bin/bash\necho "{}"\n' >"$tmp/gh"; chmod +x "$tmp/gh"
 export CLAUDE_AGENT=claude GH=$tmp/gh REPO=o/r BOARD_CMD='' LINK_REPO=''
 export CUTOVER_STATE=$tmp/st SECRETARY_DB=$tmp/s.db
 S="python3 -I $repo/tools/secretary"
+# #3222: made a comment (hub kind); new keeps reminders local.
 $S remind '#6' 2099-01-01 "scenario item" >/dev/null 2>&1
-python3 -I -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("UPDATE items SET due=NULL"); c.commit()' "$SECRETARY_DB"
+python3 -I -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("UPDATE items SET due=NULL, kind=?", (sys.argv[2],)); c.commit()' "$SECRETARY_DB" comment
 "$repo/tools/cutover" replies new >/dev/null
 if $S next 2>&1 | grep -q "scenario item"; then
   echo "FAIL: new gave an item"; exit 1
