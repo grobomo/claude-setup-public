@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""Record an inbound attachment or an opened file (#3147, part of #1728).
+Writes the two JSON-lines files tools/list-inbound-attachments reads:
+  record-attachment-event inbound ID TS NAME...
+    -> {"id": ID, "ts": TS, "attachments": [NAME...]} in inbound-attachments.jsonl
+  record-attachment-event opened ID NAME
+    -> {"message": ID, "attachment": NAME} in opened-attachments.jsonl
+Same state dir and env overrides as the reader (PAIN_STATE_DIR,
+XDG_STATE_HOME, PAIN_INBOUND_FILE, PAIN_OPENED_FILE). Appends with
+O_APPEND, one write per line; creates the dir if missing.
+Exit 0 ok; 2 bad usage (TS not digits, ID or NAME with a control char),
+nothing written; 1 the write failed."""
+import json, os, sys
+
+def state_dir():
+    d = os.environ.get("PAIN_STATE_DIR")
+    if d:
+        return d
+    x = os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state")
+    return os.path.join(x, "claude-setup")
+
+def bad(msg):
+    sys.stderr.write("record-attachment-event: %s\n" % msg)
+    return 2
+
+def clean(s):
+    return s != "" and not any(ord(c) < 32 or ord(c) == 127 for c in s)
+
+def main(a):
+    if len(a) >= 4 and a[0] == "inbound":
+        mid, ts, names = a[1], a[2], a[3:]
+        if not (ts.isascii() and ts.isdigit()):
+            return bad("TS must be digits only")
+        rec = {"id": mid, "ts": int(ts), "attachments": names}
+        env, base = "PAIN_INBOUND_FILE", "inbound-attachments.jsonl"
+    elif len(a) == 3 and a[0] == "opened":
+        mid, names = a[1], [a[2]]
+        rec = {"message": mid, "attachment": a[2]}
+        env, base = "PAIN_OPENED_FILE", "opened-attachments.jsonl"
+    else:
+        return bad("usage: inbound ID TS NAME... | opened ID NAME")
+    if not clean(mid) or not all(clean(n) for n in names):
+        return bad("ID and NAME must be non-empty, no control chars")
+    path = os.environ.get(env) or os.path.join(state_dir(), base)
+    data = (json.dumps(rec) + "\n").encode("utf-8")
+    try:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        try:
+            os.write(fd, data)
+        finally:
+            os.close(fd)
+    except OSError as e:
+        sys.stderr.write("record-attachment-event: write failed: %s\n" % e)
+        return 1
+    return 0
+
+sys.exit(main(sys.argv[1:]))
