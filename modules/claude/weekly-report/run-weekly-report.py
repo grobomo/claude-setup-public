@@ -15,7 +15,8 @@ Enabled = a file ENABLE_DIR/NAME (the job's installer writes it).
 Last run = STATE_DIR/NAME.last (epoch). No stamp yet: write one and
 wait for the next slot (no burst of old reports on first install).
 Env (tests): WEEKLY_REPORT_ROOT, _ENABLE_DIR, _STATE_DIR, _NOW
-(ISO time), _SCOPE=0 (no systemd-run memory cap).
+(ISO time), _SCOPE=0 (no systemd-run memory cap),
+CUTOVER_CMD (switch tool; major-digest is skipped under replies new).
 """
 import datetime as dt
 import os
@@ -115,7 +116,25 @@ def load_unit_env():
             os.environ.setdefault(k.strip(), v)
 
 
+def replies_new():
+    """#3298: the replies switch is new (or retired): the hub reporter
+    task major-digest owns the digest. A missing or failing switch
+    tool reads as old, so the digest still posts."""
+    cut = E("CUTOVER_CMD", ROOT + "/tools/cutover")
+    if not os.access(cut, os.X_OK):
+        return False
+    try:
+        return subprocess.run([cut, "is-new", "replies"], env=os.environ,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              timeout=30).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def run_job(name, timeout, steps):
+    if name == "major-digest" and replies_new():
+        print(f"{name}: replies switch new: skipped", file=sys.stderr)
+        return 0
     env = dict(os.environ, R=ROOT, M=DR, GH=H + "/.local/bin/gh",
                S=H + "/.local/state/claude-setup/reflection")
     for may_fail, argv in steps:
