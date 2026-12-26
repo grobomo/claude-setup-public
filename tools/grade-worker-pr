@@ -23,7 +23,8 @@ after fix pushes (PRs 674, 680, 683).
 
 Checks: stat and counts (#886: the body's diff stat lists every PR
 file; a "passed N" claim is not below the test file's added check
-calls), tests touched, mutation test reported, ASCII-only added
+calls), tests touched (or docs only: every file .md, #3231),
+mutation test reported, ASCII-only added
 lines, 38-column code blocks in added Markdown, lesson or decision
 record touched, a source cited, diff size. Prints one score line,
 then one line per failed check, then a "needs main review" line if
@@ -310,10 +311,14 @@ def grade(diff, body, files, show=None):
             wide.append(f"{cur}: {len(text)} cols")
     sp, cp = stat_problem(body, files), count_problem(diff, body)
     titles = bad_lesson_titles(diff)
+    # tests row (#3231, decision 0069): a diff whose changed files all
+    # end in .md passes as "docs only"; any other diff needs a path
+    # with "test" in it.
+    docs_only = bool(files) and all(f.endswith(".md") for f in files)
     checks = [
         ("stat", not sp, sp),
         ("counts", not cp, cp),
-        ("tests", any("test" in f for f in files), "no test file changed"),
+        ("tests", docs_only or any("test" in f for f in files), "no test file changed"),
         ("mutation", bool(re.search(r"mutation|mutant|break\w* .{0,20}on purpose", body, re.I)),
          "PR body reports no mutation test"),
         ("ascii", not nonascii, f"{len(nonascii)} non-ASCII line(s): " + "; ".join(nonascii[:3])),
@@ -335,6 +340,8 @@ def grade(diff, body, files, show=None):
     ok = sum(1 for _, p, _ in checks if p)
     out = [f"grade {ok}/{len(checks)}: " + ", ".join(n + (" ok" if p else " FAIL") for n, p, _ in checks)]
     out += [f"  {n}: {why}" for n, p, why in checks if not p]
+    if docs_only:
+        out.append("  tests: docs only (every changed file ends in .md)")
     if DRY_ADD.search(diff) and not re.search(r"(?mi)^\W*dry run until:\s*\S", body):
         out.append("warning: the diff adds a dry-run mode but the body has no "
                    "'Dry run until: YYYY-MM-DD' line (wiki/howto/dry-run-rollouts.md)")

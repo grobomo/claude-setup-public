@@ -41,8 +41,15 @@ good; sed -i "s/^+echo short$/+$(printf 'x%.0s' $(seq 39))/" "$T/diff"; run
 echo "$out" | grep -q 'width FAIL' && ok "39-col code line -> width FAIL" || no "width ($out)"
 good; sed -i 's/^+y$/+'"$(printf 'x%.0s' $(seq 60))"'/' "$T/diff"; run
 echo "$out" | grep -q 'width ok' && ok "long line outside fence ok" || no "outside fence ($out)"
-good; echo "wiki/x.md" > "$T/files"; run
+good; printf 'wiki/x.md\ntools/x.sh\n' > "$T/files"; run
 echo "$out" | grep -q 'tests FAIL' && echo "$out" | grep -q 'lesson FAIL' && ok "no tests/lesson -> FAIL" || no "files ($out)"
+# #3231: only .md files -> tests ok, docs only; else graded as before
+good; echo "wiki/plans/x.md" > "$T/files"; run
+echo "$out" | grep -q 'tests ok' && echo "$out" | grep -q '^  tests: docs only' && ok "only a wiki .md -> tests ok, docs only" || no "docs only ($out)"
+good; printf 'tools/x.py\nwiki/x.md\n' > "$T/files"; run
+echo "$out" | grep -q 'tests FAIL' && ! echo "$out" | grep -q 'docs only' && ok "tools file + .md, no test -> tests FAIL" || no "tools+md ($out)"
+good; echo "tools/x.sh" > "$T/files"; run
+echo "$out" | grep -q 'tests FAIL' && ok "only a .sh outside tests -> tests FAIL" || no "sh only ($out)"
 good; echo "Did it." > "$T/body"; run
 echo "$out" | grep -q 'mutation FAIL' && echo "$out" | grep -q 'source FAIL' && ok "no mutation/source -> FAIL" || no "body ($out)"
 good; seq 401 | sed 's/^/+/' >> "$T/diff"; run
