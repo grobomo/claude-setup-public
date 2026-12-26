@@ -203,6 +203,23 @@ class Accounts(WithHub):  # card MG (#3285)
         self.assertEqual(dispatch.free_account(os.path.join(self.tmp.name, "c"),
                                                dispatch.limiter.read_slots(self.slots)), "claude8")
 
+    def test_unreadable_pid_file_holds_no_account(self):
+        # #3288: open() raising PermissionError must not crash or reuse stale parts
+        self.pidfile("u", "b-locked", os.getpid(), "claude8")
+        real = open
+
+        def fake_open(path, *a, **k):
+            if path.endswith("b-locked.pid"):
+                raise PermissionError(13, "denied")
+            return real(path, *a, **k)
+        dispatch.open = fake_open
+        try:
+            got = dispatch.free_account(os.path.join(self.tmp.name, "u"),
+                                        dispatch.limiter.read_slots(self.slots))
+        finally:
+            del dispatch.open
+        self.assertEqual(got, "claude8")
+
     def test_main_prints_counts_not_task_ids(self):
         self.set_pairs(builds="old")
         for i in range(3):
