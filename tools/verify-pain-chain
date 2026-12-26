@@ -1,10 +1,14 @@
 #!/usr/bin/python3 -I
 """Read-only check of the pain scorer chain.log (#3136, part of #1728).
 
-usage: verify-pain-chain CHAIN_LOG
+usage: verify-pain-chain CHAIN_LOG | SEGMENT_DIR
+A file: checks one chain file. A directory: checks its chain-NNNN.log
+segments in order; each segment's first prev must be the hash of the
+last line of the one before (#3210).
 Exit 0: every line links to the one before. Exit 1: prints the first
-bad line number (blank lines are not counted). Exit 2: usage error or
-file missing. Writes nothing.
+bad line number (and segment for a directory; blank lines are not
+counted). Exit 2: usage error, path missing, or a directory with no
+segments. Writes nothing.
 """
 import os, sys
 
@@ -18,6 +22,17 @@ def main(argv):
         print(__doc__.strip())
         return 2
     path = argv[1]
+    if os.path.isdir(path):
+        if not pain_chain.segments(path):
+            print("verify-pain-chain: no segments in: " + path,
+                  file=sys.stderr)
+            return 2
+        ok, bad = pain_chain.verify_dir(path)
+        if ok:
+            print("chain ok")
+            return 0
+        print("chain broken at segment %d line %d" % bad)
+        return 1
     if not os.path.isfile(path):
         print("verify-pain-chain: no such file: " + path, file=sys.stderr)
         return 2

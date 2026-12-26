@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """tools/verify-pain-chain (#3136). usage: python3 -I tests/pain/test_verify_pain_chain.py"""
-import os, subprocess, sys, tempfile, unittest
+import json, os, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..")
@@ -46,6 +46,46 @@ class T(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("line 2", r.stdout)
         self.assertEqual(snap(d), before)
+
+    def mkdir2(self):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        for i in range(4):
+            C.append_segment(td.name, {"i": i}, limit=2)
+        self.assertEqual(C.segments(td.name), [1, 2])
+        return td.name
+
+    def test_dir_intact(self):
+        d = self.mkdir2()
+        before = snap(d)
+        r = run(d)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "chain ok"))
+        self.assertEqual(snap(d), before)
+
+    def test_dir_edit_in_segment1(self):
+        d = self.mkdir2()
+        p = os.path.join(d, C.seg_name(1))
+        t = open(p).read().replace('"i":0', '"i":9')
+        open(p, "w").write(t)
+        r = run(d)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("segment 1 line 2", r.stdout)
+
+    def test_dir_wrong_first_prev_segment2(self):
+        d = self.mkdir2()
+        p = os.path.join(d, C.seg_name(2))
+        lines = open(p).read().splitlines()
+        os.remove(p)
+        first = json.loads(lines[0])
+        C.start_segment(d, 2, C.GENESIS, first["data"])
+        r = run(d)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("segment 2 line 1", r.stdout)
+
+    def test_dir_empty(self):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        self.assertEqual(run(td.name).returncode, 2)
 
     def test_missing(self):
         r = run("/nonexistent/chain.log")
