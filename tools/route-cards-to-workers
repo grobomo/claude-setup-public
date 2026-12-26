@@ -3973,6 +3973,110 @@ class Router:
                            " WHERE card=? AND worker=?)", (len(made), n, worker))
             journal(f"split: #{n} by {worker}: {' '.join(made)}")
 
+    def adopted_recent(self, now):
+        """#3349: rows of STATE_DIR/route-adopted.jsonl newer than the card
+        window. They count against ROUTE_CARD_CAP like written cards."""
+        n = 0
+        try:
+            with open(os.path.join(env("STATE_DIR", STATE), "route-adopted.jsonl"),
+                      encoding="utf-8") as f:
+                for ln in f:
+                    try:
+                        if json.loads(ln).get("t", 0) > now - CARD_WINDOW:
+                            n += 1
+                    except (ValueError, AttributeError):
+                        continue
+        except OSError:
+            pass
+        return n
+
+    def split_adopt(self, cards, p0, now):
+        """#3349 (card NM of #1728): the newest Plan of the P0 card, when it
+        starts "[L4 planner] Plan:", may hold lines "Adopt: #N (key KEY)".
+        Any other speaker's Plan is ignored. N is adopted (label p0-of-P,
+        a row in route-adopted.jsonl, a comment) only if it is open, in
+        Queued, and has no p0-of- label, no manager label and no blocked
+        label; else "adopt #N refused: WHY" is printed and journaled once
+        per Plan. Each adopt counts against ROUTE_CARD_CAP."""
+        if not p0:
+            return
+        P = p0["card"]
+        plan = self.plan_text(P).strip()
+        if not re.match(r"\[L4 planner\]\s*Plan:", plan):
+            return
+        lines = re.findall(r"(?m)^[ \t]*Adopt:[ \t]*#(\d+)[ \t]*\(key[ \t]+([^)\s]+)\)[ \t]*$", plan)
+        if not lines:
+            return
+        by = {x.get("number"): x for x in cards or []}
+        sp = os.path.join(env("STATE_DIR", STATE), "route-adopted.jsonl")
+        mp = os.path.join(env("STATE_DIR", STATE), "route-adopt-refused.json")
+        try:
+            with open(mp, encoding="utf-8") as f:
+                seen = json.load(f)
+            seen = seen if isinstance(seen, list) else []
+        except (OSError, ValueError):
+            seen = []
+        ph = hashlib.sha1(plan.encode("utf-8", "replace")).hexdigest()[:12]
+        left = self.cap_left(now)
+        had = set()  # a second run on the same Plan changes nothing
+        try:
+            with open(sp, encoding="utf-8") as f:
+                for ln in f:
+                    try:
+                        r0 = json.loads(ln)
+                        had.add((r0.get("parent"), r0.get("card")))
+                    except (ValueError, AttributeError):
+                        continue
+        except OSError:
+            pass
+        done = set()
+        for num, key in lines:
+            N = int(num)
+            if N in done or (P, N) in had:
+                continue
+            done.add(N)
+            x = by.get(N)
+            labels = (x or {}).get("labels") or []
+            if x is None:
+                why = "not on the board"
+            elif x.get("state") != "OPEN":
+                why = "not open"
+            elif x.get("status") != "Queued":
+                why = f"not in Queued ({x.get('status')})"
+            elif any(l.startswith("p0-of-") for l in labels):
+                why = "already has a p0-of- label"
+            elif "manager" in labels:
+                why = "has the manager label"
+            elif BLOCKED in labels:
+                why = "is blocked"
+            elif left <= 0:
+                why = "card cap reached"
+            else:
+                why = ""
+            if why:
+                rk = f"{ph}:{N}:{why}"
+                if rk not in seen:
+                    msg = f"adopt #{N} refused: {why}"
+                    print(msg)
+                    if not self.dry:
+                        journal(msg)
+                        seen = (seen + [rk])[-200:]
+                        with open(mp + ".tmp", "w", encoding="utf-8") as f:
+                            json.dump(seen, f)
+                        os.replace(mp + ".tmp", mp)
+                continue
+            if self.dry:
+                print(f"would adopt #{N} into #{P} (key {key})")
+                left -= 1
+                continue
+            self.act("adopt", N, P)
+            with open(sp, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"t": int(now), "parent": P, "card": N, "key": key}) + "\n")
+            left -= 1
+            journal(f"adopt: #{N} into #{P} (key {key})")
+            self.act("note", N, f"Adopted into #{P} by the planner Plan: card NM of #1728 "
+                     f"(label p0-of-{P}, key {key}).")
+
     def plan_text(self, n):
         """#2800: text of the newest "Plan:" comment of card n ("" if none
         or the read failed)."""
@@ -4183,7 +4287,7 @@ class Router:
         used = self.c.execute(
             "SELECT coalesce(sum(CASE WHEN state='running' THEN k ELSE made END), 0)"
             " FROM splits WHERE started>?", (now - CARD_WINDOW,)).fetchone()[0]
-        return self.card_cap() - used
+        return self.card_cap() - used - self.adopted_recent(now)  # #3349
 
     def open_pr_files(self):
         """#1593: {PR number: [paths]} of every open PR, once per tick;
@@ -4948,6 +5052,7 @@ def main(a):
     step("prune_waits", r.prune_waits)
     if ok:  # #556: before assign: a worker on a split run is busy
         step("split_check", r.split_check, cards, p0, int(time.time()))
+        step("split_adopt", r.split_adopt, cards, p0, int(time.time()))  # #3349
     step("sweep", r.sweep)
     for w in workers:  # #756: one alert per failed exam row
         step("exam_alert", exam_fail_card, w, dry)

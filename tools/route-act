@@ -18,6 +18,7 @@
 #                     waits on a PR; the router skips it
 #   verify N          [router, #2017] board verify N: a worker's DONE
 #                     ALREADY passed the claim gate; Verify, QA closes later
+#   adopt N P         [router, #3349] add label p0-of-P to card N
 #   unlabel N         remove worker-ok, add manager (#830):
 #                     the card goes back to the manager
 #   verify-merged N PR_URL [router, #2019] the PR of card N is
@@ -279,6 +280,11 @@ sys.stdout.write(mod.test_section(sys.stdin.read()) or "")' "$H" >"$SF" || exit 
     else
       "$BOARD" verify "$n" --no-test "router: merged PR, no How to test section"
     fi ;;
+  adopt)  # #3349: card N joins P0 card P (label p0-of-P)
+    [ $# -eq 3 ] && [[ $3 =~ ^[0-9]+$ ]] || usage; repo
+    ${GH:-gh} label create "p0-of-$3" -R "$R" -d "part of P0 #$3" \
+      >/dev/null 2>&1 || true
+    ${GH:-gh} issue edit "$n" -R "$R" --add-label "p0-of-$3" >/dev/null ;;
   relabel)
     [ $# -eq 2 ] || usage; repo
     ${GH:-gh} issue edit "$n" -R "$R" --remove-label manager \
