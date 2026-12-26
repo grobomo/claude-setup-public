@@ -85,13 +85,13 @@ Each line of the steps file, written out (the queue runs them as they stand: one
 
 The SHA is the sha256 of the blob on origin/main, which is what the gate checks (approval-queue.md: "SHA256 must equal the hash of that blob on origin/main"); a hash of the working copy is wrong if it differs from main. The `cat-file -e` check matters: without it a path missing on main prints the hash of empty input (`e3b0c442...`) and no error. The resulting lines, with H1 to H4 the four printed hashes:
 
-    gsu-file modules/pain/scorer/report-reader.py /opt/claude-setup/modules/pain/scorer/report-reader.py H1
-    gsu-file modules/pain/scorer/pain-report-reader.service /opt/claude-setup/modules/pain/scorer/pain-report-reader.service H2
-    gsu-file modules/pain/scorer/pain-report.sysusers.conf /opt/claude-setup/modules/pain/scorer/pain-report.sysusers.conf H3
-    gsu-file modules/pain/install-pain-report-reader.sh /opt/claude-setup/modules/pain/install-pain-report-reader.sh H4
-    /opt/claude-setup/modules/pain/install-pain-report-reader.sh
+- `gsu-file modules/pain/scorer/report-reader.py /opt/claude-setup/modules/pain/scorer/report-reader.py H1`
+- `gsu-file modules/pain/scorer/pain-report-reader.service /opt/claude-setup/modules/pain/scorer/pain-report-reader.service H2`
+- `gsu-file modules/pain/scorer/pain-report.sysusers.conf /opt/claude-setup/modules/pain/scorer/pain-report.sysusers.conf H3`
+- `gsu-file modules/pain/install-pain-report-reader.sh /opt/claude-setup/modules/pain/install-pain-report-reader.sh H4`
+- `/opt/claude-setup/modules/pain/install-pain-report-reader.sh`
 
-(These five lines are the steps file itself, so they are longer than 38 columns; the queue runs them and nobody types them. The snippet above is what a person types.) C7 also adds, in `wiki/queue/allowlist.d/NNNN.txt`, an allowlist line for the installer (no arguments) and `file-prefix /opt/claude-setup/modules/pain/scorer/ 0755`: the allowlist has that prefix only for `modules/pain/`, and the gate never creates a folder deeper than a prefix. The installer copies the unit to /etc/systemd/system/, installs the sysusers file, runs `systemd-sysusers` for it, and enables the unit. It refuses to add any login user to pain-rewards.
+(These five lines are the steps file itself, shown inline because they are wider than 38 columns; the queue runs them and nobody types them.) C7 also adds, in `wiki/queue/allowlist.d/NNNN.txt`, an allowlist line for the installer (no arguments) and `file-prefix /opt/claude-setup/modules/pain/scorer/ 0755`: the allowlist has that prefix only for `modules/pain/`, and the gate never creates a folder deeper than a prefix. The installer copies the unit to /etc/systemd/system/, installs the sysusers file, runs `systemd-sysusers` for it, and enables the unit. It refuses to add any login user to pain-rewards.
 
 Verify (run as the main user and as root, shown on the card):
 
