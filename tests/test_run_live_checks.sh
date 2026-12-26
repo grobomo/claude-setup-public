@@ -22,6 +22,7 @@ git commit -q --allow-empty -m "#14 evil card (#104)"
 git commit -q --allow-empty -m "no card subject"
 NEW=$(git rev-parse HEAD)
 echo 'tok=x' >secret.env  # untracked
+echo secret.env >.git/info/exclude  # ignored: keeps its SKIP
 mkdir "$T/b"
 cat >"$T/b/101" <<'B'
 ## Plan
@@ -153,6 +154,12 @@ OUT=$(lint 'Live check:\n- grep -q needle app.txt\n'); RC=$?
 chk "lint: present grep pattern passes" '[ $RC = 0 ]'
 OUT=$(lint 'Live check:\n- test -f secret.env\n'); RC=$?
 chk "lint: untracked test line skipped" '[ $RC = 0 ] && [ "$(echo "$OUT" | grep -c "^SKIP test -f secret.env: not tracked")" = 1 ]'
+OUT=$(lint 'Live check:\n- test -f modules/clock/user-jobs.d/x\n'); RC=$?
+chk "lint: untracked in-repo path is a FAIL" '[ $RC = 1 ] && [ "$(echo "$OUT" | grep -c "^FAIL test -f modules/clock/user-jobs.d/x: not in the PR tree")" = 1 ]'
+OUT=$(lint 'Live check:\n- test -f '"$L"'/nope-3330\n'); RC=$?
+chk "lint: absolute path still SKIP" '[ $RC = 0 ] && echo "$OUT" | grep -q "^SKIP test -f $L/nope-3330"'
+OUT=$(lint 'Live check:\n- test -d tests\n'); RC=$?
+chk "lint: folder with tracked file passes" '[ $RC = 0 ] && ! echo "$OUT" | grep -q "FAIL\|SKIP"'
 mkdir -p "$T/curlbin"; printf '#!/bin/sh\ntouch "%s/curl-ran"\n' "$T" >"$T/curlbin/curl"; chmod +x "$T/curlbin/curl"
 OUT=$(printf 'Live check:\n- curl -s http://127.0.0.1:9/x\n' | PATH="$T/curlbin:$PATH" "$S" --lint 2>&1); RC=$?
 chk "lint: curl line not run" '[ $RC = 0 ] && [ ! -e "$T/curl-ran" ]'
