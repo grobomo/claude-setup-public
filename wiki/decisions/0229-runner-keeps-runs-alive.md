@@ -48,10 +48,12 @@ Not re-run: the test above is quoted, not repeated here.
 
 Follow-up card needed (not part of this record): add KillMode=process to runner.service.draft, update the installer and its steps file, and fix the draft comment about the worker user (the "replace USER" line), then test with the same kept-output check.
 
-## Research
-Community opinion, not official docs. Reddit could not be checked (no access, rule 7). Server Fault was refused by the search tool. A Stack Exchange query was not run. Only a general web search was done:
+## Sources
+Community opinion, not official docs. Reddit could not be checked (no access, rule 7). Server Fault and Stack Overflow were refused by the search tool. Unix.SE was reached through the Stack Exchange API (#3287). Its search found no question on KillMode=process itself, so the one answer below is only partly on point:
+- Unix.SE, "systemd service runs without exiting" (score 54, answer score 104): https://unix.stackexchange.com/questions/308311/systemd-service-runs-without-exiting . The top answer says oneshot is for "a short-lived process that is expected to exit" and a long-running process fits Type=simple. This backs option (b) and the cost of (a): a oneshot is not meant to hold long jobs. It does not decide between them.
 - systemd-run man page, the transient unit route: https://www.freedesktop.org/software/systemd/man/260/systemd-run.html
-- A Nix user describes using systemd-run to queue long processes (informal, via the search result): https://gist.github.com/djanatyn/fa32a7e5527f26f698284c71e94debc2
+- A Nix user describes using systemd-run to queue long processes (informal): https://gist.github.com/djanatyn/fa32a7e5527f26f698284c71e94debc2
+- GitHub issue, a timer-driven oneshot killed detached children and KillMode=process fixed it (same finding as option (a)): https://github.com/coleam00/ai-software-factory/issues/59
 - GitHub search for an existing dispatcher built on systemd-run found no matching project, only man pages and gists. Nothing was adopted.
 
 ## Revisit
