@@ -240,6 +240,8 @@ Sensors (`sensors/NAME`, exit 0 = pain gone; the first six are described above):
 - `scorer/pain-scorer.tmpfiles.conf`: draft state dir, mode 0700 (#3107).
 - `scorer/pain-scorer.service`: draft oneshot unit, NoNewPrivileges (#3107).
 - `scorer/pain-scorer.timer`: draft hourly timer for the service; installed, not enabled (#3134).
+- `scorer/report-reader.py`: read-only copy of the four scores from score.json to report.json; stale or no data, never a total (#3226). Test: `python3 -I tests/pain/test_report_reader.py`.
+- `scorer/pain-report-reader.service`, `scorer/pain-report.sysusers.conf`: drafts for the reader user `pain-report` (#3226).
 - `scorer/count_github.py`: counts merged and reverted PRs from `gh pr list` JSON (#3092).
 - `heldout/README.md`: held-out replay, first steps and the no-leak rule (#3182).
 - `heldout/replay_heldout.py`: replays scenarios against sensors, prints only `passed N failed M`.
