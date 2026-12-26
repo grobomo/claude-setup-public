@@ -72,5 +72,24 @@ printf '#!/bin/sh\nexit 0\n' > "$T/bin/systemctl"; chmod +x "$T/bin/systemctl"
 : > "$U/claude-usage-report.timer"; : > "$U/claude-usage-report.service"
 out=$(HOME=$H PATH=$T/bin:$PATH sh "$M/../weekly-report/install-weekly-report.sh" claude-usage-report 2>&1); rc=$?
 check "19 old timer not shipped, install removes it (#2540)" '[ $rc -eq 0 ] && [ ! -e "$M/claude-usage-report.timer" ] && [ ! -e "$M/claude-usage-report.service" ] && [ ! -e "$U/claude-usage-report.timer" ] && [ ! -e "$U/claude-usage-report.service" ] && [ -e "$U/weekly-report.timer" ]'
+# #3242: bisect window keeps both ends: given 12:00, closed 12:05;
+# replies 12:00 (1k), 12:05 (2k), 12:05:01 (4k) -> 3k, not 7k.
+python3 - "$T/q.db" <<'Q'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.execute("create table items(id integer primary key, created, given_at, closed_at)")
+c.execute("insert into items(created, given_at, closed_at) values (?,?,?)",
+  ("2026-12-02T11:59:00Z", "2026-12-02T12:00:00Z", "2026-12-02T12:05:00Z"))
+c.commit()
+Q
+out=$(python3 -I - "$S" <<'W' 2>&1
+import calendar, importlib.util, sys
+sp = importlib.util.spec_from_file_location("r", sys.argv[1])
+m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+t = calendar.timegm((2026, 12, 2, 12, 0, 0))
+print(m.wakes([(t, 1000), (t + 300, 2000), (t + 301, 4000)]))
+W
+)
+check "20 hand-over window counts replies at both ends only (#3242)" '[ "$out" = "{'"'"'2026-12-02'"'"': (1, 1.0, 3.0)}" ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
