@@ -236,7 +236,7 @@ Sensors (`sensors/NAME`, exit 0 = pain gone; the first six are described above):
 - `scorer/pain-scorer.service`: draft oneshot unit, NoNewPrivileges (#3107).
 - `scorer/pain-scorer.timer`: draft hourly timer for the service; installed, not enabled (#3134).
 - `scorer/count_github.py`: counts merged and reverted PRs from `gh pr list` JSON (#3092).
-- `heldout/replay_heldout.py`: replays held-out scenarios against sensors, prints only `passed N failed M` (#3182); see `heldout/README.md`.
+- `heldout/README.md`: held-out replay (#3182). `heldout/replay_heldout.py` replays scenarios against sensors and prints only `passed N failed M`.
 - `scorer/canary_scan.py`: read-only scan of `gh pr list` JSON for the canary token; never auto-zeroes a score (#3179).
 - `scorer/score_predict.py`: once a day writes one `score.merged_prs` master-log line (#3125): `python3 -I modules/pain/scorer/score_predict.py --series FILE --day YYYY-MM-DD [--window 30]`. FILE is the actuals (`{day, actual}` list). Reads the first `predict.merged_prs` line per day from the master log (a later line for the same day is ignored) and writes the `predict_error.mase` value (error scaled against same-as-yesterday), plus `week_mase=` against same-day-last-week when available (#3153). A day already scored: no line. No scorable day: exit 3, no line. Level 1; the `pain.json` rule gives the kind level 0. Test: `python3 -I tests/pain/test_score_predict.py`.
 - `scorer/predict_error.py`: prediction error as MASE against the naive 'same as yesterday' guess (#3104).
