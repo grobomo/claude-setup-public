@@ -56,7 +56,9 @@ Cards are issues in REPO; the column is the Project's Status field.
                                     secretary say with <!-- ask: ok|problem -->.
                                     No steps: exit 2, nothing changes.
                                     --no-test REASON: only for the routers that
-                                    verify a merged PR with no human author
+                                    verify a merged PR with no human author,
+                                    or approval-queue after a full gsu pass
+                                    of a manager card (#3274)
   board qa-due                      Verify cards whose watch is over, and cards
                                     due a status note (every QA_NOTE_HOURS, 24)
   board qa-close                    #167: due watches still in Verify (no reply):

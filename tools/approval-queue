@@ -164,6 +164,33 @@ def back_to_queued(n):
     return run(BOARD, "move", str(n), "Queued")
 
 
+def has_manager_label(n):
+    """True if card N has the manager label. A failed read is False: the
+    card goes to Queued as before (#3274)."""
+    p = subprocess.run([GH, "api", f"repos/{board_repo()}/issues/{n}",
+                        "--jq", ".labels[].name"],
+                       capture_output=True, text=True)
+    return p.returncode == 0 and "manager" in p.stdout.split()
+
+
+def full_pass(n, run_id):
+    """Card LT of #1728 (#3274, decision 0069): every gsu step of card N
+    passed. A manager card is held back from workers, so in Queued it
+    waits with nobody to take it (#2212): send it to Verify instead.
+    Others go back to Queued as before. The partial path (a step denied,
+    not run) stays on back_to_queued. Old board mode only: with switch
+    `board` new, back_to_queued clears the hub hold (card LT does not
+    cover the new mode). Returns the exit code (0 = done)."""
+    if run(CUTOVER, "is-new", "board") != 0 and has_manager_label(n):
+        # Move first: `board verify` keeps a Pending approval card while
+        # its steps file is still on main (#2698), and retire_steps only
+        # opens the PR that removes it after this move.
+        rc = run(BOARD, "move", str(n), "Verify")
+        return rc or run(BOARD, "verify", str(n), "--no-test",
+                         f"gsu steps passed in run {run_id}")
+    return back_to_queued(n)
+
+
 def board_repo():
     """The board repo OWNER/NAME for `secretary say` (#766): a bare #N is
     refused when another watched repo has an item with that number.
@@ -1133,8 +1160,8 @@ def queue_ask(run_url):
             # marked seen): move them now, and keep them out of the ask,
             # which would otherwise list a card the plan does not hold.
             moved = []
-            for n, _ in passed:
-                if back_to_queued(n) == 0:
+            for n, prev in passed:
+                if full_pass(n, prev) == 0:
                     moved.append(n)
                     note(n, "gsu batch: your steps passed. Back to you.")
                 else:
@@ -1291,6 +1318,7 @@ def main(a):
             print(f"#{n} {r}  {t[n]}")
     elif cmd == "after" and len(rest) in (1, 2):
         pp, log = inputs(rest)
+        run_id = os.path.basename(os.path.dirname(os.path.abspath(pp)))
         plan = read(pp)
         blocks = check_blocks(plan, log)
         res = results(plan, log)
@@ -1302,7 +1330,7 @@ def main(a):
                      f"{part[n]} was denied in the app and not run. "
                      "Back to you.")
             elif r == "ok":
-                back_to_queued(n)
+                full_pass(n, run_id)
                 note(n, "gsu batch: your steps passed. Back to you.")
             elif r == "SKIPPED":
                 note(n, "gsu batch: skipped, a card it needs did not pass "
