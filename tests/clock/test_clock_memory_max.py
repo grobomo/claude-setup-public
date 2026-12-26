@@ -18,7 +18,6 @@ FOLDS = {
     "44bfa5a2": ("brief-manager-pr", "2G"),
     "0203ed7b": ("snap-live-app", "600M"),
     "69481446": ("queue-ask", "300M"),
-    "6d80f5cc": ("sweep-needs-you", "300M"),
 }
 STUB = """#!/bin/sh
 echo "$@" >> "$STUB_LOG"
