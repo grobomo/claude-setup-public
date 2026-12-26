@@ -16,6 +16,7 @@ Verdict-only reading (#3114): a sensor with no limit (bad-post,
 producer-heartbeat, state-mismatch) stores value, limit, margin and unit
 null plus verdict "clean" or "pain"; verdict null = stale or bad input.
 clean_runs counts clean runs in a row and drops to 0 on pain or stale.
+detail (#3341): for pain, the sensor's first 5 stdout lines (the hits), else null.
 """
 import json, os, tempfile, time
 
@@ -90,8 +91,9 @@ def _prev(sensor, d):
         return {}
 
 
-def write_verdict(sensor, verdict, checked_at=None, directory=None, now=None):
-    """Store a verdict-only reading: verdict "clean", "pain" or None (stale)."""
+def write_verdict(sensor, verdict, checked_at=None, directory=None, now=None, detail=None):
+    """Store a verdict-only reading: verdict "clean", "pain" or None (stale).
+    detail (#3341): the sensor's first lines of stdout, kept only for pain."""
     _check_name(sensor)
     if verdict not in ("clean", "pain", None):
         raise ValueError("bad verdict")
@@ -102,7 +104,8 @@ def write_verdict(sensor, verdict, checked_at=None, directory=None, now=None):
     runs, last_pain = _streak(_prev(sensor, d), verdict == "pain", stale, when)
     rec = {"sensor": sensor, "value": None, "limit": None, "margin": None, "unit": None,
            "verdict": None if stale else verdict,
-           "checked_at": when, "clean_runs": runs, "last_pain_at": last_pain}
+           "checked_at": when, "clean_runs": runs, "last_pain_at": last_pain,
+           "detail": detail if verdict == "pain" and not stale else None}
     return _store(d, sensor, rec)
 
 

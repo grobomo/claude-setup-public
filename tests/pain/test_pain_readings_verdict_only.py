@@ -69,6 +69,26 @@ class VerdictOnly(unittest.TestCase):
         self.assertEqual(d["last_pain_at"], d["checked_at"])
         self.assertEqual(self.rec("state-mismatch")["clean_runs"], 3)
 
+    def test_pain_keeps_hit_lines_in_detail(self):
+        # one planted bad post on issue 4242; the detail names it (#3341)
+        self.put("bad-post", [{"issue": 4242, "author": "claude", "body": "use --react ok"}])
+        self.run_tool()
+        d = self.rec("bad-post")
+        self.assertIn("#4242", d["detail"])
+        self.assertLessEqual(len(d["detail"].splitlines()), 5)
+        self.assertIsNone(self.rec("state-mismatch")["detail"])
+
+    def test_detail_capped_at_5_lines_and_cleared_when_clean(self):
+        self.put("bad-post", [{"issue": i, "author": "claude", "body": "--react x"}
+                              for i in range(100, 108)])
+        self.run_tool()
+        lines = self.rec("bad-post")["detail"].splitlines()
+        self.assertEqual(len(lines), 5)
+        self.assertIn("#100", lines[0])
+        self.put("bad-post", [])
+        self.run_tool()
+        self.assertIsNone(self.rec("bad-post")["detail"])
+
     def test_heartbeat_old_is_pain(self):
         self.age(".heartbeat", 3600)
         self.run_tool()
