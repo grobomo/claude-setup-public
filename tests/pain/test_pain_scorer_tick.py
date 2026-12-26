@@ -45,6 +45,32 @@ class T(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertEqual(open(self.chain).read(), t)
 
+    def stub(self, out, rc=0):
+        b = os.path.join(self.d, "bin"); os.makedirs(b, exist_ok=True)
+        f = os.path.join(b, "lsattr")
+        open(f, "w").write("#!/bin/sh\necho '%s'\nexit %d\n" % (out, rc))
+        os.chmod(f, 0o755)
+        env = dict(os.environ, PATH=b + ":" + os.environ["PATH"])
+        return subprocess.run([sys.executable, "-I", TICK, "--state", self.d,
+                               "--prs", self.prs], capture_output=True,
+                              text=True, env=env).stdout
+
+    def test_chain_sealed(self):
+        self.assertIn("chain: sealed\n", self.stub("-----a--------e------- x"))
+
+    def test_chain_unsealed_no_a(self):
+        self.assertIn("chain: unsealed\n", self.stub("--------------e------- x"))
+
+    def test_chain_unsealed_on_error(self):
+        self.assertIn("chain: unsealed\n", self.stub("-----a-------", 1))
+
+    def test_chain_unsealed_no_lsattr(self):
+        env = dict(os.environ, PATH=self.d)
+        r = subprocess.run([sys.executable, "-I", TICK, "--state", self.d,
+                            "--prs", self.prs], capture_output=True,
+                           text=True, env=env)
+        self.assertIn("chain: unsealed\n", r.stdout)
+
     def test_bad_pr_list(self):
         open(self.prs, "w").write("not json")
         self.assertEqual(self.run_tick().returncode, 2)

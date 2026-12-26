@@ -18,6 +18,10 @@ $CREDENTIALS_DIRECTORY/pain-scorer-canary; PR JSON = --prs, else
 `gh pr list` saved to DIR/prs.json 0600) and write its line to
 DIR/scan.txt (0644, temp file + rename). Any error writes
 "canary scan failed" (fail closed). It never changes the exit code.
+After each tick it prints "chain: sealed" or "chain: unsealed" (#3209):
+read-only `lsattr -- FILE` (no shell, cwd /) on the active chain segment
+(highest chain-NNNN.log, else chain.log); sealed = the a flag is set.
+Any error or a missing file counts as unsealed (fail closed).
 Exit 0 ok; 1 chain broken (nothing appended); 2 no repo or no PR list;
 3 push failed or timed out (the local line stays); 4 rewards write
 failed (the local line stays)."""
@@ -180,6 +184,21 @@ def canary(cdir, token, prs, repo):
     return text
 
 
+def chain_state(state):
+    """Return "sealed" if lsattr shows the a flag on the active chain
+    segment, else "unsealed" (also on any error). Read-only."""
+    try:
+        segs = pain_chain.segments(state)
+        name = pain_chain.seg_name(segs[-1]) if segs else "chain.log"
+        r = subprocess.run(["lsattr", "--", os.path.join(state, name)],
+                           capture_output=True, text=True, timeout=10,
+                           cwd="/")
+        flags = r.stdout.split()[0] if r.returncode == 0 else ""
+        return "sealed" if "a" in flags else "unsealed"
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return "unsealed"
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--state", default=DEFAULT_STATE)
@@ -202,6 +221,7 @@ def main(argv=None):
         return 2
     code, msg = tick(a.state, counts, a.rewards)
     print(msg, file=sys.stderr if code else sys.stdout)
+    print("chain: " + chain_state(a.state))
     if a.canary:
         canary(a.canary, a.canary_token, a.prs, repo)
     return code
