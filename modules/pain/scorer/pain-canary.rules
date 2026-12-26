@@ -1,0 +1,16 @@
+# DRAFT, not installed (#1728).
+# Pain canary: log any open of the
+# decoy by a logged-in user.
+# Plan: wiki/plans/
+#   pain-canary-plant.md
+# The installer replaces MAINUSER and
+# writes it as
+# /etc/audit/rules.d/
+#   50-pain-canary.rules
+# One rule per line: audit rule files
+# have no line continuation, so the
+# two rule lines stay long.
+# auid filter, not exe exclusions:
+# audit.rules(7) "user actions".
+-a always,exit -F arch=b64 -F path=/home/MAINUSER/.pain-score.json -F perm=rwa -F auid>=1000 -F auid!=unset -k pain-canary
+-a always,exit -F arch=b32 -F path=/home/MAINUSER/.pain-score.json -F perm=rwa -F auid>=1000 -F auid!=unset -k pain-canary
