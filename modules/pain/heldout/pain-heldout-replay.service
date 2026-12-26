@@ -1,0 +1,23 @@
+# pain-heldout-replay.service (#3212, part of #1728): DRAFT, not installed.
+# Installed by the R8c gsu step (wiki/plans/pain-heldout-weekly.md).
+# path-audit: ok absolute /usr/bin paths, no bare tool
+# Runs as root: only root can start a system systemd-run with
+# these properties. replay_heldout.py runs each sensor in its own
+# transient unit with these -p properties (SANDBOX in the script):
+#   -p DynamicUser=yes
+#   -p PrivateNetwork=yes
+#   -p ProtectSystem=strict
+#   -p ProtectHome=yes
+#   -p PrivateTmp=yes
+#   -p NoNewPrivileges=yes
+#   -p CapabilityBoundingSet=
+#   -p RuntimeMaxSec=120
+#   -p BindReadOnlyPaths=SENSOR_DIR:/in
+#   -p InaccessiblePaths=/var/lib/pain-scorer
+[Unit]
+Description=claude-setup pain held-out replay (weekly)
+
+[Service]
+Type=oneshot
+StandardOutput=null
+ExecStart=/usr/bin/python3 -I /opt/claude-setup/modules/pain/heldout/replay_heldout.py --runner systemd-run /var/lib/pain-scorer/heldout/active /opt/claude-setup/modules/pain/sensors
