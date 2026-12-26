@@ -286,6 +286,7 @@ entry to `AGENTS` in `agents_view.py`. Tests: `tests/test_agents_view.py`, `test
 - `serve-comms-app.py`: the web server.
 - `status_page.py`: the hub status page (#1842).
 - `agents_view.py`: the agents page.
+- `scores_view.py`: the scores page (four cards from report.json).
 - `ask_rules.py`: rules for answer buttons.
 - `chat_threads.py`: comment threads.
 - `client_errors.py`: phone error reports.
