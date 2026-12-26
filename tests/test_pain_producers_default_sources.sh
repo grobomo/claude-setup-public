@@ -76,11 +76,12 @@ rm "$h/claude-setup/handoff.md"
 err=$(XDG_STATE_HOME=$h "$P/unsaved-work" 2>&1 >/dev/null); rc=$?
 chk "unsaved no source exit 3" "unsaved rc $rc" $rc = 3
 case $err in "no source: "*) [ "$(echo "$err" | wc -l)" = 1 ] && ok "one stderr line" || bad "lines: $err";; *) bad "stderr: $err";; esac
-for p in unread-attachment; do
+p=unread-attachment
+{
   err=$(env -u PAIN_ATTACHMENTS_CMD PAIN_STATE_DIR=$t/none "$P/$p" 2>&1 >/dev/null); rc=$?
   chk "$p no source exit 3" "$p rc $rc" $rc = 3
   case $err in "no source: "*) [ "$(echo "$err" | wc -l)" = 1 ] && ok "$p one stderr line" || bad "$p lines";; *) bad "$p stderr: $err";; esac
-done
+}
 out=$(PAIN_VERDICTS_CMD='echo {\"verdicts\":[]}' "$P/verdict-invalid"); chk "verdict env used" "verdict env: $out" "$out" = '{"verdicts": []}'
 
 # #3140: verdict-invalid defaults to tools/list-review-verdicts
