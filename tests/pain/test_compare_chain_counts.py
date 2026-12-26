@@ -73,6 +73,30 @@ class T(unittest.TestCase):
                                text=True)
             self.assertEqual(r.returncode, 2, body)
 
+    def seg_dir(self, second_first_seq):
+        d = os.path.join(self.d, "segs")
+        os.mkdir(d)
+        for q in (1, 2, 3):
+            C.append_segment(d, {"seq": q, "merged": 50, "reverted": 5},
+                             limit=3)
+        C.append_segment(d, {"seq": second_first_seq, "merged": 100,
+                             "reverted": 5}, limit=3)
+        with open(self.j, "w") as f:
+            json.dump({"merged": 100, "reverted": 5}, f)
+        return d
+
+    def test_segments_continue(self):
+        d = self.seg_dir(4)
+        r = subprocess.run([CMP, d, self.j], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("merged 100/100", r.stdout)
+
+    def test_segment_seq_restarts(self):
+        d = self.seg_dir(1)
+        r = subprocess.run([CMP, d, self.j], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("expected 4", r.stdout)
+
     def test_usage(self):
         self.assertEqual(subprocess.run([CMP], capture_output=True).returncode, 2)
 

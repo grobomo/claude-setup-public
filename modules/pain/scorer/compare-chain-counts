@@ -2,6 +2,8 @@
 """Compare the chain head's counts with the VPS's own (#3168, part of #1728).
 
 usage: compare-chain-counts COPY COUNTS_JSON
+COPY is one file or a directory of chain-NNNN.log segments (#3215): the
+newest segment's last line is read.
 COUNTS_JSON: file with a JSON object of integers "merged", "reverted".
 For each: ok when abs(head - own) <= max(2, 0.05 * max(head, own)).
 Exit 0: "match merged A/B reverted C/D" (head/own). Exit 1: one line
@@ -41,16 +43,17 @@ def main(argv):
         print("bad COUNTS_JSON: need integer merged and reverted")
         return 2
     path = argv[1]
-    if not os.path.isfile(path):
-        print("copy missing: " + path)
+    err, lines, base = pain_chain.load_copy(path)
+    if err:
+        print(err)
         return 1
-    ok, bad = pain_chain.verify(path)
-    if not ok:
-        print("chain broken at line %d" % bad)
-        return 1
-    lines = pain_chain._lines(path)
     if not lines:
         print("copy empty: " + path)
+        return 1
+    first = json.loads(lines[0]).get("data")
+    s = first.get("seq") if isinstance(first, dict) else None
+    if base and s != base + 1:
+        print("segment starts at seq %r, expected %d" % (s, base + 1))
         return 1
     data = json.loads(lines[-1]).get("data")
     data = data if isinstance(data, dict) else {}
