@@ -163,7 +163,9 @@ def fix_stat(body, stat):
         return "\n".join(lines[:a] + new + lines[b:])
     lone = next((k for k, x in enumerate(lines) if x.strip() == "STAT"), None)
     if lone is not None:  # #3178: a lone STAT line marks the place
-        return "\n".join(lines[:lone] + ["```"] + new + ["```"] + lines[lone + 1:])
+        fenced = lone > 0 and lines[lone - 1].strip().startswith("```")
+        mid = new if fenced else ["```"] + new + ["```"]  # no double fence
+        return "\n".join(lines[:lone] + mid + lines[lone + 1:])
     block = ["## git diff --stat", "", "```"] + new + ["```", ""]
     at = next((k for k, x in enumerate(lines) if re.match(r"\s{0,3}#{1,6}\s+how to test\b", x, re.I)), None)
     if at is None:
