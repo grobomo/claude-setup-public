@@ -1,0 +1,79 @@
+#!/usr/bin/python3 -I
+"""Check a chain.log copy is fresh and gap-free (#3164, part of #1728).
+
+usage: check-chain-fresh COPY
+Exit 0: prints "fresh seq N age M min". Exit 1: prints one line naming
+the first finding: copy missing or empty, broken hash chain, seq not
+previous+1 (from 1), ts missing / bad / earlier than previous, or the
+last ts older than CHAIN_MAX_AGE_MIN minutes (default 120; unset, bad,
+nan, inf, zero or negative gives 120). Exit 2: usage. Read only.
+"""
+import calendar, json, math, os, sys, time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+import pain_chain  # noqa: E402
+
+FMT = "%Y-%m-%dT%H:%M:%SZ"
+
+
+def max_age():
+    try:
+        v = float(os.environ.get("CHAIN_MAX_AGE_MIN", ""))
+    except ValueError:
+        return 120.0
+    return v if math.isfinite(v) and v > 0 else 120.0
+
+
+def parse_ts(ts):
+    if not isinstance(ts, str):
+        return None
+    try:
+        return calendar.timegm(time.strptime(ts, FMT))
+    except ValueError:
+        return None
+
+
+def check(path):
+    """Return (ok, message)."""
+    if not os.path.isfile(path):
+        return False, "copy missing: " + path
+    ok, bad = pain_chain.verify(path)
+    if not ok:
+        return False, "chain broken at line %d" % bad
+    lines = pain_chain._lines(path)
+    if not lines:
+        return False, "copy empty: " + path
+    prev_ts, seq = None, 0
+    for n, line in enumerate(lines, 1):
+        data = json.loads(line).get("data")
+        data = data if isinstance(data, dict) else {}
+        s = data.get("seq")
+        if type(s) is not int or s != seq + 1:
+            return False, "line %d: seq %r, expected %d" % (n, s, seq + 1)
+        seq = s
+        t = parse_ts(data.get("ts"))
+        if t is None:
+            return False, "line %d: ts missing or bad" % n
+        if prev_ts is not None and t < prev_ts:
+            return False, "line %d: ts earlier than previous" % n
+        prev_ts = t
+    age = (time.time() - prev_ts) / 60.0
+    lim = max_age()
+    if age > lim:
+        return False, "stale: seq %d age %d min, limit %g" % (
+            seq, age, lim)
+    return True, "fresh seq %d age %d min" % (seq, max(age, 0))
+
+
+def main(argv):
+    if len(argv) != 2 or argv[1] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 2
+    ok, msg = check(argv[1])
+    print(msg)
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
