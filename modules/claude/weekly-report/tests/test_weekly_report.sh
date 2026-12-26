@@ -42,6 +42,18 @@ run 2026-12-21T18:05:00-06:00
 t "4 18:05: only the major digest" '[ "$(ran)" = "post-major-digest " ]'
 run 2026-12-27T09:01:00-06:00
 t "5 next Sun 09:01 (catch-up): RCA review once, daily jobs once" '[ "$(ran)" = "post-daily-reflection.py post-major-digest post-security-digest.py review-rcas.py run-daily-reflection.py " ]'
+# #3298: major-digest is skipped under replies new; runs under old, shadow, no tool
+mkdir -p "$F/tools"
+for w in new retired old shadow; do
+  printf '#!/bin/sh\n[ "$1 $2" = "is-new replies" ] && { [ %s = new ] || [ %s = retired ]; }\n' $w $w > "$F/tools/cutover"; chmod +x "$F/tools/cutover"
+  date -d 2026-12-21T10:00:00-06:00 +%s > "$T/st/major-digest.last"
+  run 2026-12-21T18:05:00-06:00
+  case $w in new|retired) e="";; *) e="post-major-digest ";; esac
+  t "5b replies $w: major-digest step $([ -z "$e" ] && echo skipped || echo runs)" '[ "$(ran)" = "$e" ]'
+done
+rm "$F/tools/cutover"
+date -d 2026-12-21T10:00:00-06:00 +%s > "$T/st/major-digest.last"; run 2026-12-21T18:05:00-06:00
+t "5c no switch tool reads as old: digest runs" '[ "$(ran)" = "post-major-digest " ]'
 printf '#!/bin/sh\necho post-major-digest >> "$LOG"\nexit 3\n' > "$F/tools/post-major-digest"
 rm "$T/on/post-security-digest"
 run 2026-12-28T08:30:00-06:00; rc=$?
