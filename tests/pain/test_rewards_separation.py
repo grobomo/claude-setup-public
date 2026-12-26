@@ -32,7 +32,9 @@ WHOLE = {p for p, line in ALLOW if line is None}
 LINES = {(p, line) for p, line in ALLOW if line is not None}
 # The writer of predict.* lines (#3102, #3127): only its predict.
 # hits are skipped; a store name there still fails.
-PREDICT_ONLY = {"modules/pain/predict.py"}
+# below_floor.py reads the catalog floor (predict section) for the
+# report (#3154); a store name there still fails.
+PREDICT_ONLY = {"modules/pain/predict.py", "modules/pain/below_floor.py"}
 STORE = re.compile(r"import rewards|PAIN_REWARDS_DIR|pain-rewards")
 
 SCAN_GLOBS = [
