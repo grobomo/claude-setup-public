@@ -5,17 +5,17 @@ Read only, timeout, writes no file. Source: PAIN_ATTACHMENTS_CMD prints
 {"messages": [...], "opened": [...]} (inbound messages with attachment names,
 and what tasks opened). This adds "now" (this host's clock) and "hours"
 (PAIN_ATTACH_HOURS, default 24) when the source has none. PAIN_PRODUCER_TIMEOUT
-(20 s). Env unset -> exit 3 and one stderr line "no source: WHY": no file or command
-in this repo records inbound attachments and what tasks opened (#3112), so
-there is no default to read. Failure or bad shape -> exit 1, no output."""
+(20 s). Env unset -> default tools/list-inbound-attachments (#3141); when it has no
+files to read it exits 3 and this prints one stderr line "no source: WHY" and exits 3 (#3112). Failure or bad shape -> exit 1, no output."""
 import json, os, subprocess, sys, time
 
-c = os.environ.get("PAIN_ATTACHMENTS_CMD")
-if not c:
-    sys.stderr.write("no source: PAIN_ATTACHMENTS_CMD unset and no repo tool records inbound attachments and what tasks opened\n")
-    sys.exit(3)
+HERE = os.path.dirname(os.path.abspath(__file__))
+c = os.environ.get("PAIN_ATTACHMENTS_CMD") or os.path.join(HERE, "..", "..", "..", "tools", "list-inbound-attachments")
 try:
     r = subprocess.run(c, shell=True, capture_output=True, text=True, timeout=float(os.environ.get("PAIN_PRODUCER_TIMEOUT", "20")))
+    if r.returncode == 3:
+        sys.stderr.write("no source: PAIN_ATTACHMENTS_CMD unset and tools/list-inbound-attachments found no inbound-attachments.jsonl or opened-attachments.jsonl\n")
+        sys.exit(3)
     if r.returncode:
         sys.exit(1)
     d = json.loads(r.stdout)

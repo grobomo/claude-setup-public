@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""List inbound attachments and the files tasks opened (#3141, part of #1728).
+Prints {"messages": [{"id", "ts", "attachments": [NAME]}],
+"opened": [{"message": ID, "attachment": NAME}]}: the source for
+PAIN_ATTACHMENTS_CMD of modules/pain/producers/unread-attachment.
+Read only, no network. Reads two JSON-lines files in the state dir
+(PAIN_STATE_DIR, else XDG_STATE_HOME/claude-setup, else ~/.local/state/claude-setup):
+inbound-attachments.jsonl (one message per line) and
+opened-attachments.jsonl (one opened file per line). Env
+PAIN_INBOUND_FILE / PAIN_OPENED_FILE override the paths. Bad lines are skipped.
+Exit 0 ok; 3 neither file exists (no source: nothing writes them yet);
+1 a file is unreadable or the read took longer than PAIN_PRODUCER_TIMEOUT (20 s)."""
+import json, os, signal, sys
+
+def state_dir():
+    d = os.environ.get("PAIN_STATE_DIR")
+    if d:
+        return d
+    x = os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state")
+    return os.path.join(x, "claude-setup")
+
+def read(path, keys):
+    out = []
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(r, dict) and all(k in r for k in keys):
+                out.append(r)
+    return out
+
+def main():
+    sd = state_dir()
+    pm = os.environ.get("PAIN_INBOUND_FILE") or os.path.join(sd, "inbound-attachments.jsonl")
+    po = os.environ.get("PAIN_OPENED_FILE") or os.path.join(sd, "opened-attachments.jsonl")
+    if not os.path.exists(pm) and not os.path.exists(po):
+        sys.stderr.write("no source: %s and %s do not exist\n" % (pm, po))
+        return 3
+    signal.signal(signal.SIGALRM, lambda *a: (_ for _ in ()).throw(TimeoutError()))
+    signal.alarm(int(float(os.environ.get("PAIN_PRODUCER_TIMEOUT", "20"))))
+    try:
+        msgs = read(pm, ("id", "ts", "attachments")) if os.path.exists(pm) else []
+        opened = read(po, ("message", "attachment")) if os.path.exists(po) else []
+    except (OSError, TimeoutError) as e:
+        sys.stderr.write("read failed: %s\n" % e)
+        return 1
+    print(json.dumps({"messages": msgs, "opened": opened}))
+    return 0
+
+sys.exit(main())
