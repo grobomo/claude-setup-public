@@ -59,6 +59,11 @@ MAX_ITEMS = 8   # #3348: the brief and render change together
 DRAFT_TIMEOUT_S = 900  # clock job RuntimeMaxSec is 1500: 60 s+ headroom
 SHORT_TIMEOUT_S = 60   # every other subprocess
 COMMENTS_KEPT = 40
+# Card NR (#3357, #1728): the draft timed out at 900 s on a 536 kB
+# feed (1640 Verify rows, 40 uncut comments). Keep it small.
+FEED_STATUSES = ("Queued", "Now")
+COMMENT_MAX_CHARS = 2000
+FEED_MAX_BYTES = 150000
 SPEAKER = "L4 planner"
 STATE_MAX_AGE_S = 900
 
@@ -262,6 +267,11 @@ def write_feed(path, cards, p0, now):
     parts = ["# Cards of this tick (card rows)"]
     nums = set()
     for c in cards:
+        # Card NR (#3357, #1728): open Queued/Now cards only; adopt is
+        # limited to the returned set, so to these rows too.
+        if (c.get("state") != "OPEN"
+                or c.get("status") not in FEED_STATUSES):
+            continue
         nums.add(c["number"])
         parts.append(f"card #{c['number']} [{c.get('state')}/{c.get('status')}]"
                      f" {','.join(c.get('labels') or [])}: {c.get('title', '')}")
@@ -284,12 +294,33 @@ def write_feed(path, cards, p0, now):
             "PLANNER_COMMENTS_CMD", f"{REPO}/tools/read-card {p0}")))
     except (OSError, RuntimeError, subprocess.TimeoutExpired):
         blocks = []
+    blocks = [cut_block(b) for b in blocks]
     user = [b for b in blocks if "by you" in b][-10:]
-    parts += ["", f"# Newest {COMMENTS_KEPT} comments of #{p0}"]
-    parts += blocks[-COMMENTS_KEPT:]
-    parts += ["", "# Newest user items"] + user
-    write_atomic(path, "\n".join(parts) + "\n")
+    newest = blocks[-COMMENTS_KEPT:]
+
+    def text():
+        return "\n".join(parts + ["", f"# Newest comments of #{p0}"]
+                         + newest + ["", "# Newest user items"]
+                         + user) + "\n"
+    # Card NR (#3357): over the cap, drop the oldest comment blocks
+    # first (cards and '# Feeds' rows count but stay).
+    body = text()
+    while len(body.encode()) > FEED_MAX_BYTES and (newest or user):
+        if len(newest) > 1 or not user:
+            newest.pop(0)
+        else:
+            user.pop(0)
+        body = text()
+    write_atomic(path, body)
+    print(f"feed: {len(body.encode())} bytes")
     return nums
+
+
+def cut_block(b):
+    """Card NR (#3357): one comment block at most COMMENT_MAX_CHARS."""
+    if len(b) <= COMMENT_MAX_CHARS:
+        return b
+    return b[:COMMENT_MAX_CHARS] + f" [cut {len(b) - COMMENT_MAX_CHARS} chars]"
 
 
 def has_private_data(text):
