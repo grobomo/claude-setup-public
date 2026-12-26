@@ -72,7 +72,7 @@ chmod +x "$T/bin/route-prs"
 export ROUTE_PRS_CMD=$T/bin/route-prs
 # #1441: fake rerun-network-flakes; counts calls in flk.log, prints
 # its lines only when flk.say exists (a quiet pass logs nothing)
-printf '#!/bin/sh\necho x >>"%s/flk.log"\n[ -e "%s/flk.say" ] || exit 0\necho "rerun: run 9 b ci (build)"\necho "real: run 8 b ci: unit: boom"\n' "$T" "$T" >"$T/bin/flk"
+printf '#!/bin/sh\necho x >>"%s/flk.log"\necho "$CI_REPO" >"%s/flk.repo"\n[ -e "%s/flk.say" ] || exit 0\necho "rerun: run 9 b ci (build)"\necho "real: run 8 b ci: unit: boom"\n' "$T" "$T" "$T" >"$T/bin/flk"
 chmod +x "$T/bin/flk"; export RERUN_FLAKES_CMD=$T/bin/flk
 export RP_JSON='[{"number":12,"changes":false}]'
 
