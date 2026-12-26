@@ -1,0 +1,50 @@
+#!/bin/bash
+# shellcheck disable=SC2015 # ok/bad return 0: A && ok || bad is safe
+# #3290: install-runner-units.sh renders the drafts with USER
+# replaced, prints the sudo plan, never runs sudo, and refuses
+# a draft without KillMode=process.
+set -u
+S=$(cd "$(dirname "$0")/../.." && pwd)/modules/runner/install-runner-units.sh
+t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+fail=0
+ok() { echo "ok: $1"; }
+bad() { echo "FAIL: $1"; fail=1; }
+me=$(id -un)
+mkdir -p "$t/d" "$t/bin"
+# A fake sudo on PATH proves the script never calls it.
+printf '#!/bin/sh\ntouch %s/sudo-ran\n' "$t" > "$t/bin/sudo"
+chmod +x "$t/bin/sudo"
+cat > "$t/d/runner.service.draft" <<'U'
+[Service]
+User=USER
+Environment=HOME=/home/USER
+WorkingDirectory=/home/USER
+KillMode=process
+ExecStart=/x /home/USER/a USERS
+U
+printf '[Timer]\nOnBootSec=1min\n' > "$t/d/runner.timer.draft"
+o=$(PATH="$t/bin:$PATH" RUNNER_DRAFT_DIR="$t/d" \
+  bash "$S" "$t/out" 2>&1); rc=$?
+[ $rc -eq 0 ] && ok "exit 0" || bad "exit $rc: $o"
+r=$t/out/runner.service
+[ "$(grep -c "$me" "$r")" -eq 4 ] && ok "USER replaced in 4 lines" \
+  || bad "USER not replaced: $(cat "$r")"
+grep -qw USER "$r" && bad "USER left" || ok "no USER left"
+grep -q 'USERS' "$r" && ok "USERS word kept" || bad "USERS changed"
+[ -f "$t/out/runner.timer" ] && ok "timer rendered" || bad "no timer"
+for l in "sudo cp $t/out/runner.service $t/out/runner.timer /etc/systemd/system/" \
+  "sudo systemctl daemon-reload" \
+  "sudo systemctl enable --now runner.timer" \
+  "systemctl show runner.service -p KillMode"; do
+  grep -qxF -- "$l" <<<"$o" || grep -qF -- "Check: $l" <<<"$o" \
+    && ok "plan: $l" || bad "plan missing: $l"
+done
+[ -e "$t/sudo-ran" ] && bad "sudo ran" || ok "sudo never ran"
+# Refuse: no KillMode=process.
+sed -i '/KillMode/d' "$t/d/runner.service.draft"
+o=$(RUNNER_DRAFT_DIR="$t/d" bash "$S" "$t/out2" 2>&1); rc=$?
+[ $rc -eq 1 ] && grep -q 'lacks KillMode=process' <<<"$o" \
+  && ok "refuses without KillMode" || bad "no refuse: rc $rc $o"
+[ -e "$t/out2/runner.service" ] && bad "rendered anyway" \
+  || ok "nothing rendered on refuse"
+[ $fail -eq 0 ] && echo PASS || { echo FAILED; exit 1; }
