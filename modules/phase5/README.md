@@ -25,6 +25,7 @@ Ticks (one pass each, do nothing unless the pair's switch reads `shadow`):
 - `shadow_tick.py`: the replies tick.
 - `replies_new_tick.py`: the replies tick under new: makes hub reply tasks for waiting comment and issue items (card MQ, #3302).
 - `review_tick.py`: the review tick.
+- `review_new_tick.py`: the review tick under new: one hub reviewer task per open worker PR head with CI started (role reviewer, pr, head, due in 60 min, key review-PR-HEAD); a rerun adds none, old and shadow add none (card 3338, #1728). Wrapper: `tools/run-phase5-review-new-tick`.
 - `builds_tick.py`: the builds tick.
 - `planner_tick.py`: the planner tick. A missing, unreadable or over-2-h-old would-file writes one invalid row a day (not a silent skip); every skip line goes to stderr (#3075). The 1-min clock job `phase5-planner-would-file` ([../clock/user-jobs-fast.d](../clock/user-jobs-fast.d/README.md)) makes the would-file, then runs `planner_inputs.py check`.
 - `planner_inputs.py`: makes the two inputs of the planner tick, and the daily "invalid" row when they are unset.

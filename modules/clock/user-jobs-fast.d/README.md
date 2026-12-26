@@ -22,6 +22,7 @@ Each is a 10 s launcher: `modules/phase5/start-clock-job` checks the switch, the
 - `phase5-review-tick`: review_tick.py, every 5 min, switch review, 300 s cap.
 - `phase5-shadow-tick`: tools/run-phase5-shadow-tick (replies), every 5 min, switch replies, 900 s cap.
 - `phase5-replies-new-tick`: tools/run-phase5-replies-new-tick, every 5 min, no shadow gate (the wrapper runs only when switch replies is new or retired), 600 s cap.
+- `phase5-review-new-tick`: tools/run-phase5-review-new-tick, every 5 min, no shadow gate (the wrapper runs only when switch review is new or retired), 300 s cap.
 - `phase5-export-events`: tools/phase5-export-events, every 5 min, no switch gate (the preflight needs its file before the shadow starts), 120 s cap, nice 10.
 
 ## Board follower (#2650)
