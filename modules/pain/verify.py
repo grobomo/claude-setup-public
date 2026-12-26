@@ -51,6 +51,19 @@ INPUT_FILES = {
     "verdict-invalid": [("PAIN_VERDICTS_FILE", "verdict-invalid", 300)],
     "worker-pr-stale": [("PAIN_PRS_FILE", "worker-pr-stale", 300)],
     "worker-unsaved": [("PAIN_JOURNAL_FILE", "worker-unsaved", 300)],
+    # Card ND of #1728: these 4 had no row, so every pass said "would raise".
+    "master-log-health": [("PAIN_MASTER_LOG_HEALTH_FILE", "master-log-health", 300)],
+    "predictor-drift": [("PAIN_PREDICTOR_SCORES_FILE", "predictor-drift-scores", 300)],
+    "detached-job-stale": [("PAIN_DETACHED_JOBS_FILE", "detached-jobs", 300)],
+    "hook-deny-repeat": [("PAIN_HOOK_DENIALS_FILE", "hook-denials", 300)],
+}
+
+# Sensors with no INPUT_FILES row, and why (card ND of #1728). The guard
+# tests/pain/test_sensor_inputs_nd.py fails for a catalog sensor in neither.
+NO_INPUT = {
+    "producer-heartbeat": "reads the writer's own .heartbeat (heartbeat_path), not a producer file",
+    "resource-oom": "reads the live /proc/meminfo (PAIN_MEMINFO_FILE), always set by input_env",
+    "chain-unsealed": "reads rewards/seal.json (PAIN_SEAL_FILE) that scorer/tick.py writes, set by the unit env",
 }
 
 

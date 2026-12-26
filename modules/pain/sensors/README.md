@@ -12,15 +12,15 @@ Each line: file, the kind it checks, what exit 0 means.
 - `chain-unsealed` (chain_unsealed): the pain chain is sealed (append-only flag), or unsealed under 48 h (PAIN_SEAL_FILE = rewards/seal.json from scorer/tick.py).
 - `ci-failing` (ci_failing): no CI job failed on main or a PR.
 - `data-wiped` (data_wiped): the data is still there.
-- `detached-job-stale` (detached_job_stale): no detached clock job has a NAME.last older than 3x its manifest `every` (PAIN_JOBS_DIR, PAIN_STATE_DIR, PAIN_TICK_MIN default 15; exit 2 names the job).
+- `detached-job-stale` (detached_job_stale): no detached clock job has a NAME.last older than 3x its manifest `every` (PAIN_DETACHED_JOBS_FILE from producers/detached-jobs; fallback PAIN_JOBS_DIR, PAIN_STATE_DIR; PAIN_TICK_MIN default 15; exit 2 names the job).
 - `duplicate-post` (duplicate_post): no duplicate post.
 - `guard-refused` (guard_refused): no refusal is left standing.
-- `hook-deny-repeat` (hook_deny_repeat): no task is stuck on a repeated hook denial.
+- `hook-deny-repeat` (hook_deny_repeat): no task is stuck on a repeated hook denial (PAIN_HOOK_DENIALS_FILE from producers/hook-denials).
 - `idle-with-work` (idle_with_work): no worker slot is idle while work is queued.
 - `main-red` (main_red): the newest completed run on main did not fail.
-- `master-log-health` (master_log_health): master log seq has no gap and the spool is drained (MASTER_LOG_DIR).
+- `master-log-health` (master_log_health): master log seq has no gap and the spool is drained (PAIN_MASTER_LOG_HEALTH_FILE from producers/master-log; fallback MASTER_LOG_DIR).
 - `past-due` (past_due): no pending hub deadline is past due.
-- `predictor-drift` (predictor_drift): the merged-PR predictor beat the naive guess on at least one of the last `days` scored days, or under `min_scored` days are scored (MASTER_LOG_DIR; limits in catalog `predictor_drift`).
+- `predictor-drift` (predictor_drift): the merged-PR predictor beat the naive guess on at least one of the last `days` scored days, or under `min_scored` days are scored (PAIN_PREDICTOR_SCORES_FILE from producers/master-log; fallback MASTER_LOG_DIR; limits in catalog `predictor_drift`).
 - `producer-heartbeat` (producer_stale): the inputs writer touched its heartbeat recently (exit 2 = too old).
 - `resource-oom` (resource_oom): the host has enough free memory.
 - `session-overrun` (session_overrun): no claude process is older than the limit.
@@ -39,7 +39,7 @@ Each line: file, the kind it checks, what exit 0 means.
 1. Name it with lowercase letters, digits and hyphens only: verify.py runs only `^[a-z0-9-]+$`.
 2. Copy a sensor (for example `main-red`): read the input from a `PAIN_*_FILE` env var, exit 0 when the pain is gone, 1 on pain or bad input. Make it executable.
 3. Set the kind's `sensor` in `../catalog.json`. `tests/pain/test_sensor_pairing.py` fails for a file no kind names.
-4. If it needs a new input, add a producer in `../producers/` and its row in `INPUT_FILES` in verify.py.
+4. If it needs a new input, add a producer in `../producers/`, its row in `INPUT_FILES` in verify.py and in `TABLE` in tools/fill-pain-inputs (same max age). A sensor with no producer file goes on `NO_INPUT` in verify.py with a reason; `tests/pain/test_sensor_inputs_nd.py` fails for a sensor on neither (card ND of #1728).
 5. Add a test to `tests/pain/test_sensors.py`.
 
 ## First steps

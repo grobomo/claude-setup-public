@@ -17,10 +17,13 @@ Each line: file (pain kind it feeds): source; when (max age); output file under 
 - `bad-post` (bad_post): comment bodies from `gh api` issue comments, cut to the text the sensor matches; every 5 min; `bad-post` (`PAIN_COMMENTS_FILE`).
 - `ci-failing` (ci_failing): `gh run list`, all workflows and branches; every 5 min; `ci-failing` (`PAIN_CI_RUNS_FILE`).
 - `data-wiped-baseline` (data_wiped): file and byte counts of `PAIN_DATA_DIR`, never below the last baseline; every 24 h; `data-wiped-baseline` (`PAIN_BASELINE_FILE`).
+- `detached-jobs` (detached_job_stale, card ND of #1728): `PAIN_JOBS_DIR` manifests (default `modules/clock/user-jobs-fast.d`) and their `NAME.last` mtimes in `PAIN_STATE_DIR` or `CLOCK_STATE_DIR` (both unset: exit 3); every 5 min; `detached-jobs` (`PAIN_DETACHED_JOBS_FILE`).
 - `duplicate-post` (duplicate_post): claude replies from issue comments, body as a sha256; every 5 min; `duplicate-post` (`PAIN_POSTS_FILE`).
 - `guard-refused` (guard_refused): the claim gate log `flow-claims.jsonl` in the state dir; every 5 min; `guard-refused` (`PAIN_GUARD_FILE`).
+- `hook-denials` (hook_deny_repeat, card ND of #1728): the JSON file `PAIN_HOOK_DENIALS_SRC` (the Phase 4 hook counter is not built, so unset: exit 3); every 5 min; `hook-denials` (`PAIN_HOOK_DENIALS_FILE`).
 - `idle-with-work` (idle_with_work): the router tick log `router-worker-ticks.jsonl`; every 2 min; `idle-with-work` (`PAIN_IDLE_FILE`).
 - `main-red` (main_red): `gh run list --branch main`; every 5 min; `main-red` (`PAIN_MAIN_RUNS_FILE`).
+- `master-log` (master_log_health, predictor_drift; card ND of #1728): `master.jsonl.1`, `master.jsonl` and `spool.jsonl` in `MASTER_LOG_DIR` (default the tools/master-log folder; none: exit 3), as seq runs, spool size and mtime, and the first `score.merged_prs` mase per day, one object the writer splits; every 5 min; `master-log-health` (`PAIN_MASTER_LOG_HEALTH_FILE`) and `predictor-drift-scores` (`PAIN_PREDICTOR_SCORES_FILE`).
 - `past-due` (past_due): `tools/deadline` list, as a hub `GET /deadlines` body; every 10 min; `past-due` (`PAIN_DEADLINES_FILE`).
 - `session-overrun` (session_overrun): claude lines of `ps -eo pid=,etimes=,comm=`; every 2 min; `session-overrun` (`PAIN_PS_FILE`).
 - `state-mismatch` (state_mismatch): board and hub task status (env unset: the repo tools `tools/print-hub-tasks`, `tools/board cards-json`, `tools/list-status-block-cards`, #3157; a set variable wins; a missing default tool: exit 3, #3112), one JSON object the writer splits; every 5 min; `state-mismatch-board` (`PAIN_BOARD_FILE`) and `state-mismatch-hub-tasks` (`PAIN_HUB_TASKS_FILE`).
@@ -34,4 +37,4 @@ Each line: file (pain kind it feeds): source; when (max age); output file under 
 - `_comments.py`: not a producer. Shared filter of `bad-post` and `duplicate-post`, so full comment bodies never leave the script.
 - `README.md`: this page.
 
-Tests: tests/test_pain_producers_*.sh (gh, host, board, runs, default sources, unsaved/wiped), tests/test_fill_pain_inputs.sh, tests/test_pain_inputs_e2e.sh.
+Tests: tests/test_pain_producers_*.sh (gh, host, board, runs, default sources, unsaved/wiped), tests/test_fill_pain_inputs.sh, tests/test_pain_inputs_e2e.sh, tests/pain/test_sensor_inputs_nd.py (the 4 card ND producers).
