@@ -14,6 +14,8 @@ Sources, each one replaceable command (env, run without a shell):
   cards     PLANNER_FEED_CARDS_CMD  board cards JSON; open Queued cards
             with no p0-of- label -> card-N. Dropped: blocked, manager
             (labels) and Waiting on user, Pending approval, Verify.
+            A manager card with a role: label stays (#3356): role
+            cards are the feed's work.
   units     PLANNER_FEED_UNITS_CMD  journal lines "U: Failed with
             result" from the last 24 h -> unit-U, with a count
   pain      PLANNER_FEED_PAIN_CMD   "would raise NAME" -> pain-NAME and
@@ -43,6 +45,8 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 DAY = 86400
 DROP_LABELS = {"blocked", "manager"}
+# Card NQ (#3356, #1728): file-role-cards.py labels role cards manager;
+# a "role:" label keeps the card (blocked and the statuses still drop it).
 DROP_STATUS = {"Waiting on user", "Pending approval", "Verify"}
 
 DEFAULTS = {
@@ -87,12 +91,19 @@ def src_plan(_):
     return out
 
 
+def drops(labels):
+    if "blocked" in labels:
+        return True
+    return "manager" in labels and not any(
+        lb.startswith("role:") for lb in labels)
+
+
 def src_cards(_):
     out = []
     for c in json.loads(run("CARDS")):
         labels = set(c.get("labels") or [])
         if (c.get("state") != "OPEN" or c.get("status") != "Queued"
-                or c.get("status") in DROP_STATUS or labels & DROP_LABELS
+                or c.get("status") in DROP_STATUS or drops(labels)
                 or any(lb.startswith("p0-of-") for lb in labels)):
             continue
         out.append(row("card-%d" % c["number"], "card", c.get("title") or "",

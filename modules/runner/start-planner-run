@@ -13,8 +13,9 @@ One tick:
    heartbeat, or one older than 15 min: any supply means not starved;
  2 at most one post per 30 min (STATE_DIR/planner-last-post);
  3 writes the feed file STATE_DIR/planner-feed.md (#3348): the card
-   rows of this tick, collect-planner-feeds output (PLANNER_FEEDS_CMD;
-   missing or failing: "feeds: none"), the newest 40 comments of #N
+   rows of this tick, the rows of the file whose path
+   collect-planner-feeds prints (PLANNER_FEEDS_CMD, #3356; missing,
+   failing or unreadable: "feeds: none"), the newest 40 comments of #N
    (PLANNER_COMMENTS_CMD) and the newest user items (comments with a
    user reaction). NEED = standby + SPLIT_SPARE - supply, 1..8;
  4 runs the planner (PLANNER_DRAFT_CMD; it prints a JSON list of items
@@ -265,8 +266,13 @@ def write_feed(path, cards, p0, now):
         parts.append(f"card #{c['number']} [{c.get('state')}/{c.get('status')}]"
                      f" {','.join(c.get('labels') or [])}: {c.get('title', '')}")
     try:
-        feeds = run(env("PLANNER_FEEDS_CMD",
-                        f"{HERE}/collect-planner-feeds"))
+        # Card NQ (#3356, #1728): the collector prints a file path; the
+        # model cannot read it outside its --add-dir folders, so the
+        # rows go in, not the path.
+        fpath = run(env("PLANNER_FEEDS_CMD",
+                        f"{HERE}/collect-planner-feeds")).strip()
+        with open(fpath, errors="replace") as fh:
+            feeds = fh.read()
         print("feeds: ok")
     except (OSError, RuntimeError, subprocess.TimeoutExpired):
         feeds = ""

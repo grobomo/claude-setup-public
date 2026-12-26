@@ -285,7 +285,8 @@ class T(unittest.TestCase):
         self.assertEqual(self.rows(), [])
 
     def test_feed_file_has_cards_feeds_and_comments(self):
-        feeds = self.write("feeds", "#!/bin/sh\necho FEED-LINE\n")
+        rows = self.write("rows.jsonl", '{"key": "card-77"}\n')
+        feeds = self.write("feeds", "#!/bin/sh\necho " + rows + "\n")
         os.chmod(feeds, 0o755)
         self.env["PLANNER_FEEDS_CMD"] = feeds
         cm = "\n".join(f"\n[comment by x]\nc{i}" for i in range(50))
@@ -294,7 +295,8 @@ class T(unittest.TestCase):
         self.assertIn("feeds: ok", r.stdout)
         f = open(os.path.join(self.d, "st", "planner-feed.md")).read()
         self.assertIn("card #2300", f)
-        self.assertIn("FEED-LINE", f)
+        self.assertIn('"key": "card-77"', f)
+        self.assertNotIn(rows, f)   # rows, not the path
         self.assertIn("c49", f)
         self.assertNotIn("\nc9\n", f)   # only the newest 40 stay
         self.assertIn("holds the feed file", self.posted())
