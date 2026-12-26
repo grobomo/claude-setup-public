@@ -4,6 +4,7 @@
  "storm": {"threshold": 5, "window_min": 10},
  "predict": {"merged_prs": {"floor": 1, "spread_lo": 0.5, "spread_hi": 10}},
  "predictor_drift": {"limit": 1.0, "days": 3, "min_scored": 14},
+ "limit_bounds": {"ci_failing": {"min": 1, "max": 5}, "hook_deny_repeat": {"min": 2, "max": 10}},
  "unknown_kind": {"owner": "manager", "runbook": "diagnose-only"},
  "runbooks": ["retry-task", "restart-unit", "resync-from-hub", "requeue-review", "freeze-merges", "restore-handoff", "slow-down", "diagnose-only"],
  "kinds": {
