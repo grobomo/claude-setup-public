@@ -29,4 +29,18 @@ echo "cat $S.steps" > "$T/tests/test_queue_1234_steps.sh"
 echo 'cat wiki/queue/12.steps' > "$T/tests/test_short.sh"
 out=$(env D="$T" bash "$D/tests/test_no_orphan_tests.sh" 2>&1)
 if grep -q "steps reader: tests/test_other.sh" <<<"$out" && ! grep -q "steps reader: tests/test_queue_1234_steps.sh" <<<"$out" && ! grep -q "steps reader: tests/test_short.sh" <<<"$out"; then echo "ok   steps reader caught, own test and short number allowed"; else echo "FAIL steps reader rule: $out"; fail=1; fi
+# #3235: subfolder tests are checked too
+mkdir -p "$T/tests/sub"; echo > "$T/tests/sub/test_new.sh"
+echo > "$T/tests/sub/test_loop.py"
+echo 'python3 tests/sub/test_loop.py' > "$T/tests/test_run.sh"
+echo 'cat '"$S"'.steps' > "$T/tests/sub/test_reader.sh"
+out=$(env D="$T" bash "$D/tests/test_no_orphan_tests.sh" 2>&1)
+c() { if grep -q "$2" <<<"$out"; then g=yes; else g=no; fi
+  if [ "$g" = "$1" ]; then echo "ok   $3"; else echo "FAIL $3: $out"; fail=1; fi; }
+c yes "orphan test: tests/sub/test_new.sh" "subfolder orphan caught"
+c no "orphan test: tests/sub/test_loop.py" "named by top-level test, folder and stem"
+c yes "steps reader: tests/sub/test_reader.sh" "subfolder steps reader caught"
+echo 'python3 tests/sub/test_loop_two.py' > "$T/tests/test_run.sh"
+out=$(env D="$T" bash "$D/tests/test_no_orphan_tests.sh" 2>&1)
+c yes "orphan test: tests/sub/test_loop.py" "test_loop_two does not name test_loop"
 exit $fail
