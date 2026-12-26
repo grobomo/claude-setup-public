@@ -5,7 +5,10 @@ send-heartbeat.timer	keep	deadman
 watchdog.timer	keep	watchdog
 claude-merge-sweep.timer	keep	merger
 deploy-main.timer	keep	deployer
-ci-health.timer	keep	ci
+# folded into clock user-jobs.d (#2586)
+ci-health.timer	fold	clock
+# its own locked user on main (decision 0222)
+pain-scorer.timer	keep	pain-scorer
 gh-limit-alert.timer	fold	cleanups
 clean-own-tmp.timer	fold	clock
 claude-usage-report.timer	fold	weekly-report

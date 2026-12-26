@@ -51,6 +51,7 @@ t "real tree: deadman-check and restore-preflight are keep on vps" '[ "$("$I" --
 # Ratchet on the real tree (#1986): X2 limit 12 reached; it must not grow.
 t "real tree keeps at most 12 timers" '[ "$("$I" --count)" -le 12 ]'
 t "clean-own-tmp is marked fold (its unit files are gone, #2545)" 'grep -qx "clean-own-tmp.timer.fold.clock" "$D/wiki/inventory/timers.tsv"'
+t "ci-health is marked fold, owner clock (#2586)" 'grep -qx "ci-health.timer.fold.clock" "$D/wiki/inventory/timers.tsv"'
 t "real tree: every timer is marked" '"$I" --strict >/dev/null 2>&1'
 t "real tree: folded hosts still have OnFailure=" 'for u in modules/monitoring/ssh-login-alert/login-alerts modules/monitoring/security-checks/security-checks modules/monitoring/cleanups/cleanups modules/claude/weekly-report/weekly-report; do grep -q "^OnFailure=" "$D/$u.service" || exit 1; done'
 t "real listing runs" '"$I" >/dev/null 2>&1'
