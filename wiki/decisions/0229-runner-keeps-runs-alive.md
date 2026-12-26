@@ -53,7 +53,7 @@ Community opinion, not official docs. Reddit could not be checked (no access, ru
 - Unix.SE, "systemd service runs without exiting" (score 54, answer score 104): https://unix.stackexchange.com/questions/308311/systemd-service-runs-without-exiting . The top answer says oneshot is for "a short-lived process that is expected to exit" and a long-running process fits Type=simple. This backs option (b) and the cost of (a): a oneshot is not meant to hold long jobs. It does not decide between them.
 - systemd-run man page, the transient unit route: https://www.freedesktop.org/software/systemd/man/260/systemd-run.html
 - A Nix user describes using systemd-run to queue long processes (informal): https://gist.github.com/djanatyn/fa32a7e5527f26f698284c71e94debc2
-- GitHub issue, a timer-driven oneshot killed detached children and KillMode=process fixed it (same finding as option (a)): https://github.com/coleam00/ai-software-factory/issues/59
+- GitHub issue, a timer-driven oneshot killed detached children and KillMode=process fixed it (same finding as option (a)) (repo coleam00/ai-software-factory, issue 59)
 - GitHub search for an existing dispatcher built on systemd-run found no matching project, only man pages and gists. Nothing was adopted.
 
 ## Revisit
