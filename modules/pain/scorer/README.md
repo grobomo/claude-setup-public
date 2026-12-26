@@ -9,7 +9,7 @@ First step of the pain scorer. No root, no timer.
 - `score_predict.py`: once a day writes one `score.merged_prs` master-log line holding the `predict_error.mase` value; the first `predict.merged_prs` line per day counts, a later one is ignored (#3125). Test: `python3 -I tests/pain/test_score_predict.py`
 
 - `tick.py`: one tick (#3124). Counts merged PRs of `--repo OWNER/NAME` (else env `PAIN_SCORER_REPO`) via the search API (`total_count`; reverts = merged titles starting with Revert; token from `$CREDENTIALS_DIRECTORY/pain-scorer-github` into `GH_TOKEN`), or from `--prs FILE` and appends one chain line `{seq, merged, reverted, ts}` to `chain.log` in `--state DIR` (default `/var/lib/pain-scorer`). Exit 1 and no append if the chain fails `verify`; exit 2 if no repo (and no `--prs`) or no PR list. Test: `python3 -I tests/pain/test_pain_scorer_tick.py`
-- `receive-chain-line COPY < LINE`: VPS side (#3149). Appends the line to the copy only if it is a JSON object whose `prev` is the copy's head; else exit 1 and the copy is untouched (wrong prev, repeat, non-JSON, broken copy). Exit 2 on usage. Test: `python3 -I tests/pain/test_receive_chain_line.py`
+- `receive-chain-line`: usage `receive-chain-line COPY < LINE`. VPS side (#3149). Appends the line to the copy only if it is a JSON object whose `prev` is the copy's head; else exit 1 and the copy is untouched (wrong prev, repeat, non-JSON, broken copy). Exit 2 on usage. Test: `python3 -I tests/pain/test_receive_chain_line.py`
 
 Test: `python3 -I tests/pain/test_pain_scorer_chain.py`
 
