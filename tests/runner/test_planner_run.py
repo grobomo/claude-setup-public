@@ -299,7 +299,7 @@ class T(unittest.TestCase):
         self.assertNotIn(rows, f)   # rows, not the path
         self.assertIn("c49", f)
         self.assertNotIn("\nc9\n", f)   # only the newest 40 stay
-        self.assertIn("holds the feed file", self.posted())
+        self.assertNotIn("holds the feed file", self.posted())  # #3360
 
     def test_missing_feeds_cmd_logs_none_and_goes_on(self):
         self.env["PLANNER_FEEDS_CMD"] = "/nonexistent/collect-planner-feeds"

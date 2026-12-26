@@ -187,8 +187,11 @@ def evidence_part(starved_line, text, feed_path=""):
                     f.write(g.read())
     except OSError:
         return ""
-    note = " (holds the feed file planner-feed.md)" if feed_path else ""
-    return f"\nEvidence:\n1. {path}{note}\n"
+    # #3360 (part of #1728), decision 0069: the entry is the bare kept
+    # path. Any word after it counts as one more entry and the claim
+    # gate refuses the post. The kept file's '--- feed file ---' line
+    # says it holds the feed.
+    return f"\nEvidence:\n1. {path}\n"
 
 
 def memory_dir():
