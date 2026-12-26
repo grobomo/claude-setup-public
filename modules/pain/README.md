@@ -208,6 +208,7 @@ Producers (`producers/NAME`, see the section above): `producers/_comments.py` is
 
 Sensors (`sensors/NAME`, exit 0 = pain gone; the first six are described above):
 - `sensors/README.md`: the sensor contract (read-only, one input file, exit 0 = pain gone).
+- `sensors/detached-job-stale`: no detached clock job has a NAME.last older than 3x its manifest every (#3311).
 - `sensors/chain-unsealed`: the pain chain is sealed, or unsealed under 48 h (reads PAIN_SEAL_FILE = rewards/seal.json from `scorer/tick.py`).
 - `sensors/bad-post`: no bad post left.
 - `sensors/ci-failing`: no failing CI run.
