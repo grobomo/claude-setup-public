@@ -163,4 +163,20 @@ out=$("$RM" --file "$T/m3.txt" -- sh -c "echo x >> $T/count; $chk"); rc=$?
 out=$("$RM" --file "$T/m3.txt" -- false 2>&1); rc=$?
 [ $rc = 2 ] && echo "$out" | grep -q '^ERROR: tests fail' \
   && ok "--file failing baseline -> rc 2" || no "--file base ($rc: $out)"
+# #3173: a bad first row is one ERROR row; the run goes on
+for bad in 'f.txt\tzzz\ty' 'nofile.txt\ta=1\ta=9'; do
+  printf '%b\nf.txt\ta=1\ta=9\n' "$bad" > "$T/m4.txt"
+  : > "$T/count"
+  out=$("$RM" --file "$T/m4.txt" -- sh -c "echo x >> $T/count; $chk" 2>&1); rc=$?
+  [ $rc = 2 ] && echo "$out" | grep -q '^ERROR ' \
+    && echo "$out" | grep -q '^CAUGHT ' \
+    && echo "$out" | grep -qx 'caught 1, missed 0, error 1' \
+    && [ "$(wc -l < "$T/count")" = 2 ] \
+    && ok "--file bad row 1 ($bad) -> ERROR, run goes on" \
+    || no "--file bad row 1 ($bad: $rc, $(wc -l < "$T/count") runs: $out)"
+done
+: > "$T/count"
+out=$("$RM" f.txt 'zzz' 'y' -- sh -c "echo x >> $T/count" 2>&1); rc=$?
+[ $rc = 2 ] && [ ! -s "$T/count" ] \
+  && ok "single bad OLD -> rc 2, no baseline" || no "single bad OLD ($rc: $out)"
 exit $fail
