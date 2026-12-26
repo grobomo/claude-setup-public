@@ -91,6 +91,11 @@ def set_word(pair, word, state=None, sock=None):
     os.rename(tmp, os.path.join(d, pair))
     entry = {"task": "cutover:" + pair, "type": "cutover",
              "body": {"pair": pair, "from": prev, "to": word, "at": int(time.time())}}
+    return _deliver(d, entry, sock)
+
+
+def _deliver(d, entry, sock=None):
+    """Send ENTRY to the hub, spooled lines first; "journal" or "spool" (see set_word)."""
     sock = sock or os.environ.get("CUTOVER_HUB_SOCKET") or client_env.socket_path()
     path = os.path.join(d, SPOOL)
     tried = not os.path.exists(path)  # no spool: nothing to send first
@@ -137,6 +142,13 @@ def guard(pair, who, what, state=None):
                                           "break-glass" if ok else "skipped"))
     except OSError:
         pass
+    if ok:  # #3304: the hub journal holds every break-glass use
+        try:
+            _deliver(_dir(state), {"task": "cutover:" + pair, "type": "break_glass",
+                                   "body": {"pair": pair, "who": who, "what": what,
+                                            "at": int(time.time())}})
+        except OSError:
+            pass
     return ok
 
 
