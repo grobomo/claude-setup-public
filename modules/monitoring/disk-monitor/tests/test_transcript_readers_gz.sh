@@ -11,7 +11,7 @@ u() { printf '{"timestamp":"%s","message":{"id":"%s","model":"claude-sonnet-5-5"
 mkdir -p "$T/plain/proj" "$T/gz/proj" "$T/o1" "$T/o2"
 { u 2026-12-01T10:00:00Z a 2000000; u 2026-12-01T11:00:00Z b 3000000; } > "$T/plain/proj/s1.jsonl"
 cp "$T/plain/proj/s1.jsonl" "$T/gz/proj/s1.jsonl"; gzip "$T/gz/proj/s1.jsonl"
-export TZ=UTC SECRETARY_DB=$T/q.db USAGE_ALERT_STATE=$T/st.json CLAUDE_USAGE_CSV=$T/u.csv
+export USAGE_CACHE=$T/rows.json TZ=UTC SECRETARY_DB=$T/q.db USAGE_ALERT_STATE=$T/st.json CLAUDE_USAGE_CSV=$T/u.csv
 echo "1796600000,5,40.0,1796778000" > "$T/u.csv"
 
 CLAUDE_PROJECTS=$T/plain python3 -I "$R/modules/claude/usage/report-claude-usage.py" "$T/o1" >/dev/null 2>&1
