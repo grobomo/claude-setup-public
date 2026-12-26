@@ -30,7 +30,9 @@ def card(n, status="Queued", labels=(), state="OPEN"):
 CARDS = [card(10), card(11, labels=["p0-of-1728"]),
          card(12, labels=["blocked"]), card(13, labels=["manager"]),
          card(14, status="Waiting on user"), card(15, status="Pending approval"),
-         card(16, status="Verify"), card(17, state="CLOSED"), card(18, "Now")]
+         card(16, status="Verify"), card(17, state="CLOSED"), card(18, "Now"),
+         card(19, labels=["manager", "role:ux"]),
+         card(20, labels=["manager", "role:ux", "blocked"])]
 PLAN = "# Master\n### 6.1 Hub (R3)\ntext\n### 6.4 Pain (R6)\n"
 UNITS = ("backup.service: Failed with result 'exit-code'.\n"
          "other line\n"
@@ -90,7 +92,7 @@ class T(unittest.TestCase):
                        capture_output=True)
         subprocess.run([DELEGATE, "look at backups"], env=self.env, check=True,
                        capture_output=True)
-        want = sorted(["plan-6.1", "plan-6.4", "card-10",
+        want = sorted(["plan-6.1", "plan-6.4", "card-10", "card-19",
                        "unit-backup.service", "unit-clock-x.service",
                        "pain-ci-failing", "case-disk-full", "ci-tests",
                        "dl-4282a8a2"])
@@ -101,7 +103,7 @@ class T(unittest.TestCase):
 
     def test_drops_held_cards(self):
         cards = [k for k in self.keys() if k.startswith("card-")]
-        self.assertEqual(cards, ["card-10"])
+        self.assertEqual(cards, ["card-10", "card-19"])
 
     def test_cooldown_2h_dropped_25h_back(self):
         self.titles([{"title": "Fix unit-backup.service flaps",
