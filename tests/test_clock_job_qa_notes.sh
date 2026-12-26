@@ -28,6 +28,7 @@ chk "job runs the tool with --hourly and the budget" \
 chk "run while locked does not run the tool" \
   "(flock -n 9 || exit 1; HOME='$T/home' '$T/modules/clock/user-jobs.d/qa-notes'; true) 9>'$T/home/.cache/qa-notes.lock' && [ \"\$(wc -l <'$T/calls')\" = 1 ]"
 # replies switch (#3297): stub cutover; new skips, old/shadow/none run
+# shellcheck disable=SC2016
 printf '#!/bin/bash\n[ "$1 $2" = "is-new replies" ] && [ "$(cat "%s/sw" 2>/dev/null)" = new ]\n' "$T" >"$T/cut"; chmod +x "$T/cut"
 run() { : >"$T/calls"; CUTOVER_CMD="$T/cut" HOME="$T/home" "$T/modules/clock/user-jobs.d/qa-notes" >"$T/out"; }
 echo new >"$T/sw"
