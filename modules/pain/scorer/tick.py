@@ -99,14 +99,23 @@ def publish(rewards, data):
 
 def tick(state, counts, rewards=None, heldout=DEFAULT_HELDOUT):
     """Append one line; return (exit_code, message)."""
-    chain = os.path.join(state, "chain.log")
-    ok, bad = pain_chain.verify(chain)
+    # #3323 (C1, part of #1728): chain-NNNN.log segments; an old single
+    # chain.log is renamed once (same lines, hashes stay valid).
+    old = os.path.join(state, "chain.log")
+    if not pain_chain.segments(state) and os.path.isfile(old):
+        os.rename(old, os.path.join(state, pain_chain.seg_name(1)))
+    ok, bad = pain_chain.verify_dir(state)
     if not ok:
-        return 1, "chain broken at line %d: nothing appended" % bad
-    seq = len(pain_chain._lines(chain)) + 1
+        return 1, "chain broken at segment %d line %d: nothing appended" % bad
+    seq = 1  # last data.seq of the newest non-empty segment, plus 1
+    for n in reversed(pain_chain.segments(state)):
+        ls = pain_chain._lines(os.path.join(state, pain_chain.seg_name(n)))
+        if ls:
+            seq = json.loads(ls[-1])["data"]["seq"] + 1
+            break
     data = dict(counts, seq=seq,
                 ts=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
-    line = pain_chain.append(chain, data)
+    line = pain_chain.append_segment(state, data)
     msg = "seq %d merged %d" % (seq, data["merged"])
     if rewards:
         try:

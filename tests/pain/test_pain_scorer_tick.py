@@ -20,7 +20,7 @@ class T(unittest.TestCase):
         self.d = td.name
         self.prs = os.path.join(self.d, "prs.json")
         json.dump(PRS, open(self.prs, "w"))
-        self.chain = os.path.join(self.d, "chain.log")
+        self.chain = os.path.join(self.d, "chain-0001.log")
 
     def run_tick(self):
         return subprocess.run([sys.executable, "-I", TICK, "--state", self.d,
@@ -77,6 +77,60 @@ class T(unittest.TestCase):
         self.assertFalse(os.path.exists(self.chain))
 
 
+class Seg(T):
+    """Segments (#3323, part of #1728)."""
+    VERIFY = os.path.join(HERE, "..", "..", "tools", "verify-pain-chain")
+
+    def test_old_chain_log_renamed(self):
+        old = os.path.join(self.d, "chain.log")
+        C.append(old, {"seq": 1, "merged": 1, "reverted": 0, "ts": "t"})
+        first = open(old).read()
+        self.assertEqual(self.run_tick().returncode, 0)
+        self.assertFalse(os.path.exists(old))
+        self.assertEqual(os.listdir(self.d).count("chain-0001.log"), 1)
+        t = open(self.chain).read()
+        self.assertTrue(t.startswith(first))
+        self.assertEqual([l["data"]["seq"] for l in self.lines()], [1, 2])
+        r = subprocess.run([sys.executable, "-I", self.VERIFY, self.d],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_fresh_dir(self):
+        self.assertEqual(self.run_tick().returncode, 0)
+        self.assertEqual(self.lines()[0]["data"]["seq"], 1)
+
+    def test_full_segment_rotates(self):
+        self.run_tick(); self.run_tick()
+        keep = C.SEG_LIMIT
+        C.SEG_LIMIT = 2
+        self.addCleanup(setattr, C, "SEG_LIMIT", keep)
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("tk", TICK)
+        tk = importlib.util.module_from_spec(spec); spec.loader.exec_module(tk)
+        orig = C.append_segment
+        tk.pain_chain.append_segment = lambda d, x: orig(d, x, limit=2)
+        code, _ = tk.tick(self.d, {"merged": 2, "reverted": 1})
+        self.assertEqual(code, 0)
+        last1 = open(self.chain).read().splitlines()[-1]
+        l = json.loads(open(os.path.join(self.d, "chain-0002.log")).readline())
+        self.assertEqual(l["prev"], C._hash(last1))
+        self.assertEqual((l["data"]["seq"], l["data"]["segment"]), (3, 2))
+        code, _ = tk.tick(self.d, {"merged": 2, "reverted": 1})
+        ls = open(os.path.join(self.d, "chain-0002.log")).read().splitlines()
+        self.assertEqual(json.loads(ls[-1])["data"]["seq"], 4)
+        self.assertEqual(C.verify_dir(self.d), (True, None))
+
+    def test_edit_in_full_segment_refused(self):
+        self.run_tick(); self.run_tick()
+        t = open(self.chain).read().replace('"merged":2', '"merged":9', 1)
+        open(self.chain, "w").write(t)
+        r = self.run_tick()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("chain broken at segment 1 line 2: nothing appended",
+                      r.stderr)
+        self.assertEqual(open(self.chain).read(), t)
+
+
 class R(T):
     """--rewards DIR (#3187): score.json by temp file and rename."""
     def setUp(self):
@@ -120,7 +174,7 @@ class P(unittest.TestCase):
         self.d = td.name
         self.prs = os.path.join(self.d, "prs.json")
         json.dump(PRS, open(self.prs, "w"))
-        self.chain = os.path.join(self.d, "chain.log")
+        self.chain = os.path.join(self.d, "chain-0001.log")
         self.got = os.path.join(self.d, "got")
 
     def fake(self, body):
@@ -200,7 +254,7 @@ class G(unittest.TestCase):
         self.log = os.path.join(self.d, "log")
         self.cred = os.path.join(self.d, "cred"); os.mkdir(self.cred)
         self.env = {"PATH": bd + ":/usr/bin:/bin", "FAKE_LOG": self.log}
-        self.chain = os.path.join(self.d, "chain.log")
+        self.chain = os.path.join(self.d, "chain-0001.log")
 
     def run_tick(self, *args, env=None):
         e = dict(self.env, **(env or {}))

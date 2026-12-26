@@ -14,7 +14,7 @@ mkdir "$D/s" "$D/c"
 fail() { echo "FAIL $1"; exit 1; }
 run() { python3 -I $T --state "$D/s" --prs "$1" \
   --canary "$D/c" --canary-token "$2" >/dev/null 2>&1; }
-lines() { wc -l < "$D/s/chain.log"; }
+lines() { wc -l < "$D/s/chain-0001.log"; }
 run "$D/clean.json" "$D/tok" || fail "tick clean"
 grep -qx 'no canary token in 1 PRs' "$D/c/scan.txt" || fail clean
 [ "$(stat -c %a "$D/c/scan.txt")" = 644 ] || fail mode
