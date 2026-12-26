@@ -90,6 +90,23 @@ class Drift(unittest.TestCase):
         late = [line("score.merged_prs", i, "mase=9") for i in range(n)]
         self.assertEqual(self.run_s(self.scored([0.5] * n) + late), (0, ""))
 
+    def gapped(self, mid):
+        # newest 3 scored days are every second day (gaps between them)
+        n, k = LIM["min_scored"], LIM["days"]
+        old = self.scored([0.5] * (n - k))
+        hi = LIM["limit"] + 0.5
+        new = [line("score.merged_prs", n + 2 * j, "mase=%.4f" % (mid if j == 0 else hi))
+               for j in range(k)]
+        return old + new
+
+    def test_gapped_days_all_over_fire(self):
+        rc, raised = self.run_s(self.gapped(LIM["limit"] + 0.5))
+        self.assertEqual(rc, 1)
+        self.assertIn("--kind predictor_drift", raised)
+
+    def test_gapped_days_one_under_is_ok(self):
+        self.assertEqual(self.run_s(self.gapped(LIM["limit"] - 0.1)), (0, ""))
+
     def test_missing_dir_is_exit_1(self):
         env = dict(os.environ, MASTER_LOG_DIR=os.path.join(self.d, "nope"), PAIN_RAISE="0")
         r = subprocess.run([sys.executable, S], env=env, capture_output=True, timeout=30)

@@ -7,6 +7,8 @@ mase=X) from master.jsonl.1 then master.jsonl in MASTER_LOG_DIR. The
 first line per day counts. Limits from catalog.json "predictor_drift":
  - fewer than min_scored scored days: quiet (exit 0), too little data;
  - the newest `days` scored days all have mase > limit: pain (exit 1).
+   The scored days need not be next to each other; a day with no
+   score line is skipped (no evidence either way, decision 0069).
 mase > 1 means the model did worse than "same as yesterday".
 Missing dir or bad catalog -> exit 1 with a line. Read only, unless
 PAIN_RAISE=1 (raises through PAIN_CMD, default tools/pain-raise).
