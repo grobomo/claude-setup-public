@@ -15,6 +15,8 @@ Other FAILs are advice and keep exit 0.
 Fix-stat (#926): replaces the body's stat block (the first run of
 "path | N" rows, preferring one with an "N files changed" line) in
 BODYFILE with the real `git diff --stat BASE...HEAD`, in place. No
+block but a line that is exactly STAT (#3178): the stat, in a code
+fence, takes that line's place (a lone STAT line marks the place). No
 block: adds a "## git diff --stat" section before "## How to test"
 (which must stay last), or at the end. Hand-pasted stats went stale
 after fix pushes (PRs 674, 680, 683).
@@ -159,6 +161,11 @@ def fix_stat(body, stat):
     if runs:
         a, b = next((r for r in runs if any(STAT_SUM.search(x) for x in lines[r[0]:r[1]])), runs[0])
         return "\n".join(lines[:a] + new + lines[b:])
+    lone = next((k for k, x in enumerate(lines) if x.strip() == "STAT"), None)
+    if lone is not None:  # #3178: a lone STAT line marks the place
+        fenced = lone > 0 and lines[lone - 1].strip().startswith("```")
+        mid = new if fenced else ["```"] + new + ["```"]  # no double fence
+        return "\n".join(lines[:lone] + mid + lines[lone + 1:])
     block = ["## git diff --stat", "", "```"] + new + ["```", ""]
     at = next((k for k, x in enumerate(lines) if re.match(r"\s{0,3}#{1,6}\s+how to test\b", x, re.I)), None)
     if at is None:
