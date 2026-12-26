@@ -50,12 +50,13 @@ o=$(RUNNER_DRAFT_DIR="$t/d" bash "$S" "$t/out2" 2>&1); rc=$?
 # Root safety: bad OUT_DIR -> exit 2, nothing rendered (#3290).
 printf 'KillMode=process\n' >> "$t/d/runner.service.draft"
 mkdir -p "$t/real" "$t/w777" "$t/sp ace"
+: > "$t/file"
 ln -s "$t/real" "$t/link"; chmod 777 "$t/w777"
 # Each case names its own reason: a symlink is
 # also "writable" to stat, so rc alone hides a
 # dropped symlink check (#3293).
 for c in "link:symlink" "w777:writable" \
-  "sp ace:odd characters"; do
+  "sp ace:odd characters" "file:not a dir"; do
   d="$t/${c%%:*}"; why=${c#*:}
   o=$(RUNNER_DRAFT_DIR="$t/d" bash "$S" "$d" 2>&1); rc=$?
   [ $rc -eq 2 ] && ok "refuse $d" || bad "rc $rc for $d: $o"
@@ -64,4 +65,20 @@ for c in "link:symlink" "w777:writable" \
   [ -e "$d/runner.service" ] && bad "rendered in $d" \
     || ok "nothing in $d"
 done
+# Owner case (#3300, #3294, part of #1728): /usr
+# is root's, so a normal user sees "not owned".
+# As root /usr IS owned and the installer would
+# write units there, so root skips it.
+if [ "$(id -u)" -ne 0 ] \
+  && [ "$(stat -c %u /usr)" != "$(id -u)" ]; then
+  o=$(RUNNER_DRAFT_DIR="$t/d" bash "$S" /usr 2>&1)
+  rc=$?
+  [ $rc -eq 2 ] && ok "refuse /usr" || bad "rc $rc for /usr: $o"
+  case $o in *"not owned"*) ok "why: not owned" ;;
+    *) bad "want 'not owned' for /usr: $o" ;; esac
+  [ -e /usr/runner.service ] && bad "rendered in /usr" \
+    || ok "nothing in /usr"
+else
+  echo "skip: owner case (running as root)"
+fi
 [ $fail -eq 0 ] && echo PASS || { echo FAILED; exit 1; }
