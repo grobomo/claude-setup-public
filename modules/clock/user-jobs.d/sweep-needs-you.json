@@ -1,1 +1,1 @@
-{"every": 4, "timeout": 120, "memory_max": "300M"}
+{"every": 4, "timeout": 30}

@@ -1,0 +1,27 @@
+#!/bin/bash
+# Start a slow clock job as a transient user unit (#3144, part of #1728).
+# Usage: start-detached-job NAME MAXSEC CMD...
+# The unit clock-NAME-run is capped by RuntimeMaxSec; a failed run
+# (incl. timeout) logs one job.failed line (decision 0203).
+# Env: MEMORY_MAX=V caps memory; GH, MASTER_LOG_DIR are passed on if set.
+# SYSTEMD_RUN and SYSTEMCTL name fakes (tests only).
+if [ "$#" -lt 3 ]; then
+  echo "usage: start-detached-job NAME MAXSEC CMD..." >&2; exit 2
+fi
+name=$1; max=$2; shift 2
+case $name in ''|*[!a-z0-9-]*) echo "start-detached-job: bad NAME" >&2; exit 2;; esac
+case $max in ''|*[!0-9]*) echo "start-detached-job: bad MAXSEC" >&2; exit 2;; esac
+repo=$(cd "$(dirname "$0")/../.." && pwd)
+unit=clock-$name-run
+if "${SYSTEMCTL:-systemctl}" --user is-active --quiet "$unit"; then
+  echo "$name: skipped, still running"; exit 0
+fi
+args=(--user --quiet --collect --no-block "--unit=$unit"
+  -p "RuntimeMaxSec=$max" --setenv=PATH)
+[ -n "${GH:-}" ] && args+=(--setenv=GH)
+[ -n "${MASTER_LOG_DIR:-}" ] && args+=(--setenv=MASTER_LOG_DIR)
+[ -n "${MEMORY_MAX:-}" ] && args+=(-p "MemoryMax=$MEMORY_MAX" -p MemorySwapMax=100M)
+# $$ is one $ for systemd.
+stop="/bin/sh -c '[ \"\$\$SERVICE_RESULT\" = success ] && exit 0; exec $repo/tools/master-log add jobs job.failed 2 $name \"detached run: \$\$SERVICE_RESULT (\$\$EXIT_CODE \$\$EXIT_STATUS)\"'"
+args+=(-p "ExecStopPost=$stop")
+exec "${SYSTEMD_RUN:-systemd-run}" "${args[@]}" "$@"
