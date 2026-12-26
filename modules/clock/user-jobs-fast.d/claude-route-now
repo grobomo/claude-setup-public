@@ -36,4 +36,4 @@ args=(); for v in ROUTE_NOW_ENV ROUTE_NOW_CAP CLOCK_STATE_DIR; do
 done
 st=${CLOCK_STATE_DIR:-state}; case $st in /*) ;; *) st=$PWD/$st ;; esac
 args+=("--setenv=CLOCK_STATE_DIR=$st")
-exec "${SYSTEMD_RUN:-systemd-run}" --user -q --collect --unit="$unit" --setenv=PATH --property=RuntimeMaxSec="${ROUTE_NOW_MAX_SEC:-300}" "${args[@]}" /bin/bash "$here/claude-route-now" --pass
+exec "${SYSTEMD_RUN:-systemd-run}" --user -q --collect --unit="$unit" --setenv=PATH -p "ExecStopPost=$here/../log-detached-result claude-route-now" --property=RuntimeMaxSec="${ROUTE_NOW_MAX_SEC:-300}" "${args[@]}" /bin/bash "$here/claude-route-now" --pass

@@ -20,6 +20,7 @@ exec "${SYSTEMD_RUN:-/usr/bin/systemd-run}" --user --quiet \
   --collect --no-block --unit=run-health-checks-run \
   -p Nice=10 -p IOSchedulingClass=idle \
   -p RuntimeMaxSec=30min \
+  -p "ExecStopPost=$here/../log-detached-result run-health-checks" \
   --setenv=PATH \
   /usr/bin/flock -n "$lock" \
   /usr/bin/python3 -I \
