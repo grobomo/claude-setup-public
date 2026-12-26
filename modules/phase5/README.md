@@ -10,7 +10,8 @@ Ledger and measure:
 - `ledger.py`: the shadow ledger: row classes (match, differs, missing, extra, unsafe, invalid), the cut-over gate, and the no-write outbox. `tools/shadow-report PAIR` prints counts and the gate result.
 - `metrics.py`: the four targets (reply p95, OK-to-merged p95, workers busy, oldest user item) and the clean-day verdicts. A window with zero samples for a pair metric (reply or merge n=0, busy with no ready time) is dirty with reason `no data: NAME` (#3308). `tools/phase5-measure` calls it.
 - `events_export.py`: builds the hub events file that `phase5-measure` reads (`tools/phase5-export-events`). It maps cutover journal flips to `switch_flip` and hub `/events` (paged) to `task_ready`, `task_started`, `lease_start`, `lease_end`, `pain_open`, `pain_close` (decision 0218). Gaps: `pain_open` has no owner, a lease slot is the claiming agent.
-- Measure types without a source: `verdict_ok` (the hub verdict event holds no verdict and no pr), `merged`, `break_glass`, `watchdog_restart`.
+- Measure types without a source: `verdict_ok` (the hub verdict event holds no verdict and no pr), `merged`, `watchdog_restart`.
+- break-glass uses come from the hub journal: cutover.guard writes a break_glass entry (task cutover:PAIR, #3304), the export maps it to a break_glass{pair} event (#3314, part of #1728).
 - `pending_moves.py`: logs moves into and out of the board column "Pending approval", as input to the events file.
 
 Shadow compares (pure, no write):
