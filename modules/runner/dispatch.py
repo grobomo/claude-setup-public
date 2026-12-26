@@ -2,7 +2,7 @@
 """Dispatcher (rebuild Phase 4-4, #1780): ONE pass, then exit.
 
 usage: dispatch.py --sock HUB_SOCKET [--state-dir DIR] [--role ROLE]
-                   [--ttl S] [--run-task PATH] [--roles-dir DIR] [--token T]
+                   [--ttl S] [--slots-file F] [--run-task PATH] [--roles-dir DIR] [--token T]
 
 A user timer (modules/runner/runner.timer.draft) runs a pass. A pass:
  1 takes a lock file in the state dir (one pass at a time; busy -> exit 0);
@@ -79,13 +79,38 @@ def attempts(entries):
 order = limiter.order
 
 
-def start_run_task(a, task, lease, role, seq):
+def free_account(state_dir, slots):
+    """First account of a local slot that no live pid file in running/ names, else None.
+    Card MG (#3285, part of #1728, #2274): the run starts as that account.
+    A pid file is 'PID ACCOUNT'; the pid stays first because limiter.py reads
+    os.kill(int(f.read().split()[0]), 0)."""
+    used = set()
+    d = os.path.join(state_dir, "running")
+    for name in os.listdir(d) if os.path.isdir(d) else []:
+        try:
+            with open(os.path.join(d, name)) as f:
+                parts = f.read().split()
+            os.kill(int(parts[0]), 0)
+            if len(parts) > 1:
+                used.add(parts[1])
+        except PermissionError:
+            if len(parts) > 1:
+                used.add(parts[1])
+        except (OSError, ValueError, IndexError):
+            pass  # dead or unreadable: it holds no account
+    for s in (slots or {}).get("slots", []):
+        if s.get("host") == "local" and s.get("account") and s["account"] not in used:
+            return s["account"]
+    return None
+
+
+def start_run_task(a, task, lease, role, seq, account):
     runs = os.path.join(a.state_dir, "runs")
     os.makedirs(runs, exist_ok=True)
     run_dir = os.path.join(runs, "%s-%d" % (task["id"], seq))
     argv = [sys.executable, "-I", a.run_task, "--task", task["id"], "--lease", lease["id"],
             "--role", role, "--sock", a.sock, "--run-dir", run_dir,
-            "--roles-dir", a.roles_dir]
+            "--roles-dir", a.roles_dir, "--account", account]
     if a.token:  # default: run-task reads the account token itself (#2649)
         argv += ["--token", a.token]
     if a.ttl:
@@ -96,7 +121,7 @@ def start_run_task(a, task, lease, role, seq):
     pid_dir = os.path.join(a.state_dir, "running")
     os.makedirs(pid_dir, exist_ok=True)
     with open(os.path.join(pid_dir, task["id"] + ".pid"), "w") as f:  # plain-write: one small file
-        f.write("%d\n" % p.pid)
+        f.write("%d %s\n" % (p.pid, account))
     return p.pid
 
 
@@ -131,13 +156,17 @@ def one_pass(a):
             out.append((tid, "gave up"))
             continue
         role = (task.get("payload") or {}).get("role") or a.role
-        state = limiter.gather(a.state_dir)
+        state = limiter.gather(a.state_dir, a.slots_file)
         verdict, why, pains = limiter.decide({"task": task, "role": role}, state)
         for kind, text in pains:
             hub("POST", "/pain", {"kind": kind, "source": "limiter", "task_id": tid, "text": text,
                                   "fingerprint": kind, "severity": 2})
         if verdict != "admit":
             out.append((tid, "%s: %s" % (verdict, why)))
+            continue
+        account = free_account(a.state_dir, limiter.read_slots(a.slots_file))
+        if account is None:  # card MG (#3285): no account to run as, so no claim
+            out.append((tid, "wait: no free account"))
             continue
         st, lease = hub("POST", "/tasks/%s/claim" % tid, {"ttl": a.ttl or 900})
         if st == 409:
@@ -148,7 +177,7 @@ def one_pass(a):
             continue
         hub("POST", "/journal", {"task": tid, "type": "dispatch", "body": {
             "attempt": failed + 1, "run": seq + 1, "previous_failure": reason if failed else ""}})
-        start_run_task(a, task, lease, role, seq + 1)
+        start_run_task(a, task, lease, role, seq + 1, account)
         out.append((tid, "started attempt %d" % (failed + 1)))
     return out
 
@@ -162,6 +191,7 @@ def main(argv=None):
     ap.add_argument("--ttl", type=int)
     ap.add_argument("--token", default=None)
     ap.add_argument("--run-task", default=os.path.join(HERE, "run-task"))
+    ap.add_argument("--slots-file", default=limiter.SLOTS_FILE)
     ap.add_argument("--roles-dir", default=os.path.join(HERE, "roles"))
     a = ap.parse_args(argv)
     if not a.role.isalnum():
@@ -178,8 +208,15 @@ def main(argv=None):
     except OSError as e:
         print("dispatch: hub down, nothing done: %s" % e, file=sys.stderr)
         return 1
-    for tid, what in res:
-        print("%s: %s" % (tid, what))
+    counts = {}
+    for tid, what in res:  # card MG (#3285): one line per task only for these
+        if what.startswith(("started", "gave up", "lost the claim", "claim refused")):
+            print("%s: %s" % (tid, what))
+        else:  # else one count line per reason (the text before the first colon)
+            r = what.split(":")[0]
+            counts[r] = counts.get(r, 0) + 1
+    for r, n in counts.items():
+        print("%d tasks: %s" % (n, r))
     return 0
 
 
