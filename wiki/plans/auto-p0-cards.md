@@ -1,7 +1,7 @@
 # Plan: the planner makes all P0 cards; a gate stops the manager writing them (#1728)
 <!-- Index: Plan: auto P0 cards from feeds + manager Plan gate (#1728) || item 7230, decision 0233 -->
 
-Status: open; its cards go on #1728 as one P0 Plan, so the backlog planner must not file these phases (it skips the word "open"). Decision: [0233](../decisions/0233-planner-feeds-and-manager-plan-gate.md).
+Status: decided (decision 0233); its cards go on #1728 as one P0 Plan, so the backlog planner must not file these phases (it skips the word "decided"). Decision: [0233](../decisions/0233-planner-feeds-and-manager-plan-gate.md).
 
 ## Why
 The user, 2026-12-26 on #1728: "the manager is still doing the work and not delegating it to workers. Manager you need to build a gate for yourself to block work and remind you to delegate and check results instead. Also there seems to be a lack of P0 cards for workers to work. Building an automated system to make and assign P0 cards and monitoring that system should be your top priority".
