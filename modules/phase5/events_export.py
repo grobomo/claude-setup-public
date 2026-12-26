@@ -30,6 +30,7 @@ builds that file from what already exists:
       msg_in{key=ID} at TS (the inbound item the reply is measured from).
 Re-running never duplicates: the file is merged with its old lines and each
 distinct line is kept once, sorted by time. Written atomically.
+Old o and p user lines are renamed to ask lines (#2254, #3161).
 Default path: STATE/phase5-events.jsonl (STATE = $STATE_DIR or
 ~/.local/state/claude-setup); $PHASE5_EVENTS overrides it.
 """
@@ -253,9 +254,27 @@ def merge(old_lines, events):
     return sorted(seen, key=lambda l: (json.loads(l)["at"], l))
 
 
+OLD_ASK = {"user_wait": "ask_wait", "user_done": "ask_done"}
+
+
+def rename_old(old_lines):
+    """Old user_wait/user_done lines with an o or p item (asks from before
+    #2254) become ask_wait/ask_done; at and data are kept (#3161)."""
+    out = []
+    for l in old_lines:
+        if l.strip():
+            e = json.loads(l)
+            item = str((e.get("data") or {}).get("item", ""))
+            if e.get("type") in OLD_ASK and item[:1] in ("o", "p"):
+                e["type"] = OLD_ASK[e["type"]]
+                l = _line(e)
+        out.append(l)
+    return out
+
+
 def export(path, entries, log_lines, db_path=None, move_lines=(), hub_events=()):
     old = open(path, encoding="utf-8").read().splitlines() if os.path.exists(path) else []
-    lines = merge(old, from_journal(entries) + from_secretary_log(log_lines) + from_secretary_db(db_path)
+    lines = merge(rename_old(old), from_journal(entries) + from_secretary_log(log_lines) + from_secretary_db(db_path)
                   + from_pending_moves(move_lines) + from_hub_events(hub_events))
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     tmp = path + ".tmp"

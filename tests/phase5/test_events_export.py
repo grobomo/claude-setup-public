@@ -419,5 +419,37 @@ class HubMapTest(unittest.TestCase):
         self.assertEqual(set(re.findall(r"`(\w+)`", listed)), set(x.UNSOURCED))
 
 
+class RenameOldAsks(unittest.TestCase):
+    """#3161: old o/p user lines become ask lines; i lines stay."""
+
+    def run_export(self, old):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        out = os.path.join(d, "e.jsonl")
+        with open(out, "w") as f:
+            f.write("".join(json.dumps(e) + "\n" for e in old))
+        x.export(out, [], [], db_path=os.path.join(d, "none.db"))
+        return [json.loads(l) for l in open(out)]
+
+    def test_o_p_renamed_i_kept(self):
+        got = self.run_export([
+            {"type": "user_wait", "at": 10, "data": {"item": "o5"}},
+            {"type": "user_done", "at": 20, "data": {"item": "p7"}},
+            {"type": "user_wait", "at": 30, "data": {"item": "i3"}}])
+        self.assertEqual([(e["type"], e["at"], e["data"]["item"]) for e in got],
+                         [("ask_wait", 10, "o5"), ("ask_done", 20, "p7"),
+                          ("user_wait", 30, "i3")])
+
+    def test_renamed_old_and_new_ask_give_one_line(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        out = os.path.join(d, "e.jsonl")
+        with open(out, "w") as f:
+            f.write(json.dumps({"type": "user_wait", "at": 10, "data": {"item": "o5"}}) + "\n")
+        new = [{"task": x.JOURNAL_TASK, "type": "ask_wait", "at": 10, "body": {"item": "o5"}}]
+        self.assertEqual(x.export(out, new, [], db_path=os.path.join(d, "none.db")), 1)
+        self.assertEqual(json.loads(open(out).read())["type"], "ask_wait")
+
+
 if __name__ == "__main__":
     unittest.main()
