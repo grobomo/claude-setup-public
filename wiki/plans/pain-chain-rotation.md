@@ -71,14 +71,14 @@ lsattr -d /var/lib/pain-scorer
 ```
 Check: lsattr shows no `a` or `i`; one tick appends. Never delete or restart the chain to fix it: the VPS checks prev. If a local segment is damaged, compare with the VPS copy first and resync from it (C4). Whole rollback = revert the code cards and run these lines; the data stays valid because the lines are unchanged.
 
-## Cards (each names its files)
-- C1 segment names and seq: modules/pain/scorer/pain_chain.py (active segment, verify with start, seq from last line), modules/pain/scorer/tick.py (use chain-0001.log, rotate at 10000 lines, write the first line), tests under modules/pain/tests/ for rotation, and a mutation that edits a sealed file.
-- C2 verifier: tools/verify-pain-chain, its test in tests/.
-- C3 checks: modules/pain/scorer/check-chain-fresh, modules/pain/scorer/compare-chain-counts, their tests.
-- C4 resync tool: new modules/pain/scorer/split-chain-copy (VPS file to segments), its test and README entry in modules/pain/scorer/README.md.
-- C5 rotation proof on the VPS side: a test that pushes a rotated chain through modules/pain/scorer/receive-chain-line and check-chain-fresh; no new code expected.
-- C6 sensor `chain-unsealed` and the doc fix (chain.jsonl to chain.log): modules/pain/scorer/tick.py (lsattr check, read-only, the scorer may run lsattr on its own dir), wiki/plans/pain-outside-scorer.md.
-- C7 R4a/R4b/R4c as .steps files and an install script: modules/pain/install-pain-chain-seal.sh, its .steps pins; needs approval to run. Inventory rows in wiki/inventory/dependencies.md.
+## Phases (one worker card each; each names its files)
+1. C1 segment names and seq: modules/pain/scorer/pain_chain.py (active segment, verify with start, seq from last line), modules/pain/scorer/tick.py (use chain-0001.log, rotate at 10000 lines, write the first line), tests under modules/pain/tests/ for rotation, and a mutation that edits a sealed file.
+2. C2 verifier: tools/verify-pain-chain, its test in tests/.
+3. C3 checks: modules/pain/scorer/check-chain-fresh, modules/pain/scorer/compare-chain-counts, their tests.
+4. C4 resync tool: new modules/pain/scorer/split-chain-copy (VPS file to segments), its test and README entry in modules/pain/scorer/README.md.
+5. C5 rotation proof on the VPS side: a test that pushes a rotated chain through modules/pain/scorer/receive-chain-line and check-chain-fresh; no new code expected.
+6. C6 sensor `chain-unsealed` and the doc fix (chain.jsonl to chain.log): modules/pain/scorer/tick.py (lsattr check, read-only, the scorer may run lsattr on its own dir), wiki/plans/pain-outside-scorer.md.
+7. C7 R4a/R4b/R4c as .steps files and an install script: modules/pain/install-pain-chain-seal.sh, its .steps pins; needs approval to run. Inventory rows in wiki/inventory/dependencies.md.
 
 ## Risks and open points
 - Disk: segments only grow; at 10000 lines the file is a few MB. Archive is not needed within a year.
