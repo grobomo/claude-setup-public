@@ -1,0 +1,4 @@
+# Runner units (card MP of #1728, #2728): files pinned by wiki/queue/2728.steps.
+file-prefix /opt/claude-setup/modules/runner/ 0755
+/opt/claude-setup/tests/live/check-runner-run-cgroup.sh
+/opt/claude-setup/modules/runner/install-runner-units-root.sh

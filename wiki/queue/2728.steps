@@ -1,0 +1,8 @@
+# Runner units (card MP of #1728, #2728): pin the root installer, the two unit drafts, the run cgroup check and as-worker into /opt/claude-setup (root-owned), run the cgroup check for claude and claude2, then install runner.service and runner.timer for claude only after it passes. Check: the cgroup check exits 0; systemctl cat runner.timer shows the unit. Undo: install-runner-units-root.sh claude --undo (disables the timer, removes both units).
+gsu-file modules/runner/install-runner-units-root.sh /opt/claude-setup/modules/runner/install-runner-units-root.sh add55c4fc768ad5d80512900b699ed7a5a1787d600af050c299ab76e5ea57932
+gsu-file modules/runner/runner.service.draft /opt/claude-setup/modules/runner/runner.service.draft f4e611f71f187a64292f1939123b6e9d9a2daac72389159591abcc39c70e1b7a
+gsu-file modules/runner/runner.timer.draft /opt/claude-setup/modules/runner/runner.timer.draft 5b1e28b4029b5b6c1f397ab4d788ce3e87cfd724023dc6e87442f98e46e2dba6
+gsu-file tests/live/check-runner-run-cgroup.sh /opt/claude-setup/tests/live/check-runner-run-cgroup.sh 287f84a83173d412e39699fca2c61f5214ce03a5d76ee77e1343328c8d113cc4
+gsu-file tools/as-worker /opt/claude-setup/tools/as-worker 598777fc4ef5ce97faf20de41fc0d0fa5f8c73c5cd34e3a36f9f1bf53a74843e
+/opt/claude-setup/tests/live/check-runner-run-cgroup.sh claude claude2
+/opt/claude-setup/modules/runner/install-runner-units-root.sh claude
