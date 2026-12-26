@@ -409,5 +409,38 @@ class CheckNotes(unittest.TestCase):  # #3131
         self.assertIsNone(self.reason("echo 'draft time 3 s' >&2")[1])
 
 
+class Kinds(unittest.TestCase):  # #3223
+    def mk(self):
+        t = Tick("test_shadow_one_draft_one_row_no_gh")
+        t.setUp()
+        self.addCleanup(t.doCleanups)
+        c = sqlite3.connect(t.db)
+        ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 40 * 60))
+        for i, k in ((8, "chat"), (9, "p0")):
+            c.execute("INSERT INTO items VALUES(?,'k',?,5,'t','hi',?,'open',NULL,'o/r',NULL)", (i, k, ts))
+        c.commit()
+        c.close()
+        t.switch("shadow")
+        return t
+
+    def test_read_items_skips_p0(self):
+        t = self.mk()
+        ids = sorted(i["id"] for i, _ in st.read_items(t.db, NOW))
+        self.assertEqual(ids, [7, 8])
+
+    def test_p0_gets_no_task_and_no_draft(self):
+        t = self.mk()
+        t.tick()
+        self.assertNotIn("reply-9", t.hub.by_key)
+        self.assertIn("reply-7", t.hub.by_key)
+        self.assertNotIn("item-9", {x["task"] for x in st.ledger.ShadowOutbox(t.box).drafts()})
+
+    def test_shadow_kinds_match_ingest(self):
+        with open(os.path.join(ROOT, "modules", "ingest", "ingest.py")) as f:
+            line = [x for x in f if x.startswith("KINDS = ")][0]
+        kinds = eval(line.split("=", 1)[1])
+        self.assertEqual(set(st.SHADOW_KINDS) - {"chat"}, set(kinds))
+
+
 if __name__ == "__main__":
     unittest.main()
