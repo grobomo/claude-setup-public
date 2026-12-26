@@ -195,6 +195,27 @@ SCOPE_CMD = shlex.split(os.environ.get(
     "SCOPE_CMD", "systemd-run --user --scope -q -p MemoryMax=250M -p MemorySwapMax=100M"))
 BOARD = os.environ.get("BOARD", os.path.expanduser("~/claude-setup/tools/board"))
 BOARD_MAX_AGE = 600                     # s; other columns for issues.md (#96)
+BOARD_LIST_TIMEOUT = 20                 # s; one `board list` call (card LO, #3262)
+
+
+def board_env():
+    """Env for every BOARD call (card LO, #3262). Root cause: the app
+    ran `board list` without GH_LIMIT_DIR (lesson 751) and BOARD_STALE_OK,
+    so it took 37 s against the 20 s timeout; the failure was silent, so
+    the Verify, Parked and Done copy went stale. Use the shared copy."""
+    env = dict(os.environ)
+    env.setdefault("GH_LIMIT_DIR", os.path.join(STATE, "gh-limit"))
+    env["BOARD_STALE_OK"] = "1"
+    return env
+
+
+def board_list_warn(r, err=None):
+    """One <4> (warning) line on stderr for a failed board list (card LO)."""
+    if err is not None:
+        why = "timed out" if isinstance(err, subprocess.TimeoutExpired) else f"{type(err).__name__}: {err}"
+    else:
+        why = f"rc {r.returncode}: {(r.stderr or '')[:200]}"
+    print(f"<4>comms-app: WARNING board list failed: {why}", file=sys.stderr)
 CHAT_LOCK = threading.Lock()            # one chat at a time (RAM)
 WATCH_LOCK = threading.Lock()           # chat-watch.json (#80 relay)
 ACTIVE_LOCK = threading.Lock()          # app-active.json (#139)
@@ -690,7 +711,8 @@ def mark_answered(num):
     at once; the timer still catches anything this misses."""
     def run():
         try:
-            subprocess.run([BOARD, "answered", str(num)], capture_output=True, timeout=60)
+            subprocess.run([BOARD, "answered", str(num)], capture_output=True, timeout=60,
+                           env=board_env())
         except (OSError, subprocess.SubprocessError):
             pass
     threading.Thread(target=run, daemon=True).start()
@@ -1067,7 +1089,10 @@ def build_other_columns(cache):
             return
     try:
         r = subprocess.run([BOARD, "list", "Verify", "Pending approval", "Parked", "Done"],
-                           capture_output=True, text=True, timeout=20)
+                           capture_output=True, text=True, timeout=BOARD_LIST_TIMEOUT,
+                           env=board_env())
+        if r.returncode != 0:
+            board_list_warn(r)
         if r.returncode == 0:
             try:
                 old = open(cache, encoding="utf-8").read()
@@ -1084,8 +1109,8 @@ def build_other_columns(cache):
                 with open(cache + ".tmp", "w", encoding="utf-8") as f:
                     f.write(r.stdout)
                 os.replace(cache + ".tmp", cache)
-    except (OSError, subprocess.SubprocessError):
-        pass
+    except (OSError, subprocess.SubprocessError) as e:
+        board_list_warn(None, e)
     finally:
         BOARD_BUSY.release()
 
@@ -4687,9 +4712,12 @@ def gsu_steps():
     """Steps of the cards now in Pending approval (display only)."""
     try:
         r = subprocess.run([BOARD, "list", "Pending approval"], capture_output=True,
-                           text=True, timeout=20)
+                           text=True, timeout=BOARD_LIST_TIMEOUT, env=board_env())
+        if r.returncode != 0:
+            board_list_warn(r)
         out = r.stdout if r.returncode == 0 else ""
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError) as e:
+        board_list_warn(None, e)
         out = ""
     cards = [int(m.group(1)) for m in re.finditer(r"^#(\d+) \[Pending approval\]", out, re.M)]
     return gsu_review.read_steps(GSU_QUEUE, cards)
