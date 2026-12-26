@@ -212,8 +212,6 @@ chk "M3 filed the full allowance -> next tick may split" '[[ $LOG == *"--split 9
 # #2679: a running row whose start never got a pid is retried, not read as empty
 mk; plan pid0; rm -f "$STATE_DIR/split-empty.json"; echo '{"keep": 1}' >"$STATE_DIR/split-empty.json"
 printf '{"result":"```json\\n{\\"cards\\": []}\\n```"}' >"$T/out/split-9.out"
-db() { python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1], isolation_level=None)
-for r in c.execute(sys.argv[2]): print(*r)' "$ROUTE_DB" "$1"; }
 db "UPDATE splits SET state='done' WHERE state='running'"
 db "INSERT INTO splits(key, card, worker, started, pid, st, k, state, plan) VALUES('9 1000', 9, 'claude3', 1, 0, 0, 1, 'running', 'x')"
 ID=$(db "SELECT max(id) FROM splits"); : >"$T/sec.log"; tick
