@@ -21,7 +21,7 @@ chmod +x "$T/bin/gh" "$T/bin/aw"
 printf 'REPO=o/r\nPUBLIC_REPO=o/p\n' > "$T/board.env"
 for i in 1 2 3; do echo "{\"key\":\"dl-s$i\",\"kind\":\"delegate\",\"fact\":\"f$i\"}"; done > "$T/feed"
 export GH=$T/bin/gh BOARD_CONFIG=$T/board.env BOARD_CMD="" ROUTE_BOARD=true \
-  AS_WORKER=$T/bin/aw ROUTE_SCOPE="" ROUTE_OUT=$T/ro ROUTE_OWNER=owner STATE_DIR=$T/st \
+  AS_WORKER=$T/bin/aw ROUTE_SCOPE="" ROUTE_OUT=$T/ro ROUTE_OWNER=owner STATE_DIR=$T/st PLANNER_STATE_DIR=$T/pst \
   P0_STEP_FEED=$T/feed P0_STEP_CLAIMS=$T/claims P0_STEP_TICKS=$T/ticks \
   SECRETARY_DB=$T/none.db
 rs() { rm -f "$T/ro/split-9.prompt"; python3 -I "$ROOT/tools/route-start" "$1" --split 9 2 2>&1; cat "$T/ro/split-9.prompt" 2>/dev/null; }
@@ -50,5 +50,24 @@ check "4 outbox post for #9: rc 4, no key claimed" '[ $rc = 4 ] && [ ! -s "$T/cl
 rm -f "$T/feed"
 out=$(rs claude2); rc=$?
 check "5 no feed file: split runs, no key line" '[ $rc = 0 ] && ! echo "$out" | grep -q "Your step key" && echo "$out" | grep -q "DATA-"'
+# #3561: P0_STEP_FEED unset -> STATE_DIR/planner-feed.path names the feed.
+mkdir -p "$T/st"; unset P0_STEP_FEED; : > "$T/claims"
+for i in 1 2; do echo "{\"key\":\"dl-p$i\",\"kind\":\"delegate\",\"fact\":\"f$i\"}"; done > "$T/pfeed"
+echo "$T/pfeed" > "$T/st/planner-feed.path"
+out=$(rs claude2); rc=$?; k=$(keyof "$out")
+check "6 path file names the feed: key from it" '[ $rc = 0 ] && { [ "$k" = dl-p1 ] || [ "$k" = dl-p2 ]; }'
+rm -f "$T/st/planner-feed.path"; : > "$T/claims"
+out=$(rs claude2); rc=$?
+check "7 no path file: no key line" '[ $rc = 0 ] && ! echo "$out" | grep -q "Your step key"'
+: > "$T/st/planner-feed.path"
+out=$(rs claude2); rc=$?
+check "8 empty path file: no key line, rc 0" '[ $rc = 0 ] && ! echo "$out" | grep -q "Your step key"'
+echo "$T/missing" > "$T/st/planner-feed.path"
+out=$(rs claude2); rc=$?
+check "9 path file names a missing feed: no key line, rc 0" '[ $rc = 0 ] && ! echo "$out" | grep -q "Your step key"'
+echo "$T/pfeed" > "$T/st/planner-feed.path"
+for i in 1 2; do echo "{\"key\":\"dl-e$i\",\"kind\":\"delegate\",\"fact\":\"f$i\"}"; done > "$T/efeed"
+out=$(P0_STEP_FEED=$T/efeed rs claude2); k=$(keyof "$out")
+check "10 set P0_STEP_FEED wins over the path file" 'case "$k" in dl-e?) true ;; *) false ;; esac'
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

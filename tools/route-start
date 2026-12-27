@@ -900,13 +900,23 @@ def split_prompt(worker, n, k):
     return SPLIT_RULES.format(worker=worker, n=n, k=k, tag=tag) + f"\n{tag} begin\n{data}{tag} end\n"
 
 
+def feed_from_path_file():
+    """#3561: collect-planner-feeds writes its feed path to
+    STATE_DIR/planner-feed.path. "" when missing, empty or unreadable."""
+    try:
+        with open(os.path.join(os.environ.get("STATE_DIR") or STATE, "planner-feed.path"), encoding="utf-8") as f:
+            return f.readline().strip()
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
 def p0_step_key(worker):
     """#3556 (part of #1728, decision 0249 a): one free delegate step key
     for this split run, from modules/runner/p0_step.py (claims under a
     lock, so two runs never get the same key). Fail open: no feed, no
     free key or any error gives "" and the split runs as before."""
     d = os.environ.get("PLANNER_STATE_DIR") or os.path.expanduser("~/.local/state/planner-run")
-    feed = os.environ.get("P0_STEP_FEED") or os.path.join(d, "planner-feed.jsonl")
+    feed = os.environ.get("P0_STEP_FEED") or feed_from_path_file() or os.path.join(d, "planner-feed.jsonl")
     if not os.path.exists(feed):
         return ""
     env = dict(os.environ)
