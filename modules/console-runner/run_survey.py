@@ -9,7 +9,8 @@ Reads the provider profile (providers/*.json: page patterns, deny
 labels, network allow-list; {base}, {server_id} are filled in), checks
 that --accepted is exactly the line `tools/render-consent NAME` prints,
 opens the one server page through Runner (target lock, URL lock) and
-logs it. It never clicks or types: a survey only reads.
+logs it; each audit line also goes to the syslog sink (log_sender.py).
+It never clicks or types: a survey only reads.
 Log (OUT/actions.jsonl): line 1 names the profile and version, line 2
 the target, then the page open, then "survey done".
 Exit: 0 survey done, 1 the runner stopped (a STOP line is logged),
@@ -25,6 +26,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from console_runner import AuditLog, Runner, Stop  # noqa: E402
+from log_sender import SyslogSink  # noqa: E402
 
 # Installed copy: render-consent sits in tools/ next to this file.
 CONSENT = os.path.join(HERE, "tools", "render-consent")
@@ -54,12 +56,27 @@ def fill(obj, vals):
     return obj.format(**vals) if isinstance(obj, str) else obj
 
 
+def make_sink(path):
+    """Every audit line goes to syslog (tag console-runner, #1295);
+    --sink-file swaps in a file so a test can read the copy."""
+    if not path:
+        return SyslogSink()
+
+    def write(line):
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    return SyslogSink(write)
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     for a in ("driver", "provider", "profile", "accepted", "server-id",
               "ip", "hostname", "base", "out"):
         ap.add_argument("--" + a, required=True)
     ap.add_argument("--render-consent", default=CONSENT)
+    ap.add_argument("--sink-file", default=None,
+                    help="test stand-in: append audit lines to FILE "
+                    "instead of syslog")
     try:
         a = ap.parse_args(argv)
     except SystemExit:
@@ -86,7 +103,7 @@ def main(argv):
     else:
         from pw_driver import PlaywrightDriver
         driver = PlaywrightDriver(prov["net_allow"], prov["target_keys"])
-    log = AuditLog(a.out, lambda line: None)
+    log = AuditLog(a.out, make_sink(a.sink_file))
     run = Runner(driver, log, target, prov["allow_pages"],
                  prov["deny_labels"])
     log.add("", "survey start: profile %s v%s" % (prof["profile"],
