@@ -47,6 +47,10 @@ First steps: `bash tests/test_console_runner.sh`.
   (tag `console-runner`, local1); the existing rsyslog forwarding
   (wiki/plans/log-forwarding.md) carries it to the log host, where
   `lines_from_syslog()` + `verify_chain()` check the copy.
+  `python3 -I log_sender.py check --local L --received R [--final HASH]`
+  compares a session's `actions.jsonl` with the received syslog: exit 0
+  and one line (count, last hash), exit 1 naming the first differing
+  seq, exit 2 for a missing file. Test: `bash tests/test_console_log_check.sh`.
 
 Tests live in the repo-level `tests/` folder (above) and in this module's `tests/` folder, which holds `test_install_console_runner.sh` (checks `install-console-runner.sh`). Driver test: `bash tests/test_console_runner_driver.sh`. Part A uses a
 stand-in for Playwright and always runs. Part B runs the same checks

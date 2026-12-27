@@ -7,6 +7,9 @@ Read only, each call has a timeout, no file is written. Sources (commands):
   PAIN_BOARD_CMD      prints board cards-json: [{number, status, labels, ...}]
   PAIN_STATUS_BLOCKS_CMD  prints the card numbers (one per line) that have a status block
   PAIN_TASK_LINE_CMD  optional: prints the manager task line ("#N phrase")
+  PAIN_BOARD_CACHE    optional: a cards-json file (same list as PAIN_BOARD_CMD);
+                      read instead of the board when at most PAIN_BOARD_CACHE_MAX_S
+                      (90) seconds old and a JSON list; else PAIN_BOARD_CMD (#3494)
   PAIN_PRODUCER_TIMEOUT   seconds per call (20)
   PAIN_BOARD_TIMEOUT      seconds for the PAIN_BOARD_CMD call (50)
   PAIN_PRODUCER_DEADLINE  seconds for the whole producer (55): a call's timeout
@@ -22,7 +25,7 @@ A failed call, timeout, bad JSON or bad shape -> exit 1, no output, and one
 stderr line first: "state-mismatch: NAME timed out after Ns", "NAME exit N",
 "bad JSON from NAME" or "bad shape". Never guesses a status block:
 a wrong False would raise a false pain."""
-import json, os, shlex, signal, subprocess, sys, time
+import json, os, pathlib, shlex, signal, subprocess, sys, time
 
 TOOLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools")
 DEFAULT = {"PAIN_HUB_TASKS_CMD": ("print-hub-tasks", ""),
@@ -71,6 +74,22 @@ def run(name, required=True):
     return out
 
 
+def cached_cards():
+    """#3494: the fresh cards file named by PAIN_BOARD_CACHE, else None."""
+    path = os.environ.get("PAIN_BOARD_CACHE")
+    if not path:
+        return None
+    try:
+        mx = float(os.environ.get("PAIN_BOARD_CACHE_MAX_S") or "90")
+        age = time.time() - os.path.getmtime(path)
+        if age > mx:
+            return None
+        cards = json.loads(pathlib.Path(path).read_text())
+    except (OSError, ValueError):
+        return None
+    return cards if isinstance(cards, list) else None
+
+
 def load(name):
     try:
         return json.loads(run(name))
@@ -80,7 +99,9 @@ def load(name):
 
 try:
     hub = load("PAIN_HUB_TASKS_CMD")
-    cards = load("PAIN_BOARD_CMD")
+    cards = cached_cards()
+    if cards is None:
+        cards = load("PAIN_BOARD_CMD")
     blocks = {int(x) for x in run("PAIN_STATUS_BLOCKS_CMD").split()}
     line = run("PAIN_TASK_LINE_CMD", False).strip()
     if not isinstance(hub.get("tasks"), list) or not isinstance(cards, list):

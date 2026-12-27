@@ -14,6 +14,10 @@ Exit 0 ok, 1 a bad record (unreadable file or file list), 4 usage.
 Env: REVIEW_DIR (default ~/.local/state/claude-setup/auto-reviews),
 FILES_CMD, LIMIT (default 20), REPO (default from board.env, as
 review-worker-pr).
+VERDICTS_CACHE (#3491): a JSON file (or a directory, then
+verdicts-cache.json in it) keyed by review file name, which holds the
+head, so a PR's file list is fetched once per head. Unset: no cache.
+A missing or unreadable cache is rebuilt; a write failure is ignored.
 """
 import glob, json, os, re, subprocess, sys
 
@@ -35,6 +39,32 @@ def changed_files(n):
     return [x for x in r.stdout.split("\n") if x] if r.returncode == 0 else None
 
 
+def cache_path():
+    c = os.environ.get("VERDICTS_CACHE")
+    if c and os.path.isdir(c):
+        c = os.path.join(c, "verdicts-cache.json")
+    return c
+
+
+def load_cache(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        return {k: v for k, v in d.items() if isinstance(v, list)}
+    except (OSError, ValueError, AttributeError, TypeError):
+        return {}
+
+
+def save_cache(path, data):
+    try:
+        tmp = f"{path}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
 def main(argv):
     if argv:
         sys.stderr.write("usage: list-review-verdicts (no arguments)\n")
@@ -49,17 +79,26 @@ def main(argv):
                 newest[n] = p
     limit = int(os.environ.get("LIMIT", "20"))
     out = []
+    cp = cache_path()
+    old = load_cache(cp) if cp else {}
+    new = {}
     try:
         for n in sorted(newest, key=lambda k: -os.path.getmtime(newest[k]))[:limit]:
             with open(newest[n], encoding="utf-8") as f:
                 text = f.read()
-            ch = changed_files(n)
+            key = os.path.basename(newest[n])
+            ch = old.get(key)
+            if ch is None:
+                ch = changed_files(n)
             if ch is None:
                 continue
+            new[key] = ch
             looked = sorted(set(PATH.findall(text)))
             out.append({"pr": n, "changed": ch, "looked": looked, "text": text})
     except (OSError, ValueError, subprocess.SubprocessError):
         return 1
+    if cp and new != old:
+        save_cache(cp, new)
     print(json.dumps({"verdicts": out}))
     return 0
 

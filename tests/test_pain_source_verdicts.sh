@@ -37,5 +37,24 @@ chk "unlistable PR skipped" "skip: $out" "$out" = 2
 mkdir "$r/pr-5-eeeeeeeeeeee.md"
 "$T" >/dev/null 2>&1; chk "bad record exit 1" "bad rc" $? = 1
 PAIN_VERDICTS_CMD=$T "$P" >/dev/null; chk "producer exit 1" "producer bad" $? = 1
+# #3491 cache and producer stderr
+c=$t/c; mkdir -p "$c/r"; cd "$c" || exit 1
+for n in 21 22 23; do printf 'x\n' >r/pr-$n-1111111111$n.md; done
+printf 'echo "$1" >>%s/log; echo tools/a.py\n' $c >f.sh
+cl() { REVIEW_DIR=$c/r VERDICTS_CACHE=$c/cache.json FILES_CMD="sh $c/f.sh" "$T"; }
+cl >/dev/null; cl >/dev/null
+chk "cache: 3 calls for 2 runs" "calls $(wc -l <log)" "$(wc -l <log)" = 3
+printf 'x\n' >r/pr-24-222222222222.md
+cl >/dev/null; chk "new head adds 1 call" "calls $(wc -l <log)" "$(wc -l <log)" = 4
+printf '{bad' >cache.json; cl >/dev/null; chk "bad cache rebuilt" "rc" $? = 0
+chk "bad cache refetched" "calls" "$(wc -l <log)" = 8
+cl >/dev/null; chk "rebuilt cache used" "calls" "$(wc -l <log)" = 8
+cd "$root" || exit 1
+e=$(PAIN_VERDICTS_CMD="sleep 3" PAIN_PRODUCER_TIMEOUT=0.5 "$P" 2>&1 >/dev/null); rc=$?
+chk "producer timeout exit 1" "rc $rc" $rc = 1
+chk "timeout one line" "err: $e" "$(echo "$e" | grep -c timeout)" = 1
+e=$(PAIN_VERDICTS_CMD="exit 3" "$P" 2>&1 >/dev/null); rc=$?
+chk "exit 3 -> 1" "rc $rc" $rc = 1
+chk "exit 3 named" "err: $e" "$(echo "$e" | grep -c 'exit 3')" = 1
 [ $fails = 0 ] && { echo "PASS test_pain_source_verdicts"; exit 0; }
 echo "$fails failed"; exit 1

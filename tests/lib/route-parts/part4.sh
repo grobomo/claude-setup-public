@@ -120,7 +120,7 @@ print(" ".join("%s:%s"%r for r in c.execute("select worker,state from splits ord
 J='```json'
 P9() { cards "$(card 9 Queued 0 "$W")" "$@"; }
 reset; rm -f "$P0F" "$T"/out/split-9.out; P9; : >"$T/log"; p0 9; three
-chk "SP1 P0 active, 2 workers idle: split run for the first idle one, k=2+2 (#1593)" '[[ $LOG == *"start claude3 --split 9 4"* && $LOG == *"start claude2 9"* ]] && [ "$(nsplit)" = "claude3:running" ]'
+chk "SP1 P0 active, 2 workers idle: split run for the first idle one, k=1+5 (decision 0241) (#1593)" '[[ $LOG == *"start claude3 --split 9 6"* && $LOG == *"start claude2 9"* ]] && [ "$(nsplit)" = "claude3:running" ]'
 chk "SP2 own key: no routes row, no branch/PR/fail row for it" '[ "$(rows)" = "9:claude2:running" ]'
 : >"$T/log"; three
 chk "SP3 next tick: one at a time, claude3 stays busy" '[[ $LOG != *"--split"* && $OUT == *"split #9 claude3: running"* ]] && [[ $OUT != *"claude3: idle"* ]]'
@@ -130,7 +130,7 @@ $J
 \`\`\`"
 rm -rf "$T/proc/79"; : >"$T/log"; three
 chk "SP4 run ended: cards from the JSON block, claude identity, p0-of-9 label only (#1490: no worker-ok)" '[[ $LOG == *"board [add] [Queued] [Part A (part of #9)] [Plan: do A. see [link removed] bob] [--label] [p0-of-9]"* && $LOG != *"[Part A (part of #9)] "*"[worker-ok]"* ]]'
-chk "SP5 duplicate title dropped, missing Plan: prefixed, 3 of k=4 written" '[[ $LOG == *"[Part B (part of #9)] [Plan: no prefix]"* && $LOG == *"Part C"* && $LOG != *"[dup]"* ]] && [ "$(grep -c "^board" "$T/log")" = 3 ]'
+chk "SP5 duplicate title dropped, missing Plan: prefixed, 3 of k=6 written" '[[ $LOG == *"[Part B (part of #9)] [Plan: no prefix]"* && $LOG == *"Part C"* && $LOG != *"[dup]"* ]] && [ "$(grep -c "^board" "$T/log")" = 3 ]'
 chk "SP6 no note on the P0 card (#2066), row done, no second run in the same tick" '[[ $LOG != *"act note 9 claude3 split this P0 into"* ]] && [ "$(nsplit)" = "claude3:done" ] && [[ $LOG != *"--split"* ]]'
 rm -f "$T/out/split-9.out"
 # #1593: the cap counts cards written per hour (6), any P0 key
@@ -155,9 +155,9 @@ chk "SP11 no P0: no split" '[[ $LOG != *"--split"* ]]'
 # open p0-of-9 cards fill the workers: no split
 reset; P9 "$(card 20 Queued 1 "$(lab 9)")" "$(card 21 Queued 1 "$(lab 9)")" "$(card 22 Queued 1 "$(lab 9)")"; p0 9; : >"$T/log"; three
 chk "SP12 startable queued p0-of-9 cards >= idle workers (all idle): no split" '[[ $LOG != *"--split"* ]]'
-# #1593: k = standby + 2 - startable Queued: 1 standby, 0 startable -> k=3
+# #1593: k = standby + 5 - startable Queued: 1 standby, 0 startable -> k=6
 reset; P9 "$(card 20 Queued 1 "$(lab 9)")" "$(card 21 Now 1 "$(lab 9)")"; p0 9; : >"$T/log"; three
-chk "SP13 1 standby, 0 startable: k=3" '[[ $LOG == *"--split 9 3"* ]]'
+chk "SP13 1 standby, 0 startable: k=6" '[[ $LOG == *"--split 9 6"* ]]'
 # limits high / STOP-ONE / dry-run
 reset; P9; p0 9; echo "$(date +%s),85,10,0" >"$T/limits.csv"; : >"$T/log"; three
 chk "SP14 limits high: no split" '[[ $LOG != *"--split"* ]]'

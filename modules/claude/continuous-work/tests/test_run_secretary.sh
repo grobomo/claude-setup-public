@@ -43,6 +43,9 @@ if os.environ.get("F_QA"): print(os.environ["F_QA"])
 F
 cat > "$T/l1" <<'F'
 import os, sys
+import time
+if sys.argv[1] == "capped" and os.environ.get("F_CAPPED_SLEEP"): time.sleep(float(os.environ["F_CAPPED_SLEEP"]))
+if sys.argv[1] == "pending" and os.environ.get("F_PENDING_SLEEP"): time.sleep(float(os.environ["F_PENDING_SLEEP"]))
 if sys.argv[1] == "capped":  # #461: exit 0 = capped
     if os.environ.get("F_CAPPED"): print("daily cap 30 reached"); sys.exit(0)
     sys.exit(1)
@@ -189,7 +192,21 @@ rm -f "$T/l1.ran" "$T/sdrun.args"; : > "$T/l2.active"
 F_COLLECT="queued 1: #71 new issue" F_PENDING="#72" sh "$D/run-secretary.sh"; rc=$?
 check "U2 L2 unit active: no second one started (#3440)" '[ $rc -eq 0 ] && [ ! -e "$T/sdrun.args" ] && [ ! -e "$T/l1.ran" ]'
 rm -f "$T/l2.active" "$T/board.ran"; n0=$(grep -c . "$LOG")
-SECRETARY_MAX_SEC=4 F_RELAY_SLEEP=2 F_QA_SLEEP=6 sh "$D/run-secretary.sh" 2>/dev/null
-check "U3 qa-close cap is at most the time left (#3440)" 'tail -n +$((n0+1)) $LOG | grep -qE "qa-close skipped: timed out after [12] s"'
+SECRETARY_MARGIN=1 SECRETARY_MAX_SEC=9 F_RELAY_SLEEP=2 F_QA_SLEEP=20 sh "$D/run-secretary.sh" 2>/dev/null
+check "U3 qa-close cap is at most the time left (#3440)" 'tail -n +$((n0+1)) $LOG | grep -qE "qa-close skipped: timed out after [1-6] s"'
+# #3493: each step after relay gets the time left minus a margin.
+rm -f "$T/board.ran"; n0=$(grep -c . "$LOG"); s0=$(date +%s)
+SECRETARY_MAX_SEC=30 F_QA_SLEEP=60 sh "$D/run-secretary.sh" 2>/dev/null; e=$(( $(date +%s) - s0 ))
+check "M1 slow qa-close: pass ends in 25 s, qa-close skipped, no TERM (#3493)" '[ $e -le 25 ] && tail -n +$((n0+1)) $LOG | grep -q "qa-close skipped" && ! tail -n +$((n0+1)) $LOG | grep -q "killed by TERM"'
+n0=$(grep -c . "$LOG"); s0=$(date +%s)
+SECRETARY_MAX_SEC=30 F_PENDING_SLEEP=60 sh "$D/run-secretary.sh" 2>/dev/null; e=$(( $(date +%s) - s0 ))
+check "M2 slow L2 pending: pass ends in 25 s, line names L2 pending (#3493)" '[ $e -le 25 ] && tail -n +$((n0+1)) $LOG | grep -q "L2 pending skipped" && ! tail -n +$((n0+1)) $LOG | grep -q "killed by TERM"'
+n0=$(grep -c . "$LOG"); rm -f "$T/order.log"
+F_CAPPED_SLEEP=3 sh "$D/run-secretary.sh" 2>/dev/null & p=$!
+sleep 1; kill -TERM $p; wait $p; rc=$?; wait
+check "M3 TERM during L2 capped: killed by TERM in L2 capped (#3493)" '[ $rc -eq 143 ] && tail -n +$((n0+1)) $LOG | grep -q "killed by TERM in L2 capped$"'
+n0=$(grep -c . "$LOG"); s0=$(date +%s)
+SECRETARY_MAX_SEC=12 F_CAPPED_SLEEP=60 sh "$D/run-secretary.sh" 2>/dev/null; e=$(( $(date +%s) - s0 ))
+check "M4 slow L2 capped: capped by the time left, line names it (#3493)" '[ $e -le 12 ] && tail -n +$((n0+1)) $LOG | grep -q "L2 capped skipped"'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
