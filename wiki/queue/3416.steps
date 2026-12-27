@@ -1,0 +1,9 @@
+# Pain scorer install (card #3416, part of #1728): pin the root installer and the six scorer drafts it copies into /opt/claude-setup (root-owned), then run the installer. It installs the sysusers and tmpfiles files, the scorer service and timer and the report reader service, and creates the user and state dir. It does not enable or start pain-scorer.timer (a later card does). Check: the installer prints 'Done: pain-scorer drafts installed (unit and timer not enabled)'. Undo: remove the installed files under /etc/sysusers.d, /etc/tmpfiles.d and /etc/systemd/system.
+gsu-file modules/pain/install-pain-scorer.sh /opt/claude-setup/modules/pain/install-pain-scorer.sh f8b91192a7aa9c9e5d7bdec68c539c5d2cdab8161bf41d103f1d1a48f7a4f568
+gsu-file modules/pain/scorer/pain-scorer.sysusers.conf /opt/claude-setup/modules/pain/scorer/pain-scorer.sysusers.conf 32f99483ec804d8eff1bc797bd66b3ae0abf549f842bcf523b2108349c8854b8
+gsu-file modules/pain/scorer/pain-scorer.tmpfiles.conf /opt/claude-setup/modules/pain/scorer/pain-scorer.tmpfiles.conf 5a212d8aae39a82b9f249d5d66bac0f8ffbcfd7ee907cbc828485a375b50adb8
+gsu-file modules/pain/scorer/pain-scorer.service /opt/claude-setup/modules/pain/scorer/pain-scorer.service 6e64ded9bb3224604e1ae399cd4df70aba091b7f75327984e0da32471db54148
+gsu-file modules/pain/scorer/pain-scorer.timer /opt/claude-setup/modules/pain/scorer/pain-scorer.timer 98015dfdf7f662fe2c6106f007a0a2734de17728aa2c96e8387ea001a6c57e4a
+gsu-file modules/pain/scorer/pain-report.sysusers.conf /opt/claude-setup/modules/pain/scorer/pain-report.sysusers.conf a8af777853f0bf7ff021ae607242c600ee7e4cc9d60554cbb48112d22c4dd6f3
+gsu-file modules/pain/scorer/pain-report-reader.service /opt/claude-setup/modules/pain/scorer/pain-report-reader.service ace008ae6a27e8627c14b6d3265a90c7e44648fcd6a8dc5567eaa05c332ed2c9
+/opt/claude-setup/modules/pain/install-pain-scorer.sh
