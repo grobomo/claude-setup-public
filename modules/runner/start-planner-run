@@ -271,7 +271,23 @@ def refused_items(items, reasons):
             if key and any(re.search(r"(?<!\w)" + re.escape(key)
                                      + r"(?!\w)", r) for r in reasons):
                 bad.append(i)
+            elif names_own(it, items, reasons):
+                bad.append(i)
     return bad
+
+
+def names_own(it, items, reasons):
+    """#3479: a reason names a path only this item's Files line has,
+    or #N where this item adopts card N. A shared path or another #N
+    (the p0 #1728) is no hit."""
+    pats = []
+    if it.get("adopt"):
+        pats.append(r"(?<![\w#])#" + str(it["adopt"]) + r"(?!\d)")
+    others = {f for o in items if o is not it for f in o.get("files") or []}
+    for f in it.get("files") or []:
+        if f and f not in others:
+            pats.append(r"(?<![\w/.-])" + re.escape(f) + r"(?![\w/-])")
+    return any(re.search(x, r) for x in pats for r in reasons)
 
 
 def render(items, p0):
