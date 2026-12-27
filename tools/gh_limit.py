@@ -13,6 +13,14 @@ worse. run() does this:
   - before a call, if the block is still on: sleeps it out when it is
     <= MAX_SLEEP, else fails at once (rc 75), so no tool adds to the storm.
 
+Primary limit (#3560): an "API rate limit exceeded" answer is not a burst.
+run() and the shim then ask `gh api rate_limit` which resource is spent (core
+= REST `gh api PATH`, graphql = `gh api graphql` and every other gh command)
+and write "blocked-RESOURCE" = its reset epoch. Calls to that resource fail
+rc 75 at once (no sleep, no retry); the other resource runs. If rate_limit
+fails, REST is blocked 60 s. If it shows nothing spent (#792: a second
+counter), the old secondary path (sleep, retry) runs.
+
 Only stderr is matched (stdout may be card text). Log files over 1 MB are cut
 to their newest half (GH_LIMIT_MAX_LOG_BYTES).
 
@@ -38,6 +46,13 @@ HIT_LOG = os.path.join(DIR, "hits.tsv")
 # #1339: also the primary "API rate limit already exceeded"
 SECONDARY_RX = re.compile(r"secondary rate limit|abuse detection|rate limit (?:already )?exceeded", re.I)
 RETRY_RX = re.compile(r"retry-after:?\s*(\d+)|(?:try again|retry)[^0-9]{0,30}?(\d+)\s*(?:second|sec)", re.I)
+PRIMARY_RX = re.compile(r"API rate limit (?:already )?exceeded", re.I)
+RESOURCES = ("core", "graphql")
+RATE_FAIL_BLOCK = 60  # #3560: seconds REST stays blocked when rate_limit fails
+# gh api flags that take a value (their value is not the endpoint)
+API_VALUE_FLAGS = {"-X", "--method", "-H", "--header", "-f", "--raw-field", "-F",
+                   "--field", "-q", "--jq", "-t", "--template", "--input",
+                   "--hostname", "--cache", "-p", "--preview"}
 BASE_WAIT = 60
 MAX_LOG_BYTES = int(os.environ.get("GH_LIMIT_MAX_LOG_BYTES", 1024 * 1024))
 RC_BLOCKED = 75
@@ -50,6 +65,88 @@ _parent = None
 
 def is_secondary(text):
     return bool(SECONDARY_RX.search(text or ""))
+
+
+def is_primary(text):
+    """#3560: an "API rate limit exceeded" answer that is not a secondary one."""
+    t = text or ""
+    return bool(PRIMARY_RX.search(t)) and not re.search(r"secondary|abuse", t, re.I)
+
+
+def resource_of(args):
+    """#3560: the rate-limit resource a gh call (args after gh) draws on:
+    "core" for `api PATH` (REST), "graphql" for `api graphql` and for every
+    other command (gh issue/pr/project use GraphQL), None for `api rate_limit`
+    (free) or no args."""
+    if not args:
+        return None
+    if args[0] != "api":
+        return "graphql"
+    skip = False
+    for a in args[1:]:
+        if skip:
+            skip = False
+        elif a in API_VALUE_FLAGS:
+            skip = True
+        elif not a.startswith("-"):
+            path = a.strip("/")
+            return None if path == "rate_limit" else ("graphql" if path == "graphql" else "core")
+    return "core"
+
+
+def _res_file(res):
+    return os.path.join(DIR, f"blocked-{res}")
+
+
+def primary_block(args):
+    """#3560: (resource, reset epoch) if the call's resource is blocked by a
+    primary limit that has not reset yet, else None."""
+    res = resource_of(args)
+    if not ENABLED or not res:
+        return None
+    try:
+        until = float(open(_res_file(res)).read().strip())
+    except (OSError, ValueError):
+        return None
+    return (res, until) if until > time.time() else None
+
+
+def primary_message(res, until):
+    when = time.strftime("%H:%M:%SZ", time.gmtime(until))
+    return (f"gh blocked by a GitHub primary rate limit on {res} until {when} "
+            f"(epoch {int(until)}), {int(until - time.time())} more seconds")
+
+
+def note_primary(gh, args):
+    """#3560: after a primary-limit answer: read `gh api rate_limit` and block
+    each resource with remaining 0 until its reset. rate_limit failing blocks
+    REST for RATE_FAIL_BLOCK s. Returns True if a block was written."""
+    if not ENABLED:
+        return False
+    import json
+    import subprocess  # lazy (#1625)
+    blocks = {}
+    res = None
+    try:
+        r = subprocess.run([gh, "api", "rate_limit"], stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, text=True, timeout=30,
+                           env=dict(os.environ, GH_SHIM_SKIP="1"))
+        if r.returncode == 0:
+            res = json.loads(r.stdout)["resources"]
+            for name in RESOURCES:
+                if int(res[name]["remaining"]) <= 0:
+                    blocks[name] = float(res[name]["reset"])
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        res = None
+    if res is None:
+        blocks = {"core": time.time() + RATE_FAIL_BLOCK}
+    try:
+        os.makedirs(DIR, exist_ok=True)
+        for name, until in blocks.items():
+            write_atomic(_res_file(name), str(until))
+    except OSError:
+        pass
+    return bool(blocks)
 
 
 def retry_after(text):
@@ -196,12 +293,17 @@ def content_writes(window=3600, path=None, now=None):
     return n
 
 
-def note_hit(err, caller, args, attempt=0):
+def note_hit(err, caller, args, attempt=0, gh=None):
     """On a secondary-limit answer in err (stderr text): log the hit and write
     the shared block-until mark. Returns True if err was a limit answer.
-    Docs: 403/429, retry-after, else wait at least a minute, then exponential."""
+    Docs: 403/429, retry-after, else wait at least a minute, then exponential.
+    #3560: with gh given, a primary answer blocks only the spent resource
+    (note_primary) and writes no shared mark, unless nothing shows as spent."""
     if not is_secondary(err):
         return False
+    if gh and is_primary(err) and note_primary(gh, args):
+        _append(HIT_LOG, f"{int(time.time())}\t{caller}\t{' '.join(args[:2])}")
+        return True
     cap = float(os.environ.get("GH_LIMIT_MAX_SLEEP", "120"))
     w = min(wait_for(attempt, retry_after(err)), cap)
     _append(HIT_LOG, f"{int(time.time())}\t{caller}\t{' '.join(args[:2])}")
@@ -224,6 +326,9 @@ def run(argv, timeout=60, caller=None, out_path=None):
     cap = float(os.environ.get("GH_LIMIT_MAX_SLEEP", "120"))
     retries = int(os.environ.get("GH_LIMIT_RETRIES", "2"))
     for attempt in range(retries + 1):
+        pb = primary_block(argv[1:])
+        if pb:
+            return subprocess.CompletedProcess(argv, RC_BLOCKED, "", primary_message(*pb))
         b = blocked_for()
         if b > cap:
             return subprocess.CompletedProcess(
@@ -246,6 +351,9 @@ def run(argv, timeout=60, caller=None, out_path=None):
         out = r.stderr or ""  # stderr only: a card body in stdout may quote the limit
         if r.returncode == 0 or not is_secondary(out):
             return r
+        if is_primary(out) and note_primary(argv[0], argv[1:]):
+            _append(HIT_LOG, f"{int(time.time())}\t{caller}\t{' '.join(argv[1:3])}")
+            return r  # #3560: only that resource is blocked; no sleep, no retry
         note_hit(out, caller, argv[1:], attempt)
         # the loop top sleeps out the block we just wrote
     return r

@@ -120,4 +120,53 @@ out=$("$ROOT/tools/gh-limit-check" --hourly 3)
 check "GL25 --hourly: this hour ranks merge-loop before qa-notes; old row in its own hour" 'echo "$out" | grep -Eq "^[0-9-]+ [0-9]+:00 +4  3 merge-loop, 1 qa-notes$" && echo "$out" | grep -Eq " +1  1 old$"'
 out=$("$ROOT/tools/gh-limit-check" --hourly x); rc=$?
 check "GL26 --hourly x: usage, rc 2" '[ $rc = 2 ]'
+# #3560: primary limit: block only the spent resource until its reset
+cat > "$T/gh" <<'STUB'
+#!/usr/bin/env python3
+import json, os, sys, time
+T = os.path.dirname(os.path.abspath(__file__))
+a = sys.argv[1:]
+if a[:2] == ["api", "rate_limit"]:
+    open(T + "/rl", "a").write("x\n")
+    if os.environ.get("FAKE_RL_FAIL"):
+        print("gh: boom", file=sys.stderr); sys.exit(1)
+    rs = int(time.time()) + 600
+    print(json.dumps({"resources": {
+        "core": {"limit": 5000, "remaining": int(os.environ.get("FAKE_CORE", "0")), "reset": rs},
+        "graphql": {"limit": 5000, "remaining": int(os.environ.get("FAKE_GQL", "100")), "reset": rs}}}))
+    sys.exit(0)
+open(T + "/calls", "a").write(" ".join(a) + "\n")
+if os.environ.get("FAKE_PRIMARY") and (a[:1] == ["issue"] or a[:2] == ["api", "repos/o/r/issues"]):
+    print("gh: API rate limit exceeded for user ID 1.", file=sys.stderr); sys.exit(1)
+print("ok")
+STUB
+chmod +x "$T/gh"
+pr() { python3 -I -c "import sys; sys.path.insert(0, '$ROOT/tools'); import gh_limit as g; r = g.run(['$T/gh'] + sys.argv[1:], caller='t'); print(r.returncode, r.stdout.strip(), r.stderr.strip()[:200])" "$@"; }
+pc() { [ -e "$T/calls" ] && wc -l < "$T/calls" || echo 0; }
+reset; rm -f "$T/calls" "$T/rl"
+out=$(FAKE_PRIMARY=1 pr api repos/o/r/issues)
+check "GL27 primary answer: failure returned, no sleep, no shared block, core block written" '[ "${out%% *}" = 1 ] && [ ! -e $T/sleeps ] && [ ! -e $T/state/blocked-until ] && [ -s $T/state/blocked-core ] && [ ! -e $T/state/blocked-graphql ]'
+c0=$(pc)
+out=$(pr api repos/o/r/pulls)
+check "GL28 next REST call: rc 75 at once, names the reset time, no fake gh call" '[ "${out%% *}" = 75 ] && echo "$out" | grep -Eq "primary rate limit on core until [0-9:]+Z" && [ "$(pc)" = "$c0" ]'
+out=$(pr api -X POST -H x:y repos/o/r/pulls)
+check "GL29 REST call with flags is still REST: rc 75" '[ "${out%% *}" = 75 ]'
+out=$(pr api graphql -f query=q); out2=$(pr issue list)
+check "GL30 graphql api and issue list run: rc 0, no sleep" '[ "${out%% *}" = 0 ] && [ "${out2%% *}" = 0 ] && [ ! -e $T/sleeps ] && [ "$(pc)" = $((c0+2)) ]'
+out=$(pr api rate_limit)
+check "GL31 api rate_limit is never blocked" '[ "${out%% *}" = 0 ]'
+echo $(( $(date +%s) - 5 )) > "$T/state/blocked-core"
+out=$(pr api repos/o/r/pulls)
+check "GL32 past the reset a REST call runs again" '[ "${out%% *}" = 0 ]'
+reset; rm -f "$T/calls"
+out=$(FAKE_PRIMARY=1 FAKE_CORE=100 FAKE_GQL=0 pr issue list); c0=$(pc)
+out2=$(pr issue view 1); out3=$(pr api repos/o/r/pulls)
+check "GL33 graphql spent: issue view rc 75, REST api runs" '[ "${out2%% *}" = 75 ] && echo "$out2" | grep -q "on graphql" && [ "${out3%% *}" = 0 ] && [ "$(pc)" = $((c0+1)) ] && [ ! -e $T/sleeps ]'
+reset; rm -f "$T/calls"
+out=$(FAKE_PRIMARY=1 FAKE_RL_FAIL=1 pr api repos/o/r/issues); out2=$(pr api repos/o/r/pulls); out3=$(pr issue list)
+v=$(cat "$T/state/blocked-core"); d=$(awk -v v="$v" -v n="$(date +%s)" 'BEGIN{print v-n}')
+check "GL34 failing rate_limit: REST blocked ~60 s, graphql runs" '[ "${out2%% *}" = 75 ] && [ "${out3%% *}" = 0 ] && [ "${d%.*}" -ge 55 ] && [ "${d%.*}" -le 61 ]'
+reset; rm -f "$T/calls"
+out=$(FAKE_PRIMARY=1 FAKE_CORE=100 FAKE_GQL=100 pr api repos/o/r/issues)
+check "GL35 primary answer but nothing spent (#792): old path sleeps and retries" '[ -s $T/sleeps ] && [ "$(pc)" = 3 ]'
 echo "passed $pass failed $fail"; [ "$fail" = 0 ]

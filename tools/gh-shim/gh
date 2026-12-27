@@ -179,6 +179,10 @@ def main():
     else:
         # #1588: honor the fleet-wide block; stay out of the way of a call
         # that is already inside gh_limit.run (GH_SHIM_SKIP) or has state off.
+        pb = gl.primary_block(args)  # #3560: only the spent resource
+        if pb:
+            print(gl.primary_message(*pb), file=sys.stderr)
+            return gl.RC_BLOCKED
         cap = float(os.environ.get("GH_LIMIT_MAX_SLEEP", "120"))
         b = gl.blocked_for()
         if b > cap:
@@ -218,7 +222,7 @@ def main():
     if rc < 0:  # killed by a signal: 128+N like a shell
         rc = 128 - rc
     if rc != 0 and not plain:
-        gl.note_hit(buf.decode("utf-8", "replace"), "shim", args)
+        gl.note_hit(buf.decode("utf-8", "replace"), "shim", args, gh=gh)
     return rc
 
 
