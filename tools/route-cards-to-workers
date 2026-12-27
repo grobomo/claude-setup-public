@@ -371,6 +371,10 @@ SPLIT_SPARE = worker_card.SPLIT_SPARE  # #2731: the planner uses the same target
 CARD_CAP = 6
 CARD_WINDOW = 3600
 SPLIT_BODY_MAX = 3000
+# #3550: the one answer that re-files twin-refused cards
+TWIN_ANSWER = ("Check the twin. If it is not a twin, defer this item with a "
+               "note that starts with not-twin and the router files the "
+               "cards; any other note drops them.")
 
 
 def plan_card_body(plan, title):
@@ -2291,6 +2295,7 @@ def route_of(cl):
 
 class Router:
     def __init__(self, dry):
+        self.twin_kept = {}  # #3550: title -> (body, labels)
         self.dry = dry
         self.exam_now = ""  # #756: worker whose exam started in this tick
         self.files = {}  # #877: card -> paths in its Plan, per run
@@ -4029,6 +4034,7 @@ class Router:
                 tw = re.search(r"#(\d+) looks like a twin", str(e))
                 if tw:
                     refused.append((title, tw.group(1)))
+                    self.twin_kept[title] = (body, labs)  # #3550
                 orph = re.search(r"#(\d+) made but not on the board", str(e))
                 if orph:  # #3000: the issue exists; put it on the board
                     try:
@@ -4050,6 +4056,71 @@ class Router:
                            " WHERE card=? AND worker=?)", (len(made), n, worker))
             journal(f"split: #{n} by {worker}: {' '.join(made)}")
 
+    def twin_path(self):
+        return os.path.join(env("STATE_DIR", STATE), "twin-refused.json")
+
+    def twin_load(self):
+        try:
+            with open(self.twin_path(), encoding="utf-8") as f:
+                d = json.load(f)
+            return d if isinstance(d, list) else []
+        except (OSError, ValueError):
+            return []
+
+    def twin_store(self, rows):
+        tmp = self.twin_path() + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(rows, f)
+        os.replace(tmp, self.twin_path())
+
+    def twin_save(self, head, refused):
+        """#3550: keep title, body and labels of each twin-refused card,
+        keyed by the p0 item title, until the manager answers."""
+        if self.dry:
+            return
+        rows = [r for r in self.twin_load() if r.get("head") != head]
+        for t, w in refused:
+            body, labs = self.twin_kept.get(t, (None, None))
+            if body is None:
+                continue
+            rows.append({"head": head, "title": t, "twin": w, "body": body, "labs": labs})
+        try:
+            self.twin_store(rows)
+        except OSError as e:
+            print(f"twin: not kept ({e})")
+
+    def twin_refile(self):
+        """#3550 (part of #1728): a kept card whose p0 item the manager
+        deferred with a note starting "not-twin" is filed once with
+        --not-twin, then dropped from the state file."""
+        rows = self.twin_load()
+        if not rows or self.dry:
+            return
+        left = []
+        for r in rows:
+            try:
+                ans = run(env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary")),
+                          "answer-of", "p0", r["head"]).strip().lower()
+            except (RuntimeError, subprocess.SubprocessError, OSError, KeyError):
+                left.append(r)
+                continue
+            if not ans.startswith("not-twin"):
+                left.append(r)
+                continue
+            print(f"twin: re-file {r['title']} (not a twin of #{r['twin']})")
+            try:
+                run(env("ROUTE_BOARD_CMD", os.path.join(HERE, "board")), "add", "Queued",
+                    r["title"], r["body"], *r["labs"],
+                    "--not-twin", f"#{r['twin']}: manager said not-twin")
+            except RuntimeError as e:
+                print(f"  WARNING: twin re-file failed: {e}")
+                left.append(r)
+        if len(left) != len(rows):
+            try:
+                self.twin_store(left)
+            except OSError:
+                pass
+
     def p0_open(self, title):
         """#3471: True if the secretary lists an open p0 item with this exact
         title (the earlier pass already queued it). Unknown -> False."""
@@ -4065,14 +4136,14 @@ class Router:
         and twin number), since split_empty only runs when nothing was made."""
         lst = "; ".join(f"{t} refused as twin of #{w}" for t, w in refused)
         head = f"P0 #{n}: split made {len(made)}, refused: {lst}"[:200]
+        self.twin_save(head, refused)
         if self.p0_open(head):  # #3471: one open item per title
             print(f"split #{n}: refused-twin p0 item already open")
             return
         try:
             run(env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary")), "add-local", "p0",
                 head,
-                f"The board refused as a twin: {lst}. Check the twin, then file "
-                f"with --not-twin or drop it. The split run of {worker} filed "
+                f"The board refused as a twin: {lst}. {TWIN_ANSWER} The split run of {worker} filed "
                 f"{' '.join(made)}.")
         except (RuntimeError, subprocess.SubprocessError, OSError) as e:
             print(f"split #{n}: refused-twin p0 item not queued ({e})")
@@ -4338,8 +4409,7 @@ class Router:
             if refused:  # #2447: say what the board refused, not "found nothing"
                 lst = "; ".join(f"{t} refused as twin of #{w}" for t, w in refused)
                 parts.append(lst)
-                why = (f"The board refused as a twin: {lst}. Check the twin, then "
-                       f"file with --not-twin or drop it. ")
+                why = (f"The board refused as a twin: {lst}. {TWIN_ANSWER} ")
             if overlaps:  # #2660: name the overlap skips too
                 lst = "; ".join(f"{t} skipped, overlaps open PR {p}" for t, p in overlaps)
                 parts.append(lst)
@@ -4347,6 +4417,8 @@ class Router:
                         f"or drop the card from the Plan. ")
             if parts:
                 head = f"P0 #{n}: split made 0 of {asked}: {'; '.join(parts)}"[:200]
+            if refused:
+                self.twin_save(head, refused)  # #3550
             if self.p0_open(head):  # #3471: one open item per title
                 print(f"split #{n}: p0 item already open")
                 return True
@@ -5224,6 +5296,7 @@ def main(a):
     step("manager_prs", r.manager_prs, int(time.time()))  # #1629
     step("prune_waits", r.prune_waits)
     if ok:  # #556: before assign: a worker on a split run is busy
+        step("twin_refile", r.twin_refile)
         step("split_check", r.split_check, cards, p0, int(time.time()))
         step("split_adopt", r.split_adopt, cards, p0, int(time.time()))  # #3349
     step("sweep", r.sweep)

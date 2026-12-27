@@ -1,0 +1,56 @@
+#!/bin/bash
+# Offline test for #3550: a twin-refused split card is kept, and a
+# "not-twin" answer from the manager re-files it once with --not-twin.
+# shellcheck disable=SC2016,SC2034,SC1090,SC1091,SC2154  # eval strings, sourced setup
+D=$(cd "$(dirname "$0")/.." && pwd)
+S=${S:-"$D/tools/route-cards-to-workers"}
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+sed -n '/^P=0/,/^export ROUTE_CARDBODY_CMD/p' "$D/tests/test_route_split_backoff.sh" >"$T/setup.sh"
+. "$T/setup.sh"
+echo "[]" >"$T/prfiles.json"; mkdir -p "$T/xdg/claude-setup"
+export EXAM=$T/exam; mkdir -p "$EXAM/results"
+for w in claude2 claude3; do
+  printf 's\t1\t%s\tpass=yes\t5s\tpassed 3 failed 0\n' "$w" >>"$EXAM/results/results.tsv"; done
+export ROUTE_MEMINFO=$T/meminfo ROUTE_LOADAVG=$T/loadavg
+printf 'MemTotal: 2000000 kB\nMemAvailable: 1000000 kB\n' >"$T/meminfo"
+echo "0.5 1.00 1.00 1/200 999" >"$T/loadavg"; : >"$T/limits.csv"
+# board: logs every add; refuses Fix Two as a twin unless --not-twin
+sh_ board 'echo "$*" >>"$RT/board.log"
+case "$*" in *--not-twin*) echo "#800"; exit 0;; esac
+case "$*" in *"Fix Two"*) echo "#42 looks like a twin: Same thing" >&2; exit 3;; esac
+echo "#777"'
+# secretary: logs; answer-of prints $RT/answer if present
+sh_ secretary 'echo "$*" >>"$RT/sec.log"
+[ "$1" = answer-of ] && [ -e "$RT/answer" ] && cat "$RT/answer"
+exit 0'
+chmod +x "$T"/bin/*
+export RT=$T
+echo '[{"number":9,"status":"Now","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok"]}]' >"$T/cards.json"
+printf 'Card #9: t\n\n[body, by u]\nb\n\n[comment by u]\n[L4] Plan: one\n' >"$T/card.txt"
+rm -rf "$T/proc"/*; printf '{"card":9,"when":1000}' >"$STATE_DIR/P0"
+echo '{"claude3": 1}' >"$STATE_DIR/p0-standby-seen.json"
+python3 -I "$S" >>"$T/run.log" 2>&1; rm -rf "$T/proc"/*
+printf '{"result":"```json\\n{\\"cards\\": [{\\"title\\": \\"Fix One\\", \\"body\\": \\"Plan: x\\"}, {\\"title\\": \\"Fix Two\\", \\"body\\": \\"Plan: y\\"}]}\\n```"}' >"$T/out/split-9.out"
+python3 -I "$S" >>"$T/run.log" 2>&1
+K=$(cat "$STATE_DIR/twin-refused.json" 2>/dev/null)
+SEC=$(cat "$T/sec.log" 2>/dev/null)
+chk "T1 kept title" '[[ $K == *"Fix Two (part of #9)"* ]]'
+chk "T2 kept body" '[[ $K == *"Plan: y"* ]]'
+chk "T3 kept label" '[[ $K == *"p0-of-9"* ]]'
+chk "T4 item names the not-twin answer" '[[ $SEC == *"add-local p0"*"starts with not-twin"* ]]'
+chk "T5 item does not ask to run board" '[[ $SEC != *"tools/board"* && $SEC != *"drop it"* ]]'
+chk "T6 no second add yet" '[ "$(grep -c "^add .*Fix Two" "$T/board.log")" = 1 ]'
+# no answer: another pass runs no add with --not-twin
+rm -f "$T/out/split-9.out"; rm -rf "$T/proc"/*  # the split run is over
+python3 -I "$S" >>"$T/run.log" 2>&1
+chk "T7 no answer, no re-file" '! grep -q -- "--not-twin" "$T/board.log"'
+# answer given
+echo "not-twin: different file" >"$T/answer"
+python3 -I "$S" >>"$T/run.log" 2>&1
+chk "T8 answer -> one add --not-twin" '[ "$(grep -c -- "--not-twin" "$T/board.log")" = 1 ]'
+chk "T9 re-file uses kept title" 'grep -- "--not-twin" "$T/board.log" | grep -q "Fix Two (part of #9)"'
+chk "T10 re-file passes twin number" 'grep -q -- "--not-twin #42" "$T/board.log"'
+rm -f "$T/out/split-9.out"; rm -rf "$T/proc"/*  # the split run is over
+python3 -I "$S" >>"$T/run.log" 2>&1
+chk "T11 one more pass, no more add" '[ "$(grep -c -- "--not-twin" "$T/board.log")" = 1 ]'
+echo "passed $P failed $F"; [ "$F" = 0 ]
