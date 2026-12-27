@@ -9,7 +9,10 @@ check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL 
 H=$T/home; mkdir -p "$H/.ssh" "$H/.config/gh" "$H/.claude" "$H/.local/state"
 cat > "$T/claude" <<'C'
 #!/bin/sh
-cat "$CLAUDE_STATUS"
+if [ -e "$CLAUDE_STATUS.tok" ] && [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
+  echo '{"loggedIn": false}'; exit 0   # logged in only with the setup-token loaded
+fi
+if [ -e "$CLAUDE_STATUS.tok" ]; then cat "$CLAUDE_STATUS.tok"; else cat "$CLAUDE_STATUS"; fi
 C
 cat > "$T/gh" <<'G'
 #!/bin/sh
@@ -27,6 +30,7 @@ cat > "$T/sudo" <<'S'
 #!/bin/sh
 u=$3; shift 4
 [ -e "$WSTATUS_DIR/deny-$u" ] && { echo "sudo: denied" >&2; exit 1; }
+[ -d "$WSTATUS_DIR/home-$u" ] && export HOME=$WSTATUS_DIR/home-$u
 CLAUDE_STATUS=$WSTATUS_DIR/$u exec "$@"
 S
 chmod +x "$T/sudo"; mkdir -p "$T/ws"
@@ -78,15 +82,30 @@ grep -n "token" "$BODY" | grep -qv "Token check" && leak=1 || leak=0
 check "15 posts carry no file contents" '[ $leak -eq 0 ]'
 echo '{"loggedIn": true, "loginExpiresAt": "2026-12-14T00:00:00Z"}' > "$T/ws/claude3"
 echo '{"loggedIn": true, "loginExpiresAt": "2027-01-08T00:00:00Z"}' > "$T/ws/claude4"
-echo '{"loggedIn": false}' > "$T/ws/claude5"
+echo '{"loggedIn": false}' > "$T/ws/claude8"
 : > "$T/ws/deny-claude6"
-out=$(WORKER_USERS="claude3 claude4 claude5 claude6" $P --all); rc=$?
+out=$(WORKER_USERS="claude3 claude4 claude8 claude6" $P --all); rc=$?
 check "16 worker 5 days from expiry: problem" '[ $rc -eq 1 ] && grep -q "PROBLEM: claude3 login: expires 2026-12-14 (5 days): renew" <<<"$out"'
 check "17 worker 30 days out: fine" 'grep -q "^claude4 login: expires 2027-01-08 (30 days)" <<<"$out" && ! grep -q "PROBLEM: claude4" <<<"$out"'
-check "18 worker logged out: problem" 'grep -q "PROBLEM: claude5 login: claude5 is LOGGED OUT" <<<"$out"'
+check "18 worker logged out: problem" 'grep -q "PROBLEM: claude8 login: claude8 is LOGGED OUT" <<<"$out"'
 check "19 unreadable worker: skipped info, not a problem" 'grep -q "^claude6 login: skipped (" <<<"$out" && ! grep -q "PROBLEM: claude6" <<<"$out"'
 check "20 as-worker logged each run" '[ "$(grep -c "token-inventory" "$T/as.log")" -eq 8 ]'
 out=$(WORKER_USERS="claude4 root" WARN_DAYS=3 $P); rc=$?
 check "21 fine worker, bad name ignored: exit 0" '[ $rc -eq 0 ] && grep -q "no problems" <<<"$out"'
+# #3503: claude7 logs in only with the setup-token loaded (file mtime 2026-01-10)
+W7=$T/ws/home-claude7/.config/claude-setup; mkdir -p "$W7"
+echo secret-value > "$W7/claude-oauth-token"; chmod 600 "$W7/claude-oauth-token"
+touch -d 2026-01-10T12:00:00 "$W7/claude-oauth-token"
+echo '{"loggedIn": false}' > "$T/ws/claude7"
+echo '{"loggedIn": true}' > "$T/ws/claude7.tok"
+out=$(WORKER_USERS="claude7" WARN_DAYS=3 $P --all); rc=$?
+check "22 setup-token worker: not LOGGED OUT, expiry mtime + 365 days" '[ $rc -eq 0 ] && ! grep -q "LOGGED OUT" <<<"$out" && grep -q "^claude7 login: expires 2027-01-10 (32 days)" <<<"$out"'
+check "22b token value never printed" '! grep -q secret-value <<<"$out"'
+out=$(WORKER_USERS="claude3 claude7" RENEW_GROUPS="A=claude3,claude7 B=claude7,claude9 C=claude8,claude9" $P --all)
+check "23 renewal batch: 5 days before first expiry" 'grep -q "^renewal batches:" <<<"$out" && grep -q "^  A: renew by 2026-12-09 (claude3 2026-12-14, claude7 2027-01-10)" <<<"$out"'
+check "23b group with one known member is due from it" 'grep -q "^  B: renew by 2027-01-05 (claude7 2027-01-10, claude9 unknown (not on this host))" <<<"$out"'
+check "23c group with no known member: unknown" 'grep -q "^  C: due unknown (claude8 unknown (not on this host), claude9 unknown (not on this host))" <<<"$out"'
+out=$(WORKER_USERS="claude7" $P --all)
+check "23d default groups A B C printed" 'grep -q "^  A: " <<<"$out" && grep -q "^  C: " <<<"$out"'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

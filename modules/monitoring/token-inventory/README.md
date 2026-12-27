@@ -6,7 +6,10 @@ and checks it every 6 hours:
 - expiry dates warn 10 days ahead (WARN_DAYS)
 - live login checks: `claude auth status` (logged in, and
   `loginExpiresAt`), `gh auth status`
-- each worker user's own Claude login (#3380): `claude auth status`
+- each worker user's own Claude login (#3380; #3503: a setup-token
+  login is checked with the token loaded, expiry = token file mtime +
+  365 days; `--all` prints renewal batches from RENEW_GROUPS, due 5 days
+  before the first expiry in each group): `claude auth status`
   run through `tools/as-worker` (no new sudo rule); 10 days or less
   to `loginExpiresAt`, or logged out, is a problem. A worker it
   cannot read is one `skipped (WHY)` line in `--all`, never a
