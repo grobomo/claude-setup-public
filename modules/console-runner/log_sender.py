@@ -76,13 +76,17 @@ def check(argv):
     except OSError as e:
         print("check: cannot read %s" % e.filename, file=sys.stderr)
         return 2
+    if not local:
+        print("check: local log is empty (%s): nothing to compare" % a.local,
+              file=sys.stderr)
+        return 2
     seq = compare(local, received)
     if seq is not None:
         print("MISMATCH: first differing seq %s (local %d lines, "
               "received %d)" % (seq, len(local), len(received)))
         return 1
     try:
-        last = json.loads(local[-1])["hash"] if local else ""
+        last = json.loads(local[-1])["hash"]
     except (ValueError, KeyError, TypeError):
         print("check: local log last line has no hash", file=sys.stderr)
         return 2
