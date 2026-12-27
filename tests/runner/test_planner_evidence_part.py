@@ -37,6 +37,32 @@ class EvidencePart(unittest.TestCase):
             for e in entries:
                 self.assertIsNone(claim_gate.entry_problem(e))
 
+    def test_header_cites_evidence_1(self):
+        """#3369: the header line carries '(evidence 1)'; entry 1 is
+        the kept file whose second line is the starved line."""
+        import importlib.util
+        from importlib.machinery import SourceFileLoader as L
+        with tempfile.TemporaryDirectory() as d:
+            os.environ["STATE_DIR"] = d
+            mod = L("spr2", START).load_module()
+            items = [{"step": "S1", "title": "t", "files": ["a"],
+                      "accept": "x"}]
+            text = mod.render(items, 1728)
+            head = text.splitlines()[0]
+            self.assertTrue(head.startswith(
+                "Plan: no p0-of-1728 card is startable"))
+            self.assertIn("(evidence 1)", head)
+            starved = "starved: 0 startable, 0 standby"
+            post = text + mod.evidence_part(starved, text)
+            spec = importlib.util.spec_from_loader(
+                "cc", L("cc", os.path.join(REPO, "tools", "check-claims")))
+            cc = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(cc)
+            entries = cc.evidence_entries(post)
+            self.assertEqual(len(entries), 1)
+            with open(entries[0]) as f:
+                self.assertEqual(f.read().splitlines()[1], starved)
+
 
 if __name__ == "__main__":
     unittest.main()
