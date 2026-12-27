@@ -1,5 +1,5 @@
 #!/bin/bash
-# Root step (#3462): swap the new sudo window script in by rename.
+# Root step (#3462): swap the new sudo-window script in by rename.
 # gsu-file already put the pinned copy at BIN.new (new file, root, 0755).
 # Never writes into the running BIN: keeps a copy as BIN.old, then
 # renames BIN.new over BIN. Undo: mv -f BIN.old BIN.
