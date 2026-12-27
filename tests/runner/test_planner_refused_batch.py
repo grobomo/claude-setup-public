@@ -1,6 +1,7 @@
 """#3395: a gate refusal that quotes a line of card 2 of 3 drops
 only card 2; cards 1 and 3 are posted. A '(part of #N)' title end
-is not posted. Ends with a run-mutation check that undoes the fix."""
+is not posted. #3479: a reason naming a path only one card has, or
+#N it adopts, drops that card. Ends with a run-mutation check that undoes the fix."""
 import json
 import os
 import subprocess
@@ -78,10 +79,12 @@ check(row["keys"] == ["C1", "C3"], f"keys C1, C3 (got {row['keys']})")
 check("C2" in row["why"], "why names the dropped card")
 
 
-def case(its, script, tag):
+def case(its, script, tag, cds=None):
     """#3453: run the planner with fake post SCRIPT; (posted, row)."""
     d = os.path.join(T, tag)
     os.makedirs(d)
+    with open(os.path.join(d, "cards.json"), "w") as f:
+        json.dump(cds or cards, f)
     with open(os.path.join(d, "items.json"), "w") as f:
         json.dump(its, f)
     sp = os.path.join(d, "say")
@@ -89,6 +92,7 @@ def case(its, script, tag):
         f.write("#!/bin/sh\n" + script.replace("@D", d))
     os.chmod(sp, 0o755)
     e = dict(env, PLANNER_DRAFT_CMD=f"cat {d}/items.json",
+             PLANNER_CARDS_CMD=f"cat {d}/cards.json",
              PLANNER_POST_CMD=sp)
     subprocess.run([sys.executable, "-I", RUN, "--state-dir",
                     os.path.join(d, "ps")], env=e, capture_output=True,
@@ -136,6 +140,36 @@ pst, r = case(its, 'if grep -q "second fix" "$5"; then\n'
 check(r["keys"] == ["C1", "C21", "C3"],
       f"C2 does not drop C21 (got {r['keys']})")
 
+# #3479 (1): reason names a path only C2's Files line has
+pst, r = case(items, 'if grep -q "second fix" "$5"; then\n'
+              + refuse("tools/b is not on main") + "fi\n"
+              'cp "$5" @D/posted.md\n', "path")
+check(r["result"] == "posted" and r["keys"] == ["C1", "C3"],
+      f"own path: C2 dropped (got {r['result']} {r['keys']})")
+check("first fix" in pst and "third fix" in pst
+      and "second fix" not in pst and "bravo" not in pst,
+      "own path: C1 and C3 posted, no line of C2")
+
+# #3479 (2): reason names #42, C3 adopts card 42
+c42 = cards + [{"number": 42, "state": "OPEN", "status": "Queued",
+                "labels": [], "title": "old card"}]
+its = items[:2] + [{"step": "C3", "title": "x", "adopt": 42}]
+pst, r = case(its, 'if grep -q "Adopt: #42" "$5"; then\n'
+              + refuse("#42 is not startable") + "fi\n"
+              'cp "$5" @D/posted.md\n', "adopt", c42)
+check(r["result"] == "posted" and r["keys"] == ["C1", "C2"],
+      f"adopt #42: C3 dropped (got {r['result']} {r['keys']})")
+check("first fix" in pst and "second fix" in pst and "#42" not in pst,
+      "adopt #42: C1 and C2 posted")
+
+# #3479 (3): only #1728, or a path two cards share, drops nothing
+sh = [dict(items[0], files=["tools/s"]), dict(items[1], files=["tools/s"]),
+      items[2]]
+for tag, why in (("p0", "#1728 is the p0"), ("shared", "tools/s gone")):
+    pst, r = case(sh, refuse(why), tag)
+    check(r["result"] == "refused" and r["keys"] == ["C1", "C2", "C3"],
+          f"{tag}: no card dropped (got {r['result']} {r['keys']})")
+
 if not os.environ.get("PRB_MUT"):
     m = subprocess.run(
         [os.path.join(D, "tools", "run-mutation"),
@@ -155,4 +189,14 @@ if not os.environ.get("PRB_MUT"):
         cwd=D, capture_output=True, text=True, timeout=300)
     check(m.stdout.startswith("CAUGHT") or "\nCAUGHT" in m.stdout,
           "mutation: drop the step-key match -> test fails")
+    m = subprocess.run(
+        [os.path.join(D, "tools", "run-mutation"),
+         "modules/runner/start-planner-run",
+         "            pats.append(r\"(?<![\\w/.-])\"",
+         "            0 and pats.append(r\"(?<![\\w/.-])\"", "--",
+         "env", "PRB_MUT=1", sys.executable, "-I",
+         "tests/runner/test_planner_refused_batch.py"],
+        cwd=D, capture_output=True, text=True, timeout=300)
+    check(m.stdout.startswith("CAUGHT") or "\nCAUGHT" in m.stdout,
+          "mutation: drop the path match -> test fails")
 sys.exit(1 if fails else 0)
