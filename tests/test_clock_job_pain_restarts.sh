@@ -52,6 +52,19 @@ o=$(STUB_FAIL=fill-pain-inputs "$K" --pass 2>&1); rc=$?
   && ok "failed pass: summary is the last line, exit 1" || no "summary line (rc=$rc o=$o)"
 o=$("$K" --pass 2>&1); rc=$?
 [ $rc = 0 ] && ! echo "$o" | grep -q 'failed steps' && ok "clean pass: no summary line" || no "clean pass (rc=$rc)"
+# #3460: FAIL lines of fill-pain-inputs show and are named on the last line
+cp "$T/tools/fill-pain-inputs" "$T/fill.keep"
+printf '#!/bin/bash\necho "FAIL a-in: producer failed (exit 1): boom"\necho "FAIL b-in: producer failed (exit 124): no stderr"\nexit 1\n' > "$T/tools/fill-pain-inputs"
+o=$("$K" --pass 2>&1); rc=$?; last=$(echo "$o" | tail -n 1)
+if [ $rc = 1 ] && echo "$o" | grep -qx 'FAIL a-in: producer failed (exit 1): boom' \
+  && echo "$o" | grep -qx 'FAIL b-in: producer failed (exit 124): no stderr' \
+  && [[ $last = "pain-restarts: failed steps: fill-pain-inputs"* ]] \
+  && [[ $last = *a-in* && $last = *b-in* && $last = *boom* ]] && [ ${#last} -le 300 ]; then
+  ok "fill FAIL lines shown and named on the last line"; else no "fill FAIL names (rc=$rc o=$o)"; fi
+printf '#!/bin/bash\necho "FAIL x-in: %0400d"\nexit 1\n' 0 > "$T/tools/fill-pain-inputs"
+last=$("$K" --pass 2>&1 | tail -n 1)
+[ ${#last} -le 300 ] && ok "long FAIL text: last line cut to 300" || no "long last line ${#last}"
+cp "$T/fill.keep" "$T/tools/fill-pain-inputs"
 grep -q "^py -I $T/tools/run-pain-detectors\$" "$T/argv" \
   && ok "run-pain-detectors started by python3 -I" || no "run-pain-detectors argv"
 rm -f "$T/cwds" "$T/dd"

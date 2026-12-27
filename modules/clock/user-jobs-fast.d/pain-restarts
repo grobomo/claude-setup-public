@@ -25,10 +25,20 @@ if [ "${1:-}" = --pass ]; then
   # #3432: remember each failed step's file name for the last line.
   step() { "$@" || { echo "pain-restarts: step failed: $*" >&2; rc=1; failed="$failed${failed:+,}$(basename "${!#}")"; }; }
   step /usr/bin/python3 -I "$mod/apply_restarts.py"
-  step /bin/bash "$tl/fill-pain-inputs"
+  # #3460: keep fill-pain-inputs output, and name its FAIL inputs on the
+  # last line.
+  fo=$(mktemp)
+  step /bin/bash "$tl/fill-pain-inputs" >"$fo"
+  cat "$fo"
+  why=$(sed -n 's/^FAIL //p' "$fo" | paste -sd ';' | sed 's/;/; /g')
+  rm -f "$fo"
+  if [ -n "$why" ] && [[ ",$failed," = *,fill-pain-inputs,* ]]; then
+    failed=${failed/fill-pain-inputs/fill-pain-inputs ($why)}
+  fi
   step /usr/bin/python3 -I "$tl/run-pain-detectors"
   step /usr/bin/python3 -I "$tl/write-pain-readings"
-  [ -z "$failed" ] || echo "pain-restarts: failed steps: $failed"
+  # #3460: the summary line stays at most 300 characters.
+  [ -z "$failed" ] || echo "pain-restarts: failed steps: $failed" | cut -c1-300
   exit $rc
 fi
 unit=pain-restarts-pass
