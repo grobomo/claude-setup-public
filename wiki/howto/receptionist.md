@@ -40,7 +40,8 @@ receptionist itself (it reads this file) and for the user (#117).
   page is routed or remembered.
 - The answer starts "(from the web, unverified)". If a screen
   flagged the page it also says SUSPECT: treat it with care.
-- Limits: 20 lookups a day (`LOOKUP_DAILY_MAX`), one at a time,
+- Limits: 20 lookups a day (`LOOKUP_DAILY_MAX`), 3 at once (`LOOKUP_PARALLEL`),
+  a failed run retried once,
   http and https only, public addresses only, 1 MB, 20 s fetch.
   Off unless the app runs with `WEB_TURN=1`.
 - To act on what the page said, say it again in a normal

@@ -1154,11 +1154,13 @@ def chat_error(r):
 # #220: summarize a link the user tapped. The page goes through
 # the quarantined summarizer (decision 0033): a tool-less Haiku
 # reads it; the receptionist never sees the page text. Only a URL
-# the user sent; LOOKUP_DAILY_MAX runs a day; one at a time.
+# the user sent; LOOKUP_DAILY_MAX runs a day; LOOKUP_PARALLEL at a
+# time (decision, wiki/decisions: link-summary-limits).
 LOOKUP_BIN = os.environ.get("LOOKUP_BIN") or os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "..", "agent-firewall",
     "summarize-url-quarantined")
-LOOKUP_LOCK = threading.Lock()
+LOOKUP_PARALLEL = max(1, int(os.environ.get("LOOKUP_PARALLEL", "3")))
+LOOKUP_SLOTS = threading.BoundedSemaphore(LOOKUP_PARALLEL)
 LOOKUP_LABEL = "(from the web, unverified)"
 
 
@@ -1253,8 +1255,8 @@ def lookup(url, again=False):
         hit = link_sums_load().get(url)
         if isinstance(hit, dict) and "answer" in hit:
             return 200, dict(hit, cached=True)
-    if not LOOKUP_LOCK.acquire(blocking=False):
-        return 429, {"error": "busy: one summary at a time"}
+    if not LOOKUP_SLOTS.acquire(blocking=False):
+        return 429, {"error": f"busy: {LOOKUP_PARALLEL} summaries at a time"}
     try:
         log = os.path.join(STATE, "receptionist-lookups.jsonl")
         day = time.strftime("%Y-%m-%d")
@@ -1268,6 +1270,8 @@ def lookup(url, again=False):
                                     "day": day, "url": url[:500], "web": True,
                                     "ok": ok, "why": why[:300]}) + "\n")
         code, res = summarize_url(url)
+        if code == 502:  # failed run (not a timeout): retry once, one log row
+            code, res = summarize_url(url)
         if code != 200:
             note(False, res["error"])
             return code, res
@@ -1282,7 +1286,7 @@ def lookup(url, again=False):
             print(f"link-summaries: not saved: {e}", file=sys.stderr)
         return 200, dict(out, cached=False)
     finally:
-        LOOKUP_LOCK.release()
+        LOOKUP_SLOTS.release()  # also on failure: the slot is always freed
 
 
 CHAT_PICS_DAYS = 7                      # #243: kept this long for the hand-over
