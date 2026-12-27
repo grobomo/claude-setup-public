@@ -126,5 +126,13 @@ printf 'no deps' >"$T/s/body-20"; upd 2026-12-02; : >"$T/gh.log"; go --dry-run
 t "A10 updated changed -> one fetch, new text used" '[ "$(fetches)" = 1 ] && [ -z "$OUT" ]'
 : >"$T/gh.log"; go --dry-run
 t "A11 then cached again -> no fetch" '[ "$(fetches)" = 0 ]'
+# #3523: a slow lookup holds only its card
+reset; printf '[{"number":9,"state":"OPEN","labels":["blocked"]},{"number":8,"state":"OPEN","labels":["blocked"]}]' >"$T/cards.json"
+printf '[{"number":9,"comments":[%s]},{"number":8,"comments":[%s]}]' "$(c 'Blocked: waits on #3 and #4')" "$(c 'Blocked: waits on #5')" >"$T/s/list"
+st issue 3 CLOSED; st issue 4 CLOSED; st issue 5 CLOSED
+sed -i 's|^kind=|[ "\$3" = 4 ] \&\& sleep 10\nkind=|' "$T/bin/gh"
+UNBLOCK_GH_TIMEOUT=2 go
+t "T1 slow lookup -> card held, no Traceback, other card unblocked, exit 0" '[ $RC = 0 ] && [[ $OUT == *"#9: held (blocker lookup timed out)"* ]] && [[ $OUT != *Traceback* ]] && [[ $OUT == *"#8: unblocked"* ]]'
+t "T2 UNBLOCK_GH_TIMEOUT unset -> 60 s" 'grep -q "timeout=gh_timeout()" "$D/tools/unblock-cards" && [ "$(env -u UNBLOCK_GH_TIMEOUT python3 -I -c "import importlib.machinery as m,importlib.util as u;l=m.SourceFileLoader(\"x\",\"$D/tools/unblock-cards\");sp=u.spec_from_loader(\"x\",l);o=u.module_from_spec(sp);l.exec_module(o);print(int(o.gh_timeout()))")" = 60 ]'
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
