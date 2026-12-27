@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Run every pain sensor once (#3097, part of #1728). Read-only unless PAIN_DETECT_LIVE=1.
+"""Run every pain sensor once (#3097, part of #1728). Read-only unless PAIN_DETECT_LIVE=1 or the sensor is in PAIN_DETECT_LIVE_LIST.
 
 Env: PAIN_INPUTS_DIR (required), PAIN_SENSOR_DIR, PAIN_DETECT_BUDGET (default 120 s), PAIN_DETECT_TIMEOUT (default 10,
 at most verify.SENSOR_TIMEOUT), PAIN_DETECT_LIVE. Exit 2: no inputs dir. Exit 1: a bad
@@ -50,6 +50,8 @@ def main():
     except ValueError:
         budget = TOTAL_BUDGET
     live = os.environ.get("PAIN_DETECT_LIVE") == "1"
+    # Decision 0244: PAIN_DETECT_LIVE_LIST = comma list of sensors that raise live.
+    live_list = {x.strip() for x in os.environ.get("PAIN_DETECT_LIVE_LIST", "").split(",")} - {""}
     start, bad, skipped = time.monotonic(), False, []
     for name in sorted(os.listdir(sdir)):
         path = os.path.join(sdir, name)
@@ -74,7 +76,7 @@ def main():
             continue
         env = dict(os.environ, **add)
         env.pop("PAIN_RAISE", None)
-        if live:
+        if live or name in live_list:
             env["PAIN_RAISE"] = "1"
         try:
             rc = run_sensor(path, env, tmo)

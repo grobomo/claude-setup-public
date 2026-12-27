@@ -44,7 +44,8 @@ if [ "${1:-}" = --pass ]; then
   # #3488: keep run-pain-detectors stderr, and name its skipped or timed
   # out inputs on the last line.
   de=$(mktemp)
-  step /usr/bin/python3 -I "$tl/run-pain-detectors" 2>"$de"
+  # Decision 0244: idle-with-work raises live; the other sensors stay read-only.
+  PAIN_DETECT_LIVE_LIST=idle-with-work step /usr/bin/python3 -I "$tl/run-pain-detectors" 2>"$de"
   cat "$de" >&2
   bad=$(sed -n -e 's/^run-pain-detectors: skip \([^ :]*\).*/\1/p' -e 's/^run-pain-detectors: \([^ :]*\) timed out.*/\1/p' "$de" | paste -sd ';' | sed 's/;/; /g')
   rm -f "$de"
