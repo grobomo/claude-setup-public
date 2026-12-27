@@ -25,6 +25,12 @@ One run (the wake timer calls it before the router):
    0 L2 took the manager label off, 1 no, 4 already has a Plan/Brief -> marker written;
    3 (cap, usage pause, STOP-ALL) -> stop this run, no marker;
    5 (gh error) or anything else -> no marker, tried next run.
+4a. Repeated exit 5 (#2084): each one adds 1 to STATE/dispatch/N.err
+   for the card's current hash (an edit resets it). At
+   DISPATCH_ERR_MAX (3) the card is parked: the normal marker (rc 5),
+   so it waits until it changes, plus ONE `secretary add-local alert`
+   with the last error text. A parked card does not use a slot, so
+   the next candidate is sent in the same run.
 --dry-run: print the cards it would adopt and send, change nothing.
 
 Env (tests and config): STATE_DIR, PROJECT_DIR, CARDS_CMD (prints
@@ -32,7 +38,8 @@ Env (tests and config): STATE_DIR, PROJECT_DIR, CARDS_CMD (prints
 DISPATCH_CMD (default triage-issue-with-l1 dispatch),
 TICK_CARDS_TTL (120 s: age of the shared board copy it accepts, #842),
 DISPATCH_PER_RUN, DISPATCH_CALL_TIMEOUT (240 s), L1_DISPATCH,
-ADOPT_CMD (default tools/board adopt).
+ADOPT_CMD (default tools/board adopt), DISPATCH_ERR_MAX (3),
+SECRETARY (default tools/secretary).
 """
 import fcntl
 import hashlib
@@ -71,6 +78,13 @@ def call_timeout():
         return 240
 
 
+def err_max():
+    try:
+        return max(1, int(os.environ.get("DISPATCH_ERR_MAX", "3")))
+    except ValueError:
+        return 3
+
+
 def repo():
     return board_repo.board_repo()
 
@@ -94,6 +108,49 @@ def write_mark(n, h, rc):
     with open(tmp, "w") as f:
         json.dump({"hash": h, "rc": rc}, f)
     os.replace(tmp, os.path.join(MARKS, str(n)))
+
+
+def bump_err(n, h):
+    """#2084: count exit 5 per card hash; returns the new count."""
+    p = os.path.join(MARKS, f"{n}.err")
+    try:
+        with open(p) as f:
+            d = json.load(f)
+        k = d.get("count", 0) if d.get("hash") == h else 0
+    except (OSError, ValueError, AttributeError):
+        k = 0
+    os.makedirs(MARKS, exist_ok=True)
+    tmp = os.path.join(MARKS, f".{n}.err.tmp")
+    with open(tmp, "w") as f:
+        json.dump({"hash": h, "count": k + 1}, f)
+    os.replace(tmp, p)
+    return k + 1
+
+
+def clear_err(n):
+    try:
+        os.remove(os.path.join(MARKS, f"{n}.err"))
+    except OSError:
+        pass
+
+
+def park(n, h, err):
+    """#2084: marker (skip until the card changes) + one local item."""
+    write_mark(n, h, 5)
+    clear_err(n)
+    sec = os.environ.get("SECRETARY") or os.path.join(PROJ, "tools/secretary")
+    title = f"Dispatch parked #{n}: {err_max()} gh errors in a row"
+    body = (f"dispatch-queued-cards got exit 5 {err_max()} times for card #{n}"
+            f" and stops asking L2 until the card is edited. Last error: "
+            f"{err or '(no error text)'}")
+    try:
+        r = subprocess.run(shlex.split(sec) + ["add-local", "alert", title, body],
+                           capture_output=True, text=True, timeout=60)
+        ok = r.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        ok = False
+    print(f"dispatch #{n}: parked after {err_max()} errors"
+          + ("" if ok else " (alert failed)"))
 
 
 def labels_of(issue):
@@ -182,26 +239,36 @@ def main(argv):
         h = card_hash(text[n].get("title"), text[n].get("body"))
         if read_mark(n) != h:
             todo.append((n, h))
-    todo = todo[:per_run()]
     if dry:
-        for n, _ in todo:
+        for n, _ in todo[:per_run()]:
             print(f"would ask L2: #{n} {text[n].get('title', '')[:60]}")
         if not todo:
             print("nothing to ask")
         return 0
     dcmd = os.environ.get("DISPATCH_CMD") or os.path.join(
         PROJ, "modules/l1-support/triage-issue-with-l1") + " dispatch"
+    sent = 0
     for n, h in todo:
+        if sent >= per_run():
+            break
+        sent += 1
         try:
-            rc = subprocess.run(shlex.split(dcmd) + [f"#{n}"], timeout=call_timeout()).returncode
+            r = subprocess.run(shlex.split(dcmd) + [f"#{n}"], timeout=call_timeout(),
+                               stderr=subprocess.PIPE, text=True)
         except (OSError, subprocess.SubprocessError) as e:
             print(f"dispatch #{n}: {e}", file=sys.stderr)
             continue
+        rc = r.returncode
+        sys.stderr.write(r.stderr or "")
         print(f"dispatch #{n}: rc {rc}")
         if rc == 3:
             break
         if rc in (0, 1, 4):
             write_mark(n, h, rc)
+            clear_err(n)
+        elif rc == 5 and bump_err(n, h) >= err_max():
+            park(n, h, error_tail(r.stderr or "", ""))
+            sent -= 1  # #2084: a parked card frees its slot
     return 0
 
 
