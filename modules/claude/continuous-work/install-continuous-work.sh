@@ -18,6 +18,9 @@
 #    PreToolUse (Bash) -> deny-pipeline-actions.py (no hand-merge-pr,
 #      approve-pr, gh pr merge, board add worker-ok without a
 #      break-glass flag, #1597)
+#    PreToolUse (Bash, Edit, Write, NotebookEdit) ->
+#      deny-own-work-while-workers-idle.py (no own work while a
+#      worker-alarm idle line is due, #3535)
 #    PreToolUse (Bash, Edit, Write, NotebookEdit, Agent) ->
 #      require-task-line.py (no work before tools/doing, #571)
 #    PreToolUse (main tools) -> record-claude-status.py (status line
@@ -98,6 +101,9 @@ want = {"SessionStart": [c(f'sh "{rel}/show-session-facts.sh"'),
                        c(f'python3 -I "{rel}/deny-raw-gh-comment.py"'),
                        # manager: no pipeline actions without break-glass (#1597)
                        c(f'python3 -I "{rel}/deny-pipeline-actions.py"'),
+                       # manager: no own work while an idle line is due (#3535)
+                       dict(c(f'python3 -I "{rel}/deny-own-work-while-workers-idle.py"'),
+                            _matcher="Bash|Edit|Write|NotebookEdit"),
                        # no work with no task line (tools/doing) (#571)
                        dict(c(f'python3 -I "{rel}/require-task-line.py"'),
                             _matcher="Bash|Edit|Write|NotebookEdit|Agent"),
