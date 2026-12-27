@@ -60,6 +60,9 @@ class T(unittest.TestCase):
         self.env["PLANNER_FEED_CASES_CMD"] = "cat " + self.write(
             "CASES", json.dumps({"cases": []}))
         self.titles([])
+        # Never the real master log (#3597).
+        self.mlog = os.path.join(self.d, "mlog")
+        self.env["MASTER_LOG_DIR"] = self.mlog
 
     def write(self, name, text):
         p = os.path.join(self.d, name)
@@ -144,6 +147,66 @@ class T(unittest.TestCase):
 
     def facts(self):
         return {r["key"]: r["fact"] for r in self.feed()}
+
+    def mlog_lines(self, name, *recs):
+        os.makedirs(self.mlog, exist_ok=True)
+        with open(os.path.join(self.mlog, name), "w") as f:
+            for r in recs:
+                f.write(json.dumps(dict({"ts": "t", "part": "jobs",
+                                         "kind": "job.failed", "level": 2},
+                                        **r)) + "\n")
+
+    def mlog_units(self, unit, log):
+        self.env["PLANNER_FEED_UNITS_CMD"] = "cat " + self.write(
+            "UNITS", "%s: Failed with result 'exit-code'.\n" % unit)
+        self.unitlog(log)
+        return self.facts()["unit-" + unit]
+
+    INFO_ONLY = "echo 'started step'\necho 'SKIP hook-denials: no source'\n"
+
+    def test_master_log_reason_when_no_failed_run(self):
+        new = "pain-restarts: " + "y" * 300
+        self.mlog_lines("master.jsonl",
+                        {"subject": "pain-restarts", "msg": "old reason"},
+                        {"subject": "other", "msg": "not this"},
+                        {"subject": "pain-restarts", "msg": new},
+                        {"subject": "pain-restarts", "level": 1,
+                         "msg": "level 1 is not a failure"})
+        fact = self.mlog_units("pain-restarts-pass.service", self.INFO_ONLY)
+        self.assertTrue(fact.endswith("; last: " + new[:200]), fact)
+        self.assertNotIn("SKIP", fact)
+
+    def test_master_log_subject_clock_run(self):
+        self.mlog_lines("master.jsonl",
+                        {"subject": "board-follow", "msg": "gh 502"})
+        fact = self.mlog_units("clock-board-follow-run.service",
+                               self.INFO_ONLY)
+        self.assertTrue(fact.endswith("; last: gh 502"), fact)
+
+    def test_master_log_rotated_file_and_newest_wins(self):
+        self.mlog_lines("master.jsonl.1",
+                        {"subject": "pain-restarts", "msg": "rotated"})
+        fact = self.mlog_units("pain-restarts-pass.service", self.INFO_ONLY)
+        self.assertTrue(fact.endswith("; last: rotated"), fact)
+        self.mlog_lines("master.jsonl",
+                        {"subject": "pain-restarts", "msg": "current"})
+        fact = self.mlog_units("pain-restarts-pass.service", self.INFO_ONLY)
+        self.assertTrue(fact.endswith("; last: current"), fact)
+
+    def test_journal_failed_run_beats_master_log(self):
+        self.mlog_lines("master.jsonl",
+                        {"subject": "pain-restarts", "msg": "mlog"})
+        fact = self.mlog_units(
+            "pain-restarts-pass.service",
+            "echo 'pain-restarts: step failed: X'\n"
+            "echo \"$1: Failed with result 'exit-code'.\"\n")
+        self.assertIn("; last: pain-restarts: step failed: X", fact)
+        self.assertNotIn("mlog", fact)
+
+    def test_no_master_log_row_as_before(self):
+        fact = self.mlog_units("pain-restarts-pass.service", self.INFO_ONLY)
+        self.assertTrue(fact.endswith("; last: SKIP hook-denials: no source"),
+                        fact)
 
     def test_unit_last_error_line(self):
         self.unitlog('case "$1" in\n backup.service) printf "old err\\n'
