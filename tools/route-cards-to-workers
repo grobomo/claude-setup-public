@@ -4080,13 +4080,17 @@ class Router:
         keyed by the p0 item title, until the manager answers."""
         if self.dry:
             return
-        rows = [r for r in self.twin_load() if r.get("head") != head]
+        old = self.twin_load()
+        rows = [r for r in old if r.get("head") != head]
+        # keep the first save time of a row saved again (48 h clock)
+        was = {r.get("title"): r["t"] for r in old
+               if r.get("head") == head and isinstance(r.get("t"), (int, float))}
         for t, w in refused:
             body, labs = self.twin_kept.get(t, (None, None))
             if body is None:
                 continue
             rows.append({"head": head, "title": t, "twin": w, "body": body, "labs": labs,
-                         "t": int(time.time())})
+                         "t": was.get(t, int(time.time()))})
         try:
             self.twin_store(rows)
         except OSError as e:

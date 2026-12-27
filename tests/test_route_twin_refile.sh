@@ -62,6 +62,17 @@ K0=$(cat "$STATE_DIR/twin-refused.json" 2>/dev/null); SEC0=$(cat "$T/sec.log" 2>
 chk "T12 made-0 item names the not-twin answer" '[[ $SEC0 == *"add-local p0"*"split made 0"*"starts with not-twin"* ]]'
 chk "T13 made-0 item does not ask to run board" '[[ $SEC0 != *"tools/board"* && $SEC0 != *"drop it"* ]]'
 chk "T14 made-0 card is kept" '[[ $K0 == *"Fix Two (part of #9)"* ]]'
+# saved again: the row keeps its first "t" (48 h clock)
+T0=$(( $(date +%s) - 3600 ))
+rm -f "$STATE_DIR/split-empty.json"
+sed -i 's/"t": *[0-9]*/"t": '"$T0"'/' "$STATE_DIR/twin-refused.json"
+rm -rf "$T/proc"/*
+printf '{"card":9,"when":1000}' >"$STATE_DIR/P0"
+printf '{"result":"```json\\n{\\"cards\\": [{\\"title\\": \\"Fix Two\\", \\"body\\": \\"Plan: y\\"}]}\\n```"}' >"$T/out/split-9.out"
+python3 -I "$S" >>"$T/run.log" 2>&1
+printf '{"result":"```json\\n{\\"cards\\": [{\\"title\\": \\"Fix Two\\", \\"body\\": \\"Plan: y\\"}]}\\n```"}' >"$T/out/split-9.out"
+python3 -I "$S" >>"$T/run.log" 2>&1
+chk "T14a re-save keeps the old t" 'grep -q "\"t\": $T0" "$STATE_DIR/twin-refused.json"'
 # other answer ("drop") drops the row, no re-file
 rm -f "$T/out/split-9.out"; rm -rf "$T/proc"/*
 echo '[{"head":"Fix Two","title":"Fix Two (part of #9)","twin":42,"body":"b","labs":[],"t":'"$(date +%s)"'}]' >"$STATE_DIR/twin-refused.json"
