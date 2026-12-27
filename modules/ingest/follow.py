@@ -27,6 +27,7 @@ PAGE = 100
 FIELDS = ("title", "column", "labels", "priority", "pr")
 PRIO = ("P0", "P1", "P2", "P3")
 PAIR = "builds"
+READ_TIMEOUT_S = float(os.environ.get("FOLLOW_READ_TIMEOUT_S") or 45)  # per gh / cards-json read (#3477)
 HUB_OWNED = ("column", "labels")  # the hub owns these once builds is new (#3028)
 
 
@@ -52,7 +53,8 @@ def card_of(issue):
 
 def columns(board_cmd):
     """card number -> column (Status), from `board cards-json` (one read; the REST issue has no column)."""
-    r = subprocess.run(board_cmd.split() + ["cards-json"], capture_output=True, text=True)
+    r = subprocess.run(board_cmd.split() + ["cards-json"], capture_output=True, text=True,
+                       timeout=READ_TIMEOUT_S)
     if r.returncode != 0:
         raise HubError("board cards-json: %s" % r.stderr.strip()[:200])
     return {c["number"]: c.get("status") for c in json.loads(r.stdout or "[]")}
@@ -64,8 +66,11 @@ def read_board(repo, since=None, board_cmd="board"):
     q = "state=open" if since is None else "state=all&since=%s" % since
     out, page = [], 1
     while True:
-        r = subprocess.run(["gh", "api", "repos/%s/issues?%s&per_page=%d&page=%d" % (repo, q, PAGE, page)],
-                           capture_output=True, text=True)
+        try:
+            r = subprocess.run(["gh", "api", "repos/%s/issues?%s&per_page=%d&page=%d" % (repo, q, PAGE, page)],
+                               capture_output=True, text=True, timeout=READ_TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            raise HubError("gh api page %d: timed out after %gs" % (page, READ_TIMEOUT_S))
         if r.returncode != 0:
             raise HubError("gh api page %d: %s" % (page, r.stderr.strip()[:200]))
         items = json.loads(r.stdout or "[]")
@@ -73,7 +78,15 @@ def read_board(repo, since=None, board_cmd="board"):
         if len(items) < PAGE:
             break
         page += 1
-    cols = columns(board_cmd)
+    try:
+        cols = columns(board_cmd)
+    except subprocess.TimeoutExpired:
+        # a slow column read must not lose the pass: title, labels and the rest still apply;
+        # the column is left alone and the follower keeps its watermark so the next pass retries
+        print("follow.py: board cards-json timed out after %gs: column read skipped this pass" % READ_TIMEOUT_S)
+        for c in out:
+            c["column"], c["column_unread"] = None, True
+        return out
     for c in out:
         c["column"] = cols.get(c["number"])
     return out
@@ -133,7 +146,8 @@ def apply(sock, cards, view=None, is_new=None):
             call(sock, "POST", "/tasks", t)
             done.append(c["number"])
             continue
-        body = {k: c[k] for k in FIELDS if v.get(k) != c[k] and not (hub_owns and k in HUB_OWNED)}
+        body = {k: c[k] for k in FIELDS if v.get(k) != c[k] and not (hub_owns and k in HUB_OWNED)
+                and not (k == "column" and c.get("column_unread"))}
         if closed != v["closed"]:
             body["closed"] = closed
         if body:
@@ -161,6 +175,8 @@ def follow(sock, repo, state_file, reader=read_board, board_cmd="board"):
         raise HubError("no state file %s: write the import T0 into it first" % state_file)
     cards = reader(repo, since, board_cmd=board_cmd) if reader is read_board else reader(repo, since)
     catchup(sock, repo, since, reader=lambda r, s: cards)
+    if any(c.get("column_unread") for c in cards):
+        return  # keep the watermark: the next tick re-reads these cards with their columns
     newest = max([since] + [c["updated_at"] for c in cards], key=ts)
     with open(state_file + ".tmp", "w") as f:
         f.write(newest + "\n")

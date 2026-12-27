@@ -2,6 +2,8 @@
 """Tests for modules/ingest/verify.py and follow.py (#1803). Run: python3 -I tests/ingest/test_verify_follow.py
 Uses the hub stub and an in-process board reader (no gh). Env INGEST_DIR: a mutated copy."""
 import atexit
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -10,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -219,6 +222,59 @@ class T(unittest.TestCase):
         h = {t["payload"]["board_card"]: t.get("hold")
              for t in follow.call(self.sock, "GET", "/tasks")["tasks"]}
         self.assertEqual((h[7], h[8], h[9]), ("imported", "imported", None))
+
+    # --- #3477: a slow read times out instead of hanging the follower ---
+    def slow_tool(self, name):
+        d = tempfile.mkdtemp(dir=self.tmp)
+        p = os.path.join(d, name)
+        with open(p, "w") as f:
+            f.write("#!/bin/sh\nsleep 30\n")
+        os.chmod(p, 0o755)
+        return d, p
+
+    def state(self, name):
+        st = os.path.join(self.tmp, name)
+        with open(st, "w") as f:
+            f.write(T0 + "\n")
+        return st
+
+    def test_default_read_timeout_is_at_most_45(self):
+        self.assertLessEqual(follow.READ_TIMEOUT_S, 45)
+
+    def test_slow_cards_json_skips_column_keeps_title_and_state(self):
+        bd = self.fake_tools([self.raw(1, "2026-12-21T09:00:00Z")], {1: "Now"})
+        follow.apply(self.sock, follow.read_board("R", None, bd))
+        c = self.raw(1, "2026-12-21T11:00:00Z")
+        c["title"] = "renamed"
+        d = os.path.dirname(bd)
+        with open(os.path.join(d, "issues.json"), "w") as f:
+            json.dump([c], f)
+        _, slow = self.slow_tool("board")
+        st = self.state("st3477")
+        old = follow.READ_TIMEOUT_S
+        follow.READ_TIMEOUT_S = 2
+        self.addCleanup(setattr, follow, "READ_TIMEOUT_S", old)
+        out = io.StringIO()
+        t = time.time()
+        with contextlib.redirect_stdout(out):
+            follow.follow(self.sock, "R", st, board_cmd=slow)
+        self.assertLess(time.time() - t, 10)
+        v = follow.hub_view(self.sock)[1]
+        self.assertEqual((v["title"], v["column"]), ("renamed", "Now"))
+        self.assertIn("cards-json timed out", out.getvalue())
+        self.assertEqual(open(st).read().strip(), T0)
+
+    def test_slow_gh_exits_1_naming_page_1_and_keeps_state(self):
+        d, _ = self.slow_tool("gh")
+        st = self.state("st3477b")
+        env = dict(os.environ, PATH=d + ":" + os.environ["PATH"], FOLLOW_READ_TIMEOUT_S="2")
+        t = time.time()
+        r = subprocess.run([sys.executable, "-I", os.path.join(ING, "follow.py"), "follow", "--socket", self.sock,
+                            "--repo", "R", "--state-file", st], env=env, capture_output=True, text=True, timeout=20)
+        self.assertLess(time.time() - t, 10)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("gh api page 1: timed out", r.stderr)
+        self.assertEqual(open(st).read().strip(), T0)
 
 
 if __name__ == "__main__":
