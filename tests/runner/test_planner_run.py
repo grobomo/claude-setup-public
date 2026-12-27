@@ -50,7 +50,15 @@ class T(unittest.TestCase):
         post = self.write("post", "#!/bin/sh\n"
                           f"cat \"$5\" >> {self.posts}\necho \"$@\" >> {self.posts}\n")
         os.chmod(post, 0o755)
+        # #3577: feed, comment and main-head stubs, so no tick reads live data
+        feed = self.write("stub-feed.md", '{"key": "stub-marker"}\n')
+        fcmd = self.write("stub-feeds", f"#!/bin/sh\necho {feed}\n")
+        os.chmod(fcmd, 0o755)
+        cmt = self.write("stub-comment", "\n[comment by x]\nstub-comment\n")
         self.env = dict(os.environ, PLANNER_CARDS_CMD=f"cat {self.cards}",
+                        PLANNER_FEEDS_CMD=fcmd,
+                        PLANNER_COMMENTS_CMD=f"cat {cmt}",
+                        PLANNER_MAIN_HEAD_CMD="echo 0123abc",
                         PLANNER_DRAFT_CMD=f"cat {self.items}",
                         PLANNER_MAIN_LOG_CMD=f"cat {self.log}",
                         PLANNER_POST_CMD=post,
@@ -366,6 +374,18 @@ class T(unittest.TestCase):
 
     def feed(self):
         return open(os.path.join(self.d, "st", "planner-feed.md")).read()
+
+    def test_setup_env_alone_gives_fixed_feed_and_input_key(self):
+        """#3577: only the setUp stubs: same marker row, comment, key."""
+        self.tick()
+        self.tick()
+        f = self.feed()
+        self.assertIn('"key": "stub-marker"', f)
+        self.assertIn("stub-comment", f)
+        keys = [r.get("input") for r in self.rows()]
+        self.assertEqual(len(keys), 2)
+        self.assertTrue(keys[0])
+        self.assertEqual(keys[0], keys[1])
 
     def test_feed_lists_only_open_queued_or_now_cards(self):
         # Card NR (#3357, #1728)
