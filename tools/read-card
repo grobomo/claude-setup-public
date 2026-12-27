@@ -121,8 +121,16 @@ def main(argv):
     out = reaction_lines(gh_json("%s/%s/reactions" % (base, n)), owner)
     print("\n".join(out))
     for c in gh_json("%s/%s/comments" % (base, n)):
-        print("\n[comment by %s]\n%s" % ((c.get("user") or {}).get("login", "?"),
-                                         c.get("body") or ""))
+        body = c.get("body") or ""
+        print("\n[comment by %s]" % (c.get("user") or {}).get("login", "?"))
+        # #3579: a comment that quotes lines: own lines first.
+        lines = body.split("\n")
+        if any(l.startswith(">") for l in lines):
+            own = [l for l in lines if l.strip() and not l.startswith(">")]
+            if own:
+                print("OWN WORDS (not the quote):\n%s\n--- full body ---"
+                      % "\n".join(own))
+        print(body)
         # #2470: skip the API call when the comment says it has none;
         # a missing count still gets the call (no "+1 by you" lost).
         if (c.get("reactions") or {}).get("total_count", 1) == 0:
