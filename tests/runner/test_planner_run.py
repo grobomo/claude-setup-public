@@ -54,6 +54,7 @@ class T(unittest.TestCase):
                         PLANNER_DRAFT_CMD=f"cat {self.items}",
                         PLANNER_MAIN_LOG_CMD=f"cat {self.log}",
                         PLANNER_POST_CMD=post,
+                        PLANNER_CHAIN="0",  # #3507: off; own cases below
                         STATE_DIR=os.path.join(self.d, "gs"),  # #2758
                         PLANNER_ROUTER_STATE=os.path.join(self.d, "no-heartbeat"))
 
@@ -368,6 +369,33 @@ class T(unittest.TestCase):
         r = self.tick()
         self.assertIn("feeds: none", r.stdout)
         self.assertIn("posted", r.stdout)
+
+    def chain_env(self):
+        """#3507: the board stays starved after the post; the draft
+        prints list 1 on its first call, list 2 on its second."""
+        a = self.write("a.json", json.dumps(ITEMS[:2]))
+        b = self.write("b.json", json.dumps(
+            [ITEMS[1], dict(ITEMS[5], step="B30", title="thirty")]))
+        n = os.path.join(self.d, "n")
+        sh = self.write("draft", "#!/bin/sh\n"
+                        f"if [ -e {n} ]; then cat {b}; else touch {n};"
+                        f" cat {a}; fi\n")
+        os.chmod(sh, 0o755)
+        self.env.update(PLANNER_CHAIN="1", PLANNER_DRAFT_CMD=sh)
+
+    def test_second_draft_starts_after_post_and_skips_posted_keys(self):
+        self.chain_env()
+        r = self.tick()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        rows = self.rows()
+        self.assertEqual([x["result"] for x in rows], ["posted", "posted"])
+        self.assertEqual(rows[0]["keys"], ["B21", "B20"])
+        self.assertEqual(rows[1]["keys"], ["B30"])  # B21 not twice
+        p = self.posted()
+        self.assertEqual(p.count("B21"), 1)
+        self.assertEqual(p.count("B30"), 1)
+        self.assertEqual(p.count("Files: tools/b"), 1)  # no line twice
+        self.assertIn("second draft", r.stdout)
 
     def test_draft_timeout_leaves_headroom_under_runtime_max(self):
         mod = SourceFileLoader("spr6", START).load_module()
