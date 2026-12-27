@@ -2,7 +2,7 @@
 # shellcheck disable=SC2016,SC2034  # eval strings use the vars
 # wiki/queue/3416.steps (#3416, part of #1728): each gsu-file line carries
 # the sha256 of that file in the repo, the installer is pinned, tick.py and
-# every module it imports from its folder are pinned (#2649), nothing
+# every module it imports from its folder and the report reader script are pinned (#2649), nothing
 # enables or starts pain-scorer.timer, every command is allowlisted, and
 # approval-queue builds the plan (and refuses a wrong sha).
 set -u
@@ -39,7 +39,7 @@ while read -r kw src dest sha; do
   n=$((n+1))
   ok "$src pinned at its own hash" '[ "$(sha256sum "$D/$src" | cut -d" " -f1)" = "$sha" ]'
 done < "$D/$S"
-ok "fourteen files pinned (got $n)" '[ "$n" = 14 ]'
+ok "fifteen files pinned (got $n)" '[ "$n" = 15 ]'
 # lesson 2649: every module tick.py imports from its own folder (transitively) is pinned
 mods=$(python3 -I - "$D/modules/pain/scorer" <<'PY'
 import ast, os, sys
@@ -66,6 +66,10 @@ ok "tick.py imports found (got: $mods)" '[ -n "$mods" ] && [ "$mods" != tick ]'
 for m in $mods; do
   ok "scorer module $m.py pinned into /opt" 'grep -q "^gsu-file modules/pain/scorer/$m.py /opt/claude-setup/modules/pain/scorer/$m.py [0-9a-f]\{64\}$" "$D/$S"'
 done
+# the installer copies the report reader service: the script its ExecStart runs is pinned too
+rr=$(sed -n 's|^ExecStart=.* /opt/claude-setup/\(modules/pain/scorer/[^ ]*\.py\).*|\1|p' "$D/modules/pain/scorer/pain-report-reader.service")
+ok "report reader ExecStart script found (got: $rr)" '[ -n "$rr" ]'
+ok "report reader script $rr pinned into /opt" 'grep -q "^gsu-file $rr /opt/claude-setup/$rr [0-9a-f]\{64\}$" "$D/$S"'
 ok "pinned scorer files alone import tick" 'python3 -I "$T/good/modules/pain/scorer/tick.py" --help >/dev/null 2>&1'
 ok "installer is pinned" 'grep -q "^gsu-file $I /opt/claude-setup/$I [0-9a-f]\{64\}$" "$D/$S"'
 ok "timer is never enabled or started" '! grep -v "^#" "$D/$S" | grep -Eq "enable|start|systemctl"'
