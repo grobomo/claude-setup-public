@@ -73,4 +73,18 @@ out=$(run "$U" 2>&1); rc=$?
 J=modules/clock/user-jobs.d/check-silent-parts
 jt=$(sed -n 's|^tool="$here/\(.*\)"$|\1|p' "$J")
 [ -f "modules/clock/user-jobs.d/$jt" ] && ok "job runs the tool" || bad "job tool path: $jt"
+# #3489: the repo rules files mark the quiet-when-healthy parts
+# expected (one flag each); review-agent and social-secretary write
+# often, so they stay unmarked and are still named when silent.
+E=$T/empty
+mkdir -p "$E"; : > "$E/master.jsonl"
+out=$(MASTER_LOG_DIR=$E python3 -I "$TOOL" --repo . --dry-run 2>&1)
+for p in agent-firewall hardening maintenance private-ca totp vps-builder; do
+  echo "$out" | grep -qx "silent: $p" && bad "$p named silent" || ok "$p expected"
+  c=$(grep -o '"expected": *true' "modules/pain/master-log-rules/$p.json" | wc -l)
+  [ "$c" = 1 ] && ok "$p one expected flag" || bad "$p: $c flags"
+done
+for p in review-agent social-secretary; do
+  echo "$out" | grep -qx "silent: $p" && ok "$p still named" || bad "$p not named"
+done
 exit $fail
