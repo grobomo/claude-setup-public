@@ -67,7 +67,7 @@ Rows with a limit from the search results (opened only as search snippets, not r
 Container: not measured. The worker account cannot start one, because podman is not installed and the worker has no sudo:
 
     $ podman --version
-    bash: line 1: podman: command not found
+    podman: command not found
     $ rpm -q podman
     package podman is not installed
 
