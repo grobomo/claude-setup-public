@@ -485,6 +485,44 @@ if addr:
 else:
     print("skip T8d/T8e: no non-loopback address on this host")
 
+# T11 (#3517): alarm-honest, the chip against the router's tick log
+import json
+def ticks(d, idle_min, name="t.jsonl"):
+    """2 p0-standby workers idle for idle_min, 1 busy worker."""
+    p = os.path.join(d, name); t0 = time.time() - idle_min * 60
+    with open(p, "w") as f:
+        for k in range(int(idle_min) + 1):
+            for w, st in (("claude2", "p0-standby"), ("claude3", "p0-standby"), ("claude4", "busy")):
+                f.write(json.dumps({"t": t0 + k * 60, "w": w, "state": st}) + "\n")
+    return p
+def busy(d):
+    p = os.path.join(d, "b.jsonl")
+    with open(p, "w") as f:
+        f.write(json.dumps({"t": time.time() - 900, "w": "claude2", "state": "free"}) + "\n")
+        f.write(json.dumps({"t": time.time() - 60, "w": "claude2", "state": "busy"}) + "\n")
+    return p
+with tempfile.TemporaryDirectory() as d:
+    pain = os.path.join(d, "pain"); log = os.path.join(d, "plog")
+    open(pain, "w").write('#!/bin/sh\necho "$*" >> "%s"\n' % log); os.chmod(pain, stat.S_IRWXU)
+    os.environ["PAIN_CMD"] = pain
+    plog = lambda: open(log).read().splitlines() if os.path.exists(log) else []
+    i11, i9 = snap.idle_workers(ticks(d, 11), time.time()), snap.idle_workers(ticks(d, 9, "n.jsonl"), time.time())
+    check("T11a 2 p0-standby idle 11 min found", i11 == ["claude2", "claude3"])
+    r = snap.judge({"_chips": ["Alarm OK"]}, i11)
+    check("T11b 'Alarm OK' while idle: alarm-honest fails", "alarm-honest" in r and "_chips" not in r)
+    check("T11c one pain-raise call, kind idle_with_work",
+          len(plog()) == 1 and "--kind idle_with_work" in plog()[0])
+    check("T11d 'Alarm 1' while idle: passes, no pain", snap.judge({"_chips": ["Alarm 1"]}, i11) == {} and len(plog()) == 1)
+    check("T11e 9 min idle: passes", i9 == [] and snap.judge({"_chips": ["Alarm OK"]}, i9) == {})
+    check("T11f busy now (free earlier): not idle", snap.idle_workers(busy(d), time.time()) == [])
+    now = time.time()
+    check("T11g due: idle fixture 1 h after last run",
+          snap.is_due(now, now - 3600, False, bool(snap.idle_workers(ticks(d, 11), now))))
+    check("T11h not due: all-busy fixture inside 6 h",
+          not snap.is_due(now, now - 3600, False, bool(snap.idle_workers(busy(d), now))))
+    check("T11i missing tick log: not idle", snap.idle_workers(os.path.join(d, "none"), now) == [])
+    del os.environ["PAIN_CMD"]
+
 # T10 (#2332): the container mounts only what it is told to, so every
 # local module imported at the top of the script needs its own mount.
 _src = open(os.path.join(ROOT, "tools", "snap-live-app")).read()

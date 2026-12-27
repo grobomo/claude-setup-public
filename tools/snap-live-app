@@ -12,7 +12,16 @@ first is open). Keeps the newest 20 PNGs.
   snap-live-app --url URL   another page (tests); --no-cards: no cards
 
 Due (the timer fires every 30 min): the last run is 6 h old, or 30 min
-old while a card in Verify has the label ux (#647).
+old while a card in Verify has the label ux (#647) or a worker idles
+IDLE_MIN minutes (#3517).
+
+alarm-honest (#3517): not a DOM script. A worker whose newest rows in
+the router's tick log (TICKS_FILE, default router-worker-ticks.jsonl
+in $XDG_STATE_HOME/claude-setup) are free, p0-standby or pinned for
+IDLE_MIN (10) minutes or more must make the status chip read
+"Alarm N". A chip that says "Alarm OK" (or none) then fails the check
+and raises pain once per run: PAIN_CMD (default tools/pain-raise)
+--kind idle_with_work --source rca.0021.
 
 Runs the browser in a throwaway podman container of the #187 browser
 image (localhost/claude-browser) with the pinned Playwright venv
@@ -162,8 +171,63 @@ CHECKS = {
 }
 
 
-# Checks that are not DOM scripts: they listen while the page loads.
-EVENT_CHECKS = ("page-errors",)
+# Checks that are not DOM scripts: they listen while the page loads,
+# or compare the page with a file on the host (alarm-honest, #3517).
+EVENT_CHECKS = ("page-errors", "alarm-honest")
+IDLE_STATES = ("free", "p0-standby", "pinned")  # router verdicts, no run
+IDLE_MIN = 10
+# The status chip texts (#956): "Alarm N", "Alarm OK", "Stopped".
+CHIP_JS = "() => [...document.querySelectorAll('#usage .uc')].map(e => e.textContent.trim())"
+
+
+def ticks_file():
+    return os.environ.get("TICKS_FILE") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+        "claude-setup", "router-worker-ticks.jsonl")
+
+
+def idle_workers(path, now, mins=IDLE_MIN):
+    """Workers whose trailing run of tick rows is all IDLE_STATES and
+    started mins or more ago. [] when the file is missing or bad."""
+    rows = []
+    try:
+        for ln in open(path, encoding="utf-8", errors="replace"):
+            try:
+                r = json.loads(ln)
+            except ValueError:
+                continue
+            if (isinstance(r, dict) and isinstance(r.get("t"), (int, float))
+                    and isinstance(r.get("w"), str)):
+                rows.append(r)
+    except OSError:
+        return []
+    since = {}
+    for r in sorted(rows, key=lambda r: r["t"]):
+        if r.get("state") in IDLE_STATES:
+            since.setdefault(r["w"], r["t"])
+        else:
+            since.pop(r["w"], None)
+    return sorted(w for w, t in since.items() if now - t >= mins * 60)
+
+
+def alarm_honest(chips, idle):
+    """Problems: idle workers, but no "Alarm N" chip on the page."""
+    if not idle or any(re.match(r"Alarm \d+$", c) for c in chips):
+        return []
+    return ["chip reads %s while idle %d+ min: %s" % (
+        " / ".join(chips) or "nothing", IDLE_MIN, " ".join(idle))]
+
+
+def raise_idle(idle):
+    """One pain signal for the dishonest chip; never raises."""
+    cmd = os.environ.get("PAIN_CMD") or os.path.join(HERE, "pain-raise")
+    try:
+        subprocess.run([cmd, "--kind", "idle_with_work", "--source", "rca.0021",
+                        "--retry-s", "0", "--subject", "workers", "--evidence",
+                        "app chip not Alarm N while idle: " + " ".join(idle)],
+                       capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        pass
 MAX_ERRS = 10
 
 
@@ -233,11 +297,12 @@ def has_verify_card(cards):
                for c in cards)
 
 
-def is_due(now, last, verify):
-    """Run when never run, or last run older than FAST/SLOW_SECS."""
+def is_due(now, last, verify, idle=False):
+    """Run when never run, or last run older than FAST/SLOW_SECS
+    (FAST while a ux card is in Verify or a worker idles, #3517)."""
     if last is None:
         return True
-    return now - last >= (FAST_SECS if verify else SLOW_SECS) - 60
+    return now - last >= (FAST_SECS if verify or idle else SLOW_SECS) - 60
 
 
 def read_json(path, default):
@@ -399,6 +464,10 @@ def snap_local(url, png):
                 bad["page-errors"] = errs
         else:  # #942: one cause, one card; the page has no rows to check
             bad = board_not_loaded(secs, errs)
+        try:
+            bad["_chips"] = page.evaluate("(" + CHIP_JS + ")()")
+        except Exception:
+            bad["_chips"] = []
         page.screenshot(path=png)
         b.close()
     return bad
@@ -502,6 +571,16 @@ def snap(url, png):
     return json.loads(m.group(1))
 
 
+def judge(bad, idle):
+    """Fold alarm-honest into the browser result (pops _chips)."""
+    bad = dict(bad)
+    p = alarm_honest(bad.pop("_chips", []) or [], idle)
+    if p:
+        bad["alarm-honest"] = p
+        raise_idle(idle)
+    return bad
+
+
 def main(argv):
     if argv[:1] == ["--inside"]:  # in the container: argv = URL PNG
         print("RESULT " + json.dumps(snap_local(argv[1], argv[2])))
@@ -524,7 +603,7 @@ def main(argv):
             last = os.path.getmtime(stamp)
         except OSError:
             last = None
-        if not is_due(now, last, verify):
+        if not is_due(now, last, verify, bool(idle_workers(ticks_file(), now))):
             return 0
     png = os.path.join(d, time.strftime("snap-%Y%m%d-%H%M%S.png", time.gmtime(now)))
     try:
@@ -532,6 +611,7 @@ def main(argv):
     except Skipped as e:
         print("skipped: %s" % e)
         return 3
+    bad = judge(bad, idle_workers(ticks_file(), time.time()))
     open(stamp, "w").close()
     prune(d)
     for name, problems in sorted(bad.items()):
