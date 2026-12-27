@@ -40,7 +40,7 @@ chk "no env file -> still runs (router stays off)" \
   "rm -f '$T/calls'; ROUTE_NOW_ENV='$T/none' '$K' --pass && [ \"\$(cat '$T/calls')\" = 'ran None None' ]"
 chk "router rc passes through" "ROUTE_NOW_ENV='$T/none' RC=3 '$K' --pass; [ \$? = 3 ]"
 printf 'import time\ntime.sleep(30)\n' > "$R/tools/route-if-run-ended"
-chk "cap stops a long pass" "s=\$(date +%s); ROUTE_NOW_ENV='$T/none' ROUTE_NOW_CAP=1 '$K' --pass; rc=\$?; [ \$rc = 124 ] && [ \$((\$(date +%s)-s)) -lt 10 ]"
+chk "cap stops a long pass (cut: exit 0, see #3584)" "s=\$(date +%s); ROUTE_NOW_ENV='$T/none' ROUTE_NOW_CAP=1 '$K' --pass; rc=\$?; [ \$rc = 0 ] && [ \$((\$(date +%s)-s)) -lt 10 ]"
 # Launcher: fake systemctl/systemd-run; a marker file stands for "unit is active".
 SC=$T/systemctl; SR=$T/systemd-run
 printf '#!/bin/bash\n[ -e "%s/active" ]\n' "$T" > "$SC"
