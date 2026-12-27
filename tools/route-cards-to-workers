@@ -3938,6 +3938,15 @@ class Router:
                     or not isinstance(it.get("body"), str):
                 continue
             title = " ".join(clean(it["title"], 200).replace(f"(part of #{n})", "").split())
+            # #3445: a "(pin-of-N)" title tag marks a card for the worker pinned to N
+            tag = re.search(r"\(pin-of-(\d+)\)", title)
+            pin_n = int(tag.group(1)) if tag and int(tag.group(1)) > 0 else None
+            if tag:
+                title = " ".join(title.replace(tag.group(0), "").split())
+            if pin_n is None and isinstance(it.get("pin_of"), int) \
+                    and not isinstance(it.get("pin_of"), bool) and it["pin_of"] > 0:
+                pin_n = it["pin_of"]  # #3439: the JSON field works too
+            suffix = f" (pin-of-{pin_n})" if pin_n else f" (part of #{n})"
             if len(title) > 90:  # #2660: cut at a word, no trailing space
                 title = (title[:91].rsplit(" ", 1)[0] if " " in title[:91] else title[:90]).rstrip()
             if not title:
@@ -3946,7 +3955,7 @@ class Router:
             if kept:  # #2624: the inventory says keep; never fold it
                 print(f"split #{n}: keep timer {kept} in the inventory, dropped: {title}")
                 continue
-            title += f" (part of #{n})"
+            title += suffix
             if title.lower() in have:  # duplicate: an open card or an earlier item
                 print(f"split #{n}: duplicate title dropped: {title}")
                 continue
@@ -3957,7 +3966,7 @@ class Router:
             body = clean(it["body"], SPLIT_BODY_MAX, re.findall(LINK_RX, plan_txt)).strip()
             if not body.startswith("Plan:"):
                 body = "Plan: " + body
-            body = plan_card_body(plan_txt, title[:-len(f" (part of #{n})")]) or body  # #2800
+            body = plan_card_body(plan_txt, title[:-len(suffix)]) or body  # #2800
             hit = sorted({f"{p} (PR {pr})" for pr, fs in busy.items()
                           for p in plan_files.overlap(plan_files.plan_files(body), fs)})
             if hit:  # #1593: two PRs in one file = a merge conflict later
@@ -3970,12 +3979,12 @@ class Router:
                 made.append("?")
                 continue
             try:
-                # #3439: an item tagged pin_of N is a card for the worker
-                # pinned to N: label pin-of-N, never p0-of-P0
-                po = it.get("pin_of")
-                lab = f"pin-of-{po}" if isinstance(po, int) and not isinstance(po, bool) and po > 0 else label
+                # #3439, #3445: a pin-of-N card gets pin-of-N and worker-ok,
+                # never p0-of-P0
+                labs = ["--label", f"pin-of-{pin_n}", "--label", "worker-ok"] if pin_n \
+                    else ["--label", label]
                 out = run(env("ROUTE_BOARD_CMD", os.path.join(HERE, "board")), "add", "Queued",
-                          title, body, "--label", lab)
+                          title, body, *labs)
                 m = re.search(r"#(\d+)", out)
                 made.append("#" + m.group(1) if m else "?")
             except RuntimeError as e:
