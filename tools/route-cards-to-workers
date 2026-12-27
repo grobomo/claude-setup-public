@@ -3970,8 +3970,12 @@ class Router:
                 made.append("?")
                 continue
             try:
+                # #3439: an item tagged pin_of N is a card for the worker
+                # pinned to N: label pin-of-N, never p0-of-P0
+                po = it.get("pin_of")
+                lab = f"pin-of-{po}" if isinstance(po, int) and not isinstance(po, bool) and po > 0 else label
                 out = run(env("ROUTE_BOARD_CMD", os.path.join(HERE, "board")), "add", "Queued",
-                          title, body, "--label", label)
+                          title, body, "--label", lab)
                 m = re.search(r"#(\d+)", out)
                 made.append("#" + m.group(1) if m else "?")
             except RuntimeError as e:
@@ -4847,6 +4851,7 @@ class Router:
                     print(f"{w}: pinned to #{pin}, nothing to start: pinned")
                     v["state"] = "pinned"
                     v["why"] = f"pinned to #{pin}"
+                    v["pin"] = pin  # #3439: the planner reads it
                     continue
                 if p0 and w in self.p0_rebase:  # #1498: p0-standby: rebase its own PR
                     c_, p_, x_ = self.p0_rebase.pop(w)
@@ -4893,6 +4898,7 @@ class Router:
             else:
                 if not v["cards"] and pin is not None:  # #3384
                     v["state"] = "pinned"
+                    v["pin"] = pin  # #3439
                 elif not v["cards"]:  # only adopted PRs: nothing failed
                     v["state"] = "p0-standby" if p0 else "no-cards"
                     v["why"] = self.why(w, cards, pool, taken, p0, parents)  # #939

@@ -74,6 +74,8 @@ printf '[{"number":12,"state":"OPEN","url":"u/pull/12","head":"h1","fix":"","cha
 r
 st=$(python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["workers"]["claude2"]["state"])' "$HB" 2>&1)
 chk "I1 idle pinned W: heartbeat state pinned" '[ "$st" = pinned ]'
+pn=$(python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["workers"]["claude2"].get("pin"))' "$HB" 2>&1)
+chk "I4 heartbeat holds the pinned card (#3439)" '[ "$pn" = 20 ]'
 chk "I2 no split run for W" '[[ $LOG != *"claude2"*"--split"* ]]'
 chk "I3 no fix-up of another card PR" '[[ $LOG != *"start claude2 5 --fix"* ]]'
 
@@ -97,5 +99,30 @@ chk "G2 tick 2 does not stop W on its pin card" '[[ $OUT != *"claude2: p0 -> sav
 "$D/tools/pin-worker" --clear claude2 >/dev/null
 r
 chk "G3 unpinned: tick 3 stops W on pin-of-20" '[[ $OUT == *"#22 claude2: p0 -> save, stop, free"* ]]'
+
+# #3439: pin-worker makes the pin-of-N label; split_make adds a pin item with it
+PL=$T/label.log
+printf '#!/bin/bash\necho "$*" >>"%s"\n' "$PL" >"$T/bin/gh"; chmod +x "$T/bin/gh"
+PIN_LABEL_CMD=$T/bin/gh REPO=o/r "$D/tools/pin-worker" claude2 20 >/dev/null
+chk "L1 pin-worker makes the pin-of-20 label" 'grep -q "^pin-of-20 -R o/r" "$PL"'
+sh_ board 'echo "$*" >>"$RT/board.log"; echo "#777"'
+sh_ body 'printf "Card #9: t\n\n[comment by u]\n[L4] Plan: x\n"'
+sh_ prfiles 'echo "[]"'
+export ROUTE_CARDBODY_CMD=$T/bin/body ROUTE_BOARD_CMD=$T/bin/board ROUTE_PR_FILES_CMD=$T/bin/prfiles
+"$D/tools/pin-worker" --clear claude2 >/dev/null
+echo '[{"number":9,"status":"Now","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok"]}]' >"$T/cards.json"
+reset; printf '{"card":9,"when":1000}' >"$STATE_DIR/P0"; : >"$T/board.log"; mkdir -p "$T/out"
+printf '{"result":"```json\\n%s\\n```"}' '{\"cards\": [{\"title\": \"Pin job\", \"body\": \"Plan: do it\", \"pin_of\": 20},{\"title\": \"P0 job\", \"body\": \"Plan: do it\"}]}' >"$T/out/split-9.out"
+sh_ start 'echo "start $*" >>"$RT/log"
+p=4${2//[^0-9]/}9; d=$RT/proc/$p; mkdir -p "$d"
+printf "$p (a) b) S 1 $p $p 0 0 0 0 0 0 0 0 0 0 0 0 0 0 777\n" >"$d/stat"
+printf "%s\0" bash /x/as-worker "$1" route-split-$3 >"$d/cmdline"; echo "$p 777"'
+chmod +x "$T"/bin/*
+export ROUTE_P0_GRACE_S=0 ROUTE_PROPOSE_ADD_WORKER=off
+echo '{"claude3": 1}' >"$STATE_DIR/p0-standby-seen.json"
+r; rm -rf "$T/proc"/*; r
+chk "S1 pin item added with --label pin-of-20" 'grep -q "Pin job.*--label pin-of-20" "$T/board.log"'
+chk "S2 pin item has no p0-of label" '! grep "Pin job" "$T/board.log" | grep -q "p0-of"'
+chk "S3 untagged item keeps p0-of-9" 'grep -q "P0 job.*--label p0-of-9" "$T/board.log"'
 
 echo "passed $P failed $F"; [ "$F" = 0 ]

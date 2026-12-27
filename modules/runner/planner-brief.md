@@ -45,3 +45,9 @@ a refused post is lost. In those fields:
 - No bare claims about board state ("no card is startable", "the
   router is idle"): the gate cannot check them.
 - No "it" or "this" for a thing named in an earlier sentence.
+
+Pinned workers (#3439): if the prompt says a worker is pinned to card
+N with no pin-of-N card, add one item per N with `"pin_of": N`: a
+step of card N that the pinned worker can start alone (files, accept
+as above). The starter tags it; the router adds it with the label
+pin-of-N, not p0-of-1728.
