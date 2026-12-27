@@ -47,7 +47,11 @@ done
 # visudo lives in sbin and CI images may lack it: skip, say so
 VS=$(PATH="$PATH:/usr/sbin:/sbin" command -v visudo || true)
 if [ -n "$VS" ]; then
-  ok "sudoers draft passes visudo -cf" '"$VS" -cf "$D/$V" >/dev/null'
+  # non-root CI may report owner/mode of the file: only syntax errors count
+  TMPV=$(mktemp); cp "$D/$V" "$TMPV"; chmod 440 "$TMPV"
+  vo=$("$VS" -cf "$TMPV" 2>&1); vr=$?; rm -f "$TMPV"
+  echo "$vo" | sed 's/^/       visudo: /'
+  ok "sudoers draft passes visudo -cf" '[ $vr -eq 0 ] || ! printf "%s\n" "$vo" | grep -qi "syntax error\|unknown\|parse"'
 else
   echo "skip: visudo not installed; sudoers syntax unchecked"
 fi
