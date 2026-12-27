@@ -15,6 +15,9 @@ import ast
 import os
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from atomic_write import write_atomic  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "modules/comms-app/serve-comms-app.py")
 OUT = os.path.join(ROOT, "wiki/howto/receptionist-rules.md")
@@ -126,8 +129,7 @@ def main(argv):
     with open(src, encoding="utf-8") as f:
         text = render(*parse(f.read()))
     if not check:
-        with open(out, "w", encoding="utf-8") as f:
-            f.write(text)
+        write_atomic(out, text)
         return 0
     try:
         with open(out, encoding="utf-8") as f:
