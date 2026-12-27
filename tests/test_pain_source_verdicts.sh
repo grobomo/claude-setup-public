@@ -9,6 +9,7 @@ fails=0
 ok() { echo "ok: $1"; }
 bad() { echo "FAIL: $1"; fails=$((fails+1)); }
 chk() { if [ "${@:3}" ]; then ok "$1"; else bad "$2"; fi; }
+export XDG_STATE_HOME=$t/state
 r=$t/rev; mkdir -p "$r"
 printf 'x\nFixes:\n1. see tools/a.py and wiki/b.md\n' >"$r/pr-7-aaaaaaaaaaaa.md"
 printf 'old\n' >"$r/pr-7-bbbbbbbbbbbb.md"; touch -d '1 hour ago' "$r/pr-7-bbbbbbbbbbbb.md"
@@ -49,6 +50,26 @@ cl >/dev/null; chk "new head adds 1 call" "calls $(wc -l <log)" "$(wc -l <log)" 
 printf '{bad' >cache.json; cl >/dev/null; chk "bad cache rebuilt" "rc" $? = 0
 chk "bad cache refetched" "calls" "$(wc -l <log)" = 8
 cl >/dev/null; chk "rebuilt cache used" "calls" "$(wc -l <log)" = 8
+# #3506 fetch budget: 6 PRs, stub 1 s per call, budget 2 s
+b=$t/b; mkdir -p "$b/r"
+for n in 31 32 33 34 35 36; do
+  printf 'x\n' >"$b/r/pr-$n-33333333333$((n-30)).md"
+done
+printf 'echo "$1" >>%s/log; sleep 1; echo t/a.py\n' "$b" >"$b/f.sh"
+bl() { REVIEW_DIR=$b/r VERDICTS_CACHE=$b/c.json FILES_CMD="sh $b/f.sh" VERDICTS_FETCH_MAX_S=2 "$T"; }
+s0=$(date +%s); o=$(bl); rc=$?; el=$(( $(date +%s) - s0 ))
+nv=$(echo "$o" | python3 -I -c 'import json,sys;print(len(json.load(sys.stdin)["verdicts"]))')
+chk "budget: exit 0" "rc $rc" $rc = 0
+chk "budget: under 5 s" "took $el s" $el -lt 5
+chk "budget: fewer than 6" "verdicts $nv" "$nv" -lt 6
+first=$(echo "$o" | python3 -I -c 'import json,sys;[print(v["pr"]) for v in json.load(sys.stdin)["verdicts"]]' | sort)
+: >"$b/log"; bl >/dev/null
+again=$(sort "$b/log" | comm -12 - <(echo "$first"))
+chk "budget: next run skips cached" "refetched: $again" -z "$again"
+chk "budget: next run fetches" "no calls" -s "$b/log"
+d=$(sed -n 's/.*VERDICTS_FETCH_MAX_S", "\([0-9.]*\)".*/\1/p' "$T")
+p=$(sed -n 's/.*PAIN_PRODUCER_TIMEOUT", "\([0-9.]*\)".*/\1/p' "$P")
+chk "default budget below producer timeout" "budget '$d' timeout '$p'" -n "$d" -a -n "$p" -a "${d%.*}" -lt "${p%.*}"
 cd "$root" || exit 1
 e=$(PAIN_VERDICTS_CMD="sleep 3" PAIN_PRODUCER_TIMEOUT=0.5 "$P" 2>&1 >/dev/null); rc=$?
 chk "producer timeout exit 1" "rc $rc" $rc = 1

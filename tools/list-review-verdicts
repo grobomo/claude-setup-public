@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """list-review-verdicts: print the review verdicts for the pain sensor
-verdict-invalid (#3140, part of #1728). Read only, writes no file.
+verdict-invalid (#3140, part of #1728). Read only, writes only its
+cache.
 
   tools/list-review-verdicts
 
@@ -16,31 +17,45 @@ FILES_CMD, LIMIT (default 20), REPO (default from board.env, as
 review-worker-pr).
 VERDICTS_CACHE (#3491): a JSON file (or a directory, then
 verdicts-cache.json in it) keyed by review file name, which holds the
-head, so a PR's file list is fetched once per head. Unset: no cache.
+head, so a PR's file list is fetched once per head. Unset: (#3506)
+$XDG_STATE_HOME/claude-setup/verdicts-cache.json (default
+~/.local/state); empty string: no cache.
 A missing or unreadable cache is rebuilt; a write failure is ignored.
+VERDICTS_FETCH_MAX_S (#3506, default 15, below the producer's
+PAIN_PRODUCER_TIMEOUT of 20): after this many seconds no more file
+lists are fetched (a running one is cut at the budget); the cache is
+written and the verdicts found so far print, exit 0. The next run
+fetches only what the cache lacks.
 """
-import glob, json, os, re, subprocess, sys
+import glob, json, os, re, subprocess, sys, time
 
 PATH = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]*/[A-Za-z0-9_./-]*[A-Za-z0-9_]")
 NAME = re.compile(r"pr-(\d+)-[0-9a-f]+")
 
 
-def changed_files(n):
+def changed_files(n, timeout=60):
     cmd = os.environ.get("FILES_CMD")
     if cmd:
-        r = subprocess.run(cmd + f" {n}", shell=True, capture_output=True, text=True, timeout=60)
+        r = subprocess.run(cmd + f" {n}", shell=True, capture_output=True, text=True, timeout=timeout)
         if r.returncode:
             return None
         return [x for x in r.stdout.split("\n") if x]
     a = ["gh", "pr", "view", str(n), "--json", "files", "-q", ".files[].path"]
     if os.environ.get("REPO"):
         a += ["--repo", os.environ["REPO"]]
-    r = subprocess.run(a, capture_output=True, text=True, timeout=60)
+    r = subprocess.run(a, capture_output=True, text=True, timeout=timeout)
     return [x for x in r.stdout.split("\n") if x] if r.returncode == 0 else None
 
 
 def cache_path():
     c = os.environ.get("VERDICTS_CACHE")
+    if c is None:
+        st = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+        c = os.path.join(st, "claude-setup")
+        try:
+            os.makedirs(c, exist_ok=True)
+        except OSError:
+            return None
     if c and os.path.isdir(c):
         c = os.path.join(c, "verdicts-cache.json")
     return c
@@ -82,6 +97,8 @@ def main(argv):
     cp = cache_path()
     old = load_cache(cp) if cp else {}
     new = {}
+    budget = float(os.environ.get("VERDICTS_FETCH_MAX_S", "15"))
+    end = time.monotonic() + budget
     try:
         for n in sorted(newest, key=lambda k: -os.path.getmtime(newest[k]))[:limit]:
             with open(newest[n], encoding="utf-8") as f:
@@ -89,7 +106,13 @@ def main(argv):
             key = os.path.basename(newest[n])
             ch = old.get(key)
             if ch is None:
-                ch = changed_files(n)
+                left = end - time.monotonic()
+                if left <= 0:
+                    break
+                try:
+                    ch = changed_files(n, min(60, left))
+                except subprocess.TimeoutExpired:
+                    break
             if ch is None:
                 continue
             new[key] = ch
