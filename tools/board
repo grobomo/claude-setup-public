@@ -2380,6 +2380,8 @@ def sibling_titles(a, b):
 TWIN_STOP = set("a an and the of to in on for from with by is are be not no it its at as or this that "
                 "add fix make board card cards tools tool new use when after before p0 p1 p2 p3 "
                 "part phase step wip".split())
+# #3499: file-extension words ("run_survey.py") say nothing about the work
+TWIN_EXT = set("py sh md json txt yml yaml toml js ts html css cfg ini service timer".split())
 TWIN_PATH_RE = re.compile(r"\b(?:tools|modules|tests|wiki)/[\w./-]*\w")
 
 
@@ -2387,7 +2389,15 @@ def twin_terms(title):
     """#1641: key terms of a title: lower-case words (hyphenated names stay
     whole), no stopwords, no "#N" numbers; "exit 4" gives {"exit", "4"}."""
     t = re.sub(r"#\d+", " ", (title or "").lower())
-    return {w for w in re.findall(r"[a-z0-9]+(?:[-_][a-z0-9]+)*", t) if w not in TWIN_STOP}
+    # #3499: no file extensions, no "pin-of-1199" style numbered names
+    return {w for w in re.findall(r"[a-z0-9]+(?:[-_][a-z0-9]+)*", t)
+            if w not in TWIN_STOP and w not in TWIN_EXT and not re.search(r"-\d+$", w)}
+
+
+def area_prefix(title):
+    """#3499: the area before the first ": " ("Console runner"), or ""."""
+    m = re.match(r"\s*([^:]{1,40}):\s", title or "")
+    return m.group(1).strip().lower() if m else ""
 
 
 def twin_paths(body):
@@ -2415,7 +2425,11 @@ def likely_twin(a, b, crowded=()):
     0.73/0.61/0.57 on the lint ratio). Planned siblings never match."""
     if sibling_titles(a[0] or "", b[0] or ""):
         return False
-    return bool(twin_shared_paths(a[1], b[1]) - set(crowded)) and len(twin_terms(a[0]) & twin_terms(b[0])) >= 2
+    shared = twin_terms(a[0]) & twin_terms(b[0])
+    pa = area_prefix(a[0])
+    if pa and pa == area_prefix(b[0]):  # #3499: one area says not one task
+        shared -= twin_terms(pa)
+    return bool(twin_shared_paths(a[1], b[1]) - set(crowded)) and len(shared) >= 2
 
 
 def planned_paths(body):
@@ -2433,8 +2447,11 @@ def twin_shared_paths(x, y):
     path in the text."""
     px, py = planned_paths(x), planned_paths(y)
     if px is not None and py is not None:
-        return px & py
-    return twin_paths(x) & twin_paths(y)
+        got = px & py
+    else:
+        got = twin_paths(x) & twin_paths(y)
+    # #3499: a README is every card's doc page, no twin evidence
+    return {p for p in got if not p.endswith("README.md")}
 
 
 def names_card(n, *texts):

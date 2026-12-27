@@ -101,4 +101,22 @@ check "18 crowded wiki path: passes" '[ $rc = 0 ]'
 add "Solo gizmo flag: unique thing wording" "Files: tools/solo-gizmo"
 check "19 path no other open card names + 2 terms: refused" '[ $rc = 3 ]'
 rm -f "$EXTRA"
+# #3499: weak shared words are no twin evidence
+one() { python3 -I -c 'import json,sys; print(json.dumps([{"number":5000,"title":sys.argv[1],"body":"Files: "+sys.argv[2]}]))' "$1" "$2" > "$EXTRA"; }
+one "Survey runner: pin-of-1199 held card" tools/survey-gizmo
+add "Read-only survey of pin-of-1199 state" "Files: tools/survey-gizmo"
+check "20 only survey + pin-of-1199 shared: passes" '[ $rc = 0 ] && grep -q "issue create" "$CALLS"'
+one "Survey runner: py held card" tools/survey-gizmo
+add "Read-only survey of py state" "Files: tools/survey-gizmo"
+check "21 only survey + py shared: passes" '[ $rc = 0 ] && grep -q "issue create" "$CALLS"'
+one "Console gadget: restart loop banner" modules/console-runner/README.md
+add "Restart loop: tidy banner text" "Files: modules/console-runner/README.md"
+check "22 2 terms, only README.md shared: passes" '[ $rc = 0 ] && grep -q "issue create" "$CALLS"'
+one "Console runner: survey session cap" tools/console-gizmo
+add "Console runner: banner wording" "Files: tools/console-gizmo"
+check "23 only the area prefix shared: passes" '[ $rc = 0 ] && grep -q "issue create" "$CALLS"'
+one "Console runner: retry the survey session" tools/console-gizmo
+add "Console runner: retry survey session on timeout" "Files: tools/console-gizmo"
+check "24 real twin, same verb + object: exit 3" '[ $rc = 3 ]'
+rm -f "$EXTRA"
 echo "passed $pass failed $fail"; [ "$fail" = 0 ]
