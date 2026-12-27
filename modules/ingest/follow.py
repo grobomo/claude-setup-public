@@ -28,11 +28,24 @@ FIELDS = ("title", "column", "labels", "priority", "pr")
 PRIO = ("P0", "P1", "P2", "P3")
 PAIR = "builds"
 READ_TIMEOUT_S = float(os.environ.get("FOLLOW_READ_TIMEOUT_S") or 45)  # per gh / cards-json read (#3477)
+PASS_MAX_S = float(os.environ.get("FOLLOW_PASS_MAX_S") or 100)  # whole follow pass (#3500)
+_deadline = None  # monotonic time the running follow pass must end by; None = no budget
 HUB_OWNED = ("column", "labels")  # the hub owns these once builds is new (#3028)
 
 
 class Churn(Exception):
     pass
+
+
+def read_timeout(what):
+    """Timeout for one read: READ_TIMEOUT_S, cut to the time left in the pass budget (#3500).
+    Returns (seconds, budget_is_limit). An used-up budget raises HubError naming it."""
+    if _deadline is None:
+        return READ_TIMEOUT_S, False
+    left = _deadline - time.monotonic()
+    if left <= 0:
+        raise HubError("follow pass budget FOLLOW_PASS_MAX_S=%g s used up before %s" % (PASS_MAX_S, what))
+    return (left, True) if left < READ_TIMEOUT_S else (READ_TIMEOUT_S, False)
 
 
 def ts(iso):
@@ -53,8 +66,8 @@ def card_of(issue):
 
 def columns(board_cmd):
     """card number -> column (Status), from `board cards-json` (one read; the REST issue has no column)."""
-    r = subprocess.run(board_cmd.split() + ["cards-json"], capture_output=True, text=True,
-                       timeout=READ_TIMEOUT_S)
+    t, _ = read_timeout("board cards-json")
+    r = subprocess.run(board_cmd.split() + ["cards-json"], capture_output=True, text=True, timeout=t)
     if r.returncode != 0:
         raise HubError("board cards-json: %s" % r.stderr.strip()[:200])
     return {c["number"]: c.get("status") for c in json.loads(r.stdout or "[]")}
@@ -66,10 +79,13 @@ def read_board(repo, since=None, board_cmd="board"):
     q = "state=open" if since is None else "state=all&since=%s" % since
     out, page = [], 1
     while True:
+        t, by_budget = read_timeout("gh api page %d" % page)
         try:
             r = subprocess.run(["gh", "api", "repos/%s/issues?%s&per_page=%d&page=%d" % (repo, q, PAGE, page)],
-                               capture_output=True, text=True, timeout=READ_TIMEOUT_S)
+                               capture_output=True, text=True, timeout=t)
         except subprocess.TimeoutExpired:
+            if by_budget:
+                raise HubError("follow pass budget FOLLOW_PASS_MAX_S=%g s used up in gh api page %d" % (PASS_MAX_S, page))
             raise HubError("gh api page %d: timed out after %gs" % (page, READ_TIMEOUT_S))
         if r.returncode != 0:
             raise HubError("gh api page %d: %s" % (page, r.stderr.strip()[:200]))
@@ -81,6 +97,8 @@ def read_board(repo, since=None, board_cmd="board"):
     try:
         cols = columns(board_cmd)
     except subprocess.TimeoutExpired:
+        if _deadline is not None and _deadline - time.monotonic() <= 0:
+            raise HubError("follow pass budget FOLLOW_PASS_MAX_S=%g s used up in board cards-json" % PASS_MAX_S)
         # a slow column read must not lose the pass: title, labels and the rest still apply;
         # the column is left alone and the follower keeps its watermark so the next pass retries
         print("follow.py: board cards-json timed out after %gs: column read skipped this pass" % READ_TIMEOUT_S)
@@ -168,7 +186,17 @@ def catchup(sock, repo, since, reader=read_board, passes=MAX_PASSES, log=print):
 
 
 def follow(sock, repo, state_file, reader=read_board, board_cmd="board"):
-    """One follower tick: catch up from the newest updated_at seen last tick."""
+    """One follower tick: catch up from the newest updated_at seen last tick. The whole pass ends
+    by PASS_MAX_S (a HubError naming the budget, state file unchanged), so a slow gh cannot hang it (#3500)."""
+    global _deadline
+    _deadline = time.monotonic() + PASS_MAX_S
+    try:
+        _follow(sock, repo, state_file, reader, board_cmd)
+    finally:
+        _deadline = None
+
+
+def _follow(sock, repo, state_file, reader, board_cmd):
     try:
         since = open(state_file).read().strip()
     except OSError:

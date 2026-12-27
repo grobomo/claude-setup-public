@@ -276,6 +276,52 @@ class T(unittest.TestCase):
         self.assertIn("gh api page 1: timed out", r.stderr)
         self.assertEqual(open(st).read().strip(), T0)
 
+    def paged_gh(self, sleep_s, log=None):
+        """A fake gh that sleeps sleep_s per page and serves full pages (100 issues) for ever."""
+        d = tempfile.mkdtemp(dir=self.tmp)
+        items = json.dumps([{"number": i, "title": "t", "state": "open", "labels": [],
+                             "updated_at": "2026-12-21T09:00:00Z"} for i in range(1, 101)])
+        with open(os.path.join(d, "items.json"), "w") as f:
+            f.write(items)
+        with open(os.path.join(d, "gh"), "w") as f:
+            f.write("#!/bin/sh\necho \"$@\" >> %s\nsleep %s\ncat %s\n"
+                    % (log or "/dev/null", sleep_s, os.path.join(d, "items.json")))
+        os.chmod(os.path.join(d, "gh"), 0o755)
+        return d
+
+    def test_pass_budget_ends_a_slow_paged_follow_with_exit_1(self):
+        d = self.paged_gh(2)
+        st = self.state("st3500")
+        env = dict(os.environ, PATH=d + ":" + os.environ["PATH"], FOLLOW_PASS_MAX_S="3")
+        t = time.time()
+        r = subprocess.run([sys.executable, "-I", os.path.join(ING, "follow.py"), "follow", "--socket", self.sock,
+                            "--repo", "R", "--state-file", st], env=env, capture_output=True, text=True, timeout=30)
+        self.assertLess(time.time() - t, 8)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("FOLLOW_PASS_MAX_S=3", r.stderr)
+        self.assertEqual(open(st).read().strip(), T0)
+
+    def test_each_read_gets_at_most_the_time_left(self):
+        seen = []
+        real = subprocess.run
+
+        def spy(cmd, **kw):
+            seen.append((os.path.basename(cmd[0]), kw.get("timeout")))
+            return real(cmd, **kw)
+        bd = self.fake_tools([], {})
+        d = os.path.dirname(bd)
+        old = (follow.PASS_MAX_S, follow.READ_TIMEOUT_S, os.environ["PATH"])
+        self.addCleanup(lambda: (setattr(follow, "PASS_MAX_S", old[0]), setattr(follow, "READ_TIMEOUT_S", old[1]),
+                                 os.environ.__setitem__("PATH", old[2])))
+        follow.PASS_MAX_S, follow.READ_TIMEOUT_S = 5, 45
+        os.environ["PATH"] = d + ":" + old[2]
+        follow.subprocess.run = spy
+        self.addCleanup(setattr, follow.subprocess, "run", real)
+        follow.follow(self.sock, "R", self.state("st3500b"), board_cmd=bd)
+        names = [n for n, _ in seen]
+        self.assertEqual(names, ["gh", "board"])
+        self.assertTrue(all(t is not None and t <= 5 for _, t in seen), seen)
+
 
 if __name__ == "__main__":
     unittest.main()
