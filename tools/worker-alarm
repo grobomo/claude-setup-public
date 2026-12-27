@@ -25,6 +25,8 @@ what already exists and prints one actionable line per problem:
                in a row: "HOST-BUSY wN Xm load L top: ..." names the
                top 3 CPU users (ps). Detect only, no kill. When
                ALL IDLE also holds, one merged line (#1403)
+  DISK         remote host root disk at or above ALARM_DISK_PCT
+               (90); from the router's host-stats files (#3410)
   LOW-BUSY     worker under 80% busy over 3 h while worker-ok
                cards were Queued the whole window; shows the top
                2 lost-time causes. In `check` too (#1489);
@@ -891,6 +893,29 @@ def low_busy(now, qok, workers, a, mode):
         pass
 
 
+def disk_alarms(now, a):
+    """#3410: a remote host whose root disk is at or above ALARM_DISK_PCT
+    (default 90) raises one DISK line naming it. Reads the files the
+    router writes (ROUTE_HOST_STATS_DIR); a file older than
+    ALARM_DISK_STALE_MIN (default 60) is unknown, so quiet."""
+    d = env("ROUTE_HOST_STATS_DIR", os.path.join(st_dir(), "host-stats"))
+    try:
+        lim = int(env("ALARM_DISK_PCT", "90"))
+    except ValueError:
+        lim = 90
+    for p in sorted(glob.glob(os.path.join(d, "*.json"))):
+        rec = load(p)
+        label, disk, t = rec.get("label"), rec.get("disk"), rec.get("time")
+        if not isinstance(label, str) or isinstance(disk, bool) \
+                or not isinstance(disk, (int, float)) or not isinstance(t, (int, float)):
+            continue
+        if now - t > mins("ALARM_DISK_STALE_MIN", 60):
+            continue
+        if disk >= lim:
+            a[f"{label}:disk"] = (0, f"{label} DISK: root disk {round(disk)}% full "
+                                     f"(limit {lim}%); free space there")
+
+
 def active(now, seen=None, mode="check"):
     """{key: (threshold_s, line)} for every problem seen now. seen: the
     first-seen map of worker-alarm.json (HOST-BUSY names its age, #1403).
@@ -904,6 +929,7 @@ def active(now, seen=None, mode="check"):
         stamp_queue(now, [])
         return {}
     a = {}
+    disk_alarms(now, a)
     workers = local_workers()
     if builds_new():  # #1957: no router heartbeat or routes.db to read
         a.update(old_prs(now))
