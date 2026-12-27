@@ -112,6 +112,9 @@ Hardening (#465, audit 2026-12-15 steps 4, 5, 7):
   SKIPPED and the card stays in Pending approval. A bad line is refused.
   A card's section comes after the cards it needs in the same plan
   (else number order); a needs cycle is refused (#2487).
+- A steps file may hold a line "# needs-input: TEXT" (#3485): the run
+  will ask the user for a link and a pasted code. The plan puts that
+  card last (after the cards it needs) and the queue ask names it.
 - None of this is enforced by root. The gate is the user reading the
   plan on the gsu screen.
 
@@ -542,6 +545,16 @@ def needs_of(n):
     return out
 
 
+def needs_input_of(n):
+    """#3485: the text of the steps file's '# needs-input: TEXT' line
+    (the run will ask the user for a link and a pasted code), or None."""
+    for x in (from_ref(f"wiki/queue/{n}.steps") or "").splitlines():
+        m = re.match(r"# needs-input:\s*(.*)$", x.rstrip())
+        if m:
+            return m.group(1)[:60]
+    return None
+
+
 def unheld(cards):
     """Card numbers whose needed switch (if any) reads its value."""
     out = []
@@ -653,7 +666,11 @@ def build_plan(cards, explicit=True, own=None, empty_ok=False, passed=None):
     allowed, prefixes = allowlist()
     skip = review_skips()
     triggers = totp_triggers()
-    cards = needs_order(cards[:MAX_CARDS])
+    cards = cards[:MAX_CARDS]
+    # #3485: a card that asks the user for input goes last (stable)
+    cards = ([n for n in cards if needs_input_of(n) is None]
+             + [n for n in cards if needs_input_of(n) is not None])
+    cards = needs_order(cards)
     out = [f"# Approval queue: {len(cards)} card(s) (#450)",
            "Why: one gsu run for every card waiting on a root step.",
            "Steps come only from wiki/queue/N.steps on main. Each card",
@@ -1127,6 +1144,17 @@ def totp_lines(plan):
             "entry claude-setup (approver) ready."]
 
 
+def input_lines(plan):
+    """#3485: one ask line group per card in the plan whose steps file
+    has '# needs-input:'. Each line fits 38 columns."""
+    out = []
+    for n in plan_cards(plan):
+        if needs_input_of(n) is not None:
+            out += [f"#{n}: the run will ask for a",
+                    "link and a pasted code."]
+    return out
+
+
 def queue_text(cards, run, plan=None):
     """(body, hash): the ask for the whole queue. Every line fits 38
     columns (phone) except the run URL and the HTML markers."""
@@ -1143,7 +1171,8 @@ def queue_text(cards, run, plan=None):
     if c["gsu"]:
         body += ["One gsu run does the gsu cards."]
     if plan:  # the staged plan gsu shows (#576)
-        body += [f"Plan sha256: {sha(plan)[:16]}", *totp_lines(plan)]
+        body += [f"Plan sha256: {sha(plan)[:16]}", *totp_lines(plan),
+                 *input_lines(plan)]
     if c["deploy"]:
         body += ["One deploy tap does the deploy ones."]
     if c["you"]:  # outside the code block, so GitHub links #N
@@ -1321,7 +1350,7 @@ def main(a):
         body += [f"#{n} {t[n]}"[:38] for n in cards]
         body += ["```", "", f"Plan sha256 (check it matches): {sha(plan)[:16]}",
                  "Then type gsu on the server and read the steps.",
-                 *totp_lines(plan),
+                 *totp_lines(plan), *input_lines(plan),
                  ASK_KIND, "<!-- ask: gsu done|hold -->"]
         text = "\n".join(body) + "\n"
         if cmd == "ask":
