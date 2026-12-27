@@ -63,6 +63,21 @@ class Script(unittest.TestCase):
         self.assertIn("must be folders", r.stderr)
         self.assertEqual(os.listdir(self.state), [])
 
+    def test_both_unset_exits_0_not_set_up_no_level_2_log(self):
+        log = os.path.join(self.t.name, "log.txt")
+        fake = os.path.join(self.t.name, "fake-log")
+        Path(fake).write_text('#!/bin/sh\necho "$@" >> "%s"\n' % log)
+        os.chmod(fake, 0o755)
+        r = run({"MASTER_LOG_CMD": fake})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.count("not set up here"), 1)
+        self.assertEqual(len(r.stdout.strip().splitlines()), 1)
+        calls = Path(log).read_text().splitlines() if os.path.exists(log) else []
+        self.assertEqual([c for c in calls if " 2 " in c], [])
+        # only one of the two unset is still a bad setup
+        r = run({"NOTES_DIR": self.notes, "MASTER_LOG_CMD": fake})
+        self.assertEqual(r.returncode, 2)
+
     def test_page_only_no_network_or_push(self):
         src = SCRIPT.read_text()
         for bad in ("urllib", "http", "socket", "smtplib", "ntfy", "push"):
