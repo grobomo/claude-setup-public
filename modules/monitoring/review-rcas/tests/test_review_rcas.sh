@@ -28,7 +28,7 @@ def check(name, cond):
     print(("ok   " if cond else "FAIL ") + name)
     fails += not cond
 
-def fake(answer, open_cards="", model_rc=0):
+def fake(answer, open_cards="", model_rc=0, twin=None):
     calls = []
     def go(c, **kw):
         calls.append(c)
@@ -39,6 +39,10 @@ def fake(answer, open_cards="", model_rc=0):
                                    "total_cost_usd": 0.25})
         elif c[0] == "FAKEBOARD" and c[1] == "list":
             o.stdout = open_cards
+        elif (c[0] == "FAKEBOARD" and c[1] == "add" and twin
+              and c[3] == twin):
+            o.returncode = 1
+            o.stderr = "error: board: #77 looks like a twin: x"
         return o
     return go, calls
 
@@ -105,6 +109,35 @@ check("bad answer -> exit 2, no card",
       r.main(["--out", out], go, now) == 2 and not adds(calls))
 go, calls = fake("x", model_rc=1)
 check("model failure -> exit 2", r.main(["--out", out], go, now) == 2)
+
+# #1824: a twin refusal skips that card, the run goes on
+TWO = json.dumps({"classes": [
+    {"name": "race", "rcas": ["0001-a.md", "0002-b.md"]},
+    {"name": "no alarm", "rcas": ["0003-c.md", "0001-a.md"]}]})
+reset()
+go, calls = fake(TWO, twin="process change: no alarm")
+rc = r.main(["--out", out], go, now)
+check("twin refused -> both tried, exit 0", rc == 0 and len(adds(calls)) == 2)
+sm = open(os.path.join(out, "summary.md")).read()
+check("summary names the twin", "skipped: twin of #77" in sm
+      and "race: 2 RCAs, card made" in sm)
+go, calls = fake(TWO)
+def boom(c, **kw):
+    o = go(c, **kw)
+    if c[0] == "FAKEBOARD" and c[1] == "add":
+        o.returncode, o.stderr = 1, "error: board: boom"
+    return o
+reset()
+check("other board error still fails", r.main(["--out", out], boom, now) == 2)
+# the real run() keeps a caller's timeout (was: TypeError)
+import subprocess
+seen = {}
+orig = subprocess.run
+subprocess.run = lambda cmd, **kw: seen.update(kw)
+r.run(["x"], timeout=900); a1 = seen["timeout"]
+r.run(["x"]); a2 = seen["timeout"]
+subprocess.run = orig
+check("run(): caller timeout wins, default 120", (a1, a2) == (900, 120))
 
 os.environ["REVIEW_ISSUE"] = "o/n#5"
 go, calls = fake(NONE)
