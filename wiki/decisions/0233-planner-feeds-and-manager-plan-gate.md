@@ -1,8 +1,8 @@
 # 0233: The planner drafts P0 cards from all feeds; a hook stops manager Plans (#1728)
-<!-- Index: 0233 Planner drafts P0 cards from all feeds; hook refuses manager Plans || proposed, item 7230 -->
+<!-- Index: 0233 Planner drafts P0 cards from all feeds; hook refuses manager Plans || accepted, item 7230 -->
 Topics: workers
 
-Status: proposed (2026-12-26). Plan: [auto-p0-cards](../plans/auto-p0-cards.md).
+Status: accepted 2026-12-26 by the manager (proposed 2026-12-26). Plan: [auto-p0-cards](../plans/auto-p0-cards.md).
 
 ## Context
 The user (#1728, 2026-12-26) asked for a gate that stops the manager doing work, and for an automated system that makes and assigns P0 cards. Then 27 of the newest 60 P0 cards were manager Plans. The planner read only the master plan steps, had no evidence to cite, and posted at most 3 items per 30 min. The user then added (item 7235): the planner "needs to be you in automated form", running "as an opus level with max thinking", after it analyzes "all available information and chat history".

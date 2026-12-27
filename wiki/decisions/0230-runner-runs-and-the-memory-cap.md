@@ -1,8 +1,8 @@
 # 0230: worker runs from runner.service and the memory cap
-<!-- Index: 0230: worker runs from runner.service and the memory cap (#1728) || proposed, only if the live check fails -->
+<!-- Index: 0230: worker runs from runner.service and the memory cap (#1728) || accepted, only if the live check fails -->
 Topics: workers systemd
 
-Status: proposed (#1728, card #3296). The manager accepts or supersedes it. It takes effect only if the MK live check fails; if MK passes, nothing changes.
+Status: accepted 2026-12-26 by the manager (#1728, card #3296), conditional on the MK result. It takes effect only if the MK live check fails; if MK passes, nothing changes.
 
 ## Context
 [0229](0229-runner-keeps-runs-alive.md) keeps runs inside runner.service and says (0229 line 46): "The cgroup stays, so MemoryMax still bounds the runs." The open question: does the sudo path move each run out of that cgroup? The path is tools/as-worker (calls sudo) -> PAM -> pam_systemd. Quoted word for word, with evidence:

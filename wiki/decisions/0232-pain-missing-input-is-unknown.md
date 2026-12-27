@@ -2,7 +2,7 @@
 <!-- Index: 0232 Pain missing input is unknown || tools/run-pain-detectors -->
 
 Topics: pain
-Status: proposed
+Status: accepted 2026-12-26 by the manager (#3315).
 
 ## Context
 Decision 0226 made tools/run-pain-detectors exit 1 on any bad input. Sensors whose input has no producer yet (tool-crash, canary-touched) have no file at all, so every pain pass failed at the detector step. Card MW of #1728.

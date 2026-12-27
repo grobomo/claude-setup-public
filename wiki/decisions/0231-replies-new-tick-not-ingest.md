@@ -1,8 +1,8 @@
 # 0231: replies under new: a small tick makes the reply tasks, not ingest
-<!-- Index: 0231: replies under new: own tick for reply tasks (#1728) || proposed -->
+<!-- Index: 0231: replies under new: own tick for reply tasks (#1728) || accepted -->
 Topics: phase5 clock
 
-Status: proposed (#1728, card #3302). The manager accepts or supersedes it.
+Status: accepted 2026-12-26 by the manager (#1728, card #3302).
 
 ## Context
 Under replies new, `tools/secretary` gives comment and issue items (HUB_KINDS, #3222) to no manager. The shadow tick (modules/phase5/shadow_tick.py) runs only while the switch reads shadow, and nothing runs modules/ingest/ingest.py. So after the cutover a user comment would get no hub reply task. The #1728 Plan quotes 17 to 20 describe this gap.
