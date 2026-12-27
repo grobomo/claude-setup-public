@@ -37,4 +37,12 @@ chk missed-once "$(grep -c '^22 \[follow-up\] missed: bad fix' "$T/posts")" 1
 chk item-once "$(wc -l <"$T/items")" 1
 $FU add --card x --claim a --check true --due 2020-01-01T00:00:00Z 2>/dev/null; chk bad-card "$?" 2
 $FU add --card 1 --claim a --check true --due nonsense 2>/dev/null; chk bad-due "$?" 2
+# default post: secretary say, never gh (#3532)
+mkdir -p "$T/bin"; printf '#!/bin/bash\necho "$@" >>"%s/gh.log"\n' "$T" >"$T/bin/gh"; chmod +x "$T/bin/gh"
+printf '#!/bin/bash\necho "$@" >>"%s/sec.log"\n' "$T" >"$T/sec"; chmod +x "$T/sec"
+rm -f "$T"/fu/*
+$FU add --card 20 --claim "sec" --check true --due 2020-01-01T00:00:00Z >/dev/null
+(unset FOLLOWUP_POST_CMD; PATH=$T/bin:$PATH FOLLOWUP_SECRETARY=$T/sec $FU due)
+chk sec-called "$(grep -c "^say --as L4 service #20 \[follow-up\] met: sec" "$T/sec.log")" 1
+chk no-gh "$([ -f "$T/gh.log" ] && echo y || echo n)" n
 [ $fail = 0 ] && echo PASS || exit 1
