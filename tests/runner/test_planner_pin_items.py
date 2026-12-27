@@ -1,0 +1,98 @@
+"""Test (#3439, part of #1728): a worker pinned on card N with no
+startable pin-of-N card gets one planner item tagged pin-of-N.
+Run: python3 -I tests/runner/test_planner_pin_items.py"""
+import contextlib
+import importlib.machinery
+import importlib.util
+import io
+import json
+import os
+import shutil
+import tempfile
+import time
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SRC = os.path.join(HERE, "..", "..", "modules", "runner",
+                   "start-planner-run")
+
+
+def load():
+    ld = importlib.machinery.SourceFileLoader("spr", SRC)
+    spec = importlib.util.spec_from_loader("spr", ld)
+    m = importlib.util.module_from_spec(spec)
+    ld.exec_module(m)
+    return m
+
+
+def wj(path, obj):
+    with open(path, "w") as f:
+        json.dump(obj, f)
+
+
+def card(n, labels, status="Queued"):
+    return {"number": n, "state": "OPEN", "status": status,
+            "labels": labels, "title": f"c{n}"}
+
+
+ITEMS = [{"step": "S1", "title": "first thing", "files": ["a"],
+          "accept": "x"},
+         {"step": "S2", "title": "second thing", "files": ["b"],
+          "accept": "y"}]
+
+
+class PinItems(unittest.TestCase):
+    def tick(self, cards, pinned=20, items=ITEMS, standby=0):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        cf = os.path.join(d, "cards.json")
+        wj(cf, cards)
+        itf = os.path.join(d, "items.json")
+        wj(itf, items)
+        w = {"claude2": {"state": "pinned", "pin": pinned}} if pinned else {}
+        for i in range(standby):
+            w[f"s{i}"] = {"state": "p0-standby"}
+        hb = os.path.join(d, "hb.json")
+        wj(hb, {"time": time.time(), "routes": [], "workers": w})
+        os.environ.update(
+            PLANNER_CARDS_CMD="cat " + cf, PLANNER_ROUTER_STATE=hb,
+            PLANNER_FEEDS_CMD="true", PLANNER_COMMENTS_CMD="true",
+            PLANNER_DRAFT_CMD="cat " + itf, PLANNER_MAIN_LOG_CMD="true",
+            PLANNER_SCAN_CMD="true", STATE_DIR=d)
+        m = load()
+        m.WINDOW_S = 0
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            m.tick(1728, d, True)
+        return buf.getvalue()
+
+    def test_pinned_no_startable_gets_one_tagged_item(self):
+        out = self.tick([card(20, ["worker-ok"], "Now")])
+        self.assertEqual(out.count("[pin-of-20]"), 1, out)
+
+    def test_startable_pin_card_gives_no_item(self):
+        out = self.tick([card(20, ["worker-ok"], "Now"),
+                         card(30, ["worker-ok", "pin-of-20"]),
+                         card(31, ["p0-of-1728"]), card(32, ["p0-of-1728"])])
+        self.assertNotIn("pin-of-20]", out)
+        self.assertIn("not starved", out)
+
+    def test_not_starved_posts_only_the_pin_item(self):
+        out = self.tick([card(20, ["worker-ok"], "Now"),
+                         card(31, ["p0-of-1728"]), card(32, ["p0-of-1728"])])
+        self.assertEqual(out.count("[pin-of-20]"), 1, out)
+        self.assertNotIn("second thing", out)
+
+    def test_model_tag_for_other_card_is_dropped(self):
+        items = [dict(ITEMS[0], pin_of=99), dict(ITEMS[1])]
+        out = self.tick([card(20, ["worker-ok"], "Now")], items=items)
+        self.assertNotIn("pin-of-99", out)
+        self.assertEqual(out.count("[pin-of-20]"), 1, out)
+
+    def test_no_pinned_worker_no_tag(self):
+        out = self.tick([card(5, [])], pinned=None, standby=1)
+        self.assertNotIn("pin-of", out.replace("pinned with no pin-of-N", ""))
+
+
+if __name__ == "__main__":
+    unittest.main()
