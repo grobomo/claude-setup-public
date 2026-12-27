@@ -38,6 +38,9 @@ One tick:
    Refused by the claim gate: one reword call (PLANNER_REVISE_CMD,
    REVISE_TIMEOUT_S), kept in planner-last-draft-2.md, posted once
    more; refused again: result "refused", why = the gate's reasons.
+   A reason that quotes a line of some (not all) cards drops only
+   those cards and posts the rest, no reword call (#3395). A title's
+   '(part of #N)' end is not rendered.
 Every return path (not a dry run) appends one row {t, result, why,
 keys, adopted, tokens} to STATE_DIR/planner-ticks.jsonl.
 Exit 0 ok (posted, skipped or nothing to post), 1 error. Stdlib only.
@@ -167,21 +170,47 @@ def pick(items, cards, main_log):
     return keep[:MAX_ITEMS]
 
 
+PART_OF = re.compile(r"\s*\(part of #\d+\)\s*$")
+
+
+def title_of(it):
+    """#3395: a '(part of #N)' end is board bookkeeping, not plan text."""
+    return PART_OF.sub("", str(it.get("title") or ""))
+
+
+def item_lines(it, i):
+    """#3395: the rendered lines of item i (1-based), no blank line."""
+    if it.get("adopt"):
+        key = (it.get("step") or it.get("title") or "").strip()
+        return [f"{i}. Adopt: #{it['adopt']} (key {key})"]
+    tag = " (stop the bleeding)" if it.get("bleed") else ""
+    t = title_of(it)
+    return [f"{i}. {it['step']}: {t}{tag}" if it.get("step")
+            else f"{i}. {t}{tag}",
+            "Files: " + ", ".join(it["files"]),
+            "Acceptance: " + it["accept"]]
+
+
+def refused_items(items, reasons):
+    """#3395: indexes of the items a gate reason quotes a line of
+    (the line without its 'N. ' number, so a renumber still hits)."""
+    bad = []
+    for i, it in enumerate(items):
+        for line in item_lines(it, i + 1):
+            core = re.sub(r"^\d+\. ", "", line).strip()
+            if len(core) >= 8 and any(core in r for r in reasons):
+                bad.append(i)
+                break
+    return bad
+
+
 def render(items, p0):
     # #3369: the header claims "starved"; entry 1 of evidence_part()
     # is the kept file holding that line, so cite it here.
     out = [f"Plan: no p0-of-{p0} card is startable (evidence 1)."
            " Draft cards, stop-the-bleeding first:", ""]
     for i, it in enumerate(items, 1):
-        if it.get("adopt"):
-            key = (it.get("step") or it.get("title") or "").strip()
-            out += [f"{i}. Adopt: #{it['adopt']} (key {key})", ""]
-            continue
-        tag = " (stop the bleeding)" if it.get("bleed") else ""
-        out += [f"{i}. {it['step']}: {it['title']}{tag}" if it.get("step")
-                else f"{i}. {it['title']}{tag}",
-                "Files: " + ", ".join(it["files"]),
-                "Acceptance: " + it["accept"], ""]
+        out += item_lines(it, i) + [""]
     return "\n".join(out).rstrip() + "\n"
 
 
@@ -467,8 +496,21 @@ def _tick(p0, state_dir, dry, now, res):
     code, err = post_file(p0, draft)
     if code == 2 and GATE_REFUSED in err:
         refused = refused_lines(err)
-        print(f"gate refused {len(refused)} line(s); one revise call")
-        body = revise(text.split("\nEvidence:\n")[0], refused)
+        bad = refused_items(items, refused)
+        if bad and len(bad) < len(items):
+            # #3395: drop only the quoted cards, post the rest as is
+            drop = [res["keys"][i] for i in bad]
+            items = [it for i, it in enumerate(items) if i not in bad]
+            res["keys"] = [k for i, k in enumerate(res["keys"])
+                           if i not in bad]
+            res["adopted"] = [it["adopt"] for it in items if it.get("adopt")]
+            res["why"] += "dropped refused " + ", ".join(map(str, drop)) + "; "
+            print(f"gate refused card(s) {drop}; posting the other"
+                  f" {len(items)}")
+            body = render(items, p0)
+        else:
+            print(f"gate refused {len(refused)} line(s); one revise call")
+            body = revise(text.split("\nEvidence:\n")[0], refused)
         text2 = body.rstrip() + "\n" + evidence_part(starved_line, body, feed)
         if has_private_data(text2):
             res.update(result="pii", why=res["why"] + "revised: scanner hit")
