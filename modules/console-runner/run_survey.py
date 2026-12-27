@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Run ONE read-only survey session (#3454, pin of #1199).
+
+  run_survey.py --driver fake|playwright --provider FILE --profile NAME
+      --accepted LINE --server-id ID --ip IP --hostname HOST
+      --base URL --out DIR
+
+Reads the provider profile (providers/*.json: page patterns, deny
+labels, network allow-list; {base}, {server_id} are filled in), checks
+that --accepted is exactly the line `tools/render-consent NAME` prints,
+opens the one server page through Runner (target lock, URL lock) and
+logs it. It never clicks or types: a survey only reads.
+Log (OUT/actions.jsonl): line 1 names the profile and version, line 2
+the target, then the page open, then "survey done".
+Exit: 0 survey done, 1 the runner stopped (a STOP line is logged),
+2 bad usage or wrong --accepted (nothing is written then).
+"""
+import argparse
+import importlib.machinery
+import importlib.util
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from console_runner import AuditLog, Runner, Stop  # noqa: E402
+
+CONSENT = os.path.join(HERE, "..", "..", "tools", "render-consent")
+
+
+def load_consent(path):
+    loader = importlib.machinery.SourceFileLoader("render_consent", path)
+    spec = importlib.util.spec_from_loader("render_consent", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+def expected_line(path, profile):
+    rc = load_consent(path)
+    p, text = rc.render(profile)
+    return p, rc.acceptance(p, rc.digest(text))
+
+
+def fill(obj, vals):
+    if isinstance(obj, dict):
+        return {k: fill(v, vals) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [fill(x, vals) for x in obj]
+    return obj.format(**vals) if isinstance(obj, str) else obj
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    for a in ("driver", "provider", "profile", "accepted", "server-id",
+              "ip", "hostname", "base", "out"):
+        ap.add_argument("--" + a, required=True)
+    ap.add_argument("--render-consent", default=CONSENT)
+    try:
+        a = ap.parse_args(argv)
+    except SystemExit:
+        return 2
+    if a.driver not in ("fake", "playwright"):
+        print("bad --driver: " + a.driver, file=sys.stderr)
+        return 2
+    try:
+        prof, want = expected_line(a.render_consent, a.profile)
+        with open(a.provider, encoding="utf-8") as f:
+            prov = fill(json.load(f), {"base": a.base.rstrip("/"),
+                                       "server_id": a.server_id})
+    except Exception as e:  # unreadable profile or provider: usage
+        print("cannot load profile or provider: %s" % e, file=sys.stderr)
+        return 2
+    if a.accepted != want:
+        print("--accepted is not the consent line for %s" % a.profile,
+              file=sys.stderr)
+        return 2
+    target = {"server_id": a.server_id, "ip": a.ip, "hostname": a.hostname}
+    if a.driver == "fake":
+        from fake_console import FakeDriver
+        driver = FakeDriver(a.base)
+    else:
+        from pw_driver import PlaywrightDriver
+        driver = PlaywrightDriver(prov["net_allow"], prov["target_keys"])
+    log = AuditLog(a.out, lambda line: None)
+    run = Runner(driver, log, target, prov["allow_pages"],
+                 prov["deny_labels"])
+    log.add("", "survey start: profile %s v%s" % (prof["profile"],
+                                                    prof["version"]),
+            "survey")
+    log.add("", "target %s %s %s" % (a.server_id, a.ip, a.hostname),
+            "survey")
+    rc = 0
+    try:
+        run.open(prov["server_url"])
+        run._note("survey done", "survey")
+    except Stop as e:
+        print("STOP: %s" % e, file=sys.stderr)
+        rc = 1
+    finally:
+        if hasattr(driver, "close"):
+            driver.close()
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

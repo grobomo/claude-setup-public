@@ -9,6 +9,12 @@ First steps: `bash tests/test_console_runner.sh`.
   deny list, approved-element check, hash-chained action log with
   masked screenshots, stop, credential time box.
 - `fake_console.py`: fake provider with a target and two decoys.
+- `run_survey.py` (#3454): one
+  read-only survey session; refuses
+  a wrong consent line (exit 2).
+  Test: tests/test_console_survey.sh
+- `providers/`: per-provider
+  profiles (`fake-console.json`).
 - `README.md`: this page.
 - `tests/`: the module's own tests.
 
