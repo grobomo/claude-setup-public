@@ -36,7 +36,7 @@ IMAGE=$(sed -n 's/^IMAGE=//p' "$CONF" | head -n 1)
 printf '%s\n' "$IMAGE" | grep -Eq '^[a-z0-9./-]+@sha256:[0-9a-f]{64}$' ||
   die "image must be pinned by sha256 digest, not a tag: $IMAGE"
 
-SESSION=$(mktemp -d "$STATE/session.XXXXXX")
+SESSION=$(mktemp -d "$STATE/session.XXXXXX") # keeps-tmp: the out folder outlives this script
 chmod 0700 "$SESSION"
 [ -n "$ROOT" ] || chown "$USERN" "$SESSION"
 echo "$NAME: session dir $SESSION"
