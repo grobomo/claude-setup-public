@@ -286,3 +286,5 @@ tests/test_deploy_main.sh.
 A run still in progress (no audit.md, log changed in the last 6 h)
 shows at session start in show-session-facts.sh, so a new session
 follows it: `tail -f <run>/run.log`.
+
+Pacing (decision 0247): a job others wait on (planner, routing, review, replies) runs from the 1-min lane or on an event, never on a 15 min tick.
