@@ -27,7 +27,7 @@ tests/test_planner_supply_no_repeat_step_key.sh: a fixture Plan with 6 steps and
 Community and docs evidence (opinion, not official docs for this project):
 - Atomic claim before side effects is the usual cure for duplicate work between parallel workers, with a lease so a crashed worker does not hold a key forever (b needs both): https://dzone.com/articles/Single-Run-Idempotent-Job-Queue
 - Stack Exchange: the shell-locking Q&A https://unix.stackexchange.com/questions/22044/correct-locking-in-shell-scripts (checked via the API: title "Correct locking in shell scripts?", score 77; its top 3 answers name mkdir, and the second also names flock and atomic) is the source that a claim file needs an atomic create (mkdir or flock), which is the extra part b has and a avoids.
-- Reddit (r/devops, via broker, #3032; weak evidence: scores 0-5, few comments, some commenters disclosed product ties; none answers the claim-key vs dispatcher question directly):
+- Reddit (r/devops, via broker, #3032; weak evidence: scores 0-5, few comments, some commenters disclosed product ties; none answers the claim-key vs dispatcher question directly; no permalink was kept, because the quarantined summary carries none, and delegate dl-a0b4250e asks for code-added permalinks):
   - Keep job state, dedupe keys and retries in-house; only outsource the fetch layer. Fits a: the shared Plan stays the one source of step keys.
   - In a CI-runner thread, duplicate runs across sessions were the biggest waste, and one-at-a-time was chosen because changes overlap files; no commenter gave a safe overlap method. Fits a over b.
   - Parallelism has a saturation point to find by measurement (2 to 6 runs halved suite time; 8 broke a timing test). Supports starting with a and measuring before b.
