@@ -2,7 +2,7 @@
 # Clock user job (#2620, part of #1728): the planner run drafts
 # P0 cards when workers starve (start-planner-run --p0 1728).
 # Was planner-run.timer (every 5 min, a draft never installed);
-# now every tick (15 min). The starter posts at most once per
+# now the fast lane, every 5 min (#3527). The starter posts at most once per
 # 15 min (#3348), the draft is Opus at max effort and may last
 # 1500 s; the starter caps it there, 600 s under RuntimeMaxSec.
 # #3507: after a post, a second draft may follow in the same run.

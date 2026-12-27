@@ -4373,7 +4373,7 @@ class Router:
             return False
         try:
             out = run(env("ROUTE_PLANNER_RUN_CMD", os.path.normpath(os.path.join(
-                HERE, "..", "modules", "clock", "user-jobs.d", "planner-run")))).strip()
+                HERE, "..", "modules", "clock", "user-jobs-fast.d", "planner-run")))).strip()
         except (RuntimeError, subprocess.SubprocessError, OSError) as e:
             print(f"split #{n}: planner kick failed ({e})")
             return False
