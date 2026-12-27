@@ -33,7 +33,9 @@ Sources, each one replaceable command (env, run without a shell):
             "open case NAME" -> case-NAME; at most PAIN_S (#3381)
   cases     PLANNER_FEED_CASES_CMD  prints the hub CaseList JSON
             (default: GET /cases, as modules/hub/close_duplicate_cases.py);
-            cases not closed -> case-ID. Hub down, no socket or token,
+            cases not closed -> case-ID, at most 3 per kind (newest by
+            opened_at) and one case-kind-KIND row
+            with the count and ids of the rest (#3534). Hub down, no socket or token,
             non-200: "cases: skipped (WHY)" on stderr, no rows.
   ci        PLANNER_FEED_CI_CMD     gh run list JSON for main; failed
             runs on the newest head sha -> ci-WORKFLOW
@@ -171,7 +173,8 @@ def src_cards(_):
                 or c.get("status") in DROP_STATUS or drops(labels)
                 or any(lb.startswith("p0-of-") for lb in labels)):
             continue
-        out.append(row("card-%d" % c["number"], "card", c.get("title") or "",
+        # Empty fact: the cards JSON already holds the title (#3534).
+        out.append(row("card-%d" % c["number"], "card", "",
                        "board", c["number"]))
     return out
 
@@ -258,6 +261,9 @@ def src_pain(_):
     return out
 
 
+CASE_CAP = 3           # case rows per kind; the rest in one count row
+
+
 def hub_cases():
     """GET /cases with the socket and token of close_duplicate_cases."""
     sys.path.insert(0, os.path.join(REPO, "modules", "hub"))
@@ -281,14 +287,29 @@ def src_cases(_):
         print("cases: skipped (%s: %s)" % (type(e).__name__, e),
               file=sys.stderr)
         return []
-    out = []
+    by_kind = {}
     for c in cases:
-        if c.get("state") == "closed":
-            continue
-        out.append(row("case-%s" % c["id"], "case",
-                       "%s case %s, state %s: %.200s" % (
-                           c.get("kind"), c["id"], c.get("state"),
-                           c.get("text") or ""), "hub"))
+        if c.get("state") != "closed":
+            by_kind.setdefault(c.get("kind"), []).append(c)
+    out = []
+    for kind, group in by_kind.items():
+        # Newest first by opened_at (stable: list order breaks ties,
+        # later = newer), CASE_CAP rows, one count row for the rest.
+        group = sorted(enumerate(group), reverse=True,
+                       key=lambda t: (t[1].get("opened_at") or 0, t[0]))
+        group = [c for _, c in group]
+        for c in group[:CASE_CAP]:
+            out.append(row("case-%s" % c["id"], "case",
+                           "%s case %s, state %s: %.200s" % (
+                               c.get("kind"), c["id"], c.get("state"),
+                               c.get("text") or ""), "hub"))
+        rest = group[CASE_CAP:]
+        if rest:
+            out.append(row("case-kind-%s" % kind, "case",
+                           "%d more not-closed %s cases: %s" % (
+                               len(rest), kind,
+                               " ".join(str(c["id"]) for c in rest)),
+                           "hub"))
     return out
 
 

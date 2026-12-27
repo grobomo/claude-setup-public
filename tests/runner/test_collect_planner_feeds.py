@@ -356,6 +356,31 @@ class T(unittest.TestCase):
         self.assertIn("disk", rows[0]["fact"])
         self.assertIn("open", rows[0]["fact"])
 
+    def test_case_cap_per_kind(self):
+        cs = [{"id": "j%02d" % i, "kind": "job.failed", "state": "open",
+               "text": "t", "opened_at": i} for i in range(30)]
+        cs += [{"id": "b%d" % i, "kind": "bad_post", "state": "open",
+                "text": "t", "opened_at": i} for i in range(2)]
+        cs.append({"id": "z", "kind": "job.failed", "state": "closed",
+                   "text": "t", "opened_at": 99})
+        self.env["PLANNER_FEED_CASES_CMD"] = "cat " + self.write(
+            "CASES4", json.dumps({"cases": cs}))
+        rows = {r["key"]: r for r in self.feed()
+                if r["key"].startswith("case-")
+                and r["key"] not in ("case-disk-full",)}
+        self.assertEqual(sorted(rows), sorted(
+            ["case-j29", "case-j28", "case-j27", "case-kind-job.failed",
+             "case-b0", "case-b1"]))
+        fact = rows["case-kind-job.failed"]["fact"]
+        self.assertIn("27", fact)
+        for i in range(27):
+            self.assertIn("j%02d" % i, fact)
+
+    def test_card_row_fact_is_empty(self):
+        rows = {r["key"]: r for r in self.feed()}
+        self.assertEqual(rows["card-10"]["fact"], "")
+        self.assertEqual(rows["card-10"]["card"], 10)
+
     def test_cases_failure_is_skipped_not_error(self):
         self.env["PLANNER_FEED_CASES_CMD"] = "false"
         p = subprocess.run([FEEDS, "--state-dir", self.state], env=self.env,
