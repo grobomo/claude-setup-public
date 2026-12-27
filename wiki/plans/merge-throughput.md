@@ -22,7 +22,7 @@ tick: B green -> merge B
   -> C,D behind again
 ```
 
-Throughput = 1 PR per (slowest CI on the PR + tick wait). 60 PRs at 10-15 min = 10-15 h.
+Throughput = 1 PR per (slowest CI on the PR + the refresh step). 60 PRs at 10-15 min = 10-15 h.
 
 ## Options
 
@@ -71,3 +71,5 @@ Why: option 5 changes a safety gate and its gain is unknown, so data first; opti
 - https://docs.github.com/en/actions/writing-workflows/choosing-when-your-workflow-runs/events-that-trigger-workflows#merge_group
 - https://bors.tech/essay/2017/02/02/pitch/ (batch and bisect)
 - Decision 0114, wiki/plans/batch-merge-train.md, #1357, #1430, #1444, #1287, #1281.
+
+Note (decision 0247): this formula has no wait for the 15 min clock; the merge step does not wait for a 15 min tick.
