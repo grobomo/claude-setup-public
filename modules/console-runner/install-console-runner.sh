@@ -56,7 +56,7 @@ nolink() {
 # Check every path first, so a refusal writes nothing.
 LEGAL=$LIB/wiki/legal
 for p in "$STATE" "$ETC" "$ETC/image.conf" "$LIB" "$LIB/console_runner.py" \
-  "$LIB/Containerfile" "$LIB/run_survey.py" "$LIB/fake_console.py" \
+  "$LIB/Containerfile" "$LIB/run_survey.py" "$LIB/run_change.py" "$LIB/fake_console.py" \
   "$LIB/pw_driver.py" "$LIB/log_sender.py" "$LIB/providers" "$LIB/providers/fake-console.json" "$LIB/tools" \
   "$LIB/tools/render-consent" "$LEGAL" \
   "$LEGAL/assisted-setup-consent.template.md" "$LEGAL/consent-profiles"; do
@@ -69,7 +69,7 @@ if [ "$DRY" = 1 ]; then
   say "would ensure user $USERN (system, nologin, no sudo)"
   say "would create $STATE (0700, owner $USERN)"
   say "would write $ETC/image.conf: IMAGE=$FROM"
-  say "would copy console_runner.py, Containerfile, run_survey.py,"
+  say "would copy console_runner.py, Containerfile, run_survey.py, run_change.py,"
   say "  fake_console.py, pw_driver.py, log_sender.py, providers/,"
   say "  render-consent and consent profiles to $LIB"
   exit 0
@@ -103,7 +103,7 @@ tmp=$(mktemp "$ETC/.image.conf.XXXXXX")
 printf '# written by install-console-runner.sh (#1304)\nIMAGE=%s\n' "$FROM" > "$tmp"
 chmod 0644 "$tmp"
 mv -f "$tmp" "$ETC/image.conf"
-for f in console_runner.py Containerfile run_survey.py fake_console.py \
+for f in console_runner.py Containerfile run_survey.py run_change.py fake_console.py \
   pw_driver.py log_sender.py providers/fake-console.json; do
   install -m 0644 "$HERE/$f" "$LIB/$f"
 done

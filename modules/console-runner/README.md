@@ -31,6 +31,12 @@ First steps: `bash tests/test_console_runner.sh`.
   symlink. It also copies `run_survey.py` (#3454), `fake_console.py`,
   `pw_driver.py`, `log_sender.py` (#3475), `providers/`, `render-consent` and the consent profiles, so the
   installed copy can run a survey (#3465).
+- `run_change.py` (#3480): one change session, add an SSH key. Runs
+  only after a confirmed survey (`--survey DIR`, `--survey-ok 'survey ok
+  ID HASH12'`, HASH12 = first 12 chars of the survey log's last hash) and
+  one approved line (`--approved`, equal to what `--print-line` prints).
+  Wrong line or survey: exit 2, nothing clicked, typed or written.
+  Test: `bash tests/test_console_change.sh`.
 - `credential_intake.py`: practice credential intake (0600, tmpfs, deleted at 120 min or on stop). Test: `bash tests/test_console_credential_intake.sh`.
 - `pw_driver.py` (#1295): the real browser driver. Playwright and
   headless chromium, a fresh incognito profile per session, no

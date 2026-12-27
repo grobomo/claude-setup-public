@@ -4,5 +4,6 @@
   "allow_pages": ["{base}/servers/{server_id}$"],
   "net_allow": ["{base}/servers/{server_id}"],
   "deny_labels": ["Delete server", "Reset password"],
-  "target_keys": ["server_id", "ip", "hostname"]
+  "target_keys": ["server_id", "ip", "hostname"],
+  "add_ssh_key": {"label": "Add SSH key", "field": "ssh_key"}
 }
