@@ -6,6 +6,7 @@ Decision: wiki/decisions/0013 (B + D, user-approved 2026-12-06).
 ## Parts
 - `claude-sudo-window.sh`: the root program (`gsu`): grant, expire, status, install; runs the plan and writes the audit.
 - `install-claude-sudo-window.sh`: installs it and its timer and cleanup units as root-owned copies; `undo` removes them.
+- `swap-claude-sudo-window.sh`: root step of a gsu run (#3462): swaps the pinned new `claude-sudo-window` in by rename, keeps the old copy as `.old`.
 - `gsu-path`: prints the root-owned path of one run part (new `gsu-run` name, else the old `sudo-window` one).
 - `add-gsu-workers.sh`: lists the worker accounts for a run (installed as `claude-add-gsu-workers`).
 - `check-sudo-plan-fresh.sh`: exit 1 if a staged plan already ran.
