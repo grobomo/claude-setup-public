@@ -129,14 +129,23 @@ def overlay(task, entries):
     return v
 
 
-def hub_view(sock):
-    """board card number -> {fields..., task, closed}: payload overlaid by board.update entries."""
+def hub_call(sock, method, path, body=None):
+    """One hub request. Inside a follow pass a used-up budget ends it before the call (#3583)."""
+    if _deadline is not None and _deadline - time.monotonic() <= 0:
+        raise HubError("follow pass budget FOLLOW_PASS_MAX_S=%g s used up before %s %s" % (PASS_MAX_S, method, path))
+    return call(sock, method, path, body)
+
+
+def hub_view(sock, only=None):
+    """board card number -> {fields..., task, closed}: payload overlaid by board.update entries.
+    only: a set of card numbers; the journal is read for those tasks alone (one GET /tasks, then at
+    most len(only) GET /journal) and the other cards are left out of the view (#3583)."""
     out = {}
-    for t in call(sock, "GET", "/tasks")["tasks"]:
+    for t in hub_call(sock, "GET", "/tasks")["tasks"]:
         n = (t.get("payload") or {}).get("board_card")
-        if n is None:
+        if n is None or (only is not None and n not in only):
             continue
-        out[n] = overlay(t, call(sock, "GET", "/journal?task=%s" % t["id"])["entries"])
+        out[n] = overlay(t, hub_call(sock, "GET", "/journal?task=%s" % t["id"])["entries"])
     return out
 
 
@@ -147,7 +156,7 @@ def apply(sock, cards, view=None, is_new=None):
     the shim's own board moves are never re-imported (#3028, plan rebuild-phase-5 Pair 3).
     A new card is still imported whole, with hold "imported" unless builds is new (#3336).
     Read once per pass."""
-    view = hub_view(sock) if view is None else view
+    view = hub_view(sock, {c["number"] for c in cards}) if view is None else view
     hub_owns = cutover.is_new(PAIR) if is_new is None else is_new
     done = []
     for c in cards:
@@ -161,7 +170,7 @@ def apply(sock, cards, view=None, is_new=None):
             t = {"title": c["title"], "payload": p}
             if not hub_owns:
                 t["hold"] = HOLD  # builds old/shadow: the shim must not act on it yet (#3336)
-            call(sock, "POST", "/tasks", t)
+            hub_call(sock, "POST", "/tasks", t)
             done.append(c["number"])
             continue
         body = {k: c[k] for k in FIELDS if v.get(k) != c[k] and not (hub_owns and k in HUB_OWNED)
@@ -170,7 +179,7 @@ def apply(sock, cards, view=None, is_new=None):
             body["closed"] = closed
         if body:
             body["updated_at"] = c["updated_at"]
-            call(sock, "POST", "/journal", {"task": v["task"], "type": "board.update", "body": body})
+            hub_call(sock, "POST", "/journal", {"task": v["task"], "type": "board.update", "body": body})
             done.append(c["number"])
     return done
 
