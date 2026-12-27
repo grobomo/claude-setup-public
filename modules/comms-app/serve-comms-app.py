@@ -5298,7 +5298,7 @@ padding:.15em .2em;font-size:var(--fs-s);white-space:nowrap}.re .on{background:v
 #tools .sw2{width:2em;height:2em;padding:0}#tools .on{outline:3px solid var(--link)}
 #pad{display:block;width:100%;height:62vh;background:var(--paper);border:1px solid var(--line);border-radius:var(--r-s);touch-action:none}
 #note{width:100%;font-size:1em;padding:.5em;margin:.4em 0;box-sizing:border-box}
-#chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid var(--bubble)}#chatlog button.quote{margin-left:.6em}/* #514: size, font, border come from the shared outline rule */
+#chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid var(--bubble)}#chatlog button.quote{margin-left:.6em}#chatlog .mlink{margin-left:.6em;font-size:var(--fs-s)}/* #514: size, font, border come from the shared outline rule */
 #cfoot{position:sticky;bottom:0;z-index:3;background:var(--bg);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom))}#cfoot #msg{margin:.2em 0;min-height:1.2em}#cpics{display:flex;flex-wrap:wrap;gap:20px;margin:20px 0 .3em}#cpics[hidden]{display:none}#cpics span{position:relative}#cpics img{height:max(4em,64px);border-radius:var(--r-s);display:block}#cpics button{position:absolute;top:-16px;right:-16px;width:44px;height:44px;padding:0;border:0;color:var(--fg);background:radial-gradient(circle,var(--card) 11px,var(--line) 11px 12px,transparent 13px)}#cpic{margin:0 0 .3em}/* #512: 44 px tap area, only a 24 px circle shows; it sits on the corner, off the thumbnail center */#q{width:100%;font-size:1em;padding:.5em;box-sizing:border-box}
 #ksend,#qsend{display:block;width:100%;font-size:var(--fs-l);padding:1em;border:0;border-radius:var(--r-s);color:var(--on-accent);background:var(--accent)}#qsend:disabled,#ksend:disabled{opacity:.45;cursor:not-allowed}#newchat{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}
 #chathdr{position:sticky;top:0;z-index:4;background:var(--bg);border-bottom:1px solid var(--line);padding-bottom:.3em}#chathdr h1{margin:.3em 0}body.hashelp #chathdr h1{margin-right:2.9em}/* #217: room for ? (id rule beat it) */#todolink{font-size:var(--fs-xs)}body.embed #chathdr nav{display:none}#chathdr #links{position:static;margin:0;padding:0}/* #512: the list's sticky, pulled-up links covered the subtitle */"""
@@ -6335,8 +6335,8 @@ CHAT_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <small>Quick questions about the project (reads the wiki and the issue list; cannot change anything).</small>
 <nav id="links"><a id="todolink" href="./">todos</a> <a id="wikilink" href="wiki/">wiki</a></nav></header><a id="chatback" href="./" aria-label="Back to todos">&lt; todos</a>
 <div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button></div></div>
-<div id="chatlog"></div><div id="cfoot"><textarea id="q" rows="3" maxlength="2000" placeholder="Ask (Enter sends)" enterkeyhint="send"></textarea>
-<span id="cpics" hidden></span><button id="cpic" title="Add picture or file" aria-label="Add picture or file">Picture</button><input id="cpicf" type="file" accept="image/*,.pdf,.txt,.md,.log,.csv,.json,.yaml,.yml,.conf" multiple hidden><button id="qsend">Ask</button><p id="msg"></p></div><script src="chat.js"></script><script src="top.js"></script><script src="help.js"></script></body></html>"""
+<div id="chatlog"></div><div id="cfoot"><textarea id="q" rows="3" maxlength="2000" placeholder="Ask (Enter adds a line, Send sends)" enterkeyhint="enter"></textarea>
+<span id="cpics" hidden></span><button id="cpic" title="Add picture or file" aria-label="Add picture or file">Picture</button><input id="cpicf" type="file" accept="image/*,.pdf,.txt,.md,.log,.csv,.json,.yaml,.yml,.conf" multiple hidden><button id="qsend">Send</button><p id="msg"></p></div><script src="chat.js"></script><script src="top.js"></script><script src="help.js"></script></body></html>"""
 
 CHAT_JS = r"""(function(){
 if(/[?&]embed=1/.test(location.search))document.body.classList.add("embed");// #142
@@ -6359,8 +6359,10 @@ function passed(r,at){if(/^#\d+$/.test(r||""))add("update","Passed to "+r+" (tap
 // #80: reply button quotes the message into the question box
 function quote(t){var q=t.replace(/\s+/g," ").trim();if(q.length>200)q=q.slice(0,197)+"...";
  $("q").value="> "+q+"\n"+$("q").value.replace(/^> .*\n/,"");$("q").focus()}
-function add(who,t,at){var d=document.createElement("div");d.className="c "+who;
- var s=document.createElement("small");s.textContent=who=="claude"?"receptionist":who=="update"?"update "+(at||""):"you";d.appendChild(s);
+var MN=0;// #3528: stable message ids m1, m2... (same order on reload)
+function add(who,t,at){var d=document.createElement("div");d.className="c "+who;d.id="m"+(++MN);
+ var ml=document.createElement("a");ml.className="mlink";ml.href="#"+d.id;ml.textContent="link";ml.setAttribute("aria-label","Link to this message");ml.onclick=function(e){e.preventDefault();d.scrollIntoView();history.replaceState(null,"","#"+d.id)};
+ var s=document.createElement("small");s.textContent=who=="claude"?"receptionist":who=="update"?"update "+(at||""):"you";d.appendChild(s);d.appendChild(ml);
  d.appendChild(links(t));
  if(who!="user"){var b=document.createElement("button");b.className="quote";b.textContent="reply";b.onclick=function(){quote(t)};d.appendChild(document.createElement("br"));d.appendChild(b)}// #144: below
 $("chatlog").appendChild(d);d.scrollIntoView();return d}
@@ -6402,10 +6404,11 @@ history();setInterval(poll,20000);
 // #144: gear -> settings (dark mode, same key as the todo page)
 $("darkmode").checked=localStorage.getItem("mode")!="light";$("darkmode").onchange=function(){document.body.classList.toggle("dark",this.checked);localStorage.setItem("mode",this.checked?"dark":"light")};
 $("gear").onclick=function(){$("setmodal").hidden=false};$("setclose").onclick=function(){$("setmodal").hidden=true};
-$("newchat").onclick=function(){sid="";shown=0;localStorage.removeItem("sid");$("chatlog").textContent="";$("msg").textContent="new conversation"};
+$("newchat").onclick=function(){sid="";shown=0;localStorage.removeItem("sid");$("chatlog").textContent="";MN=0;$("msg").textContent="new conversation"};
 function fh(){document.body.style.setProperty("--fh",$("cfoot").offsetHeight+"px")}fh();addEventListener("resize",fh);if(window.ResizeObserver)new ResizeObserver(fh).observe($("cfoot"));// #153
 $("qsend").onclick=ask;
-$("q").onkeydown=function(e){if(e.key=="Enter"&&!e.shiftKey){e.preventDefault();ask()}}})();"""
+// #3528: Enter adds a new line; only the Send button sends
+})();"""
 
 # #220: tap a web link -> Open / Summarize / Copy (decision B).
 # Self-contained: the app (JS) and the receptionist page (CHAT_JS)
