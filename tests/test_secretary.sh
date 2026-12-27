@@ -517,5 +517,15 @@ check "ML1 #838 questions and gsu/secret cards labelled, plain card not" '[[ "$o
 check "ML2 #838 label added before board adopt" '[ "$(grep -n "issue edit 81 \|board adopt 81" <<<"$G" | cut -d: -f2 | cut -c1-5 | tr "\n" " ")" = "issue board " ]'
 check "ML3 #838 already labelled: no edit; gh edit failure is reported" '! grep -q "issue edit 85 " <<<"$G" && [[ "$out" == *"#84 new issue (manager label failed)"* ]] && grep -q "board adopt 84" <<<"$G"'
 check "ML4 #838 deploy word in the body counts" '[[ "$out" == *"#83 new issue (manager)"* ]]'
+# #3393: done N TEXT on a local chat item posts nothing: refused with a hint
+export SECRETARY_DB=$T/chatdone.db
+$S add-local chat "chat about #9" "hello" >/dev/null
+out=$($S "done" 1 "my answer" 2>&1); rc=$?
+check "CD1 #3393 done TEXT on a local chat item: exit 2, hint names #9 and say" '[ $rc = 2 ] && [[ "$out" == *"secretary say #9 TEXT"* ]] && [[ "$($S status)" == *"waiting 1"* ]]'
+$S defer 1 "later" >/dev/null 2>&1; rc=$?
+check "CD2 #3393 defer with text still works on a chat item" '[ $rc = 0 ]'
+$S add-local chat "chat about #9" "hello" >/dev/null
+out=$($S "done" 2 2>&1); rc=$?
+check "CD3 #3393 done with no text still closes a chat item" '[ $rc = 0 ] && [[ "$out" == "item 2 done" ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
