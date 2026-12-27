@@ -26,6 +26,27 @@ def st(**kw):
     return s
 
 
+def _t(name, prio="unset"):
+    p = {} if prio == "unset" else {"priority": prio}
+    return {"id": name, "payload": p, "created_at": 1}
+
+
+class OrderPriority(unittest.TestCase):  # #3483
+    def test_bad_priorities_sort(self):
+        ts = [_t("none", None), _t("missing"), _t("p1", "P1"), _t("x", "x")]
+        ids = [t["id"] for t in limiter.order(ts)]
+        self.assertEqual(sorted(ids), ["missing", "none", "p1", "x"])
+        self.assertEqual(ids[0], "p1")
+
+    def test_p0_before_p3(self):
+        ids = [t["id"] for t in limiter.order([_t("p3", "P3"), _t("p0", "P0")])]
+        self.assertEqual(ids, ["p0", "p3"])
+
+    def test_int_9_before_5(self):
+        ids = [t["id"] for t in limiter.order([_t("5", 5), _t("9", 9)])]
+        self.assertEqual(ids, ["9", "5"])
+
+
 class Table(unittest.TestCase):
     def test_rows(self):
         rows = [  # name, state, verdict, pain kinds

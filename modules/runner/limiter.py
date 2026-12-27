@@ -69,12 +69,31 @@ def hhmm(epoch):
     return time.strftime("%H:%M UTC", time.gmtime(epoch))
 
 
+_LABELS = {"P0": 3, "P1": 2, "P2": 1, "P3": 0}
+
+
+def prio(v):
+    """Payload priority as a number, higher first: an int (or digit string)
+    as is, P0-P3 as 3-0, anything else (None, 'x') 0 (#3483)."""
+    if isinstance(v, bool):
+        return 0
+    if isinstance(v, int):
+        return v
+    if isinstance(v, str):
+        v = v.strip()
+        if v.upper() in _LABELS:
+            return _LABELS[v.upper()]
+        if v.lstrip("-").isdigit():
+            return int(v)
+    return 0
+
+
 def order(tasks):
     """Reply tasks first (payload kind reply, or role secretary: LY, #3278),
     then priority, then deadline, then age."""
     def key(t):
         p = t.get("payload") or {}
-        return (0 if p.get("kind") == "reply" or p.get("role") == "secretary" else 1, -int(p.get("priority", 0)),
+        return (0 if p.get("kind") == "reply" or p.get("role") == "secretary" else 1, -prio(p.get("priority")),
                 t.get("deadline") or float("inf"), t.get("created_at", 0))
     return sorted(tasks, key=key)
 
