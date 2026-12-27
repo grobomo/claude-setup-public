@@ -65,6 +65,20 @@ printf '#!/bin/bash\necho "FAIL x-in: %0400d"\nexit 1\n' 0 > "$T/tools/fill-pain
 last=$("$K" --pass 2>&1 | tail -n 1)
 [ ${#last} -le 300 ] && ok "long FAIL text: last line cut to 300" || no "long last line ${#last}"
 cp "$T/fill.keep" "$T/tools/fill-pain-inputs"
+# #3488: skip / timed out lines of run-pain-detectors show and are named
+cp "$T/tools/run-pain-detectors" "$T/det.keep"
+printf '#!/bin/bash\necho "run-pain-detectors: skip state-mismatch: state-mismatch-board missing" >&2\necho "run-pain-detectors: bad-post timed out after 10s" >&2\nexit 1\n' > "$T/tools/run-pain-detectors"
+o=$("$K" --pass 2>&1); rc=$?; last=$(echo "$o" | tail -n 1)
+if [ $rc = 1 ] && echo "$o" | grep -qx 'run-pain-detectors: skip state-mismatch: state-mismatch-board missing' \
+  && echo "$o" | grep -qx 'run-pain-detectors: bad-post timed out after 10s' \
+  && [[ $last = "pain-restarts: failed steps: run-pain-detectors ("* ]] \
+  && [[ $last = *state-mismatch* && $last = *bad-post* ]] && [ ${#last} -le 300 ]; then
+  ok "detector skip/timeout lines shown and named on the last line"; else no "detector names (rc=$rc o=$o)"; fi
+printf '#!/bin/bash\necho "something else" >&2\nexit 1\n' > "$T/tools/run-pain-detectors"
+last=$("$K" --pass 2>&1 | tail -n 1)
+[ "$last" = "pain-restarts: failed steps: run-pain-detectors" ] \
+  && ok "detector fail, no names: plain summary" || no "detector plain ($last)"
+cp "$T/det.keep" "$T/tools/run-pain-detectors"
 grep -q "^py -I $T/tools/run-pain-detectors\$" "$T/argv" \
   && ok "run-pain-detectors started by python3 -I" || no "run-pain-detectors argv"
 rm -f "$T/cwds" "$T/dd"
