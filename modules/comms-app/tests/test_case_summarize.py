@@ -170,9 +170,9 @@ with sync_playwright() as p:
     check("summary shown", "FAKE-SUMMARY" in page.inner_text("#sumout"))
     page.screenshot(path=os.path.join(sys.argv[2], "3568-case-summary.png"))
     page.click("#sumchat")
-    wait_js(page, "(()=>{const f=document.querySelector('iframe.chatframe');const q=f&&f.contentDocument&&"
+    wait_js(page, "(()=>{const f=document.querySelector('iframe#chatframe');const q=f&&f.contentDocument&&"
                   "f.contentDocument.getElementById('q');return !!q&&q.value.length>0})()")
-    q = page.evaluate("document.querySelector('iframe.chatframe').contentDocument.getElementById('q').value")
+    q = page.evaluate("document.querySelector('iframe#chatframe').contentDocument.getElementById('q').value")
     check("Chat about this: panel open with the summary in the question box",
           "FAKE-SUMMARY" in q and "What do you want to know" in q, q)
     ctx.close()
