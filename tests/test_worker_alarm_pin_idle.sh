@@ -1,0 +1,62 @@
+#!/bin/bash
+# tools/worker-alarm PIN-IDLE (#3521): a worker pinned to an open card
+# with nothing to start for ALARM_PIN_IDLE_MIN (10) min.
+# S=path overrides the tool (mutations).
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
+D=$(cd "$(dirname "$0")/.." && pwd)
+S=${S:-"$D/tools/worker-alarm"}
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+P=0; F=0
+chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1)); else echo "FAIL  $1"; echo "      out: $OUT"; F=$((F+1)); fi; }
+export STATE_DIR=$T/state ROUTE_DB=$T/routes.db
+export ROUTE_PROC=$T/proc WORKER_STATUS_DIR=$T/ws
+export ROUTE_ENABLED=1 ROUTE_WORKERS="w5 w6"
+export ALARM_ENV_FILE=$T/no-wake.env ALARM_PRS_CMD="echo []"
+export ALARM_BUSY_CMD="echo" REVIEW_DIR=$T/rv ALARM_MERGED_CMD="echo []"
+export ROUTE_WORKER_TICKS=$T/ticks.jsonl ROUTE_HISTORY=$T/none
+export PAIN_CMD=true MASTER_LOG_CMD=true
+export ALARM_CARD_STATE_CMD="$T/cardstate"
+NOW=1000000
+printf '#!/bin/bash\ngrep -qx "$1" "$(dirname "$0")/open" && echo OPEN || echo CLOSED\n' >"$T/cardstate"
+chmod +x "$T/cardstate"
+reset() {
+  rm -rf "$STATE_DIR" "$T/proc" "$T/ws" "$REVIEW_DIR" "$ROUTE_WORKER_TICKS"
+  mkdir -p "$STATE_DIR" "$T/proc" "$T/ws" "$REVIEW_DIR"; echo 20 >"$T/open"
+  printf '{"time": %s, "workers": {"w5": {"state": "busy"}, "w6": {"state": "pinned"}}}' \
+    "$NOW" >"$STATE_DIR/router-heartbeat.json"
+}
+# ticks MIN: w6 pinned to #20 for MIN min (a tick per min, before that
+# busy); w5 busy throughout.
+ticks() {
+  python3 - "$ROUTE_WORKER_TICKS" "$NOW" "$1" <<'PY'
+import json, sys
+p, now, m = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+with open(p, "a") as f:
+    for t in range(now - m * 60 - 240, now + 1, 60):
+        pin = t >= now - m * 60
+        f.write(json.dumps({"t": t, "w": "w5", "state": "busy", "why": "", "queued_ok": 5}) + "\n")
+        f.write(json.dumps({"t": t, "w": "w6", "state": "pinned" if pin else "busy",
+                            "why": "pinned to #20" if pin else "", "queued_ok": 5}) + "\n")
+PY
+}
+run() { OUT=$(ALARM_NOW=$NOW python3 "$S" 2>&1); RC=$?; }
+has() { grep -qF -- "$1" <<<"$OUT"; }
+
+reset; ticks 11; run
+chk "I1 pinned 11 min to open #20: one line naming w6, #20, 11 min" '[ "$(grep -c PIN-IDLE <<<"$OUT")" = 1 ] && has "PIN-IDLE: w6 pinned to open card #20, nothing to start for 11 min"'
+reset; ticks 9; run
+chk "I2 pinned 9 min: no line" '! has PIN-IDLE'
+reset; ticks 11; : >"$T/open"; run
+chk "I3 card 20 closed: no line" '! has PIN-IDLE'
+reset; ticks 11
+python3 - "$ROUTE_WORKER_TICKS" "$NOW" <<'PY'
+import json, sys
+p, now = sys.argv[1], int(sys.argv[2])
+with open(p, "a") as f:
+    f.write(json.dumps({"t": now - 300, "w": "w6", "state": "busy", "why": "", "queued_ok": 5}) + "\n")
+PY
+run
+chk "I4 a busy tick 5 min ago breaks the run: no line" '! has PIN-IDLE'
+reset; ticks 11; sed -i 's/pinned to #20/pinned to #21/' "$ROUTE_WORKER_TICKS"; run
+chk "I5 card 21 not open: no line" '! has PIN-IDLE'
+echo "$P passed, $F failed"; [ "$F" = 0 ]
