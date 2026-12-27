@@ -31,7 +31,7 @@ EOF2
 chmod +x "$T/say" "$T/rev"
 go() {  # $1 = how many posts the fake refuses
   rm -rf "$T/ps" "$T/n" "$T/posted.md"
-  env REFUSE="$1" CLAIM_GATE_HOOK=/nonexistent \
+  env REFUSE="$1" PLANNER_CHAIN=0 CLAIM_GATE_HOOK=/nonexistent \
     PLANNER_CARDS_CMD="cat $T/cards.json" \
     PLANNER_DRAFT_CMD="cat $T/items.json" \
     PLANNER_MAIN_LOG_CMD="cat $T/log" PLANNER_POST_CMD="$T/say" \
@@ -63,7 +63,7 @@ go 0
 M=$D/tools/run-mutation
 if [ -x "$M" ] && [ -z "$PGR_MUT" ]; then
   r=$("$M" modules/runner/start-planner-run \
-    'if code == 2 and GATE_REFUSED in err:' 'if False:' -- \
+    'refused = refused_lines(err)' 'refused = None; return 0' -- \
     env PGR_MUT=1 bash tests/test_planner_gate_revise.sh 2>&1)
   echo "$r" | grep -q '^CAUGHT' && ok "mutation: drop revise caught" \
     || no "mutation: drop revise caught"

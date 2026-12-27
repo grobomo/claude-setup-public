@@ -13,7 +13,7 @@ One tick:
    floor max(all workers + 2, p0-standby workers + SPLIT_SPARE)
    (decision 0246); then nothing else happens. No
    heartbeat, or one older than 15 min: any supply means not starved;
- 2 at most one post per 5 min (STATE_DIR/planner-last-post);
+ 2 no post-age skip (#3555); no new input since the last empty draft: no draft;
  3 writes the feed file STATE_DIR/planner-feed.md (#3348): the card
    rows of this tick, the rows of the file whose path
    collect-planner-feeds prints (PLANNER_FEEDS_CMD, #3356; missing,
@@ -48,6 +48,7 @@ keys, adopted, tokens} to STATE_DIR/planner-ticks.jsonl.
 Exit 0 ok (posted, skipped or nothing to post), 1 error. Stdlib only.
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -66,7 +67,7 @@ import claim_gate  # noqa: E402  #2758: kept-output dir
 import board_repo  # noqa: E402  #3457: OWNER/NAME for open-ask
 HIDE = "would hide the open question"  # tools/secretary
 ASK_MARK = re.compile(r"<!--\s*ask:[^>]*-->")
-WINDOW_S = 300  # #3526: one post per 5 min (was 15, #3348)
+WINDOW_S = 300  # #3526; unused since #3555 (no post-age skip)
 FLOOR_EXTRA = 2  # #3526, decision 0246: all workers + 2
 # #3390: a 15-min clock tick lands a few s early (897 s), so
 # allow 60 s of slack or every second tick is a skip.
@@ -497,7 +498,7 @@ def has_private_data(text):
 
 
 def log_row(state_dir, result, why="", keys=(), adopted=(), tokens=None,
-            now=None, draft_s=None):
+            now=None, draft_s=None, input_key=""):
     """#3348: one planner-ticks.jsonl row per tick; draft_s (#3546) on
     every row that ran a draft."""
     os.makedirs(state_dir, exist_ok=True)
@@ -506,6 +507,8 @@ def log_row(state_dir, result, why="", keys=(), adopted=(), tokens=None,
            "tokens": tokens}
     if draft_s is not None:
         row["draft_s"] = int(draft_s)
+    if input_key:
+        row["input"] = input_key
     with open(os.path.join(state_dir, "planner-ticks.jsonl"), "a",
               encoding="utf-8") as f:  # plain-write: append-only log row
         f.write(json.dumps(row) + "\n")
@@ -605,6 +608,37 @@ def tick(p0, state_dir, dry, now=None):
         return rc
 
 
+def input_key(feed):
+    """#3555: hash of the feed (card rows, feed rows incl. delegate keys,
+    newest #N comments) and the main head sha."""
+    try:
+        head = run(env("PLANNER_MAIN_HEAD_CMD",
+                       f"git -C {REPO} rev-parse origin/main")).strip()
+    except (OSError, RuntimeError, subprocess.TimeoutExpired):
+        head = ""
+    with open(feed, "rb") as f:
+        body = f.read()
+    return hashlib.sha256(body + b"\0" + head.encode()).hexdigest()[:16]
+
+
+def last_empty_input(state_dir):
+    """#3555: input key of the newest draft row, if it was empty."""
+    last = None
+    try:
+        with open(os.path.join(state_dir, "planner-ticks.jsonl"),
+                  encoding="utf-8") as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                if r.get("input"):
+                    last = r
+    except OSError:
+        pass
+    return last["input"] if last and last.get("result") == "empty" else None
+
+
 def last_posted_keys(state_dir):
     """#3507: step keys of the newest posted row of planner-ticks.jsonl."""
     keys = []
@@ -627,7 +661,7 @@ def tick_once(p0, state_dir, dry, now=None, chain=False, draft_s=None,
               out=None):
     """Runs one tick and writes its one tick row (not on --dry-run)."""
     res = {"result": "error", "why": "", "keys": [], "adopted": [],
-           "tokens": None, "draft_s": None}
+           "tokens": None, "draft_s": None, "input": ""}
     try:
         return _tick(p0, state_dir, dry, now, res, chain, draft_s)
     except Exception as e:
@@ -638,7 +672,7 @@ def tick_once(p0, state_dir, dry, now=None, chain=False, draft_s=None,
             out.append(res["result"])
         if not dry:
             log_row(state_dir, res["result"], res["why"], res["keys"],
-                    res["adopted"], res["tokens"], now, res["draft_s"])
+                    res["adopted"], res["tokens"], now, res["draft_s"], res["input"])
 
 
 def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
@@ -671,17 +705,15 @@ def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
             starved_line += f"; pinned with no pin-of-N card: {pins}"
         print(starved_line)
     stamp = os.path.join(state_dir, "planner-last-post")
-    try:
-        age = now - float(open(stamp).read().strip())
-    except (OSError, ValueError):
-        age = None
-    if age is not None and age < WINDOW_S - SLACK_S and not chain:
-        res.update(result="skip", why=f"posted {int(age)}s ago")
-        print(f"skip: posted {int(age)}s ago (once per {WINDOW_S}s)")
-        return 0
     os.makedirs(state_dir, exist_ok=True)
     feed = os.path.join(state_dir, "planner-feed.md")
     feed_cards = write_feed(feed, cards, p0, now)
+    # #3555: no new input since the last empty draft: no new draft
+    res["input"] = input_key(feed)
+    if not chain and last_empty_input(state_dir) == res["input"]:
+        res.update(result="no-input", why="no new input", input="")
+        print("no new input since the last empty draft")
+        return 0
     starving = routed is None or len(ok) < floor(standby, workers)
     n_ask = need_items(standby, len(ok), workers) if starving else 0
     n_ask = min(MAX_ITEMS, n_ask + len(pins))

@@ -16,10 +16,12 @@ sed -n 2p "$J/planner-run" | grep -q '^# Clock user job (#' \
 if python3 -I - "$J/planner-run.json" <<'PY'
 import json, sys
 m = json.load(open(sys.argv[1]))
-assert m["every"] == 5 and 0 < m["timeout"] <= 10, m
+assert m["every"] == 1 and 0 < m["timeout"] <= 10, m
 assert "at" not in m, m
 PY
-then ok "manifest every 5, timeout <= 10"; else no "manifest"; fi
+then ok "manifest every 1, timeout <= 10"; else no "manifest"; fi
+! grep -qi "15 min" "$J/planner-run" && ! grep -qi "post window" "$J/planner-run" \
+  && ok "no 15 min post window in comments" || no "15 min window named"
 grep -qx 'planner-run clock 1728' "$C/retired-units.d/planner-run" \
   && ok "retired" || no "not in retired-units.d"
 U=$R/modules/runner/units
