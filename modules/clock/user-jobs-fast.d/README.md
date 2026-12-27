@@ -15,6 +15,8 @@ Format, pain lines and tests: the same as user-jobs.d. Each job names itself on 
 
 Failure log (#3281, part of #1728): each detached launcher (claude-flow, claude-route-now, deadline-tick, pain-restarts, run-health-checks, run-master-log-rules, secretary, task-line-writer) passes `-p ExecStopPost=modules/clock/log-detached-result NAME` to systemd-run, so a failed or timed-out pass writes one `job.failed` line to the master log. Test: tests/clock/test_fast_launchers_log_failure.py.
 
+Cut pass (#3584, part of #1728): `claude-route-now --pass` runs the router under `timeout` (ROUTE_NOW_CAP, 145 s). A pass cut at the cap (timeout exit 124) is not a failure: it exits 0 and writes one level 1 `job.cut` line ("pass cut at ROUTE_NOW_CAP=145s") to the master log; the next wake run redoes the pass. 6 such lines in 3600 s raise to level 2 (rule in modules/pain/master-log-rules/jobs.json). Any other non-zero exit still fails and logs `job.failed`.
+
 ## Phase 5 jobs (#2641)
 Each is a 10 s launcher: `modules/phase5/start-clock-job` checks the switch, then starts transient unit `clock-NAME-run` capped by RuntimeMaxSec (decision 0203) as the claude-hub group, and returns. Test: tests/test_clock_job_phase5.sh.
 - `phase5-builds-tick`: builds_tick.py, every 5 min, only when switch builds is shadow, 120 s cap.
