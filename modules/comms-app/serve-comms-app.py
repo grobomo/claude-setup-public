@@ -6394,13 +6394,13 @@ function poll(){if(!sid||document.hidden)return;fetch("api/chat/updates/"+sid).t
 // #80: show the earlier turns after a reload (the session itself is resumed server side)
 // #136: turns and updates merged by ts, so a reload looks like before (no ts: keeps the previous one)
 function J(u){return fetch(u+sid).then(function(r){return r.json()})}
-function history(){if(!sid)return poll();Promise.all([J("api/chat/history/"),J("api/chat/updates/")]).then(function(a){
+function loadChatHistory(){if(!sid)return poll();Promise.all([J("api/chat/history/"),J("api/chat/updates/")]).then(function(a){
  var L=[],p=0;a[0].turns.forEach(function(t){p=t.ts||p;L.push({k:p,t:t})});
  p=0;a[1].events.forEach(function(e){p=e.ts||p;L.push({k:p,e:e})});
  L.forEach(function(x,i){x.i=i});L.sort(function(x,y){return x.k-y.k||x.i-y.i});
  L.forEach(function(x){if(x.t){add("user",x.t.q+(x.t.pics?" ["+x.t.pics+" picture"+(x.t.pics>1?"s":"")+"]":""));add("claude",x.t.a);passed(x.t.routed,x.t.at)}else add("update",x.e.text,x.e.at)});
  shown=a[1].events.length}).catch(function(){}).then(poll)}
-history();setInterval(poll,20000);
+loadChatHistory();setInterval(poll,20000);
 // #144: gear -> settings (dark mode, same key as the todo page)
 $("darkmode").checked=localStorage.getItem("mode")!="light";$("darkmode").onchange=function(){document.body.classList.toggle("dark",this.checked);localStorage.setItem("mode",this.checked?"dark":"light")};
 $("gear").onclick=function(){$("setmodal").hidden=false};$("setclose").onclick=function(){$("setmodal").hidden=true};
