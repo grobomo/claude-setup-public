@@ -4,6 +4,7 @@
 {key, t, text, evidence} to STATE_DIR/delegate.jsonl and prints the
 key. key = "dl-" + first 8 hex of sha1(TEXT), so the same text gives
 the same key (and modules/runner/collect-planner-feeds lists it once).
+TEXT of one word is refused (exit 2, no row, #3377).
 Each evidence PATH must be absolute and exist, else exit 2.
 """
 import argparse
@@ -22,6 +23,10 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if not a.text.strip():
         print("delegate: empty TEXT", file=sys.stderr)
+        return 2
+    if len(a.text.split()) < 2:
+        print("delegate: TEXT must be a sentence, not one word: say what"
+              " to do and why", file=sys.stderr)
         return 2
     for p in a.evidence:
         if not os.path.isabs(p) or not os.path.exists(p):

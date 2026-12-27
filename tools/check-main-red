@@ -6,6 +6,7 @@
 # subject ends in "(#N)" (a PR merge) and every check run has
 # completed with one failure. One card per head sha (marker file in
 # STATE_DIR/main-red/). Pending, green or no checks: nothing.
+# #3377: red first reruns the failed runs once (below), then cards.
 # Red: also raises pain main_red (rca.0019, #1974) via PAIN_CMD.
 # #2055: while a P0 is active (STATE_DIR/P0, the file the router reads) the
 # card gets label p0-of-N and the title suffix "(part of #N)", else a
@@ -62,6 +63,21 @@ r=$(timeout 30 gh api "repos/$R/commits/$sha/check-runs?per_page=100" \
 read -r -d '' pending failed <<<"$r"
 [[ ${pending:-x} =~ ^[0-9]+$ && ${failed:-x} =~ ^[0-9]+$ ]] || quiet "bad reply"
 if [ "$pending" != 0 ] || [ "$failed" -eq 0 ]; then quiet "main not red ($pending pending, $failed failed)"; fi
+# #3377: a red PR-merge head gets one rerun of its failed runs before any
+# card (a flake goes green; a real break stays red and is carded next tick).
+# Marker SD/SHA.rerun; no failed run found or rerun refused: card as before.
+if [ ! -e "$SD/$sha.rerun" ]; then
+  ids=$(timeout 30 gh run list -R "$R" --commit "$sha" --limit 50 --json databaseId,conclusion \
+    --jq '.[] | select(.conclusion | IN("failure","timed_out","cancelled","startup_failure")) | .databaseId' 2>/dev/null)
+  rerun=0
+  for id in $ids; do
+    [[ $id =~ ^[0-9]+$ ]] && timeout 30 gh run rerun "$id" -R "$R" --failed >/dev/null 2>&1 && rerun=$((rerun+1))
+  done
+  if [ "$rerun" -gt 0 ]; then
+    mkdir -p "$SD" && : >"$SD/$sha.rerun"
+    quiet "red after PR $pr: reran $rerun failed run(s) once, no card yet"
+  fi
+fi
 # Pain signal per tests/pain/rca-signals.json 0019; key per sha so a
 # repeat tick stores once. Best effort: never blocks the card.
 "$PAIN_CMD" --kind main_red --source rca.0019 --subject "main CI" \

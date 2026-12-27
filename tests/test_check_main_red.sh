@@ -11,7 +11,7 @@ chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1)); else echo "FAIL  $1"; ec
 mkdir -p "$T/bin"
 printf "PUBLIC_REPO=o/p\nREPO=o/board\n" >"$T/board.env"
 SHA=$(printf 'a%.0s' $(seq 40))
-printf '#!/bin/bash\necho "gh $*" >>"$RT/gh.log"\ncase "$1" in\nissue) if [ "$2" = list ]; then [ -e "$RT/healed" ] || printf "5\\tRevert? main red after PR 3\\n"; else : >"$RT/healed"; fi; exit 0;;\nlabel) exit 0;;\nesac\ncase "$2" in\n*check-runs*) printf "%%s\\n%%s\\n" $PEND $FAIL;;\n*commits/main) echo "$SHA $SUBJ";;\n*) exit 1;;\nesac\n' >"$T/bin/gh"
+printf '#!/bin/bash\necho "gh $*" >>"$RT/gh.log"\ncase "$1" in\nrun) if [ "$2" = list ]; then echo $RUNS; else echo "$3" >>"$RT/rerun.log"; fi; exit 0;;\nissue) if [ "$2" = list ]; then [ -e "$RT/healed" ] || printf "5\\tRevert? main red after PR 3\\n"; else : >"$RT/healed"; fi; exit 0;;\nlabel) exit 0;;\nesac\ncase "$2" in\n*check-runs*) printf "%%s\\n%%s\\n" $PEND $FAIL;;\n*commits/main) echo "$SHA $SUBJ";;\n*) exit 1;;\nesac\n' >"$T/bin/gh"
 printf '#!/bin/bash\necho "board $*" >>"$RT/board.log"\n' >"$T/bin/board"
 printf '#!/bin/bash\nexit 0\n' >"$T/bin/pain"
 chmod +x "$T/bin/pain" "$T/bin/gh" "$T/bin/board"
@@ -19,6 +19,7 @@ run() { # PEND FAIL SUBJECT [extra env]
   : >"$T/board.log"
   OUT=$(env RT="$T" BOARD_CONFIG="$T/board.env" STATE_DIR="$T/st" BOARD_CMD="$T/bin/board" PAIN_CMD="$T/bin/pain" \
     PATH="$T/bin:$PATH" PEND="$1" FAIL="$2" SHA="$SHA" SUBJ="$3" "${4:-X=1}" bash "$M" 2>&1); RC=$?; BL=$(cat "$T/board.log"); }
+# #3377: no failed run found (RUNS empty): card at once, as before.
 run 0 0 "Fix x (#7)"
 chk "green main: no card" '[ $RC = 0 ] && [ -z "$BL" ]'
 run 2 1 "Fix x (#7)"
@@ -31,6 +32,17 @@ run 0 2 "Fix x (#7)"
 chk "red after PR merge: one card naming PR 7" '[ $RC = 0 ] && [[ $BL == *"add Queued"*"PR 7"*"worker-ok"* ]] && [ "$(wc -l <"$T/board.log")" = 1 ]'
 run 0 2 "Fix x (#7)"
 chk "same head again: no second card" '[ -z "$BL" ] && [[ $OUT == *already* ]]'
+# #3377: rerun once first. RUNS = failed workflow run ids of the head.
+export RUNS="11 12"; rm -rf "$T/st/main-red" "$T/rerun.log"
+run 0 2 "Fix x (#7)"
+chk "red head: failed runs rerun once, no card" '[ -z "$BL" ] && [ "$(wc -l <"$T/rerun.log")" = 2 ] && [[ $OUT == *reran* ]]'
+run 2 0 "Fix x (#7)"
+chk "rerun still pending: no card, no second rerun" '[ -z "$BL" ] && [ "$(wc -l <"$T/rerun.log")" = 2 ]'
+run 0 0 "Fix x (#7)"
+chk "green after the rerun: no card" '[ -z "$BL" ]'
+run 0 1 "Fix x (#7)"
+chk "still red after the rerun: card, no second rerun" '[[ $BL == *"add Queued"*"PR 7"* ]] && [ "$(wc -l <"$T/rerun.log")" = 2 ]'
+unset RUNS
 # #2055: P0 active -> p0-of-N label + title suffix; heal once.
 mkdir -p "$T/st"; rm -rf "$T/st/main-red"; echo '{"card": 99}' >"$T/st/P0"
 run 0 2 "Fix x (#7)"
