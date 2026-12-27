@@ -327,7 +327,7 @@ run_steps() {
       gsu-pause)
         box "STEP $i: READ THIS" "$cmd"; say "Press Enter when done."
         read -r _ || true; echo "== step $i: pause shown: $cmd" >> "$1/run.log"; continue ;;
-      gsu-totp) box "STEP $i: CODE NEEDED" "$cmd" "Type the 6-digit code of the" "claude-approve entry (Authenticator app)."
+      gsu-totp) box "STEP $i: CODE NEEDED" "$cmd" "Type the 6-digit code of the" "Authenticator entry claude-setup" "(account approver)."
         echo "== step $i (gsu-totp): $cmd" >> "$1/run.log"
         why=""; rc=0
         totp_step "$TOTP_LIB" "$TOTP_ETC/secret" "$TOTP_VAR" "g${1##*/}-$i" "gsu run ${1##*/} step $i: $cmd" || rc=$?
@@ -682,7 +682,7 @@ UNITEOF
     notes_before "$P"
     # #3450: a gsu-totp step needs the phone: say so before yes
     if grep -q '^\$ gsu-totp ' "$P"; then
-      box "USER ACTION REQUIRED" "This plan asks for a code." "Open the Authenticator app and find" "the entry named claude-approve."
+      box "USER ACTION REQUIRED" "This plan asks for a code." "Open the Authenticator app and find" "the entry claude-setup (account" "approver)."
     fi
     say "" "$LINE" "$q" "Type yes:"
     read -r ans || ans=""

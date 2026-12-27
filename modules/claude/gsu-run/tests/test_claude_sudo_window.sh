@@ -173,7 +173,8 @@ check "21c boundary plan without gsu-totp: refused before yes" '[ $rc -eq 1 ] &&
 plan '$ gsu-totp pairing test\n$ gsu-run touch /etc/cswtest-after-totp\n'
 out=$(echo yes | $B grant 1 2>&1); rc=$?
 check "21d gsu-totp with no TOTP install: fails closed, rest skipped, audited" '[ $rc -eq 4 ] && [[ "$out" == *"TOTP not installed"* ]] && [ ! -e /etc/cswtest-after-totp ]'
-check "21d2 gsu-totp plan: USER ACTION REQUIRED box before Type yes, CODE NEEDED names claude-approve" '[[ "$out" == *"USER ACTION REQUIRED"*"claude-approve"*"Type yes"* ]] && [[ "$out" == *"CODE NEEDED"*"claude-approve entry"* ]]'
+check "21d2 gsu-totp plan: USER ACTION REQUIRED box before Type yes, CODE NEEDED names claude-setup" '[[ "$out" == *"USER ACTION REQUIRED"*"claude-setup"*"Type yes"* ]] && [[ "$out" == *"CODE NEEDED"*"claude-setup"* ]]'
+check "21d3 gsu-totp box lines 38 cols max" '! printf "%s\n" "$out" | grep -E "Authenticator|approver|claude-setup|6-digit|asks for a code" | awk "length>38" | grep -q .'
 AUD
 check "21e audit says TOTP refused" 'grep -q "TOTP refused" "$S/sudo-audit-latest.md"'
 rm -f "$S/sudo-plan.md"; ln -s /etc/shadow "$S/sudo-plan.md"; chown -h $U: "$S/sudo-plan.md"
