@@ -7,6 +7,8 @@
 # Else: one job.failed line naming the result, plus the unit's last
 # journal line for INVOCATION_ID (#3379; JOURNALCTL overrides the
 # command, for tests). No id or a failed read: no suffix. Cut to 200.
+# #3511: if CLOCK_STATE_DIR/NAME.why exists, its last line replaces the
+# journal line; the file is removed on every run.
 # A script, not a $$ in the unit line: systemd gave sh a PID for $$ (#3271).
 name=$1
 res=${SERVICE_RESULT:-unknown}
@@ -17,10 +19,18 @@ if [ -n "$st" ] && mkdir -p "$st"; then
   line="$line time=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   printf '%s\n' "$line" > "$st/$name.last.$$" && mv -f "$st/$name.last.$$" "$st/$name.last"
 fi
+# #3511: a job may leave NAME.why (its own last line); read once, then remove.
+why=
+if [ -n "$st" ] && [ -f "$st/$name.why" ]; then
+  why=$(tr -d '\r' < "$st/$name.why" | grep -v '^[[:space:]]*$' | tail -n 1)
+  rm -f "$st/$name.why"
+fi
 [ "$res" = success ] && exit 0
 msg="detached run: $res"
 [ "$res" = exit-code ] && msg="$msg (status ${EXIT_STATUS:-?})"
-if [ -n "${INVOCATION_ID:-}" ]; then
+if [ -n "$why" ]; then
+  msg="$msg: $why"
+elif [ -n "${INVOCATION_ID:-}" ]; then
   last=$(${JOURNALCTL:-journalctl} --user "_SYSTEMD_INVOCATION_ID=$INVOCATION_ID" -o cat --no-pager 2>/dev/null | tr -d '\r' | grep -v '^[[:space:]]*$' | tail -n 1) || last=
   [ -n "$last" ] && msg="$msg: $last"
 fi

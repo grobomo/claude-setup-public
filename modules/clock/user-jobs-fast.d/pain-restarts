@@ -24,6 +24,10 @@ if [ "${1:-}" = --pass ]; then
   tl=$(cd "$root/tools" && pwd)
   rc=0
   failed=""
+  # #3511: NAME.why holds the summary line for log-detached-result.
+  wf=""
+  [ -n "${CLOCK_STATE_DIR:-}" ] && wf=$CLOCK_STATE_DIR/pain-restarts.why
+  [ -z "$wf" ] || rm -f "$wf"
   # #3432: remember each failed step's file name for the last line.
   step() { "$@" || { echo "pain-restarts: step failed: $*" >&2; rc=1; failed="$failed${failed:+,}$(basename "${!#}")"; }; }
   step /usr/bin/python3 -I "$mod/apply_restarts.py"
@@ -49,7 +53,11 @@ if [ "${1:-}" = --pass ]; then
   fi
   step /usr/bin/python3 -I "$tl/write-pain-readings"
   # #3460: the summary line stays at most 300 characters.
-  [ -z "$failed" ] || echo "pain-restarts: failed steps: $failed" | cut -c1-300
+  if [ -n "$failed" ]; then
+    sum=$(echo "pain-restarts: failed steps: $failed" | cut -c1-300)
+    echo "$sum"
+    [ -z "$wf" ] || { mkdir -p "$CLOCK_STATE_DIR" && echo "$sum" > "$wf"; }
+  fi
   exit $rc
 fi
 unit=pain-restarts-pass

@@ -52,6 +52,15 @@ o=$(STUB_FAIL=fill-pain-inputs "$K" --pass 2>&1); rc=$?
   && ok "failed pass: summary is the last line, exit 1" || no "summary line (rc=$rc o=$o)"
 o=$("$K" --pass 2>&1); rc=$?
 [ $rc = 0 ] && ! echo "$o" | grep -q 'failed steps' && ok "clean pass: no summary line" || no "clean pass (rc=$rc)"
+# #3511: failed pass leaves pain-restarts.why, clean pass removes it
+S=$T/state; mkdir -p "$S"; cp "$T/tools/fill-pain-inputs" "$T/fill.ok"
+printf '#!/bin/bash\nexit 1\n' > "$T/tools/fill-pain-inputs"
+CLOCK_STATE_DIR=$S "$K" --pass >/dev/null 2>&1
+[ "$(cat "$S/pain-restarts.why" 2>/dev/null)" = "pain-restarts: failed steps: fill-pain-inputs" ] \
+  && ok "failed pass leaves .why with the summary" || no ".why after fail"
+cp "$T/fill.ok" "$T/tools/fill-pain-inputs"
+CLOCK_STATE_DIR=$S "$K" --pass >/dev/null 2>&1
+[ ! -e "$S/pain-restarts.why" ] && ok "clean pass leaves no .why" || no "stale .why"
 # #3460: FAIL lines of fill-pain-inputs show and are named on the last line
 cp "$T/tools/fill-pain-inputs" "$T/fill.keep"
 printf '#!/bin/bash\necho "FAIL a-in: producer failed (exit 1): boom"\necho "FAIL b-in: producer failed (exit 124): no stderr"\nexit 1\n' > "$T/tools/fill-pain-inputs"
