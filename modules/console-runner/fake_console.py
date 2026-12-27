@@ -16,7 +16,7 @@ SERVERS = {
     "srv-2": ("203.0.113.20", "web2.example.test"),
     "srv-3": ("203.0.113.30", "db1.example.test"),
 }
-BUTTONS = ["Reboot", "Delete server", "Reset password"]
+BUTTONS = ["Reboot", "Delete server", "Reset password", "Add SSH key"]
 
 
 class FakeConsole:

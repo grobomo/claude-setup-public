@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# #3480: run_change.py adds an SSH key on the fake console only after a
+# confirmed survey and one approved line. Runs run_survey.py first.
+# Usage: bash tests/test_console_change.sh
+set -u
+D=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+python3 -I - "$D" "$T" <<'PY'
+import json, os, subprocess, sys
+D, T = sys.argv[1], sys.argv[2]
+M = os.path.join(D, "modules", "console-runner")
+sys.path.insert(0, M)
+from console_runner import AuditLog, verify_chain
+from fake_console import FakeConsole
+fails = 0
+KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIexampleexampleexampleexample test@example"
+kf = os.path.join(T, "key.pub")
+open(kf, "w").write(KEY + "\n")
+
+
+def t(name, ok, got=""):
+    global fails
+    print(("ok   " if ok else "FAIL ") + name
+          + ("" if ok else f"  got: {got!r}"))
+    fails += 0 if ok else 1
+
+
+RC = os.path.join(D, "tools", "render-consent")
+consent = subprocess.run([RC, "no-billing"], capture_output=True,
+                         text=True).stdout.strip().splitlines()[-1]
+c = FakeConsole()
+HOST = "web1.example.test"
+
+
+def survey(name, sid="srv-1", ip="203.0.113.10", host=HOST):
+    d = os.path.join(T, name)
+    r = subprocess.run(
+        [sys.executable, "-I", os.path.join(M, "run_survey.py"),
+         "--driver", "fake", "--provider",
+         os.path.join(M, "providers", "fake-console.json"),
+         "--profile", "no-billing", "--accepted", consent,
+         "--server-id", sid, "--ip", ip, "--hostname", host,
+         "--base", c.base, "--render-consent", RC,
+         "--sink-file", os.path.join(T, name + ".sink"), "--out", d],
+        capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    return d
+
+
+def last_hash(d):
+    return json.loads(open(os.path.join(d, "actions.jsonl"))
+                      .read().splitlines()[-1])["hash"]
+
+
+def py(*args):
+    return subprocess.run([sys.executable, "-I",
+                           os.path.join(M, "run_change.py")] + list(args),
+                          capture_output=True, text=True)
+
+
+def change(name, sd, sid="srv-1", ip="203.0.113.10", ok=None,
+           approved=None, host=HOST):
+    out = os.path.join(T, name)
+    want = py("--print-line", "--server-id", sid,
+              "--pubkey-file", kf).stdout.strip()
+    ok = ok if ok is not None else "survey ok %s %s" % (
+        sid, last_hash(sd)[:12])
+    r = py("--driver", "fake", "--provider",
+           os.path.join(M, "providers", "fake-console.json"),
+           "--server-id", sid, "--ip", ip, "--hostname", host,
+           "--base", c.base, "--pubkey-file", kf, "--survey", sd,
+           "--survey-ok", ok, "--approved", approved or want,
+           "--sink-file", os.path.join(T, name + ".sink"), "--out", out)
+    p = os.path.join(out, "actions.jsonl")
+    lines = open(p).read().splitlines() if os.path.exists(p) else None
+    return r, lines
+
+
+def clean():
+    return c.clicks == [] and c.typed == []
+
+
+try:
+    sd = survey("s1")
+    t("survey click-free before change", clean(), (c.clicks, c.typed))
+    pl = py("--print-line", "--server-id", "srv-1", "--pubkey-file", kf)
+    t("print-line prints one change line",
+      pl.returncode == 0 and pl.stdout.startswith(
+          "change add-ssh-key srv-1 "), pl.stdout)
+
+    # refusals first: nothing may happen
+    bad = [("wrong survey-ok", dict(ok="survey ok srv-1 000000000000")),
+           ("survey-ok for another server",
+            dict(ok="survey ok srv-2 %s" % last_hash(sd)[:12])),
+           ("different approved line",
+            dict(approved="change add-ssh-key srv-1 000000000000")),
+           ("approved line for another server",
+            dict(approved=pl.stdout.strip().replace("srv-1", "srv-2")))]
+    for n, kw in bad:
+        r, lines = change("b" + n[:3] + str(len(n)), sd, **kw)
+        t(n + " exits 2", r.returncode == 2, (r.returncode, r.stderr))
+        t(n + ": no click, no text, no actions.jsonl",
+          clean() and lines is None, (c.clicks, c.typed, lines))
+    sd2 = survey("s2", sid="srv-2", ip="203.0.113.20",
+                host="web2.example.test")  # other target
+    r, lines = change("other", sd2)  # --server-id srv-1, survey of srv-2
+    t("survey dir naming another server exits 2",
+      r.returncode == 2, (r.returncode, r.stderr))
+    t("survey of another server: nothing happened",
+      clean() and lines is None, (c.clicks, c.typed, lines))
+
+    # forged survey: edited line breaks the chain
+    fd = os.path.join(T, "forged")
+    os.makedirs(fd)
+    src = open(os.path.join(sd, "actions.jsonl")).read()
+    open(os.path.join(fd, "actions.jsonl"), "w").write(
+        src.replace("survey done", "survey dune"))
+    r, lines = change("forg", fd)
+    t("tampered survey exits 2, nothing happens",
+      r.returncode == 2 and clean() and lines is None,
+      (r.returncode, c.clicks, c.typed))
+
+    r, lines = change("good", sd)
+    t("good run exits 0", r.returncode == 0, (r.returncode, r.stderr))
+    t("one Add SSH key click on srv-1",
+      c.clicks == ["/servers/srv-1/do/Add SSH key"], c.clicks)
+    t("key text typed once", c.typed == [KEY], c.typed)
+    t("new chain verifies", bool(lines) and verify_chain(lines))
+    acts = [json.loads(x)["action"] for x in lines or []]
+    t("log ends with change done",
+      bool(acts) and acts[-1] == "change done", acts)
+    t("sink copy equals log",
+      open(os.path.join(T, "good.sink")).read().splitlines() == lines)
+
+    # target mismatch during the change (survey log says .99, page .10)
+    c.clicks.clear(); c.typed.clear()
+    md = os.path.join(T, "forgedok")
+    lg = AuditLog(md, lambda l: None)
+    lg.add("", "survey start: profile no-billing v0.1", "survey")
+    lg.add("", "target srv-1 203.0.113.99 " + HOST, "survey")
+    lg.add("", "survey done", "survey")
+    r, lines = change("mm", md, ip="203.0.113.99")
+    acts = [json.loads(x)["action"] for x in lines or []]
+    t("target mismatch exits 1", r.returncode == 1,
+      (r.returncode, r.stderr))
+    t("STOP line says target mismatch",
+      any(a.startswith("STOP") and "target mismatch" in a
+          for a in acts), acts)
+    t("mismatch: no click, no text", clean(), (c.clicks, c.typed))
+    t("stopped chain verifies", bool(lines) and verify_chain(lines))
+finally:
+    c.close()
+sys.exit(1 if fails else 0)
+PY

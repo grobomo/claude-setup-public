@@ -89,9 +89,9 @@ if python3 -I "$T/survey.py" "$D" "$L" "$T/run" 2>"$T/serr" &&
 then ok "installed run_survey.py runs a fake survey"
 else bad "installed run_survey.py runs a fake survey: $(head -c 300 "$T/serr")"; fi
 
-for f in pw_driver.py log_sender.py; do
-  if [ -f "$L/$f" ]; then ok "install copies $f (#3475)"
-  else bad "install copies $f (#3475)"; fi
+for f in run_change.py pw_driver.py log_sender.py; do
+  if [ -f "$L/$f" ]; then ok "install copies $f (#3475, #3480)"
+  else bad "install copies $f (#3475, #3480)"; fi
 done
 mkdir "$T/dry"
 if inst "$T/dry" --dry-run && grep -q "log_sender.py" "$T/out" &&

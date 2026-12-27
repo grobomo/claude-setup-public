@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""Run ONE change session: add an SSH key (#3480, pin of #1199).
+
+  run_change.py --print-line --server-id ID --pubkey-file FILE
+  run_change.py --driver fake|playwright --provider FILE
+      --server-id ID --ip IP --hostname HOST --base URL
+      --pubkey-file FILE --survey DIR --survey-ok LINE
+      --approved LINE --out DIR
+
+--print-line prints the change line for that server and key:
+`change add-ssh-key ID KEYHASH12` (KEYHASH12: first 12 hex chars of
+the sha256 of the key text). The human approves exactly that line.
+A change runs only when all of these hold (else exit 2, and nothing
+is clicked, typed or written):
+- --survey DIR holds a survey log (run_survey.py) whose chain
+  verifies, whose target line names this server, IP and hostname, and
+  whose last line is "survey done";
+- --survey-ok is `survey ok ID HASH12`, HASH12 the first 12 chars of
+  the last hash in that log: a person looked at this survey;
+- --approved equals the change line above.
+Then it opens the server page (target lock, URL lock), clicks the
+"Add SSH key" button and types the key; each step is a log line in
+OUT/actions.jsonl (line 1 names the survey hash) and goes to the sink.
+Exit: 0 done, 1 the runner stopped (a STOP line is logged), 2 refused.
+"""
+import argparse
+import hashlib
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from console_runner import AuditLog, Runner, Stop, verify_chain  # noqa: E402
+from run_survey import fill, make_sink  # noqa: E402
+
+
+def change_line(server_id, key):
+    h = hashlib.sha256(key.encode()).hexdigest()[:12]
+    return "change add-ssh-key %s %s" % (server_id, h)
+
+
+def check_survey(d, sid, ip, host):
+    """Return the last hash of a good survey log, or raise ValueError."""
+    with open(os.path.join(d, "actions.jsonl"), encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    if len(lines) < 3 or not verify_chain(lines):
+        raise ValueError("survey log is empty or its chain is broken")
+    recs = [json.loads(x) for x in lines]
+    want = "target %s %s %s" % (sid, ip, host)
+    if recs[1]["action"] != want:
+        raise ValueError("survey target line is not: " + want)
+    if recs[-1]["action"] != "survey done":
+        raise ValueError("survey did not end in 'survey done'")
+    return recs[-1]["hash"]
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--print-line", action="store_true")
+    ap.add_argument("--server-id", required=True)
+    ap.add_argument("--pubkey-file", required=True)
+    for a in ("driver", "provider", "ip", "hostname", "base", "survey",
+              "survey-ok", "approved", "out"):
+        ap.add_argument("--" + a, default=None)
+    ap.add_argument("--sink-file", default=None,
+                    help="test stand-in: append audit lines to FILE")
+    try:
+        a = ap.parse_args(argv)
+    except SystemExit:
+        return 2
+    try:
+        with open(a.pubkey_file, encoding="utf-8") as f:
+            key = f.read().strip()
+    except OSError as e:
+        print("cannot read key: %s" % e, file=sys.stderr)
+        return 2
+    if not key or "\n" in key:
+        print("key file must hold one non-empty line", file=sys.stderr)
+        return 2
+    want = change_line(a.server_id, key)
+    if a.print_line:
+        print(want)
+        return 0
+    need = ("driver", "provider", "ip", "hostname", "base", "survey",
+            "survey_ok", "approved", "out")
+    if any(getattr(a, n) is None for n in need) or \
+            a.driver not in ("fake", "playwright"):
+        print("missing or bad option", file=sys.stderr)
+        return 2
+    try:
+        last = check_survey(a.survey, a.server_id, a.ip, a.hostname)
+        with open(a.provider, encoding="utf-8") as f:
+            prov = fill(json.load(f), {"base": a.base.rstrip("/"),
+                                       "server_id": a.server_id})
+        prov["add_ssh_key"]["label"]
+    except Exception as e:
+        print("refused: %s" % e, file=sys.stderr)
+        return 2
+    if a.survey_ok != "survey ok %s %s" % (a.server_id, last[:12]):
+        print("--survey-ok does not match the survey", file=sys.stderr)
+        return 2
+    if a.approved != want:
+        print("--approved is not the change line: " + want,
+              file=sys.stderr)
+        return 2
+    step = prov["add_ssh_key"]
+    target = {"server_id": a.server_id, "ip": a.ip, "hostname": a.hostname}
+    if a.driver == "fake":
+        from fake_console import FakeDriver
+        driver = FakeDriver(a.base)
+    else:
+        from pw_driver import PlaywrightDriver
+        driver = PlaywrightDriver(prov["net_allow"], prov["target_keys"])
+    log = AuditLog(a.out, make_sink(a.sink_file))
+    run = Runner(driver, log, target, prov["allow_pages"],
+                 prov["deny_labels"])
+    log.add("", "change start: add-ssh-key, survey %s" % last[:12],
+            "change")
+    log.add("", "target %s %s %s" % (a.server_id, a.ip, a.hostname),
+            "change")
+    rc = 0
+    try:
+        run.open(prov["server_url"])
+        run.click(step["label"], a.approved)
+        run.type_into(step["field"], key, a.approved)
+        run._note("change done", "change")
+    except Stop as e:
+        print("STOP: %s" % e, file=sys.stderr)
+        rc = 1
+    finally:
+        if hasattr(driver, "close"):
+            driver.close()
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
