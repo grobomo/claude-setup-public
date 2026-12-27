@@ -1,0 +1,12 @@
+#!/bin/bash
+# Clock user job (#3451): alarm when no manager Claude session runs (#304);
+# was check-manager-session.timer (every 5 min, retired in #2619 with no
+# runner). One tick is 15 min, so the 15 min outage limit is met within 15-30 min.
+# HEARTBEAT_REPO is read from heartbeat.env as a plain KEY=VALUE line, never sourced.
+here=$(cd "$(dirname "$0")" && pwd)
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+export GH="$HOME/.local/bin/gh"
+f="$HOME/.config/claude-setup/heartbeat.env"
+HEARTBEAT_REPO=$(sed -n 's/^HEARTBEAT_REPO=//p' "$f" 2>/dev/null | head -n 1 | tr -d "\"'")
+export HEARTBEAT_REPO
+exec python3 -I "$here/../../monitoring/heartbeat/check-manager-session.py"

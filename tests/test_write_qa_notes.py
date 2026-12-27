@@ -812,9 +812,8 @@ class WriteQaNotes(unittest.TestCase):
 REPO = os.path.join(HERE, "..")
 RETIRED_DIR = os.path.join(REPO, "modules", "claude", "continuous-work",
                            "retired-units.d")
-# #3436: nothing runs check-manager-session.py since #2619 (a gap the
-# manager must decide), so its line rightly resolves to no runner.
-NO_RUNNER = {"check-manager-session"}
+# #3436, #3451: every line must resolve to a runner (no exemptions).
+NO_RUNNER = set()
 
 
 def unresolved(folder):
