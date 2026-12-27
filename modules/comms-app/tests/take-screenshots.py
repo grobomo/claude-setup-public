@@ -2488,6 +2488,20 @@ def status_row(browser):
         fail("#956 status banner or Scheduled box not folded by default: %r" % m)
     if not m[4]:
         fail("#956 alarm chip missing on the status row: %r" % m)
+    # #3509: a LOW-SUPPLY line (idle workers in a P0) shows "Alarm 1", not "Alarm OK"
+    def lowsup(r):
+        d = r.fetch().json()
+        d["alarm"] = {"state": "alarm", "lines": ["LOW-SUPPLY: 0 startable cards for 3 free workers"
+                                                  " (need free + 2) for 10 min; causes: p0-standby, pinned"]}
+        r.fulfill(json=d)
+    page.route("**/api/status*", lowsup)
+    page.reload(); page.wait_for_selector("#usage .uc.bad")
+    u = page.evaluate("[...document.querySelectorAll('#usage .uc')].map(e=>e.textContent)")
+    if "Alarm 1" not in u or "Alarm OK" in u:
+        fail("#3509 LOW-SUPPLY alarm not shown as Alarm 1 on the status row: %r" % u)
+    page.unroute("**/api/status*", lowsup)
+    page.reload(); page.wait_for_selector("#list li"); page.wait_for_selector("#usage .uc")
+    page.wait_for_timeout(500)
     page.click("#usage")
     o = page.evaluate("[document.querySelector('#sdet').offsetParent!==null,document.querySelector('#usage').getAttribute('aria-expanded'),localStorage.getItem('sopen')]")
     if o != [True, "true", "1"]:

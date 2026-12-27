@@ -39,7 +39,7 @@ what already exists and prints one actionable line per problem:
                #1573: a worker busy at every router tick of the
                last ALARM_LOWBUSY_RECOVER_MIN (15) min drops out
                of the line (0 = off); still logged and scored
-  LOW-SUPPLY   startable cards (queued_ok of the router tick rows)
+  LOW-SUPPLY   startable cards (startable, else queued_ok, of the tick rows)
                < free workers + 2 at every tick for 10 min
                (ALARM_SUPPLY_MIN); names the top 3 cause codes (#1489)
   SLOW-DISPATCH  free worker with a card waiting -> next busy tick:
@@ -581,6 +581,23 @@ def free(r):
     return str(r.get("state")) not in NOT_FREE
 
 
+def supply(r):
+    """#3509: startable cards of a tick row: "startable" (cards a worker
+    may start this tick: P0 cards in a P0, the pin card when pinned)
+    when the router wrote it, else queued_ok (older rows)."""
+    n = r.get("startable")
+    return n if isinstance(n, int) and not isinstance(n, bool) else r["queued_ok"]
+
+
+# #3509: for LOW-SUPPLY only, a worker held by P0 standby or a pin with
+# nothing to start is idle too (busy % rules keep NOT_FREE, #555)
+SUPPLY_FREE = {"p0-standby", "pinned"}
+
+
+def supply_free(r):
+    return free(r) or str(r.get("state")) in SUPPLY_FREE
+
+
 def lock_held(r):
     """#1668: the tick lost the router lock to a running tick: no verdict
     (state "error", why "lock-held"), so it says nothing about idleness."""
@@ -588,7 +605,7 @@ def lock_held(r):
 
 
 def low_supply(now, workers, rows):
-    """#1489 LOW-SUPPLY: startable cards (queued_ok of the tick) < free
+    """#1489 LOW-SUPPLY: startable cards (supply(): #3509) < free
     workers + 2 at every tick of the last ALARM_SUPPLY_MIN (10) min,
     with a free worker. Names the top 3 cause codes of the free workers
     (the router "why", else its state). Needs 4 ticks in the window
@@ -602,16 +619,16 @@ def low_supply(now, workers, rows):
         return {}
     causes = {}
     for rs in ticks.values():
-        fr = [r for r in rs if free(r)]
-        if not fr or rs[0]["queued_ok"] >= len(fr) + 2:
+        fr = [r for r in rs if supply_free(r)]
+        if not fr or supply(rs[0]) >= len(fr) + 2:
             return {}
         for r in fr:
             c = str(r.get("why") or r.get("state") or "?")
             causes[c] = causes.get(c, 0) + 1
     top = ", ".join(c for c, _ in sorted(causes.items(), key=lambda e: (-e[1], e[0]))[:3])
     last = ticks[max(ticks)]
-    nfree = sum(1 for r in last if free(r))
-    return {"flow:lowsupply": (0, f"LOW-SUPPLY: {last[0]['queued_ok']} startable cards for "
+    nfree = sum(1 for r in last if supply_free(r))
+    return {"flow:lowsupply": (0, f"LOW-SUPPLY: {supply(last[0])} startable cards for "
                                   f"{nfree} free workers (need free + 2) for {win // 60} min; "
                                   f"causes: {top}")}
 
@@ -1080,7 +1097,7 @@ def due(now, a, st, repeat):
 
 def pain(k, line, now):
     """#1988: raise pain for a printed OLD PR, STUCK PR, LOW-BUSY fleet or
-    ALL IDLE line. Kind, source, subject, severity: tests/pain/rca-signals.json
+    ALL IDLE line (#3509: and LOW-SUPPLY). Kind, source, subject, severity: tests/pain/rca-signals.json
     0029, 0027, 0021. Key per event so a repeat line stores once. Best
     effort: a failing call never changes the output or exit code."""
     PAIN_CMD = env("PAIN_CMD", os.path.join(os.path.dirname(os.path.abspath(__file__)), "pain-raise"))
@@ -1091,7 +1108,7 @@ def pain(k, line, now):
         c = [PAIN_CMD, "--kind", "past_due", "--source", "rca.0029", "--subject", f"PR {m.group(1)}", "--key", f"oldpr-{m.group(1)}"]
     elif s:
         c = [PAIN_CMD, "--kind", "stuck_pr", "--source", "rca.0027", "--subject", "PR review", "--key", f"stuck-pr-{s.group(1)}"]
-    elif k == "router:allidle" or k.startswith("lowbusy:fleet:"):
+    elif k in ("router:allidle", "flow:lowsupply") or k.startswith("lowbusy:fleet:"):
         c = [PAIN_CMD, "--kind", "idle_with_work", "--source", "rca.0021", "--subject", "workers", "--key", f"idle-{k.split(':')[-1]}-{day}"]
     else:
         return
