@@ -21,6 +21,10 @@ rc 75 at once (no sleep, no retry); the other resource runs. If rate_limit
 fails, REST is blocked 60 s. If it shows nothing spent (#792: a second
 counter), the old secondary path (sleep, retry) runs.
 
+On a primary hit note_top() also saves the top callers of the last hour to
+hit-top/UTC-HOUR (lines "caller count", most calls first), at most one file per
+UTC hour, newest TOP_KEEP files kept (#3601). A secondary hit writes none.
+
 Only stderr is matched (stdout may be card text). Log files over 1 MB are cut
 to their newest half (GH_LIMIT_MAX_LOG_BYTES).
 
@@ -48,6 +52,8 @@ SECONDARY_RX = re.compile(r"secondary rate limit|abuse detection|rate limit (?:a
 RETRY_RX = re.compile(r"retry-after:?\s*(\d+)|(?:try again|retry)[^0-9]{0,30}?(\d+)\s*(?:second|sec)", re.I)
 PRIMARY_RX = re.compile(r"API rate limit (?:already )?exceeded", re.I)
 RESOURCES = ("core", "graphql")
+TOP_DIR = os.path.join(DIR, "hit-top")
+TOP_KEEP = 48  # #3601: hit-top files kept (two days of hours)
 RATE_FAIL_BLOCK = 60  # #3560: seconds REST stays blocked when rate_limit fails
 # gh api flags that take a value (their value is not the endpoint)
 API_VALUE_FLAGS = {"-X", "--method", "-H", "--header", "-f", "--raw-field", "-F",
@@ -117,12 +123,40 @@ def primary_message(res, until):
             f"(epoch {int(until)}), {int(until - time.time())} more seconds")
 
 
+def note_top():
+    """#3601: on a primary hit save the callers of the last hour from calls.tsv,
+    most calls first, as hit-top/YYYY-MM-DDTHH (UTC). One file per hour: if it
+    exists, do nothing. Keeps the newest TOP_KEEP files. Never raises.
+    GH_LIMIT_NOW (tests) replaces the clock."""
+    if not ENABLED:
+        return
+    now = float(os.environ.get("GH_LIMIT_NOW") or time.time())
+    path = os.path.join(TOP_DIR, time.strftime("%Y-%m-%dT%H", time.gmtime(now)))
+    try:
+        if os.path.exists(path):
+            return
+        counts = {}
+        with open(CALLS_LOG) as f:
+            for line in f:
+                c = line.rstrip("\n").split("\t")
+                if len(c) >= 2 and c[0].isdigit() and int(c[0]) > now - 3600:
+                    counts[c[1]] = counts.get(c[1], 0) + 1
+        rows = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        os.makedirs(TOP_DIR, exist_ok=True)
+        write_atomic(path, "".join(f"{k} {v}\n" for k, v in rows))
+        for old in sorted(os.listdir(TOP_DIR))[:-TOP_KEEP]:
+            os.remove(os.path.join(TOP_DIR, old))
+    except OSError:
+        pass
+
+
 def note_primary(gh, args):
     """#3560: after a primary-limit answer: read `gh api rate_limit` and block
     each resource with remaining 0 until its reset. rate_limit failing blocks
     REST for RATE_FAIL_BLOCK s. Returns True if a block was written."""
     if not ENABLED:
         return False
+    note_top()
     import json
     import subprocess  # lazy (#1625)
     blocks = {}
