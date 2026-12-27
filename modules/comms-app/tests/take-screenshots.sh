@@ -129,6 +129,8 @@ ${SHOTS_CMD:-python3 -I "$H/take-screenshots.py"} "http://127.0.0.1:$TP" "$OUT";
 # #647: the live-app UX checks: unit tests (need a browser), then one
 # informational run of the tool on this fake-data app (no cards, no PNG kept)
 python3 -I "$H/test_snap_live_app.py" || rc=1
+# #3415: chat jump button (browser part needs the fake-data app)
+python3 -I "$H/test_chat_jump_button.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 # #1044: UX walker page facts on a static fixture (needs a browser)
 python3 -I "$H/../../claude/role-agents/ux-walker/tests/test_facts.py" || rc=1
 STATE_DIR="$T/snaps" python3 -I "$H/../../../tools/snap-live-app" --url "http://127.0.0.1:$TP/" --no-cards || echo "snap-live-app: informational, not a CI failure"
