@@ -10,7 +10,7 @@ cannot make two.
 Dry run is the default: only the hub message (dry_run true), no gh call. The
 flag PAIN_RCA_CARD=1 (or enabled=True) also calls gh(title, body); the default
 gh is `board add` (env BOARD). A dry-run record does not block the live one.
-Nothing calls this live yet: Phase 5 wires it.
+Called live every tick by the clock user job pain-rca-check (#3516, decision 0245).
 """
 import json, os, subprocess
 
