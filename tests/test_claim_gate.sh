@@ -170,4 +170,10 @@ check "#3166 route-done: repo-relative path:line allowed" "[ \$? -eq 0 ]"
 out=$(gate t "Card 1 is already on main.
 Evidence: $K")
 check "#3166 other poster: kept file still allowed" "[ \$? -eq 0 ]"
+# #3564: gate_poster keeps a named voice (not the manager)
+gp() { python3 -I -c 'import re,sys;s=open(sys.argv[1]).read();exec(re.search(r"def gate_poster.*?\n\n\n",s,re.S).group(0));print(gate_poster(sys.argv[2],sys.argv[3] or None))' "$ROOT/tools/secretary" "$1" "$2"; }
+out=$(gp say "L4 planner")
+check "#3564 gate_poster: named voice kept" "[ \"\$out\" = 'secretary say --as L4 planner' ]"
+out=$(gp say "")
+check "#3564 gate_poster: no voice is plain say" "[ \"\$out\" = 'secretary say' ]"
 echo "pass=$pass fail=$fail"; [ $fail -eq 0 ]
