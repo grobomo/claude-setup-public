@@ -60,7 +60,7 @@ mk; plan one
 tick
 chk "B0 first tick: split starts" '[[ $LOG == *"--split 9"* ]]'
 : >"$T/sec.log"; split_with '{\"cards\": []}'
-chk "B1 empty split queues one item" '[ "$(grep -c "split found nothing" "$T/sec.log")" = 1 ]'
+chk "B1 empty split queues one item" '[ "$(grep -c "^add-local.*split found nothing" "$T/sec.log")" = 1 ]'
 tick
 chk "B2 same Plan comment -> no split" '[[ $LOG != *"--split"* && $OUT == *"found nothing, same Plan comment"* ]]'
 tick
@@ -68,7 +68,7 @@ chk "B3 still none on the next tick" '[[ $LOG != *"--split"* ]]'
 plan two; tick
 chk "B4 new Plan comment -> split allowed" '[[ $LOG == *"--split 9"* ]]'
 : >"$T/sec.log"; split_with '{\"cards\": []}'
-chk "B5 empty again under plan two -> its own item" '[ "$(grep -c "split found nothing" "$T/sec.log")" = 1 ]'
+chk "B5 empty again under plan two -> its own item" '[ "$(grep -c "^add-local.*split found nothing" "$T/sec.log")" = 1 ]'
 # same Plan comment, 61 min later: allowed, but no second item
 sed -i 's/"t": [0-9]*/"t": 1000/' "$STATE_DIR/split-empty.json"; tick
 chk "B6 60 min passed -> split allowed" '[[ $LOG == *"--split 9"* ]]'
@@ -113,7 +113,7 @@ split_with '{\"cards\": []}'  # end C3's run (it read Plan two)
 mk; printf 'Card #9: t\n\n[body, by u]\nb\n' >"$T/card.txt"; rm -f "$STATE_DIR/split-empty.json"; : >"$T/sec.log"
 tick; split_with '{\"cards\": []}'
 sed -i 's/"t": [0-9]*/"t": 1000/' "$STATE_DIR/split-empty.json"; tick; split_with '{\"cards\": []}'
-chk "C4 no Plan: two empty splits queue two items" '[ "$(grep -c "split found nothing" "$T/sec.log")" = 2 ]'
+chk "C4 no Plan: two empty splits queue two items" '[ "$(grep -c "^add-local.*split found nothing" "$T/sec.log")" = 2 ]'
 # #1927 (a): a p0-of-N card leaving Queued/Now ends the back-off after the floor
 mk; plan five; rm -f "$STATE_DIR/split-empty.json"
 P0C='{"number":60,"title":"S","status":"Queued","prio":0,"pin":false,"state":"OPEN","labels":["p0-of-9"]}'

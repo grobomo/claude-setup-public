@@ -21,7 +21,8 @@ import importlib.machinery as m, importlib.util as u, sys, types
 l = m.SourceFileLoader("rc", sys.argv[1])
 rc = u.module_from_spec(u.spec_from_loader("rc", l)); l.exec_module(rc)
 print("ret", rc.Router.split_empty(types.SimpleNamespace(
-    dry=False, split_kick=lambda *a: rc.Router.split_kick(None, *a)),
+    dry=False, p0_open=lambda t: False,
+    split_kick=lambda *a: rc.Router.split_kick(None, *a)),
     9, "claude2"))
 PY
 )
