@@ -3,6 +3,7 @@
 # P=path: mutated copy.
 D=$(cd "$(dirname "$0")/.." && pwd)
 P=${P:-$D/tools/plan_files.py}
+export PLAN_FILES_ROOT=$D
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 cp "$P" "$T/plan_files.py"
 PYTHONDONTWRITEBYTECODE=1 python3 -I - "$T" <<'PY'
@@ -45,5 +46,10 @@ chk("F16 inline Files: clause only", p.plan_files(B16), ["modules/a/README.md", 
 chk("F17 inline clause ends at line", p.plan_files("Plan: x. Files: tools/a\nDone: tests/t.sh"), ["tools/a"])
 chk("F18 no Files part: whole text", p.plan_files("Edit tools/a and tests/b.sh."), ["tests/b.sh", "tools/a"])
 chk("F19 line-start Files: wins over inline", p.plan_files("Files: tools/a\nNote Files: tools/b."), ["tools/a"])
+B20 = ("Files: [modules/runner/start-planner-run](https://x.org/modules/runner/start-planner-run), "
+       "[modules/pain/producers/ci-failing](https://x.org/modules/pain/producers/ci-failing), modules/pain/producers")
+chk("F20 modules scripts kept, folder dropped", p.plan_files(B20),
+    ["modules/pain/producers/ci-failing", "modules/runner/start-planner-run"])
+chk("F21 extensionless modules path with no file dropped", p.plan_files("Files: modules/runner/no-such-script"), [])
 sys.exit(1 if bad else 0)
 PY

@@ -5,6 +5,7 @@ Now also names (two workers in one file means merge conflicts). Pure
 functions, no I/O. No path found means "no overlap info": never a hold.
 """
 import fnmatch
+import os
 import re
 
 # dir/name.ext or dir/sub/name.ext: at least one slash, a dotted last part.
@@ -16,6 +17,15 @@ _TOP = ("tools", "tests", "wiki", "modules", "docs", ".github", "bin", "lib")
 SHARED_INDEX = ("wiki/README.md", "wiki/lessons/README.md",
                 "wiki/inventory/*.md", "tools/local-tests.d/*.conf")
 _EXT = re.compile(r"\.[A-Za-z0-9]{1,6}$")
+# Repo root, to tell an extensionless modules/ script from a folder
+# (#3397). PLAN_FILES_ROOT overrides it (tests run a copy of this file).
+_ROOT = os.environ.get("PLAN_FILES_ROOT") or os.path.dirname(
+    os.path.dirname(os.path.abspath(__file__)))
+
+
+def _is_script(p):
+    """True when p is an extensionless modules/ path that is a file."""
+    return p.startswith("modules/") and os.path.isfile(os.path.join(_ROOT, p))
 
 
 _FILES_HDR = re.compile(r"^[\s#>*_-]*files?[\s*_]*(?::[\s*_]*(.*))?$", re.I)
@@ -83,8 +93,10 @@ def _paths(text):
             continue
         top = p.split("/")[0]
         # tools/ and tests/ hold extensionless scripts; elsewhere a
-        # path without an extension is a directory, not a file.
-        if top in _TOP and (top in ("tools", "tests") or _EXT.search(p)):
+        # path without an extension is a directory, not a file, unless
+        # it is a file in the repo (modules/ scripts, #3397).
+        if top in _TOP and (top in ("tools", "tests") or _EXT.search(p)
+                            or _is_script(p)):
             if not any(fnmatch.fnmatchcase(p, g) for g in SHARED_INDEX):
                 out.add(p)
     return sorted(out)
