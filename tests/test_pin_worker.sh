@@ -112,7 +112,7 @@ export ROUTE_CARDBODY_CMD=$T/bin/body ROUTE_BOARD_CMD=$T/bin/board ROUTE_PR_FILE
 "$D/tools/pin-worker" --clear claude2 >/dev/null
 echo '[{"number":9,"status":"Now","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok"]}]' >"$T/cards.json"
 reset; printf '{"card":9,"when":1000}' >"$STATE_DIR/P0"; : >"$T/board.log"; mkdir -p "$T/out"
-printf '{"result":"```json\\n%s\\n```"}' '{\"cards\": [{\"title\": \"Pin job\", \"body\": \"Plan: do it\", \"pin_of\": 20},{\"title\": \"P0 job\", \"body\": \"Plan: do it\"}]}' >"$T/out/split-9.out"
+printf '{"result":"```json\\n%s\\n```"}' '{\"cards\": [{\"title\": \"Pin job\", \"body\": \"Plan: do it\", \"pin_of\": 20},{\"title\": \"Tag job (pin-of-20)\", \"body\": \"Plan: do it\"},{\"title\": \"P0 job\", \"body\": \"Plan: do it\"}]}' >"$T/out/split-9.out"
 sh_ start 'echo "start $*" >>"$RT/log"
 p=4${2//[^0-9]/}9; d=$RT/proc/$p; mkdir -p "$d"
 printf "$p (a) b) S 1 $p $p 0 0 0 0 0 0 0 0 0 0 0 0 0 0 777\n" >"$d/stat"
@@ -124,5 +124,8 @@ r; rm -rf "$T/proc"/*; r
 chk "S1 pin item added with --label pin-of-20" 'grep -q "Pin job.*--label pin-of-20" "$T/board.log"'
 chk "S2 pin item has no p0-of label" '! grep "Pin job" "$T/board.log" | grep -q "p0-of"'
 chk "S3 untagged item keeps p0-of-9" 'grep -q "P0 job.*--label p0-of-9" "$T/board.log"'
+chk "S4 title tag gives pin-of-20 and worker-ok" 'grep -q "Tag job (pin-of-20).*--label pin-of-20 --label worker-ok" "$T/board.log"'
+chk "S5 tagged title has no p0-of label or part-of" '! grep "Tag job" "$T/board.log" | grep -Eq "p0-of|part of"'
+chk "S6 split rules text says to keep the tag" 'grep -q "keep the tag in its title" "$D/tools/route-start"'
 
 echo "passed $P failed $F"; [ "$F" = 0 ]
