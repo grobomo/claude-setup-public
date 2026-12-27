@@ -322,14 +322,16 @@ RUNNER_JOB = {"health-checks": "run-health-checks", "checks.conf": "run-health-c
 
 def lane_runner(old, new):
     """(runner unit, job) for a retired OLD; job is None when NEW is a
-    unit itself. (None, job) when the job file is in no clock lane."""
+    unit itself. The job is OLD (NEW "clock") or NEW itself when NEW is a
+    lane job that runs OLD (ci-health, #3436). (None, job) when in no lane."""
     if new.endswith((".timer", ".service")):
         return new, None
-    job = RUNNER_JOB.get(new, old)
-    for lane, timer in CLOCK_LANES:
-        if os.path.isfile(os.path.join(MODULES, "clock", lane, job)):
-            return timer, job
-    return None, job
+    jobs = (RUNNER_JOB.get(new, old), new)
+    for job in jobs:
+        for lane, timer in CLOCK_LANES:
+            if os.path.isfile(os.path.join(MODULES, "clock", lane, job)):
+                return timer, job
+    return None, jobs[0]
 
 
 def unit_state(unit):
