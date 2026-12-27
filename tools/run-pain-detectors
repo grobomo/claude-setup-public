@@ -2,16 +2,19 @@
 """Run every pain sensor once (#3097, part of #1728). Read-only unless PAIN_DETECT_LIVE=1 or the sensor is in PAIN_DETECT_LIVE_LIST.
 
 Env: PAIN_INPUTS_DIR (required), PAIN_SENSOR_DIR, PAIN_DETECT_BUDGET (default 120 s), PAIN_DETECT_TIMEOUT (default 10,
-at most verify.SENSOR_TIMEOUT), PAIN_DETECT_LIVE. Exit 2: no inputs dir. Exit 1: a bad
+at most verify.SENSOR_TIMEOUT), PAIN_DETECT_LIVE, PAIN_REFILL_CMD (#3519: run once, with the input name
+appended, for a stale idle-with-work or session-overrun input; default tools/fill-pain-inputs --only). Exit 2: no inputs dir. Exit 1: a bad
 input (stale, future or partly missing) or a timeout. All inputs absent = unknown, not bad (0232). Else 0 (a sensor that reports pain is not a failure).
 """
-import os, signal, subprocess, sys, time
+import os, shlex, signal, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "modules", "pain"))
 import verify  # noqa: E402
 
 TOTAL_BUDGET = 120
+# 120 s inputs: the 5 min fill timer cannot keep them fresh (#3519).
+REFILL = {"idle-with-work", "session-overrun"}
 
 
 def err(msg):
@@ -32,6 +35,17 @@ def run_sensor(path, env, tmo):
             pass
         p.wait()
         raise
+
+
+def refill(name):
+    """Run PAIN_REFILL_CMD NAME once; True when it exits 0 (#3519)."""
+    cmd = os.environ.get("PAIN_REFILL_CMD")
+    argv = shlex.split(cmd) if cmd else [os.path.join(HERE, "fill-pain-inputs"), "--only"]
+    try:
+        return subprocess.run(argv + [name], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=70).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
 
 
 def main():
@@ -70,6 +84,8 @@ def main():
             err("unknown %s: no input yet (%s)" % (name, " ".join(files)))
             continue
         add, why = verify.input_env(name, inputs)
+        if add is None and name in REFILL and "stale" in why and refill(name):
+            add, why = verify.input_env(name, inputs)
         if add is None:
             err("skip %s: %s" % (name, why))
             bad = True

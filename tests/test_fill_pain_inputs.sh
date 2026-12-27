@@ -180,5 +180,23 @@ t "older handoff stays pain" '! PAIN_HANDOFF_FILE=$RI/unsaved-work-handoff PAIN_
 # A producer that cannot give the key fails that file only.
 t "tool-crash is not in the table" '! grep -q "^tool-crash" "$F"'
 
+# --only NAME (#3519): only that producer, only its file and stamp, even fresh.
+O=$T/only; OI=$O/in; mkdir -p "$O/p"
+mko() { printf '#!/bin/bash\necho %s >>%s/log; echo %s\n' "$1" "$O" "$2" >"$O/p/$1"; chmod +x "$O/p/$1"; }
+mko idle-with-work idle-A; mko ci-failing ci-A
+"$F" --inputs-dir "$OI" --producers-dir "$O/p" >/dev/null 2>&1
+: >"$O/log"; rm -f "$OI/.heartbeat"
+touch -d '1 hour ago' "$OI/.stamps/ci-failing"
+mko idle-with-work idle-B; mko ci-failing ci-B
+ci_m=$(stat -c %Y "$OI/.stamps/ci-failing")
+"$F" --inputs-dir "$OI" --producers-dir "$O/p" --only idle-with-work >"$T/oout" 2>&1; orc=$?
+t "--only runs only that producer" '[ $orc = 0 ] && [ "$(cat $O/log)" = idle-with-work ]'
+t "--only rewrites its file, fresh or not" '[ "$(cat $OI/idle-with-work)" = idle-B ]'
+t "--only renews its stamp" '[ "$(( $(date +%s) - $(stat -c %Y $OI/.stamps/idle-with-work) ))" -lt 100 ]'
+t "--only leaves other file and stamp" '[ "$(cat $OI/ci-failing)" = ci-A ] && [ "$(stat -c %Y $OI/.stamps/ci-failing)" = "$ci_m" ]'
+t "--only writes no heartbeat" '! [ -e $OI/.heartbeat ]'
+"$F" --inputs-dir "$OI" --producers-dir "$O/p" --only nope >/dev/null 2>&1; orc=$?
+t "--only unknown name exits 2" '[ $orc = 2 ]'
+
 [ $fail = 0 ] && echo "all ok"
 exit $fail

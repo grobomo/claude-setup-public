@@ -135,5 +135,37 @@ class T(unittest.TestCase):
         self.assertIn("ci-failing stale", r.stderr)
 
 
+    def stale_idle(self, stub_rc):
+        """200 s old idle-with-work input; the stub logs its args, rewrites it, exits stub_rc (#3519)."""
+        sensor(self.s, "idle-with-work", "touch %s" % self.marker())
+        p = os.path.join(self.i, "idle-with-work")
+        open(p, "w").write("[]")
+        t = time.time() - 200
+        os.utime(p, (t, t))
+        log = os.path.join(self.tmp.name, "refill.log")
+        stub = os.path.join(self.tmp.name, "refill")
+        with open(stub, "w") as f:
+            f.write('#!/bin/sh\necho "$*" >>%s\n' % log)
+            if stub_rc == 0:
+                f.write("echo '[]' >%s\n" % p)
+            f.write("exit %d\n" % stub_rc)
+        os.chmod(stub, 0o755)
+        r = self.run_it(PAIN_REFILL_CMD=stub)
+        return r, open(log).read()
+
+    def test_stale_idle_is_refilled_once(self):
+        r, log = self.stale_idle(0)
+        self.assertEqual(log, "idle-with-work\n")
+        self.assertTrue(os.path.exists(self.marker()))
+        self.assertNotIn("skip idle-with-work", r.stderr)
+        self.assertEqual(r.returncode, 0)
+
+    def test_refill_fails_keeps_skip(self):
+        r, log = self.stale_idle(1)
+        self.assertEqual(log, "idle-with-work\n")
+        self.assertIn("skip idle-with-work", r.stderr)
+        self.assertEqual(r.returncode, 1)
+        self.assertFalse(os.path.exists(self.marker()))
+
 if __name__ == "__main__":
     unittest.main()

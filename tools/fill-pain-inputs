@@ -16,7 +16,9 @@
 # $PAIN_INPUTS_DIR/.stamps/NAME (its mtime); after a run the heartbeat file
 # $PAIN_INPUTS_DIR/.heartbeat is touched, whatever the producers did.
 #
-# Usage: fill-pain-inputs [--inputs-dir DIR] [--producers-dir DIR]
+# Usage: fill-pain-inputs [--inputs-dir DIR] [--producers-dir DIR] [--only NAME]
+# --only NAME (#3519): run only that row's producer now (fresh or not) and
+# rewrite only that input and its stamp; no heartbeat. Unknown NAME: exit 2.
 # The inputs dir has no default yet (step 6 sets it): give the option or
 # PAIN_INPUTS_DIR. Exit: 0 all fine, 1 some producer failed, 2 usage.
 set -u
@@ -58,16 +60,23 @@ hook-denials 300'
 
 inputs=${PAIN_INPUTS_DIR:-}
 prod=${PAIN_PRODUCERS_DIR:-$here/modules/pain/producers}
+only=
 while [ $# -gt 0 ]; do
   case $1 in
     --inputs-dir) [ $# -ge 2 ] || { echo "usage: --inputs-dir DIR" >&2; exit 2; }
       inputs=$2; shift 2;;
     --producers-dir) [ $# -ge 2 ] || { echo "usage: --producers-dir DIR" >&2; exit 2; }
       prod=$2; shift 2;;
-    *) echo "usage: fill-pain-inputs [--inputs-dir DIR] [--producers-dir DIR]" >&2
+    --only) [ $# -ge 2 ] || { echo "usage: --only NAME" >&2; exit 2; }
+      only=$2; shift 2;;
+    *) echo "usage: fill-pain-inputs [--inputs-dir DIR] [--producers-dir DIR] [--only NAME]" >&2
       exit 2;;
   esac
 done
+if [ -n "$only" ]; then
+  TABLE=$(awk -v n="$only" '$1 == n' <<<"$TABLE")
+  [ -n "$TABLE" ] || { echo "fill-pain-inputs: unknown input $only" >&2; exit 2; }
+fi
 [ -n "$inputs" ] || { echo "fill-pain-inputs: no inputs dir (--inputs-dir or PAIN_INPUTS_DIR)" >&2; exit 2; }
 # Only a dir made by this run gets 0755; an existing dir keeps its mode
 # (decision 0187: /run/pain-inputs is 2750).
@@ -116,7 +125,7 @@ is_due() { # NAME MAX
 while read -r name max pname key; do
   p=${pname:-$name}
   [ -x "$prod/$p" ] || continue
-  is_due "$name" "$max" && due[$p]=1
+  { [ -n "$only" ] || is_due "$name" "$max"; } && due[$p]=1
 done <<<"$TABLE"
 
 run_producer() { # PRODUCER
@@ -157,5 +166,5 @@ while read -r name max pname key; do
   fi
   echo "FAIL $name: producer failed (exit ${prc[$p]}): ${last:-no stderr}"; rc=1
 done <<<"$TABLE"
-touch "$inputs/.heartbeat"
+[ -n "$only" ] || touch "$inputs/.heartbeat"
 exit $rc
