@@ -13,11 +13,11 @@ Decision 0115 gives a `prod` branch and a second prod checkout, but no place to 
 
 ## Options
 ```
-Option         RAM   Disk  Isolation Upkeep
-a podman here  high  med   medium    medium
-b second host  none  none  high      high
-c CI only      none  none  high      low
-d 0115 as is   low   low   low       low
+Option        RAM  Disk Isol Upkeep
+a podman here high med  med  med
+b second host none none high high
+c CI only     none none high low
+d 0115 as is  low  low  low  low
 ```
 "none" = no cost on this server.
 
