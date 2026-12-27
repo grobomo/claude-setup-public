@@ -77,6 +77,65 @@ check("(part of #" not in posted, "'(part of #N)' end not posted")
 check(row["keys"] == ["C1", "C3"], f"keys C1, C3 (got {row['keys']})")
 check("C2" in row["why"], "why names the dropped card")
 
+
+def case(its, script, tag):
+    """#3453: run the planner with fake post SCRIPT; (posted, row)."""
+    d = os.path.join(T, tag)
+    os.makedirs(d)
+    with open(os.path.join(d, "items.json"), "w") as f:
+        json.dump(its, f)
+    sp = os.path.join(d, "say")
+    with open(sp, "w") as f:
+        f.write("#!/bin/sh\n" + script.replace("@D", d))
+    os.chmod(sp, 0o755)
+    e = dict(env, PLANNER_DRAFT_CMD=f"cat {d}/items.json",
+             PLANNER_POST_CMD=sp)
+    subprocess.run([sys.executable, "-I", RUN, "--state-dir",
+                    os.path.join(d, "ps")], env=e, capture_output=True,
+                   text=True, timeout=60)
+    try:
+        pst = open(os.path.join(d, "posted.md")).read()
+    except OSError:
+        pst = ""
+    r = open(os.path.join(d, "ps", "planner-ticks.jsonl")).read()
+    return pst, json.loads(r.splitlines()[-1])
+
+
+def refuse(reason):
+    return ("printf 'refused by the evidence gate (#1607):\\n"
+            f"  - {reason}\\n' >&2\nexit 2\n")
+
+
+# #3453: reason names the step key only, quotes no line
+pst, r = case(items, 'if grep -q "second fix" "$5"; then\n'
+              + refuse("card C2 has no source") + "fi\n"
+              'cp "$5" @D/posted.md\n', "key")
+check(r["result"] == "posted" and r["keys"] == ["C1", "C3"],
+      f"step key only: C2 dropped (got {r['result']} {r['keys']})")
+check("first fix" in pst and "third fix" in pst
+      and "second fix" not in pst and "bravo" not in pst,
+      "step key only: C1 and C3 posted, no line of C2")
+
+# first refusal names no card; the revised text is refused naming C3
+pst, r = case(items, 'if grep -q REVISED "$5"; then\n'
+              + refuse("card C3 is unsourced") + "fi\n"
+              'if [ ! -f @D/n ]; then touch @D/n\n'
+              + refuse("unsourced claim") + "fi\n"
+              'cp "$5" @D/posted.md\n', "second")
+check(r["result"] == "posted" and r["keys"] == ["C1", "C2"],
+      f"second round: C3 dropped (got {r['result']} {r['keys']})")
+check("first fix" in pst and "second fix" in pst
+      and "third fix" not in pst, "second round: C1 and C2 posted")
+
+# whole word: C2 does not hit C21
+its = items[:2] + [dict(items[0], step="C21", title="wide fix",
+                        accept="delta test passes")] + items[2:]
+pst, r = case(its, 'if grep -q "second fix" "$5"; then\n'
+              + refuse("card C2 has no source") + "fi\n"
+              'cp "$5" @D/posted.md\n', "word")
+check(r["keys"] == ["C1", "C21", "C3"],
+      f"C2 does not drop C21 (got {r['keys']})")
+
 if not os.environ.get("PRB_MUT"):
     m = subprocess.run(
         [os.path.join(D, "tools", "run-mutation"),
@@ -87,4 +146,13 @@ if not os.environ.get("PRB_MUT"):
         cwd=D, capture_output=True, text=True, timeout=300)
     check(m.stdout.startswith("CAUGHT") or "\nCAUGHT" in m.stdout,
           "mutation: undo the drop -> test fails")
+    m = subprocess.run(
+        [os.path.join(D, "tools", "run-mutation"),
+         "modules/runner/start-planner-run",
+         "if key and any(re.search(", "if False and any(re.search(", "--",
+         "env", "PRB_MUT=1", sys.executable, "-I",
+         "tests/runner/test_planner_refused_batch.py"],
+        cwd=D, capture_output=True, text=True, timeout=300)
+    check(m.stdout.startswith("CAUGHT") or "\nCAUGHT" in m.stdout,
+          "mutation: drop the step-key match -> test fails")
 sys.exit(1 if fails else 0)

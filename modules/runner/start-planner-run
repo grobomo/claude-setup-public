@@ -262,6 +262,12 @@ def refused_items(items, reasons):
             if len(core) >= 8 and any(core in r for r in reasons):
                 bad.append(i)
                 break
+        else:
+            # #3453: a reason may name only the card's step key
+            key = (it.get("step") or "").strip()
+            if key and any(re.search(r"(?<!\w)" + re.escape(key)
+                                     + r"(?!\w)", r) for r in reasons):
+                bad.append(i)
     return bad
 
 
@@ -618,6 +624,25 @@ def _tick(p0, state_dir, dry, now, res):
         draft = os.path.join(state_dir, "planner-last-draft-2.md")
         write_atomic(draft, text2)
         code, err = post_file(p0, draft)
+        if code == 2 and GATE_REFUSED in err:
+            # #3453: the reworded text was refused naming a card: drop
+            # it from the original items and post the rest
+            bad2 = refused_items(items, refused_lines(err))
+            if bad2 and len(bad2) < len(items):
+                drop = [res["keys"][i] for i in bad2]
+                items = [it for i, it in enumerate(items) if i not in bad2]
+                res["keys"] = [k for i, k in enumerate(res["keys"])
+                               if i not in bad2]
+                res["adopted"] = [it["adopt"] for it in items
+                                  if it.get("adopt")]
+                res["why"] += ("dropped refused "
+                               + ", ".join(map(str, drop)) + "; ")
+                body = render(items, p0)
+                text2 = body.rstrip() + "\n" + evidence_part(
+                    starved_line, body, feed)
+                draft = os.path.join(state_dir, "planner-last-draft-3.md")
+                write_atomic(draft, text2)
+                code, err = post_file(p0, draft)
         if code and GATE_REFUSED in err:
             res.update(result="refused", why=res["why"] + "; ".join(
                 refused_lines(err))[:300])
