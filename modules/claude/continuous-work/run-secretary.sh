@@ -99,28 +99,36 @@ if [ -n "$L1" ] && [ "$cok" = 1 ] && why=$(timeout 60 python3 -I "$L1" capped 2>
   L1=
 fi
 # #3440: L2 runs as its own unit (secretary-l2) and the pass does not wait
-# for it. One L2 unit at a time: while it is active, start nothing (the refs
-# stay un-triaged and are listed again next tick). SYSTEMD_RUN and SYSTEMCTL
-# override the binaries (tests).
+# for it. One L2 unit at a time. #3447: collect reports an issue as new only
+# once, so the refs of this tick are saved in $ST/l2-refs-pending when the
+# unit is active or fails to start, and the next free tick triages them too.
+# SYSTEMD_RUN and SYSTEMCTL override the binaries (tests).
 if [ -n "$L1" ] && [ "$cok" = 1 ]; then
+  SAVED=$ST/l2-refs-pending
+  refs=$(printf '%s\n' "$c" | tr ';' '\n' | awk '
+    { p = ""; if ($1 ~ /^[^ ]+\/[^ ]+:$/) p = substr($1, 1, length($1) - 1)
+      n = split($0, a, "#")
+      for (i = 2; i <= n; i++) if (a[i] ~ /^[0-9]+ new issue/) { split(a[i], b, " "); print p "#" b[1] } }')
+  refs="$(cat "$SAVED" 2>/dev/null)
+$refs"
   if "${SYSTEMCTL:-systemctl}" --user -q is-active secretary-l2.service 2>/dev/null; then
-    :
+    printf '%s\n' "$refs" | grep . | sort -u > "$SAVED.tmp" && mv "$SAVED.tmp" "$SAVED"
   else
-    refs=$(printf '%s\n' "$c" | tr ';' '\n' | awk '
-      { p = ""; if ($1 ~ /^[^ ]+\/[^ ]+:$/) p = substr($1, 1, length($1) - 1)
-        n = split($0, a, "#")
-        for (i = 2; i <= n; i++) if (a[i] ~ /^[0-9]+ new issue/) { split(a[i], b, " "); print p "#" b[1] } }')
     # #421: issues Claude itself opened (collect skips them): "pending".
     refs="$refs
 $(timeout 120 python3 -I "$L1" pending 2>/dev/null)"
-    refs=$(printf '%s\n' "$refs" | grep .)
+    refs=$(printf '%s\n' "$refs" | grep . | sort -u)
     if [ -n "$refs" ]; then
       cur="start L2"
       # shellcheck disable=SC2086
-      "${SYSTEMD_RUN:-systemd-run}" --user -q --collect --unit=secretary-l2 \
+      if "${SYSTEMD_RUN:-systemd-run}" --user -q --collect --unit=secretary-l2 \
         --setenv=PATH --setenv=LOG="$LOG" --setenv=STATE_DIR="$ST" \
-        -- /bin/sh "$HERE/run-secretary-l2.sh" "$L1" $refs 2>/dev/null \
-        || log "L2 unit not started"
+        -- /bin/sh "$HERE/run-secretary-l2.sh" "$L1" $refs 2>/dev/null; then
+        rm -f "$SAVED"
+      else
+        log "L2 unit not started"
+        printf '%s\n' "$refs" > "$SAVED"
+      fi
     fi
   fi
 fi
