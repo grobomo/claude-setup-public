@@ -16,13 +16,15 @@ FENCE='/^```$/,/^```$/p'
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; fails=$((fails + 1)); }
 
+dir=$(mktemp -d); trap 'rm -rf "$dir"' EXIT
+
 # check_page FILE: print FAIL lines, return 1 on any
 check_page() {
   local f=$1 rc=0 n=0 step
   grep -q '^<!-- Index: ' "$f" || { echo "FAIL no Index line"; rc=1; }
   grep -q '^## Open' "$f" || { echo "FAIL no Open part"; rc=1; }
   # steps: split on "### N. " headings, stop at "## Open"
-  local dir; dir=$(mktemp -d)
+  rm -rf "${dir:?}"/*
   awk -v d="$dir" '
     /^## Open/ {cur=""}
     /^### [0-9]+\. / {n++; cur=sprintf("%s/s%02d", d, n)}
@@ -61,7 +63,6 @@ check_page() {
     fi
   done
   [ "$n" -eq 10 ] || { echo "FAIL expected 10 steps, found $n"; rc=1; }
-  rm -rf "$dir"
   return $rc
 }
 
