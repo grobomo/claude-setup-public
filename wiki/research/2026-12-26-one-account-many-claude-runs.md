@@ -44,50 +44,192 @@ Sources (community opinion, not official docs): anthropics/claude-code#70697 (cl
 
 ## Third option: one rootless podman container per claude -p run (#3412)
 
-Option 3b in this page: keep one login per role (option 3 of decision 0235) and also run each `claude -p` in its own rootless podman container. It changes isolation, not the number of logins.
+Option 3b in this page: keep one login
+per role (option 3 of decision 0235)
+and also run each `claude -p` in its
+own rootless podman container. It
+changes isolation, not the number of
+logins.
 
 ### Comparison
 
-| Aspect | One account per slot | One account per project | One container per run (login per role) |
-|---|---|---|---|
-| `~/.claude` isolation | Own `CLAUDE_CONFIG_DIR` per slot; runs in one slot still share it | Own dir per project; parallel runs in a project share it | Fresh or copied-in dir per run, gone with the container (`--rm`) |
-| Token exposure to a hijacked run | Its slot's credentials file is readable by the run | Same, for the project's file | Run sees only what is mounted or passed; a token in the environment is still readable by the run. Docs advise keeping credentials out of the boundary (a proxy that adds them) |
-| Per-run memory cap | None from Claude Code; needs systemd or cgroup setup outside | Same | `podman run --memory`; needs cgroup v2 with `memory` delegated to the user |
-| Egress allowlist | None by itself | None by itself | Only coarse by itself (`--network none`, internal network); a per-domain list needs a proxy or firewall rules |
-| RAM and disk cost | One login, no extra | One login, no extra | Extra: image on disk, container start per run, runtime overhead (measured below) |
-| Image upkeep | None | None | Rebuild and re-pin the image when Claude Code or the base changes (see dependency rules) |
-| How lessons reach each run | Through git (clone) | Through git | Through git: the clone is mounted or made inside; nothing else is needed |
+Seven aspects for each option.
 
-Sources for the rows: https://code.claude.com/docs/en/authentication (config dir per account, credentials file), https://code.claude.com/docs/en/sandbox-environments (a container or VM is the recommended boundary for unattended runs; run as non-root), https://code.claude.com/docs/en/agent-sdk/secure-deployment (credentials, network and resource limits for a deployment), https://docs.docker.com/ai/sandboxes/agents/claude-code/ (login without exposing the token inside), https://developers.cloudflare.com/sandbox/coding-agents/claude-code/ (credential added outside the sandbox), wiki/lessons/README.md. The "login per role" column rests on findings 1 to 4 above.
+**A. One account per slot**
+- Config: own `CLAUDE_CONFIG_DIR` per
+slot; runs in one slot share it.
+- Token: the slot's credentials file
+is readable by the run.
+- Memory cap: none from Claude Code;
+needs systemd or cgroup setup.
+- Egress list: none by itself.
+- Cost: one login, no extra.
+- Image upkeep: none.
+- Lessons: through git (clone).
 
-Rows with a limit from the search results (opened only as search snippets, not read in full): memory and CPU caps in rootless mode need cgroup v2 with the controllers delegated to the user (https://access.redhat.com/node/6127051, https://discussion.fedoraproject.org/t/io-resource-limits-not-supported-in-rootless-containers/80669); on cgroup v1 the limit is silently ignored (GitLab runner docs MR 6936 on gitlab.com). This host has cgroup v2 and its user slice lists `cpu memory pids` (checked here: `cat /sys/fs/cgroup/user.slice/user-1004.slice/cgroup.controllers`), so a memory cap would be available once podman exists.
+**B. One account per project**
+- Config: own dir per project;
+parallel runs in it share it.
+- Token: same, for the project's file.
+- Memory cap: same as A.
+- Egress list: none by itself.
+- Cost: one login, no extra.
+- Image upkeep: none.
+- Lessons: through git.
+
+**C. One container per run (login per
+role)**
+- Config: fresh or copied-in dir per
+run, gone with the container
+(`--rm`).
+- Token: the run sees only what is
+mounted or passed; a token in the
+environment stays readable. Docs
+advise a proxy that adds credentials
+outside.
+- Memory cap: `podman run --memory`;
+needs cgroup v2 with `memory`
+delegated to the user.
+- Egress list: only coarse (`--network
+none`, internal network); a
+per-domain list needs a proxy or
+firewall rules.
+- Cost: image on disk, a start per
+run, runtime overhead (measured
+below).
+- Image upkeep: rebuild and re-pin
+when Claude Code or the base changes
+(see dependency rules).
+- Lessons: through git: the clone is
+mounted or made inside.
+
+Sources for the rows:
+https://code.claude.com/docs/en/authentication
+(config dir per account, credentials
+file),
+https://code.claude.com/docs/en/sandbox-environments
+(a container or VM is the recommended
+boundary for unattended runs; run as
+non-root),
+https://code.claude.com/docs/en/agent-sdk/secure-deployment
+(credentials, network and resource
+limits for a deployment),
+https://docs.docker.com/ai/sandboxes/agents/claude-code/
+(login without exposing the token
+inside),
+https://developers.cloudflare.com/sandbox/coding-agents/claude-code/
+(credential added outside the
+sandbox), wiki/lessons/README.md. The
+"login per role" column rests on
+findings 1 to 4 above.
+
+Rows with a limit from the search
+results (opened only as search
+snippets, not read in full): memory
+and CPU caps in rootless mode need
+cgroup v2 with the controllers
+delegated to the user
+(https://access.redhat.com/node/6127051,
+https://discussion.fedoraproject.org/t/io-resource-limits-not-supported-in-rootless-containers/80669);
+on cgroup v1 the limit is silently
+ignored (GitLab runner docs MR 6936 on
+gitlab.com). This host has cgroup v2
+and its user slice lists `cpu memory
+pids` (checked here: `cat
+/sys/fs/cgroup/user.slice/user-UID.slice/cgroup.controllers`),
+so a memory cap would be available
+once podman exists.
 
 ### Measure: container vs bare (kept output)
 
-Container: not measured. The worker account cannot start one, because podman is not installed and the worker has no sudo:
+Container: not measured. The worker
+account cannot start one, because
+podman is not installed and the worker
+has no sudo:
 
     $ podman --version
     podman: command not found
     $ rpm -q podman
     package podman is not installed
 
-The account does have a subuid range (`claude5:786432:65536` in /etc/subuid), so rootless would only need the package (a manager step: sudo dnf install podman).
+The account does have a subuid range
+(`USER:100000:65536` in /etc/subuid),
+so rootless would only need the
+package (a manager step: sudo dnf
+install podman).
 
-Bare, one short run (`claude -p "say ok" --max-turns 1`, peak RSS of the child via Python `resource.getrusage(RUSAGE_CHILDREN)`): 227100 kB (about 222 MB). That run stopped with "Not logged in - Please run /login" (exit 1), so it is the start-up cost only, not a full model turn. For comparison `claude --version` alone peaked at 23712 kB. The host has 955 MB RAM and 437 MB free disk (98% used): about two bare runs plus a container runtime would not fit comfortably, and an image of a few hundred MB may not fit the disk at all. Not proven: a container run's RSS and the image size.
+Bare, one short run (`claude -p "say
+ok" --max-turns 1`, peak RSS of the
+child via Python
+`resource.getrusage(RUSAGE_CHILDREN)`):
+227100 kB (about 222 MB). That run
+stopped with "Not logged in - Please
+run /login" (exit 1), so it is the
+start-up cost only, not a full model
+turn. For comparison `claude
+--version` alone peaked at 23712 kB.
+The host has 955 MB RAM and 437 MB
+free disk (98% used): about two bare
+runs plus a container runtime would
+not fit comfortably, and an image of a
+few hundred MB may not fit the disk at
+all. Not proven: a container run's RSS
+and the image size.
 
 ### Community opinion (not official docs)
 
-Labelled as opinion; none of these pages was opened in full, only their search snippets were read (a standard web search, mode "standard").
-- Podman as a sandbox for untrusted code: rootless gives user namespaces and no privileged daemon, so an escape does not give host root; `--memory` is a hard cap with OOM kill. Source (community opinion, vendor blog): https://oneuptime.com/blog/post/2026-03-18-use-podman-sandbox-untrusted-code/view
-- Sandboxing Claude Code in CI: use a short-lived token for repo access and avoid login flows in CI. Source (community opinion): https://dev.to/claude_code_security/claude-code-in-cicd-sandboxing-strategies-that-actually-contain-the-blast-radius-150j
-- A coding-agent sandbox write-up where the sandbox only sees a placeholder token, resolved outside it. Source (community opinion): https://dev.classmethod.jp/en/articles/reona-openshell-claude-code-codex/
-- Shared bind mounts under SELinux can need relabelling in per-job containers (a GitLab runner case). Source (community opinion): https://developers.redhat.com/index.php/articles/2026/05/26/solutions-selinux-mcs-challenges-gitlab-runners
-- Stack Overflow and Server Fault: the searches returned no thread from either site for this topic, so no claim rests on them. Reddit: read, no usable thread (above).
-- GitHub and web: anthropics/claude-code issues cited in the section above (#43392, #54443) are the only repo threads used; the topic search found no issue on token exposure in per-run containers.
+Labelled as opinion; none of these
+pages was opened in full, only their
+search snippets were read (a standard
+web search, mode "standard").
+- Podman as a sandbox for untrusted
+code: rootless gives user namespaces
+and no privileged daemon, so an
+escape does not give host root;
+`--memory` is a hard cap with OOM
+kill. Source (community opinion,
+vendor blog):
+https://oneuptime.com/blog/post/2026-03-18-use-podman-sandbox-untrusted-code/view
+- Sandboxing Claude Code in CI: use a
+short-lived token for repo access
+and avoid login flows in CI. Source
+(community opinion):
+https://dev.to/claude_code_security/claude-code-in-cicd-sandboxing-strategies-that-actually-contain-the-blast-radius-150j
+- A coding-agent sandbox write-up
+where the sandbox only sees a
+placeholder token, resolved outside
+it. Source (community opinion):
+https://dev.classmethod.jp/en/articles/reona-openshell-claude-code-codex/
+- Shared bind mounts under SELinux can
+need relabelling in per-job
+containers (a GitLab runner case).
+Source (community opinion):
+https://developers.redhat.com/index.php/articles/2026/05/26/solutions-selinux-mcs-challenges-gitlab-runners
+- Stack Overflow and Server Fault: the
+searches returned no thread from
+either site for this topic, so no
+claim rests on them. Reddit: read,
+no usable thread (above).
+- GitHub and web:
+anthropics/claude-code issues cited
+in the section above (#43392,
+#54443) are the only repo threads
+used; the topic search found no
+issue on token exposure in per-run
+containers.
 
 ### What this changes
 
-Containers add a per-run memory cap, a clean `~/.claude` and a boundary a hijacked run must cross. They do not add an egress allowlist (needs a proxy), and do not remove the token from the run if the token is passed in its environment. On this host they are blocked by a missing package and by 437 MB of free disk. They are also the costly option on 955 MB of RAM.
+Containers add a per-run memory cap, a
+clean `~/.claude` and a boundary a
+hijacked run must cross. They do not
+add an egress allowlist (needs a
+proxy), and do not remove the token
+from the run if the token is passed in
+its environment. On this host they are
+blocked by a missing package and by
+437 MB of free disk. They are also the
+costly option on 955 MB of RAM.
 
 ## How parallel runs share lessons
 
