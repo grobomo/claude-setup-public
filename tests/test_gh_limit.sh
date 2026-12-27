@@ -169,4 +169,26 @@ check "GL34 failing rate_limit: REST blocked ~60 s, graphql runs" '[ "${out2%% *
 reset; rm -f "$T/calls"
 out=$(FAKE_PRIMARY=1 FAKE_CORE=100 FAKE_GQL=100 pr api repos/o/r/issues)
 check "GL35 primary answer but nothing spent (#792): old path sleeps and retries" '[ -s $T/sleeps ] && [ "$(pc)" = 3 ]'
+# #3601: primary hit keeps the top callers of the last hour, once per UTC hour
+H=$T/state/hit-top; N0=1800000000  # 2027-01-15 08:00:00 UTC
+hit() { GH_LIMIT_NOW=$1 FAKE_PRIMARY=1 pr api repos/o/r/issues >/dev/null; rm -f "$T/state/blocked-core"; }
+reset; mkdir -p "$T/state"
+{ for i in $(seq 1 30); do printf '%s\tboard\tissue view\n' "$((N0-60))"; done
+  for i in $(seq 1 20); do printf '%s\tsecretary\tissue view\n' "$((N0-120))"; done
+  for i in $(seq 1 5); do printf '%s\tshim\tissue view\n' "$((N0-30))"; done
+  for i in $(seq 1 40); do printf '%s\told\tissue view\n' "$((N0-7200))"; done; } > "$T/state/calls.tsv"
+hit $N0; f=$(ls $H 2>/dev/null | head -1)
+check "GL36 primary hit: one hit-top file named by UTC hour, top 3 lines board 30, secretary 20, shim 5" '[ "$(ls $H | wc -l)" = 1 ] && [ "$f" = 2027-01-15T08 ] && [ "$(head -3 $H/$f | tr "\n" ",")" = "board 30,secretary 20,shim 5," ] && ! grep -q old $H/$f'
+b=$(cat $H/$f); for i in $(seq 1 50); do printf '%s\tlate\tissue view\n' "$((N0+30))" >> "$T/state/calls.tsv"; done
+hit $((N0+60))
+check "GL37 second hit in the same hour: no second file, first one unchanged" '[ "$(ls $H | wc -l)" = 1 ] && [ "$(cat $H/$f)" = "$b" ]'
+hit $((N0+3600))
+check "GL38 hit in the next hour: second file" '[ "$(ls $H | wc -l)" = 2 ] && [ -e $H/2027-01-15T09 ]'
+rm -rf "$H"; python3 -I -c "
+import sys; sys.path.insert(0, '$ROOT/tools'); import gh_limit as g
+g.note_hit('You have exceeded a secondary rate limit', 'x', ['issue','view'])"
+check "GL39 secondary hit: no hit-top file" '[ ! -e $H ]'
+mkdir -p "$H"; for i in $(seq 100 150); do : > "$H/2020-01-01T$i"; done
+hit $N0
+check "GL40 hit-top keeps only the newest 48 files" '[ "$(ls $H | wc -l)" = 48 ] && [ -e $H/2027-01-15T08 ] && [ ! -e $H/2020-01-01T100 ] && [ -e $H/2020-01-01T150 ]'
 echo "passed $pass failed $fail"; [ "$fail" = 0 ]
