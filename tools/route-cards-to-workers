@@ -4430,8 +4430,12 @@ class Router:
         by = {x["number"]: x for x in cards}
         releases_warn()
 
+        pins = read_pins()  # p0_pass runs before assign() sets self.pins
+
         def pick(card, worker):
             x = by.get(card)
+            if x and worker in pins and pin_card(x, pins[worker]):
+                return False  # dl-91bcff01 (#1728): may() allows it, keep it
             return not (x and p0_card(x, p0))
         pick.p0 = p0  # #554: the notice text names the P0
         self.stop_all(pick=pick)

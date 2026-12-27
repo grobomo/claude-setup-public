@@ -13,7 +13,7 @@ sh_ cards 'cat "$RT/cards.json"'
 sh_ prs 'if [ "$1" = --open ]; then cat "$RT/open.json"; exit; fi
 cat "$RT/prs/$2" 2>/dev/null || echo "[]"'
 sh_ start 'echo "start $*" >>"$RT/log"; d=$RT/proc/4$2; mkdir -p "$d"
-printf "4$2 (a) b) S 1 4$2 4$2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 777\n" >"$d/stat"
+printf "4$2 (a) b) S 1 4$2 4$2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 777\n" >"$d/stat"
 printf "%s\0" bash /x/as-claude2 route-$2 >"$d/cmdline"; echo "4$2 777"'
 sh_ stop 'rm -rf "$RT/proc/$3"'
 sh_ act 'echo "act $*" >>"$RT/log"'
@@ -84,5 +84,17 @@ reset
 printf '[{"number":12,"url":"u/pull/12","head":"h1","branch":"claude2/5-x","worker":"claude2","card":5,"bodytag":"t"}]' >"$T/open.json"
 r
 chk "C3 unpinned W fixes its orphan PR again" '[[ $LOG == *"start claude2 5 --fix"* ]]'
+
+# dl-91bcff01: P0 pass keeps a pinned W on its pin-of-N card
+export ROUTE_P0_GRACE_S=0
+"$D/tools/pin-worker" claude2 20 >/dev/null
+echo "[$P1728,{\"number\":22,$q,\"labels\":[\"worker-ok\",\"pin-of-20\"]}]" >"$T/cards.json"
+reset; echo '[]' >"$T/open.json"; r
+chk "G1 tick 1 starts W on pin-of-20" '[[ $LOG == *"start claude2 22"* ]]'
+r
+chk "G2 tick 2 does not stop W on its pin card" '[[ $OUT != *"claude2: p0 -> save, stop, free"* ]]'
+"$D/tools/pin-worker" --clear claude2 >/dev/null
+r
+chk "G3 unpinned: tick 3 stops W on pin-of-20" '[[ $OUT == *"#22 claude2: p0 -> save, stop, free"* ]]'
 
 echo "passed $P failed $F"; [ "$F" = 0 ]
