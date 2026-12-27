@@ -4004,7 +4004,9 @@ class Router:
         plan = self.plan_text(P).strip()
         if not re.match(r"\[L4 planner\]\s*Plan:", plan):
             return
-        lines = re.findall(r"(?m)^[ \t]*Adopt:[ \t]*#(\d+)[ \t]*\(key[ \t]+([^)\s]+)\)[ \t]*$", plan)
+        lines = re.findall(  # #3368: render() numbers items "1. Adopt: ..."; keys may hold spaces
+            r"(?m)^[ \t]*(?:\d+[.)][ \t]*|[-*][ \t]+)?Adopt:[ \t]*#(\d+)[ \t]*"
+            r"\(key[ \t]+([^)\n]*[^)\s])[ \t]*\)[ \t]*$", plan)
         if not lines:
             return
         by = {x.get("number"): x for x in cards or []}
