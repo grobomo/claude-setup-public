@@ -63,3 +63,4 @@ tools/post-daily-briefing|via-secretary|daily brief, L4 service voice (#2544)
 modules/phase5/events_export.py|mention|kind tuples only, posts nothing
 modules/claude/role-agents/close-recovered-ci-cards.py|via-secretary|CI role recovered-card note through say
 modules/runner/start-planner-run|via-secretary|plan post adds its own Evidence part: kept starved line + plan lines (#2758)
+tools/follow-up|exempt|fixed "[follow-up] met/missed" line built by the script; it carries the check exit code and kept output as its evidence (#3522)
