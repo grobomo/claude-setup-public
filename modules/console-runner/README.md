@@ -21,6 +21,10 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
   count and the line `survey ok ID HASH12` for the customer. Exit 2
   (no ok line) if the log chain is broken or does not end in
   `survey done`. Test: `bash tests/test_console_survey_summary.sh`.
+- `change_summary.py` (#3582): prints a change session's target, the
+  approved change line and `change done ID HASH12` for the customer.
+  Exit 2 (no done line) if the log chain is broken or does not end in
+  `change done`. Test: `bash tests/test_console_change_summary.sh`.
 - `README.md`: this page.
 - `tests/`: the module's own tests.
 
