@@ -16,11 +16,15 @@ want=dl-$(printf %s "check the backup timer" | sha1sum | cut -c1-8)
 t "key is sha1 of text" [ "$k1" = "$want" ]
 t "two rows" [ "$(wc -l <"$STATE_DIR/delegate.jsonl")" = 2 ]
 touch "$D/ev"
-t "abs evidence" tools/delegate "x" --evidence "$D/ev"
+t "abs evidence" tools/delegate "check x now" --evidence "$D/ev"
 t "evidence kept" grep -qF "\"evidence\": [\"$D/ev\"]" "$STATE_DIR/delegate.jsonl"
-tools/delegate "x" --evidence ev 2>/dev/null; rc=$?
+tools/delegate "check x now" --evidence ev 2>/dev/null; rc=$?
 t "relative evidence rc 2 ($rc)" [ "$rc" = 2 ]
-tools/delegate "x" --evidence "$D/nope" 2>/dev/null; rc=$?
+tools/delegate "check x now" --evidence "$D/nope" 2>/dev/null; rc=$?
 t "missing evidence rc 2 ($rc)" [ "$rc" = 2 ]
+n=$(wc -l <"$STATE_DIR/delegate.jsonl")
+tools/delegate list 2>/dev/null; rc=$?
+t "one word rc 2 ($rc)" [ "$rc" = 2 ]
+t "one word writes no row" [ "$(wc -l <"$STATE_DIR/delegate.jsonl")" = "$n" ]
 t usage grep -q usage <<<"$(tools/delegate 2>&1)"
 exit $fail
