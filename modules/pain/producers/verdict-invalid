@@ -13,10 +13,14 @@ c = os.environ.get("PAIN_VERDICTS_CMD") or shlex.quote(os.path.join(
 try:
     r = subprocess.run(c, shell=True, capture_output=True, text=True, timeout=float(os.environ.get("PAIN_PRODUCER_TIMEOUT", "20")))
     if r.returncode:
+        sys.stderr.write(f"verdict-invalid: source exit {r.returncode}\n")
         sys.exit(1)
     d = json.loads(r.stdout)
     for v in d["verdicts"]:
         v["pr"], v["changed"], v["looked"], v["text"]
+except subprocess.TimeoutExpired:
+    sys.stderr.write("verdict-invalid: timeout waiting for the source\n")
+    sys.exit(1)
 except (KeyError, OSError, subprocess.SubprocessError, ValueError, TypeError):
     sys.exit(1)
 print(json.dumps({"verdicts": d["verdicts"]}))
