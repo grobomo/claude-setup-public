@@ -2,10 +2,10 @@
 # The gitleaks download in the leak scan workflow must retry and
 # keep its sha256 check (#3392). Usage: [WF=path] bash this
 set -u
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 WF="${1:-.github/workflows/scan-for-leaks.yml}"
 rc=0
-L=$(grep -E 'curl .*releases|curl .*"\$U"' "$WF")
+L=$(grep -E 'curl .*(releases|-o )' "$WF")
 for o in --retry\ 3 --retry-all-errors --retry-delay\ 5; do
   case "$L" in *"$o"*) ;; *) echo "FAIL: curl line lacks $o"; rc=1;; esac
 done
