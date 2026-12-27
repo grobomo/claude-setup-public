@@ -103,6 +103,41 @@ class T(unittest.TestCase):
         facts = {r["key"]: r["fact"] for r in self.feed()}
         self.assertIn("2 times", facts["unit-backup.service"])
 
+    def unitlog(self, body):
+        """Fake journal: a shell script, the unit name is its $1."""
+        sh = self.write("unitlog.sh", body)
+        self.env["PLANNER_FEED_UNITLOG_CMD"] = "sh " + sh
+
+    def facts(self):
+        return {r["key"]: r["fact"] for r in self.feed()}
+
+    def test_unit_last_error_line(self):
+        self.unitlog('case "$1" in\n backup.service) printf "old err\\n'
+                     'newest err\\nbackup.service: Failed with result '
+                     'x\\n";;\n clock-x.service) echo "' + "z" * 300
+                     + '";;\nesac\n')
+        f = self.facts()
+        self.assertTrue(f["unit-backup.service"].endswith(
+            "2 times in 24 h; last: newest err"), f)
+        self.assertEqual(f["unit-clock-x.service"].split("last: ")[1],
+                         "z" * 200)
+
+    def test_unit_without_error_line_keeps_fact(self):
+        self.unitlog('echo "u: Failed with result y"\n')
+        f = self.facts()
+        self.assertEqual(f["unit-backup.service"],
+                         "backup.service failed 2 times in 24 h")
+        self.unitlog("exit 1\n")
+        self.assertNotIn("last:", self.facts()["unit-backup.service"])
+
+    def test_slow_journal_stays_in_deadline(self):
+        self.unitlog("sleep 30\n")
+        t0 = time.monotonic()
+        f = self.facts()
+        self.assertLess(time.monotonic() - t0, 50)
+        self.assertEqual(f["unit-backup.service"],
+                         "backup.service failed 2 times in 24 h")
+
     def test_drops_held_cards(self):
         cards = [k for k in self.keys() if k.startswith("card-")]
         self.assertEqual(cards, ["card-10", "card-19"])

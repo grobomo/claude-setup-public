@@ -18,6 +18,11 @@ Sources, each one replaceable command (env, run without a shell):
             cards are the feed's work.
   units     PLANNER_FEED_UNITS_CMD  journal lines "U: Failed with
             result" from the last 24 h -> unit-U, with a count
+  unitlog   PLANNER_FEED_UNITLOG_CMD  prints a unit's journal, the unit
+            name is added as the last argument; its newest error line
+            (not "Failed with result", cut to 200 chars) is added to
+            the unit row as "; last: LINE" (#3371). No line, a failure
+            or a timeout (UNITLOG_S each): the row keeps its count only.
   pain      PLANNER_FEED_PAIN_CMD   "would raise NAME" -> pain-NAME and
             "open case NAME" -> case-NAME
   cases     PLANNER_FEED_CASES_CMD  prints the hub CaseList JSON
@@ -54,6 +59,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 DAY = 86400
 DEADLINE_S = 50        # start-planner-run SHORT_TIMEOUT_S is 60
+UNITLOG_S = 5          # one unit's journal call (#3371)
 PAIN_BUDGET_S = 20     # run-pain-detectors PAIN_DETECT_BUDGET
 PAIN_INPUTS = "/run/pain-inputs"  # decision 0186
 START = time.monotonic()
@@ -68,6 +74,8 @@ DEFAULTS = {
     "PLAN": "cat " + os.path.join(REPO, "wiki/plans/rebuild-master-plan.md"),
     "CARDS": os.path.join(REPO, "tools/board") + " cards-json",
     "UNITS": "journalctl --user --since -24h -o cat --no-pager",
+    "UNITLOG": "journalctl --user --since -24h -o cat --no-pager -p err"
+               " -n 50 -u",
     "PAIN": os.path.join(REPO, "tools/run-pain-detectors"),
     "CASES": "",
     "CI": "gh run list --branch main --limit 50"
@@ -84,7 +92,7 @@ def default_cmd(name):
     return cmd
 
 
-def run(name):
+def run(name, cap=None, extra=()):
     cmd = os.environ.get("PLANNER_FEED_%s_CMD" % name) or default_cmd(name)
     env = dict(os.environ)
     env.setdefault("PAIN_INPUTS_DIR", PAIN_INPUTS)
@@ -93,7 +101,9 @@ def run(name):
     left = DEADLINE_S - (time.monotonic() - START)
     if left < 1:
         raise RuntimeError("no time left (%d s run cap)" % DEADLINE_S)
-    p = subprocess.run(shlex.split(cmd), capture_output=True, text=True,
+    if cap:
+        left = min(left, cap)
+    p = subprocess.run(shlex.split(cmd) + list(extra), capture_output=True, text=True,
                        timeout=left, errors="replace", cwd=REPO, env=env)
     if p.returncode:
         tail = " ".join(p.stderr.strip().splitlines()[-3:])
@@ -141,6 +151,19 @@ def src_cards(_):
     return out
 
 
+def last_error(unit):
+    """Newest error line of a unit, or None (#3371)."""
+    try:
+        lines = run("UNITLOG", UNITLOG_S, [unit]).splitlines()
+    except Exception:  # no why is better than no unit row
+        return None
+    for line in reversed(lines):
+        line = line.strip()
+        if line and "Failed with result" not in line:
+            return line[:200]
+    return None
+
+
 def src_units(_):
     n = {}
     for line in run("UNITS").splitlines():
@@ -148,8 +171,14 @@ def src_units(_):
                      line.strip())
         if m:
             n[m.group(1)] = n.get(m.group(1), 0) + 1
-    return [row("unit-" + u, "unit", "%s failed %d times in 24 h" % (u, k),
-                "journal") for u, k in sorted(n.items())]
+    out = []
+    for u, k in sorted(n.items()):
+        fact = "%s failed %d times in 24 h" % (u, k)
+        why = last_error(u)
+        if why:
+            fact += "; last: " + why
+        out.append(row("unit-" + u, "unit", fact, "journal"))
+    return out
 
 
 def src_pain(_):
