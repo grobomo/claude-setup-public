@@ -61,6 +61,9 @@ sys.path.insert(0, os.path.join(REPO, "tools"))
 from atomic_write import write_atomic  # noqa: E402
 import worker_card  # noqa: E402  #2709: the router's parent rule
 import claim_gate  # noqa: E402  #2758: kept-output dir
+import board_repo  # noqa: E402  #3457: OWNER/NAME for open-ask
+HIDE = "would hide the open question"  # tools/secretary
+ASK_MARK = re.compile(r"<!--\s*ask:[^>]*-->")
 WINDOW_S = 900  # #3348: one post per 15 min (was 30)
 # #3390: a 15-min clock tick lands a few s early (897 s), so
 # allow 60 s of slack or every second tick is a skip.
@@ -657,12 +660,55 @@ def _tick(p0, state_dir, dry, now, res):
 
 
 def post_file(p0, path):
-    """#3367: one post through the secretary; (exit code, stderr)."""
+    """#3367: one post through the secretary; (exit code, stderr).
+    #3457: refused for an open ask on the issue: repeat its marker
+    as the last line and post once more (as #786 in the reflection)."""
+    code, err = post_once(p0, path)
+    if code == 0 or HIDE not in " ".join(err.split()):
+        return code, err
+    m = open_marker(p0)
+    if not m:
+        print(f"no open ask marker found on #{p0}; not retrying")
+        return code, err
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(f"\n{m}\n")
+    return post_once(p0, path)
+
+
+def post_once(p0, path):
     post = env("PLANNER_POST_CMD", f"{REPO}/tools/secretary say")
     p = subprocess.run(shlex.split(post) + ["--as", SPEAKER, f"#{p0}",
                        "-F", path], capture_output=True, text=True,
                        timeout=SHORT_TIMEOUT_S)
     return p.returncode, p.stderr + p.stdout
+
+
+def open_marker(p0):
+    """#3457: the ask marker of the open question on #P0, or ''.
+    PLANNER_OPEN_ASK_CMD (tests) prints it; default: the secretary
+    outbox, then the newest marker in the issue comments."""
+    slug = board_repo.board_repo() or ""
+    cmd = env("PLANNER_OPEN_ASK_CMD",
+              f"{REPO}/tools/secretary open-ask {slug}#{p0}")
+    try:
+        p = subprocess.run(shlex.split(cmd), capture_output=True,
+                           text=True, timeout=SHORT_TIMEOUT_S)
+        found = ASK_MARK.findall(p.stdout) if p.returncode == 0 else []
+        if found:
+            return found[-1]
+        if os.environ.get("PLANNER_OPEN_ASK_CMD") or not slug:
+            return ""
+        p = subprocess.run(["gh", "issue", "view", str(p0), "-R", slug,
+                            "--json", "comments"], capture_output=True,
+                           text=True, timeout=SHORT_TIMEOUT_S)
+        for c in reversed(json.loads(p.stdout)["comments"]):
+            found = ASK_MARK.findall(c.get("body", ""))
+            if found:
+                return found[-1]
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError,
+            TypeError):
+        pass
+    return ""
 
 
 def refused_lines(err):
