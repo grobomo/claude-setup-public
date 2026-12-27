@@ -40,7 +40,7 @@ Sources: wiki/howto/claude-p-memory-scope-spike.md
 Sources (community opinion, not official docs): anthropics/claude-code#43392 (closed as duplicate 2026-05-08; a comment says a cross-process lock on credential writes was added in v2.1.136), anthropics/claude-code#54443 (HTTP 400 on refresh, closed not planned 2026-08-15)
 - Separate config dirs did not isolate the macOS Keychain entry. This server is Linux, where the file under the config dir is used (finding 2), so it does not apply here.
 Sources (community opinion, not official docs): anthropics/claude-code#70697 (closed as duplicate 2026-06-28)
-- Reddit: asked via broker (this worker has no Reddit access; the query is in PR #3412's body, and the router posts the summary there). Not read yet, so nothing from Reddit is claimed below.
+- Reddit (asked via broker, summaries read): r/ClaudeAI on running `claude -p` unattended in containers and token exposure to a hijacked run found no threads, so no claim rests on it. r/podman on rootless memory limits and egress allowlists had no comment on either (the summary calls this a gap in the source); only author claims and listing snippets came back, none checked by a commenter, so nothing from Reddit is used as evidence.
 
 ## Third option: one rootless podman container per claude -p run (#3412)
 
@@ -82,7 +82,7 @@ Labelled as opinion; none of these pages was opened in full, only their search s
 - Sandboxing Claude Code in CI: use a short-lived token for repo access and avoid login flows in CI. Source (community opinion): https://dev.to/claude_code_security/claude-code-in-cicd-sandboxing-strategies-that-actually-contain-the-blast-radius-150j
 - A coding-agent sandbox write-up where the sandbox only sees a placeholder token, resolved outside it. Source (community opinion): https://dev.classmethod.jp/en/articles/reona-openshell-claude-code-codex/
 - Shared bind mounts under SELinux can need relabelling in per-job containers (a GitLab runner case). Source (community opinion): https://developers.redhat.com/index.php/articles/2026/05/26/solutions-selinux-mcs-challenges-gitlab-runners
-- Stack Overflow and Server Fault: the searches returned no thread from either site for this topic, so no claim rests on them. Reddit: asked via broker (above).
+- Stack Overflow and Server Fault: the searches returned no thread from either site for this topic, so no claim rests on them. Reddit: read, no usable thread (above).
 - GitHub and web: anthropics/claude-code issues cited in the section above (#43392, #54443) are the only repo threads used; the topic search found no issue on token exposure in per-run containers.
 
 ### What this changes
