@@ -29,7 +29,10 @@ such a quote plus "(evidence N)", when the quote is word for word in
 entry N of the Evidence:/Sources: lines; the extractor never sees it, so
 it cannot reword it (#2252).
 
-Evidence entry kinds: OWNER/REPO#N (gh), a commit sha (git, in this
+Evidence entry kinds: OWNER/REPO#N (gh), an Actions run URL of a known
+repo (the failed-job log, through gh run view --log-failed, #3378; known =
+CHECK_CLAIMS_REPOS or this clone's origin; other repos use the URL rule
+below), a commit sha (git, in this
 repo), a file path or path:line (inside the repo or the state dir), an
 https URL on the allowlist (github.com, code.claude.com, docs.* hosts,
 readthedocs.io; never a private or loopback address, no redirects).
@@ -387,10 +390,32 @@ def read_file(entry):
     return None
 
 
+RUN_URL = re.compile(
+    r"https://github\.com/([\w.-]+/[\w.-]+)/actions/runs/(\d+)(?:/[\w/.-]*)?(?:[?#]\S*)?")
+
+
+def known_repos():
+    """#3378: repos whose run logs may be read through gh: the
+    CHECK_CLAIMS_REPOS list (space separated), else this clone's origin."""
+    env = os.environ.get("CHECK_CLAIMS_REPOS")
+    if env is not None:
+        return env.split()
+    r = run(["git", "-C", ROOT, "remote", "get-url", "origin"])
+    m = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?\s*$",
+                  r.stdout.decode("utf-8", "replace") if r and r.stdout else "")
+    return [m.group(1)] if m else []
+
+
 def load_evidence(entry):
     """Entry -> evidence text (str, at most 20 KB). Missing -> Refuse."""
     gh = os.environ.get("CHECK_CLAIMS_GH") or "gh"
-    if entry.startswith("https://") or entry.startswith("http://"):
+    rm = RUN_URL.fullmatch(entry)
+    if rm and rm.group(1) in known_repos():
+        # #3378: the run page is JavaScript; the failed-job log is the text.
+        r = run([gh, "run", "view", rm.group(2), "-R", rm.group(1),
+                 "--log-failed"])
+        raw = r.stdout if r and r.returncode == 0 else None
+    elif entry.startswith("https://") or entry.startswith("http://"):
         raw = fetch_url(entry)
     elif re.fullmatch(r"[\w.-]+/[\w.-]+#\d+", entry):
         repo, num = entry.split("#")

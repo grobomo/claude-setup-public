@@ -142,4 +142,26 @@ G
 chmod +x "$T/gh"
 lst "filed card gizmo" '"o/r#1914"'
 CHECK_CLAIMS_GH=$T/gh cc; check "no-comment issue: body is evidence" '[ $? -eq 0 ]'
+# #3378: an actions/runs/N URL of a known repo loads the failed-job log through gh
+cat > "$T/gh" <<'G'
+#!/bin/sh
+echo "$*" >> "$GH_LOG"
+[ "$1 $2 $4" = "run view -R" ] || exit 1
+echo "job build	step	FAILED ci line gadget"
+python3 -c 'print("pad " * 20000)'
+echo "tail line"
+G
+export GH_LOG=$T/gh.log; : > "$GH_LOG"
+export CHECK_CLAIMS_REPOS="o/r"
+lst "FAILED ci line gadget" '"https://github.com/o/r/actions/runs/123/job/9"'
+CHECK_CLAIMS_GH=$T/gh cc; check "run URL of a known repo: log is evidence, allow" '[ $? -eq 0 ] && grep -q "run view 123 -R o/r --log-failed" "$GH_LOG"'
+check "run URL: no page fetch" '! grep -q "cannot fetch\|allowlist" "$T/err"'
+check "run URL: loaded text under the 20 KB cap" '[ "$(CHECK_CLAIMS_GH=$T/gh python3 -I -c "
+import importlib.machinery as m, importlib.util as u, sys
+l = m.SourceFileLoader(\"cc\", sys.argv[1]); sp = u.spec_from_loader(\"cc\", l); mod = u.module_from_spec(sp); l.exec_module(mod)
+print(len(mod.load_evidence(\"https://github.com/o/r/actions/runs/123\")))" "$ROOT/tools/check-claims")" -le 21000 ]'
+: > "$GH_LOG"
+lst "FAILED ci line gadget" '"https://github.com/x/y/actions/runs/123"'
+CHECK_CLAIMS_GH=$T/gh cc; check "run URL of another repo: goes to fetch_url, gh not run" '! [ -s "$GH_LOG" ] && grep -q "cannot fetch\|not public\|allowlist" "$T/err"'
+unset CHECK_CLAIMS_REPOS
 echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]
