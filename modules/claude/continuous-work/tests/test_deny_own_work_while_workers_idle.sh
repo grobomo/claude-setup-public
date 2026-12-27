@@ -2,8 +2,9 @@
 # Tests deny-own-work-while-workers-idle.py (#3535): with a due
 # LOW-SUPPLY line the manager's own work is denied, feeding work is
 # allowed; delegate + pending follow-up releases; no line, a worker
-# account, headless and break-glass allow; bad state allows.
-# State lives in a temp dir (never real).
+# account, headless and break-glass allow; a failing alarm allows.
+# "Due" = what `worker-alarm show` prints (a stub here; "shown" stays
+# 0 as live, where only `check` sets it). Temp dir, never real state.
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 H=${1:-$D/deny-own-work-while-workers-idle.py}
@@ -16,9 +17,14 @@ mkdir -p "$STATE_DIR" "$IDLE_GATE_REPO/wiki" "$FOLLOWUP_DIR"
 now=$(date +%s); start=$((now - 1200))
 export IDLE_GATE_NOW=$now
 A=$STATE_DIR/worker-alarm.json
-alarm() { # shown
-  printf '{"seen":{"flow:lowsupply":{"first":%s,"shown":%s}},"ack":{}}' \
-    "$start" "$1" > "$A"; }
+S=$T/show.out
+printf '#!/bin/sh\n[ -f "%s" ] || exit 1\ncat "%s"\n' "$S" "$S" > "$T/wa"
+chmod +x "$T/wa"; export IDLE_GATE_ALARM=$T/wa
+alarm() { # 1 = show prints LOW-SUPPLY, 0 = prints no idle line
+  printf '{"seen":{"flow:lowsupply":{"first":%s,"shown":0}},"ack":{}}' \
+    "$start" > "$A"
+  if [ "$1" = 1 ]; then echo "LOW-SUPPLY: 0 startable cards (20 min)"
+  else echo "w1 HUNG: #5 no new step for 20 min"; fi > "$S"; }
 fail=0
 call() { # tool json-input -> "rc|stderr"
   local e; e=$(python3 -c 'import json,sys;print(json.dumps({"tool_name":sys.argv[1],"tool_input":json.loads(sys.argv[2])}))' "$1" "$2" \
@@ -31,7 +37,20 @@ chk() { # want tool input [grep]
 b() { python3 -c 'import json,sys;print(json.dumps({"command":sys.argv[1]}))' "$1"; }
 ED="{\"file_path\":\"$IDLE_GATE_REPO/wiki/x.md\",\"old_string\":\"a\",\"new_string\":\"b\"}"
 
-echo "== due LOW-SUPPLY: own work denied, deny names the line"
+echo "== real worker-alarm due(): shown 0, past threshold = due"
+WA=$D/../../../tools/worker-alarm
+if python3 -I - "$WA" "$now" "$start" <<'PY'
+import importlib.machinery as m, importlib.util as u, sys
+L = m.SourceFileLoader("wa", sys.argv[1])
+mod = u.module_from_spec(u.spec_from_loader("wa", L)); L.exec_module(mod)
+now, first = int(sys.argv[2]), int(sys.argv[3])
+st = {"seen": {"flow:lowsupply": {"first": first, "shown": 0}}, "ack": {}}
+a = {"flow:lowsupply": (600, "LOW-SUPPLY: 0 startable")}
+sys.exit(0 if mod.due(now, a, st, 30) else 1)
+PY
+then echo "ok   due() counts a shown-0 key"
+else echo "FAIL due() skipped a shown-0 key"; fail=1; fi
+echo "== show prints LOW-SUPPLY (shown 0): own work denied"
 alarm 1
 chk 2 Bash "$(b 'tests/harness run')" LOW-SUPPLY
 chk 2 Bash "$(b 'cd r && bash tests/test_x.sh')" LOW-SUPPLY
@@ -73,9 +92,9 @@ else echo "FAIL break-glass.log lines: $n"; fail=1; fi
 printf 'reason: x\nexpires: %s\n' $((now - 5)) > "$G"
 chk 2 Edit "$ED"   # expired flag
 rm -f "$G"
-echo "== unreadable alarm state: allowed"
-echo 'not json' > "$A"; chk 0 Edit "$ED"
-rm -f "$A"; chk 0 Edit "$ED"
-alarm 1; chmod 000 "$A"
-[ -r "$A" ] || chk 0 Edit "$ED"
+echo "== state unreadable: still denied (start = now)"
+echo 'not json' > "$A"; chk 2 Edit "$ED" LOW-SUPPLY
+echo "== worker-alarm fails or is missing: allowed"
+rm -f "$S"; chk 0 Edit "$ED"
+IDLE_GATE_ALARM=$T/nope chk 0 Edit "$ED"
 exit $fail

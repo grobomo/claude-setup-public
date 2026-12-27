@@ -1,0 +1,4 @@
+# Lesson: a hook that gates on another tool's alarm must use that tool's own "due" rule, through the same mode the live caller runs (#3535)
+Topics: shell-and-scripts workers
+
+The first version read worker-alarm.json and counted a key as due when "shown" > 0. Only `worker-alarm check` sets "shown"; the live caller runs `show`, which prints due lines but never sets it. So live, every key had shown 0 and the gate never fired, while all tests passed: the fixtures set shown 1 by hand. Fix: run `worker-alarm show` (only for calls that are own work, about 0.4 s) and keep its idle lines; take the start time ("first") from the state it saves. Check: grep who sets a field before gating on it, and add one test that calls the real tool's due() with the state the live path produces (here shown 0). Fail open when the alarm tool fails: it is a signal, not a lock.

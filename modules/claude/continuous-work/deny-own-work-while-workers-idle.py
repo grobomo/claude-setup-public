@@ -2,19 +2,19 @@
 """deny-own-work-while-workers-idle.py - Claude Code PreToolUse hook
 (Bash, Edit, Write, NotebookEdit), manager (#3535, part of #1728).
 
-Idle-first gate (decision 0248): while tools/worker-alarm has printed
-an idle line (LOW-SUPPLY, ALL IDLE, NO CARDS, LOW-BUSY) that is still
-active, the manager may not do its own work. Denied:
+Idle-first gate (decision 0250): while `tools/worker-alarm show`
+prints an idle line (LOW-SUPPLY, ALL IDLE, NO CARDS,
+LOW-BUSY), the manager may not do its own work. Denied:
   Bash: podman ..., a run of a tests/ script (tests/harness, bash
         tests/x.sh, ...), also behind wrappers (timeout, env, ...)
   Edit, Write, NotebookEdit of a file under the repo tree
 Everything else runs: tools/delegate, tools/follow-up,
 tools/secretary, tools/approve-pr, Read, gh, board commands.
 
-An idle line is "due" when STATE_DIR/worker-alarm.json (ALARM_STATE)
-has its key under "seen" with "shown" > 0: `check` printed it, and
-worker-alarm drops the key once the alarm clears. Alarm start = the
-oldest "first" of the due keys.
+An idle line is "due" when `worker-alarm show` prints it (its own
+rule: past the key's threshold, not acked; "shown" is ignored, only
+`check` sets it). It runs only for calls that are own work. Alarm
+start = the oldest "first" of those keys in ALARM_STATE.
 
 Release: the manager did the idle-first step when delegate.jsonl
 (STATE_DIR) has a row with t >= alarm start AND a follow-up record
@@ -24,15 +24,15 @@ and a due time still ahead. Then own work is allowed.
 Allowed always: a non-manager account (CLAUDE_AGENT or the login
 matches claude2..claude9: workers), a headless `claude -p` run
 (IDLE_GATE_HEADLESS 1/0 forces it, else keep-working-on-stop.py
-headless()), an unreadable alarm state, any bug (fail open).
+headless()), worker-alarm failing or hanging, any bug (fail open).
 Break-glass: flag file IDLE_GATE_FLAG (default
 STATE_DIR/break-glass-idle-gate), same format and limits as
 deny-pipeline-actions.py ("reason:" and "expires:", at most 4 h
 ahead); each allowed use adds one line to STATE_DIR/break-glass.log,
 and a log that cannot be written denies.
 
-Env (tests): STATE_DIR, ALARM_STATE, FOLLOWUP_DIR, IDLE_GATE_REPO
-(repo root, default three levels up from this file), IDLE_GATE_NOW.
+Env (tests): STATE_DIR, ALARM_STATE, IDLE_GATE_ALARM, FOLLOWUP_DIR,
+IDLE_GATE_REPO (repo root, default three levels up from this file), IDLE_GATE_NOW.
 Exit 2 = deny (stderr to Claude), 0 = allow.
 """
 import getpass
@@ -41,11 +41,13 @@ import importlib.util
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 from datetime import datetime
 
 HERE = os.path.dirname(os.path.realpath(__file__))
+IDLE_NAMES = ("LOW-SUPPLY", "ALL IDLE", "NO CARDS", "LOW-BUSY")
 IDLE = {"flow:lowsupply": "LOW-SUPPLY", "router:allidle": "ALL IDLE",
         "router:nocards": "NO CARDS"}
 EDIT_TOOLS = {"Edit", "Write", "NotebookEdit"}
@@ -57,6 +59,11 @@ def load(name):
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def repo_root():
+    return os.path.realpath(os.environ.get("IDLE_GATE_REPO") or
+                            os.path.join(HERE, "..", "..", ".."))
 
 
 def state_dir():
@@ -76,22 +83,41 @@ def headless():
     return load("keep-working-on-stop.py").headless()
 
 
-def due_idle():
-    """[(name, first)] of due idle lines; None if the state is unreadable."""
+def due_idle(now):
+    """[(name, first)] of due idle lines; None if unknown (fail open).
+
+    Due is worker-alarm's own rule (now - first >= threshold, not
+    acked), so ask it: run `worker-alarm show` (IDLE_GATE_ALARM, default
+    REPO/tools/worker-alarm) and keep its idle lines. `show` saves the
+    state, so "first" comes from ALARM_STATE afterwards. "shown" is
+    not used: only `check` sets it, and the live caller runs `show`.
+    """
+    cmd = os.environ.get("IDLE_GATE_ALARM") or os.path.join(
+        repo_root(), "tools", "worker-alarm")
+    try:
+        r = subprocess.run([cmd, "show"], capture_output=True, text=True,
+                           timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if r.returncode != 0:
+        return None
+    names = [n for ln in r.stdout.splitlines() for n in IDLE_NAMES
+             if ln.startswith(n)]
+    if not names:
+        return []
     p = os.environ.get("ALARM_STATE") or os.path.join(
         state_dir(), "worker-alarm.json")
+    firsts = {}
     try:
         with open(p, encoding="utf-8") as f:
-            seen = json.load(f)["seen"]
-        out = []
-        for k, e in seen.items():
-            name = IDLE.get(k) or ("LOW-BUSY" if k.startswith(
-                "lowbusy:fleet:") else None)
-            if name and int(e.get("shown") or 0) > 0:
-                out.append((name, int(e["first"])))
-        return out
+            for k, e in json.load(f)["seen"].items():
+                n = IDLE.get(k) or ("LOW-BUSY" if k.startswith(
+                    "lowbusy:fleet:") else None)
+                if n:
+                    firsts[n] = min(firsts.get(n, now), int(e["first"]))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return None
+        pass  # no start known: the alarm starts now
+    return [(n, firsts.get(n, now)) for n in names]
 
 
 def released(start, now):
@@ -124,8 +150,7 @@ def own_work(tool, ti):
     """What own work the call is, or None."""
     if tool in EDIT_TOOLS:
         p = ti.get("file_path") or ti.get("notebook_path") or ""
-        repo = os.path.realpath(os.environ.get("IDLE_GATE_REPO") or
-                                os.path.join(HERE, "..", "..", ".."))
+        repo = repo_root()
         full = os.path.realpath(p) if p else ""
         if full == repo or full.startswith(repo + os.sep):
             return f"{tool} of {p}"
@@ -154,7 +179,7 @@ def decide(tool, ti, now):
     work = own_work(tool, ti)
     if work is None:
         return 0, ""
-    lines = due_idle()
+    lines = due_idle(now)
     if not lines:  # none due, or unreadable state: allow
         return 0, ""
     start = min(f for _, f in lines)

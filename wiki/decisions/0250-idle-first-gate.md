@@ -13,7 +13,7 @@ The user's first priority for the manager is "keep every worker busy" (global ru
 3. Deny only own work (tests, podman, edits under the repo) and allow the feeding tools (tools/delegate, tools/follow-up, tools/secretary, tools/approve-pr, Read). Release once a delegate row newer than the alarm start and a follow-up still ahead exist.
 
 ## Choice
-Option 3: modules/claude/continuous-work/deny-own-work-while-workers-idle.py, PreToolUse on Bash, Edit, Write and NotebookEdit. Due = the idle key in worker-alarm.json "seen" with shown > 0. Workers, headless runs and an unreadable state are allowed (fail open, like require-task-line.py: a bug must never stop the manager). Break-glass uses the format of deny-pipeline-actions.py with its own flag file, logged to break-glass.log.
+Option 3: modules/claude/continuous-work/deny-own-work-while-workers-idle.py, PreToolUse on Bash, Edit, Write and NotebookEdit. Due = what `tools/worker-alarm show` prints (its own rule: now - first >= threshold, not acked; "shown" is not used, only `check` sets it and the live caller runs `show`). It runs only for calls that are own work. Workers, headless runs and a failing worker-alarm are allowed (fail open, like require-task-line.py: a bug must never stop the manager). Break-glass uses the format of deny-pipeline-actions.py with its own flag file, logged to break-glass.log.
 
 ## Why
 - Feeding workers is what clears the alarm; the gate never blocks that path.
