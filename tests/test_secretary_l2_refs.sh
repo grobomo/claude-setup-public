@@ -8,7 +8,7 @@ fail=0
 ok() { echo "ok: $1"; }
 no() { echo "FAIL: $1"; fail=1; }
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-# collect/relay and L1 stubs are Python: the wrapper runs them with python3 -I
+# collect/relay and L2 stubs are Python: the wrapper runs them with python3 -I
 sec() { printf 'import sys\nprint(sys.argv[1] == "collect" and "%s" or "relay: sent 0, failed 0")\n' "$1" > "$T/sec"; }
 sec "o/r: queued 2 (#7 new issue, #9 new issue)"
 printf 'import sys\nsys.exit(1 if sys.argv[1] == "capped" else 0)\n' > "$T/l1"

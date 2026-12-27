@@ -112,12 +112,12 @@ if [ -n "$L1" ] && [ "$cok" = 1 ]; then
   refs="$(cat "$SAVED" 2>/dev/null)
 $refs"
   if "${SYSTEMCTL:-systemctl}" --user -q is-active secretary-l2.service 2>/dev/null; then
-    printf '%s\n' "$refs" | grep . | sort -u > "$SAVED.tmp" && mv "$SAVED.tmp" "$SAVED"
+    printf '%s\n' "$refs" | grep . | awk '!s[$0]++' > "$SAVED.tmp" && mv "$SAVED.tmp" "$SAVED"
   else
     # #421: issues Claude itself opened (collect skips them): "pending".
     refs="$refs
 $(timeout 120 python3 -I "$L1" pending 2>/dev/null)"
-    refs=$(printf '%s\n' "$refs" | grep . | sort -u)
+    refs=$(printf '%s\n' "$refs" | grep . | awk '!s[$0]++')
     if [ -n "$refs" ]; then
       cur="start L2"
       # shellcheck disable=SC2086
