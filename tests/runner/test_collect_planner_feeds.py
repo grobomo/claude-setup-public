@@ -138,6 +138,27 @@ class T(unittest.TestCase):
         self.assertEqual(f["unit-backup.service"],
                          "backup.service failed 2 times in 24 h")
 
+    def test_slow_units_and_pain_leave_time_for_ci_titles(self):
+        """#3381: 12 failed units, a 30 s journal and a 30 s pain pass
+        still leave time for ci and titles under the 50 s deadline."""
+        units = "".join("u%02d.service: Failed with result 'x'.\n" % i
+                        for i in range(12))
+        self.env["PLANNER_FEED_UNITS_CMD"] = "cat " + self.write("U12", units)
+        self.unitlog("sleep 30\n")
+        self.env["PLANNER_FEED_PAIN_CMD"] = "sleep 30"
+        self.titles([{"title": "Fix unit-u03.service", "createdAt": iso(2)}])
+        t0 = time.monotonic()
+        rows = self.feed()
+        self.assertLess(time.monotonic() - t0, 50)
+        keys = [r["key"] for r in rows]
+        pain = [r["fact"] for r in rows if r["key"] == "feed-error-pain"]
+        self.assertIn("Timeout", "".join(pain))  # cut at PAIN_S, not 30 s
+        self.assertIn("ci-tests", keys)
+        self.assertNotIn("unit-u03.service", keys)
+        self.assertIn("unit-u04.service", keys)
+        self.assertNotIn("feed-error-ci", keys)
+        self.assertNotIn("feed-error-titles", keys)
+
     def test_drops_held_cards(self):
         cards = [k for k in self.keys() if k.startswith("card-")]
         self.assertEqual(cards, ["card-10", "card-19"])
