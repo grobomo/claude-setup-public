@@ -11,7 +11,8 @@
 # exported as CLAUDE_CODE_OAUTH_TOKEN by one ~/.bash_profile line.
 # Env (tests): CLAUDE (default claude), LOGIN_HOME (default the
 # user's home from getent), LOGIN_CHECK (1 = run a
-# one-call `claude -p` check, default 1).
+# one-call `claude -p` check, default 1), LOGIN_WAIT_S (seconds to
+# wait for the code, default 600; then exit 1, nothing saved).
 set -eu
 umask 077
 CLAUDE=${CLAUDE:-claude}
@@ -21,7 +22,10 @@ D=$H/.config/claude-setup
 F=$D/claude-oauth-token
 mkdir -p "$D"; chmod 700 "$D"
 RAW=$(mktemp "$D/.setup-token.XXXXXX")
-trap 'rm -f "$RAW"' EXIT INT TERM
+WAIT=${LOGIN_WAIT_S:-600}
+case $WAIT in ''|*[!0-9]*) echo "bad LOGIN_WAIT_S" >&2; exit 2;; esac
+RCF=$(mktemp "$D/.rc.XXXXXX")
+trap 'rm -f "$RAW" "$RCF"' EXIT INT TERM
 command -v "$CLAUDE" >/dev/null 2>&1 ||
   { echo "claude not found" >&2; exit 2; }
 
@@ -34,8 +38,9 @@ echo
 # Quote CLAUDE for the inner shell.
 QC=$(printf "'%s'" "$(printf '%s' "$CLAUDE" | sed "s/'/'\\\\''/g")")
 set +e
-script -qfec "stty cols 1000 rows 50 2>/dev/null; exec $QC setup-token" \
-  /dev/null | tee "$RAW" | python3 -Iu -c '
+{ timeout --foreground -k 2 "$WAIT" script -qfec \
+  "stty cols 1000 rows 50 2>/dev/null; exec $QC setup-token" /dev/null
+  echo $? >"$RCF"; } | tee "$RAW" | python3 -Iu -c '
 import re, sys
 CSI = re.compile(rb"\x1b\[[0-9;?]*([A-Za-z])")
 OSC = re.compile(rb"\x1b\][^\x07\x1b]*(\x07|\x1b\\)")
@@ -65,6 +70,11 @@ set -e
 TOKEN=$(sed 's/\x1b\[[0-9;?]*[A-Za-z]//g' "$RAW" |
   grep -o 'sk-ant-oat[A-Za-z0-9_-]*' | tail -n 1 || true)
 rm -f "$RAW"
+if [ -z "$TOKEN" ] && case $(cat "$RCF") in 124|137) true;; *) false;; esac; then
+  echo >&2  # script(1) leaves no newline
+  echo "No code pasted in $WAIT s; nothing saved." >&2
+  exit 1
+fi
 if [ -z "$TOKEN" ]; then
   echo "No token received (setup-token exit $rc); nothing saved." >&2
   exit 1
