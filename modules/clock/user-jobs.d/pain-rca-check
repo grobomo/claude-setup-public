@@ -1,0 +1,31 @@
+#!/bin/bash
+# Clock user job (#3516, part of #1728): hand each pain case fingerprint seen in
+# the last 7 days to rca_card.check, so 3 cases of one fingerprint get one RCA card.
+# Dry run unless PAIN_RCA_CARD=1 (hub message only); rca_card keeps it once per 7 days.
+# Hub down or no token: one stderr line, exit 0 (README). BOARD names the board tool.
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../../.." && pwd)
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+export PAIN_ROOT=$root
+exec /usr/bin/python3 -I - <<'PY'
+import os, sys, time
+root = os.environ["PAIN_ROOT"]
+sys.path[:0] = [os.path.join(root, "modules", "pain"), os.path.join(root, "modules", "hub")]
+import client_env, rca_card, responder
+
+sock = client_env.socket_path()
+try:
+    responder._TOKEN[:] = [client_env.token()]
+    call = lambda m, p, b=None: responder.call(sock, m, p, b)
+    now = call("GET", "/time")[1]["now"]
+    cases = call("GET", "/cases")[1]["cases"]
+    fps = sorted({c["fingerprint"] for c in cases
+                  if c.get("fingerprint") and c["opened_at"] >= now - rca_card.WINDOW})
+    res = {}
+    for fp in fps:
+        r = rca_card.check(call, fp, now=now)
+        res[r] = res.get(r, 0) + 1
+    print("pain-rca-check: %d fingerprints, %s" % (len(fps), res or "nothing to do"))
+except (OSError, client_env.ClientEnvError, KeyError, ValueError) as e:
+    print("pain-rca-check: skipped: %s" % e, file=sys.stderr)
+PY
