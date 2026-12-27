@@ -14,7 +14,7 @@ if [ "\$1" = -p ]; then
   [ "\$CLAUDE_CODE_OAUTH_TOKEN" = "$TOK" ] && echo ok && exit 0
   exit 3
 fi
-[ "\$FAKE_HANG" = 1 ] && { echo 'https://claude.example/h'; while :; do sleep 1; done; }
+[ "\$FAKE_HANG" = 1 ] && { echo 'https://claude.example/h'; echo \$\$ > "$T/pid"; while :; do sleep 1; done; }
 [ "\$FAKE_NOTOKEN" = 1 ] && { echo nope; exit 1; }
 printf '\033[2K\033[1GWelcome \033[1mClaude\033[0m\r\n'
 printf 'Browser did not open? Use: '
@@ -74,4 +74,18 @@ ok W2 'grep -q "^No code pasted in" "$T/out"'
 ok W3 '[ ! -e "$F" ] && [ -z "$(ls -A "$T/h/.config/claude-setup")" ]'
 ok W4 '! pgrep -f "$T/claude" >/dev/null'
 ok W5 'grep -q "LOGIN_WAIT_S:-600" "$S"'
+# the setup-token child is gone after the timeout (--foreground does
+# not kill it; script closing the pty does, SIGHUP)
+ok W6 '[ -s "$T/pid" ] && ! kill -0 "$(cat "$T/pid")" 2>/dev/null'
+# under a real pty (script -qec): the tty read path, as in gsu
+rm -f "$F"; rm -rf "$T/h"; mkdir "$T/h"
+(sleep 3; echo pty-code) | LOGIN_HOME=$T/h CLAUDE=$T/claude \
+  timeout -k 2 60 script -qec "sh $S" /dev/null >"$T/out" 2>&1; rc=$?
+ok P1 '[ $rc -eq 0 ] && [ "$(cat "$F")" = "$TOK" ]'
+ok P2 'grep -q "CODE pty-code" "$T/code"'
+ok P3 '! grep -q "FAKEtoken" "$T/out"'
+rm -f "$F"
+(sleep 8) | FAKE_HANG=1 LOGIN_WAIT_S=3 LOGIN_HOME=$T/h CLAUDE=$T/claude \
+  timeout -k 2 60 script -qec "sh $S" /dev/null >"$T/out" 2>&1
+ok P4 'grep -q "No code pasted in" "$T/out" && [ ! -e "$F" ]'
 echo "passed $p, failed $f"; [ $f -eq 0 ]
