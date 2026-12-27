@@ -2394,14 +2394,28 @@ def twin_paths(body):
     return set(TWIN_PATH_RE.findall(body or ""))
 
 
-def likely_twin(a, b):
+TWIN_CROWD = 5  # #3463: a path named by this many open cards is not twin evidence
+
+
+def crowded_paths(rows):
+    """#3463: paths that TWIN_CROWD or more open cards name (tools/run-mutation,
+    wiki/ux-principles.md): sharing one says nothing about twin work.
+    Per card the same path set as twin_shared_paths: Files line, else text."""
+    n = {}
+    for r in rows:
+        for p in (planned_paths(r.get("body")) or twin_paths(r.get("body"))):
+            n[p] = n.get(p, 0) + 1
+    return {p for p, c in n.items() if c >= TWIN_CROWD}
+
+
+def likely_twin(a, b, crowded=()):
     """#1641: a, b = (title, body). Twins: a shared file path (tools/...,
     modules/..., tests/...) named in both bodies AND >= 2 shared key
     title terms. Title wording alone is too weak (#1591/#1606/#1628 scored
     0.73/0.61/0.57 on the lint ratio). Planned siblings never match."""
     if sibling_titles(a[0] or "", b[0] or ""):
         return False
-    return bool(twin_shared_paths(a[1], b[1])) and len(twin_terms(a[0]) & twin_terms(b[0])) >= 2
+    return bool(twin_shared_paths(a[1], b[1]) - set(crowded)) and len(twin_terms(a[0]) & twin_terms(b[0])) >= 2
 
 
 def planned_paths(body):
@@ -2447,10 +2461,11 @@ def find_twin(repo, title, body):
     except (SystemExit, ValueError):
         print("board: twin check skipped (gh read failed)", file=sys.stderr)
         return None
+    crowded = crowded_paths(rows)  # #3463
     for r in rows:
         if names_card(r["number"], title, body):
             continue
-        if likely_twin((title, body), (r.get("title"), r.get("body"))):
+        if likely_twin((title, body), (r.get("title"), r.get("body")), crowded):
             return r["number"], r.get("title")
     return None
 
@@ -2541,6 +2556,7 @@ def lint(b, days=None, now=None):
         rows = {r["number"]: r for r in open_issue_rows(b.c["REPO"])}
     except (SystemExit, ValueError):
         rows = {}
+    crowded = crowded_paths(rows.values())  # #3463
     nums = sorted(i["content"]["number"] for i in cards if i["content"]["number"] in rows)
     for x, n1 in enumerate(nums):
         for n2 in nums[x + 1:]:
@@ -2549,7 +2565,7 @@ def lint(b, days=None, now=None):
             r1, r2 = rows[n1], rows[n2]
             if names_card(n1, r2["title"], r2["body"]) or names_card(n2, r1["title"], r1["body"]):
                 continue
-            if likely_twin((r1["title"], r1["body"]), (r2["title"], r2["body"])):
+            if likely_twin((r1["title"], r1["body"]), (r2["title"], r2["body"]), crowded):
                 out.append(f"#{n1} and #{n2} look like twins (same file, same key terms): "
                            f"{r1['title']!r} / {r2['title']!r}")
     out += p0_label_gaps(every, b.c["REPO"])  # #2310
