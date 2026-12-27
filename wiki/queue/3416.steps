@@ -1,0 +1,17 @@
+# Pain scorer install (card #3416, part of #1728): pin the root installer, the six scorer drafts it copies, and the code the two services run (tick.py and the six modules it imports from its own folder, and report-reader.py) into /opt/claude-setup (root-owned), then run the installer. It installs the sysusers and tmpfiles files, the scorer service and timer and the report reader service, and creates the user and state dir. It does not enable or start pain-scorer.timer (a later card does). Check: the installer prints 'Done: pain-scorer drafts installed (unit and timer not enabled)'. Undo: remove the installed files under /etc/sysusers.d, /etc/tmpfiles.d and /etc/systemd/system.
+gsu-file modules/pain/install-pain-scorer.sh /opt/claude-setup/modules/pain/install-pain-scorer.sh f8b91192a7aa9c9e5d7bdec68c539c5d2cdab8161bf41d103f1d1a48f7a4f568
+gsu-file modules/pain/scorer/pain-scorer.sysusers.conf /opt/claude-setup/modules/pain/scorer/pain-scorer.sysusers.conf 32f99483ec804d8eff1bc797bd66b3ae0abf549f842bcf523b2108349c8854b8
+gsu-file modules/pain/scorer/pain-scorer.tmpfiles.conf /opt/claude-setup/modules/pain/scorer/pain-scorer.tmpfiles.conf 5a212d8aae39a82b9f249d5d66bac0f8ffbcfd7ee907cbc828485a375b50adb8
+gsu-file modules/pain/scorer/pain-scorer.service /opt/claude-setup/modules/pain/scorer/pain-scorer.service 6e64ded9bb3224604e1ae399cd4df70aba091b7f75327984e0da32471db54148
+gsu-file modules/pain/scorer/pain-scorer.timer /opt/claude-setup/modules/pain/scorer/pain-scorer.timer 98015dfdf7f662fe2c6106f007a0a2734de17728aa2c96e8387ea001a6c57e4a
+gsu-file modules/pain/scorer/pain-report.sysusers.conf /opt/claude-setup/modules/pain/scorer/pain-report.sysusers.conf a8af777853f0bf7ff021ae607242c600ee7e4cc9d60554cbb48112d22c4dd6f3
+gsu-file modules/pain/scorer/pain-report-reader.service /opt/claude-setup/modules/pain/scorer/pain-report-reader.service ace008ae6a27e8627c14b6d3265a90c7e44648fcd6a8dc5567eaa05c332ed2c9
+gsu-file modules/pain/scorer/tick.py /opt/claude-setup/modules/pain/scorer/tick.py 46d8b950c730a5fe4114a12075a8730118c3d4ae9c505fa586f63b698994c579
+gsu-file modules/pain/scorer/count_github.py /opt/claude-setup/modules/pain/scorer/count_github.py 5c90427ce437bdbb987e8dd53a379fdd2c61c89129b72eba1af41a06f45f0440
+gsu-file modules/pain/scorer/heldout_import.py /opt/claude-setup/modules/pain/scorer/heldout_import.py e77e1c547eeacffdaca720970fa02962a1c02c1fccf4448c2891a70b5aee34a2
+gsu-file modules/pain/scorer/heldout_leak.py /opt/claude-setup/modules/pain/scorer/heldout_leak.py 012a1a6e5b483913dd82ce78501e76bc289bb72b8ad06fc0cdf87443df54ea82
+gsu-file modules/pain/scorer/pain_chain.py /opt/claude-setup/modules/pain/scorer/pain_chain.py 8966fd41ca533c1e9bb5e433ebd152f2d37655f06e1df32109045fd01269d139
+gsu-file modules/pain/scorer/split_scores.py /opt/claude-setup/modules/pain/scorer/split_scores.py d4398fa578355c4d9d37ffa581eed76f0cb9663d0a6e737b6e117273d7a46c10
+gsu-file modules/pain/scorer/canary_scan.py /opt/claude-setup/modules/pain/scorer/canary_scan.py bff08a47026c6d3bd060b7bf3d9a76bcbd3d15d5c01267f8e6798b9ac57a4fef
+gsu-file modules/pain/scorer/report-reader.py /opt/claude-setup/modules/pain/scorer/report-reader.py 321579a4214164025f8fe340557a0a145f34b8f693f4568cc8b39c5a7cb93171
+/opt/claude-setup/modules/pain/install-pain-scorer.sh
