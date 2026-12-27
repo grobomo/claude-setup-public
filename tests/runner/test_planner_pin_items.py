@@ -73,13 +73,17 @@ class PinItems(unittest.TestCase):
     def test_startable_pin_card_gives_no_item(self):
         out = self.tick([card(20, ["worker-ok"], "Now"),
                          card(30, ["worker-ok", "pin-of-20"]),
-                         card(31, ["p0-of-1728"]), card(32, ["p0-of-1728"])])
+                         card(31, ["p0-of-1728"]), card(32, ["p0-of-1728"]),
+                         card(33, ["p0-of-1728"]), card(34, ["p0-of-1728"]),
+                         card(35, ["p0-of-1728"])])
         self.assertNotIn("pin-of-20)", out)
         self.assertIn("not starved", out)
 
     def test_not_starved_posts_only_the_pin_item(self):
         out = self.tick([card(20, ["worker-ok"], "Now"),
-                         card(31, ["p0-of-1728"]), card(32, ["p0-of-1728"])])
+                         card(31, ["p0-of-1728"]), card(32, ["p0-of-1728"]),
+                         card(33, ["p0-of-1728"]), card(34, ["p0-of-1728"]),
+                         card(35, ["p0-of-1728"])])
         self.assertEqual(out.count("(pin-of-20)"), 1, out)
         self.assertNotIn("second thing", out)
 
