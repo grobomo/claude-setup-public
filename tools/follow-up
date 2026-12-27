@@ -1,6 +1,6 @@
 #!/bin/bash
 # follow-up add|list|due: check an announced fix after a delay (#3522, part of #1728).
-#   follow-up add --card N --claim TEXT --check CMD --due ISO_UTC
+#   follow-up add --card N --claim TEXT --check CMD --due ISO_UTC [--sha SHA]
 #   follow-up list
 #   follow-up due     run each due, unposted check; post one line on the card
 # Records: $FOLLOWUP_DIR (default $STATE_DIR/follow-up) /fu-*.rec, one
@@ -25,9 +25,9 @@ field() { sed -n "s/^$2=//p" "$1" | head -1; }
 cmd=${1:-}; [ $# -ge 1 ] && shift
 case $cmd in
 add)
-  card='' claim='' check='' due=''
+  card='' claim='' check='' due='' sha=''
   while [ $# -ge 2 ]; do case $1 in
-    --card) card=$2;; --claim) claim=$2;; --check) check=$2;; --due) due=$2;; *) usage;; esac; shift 2; done
+    --card) card=$2;; --claim) claim=$2;; --check) check=$2;; --due) due=$2;; --sha) sha=$2;; *) usage;; esac; shift 2; done
   [ $# = 0 ] && [ -n "$card" ] && [ -n "$claim" ] && [ -n "$check" ] && [ -n "$due" ] || usage
   case $card in *[!0-9]*) echo "follow-up: --card must be a number" >&2; exit 2;; esac
   case "$claim$check" in *$'\n'*) echo "follow-up: one line only" >&2; exit 2;; esac
@@ -35,6 +35,8 @@ add)
   mkdir -p "$D" || exit 2
   f=$(mktemp "$D/fu-XXXXXX.rec") || exit 2
   printf 'card=%s\nclaim=%s\ncheck=%s\ndue=%s\nposted=0\n' "$card" "$claim" "$check" "$due" >"$f"
+  # #3564: the sha of the fix the claim is about; the claim gate checks it
+  [ -z "$sha" ] || printf 'sha=%s\n' "$sha" >>"$f"
   echo "$f";;
 list)
   for f in "$D"/fu-*.rec; do [ -f "$f" ] || continue

@@ -36,6 +36,13 @@ TRIGGERS = re.compile(
 # from its heading line to the next "## " heading or the end.
 HOWTO = re.compile(r"(?ims)^[ \t#*_]*how to test\b.*?(?=^##[ \t]|\Z)")
 SECTION = re.compile(r"(?im)^[ \t>*_-]*(evidence|sources)\s*:[ \t*_]*(.*)$")
+# #3564: a time promise in a manager post. Needs a fu- record (follow-up).
+TIME_PROMISE = re.compile(
+    r"\bETA\b|\bby\s+\d{1,2}:\d{2}\b|\bwithin\s+(?:about\s+)?\d+\s*"
+    r"(?:min(?:ute)?s?|h(?:ours?)?)\b|\b(?:should|will)\s+start\b", re.I)
+FU_ID = re.compile(r"\bfu-[A-Za-z0-9]+\b")
+# Posters that are a manager voice: no --as (plain "secretary say"/"done").
+MANAGER_POSTERS = {"secretary say", "secretary done"}
 # Machine voices post fixed text; they are exempt (listed in
 # tests/claim-gate-posters.txt with the reason).
 EXEMPT_POSTERS = {"secretary say --as router", "secretary say --as service"}
@@ -85,6 +92,85 @@ def break_glass(poster):
     except (OSError, ValueError, UnicodeDecodeError):
         return False
     return True
+
+
+def _field(path, key):
+    try:
+        for ln in open(path, encoding="utf-8", errors="replace"):
+            if ln.startswith(key + "="):
+                return ln.rstrip("\n").split("=", 1)[1]
+    except OSError:
+        pass
+    return ""
+
+
+def _out(cmd, cwd=None):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=30, cwd=cwd)
+        return r.returncode, r.stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return 99, ""
+
+
+def _epoch(iso):
+    try:
+        d = datetime.fromisoformat(iso.strip().replace("Z", "+00:00").replace(" ", "T"))
+    except ValueError:
+        return None
+    return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).timestamp()
+
+
+def promise_problems(text):
+    """#3564: a manager post that promises a time must name a fu- record
+    whose sha is on origin/main, is in the deploy log, and whose due time
+    is after the next follow-up timer run. [] = fine."""
+    body = re.sub(r"(?s)<!--.*?-->", " ", text)
+    body = HOWTO.sub(" ", body)
+    m = TIME_PROMISE.search(body)
+    if not m:
+        return []
+    what = "time promise %r" % m.group(0)
+    ids = sorted(set(FU_ID.findall(body)))
+    if not ids:
+        return [what + " but no fu- record named (run tools/follow-up add"
+                " --sha SHA, then name the fu- id)"]
+    fdir = os.environ.get("FOLLOWUP_DIR") or os.path.join(state_dir(), "follow-up")
+    root = os.environ.get("CLAIM_GATE_GIT_DIR") or os.path.dirname(HERE)
+    git = os.environ.get("CLAIM_GATE_GIT", "git")
+    probs = []
+    for fu in ids:
+        rec = os.path.join(fdir, fu + ".rec")
+        if not os.path.isfile(rec):
+            probs.append(f"{fu}: record not found")
+            continue
+        sha = _field(rec, "sha")
+        if not re.fullmatch(r"[0-9a-f]{7,40}", sha):
+            probs.append(f"{fu}: record has no sha")
+            continue
+        if _run([git, "merge-base", "--is-ancestor", sha, "origin/main"], cwd=root) != 0:
+            probs.append(f"{fu}: sha {sha} is not on origin/main")
+            continue
+        try:
+            dl = open(os.path.join(state_dir(), "deploy-main.log"), errors="replace").read()
+        except OSError:
+            dl = ""
+        if not re.search(r"deployed \S+ -> " + re.escape(sha[:7]), dl):
+            probs.append(f"{fu}: sha {sha} not in the deploy log (not deployed)")
+            continue
+        due = _epoch(_field(rec, "due"))
+        tcmd = os.environ.get("CLAIM_GATE_TIMERS_CMD") or \
+            "systemctl --user list-timers --all --no-legend --no-pager"
+        _, tout = _out(["bash", "-c", tcmd])
+        nxt = [_epoch(t) for ln in tout.splitlines() if "follow-up" in ln
+               for t in re.findall(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", ln)[:1]]
+        nxt = [t for t in nxt if t]
+        if due is None:
+            probs.append(f"{fu}: bad due time")
+        elif not nxt:
+            probs.append(f"{fu}: no follow-up timer found in list-timers")
+        elif due <= min(nxt):
+            probs.append(f"{fu}: due time is not after the next follow-up timer run")
+    return [f"{what}: {p}" for p in probs]
 
 
 def split(text):
@@ -163,6 +249,10 @@ def check(text, poster):
     if poster in EXEMPT_POSTERS:
         log("exempt", poster=poster)
         return []
+    if poster in MANAGER_POSTERS:
+        pp = promise_problems(text)
+        if pp:
+            return [] if break_glass(poster) else pp
     body, entries = split(text)
     body = re.sub(r"(?s)<!--.*?-->", " ", body)  # ask buttons are not claims
     body = HOWTO.sub(" ", body)  # #1646: test steps are instructions
