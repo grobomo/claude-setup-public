@@ -6,8 +6,9 @@ check(post, case, row, sensor_dir): case is in state `verifying`.
 - Cleared -> the case is closed. Not cleared (non-zero, missing, timeout) ->
   state `diagnosing` (step 5 takes it). Only the sensor decides, never the
   runbook's exit code.
-- No sensor for the kind (null): the case stays `verifying`; the real sensors
-  read live data and come with Phase 4/5.
+- No sensor for the kind (null, or a kind not in the catalog): check() says
+  `waiting`; quiet_close() closes the case once last_ts (else opened_at) is
+  older than PAIN_QUIET_CLOSE_S (#3510). A repeat moves last_ts, so it stays.
 post(path, body) -> (status, json); the responder passes its hub client.
 
 Inputs (#2300, Phase 3 step 5, ADR 0185): with an inputs dir (env PAIN_INPUTS_DIR)
@@ -26,6 +27,9 @@ import os, re, subprocess, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SENSOR_TIMEOUT = 60
+# Quiet close (#3510): a verifying case of a kind with no sensor is closed once
+# it has had no repeat for this long (seconds). Under 3600 on purpose.
+PAIN_QUIET_CLOSE_S = int(os.environ.get("PAIN_QUIET_CLOSE_S") or 1800)
 
 # sensor -> [(env var, file name in the inputs dir, max age in seconds)].
 # Matches "Inputs" in wiki/plans/rebuild-phase-3-sensor-inputs.md; the file
@@ -143,3 +147,16 @@ def check(post, case, row, sensor_dir=None):
         return "closed"
     st, _ = post("/cases/%s/state" % case["id"], {"state": "diagnosing", "expect": "verifying"})
     return "diagnosing" if st == 200 else "skip"
+
+
+def quiet_close(post, case, row, now=None):
+    """Close a verifying case of a kind with no sensor once it is quiet (#3510).
+    Returns closed, waiting (not quiet yet, or the kind has a sensor) or skip."""
+    if case.get("state") != "verifying" or (row or {}).get("sensor") is not None:
+        return "waiting"
+    last = case.get("last_ts") or case.get("opened_at") or 0
+    if (time.time() if now is None else now) - last < PAIN_QUIET_CLOSE_S:
+        return "waiting"
+    st, _ = post("/cases/%s/close" % case["id"],
+                 {"resolution": "no repeat for %d s (quiet window), kind has no sensor" % PAIN_QUIET_CLOSE_S})
+    return "closed" if st == 200 else "skip"

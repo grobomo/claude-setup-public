@@ -9,7 +9,7 @@ STUB = os.path.join(ROOT, "modules", "hub", "stub", "hub-stub.py")
 PAIN = os.path.join(ROOT, "modules", "pain")
 sys.path.insert(0, os.path.join(ROOT, "tests", "harness"))
 sys.path.insert(0, PAIN)
-import hubclient, responder  # noqa: E402
+import hubclient, responder, verify  # noqa: E402
 os.environ.setdefault("HUB_AGENT_TOKEN", "pain.responder")  # test hub token (#1992)
 
 CAT = json.load(open(os.path.join(PAIN, "catalog.json")))
@@ -198,6 +198,46 @@ class Verify(Base):
 
     def test_kind_without_sensor_waits_in_verifying(self):
         self.assertEqual(self.state_after_scan(0, sensor=None), "verifying")
+
+    def quiet_scan(self, sensor, kind="state_mismatch", age=0, cat=True):
+        """Case in verifying; the scan clock is `age` s after its last_ts."""
+        self.setup_fake(0)
+        self.raise_(kind=kind)
+        cp = self.catalog(sensor)
+        r = self.resp(catalog=cp, runbook_dir=self.rb)
+        r.scan()
+        c = self.cases()[0]
+        self.assertEqual(c["state"], "verifying" if sensor is None else "closed")
+        if sensor is not None:
+            return c
+        if not cat:
+            r.cat["kinds"].pop(kind, None)
+        r.clock = lambda: (c.get("last_ts") or c["opened_at"]) + age
+        r.scan()
+        return self.cases()[0]
+
+    def test_quiet_sensorless_case_is_closed_naming_the_window(self):
+        c = self.quiet_scan(None, age=verify.PAIN_QUIET_CLOSE_S + 1)
+        self.assertEqual(c["state"], "closed")
+        evs = self.hub("GET", "/events?after=0")[1]["events"]
+        self.assertIn("quiet window", json.dumps([e for e in evs if "resolution" in json.dumps(e)]))
+
+    def test_quiet_case_of_kind_not_in_catalog_is_closed(self):
+        c = self.quiet_scan(None, age=verify.PAIN_QUIET_CLOSE_S + 1, cat=False)
+        self.assertEqual(c["state"], "closed")
+
+    def test_sensorless_case_with_a_recent_last_ts_stays_verifying(self):
+        c = self.quiet_scan(None, age=verify.PAIN_QUIET_CLOSE_S - 60)
+        self.assertEqual(c["state"], "verifying")
+
+    def test_quiet_path_never_closes_a_kind_with_a_sensor(self):
+        row = {"sensor": "fake-sensor"}
+        post = lambda path, body: self.fail("closed")
+        case = {"id": "c1", "state": "verifying", "last_ts": 0}
+        self.assertEqual(verify.quiet_close(post, case, row, now=10 ** 9), "waiting")
+
+    def test_quiet_default_is_under_an_hour(self):
+        self.assertLess(verify.PAIN_QUIET_CLOSE_S, 3600)
 
     def test_runbook_outside_allowlist_is_refused(self):
         self.setup_fake(0)

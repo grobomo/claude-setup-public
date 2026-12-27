@@ -17,7 +17,7 @@ Plain code, not an LLM (plan: wiki/plans/rebuild-phase-3.md, "Responder").
 - Resume: a case in `runbook` (its responder died) runs the runbook again
   (runbooks are idempotent, step 4) and moves on. No state of its own: on start
   it reads GET /cases, then follows GET /events.
-- After the runbook: state `verifying`, then verify.py runs the kind's sensor: cleared closes the case, not cleared makes it `diagnosing`. A runbook not in allowlist.txt is never run (case to `diagnosing`, signal runbook_denied to the self-pain spool).
+- After the runbook: state `verifying`, then verify.py runs the kind's sensor: cleared closes the case, not cleared makes it `diagnosing`. A verifying case of a kind with no sensor is closed by the next scan once last_ts (else opened_at) is older than PAIN_QUIET_CLOSE_S (default 1800, #3510). A runbook not in allowlist.txt is never run (case to `diagnosing`, signal runbook_denied to the self-pain spool).
 - Heartbeat: a task "pain.responder.heartbeat" per responder name, leased with
   HB_TTL and renewed every HB_TTL/2. stale_responders() lists names whose lease
   expired (the Phase 2 clock reads it; until then the test scenario does).
@@ -83,7 +83,8 @@ def stale_responders(sock):
 
 
 class Responder:
-    def __init__(self, sock, name="r1", catalog=None, runbook_dir=None, allowlist=None):
+    def __init__(self, sock, name="r1", catalog=None, runbook_dir=None, allowlist=None, clock=time.time):
+        self.clock = clock
         self.sock, self.name = sock, name
         with open(catalog or os.path.join(HERE, "catalog.json")) as f:
             self.cat = json.load(f)
@@ -141,6 +142,10 @@ class Responder:
         """One case. Returns what happened: self, skip, busy, done."""
         if (case.get("source") or "").startswith(TOKEN):
             return "self"
+        if case["state"] == "verifying":
+            row = self.cat["kinds"].get(case["kind"])
+            r = verify.quiet_close(lambda path, body: call(self.sock, "POST", path, body), case, row, self.clock())
+            return "done" if r == "closed" else "skip"
         if case["state"] not in ("open", "runbook"):
             return "skip"  # merged into a case already handled, or a later step owns it
         ls = self.lease("pain.case", {"case_id": case["id"]}, "pain-case-" + case["id"], CASE_TTL)
