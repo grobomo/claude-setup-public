@@ -63,7 +63,8 @@ echo $((n+1)) > "$T_FLAKY"
 exec "$T/lookup" "$@"
 L
 chmod +x "$T/flaky"
-out=$(LOOKUP_DAILY_MAX=99 STATE_DIR=$T/st4 LOOKUP_BIN=$T/flaky T=$T T_FLAKY=$T/fl FLAKY_FAILS=1 python3 -I -c "
+export T T_FLAKY=$T/fl FLAKY_FAILS=1
+out=$(LOOKUP_DAILY_MAX=99 STATE_DIR=$T/st4 LOOKUP_BIN=$T/flaky python3 -I -c "
 import importlib.util as u, sys, os, threading
 sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m)
 os.makedirs(m.STATE, exist_ok=True)
