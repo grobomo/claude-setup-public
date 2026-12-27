@@ -204,6 +204,24 @@ class T(unittest.TestCase):
             "u.service: Failed with result exit-code\n")
         self.assertTrue(fact.endswith("; last: " + to), fact)
 
+    def test_runtime_limit_beats_filled_line(self):
+        """#3502: 'filled NAME' is info; the time limit is the failure."""
+        tl = "x.service: Service reached runtime time limit. Stopping."
+        self.unitlog("echo 'filled ci-failing'\n"
+                     "echo '%s'\n" % tl)
+        f = self.facts()
+        self.assertTrue(f["unit-backup.service"].endswith(
+            "; last: " + tl), f)
+
+    def test_quoted_line_is_not_the_failure(self):
+        """#3502: a '>' quoted line is skipped."""
+        self.unitlog("echo 'route: gh timed out'\n"
+                     "echo '> - **Mutation:** y was caught, "
+                     "with FAIL - z'\n")
+        f = self.facts()
+        self.assertTrue(f["unit-backup.service"].endswith(
+            "; last: route: gh timed out"), f)
+
     def test_two_failed_runs_use_the_newest(self):
         self.unitlog("echo 'err old'\n"
                      "echo 'u.service: Failed with result a'\n"

@@ -177,7 +177,7 @@ def src_cards(_):
 
 
 # "timed out": a detector timeout is a failure too (#3455).
-FAIL_RE = re.compile(r"fail|error|traceback|exception|timed out", re.I)
+FAIL_RE = re.compile(r"fail|error|traceback|exception|timed out|time limit", re.I)
 
 
 def last_error(unit, until):
@@ -201,7 +201,10 @@ def last_error(unit, until):
     # skip systemd's own (#3400); a lone "Failed to start" still counts.
     noise = ("Failed with result", "Main process exited", "Starting ",
              "Started ", "Consumed ", "would raise ")
-    own = [ln for ln in lines if not any(n in ln for n in noise)]
+    # Quoted ">" lines and "filled NAME" info lines are not the
+    # failure (#3502).
+    own = [ln for ln in lines if not any(n in ln for n in noise)
+           and not ln.startswith((">", "filled "))]
     job = [ln for ln in own if "Failed to start" not in ln]
     # A failure line beats a newer info echo (#3418).
     bad = [ln for ln in job if FAIL_RE.search(ln)]
