@@ -65,3 +65,5 @@ All fakes (gh, board, secretary, model, pace, flake); no real cards.
 
 Outcome check, daily digest, `board send-back`, writing
 `corrections.jsonl`.
+
+Pacing (decision 0247): a job others wait on (planner, routing, review, replies) runs from the 1-min lane or on an event, never on a 15 min tick.
