@@ -28,6 +28,11 @@ CR_ROOT=$T/root sh "$M/install-console-runner.sh" >/dev/null ||
   { echo "FAIL install"; exit 1; }
 IMG=$(sed -n 's/^IMAGE=//p' "$T/root/etc/console-runner/image.conf")
 CODE=$T/root/usr/local/lib/console-runner
+# a real Unix socket stands in for the host /dev/log
+mkdir -p "$T/root/dev"
+python3 -I -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$T/root/dev/log" ||
+  { echo "FAIL make socket"; exit 1; }
+DL=$T/root/dev/log
 
 for mode in survey change; do
   : > "$T/log"
@@ -35,12 +40,22 @@ for mode in survey change; do
   line=$(grep -c . "$T/log")
   s=$(sed -n "s/^start-console-session: session dir //p" "$T/out")
   if [ $rc = 0 ] && [ "$line" = 2 ] &&
-    grep -qxF "runuser -u console-runner -- $T/podman run --rm --volume $CODE:/code:ro --volume $s:/out --workdir /code $IMG python3 -I run_$mode.py --out /out --target t1" "$T/log" &&
-    grep -qxF "podman run --rm --volume $CODE:/code:ro --volume $s:/out --workdir /code $IMG python3 -I run_$mode.py --out /out --target t1" "$T/log"
-  then ok "$mode: one runuser around one podman run, code :ro"
-  else bad "$mode: one runuser around one podman run, code :ro"; cat "$T/log" "$T/err"; fi
+    grep -qxF "runuser -u console-runner -- $T/podman run --rm --volume $CODE:/code:ro --volume $s:/out --volume $DL:/dev/log --workdir /code $IMG python3 -I run_$mode.py --out /out --target t1" "$T/log" &&
+    grep -qxF "podman run --rm --volume $CODE:/code:ro --volume $s:/out --volume $DL:/dev/log --workdir /code $IMG python3 -I run_$mode.py --out /out --target t1" "$T/log"
+  then ok "$mode: one runuser around one podman run, code :ro, /dev/log mounted"
+  else bad "$mode: one runuser around one podman run, code :ro, /dev/log mounted"; cat "$T/log" "$T/err"; fi
   [ "$(stat -c %a "$s")" = 700 ] && ok "$mode: session dir is 0700" ||
     bad "$mode: session dir is 0700"
+done
+
+for kind in missing file; do
+  rm -rf "$T/nd"; cp -r "$T/root" "$T/nd"; rm -f "$T/nd/dev/log"
+  [ $kind = file ] && echo x > "$T/nd/dev/log"
+  : > "$T/log"
+  CR_ROOT=$T/nd sh "$S" survey >/dev/null 2>"$T/err"; rc=$?
+  if [ $rc = 1 ] && [ ! -s "$T/log" ] && grep -q /dev/log "$T/err"
+  then ok "$kind /dev/log: exit 1, names /dev/log, no call"
+  else bad "$kind /dev/log: exit 1, names /dev/log, no call"; cat "$T/err"; fi
 done
 
 mkdir -p "$T/tag/etc/console-runner" "$T/tag/var/lib/console-runner" "$T/tag/usr/local/lib/console-runner"
