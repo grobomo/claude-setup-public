@@ -24,7 +24,7 @@ sh install-console-runner.sh
 
 Needs the user and manager: root, only in a gsu window (wiki/howto/approval-queue-gsu.md), no arguments.
 Check: `getent passwd console-runner` shows `/usr/sbin/nologin`; `/var/lib/console-runner` is `drwx------`.
-Undo: no script yet (see Open); the manager queues a gsu step that removes the user and its paths.
+Undo: `sh uninstall-console-runner.sh` in a gsu window (`--dry-run` lists what it removes).
 
 ### 3. Take the credential
 
@@ -127,7 +127,6 @@ Undo: none; the user types a new credential (step 3) if it is needed again.
 
 No script covers these yet:
 
-- Uninstall of `install-console-runner.sh` (user, state dir, `/etc` and code copy): step 2 has no script Undo.
 - Removing the added SSH key at the provider (step 8 Undo): the customer does it by hand.
 - Fetching the received syslog copy from the log host for step 9.
 - Sending the survey summary and relaying the customer's lines (steps 4, 6, 7): by hand.

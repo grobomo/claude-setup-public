@@ -32,6 +32,13 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
   symlink. It also copies `run_survey.py` (#3454), `fake_console.py`,
   `pw_driver.py`, `log_sender.py` (#3475), `providers/`, `render-consent` and the consent profiles, so the
   installed copy can run a survey (#3465).
+- `uninstall-console-runner.sh` (#3531): root uninstall, the undo of
+  `install-console-runner.sh`. Removes `/var/lib/console-runner`,
+  `/etc/console-runner`, `/usr/local/lib/console-runner` and the user
+  `console-runner`. Idempotent. Refuses (exit 1, nothing removed) on a
+  symlink at any of those paths or a parent. `--dry-run` lists what it
+  would remove. Run only in a gsu window. Test:
+  `bash modules/console-runner/tests/test_uninstall_console_runner.sh`.
 - `run_change.py` (#3480): one change session, add an SSH key. Runs
   only after a confirmed survey (`--survey DIR`, `--survey-ok 'survey ok
   ID HASH12'`, HASH12 = first 12 chars of the survey log's last hash) and
@@ -60,7 +67,7 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
   and one line (count, last hash), exit 1 naming the first differing
   seq, exit 2 for a missing file. Test: `bash tests/test_console_log_check.sh`.
 
-Tests live in the repo-level `tests/` folder (above) and in this module's `tests/` folder, which holds `test_install_console_runner.sh` (checks `install-console-runner.sh`). Driver test: `bash tests/test_console_runner_driver.sh`. Part A uses a
+Tests live in the repo-level `tests/` folder (above) and in this module's `tests/` folder, which holds `test_install_console_runner.sh` (checks `install-console-runner.sh`) and `test_uninstall_console_runner.sh`. Driver test: `bash tests/test_console_runner_driver.sh`. Part A uses a
 stand-in for Playwright and always runs. Part B runs the same checks
 through the real Playwright and chromium and prints SKIP where they
 are not installed. CI runs it for real (workflow console-runner-real,
