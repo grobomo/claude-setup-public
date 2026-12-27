@@ -1,0 +1,53 @@
+#!/bin/bash
+# #3556: route-start --split hands each split run one free delegate
+# step key (p0_step.py). Fake gh, stubbed launch, temp feed and claims.
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
+pass=0; fail=0
+check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
+mkdir -p "$T/bin"
+cat > "$T/bin/gh" <<G
+#!/bin/bash
+case "\$1 \$2" in
+  "api user") echo owner ;;
+  "issue view") echo '{"state":"OPEN","title":"t","body":"b","comments":[]}' ;;
+  "issue list"|"pr list") echo '[]' ;;
+  *) exit 1 ;;
+esac
+G
+printf '#!/bin/bash\nexit 0\n' > "$T/bin/aw"  # launcher stub: never run claude
+chmod +x "$T/bin/gh" "$T/bin/aw"
+printf 'REPO=o/r\nPUBLIC_REPO=o/p\n' > "$T/board.env"
+for i in 1 2 3; do echo "{\"key\":\"dl-s$i\",\"kind\":\"delegate\",\"fact\":\"f$i\"}"; done > "$T/feed"
+export GH=$T/bin/gh BOARD_CONFIG=$T/board.env BOARD_CMD="" ROUTE_BOARD=true \
+  AS_WORKER=$T/bin/aw ROUTE_SCOPE="" ROUTE_OUT=$T/ro ROUTE_OWNER=owner STATE_DIR=$T/st \
+  P0_STEP_FEED=$T/feed P0_STEP_CLAIMS=$T/claims P0_STEP_TICKS=$T/ticks \
+  SECRETARY_DB=$T/none.db
+rs() { rm -f "$T/ro/split-9.prompt"; python3 -I "$ROOT/tools/route-start" "$1" --split 9 2 2>&1; cat "$T/ro/split-9.prompt" 2>/dev/null; }
+keyof() { echo "$1" | sed -n 's/^Your step key: \([^ ]*\) .*/\1/p'; }
+
+o1=$(rs claude2); o2=$(rs claude3)
+k1=$(keyof "$o1"); k2=$(keyof "$o2")
+out="$o1 | $o2"
+check "1 two split runs name two different keys" '[ -n "$k1" ] && [ -n "$k2" ] && [ "$k1" != "$k2" ]'
+check "1b each asks for its own key only" 'echo "$o1" | grep -q "for this key only: end its body with \"Why: planner draft $k1\"" && ! echo "$o1" | grep -q "$k2"'
+o3=$(rs claude4); k3=$(keyof "$o3"); out=$o3
+check "2 third run gets the last key" '[ -n "$k3" ] && [ "$k3" != "$k1" ] && [ "$k3" != "$k2" ]'
+out=$(rs claude5); rc=$?
+check "3 all keys claimed: no key line, split runs" '[ $rc = 0 ] && ! echo "$out" | grep -q "Your step key" && echo "$out" | grep -q "DATA-"'
+: > "$T/claims"
+cat > "$T/mkdb.py" <<'P'
+import sqlite3,sys,time
+c=sqlite3.connect(sys.argv[1])
+c.execute('CREATE TABLE outbox(id INTEGER PRIMARY KEY, item INTEGER, issue INTEGER, body TEXT, created TEXT, tries INTEGER DEFAULT 0, last_error TEXT, sent_at TEXT, repo TEXT)')
+c.execute('INSERT INTO outbox(issue,body,created,repo) VALUES(9,"Plan: x",?,"o/r")',(time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime()),))
+c.commit()
+P
+python3 -I "$T/mkdb.py" "$T/s.db"
+out=$(SECRETARY_DB=$T/s.db python3 -I "$ROOT/tools/route-start" claude2 --split 9 2 2>&1); rc=$?
+check "4 outbox post for #9: rc 4, no key claimed" '[ $rc = 4 ] && [ ! -s "$T/claims" ]'
+rm -f "$T/feed"
+out=$(rs claude2); rc=$?
+check "5 no feed file: split runs, no key line" '[ $rc = 0 ] && ! echo "$out" | grep -q "Your step key" && echo "$out" | grep -q "DATA-"'
+echo "passed $pass, failed $fail"
+[ "$fail" -eq 0 ]
