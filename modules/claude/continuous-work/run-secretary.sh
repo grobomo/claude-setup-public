@@ -22,21 +22,31 @@ BLIP='HTTP 5[0-9][0-9]|i/o timeout|TLS handshake timeout|connection reset by pee
 # step NAME CMD...: run CMD (60 s cap), once more on failure. Sets
 # out (its output). Returns 0 ok, 1 real failure (logged, rc=1),
 # 2 skipped blip (logged). A real failure on either try is real.
+# #3413: "step NAME -t SECS CMD..." gives the step its own time cap
+# and no retry on a timeout (a slow step is skipped, not run twice).
+# A TERM (systemd stop) logs the step it hit: "killed by TERM in X".
+cur=start
+trap 'log "killed by TERM in $cur"; exit 143' TERM
 step() {
-  _n=$1; shift; _t=0
+  _n=$1; shift; _t=0; _s=${STEP_T:-60}; _nr=
+  [ "$1" = -t ] && { _s=$2; _nr=1; shift 2; }
+  cur=$_n
   while :; do
     # Card NC of #1728 (decision 0069): stderr is caught apart, so
     # the reason is its last line, not a success line on stdout
     # (was "FAILED qa-close: #2290 -> Done"). out = stdout + stderr.
-    _ef=$(mktemp); out=$(timeout "${STEP_T:-60}" "$@" 2>"$_ef"); _e=$?
+    _ef=$(mktemp); out=$(timeout "$_s" "$@" 2>"$_ef"); _e=$?
     _se=$(cat "$_ef"); rm -f "$_ef"
     [ -n "$_se" ] && out="$out${out:+
 }$_se"
     [ $_e -eq 0 ] && return 0
     _w=$(printf '%s\n' "$_se" | grep . | tail -n 1 | cut -c1-200)
     [ -n "$_w" ] || _w=$(printf '%s\n' "$out" | grep . | tail -n 1 | cut -c1-200)
-    [ $_e -eq 124 ] && _w="timed out after ${STEP_T:-60} s"
+    [ $_e -eq 124 ] && _w="timed out after $_s s"
     [ -n "$_w" ] || _w="exit $_e, no output"
+    if [ $_e -eq 124 ] && [ -n "$_nr" ]; then
+      log "$_n skipped: $_w (not retried)"; skipped="$skipped${skipped:+; }$_n: $_w"; return 2
+    fi
     printf '%s\n%s\n' "$out" "$_w" | grep -qE "$BLIP" || break
     _t=$((_t+1)); [ $_t -ge 2 ] && break
     sleep "$RETRY_SLEEP"
@@ -51,16 +61,17 @@ step collect python3 -I "$SEC" collect; c=$out
 # one line per repo now ("OWNER/NAME: queued N"); keep only news
 c=$(printf '%s\n' "$c" | grep -vE '(^|: )queued 0$|^repo discovery: 0 new$' | paste -sd ';' -)
 [ -n "$c" ] && [ "$cok" = 1 ] && log "$c"
+# #3413: relay right after collect, so a slow qa-close never delays
+# Claude's replies. #1076 QA notes: own unit qa-notes.timer since
+# #1378 (a 10-min run here held the relay).
+step relay python3 -I "$SEC" relay && case "$out" in "relay: sent 0, failed 0") ;; *) [ $rc -eq 0 ] && log "$out" ;; esac
 # #167: close Verify cards whose 48 h watch passed with no reply. Only
 # after a good collect, so a reply that just arrived is seen first.
 BOARD=${BOARD-$HERE/../../../tools/board}
 if [ -n "$BOARD" ] && [ "$cok" = 1 ]; then
-  step qa-close python3 -I "$BOARD" qa-close; q=$out
-  [ -n "$q" ] && [ $rc -eq 0 ] && [ -z "$skipped" ] && log "qa-close: $(printf '%s\n' "$q" | paste -sd ';' -)"
+  step qa-close -t "${QA_CLOSE_T:-90}" python3 -I "$BOARD" qa-close; qr=$?; q=$out
+  [ $qr -eq 0 ] && [ -n "$q" ] && log "qa-close: $(printf '%s\n' "$q" | paste -sd ';' -)"
 fi
-# #1076 QA notes: own unit qa-notes.timer since #1378 (a 10-min run
-# here held the relay).
-step relay python3 -I "$SEC" relay && case "$out" in "relay: sent 0, failed 0") ;; *) [ $rc -eq 0 ] && log "$out" ;; esac
 # #172: L2 (quarantined Sonnet) triages each new user issue; its
 # reply goes out on the next relay. Runs after relay so a slow L2
 # never delays Claude's replies; needs only a good collect.
@@ -78,7 +89,7 @@ if [ -n "$L1" ] && [ "$cok" = 1 ] && why=$(timeout 60 python3 -I "$L1" capped 2>
   [ "$(cat "$ST/l2-capped-day" 2>/dev/null)" = "$(date +%F)" ] || { log "L2 skipped today: $why"; date +%F > "$ST/l2-capped-day"; }
   L1=
 fi
-l2() { t=$(timeout 330 python3 -I "$L1" "$1" 2>&1) || { [ $? -eq 3 ] || log "L2 $1: $(echo "$t" | tail -n 1 | cut -c1-200)"; }; }
+l2() { cur="L2 $1"; t=$(timeout 330 python3 -I "$L1" "$1" 2>&1) || { [ $? -eq 3 ] || log "L2 $1: $(echo "$t" | tail -n 1 | cut -c1-200)"; }; }
 if [ -n "$L1" ] && [ "$cok" = 1 ]; then
   for ref in $(printf '%s\n' "$c" | tr ';' '\n' | awk '
     { p = ""; if ($1 ~ /^[^ ]+\/[^ ]+:$/) p = substr($1, 1, length($1) - 1)

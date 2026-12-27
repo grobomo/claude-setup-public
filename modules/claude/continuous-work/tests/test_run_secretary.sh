@@ -6,8 +6,10 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; fail=$((fail+1)); fi; }
 cat > "$T/sec" <<'F'
-import os, sys
+import os, sys, time
 cmd = sys.argv[1]
+open(os.environ["T"] + "/order.log", "a").write(cmd + "\n")  # #3413
+if cmd == "relay" and os.environ.get("F_RELAY_SLEEP"): time.sleep(float(os.environ["F_RELAY_SLEEP"]))
 def blips(name):  # #835: fail with a blip the first N calls
     f = os.environ["T"] + "/" + name + ".calls"
     k = int(open(f).read()) if os.path.exists(f) else 0
@@ -25,7 +27,8 @@ elif cmd == "relay":
     sys.exit(1 if "failed 1" in os.environ.get("F_RELAY", "") else 0)
 F
 cat > "$T/board" <<'F'
-import os, sys
+import os, sys, time
+open(os.environ["T"] + "/order.log", "a").write(sys.argv[1] + "\n")  # #3413
 open(os.environ["T"] + "/board.ran", "a").write(" ".join(sys.argv[1:]) + "\n")
 if os.environ.get("F_QA_MIX"):  # #1728 NC: error, then success line
     print("board: gh failed: boom", file=sys.stderr); sys.stderr.flush(); print("#9 -> Done"); sys.exit(1)
@@ -34,6 +37,7 @@ f = os.environ["T"] + "/qa.calls"; k = int(open(f).read()) if os.path.exists(f) 
 open(f, "w").write(str(k + 1))
 if k < int(os.environ.get("F_QA_GQL", "0")):
     print("gh project item-edit --id failed: GraphQL: Something went wrong while executing your query on X", file=sys.stderr); sys.exit(1)
+if os.environ.get("F_QA_SLEEP"): time.sleep(float(os.environ["F_QA_SLEEP"]))
 if os.environ.get("F_QA_FAIL"): print("board: gh failed", file=sys.stderr); sys.exit(1)
 if os.environ.get("F_QA"): print(os.environ["F_QA"])
 F
@@ -146,5 +150,18 @@ check "NC3 GraphQL error once: retried, run ok (#1728)" '[ $rc -eq 0 ] && [ "$(c
 n0=$(grep -c . "$LOG")
 F_QA_OUT=1 sh "$D/run-secretary.sh" 2>"$T/err"; rc=$?
 check "NC4 stdout-only failure still named (#1728)" '[ $rc -eq 1 ] && tail -n +$((n0+1)) $LOG | grep -q "qa-close FAILED: board: stdout only reason"'
+# #3413: relay right after collect; qa-close has its own time cap,
+# no retry on a timeout; a TERM logs the step it hit.
+rm -f "$T/order.log"; sh "$D/run-secretary.sh"
+check "R1 relay runs before qa-close (#3413)" '[ "$(cat "$T/order.log")" = "$(printf "collect\nrelay\nqa-close")" ]'
+rm -f "$T/qa.calls" "$T/st/secretary-last-ok"; n0=$(grep -c . "$LOG")
+QA_CLOSE_T=1 F_QA_SLEEP=3 sh "$D/run-secretary.sh" 2>"$T/err"; rc=$?
+check "R2 qa-close past its cap: called once, skipped (#3413)" '[ $rc -eq 0 ] && [ "$(cat $T/qa.calls)" = 1 ] && tail -n +$((n0+1)) $LOG | grep -q "qa-close skipped: timed out after 1 s (not retried)" && [ ! -e $T/st/secretary-last-ok ]'
+n0=$(grep -c . "$LOG")
+rm -f "$T/order.log"; F_RELAY_SLEEP=2 sh "$D/run-secretary.sh" & p=$!
+i=0; until grep -qx relay "$T/order.log" 2>/dev/null || [ $i -ge 50 ]; do sleep 0.1; i=$((i+1)); done
+kill -TERM $p; wait $p; rc=$?; wait
+new=$(tail -n +$((n0+1)) "$LOG" | grep "killed by TERM")
+check "R3 TERM during a step: one line naming it (#3413)" '[ $rc -eq 143 ] && [ "$(printf "%s\n" "$new" | grep -c .)" = 1 ] && printf "%s\n" "$new" | grep -q "killed by TERM in relay$"'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
