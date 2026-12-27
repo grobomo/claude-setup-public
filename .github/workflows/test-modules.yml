@@ -475,6 +475,21 @@ jobs:
       - run: sh modules/claude/second-claude-user/tests/test_login_github_with_token.sh
       - run: sh modules/claude/second-claude-user/tests/test_login_claude_with_setup_token.sh
 
+  switch-units-not-retired:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (needs.changes.result != 'success' ||
+      contains(needs.changes.outputs.jobs, '"*"') ||
+      contains(needs.changes.outputs.jobs, '"switch-units-not-retired"'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # #2595: select-ci-jobs picks this job for any
+      # modules/claude change (retired-units.d too).
+      - run: sh modules/claude/claude-user/tests/test_switch_units_not_retired.sh
+
   vps-claude-ro-user:
     needs: changes
     if: >-
