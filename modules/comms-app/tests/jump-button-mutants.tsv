@@ -1,3 +1,8 @@
+# Row N is caught by the FAIL line named above it (#3446);
+# tests/test_jump_mutants_step.sh checks each name exists.
+# expect-FAIL: badge shows
 modules/comms-app/serve-comms-app.py	N.hidden=!JUMPN	N.hidden=true
+# expect-FAIL: place kept
 modules/comms-app/serve-comms-app.py	end?null:B.scrollTop	null
+# expect-FAIL: stays at the end
 modules/comms-app/serve-comms-app.py	end?null:B.scrollTop	B.scrollTop
