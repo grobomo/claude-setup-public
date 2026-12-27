@@ -5,7 +5,7 @@ Topics: comms-app workers
 Status: planned. Part of #1728 (card #3456 writes this plan only; no code).
 
 ## Goal
-The chat receptionist behaves like a front desk: it follows up on answers the user gave, relays a worker's request to the user, shows a badge on the chat button when something waits, and keeps sticky notes. Builds on [receptionist-relay.md](receptionist-relay.md) (status lines with no AI) and obeys [ux-principles.md](../ux-principles.md) (tap targets, badge only what was asked, no sticky row that eats reading space).
+The chat receptionist behaves like a front desk: it follows up on answers the user gave, relays a worker's request to the user, shows a badge on the chat button when something waits, and keeps sticky notes. Builds on [receptionist-relay.md](receptionist-relay.md) (status lines with no AI) and obeys wiki/ux-principles.md ([link](../ux-principles.md)) (tap targets, badge only what was asked, no sticky row that eats reading space).
 
 ## Design
 - No new AI path. The app server writes plain lines; the receptionist stays on Read, Grep and Glob (decision 0240).
