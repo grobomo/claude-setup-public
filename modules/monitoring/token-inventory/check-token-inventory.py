@@ -17,7 +17,14 @@ Usage:
   --post: comment on that issue, only when the problem list changed
           since the last post (state file), so one problem = one post.
   --all:  print the full report, not just problems.
+Worker logins (#3380): for each worker user (claude2..claude9 that
+exist, not you; WORKER_USERS overrides, space list) it runs
+`tools/as-worker USER token-inventory CLAUDE auth status` and checks
+loggedIn and loginExpiresAt like the claude-auth row. A worker that
+cannot be read (sudo refused, no JSON) is one 'skipped (WHY)' info
+line, never a problem.
 Env: TOKEN_INVENTORY, CLAUDE_BIN, GH, WARN_DAYS (default 10),
+     WORKER_USERS, AS_WORKER (path of tools/as-worker),
      STATE_DIR, SCAN_ROOTS (colon list, relative to $HOME), NOW (test).
 Master log (#2922, part of #1728): one line per finding class to
 tools/master-log (part tokens): token.expiring at level 2 (expired or
@@ -32,6 +39,7 @@ import fnmatch
 import hashlib
 import json
 import os
+import pwd
 import re
 import shutil
 import stat
@@ -57,6 +65,8 @@ PATTERNS = ["*token*", "*credential*", "*secret", "*secret.*", "*secrets*",
 SKIP_EXT = (".pub", ".py", ".md", ".js", ".ts", ".sh", ".html", ".service",
             ".timer", ".txt", ".pyc")
 CHECKS = ("none", "claude-auth", "gh-auth")
+AS_WORKER = os.environ.get("AS_WORKER") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools", "as-worker")
 
 
 def today():
@@ -106,6 +116,50 @@ def live_check(kind):
     return True, None, ""
 
 
+def workers():
+    if "WORKER_USERS" in os.environ:
+        names = os.environ["WORKER_USERS"].split()
+    else:
+        names = sorted(u.pw_name for u in pwd.getpwall()
+                       if re.fullmatch(r"claude[2-9]", u.pw_name))
+    try:
+        me = pwd.getpwuid(os.getuid()).pw_name
+    except KeyError:
+        me = None
+    return [n for n in names if n != me and re.fullmatch(r"claude[2-9]", n)]
+
+
+def worker_logins(problems, info):
+    """#3380: each worker's own claude login, read through as-worker."""
+    for w in workers():
+        name = f"{w} login"
+        rc, out = run([AS_WORKER, w, "token-inventory", CLAUDE, "auth", "status"])
+        try:
+            d = json.loads(out)
+            if not isinstance(d, dict):
+                raise ValueError
+        except ValueError:
+            info.append(f"{name}: skipped (cannot read auth status, exit {rc})")
+            continue
+        if not d.get("loggedIn"):
+            problems.append(f"{name}: {w} is LOGGED OUT: log in as {w}")
+            continue
+        exp = d.get("loginExpiresAt")
+        try:
+            exp = dt.date.fromisoformat(exp[:10]) if exp else None
+        except ValueError:
+            exp = None
+        if not exp:
+            info.append(f"{name}: expires unknown")
+            continue
+        left = (exp - today()).days
+        if left < 0:
+            problems.append(f"{name}: EXPIRED {exp}")
+        elif left <= WARN:
+            problems.append(f"{name}: expires {exp} ({left} days): renew")
+        info.append(f"{name}: expires {exp} ({left} days)")
+
+
 def check(rows):
     problems, info, listed, ignores = [], [], set(), []
     for r in rows:
@@ -145,6 +199,7 @@ def check(rows):
             info.append(f"{r['name']}: expires {exp} ({left} days)")
         else:
             info.append(f"{r['name']}: expires {e or 'unknown'}")
+    worker_logins(problems, info)
     for root in ROOTS:
         for d, dirs, files in os.walk(os.path.join(HOME, root)):
             dirs[:] = [x for x in dirs if x not in (".git", "node_modules", "__pycache__")]
