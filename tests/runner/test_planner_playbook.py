@@ -22,6 +22,31 @@ for h in HEADS:
         fails.append("no heading " + h)
 if "#1728" not in lines[0] or "NP" not in lines[0]:
     fails.append("first line must name card NP and #1728")
+# #3366: Steps keep the manager's Plan-turn order (delegate dl-7e31d54e).
+# Each entry: (words the step must hold, feed rows and files it keeps).
+ORDER = [
+    ("newest user words", ["delegate.jsonl", "pain-NAME", "case-NAME",
+                           "unit-U", "ci-WORKFLOW"]),
+    ("Check main", ["Grep and Glob", "Quote the line"]),
+    ("plan step", ["plan-N", "rebuild-master-plan.md",
+                   "rebuild-phase-*.md", "MEMORY.md", "CLAUDE.md",
+                   "wiki/worker-notes.md"]),
+    ("open PRs", ["card-N", "cards on the same files"]),
+    ("Pick and order", ["Choosing work", "Card format"]),
+    ("checks before posting", []),
+]
+i = lines.index("## Steps")
+j = lines.index("## Gaps")
+steps = [x for x in lines[i + 1:j] if x.strip()]
+if len(steps) != len(ORDER):
+    fails.append("Steps: want %d, got %d" % (len(ORDER), len(steps)))
+else:
+    for n, (st, (key, keep)) in enumerate(zip(steps, ORDER), 1):
+        if not st.startswith("%d. " % n) or key.lower() not in st.lower():
+            fails.append("step %d must be about: %s" % (n, key))
+        for k in keep:
+            if k.lower() not in st.lower():
+                fails.append("step %d lost: %s" % (n, k))
 d = tempfile.mkdtemp()
 try:
     shutil.copy(PB, d)

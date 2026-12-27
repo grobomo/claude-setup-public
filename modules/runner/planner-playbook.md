@@ -3,19 +3,15 @@
 
 How the manager plans, written for the planner (#3355, part of #1728). The planner has only Read, Grep and Glob, so each step names the feed row (from `collect-planner-feeds`) or the repo file that gives the same fact. [planner-brief.md](planner-brief.md) reads this file if it exists; the brief's JSON list stays the output.
 
-Source note: the card asks for the steps of the 2-part planning digest on #1728. That digest is on the board repo, which worker accounts cannot read, so these steps come from the public parts that carry the same planning facts: the brief, the feed sources, the master plan and the project rules. A later card can reorder them to the digest.
+Source note: the card asks for the steps of the 2-part planning digest on #1728. That digest is on the board repo, which worker accounts cannot read, so these steps come from the public parts that carry the same planning facts: the brief, the feed sources, the master plan and the project rules. The order is the one the manager uses in its Plan turns (#3366).
 
 ## Steps
-
-1. Read the plan: which step is next. Feed rows `plan-N` (kind plan); file `wiki/plans/rebuild-master-plan.md` and `wiki/plans/rebuild-phase-*.md`.
-2. Read what hurts now. Feed rows `pain-NAME` and `case-NAME` (pain detectors), `unit-U` (units failed in the last 24 h, with a count), `ci-WORKFLOW` (failed main CI on the newest commit).
-3. Read the open work. Feed rows `card-N`: open Queued cards outside the P0 (blocked, manager, Waiting on user, Pending approval and Verify cards are already dropped).
-4. Read what was handed over. Feed rows from `tools/delegate` (STATE_DIR/delegate.jsonl).
-5. Read the newest user words: the chat file named in the feed, and the newest comments of #1728 in the feed.
-6. Read standing rules: MEMORY.md, both CLAUDE.md files, `wiki/worker-notes.md`, the lessons and decisions indexes.
-7. Check main for each candidate step: Grep and Glob the files the step names; code already on main means skip the step.
-8. Pick and order the items (see Choosing work), then write each as a JSON item (see Card format).
-9. Run the checks before posting on the list, then print it.
+1. Read the newest user words and what was handed over. The chat file named in the feed and the newest comments of #1728 in the feed; feed rows from `tools/delegate` (STATE_DIR/delegate.jsonl). Then read what hurts now: feed rows `pain-NAME` and `case-NAME` (pain detectors), `unit-U` (units failed in the last 24 h, with a count), `ci-WORKFLOW` (failed main CI on the newest commit).
+2. Check main for each candidate step: Grep and Glob the files the step names; code already on main means skip the step. Quote the line you found.
+3. Read the plan step and the standing rules. Feed rows `plan-N` (kind plan); file `wiki/plans/rebuild-master-plan.md` and `wiki/plans/rebuild-phase-*.md`. Rules: MEMORY.md, both CLAUDE.md files, `wiki/worker-notes.md`, the lessons and decisions indexes.
+4. Read the open work. Open PRs and the files they touch (see Gaps: no feed row), then cards on the same files: feed rows `card-N`, the open Queued cards outside the P0 (blocked, manager, Waiting on user, Pending approval and Verify cards are already dropped).
+5. Pick and order the items (see Choosing work), then write each as a JSON item (see Card format).
+6. Run the checks before posting on the list, then print it.
 
 ## Gaps
 
