@@ -3004,10 +3004,14 @@ class Router:
             if not self.dry and (not g or (w, g["card"], g["started"]) not in live):
                 grace_drop(w)
 
-    def p0_held(self, x):
+    def p0_held(self, x, worker=None):
         """#555: P0 is active (not pending) and card x is not part of it:
-        no fix or wake run for x until the P0 ends."""
-        return bool(self.p0) and not (x and p0_card(x, self.p0))
+        no fix or wake run for x until the P0 ends. #3490: the pin card
+        of the worker who holds it is not held (as in p0_pass)."""
+        if not self.p0 or (x and p0_card(x, self.p0)):
+            return False
+        n = read_pins().get(worker) if worker else None
+        return not (x and n is not None and pin_card(x, n))
 
     def broker(self, card, p):
         """#567: Reddit for workers (decision 0071). The PR body has up
@@ -3269,7 +3273,7 @@ class Router:
         if head == fhead and now - last < FIX_GAP:
             print(f"#{card} {worker}: fix run {n} ended < {FIX_GAP // 60} min ago, same head; waiting")
             return
-        if self.p0_held(x):
+        if self.p0_held(x, worker):
             if standby and p.get("fix") == "conflict":  # #1498, decision 0126
                 print(f"#{card} {worker}: fix run under P0: worker in p0-standby,"
                       " conflict rebase only (#1498)")
@@ -3459,7 +3463,7 @@ class Router:
         last = (self.c.execute("SELECT last FROM wakes WHERE card=?", (card,)).fetchone() or [0])[0]
         if now - last < WAKE_GAP:
             return False
-        if self.p0_held(x):
+        if self.p0_held(x, worker):
             print(f"#{card} {worker}: step finished; wake held until P0 #{self.p0['card']} ends (#555)")
             return False
         if self.c.execute("SELECT 1 FROM routes WHERE worker=? AND state='running'",
