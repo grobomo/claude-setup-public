@@ -89,6 +89,40 @@ class T(unittest.TestCase):
     def keys(self):
         return sorted(r["key"] for r in self.feed())
 
+    def dl_rows(self, *rows):
+        os.makedirs(self.state, exist_ok=True)
+        with open(os.path.join(self.state, "delegate.jsonl"), "w") as f:
+            for r in rows:
+                f.write(json.dumps(r) + "\n")
+
+    def test_delegate_done_row_drops_key(self):
+        self.dl_rows({"key": "dl-aaaaaaaa", "text": "do a thing"},
+                     {"key": "dl-aaaaaaaa", "done": True})
+        self.assertNotIn("dl-aaaaaaaa", self.keys())
+
+    def test_delegate_text_after_done_returns(self):
+        self.dl_rows({"key": "dl-aaaaaaaa", "text": "do a thing"},
+                     {"key": "dl-aaaaaaaa", "done": True},
+                     {"key": "dl-aaaaaaaa", "text": "do a thing"})
+        self.assertIn("dl-aaaaaaaa", self.keys())
+
+    def test_delegate_key_in_card_title(self):
+        self.dl_rows({"key": "dl-bbbbbbbb", "text": "do b"},
+                     {"key": "dl-cccccccc", "text": "do c"})
+        cards = CARDS + [dict(card(30, "Verify"), title="dl-bbbbbbbb: x")]
+        self.env["PLANNER_FEED_CARDS_CMD"] = "cat " + self.write(
+            "C2", json.dumps(cards))
+        k = self.keys()
+        self.assertNotIn("dl-bbbbbbbb", k)
+        self.assertIn("dl-cccccccc", k)
+
+    def test_delegate_longer_key_in_title_keeps_row(self):
+        self.dl_rows({"key": "dl-bbbbbbbb", "text": "do b"})
+        cards = CARDS + [dict(card(30), title="dl-bbbbbbbb-a: x")]
+        self.env["PLANNER_FEED_CARDS_CMD"] = "cat " + self.write(
+            "C2", json.dumps(cards))
+        self.assertIn("dl-bbbbbbbb", self.keys())
+
     def test_stable_keys_each_source(self):
         subprocess.run([DELEGATE, "look at backups"], env=self.env, check=True,
                        capture_output=True)
