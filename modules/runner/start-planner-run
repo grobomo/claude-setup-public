@@ -248,7 +248,7 @@ def item_lines(it, i):
     tag = " (stop the bleeding)" if it.get("bleed") else ""
     t = title_of(it)
     if it.get("pin_of"):  # #3439
-        tag += f" [pin-of-{it['pin_of']}]"
+        tag += f" (pin-of-{it['pin_of']})"
     return [f"{i}. {it['step']}: {t}{tag}" if it.get("step")
             else f"{i}. {t}{tag}",
             "Files: " + ", ".join(it["files"]),

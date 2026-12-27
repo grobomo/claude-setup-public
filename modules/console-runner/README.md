@@ -11,7 +11,8 @@ First steps: `bash tests/test_console_runner.sh`.
 - `fake_console.py`: fake provider with a target and two decoys.
 - `run_survey.py` (#3454): one
   read-only survey session; refuses
-  a wrong consent line (exit 2).
+  a wrong consent line (exit 2). Every audit line also goes to the
+  syslog sink of `log_sender.py` (#3475).
   Test: tests/test_console_survey.sh
 - `providers/`: per-provider
   profiles (`fake-console.json`).
@@ -28,7 +29,7 @@ First steps: `bash tests/test_console_runner.sh`.
   `/usr/local/lib/console-runner`. Idempotent. Refuses (exit 1,
   nothing written) when any path it writes, or a parent, is a
   symlink. It also copies `run_survey.py` (#3454), `fake_console.py`,
-  `providers/`, `render-consent` and the consent profiles, so the
+  `pw_driver.py`, `log_sender.py` (#3475), `providers/`, `render-consent` and the consent profiles, so the
   installed copy can run a survey (#3465).
 - `credential_intake.py`: practice credential intake (0600, tmpfs, deleted at 120 min or on stop). Test: `bash tests/test_console_credential_intake.sh`.
 - `pw_driver.py` (#1295): the real browser driver. Playwright and

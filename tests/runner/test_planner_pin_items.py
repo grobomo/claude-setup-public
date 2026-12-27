@@ -68,30 +68,40 @@ class PinItems(unittest.TestCase):
 
     def test_pinned_no_startable_gets_one_tagged_item(self):
         out = self.tick([card(20, ["worker-ok"], "Now")])
-        self.assertEqual(out.count("[pin-of-20]"), 1, out)
+        self.assertEqual(out.count("(pin-of-20)"), 1, out)
 
     def test_startable_pin_card_gives_no_item(self):
         out = self.tick([card(20, ["worker-ok"], "Now"),
                          card(30, ["worker-ok", "pin-of-20"]),
                          card(31, ["p0-of-1728"]), card(32, ["p0-of-1728"])])
-        self.assertNotIn("pin-of-20]", out)
+        self.assertNotIn("pin-of-20)", out)
         self.assertIn("not starved", out)
 
     def test_not_starved_posts_only_the_pin_item(self):
         out = self.tick([card(20, ["worker-ok"], "Now"),
                          card(31, ["p0-of-1728"]), card(32, ["p0-of-1728"])])
-        self.assertEqual(out.count("[pin-of-20]"), 1, out)
+        self.assertEqual(out.count("(pin-of-20)"), 1, out)
         self.assertNotIn("second thing", out)
 
     def test_model_tag_for_other_card_is_dropped(self):
         items = [dict(ITEMS[0], pin_of=99), dict(ITEMS[1])]
         out = self.tick([card(20, ["worker-ok"], "Now")], items=items)
         self.assertNotIn("pin-of-99", out)
-        self.assertEqual(out.count("[pin-of-20]"), 1, out)
+        self.assertEqual(out.count("(pin-of-20)"), 1, out)
 
     def test_no_pinned_worker_no_tag(self):
         out = self.tick([card(5, [])], pinned=None, standby=1)
         self.assertNotIn("pin-of", out.replace("pinned with no pin-of-N", ""))
+
+    def test_pin_line_ends_in_round_bracket_tag(self):
+        # #3469: the router labels a title ending '(pin-of-N)'
+        out = self.tick([card(5, [])], standby=1)
+        lines = [ln for ln in out.splitlines() if "pin-of-20" in ln
+                 and not ln.startswith(("Files:", "Acceptance:"))]
+        self.assertTrue(lines, out)
+        for ln in lines:
+            self.assertTrue(ln.rstrip().endswith("(pin-of-20)"), ln)
+        self.assertNotIn("[pin-of-", out)
 
 
 if __name__ == "__main__":
