@@ -59,13 +59,13 @@ export PAIN_BOARD_CMD=boardlog FAKE_boardjson='[{"number":9,"status":"Queued","l
 CF="$T/cards.json"
 echo '[{"number":7,"status":"Now","labels":[]}]' >"$CF"; touch -d '30 seconds ago' "$CF"
 rm -f "$T/calls"
-c1=$(PAIN_BOARD_CACHE="$CF" "$P/state-mismatch" 2>/dev/null)
+c1=$(PAIN_BOARD_CACHE="$CF" "$P/state-mismatch" 2>/dev/null); export c1 c2 c3
 chk "cache 30 s old: cached cards used, no board call" '[[ "$c1" = *\"card\":\ 7* ]] && [ ! -e "$T/calls" ]'
 touch -d '200 seconds ago' "$CF"; rm -f "$T/calls"
-c2=$(PAIN_BOARD_CACHE="$CF" "$P/state-mismatch" 2>/dev/null)
+c2=$(PAIN_BOARD_CACHE="$CF" "$P/state-mismatch" 2>/dev/null); export c1 c2 c3
 chk "cache 200 s old: one board call" '[[ "$c2" = *\"card\":\ 9* ]] && [ "$(wc -l <"$T/calls")" = 1 ]'
 rm -f "$T/calls"
-c3=$(PAIN_BOARD_CACHE="$CF" PAIN_BOARD_CACHE_MAX_S=300 "$P/state-mismatch" 2>/dev/null)
+c3=$(PAIN_BOARD_CACHE="$CF" PAIN_BOARD_CACHE_MAX_S=300 "$P/state-mismatch" 2>/dev/null); export c1 c2 c3
 chk "PAIN_BOARD_CACHE_MAX_S=300 keeps 200 s cache" '[[ "$c3" = *\"card\":\ 7* ]] && [ ! -e "$T/calls" ]'
 echo 'not json' >"$CF"; rm -f "$T/calls"
 PAIN_BOARD_CACHE="$CF" "$P/state-mismatch" >/dev/null 2>&1
