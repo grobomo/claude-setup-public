@@ -42,6 +42,11 @@ what already exists and prints one actionable line per problem:
   LOW-SUPPLY   startable cards (startable, else queued_ok, of the tick rows)
                < free workers + 2 at every tick for 10 min
                (ALARM_SUPPLY_MIN); names the top 3 cause codes (#1489)
+  PIN-IDLE     worker pinned to an open card (router state pinned,
+               "pinned to #N") with nothing to start for
+               ALARM_PIN_IDLE_MIN (10) min; names worker, card and
+               wait (#3521). Card state: ALARM_CARD_STATE_CMD
+               (CMD N prints OPEN or CLOSED; default gh issue view)
   SLOW-DISPATCH  free worker with a card waiting -> next busy tick:
                p95 over 240 s (ALARM_DISPATCH_S) in the last 3 h
                (ALARM_FLOW_H), needs 3 waits; data: the router tick
@@ -633,6 +638,49 @@ def low_supply(now, workers, rows):
                                   f"causes: {top}")}
 
 
+def card_open(n):
+    """#3521: True when card n is open. ALARM_CARD_STATE_CMD (CMD N
+    prints OPEN or CLOSED) or gh issue view. Unknown (gh fails): False,
+    so a lookup failure never raises a line."""
+    cmd = shlex.split(env("ALARM_CARD_STATE_CMD", "gh issue view")) + [str(n)]
+    if not os.environ.get("ALARM_CARD_STATE_CMD"):
+        cmd += ["--json", "state", "-q", ".state"]
+        if os.environ.get("PUBLIC_REPO"):
+            cmd += ["-R", os.environ["PUBLIC_REPO"]]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=20,
+                           stdin=subprocess.DEVNULL, cwd=REPO_ROOT)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return r.returncode == 0 and r.stdout.strip().upper() == "OPEN"
+
+
+def pin_idle(now, workers, rows):
+    """#3521 PIN-IDLE: a worker whose tick rows say "pinned to #N" without
+    a break for ALARM_PIN_IDLE_MIN (10) min, with card N still open.
+    The newest row must be under 5 min old (a dead router has its own
+    alarm). One line per worker."""
+    win = int(env("ALARM_PIN_IDLE_MIN", "10")) * 60
+    out = {}
+    for w in sorted(workers):
+        mine = [r for r in rows if r["w"] == w and not lock_held(r)]
+        if not mine or now - int(mine[-1]["t"]) > 300:
+            continue
+        m = re.fullmatch(r"pinned to #(\d+)", str(mine[-1].get("why")))
+        if str(mine[-1].get("state")) != "pinned" or not m:
+            continue
+        start = int(mine[-1]["t"])
+        for r in reversed(mine):
+            if str(r.get("state")) != "pinned" or str(r.get("why")) != m.group(0):
+                break
+            start = int(r["t"])
+        wait = now - start
+        if wait >= win and card_open(int(m.group(1))):
+            out[f"flow:pinidle:{w}"] = (0, f"PIN-IDLE: {w} pinned to open card "
+                                           f"#{m.group(1)}, nothing to start for {wait // 60} min")
+    return out
+
+
 def gate_log(now, hours):
     """#1627: admission-shadow rows of router-history.jsonl of the last
     `hours` h (plus 15 min before), [(t, held, reason word)] oldest first.
@@ -727,6 +775,7 @@ def slow_dispatch(now, workers, rows, gate=()):
 def flow_alarms(now, workers, a):
     rows = tick_log(now, max(1, int(env("ALARM_FLOW_H", "3"))))
     a.update(low_supply(now, workers, rows))
+    a.update(pin_idle(now, workers, rows))
     a.update(slow_dispatch(now, workers, rows,
                            gate_log(now, max(1, int(env("ALARM_FLOW_H", "3"))))))
 
