@@ -17,7 +17,7 @@ One tick:
    collect-planner-feeds prints (PLANNER_FEEDS_CMD, #3356; missing,
    failing or unreadable: "feeds: none"), the newest 40 comments of #N
    (PLANNER_COMMENTS_CMD) and the newest user items (comments with a
-   user reaction). NEED = standby + SPLIT_SPARE - supply, 1..8;
+   user reaction). NEED = standby + SPLIT_SPARE - supply, 1..10;
  4 runs the planner (PLANNER_DRAFT_CMD; it prints a JSON list of items
    {step, title, files, accept, bleed, adopt, pain}); the default runs
    claude -p (Opus, max effort, no MCP, no settings) with
@@ -68,7 +68,7 @@ WINDOW_S = 900  # #3348: one post per 15 min (was 30)
 # #3390: a 15-min clock tick lands a few s early (897 s), so
 # allow 60 s of slack or every second tick is a skip.
 SLACK_S = 60
-MAX_ITEMS = 8   # #3348: the brief and render change together
+MAX_ITEMS = 10  # #3348: the brief and render change together
 DRAFT_TIMEOUT_S = 1500  # #3365: clock job RuntimeMaxSec is 2100: 600 s headroom
 SHORT_TIMEOUT_S = 60   # every other subprocess
 CARDS_TIMEOUT_S = SHORT_TIMEOUT_S  # #3399: per try; 2 tries at most
@@ -319,7 +319,7 @@ def memory_dir():
 
 
 def need_items(standby, supply):
-    """#3348: items to ask for: standby + SPLIT_SPARE - supply, 1..8."""
+    """#3348: items to ask for: standby + SPLIT_SPARE - supply, 1..10."""
     return max(1, min(MAX_ITEMS, (standby or 0) + worker_card.SPLIT_SPARE
                       - supply))
 

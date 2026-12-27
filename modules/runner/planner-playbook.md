@@ -42,4 +42,4 @@ A Plan card maps to one JSON item of the list in [planner-brief.md](planner-brie
 - Twins: no two items with the same files or the same feed key.
 - Open PRs: no item on a file an open PR changes (see Gaps: unknown files count as a risk, say so in `pain`).
 - Blocked or waiting: no item that depends on a blocked, manager or Waiting on user card.
-- Item cap: at most NEED items (1 to 8); the starter caps at 8 again.
+- Item cap: at most NEED items (1 to 10); the starter caps at 10 again.

@@ -17,7 +17,7 @@ Then card #1728 and its plan (wiki/plans/rebuild-master-plan.md and
 the phase plans wiki/plans/rebuild-phase-*.md).
 
 Print ONE JSON list as your last message, at most NEED items (NEED is
-in the prompt, 1 to 8):
+in the prompt, 1 to 10):
 
 [{"step": "B11", "title": "short card title",
   "files": ["path/a", "path/b"],
