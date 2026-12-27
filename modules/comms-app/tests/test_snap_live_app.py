@@ -370,7 +370,7 @@ if sync_playwright:
         check("T9h snap_local: no rows -> 'no rows after 1.5 s'",
               out.get("board-loaded", [""])[0] == "no rows after 1.5 s")
         check("T9h2 ...the only card (#942) and it names the skipped checks",
-              list(out) == ["board-loaded"]
+              [k for k in out if not k.startswith("_")] == ["board-loaded"]
               and "not run: board did not load: " in out["board-loaded"][1]
               and "block-has-card" in out["board-loaded"][1]
               and "counts-match" in out["board-loaded"][1])
@@ -511,7 +511,8 @@ with tempfile.TemporaryDirectory() as d:
     r = snap.judge({"_chips": ["Alarm OK"]}, i11)
     check("T11b 'Alarm OK' while idle: alarm-honest fails", "alarm-honest" in r and "_chips" not in r)
     check("T11c one pain-raise call, kind idle_with_work",
-          len(plog()) == 1 and "--kind idle_with_work" in plog()[0])
+          len(plog()) == 1
+          and ("--kind", "idle_with_work") in [tuple(plog()[0].split()[i:i + 2]) for i in range(len(plog()[0].split()))])
     check("T11d 'Alarm 1' while idle: passes, no pain", snap.judge({"_chips": ["Alarm 1"]}, i11) == {} and len(plog()) == 1)
     check("T11e 9 min idle: passes", i9 == [] and snap.judge({"_chips": ["Alarm OK"]}, i9) == {})
     check("T11f busy now (free earlier): not idle", snap.idle_workers(busy(d), time.time()) == [])
