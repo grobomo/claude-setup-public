@@ -70,12 +70,12 @@ tools/cutover replies new
 (planned, step 1). Then:
 1. Write a changelog row (when, who, what, evidence).
 2. Post on #1728 that the pair is `new`, with the time.
-3. Check the first tick: the new part acted, the old part logged "cut over to the hub".
+3. Check the first run: the new part acted, the old part logged "cut over to the hub".
 
 ## Move 3: retire
-- On cut-over day the old parts are already no-ops. Nothing is deleted. That keeps the switch back to one tick.
+- On cut-over day the old parts are already no-ops. Nothing is deleted. That keeps the switch back a one-command step.
 - After 3 clean days, a delete PR removes the old files, units and installer lines, and writes `retired` for the pair (plan steps 9, 13, 17).
-- Do not delete early: a deleted file cannot come back within one tick.
+- Do not delete early: a deleted file cannot come back with one command.
 
 ## Move 4: clean days
 Check each day (planned, step 5):
@@ -105,7 +105,7 @@ Use it when the new part misbehaves (a wrong post, a double start, a stuck queue
 tools/cutover replies old
 ```
 
-2. The old timers run every 1 to 2 minutes, so the old part acts on its next pass. The clock tick is 15 min, so "within one tick" holds.
+2. The old timers run every 1 to 2 minutes, so the old part acts on its next pass. The old part acts on its own 1 to 2 minute timer, not on a 15 min beat (decision 0247).
 3. Nothing is lost: the secretary queue keeps every item until `secretary done`, a PR keeps its state on GitHub, a card keeps its column. Work the hub already held stays in the hub.
 4. Check the old part acted on its next pass (a log line, a reply, a merge).
 5. Write a changelog row and post the reason on #1728. A flip makes the day dirty, so the 3 clean days start again.

@@ -21,3 +21,5 @@ The `why` text is a step name list, so a cause is a router step. Fix owner is th
 - `(no reason)`: row has no why. Owner: router, write one.
 
 Add a row when a new cause shows up and gets a fix.
+
+Note (decision 0247): "every 15 min" here describes one lane or one cap, not a rule that makes work wait for the next 15 min tick.
