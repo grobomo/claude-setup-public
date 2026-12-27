@@ -165,8 +165,10 @@ def pick(items, cards, main_log):
 
 
 def render(items, p0):
-    out = [f"Plan: no p0-of-{p0} card is startable. Draft cards,"
-           " stop-the-bleeding first:", ""]
+    # #3369: the header claims "starved"; entry 1 of evidence_part()
+    # is the kept file holding that line, so cite it here.
+    out = [f"Plan: no p0-of-{p0} card is startable (evidence 1)."
+           " Draft cards, stop-the-bleeding first:", ""]
     for i, it in enumerate(items, 1):
         if it.get("adopt"):
             key = (it.get("step") or it.get("title") or "").strip()
