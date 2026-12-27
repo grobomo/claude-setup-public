@@ -12,8 +12,8 @@ done
 grep -q 'sha256sum -c' "$WF" || { echo "FAIL: no sha256 check"; rc=1; }
 [ $rc = 0 ] && echo "ok: curl retries, sha256 kept"
 if [ -z "${1:-}" ]; then
-  T=$(mktemp -d); sed 's/ --retry[-a-z]* [0-9]*//g' "$WF" > "$T/wf.yml"
+  T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+  sed 's/ --retry[-a-z]* [0-9]*//g' "$WF" > "$T/wf.yml"
   if bash "$0" "$T/wf.yml" >/dev/null; then echo "FAIL: mutant passed"; rc=1; else echo "ok: mutant (no --retry) fails"; fi
-  rm -rf "$T"
 fi
 exit $rc
