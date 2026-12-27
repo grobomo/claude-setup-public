@@ -18,6 +18,7 @@ Plan: wiki/plans/rebuild-phase-2.md, sections 4 and "Phases" step 3. Stdlib Pyth
 - `group-check.service.draft`: draft user unit that runs the group check loop, the check before the beat (#2832). Not installed.
 - `group-check.timer.draft`: draft user timer for the check loop (#2832). Not installed.
 - `check-group-peers`: warns (exit 1, one stderr line) when the peers file is missing, empty, has a bad line or lacks GROUP_SELF; else prints `peers: N (names)` (#2803).
+- `install-deadman-ping-key`: main host, appends the one forced-command line for `~/.ssh/deadman-ping.pub` to the VPS `authorized_keys` over ssh, once (#3563). Target from arg 1 or `DEADMAN_HOST`; `DEADMAN_VPS_REPO` is the repo path on the VPS. Only ed25519; bad input exits 2 with no ssh call.
 - `deadman-subs-record`: VPS forced command, stores the push subscriptions.
 - `deadman-check`: VPS timer job, alerts or recovers.
 - `channels.py`: the alert backends (file, webpush, github, hc).
