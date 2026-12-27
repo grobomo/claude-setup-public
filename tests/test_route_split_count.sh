@@ -65,11 +65,11 @@ chk "S2 5 startable p0 cards -> no split" '[[ $LOG != *"--split"* ]]'
 mk 28 Queued ',"blocked"'; r
 chk "S3 28 blocked p0 cards -> split starts" '[[ $LOG == *"--split 9"* ]]'
 # #1568: Now cards (waiting on a PR) are not supply.
-# #1593: target startable >= standby + 2, so k = standby + 2 - startable Queued
+# #1593: target startable >= standby + SPLIT_SPARE (5, decision 0241), capped by the hourly cap (6)
 mk 7 Now ""; r
-chk "N1 7 Now p0 cards, 2 standby -> split k=4" '[[ $LOG == *"--split 9 4"* ]]'
+chk "N1 7 Now p0 cards, 2 standby -> split k=min(2+5,cap 6)=6" '[[ $LOG == *"--split 9 6"* ]]'
 mk 1 Queued ""; r
-chk "N2 1 startable Queued taken, 1 standby -> k=3" '[[ $LOG == *"--split 9 3"* ]]'
+chk "N2 1 startable Queued taken, 1 standby -> k=1+5=6" '[[ $LOG == *"--split 9 6"* ]]'
 mk 5 Queued ""; r
 chk "N3 workers took the cards -> reason line, no split" '[[ $OUT == *"split #9: no worker in p0-standby"* && $LOG != *"--split"* ]]'
 mk 0 Queued ""; : >"$T/log"; printf '{"card":9,"when":%s}' "$(date +%s)" >"$STATE_DIR/P0"

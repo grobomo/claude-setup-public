@@ -135,4 +135,25 @@ chk "S7 planner pin line gets pin-of-20 and worker-ok" 'grep -q "Gen job: x (pin
 chk "S8 planner pin line has no p0-of label" '! grep "Gen job" "$T/board.log" | grep -q "p0-of"'
 chk "S6 split rules text says to keep the tag" 'grep -q "keep the tag in its title" "$D/tools/route-start"'
 
+# #3490: under a P0, a pinned W's pin-of-N card still gets fix and wake runs
+sh_ start 'echo "start $*" >>"$RT/log"; d=$RT/proc/4$2; mkdir -p "$d"
+printf "4$2 (a) b) S 1 4$2 4$2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 777\n" >"$d/stat"
+printf "%s\0" bash /x/as-claude2 route-$2 >"$d/cmdline"; echo "4$2 777"'
+sh_ secretary 'cat "$RT/held" 2>/dev/null; exit 0'
+chmod +x "$T"/bin/*
+rm -f "$STATE_DIR/p0-standby-seen.json" "$T/held"
+pr5() { printf '[{"number":12,"state":"OPEN","url":"u12","head":"h1","fix":"%s"}]' "$1" >"$T/prs/5"; }
+c5() { echo "[$P1728,{\"number\":5,\"status\":\"$1\",\"prio\":3,\"pin\":false,\"state\":\"OPEN\",\"labels\":[\"worker-ok\"$2]}]" >"$T/cards.json"; }
+red() { # FIX LABELS: route card 5 to claude2 into review on PR u12
+  reset; rm -rf "$T/prs"/*; printf '{"card":1728,"when":%s}' "$(date +%s)" >"$STATE_DIR/P0"
+  c5 Queued "$2"; r; c5 Now "$2"; rm -rf "$T/proc/45"; pr5 "$1"; r; : >"$T/log"; }
+"$D/tools/pin-worker" claude2 20 >/dev/null
+red "ci: build" ',"pin-of-20"'; r
+chk "F1 P0: red-CI PR of W pin-of-N card gets a fix run" '[[ $LOG == *"start claude2 5 --fix u12"* && $OUT != *"held until P0"* ]]'
+red "" ',"pin-of-20"'; echo 5 >"$T/held"; r
+chk "F3 P0: step finished on W pin-of-N card: wake run" '[[ $LOG == *"start claude2 5 --wake"* && $OUT != *"held until P0"* ]]'
+rm -f "$T/held"; red "ci: build" ',"pin-of-20"'
+"$D/tools/pin-worker" --clear claude2 >/dev/null; c5 Now ""; r
+chk "F2 unpinned W red-CI PR off the P0: held until P0" '[[ $OUT == *"held until P0 #1728 ends"* && $LOG != *"--fix"* ]]'
+
 echo "passed $P failed $F"; [ "$F" = 0 ]
