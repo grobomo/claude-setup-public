@@ -40,6 +40,16 @@ out=$(echo "$blk" | sed -n 's/^curl .* -o \(.*set-up-new-vps.md\)$/\1/p' | head 
 grep -q '^## Uninstall' "$Q" || bad "no uninstall"
 grep -q '^Draft. Not legal advice. Needs review by a lawyer before use with real customers.$' "$T" || bad "draft header"
 grep -q '^Version: ' "$T" || bad "version line"
+grep -qx 'Version: v1 (draft)' "$T" || bad "version not v1 (draft)"
+# #3596: a "What we keep" part, one line per kind of data
+grep -qx '## What we keep' "$T" || bad "no What we keep part"
+keep=$(awk '/^## /{k=($0=="## What we keep");next} k' "$T")
+for w in 'Setup issue' 'Acceptance record' 'Action log' 'Masked screenshots' 'Server IPs'; do
+  echo "$keep" | grep -q "^- \*\*$w\*\*: .*kept" || bad "What we keep: no line for $w"
+done
+for w in 'Action log' 'Masked screenshots'; do
+  echo "$keep" | grep "^- \*\*$w\*\*" | grep -q 'retention_days' || bad "What we keep: $w lacks retention_days"
+done
 grep '^Data flow: ' "$Q" | sed 's/^Data flow: //; s/ (.*//' | while read -r d; do
   grep -qi -- "$d" "$T" || { echo "FAIL flow not in terms: $d"; exit 1; }
 done || f=1
