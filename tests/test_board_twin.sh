@@ -12,7 +12,7 @@ trap 'rm -rf "$T"' EXIT INT TERM
 export GH_LIMIT_DIR=$T/gl GH=$T/gh BOARD_CONFIG=$T/board.env
 export BOARD_SEEN=$T/seen.json BOARD_SNAPSHOT=$T/snap BOARD_CARDS_TTL=0
 export SECRETARY_DB=$T/none.db STATE_DIR=$T/sd REFLECT_ENV=$T/none.env LINK_REPO=
-export CALLS=$T/calls
+export CALLS=$T/calls EXTRA=$T/extra.json
 mkdir -p "$T/sd"; : > "$T/snap"
 printf 'REPO=O/R\nPROJECT_OWNER=@me\nPROJECT=1\nDOING=1\n' > "$T/board.env"
 pass=0; fail=0
@@ -22,6 +22,7 @@ cat > "$T/gh" <<'STUB'
 #!/usr/bin/env python3
 import json, os, sys
 a = sys.argv[1:]
+extra = json.load(open(os.environ["EXTRA"])) if os.path.exists(os.environ["EXTRA"]) else []
 open(os.environ["CALLS"], "a").write(" ".join(a) + "\n")
 if a[:2] == ["issue", "list"]:
     print(json.dumps([
@@ -32,7 +33,13 @@ if a[:2] == ["issue", "list"]:
       {"number": 2227, "title": "Secretary digest: approval queue summary line",
        "body": "The digest reads tools/approval-queue output.\nFiles: tools/secretary, tests/test_secretary.sh"},
       {"number": 1800, "title": "Router claim gate: stale lock retry",
-       "body": "Files: tools/route-start, tests/test_route_start.sh"}]))
+       "body": "Files: tools/route-start, tests/test_route_start.sh"},
+      {"number": 3001, "title": "Session facts: one Decisions proposed line",
+       "body": "Files: tools/run-mutation, tests/x.sh"},
+      {"number": 3002, "title": "Chat: show the time next to the receptionist labels",
+       "body": "Files: wiki/ux-principles.md, tests/y.sh"},
+      {"number": 3003, "title": "Unique thing: solo gizmo flag",
+       "body": "Files: tools/solo-gizmo"}] + extra))
 elif a[:2] == ["issue", "create"]:
     print("https://example.invalid/O/R/issues/99")
 elif a[:2] == ["project", "item-add"]:
@@ -81,4 +88,17 @@ add "Router claim gate: stale lock timeout" "Files: tests/test_route_start.sh, t
 check "14 Files lines share a path + 2 terms: refused" '[ $rc = 3 ]'
 add "Secretary digest: approval queue wording" "Reword the line in tools/approval-queue."
 check "15 no Files line: matches by text paths" '[ $rc = 3 ]'
+# #3463: a path many open cards name is no twin evidence
+crowd() { python3 -I -c 'import json,sys; print(json.dumps([{"number":4000+i,"title":"Filler %d"%i,"body":"Files: "+sys.argv[1]} for i in range(5)]))' "$1" > "$EXTRA"; }
+add "Console runner: run_survey.py runs one read-only survey session" "Files: tools/run-mutation, tests/z.sh"
+check "16 control: shares a path only 2 open cards name: refused" '[ $rc = 3 ]'
+crowd tools/run-mutation
+add "Console runner: run_survey.py runs one read-only survey session" "Files: tools/run-mutation, tests/z.sh"
+check "17 shared path named by 5 more open cards: passes" '[ $rc = 0 ]'
+crowd wiki/ux-principles.md
+add "Receptionist front desk: chat badge" "Files: wiki/ux-principles.md, tests/w.sh"
+check "18 crowded wiki path: passes" '[ $rc = 0 ]'
+add "Solo gizmo flag: unique thing wording" "Files: tools/solo-gizmo"
+check "19 path no other open card names + 2 terms: refused" '[ $rc = 3 ]'
+rm -f "$EXTRA"
 echo "passed $pass failed $fail"; [ "$fail" = 0 ]
