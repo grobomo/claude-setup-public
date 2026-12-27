@@ -1,5 +1,6 @@
 #!/bin/bash
 # Tests for tools/write-receptionist-rules (#3434).
+# shellcheck disable=SC2034
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 W=${WRITER:-$D/tools/write-receptionist-rules}
