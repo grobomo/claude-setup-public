@@ -20,7 +20,17 @@ chmod +x "$T/claude" "$T/gh"
 echo '{"loggedIn": true, "loginExpiresAt": "2027-01-04T05:34:36Z"}' > "$T/status"
 export HOME=$H CLAUDE_BIN=$T/claude GH=$T/gh CLAUDE_STATUS=$T/status
 export GH_OUT=$T/gh-out BODY=$T/body NOW=2026-12-09 STATE_DIR=$T/st
-export TOKEN_INVENTORY=$T/inv.md
+export TOKEN_INVENTORY=$T/inv.md WORKER_USERS=
+# Fake sudo for tools/as-worker: drops "-n -u USER --", runs the
+# command with WSTATUS_USER set, so fake claude reads that user's file.
+cat > "$T/sudo" <<'S'
+#!/bin/sh
+u=$3; shift 4
+[ -e "$WSTATUS_DIR/deny-$u" ] && { echo "sudo: denied" >&2; exit 1; }
+CLAUDE_STATUS=$WSTATUS_DIR/$u exec "$@"
+S
+chmod +x "$T/sudo"; mkdir -p "$T/ws"
+export AS_WORKER_SUDO=$T/sudo AS_WORKER_LOG=$T/as.log WSTATUS_DIR=$T/ws
 cat > "$T/inv.md" <<'I'
 | name | kind | path | check | expires |
 |---|---|---|---|---|
@@ -66,5 +76,17 @@ out=$($P --post bad 2>&1); rc=$?
 check "14 bad --post target: exit 2" '[ $rc -eq 2 ]'
 grep -n "token" "$BODY" | grep -qv "Token check" && leak=1 || leak=0
 check "15 posts carry no file contents" '[ $leak -eq 0 ]'
+echo '{"loggedIn": true, "loginExpiresAt": "2026-12-14T00:00:00Z"}' > "$T/ws/claude3"
+echo '{"loggedIn": true, "loginExpiresAt": "2027-01-08T00:00:00Z"}' > "$T/ws/claude4"
+echo '{"loggedIn": false}' > "$T/ws/claude5"
+: > "$T/ws/deny-claude6"
+out=$(WORKER_USERS="claude3 claude4 claude5 claude6" $P --all); rc=$?
+check "16 worker 5 days from expiry: problem" '[ $rc -eq 1 ] && grep -q "PROBLEM: claude3 login: expires 2026-12-14 (5 days): renew" <<<"$out"'
+check "17 worker 30 days out: fine" 'grep -q "^claude4 login: expires 2027-01-08 (30 days)" <<<"$out" && ! grep -q "PROBLEM: claude4" <<<"$out"'
+check "18 worker logged out: problem" 'grep -q "PROBLEM: claude5 login: claude5 is LOGGED OUT" <<<"$out"'
+check "19 unreadable worker: skipped info, not a problem" 'grep -q "^claude6 login: skipped (" <<<"$out" && ! grep -q "PROBLEM: claude6" <<<"$out"'
+check "20 as-worker logged each run" '[ "$(grep -c "token-inventory" "$T/as.log")" -eq 8 ]'
+out=$(WORKER_USERS="claude4 root" WARN_DAYS=3 $P); rc=$?
+check "21 fine worker, bad name ignored: exit 0" '[ $rc -eq 0 ] && grep -q "no problems" <<<"$out"'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
