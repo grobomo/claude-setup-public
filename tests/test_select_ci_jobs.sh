@@ -35,6 +35,11 @@ jobs:
       - run: bash tests/test_a.sh
 permissions: {}
 Y
+# #3497: a job runs tools/helper2, which imports shared.
+echo 'import shared' >"$T/tools/helper2"
+echo 'X = 1' >"$T/tools/shared.py"
+echo 'tools/helper2' >"$T/tests/test_b.sh"
+sed -i 's|^permissions|  b:\n    steps:\n      - run: bash tests/test_b.sh\npermissions|' "$T/wf/w.yml"
 # sel FILE...: run on the fixture, print jobs=
 sel() {
   printf '%s\n' "$@" \
@@ -85,6 +90,10 @@ t "real: secretary does not run ssh" \
   '! real tools/secretary | grep -q "\"ssh\""'
 t "real: this test -> continuous-work" \
   'real tests/test_select_ci_jobs.sh | grep -q continuous-work'
+t "import in a tool -> the job that runs it (#3497)" \
+  '[ "$(sel tools/shared.py)" = "jobs=[\"b\"]" ]'
+t "real: worker_card.py -> continuous-work-routing (#3497)" \
+  'real tools/worker_card.py | grep -q continuous-work-routing'
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
