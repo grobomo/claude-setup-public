@@ -1,7 +1,7 @@
 # 0088: claude6 on VPS2: two workers and a crash-recovery test (#831, from #828)
 <!-- Index: 0088: claude6 on VPS2, two workers and a crash-recovery test (#831) || proposed -->
 
-Status: proposed.
+Status: proposed (2026-12-27: no two-worker result is recorded on main; no howto or lesson names a claude6 crash-recovery run on this host, so it stays proposed, #3441).
 
 ## Context
 VPS2 runs one worker (claude5). The plan capped it at one because of RAM (955 MB; a second worker was judged to need 2 GB). The user (#828): "I'm ok with 2 workers crashing each other. I want to test recovery procedures ... build monitoring tools and recovery procedures for all vpses."

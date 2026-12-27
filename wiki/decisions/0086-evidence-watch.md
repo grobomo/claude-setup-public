@@ -1,7 +1,7 @@
 # 0086: Evidence watch for conditions the user cannot catch by hand (#825)
-<!-- Index: 0086: evidence watch for conditions the user cannot catch by hand (#825) || proposed -->
+<!-- Index: 0086: evidence watch for conditions the user cannot catch by hand (#825) || superseded by 0239 -->
 
-Status: proposed.
+Status: superseded by 0239 2026-12-27 (manager, follows #3402: Verify evidence is now judged by the claim gate, tools/answer-flag:52); was proposed.
 
 ## Context
 Some Verify tests need a rare condition (server busy, RAM high, a worker paused). The user cannot be asked to catch it. #797 needs "load above the limit: claude5 still starts, local shows local busy".

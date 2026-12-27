@@ -1,7 +1,7 @@
 # 0095: Remove tools that nothing calls (#1023)
 <!-- Index: 0095: Remove tools that nothing calls (#1023) || proposed -->
 
-Status: proposed.
+Status: accepted 2026-12-27 (manager, follows #3402: the tool is gone from main, wiki/plans/priority-field.md:26); was proposed.
 
 ## Context
 Card #1023 asked for files in tools/ that no other file, timer or doc names, with grep proof. Method: for each tracked file in tools/ (not local-tests.d, which is data read by tools/run-local-tests), `git grep -F` of its name and its module stem, ignoring its own test, its own local-tests.d line, and history pages (lessons, rca, plans, decisions). No timer, unit, module script or workflow names any of the four below; each is named only by its own test and by prose.
