@@ -3,7 +3,8 @@
 # Usage: tools/run-quickstart-blocks [--list] [MD_FILE]
 # A block is skipped when the line before its opening fence is
 #   <!-- ci-skip: REASON -->
-# (needs a real VPS, account or provider). Runs with a throwaway HOME.
+# (needs a real VPS, account or provider). Runs with a throwaway HOME and
+# exits 1 with "left behind: PATH" lines for each file the blocks do not remove (#3585).
 set -u
 list=0
 [ "${1:-}" = --list ] && { list=1; shift; }
@@ -25,8 +26,19 @@ n=$(grep -c -E '^echo "(ok|SKIP) block' "$S")
 if [ $list = 1 ]; then cat "$S"; exit 0; fi
 H=$(mktemp -d) || exit 2
 trap 'rm -f "$S"; rm -rf "$H"' EXIT
-mkdir -p "$H/.ssh" "$H/w"
-cd "$H/w" && HOME=$H PATH=$H/.local/bin:$PATH bash -e -u "$S" </dev/null
+mkdir -p "$H/.ssh"
+# #3585: files and symlinks under HOME, before the first block and after the last.
+snap() { (cd "$H" && find . \( -type f -o -type l \) | sort); }
+snap > "$H.before"
+trap 'rm -f "$S" "$H.before" "$H.after"; rm -rf "$H"' EXIT
+# The blocks start in HOME, like a login on the VPS (i.sh and the guide land there).
+cd "$H" && HOME=$H PATH=$H/.local/bin:$PATH bash -e -u "$S" </dev/null
 rc=$?
+snap > "$H.after"
+left=$(comm -13 "$H.before" "$H.after")
+if [ -n "$left" ]; then
+  echo "$left" | sed 's|^\./|left behind: |'
+  [ $rc = 0 ] && rc=1
+fi
 [ $rc = 0 ] && echo "ok quickstart: $n blocks" || echo "FAIL quickstart blocks (exit $rc)"
 exit $rc
