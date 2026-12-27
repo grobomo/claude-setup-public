@@ -21,7 +21,8 @@ Option 3: modules/claude/continuous-work/deny-own-work-while-workers-idle.py, Pr
 - Fail open on a bad state: the alarm is the signal, not a permission system.
 
 ## Community opinion
-Not read: my search tools cannot reach reddit.com or stackexchange.com (the search API refuses both domains). Pages to check (search links, not reviewed):
-- Reddit: https://www.reddit.com/r/ExperiencedDevs/search/?q=manager+unblock+team+before+own+work
-- Stack Exchange: https://workplace.stackexchange.com/search?q=manager+unblock+team+first
-Reddit: asked via broker (PR body).
+Community opinion, not official docs. Reddit via the broker (#3032), r/ExperiencedDevs "should a tech lead unblock idle teammates before doing their own coding work"; no direct match, related threads only:
+- Blocked work should be raised and cleared the same day; sitting blocked for days is the main red flag (strong agreement, top comments 64 and 19 points). Supports gating own work on an idle line.
+- Make the unblocking ask small (mock it, cut scope) rather than waiting (strong agreement). Matches allowing tools/delegate and tools/follow-up while gated.
+- A tech lead is not a manager; check role and authority first (contested). Not a concern here: the manager role owns the board (decision 0069).
+Stack Exchange: not read (search tools refuse the domain). Search link, not reviewed: https://workplace.stackexchange.com/search?q=manager+unblock+team+first
