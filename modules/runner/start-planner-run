@@ -335,8 +335,7 @@ def write_feed(path, cards, p0, now):
         hand = {}
         if not os.environ.get("PLANNER_FEED_CARDS_CMD"):
             cpath = path + ".cards.json"
-            with open(cpath, "w", encoding="utf-8") as fh:
-                json.dump(cards, fh)
+            write_atomic(cpath, json.dumps(cards))
             hand = {"PLANNER_FEED_CARDS_CMD": "cat " + shlex.quote(cpath)}
         fpath = run(env("PLANNER_FEEDS_CMD",
                         f"{HERE}/collect-planner-feeds"),
