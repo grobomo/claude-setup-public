@@ -1,4 +1,5 @@
 # Renew Claude logins (card #3382, part of #1728): pin the setup-token login script and a root wrapper into /opt/claude-setup (root-owned), then the wrapper runs the login script with runuser -l for the manager account (claude) and claude2, and ends with a login-shell claude auth status for both. The wrapper exists because a step may hold only plain words, so runuser itself is not allowlisted. Check: both auth status blocks say logged in. Undo: none needed; a login replaces the token file only on success.
+# needs-input: paste a Claude login code
 gsu-file modules/claude/second-claude-user/login-claude-with-setup-token.sh /opt/claude-setup/modules/claude/second-claude-user/login-claude-with-setup-token.sh c4a59dc8ad811b142c499edbd8161a4c90829237b5b6740952e8ae78ac3c22ac
 gsu-file modules/claude/second-claude-user/renew-claude-logins-root.sh /opt/claude-setup/modules/claude/second-claude-user/renew-claude-logins-root.sh 5d616f204539091121fe1ce6e2fcdd0f105a16e5c1f622c6935da3045c14f646
 /opt/claude-setup/modules/claude/second-claude-user/renew-claude-logins-root.sh
