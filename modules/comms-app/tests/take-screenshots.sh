@@ -131,6 +131,8 @@ ${SHOTS_CMD:-python3 -I "$H/take-screenshots.py"} "http://127.0.0.1:$TP" "$OUT";
 python3 -I "$H/test_snap_live_app.py" || rc=1
 # #3415: chat jump button (browser part needs the fake-data app)
 python3 -I "$H/test_chat_jump_button.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
+# #3568: case Summarize button and Chat about this
+python3 -I "$H/test_case_summarize.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 # #3528: Enter adds a line, Send sends, message ids
 python3 -I "$H/test_chat_enter_newline.py" "http://127.0.0.1:$TP" "$OUT" || rc=1
 # #3431: browser-level mutants of the jump button; each must make

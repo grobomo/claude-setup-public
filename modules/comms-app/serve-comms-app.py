@@ -1291,6 +1291,44 @@ def lookup(url, again=False):
         LOOKUP_SLOTS.release()  # also on failure: the slot is always freed
 
 
+def case_sum(n, rng):
+    """(http code, dict). #1728 dl-50198f06 (card #3568): summary of
+    case n over a range (all, today, week, last). Same switch, slots,
+    daily cap, log and quarantined Haiku as the link summaries (#220)."""
+    if os.environ.get("SUMMARIZE_LINKS", "1") == "0":
+        return 404, {"error": "summaries are off"}
+    if not isinstance(n, int) or isinstance(n, bool) or n < 1 or rng not in case_summary.RANGES:
+        return 400, {"error": "bad issue or range"}
+    if not LOOKUP_SLOTS.acquire(blocking=False):
+        return 429, {"error": f"busy: {LOOKUP_PARALLEL} summaries at a time"}
+    try:
+        log = os.path.join(STATE, "receptionist-lookups.jsonl")
+        day = time.strftime("%Y-%m-%d")
+        if lookup_count(log, day) >= lookup_max():
+            return 429, {"error": "daily summary limit reached"}
+        now = time.time()
+        try:
+            items = case_summary.gather(gh, REPO, n)
+        except RuntimeError as e:
+            return 502, {"error": str(e)[:200]}
+        last = case_summary.last_time(STATE, n)
+        keep = case_summary.pick_items(items, rng, now, last)
+        if not keep:
+            return 200, {"answer": "Nothing new in this range.", "n": n, "range": rng, "items": 0}
+        fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as f:  # counted before the run
+            f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S %Z"), "day": day,
+                                "url": f"case #{n} {rng}", "web": False, "ok": True, "why": "case"}) + "\n")
+        code, res = case_summary.summarize(keep, f"case #{n}")
+        if code != 200:
+            return code, res
+        case_summary.save_time(STATE, n, now)
+        warn = res["warn"]
+        return 200, {"answer": res["text"], "n": n, "range": rng, "items": len(keep),
+                     "warn": ("Firewall: " + "; ".join(warn))[:300] if warn else ""}
+    finally:
+        LOOKUP_SLOTS.release()
+
 CHAT_PICS_DAYS = 7                      # #243: kept this long for the hand-over
 
 
@@ -1506,6 +1544,7 @@ import ask_rules  # noqa: E402  #284: one rule table for the buttons
 import login_gate  # noqa: E402  #261: opt-in TOTP login
 import client_errors  # noqa: E402  #110: JS error log
 import repeat_ids  # noqa: E402  #959: same new-issue id, one issue
+import case_summary  # noqa: E402  #1728 dl-50198f06: Summarize a case
 import queue_order  # noqa: E402  #542: saved order of Queued cards
 import gsu_review  # noqa: E402  #563: swipe review of gsu steps
 import chat_threads  # noqa: E402  #794: step questions in the chat, unread badge
@@ -5209,7 +5248,7 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <body data-token="{token}" data-sum="{sum}" data-par="{par}" class="dark list">@DEVBANNER@<h1><a id="home" href="./" title="Back to the todo list">Claude todo</a><span id="hicons"><button id="refresh" title="Refresh"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="8.4,4.1 11.9,4.1 11.9,0.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="new" title="New issue">+</button><button id="gear" title="Settings" hidden><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></span><div id="p0bar" role="status" hidden></div></h1><nav id="links"><a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a></nav>
 <div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><button id="pushon" hidden>Alert me when a deadline arrives</button><p id="pushmsg"></p><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label><input type="checkbox" id="shide"> Hide search bar while scrolling down</label><label><input type="checkbox" id="cexp"> Expand status rows</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button><label><input type="checkbox" id="searchdone"> Search finds done issues</label><label><input type="checkbox" id="showdone"> Show done issues at the end of the list</label><a id="actlink" href="activity">Activity log (who did what)</a><a id="alertlink" href="alerts">Alerts (SSH logins etc.)</a><a id="livelink" href="live">Browser live view</a>@LOGOUT@</div></div><div id="approve"></div><button id="usage" type="button" aria-expanded="false" aria-controls="sdet"></button><div id="sdet"><a id="ustats" href="stats">Usage stats</a><div id="vstat"></div><div id="stopslot"></div></div><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><div id="ubar"><button id="recent" type="button" aria-pressed="false" aria-label="Recent issues" title="Recent issues"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.2V8l2.6 1.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span class="ulb">Recent</span></button><button id="upd" type="button" aria-pressed="false" aria-label="Updates" title="Updates"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1.3 1.3H2.7z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6.5 14.3a1.6 1.6 0 0 0 3 0" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span class="ulb">Updates</span><span id="updn"></span></button><button id="unread" role="switch" aria-checked="false">Unread only</button></div><p id="unone" hidden>Nothing unread</p><div id="recv" hidden><ul id="recl"></ul><p id="rend"></p></div><div id="updv" hidden><button id="gsubtn" type="button" hidden>Review gsu plan</button><button id="vfbtn" type="button" hidden>Review Verify cards</button><div id="updl"></div><p id="uend"></p></div><div id="utoast" role="status" hidden><span id="utxt"></span><button id="uundo" type="button">Undo</button></div><section id="schedsec" aria-label="Scheduled tasks"><h2>Scheduled tasks</h2><ul id="schedl"></ul><p id="schedf" hidden></p><p id="schede">No scheduled task has run yet</p></section><ul id="nowl" hidden></ul><ul id="pins" hidden></ul><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
-<h2 id="title"></h2><div id="mrow"><div id="meta"><select id="mp" aria-label="Priority" hidden><option value="0" disabled>P0</option><option value="1">P1</option><option value="2">P2</option><option value="3">P3</option><option value="4">P4</option></select><span id="ms"></span></div><span id="mpin"></span><a id="gh" target="_blank" rel="noopener">view in GitHub</a></div></div><div id="comments"></div><div id="ask"></div>
+<h2 id="title"></h2><div id="mrow"><div id="meta"><select id="mp" aria-label="Priority" hidden><option value="0" disabled>P0</option><option value="1">P1</option><option value="2">P2</option><option value="3">P3</option><option value="4">P4</option></select><span id="ms"></span></div><span id="mpin"></span><button id="sumb" type="button" aria-haspopup="true" hidden>Summarize</button><a id="gh" target="_blank" rel="noopener">view in GitHub</a></div><div id="sumout"></div></div><div id="comments"></div><div id="ask"></div>
 <div id="foot"><div id="picprev" hidden></div><textarea id="text" rows="2" placeholder="Type an answer"></textarea>
 <div id="frow"><button id="pic" title="Add picture or file" aria-label="Add picture or file"><svg viewBox="0 0 24 24" width="1.4em" height="1.4em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg></button><input id="picf" type="file" accept="image/*,.pdf,.txt,.md,.log,.csv,.json,.yaml,.yml,.conf" multiple hidden><button id="send">Send</button></div><button id="back">&lt; Back</button><p id="msg"></p></div></div><button id="jump" type="button" hidden aria-label="Jump to newest message"><i></i><b id="jumpn" hidden></b></button></div><button id="lbanner" type="button" role="status" hidden></button><button id="lbanner" type="button" role="status" hidden></button><div id="ftoast" role="status" hidden></div>
 <script src="help.js"></script><script src="deck.js"></script><script src="app.js"></script><script src="push.js"></script><script src="top.js"></script></body></html>"""
@@ -5602,7 +5641,7 @@ $("box").addEventListener("scroll",jupd,{passive:true});
 function earlier(){if(LOADING||MORE<=0||$("modal").hidden)return;LOADING=true;var B=$("box");KEEPB=B.scrollHeight-B.scrollTop;SHOW+=10;open_(cur)}
 // #1632: what an issue that could not be read shows (never "undefined")
 function offMsg(e){return "Could not load from GitHub"+(/rate limit/i.test(e||"")?" (rate limit)":"")+". Retrying; View in GitHub works."}
-function open_(n,t,st){if(n!=cur||t!==undefined)UNR=unr(n);seen(n);if(n!=cur||$("modal").hidden){$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";grow()}if(n!=cur)nopic();if(n!=cur||t!==undefined){JUMPN=0;SHOW=5;MORE=0;LOADING=false;KEEPB=null}if(n!=cur&&EDIT!==null){EDIT=null;$("send").textContent="Send"}if(n!=cur)LT=1e9;cur=n;
+function open_(n,t,st){if(n!=cur||t!==undefined)UNR=unr(n);seen(n);if(n!=cur||$("modal").hidden){$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";grow()}if(n!=cur)nopic();if(n!=cur||t!==undefined){JUMPN=0;SHOW=5;MORE=0;LOADING=false;KEEPB=null}if(n!=cur&&EDIT!==null){EDIT=null;$("send").textContent="Send"}if(n!=cur){LT=1e9;sumclear()}cur=n;
  if(t!==undefined){$("title").textContent="#"+n+" "+t;$("comments").textContent="loading...";$("mp").hidden=true;$("ms").textContent="";$("ask").textContent=""}
  if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.classList.add("lock");hsync();
  fetch("api/issue/"+n+(SHOW>5?"?show="+SHOW:"")).then(function(r){return r.json()}).then(function(d){
@@ -6039,6 +6078,8 @@ if(cbx){cbx.checked=!tab.hidden;cbx.onchange=function(){tab.hidden=!this.checked
 var bdg=mk("span","chatbadge"),usid="";bdg.hidden=true;tab.appendChild(bdg);
 function unread(){fetch("api/chat-unread").then(function(r){return r.json()}).then(function(d){usid=d.sid||"";bdg.textContent=d.n>9?"9+":d.n;bdg.hidden=!d.n;tab.title=d.n?"Chat ("+d.n+" unread)":"Chat"}).catch(function(){})}
 unread();setInterval(function(){if(!document.hidden)unread()},30000);document.addEventListener("visibilitychange",function(){if(!document.hidden)unread()});
+// #1728 dl-50198f06: "Chat about this" opens the panel with text in the question box
+window.chatAbout=function(t){chat();function put(){var d=fr.contentDocument,x=d&&d.getElementById("q");if(!x)return false;x.value=t;x.focus();return true}if(!put())fr.addEventListener("load",put,{once:true})};
 function chat(){var u=usid?"&sid="+usid:"";if(usid&&fr){fr.src="chat?embed=1"+u}
  if(!fr){fr=mk("iframe","chatframe");fr.title="Receptionist chat";fr.src="chat?embed=1"+u;pan.appendChild(fr)}
  if(usid){usid="";bdg.hidden=true;tab.title="Chat"}
@@ -6483,7 +6524,29 @@ function mdurl(u,c){if(/^https?:\/\//.test(u))return u;if(/^[a-z][\w+.-]*:/i.tes
 """
 CSS += "#mdview{position:fixed;top:calc(.4em + env(safe-area-inset-top));left:.4em;right:.4em;bottom:.4em;z-index:13;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:var(--r-m);box-shadow:0 2px 10px var(--shadow-lg);display:flex;flex-direction:column}.mdhead{display:flex;align-items:center;gap:.4em;padding:.2em .5em;border-bottom:1px solid var(--line)}.mdhead b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mdhead a{min-height:44px;display:flex;align-items:center;padding:0 .4em;color:var(--link)}.mdhead button{min-width:44px;min-height:44px;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:var(--r-s);font-size:var(--fs-l)}.mdbody{flex:1;overflow:auto;padding:.4em .8em 1em;overflow-wrap:anywhere}.mdbody pre{overflow-x:auto;overflow-wrap:normal;padding:.5em;border:1px solid var(--line);border-radius:var(--r-s);font-size:var(--fs-s)}.mdbody h2,.mdbody h3{font-size:var(--fs-xl)}.mdbody h4,.mdbody h5,.mdbody h6{font-size:var(--fs-l)}.mdbody ul{list-style:disc;padding-left:1.4em}.mdbody ol{padding-left:1.6em}.mdbody li{display:list-item;padding:.15em 0;border:0}.mdbody .mdsub{margin-left:1.2em}.mdbody blockquote{margin:.4em 0;padding-left:.7em;border-left:3px solid var(--line);color:var(--muted)}"
 # At the end, inside each IIFE: the page's own start stays first.
-JS = JS[:JS.rindex("})();")] + ";\n" + LINK_JS + MD_JS + JS[JS.rindex("})();"):]
+# #1728 dl-50198f06 (card #3568): Summarize in the case header. Four
+# ranges; the server reads comments, commits and changed files
+# (case_summary.py). Below the summary, "Chat about this" opens the
+# chat panel with it in the question box. SUMMARIZE_LINKS=0: no button.
+SUM_JS = r"""var SUMR=[["all","All time"],["today","Today"],["week","Last week"],["last","Since last summary"]];
+function sumclear(){var o=$("sumout");if(o)o.textContent=""}
+(function(){var b=$("sumb");if(!b)return;b.hidden=document.body.dataset.sum!="1";
+ b.onclick=function(e){e.stopPropagation();var o=$("sumout"),m=o.querySelector(".smenu");if(m){m.remove();return}
+  m=el("div","menu smenu");m.setAttribute("role","menu");
+  SUMR.forEach(function(r){var i=el("button","",r[1]);i.dataset.range=r[0];i.setAttribute("role","menuitem");i.onclick=function(ev){ev.stopPropagation();m.remove();casesum(cur,r[0],r[1])};m.appendChild(i)});
+  o.textContent="";o.appendChild(m)}})();
+function casesum(n,rg,lbl){var o=$("sumout"),bx=el("div","lookup","Summarizing "+lbl.toLowerCase()+"... (up to 2 min)");o.textContent="";o.appendChild(bx);
+ window.tfetch("api/case-summary",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({issue:n,range:rg,token:document.body.dataset.token})})
+ .then(function(r){return r.json().then(function(d){if(cur!=n)return;
+  if(!r.ok){bx.textContent="No summary: "+(d.error||r.status);return}
+  bx.textContent="Summary ("+lbl.toLowerCase()+")"+(d.warn?"\n"+d.warn:"")+"\n"+d.answer;
+  var c=el("button","lkagain","Chat about this");c.id="sumchat";
+  c.onclick=function(){var t="Summary of #"+n+" ("+lbl.toLowerCase()+"):\n"+String(d.answer).slice(0,1700)+"\n\nWhat do you want to know about this?";
+   if(window.chatAbout)window.chatAbout(t)};bx.appendChild(c)})})
+ .catch(function(e){if(cur==n)bx.textContent="No summary: "+(typeof e=="string"?e:"offline")})}
+"""
+CSS += "#sumout{max-height:40vh;overflow:auto}#sumb{min-height:44px;font:inherit}.smenu{display:flex;flex-wrap:wrap;gap:.3em}.smenu button{min-height:44px;font:inherit}"
+JS = JS[:JS.rindex("})();")] + ";\n" + LINK_JS + MD_JS + SUM_JS + JS[JS.rindex("})();"):]
 CHAT_JS = CHAT_JS[:CHAT_JS.rindex("})();")] + ";\n" + LINK_JS + CHAT_JS[CHAT_JS.rindex("})();"):]
 
 
@@ -6762,7 +6825,7 @@ class H(http.server.BaseHTTPRequestHandler):
                              "/api/upload", "/api/unupload", "/api/feedread", "/api/feedsum", "/api/p0",
                              "/api/gsu-sum", "/api/gsu-decide", "/api/gsu-plan-ok", "/api/chat-seen", "/api/push-sub", "/api/push-seen",
                              "/api/stop-all", "/api/resume", "/api/stop-one", "/api/resume-one", "/api/browser-tap",
-                             "/api/browser-keys", "/api/lookup", "/api/wake", "/api/client-error", "/api/logout"):
+                             "/api/browser-keys", "/api/lookup", "/api/case-summary", "/api/wake", "/api/client-error", "/api/logout"):
             return self.out(404, '{"error":"not found"}')
         origin, host = self.headers.get("Origin", ""), self.headers.get("Host", "")
         if origin and origin.split("://")[-1] != host:
@@ -6826,6 +6889,12 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(503, '{"error":"paused (Stop all)"}')
             code, res = lookup(str(d.get("url", "")).strip(), d.get("again") is True)
             self.audit("lookup" + ("" if code == 200 else f" {code}"))
+            return self.out(code, json.dumps(res))
+        if self.path == "/api/case-summary":  # #1728 dl-50198f06
+            if stop_state()["on"]:  # #250: no Claude while stopped
+                return self.out(503, '{"error":"paused (Stop all)"}')
+            code, res = case_sum(d.get("issue"), str(d.get("range", "")))
+            self.audit("case-summary" + ("" if code == 200 else f" {code}"))
             return self.out(code, json.dumps(res))
         if self.path == "/api/chat":  # #80 step 2
             if stop_state()["on"]:  # #250: no Claude while stopped

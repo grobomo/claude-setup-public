@@ -167,6 +167,8 @@ oldest dropped). Summarize shows the saved text with its date at
 once, no cap use; "Summarize again" (`again:true`) reruns and
 replaces it. Failures are not saved. SUMMARIZE_LINKS=0 turns it off (plain links, API 404).
 
+Case summaries (#1728 step dl-50198f06, #3568): the case details header has a Summarize button with four ranges: all time, today, last week, since last summary. POST /api/case-summary {issue, range} (range all, today, week or last) reads the case's comments plus the commits and changed files of up to 5 linked pull requests, keeps the ones inside the range (case_summary.py; a file counts at its PR's last commit) and sends them to the same quarantined, tool-less Haiku as link summaries (modules/agent-firewall/quarantine.py). It shares their slots, daily cap and log. The time of each case's last summary is kept in STATE_DIR/case-summaries.json (mode 600). "Chat about this" under a summary opens the chat panel with the summary in the question box. SUMMARIZE_LINKS=0 hides the button (API 404).
+
 Md reader (#252): a link in an issue to a .md file on GitHub
 (github.com/OWNER/REPO/blob/REF/PATH.md) opens in a popup instead
 of a new tab; "GitHub" in its title row opens the original. The
