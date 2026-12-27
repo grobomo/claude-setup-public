@@ -14,6 +14,8 @@ that have comments, one `reddit post URL` each (the reddit tool keeps its
 10 s gap and stops on the first block). RAW_MAX is split between the
 listing and the threads. A failed or STOPPED thread read ends the reads:
 what was fetched is still summarized and a note goes to stderr.
+After the summary envelope it prints "Threads read:" and the URLs of the
+threads it fetched, one per line (built by code, never from the summary).
 Env: REDDIT_BIN, CLAUDE_BIN, SCOPE_CMD, FIREWALL_LOG, RAW_MAX (chars).
 Exit: 0 ok (flags are reported, not blocking), 1 fetch/summary failed,
 2 bad usage.
@@ -117,6 +119,7 @@ def main(argv):
                                     source))
             return 0
     urls = thread_urls(raw, n) if n else []
+    read = []   # thread URLs actually fetched (code-built, not from the summary)
     if urls:
         share = RAW_MAX // (1 + len(urls))      # one long thread cannot crowd out the rest
         parts = ["== search listing ==\n" + raw[:share]]
@@ -128,12 +131,16 @@ def main(argv):
                       file=sys.stderr)
                 break
             parts.append(f"== thread {k}: {url} ==\n" + t.stdout[:share])
+            read.append(url)
         raw = "\n\n".join(parts)
     raw_flags, summary, _ = quarantine.summarize(raw[:RAW_MAX], source, PROMPT)
     if raw_flags is None:
         print(f"summary failed (Haiku): {summary}", file=sys.stderr)
         return 1
     print(quarantine.report(raw_flags, summary, source))
+    if read:
+        # #3548: after the envelope, so the router can keep these links.
+        print("Threads read:\n" + "\n".join(read))
     return 0
 
 

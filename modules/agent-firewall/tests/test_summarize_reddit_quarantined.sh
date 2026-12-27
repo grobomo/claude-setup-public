@@ -104,6 +104,16 @@ EOF2
 rm -f "$T/calls"; run search linux "tool x"
 check "threads: own item's count - 2-comment item opened, 0-comment item not" '[ "$(grep -c "^post " "$T/calls")" = 1 ] && grep -q "comments/aaa/" "$T/calls" && ! grep -q bbb "$T/calls"'
 mv "$T/listing.keep" "$T/listing"
+# #3548: the code-built "Threads read:" block follows the envelope
+rm -f "$T/calls"; echo "- see https://www.reddit.com/r/linux/comments/zzz/unused/" > "$T/summary"
+run search linux "tool x"
+check "block: after the envelope, the 3 fetched URLs one per line" '[ "$(echo "$out" | tail -4 | head -1)" = "Threads read:" ] && [ "$(echo "$out" | tail -3)" = "https://www.reddit.com/r/linux/comments/aaa/tool_a/
+https://www.reddit.com/r/linux/comments/ccc/tool_c/
+https://www.reddit.com/r/linux/comments/ddd/tool_d/" ] && echo "$out" | sed -n "/^Threads read:/q;p" | grep -q "</untrusted-data"'
+check "block: a URL only the summary holds is not in it" '! echo "$out" | sed -n "/^Threads read:/,\$p" | grep -q zzz'
+run search linux "tool x" --threads 0
+check "block: none when no thread was read" '! echo "$out" | grep -q "^Threads read:"'
+echo "- ok" > "$T/summary"
 rm -f "$T/calls"; run search linux "tool x" --threads 0
 check "--threads 0: one call, old behavior" '[ $rc = 0 ] && [ "$(wc -l < "$T/calls")" = 1 ] && ! grep -q COMMENTMARK "$T/stdin"'
 rm -f "$T/calls"; run search linux "tool x" --limit 5 --threads 1
