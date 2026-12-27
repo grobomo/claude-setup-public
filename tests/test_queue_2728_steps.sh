@@ -47,11 +47,24 @@ done
 # visudo lives in sbin and CI images may lack it: skip, say so
 VS=$(PATH="$PATH:/usr/sbin:/sbin" command -v visudo || true)
 if [ -n "$VS" ]; then
-  # non-root CI may report owner/mode of the file: only syntax errors count
-  TMPV=$(mktemp); cp "$D/$V" "$TMPV"; chmod 440 "$TMPV"
-  vo=$("$VS" -cf "$TMPV" 2>&1); vr=$?; rm -f "$TMPV"
-  echo "$vo" | sed 's/^/       visudo: /'
-  ok "sudoers draft passes visudo -cf" '[ $vr -eq 0 ] || ! printf "%s\n" "$vo" | grep -qi "syntax error\|unknown\|parse"'
+  # visudo -cf on a copy: exit 0 is the only pass. "out:" lines survive
+  # run-local-tests' failure filter (it keeps FAIL and "out:" lines).
+  vcheck() {
+    local t; t=$(mktemp); cp "$1" "$t"; chmod 440 "$t"
+    vo=$("$VS" -cf "$t" 2>&1); vr=$?; rm -f "$t"
+    printf '%s\n' "$vo" | sed 's/^/       out: visudo: /'
+  }
+  vver=$("$VS" --version 2>&1 | head -1); echo "       out: visudo version: $vver"
+  vcheck "$D/$V"
+  if [ $vr -ne 0 ] && printf '%s' "$vver" | grep -qi "sudo-rs"; then
+    echo "skip: visudo here is sudo-rs (rc $vr); it is not the sudo the draft targets, syntax unchecked"
+  else
+    ok "sudoers draft passes visudo -cf (rc $vr)" '[ $vr -eq 0 ]'
+    # mutation: a misspelled option must fail visudo
+    MV=$(mktemp); sed 's/!pam_session/!pam_sesion/' "$D/$V" > "$MV"
+    vcheck "$MV"; rm -f "$MV"
+    ok "mutation: misspelled option fails visudo" '[ $vr -ne 0 ]'
+  fi
 else
   echo "skip: visudo not installed; sudoers syntax unchecked"
 fi
