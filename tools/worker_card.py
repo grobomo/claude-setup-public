@@ -307,6 +307,9 @@ def split_supply(cards, p0, taken):
             and x["number"] not in taken and x["number"] not in parents]
 
 
+PIN_SPARE = 2  # #3530: pin-of-N cards kept ready per pinned card
+
+
 def pin_supply(cards, n, taken=()):
     """#3439: numbers of the startable Queued pin-of-N cards: open,
     Queued, labelled pin-of-{n}, for workers (not manager, not blocked),
