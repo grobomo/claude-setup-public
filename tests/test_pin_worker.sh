@@ -1,0 +1,88 @@
+#!/bin/bash
+# Offline tests for #3384: tools/pin-worker and the router pin (W only N or pin-of-N, never P0; no one else on N).
+# S=path overrides the router (mutations).
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
+D=$(cd "$(dirname "$0")/.." && pwd)
+S=${S:-"$D/tools/route-cards-to-workers"}
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+P=0; F=0
+chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1)); else echo "FAIL  $1"; echo "      out: $OUT"; F=$((F+1)); fi; }
+mkdir -p "$T/bin" "$T/proc" "$T/prs" "$T/state"
+sh_() { printf '#!/bin/bash\n%s\n' "$2" >"$T/bin/$1"; }
+sh_ cards 'cat "$RT/cards.json"'
+sh_ prs 'if [ "$1" = --open ]; then cat "$RT/open.json"; exit; fi
+cat "$RT/prs/$2" 2>/dev/null || echo "[]"'
+sh_ start 'echo "start $*" >>"$RT/log"; d=$RT/proc/4$2; mkdir -p "$d"
+printf "4$2 (a) b) S 1 4$2 4$2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 777\n" >"$d/stat"
+printf "%s\0" bash /x/as-claude2 route-$2 >"$d/cmdline"; echo "4$2 777"'
+sh_ stop 'rm -rf "$RT/proc/$3"'
+sh_ act 'echo "act $*" >>"$RT/log"'
+sh_ review 'echo "verdict: changes"'
+sh_ save 'echo saved'
+sh_ secretary 'exit 0'
+sh_ unblock 'exit 0'
+chmod +x "$T"/bin/*
+export ROUTE_UNBLOCK_CMD=$T/bin/unblock XDG_STATE_HOME=$T/xdg
+export RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc STATE_DIR=$T/state
+export ROUTE_CARDS_CMD=$T/bin/cards ROUTE_PRS_CMD=$T/bin/prs
+export ROUTE_START_CMD=$T/bin/start ROUTE_STOP_CMD=$T/bin/stop
+export ROUTE_REVIEW_WAIT=10 ROUTE_REVIEW_JOBS=$T/jobs
+export ROUTE_REVIEW_CMD=$T/bin/review ROUTE_SAVE_CMD=$T/bin/save
+export ROUTE_ACT_CMD=$T/bin/act ROUTE_SECRETARY_CMD=$T/bin/secretary
+export REVIEW_DIR=$T/rev ROUTE_LIMITS=$T/limits.csv ROUTE_WORKERS=claude2
+export ROUTE_OUT=$T/out PATH=$T/bin:$PATH ROUTE_EXAM_AUTO=off
+export EXAM=$T/exam; mkdir -p "$EXAM/results" "$T/out"
+printf 's\t1\tclaude2\tpass=yes\t5s\tpassed 3 failed 0\n' >"$EXAM/results/results.tsv"
+printf 's\t1\tclaude3\tpass=yes\t5s\tpassed 3 failed 0\n' >>"$EXAM/results/results.tsv"
+export ROUTE_MEMINFO=$T/meminfo ROUTE_LOADAVG=$T/loadavg
+printf 'MemTotal: 2000000 kB\nMemAvailable: 1000000 kB\n' >"$T/meminfo"
+echo "0.5 1.00 1.00 1/200 999" >"$T/loadavg"; : >"$T/limits.csv"
+
+export ROUTE_WORKERS="claude2 claude3"
+HB=$STATE_DIR/router-heartbeat.json
+r() { OUT=$(python3 -I "$S" 2>&1); LOG=$(cat "$T/log"); }
+reset() { rm -rf "$T/routes.db" "$T/proc"/* "$HB"; : >"$T/log"; echo '[]' >"$T/open.json"; }
+printf '{"card":1728,"when":%s}' "$(date +%s)" >"$STATE_DIR/P0"
+q='"status":"Queued","prio":0,"pin":false,"state":"OPEN"'
+P1728='{"number":1728,"status":"Now","prio":0,"pin":false,"state":"OPEN","labels":["worker-ok"]}'
+
+# pin-worker writes the file and one log line per call
+J=$STATE_DIR/claude-work.log
+"$D/tools/pin-worker" claude2 20 >/dev/null
+chk "W1 pin file holds the card" '[ "$(cat "$STATE_DIR/PIN/claude2")" = 20 ]'
+chk "W2 one log line" '[ "$(grep -c "claude2 pinned to #20" "$J")" = 1 ]'
+
+# Card 20 (not P0) and a p0-of-1728 card queued
+echo "[$P1728,{\"number\":20,$q,\"labels\":[\"worker-ok\"]},{\"number\":21,$q,\"labels\":[\"worker-ok\",\"p0-of-1728\"]}]" >"$T/cards.json"
+reset; r
+chk "P1 pinned W starts N despite the P0" '[[ $LOG == *"start claude2 20"* ]]'
+chk "P2 W never starts the p0-of-1728 card" '[[ $LOG != *"start claude2 21"* ]]'
+chk "P3 other worker never starts N" '[[ $LOG != *"start claude3 20"* && $LOG == *"start claude3 21"* ]]'
+
+# A pin-of-20 card goes to W only
+echo "[$P1728,{\"number\":22,$q,\"labels\":[\"worker-ok\",\"pin-of-20\"]},{\"number\":21,$q,\"labels\":[\"worker-ok\",\"p0-of-1728\"]}]" >"$T/cards.json"
+reset; r
+chk "P4 W starts the pin-of-N card" '[[ $LOG == *"start claude2 22"* ]]'
+chk "P5 other worker never starts pin-of-N" '[[ $LOG != *"start claude3 22"* ]]'
+
+# Idle pinned W: N in Now, only P0 cards left, W has an orphan PR with changes
+echo "[$P1728,{\"number\":20,\"status\":\"Now\",\"prio\":0,\"pin\":false,\"state\":\"OPEN\",\"labels\":[\"worker-ok\"]}]" >"$T/cards.json"
+reset
+printf '[{"number":12,"url":"u/pull/12","head":"h1","branch":"claude2/5-x","worker":"claude2","card":5,"bodytag":"t"}]' >"$T/open.json"
+printf '[{"number":12,"state":"OPEN","url":"u/pull/12","head":"h1","fix":"","changes":true,"ask_at":%s}]' "$(date +%s)" >"$T/prs/5"
+r
+st=$(python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["workers"]["claude2"]["state"])' "$HB" 2>&1)
+chk "I1 idle pinned W: heartbeat state pinned" '[ "$st" = pinned ]'
+chk "I2 no split run for W" '[[ $LOG != *"claude2"*"--split"* ]]'
+chk "I3 no fix-up of another card PR" '[[ $LOG != *"start claude2 5 --fix"* ]]'
+
+# --clear removes the pin, one log line
+"$D/tools/pin-worker" --clear claude2 >/dev/null
+chk "C1 clear removes the pin file" '[ ! -e "$STATE_DIR/PIN/claude2" ]'
+chk "C2 one clear log line" '[ "$(grep -c "claude2 unpinned" "$J")" = 1 ]'
+reset
+printf '[{"number":12,"url":"u/pull/12","head":"h1","branch":"claude2/5-x","worker":"claude2","card":5,"bodytag":"t"}]' >"$T/open.json"
+r
+chk "C3 unpinned W fixes its orphan PR again" '[[ $LOG == *"start claude2 5 --fix"* ]]'
+
+echo "passed $P failed $F"; [ "$F" = 0 ]
