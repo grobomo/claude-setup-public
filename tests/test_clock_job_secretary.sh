@@ -43,5 +43,6 @@ if $L "$K" && [ "$(wc -l < "$T/starts")" = 1 ] && grep -q -- '--unit=secretary-p
 o=$($L "$K"); rc=$?
 if [ $rc = 0 ] && echo "$o" | grep -q 'skipped, still running' && [ "$(wc -l < "$T/starts")" = 1 ]; then
   ok "pass unit active: 'skipped, still running', exit 0, no second unit"; else no "active skip (rc=$rc o=$o)"; fi
+grep -q -- '--setenv=SECRETARY_MAX_SEC=110' "$T/starts" && ok "launcher passes SECRETARY_MAX_SEC to the pass (#3440)" || no "SECRETARY_MAX_SEC not passed"
 "$K" --pass && [ -e "$T/ran" ] && ok "--pass runs the wrapper" || no "--pass"
 [ "$fail" = 0 ]
