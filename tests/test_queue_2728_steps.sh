@@ -44,7 +44,13 @@ for f in modules/runner/install-runner-units-root.sh \
   [ "$f" = "$V" ] && dst=/etc/sudoers.d/runner-no-pam-session
   ok "$f pinned at its hash" 'grep -qx "gsu-file $f $dst $h" "$D/$S"'
 done
-ok "sudoers draft passes visudo -cf" 'visudo -cf "$D/$V" >/dev/null'
+# visudo lives in sbin and CI images may lack it: skip, say so
+VS=$(PATH="$PATH:/usr/sbin:/sbin" command -v visudo || true)
+if [ -n "$VS" ]; then
+  ok "sudoers draft passes visudo -cf" '"$VS" -cf "$D/$V" >/dev/null'
+else
+  echo "skip: visudo not installed; sudoers syntax unchecked"
+fi
 ok "sudoers draft: one Defaults> line, !pam_session, workers" '[ "$(grep -c "^Defaults>" "$D/$V")" = 1 ] && grep -Eq "^Defaults>claude2,claude3,claude4,claude5 !pam_session$" "$D/$V"'
 # line number of the gsu-file step for the sudoers file vs the check
 ln() { grep -n "$1" "${2:-$D/$S}" | head -1 | cut -d: -f1; }
