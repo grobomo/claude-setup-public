@@ -114,5 +114,38 @@ t "#842 cards read sets BOARD_CARDS_TTL 120" '[ "$(cat "$T/ttl")" = 120 ]'
 reset; TICK_CARDS_TTL=45 CARDS_CMD=$T/bin/cards2 go
 t "#842 TICK_CARDS_TTL overrides" '[ "$(cat "$T/ttl")" = 45 ]'
 
+# #3600: the router's saved cards list (cards-json-cache.json) is used while
+# it is younger than TICK_CARDS_TTL; else the board is read.
+printf '#!/bin/sh\necho x >>"%s/cards-calls.log"\ncat "%s/cards.json"\n' "$T" "$T" >"$T/bin/cards3"
+chmod +x "$T/bin/cards3"
+saved() { # AGE_S CONTENT
+  printf '%s' "$2" >"$T/st/cards-json-cache.json"
+  touch -d "@$((NOW - $1))" "$T/st/cards-json-cache.json"
+}
+calls() { [ "$( ( cat "$T/cards-calls.log" 2>/dev/null || true ) | wc -l)" = "$1" ]; }
+reset; echo '[]' >"$T/cards.json"
+echo '[{"number":10,"title":"#282 x","url":"u"}]' >"$T/prs.json"
+saved 60 '[{"number":282,"status":"Queued","labels":["manager"]}]'
+CARDS_CMD=$T/bin/cards3 go
+t "#3600 saved list 60 s old: verify from it, board not read" 'calls 0 && grep -q "^verify 282 " "$T/board.log"'
+reset; echo '[{"number":282,"status":"Queued","labels":["manager"]}]' >"$T/cards.json"
+echo '[{"number":10,"title":"#282 x","url":"u"}]' >"$T/prs.json"
+saved 200 '[]'
+CARDS_CMD=$T/bin/cards3 go
+t "#3600 saved list 200 s old (TTL 120): board read once" 'calls 1 && grep -q "^verify 282 " "$T/board.log"'
+reset; echo '[{"number":282,"status":"Queued","labels":["manager"]}]' >"$T/cards.json"
+echo '[{"number":10,"title":"#282 x","url":"u"}]' >"$T/prs.json"
+saved 60 '{"number":282}'
+CARDS_CMD=$T/bin/cards3 go
+t "#3600 saved list not a JSON list: board read once" 'calls 1 && grep -q "^verify 282 " "$T/board.log"'
+reset; echo '[{"number":282,"status":"Queued","labels":["manager"]}]' >"$T/cards.json"
+saved 60 '[]'
+CARDS_CMD=$T/bin/cards3 TICK_CARDS_TTL=30 go
+t "#3600 TICK_CARDS_TTL 30 and list 60 s old: board read" 'calls 1'
+reset; echo '[{"number":560,"status":"Queued","state":"CLOSED","labels":[]}]' >"$T/st/cards-json-cache.json"
+touch -d "@$((NOW - 60))" "$T/st/cards-json-cache.json"
+CARDS_CMD=$T/bin/cards3 go
+t "#3600 alert/tidy actions come from the saved list" 'calls 0 && grep -q "^move 560 Done" "$T/board.log"'
+
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

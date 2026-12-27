@@ -135,15 +135,34 @@ class Check:
             json.dump({"waiting": self.waiting}, f)
         os.replace(self.path + ".tmp", self.path)
 
+    def saved_cards(self):
+        """#3600: the router's saved cards list (STATE_DIR/cards-json-cache.json)
+        while it is younger than TICK_CARDS_TTL; None = read the board."""
+        cp = os.path.join(state_dir(), "cards-json-cache.json")
+        try:
+            ttl = float(env("TICK_CARDS_TTL", "120"))
+            age = self.now - os.path.getmtime(cp)
+            with open(cp, encoding="utf-8") as f:
+                cards = json.load(f)
+        except (OSError, ValueError):
+            return None
+        if not isinstance(cards, list) or not 0 <= age < ttl:
+            return None
+        return cards
+
     def run(self):
         # #842: reuse the board copy dispatch-queued-cards saved this tick
-        # (a board write in between makes it stale, so it is re-read then)
+        # (a board write in between makes it stale, so it is re-read then);
+        # #3600: the router's saved list is used first while it is young
         os.environ.setdefault("BOARD_CARDS_TTL", os.environ.get("TICK_CARDS_TTL", "120"))
-        rc, out = call(self.cards_cmd)
-        try:
-            cards = json.loads(out) if rc == 0 else None
-        except ValueError:
-            cards = None
+        cards = self.saved_cards()
+        rc = 0
+        if cards is None:
+            rc, out = call(self.cards_cmd)
+            try:
+                cards = json.loads(out) if rc == 0 else None
+            except ValueError:
+                cards = None
         if not isinstance(cards, list):
             log(f"cannot read the board (rc {rc})")
             return 1
