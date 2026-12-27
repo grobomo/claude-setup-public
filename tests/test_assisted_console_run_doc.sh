@@ -16,7 +16,8 @@ FENCE='/^```$/,/^```$/p'
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; fails=$((fails + 1)); }
 
-dir=$(mktemp -d); trap 'rm -rf "$dir"' EXIT
+T=$(mktemp -d); dir=$(mktemp -d)
+trap 'rm -rf "$dir" "$T"' EXIT
 
 # check_page FILE: print FAIL lines, return 1 on any
 check_page() {
@@ -90,7 +91,6 @@ done
 
 # negative cases: copies of the page that must fail
 if [ -z "${PAGE:-}" ]; then
-  T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
   neg() { # name sed-expr
     sed "$2" "$PAGE_DEFAULT" > "$T/p.md"
     if check_page "$T/p.md" >/dev/null; then bad "mutant passes: $1"
