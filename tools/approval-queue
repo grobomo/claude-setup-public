@@ -115,6 +115,11 @@ Hardening (#465, audit 2026-12-15 steps 4, 5, 7):
 - A steps file may hold a line "# needs-input: TEXT" (#3485): the run
   will ask the user for a link and a pasted code. The plan puts that
   card last (after the cards it needs) and the queue ask names it.
+- A steps file may hold a line "# not-before: ISO-UTC" (#3504, e.g.
+  2030-01-01T00:00:00Z). Until then the card is left out of the plan,
+  and the plan gets a line "Held: #N until ..." that the ask shows in
+  CST (UTC-6). A bad or empty date holds it too (fail closed). Tests:
+  NOT_BEFORE_NOW (ISO UTC) is the fake now.
 - None of this is enforced by root. The gate is the user reading the
   plan on the gsu screen.
 
@@ -123,6 +128,7 @@ REPO (OWNER/NAME). Tests only (with APPROVAL_QUEUE_TEST=1): REF,
 REPO_DIR, PLANS_DIR. Also STATE_DIR and FETCH_LOCK_WAIT (seconds, 60):
 the fetch lock shared with deploy-main (#775).
 """
+import datetime
 import hashlib
 import json
 import os
@@ -555,6 +561,44 @@ def needs_input_of(n):
     return None
 
 
+def not_before_of(n):
+    """#3504: None (no '# not-before:' line), else (ok, datetime or
+    None): ok is False for a bad or empty date (the card stays held)."""
+    for x in (from_ref(f"wiki/queue/{n}.steps") or "").splitlines():
+        m = re.match(r"# not-before:\s*(.*)$", x.rstrip())
+        if m:
+            if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ",
+                                m.group(1)):
+                return (False, None)
+            try:
+                return (True, datetime.datetime.strptime(
+                    m.group(1), "%Y-%m-%dT%H:%M:%SZ"))
+            except ValueError:
+                return (False, None)
+    return None
+
+
+def now_utc():
+    f = os.environ.get("NOT_BEFORE_NOW") if TESTING else None
+    if f:
+        return datetime.datetime.strptime(f, "%Y-%m-%dT%H:%M:%SZ")
+    return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+
+
+def held_text(n):
+    """None if card n may be planned now, else the hold text for the
+    plan's 'Held:' line: an ISO time, or 'bad date'."""
+    nb = not_before_of(n)
+    if nb is None:
+        return None
+    ok, when = nb
+    if not ok:
+        return "bad date"
+    if now_utc() >= when:
+        return None
+    return when.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def unheld(cards):
     """Card numbers whose needed switch (if any) reads its value."""
     out = []
@@ -670,11 +714,18 @@ def build_plan(cards, explicit=True, own=None, empty_ok=False, passed=None):
     # #3485: a card that asks the user for input goes last (stable)
     cards = ([n for n in cards if needs_input_of(n) is None]
              + [n for n in cards if needs_input_of(n) is not None])
+    held = []  # #3504: '# not-before:' not reached yet (or bad)
+    for n in cards:
+        h = held_text(n)
+        if h:
+            held.append(f"Held: #{n} until {h}")
+    cards = [n for n in cards if held_text(n) is None]
     cards = needs_order(cards)
     out = [f"# Approval queue: {len(cards)} card(s) (#450)",
            "Why: one gsu run for every card waiting on a root step.",
            "Steps come only from wiki/queue/N.steps on main. Each card",
-           "is one gate: a failing card does not stop the others.", ""]
+           "is one gate: a failing card does not stop the others.", "",
+           *held, *([""] if held else [])]
     sections, met = [], set()  # met: passed in an earlier run
     for n in cards:
         title, pins, steps, limit, left = read_steps(n, allowed, prefixes, skip)
@@ -1155,6 +1206,19 @@ def input_lines(plan):
     return out
 
 
+def held_lines(plan):
+    """#3504: ask lines for the plan's 'Held:' lines, time in CST."""
+    out = []
+    for n, h in re.findall(r"^Held: #(\d+) until (\S.*)$", plan, re.M):
+        if h == "bad date":
+            out += [f"#{n} is held: its not-before", "date is bad."]
+            continue
+        t = datetime.datetime.strptime(h, "%Y-%m-%dT%H:%M:%SZ")
+        t -= datetime.timedelta(hours=6)
+        out += [f"#{n} is held until", t.strftime("%Y-%m-%d %H:%M CST")]
+    return out
+
+
 def queue_text(cards, run, plan=None):
     """(body, hash): the ask for the whole queue. Every line fits 38
     columns (phone) except the run URL and the HTML markers."""
@@ -1172,7 +1236,7 @@ def queue_text(cards, run, plan=None):
         body += ["One gsu run does the gsu cards."]
     if plan:  # the staged plan gsu shows (#576)
         body += [f"Plan sha256: {sha(plan)[:16]}", *totp_lines(plan),
-                 *input_lines(plan)]
+                 *input_lines(plan), *held_lines(plan)]
     if c["deploy"]:
         body += ["One deploy tap does the deploy ones."]
     if c["you"]:  # outside the code block, so GitHub links #N
@@ -1351,7 +1415,7 @@ def main(a):
         body += ["```", "", f"Plan sha256 (check it matches): {sha(plan)[:16]}",
                  "Then type gsu on the server and read the steps.",
                  *totp_lines(plan), *input_lines(plan),
-                 ASK_KIND, "<!-- ask: gsu done|hold -->"]
+                 *held_lines(plan), ASK_KIND, "<!-- ask: gsu done|hold -->"]
         text = "\n".join(body) + "\n"
         if cmd == "ask":
             sys.stdout.write(text)
