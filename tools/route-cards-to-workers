@@ -4045,6 +4045,7 @@ class Router:
                         made.append("#" + orph.group(1))
                     except RuntimeError as e2:
                         print(f"  WARNING: adopt #{orph.group(1)} failed: {e2}")
+        self.split_left_out(n, worker, items, plan_txt)  # #3569
         if not made:  # #1745: all dropped or over the cap
             self.split_nothing(n, worker, cards, refused, len(items), overlaps)
         if made and refused and not self.dry:
@@ -4150,6 +4151,37 @@ class Router:
                        "has-open", "p0", title).strip() == "open"
         except (RuntimeError, subprocess.SubprocessError, OSError):
             return False
+
+    def split_left_out(self, n, worker, items, plan_txt=None):
+        """#3569 (part of #1728): the Plan holds numbered lines "N. Card KEY:
+        TITLE". A line whose TITLE no split item names (nor holds KEY in a
+        title) was left out by the split run: print one line and queue one
+        p0 item naming the KEYs. Items the loop dropped (duplicate, keep
+        timer, overlap, twin) are still in items, so they are not left out."""
+        if plan_txt is None:
+            plan_txt = self.plan_text(n)
+        norm = lambda t: " ".join(str(t).replace(f"(part of #{n})", "").lower().split())
+        named = [norm(it.get("title")) for it in items if isinstance(it, dict)]
+        gone = []
+        for key, title in re.findall(r"(?m)^[ \t]*\d+[.)][ \t]*Card[ \t]+(\S+?):[ \t]*(.+?)[ \t]*$",
+                                    plan_txt or ""):
+            if any(norm(title) == t or (key.lower() in t.split()) for t in named):
+                continue
+            if key not in gone:
+                gone.append(key)
+        if not gone:
+            return
+        for key in gone:
+            print(f"split #{n}: plan item {key} left out by the split run")
+        if self.dry:
+            return
+        head = f"P0 #{n}: split run of {worker} left out plan item {', '.join(gone)}"[:200]
+        try:
+            run(env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary")), "add-local", "p0", head,
+                f"The Plan of #{n} numbers items with the keys {', '.join(gone)}; the split run of "
+                f"{worker} answered no card for them. Ask the planner to re-plan them or file them.")
+        except (RuntimeError, subprocess.SubprocessError, OSError) as e:
+            print(f"split #{n}: left-out p0 item not queued ({e})")
 
     def split_refused(self, n, worker, made, refused):
         """#3461 (part of #1728): a split that filed some cards while the
