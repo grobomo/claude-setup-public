@@ -167,6 +167,43 @@ class T(unittest.TestCase):
         self.assertTrue(f["unit-backup.service"].endswith(
             "; last: pain-restarts: step failed: X"), f)
 
+    def fake_journalctl(self, body):
+        """Fake journalctl first on PATH, default UNITLOG cmd; it
+        keeps only the last N lines for '-n N' (#3455)."""
+        bindir = os.path.join(self.d, "bin")
+        os.makedirs(bindir, exist_ok=True)
+        log = self.write("u.log", body)
+        fake = os.path.join(bindir, "journalctl")
+        with open(fake, "w") as f:
+            f.write("#!/bin/sh\nn=100000\n"
+                    'while [ $# -gt 0 ]; do [ "$1" = -n ] && n=$2;'
+                    " shift; done\n"
+                    "tail -n \"$n\" " + log + "\n")
+        os.chmod(fake, 0o755)
+        self.env["PATH"] = bindir + os.pathsep + self.env["PATH"]
+        self.env.pop("PLANNER_FEED_UNITLOG_CMD", None)
+        self.env["PLANNER_FEED_UNITS_CMD"] = "cat " + self.write(
+            "U3", "u.service: Failed with result 'x'.\n")
+        return self.facts()["unit-u.service"]
+
+    def test_default_journal_failed_run_then_60_newer_lines(self):
+        """#3455: 60 newer-run lines do not hide the failure."""
+        newer = "".join("newer run line %d\n" % i for i in range(59))
+        fact = self.fake_journalctl(
+            "pain-restarts: step failed: X\n"
+            "u.service: Failed with result exit-code\n"
+            + newer + "fresh ci-failing\n")
+        self.assertTrue(fact.endswith(
+            "; last: pain-restarts: step failed: X"), fact)
+
+    def test_timed_out_line_beats_older_fresh_echo(self):
+        """#3455: a detector timeout is the failure, not the echo."""
+        to = "run-pain-detectors: session-overrun timed out after 10s"
+        fact = self.fake_journalctl(
+            "fresh ci-failing\n" + to + "\n"
+            "u.service: Failed with result exit-code\n")
+        self.assertTrue(fact.endswith("; last: " + to), fact)
+
     def test_two_failed_runs_use_the_newest(self):
         self.unitlog("echo 'err old'\n"
                      "echo 'u.service: Failed with result a'\n"

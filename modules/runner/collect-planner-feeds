@@ -82,8 +82,10 @@ DEFAULTS = {
     "PLAN": "cat " + os.path.join(REPO, "wiki/plans/rebuild-master-plan.md"),
     "CARDS": os.path.join(REPO, "tools/board") + " cards-json",
     "UNITS": "journalctl --user --since -24h -o cat --no-pager",
+    # -n 500: a newer run's lines must not push the failed run out
+    # of the window (#3455; -n 50 lost it after 50 lines).
     "UNITLOG": "journalctl --user --since -24h -o cat --no-pager"
-               " -n 50 -u",
+               " -n 500 -u",
     "PAIN": os.path.join(REPO, "tools/run-pain-detectors"),
     "CASES": "",
     "CI": "gh run list --branch main --limit 50"
@@ -174,7 +176,8 @@ def src_cards(_):
     return out
 
 
-FAIL_RE = re.compile(r"fail|error|traceback|exception", re.I)
+# "timed out": a detector timeout is a failure too (#3455).
+FAIL_RE = re.compile(r"fail|error|traceback|exception|timed out", re.I)
 
 
 def last_error(unit, until):
