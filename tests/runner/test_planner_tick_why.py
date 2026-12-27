@@ -40,8 +40,8 @@ class T(unittest.TestCase):
             PLANNER_FEEDS_CMD="true", PLANNER_COMMENTS_CMD="true",
             PLANNER_DRAFT_CMD="sleep 5")
         m.startable = lambda c, p, t=(): [1]
-        m.router_state = lambda: (set(), 3, "t")
-        m.need_items = lambda s, n: 1
+        m.router_state = lambda: (set(), (3, 3), "t")
+        m.need_items = lambda *a: 1
         m.write_feed = lambda p, c, p0, n: open(p, "w").write("f") and {}
         m.WINDOW_S = 0
         with self.assertRaises(m.subprocess.TimeoutExpired):

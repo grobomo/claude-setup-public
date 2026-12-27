@@ -67,7 +67,7 @@ class T(unittest.TestCase):
             seen.append(c)
             raise RuntimeError("past board read")
         m.startable = stop
-        m.router_state = lambda: (set(), 3, "t")
+        m.router_state = lambda: (set(), (3, 3), "t")
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             try:
