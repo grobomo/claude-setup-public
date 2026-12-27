@@ -25,8 +25,8 @@ BLIP='HTTP 5[0-9][0-9]|i/o timeout|TLS handshake timeout|connection reset by pee
 # #3413: "step NAME -t SECS CMD..." gives the step its own time cap
 # and no retry on a timeout (a slow step is skipped, not run twice).
 # A TERM (systemd stop) logs the step it hit: "killed by TERM in X".
-cur=start
-trap 'log "killed by TERM in $cur"; exit 143' TERM
+cur=start; _ef=
+trap '[ -n "$_ef" ] && rm -f "$_ef"; log "killed by TERM in $cur"; exit 143' TERM
 step() {
   _n=$1; shift; _t=0; _s=${STEP_T:-60}; _nr=
   [ "$1" = -t ] && { _s=$2; _nr=1; shift 2; }
@@ -36,7 +36,7 @@ step() {
     # the reason is its last line, not a success line on stdout
     # (was "FAILED qa-close: #2290 -> Done"). out = stdout + stderr.
     _ef=$(mktemp); out=$(timeout "$_s" "$@" 2>"$_ef"); _e=$?
-    _se=$(cat "$_ef"); rm -f "$_ef"
+    _se=$(cat "$_ef"); rm -f "$_ef"; _ef=
     [ -n "$_se" ] && out="$out${out:+
 }$_se"
     [ $_e -eq 0 ] && return 0
