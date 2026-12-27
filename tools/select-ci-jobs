@@ -16,7 +16,9 @@ How a job's paths are found (no hand-kept list that can rot):
   3. a module a tool (named by the job or its tests) imports:
      its modules/ paths count, but no further tools; a module
      a file reaches with os.path.join(.., "modules", "A")
-     counts like a literal modules/A path (a tool's imports, #799).
+     counts like a literal modules/A path (a tool's imports, #799);
+  4. a tools/X.py a tool (named by the job or its tests) imports
+     with "import X" or "from X import ..." (one level, #3497).
 A changed file matches a job when it starts with one of its paths.
 
 Fail OPEN (run everything), because a skipped job looks green:
@@ -42,6 +44,9 @@ PATH_RE = re.compile(
 JOIN_RE = re.compile(
     r"""["']modules["']\s*,\s*["']([\w.-]+)["']"""
     r"""(?:\s*,\s*["']([\w.-]+)["'])?""")
+# "import X" / "from X import": X may be tools/X.py (#3497).
+IMPORT_RE = re.compile(
+    r"^\s*(?:import|from)\s+([A-Za-z_]\w*)", re.M)
 JOB_RE = re.compile(r"^  ([A-Za-z0-9_-]+):\s*$")
 SELF = "tools/select-ci-jobs"
 
@@ -111,8 +116,13 @@ def job_paths(body, root):
         if p.startswith("tools/") and os.path.isfile(f):
             try:
                 with open(f, errors="replace") as fh:
-                    found |= {m for m in paths_in(fh.read(), root)
-                              if m.startswith("modules/")}
+                    src = fh.read()
+                found |= {m for m in paths_in(src, root)
+                          if m.startswith("modules/")}
+                for name in IMPORT_RE.findall(src):
+                    q = "tools/" + name + ".py"
+                    if os.path.isfile(os.path.join(root, q)):
+                        found.add(q)
             except OSError:
                 pass
     # A module dir also covers its tests; a bare prefix like

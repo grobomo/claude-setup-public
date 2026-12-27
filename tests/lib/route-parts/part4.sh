@@ -120,7 +120,10 @@ print(" ".join("%s:%s"%r for r in c.execute("select worker,state from splits ord
 J='```json'
 P9() { cards "$(card 9 Queued 0 "$W")" "$@"; }
 reset; rm -f "$P0F" "$T"/out/split-9.out; P9; : >"$T/log"; p0 9; three
-chk "SP1 P0 active, 2 workers idle: split run for the first idle one, k=1+5 (decision 0241) (#1593)" '[[ $LOG == *"start claude3 --split 9 6"* && $LOG == *"start claude2 9"* ]] && [ "$(nsplit)" = "claude3:running" ]'
+# #3497: k comes from SPLIT_SPARE, not a hard-coded 5.
+SPARE=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import worker_card; print(worker_card.SPLIT_SPARE)' "$(dirname "$S")")
+K1=$((1 + SPARE))
+chk "SP1 P0 active, 2 workers idle: split run for the first idle one, k=1+SPLIT_SPARE (decision 0241) (#1593)" '[[ $LOG == *"start claude3 --split 9 $K1"* && $LOG == *"start claude2 9"* ]] && [ "$(nsplit)" = "claude3:running" ]'
 chk "SP2 own key: no routes row, no branch/PR/fail row for it" '[ "$(rows)" = "9:claude2:running" ]'
 : >"$T/log"; three
 chk "SP3 next tick: one at a time, claude3 stays busy" '[[ $LOG != *"--split"* && $OUT == *"split #9 claude3: running"* ]] && [[ $OUT != *"claude3: idle"* ]]'
@@ -157,7 +160,7 @@ reset; P9 "$(card 20 Queued 1 "$(lab 9)")" "$(card 21 Queued 1 "$(lab 9)")" "$(c
 chk "SP12 startable queued p0-of-9 cards >= idle workers (all idle): no split" '[[ $LOG != *"--split"* ]]'
 # #1593: k = standby + 5 - startable Queued: 1 standby, 0 startable -> k=6
 reset; P9 "$(card 20 Queued 1 "$(lab 9)")" "$(card 21 Now 1 "$(lab 9)")"; p0 9; : >"$T/log"; three
-chk "SP13 1 standby, 0 startable: k=6" '[[ $LOG == *"--split 9 6"* ]]'
+chk "SP13 1 standby, 0 startable: k=1+SPLIT_SPARE" '[[ $LOG == *"--split 9 $K1"* ]]'
 # limits high / STOP-ONE / dry-run
 reset; P9; p0 9; echo "$(date +%s),85,10,0" >"$T/limits.csv"; : >"$T/log"; three
 chk "SP14 limits high: no split" '[[ $LOG != *"--split"* ]]'
