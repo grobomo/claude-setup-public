@@ -91,7 +91,7 @@ class T(unittest.TestCase):
                                 "planner-run")).read()
         mx = int(re.search(r"RuntimeMaxSec=(\d+)", job).group(1))
         worst = (2 * m.CARDS_TIMEOUT_S + m.DRAFT_TIMEOUT_S
-                 + m.REVISE_TIMEOUT_S)
+                 + m.REVISE_TIMEOUT_S + 2 * m.SHORT_TIMEOUT_S)
         self.assertGreaterEqual(mx - worst, 60)
 
 
