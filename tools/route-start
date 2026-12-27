@@ -910,6 +910,26 @@ def feed_from_path_file():
         return ""
 
 
+def main_log_args():
+    """#3578: ["--main-log", FILE] with the subjects of the newest 300
+    origin/main commits (p0_step.py skips keys they name); [] on any error."""
+    try:
+        r = subprocess.run(["git", "-C", os.path.join(HERE, ".."), "log", "-300", "--format=%s", "origin/main"],
+                           capture_output=True, text=True, timeout=15)
+        if r.returncode != 0 or not r.stdout.strip():
+            return []
+        fd, path = tempfile.mkstemp(prefix="p0-main-log-")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(r.stdout)
+        MAIN_LOGS.append(path)
+        return ["--main-log", path]
+    except (OSError, subprocess.SubprocessError):
+        return []
+
+
+MAIN_LOGS = []
+
+
 def p0_step_key(worker):
     """#3556 (part of #1728, decision 0249 a): one free delegate step key
     for this split run, from modules/runner/p0_step.py (claims under a
@@ -924,7 +944,7 @@ def p0_step_key(worker):
     env.setdefault("P0_STEP_TICKS", os.path.join(d, "planner-ticks.jsonl"))
     try:
         r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "..", "modules", "runner", "p0_step.py"),
-                            "pick", "--workers", worker, "--feed", feed],
+                            "pick", "--workers", worker, "--feed", feed] + main_log_args(),
                            capture_output=True, text=True, timeout=20, env=env)
     except (OSError, subprocess.SubprocessError):
         return ""
@@ -937,6 +957,10 @@ def p0_step_key(worker):
 
 P0_STEP_LINE = """
 Your step key: {key} (#3556, decision 0249). Propose exactly one card, for this key only: end its body with "Why: planner draft {key}". Other keys belong to the other split runs; do not file cards for them.
+"""
+
+P0_STEP_DRAFT_LINE = """
+Your step key: {key} (#3578, decision 0249). First file the Planner draft cards above, as the rules say. Then file one more card, for this key only: end its body with "Why: planner draft {key}". Other keys belong to the other split runs; do not file cards for them.
 """
 
 
@@ -1140,7 +1164,13 @@ def main(a):
         text = split_prompt(worker, n, a[2])
         key = p0_step_key(worker)  # #3556: after the outbox check, so no claim is wasted
         if key:
-            text += P0_STEP_LINE.format(key=key)
+            has_draft = "Planner draft cards (not reviewed by the manager):" in text
+            text += (P0_STEP_DRAFT_LINE if has_draft else P0_STEP_LINE).format(key=key)
+        for f in MAIN_LOGS:  # #3578: temp main-log files
+            try:
+                os.unlink(f)
+            except OSError:
+                pass
         return launch(worker, f"split-{n}", text)
     issue = json.loads(gh("issue", "view", n, "-R", card_repo(n),
                           "--json", "title,body,labels,comments,state,author"))

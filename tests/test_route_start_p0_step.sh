@@ -11,7 +11,7 @@ cat > "$T/bin/gh" <<G
 #!/bin/bash
 case "\$1 \$2" in
   "api user") echo owner ;;
-  "issue view") echo '{"state":"OPEN","title":"t","body":"b","comments":[]}' ;;
+  "issue view") if [ -f "$T/nodraft" ]; then echo '{"state":"OPEN","title":"t","body":"b","comments":[]}'; else echo '{"state":"OPEN","title":"t","body":"b","comments":[{"author":{"login":"owner"},"body":"[L4 planner] Plan:\\n1. STEP 1 (dl-x)"}]}'; fi ;;
   "issue list"|"pr list") echo '[]' ;;
   *) exit 1 ;;
 esac
@@ -31,7 +31,8 @@ o1=$(rs claude2); o2=$(rs claude3)
 k1=$(keyof "$o1"); k2=$(keyof "$o2")
 out="$o1 | $o2"
 check "1 two split runs name two different keys" '[ -n "$k1" ] && [ -n "$k2" ] && [ "$k1" != "$k2" ]'
-check "1b each asks for its own key only" 'echo "$o1" | grep -q "for this key only: end its body with \"Why: planner draft $k1\"" && ! echo "$o1" | grep -q "$k2"'
+check "1b draft held: file the draft cards first, then one card for the key" 'echo "$o1" | grep -q "Planner draft cards (not reviewed" && echo "$o1" | grep -q "First file the Planner draft cards above.*Then file one more card, for this key only: end its body with \"Why: planner draft $k1\""'
+check "1c each asks for its own key only" 'echo "$o1" | grep -q "for this key only: end its body with \"Why: planner draft $k1\"" && ! echo "$o1" | grep -q "$k2"'
 o3=$(rs claude4); k3=$(keyof "$o3"); out=$o3
 check "2 third run gets the last key" '[ -n "$k3" ] && [ "$k3" != "$k1" ] && [ "$k3" != "$k2" ]'
 out=$(rs claude5); rc=$?
@@ -69,5 +70,27 @@ echo "$T/pfeed" > "$T/st/planner-feed.path"
 for i in 1 2; do echo "{\"key\":\"dl-e$i\",\"kind\":\"delegate\",\"fact\":\"f$i\"}"; done > "$T/efeed"
 out=$(P0_STEP_FEED=$T/efeed rs claude2); k=$(keyof "$out")
 check "10 set P0_STEP_FEED wins over the path file" 'case "$k" in dl-e?) true ;; *) false ;; esac'
+# #3578: no draft section: the old one-card line
+touch "$T/nodraft"; : > "$T/claims"; echo "$T/pfeed" > "$T/st/planner-feed.path"
+out=$(rs claude2); k=$(keyof "$out")
+check "11 no draft: old line, no file-first text" '[ -n "$k" ] && echo "$out" | grep -q "Propose exactly one card, for this key only" && ! echo "$out" | grep -q "First file the Planner draft"'
+rm -f "$T/nodraft"
+# #3578: the main-log file is the newest origin/main subjects
+cat > "$T/bin/git" <<'GG'
+#!/bin/bash
+case "$*" in *"log -300"*) printf 'x dl-p1 y\n'; exit 0 ;; esac
+exec /usr/bin/git "$@"
+GG
+chmod +x "$T/bin/git"; : > "$T/claims"
+out=$(PATH=$T/bin:$PATH rs claude2); k=$(keyof "$out")
+check "12 main commit names dl-p1: route-start picks dl-p2" '[ "$k" = dl-p2 ]'
+# #3578: p0_step.py pick --main-log skips keys main commit subjects name
+for i in 1 2; do echo "{\"key\":\"dl-m$i\",\"kind\":\"delegate\",\"fact\":\"f$i\"}"; done > "$T/mfeed"
+printf '#3500 something (dl-m1) done\n' > "$T/mlog"
+pk() { : > "$T/mc"; python3 -I "$ROOT/modules/runner/p0_step.py" pick --workers w1 --feed "$T/mfeed" --claims "$T/mc" --ticks "$T/none" "$@"; }
+out=$(pk --main-log "$T/mlog")
+check "13 main-log names dl-m1: dl-m1 skipped, dl-m2 picked" '[ "$out" = "w1 dl-m2" ]'
+out=$(pk)
+check "14 no --main-log: first key as before" '[ "$out" = "w1 dl-m1" ]'
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
