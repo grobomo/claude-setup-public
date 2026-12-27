@@ -26,7 +26,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from console_runner import AuditLog, Runner, Stop  # noqa: E402
 
-CONSENT = os.path.join(HERE, "..", "..", "tools", "render-consent")
+# Installed copy: render-consent sits in tools/ next to this file.
+CONSENT = os.path.join(HERE, "tools", "render-consent")
+if not os.path.exists(CONSENT):  # repo checkout
+    CONSENT = os.path.join(HERE, "..", "..", "tools", "render-consent")
 
 
 def load_consent(path):

@@ -60,5 +60,43 @@ if grep -Eq "^FROM [a-z0-9./-]+@sha256:[0-9a-f]{64}$" "$D/Containerfile"
 then ok "Containerfile FROM is a digest"
 else bad "Containerfile FROM is a digest"; fi
 
+# Installed copy runs one fake survey (#3465): no --render-consent.
+L=$T/a/usr/local/lib/console-runner
+cat > "$T/survey.py" <<'PY'
+import os, subprocess, sys
+M, L, O = sys.argv[1:4]
+sys.path.insert(0, M)
+from fake_console import FakeConsole
+line = subprocess.run([os.path.join(L, "tools", "render-consent"),
+    "no-billing"], capture_output=True, text=True
+    ).stdout.strip().splitlines()[-1]
+c = FakeConsole()
+try:
+    r = subprocess.run([sys.executable, "-I",
+        os.path.join(L, "run_survey.py"), "--driver", "fake",
+        "--provider", os.path.join(L, "providers", "fake-console.json"),
+        "--profile", "no-billing", "--accepted", line,
+        "--server-id", "srv-1", "--ip", "203.0.113.10",
+        "--hostname", "web1.example.test", "--base", c.base,
+        "--out", O], capture_output=True, text=True)
+finally:
+    c.close() if hasattr(c, "close") else None
+sys.stderr.write(r.stderr)
+sys.exit(r.returncode)
+PY
+if python3 -I "$T/survey.py" "$D" "$L" "$T/run" 2>"$T/serr" &&
+  grep -q "survey done" "$T/run/actions.jsonl"
+then ok "installed run_survey.py runs a fake survey"
+else bad "installed run_survey.py runs a fake survey: $(head -c 300 "$T/serr")"; fi
+
+for n in run_survey.py tools/render-consent providers; do
+  mkdir -p "$T/s_$n"; rm -rf "$T/s_$n"; mkdir -p "$T/s_$n/usr/local/lib/console-runner/$(dirname "$n")"
+  ln -s "$T/victim" "$T/s_$n/usr/local/lib/console-runner/$n"
+  if ! inst "$T/s_$n" && grep -q "refusing symlink" "$T/err" &&
+    [ ! -e "$T/s_$n/var" ] && [ ! -e "$T/s_$n/etc" ]
+  then ok "symlink at $n: refused, nothing written"
+  else bad "symlink at $n: refused, nothing written"; fi
+done
+
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
