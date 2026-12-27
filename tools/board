@@ -1758,18 +1758,15 @@ def p0_label_gaps(every, repo="OWNER/REPO"):
 PIN_OF_RE = re.compile(r"pin-of-\d+")
 
 
-def ensure_by_claude(repo):
-    """#3444: `gh label create by-claude --force` ran on every add. Run
-    it once per repo: a marker in STATE_DIR after a good create skips
-    it; a failed create (gh dies) writes no marker."""
+def label_marker(repo, name):
+    """#3444, #3573: marker file for one label in one repo (STATE_DIR)."""
     d = os.environ.get("STATE_DIR") or os.path.join(
         os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
         "claude-setup")
-    mark = os.path.join(d, "label-by-claude." + repo.replace("/", "__"))
-    if os.path.exists(mark):
-        return
-    gh("label", "create", "by-claude", "-R", repo, "--force",
-       "-c", "C5DEF5", "-d", "Created by Claude (tools/board)")
+    return d, os.path.join(d, f"label-{name}." + repo.replace("/", "__"))
+
+
+def write_label_marker(d, mark):
     try:
         os.makedirs(d, exist_ok=True)
         write_atomic(mark, "")
@@ -1777,13 +1774,31 @@ def ensure_by_claude(repo):
         pass  # no marker: the next add just creates it again
 
 
+def ensure_by_claude(repo):
+    """#3444: `gh label create by-claude --force` ran on every add. Run
+    it once per repo: a marker in STATE_DIR after a good create skips
+    it; a failed create (gh dies) writes no marker."""
+    d, mark = label_marker(repo, "by-claude")
+    if os.path.exists(mark):
+        return
+    gh("label", "create", "by-claude", "-R", repo, "--force",
+       "-c", "C5DEF5", "-d", "Created by Claude (tools/board)")
+    write_label_marker(d, mark)
+
+
 def ensure_label(repo, name, desc="P0 sub-issue (tools/board)"):
     """#456: gh issue create fails on a missing label. Create it; an
-    existing one ("already exists") is fine, any other error stops."""
+    existing one ("already exists") is fine, any other error stops.
+    #3573: once per repo and label: a marker after a good create or an
+    "already exists" answer skips the call; any other error writes none."""
+    d, mark = label_marker(repo, name)
+    if os.path.exists(mark):
+        return
     r = gh_limit.run([GH, "label", "create", name, "-R", repo, "-c", "D93F0B",
                       "-d", desc], timeout=60)
     if r.returncode != 0 and "already exists" not in r.stderr + r.stdout:
         die(f"gh label create {name} failed: {(r.stderr or r.stdout).strip()[:200]}")
+    write_label_marker(d, mark)
 
 
 def labels_of(c):
