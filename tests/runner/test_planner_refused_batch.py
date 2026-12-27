@@ -6,6 +6,8 @@ import os
 import subprocess
 import sys
 import tempfile
+import atexit
+import shutil
 
 D = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 RUN = os.path.join(D, "modules", "runner", "start-planner-run")
@@ -19,6 +21,7 @@ def check(ok, name):
 
 
 T = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, T, True)
 cards = [{"number": 1728, "state": "OPEN", "status": "Now",
           "labels": ["P0"], "title": "P0"}]
 items = [
