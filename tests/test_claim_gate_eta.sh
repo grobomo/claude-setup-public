@@ -11,10 +11,20 @@ G=$ROOT/tools/claim-gate
 gate() { printf '%s\n' "$2" | "$G" "$1" 2>&1; }
 M="secretary say"
 GOOD=abc1234def; BAD=bad9999
-# stub git: only GOOD is an ancestor of origin/main
-printf '#!/bin/bash\n[ "$3" = %s ] && exit 0\nexit 1\n' "$GOOD" >"$T/git"; chmod +x "$T/git"
+BATCH=beef567 NOTDEP=cafe890
+# stub git: on origin/main: GOOD, BATCH, NOTDEP; under the deployed head
+# (abc1234): GOOD and BATCH only (BATCH went out in a batch deploy)
+cat >"$T/git" <<S
+#!/bin/bash
+case "\$4" in
+  origin/main) case "\$3" in $GOOD|$BATCH|$NOTDEP) exit 0;; esac;;
+  abc1234) case "\$3" in $GOOD|$BATCH) exit 0;; esac;;
+esac
+exit 1
+S
+chmod +x "$T/git"
 export CLAIM_GATE_GIT=$T/git
-echo "2026-12-27 09:00:00 deployed 1111111 -> abc1234" >"$STATE_DIR/deploy-main.log"
+printf "%s\n" "2026-12-27 08:00:00 deployed 0000000 -> 1111111" "2026-12-27 09:00:00 deployed 1111111 -> abc1234" >"$STATE_DIR/deploy-main.log"
 # stub list-timers: the next follow-up run is 10:05
 printf '#!/bin/bash\necho "Sun 2026-12-27 10:05:00 UTC 3min left x ago follow-up.timer follow-up.service"\n' >"$T/lt"; chmod +x "$T/lt"
 export CLAIM_GATE_TIMERS_CMD=$T/lt
@@ -22,7 +32,8 @@ rec() { printf 'card=1\nclaim=c\ncheck=true\ndue=%s\nposted=0\nsha=%s\n' "$2" "$
 rec fu-good 2026-12-27T10:30:00Z $GOOD
 rec fu-bad 2026-12-27T10:30:00Z $BAD
 rec fu-early 2026-12-27T10:00:00Z $GOOD
-rec fu-nodeploy 2026-12-27T10:30:00Z 9999999
+rec fu-nodeploy 2026-12-27T10:30:00Z $NOTDEP
+rec fu-batch 2026-12-27T10:30:00Z $BATCH
 printf 'card=1\ndue=2026-12-27T10:30:00Z\n' >"$FOLLOWUP_DIR/fu-nosha.rec"
 
 out=$(gate "$M" "ETA 10:30")
@@ -34,7 +45,9 @@ check "sha on main, deployed, due after next run: allowed" "[ \$? -eq 0 ]"
 out=$(gate "$M" "ETA 10:30 see fu-early")
 check "due before the next timer run refused" "[ \$? -eq 2 ] && echo \"\$out\" | grep -q 'not after the next'"
 out=$(gate "$M" "ETA 10:30 fu-nodeploy")
-check "not in the deploy log refused" "[ \$? -eq 2 ]"
+check "sha not under the deployed head refused" "[ \$? -eq 2 ] && echo \"\$out\" | grep -q 'not deployed'"
+out=$(gate "$M" "ETA 10:30 fu-batch")
+check "sha under the head, not the head (batch): allowed" "[ \$? -eq 0 ]"
 out=$(gate "$M" "ETA fu-nosha")
 check "record without sha refused" "[ \$? -eq 2 ] && echo \"\$out\" | grep -q 'no sha'"
 out=$(gate "$M" "ETA fu-missing")

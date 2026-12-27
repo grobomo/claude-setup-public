@@ -154,8 +154,11 @@ def promise_problems(text):
             dl = open(os.path.join(state_dir(), "deploy-main.log"), errors="replace").read()
         except OSError:
             dl = ""
-        if not re.search(r"deployed \S+ -> " + re.escape(sha[:7]), dl):
-            probs.append(f"{fu}: sha {sha} not in the deploy log (not deployed)")
+        # a batch deploy names only its head after "->": take the last one
+        # and require the fix to be at or under it
+        heads = re.findall(r"deployed \S+ -> ([0-9a-f]{7,40})", dl)
+        if not heads or _run([git, "merge-base", "--is-ancestor", sha, heads[-1]], cwd=root) != 0:
+            probs.append(f"{fu}: sha {sha} not under the deployed head (not deployed)")
             continue
         due = _epoch(_field(rec, "due"))
         tcmd = os.environ.get("CLAIM_GATE_TIMERS_CMD") or \
