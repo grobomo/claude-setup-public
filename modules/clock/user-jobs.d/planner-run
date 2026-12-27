@@ -14,11 +14,19 @@ export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 mkdir -p "$HOME/.cache"
 # #3365: last run still going: skip this tick (exit 0, no unit).
 # SYSTEMCTL: tests only
-if "${SYSTEMCTL:-/usr/bin/systemctl}" --user is-active --quiet \
-  planner-run-run.service; then
+sc=${SYSTEMCTL:-/usr/bin/systemctl}
+u=planner-run-run.service
+st=$("$sc" --user is-active "$u" 2>/dev/null) && {
   echo "planner-run: skipped, still running"
   exit 0
-fi
+}
+# #3487: stopping: same name taken until it ends; skip.
+case $st in
+deactivating)
+  echo "planner-run: skipped, still stopping"
+  exit 0 ;;
+failed) "$sc" --user reset-failed "$u" ;;
+esac
 # SYSTEMD_RUN: tests only
 exec "${SYSTEMD_RUN:-/usr/bin/systemd-run}" --user --quiet --collect \
   --no-block --unit=planner-run-run \

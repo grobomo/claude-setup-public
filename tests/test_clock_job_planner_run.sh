@@ -58,5 +58,25 @@ out=$(HOME=$T/home STUB_ARGS=$T/args SYSTEMD_RUN=$T/sdr \
   && [ ! -e "$T/args" ] && [ ! -e "$T/argv" ] \
   && ok "active unit: skipped, exit 0, no unit" \
   || no "active unit not skipped ($rc: $out)"
+# #3487: fake systemctl prints a state, logs calls
+mk() { printf '#!/bin/bash\necho "$*" >>%s/calls\n[ "$2" = is-active ] && { echo %s; exit 3; }\nexit 0\n' "$T" "$1" > "$T/sctl-$1"; chmod +x "$T/sctl-$1"; }
+mk deactivating; mk failed; mk inactive
+run() { rm -f "$T/args" "$T/argv" "$T/calls"
+  out=$(HOME=$T/home STUB_ARGS=$T/args SYSTEMD_RUN=$T/sdr \
+    SYSTEMCTL=$T/sctl-$1 \
+    "$T/modules/clock/user-jobs.d/planner-run" 2>&1); rc=$?; }
+run deactivating
+[ $rc = 0 ] && [ "$out" = "planner-run: skipped, still stopping" ] \
+  && [ ! -e "$T/args" ] \
+  && ok "deactivating: skipped, exit 0, no unit" \
+  || no "deactivating not skipped ($rc: $out)"
+run failed
+grep -qx -- '--user reset-failed planner-run-run.service' "$T/calls" \
+  && [ -e "$T/args" ] && [ "$(cat "$T/argv")" = "--p0 1728" ] \
+  && ok "failed: reset-failed, then started" \
+  || no "failed unit ($rc: $out)"
+run inactive
+! grep -q reset-failed "$T/calls" && [ -e "$T/args" ] \
+  && ok "inactive: started, no reset" || no "inactive ($rc: $out)"
 [ $fail = 0 ] && echo PASS || echo FAILED
 exit $fail
