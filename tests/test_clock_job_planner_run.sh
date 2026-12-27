@@ -33,16 +33,30 @@ printf 'import sys\nopen("%s/argv","w").write(" ".join(sys.argv[1:]))\n' \
 # fake systemd-run with the real rules (#2713)
 cp "$R/tests/lib/fake-systemd-run" "$T/sdr"
 chmod +x "$T/sdr"
+printf '#!/bin/bash\nexit 3\n' > "$T/sctl-idle"
+chmod +x "$T/sctl-idle"
 HOME=$T/home STUB_ARGS=$T/args STUB_PATH=$T/upath SYSTEMD_RUN=$T/sdr \
+  SYSTEMCTL=$T/sctl-idle \
   "$T/modules/clock/user-jobs.d/planner-run" >/dev/null 2>&1
 grep -q -- '--user' "$T/args" && grep -q -- '--no-block' "$T/args" \
   && grep -q -- '--unit=planner-run-run' "$T/args" \
-  && grep -q -- 'RuntimeMaxSec=1500' "$T/args" \
-  && ok "detached transient unit, 1500 s cap" || no "systemd-run options"
+  && grep -q -- 'RuntimeMaxSec=2100' "$T/args" \
+  && ok "detached transient unit, 2100 s cap" || no "systemd-run options"
 [ "$(cat "$T/argv" 2>/dev/null)" = "--p0 1728" ] \
   && ok "starter run with --p0 1728" || no "starter args"
 [ -e "$T/home/.cache/planner-run.lock" ] && ok "lock used" || no "no lock"
 grep -qx "$T/home/.local/bin:.*" "$T/upath" 2>/dev/null \
   && ok "unit PATH has ~/.local/bin" || no "unit PATH lacks ~/.local/bin"
+# #3365: unit active -> skip, exit 0, no systemd-run call
+printf '#!/bin/bash\nexit 0\n' > "$T/sctl-active"
+chmod +x "$T/sctl-active"
+rm -f "$T/args" "$T/argv"
+out=$(HOME=$T/home STUB_ARGS=$T/args SYSTEMD_RUN=$T/sdr \
+  SYSTEMCTL=$T/sctl-active \
+  "$T/modules/clock/user-jobs.d/planner-run" 2>&1); rc=$?
+[ $rc = 0 ] && [ "$out" = "planner-run: skipped, still running" ] \
+  && [ ! -e "$T/args" ] && [ ! -e "$T/argv" ] \
+  && ok "active unit: skipped, exit 0, no unit" \
+  || no "active unit not skipped ($rc: $out)"
 [ $fail = 0 ] && echo PASS || echo FAILED
 exit $fail

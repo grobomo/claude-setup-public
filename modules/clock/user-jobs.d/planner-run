@@ -4,18 +4,25 @@
 # Was planner-run.timer (every 5 min, a draft never installed);
 # now every tick (15 min). The starter posts at most once per
 # 15 min (#3348), the draft is Opus at max effort and may last
-# 900 s; the starter caps it there, 600 s under RuntimeMaxSec.
-# A run can last up to 1500 s, over the clock runner's budget, so it starts as a
+# 1500 s; the starter caps it there, 600 s under RuntimeMaxSec.
+# A run can last up to 2100 s, over the clock runner's budget, so it starts as a
 # transient user unit and this job returns at once. Same-named
 # unit still running, or the flock held: the tick is skipped.
 here=$(cd "$(dirname "$0")" && pwd)
 r=$(cd "$here/../.." && pwd)
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 mkdir -p "$HOME/.cache"
+# #3365: last run still going: skip this tick (exit 0, no unit).
+# SYSTEMCTL: tests only
+if "${SYSTEMCTL:-/usr/bin/systemctl}" --user is-active --quiet \
+  planner-run-run.service; then
+  echo "planner-run: skipped, still running"
+  exit 0
+fi
 # SYSTEMD_RUN: tests only
 exec "${SYSTEMD_RUN:-/usr/bin/systemd-run}" --user --quiet --collect \
   --no-block --unit=planner-run-run \
-  --property=RuntimeMaxSec=1500 \
+  --property=RuntimeMaxSec=2100 \
   --setenv=PATH --setenv=PYTHONUNBUFFERED=1 \
   /usr/bin/flock -n "$HOME/.cache/planner-run.lock" \
   /usr/bin/python3 -I "$r/runner/start-planner-run" --p0 1728
