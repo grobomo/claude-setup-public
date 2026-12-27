@@ -66,11 +66,14 @@ Undo: remove the session dir (`rm -r` as root); a survey changed nothing at the 
 ### 6. Get the customer's survey ok line
 
 ```
-tail -n 1 <session>/actions.jsonl
+python3 -I survey_summary.py \
+  --survey <session> \
+  --server-id <ID> --ip <IP> \
+  --hostname <HOST>
 ```
 
-Check: send the customer the survey summary; they answer `survey ok ID HASH12`, where HASH12 is the first 12 characters of `hash` in that last line.
-Undo: if the answer differs, ask again; step 8 refuses a wrong line.
+Check: exit 0; it prints the target, the pages opened and, last, `survey ok ID HASH12` (HASH12 = first 12 characters of `hash` in the last log line). Send the customer that summary; they answer with that same line. Exit 2 (a broken chain, or a log not ending in `survey done`) prints no ok line.
+Undo: it only reads; if the answer differs, ask again; step 8 refuses a wrong line.
 
 ### 7. Print the change line
 
