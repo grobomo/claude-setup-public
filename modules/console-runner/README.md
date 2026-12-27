@@ -41,7 +41,9 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
 - `start-console-session.sh`: `survey|change [flags]` (#3496) runs one
   session: one runuser call for `console-runner` around one podman
   run of the pinned image, code mounted read-only, a new 0700 session
-  dir as `--out`. Exit 1 on a tag image or without root. Test:
+  dir as `--out`, and the host `/dev/log` socket mounted at `/dev/log`
+  in the box (#3524; no socket: exit 1 before any call). Exit 1 on a
+  tag image or without root. Test:
   `bash tests/test_console_session_start.sh`.
 - `credential_intake.py`: practice credential intake (0600, tmpfs, deleted at 120 min or on stop). Test: `bash tests/test_console_credential_intake.sh`.
 - `pw_driver.py` (#1295): the real browser driver. Playwright and
