@@ -47,7 +47,7 @@ on GitHub.
 - `send-heartbeat.service`: runs the sender once.
 - `send-heartbeat.timer`: fires every 15 min.
 - `check-heartbeat.py`: runs on GitHub, opens an issue when the heartbeat is old.
-- `check-manager-session.py`: (no timer since #2619) opens `claude-stuck` when no manager session runs for 15 min.
+- `check-manager-session.py`: (clock job user-jobs.d/check-manager-session since #3451) opens `claude-stuck` when no manager session runs for 15 min.
 - `check-app-from-other-host`: asks the app's health URL from a second server.
 - `install-heartbeat.sh`: installs the sender; retires the old session-check timer.
 - `tests/`: the heartbeat and off-host check tests.
