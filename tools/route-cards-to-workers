@@ -4245,9 +4245,12 @@ class Router:
         if not idle:
             print(f"split #{n} {worker}: empty result, no worker in p0-standby")
             return False
-        print(f"split #{n} {worker}: empty result, {len(idle)} in p0-standby -> p0 item")
         if self.dry:
+            print(f"split #{n} {worker}: empty result, {len(idle)} in p0-standby -> p0 item")
             return False
+        if self.split_kick(n, worker, idle):
+            return True
+        print(f"split #{n} {worker}: empty result, {len(idle)} in p0-standby -> p0 item")
         try:
             head, why = f"P0 #{n}: split found nothing; write P0 cards", ""
             parts = []
@@ -4271,6 +4274,44 @@ class Router:
         except (RuntimeError, subprocess.SubprocessError, OSError) as e:
             print(f"split #{n}: p0 item not queued ({e})")
             return False
+        return True
+
+    def split_kick(self, n, worker, idle):
+        """#3423 (part of #1728): an empty split with idle P0 workers
+        starts the planner run at once (ROUTE_PLANNER_RUN_CMD, default
+        the clock job planner-run) instead of waiting for its next tick.
+        At most one kick per ROUTE_SPLIT_KICK_S (1800 s; time in
+        STATE/split-planner-kick.json): a second empty split inside it, or
+        a failed kick, falls back to the p0 item. ROUTE_SPLIT_KICK=off
+        (tests) skips it. Returns True when the planner was started."""
+        if env("ROUTE_SPLIT_KICK", "on") == "off":
+            return False
+        path = os.path.join(env("STATE_DIR", STATE), "split-planner-kick.json")
+        try:
+            win = int(env("ROUTE_SPLIT_KICK_S", "1800"))
+        except ValueError:
+            win = 1800
+        try:
+            with open(path, encoding="utf-8") as f:
+                last = float(json.load(f).get("t", 0) or 0)
+        except (OSError, ValueError, TypeError, AttributeError):
+            last = 0.0
+        now = time.time()
+        if now - last < win:
+            print(f"split #{n} {worker}: planner kicked {int(now - last)} s ago; no second kick")
+            return False
+        try:
+            out = run(env("ROUTE_PLANNER_RUN_CMD", os.path.normpath(os.path.join(
+                HERE, "..", "modules", "clock", "user-jobs.d", "planner-run")))).strip()
+        except (RuntimeError, subprocess.SubprocessError, OSError) as e:
+            print(f"split #{n}: planner kick failed ({e})")
+            return False
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({"t": now}, f)
+        os.replace(path + ".tmp", path)
+        msg = f"split #{n} {worker}: empty result, {', '.join(idle)} in p0-standby -> planner kicked"
+        print(msg + (f" ({out[:80]})" if out else ""))
+        journal(msg)
         return True
 
     def split_cap_item(self, n, key, now, win):

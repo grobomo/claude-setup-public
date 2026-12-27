@@ -118,6 +118,7 @@ export ROUTE_SSH_TIMEOUT=2 ROUTE_CTL_USER=ctl
 # #779: fake secretary, one line per item; sec-fail makes it fail
 printf '#!/bin/bash\n[ -e "$RT/sec-fail" ] && exit 3\necho "$*" >>"$RT/sec.log"\n' >"$T/bin/sec"
 chmod +x "$T/bin/sec"; export ROUTE_SECRETARY_CMD=$T/bin/sec
+export ROUTE_SPLIT_KICK=off  # #3423: never start the real planner
 # #433 hermetic: nothing may read the account running the test.
 # Home and XDG dirs point into $T; the exam, hint and host-load
 # lookups are fakes (claude5, claude6 have an exam pass, no hints).
