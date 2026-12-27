@@ -1,7 +1,7 @@
 # 0094: Now cards leave only after a 30-minute grace period (#968)
 <!-- Index: 0094: Now cards leave after a 30-minute grace period (#968) || proposed -->
 
-Status: proposed.
+Status: superseded by [0124](0124-assignment-has-one-writer.md) (#3402 backlog sweep; in part where the newer record says so); was proposed.
 
 The card asked for number 0093; `tools/next-wiki-number` gave 0094 (0093 is taken by an open PR, #674).
 

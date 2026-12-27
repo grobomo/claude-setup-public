@@ -2,7 +2,7 @@
 <!-- Index: 0214 Replies shadow throughput || accepted-by-worker, pending manager review -->
 Topics: workers testing
 
-Status: proposed 2026-12-25. Part of #1728. Does not change [decision 0206](0206-phase5-agreement-bars.md): its bars and its floor of 20 compared items or 24 h stay, and so does the counting (every compared item is a row).
+Status: superseded by [0223](0223-replies-shadow-sample.md) (#3402 backlog sweep; in part where the newer record says so); was proposed 2026-12-25. Part of #1728. Does not change [decision 0206](0206-phase5-agreement-bars.md): its bars and its floor of 20 compared items or 24 h stay, and so does the counting (every compared item is a row).
 
 ## Context
 One draft per 5-min tick (newest first) means most items turn `missing` at 30 min, and the 90% bar fails on `missing`. Detail and options: [the plan](../plans/replies-shadow-throughput.md).

@@ -2,7 +2,7 @@
 <!-- Index: 0225 pain-restarts clock job || proposed, worker -->
 Topics: deploy-and-services
 
-Status: proposed 2026-12-25. Part of #1728 (card #3089). Builds on 0203 (launcher pattern).
+Status: accepted 2026-12-26 (#3402 backlog sweep: main implements it, modules/clock/user-jobs-fast.d/pain-restarts:4); was proposed 2026-12-25. Part of #1728 (card #3089). Builds on 0203 (launcher pattern).
 
 ## Context
 The pain-restarts service draft ran its steps from /opt/claude-setup, where the files are missing, and no unit ran them. The steps (apply_restarts.py, fill-pain-inputs, run-pain-detectors, write-pain-readings) must run as the main user: gh and `systemctl --user` stay with that user.

@@ -1,7 +1,7 @@
 # 0089: CI pulls base images from quay.io and ECR Public, not Docker Hub (#866)
 <!-- Index: 0089: CI pulls base images from quay.io and ECR Public, not Docker Hub (#866) || proposed -->
 
-Status: proposed.
+Status: superseded by [0120](0120-ci-images-from-ghcr-mirror.md) (#3402 backlog sweep; in part where the newer record says so); was proposed.
 
 ## Context
 Since about 20:54 UTC on 2026-12-16 every CI job that pulls `almalinux`, `debian` or `alpine` from Docker Hub fails. The job log of run 49900969933 (PR 617) shows both `docker pull alpine:3.20` -> "authentication required - incorrect username or password" (3 retries) and `docker run ... almalinux:10.2` -> "failed to fetch oauth token ... 429 Too Many Requests". Every container job fails on every PR and on main.

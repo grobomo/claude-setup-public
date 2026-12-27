@@ -1,7 +1,7 @@
 # 0133: Protected paths in two tiers
 <!-- Index: 0133 Protected paths in two tiers || process tools merge via the sweep with the review gate forced to block (#1552) -- proposed -->
 
-Status: proposed (2026-12-19, card #1552, P0 #1420)
+Status: accepted 2026-12-26 (#3402 backlog sweep: main implements it, tools/check-protected-paths:20); was proposed (2026-12-19, card #1552, P0 #1420)
 
 ## Context
 

@@ -1,7 +1,7 @@
 # 0087: Every Queued card goes to workers unless labeled manager (#830, from #818)
 <!-- Index: 0087: every Queued card goes to workers unless labeled manager (#830) || proposed -->
 
-Status: proposed.
+Status: accepted 2026-12-26 (#3402 backlog sweep: main implements it, tools/route-start:1106); was proposed.
 
 ## Context
 The router only routed cards with the `worker-ok` label. Cards without it sat in Queued while workers were idle (#823). The user (#818): make every card worker-ok; keep a separate set for manager-only cards.

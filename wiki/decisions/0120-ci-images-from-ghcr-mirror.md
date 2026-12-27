@@ -2,7 +2,7 @@
 <!-- Index: 0120 CI pulls debian and alpine from a ghcr.io mirror, pinned by digest (#1369) || proposed -->
 
 Topics: testing deploy-and-services
-Status: proposed
+Status: accepted 2026-12-26 (#3402 backlog sweep: main implements it, .github/workflows/test-modules.yml:141); was proposed
 
 ## Context
 Since 2026-12-18 00:00 CST, 2 of 8 failed CI runs failed only on "Error response from daemon: error from registry: Data limit exceeded" while pulling `public.ecr.aws/docker/library/debian:12` (run 50270812172, PR 1047). A re-run passed. This is the root of #1164. Decision 0089 (#866) moved the images off Docker Hub to ECR Public; ECR Public meters anonymous pulls by data per source IP, and GitHub-hosted runners share IPs. The update-branch flood (#1357) multiplied the pulls. The numbers in 0089 (500 GB per month) are the account-wide quota; the failure shows a per-IP data limit applies first.

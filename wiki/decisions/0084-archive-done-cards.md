@@ -1,7 +1,7 @@
 # 0084: archive Done cards older than 2 days (#802, part of #792)
 <!-- Index: 0084: archive Done cards older than 2 days (#802) || proposed -->
 
-Status: proposed 2026-12-16 (claude3, card #802); the decision itself is the manager's, made on the card.
+Status: accepted 2026-12-26 (#3402 backlog sweep: main implements it, tools/board:86); was proposed 2026-12-16 (claude3, card #802); the decision itself is the manager's, made on the card.
 
 ## Context
 A cold `board cards-json` took 12-19 s on the live board (788 cards, 8 pages of 100): Verify 466 (open), Done 289 (closed), others 33. Callers with a timeout (start hook, status line) waited or fell back to an old copy (#792). The cost is the page count, and most pages are old Done cards nobody reads.

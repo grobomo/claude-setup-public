@@ -1,7 +1,7 @@
 # 0090: Swap-in holds a start only with a PSI stall (#945, part of #912)
 <!-- Index: 0090: swap-in holds a start only with a PSI stall (#945) || proposed -->
 
-Status: proposed.
+Status: accepted 2026-12-26 (#3402 backlog sweep: main implements it, tools/route_admission.py:18); was proposed.
 
 ## Context
 The admission gate (#660) held a start when swap-in reached 200 pages/min (#941 made it a rate). Manager data after #941 (router history, 379 samples): swap-in p10 8, p50 1541, p90 30278 pages/min. The limit tripped on 250 of 379; 226 of those had 1 GB or more free. Swap traffic alone, with RAM free, is the kernel moving cold pages, not pressure.

@@ -2,7 +2,7 @@
 <!-- Index: 0134 Tier P revert card || a tier P merge followed by an alarm files a revert card (#1560) -->
 
 Topics: workers
-Status: proposed (2026-12-19, card #1560, follow-up of #1552 and decision 0133)
+Status: accepted 2026-12-26 (#3402 backlog sweep: main implements it, tools/self-merge-pr:117); was proposed (2026-12-19, card #1560, follow-up of #1552 and decision 0133)
 
 ## Context
 

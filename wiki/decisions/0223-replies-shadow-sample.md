@@ -2,7 +2,7 @@
 <!-- Index: 0223 Replies shadow sample || accepted-by-worker, pending manager review -->
 Topics: workers testing
 
-Status: proposed 2026-12-25. Part of #1728 (card #3070). Replaces choice (b) of [decision 0214](0214-replies-shadow-throughput.md) (2 drafts per tick) and supersedes the counting of [decision 0206](0206-phase5-agreement-bars.md) (every item is a row) for the replies pair. Neither record is edited. The bars and the floor of 0206 (20 compared items or 24 h) stay; they now count sampled items only.
+Status: accepted 2026-12-26 (#3402 backlog sweep: main implements it, modules/phase5/replies_shadow.py:58); was proposed 2026-12-25. Part of #1728 (card #3070). Replaces choice (b) of [decision 0214](0214-replies-shadow-throughput.md) (2 drafts per tick) and supersedes the counting of [decision 0206](0206-phase5-agreement-bars.md) (every item is a row) for the replies pair. Neither record is edited. The bars and the floor of 0206 (20 compared items or 24 h) stay; they now count sampled items only.
 
 ## Context
 One draft per 5-min tick gives at most 288 drafts a day. The last 24 h had 475 rows (missing 314, differs 71, match 37, extra 31, unsafe 22) and 65 draft timeouts, so "missing 0 in 24 h" cannot pass by drafting every item. Plan: [replies-shadow-throughput](../plans/replies-shadow-throughput.md).

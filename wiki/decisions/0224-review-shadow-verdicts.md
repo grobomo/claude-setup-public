@@ -2,7 +2,7 @@
 <!-- Index: 0224 Review shadow verdicts || accepted-by-worker, pending manager review -->
 Topics: workers testing
 
-Status: proposed 2026-12-25. Part of #1728 (card #3073).
+Status: accepted 2026-12-26 (#3402 backlog sweep: main implements it, modules/review-agent/brief-manager-pr:33); was proposed 2026-12-25. Part of #1728 (card #3073).
 
 ## Context
 The merge pair (modules/phase5/merge_hub.py) reads a hub verdict per head sha (GET /verdicts). With the `review` switch at shadow, nothing wrote those verdicts, so the shadow had no rows to compare with what the manager did.
