@@ -1772,7 +1772,7 @@ def ensure_by_claude(repo):
        "-c", "C5DEF5", "-d", "Created by Claude (tools/board)")
     try:
         os.makedirs(d, exist_ok=True)
-        open(mark, "w").close()
+        write_atomic(mark, "")
     except OSError:
         pass  # no marker: the next add just creates it again
 
