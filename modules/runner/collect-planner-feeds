@@ -22,9 +22,10 @@ Sources, each one replaceable command (env, run without a shell):
             name is added as the last argument; its newest error line
             (not "Failed with result", cut to 200 chars) is added to
             the unit row as "; last: LINE" (#3371). No line, a failure
-            or a timeout (UNITLOG_S each): the row keeps its count only.
+            or a timeout (UNITLOG_S each, UNITLOGS_S for all units
+            together, #3381): the row keeps its count only.
   pain      PLANNER_FEED_PAIN_CMD   "would raise NAME" -> pain-NAME and
-            "open case NAME" -> case-NAME
+            "open case NAME" -> case-NAME; at most PAIN_S (#3381)
   cases     PLANNER_FEED_CASES_CMD  prints the hub CaseList JSON
             (default: GET /cases, as modules/hub/close_duplicate_cases.py);
             cases not closed -> case-ID. Hub down, no socket or token,
@@ -60,6 +61,8 @@ REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 DAY = 86400
 DEADLINE_S = 50        # start-planner-run SHORT_TIMEOUT_S is 60
 UNITLOG_S = 5          # one unit's journal call (#3371)
+UNITLOGS_S = 10        # all unit journal calls together (#3381)
+PAIN_S = 20            # the whole pain pass (#3381)
 PAIN_BUDGET_S = 20     # run-pain-detectors PAIN_DETECT_BUDGET
 PAIN_INPUTS = "/run/pain-inputs"  # decision 0186
 START = time.monotonic()
@@ -151,10 +154,14 @@ def src_cards(_):
     return out
 
 
-def last_error(unit):
-    """Newest error line of a unit, or None (#3371)."""
+def last_error(unit, until):
+    """Newest error line of a unit, or None (#3371). until: monotonic
+    end of all journal calls, so ci and titles keep time (#3381)."""
+    cap = min(UNITLOG_S, until - time.monotonic())
+    if cap < 1:
+        return None
     try:
-        lines = run("UNITLOG", UNITLOG_S, [unit]).splitlines()
+        lines = run("UNITLOG", cap, [unit]).splitlines()
     except Exception:  # no why is better than no unit row
         return None
     for line in reversed(lines):
@@ -171,10 +178,10 @@ def src_units(_):
                      line.strip())
         if m:
             n[m.group(1)] = n.get(m.group(1), 0) + 1
-    out = []
+    out, until = [], time.monotonic() + UNITLOGS_S
     for u, k in sorted(n.items()):
         fact = "%s failed %d times in 24 h" % (u, k)
-        why = last_error(u)
+        why = last_error(u, until)
         if why:
             fact += "; last: " + why
         out.append(row("unit-" + u, "unit", fact, "journal"))
@@ -183,7 +190,7 @@ def src_units(_):
 
 def src_pain(_):
     out, seen = [], set()
-    for line in run("PAIN").splitlines():
+    for line in run("PAIN", PAIN_S).splitlines():
         m = re.match(r"would raise (\S+)", line) or None
         kind, key = "pain", None
         if m:
