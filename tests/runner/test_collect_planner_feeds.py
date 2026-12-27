@@ -213,6 +213,17 @@ class T(unittest.TestCase):
         self.assertTrue(f["unit-backup.service"].endswith(
             "; last: " + tl), f)
 
+    def test_fresh_line_is_not_the_failure(self):
+        """#3515: 'fresh NAME' matches 'fail' but is info."""
+        f1 = "pain-restarts: step failed: X"
+        self.unitlog("echo '%s'\necho 'fresh ci-failing'\n" % f1)
+        self.assertTrue(self.facts()["unit-backup.service"].endswith(
+            "; last: " + f1))
+        f2 = "run-pain-detectors: unknown tool-crash: no input yet (x)"
+        self.unitlog("echo 'fresh ci-failing'\necho '%s'\n" % f2)
+        self.assertTrue(self.facts()["unit-backup.service"].endswith(
+            "; last: " + f2))
+
     def test_quoted_line_is_not_the_failure(self):
         """#3502: a '>' quoted line is skipped."""
         self.unitlog("echo 'route: gh timed out'\n"
