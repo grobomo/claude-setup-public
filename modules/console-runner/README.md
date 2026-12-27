@@ -73,7 +73,10 @@ Run order of a real session, with Check and Undo for each step: [assisted-consol
   `python3 -I log_sender.py check --local L --received R [--final HASH]`
   compares a session's `actions.jsonl` with the received syslog: exit 0
   and one line (count, last hash), exit 1 naming the first differing
-  seq, exit 2 for a missing file. Test: `bash tests/test_console_log_check.sh`.
+  seq, exit 2 for a missing file. A received copy may hold
+  several sessions (each chain restarts at seq 1): the check starts at
+  the first received line equal to the session's first line and stops
+  at the next seq-1 line; no such first line names seq 1 (#3559). Test: `bash tests/test_console_log_check.sh`.
 
 Tests live in the repo-level `tests/` folder (above) and in this module's `tests/` folder, which holds `test_install_console_runner.sh` (checks `install-console-runner.sh`) and `test_uninstall_console_runner.sh`. Driver test: `bash tests/test_console_runner_driver.sh`. Part A uses a
 stand-in for Playwright and always runs. Part B runs the same checks

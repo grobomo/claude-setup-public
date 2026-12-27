@@ -2,6 +2,7 @@
 # #3492: log_sender.py check compares a session's local audit log
 # with the log-host (syslog) copy. Cases: match, edited line, dropped
 # last line, extra line, wrong --final, missing file, empty local log (#3505).
+# #3559: a copy that holds several sessions (each chain restarts at seq 1).
 # Usage: bash tests/test_console_log_check.sh
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
@@ -99,5 +100,44 @@ t("empty local + empty received: exit 2, says local log is empty",
   rc == 2 and "local log is empty" in o, (rc, o))
 rc, o = chk("empty-recv2", [], local=L)
 t("local with lines + empty received exits 1", rc == 1, (rc, o))
+
+# --- #3559: one received copy holding several sessions ---
+from console_runner import AuditLog
+
+
+def session(name, n):
+    d = os.path.join(T, name)
+    got = []
+    al = AuditLog(d, got.append)
+    for i in range(n):
+        al.add("http://x/%s" % name, "act%d" % i, "ok")
+    return os.path.join(d, "actions.jsonl"), got
+
+
+CL, chg = session("change", 4)
+_, third = session("third", 3)
+clast = json.loads(chg[-1])["hash"]
+multi = lines + chg
+rc, o = chk("m-chg", multi, local=CL)
+t("change session in survey+change copy: exit 0, count and last hash",
+  rc == 0 and len(o.splitlines()) == 1 and "4 lines" in o and clast in o,
+  (rc, o))
+rc, o = chk("m-sv", multi)
+t("survey session in the same copy: exit 0, survey count",
+  rc == 0 and ("%d lines" % len(lines)) in o and last in o, (rc, o))
+rc, o = chk("m-3", multi + third, local=CL)
+t("change session with one more session after it: exit 0", rc == 0, (rc, o))
+rc, o = chk("m-3b", multi + third)
+t("survey session with two sessions after it: exit 0", rc == 0, (rc, o))
+rc, o = chk("m-miss", lines + chg[:2] + chg[3:] + third, local=CL)
+t("middle line of change session missing: exit 1 naming seq 3",
+  rc == 1 and "seq 3" in o, (rc, o))
+rc, o = chk("m-nofirst", lines + chg[1:], local=CL)
+t("no received line equals first local line: exit 1 naming seq 1",
+  rc == 1 and "seq 1" in o, (rc, o))
+rc, o = chk("m-extra", lines + chg + [json.dumps(
+    dict(json.loads(chg[-1]), seq=5), sort_keys=True)], local=CL)
+t("extra non-restart line after the change session: exit 1 naming seq 5",
+  rc == 1 and "seq 5" in o, (rc, o))
 sys.exit(1 if fails else 0)
 PY

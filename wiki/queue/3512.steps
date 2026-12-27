@@ -6,7 +6,7 @@ gsu-file modules/console-runner/run_survey.py /opt/claude-setup/modules/console-
 gsu-file modules/console-runner/run_change.py /opt/claude-setup/modules/console-runner/run_change.py d14dfabba6a02d35c5249fd66b553af32bd6d44202ee508a611b58bdd8fcf057
 gsu-file modules/console-runner/fake_console.py /opt/claude-setup/modules/console-runner/fake_console.py 34a432514ae7f735e6a9d3e0688dee5e868fb2cb6909781512a052d89d887d1a
 gsu-file modules/console-runner/pw_driver.py /opt/claude-setup/modules/console-runner/pw_driver.py 850b6bae77b184b5a6130a82803085028095bd9fa04477bd4a6dcc5e2ed1ce6e
-gsu-file modules/console-runner/log_sender.py /opt/claude-setup/modules/console-runner/log_sender.py 4acde45d42c1531718a760437157bfbf82d10d2e181a9bf6223c18a97d113fde
+gsu-file modules/console-runner/log_sender.py /opt/claude-setup/modules/console-runner/log_sender.py 44c42f629f582398f59cbf2a76390ad70c198e81e2cffa93c5ccce64490e1b46
 gsu-file modules/console-runner/providers/fake-console.json /opt/claude-setup/modules/console-runner/providers/fake-console.json 8b79d7122df36e87a41c0edcab268de18501867ad56a3c2fe2884b135a88ed5b
 gsu-file tools/render-consent /opt/claude-setup/tools/render-consent 73ff1c8363f0fdb10db9c479b06385b17d032c3b319160929868aaa962de4553
 gsu-file wiki/legal/assisted-setup-consent.template.md /opt/claude-setup/wiki/legal/assisted-setup-consent.template.md ccabc64ae9ba557961f7da8b298b1743281af8325e31d8bbf4056c3149615fe9
