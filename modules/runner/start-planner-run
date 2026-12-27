@@ -538,22 +538,65 @@ def read_cards():
         return out
 
 
+TICK_BUDGET_S = 2040  # #3507: RuntimeMaxSec 2100 less 60 s
+MIN_CHAIN_DRAFT_S = 300  # #3507: no second draft with less than this
+
+
 def tick(p0, state_dir, dry, now=None):
+    """#3507: one pass; when it posted and the board is still starved,
+    a second pass at once (no 15-min wait), if the budget allows."""
+    t0 = time.monotonic()
+    out = []
+    rc = tick_once(p0, state_dir, dry, now, out=out)
+    if dry or not out or out[0] != "posted" or env("PLANNER_CHAIN", "1") == "0":
+        return rc
+    left = (TICK_BUDGET_S - (time.monotonic() - t0)
+            - REVISE_TIMEOUT_S - 2 * SHORT_TIMEOUT_S - 2 * CARDS_TIMEOUT_S)
+    if left < MIN_CHAIN_DRAFT_S:
+        print(f"no second draft: {int(left)} s left")
+        return rc
+    print("posted and still starved? second draft")
+    return tick_once(p0, state_dir, dry, None if now is None else now + 1,
+                     chain=True, draft_s=min(DRAFT_TIMEOUT_S, int(left)))
+
+
+def last_posted_keys(state_dir):
+    """#3507: step keys of the newest posted row of planner-ticks.jsonl."""
+    keys = []
+    try:
+        with open(os.path.join(state_dir, "planner-ticks.jsonl"),
+                  encoding="utf-8") as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                if r.get("result") == "posted":
+                    keys = [str(k) for k in r.get("keys") or []]
+    except OSError:
+        pass
+    return keys
+
+
+def tick_once(p0, state_dir, dry, now=None, chain=False, draft_s=None,
+              out=None):
     """Runs one tick and writes its one tick row (not on --dry-run)."""
     res = {"result": "error", "why": "", "keys": [], "adopted": [],
            "tokens": None}
     try:
-        return _tick(p0, state_dir, dry, now, res)
+        return _tick(p0, state_dir, dry, now, res, chain, draft_s)
     except Exception as e:
         res["why"] = res["why"] or str(e)[:300]
         raise
     finally:
+        if out is not None:
+            out.append(res["result"])
         if not dry:
             log_row(state_dir, res["result"], res["why"], res["keys"],
                     res["adopted"], res["tokens"], now)
 
 
-def _tick(p0, state_dir, dry, now, res):
+def _tick(p0, state_dir, dry, now, res, chain=False, draft_s=None):
     now = time.time() if now is None else now
     cards = json.loads(read_cards())
     routed, standby, why = router_state()
@@ -584,7 +627,7 @@ def _tick(p0, state_dir, dry, now, res):
         age = now - float(open(stamp).read().strip())
     except (OSError, ValueError):
         age = None
-    if age is not None and age < WINDOW_S - SLACK_S:
+    if age is not None and age < WINDOW_S - SLACK_S and not chain:
         res.update(result="skip", why=f"posted {int(age)}s ago")
         print(f"skip: posted {int(age)}s ago (once per {WINDOW_S}s)")
         return 0
@@ -597,7 +640,7 @@ def _tick(p0, state_dir, dry, now, res):
     print(f"asking for at most {n_ask} item(s)")
     try:
         out = run(env("PLANNER_DRAFT_CMD", default_draft(p0, feed, n_ask, pins)),
-                  timeout=DRAFT_TIMEOUT_S)
+                  timeout=draft_s or DRAFT_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         # #3365: name the cause in the tick row, not the raw command
         res["why"] = (f"draft timed out after {DRAFT_TIMEOUT_S} s"
@@ -621,6 +664,9 @@ def _tick(p0, state_dir, dry, now, res):
     log = run(env("PLANNER_MAIN_LOG_CMD",
                   f"git -C {REPO} log origin/main --format=%s -n 2000")).splitlines()
     items = pick(items, cards, log)
+    seen = set(last_posted_keys(state_dir))  # #3507: not twice in a row
+    items = [it for it in items
+             if str(it.get("step") or it.get("title")) not in seen]
     if pins:  # #3439
         items = tag_pins(items, pins, starving)
     if not items:
