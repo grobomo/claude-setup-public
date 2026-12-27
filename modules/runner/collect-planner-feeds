@@ -80,7 +80,7 @@ DEFAULTS = {
     "PLAN": "cat " + os.path.join(REPO, "wiki/plans/rebuild-master-plan.md"),
     "CARDS": os.path.join(REPO, "tools/board") + " cards-json",
     "UNITS": "journalctl --user --since -24h -o cat --no-pager",
-    "UNITLOG": "journalctl --user --since -24h -o cat --no-pager -p err"
+    "UNITLOG": "journalctl --user --since -24h -o cat --no-pager"
                " -n 50 -u",
     "PAIN": os.path.join(REPO, "tools/run-pain-detectors"),
     "CASES": "",
@@ -180,10 +180,15 @@ def last_error(unit, until):
         lines = run("UNITLOG", cap, [unit]).splitlines()
     except Exception:  # no why is better than no unit row
         return None
-    for line in reversed(lines):
-        line = line.strip()
-        if line and "Failed with result" not in line:
-            return line[:200]
+    lines = [ln.strip() for ln in lines if ln.strip()]
+    # -p err keeps only systemd's generic lines, so read it all and
+    # skip systemd's own (#3400); a lone "Failed to start" still counts.
+    noise = ("Failed with result", "Main process exited", "Starting ",
+             "Started ", "Consumed ", "would raise ")
+    own = [ln for ln in lines if not any(n in ln for n in noise)]
+    for pick in ([ln for ln in own if "Failed to start" not in ln], own):
+        if pick:
+            return pick[-1][:200]
     return None
 
 

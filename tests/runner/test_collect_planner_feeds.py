@@ -122,6 +122,34 @@ class T(unittest.TestCase):
         self.assertEqual(f["unit-clock-x.service"].split("last: ")[1],
                          "z" * 200)
 
+    def test_default_unitlog_reads_job_error_not_p_err(self):
+        """#3400: no -p err; the job's own newest line wins."""
+        bindir = os.path.join(self.d, "bin")
+        os.mkdir(bindir)
+        fake = os.path.join(bindir, "journalctl")
+        with open(fake, "w") as f:
+            f.write("#!/bin/sh\n"
+                    'case " $* " in *" -p err "*) exit 0;; esac\n'
+                    'case "$*" in *u.service) '
+                    "echo 'pain-restarts: step failed: X'\n"
+                    "echo 'would raise y (exit 1)'\n"
+                    "echo 'u.service: Main process exited, code=exited,"
+                    " status=1/FAILURE'\n"
+                    "echo 'u.service: Failed with result x';;\n"
+                    "*lone.service) echo 'Failed to start u.service - d';;\n"
+                    "esac\n")
+        os.chmod(fake, 0o755)
+        self.env["PATH"] = bindir + os.pathsep + self.env["PATH"]
+        self.env.pop("PLANNER_FEED_UNITLOG_CMD", None)
+        self.env["PLANNER_FEED_UNITS_CMD"] = "cat " + self.write(
+            "U2", "u.service: Failed with result 'x'.\n"
+                  "lone.service: Failed with result 'x'.\n")
+        f = self.facts()
+        self.assertTrue(f["unit-u.service"].endswith(
+            "; last: pain-restarts: step failed: X"), f)
+        self.assertTrue(f["unit-lone.service"].endswith(
+            "; last: Failed to start u.service - d"), f)
+
     def test_unit_without_error_line_keeps_fact(self):
         self.unitlog('echo "u: Failed with result y"\n')
         f = self.facts()
