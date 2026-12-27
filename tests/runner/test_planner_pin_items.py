@@ -42,7 +42,8 @@ ITEMS = [{"step": "S1", "title": "first thing", "files": ["a"],
 
 
 class PinItems(unittest.TestCase):
-    def tick(self, cards, pinned=20, items=ITEMS, standby=0, routes=()):
+    def tick(self, cards, pinned=20, items=ITEMS, standby=0, routes=(),
+             pinfile=None, busy=None, calls=None, post=None):
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d, True)
         cf = os.path.join(d, "cards.json")
@@ -50,6 +51,13 @@ class PinItems(unittest.TestCase):
         itf = os.path.join(d, "items.json")
         wj(itf, items)
         w = {"claude2": {"state": "pinned", "pin": pinned}} if pinned else {}
+        if busy:  # #3576: the pinned worker is busy, not in state pinned
+            w = {busy: {"state": "busy"}}
+        if pinfile:
+            os.makedirs(os.path.join(d, "PIN"))
+            for k, v in pinfile.items():
+                with open(os.path.join(d, "PIN", k), "w") as f:
+                    f.write(f"{v}\n")
         for i in range(standby):
             w[f"s{i}"] = {"state": "p0-standby"}
         hb = os.path.join(d, "hb.json")
@@ -61,14 +69,32 @@ class PinItems(unittest.TestCase):
             PLANNER_SCAN_CMD="true", STATE_DIR=d)
         m = load()
         m.WINDOW_S = 0
+        if calls is not None:  # #3576: record the draft prompt
+            os.environ.pop("PLANNER_DRAFT_CMD")
+            real = m.default_draft
+
+            def rec(*a):
+                calls.append(real(*a))
+                return "cat " + itf
+            m.default_draft = rec
         buf = io.StringIO()
+        if post:  # #3576: not dry, a fake gate refuses every post
+            sh = os.path.join(d, "post.sh")
+            with open(sh, "w") as f:
+                f.write("#!/bin/bash\necho 'refused by the evidence gate'"
+                        " >&2\nexit 2\n")
+            os.chmod(sh, 0o755)
+            os.environ.update(PLANNER_POST_CMD=sh, PLANNER_CHAIN="0",
+                              PLANNER_REVISE_CMD="echo reworded")
         with contextlib.redirect_stdout(buf):
-            m.tick(1728, d, True)
+            m.tick(1728, d, not post)
+            if post:
+                m.tick(1728, d, False, now=time.time() + 9999)
         return buf.getvalue()
 
     def test_pinned_no_startable_gets_one_tagged_item(self):
         out = self.tick([card(20, ["worker-ok"], "Now")])
-        self.assertEqual(out.count("(pin-of-20)"), 1, out)
+        self.assertEqual(out.count("(pin-of-20)"), 2, out)  # #3576
 
     def test_startable_pin_card_gives_no_item(self):
         out = self.tick([card(20, ["worker-ok"], "Now"),
@@ -103,14 +129,13 @@ class PinItems(unittest.TestCase):
                          card(31, ["p0-of-1728"]), card(32, ["p0-of-1728"]),
                          card(33, ["p0-of-1728"]), card(34, ["p0-of-1728"]),
                          card(35, ["p0-of-1728"])])
-        self.assertEqual(out.count("(pin-of-20)"), 1, out)
-        self.assertNotIn("second thing", out)
+        self.assertEqual(out.count("(pin-of-20)"), 2, out)  # #3576
 
     def test_model_tag_for_other_card_is_dropped(self):
         items = [dict(ITEMS[0], pin_of=99), dict(ITEMS[1])]
         out = self.tick([card(20, ["worker-ok"], "Now")], items=items)
         self.assertNotIn("pin-of-99", out)
-        self.assertEqual(out.count("(pin-of-20)"), 1, out)
+        self.assertEqual(out.count("(pin-of-20)"), 2, out)  # #3576
 
     def test_no_pinned_worker_no_tag(self):
         out = self.tick([card(5, [])], pinned=None, standby=1)
@@ -125,6 +150,38 @@ class PinItems(unittest.TestCase):
         for ln in lines:
             self.assertTrue(ln.rstrip().endswith("(pin-of-20)"), ln)
         self.assertNotIn("[pin-of-", out)
+
+    def test_pin_file_busy_worker_asks_for_two(self):  # #3576
+        calls = []
+        out = self.tick([card(1199, ["worker-ok"], "Now")], pinned=None,
+                        busy="claude6", pinfile={"claude6": 1199},
+                        calls=calls)
+        self.assertIn("2 item(s) for #1199", calls[0])
+        self.assertEqual(out.count("(pin-of-1199)"), 2, out)
+
+    def test_pin_file_one_startable_asks_for_one(self):  # #3576
+        calls = []
+        out = self.tick([card(1199, ["worker-ok"], "Now"),
+                         card(30, ["worker-ok", "pin-of-1199"])],
+                        pinned=None, busy="claude6",
+                        pinfile={"claude6": 1199}, calls=calls)
+        self.assertIn("1 item(s) for #1199", calls[0])
+        self.assertEqual(out.count("(pin-of-1199)"), 1, out)
+
+    def test_heartbeat_pinned_without_file_asks_for_two(self):  # #3576
+        calls = []
+        self.tick([card(1199, ["worker-ok"], "Now")], pinned=1199,
+                  calls=calls)
+        self.assertIn("2 item(s) for #1199", calls[0])
+
+    def test_refused_pin_item_asked_again(self):  # #3576
+        calls = []
+        self.tick([card(1199, ["worker-ok"], "Now")], pinned=None,
+                  busy="claude6", pinfile={"claude6": 1199}, calls=calls,
+                  post=True)
+        self.assertEqual(len(calls), 2, calls)
+        for c in calls:
+            self.assertIn("2 item(s) for #1199", c)
 
 
 if __name__ == "__main__":
