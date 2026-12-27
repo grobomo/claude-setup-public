@@ -20,6 +20,8 @@ receptionist itself (it reads this file) and for the user (#117).
   says what it searched and routes the question (#135).
 
 ## Its limits
+- Tone: at most one light line per reply, after the facts.
+  No humor in alerts, outage or failure reports (#3386).
 - It forgets. Each chat is short; a long chat starts a new session.
   Anything said only in chat is gone later, unless it was routed.
 - It cannot do work itself. It passes requests to the secretary
