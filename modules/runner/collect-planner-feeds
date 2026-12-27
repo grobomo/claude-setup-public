@@ -207,7 +207,10 @@ def last_error(unit, until):
            and not ln.startswith((">", "filled "))]
     job = [ln for ln in own if "Failed to start" not in ln]
     # A failure line beats a newer info echo (#3418).
-    bad = [ln for ln in job if FAIL_RE.search(ln)]
+    # "fresh NAME" is an info line of fill-pain-inputs: never a
+    # failure, still a last-resort line (#3515).
+    bad = [ln for ln in job if FAIL_RE.search(ln)
+           and not ln.startswith("fresh ")]
     for pick in (bad, job, own):
         if pick:
             return pick[-1][:200]
