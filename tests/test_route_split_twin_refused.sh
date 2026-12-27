@@ -28,4 +28,14 @@ python3 -I "$S" >/dev/null 2>&1; python3 -I "$S" >/dev/null 2>&1
 OUT=$(cat "$T/sec.log" 2>/dev/null)
 chk "T1 item names title and twin" '[[ $OUT == *"Fix Foo (part of #9) refused as twin of #42"* ]]'
 chk "T2 item says made 0 of 1" '[[ $OUT == *"split made 0 of 1"* ]]'
+# #3461: 2 cards, the board adds the first and refuses the second
+rm -f "$T/sec.log" "$STATE_DIR/split-empty.json" "$T/b1" "$T/routes.db"; rm -rf "$T/proc"/*
+sh_ board 'if [ -e "$RT/b1" ]; then echo "#42 looks like a twin: Same thing" >&2; exit 3; fi; : >"$RT/b1"; echo "#777"'
+chmod +x "$T"/bin/*
+python3 -I "$S" >/dev/null 2>&1; rm -rf "$T/proc"/*
+printf '{"result":"```json\\n{\\"cards\\": [{\\"title\\": \\"Fix One\\", \\"body\\": \\"Plan: x\\"}, {\\"title\\": \\"Fix Two\\", \\"body\\": \\"Plan: y\\"}]}\\n```"}' >"$T/out/split-9.out"
+python3 -I "$S" >/dev/null 2>&1; python3 -I "$S" >/dev/null 2>&1
+OUT=$(cat "$T/sec.log" 2>/dev/null); M=$(cat "$STATE_DIR/split-empty.json" 2>/dev/null)
+chk "T3 item names 2nd title and twin" '[[ $OUT == *"Fix Two (part of #9) refused as twin of #42"* ]]'
+chk "T4 no back-off mark after a refusal" '[[ $M != *"plan"* ]]'
 echo "passed $P failed $F"; [ "$F" = 0 ]
