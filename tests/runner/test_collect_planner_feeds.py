@@ -155,6 +155,25 @@ class T(unittest.TestCase):
         self.assertEqual(f["unit-clock-x.service"].split("last: ")[1],
                          "z" * 200)
 
+    def argv_fact(self, tail):
+        argv = ("Command '['claude', '-p', 'PROMPTMARK " + "x" * 600
+                + "']' ")
+        txt = self.write("argv.txt", "start-planner-run: " + argv
+                         + tail + "\n")
+        self.unitlog("cat " + txt + "\n")
+        return self.facts()["unit-backup.service"]
+
+    def test_argv_cut_timeout(self):
+        """#3591: the prompt argv never reaches the feed."""
+        fact = self.argv_fact("timed out after 1500 seconds")
+        self.assertIn("timed out after 1500 seconds", fact)
+        self.assertNotIn("PROMPTMARK", fact)
+
+    def test_argv_cut_exit_status(self):
+        fact = self.argv_fact("returned non-zero exit status 3.")
+        self.assertIn("returned non-zero exit status 3", fact)
+        self.assertNotIn("PROMPTMARK", fact)
+
     def test_default_unitlog_reads_job_error_not_p_err(self):
         """#3400: no -p err; the job's own newest line wins."""
         bindir = os.path.join(self.d, "bin")

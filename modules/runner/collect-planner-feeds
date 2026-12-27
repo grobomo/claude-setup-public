@@ -209,7 +209,10 @@ def last_error(unit, until):
         lines = run("UNITLOG", cap, [unit]).splitlines()
     except Exception:  # no why is better than no unit row
         return None, None
-    lines = [ln.strip() for ln in lines if ln.strip()]
+    # A subprocess error prints the whole argv (a prompt): keep the
+    # reason only (#3591).
+    lines = [ARGV_RE.sub("Command", ln.strip()) for ln in lines
+             if ln.strip()]
     # Take the newest failed run: the lines up to its last "Failed with
     # result", back to the one before it. A newer run's lines after it
     # are not its failure (#3429). No such line: read it all.
