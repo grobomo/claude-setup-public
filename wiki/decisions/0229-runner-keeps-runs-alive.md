@@ -1,8 +1,8 @@
 # 0229: runner.service keeps runs alive past the oneshot pass
-<!-- Index: 0229: runner.service keeps runs alive past the oneshot pass (#1728) || proposed -->
+<!-- Index: 0229: runner.service keeps runs alive past the oneshot pass (#1728) || accepted -->
 Topics: workers systemd
 
-Status: proposed (#1728, card #3286). The manager accepts or supersedes it.
+Status: accepted 2026-12-26 by the manager (#1728, card #3286).
 
 ## Context
 The draft unit is a oneshot, and dispatch starts each run in its own session. Quoted word for word:
