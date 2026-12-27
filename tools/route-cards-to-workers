@@ -374,7 +374,7 @@ SPLIT_BODY_MAX = 3000
 # #3550: the one answer that re-files twin-refused cards
 TWIN_ANSWER = ("Check the twin. If it is not a twin, defer this item with a "
                "note that starts with not-twin and the router files the "
-               "cards; any other note drops them.")
+               "cards; with any other note they stay kept.")
 
 
 def plan_card_body(plan, title):

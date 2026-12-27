@@ -53,4 +53,13 @@ chk "T10 re-file passes twin number" 'grep -q -- "--not-twin #42" "$T/board.log"
 rm -f "$T/out/split-9.out"; rm -rf "$T/proc"/*  # the split run is over
 python3 -I "$S" >>"$T/run.log" 2>&1
 chk "T11 one more pass, no more add" '[ "$(grep -c -- "--not-twin" "$T/board.log")" = 1 ]'
+# made-0 path (split_empty): every card refused as a twin
+rm -f "$T/answer" "$T/sec.log" "$STATE_DIR/twin-refused.json"; rm -rf "$T/proc"/*
+printf '{"card":9,"when":1000}' >"$STATE_DIR/P0"
+printf '{"result":"```json\\n{\\"cards\\": [{\\"title\\": \\"Fix Two\\", \\"body\\": \\"Plan: y\\"}]}\\n```"}' >"$T/out/split-9.out"
+python3 -I "$S" >>"$T/run.log" 2>&1
+K0=$(cat "$STATE_DIR/twin-refused.json" 2>/dev/null); SEC0=$(cat "$T/sec.log" 2>/dev/null)
+chk "T12 made-0 item names the not-twin answer" '[[ $SEC0 == *"add-local p0"*"split made 0"*"starts with not-twin"* ]]'
+chk "T13 made-0 item does not ask to run board" '[[ $SEC0 != *"tools/board"* && $SEC0 != *"drop it"* ]]'
+chk "T14 made-0 card is kept" '[[ $K0 == *"Fix Two (part of #9)"* ]]'
 echo "passed $P failed $F"; [ "$F" = 0 ]
