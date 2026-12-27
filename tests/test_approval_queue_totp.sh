@@ -20,6 +20,7 @@ chmod +x "$T/bin/"*
 printf '%s\n' "# list" "$T/bin/edit-sudoers" "$T/bin/good" > "$R/wiki/queue/allowlist.txt"
 printf '# Sudoers change\n%s a\n' "$T/bin/edit-sudoers" > "$R/wiki/queue/20.steps"
 printf '# Harmless\n%s a\n' "$T/bin/good" > "$R/wiki/queue/21.steps"
+cp "$R/wiki/queue/21.steps" "$R/wiki/queue/19.steps"
 g() { git -C "$R" -c user.name=t -c user.email=t@x "$@"; }
 git init -q --bare "$T/origin.git"
 g init -q -b main && g remote add origin "$T/origin.git"
@@ -39,4 +40,14 @@ out=$($Q plan 21 2>&1)
 t "4 no boundary: no gsu-totp line" '! grep -q gsu-totp <<< "$out"'
 out=$($Q plan 20 21 2>&1); printf '%s\n' "$out" > "$T/p2"
 t "5 two cards: exactly one gsu-totp, plan accepted" '[ "$(grep -c "^\$ gsu-totp" "$T/p2")" = 1 ] && [ -z "$(totp_unguarded "$T/p2")" ]'
+# #3448: the ask names the gsu-totp step; a plan without one has no line
+out=$($Q ask "$T/p20" 2>&1); printf '%s\n' "$out" > "$T/a20"
+k=$(grep '^\$ gsu-' "$T/p20" | grep -v '^\$ gsu-limit \|^\$ gsu-file ' | grep -n '^\$ gsu-totp ' | cut -d: -f1)
+t "6 totp plan: ask has USER ACTION REQUIRED with step $k" 'grep -qx "USER ACTION REQUIRED:" "$T/a20" && grep -q "^gsu step $k asks for the$" "$T/a20" && grep -q claude-approve "$T/a20"'
+t "7 every new ask line fits 38 columns" '! sed -n "/^USER ACTION/,/Authenticator/p" "$T/a20" | awk "length>38{f=1} END{exit !f}"'
+$Q plan 21 > "$T/p21" 2>/dev/null
+out=$($Q ask "$T/p21" 2>&1)
+t "8 no gsu-totp: no USER ACTION REQUIRED line" '[ -n "$out" ] && ! grep -q "USER ACTION" <<< "$out"'
+$Q plan 19 20 > "$T/p3" 2>/dev/null; out=$($Q ask "$T/p3" 2>&1)
+t "9 two cards: the step number counts every gsu line" 'grep -q "^gsu step 4 asks for the$" <<< "$out"'
 echo "$pass passed, $fail failed"; [ $fail = 0 ]

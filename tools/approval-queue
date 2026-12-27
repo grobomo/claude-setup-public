@@ -1104,6 +1104,29 @@ def unstage_plan():
         pass
 
 
+def totp_lines(plan):
+    """#3448: the USER ACTION REQUIRED lines for a plan with gsu-totp
+    steps (none: []). Numbers count like run_steps in
+    claude-sudo-window.sh: every "$ gsu-KIND " line it runs, not
+    gsu-limit. Each line fits 38 columns."""
+    kinds = ("run", "run-private", "ask", "pause", "check", "if-ok",
+             "if-fail", "totp")
+    i, want = 0, []
+    for line in plan.splitlines():
+        m = re.match(r"\$ gsu-([a-z-]+) ", line)
+        if not m or m.group(1) not in kinds:
+            continue
+        i += 1
+        if m.group(1) == "totp":
+            want.append(str(i))
+    if not want:
+        return []
+    return ["USER ACTION REQUIRED:",
+            f"gsu step {', '.join(want)} asks for the",
+            "6-digit code. Have the claude-approve",
+            "entry of the Authenticator app ready."]
+
+
 def queue_text(cards, run, plan=None):
     """(body, hash): the ask for the whole queue. Every line fits 38
     columns (phone) except the run URL and the HTML markers."""
@@ -1120,7 +1143,7 @@ def queue_text(cards, run, plan=None):
     if c["gsu"]:
         body += ["One gsu run does the gsu cards."]
     if plan:  # the staged plan gsu shows (#576)
-        body += [f"Plan sha256: {sha(plan)[:16]}"]
+        body += [f"Plan sha256: {sha(plan)[:16]}", *totp_lines(plan)]
     if c["deploy"]:
         body += ["One deploy tap does the deploy ones."]
     if c["you"]:  # outside the code block, so GitHub links #N
@@ -1298,6 +1321,7 @@ def main(a):
         body += [f"#{n} {t[n]}"[:38] for n in cards]
         body += ["```", "", f"Plan sha256 (check it matches): {sha(plan)[:16]}",
                  "Then type gsu on the server and read the steps.",
+                 *totp_lines(plan),
                  ASK_KIND, "<!-- ask: gsu done|hold -->"]
         text = "\n".join(body) + "\n"
         if cmd == "ask":
