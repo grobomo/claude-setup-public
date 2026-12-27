@@ -48,7 +48,7 @@ Cards are issues in REPO; the column is the Project's Status field.
   board adopt N                     put existing issue #N on the board (Queued)
                                     #990: as the manager, adds label
                                     manager unless worker-ok/manager
-  board verify N [NOTE] --test FILE shipped: #N -> Verify, QA due in QA_HOURS (48).
+  board verify N [NOTE] --test FILE [--done TEXT] shipped: #N -> Verify, QA due in QA_HOURS (48).
                                     #396: FILE (or --test-text TEXT) = the
                                     "How to test" steps for the user (phone,
                                     expected result; no commands, I run checks
@@ -241,9 +241,10 @@ def verify_args(rest):
     """#396: [NOTE] [--test FILE] [--test-text TEXT] [--no-test REASON]
     -> (note, steps, no_test reason). Bad shape: usage error, exit 2."""
     note, steps, no_test, i = "", "", "", 0
+    done = ""
     while i < len(rest):
         x = rest[i]
-        if x in ("--test", "--test-text", "--no-test"):
+        if x in ("--test", "--test-text", "--no-test", "--done"):
             if i + 1 >= len(rest):
                 die(f"{x} needs a value", 2)
             v = rest[i + 1]
@@ -255,12 +256,15 @@ def verify_args(rest):
                     die(f"cannot read {v}: {e.strerror}", 2)
             elif x == "--test-text":
                 steps = v
+            elif x == "--done":
+                done = v
             else:
                 no_test = v
         elif not note and not x.startswith("--"):
             note, i = x, i + 1
         else:
             die("usage: board verify N [NOTE] --test FILE", 2)
+    verify_args.done = done  # #3425: read by the verify call below
     return note, steps, no_test
 
 
@@ -1251,7 +1255,7 @@ class Board:
         if name == "Pending approval" and say:
             print(queue_hint(number))
 
-    def post_test_steps(self, number, steps):
+    def post_test_steps(self, number, steps, done=""):
         """#396: post the How-to-test block through the secretary (it queues
         the comment; the ask marker gives the user ok|problem buttons)."""
         # #637: steps cut from a PR body carry its attribution footer and the
@@ -1264,6 +1268,8 @@ class Board:
             text = f"How to test #{number}:\n{text}"
         if not has_ask(text):
             text += f"\n\nTap ok if it works, problem if not. {TEST_ASK}"
+        if done.strip():  # #3425: the done line comes first
+            text = done.strip() + "\n\n" + text
         secretary_say(number, text, "the test steps (nothing moved)")
 
     def block(self, number, why, manual=False):
@@ -1284,11 +1290,11 @@ class Board:
         print(f"#{number} blocked: {why}")
         master_log("card.blocked", number, f"#{number} blocked: {why}")  # #2902
 
-    def verify(self, number, note="", steps="", no_test=""):
+    def verify(self, number, note="", steps="", no_test="", done=""):
         """#83: shipped and CI green -> Verify; QA watch due in QA_HOURS.
         #396: the user gets "How to test" steps first; none = refused."""
         if steps.strip():
-            self.post_test_steps(number, steps)
+            self.post_test_steps(number, steps, done)
         elif not no_test.strip():
             die(f"#{number}: no test steps. Give the user phone steps: "
                 f"board verify {number} --test FILE (what to open, what to "
@@ -2704,7 +2710,7 @@ def main(a):
         b.qa_close()
     elif cmd == "verify" and len(a) >= 2 and a[1].lstrip("#").isdigit():
         note, steps, no_test = verify_args(a[2:])
-        b.verify(a[1].lstrip("#"), note, steps, no_test)
+        b.verify(a[1].lstrip("#"), note, steps, no_test, verify_args.done)
     elif cmd == "block" and len(a) >= 3 and a[1].lstrip("#").isdigit() \
             and len([x for x in a[2:] if x != "--manual"]) == 1:
         b.block(a[1].lstrip("#"), [x for x in a[2:] if x != "--manual"][0],
