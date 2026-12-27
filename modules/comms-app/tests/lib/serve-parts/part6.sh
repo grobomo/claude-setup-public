@@ -53,6 +53,37 @@ assert sorted(m.link_sums_load())==['u2','u3','u4'], m.link_sums_load()
 assert stat.S_IMODE(os.stat(m.link_sums_path()).st_mode)==0o600
 print('ok')" "$S" 2>&1)
 check "LS3 again replaces entry and reruns stub; failure not saved; 3-entry cap drops oldest; 0600" '[ "${out##*$'"'"'\n'"'"'}" = ok ]'
+# #3372: retry a failed run once; free the slot; 3 at once
+cat > "$T/flaky" <<'L'
+#!/bin/sh
+n=$(cat "$T_FLAKY" 2>/dev/null || echo 0)
+echo $((n+1)) > "$T_FLAKY"
+[ "$n" -lt "$FLAKY_FAILS" ] && { echo boom >&2; exit 1; }
+[ -n "$SLOW" ] && sleep 2
+exec "$T/lookup" "$@"
+L
+chmod +x "$T/flaky"
+export T T_FLAKY=$T/fl FLAKY_FAILS=1
+out=$(LOOKUP_DAILY_MAX=99 STATE_DIR=$T/st4 LOOKUP_BIN=$T/flaky python3 -I -c "
+import importlib.util as u, sys, os, threading
+sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m)
+os.makedirs(m.STATE, exist_ok=True)
+runs=lambda: int(open(os.environ['T_FLAKY']).read())
+c,r=m.lookup('https://example.com/r1'); assert c==200 and runs()==2, (c,r,runs())
+open(os.environ['T_FLAKY'],'w').write('0'); os.environ['FLAKY_FAILS']='2'
+c,r=m.lookup('https://example.com/r2'); assert c==502 and runs()==2, (c,runs())
+c,r=m.lookup('https://example.com/r2'); assert c==200, (c,r)
+os.environ['SLOW']='1'; os.environ['FLAKY_FAILS']='0'
+res=[]
+def go(i): res.append(m.lookup('https://example.com/p%d'%i)[0])
+ts=[threading.Thread(target=go,args=(i,)) for i in range(3)]
+[t.start() for t in ts]
+import time; time.sleep(0.8)
+c4,_=m.lookup('https://example.com/p9')
+[t.join() for t in ts]
+assert c4==429 and res==[200]*3, (c4,res)
+print('ok')" "$S" 2>&1)
+check "LP1 failed run retried once; 2 fails -> 502, later tap runs; 3 parallel answer, 4th 429" '[ "${out##*$'"'"'\n'"'"'}" = ok ]'
 J=$(curl -s $U/app.js)
 check "LS4 UI: Saved date + 44px Summarize again button posting again:true" '[[ "$J" == *"Summarize again"* && "$J" == *"again:!!again"* && "$J" == *"Saved "* ]]&& grep -q "lkagain{min-height:44px" "$S"'
 # #243: pictures in the chat
