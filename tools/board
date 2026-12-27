@@ -880,11 +880,11 @@ class Board:
             ensure_label(repo, MANAGER_LABEL, "Held for the manager, never routed")
             labels = (*labels, MANAGER_LABEL)
         # label by-claude: the secretary skips Claude's own issues
-        gh("label", "create", "by-claude", "-R", repo, "--force",
-           "-c", "C5DEF5", "-d", "Created by Claude (tools/board)")
+        ensure_by_claude(repo)  # #3444: once per repo (marker)
         labels = (*labels, *parent_p0_labels(repo, title, labels))  # #2310
         for l in labels:
-            if P0_OF_RE.fullmatch(l): ensure_label(repo, l)  # #456
+            if P0_OF_RE.fullmatch(l) or PIN_OF_RE.fullmatch(l):
+                ensure_label(repo, l)  # #456, #3444: pin-of-N too
             if l == "this-host":  # #1217: the label must exist (gh fails on a missing one)
                 ensure_label(repo, l, "Card about the manager host: local workers only")
         url = gh("issue", "create", "-R", repo, "--title", title,
@@ -1753,6 +1753,28 @@ def p0_label_gaps(every, repo="OWNER/REPO"):
                            f"gh issue edit {n} -R {repo} --add-label {want[0]}")
                 break
     return out
+
+
+PIN_OF_RE = re.compile(r"pin-of-\d+")
+
+
+def ensure_by_claude(repo):
+    """#3444: `gh label create by-claude --force` ran on every add. Run
+    it once per repo: a marker in STATE_DIR after a good create skips
+    it; a failed create (gh dies) writes no marker."""
+    d = os.environ.get("STATE_DIR") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+        "claude-setup")
+    mark = os.path.join(d, "label-by-claude." + repo.replace("/", "__"))
+    if os.path.exists(mark):
+        return
+    gh("label", "create", "by-claude", "-R", repo, "--force",
+       "-c", "C5DEF5", "-d", "Created by Claude (tools/board)")
+    try:
+        os.makedirs(d, exist_ok=True)
+        write_atomic(mark, "")
+    except OSError:
+        pass  # no marker: the next add just creates it again
 
 
 def ensure_label(repo, name, desc="P0 sub-issue (tools/board)"):

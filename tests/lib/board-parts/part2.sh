@@ -310,6 +310,17 @@ out2=$($B add Queued "sub 2" --label p0-of-9 2>&1); rc2=$?
 check "51L missing p0-of-9: created, 2nd add sees it exists, both issues made (#456)" '[ $rc -eq 0 ] && [ $rc2 -eq 0 ] && python3 -c "import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))[\"labels\"]==[\"p0-of-9\"] else 1)" "$STATE"'
 out=$(FAKE_LABEL_FAIL=1 $B add Queued "sub 3" --label p0-of-8 2>&1); rc=$?
 check "51M other label-create error: stops, no issue (#456)" '[ $rc -ne 0 ] && [[ "$out" == *"label create p0-of-8 failed"* ]] && ! calls | grep "^issue create" | tail -1 | grep -q "sub 3"'
+# #3444: by-claude label created once per repo (STATE_DIR marker)
+bc() { calls | grep -c "^label create by-claude" || true; }
+SD=$T/sd3444; mkdir -p "$SD"; n0=$(bc)
+STATE_DIR=$SD $B add Queued "bc 1" >/dev/null 2>&1; STATE_DIR=$SD $B add Queued "bc 2" >/dev/null 2>&1
+check "51P two adds, one STATE_DIR: one label create by-claude (#3444)" '[ $(( $(bc) - n0 )) -eq 1 ]'
+mkdir -p "$SD.e"; n0=$(bc); STATE_DIR=$SD.e $B add Queued "bc 3" >/dev/null 2>&1
+check "51Q empty STATE_DIR: label create by-claude again (#3444)" '[ $(( $(bc) - n0 )) -eq 1 ]'
+mkdir -p "$SD.f"; out=$(STATE_DIR=$SD.f FAKE_BYCLAUDE_FAIL=1 $B add Queued "bc 4" 2>&1); rc=$?
+check "51R failed by-claude create: exit, no marker (#3444)" '[ $rc -ne 0 ] && [ -z "$(ls -A "$SD.f")" ]'
+out=$(STATE_DIR=$SD $B add Queued "pin sub" --label pin-of-20 2>&1); rc=$?
+check "51S --label pin-of-20: one label create pin-of-20 before the issue create (#3444)" '[ $rc -eq 0 ] && [ "$(calls | grep -c "^label create pin-of-20")" -eq 1 ] && calls | grep -E "^(label create pin-of-20|issue create)" | tail -2 | head -1 | grep -q "^label create pin-of-20"'
 out=$($B add Queued "worker job" --label worker-ok 2>&1)
 wn=$(echo "$out" | sed -n 's/^Queued: #\([0-9]*\) .*/\1/p')
 check "50s add --label worker-ok: snapshot tagged" '[ -n "$wn" ] && grep -qx "#$wn \[Queued\] worker job {worker-ok}" "$T/snap"'
