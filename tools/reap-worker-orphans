@@ -219,7 +219,9 @@ def now_cards():
     """Set of card numbers whose status is Now, or None when unknown (fail open)."""
     cmd = os.environ.get("REAP_BOARD_CMD") or os.path.join(HERE, "board") + " cards-json"
     try:
-        r = subprocess.run(cmd.split(), capture_output=True, text=True, timeout=45)
+        env = dict(os.environ)
+        env.setdefault("BOARD_CARDS_TTL", "120")  # a cached board read is enough here
+        r = subprocess.run(cmd.split(), capture_output=True, text=True, timeout=45, env=env)
         rows = json.loads(r.stdout)
         if r.returncode != 0 or not isinstance(rows, list):
             return None
@@ -245,11 +247,14 @@ def find_nocard(ps, workers_, now_up, min_age, now):
 
 
 def stop_nocard(dry, now_up):
+    ps = snapshot()
+    min_age = float(os.environ.get("NOCARD_MIN_AGE") or 900)
+    # read the board only when some route leader is old enough to matter
+    if not find_nocard(ps, workers(), now_up, min_age, set()):
+        return
     now = now_cards()
     if now is None:
         return
-    ps = snapshot()
-    min_age = float(os.environ.get("NOCARD_MIN_AGE") or 900)
     rs = os.environ.get("REAP_ROUTE_STOP") or os.path.join(HERE, "route-stop")
     for w, card, p, age in find_nocard(ps, workers(), now_up, min_age, now):
         result = "dry-run"

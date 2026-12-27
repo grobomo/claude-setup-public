@@ -27,4 +27,14 @@ tools/delegate list 2>/dev/null; rc=$?
 t "one word rc 2 ($rc)" [ "$rc" = 2 ]
 t "one word writes no row" [ "$(wc -l <"$STATE_DIR/delegate.jsonl")" = "$n" ]
 t usage grep -q usage <<<"$(tools/delegate 2>&1)"
+tools/delegate --done dl-0123abcd >"$D/o"; rc=$?
+t "done rc 0 ($rc)" [ "$rc" = 0 ]
+t "done prints key" [ "$(cat "$D/o")" = dl-0123abcd ]
+t "done row" grep -qF '"done": true, "key": "dl-0123abcd"' "$STATE_DIR/delegate.jsonl"
+n=$(wc -l <"$STATE_DIR/delegate.jsonl")
+for bad in dl-0123abc dl-0123abcg x dl-0123abcdef; do
+  tools/delegate --done "$bad" 2>/dev/null; rc=$?
+  t "done $bad rc 2 ($rc)" [ "$rc" = 2 ]
+done
+t "bad done writes no row" [ "$(wc -l <"$STATE_DIR/delegate.jsonl")" = "$n" ]
 exit $fail

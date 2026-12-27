@@ -322,6 +322,53 @@ class T(unittest.TestCase):
         self.assertEqual(names, ["gh", "board"])
         self.assertTrue(all(t is not None and t <= 5 for _, t in seen), seen)
 
+    # --- #3583: read the journal only for the cards a pass changes ---
+    def spy_hub(self, delay=0):
+        seen = []
+        real = follow.call
+
+        def spy(sock, method, path, body=None, token=None):
+            seen.append((method, path.split("?")[0]))
+            time.sleep(delay)
+            return real(sock, method, path, body)
+        follow.call = spy
+        self.addCleanup(setattr, follow, "call", real)
+        return seen
+
+    def test_catchup_reads_journal_only_for_changed_cards(self):
+        board = [card(i) for i in range(1, 51)]
+        follow.apply(self.sock, board)
+        board[4] = card(5, ("P1", "blocked"), u="2026-12-21T10:02:00Z")
+        board[9] = card(10, ("P0",), u="2026-12-21T10:03:00Z")
+        seen, per_pass = self.spy_hub(), []
+        follow.catchup(self.sock, "R", T0, reader=lambda r, s: board,
+                       log=lambda m: (per_pass.append(list(seen)), seen.clear()))
+        self.assertEqual(len(per_pass), 2)
+        for calls in per_pass:
+            self.assertEqual(calls.count(("GET", "/tasks")), 1)
+            self.assertEqual(calls.count(("GET", "/journal")), 2)  # never 50
+        self.assertEqual(per_pass[0].count(("POST", "/journal")), 2)  # same writes as a full read
+        self.assertEqual(per_pass[1].count(("POST", "/journal")), 0)
+        self.assertEqual(self.verify(board), [])
+
+    def test_hub_view_without_only_still_reads_every_journal(self):
+        follow.apply(self.sock, [card(1), card(2), card(3)])
+        seen = self.spy_hub()
+        self.assertEqual(sorted(follow.hub_view(self.sock)), [1, 2, 3])
+        self.assertEqual(seen.count(("GET", "/journal")), 3)
+
+    def test_slow_hub_uses_up_the_pass_budget_and_keeps_state(self):
+        follow.apply(self.sock, [card(1)])
+        st = self.state("st3583")
+        self.spy_hub(delay=1.2)
+        old = follow.PASS_MAX_S
+        follow.PASS_MAX_S = 2
+        self.addCleanup(setattr, follow, "PASS_MAX_S", old)
+        with self.assertRaises(follow.HubError) as e:
+            follow.follow(self.sock, "R", st, reader=lambda r, s: [card(1, ("P2",), u="2026-12-21T11:00:00Z")])
+        self.assertIn("FOLLOW_PASS_MAX_S=2", str(e.exception))
+        self.assertEqual(open(st).read().strip(), T0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -69,6 +69,7 @@ chmod +x "$T/as-worker"
 # fake board: prints $T/board.json (absent: fails); fake route-stop: logs its args
 cat >"$T/board" <<EOF
 #!/bin/bash
+echo "ttl=\$BOARD_CARDS_TTL" >>"$T/board.log"
 cat "$T/board.json" 2>/dev/null || exit 1
 EOF
 cat >"$T/route-stop" <<EOF
@@ -143,6 +144,23 @@ out=$(python3 "$TOOL" --dry-run 2>&1)
 chk "15 dry-run: prints no-card-stop dry-run, stops nothing, no history" \
   '[ ! -e "$T/rs.log" ] && grep -q "no-card-stop dry-run claude3 card #810" <<<"$out" && [ ! -e "$T/hist.jsonl" ]'
 rm -f "$T/board.json"
+
+# lazy board read (#3572)
+unset BOARD_CARDS_TTL
+rm -f "$T/board.log"
+nocard '[{"number":811,"status":"Now"}]' NOCARD_MIN_AGE=4000
+chk "16 only a young leader: board not called" '[ ! -e "$T/board.log" ] && [ ! -e "$T/rs.log" ]'
+rm -f "$T/board.log"
+nocard '[{"number":811,"status":"Now"}]' ROUTE_WORKERS=claude9
+chk "17 no leader: board not called" '[ ! -e "$T/board.log" ]'
+rm -f "$T/board.log"
+nocard '[{"number":811,"status":"Now"}]' X=1
+chk "18 old leader not in Now: board once, route-stop once, TTL 120" \
+  '[ "$(cat "$T/board.log")" = "ttl=120" ] && [ "$(wc -l <"$T/rs.log")" = 1 ]'
+rm -f "$T/board.log"
+nocard '[{"number":811,"status":"Now"}]' BOARD_CARDS_TTL=45
+chk "19 BOARD_CARDS_TTL=45 set: board sees 45" '[ "$(cat "$T/board.log")" = "ttl=45" ]'
+rm -f "$T/board.json" "$T/board.log"
 
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
